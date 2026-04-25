@@ -1,0 +1,31 @@
+# build directories
+build/
+cmake-build-*/
+out/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Qt
+*.autogen/
+*.moc
+*.qrc.depends
+
+# binaries
+*.exe
+*.dll
+*.lib
+*.pdb
+
+# object files
+*.obj
+
+# CLion / IDE
+.idea/
+.vscode/
+
+# logs
+*.log
