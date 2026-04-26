@@ -35,7 +35,7 @@ public:
                               const QRegularExpression &pattern,
                               const QString &initialText,
                               const QString &placeholder,
-                              std::function<void(bool, const QString &)> callback = [](bool, const QString &) {})
+                              std::function<void(bool, const QString &)> callback)
         : value_(std::move(defaultValue))
           , label_(new QLabel(text))
           , edit_(new QLineEdit)
@@ -101,13 +101,15 @@ private:
 class IntParamForLineEdit final : public ParamForLineEdit<int> {
 public:
     explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min,
-                                 const int max)
+                                 const int max,
+                                 std::function<void(bool, const QString &)> callback)
         : ParamForLineEdit(text, defaultValue,
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,10}$")
                                                   : QStringLiteral("^\\d{0,10}$")),
                            format(defaultValue),
-                           hint(min, max))
+                           hint(min, max),
+                           std::move(callback))
           , min_(min), max_(max) {}
 
     [[nodiscard]] int min() const { return min_; }
@@ -132,13 +134,16 @@ private:
 // ------------------------------------------------------------
 class Int64ParamForLineEdit final : public ParamForLineEdit<qint64> {
 public:
-    explicit Int64ParamForLineEdit(const QString &text, const qint64 defaultValue, const qint64 min, const qint64 max)
+    explicit Int64ParamForLineEdit(const QString &text, const qint64 defaultValue, const qint64 min,
+                                 const qint64 max,
+                                 std::function<void(bool, const QString &)> callback)
         : ParamForLineEdit(text, defaultValue,
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,19}$")
                                                   : QStringLiteral("^\\d{0,19}$")),
                            format(defaultValue),
-                           hint(min, max))
+                           hint(min, max),
+                           std::move(callback))
           , min_(min), max_(max) {}
 
     [[nodiscard]] qint64 min() const { return min_; }
@@ -164,11 +169,13 @@ private:
 class IPv4ParamForLineEdit final : public ParamForLineEdit<quint32> {
 public:
     explicit IPv4ParamForLineEdit(const QString &text,
+                                  std::function<void(bool, const QString &)> callback,
                                   const QString &defaultAddr = QStringLiteral("0.0.0.0"))
         : ParamForLineEdit(text, parse(defaultAddr),
                            QRegularExpression(QStringLiteral("^(\\d{0,3}\\.){0,3}\\d{0,3}$")),
                            format(parse(defaultAddr)),
-                           hint()) {}
+                           hint(),
+                           std::move(callback)) {}
 
     [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
 
@@ -220,12 +227,14 @@ private:
 class MACParamForLineEdit final : public ParamForLineEdit<QByteArray> {
 public:
     explicit MACParamForLineEdit(const QString &text,
+                                 std::function<void(bool, const QString &)> callback,
                                  const QString &defaultMAC = QStringLiteral("00-00-00-00-00-00"))
         : ParamForLineEdit(text, parse(defaultMAC),
                            QRegularExpression(
                                QStringLiteral("^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$")),
                            format(parse(defaultMAC)),
-                           hint()) {}
+                           hint(),
+                           std::move(callback)) {}
 
     static QByteArray parse(const QString &str, bool &ok) {
         QString cleaned = str;

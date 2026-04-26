@@ -36,8 +36,8 @@ public:
         const QString &initialMax,
         const QString &initialLower,
         const QString &initialUpper,
-        std::function<void(bool, const QString &)> callbackLower = [](bool, const QString &) {},
-        std::function<void(bool, const QString &)> callbackUpper = [](bool, const QString &) {})
+        std::function<void(bool, const QString &)> callbackLower,
+        std::function<void(bool, const QString &)> callbackUpper)
         : lower_(defaultLower), upper_(defaultUpper)
           , min_(min), max_(max)
           , validator_(pattern)
@@ -150,7 +150,9 @@ public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit IntRangeForLineEdit(const QString &text,
                                  const int defaultLower, const int defaultUpper,
-                                 const int min, const int max)
+                                 const int min, const int max,
+                                 std::function<void(bool, const QString &)> callbackLower,
+                                 std::function<void(bool, const QString &)> callbackUpper)
         : RangeForLineEdit(text, defaultLower, defaultUpper, min, max,
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,10}$")
@@ -158,11 +160,16 @@ public:
                            toString(min),
                            toString(max),
                            toString(defaultLower),
-                           toString(defaultUpper)) {}
+                           toString(defaultUpper),
+                           std::move(callbackLower),
+                           std::move(callbackUpper)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
-    explicit IntRangeForLineEdit(const QString &text, const int min, const int max)
-        : IntRangeForLineEdit(text, min, min, min, max) {}
+    explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
+                                 std::function<void(bool, const QString &)> callbackLower,
+                                 std::function<void(bool, const QString &)> callbackUpper)
+        : IntRangeForLineEdit(text, min, min, min, max,
+                              std::move(callbackLower), std::move(callbackUpper)) {}
 
 private:
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
@@ -178,7 +185,9 @@ public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit Int64RangeForLineEdit(const QString &text,
                                    const qint64 defaultLower, const qint64 defaultUpper,
-                                   const qint64 min, const qint64 max)
+                                   const qint64 min, const qint64 max,
+                                   std::function<void(bool, const QString &)> callbackLower,
+                                   std::function<void(bool, const QString &)> callbackUpper)
         : RangeForLineEdit(text, defaultLower, defaultUpper, min, max,
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,19}$")
@@ -186,11 +195,16 @@ public:
                            toString(min),
                            toString(max),
                            toString(defaultLower),
-                           toString(defaultUpper)) {}
+                           toString(defaultUpper),
+                           std::move(callbackLower),
+                           std::move(callbackUpper)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
-    explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max)
-        : Int64RangeForLineEdit(text, min, min, min, max) {}
+    explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
+                                   std::function<void(bool, const QString &)> callbackLower,
+                                   std::function<void(bool, const QString &)> callbackUpper)
+        : Int64RangeForLineEdit(text, min, min, min, max,
+                                std::move(callbackLower), std::move(callbackUpper)) {}
 
 private:
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }

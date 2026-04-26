@@ -7,9 +7,9 @@
 #include <QSerialPortInfo>
 #include <QSignalBlocker>
 #include <QString>
-#include <functional>
-#include <map>
-#include <memory>
+// #include <functional>
+// #include <map>
+// #include <memory>
 
 // VTK
 #include <vtkColorTransferFunction.h>
@@ -56,8 +56,7 @@ public:
 
   explicit ListForComboBox(
       const QString &text, OptionListPtr options, const T &defaultValue,
-      std::function<void(const T &, const QString &)> callback =
-          [](const T &, const QString &) {})
+      std::function<void(const T &, const QString &)> callback)
       : options_(std::move(options)), label_(new QLabel(text)),
         combo_(new QComboBox), callback_(std::move(callback))
   {
@@ -91,7 +90,7 @@ public:
     {
       return T{};
     }
-    return (*options_)[combo_->currentIndex()].first;
+    return options_->at(combo_->currentIndex()).first;
   }
 
   bool setValue(const T &v)
@@ -126,7 +125,7 @@ private:
     }
     for (int i = 0; i < options_->size(); ++i)
     {
-      if ((*options_)[i].first == v)
+      if (options_->at(i).first == v)
       {
         return i;
       }
@@ -160,8 +159,9 @@ class BaudRateListForComboBox final
 public:
   explicit BaudRateListForComboBox(
       const QString &text,
+      std::function<void(const QSerialPort::BaudRate &, const QString &)> callback,
       const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600)
-      : ListForComboBox(text, sharedOptions(), defaultBaud)
+      : ListForComboBox(text, sharedOptions(), defaultBaud, std::move(callback))
   {
   }
 
@@ -191,8 +191,9 @@ class DataBitsListForComboBox final
 public:
   explicit DataBitsListForComboBox(
       const QString &text,
+      std::function<void(const QSerialPort::DataBits &, const QString &)> callback,
       const QSerialPort::DataBits defaultBits = QSerialPort::Data8)
-      : ListForComboBox(text, sharedOptions(), defaultBits)
+      : ListForComboBox(text, sharedOptions(), defaultBits, std::move(callback))
   {
   }
 
@@ -218,8 +219,9 @@ class StopBitsListForComboBox final
 public:
   explicit StopBitsListForComboBox(
       const QString &text,
+      std::function<void(const QSerialPort::StopBits &, const QString &)> callback,
       const QSerialPort::StopBits defaultBits = QSerialPort::OneStop)
-      : ListForComboBox(text, sharedOptions(), defaultBits)
+      : ListForComboBox(text, sharedOptions(), defaultBits, std::move(callback))
   {
   }
 
@@ -243,8 +245,9 @@ class ParityListForComboBox final : public ListForComboBox<QSerialPort::Parity>
 public:
   explicit ParityListForComboBox(
       const QString &text,
+      std::function<void(const QSerialPort::Parity &, const QString &)> callback,
       const QSerialPort::Parity defaultParity = QSerialPort::NoParity)
-      : ListForComboBox(text, sharedOptions(), defaultParity)
+      : ListForComboBox(text, sharedOptions(), defaultParity, std::move(callback))
   {
   }
 
@@ -269,8 +272,10 @@ class SerialPortListForComboBox final : public ListForComboBox<QString>
 {
 public:
   explicit SerialPortListForComboBox(
-      const QString &text, const QString &defaultPort = firstAvailable())
-      : ListForComboBox(text, sharedOptions(), defaultPort)
+      const QString &text,
+      std::function<void(const QString &, const QString &)> callback,
+      const QString &defaultPort = firstAvailable())
+      : ListForComboBox(text, sharedOptions(), defaultPort, std::move(callback))
   {
   }
 
@@ -380,8 +385,10 @@ class NetworkInterfaceListForComboBox final
   }
 
 public:
-  explicit NetworkInterfaceListForComboBox(const QString &text)
-      : ListForComboBox(text, sharedOptions(), firstAvailable())
+  explicit NetworkInterfaceListForComboBox(
+      const QString &text,
+      std::function<void(const NetworkInterfaceInfo &, const QString &)> callback)
+      : ListForComboBox(text, sharedOptions(), firstAvailable(), std::move(callback))
   {
   }
 
@@ -430,8 +437,10 @@ class ColorMapListForComboBox final : public ListForComboBox<ColorMap>
 
 public:
   explicit ColorMapListForComboBox(
-      const QString &text, const ColorMap defaultColorMap = ColorMap::Turbo)
-      : ListForComboBox(text, sharedOptions(), defaultColorMap)
+      const QString &text,
+      std::function<void(const ColorMap &, const QString &)> callback,
+      const ColorMap defaultColorMap = ColorMap::Turbo)
+      : ListForComboBox(text, sharedOptions(), defaultColorMap, std::move(callback))
   {
   }
 

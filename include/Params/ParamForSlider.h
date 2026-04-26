@@ -16,8 +16,9 @@
 class IntParamForSlider {
 public:
     explicit IntParamForSlider(const QString &text,
-                               const int defaultValue, const int min, const int max, const int step = 1,
-                               std::function<void(int)> callback = [](int) {})
+                               const int defaultValue, const int min, const int max,
+                               std::function<void(int)> callback,
+                               const int step = 1)
         : label_(new QLabel(text))
           , slider_(new QSlider(Qt::Horizontal))
           , callback_(std::move(callback)) {
