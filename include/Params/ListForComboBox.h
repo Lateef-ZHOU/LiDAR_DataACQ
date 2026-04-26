@@ -84,7 +84,16 @@ public:
         return (*options_)[combo_->currentIndex()].first;
     }
 
-    bool setValue(const T &v) { return setIndex(indexOfOption(v)); }
+    bool setValue(const T &v) {
+        const int index = indexOfOption(v);
+        if (index == -1) { return false; }
+        if (index == -2) { return false; }
+        if (!combo_) { return true; }
+        QSignalBlocker blocker(combo_);
+        combo_->setCurrentIndex(index);
+        return true;
+    }
+
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QComboBox *combo() const { return combo_; }
 
@@ -93,16 +102,6 @@ private:
         if (!options_ || options_->isEmpty()) { return -1; }
         for (int i = 0; i < options_->size(); ++i) { if ((*options_)[i].first == v) { return i; } }
         return -2;
-    }
-
-    bool setIndex(int i) {
-        if (i == -1) { return false; }
-        if (i == -2) { return false; }
-        if (i >= options_->size()) { return false; }
-        if (!combo_) { return false; }
-        QSignalBlocker blocker(combo_);
-        combo_->setCurrentIndex(i);
-        return true;
     }
 
     [[nodiscard]] QString currentLabel() const {
