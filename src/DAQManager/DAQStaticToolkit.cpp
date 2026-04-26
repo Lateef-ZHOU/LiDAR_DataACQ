@@ -1,12 +1,10 @@
 #include "DAQStaticToolkit.h"
 #include <cstring>
 
-// ── Windows 系统头（仅本文件需要）────────────────────────────────
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <WinSock2.h>   // 必须在 Windows.h 之前
+// clang-format off  --  顺序敏感：WinSock2.h 必须在 Windows.h 之前
+#include <WinSock2.h>
 #include <Windows.h>
+// clang-format on
 
 // ============================================================
 // BuildUDPPacket
