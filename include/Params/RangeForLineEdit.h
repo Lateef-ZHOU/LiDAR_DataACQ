@@ -16,7 +16,7 @@
 //
 // 构造时内建 QLabel + 两个 QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / lowerEdit() / upperEdit() 取指针后放入布局。
-// onLowerChanged / onUpperChanged 注册回调，替代原 bindTo。
+// 构造函数中传入 callbackLower / callbackUpper，替代原 onLowerChanged / onUpperChanged。
 // ============================================================
 
 template<typename T>
@@ -32,16 +32,21 @@ public:
         const T &defaultLower, const T &defaultUpper,
         const T &min, const T &max,
         const QRegularExpression &pattern,
+        const QString &initialMin,
+        const QString &initialMax,
         const QString &initialLower,
-        const QString &initialUpper)
-        : text_(text)
-          , lower_(defaultLower), upper_(defaultUpper)
+        const QString &initialUpper,
+        std::function<void(bool, const QString &)> callbackLower = [](bool, const QString &) {},
+        std::function<void(bool, const QString &)> callbackUpper = [](bool, const QString &) {})
+        : lower_(defaultLower), upper_(defaultUpper)
           , min_(min), max_(max)
           , validator_(pattern)
           , label_(new QLabel(text))
           , lowerEdit_(new QLineEdit)
-          , upperEdit_(new QLineEdit) {
-        const QString placeholder = QStringLiteral("[%1, %2]").arg(min_).arg(max_);
+          , upperEdit_(new QLineEdit)
+          , callbackLower_(std::move(callbackLower))
+          , callbackUpper_(std::move(callbackUpper)) {
+        const QString placeholder = QStringLiteral("[%1, %2]").arg(initialMin, initialMax);
 
         lowerEdit_->setValidator(&validator_);
         lowerEdit_->setPlaceholderText(placeholder);
@@ -58,9 +63,9 @@ public:
                 if (input == toString(lower_)) { return; }
                 bool ok;
                 const T v = fromString(input, ok);
-                ok = ok && setLower(v);
                 if (!ok) { refreshLowerEdit(); }
-                if (callbackLower_) { callbackLower_(ok, toString(lower_)); }
+                ok = ok && setLower(v);
+                callbackLower_(ok, toString(lower_));
             });
 
         connUpper_ = QObject::connect(
@@ -70,21 +75,20 @@ public:
                 if (input == toString(upper_)) { return; }
                 bool ok;
                 const T v = fromString(input, ok);
-                ok = ok && setUpper(v);
                 if (!ok) { refreshUpperEdit(); }
-                if (callbackUpper_) { callbackUpper_(ok, toString(upper_)); }
+                ok = ok && setUpper(v);
+                callbackUpper_(ok, toString(upper_));
             });
     }
 
     virtual ~RangeForLineEdit() {
-        if (connLower_) { QObject::disconnect(connLower_); }
-        if (connUpper_) { QObject::disconnect(connUpper_); }
-        if (label_ && !label_->parent()) { delete label_; }
-        if (lowerEdit_ && !lowerEdit_->parent()) { delete lowerEdit_; }
-        if (upperEdit_ && !upperEdit_->parent()) { delete upperEdit_; }
+        QObject::disconnect(connLower_);
+        QObject::disconnect(connUpper_);
+        delete label_;
+        delete lowerEdit_;
+        delete upperEdit_;
     }
 
-    [[nodiscard]] bool isValid() const { return lower_ >= min_ && upper_ <= max_ && lower_ <= upper_; }
     // lower() == upper() 时表示范围自适应（由数据决定），消费方据此分支处理。
     // 具体等于什么值不重要，只要相等即触发自适应语义。
     [[nodiscard]] bool isAutoRange() const { return lower_ == upper_; }
@@ -93,16 +97,10 @@ public:
     [[nodiscard]] T upper() const { return upper_; }
     [[nodiscard]] T min() const { return min_; }
     [[nodiscard]] T max() const { return max_; }
-    [[nodiscard]] QString text() const { return text_; }
 
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QLineEdit *lowerEdit() const { return lowerEdit_; }
     [[nodiscard]] QLineEdit *upperEdit() const { return upperEdit_; }
-
-    void setText(const QString &text) {
-        text_ = text;
-        if (label_) { label_->setText(text_); }
-    }
 
     bool setLower(const T &v) {
         if (v < min_ || v > max_ || v > upper_) { return false; }
@@ -117,10 +115,6 @@ public:
         refreshUpperEdit();
         return true;
     }
-
-    void onLowerChanged(std::function<void(bool, const QString &)> callback) { callbackLower_ = std::move(callback); }
-
-    void onUpperChanged(std::function<void(bool, const QString &)> callback) { callbackUpper_ = std::move(callback); }
 
 private:
     virtual T fromString(const QString &str, bool &ok) const = 0;
@@ -139,7 +133,6 @@ private:
         upperEdit_->setText(toString(upper_));
     }
 
-    QString text_;
     T lower_, upper_, min_, max_;
     QRegularExpressionValidator validator_;
     QPointer<QLabel> label_;
@@ -162,8 +155,10 @@ public:
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,10}$")
                                                   : QStringLiteral("^\\d{0,10}$")),
-                           QString::number(defaultLower),
-                           QString::number(defaultUpper)) {}
+                           toString(min),
+                           toString(max),
+                           toString(defaultLower),
+                           toString(defaultUpper)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max)
@@ -188,8 +183,10 @@ public:
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,19}$")
                                                   : QStringLiteral("^\\d{0,19}$")),
-                           QString::number(defaultLower),
-                           QString::number(defaultUpper)) {}
+                           toString(min),
+                           toString(max),
+                           toString(defaultLower),
+                           toString(defaultUpper)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max)

@@ -57,34 +57,31 @@ public:
     ListForComboBox &operator=(ListForComboBox &&) = delete;
 
     explicit ListForComboBox(const QString &text, OptionListPtr options, const T &defaultValue,
-                            std::function<void(const T &, const QString &)> callback = [](const T &, const QString &) {})
+                             std::function<void(const T &, const QString &)> callback =
+                                     [](const T &, const QString &) {})
         : options_(std::move(options))
-          , index_(0)
           , label_(new QLabel(text))
           , combo_(new QComboBox)
           , callback_(std::move(callback)) {
-        const int i = indexOfOption(defaultValue);
-        index_ = i == -2 ? 0 : i;
-
-        if (index_ >= 0) {
+        if (const int index = indexOfOption(defaultValue); index != -1) {
             for (const auto &opt: *options_) { combo_->addItem(opt.second); }
-            combo_->setCurrentIndex(index_);
+            combo_->setCurrentIndex(index == -2 ? 0 : index);
         }
-
         connection_ = QObject::connect(
             combo_, &QComboBox::currentIndexChanged, combo_,
-            [this](const int index) {
-                if (!setIndex(index)) { return; }
-                callback_(value(), currentLabel());
-            });
+            [this](const int) { callback_(value(), currentLabel()); });
     }
 
-    virtual ~ListForComboBox() { QObject::disconnect(connection_); }
+    virtual ~ListForComboBox() {
+        QObject::disconnect(connection_);
+        delete label_;
+        delete combo_;
+    }
 
     [[nodiscard]] T value() const {
-        if (index_ == -1) { return T{}; }
-        if (index_ == -2) { return T{}; }
-        return (*options_)[index_].first;
+        if (!options_ || options_->isEmpty()) { return T{}; }
+        if (!combo_) { return T{}; }
+        return (*options_)[combo_->currentIndex()].first;
     }
 
     bool setValue(const T &v) { return setIndex(indexOfOption(v)); }
@@ -102,22 +99,19 @@ private:
         if (i == -1) { return false; }
         if (i == -2) { return false; }
         if (i >= options_->size()) { return false; }
-        index_ = i;
-        if (combo_) {
-            QSignalBlocker blocker(combo_);
-            combo_->setCurrentIndex(index_);
-        }
+        if (!combo_) { return false; }
+        QSignalBlocker blocker(combo_);
+        combo_->setCurrentIndex(i);
         return true;
     }
 
     [[nodiscard]] QString currentLabel() const {
-        if (index_ == -1) { return {}; }
-        if (index_ == -2) { return {}; }
-        return (*options_)[index_].second;
+        if (!combo_) { return {}; }
+        return combo_->currentText();
     }
 
     OptionListPtr options_;
-    int index_;
+    // int index_;
     QPointer<QLabel> label_;
     QPointer<QComboBox> combo_;
     QMetaObject::Connection connection_;
@@ -131,7 +125,7 @@ private:
 class BaudRateListForComboBox final : public ListForComboBox<QSerialPort::BaudRate> {
 public:
     explicit BaudRateListForComboBox(const QString &text,
-                                      const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600)
+                                     const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600)
         : ListForComboBox(text, sharedOptions(), defaultBaud) {}
 
 private:

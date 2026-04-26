@@ -2,8 +2,8 @@
 #include "AppConfig.h"
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Params/RangeForLineEdit.h"
 #include "Params/ParamForSlider.h"
+#include "Params/RangeForLineEdit.h"
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================

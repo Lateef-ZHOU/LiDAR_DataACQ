@@ -22,7 +22,7 @@
 //
 // 构造时内建 QLabel + QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / edit() 取指针后放入布局（Qt 自动 reparent）。
-// onChanged(callback) 注册值变化回调，替代原 bindTo。
+// 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
 // ============================================================
 
 template<typename T>
@@ -34,13 +34,13 @@ public:
                               T defaultValue,
                               const QRegularExpression &pattern,
                               const QString &initialText,
-                              const QString &placeholder)
-        : text_(text)
-          , value_(std::move(defaultValue))
-          , validator_(pattern)
+                              const QString &placeholder,
+                              std::function<void(bool, const QString &)> callback = [](bool, const QString &) {})
+        : value_(std::move(defaultValue))
           , label_(new QLabel(text))
-          , edit_(new QLineEdit) {
-        edit_->setValidator(&validator_);
+          , edit_(new QLineEdit)
+          , callback_(std::move(callback)) {
+        edit_->setValidator(new QRegularExpressionValidator(pattern, edit_));
         edit_->setPlaceholderText(placeholder);
         edit_->setText(initialText);
 
@@ -51,29 +51,21 @@ public:
                 if (input == toString()) { return; }
                 bool ok;
                 const T result = fromString(input, ok);
-                ok = ok && setValue(result);
-                if (!ok) { refreshEdit(); }
-                if (callback_) { callback_(ok, toString()); }
+                if (!ok) { refreshEdit(); } else { ok = setValue(result); }
+                callback_(ok, toString());
             });
     }
 
     virtual ~ParamForLineEdit() {
-        if (connection_) { QObject::disconnect(connection_); }
-        if (label_ && !label_->parent()) { delete label_; }
-        if (edit_ && !edit_->parent()) { delete edit_; }
+        QObject::disconnect(connection_);
+        delete label_;
+        delete edit_;
     }
 
     [[nodiscard]] T value() const { return value_; }
-    [[nodiscard]] bool isValid() const { return isValid(value_); }
     [[nodiscard]] QString toString() const { return toString(value_); }
-    [[nodiscard]] QString text() const { return text_; }
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QLineEdit *edit() const { return edit_; }
-
-    void setText(const QString &text) {
-        text_ = text;
-        if (label_) { label_->setText(text_); }
-    }
 
     bool setValue(const T &v) {
         if (!isValid(v)) { return false; }
@@ -81,8 +73,6 @@ public:
         refreshEdit();
         return true;
     }
-
-    void onChanged(std::function<void(bool, const QString &)> callback) { callback_ = std::move(callback); }
 
 private:
     [[nodiscard]] virtual bool isValid(const T &t) const = 0;
@@ -97,9 +87,7 @@ private:
         edit_->setText(toString(value_));
     }
 
-    QString text_;
     T value_;
-    QRegularExpressionValidator validator_;
     QPointer<QLabel> label_;
     QPointer<QLineEdit> edit_;
     QMetaObject::Connection connection_;
@@ -112,7 +100,8 @@ private:
 // ------------------------------------------------------------
 class IntParamForLineEdit final : public ParamForLineEdit<int> {
 public:
-    explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min, const int max)
+    explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min,
+                                 const int max)
         : ParamForLineEdit(text, defaultValue,
                            QRegularExpression(min < 0
                                                   ? QStringLiteral("^-?\\d{0,10}$")
