@@ -24,9 +24,23 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
 
-# 依赖搜索路径
+# 依赖搜索路径 —— Qt 后缀按编译器自动选择
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set(QT_COMPILER_SUFFIX "msvc2022_64")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+        set(QT_COMPILER_SUFFIX "msvc2022_64")
+    else()
+        set(QT_COMPILER_SUFFIX "llvm-mingw_64")
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(QT_COMPILER_SUFFIX "mingw_64")
+else()
+    message(FATAL_ERROR "不支持的编译器: ${CMAKE_CXX_COMPILER_ID}")
+endif()
+
 set(CMAKE_PREFIX_PATH
-        "C:/CPPLibrary/Qt/6.11.0/llvm-mingw_64"
+        "C:/CPPLibrary/Qt/6.11.0/${QT_COMPILER_SUFFIX}"
         "C:/CPPLibrary/NPCap"
         "C:/CPPLibrary/VisualizationToolkit"
         "C:/CPPLibrary/QCustomPlot"
