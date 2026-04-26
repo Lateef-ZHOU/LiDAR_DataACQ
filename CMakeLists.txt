@@ -25,12 +25,22 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
 
 # 依赖搜索路径
-set(CMAKE_PREFIX_PATH
-        "C:/CPPLibrary/Qt/6.11.0/llvm-mingw_64"
-        "C:/CPPLibrary/NPCap"
-        "C:/CPPLibrary/VisualizationToolkit"
-        "C:/CPPLibrary/QCustomPlot"
-)
+if (MSVC)
+    set(CMAKE_PREFIX_PATH
+            "C:/CPPLibrary/Qt/6.11.0/msvc2022_64"
+            "C:/CPPLibrary/NPCap"
+            "C:/CPPLibrary/VisualizationToolkit"
+            "C:/CPPLibrary/QCustomPlot"
+    )
+else ()
+    set(CMAKE_PREFIX_PATH
+            "C:/CPPLibrary/Qt/6.11.0/llmv-mingw——64"
+            "C:/CPPLibrary/NPCap"
+            "C:/CPPLibrary/VisualizationToolkit"
+            "C:/CPPLibrary/QCustomPlot"
+    )
+
+endif ()
 
 # 寻找依赖
 find_package(Qt6 REQUIRED COMPONENTS
