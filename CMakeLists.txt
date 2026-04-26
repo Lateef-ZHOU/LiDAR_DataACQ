@@ -115,7 +115,6 @@ set(SRC_FILES
         # Status
 
         # Widgets
-        ${CMAKE_SOURCE_DIR}/src/Widgets/DetachableTabWidget.cpp
 #        ${CMAKE_SOURCE_DIR}/src/AppUIStore.cpp
 )
 
