@@ -76,8 +76,8 @@ public:
   virtual ~ListForComboBox()
   {
     QObject::disconnect(connection_);
-    delete label_;
-    delete combo_;
+    // delete label_;
+    // delete combo_;
   }
 
   [[nodiscard]] T value() const

@@ -1,7 +1,16 @@
 {
   "permissions": {
     "allow": [
-      "Bash(xxd)"
+      "Bash(xxd)",
+      "Bash(git fetch *)",
+      "Bash(git pull *)",
+      "mcp__clion__get_file_text_by_path",
+      "mcp__clion__find_files_by_name_keyword",
+      "mcp__clion__search_file",
+      "mcp__clion__search_symbol",
+      "mcp__clion__search_text",
+      "mcp__clion__search_in_files_by_text",
+      "mcp__clion__list_directory_tree"
     ]
   }
 }
