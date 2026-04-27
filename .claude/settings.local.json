@@ -10,7 +10,9 @@
       "mcp__clion__search_symbol",
       "mcp__clion__search_text",
       "mcp__clion__search_in_files_by_text",
-      "mcp__clion__list_directory_tree"
+      "mcp__clion__list_directory_tree",
+      "mcp__clion__read_file",
+      "mcp__clion__build_project"
     ]
   }
 }

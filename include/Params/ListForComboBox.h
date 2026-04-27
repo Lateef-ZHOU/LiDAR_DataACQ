@@ -18,6 +18,8 @@
 
 // Windows 网卡枚举（顺序敏感）
 // clang-format off  --  顺序敏感：WinSock2.h 必须在 Windows.h 之前
+#include "DAQNPCapture.h"
+
 #include <WinSock2.h>
 #include <iphlpapi.h>
 #pragma comment(lib, "iphlpapi.lib")
@@ -317,6 +319,7 @@ struct NetworkInterfaceInfo
   {
     return pcapDeviceName == o.pcapDeviceName;
   }
+  bool operator!=(const NetworkInterfaceInfo & networkInterfaceInfo) const;
 };
 
 // ------------------------------------------------------------

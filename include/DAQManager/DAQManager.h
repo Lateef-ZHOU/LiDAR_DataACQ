@@ -1,8 +1,7 @@
 #pragma once
+#include "AppStatusBar.h"
+#include "DAQNPCapture.h"
 #include <QObject>
-#include "AppParamStore.h"
-
-class DAQNPCapture;
 
 // ============================================================
 // DAQManager — DAQ 采集管理器
@@ -20,15 +19,12 @@ class DAQManager : public QObject {
     Q_OBJECT
 
 public:
-    explicit DAQManager(AppParamStore &params, QObject *parent = nullptr);
+    explicit DAQManager(const AppStatusBar & appStatus, QObject *parent = nullptr);
 
-    ~DAQManager();
-
-    // ── PTZ 角度转发（由 PTZManager 在实时角度更新时调用）────────
-    void updatePTZAngles(double longitude, double latitude);
+    ~DAQManager() override;
 
     // ── DAQ 设备连接 ──────────────────────────────────────────────
-    bool connectToDevice();
+    bool connectToDevice() const;
 
     bool disconnectFromDevice();
 
@@ -46,7 +42,7 @@ public:
 
     bool stopRun();
 
-    bool isConnected() const;
+    [[nodiscard]] bool isConnected() const;
 
 signals:
     // 转发自 DAQNPCapture，供 PLTManager / RUNManager 订阅
@@ -67,7 +63,7 @@ private slots:
 private:
     enum class RunType { Stopped, Testing, Running };
 
-    AppParamStore &params_;
+    const AppStatusBar &appStatus_;
     DAQNPCapture *capture_;
     RunType runType_ = RunType::Stopped;
 };

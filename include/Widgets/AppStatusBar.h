@@ -39,13 +39,7 @@ public:
         resetPTZSerialStatus();
     }
 
-    ~AppStatusBar() {
-        if (daqNetworkLabel_ && !daqNetworkLabel_->parent()) delete daqNetworkLabel_;
-        if (ptzSerialLabel_ && !ptzSerialLabel_->parent()) delete ptzSerialLabel_;
-        if (daqReceiveBar_ && !daqReceiveBar_->parent()) delete daqReceiveBar_;
-        if (ptzReceiveBar_ && !ptzReceiveBar_->parent()) delete ptzReceiveBar_;
-        if (messageBar_ && !messageBar_->parent()) delete messageBar_;
-    }
+    ~AppStatusBar() = default;
 
     AppStatusBar(const AppStatusBar &) = delete;
 
