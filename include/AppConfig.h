@@ -205,8 +205,7 @@ namespace AppConfig {
     // CNR（dB）：物理范围 ±25 dB
     namespace PLT2DHOM {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DataProcessConfig::homSpecDbin
-                                       * DataProcessConfig::homDBinDist; // 80 × 150 m
+        static constexpr int distMax = DataProcessConfig::homSpecDbin * DataProcessConfig::homDBinDist; // 80 × 150 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;
@@ -220,8 +219,7 @@ namespace AppConfig {
     // WS / CNR 同 HOM
     namespace PLT2DCDL {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DataProcessConfig::cdlSpecDbin
-                                       * DataProcessConfig::cdlDBinDist; // 400 × 60 m
+        static constexpr int distMax = DataProcessConfig::cdlSpecDbin * DataProcessConfig::cdlDBinDist; // 400 × 60 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;

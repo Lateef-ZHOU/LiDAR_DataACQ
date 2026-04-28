@@ -13,37 +13,46 @@
 // 四个绘图 Tab（VTK 3D / QCP 2D）暂用空 QWidget 占位。
 // 按钮成员保留，待对应 Manager 移植后统一在此连接信号。
 // ============================================================
-class AppWindow final : public QMainWindow
-{
-  Q_OBJECT
+class AppWindow final : public QMainWindow {
+    Q_OBJECT public:
+    explicit AppWindow(QWidget *parent = nullptr);
 
-public:
-  explicit AppWindow(QWidget *parent = nullptr);
-
-  ~AppWindow() override = default;
+    ~AppWindow() override = default;
 
 private:
-  // ── DAQ Tab 构建 ────────────────────────────────────────
-  QWidget *buildDAQNetworkTab() const;
-  QWidget *buildDAQParamsTab() const;
-  QWidget *buildDAQTestTab() const;
-  // ── PTZ Tab 构建 ────────────────────────────────────────
-  QWidget *buildPTZSerialTab() const;
-  QWidget *buildPTZParamsTab() const;
-  QWidget *buildPTZTestTab() const;
-  // ── RUN Tab 构建 ────────────────────────────────────────
-  QWidget *buildRUNFixedAxisTab() const;
-  QWidget *buildRUNOffsetFourTab() const;
-  QWidget *buildRUNManualFourTab() const;
-  // ── PLT 3D Tab 构建 ─────────────────────────────────────
-  QWidget *buildPLT3DHOMTab() const;
-  QWidget *buildPLT3DCDLTab() const;
-  // ── PLT 2D Tab 构建 ─────────────────────────────────────
-  QWidget *buildPLT2DHOMTab() const;
-  QWidget *buildPLT2DCDLTab() const;
+    // ── DAQ Tab 构建 ────────────────────────────────────────
+    QWidget *buildDAQNetworkTab() const;
 
-  // ── UI控件集合 ──────────────────────────────────────────
-  AppUIStore uiStore;
-  // ── 参数与状态栏聚合 ──────────────────────────────────────
-  AppParamStore params_;
+    QWidget *buildDAQParamsTab() const;
+
+    QWidget *buildDAQTestTab() const;
+
+    // ── PTZ Tab 构建 ────────────────────────────────────────
+    QWidget *buildPTZSerialTab() const;
+
+    QWidget *buildPTZParamsTab() const;
+
+    QWidget *buildPTZTestTab() const;
+
+    // ── RUN Tab 构建 ────────────────────────────────────────
+    QWidget *buildRUNFixedAxisTab() const;
+
+    QWidget *buildRUNOffsetFourTab() const;
+
+    QWidget *buildRUNManualFourTab() const;
+
+    // ── PLT 3D Tab 构建 ─────────────────────────────────────
+    QWidget *buildPLT3DHOMTab() const;
+
+    QWidget *buildPLT3DCDLTab() const;
+
+    // ── PLT 2D Tab 构建 ─────────────────────────────────────
+    QWidget *buildPLT2DHOMTab() const;
+
+    QWidget *buildPLT2DCDLTab() const;
+
+    // ── UI控件集合 ──────────────────────────────────────────
+    AppUIStore uiStore;
+    // ── 参数与状态栏聚合 ──────────────────────────────────────
+    AppParamStore params_;
 };

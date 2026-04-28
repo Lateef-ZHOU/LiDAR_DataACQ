@@ -16,20 +16,19 @@
 // 生命周期：由 AppWindow 以值（或指针）方式持有，通过引用传递给其他模块。
 // ============================================================
 class DAQManager : public QObject {
-    Q_OBJECT
-
-public:
-    explicit DAQManager(const AppStatusBar & appStatus, QObject *parent = nullptr);
+    Q_OBJECT public:
+    explicit DAQManager(const AppStatusBar &appStatus, QObject *parent = nullptr);
 
     ~DAQManager() override;
 
     // ── DAQ 设备连接 ──────────────────────────────────────────────
-    bool connectToDevice() const;
+    bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
+                         const quint32 &deviceIPv4, const quint16 &devicePort) const;
 
     bool disconnectFromDevice();
 
     // ── 采集参数下发 ──────────────────────────────────────────────
-    bool sendParamsToDevice();
+    bool sendParamsToDevice(const quint16 &gain, const quint16 &maxValue, const quint16 &durationSec) const;
 
     // ── 采集测试 ──────────────────────────────────────────────────
     // saveData：是否将数据写入磁盘（来自 AppWindow 的 chkDAQTestSave 状态）
@@ -46,12 +45,8 @@ public:
 
 signals:
     // 转发自 DAQNPCapture，供 PLTManager / RUNManager 订阅
-    void oneFFTReceived(std::shared_ptr<const QByteArray> frame,
-                        QString sessionDir,
-                        QString fileStem,
-                        QString timeStem,
-                        double longitude,
-                        double latitude);
+    void oneSPECReceived(std::shared_ptr<const QByteArray> frame, QString sessionDir, QString fileStem,
+                         QString timeStem, double longitude, double latitude);
 
     void testReceiveFinished(); // 单次测试采集完成
     void runReceiveFinished(); // 单次正式采集完成（Loop 模式每帧触发）
@@ -61,7 +56,11 @@ private slots:
     void onReceiveFinished(); // 分发 testReceiveFinished / runReceiveFinished
 
 private:
-    enum class RunType { Stopped, Testing, Running };
+    enum class RunType {
+        Stopped,
+        Testing,
+        Running
+    };
 
     const AppStatusBar &appStatus_;
     DAQNPCapture *capture_;

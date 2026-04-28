@@ -1,5 +1,6 @@
 #pragma once
 #include <QByteArray>
+#include <pcap.h>
 
 // ============================================================
 // DAQStaticToolkit — 纯静态网络包构造工具
@@ -17,26 +18,28 @@ public:
 
     ~DAQStaticToolkit() = delete;
 
-    // ── 以太网帧构建 ─────────────────────────────────────────────
+public:
+    // ── 以太网帧发送 ─────────────────────────────────────────────
+    static bool sendUDPPacket(pcap_t *, const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+                              const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
+                              const QByteArray &payload);
+
+    // 发送 ARP 应答
+    static bool sendARPReply(pcap_t *, const QByteArray &srcMAC, const quint32 &srcIP, const QByteArray &dstMAC,
+                             const quint32 &dstIP);
+
+private:
     // 构建完整的 Ethernet II / IPv4 / UDP 帧（含 IP 与 UDP 校验和）
-    static QByteArray BuildUDPPacket(const QByteArray &srcMAC,
-                                     const QByteArray &dstMAC,
-                                     const QHostAddress &srcIP,
-                                     const QHostAddress &dstIP,
-                                     quint16 srcPort,
-                                     quint16 dstPort,
+    static QByteArray BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+                                     const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                                      const QByteArray &payload);
 
     // 构建 ARP 应答帧（操作码 = 2）
-    static QByteArray BuildARPPacket(const QByteArray &srcMAC,
-                                     const QHostAddress &srcIP,
-                                     const QByteArray &dstMAC,
-                                     const QHostAddress &dstIP);
+    static QByteArray BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+                                     const quint32 &dstIPv4);
 
 private:
     static quint16 CalcIPChecksum(const unsigned char *data, int length);
 
-    static quint16 CalcUDPChecksum(const unsigned char *ipHeader,
-                                   const unsigned char *udpPacket,
-                                   int udpLength);
+    static quint16 CalcUDPChecksum(const unsigned char *ipHeader, const unsigned char *udpPacket, int udpLength);
 };

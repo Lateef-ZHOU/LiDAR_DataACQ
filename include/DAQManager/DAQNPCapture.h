@@ -1,13 +1,5 @@
 #pragma once
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-#include <pcap.h>
-#ifdef __cplusplus
-}
-#endif
 #include "AppConfig.h"
 #include "AppStatusBar.h"
 #include "DAQStaticToolkit.h"
@@ -17,6 +9,7 @@ extern "C"
 #include <QTimer>
 #include <atomic>
 #include <memory>
+#include <pcap.h>
 
 // ============================================================
 // DAQNPCapture — NPcap 抓包 / 发包线程
@@ -27,107 +20,95 @@ extern "C"
 //   · PTZ 角度通过 updateAngles() 由外部推入，不再全局拉取
 //   · startReceive(bool isLoop, int durationSec, ...) 接收本次发送的累积时间，
 //     用于精确设置应答超时定时器（(durationSec + 2) × 1000 ms）
-//   · OneFFTReceived 信号的角度参数由 quint16 改为 double（真实值，单位°）
+//   · OneSPECReceived 信号的角度参数由 quint16 改为 double（真实值，单位°）
 // ============================================================
-class DAQNPCapture : public QThread
-{
-  Q_OBJECT
+class DAQNPCapture : public QThread {
+    Q_OBJECT public:
+    explicit DAQNPCapture(const AppStatusBar &appStatus, QObject *parent);
+
+    ~DAQNPCapture() override;
+
+    // 设备连接服务
+signals:
+    void runAutoExit();
 
 public:
-  explicit DAQNPCapture(const AppStatusBar &appStatus, QObject *parent);
-  ~DAQNPCapture() override;
+    bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
+                         const quint32 &deviceIPv4, const quint16 &devicePort);
 
-  // ── 连接管理 ─────────────────────────────────────────────────
-  bool isConnected() const;
-
-  bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo,
-                       const quint32 &hostIPv4, const int &hostPort,
-                       const quint32 &deviceIPv4, const int &devicePort);
-
-  void disconnectFromDevice();
-
-  // ── 参数下发（直接传值，调用方从 AppParamStore 读取）────────
-  bool sendParamsGain(int gain);
-
-  bool sendParamsMaxValue(int maxValue) const;
-
-  bool sendParamsDuration(int durationSec) const;
-
-  bool sendARPReply(const QByteArray &dstMAC, const quint32 &dstIP);
-
-  // ── 接收控制 ─────────────────────────────────────────────────
-  // durationSec：本次采集期望的单帧时长（秒），用于计算超时定时器
-  bool startReceive(bool isLoop, int durationSec,
-                    const QString &sessionDir = {});
-
-  void stopReceive();
-
-signals:
-  void runAutoExit();
-
-  void oneFFTReceived(std::shared_ptr<const QByteArray> frame,
-                      QString sessionDir, QString fileStem, QString timeStem,
-                      double longitude, double latitude);
-
-  void receiveFinished();
-
-  void receiveNeedRestart();
+    void disconnectFromDevice();
 
 protected:
-  void run() override;
+    void run() override;
+
+    void stop();
 
 private:
-  void stop(); // 等待 pcap_loop 退出
-  bool openIface(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
-                 const int &hostPort, const quint32 &deviceIPv4,
-                 const int &devicePort);
+    bool openIface(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
+                   const quint32 &deviceIPv4, const quint16 &devicePort);
 
-  bool setFilter(quint32 hostIPv4, int hostPort, const quint32 &deviceIPv4,
-                 const int &devicePort);
+    bool setFilter(const quint32 &hostIPv4, const quint16 &hostPort, const quint32 &deviceIPv4,
+                   const quint16 &devicePort);
 
-  void closeIface();
+    void closeIface();
 
-  void resetFilter();
+    void resetFilter();
 
-  void sendStartReceive(quint16) const;
+    bool isConnected() const;
 
-  bool restartReceive();
+private:
+    pcap_t *pcapHandle_ = nullptr;
+    bool filterSet_ = false;
+    NetworkInterfaceInfo cachedIfaceInfo_;
+    quint32 cachedHostIPv4_{};
+    quint16 cachedHostPort_{};
+    quint32 cachedDeviceIPv4_{};
+    quint16 cachedDevicePort_{};
 
-  QByteArray buildParamsPacket(quint8 paramsType, quint16 paramsValue) const;
+    // 参数配置服务
+public:
+    bool sendParamsGain(const quint16 &gain) const;
 
-  static void pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr,
-                           const u_char *packet);
+    bool sendParamsMaxValue(const quint16 &maxValue) const;
 
-  void udpReceiver(const u_char *packet, int length);
+    bool sendParamsDuration(const quint16 &durationSec) const;
 
-  // ── 成员 ──────────────────────────────────────────────────────
-  const AppStatusBar &appStatus_;
+private:
+    // 数据接受服务
+signals:
+    void oneSPECReceived(std::shared_ptr<const QByteArray> frame, QString sessionDir, QString fileStem,
+                         QString timeStem, double longitude, double latitude);
 
-  pcap_t *pcapHandle_ = nullptr;
-  bool filterSet_ = false;
-  NetworkInterfaceInfo
-      cachedIfaceInfo_;    // 上次打开时的网卡 pcap 名，用于检测切换
-  quint32 cachedHostIPv4_; // 上次安装过滤器时的本机 IP
-  quint16 cachedHostPort_;     // 上次安装过滤器时的本机端口
-  quint32 cachedDeviceIPv4_;
-  quint16 cachedDevicePort_;
+public:
+    enum class ReceiveFlag {
+        None,
+        OneShot,
+        Always
+    };
 
-  double cachedLongitude_ = 0.0; // 由 PTZManager 推入的最新水平角（°）
-  double cachedLatitude_ = 0.0;  // 由 PTZManager 推入的最新垂直角（°）
+    bool startReceive(bool isLoop, int durationSec, const QString &sessionDir = {});
 
-  enum class ReceiveFlag
-  {
-    None,
-    OneShot,
-    Always
-  };
+    void stopReceive();
 
-  std::atomic<ReceiveFlag> receiveFlag_{ReceiveFlag::None};
+private:
+    bool restartReceive();
 
-  quint32 packetOfBuffer_ = 0;
-  quint8 fftBuffer_[AppConfig::UDPPacketConfig::allSpecByte] = {};
-  quint32 fftID_ = 0;
-  QString sessionDir_;
+    void sendRecvRequest(const quint16 &) const;
 
-  QTimer receiveTimer_; // 单次触发；超时后重启接收（Loop 模式）
+    void udpReceiver(const u_char *packet, int length);
+
+    static void pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr, const u_char *packet);
+
+private:
+    std::atomic<ReceiveFlag> receiveFlag_{ReceiveFlag::None};
+    quint32 packetOfBuffer_ = 0;
+    quint32 specID_ = 0;
+    quint8 specBuffer_[AppConfig::UDPPacketConfig::allSpecByte] = {};
+    double cachedLongitude_ = 0.0; // 由 PTZManager 推入的最新水平角（°）
+    double cachedLatitude_ = 0.0; // 由 PTZManager 推入的最新垂直角（°）
+
+    //看门狗定时器服务
+private:
+    QTimer receiveTimer_; // 单次触发；超时后重启接收（Loop 模式）
+    const AppStatusBar &appStatus_;
 };

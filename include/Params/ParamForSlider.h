@@ -15,21 +15,17 @@
 
 class IntParamForSlider {
 public:
-    explicit IntParamForSlider(const QString &text,
-                               const int defaultValue, const int min, const int max,
-                               std::function<void(int)> callback,
-                               const int step = 1)
-        : label_(new QLabel(text))
-          , slider_(new QSlider(Qt::Horizontal))
-          , callback_(std::move(callback)) {
+    explicit IntParamForSlider(const QString &text, const int defaultValue, const int min, const int max,
+                               std::function<void(int)> callback, const int step = 1) : label_(new QLabel(text)),
+                                                                                        slider_(new QSlider(
+                                                                                            Qt::Horizontal)),
+                                                                                        callback_(std::move(callback)) {
         slider_->setMinimum(min);
         slider_->setMaximum(max);
         slider_->setSingleStep(step);
         slider_->setValue(defaultValue);
 
-        connection_ = QObject::connect(
-            slider_, &QSlider::valueChanged, slider_,
-            [this](const int v) { callback_(v); });
+        connection_ = QObject::connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) { callback_(v); });
     }
 
     ~IntParamForSlider() {

@@ -12,7 +12,12 @@
       "mcp__clion__search_in_files_by_text",
       "mcp__clion__list_directory_tree",
       "mcp__clion__read_file",
-      "mcp__clion__build_project"
+      "mcp__clion__build_project",
+      "mcp__clion__get_compiler_info",
+      "mcp__clion__get_file_problems",
+      "mcp__clion__search_regex",
+      "mcp__clion__get_symbol_info",
+      "mcp__clion__replace_text_in_file"
     ]
   }
 }

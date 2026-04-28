@@ -1,10 +1,34 @@
 #include "DAQStaticToolkit.h"
-#include <cstring>
 
 // clang-format off  --  顺序敏感：WinSock2.h 必须在 Windows.h 之前
+#include <pcap.h>
 #include <WinSock2.h>
-#include <Windows.h>
 // clang-format on
+
+// ============================================================
+// sendUDPPacket
+// ============================================================
+bool DAQStaticToolkit::sendUDPPacket(pcap_t *const pcapHandle_, const QByteArray &srcMAC, const QByteArray &dstMAC,
+                                     const quint32 &srcIPv4, const quint32 &dstIPv4, const quint16 &srcPort,
+                                     const quint16 &dstPort, const QByteArray &payload) {
+    if (!pcapHandle_) { return false; }
+    if (const QByteArray pkt = BuildUDPPacket(srcMAC, dstMAC, srcIPv4, dstIPv4, srcPort, dstPort, payload);
+        pcap_sendpacket(pcapHandle_, reinterpret_cast<const u_char *>(pkt.constData()), static_cast<int>(pkt.size()))) {
+        return false;
+    }
+    return true;
+}
+
+// ============================================================
+// sendARPReply
+// ============================================================
+bool DAQStaticToolkit::sendARPReply(pcap_t *const pcapHandle_, const QByteArray &srcMAC, const quint32 &srcIP,
+                                    const QByteArray &dstMAC, const quint32 &dstIP) {
+    if (!pcapHandle_) { return false; }
+    if (const QByteArray pkt = BuildARPPacket(srcMAC, dstMAC, srcIP, dstIP); pcap_sendpacket(
+        pcapHandle_, reinterpret_cast<const u_char *>(pkt.constData()), static_cast<int>(pkt.size()))) { return false; }
+    return true;
+}
 
 // ============================================================
 // BuildUDPPacket
@@ -12,12 +36,8 @@
 // 构建完整的 Ethernet II / IPv4 / UDP 帧。
 // 包结构：以太网头(14) + IP头(20) + UDP头(8) + Payload
 // ============================================================
-QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC,
-                                            const QByteArray &dstMAC,
-                                            const QHostAddress &srcIP,
-                                            const QHostAddress &dstIP,
-                                            quint16 srcPort,
-                                            quint16 dstPort,
+QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+                                            const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                                             const QByteArray &payload) {
     const int totalLen = 14 + 20 + 8 + payload.size();
     QByteArray packet(totalLen, 0);
@@ -48,12 +68,10 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC,
     const int ipCsumOff = off;
     d[off++] = 0x00;
     d[off++] = 0x00; // Checksum (filled later)
-    const quint32 srcIPv4 = srcIP.toIPv4Address();
     d[off++] = (srcIPv4 >> 24) & 0xFF;
     d[off++] = (srcIPv4 >> 16) & 0xFF;
     d[off++] = (srcIPv4 >> 8) & 0xFF;
     d[off++] = srcIPv4 & 0xFF;
-    const quint32 dstIPv4 = dstIP.toIPv4Address();
     d[off++] = (dstIPv4 >> 24) & 0xFF;
     d[off++] = (dstIPv4 >> 16) & 0xFF;
     d[off++] = (dstIPv4 >> 8) & 0xFF;
@@ -90,15 +108,9 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC,
 //
 // 构建 ARP 应答帧（操作码 = 2，共 42 字节）。
 // ============================================================
-QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC,
-                                            const QHostAddress &srcIP,
-                                            const QByteArray &dstMAC,
-                                            const QHostAddress &dstIP) {
-    if (srcMAC.size() != 6 || dstMAC.size() != 6)
-        return {};
-    if (srcIP.protocol() != QAbstractSocket::IPv4Protocol
-        || dstIP.protocol() != QAbstractSocket::IPv4Protocol)
-        return {};
+QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+                                            const quint32 &dstIPv4) {
+    if (srcMAC.size() != 6 || dstMAC.size() != 6) return {};
 
     QByteArray packet(42, 0);
     auto *d = reinterpret_cast<unsigned char *>(packet.data());
@@ -123,18 +135,16 @@ QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC,
     d[off++] = 0x02; // Opcode = Reply
     std::memcpy(d + off, srcMAC.constData(), 6);
     off += 6;
-    const quint32 sIP = srcIP.toIPv4Address();
-    d[off++] = (sIP >> 24) & 0xFF;
-    d[off++] = (sIP >> 16) & 0xFF;
-    d[off++] = (sIP >> 8) & 0xFF;
-    d[off++] = sIP & 0xFF;
+    d[off++] = (srcIPv4 >> 24) & 0xFF;
+    d[off++] = (srcIPv4 >> 16) & 0xFF;
+    d[off++] = (srcIPv4 >> 8) & 0xFF;
+    d[off++] = srcIPv4 & 0xFF;
     std::memcpy(d + off, dstMAC.constData(), 6);
     off += 6;
-    const quint32 tIP = dstIP.toIPv4Address();
-    d[off++] = (tIP >> 24) & 0xFF;
-    d[off++] = (tIP >> 16) & 0xFF;
-    d[off++] = (tIP >> 8) & 0xFF;
-    d[off++] = tIP & 0xFF;
+    d[off++] = (dstIPv4 >> 24) & 0xFF;
+    d[off++] = (dstIPv4 >> 16) & 0xFF;
+    d[off++] = (dstIPv4 >> 8) & 0xFF;
+    d[off++] = dstIPv4 & 0xFF;
 
     return packet;
 }
@@ -142,18 +152,15 @@ QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC,
 // ============================================================
 // CalcIPChecksum / CalcUDPChecksum  （私有辅助）
 // ============================================================
-quint16 DAQStaticToolkit::CalcIPChecksum(const unsigned char *data, int length) {
+quint16 DAQStaticToolkit::CalcIPChecksum(const unsigned char *data, const int length) {
     quint32 sum = 0;
-    for (int i = 0; i < length; i += 2)
-        sum += (static_cast<quint16>(data[i]) << 8) | data[i + 1];
-    while (sum >> 16)
-        sum = (sum & 0xFFFF) + (sum >> 16);
+    for (int i = 0; i < length; i += 2) sum += (static_cast<quint16>(data[i]) << 8) | data[i + 1];
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
     return static_cast<quint16>(~sum);
 }
 
-quint16 DAQStaticToolkit::CalcUDPChecksum(const unsigned char *ipHeader,
-                                          const unsigned char *udpPacket,
-                                          int udpLength) {
+quint16 DAQStaticToolkit::CalcUDPChecksum(const unsigned char *ipHeader, const unsigned char *udpPacket,
+                                          const int udpLength) {
     quint32 sum = 0;
     // 伪头部：源 IP + 目的 IP + 协议 + UDP 长度
     for (int i = 12; i < 16; i += 2) sum += (static_cast<quint16>(ipHeader[i]) << 8) | ipHeader[i + 1];
@@ -162,12 +169,9 @@ quint16 DAQStaticToolkit::CalcUDPChecksum(const unsigned char *ipHeader,
     sum += static_cast<quint16>(udpLength);
     // UDP 头 + Payload
     for (int i = 0; i < udpLength; i += 2) {
-        if (i + 1 < udpLength)
-            sum += (static_cast<quint16>(udpPacket[i]) << 8) | udpPacket[i + 1];
-        else
-            sum += static_cast<quint16>(udpPacket[i]) << 8;
+        if (i + 1 < udpLength) sum += (static_cast<quint16>(udpPacket[i]) << 8) | udpPacket[i + 1];
+        else sum += static_cast<quint16>(udpPacket[i]) << 8;
     }
-    while (sum >> 16)
-        sum = (sum & 0xFFFF) + (sum >> 16);
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
     return static_cast<quint16>(~sum);
 }

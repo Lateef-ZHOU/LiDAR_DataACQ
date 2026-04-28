@@ -17,12 +17,11 @@
 
 class AppStatusBar {
 public:
-    AppStatusBar()
-        : daqNetworkLabel_(new QLabel)
-          , ptzSerialLabel_(new QLabel)
-          , daqReceiveBar_(new QStatusBar)
-          , ptzReceiveBar_(new QStatusBar)
-          , messageBar_(new QStatusBar) {
+    AppStatusBar() : daqNetworkLabel_(new QLabel),
+                     ptzSerialLabel_(new QLabel),
+                     daqReceiveBar_(new QStatusBar),
+                     ptzReceiveBar_(new QStatusBar),
+                     messageBar_(new QStatusBar) {
         daqNetworkLabel_->setMinimumWidth(400);
         ptzSerialLabel_->setMinimumWidth(150);
 
@@ -57,13 +56,11 @@ public:
     [[nodiscard]] QStatusBar *messageBar() const { return messageBar_; }
 
     // ── DAQ 网络配置状态 ──────────────────────────────────────
-    void setDAQNetworkStatus(const QString &ifaceName,
-                             const QString &hostAddr, const QString &hostPort,
+    void setDAQNetworkStatus(const QString &ifaceName, const QString &hostAddr, const QString &hostPort,
                              const QString &deviceAddr, const QString &devicePort) const {
         if (!daqNetworkLabel_) { return; }
         daqNetworkLabel_->setText(
-            QString("网络配置：%1 %2:%3<-->%4:%5")
-            .arg(ifaceName, hostAddr, hostPort, deviceAddr, devicePort));
+            QString("网络配置：%1 %2:%3<-->%4:%5").arg(ifaceName, hostAddr, hostPort, deviceAddr, devicePort));
     }
 
     void resetDAQNetworkStatus() const {
@@ -85,17 +82,13 @@ public:
     // ── DAQ 数据接收状态（2 s 自动消隐）─────────────────────
     void setDAQReceiveStatus(const int fftID, const bool received) const {
         if (!daqReceiveBar_) { return; }
-        daqReceiveBar_->showMessage(
-            QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
+        daqReceiveBar_->showMessage(QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
     }
 
     // ── PTZ 数据接收状态（2 s 自动消隐）─────────────────────
     void setPTZReceiveStatus(const double longitude, const double latitude) const {
         if (!ptzReceiveBar_) { return; }
-        ptzReceiveBar_->showMessage(
-            QString("水平：%1° 垂直：%2°")
-            .arg(longitude, 0, 'f', 2)
-            .arg(latitude, 0, 'f', 2), 2000);
+        ptzReceiveBar_->showMessage(QString("水平：%1° 垂直：%2°").arg(longitude, 0, 'f', 2).arg(latitude, 0, 'f', 2), 2000);
     }
 
     // ── 通用消息（2 s 自动消隐）──────────────────────────────

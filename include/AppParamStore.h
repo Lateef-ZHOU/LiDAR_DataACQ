@@ -35,29 +35,17 @@ public:
     AppParamStore &operator=(AppParamStore &&) = delete;
 
     // ── DAQ 网络 ──────────────────────────────────────────────
-    NetworkInterfaceListForComboBox networkInterface{
-        "网卡", [](const NetworkInterfaceInfo &, const QString &) {}
-    };
-    IPv4ParamForLineEdit hostIPv4{
-        "本机 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::hostIPv4
-    };
+    NetworkInterfaceListForComboBox networkInterface{"网卡", [](const NetworkInterfaceInfo &, const QString &) {}};
+    IPv4ParamForLineEdit hostIPv4{"本机 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::hostIPv4};
     IntParamForLineEdit hostPort{
-        "本机端口", AppConfig::DAQNetwork::hostPort,
-        AppConfig::DAQNetwork::hostPortMin,
-        AppConfig::DAQNetwork::hostPortMax,
+        "本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin, AppConfig::DAQNetwork::hostPortMax,
         [](bool, const QString &) {}
     };
-    MACParamForLineEdit deviceMAC{
-        "设备 MAC", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceMAC
-    };
-    IPv4ParamForLineEdit deviceIPv4{
-        "设备 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceIPv4
-    };
+    MACParamForLineEdit deviceMAC{"设备 MAC", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceMAC};
+    IPv4ParamForLineEdit deviceIPv4{"设备 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceIPv4};
     IntParamForLineEdit devicePort{
-        "设备端口", AppConfig::DAQNetwork::devicePort,
-        AppConfig::DAQNetwork::devicePortMin,
-        AppConfig::DAQNetwork::devicePortMax,
-        [](bool, const QString &) {}
+        "设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
+        AppConfig::DAQNetwork::devicePortMax, [](bool, const QString &) {}
     };
 
     // ── DAQ 采集参数 ───────────────────────────────────────────
@@ -70,19 +58,13 @@ public:
         [](bool, const QString &) {}
     };
     IntParamForLineEdit acqDuration{
-        "累积时间",
-        AppConfig::DAQAcqer::duration,
-        AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax,
+        "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         [](bool, const QString &) {}
     };
 
     // ── DAQ 采集测试 ───────────────────────────────────────────
     IntParamForLineEdit testDuration{
-        "累积时间",
-        AppConfig::DAQAcqer::duration,
-        AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax,
+        "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         [](bool, const QString &) {}
     };
 
@@ -93,9 +75,7 @@ public:
     };
 
     // ── PTZ 串口 ───────────────────────────────────────────────
-    SerialPortListForComboBox serialPort{
-        "串口", [](const QString &, const QString &) {}
-    };
+    SerialPortListForComboBox serialPort{"串口", [](const QString &, const QString &) {}};
     BaudRateListForComboBox baudRate{
         "波特率", [](const QSerialPort::BaudRate &, const QString &) {}, AppConfig::PTZSerial::baudRate
     };
@@ -111,17 +91,11 @@ public:
 
     // ── PTZ 云台测试 ───────────────────────────────────────────
     IntParamForSlider ptzHSpeed{
-        "水平速度", AppConfig::PTZTest::hSpeed,
-        AppConfig::PTZTest::hSpeedMin,
-        AppConfig::PTZTest::hSpeedMax,
-        [](int) {},
+        "水平速度", AppConfig::PTZTest::hSpeed, AppConfig::PTZTest::hSpeedMin, AppConfig::PTZTest::hSpeedMax, [](int) {},
         AppConfig::PTZTest::hSpeedStep
     };
     IntParamForSlider ptzVSpeed{
-        "垂直速度", AppConfig::PTZTest::vSpeed,
-        AppConfig::PTZTest::vSpeedMin,
-        AppConfig::PTZTest::vSpeedMax,
-        [](int) {},
+        "垂直速度", AppConfig::PTZTest::vSpeed, AppConfig::PTZTest::vSpeedMin, AppConfig::PTZTest::vSpeedMax, [](int) {},
         AppConfig::PTZTest::vSpeedStep
     };
     IntParamForLineEdit ptzHAngle{
@@ -143,10 +117,7 @@ public:
         [](bool, const QString &) {}
     };
     IntParamForLineEdit fixedDuration{
-        "累积时间",
-        AppConfig::DAQAcqer::duration,
-        AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax,
+        "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         [](bool, const QString &) {}
     };
 
@@ -176,10 +147,7 @@ public:
         [](bool, const QString &) {}
     };
     IntParamForLineEdit offsetFourDuration{
-        "累积时间",
-        AppConfig::DAQAcqer::duration,
-        AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax,
+        "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         [](bool, const QString &) {}
     };
 
@@ -205,10 +173,7 @@ public:
         [](bool, const QString &) {}
     };
     IntParamForLineEdit manualFourDuration{
-        "累积时间",
-        AppConfig::DAQAcqer::duration,
-        AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax,
+        "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         [](bool, const QString &) {}
     };
 
@@ -218,80 +183,60 @@ public:
     // ── PLT 3D HOM 功率谱 ─────────────────────────────────────
     // Row/Col 初始显示全量程；Val 初始自适应（lower==upper==0）
     IntRangeForLineEdit plt3DHOMRow{
-        "距离门范围",
-        AppConfig::PLT3DHOM::rowMin, AppConfig::PLT3DHOM::rowMax,
-        AppConfig::PLT3DHOM::rowMin, AppConfig::PLT3DHOM::rowMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "距离门范围", AppConfig::PLT3DHOM::rowMin, AppConfig::PLT3DHOM::rowMax, AppConfig::PLT3DHOM::rowMin,
+        AppConfig::PLT3DHOM::rowMax, [](bool, const QString &) {}, [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt3DHOMCol{
-        "频率值范围",
-        AppConfig::PLT3DHOM::colMin, AppConfig::PLT3DHOM::colMax,
-        AppConfig::PLT3DHOM::colMin, AppConfig::PLT3DHOM::colMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "频率值范围", AppConfig::PLT3DHOM::colMin, AppConfig::PLT3DHOM::colMax, AppConfig::PLT3DHOM::colMin,
+        AppConfig::PLT3DHOM::colMax, [](bool, const QString &) {}, [](bool, const QString &) {}
     };
     Int64RangeForLineEdit plt3DHOMVal{
-        "功率谱范围",
-        AppConfig::PLT3DHOM::valMin, AppConfig::PLT3DHOM::valMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "功率谱范围", AppConfig::PLT3DHOM::valMin, AppConfig::PLT3DHOM::valMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
-    ColorMapListForComboBox plt3DHOMColorMap{
-        "颜色图", [](const ColorMap &, const QString &) {}
-    };
+    ColorMapListForComboBox plt3DHOMColorMap{"颜色图", [](const ColorMap &, const QString &) {}};
 
     // ── PLT 3D CDL 功率谱 ─────────────────────────────────────
     IntRangeForLineEdit plt3DCDLRow{
-        "距离门范围",
-        AppConfig::PLT3DCDL::rowMin, AppConfig::PLT3DCDL::rowMax,
-        AppConfig::PLT3DCDL::rowMin, AppConfig::PLT3DCDL::rowMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "距离门范围", AppConfig::PLT3DCDL::rowMin, AppConfig::PLT3DCDL::rowMax, AppConfig::PLT3DCDL::rowMin,
+        AppConfig::PLT3DCDL::rowMax, [](bool, const QString &) {}, [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt3DCDLCol{
-        "频率值范围",
-        AppConfig::PLT3DCDL::colMin, AppConfig::PLT3DCDL::colMax,
-        AppConfig::PLT3DCDL::colMin, AppConfig::PLT3DCDL::colMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "频率值范围", AppConfig::PLT3DCDL::colMin, AppConfig::PLT3DCDL::colMax, AppConfig::PLT3DCDL::colMin,
+        AppConfig::PLT3DCDL::colMax, [](bool, const QString &) {}, [](bool, const QString &) {}
     };
     Int64RangeForLineEdit plt3DCDLVal{
-        "功率谱范围",
-        AppConfig::PLT3DCDL::valMin, AppConfig::PLT3DCDL::valMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "功率谱范围", AppConfig::PLT3DCDL::valMin, AppConfig::PLT3DCDL::valMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
-    ColorMapListForComboBox plt3DCDLColorMap{
-        "颜色图", [](const ColorMap &, const QString &) {}
-    };
+    ColorMapListForComboBox plt3DCDLColorMap{"颜色图", [](const ColorMap &, const QString &) {}};
 
     // ── PLT 2D HOM ────────────────────────────────────────────
     // Dist/WS/CNR 初始均自适应（lower==upper==0）
     IntRangeForLineEdit plt2DHOMDist{
-        "距离范围",
-        AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "距离范围", AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt2DHOMWS{
-        "风速范围",
-        AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "风速范围", AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt2DHOMCNR{
-        "CNR 范围",
-        AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "CNR 范围", AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
 
     // ── PLT 2D CDL ────────────────────────────────────────────
     IntRangeForLineEdit plt2DCDLDist{
-        "距离范围",
-        AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "距离范围", AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt2DCDLWS{
-        "风速范围",
-        AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "风速范围", AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
     IntRangeForLineEdit plt2DCDLCNR{
-        "CNR 范围",
-        AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax,
-        [](bool, const QString &) {}, [](bool, const QString &) {}
+        "CNR 范围", AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax, [](bool, const QString &) {},
+        [](bool, const QString &) {}
     };
 };
