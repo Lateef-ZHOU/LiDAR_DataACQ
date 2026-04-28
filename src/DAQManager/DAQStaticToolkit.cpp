@@ -144,7 +144,7 @@ QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC, const QByt
     d[off++] = (dstIPv4 >> 24) & 0xFF;
     d[off++] = (dstIPv4 >> 16) & 0xFF;
     d[off++] = (dstIPv4 >> 8) & 0xFF;
-    d[off++] = dstIPv4 & 0xFF;
+    d[off] = dstIPv4 & 0xFF;
 
     return packet;
 }

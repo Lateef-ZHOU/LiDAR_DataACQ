@@ -1,5 +1,4 @@
 #include "DAQManager.h"
-#include "DAQNPCapture.h"
 #include <QDateTime>
 
 // ============================================================
@@ -9,14 +8,11 @@
 DAQManager::DAQManager(const AppStatusBar &appStatus, QObject *parent) : QObject(parent),
                                                                          appStatus_(appStatus),
                                                                          capture_(new DAQNPCapture(appStatus, this)) {
-    // TestReceiveFinished → 自动停止测试
-    QObject::connect(this, &DAQManager::testReceiveFinished, this, [this]() { stopTest(); });
-
     // 网络异常断开
-    QObject::connect(capture_, &DAQNPCapture::runAutoExit, this, &DAQManager::runAutoExit);
+    QObject::connect(capture_, &DAQNPCapture::runAutoExit, this, &DAQManager::disconnectFromDevice);
 
-    // 转发 oneFFTReceived
-    QObject::connect(capture_, &DAQNPCapture::oneFFTReceived, this, &DAQManager::oneFFTReceived);
+    // 转发 oneSPECReceived
+    QObject::connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
 }
 
 DAQManager::~DAQManager() {
@@ -33,7 +29,7 @@ bool DAQManager::connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const qu
     return true;
 }
 
-bool DAQManager::disconnectFromDevice() {
+void DAQManager::disconnectFromDevice() {
     capture_->disconnectFromDevice();
     appStatus_.showMessage("网络设备已断开");
 
@@ -42,20 +38,15 @@ bool DAQManager::disconnectFromDevice() {
         case RunType::Testing: stopTest();
             break;
         case RunType::Running: stopRun();
-            emit runAutoExit();
             break;
     }
-    return true;
+    emit runAutoExit();
 }
 
 // ============================================================
 // 采集参数下发
 // ============================================================
 bool DAQManager::sendParamsToDevice(const quint16 &gain, const quint16 &maxValue, const quint16 &durationSec) const {
-    if (!capture_->isConnected()) {
-        appStatus_.showMessage("网络设备未连接，无法发送参数");
-        return false;
-    }
     if (!capture_->sendParamsGain(gain)) { return false; }
     if (!capture_->sendParamsMaxValue(maxValue)) { return false; }
     if (!capture_->sendParamsDuration(durationSec)) { return false; }
@@ -66,73 +57,71 @@ bool DAQManager::sendParamsToDevice(const quint16 &gain, const quint16 &maxValue
 // ============================================================
 // 采集测试
 // ============================================================
-bool DAQManager::startTest(const bool saveData) {
-    if (!capture_->isConnected()) {
-        appStatus_.showMessage("网络设备未连接，无法开始测试");
-        return false;
-    }
+bool DAQManager::startTestTRY() const {
     if (runType_ != RunType::Stopped && runType_ != RunType::Testing) {
-        appStatus_.showMessage("网络设备被占用，无法开始测试");
+        appStatus_.showMessage("网络设备被占用，无法开始DAQ测试");
         return false;
     }
+    return true;
+}
 
-    const int duration = params_.testDuration.value();
-    if (!capture_->sendParamsDuration(duration)) return false;
+bool DAQManager::startTest(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                           const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                           const double &latitude) {
+    if (startTestTRY()) { return false; }
 
-    // sessionDir 为空 → 不保存数据；非空 → 保存到 yyyyMMdd/yyyyMMdd_HHmmss_Test/
-    QString sessionDir;
-    if (saveData) {
-        const QDateTime now = QDateTime::currentDateTime();
-        sessionDir = now.toString(QStringLiteral("yyyyMMdd")) + QStringLiteral("/") + now.toString(
-                         QStringLiteral("yyyyMMdd_HHmmss")) + QStringLiteral("_Test");
+    if (!capture_->startReceive(isLoop, saveDataFlag, durationSec, sessionName, sessionTime, longitude, latitude)) {
+        return false;
     }
-
-    if (!capture_->startReceive(true, duration, sessionDir)) return false;
 
     runType_ = RunType::Testing;
-    params_.statusBar.showMessage("开始测试");
+    appStatus_.showMessage("开始DAQ测试");
     return true;
 }
 
 bool DAQManager::stopTest() {
     if (runType_ != RunType::Stopped && runType_ != RunType::Testing) {
-        params_.statusBar.showMessage("网络设备被占用，无法停止测试");
+        appStatus_.showMessage("网络设备被占用，无法停止DAQ测试");
         return false;
     }
     runType_ = RunType::Stopped;
     capture_->stopReceive();
-    params_.statusBar.showMessage("测试已停止");
+    appStatus_.showMessage("DAQ测试已停止");
     return true;
 }
 
 // ============================================================
 // 正式采集
 // ============================================================
-bool DAQManager::startRun(bool isLoop, const QString &sessionDir) {
-    if (!capture_->isConnected()) {
-        params_.statusBar.showMessage("网络设备未连接，无法开始采集");
-        return false;
-    }
+bool DAQManager::startRunTRY() const {
     if (runType_ != RunType::Stopped && runType_ != RunType::Running) {
-        params_.statusBar.showMessage("网络设备被占用，无法开始采集");
+        appStatus_.showMessage("网络设备被占用，无法开始采集");
         return false;
     }
+    return true;
+}
 
-    if (!capture_->startReceive(isLoop, params_.acqDuration.value(), sessionDir)) return false;
+bool DAQManager::startRun(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                          const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                          const double &latitude) {
+    if (startRunTRY()) { return false; }
+    if (!capture_->startReceive(isLoop, saveDataFlag, durationSec, sessionName, sessionTime, longitude, latitude)) {
+        return false;
+    }
 
     runType_ = RunType::Running;
-    params_.statusBar.showMessage("开始采集");
+    appStatus_.showMessage("开始采集");
     return true;
 }
 
 bool DAQManager::stopRun() {
     if (runType_ != RunType::Stopped && runType_ != RunType::Running) {
-        params_.statusBar.showMessage("网络设备被占用，无法停止采集");
+        appStatus_.showMessage("网络设备被占用，无法停止采集");
         return false;
     }
     runType_ = RunType::Stopped;
     capture_->stopReceive();
-    params_.statusBar.showMessage("采集已停止");
+    appStatus_.showMessage("采集已停止");
     return true;
 }
 
@@ -142,9 +131,9 @@ bool DAQManager::stopRun() {
 void DAQManager::onReceiveFinished() {
     switch (runType_) {
         case RunType::Stopped: break;
-        case RunType::Testing: emit testReceiveFinished();
+        case RunType::Testing: emit currentTestFinished();
             break;
-        case RunType::Running: emit runReceiveFinished();
+        case RunType::Running: emit currentRunFinished();
             break;
     }
 }

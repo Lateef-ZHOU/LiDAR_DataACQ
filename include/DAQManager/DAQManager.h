@@ -25,31 +25,31 @@ class DAQManager : public QObject {
     bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
                          const quint32 &deviceIPv4, const quint16 &devicePort) const;
 
-    bool disconnectFromDevice();
+    void disconnectFromDevice();
 
     // ── 采集参数下发 ──────────────────────────────────────────────
     bool sendParamsToDevice(const quint16 &gain, const quint16 &maxValue, const quint16 &durationSec) const;
 
     // ── 采集测试 ──────────────────────────────────────────────────
     // saveData：是否将数据写入磁盘（来自 AppWindow 的 chkDAQTestSave 状态）
-    bool startTest(bool saveData);
+    bool startTestTRY() const;
+
+    bool startTest(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
+                   const QDateTime &sessionTime, const double &longitude, const double &latitude);
 
     bool stopTest();
 
     // ── 正式采集（由 RUNManager 调用）─────────────────────────────
-    bool startRun(bool isLoop, const QString &sessionDir = {});
+    bool startRunTRY() const;
+
+    bool startRun(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
+                  const QDateTime &sessionTime, const double &longitude, const double &latitude);
 
     bool stopRun();
 
-    [[nodiscard]] bool isConnected() const;
-
 signals:
-    // 转发自 DAQNPCapture，供 PLTManager / RUNManager 订阅
-    void oneSPECReceived(std::shared_ptr<const QByteArray> frame, QString sessionDir, QString fileStem,
-                         QString timeStem, double longitude, double latitude);
-
-    void testReceiveFinished(); // 单次测试采集完成
-    void runReceiveFinished(); // 单次正式采集完成（Loop 模式每帧触发）
+    void currentTestFinished(); // 单次正式测试完成（Loop 模式每帧触发）
+    void currentRunFinished(); // 单次正式采集完成（Loop 模式每帧触发）
     void runAutoExit(); // 网络异常断开，通知 RUNManager 退出
 
 private slots:

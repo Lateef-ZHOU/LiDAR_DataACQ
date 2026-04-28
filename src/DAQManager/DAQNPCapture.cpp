@@ -13,16 +13,11 @@ DAQNPCapture::DAQNPCapture(const AppStatusBar &appStatus, QObject *parent) : QTh
     connect(&receiveTimer_, &QTimer::timeout, this, &DAQNPCapture::restartReceive);
 
     // 信号自连（跨线程，Qt 自动排队到主线程）
-    connect(this, &DAQNPCapture::oneSPECReceived, this, &DAQNPCapture::restartReceive);
+    connect(this, &DAQNPCapture::oneSPECReceived, this, &DAQNPCapture::specReceivedSlot);
     connect(this, &DAQNPCapture::runAutoExit, this, &DAQNPCapture::disconnectFromDevice);
 }
 
 DAQNPCapture::~DAQNPCapture() { disconnectFromDevice(); }
-
-// ============================================================
-// 连接管理
-// ============================================================
-bool DAQNPCapture::isConnected() const { return QThread::isRunning(); }
 
 bool DAQNPCapture::connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
                                    const quint16 &hostPort, const quint32 &deviceIPv4, const quint16 &devicePort) {
@@ -30,8 +25,7 @@ bool DAQNPCapture::connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const 
 
     // 连接成功：更新状态栏网络配置显示
     appStatus_.setDAQNetworkStatus(ifaceInfo.friendlyName, IPv4ParamForLineEdit::format(hostIPv4),
-                                   IntParamForLineEdit::format(hostPort),
-                                   IPv4ParamForLineEdit::format(deviceIPv4),
+                                   IntParamForLineEdit::format(hostPort), IPv4ParamForLineEdit::format(deviceIPv4),
                                    IntParamForLineEdit::format(devicePort));
     return true;
 }
@@ -40,6 +34,23 @@ void DAQNPCapture::disconnectFromDevice() {
     closeIface();
     appStatus_.resetDAQNetworkStatus();
 }
+
+// ============================================================
+// QThread::run — 阻塞于 pcap_loop
+// ============================================================
+void DAQNPCapture::run() {
+    // pcap_loop 返回 -2 代表 pcap_breakloop 主动中止，其他值表示错误
+    if (pcap_loop(pcapHandle_, -1, DAQNPCapture::pcapCallback, reinterpret_cast<u_char *>(this)) == -2) { return; }
+    appStatus_.showMessage("网络设备异常断开");
+    emit runAutoExit();
+}
+
+void DAQNPCapture::stop() {
+    if (!QThread::isRunning()) { return; }
+    pcap_breakloop(pcapHandle_);
+    QThread::wait();
+}
+
 
 // ============================================================
 // 内部：打开 / 关闭网卡 + 安装 / 卸载 BPF 过滤器
@@ -113,18 +124,20 @@ void DAQNPCapture::closeIface() {
 }
 
 void DAQNPCapture::resetFilter() {
-    if (QThread::isRunning()) {
-        pcap_breakloop(pcapHandle_);
-        QThread::wait();
-    }
+    stop();
     filterSet_ = false;
 }
+
+// ============================================================
+// 连接管理
+// ============================================================
+bool DAQNPCapture::isConnected() const { return QThread::isRunning(); }
 
 // ============================================================
 // 参数下发
 // ============================================================
 bool DAQNPCapture::sendParamsGain(const quint16 &gain) const {
-    if (!pcapHandle_) {
+    if (!isConnected()) {
         appStatus_.showMessage("网络设备未连接，无法发送参数");
         return false;
     }
@@ -144,7 +157,7 @@ bool DAQNPCapture::sendParamsGain(const quint16 &gain) const {
 }
 
 bool DAQNPCapture::sendParamsMaxValue(const quint16 &maxValue) const {
-    if (!pcapHandle_) {
+    if (!isConnected()) {
         appStatus_.showMessage("网络设备未连接，无法发送参数");
         return false;
     }
@@ -164,7 +177,7 @@ bool DAQNPCapture::sendParamsMaxValue(const quint16 &maxValue) const {
 }
 
 bool DAQNPCapture::sendParamsDuration(const quint16 &durationSec) const {
-    if (!pcapHandle_) {
+    if (!isConnected()) {
         appStatus_.showMessage("网络设备未连接，无法发送参数");
         return false;
     }
@@ -183,44 +196,62 @@ bool DAQNPCapture::sendParamsDuration(const quint16 &durationSec) const {
     return true;
 }
 
-bool DAQNPCapture::startReceive(const bool isLoop, const int durationSec, const QString &sessionDir) {
+bool DAQNPCapture::startReceive(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                                const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                                const double &latitude) {
+    if (!isConnected()) {
+        appStatus_.showMessage("网络设备未连接，不能开启采集");
+        return false;
+    }
     if (receiveFlag_.load(std::memory_order_relaxed) != ReceiveFlag::None) {
         appStatus_.showMessage("采集模块运行中，不能重复启动");
         return false;
     }
-
-    sessionDir_ = sessionDir;
+    cachedSaveDataFlag_ = saveDataFlag;
+    cachedDurationSec_ = durationSec;
+    cachedSessionName_ = sessionName;
+    cachedSessionTime_ = sessionTime;
+    cachedLongitude_ = longitude;
+    cachedLatitude_ = latitude;
     packetOfBuffer_ = 0;
-    receiveTimer_.setInterval((durationSec + 2) * 1000);
-
     receiveFlag_.store(isLoop ? ReceiveFlag::Always : ReceiveFlag::OneShot, std::memory_order_relaxed);
-
-    sendRecvRequest(TODO);
+    sendRecvRequest(durationSec);
+    receiveTimer_.setInterval((durationSec + 2) * 1000);
     receiveTimer_.start();
     return true;
 }
 
 void DAQNPCapture::stopReceive() {
     receiveTimer_.stop();
-    packetOfBuffer_ = 0;
     receiveFlag_.store(ReceiveFlag::None, std::memory_order_relaxed);
 }
 
-// ============================================================
-// QThread::run — 阻塞于 pcap_loop
-// ============================================================
-void DAQNPCapture::run() {
-    // pcap_loop 返回 -2 代表 pcap_breakloop 主动中止，其他值表示错误
-    if (pcap_loop(pcapHandle_, -1, DAQNPCapture::pcapCallback, reinterpret_cast<u_char *>(this)) != -2) {
-        appStatus_.showMessage("网络设备异常断开");
-        emit runAutoExit();
+bool DAQNPCapture::restartReceive() {
+    if (!isConnected()) {
+        appStatus_.showMessage("网络设备未连接，不能重新启动");
+        return false;
+    }
+    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None) {
+        appStatus_.showMessage("采集模块未运行，不能重新启动");
+        return false;
+    }
+    packetOfBuffer_ = 0;
+    sendRecvRequest(cachedDurationSec_);
+    receiveTimer_.start();
+    return true;
+}
+
+void DAQNPCapture::specReceivedSlot() {
+    switch (receiveFlag_.load(std::memory_order_relaxed)) {
+        case(ReceiveFlag::None): break;
+        case(ReceiveFlag::OneShot): stopReceive();
+            break;
+        case(ReceiveFlag::Always): restartReceive();
+            break;
     }
 }
 
-// ============================================================
-// 接收控制
-// ============================================================
-void DAQNPCapture::sendRecvRequest(const quint16) const {
+void DAQNPCapture::sendRecvRequest(const quint16 &) const {
     // 硬件握手包（内容与 V6 保持一致）
     static const quint8 params0[] = {
         0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -229,30 +260,17 @@ void DAQNPCapture::sendRecvRequest(const quint16) const {
         0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 54, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
 
-    if (!pcapHandle_) {
+    if (!isConnected()) {
         appStatus_.showMessage("网络设备未连接，无法发送启动指令");
         return;
     }
-    QByteArray payload0(reinterpret_cast<const char *>(params0), sizeof(params0));
     DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
-                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_, payload0);
-    QByteArray payload1(reinterpret_cast<const char *>(params1), sizeof(params1));
+                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
+                                    QByteArray(reinterpret_cast<const char *>(params0), sizeof(params0)));
     DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
-                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_, payload1);
+                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
+                                    QByteArray(reinterpret_cast<const char *>(params1), sizeof(params1)));
 }
-
-// bool DAQNPCapture::restartReceive()
-// {
-//   if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None)
-//   {
-//     appStatus_.showMessage("采集模块未运行，不能重启");
-//     return false;
-//   }
-//   packetOfBuffer_ = 0;
-//   sendRecvRequest();
-//   receiveTimer_.start();
-//   return true;
-// }
 
 // pcapCallback → 分发 UDP / ARP
 // ============================================================
@@ -280,32 +298,28 @@ void DAQNPCapture::pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr, 
 void DAQNPCapture::udpReceiver(const u_char *packet, const int length) {
     using namespace AppConfig::UDPPacketConfig;
 
-    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None) return;
-    if (length != udpPacketSize) return;
+    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None) { return; }
+    if (length != udpPacketByte) {
+        appStatus_.showMessage("数据包长度不符，丢弃");
+        return;
+    }
 
-    const std::size_t offset = packetOfBuffer_ * static_cast<std::size_t>(udpPacketSize);
-    std::memcpy(specBuffer_ + offset, packet, static_cast<std::size_t>(udpPacketSize));
+    const std::size_t offset = packetOfBuffer_ * udpPacketByte;
+    std::memcpy(specBuffer_ + offset, packet, length);
     ++packetOfBuffer_;
 
-    if (packetOfBuffer_ < allSpecPacket) return;
-
-    // 一帧完整 FFT 数据到齐
+    if (packetOfBuffer_ < allSpecPacket) { return; }
+    QDateTime specTime = QDateTime::currentDateTime();
+    // 一帧完整 SPEC 数据到齐
     appStatus_.setDAQReceiveStatus(static_cast<int>(specID_), true);
     packetOfBuffer_ = 0;
 
     QString timeStem, fileStem;
-    if (!sessionDir_.isEmpty()) {
-        timeStem = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
-        fileStem = QStringLiteral("%1_%2_%3").arg(timeStem).arg(cachedLongitude_, 0, 'f', 2).arg(
-            cachedLatitude_, 0, 'f', 2);
-    }
 
     const auto frame = std::make_shared<const QByteArray>(reinterpret_cast<const char *>(specBuffer_),
                                                           static_cast<int>(allSpecByte));
 
-    emit oneFFTReceived(frame, sessionDir_, fileStem, timeStem, cachedLongitude_, cachedLatitude_);
+    emit oneSPECReceived(frame, cachedSaveDataFlag_, cachedSessionName_, cachedSessionTime_, specTime, cachedLongitude_,
+                         cachedLatitude_);
     ++specID_;
-
-    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::OneShot) emit receiveFinished(); // 跨线程：Qt 排队到主线程
-    else emit receiveNeedRestart(); // 跨线程：Qt 排队到主线程
 }

@@ -17,7 +17,12 @@
       "mcp__clion__get_file_problems",
       "mcp__clion__search_regex",
       "mcp__clion__get_symbol_info",
-      "mcp__clion__replace_text_in_file"
+      "mcp__clion__replace_text_in_file",
+      "Bash(cmake --build .)",
+      "mcp__clion__execute_terminal_command",
+      "Read(//c/Program Files/JetBrains/**)",
+      "Read(//c/Program Files/CMake/**)",
+      "Bash(\"/c/Program Files/JetBrains/CLion 2026.1.1/bin/cmake/win/x64/bin/cmake.exe\" --build \"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/cmake-build-release\")"
     ]
   }
 }

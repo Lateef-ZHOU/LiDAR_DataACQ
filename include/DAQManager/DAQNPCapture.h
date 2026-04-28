@@ -1,15 +1,13 @@
 #pragma once
 
+#include <QDateTime>
+#include <QThread>
+#include <QTimer>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
 #include "DAQStaticToolkit.h"
 #include "ListForComboBox.h"
-#include <ParamForLineEdit.h>
-#include <QThread>
-#include <QTimer>
-#include <atomic>
-#include <memory>
-#include <pcap.h>
+#include "ParamForLineEdit.h"
 
 // ============================================================
 // DAQNPCapture — NPcap 抓包 / 发包线程
@@ -73,11 +71,11 @@ public:
 
     bool sendParamsDuration(const quint16 &durationSec) const;
 
-private:
     // 数据接受服务
 signals:
-    void oneSPECReceived(std::shared_ptr<const QByteArray> frame, QString sessionDir, QString fileStem,
-                         QString timeStem, double longitude, double latitude);
+    void oneSPECReceived(std::shared_ptr<const QByteArray> frame, const bool &saveDataFlag, const QString &sessionName,
+                         const QDateTime &sessionTime, const QDateTime &specTime, const double &longitude,
+                         const double &latitude);
 
 public:
     enum class ReceiveFlag {
@@ -86,12 +84,15 @@ public:
         Always
     };
 
-    bool startReceive(bool isLoop, int durationSec, const QString &sessionDir = {});
+    bool startReceive(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
+                      const QDateTime &sessionTime, const double &longitude, const double &latitude);
 
     void stopReceive();
 
 private:
     bool restartReceive();
+
+    void specReceivedSlot();
 
     void sendRecvRequest(const quint16 &) const;
 
@@ -104,10 +105,14 @@ private:
     quint32 packetOfBuffer_ = 0;
     quint32 specID_ = 0;
     quint8 specBuffer_[AppConfig::UDPPacketConfig::allSpecByte] = {};
-    double cachedLongitude_ = 0.0; // 由 PTZManager 推入的最新水平角（°）
-    double cachedLatitude_ = 0.0; // 由 PTZManager 推入的最新垂直角（°）
+    bool cachedSaveDataFlag_{};
+    int cachedDurationSec_{};
+    QString cachedSessionName_{};
+    QDateTime cachedSessionTime_{};
+    double cachedLongitude_ = 0.0;
+    double cachedLatitude_ = 0.0;
 
-    //看门狗定时器服务
+    //看门狗定时器服务+状态栏句柄
 private:
     QTimer receiveTimer_; // 单次触发；超时后重启接收（Loop 模式）
     const AppStatusBar &appStatus_;

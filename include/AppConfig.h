@@ -159,13 +159,13 @@ namespace AppConfig {
     // DAQReceivingConfig — 接收协议常量（编译期固定）
     // ============================================================
     namespace UDPPacketConfig {
-        static constexpr int udpPacketSize = 1024;
+        static constexpr int udpPacketByte = 1024;
         static constexpr int ElementByte = sizeof(quint64);
         static constexpr int homSpecByte = ElementByte * DataProcessConfig::homSpecElement;
         static constexpr int cdlSpecByte = ElementByte * DataProcessConfig::cdlSpecElement;
         static constexpr int allSpecByte = homSpecByte + cdlSpecByte;
-        static constexpr int homSpecPacket = homSpecByte / udpPacketSize;
-        static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketSize;
+        static constexpr int homSpecPacket = homSpecByte / udpPacketByte;
+        static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketByte;
         static constexpr int allSpecPacket = homSpecPacket + cdlSpecPacket;
     } // namespace UDPPacketConfig
 

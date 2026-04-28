@@ -93,6 +93,11 @@ private:
 // ------------------------------------------------------------
 class IntParamForLineEdit final : public ParamForLineEdit<int> {
 public:
+    static QString format(const int t) { return QString::number(t); }
+    static int parse(const QString &s, bool &ok) { return s.toInt(&ok); }
+    static bool validate(const int t, const int min, const int max) { return t >= min && t <= max; }
+    static QString hint(const int min, const int max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }
+
     explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min, const int max,
                                  std::function<void(bool, const QString &)> callback) : ParamForLineEdit(
                                                                                             text, defaultValue,
@@ -115,11 +120,6 @@ public:
     const
  { return max_; }
 
-    static int parse(const QString &s, bool &ok) { return s.toInt(&ok); }
-    static QString format(const int t) { return QString::number(t); }
-    static bool validate(const int t, const int min, const int max) { return t >= min && t <= max; }
-    static QString hint(const int min, const int max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }
-
 private:
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const int &t) const override { return format(t); }
@@ -134,6 +134,11 @@ private:
 // ------------------------------------------------------------
 class Int64ParamForLineEdit final : public ParamForLineEdit<qint64> {
 public:
+    static QString format(const qint64 t) { return QString::number(t); }
+    static qint64 parse(const QString &s, bool &ok) { return s.toLongLong(&ok); }
+    static bool validate(const qint64 t, const qint64 min, const qint64 max) { return t >= min && t <= max; }
+    static QString hint(const qint64 min, const qint64 max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }
+
     explicit Int64ParamForLineEdit(const QString &text, const qint64 defaultValue, const qint64 min, const qint64 max,
                                    std::function<void(bool, const QString &)> callback) : ParamForLineEdit(
                                                                                               text, defaultValue,
@@ -156,11 +161,6 @@ public:
     const
  { return max_; }
 
-    static qint64 parse(const QString &s, bool &ok) { return s.toLongLong(&ok); }
-    static QString format(const qint64 t) { return QString::number(t); }
-    static bool validate(const qint64 t, const qint64 min, const qint64 max) { return t >= min && t <= max; }
-    static QString hint(const qint64 min, const qint64 max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }
-
 private:
     qint64 fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const qint64 &t) const override { return format(t); }
@@ -175,13 +175,6 @@ private:
 // ------------------------------------------------------------
 class IPv4ParamForLineEdit final : public ParamForLineEdit<quint32> {
 public:
-    explicit IPv4ParamForLineEdit(const QString &text, std::function<void(bool, const QString &)> callback,
-                                  const QString &defaultAddr = QStringLiteral("0.0.0.0")) : ParamForLineEdit(
-        text, parse(defaultAddr), QRegularExpression(QStringLiteral("^(\\d{0,3}\\.){0,3}\\d{0,3}$")),
-        format(parse(defaultAddr)), hint(), std::move(callback)) {}
-
-    [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
-
     static quint32 parse(const QString &str, bool &ok) {
         const QStringList parts = str.split(QLatin1Char('.'));
         if (parts.size() != 4) {
@@ -215,6 +208,13 @@ public:
 
     static QString hint() { return QStringLiteral("A.B.C.D"); }
 
+    explicit IPv4ParamForLineEdit(const QString &text, std::function<void(bool, const QString &)> callback,
+                                  const QString &defaultAddr = QStringLiteral("0.0.0.0")) : ParamForLineEdit(
+        text, parse(defaultAddr), QRegularExpression(QStringLiteral("^(\\d{0,3}\\.){0,3}\\d{0,3}$")),
+        format(parse(defaultAddr)), hint(), std::move(callback)) {}
+
+    [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
+
 private:
     quint32 fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
     [[nodiscard]] QString toString(const quint32 &t) const override { return format(t); }
@@ -227,11 +227,6 @@ private:
 // ------------------------------------------------------------
 class MACParamForLineEdit final : public ParamForLineEdit<QByteArray> {
 public:
-    explicit MACParamForLineEdit(const QString &text, std::function<void(bool, const QString &)> callback,
-                                 const QString &defaultMAC = QStringLiteral("00-00-00-00-00-00")) : ParamForLineEdit(
-        text, parse(defaultMAC), QRegularExpression(QStringLiteral("^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$")),
-        format(parse(defaultMAC)), hint(), std::move(callback)) {}
-
     static QByteArray parse(const QString &str, bool &ok) {
         QString cleaned = str;
         cleaned.remove(QLatin1Char(':'));
@@ -275,6 +270,11 @@ public:
     }
 
     static QString hint() { return QStringLiteral("AA-BB-CC-DD-EE-FF"); }
+
+    explicit MACParamForLineEdit(const QString &text, std::function<void(bool, const QString &)> callback,
+                                 const QString &defaultMAC = QStringLiteral("00-00-00-00-00-00")) : ParamForLineEdit(
+        text, parse(defaultMAC), QRegularExpression(QStringLiteral("^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$")),
+        format(parse(defaultMAC)), hint(), std::move(callback)) {}
 
 private:
     QByteArray fromString(const QString &str, bool &ok) const override { return parse(str, ok); }

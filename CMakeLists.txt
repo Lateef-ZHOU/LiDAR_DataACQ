@@ -115,7 +115,6 @@ set(SRC_FILES
         # Status
 
         # Widgets
-#        ${CMAKE_SOURCE_DIR}/src/AppUIStore.cpp
 )
 
 qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
@@ -128,6 +127,12 @@ find_package(OpenMP)
 if (OpenMP_CXX_FOUND)
     target_link_libraries(LiDAR_DataACQ PRIVATE OpenMP::OpenMP_CXX)
 endif ()
+
+# Qt 6.11.0 要求 MSVC 显式开启 __cplusplus 宏
+# /utf-8 解决中文注释编码警告 (C4819)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(LiDAR_DataACQ PRIVATE /Zc:__cplusplus /utf-8)
+endif()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
