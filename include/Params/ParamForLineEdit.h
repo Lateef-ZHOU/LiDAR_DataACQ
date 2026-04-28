@@ -113,12 +113,8 @@ public:
                                                                                         min_(min),
                                                                                         max_(max) {}
 
-    [[nodiscard]] int rangeMin()
-    const
- { return min_; }
-    [[nodiscard]] int rangeMax()
-    const
- { return max_; }
+    [[nodiscard]] int rangeMin() const { return min_; }
+    [[nodiscard]] int rangeMax() const { return max_; }
 
 private:
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
@@ -154,12 +150,8 @@ public:
                                                                                           min_(min),
                                                                                           max_(max) {}
 
-    [[nodiscard]] qint64 rangeMin()
-    const
- { return min_; }
-    [[nodiscard]] qint64 rangeMax()
-    const
- { return max_; }
+    [[nodiscard]] qint64 rangeMin() const { return min_; }
+    [[nodiscard]] qint64 rangeMax() const { return max_; }
 
 private:
     qint64 fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
