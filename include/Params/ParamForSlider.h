@@ -16,22 +16,25 @@
 class IntParamForSlider {
 public:
     explicit IntParamForSlider(const QString &text, const int defaultValue, const int min, const int max,
-                               std::function<void(int)> callback, const int step = 1) : label_(new QLabel(text)),
-                                                                                        slider_(new QSlider(
-                                                                                            Qt::Horizontal)),
-                                                                                        callback_(std::move(callback)) {
+                               std::function<void(int)> callback,
+                               std::function<void(const QString &)> messageCallback = {},
+                               const int step = 1) : label_(new QLabel(text)),
+                                                     slider_(new QSlider(Qt::Horizontal)),
+                                                     callback_(std::move(callback)),
+                                                     messageCallback_(std::move(messageCallback)) {
         slider_->setMinimum(min);
         slider_->setMaximum(max);
         slider_->setSingleStep(step);
         slider_->setValue(defaultValue);
 
-        connection_ = QObject::connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) { callback_(v); });
+        connection_ = QObject::connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) {
+            if (callback_) { callback_(v); }
+            if (label_ && messageCallback_) { messageCallback_(label_->text() + "：" + QString::number(v)); }
+        });
     }
 
     ~IntParamForSlider() {
         QObject::disconnect(connection_);
-        delete label_;
-        delete slider_;
     }
 
     IntParamForSlider(const IntParamForSlider &) = delete;
@@ -59,4 +62,5 @@ private:
     QPointer<QSlider> slider_;
     QMetaObject::Connection connection_;
     std::function<void(int)> callback_;
+    std::function<void(const QString &)> messageCallback_;
 };

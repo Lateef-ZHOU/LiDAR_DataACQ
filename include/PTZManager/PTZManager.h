@@ -1,5 +1,4 @@
 #pragma once
-#include <QObject>
 #include "AppStatusBar.h"
 #include "PTZSerialPort.h"
 

@@ -5,27 +5,31 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QSlider>
-#include <QToolButton>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QToolButton>
 
 // ============================================================
 // 构造函数
 // ============================================================
 AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
-    setWindowTitle(tr("LiDAR 数据采集系统 V7"));
-
-    // ── 中央图表 Tab（占位符）─────────────────────────────────────────────────────
-    const auto chartTab_ = new QTabWidget();
-    chartTab_->addTab(new QWidget, "HOM 功率谱 3D");
-    chartTab_->addTab(new QWidget, "CDL 功率谱 3D");
-    chartTab_->addTab(new QWidget, "HOM 风速|CNR");
-    chartTab_->addTab(new QWidget, "CDL 风速|CNR");
-    setCentralWidget(chartTab_);
-
+    setWindowTitle("LiDAR 数据采集系统 V7");
+    {
+        // ── 中央图表 Tab（占位符）─────────────────────────────────────────────────────
+        const auto chartTab_ = new QTabWidget();
+        chartTab_->setUsesScrollButtons(false);
+        chartTab_->setElideMode(Qt::ElideNone);
+        chartTab_->addTab(new QWidget, "HOM 功率谱 3D");
+        chartTab_->addTab(new QWidget, "CDL 功率谱 3D");
+        chartTab_->addTab(new QWidget, "HOM 风速 | CNR");
+        chartTab_->addTab(new QWidget, "CDL 风速 | CNR");
+        setCentralWidget(chartTab_);
+    }
     {
         // ── 左侧 Dock：DAQ（上）────────────────────────────────────────────────────
         const auto daqConfigTab_ = new QTabWidget();
+        daqConfigTab_->setUsesScrollButtons(false);
+        daqConfigTab_->setElideMode(Qt::ElideNone);
         daqConfigTab_->addTab(buildDAQNetworkTab(), "网络配置");
         daqConfigTab_->addTab(buildDAQParamsTab(), "采集参数");
         daqConfigTab_->addTab(buildDAQTestTab(), "采集测试");
@@ -35,6 +39,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 
         // ── 左侧 Dock：PTZ（下）────────────────────────────────────────────────────
         const auto ptzControlTab_ = new QTabWidget();
+        ptzControlTab_->setUsesScrollButtons(false);
+        ptzControlTab_->setElideMode(Qt::ElideNone);
         ptzControlTab_->addTab(buildPTZSerialTab(), "串口配置");
         ptzControlTab_->addTab(buildPTZParamsTab(), "云台参数");
         ptzControlTab_->addTab(buildPTZTestTab(), "云台测试");
@@ -48,6 +54,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     {
         // ── 右侧 Dock：RUN（上）────────────────────────────────────────────────────
         const auto runTab_ = new QTabWidget();
+        runTab_->setUsesScrollButtons(false);
+        runTab_->setElideMode(Qt::ElideNone);
         runTab_->addTab(buildRUNFixedAxisTab(), "定轴采集");
         runTab_->addTab(buildRUNOffsetFourTab(), "等距四轴采集");
         runTab_->addTab(buildRUNManualFourTab(), "自定四轴采集");
@@ -57,6 +65,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 
         // ── 右侧 Dock：PLT 3D（中）─────────────────────────────────────────────────
         const auto plt3DTab_ = new QTabWidget();
+        plt3DTab_->setUsesScrollButtons(false);
+        plt3DTab_->setElideMode(Qt::ElideNone);
         plt3DTab_->addTab(buildPLT3DHOMTab(), "HOM功率谱");
         plt3DTab_->addTab(buildPLT3DCDLTab(), "CDL功率谱");
         const auto plt3DDock_ = new QDockWidget("功率谱 图表设置");
@@ -65,9 +75,11 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 
         // ── 右侧 Dock：PLT 2D（下）─────────────────────────────────────────────────
         const auto plt2DTab_ = new QTabWidget();
-        plt2DTab_->addTab(buildPLT2DHOMTab(), "HOM风速|CNR");
-        plt2DTab_->addTab(buildPLT2DCDLTab(), "CDL风速|CNR");
-        const auto plt2DDock_ = new QDockWidget("风速|CNR 图表设置");
+        plt2DTab_->setUsesScrollButtons(false);
+        plt2DTab_->setElideMode(Qt::ElideNone);
+        plt2DTab_->addTab(buildPLT2DHOMTab(), "HOM风速 | CNR");
+        plt2DTab_->addTab(buildPLT2DCDLTab(), "CDL风速 | CNR");
+        const auto plt2DDock_ = new QDockWidget("风速 | CNR 图表设置");
         plt2DDock_->setWidget(plt2DTab_);
         addDockWidget(Qt::RightDockWidgetArea, plt2DDock_);
 
@@ -77,14 +89,20 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     }
     {
         // ── 状态栏 ────────────────────────────────────────────────────────────────
-        const auto statusHBox_ = new QHBoxLayout();
+        auto *statusContainer = new QWidget();
+        const auto statusHBox_ = new QHBoxLayout(statusContainer);
+        statusHBox_->setContentsMargins(4, 0, 4, 0);
+        statusHBox_->setSpacing(4);
         statusHBox_->addWidget(params_.statusBar.daqNetworkLabel());
         statusHBox_->addWidget(params_.statusBar.ptzSerialLabel());
         statusHBox_->addWidget(params_.statusBar.daqReceiveBar());
         statusHBox_->addWidget(params_.statusBar.ptzReceiveBar());
         statusHBox_->addWidget(params_.statusBar.messageBar());
+        statusContainer->setFixedHeight(statusContainer->sizeHint().height());
+
         const auto statusDock_ = new QDockWidget("状态栏");
-        statusDock_->setLayout(statusHBox_);
+        statusDock_->setWidget(statusContainer);
+        statusDock_->setFeatures(QDockWidget::NoDockWidgetFeatures);
         addDockWidget(Qt::BottomDockWidgetArea, statusDock_);
     }
 
@@ -144,11 +162,11 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 // buildDAQNetworkTab
 // ============================================================
 QWidget *AppWindow::buildDAQNetworkTab() const {
-    uiStore.btnDAQDisconnect_->setEnabled(false);
-
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    form->addRow(params_.networkInterface.label(), params_.networkInterface.combo());
+    params_.networkInterface.label()->setVisible(false);
+    params_.networkInterface.label()->setParent(params_.networkInterface.combo());
+    form->addRow(params_.networkInterface.combo());
     form->addRow(params_.hostIPv4.label(), params_.hostIPv4.edit());
     form->addRow(params_.hostPort.label(), params_.hostPort.edit());
     form->addRow(params_.deviceMAC.label(), params_.deviceMAC.edit());
@@ -176,8 +194,6 @@ QWidget *AppWindow::buildDAQParamsTab() const {
 // buildDAQTestTab
 // ============================================================
 QWidget *AppWindow::buildDAQTestTab() const {
-    uiStore.btnDAQTestStop_->setEnabled(false);
-
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
     form->addRow(params_.testDuration.label(), params_.testDuration.edit());
@@ -191,8 +207,6 @@ QWidget *AppWindow::buildDAQTestTab() const {
 // buildPTZSerialTab
 // ============================================================
 QWidget *AppWindow::buildPTZSerialTab() const {
-    uiStore.btnPTZDisconnect_->setEnabled(false);
-
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
     form->addRow(params_.serialPort.label(), params_.serialPort.combo());
@@ -210,12 +224,27 @@ QWidget *AppWindow::buildPTZSerialTab() const {
 // ============================================================
 QWidget *AppWindow::buildPTZParamsTab() const {
     auto *item = new QWidget;
-    auto *form = new QFormLayout(item);
+    auto *form = new QFormLayout();
     form->addRow(params_.preset.label(), params_.preset.edit());
-    form->addRow(uiStore.btnPTZSetPreset_, uiStore.btnPTZRecallPreset_);
-    form->addRow(uiStore.btnPTZSelfCheckOn_, uiStore.btnPTZSelfCheckOff_);
-    form->addRow(uiStore.btnPTZAngleRealtime_, uiStore.btnPTZAngleQuery_);
-    form->addRow(uiStore.btnPTZQueryH_, uiStore.btnPTZQueryV_);
+    auto *vbox1 = new QVBoxLayout();
+    vbox1->addWidget(uiStore.btnPTZSetPreset_);
+    vbox1->addSpacing(20);
+    vbox1->addWidget(uiStore.btnPTZSelfCheckOn_);
+    vbox1->addWidget(uiStore.btnPTZAngleRealtime_);
+    vbox1->addWidget(uiStore.btnPTZQueryH_);
+    auto *vbox2 = new QVBoxLayout();
+    vbox2->addWidget(uiStore.btnPTZRecallPreset_);
+    vbox2->addSpacing(20);
+    vbox2->addWidget(uiStore.btnPTZSelfCheckOff_);
+    vbox2->addWidget(uiStore.btnPTZAngleQuery_);
+    vbox2->addWidget(uiStore.btnPTZQueryV_);
+    auto *hbox = new QHBoxLayout();
+    hbox->addLayout(vbox1);
+    hbox->addLayout(vbox2);
+    auto *vbox0 = new QVBoxLayout(item);
+    vbox0->addLayout(form);
+    vbox0->addLayout(hbox);
+    vbox0->addStretch();
     return item;
 }
 
@@ -295,6 +324,10 @@ QWidget *AppWindow::buildRUNOffsetFourTab() const {
     form->addRow(params_.offsetFourDuration.label(), params_.offsetFourDuration.edit());
     form->addRow(uiStore.btnRUNOffsetStart_);
     form->addRow(uiStore.btnRUNOffsetStop_);
+    params_.offsetFourH1.edit()->setEnabled(false);
+    params_.offsetFourH2.edit()->setEnabled(false);
+    params_.offsetFourH3.edit()->setEnabled(false);
+    params_.offsetFourH4.edit()->setEnabled(false);
     return item;
 }
 

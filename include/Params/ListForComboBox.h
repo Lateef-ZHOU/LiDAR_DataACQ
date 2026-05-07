@@ -54,23 +54,28 @@ public:
     ListForComboBox &operator=(ListForComboBox &&) = delete;
 
     explicit ListForComboBox(const QString &text, OptionListPtr options, const T &defaultValue,
-                             std::function<void(const T &, const QString &)> callback) : options_(std::move(options)),
-                                                                                         label_(new QLabel(text)),
-                                                                                         combo_(new QComboBox),
-                                                                                         callback_(std::move(
-                                                                                             callback)) {
+                             std::function<void(const T &, const QString &)> callback,
+                             std::function<void(const QString &)> messageCallback = {})
+        : options_(std::move(options)),
+          label_(new QLabel(text)),
+          combo_(new QComboBox),
+          callback_(std::move(callback)),
+          messageCallback_(std::move(messageCallback)) {
         if (const int index = indexOfOption(defaultValue); index != -1) {
             for (const auto &opt: *options_) { combo_->addItem(opt.second); }
             combo_->setCurrentIndex(index == -2 ? 0 : index);
         }
         connection_ = QObject::connect(combo_, &QComboBox::currentIndexChanged, combo_,
-                                       [this](const int) { callback_(value(), currentLabel()); });
+                                       [this](const int) {
+                                           if (callback_) { callback_(value(), combo_->currentText()); }
+                                           if (label_ && messageCallback_) {
+                                               messageCallback_(label_->text() + "：" + combo_->currentText());
+                                           }
+                                       });
     }
 
     virtual ~ListForComboBox() {
         QObject::disconnect(connection_);
-        // delete label_;
-        // delete combo_;
     }
 
     [[nodiscard]] T value() const {
@@ -99,17 +104,12 @@ private:
         return -2;
     }
 
-    [[nodiscard]] QString currentLabel() const {
-        if (!combo_) { return {}; }
-        return combo_->currentText();
-    }
-
     OptionListPtr options_;
-    // int index_;
     QPointer<QLabel> label_;
     QPointer<QComboBox> combo_;
     QMetaObject::Connection connection_;
     std::function<void(const T &, const QString &)> callback_;
+    std::function<void(const QString &)> messageCallback_;
 };
 
 // ------------------------------------------------------------
@@ -119,8 +119,9 @@ class BaudRateListForComboBox final : public ListForComboBox<QSerialPort::BaudRa
 public:
     explicit BaudRateListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::BaudRate &, const QString &)> callback,
+                                     std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600) : ListForComboBox(
-        text, sharedOptions(), defaultBaud, std::move(callback)) {}
+        text, sharedOptions(), defaultBaud, std::move(callback), std::move(messageCallback)) {}
 
 private:
     static OptionListPtr sharedOptions() {
@@ -140,8 +141,9 @@ class DataBitsListForComboBox final : public ListForComboBox<QSerialPort::DataBi
 public:
     explicit DataBitsListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::DataBits &, const QString &)> callback,
+                                     std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::DataBits defaultBits = QSerialPort::Data8) : ListForComboBox(
-        text, sharedOptions(), defaultBits, std::move(callback)) {}
+        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback)) {}
 
 private:
     static OptionListPtr sharedOptions() {
@@ -159,8 +161,9 @@ class StopBitsListForComboBox final : public ListForComboBox<QSerialPort::StopBi
 public:
     explicit StopBitsListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::StopBits &, const QString &)> callback,
+                                     std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::StopBits defaultBits = QSerialPort::OneStop) : ListForComboBox(
-        text, sharedOptions(), defaultBits, std::move(callback)) {}
+        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback)) {}
 
 private:
     static OptionListPtr sharedOptions() {
@@ -178,8 +181,9 @@ class ParityListForComboBox final : public ListForComboBox<QSerialPort::Parity> 
 public:
     explicit ParityListForComboBox(const QString &text,
                                    std::function<void(const QSerialPort::Parity &, const QString &)> callback,
+                                   std::function<void(const QString &)> messageCallback = {},
                                    const QSerialPort::Parity defaultParity = QSerialPort::NoParity) : ListForComboBox(
-        text, sharedOptions(), defaultParity, std::move(callback)) {}
+        text, sharedOptions(), defaultParity, std::move(callback), std::move(messageCallback)) {}
 
 private:
     static OptionListPtr sharedOptions() {
@@ -198,8 +202,9 @@ class SerialPortListForComboBox final : public ListForComboBox<QString> {
 public:
     explicit SerialPortListForComboBox(const QString &text,
                                        std::function<void(const QString &, const QString &)> callback,
+                                       std::function<void(const QString &)> messageCallback = {},
                                        const QString &defaultPort = firstAvailable()) : ListForComboBox(
-        text, sharedOptions(), defaultPort, std::move(callback)) {}
+        text, sharedOptions(), defaultPort, std::move(callback), std::move(messageCallback)) {}
 
 private:
     static OptionListPtr sharedOptions() {
@@ -271,9 +276,10 @@ class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInte
 
 public:
     explicit NetworkInterfaceListForComboBox(const QString &text,
-                                             std::function<void(const NetworkInterfaceInfo &, const QString &)>
-                                             callback) : ListForComboBox(
-        text, sharedOptions(), firstAvailable(), std::move(callback)) {}
+                                             std::function<void(const NetworkInterfaceInfo &, const QString &)> callback,
+                                             std::function<void(const QString &)> messageCallback
+                                             = {}) : ListForComboBox(
+        text, sharedOptions(), firstAvailable(), std::move(callback), std::move(messageCallback)) {}
 
 private:
     static NetworkInterfaceInfo firstAvailable() {
@@ -312,8 +318,9 @@ class ColorMapListForComboBox final : public ListForComboBox<ColorMap> {
 public:
     explicit ColorMapListForComboBox(const QString &text,
                                      std::function<void(const ColorMap &, const QString &)> callback,
+                                     std::function<void(const QString &)> messageCallback = {},
                                      const ColorMap defaultColorMap = ColorMap::Turbo) : ListForComboBox(
-        text, sharedOptions(), defaultColorMap, std::move(callback)) {}
+        text, sharedOptions(), defaultColorMap, std::move(callback), std::move(messageCallback)) {}
 
     static const vtkLookupTable *getLut(const ColorMap colorMap) {
         static const LutMap kLuts = buildAllLuts();

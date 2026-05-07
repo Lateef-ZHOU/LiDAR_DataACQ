@@ -21,6 +21,7 @@ public:
 
     static QToolButton *makeBtn(const QString &text, QWidget *parent = nullptr) {
         auto *btn = new QToolButton(parent);
+        btn->setContentsMargins(0,0,0,0);
         btn->setText(text);
         btn->setAutoRaise(true);
         btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -60,13 +61,13 @@ public:
 
     // ── PTZ 电机参数 ──────────────────────────────────────────
     QPointer<QPushButton> btnPTZSetPreset_ = new QPushButton("设置预置位");
-    QPointer<QPushButton> btnPTZRecallPreset_ = new QPushButton("调用预置位");
-    QPointer<QPushButton> btnPTZSelfCheckOn_ = new QPushButton("自检 开");
-    QPointer<QPushButton> btnPTZSelfCheckOff_ = new QPushButton("自检 关");
-    QPointer<QPushButton> btnPTZAngleRealtime_ = new QPushButton("角度实时上报");
-    QPointer<QPushButton> btnPTZAngleQuery_ = new QPushButton("角度单次查询");
-    QPointer<QPushButton> btnPTZQueryH_ = new QPushButton("查询水平角");
-    QPointer<QPushButton> btnPTZQueryV_ = new QPushButton("查询垂直角");
+    QPointer<QPushButton> btnPTZRecallPreset_ = new QPushButton("取消预置位");
+    QPointer<QPushButton> btnPTZSelfCheckOn_ = new QPushButton("开启自检");
+    QPointer<QPushButton> btnPTZSelfCheckOff_ = new QPushButton("关闭自检");
+    QPointer<QPushButton> btnPTZAngleRealtime_ = new QPushButton("角度实时回传");
+    QPointer<QPushButton> btnPTZAngleQuery_ = new QPushButton("角度手动查询");
+    QPointer<QPushButton> btnPTZQueryH_ = new QPushButton("查询水平角度");
+    QPointer<QPushButton> btnPTZQueryV_ = new QPushButton("查询垂直角度");
 
     // ── PTZ 云台测试（九宫格 + 角度测试）────────────────────
     QPointer<QToolButton> btnPTZLeftUp_ = makeBtn(QStringLiteral("↖"));
