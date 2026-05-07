@@ -36,13 +36,13 @@ public:
 
     // ── DAQ 网络 ──────────────────────────────────────────────
     NetworkInterfaceListForComboBox networkInterface{"网卡", [](const NetworkInterfaceInfo &, const QString &) {}};
-    IPv4ParamForLineEdit hostIPv4{"本机 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::hostIPv4};
+    IPv4ParamForLineEdit hostIPv4{"本机 IPv4", [](bool, const QString &) {}, AppConfig::DAQNetwork::hostIPv4};
     IntParamForLineEdit hostPort{
         "本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin, AppConfig::DAQNetwork::hostPortMax,
         [](bool, const QString &) {}
     };
     MACParamForLineEdit deviceMAC{"设备 MAC", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceMAC};
-    IPv4ParamForLineEdit deviceIPv4{"设备 IP", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceIPv4};
+    IPv4ParamForLineEdit deviceIPv4{"设备 IPv4", [](bool, const QString &) {}, AppConfig::DAQNetwork::deviceIPv4};
     IntParamForLineEdit devicePort{
         "设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
         AppConfig::DAQNetwork::devicePortMax, [](bool, const QString &) {}

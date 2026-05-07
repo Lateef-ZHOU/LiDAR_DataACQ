@@ -1,6 +1,7 @@
 #pragma once
 #include "AppParamStore.h"
 #include "AppUIStore.h"
+#include "PTZManager/PTZManager.h"
 #include <QMainWindow>
 
 // ============================================================
@@ -21,38 +22,40 @@ class AppWindow final : public QMainWindow {
 
 private:
     // ── DAQ Tab 构建 ────────────────────────────────────────
-    QWidget *buildDAQNetworkTab() const;
+    [[nodiscard]] QWidget *buildDAQNetworkTab() const;
 
-    QWidget *buildDAQParamsTab() const;
+    [[nodiscard]] QWidget *buildDAQParamsTab() const;
 
-    QWidget *buildDAQTestTab() const;
+    [[nodiscard]] QWidget *buildDAQTestTab() const;
 
     // ── PTZ Tab 构建 ────────────────────────────────────────
-    QWidget *buildPTZSerialTab() const;
+    [[nodiscard]] QWidget *buildPTZSerialTab() const;
 
-    QWidget *buildPTZParamsTab() const;
+    [[nodiscard]] QWidget *buildPTZParamsTab() const;
 
-    QWidget *buildPTZTestTab() const;
+    [[nodiscard]] QWidget *buildPTZTestTab() const;
 
     // ── RUN Tab 构建 ────────────────────────────────────────
-    QWidget *buildRUNFixedAxisTab() const;
+    [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
 
-    QWidget *buildRUNOffsetFourTab() const;
+    [[nodiscard]] QWidget *buildRUNOffsetFourTab() const;
 
-    QWidget *buildRUNManualFourTab() const;
+    [[nodiscard]] QWidget *buildRUNManualFourTab() const;
 
     // ── PLT 3D Tab 构建 ─────────────────────────────────────
-    QWidget *buildPLT3DHOMTab() const;
+    [[nodiscard]] QWidget *buildPLT3DHOMTab() const;
 
-    QWidget *buildPLT3DCDLTab() const;
+    [[nodiscard]] QWidget *buildPLT3DCDLTab() const;
 
     // ── PLT 2D Tab 构建 ─────────────────────────────────────
-    QWidget *buildPLT2DHOMTab() const;
+    [[nodiscard]] QWidget *buildPLT2DHOMTab() const;
 
-    QWidget *buildPLT2DCDLTab() const;
+    [[nodiscard]] QWidget *buildPLT2DCDLTab() const;
 
     // ── UI控件集合 ──────────────────────────────────────────
     AppUIStore uiStore;
     // ── 参数与状态栏聚合 ──────────────────────────────────────
     AppParamStore params_;
+    // ── 管理器（参数注入 params_.statusBar）────────────────────
+    PTZManager ptzManager_{params_.statusBar};
 };

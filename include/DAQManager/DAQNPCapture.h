@@ -52,8 +52,6 @@ private:
 
     void resetFilter();
 
-    bool isConnected() const;
-
 private:
     pcap_t *pcapHandle_ = nullptr;
     bool filterSet_ = false;
@@ -84,12 +82,16 @@ public:
         Always
     };
 
+    bool startReceiveTRY() const;
+
     bool startReceive(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
                       const QDateTime &sessionTime, const double &longitude, const double &latitude);
 
     void stopReceive();
 
 private:
+    bool restartReceiveTRY() const;
+
     bool restartReceive();
 
     void specReceivedSlot();

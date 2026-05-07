@@ -9,10 +9,10 @@ DAQManager::DAQManager(const AppStatusBar &appStatus, QObject *parent) : QObject
                                                                          appStatus_(appStatus),
                                                                          capture_(new DAQNPCapture(appStatus, this)) {
     // 网络异常断开
-    QObject::connect(capture_, &DAQNPCapture::runAutoExit, this, &DAQManager::disconnectFromDevice);
+    connect(capture_, &DAQNPCapture::runAutoExit, this, &DAQManager::disconnectFromDevice);
 
     // 转发 oneSPECReceived
-    QObject::connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
+    connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
 }
 
 DAQManager::~DAQManager() {
@@ -58,6 +58,7 @@ bool DAQManager::sendParamsToDevice(const quint16 &gain, const quint16 &maxValue
 // 采集测试
 // ============================================================
 bool DAQManager::startTestTRY() const {
+    if (!capture_->startReceiveTRY()) { return false; }
     if (runType_ != RunType::Stopped && runType_ != RunType::Testing) {
         appStatus_.showMessage("网络设备被占用，无法开始DAQ测试");
         return false;
@@ -94,6 +95,7 @@ bool DAQManager::stopTest() {
 // 正式采集
 // ============================================================
 bool DAQManager::startRunTRY() const {
+    if (!capture_->startReceiveTRY()) { return false; }
     if (runType_ != RunType::Stopped && runType_ != RunType::Running) {
         appStatus_.showMessage("网络设备被占用，无法开始采集");
         return false;

@@ -57,7 +57,7 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByt
     d[off++] = 0x45; // version=4, IHL=5
     d[off++] = 0x00; // DSCP/ECN
     const quint16 ipTotalLen = 20 + 8 + static_cast<quint16>(payload.size());
-    d[off++] = (ipTotalLen >> 8) & 0xFF;
+    d[off++] = ipTotalLen >> 8 & 0xFF;
     d[off++] = ipTotalLen & 0xFF;
     d[off++] = 0x00;
     d[off++] = 0x01; // Identification
@@ -68,26 +68,26 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByt
     const int ipCsumOff = off;
     d[off++] = 0x00;
     d[off++] = 0x00; // Checksum (filled later)
-    d[off++] = (srcIPv4 >> 24) & 0xFF;
-    d[off++] = (srcIPv4 >> 16) & 0xFF;
-    d[off++] = (srcIPv4 >> 8) & 0xFF;
+    d[off++] = srcIPv4 >> 24 & 0xFF;
+    d[off++] = srcIPv4 >> 16 & 0xFF;
+    d[off++] = srcIPv4 >> 8 & 0xFF;
     d[off++] = srcIPv4 & 0xFF;
-    d[off++] = (dstIPv4 >> 24) & 0xFF;
-    d[off++] = (dstIPv4 >> 16) & 0xFF;
-    d[off++] = (dstIPv4 >> 8) & 0xFF;
+    d[off++] = dstIPv4 >> 24 & 0xFF;
+    d[off++] = dstIPv4 >> 16 & 0xFF;
+    d[off++] = dstIPv4 >> 8 & 0xFF;
     d[off++] = dstIPv4 & 0xFF;
     const quint16 ipCsum = CalcIPChecksum(d + ipStart, 20);
-    d[ipCsumOff] = (ipCsum >> 8) & 0xFF;
+    d[ipCsumOff] = ipCsum >> 8 & 0xFF;
     d[ipCsumOff + 1] = ipCsum & 0xFF;
 
     // ── UDP 头 (8 字节) ──────────────────────────────────────────
     const int udpStart = off;
-    d[off++] = (srcPort >> 8) & 0xFF;
+    d[off++] = srcPort >> 8 & 0xFF;
     d[off++] = srcPort & 0xFF;
-    d[off++] = (dstPort >> 8) & 0xFF;
+    d[off++] = dstPort >> 8 & 0xFF;
     d[off++] = dstPort & 0xFF;
     const quint16 udpLen = 8 + static_cast<quint16>(payload.size());
-    d[off++] = (udpLen >> 8) & 0xFF;
+    d[off++] = udpLen >> 8 & 0xFF;
     d[off++] = udpLen & 0xFF;
     const int udpCsumOff = off;
     d[off++] = 0x00;
@@ -97,7 +97,7 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByt
     std::memcpy(d + off, payload.constData(), payload.size());
 
     const quint16 udpCsum = CalcUDPChecksum(d + ipStart, d + udpStart, udpLen);
-    d[udpCsumOff] = (udpCsum >> 8) & 0xFF;
+    d[udpCsumOff] = udpCsum >> 8 & 0xFF;
     d[udpCsumOff + 1] = udpCsum & 0xFF;
 
     return packet;
@@ -135,15 +135,15 @@ QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC, const QByt
     d[off++] = 0x02; // Opcode = Reply
     std::memcpy(d + off, srcMAC.constData(), 6);
     off += 6;
-    d[off++] = (srcIPv4 >> 24) & 0xFF;
-    d[off++] = (srcIPv4 >> 16) & 0xFF;
-    d[off++] = (srcIPv4 >> 8) & 0xFF;
+    d[off++] = srcIPv4 >> 24 & 0xFF;
+    d[off++] = srcIPv4 >> 16 & 0xFF;
+    d[off++] = srcIPv4 >> 8 & 0xFF;
     d[off++] = srcIPv4 & 0xFF;
     std::memcpy(d + off, dstMAC.constData(), 6);
     off += 6;
-    d[off++] = (dstIPv4 >> 24) & 0xFF;
-    d[off++] = (dstIPv4 >> 16) & 0xFF;
-    d[off++] = (dstIPv4 >> 8) & 0xFF;
+    d[off++] = dstIPv4 >> 24 & 0xFF;
+    d[off++] = dstIPv4 >> 16 & 0xFF;
+    d[off++] = dstIPv4 >> 8 & 0xFF;
     d[off] = dstIPv4 & 0xFF;
 
     return packet;
@@ -154,7 +154,7 @@ QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC, const QByt
 // ============================================================
 quint16 DAQStaticToolkit::CalcIPChecksum(const unsigned char *data, const int length) {
     quint32 sum = 0;
-    for (int i = 0; i < length; i += 2) sum += (static_cast<quint16>(data[i]) << 8) | data[i + 1];
+    for (int i = 0; i < length; i += 2) sum += static_cast<quint16>(data[i]) << 8 | data[i + 1];
     while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
     return static_cast<quint16>(~sum);
 }
@@ -163,13 +163,13 @@ quint16 DAQStaticToolkit::CalcUDPChecksum(const unsigned char *ipHeader, const u
                                           const int udpLength) {
     quint32 sum = 0;
     // 伪头部：源 IP + 目的 IP + 协议 + UDP 长度
-    for (int i = 12; i < 16; i += 2) sum += (static_cast<quint16>(ipHeader[i]) << 8) | ipHeader[i + 1];
-    for (int i = 16; i < 20; i += 2) sum += (static_cast<quint16>(ipHeader[i]) << 8) | ipHeader[i + 1];
+    for (int i = 12; i < 16; i += 2) sum += static_cast<quint16>(ipHeader[i]) << 8 | ipHeader[i + 1];
+    for (int i = 16; i < 20; i += 2) sum += static_cast<quint16>(ipHeader[i]) << 8 | ipHeader[i + 1];
     sum += 17; // UDP protocol number
     sum += static_cast<quint16>(udpLength);
     // UDP 头 + Payload
     for (int i = 0; i < udpLength; i += 2) {
-        if (i + 1 < udpLength) sum += (static_cast<quint16>(udpPacket[i]) << 8) | udpPacket[i + 1];
+        if (i + 1 < udpLength) sum += static_cast<quint16>(udpPacket[i]) << 8 | udpPacket[i + 1];
         else sum += static_cast<quint16>(udpPacket[i]) << 8;
     }
     while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);

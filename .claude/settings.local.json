@@ -2,7 +2,10 @@
   "permissions": {
     "allow": [
       "Bash(git revert *)",
-      "Bash(git checkout *)"
+      "Bash(git checkout *)",
+      "mcp__clion__get_diagnostic_info",
+      "mcp__clion__read_file",
+      "mcp__clion__list_directory_tree"
     ]
   }
 }

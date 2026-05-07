@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QSlider>
+#include <QToolButton>
 #include <QStatusBar>
 #include <QTabWidget>
 
@@ -86,6 +87,74 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         statusDock_->setLayout(statusHBox_);
         addDockWidget(Qt::BottomDockWidgetArea, statusDock_);
     }
+
+    // ════════════════════════════════════════════════════════════
+    // PTZManager 信号连接
+    // ════════════════════════════════════════════════════════════
+    // ── 串口连接 ──────────────────────────────────────────────
+    connect(uiStore.btnPTZConnect_, &QPushButton::clicked, this, [this] {
+        ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(),
+                                    params_.dataBits.value(), params_.stopBits.value(), params_.parity.value());
+    });
+    connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] {
+        ptzManager_.disconnectFromDevice();
+    });
+
+    // ── 电机参数 ──────────────────────────────────────────────
+    connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, this, [this] {
+        ptzManager_.setPresetting(params_.preset.value());
+    });
+    connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, this, [this] {
+        ptzManager_.recallPresetting(params_.preset.value());
+    });
+    connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this] {
+        ptzManager_.setDeviceSelfCheck();
+    });
+    connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this] {
+        ptzManager_.recallDeviceSelfCheck();
+    });
+    connect(uiStore.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this] {
+        ptzManager_.angleRealTransBack();
+    });
+    connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, this, [this] {
+        ptzManager_.angleManualTransBack();
+    });
+    connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, this, [this] {
+        ptzManager_.queryLongitude();
+    });
+    connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, this, [this] {
+        ptzManager_.queryLatitude();
+    });
+
+    // ── 九宫格方向测试 ────────────────────────────────────────
+    const auto makeDirectionTest = [this](const QPointer<QToolButton> &btn, const PTZSerialPort::Direction dir) {
+        connect(btn, &QToolButton::pressed, this, [this, dir] {
+            ptzManager_.startDirecTest(dir, static_cast<quint8>(params_.ptzHSpeed.value()),
+                                  static_cast<quint8>(params_.ptzVSpeed.value()));
+        });
+        connect(btn, &QToolButton::released, this, [this] { ptzManager_.stopTest(); });
+    };
+
+    makeDirectionTest(uiStore.btnPTZLeftUp_, PTZSerialPort::Direction::LeftUp);
+    makeDirectionTest(uiStore.btnPTZUp_, PTZSerialPort::Direction::Up);
+    makeDirectionTest(uiStore.btnPTZRightUp_, PTZSerialPort::Direction::RightUp);
+    makeDirectionTest(uiStore.btnPTZLeft_, PTZSerialPort::Direction::Left);
+    makeDirectionTest(uiStore.btnPTZRight_, PTZSerialPort::Direction::Right);
+    makeDirectionTest(uiStore.btnPTZLeftDown_, PTZSerialPort::Direction::LeftDown);
+    makeDirectionTest(uiStore.btnPTZDown_, PTZSerialPort::Direction::Down);
+    makeDirectionTest(uiStore.btnPTZRightDown_, PTZSerialPort::Direction::RightDown);
+
+    // ── 角度测试（goto angle）─────────────────────────────────
+    connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
+        ptzManager_.startTest(static_cast<double>(params_.ptzHAngle.value()),
+                              static_cast<double>(params_.ptzVAngle.value()));
+    });
+    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, this, [this] {
+        ptzManager_.stopTest();
+    });
+
+    // ── 居中停止 ──────────────────────────────────────────────
+    connect(uiStore.btnPTZStop_, &QToolButton::clicked, this, [this] { ptzManager_.stopTest(); });
 }
 
 // ============================================================

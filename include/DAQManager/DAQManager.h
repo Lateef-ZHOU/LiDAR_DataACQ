@@ -1,7 +1,6 @@
 #pragma once
 #include "AppStatusBar.h"
 #include "DAQNPCapture.h"
-#include <QObject>
 
 // ============================================================
 // DAQManager — DAQ 采集管理器
@@ -22,17 +21,19 @@ class DAQManager : public QObject {
     ~DAQManager() override;
 
     // ── DAQ 设备连接 ──────────────────────────────────────────────
-    bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
-                         const quint32 &deviceIPv4, const quint16 &devicePort) const;
+    [[nodiscard]] bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
+                                       const quint16 &hostPort, const quint32 &deviceIPv4,
+                                       const quint16 &devicePort) const;
 
     void disconnectFromDevice();
 
     // ── 采集参数下发 ──────────────────────────────────────────────
-    bool sendParamsToDevice(const quint16 &gain, const quint16 &maxValue, const quint16 &durationSec) const;
+    [[nodiscard]] bool sendParamsToDevice(const quint16 &gain, const quint16 &maxValue,
+                                          const quint16 &durationSec) const;
 
     // ── 采集测试 ──────────────────────────────────────────────────
     // saveData：是否将数据写入磁盘（来自 AppWindow 的 chkDAQTestSave 状态）
-    bool startTestTRY() const;
+    [[nodiscard]] bool startTestTRY() const;
 
     bool startTest(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
                    const QDateTime &sessionTime, const double &longitude, const double &latitude);
@@ -40,7 +41,7 @@ class DAQManager : public QObject {
     bool stopTest();
 
     // ── 正式采集（由 RUNManager 调用）─────────────────────────────
-    bool startRunTRY() const;
+    [[nodiscard]] bool startRunTRY() const;
 
     bool startRun(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
                   const QDateTime &sessionTime, const double &longitude, const double &latitude);

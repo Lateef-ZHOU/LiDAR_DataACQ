@@ -27,14 +27,17 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
 # 依赖搜索路径 —— Qt 后缀按编译器自动选择
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     set(QT_COMPILER_SUFFIX "msvc2022_64")
+    add_compile_options("/utf-8")
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
         set(QT_COMPILER_SUFFIX "msvc2022_64")
     else()
         set(QT_COMPILER_SUFFIX "llvm-mingw_64")
     endif()
+    add_compile_options("-finput-charset=UTF-8")
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set(QT_COMPILER_SUFFIX "mingw_64")
+    add_compile_options("-finput-charset=UTF-8")
 else()
     message(FATAL_ERROR "不支持的编译器: ${CMAKE_CXX_COMPILER_ID}")
 endif()
@@ -87,9 +90,12 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DAQManager/DAQManager.h
         ${CMAKE_SOURCE_DIR}/include/AppUIStore.h
 
-        # # PTZ
+        # PTZ
+        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZStaticToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZSerialPort.h
+        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZManager.h
 
-        # # RUN
+        # RUN
 
         # # PLT
 )
@@ -107,6 +113,9 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/DAQManager/DAQManager.cpp
 
         # PTZ
+        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZStaticToolkit.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZSerialPort.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZManager.cpp
 
         # RUN
 
