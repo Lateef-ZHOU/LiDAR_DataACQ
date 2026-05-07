@@ -6,15 +6,18 @@
 //
 // V7 变化：
 //   · 移除串口列表方法（已由 ListForComboBox 子类承担）
-//   · 仅保留角度编解码（quint16 centi-degrees ↔ Pelco-D code）
+//   · 角度编解码统一为 double（度），协议 code 仍为 quint16
 // ============================================================
 class PTZStaticToolkit {
 public:
     PTZStaticToolkit() = delete;
     ~PTZStaticToolkit() = delete;
 
-    static quint16 Longitude2Code(quint16 longitude);
-    static quint16 Latitude2Code(quint16 latitude);
-    static quint16 Code2Longitude(quint16 code);
-    static quint16 Code2Latitude(quint16 code);
+    // 角度(度) → Pelco-D code
+    static quint16 Longitude2Code(const double &longitude);
+    static quint16 Latitude2Code(const double &latitude);
+
+    // Pelco-D code → 角度(度)
+    static double Code2Longitude(const quint16 &code);
+    static double Code2Latitude(const quint16 &code);
 };

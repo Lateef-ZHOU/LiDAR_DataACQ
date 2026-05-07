@@ -7,7 +7,7 @@ PTZManager::PTZManager(const AppStatusBar &appStatus, QObject *parent) : QObject
                                                                          serialPort_(
                                                                              new PTZSerialPort(appStatus, this)),
                                                                          appStatus_(appStatus) {
-    connect(serialPort_, &PTZSerialPort::targetArrived, this, &PTZManager::targetArrivedSlot);
+    connect(serialPort_, &PTZSerialPort::angleRunFinished, this, &PTZManager::targetArrivedSlot);
     connect(serialPort_, &PTZSerialPort::runAutoExit, this, &PTZManager::disconnectFromDevice);
 }
 

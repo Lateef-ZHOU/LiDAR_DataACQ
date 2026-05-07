@@ -1,9 +1,8 @@
 #pragma once
-#include <QSerialPort>
+#include <atomic>
 #include <QThread>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
-#include "PTZStaticToolkit.h"
 
 // ============================================================
 // PTZSerialPort — PTZ 串口通信线程
@@ -26,8 +25,9 @@ signals:
     void runAutoExit();
 
 public:
-    bool connectToDevice(const QString &portName, QSerialPort::BaudRate baudRate, QSerialPort::DataBits dataBits,
-                         QSerialPort::StopBits stopBits, QSerialPort::Parity parity);
+    bool connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
+                         const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
+                         const QSerialPort::Parity &parity);
 
     void disconnectFromDevice();
 
@@ -35,9 +35,12 @@ protected:
     void run() override;
 
     void stop();
+
 private:
-    bool openSerialPort(const QString &portName, QSerialPort::BaudRate baudRate, QSerialPort::DataBits dataBits,
-                         QSerialPort::StopBits stopBits, QSerialPort::Parity parity);
+    bool openSerialPort(const QString &portName, const QSerialPort::BaudRate &baudRate,
+                        const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
+                        const QSerialPort::Parity &parity);
+
     void closeSerialPort();
 
 private:
@@ -55,7 +58,7 @@ signals:
 public:
     enum class Direction { Up, RightUp, Right, RightDown, Down, LeftDown, Left, LeftUp };
 
-    bool sendPresetting(const quint8 &presetting, const bool &settingFlag) const;
+    bool sendPresetting(const quint8 &presetting, const bool &settingFlag);
 
     bool startAngleRunTRY() const;
 
@@ -65,16 +68,18 @@ public:
 
     bool startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
 
-    bool queryLongitude() const;
+    bool queryLongitude();
 
-    bool queryLatitude() const;
+    bool queryLatitude();
 
-    bool stopRun() const;
+    void stopRun();
 
 
 signals:
     // 数据接受服务
-    void targetArrived(const double &longitude, const double &latitude);
+    void angleRunFinished(const double &longitude, const double &latitude);
+
+    void direcRunFinished(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
 
 private:
     void readDataSlot(QSerialPort &serialPort);
@@ -85,12 +90,12 @@ private:
 
     // ── 目标角度到达检测 ────────────────────────────────────────
     std::atomic_bool targetCheckFlag_ = false;
-    std::atomic<quint16> targetLongitude_ = 0;
-    std::atomic<quint16> targetLatitude_ = 0;
-    quint16 realLongitude_ = 0;
-    quint16 realLatitude_ = 0;
-    quint16 lastLongitude_ = 0;
-    quint16 lastLatitude_ = 0;
+    double targetLongitude_ = 0.0;
+    double targetLatitude_ = 0.0;
+    double realLongitude_ = 0.0;
+    double realLatitude_ = 0.0;
+    double lastLongitude_ = 0.0;
+    double lastLatitude_ = 0.0;
 
     // ── 状态栏引用 ──────────────────────────────────────────────
     const AppStatusBar &appStatus_;
