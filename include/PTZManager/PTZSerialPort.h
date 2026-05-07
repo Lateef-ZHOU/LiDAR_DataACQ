@@ -52,6 +52,9 @@ private:
     QSerialPort::StopBits cachedStopBits_ = QSerialPort::OneStop;
     QSerialPort::Parity cachedParity_ = QSerialPort::NoParity;
 
+    // ── 线程启动握手（用于 openSerialPort 获取 run() 的端口打开结果）
+    SignalHandle startupHandle_;
+
     // 参数配置服务
 signals:
     void writeDataSignal(const QByteArray &byteArray, SignalHandle *handle);

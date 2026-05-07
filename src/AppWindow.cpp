@@ -21,7 +21,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     chartTab_->addTab(new QWidget, "CDL 功率谱 3D");
     chartTab_->addTab(new QWidget, "HOM 风速|CNR");
     chartTab_->addTab(new QWidget, "CDL 风速|CNR");
-    QMainWindow::setCentralWidget(chartTab_);
+    setCentralWidget(chartTab_);
 
     {
         // ── 左侧 Dock：DAQ（上）────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         daqConfigTab_->addTab(buildDAQTestTab(), "采集测试");
         const auto daqDock_ = new QDockWidget("数采配置面板");
         daqDock_->setWidget(daqConfigTab_);
-        QMainWindow::addDockWidget(Qt::LeftDockWidgetArea, daqDock_);
+        addDockWidget(Qt::LeftDockWidgetArea, daqDock_);
 
         // ── 左侧 Dock：PTZ（下）────────────────────────────────────────────────────
         const auto ptzControlTab_ = new QTabWidget();
@@ -40,7 +40,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         ptzControlTab_->addTab(buildPTZTestTab(), "云台测试");
         const auto ptzDock_ = new QDockWidget("云台控制面板");
         ptzDock_->setWidget(ptzControlTab_);
-        QMainWindow::addDockWidget(Qt::LeftDockWidgetArea, ptzDock_);
+        addDockWidget(Qt::LeftDockWidgetArea, ptzDock_);
 
         // ── 初始化UI排列────────────────────────────────────────────────────────────
         splitDockWidget(daqDock_, ptzDock_, Qt::Vertical);
@@ -53,7 +53,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         runTab_->addTab(buildRUNManualFourTab(), "自定四轴采集");
         const auto runDock_ = new QDockWidget("采集运行面板");
         runDock_->setWidget(runTab_);
-        QMainWindow::addDockWidget(Qt::RightDockWidgetArea, runDock_);
+        addDockWidget(Qt::RightDockWidgetArea, runDock_);
 
         // ── 右侧 Dock：PLT 3D（中）─────────────────────────────────────────────────
         const auto plt3DTab_ = new QTabWidget();
@@ -61,7 +61,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         plt3DTab_->addTab(buildPLT3DCDLTab(), "CDL功率谱");
         const auto plt3DDock_ = new QDockWidget("功率谱 图表设置");
         plt3DDock_->setWidget(plt3DTab_);
-        QMainWindow::addDockWidget(Qt::RightDockWidgetArea, plt3DDock_);
+        addDockWidget(Qt::RightDockWidgetArea, plt3DDock_);
 
         // ── 右侧 Dock：PLT 2D（下）─────────────────────────────────────────────────
         const auto plt2DTab_ = new QTabWidget();
@@ -69,7 +69,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         plt2DTab_->addTab(buildPLT2DCDLTab(), "CDL风速|CNR");
         const auto plt2DDock_ = new QDockWidget("风速|CNR 图表设置");
         plt2DDock_->setWidget(plt2DTab_);
-        QMainWindow::addDockWidget(Qt::RightDockWidgetArea, plt2DDock_);
+        addDockWidget(Qt::RightDockWidgetArea, plt2DDock_);
 
         // ── 初始化UI排列────────────────────────────────────────────────────────────
         splitDockWidget(runDock_, plt3DDock_, Qt::Vertical);
@@ -83,7 +83,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         statusHBox_->addWidget(params_.statusBar.daqReceiveBar());
         statusHBox_->addWidget(params_.statusBar.ptzReceiveBar());
         statusHBox_->addWidget(params_.statusBar.messageBar());
-        const auto statusDock_ = new QDockWidget("2D 参数");
+        const auto statusDock_ = new QDockWidget("状态栏");
         statusDock_->setLayout(statusHBox_);
         addDockWidget(Qt::BottomDockWidgetArea, statusDock_);
     }
@@ -93,44 +93,30 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     // ════════════════════════════════════════════════════════════
     // ── 串口连接 ──────────────────────────────────────────────
     connect(uiStore.btnPTZConnect_, &QPushButton::clicked, this, [this] {
-        ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(),
-                                    params_.dataBits.value(), params_.stopBits.value(), params_.parity.value());
+        ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(), params_.dataBits.value(),
+                                    params_.stopBits.value(), params_.parity.value());
     });
-    connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] {
-        ptzManager_.disconnectFromDevice();
-    });
+    connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] { ptzManager_.disconnectFromDevice(); });
 
     // ── 电机参数 ──────────────────────────────────────────────
-    connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, this, [this] {
+    connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, &ptzManager_, [this] {
         ptzManager_.setPresetting(params_.preset.value());
     });
-    connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, this, [this] {
+    connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, &ptzManager_, [this] {
         ptzManager_.recallPresetting(params_.preset.value());
     });
-    connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this] {
-        ptzManager_.setDeviceSelfCheck();
-    });
-    connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this] {
-        ptzManager_.recallDeviceSelfCheck();
-    });
-    connect(uiStore.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this] {
-        ptzManager_.angleRealTransBack();
-    });
-    connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, this, [this] {
-        ptzManager_.angleManualTransBack();
-    });
-    connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, this, [this] {
-        ptzManager_.queryLongitude();
-    });
-    connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, this, [this] {
-        ptzManager_.queryLatitude();
-    });
+    connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, &ptzManager_, &PTZManager::setDeviceSelfCheck);
+    connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, &ptzManager_, &PTZManager::recallDeviceSelfCheck);
+    connect(uiStore.btnPTZAngleRealtime_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleRealTransBack);
+    connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleManualTransBack);
+    connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLongitude);
+    connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLatitude);
 
     // ── 九宫格方向测试 ────────────────────────────────────────
     const auto makeDirectionTest = [this](const QPointer<QToolButton> &btn, const PTZSerialPort::Direction dir) {
         connect(btn, &QToolButton::pressed, this, [this, dir] {
             ptzManager_.startDirecTest(dir, static_cast<quint8>(params_.ptzHSpeed.value()),
-                                  static_cast<quint8>(params_.ptzVSpeed.value()));
+                                       static_cast<quint8>(params_.ptzVSpeed.value()));
         });
         connect(btn, &QToolButton::released, this, [this] { ptzManager_.stopTest(); });
     };
@@ -146,12 +132,9 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 
     // ── 角度测试（goto angle）─────────────────────────────────
     connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
-        ptzManager_.startTest(static_cast<double>(params_.ptzHAngle.value()),
-                              static_cast<double>(params_.ptzVAngle.value()));
+        ptzManager_.startAngleTest(params_.ptzHAngle.value(), params_.ptzVAngle.value());
     });
-    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, this, [this] {
-        ptzManager_.stopTest();
-    });
+    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, this, [this] { ptzManager_.stopTest(); });
 
     // ── 居中停止 ──────────────────────────────────────────────
     connect(uiStore.btnPTZStop_, &QToolButton::clicked, this, [this] { ptzManager_.stopTest(); });

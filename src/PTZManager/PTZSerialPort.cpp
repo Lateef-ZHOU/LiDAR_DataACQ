@@ -40,9 +40,12 @@ void PTZSerialPort::run() {
 
     if (!serialPort.open(QSerialPort::OpenModeFlag::ReadWrite)) {
         appStatus_.showMessage("串口设备连接失败");
-        emit runAutoExit();
+        startupHandle_.setResult(false);
         return;
     }
+
+    // 端口打开成功 — 通知调用方，然后进入事件循环
+    startupHandle_.setResult(true);
 
     const QMetaObject::Connection readConnection = connect(&serialPort, &QSerialPort::readyRead, &serialPort,
                                                            [this, &serialPort] { readDataSlot(serialPort); },
@@ -52,9 +55,9 @@ void PTZSerialPort::run() {
                                                             [&serialPort](const QByteArray &byteArray,
                                                                           SignalHandle *handle) {
                                                                 if (!handle) return;
-                                                                handle->result = serialPort.write(byteArray) != -1
-                                                                                 && serialPort.flush();
-                                                                handle->semaphore.release();
+                                                                handle->setResult(
+                                                                    serialPort.write(byteArray) != -1 && serialPort.
+                                                                    flush());
                                                             }, Qt::QueuedConnection);
 
     exec();
@@ -83,7 +86,10 @@ bool PTZSerialPort::openSerialPort(const QString &portName, const QSerialPort::B
         cachedDataBits_ = dataBits;
         cachedStopBits_ = stopBits;
         cachedParity_ = parity;
+
+        startupHandle_.reset();
         start();
+        if (!startupHandle_.waitForResult()) return false;
     }
     return true;
 }
@@ -105,8 +111,7 @@ bool PTZSerialPort::sendPresetting(const quint8 &presetting, const bool &setting
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
     SignalHandle handle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
-    handle.semaphore.acquire();
-    if (!handle.result) {
+    if (!handle.waitForResult()) {
         appStatus_.showMessage("串口写入失败");
         return false;
     }
@@ -144,21 +149,16 @@ bool PTZSerialPort::startAngleRun(const double &longitude, const double &latitud
     SignalHandle vHandle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &vHandle);
 
-    hHandle.semaphore.acquire();
-    vHandle.semaphore.acquire();
-    if (!hHandle.result || !vHandle.result) {
+    if (!hHandle.waitForResult() || !vHandle.waitForResult()) {
         appStatus_.showMessage("串口写入失败");
         return false;
     }
-
     runState_.store(RunState::AngleRunning, std::memory_order_release);
     return true;
 }
 
 bool PTZSerialPort::startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
     if (!startRunTRY()) { return false; }
-    runState_.store(RunState::DirecRunning, std::memory_order_release);
-
     quint8 byteArray[7] = {0xff, 0x01, 0x00};
     byteArray[4] = hSpeed;
     byteArray[5] = vSpeed;
@@ -184,24 +184,23 @@ bool PTZSerialPort::startDirecRun(const Direction &direction, const quint8 &hSpe
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
     SignalHandle handle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
-    handle.semaphore.acquire();
-    if (!handle.result) {
+    if (!handle.waitForResult()) {
         appStatus_.showMessage("串口写入失败");
         return false;
     }
+    runState_.store(RunState::DirecRunning, std::memory_order_release);
     return true;
 }
 
 bool PTZSerialPort::queryLongitude() {
     if (!isRunning()) {
-        appStatus_.showMessage("串口设备未连接，不能查询水平角度");
+        appStatus_.showMessage("串口设备未连接，不能查询角度");
         return false;
     }
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x51, 0x00, 0x00, 0x52};
     SignalHandle handle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
-    handle.semaphore.acquire();
-    if (!handle.result) {
+    if (!handle.waitForResult()) {
         appStatus_.showMessage("串口写入失败");
         return false;
     }
@@ -210,14 +209,13 @@ bool PTZSerialPort::queryLongitude() {
 
 bool PTZSerialPort::queryLatitude() {
     if (!isRunning()) {
-        appStatus_.showMessage("串口设备未连接，不能查询垂直角度");
+        appStatus_.showMessage("串口设备未连接，不能查询角度");
         return false;
     }
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x53, 0x00, 0x00, 0x54};
     SignalHandle handle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
-    handle.semaphore.acquire();
-    if (!handle.result) {
+    if (!handle.waitForResult()) {
         appStatus_.showMessage("串口写入失败");
         return false;
     }
@@ -230,8 +228,7 @@ void PTZSerialPort::stopRun() {
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01};
     SignalHandle handle;
     emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
-    handle.semaphore.acquire();
-    if (!handle.result) appStatus_.showMessage("串口写入失败");
+    if (!handle.waitForResult()) appStatus_.showMessage("串口写入失败");
 }
 
 // ============================================================

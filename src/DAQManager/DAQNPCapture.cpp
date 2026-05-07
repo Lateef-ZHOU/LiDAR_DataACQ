@@ -319,8 +319,6 @@ void DAQNPCapture::udpReceiver(const u_char *packet, const int length) {
     appStatus_.setDAQReceiveStatus(static_cast<int>(specID_), true);
     packetOfBuffer_ = 0;
 
-    QString timeStem, fileStem;
-
     const auto frame = std::make_shared<const QByteArray>(reinterpret_cast<const char *>(specBuffer_),
                                                           static_cast<int>(allSpecByte));
 
