@@ -105,7 +105,7 @@ bool PTZManager::queryLatitude() const {
 // 云台测试
 // ============================================================
 bool PTZManager::startTestTRY() const {
-
+    if (!serialPort_->startRunTRY()) { return false; }
     if (runType_ != RunType::Stopped && runType_ != RunType::Testing) {
         appStatus_.showMessage("串口设备被占用，无法进行测试");
         return false;
@@ -123,7 +123,7 @@ bool PTZManager::startAngleTest(const double &longitude, const double &latitude)
 
 bool PTZManager::startDirecTest(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
     if (!startTestTRY()) { return false; }
-    if (!serialPort_->runToDirection(direction, hSpeed, vSpeed)) { return false; }
+    if (!serialPort_->startDirecRun(direction, hSpeed, vSpeed)) { return false; }
     runType_ = RunType::Testing;
     return true;
 }
@@ -134,7 +134,7 @@ bool PTZManager::stopTest() {
         return false;
     }
     runType_ = RunType::Stopped;
-    if (!serialPort_->stopRun()) { return false; }
+    serialPort_->stopRun();
     return true;
 }
 
@@ -142,10 +142,7 @@ bool PTZManager::stopTest() {
 // 正式运行
 // ============================================================
 bool PTZManager::startRunTRY() const {
-    // if (!serialPort_->isConnected()) {
-    //     appStatus_.showMessage("串口设备未连接，无法运行");
-    //     return false;
-    // }
+    if (!serialPort_->startRunTRY()) { return false; }
     if (runType_ != RunType::Stopped && runType_ != RunType::Running) {
         appStatus_.showMessage("串口设备被占用，无法运行");
         return false;
@@ -160,9 +157,10 @@ bool PTZManager::startAngleRun(const double &longitude, const double &latitude) 
     appStatus_.showMessage(QString("前往水平：%1° 垂直：%2°").arg(longitude, 0, 'f', 2).arg(latitude, 0, 'f', 2));
     return true;
 }
+
 bool PTZManager::startDirecRun(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
     if (!startRunTRY()) { return false; }
-    if (!serialPort_->runToDirection(direction, hSpeed, vSpeed)) { return false; }
+    if (!serialPort_->startDirecRun(direction, hSpeed, vSpeed)) { return false; }
     runType_ = RunType::Testing;
     return true;
 }
@@ -173,6 +171,6 @@ bool PTZManager::stopRun() {
         return false;
     }
     runType_ = RunType::Stopped;
-    if (!serialPort_->stopRun()) { return false; }
+    serialPort_->stopRun();
     return true;
 }

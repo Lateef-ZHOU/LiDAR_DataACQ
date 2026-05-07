@@ -3,6 +3,7 @@
 #include <QThread>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
+#include "SignalHandle.h"
 
 // ============================================================
 // PTZSerialPort — PTZ 串口通信线程
@@ -53,18 +54,16 @@ private:
 
     // 参数配置服务
 signals:
-    void writeData(const QByteArray &byteArray);
+    void writeDataSignal(const QByteArray &byteArray, SignalHandle *handle);
 
 public:
     enum class Direction { Up, RightUp, Right, RightDown, Down, LeftDown, Left, LeftUp };
 
     bool sendPresetting(const quint8 &presetting, const bool &settingFlag);
 
-    bool startAngleRunTRY() const;
+    bool startRunTRY() const;
 
     bool startAngleRun(const double &longitude, const double &latitude);
-
-    bool startDirecRunTRY() const;
 
     bool startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
 
@@ -88,8 +87,9 @@ private:
     quint8 readBuffer_[7] = {};
     bool bufferFilledFlag_ = false;
 
-    // ── 目标角度到达检测 ────────────────────────────────────────
-    std::atomic_bool targetCheckFlag_ = false;
+    // ── 运行状态（用于 readDataSlot 目标检测逻辑）──────────────
+    enum class RunState { Stop, AngleRunning, DirecRunning };
+    std::atomic<RunState> runState_ = RunState::Stop;
     double targetLongitude_ = 0.0;
     double targetLatitude_ = 0.0;
     double realLongitude_ = 0.0;
@@ -100,3 +100,5 @@ private:
     // ── 状态栏引用 ──────────────────────────────────────────────
     const AppStatusBar &appStatus_;
 };
+
+Q_DECLARE_METATYPE(SignalHandle *)

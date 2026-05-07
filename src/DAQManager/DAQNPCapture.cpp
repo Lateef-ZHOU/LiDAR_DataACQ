@@ -196,7 +196,7 @@ bool DAQNPCapture::startReceiveTRY() const {
         appStatus_.showMessage("网络设备未连接，不能开启采集");
         return false;
     }
-    if (receiveFlag_.load(std::memory_order_relaxed) != ReceiveFlag::None) {
+    if (receiveFlag_.load(std::memory_order_acquire) != ReceiveFlag::None) {
         appStatus_.showMessage("采集模块运行中，不能重复启动");
         return false;
     }
@@ -214,7 +214,7 @@ bool DAQNPCapture::startReceive(const bool &isLoop, const bool &saveDataFlag, co
     cachedLongitude_ = longitude;
     cachedLatitude_ = latitude;
     packetOfBuffer_ = 0;
-    receiveFlag_.store(isLoop ? ReceiveFlag::Always : ReceiveFlag::OneShot, std::memory_order_relaxed);
+    receiveFlag_.store(isLoop ? ReceiveFlag::Always : ReceiveFlag::OneShot, std::memory_order_release);
     sendRecvRequest(durationSec);
     receiveTimer_.setInterval((durationSec + 2) * 1000);
     receiveTimer_.start();
@@ -223,7 +223,7 @@ bool DAQNPCapture::startReceive(const bool &isLoop, const bool &saveDataFlag, co
 
 void DAQNPCapture::stopReceive() {
     receiveTimer_.stop();
-    receiveFlag_.store(ReceiveFlag::None, std::memory_order_relaxed);
+    receiveFlag_.store(ReceiveFlag::None, std::memory_order_release);
 }
 
 bool DAQNPCapture::restartReceiveTRY() const {
@@ -231,7 +231,7 @@ bool DAQNPCapture::restartReceiveTRY() const {
         appStatus_.showMessage("网络设备未连接，不能重新启动");
         return false;
     }
-    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None) {
+    if (receiveFlag_.load(std::memory_order_acquire) == ReceiveFlag::None) {
         appStatus_.showMessage("采集模块未运行，不能重新启动");
         return false;
     }
@@ -240,7 +240,6 @@ bool DAQNPCapture::restartReceiveTRY() const {
 
 bool DAQNPCapture::restartReceive() {
     if (!restartReceiveTRY()) { return false; }
-
     packetOfBuffer_ = 0;
     sendRecvRequest(cachedDurationSec_);
     receiveTimer_.start();
@@ -248,7 +247,7 @@ bool DAQNPCapture::restartReceive() {
 }
 
 void DAQNPCapture::specReceivedSlot() {
-    switch (receiveFlag_.load(std::memory_order_relaxed)) {
+    switch (receiveFlag_.load(std::memory_order_acquire)) {
         case ReceiveFlag::None: break;
         case ReceiveFlag::OneShot: stopReceive();
             break;
@@ -280,7 +279,7 @@ void DAQNPCapture::sendRecvRequest(const quint16 &) const {
 
 // pcapCallback → 分发 UDP / ARP
 // ============================================================
-void DAQNPCapture::pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr, const u_char *packet) {
+void DAQNPCapture::pcapCallback(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet) {
     if (pkthdr->caplen != pkthdr->len) return;
 
     auto *self = reinterpret_cast<DAQNPCapture *>(user);
@@ -304,7 +303,7 @@ void DAQNPCapture::pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr, 
 void DAQNPCapture::udpReceiver(const u_char *packet, const int length) {
     using namespace AppConfig::UDPPacketConfig;
 
-    if (receiveFlag_.load(std::memory_order_relaxed) == ReceiveFlag::None) { return; }
+    if (receiveFlag_.load(std::memory_order_acquire) == ReceiveFlag::None) { return; }
     if (length != udpPacketByte) {
         appStatus_.showMessage("数据包长度不符，丢弃");
         return;

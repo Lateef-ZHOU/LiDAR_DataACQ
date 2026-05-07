@@ -43,16 +43,18 @@ void PTZSerialPort::run() {
         emit runAutoExit();
         return;
     }
-    const QObject contextObj;
 
-    const QMetaObject::Connection readConnection = connect(&serialPort, &QSerialPort::readyRead, &contextObj,
+    const QMetaObject::Connection readConnection = connect(&serialPort, &QSerialPort::readyRead, &serialPort,
                                                            [this, &serialPort] { readDataSlot(serialPort); },
                                                            Qt::DirectConnection);
 
-    const QMetaObject::Connection writeConnection = connect(this, &PTZSerialPort::writeData, &contextObj,
-                                                            [&serialPort](const QByteArray &byteArray) {
-                                                                serialPort.write(byteArray);
-                                                                serialPort.flush();
+    const QMetaObject::Connection writeConnection = connect(this, &PTZSerialPort::writeDataSignal, &serialPort,
+                                                            [&serialPort](const QByteArray &byteArray,
+                                                                          SignalHandle *handle) {
+                                                                if (!handle) return;
+                                                                handle->result = serialPort.write(byteArray) != -1
+                                                                                 && serialPort.flush();
+                                                                handle->semaphore.release();
                                                             }, Qt::QueuedConnection);
 
     exec();
@@ -101,20 +103,26 @@ bool PTZSerialPort::sendPresetting(const quint8 &presetting, const bool &setting
     byteArray[3] = settingFlag ? 0x03 : 0x07;
     byteArray[5] = presetting;
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle handle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
+    handle.semaphore.acquire();
+    if (!handle.result) {
+        appStatus_.showMessage("串口写入失败");
+        return false;
+    }
     return true;
 }
 
-bool PTZSerialPort::startAngleRunTRY() const {
+bool PTZSerialPort::startRunTRY() const {
     if (!isRunning()) {
-        appStatus_.showMessage("串口设备未连接，不能控制角度运行");
+        appStatus_.showMessage("串口设备未连接，不能控制运行");
         return false;
     }
     return true;
 }
 
 bool PTZSerialPort::startAngleRun(const double &longitude, const double &latitude) {
-    if (!startAngleRunTRY()) { return false; }
+    if (!startRunTRY()) { return false; }
     targetLongitude_ = longitude;
     targetLatitude_ = latitude;
 
@@ -124,7 +132,8 @@ bool PTZSerialPort::startAngleRun(const double &longitude, const double &latitud
     byteArray[4] = static_cast<quint8>(longitudeCode >> 8 & 0xff);
     byteArray[5] = static_cast<quint8>(longitudeCode & 0xff);
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle hHandle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &hHandle);
 
     // 发送垂直角度
     byteArray[3] = 0x4d;
@@ -132,23 +141,23 @@ bool PTZSerialPort::startAngleRun(const double &longitude, const double &latitud
     byteArray[4] = static_cast<quint8>(latitudeCode >> 8 & 0xff);
     byteArray[5] = static_cast<quint8>(latitudeCode & 0xff);
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle vHandle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &vHandle);
 
-    targetCheckFlag_.store(true, std::memory_order_release);
-    return true;
-}
-
-bool PTZSerialPort::startDirecRunTRY() const {
-    if (!isRunning()) {
-        appStatus_.showMessage("串口设备未连接，不能控制方向运行");
+    hHandle.semaphore.acquire();
+    vHandle.semaphore.acquire();
+    if (!hHandle.result || !vHandle.result) {
+        appStatus_.showMessage("串口写入失败");
         return false;
     }
+
+    runState_.store(RunState::AngleRunning, std::memory_order_release);
     return true;
 }
 
 bool PTZSerialPort::startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
-    if (!startDirecRunTRY()) { return false; }
-    targetCheckFlag_.store(false, std::memory_order_relaxed);
+    if (!startRunTRY()) { return false; }
+    runState_.store(RunState::DirecRunning, std::memory_order_release);
 
     quint8 byteArray[7] = {0xff, 0x01, 0x00};
     byteArray[4] = hSpeed;
@@ -173,7 +182,13 @@ bool PTZSerialPort::startDirecRun(const Direction &direction, const quint8 &hSpe
             break;
     }
     byteArray[6] = std::accumulate(byteArray + 1, byteArray + 6, 0u) & 0xff;
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle handle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
+    handle.semaphore.acquire();
+    if (!handle.result) {
+        appStatus_.showMessage("串口写入失败");
+        return false;
+    }
     return true;
 }
 
@@ -183,7 +198,13 @@ bool PTZSerialPort::queryLongitude() {
         return false;
     }
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x51, 0x00, 0x00, 0x52};
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle handle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
+    handle.semaphore.acquire();
+    if (!handle.result) {
+        appStatus_.showMessage("串口写入失败");
+        return false;
+    }
     return true;
 }
 
@@ -193,15 +214,24 @@ bool PTZSerialPort::queryLatitude() {
         return false;
     }
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x53, 0x00, 0x00, 0x54};
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle handle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
+    handle.semaphore.acquire();
+    if (!handle.result) {
+        appStatus_.showMessage("串口写入失败");
+        return false;
+    }
     return true;
 }
 
 void PTZSerialPort::stopRun() {
     if (!isRunning()) { return; }
-    targetCheckFlag_.store(false, std::memory_order_relaxed);
+    runState_.store(RunState::Stop, std::memory_order_release);
     const quint8 byteArray[7] = {0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01};
-    emit writeData(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)));
+    SignalHandle handle;
+    emit writeDataSignal(QByteArray(reinterpret_cast<const char *>(byteArray), sizeof(byteArray)), &handle);
+    handle.semaphore.acquire();
+    if (!handle.result) appStatus_.showMessage("串口写入失败");
 }
 
 // ============================================================
@@ -238,7 +268,7 @@ void PTZSerialPort::readDataSlot(QSerialPort &serialPort) {
         }
 
         appStatus_.setPTZReceiveStatus(realLongitude_, realLatitude_);
-        if (!targetCheckFlag_.load(std::memory_order_relaxed)) { return; }
+        if (runState_.load(std::memory_order_acquire) != RunState::AngleRunning) { return; }
         static constexpr double kRobustAngle = AppConfig::PTZMotor::robustAngle;
         const bool isStatic = realLongitude_ == lastLongitude_ && realLatitude_ == lastLatitude_;
         const bool isLongitudeArrived = realLongitude_ < targetLongitude_ + kRobustAngle && realLongitude_ >
@@ -246,7 +276,7 @@ void PTZSerialPort::readDataSlot(QSerialPort &serialPort) {
         const bool isLatitudeArrived = realLatitude_ < targetLatitude_ + kRobustAngle && realLatitude_ > targetLatitude_
                                        - kRobustAngle;
         if (!isStatic || !isLongitudeArrived || !isLatitudeArrived) { return; }
-        targetCheckFlag_.store(false, std::memory_order_relaxed);
+        runState_.store(RunState::Stop, std::memory_order_release);
         emit angleRunFinished(realLongitude_, realLatitude_);
         appStatus_.showMessage(QString("到达水平：%1° 垂直：%2°").arg(realLongitude_, 0, 'f', 2).arg(realLatitude_, 0, 'f', 2));
     }
