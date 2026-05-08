@@ -97,7 +97,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         statusHBox_->addWidget(params_.statusBar.ptzSerialLabel());
         statusHBox_->addWidget(params_.statusBar.daqReceiveBar());
         statusHBox_->addWidget(params_.statusBar.ptzReceiveBar());
-        statusHBox_->addWidget(params_.statusBar.messageBar());
+        statusHBox_->addWidget(params_.statusBar.messageBar(), 1);
         statusContainer->setFixedHeight(statusContainer->sizeHint().height());
 
         const auto statusDock_ = new QDockWidget("状态栏");
@@ -107,21 +107,33 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     }
 
     // ════════════════════════════════════════════════════════════
-    // PTZManager 信号连接
+    // PTZ 信号连接（按所属 Tab 分类）
     // ════════════════════════════════════════════════════════════
-    // ── 串口连接 ──────────────────────────────────────────────
+    connectPTZSerialCommands();
+    connectPTZParamCommands();
+    connectPTZTestCommands();
+}
+
+// ============================================================
+// connectPTZSerialCommands — 串口连接/断开
+// ============================================================
+void AppWindow::connectPTZSerialCommands() {
     connect(uiStore.btnPTZConnect_, &QPushButton::clicked, this, [this] {
-        ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(), params_.dataBits.value(),
-                                    params_.stopBits.value(), params_.parity.value());
+        return ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(),
+                                           params_.dataBits.value(), params_.stopBits.value(), params_.parity.value());
     });
     connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] { ptzManager_.disconnectFromDevice(); });
+}
 
-    // ── 电机参数 ──────────────────────────────────────────────
+// ============================================================
+// connectPTZParamCommands — 电机参数指令
+// ============================================================
+void AppWindow::connectPTZParamCommands() {
     connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, &ptzManager_, [this] {
-        ptzManager_.setPresetting(params_.preset.value());
+        return ptzManager_.setPresetting(params_.preset.value());
     });
     connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, &ptzManager_, [this] {
-        ptzManager_.recallPresetting(params_.preset.value());
+        return ptzManager_.recallPresetting(params_.preset.value());
     });
     connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, &ptzManager_, &PTZManager::setDeviceSelfCheck);
     connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, &ptzManager_, &PTZManager::recallDeviceSelfCheck);
@@ -129,33 +141,59 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleManualTransBack);
     connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLongitude);
     connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLatitude);
+}
 
-    // ── 九宫格方向测试 ────────────────────────────────────────
-    const auto makeDirectionTest = [this](const QPointer<QToolButton> &btn, const PTZSerialPort::Direction dir) {
-        connect(btn, &QToolButton::pressed, this, [this, dir] {
-            ptzManager_.startDirecTest(dir, static_cast<quint8>(params_.ptzHSpeed.value()),
-                                       static_cast<quint8>(params_.ptzVSpeed.value()));
-        });
-        connect(btn, &QToolButton::released, this, [this] { ptzManager_.stopTest(); });
-    };
-
-    makeDirectionTest(uiStore.btnPTZLeftUp_, PTZSerialPort::Direction::LeftUp);
-    makeDirectionTest(uiStore.btnPTZUp_, PTZSerialPort::Direction::Up);
-    makeDirectionTest(uiStore.btnPTZRightUp_, PTZSerialPort::Direction::RightUp);
-    makeDirectionTest(uiStore.btnPTZLeft_, PTZSerialPort::Direction::Left);
-    makeDirectionTest(uiStore.btnPTZRight_, PTZSerialPort::Direction::Right);
-    makeDirectionTest(uiStore.btnPTZLeftDown_, PTZSerialPort::Direction::LeftDown);
-    makeDirectionTest(uiStore.btnPTZDown_, PTZSerialPort::Direction::Down);
-    makeDirectionTest(uiStore.btnPTZRightDown_, PTZSerialPort::Direction::RightDown);
-
-    // ── 角度测试（goto angle）─────────────────────────────────
-    connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
-        ptzManager_.startAngleTest(params_.ptzHAngle.value(), params_.ptzVAngle.value());
+// ============================================================
+// connectPTZTestCommands — 方向测试 + 角度测试 + 停止
+// ============================================================
+void AppWindow::connectPTZTestCommands() {
+    connect(uiStore.btnPTZLeftUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftUp, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
     });
-    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, this, [this] { ptzManager_.stopTest(); });
+    connect(uiStore.btnPTZLeftUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Up, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRightUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightUp, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRightUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZLeft_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Left, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZLeft_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRight_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Right, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRight_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZLeftDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftDown, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZLeftDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Down, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRightDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightDown, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRightDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
 
-    // ── 居中停止 ──────────────────────────────────────────────
-    connect(uiStore.btnPTZStop_, &QToolButton::clicked, this, [this] { ptzManager_.stopTest(); });
+    connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
+        return ptzManager_.startAngleTest(params_.ptzHAngle.value(), params_.ptzVAngle.value());
+    });
+    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stopTest);
+
+    connect(uiStore.btnPTZStop_, &QToolButton::clicked, &ptzManager_, &PTZManager::stopTest);
 }
 
 // ============================================================

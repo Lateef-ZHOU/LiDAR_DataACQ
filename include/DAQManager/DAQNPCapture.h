@@ -100,7 +100,7 @@ private:
 
     void udpReceiver(const u_char *packet, int length);
 
-    static void pcapCallback(u_char *user, const struct pcap_pkthdr *pkthdr, const u_char *packet);
+    static void pcapCallback(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet);
 
 private:
     std::atomic<ReceiveFlag> receiveFlag_{ReceiveFlag::None};

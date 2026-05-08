@@ -14,9 +14,12 @@ PTZSerialPort::PTZSerialPort(const AppStatusBar &appStatus, QObject *parent) : Q
 
 PTZSerialPort::~PTZSerialPort() { disconnectFromDevice(); }
 
+// ReSharper disable once CppDFAConstantFunctionResult
 bool PTZSerialPort::connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
                                     const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
                                     const QSerialPort::Parity &parity) {
+    // ReSharper disable once CppDFAConstantConditions
+    // ReSharper disable once CppDFAUnreachableCode
     if (!openSerialPort(portName, baudRate, dataBits, stopBits, parity)) { return false; }
 
     appStatus_.setPTZSerialStatus(portName);
@@ -40,12 +43,13 @@ void PTZSerialPort::run() {
 
     if (!serialPort.open(QSerialPort::OpenModeFlag::ReadWrite)) {
         appStatus_.showMessage("串口设备连接失败");
-        startupHandle_.setResult(false);
+        emit runAutoExit();
+        // startupHandle_.setResult(false);
         return;
     }
 
     // 端口打开成功 — 通知调用方，然后进入事件循环
-    startupHandle_.setResult(true);
+    // startupHandle_.setResult(true);
 
     const QMetaObject::Connection readConnection = connect(&serialPort, &QSerialPort::readyRead, &serialPort,
                                                            [this, &serialPort] { readDataSlot(serialPort); },
@@ -87,9 +91,9 @@ bool PTZSerialPort::openSerialPort(const QString &portName, const QSerialPort::B
         cachedStopBits_ = stopBits;
         cachedParity_ = parity;
 
-        startupHandle_.reset();
+        // startupHandle_.reset();
         start();
-        if (!startupHandle_.waitForResult()) return false;
+        // if (!startupHandle_.waitForResult()) return false;
     }
     return true;
 }
@@ -277,4 +281,25 @@ void PTZSerialPort::readDataSlot(QSerialPort &serialPort) {
         emit angleRunFinished(realLongitude_, realLatitude_);
         appStatus_.showMessage(QString("到达水平：%1° 垂直：%2°").arg(realLongitude_, 0, 'f', 2).arg(realLatitude_, 0, 'f', 2));
     }
+}
+
+// ============================================================
+// directionName — Direction 枚举 → 中文名称
+// ============================================================
+QString PTZSerialPort::directionName(const Direction &dir) {
+    static const auto map = buildDirecMap();
+    return map.value(dir);
+}
+
+QMap<PTZSerialPort::Direction, QString> PTZSerialPort::buildDirecMap() {
+    return {
+        {Direction::Up, QStringLiteral("上")},
+        {Direction::RightUp, QStringLiteral("右上")},
+        {Direction::Right, QStringLiteral("右")},
+        {Direction::RightDown, QStringLiteral("右下")},
+        {Direction::Down, QStringLiteral("下")},
+        {Direction::LeftDown, QStringLiteral("左下")},
+        {Direction::Left, QStringLiteral("左")},
+        {Direction::LeftUp, QStringLiteral("左上")},
+    };
 }

@@ -15,9 +15,7 @@ DAQManager::DAQManager(const AppStatusBar &appStatus, QObject *parent) : QObject
     connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
 }
 
-DAQManager::~DAQManager() {
-    // capture_ 是 QObject 子对象，由 Qt 析构树自动销毁
-}
+DAQManager::~DAQManager() = default;
 
 // ============================================================
 // 设备连接

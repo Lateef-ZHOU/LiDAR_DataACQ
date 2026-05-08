@@ -1,6 +1,6 @@
 #pragma once
-#include <QByteArray>
 #include <pcap.h>
+#include <QByteArray>
 
 // ============================================================
 // DAQStaticToolkit — 纯静态网络包构造工具

@@ -31,44 +31,44 @@ private slots:
 
 public:
     // ── 串口设备连接 ────────────────────────────────────────────
-    bool connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
+    [[nodiscard]] bool connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
                          const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
                          const QSerialPort::Parity &parity) const;
 
     void disconnectFromDevice();
 
     // ── 云台参数配置 ────────────────────────────────────────────
-    bool setPresetting(const int &presetting) const;
+    [[nodiscard]] bool setPresetting(const int &presetting) const;
 
-    bool recallPresetting(const int &presetting) const;
+    [[nodiscard]] bool recallPresetting(const int &presetting) const;
 
-    bool setDeviceSelfCheck() const;
+    [[nodiscard]] bool setDeviceSelfCheck() const;
 
-    bool recallDeviceSelfCheck() const;
+    [[nodiscard]] bool recallDeviceSelfCheck() const;
 
-    bool angleRealTransBack() const;
+    [[nodiscard]] bool angleRealTransBack() const;
 
-    bool angleManualTransBack() const;
+    [[nodiscard]] bool angleManualTransBack() const;
 
-    bool queryLongitude() const;
+    [[nodiscard]] bool queryLongitude() const;
 
-    bool queryLatitude() const;
+    [[nodiscard]] bool queryLatitude() const;
 
     // ── 云台测试 ────────────────────────────────────────────────
-    bool startTestTRY() const;
+    [[nodiscard]] bool startTestTRY() const;
 
     bool startAngleTest(const double &longitude, const double &latitude);
 
-    bool startDirecTest(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
+    bool startDirecTest(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
 
     bool stopTest();
 
     // ── 正式运行 ────────────────────────────────────────────────
-    bool startRunTRY() const;
+    [[nodiscard]] bool startRunTRY() const;
 
     bool startAngleRun(const double &longitude, const double &latitude);
 
-    bool startDirecRun(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
+    bool startDirecRun(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
 
     bool stopRun();
 

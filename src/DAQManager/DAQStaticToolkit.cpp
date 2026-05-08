@@ -39,7 +39,7 @@ bool DAQStaticToolkit::sendARPReply(pcap_t *const pcapHandle_, const QByteArray 
 QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                                             const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                                             const QByteArray &payload) {
-    const int totalLen = 14 + 20 + 8 + payload.size();
+    const int totalLen = 14 + 20 + 8 + static_cast<int>(payload.size());
     QByteArray packet(totalLen, 0);
     auto *d = reinterpret_cast<unsigned char *>(packet.data());
     int off = 0;

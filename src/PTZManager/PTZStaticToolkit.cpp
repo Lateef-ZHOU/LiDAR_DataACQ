@@ -1,11 +1,13 @@
 #include "PTZStaticToolkit.h"
 
+#include <cmath>
+
 quint16 PTZStaticToolkit::Longitude2Code(const double &longitude) {
-    return static_cast<quint16>(longitude * 100.0 + 0.5) % 36000;
+    return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;
 }
 
 quint16 PTZStaticToolkit::Latitude2Code(const double &latitude) {
-    return 36000 - static_cast<quint16>(latitude * 100.0 + 0.5) % 36000;
+    return 36000 - static_cast<quint16>(std::lround(latitude * 100.0)) % 36000;
 }
 
 double PTZStaticToolkit::Code2Longitude(const quint16 &code) {

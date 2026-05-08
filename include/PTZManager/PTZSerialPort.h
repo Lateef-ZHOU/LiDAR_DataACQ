@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <QString>
 #include <QThread>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
@@ -53,7 +54,7 @@ private:
     QSerialPort::Parity cachedParity_ = QSerialPort::NoParity;
 
     // ── 线程启动握手（用于 openSerialPort 获取 run() 的端口打开结果）
-    SignalHandle startupHandle_;
+    // SignalHandle startupHandle_;
 
     // 参数配置服务
 signals:
@@ -61,6 +62,8 @@ signals:
 
 public:
     enum class Direction { Up, RightUp, Right, RightDown, Down, LeftDown, Left, LeftUp };
+
+    [[nodiscard]] static QString directionName(const Direction &dir);
 
     bool sendPresetting(const quint8 &presetting, const bool &settingFlag);
 
@@ -85,6 +88,8 @@ signals:
 
 private:
     void readDataSlot(QSerialPort &serialPort);
+
+    static QMap<Direction, QString> buildDirecMap();
 
     // ── 接收缓冲区（7 字节帧）───────────────────────────────────
     quint8 readBuffer_[7] = {};

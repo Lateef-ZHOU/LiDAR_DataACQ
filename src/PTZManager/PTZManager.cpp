@@ -11,9 +11,7 @@ PTZManager::PTZManager(const AppStatusBar &appStatus, QObject *parent) : QObject
     connect(serialPort_, &PTZSerialPort::runAutoExit, this, &PTZManager::disconnectFromDevice);
 }
 
-PTZManager::~PTZManager() {
-    // serialPort_ 是 QObject 子对象，由 Qt 析构树自动销毁
-}
+PTZManager::~PTZManager() = default;
 
 void PTZManager::targetArrivedSlot() {
     switch (runType_) {
@@ -121,10 +119,11 @@ bool PTZManager::startAngleTest(const double &longitude, const double &latitude)
     return true;
 }
 
-bool PTZManager::startDirecTest(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
+bool PTZManager::startDirecTest(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed) {
     if (!startTestTRY()) { return false; }
-    if (!serialPort_->startDirecRun(direction, hSpeed, vSpeed)) { return false; }
+    if (!serialPort_->startDirecRun(direction, static_cast<quint8>(hSpeed), static_cast<quint8>(vSpeed))) { return false; }
     runType_ = RunType::Testing;
+    appStatus_.showMessage(QString("方向测试：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
     return true;
 }
 
@@ -133,6 +132,7 @@ bool PTZManager::stopTest() {
         appStatus_.showMessage("串口设备被占用，无法停止测试");
         return false;
     }
+    appStatus_.showMessage("云台测试停止");
     runType_ = RunType::Stopped;
     serialPort_->stopRun();
     return true;
@@ -158,10 +158,11 @@ bool PTZManager::startAngleRun(const double &longitude, const double &latitude) 
     return true;
 }
 
-bool PTZManager::startDirecRun(const PTZSerialPort::Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed) {
+bool PTZManager::startDirecRun(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed) {
     if (!startRunTRY()) { return false; }
     if (!serialPort_->startDirecRun(direction, hSpeed, vSpeed)) { return false; }
-    runType_ = RunType::Testing;
+    appStatus_.showMessage(QString("方向运行：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
+    runType_ = RunType::Running;
     return true;
 }
 
@@ -170,6 +171,7 @@ bool PTZManager::stopRun() {
         appStatus_.showMessage("串口设备被占用，无法停止运行");
         return false;
     }
+    appStatus_.showMessage("云台运行停止");
     runType_ = RunType::Stopped;
     serialPort_->stopRun();
     return true;

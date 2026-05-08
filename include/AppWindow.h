@@ -1,8 +1,8 @@
 #pragma once
+#include <QMainWindow>
 #include "AppParamStore.h"
 #include "AppUIStore.h"
 #include "PTZManager/PTZManager.h"
-#include <QMainWindow>
 
 // ============================================================
 // AppWindow — 主窗口
@@ -34,6 +34,11 @@ private:
     [[nodiscard]] QWidget *buildPTZParamsTab() const;
 
     [[nodiscard]] QWidget *buildPTZTestTab() const;
+
+    // ── PTZ 信号连接 ────────────────────────────────────────
+    void connectPTZSerialCommands();
+    void connectPTZParamCommands();
+    void connectPTZTestCommands();
 
     // ── RUN Tab 构建 ────────────────────────────────────────
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;

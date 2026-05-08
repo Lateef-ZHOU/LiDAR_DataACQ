@@ -7,9 +7,6 @@
 #include <QSerialPortInfo>
 #include <QSignalBlocker>
 #include <QString>
-// #include <functional>
-// #include <map>
-// #include <memory>
 
 // VTK
 #include <vtkColorTransferFunction.h>
@@ -19,6 +16,7 @@
 // Windows 网卡枚举（顺序敏感）
 // clang-format off  --  顺序敏感：WinSock2.h 必须在 Windows.h 之前
 #include <WinSock2.h>
+ // ReSharper disable once CppWrongIncludesOrder
 #include <iphlpapi.h>
 #pragma comment(lib, "iphlpapi.lib")
 // clang-format on
