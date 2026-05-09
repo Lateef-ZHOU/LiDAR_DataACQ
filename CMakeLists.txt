@@ -76,6 +76,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/Params/ListForComboBox.h
+        ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
 
         # 全局配置

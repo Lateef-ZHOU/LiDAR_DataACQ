@@ -12,7 +12,7 @@ struct SignalHandle {
         semaphore_.release();
     }
 
-    bool waitForResult() {
+    [[nodiscard]] bool waitForResult() {
         semaphore_.acquire();
         semaphore_.acquire(semaphore_.available());
         return result_;

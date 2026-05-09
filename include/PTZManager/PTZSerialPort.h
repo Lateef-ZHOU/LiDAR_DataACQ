@@ -24,7 +24,7 @@ class PTZSerialPort : public QThread {
 
     // 设备连接服务
 signals:
-    void runAutoExit();
+    void connectionLost();
 
 public:
     bool connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
@@ -65,17 +65,20 @@ public:
 
     [[nodiscard]] static QString directionName(const Direction &dir);
 
-    bool sendPresetting(const quint8 &presetting, const bool &settingFlag);
+    [[nodiscard]] double getLongitude() const { return isRunning() ? realLongitude_ : 0.0; }
+    [[nodiscard]] double getLatitude() const { return isRunning() ? realLatitude_ : 0.0; }
 
-    bool startRunTRY() const;
+    [[nodiscard]] bool sendPresetting(const quint8 &presetting, const bool &settingFlag);
 
-    bool startAngleRun(const double &longitude, const double &latitude);
+    [[nodiscard]] bool startRunTRY() const;
 
-    bool startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
+    [[nodiscard]] bool startAngleRun(const double &longitude, const double &latitude);
 
-    bool queryLongitude();
+    [[nodiscard]] bool startDirecRun(const Direction &direction, const quint8 &hSpeed, const quint8 &vSpeed);
 
-    bool queryLatitude();
+    [[nodiscard]] bool queryLongitude();
+
+    [[nodiscard]] bool queryLatitude();
 
     void stopRun();
 
@@ -89,7 +92,7 @@ signals:
 private:
     void readDataSlot(QSerialPort &serialPort);
 
-    static QMap<Direction, QString> buildDirecMap();
+    [[nodiscard]] static QMap<Direction, QString> buildDirecMap();
 
     // ── 接收缓冲区（7 字节帧）───────────────────────────────────
     quint8 readBuffer_[7] = {};

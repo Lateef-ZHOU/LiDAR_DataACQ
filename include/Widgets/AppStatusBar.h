@@ -21,7 +21,7 @@ class AppStatusBar : public QObject {
                                                        daqReceiveBar_(new QStatusBar),
                                                        ptzReceiveBar_(new QStatusBar),
                                                        messageBar_(new QStatusBar) {
-        daqNetworkLabel_->setMinimumWidth(400);
+        daqNetworkLabel_->setMinimumWidth(350);
         ptzSerialLabel_->setMinimumWidth(150);
 
         daqReceiveBar_->setSizeGripEnabled(false);
@@ -31,7 +31,7 @@ class AppStatusBar : public QObject {
         ptzReceiveBar_->setMinimumWidth(200);
 
         messageBar_->setSizeGripEnabled(false);
-        messageBar_->setMinimumWidth(250);
+        messageBar_->setMinimumWidth(300);
 
         connect(this, &AppStatusBar::setDAQNetworkStatus, this, &AppStatusBar::setDAQNetworkStatusSlots,
                 Qt::QueuedConnection);

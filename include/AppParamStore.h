@@ -1,6 +1,7 @@
 #pragma once
 #include "AppConfig.h"
 #include "Params/ListForComboBox.h"
+#include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include "Params/RangeForLineEdit.h"
@@ -64,6 +65,9 @@ public:
     };
 
     // ── DAQ 采集测试 ───────────────────────────────────────────
+    BoolForCheckBox daqTestSave{
+        "保存数据", false, {}, [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
     IntParamForLineEdit testDuration{
         "累积时间", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin, AppConfig::DAQAcqer::durationMax,
         {}, [this](const QString &msg) { statusBar.showMessage(msg); }

@@ -1,5 +1,4 @@
 #pragma once
-#include <QCheckBox>
 #include <QDockWidget>
 #include <QPointer>
 #include <QPushButton>
@@ -51,7 +50,6 @@ public:
     QPointer<QPushButton> btnDAQSendParams_ = new QPushButton("发送参数");
 
     // ── DAQ 采集测试 ──────────────────────────────────────────
-    QPointer<QCheckBox> chkDAQTestSave_ = new QCheckBox("保存数据");
     QPointer<QPushButton> btnDAQTestStart_ = new QPushButton("开始采集");
     QPointer<QPushButton> btnDAQTestStop_ = new QPushButton("停止采集");
 

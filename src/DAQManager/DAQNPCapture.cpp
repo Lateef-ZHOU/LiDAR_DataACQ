@@ -14,7 +14,7 @@ DAQNPCapture::DAQNPCapture(const AppStatusBar &appStatus, QObject *parent) : QTh
 
     // 信号自连（跨线程，Qt 自动排队到主线程）
     connect(this, &DAQNPCapture::oneSPECReceived, this, &DAQNPCapture::specReceivedSlot);
-    connect(this, &DAQNPCapture::runAutoExit, this, &DAQNPCapture::disconnectFromDevice);
+    connect(this, &DAQNPCapture::connectionLost, this, &DAQNPCapture::disconnectFromDevice);
 }
 
 DAQNPCapture::~DAQNPCapture() { disconnectFromDevice(); }
@@ -42,7 +42,12 @@ void DAQNPCapture::run() {
     // pcap_loop 返回 -2 代表 pcap_breakloop 主动中止，其他值表示错误
     if (pcap_loop(pcapHandle_, -1, pcapCallback, reinterpret_cast<u_char *>(this)) == -2) { return; }
     appStatus_.showMessage("网络设备异常断开");
-    emit runAutoExit();
+    //先让上级清空状态，然后载清空自己的状态
+    if (receiveFlag_.load(std::memory_order_acquire) != ReceiveFlag::None) {
+        emit receiveError(); //发给上级，让上级清空自己的连接状态
+        stopReceive();
+    }
+    emit connectionLost(); //自己消费，用于异常断开时清空自己的连接状态
 }
 
 void DAQNPCapture::stop() {
@@ -127,6 +132,14 @@ void DAQNPCapture::resetFilter() {
     stop();
     filterSet_ = false;
 }
+void DAQNPCapture::clearConnectiom() {
+    if (!isRunning()) {
+        return;
+    }
+    emit connectionLost();
+    disconnectFromDevice();
+
+}
 
 // ============================================================
 // 参数下发
@@ -138,6 +151,7 @@ bool DAQNPCapture::sendParamsGain(const quint16 &gain) const {
     }
     QByteArray payload;
     payload.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
     payload.append(static_cast<char>(0x02));
     payload.append(static_cast<char>(gain >> 8 & 0xFF));
     payload.append(static_cast<char>(gain & 0xFF));
@@ -158,6 +172,7 @@ bool DAQNPCapture::sendParamsMaxValue(const quint16 &maxValue) const {
     }
     QByteArray payload;
     payload.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
     payload.append(static_cast<char>(0x03));
     payload.append(static_cast<char>(maxValue >> 8 & 0xFF));
     payload.append(static_cast<char>(maxValue & 0xFF));
@@ -178,6 +193,7 @@ bool DAQNPCapture::sendParamsDuration(const quint16 &durationSec) const {
     }
     QByteArray payload;
     payload.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
     payload.append(static_cast<char>(0x04));
     payload.append(static_cast<char>(durationSec >> 8 & 0xFF));
     payload.append(static_cast<char>(durationSec & 0xFF));
@@ -215,7 +231,7 @@ bool DAQNPCapture::startReceive(const bool &isLoop, const bool &saveDataFlag, co
     cachedLatitude_ = latitude;
     packetOfBuffer_ = 0;
     receiveFlag_.store(isLoop ? ReceiveFlag::Always : ReceiveFlag::OneShot, std::memory_order_release);
-    sendRecvRequest(durationSec);
+    if (!sendRecvRequest(durationSec)) { return false; }
     receiveTimer_.setInterval((durationSec + 2) * 1000);
     receiveTimer_.start();
     return true;
@@ -241,7 +257,8 @@ bool DAQNPCapture::restartReceiveTRY() const {
 bool DAQNPCapture::restartReceive() {
     if (!restartReceiveTRY()) { return false; }
     packetOfBuffer_ = 0;
-    sendRecvRequest(cachedDurationSec_);
+    if (!sendRecvRequest(cachedDurationSec_)) { return false; }
+
     receiveTimer_.start();
     return true;
 }
@@ -251,12 +268,18 @@ void DAQNPCapture::specReceivedSlot() {
         case ReceiveFlag::None: break;
         case ReceiveFlag::OneShot: stopReceive();
             break;
-        case ReceiveFlag::Always: restartReceive();
+        case ReceiveFlag::Always: {
+            if (!restartReceive()) {
+                stopReceive();
+                appStatus_.showMessage("数据采集异常停止");
+                emit receiveError(); //发给上级，让上级清空自己的连接状态
+            }
             break;
+        }
     }
 }
 
-void DAQNPCapture::sendRecvRequest(const quint16 &) const {
+bool DAQNPCapture::sendRecvRequest(const quint16 &) const {
     // 硬件握手包（内容与 V6 保持一致）
     static const quint8 params0[] = {
         0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -267,14 +290,18 @@ void DAQNPCapture::sendRecvRequest(const quint16 &) const {
 
     if (!isRunning()) {
         appStatus_.showMessage("网络设备未连接，无法发送启动指令");
-        return;
+        return false;
     }
-    DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
-                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
-                                    QByteArray(reinterpret_cast<const char *>(params0), sizeof(params0)));
-    DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
-                                    cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
-                                    QByteArray(reinterpret_cast<const char *>(params1), sizeof(params1)));
+    if (!DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
+                                         cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
+                                         QByteArray(reinterpret_cast<const char *>(params0), sizeof(params0))) || !
+        DAQStaticToolkit::sendUDPPacket(pcapHandle_, cachedIfaceInfo_.macAddress, cachedIfaceInfo_.macAddress,
+                                        cachedHostIPv4_, cachedDeviceIPv4_, cachedHostPort_, cachedDevicePort_,
+                                        QByteArray(reinterpret_cast<const char *>(params1), sizeof(params1)))) {
+        appStatus_.showMessage("采集指令发送失败");
+        return false;
+    }
+    return true;
 }
 
 // pcapCallback → 分发 UDP / ARP
@@ -288,11 +315,12 @@ void DAQNPCapture::pcapCallback(u_char *user, const pcap_pkthdr *pkthdr, const u
         case 0x0800: // IPv4/UDP（结合过滤器确认）
             self->udpReceiver(packet + 42, static_cast<int>(pkthdr->caplen) - 42);
             break;
-        case 0x0806: // ARP
-            DAQStaticToolkit::sendARPReply(self->pcapHandle_, self->cachedIfaceInfo_.macAddress, self->cachedHostIPv4_,
-                                           QByteArray(reinterpret_cast<const char *>(packet + 22), 6),
-                                           qFromBigEndian<quint32>(packet + 28));
+        case 0x0806: { // ARP
+            [[maybe_unused]] const bool replyOk = DAQStaticToolkit::sendARPReply(
+                self->pcapHandle_, self->cachedIfaceInfo_.macAddress, self->cachedHostIPv4_,
+                QByteArray(reinterpret_cast<const char *>(packet + 22), 6), qFromBigEndian<quint32>(packet + 28));
             break;
+        }
         default: break;
     }
 }

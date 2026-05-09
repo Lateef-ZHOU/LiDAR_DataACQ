@@ -28,11 +28,11 @@ class DAQNPCapture : public QThread {
 
     // 设备连接服务
 signals:
-    void runAutoExit();
+    void connectionLost();
 
 public:
-    bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
-                         const quint32 &deviceIPv4, const quint16 &devicePort);
+    [[nodiscard]] bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
+                                       const quint16 &hostPort, const quint32 &deviceIPv4, const quint16 &devicePort);
 
     void disconnectFromDevice();
 
@@ -42,15 +42,17 @@ protected:
     void stop();
 
 private:
-    bool openIface(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4, const quint16 &hostPort,
-                   const quint32 &deviceIPv4, const quint16 &devicePort);
+    [[nodiscard]] bool openIface(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
+                                 const quint16 &hostPort, const quint32 &deviceIPv4, const quint16 &devicePort);
 
-    bool setFilter(const quint32 &hostIPv4, const quint16 &hostPort, const quint32 &deviceIPv4,
-                   const quint16 &devicePort);
+    [[nodiscard]] bool setFilter(const quint32 &hostIPv4, const quint16 &hostPort, const quint32 &deviceIPv4,
+                                 const quint16 &devicePort);
 
     void closeIface();
 
     void resetFilter();
+
+    void clearConnectiom();
 
 private:
     pcap_t *pcapHandle_ = nullptr;
@@ -63,14 +65,16 @@ private:
 
     // 参数配置服务
 public:
-    bool sendParamsGain(const quint16 &gain) const;
+    [[nodiscard]] bool sendParamsGain(const quint16 &gain) const;
 
-    bool sendParamsMaxValue(const quint16 &maxValue) const;
+    [[nodiscard]] bool sendParamsMaxValue(const quint16 &maxValue) const;
 
-    bool sendParamsDuration(const quint16 &durationSec) const;
+    [[nodiscard]] bool sendParamsDuration(const quint16 &durationSec) const;
 
     // 数据接受服务
 signals:
+    void receiveError();
+
     void oneSPECReceived(std::shared_ptr<const QByteArray> frame, const bool &saveDataFlag, const QString &sessionName,
                          const QDateTime &sessionTime, const QDateTime &specTime, const double &longitude,
                          const double &latitude);
@@ -82,21 +86,22 @@ public:
         Always
     };
 
-    bool startReceiveTRY() const;
+    [[nodiscard]] bool startReceiveTRY() const;
 
-    bool startReceive(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
-                      const QDateTime &sessionTime, const double &longitude, const double &latitude);
+    [[nodiscard]] bool startReceive(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                                    const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                                    const double &latitude);
 
     void stopReceive();
 
 private:
-    bool restartReceiveTRY() const;
+    [[nodiscard]] bool restartReceiveTRY() const;
 
-    bool restartReceive();
+    [[nodiscard]] bool restartReceive();
 
     void specReceivedSlot();
 
-    void sendRecvRequest(const quint16 &) const;
+    [[nodiscard]] bool sendRecvRequest(const quint16 &) const;
 
     void udpReceiver(const u_char *packet, int length);
 

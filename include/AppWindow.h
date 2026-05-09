@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #include "AppParamStore.h"
 #include "AppUIStore.h"
+#include "DAQManager/DAQManager.h"
 #include "PTZManager/PTZManager.h"
 
 // ============================================================
@@ -35,6 +36,11 @@ private:
 
     [[nodiscard]] QWidget *buildPTZTestTab() const;
 
+    // ── DAQ 信号连接 ────────────────────────────────────────
+    void connectDAQNetworkCommands();
+    void connectDAQParamsCommands();
+    void connectDAQTestCommands();
+
     // ── PTZ 信号连接 ────────────────────────────────────────
     void connectPTZSerialCommands();
     void connectPTZParamCommands();
@@ -62,5 +68,6 @@ private:
     // ── 参数与状态栏聚合 ──────────────────────────────────────
     AppParamStore params_;
     // ── 管理器（参数注入 params_.statusBar）────────────────────
+    DAQManager daqManager_{params_.statusBar};
     PTZManager ptzManager_{params_.statusBar};
 };

@@ -9,7 +9,7 @@
 // ============================================================
 PTZSerialPort::PTZSerialPort(const AppStatusBar &appStatus, QObject *parent) : QThread(parent),
                                                                                appStatus_(appStatus) {
-    connect(this, &PTZSerialPort::runAutoExit, this, &PTZSerialPort::disconnectFromDevice);
+    connect(this, &PTZSerialPort::connectionLost, this, &PTZSerialPort::disconnectFromDevice);
 }
 
 PTZSerialPort::~PTZSerialPort() { disconnectFromDevice(); }
@@ -43,7 +43,7 @@ void PTZSerialPort::run() {
 
     if (!serialPort.open(QSerialPort::OpenModeFlag::ReadWrite)) {
         appStatus_.showMessage("串口设备连接失败");
-        emit runAutoExit();
+        emit connectionLost();
         // startupHandle_.setResult(false);
         return;
     }

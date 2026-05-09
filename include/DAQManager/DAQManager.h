@@ -22,41 +22,44 @@ class DAQManager : public QObject {
 
     // ── DAQ 设备连接 ──────────────────────────────────────────────
     [[nodiscard]] bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
-                                       const quint16 &hostPort, const quint32 &deviceIPv4,
-                                       const quint16 &devicePort) const;
+                                       const int &hostPort, const quint32 &deviceIPv4, const int &devicePort) const;
 
     void disconnectFromDevice();
 
     // ── 采集参数下发 ──────────────────────────────────────────────
-    [[nodiscard]] bool sendParamsToDevice(const quint16 &gain, const quint16 &maxValue,
-                                          const quint16 &durationSec) const;
+    [[nodiscard]] bool sendParamsToDevice(const int &gain, const int &maxValue, const int &durationSec) const;
 
     // ── 采集测试 ──────────────────────────────────────────────────
     // saveData：是否将数据写入磁盘（来自 AppWindow 的 chkDAQTestSave 状态）
     [[nodiscard]] bool startTestTRY() const;
 
-    bool startTest(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
-                   const QDateTime &sessionTime, const double &longitude, const double &latitude);
+    [[nodiscard]] bool startTest(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                                 const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                                 const double &latitude);
 
-    bool stopTest();
+    [[nodiscard]] bool stopTest();
 
     // ── 正式采集（由 RUNManager 调用）─────────────────────────────
     [[nodiscard]] bool startRunTRY() const;
 
-    bool startRun(const bool &isLoop, const bool &saveDataFlag, const int &durationSec, const QString &sessionName,
-                  const QDateTime &sessionTime, const double &longitude, const double &latitude);
+    [[nodiscard]] bool startRun(const bool &isLoop, const bool &saveDataFlag, const int &durationSec,
+                                const QString &sessionName, const QDateTime &sessionTime, const double &longitude,
+                                const double &latitude);
 
-    bool stopRun();
+    [[nodiscard]] bool stopRun();
 
 signals:
-    void currentTestFinished(); // 单次正式测试完成（Loop 模式每帧触发）
-    void currentRunFinished(); // 单次正式采集完成（Loop 模式每帧触发）
-    void runAutoExit(); // 网络异常断开，通知 RUNManager 退出
+    void currentTestFinished();
+    void currentRunFinished();
+    void testAutoStop();
+    void runAutoStop();
 
 private slots:
-    void onReceiveFinished(); // 分发 testReceiveFinished / runReceiveFinished
+    void onReceiveFinished();
 
 private:
+    void allStop();
+
     enum class RunType {
         Stopped,
         Testing,

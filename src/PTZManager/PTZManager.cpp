@@ -8,7 +8,9 @@ PTZManager::PTZManager(const AppStatusBar &appStatus, QObject *parent) : QObject
                                                                              new PTZSerialPort(appStatus, this)),
                                                                          appStatus_(appStatus) {
     connect(serialPort_, &PTZSerialPort::angleRunFinished, this, &PTZManager::targetArrivedSlot);
-    connect(serialPort_, &PTZSerialPort::runAutoExit, this, &PTZManager::disconnectFromDevice);
+    connect(serialPort_, &PTZSerialPort::connectionLost, this, &PTZManager::disconnectFromDevice);
+    //Manager兼任测试任务
+    connect(this, &PTZManager::testTargetArrived, this, &PTZManager::stopTest);
 }
 
 PTZManager::~PTZManager() = default;
@@ -40,10 +42,14 @@ void PTZManager::disconnectFromDevice() {
 
     switch (runType_) {
         case RunType::Stopped: break;
-        case RunType::Testing: stopTest();
+        case RunType::Testing: {
+            [[maybe_unused]] const bool stopTestOk = stopTest();
             break;
-        case RunType::Running: stopRun();
+        }
+        case RunType::Running: {
+            [[maybe_unused]] const bool stopRunOk = stopRun();
             break;
+        }
     }
     emit runAutoExit();
 }
@@ -121,9 +127,12 @@ bool PTZManager::startAngleTest(const double &longitude, const double &latitude)
 
 bool PTZManager::startDirecTest(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed) {
     if (!startTestTRY()) { return false; }
-    if (!serialPort_->startDirecRun(direction, static_cast<quint8>(hSpeed), static_cast<quint8>(vSpeed))) { return false; }
+    if (!serialPort_->startDirecRun(direction, static_cast<quint8>(hSpeed), static_cast<quint8>(vSpeed))) {
+        return false;
+    }
     runType_ = RunType::Testing;
-    appStatus_.showMessage(QString("方向测试：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
+    appStatus_.showMessage(
+        QString("方向测试：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
     return true;
 }
 
@@ -161,7 +170,8 @@ bool PTZManager::startAngleRun(const double &longitude, const double &latitude) 
 bool PTZManager::startDirecRun(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed) {
     if (!startRunTRY()) { return false; }
     if (!serialPort_->startDirecRun(direction, hSpeed, vSpeed)) { return false; }
-    appStatus_.showMessage(QString("方向运行：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
+    appStatus_.showMessage(
+        QString("方向运行：%1 H%2 V%3").arg(PTZSerialPort::directionName(direction)).arg(hSpeed).arg(vSpeed));
     runType_ = RunType::Running;
     return true;
 }

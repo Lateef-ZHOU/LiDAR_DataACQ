@@ -11,13 +11,16 @@
 class PTZStaticToolkit {
 public:
     PTZStaticToolkit() = delete;
+
     ~PTZStaticToolkit() = delete;
 
     // 角度(度) → Pelco-D code
-    static quint16 Longitude2Code(const double &longitude);
-    static quint16 Latitude2Code(const double &latitude);
+    [[nodiscard]] static quint16 Longitude2Code(const double &longitude);
+
+    [[nodiscard]] static quint16 Latitude2Code(const double &latitude);
 
     // Pelco-D code → 角度(度)
-    static double Code2Longitude(const quint16 &code);
-    static double Code2Latitude(const quint16 &code);
+    [[nodiscard]] static double Code2Longitude(const quint16 &code);
+
+    [[nodiscard]] static double Code2Latitude(const quint16 &code);
 };

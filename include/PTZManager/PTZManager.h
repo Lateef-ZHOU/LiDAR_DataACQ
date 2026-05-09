@@ -32,8 +32,8 @@ private slots:
 public:
     // ── 串口设备连接 ────────────────────────────────────────────
     [[nodiscard]] bool connectToDevice(const QString &portName, const QSerialPort::BaudRate &baudRate,
-                         const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
-                         const QSerialPort::Parity &parity) const;
+                                       const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
+                                       const QSerialPort::Parity &parity) const;
 
     void disconnectFromDevice();
 
@@ -54,23 +54,27 @@ public:
 
     [[nodiscard]] bool queryLatitude() const;
 
+    // ── 角度查询 ────────────────────────────────────────────────
+    [[nodiscard]] double getLongitude() const { return serialPort_->getLongitude(); }
+    [[nodiscard]] double getLatitude() const { return serialPort_->getLatitude(); }
+
     // ── 云台测试 ────────────────────────────────────────────────
     [[nodiscard]] bool startTestTRY() const;
 
-    bool startAngleTest(const double &longitude, const double &latitude);
+    [[nodiscard]] bool startAngleTest(const double &longitude, const double &latitude);
 
-    bool startDirecTest(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
+    [[nodiscard]] bool startDirecTest(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
 
-    bool stopTest();
+    [[nodiscard]] bool stopTest();
 
     // ── 正式运行 ────────────────────────────────────────────────
     [[nodiscard]] bool startRunTRY() const;
 
-    bool startAngleRun(const double &longitude, const double &latitude);
+    [[nodiscard]] bool startAngleRun(const double &longitude, const double &latitude);
 
-    bool startDirecRun(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
+    [[nodiscard]] bool startDirecRun(const PTZSerialPort::Direction &direction, const int &hSpeed, const int &vSpeed);
 
-    bool stopRun();
+    [[nodiscard]] bool stopRun();
 
 private:
     enum class RunType { Stopped, Testing, Running };

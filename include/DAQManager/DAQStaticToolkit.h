@@ -20,26 +20,26 @@ public:
 
 public:
     // ── 以太网帧发送 ─────────────────────────────────────────────
-    static bool sendUDPPacket(pcap_t *, const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+    [[nodiscard]] static bool sendUDPPacket(pcap_t *, const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                               const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                               const QByteArray &payload);
 
     // 发送 ARP 应答
-    static bool sendARPReply(pcap_t *, const QByteArray &srcMAC, const quint32 &srcIP, const QByteArray &dstMAC,
+    [[nodiscard]] static bool sendARPReply(pcap_t *, const QByteArray &srcMAC, const quint32 &srcIP, const QByteArray &dstMAC,
                              const quint32 &dstIP);
 
 private:
     // 构建完整的 Ethernet II / IPv4 / UDP 帧（含 IP 与 UDP 校验和）
-    static QByteArray BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+    [[nodiscard]] static QByteArray BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                                      const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                                      const QByteArray &payload);
 
     // 构建 ARP 应答帧（操作码 = 2）
-    static QByteArray BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+    [[nodiscard]] static QByteArray BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                                      const quint32 &dstIPv4);
 
 private:
-    static quint16 CalcIPChecksum(const unsigned char *data, int length);
+    [[nodiscard]] static quint16 CalcIPChecksum(const unsigned char *data, int length);
 
-    static quint16 CalcUDPChecksum(const unsigned char *ipHeader, const unsigned char *udpPacket, int udpLength);
+    [[nodiscard]] static quint16 CalcUDPChecksum(const unsigned char *ipHeader, const unsigned char *udpPacket, int udpLength);
 };

@@ -1,5 +1,6 @@
 #include "AppWindow.h"
 #include <QCheckBox>
+#include <QDateTime>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -107,11 +108,48 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     }
 
     // ════════════════════════════════════════════════════════════
-    // PTZ 信号连接（按所属 Tab 分类）
+    // 信号连接（按所属 Tab 分类）
     // ════════════════════════════════════════════════════════════
+    connectDAQNetworkCommands();
+    connectDAQParamsCommands();
+    connectDAQTestCommands();
     connectPTZSerialCommands();
     connectPTZParamCommands();
     connectPTZTestCommands();
+}
+
+// ============================================================
+// connectDAQNetworkCommands — DAQ 设备连接/断开
+// ============================================================
+void AppWindow::connectDAQNetworkCommands() {
+    connect(uiStore.btnDAQConnect_, &QPushButton::clicked, this, [this] {
+        return daqManager_.connectToDevice(params_.networkInterface.value(), params_.hostIPv4.value(),
+                                           params_.hostPort.value(), params_.deviceIPv4.value(),
+                                           params_.devicePort.value());
+    });
+    connect(uiStore.btnDAQDisconnect_, &QPushButton::clicked, &daqManager_, &DAQManager::disconnectFromDevice);
+}
+
+// ============================================================
+// connectDAQParamsCommands — DAQ 采集参数下发
+// ============================================================
+void AppWindow::connectDAQParamsCommands() {
+    connect(uiStore.btnDAQSendParams_, &QPushButton::clicked, this, [this] {
+        return daqManager_.sendParamsToDevice(params_.gain.value(), params_.maxValue.value(),
+                                              params_.acqDuration.value());
+    });
+}
+
+// ============================================================
+// connectDAQTestCommands — DAQ 采集测试 开始/停止
+// ============================================================
+void AppWindow::connectDAQTestCommands() {
+    connect(uiStore.btnDAQTestStart_, &QPushButton::clicked, this, [this] {
+        return daqManager_.startTest(true, params_.daqTestSave.value(), params_.testDuration.value(), "Test",
+                                     QDateTime::currentDateTime(), ptzManager_.getLongitude(),
+                                     ptzManager_.getLatitude());
+    });
+    connect(uiStore.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stopTest);
 }
 
 // ============================================================
@@ -235,7 +273,7 @@ QWidget *AppWindow::buildDAQTestTab() const {
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
     form->addRow(params_.testDuration.label(), params_.testDuration.edit());
-    form->addRow(uiStore.chkDAQTestSave_);
+    form->addRow(params_.daqTestSave.checkBox());
     form->addRow(uiStore.btnDAQTestStart_);
     form->addRow(uiStore.btnDAQTestStop_);
     return item;
