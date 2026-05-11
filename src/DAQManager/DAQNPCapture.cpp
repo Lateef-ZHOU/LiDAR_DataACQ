@@ -11,10 +11,10 @@ DAQNPCapture::DAQNPCapture(const AppStatusBar &appStatus, QObject *parent) : QTh
 
     // 超时 → 重启（Loop 模式）
     connect(&receiveTimer_, &QTimer::timeout, this, &DAQNPCapture::restartReceive);
+    connect(this, &DAQNPCapture::connectionLost, this, &DAQNPCapture::disconnectFromDevice);
 
     // 信号自连（跨线程，Qt 自动排队到主线程）
     connect(this, &DAQNPCapture::oneSPECReceived, this, &DAQNPCapture::specReceivedSlot);
-    connect(this, &DAQNPCapture::connectionLost, this, &DAQNPCapture::disconnectFromDevice);
 }
 
 DAQNPCapture::~DAQNPCapture() { disconnectFromDevice(); }
@@ -40,14 +40,11 @@ void DAQNPCapture::disconnectFromDevice() {
 // ============================================================
 void DAQNPCapture::run() {
     // pcap_loop 返回 -2 代表 pcap_breakloop 主动中止，其他值表示错误
-    if (pcap_loop(pcapHandle_, -1, pcapCallback, reinterpret_cast<u_char *>(this)) == -2) { return; }
-    appStatus_.showMessage("网络设备异常断开");
-    //先让上级清空状态，然后载清空自己的状态
-    if (receiveFlag_.load(std::memory_order_acquire) != ReceiveFlag::None) {
-        emit receiveError(); //发给上级，让上级清空自己的连接状态
-        stopReceive();
+    if (pcap_loop(pcapHandle_, -1, pcapCallback, reinterpret_cast<u_char *>(this)) != -2) {
+        appStatus_.showMessage("网络设备异常断开");
     }
-    emit connectionLost(); //自己消费，用于异常断开时清空自己的连接状态
+    stopReceive();
+    emit connectionLost();
 }
 
 void DAQNPCapture::stop() {
@@ -122,23 +119,14 @@ bool DAQNPCapture::setFilter(const quint32 &hostIPv4, const quint16 &hostPort, c
 
 void DAQNPCapture::closeIface() {
     resetFilter();
-    if (pcapHandle_) {
-        pcap_close(pcapHandle_);
-        pcapHandle_ = nullptr;
-    }
+    if (!pcapHandle_) { return; }
+    pcap_close(pcapHandle_);
+    pcapHandle_ = nullptr;
 }
 
 void DAQNPCapture::resetFilter() {
     stop();
     filterSet_ = false;
-}
-void DAQNPCapture::clearConnectiom() {
-    if (!isRunning()) {
-        return;
-    }
-    emit connectionLost();
-    disconnectFromDevice();
-
 }
 
 // ============================================================
@@ -257,8 +245,7 @@ bool DAQNPCapture::restartReceiveTRY() const {
 bool DAQNPCapture::restartReceive() {
     if (!restartReceiveTRY()) { return false; }
     packetOfBuffer_ = 0;
-    if (!sendRecvRequest(cachedDurationSec_)) { return false; }
-
+    [[maybe_unused]] const bool sendOk = sendRecvRequest(cachedDurationSec_);
     receiveTimer_.start();
     return true;
 }
@@ -269,11 +256,7 @@ void DAQNPCapture::specReceivedSlot() {
         case ReceiveFlag::OneShot: stopReceive();
             break;
         case ReceiveFlag::Always: {
-            if (!restartReceive()) {
-                stopReceive();
-                appStatus_.showMessage("数据采集异常停止");
-                emit receiveError(); //发给上级，让上级清空自己的连接状态
-            }
+            [[maybe_unused]] const bool restartOK = restartReceive();
             break;
         }
     }

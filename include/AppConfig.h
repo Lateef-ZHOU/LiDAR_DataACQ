@@ -85,14 +85,14 @@ namespace AppConfig {
 
     // ── PTZ 云台测试 ─────────────────────────────────────────────
     namespace PTZTest {
-        static constexpr int hSpeed = 50; // 水平速度，范围待确认
+        static constexpr int hSpeed = 63; // 水平速度，范围待确认
         static constexpr int hSpeedMin = 1;
-        static constexpr int hSpeedMax = 100;
+        static constexpr int hSpeedMax = 63;
         static constexpr int hSpeedStep = 1;
 
-        static constexpr int vSpeed = 50; // 垂直速度，范围待确认
+        static constexpr int vSpeed = 63; // 垂直速度，范围待确认
         static constexpr int vSpeedMin = 1;
-        static constexpr int vSpeedMax = 100;
+        static constexpr int vSpeedMax = 63;
         static constexpr int vSpeedStep = 1;
 
         static constexpr int hAngle = 0; // 水平角度默认值（°）

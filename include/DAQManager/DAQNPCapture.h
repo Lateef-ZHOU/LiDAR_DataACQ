@@ -52,8 +52,6 @@ private:
 
     void resetFilter();
 
-    void clearConnectiom();
-
 private:
     pcap_t *pcapHandle_ = nullptr;
     bool filterSet_ = false;
@@ -73,8 +71,6 @@ public:
 
     // 数据接受服务
 signals:
-    void receiveError();
-
     void oneSPECReceived(std::shared_ptr<const QByteArray> frame, const bool &saveDataFlag, const QString &sessionName,
                          const QDateTime &sessionTime, const QDateTime &specTime, const double &longitude,
                          const double &latitude);

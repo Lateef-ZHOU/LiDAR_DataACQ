@@ -415,6 +415,7 @@ QWidget *AppWindow::buildRUNManualFourTab() const {
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
+    form->addRow(params_.manualFourRef.label(), params_.manualFourRef.edit());
     form->addRow(params_.manualFourH1.label(), params_.manualFourH1.edit());
     form->addRow(params_.manualFourH2.label(), params_.manualFourH2.edit());
     form->addRow(params_.manualFourH3.label(), params_.manualFourH3.edit());

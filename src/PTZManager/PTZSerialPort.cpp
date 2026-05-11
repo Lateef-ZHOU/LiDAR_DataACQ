@@ -65,10 +65,11 @@ void PTZSerialPort::run() {
                                                             }, Qt::QueuedConnection);
 
     exec();
-
+    stopRun();
     disconnect(readConnection);
     disconnect(writeConnection);
     serialPort.close();
+    emit connectionLost();
 }
 
 void PTZSerialPort::stop() {
@@ -293,13 +294,9 @@ QString PTZSerialPort::directionName(const Direction &dir) {
 
 QMap<PTZSerialPort::Direction, QString> PTZSerialPort::buildDirecMap() {
     return {
-        {Direction::Up, QStringLiteral("上")},
-        {Direction::RightUp, QStringLiteral("右上")},
-        {Direction::Right, QStringLiteral("右")},
-        {Direction::RightDown, QStringLiteral("右下")},
-        {Direction::Down, QStringLiteral("下")},
-        {Direction::LeftDown, QStringLiteral("左下")},
-        {Direction::Left, QStringLiteral("左")},
-        {Direction::LeftUp, QStringLiteral("左上")},
+        {Direction::Up, QStringLiteral("上")}, {Direction::RightUp, QStringLiteral("右上")},
+        {Direction::Right, QStringLiteral("右")}, {Direction::RightDown, QStringLiteral("右下")},
+        {Direction::Down, QStringLiteral("下")}, {Direction::LeftDown, QStringLiteral("左下")},
+        {Direction::Left, QStringLiteral("左")}, {Direction::LeftUp, QStringLiteral("左上")},
     };
 }

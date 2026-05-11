@@ -24,7 +24,7 @@ class DAQManager : public QObject {
     [[nodiscard]] bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,
                                        const int &hostPort, const quint32 &deviceIPv4, const int &devicePort) const;
 
-    void disconnectFromDevice();
+    void disconnectFromDevice() const;
 
     // ── 采集参数下发 ──────────────────────────────────────────────
     [[nodiscard]] bool sendParamsToDevice(const int &gain, const int &maxValue, const int &durationSec) const;
@@ -50,8 +50,11 @@ class DAQManager : public QObject {
 
 signals:
     void currentTestFinished();
+
     void currentRunFinished();
+
     void testAutoStop();
+
     void runAutoStop();
 
 private slots:

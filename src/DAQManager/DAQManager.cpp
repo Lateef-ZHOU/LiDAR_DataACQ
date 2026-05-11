@@ -9,7 +9,8 @@ DAQManager::DAQManager(const AppStatusBar &appStatus, QObject *parent) : QObject
                                                                          appStatus_(appStatus),
                                                                          capture_(new DAQNPCapture(appStatus, this)) {
     // 接收状态异常
-    connect(capture_, &DAQNPCapture::receiveError, this, &DAQManager::allStop);
+    connect(capture_, &DAQNPCapture::connectionLost, this, &DAQManager::allStop);
+    connect(this, &DAQManager::testAutoStop, this, &DAQManager::stopTest);
 
     // 转发 oneSPECReceived
     connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
@@ -28,10 +29,9 @@ bool DAQManager::connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const qu
     return true;
 }
 
-void DAQManager::disconnectFromDevice() {
+void DAQManager::disconnectFromDevice() const {
     capture_->disconnectFromDevice();
     appStatus_.showMessage("网络设备已断开");
-    allStop();
 }
 
 void DAQManager::allStop() {

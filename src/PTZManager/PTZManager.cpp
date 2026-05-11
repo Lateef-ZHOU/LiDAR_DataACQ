@@ -8,9 +8,10 @@ PTZManager::PTZManager(const AppStatusBar &appStatus, QObject *parent) : QObject
                                                                              new PTZSerialPort(appStatus, this)),
                                                                          appStatus_(appStatus) {
     connect(serialPort_, &PTZSerialPort::angleRunFinished, this, &PTZManager::targetArrivedSlot);
-    connect(serialPort_, &PTZSerialPort::connectionLost, this, &PTZManager::disconnectFromDevice);
+    connect(serialPort_, &PTZSerialPort::connectionLost, this, &PTZManager::allStop);
     //Manager兼任测试任务
     connect(this, &PTZManager::testTargetArrived, this, &PTZManager::stopTest);
+    connect(this, &PTZManager::testAutoStop, this, &PTZManager::stopTest);
 }
 
 PTZManager::~PTZManager() = default;
@@ -36,22 +37,23 @@ bool PTZManager::connectToDevice(const QString &portName, const QSerialPort::Bau
     return true;
 }
 
-void PTZManager::disconnectFromDevice() {
+void PTZManager::disconnectFromDevice() const {
     serialPort_->disconnectFromDevice();
-    appStatus_.showMessage("串口设备断开");
-
+    appStatus_.showMessage("串口设备已断开");
+}
+void PTZManager::allStop() {
     switch (runType_) {
-        case RunType::Stopped: break;
+        case RunType::Stopped: return;
         case RunType::Testing: {
-            [[maybe_unused]] const bool stopTestOk = stopTest();
+            emit testAutoStop();
             break;
         }
         case RunType::Running: {
-            [[maybe_unused]] const bool stopRunOk = stopRun();
+            emit runAutoStop();
             break;
         }
     }
-    emit runAutoExit();
+    runType_ = RunType::Stopped;
 }
 
 // ============================================================

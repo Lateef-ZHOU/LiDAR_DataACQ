@@ -98,7 +98,10 @@ set(INCLUDE_FILES
 
         # RUN
 
-        # # PLT
+        # PLT
+        ${CMAKE_SOURCE_DIR}/include/PLTManager/NoRollInteractorStyle.h
+        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/VTK3DBase.h
+        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/QCP2DBase.h
 )
 
 # ============================================================
@@ -121,6 +124,9 @@ set(SRC_FILES
         # RUN
 
         # PLT
+        ${CMAKE_SOURCE_DIR}/src/PLTManager/NoRollInteractorStyle.cpp
+        ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/VTK3DBase.cpp
+        ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/QCP2DBase.cpp
 
         # Status
 

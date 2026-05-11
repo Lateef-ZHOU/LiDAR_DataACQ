@@ -24,7 +24,9 @@ signals:
 
     void runTargetArrived();
 
-    void runAutoExit();
+    void testAutoStop();
+
+    void runAutoStop();
 
 private slots:
     void targetArrivedSlot();
@@ -35,7 +37,7 @@ public:
                                        const QSerialPort::DataBits &dataBits, const QSerialPort::StopBits &stopBits,
                                        const QSerialPort::Parity &parity) const;
 
-    void disconnectFromDevice();
+    void disconnectFromDevice() const;
 
     // ── 云台参数配置 ────────────────────────────────────────────
     [[nodiscard]] bool setPresetting(const int &presetting) const;
@@ -77,6 +79,8 @@ public:
     [[nodiscard]] bool stopRun();
 
 private:
+    void allStop();
+
     enum class RunType { Stopped, Testing, Running };
 
     PTZSerialPort *serialPort_;
