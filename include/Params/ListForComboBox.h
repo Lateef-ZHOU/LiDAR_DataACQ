@@ -2,6 +2,7 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QList>
+#include <QObject>
 #include <QPointer>
 #include <QSerialPort>
 #include <QSerialPortInfo>
@@ -302,7 +303,8 @@ enum class ColorMap {
 // ------------------------------------------------------------
 // ColorMapListForComboBox —— 颜色图选择（VTK LUT 预构建缓存）
 // ------------------------------------------------------------
-class ColorMapListForComboBox final : public ListForComboBox<ColorMap> {
+class ColorMapListForComboBox final : public QObject, public ListForComboBox<ColorMap> {
+    Q_OBJECT
     using LutMap = std::map<ColorMap, vtkSmartPointer<vtkLookupTable> >;
 
     static OptionListPtr sharedOptions() {
@@ -315,10 +317,15 @@ class ColorMapListForComboBox final : public ListForComboBox<ColorMap> {
 
 public:
     explicit ColorMapListForComboBox(const QString &text,
-                                     std::function<void(const ColorMap &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const ColorMap defaultColorMap = ColorMap::Turbo) : ListForComboBox(
-        text, sharedOptions(), defaultColorMap, std::move(callback), std::move(messageCallback)) {}
+                                     const ColorMap defaultColorMap = ColorMap::Turbo,
+                                     QObject *parent = nullptr) : QObject(parent), ListForComboBox(
+        text, sharedOptions(), defaultColorMap,
+        [this](const ColorMap &cmap, const QString &) { emit colorMapChanged(cmap); },
+        std::move(messageCallback)) {}
+
+signals:
+    void colorMapChanged(ColorMap cmap);
 
     static const vtkLookupTable *getLut(const ColorMap colorMap) {
         static const LutMap kLuts = buildAllLuts();

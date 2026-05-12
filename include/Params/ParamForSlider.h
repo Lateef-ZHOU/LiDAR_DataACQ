@@ -1,8 +1,8 @@
 #pragma once
 #include <functional>
 #include <QLabel>
+#include <QObject>
 #include <QPointer>
-#include <QSignalBlocker>
 #include <QSlider>
 
 // ============================================================
@@ -10,39 +10,37 @@
 //
 // 构造时内建 QLabel + QSlider（水平方向，无 parent），信号一次性连接。
 // UI 层通过 label() / slider() 取指针后放入布局。
-// 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
+// 值变化时发出 valueChanged 信号。
 // ============================================================
 
-class IntParamForSlider {
+class IntParamForSlider final : public QObject {
+    Q_OBJECT
 public:
     explicit IntParamForSlider(const QString &text, const int defaultValue, const int min, const int max,
-                               std::function<void(int)> callback,
                                std::function<void(const QString &)> messageCallback = {},
-                               const int step = 1) : label_(new QLabel(text)),
-                                                     slider_(new QSlider(Qt::Horizontal)),
-                                                     callback_(std::move(callback)),
-                                                     messageCallback_(std::move(messageCallback)) {
+                               const int step = 1, QObject *parent = nullptr)
+        : QObject(parent),
+          label_(new QLabel(text)),
+          slider_(new QSlider(Qt::Horizontal)),
+          messageCallback_(std::move(messageCallback)) {
         slider_->setMinimum(min);
         slider_->setMaximum(max);
         slider_->setSingleStep(step);
         slider_->setValue(defaultValue);
 
-        connection_ = QObject::connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) {
-            if (callback_) { callback_(v); }
+        connection_ = connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) {
+            emit valueChanged(v);
             if (label_ && messageCallback_) { messageCallback_(label_->text() + "：" + QString::number(v)); }
         });
     }
 
-    ~IntParamForSlider() {
-        QObject::disconnect(connection_);
+    ~IntParamForSlider() override {
+        disconnect(connection_);
     }
 
     IntParamForSlider(const IntParamForSlider &) = delete;
-
     IntParamForSlider &operator=(const IntParamForSlider &) = delete;
-
     IntParamForSlider(IntParamForSlider &&) = delete;
-
     IntParamForSlider &operator=(IntParamForSlider &&) = delete;
 
     [[nodiscard]] int value() const { return slider_->value(); }
@@ -57,10 +55,12 @@ public:
         slider_->setValue(v);
     }
 
+signals:
+    void valueChanged(int value);
+
 private:
     QPointer<QLabel> label_;
     QPointer<QSlider> slider_;
     QMetaObject::Connection connection_;
-    std::function<void(int)> callback_;
     std::function<void(const QString &)> messageCallback_;
 };

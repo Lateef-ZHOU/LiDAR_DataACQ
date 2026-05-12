@@ -2,9 +2,9 @@
 #include <functional>
 #include <QLabel>
 #include <QLineEdit>
+#include <QObject>
 #include <QPointer>
 #include <QRegularExpressionValidator>
-#include <QSignalBlocker>
 #include <type_traits>
 
 // ============================================================
@@ -16,7 +16,7 @@
 //
 // 构造时内建 QLabel + 两个 QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / lowerEdit() / upperEdit() 取指针后放入布局。
-// 构造函数中传入 callbackLower / callbackUpper，替代原 onLowerChanged / onUpperChanged。
+// 构造函数中传入 callback(ok, lower, upper)，替代原 onLowerChanged / onUpperChanged。
 // ============================================================
 
 template<typename T> class RangeForLineEdit {
@@ -28,15 +28,13 @@ public:
     explicit RangeForLineEdit(const QString &text, const T &defaultLower, const T &defaultUpper, const T &min,
                               const T &max, const QRegularExpression &pattern, const QString &initialMin,
                               const QString &initialMax, const QString &initialLower, const QString &initialUpper,
-                              std::function<void(bool, const T &)> callbackLower,
-                              std::function<void(bool, const T &)> callbackUpper,
+                              std::function<void(bool, const T &, const T &)> callback = {},
                               std::function<void(const QString &)> messageCallback = {})
         : lower_(defaultLower), upper_(defaultUpper),
           min_(min), max_(max), validator_(pattern),
           label_(new QLabel(text)),
           lowerEdit_(new QLineEdit), upperEdit_(new QLineEdit),
-          callbackLower_(std::move(callbackLower)),
-          callbackUpper_(std::move(callbackUpper)),
+          callback_(std::move(callback)),
           messageCallback_(std::move(messageCallback)) {
         const QString placeholder = QStringLiteral("[%1, %2]").arg(initialMin, initialMax);
 
@@ -55,7 +53,7 @@ public:
             const T v = fromString(input, ok);
             ok = ok && setLower(v);
             if (!ok) { refreshLowerEdit(); }
-            if (callbackLower_) { callbackLower_(ok, lower_); }
+            if (callback_) { callback_(ok, lower_, upper_); }
             if (label_ && messageCallback_) {
                 messageCallback_(ok ? label_->text() + " 下限：" + toString(lower_)
                                     : label_->text() + " 下限 无效设置");
@@ -69,7 +67,7 @@ public:
             const T v = fromString(input, ok);
             ok = ok && setUpper(v);
             if (!ok) { refreshUpperEdit(); }
-            if (callbackUpper_) { callbackUpper_(ok, upper_); }
+            if (callback_) { callback_(ok, lower_, upper_); }
             if (label_ && messageCallback_) {
                 messageCallback_(ok ? label_->text() + " 上限：" + toString(upper_)
                                     : label_->text() + " 上限 无效设置");
@@ -131,7 +129,7 @@ private:
     QPointer<QLabel> label_;
     QPointer<QLineEdit> lowerEdit_, upperEdit_;
     QMetaObject::Connection connLower_, connUpper_;
-    std::function<void(bool, const T &)> callbackLower_, callbackUpper_;
+    std::function<void(bool, const T &, const T &)> callback_;
     std::function<void(const QString &)> messageCallback_;
 };
 
@@ -139,25 +137,26 @@ private:
 // ------------------------------------------------------------
 // IntRangeForLineEdit —— int 具体化
 // ------------------------------------------------------------
-class IntRangeForLineEdit final : public RangeForLineEdit<int> {
+class IntRangeForLineEdit final : public QObject, public RangeForLineEdit<int> {
+    Q_OBJECT
 public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit IntRangeForLineEdit(const QString &text, const int defaultLower, const int defaultUpper, const int min,
-                                 const int max, std::function<void(bool, const int &)> callbackLower,
-                                 std::function<void(bool, const int &)> callbackUpper,
-                                 std::function<void(const QString &)> messageCallback = {}) : RangeForLineEdit(
+                                 const int max, std::function<void(const QString &)> messageCallback = {},
+                                 QObject *parent = nullptr) : QObject(parent), RangeForLineEdit<int>(
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), toString(min),
-        toString(max), toString(defaultLower), toString(defaultUpper), std::move(callbackLower),
-        std::move(callbackUpper), std::move(messageCallback)) {}
+        toString(max), toString(defaultLower), toString(defaultUpper),
+        [this](const bool &ok, const int &, const int &) { if (ok) emit rangeEdited(); }, std::move(messageCallback)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
-                                 std::function<void(bool, const int &)> callbackLower,
-                                 std::function<void(bool, const int &)> callbackUpper,
-                                 std::function<void(const QString &)> messageCallback = {}) : IntRangeForLineEdit(
-        text, min, min, min, max, std::move(callbackLower), std::move(callbackUpper),
-        std::move(messageCallback)) {}
+                                 std::function<void(const QString &)> messageCallback = {},
+                                 QObject *parent = nullptr) : IntRangeForLineEdit(
+        text, min, min, min, max, std::move(messageCallback), parent) {}
+
+signals:
+    void rangeEdited();
 
 private:
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
@@ -168,26 +167,27 @@ private:
 // ------------------------------------------------------------
 // Int64RangeForLineEdit —— qint64 具体化
 // ------------------------------------------------------------
-class Int64RangeForLineEdit final : public RangeForLineEdit<qint64> {
+class Int64RangeForLineEdit final : public QObject, public RangeForLineEdit<qint64> {
+    Q_OBJECT
 public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit Int64RangeForLineEdit(const QString &text, const qint64 defaultLower, const qint64 defaultUpper,
                                    const qint64 min, const qint64 max,
-                                   std::function<void(bool, const qint64 &)> callbackLower,
-                                   std::function<void(bool, const qint64 &)> callbackUpper,
-                                   std::function<void(const QString &)> messageCallback = {}) : RangeForLineEdit(
+                                   std::function<void(const QString &)> messageCallback = {},
+                                   QObject *parent = nullptr) : QObject(parent), RangeForLineEdit(
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,19}$") : QStringLiteral("^\\d{0,19}$")), toString(min),
-        toString(max), toString(defaultLower), toString(defaultUpper), std::move(callbackLower),
-        std::move(callbackUpper), std::move(messageCallback)) {}
+        toString(max), toString(defaultLower), toString(defaultUpper),
+        [this](const bool &ok, const qint64 &, const qint64 &) { if (ok) emit rangeEdited(); }, std::move(messageCallback)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
-                                   std::function<void(bool, const qint64 &)> callbackLower,
-                                   std::function<void(bool, const qint64 &)> callbackUpper,
-                                   std::function<void(const QString &)> messageCallback = {}) : Int64RangeForLineEdit(
-        text, min, min, min, max, std::move(callbackLower), std::move(callbackUpper),
-        std::move(messageCallback)) {}
+                                   std::function<void(const QString &)> messageCallback = {},
+                                   QObject *parent = nullptr) : Int64RangeForLineEdit(
+        text, min, min, min, max, std::move(messageCallback), parent) {}
+
+signals:
+    void rangeEdited();
 
 private:
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }

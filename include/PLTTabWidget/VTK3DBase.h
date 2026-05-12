@@ -6,7 +6,6 @@
 #include <vtkGeometryFilter.h>
 #include <vtkImageData.h>
 #include <vtkImageDataGeometryFilter.h>
-#include <vtkLookupTable.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkRenderer.h>
@@ -47,8 +46,6 @@ public slots:
     void setColorMap(vtkLookupTable *lut) const;
 
 private:
-    void setupPipeline(vtkLookupTable *lut) const;
-
     void Render() const;
 
     void ApplyThemeToVtk() const;

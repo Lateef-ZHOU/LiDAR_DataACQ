@@ -11,7 +11,8 @@
       "mcp__clion__build_project",
       "mcp__clion__get_file_problems",
       "mcp__clion__create_new_file",
-      "mcp__clion__search_in_files_by_text"
+      "mcp__clion__search_in_files_by_text",
+      "Bash(xargs wc *)"
     ]
   }
 }

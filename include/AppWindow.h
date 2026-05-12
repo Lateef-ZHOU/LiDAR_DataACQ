@@ -3,6 +3,8 @@
 #include "AppParamStore.h"
 #include "AppUIStore.h"
 #include "DAQManager/DAQManager.h"
+#include "PLTTabWidget/QCP2DBase.h"
+#include "PLTTabWidget/VTK3DBase.h"
 #include "PTZManager/PTZManager.h"
 
 // ============================================================
@@ -46,6 +48,12 @@ private:
     void connectPTZParamCommands();
     void connectPTZTestCommands();
 
+    // ── PLT 信号连接 ────────────────────────────────────────
+    void connectPLT3DHOM();
+    void connectPLT3DCDL();
+    void connectPLT2DHOM();
+    void connectPLT2DCDL();
+
     // ── RUN Tab 构建 ────────────────────────────────────────
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
 
@@ -70,4 +78,10 @@ private:
     // ── 管理器（参数注入 params_.statusBar）────────────────────
     DAQManager daqManager_{params_.statusBar};
     PTZManager ptzManager_{params_.statusBar};
+
+    // ── 图表 Widget ──────────────────────────────────────────
+    VTK3DBase *hom3DChart_ = nullptr;
+    VTK3DBase *cdl3DChart_ = nullptr;
+    QCP2DBase *hom2DChart_ = nullptr;
+    QCP2DBase *cdl2DChart_ = nullptr;
 };

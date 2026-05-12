@@ -18,48 +18,70 @@ struct QCP2DConfig {
 };
 
 // ============================================================
-// QCP2DBase — 2D 曲线图（WS + CNR 左右双视图）
+// QCP2DPanel — 单通道 QCP 面板
 //
-// 内部持有两个 QCustomPlot，左 WS（蓝色，y 轴左侧），
-// 右 CNR（橙色，y 轴右侧），通过 HBoxLayout 并排。
-// crosshair 左右联动。
+// 封装一条 QCPCurve + crosshair + 主题。
+// yOnLeft=true 时 y 轴标签在左（WS），false 在右（CNR）。
+// 鼠标悬停通过信号 rowHovered 上报，供母布局联动。
 // ============================================================
-class QCP2DBase : public QWidget {
-    Q_OBJECT
-public:
-    explicit QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange,const QCP2DRange &cnrRange,QWidget *parent = nullptr);
+class QCP2DPanel : public QCustomPlot {
+    Q_OBJECT public:
+    explicit QCP2DPanel(const int &rowCount, const double &distPerBin, const QColor &curveColor, const bool &yOnLeft,
+                        QWidget *parent = nullptr);
+
+    void updateData(const std::shared_ptr<const QVector<double>> &data);
+
+    void setDataRange(const int &dataMin, const int &dataMax);
+
+    void setDistRange(const int &distMin, const int &distMax);
+
+    void applyCrosshair(const int &row);
 
 signals:
-    void rowHovered(int row);
-
-public slots:
-    void applyCrosshair(int row);
-    void updateWS(const std::shared_ptr<const QVector<double>> &data);
-    void updateCNR(const std::shared_ptr<const QVector<double>> &data);
-    void updateDistRange(int distMin, int distMax);
-    void updateWSRange(int dataMin, int dataMax);
-    void updateCNRRange(int dataMin, int dataMax);
+    void rowHovered(const int &row);
 
 protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    void setupPlot(QCustomPlot *plot, QCPCurve *curve, const QColor &curveColor, bool yOnLeft);
-    void setupCrosshair(QCustomPlot *plot);
-    void updateCrosshair(QCustomPlot *plot, QCPCurve *curve, const QMouseEvent *event);
-    void hideCrosshair(QCustomPlot *plot);
-    void ApplyTheme(QCustomPlot *plot);
+    void setupCrosshair();
 
-    QCP2DConfig cfg_;
-    QHBoxLayout *layout_;
+    void hideCrosshair();
 
-    // 左：WS
-    QCustomPlot *wsPlot_ = nullptr;
-    QCPCurve *wsCurve_ = nullptr;
-    QVector<double> wsCurveIdx_, wsHeightIdx_;
+    void applyTheme();
 
-    // 右：CNR
-    QCustomPlot *cnrPlot_ = nullptr;
-    QCPCurve *cnrCurve_ = nullptr;
-    QVector<double> cnrCurveIdx_, cnrHeightIdx_;
+    int rowCount_;
+    double distPerBin_;
+    QCPCurve *curve_ = nullptr;
+    QVector<double> curveIdx_, heightIdx_;
+    QCPItemStraightLine *hLine_ = nullptr;
+    QCPItemEllipse *marker_ = nullptr;
+    QCPItemText *label_ = nullptr;
+};
+
+// ============================================================
+// QCP2DBase — WS + CNR 双视图容器
+//
+// 内部左右排列两个 QCP2DPanel，crosshair 联动。
+// ============================================================
+class QCP2DBase : public QWidget {
+    Q_OBJECT public:
+    explicit QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange, const QCP2DRange &cnrRange,
+                       QWidget *parent = nullptr);
+
+public slots:
+    void updateWS(const std::shared_ptr<const QVector<double>> &data) const { wsPanel_->updateData(data); }
+    void updateCNR(const std::shared_ptr<const QVector<double>> &data) const { cnrPanel_->updateData(data); }
+
+    void setDistRange(const int &distMin, const int &distMax) const {
+        wsPanel_->setDistRange(distMin, distMax);
+        cnrPanel_->setDistRange(distMin, distMax);
+    }
+
+    void setWSRange(const int &dataMin, const int &dataMax) const { wsPanel_->setDataRange(dataMin, dataMax); }
+    void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
+
+private:
+    QCP2DPanel *wsPanel_;
+    QCP2DPanel *cnrPanel_;
 };

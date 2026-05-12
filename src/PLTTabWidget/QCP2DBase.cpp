@@ -1,225 +1,180 @@
 #include "QCP2DBase.h"
 #include <numeric>
 
-QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange, const QCP2DRange &cnrRange,
-                     QWidget *parent) : QWidget(parent),
-                                        cfg_(cfg) {
-    const int N = cfg_.rowCount;
-    const double d = cfg_.distPerBin;
+// ============================================================
+// QCP2DPanel
+// ============================================================
 
-    // ── 左：WS ──────────────────────────────────────────────────
-    wsPlot_ = new QCustomPlot(this);
-    wsCurve_ = new QCPCurve(wsPlot_->xAxis, wsPlot_->yAxis);
-    wsCurveIdx_.resize(N);
-    std::iota(wsCurveIdx_.begin(), wsCurveIdx_.end(), 0.0);
-    wsHeightIdx_.resize(N);
-    for (int k = 0; k < N; ++k) wsHeightIdx_[k] = (k + 1) * d;
+QCP2DPanel::QCP2DPanel(const int &rowCount, const double &distPerBin, const QColor &curveColor, const bool &yOnLeft,
+                       QWidget *parent) : QCustomPlot(parent),
+                                          rowCount_(rowCount),
+                                          distPerBin_(distPerBin) {
+    curve_ = new QCPCurve(xAxis, yAxis);
+    curveIdx_.resize(rowCount_);
+    std::iota(curveIdx_.begin(), curveIdx_.end(), 0.0);
+    heightIdx_.resize(rowCount_);
+    for (int k = 0; k < rowCount_; ++k) { heightIdx_[k] = k * distPerBin_; }
 
-    setupPlot(wsPlot_, wsCurve_, QColor(30, 144, 255), true);
-    setupCrosshair(wsPlot_);
-    wsCurve_->setData(wsCurveIdx_, QVector<double>(N, 0.0), wsHeightIdx_, true);
-    updateWSRange(wsRange.dataMin, wsRange.dataMax);
-    updateDistRange(0, 0);
-    ApplyTheme(wsPlot_);
-    connect(wsPlot_, &QCustomPlot::mouseMove, wsPlot_,
-            [this](const QMouseEvent *e) { updateCrosshair(wsPlot_, wsCurve_, e); });
-
-    // ── 右：CNR ─────────────────────────────────────────────────
-    cnrPlot_ = new QCustomPlot(this);
-    cnrCurve_ = new QCPCurve(cnrPlot_->xAxis, cnrPlot_->yAxis);
-    cnrCurveIdx_.resize(N);
-    std::iota(cnrCurveIdx_.begin(), cnrCurveIdx_.end(), 0.0);
-    cnrHeightIdx_.resize(N);
-    for (int k = 0; k < N; ++k) cnrHeightIdx_[k] = (k + 1) * d;
-
-    setupPlot(cnrPlot_, cnrCurve_, QColor(255, 100, 50), false);
-    setupCrosshair(cnrPlot_);
-    cnrCurve_->setData(cnrCurveIdx_, QVector<double>(N, 0.0), cnrHeightIdx_, true);
-    updateCNRRange(cnrRange.dataMin, cnrRange.dataMax);
-    updateDistRange(0, 0);
-    ApplyTheme(cnrPlot_);
-    connect(cnrPlot_, &QCustomPlot::mouseMove, cnrPlot_, [this](const QMouseEvent *e) {
-        updateCrosshair(cnrPlot_, cnrCurve_, e);
-    });
-
-    layout_ = new QHBoxLayout(this);
-    layout_->setContentsMargins(0, 0, 0, 0);
-    layout_->setSpacing(0);
-    layout_->addWidget(wsPlot_);
-    layout_->addWidget(cnrPlot_);
-}
-
-void QCP2DBase::setupPlot(QCustomPlot *plot, QCPCurve *curve, const QColor &color, const bool yOnLeft) {
-    plot->axisRect()->setupFullAxesBox(true);
-    curve->setPen(QPen(color, 1.5));
-    curve->setScatterStyle(QCPScatterStyle::ssNone);
+    axisRect()->setupFullAxesBox(true);
+    curve_->setPen(QPen(curveColor, 1.5));
+    curve_->setScatterStyle(QCPScatterStyle::ssNone);
     if (yOnLeft) {
-        plot->yAxis2->setTickLabels(false);
-        plot->yAxis->setTickLabels(true);
-        plot->yAxis->setLabel("Height (m)");
+        yAxis2->setTickLabels(false);
+        yAxis->setTickLabels(true);
+        yAxis->setLabel("Height (m)");
     } else {
-        plot->yAxis->setTickLabels(false);
-        plot->yAxis2->setTickLabels(true);
-        plot->yAxis2->setLabel("Height (m)");
+        yAxis->setTickLabels(false);
+        yAxis2->setTickLabels(true);
+        yAxis2->setLabel("Height (m)");
     }
+    setupCrosshair();
+    curve_->setData(curveIdx_, QVector<double>(rowCount_, 0.0), heightIdx_, true);
+    applyTheme();
+
+    connect(this, &QCustomPlot::mouseMove, this, [this](const QMouseEvent *e) {
+        const int row = qBound(0, qRound(yAxis->pixelToCoord(e->pos().y()) / distPerBin_) - 1, rowCount_ - 1);
+        applyCrosshair(row);
+        emit rowHovered(row);
+    });
 }
 
-void QCP2DBase::setupCrosshair(QCustomPlot *plot) {
+void QCP2DPanel::setupCrosshair() {
     const QPen dashPen(QColor(160, 160, 160), 1, Qt::DashLine);
 
-    auto *hLine = new QCPItemStraightLine(plot);
-    hLine->setPen(dashPen);
-    hLine->setVisible(false);
-    hLine->point1->setType(QCPItemPosition::ptPlotCoords);
-    hLine->point2->setType(QCPItemPosition::ptPlotCoords);
-    hLine->point1->setCoords(0, 0);
-    hLine->point2->setCoords(1, 0);
-    hLine->setProperty("cross_hLine", QVariant::fromValue(reinterpret_cast<quintptr>(hLine)));
+    hLine_ = new QCPItemStraightLine(this);
+    hLine_->setPen(dashPen);
+    hLine_->setVisible(false);
+    hLine_->point1->setType(QCPItemPosition::ptPlotCoords);
+    hLine_->point2->setType(QCPItemPosition::ptPlotCoords);
+    hLine_->point1->setCoords(0, 0);
+    hLine_->point2->setCoords(1, 0);
 
-    auto *marker = new QCPItemEllipse(plot);
-    marker->setPen(dashPen);
-    marker->setBrush(Qt::NoBrush);
-    marker->setVisible(false);
-    marker->topLeft->setType(QCPItemPosition::ptPlotCoords);
-    marker->bottomRight->setType(QCPItemPosition::ptPlotCoords);
-    marker->topLeft->setCoords(0, 0);
-    marker->bottomRight->setCoords(0, 0);
-    marker->setProperty("cross_marker", QVariant::fromValue(reinterpret_cast<quintptr>(marker)));
+    marker_ = new QCPItemEllipse(this);
+    marker_->setPen(dashPen);
+    marker_->setBrush(Qt::NoBrush);
+    marker_->setVisible(false);
+    marker_->topLeft->setType(QCPItemPosition::ptPlotCoords);
+    marker_->bottomRight->setType(QCPItemPosition::ptPlotCoords);
+    marker_->topLeft->setCoords(0, 0);
+    marker_->bottomRight->setCoords(0, 0);
 
-    auto *label = new QCPItemText(plot);
-    label->setVisible(false);
-    label->setLayer("overlay");
-    label->setPositionAlignment(Qt::AlignLeft | Qt::AlignTop);
-    label->position->setType(QCPItemPosition::ptAxisRectRatio);
-    label->position->setCoords(0.01, 0.01);
-    label->setPadding(QMargins(4, 2, 4, 2));
-    label->setBrush(QBrush(QColor(30, 30, 30, 200)));
-    label->setPen(Qt::NoPen);
-    label->setColor(Qt::white);
-    label->setFont(QFont("Consolas", 9));
-    label->setProperty("cross_label", QVariant::fromValue(reinterpret_cast<quintptr>(label)));
+    label_ = new QCPItemText(this);
+    label_->setVisible(false);
+    label_->setLayer("overlay");
+    label_->setPositionAlignment(Qt::AlignLeft | Qt::AlignTop);
+    label_->position->setType(QCPItemPosition::ptAxisRectRatio);
+    label_->position->setCoords(0.01, 0.01);
+    label_->setPadding(QMargins(4, 2, 4, 2));
+    label_->setBrush(QBrush(QColor(30, 30, 30, 200)));
+    label_->setPen(Qt::NoPen);
+    label_->setColor(Qt::white);
+    label_->setFont(QFont("Consolas", 9));
 }
 
-void QCP2DBase::updateCrosshair(QCustomPlot *plot, QCPCurve *curve, const QMouseEvent *event) {
-    const int N = cfg_.rowCount;
-    const double dist = cfg_.distPerBin;
-    const int row = qBound(0, qRound(plot->yAxis->pixelToCoord(event->pos().y()) / dist) - 1, N - 1);
-    applyCrosshair(row);
-    emit rowHovered(row);
+void QCP2DPanel::updateData(const std::shared_ptr<const QVector<double>> &data) {
+    curve_->setData(curveIdx_, *data, heightIdx_, true);
+    replot(rpQueuedReplot);
 }
 
-void QCP2DBase::applyCrosshair(int row) {
-    auto showOn = [&](QCustomPlot *plot, QCPCurve *curve, int r) {
-        if (r < 0) {
-            hideCrosshair(plot);
-            return;
+void QCP2DPanel::setDataRange(const int &dataMin, const int &dataMax) {
+    if (dataMin == dataMax) {
+        bool found;
+        const QCPRange r = curve_->data()->keyRange(found);
+        if (found) {
+            const double m = qMax(r.size() * 0.1, 0.5);
+            xAxis->setRange(r.lower - m, r.upper + m);
         }
-        const double curveX = curve->data()->at(r)->key;
-        const double curveY = (r + 1) * cfg_.distPerBin;
-
-        auto *hLine = plot->findChild<QCPItemStraightLine *>();
-        auto *marker = plot->findChild<QCPItemEllipse *>();
-        auto *label = plot->findChild<QCPItemText *>();
-        if (!hLine || !marker || !label) return;
-
-        hLine->point1->setCoords(0, curveY);
-        hLine->point2->setCoords(1, curveY);
-
-        const double rx = 5.0 * plot->xAxis->range().size() / plot->axisRect()->width();
-        const double ry = 5.0 * plot->yAxis->range().size() / plot->axisRect()->height();
-        marker->topLeft->setCoords(curveX - rx, curveY + ry);
-        marker->bottomRight->setCoords(curveX + rx, curveY - ry);
-
-        label->setText(QString("x = %1\ny = %2 m").arg(curveX, 0, 'f', 3).arg(curveY, 0, 'f', 0));
-        hLine->setVisible(true);
-        marker->setVisible(true);
-        label->setVisible(true);
-        plot->replot(QCustomPlot::rpQueuedReplot);
-    };
-    showOn(wsPlot_, wsCurve_, row);
-    showOn(cnrPlot_, cnrCurve_, row);
+    } else { xAxis->setRange(dataMin, dataMax); }
+    replot(rpQueuedReplot);
 }
 
-void QCP2DBase::hideCrosshair(QCustomPlot *plot) {
-    for (auto *item: plot->findChildren<QCPAbstractItem *>()) item->setVisible(false);
-    plot->replot(QCustomPlot::rpQueuedReplot);
+void QCP2DPanel::setDistRange(const int &distMin, const int &distMax) {
+    if (distMin == distMax) { yAxis->setRange(0, rowCount_ * distPerBin_); } else { yAxis->setRange(distMin, distMax); }
+    replot(rpQueuedReplot);
 }
 
-void QCP2DBase::changeEvent(QEvent *event) {
-    QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange) {
-        ApplyTheme(wsPlot_);
-        ApplyTheme(cnrPlot_);
+void QCP2DPanel::applyCrosshair(const int &row) {
+    if (row < 0) {
+        hideCrosshair();
+        return;
     }
+    const double curveX = curve_->data()->at(row)->key;
+    const double curveY = (row + 1) * distPerBin_;
+
+    hLine_->point1->setCoords(0, curveY);
+    hLine_->point2->setCoords(1, curveY);
+
+    const double rx = 5.0 * xAxis->range().size() / axisRect()->width();
+    const double ry = 5.0 * yAxis->range().size() / axisRect()->height();
+    marker_->topLeft->setCoords(curveX - rx, curveY + ry);
+    marker_->bottomRight->setCoords(curveX + rx, curveY - ry);
+
+    label_->setText(QString("x = %1\ny = %2 m").arg(curveX, 0, 'f', 3).arg(curveY, 0, 'f', 0));
+    hLine_->setVisible(true);
+    marker_->setVisible(true);
+    label_->setVisible(true);
+    replot(rpQueuedReplot);
 }
 
-void QCP2DBase::updateWS(const std::shared_ptr<const QVector<double>> &data) {
-    wsCurve_->setData(wsCurveIdx_, *data, wsHeightIdx_, true);
-    wsPlot_->replot(QCustomPlot::rpQueuedReplot);
+void QCP2DPanel::hideCrosshair() {
+    hLine_->setVisible(false);
+    marker_->setVisible(false);
+    label_->setVisible(false);
+    replot(rpQueuedReplot);
 }
 
-void QCP2DBase::updateCNR(const std::shared_ptr<const QVector<double>> &data) {
-    cnrCurve_->setData(cnrCurveIdx_, *data, cnrHeightIdx_, true);
-    cnrPlot_->replot(QCustomPlot::rpQueuedReplot);
+void QCP2DPanel::changeEvent(QEvent *event) {
+    QCustomPlot::changeEvent(event);
+    if (event->type() != QEvent::PaletteChange) { return; }
+    applyTheme();
 }
 
-void QCP2DBase::updateDistRange(const int distMin, const int distMax) {
-    auto setY = [&](QCustomPlot *plot) {
-        if (distMin == distMax) plot->yAxis->setRange(0, cfg_.rowCount);
-        else plot->yAxis->setRange(distMin, distMax);
-    };
-    setY(wsPlot_);
-    setY(cnrPlot_);
-    wsPlot_->replot(QCustomPlot::rpQueuedReplot);
-    cnrPlot_->replot(QCustomPlot::rpQueuedReplot);
-}
-
-void QCP2DBase::updateWSRange(const int dataMin, const int dataMax) {
-    if (dataMin == dataMax) {
-        bool found;
-        const QCPRange r = wsCurve_->data()->keyRange(found);
-        if (found) {
-            const double m = qMax(r.size() * 0.1, 0.5);
-            wsPlot_->xAxis->setRange(r.lower - m, r.upper + m);
-        }
-    } else { wsPlot_->xAxis->setRange(dataMin, dataMax); }
-    wsPlot_->replot(QCustomPlot::rpQueuedReplot);
-}
-
-void QCP2DBase::updateCNRRange(const int dataMin, const int dataMax) {
-    if (dataMin == dataMax) {
-        bool found;
-        const QCPRange r = cnrCurve_->data()->keyRange(found);
-        if (found) {
-            const double m = qMax(r.size() * 0.1, 0.5);
-            cnrPlot_->xAxis->setRange(r.lower - m, r.upper + m);
-        }
-    } else { cnrPlot_->xAxis->setRange(dataMin, dataMax); }
-    cnrPlot_->replot(QCustomPlot::rpQueuedReplot);
-}
-
-void QCP2DBase::ApplyTheme(QCustomPlot *plot) {
-    const QPalette pal = plot->palette();
+void QCP2DPanel::applyTheme() {
+    const QPalette pal = palette();
     const QColor bg = pal.color(QPalette::Base);
     const QColor fg = pal.color(QPalette::WindowText);
     const QColor gridColor(qRound(bg.red() * 0.55 + fg.red() * 0.45), qRound(bg.green() * 0.55 + fg.green() * 0.45),
                            qRound(bg.blue() * 0.55 + fg.blue() * 0.45));
 
-    plot->setBackground(QBrush(bg));
-    for (auto *axis: {plot->xAxis, plot->yAxis, plot->xAxis2, plot->yAxis2}) {
+    setBackground(QBrush(bg));
+    for (auto *axis: {xAxis, yAxis, xAxis2, yAxis2}) {
         axis->setBasePen(QPen(fg));
         axis->setTickPen(QPen(fg));
         axis->setSubTickPen(QPen(fg));
         axis->setTickLabelColor(fg);
         axis->setLabelColor(fg);
     }
-    plot->xAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
-    plot->yAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
-    plot->xAxis->grid()->setZeroLinePen(Qt::NoPen);
-    plot->yAxis->grid()->setZeroLinePen(Qt::NoPen);
+    xAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
+    yAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
+    xAxis->grid()->setZeroLinePen(Qt::NoPen);
+    yAxis->grid()->setZeroLinePen(Qt::NoPen);
 
     const QPen crossPen(fg, 1, Qt::DashLine);
-    for (auto *item: plot->findChildren<QCPAbstractItem *>()) item->setPen(crossPen);
+    hLine_->setPen(crossPen);
+    marker_->setPen(crossPen);
+    replot();
+}
 
-    plot->replot();
+// ============================================================
+// QCP2DBase
+// ============================================================
+
+QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange, const QCP2DRange &cnrRange,
+                     QWidget *parent) : QWidget(parent) {
+    wsPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(30, 144, 255), true);
+    cnrPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(255, 100, 50), false);
+
+    wsPanel_->setDataRange(wsRange.dataMin, wsRange.dataMax);
+    wsPanel_->setDistRange(0, 0);
+    cnrPanel_->setDataRange(cnrRange.dataMin, cnrRange.dataMax);
+    cnrPanel_->setDistRange(0, 0);
+
+    connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
+    connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
+
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(wsPanel_);
+    layout->addWidget(cnrPanel_);
 }

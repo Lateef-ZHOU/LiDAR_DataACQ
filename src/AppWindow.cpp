@@ -1,14 +1,14 @@
 #include "AppWindow.h"
 #include <QCheckBox>
 #include <QDateTime>
-#include <QFormLayout>
-#include <QGridLayout>
-#include <QHBoxLayout>
 #include <QPushButton>
 #include <QSlider>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
+#include "Params/ListForComboBox.h"
+#include "PLTTabWidget/QCP2DBase.h"
+#include "PLTTabWidget/VTK3DBase.h"
 
 // ============================================================
 // 构造函数
@@ -16,14 +16,31 @@
 AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("LiDAR 数据采集系统 V7");
     {
-        // ── 中央图表 Tab（占位符）─────────────────────────────────────────────────────
+        // ── 中央图表 Tab ─────────────────────────────────────────────────────
         const auto chartTab_ = new QTabWidget();
         chartTab_->setUsesScrollButtons(false);
         chartTab_->setElideMode(Qt::ElideNone);
-        chartTab_->addTab(new QWidget, "HOM 功率谱 3D");
-        chartTab_->addTab(new QWidget, "CDL 功率谱 3D");
-        chartTab_->addTab(new QWidget, "HOM 风速 | CNR");
-        chartTab_->addTab(new QWidget, "CDL 风速 | CNR");
+        hom3DChart_ = new VTK3DBase(
+            {AppConfig::DataProcessConfig::homSpecFreq, AppConfig::DataProcessConfig::homSpecDbin},
+            const_cast<vtkLookupTable *>(params_.plt3DHOMColorMap.getLut()));
+        chartTab_->addTab(hom3DChart_, "HOM 功率谱 3D");
+
+        cdl3DChart_ = new VTK3DBase(
+            {AppConfig::DataProcessConfig::cdlSpecFreq, AppConfig::DataProcessConfig::cdlSpecDbin},
+            const_cast<vtkLookupTable *>(params_.plt3DCDLColorMap.getLut()));
+        chartTab_->addTab(cdl3DChart_, "CDL 功率谱 3D");
+
+        hom2DChart_ = new QCP2DBase(
+            {AppConfig::DataProcessConfig::homSpecDbin, AppConfig::DataProcessConfig::homDBinDist},
+            {params_.plt2DHOMWS.rangeMin(), params_.plt2DHOMWS.rangeMax()},
+            {params_.plt2DHOMCNR.rangeMin(), params_.plt2DHOMCNR.rangeMax()});
+        chartTab_->addTab(hom2DChart_, "HOM 风速 | CNR");
+
+        cdl2DChart_ = new QCP2DBase(
+            {AppConfig::DataProcessConfig::cdlSpecDbin, AppConfig::DataProcessConfig::cdlDBinDist},
+            {params_.plt2DCDLWS.rangeMin(), params_.plt2DCDLWS.rangeMax()},
+            {params_.plt2DCDLCNR.rangeMin(), params_.plt2DCDLCNR.rangeMax()});
+        chartTab_->addTab(cdl2DChart_, "CDL 风速 | CNR");
         setCentralWidget(chartTab_);
     }
     {
@@ -116,122 +133,19 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     connectPTZSerialCommands();
     connectPTZParamCommands();
     connectPTZTestCommands();
-}
+    connectPLT3DHOM();
+    connectPLT3DCDL();
+    connectPLT2DHOM();
+    connectPLT2DCDL();
 
-// ============================================================
-// connectDAQNetworkCommands — DAQ 设备连接/断开
-// ============================================================
-void AppWindow::connectDAQNetworkCommands() {
-    connect(uiStore.btnDAQConnect_, &QPushButton::clicked, this, [this] {
-        return daqManager_.connectToDevice(params_.networkInterface.value(), params_.hostIPv4.value(),
-                                           params_.hostPort.value(), params_.deviceIPv4.value(),
-                                           params_.devicePort.value());
+    // ── RUN 偏移四轴：参考角度同步到手动轴 ──────────────────
+    connect(&params_.offsetFourOffset, &IntParamForLineEdit::valueEdited, this, [this] {
+        const int offset = params_.offsetFourOffset.value() % 360;
+        params_.manualFourH1.setValue(offset);
+        params_.manualFourH2.setValue((offset + 90) % 360);
+        params_.manualFourH3.setValue((offset + 180) % 360);
+        params_.manualFourH4.setValue((offset + 270) % 360);
     });
-    connect(uiStore.btnDAQDisconnect_, &QPushButton::clicked, &daqManager_, &DAQManager::disconnectFromDevice);
-}
-
-// ============================================================
-// connectDAQParamsCommands — DAQ 采集参数下发
-// ============================================================
-void AppWindow::connectDAQParamsCommands() {
-    connect(uiStore.btnDAQSendParams_, &QPushButton::clicked, this, [this] {
-        return daqManager_.sendParamsToDevice(params_.gain.value(), params_.maxValue.value(),
-                                              params_.acqDuration.value());
-    });
-}
-
-// ============================================================
-// connectDAQTestCommands — DAQ 采集测试 开始/停止
-// ============================================================
-void AppWindow::connectDAQTestCommands() {
-    connect(uiStore.btnDAQTestStart_, &QPushButton::clicked, this, [this] {
-        return daqManager_.startTest(true, params_.daqTestSave.value(), params_.testDuration.value(), "Test",
-                                     QDateTime::currentDateTime(), ptzManager_.getLongitude(),
-                                     ptzManager_.getLatitude());
-    });
-    connect(uiStore.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stopTest);
-}
-
-// ============================================================
-// connectPTZSerialCommands — 串口连接/断开
-// ============================================================
-void AppWindow::connectPTZSerialCommands() {
-    connect(uiStore.btnPTZConnect_, &QPushButton::clicked, this, [this] {
-        return ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(),
-                                           params_.dataBits.value(), params_.stopBits.value(), params_.parity.value());
-    });
-    connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] { ptzManager_.disconnectFromDevice(); });
-}
-
-// ============================================================
-// connectPTZParamCommands — 电机参数指令
-// ============================================================
-void AppWindow::connectPTZParamCommands() {
-    connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, &ptzManager_, [this] {
-        return ptzManager_.setPresetting(params_.preset.value());
-    });
-    connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, &ptzManager_, [this] {
-        return ptzManager_.recallPresetting(params_.preset.value());
-    });
-    connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, &ptzManager_, &PTZManager::setDeviceSelfCheck);
-    connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, &ptzManager_, &PTZManager::recallDeviceSelfCheck);
-    connect(uiStore.btnPTZAngleRealtime_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleRealTransBack);
-    connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleManualTransBack);
-    connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLongitude);
-    connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLatitude);
-}
-
-// ============================================================
-// connectPTZTestCommands — 方向测试 + 角度测试 + 停止
-// ============================================================
-void AppWindow::connectPTZTestCommands() {
-    connect(uiStore.btnPTZLeftUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftUp, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZLeftUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Up, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZRightUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightUp, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZRightUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZLeft_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Left, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZLeft_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZRight_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Right, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZRight_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZLeftDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftDown, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZLeftDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Down, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-    connect(uiStore.btnPTZRightDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightDown, params_.ptzHSpeed.value(),
-                                          params_.ptzVSpeed.value());
-    });
-    connect(uiStore.btnPTZRightDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
-
-    connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
-        return ptzManager_.startAngleTest(params_.ptzHAngle.value(), params_.ptzVAngle.value());
-    });
-    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stopTest);
-
-    connect(uiStore.btnPTZStop_, &QToolButton::clicked, &ptzManager_, &PTZManager::stopTest);
 }
 
 // ============================================================
@@ -365,6 +279,122 @@ QWidget *AppWindow::buildPTZTestTab() const {
     vLayout->addStretch();
 
     return item;
+}
+
+// ============================================================
+// connectDAQNetworkCommands — DAQ 设备连接/断开
+// ============================================================
+void AppWindow::connectDAQNetworkCommands() {
+    connect(uiStore.btnDAQConnect_, &QPushButton::clicked, this, [this] {
+        return daqManager_.connectToDevice(params_.networkInterface.value(), params_.hostIPv4.value(),
+                                           params_.hostPort.value(), params_.deviceIPv4.value(),
+                                           params_.devicePort.value());
+    });
+    connect(uiStore.btnDAQDisconnect_, &QPushButton::clicked, &daqManager_, &DAQManager::disconnectFromDevice);
+}
+
+// ============================================================
+// connectDAQParamsCommands — DAQ 采集参数下发
+// ============================================================
+void AppWindow::connectDAQParamsCommands() {
+    connect(uiStore.btnDAQSendParams_, &QPushButton::clicked, this, [this] {
+        return daqManager_.sendParamsToDevice(params_.gain.value(), params_.maxValue.value(),
+                                              params_.acqDuration.value());
+    });
+}
+
+// ============================================================
+// connectDAQTestCommands — DAQ 采集测试 开始/停止
+// ============================================================
+void AppWindow::connectDAQTestCommands() {
+    connect(uiStore.btnDAQTestStart_, &QPushButton::clicked, this, [this] {
+        return daqManager_.startTest(true, params_.daqTestSave.value(), params_.testDuration.value(), "Test",
+                                     QDateTime::currentDateTime(), ptzManager_.getLongitude(),
+                                     ptzManager_.getLatitude());
+    });
+    connect(uiStore.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stopTest);
+}
+
+// ============================================================
+// connectPTZSerialCommands — 串口连接/断开
+// ============================================================
+void AppWindow::connectPTZSerialCommands() {
+    connect(uiStore.btnPTZConnect_, &QPushButton::clicked, this, [this] {
+        return ptzManager_.connectToDevice(params_.serialPort.value(), params_.baudRate.value(),
+                                           params_.dataBits.value(), params_.stopBits.value(), params_.parity.value());
+    });
+    connect(uiStore.btnPTZDisconnect_, &QPushButton::clicked, this, [this] { ptzManager_.disconnectFromDevice(); });
+}
+
+// ============================================================
+// connectPTZParamCommands — 电机参数指令
+// ============================================================
+void AppWindow::connectPTZParamCommands() {
+    connect(uiStore.btnPTZSetPreset_, &QPushButton::clicked, &ptzManager_, [this] {
+        return ptzManager_.setPresetting(params_.preset.value());
+    });
+    connect(uiStore.btnPTZRecallPreset_, &QPushButton::clicked, &ptzManager_, [this] {
+        return ptzManager_.recallPresetting(params_.preset.value());
+    });
+    connect(uiStore.btnPTZSelfCheckOn_, &QPushButton::clicked, &ptzManager_, &PTZManager::setDeviceSelfCheck);
+    connect(uiStore.btnPTZSelfCheckOff_, &QPushButton::clicked, &ptzManager_, &PTZManager::recallDeviceSelfCheck);
+    connect(uiStore.btnPTZAngleRealtime_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleRealTransBack);
+    connect(uiStore.btnPTZAngleQuery_, &QPushButton::clicked, &ptzManager_, &PTZManager::angleManualTransBack);
+    connect(uiStore.btnPTZQueryH_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLongitude);
+    connect(uiStore.btnPTZQueryV_, &QPushButton::clicked, &ptzManager_, &PTZManager::queryLatitude);
+}
+
+// ============================================================
+// connectPTZTestCommands — 方向测试 + 角度测试 + 停止
+// ============================================================
+void AppWindow::connectPTZTestCommands() {
+    connect(uiStore.btnPTZLeftUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftUp, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZLeftUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Up, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRightUp_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightUp, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRightUp_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZLeft_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Left, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZLeft_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRight_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Right, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRight_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZLeftDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::LeftDown, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZLeftDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::Down, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+    connect(uiStore.btnPTZRightDown_, &QToolButton::pressed, this, [this] {
+        return ptzManager_.startDirecTest(PTZSerialPort::Direction::RightDown, params_.ptzHSpeed.value(),
+                                          params_.ptzVSpeed.value());
+    });
+    connect(uiStore.btnPTZRightDown_, &QToolButton::released, &ptzManager_, &PTZManager::stopTest);
+
+    connect(uiStore.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
+        return ptzManager_.startAngleTest(params_.ptzHAngle.value(), params_.ptzVAngle.value());
+    });
+    connect(uiStore.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stopTest);
+
+    connect(uiStore.btnPTZStop_, &QToolButton::clicked, &ptzManager_, &PTZManager::stopTest);
 }
 
 // ============================================================
@@ -540,4 +570,86 @@ QWidget *AppWindow::buildPLT2DCDLTab() const {
     vLayout->addLayout(grid);
     vLayout->addStretch();
     return item;
+}
+
+// ============================================================
+// connectPLT3DHOM — HOM 3D 功率谱范围 / 颜色图联动
+// ============================================================
+void AppWindow::connectPLT3DHOM() {
+    const auto updateColRow = [this] {
+        hom3DChart_->setColRowRange(params_.plt3DHOMCol.lower(), params_.plt3DHOMCol.upper(),
+                                    params_.plt3DHOMRow.lower(), params_.plt3DHOMRow.upper());
+    };
+    const auto updateVal = [this] {
+        hom3DChart_->setValRange(params_.plt3DHOMVal.lower(), params_.plt3DHOMVal.upper());
+    };
+    const auto updateCMap = [this] {
+        hom3DChart_->setColorMap(
+            const_cast<vtkLookupTable *>(params_.plt3DHOMColorMap.getLut()));
+    };
+
+    connect(&params_.plt3DHOMCol, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
+    connect(&params_.plt3DHOMRow, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
+    connect(&params_.plt3DHOMVal, &Int64RangeForLineEdit::rangeEdited, this, updateVal);
+    connect(&params_.plt3DHOMColorMap, &ColorMapListForComboBox::colorMapChanged, this, updateCMap);
+}
+
+// ============================================================
+// connectPLT3DCDL — CDL 3D 功率谱范围 / 颜色图联动
+// ============================================================
+void AppWindow::connectPLT3DCDL() {
+    const auto updateColRow = [this] {
+        cdl3DChart_->setColRowRange(params_.plt3DCDLCol.lower(), params_.plt3DCDLCol.upper(),
+                                    params_.plt3DCDLRow.lower(), params_.plt3DCDLRow.upper());
+    };
+    const auto updateVal = [this] {
+        cdl3DChart_->setValRange(params_.plt3DCDLVal.lower(), params_.plt3DCDLVal.upper());
+    };
+    const auto updateCMap = [this] {
+        cdl3DChart_->setColorMap(
+            const_cast<vtkLookupTable *>(params_.plt3DCDLColorMap.getLut()));
+    };
+
+    connect(&params_.plt3DCDLCol, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
+    connect(&params_.plt3DCDLRow, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
+    connect(&params_.plt3DCDLVal, &Int64RangeForLineEdit::rangeEdited, this, updateVal);
+    connect(&params_.plt3DCDLColorMap, &ColorMapListForComboBox::colorMapChanged, this, updateCMap);
+}
+
+// ============================================================
+// connectPLT2DHOM — HOM 2D 风速/CNR 范围联动
+// ============================================================
+void AppWindow::connectPLT2DHOM() {
+    const auto updateDist = [this] {
+        hom2DChart_->setDistRange(params_.plt2DHOMDist.lower(), params_.plt2DHOMDist.upper());
+    };
+    const auto updateWS = [this] {
+        hom2DChart_->setWSRange(params_.plt2DHOMWS.lower(), params_.plt2DHOMWS.upper());
+    };
+    const auto updateCNR = [this] {
+        hom2DChart_->setCNRRange(params_.plt2DHOMCNR.lower(), params_.plt2DHOMCNR.upper());
+    };
+
+    connect(&params_.plt2DHOMDist, &IntRangeForLineEdit::rangeEdited, this, updateDist);
+    connect(&params_.plt2DHOMWS, &IntRangeForLineEdit::rangeEdited, this, updateWS);
+    connect(&params_.plt2DHOMCNR, &IntRangeForLineEdit::rangeEdited, this, updateCNR);
+}
+
+// ============================================================
+// connectPLT2DCDL — CDL 2D 风速/CNR 范围联动
+// ============================================================
+void AppWindow::connectPLT2DCDL() {
+    const auto updateDist = [this] {
+        cdl2DChart_->setDistRange(params_.plt2DCDLDist.lower(), params_.plt2DCDLDist.upper());
+    };
+    const auto updateWS = [this] {
+        cdl2DChart_->setWSRange(params_.plt2DCDLWS.lower(), params_.plt2DCDLWS.upper());
+    };
+    const auto updateCNR = [this] {
+        cdl2DChart_->setCNRRange(params_.plt2DCDLCNR.lower(), params_.plt2DCDLCNR.upper());
+    };
+
+    connect(&params_.plt2DCDLDist, &IntRangeForLineEdit::rangeEdited, this, updateDist);
+    connect(&params_.plt2DCDLWS, &IntRangeForLineEdit::rangeEdited, this, updateWS);
+    connect(&params_.plt2DCDLCNR, &IntRangeForLineEdit::rangeEdited, this, updateCNR);
 }

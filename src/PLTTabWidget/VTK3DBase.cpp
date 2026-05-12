@@ -1,5 +1,6 @@
 #include "VTK3DBase.h"
 #include <vtkCamera.h>
+#include <vtkLookupTable.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
@@ -16,7 +17,19 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *paren
     vtkImage->SetDimensions(cfg_.specCols, cfg_.specRows, 1);
     vtkImage->GetPointData()->SetScalars(initArr);
 
-    setupPipeline(lut);
+    vtkVOI->SetInputData(vtkImage);
+    vtkImageGeomFilter->SetInputData(vtkImage);
+    vtkThreshold->SetInputData(vtkImage);
+    vtkGeomFilter->SetInputConnection(vtkThreshold->GetOutputPort());
+    vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort());
+    vtkSurfMapper->SetInputConnection(vtkSurfWarp->GetOutputPort());
+    vtkSurfMapper->SetLookupTable(lut);
+    vtkSurfActor->SetMapper(vtkSurfMapper);
+    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
+    vtkCubeAxes->SetCamera(vtkRender->GetActiveCamera());
+    vtkRender->AddActor(vtkSurfActor);
+    vtkRender->AddActor(vtkCubeAxes);
+    renderWindow()->AddRenderer(vtkRender);
 
     // 交互器
     renderWindow()->GetInteractor()->SetInteractorStyle(vtkNoRollStyle);
@@ -45,22 +58,6 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *paren
     Render();
 }
 
-void VTK3DBase::setupPipeline(vtkLookupTable *lut) const {
-    vtkVOI->SetInputData(vtkImage);
-    vtkImageGeomFilter->SetInputData(vtkImage);
-    vtkThreshold->SetInputData(vtkImage);
-    vtkGeomFilter->SetInputConnection(vtkThreshold->GetOutputPort());
-    vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort());
-    vtkSurfMapper->SetInputConnection(vtkSurfWarp->GetOutputPort());
-    vtkSurfMapper->SetLookupTable(lut);
-    vtkSurfActor->SetMapper(vtkSurfMapper);
-    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
-    vtkCubeAxes->SetCamera(vtkRender->GetActiveCamera());
-    vtkRender->AddActor(vtkSurfActor);
-    vtkRender->AddActor(vtkCubeAxes);
-    renderWindow()->AddRenderer(vtkRender);
-}
-
 void VTK3DBase::updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec) const {
     vtkImage->GetPointData()->SetScalars(spec);
     vtkImage->Modified();
@@ -84,7 +81,6 @@ void VTK3DBase::setColRowRange(const int &colMin, const int &colMax, const int &
 }
 
 void VTK3DBase::setValRange(const double &valMin, const double &valMax) const {
-    // valMin == 0 && valMax >= large threshold → full range
     if (valMin == valMax) { vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort()); } else {
         vtkSurfWarp->SetInputConnection(vtkGeomFilter->GetOutputPort());
         vtkThreshold->SetLowerThreshold(valMin);
