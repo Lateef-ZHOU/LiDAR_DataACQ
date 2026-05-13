@@ -56,7 +56,7 @@ public:
     }
 
 signals:
-    void valueChanged(int value);
+    void valueChanged(const int &value);
 
 private:
     QPointer<QLabel> label_;

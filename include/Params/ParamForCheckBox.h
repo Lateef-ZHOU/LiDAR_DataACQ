@@ -24,7 +24,7 @@ public:
           messageCallback_(std::move(messageCallback)) {
         checkBox_->setChecked(defaultValue);
 
-        connection_ = QObject::connect(checkBox_, &QCheckBox::toggled, checkBox_, [this](const bool checked) {
+        connection_ = connect(checkBox_, &QCheckBox::toggled, checkBox_, [this](const bool checked) {
             emit toggled(checked);
             if (messageCallback_) {
                 messageCallback_(checkBox_->text() + "：" + (checked ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
@@ -33,7 +33,7 @@ public:
     }
 
     ~BoolForCheckBox() override {
-        QObject::disconnect(connection_);
+        disconnect(connection_);
     }
 
     BoolForCheckBox(const BoolForCheckBox &) = delete;
@@ -47,7 +47,7 @@ public:
     void setValue(const bool &v) const { checkBox_->setChecked(v); }
 
 signals:
-    void toggled(bool checked);
+    void toggled(const bool &checked);
 
 private:
     QPointer<QCheckBox> checkBox_;

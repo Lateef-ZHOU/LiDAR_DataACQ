@@ -6,7 +6,6 @@
 #include <QPointer>
 #include <QSerialPort>
 #include <QSerialPortInfo>
-#include <QSignalBlocker>
 #include <QString>
 
 // VTK
@@ -325,7 +324,7 @@ public:
         std::move(messageCallback)) {}
 
 signals:
-    void colorMapChanged(ColorMap cmap);
+    void colorMapChanged(const ColorMap &cmap);
 
     static const vtkLookupTable *getLut(const ColorMap colorMap) {
         static const LutMap kLuts = buildAllLuts();

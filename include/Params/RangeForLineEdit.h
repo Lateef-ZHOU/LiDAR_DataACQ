@@ -147,7 +147,7 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const int &, const int &) { if (ok) emit rangeEdited(); }, std::move(messageCallback)) {}
+        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
@@ -156,7 +156,7 @@ public:
         text, min, min, min, max, std::move(messageCallback), parent) {}
 
 signals:
-    void rangeEdited();
+    void rangeEdited(const int &lower, const int &upper);
 
 private:
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
@@ -178,7 +178,7 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,19}$") : QStringLiteral("^\\d{0,19}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const qint64 &, const qint64 &) { if (ok) emit rangeEdited(); }, std::move(messageCallback)) {}
+        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
@@ -187,7 +187,7 @@ public:
         text, min, min, min, max, std::move(messageCallback), parent) {}
 
 signals:
-    void rangeEdited();
+    void rangeEdited(const qint64 &lower, const qint64 &upper);
 
 private:
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }
