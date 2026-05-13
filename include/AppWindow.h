@@ -79,7 +79,7 @@ private:
     // ── 管理器（参数注入 params_.statusBar）────────────────────
     DAQManager daqManager_{params_.statusBar};
     PTZManager ptzManager_{params_.statusBar};
-    DataProcessor dataProcessor_;
+    DataProcessor dataProcessor_{daqManager_.capture()};
 
     // ── 图表 Widget ──────────────────────────────────────────
     VTK3DBase *hom3DChart_ = nullptr;

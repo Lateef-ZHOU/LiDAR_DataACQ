@@ -20,11 +20,8 @@ class DAQManager : public QObject {
 
     ~DAQManager() override;
 
-    /// 允许外部连接到 NPCapture 的 oneSpecReceived 信号，不暴露 DAQNPCapture 类型
-    template<typename Func>
-    QMetaObject::Connection connectToOneSpecReceived(QObject *receiver, Func slot) const {
-        return connect(capture_, &DAQNPCapture::oneSPECReceived, receiver, slot);
-    }
+    /// const 引用暴露下属 capture_，上层可 connect 信号但不能调非 const 方法
+    [[nodiscard]] const DAQNPCapture &capture() const { return *capture_; }
 
     // ── DAQ 设备连接 ──────────────────────────────────────────────
     [[nodiscard]] bool connectToDevice(const NetworkInterfaceInfo &ifaceInfo, const quint32 &hostIPv4,

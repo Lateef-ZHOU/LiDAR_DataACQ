@@ -135,7 +135,6 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     connectPTZSerialCommands();
     connectPTZParamCommands();
     connectPTZTestCommands();
-    dataProcessor_.connectToDAQManager(daqManager_);
     connectPLTData();
     connectPLT3DHOM();
     connectPLT3DCDL();
