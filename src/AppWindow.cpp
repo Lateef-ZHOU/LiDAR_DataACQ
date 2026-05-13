@@ -32,14 +32,16 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
 
         hom2DChart_ = new QCP2DBase(
             {AppConfig::DataProcessConfig::homSpecDbin, AppConfig::DataProcessConfig::homDBinDist},
-            {params_.plt2DHOMWS.rangeMin(), params_.plt2DHOMWS.rangeMax()},
-            {params_.plt2DHOMCNR.rangeMin(), params_.plt2DHOMCNR.rangeMax()});
+            {params_.plt2DHOMWS.rangeMin(), params_.plt2DHOMWS.rangeMax()}, {
+                params_.plt2DHOMCNR.rangeMin(), params_.plt2DHOMCNR.rangeMax()
+            });
         chartTab_->addTab(hom2DChart_, "HOM 风速 | CNR");
 
         cdl2DChart_ = new QCP2DBase(
             {AppConfig::DataProcessConfig::cdlSpecDbin, AppConfig::DataProcessConfig::cdlDBinDist},
-            {params_.plt2DCDLWS.rangeMin(), params_.plt2DCDLWS.rangeMax()},
-            {params_.plt2DCDLCNR.rangeMin(), params_.plt2DCDLCNR.rangeMax()});
+            {params_.plt2DCDLWS.rangeMin(), params_.plt2DCDLWS.rangeMax()}, {
+                params_.plt2DCDLCNR.rangeMin(), params_.plt2DCDLCNR.rangeMax()
+            });
         chartTab_->addTab(cdl2DChart_, "CDL 风速 | CNR");
         setCentralWidget(chartTab_);
     }
@@ -133,6 +135,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     connectPTZSerialCommands();
     connectPTZParamCommands();
     connectPTZTestCommands();
+    dataProcessor_.connectToDAQManager(daqManager_);
+    connectPLTData();
     connectPLT3DHOM();
     connectPLT3DCDL();
     connectPLT2DHOM();
@@ -573,83 +577,51 @@ QWidget *AppWindow::buildPLT2DCDLTab() const {
 }
 
 // ============================================================
+// connectPLTData — DataProcessor → 图表数据推送
+// ============================================================
+void AppWindow::connectPLTData() {
+    connect(&dataProcessor_, &DataProcessor::homSpectrumUpdated, hom3DChart_, &VTK3DBase::updateSpectrum);
+    connect(&dataProcessor_, &DataProcessor::cdlSpectrumUpdated, cdl3DChart_, &VTK3DBase::updateSpectrum);
+    connect(&dataProcessor_, &DataProcessor::homWSUpdated, hom2DChart_, &QCP2DBase::updateWS);
+    connect(&dataProcessor_, &DataProcessor::homCNRUpdated, hom2DChart_, &QCP2DBase::updateCNR);
+    connect(&dataProcessor_, &DataProcessor::cdlWSUpdated, cdl2DChart_, &QCP2DBase::updateWS);
+    connect(&dataProcessor_, &DataProcessor::cdlCNRUpdated, cdl2DChart_, &QCP2DBase::updateCNR);
+}
+
+// ============================================================
 // connectPLT3DHOM — HOM 3D 功率谱范围 / 颜色图联动
 // ============================================================
 void AppWindow::connectPLT3DHOM() {
-    const auto updateColRow = [this] {
-        hom3DChart_->setColRowRange(params_.plt3DHOMCol.lower(), params_.plt3DHOMCol.upper(),
-                                    params_.plt3DHOMRow.lower(), params_.plt3DHOMRow.upper());
-    };
-    const auto updateVal = [this] {
-        hom3DChart_->setValRange(params_.plt3DHOMVal.lower(), params_.plt3DHOMVal.upper());
-    };
-    const auto updateCMap = [this] {
-        hom3DChart_->setColorMap(
-            const_cast<vtkLookupTable *>(params_.plt3DHOMColorMap.getLut()));
-    };
-
-    connect(&params_.plt3DHOMCol, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
-    connect(&params_.plt3DHOMRow, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
-    connect(&params_.plt3DHOMVal, &Int64RangeForLineEdit::rangeEdited, this, updateVal);
-    connect(&params_.plt3DHOMColorMap, &ColorMapListForComboBox::colorMapChanged, this, updateCMap);
+    connect(&params_.plt3DHOMCol, &IntRangeForLineEdit::rangeEdited, hom3DChart_, &VTK3DBase::setColRange);
+    connect(&params_.plt3DHOMRow, &IntRangeForLineEdit::rangeEdited, hom3DChart_, &VTK3DBase::setRowRange);
+    connect(&params_.plt3DHOMVal, &Int64RangeForLineEdit::rangeEdited, hom3DChart_, &VTK3DBase::setValRange);
+    connect(&params_.plt3DHOMColorMap, &ColorMapListForComboBox::colorMapChanged, hom3DChart_, &VTK3DBase::setColorMap);
 }
 
 // ============================================================
 // connectPLT3DCDL — CDL 3D 功率谱范围 / 颜色图联动
 // ============================================================
 void AppWindow::connectPLT3DCDL() {
-    const auto updateColRow = [this] {
-        cdl3DChart_->setColRowRange(params_.plt3DCDLCol.lower(), params_.plt3DCDLCol.upper(),
-                                    params_.plt3DCDLRow.lower(), params_.plt3DCDLRow.upper());
-    };
-    const auto updateVal = [this] {
-        cdl3DChart_->setValRange(params_.plt3DCDLVal.lower(), params_.plt3DCDLVal.upper());
-    };
-    const auto updateCMap = [this] {
-        cdl3DChart_->setColorMap(
-            const_cast<vtkLookupTable *>(params_.plt3DCDLColorMap.getLut()));
-    };
-
-    connect(&params_.plt3DCDLCol, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
-    connect(&params_.plt3DCDLRow, &IntRangeForLineEdit::rangeEdited, this, updateColRow);
-    connect(&params_.plt3DCDLVal, &Int64RangeForLineEdit::rangeEdited, this, updateVal);
-    connect(&params_.plt3DCDLColorMap, &ColorMapListForComboBox::colorMapChanged, this, updateCMap);
+    connect(&params_.plt3DCDLCol, &IntRangeForLineEdit::rangeEdited, cdl3DChart_, &VTK3DBase::setColRange);
+    connect(&params_.plt3DCDLRow, &IntRangeForLineEdit::rangeEdited, cdl3DChart_, &VTK3DBase::setRowRange);
+    connect(&params_.plt3DCDLVal, &Int64RangeForLineEdit::rangeEdited, cdl3DChart_, &VTK3DBase::setValRange);
+    connect(&params_.plt3DCDLColorMap, &ColorMapListForComboBox::colorMapChanged, cdl3DChart_, &VTK3DBase::setColorMap);
 }
 
 // ============================================================
 // connectPLT2DHOM — HOM 2D 风速/CNR 范围联动
 // ============================================================
 void AppWindow::connectPLT2DHOM() {
-    const auto updateDist = [this] {
-        hom2DChart_->setDistRange(params_.plt2DHOMDist.lower(), params_.plt2DHOMDist.upper());
-    };
-    const auto updateWS = [this] {
-        hom2DChart_->setWSRange(params_.plt2DHOMWS.lower(), params_.plt2DHOMWS.upper());
-    };
-    const auto updateCNR = [this] {
-        hom2DChart_->setCNRRange(params_.plt2DHOMCNR.lower(), params_.plt2DHOMCNR.upper());
-    };
-
-    connect(&params_.plt2DHOMDist, &IntRangeForLineEdit::rangeEdited, this, updateDist);
-    connect(&params_.plt2DHOMWS, &IntRangeForLineEdit::rangeEdited, this, updateWS);
-    connect(&params_.plt2DHOMCNR, &IntRangeForLineEdit::rangeEdited, this, updateCNR);
+    connect(&params_.plt2DHOMDist, &IntRangeForLineEdit::rangeEdited, hom2DChart_, &QCP2DBase::setDistRange);
+    connect(&params_.plt2DHOMWS, &IntRangeForLineEdit::rangeEdited, hom2DChart_, &QCP2DBase::setWSRange);
+    connect(&params_.plt2DHOMCNR, &IntRangeForLineEdit::rangeEdited, hom2DChart_, &QCP2DBase::setCNRRange);
 }
 
 // ============================================================
 // connectPLT2DCDL — CDL 2D 风速/CNR 范围联动
 // ============================================================
 void AppWindow::connectPLT2DCDL() {
-    const auto updateDist = [this] {
-        cdl2DChart_->setDistRange(params_.plt2DCDLDist.lower(), params_.plt2DCDLDist.upper());
-    };
-    const auto updateWS = [this] {
-        cdl2DChart_->setWSRange(params_.plt2DCDLWS.lower(), params_.plt2DCDLWS.upper());
-    };
-    const auto updateCNR = [this] {
-        cdl2DChart_->setCNRRange(params_.plt2DCDLCNR.lower(), params_.plt2DCDLCNR.upper());
-    };
-
-    connect(&params_.plt2DCDLDist, &IntRangeForLineEdit::rangeEdited, this, updateDist);
-    connect(&params_.plt2DCDLWS, &IntRangeForLineEdit::rangeEdited, this, updateWS);
-    connect(&params_.plt2DCDLCNR, &IntRangeForLineEdit::rangeEdited, this, updateCNR);
+    connect(&params_.plt2DCDLDist, &IntRangeForLineEdit::rangeEdited, cdl2DChart_, &QCP2DBase::setDistRange);
+    connect(&params_.plt2DCDLWS, &IntRangeForLineEdit::rangeEdited, cdl2DChart_, &QCP2DBase::setWSRange);
+    connect(&params_.plt2DCDLCNR, &IntRangeForLineEdit::rangeEdited, cdl2DChart_, &QCP2DBase::setCNRRange);
 }

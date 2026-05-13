@@ -1,11 +1,12 @@
 #include "VTK3DBase.h"
 #include <vtkCamera.h>
-#include <vtkLookupTable.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkLookupTable.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkTextProperty.h>
 #include <vtkUnsignedLongLongArray.h>
+#include "Params/ListForComboBox.h"
 
 VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *parent) : QVTKOpenGLNativeWidget(parent),
                                                                                      cfg_(cfg) {
@@ -64,34 +65,48 @@ void VTK3DBase::updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &
     Render();
 }
 
-void VTK3DBase::setColRowRange(const int &colMin, const int &colMax, const int &rowMin, const int &rowMax) const {
-    const bool fullCol = colMin == colMax;
-    const bool fullRow = rowMin == rowMax;
-    if (colMin == colMax && rowMin == rowMax) {
-        vtkImageGeomFilter->SetInputData(vtkImage);
-        vtkThreshold->SetInputData(vtkImage);
-    } else {
-        vtkImageGeomFilter->SetInputConnection(vtkVOI->GetOutputPort());
-        vtkThreshold->SetInputConnection(vtkVOI->GetOutputPort());
-        vtkVOI->SetVOI(fullCol ? 0 : colMin, fullCol ? cfg_.specCols : colMax, fullRow ? 0 : rowMin,
-                       fullRow ? cfg_.specRows : rowMax, 0, 0);
+void VTK3DBase::setColRange(const int &colMin, const int &colMax) const {
+    const int actualColMin = colMin != colMax ? colMin : 0;
+    const int actualColMax = colMin != colMax ? colMax : cfg_.specCols;
+    const int actualRowMin = isVOIInstalled() ? vtkVOI->GetVOI()[2] : 0;
+    const int actualRowMax = isVOIInstalled() ? vtkVOI->GetVOI()[3] : cfg_.specRows;
+    const bool isAutoNeeded = actualColMin == 0 && actualColMax == cfg_.specCols && actualRowMin == 0 && actualRowMax ==
+                              cfg_.specRows;
+    if (isAutoNeeded) { removeVOI(); } else {
+        installVOI();
+        vtkVOI->SetVOI(actualColMin, actualColMax, actualRowMin, actualRowMax, 0, 0);
         vtkVOI->Update();
     }
     Render();
 }
 
-void VTK3DBase::setValRange(const double &valMin, const double &valMax) const {
+void VTK3DBase::setRowRange(const int &rowMin, const int &rowMax) const {
+    const int actualColMin = isVOIInstalled() ? vtkVOI->GetVOI()[0] : 0;
+    const int actualColMax = isVOIInstalled() ? vtkVOI->GetVOI()[1] : cfg_.specCols;
+    const int actualRowMin = rowMin != rowMax ? rowMin : 0;
+    const int actualRowMax = rowMin != rowMax ? rowMax : cfg_.specRows;
+    const bool isAutoNeeded = actualColMin == 0 && actualColMax == cfg_.specCols && actualRowMin == 0 && actualRowMax ==
+                              cfg_.specRows;
+    if (isAutoNeeded) { removeVOI(); } else {
+        installVOI();
+        vtkVOI->SetVOI(actualColMin, actualColMax, actualRowMin, actualRowMax, 0, 0);
+        vtkVOI->Update();
+    }
+    Render();
+}
+
+void VTK3DBase::setValRange(const qint64 valMin, const qint64 valMax) const {
     if (valMin == valMax) { vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort()); } else {
         vtkSurfWarp->SetInputConnection(vtkGeomFilter->GetOutputPort());
-        vtkThreshold->SetLowerThreshold(valMin);
-        vtkThreshold->SetUpperThreshold(valMax);
+        vtkThreshold->SetLowerThreshold(static_cast<double>(valMin));
+        vtkThreshold->SetUpperThreshold(static_cast<double>(valMax));
         vtkGeomFilter->Update();
     }
     Render();
 }
 
-void VTK3DBase::setColorMap(vtkLookupTable *lut) const {
-    vtkSurfMapper->SetLookupTable(lut);
+void VTK3DBase::setColorMap(const ColorMap &cmap) const {
+    vtkSurfMapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap)));
     renderWindow()->Render();
 }
 
@@ -133,4 +148,16 @@ void VTK3DBase::ApplyThemeToVtk() const {
              vtkCubeAxes->GetYAxesTitleProperty(), vtkCubeAxes->GetZAxesTitleProperty()
          }) { prop->SetColor(fg.redF(), fg.greenF(), fg.blueF()); }
     renderWindow()->Render();
+}
+
+bool VTK3DBase::isVOIInstalled() const { return vtkImageGeomFilter->GetNumberOfInputConnections(0) > 0; }
+
+void VTK3DBase::installVOI() const {
+    vtkImageGeomFilter->SetInputConnection(vtkVOI->GetOutputPort());
+    vtkThreshold->SetInputConnection(vtkVOI->GetOutputPort());
+}
+
+void VTK3DBase::removeVOI() const {
+    vtkImageGeomFilter->SetInputData(vtkImage);
+    vtkThreshold->SetInputData(vtkImage);
 }

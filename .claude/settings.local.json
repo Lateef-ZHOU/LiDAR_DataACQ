@@ -12,7 +12,9 @@
       "mcp__clion__get_file_problems",
       "mcp__clion__create_new_file",
       "mcp__clion__search_in_files_by_text",
-      "Bash(xargs wc *)"
+      "Bash(xargs wc *)",
+      "Bash(cmake --build build --target LiDAR_DataACQ)",
+      "mcp__clion__execute_terminal_command"
     ]
   }
 }

@@ -74,6 +74,7 @@ signals:
     void oneSPECReceived(std::shared_ptr<const QByteArray> frame, const bool &saveDataFlag, const QString &sessionName,
                          const QDateTime &sessionTime, const QDateTime &specTime, const double &longitude,
                          const double &latitude);
+    void receiveFinished();
 
 public:
     enum class ReceiveFlag {

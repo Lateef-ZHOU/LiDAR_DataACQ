@@ -43,6 +43,8 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
 
+    void leaveEvent(QEvent *event) override;
+
 private:
     void setupCrosshair();
 

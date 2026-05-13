@@ -1,5 +1,4 @@
 #include "DAQManager.h"
-#include <QDateTime>
 
 // ============================================================
 // 构造 / 析构
@@ -12,8 +11,8 @@ DAQManager::DAQManager(const AppStatusBar &appStatus, QObject *parent) : QObject
     connect(capture_, &DAQNPCapture::connectionLost, this, &DAQManager::allStop);
     connect(this, &DAQManager::testAutoStop, this, &DAQManager::stopTest);
 
-    // 转发 oneSPECReceived
-    connect(capture_, &DAQNPCapture::oneSPECReceived, this, &DAQManager::onReceiveFinished);
+    // 转发 receiveFinished
+    connect(capture_, &DAQNPCapture::receiveFinished, this, &DAQManager::onReceiveFinished);
 }
 
 DAQManager::~DAQManager() = default;

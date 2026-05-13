@@ -129,6 +129,12 @@ void QCP2DPanel::changeEvent(QEvent *event) {
     applyTheme();
 }
 
+void QCP2DPanel::leaveEvent(QEvent *event) {
+    QCustomPlot::leaveEvent(event);
+    hideCrosshair();
+    emit rowHovered(-1);
+}
+
 void QCP2DPanel::applyTheme() {
     const QPalette pal = palette();
     const QColor bg = pal.color(QPalette::Base);

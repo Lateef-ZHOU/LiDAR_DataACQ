@@ -326,6 +326,7 @@ public:
 signals:
     void colorMapChanged(const ColorMap &cmap);
 
+public:
     static const vtkLookupTable *getLut(const ColorMap colorMap) {
         static const LutMap kLuts = buildAllLuts();
         return kLuts.at(colorMap).Get();

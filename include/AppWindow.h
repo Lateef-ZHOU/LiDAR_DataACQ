@@ -1,10 +1,10 @@
 #pragma once
-#include <QMainWindow>
 #include "AppParamStore.h"
 #include "AppUIStore.h"
 #include "DAQManager/DAQManager.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
+#include "PLTManager/DataProcessor.h"
 #include "PTZManager/PTZManager.h"
 
 // ============================================================
@@ -49,6 +49,7 @@ private:
     void connectPTZTestCommands();
 
     // ── PLT 信号连接 ────────────────────────────────────────
+    void connectPLTData();
     void connectPLT3DHOM();
     void connectPLT3DCDL();
     void connectPLT2DHOM();
@@ -78,6 +79,7 @@ private:
     // ── 管理器（参数注入 params_.statusBar）────────────────────
     DAQManager daqManager_{params_.statusBar};
     PTZManager ptzManager_{params_.statusBar};
+    DataProcessor dataProcessor_;
 
     // ── 图表 Widget ──────────────────────────────────────────
     VTK3DBase *hom3DChart_ = nullptr;

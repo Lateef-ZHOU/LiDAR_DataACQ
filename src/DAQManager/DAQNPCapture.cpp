@@ -253,8 +253,11 @@ bool DAQNPCapture::restartReceive() {
 void DAQNPCapture::specReceivedSlot() {
     switch (receiveFlag_.load(std::memory_order_acquire)) {
         case ReceiveFlag::None: break;
-        case ReceiveFlag::OneShot: stopReceive();
+        case ReceiveFlag::OneShot: {
+            stopReceive();
+            emit receiveFinished();
             break;
+        }
         case ReceiveFlag::Always: {
             [[maybe_unused]] const bool restartOK = restartReceive();
             break;

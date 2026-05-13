@@ -100,6 +100,8 @@ set(INCLUDE_FILES
 
         # PLT
         ${CMAKE_SOURCE_DIR}/include/PLTManager/NoRollInteractorStyle.h
+        ${CMAKE_SOURCE_DIR}/include/PLTManager/PLTStaticToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/PLTManager/DataProcessor.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/QCP2DBase.h
 )
@@ -125,6 +127,8 @@ set(SRC_FILES
 
         # PLT
         ${CMAKE_SOURCE_DIR}/src/PLTManager/NoRollInteractorStyle.cpp
+        ${CMAKE_SOURCE_DIR}/src/PLTManager/PLTStaticToolkit.cpp
+        ${CMAKE_SOURCE_DIR}/src/PLTManager/DataProcessor.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/VTK3DBase.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/QCP2DBase.cpp
 

@@ -14,6 +14,8 @@
 #include <vtkWarpScalar.h>
 #include "NoRollInteractorStyle.h"
 
+enum class ColorMap : int;
+
 // ============================================================
 // VTK3DConfig
 // ============================================================
@@ -39,16 +41,23 @@ class VTK3DBase : public QVTKOpenGLNativeWidget {
 public slots:
     void updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec) const;
 
-    void setColRowRange(const int &colMin, const int &colMax, const int &rowMin, const int &rowMax) const;
+    void setColRange(const int &colMin, const int &colMax) const;
+    void setRowRange(const int &rowMin, const int &rowMax) const;
 
-    void setValRange(const double &valMin, const double &valMax) const;
+    void setValRange(qint64 valMin, qint64 valMax) const;
 
-    void setColorMap(vtkLookupTable *lut) const;
+    void setColorMap(const ColorMap &cmap) const;
 
 private:
     void Render() const;
 
     void ApplyThemeToVtk() const;
+
+    [[nodiscard]] bool isVOIInstalled() const;
+
+    void installVOI() const;
+
+    void removeVOI() const;
 
     VTK3DConfig cfg_;
 
