@@ -81,27 +81,33 @@ set(INCLUDE_FILES
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
-        ${CMAKE_SOURCE_DIR}/include/AppParamStore.h
+        ${CMAKE_SOURCE_DIR}/include/AppParamUIStore.h
         ${CMAKE_SOURCE_DIR}/include/AppWindow.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
         # DAQ
-        ${CMAKE_SOURCE_DIR}/include/DAQManager/DAQStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/DAQManager/DAQNPCapture.h
-        ${CMAKE_SOURCE_DIR}/include/DAQManager/DAQManager.h
-        ${CMAKE_SOURCE_DIR}/include/AppUIStore.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQStaticToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQConnection.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQPacketBuilder.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQPacketReceiver.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQManager.h
 
         # PTZ
-        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZSerialPort.h
-        ${CMAKE_SOURCE_DIR}/include/PTZManager/PTZManager.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZStaticToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZConnection.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZPacketBuilder.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZPacketReceiver.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZManager.h
 
         # RUN
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # PLT
         ${CMAKE_SOURCE_DIR}/include/PLTManager/NoRollInteractorStyle.h
         ${CMAKE_SOURCE_DIR}/include/PLTManager/PLTStaticToolkit.h
         ${CMAKE_SOURCE_DIR}/include/PLTManager/DataProcessor.h
+        ${CMAKE_SOURCE_DIR}/include/PLTManager/DataSaver.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/QCP2DBase.h
 )
@@ -114,21 +120,27 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
 
         # DAQ
-        ${CMAKE_SOURCE_DIR}/src/DAQManager/DAQStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQManager/DAQNPCapture.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQManager/DAQManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQStaticToolkit.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQConnection.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQPacketBuilder.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQPacketReceiver.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQManager.cpp
 
         # PTZ
-        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZSerialPort.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZManager/PTZManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZStaticToolkit.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZConnection.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZPacketBuilder.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZPacketReceiver.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZManager.cpp
 
         # RUN
+        ${CMAKE_SOURCE_DIR}/src/RUNManager/RunPlan.cpp
+        ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
 
         # PLT
-        ${CMAKE_SOURCE_DIR}/src/PLTManager/NoRollInteractorStyle.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTManager/PLTStaticToolkit.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTManager/DataProcessor.cpp
+        ${CMAKE_SOURCE_DIR}/src/PLTManager/DataSaver.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/VTK3DBase.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/QCP2DBase.cpp
 
@@ -137,11 +149,30 @@ set(SRC_FILES
         # Widgets
 )
 
+# ============================================================
+# 资源文件
+# ============================================================
+set(RES_FILES
+        ${CMAKE_SOURCE_DIR}/resources/LiDAR_DataACQ.rc
+)
+
 qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         ${INCLUDE_FILES}
         ${SRC_FILES}
-        ${REC_FILES}
+        ${RES_FILES}
 )
+
+# ── 生成启动脚本（自动收集 CMAKE_PREFIX_PATH 下所有 bin 目录）─
+set(DLL_PATHS "")
+foreach(prefix ${CMAKE_PREFIX_PATH})
+    string(REPLACE "/" "\\\\" win_prefix "${prefix}")
+    if(EXISTS "${prefix}/bin")
+        set(DLL_PATHS "${win_prefix}\\bin;${DLL_PATHS}")
+    endif()
+endforeach()
+
+set(RUN_SCRIPT_CONTENT "@echo off\r\nset \"PATH=${DLL_PATHS}%PATH%\"\r\nstart \"\" \"${CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE}/LiDAR_DataACQ.exe\"\r\n")
+file(WRITE "${CMAKE_BINARY_DIR}/run_LiDAR_DataACQ.cmd" "${RUN_SCRIPT_CONTENT}")
 
 find_package(OpenMP)
 if (OpenMP_CXX_FOUND)
@@ -166,8 +197,8 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/PTZTabWidget
         ${CMAKE_SOURCE_DIR}/include/RUNTabWidget
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget
-        ${CMAKE_SOURCE_DIR}/include/DAQManager
-        ${CMAKE_SOURCE_DIR}/include/PTZManager
+        ${CMAKE_SOURCE_DIR}/include/DAQ
+        ${CMAKE_SOURCE_DIR}/include/PTZ
         ${CMAKE_SOURCE_DIR}/include/RUNManager
         ${CMAKE_SOURCE_DIR}/include/PLTManager
 )

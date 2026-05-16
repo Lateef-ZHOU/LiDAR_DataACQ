@@ -1,4 +1,5 @@
 #include "QCP2DBase.h"
+#include "Params/RangeForLineEdit.h"
 #include <numeric>
 
 // ============================================================
@@ -165,16 +166,19 @@ void QCP2DPanel::applyTheme() {
 // QCP2DBase
 // ============================================================
 
-QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange, const QCP2DRange &cnrRange,
-                     QWidget *parent) : QWidget(parent) {
+QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange,
+                     const IntRangeForLineEdit &cnrRange, QWidget *parent) : QWidget(parent) {
     wsPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(30, 144, 255), true);
     cnrPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(255, 100, 50), false);
 
-    wsPanel_->setDataRange(wsRange.dataMin, wsRange.dataMax);
-    wsPanel_->setDistRange(0, 0);
-    cnrPanel_->setDataRange(cnrRange.dataMin, cnrRange.dataMax);
-    cnrPanel_->setDistRange(0, 0);
+    wsPanel_->setDataRange(wsRange.lower(), wsRange.upper());
+    wsPanel_->setDistRange(distRange.lower(), distRange.upper());
+    cnrPanel_->setDataRange(cnrRange.lower(), cnrRange.upper());
+    cnrPanel_->setDistRange(distRange.lower(), distRange.upper());
 
+    connect(&distRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setDistRange);
+    connect(&wsRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setWSRange);
+    connect(&cnrRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setCNRRange);
     connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
     connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
 

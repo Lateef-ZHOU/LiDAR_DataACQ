@@ -402,7 +402,10 @@ private:
         auto lut = vtkSmartPointer<vtkLookupTable>::New();
         lut->SetNumberOfTableValues(kN);
         lut->Build();
-        for (int j = 0; j < kN; ++j) { lut->SetTableValue(j, ctf->GetColor(static_cast<double>(j) / (kN - 1))); }
+        for (int j = 0; j < kN; ++j) {
+            const double *rgb = ctf->GetColor(static_cast<double>(j) / (kN - 1));
+            lut->SetTableValue(j, rgb[0], rgb[1], rgb[2], 1.0);
+        }
         return lut;
     }
 

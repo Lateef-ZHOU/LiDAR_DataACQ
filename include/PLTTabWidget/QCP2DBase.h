@@ -1,13 +1,7 @@
 #pragma once
 #include "qcustomplot.h"
 
-// ============================================================
-// QCP2DRange
-// ============================================================
-struct QCP2DRange {
-    int dataMin;
-    int dataMax;
-};
+class IntRangeForLineEdit;
 
 // ============================================================
 // QCP2DConfig
@@ -30,11 +24,8 @@ class QCP2DPanel : public QCustomPlot {
                         QWidget *parent = nullptr);
 
     void updateData(const std::shared_ptr<const QVector<double>> &data);
-
     void setDataRange(const int &dataMin, const int &dataMax);
-
     void setDistRange(const int &distMin, const int &distMax);
-
     void applyCrosshair(const int &row);
 
 signals:
@@ -42,14 +33,11 @@ signals:
 
 protected:
     void changeEvent(QEvent *event) override;
-
     void leaveEvent(QEvent *event) override;
 
 private:
     void setupCrosshair();
-
     void hideCrosshair();
-
     void applyTheme();
 
     int rowCount_;
@@ -65,10 +53,11 @@ private:
 // QCP2DBase — WS + CNR 双视图容器
 //
 // 内部左右排列两个 QCP2DPanel，crosshair 联动。
+// 构造时传入 IntRangeForLineEdit 引用，内部完成信号连接。
 // ============================================================
 class QCP2DBase : public QWidget {
     Q_OBJECT public:
-    explicit QCP2DBase(const QCP2DConfig &cfg, const QCP2DRange &wsRange, const QCP2DRange &cnrRange,
+    explicit QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange, const IntRangeForLineEdit &cnrRange,
                        QWidget *parent = nullptr);
 
 public slots:
@@ -79,7 +68,6 @@ public slots:
         wsPanel_->setDistRange(distMin, distMax);
         cnrPanel_->setDistRange(distMin, distMax);
     }
-
     void setWSRange(const int &dataMin, const int &dataMax) const { wsPanel_->setDataRange(dataMin, dataMax); }
     void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
 

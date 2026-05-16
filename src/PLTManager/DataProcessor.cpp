@@ -1,32 +1,44 @@
 #include "DataProcessor.h"
 #include "AppConfig.h"
-#include "DAQManager/DAQNPCapture.h"
+#include "DAQ/DAQPacketReceiver.h"
 #include "PLTStaticToolkit.h"
+#include "PLTTabWidget/QCP2DBase.h"
+#include "PLTTabWidget/VTK3DBase.h"
+#include "RUNManager/RunPlan.h"
 #ifdef _MSC_VER
 #define _USE_MATH_DEFINES
 #endif
 
-DataProcessor::DataProcessor(const DAQNPCapture &capture, QObject *parent) : QThread(parent),
-                                                                             capture_(capture) {
+DataProcessor::DataProcessor(const DAQPacketReceiver &receiver,
+                             VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                             QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                             QObject *parent) : QThread(parent), receiver_(receiver) {
     qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray> >();
     qRegisterMetaType<std::shared_ptr<const QVector<double>> >();
+    connect(this, &DataProcessor::homSpectrumUpdated, &hom3D, &VTK3DBase::updateSpectrum);
+    connect(this, &DataProcessor::cdlSpectrumUpdated, &cdl3D, &VTK3DBase::updateSpectrum);
+    connect(this, &DataProcessor::homWSUpdated, &hom2D, &QCP2DBase::updateWS);
+    connect(this, &DataProcessor::homCNRUpdated, &hom2D, &QCP2DBase::updateCNR);
+    connect(this, &DataProcessor::cdlWSUpdated, &cdl2D, &QCP2DBase::updateWS);
+    connect(this, &DataProcessor::cdlCNRUpdated, &cdl2D, &QCP2DBase::updateCNR);
     start();
 }
 
 DataProcessor::~DataProcessor() { stop(); }
 
+void DataProcessor::setCurrentPlan(std::shared_ptr<RunPlan> plan) { currentPlan_ = std::move(plan); }
+
 void DataProcessor::run() {
     const QObject ctx;
-    const auto conn = connect(&capture_, &DAQNPCapture::oneSPECReceived, &ctx, [this](
+    const auto conn = connect(&receiver_, &DAQPacketReceiver::oneSPECReceived, &ctx, [this](
                           const std::shared_ptr<const QByteArray> &frame, const bool & /*saveDataFlag*/,
                           const QString & /*sessionName*/, const QDateTime & /*sessionTime*/,
-                          const QDateTime & /*specTime*/, const double &longitude, const double &latitude) {
+                          const QDateTime &specTime, const double &longitude, const double &latitude) {
                                   using namespace AppConfig::DataProcessConfig;
                                   const auto homSpec = extractHOM(frame, homSpecElement, 0);
                                   const auto cdlSpec = extractCDL(frame, cdlSpecElement, homSpecElement);
                                   emit homSpectrumUpdated(homSpec);
                                   emit cdlSpectrumUpdated(cdlSpec);
-
 
                                   const auto [homWS, homCNR] = computeWindCNR(
                                       homSpec, homSpecDbin, homSpecFreq, homFreq2WsSlope, homFreq2WsIntercept);
@@ -38,8 +50,20 @@ void DataProcessor::run() {
                                   emit cdlWSUpdated(cdlWS);
                                   emit cdlCNRUpdated(cdlCNR);
 
-                                  Q_UNUSED(longitude)
-                                  Q_UNUSED(latitude)
+                                  if (currentPlan_ && !currentPlan_->isComplete()) {
+                                      auto &ax = currentPlan_->current();
+                                      ax.actualLongitude = longitude;
+                                      ax.actualLatitude = latitude;
+                                      ax.rawFrame = frame;
+                                      ax.homSpec = homSpec;
+                                      ax.cdlSpec = cdlSpec;
+                                      ax.homWS = homWS;
+                                      ax.homCNR = homCNR;
+                                      ax.cdlWS = cdlWS;
+                                      ax.cdlCNR = cdlCNR;
+                                      ax.dataTime = specTime;
+                                      emit axisDataReady(currentPlan_);
+                                  }
                               }, Qt::QueuedConnection);
     exec();
     disconnect(conn);

@@ -14,7 +14,15 @@
       "mcp__clion__search_in_files_by_text",
       "Bash(xargs wc *)",
       "Bash(cmake --build build --target LiDAR_DataACQ)",
-      "mcp__clion__execute_terminal_command"
+      "mcp__clion__execute_terminal_command",
+      "mcp__clion__find_files_by_glob",
+      "Bash(cmake --build . --target LiDAR_DataACQ)",
+      "mcp__clion__get_run_configurations",
+      "Read(//c/CPPLibrary/Qt/6.11.0/msvc2022_64/bin/**)",
+      "Read(//c/CPPLibrary/VisualizationToolkit/bin/**)",
+      "Read(//c/CPPLibrary/QCustomPlot/lib/**)",
+      "Read(//c/CPPLibrary/QCustomPlot/bin/**)",
+      "mcp__clion__execute_run_configuration"
     ]
   }
 }

@@ -12,9 +12,10 @@
 #include <vtkThreshold.h>
 #include <vtkUnsignedLongLongArray.h>
 #include <vtkWarpScalar.h>
-#include "NoRollInteractorStyle.h"
+#include "Params/ListForComboBox.h"
 
-enum class ColorMap : int;
+class IntRangeForLineEdit;
+class Int64RangeForLineEdit;
 
 // ============================================================
 // VTK3DConfig
@@ -30,49 +31,40 @@ struct VTK3DConfig {
 // ============================================================
 // VTK3DBase — 3D 功率谱渲染基类
 //
-// 持有完整 VTK 管线：ImageData → VOI / Threshold → Warp → Mapper → Actor
-// + CubeAxes + NoRollInteractor。
-// HOM / CDL 仅通过 VTK3DConfig 区分尺寸，无虚函数。
+// 持有完整 VTK 管线。构造时传入范围参数与颜色图引用，
+// 内部完成信号连接与初始颜色图设置。
 // ============================================================
 class VTK3DBase : public QVTKOpenGLNativeWidget {
     Q_OBJECT public:
-    explicit VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *parent = nullptr);
+    explicit VTK3DBase(const VTK3DConfig &cfg,
+                       IntRangeForLineEdit &row, IntRangeForLineEdit &col,
+                       Int64RangeForLineEdit &val, ColorMapListForComboBox &cmap,
+                       QWidget *parent = nullptr);
 
 public slots:
     void updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec) const;
-
     void setColRange(const int &colMin, const int &colMax) const;
     void setRowRange(const int &rowMin, const int &rowMax) const;
-
     void setValRange(qint64 valMin, qint64 valMax) const;
-
     void setColorMap(const ColorMap &cmap) const;
 
 private:
     void Render() const;
-
     void ApplyThemeToVtk() const;
-
     [[nodiscard]] bool isVOIInstalled() const;
-
     void installVOI() const;
-
     void removeVOI() const;
 
     VTK3DConfig cfg_;
 
-    // 通道相关
     vtkNew<vtkImageData> vtkImage;
     vtkNew<vtkExtractVOI> vtkVOI;
     vtkNew<vtkImageDataGeometryFilter> vtkImageGeomFilter;
     vtkNew<vtkGeometryFilter> vtkGeomFilter;
     vtkNew<vtkThreshold> vtkThreshold;
-
-    // 通道无关
     vtkNew<vtkWarpScalar> vtkSurfWarp;
     vtkNew<vtkPolyDataMapper> vtkSurfMapper;
     vtkNew<vtkActor> vtkSurfActor;
     vtkNew<vtkCubeAxesActor> vtkCubeAxes;
     vtkNew<vtkRenderer> vtkRender;
-    vtkNew<NoRollInteractorStyle> vtkNoRollStyle;
 };

@@ -22,3 +22,5 @@ private:
     bool result_ = false;
     QSemaphore semaphore_;
 };
+
+Q_DECLARE_METATYPE(SignalHandle *)

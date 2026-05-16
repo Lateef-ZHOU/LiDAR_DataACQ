@@ -1,11 +1,11 @@
 #pragma once
+#include <memory>
+#include <QList>
+#include <QVector>
 #include <QtGlobal>
 
 // ============================================================
 // PLTStaticToolkit — 静态算法工具集
-//
-// 提供高斯拟合相关算法（初始化参数估计、Levenberg-Marquardt 拟合），
-// 全部为静态方法，无状态，无依赖。
 // ============================================================
 class PLTStaticToolkit {
 public:
@@ -13,10 +13,10 @@ public:
     ~PLTStaticToolkit() = delete;
 
     struct GaussParams {
-        double A = 1.0;  // 振幅
-        double x0 = 0.0; // 中心 (索引)
-        double w = 1.0;  // 宽度 (σ)
-        double d = 0.0;  // 基线偏移
+        double A = 1.0;
+        double x0 = 0.0;
+        double w = 1.0;
+        double d = 0.0;
     };
 
     struct GaussFitResult {
@@ -26,11 +26,27 @@ public:
         bool converged = false;
     };
 
-    /// 从功率谱自动估计高斯初始参数
     static GaussParams EstimateInitialParams(const quint64 *y, int n);
-
-    /// 单高斯 + 常数 Levenberg-Marquardt 拟合
     static GaussFitResult GaussFitLM(const quint64 *y, int n,
                                      const GaussParams &init,
                                      int maxIter = 50, double tol = 1e-6);
+
+    // ── 风廓线反演 ──────────────────────────────────────────
+
+    struct WindProfileInput {
+        double longitude;  ///< 方位角 (°)
+        double latitude;   ///< 仰角 (°)
+        std::shared_ptr<const QVector<double>> ws;
+        std::shared_ptr<const QVector<double>> cnr;
+    };
+
+    struct WindProfileResult {
+        QVector<double> hSpeed;
+        QVector<double> hDir;
+        QVector<double> vSpeed;
+        QVector<double> high;
+    };
+
+    static std::shared_ptr<WindProfileResult> CalcWindProfile(const QList<WindProfileInput> &beams,
+                                                               double gateSpacingMeters);
 };

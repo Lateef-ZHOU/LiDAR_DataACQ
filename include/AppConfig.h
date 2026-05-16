@@ -6,7 +6,7 @@
 // AppConfig — 全局参数默认值（编译期常量）
 //
 // 本文件只存储原始默认值，不持有任何参数对象。
-// 参数对象（IntParamForLineEdit 等）由 AppParamStore 在运行期构建，
+// 参数对象（IntParamForLineEdit 等）由 AppParamUIStore 在运行期构建，
 // 构造时将此处的常量作为 defaultValue 传入。
 //
 //       速度单位待硬件确认；带"范围待确认"注释的常量需后续核对。

@@ -1,15 +1,23 @@
 #include "VTK3DBase.h"
-#include <vtkCamera.h>
+#include "Params/ParamForLineEdit.h"
+#include "Params/RangeForLineEdit.h"
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkLookupTable.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkTextProperty.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Params/ListForComboBox.h"
+#include "NoRollInteractorStyle.h"
 
-VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *parent) : QVTKOpenGLNativeWidget(parent),
-                                                                                     cfg_(cfg) {
+VTK3DBase::VTK3DBase(const VTK3DConfig &cfg,
+                       IntRangeForLineEdit &row, IntRangeForLineEdit &col,
+                       Int64RangeForLineEdit &val, ColorMapListForComboBox &cmap,
+                       QWidget *parent) : QVTKOpenGLNativeWidget(parent), cfg_(cfg) {
+    connect(&col, &IntRangeForLineEdit::rangeEdited, this, &VTK3DBase::setColRange);
+    connect(&row, &IntRangeForLineEdit::rangeEdited, this, &VTK3DBase::setRowRange);
+    connect(&val, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::setValRange);
+    connect(&cmap, &ColorMapListForComboBox::colorMapChanged, this, &VTK3DBase::setColorMap);
+
     // 初始化 vtkImageData（零填充）
     const auto initArr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     initArr->SetNumberOfComponents(1);
@@ -24,7 +32,6 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *paren
     vtkGeomFilter->SetInputConnection(vtkThreshold->GetOutputPort());
     vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort());
     vtkSurfMapper->SetInputConnection(vtkSurfWarp->GetOutputPort());
-    vtkSurfMapper->SetLookupTable(lut);
     vtkSurfActor->SetMapper(vtkSurfMapper);
     vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
     vtkCubeAxes->SetCamera(vtkRender->GetActiveCamera());
@@ -33,7 +40,7 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *paren
     renderWindow()->AddRenderer(vtkRender);
 
     // 交互器
-    renderWindow()->GetInteractor()->SetInteractorStyle(vtkNoRollStyle);
+    renderWindow()->GetInteractor()->SetInteractorStyle(new NoRollInteractorStyle);
 
     // 外观参数
     vtkThreshold->SetThresholdFunction(vtkThreshold::THRESHOLD_BETWEEN);
@@ -56,6 +63,7 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, vtkLookupTable *lut, QWidget *paren
     vtkCubeAxes->GetZAxesGridlinesProperty()->SetLineWidth(2);
 
     ApplyThemeToVtk();
+    setColorMap(cmap.value());
     Render();
 }
 

@@ -1,36 +1,71 @@
 #pragma once
+#include <QPointer>
 #include "AppConfig.h"
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include "Params/RangeForLineEdit.h"
+#include "PLTTabWidget/QCP2DBase.h"
+#include "PLTTabWidget/VTK3DBase.h"
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// AppParamStore — 全局参数对象聚合
+// AppParamUIStore — 全局参数与 UI 控件聚合
 //
-// 每个参数对象携带两个回调：
-//   callback       — 值变更通知（程序逻辑用，如联动更新其他参数）
-//   messageCallback — 状态栏消息（Param 内部用 label_->text() 格式化好消息后调此回调）
+// 参数对象（原 AppParamStore）：
+//   每个参数对象携带两个回调：
+//     callback       — 值变更通知（程序逻辑用，如联动更新其他参数）
+//     messageCallback — 状态栏消息
+//   messageCallback 统一绑定到 statusBar.showMessage()，
+//   callback 留空占位，后续按需填充。
 //
-// 此处将 messageCallback 统一绑定到 statusBar.showMessage()，
-// callback 留空占位，后续按需填充。
+// UI 控件（原 AppUIStore）：
+//   聚合所有按钮和图表 widget 指针，使用 QPointer 防悬空。
 // ============================================================
 
-class AppParamStore {
+class AppParamUIStore {
 public:
-    AppParamStore() = default;
+    AppParamUIStore() {
+        offsetFourH1.edit()->setEnabled(false);
+        offsetFourH2.edit()->setEnabled(false);
+        offsetFourH3.edit()->setEnabled(false);
+        offsetFourH4.edit()->setEnabled(false);
+        QObject::connect(&offsetFourOffset, &IntParamForLineEdit::valueEdited, &statusBar, [this] {
+            const int offset = offsetFourOffset.value() % 360;
+            manualFourH1.setValue(offset);
+            manualFourH2.setValue((offset + 90) % 360);
+            manualFourH3.setValue((offset + 180) % 360);
+            manualFourH4.setValue((offset + 270) % 360);
+        });
+    }
 
-    ~AppParamStore() = default;
+    ~AppParamUIStore() = default;
 
-    AppParamStore(const AppParamStore &) = delete;
+    AppParamUIStore(const AppParamUIStore &) = delete;
+    AppParamUIStore &operator=(const AppParamUIStore &) = delete;
+    AppParamUIStore(AppParamUIStore &&) = delete;
+    AppParamUIStore &operator=(AppParamUIStore &&) = delete;
 
-    AppParamStore &operator=(const AppParamStore &) = delete;
+    static QToolButton *makeBtn(const QString &text, QWidget *parent = nullptr) {
+        auto *btn = new QToolButton(parent);
+        btn->setContentsMargins(0, 0, 0, 0);
+        btn->setText(text);
+        btn->setAutoRaise(true);
+        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        auto f = btn->font();
+        f.setPointSize(24);
+        f.setBold(true);
+        btn->setFont(f);
+        btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
+        btn->setMinimumSize(56, 56);
+        btn->setIconSize(QSize(0, 0));
+        return btn;
+    }
 
-    AppParamStore(AppParamStore &&) = delete;
-
-    AppParamStore &operator=(AppParamStore &&) = delete;
+    // ════════════════════════════════════════════════════════════
+    // 参数对象
+    // ════════════════════════════════════════════════════════════
 
     // ── DAQ 网络 ──────────────────────────────────────────────
     NetworkInterfaceListForComboBox networkInterface{
@@ -228,10 +263,12 @@ public:
     };
     IntRangeForLineEdit plt2DHOMWS{
         "风速范围", AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax,
+        AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     IntRangeForLineEdit plt2DHOMCNR{
         "CNR 范围", AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax,
+        AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
@@ -242,10 +279,80 @@ public:
     };
     IntRangeForLineEdit plt2DCDLWS{
         "风速范围", AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax,
+        AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     IntRangeForLineEdit plt2DCDLCNR{
         "CNR 范围", AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax,
+        AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
+
+    // ════════════════════════════════════════════════════════════
+    // UI 控件
+    // ════════════════════════════════════════════════════════════
+
+    // ── DAQ 网络 ──────────────────────────────────────────────
+    QPointer<QPushButton> btnDAQConnect_ = new QPushButton("连接设备");
+    QPointer<QPushButton> btnDAQDisconnect_ = new QPushButton("断开连接");
+
+    // ── DAQ 采集参数 ──────────────────────────────────────────
+    QPointer<QPushButton> btnDAQSendParams_ = new QPushButton("发送参数");
+
+    // ── DAQ 采集测试 ──────────────────────────────────────────
+    QPointer<QPushButton> btnDAQTestStart_ = new QPushButton("开始采集");
+    QPointer<QPushButton> btnDAQTestStop_ = new QPushButton("停止采集");
+
+    // ── PTZ 串口 ──────────────────────────────────────────────
+    QPointer<QPushButton> btnPTZConnect_ = new QPushButton("连接串口");
+    QPointer<QPushButton> btnPTZDisconnect_ = new QPushButton("断开串口");
+
+    // ── PTZ 电机参数 ──────────────────────────────────────────
+    QPointer<QPushButton> btnPTZSetPreset_ = new QPushButton("设置预置位");
+    QPointer<QPushButton> btnPTZRecallPreset_ = new QPushButton("取消预置位");
+    QPointer<QPushButton> btnPTZSelfCheckOn_ = new QPushButton("开启自检");
+    QPointer<QPushButton> btnPTZSelfCheckOff_ = new QPushButton("关闭自检");
+    QPointer<QPushButton> btnPTZAngleRealtime_ = new QPushButton("角度实时回传");
+    QPointer<QPushButton> btnPTZAngleQuery_ = new QPushButton("角度手动查询");
+    QPointer<QPushButton> btnPTZQueryH_ = new QPushButton("查询水平角度");
+    QPointer<QPushButton> btnPTZQueryV_ = new QPushButton("查询垂直角度");
+
+    // ── PTZ 云台测试（九宫格 + 角度测试）────────────────────
+    QPointer<QToolButton> btnPTZLeftUp_ = makeBtn(QStringLiteral("↖"));
+    QPointer<QToolButton> btnPTZUp_ = makeBtn(QStringLiteral("↑"));
+    QPointer<QToolButton> btnPTZRightUp_ = makeBtn(QStringLiteral("↗"));
+    QPointer<QToolButton> btnPTZLeft_ = makeBtn(QStringLiteral("←"));
+    QPointer<QToolButton> btnPTZStop_ = makeBtn(QStringLiteral("■"));
+    QPointer<QToolButton> btnPTZRight_ = makeBtn(QStringLiteral("→"));
+    QPointer<QToolButton> btnPTZLeftDown_ = makeBtn(QStringLiteral("↙"));
+    QPointer<QToolButton> btnPTZDown_ = makeBtn(QStringLiteral("↓"));
+    QPointer<QToolButton> btnPTZRightDown_ = makeBtn(QStringLiteral("↘"));
+    QPointer<QPushButton> btnPTZTestStart_ = new QPushButton("开始测试");
+    QPointer<QPushButton> btnPTZTestStop_ = new QPushButton("立即停止");
+
+    // ── RUN 定轴采集 ──────────────────────────────────────────
+    QPointer<QPushButton> btnRUNFixedStart_ = new QPushButton("开始采集");
+    QPointer<QPushButton> btnRUNFixedStop_ = new QPushButton("停止采集");
+
+    // ── RUN 偏移四轴采集 ──────────────────────────────────────
+    QPointer<QPushButton> btnRUNOffsetStart_ = new QPushButton("开始采集");
+    QPointer<QPushButton> btnRUNOffsetStop_ = new QPushButton("停止采集");
+
+    // ── RUN 手动四轴采集 ──────────────────────────────────────
+    QPointer<QPushButton> btnRUNManualStart_ = new QPushButton("开始采集");
+    QPointer<QPushButton> btnRUNManualStop_ = new QPushButton("停止采集");
+
+    // ── 图表 Widget ──────────────────────────────────────────
+    QPointer<VTK3DBase> hom3DChart_ = new VTK3DBase(
+        {AppConfig::DataProcessConfig::homSpecFreq, AppConfig::DataProcessConfig::homSpecDbin},
+        plt3DHOMRow, plt3DHOMCol, plt3DHOMVal, plt3DHOMColorMap);
+    QPointer<VTK3DBase> cdl3DChart_ = new VTK3DBase(
+        {AppConfig::DataProcessConfig::cdlSpecFreq, AppConfig::DataProcessConfig::cdlSpecDbin},
+        plt3DCDLRow, plt3DCDLCol, plt3DCDLVal, plt3DCDLColorMap);
+    QPointer<QCP2DBase> hom2DChart_ = new QCP2DBase(
+        {AppConfig::DataProcessConfig::homSpecDbin, AppConfig::DataProcessConfig::homDBinDist},
+        plt2DHOMDist, plt2DHOMWS, plt2DHOMCNR);
+    QPointer<QCP2DBase> cdl2DChart_ = new QCP2DBase(
+        {AppConfig::DataProcessConfig::cdlSpecDbin, AppConfig::DataProcessConfig::cdlDBinDist},
+        plt2DCDLDist, plt2DCDLWS, plt2DCDLCNR);
 };
