@@ -22,7 +22,10 @@
       "Read(//c/CPPLibrary/VisualizationToolkit/bin/**)",
       "Read(//c/CPPLibrary/QCustomPlot/lib/**)",
       "Read(//c/CPPLibrary/QCustomPlot/bin/**)",
-      "mcp__clion__execute_run_configuration"
+      "mcp__clion__execute_run_configuration",
+      "Bash(head -160 \"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/src/DAQ/DAQStaticToolkit.cpp\")",
+      "Bash(cat)",
+      "Bash(mv /tmp/dsqtmp.cpp \"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/src/DAQ/DAQStaticToolkit.cpp\")"
     ]
   }
 }

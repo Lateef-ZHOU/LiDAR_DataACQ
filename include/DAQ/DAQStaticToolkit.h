@@ -28,6 +28,11 @@ public:
     [[nodiscard]] static bool sendARPReply(pcap_t *, const QByteArray &srcMAC, const quint32 &srcIP, const QByteArray &dstMAC,
                              const quint32 &dstIP);
 
+    // ── 协议包构造（静态，返回 QByteArray）───────────────────────
+    [[nodiscard]] static QByteArray buildParamsGain(quint16 gain);
+    [[nodiscard]] static QByteArray buildParamsMaxValue(quint16 maxValue);
+    [[nodiscard]] static QByteArray buildParamsDuration(quint16 durationSec);
+
 private:
     // 构建完整的 Ethernet II / IPv4 / UDP 帧（含 IP 与 UDP 校验和）
     [[nodiscard]] static QByteArray BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,

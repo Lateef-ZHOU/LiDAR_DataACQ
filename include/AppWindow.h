@@ -1,15 +1,11 @@
 #pragma once
 #include "AppParamUIStore.h"
-#include "DAQ/DAQConnection.h"
+#include "DAQ/DAQDevice.h"
 #include "DAQ/DAQManager.h"
-#include "DAQ/DAQPacketBuilder.h"
-#include "DAQ/DAQPacketReceiver.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
-#include "PTZ/PTZConnection.h"
+#include "PTZ/PTZDevice.h"
 #include "PTZ/PTZManager.h"
-#include "PTZ/PTZPacketBuilder.h"
-#include "PTZ/PTZPacketReceiver.h"
 #include "RUNManager/RUNManager.h"
 
 // ============================================================
@@ -66,17 +62,13 @@ private:
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
     // ── DAQ 子对象 ────────────────────────────────────────────
-    DAQConnection daqConnection_{store_.statusBar, this};
-    DAQPacketBuilder daqBuilder_{daqConnection_};
-    DAQPacketReceiver daqReceiver_{daqConnection_};
-    DAQManager daqManager_{daqConnection_, daqReceiver_, store_.statusBar};
+    DAQDevice daqDevice_{store_.statusBar, this};
+    DAQManager daqManager_{daqDevice_, store_.statusBar};
     // ── PTZ 子对象 ────────────────────────────────────────────
-    PTZConnection ptzConnection_{store_.statusBar, this};
-    PTZPacketBuilder ptzBuilder_{ptzConnection_};
-    PTZPacketReceiver ptzReceiver_{ptzConnection_};
-    PTZManager ptzManager_{ptzConnection_, ptzBuilder_, ptzReceiver_, store_.statusBar};
+    PTZDevice ptzDevice_{store_.statusBar, this};
+    PTZManager ptzManager_{ptzDevice_, store_.statusBar};
     // ── 数据处理 ──────────────────────────────────────────────
-    DataProcessor dataProcessor_{daqReceiver_,
+    DataProcessor dataProcessor_{daqDevice_,
                                  *store_.hom3DChart_, *store_.cdl3DChart_,
                                  *store_.hom2DChart_, *store_.cdl2DChart_};
     // ── 采集运行 ──────────────────────────────────────────────

@@ -7,14 +7,16 @@ class DataProcessor;
 class RUNManager;
 
 // ============================================================
-// DataSaver — 数据存储
+// DataSaver — 异步数据存储
 //
-// 连接 DataProcessor::axisDataReady 和 RUNManager::windProfileReady，
-// 从 RunPlan 中读取所有数据写入磁盘。
+// watch(plan) 连接 DataProcessor::axisDataReady 信号，
+// 收到 shared_ptr<RunPlan> snapshot 后异步写盘。
 // ============================================================
 class DataSaver : public QObject {
     Q_OBJECT public:
     explicit DataSaver(DataProcessor &processor, RUNManager &runManager, QObject *parent = nullptr);
+
+    void watch(std::shared_ptr<RunPlan> plan);
 
 private slots:
     void onAxisDataReady(std::shared_ptr<RunPlan> plan);

@@ -6,6 +6,8 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
+#include "DAQ/DAQStaticToolkit.h"
+#include "PTZ/PTZStaticToolkit.h"
 #include "Params/ListForComboBox.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
@@ -119,6 +121,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     connectRUNFixedAxis();
     connectRUNOffsetFourAxis();
     connectRUNManualFourAxis();
+    runManager_.setDataSaver(&dataSaver_);
 
 }
 
@@ -172,23 +175,23 @@ QWidget *AppWindow::buildDAQTestTab() const {
 // ============================================================
 void AppWindow::connectDAQNetworkCommands() {
     connect(store_.btnDAQConnect_, &QPushButton::clicked, this, [this] {
-        return daqConnection_.connectToDevice(store_.networkInterface.value(), store_.hostIPv4.value(),
+        return daqDevice_.connectToDevice(store_.networkInterface.value(), store_.hostIPv4.value(),
                                                           static_cast<quint16>(store_.hostPort.value()),
                                                           store_.deviceIPv4.value(),
                                                           static_cast<quint16>(store_.devicePort.value()));
     });
-    connect(store_.btnDAQDisconnect_, &QPushButton::clicked, this, [this] { daqConnection_.disconnectFromDevice(); });
+    connect(store_.btnDAQDisconnect_, &QPushButton::clicked, this, [this] { daqDevice_.disconnectFromDevice(); });
 }
 
 // ============================================================
 // connectDAQParamsCommands — DAQ 采集参数下发
 // ============================================================
 void AppWindow::connectDAQParamsCommands() {
-    connect(store_.btnDAQSendParams_, &QPushButton::clicked, this, [this] { const auto &cap = daqBuilder_;
-                return cap.sendParamsGain(static_cast<quint16>(store_.gain.value())) &&
-                       cap.sendParamsMaxValue(static_cast<quint16>(store_.maxValue.value())) &&
-                       cap.sendParamsDuration(static_cast<quint16>(store_.acqDuration.value()));
-            });
+    connect(store_.btnDAQSendParams_, &QPushButton::clicked, this, [this] {
+        return daqDevice_.rawSend(DAQStaticToolkit::buildParamsGain(static_cast<quint16>(store_.gain.value())))
+            && daqDevice_.rawSend(DAQStaticToolkit::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value())))
+            && daqDevice_.rawSend(DAQStaticToolkit::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value())));
+    });
 }
 
 // ============================================================
@@ -196,12 +199,10 @@ void AppWindow::connectDAQParamsCommands() {
 // ============================================================
 void AppWindow::connectDAQTestCommands() {
     connect(store_.btnDAQTestStart_, &QPushButton::clicked, this, [this] {
-        auto plan = RunPlan::makeDAQTest(store_.daqTestSave.value(), store_.testDuration.value(),
-                                         ptzReceiver_.getLongitude(), ptzReceiver_.getLatitude());
-        dataProcessor_.setCurrentPlan(plan);
-        daqManager_.start(plan);
+        daqManager_.startTest(store_.daqTestSave.value(), store_.testDuration.value(),
+                              ptzDevice_.getLongitude(), ptzDevice_.getLatitude());
     });
-    connect(store_.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stop);
+    connect(store_.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stopTest);
 }
 
 // ============================================================
@@ -297,12 +298,12 @@ QWidget *AppWindow::buildPTZTestTab() const {
 // ============================================================
 void AppWindow::connectPTZSerialCommands() {
     connect(store_.btnPTZConnect_, &QPushButton::clicked, this, [this] {
-        return ptzConnection_.connectToDevice(store_.serialPort.value(), store_.baudRate.value(),
+        return ptzDevice_.connectToDevice(store_.serialPort.value(), store_.baudRate.value(),
                                                           store_.dataBits.value(), store_.stopBits.value(),
                                                           store_.parity.value());
     });
     connect(store_.btnPTZDisconnect_, &QPushButton::clicked, this,
-            [this] { ptzConnection_.disconnectFromDevice(); });
+            [this] { ptzDevice_.disconnectFromDevice(); });
 }
 
 // ============================================================
@@ -310,80 +311,58 @@ void AppWindow::connectPTZSerialCommands() {
 // ============================================================
 void AppWindow::connectPTZParamCommands() {
     connect(store_.btnPTZSetPreset_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(static_cast<quint8>(store_.preset.value()), true);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(static_cast<quint8>(store_.preset.value()), true));
     });
     connect(store_.btnPTZRecallPreset_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(static_cast<quint8>(store_.preset.value()), false);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(static_cast<quint8>(store_.preset.value()), false));
     });
     connect(store_.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(0xd3, true);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(0xd3, true));
     });
     connect(store_.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(0xd3, false);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(0xd3, false));
     });
     connect(store_.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(0xc8, true);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(0xc8, true));
     });
     connect(store_.btnPTZAngleQuery_, &QPushButton::clicked, this, [this] {
-        return ptzBuilder_.sendPresetting(0xc8, false);
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(0xc8, false));
     });
     connect(store_.btnPTZQueryH_, &QPushButton::clicked, this,
-            [this] { return ptzBuilder_.queryLongitude(); });
+            [this] { return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLongitude()); });
     connect(store_.btnPTZQueryV_, &QPushButton::clicked, this,
-            [this] { return ptzBuilder_.queryLatitude(); });
+            [this] { return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLatitude()); });
 }
 
 // ============================================================
 // connectPTZTestCommands — 方向测试 + 角度测试 + 停止
 // ============================================================
 void AppWindow::connectPTZTestCommands() {
-    connect(store_.btnPTZLeftUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::LeftUp, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZLeftUp_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::Up, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZUp_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZRightUp_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::RightUp, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZRightUp_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZLeft_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::Left, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZLeft_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZRight_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::Right, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZRight_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZLeftDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::LeftDown, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZLeftDown_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::Down, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZDown_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
-    connect(store_.btnPTZRightDown_, &QToolButton::pressed, this, [this] {
-        return ptzManager_.startDirec(PTZPacketBuilder::Direction::RightDown, store_.ptzHSpeed.value(),
-                                          store_.ptzVSpeed.value());
-    });
-    connect(store_.btnPTZRightDown_, &QToolButton::released, &ptzManager_, &PTZManager::stop);
+    // 方向测试（九宫格）
+    auto connectDirec = [this](QToolButton *btn, PTZStaticToolkit::Direction dir) {
+        connect(btn, &QToolButton::pressed, this, [this, dir] {
+            ptzManager_.startDirecTest(dir, store_.ptzHSpeed.value(), store_.ptzVSpeed.value());
+        });
+    };
+    connectDirec(store_.btnPTZLeftUp_,    PTZStaticToolkit::Direction::LeftUp);
+    connectDirec(store_.btnPTZUp_,        PTZStaticToolkit::Direction::Up);
+    connectDirec(store_.btnPTZRightUp_,   PTZStaticToolkit::Direction::RightUp);
+    connectDirec(store_.btnPTZLeft_,      PTZStaticToolkit::Direction::Left);
+    connectDirec(store_.btnPTZRight_,     PTZStaticToolkit::Direction::Right);
+    connectDirec(store_.btnPTZLeftDown_,  PTZStaticToolkit::Direction::LeftDown);
+    connectDirec(store_.btnPTZDown_,      PTZStaticToolkit::Direction::Down);
+    connectDirec(store_.btnPTZRightDown_, PTZStaticToolkit::Direction::RightDown);
 
+    // 角度测试
     connect(store_.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
-        ptzManager_.startAngle(RunPlan::makePTZAngleTest(store_.ptzHAngle.value(), store_.ptzVAngle.value()));
+        ptzManager_.startAngleTest(store_.ptzHAngle.value(), store_.ptzVAngle.value());
     });
-    connect(store_.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stop);
+    connect(store_.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stopTest);
 
-    connect(store_.btnPTZStop_, &QToolButton::clicked, &ptzManager_, &PTZManager::stop);
+    // 停止
+    connect(store_.btnPTZStop_, &QToolButton::clicked, this, [this] {
+        ptzManager_.forceStop();
+    });
 }
 
 // ============================================================

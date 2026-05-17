@@ -159,19 +159,33 @@ quint16 DAQStaticToolkit::CalcIPChecksum(const unsigned char *data, const int le
     return static_cast<quint16>(~sum);
 }
 
-quint16 DAQStaticToolkit::CalcUDPChecksum(const unsigned char *ipHeader, const unsigned char *udpPacket,
-                                          const int udpLength) {
-    quint32 sum = 0;
-    // 伪头部：源 IP + 目的 IP + 协议 + UDP 长度
-    for (int i = 12; i < 16; i += 2) sum += static_cast<quint16>(ipHeader[i]) << 8 | ipHeader[i + 1];
-    for (int i = 16; i < 20; i += 2) sum += static_cast<quint16>(ipHeader[i]) << 8 | ipHeader[i + 1];
-    sum += 17; // UDP protocol number
-    sum += static_cast<quint16>(udpLength);
-    // UDP 头 + Payload
-    for (int i = 0; i < udpLength; i += 2) {
-        if (i + 1 < udpLength) sum += static_cast<quint16>(udpPacket[i]) << 8 | udpPacket[i + 1];
-        else sum += static_cast<quint16>(udpPacket[i]) << 8;
-    }
-    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
-    return static_cast<quint16>(~sum);
+// ── 协议包构造 ──────────────────────────────────────────────
+QByteArray DAQStaticToolkit::buildParamsGain(const quint16 gain) {
+    QByteArray p;
+    p.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
+    p.append(static_cast<char>(0x02));
+    p.append(static_cast<char>(gain >> 8 & 0xFF));
+    p.append(static_cast<char>(gain & 0xFF));
+    return p;
+}
+
+QByteArray DAQStaticToolkit::buildParamsMaxValue(const quint16 maxValue) {
+    QByteArray p;
+    p.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
+    p.append(static_cast<char>(0x03));
+    p.append(static_cast<char>(maxValue >> 8 & 0xFF));
+    p.append(static_cast<char>(maxValue & 0xFF));
+    return p;
+}
+
+QByteArray DAQStaticToolkit::buildParamsDuration(const quint16 durationSec) {
+    QByteArray p;
+    p.append(static_cast<char>(0xAA));
+    // ReSharper disable once CppRedundantCastExpression
+    p.append(static_cast<char>(0x04));
+    p.append(static_cast<char>(durationSec >> 8 & 0xFF));
+    p.append(static_cast<char>(durationSec & 0xFF));
+    return p;
 }

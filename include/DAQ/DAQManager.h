@@ -1,43 +1,36 @@
 #pragma once
 #include <memory>
+#include <QObject>
 #include "AppStatusBar.h"
 
 struct RunPlan;
-class DAQConnection;
-class DAQPacketReceiver;
+class DAQDevice;
 
 // ============================================================
 // DAQManager — DAQ 采集流程编排
 //
-// 通过引用接收 DAQConnection + DAQPacketReceiver，
-// 统一 start(plan) 处理测试与正式采集。
+// 持有 DAQDevice&，通过令牌 tryLock/release 互斥。
+// RunPlan 纯参数，贯穿 start → receive → oneSPECReceived。
 // ============================================================
 class DAQManager : public QObject {
     Q_OBJECT public:
-    explicit DAQManager(DAQConnection &connection, DAQPacketReceiver &receiver,
-                        const AppStatusBar &appStatus, QObject *parent = nullptr);
+    enum class Token { Idle, DAQTest, Run };
+
+    explicit DAQManager(DAQDevice &device, const AppStatusBar &appStatus, QObject *parent = nullptr);
     ~DAQManager() override;
 
-    [[nodiscard]] bool startTRY() const;
-    bool start(std::shared_ptr<RunPlan> plan);
-    bool stop();
+    [[nodiscard]] bool tryLock(Token token);
+    void release(Token token);
+    bool start(Token token, const std::shared_ptr<RunPlan> &plan) const;
+    void forceStop();
+    [[nodiscard]] bool isLocked() const { return token_ != Token::Idle; }
 
-signals:
-    void currentTestFinished();
-    void currentRunFinished();
-    void testAutoStop();
-    void runAutoStop();
-
-private slots:
-    void onReceiveFinished();
+    // ── 测试便捷方法 ────────────────────────────────────────
+    bool startTest(bool saveData, int durationSec, double longitude, double latitude);
+    void stopTest();
 
 private:
-    void allStop();
-
-    enum class RunType { Stopped, Testing, Running };
-
-    DAQConnection &connection_;
-    DAQPacketReceiver &receiver_;
+    DAQDevice &device_;
     const AppStatusBar &appStatus_;
-    RunType runType_ = RunType::Stopped;
+    Token token_ = Token::Idle;
 };

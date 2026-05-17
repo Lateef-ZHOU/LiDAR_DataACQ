@@ -87,16 +87,12 @@ set(INCLUDE_FILES
 
         # DAQ
         ${CMAKE_SOURCE_DIR}/include/DAQ/DAQStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQConnection.h
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQPacketBuilder.h
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQPacketReceiver.h
+        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQDevice.h
         ${CMAKE_SOURCE_DIR}/include/DAQ/DAQManager.h
 
         # PTZ
         ${CMAKE_SOURCE_DIR}/include/PTZ/PTZStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZConnection.h
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZPacketBuilder.h
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZPacketReceiver.h
+        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZDevice.h
         ${CMAKE_SOURCE_DIR}/include/PTZ/PTZManager.h
 
         # RUN
@@ -121,16 +117,12 @@ set(SRC_FILES
 
         # DAQ
         ${CMAKE_SOURCE_DIR}/src/DAQ/DAQStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQConnection.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQPacketBuilder.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQPacketReceiver.cpp
+        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQDevice.cpp
         ${CMAKE_SOURCE_DIR}/src/DAQ/DAQManager.cpp
 
         # PTZ
         ${CMAKE_SOURCE_DIR}/src/PTZ/PTZStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZConnection.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZPacketBuilder.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZPacketReceiver.cpp
+        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZDevice.cpp
         ${CMAKE_SOURCE_DIR}/src/PTZ/PTZManager.cpp
 
         # RUN

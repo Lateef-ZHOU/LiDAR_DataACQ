@@ -1,14 +1,14 @@
 #pragma once
+#include <memory>
 #include <QDateTime>
 #include <QString>
 #include <QThread>
 #include <QVector>
-#include <memory>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
 struct RunPlan;
-class DAQPacketReceiver;
+class DAQDevice;
 class VTK3DBase;
 class QCP2DBase;
 
@@ -19,20 +19,19 @@ Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)
 // DataProcessor — 频谱数据处理（QThread 子类）
 //
 // 构造时接收图表引用，内部完成信号连接。
-// 通过 setCurrentPlan 接收正在运行的 RunPlan，每帧处理后
-// 填入数据并发出 axisDataReady。
+// 每帧处理后填充 RunPlan 并发出 axisDataReady。
 // ============================================================
 class DataProcessor : public QThread {
     Q_OBJECT public:
-    explicit DataProcessor(const DAQPacketReceiver &receiver,
+    explicit DataProcessor(const DAQDevice &device,
                            VTK3DBase &hom3D, VTK3DBase &cdl3D,
                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
                            QObject *parent = nullptr);
     ~DataProcessor() override;
 
-    void setCurrentPlan(std::shared_ptr<RunPlan> plan);
-
 signals:
+    void axisDataReady(std::shared_ptr<RunPlan> plan);
+
     void homSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
     void cdlSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
 
@@ -40,8 +39,6 @@ signals:
     void homCNRUpdated(const std::shared_ptr<const QVector<double>> &cnr);
     void cdlWSUpdated(const std::shared_ptr<const QVector<double>> &ws);
     void cdlCNRUpdated(const std::shared_ptr<const QVector<double>> &cnr);
-
-    void axisDataReady(std::shared_ptr<RunPlan> plan);
 
 protected:
     void run() override;
@@ -60,6 +57,5 @@ private:
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const int &rows,
                                   const int &cols, const double &slope, const double &intercept);
 
-    const DAQPacketReceiver &receiver_;
-    std::shared_ptr<RunPlan> currentPlan_;
+    const DAQDevice &device_;
 };

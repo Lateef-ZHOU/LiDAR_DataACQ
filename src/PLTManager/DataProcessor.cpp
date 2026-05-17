@@ -1,6 +1,6 @@
 #include "DataProcessor.h"
 #include "AppConfig.h"
-#include "DAQ/DAQPacketReceiver.h"
+#include "DAQ/DAQDevice.h"
 #include "PLTStaticToolkit.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
@@ -9,10 +9,9 @@
 #define _USE_MATH_DEFINES
 #endif
 
-DataProcessor::DataProcessor(const DAQPacketReceiver &receiver,
-                             VTK3DBase &hom3D, VTK3DBase &cdl3D,
-                             QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                             QObject *parent) : QThread(parent), receiver_(receiver) {
+DataProcessor::DataProcessor(const DAQDevice &device, VTK3DBase &hom3D, VTK3DBase &cdl3D, QCP2DBase &hom2D,
+                             QCP2DBase &cdl2D, QObject *parent) : QThread(parent),
+                                                                  device_(device) {
     qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray> >();
     qRegisterMetaType<std::shared_ptr<const QVector<double>> >();
     connect(this, &DataProcessor::homSpectrumUpdated, &hom3D, &VTK3DBase::updateSpectrum);
@@ -26,15 +25,12 @@ DataProcessor::DataProcessor(const DAQPacketReceiver &receiver,
 
 DataProcessor::~DataProcessor() { stop(); }
 
-void DataProcessor::setCurrentPlan(std::shared_ptr<RunPlan> plan) { currentPlan_ = std::move(plan); }
-
 void DataProcessor::run() {
     const QObject ctx;
-    const auto conn = connect(&receiver_, &DAQPacketReceiver::oneSPECReceived, &ctx, [this](
-                          const std::shared_ptr<const QByteArray> &frame, const bool & /*saveDataFlag*/,
-                          const QString & /*sessionName*/, const QDateTime & /*sessionTime*/,
-                          const QDateTime &specTime, const double &longitude, const double &latitude) {
+    const auto conn = connect(&device_, &DAQDevice::oneSPECReceived, &ctx,
+                              [this](const std::shared_ptr<RunPlan> &plan) {
                                   using namespace AppConfig::DataProcessConfig;
+                                  const auto &frame = plan->current().daq.rawFrame;
                                   const auto homSpec = extractHOM(frame, homSpecElement, 0);
                                   const auto cdlSpec = extractCDL(frame, cdlSpecElement, homSpecElement);
                                   emit homSpectrumUpdated(homSpec);
@@ -50,19 +46,17 @@ void DataProcessor::run() {
                                   emit cdlWSUpdated(cdlWS);
                                   emit cdlCNRUpdated(cdlCNR);
 
-                                  if (currentPlan_ && !currentPlan_->isComplete()) {
-                                      auto &ax = currentPlan_->current();
-                                      ax.actualLongitude = longitude;
-                                      ax.actualLatitude = latitude;
-                                      ax.rawFrame = frame;
-                                      ax.homSpec = homSpec;
-                                      ax.cdlSpec = cdlSpec;
-                                      ax.homWS = homWS;
-                                      ax.homCNR = homCNR;
-                                      ax.cdlWS = cdlWS;
-                                      ax.cdlCNR = cdlCNR;
-                                      ax.dataTime = specTime;
-                                      emit axisDataReady(currentPlan_);
+                                  if (plan && !plan->isComplete()) {
+                                      auto &ax = plan->current();
+                                      ax.ptz.actualLongitude = ax.ptz.presetLongitude;
+                                      ax.ptz.actualLatitude = ax.ptz.presetLatitude;
+                                      ax.daq.homSpec = homSpec;
+                                      ax.daq.cdlSpec = cdlSpec;
+                                      ax.daq.homWS = homWS;
+                                      ax.daq.homCNR = homCNR;
+                                      ax.daq.cdlWS = cdlWS;
+                                      ax.daq.cdlCNR = cdlCNR;
+                                      emit axisDataReady(plan);
                                   }
                               }, Qt::QueuedConnection);
     exec();

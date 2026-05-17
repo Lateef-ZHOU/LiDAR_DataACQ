@@ -1,64 +1,41 @@
 #include "DAQManager.h"
-#include "DAQConnection.h"
-#include "DAQPacketReceiver.h"
+#include "DAQDevice.h"
 #include "RUNManager/RunPlan.h"
 
-DAQManager::DAQManager(DAQConnection &connection, DAQPacketReceiver &receiver,
-                       const AppStatusBar &appStatus, QObject *parent)
-    : QObject(parent), connection_(connection), receiver_(receiver), appStatus_(appStatus) {
-    connect(&connection_, &DAQConnection::connectionLost, this, &DAQManager::allStop);
-    connect(this, &DAQManager::testAutoStop, this, &DAQManager::stop);
-    connect(&receiver_, &DAQPacketReceiver::receiveFinished, this, &DAQManager::onReceiveFinished);
-    connect(&receiver_, &DAQPacketReceiver::specFrameReceived, &appStatus_, &AppStatusBar::setDAQReceiveStatus);
+DAQManager::DAQManager(DAQDevice &device, const AppStatusBar &appStatus, QObject *parent)
+    : QObject(parent), device_(device), appStatus_(appStatus) {
+    connect(&device_, &DAQDevice::connectionLost, this, &DAQManager::forceStop);
 }
 
 DAQManager::~DAQManager() = default;
 
-void DAQManager::allStop() {
-    switch (runType_) {
-        case RunType::Stopped: return;
-        case RunType::Testing: emit testAutoStop(); break;
-        case RunType::Running: emit runAutoStop(); break;
-    }
-    runType_ = RunType::Stopped;
+bool DAQManager::tryLock(const Token token) {
+    if (token_ != Token::Idle && token_ != token) { appStatus_.showMessage("DAQ 设备被占用"); return false; }
+    token_ = token; return true;
 }
 
-// ── 统一 TRY ────────────────────────────────────────────────
-bool DAQManager::startTRY() const {
-    if (!receiver_.startReceiveTRY()) return false;
-    if (runType_ != RunType::Stopped) {
-        appStatus_.showMessage("网络设备被占用，无法开始采集");
-        return false;
-    }
+void DAQManager::release(const Token token) {
+    if (token_ != token) { appStatus_.showMessage("DAQ 令牌不匹配"); return; }
+    device_.stopReceive();
+    token_ = Token::Idle;
+    appStatus_.showMessage("DAQ 已停止");
+}
+
+bool DAQManager::start(const Token token, const std::shared_ptr<RunPlan> &plan) const {
+    if (token_ != token) { appStatus_.showMessage("DAQ 令牌无效"); return false; }
+    if (!device_.startReceive(plan)) return false;
+    appStatus_.showMessage("DAQ采集开始");
     return true;
 }
 
-// ── 统一 start ──────────────────────────────────────────────
-bool DAQManager::start(std::shared_ptr<RunPlan> plan) {
-    if (!startTRY()) return false;
-    const auto &ax = plan->current();
-    if (!receiver_.startReceive(plan->isLoop, plan->saveData, plan->durationSec,
-                                plan->sessionName, plan->sessionTime,
-                                ax.presetLongitude, ax.presetLatitude))
-        return false;
-    runType_ = (plan->mode == RunPlan::DAQTest) ? RunType::Testing : RunType::Running;
-    appStatus_.showMessage((plan->mode == RunPlan::DAQTest) ? "DAQ测试开始" : "DAQ采集开始");
-    return true;
+void DAQManager::forceStop() {
+    device_.stopReceive();
+    token_ = Token::Idle;
 }
 
-// ── 统一 stop ───────────────────────────────────────────────
-bool DAQManager::stop() {
-    if (runType_ == RunType::Stopped) return false;
-    runType_ = RunType::Stopped;
-    receiver_.stopReceive();
-    appStatus_.showMessage("DAQ已停止");
-    return true;
+bool DAQManager::startTest(const bool saveData, const int durationSec, const double longitude, const double latitude) {
+    if (!tryLock(Token::DAQTest)) return false;
+    return start(Token::DAQTest, RunPlan::makeDAQTest(saveData, durationSec, longitude, latitude));
 }
 
-void DAQManager::onReceiveFinished() {
-    switch (runType_) {
-        case RunType::Stopped: break;
-        case RunType::Testing: emit currentTestFinished(); break;
-        case RunType::Running: emit currentRunFinished(); break;
-    }
-}
+void DAQManager::stopTest() { release(Token::DAQTest); }
