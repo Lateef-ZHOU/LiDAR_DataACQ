@@ -2,22 +2,16 @@
 #include <QObject>
 #include "RunPlan.h"
 
-class DAQManager;
-class PTZManager;
+class DAQDevice;
+class PTZDevice;
 class DataProcessor;
+class DataSaver;
 class AppStatusBar;
 
-// ============================================================
-// RUNManager — 采集运行状态机
-//
-// 创建 RunPlan，注册到 DAQ + PTZ，连接 axisDataReady，
-// plan 销毁时自动释放所有设备锁。
-// ============================================================
-class DataSaver;
-
 class RUNManager : public QObject {
-    Q_OBJECT public:
-    explicit RUNManager(DAQManager &daq, PTZManager &ptz, DataProcessor &processor,
+    Q_OBJECT
+public:
+    explicit RUNManager(DAQDevice &daq, PTZDevice &ptz, DataProcessor &processor,
                         const AppStatusBar &appStatus, QObject *parent = nullptr);
     void setDataSaver(DataSaver *saver);
     ~RUNManager() override;
@@ -34,17 +28,18 @@ signals:
                           const QString &fileStem);
 
 private slots:
-    void onPTZArrived();
-    void onAxisDataReady(const std::shared_ptr<RunPlan> &plan);
+    void onPTZArrived(PTZResult result);
+    void onAxisDataReady(DAQResult result);
+    void onDeviceDisconnected();
 
 private:
-    void tryCalculateWindProfile();
+    void tryCalculateWindProfile(const QString &fileStem);
 
-    DAQManager &daq_;
-    PTZManager &ptz_;
+    DAQDevice &daq_;
+    PTZDevice &ptz_;
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
     DataSaver *dataSaver_ = nullptr;
-    std::shared_ptr<RunPlan> currentPlan_;
+    std::shared_ptr<PlanToken> currentToken_;
     QList<PLTStaticToolkit::WindProfileInput> homWindPoints_, cdlWindPoints_;
 };

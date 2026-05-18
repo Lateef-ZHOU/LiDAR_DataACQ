@@ -88,12 +88,10 @@ set(INCLUDE_FILES
         # DAQ
         ${CMAKE_SOURCE_DIR}/include/DAQ/DAQStaticToolkit.h
         ${CMAKE_SOURCE_DIR}/include/DAQ/DAQDevice.h
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQManager.h
 
         # PTZ
         ${CMAKE_SOURCE_DIR}/include/PTZ/PTZStaticToolkit.h
         ${CMAKE_SOURCE_DIR}/include/PTZ/PTZDevice.h
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZManager.h
 
         # RUN
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
@@ -118,15 +116,12 @@ set(SRC_FILES
         # DAQ
         ${CMAKE_SOURCE_DIR}/src/DAQ/DAQStaticToolkit.cpp
         ${CMAKE_SOURCE_DIR}/src/DAQ/DAQDevice.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQManager.cpp
 
         # PTZ
         ${CMAKE_SOURCE_DIR}/src/PTZ/PTZStaticToolkit.cpp
         ${CMAKE_SOURCE_DIR}/src/PTZ/PTZDevice.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZManager.cpp
 
         # RUN
-        ${CMAKE_SOURCE_DIR}/src/RUNManager/RunPlan.cpp
         ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
 
         # PLT

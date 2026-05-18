@@ -4,7 +4,6 @@
 #include "PLTStaticToolkit.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
-#include "RUNManager/RunPlan.h"
 #ifdef _MSC_VER
 #define _USE_MATH_DEFINES
 #endif
@@ -14,6 +13,7 @@ DataProcessor::DataProcessor(const DAQDevice &device, VTK3DBase &hom3D, VTK3DBas
                                                                   device_(device) {
     qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray> >();
     qRegisterMetaType<std::shared_ptr<const QVector<double>> >();
+    qRegisterMetaType<DAQResult>();
     connect(this, &DataProcessor::homSpectrumUpdated, &hom3D, &VTK3DBase::updateSpectrum);
     connect(this, &DataProcessor::cdlSpectrumUpdated, &cdl3D, &VTK3DBase::updateSpectrum);
     connect(this, &DataProcessor::homWSUpdated, &hom2D, &QCP2DBase::updateWS);
@@ -28,9 +28,9 @@ DataProcessor::~DataProcessor() { stop(); }
 void DataProcessor::run() {
     const QObject ctx;
     const auto conn = connect(&device_, &DAQDevice::oneSPECReceived, &ctx,
-                              [this](const std::shared_ptr<RunPlan> &plan) {
+                              [this](DAQResult result) {
                                   using namespace AppConfig::DataProcessConfig;
-                                  const auto &frame = plan->current().daq.rawFrame;
+                                  const auto &frame = result.rawFrame;
                                   const auto homSpec = extractHOM(frame, homSpecElement, 0);
                                   const auto cdlSpec = extractCDL(frame, cdlSpecElement, homSpecElement);
                                   emit homSpectrumUpdated(homSpec);
@@ -46,18 +46,13 @@ void DataProcessor::run() {
                                   emit cdlWSUpdated(cdlWS);
                                   emit cdlCNRUpdated(cdlCNR);
 
-                                  if (plan && !plan->isComplete()) {
-                                      auto &ax = plan->current();
-                                      ax.ptz.actualLongitude = ax.ptz.presetLongitude;
-                                      ax.ptz.actualLatitude = ax.ptz.presetLatitude;
-                                      ax.daq.homSpec = homSpec;
-                                      ax.daq.cdlSpec = cdlSpec;
-                                      ax.daq.homWS = homWS;
-                                      ax.daq.homCNR = homCNR;
-                                      ax.daq.cdlWS = cdlWS;
-                                      ax.daq.cdlCNR = cdlCNR;
-                                      emit axisDataReady(plan);
-                                  }
+                                  result.homSpec = homSpec;
+                                  result.cdlSpec = cdlSpec;
+                                  result.homWS = homWS;
+                                  result.homCNR = homCNR;
+                                  result.cdlWS = cdlWS;
+                                  result.cdlCNR = cdlCNR;
+                                  emit axisDataReady(result);
                               }, Qt::QueuedConnection);
     exec();
     disconnect(conn);

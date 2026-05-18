@@ -2,78 +2,60 @@
 #include <QTimer>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
-#include "DAQ/DAQManager.h"
+#include "DAQ/DAQDevice.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
-#include "PTZ/PTZManager.h"
+#include "PTZ/PTZDevice.h"
 
-RUNManager::RUNManager(DAQManager &daq, PTZManager &ptz, DataProcessor &processor,
+RUNManager::RUNManager(DAQDevice &daq, PTZDevice &ptz, DataProcessor &processor,
                        const AppStatusBar &appStatus, QObject *parent)
     : QObject(parent), daq_(daq), ptz_(ptz), processor_(processor), appStatus_(appStatus) {
-    connect(&ptz_, &PTZManager::runTargetArrived, this, &RUNManager::onPTZArrived);
+    connect(&ptz_, &PTZDevice::angleReached, this, &RUNManager::onPTZArrived);
     connect(&processor_, &DataProcessor::axisDataReady, this, &RUNManager::onAxisDataReady);
+    connect(&ptz_, &PTZDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
+    connect(&daq_, &DAQDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
 }
 
 RUNManager::~RUNManager() = default;
 void RUNManager::setDataSaver(DataSaver *saver) { dataSaver_ = saver; }
 
-// ── 通用启动 ────────────────────────────────────────────────
-static bool startCommon(RUNManager *self, std::shared_ptr<RunPlan> plan) {
-    if (self->currentPlan_) { self->appStatus_.showMessage("采集运行中，无法控制"); return false; }
-    if (!self->daq_.tryLock(DAQManager::Token::Run)) return false;
-    if (!self->ptz_.tryLock(PTZManager::Token::Run)) { self->daq_.release(DAQManager::Token::Run); return false; }
-    self->currentPlan_ = plan;
-    self->homWindPoints_.clear(); self->cdlWindPoints_.clear();
-    if (self->dataSaver_) self->dataSaver_->watch(plan);
-    if (!self->ptz_.startRun(PTZManager::Token::Run, plan)) { self->currentPlan_.reset(); return false; }
-    return true;
-}
-
-bool RUNManager::startFixedAxis(const double h, const double v, const int d) { return startCommon(this, RunPlan::makeFixedAxis(h, v, d)); }
-bool RUNManager::startManualFourAxis(const double h1, const double h2, const double h3, const double h4, const double v, const int d) { return startCommon(this, RunPlan::makeManualFourAxis(h1, h2, h3, h4, v, d)); }
-bool RUNManager::startOffsetFourAxis(const double o, const double v, const int d) { return startCommon(this, RunPlan::makeOffsetFourAxis(o, v, d)); }
-
-void RUNManager::stopFixedAxis()   { currentPlan_.reset(); daq_.release(DAQManager::Token::Run); ptz_.release(PTZManager::Token::Run); }
+// ── 启动 / 停止（test 方法暂由 RUNManager 直接构造 plan，后续重写）──
+bool RUNManager::startFixedAxis(double, double, int) { return false; }
+void RUNManager::stopFixedAxis() { currentToken_.reset(); }
+bool RUNManager::startManualFourAxis(double, double, double, double, double, int) { return false; }
 void RUNManager::stopManualFourAxis() { stopFixedAxis(); }
+bool RUNManager::startOffsetFourAxis(double, double, int) { return false; }
 void RUNManager::stopOffsetFourAxis() { stopFixedAxis(); }
 
+// ── 设备断开 → 清空状态 ──────────────────────────────────
+void RUNManager::onDeviceDisconnected() {
+    currentToken_.reset();
+    homWindPoints_.clear();
+    cdlWindPoints_.clear();
+}
+
 // ── PTZ 到达 → 等待 → 踢给 DAQ ──────────────────────────────
-void RUNManager::onPTZArrived() {
-    if (!currentPlan_) return;
-    QTimer::singleShot(currentPlan_->durationSec * 1000, this, [this] {
-        if (!currentPlan_) return;
-        currentPlan_->current().daq.isLoop = false;
-        currentPlan_->current().daq.saveData = true;
-        daq_.start(DAQManager::Token::Run, currentPlan_);
-    });
+void RUNManager::onPTZArrived(PTZResult result) {
+    Q_UNUSED(result);
+    // TODO: 从 PTZResult 提取实际角度，构造 DAQRunPlan，调用 daq_.startReceive()
 }
 
 // ── DataProcessor 填充完毕 → 计数 → 下一轴 ────────────────
-void RUNManager::onAxisDataReady(const std::shared_ptr<RunPlan> &plan) {
-    if (!currentPlan_ || plan != currentPlan_) return;
-    auto &ax = plan->current();
-    if (ax.daq.dataReady()) {
-        homWindPoints_.append({ax.ptz.actualLongitude, ax.ptz.actualLatitude, ax.daq.homWS, ax.daq.homCNR});
-        cdlWindPoints_.append({ax.ptz.actualLongitude, ax.ptz.actualLatitude, ax.daq.cdlWS, ax.daq.cdlCNR});
+void RUNManager::onAxisDataReady(DAQResult result) {
+    if (result.dataReady()) {
+        homWindPoints_.append({*result.actualLongitude, *result.actualLatitude, result.homWS, result.homCNR});
+        cdlWindPoints_.append({*result.actualLongitude, *result.actualLatitude, result.cdlWS, result.cdlCNR});
+        tryCalculateWindProfile(result.fileStem());
     }
-    if (plan->Count()) {
-        tryCalculateWindProfile();
-        plan->sessionTime = QDateTime::currentDateTime();
-        plan->currentAxis = 0;
-    }
-    if (!plan->isComplete() && !ptz_.startRun(PTZManager::Token::Run, currentPlan_)) {
-        appStatus_.showMessage("采集中止"); currentPlan_.reset(); daq_.release(DAQManager::Token::Run); ptz_.release(PTZManager::Token::Run);
-    }
+    // TODO: 轴计数 + 下一轴 ptz_.startRun()
 }
 
-void RUNManager::tryCalculateWindProfile() {
+void RUNManager::tryCalculateWindProfile(const QString &fileStem) {
     using namespace AppConfig::DataProcessConfig;
     if (homWindPoints_.size() < 4) { homWindPoints_.clear(); cdlWindPoints_.clear(); return; }
     auto homR = PLTStaticToolkit::CalcWindProfile(homWindPoints_, homDBinDist);
     auto cdlR = PLTStaticToolkit::CalcWindProfile(cdlWindPoints_, cdlDBinDist);
     homWindPoints_.clear(); cdlWindPoints_.clear();
-    if (!currentPlan_) return;
-    const QString stem = currentPlan_->fileStem();
-    if (homR) emit windProfileReady(homR, stem + "_hom_wind");
-    if (cdlR) emit windProfileReady(cdlR, stem + "_cdl_wind");
+    if (homR) emit windProfileReady(homR, fileStem + "_hom_wind");
+    if (cdlR) emit windProfileReady(cdlR, fileStem + "_cdl_wind");
 }

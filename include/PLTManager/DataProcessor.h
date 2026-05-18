@@ -6,8 +6,8 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
+#include "RUNManager/RunPlan.h"
 
-struct RunPlan;
 class DAQDevice;
 class VTK3DBase;
 class QCP2DBase;
@@ -19,7 +19,7 @@ Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)
 // DataProcessor — 频谱数据处理（QThread 子类）
 //
 // 构造时接收图表引用，内部完成信号连接。
-// 每帧处理后填充 RunPlan 并发出 axisDataReady。
+// 每帧处理后填充 DAQResult 并发出 axisDataReady。
 // ============================================================
 class DataProcessor : public QThread {
     Q_OBJECT public:
@@ -30,7 +30,7 @@ class DataProcessor : public QThread {
     ~DataProcessor() override;
 
 signals:
-    void axisDataReady(std::shared_ptr<RunPlan> plan);
+    void axisDataReady(DAQResult result);
 
     void homSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
     void cdlSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);

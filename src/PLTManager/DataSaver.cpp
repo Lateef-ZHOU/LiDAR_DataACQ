@@ -3,7 +3,6 @@
 #include <QFile>
 #include <QTextStream>
 #include "PLTManager/DataProcessor.h"
-#include "RUNManager/RunPlan.h"
 #include "RUNManager/RUNManager.h"
 
 DataSaver::DataSaver(DataProcessor &processor, RUNManager &runManager, QObject *parent)
@@ -12,12 +11,12 @@ DataSaver::DataSaver(DataProcessor &processor, RUNManager &runManager, QObject *
     connect(&runManager, &RUNManager::windProfileReady, this, &DataSaver::onWindProfile);
 }
 
-void DataSaver::watch(std::shared_ptr<RunPlan>) {}
+void DataSaver::watch(DAQResult) {}
 
 // ── 路径工具 ────────────────────────────────────────────────
 void DataSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
-QString DataSaver::buildDir(const QString &base, const RunPlan &plan) {
-    return base + "/" + plan.dateStr() + "/" + plan.timeStr() + "_" + plan.sessionName;
+QString DataSaver::buildDir(const QString &base, const DAQResult &result) {
+    return base + "/" + result.dateStr() + "/" + result.timeStr() + "_" + result.sessionName;
 }
 QString DataSaver::buildFileStem(const QDateTime &specTime, const double longitude, const double latitude) {
     return specTime.toString("HHmmss_zzz") + "_" +
@@ -25,32 +24,30 @@ QString DataSaver::buildFileStem(const QDateTime &specTime, const double longitu
 }
 
 // ── 轴数据到齐 → 保存 ─────────────────────────────────────
-void DataSaver::onAxisDataReady() {
-    auto *plan = qobject_cast<RunPlan *>(sender());
-    if (!plan || plan->sessionName.isEmpty()) return;
-    const auto &ax = plan->current();
-    if (!ax.daq.dataReady()) return;
+void DataSaver::onAxisDataReady(DAQResult result) {
+    if (result.sessionName.isEmpty()) return;
+    if (!result.dataReady()) return;
 
-    const QString dir = buildDir("Rawdata", *plan);
-    const QString stem = buildFileStem(ax.daq.dataTime, ax.ptz.actualLongitude, ax.ptz.actualLatitude);
+    const QString dir = buildDir("Rawdata", result);
+    const QString stem = buildFileStem(result.dataTime, *result.actualLongitude, *result.actualLatitude);
     ensureDir(dir);
 
     QFile rawFile(dir + "/" + stem + ".bin");
-    if (rawFile.open(QIODevice::WriteOnly) && ax.daq.rawFrame)
-        rawFile.write(ax.daq.rawFrame->constData(), ax.daq.rawFrame->size());
+    if (rawFile.open(QIODevice::WriteOnly) && result.rawFrame)
+        rawFile.write(result.rawFrame->constData(), result.rawFrame->size());
 
-    const QString specDir = buildDir("Rawspec", *plan);
+    const QString specDir = buildDir("Rawspec", result);
     ensureDir(specDir);
-    QFile homFile(specDir + "/HOM_" + ax.daq.dataTime.toString("HHmmss_zzz") + ".bin");
-    if (homFile.open(QIODevice::WriteOnly) && ax.daq.homSpec)
-        homFile.write(reinterpret_cast<const char *>(ax.daq.homSpec->GetPointer(0)),
-                      ax.daq.homSpec->GetNumberOfTuples() * sizeof(quint64));
-    QFile cdlFile(specDir + "/CDL_" + ax.daq.dataTime.toString("HHmmss_zzz") + ".bin");
-    if (cdlFile.open(QIODevice::WriteOnly) && ax.daq.cdlSpec)
-        cdlFile.write(reinterpret_cast<const char *>(ax.daq.cdlSpec->GetPointer(0)),
-                      ax.daq.cdlSpec->GetNumberOfTuples() * sizeof(quint64));
+    QFile homFile(specDir + "/HOM_" + result.dataTime.toString("HHmmss_zzz") + ".bin");
+    if (homFile.open(QIODevice::WriteOnly) && result.homSpec)
+        homFile.write(reinterpret_cast<const char *>(result.homSpec->GetPointer(0)),
+                      result.homSpec->GetNumberOfTuples() * sizeof(quint64));
+    QFile cdlFile(specDir + "/CDL_" + result.dataTime.toString("HHmmss_zzz") + ".bin");
+    if (cdlFile.open(QIODevice::WriteOnly) && result.cdlSpec)
+        cdlFile.write(reinterpret_cast<const char *>(result.cdlSpec->GetPointer(0)),
+                      result.cdlSpec->GetNumberOfTuples() * sizeof(quint64));
 
-    const QString radDir = buildDir("Radialwind", *plan);
+    const QString radDir = buildDir("Radialwind", result);
     ensureDir(radDir);
     QFile radFile(radDir + "/" + stem + ".txt");
     if (radFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -63,11 +60,11 @@ void DataSaver::onAxisDataReady() {
             }
             ts << "]";
         };
-        ts << "{\n  \"Vrcdl\":";  writeArray(*ax.daq.cdlWS); ts << ",\n";
-        ts << "  \"CNRcdl\":"; writeArray(*ax.daq.cdlCNR); ts << ",\n";
-        ts << "  \"Vrhom\":";  writeArray(*ax.daq.homWS); ts << ",\n";
-        ts << "  \"CNRhom\":"; writeArray(*ax.daq.homCNR); ts << ",\n";
-        ts << "  \"date\":\"" << ax.daq.dataTime.toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
+        ts << "{\n  \"Vrcdl\":";  writeArray(*result.cdlWS); ts << ",\n";
+        ts << "  \"CNRcdl\":"; writeArray(*result.cdlCNR); ts << ",\n";
+        ts << "  \"Vrhom\":";  writeArray(*result.homWS); ts << ",\n";
+        ts << "  \"CNRhom\":"; writeArray(*result.homCNR); ts << ",\n";
+        ts << "  \"date\":\"" << result.dataTime.toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
     }
 }
 

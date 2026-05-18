@@ -1,25 +1,20 @@
 #pragma once
+#include <memory>
+#include <optional>
 #include <pcap.h>
-#include <QObject>
 #include <QThread>
 #include <QTimer>
-#include <atomic>
-#include <memory>
 #include "AppConfig.h"
 #include "AppStatusBar.h"
 #include "Params/ListForComboBox.h"
+#include "RUNManager/RunPlan.h"
 
-struct RunPlan;
+class PlanToken;
 class DAQStaticToolkit;
 
-// ============================================================
-// DAQDevice — 数采设备（pcap I/O + SPEC 帧组装）
-//
-// 合并原 DAQConnection + DAQPacketReceiver。
-// QThread 运行 pcap_loop，内部组装 SPEC 帧后发出 oneSPECReceived。
-// ============================================================
 class DAQDevice : public QThread {
-    Q_OBJECT public:
+    Q_OBJECT
+public:
     explicit DAQDevice(const AppStatusBar &appStatus, QObject *parent = nullptr);
     ~DAQDevice() override;
 
@@ -28,13 +23,14 @@ class DAQDevice : public QThread {
     void disconnectFromDevice();
     [[nodiscard]] bool rawSend(const QByteArray &payload) const;
 
-    bool startReceive(const std::shared_ptr<RunPlan> &plan);
-    void stopReceive();
+    [[nodiscard]] bool tryLock(std::shared_ptr<const PlanToken> token);
+    void release(const std::shared_ptr<const PlanToken> &token);
+    bool startReceive(DAQRunPlan plan);
+    void stopReceive(std::shared_ptr<const PlanToken> token);
 
 signals:
-    void oneSPECReceived(std::shared_ptr<RunPlan> plan);
-    void receiveFinished(std::shared_ptr<RunPlan> plan);
-    void connectionLost();
+    void oneSPECReceived(DAQResult result);
+    void receiveFinished(DAQRunPlan plan);
     void connectionError();
 
 protected:
@@ -51,10 +47,12 @@ private:
     static void pcapCallback(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet);
 
     void onUdpPacket(const std::shared_ptr<const QByteArray> &data);
-    void onSpecReceived();
+    void onSpecReceived(DAQResult);
     bool restartReceive();
 
-    // ── pcap 连接 ──────────────────
+    void doStopReceive();
+    void doRelease();
+
     pcap_t *pcapHandle_ = nullptr;
     bool filterSet_ = false;
     NetworkInterfaceInfo cachedIfaceInfo_;
@@ -62,10 +60,12 @@ private:
     quint16 cachedHostPort_{}, cachedDevicePort_{};
     const AppStatusBar &appStatus_;
 
-    // ── SPEC 接收状态 ─────────────
     QTimer receiveTimer_;
     quint32 packetOfBuffer_ = 0;
     quint32 specID_ = 0;
     quint8 specBuffer_[AppConfig::UDPPacketConfig::allSpecByte] = {};
-    std::shared_ptr<RunPlan> cachedPlan_;
+
+    std::shared_ptr<const PlanToken> cachedToken_;
+    QMetaObject::Connection tokenConnection_;
+    std::optional<DAQRunPlan> cachedPlan_;
 };

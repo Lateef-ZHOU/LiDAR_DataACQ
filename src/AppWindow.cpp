@@ -1,16 +1,15 @@
 #include "AppWindow.h"
 #include <QCheckBox>
-#include <QDateTime>
 #include <QPushButton>
 #include <QSlider>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
 #include "DAQ/DAQStaticToolkit.h"
-#include "PTZ/PTZStaticToolkit.h"
 #include "Params/ListForComboBox.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
+#include "PTZ/PTZStaticToolkit.h"
 
 // ============================================================
 // 构造函数
@@ -39,6 +38,10 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         const auto daqDock_ = new QDockWidget("数采配置面板");
         daqDock_->setWidget(daqConfigTab_);
         addDockWidget(Qt::LeftDockWidgetArea, daqDock_);
+        //信号连接
+        connectDAQNetworkCommands();
+        connectDAQParamsCommands();
+        connectDAQTestCommands();
 
         // ── 左侧 Dock：PTZ（下）────────────────────────────────────────────────────
         const auto ptzControlTab_ = new QTabWidget();
@@ -50,6 +53,10 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         const auto ptzDock_ = new QDockWidget("云台控制面板");
         ptzDock_->setWidget(ptzControlTab_);
         addDockWidget(Qt::LeftDockWidgetArea, ptzDock_);
+        //信号连接
+        connectPTZSerialCommands();
+        connectPTZParamCommands();
+        connectPTZTestCommands();
 
         // ── 初始化UI排列────────────────────────────────────────────────────────────
         splitDockWidget(daqDock_, ptzDock_, Qt::Vertical);
@@ -65,6 +72,10 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
         const auto runDock_ = new QDockWidget("采集运行面板");
         runDock_->setWidget(runTab_);
         addDockWidget(Qt::RightDockWidgetArea, runDock_);
+        //信号连接
+        connectRUNFixedAxis();
+        connectRUNOffsetFourAxis();
+        connectRUNManualFourAxis();
 
         // ── 右侧 Dock：PLT 3D（中）─────────────────────────────────────────────────
         const auto plt3DTab_ = new QTabWidget();
@@ -112,17 +123,7 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent) {
     // ════════════════════════════════════════════════════════════
     // 信号连接（按所属 Tab 分类）
     // ════════════════════════════════════════════════════════════
-    connectDAQNetworkCommands();
-    connectDAQParamsCommands();
-    connectDAQTestCommands();
-    connectPTZSerialCommands();
-    connectPTZParamCommands();
-    connectPTZTestCommands();
-    connectRUNFixedAxis();
-    connectRUNOffsetFourAxis();
-    connectRUNManualFourAxis();
     runManager_.setDataSaver(&dataSaver_);
-
 }
 
 // ============================================================
@@ -176,11 +177,10 @@ QWidget *AppWindow::buildDAQTestTab() const {
 void AppWindow::connectDAQNetworkCommands() {
     connect(store_.btnDAQConnect_, &QPushButton::clicked, this, [this] {
         return daqDevice_.connectToDevice(store_.networkInterface.value(), store_.hostIPv4.value(),
-                                                          static_cast<quint16>(store_.hostPort.value()),
-                                                          store_.deviceIPv4.value(),
-                                                          static_cast<quint16>(store_.devicePort.value()));
+                                          static_cast<quint16>(store_.hostPort.value()), store_.deviceIPv4.value(),
+                                          static_cast<quint16>(store_.devicePort.value()));
     });
-    connect(store_.btnDAQDisconnect_, &QPushButton::clicked, this, [this] { daqDevice_.disconnectFromDevice(); });
+    connect(store_.btnDAQDisconnect_, &QPushButton::clicked, &daqDevice_, &DAQDevice::disconnectFromDevice);
 }
 
 // ============================================================
@@ -188,9 +188,10 @@ void AppWindow::connectDAQNetworkCommands() {
 // ============================================================
 void AppWindow::connectDAQParamsCommands() {
     connect(store_.btnDAQSendParams_, &QPushButton::clicked, this, [this] {
-        return daqDevice_.rawSend(DAQStaticToolkit::buildParamsGain(static_cast<quint16>(store_.gain.value())))
-            && daqDevice_.rawSend(DAQStaticToolkit::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value())))
-            && daqDevice_.rawSend(DAQStaticToolkit::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value())));
+        return daqDevice_.rawSend(DAQStaticToolkit::buildParamsGain(static_cast<quint16>(store_.gain.value()))) &&
+               daqDevice_.rawSend(DAQStaticToolkit::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value())))
+               && daqDevice_.rawSend(
+                   DAQStaticToolkit::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value())));
     });
 }
 
@@ -198,11 +199,9 @@ void AppWindow::connectDAQParamsCommands() {
 // connectDAQTestCommands — DAQ 采集测试 开始/停止
 // ============================================================
 void AppWindow::connectDAQTestCommands() {
-    connect(store_.btnDAQTestStart_, &QPushButton::clicked, this, [this] {
-        daqManager_.startTest(store_.daqTestSave.value(), store_.testDuration.value(),
-                              ptzDevice_.getLongitude(), ptzDevice_.getLatitude());
-    });
-    connect(store_.btnDAQTestStop_, &QPushButton::clicked, &daqManager_, &DAQManager::stopTest);
+    // TODO: 测试功能后续由 RUNManager 实现
+    Q_UNUSED(store_.btnDAQTestStart_);
+    Q_UNUSED(store_.btnDAQTestStop_);
 }
 
 // ============================================================
@@ -298,12 +297,10 @@ QWidget *AppWindow::buildPTZTestTab() const {
 // ============================================================
 void AppWindow::connectPTZSerialCommands() {
     connect(store_.btnPTZConnect_, &QPushButton::clicked, this, [this] {
-        return ptzDevice_.connectToDevice(store_.serialPort.value(), store_.baudRate.value(),
-                                                          store_.dataBits.value(), store_.stopBits.value(),
-                                                          store_.parity.value());
+        return ptzDevice_.connectToDevice(store_.serialPort.value(), store_.baudRate.value(), store_.dataBits.value(),
+                                          store_.stopBits.value(), store_.parity.value());
     });
-    connect(store_.btnPTZDisconnect_, &QPushButton::clicked, this,
-            [this] { ptzDevice_.disconnectFromDevice(); });
+    connect(store_.btnPTZDisconnect_, &QPushButton::clicked, this, [this] { ptzDevice_.disconnectFromDevice(); });
 }
 
 // ============================================================
@@ -328,41 +325,19 @@ void AppWindow::connectPTZParamCommands() {
     connect(store_.btnPTZAngleQuery_, &QPushButton::clicked, this, [this] {
         return ptzDevice_.rawSend(PTZStaticToolkit::buildPresetting(0xc8, false));
     });
-    connect(store_.btnPTZQueryH_, &QPushButton::clicked, this,
-            [this] { return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLongitude()); });
-    connect(store_.btnPTZQueryV_, &QPushButton::clicked, this,
-            [this] { return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLatitude()); });
+    connect(store_.btnPTZQueryH_, &QPushButton::clicked, this, [this] {
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLongitude());
+    });
+    connect(store_.btnPTZQueryV_, &QPushButton::clicked, this, [this] {
+        return ptzDevice_.rawSend(PTZStaticToolkit::buildQueryLatitude());
+    });
 }
 
 // ============================================================
 // connectPTZTestCommands — 方向测试 + 角度测试 + 停止
 // ============================================================
 void AppWindow::connectPTZTestCommands() {
-    // 方向测试（九宫格）
-    auto connectDirec = [this](QToolButton *btn, PTZStaticToolkit::Direction dir) {
-        connect(btn, &QToolButton::pressed, this, [this, dir] {
-            ptzManager_.startDirecTest(dir, store_.ptzHSpeed.value(), store_.ptzVSpeed.value());
-        });
-    };
-    connectDirec(store_.btnPTZLeftUp_,    PTZStaticToolkit::Direction::LeftUp);
-    connectDirec(store_.btnPTZUp_,        PTZStaticToolkit::Direction::Up);
-    connectDirec(store_.btnPTZRightUp_,   PTZStaticToolkit::Direction::RightUp);
-    connectDirec(store_.btnPTZLeft_,      PTZStaticToolkit::Direction::Left);
-    connectDirec(store_.btnPTZRight_,     PTZStaticToolkit::Direction::Right);
-    connectDirec(store_.btnPTZLeftDown_,  PTZStaticToolkit::Direction::LeftDown);
-    connectDirec(store_.btnPTZDown_,      PTZStaticToolkit::Direction::Down);
-    connectDirec(store_.btnPTZRightDown_, PTZStaticToolkit::Direction::RightDown);
-
-    // 角度测试
-    connect(store_.btnPTZTestStart_, &QPushButton::clicked, this, [this] {
-        ptzManager_.startAngleTest(store_.ptzHAngle.value(), store_.ptzVAngle.value());
-    });
-    connect(store_.btnPTZTestStop_, &QPushButton::clicked, &ptzManager_, &PTZManager::stopTest);
-
-    // 停止
-    connect(store_.btnPTZStop_, &QToolButton::clicked, this, [this] {
-        ptzManager_.forceStop();
-    });
+    // TODO: 测试功能后续由 RUNManager 实现
 }
 
 // ============================================================
@@ -552,8 +527,7 @@ void AppWindow::connectRUNFixedAxis() {
 // ============================================================
 void AppWindow::connectRUNOffsetFourAxis() {
     connect(store_.btnRUNOffsetStart_, &QPushButton::clicked, this, [this] {
-        runManager_.startOffsetFourAxis(store_.offsetFourOffset.value(),
-                                        store_.offsetFourVAngle.value(),
+        runManager_.startOffsetFourAxis(store_.offsetFourOffset.value(), store_.offsetFourVAngle.value(),
                                         store_.offsetFourDuration.value());
     });
     connect(store_.btnRUNOffsetStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopOffsetFourAxis);
@@ -566,8 +540,7 @@ void AppWindow::connectRUNManualFourAxis() {
     connect(store_.btnRUNManualStart_, &QPushButton::clicked, this, [this] {
         runManager_.startManualFourAxis(store_.manualFourH1.value(), store_.manualFourH2.value(),
                                         store_.manualFourH3.value(), store_.manualFourH4.value(),
-                                        store_.manualFourVAngle.value(),
-                                        store_.manualFourDuration.value());
+                                        store_.manualFourVAngle.value(), store_.manualFourDuration.value());
     });
     connect(store_.btnRUNManualStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopManualFourAxis);
 }

@@ -1,11 +1,9 @@
 #pragma once
 #include "AppParamUIStore.h"
 #include "DAQ/DAQDevice.h"
-#include "DAQ/DAQManager.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
 #include "PTZ/PTZDevice.h"
-#include "PTZ/PTZManager.h"
 #include "RUNManager/RUNManager.h"
 
 // ============================================================
@@ -63,15 +61,13 @@ private:
     AppParamUIStore store_;
     // ── DAQ 子对象 ────────────────────────────────────────────
     DAQDevice daqDevice_{store_.statusBar, this};
-    DAQManager daqManager_{daqDevice_, store_.statusBar};
     // ── PTZ 子对象 ────────────────────────────────────────────
     PTZDevice ptzDevice_{store_.statusBar, this};
-    PTZManager ptzManager_{ptzDevice_, store_.statusBar};
     // ── 数据处理 ──────────────────────────────────────────────
     DataProcessor dataProcessor_{daqDevice_,
                                  *store_.hom3DChart_, *store_.cdl3DChart_,
                                  *store_.hom2DChart_, *store_.cdl2DChart_};
     // ── 采集运行 ──────────────────────────────────────────────
-    RUNManager runManager_{daqManager_, ptzManager_, dataProcessor_, store_.statusBar};
+    RUNManager runManager_{daqDevice_, ptzDevice_, dataProcessor_, store_.statusBar};
     DataSaver dataSaver_{dataProcessor_, runManager_};
 };

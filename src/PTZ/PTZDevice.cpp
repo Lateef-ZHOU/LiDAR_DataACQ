@@ -2,11 +2,11 @@
 #include <numeric>
 #include <QtEndian>
 #include "PTZStaticToolkit.h"
-#include "RUNManager/RunPlan.h"
 
 PTZDevice::PTZDevice(const AppStatusBar &appStatus, QObject *parent) : QThread(parent),
                                                                        appStatus_(appStatus) {
     connect(this, &PTZDevice::connectionError, this, &PTZDevice::disconnectFromDevice);
+    connect(this, &PTZDevice::runFinished, this, &PTZDevice::doStopRun);
 }
 
 PTZDevice::~PTZDevice() { disconnectFromDevice(); }
@@ -41,6 +41,33 @@ bool PTZDevice::rawSend(const QByteArray &data) {
     return true;
 }
 
+// ── 令牌鉴权 ────────────────────────────────────────────────
+bool PTZDevice::tryLock(std::shared_ptr<const PlanToken> token) {
+    if (!isRunning()) {
+        appStatus_.showMessage("串口设备未连接，无法发送");
+        return false;
+    }
+    if (cachedToken_ && cachedToken_ != token) {
+        appStatus_.showMessage("PTZ 设备被占用");
+        return false;
+    }
+    cachedToken_ = std::move(token);
+    tokenConnection_ = connect(cachedToken_.get(), &QObject::destroyed, this, [this] { doRelease(); });
+    return true;
+}
+
+void PTZDevice::release(std::shared_ptr<const PlanToken> token) {
+    if (!cachedToken_ || cachedToken_ != token) return;
+    doRelease();
+}
+
+void PTZDevice::doRelease() {
+    if (!cachedToken_) { return; }
+    disconnect(tokenConnection_);
+    cachedToken_.reset();
+    doStopRun();
+}
+
 // ── QThread::run ──────────────────────────────────────────────
 void PTZDevice::run() {
     QSerialPort serialPort(cachedPortName_);
@@ -64,7 +91,8 @@ void PTZDevice::run() {
             }
             if (start > 0) buffer_.remove(0, start);
             if (buffer_.size() < 7) break;
-            if (const auto sum = std::accumulate(buffer_.cbegin() + 1, buffer_.cbegin() + 6, 0u) & 0xff; static_cast<quint8>(buffer_[6]) != sum) {
+            if (const auto sum = std::accumulate(buffer_.cbegin() + 1, buffer_.cbegin() + 6, 0u) & 0xff;
+                static_cast<quint8>(buffer_[6]) != sum) {
                 buffer_.remove(0, 1);
                 continue;
             }
@@ -79,13 +107,13 @@ void PTZDevice::run() {
     }, Qt::QueuedConnection);
 
     exec();
-    stopRun();
+    doStopRun();
     serialPort.close();
-    emit connectionLost();
+    doRelease();
 }
 
 void PTZDevice::stop() {
-    if (!isRunning()) { return; }
+    if (!isRunning()) return;
     quit();
     wait();
 }
@@ -109,29 +137,45 @@ bool PTZDevice::openSerialPort(const QString &portName, const QSerialPort::BaudR
 
 void PTZDevice::closeSerialPort() { stop(); }
 
-// ── 角度目标 ────────────────────────────────────────────────
-bool PTZDevice::startRun(std::shared_ptr<RunPlan> plan) {
-    if (!isRunning()) { appStatus_.showMessage("串口设备未连接，无法控制运行"); return false; }
-    if (plan->ptzMode == RunPlan::PTZMode::Direc) {
-        if (!rawSend(PTZStaticToolkit::buildDirecRun(plan->ptzDirec,
-                static_cast<quint8>(plan->ptzHSpeed), static_cast<quint8>(plan->ptzVSpeed))))
-            return false;
-        appStatus_.showMessage(QString("方向测试：%1 H%2 V%3")
-            .arg(PTZStaticToolkit::directionName(plan->ptzDirec)).arg(plan->ptzHSpeed).arg(plan->ptzVSpeed));
-        return true;
+// ── 运行控制 ────────────────────────────────────────────────
+bool PTZDevice::startRun(PTZRunPlan plan) {
+    if (!isRunning()) {
+        appStatus_.showMessage("串口设备未连接，无法控制运行");
+        return false;
     }
-    cachedPlan_ = plan;
-    const auto &ax = cachedPlan_->current();
-    if (!rawSend(PTZStaticToolkit::buildAngleRunLongitude(ax.ptz.presetLongitude))) return false;
-    if (!rawSend(PTZStaticToolkit::buildAngleRunLatitude(ax.ptz.presetLatitude))) return false;
-    appStatus_.showMessage(QString("前往水平：%1° 垂直：%2°").arg(
-        ax.ptz.presetLongitude, 0, 'f', 2).arg(ax.ptz.presetLatitude, 0, 'f', 2));
+    if (!tryLock(std::shared_ptr(plan.token))) { return false; }
+    switch (plan.mode) {
+        case PTZRunPlan::Mode::Stop: doStopRun();
+            emit runFinished(std::move(plan));
+            return true;
+        case PTZRunPlan::Mode::Direc: {
+            if (!rawSend(PTZStaticToolkit::buildDirecRun(plan.direc, plan.hSpeed, plan.vSpeed))) return false;
+            appStatus_.showMessage(
+                QString("方向测试：%1 H%2 V%3").arg(PTZStaticToolkit::directionName(plan.direc)).arg(plan.hSpeed).arg(
+                    plan.vSpeed));
+            break;
+        }
+        case PTZRunPlan::Mode::Angle: {
+            if (!rawSend(PTZStaticToolkit::buildAngleRunLongitude(plan.presetLongitude)) || !rawSend(
+                    PTZStaticToolkit::buildAngleRunLatitude(plan.presetLatitude))) return false;
+            cachedPlan_.emplace(std::move(plan));
+            appStatus_.showMessage(
+                QString("前往水平：%1° 垂直：%2°").arg(cachedPlan_->presetLongitude, 0, 'f', 2).arg(
+                    cachedPlan_->presetLatitude, 0, 'f', 2));
+            break;
+        }
+    }
     return true;
 }
 
-void PTZDevice::stopRun() {
+void PTZDevice::stopRun(const std::shared_ptr<const PlanToken> &token) {
+    if (!cachedToken_ || cachedToken_ != token) return;
+    doStopRun();
+}
+
+void PTZDevice::doStopRun() {
     rawSend(PTZStaticToolkit::buildStop());
-    cachedPlan_ = nullptr;
+    cachedPlan_.reset();
 }
 
 // ── 帧解析 ──────────────────────────────────────────────────
@@ -148,13 +192,13 @@ void PTZDevice::onFrameReceived(const QByteArray &frame) {
     appStatus_.setPTZReceiveStatus(realLongitude_, realLatitude_);
     if (!cachedPlan_) return;
 
-    auto &[ptz, daq] = cachedPlan_->current();
     static constexpr double R = AppConfig::PTZMotor::robustAngle;
     if (realLongitude_ != lastLongitude_ || realLatitude_ != lastLatitude_) return;
-    if (!(realLongitude_ < ptz.presetLongitude + R && realLongitude_ > ptz.presetLongitude - R)) return;
-    if (!(realLatitude_ < ptz.presetLatitude + R && realLatitude_ > ptz.presetLatitude - R)) return;
+    if (!(realLongitude_ < cachedPlan_->presetLongitude + R && realLongitude_ > cachedPlan_->presetLongitude -
+          R)) return;
+    if (!(realLatitude_ < cachedPlan_->presetLatitude + R && realLatitude_ > cachedPlan_->presetLatitude - R)) return;
 
-    ptz.actualLongitude = realLongitude_;
-    ptz.actualLatitude = realLatitude_;
-    emit angleRunFinished(cachedPlan_);
+    cachedPlan_->actualLongitude = std::make_shared<const double>(realLongitude_);
+    cachedPlan_->actualLatitude = std::make_shared<const double>(realLatitude_);
+    emit angleReached(cachedPlan_->makeResult());
 }

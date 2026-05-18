@@ -2,7 +2,6 @@
 #include <QtEndian>
 #include "DAQStaticToolkit.h"
 #include "Params/ParamForLineEdit.h"
-#include "RUNManager/RunPlan.h"
 
 DAQDevice::DAQDevice(const AppStatusBar &appStatus, QObject *parent) : QThread(parent),
                                                                        appStatus_(appStatus) {
@@ -51,8 +50,7 @@ void DAQDevice::run() {
         emit connectionError();
         appStatus_.showMessage("网络设备异常断开");
     }
-    stopReceive();
-    emit connectionLost();
+    doRelease();
 }
 
 void DAQDevice::stop() {
@@ -141,26 +139,69 @@ void DAQDevice::pcapCallback(u_char *user, const pcap_pkthdr *pkthdr, const u_ch
     }
 }
 
+// ── 令牌鉴权 ────────────────────────────────────────────────
+bool DAQDevice::tryLock(std::shared_ptr<const PlanToken> token) {
+    if (!isRunning()) {
+        appStatus_.showMessage("网络设备未连接");
+        return false;
+    }
+    if (cachedToken_ && cachedToken_ != token) {
+        appStatus_.showMessage("DAQ 设备被占用");
+        return false;
+    }
+    cachedToken_ = std::move(token);
+    tokenConnection_ = connect(cachedToken_.get(), &QObject::destroyed, this, [this] { doRelease(); });
+    return true;
+}
+
+void DAQDevice::release(const std::shared_ptr<const PlanToken> &token) {
+    if (!cachedToken_ || cachedToken_ != token) return;
+    doRelease();
+}
+
+void DAQDevice::doRelease() {
+    if (!cachedToken_) { return; }
+    disconnect(tokenConnection_);
+    cachedToken_.reset();
+    doStopReceive();
+}
+
 // ── SPEC 接收 ────────────────────────────────────────────────
-bool DAQDevice::startReceive(const std::shared_ptr<RunPlan> &plan) {
-    if (!isRunning()) { appStatus_.showMessage("网络设备未连接"); return false; }
-    cachedPlan_ = plan;
+bool DAQDevice::startReceive(DAQRunPlan plan) {
+    if (!isRunning()) { return false; }
+    if (!tryLock(std::shared_ptr(plan.token))) { return false; }
+    if (plan.mode == DAQRunPlan::Mode::Stop) {
+        doStopReceive();
+        emit receiveFinished(std::move(plan));
+        return true;
+    }
+    cachedPlan_.emplace(std::move(plan));
     packetOfBuffer_ = 0;
     receiveTimer_.setInterval((cachedPlan_->durationSec + 2) * 1000);
     sendRecvRequest();
-
     receiveTimer_.start();
     return true;
 }
 
-void DAQDevice::stopReceive() {
+void DAQDevice::stopReceive(std::shared_ptr<const PlanToken> token) {
+    if (!cachedToken_ || cachedToken_ != token) return;
+    doStopReceive();
+}
+
+void DAQDevice::doStopReceive() {
     receiveTimer_.stop();
-    cachedPlan_ = nullptr;
+    cachedPlan_.reset();
 }
 
 bool DAQDevice::restartReceive() {
-    if (!isRunning()) { appStatus_.showMessage("网络设备未连接"); return false; }
-    if (!cachedPlan_) { appStatus_.showMessage("采集模块未运行"); return false; }
+    if (!isRunning()) {
+        appStatus_.showMessage("网络设备未连接");
+        return false;
+    }
+    if (!cachedPlan_) {
+        appStatus_.showMessage("采集模块未运行");
+        return false;
+    }
     packetOfBuffer_ = 0;
     sendRecvRequest();
     receiveTimer_.start();
@@ -180,13 +221,12 @@ bool DAQDevice::sendRecvRequest() const {
     return rawSend(p0QObj) && rawSend(p1QObj);
 }
 
-void DAQDevice::onSpecReceived() {
+void DAQDevice::onSpecReceived(DAQResult) {
     if (!cachedPlan_) return;
-    if (cachedPlan_->current().daq.isLoop)
-        restartReceive();
+    if (cachedPlan_->mode == DAQRunPlan::Mode::Loop) restartReceive();
     else {
-        emit receiveFinished(cachedPlan_);
-        stopReceive();
+        emit receiveFinished(std::move(*cachedPlan_));
+        doStopReceive();
     }
 }
 
@@ -203,8 +243,7 @@ void DAQDevice::onUdpPacket(const std::shared_ptr<const QByteArray> &data) {
     if (packetOfBuffer_ < allSpecPacket) return;
     packetOfBuffer_ = 0;
     appStatus_.setDAQReceiveStatus(static_cast<int>(specID_++), true);
-    cachedPlan_->current().daq.dataTime = QDateTime::currentDateTime();
-    cachedPlan_->current().daq.rawFrame = std::make_shared<const QByteArray>(
+    cachedPlan_->rawFrame = std::make_shared<const QByteArray>(
         reinterpret_cast<const char *>(specBuffer_), static_cast<int>(allSpecByte));
-    emit oneSPECReceived(cachedPlan_);
+    emit oneSPECReceived(cachedPlan_->makeResult());
 }
