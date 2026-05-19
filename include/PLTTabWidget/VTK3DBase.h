@@ -14,8 +14,7 @@
 #include <vtkWarpScalar.h>
 #include "Params/ListForComboBox.h"
 
-class IntRangeForLineEdit;
-class Int64RangeForLineEdit;
+#include "Params/RangeForLineEdit.h"
 
 // ============================================================
 // VTK3DConfig

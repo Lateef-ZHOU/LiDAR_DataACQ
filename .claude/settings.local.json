@@ -30,7 +30,14 @@
       "Read(//c/Program Files \\(x86\\)/CMake/bin/**)",
       "Read(//c/Users/kepheus/AppData/Local/Programs/CLion/bin/**)",
       "Read(//c/Users/kepheus/AppData/Local/JetBrains/**)",
-      "Bash(\"/c/Program Files/JetBrains/CLion 2026.1.1/bin/cmake/win/x64/bin/cmake\" --build \"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/cmake-build-release\" --target LiDAR_DataACQ)"
+      "Bash(\"/c/Program Files/JetBrains/CLion 2026.1.1/bin/cmake/win/x64/bin/cmake\" --build \"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/cmake-build-release\" --target LiDAR_DataACQ)",
+      "mcp__clion__search_text",
+      "mcp__clion__search_regex",
+      "Bash(where cmake *)",
+      "Bash(where msbuild *)",
+      "Bash(where ninja *)",
+      "Bash(ninja --version)",
+      "Bash(\"C:/Users/kepheus/CLionProjects/LiDAR_DataACQ/cmake-build-release/build.ninja\")"
     ]
   }
 }

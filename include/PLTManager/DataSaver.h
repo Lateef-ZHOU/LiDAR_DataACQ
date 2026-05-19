@@ -2,18 +2,18 @@
 #include "PLTStaticToolkit.h"
 #include "RUNManager/RunPlan.h"
 
-class DataProcessor;
-class RUNManager;
+#include "PLTManager/DataProcessor.h"
 
 // ============================================================
 // DataSaver — 异步数据存储
 //
-// watch() 连接 DataProcessor::axisDataReady 信号，
+// 构造函数连接 DataProcessor::axisDataReady 信号，
 // 收到 DAQResult 快照后异步写盘。
+// windProfileReady → onWindProfile 连接由外部完成。
 // ============================================================
 class DataSaver : public QObject {
     Q_OBJECT public:
-    explicit DataSaver(DataProcessor &processor, RUNManager &runManager, QObject *parent = nullptr);
+    explicit DataSaver(DataProcessor &processor, QObject *parent = nullptr);
 
     void watch(DAQResult result);
 

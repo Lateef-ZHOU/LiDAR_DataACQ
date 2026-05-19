@@ -3,12 +3,10 @@
 #include <QFile>
 #include <QTextStream>
 #include "PLTManager/DataProcessor.h"
-#include "RUNManager/RUNManager.h"
 
-DataSaver::DataSaver(DataProcessor &processor, RUNManager &runManager, QObject *parent)
+DataSaver::DataSaver(DataProcessor &processor, QObject *parent)
     : QObject(parent) {
     connect(&processor, &DataProcessor::axisDataReady, this, &DataSaver::onAxisDataReady);
-    connect(&runManager, &RUNManager::windProfileReady, this, &DataSaver::onWindProfile);
 }
 
 void DataSaver::watch(DAQResult) {}

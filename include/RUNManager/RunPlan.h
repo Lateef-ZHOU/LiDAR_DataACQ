@@ -22,10 +22,18 @@ public:
 };
 
 // ============================================================
-// PTZRunPlan — 云台控制指令（move-only，构造时强制传令牌）
+// PTZResult — 云台到达快照（copyable，全常量指针共享数据）
 // ============================================================
-class PTZResult;
+class PTZResult {
+public:
+    std::shared_ptr<const double> actualLongitude;
+    std::shared_ptr<const double> actualLatitude;
+};
 
+// ============================================================
+// PTZRunPlan — 云台控制指令（move-only，构造时强制传令牌）
+// Device 在 angleReached 时从 PTZRunPlan 构造并拷贝发出
+// ============================================================
 class PTZRunPlan {
 public:
     enum class Mode { Angle, Direc, Stop };
@@ -53,16 +61,6 @@ public:
     [[nodiscard]] PTZResult makeResult() const;
 };
 
-// ============================================================
-// PTZResult — 云台到达快照（copyable，全常量指针共享数据）
-// Device 在 angleReached 时从 PTZRunPlan 构造并拷贝发出
-// ============================================================
-class PTZResult {
-public:
-    std::shared_ptr<const double> actualLongitude;
-    std::shared_ptr<const double> actualLatitude;
-};
-
 inline PTZResult PTZRunPlan::makeResult() const {
     PTZResult r;
     r.actualLongitude = actualLongitude;
@@ -71,11 +69,30 @@ inline PTZResult PTZRunPlan::makeResult() const {
 }
 
 // ============================================================
+// DAQResult — 数采结果快照（copyable，全常量指针共享数据）
+// DataProcessor 消费 → 填入 spec/WS/CNR → 继续传递
+// ============================================================
+class DAQResult {
+public:
+    QString sessionName;
+    QDateTime sessionTime;
+    QDateTime dataTime;
+    RawFramePtr rawFrame;
+    SpecPtr homSpec, cdlSpec;
+    WindVecPtr homWS, homCNR, cdlWS, cdlCNR;
+    std::shared_ptr<const double> actualLongitude;
+    std::shared_ptr<const double> actualLatitude;
+
+    [[nodiscard]] bool dataReady() const { return homWS != nullptr && cdlWS != nullptr; }
+    [[nodiscard]] QString timeStr() const { return sessionTime.toString("yyyyMMdd_HHmmss"); }
+    [[nodiscard]] QString dateStr() const { return sessionTime.toString("yyyyMMdd"); }
+    [[nodiscard]] QString fileStem() const { return timeStr() + "_" + sessionName; }
+};
+
+// ============================================================
 // DAQRunPlan — 数采控制指令（move-only）
 // Device 持有 → 收包 → 构造 DAQResult 发出 → 移动交回
 // ============================================================
-class DAQResult;
-
 class DAQRunPlan {
 public:
     enum class Mode { OneShot, Loop, Stop };
@@ -100,28 +117,6 @@ public:
     [[nodiscard]] DAQResult makeResult() const;
 };
 
-// ============================================================
-// DAQResult — 数采结果快照（copyable，全常量指针共享数据）
-// Device 在 oneSpecReceived 时从 DAQRunPlan 构造并拷贝发出
-// DataProcessor 消费 → 填入 spec/WS/CNR → 继续传递
-// ============================================================
-class DAQResult {
-public:
-    QString sessionName;
-    QDateTime sessionTime;
-    QDateTime dataTime;
-    RawFramePtr rawFrame;
-    SpecPtr homSpec, cdlSpec;
-    WindVecPtr homWS, homCNR, cdlWS, cdlCNR;
-    std::shared_ptr<const double> actualLongitude;
-    std::shared_ptr<const double> actualLatitude;
-
-    [[nodiscard]] bool dataReady() const { return homWS != nullptr && cdlWS != nullptr; }
-    [[nodiscard]] QString timeStr() const { return sessionTime.toString("yyyyMMdd_HHmmss"); }
-    [[nodiscard]] QString dateStr() const { return sessionTime.toString("yyyyMMdd"); }
-    [[nodiscard]] QString fileStem() const { return timeStr() + "_" + sessionName; }
-};
-
 inline DAQResult DAQRunPlan::makeResult() const {
     DAQResult r;
     r.sessionName = sessionName;
@@ -132,4 +127,3 @@ inline DAQResult DAQRunPlan::makeResult() const {
     r.actualLatitude = actualLatitude;
     return r;
 }
-

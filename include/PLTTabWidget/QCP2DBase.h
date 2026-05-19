@@ -1,7 +1,7 @@
 #pragma once
 #include "qcustomplot.h"
 
-class IntRangeForLineEdit;
+#include "Params/RangeForLineEdit.h"
 
 // ============================================================
 // QCP2DConfig

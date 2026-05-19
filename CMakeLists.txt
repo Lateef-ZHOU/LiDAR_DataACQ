@@ -79,6 +79,9 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
 
+        # Device 基类
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
+
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
         ${CMAKE_SOURCE_DIR}/include/AppParamUIStore.h
@@ -184,6 +187,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/PTZTabWidget
         ${CMAKE_SOURCE_DIR}/include/RUNTabWidget
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget
+        ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/DAQ
         ${CMAKE_SOURCE_DIR}/include/PTZ
         ${CMAKE_SOURCE_DIR}/include/RUNManager

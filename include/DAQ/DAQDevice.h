@@ -9,8 +9,7 @@
 #include "Params/ListForComboBox.h"
 #include "RUNManager/RunPlan.h"
 
-class PlanToken;
-class DAQStaticToolkit;
+#include "DAQ/DAQStaticToolkit.h"
 
 class DAQDevice : public QThread {
     Q_OBJECT

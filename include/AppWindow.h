@@ -69,5 +69,5 @@ private:
                                  *store_.hom2DChart_, *store_.cdl2DChart_};
     // ── 采集运行 ──────────────────────────────────────────────
     RUNManager runManager_{daqDevice_, ptzDevice_, dataProcessor_, store_.statusBar};
-    DataSaver dataSaver_{dataProcessor_, runManager_};
+    DataSaver dataSaver_{dataProcessor_};
 };

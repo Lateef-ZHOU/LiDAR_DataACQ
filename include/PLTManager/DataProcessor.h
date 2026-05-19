@@ -1,16 +1,12 @@
 #pragma once
 #include <memory>
-#include <QDateTime>
-#include <QString>
-#include <QThread>
-#include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 #include "RUNManager/RunPlan.h"
 
-class DAQDevice;
-class VTK3DBase;
-class QCP2DBase;
+#include "DAQ/DAQDevice.h"
+#include "PLTTabWidget/QCP2DBase.h"
+#include "PLTTabWidget/VTK3DBase.h"
 
 Q_DECLARE_METATYPE(vtkSmartPointer<vtkUnsignedLongLongArray>)
 Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)

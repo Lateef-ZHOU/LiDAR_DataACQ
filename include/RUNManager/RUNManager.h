@@ -2,11 +2,11 @@
 #include <QObject>
 #include "RunPlan.h"
 
-class DAQDevice;
-class PTZDevice;
-class DataProcessor;
-class DataSaver;
-class AppStatusBar;
+#include "DAQ/DAQDevice.h"
+#include "PTZ/PTZDevice.h"
+#include "PLTManager/DataProcessor.h"
+#include "PLTManager/DataSaver.h"
+#include "Widgets/AppStatusBar.h"
 
 class RUNManager : public QObject {
     Q_OBJECT
