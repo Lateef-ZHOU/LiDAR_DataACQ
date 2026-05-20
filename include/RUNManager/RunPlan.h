@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <QByteArray>
 #include <QDateTime>
 #include <QString>
 #include <vtkSmartPointer.h>
@@ -22,6 +23,29 @@ public:
 };
 
 // ============================================================
+// PlanBase — Plan 虚基类，DeviceBase 通过此接口操控 Plan
+// ============================================================
+class PlanBase {
+public:
+    virtual ~PlanBase() = default;
+
+    virtual QByteArray buildCommand() const = 0;
+    virtual int expectedDurationMs() const = 0;
+    virtual void initReceive() = 0;
+    virtual void feedData(QByteArray data) = 0;
+    virtual bool isComplete() const = 0;
+    virtual bool isStop() const = 0;
+
+    [[nodiscard]] const std::shared_ptr<const PlanToken> &getToken() const { return token_; }
+    explicit operator bool() const { return token_ != nullptr; }
+
+protected:
+    std::shared_ptr<const PlanToken> token_;
+    PlanBase() = default;
+    PlanBase(std::shared_ptr<const PlanToken> t) : token_(std::move(t)) {}
+};
+
+// ============================================================
 // PTZResult — 云台到达快照（copyable，全常量指针共享数据）
 // ============================================================
 class PTZResult {
@@ -31,24 +55,22 @@ public:
 };
 
 // ============================================================
-// PTZRunPlan — 云台控制指令（move-only，构造时强制传令牌）
-// Device 在 angleReached 时从 PTZRunPlan 构造并拷贝发出
+// PTZRunPlan — 云台控制指令
 // ============================================================
-class PTZRunPlan {
+class PTZRunPlan : public PlanBase {
 public:
     enum class Mode { Angle, Direc, Stop };
     PTZRunPlan() : mode(Mode::Stop) {}
     PTZRunPlan(std::shared_ptr<const PlanToken> token, const double lon, const double lat)
-        : token(std::move(token)), mode(Mode::Angle), presetLongitude(lon), presetLatitude(lat) {}
+        : PlanBase(std::move(token)), mode(Mode::Angle), presetLongitude(lon), presetLatitude(lat) {}
     PTZRunPlan(std::shared_ptr<const PlanToken> token, const PTZStaticToolkit::Direction dir,
                const int hSpeed, const int vSpeed)
-        : token(std::move(token)), mode(Mode::Direc), direc(dir),
+        : PlanBase(std::move(token)), mode(Mode::Direc), direc(dir),
           hSpeed(static_cast<quint8>(hSpeed)), vSpeed(static_cast<quint8>(vSpeed)) {}
+    PTZRunPlan(const PTZRunPlan &) = default;
     PTZRunPlan(PTZRunPlan &&) = default;
     PTZRunPlan &operator=(PTZRunPlan &&) = default;
-    Q_DISABLE_COPY(PTZRunPlan)
 
-    const std::shared_ptr<const PlanToken> token;
     const Mode mode;
     const PTZStaticToolkit::Direction direc = PTZStaticToolkit::Up;
     const quint8 hSpeed = 0;
@@ -59,6 +81,13 @@ public:
     std::shared_ptr<const double> actualLatitude;
 
     [[nodiscard]] PTZResult makeResult() const;
+
+    QByteArray buildCommand() const override { /* TODO */ return {}; }
+    int expectedDurationMs() const override { return 5000; }
+    void initReceive() override {}
+    void feedData(QByteArray data) override { /* 解析角度，填入 actualLongitude/actualLatitude */ }
+    bool isComplete() const override { return actualLongitude != nullptr; }
+    bool isStop() const override { return mode == Mode::Stop; }
 };
 
 inline PTZResult PTZRunPlan::makeResult() const {
@@ -70,7 +99,6 @@ inline PTZResult PTZRunPlan::makeResult() const {
 
 // ============================================================
 // DAQResult — 数采结果快照（copyable，全常量指针共享数据）
-// DataProcessor 消费 → 填入 spec/WS/CNR → 继续传递
 // ============================================================
 class DAQResult {
 public:
@@ -90,21 +118,19 @@ public:
 };
 
 // ============================================================
-// DAQRunPlan — 数采控制指令（move-only）
-// Device 持有 → 收包 → 构造 DAQResult 发出 → 移动交回
+// DAQRunPlan — 数采控制指令
 // ============================================================
-class DAQRunPlan {
+class DAQRunPlan : public PlanBase {
 public:
     enum class Mode { OneShot, Loop, Stop };
 
     DAQRunPlan() : mode(Mode::Stop) {}
     explicit DAQRunPlan(std::shared_ptr<const PlanToken> token, const bool isLoop, const bool save = true)
-        : token(std::move(token)), mode(isLoop ? Mode::Loop : Mode::OneShot), saveData(save) {}
+        : PlanBase(std::move(token)), mode(isLoop ? Mode::Loop : Mode::OneShot), saveData(save) {}
+    DAQRunPlan(const DAQRunPlan &) = default;
     DAQRunPlan(DAQRunPlan &&) = default;
     DAQRunPlan &operator=(DAQRunPlan &&) = default;
-    Q_DISABLE_COPY(DAQRunPlan)
 
-    const std::shared_ptr<const PlanToken> token;
     const Mode mode;
     QString sessionName;
     QDateTime sessionTime;
@@ -115,6 +141,13 @@ public:
     std::shared_ptr<const double> actualLatitude;
 
     [[nodiscard]] DAQResult makeResult() const;
+
+    QByteArray buildCommand() const override { /* TODO */ return {}; }
+    int expectedDurationMs() const override { return (durationSec + 2) * 1000; }
+    void initReceive() override { rawFrame.reset(); }
+    void feedData(QByteArray data) override { /* 累积数据包，填满后构造 rawFrame */ }
+    bool isComplete() const override { return rawFrame != nullptr; }
+    bool isStop() const override { return mode == Mode::Stop; }
 };
 
 inline DAQResult DAQRunPlan::makeResult() const {
