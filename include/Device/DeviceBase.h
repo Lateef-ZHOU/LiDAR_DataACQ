@@ -1,66 +1,45 @@
 #pragma once
 #include <functional>
 #include <memory>
-#include <QThread>
+#include <QObject>
 #include <QTimer>
+#include "HandleBase.h"
 #include "RUNManager/RunPlan.h"
 
 // ============================================================
-// HandleBase — 设备句柄抽象接口
-// ============================================================
-class HandleBase {
-public:
-    virtual ~HandleBase() = default;
-    virtual bool loop(std::function<void(const QByteArray &)> onData) = 0; // [run 线程] 阻塞
-    virtual void breakLoop() = 0;                                           // [主线程] 中断 loop
-    virtual bool send(const QByteArray &data) = 0;                          // [主线程] 发送
-    virtual QByteArray filter(const QByteArray &raw) = 0;                   // [run 线程] 返回空 = 无效
-};
-
-// ============================================================
-// DeviceBase — 设备虚基类
+// DeviceBase<HandleT, ParamT> — 设备虚基类
 //
 // 纯虚钩子（子类实现）：无。所有设备行为由 HandleBase + PlanBase 注入。
 //
 // 线程约定：
 //   [主线程]   — 由主线程 / RUNManager 调用
-//   [run 线程] — 由 QThread::run() 内部调用
+//   [run 线程] — 由 HandleBase::run() 内部调用
 //   [任意线程] — 主线程或 run 线程均可能调用，子类须自行保证线程安全
-//
-// 注意：不使用 Q_OBJECT，signals 留在派生类中声明。
 // ============================================================
-class DeviceBase : public QThread {
+template<typename HandleT, typename ParamT>
+class DeviceBase : public QObject {
 public:
-    explicit DeviceBase(QObject *parent = nullptr) : QThread(parent) {
+    explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
     }
 
-    ~DeviceBase() override = default;
+    ~DeviceBase() override { disconnectFromDevice(); }
 
     // ════════════════════════════════════════════════════════════
     // 1. 设备连接 / 断联
     // ════════════════════════════════════════════════════════════
 
-    void connectDevice(std::unique_ptr<HandleBase> handle) { // [主线程] 接管句柄所有权
-        if (isRunning()) { disconnectFromDevice(); }
+    void connectDevice(std::unique_ptr<HandleBase<HandleT, ParamT> > handle) { // [主线程]
+        if (cachedHandle_) { disconnectFromDevice(); }
         cachedHandle_ = std::move(handle);
-        start();
+        cachedHandle_->setDataCallback([this](const QByteArray &data) { onDataReceived(data); });
+        cachedHandle_->connectToDevice();
     }
 
     void disconnectFromDevice() { // [主线程]
         if (!cachedHandle_) { return; }
-        cachedHandle_->breakLoop();
-        if (wait(2000)) { return; }
-        terminate();
-        wait();
-    }
-
-private:
-    // ReSharper disable once CppOverrideWithDifferentVisibility
-    void run() override { // [run 线程]
-        if (!cachedHandle_) { return; }
-        cachedHandle_->loop([this](const QByteArray &data) { onDataReceived(data); });
+        cachedHandle_->disconnectFromDevice();
     }
 
 public:
@@ -69,7 +48,7 @@ public:
     // ════════════════════════════════════════════════════════════
 
     [[nodiscard]] bool tryLock(std::shared_ptr<const PlanToken> token) { // [主线程]
-        if (!isRunning()) { return false; }
+        if (!cachedHandle_ || !cachedHandle_->isRunning()) { return false; }
         if (cachedToken_ && cachedToken_ != token) { return false; }
         cachedToken_ = std::move(token);
         tokenConnection_ = connect(cachedToken_.get(), &QObject::destroyed, this, &DeviceBase::doRelease);
@@ -112,7 +91,7 @@ public:
     // ════════════════════════════════════════════════════════════
 
     [[nodiscard]] bool beginStartRun(std::unique_ptr<PlanBase> plan) { // [主线程]
-        if (!isRunning()) { return false; }
+        if (!cachedHandle_ || !cachedHandle_->isRunning()) { return false; }
         if (!plan || !tryLock(std::shared_ptr(plan->getToken()))) { return false; }
         if (plan->isStop()) { return false; }
         plan->initReceive();
@@ -166,6 +145,6 @@ private:
     std::shared_ptr<const PlanToken> cachedToken_;
     QMetaObject::Connection tokenConnection_;
     std::unique_ptr<PlanBase> cachedPlan_;
-    std::unique_ptr<HandleBase> cachedHandle_;
+    std::unique_ptr<HandleBase<HandleT, ParamT> > cachedHandle_;
     QTimer resendTimer_;
 };

@@ -6,37 +6,12 @@
 // clang-format on
 
 // ============================================================
-// sendUDPPacket
-// ============================================================
-bool DAQStaticToolkit::sendUDPPacket(pcap_t *const pcapHandle_, const QByteArray &srcMAC, const QByteArray &dstMAC,
-                                     const quint32 &srcIPv4, const quint32 &dstIPv4, const quint16 &srcPort,
-                                     const quint16 &dstPort, const QByteArray &payload) {
-    if (!pcapHandle_) { return false; }
-    if (const QByteArray pkt = BuildUDPPacket(srcMAC, dstMAC, srcIPv4, dstIPv4, srcPort, dstPort, payload);
-        pcap_sendpacket(pcapHandle_, reinterpret_cast<const u_char *>(pkt.constData()), static_cast<int>(pkt.size()))) {
-        return false;
-    }
-    return true;
-}
-
-// ============================================================
-// sendARPReply
-// ============================================================
-bool DAQStaticToolkit::sendARPReply(pcap_t *const pcapHandle_, const QByteArray &srcMAC, const quint32 &srcIP,
-                                    const QByteArray &dstMAC, const quint32 &dstIP) {
-    if (!pcapHandle_) { return false; }
-    if (const QByteArray pkt = BuildARPPacket(srcMAC, dstMAC, srcIP, dstIP); pcap_sendpacket(
-        pcapHandle_, reinterpret_cast<const u_char *>(pkt.constData()), static_cast<int>(pkt.size()))) { return false; }
-    return true;
-}
-
-// ============================================================
-// BuildUDPPacket
+// buildUDPPacket
 //
 // 构建完整的 Ethernet II / IPv4 / UDP 帧。
 // 包结构：以太网头(14) + IP头(20) + UDP头(8) + Payload
 // ============================================================
-QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+QByteArray DAQStaticToolkit::buildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                                             const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
                                             const QByteArray &payload) {
     const int totalLen = 14 + 20 + 8 + static_cast<int>(payload.size());
@@ -104,11 +79,11 @@ QByteArray DAQStaticToolkit::BuildUDPPacket(const QByteArray &srcMAC, const QByt
 }
 
 // ============================================================
-// BuildARPPacket
+// buildARPPacket
 //
 // 构建 ARP 应答帧（操作码 = 2，共 42 字节）。
 // ============================================================
-QByteArray DAQStaticToolkit::BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
+QByteArray DAQStaticToolkit::buildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
                                             const quint32 &dstIPv4) {
     if (srcMAC.size() != 6 || dstMAC.size() != 6) return {};
 

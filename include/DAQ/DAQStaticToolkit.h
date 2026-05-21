@@ -19,29 +19,18 @@ public:
     ~DAQStaticToolkit() = delete;
 
 public:
-    // ── 以太网帧发送 ─────────────────────────────────────────────
-    [[nodiscard]] static bool sendUDPPacket(pcap_t *, const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
-                              const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
-                              const QByteArray &payload);
-
-    // 发送 ARP 应答
-    [[nodiscard]] static bool sendARPReply(pcap_t *, const QByteArray &srcMAC, const quint32 &srcIP, const QByteArray &dstMAC,
-                             const quint32 &dstIP);
-
     // ── 协议包构造（静态，返回 QByteArray）───────────────────────
+    [[nodiscard]] static QByteArray buildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC,
+                                                   const quint32 &srcIPv4, const quint32 &dstIPv4,
+                                                   const quint16 &srcPort, const quint16 &dstPort,
+                                                   const QByteArray &payload);
+
+    [[nodiscard]] static QByteArray buildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC,
+                                                   const quint32 &srcIPv4, const quint32 &dstIPv4);
+
     [[nodiscard]] static QByteArray buildParamsGain(quint16 gain);
     [[nodiscard]] static QByteArray buildParamsMaxValue(quint16 maxValue);
     [[nodiscard]] static QByteArray buildParamsDuration(quint16 durationSec);
-
-private:
-    // 构建完整的 Ethernet II / IPv4 / UDP 帧（含 IP 与 UDP 校验和）
-    [[nodiscard]] static QByteArray BuildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
-                                     const quint32 &dstIPv4, const quint16 &srcPort, const quint16 &dstPort,
-                                     const QByteArray &payload);
-
-    // 构建 ARP 应答帧（操作码 = 2）
-    [[nodiscard]] static QByteArray BuildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC, const quint32 &srcIPv4,
-                                     const quint32 &dstIPv4);
 
 private:
     [[nodiscard]] static quint16 CalcIPChecksum(const unsigned char *data, int length);
