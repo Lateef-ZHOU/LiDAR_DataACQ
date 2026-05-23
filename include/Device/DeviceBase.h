@@ -7,16 +7,16 @@
 #include "RUNManager/RunPlan.h"
 
 // ============================================================
-// DeviceBase<HandleT, ParamT> — 设备虚基类
+// DeviceBase<HandleT> — 设备虚基类
 //
-// 纯虚钩子（子类实现）：无。所有设备行为由 HandleBase + PlanBase 注入。
+// 纯虚钩子（子类实现）：无。所有设备行为由 HandleT 注入。
 //
 // 线程约定：
 //   [主线程]   — 由主线程 / RUNManager 调用
-//   [run 线程] — 由 HandleBase::run() 内部调用
+//   [run 线程] — 由 HandleT worker 线程内部调用
 //   [任意线程] — 主线程或 run 线程均可能调用，子类须自行保证线程安全
 // ============================================================
-template<typename HandleT, typename ParamT>
+template<typename HandleT>
 class DeviceBase : public QObject {
 public:
     explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {
@@ -30,7 +30,7 @@ public:
     // 1. 设备连接 / 断联
     // ════════════════════════════════════════════════════════════
 
-    void connectDevice(std::unique_ptr<HandleBase<HandleT, ParamT> > handle) { // [主线程]
+    void connectDevice(std::unique_ptr<HandleT> handle) { // [主线程]
         if (cachedHandle_) { disconnectFromDevice(); }
         cachedHandle_ = std::move(handle);
         cachedHandle_->setDataCallback([this](const QByteArray &data) { onDataReceived(data); });
@@ -48,7 +48,7 @@ public:
     // ════════════════════════════════════════════════════════════
 
     [[nodiscard]] bool tryLock(std::shared_ptr<const PlanToken> token) { // [主线程]
-        if (!cachedHandle_ || !cachedHandle_->isRunning()) { return false; }
+        if (!cachedHandle_ || !cachedHandle_->isOpen()) { return false; }
         if (cachedToken_ && cachedToken_ != token) { return false; }
         cachedToken_ = std::move(token);
         tokenConnection_ = connect(cachedToken_.get(), &QObject::destroyed, this, &DeviceBase::doRelease);
@@ -91,7 +91,7 @@ public:
     // ════════════════════════════════════════════════════════════
 
     [[nodiscard]] bool beginStartRun(std::unique_ptr<PlanBase> plan) { // [主线程]
-        if (!cachedHandle_ || !cachedHandle_->isRunning()) { return false; }
+        if (!cachedHandle_ || !cachedHandle_->isOpen()) { return false; }
         if (!plan || !tryLock(std::shared_ptr(plan->getToken()))) { return false; }
         if (plan->isStop()) { return false; }
         plan->initReceive();
@@ -145,6 +145,6 @@ private:
     std::shared_ptr<const PlanToken> cachedToken_;
     QMetaObject::Connection tokenConnection_;
     std::unique_ptr<PlanBase> cachedPlan_;
-    std::unique_ptr<HandleBase<HandleT, ParamT> > cachedHandle_;
+    std::unique_ptr<HandleT> cachedHandle_;
     QTimer resendTimer_;
 };
