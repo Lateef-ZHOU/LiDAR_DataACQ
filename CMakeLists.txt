@@ -43,7 +43,7 @@ else()
 endif()
 
 set(CMAKE_PREFIX_PATH
-        "C:/CPPLibrary/Qt/6.11.0/${QT_COMPILER_SUFFIX}"
+        "C:/CPPLibrary/Qt/6.11.1/${QT_COMPILER_SUFFIX}"
         "C:/CPPLibrary/NPCap"
         "C:/CPPLibrary/VisualizationToolkit"
         "C:/CPPLibrary/QCustomPlot"
