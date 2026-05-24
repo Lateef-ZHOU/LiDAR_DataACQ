@@ -1,5 +1,4 @@
 #pragma once
-#include <functional>
 #include <memory>
 #include <numeric>
 #include <QThread>
@@ -9,6 +8,13 @@
 #include "DAQ/DAQStaticToolkit.h"
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
+#include "Widgets/AppStatusBar.h"
+
+// ============================================================
+// DataCallback — C 风格回调：静态函数 + void* user
+// 避免 std::function 和 lambda 捕获的隐晦，生命周期完全透明
+// ============================================================
+using DataCallback = void (*)(void *user, const QByteArray &data);
 
 // ============================================================
 // HandleBase.h — 设备句柄（多线程异步 I/O 封装）
@@ -20,9 +26,13 @@
 //     → SerialHandle / PcapHandle          — 具体设备句柄
 //
 // HandleBase::run() 为 final，通过所有权传递管理 Session 生命周期：
-//   session_ = doConnect()                → 创建会话
-//   doLoop(session_, dataCallback_)       → 阻塞循环（回调以参数传入，子类不直接持有）
-//   doDisconnect(std::move(session_))     → 清理会话，session_ 置空
+//   session_ = doConnect()           → 创建会话
+//   doLoop(session_)                 → 阻塞循环（通过 dataCallback() 虚函数向上派发数据）
+//   doDisconnect(std::move(session_))→ 清理会话，session_ 置空
+//
+// HandleBase 构造时注入 AppStatusBar 引用（protected），派生类可通过
+// statusBar_ 向 UI 推送状态信息。dataCallback() 为 protected 虚函数，
+// 默认空实现，由最终业务子类重写以接收设备数据。
 //
 // 注意：SerialSession 和 PcapSession 在这一层不可能完全平齐——
 //   pcap 是同步阻塞模型，QSerialPort 是事件驱动非阻塞模型。
@@ -32,14 +42,16 @@
 // ============================================================
 // PTZParams — 云台串口参数
 // ============================================================
-struct PTZParams {
+struct PTZParams
+{
     QString portName;
     QSerialPort::BaudRate baudRate = QSerialPort::Baud9600;
     QSerialPort::DataBits dataBits = QSerialPort::Data8;
     QSerialPort::StopBits stopBits = QSerialPort::OneStop;
     QSerialPort::Parity parity = QSerialPort::NoParity;
 
-    bool operator==(const PTZParams &o) const {
+    bool operator==(const PTZParams &o) const
+    {
         return portName == o.portName && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
                parity == o.parity;
     }
@@ -50,16 +62,17 @@ struct PTZParams {
 // ============================================================
 // DAQParams — 数采参数
 // ============================================================
-struct DAQParams {
+struct DAQParams
+{
     NetworkInterfaceInfo ifaceInfo;
     quint32 hostIPv4 = 0;
     quint16 hostPort = 0;
     quint32 deviceIPv4 = 0;
     quint16 devicePort = 0;
 
-    bool operator==(const DAQParams &o) const {
-        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort && deviceIPv4 == o.
-               deviceIPv4 && devicePort == o.devicePort;
+    bool operator==(const DAQParams &o) const
+    {
+        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
     }
     bool operator!=(const DAQParams &o) const { return !operator==(o); }
 };
@@ -67,46 +80,78 @@ struct DAQParams {
 // ============================================================
 // HandleBase<SessionT> — QThread 子类，封装公共 I/O 接口
 // ============================================================
-template<typename SessionT, typename ParamT> struct HandleBase : public QThread {
+template <typename SessionT, typename ParamT>
+class HandleBase : public QThread
+{
+public:
+    using ParamType = ParamT;
     Q_DISABLE_COPY(HandleBase)
 
-    HandleBase() = default;
+public:
+    explicit HandleBase(const AppStatusBar &statusBar,
+                        DataCallback onData, void *onDataUser)
+        : statusBar_(statusBar), onDataCallback_(onData), onDataUser_(onDataUser)
+    {
+    }
 
     ~HandleBase() override { wait(); }
 
-    void setDataCallback(std::function<void(const QByteArray &)> cb) { dataCallback_ = std::move(cb); }
-
-    void connectToDevice(const ParamT &params) {
-        if (session_ && params(session_) != params) {
+    void connectToDevice(const ParamT &params)
+    {
+        if (session_ && params(session_) != params)
+        {
             doBreakLoop(session_);
             wait();
         }
-        if (!session_) {
+        if (!session_)
+        {
             params_ = params;
             start();
         }
     }
 
-    void disconnectFromDevice() {
+    void disconnectFromDevice()
+    {
         doBreakLoop(session_);
         wait();
     }
 
-    virtual bool send(const QByteArray &data) const { return doSend(session_, data); }
+    virtual bool send(const QByteArray &data) const
+    {
+        if (!session_)
+        {
+            statusBar_.showMessage("设备未连接，无法发送数据");
+            return false;
+        }
+        return doSend(session_, data);
+    }
 
 protected:
-    void run() final {
+    const AppStatusBar &statusBar_;
+
+    const DataCallback onDataCallback_;
+    void *const onDataUser_;
+
+    void run() final
+    {
         session_ = doConnect(params_);
-        if (!session_) return;
-        doLoop(session_, dataCallback_);
+        if (!session_)
+        {
+            statusBar_.showMessage("设备连接失败");
+            return;
+        }
+        statusBar_.showMessage("设备连接成功");
+        doLoop(session_);
+        statusBar_.showMessage("设备连接断开");
         doDisconnect(std::move(session_));
     }
+
+    virtual void dataCallback(const QByteArray &data) = 0;
 
 private:
     virtual std::unique_ptr<SessionT> doConnect(const ParamT &params) = 0;
 
-    virtual void doLoop(const std::unique_ptr<SessionT> &session,
-                        const std::function<void(const QByteArray &)> &dataCallback) = 0;
+    virtual void doLoop(const std::unique_ptr<SessionT> &session) = 0;
 
     virtual void doDisconnect(std::unique_ptr<SessionT> session) = 0;
 
@@ -118,7 +163,6 @@ private:
 
     std::unique_ptr<SessionT> session_;
     ParamT params_;
-    std::function<void(const QByteArray &)> dataCallback_;
 };
 
 // ============================================================
@@ -127,58 +171,73 @@ private:
 // IS-A QSerialPort：自身即为 worker 线程的事件锚点，无需额外 getter。
 // onDataReceived 内部完成 7 字节帧解析，回调收到的是校验通过的完整帧。
 // ============================================================
-class SerialSession : public QSerialPort {
+class SerialSession : public QSerialPort
+{
     Q_DISABLE_COPY(SerialSession)
 
 public:
-    static std::unique_ptr<SerialSession> createSession(const PTZParams &params) {
+    static std::unique_ptr<SerialSession> createSession(const PTZParams &params)
+    {
         auto s = std::unique_ptr<SerialSession>(new SerialSession(params));
-        if (!s->open(QIODevice::ReadWrite)) return nullptr;
+        if (!s->open(QIODevice::ReadWrite))
+            return nullptr;
         return s;
     }
 
-    [[nodiscard]] PTZParams params() const {
+    [[nodiscard]] PTZParams params() const
+    {
         return {portName(), static_cast<BaudRate>(baudRate()), dataBits(), stopBits(), parity()};
     }
 
     bool rawSend(const QByteArray &data) { return write(data) != -1 && flush(); }
 
     // 代理：监听 readyRead → 帧解析 → 回调完整帧（DirectConnection，同线程）
-    QMetaObject::Connection onDataReceived(std::function<void(const QByteArray &)> callback) {
-        callback_ = std::move(callback);
-        return connect(this, &QIODevice::readyRead, this, [this] { onReadyRead(); }, Qt::DirectConnection);
+    QMetaObject::Connection onDataReceived(DataCallback callback, void *user)
+    {
+        callback_ = callback;
+        user_ = user;
+        return connect(this, &QIODevice::readyRead, this, [this]
+                       { onReadyRead(); }, Qt::DirectConnection);
     }
 
 private:
-    explicit SerialSession(const PTZParams &params) : QSerialPort(params.portName) {
+    explicit SerialSession(const PTZParams &params) : QSerialPort(params.portName)
+    {
         setBaudRate(params.baudRate);
         setDataBits(params.dataBits);
         setStopBits(params.stopBits);
         setParity(params.parity);
     }
 
-    void onReadyRead() {
+    void onReadyRead()
+    {
         buffer_.append(readAll());
-        while (buffer_.size() >= 7) {
+        while (buffer_.size() >= 7)
+        {
             const int start = buffer_.indexOf('\xff');
-            if (start < 0) {
+            if (start < 0)
+            {
                 buffer_.clear();
                 break;
             }
-            if (start > 0) buffer_.remove(0, start);
-            if (buffer_.size() < 7) break;
+            if (start > 0)
+                buffer_.remove(0, start);
+            if (buffer_.size() < 7)
+                break;
             if (const auto sum = std::accumulate(buffer_.cbegin() + 1, buffer_.cbegin() + 6, 0u) & 0xff;
-                static_cast<quint8>(buffer_[6]) != sum) {
+                static_cast<quint8>(buffer_[6]) != sum)
+            {
                 buffer_.remove(0, 1);
                 continue;
             }
-            callback_(buffer_.left(7));
+            callback_(user_, buffer_.left(7));
             buffer_.remove(0, 7);
         }
     }
 
     QByteArray buffer_;
-    std::function<void(const QByteArray &)> callback_;
+    DataCallback callback_ = nullptr;
+    void *user_ = nullptr;
 };
 
 // ============================================================
@@ -190,26 +249,36 @@ private:
 // startLoop 内部将 this 伪装为 user 传入 pcap_loop，静态函数
 // onPacket 回译后完成 EtherType 解析并回调。
 // ============================================================
-class PcapSession {
+class PcapSession
+{
     Q_DISABLE_COPY(PcapSession)
 
 public:
-    static std::unique_ptr<PcapSession> createSession(const DAQParams &params) {
+    static std::unique_ptr<PcapSession> createSession(const DAQParams &params)
+    {
         auto s = std::unique_ptr<PcapSession>(new PcapSession(params));
-        if (!s->connectToDevice()) return nullptr;
+        if (!s->connectToDevice())
+            return nullptr;
         return s;
     }
 
-    ~PcapSession() { if (handle_) pcap_close(handle_); }
+    ~PcapSession()
+    {
+        if (handle_)
+            pcap_close(handle_);
+    }
 
     [[nodiscard]] const DAQParams &params() const { return params_; }
 
-    void breakLoop() const {
-        if (!handle_) return;
+    void breakLoop() const
+    {
+        if (!handle_)
+            return;
         pcap_breakloop(handle_);
     }
 
-    bool rawSend(const QByteArray &data) const {
+    bool rawSend(const QByteArray &data) const
+    {
         const auto pkt = DAQStaticToolkit::buildUDPPacket(params_.ifaceInfo.macAddress, params_.ifaceInfo.macAddress,
                                                           params_.hostIPv4, params_.deviceIPv4, params_.hostPort,
                                                           params_.devicePort, data);
@@ -218,31 +287,37 @@ public:
     }
 
     // 启动阻塞循环，回调收到 IPv4 数据包 payload（fromRawData 零拷贝）
-    void startLoop(std::function<void(const QByteArray &)> callback) {
-        callback_ = std::move(callback);
+    void startLoop(DataCallback callback, void *user)
+    {
+        callback_ = callback;
+        user_ = user;
         pcap_loop(handle_, -1, onPacket, reinterpret_cast<u_char *>(this));
     }
 
 private:
     explicit PcapSession(const DAQParams &params) : params_(params) {}
 
-    bool connectToDevice() {
+    bool connectToDevice()
+    {
         char errbuf[PCAP_ERRBUF_SIZE];
         handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
-        if (!handle_) return false;
+        if (!handle_)
+            return false;
 
         const QString filterStr = QStringLiteral(
-                    "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
-                .arg(IPv4ParamForLineEdit::format(params_.hostIPv4), IntParamForLineEdit::format(params_.hostPort),
-                     IPv4ParamForLineEdit::format(params_.deviceIPv4), IntParamForLineEdit::format(params_.devicePort));
+                                      "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
+                                      .arg(IPv4ParamForLineEdit::format(params_.hostIPv4), IntParamForLineEdit::format(params_.hostPort),
+                                           IPv4ParamForLineEdit::format(params_.deviceIPv4), IntParamForLineEdit::format(params_.devicePort));
 
         bpf_program fcode{};
-        if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0) {
+        if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
+        {
             pcap_close(handle_);
             handle_ = nullptr;
             return false;
         }
-        if (pcap_setfilter(handle_, &fcode) < 0) {
+        if (pcap_setfilter(handle_, &fcode) < 0)
+        {
             pcap_freecode(&fcode);
             pcap_close(handle_);
             handle_ = nullptr;
@@ -252,26 +327,31 @@ private:
         return true;
     }
 
-    static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet) {
+    static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet)
+    {
         auto *self = reinterpret_cast<PcapSession *>(user);
-        if (pkthdr->caplen != pkthdr->len) return;
-        switch (qFromBigEndian<quint16>(packet + 12)) {
-            // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
-            case 0x0800:
-                self->callback_(QByteArray::fromRawData(
-                    reinterpret_cast<const char *>(packet + 42),
-                    static_cast<int>(pkthdr->caplen) - 42));
-                break;
-            case 0x0806:
-                self->replayARP(
-                    QByteArray(reinterpret_cast<const char *>(packet + 22), 6),
-                    qFromBigEndian<quint32>(packet + 28));
-                break;
-            default: break;
+        if (pkthdr->caplen != pkthdr->len)
+            return;
+        switch (qFromBigEndian<quint16>(packet + 12))
+        {
+        // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
+        case 0x0800:
+            self->callback_(self->user_, QByteArray::fromRawData(
+                                             reinterpret_cast<const char *>(packet + 42),
+                                             static_cast<int>(pkthdr->caplen) - 42));
+            break;
+        case 0x0806:
+            self->replayARP(
+                QByteArray(reinterpret_cast<const char *>(packet + 22), 6),
+                qFromBigEndian<quint32>(packet + 28));
+            break;
+        default:
+            break;
         }
     }
 
-    void replayARP(const QByteArray &dstMAC, const quint32 dstIPv4) const {
+    void replayARP(const QByteArray &dstMAC, const quint32 dstIPv4) const
+    {
         const auto arp = DAQStaticToolkit::buildARPPacket(params_.ifaceInfo.macAddress, dstMAC, params_.hostIPv4,
                                                           dstIPv4);
         pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(arp.constData()), static_cast<int>(arp.size()));
@@ -279,38 +359,59 @@ private:
 
     const DAQParams params_;
     pcap_t *handle_ = nullptr;
-    std::function<void(const QByteArray &)> callback_;
+    DataCallback callback_ = nullptr;
+    void *user_ = nullptr;
 };
 
 // ============================================================
 // SerialHandle — QSerialPort 异步封装
 // ============================================================
-struct SerialHandle : HandleBase<SerialSession, PTZParams> {
-    using HandleBase::HandleBase;
+class SerialHandle : public HandleBase<SerialSession, PTZParams>
+{
+    Q_OBJECT
+
+public:
+    explicit SerialHandle(const AppStatusBar &statusBar,
+                          DataCallback onData, void *onDataUser)
+        : HandleBase(statusBar, onData, onDataUser)
+    {
+    }
 
     ~SerialHandle() override { disconnectFromDevice(); }
 
-private:
-    std::unique_ptr<SerialSession> doConnect(const PTZParams &params) override {
+signals:
+    void connectionChanged();
+    std::unique_ptr<SerialSession> doConnect(const PTZParams &params) override
+    {
         return SerialSession::createSession(params);
     }
 
     PTZParams params(const std::unique_ptr<SerialSession> &session) const override { return session->params(); }
 
-    void doLoop(const std::unique_ptr<SerialSession> &s,
-                const std::function<void(const QByteArray &)> &dataCallback) override {
-        const auto conn = s->onDataReceived(dataCallback);
+    void doLoop(const std::unique_ptr<SerialSession> &s) override
+    {
+        if (!onDataCallback_)
+        {
+            statusBar_.showMessage("数据回调未设置，无法接收数据");
+            return;
+        }
+        emit connectionChanged();
+        statusBar_.setPTZSerialStatus(params(s).portName);
+        const auto conn = s->onDataReceived(onDataCallback_, onDataUser_);
         exec();
         disconnect(conn);
+        statusBar_.resetPTZSerialStatus();
+        emit connectionChanged();
     }
 
     void doDisconnect(std::unique_ptr<SerialSession>) override {}
     void doBreakLoop(const std::unique_ptr<SerialSession> & /*s*/) override { quit(); }
 
-    bool doSend(const std::unique_ptr<SerialSession> &session, const QByteArray &data) const override {
+    bool doSend(const std::unique_ptr<SerialSession> &session, const QByteArray &data) const override
+    {
         bool ok = false;
-        QMetaObject::invokeMethod(session.get(), [&] { ok = session->rawSend(data); },
-                                  Qt::BlockingQueuedConnection);
+        QMetaObject::invokeMethod(session.get(), [&]
+                                  { ok = session->rawSend(data); }, Qt::BlockingQueuedConnection);
         return ok;
     }
 };
@@ -318,28 +419,53 @@ private:
 // ============================================================
 // PcapHandle — pcap 异步封装
 // ============================================================
-struct PcapHandle : public HandleBase<PcapSession, DAQParams> {
-    using HandleBase::HandleBase;
+class PcapHandle : public HandleBase<PcapSession, DAQParams>
+{
+    Q_OBJECT
+
+public:
+    explicit PcapHandle(const AppStatusBar &statusBar,
+                        DataCallback onData, void *onDataUser)
+        : HandleBase(statusBar, onData, onDataUser)
+    {
+    }
 
     ~PcapHandle() override { disconnectFromDevice(); }
 
+signals:
+    void connectionChanged();
+
 protected:
-    void doLoop(const std::unique_ptr<PcapSession> &s,
-                const std::function<void(const QByteArray &)> &dataCallback) override {
-        s->startLoop(dataCallback);
+    void doLoop(const std::unique_ptr<PcapSession> &s) override
+    {
+        if (!onDataCallback_)
+        {
+            statusBar_.showMessage("数据回调未设置，无法接收数据");
+            return;
+        }
+        emit connectionChanged();
+        const DAQParams &p = params(s);
+        statusBar_.setDAQNetworkStatus(p.ifaceInfo.friendlyName, IPv4ParamForLineEdit::format(p.hostIPv4), IntParamForLineEdit::format(p.hostPort),
+                                       IPv4ParamForLineEdit::format(p.deviceIPv4), IntParamForLineEdit::format(p.devicePort));
+
+        s->startLoop(onDataCallback_, onDataUser_);
+        statusBar_.resetDAQNetworkStatus();
+        emit connectionChanged();
     }
 
     void doDisconnect(std::unique_ptr<PcapSession>) override {}
     void doBreakLoop(const std::unique_ptr<PcapSession> &s) override { s->breakLoop(); }
 
 private:
-    std::unique_ptr<PcapSession> doConnect(const DAQParams &params) override {
+    std::unique_ptr<PcapSession> doConnect(const DAQParams &params) override
+    {
         return PcapSession::createSession(params);
     }
 
     DAQParams params(const std::unique_ptr<PcapSession> &session) const override { return session->params(); }
 
-    bool doSend(const std::unique_ptr<PcapSession> &session, const QByteArray &data) const override {
+    bool doSend(const std::unique_ptr<PcapSession> &session, const QByteArray &data) const override
+    {
         return session->rawSend(data);
     }
 };
