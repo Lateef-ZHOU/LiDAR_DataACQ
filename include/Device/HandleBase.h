@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <memory>
 #include <numeric>
 #include <QThread>
@@ -112,9 +113,13 @@ public:
 
     void disconnectFromDevice()
     {
-        doBreakLoop(session_);
+        stopRequested_ = true;
+        if (session_)
+            doBreakLoop(session_);
         wait();
     }
+
+    [[nodiscard]] bool isOpen() const { return session_ != nullptr; }
 
     virtual bool send(const QByteArray &data) const
     {
@@ -141,17 +146,28 @@ protected:
             return;
         }
         statusBar_.showMessage("设备连接成功");
-        doLoop(session_);
+        stopRequested_ = false;
+        for (int i = 1; session_; ++i)
+        {
+            if (doLoop(session_) || stopRequested_)
+            {
+                break;
+            }
+            statusBar_.showMessage(QString("设备异常断开，尝试第%1次重连...").arg(i));
+            doDisconnect(std::move(session_));
+            QThread::sleep(1);
+            session_ = doConnect(params_);
+        }
         statusBar_.showMessage("设备连接断开");
         doDisconnect(std::move(session_));
     }
 
-    virtual void dataCallback(const QByteArray &data) = 0;
+    virtual void dataCallback(const QByteArray &data) {}
 
 private:
     virtual std::unique_ptr<SessionT> doConnect(const ParamT &params) = 0;
 
-    virtual void doLoop(const std::unique_ptr<SessionT> &session) = 0;
+    virtual bool doLoop(const std::unique_ptr<SessionT> &session) = 0;
 
     virtual void doDisconnect(std::unique_ptr<SessionT> session) = 0;
 
@@ -163,6 +179,7 @@ private:
 
     std::unique_ptr<SessionT> session_;
     ParamT params_;
+    std::atomic<bool> stopRequested_{false};
 };
 
 // ============================================================
@@ -274,8 +291,11 @@ public:
     {
         if (!handle_)
             return;
+        normalExit_ = true;
         pcap_breakloop(handle_);
     }
+
+    [[nodiscard]] bool isNormalExit() const { return normalExit_; }
 
     bool rawSend(const QByteArray &data) const
     {
@@ -361,6 +381,7 @@ private:
     pcap_t *handle_ = nullptr;
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
+    mutable bool normalExit_ = false;
 };
 
 // ============================================================
@@ -388,20 +409,21 @@ signals:
 
     PTZParams params(const std::unique_ptr<SerialSession> &session) const override { return session->params(); }
 
-    void doLoop(const std::unique_ptr<SerialSession> &s) override
+    bool doLoop(const std::unique_ptr<SerialSession> &s) override
     {
         if (!onDataCallback_)
         {
             statusBar_.showMessage("数据回调未设置，无法接收数据");
-            return;
+            return false;
         }
         emit connectionChanged();
         statusBar_.setPTZSerialStatus(params(s).portName);
         const auto conn = s->onDataReceived(onDataCallback_, onDataUser_);
-        exec();
+        const int ret = exec();
         disconnect(conn);
         statusBar_.resetPTZSerialStatus();
         emit connectionChanged();
+        return ret == 0;
     }
 
     void doDisconnect(std::unique_ptr<SerialSession>) override {}
@@ -436,12 +458,12 @@ signals:
     void connectionChanged();
 
 protected:
-    void doLoop(const std::unique_ptr<PcapSession> &s) override
+    bool doLoop(const std::unique_ptr<PcapSession> &s) override
     {
         if (!onDataCallback_)
         {
             statusBar_.showMessage("数据回调未设置，无法接收数据");
-            return;
+            return false;
         }
         emit connectionChanged();
         const DAQParams &p = params(s);
@@ -451,6 +473,7 @@ protected:
         s->startLoop(onDataCallback_, onDataUser_);
         statusBar_.resetDAQNetworkStatus();
         emit connectionChanged();
+        return s->isNormalExit();
     }
 
     void doDisconnect(std::unique_ptr<PcapSession>) override {}

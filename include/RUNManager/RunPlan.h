@@ -6,6 +6,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 #include "PTZ/PTZStaticToolkit.h"
+#include "AppConfig.h"
 
 using RawFramePtr = std::shared_ptr<const QByteArray>;
 using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
@@ -14,9 +15,11 @@ using WindVecPtr = std::shared_ptr<const QVector<double>>;
 // ============================================================
 // PlanToken — 令牌，继承 QObject 仅用于禁用拷贝。销毁时 emit QObject::destroyed
 // ============================================================
-class PlanToken : public QObject {
+class PlanToken : public QObject
+{
     Q_OBJECT
     PlanToken() = default;
+
 public:
     static std::shared_ptr<PlanToken> make() { return std::shared_ptr<PlanToken>(new PlanToken); }
     Q_DISABLE_COPY(PlanToken)
@@ -25,7 +28,8 @@ public:
 // ============================================================
 // PlanBase — Plan 虚基类，DeviceBase 通过此接口操控 Plan
 // ============================================================
-class PlanBase {
+class PlanBase
+{
 public:
     virtual ~PlanBase() = default;
 
@@ -34,7 +38,6 @@ public:
     virtual void initReceive() = 0;
     virtual void feedData(QByteArray data) = 0;
     virtual bool isComplete() const = 0;
-    virtual bool isStop() const = 0;
 
     [[nodiscard]] const std::shared_ptr<const PlanToken> &getToken() const { return token_; }
     explicit operator bool() const { return token_ != nullptr; }
@@ -48,7 +51,8 @@ protected:
 // ============================================================
 // PTZResult — 云台到达快照（copyable，全常量指针共享数据）
 // ============================================================
-class PTZResult {
+class PTZResult
+{
 public:
     std::shared_ptr<const double> actualLongitude;
     std::shared_ptr<const double> actualLatitude;
@@ -57,9 +61,15 @@ public:
 // ============================================================
 // PTZRunPlan — 云台控制指令
 // ============================================================
-class PTZRunPlan : public PlanBase {
+class PTZRunPlan : public PlanBase
+{
 public:
-    enum class Mode { Angle, Direc, Stop };
+    enum class Mode
+    {
+        Angle,
+        Direc,
+        Stop
+    };
     PTZRunPlan() : mode(Mode::Stop) {}
     PTZRunPlan(std::shared_ptr<const PlanToken> token, const double lon, const double lat)
         : PlanBase(std::move(token)), mode(Mode::Angle), presetLongitude(lon), presetLatitude(lat) {}
@@ -87,10 +97,10 @@ public:
     void initReceive() override {}
     void feedData(QByteArray data) override { /* 解析角度，填入 actualLongitude/actualLatitude */ }
     bool isComplete() const override { return actualLongitude != nullptr; }
-    bool isStop() const override { return mode == Mode::Stop; }
 };
 
-inline PTZResult PTZRunPlan::makeResult() const {
+inline PTZResult PTZRunPlan::makeResult() const
+{
     PTZResult r;
     r.actualLongitude = actualLongitude;
     r.actualLatitude = actualLatitude;
@@ -98,18 +108,25 @@ inline PTZResult PTZRunPlan::makeResult() const {
 }
 
 // ============================================================
-// DAQResult — 数采结果快照（copyable，全常量指针共享数据）
+// DAQResult — 数采结果快照（move-only，独占指针）
 // ============================================================
-class DAQResult {
+class DAQResult
+{
 public:
+    DAQResult() = default;
+    DAQResult(const DAQResult &) = delete;
+    DAQResult(DAQResult &&) = default;
+    DAQResult &operator=(const DAQResult &) = delete;
+    DAQResult &operator=(DAQResult &&) = default;
+
     QString sessionName;
     QDateTime sessionTime;
     QDateTime dataTime;
-    RawFramePtr rawFrame;
+    std::unique_ptr<QByteArray> rawFrame;
     SpecPtr homSpec, cdlSpec;
     WindVecPtr homWS, homCNR, cdlWS, cdlCNR;
-    std::shared_ptr<const double> actualLongitude;
-    std::shared_ptr<const double> actualLatitude;
+    std::unique_ptr<double> actualLongitude;
+    std::unique_ptr<double> actualLatitude;
 
     [[nodiscard]] bool dataReady() const { return homWS != nullptr && cdlWS != nullptr; }
     [[nodiscard]] QString timeStr() const { return sessionTime.toString("yyyyMMdd_HHmmss"); }
@@ -118,44 +135,59 @@ public:
 };
 
 // ============================================================
-// DAQRunPlan — 数采控制指令
+// DAQRunPlan — 数采控制指令（move-only，独占指针）
 // ============================================================
-class DAQRunPlan : public PlanBase {
+class DAQRunPlan : public PlanBase
+{
 public:
-    enum class Mode { OneShot, Loop, Stop };
-
-    DAQRunPlan() : mode(Mode::Stop) {}
-    explicit DAQRunPlan(std::shared_ptr<const PlanToken> token, const bool isLoop, const bool save = true)
-        : PlanBase(std::move(token)), mode(isLoop ? Mode::Loop : Mode::OneShot), saveData(save) {}
-    DAQRunPlan(const DAQRunPlan &) = default;
+    DAQRunPlan() = default;
+    explicit DAQRunPlan(std::shared_ptr<const PlanToken> token, const bool save = true)
+        : PlanBase(std::move(token)), saveData(save)
+    {
+        rawFrame->reserve(AppConfig::UDPPacketConfig::allSpecByte);
+    }
+    DAQRunPlan(const DAQRunPlan &) = delete;
     DAQRunPlan(DAQRunPlan &&) = default;
+    DAQRunPlan &operator=(const DAQRunPlan &) = delete;
     DAQRunPlan &operator=(DAQRunPlan &&) = default;
 
-    const Mode mode;
     QString sessionName;
     QDateTime sessionTime;
     int durationSec = 1;
-    const bool saveData = true;
-    RawFramePtr rawFrame;
-    std::shared_ptr<const double> actualLongitude;
-    std::shared_ptr<const double> actualLatitude;
+    bool saveData = true;
+    std::unique_ptr<QByteArray> rawFrame = std::make_unique<QByteArray>();
+    const double actualLongitude{};
+    const double actualLatitude{};
 
     [[nodiscard]] DAQResult makeResult() const;
 
     QByteArray buildCommand() const override { /* TODO */ return {}; }
     int expectedDurationMs() const override { return (durationSec + 2) * 1000; }
-    void initReceive() override { rawFrame.reset(); }
-    void feedData(QByteArray data) override { /* 累积数据包，填满后构造 rawFrame */ }
-    bool isComplete() const override { return rawFrame != nullptr; }
-    bool isStop() const override { return mode == Mode::Stop; }
+    void initReceive() override
+    {
+        if (rawFrame)
+            rawFrame->resize(0);
+    }
+    void feedData(QByteArray data) override
+    {
+        if (isComplete())
+            return;
+        rawFrame->append(data);
+    }
+    bool isComplete() const override
+    {
+        return rawFrame->size() == rawFrame->capacity();
+    }
 };
 
-inline DAQResult DAQRunPlan::makeResult() const {
+inline DAQResult DAQRunPlan::makeResult() const
+{
     DAQResult r;
     r.sessionName = sessionName;
     r.sessionTime = sessionTime;
     r.dataTime = QDateTime::currentDateTime();
-    r.rawFrame = rawFrame;
+    if (rawFrame)
+        r.rawFrame = std::make_unique<QByteArray>(*rawFrame);
     r.actualLongitude = actualLongitude;
     r.actualLatitude = actualLatitude;
     return r;
