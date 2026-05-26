@@ -210,3 +210,14 @@ vtk_module_autoinit(
 )
 
 qt_finalize_executable(LiDAR_DataACQ)
+
+# ============================================================
+# 循环包含检测（自定义目标，不参与默认构建）
+# 用法: cmake --build build --target check_cycles
+# ============================================================
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_target(check_cycles
+    COMMAND ${Python3_EXECUTABLE} C:/CPPLibrary/check_cycles.py ${CMAKE_SOURCE_DIR}/include
+    COMMENT "检查头文件循环包含..."
+    VERBATIM
+)

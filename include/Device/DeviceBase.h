@@ -41,7 +41,7 @@ public:
     // 2. 鉴权系统
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool tryLock(std::shared_ptr<const PlanToken> token) // [主线程]
+    [[nodiscard]] bool tryLock(std::shared_ptr<const TokenBase> token) // [主线程]
     {
         if (!handle_.isOpen())
         {
@@ -54,7 +54,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool release(const std::shared_ptr<const PlanToken> &token) // [主线程]
+    [[nodiscard]] bool release(const std::shared_ptr<const TokenBase> &token) // [主线程]
     {
         if (!validateToken(token))
             return false;
@@ -66,7 +66,7 @@ public:
     // 3. rawSend
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool rawSend(const std::shared_ptr<const PlanToken> &token,
+    [[nodiscard]] bool rawSend(const std::shared_ptr<const TokenBase> &token,
                                const QByteArray &data) const // [主线程]
     {
         if (!validateToken(token))
@@ -90,7 +90,7 @@ public:
             statusBar_.showMessage("运行计划为空，无法启动");
             return false;
         }
-        if (!validateToken(std::shared_ptr<const PlanToken>(plan->getToken())))
+        if (!validateToken(std::shared_ptr<const TokenBase>(plan->getToken())))
         {
             statusBar_.showMessage("令牌无效，无法启动运行计划");
             return false;
@@ -102,7 +102,7 @@ public:
         return sendOk;
     }
 
-    [[nodiscard]] bool stopRun(const std::shared_ptr<const PlanToken> &token) // [主线程]
+    [[nodiscard]] bool stopRun(const std::shared_ptr<const TokenBase> &token) // [主线程]
     {
         if (!validateToken(token))
             return false;
@@ -124,6 +124,7 @@ protected:
         cachedPlan_->feedData(raw);
         if (cachedPlan_->isComplete())
         {
+            cachedPlan_->emitResult();
             onReceiveComplete(std::move(cachedPlan_));
             QMetaObject::invokeMethod(resendTimer_, &QTimer::stop, Qt::QueuedConnection);
         }
@@ -162,7 +163,7 @@ private:
 
     // ── 辅助 ─────────────────────────────────────────────
 
-    [[nodiscard]] bool validateToken(const std::shared_ptr<const PlanToken> &token) const
+    [[nodiscard]] bool validateToken(const std::shared_ptr<const TokenBase> &token) const
     {
         if (cachedToken_ && cachedToken_ != token)
         {
@@ -177,7 +178,7 @@ private:
     // ════════════════════════════════════════════════════════════
 
     HandleT handle_;
-    std::shared_ptr<const PlanToken> cachedToken_;
+    std::shared_ptr<const TokenBase> cachedToken_;
     std::unique_ptr<PlanBase> cachedPlan_;
     QTimer resendTimer_;
 };
@@ -194,7 +195,7 @@ public:
         : DeviceBase(statusBar, &SerialDevice::onDataStatic, this, parent) {}
 
 signals:
-    void receiveComplete(std::shared_ptr<const PlanToken> token);
+    void receiveComplete(std::shared_ptr<const TokenBase> token);
 
 protected:
     void onReceiveComplete(std::unique_ptr<PlanBase> plan) override { emit receiveComplete(plan->getToken()); }
@@ -243,7 +244,7 @@ public:
         : DeviceBase(statusBar, &PcapDevice::onDataStatic, this, parent) {}
 
 signals:
-    void receiveComplete(std::shared_ptr<const PlanToken> token);
+    void receiveComplete(std::shared_ptr<const TokenBase> token);
 
 protected:
     void onReceiveComplete(std::unique_ptr<PlanBase> plan) override { emit receiveComplete(plan->getToken()); }
