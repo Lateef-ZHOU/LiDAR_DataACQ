@@ -7,24 +7,45 @@
 #include "PTZ/PTZStaticToolkit.h"
 
 // ============================================================
-// DeviceBase<HandleT> — 设备模板基类
+// DeviceBaseSignal — 非模板信号基类
 //
-// 公共逻辑：鉴权、RunPlan、重发定时器。回调由派生类以静态
-// 函数提供，构造时注入，避免虚函数查表。
+// Qt MOC 不支持模板 QObject，因此将信号提取到非模板基类。
+// DeviceBase<HandleT> 继承此类，可在 feedPlan 中直接 emit。
+// ============================================================
+class DeviceBaseSignal : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit DeviceBaseSignal(QObject *parent = nullptr) : QObject(parent) {}
+
+signals:
+    void receiveComplete(std::shared_ptr<const TokenBase> token);
+};
+
+// ============================================================
+// DeviceBase<HandleT> — 设备模板基类（中央集权）
+//
+// 持有 HandleT handle_，直接调用其接口：
+//   handle_.isOpen() / handle_.send() / handle_.disconnectFromDevice()
+//   handle_.connectToDevice(params) — ParamType 自动推导
+//
+// 不再通过 pure virtual 转发——派生类只需实现唯一虚函数
+// onDataReceived 来表达数据解析行为差异。
 //
 // 线程约定：
 //   [主线程]   — 公开接口均由主线程 / RUNManager 调用
 //   [run 线程] — onDataReceived 由 Handle worker 线程回调
 // ============================================================
 template <typename HandleT>
-class DeviceBase : public QObject
+class DeviceBase : public DeviceBaseSignal
 {
-    using ParamT = typename HandleT::ParamType;
-
 public:
-    DeviceBase(const AppStatusBar &statusBar, DataCallback onData, void *onDataUser,
-               QObject *parent = nullptr)
-        : QObject(parent), statusBar_(statusBar), handle_(statusBar, onData, onDataUser)
+    using ParamType = typename HandleT::ParamType;
+
+    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
+        : DeviceBaseSignal(parent), statusBar_(statusBar),
+          handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
@@ -34,14 +55,14 @@ public:
     // 1. 设备连接 / 断联（幂等）
     // ════════════════════════════════════════════════════════════
 
-    void connectToDevice(const ParamT &params) { handle_.connectToDevice(params); } // [主线程]
-    void disconnectFromDevice() { handle_.disconnectFromDevice(); }                 // [主线程]
+    void connectToDevice(const ParamType &params) { handle_.connectToDevice(params); }
+    void disconnectFromDevice() { handle_.disconnectFromDevice(); }
 
     // ════════════════════════════════════════════════════════════
     // 2. 鉴权系统
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool tryLock(std::shared_ptr<const TokenBase> token) // [主线程]
+    [[nodiscard]] bool tryLock(std::shared_ptr<const TokenBase> token)
     {
         if (!handle_.isOpen())
         {
@@ -54,7 +75,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool release(const std::shared_ptr<const TokenBase> &token) // [主线程]
+    [[nodiscard]] bool release(const std::shared_ptr<const TokenBase> &token)
     {
         if (!validateToken(token))
             return false;
@@ -67,7 +88,7 @@ public:
     // ════════════════════════════════════════════════════════════
 
     [[nodiscard]] bool rawSend(const std::shared_ptr<const TokenBase> &token,
-                               const QByteArray &data) const // [主线程]
+                               const QByteArray &data) const
     {
         if (!validateToken(token))
             return false;
@@ -78,7 +99,7 @@ public:
     // 4. RunPlan
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool startRun(std::unique_ptr<PlanBase> plan) // [主线程]
+    [[nodiscard]] bool startRun(std::unique_ptr<PlanBase> plan)
     {
         if (!handle_.isOpen())
         {
@@ -96,13 +117,13 @@ public:
             return false;
         }
         plan->initReceive();
-        const bool sendOk = rawSend(cachedToken_, plan->buildCommand());
+        const bool sendOk = handle_.send(plan->buildCommand());
         cachedPlan_ = std::move(plan);
         resendTimer_.start(cachedPlan_->expectedDurationMs());
         return sendOk;
     }
 
-    [[nodiscard]] bool stopRun(const std::shared_ptr<const TokenBase> &token) // [主线程]
+    [[nodiscard]] bool stopRun(const std::shared_ptr<const TokenBase> &token)
     {
         if (!validateToken(token))
             return false;
@@ -112,12 +133,13 @@ public:
 
 protected:
     const AppStatusBar &statusBar_;
+    HandleT handle_;
 
     // ════════════════════════════════════════════════════════════
-    // 数据喂入 Plan（worker 线程） — 由派生类 onDataReceived 调用
+    // 数据喂入 Plan（worker 线程）
     // ════════════════════════════════════════════════════════════
 
-    void feedPlan(const QByteArray &raw) // [run 线程]
+    void feedPlan(const QByteArray &raw)
     {
         if (!cachedPlan_)
             return;
@@ -125,43 +147,23 @@ protected:
         if (cachedPlan_->isComplete())
         {
             cachedPlan_->emitResult();
-            onReceiveComplete(std::move(cachedPlan_));
-            QMetaObject::invokeMethod(resendTimer_, &QTimer::stop, Qt::QueuedConnection);
+            emit DeviceBaseSignal::receiveComplete(cachedPlan_->getToken());
+            cachedPlan_.reset();
+            QMetaObject::invokeMethod(&resendTimer_, &QTimer::stop, Qt::QueuedConnection);
         }
     }
 
-    virtual void onReceiveComplete(std::unique_ptr<PlanBase> plan) = 0;
+    // ════════════════════════════════════════════════════════════
+    // 唯一虚函数 — 各设备数据解析的行为差异在此
+    // ════════════════════════════════════════════════════════════
+
+    virtual void onDataReceived(const QByteArray &raw) = 0;
 
 private:
-    // ── 连接变化 → 销毁令牌（链式触发 doRelease） ──────
-
-    void doRelease() // [主线程]
+    static void onDataStatic(void *user, const QByteArray &data)
     {
-        if (!cachedToken_)
-            return;
-        doStop();
-        cachedToken_.reset();
+        static_cast<DeviceBase *>(user)->onDataReceived(data);
     }
-
-    void doStop() // [主线程]
-    {
-        resendTimer_.stop();
-        cachedPlan_.reset();
-    }
-
-    // ── 重发 ─────────────────────────────────────────────
-
-    bool onResendTimeout() // [主线程]
-    {
-        if (!cachedPlan_)
-            return;
-        cachedPlan_->initReceive();
-        const bool sendOk = handle_.send(cachedPlan_->buildCommand());
-        resendTimer_.start(cachedPlan_->expectedDurationMs());
-        return sendOk;
-    }
-
-    // ── 辅助 ─────────────────────────────────────────────
 
     [[nodiscard]] bool validateToken(const std::shared_ptr<const TokenBase> &token) const
     {
@@ -173,11 +175,29 @@ private:
         return true;
     }
 
-    // ════════════════════════════════════════════════════════════
-    // 状态
-    // ════════════════════════════════════════════════════════════
+    void doRelease()
+    {
+        if (!cachedToken_)
+            return;
+        doStop();
+        cachedToken_.reset();
+    }
 
-    HandleT handle_;
+    void doStop()
+    {
+        resendTimer_.stop();
+        cachedPlan_.reset();
+    }
+
+    void onResendTimeout()
+    {
+        if (!cachedPlan_)
+            return;
+        cachedPlan_->initReceive();
+        handle_.send(cachedPlan_->buildCommand());
+        resendTimer_.start(cachedPlan_->expectedDurationMs());
+    }
+
     std::shared_ptr<const TokenBase> cachedToken_;
     std::unique_ptr<PlanBase> cachedPlan_;
     QTimer resendTimer_;
@@ -191,23 +211,10 @@ class SerialDevice : public DeviceBase<SerialHandle>
     Q_OBJECT
 
 public:
-    explicit SerialDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, &SerialDevice::onDataStatic, this, parent) {}
-
-signals:
-    void receiveComplete(std::shared_ptr<const TokenBase> token);
-
-protected:
-    void onReceiveComplete(std::unique_ptr<PlanBase> plan) override { emit receiveComplete(plan->getToken()); }
+    using DeviceBase::DeviceBase;
 
 private:
-    static void onDataStatic(void *user, const QByteArray &data)
-    {
-        static_cast<SerialDevice *>(user)->onDataReceived(data);
-    }
-
-    // angle_[0]=realLon angle_[1]=realLat angle_[2]=lastLon angle_[3]=lastLat
-    void onDataReceived(const QByteArray &raw) // [run 线程]
+    void onDataReceived(const QByteArray &raw) override
     {
         const auto type = static_cast<quint8>(raw[3]);
         switch (type)
@@ -240,22 +247,40 @@ class PcapDevice : public DeviceBase<PcapHandle>
     Q_OBJECT
 
 public:
-    explicit PcapDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, &PcapDevice::onDataStatic, this, parent) {}
+    using DeviceBase::DeviceBase;
 
-signals:
-    void receiveComplete(std::shared_ptr<const TokenBase> token);
-
-protected:
-    void onReceiveComplete(std::unique_ptr<PlanBase> plan) override { emit receiveComplete(plan->getToken()); }
-
-private:
-    static void onDataStatic(void *user, const QByteArray &data)
+    [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
     {
-        static_cast<PcapDevice *>(user)->onDataReceived(data);
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x02));
+        p.append(static_cast<char>(gain >> 8 & 0xFF));
+        p.append(static_cast<char>(gain & 0xFF));
+        return p;
     }
 
-    void onDataReceived(const QByteArray &raw) // [run 线程]
+    [[nodiscard]] static QByteArray buildParamsMaxValue(const quint16 maxValue)
+    {
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x03));
+        p.append(static_cast<char>(maxValue >> 8 & 0xFF));
+        p.append(static_cast<char>(maxValue & 0xFF));
+        return p;
+    }
+
+    [[nodiscard]] static QByteArray buildParamsDuration(const quint16 durationSec)
+    {
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x04));
+        p.append(static_cast<char>(durationSec >> 8 & 0xFF));
+        p.append(static_cast<char>(durationSec & 0xFF));
+        return p;
+    }
+
+private:
+    void onDataReceived(const QByteArray &raw) override
     {
         feedPlan(raw);
     }

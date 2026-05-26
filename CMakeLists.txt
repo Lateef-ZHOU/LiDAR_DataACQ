@@ -89,13 +89,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppWindow.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
-        # DAQ
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/DAQ/DAQDevice.h
-
         # PTZ
         ${CMAKE_SOURCE_DIR}/include/PTZ/PTZStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZDevice.h
 
         # RUN
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
@@ -117,13 +112,8 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
         ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
 
-        # DAQ
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/DAQ/DAQDevice.cpp
-
         # PTZ
         ${CMAKE_SOURCE_DIR}/src/PTZ/PTZStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZDevice.cpp
 
         # RUN
         ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
@@ -189,7 +179,6 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/RUNTabWidget
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget
         ${CMAKE_SOURCE_DIR}/include/Device
-        ${CMAKE_SOURCE_DIR}/include/DAQ
         ${CMAKE_SOURCE_DIR}/include/PTZ
         ${CMAKE_SOURCE_DIR}/include/RUNManager
         ${CMAKE_SOURCE_DIR}/include/PLTManager

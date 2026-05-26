@@ -1,9 +1,8 @@
 #pragma once
 #include "AppParamUIStore.h"
-#include "DAQ/DAQDevice.h"
+#include "Device/DeviceBase.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
-#include "PTZ/PTZDevice.h"
 #include "RUNManager/RUNManager.h"
 
 // ============================================================
@@ -12,9 +11,9 @@
 // 以值方式持有 AppParamUIStore（含参数对象、UI 控件与 AppStatusBar）。
 // 持有 DAQ/PTZ 的连接、组包、收包子对象，并通过 Manager 编排流程。
 // ============================================================
-class AppWindow final : public QMainWindow {
-    Q_OBJECT public:
-    explicit AppWindow(QWidget *parent = nullptr);
+class AppWindow final : public QMainWindow
+{
+Q_OBJECT public : explicit AppWindow(QWidget *parent = nullptr);
 
     ~AppWindow() override = default;
 
@@ -60,9 +59,9 @@ private:
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
     // ── DAQ 子对象 ────────────────────────────────────────────
-    DAQDevice daqDevice_{store_.statusBar, this};
+    PcapDevice daqDevice_{store_.statusBar, this};
     // ── PTZ 子对象 ────────────────────────────────────────────
-    PTZDevice ptzDevice_{store_.statusBar, this};
+    SerialDevice ptzDevice_{store_.statusBar, this};
     // ── 数据处理 ──────────────────────────────────────────────
     DataProcessor dataProcessor_{daqDevice_,
                                  *store_.hom3DChart_, *store_.cdl3DChart_,

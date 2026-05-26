@@ -4,7 +4,7 @@
 #include <vtkUnsignedLongLongArray.h>
 #include "RUNManager/RunPlan.h"
 
-#include "DAQ/DAQDevice.h"
+#include "Device/DeviceBase.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
 
@@ -17,16 +17,16 @@ Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)
 // 构造时接收图表引用，内部完成信号连接。
 // 每帧处理后填充 DAQResult 并发出 axisDataReady。
 // ============================================================
-class DataProcessor : public QThread {
-    Q_OBJECT public:
-    explicit DataProcessor(const DAQDevice &device,
-                           VTK3DBase &hom3D, VTK3DBase &cdl3D,
-                           QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                           QObject *parent = nullptr);
+class DataProcessor : public QThread
+{
+Q_OBJECT public : explicit DataProcessor(const PcapDevice &device,
+                                         VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                                         QObject *parent = nullptr);
     ~DataProcessor() override;
 
 signals:
-    void axisDataReady(DAQResult result);
+    void axisDataReady(std::shared_ptr<DAQResult> result);
 
     void homSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
     void cdlSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
@@ -53,5 +53,5 @@ private:
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const int &rows,
                                   const int &cols, const double &slope, const double &intercept);
 
-    const DAQDevice &device_;
+    const PcapDevice &device_;
 };

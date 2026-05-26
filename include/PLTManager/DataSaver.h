@@ -11,14 +11,14 @@
 // 收到 DAQResult 快照后异步写盘。
 // windProfileReady → onWindProfile 连接由外部完成。
 // ============================================================
-class DataSaver : public QObject {
-    Q_OBJECT public:
-    explicit DataSaver(DataProcessor &processor, QObject *parent = nullptr);
+class DataSaver : public QObject
+{
+Q_OBJECT public : explicit DataSaver(DataProcessor &processor, QObject *parent = nullptr);
 
     void watch(DAQResult result);
 
-private slots:
-    void onAxisDataReady(DAQResult result);
+public slots:
+    void onAxisDataReady(std::shared_ptr<DAQResult> result);
     void onWindProfile(std::shared_ptr<const PLTStaticToolkit::WindProfileResult> result,
                        const QString &fileStem);
 

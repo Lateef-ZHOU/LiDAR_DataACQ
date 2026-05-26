@@ -2,16 +2,16 @@
 #include <QObject>
 #include "RunPlan.h"
 
-#include "DAQ/DAQDevice.h"
-#include "PTZ/PTZDevice.h"
+#include "Device/DeviceBase.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
 #include "Widgets/AppStatusBar.h"
 
-class RUNManager : public QObject {
+class RUNManager : public QObject
+{
     Q_OBJECT
 public:
-    explicit RUNManager(DAQDevice &daq, PTZDevice &ptz, DataProcessor &processor,
+    explicit RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &processor,
                         const AppStatusBar &appStatus, QObject *parent = nullptr);
     void setDataSaver(DataSaver *saver);
     ~RUNManager() override;
@@ -28,18 +28,19 @@ signals:
                           const QString &fileStem);
 
 private slots:
-    void onPTZArrived(PTZResult result);
-    void onAxisDataReady(DAQResult result);
+    // TODO: 旧信号 angleReached/axisDataReady 已移除，需重新设计数据流
+    // void onPTZArrived(PTZResult result);
+    // void onAxisDataReady(DAQResult result);
     void onDeviceDisconnected();
 
 private:
     void tryCalculateWindProfile(const QString &fileStem);
 
-    DAQDevice &daq_;
-    PTZDevice &ptz_;
+    PcapDevice &daq_;
+    SerialDevice &ptz_;
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
     DataSaver *dataSaver_ = nullptr;
-    std::shared_ptr<PlanToken> currentToken_;
+    std::shared_ptr<TokenBase> currentToken_;
     QList<PLTStaticToolkit::WindProfileInput> homWindPoints_, cdlWindPoints_;
 };

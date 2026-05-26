@@ -1,19 +1,21 @@
 #include "RUNManager.h"
 #include <QTimer>
 #include "AppConfig.h"
-#include "AppStatusBar.h"
-#include "DAQ/DAQDevice.h"
+#include "Widgets/AppStatusBar.h"
+#include "Device/DeviceBase.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
-#include "PTZ/PTZDevice.h"
 
-RUNManager::RUNManager(DAQDevice &daq, PTZDevice &ptz, DataProcessor &processor,
+RUNManager::RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &processor,
                        const AppStatusBar &appStatus, QObject *parent)
-    : QObject(parent), daq_(daq), ptz_(ptz), processor_(processor), appStatus_(appStatus) {
-    connect(&ptz_, &PTZDevice::angleReached, this, &RUNManager::onPTZArrived);
-    connect(&processor_, &DataProcessor::axisDataReady, this, &RUNManager::onAxisDataReady);
-    connect(&ptz_, &PTZDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
-    connect(&daq_, &DAQDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
+    : QObject(parent), daq_(daq), ptz_(ptz), processor_(processor), appStatus_(appStatus)
+{
+    // TODO: 信号体系重构 — receiveComplete 发出 TokenBase，需转型匹配
+    // connect(&ptz_, &DeviceBaseSignal::receiveComplete, this, &RUNManager::onPTZArrived);
+    // connect(&processor_, &DataProcessor::axisDataReady, this, &RUNManager::onAxisDataReady);
+    // TODO: Handle 层的 connectionChanged 语义不同，需重新设计断联通知
+    // connect(&ptz_, &PTZDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
+    // connect(&daq_, &DAQDevice::connectionError, this, &RUNManager::onDeviceDisconnected);
 }
 
 RUNManager::~RUNManager() = default;
@@ -28,34 +30,47 @@ bool RUNManager::startOffsetFourAxis(double, double, int) { return false; }
 void RUNManager::stopOffsetFourAxis() { stopFixedAxis(); }
 
 // ── 设备断开 → 清空状态 ──────────────────────────────────
-void RUNManager::onDeviceDisconnected() {
+void RUNManager::onDeviceDisconnected()
+{
     currentToken_.reset();
     homWindPoints_.clear();
     cdlWindPoints_.clear();
 }
 
 // ── PTZ 到达 → 等待 → 踢给 DAQ ──────────────────────────────
-void RUNManager::onPTZArrived(PTZResult result) {
+/* TODO: 信号体系重构
+void RUNManager::onPTZArrived(PTZResult result)
+{
     Q_UNUSED(result);
-    // TODO: 从 PTZResult 提取实际角度，构造 DAQRunPlan，调用 daq_.startReceive()
 }
 
 // ── DataProcessor 填充完毕 → 计数 → 下一轴 ────────────────
-void RUNManager::onAxisDataReady(DAQResult result) {
-    if (result.dataReady()) {
+void RUNManager::onAxisDataReady(DAQResult result)
+{
+    if (result.dataReady())
+    {
         homWindPoints_.append({*result.actualLongitude, *result.actualLatitude, result.homWS, result.homCNR});
         cdlWindPoints_.append({*result.actualLongitude, *result.actualLatitude, result.cdlWS, result.cdlCNR});
         tryCalculateWindProfile(result.fileStem());
     }
-    // TODO: 轴计数 + 下一轴 ptz_.startRun()
 }
+*/
 
-void RUNManager::tryCalculateWindProfile(const QString &fileStem) {
+void RUNManager::tryCalculateWindProfile(const QString &fileStem)
+{
     using namespace AppConfig::DataProcessConfig;
-    if (homWindPoints_.size() < 4) { homWindPoints_.clear(); cdlWindPoints_.clear(); return; }
+    if (homWindPoints_.size() < 4)
+    {
+        homWindPoints_.clear();
+        cdlWindPoints_.clear();
+        return;
+    }
     auto homR = PLTStaticToolkit::CalcWindProfile(homWindPoints_, homDBinDist);
     auto cdlR = PLTStaticToolkit::CalcWindProfile(cdlWindPoints_, cdlDBinDist);
-    homWindPoints_.clear(); cdlWindPoints_.clear();
-    if (homR) emit windProfileReady(homR, fileStem + "_hom_wind");
-    if (cdlR) emit windProfileReady(cdlR, fileStem + "_cdl_wind");
+    homWindPoints_.clear();
+    cdlWindPoints_.clear();
+    if (homR)
+        emit windProfileReady(homR, fileStem + "_hom_wind");
+    if (cdlR)
+        emit windProfileReady(cdlR, fileStem + "_cdl_wind");
 }

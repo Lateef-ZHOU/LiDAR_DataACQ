@@ -1,6 +1,6 @@
 #include "DataProcessor.h"
 #include "AppConfig.h"
-#include "DAQ/DAQDevice.h"
+#include "Device/DeviceBase.h"
 #include "PLTStaticToolkit.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
@@ -8,11 +8,12 @@
 #define _USE_MATH_DEFINES
 #endif
 
-DataProcessor::DataProcessor(const DAQDevice &device, VTK3DBase &hom3D, VTK3DBase &cdl3D, QCP2DBase &hom2D,
+DataProcessor::DataProcessor(const PcapDevice &device, VTK3DBase &hom3D, VTK3DBase &cdl3D, QCP2DBase &hom2D,
                              QCP2DBase &cdl2D, QObject *parent) : QThread(parent),
-                                                                  device_(device) {
-    qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray> >();
-    qRegisterMetaType<std::shared_ptr<const QVector<double>> >();
+                                                                  device_(device)
+{
+    qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray>>();
+    qRegisterMetaType<std::shared_ptr<const QVector<double>>>();
     qRegisterMetaType<DAQResult>();
     connect(this, &DataProcessor::homSpectrumUpdated, &hom3D, &VTK3DBase::updateSpectrum);
     connect(this, &DataProcessor::cdlSpectrumUpdated, &cdl3D, &VTK3DBase::updateSpectrum);
@@ -25,8 +26,12 @@ DataProcessor::DataProcessor(const DAQDevice &device, VTK3DBase &hom3D, VTK3DBas
 
 DataProcessor::~DataProcessor() { stop(); }
 
-void DataProcessor::run() {
+void DataProcessor::run()
+{
     const QObject ctx;
+    // TODO: 旧信号 oneSPECReceived 已移除，数据流需改为 DeviceBase Plan 体系
+    const QMetaObject::Connection conn;
+    /*
     const auto conn = connect(&device_, &DAQDevice::oneSPECReceived, &ctx,
                               [this](DAQResult result) {
                                   using namespace AppConfig::DataProcessConfig;
@@ -54,25 +59,32 @@ void DataProcessor::run() {
                                   result.cdlCNR = cdlCNR;
                                   emit axisDataReady(result);
                               }, Qt::QueuedConnection);
+    */
     exec();
     disconnect(conn);
 }
 
-void DataProcessor::stop() {
-    if (!isRunning()) { return; }
+void DataProcessor::stop()
+{
+    if (!isRunning())
+    {
+        return;
+    }
     quit();
     wait();
 }
 
 vtkSmartPointer<vtkUnsignedLongLongArray> DataProcessor::extractHOM(const std::shared_ptr<const QByteArray> &frame,
-                                                                    const int &n, const int &offset) {
+                                                                    const int &n, const int &offset)
+{
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     arr->SetNumberOfComponents(1);
     arr->SetNumberOfTuples(n);
     quint64 *out = arr->GetPointer(0);
 #pragma omp parallel for
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const quint64 raw = qbswap(rawPtr[i]);
         const auto raw1 = static_cast<uint32_t>(raw >> 21 & 0x1FFFFFULL);
         const auto raw2 = static_cast<uint32_t>(raw & 0x1FFFFFULL);
@@ -84,25 +96,31 @@ vtkSmartPointer<vtkUnsignedLongLongArray> DataProcessor::extractHOM(const std::s
 }
 
 vtkSmartPointer<vtkUnsignedLongLongArray> DataProcessor::extractCDL(const std::shared_ptr<const QByteArray> &frame,
-                                                                    const int &n, const int &offset) {
+                                                                    const int &n, const int &offset)
+{
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     arr->SetNumberOfComponents(1);
     arr->SetNumberOfTuples(n);
     quint64 *out = arr->GetPointer(0);
 #pragma omp parallel for
-    for (int i = 0; i < n; ++i) { out[i] = qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL; }
+    for (int i = 0; i < n; ++i)
+    {
+        out[i] = qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL;
+    }
     return arr;
 }
 
 DataProcessor::WindCNR DataProcessor::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
                                                      const int &rows, const int &cols, const double &slope,
-                                                     const double &intercept) {
+                                                     const double &intercept)
+{
     const quint64 *buf = spec->GetPointer(0);
-    auto ws = std::make_shared<QVector<double> >(rows);
-    auto cnr = std::make_shared<QVector<double> >(rows);
+    auto ws = std::make_shared<QVector<double>>(rows);
+    auto cnr = std::make_shared<QVector<double>>(rows);
 #pragma omp parallel for
-    for (int row = 0; row < rows; ++row) {
+    for (int row = 0; row < rows; ++row)
+    {
         const quint64 *rowBuf = buf + row * cols;
         const auto init = PLTStaticToolkit::EstimateInitialParams(rowBuf, cols);
         const auto result = PLTStaticToolkit::GaussFitLM(rowBuf, cols, init);
