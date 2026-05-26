@@ -2,12 +2,14 @@
 #include <atomic>
 #include <memory>
 #include <numeric>
+#include <QList>
 #include <QThread>
 #include <QSerialPort>
 #include <QtEndian>
 #include <pcap.h>
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
+#include "PTZ/PTZStaticToolkit.h"
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -130,6 +132,14 @@ public:
         return doSend(session_, data);
     }
 
+    bool send(const QList<QByteArray> &commands) const
+    {
+        for (const auto &cmd : commands)
+            if (!send(cmd))
+                return false;
+        return true;
+    }
+
 protected:
     const AppStatusBar &statusBar_;
 
@@ -207,13 +217,12 @@ public:
 
     bool rawSend(const QByteArray &data) { return write(data) != -1 && flush(); }
 
-    // 代理：监听 readyRead → 帧解析 → 回调完整帧（DirectConnection，同线程）
+    // 代理：监听 readyRead → 帧解析 → 回调角度数组（DirectConnection，同线程）
     QMetaObject::Connection onDataReceived(DataCallback callback, void *user)
     {
         callback_ = callback;
         user_ = user;
-        return connect(this, &QIODevice::readyRead, this, [this]
-                       { onReadyRead(); }, Qt::DirectConnection);
+        return connect(this, &QIODevice::readyRead, this, &SerialSession::onReadyRead, Qt::DirectConnection);
     }
 
 private:
@@ -246,7 +255,25 @@ private:
                 buffer_.remove(0, 1);
                 continue;
             }
-            callback_(user_, buffer_.left(7));
+            // ── 角度解析（从 SerialDevice 移入 Session）──
+            const auto type = static_cast<quint8>(buffer_[3]);
+            const quint16 code = qFromBigEndian<quint16>(buffer_.constData() + 4);
+            if (type == 0x59)
+            {
+                angle_[2] = angle_[0];
+                angle_[0] = PTZStaticToolkit::Code2Longitude(code);
+            }
+            else if (type == 0x5b)
+            {
+                angle_[3] = angle_[1];
+                angle_[1] = PTZStaticToolkit::Code2Latitude(code);
+            }
+            else
+            {
+                buffer_.remove(0, 7);
+                continue;
+            }
+            callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
             buffer_.remove(0, 7);
         }
     }
@@ -254,6 +281,7 @@ private:
     QByteArray buffer_;
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
+    double angle_[4] = {};
 };
 
 // ============================================================
@@ -290,11 +318,8 @@ public:
     {
         if (!handle_)
             return;
-        normalExit_ = true;
         pcap_breakloop(handle_);
     }
-
-    [[nodiscard]] bool isNormalExit() const { return normalExit_; }
 
     bool rawSend(const QByteArray &data) const
     {
@@ -306,11 +331,11 @@ public:
     }
 
     // 启动阻塞循环，回调收到 IPv4 数据包 payload（fromRawData 零拷贝）
-    void startLoop(DataCallback callback, void *user)
+    int startLoop(DataCallback callback, void *user)
     {
         callback_ = callback;
         user_ = user;
-        pcap_loop(handle_, -1, onPacket, reinterpret_cast<u_char *>(this));
+        return pcap_loop(handle_, -1, onPacket, reinterpret_cast<u_char *>(this));
     }
 
 private:
@@ -508,7 +533,6 @@ private:
     pcap_t *handle_ = nullptr;
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
-    mutable bool normalExit_ = false;
 };
 
 // ============================================================
@@ -599,10 +623,10 @@ protected:
         statusBar_.setDAQNetworkStatus(p.ifaceInfo.friendlyName, IPv4ParamForLineEdit::format(p.hostIPv4), IntParamForLineEdit::format(p.hostPort),
                                        IPv4ParamForLineEdit::format(p.deviceIPv4), IntParamForLineEdit::format(p.devicePort));
 
-        s->startLoop(onDataCallback_, onDataUser_);
+        const int ret = s->startLoop(onDataCallback_, onDataUser_);
         statusBar_.resetDAQNetworkStatus();
         emit connectionChanged();
-        return s->isNormalExit();
+        return ret == -2; // PCAP_ERROR_BREAK
     }
 
     void doDisconnect(std::unique_ptr<PcapSession>) override {}

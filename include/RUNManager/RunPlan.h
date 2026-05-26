@@ -2,6 +2,8 @@
 #include <memory>
 #include <QByteArray>
 #include <QDateTime>
+#include <QList>
+#include <QObject>
 #include <QString>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
@@ -50,20 +52,23 @@ public:
 };
 
 // ============================================================
-// TokenBase — 令牌基类（纯鉴权身份，无业务信号）
+// TokenBase<ResultT> — 类型化令牌基类
+//
+// 模板 + QObject（无 Q_OBJECT），派生类声明具体信号。
+// ResultType typedef 供 PlanBase 推导。
 // ============================================================
+template <typename ResultT>
 class TokenBase : public QObject
 {
-    Q_OBJECT
 public:
-    TokenBase() = default;
+    using ResultType = ResultT;
     static std::shared_ptr<TokenBase> make() { return std::shared_ptr<TokenBase>(new TokenBase); }
 };
 
 // ============================================================
 // PTZPlanToken — 云台令牌
 // ============================================================
-class PTZPlanToken : public TokenBase
+class PTZPlanToken : public TokenBase<PTZResult>
 {
     Q_OBJECT
 public:
@@ -77,7 +82,7 @@ signals:
 // ============================================================
 // DAQPlanToken — 数采令牌
 // ============================================================
-class DAQPlanToken : public TokenBase
+class DAQPlanToken : public TokenBase<DAQResult>
 {
     Q_OBJECT
 public:
@@ -89,42 +94,57 @@ signals:
 };
 
 // ============================================================
-// PlanBase — Plan 虚基类，DeviceBase 通过此接口操控 Plan
+// PlanBase<TokenT> — 类型化 Plan 基类
+//
+// 持有 shared_ptr<TokenT>，无需 static_pointer_cast。
+// DeviceBase 通过此接口操控 Plan。
 // ============================================================
+template <typename TokenT>
 class PlanBase
 {
 public:
+    using ResultType = typename TokenT::ResultType;
+
     virtual ~PlanBase() = default;
 
-    virtual QByteArray buildCommand() const = 0;
+    virtual QList<QByteArray> buildCommand() const = 0;
     virtual int expectedDurationMs() const = 0;
     virtual void initReceive() = 0;
-    virtual void feedData(QByteArray data) = 0;
+    virtual void feedData(const QByteArray &data) = 0;
     virtual bool isComplete() const = 0;
 
-    [[nodiscard]] std::shared_ptr<TokenBase> getToken() const { return token_; }
+    [[nodiscard]] std::shared_ptr<TokenT> getToken() const { return token_; }
     explicit operator bool() const { return token_ != nullptr; }
 
-    virtual void emitResult() = 0;
-
 protected:
-    std::shared_ptr<TokenBase> token_;
+    [[nodiscard]] bool shouldEmit() const { return isComplete() && token_ != nullptr; }
+
+    void emitResult(std::shared_ptr<ResultType> result)
+    {
+        emit token_->resultReady(std::move(result));
+    }
+
+    std::shared_ptr<TokenT> token_;
     PlanBase() = default;
-    PlanBase(std::shared_ptr<TokenBase> t) : token_(std::move(t)) {}
+    explicit PlanBase(std::shared_ptr<TokenT> t) : token_(std::move(t)) {}
 };
 
 // ============================================================
 // PTZRunPlan — 云台控制指令
 // ============================================================
-class PTZRunPlan : public PlanBase
+class PTZRunPlan : public PlanBase<PTZPlanToken>
 {
 public:
+    using TokenType = PTZPlanToken;
+    using ResultType = PTZResult;
+
     enum class Mode
     {
         Angle,
         Direc,
         Stop
     };
+
     PTZRunPlan() : mode(Mode::Stop) {}
     PTZRunPlan(std::shared_ptr<PTZPlanToken> token, const double lon, const double lat)
         : PlanBase(std::move(token)), mode(Mode::Angle), presetLongitude(lon), presetLatitude(lat) {}
@@ -145,34 +165,49 @@ public:
     std::shared_ptr<const double> actualLongitude;
     std::shared_ptr<const double> actualLatitude;
 
-    [[nodiscard]] std::shared_ptr<PTZResult> makeResult() const;
+    [[nodiscard]] static std::shared_ptr<PTZResult> stealResult(PTZRunPlan &plan)
+    {
+        auto r = std::make_shared<PTZResult>();
+        r->actualLongitude = std::move(plan.actualLongitude);
+        r->actualLatitude = std::move(plan.actualLatitude);
+        return r;
+    }
 
-    QByteArray buildCommand() const override { /* TODO */ return {}; }
+    QList<QByteArray> buildCommand() const override
+    {
+        switch (mode)
+        {
+        case Mode::Angle:
+            return {PTZStaticToolkit::buildAngleRunLongitude(presetLongitude),
+                    PTZStaticToolkit::buildAngleRunLatitude(presetLatitude)};
+        case Mode::Direc:
+            return {PTZStaticToolkit::buildDirecRun(direc, hSpeed, vSpeed)};
+        case Mode::Stop:
+            return {PTZStaticToolkit::buildStop()};
+        }
+        return {};
+    }
     int expectedDurationMs() const override { return 5000; }
     void initReceive() override {}
-    void feedData(QByteArray data) override { /* 解析角度，填入 actualLongitude/actualLatitude */ }
+    void feedData(const QByteArray &data) override { /* 解析角度，填入 actualLongitude/actualLatitude */ }
     bool isComplete() const override { return actualLongitude != nullptr; }
-    void emitResult() override
+
+    ~PTZRunPlan() override
     {
-        if (token_)
-            emit std::static_pointer_cast<PTZPlanToken>(token_)->resultReady(makeResult());
+        if (shouldEmit())
+            emitResult(stealResult(*this));
     }
 };
-
-inline std::shared_ptr<PTZResult> PTZRunPlan::makeResult() const
-{
-    auto r = std::make_shared<PTZResult>();
-    r->actualLongitude = actualLongitude;
-    r->actualLatitude = actualLatitude;
-    return r;
-}
 
 // ============================================================
 // DAQRunPlan — 数采控制指令（move-only，独占指针）
 // ============================================================
-class DAQRunPlan : public PlanBase
+class DAQRunPlan : public PlanBase<DAQPlanToken>
 {
 public:
+    using TokenType = DAQPlanToken;
+    using ResultType = DAQResult;
+
     DAQRunPlan() = default;
     explicit DAQRunPlan(std::shared_ptr<DAQPlanToken> token, const bool save = true)
         : PlanBase(std::move(token)), saveData(save)
@@ -192,16 +227,30 @@ public:
     const double actualLongitude{};
     const double actualLatitude{};
 
-    [[nodiscard]] std::shared_ptr<DAQResult> makeResult() const;
+    [[nodiscard]] static std::shared_ptr<DAQResult> stealResult(DAQRunPlan &plan)
+    {
+        auto r = std::make_shared<DAQResult>();
+        r->sessionName = std::move(plan.sessionName);
+        r->sessionTime = std::move(plan.sessionTime);
+        r->dataTime = QDateTime::currentDateTime();
+        r->rawFrame = std::move(plan.rawFrame);
+        r->actualLongitude = std::make_unique<double>(plan.actualLongitude);
+        r->actualLatitude = std::make_unique<double>(plan.actualLatitude);
+        return r;
+    }
 
-    QByteArray buildCommand() const override { /* TODO */ return {}; }
+    QList<QByteArray> buildCommand() const override
+    {
+        // TODO: DAQ 采集启动包（p0/p1 双包协议）
+        return {};
+    }
     int expectedDurationMs() const override { return (durationSec + 2) * 1000; }
     void initReceive() override
     {
         if (rawFrame)
             rawFrame->resize(0);
     }
-    void feedData(QByteArray data) override
+    void feedData(const QByteArray &data) override
     {
         if (isComplete())
             return;
@@ -209,24 +258,12 @@ public:
     }
     bool isComplete() const override
     {
-        return rawFrame->size() == rawFrame->capacity();
+        return rawFrame->size() >= rawFrame->capacity();
     }
-    void emitResult() override
+
+    ~DAQRunPlan() override
     {
-        if (token_)
-            emit std::static_pointer_cast<DAQPlanToken>(token_)->resultReady(makeResult());
+        if (shouldEmit())
+            emitResult(stealResult(*this));
     }
 };
-
-inline std::shared_ptr<DAQResult> DAQRunPlan::makeResult() const
-{
-    auto r = std::make_shared<DAQResult>();
-    r->sessionName = sessionName;
-    r->sessionTime = sessionTime;
-    r->dataTime = QDateTime::currentDateTime();
-    if (rawFrame)
-        r->rawFrame = std::make_unique<QByteArray>(*rawFrame);
-    r->actualLongitude = std::make_unique<double>(actualLongitude);
-    r->actualLatitude = std::make_unique<double>(actualLatitude);
-    return r;
-}

@@ -7,44 +7,24 @@
 #include "PTZ/PTZStaticToolkit.h"
 
 // ============================================================
-// DeviceBaseSignal — 非模板信号基类
+// DeviceBase<HandleT, PlanT> — 设备模板基类（中央集权）
 //
-// Qt MOC 不支持模板 QObject，因此将信号提取到非模板基类。
-// DeviceBase<HandleT> 继承此类，可在 feedPlan 中直接 emit。
-// ============================================================
-class DeviceBaseSignal : public QObject
-{
-    Q_OBJECT
-
-public:
-    explicit DeviceBaseSignal(QObject *parent = nullptr) : QObject(parent) {}
-
-signals:
-    void receiveComplete(std::shared_ptr<const TokenBase> token);
-};
-
-// ============================================================
-// DeviceBase<HandleT> — 设备模板基类（中央集权）
-//
-// 持有 HandleT handle_，直接调用其接口：
-//   handle_.isOpen() / handle_.send() / handle_.disconnectFromDevice()
-//   handle_.connectToDevice(params) — ParamType 自动推导
-//
-// 不再通过 pure virtual 转发——派生类只需实现唯一虚函数
-// onDataReceived 来表达数据解析行为差异。
+// 持有 HandleT handle_，直接调用其接口。
+// PlanT 提供编译期类型安全——token 零 cast、鉴权类型化。
 //
 // 线程约定：
 //   [主线程]   — 公开接口均由主线程 / RUNManager 调用
 //   [run 线程] — onDataReceived 由 Handle worker 线程回调
 // ============================================================
-template <typename HandleT>
-class DeviceBase : public DeviceBaseSignal
+template <typename HandleT, typename PlanT>
+class DeviceBase : public QObject
 {
 public:
     using ParamType = typename HandleT::ParamType;
+    using TokenType = typename PlanT::TokenType;
 
     explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBaseSignal(parent), statusBar_(statusBar),
+        : QObject(parent), statusBar_(statusBar),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
         resendTimer_.setSingleShot(true);
@@ -62,7 +42,7 @@ public:
     // 2. 鉴权系统
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool tryLock(std::shared_ptr<const TokenBase> token)
+    [[nodiscard]] bool tryLock(std::shared_ptr<TokenType> token)
     {
         if (!handle_.isOpen())
         {
@@ -75,7 +55,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool release(const std::shared_ptr<const TokenBase> &token)
+    [[nodiscard]] bool release(const std::shared_ptr<TokenType> &token)
     {
         if (!validateToken(token))
             return false;
@@ -83,11 +63,21 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool validateToken(const std::shared_ptr<TokenType> &token) const
+    {
+        if (cachedToken_ && cachedToken_ != token)
+        {
+            statusBar_.showMessage("令牌无效，设备可能被其他计划占用");
+            return false;
+        }
+        return true;
+    }
+
     // ════════════════════════════════════════════════════════════
     // 3. rawSend
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool rawSend(const std::shared_ptr<const TokenBase> &token,
+    [[nodiscard]] bool rawSend(const std::shared_ptr<TokenType> &token,
                                const QByteArray &data) const
     {
         if (!validateToken(token))
@@ -99,7 +89,7 @@ public:
     // 4. RunPlan
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool startRun(std::unique_ptr<PlanBase> plan)
+    [[nodiscard]] bool startRun(std::unique_ptr<PlanT> plan)
     {
         if (!handle_.isOpen())
         {
@@ -111,7 +101,7 @@ public:
             statusBar_.showMessage("运行计划为空，无法启动");
             return false;
         }
-        if (!validateToken(std::shared_ptr<const TokenBase>(plan->getToken())))
+        if (!validateToken(plan->getToken()))
         {
             statusBar_.showMessage("令牌无效，无法启动运行计划");
             return false;
@@ -123,7 +113,7 @@ public:
         return sendOk;
     }
 
-    [[nodiscard]] bool stopRun(const std::shared_ptr<const TokenBase> &token)
+    [[nodiscard]] bool stopRun(const std::shared_ptr<TokenType> &token)
     {
         if (!validateToken(token))
             return false;
@@ -146,33 +136,23 @@ protected:
         cachedPlan_->feedData(raw);
         if (cachedPlan_->isComplete())
         {
-            cachedPlan_->emitResult();
-            emit DeviceBaseSignal::receiveComplete(cachedPlan_->getToken());
             cachedPlan_.reset();
             QMetaObject::invokeMethod(&resendTimer_, &QTimer::stop, Qt::QueuedConnection);
         }
     }
 
     // ════════════════════════════════════════════════════════════
-    // 唯一虚函数 — 各设备数据解析的行为差异在此
+    // 钩子函数 — 数据到达通知，子类按需重写（如 PTZ 更新状态栏）
     // ════════════════════════════════════════════════════════════
 
-    virtual void onDataReceived(const QByteArray &raw) = 0;
+    virtual void onDataReceived(const QByteArray &raw) {}
 
 private:
     static void onDataStatic(void *user, const QByteArray &data)
     {
-        static_cast<DeviceBase *>(user)->onDataReceived(data);
-    }
-
-    [[nodiscard]] bool validateToken(const std::shared_ptr<const TokenBase> &token) const
-    {
-        if (cachedToken_ && cachedToken_ != token)
-        {
-            statusBar_.showMessage("令牌无效，设备可能被其他计划占用");
-            return false;
-        }
-        return true;
+        auto *self = static_cast<DeviceBase *>(user);
+        self->onDataReceived(data);
+        self->feedPlan(data);
     }
 
     void doRelease()
@@ -198,15 +178,15 @@ private:
         resendTimer_.start(cachedPlan_->expectedDurationMs());
     }
 
-    std::shared_ptr<const TokenBase> cachedToken_;
-    std::unique_ptr<PlanBase> cachedPlan_;
+    std::shared_ptr<TokenType> cachedToken_;
+    std::unique_ptr<PlanT> cachedPlan_;
     QTimer resendTimer_;
 };
 
 // ============================================================
 // SerialDevice — 串口设备
 // ============================================================
-class SerialDevice : public DeviceBase<SerialHandle>
+class SerialDevice : public DeviceBase<SerialHandle, PTZRunPlan>
 {
     Q_OBJECT
 
@@ -216,33 +196,15 @@ public:
 private:
     void onDataReceived(const QByteArray &raw) override
     {
-        const auto type = static_cast<quint8>(raw[3]);
-        switch (type)
-        {
-        case 0x59:
-            angle_[2] = angle_[0];
-            angle_[0] = PTZStaticToolkit::Code2Longitude(
-                qFromBigEndian<quint16>(raw.constData() + 4));
-            break;
-        case 0x5b:
-            angle_[3] = angle_[1];
-            angle_[1] = PTZStaticToolkit::Code2Latitude(
-                qFromBigEndian<quint16>(raw.constData() + 4));
-            break;
-        default:
-            return;
-        }
-        statusBar_.setPTZReceiveStatus(angle_[0], angle_[1]);
-        feedPlan(QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
+        const auto *angles = reinterpret_cast<const double *>(raw.constData());
+        statusBar_.setPTZReceiveStatus(angles[0], angles[1]);
     }
-
-    double angle_[4] = {};
 };
 
 // ============================================================
 // PcapDevice — 数采设备
 // ============================================================
-class PcapDevice : public DeviceBase<PcapHandle>
+class PcapDevice : public DeviceBase<PcapHandle, DAQRunPlan>
 {
     Q_OBJECT
 
@@ -277,11 +239,5 @@ public:
         p.append(static_cast<char>(durationSec >> 8 & 0xFF));
         p.append(static_cast<char>(durationSec & 0xFF));
         return p;
-    }
-
-private:
-    void onDataReceived(const QByteArray &raw) override
-    {
-        feedPlan(raw);
     }
 };

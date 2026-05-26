@@ -41,6 +41,7 @@ private:
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
     DataSaver *dataSaver_ = nullptr;
-    std::shared_ptr<TokenBase> currentToken_;
+    // TODO: TokenBase 已模板化，currentToken_ 需重新设计类型
+    // std::shared_ptr<TokenBase> currentToken_;
     QList<PLTStaticToolkit::WindProfileInput> homWindPoints_, cdlWindPoints_;
 };

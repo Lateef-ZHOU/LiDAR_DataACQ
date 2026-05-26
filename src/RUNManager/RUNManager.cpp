@@ -10,7 +10,7 @@ RUNManager::RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &proces
                        const AppStatusBar &appStatus, QObject *parent)
     : QObject(parent), daq_(daq), ptz_(ptz), processor_(processor), appStatus_(appStatus)
 {
-    // TODO: 信号体系重构 — receiveComplete 发出 TokenBase，需转型匹配
+    // TODO: 信号体系重构 — 直接连接 token->resultReady 获取结果
     // connect(&ptz_, &DeviceBaseSignal::receiveComplete, this, &RUNManager::onPTZArrived);
     // connect(&processor_, &DataProcessor::axisDataReady, this, &RUNManager::onAxisDataReady);
     // TODO: Handle 层的 connectionChanged 语义不同，需重新设计断联通知
@@ -23,7 +23,7 @@ void RUNManager::setDataSaver(DataSaver *saver) { dataSaver_ = saver; }
 
 // ── 启动 / 停止（test 方法暂由 RUNManager 直接构造 plan，后续重写）──
 bool RUNManager::startFixedAxis(double, double, int) { return false; }
-void RUNManager::stopFixedAxis() { currentToken_.reset(); }
+void RUNManager::stopFixedAxis() { /* TODO: currentToken_.reset(); */ }
 bool RUNManager::startManualFourAxis(double, double, double, double, double, int) { return false; }
 void RUNManager::stopManualFourAxis() { stopFixedAxis(); }
 bool RUNManager::startOffsetFourAxis(double, double, int) { return false; }
@@ -32,7 +32,7 @@ void RUNManager::stopOffsetFourAxis() { stopFixedAxis(); }
 // ── 设备断开 → 清空状态 ──────────────────────────────────
 void RUNManager::onDeviceDisconnected()
 {
-    currentToken_.reset();
+    /* TODO: currentToken_.reset(); */
     homWindPoints_.clear();
     cdlWindPoints_.clear();
 }
