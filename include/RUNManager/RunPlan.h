@@ -5,6 +5,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QCoroSignal>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 #include "PTZ/PTZStaticToolkit.h"
@@ -67,6 +68,13 @@ public:
 
 // ============================================================
 // PTZPlanToken — 云台令牌
+//
+// 业务约定：Token 的 shared_ptr 持有者唯一（调度方 + DeviceBase::cachedToken_），
+// 第三方不应通过任何途径获得此 shared_ptr——这是数据私有通道的保证。
+//
+// 协程用法：auto result = co_await token->awaitResult();
+// 经典用法：connect(token.get(), &PTZPlanToken::resultReady, ...);
+// 两者并存，迁移期不互斥。
 // ============================================================
 class PTZPlanToken : public TokenBase<PTZResult>
 {
@@ -75,12 +83,14 @@ public:
     PTZPlanToken() = default;
     static std::shared_ptr<PTZPlanToken> make() { return std::shared_ptr<PTZPlanToken>(new PTZPlanToken); }
 
+    [[nodiscard]] auto awaitResult() { return qCoro(this, &PTZPlanToken::resultReady); }
+
 signals:
     void resultReady(std::shared_ptr<PTZResult> result);
 };
 
 // ============================================================
-// DAQPlanToken — 数采令牌
+// DAQPlanToken — 数采令牌（约定同 PTZPlanToken）
 // ============================================================
 class DAQPlanToken : public TokenBase<DAQResult>
 {
@@ -88,6 +98,8 @@ class DAQPlanToken : public TokenBase<DAQResult>
 public:
     DAQPlanToken() = default;
     static std::shared_ptr<DAQPlanToken> make() { return std::shared_ptr<DAQPlanToken>(new DAQPlanToken); }
+
+    [[nodiscard]] auto awaitResult() { return qCoro(this, &DAQPlanToken::resultReady); }
 
 signals:
     void resultReady(std::shared_ptr<DAQResult> result);

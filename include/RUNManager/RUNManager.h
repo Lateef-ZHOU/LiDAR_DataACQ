@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QCoroTask>
 #include "RunPlan.h"
 
 #include "Device/DeviceBase.h"
@@ -28,20 +29,21 @@ signals:
                           const QString &fileStem);
 
 private slots:
-    // TODO: 旧信号 angleReached/axisDataReady 已移除，需重新设计数据流
-    // void onPTZArrived(PTZResult result);
-    // void onAxisDataReady(DAQResult result);
     void onDeviceDisconnected();
 
 private:
     void tryCalculateWindProfile(const QString &fileStem);
+
+    // ── 协程任务体 ─────────────────────────────────────
+    // 单轴流程：转 PTZ → 等到位 → 启 DAQ → 等数据 → 返回
+    // 当前为最小 demo，验证 Token + QCoro 链路；下一步接 DataProcessor
+    QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec);
 
     PcapDevice &daq_;
     SerialDevice &ptz_;
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
     DataSaver *dataSaver_ = nullptr;
-    // TODO: TokenBase 已模板化，currentToken_ 需重新设计类型
-    // std::shared_ptr<TokenBase> currentToken_;
+    QCoro::Task<bool> currentRun_;  // 必须持有，否则协程立即销毁
     QList<PLTStaticToolkit::WindProfileInput> homWindPoints_, cdlWindPoints_;
 };

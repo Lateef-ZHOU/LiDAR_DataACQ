@@ -13,7 +13,7 @@ endif ()
 set(CMAKE_VERBOSE_MAKEFILE ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # 输出目录
@@ -47,6 +47,7 @@ set(CMAKE_PREFIX_PATH
         "C:/CPPLibrary/NPCap"
         "C:/CPPLibrary/VisualizationToolkit"
         "C:/CPPLibrary/QCustomPlot"
+        "C:/CPPLibrary/QCoro"
 )
 
 # 寻找依赖
@@ -54,6 +55,7 @@ find_package(Qt6 REQUIRED COMPONENTS
         Widgets
         SerialPort
 )
+find_package(QCoro6 REQUIRED COMPONENTS Core)
 find_package(NPCap REQUIRED)
 set(VTK_COMPONENTS
         CommonCore
@@ -187,6 +189,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Widgets
         Qt6::SerialPort
+        QCoro6::Core
         QCustomPlot::qcustomplot
         NPCap::wpcap
         NPCap::Packet
