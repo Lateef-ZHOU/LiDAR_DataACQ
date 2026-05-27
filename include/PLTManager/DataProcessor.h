@@ -15,7 +15,7 @@ Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)
 // DataProcessor — 频谱数据处理（QThread 子类）
 //
 // 构造时接收图表引用，内部完成信号连接。
-// 每帧处理后填充 DAQResult 并发出 axisDataReady。
+// 每帧处理后填充 AxisDataBundle 并发出 axisDataReady。
 // ============================================================
 class DataProcessor : public QThread
 {
@@ -26,7 +26,7 @@ Q_OBJECT public : explicit DataProcessor(const PcapDevice &device,
     ~DataProcessor() override;
 
 signals:
-    void axisDataReady(std::shared_ptr<DAQResult> result);
+    void axisDataReady(std::shared_ptr<AxisDataBundle> result);
 
     void homSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);
     void cdlSpectrumUpdated(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec);

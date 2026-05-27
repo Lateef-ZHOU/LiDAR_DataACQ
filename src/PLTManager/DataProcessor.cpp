@@ -14,7 +14,7 @@ DataProcessor::DataProcessor(const PcapDevice &device, VTK3DBase &hom3D, VTK3DBa
 {
     qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray>>();
     qRegisterMetaType<std::shared_ptr<const QVector<double>>>();
-    qRegisterMetaType<DAQResult>();
+    qRegisterMetaType<AxisDataBundle>();
     connect(this, &DataProcessor::homSpectrumUpdated, &hom3D, &VTK3DBase::updateSpectrum);
     connect(this, &DataProcessor::cdlSpectrumUpdated, &cdl3D, &VTK3DBase::updateSpectrum);
     connect(this, &DataProcessor::homWSUpdated, &hom2D, &QCP2DBase::updateWS);
@@ -29,11 +29,12 @@ DataProcessor::~DataProcessor() { stop(); }
 void DataProcessor::run()
 {
     const QObject ctx;
-    // TODO: 旧信号 oneSPECReceived 已移除，数据流需改为 DeviceBase Plan 体系
+    // TODO: 旧信号 oneSPECReceived 已移除，数据流需改为 DeviceBase 新体系
+    //       (Device 现在 emit resultReady(DAQResult*), RUNManager 接管后再喂 DataProcessor)
     const QMetaObject::Connection conn;
     /*
     const auto conn = connect(&device_, &DAQDevice::oneSPECReceived, &ctx,
-                              [this](DAQResult result) {
+                              [this](AxisDataBundle result) {
                                   using namespace AppConfig::DataProcessConfig;
                                   const auto &frame = result.rawFrame;
                                   const auto homSpec = extractHOM(frame, homSpecElement, 0);

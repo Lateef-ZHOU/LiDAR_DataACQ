@@ -7,16 +7,16 @@
 DataSaver::DataSaver(DataProcessor &processor, QObject *parent)
     : QObject(parent)
 {
-    // TODO: DAQResult 为 move-only 类型，跨线程信号需改为 shared_ptr
+    // TODO: AxisDataBundle 为 move-only 类型，跨线程信号需改为 shared_ptr
     Q_UNUSED(processor);
     // connect(&processor, &DataProcessor::axisDataReady, this, &DataSaver::onAxisDataReady);
 }
 
-void DataSaver::watch(DAQResult) {}
+void DataSaver::watch(AxisDataBundle) {}
 
 // ── 路径工具 ────────────────────────────────────────────────
 void DataSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
-QString DataSaver::buildDir(const QString &base, const DAQResult &result)
+QString DataSaver::buildDir(const QString &base, const AxisDataBundle &result)
 {
     return base + "/" + result.dateStr() + "/" + result.timeStr() + "_" + result.sessionName;
 }
@@ -27,7 +27,7 @@ QString DataSaver::buildFileStem(const QDateTime &specTime, const double longitu
 }
 
 // ── 轴数据到齐 → 保存 ─────────────────────────────────────
-void DataSaver::onAxisDataReady(std::shared_ptr<DAQResult> result)
+void DataSaver::onAxisDataReady(std::shared_ptr<AxisDataBundle> result)
 {
     if (!result || result->sessionName.isEmpty())
         return;
