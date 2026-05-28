@@ -51,8 +51,8 @@ bool RUNManager::startFixedAxis(double hAngle, double vAngle, int durationSec)
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
     // ── ① PTZ 阶段 ────────────────────────────────────
-    auto ptzPlan = PTZRunPlan::angle(hAngle, vAngle);
-    if (!ptz_.startRun(std::move(ptzPlan)))
+    auto ptzPlan = std::make_shared<const PTZRunPlan>(PTZRunPlan::angle(hAngle, vAngle));
+    if (!ptz_.startRun(ptzPlan))
         co_return false;
 
     appStatus_.showMessage("等待云台到位...");
@@ -65,9 +65,10 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
     }
 
     // ── ② DAQ 阶段 ────────────────────────────────────
-    DAQRunPlan daqPlan;
-    daqPlan.durationSec = durationSec;
-    if (!daq_.startRun(std::move(daqPlan)))
+    DAQRunPlan daqPlanRaw;
+    daqPlanRaw.durationSec = durationSec;
+    auto daqPlan = std::make_shared<const DAQRunPlan>(std::move(daqPlanRaw));
+    if (!daq_.startRun(daqPlan))
         co_return false;
 
     appStatus_.showMessage(QString("数采进行中 (%1 秒)...").arg(durationSec));

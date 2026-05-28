@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <memory>
+#include <QMetaObject>
 #include <QObject>
 #include <QTimer>
 #include "HandleBase.h"
@@ -13,24 +14,35 @@
 // ── 线程纪律（严格遵守）──────────────────────────────
 //   · 主线程函数 / 成员：仅主线程使用       — 标记 [主]
 //   · worker 线程函数 / 成员：仅 worker 线程 — 标记 [worker]
-//   · 跨线程变量：必须是简单类型 + std::atomic 包装
 //
-// ── 数据流（无锁，状态机驱动）─────────────────────────
-//   主线程 startRun → feedFn_ = initFn_  (atomic store)
-//                            │
-//                            ▼
+// ── 线程通信非对称 ─────────────────────────────────────
+//   worker → 主：invokeMethod（主是 Qt 事件循环，随便投）
+//   主 → worker：atomic FeedFn（worker 是 pcap_loop / readyRead 回调，
+//                              无事件循环，只能偷改流水线分支）
+//
+//   推论：
+//   · result_ 由 worker 独占（主无法投递任务，强行共享会要锁）
+//   · resendTimer_ 主独占（worker hop 回来改）
+//   · feedFn_ 主线程写、worker 读，必须 atomic + lock-free
+//   · cachedPlan_ 主线程写、worker initFn 读 1 次（取 Plan 烤 Result
+//     的 criteria）—— 类型 shared_ptr<const PlanT>，atomic_load/store；
+//     局部 shared_ptr 延寿，Plan 只读，多线程安全
+//
+// ── 数据流（状态机）─────────────────────────────────────
+//   主线程 startRun → feedFn_ = initFn (atomic store)
+//                         │
+//                         ▼
 //   worker 拿到包 → 走 feedFn_ 当前函数：
-//     initFn   : make_unique<Result>，切到 accumulate，并处理本包
-//     accumulate: result_->feed(data)；满则 emit signal + 切回 idle
-//     idle     : 丢包
-//     cleanup  : 释放 result_，切回 idle（stop 路径用）
+//     initFn      : plan->makeResult() 烤入 criteria，切 accumulate，处理本包
+//     accumulateFn: result_->feed(data)；满则 invokeMethod hop + 切回 idle
+//     idleFn      : 丢包（stop 路径也走这个）
 //
-//   主线程 onResendTimeout → feedFn_ = initFn_（worker 下一包重新起 Result）
+//   accumulateFn 满包 (worker) → invokeMethod 投到主线程 doFinishOnMain
+//   doFinishOnMain (主)        → 停 timer + 清 cachedPlan_ + emit 子类 signal
 //
-// ── 关键不变量 ─────────────────────────────────────────
-//   · result_ 仅 worker 线程访问；其所有权要么在 worker，要么已 release 到 Qt 信号
-//   · 主线程从不读写 result_，只通过 atomic 修改 feedFn_ 间接驱动 worker
-//   · resendTimer_ / currentCommands_ / currentDurationMs_ 仅主线程访问
+// ── Result 契约 ────────────────────────────────────────
+//   void feed(const QByteArray&)
+//   bool isComplete() const
 // ============================================================
 
 template <typename HandleT, typename PlanT>
@@ -48,7 +60,7 @@ public:
         : QObject(parent), statusBar_(statusBar),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
-        // [主] 一次性注册 Result* metatype，跨线程信号需要
+        // [主] 一次性注册 Result* metatype，queued invokeMethod 需要
         static const bool registered = []
         {
             qRegisterMetaType<PTZResult *>();
@@ -80,64 +92,86 @@ public:
     // ════════════════════════════════════════════════════════════
     // 3. RunPlan                          [主]
     //
-    // 调用方约定：同一时刻只有一个 plan 在飞（RUNManager 单调度）。
+    // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
     // ════════════════════════════════════════════════════════════
 
-    [[nodiscard]] bool startRun(PlanT plan)
+    [[nodiscard]] bool startRun(std::shared_ptr<const PlanT> plan)
     {
         if (!handle_.isOpen())
         {
             statusBar_.showMessage("设备未连接，无法启动运行计划");
             return false;
         }
-        if (!initFn_)
+        if (!plan)
         {
-            statusBar_.showMessage("Device 未注册 initFn —— 子类 ctor 应调用 setInitFn");
+            statusBar_.showMessage("Plan 为空，无法启动运行计划");
             return false;
         }
-        currentCommands_ = plan.buildCommand();
-        currentDurationMs_ = plan.expectedDurationMs();
-        feedFn_.store(initFn_, std::memory_order_release);
-        const bool sendOk = handle_.send(currentCommands_);
-        resendTimer_.start(currentDurationMs_);
+        cachedPlan_.store(plan);
+        feedFn_.store(&initFn, std::memory_order_release);
+        const bool sendOk = handle_.send(plan->buildCommand());
+        resendTimer_.start(plan->expectedDurationMs());
         return sendOk;
     }
 
     void stopRun()
     {
         resendTimer_.stop();
-        feedFn_.store(&cleanupFn, std::memory_order_release);
-        // 真正的 result_.reset() 由 worker 下一包触发 cleanupFn 执行
-        // 如果设备已无包入栈，半填 Result 留待 ~DeviceBase 兜底释放
+        cachedPlan_.store(std::shared_ptr<const PlanT>{});
+        feedFn_.store(&idleFn, std::memory_order_release);
+        // 半填 result_ 不主动清：下次 startRun 的 initFn 会覆盖；
+        // 若再无 startRun，~DeviceBase 的 unique_ptr 兜底释放
     }
 
 protected:
+    // ── 子类可见的唯一基类成员：状态栏（实时反馈用）─────
     const AppStatusBar &statusBar_;
+
+private:
     HandleT handle_;
 
-    // ── 子类在 ctor 中注册自己的 initFn ─────────────────
-    void setInitFn(const FeedFn fn) { initFn_ = fn; }
-
-    // ── [仅 worker] 子类的 accumulate 访问此成员 ────────
+    // ── [仅 worker] ─────────────────────────────────────
     std::unique_ptr<ResultT> result_;
 
-    // ── [跨线程：原子] 当前 worker 行为槽 ───────────────
+    // ── [跨线程：原子] ──────────────────────────────────
     std::atomic<FeedFn> feedFn_{&idleFn};
 
-    // ── 基类提供的 Fn 槽 ────────────────────────────────
+    // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）
 
     // [worker] 当前无任务，丢包
     static void idleFn(DeviceBase *, const QByteArray &) {}
 
-    // [worker] 丢弃半填 Result，回到 idle
-    static void cleanupFn(DeviceBase *self, const QByteArray &)
+    // [worker] 起新 Result，切 accumulate，本包顺手处理
+    //
+    // 唯一访问 cachedPlan_ 的 worker 函数：atomic_load 一次到栈上局部，
+    // 局部 shared_ptr 自动延寿，即使主同时 reset 也安全。
+    static void initFn(DeviceBase *self, const QByteArray &raw)
     {
-        self->result_.reset();
-        self->feedFn_.store(&idleFn, std::memory_order_release);
+        auto plan = self->cachedPlan_.load();
+        if (!plan)
+        {
+            self->feedFn_.store(&idleFn, std::memory_order_release);
+            return;
+        }
+        self->result_ = plan->makeResult();   // 把 criteria 烤进 Result
+        self->feedFn_.store(&accumulateFn, std::memory_order_release);
+        accumulateFn(self, raw);
     }
 
-private:
+    // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle
+    static void accumulateFn(DeviceBase *self, const QByteArray &raw)
+    {
+        self->result_->feed(raw);
+        if (self->result_->isComplete())
+        {
+            QMetaObject::invokeMethod(self, &DeviceBase::doFinishOnMain,
+                                      Qt::QueuedConnection,
+                                      self->result_.release());
+            self->feedFn_.store(&idleFn, std::memory_order_release);
+        }
+    }
+
     // [worker] Handle 回调入口；按 feedFn_ 分发
     static void onDataStatic(void *user, const QByteArray &data)
     {
@@ -147,23 +181,36 @@ private:
         self->feedFn_.load(std::memory_order_acquire)(self, data);
     }
 
-    // [worker] 子类可重写——独立于 feedFn_，每个包都触发
+    // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
+
+    // [主] 停 timer + 清 cachedPlan_ + 调子类虚钩子 emit signal
+    void doFinishOnMain(ResultT *result)
+    {
+        resendTimer_.stop();
+        cachedPlan_.reset();
+        emitResultReady(result);  // 虚分派到子类
+    }
+
+    // [主] 子类实现：emit 自己的 resultReady signal
+    //      moc 不能进模板基类，但虚函数可以——派生类持 Q_OBJECT，
+    //      在 override 里发自己的 typed signal
+    virtual void emitResultReady(ResultT *result) = 0;
 
     // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
     void onResendTimeout()
     {
-        if (!initFn_)
-            return;
-        feedFn_.store(initFn_, std::memory_order_release);
-        handle_.send(currentCommands_);
-        resendTimer_.start(currentDurationMs_);
+        auto plan = cachedPlan_.load();
+        if (!plan) return;
+        feedFn_.store(&initFn, std::memory_order_release);
+        handle_.send(plan->buildCommand());
+        resendTimer_.start(plan->expectedDurationMs());
     }
 
-    QList<QByteArray> currentCommands_;  // [仅主]
-    int currentDurationMs_{0};            // [仅主]
-    FeedFn initFn_{nullptr};              // [仅主：子类构造时设]
-    QTimer resendTimer_;                  // [仅主]
+    // [主写 + worker initFn 读]：shared_ptr<const PlanT>
+    // std::atomic<shared_ptr> 同步；Plan 是 const，worker 只读
+    std::atomic<std::shared_ptr<const PlanT>> cachedPlan_;
+    QTimer resendTimer_;  // [仅主]
 };
 
 // ============================================================
@@ -174,45 +221,23 @@ class SerialDevice : public DeviceBase<SerialHandle, PTZRunPlan>
     Q_OBJECT
 
 public:
-    explicit SerialDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent)
-    {
-        setInitFn(&SerialDevice::ptzInit);
-    }
+    using DeviceBase::DeviceBase;
 
 signals:
     void resultReady(PTZResult *result);
 
 private:
+    // [主] 基类钩子 → 发自己的 typed signal
+    void emitResultReady(PTZResult *result) override { emit resultReady(result); }
+
     // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
-    // AppStatusBar 的 setter 是 signal，会自动 hop 到主线程，跨线程安全
+    // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
     void onDataReceived(const QByteArray &raw) override
     {
         if (raw.size() < static_cast<int>(2 * sizeof(double)))
             return;
         const auto *angles = reinterpret_cast<const double *>(raw.constData());
         statusBar_.setPTZReceiveStatus(angles[0], angles[1]);
-    }
-
-    // [worker] 起新 PTZResult，切到 accumulate，本包顺手处理
-    static void ptzInit(DeviceBase *base, const QByteArray &raw)
-    {
-        auto *self = static_cast<SerialDevice *>(base);
-        self->result_ = std::make_unique<PTZResult>();
-        self->feedFn_.store(&ptzAccumulate, std::memory_order_release);
-        ptzAccumulate(self, raw);
-    }
-
-    // [worker] 喂入数据；若完成则 emit + release，切回 idle
-    static void ptzAccumulate(DeviceBase *base, const QByteArray &raw)
-    {
-        auto *self = static_cast<SerialDevice *>(base);
-        self->result_->feed(raw);
-        if (self->result_->isComplete())
-        {
-            emit self->resultReady(self->result_.release());
-            self->feedFn_.store(&idleFn, std::memory_order_release);
-        }
     }
 };
 
@@ -224,11 +249,7 @@ class PcapDevice : public DeviceBase<PcapHandle, DAQRunPlan>
     Q_OBJECT
 
 public:
-    explicit PcapDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent)
-    {
-        setInitFn(&PcapDevice::daqInit);
-    }
+    using DeviceBase::DeviceBase;
 
     [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
     {
@@ -264,24 +285,6 @@ signals:
     void resultReady(DAQResult *result);
 
 private:
-    // [worker] 起新 DAQResult，切到 accumulate，本包顺手处理
-    static void daqInit(DeviceBase *base, const QByteArray &raw)
-    {
-        auto *self = static_cast<PcapDevice *>(base);
-        self->result_ = std::make_unique<DAQResult>();
-        self->feedFn_.store(&daqAccumulate, std::memory_order_release);
-        daqAccumulate(self, raw);
-    }
-
-    // [worker] 累积 rawFrame；满则 emit + release，切回 idle
-    static void daqAccumulate(DeviceBase *base, const QByteArray &raw)
-    {
-        auto *self = static_cast<PcapDevice *>(base);
-        self->result_->append(raw);
-        if (self->result_->isComplete())
-        {
-            emit self->resultReady(self->result_.release());
-            self->feedFn_.store(&idleFn, std::memory_order_release);
-        }
-    }
+    // [主] 基类钩子 → 发自己的 typed signal
+    void emitResultReady(DAQResult *result) override { emit resultReady(result); }
 };
