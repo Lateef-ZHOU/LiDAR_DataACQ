@@ -238,19 +238,12 @@ private:
         setParity(params.parity);
     }
 
-    // [1] 平台 I/O 入口：peek + skip 模式
-    //   · peek 取 QSerialPort 内部缓冲快照（不消费）
-    //   · tryExtractFrame 在本地副本上消费
-    //   · 用副本剩余字节数反推真实消费量，skip 推进 QSerialPort
-    //   · 未消费的尾巴留在 QSerialPort 缓冲，下次 readyRead 继续 peek
-    //   省下 buffer_ 成员，跨事件累积由 QSerialPort 自己负责
+    // [1] 平台 I/O 入口：字节流 → 完整帧 → 委托 onFrame
     void onReadyRead()
     {
-        QByteArray buf = peek(bytesAvailable());
-        const int before = buf.size();
-        while (auto frame = PelcoD::tryExtractFrame(buf))
+        buffer_.append(readAll());
+        while (auto frame = PelcoD::tryExtractFrame(buffer_))
             onFrame(*frame);
-        skip(before - buf.size());
     }
 
     // [2] 协议 dispatch 中心：完整帧 → 状态更新 → 上传
@@ -269,12 +262,13 @@ private:
             angle_[1] = PelcoD::Code2Latitude(f.code);
             break;
         default:
-            return;  // 未知 type，丢弃
+            return; // 未知 type，丢弃
         }
         // [3] 上传给 Handle（通过 C 风格回调）
         callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
     }
 
+    QByteArray buffer_;
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
     double angle_[4] = {};
