@@ -238,12 +238,13 @@ private:
         setParity(params.parity);
     }
 
-    // [1] 平台 I/O 入口：字节流 → 完整帧 → 委托 onFrame
+    // [1] 平台 I/O 入口：tryExtractFrame 全权管理 QIODevice cursor
+    //     (read 扫 sync / peek 余 6 字节 / 校验通过 skip(6))
+    //     未消费字节自然留在 QSerialPort 缓冲，跨 readyRead 自动续传
     void onReadyRead()
     {
-        buffer_.append(readAll());
-        while (auto frame = PelcoD::tryExtractFrame(buffer_))
-            onFrame(*frame);
+        while (auto raw = PelcoD::tryExtractFrame(this))
+            onFrame(PelcoD::parseFields(*raw));
     }
 
     // [2] 协议 dispatch 中心：完整帧 → 状态更新 → 上传
@@ -268,7 +269,6 @@ private:
         callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
     }
 
-    QByteArray buffer_;
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
     double angle_[4] = {};
