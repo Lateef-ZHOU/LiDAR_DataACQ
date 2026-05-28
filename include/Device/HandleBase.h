@@ -1,11 +1,9 @@
 #pragma once
 #include <atomic>
 #include <memory>
-#include <numeric>
 #include <QList>
 #include <QThread>
 #include <QSerialPort>
-#include <QtEndian>
 #include <pcap.h>
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -240,51 +238,43 @@ private:
         setParity(params.parity);
     }
 
+    // [1] 平台 I/O 入口：peek + skip 模式
+    //   · peek 取 QSerialPort 内部缓冲快照（不消费）
+    //   · tryExtractFrame 在本地副本上消费
+    //   · 用副本剩余字节数反推真实消费量，skip 推进 QSerialPort
+    //   · 未消费的尾巴留在 QSerialPort 缓冲，下次 readyRead 继续 peek
+    //   省下 buffer_ 成员，跨事件累积由 QSerialPort 自己负责
     void onReadyRead()
     {
-        buffer_.append(readAll());
-        while (buffer_.size() >= 7)
-        {
-            const int start = buffer_.indexOf('\xff');
-            if (start < 0)
-            {
-                buffer_.clear();
-                break;
-            }
-            if (start > 0)
-                buffer_.remove(0, start);
-            if (buffer_.size() < 7)
-                break;
-            if (const auto sum = std::accumulate(buffer_.cbegin() + 1, buffer_.cbegin() + 6, 0u) & 0xff;
-                static_cast<quint8>(buffer_[6]) != sum)
-            {
-                buffer_.remove(0, 1);
-                continue;
-            }
-            // ── 角度解析（从 SerialDevice 移入 Session）──
-            const auto type = static_cast<quint8>(buffer_[3]);
-            const quint16 code = qFromBigEndian<quint16>(buffer_.constData() + 4);
-            if (type == 0x59)
-            {
-                angle_[2] = angle_[0];
-                angle_[0] = PelcoD::Code2Longitude(code);
-            }
-            else if (type == 0x5b)
-            {
-                angle_[3] = angle_[1];
-                angle_[1] = PelcoD::Code2Latitude(code);
-            }
-            else
-            {
-                buffer_.remove(0, 7);
-                continue;
-            }
-            callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
-            buffer_.remove(0, 7);
-        }
+        QByteArray buf = peek(bytesAvailable());
+        const int before = buf.size();
+        while (auto frame = PelcoD::tryExtractFrame(buf))
+            onFrame(*frame);
+        skip(before - buf.size());
     }
 
-    QByteArray buffer_;
+    // [2] 协议 dispatch 中心：完整帧 → 状态更新 → 上传
+    //     dispatch 按 type；维护 angle_[4] 滑窗（cur/prev 经纬度）；
+    //     仅经纬度类型上传，其余类型本地丢弃。
+    void onFrame(const PelcoD::ExtractedFrame &f)
+    {
+        switch (f.type)
+        {
+        case PelcoD::TypeLongitude:
+            angle_[2] = angle_[0];
+            angle_[0] = PelcoD::Code2Longitude(f.code);
+            break;
+        case PelcoD::TypeLatitude:
+            angle_[3] = angle_[1];
+            angle_[1] = PelcoD::Code2Latitude(f.code);
+            break;
+        default:
+            return;  // 未知 type，丢弃
+        }
+        // [3] 上传给 Handle（通过 C 风格回调）
+        callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
+    }
+
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
     double angle_[4] = {};
@@ -377,24 +367,38 @@ private:
         return true;
     }
 
+    // [1] 平台 I/O 入口：pcap_loop 回调签名适配 → 委托 onFrame
+    //     pcap 已交付完整以太网帧，无需 [byte→frame] 这一步。
     static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet)
     {
         auto *self = reinterpret_cast<PcapSession *>(user);
         if (pkthdr->caplen != pkthdr->len)
             return;
-        switch (qFromBigEndian<quint16>(packet + 12))
+        self->onFrame(packet, static_cast<int>(pkthdr->caplen));
+    }
+
+    // [2] 协议 dispatch 中心：完整帧 → 类型分派
+    //     · IPv4: 剥头后 [3] 上传
+    //     · ARP : 本地状态自决，立即回复，不上传
+    //     · 其他: 丢弃
+    void onFrame(const unsigned char *packet, const int caplen)
+    {
+        switch (DAQNet::readEtherType(packet))
         {
         // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
-        case 0x0800:
-            self->callback_(self->user_, QByteArray::fromRawData(
-                                             reinterpret_cast<const char *>(packet + 42),
-                                             static_cast<int>(pkthdr->caplen) - 42));
+        case DAQNet::EtherTypeIPv4:
+            // [3] 上传给 Handle
+            callback_(user_, QByteArray::fromRawData(
+                                 reinterpret_cast<const char *>(packet + DAQNet::IPv4UDPPayloadOffset),
+                                 caplen - DAQNet::IPv4UDPPayloadOffset));
             break;
-        case 0x0806:
-            self->replayARP(
-                QByteArray(reinterpret_cast<const char *>(packet + 22), 6),
-                qFromBigEndian<quint32>(packet + 28));
+        case DAQNet::EtherTypeARP:
+        {
+            // 自决：用 params_ 内的本机 MAC/IP 立即回复，无需上传
+            const auto sender = DAQNet::extractARPSender(packet);
+            replayARP(sender.mac, sender.ipv4);
             break;
+        }
         default:
             break;
         }

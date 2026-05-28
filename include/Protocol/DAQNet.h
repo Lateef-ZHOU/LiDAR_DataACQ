@@ -1,6 +1,7 @@
 #pragma once
 #include <cstring>
 #include <QByteArray>
+#include <QtEndian>
 #include <QtGlobal>
 
 // ============================================================
@@ -16,6 +17,39 @@
 // ============================================================
 namespace DAQNet
 {
+    // ── 包结构常量 ──────────────────────────────────────
+    constexpr int EthernetHeaderSize = 14;
+    constexpr int IPv4HeaderSize     = 20;
+    constexpr int UDPHeaderSize      = 8;
+    constexpr int IPv4UDPPayloadOffset = EthernetHeaderSize + IPv4HeaderSize + UDPHeaderSize; // 42
+    constexpr int EtherTypeOffset    = 12;
+    constexpr int ARPSenderMACOffset = 22;
+    constexpr int ARPSenderIPOffset  = 28;
+
+    constexpr quint16 EtherTypeIPv4 = 0x0800;
+    constexpr quint16 EtherTypeARP  = 0x0806;
+
+    // ── 以太帧字段提取 ──────────────────────────────────
+    [[nodiscard]] inline quint16 readEtherType(const unsigned char *packet)
+    {
+        return qFromBigEndian<quint16>(packet + EtherTypeOffset);
+    }
+
+    struct ARPSender
+    {
+        QByteArray mac;
+        quint32 ipv4;
+    };
+
+    [[nodiscard]] inline ARPSender extractARPSender(const unsigned char *packet)
+    {
+        return {
+            QByteArray(reinterpret_cast<const char *>(packet + ARPSenderMACOffset), 6),
+            qFromBigEndian<quint32>(packet + ARPSenderIPOffset)
+        };
+    }
+
+    // ── 校验和 ──────────────────────────────────────────
     [[nodiscard]] inline quint16 calcIPChecksum(const unsigned char *data, const int length)
     {
         quint32 sum = 0;
