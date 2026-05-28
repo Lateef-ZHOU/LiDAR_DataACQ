@@ -1,8 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QCoroTask>
-#include "RunPlan.h"
-
+#include "Device/Task.h"
 #include "Device/DeviceBase.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"

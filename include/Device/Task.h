@@ -3,44 +3,41 @@
 #include <memory>
 #include <optional>
 #include <QByteArray>
-#include <QDateTime>
 #include <QList>
 #include <QMetaType>
-#include <QString>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
-#include "PTZ/PTZStaticToolkit.h"
+#include <QtGlobal>
+#include "Protocol/PelcoD.h"
 #include "AppConfig.h"
 
-using RawFramePtr = std::shared_ptr<const QByteArray>;
-using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
-using WindVecPtr = std::shared_ptr<const QVector<double>>;
-
 // ============================================================
-// RunPlan / Result —— 严格分离的两组类型
+// Task / Result —— 设备 I/O 任务 + 数据回传容器
 //
-// RunPlan：纯命令模板（值类型，主线程持有 / 移交给 Device 后即可丢）
-//   · buildCommand()      返回设备应发送的字节序列
-//   · expectedDurationMs() 用于 resend 超时
+// 命名说明：本文件曾名 RunPlan.h，类名 PTZRunPlan / DAQRunPlan。
+// 实际语义是"给单台设备的一次 I/O 任务"，不是多步运行计划，
+// 故改名 Task。多步编排在 RUNManager。
 //
-// Result：纯数据回传容器
-//   · 由 Device 在 worker 线程内 std::make_unique 创建
+// PTZTask / DAQTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）
+//   · buildCommand()        返回设备应发送的字节序列
+//   · expectedDurationMs()  用于 resend 超时
+//   · makeResult()          工厂：把"如何判完成"的 criteria 烤入 Result
+//
+// PTZResult / DAQResult: 数据回传容器
+//   · 由 Device 在 worker 线程通过 Task::makeResult() 创建
 //   · feed(data) / isComplete() 由 Device 的 accumulate 函数调
 //   · 完成后 unique_ptr.release() 释放裸指针交给 Qt 信号
-//   · 主线程收到后立刻 std::shared_ptr 接管
 //
-// Plan 与 Result 完全互不引用，无共享字段，无 token，无回填。
+// Task 不持有 Result 实例，只有 makeResult() 工厂方法。
 // ============================================================
 
 // ============================================================
 // PTZResult — 云台到位结果（worker 填、主线程接管）
 //
-// 完成判据依赖 Plan 模式：
+// 完成判据依赖 Task 模式：
 //   · Direc 模式：cur ≈ prev（速度 ≈ 0）即认为到位
 //   · Angle 模式：速度 ≈ 0 且 cur ≈ target
 //
-// 判据在构造期由 PTZRunPlan::makeResult() 烤入；
-// worker 仅调 feed/isComplete，不再访问 Plan。
+// 判据在构造期由 PTZTask::makeResult() 烤入；
+// worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
 class PTZResult
 {
@@ -128,9 +125,12 @@ public:
 Q_DECLARE_METATYPE(DAQResult *)
 
 // ============================================================
-// PTZRunPlan — 云台控制命令模板
+// PTZTask — 云台控制任务模板
+//
+// 指令层（命令字 0x4b/0x4d/Direction 等）放这；
+// framing 层（makeFrame / Longitude2Code）在 PelcoD。
 // ============================================================
-class PTZRunPlan
+class PTZTask
 {
 public:
     using ResultType = PTZResult;
@@ -143,38 +143,38 @@ public:
     };
 
     Mode mode = Mode::Stop;
-    PTZStaticToolkit::Direction direc = PTZStaticToolkit::Up;
+    PelcoD::Direction direc = PelcoD::Up;
     quint8 hSpeed = 0;
     quint8 vSpeed = 0;
     double presetLongitude = 0.0;
     double presetLatitude = 0.0;
 
-    PTZRunPlan() = default;
+    PTZTask() = default;
 
-    static PTZRunPlan angle(const double lon, const double lat)
+    static PTZTask angle(const double lon, const double lat)
     {
-        PTZRunPlan p;
-        p.mode = Mode::Angle;
-        p.presetLongitude = lon;
-        p.presetLatitude = lat;
-        return p;
+        PTZTask t;
+        t.mode = Mode::Angle;
+        t.presetLongitude = lon;
+        t.presetLatitude = lat;
+        return t;
     }
 
-    static PTZRunPlan direction(const PTZStaticToolkit::Direction dir, const int h, const int v)
+    static PTZTask direction(const PelcoD::Direction dir, const int h, const int v)
     {
-        PTZRunPlan p;
-        p.mode = Mode::Direc;
-        p.direc = dir;
-        p.hSpeed = static_cast<quint8>(h);
-        p.vSpeed = static_cast<quint8>(v);
-        return p;
+        PTZTask t;
+        t.mode = Mode::Direc;
+        t.direc = dir;
+        t.hSpeed = static_cast<quint8>(h);
+        t.vSpeed = static_cast<quint8>(v);
+        return t;
     }
 
-    static PTZRunPlan stop()
+    static PTZTask stop()
     {
-        PTZRunPlan p;
-        p.mode = Mode::Stop;
-        return p;
+        PTZTask t;
+        t.mode = Mode::Stop;
+        return t;
     }
 
     [[nodiscard]] QList<QByteArray> buildCommand() const
@@ -182,19 +182,18 @@ public:
         switch (mode)
         {
         case Mode::Angle:
-            return {PTZStaticToolkit::buildAngleRunLongitude(presetLongitude),
-                    PTZStaticToolkit::buildAngleRunLatitude(presetLatitude)};
+            return {buildAngleRunLongitude(presetLongitude),
+                    buildAngleRunLatitude(presetLatitude)};
         case Mode::Direc:
-            return {PTZStaticToolkit::buildDirecRun(direc, hSpeed, vSpeed)};
+            return {buildDirecRun(direc, hSpeed, vSpeed)};
         case Mode::Stop:
-            return {PTZStaticToolkit::buildStop()};
+            return {buildStop()};
         }
         return {};
     }
 
     [[nodiscard]] int expectedDurationMs() const { return 5000; }
 
-    // ── Result 工厂：把"如何判完成"烤进 Result ───────────
     [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const
     {
         auto r = std::make_unique<PTZResult>();
@@ -203,12 +202,33 @@ public:
             r->setTarget(presetLongitude, presetLatitude);
         return r;
     }
+
+    // ── Task 自用的指令 builders ────────────────────────
+    [[nodiscard]] static QByteArray buildAngleRunLongitude(const double lon)
+    {
+        const quint16 c = PelcoD::Longitude2Code(lon);
+        return PelcoD::makeFrame(0x4b, 0x00, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+    }
+    [[nodiscard]] static QByteArray buildAngleRunLatitude(const double lat)
+    {
+        const quint16 c = PelcoD::Latitude2Code(lat);
+        return PelcoD::makeFrame(0x4d, 0x00, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+    }
+    [[nodiscard]] static QByteArray buildDirecRun(const PelcoD::Direction dir,
+                                                   const quint8 hSpeed, const quint8 vSpeed)
+    {
+        return PelcoD::makeFrame(static_cast<quint8>(dir), hSpeed, vSpeed, 0);
+    }
+    [[nodiscard]] static QByteArray buildStop()
+    {
+        return PelcoD::makeFrame(0x00, 0x00, 0x00, 0x01);
+    }
 };
 
 // ============================================================
-// DAQRunPlan — 数采命令模板
+// DAQTask — 数采任务模板
 // ============================================================
-class DAQRunPlan
+class DAQTask
 {
 public:
     using ResultType = DAQResult;
@@ -223,39 +243,8 @@ public:
 
     [[nodiscard]] int expectedDurationMs() const { return (durationSec + 2) * 1000; }
 
-    // ── Result 工厂：DAQ 无 Plan 依赖，纯空构造 ──────────
     [[nodiscard]] std::unique_ptr<DAQResult> makeResult() const
     {
         return std::make_unique<DAQResult>();
     }
-};
-
-// ============================================================
-// AxisDataBundle — 旧 DAQResult 重命名版（下游 DataProcessor / DataSaver 用）
-//
-// TODO: 下一步由 DataProcessor 重新设计；当前仅为兼容，
-//       原 DAQResult 的"数据回传"职责已由新的 DAQResult 接管。
-// ============================================================
-class AxisDataBundle
-{
-public:
-    AxisDataBundle() = default;
-    AxisDataBundle(const AxisDataBundle &) = default;
-    AxisDataBundle(AxisDataBundle &&) = default;
-    AxisDataBundle &operator=(const AxisDataBundle &) = default;
-    AxisDataBundle &operator=(AxisDataBundle &&) = default;
-
-    QString sessionName;
-    QDateTime sessionTime;
-    QDateTime dataTime;
-    RawFramePtr rawFrame;
-    SpecPtr homSpec, cdlSpec;
-    WindVecPtr homWS, homCNR, cdlWS, cdlCNR;
-    std::optional<double> actualLongitude;
-    std::optional<double> actualLatitude;
-
-    [[nodiscard]] bool dataReady() const { return homWS != nullptr && cdlWS != nullptr; }
-    [[nodiscard]] QString timeStr() const { return sessionTime.toString("yyyyMMdd_HHmmss"); }
-    [[nodiscard]] QString dateStr() const { return sessionTime.toString("yyyyMMdd"); }
-    [[nodiscard]] QString fileStem() const { return timeStr() + "_" + sessionName; }
 };

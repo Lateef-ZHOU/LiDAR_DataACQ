@@ -40,9 +40,9 @@ bool RUNManager::startFixedAxis(double hAngle, double vAngle, int durationSec)
 // runFixedAxisCoro — 单轴流程协程体
 //
 // 步骤：
-//   ① 起 PTZRunPlan，startRun
+//   ① 起 PTZTask，startRun
 //   ② co_await ptz_::resultReady（直接听 device 的 Qt 信号）
-//   ③ 起 DAQRunPlan，startRun
+//   ③ 起 DAQTask，startRun
 //   ④ co_await daq_::resultReady
 //   ⑤ (TODO 下一步) 把 daqResult 喂给 DataProcessor
 //
@@ -51,7 +51,7 @@ bool RUNManager::startFixedAxis(double hAngle, double vAngle, int durationSec)
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
     // ── ① PTZ 阶段 ────────────────────────────────────
-    auto ptzPlan = std::make_shared<const PTZRunPlan>(PTZRunPlan::angle(hAngle, vAngle));
+    auto ptzPlan = std::make_shared<const PTZTask>(PTZTask::angle(hAngle, vAngle));
     if (!ptz_.startRun(ptzPlan))
         co_return false;
 
@@ -65,9 +65,9 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
     }
 
     // ── ② DAQ 阶段 ────────────────────────────────────
-    DAQRunPlan daqPlanRaw;
+    DAQTask daqPlanRaw;
     daqPlanRaw.durationSec = durationSec;
-    auto daqPlan = std::make_shared<const DAQRunPlan>(std::move(daqPlanRaw));
+    auto daqPlan = std::make_shared<const DAQTask>(std::move(daqPlanRaw));
     if (!daq_.startRun(daqPlan))
         co_return false;
 

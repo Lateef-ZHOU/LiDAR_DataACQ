@@ -5,8 +5,8 @@
 #include <QObject>
 #include <QTimer>
 #include "HandleBase.h"
-#include "RUNManager/RunPlan.h"
-#include "PTZ/PTZStaticToolkit.h"
+#include "Protocol/PelcoD.h"
+#include "Device/Task.h"
 
 // ============================================================
 // DeviceBase<HandleT, PlanT> — 设备模板基类
@@ -60,14 +60,10 @@ public:
         : QObject(parent), statusBar_(statusBar),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
-        // [主] 一次性注册 Result* metatype，queued invokeMethod 需要
-        static const bool registered = []
-        {
-            qRegisterMetaType<PTZResult *>();
-            qRegisterMetaType<DAQResult *>();
-            return true;
-        }();
-        (void)registered;
+        // [主] 注册 Result* metatype（queued invokeMethod 需要）
+        // 每个模板实例化在首次构造时各自注册自己的 ResultT*，
+        // 新增 Plan 类型零改动
+        [[maybe_unused]] static const int s_metaReg = qRegisterMetaType<ResultT *>();
 
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
@@ -90,7 +86,7 @@ public:
     }
 
     // ════════════════════════════════════════════════════════════
-    // 3. RunPlan                          [主]
+    // 3. Task                             [主]
     //
     // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
@@ -216,12 +212,27 @@ private:
 // ============================================================
 // SerialDevice — 串口 / 云台
 // ============================================================
-class SerialDevice : public DeviceBase<SerialHandle, PTZRunPlan>
+class SerialDevice : public DeviceBase<SerialHandle, PTZTask>
 {
     Q_OBJECT
 
 public:
     using DeviceBase::DeviceBase;
+
+    // ── PTZ 非 Plan 类指令（preset / 查询）────────────────
+    // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
+    [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
+    {
+        return PelcoD::makeFrame(setFlag ? 0x03 : 0x07, 0x00, preset, 0);
+    }
+    [[nodiscard]] static QByteArray buildQueryLongitude()
+    {
+        return PelcoD::makeFrame(0x51, 0x00, 0x00, 0x52);
+    }
+    [[nodiscard]] static QByteArray buildQueryLatitude()
+    {
+        return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
+    }
 
 signals:
     void resultReady(PTZResult *result);
@@ -244,7 +255,7 @@ private:
 // ============================================================
 // PcapDevice — 数采
 // ============================================================
-class PcapDevice : public DeviceBase<PcapHandle, DAQRunPlan>
+class PcapDevice : public DeviceBase<PcapHandle, DAQTask>
 {
     Q_OBJECT
 

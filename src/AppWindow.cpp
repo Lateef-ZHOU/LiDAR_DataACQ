@@ -9,7 +9,6 @@
 #include "Params/ListForComboBox.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
-#include "PTZ/PTZStaticToolkit.h"
 
 // ============================================================
 // 构造函数
@@ -319,21 +318,21 @@ void AppWindow::connectPTZSerialCommands()
 void AppWindow::connectPTZParamCommands()
 {
     connect(store_.btnPTZSetPreset_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(static_cast<quint8>(store_.preset.value()), true)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), true)); });
     connect(store_.btnPTZRecallPreset_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(static_cast<quint8>(store_.preset.value()), false)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), false)); });
     connect(store_.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(0xd3, true)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(0xd3, true)); });
     connect(store_.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(0xd3, false)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(0xd3, false)); });
     connect(store_.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(0xc8, true)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(0xc8, true)); });
     connect(store_.btnPTZAngleQuery_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildPresetting(0xc8, false)); });
+            { return ptzDevice_.rawSend(SerialDevice::buildPresetting(0xc8, false)); });
     connect(store_.btnPTZQueryH_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildQueryLongitude()); });
+            { return ptzDevice_.rawSend(SerialDevice::buildQueryLongitude()); });
     connect(store_.btnPTZQueryV_, &QPushButton::clicked, this, [this]
-            { return ptzDevice_.rawSend(nullptr, PTZStaticToolkit::buildQueryLatitude()); });
+            { return ptzDevice_.rawSend(SerialDevice::buildQueryLatitude()); });
 }
 
 // ============================================================

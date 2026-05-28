@@ -81,9 +81,14 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
 
+        # 协议层（framing 原语，不随设备变）
+        ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h
+        ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h
+
         # Device 基类
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Task.h
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -91,14 +96,11 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppWindow.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
-        # PTZ
-        ${CMAKE_SOURCE_DIR}/include/PTZ/PTZStaticToolkit.h
-
         # RUN
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # PLT
+        ${CMAKE_SOURCE_DIR}/include/PLTManager/AxisDataBundle.h
         ${CMAKE_SOURCE_DIR}/include/PLTManager/NoRollInteractorStyle.h
         ${CMAKE_SOURCE_DIR}/include/PLTManager/PLTStaticToolkit.h
         ${CMAKE_SOURCE_DIR}/include/PLTManager/DataProcessor.h
@@ -113,9 +115,6 @@ set(INCLUDE_FILES
 set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
         ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
-
-        # PTZ
-        ${CMAKE_SOURCE_DIR}/src/PTZ/PTZStaticToolkit.cpp
 
         # RUN
         ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp

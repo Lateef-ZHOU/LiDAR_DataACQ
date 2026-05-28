@@ -2,7 +2,7 @@
 #include <memory>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "RUNManager/RunPlan.h"
+#include "PLTManager/AxisDataBundle.h"
 
 #include "Device/DeviceBase.h"
 #include "PLTTabWidget/QCP2DBase.h"
