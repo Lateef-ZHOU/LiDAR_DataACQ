@@ -25,6 +25,8 @@ Q_OBJECT public : explicit DataProcessor(const PcapDevice &device,
                                          QObject *parent = nullptr);
     ~DataProcessor() override;
 
+    void processFrame(const std::shared_ptr<const QByteArray> &frame);
+
 signals:
     void axisDataReady(std::shared_ptr<AxisDataBundle> result);
 
