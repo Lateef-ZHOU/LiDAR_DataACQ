@@ -72,7 +72,16 @@ public:
     {
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
+        // Handle 连接变更 → Device 处理；AutoConnection 跨线程自动 queued
+        connect(&handle_, &HandleT::connectionChanged,
+                this, &DeviceBase::handleConnChanged);
     }
+
+    // ── 连接状态变更（向上虚信号）──────────────────────────
+    // 派生 Device（SerialDevice / PcapDevice）用 `signals: ... override`
+    // 把这个纯虚改成 Qt 信号。DeviceBase 是模板，不能 Q_OBJECT，
+    // 所以靠虚分派绕到派生类 moc 生成的 signal body。
+    virtual void connectionChanged(bool connected) = 0;
 
     // ════════════════════════════════════════════════════════════
     // 1. 设备连接 / 断联（幂等）          [主]
@@ -155,7 +164,7 @@ private:
             self->feedFn_.store(&idleFn, std::memory_order_release);
             return;
         }
-        self->result_ = plan->makeResult();   // 把 criteria 烤进 Result
+        self->result_ = plan->makeResult(); // 把 criteria 烤进 Result
         self->feedFn_.store(&accumulateFn, std::memory_order_release);
         accumulateFn(self, raw);
     }
@@ -192,6 +201,15 @@ private:
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
 
+    // [主] Handle::connectionChanged 信号槽。AutoConnection 自动 queued，
+    //      到这里时已经在主线程；可以安全 stopRun（resendTimer_ 同线程）。
+    //      之后转发给上层：虚分派到派生 Device 的 connectionChanged 信号。
+    void handleConnChanged(bool connected)
+    {
+        stopRun();
+        connectionChanged(connected);
+    }
+
     // [主] 停 timer + 清 cachedPlan_ + 上抛给 RUNManager（注入的 static 回调）
     void doFinishOnMain(std::unique_ptr<ResultT> result)
     {
@@ -206,7 +224,8 @@ private:
     void onResendTimeout()
     {
         auto plan = cachedPlan_.load();
-        if (!plan) return;
+        if (!plan)
+            return;
         feedFn_.store(&initFn, std::memory_order_release);
         handle_.send(plan->buildCommand());
         resendTimer_.start(plan->expectedDurationMs());
@@ -215,7 +234,7 @@ private:
     // [主写 + worker initFn 读]：shared_ptr<const PlanT>
     // std::atomic<shared_ptr> 同步；Plan 是 const，worker 只读
     std::atomic<std::shared_ptr<const PlanT>> cachedPlan_;
-    QTimer resendTimer_;  // [仅主]
+    QTimer resendTimer_; // [仅主]
 
     // [仅主] RUNManager 注入的上抛回调 + user 指针；构造后只读，无需 atomic
     ResultCb resultCb_;
@@ -247,15 +266,18 @@ public:
         return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
     }
 
+signals:
+    void connectionChanged(bool connected) override;
+
 private:
     // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
+    // 字节解析委托给 PTZResult 静态方法，Device 不持有任何布局知识
     void onDataReceived(const QByteArray &raw) override
     {
-        if (raw.size() < static_cast<int>(2 * sizeof(double)))
+        if (!PTZResult::hasCurrent(raw))
             return;
-        const auto *angles = reinterpret_cast<const double *>(raw.constData());
-        statusBar_.setPTZReceiveStatus(angles[0], angles[1]);
+        statusBar_.setPTZReceiveStatus(PTZResult::curLon(raw), PTZResult::curLat(raw));
     }
 };
 
@@ -298,4 +320,7 @@ public:
         p.append(static_cast<char>(durationSec & 0xFF));
         return p;
     }
+
+signals:
+    void connectionChanged(bool connected) override;
 };

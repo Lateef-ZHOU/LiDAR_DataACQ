@@ -135,6 +135,21 @@ public:
         return hasSample() ? std::optional{curLat()} : std::nullopt;
     }
 
+    // ── 字节布局解析（静态，给 Device 常态化 hook 共用）────
+    // 完整样本是 4-double 布局 [cur_lon, cur_lat, prev_lon, prev_lat]，
+    // 但 PTZ 实时帧每包只需要 cur 那两个；外部（SerialDevice::onDataReceived
+    // 之类的常态化 hook）拿到 raw QByteArray 时不应自己写 reinterpret_cast
+    // 重抄一遍——所有偏移都集中在这里。成员访问器在 private 段转发。
+    //
+    // 字节大小检查：hasCurrent 只要求 16 字节；checkComplete 用的 hasSample
+    // 仍是 32 字节（要 prev）。
+    [[nodiscard]] static bool hasCurrent(const QByteArray &b)
+    {
+        return b.size() >= static_cast<qsizetype>(2 * sizeof(double));
+    }
+    [[nodiscard]] static double curLon(const QByteArray &b) { return at_(b, 0); }
+    [[nodiscard]] static double curLat(const QByteArray &b) { return at_(b, 1); }
+
 private:
     void doFeed(const QByteArray &data) override
     {
@@ -162,13 +177,17 @@ private:
 
     // SerialSession 的 4-double 布局：[cur_lon, cur_lat, prev_lon, prev_lat]
     // 命名访问器，调用方无需关心字节偏移；调用前需 hasSample() 保证 size 够。
+    // 成员版操作自身字节缓冲（QByteArray 基类）；cur* 转发到上方公开静态版。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
-    [[nodiscard]] double curLon() const { return at_(0); }
-    [[nodiscard]] double curLat() const { return at_(1); }
-    [[nodiscard]] double prevLon() const { return at_(2); }
-    [[nodiscard]] double prevLat() const { return at_(3); }
-    [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
+    [[nodiscard]] double curLon() const { return curLon(static_cast<const QByteArray &>(*this)); }
+    [[nodiscard]] double curLat() const { return curLat(static_cast<const QByteArray &>(*this)); }
+    [[nodiscard]] double prevLon() const { return at_(*this, 2); }
+    [[nodiscard]] double prevLat() const { return at_(*this, 3); }
+    [[nodiscard]] static double at_(const QByteArray &b, const int i)
+    {
+        return reinterpret_cast<const double *>(b.constData())[i];
+    }
 
     Mode mode_;
     double targetLon_ = 0.0;

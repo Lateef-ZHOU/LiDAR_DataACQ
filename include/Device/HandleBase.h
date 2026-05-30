@@ -28,12 +28,15 @@ using DataCallback = void (*)(void *user, const QByteArray &data);
 //
 // HandleBase::run() 为 final，通过所有权传递管理 Session 生命周期：
 //   session_ = doConnect()           → 创建会话
-//   doLoop(session_)                 → 阻塞循环（通过 dataCallback() 虚函数向上派发数据）
+//   doLoop(session_)                 → 阻塞循环（数据走 DataCallback 透传给 Session）
 //   doDisconnect(std::move(session_))→ 清理会话，session_ 置空
 //
 // HandleBase 构造时注入 AppStatusBar 引用（protected），派生类可通过
-// statusBar_ 向 UI 推送状态信息。dataCallback() 为 protected 虚函数，
-// 默认空实现，由最终业务子类重写以接收设备数据。
+// statusBar_ 向 UI 推送状态信息。数据回调走 C 风格 (fn, user)，
+// 因为下游 Session 层（pcap_loop / QSerialPort）本身就要 C 函数指针，
+// 透传到底避免虚分派开销 + 中间层包装。连接变更走"虚信号"
+// （HandleBase 纯虚 → 派生 Q_OBJECT 用 signals: ... override 接），
+// 低频事件可以走 Qt 路径。
 //
 // 注意：SerialSession 和 PcapSession 在这一层不可能完全平齐——
 //   pcap 是同步阻塞模型，QSerialPort 是事件驱动非阻塞模型。
@@ -144,6 +147,18 @@ public:
         return true;
     }
 
+    // ── 连接状态变更（"虚信号"风格）──────────────────────
+    // 派生类（SerialHandle / PcapHandle）用 `signals: ... override`
+    // 把这个纯虚改成 Qt 信号 —— moc 生成的 signal body 即虚函数实现，
+    // 虚分派到那个 body 即触发 emit。HandleBase 不需要 Q_OBJECT，
+    // 模板基类也没法 Q_OBJECT。
+    //
+    // 触发点：HandleBase::run() —— "设备连接成功" 之前发 true，
+    //         "设备连接断开" 之后发 false。worker 线程上下文 emit，
+    //         Qt 的 AutoConnection 跨线程自动 queued 到接收方。
+    //         透明的内部重连周期不上报（连接仍在维持中）。
+    virtual void connectionChanged(bool connected) = 0;
+
 protected:
     const AppStatusBar &statusBar_;
 
@@ -158,6 +173,7 @@ protected:
             statusBar_.showMessage("设备连接失败");
             return;
         }
+        connectionChanged(true);
         statusBar_.showMessage("设备连接成功");
         stopRequested_ = false;
         for (int i = 1; session_; ++i)
@@ -172,10 +188,9 @@ protected:
             session_ = doConnect(params_);
         }
         statusBar_.showMessage("设备连接断开");
+        connectionChanged(false);
         doDisconnect(std::move(session_));
     }
-
-    virtual void dataCallback(const QByteArray &data) {}
 
 private:
     virtual std::unique_ptr<SessionT> doConnect(const ParamT &params) = 0;
@@ -428,6 +443,11 @@ public:
 
     ~SerialHandle() override { disconnectFromDevice(); }
 
+signals:
+    // 虚信号：override HandleBase::connectionChanged 纯虚。moc 生成的
+    // signal body 即虚函数实现，HandleBase::run() 的虚调用直接 emit。
+    void connectionChanged(bool connected) override;
+
 private:
     std::unique_ptr<SerialSession> doConnect(const PTZParams &params) override
     {
@@ -480,7 +500,7 @@ public:
     ~PcapHandle() override { disconnectFromDevice(); }
 
 signals:
-    void connectionChanged();
+    void connectionChanged(bool connected) override;
 
 protected:
     bool doLoop(const std::unique_ptr<PcapSession> &s) override
@@ -490,14 +510,12 @@ protected:
             statusBar_.showMessage("数据回调未设置，无法接收数据");
             return false;
         }
-        emit connectionChanged();
         const DAQParams &p = params(s);
         statusBar_.setDAQNetworkStatus(p.ifaceInfo.friendlyName, IPv4ParamForLineEdit::format(p.hostIPv4), IntParamForLineEdit::format(p.hostPort),
                                        IPv4ParamForLineEdit::format(p.deviceIPv4), IntParamForLineEdit::format(p.devicePort));
 
         const int ret = s->startLoop(onDataCallback_, onDataUser_);
         statusBar_.resetDAQNetworkStatus();
-        emit connectionChanged();
         return ret == -2; // PCAP_ERROR_BREAK
     }
 
