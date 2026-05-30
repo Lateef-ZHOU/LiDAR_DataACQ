@@ -13,7 +13,6 @@ class RUNManager : public QObject
 public:
     explicit RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &processor,
                         const AppStatusBar &appStatus, QObject *parent = nullptr);
-    void setDataSaver(DataSaver *saver);
     ~RUNManager() override;
 
     bool startFixedAxis(double hAngle, double vAngle, int durationSec);
@@ -24,14 +23,21 @@ public:
     void stopOffsetFourAxis();
 
     // ── Device 上抛回调 ────────────────────────────────────
-    // Device 在构造时注入这两个静态函数，完成态 Result 由此进入 RUNManager。
-    // 必须 static：AppWindow 成员初始化顺序里 Device 先于 RUNManager 构造，
-    // 注入点拿不到 RUNManager 实例指针；况且 Device 也不应耦合 RUNManager 实例。
+    // Device 在构造时注入 (static fn, this) 二元组，运行时通过 user 拿回 RUNManager
+    // 实例 —— 与 HandleBase::DataCallback 同形（pcap_loop 那套 user 指针风格）。
+    // 不再依赖单例，理论上可共存多个 RUNManager。
     //
-    // TODO: 实现路由——按当前协程等待的目标分派到对应的 resume 点。
-    //   现状是 stub，丢弃 result，编译先过；RUNManager 鉴权/路由层做完再补。
-    static void onPTZResult(std::unique_ptr<PTZResult> result);
-    static void onDAQResult(std::unique_ptr<DAQResult> result);
+    // AppWindow 成员初始化顺序里 Device 先于 RUNManager，但 &runManager_ 在 brace
+    // init 求值时只是个地址表达式，不要求 runManager_ 已构造；回调实际触发已经
+    // 在 AppWindow ctor 结束之后，那时 runManager_ 早已就位。
+    //
+    // onDAQResult: 取字节 → QueuedConnection 投到 DataProcessor 线程（Qt 规定
+    //              图表必须主线程，DataProcessor 在自己的 QThread 里跑算力活，
+    //              算完再各自 signal 出去找 chart / DataSaver，RUNManager 不
+    //              直接经手这两个下游）。
+    // onPTZResult: TODO 路由到当前协程的 resume 点（鉴权/路由层补）。
+    static void onPTZResult(void *user, std::unique_ptr<PTZResult> result);
+    static void onDAQResult(void *user, std::unique_ptr<DAQResult> result);
 
 signals:
     void windProfileReady(std::shared_ptr<const PLTStaticToolkit::WindProfileResult> result,
@@ -52,7 +58,6 @@ private:
     SerialDevice &ptz_;
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
-    DataSaver *dataSaver_ = nullptr;
     QCoro::Task<bool> currentRun_;  // 必须持有，否则协程立即销毁
     QList<PLTStaticToolkit::WindProfileInput> homWindPoints_, cdlWindPoints_;
 };

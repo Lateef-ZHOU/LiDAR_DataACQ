@@ -59,10 +59,12 @@ private:
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
     // ── DAQ 子对象 ────────────────────────────────────────────
-    // Result 上抛走 RUNManager 静态回调；Device 构造时注入。
-    PcapDevice daqDevice_{store_.statusBar, this, &RUNManager::onDAQResult};
+    // Result 上抛走 RUNManager 静态回调 + &runManager_ 作 user 指针；
+    // runManager_ 在下面才声明，但 &runManager_ 在 brace init 求值时只是地址
+    // 表达式，回调真正触发已在 ctor 结束之后，那时 runManager_ 已就位。
+    PcapDevice daqDevice_{store_.statusBar, this, &RUNManager::onDAQResult, &runManager_};
     // ── PTZ 子对象 ────────────────────────────────────────────
-    SerialDevice ptzDevice_{store_.statusBar, this, &RUNManager::onPTZResult};
+    SerialDevice ptzDevice_{store_.statusBar, this, &RUNManager::onPTZResult, &runManager_};
     // ── 数据处理 ──────────────────────────────────────────────
     DataProcessor dataProcessor_{daqDevice_,
                                  *store_.hom3DChart_, *store_.cdl3DChart_,

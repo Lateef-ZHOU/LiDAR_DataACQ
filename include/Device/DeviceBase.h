@@ -53,18 +53,21 @@ public:
     using FeedFn = void (*)(DeviceBase *, const QByteArray &);
 
     // [主] Result 上传回调：worker → 主 hop 后由 DeviceBase 调用。
-    // 约定由 RUNManager 提供的 static 方法，构造时注入；唯一上级即 RUNManager，
+    // C 风格 (void *user, payload) 签名，跟 HandleBase::DataCallback 对齐：
+    // 约定由 RUNManager 提供 static 方法 + 实例指针，构造时注入；
     // 鉴权 / 路由 / 协程唤醒等都在 RUNManager 那侧统一接管。
-    // 静态函数指针够用：零开销、无类型擦除、可 atomic 直存。
-    using ResultCb = void (*)(std::unique_ptr<ResultT>);
+    // 函数指针够用：零开销、无类型擦除；user 让 RUNManager 不必单例。
+    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>);
 
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
     explicit DeviceBase(const AppStatusBar &statusBar,
                         QObject *parent = nullptr,
-                        ResultCb resultCb = nullptr)
-        : QObject(parent), statusBar_(statusBar), resultCb_(resultCb),
+                        ResultCb resultCb = nullptr,
+                        void *resultCbUser = nullptr)
+        : QObject(parent), statusBar_(statusBar),
+          resultCb_(resultCb), resultCbUser_(resultCbUser),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
         resendTimer_.setSingleShot(true);
@@ -195,7 +198,7 @@ private:
         resendTimer_.stop();
         cachedPlan_.reset();
         if (resultCb_)
-            resultCb_(std::move(result));
+            resultCb_(resultCbUser_, std::move(result));
         // resultCb_ 未注入时（如启动初期 / 离线测试）result 在此处随作用域销毁
     }
 
@@ -214,8 +217,9 @@ private:
     std::atomic<std::shared_ptr<const PlanT>> cachedPlan_;
     QTimer resendTimer_;  // [仅主]
 
-    // [仅主] RUNManager 注入的上抛回调；构造后只读，无需 atomic
+    // [仅主] RUNManager 注入的上抛回调 + user 指针；构造后只读，无需 atomic
     ResultCb resultCb_;
+    void *resultCbUser_;
 };
 
 // ============================================================

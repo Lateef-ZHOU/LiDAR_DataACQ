@@ -123,7 +123,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
     // ════════════════════════════════════════════════════════════
     // 信号连接（按所属 Tab 分类）
     // ════════════════════════════════════════════════════════════
-    runManager_.setDataSaver(&dataSaver_);
+    // DataSaver 的 per-frame 路径在自己 ctor 里订阅 DataProcessor::axisDataReady；
+    // 这里只补风廓线那条聚合路径：RUNManager 累 4 点算完 → DataSaver 写盘。
     connect(&runManager_, &RUNManager::windProfileReady, &dataSaver_, &DataSaver::onWindProfile);
 }
 

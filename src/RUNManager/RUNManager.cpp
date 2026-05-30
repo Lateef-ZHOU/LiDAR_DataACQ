@@ -16,15 +16,38 @@ RUNManager::RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &proces
 }
 
 RUNManager::~RUNManager() = default;
-void RUNManager::setDataSaver(DataSaver *saver) { dataSaver_ = saver; }
 
 // ════════════════════════════════════════════════════════════
-// Device 上抛回调（static）
+// Device 上抛回调（static + user 指针，pcap_loop 风格）
 //
-// TODO: 鉴权/路由层接入；当前 stub 直接 drop（unique_ptr 自动析构）。
+// onDAQResult：取字节 → QueuedConnection 投到 DataProcessor 自己的线程。
+//   · DataProcessor 是 QThread 子类，自己跑事件循环，processFrame 在其线程
+//     里执行；算完之后 emit 给 chart（自动 queued 回主线程，Qt 规定）+
+//     emit axisDataReady 给 DataSaver（DataSaver 自己订阅）。
+//   · RUNManager 全程不直接经手 chart / DataSaver，只是这条 DAQ→Processor
+//     的桥。
+// onPTZResult：仍是 stub，等鉴权/路由层把 result resume 给当前协程。
 // ════════════════════════════════════════════════════════════
-void RUNManager::onPTZResult(std::unique_ptr<PTZResult>) {}
-void RUNManager::onDAQResult(std::unique_ptr<DAQResult>) {}
+void RUNManager::onPTZResult(void *user, std::unique_ptr<PTZResult> result)
+{
+    auto *self = static_cast<RUNManager *>(user);
+    if (!self)
+        return;
+    // TODO: 路由到当前协程的 resume 点
+    Q_UNUSED(result);
+}
+
+void RUNManager::onDAQResult(void *user, std::unique_ptr<DAQResult> result)
+{
+    auto *self = static_cast<RUNManager *>(user);
+    if (!self || !result)
+        return;
+    auto frame = std::make_shared<const QByteArray>(
+        ResultBase::takeBytes(std::move(result)));
+    QMetaObject::invokeMethod(&self->processor_,
+                              &DataProcessor::processFrame,
+                              Qt::QueuedConnection, frame);
+}
 
 // ════════════════════════════════════════════════════════════
 // startFixedAxis — 单轴 demo 入口
