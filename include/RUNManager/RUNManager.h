@@ -23,6 +23,16 @@ public:
     bool startOffsetFourAxis(double offset, double vAngle, int durationSec);
     void stopOffsetFourAxis();
 
+    // ── Device 上抛回调 ────────────────────────────────────
+    // Device 在构造时注入这两个静态函数，完成态 Result 由此进入 RUNManager。
+    // 必须 static：AppWindow 成员初始化顺序里 Device 先于 RUNManager 构造，
+    // 注入点拿不到 RUNManager 实例指针；况且 Device 也不应耦合 RUNManager 实例。
+    //
+    // TODO: 实现路由——按当前协程等待的目标分派到对应的 resume 点。
+    //   现状是 stub，丢弃 result，编译先过；RUNManager 鉴权/路由层做完再补。
+    static void onPTZResult(std::unique_ptr<PTZResult> result);
+    static void onDAQResult(std::unique_ptr<DAQResult> result);
+
 signals:
     void windProfileReady(std::shared_ptr<const PLTStaticToolkit::WindProfileResult> result,
                           const QString &fileStem);

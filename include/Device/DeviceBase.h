@@ -52,18 +52,21 @@ public:
     using ResultT = typename PlanT::ResultType;
     using FeedFn = void (*)(DeviceBase *, const QByteArray &);
 
+    // [主] Result 上传回调：worker → 主 hop 后由 DeviceBase 调用。
+    // 约定由 RUNManager 提供的 static 方法，构造时注入；唯一上级即 RUNManager，
+    // 鉴权 / 路由 / 协程唤醒等都在 RUNManager 那侧统一接管。
+    // 静态函数指针够用：零开销、无类型擦除、可 atomic 直存。
+    using ResultCb = void (*)(std::unique_ptr<ResultT>);
+
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
-    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QObject(parent), statusBar_(statusBar),
+    explicit DeviceBase(const AppStatusBar &statusBar,
+                        QObject *parent = nullptr,
+                        ResultCb resultCb = nullptr)
+        : QObject(parent), statusBar_(statusBar), resultCb_(resultCb),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
-        // [主] 注册 Result* metatype（queued invokeMethod 需要）
-        // 每个模板实例化在首次构造时各自注册自己的 ResultT*，
-        // 新增 Plan 类型零改动
-        [[maybe_unused]] static const int s_metaReg = qRegisterMetaType<ResultT *>();
-
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
     }
@@ -155,13 +158,21 @@ private:
     }
 
     // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle
+    //
+    // hop 走的是普通成员函数调用（QMetaObject::invokeMethod functor 形），
+    // 不是 signal/slot，所以可以直接搬 unique_ptr —— Qt 6 的 functor 形
+    // invokeMethod 支持 move-only 参数。最终上抛给 RUNManager 的回调
+    // 也是普通函数指针签名（unique_ptr<ResultT>），全程没有 Qt signal 边界。
+    //
+    // RAII 收益：万一 invokeMethod 排队失败（目标对象已死等），
+    // 裸指针会泄漏；unique_ptr 兜底释放。
     static void accumulateFn(DeviceBase *self, const QByteArray &raw)
     {
         if (self->result_->feed(raw))
         {
             QMetaObject::invokeMethod(self, &DeviceBase::doFinishOnMain,
                                       Qt::QueuedConnection,
-                                      self->result_.release());
+                                      std::move(self->result_));
             self->feedFn_.store(&idleFn, std::memory_order_release);
         }
     }
@@ -178,18 +189,15 @@ private:
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
 
-    // [主] 停 timer + 清 cachedPlan_ + 调子类虚钩子 emit signal
-    void doFinishOnMain(ResultT *result)
+    // [主] 停 timer + 清 cachedPlan_ + 上抛给 RUNManager（注入的 static 回调）
+    void doFinishOnMain(std::unique_ptr<ResultT> result)
     {
         resendTimer_.stop();
         cachedPlan_.reset();
-        emitResultReady(result);  // 虚分派到子类
+        if (resultCb_)
+            resultCb_(std::move(result));
+        // resultCb_ 未注入时（如启动初期 / 离线测试）result 在此处随作用域销毁
     }
-
-    // [主] 子类实现：emit 自己的 resultReady signal
-    //      moc 不能进模板基类，但虚函数可以——派生类持 Q_OBJECT，
-    //      在 override 里发自己的 typed signal
-    virtual void emitResultReady(ResultT *result) = 0;
 
     // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
     void onResendTimeout()
@@ -205,6 +213,9 @@ private:
     // std::atomic<shared_ptr> 同步；Plan 是 const，worker 只读
     std::atomic<std::shared_ptr<const PlanT>> cachedPlan_;
     QTimer resendTimer_;  // [仅主]
+
+    // [仅主] RUNManager 注入的上抛回调；构造后只读，无需 atomic
+    ResultCb resultCb_;
 };
 
 // ============================================================
@@ -232,13 +243,7 @@ public:
         return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
     }
 
-signals:
-    void resultReady(PTZResult *result);
-
 private:
-    // [主] 基类钩子 → 发自己的 typed signal
-    void emitResultReady(PTZResult *result) override { emit resultReady(result); }
-
     // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
     void onDataReceived(const QByteArray &raw) override
@@ -289,11 +294,4 @@ public:
         p.append(static_cast<char>(durationSec & 0xFF));
         return p;
     }
-
-signals:
-    void resultReady(DAQResult *result);
-
-private:
-    // [主] 基类钩子 → 发自己的 typed signal
-    void emitResultReady(DAQResult *result) override { emit resultReady(result); }
 };

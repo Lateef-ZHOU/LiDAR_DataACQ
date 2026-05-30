@@ -1,5 +1,4 @@
 #include "RUNManager.h"
-#include <QCoroSignal>
 #include <QTimer>
 #include "AppConfig.h"
 #include "Widgets/AppStatusBar.h"
@@ -18,6 +17,14 @@ RUNManager::RUNManager(PcapDevice &daq, SerialDevice &ptz, DataProcessor &proces
 
 RUNManager::~RUNManager() = default;
 void RUNManager::setDataSaver(DataSaver *saver) { dataSaver_ = saver; }
+
+// ════════════════════════════════════════════════════════════
+// Device 上抛回调（static）
+//
+// TODO: 鉴权/路由层接入；当前 stub 直接 drop（unique_ptr 自动析构）。
+// ════════════════════════════════════════════════════════════
+void RUNManager::onPTZResult(std::unique_ptr<PTZResult>) {}
+void RUNManager::onDAQResult(std::unique_ptr<DAQResult>) {}
 
 // ════════════════════════════════════════════════════════════
 // startFixedAxis — 单轴 demo 入口
@@ -39,53 +46,31 @@ bool RUNManager::startFixedAxis(double hAngle, double vAngle, int durationSec)
 // ════════════════════════════════════════════════════════════
 // runFixedAxisCoro — 单轴流程协程体
 //
-// 步骤：
-//   ① 起 PTZTask，startRun
-//   ② co_await ptz_::resultReady（直接听 device 的 Qt 信号）
-//   ③ 起 DAQTask，startRun
-//   ④ co_await daq_::resultReady
-//   ⑤ (TODO 下一步) 把 daqResult 喂给 DataProcessor
+// 旧版（已废）：co_await ptz_::resultReady 直接监听 Qt 信号。
+// 新版：Device 端去掉了 resultReady 信号，改用 RUNManager::onPTZResult /
+//      onDAQResult 静态回调上抛 unique_ptr<Result>。这里的协程体需要：
+//        ① 注册"等待 PTZ 完成"的 resume 点 → suspend
+//        ② onPTZResult 触发 → 写入结果 + resume 协程
+//        ③ 同理 DAQ
+//      路由 / resume 机制由 RUNManager 鉴权系统接管，待实现。
 //
-// 当前 demo 仅验证 atomic-feedFn 状态机 + qCoro 信号链路。
+// 当前是占位实现：startRun 后直接 co_return false，保证编译通过。
 // ════════════════════════════════════════════════════════════
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
-    // ── ① PTZ 阶段 ────────────────────────────────────
+    Q_UNUSED(durationSec);
+
     std::shared_ptr<const PTZTask> ptzPlan = std::make_shared<const PTZAngleTask>(hAngle, vAngle);
     if (!ptz_.startRun(ptzPlan))
         co_return false;
 
-    appStatus_.showMessage("等待云台到位...");
-    PTZResult *rawPtz = co_await qCoro(&ptz_, &SerialDevice::resultReady);
-    auto ptzResult = std::unique_ptr<PTZResult>(rawPtz);
-    if (!ptzResult || !ptzResult->isComplete())
-    {
-        appStatus_.showMessage("云台到位失败");
-        co_return false;
-    }
+    appStatus_.showMessage("等待云台到位... (TODO: resume on RUNManager::onPTZResult)");
 
-    // ── ② DAQ 阶段 ────────────────────────────────────
-    auto daqPlan = std::make_shared<const DAQTask>(durationSec);
-    if (!daq_.startRun(daqPlan))
-        co_return false;
-
-    appStatus_.showMessage(QString("数采进行中 (%1 秒)...").arg(durationSec));
-    DAQResult *rawDaq = co_await qCoro(&daq_, &PcapDevice::resultReady);
-    auto daqResult = std::unique_ptr<DAQResult>(rawDaq);
-    if (!daqResult || daqResult->rawFrame().isEmpty())
-    {
-        appStatus_.showMessage("数采失败 — 未收到数据");
-        co_return false;
-    }
-
-    appStatus_.showMessage(QString("数采完成 — rawFrame size = %1 bytes")
-                                .arg(daqResult->rawFrame().size()));
-
-    // TODO 下一步：把 daqResult 杀鸡取卵交给 DataProcessor
-    //   auto bytes = ResultBase::takeBytes(std::move(daqResult));
-    //   bundle->rawFrame = std::make_shared<const QByteArray>(std::move(bytes));
-    //   processor 算完后走 windProfileReady → DataSaver
-    co_return true;
+    // TODO: 等鉴权 / 路由系统就位后，恢复完整流程：
+    //   ① PTZ 完成 → 启 DAQ
+    //   ② DAQ 完成 → ResultBase::takeBytes 喂 DataProcessor
+    //   ③ processor 算完 → windProfileReady → DataSaver
+    co_return false;
 }
 
 // ── 停止 ────────────────────────────────────────────────
