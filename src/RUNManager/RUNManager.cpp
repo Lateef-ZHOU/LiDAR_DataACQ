@@ -51,7 +51,7 @@ bool RUNManager::startFixedAxis(double hAngle, double vAngle, int durationSec)
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
     // ── ① PTZ 阶段 ────────────────────────────────────
-    auto ptzPlan = std::make_shared<const PTZTask>(PTZTask::angle(hAngle, vAngle));
+    std::shared_ptr<const PTZTask> ptzPlan = std::make_shared<const PTZAngleTask>(hAngle, vAngle);
     if (!ptz_.startRun(ptzPlan))
         co_return false;
 
@@ -65,9 +65,7 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
     }
 
     // ── ② DAQ 阶段 ────────────────────────────────────
-    DAQTask daqPlanRaw;
-    daqPlanRaw.durationSec = durationSec;
-    auto daqPlan = std::make_shared<const DAQTask>(std::move(daqPlanRaw));
+    auto daqPlan = std::make_shared<const DAQTask>(durationSec);
     if (!daq_.startRun(daqPlan))
         co_return false;
 
@@ -84,7 +82,7 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
                                 .arg(daqResult->rawFrame().size()));
 
     // TODO 下一步：把 daqResult 杀鸡取卵交给 DataProcessor
-    //   auto bytes = DAQResult::takeRawFrame(std::move(daqResult));
+    //   auto bytes = ResultBase::takeBytes(std::move(daqResult));
     //   bundle->rawFrame = std::make_shared<const QByteArray>(std::move(bytes));
     //   processor 算完后走 windProfileReady → DataSaver
     co_return true;

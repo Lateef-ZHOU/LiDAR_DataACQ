@@ -50,7 +50,8 @@ namespace PelcoD
         Down = 0x10,
         LeftDown = 0x14,
         Left = 0x04,
-        LeftUp = 0x0c
+        LeftUp = 0x0c,
+        Stop = 0x00   // 九宫格中心键，复用 buildStop 帧
     };
 
     // ── 7 字节帧 + 校验（发送侧）────────────────────────
