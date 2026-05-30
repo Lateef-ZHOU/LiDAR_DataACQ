@@ -41,8 +41,7 @@
 //   doFinishOnMain (主)        → 停 timer + 清 cachedPlan_ + emit 子类 signal
 //
 // ── Result 契约 ────────────────────────────────────────
-//   void feed(const QByteArray&)
-//   bool isComplete() const
+//   继承 ResultBase（virtual feed / isComplete + protected QByteArray 存储）
 // ============================================================
 
 template <typename HandleT, typename PlanT>
@@ -158,8 +157,7 @@ private:
     // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle
     static void accumulateFn(DeviceBase *self, const QByteArray &raw)
     {
-        self->result_->feed(raw);
-        if (self->result_->isComplete())
+        if (self->result_->feed(raw))
         {
             QMetaObject::invokeMethod(self, &DeviceBase::doFinishOnMain,
                                       Qt::QueuedConnection,

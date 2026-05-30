@@ -57,7 +57,7 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
 
     appStatus_.showMessage("等待云台到位...");
     PTZResult *rawPtz = co_await qCoro(&ptz_, &SerialDevice::resultReady);
-    auto ptzResult = std::shared_ptr<PTZResult>(rawPtz);
+    auto ptzResult = std::unique_ptr<PTZResult>(rawPtz);
     if (!ptzResult || !ptzResult->isComplete())
     {
         appStatus_.showMessage("云台到位失败");
@@ -73,18 +73,20 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
 
     appStatus_.showMessage(QString("数采进行中 (%1 秒)...").arg(durationSec));
     DAQResult *rawDaq = co_await qCoro(&daq_, &PcapDevice::resultReady);
-    auto daqResult = std::shared_ptr<DAQResult>(rawDaq);
-    if (!daqResult || daqResult->rawFrame.isEmpty())
+    auto daqResult = std::unique_ptr<DAQResult>(rawDaq);
+    if (!daqResult || daqResult->rawFrame().isEmpty())
     {
         appStatus_.showMessage("数采失败 — 未收到数据");
         co_return false;
     }
 
     appStatus_.showMessage(QString("数采完成 — rawFrame size = %1 bytes")
-                                .arg(daqResult->rawFrame.size()));
+                                .arg(daqResult->rawFrame().size()));
 
-    // TODO 下一步：把 daqResult 喂给 DataProcessor，
-    //              processor 算完后走 windProfileReady → DataSaver
+    // TODO 下一步：把 daqResult 杀鸡取卵交给 DataProcessor
+    //   auto bytes = DAQResult::takeRawFrame(std::move(daqResult));
+    //   bundle->rawFrame = std::make_shared<const QByteArray>(std::move(bytes));
+    //   processor 算完后走 windProfileReady → DataSaver
     co_return true;
 }
 

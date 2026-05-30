@@ -34,8 +34,12 @@ namespace PelcoD
     // ── 帧常量 ──────────────────────────────────────────
     constexpr int FrameSize = 7;
     constexpr quint8 SyncByte = 0xff;
-    constexpr quint8 TypeLongitude = 0x59; // 回包类型：经度
-    constexpr quint8 TypeLatitude = 0x5b;  // 回包类型：纬度
+
+    enum class FrameType : quint8
+    {
+        Longitude = 0x59,
+        Latitude = 0x5b,
+    };
 
     enum Direction : quint8
     {
@@ -61,20 +65,17 @@ namespace PelcoD
     // ── 接收帧（字段解析结果）───────────────────────────
     struct ExtractedFrame
     {
-        quint8 type;
+        FrameType type;
         quint16 code; // big-endian payload，由 type 决定语义
     };
 
     // ── 层 2：字段语义提取（纯函数）─────────────────────
     //   假定输入是已通过 framing 校验的 7 字节帧；无副作用。
     //   replay / 测试 fixture / 网口（如未来 Pelco over UDP）可直接调。
-    [[nodiscard]] inline ExtractedFrame parseFields(const unsigned char *frame)
-    {
-        return {frame[3], qFromBigEndian<quint16>(frame + 4)};
-    }
     [[nodiscard]] inline ExtractedFrame parseFields(const QByteArray &frame)
     {
-        return parseFields(reinterpret_cast<const unsigned char *>(frame.constData()));
+        const auto *p = reinterpret_cast<const unsigned char *>(frame.constData());
+        return {static_cast<FrameType>(p[3]), qFromBigEndian<quint16>(p + 4)};
     }
 
     // ── 层 1：成帧 + 完整性校验（消耗字节流）────────────

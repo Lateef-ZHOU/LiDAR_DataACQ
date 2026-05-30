@@ -30,6 +30,55 @@
 // ============================================================
 
 // ============================================================
+// ResultBase — Result 公共契约 + 字节存储 + 完成态冻结
+//
+// QByteArray 作为字节缓冲的实现细节：
+//   · protected 继承：派生类可直接用 size()/constData()/append()/operator= 等，
+//     外部看不到 QByteArray API，只看 Result 自己的接口
+//
+// NVI 模板方法：基类持有 frozen_，派生类只实现"做事 + 判完成"两个算法步骤：
+//   feed(data) → bool 完成态：         isComplete():
+//     ① frozen_ ? return true            return frozen_   ← O(1) 读
+//     ② doFeed(data)
+//     ③ checkComplete() → 冻结 → 返回
+//
+//   "完成"是单调状态（一旦达到永不回退），值得 memo。
+//   收益：每次 feed 周期里重的 checkComplete() 只跑一次；外部 isComplete()
+//   退化为标志位读；feed 直接返回完成态，调用方一行 if 收完成事件。
+//
+//   ~ResultBase virtual：多态基类卫生底线（DeviceBase 当前用静态派生类型
+//   释放，目前用不到 vtable，但日后被 unique_ptr<ResultBase> 持有不会泄漏）。
+// ============================================================
+class ResultBase : protected QByteArray
+{
+public:
+    virtual ~ResultBase() = default;
+
+    // 返回值：本次 feed 之后是否进入完成态（含此前已冻结的情况）
+    bool feed(const QByteArray &data)
+    {
+        if (frozen_)
+            return true;
+        doFeed(data);
+        if (checkComplete())
+        {
+            frozen_ = true;
+        }
+        return frozen_;
+    }
+
+    [[nodiscard]] bool isComplete() const { return frozen_; }
+
+protected:
+    // 派生类的算法实现 —— 不直接对外暴露，由基类 feed 编排调用
+    virtual void doFeed(const QByteArray &data) = 0;
+    [[nodiscard]] virtual bool checkComplete() const = 0;
+
+private:
+    bool frozen_ = false;
+};
+
+// ============================================================
 // PTZResult — 云台到位结果（worker 填、主线程接管）
 //
 // 完成判据依赖 Task 模式：
@@ -39,60 +88,77 @@
 // 判据在构造期由 PTZTask::makeResult() 烤入；
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
-class PTZResult
+class PTZResult : public ResultBase
 {
 public:
-    enum class Mode { Angle, Direc };
-
-    void setMode(const Mode m) { mode_ = m; }
-    void setTarget(const double lon, const double lat)
+    enum class Mode
     {
-        targetLon_ = lon;
-        targetLat_ = lat;
+        Angle,
+        Direc
+    };
+
+    // Direc 模式：仅判 cur == prev（速度归零）
+    explicit PTZResult(const Mode mode) : mode_(mode)
+    {
+        reserve(kSampleBytes);
+    }
+    // Angle 模式：速度归零 + cur ≈ target
+    explicit PTZResult(const double targetLon, const double targetLat)
+        : mode_(Mode::Angle), targetLon_(targetLon), targetLat_(targetLat)
+    {
+        reserve(kSampleBytes);
     }
 
-    std::optional<double> actualLongitude;
-    std::optional<double> actualLatitude;
-
-    void feed(const QByteArray &data)
+    [[nodiscard]] std::optional<double> actualLongitude() const
     {
-        // SerialSession 已解析为 [cur_lon, cur_lat, prev_lon, prev_lat]（4 doubles）
-        if (data.size() < static_cast<int>(4 * sizeof(double)))
-            return;
-        const auto *d = reinterpret_cast<const double *>(data.constData());
-        actualLongitude = d[0];
-        actualLatitude = d[1];
-        prevLon_ = d[2];
-        prevLat_ = d[3];
-        hasSample_ = true;
+        return hasSample() ? std::optional{curLon()} : std::nullopt;
+    }
+    [[nodiscard]] std::optional<double> actualLatitude() const
+    {
+        return hasSample() ? std::optional{curLat()} : std::nullopt;
     }
 
-    [[nodiscard]] bool isComplete() const
+private:
+    void doFeed(const QByteArray &data) override
     {
-        if (!hasSample_)
+        // 数据来源是 HandleBase 的 fromRawData(angle_, ...) —— 非拥有视图，
+        // 下一包会被 HandleBase 覆写。必须深拷贝，不能 COW 共享。
+        // clear()+append() 复用 ctor reserve 的 32B buffer，无 realloc。
+        clear();
+        append(data);
+    }
+
+    [[nodiscard]] bool checkComplete() const override
+    {
+        if (!hasSample())
             return false;
-        // 速度 ≈ 0：cur ≈ prev
-        if (std::abs(*actualLongitude - prevLon_) > kSpeedEps)
+        // 速度归零：cur 与 prev 完全一致（设备同源同精度，严格 == 是合法判据）
+        if (curLon() != prevLon())
             return false;
-        if (std::abs(*actualLatitude - prevLat_) > kSpeedEps)
+        if (curLat() != prevLat())
             return false;
         if (mode_ == Mode::Direc)
             return true;
         // Angle 模式：还要贴近目标
-        return std::abs(*actualLongitude - targetLon_) < kAngleTol
-            && std::abs(*actualLatitude - targetLat_) < kAngleTol;
+        return std::abs(curLon() - targetLon_) < kAngleTol && std::abs(curLat() - targetLat_) < kAngleTol;
     }
 
-private:
-    Mode mode_ = Mode::Direc;
+    // SerialSession 的 4-double 布局：[cur_lon, cur_lat, prev_lon, prev_lat]
+    // 命名访问器，调用方无需关心字节偏移；调用前需 hasSample() 保证 size 够。
+    static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
+    [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
+    [[nodiscard]] double curLon() const { return at_(0); }
+    [[nodiscard]] double curLat() const { return at_(1); }
+    [[nodiscard]] double prevLon() const { return at_(2); }
+    [[nodiscard]] double prevLat() const { return at_(3); }
+    [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
+
+    Mode mode_;
     double targetLon_ = 0.0;
     double targetLat_ = 0.0;
-    double prevLon_ = 0.0;
-    double prevLat_ = 0.0;
-    bool hasSample_ = false;
+    // 字节存储继承自 ResultBase → QByteArray：尺寸不够即"还没收到完整样本"。
 
     // TODO: 阈值待调
-    static constexpr double kSpeedEps = 0.01;
     static constexpr double kAngleTol = 0.05;
 };
 Q_DECLARE_METATYPE(PTZResult *)
@@ -100,26 +166,41 @@ Q_DECLARE_METATYPE(PTZResult *)
 // ============================================================
 // DAQResult — 数采原始帧（worker 填、主线程接管）
 // ============================================================
-class DAQResult
+class DAQResult : public ResultBase
 {
 public:
-    QByteArray rawFrame;
-
     DAQResult()
     {
-        rawFrame.reserve(AppConfig::UDPPacketConfig::allSpecByte);
+        reserve(AppConfig::UDPPacketConfig::allSpecByte);
     }
 
-    void feed(const QByteArray &data)
+    // 只读视图：用于 peek（大小、空判等），不夺所有权
+    [[nodiscard]] const QByteArray &rawFrame() const { return *this; }
+
+    // 杀鸡取卵：原子地"取字节 + 销毁 DAQResult"。
+    //
+    //   · 消费 unique_ptr<DAQResult>：所有权进入函数体；函数返回时局部 unique_ptr
+    //     析构，DAQResult 整体灰飞烟灭，连同被 move 走的空壳一起，调用方手里
+    //     没有任何残留可以误用 —— 类型系统直接禁绝"先 take 再访问"的错误。
+    //   · 显式 static_cast<QByteArray&> 切片：只搬 QByteArray 子对象，
+    //     std::move(*r) 会走 DAQResult 自身的隐式 move，这里我们要的就是基类切片。
+    //   · 返回 prvalue → C++17 强制省略拷贝 → 直接在调用方落点处构造，全程零字节拷贝。
+    //
+    // 典型用法：
+    //   auto bytes = DAQResult::takeRawFrame(std::move(daqResult));   // daqResult 现在已亡
+    //   bundle.rawFrame = std::make_shared<const QByteArray>(std::move(bytes));
+    [[nodiscard]] static QByteArray takeRawFrame(std::unique_ptr<DAQResult> result)
     {
-        if (isComplete())
-            return;
-        rawFrame.append(data);
+        return std::move(static_cast<QByteArray &>(*result));
+        // result 在此处析构 → 空壳 DAQResult 销毁
     }
 
-    [[nodiscard]] bool isComplete() const
+private:
+    void doFeed(const QByteArray &data) override { append(data); }
+
+    [[nodiscard]] bool checkComplete() const override
     {
-        return rawFrame.size() >= AppConfig::UDPPacketConfig::allSpecByte;
+        return size() >= AppConfig::UDPPacketConfig::allSpecByte;
     }
 };
 Q_DECLARE_METATYPE(DAQResult *)
@@ -196,11 +277,9 @@ public:
 
     [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const
     {
-        auto r = std::make_unique<PTZResult>();
-        r->setMode(mode == Mode::Angle ? PTZResult::Mode::Angle : PTZResult::Mode::Direc);
         if (mode == Mode::Angle)
-            r->setTarget(presetLongitude, presetLatitude);
-        return r;
+            return std::make_unique<PTZResult>(presetLongitude, presetLatitude);
+        return std::make_unique<PTZResult>(PTZResult::Mode::Direc);
     }
 
     // ── Task 自用的指令 builders ────────────────────────
@@ -215,7 +294,7 @@ public:
         return PelcoD::makeFrame(0x4d, 0x00, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
     }
     [[nodiscard]] static QByteArray buildDirecRun(const PelcoD::Direction dir,
-                                                   const quint8 hSpeed, const quint8 vSpeed)
+                                                  const quint8 hSpeed, const quint8 vSpeed)
     {
         return PelcoD::makeFrame(static_cast<quint8>(dir), hSpeed, vSpeed, 0);
     }

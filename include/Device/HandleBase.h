@@ -121,7 +121,7 @@ public:
 
     [[nodiscard]] bool isOpen() const { return session_ != nullptr; }
 
-    virtual bool send(const QByteArray &data) const
+    bool send(const QByteArray &data) const
     {
         if (!session_)
         {
@@ -244,7 +244,9 @@ private:
     void onReadyRead()
     {
         while (auto raw = PelcoD::tryExtractFrame(this))
+        {
             onFrame(PelcoD::parseFields(*raw));
+        }
     }
 
     // [2] 协议 dispatch 中心：完整帧 → 状态更新 → 上传
@@ -254,11 +256,11 @@ private:
     {
         switch (f.type)
         {
-        case PelcoD::TypeLongitude:
+        case PelcoD::FrameType::Longitude:
             angle_[2] = angle_[0];
             angle_[0] = PelcoD::Code2Longitude(f.code);
             break;
-        case PelcoD::TypeLatitude:
+        case PelcoD::FrameType::Latitude:
             angle_[3] = angle_[1];
             angle_[1] = PelcoD::Code2Latitude(f.code);
             break;
@@ -426,9 +428,6 @@ public:
 
     ~SerialHandle() override { disconnectFromDevice(); }
 
-signals:
-    void connectionChanged();
-
 private:
     std::unique_ptr<SerialSession> doConnect(const PTZParams &params) override
     {
@@ -444,13 +443,11 @@ private:
             statusBar_.showMessage("数据回调未设置，无法接收数据");
             return false;
         }
-        emit connectionChanged();
         statusBar_.setPTZSerialStatus(params(s).portName);
         const auto conn = s->onDataReceived(onDataCallback_, onDataUser_);
         const int ret = exec();
         disconnect(conn);
         statusBar_.resetPTZSerialStatus();
-        emit connectionChanged();
         return ret == 0;
     }
 
