@@ -27,107 +27,115 @@
 // 单主线程访问，无并发，不需要 mutex。
 // ============================================================
 
-class DeviceManager;
-
 // ============================================================
-// PTZLock / DAQLock — 锁 + 协程 awaiter（RAII）
+// DeviceLock<DeviceT, TaskT> — 单一模板，PTZ/DAQ 各 typedef 一个别名
 //
-// 协程持有方式：
-//   auto lock = mgr.tryLockPTZ();
-//   if (!lock) co_return false;                     // 没拿到锁
-//   auto result = co_await lock->assignTask(plan);  // 提交并等
-//   if (!result) co_return false;                   // disconnect / cancel
+// 之所以两条线能合一：PTZLock 和 DAQLock 的差异只是
+//   · 对应的 DeviceT（SerialDevice / PcapDevice）
+//   · 对应的 TaskT（PTZTask / DAQTask）
+// 而 ResultT 由 TaskT::ResultType 给出，状态机/awaiter 逻辑完全一致。
+//
+// slotPtr_ 指向 DeviceManager 里那个 typed 槽位（PTZLock* / DAQLock*）。
+// dtor 在那个槽位归零，等于自动归还锁；同时停 Device 状态机。
 //
 // Lock 不可拷贝、不可移动——地址被 DeviceManager 记着做单播路由，
 // 必须固定在 unique_ptr 持有的堆上不动。
 // ============================================================
-class PTZLock
+template <typename DeviceT, typename TaskT>
+class DeviceLock
 {
 public:
-    ~PTZLock();
+    using ResultT = typename TaskT::ResultType;
 
-    PTZLock(const PTZLock &) = delete;
-    PTZLock(PTZLock &&) = delete;
-    PTZLock &operator=(const PTZLock &) = delete;
-    PTZLock &operator=(PTZLock &&) = delete;
+    ~DeviceLock()
+    {
+        // dtor 绝不 resume h_：dtor 大概率在 Task<bool> 销毁协程帧时被
+        // 触发，h_ 指向的 handle 正在被 destroy，再 resume 是 UB。
+        // 帧 destroy() 自身会跑完所有局部 dtor 完成清理。
+        dev_->stopRun();
+        if (*slotPtr_ == this)
+            *slotPtr_ = nullptr;
+    }
 
-    // co_await 一次任务并取结果（nullptr 表示 disconnect 或 cancel）
+    DeviceLock(const DeviceLock &) = delete;
+    DeviceLock(DeviceLock &&) = delete;
+    DeviceLock &operator=(const DeviceLock &) = delete;
+    DeviceLock &operator=(DeviceLock &&) = delete;
+
+    // co_await 一次任务并取结果（nullptr 表示 disconnect / cancel / startRun 失败）
     struct TaskAwaiter
     {
-        PTZLock *lock;
-        std::shared_ptr<const PTZTask> task;
+        DeviceLock *lock;
+        std::shared_ptr<const TaskT> task;
         bool startOk = false;
 
-        bool await_ready() noexcept;
+        bool await_ready() noexcept
+        {
+            // 在 ready 阶段尝试 startRun；失败则不挂起，立即返回 nullptr。
+            lock->result_.reset();
+            lock->canceled_ = false;
+            startOk = lock->dev_->startRun(std::move(task));
+            if (!startOk)
+                lock->canceled_ = true;
+            return !startOk;
+        }
         void await_suspend(std::coroutine_handle<> h) noexcept { lock->h_ = h; }
-        std::unique_ptr<PTZResult> await_resume() noexcept;
+        std::unique_ptr<ResultT> await_resume() noexcept
+        {
+            if (lock->canceled_)
+            {
+                lock->canceled_ = false;
+                return nullptr;
+            }
+            auto r = std::move(*lock->result_);
+            lock->result_.reset();
+            return r;
+        }
     };
 
-    [[nodiscard]] TaskAwaiter assignTask(std::shared_ptr<const PTZTask> task)
+    [[nodiscard]] TaskAwaiter assignTask(std::shared_ptr<const TaskT> task)
     {
         return TaskAwaiter{this, std::move(task)};
     }
 
 private:
     friend class DeviceManager;
-    explicit PTZLock(DeviceManager *mgr) : mgr_(mgr) {}
 
-    // 友元访问通过 PTZLock 自己的成员函数走（避免 friend 关系
-    // 是否传递到 nested TaskAwaiter 的标准灰色地带）。
-    bool startTask(std::shared_ptr<const PTZTask> task);
-    void stopDevice();
+    DeviceLock(DeviceT *dev, DeviceLock **slotPtr)
+        : dev_(dev), slotPtr_(slotPtr) {}
 
     // DeviceManager 单播入口
-    void deliverResult(std::unique_ptr<PTZResult> r);
-    void cancel();
-
-    DeviceManager *mgr_;
-    std::optional<std::unique_ptr<PTZResult>> result_;
-    std::coroutine_handle<> h_;
-    bool canceled_ = false;
-};
-
-class DAQLock
-{
-public:
-    ~DAQLock();
-
-    DAQLock(const DAQLock &) = delete;
-    DAQLock(DAQLock &&) = delete;
-    DAQLock &operator=(const DAQLock &) = delete;
-    DAQLock &operator=(DAQLock &&) = delete;
-
-    struct TaskAwaiter
+    void deliverResult(std::unique_ptr<ResultT> r)
     {
-        DAQLock *lock;
-        std::shared_ptr<const DAQTask> task;
-        bool startOk = false;
-
-        bool await_ready() noexcept;
-        void await_suspend(std::coroutine_handle<> h) noexcept { lock->h_ = h; }
-        std::unique_ptr<DAQResult> await_resume() noexcept;
-    };
-
-    [[nodiscard]] TaskAwaiter assignTask(std::shared_ptr<const DAQTask> task)
-    {
-        return TaskAwaiter{this, std::move(task)};
+        if (!h_)
+            return;
+        result_ = std::move(r);
+        auto h = h_;
+        h_ = {};
+        h.resume();
     }
 
-private:
-    friend class DeviceManager;
-    explicit DAQLock(DeviceManager *mgr) : mgr_(mgr) {}
+    void cancel()
+    {
+        canceled_ = true;
+        if (h_)
+        {
+            auto h = h_;
+            h_ = {};
+            h.resume();
+        }
+    }
 
-    bool startTask(std::shared_ptr<const DAQTask> task);
-    void stopDevice();
-
-    void deliverResult(std::unique_ptr<DAQResult> r);
-    void cancel();
-
-    DeviceManager *mgr_;
-    std::optional<std::unique_ptr<DAQResult>> result_;
+    DeviceT *dev_;
+    DeviceLock **slotPtr_;
+    std::optional<std::unique_ptr<ResultT>> result_;
     std::coroutine_handle<> h_;
     bool canceled_ = false;
 };
+
+// 两条线的具体类型别名（不暴露 DeviceLock 这个模板名，对外只看到 PTZLock / DAQLock）
+using PTZLock = DeviceLock<SerialDevice, PTZTask>;
+using DAQLock = DeviceLock<PcapDevice, DAQTask>;
 
 // ============================================================
 // DeviceManager 主体
@@ -157,7 +165,7 @@ public:
     {
         if (ptzLock_)
             return nullptr;
-        std::unique_ptr<PTZLock> lock(new PTZLock(this));
+        std::unique_ptr<PTZLock> lock(new PTZLock(&ptz_, &ptzLock_));
         ptzLock_ = lock.get();
         return lock;
     }
@@ -165,7 +173,7 @@ public:
     {
         if (daqLock_)
             return nullptr;
-        std::unique_ptr<DAQLock> lock(new DAQLock(this));
+        std::unique_ptr<DAQLock> lock(new DAQLock(&daq_, &daqLock_));
         daqLock_ = lock.get();
         return lock;
     }
@@ -218,152 +226,10 @@ private slots:
     }
 
 private:
-    friend class PTZLock;
-    friend class DAQLock;
-
     PcapDevice daq_;
     SerialDevice ptz_;
 
-    // 当前持锁者的非拥有观察指针（Lock 析构时清零）
+    // 当前持锁者的非拥有观察指针（Lock dtor 通过 slotPtr_ 写回 nullptr）
     PTZLock *ptzLock_ = nullptr;
     DAQLock *daqLock_ = nullptr;
 };
-
-// ============================================================
-// PTZLock / DAQLock 方法体（在 DeviceManager 后定义，依赖其完整类型）
-// ============================================================
-inline bool PTZLock::startTask(std::shared_ptr<const PTZTask> task)
-{
-    return mgr_->ptz_.startRun(std::move(task));
-}
-
-inline void PTZLock::stopDevice()
-{
-    mgr_->ptz_.stopRun();
-}
-
-inline PTZLock::~PTZLock()
-{
-    if (mgr_)
-    {
-        // Lock 不可移动，只活在协程帧的局部变量里——析构有两条触发路径：
-        //   ① 协程自然走完 / co_return / co_await 之后局部退栈：此时 h_ 已被
-        //      deliverResult 或 cancel 清空。
-        //   ② Task<bool> 被外部 reset，导致 handle.destroy() 销毁协程帧：
-        //      析构作为帧销毁过程的一部分调用，此时 h_ 仍指向"正在被销毁
-        //      的那个 handle"——千万 ★ 不能 ★ 再 resume，那是 UB；
-        //      handle.destroy() 自己会跑完帧内所有局部 dtor 完成清理。
-        // 所以 dtor 只做与协程无关的事：停 Device + 归还锁。
-        stopDevice();
-        if (mgr_->ptzLock_ == this)
-            mgr_->ptzLock_ = nullptr;
-    }
-}
-
-inline bool PTZLock::TaskAwaiter::await_ready() noexcept
-{
-    // 在 ready 阶段尝试 startRun；失败则不挂起，立即返回 nullptr。
-    lock->result_.reset();
-    lock->canceled_ = false;
-    startOk = lock->startTask(std::move(task));
-    if (!startOk)
-        lock->canceled_ = true;
-    return !startOk;
-}
-
-inline std::unique_ptr<PTZResult> PTZLock::TaskAwaiter::await_resume() noexcept
-{
-    if (lock->canceled_)
-    {
-        lock->canceled_ = false;
-        return nullptr;
-    }
-    auto r = std::move(*lock->result_);
-    lock->result_.reset();
-    return r;
-}
-
-inline void PTZLock::deliverResult(std::unique_ptr<PTZResult> r)
-{
-    if (!h_)
-        return;
-    result_ = std::move(r);
-    auto h = h_;
-    h_ = {};
-    h.resume();
-}
-
-inline void PTZLock::cancel()
-{
-    canceled_ = true;
-    if (h_)
-    {
-        auto h = h_;
-        h_ = {};
-        h.resume();
-    }
-}
-
-inline bool DAQLock::startTask(std::shared_ptr<const DAQTask> task)
-{
-    return mgr_->daq_.startRun(std::move(task));
-}
-
-inline void DAQLock::stopDevice()
-{
-    mgr_->daq_.stopRun();
-}
-
-inline DAQLock::~DAQLock()
-{
-    if (mgr_)
-    {
-        // 同 PTZLock 注释：dtor 不能 resume h_，handle 可能正在被 destroy。
-        stopDevice();
-        if (mgr_->daqLock_ == this)
-            mgr_->daqLock_ = nullptr;
-    }
-}
-
-inline bool DAQLock::TaskAwaiter::await_ready() noexcept
-{
-    lock->result_.reset();
-    lock->canceled_ = false;
-    startOk = lock->startTask(std::move(task));
-    if (!startOk)
-        lock->canceled_ = true;
-    return !startOk;
-}
-
-inline std::unique_ptr<DAQResult> DAQLock::TaskAwaiter::await_resume() noexcept
-{
-    if (lock->canceled_)
-    {
-        lock->canceled_ = false;
-        return nullptr;
-    }
-    auto r = std::move(*lock->result_);
-    lock->result_.reset();
-    return r;
-}
-
-inline void DAQLock::deliverResult(std::unique_ptr<DAQResult> r)
-{
-    if (!h_)
-        return;
-    result_ = std::move(r);
-    auto h = h_;
-    h_ = {};
-    h.resume();
-}
-
-inline void DAQLock::cancel()
-{
-    canceled_ = true;
-    if (h_)
-    {
-        auto h = h_;
-        h_ = {};
-        h.resume();
-    }
-}

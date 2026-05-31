@@ -100,26 +100,32 @@ public:
 
     ~HandleBase() override { wait(); }
 
-    void connectToDevice(const ParamT &params)
+    // const 化是为了让上层 (DeviceBase / DeviceManager) 暴露 const ref 即可
+    // 提供完整 API，外部无需再写一层 pass-through。
+    // 撒谎的局部：QThread::start() / wait() 与 doBreakLoop 都是非 const，
+    // 在入口处一次性 const_cast 自己；mutable 仅落在确实需要写的两个成员上。
+    void connectToDevice(const ParamT &params) const
     {
+        auto *self = const_cast<HandleBase *>(this);
         if (session_ && this->params(session_) != params)
         {
-            doBreakLoop(session_);
-            wait();
+            self->doBreakLoop(session_);
+            self->wait();
         }
         if (!session_)
         {
             params_ = params;
-            start();
+            self->start();
         }
     }
 
-    void disconnectFromDevice()
+    void disconnectFromDevice() const
     {
+        auto *self = const_cast<HandleBase *>(this);
         stopRequested_ = true;
         if (session_)
-            doBreakLoop(session_);
-        wait();
+            self->doBreakLoop(session_);
+        self->wait();
     }
 
     [[nodiscard]] bool isOpen() const { return session_ != nullptr; }
@@ -206,8 +212,12 @@ private:
     virtual void doBreakLoop(const std::unique_ptr<SessionT> &session) = 0;
 
     std::unique_ptr<SessionT> session_;
-    ParamT params_;
-    std::atomic<bool> stopRequested_{false};
+    // 仅这两个成员需要 mutable：
+    //   · params_ 在 const connectToDevice 里被覆写
+    //   · stopRequested_ 在 const disconnectFromDevice 里被置 true
+    // session_ 只在非 const 的 run() / 构造里写，无需 mutable。
+    mutable ParamT params_;
+    mutable std::atomic<bool> stopRequested_{false};
 };
 
 // ============================================================
