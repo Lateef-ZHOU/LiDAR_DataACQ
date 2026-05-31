@@ -6,7 +6,7 @@
 #include <QTimer>
 #include "HandleBase.h"
 #include "Protocol/PelcoD.h"
-#include "Device/Task.h"
+#include "Device/TaskBase.h"
 
 // ============================================================
 // DeviceBase<HandleT, PlanT> — 设备模板基类

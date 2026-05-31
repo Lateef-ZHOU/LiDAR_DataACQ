@@ -1,6 +1,5 @@
 #pragma once
 #include "AppParamUIStore.h"
-#include "Device/DeviceBase.h"
 #include "PLTManager/DataProcessor.h"
 #include "PLTManager/DataSaver.h"
 #include "RUNManager/RUNManager.h"
@@ -58,19 +57,11 @@ private:
 
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
-    // ── DAQ 子对象 ────────────────────────────────────────────
-    // Result 走 static 回调（高频热路径）；连接变更走"虚信号"，
-    // RUNManager 在 ctor 内 connect 两路 Device::connectionChanged 槽。
-    PcapDevice daqDevice_{store_.statusBar, this,
-                          &RUNManager::onDAQResult, &runManager_};
-    // ── PTZ 子对象 ────────────────────────────────────────────
-    SerialDevice ptzDevice_{store_.statusBar, this,
-                            &RUNManager::onPTZResult, &runManager_};
-    // ── 数据处理 ──────────────────────────────────────────────
-    DataProcessor dataProcessor_{daqDevice_,
-                                 *store_.hom3DChart_, *store_.cdl3DChart_,
+    // ── 数据处理（DataProcessor 不再持 Device 引用，可先于 RUNManager）──
+    DataProcessor dataProcessor_{*store_.hom3DChart_, *store_.cdl3DChart_,
                                  *store_.hom2DChart_, *store_.cdl2DChart_};
-    // ── 采集运行 ──────────────────────────────────────────────
-    RUNManager runManager_{daqDevice_, ptzDevice_, dataProcessor_, store_.statusBar};
+    // ── 采集运行（DeviceManager 持 PTZ/DAQ Device；result 静态回调 +
+    //              虚信号 connectionChanged 都在 DeviceManager 内部消化）
+    RUNManager runManager_{store_.statusBar, dataProcessor_, this};
     DataSaver dataSaver_{dataProcessor_};
 };

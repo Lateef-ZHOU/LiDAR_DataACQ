@@ -1,10 +1,10 @@
 #pragma once
 #include <memory>
+#include <QThread>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 #include "PLTManager/AxisDataBundle.h"
 
-#include "Device/DeviceBase.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
 
@@ -16,11 +16,13 @@ Q_DECLARE_METATYPE(std::shared_ptr<const QVector<double>>)
 //
 // 构造时接收图表引用，内部完成信号连接。
 // 每帧处理后填充 AxisDataBundle 并发出 axisDataReady。
+//
+// 不再持 PcapDevice 引用——旧 oneSPECReceived 信号已废，
+// 现在 frame 由 RUNManager 的协程通过 processFrame 显式投递。
 // ============================================================
 class DataProcessor : public QThread
 {
-Q_OBJECT public : explicit DataProcessor(const PcapDevice &device,
-                                         VTK3DBase &hom3D, VTK3DBase &cdl3D,
+Q_OBJECT public : explicit DataProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
                                          QCP2DBase &hom2D, QCP2DBase &cdl2D,
                                          QObject *parent = nullptr);
     ~DataProcessor() override;
@@ -54,6 +56,4 @@ private:
 
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const int &rows,
                                   const int &cols, const double &slope, const double &intercept);
-
-    const PcapDevice &device_;
 };

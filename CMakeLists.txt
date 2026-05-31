@@ -88,7 +88,7 @@ set(INCLUDE_FILES
         # Device 基类
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Task.h
+        ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -97,6 +97,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
         # RUN
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/DeviceManager.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # PLT

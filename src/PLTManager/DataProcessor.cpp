@@ -1,6 +1,5 @@
 #include "DataProcessor.h"
 #include "AppConfig.h"
-#include "Device/DeviceBase.h"
 #include "PLTStaticToolkit.h"
 #include "PLTTabWidget/QCP2DBase.h"
 #include "PLTTabWidget/VTK3DBase.h"
@@ -8,9 +7,8 @@
 #define _USE_MATH_DEFINES
 #endif
 
-DataProcessor::DataProcessor(const PcapDevice &device, VTK3DBase &hom3D, VTK3DBase &cdl3D, QCP2DBase &hom2D,
-                             QCP2DBase &cdl2D, QObject *parent) : QThread(parent),
-                                                                  device_(device)
+DataProcessor::DataProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D, QCP2DBase &hom2D,
+                             QCP2DBase &cdl2D, QObject *parent) : QThread(parent)
 {
     qRegisterMetaType<vtkSmartPointer<vtkUnsignedLongLongArray>>();
     qRegisterMetaType<std::shared_ptr<const QVector<double>>>();
@@ -28,41 +26,10 @@ DataProcessor::~DataProcessor() { stop(); }
 
 void DataProcessor::run()
 {
-    const QObject ctx;
-    // TODO: 旧信号 oneSPECReceived 已移除，数据流需改为 DeviceBase 新体系
-    //       (Device 现在 emit resultReady(DAQResult*), RUNManager 接管后再喂 DataProcessor)
-    const QMetaObject::Connection conn;
-    /*
-    const auto conn = connect(&device_, &DAQDevice::oneSPECReceived, &ctx,
-                              [this](AxisDataBundle result) {
-                                  using namespace AppConfig::DataProcessConfig;
-                                  const auto &frame = result.rawFrame;
-                                  const auto homSpec = extractHOM(frame, homSpecElement, 0);
-                                  const auto cdlSpec = extractCDL(frame, cdlSpecElement, homSpecElement);
-                                  emit homSpectrumUpdated(homSpec);
-                                  emit cdlSpectrumUpdated(cdlSpec);
-
-                                  const auto [homWS, homCNR] = computeWindCNR(
-                                      homSpec, homSpecDbin, homSpecFreq, homFreq2WsSlope, homFreq2WsIntercept);
-                                  emit homWSUpdated(homWS);
-                                  emit homCNRUpdated(homCNR);
-
-                                  const auto [cdlWS, cdlCNR] = computeWindCNR(
-                                      cdlSpec, cdlSpecDbin, cdlSpecFreq, cdlFreq2WsSlope, cdlFreq2WsIntercept);
-                                  emit cdlWSUpdated(cdlWS);
-                                  emit cdlCNRUpdated(cdlCNR);
-
-                                  result.homSpec = homSpec;
-                                  result.cdlSpec = cdlSpec;
-                                  result.homWS = homWS;
-                                  result.homCNR = homCNR;
-                                  result.cdlWS = cdlWS;
-                                  result.cdlCNR = cdlCNR;
-                                  emit axisDataReady(result);
-                              }, Qt::QueuedConnection);
-    */
+    // TODO: processFrame 的实现需要重写为基于 DAQResult 字节流的解析路径，
+    //       完成后 emit homSpectrumUpdated / cdlSpectrumUpdated / *WSUpdated /
+    //       *CNRUpdated / axisDataReady。当前 run() 仅起事件循环等待。
     exec();
-    disconnect(conn);
 }
 
 void DataProcessor::stop()
