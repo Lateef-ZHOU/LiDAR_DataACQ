@@ -84,23 +84,16 @@ public:
     virtual void connectionChanged(bool connected) = 0;
 
     // ════════════════════════════════════════════════════════════
-    // 1. 设备连接 / 断联（幂等）          [主]
+    // 1. Handle 访问 — 取代过去的 connectToDevice / disconnectFromDevice /
+    //    rawSend 三个 pass-through。Handle 的对应方法都是 const，外部拿到
+    //    const ref 即可调全套：device.handle().connectToDevice(p) /
+    //    .disconnectFromDevice() / .send(d)。
     // ════════════════════════════════════════════════════════════
 
-    void connectToDevice(const ParamType &params) { handle_.connectToDevice(params); }
-    void disconnectFromDevice() { handle_.disconnectFromDevice(); }
+    [[nodiscard]] const HandleT &handle() const { return handle_; }
 
     // ════════════════════════════════════════════════════════════
-    // 2. rawSend                          [主]
-    // ════════════════════════════════════════════════════════════
-
-    [[nodiscard]] bool rawSend(const QByteArray &data) const
-    {
-        return handle_.send(data);
-    }
-
-    // ════════════════════════════════════════════════════════════
-    // 3. Task                             [主]
+    // 2. Task                             [主]
     //
     // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。

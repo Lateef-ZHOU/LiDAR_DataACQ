@@ -183,12 +183,12 @@ QWidget *AppWindow::buildDAQTestTab() const
 void AppWindow::connectDAQNetworkCommands()
 {
     connect(store_.btnDAQConnect_, &QPushButton::clicked, this, [this]
-            { runManager_.connectDAQ(DAQParams{
+            { runManager_.daq().handle().connectToDevice(DAQParams{
                   store_.networkInterface.value(), store_.hostIPv4.value(),
                   static_cast<quint16>(store_.hostPort.value()), store_.deviceIPv4.value(),
                   static_cast<quint16>(store_.devicePort.value())}); });
     connect(store_.btnDAQDisconnect_, &QPushButton::clicked, this, [this]
-            { runManager_.disconnectDAQ(); });
+            { runManager_.daq().handle().disconnectFromDevice(); });
 }
 
 // ============================================================
@@ -197,9 +197,9 @@ void AppWindow::connectDAQNetworkCommands()
 void AppWindow::connectDAQParamsCommands()
 {
     connect(store_.btnDAQSendParams_, &QPushButton::clicked, this, [this]
-            { return runManager_.daqRawSend(PcapDevice::buildParamsGain(static_cast<quint16>(store_.gain.value()))) &&
-                     runManager_.daqRawSend(PcapDevice::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value()))) &&
-                     runManager_.daqRawSend(PcapDevice::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value()))); });
+            { return runManager_.daq().handle().send(PcapDevice::buildParamsGain(static_cast<quint16>(store_.gain.value()))) &&
+                     runManager_.daq().handle().send(PcapDevice::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value()))) &&
+                     runManager_.daq().handle().send(PcapDevice::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value()))); });
 }
 
 // ============================================================
@@ -309,11 +309,11 @@ QWidget *AppWindow::buildPTZTestTab() const
 void AppWindow::connectPTZSerialCommands()
 {
     connect(store_.btnPTZConnect_, &QPushButton::clicked, this, [this]
-            { runManager_.connectPTZ(PTZParams{
+            { runManager_.ptz().handle().connectToDevice(PTZParams{
                   store_.serialPort.value(), store_.baudRate.value(), store_.dataBits.value(),
                   store_.stopBits.value(), store_.parity.value()}); });
     connect(store_.btnPTZDisconnect_, &QPushButton::clicked, this, [this]
-            { runManager_.disconnectPTZ(); });
+            { runManager_.ptz().handle().disconnectFromDevice(); });
 }
 
 // ============================================================
@@ -322,21 +322,21 @@ void AppWindow::connectPTZSerialCommands()
 void AppWindow::connectPTZParamCommands()
 {
     connect(store_.btnPTZSetPreset_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), true)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), true)); });
     connect(store_.btnPTZRecallPreset_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), false)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), false)); });
     connect(store_.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(0xd3, true)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, true)); });
     connect(store_.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(0xd3, false)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, false)); });
     connect(store_.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(0xc8, true)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, true)); });
     connect(store_.btnPTZAngleQuery_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildPresetting(0xc8, false)); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, false)); });
     connect(store_.btnPTZQueryH_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildQueryLongitude()); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildQueryLongitude()); });
     connect(store_.btnPTZQueryV_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptzRawSend(SerialDevice::buildQueryLatitude()); });
+            { return runManager_.ptz().handle().send(SerialDevice::buildQueryLatitude()); });
 }
 
 // ============================================================
