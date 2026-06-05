@@ -15,12 +15,12 @@
 //   · 多轴扫完  → 协程帧里攒的 4 点交给 DataProcessor 算风廓线（待实现）
 //   · chart / 每帧存盘 由 DataProcessor 自己 emit 直达，RUNManager 不经手
 //
-// 协程范式（用 Lock）：
+// 协程范式（用 Lock + assignTask 自由函数）：
 //   auto lock = tryLockPTZ();
 //   if (!lock) co_return false;          // 已被持有
-//   auto r = co_await lock->assignTask(plan);
-//   if (!r) co_return false;             // disconnect / cancel
-//   // lock 出作用域 → 自动 stopRun + 归还
+//   auto r = co_await assignTask(*lock, plan);
+//   if (!r) co_return false;             // startRun 失败 / 设备断开 / 任务异常
+//   // lock 出作用域 → ~Lock 调 stop_(user_) → DM 的 weak_ptr 自动 expire
 // ============================================================
 class RUNManager : public DeviceManager
 {
@@ -49,13 +49,12 @@ public:
         return true;
     }
 
-    // stop：协程身上的 Lock 析构时会自动 cancel + 停 Device，所以这里
-    // 只需要让协程苏醒走 cleanup 路径。最简：把 currentRun_ 设为新的
-    // 空 Task —— 旧 Task 析构 → 协程帧析构 → 局部 Lock 析构 → 一切清理。
+    // stop：旧 Task 析构 → 协程帧析构 → 局部 Lock unique→shared_ptr 析构 →
+    // ~Lock 调 dev.stopRun() 停设备状态机 → 一切清理。
     //
     // TODO（与 resume 层联动）：需要确认 QCoro::Task 在析构未完成的协程帧
-    // 时是否会跑完未完成的局部 dtors（标准 C++20 行为是会的，QCoro 应该
-    // 没问题）。否则需要显式 cancel 路径。
+    // 时会跑完所有局部 dtors（标准 C++20 行为是会的，QCoro 应该没问题）。
+    // 否则需要回退到显式取消路径（再次走 deliverResult(nullptr)）。
     void stopFixedAxis()
     {
         currentRun_ = {};
@@ -70,8 +69,8 @@ public:
 private:
     // ── 协程任务体 ─────────────────────────────────────────
     // 走 Lock-based API：
-    //   ① tryLockPTZ → co_await assignTask(PTZAngleTask)
-    //   ② tryLockDAQ → co_await assignTask(DAQTask)
+    //   ① tryLockPTZ → co_await assignTask(*lock, PTZAngleTask)
+    //   ② tryLockDAQ → co_await assignTask(*lock, DAQTask)
     //   ③ DAQ 字节 → ResultBase::takeBytes → invokeMethod 投到 processor_ 线程
     //   ④ 多轴时累 4 帧 → 末尾投给 processor_ 算风廓线（TODO）
     QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
@@ -91,7 +90,7 @@ private:
 
         appStatus_.showMessage("PTZ 转到位中...");
         auto ptzPlan = std::make_shared<const PTZAngleTask>(hAngle, vAngle);
-        auto ptzResult = co_await ptzLock->assignTask(ptzPlan);
+        auto ptzResult = co_await assignTask(*ptzLock, ptzPlan);
         if (!ptzResult)
         {
             appStatus_.showMessage("PTZ 任务失败 / 取消");
@@ -100,7 +99,7 @@ private:
 
         appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
         auto daqPlan = std::make_shared<const DAQTask>(durationSec);
-        auto daqResult = co_await daqLock->assignTask(daqPlan);
+        auto daqResult = co_await assignTask(*daqLock, daqPlan);
         if (!daqResult)
         {
             appStatus_.showMessage("DAQ 任务失败 / 取消");

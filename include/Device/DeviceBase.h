@@ -77,12 +77,6 @@ public:
                 this, &DeviceBase::handleConnChanged);
     }
 
-    // ── 连接状态变更（向上虚信号）──────────────────────────
-    // 派生 Device（SerialDevice / PcapDevice）用 `signals: ... override`
-    // 把这个纯虚改成 Qt 信号。DeviceBase 是模板，不能 Q_OBJECT，
-    // 所以靠虚分派绕到派生类 moc 生成的 signal body。
-    virtual void connectionChanged(bool connected) = 0;
-
     // ════════════════════════════════════════════════════════════
     // 1. Handle 访问 — 取代过去的 connectToDevice / disconnectFromDevice /
     //    rawSend 三个 pass-through。Handle 的对应方法都是 const，外部拿到
@@ -196,18 +190,27 @@ private:
 
     // [主] Handle::connectionChanged 信号槽。AutoConnection 自动 queued，
     //      到这里时已经在主线程；可以安全 stopRun（resendTimer_ 同线程）。
-    //      之后转发给上层：虚分派到派生 Device 的 connectionChanged 信号。
+    //
+    //      断开 = 上抛 nullptr：跟 result 通道复用，不再设独立的"取消"信号。
+    //      上层（DM/Lock）若有协程在等，deliverResult(nullptr) 唤醒它；
+    //      await_resume 自然返回 nullptr。connect 事件不上抛——已连成功也
+    //      没什么"上层应该立刻响应"的语义，状态栏由 Handle 自己写。
     void handleConnChanged(bool connected)
     {
         stopRun();
-        connectionChanged(connected);
+        if (!connected && resultCb_)
+            resultCb_(resultCbUser_, nullptr);
     }
 
-    // [主] 停 timer + 清 cachedPlan_ + 上抛给 RUNManager（注入的 static 回调）
+    // [主] 停状态机 + 上抛给 RUNManager（注入的 static 回调）
+    //
+    // stopRun 内含 resendTimer_.stop() + cachedPlan_.store({}) + feedFn_.store(idleFn)。
+    // 这里有一个重复的 feedFn store（accumulateFn 在 worker 已写过 idle），
+    // 是几纳秒的 atomic 单指令，可忽略。换来的好处：唯一一处状态机停机入口
+    // 集中在 stopRun，避免散点维护。
     void doFinishOnMain(std::unique_ptr<ResultT> result)
     {
-        resendTimer_.stop();
-        cachedPlan_.reset();
+        stopRun();
         if (resultCb_)
             resultCb_(resultCbUser_, std::move(result));
         // resultCb_ 未注入时（如启动初期 / 离线测试）result 在此处随作用域销毁
@@ -259,9 +262,6 @@ public:
         return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
     }
 
-signals:
-    void connectionChanged(bool connected) override;
-
 private:
     // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
@@ -280,7 +280,8 @@ private:
 class PcapDevice : public DeviceBase<PcapHandle, DAQTask>
 {
     Q_OBJECT
-
+    // 注：Q_OBJECT 保留是为 QObject 元对象机制（parent-child / 跨线程 invokeMethod）。
+    // 当前没有自定义 signals/slots——connectionChanged 已并入 resultCb_ 通道。
 public:
     using DeviceBase::DeviceBase;
 
@@ -313,7 +314,4 @@ public:
         p.append(static_cast<char>(durationSec & 0xFF));
         return p;
     }
-
-signals:
-    void connectionChanged(bool connected) override;
 };
