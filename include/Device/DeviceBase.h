@@ -93,23 +93,19 @@ public:
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
     // ════════════════════════════════════════════════════════════
 
+    // "设备未连接" 检查已上移到 DeviceManager::tryLockXXX——拿锁时就拒绝；
+    // 拿到锁后才出现的断联通过 handleConnChanged 推 nullptr 上抛，DM 收到
+    // 后调 releaseLock 主动作废锁。所以本函数不再判 isOpen。
     [[nodiscard]] bool startRun(std::shared_ptr<const PlanT> plan)
     {
-        if (!handle_.isOpen())
-        {
-            statusBar_.showMessage("设备未连接，无法启动运行计划");
-            return false;
-        }
         if (!plan)
         {
             statusBar_.showMessage("Plan 为空，无法启动运行计划");
             return false;
         }
         cachedPlan_.store(plan);
-        feedFn_.store(&initFn, std::memory_order_release);
-        const bool sendOk = handle_.send(plan->buildCommand());
-        resendTimer_.start(plan->expectedDurationMs());
-        return sendOk;
+        onResendTimeout();
+        return true;
     }
 
     void stopRun()

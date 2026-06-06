@@ -16,10 +16,10 @@
 //   · chart / 每帧存盘 由 DataProcessor 自己 emit 直达，RUNManager 不经手
 //
 // 协程范式（用 Lock + assignTask 自由函数）：
-//   auto lock = tryLockPTZ();
-//   if (!lock) co_return false;          // 已被持有
-//   auto r = co_await assignTask(*lock, plan);
-//   if (!r) co_return false;             // startRun 失败 / 设备断开 / 任务异常
+//   auto lock = tryLockPTZ();                          // shared_ptr<Lock>
+//   if (!lock) co_return false;                        // 已被持有
+//   auto r = co_await assignTask(lock, plan);          // Awaiter co-own lock
+//   if (!r) co_return false;                           // startTask 失败 / 设备断开
 //   // lock 出作用域 → ~Lock 调 stop_(user_) → DM 的 weak_ptr 自动 expire
 // ============================================================
 class RUNManager : public DeviceManager
@@ -69,8 +69,8 @@ public:
 private:
     // ── 协程任务体 ─────────────────────────────────────────
     // 走 Lock-based API：
-    //   ① tryLockPTZ → co_await assignTask(*lock, PTZAngleTask)
-    //   ② tryLockDAQ → co_await assignTask(*lock, DAQTask)
+    //   ① tryLockPTZ → co_await assignTask(lock, PTZAngleTask)
+    //   ② tryLockDAQ → co_await assignTask(lock, DAQTask)
     //   ③ DAQ 字节 → ResultBase::takeBytes → invokeMethod 投到 processor_ 线程
     //   ④ 多轴时累 4 帧 → 末尾投给 processor_ 算风廓线（TODO）
     QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
@@ -90,7 +90,7 @@ private:
 
         appStatus_.showMessage("PTZ 转到位中...");
         auto ptzPlan = std::make_shared<const PTZAngleTask>(hAngle, vAngle);
-        auto ptzResult = co_await assignTask(*ptzLock, ptzPlan);
+        auto ptzResult = co_await assignTask(ptzLock, ptzPlan);
         if (!ptzResult)
         {
             appStatus_.showMessage("PTZ 任务失败 / 取消");
@@ -99,7 +99,7 @@ private:
 
         appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
         auto daqPlan = std::make_shared<const DAQTask>(durationSec);
-        auto daqResult = co_await assignTask(*daqLock, daqPlan);
+        auto daqResult = co_await assignTask(daqLock, daqPlan);
         if (!daqResult)
         {
             appStatus_.showMessage("DAQ 任务失败 / 取消");
