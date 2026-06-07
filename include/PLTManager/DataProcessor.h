@@ -27,7 +27,9 @@ Q_OBJECT public : explicit DataProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
                                          QObject *parent = nullptr);
     ~DataProcessor() override;
 
-    void processFrame(const std::shared_ptr<const QByteArray> &frame);
+    // save = true → 处理后落盘（DataSaver 那条线据此决定）；
+    // save = false → 仅处理 / 显示，不写文件。DAQ 测试由 UI 复选框 daqTestSave 决定。
+    void processFrame(const std::shared_ptr<const QByteArray> &frame, bool save);
 
 signals:
     void axisDataReady(std::shared_ptr<AxisDataBundle> result);

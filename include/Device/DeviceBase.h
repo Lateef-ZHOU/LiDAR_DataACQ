@@ -57,7 +57,11 @@ public:
     // 约定由 RUNManager 提供 static 方法 + 实例指针，构造时注入；
     // 鉴权 / 路由 / 协程唤醒等都在 RUNManager 那侧统一接管。
     // 函数指针够用：零开销、无类型擦除；user 让 RUNManager 不必单例。
-    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>);
+    //
+    // result == nullptr 表示"本轮 Task 中止"——可能是用户取消、可能是设备
+    // 断联。disconnect 标志专门区分后者，让 DM 在断联场景下主动释放自己
+    // 持有的弱锁（防"协程未起 / 已退、但外部仍持锁"的边角）。
+    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>, bool disconnect);
 
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
@@ -94,8 +98,8 @@ public:
     // ════════════════════════════════════════════════════════════
 
     // "设备未连接" 检查已上移到 DeviceManager::tryLockXXX——拿锁时就拒绝；
-    // 拿到锁后才出现的断联通过 handleConnChanged 推 nullptr 上抛，DM 收到
-    // 后调 releaseLock 主动作废锁。所以本函数不再判 isOpen。
+    // 拿到锁后才出现的断联通过 handleConnChanged → finishRun(nullptr) 上抛，
+    // 协程收到 null 后自行 releaseLockXXX 收尾。本函数不再判 isOpen。
     [[nodiscard]] bool startRun(std::shared_ptr<const PlanT> plan)
     {
         if (!plan)
@@ -108,13 +112,34 @@ public:
         return true;
     }
 
-    void stopRun()
+    // [主] 本轮 Task 收尾——把"停状态机"和"上抛结果"合二为一。
+    //
+    // 合并理由：两件事本就同时发生。任何一次任务终止（正常完成 / 取消 /
+    // 断联），状态机都该停；同时也有"上抛什么"的决定（result 或 nullptr）。
+    // 让调用方一句 finishRun(x, d) 表达"本轮结束、把 x 报上去、是否断联"。
+    //
+    // 调用路径：
+    //   · worker accumulateFn 满包  → finishRun(result, false)   自然完成
+    //   · handleConnChanged(false) → finishRun(nullptr, true)   断联
+    //   · DM::releaseLockXXX        → finishRun(nullptr, false)  受控释放
+    //
+    // result == nullptr 时往硬件推一条 PlanT::buildStopCommand()——PTZ 是
+    // PelcoD Stop 帧，DAQ 暂为空。这是"软件状态机停 + 硬件状态停"两边一致。
+    // handle_.send 在断联状态下会失败，但是 silent，无副作用。
+    //
+    // 幂等：多次连续调用安全（timer.stop / store({}) / store(idleFn) 都幂等）。
+    // 半填 result_ 不主动清：下次 startRun 的 initFn 会覆盖；
+    // 若再无 startRun，~DeviceBase 的 unique_ptr 兜底释放。
+    void finishRun(std::unique_ptr<ResultT> result, bool disconnect)
     {
         resendTimer_.stop();
         cachedPlan_.store(std::shared_ptr<const PlanT>{});
         feedFn_.store(&idleFn, std::memory_order_release);
-        // 半填 result_ 不主动清：下次 startRun 的 initFn 会覆盖；
-        // 若再无 startRun，~DeviceBase 的 unique_ptr 兜底释放
+        if (!result)
+            handle_.send(PlanT::buildStopCommand());
+        if (resultCb_)
+            resultCb_(resultCbUser_, std::move(result), disconnect);
+        // resultCb_ 未注入时（启动初期 / 离线测试）result 在此处随作用域销毁
     }
 
 protected:
@@ -165,9 +190,9 @@ private:
     {
         if (self->result_->feed(raw))
         {
-            QMetaObject::invokeMethod(self, &DeviceBase::doFinishOnMain,
+            QMetaObject::invokeMethod(self, &DeviceBase::finishRun,
                                       Qt::QueuedConnection,
-                                      std::move(self->result_));
+                                      std::move(self->result_), false);
             self->feedFn_.store(&idleFn, std::memory_order_release);
         }
     }
@@ -185,7 +210,7 @@ private:
     virtual void onDataReceived(const QByteArray &) {}
 
     // [主] Handle::connectionChanged 信号槽。AutoConnection 自动 queued，
-    //      到这里时已经在主线程；可以安全 stopRun（resendTimer_ 同线程）。
+    //      到这里时已经在主线程；可以安全 finishRun（resendTimer_ 同线程）。
     //
     //      断开 = 上抛 nullptr：跟 result 通道复用，不再设独立的"取消"信号。
     //      上层（DM/Lock）若有协程在等，deliverResult(nullptr) 唤醒它；
@@ -193,23 +218,14 @@ private:
     //      没什么"上层应该立刻响应"的语义，状态栏由 Handle 自己写。
     void handleConnChanged(bool connected)
     {
-        stopRun();
-        if (!connected && resultCb_)
-            resultCb_(resultCbUser_, nullptr);
-    }
-
-    // [主] 停状态机 + 上抛给 RUNManager（注入的 static 回调）
-    //
-    // stopRun 内含 resendTimer_.stop() + cachedPlan_.store({}) + feedFn_.store(idleFn)。
-    // 这里有一个重复的 feedFn store（accumulateFn 在 worker 已写过 idle），
-    // 是几纳秒的 atomic 单指令，可忽略。换来的好处：唯一一处状态机停机入口
-    // 集中在 stopRun，避免散点维护。
-    void doFinishOnMain(std::unique_ptr<ResultT> result)
-    {
-        stopRun();
-        if (resultCb_)
-            resultCb_(resultCbUser_, std::move(result));
-        // resultCb_ 未注入时（如启动初期 / 离线测试）result 在此处随作用域销毁
+        // 断联：finishRun(nullptr, true) ——既停状态机、又通知 DM "是断联引发的"，
+        // 让 DM 主动释放自己持有的弱锁（防"协程未起 / 已退、但锁还浮着"）。
+        // 重连：不主动清——上一次断联已经走过 finishRun，状态机本就干净。
+        if (connected)
+        {
+            return;
+        }
+        finishRun(nullptr, true);
     }
 
     // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令

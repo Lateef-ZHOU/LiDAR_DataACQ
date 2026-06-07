@@ -4,23 +4,34 @@
 #include "PLTManager/DataProcessor.h"
 
 // ============================================================
-// RUNManager — 单/多轴采集流程编排（header-only）
+// RUNManager — 单/多轴采集 + 设备独立测试 的协程编排（header-only）
 //
 // 继承 DeviceManager：所有设备访问 / 鉴权 / Lock 分发 / result 单播
-// 都在那一层。这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 DataProcessor"。
+// 都在那一层。这里只写 "协程怎么编排 + 拿到 DAQ 字节后怎么投给 DataProcessor"。
 //
-// 上游：AppWindow 持有唯一实例
-// 下游：
-//   · DAQ 字节 → DataProcessor (queued invoke 到 worker thread)
-//   · 多轴扫完  → 协程帧里攒的 4 点交给 DataProcessor 算风廓线（待实现）
-//   · chart / 每帧存盘 由 DataProcessor 自己 emit 直达，RUNManager 不经手
+// 锁的占用模式：
+//   · 单轴 / 多轴 RUN  —— 同时占 PTZ + DAQ 锁
+//   · PTZ 设备测试     —— 仅占 PTZ 锁（角度模式 / 方向模式）
+//   · DAQ 设备测试     —— 仅占 DAQ 锁
+//   所有路径走同一套 tryLockXXX，因此 "测试运行中→单轴 Start" 自动拒绝。
 //
-// 协程范式（用 Lock + assignTask 自由函数）：
-//   auto lock = tryLockPTZ();                          // shared_ptr<Lock>
-//   if (!lock) co_return false;                        // 已被持有
-//   auto r = co_await assignTask(lock, plan);          // Awaiter co-own lock
-//   if (!r) co_return false;                           // startTask 失败 / 设备断开
-//   // lock 出作用域 → ~Lock 调 stop_(user_) → DM 的 weak_ptr 自动 expire
+// ============================================================
+// 协程"管杀管埋"范式
+// ============================================================
+//   开启协程 → tryLockXXX 拿锁 → 执行指令 → 等结果
+//     情况 1（正常完成）：拿到 result    → releaseLockXXX → 退出协程
+//     情况 2（外部中断）：拿到 nullptr  → releaseLockXXX → 退出协程
+//
+// 两条路径出口一致：唯一动作就是 releaseLockXXX。
+//
+// 设备的"停止指令"不在这一层做——releaseLockXXX 内部调 ptz_.finishRun(nullptr,
+// false) / daq_.finishRun(...)，由 finishRun 自己决定要不要往硬件写 Stop 帧
+// （通过 PlanT::buildStopCommand）。这样协程层只关心"我用完了，归还"，
+// 物理层细节（PTZ 停转字节、DAQ 弃缓存帧）都封在 finishRun 里。
+//
+// 锁的生命完全闭包在协程内：start 和 stop 不共享锁、锁绝不进 RUNManager 成员。
+// stopXXX 只负责"投递中断信号"——DM::cancelXXX → Awaiter 收到 nullptr——
+// 协程自行决定收尾。stopXXX 调完即返，不等待协程跑完。
 // ============================================================
 class RUNManager : public DeviceManager
 {
@@ -35,9 +46,7 @@ public:
 
     ~RUNManager() override = default;
 
-    // ── 单轴 demo 入口 ─────────────────────────────────────
-    // 非协程；启动协程并把 Task 存进 currentRun_（必须持有，否则 frame 销毁）。
-    // 已有运行计划在执行时拒绝再次启动。
+    // ╔══ 单轴 / 多轴 RUN ════════════════════════════════════╗
     bool startFixedAxis(double hAngle, double vAngle, int durationSec)
     {
         if (!currentRun_.isReady())
@@ -49,76 +58,219 @@ public:
         return true;
     }
 
-    // stop：旧 Task 析构 → 协程帧析构 → 局部 Lock unique→shared_ptr 析构 →
-    // ~Lock 调 dev.stopRun() 停设备状态机 → 一切清理。
-    //
-    // TODO（与 resume 层联动）：需要确认 QCoro::Task 在析构未完成的协程帧
-    // 时会跑完所有局部 dtors（标准 C++20 行为是会的，QCoro 应该没问题）。
-    // 否则需要回退到显式取消路径（再次走 deliverResult(nullptr)）。
+    // 停 RUN = 给两条锁同时投 null。协程自己负责发 PTZ Stop 帧 + 释放两把锁。
     void stopFixedAxis()
     {
-        currentRun_ = {};
+        cancelPTZ();
+        cancelDAQ();
     }
 
-    // ── 多轴模式：等单轴 demo 验证通过后再实现（AppWindow UI 已挂） ──
+    // 多轴模式：等单轴 demo 验证通过后再实现
     bool startManualFourAxis(double, double, double, double, double, int) { return false; }
     void stopManualFourAxis() { stopFixedAxis(); }
     bool startOffsetFourAxis(double, double, int) { return false; }
     void stopOffsetFourAxis() { stopFixedAxis(); }
 
+    // ╔══ DAQ 设备测试（仅占 DAQ 锁）═════════════════════════╗
+    // save = UI 的 daqTestSave 复选框值；processFrame 据此决定是否落盘。
+    bool startDAQTest(int durationSec, bool save)
+    {
+        if (!currentDAQTest_.isReady())
+        {
+            appStatus_.showMessage("DAQ 测试正在运行");
+            return false;
+        }
+        currentDAQTest_ = runDAQTestCoro(durationSec, save);
+        return true;
+    }
+    void stopDAQTest() { cancelDAQ(); }
+
+    // ╔══ PTZ 设备测试（仅占 PTZ 锁）═════════════════════════╗
+    // 角度模式：定位到 (h, v)；进行中按 Start 再次启动会被拒绝。
+    bool startPTZAngleTest(double hAngle, double vAngle)
+    {
+        if (!currentPTZTest_.isReady())
+        {
+            appStatus_.showMessage("PTZ 测试正在运行");
+            return false;
+        }
+        currentPTZTest_ = runPTZAngleTestCoro(hAngle, vAngle);
+        return true;
+    }
+
+    // 方向模式：进行中按 Start 同样拒绝（按 Stop 等收尾再启新方向）。
+    // 与角度模式同槽位（currentPTZTest_）。
+    bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    {
+        if (!currentPTZTest_.isReady())
+        {
+            appStatus_.showMessage("PTZ 测试正在运行");
+            return false;
+        }
+        currentPTZTest_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
+        return true;
+    }
+
+    // 统一 PTZ Stop：给 PTZ 投 null，协程自己发 Stop 帧 + 释放锁。
+    // 空闲时调用也安全：cancelPTZ no-op。
+    void stopPTZ() { cancelPTZ(); }
+
 private:
-    // ── 协程任务体 ─────────────────────────────────────────
-    // 走 Lock-based API：
-    //   ① tryLockPTZ → co_await assignTask(lock, PTZAngleTask)
-    //   ② tryLockDAQ → co_await assignTask(lock, DAQTask)
-    //   ③ DAQ 字节 → ResultBase::takeBytes → invokeMethod 投到 processor_ 线程
-    //   ④ 多轴时累 4 帧 → 末尾投给 processor_ 算风廓线（TODO）
+    // ╔══ 协程任务体 ══════════════════════════════════════════╗
+    //
+    // 两个公共要点：
+    //   ① shared_ptr<const TaskBase> 显式声基类型——避免 assignTask 模板
+    //      在 (DeviceLock<PTZTask>, PTZAngleTask) 这对参数上推不出 TaskT；
+    //   ② 唯一收尾就是 releaseLockXXX——正常 / 中断共用同一条出口。
+    //      "硬件停止指令"封装在设备层 finishRun 里，协程不关心字节细节。
+
+    // ── 单轴 RUN ────────────────────────────────────────────
+    // 中断 = 在 PTZ 阶段或 DAQ 阶段收到 null：直接进入收尾。
+    // releaseLockPTZ → ptz_.finishRun(nullptr, false) 内部 send Stop 帧。
     QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
     {
         auto ptzLock = tryLockPTZ();
         if (!ptzLock)
         {
-            appStatus_.showMessage("PTZ 已被占用");
+            appStatus_.showMessage("PTZ 已被占用或未连接");
             co_return false;
         }
         auto daqLock = tryLockDAQ();
         if (!daqLock)
         {
-            appStatus_.showMessage("DAQ 已被占用");
+            appStatus_.showMessage("DAQ 已被占用或未连接");
+            releaseLockPTZ(ptzLock);
             co_return false;
         }
 
+        bool ok = true;
+
         appStatus_.showMessage("PTZ 转到位中...");
-        auto ptzPlan = std::make_shared<const PTZAngleTask>(hAngle, vAngle);
+        std::shared_ptr<const PTZTask> ptzPlan =
+            std::make_shared<const PTZAngleTask>(hAngle, vAngle);
         auto ptzResult = co_await assignTask(ptzLock, ptzPlan);
         if (!ptzResult)
         {
             appStatus_.showMessage("PTZ 任务失败 / 取消");
-            co_return false;
+            ok = false;
         }
-
-        appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
-        auto daqPlan = std::make_shared<const DAQTask>(durationSec);
-        auto daqResult = co_await assignTask(daqLock, daqPlan);
-        if (!daqResult)
+        else
         {
-            appStatus_.showMessage("DAQ 任务失败 / 取消");
+            appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
+            std::shared_ptr<const DAQTask> daqPlan = std::make_shared<const DAQTask>(durationSec);
+            auto daqResult = co_await assignTask(daqLock, daqPlan);
+            if (!daqResult)
+            {
+                appStatus_.showMessage("DAQ 任务失败 / 取消");
+                ok = false;
+            }
+            else
+            {
+                dispatchFrame(std::move(daqResult), /*save=*/true);
+                appStatus_.showMessage("单轴完成");
+            }
+        }
+
+        releaseLockDAQ(daqLock);
+        releaseLockPTZ(ptzLock);
+        co_return ok;
+    }
+
+    // ── DAQ 设备测试 ────────────────────────────────────────
+    QCoro::Task<bool> runDAQTestCoro(int durationSec, bool save)
+    {
+        auto lock = tryLockDAQ();
+        if (!lock)
+        {
+            appStatus_.showMessage("DAQ 已被占用或未连接");
             co_return false;
         }
 
-        // DAQ 字节 → DataProcessor（queued 到它自己的 QThread）
-        auto frame = std::make_shared<const QByteArray>(
-            ResultBase::takeBytes(std::move(daqResult)));
-        QMetaObject::invokeMethod(&processor_,
-                                  &DataProcessor::processFrame,
-                                  Qt::QueuedConnection, frame);
+        appStatus_.showMessage(QString("DAQ 测试采集中 (%1 秒)%2...")
+                                   .arg(durationSec)
+                                   .arg(save ? "（落盘）" : "（不落盘）"));
+        std::shared_ptr<const DAQTask> plan = std::make_shared<const DAQTask>(durationSec);
+        auto result = co_await assignTask(lock, plan);
 
-        appStatus_.showMessage("单轴完成");
-        co_return true;
-        // ptzLock / daqLock 出作用域 → 自动 stopRun + 归还锁
+        const bool ok = static_cast<bool>(result);
+        if (ok)
+        {
+            dispatchFrame(std::move(result), save);
+            appStatus_.showMessage("DAQ 测试完成");
+        }
+        else
+        {
+            appStatus_.showMessage("DAQ 测试失败 / 取消");
+        }
+        releaseLockDAQ(lock);
+        co_return ok;
+    }
+
+    // ── PTZ 角度测试 ────────────────────────────────────────
+    QCoro::Task<bool> runPTZAngleTestCoro(double hAngle, double vAngle)
+    {
+        auto lock = tryLockPTZ();
+        if (!lock)
+        {
+            appStatus_.showMessage("PTZ 已被占用或未连接");
+            co_return false;
+        }
+
+        appStatus_.showMessage(QString("PTZ 测试转向 (%1°, %2°)...")
+                                   .arg(hAngle, 0, 'f', 2).arg(vAngle, 0, 'f', 2));
+        std::shared_ptr<const PTZTask> plan =
+            std::make_shared<const PTZAngleTask>(hAngle, vAngle);
+        auto result = co_await assignTask(lock, plan);
+
+        const bool ok = static_cast<bool>(result);
+        appStatus_.showMessage(ok ? "PTZ 角度测试到位" : "PTZ 角度测试失败 / 取消");
+        releaseLockPTZ(lock);
+        co_return ok;
+    }
+
+    // ── PTZ 方向测试 ────────────────────────────────────────
+    // 方向运动靠"硬限位"自然终止；中途松开按键 → cancelPTZ → null。
+    // 两条路径都走 releaseLockPTZ：物理停帧由 ptz_.finishRun() 内部发。
+    QCoro::Task<bool> runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    {
+        auto lock = tryLockPTZ();
+        if (!lock)
+        {
+            appStatus_.showMessage("PTZ 已被占用或未连接");
+            co_return false;
+        }
+
+        appStatus_.showMessage("PTZ 方向运动中...");
+        std::shared_ptr<const PTZTask> plan =
+            std::make_shared<const PTZDirecTask>(dir, hSpeed, vSpeed);
+        auto result = co_await assignTask(lock, plan);
+
+        const bool ok = static_cast<bool>(result);
+        appStatus_.showMessage(ok ? "PTZ 到限位停止" : "PTZ 方向运动停止");
+        releaseLockPTZ(lock);
+        co_return ok;
+    }
+
+    // ── 把 DAQ 字节移交 DataProcessor 线程 ──────────────────
+    // 用 lambda 形式的 invokeMethod：Qt6 支持，参数 (frame, save) 不用注册
+    // 元类型。frame 用 shared_ptr 包一份字节，跨线程零拷贝。
+    template <typename Result>
+    void dispatchFrame(std::unique_ptr<Result> result, bool save)
+    {
+        auto frame = std::make_shared<const QByteArray>(
+            ResultBase::takeBytes(std::move(result)));
+        QMetaObject::invokeMethod(&processor_,
+                                  [this, frame, save]
+                                  { processor_.processFrame(frame, save); },
+                                  Qt::QueuedConnection);
     }
 
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
-    QCoro::Task<bool> currentRun_;  // 必须持有，否则协程立即销毁
+
+    // 三个协程槽：RUN / DAQ Test / PTZ Test 各持一条。
+    // RUN 与设备测试通过 tryLockXXX 自然互斥；同类型测试之间也是。
+    QCoro::Task<bool> currentRun_;
+    QCoro::Task<bool> currentDAQTest_;
+    QCoro::Task<bool> currentPTZTest_;
 };

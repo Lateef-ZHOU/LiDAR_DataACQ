@@ -268,6 +268,14 @@ public:
     // 返回类型固定为 unique_ptr<PTZResult>，可以做成虚函数（不像
     // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
     [[nodiscard]] virtual std::unique_ptr<PTZResult> makeResult() const = 0;
+
+    // ── 硬件级 Stop 指令（任务中止时由 DeviceBase::finishRun 调用）──
+    // PTZ 用 PelcoD Stop 帧让云台真正停转；DAQ 暂无硬件层 abort 协议返
+    // 空列表（PcapHandle::send 接空 list 是 no-op）。
+    [[nodiscard]] static QList<QByteArray> buildStopCommand()
+    {
+        return {PelcoD::makeFrame(0x00, 0x00, 0x00, 0x01)};
+    }
 };
 
 // ── 按角度定位 ─────────────────────────────────────────
@@ -365,4 +373,9 @@ public:
     {
         return std::make_unique<DAQResult>();
     }
+
+    // ── 硬件级 Stop 指令（任务中止时由 DeviceBase::finishRun 调用）──
+    // TODO: 数采硬件目前没有 abort 字节协议，先返空。等硬件支持后填充——
+    // 它能解决"上一次未完成的采集尾巴混进下次采集"的重入问题。
+    [[nodiscard]] static QList<QByteArray> buildStopCommand() { return {}; }
 };
