@@ -224,26 +224,64 @@ private:
 Q_DECLARE_METATYPE(DAQResult *)
 
 // ============================================================
-// TaskBase — Task 公共契约（"文档式"基类）
+// TaskBase<ResultT> — Task 公共契约 + 闪现锚点容器
 //
 // 架构上 PTZTask / DAQTask 永远经 DeviceBase<Handle, Task> 模板持有，
-// 不存在 unique_ptr<TaskBase> 这种 runtime 多态用法。本基类纯粹是
-// 给后续开发者看的接口清单：新增 Task 类型时照着继承就知道至少要
-// 实现哪些方法、暴露哪些 typedef。
+// 不存在 unique_ptr<TaskBase> 这种 runtime 多态用法。本基类的两个职责：
 //
-// 派生类还须自带（签名因 ResultType 而异，无法在此声明虚函数）：
-//   · using ResultType  = <派生自 ResultBase>
-//   · std::unique_ptr<ResultType> makeResult() const
-// 这两项由 DeviceBase 的模板代码 duck-type 调用；签名错了会在
-// DeviceBase 实例化点报错。
+//   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类
+//      照着实现就行。makeResult 因 ResultType 各异无法虚化，由
+//      PlanT 家族基类（PTZTask / DAQTask）声明虚函数。
+//
+//   ② 闪现锚点容器：cb_ / user_ 私有，register/unregister/deliverTo 一组
+//      公开方法。提交前由 Awaiter 调 registerDestination 烤入，完成时
+//      DeviceBase::finishRun 调 deliverTo，Awaiter 析构调 unregisterDestination。
+//
+//      register: 已注册即拒绝（防覆盖 / 防劫持）。
+//      unregister: 不是注册时的 user 即拒绝（防错误注销）。
+//
+// 模板参数 ResultT 是为了让 cb_ 的签名类型化；运行时无开销，编译期 PTZ/DAQ
+// 两条线类型完全隔离。
+//
+// 线程纪律：cb_ / user_ 仅主线程读写（Awaiter 注册 / 注销、finishRun 投递
+// 都在主线程）。worker 线程只通过 makeResult() / buildCommand() 读 Task
+// 描述字段，不触 cb_ / user_，无需 atomic。
 // ============================================================
+template <typename ResultT>
 class TaskBase
 {
 public:
+    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>);
+
     virtual ~TaskBase() = default;
 
     [[nodiscard]] virtual QList<QByteArray> buildCommand() const = 0;
     [[nodiscard]] virtual int expectedDurationMs() const = 0;
+
+    // ── 闪现锚点 ──────────────────────────────────────────
+    void registerDestination(void *u, ResultCb c) noexcept
+    {
+        if (user_)
+            return;
+        user_ = u;
+        cb_ = c;
+    }
+    void unregisterDestination(void *who) noexcept
+    {
+        if (user_ != who)
+            return;
+        user_ = nullptr;
+        cb_ = nullptr;
+    }
+    void deliverTo(std::unique_ptr<ResultT> r) const noexcept
+    {
+        if (cb_)
+            cb_(user_, std::move(r));
+    }
+
+private:
+    void *user_ = nullptr;
+    ResultCb cb_ = nullptr;
 };
 
 // ============================================================
@@ -257,7 +295,7 @@ public:
 // 指令层（命令字 0x4b/0x4d/Direction 等）放派生类自带的 builder；
 // framing 层（makeFrame / Longitude2Code）在 PelcoD。
 // ============================================================
-class PTZTask : public TaskBase
+class PTZTask : public TaskBase<PTZResult>
 {
 public:
     using ResultType = PTZResult;
@@ -351,7 +389,7 @@ private:
 // ============================================================
 // DAQTask — 数采任务模板
 // ============================================================
-class DAQTask : public TaskBase
+class DAQTask : public TaskBase<DAQResult>
 {
 public:
     using ResultType = DAQResult;
@@ -379,3 +417,17 @@ public:
     // 它能解决"上一次未完成的采集尾巴混进下次采集"的重入问题。
     [[nodiscard]] static QList<QByteArray> buildStopCommand() { return {}; }
 };
+
+// ============================================================
+// 设计后记：Task = "做什么 + 做完了找谁"（红警超时空采矿车模型）
+//
+// TaskBase<ResultT> 把"闪现锚点"统一封在基类里 —— PTZTask / DAQTask 只
+// 描述任务参数，cb / user 容器和 register/unregister/deliverTo 接口由
+// 基类共享。提交前 Awaiter 调 task->registerDestination 烤入 cb；
+// 完成时 DeviceBase::finishRun 调 task->deliverTo 把 result 闪给发起方，
+// 不绕 RUNManager 做路由分发。
+//
+// 这样 Lock 退化为纯设备排他令牌（连 submit/stop 回调都没了），不再
+// 承担"结果路由表"的角色。bare 路径下没有 Lock 也无所谓——只要 cb 填了，
+// 结果自然回到发起方手上。
+// ============================================================

@@ -8,34 +8,41 @@
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// DeviceManager — PTZ / DAQ 设备所有权 + 鉴权 + 结果单播
+// DeviceManager — PTZ / DAQ 设备所有权 + 鉴权 + 任务下发
 // ============================================================
 
 // ============================================================
-// 安全设计哲学（这版的取舍）
+// 设计模型：红警超时空采矿车（Task-bound delivery）
 //
-// Lock 的接口设计在 "私有化封堵" 和 "公开接口 + 自检" 之间选了后者：
+// Task 不再只是"做什么"——它还自带"做完了回到哪"的闪现锚点（cb + user）。
+// 提交前由发起方（TaskAwaiter / 裸调方）调 task->registerDestination 烤入
+// 路由信息；result 完成时 DeviceBase::finishRun 直接调 task->deliverTo 闪
+// 回发起方，不经任何中间节点。
 //
-//   · 回调函数指针（submit_/stop_/deliver_）和 user 私有
-//   · 转发方法（startTask/deliverResult）和 register/unregister 公开
-//   · 公开方法自身带门槛：
-//       registerToXxx       : 已注册即拒绝（防覆盖 / 防劫持）
-//       unregisterToXxx     : 不是注册时的 user 即拒绝（防错误注销）
-//       startTask/deliverResult : 回调为空即返回 false / no-op（安全静默）
+// 角色分工：
+//   · Task         — 任务描述 + 自带路由（闪现锚点，TaskBase<ResultT> 托管）
+//   · DeviceLock   — 纯设备排他令牌（空实体，object identity 即权限）
+//   · TaskAwaiter  — 协程协作器：构造时注册锚点、析构时注销
+//   · DeviceBase   — 状态机持有者；finishRun 直接调 task.cb 投递
+//   · DeviceManager— 锁分发 + 任务下发（submitTask 成员）+ 断联监听
 //
-// 这种设计跟 RAII 的传统精神更契合——shared_ptr<Lock> 拿到的人可以
-// "调" Lock 的方法，但调起来的实际效果由 Lock 自己控制（永远调注册的
-// 那一份回调，且无法被替换）。这比 "私有化堵死所有调用" 更符合 C++
-// 习惯，也给 DM 提供 ReleaseLock 显式归还接口提供了对称基础。
+// 鉴权双轨：
+//   · 外部（submit）= 身份匹配 OR (DM 空闲 + 设备已连)
+//       裸路径接入：传 Lock* = nullptr，要求 DM 空闲且设备已连——跟 tryLock
+//       入口的 isOpen 检查对齐。
+//   · 内部（release / cancel）= 严格身份核对
+//       不查 isOpen，避免"断联→需 release→需 isOpen→失败→锁不放"的死锁。
 //
-// 不防范的两个场景：
-//   ① "回调劫持"：register 第二次时被拒，所以劫持不了
-//   ② "资源饿死（偷偷持锁）"：暂不管。私下持着 shared_ptr 也只能
-//      调到已经注册的合法回调，不会有 API 泄露
+// 两条上抛通道：
+//   · 任务结果 → 走 Task 自带 cb（点对点直达发起方）
+//   · 设备断联 → 走 Qt signal handle().connectionChanged（DM 自己 connect）
+//
+// 断联策略：懒发现。设备 X 断联时 DM 只清自己 X-weak 锁，不主动 cancel
+// 同 coro 的其它锁。协程下次 touch X 时（submitTask / release）自然发现。
 // ============================================================
 
 // ============================================================
-// 回调生命周期规则
+// Lock 生命周期规则
 //
 //   ◆ 上层独占下层寿命（by-value 成员、unique_ptr）
 //       例：DeviceBase 持 HandleBase / DeviceManager 持 PcapDevice
@@ -43,150 +50,80 @@
 //       原理：下层必早于上层析构，回调 user 指针永不悬挂
 //
 //   ◆ shared_ptr 漂浮，没有独占者
-//       例：DeviceLock —— 通过 shared_ptr 传出，三方共持
-//       做法：所有上层把自己当 shared_ptr 的"过客"——
-//             中途 register / 析构 unregister
-//       原理：register/unregister 配对 + 反向 co-own
+//       例：DeviceLock —— 通过 shared_ptr 传出，coro + DM 共持
+//       做法：DM 仅持 weak_ptr，identity check 由 isCurrentLock 做
+//       原理：weak 不延寿，Lock 寿命跟着 coro 的局部 shared_ptr 走
 // ============================================================
 
 // ============================================================
 // 文件结构：
-//   ① DeviceLock<TaskT>      — 公开 register/unregister + 转发方法；
-//                              数据成员（回调指针、user）全部私有
-//   ② TaskAwaiter<TaskT>     — co-own Lock；ctor 注册、dtor 注销
-//   ③ assignTask 自由函数    — (shared_ptr<Lock>, task) → TaskAwaiter
-//   ④ PTZLock / DAQLock      — typedef
-//   ⑤ DeviceManager          — tryLock + releaseLock 成对接口
+//   ① DeviceManager 前置声明  — 让 TaskAwaiter 能持 DM* 字段
+//   ② DeviceLock<TaskT>       — 空实体令牌，object identity 即权限
+//   ③ PTZLock / DAQLock       — typedef
+//   ④ TaskAwaiter<TaskT>      — class，权限收紧；ctor 注册锚点；
+//                                await_suspend 经 dm->submitTask 下发
+//   ⑤ assignTask 自由函数      — (DM*, Lock, Task) → TaskAwaiter
+//   ⑥ DeviceManager           — tryLock / releaseLock / cancel / submitTask
 // ============================================================
 
+class DeviceManager;
+
 // ============================================================
-// ① DeviceLock<TaskT> — 公开转发接口 + 私有回调存储
+// ② DeviceLock<TaskT> — 纯设备排他令牌（空实体）
+//
+// Lock 没有任何内部状态——它的"权限"完全由 object identity 表达：
+//   · DM 的 weak_ptr<Lock> 指向哪一把，哪一把就是"当前授权方"
+//   · 所有 submit / release / cancel 走 DM 成员函数，传 Lock* 让 DM 比对
+// 不再持有 manager-side 回调（也就没有 register/unregister 一整套）。
 // ============================================================
 template <typename TaskT>
 class DeviceLock
 {
 public:
-    using ResultT = typename TaskT::ResultType;
-    // 三个回调都带 origin（= 触发方 self-pointer）：接收方用它做身份核对，
-    // 防 "stale Lock 串到当前 DM/Awaiter"。user 是 "我知道你是谁"，
-    // origin 是 "我告诉你我是谁"——对称信息，互为防错。
-    //
-    // 注意 origin 是 DeviceLock*（不是 void*）：Lock 自己生成 origin，
-    // 类型完全自知，没必要擦除；保留类型给接收方一份编译期保障。
-    using SubmitFn = bool (*)(void *user, DeviceLock *origin, std::shared_ptr<const TaskT>);
-    using StopFn = void (*)(void *user, DeviceLock *origin);
-    using DeliverFn = void (*)(void *user, DeviceLock *origin, std::unique_ptr<ResultT>);
-
     DeviceLock() = default;
-
-    // 仅当 Manager 端回调还在注册中才调 stop（否则 Manager 已 unregister，
-    // 不该再触碰它的 user 指针）。
-    ~DeviceLock()
-    {
-        //Lock主动发送指令可能越职，暂时不在这里停设备，除非后续遇到结构性问题需要在析构时强制停设备。
-        // if (!stop_)
-        // {
-        //     return;
-        // }
-        // stop_(managerUser_, this);
-    }
+    ~DeviceLock() = default;
 
     DeviceLock(const DeviceLock &) = delete;
     DeviceLock(DeviceLock &&) = delete;
     DeviceLock &operator=(const DeviceLock &) = delete;
     DeviceLock &operator=(DeviceLock &&) = delete;
-
-    // ── Manager 端注册 ────────────────────────────────────
-    // 已注册时拒绝覆盖（防劫持）；user 不匹配时拒绝注销（防误操作）。
-    void registerToManager(void *user, SubmitFn submit, StopFn stop) noexcept
-    {
-        if (managerUser_)
-            return;
-        managerUser_ = user;
-        submit_ = submit;
-        stop_ = stop;
-    }
-    void unregisterToManager(void *who) noexcept
-    {
-        if (managerUser_ != who)
-            return;
-        managerUser_ = nullptr;
-        submit_ = nullptr;
-        stop_ = nullptr;
-    }
-
-    // ── Awaiter 端注册 ────────────────────────────────────
-    void registerToAwaiter(void *deliverUser, DeliverFn deliver) noexcept
-    {
-        if (deliverUser_)
-            return;
-        deliverUser_ = deliverUser;
-        deliver_ = deliver;
-    }
-    void unregisterToAwaiter(void *who) noexcept
-    {
-        if (deliverUser_ != who)
-            return;
-        deliverUser_ = nullptr;
-        deliver_ = nullptr;
-    }
-
-    // ── 转发：触发已注册的 submit ──
-    // Manager 未注册 / 已注销 → 静默失败返回 false，由调用方处理
-    bool startTask(std::shared_ptr<const TaskT> task) noexcept
-    {
-        if (!submit_)
-            return false;
-        return submit_(managerUser_, this, std::move(task));
-    }
-
-    // ── 转发：触发已注册的 deliver ──
-    // 纯只读转发：deliver_ / deliverUser_ 的写权归 register/unregisterToAwaiter。
-    // fn 同步链路里：resume → 协程跑到 await_resume → co_await 表达式结束 →
-    // 旧 Awaiter 析构 → unregisterToAwaiter 自动把槽清掉。所以这里不再越职清空。
-    // "fire-once" 由 Awaiter 的 RAII 保证；未注册则静默丢弃。
-    void deliverResult(std::unique_ptr<ResultT> r)
-    {
-        if (!deliver_)
-            return;
-        deliver_(deliverUser_, this, std::move(r));
-    }
-
-private:
-    // 回调函数指针 + user 全部私有；外部只能经公开方法间接读写
-    void *managerUser_ = nullptr;
-    SubmitFn submit_ = nullptr;
-    StopFn stop_ = nullptr;
-
-    void *deliverUser_ = nullptr;
-    DeliverFn deliver_ = nullptr;
 };
 
+// ③ 两条线的具体类型别名
+using PTZLock = DeviceLock<PTZTask>;
+using DAQLock = DeviceLock<DAQTask>;
+
 // ============================================================
-// ② TaskAwaiter<TaskT> — 自治的协程等待器
+// ④ TaskAwaiter<TaskT> — 协程等待器（class，私有数据，仅 ctor 入口外可见）
 //
-// 持 shared_ptr<Lock> 反向 co-own Lock —— 保证 ctor 到 dtor 这段寿命
-// 里 Lock 必活，register / unregister 配对必跑得通。
+// 持三件套：
+//   · dm_   —— 非拥有引用，用来调 submitTask 下发任务（运行时晚绑定）
+//   · lock_ —— 鉴权身份；析构时随作用域死亡，DM 的 weak 自动 expire
+//   · task_ —— 自带闪现锚点，cb / user 在 ctor 注册、dtor 注销
+//
+// 公开接口仅 ctor、~dtor、await_ready / await_suspend / await_resume——
+// 协程机制需要这五个；其它（dm_/lock_/task_ 字段、deliverResult、s_deliver）
+// 全部私有，外部不可触碰。
 // ============================================================
 template <typename TaskT>
-struct TaskAwaiter
+class TaskAwaiter
 {
+public:
     using ResultT = typename TaskT::ResultType;
 
-    std::shared_ptr<DeviceLock<TaskT>> lock;
-    std::shared_ptr<const TaskT> task;
-    std::unique_ptr<ResultT> result_;
-    std::coroutine_handle<> h_;
-
-    TaskAwaiter(std::shared_ptr<DeviceLock<TaskT>> l, std::shared_ptr<const TaskT> t)
-        : lock(std::move(l)), task(std::move(t))
+    TaskAwaiter(DeviceManager &dm,
+                std::shared_ptr<DeviceLock<TaskT>> lock,
+                std::shared_ptr<TaskT> task)
+        : dm_(dm), lock_(std::move(lock)), task_(std::move(task))
     {
-        lock->registerToAwaiter(this, &s_deliver);
+        task_->registerDestination(this, &s_deliver);
     }
 
     ~TaskAwaiter()
     {
-        lock->unregisterToAwaiter(this);
+        // 注销锚点：万一在协程退出后还有迟到的 result 闪过来，
+        // task 内部 cb_ 已置 null，deliverTo 自然静默丢弃。
+        task_->unregisterDestination(this);
     }
 
     TaskAwaiter(const TaskAwaiter &) = delete;
@@ -202,7 +139,7 @@ struct TaskAwaiter
         result_ = nullptr;
         // submit 成功 → 真挂起；失败 → 不挂起，立即落到 await_resume。
         // 两条路径都汇入 await_resume，h_ 的清零交给那里统一处理。
-        return lock->startTask(std::move(task));
+        return dm_.submitTask(task_, lock_.get());
     }
 
     std::unique_ptr<ResultT> await_resume() noexcept
@@ -213,6 +150,7 @@ struct TaskAwaiter
         return std::move(result_);
     }
 
+private:
     void deliverResult(std::unique_ptr<ResultT> r) noexcept
     {
         if (!h_)
@@ -223,34 +161,40 @@ struct TaskAwaiter
         // resume() 内部已经把 handle 读走，期间 h_ 被清不影响这次跳转。
     }
 
-    static void s_deliver(void *user, DeviceLock<TaskT> *origin,
-                          std::unique_ptr<ResultT> r) noexcept
+    // Task.cb 触发点。signature 跟 TaskBase<ResultT>::ResultCb 对齐。
+    // static 成员函数对私有 deliverResult 有访问权。
+    static void s_deliver(void *user, std::unique_ptr<ResultT> r) noexcept
     {
-        auto *self = static_cast<TaskAwaiter *>(user);
-        // origin 必须是 self 当前 co-own 的那把 Lock。结构上本就不该有别的
-        // Lock 拿到 self 的指针，这里是 belt-and-suspenders。
-        if (origin != self->lock.get())
-            return;
-        self->deliverResult(std::move(r));
+        static_cast<TaskAwaiter *>(user)->deliverResult(std::move(r));
     }
+
+    // ── 数据成员全部私有 ─────────────────────────────────
+    // dm_ 是引用——DM 是 RUNManager 基类、Awaiter 由 RUNManager 协程帧
+    // 持有，DM 寿命必然覆盖 Awaiter，悬空不可能发生。引用比指针表达更
+    // 直接，省一层 nullptr 心智。
+    DeviceManager &dm_;
+    const std::shared_ptr<DeviceLock<TaskT>> lock_;
+    const std::shared_ptr<TaskT> task_;
+    std::unique_ptr<ResultT> result_;
+    std::coroutine_handle<> h_;
 };
 
 // ============================================================
-// ③ assignTask — 自由函数，构造一次 awaiter
+// ⑤ assignTask — 自由函数，把 (DM, Lock, Task) 拼成一次 Awaiter
+//
+// 上下级约束：DM 在 Awaiter 下层，DM 不该认识 Awaiter——所以把构造责任
+// 放在 DM 之外的自由函数里。调用方传 dm 指针进来，由这里"上层组装"。
 // ============================================================
 template <typename TaskT>
-[[nodiscard]] TaskAwaiter<TaskT> assignTask(std::shared_ptr<DeviceLock<TaskT>> lock,
-                                            std::shared_ptr<const TaskT> task)
+[[nodiscard]] TaskAwaiter<TaskT> assignTask(DeviceManager &dm,
+                                            std::shared_ptr<DeviceLock<TaskT>> lock,
+                                            std::shared_ptr<TaskT> task)
 {
-    return TaskAwaiter<TaskT>(std::move(lock), std::move(task));
+    return TaskAwaiter<TaskT>(dm, std::move(lock), std::move(task));
 }
 
-// ④ 两条线的具体类型别名
-using PTZLock = DeviceLock<PTZTask>;
-using DAQLock = DeviceLock<DAQTask>;
-
 // ============================================================
-// ⑤ DeviceManager 主体 —— tryLock / releaseLock 成对接口
+// ⑥ DeviceManager 主体
 // ============================================================
 class DeviceManager : public QObject
 {
@@ -258,17 +202,34 @@ class DeviceManager : public QObject
 public:
     explicit DeviceManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
-          daq_(statusBar, this, &DeviceManager::onDAQResult, this),
-          ptz_(statusBar, this, &DeviceManager::onPTZResult, this)
+          daq_(statusBar, this),
+          ptz_(statusBar, this)
     {
-        // 不监听 Device::connectionChanged——断开走 resultCb_ 上抛 nullptr，
-        // onXXXResult 一处吃下所有上抛事件。
+        // 设备断联走 Qt signal——result 走 task.cb 直达发起方，不经 DM。
+        // 直接订阅 Handle 已有的 connectionChanged 信号，多播能力天然支持
+        // "DeviceBase + DM" 两个 slot 并存。AutoConnection 跨线程自动 queued，
+        // 主线程上两个 slot 按 connect 顺序串行：DeviceBase 先走 finishRun
+        // 停状态机 + 闪 null 给 task.cb；DM 后跑 lambda 清自己的弱锁。
+        connect(&ptz_.handle(), &SerialHandle::connectionChanged,
+                this, [this](bool connected) {
+                    if (connected)
+                        return;
+                    if (auto p = ptzLock_.lock())
+                        releaseLockPTZ(p);
+                });
+        connect(&daq_.handle(), &PcapHandle::connectionChanged,
+                this, [this](bool connected) {
+                    if (connected)
+                        return;
+                    if (auto p = daqLock_.lock())
+                        releaseLockDAQ(p);
+                });
     }
 
-    // 析构时对仍存活的 Lock 走 releaseLock 清理：断开 "DM 死后被 Lock
-    // 残留回调误触" 的悬挂链路。正常架构下两个 weak 此时已 expired
-    // （协程帧死在 base class 析构前），releaseLock 是 no-op；但若有
-    // 调用方把 shared_ptr 偷出 RUNManager 寿命之外，这就是救命符。
+    // 析构时对仍存活的 Lock 走 releaseLock 清理：断开"DM 死后被外部
+    // 残留 shared_ptr 误调 submitTask"的悬挂链路。正常架构下两个 weak
+    // 此时已 expired（协程帧死在 base class 析构前），releaseLock 是 no-op；
+    // 但若有调用方把 shared_ptr 偷出 RUNManager 寿命之外，这就是救命符。
     ~DeviceManager() override
     {
         if (auto p = ptzLock_.lock())
@@ -278,8 +239,7 @@ public:
     }
 
     // ── 拿锁（RAII shared_ptr）────────────────────────────
-    // 拒绝条件：① 已被持有  ② 设备未连接（取代 DeviceBase::startRun 里
-    // 那条 isOpen 检查；连接状态由 tryLock 守在最前面统一裁决）。
+    // 拒绝条件：① 已被持有  ② 设备未连接
     [[nodiscard]] std::shared_ptr<PTZLock> tryLockPTZ()
     {
         if (!ptzLock_.expired())
@@ -287,7 +247,6 @@ public:
         if (!ptz_.handle().isOpen())
             return nullptr;
         auto lock = std::make_shared<PTZLock>();
-        lock->registerToManager(this, &ptzSubmit, &ptzStop);
         ptzLock_ = lock;
         return lock;
     }
@@ -298,134 +257,101 @@ public:
         if (!daq_.handle().isOpen())
             return nullptr;
         auto lock = std::make_shared<DAQLock>();
-        lock->registerToManager(this, &daqSubmit, &daqStop);
         daqLock_ = lock;
         return lock;
     }
 
-    // ── 显式归还锁 ────────────────────────────────────────
-    // 调用方主动调。流程跟 ~DeviceLock 自然析构对齐：停设备 → 注销 manager
-    // 回调 → 清 weak_ptr 槽位。
-    //
-    // 不匹配时静默 no-op——防止某段 stale 代码持着过期 Lock 误调，
-    // 把 DM 当前 Lock 给"释放"了。
-    //
-    // 调用后剩余的 shared_ptr 副本（如果有）持的 Lock 没了 manager 回调，
-    // startTask 走 nullptr 返回 false；deliver 还在，正在等的 Awaiter
-    // 不会被强行打断（要打断的话调用方自己 cancel 协程）。Lock 真死时
-    // ~DeviceLock 看到 stop_=nullptr 跳过 stop，但设备已在这里停过了。
-    // 顺序很重要：先 reset weak、再 unregister、最后才 finishRun。
-    // 原因：finishRun 内部会 resultCb_(nullptr)，触发 onPTZResult 再进来——
-    // 此时 ptzLock_ 已 reset，onPTZResult 的 `lock()` 返回 null，循环在最外
-    // 层就断掉，不会反向打扰 Lock / Awaiter。
+    // ── 显式归还锁（内部验证：严格身份核对）────────────────
+    // 不查 isOpen——断联场景下也要能清理。
     void releaseLockPTZ(const std::shared_ptr<PTZLock> &lock) noexcept
     {
-        if (ptzLock_.lock() != lock)
+        if (!isCurrentLock(lock.get()))
             return;
         ptzLock_.reset();
-        lock->unregisterToManager(this);
-        ptz_.finishRun(nullptr, false);
+        ptz_.finishRun(nullptr);
     }
     void releaseLockDAQ(const std::shared_ptr<DAQLock> &lock) noexcept
     {
-        if (daqLock_.lock() != lock)
+        if (!isCurrentLock(lock.get()))
             return;
         daqLock_.reset();
-        lock->unregisterToManager(this);
-        daq_.finishRun(nullptr, false);
+        daq_.finishRun(nullptr);
     }
 
-    // ── 外部强制取消正在等待的协程 ─────────────────────────
-    // 纯信号——只给当前 Awaiter 投 nullptr，绝不替协程清理。
-    //   协程拿到 null 后自己跑收尾分支：发 Stop 帧（若需）→ releaseLockXXX
-    //   → co_return。锁的"管杀管埋"完全在协程里完成。
-    //
-    // 这种设计让锁始终是协程的"局部资源"——绝不需要变成 RUNManager 成员，
-    // 也不存在锁的职责在两个函数间接力的混乱时序。
-    void cancelPTZ() noexcept
+    // ── 取消正在等待的协程（内部验证：严格身份核对）────────
+    // 跟 release 同档：调用方必须能提供当前认可的 Lock 才能取消。
+    // 不查 isOpen——断联触发的清理路径同样要能 cancel。
+    void cancelPTZ(PTZLock *lock) noexcept
     {
-        if (auto p = ptzLock_.lock())
-            p->deliverResult(nullptr);
+        if (!isCurrentLock(lock))
+            return;
+        ptz_.finishRun(nullptr);
     }
-    void cancelDAQ() noexcept
+    void cancelDAQ(DAQLock *lock) noexcept
     {
-        if (auto p = daqLock_.lock())
-            p->deliverResult(nullptr);
+        if (!isCurrentLock(lock))
+            return;
+        daq_.finishRun(nullptr);
+    }
+
+    // ── 任务下发（外部验证：身份匹配 OR 空闲+连接）──────────
+    [[nodiscard]] bool submitTask(std::shared_ptr<PTZTask> task, PTZLock *lock)
+    {
+        if (!canSubmitPTZ(lock))
+            return false;
+        return ptz_.startRun(std::move(task));
+    }
+    [[nodiscard]] bool submitTask(std::shared_ptr<DAQTask> task, DAQLock *lock)
+    {
+        if (!canSubmitDAQ(lock))
+            return false;
+        return daq_.startRun(std::move(task));
     }
 
     // ── Device 访问（const ref 即够）────────────────────
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
 
-    // ── Device 上抛回调（结果 / 断开 / 失败 / finishRun 反射统一通道）──
-    // 默认只转发——所有权回收的责任在协程里 (releaseLockXXX)，DM 不抢。
-    //
-    // disconnect == true 是唯一例外：设备断联时，有可能"协程未起 / 已退
-    // 但 Lock 还被外部持有"，这种边角下没人来收尾。DM 主动 releaseLockXXX
-    // 把自己的弱锁清掉、把状态机停干净；如果协程还在等，就在转发 nullptr
-    // 时一并唤醒它走自己的清理路径——双重 release 在内部 `weak.lock() != lock`
-    // 处幂等短路，无副作用。
-    //
-    // releaseLockXXX 已先 reset weak，所以它内部触发的 finishRun(nullptr,false)
-    // 反射回来这里时，`lock()` 直接返回 null，循环短路。
-    static void onPTZResult(void *user, std::unique_ptr<PTZResult> result, bool disconnect)
+protected:
+    // ── 子类（RUNManager）可见的"当前锁"访问器 ────────────
+    // 子类需要持锁去调 cancelXXX；这里给只读访问，防止子类乱改 weak。
+    [[nodiscard]] std::shared_ptr<PTZLock> currentPTZLock() const noexcept
     {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (!self)
-            return;
-        auto p = self->ptzLock_.lock();
-        if (!p)
-            return;
-        p->deliverResult(std::move(result));
-        if (disconnect)
-            self->releaseLockPTZ(p);
+        return ptzLock_.lock();
     }
-    static void onDAQResult(void *user, std::unique_ptr<DAQResult> result, bool disconnect)
+    [[nodiscard]] std::shared_ptr<DAQLock> currentDAQLock() const noexcept
     {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (!self)
-            return;
-        auto p = self->daqLock_.lock();
-        if (!p)
-            return;
-        p->deliverResult(std::move(result));
-        if (disconnect)
-            self->releaseLockDAQ(p);
-    }
-
-    // ── Lock 设备操作助手（中途注入给 Lock）────────────
-    // origin 必须等于 DM 当前所持的那把 Lock；不匹配（stale Lock / release
-    // 流程进行中 weak_ptr 已 reset）→ 静默拒绝，不触碰设备状态机。
-    static bool ptzSubmit(void *user, PTZLock *origin, std::shared_ptr<const PTZTask> task)
-    {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (self->ptzLock_.lock().get() != origin)
-            return false;
-        return self->ptz_.startRun(std::move(task));
-    }
-    static void ptzStop(void *user, PTZLock *origin)
-    {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (self->ptzLock_.lock().get() != origin)
-            return;
-        self->ptz_.finishRun(nullptr, false);
-    }
-    static bool daqSubmit(void *user, DAQLock *origin, std::shared_ptr<const DAQTask> task)
-    {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (self->daqLock_.lock().get() != origin)
-            return false;
-        return self->daq_.startRun(std::move(task));
-    }
-    static void daqStop(void *user, DAQLock *origin)
-    {
-        auto *self = static_cast<DeviceManager *>(user);
-        if (self->daqLock_.lock().get() != origin)
-            return;
-        self->daq_.finishRun(nullptr, false);
+        return daqLock_.lock();
     }
 
 private:
+    // ── 身份鉴权（严格版，内部用）─────────────────────────
+    // weak.lock().get() == p 一句话覆盖三种情况：
+    //   · 同时 null（DM 空闲 + 调用方传 nullptr）→ 通过
+    //   · 同时非 null 且相等                     → 通过
+    //   · 任何不符                               → 拒绝
+    [[nodiscard]] bool isCurrentLock(const PTZLock *p) const noexcept
+    {
+        return ptzLock_.lock().get() == p;
+    }
+    [[nodiscard]] bool isCurrentLock(const DAQLock *p) const noexcept
+    {
+        return daqLock_.lock().get() == p;
+    }
+
+    // ── submit 准入（外部用：身份匹配 OR DM 空闲 + 设备已连）──
+    // 后半句的 isOpen 跟 tryLockXXX 的入口检查对齐：裸路径只在设备能
+    // 接收指令时放行。"已持锁"路径不再查 isOpen（断联会让 startRun 这一
+    // 层兜底返 false，task.cb 会拿到 nullptr）。
+    [[nodiscard]] bool canSubmitPTZ(const PTZLock *p) const noexcept
+    {
+        return isCurrentLock(p) || (ptzLock_.expired() && ptz_.handle().isOpen());
+    }
+    [[nodiscard]] bool canSubmitDAQ(const DAQLock *p) const noexcept
+    {
+        return isCurrentLock(p) || (daqLock_.expired() && daq_.handle().isOpen());
+    }
+
     PcapDevice daq_;
     SerialDevice ptz_;
 

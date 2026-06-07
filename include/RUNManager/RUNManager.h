@@ -6,8 +6,8 @@
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排（header-only）
 //
-// 继承 DeviceManager：所有设备访问 / 鉴权 / Lock 分发 / result 单播
-// 都在那一层。这里只写 "协程怎么编排 + 拿到 DAQ 字节后怎么投给 DataProcessor"。
+// 继承 DeviceManager：所有设备访问 / 鉴权 / Lock 分发都在那一层。
+// 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 DataProcessor"。
 //
 // 锁的占用模式：
 //   · 单轴 / 多轴 RUN  —— 同时占 PTZ + DAQ 锁
@@ -19,19 +19,15 @@
 // 协程"管杀管埋"范式
 // ============================================================
 //   开启协程 → tryLockXXX 拿锁 → 执行指令 → 等结果
-//     情况 1（正常完成）：拿到 result    → releaseLockXXX → 退出协程
-//     情况 2（外部中断）：拿到 nullptr  → releaseLockXXX → 退出协程
+//     情况 1（正常完成）：拿到 result   → releaseLockXXX → 退出协程
+//     情况 2（外部中断）：拿到 nullptr → releaseLockXXX → 退出协程
 //
 // 两条路径出口一致：唯一动作就是 releaseLockXXX。
+// 设备的"停止指令"封装在设备层 finishRun 里（通过 PlanT::buildStopCommand）。
 //
-// 设备的"停止指令"不在这一层做——releaseLockXXX 内部调 ptz_.finishRun(nullptr,
-// false) / daq_.finishRun(...)，由 finishRun 自己决定要不要往硬件写 Stop 帧
-// （通过 PlanT::buildStopCommand）。这样协程层只关心"我用完了，归还"，
-// 物理层细节（PTZ 停转字节、DAQ 弃缓存帧）都封在 finishRun 里。
-//
-// 锁的生命完全闭包在协程内：start 和 stop 不共享锁、锁绝不进 RUNManager 成员。
-// stopXXX 只负责"投递中断信号"——DM::cancelXXX → Awaiter 收到 nullptr——
-// 协程自行决定收尾。stopXXX 调完即返，不等待协程跑完。
+// 锁的生命完全闭包在协程内：start 和 stop 不共享锁。stopXXX 通过
+// currentXXXLock() 取 DM 自己认可的那把锁，再传给 cancelXXX 走鉴权。
+// stopXXX 调完即返，不等待协程跑完。
 // ============================================================
 class RUNManager : public DeviceManager
 {
@@ -59,10 +55,14 @@ public:
     }
 
     // 停 RUN = 给两条锁同时投 null。协程自己负责发 PTZ Stop 帧 + 释放两把锁。
+    // cancelXXX 现在要求传 Lock* 鉴权；通过 currentXXXLock() 取 DM 自己认可
+    // 的那把，传给 cancelXXX。currentLock 取空说明没在跑，no-op。
     void stopFixedAxis()
     {
-        cancelPTZ();
-        cancelDAQ();
+        if (auto p = currentPTZLock())
+            cancelPTZ(p.get());
+        if (auto p = currentDAQLock())
+            cancelDAQ(p.get());
     }
 
     // 多轴模式：等单轴 demo 验证通过后再实现
@@ -83,7 +83,11 @@ public:
         currentDAQTest_ = runDAQTestCoro(durationSec, save);
         return true;
     }
-    void stopDAQTest() { cancelDAQ(); }
+    void stopDAQTest()
+    {
+        if (auto p = currentDAQLock())
+            cancelDAQ(p.get());
+    }
 
     // ╔══ PTZ 设备测试（仅占 PTZ 锁）═════════════════════════╗
     // 角度模式：定位到 (h, v)；进行中按 Start 再次启动会被拒绝。
@@ -112,21 +116,25 @@ public:
     }
 
     // 统一 PTZ Stop：给 PTZ 投 null，协程自己发 Stop 帧 + 释放锁。
-    // 空闲时调用也安全：cancelPTZ no-op。
-    void stopPTZ() { cancelPTZ(); }
+    // 空闲时 currentPTZLock 返 nullptr → 整体 no-op。
+    void stopPTZ()
+    {
+        if (auto p = currentPTZLock())
+            cancelPTZ(p.get());
+    }
 
 private:
     // ╔══ 协程任务体 ══════════════════════════════════════════╗
     //
     // 两个公共要点：
-    //   ① shared_ptr<const TaskBase> 显式声基类型——避免 assignTask 模板
-    //      在 (DeviceLock<PTZTask>, PTZAngleTask) 这对参数上推不出 TaskT；
+    //   ① shared_ptr<PTZTask> / <DAQTask> 显式声基类型——避免 assignTask
+    //      模板在 (DeviceLock<PTZTask>, PTZAngleTask) 这对参数上推不出 TaskT；
     //   ② 唯一收尾就是 releaseLockXXX——正常 / 中断共用同一条出口。
     //      "硬件停止指令"封装在设备层 finishRun 里，协程不关心字节细节。
+    //   ③ assignTask 是自由函数，要传 `this`——DM 在 Awaiter 下层，
+    //      不该认识 Awaiter；构造责任由这里的协程上层组装。
 
     // ── 单轴 RUN ────────────────────────────────────────────
-    // 中断 = 在 PTZ 阶段或 DAQ 阶段收到 null：直接进入收尾。
-    // releaseLockPTZ → ptz_.finishRun(nullptr, false) 内部 send Stop 帧。
     QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
     {
         auto ptzLock = tryLockPTZ();
@@ -146,9 +154,9 @@ private:
         bool ok = true;
 
         appStatus_.showMessage("PTZ 转到位中...");
-        std::shared_ptr<const PTZTask> ptzPlan =
-            std::make_shared<const PTZAngleTask>(hAngle, vAngle);
-        auto ptzResult = co_await assignTask(ptzLock, ptzPlan);
+        std::shared_ptr<PTZTask> ptzPlan =
+            std::make_shared<PTZAngleTask>(hAngle, vAngle);
+        auto ptzResult = co_await assignTask(*this, ptzLock, ptzPlan);
         if (!ptzResult)
         {
             appStatus_.showMessage("PTZ 任务失败 / 取消");
@@ -157,8 +165,8 @@ private:
         else
         {
             appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
-            std::shared_ptr<const DAQTask> daqPlan = std::make_shared<const DAQTask>(durationSec);
-            auto daqResult = co_await assignTask(daqLock, daqPlan);
+            std::shared_ptr<DAQTask> daqPlan = std::make_shared<DAQTask>(durationSec);
+            auto daqResult = co_await assignTask(*this, daqLock, daqPlan);
             if (!daqResult)
             {
                 appStatus_.showMessage("DAQ 任务失败 / 取消");
@@ -189,8 +197,8 @@ private:
         appStatus_.showMessage(QString("DAQ 测试采集中 (%1 秒)%2...")
                                    .arg(durationSec)
                                    .arg(save ? "（落盘）" : "（不落盘）"));
-        std::shared_ptr<const DAQTask> plan = std::make_shared<const DAQTask>(durationSec);
-        auto result = co_await assignTask(lock, plan);
+        std::shared_ptr<DAQTask> plan = std::make_shared<DAQTask>(durationSec);
+        auto result = co_await assignTask(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         if (ok)
@@ -218,9 +226,9 @@ private:
 
         appStatus_.showMessage(QString("PTZ 测试转向 (%1°, %2°)...")
                                    .arg(hAngle, 0, 'f', 2).arg(vAngle, 0, 'f', 2));
-        std::shared_ptr<const PTZTask> plan =
-            std::make_shared<const PTZAngleTask>(hAngle, vAngle);
-        auto result = co_await assignTask(lock, plan);
+        std::shared_ptr<PTZTask> plan =
+            std::make_shared<PTZAngleTask>(hAngle, vAngle);
+        auto result = co_await assignTask(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         appStatus_.showMessage(ok ? "PTZ 角度测试到位" : "PTZ 角度测试失败 / 取消");
@@ -241,9 +249,9 @@ private:
         }
 
         appStatus_.showMessage("PTZ 方向运动中...");
-        std::shared_ptr<const PTZTask> plan =
-            std::make_shared<const PTZDirecTask>(dir, hSpeed, vSpeed);
-        auto result = co_await assignTask(lock, plan);
+        std::shared_ptr<PTZTask> plan =
+            std::make_shared<PTZDirecTask>(dir, hSpeed, vSpeed);
+        auto result = co_await assignTask(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         appStatus_.showMessage(ok ? "PTZ 到限位停止" : "PTZ 方向运动停止");

@@ -25,7 +25,7 @@
 //   · resendTimer_ 主独占（worker hop 回来改）
 //   · feedFn_ 主线程写、worker 读，必须 atomic + lock-free
 //   · cachedPlan_ 主线程写、worker initFn 读 1 次（取 Plan 烤 Result
-//     的 criteria）—— 类型 shared_ptr<const PlanT>，atomic_load/store；
+//     的 criteria）—— 类型 shared_ptr<PlanT>，atomic_load/store；
 //     局部 shared_ptr 延寿，Plan 只读，多线程安全
 //
 // ── 数据流（状态机）─────────────────────────────────────
@@ -37,8 +37,17 @@
 //     accumulateFn: result_->feed(data)；满则 invokeMethod hop + 切回 idle
 //     idleFn      : 丢包（stop 路径也走这个）
 //
-//   accumulateFn 满包 (worker) → invokeMethod 投到主线程 doFinishOnMain
-//   doFinishOnMain (主)        → 停 timer + 清 cachedPlan_ + emit 子类 signal
+//   accumulateFn 满包 (worker) → invokeMethod 投到主线程 finishRun
+//   finishRun (主)             → 停 timer + 清 cachedPlan_ + plan->deliverTo(result)
+//
+// ── 上抛通道（两路完全独立）─────────────────────────────
+//   · 任务结果 → 走 Task 自带的 cb / user（红警超时空采矿车模型）
+//                Task 提交前由 Awaiter 烤入 cb，finishRun 直接闪回发起方，
+//                DeviceBase 不再做路由分发
+//   · 设备断联 → 走 Handle 的 Qt 信号 connectionChanged（DM 自己 connect）
+//                DeviceBase 这边只在 handleConnChanged 里跑 finishRun(nullptr)
+//                让 task.cb 闪给 Awaiter（若有）；DM 那边订阅同一信号清自己
+//                的弱锁。多播通过 Qt signal 多接收方天然支持，无需 DM 转发。
 //
 // ── Result 契约 ────────────────────────────────────────
 //   继承 ResultBase（virtual feed / isComplete + protected QByteArray 存储）
@@ -52,26 +61,11 @@ public:
     using ResultT = typename PlanT::ResultType;
     using FeedFn = void (*)(DeviceBase *, const QByteArray &);
 
-    // [主] Result 上传回调：worker → 主 hop 后由 DeviceBase 调用。
-    // C 风格 (void *user, payload) 签名，跟 HandleBase::DataCallback 对齐：
-    // 约定由 RUNManager 提供 static 方法 + 实例指针，构造时注入；
-    // 鉴权 / 路由 / 协程唤醒等都在 RUNManager 那侧统一接管。
-    // 函数指针够用：零开销、无类型擦除；user 让 RUNManager 不必单例。
-    //
-    // result == nullptr 表示"本轮 Task 中止"——可能是用户取消、可能是设备
-    // 断联。disconnect 标志专门区分后者，让 DM 在断联场景下主动释放自己
-    // 持有的弱锁（防"协程未起 / 已退、但外部仍持锁"的边角）。
-    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>, bool disconnect);
-
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
-    explicit DeviceBase(const AppStatusBar &statusBar,
-                        QObject *parent = nullptr,
-                        ResultCb resultCb = nullptr,
-                        void *resultCbUser = nullptr)
+    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent), statusBar_(statusBar),
-          resultCb_(resultCb), resultCbUser_(resultCbUser),
           handle_(statusBar, &DeviceBase::onDataStatic, this)
     {
         resendTimer_.setSingleShot(true);
@@ -97,14 +91,21 @@ public:
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
     // ════════════════════════════════════════════════════════════
 
-    // "设备未连接" 检查已上移到 DeviceManager::tryLockXXX——拿锁时就拒绝；
-    // 拿到锁后才出现的断联通过 handleConnChanged → finishRun(nullptr) 上抛，
-    // 协程收到 null 后自行 releaseLockXXX 收尾。本函数不再判 isOpen。
-    [[nodiscard]] bool startRun(std::shared_ptr<const PlanT> plan)
+    // 双重 isOpen 检查（DM::submitTask 入口已经过一道，这里是设备层兜底）：
+    // 因为 DeviceBase 和 DM 都各自订阅 handle 的 connectionChanged 来清理
+    // 自己的状态，"设置状态时检查 isOpen" 这条对称纪律也得对齐——两层都
+    // 在状态写入前问一次"现在能不能动"，避免 DM 那边鉴权通过、设备这边
+    // 已经断联的窗口。
+    [[nodiscard]] bool startRun(std::shared_ptr<PlanT> plan)
     {
         if (!plan)
         {
             statusBar_.showMessage("Plan 为空，无法启动运行计划");
+            return false;
+        }
+        if (!handle_.isOpen())
+        {
+            statusBar_.showMessage("设备未连接，无法启动运行计划");
             return false;
         }
         cachedPlan_.store(plan);
@@ -112,34 +113,42 @@ public:
         return true;
     }
 
-    // [主] 本轮 Task 收尾——把"停状态机"和"上抛结果"合二为一。
-    //
-    // 合并理由：两件事本就同时发生。任何一次任务终止（正常完成 / 取消 /
-    // 断联），状态机都该停；同时也有"上抛什么"的决定（result 或 nullptr）。
-    // 让调用方一句 finishRun(x, d) 表达"本轮结束、把 x 报上去、是否断联"。
+    // [主] 本轮 Task 收尾——停状态机 + 把 result 闪回发起方。
     //
     // 调用路径：
-    //   · worker accumulateFn 满包  → finishRun(result, false)   自然完成
-    //   · handleConnChanged(false) → finishRun(nullptr, true)   断联
-    //   · DM::releaseLockXXX        → finishRun(nullptr, false)  受控释放
+    //   · worker accumulateFn 满包  → finishRun(result)   自然完成
+    //   · handleConnChanged(false) → finishRun(nullptr)  断联（DM 同步订阅 Qt 信号清弱锁）
+    //   · DM::releaseLockXXX        → finishRun(nullptr)  受控释放
+    //   · DM::cancelXXX             → finishRun(nullptr)  外部取消
+    //
+    // 路由：result 直接走当前 cachedPlan_ 的 task.cb / user——红警超时空
+    // 采矿车模型，task 自带"闪现锚点"。Task 未注册 cb（裸调用 / Awaiter 已死）
+    // → deliverTo 内部静默丢弃 result。
     //
     // result == nullptr 时往硬件推一条 PlanT::buildStopCommand()——PTZ 是
-    // PelcoD Stop 帧，DAQ 暂为空。这是"软件状态机停 + 硬件状态停"两边一致。
+    // PelcoD Stop 帧，DAQ 暂为空。"软件状态机停 + 硬件状态停"两边一致。
     // handle_.send 在断联状态下会失败，但是 silent，无副作用。
     //
+    // 顺序：先 sample plan，再清 cachedPlan_，再 fire cb。这样"task.cb
+    // 触发时状态机已经回到 idle"——cb 内若立刻发起下一次 startRun 也
+    // 不会撞上半清不清的状态。
+    //
     // 幂等：多次连续调用安全（timer.stop / store({}) / store(idleFn) 都幂等）。
-    // 半填 result_ 不主动清：下次 startRun 的 initFn 会覆盖；
-    // 若再无 startRun，~DeviceBase 的 unique_ptr 兜底释放。
-    void finishRun(std::unique_ptr<ResultT> result, bool disconnect)
+    // 第二次进来 cachedPlan_ 已经是空，deliverTo 路径自然 no-op。
+    void finishRun(std::unique_ptr<ResultT> result)
     {
+        auto plan = cachedPlan_.load();
         resendTimer_.stop();
-        cachedPlan_.store(std::shared_ptr<const PlanT>{});
+        cachedPlan_.store(std::shared_ptr<PlanT>{});
         feedFn_.store(&idleFn, std::memory_order_release);
+        // 不区分"普通取消"和"断联引发的取消"——后者 handle_.send 会被 Handle
+        // 的 isOpen 检查静默驳回，硬发也无害。少一个 bool 参数，少一处分支。
+        // 若将来 Handle 撤掉这层兜底，需要在这儿加 bool disconnect 区分。
         if (!result)
             handle_.send(PlanT::buildStopCommand());
-        if (resultCb_)
-            resultCb_(resultCbUser_, std::move(result), disconnect);
-        // resultCb_ 未注入时（启动初期 / 离线测试）result 在此处随作用域销毁
+        if (plan)
+            plan->deliverTo(std::move(result));
+        // plan 未持回调（裸调用 / Awaiter 已注销）→ deliverTo 内部静默丢弃
     }
 
 protected:
@@ -192,7 +201,7 @@ private:
         {
             QMetaObject::invokeMethod(self, &DeviceBase::finishRun,
                                       Qt::QueuedConnection,
-                                      std::move(self->result_), false);
+                                      std::move(self->result_));
             self->feedFn_.store(&idleFn, std::memory_order_release);
         }
     }
@@ -212,20 +221,23 @@ private:
     // [主] Handle::connectionChanged 信号槽。AutoConnection 自动 queued，
     //      到这里时已经在主线程；可以安全 finishRun（resendTimer_ 同线程）。
     //
-    //      断开 = 上抛 nullptr：跟 result 通道复用，不再设独立的"取消"信号。
-    //      上层（DM/Lock）若有协程在等，deliverResult(nullptr) 唤醒它；
-    //      await_resume 自然返回 nullptr。connect 事件不上抛——已连成功也
-    //      没什么"上层应该立刻响应"的语义，状态栏由 Handle 自己写。
+    //      断开 → finishRun(nullptr) 经当前 task.cb 闪 null 给协程 Awaiter
+    //      （若有），Awaiter 唤醒 coro、coro 走 cleanup 路径。
+    //      DM 那边自己订阅同一 connectionChanged 信号，清自己的弱锁。
+    //      重连不上抛——已连成功没什么"上层应立刻响应"的语义。
     void handleConnChanged(bool connected)
     {
-        // 断联：finishRun(nullptr, true) ——既停状态机、又通知 DM "是断联引发的"，
-        // 让 DM 主动释放自己持有的弱锁（防"协程未起 / 已退、但锁还浮着"）。
+        // 断联：finishRun(nullptr) 停状态机 + 把"任务失败"经 task.cb 闪给
+        // 发起方（若当前有 task 在跑；cachedPlan_ 为空时这步是 no-op）。
+        //
+        // DM 那边自己 connect 到 handle_.connectionChanged 信号——Qt 自带
+        // 多播能力，DeviceBase 不必再代发一次。AutoConnection 在跨线程时
+        // 会自动 queued，所以两个 slot（这里的 handleConnChanged 和 DM 的
+        // lambda）在主线程上顺序执行：先停状态机/上抛 null，再清弱锁。
         // 重连：不主动清——上一次断联已经走过 finishRun，状态机本就干净。
         if (connected)
-        {
             return;
-        }
-        finishRun(nullptr, true);
+        finishRun(nullptr);
     }
 
     // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
@@ -239,14 +251,11 @@ private:
         resendTimer_.start(plan->expectedDurationMs());
     }
 
-    // [主写 + worker initFn 读]：shared_ptr<const PlanT>
-    // std::atomic<shared_ptr> 同步；Plan 是 const，worker 只读
-    std::atomic<std::shared_ptr<const PlanT>> cachedPlan_;
+    // [主写 + worker initFn 读]：shared_ptr<PlanT>
+    // std::atomic<shared_ptr> 同步；Plan 内容主线程独占可写（Awaiter 设
+    // cb / user），worker 只调 const 的 makeResult / buildCommand。无竞争。
+    std::atomic<std::shared_ptr<PlanT>> cachedPlan_;
     QTimer resendTimer_; // [仅主]
-
-    // [仅主] RUNManager 注入的上抛回调 + user 指针；构造后只读，无需 atomic
-    ResultCb resultCb_;
-    void *resultCbUser_;
 };
 
 // ============================================================
@@ -293,7 +302,7 @@ class PcapDevice : public DeviceBase<PcapHandle, DAQTask>
 {
     Q_OBJECT
     // 注：Q_OBJECT 保留是为 QObject 元对象机制（parent-child / 跨线程 invokeMethod）。
-    // 当前没有自定义 signals/slots——connectionChanged 已并入 resultCb_ 通道。
+    // 当前没有自定义 signals/slots——result 走 task.cb 闪现，断联走 Handle 的 Qt signal。
 public:
     using DeviceBase::DeviceBase;
 
