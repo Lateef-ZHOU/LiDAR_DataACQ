@@ -26,12 +26,16 @@
 //   · DeviceBase   — 状态机持有者；finishRun 直接调 task.cb 投递
 //   · DeviceManager— 锁分发 + 任务下发（submitTask 成员）+ 断联监听
 //
-// 鉴权双轨：
-//   · 外部（submit）= 身份匹配 OR (DM 空闲 + 设备已连)
+// 鉴权三档：
+//   · submit         = 身份匹配 OR (DM 空闲 + 设备已连)
 //       裸路径接入：传 Lock* = nullptr，要求 DM 空闲且设备已连——跟 tryLock
 //       入口的 isOpen 检查对齐。
-//   · 内部（release / cancel）= 严格身份核对
+//   · release/cancel = 严格身份核对
 //       不查 isOpen，避免"断联→需 release→需 isOpen→失败→锁不放"的死锁。
+//       cancel 的鉴权由 Lock 提供——DM 绝不暴露 currentXXXLock 访问器，避免
+//       Lock 漏出去（Lock 一漏，submit/release/cancel 全套权限都漏）。
+//       Lock 应由上层（RUNManager）以模块成员的形式存住，stop 函数用本模块
+//       的锁成员调 cancel。模块隔离落地为"各模块只能 kill 自己"的编译期事实。
 //
 // 两条上抛通道：
 //   · 任务结果 → 走 Task 自带 cb（点对点直达发起方）
@@ -275,8 +279,14 @@ public:
         daq_.finishRun(nullptr);
     }
 
-    // ── 取消正在等待的协程（内部验证：严格身份核对）────────
-    // 跟 release 同档：调用方必须能提供当前认可的 Lock 才能取消。
+    // ── 取消正在等待的协程（严格身份核对）─────────────────
+    // 调用方必须能提供当前认可的 Lock 才能取消——跟 release 同档。
+    //
+    // 关键设计取舍：DM **不暴露 currentXXXLock 这类访问器**。各运行模块
+    // 在 RUNManager 一侧用自己的 shared_ptr<Lock> 成员存住锁，stop 函数
+    // 拿本模块的锁成员调 cancel 即可。其他模块的 lock 成员要么是 null、
+    // 要么是别人的锁，鉴权自然过不去——模块隔离落地为编译期事实。
+    //
     // 不查 isOpen——断联触发的清理路径同样要能 cancel。
     void cancelPTZ(PTZLock *lock) noexcept
     {
@@ -308,18 +318,6 @@ public:
     // ── Device 访问（const ref 即够）────────────────────
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
-
-protected:
-    // ── 子类（RUNManager）可见的"当前锁"访问器 ────────────
-    // 子类需要持锁去调 cancelXXX；这里给只读访问，防止子类乱改 weak。
-    [[nodiscard]] std::shared_ptr<PTZLock> currentPTZLock() const noexcept
-    {
-        return ptzLock_.lock();
-    }
-    [[nodiscard]] std::shared_ptr<DAQLock> currentDAQLock() const noexcept
-    {
-        return daqLock_.lock();
-    }
 
 private:
     // ── 身份鉴权（严格版，内部用）─────────────────────────
