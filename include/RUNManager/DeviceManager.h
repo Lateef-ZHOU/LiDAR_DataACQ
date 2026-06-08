@@ -130,17 +130,6 @@ public:
         task_->unregisterDestination(this);
     }
 
-    // 静态工厂——取代原先的自由函数 assignTask。
-    // 让 awaiter 自己掌握"怎么造一个 awaiter"，DM 这一层无需暴露任何
-    // awaiter 知识。Mandatory copy elision (C++17) 让返回值在调用端原地
-    // 构造，跟禁拷贝/禁移动的 awaiter 兼容。
-    [[nodiscard]] static TaskAwaiter make(DeviceManager &dm,
-                                          std::shared_ptr<DeviceLock<TaskT>> lock,
-                                          std::shared_ptr<TaskT> task)
-    {
-        return TaskAwaiter(dm, std::move(lock), std::move(task));
-    }
-
     TaskAwaiter(const TaskAwaiter &) = delete;
     TaskAwaiter(TaskAwaiter &&) = delete;
     TaskAwaiter &operator=(const TaskAwaiter &) = delete;
@@ -243,9 +232,7 @@ public:
     // 拒绝条件：① 已被持有  ② 设备未连接
     [[nodiscard]] std::shared_ptr<PTZLock> tryLockPTZ()
     {
-        if (!ptzLock_.expired())
-            return nullptr;
-        if (!ptz_.handle().isOpen())
+        if (!canSubmitPTZ(nullptr)) // 设备未连接也算拒绝
             return nullptr;
         auto lock = std::make_shared<PTZLock>();
         ptzLock_ = lock;
@@ -253,9 +240,7 @@ public:
     }
     [[nodiscard]] std::shared_ptr<DAQLock> tryLockDAQ()
     {
-        if (!daqLock_.expired())
-            return nullptr;
-        if (!daq_.handle().isOpen())
+        if (!canSubmitDAQ(nullptr)) // 设备未连接也算拒绝
             return nullptr;
         auto lock = std::make_shared<DAQLock>();
         daqLock_ = lock;

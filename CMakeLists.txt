@@ -117,7 +117,8 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
         ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
 
-        # RUN (header-only — RUNManager 全部实现在 header 内)
+        # RUN
+        ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
 
         # PLT
         ${CMAKE_SOURCE_DIR}/src/PLTManager/PLTStaticToolkit.cpp
