@@ -18,7 +18,7 @@
 // "运行模块" = start + stop + 协程体 + 锁成员
 // ============================================================
 // 每个运行模式构成一个完整模块：
-//   · start  函数：tryLockXXX → 存到本模块的锁成员 → 启协程
+//   · start  函数：tryLockXXX → 存到本模块的锁成员 → 启协程（存 Task）
 //   · stop   函数：用本模块的锁成员调 cancelXXX（鉴权天然通过）
 //   · 协程体：     正常 / 中断两条出口都 releaseLockXXX → reset 锁成员
 //   · 锁成员：     shared_ptr<XxxLock>，启动期间非空，结束/未启时为 null
@@ -32,35 +32,133 @@
 //
 // 中断信号路径：stop → cancelXXX(本模块锁) → DM 鉴权通过 → finishRun(null)
 //   → task.cb 闪 null 给 Awaiter → 协程恢复 → 走 cleanup 分支 → release+reset。
+//
+// ============================================================
+// 文件拆分
+// ============================================================
+// start / stop / 多轴 stub / 构造 / 析构 / dispatchFrame 模板 / 成员声明
+// 都在这个头里。每个 start 体很短（验状态 + 拿锁 + 存协程帧），值得放在
+// 调用方一目了然的位置。
+//
+// 4 个 runXxxCoro 协程体——是真正的状态机逻辑，放在 RUNManager.cpp 里。
 // ============================================================
 class RUNManager : public DeviceManager
 {
     Q_OBJECT
 public:
     explicit RUNManager(const AppStatusBar &statusBar, DataProcessor &processor,
-                        QObject *parent = nullptr);
+                        QObject *parent = nullptr)
+        : DeviceManager(statusBar, parent),
+          processor_(processor), appStatus_(statusBar)
+    {
+    }
+
     ~RUNManager() override = default;
 
     // ╔══ 模块一：单轴 / 多轴 RUN ════════════════════════════╗
-    // 占 PTZ + DAQ 两把锁；存于 fixedAxisPTZ_ / fixedAxisDAQ_。
-    bool startFixedAxis(double hAngle, double vAngle, int durationSec);
-    void stopFixedAxis();
+    bool startFixedAxis(double hAngle, double vAngle, int durationSec)
+    {
+        if (!currentRun_.isReady())
+        {
+            appStatus_.showMessage("已有运行计划在执行，无法重复启动");
+            return false;
+        }
+        fixedAxisPTZ_ = tryLockPTZ();
+        if (!fixedAxisPTZ_)
+        {
+            appStatus_.showMessage("PTZ 已被占用或未连接");
+            return false;
+        }
+        fixedAxisDAQ_ = tryLockDAQ();
+        if (!fixedAxisDAQ_)
+        {
+            appStatus_.showMessage("DAQ 已被占用或未连接");
+            fixedAxisPTZ_.reset();
+            return false;
+        }
+        currentRun_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
+        return true;
+    }
 
-    // 多轴模式：等单轴 demo 验证通过后再实现。Stub 内联。
+    void stopFixedAxis()
+    {
+        if (fixedAxisPTZ_)
+            cancelPTZ(fixedAxisPTZ_.get());
+        if (fixedAxisDAQ_)
+            cancelDAQ(fixedAxisDAQ_.get());
+    }
+
+    // 多轴模式：等单轴 demo 验证通过后再实现
     bool startManualFourAxis(double, double, double, double, double, int) { return false; }
     void stopManualFourAxis() { stopFixedAxis(); }
     bool startOffsetFourAxis(double, double, int) { return false; }
     void stopOffsetFourAxis() { stopFixedAxis(); }
 
     // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
-    bool startDAQTest(int durationSec, bool save);
-    void stopDAQTest();
+    bool startDAQTest(int durationSec, bool save)
+    {
+        if (!currentDAQTest_.isReady())
+        {
+            appStatus_.showMessage("DAQ 测试正在运行");
+            return false;
+        }
+        daqTestDAQ_ = tryLockDAQ();
+        if (!daqTestDAQ_)
+        {
+            appStatus_.showMessage("DAQ 已被占用或未连接");
+            return false;
+        }
+        currentDAQTest_ = runDAQTestCoro(durationSec, save);
+        return true;
+    }
+
+    void stopDAQTest()
+    {
+        if (daqTestDAQ_)
+            cancelDAQ(daqTestDAQ_.get());
+    }
 
     // ╔══ 模块三：PTZ 设备测试（仅占 PTZ 锁）════════════════╗
     // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
-    bool startPTZAngleTest(double hAngle, double vAngle);
-    bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed);
-    void stopPTZ();
+    bool startPTZAngleTest(double hAngle, double vAngle)
+    {
+        if (!currentPTZTest_.isReady())
+        {
+            appStatus_.showMessage("PTZ 测试正在运行");
+            return false;
+        }
+        ptzTestPTZ_ = tryLockPTZ();
+        if (!ptzTestPTZ_)
+        {
+            appStatus_.showMessage("PTZ 已被占用或未连接");
+            return false;
+        }
+        currentPTZTest_ = runPTZAngleTestCoro(hAngle, vAngle);
+        return true;
+    }
+
+    bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    {
+        if (!currentPTZTest_.isReady())
+        {
+            appStatus_.showMessage("PTZ 测试正在运行");
+            return false;
+        }
+        ptzTestPTZ_ = tryLockPTZ();
+        if (!ptzTestPTZ_)
+        {
+            appStatus_.showMessage("PTZ 已被占用或未连接");
+            return false;
+        }
+        currentPTZTest_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
+        return true;
+    }
+
+    void stopPTZ()
+    {
+        if (ptzTestPTZ_)
+            cancelPTZ(ptzTestPTZ_.get());
+    }
 
 private:
     // ── 协程任务体（实现在 RUNManager.cpp）────────────────
