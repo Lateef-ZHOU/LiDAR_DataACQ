@@ -72,7 +72,7 @@ public:
             fixedAxisDAQ_.reset();
             return false;
         }
-        currentFixedAxis_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
+        fixedAxisCoro_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
         return true;
     }
 
@@ -99,7 +99,7 @@ public:
             appStatus_.showMessage("DAQ 已被占用或未连接");
             return false;
         }
-        currentDAQTest_ = runDAQTestCoro(durationSec, save);
+        daqTestCoro_ = runDAQTestCoro(durationSec, save);
         return true;
     }
 
@@ -119,7 +119,7 @@ public:
             appStatus_.showMessage("PTZ 已被占用或未连接");
             return false;
         }
-        currentPTZTest_ = runPTZAngleTestCoro(hAngle, vAngle);
+        ptzTestCoro_ = runPTZAngleTestCoro(hAngle, vAngle);
         return true;
     }
 
@@ -131,7 +131,7 @@ public:
             appStatus_.showMessage("PTZ 已被占用或未连接");
             return false;
         }
-        currentPTZTest_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
+        ptzTestCoro_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
         return true;
     }
 
@@ -165,16 +165,19 @@ private:
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;
 
-    // ── 各模块的协程槽 + 锁成员 ──────────────────────────
-    // 锁的"宿主"在这一层：start 时存进来，coro 末尾 reset。模块隔离意味着
-    // 每个 stop 函数只能 cancel 本模块的锁，跨模块 kill 自动失效。
-    QCoro::Task<bool> currentFixedAxis_;
+    // ── 各模块的协程变量 + 锁成员 ──────────────────────────
+    // 命名套路：<模块>Coro_ 是协程变量（QCoro::Task<bool> 的 RAII 持有，
+    // 不挂在成员上协程帧立刻销毁，仅此一个职能，没有"current/running"语义）；
+    // <模块><设备>_ 是锁成员（start 存进来、coro 末尾 reset）。
+    //
+    // 模块隔离：每个 stop 函数只能 cancel 本模块的锁，跨模块 kill 自动失效。
+    QCoro::Task<bool> fixedAxisCoro_;
     std::shared_ptr<PTZLock> fixedAxisPTZ_;
     std::shared_ptr<DAQLock> fixedAxisDAQ_;
 
-    QCoro::Task<bool> currentDAQTest_;
+    QCoro::Task<bool> daqTestCoro_;
     std::shared_ptr<DAQLock> daqTestDAQ_;
 
-    QCoro::Task<bool> currentPTZTest_;
+    QCoro::Task<bool> ptzTestCoro_;
     std::shared_ptr<PTZLock> ptzTestPTZ_;
 };
