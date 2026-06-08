@@ -56,13 +56,11 @@ public:
     ~RUNManager() override = default;
 
     // ╔══ 模块一：单轴 / 多轴 RUN ════════════════════════════╗
+    // "是否在跑"完全由 tryLockXXX 裁决——拿不到锁就是被自己（上一轮还
+    // 没退场的协程）或别人占着。不再写 current*_.isReady() 守卫，因为
+    // tryLock 失败本身已经表达了同样的信息。
     bool startFixedAxis(double hAngle, double vAngle, int durationSec)
     {
-        if (!currentRun_.isReady())
-        {
-            appStatus_.showMessage("已有运行计划在执行，无法重复启动");
-            return false;
-        }
         fixedAxisPTZ_ = tryLockPTZ();
         if (!fixedAxisPTZ_)
         {
@@ -97,11 +95,6 @@ public:
     // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
     bool startDAQTest(int durationSec, bool save)
     {
-        if (!currentDAQTest_.isReady())
-        {
-            appStatus_.showMessage("DAQ 测试正在运行");
-            return false;
-        }
         daqTestDAQ_ = tryLockDAQ();
         if (!daqTestDAQ_)
         {
@@ -122,11 +115,6 @@ public:
     // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
     bool startPTZAngleTest(double hAngle, double vAngle)
     {
-        if (!currentPTZTest_.isReady())
-        {
-            appStatus_.showMessage("PTZ 测试正在运行");
-            return false;
-        }
         ptzTestPTZ_ = tryLockPTZ();
         if (!ptzTestPTZ_)
         {
@@ -139,11 +127,6 @@ public:
 
     bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed)
     {
-        if (!currentPTZTest_.isReady())
-        {
-            appStatus_.showMessage("PTZ 测试正在运行");
-            return false;
-        }
         ptzTestPTZ_ = tryLockPTZ();
         if (!ptzTestPTZ_)
         {
