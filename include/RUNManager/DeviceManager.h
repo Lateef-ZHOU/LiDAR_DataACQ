@@ -57,13 +57,13 @@
 
 // ============================================================
 // 文件结构：
-//   ① DeviceManager 前置声明  — 让 TaskAwaiter 能持 DM* 字段
+//   ① DeviceManager 前置声明  — 让 TaskAwaiter 能持 DM& 字段
 //   ② DeviceLock<TaskT>       — 空实体令牌，object identity 即权限
 //   ③ PTZLock / DAQLock       — typedef
 //   ④ TaskAwaiter<TaskT>      — class，权限收紧；ctor 注册锚点；
-//                                await_suspend 经 dm->submitTask 下发
-//   ⑤ assignTask 自由函数      — (DM*, Lock, Task) → TaskAwaiter
-//   ⑥ DeviceManager           — tryLock / releaseLock / cancel / submitTask
+//                                await_suspend 经 dm.submitTask 下发；
+//                                自带 static make 工厂
+//   ⑤ DeviceManager           — tryLock / releaseLock / cancel / submitTask
 // ============================================================
 
 class DeviceManager;
@@ -126,6 +126,17 @@ public:
         task_->unregisterDestination(this);
     }
 
+    // 静态工厂——取代原先的自由函数 assignTask。
+    // 让 awaiter 自己掌握"怎么造一个 awaiter"，DM 这一层无需暴露任何
+    // awaiter 知识。Mandatory copy elision (C++17) 让返回值在调用端原地
+    // 构造，跟禁拷贝/禁移动的 awaiter 兼容。
+    [[nodiscard]] static TaskAwaiter make(DeviceManager &dm,
+                                          std::shared_ptr<DeviceLock<TaskT>> lock,
+                                          std::shared_ptr<TaskT> task)
+    {
+        return TaskAwaiter(dm, std::move(lock), std::move(task));
+    }
+
     TaskAwaiter(const TaskAwaiter &) = delete;
     TaskAwaiter(TaskAwaiter &&) = delete;
     TaskAwaiter &operator=(const TaskAwaiter &) = delete;
@@ -180,21 +191,7 @@ private:
 };
 
 // ============================================================
-// ⑤ assignTask — 自由函数，把 (DM, Lock, Task) 拼成一次 Awaiter
-//
-// 上下级约束：DM 在 Awaiter 下层，DM 不该认识 Awaiter——所以把构造责任
-// 放在 DM 之外的自由函数里。调用方传 dm 指针进来，由这里"上层组装"。
-// ============================================================
-template <typename TaskT>
-[[nodiscard]] TaskAwaiter<TaskT> assignTask(DeviceManager &dm,
-                                            std::shared_ptr<DeviceLock<TaskT>> lock,
-                                            std::shared_ptr<TaskT> task)
-{
-    return TaskAwaiter<TaskT>(dm, std::move(lock), std::move(task));
-}
-
-// ============================================================
-// ⑥ DeviceManager 主体
+// ⑤ DeviceManager 主体
 // ============================================================
 class DeviceManager : public QObject
 {

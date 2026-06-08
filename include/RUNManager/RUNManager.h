@@ -127,12 +127,13 @@ private:
     // ╔══ 协程任务体 ══════════════════════════════════════════╗
     //
     // 两个公共要点：
-    //   ① shared_ptr<PTZTask> / <DAQTask> 显式声基类型——避免 assignTask
+    //   ① shared_ptr<PTZTask> / <DAQTask> 显式声基类型——避免 TaskAwaiter
     //      模板在 (DeviceLock<PTZTask>, PTZAngleTask) 这对参数上推不出 TaskT；
     //   ② 唯一收尾就是 releaseLockXXX——正常 / 中断共用同一条出口。
     //      "硬件停止指令"封装在设备层 finishRun 里，协程不关心字节细节。
-    //   ③ assignTask 是自由函数，要传 `this`——DM 在 Awaiter 下层，
-    //      不该认识 Awaiter；构造责任由这里的协程上层组装。
+    //   ③ TaskAwaiter<T>::make(*this, lock, task) 构造 awaiter——DM 在
+    //      Awaiter 下层不该认识 Awaiter；工厂方法挂在 Awaiter 自己身上，
+    //      调用方传 dm 引用进来。
 
     // ── 单轴 RUN ────────────────────────────────────────────
     QCoro::Task<bool> runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
@@ -156,7 +157,7 @@ private:
         appStatus_.showMessage("PTZ 转到位中...");
         std::shared_ptr<PTZTask> ptzPlan =
             std::make_shared<PTZAngleTask>(hAngle, vAngle);
-        auto ptzResult = co_await assignTask(*this, ptzLock, ptzPlan);
+        auto ptzResult = co_await TaskAwaiter<PTZTask>::make(*this, ptzLock, ptzPlan);
         if (!ptzResult)
         {
             appStatus_.showMessage("PTZ 任务失败 / 取消");
@@ -166,7 +167,7 @@ private:
         {
             appStatus_.showMessage(QString("DAQ 采集中 (%1 秒)...").arg(durationSec));
             std::shared_ptr<DAQTask> daqPlan = std::make_shared<DAQTask>(durationSec);
-            auto daqResult = co_await assignTask(*this, daqLock, daqPlan);
+            auto daqResult = co_await TaskAwaiter<DAQTask>::make(*this, daqLock, daqPlan);
             if (!daqResult)
             {
                 appStatus_.showMessage("DAQ 任务失败 / 取消");
@@ -198,7 +199,7 @@ private:
                                    .arg(durationSec)
                                    .arg(save ? "（落盘）" : "（不落盘）"));
         std::shared_ptr<DAQTask> plan = std::make_shared<DAQTask>(durationSec);
-        auto result = co_await assignTask(*this, lock, plan);
+        auto result = co_await TaskAwaiter<DAQTask>::make(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         if (ok)
@@ -228,7 +229,7 @@ private:
                                    .arg(hAngle, 0, 'f', 2).arg(vAngle, 0, 'f', 2));
         std::shared_ptr<PTZTask> plan =
             std::make_shared<PTZAngleTask>(hAngle, vAngle);
-        auto result = co_await assignTask(*this, lock, plan);
+        auto result = co_await TaskAwaiter<PTZTask>::make(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         appStatus_.showMessage(ok ? "PTZ 角度测试到位" : "PTZ 角度测试失败 / 取消");
@@ -251,7 +252,7 @@ private:
         appStatus_.showMessage("PTZ 方向运动中...");
         std::shared_ptr<PTZTask> plan =
             std::make_shared<PTZDirecTask>(dir, hSpeed, vSpeed);
-        auto result = co_await assignTask(*this, lock, plan);
+        auto result = co_await TaskAwaiter<PTZTask>::make(*this, lock, plan);
 
         const bool ok = static_cast<bool>(result);
         appStatus_.showMessage(ok ? "PTZ 到限位停止" : "PTZ 方向运动停止");
