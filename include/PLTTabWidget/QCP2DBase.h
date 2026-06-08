@@ -61,6 +61,7 @@ class QCP2DBase : public QWidget {
                        QWidget *parent = nullptr);
 
 public slots:
+    // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
     void updateWS(const std::shared_ptr<const QVector<double>> &data) const { wsPanel_->updateData(data); }
     void updateCNR(const std::shared_ptr<const QVector<double>> &data) const { cnrPanel_->updateData(data); }
 

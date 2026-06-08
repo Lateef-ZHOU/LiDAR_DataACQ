@@ -5,12 +5,12 @@
 #include <QtGlobal>
 
 // ============================================================
-// PLTStaticToolkit — 静态算法工具集
+// LidarToolkit — 静态算法工具集
 // ============================================================
-class PLTStaticToolkit {
+class LidarToolkit {
 public:
-    PLTStaticToolkit() = delete;
-    ~PLTStaticToolkit() = delete;
+    LidarToolkit() = delete;
+    ~LidarToolkit() = delete;
 
     struct GaussParams {
         double A = 1.0;
@@ -33,11 +33,13 @@ public:
 
     // ── 风廓线反演 ──────────────────────────────────────────
 
+    // ws / cnr 是 view，调用方持有所有权（通常是 ProcessTask 的 unique_ptr 字段），
+    // 只需活到 CalcWindProfile 返回。
     struct WindProfileInput {
         double longitude;  ///< 方位角 (°)
         double latitude;   ///< 仰角 (°)
-        std::shared_ptr<const QVector<double>> ws;
-        std::shared_ptr<const QVector<double>> cnr;
+        const QVector<double> *ws;
+        const QVector<double> *cnr;
     };
 
     struct WindProfileResult {
@@ -47,6 +49,6 @@ public:
         QVector<double> high;
     };
 
-    static std::shared_ptr<WindProfileResult> CalcWindProfile(const QList<WindProfileInput> &beams,
-                                                               double gateSpacingMeters);
+    static std::unique_ptr<WindProfileResult> CalcWindProfile(const QList<WindProfileInput> &beams,
+                                                              double gateSpacingMeters);
 };

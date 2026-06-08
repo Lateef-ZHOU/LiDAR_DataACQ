@@ -100,12 +100,11 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/RUNManager/DeviceManager.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
-        # PLT
-        ${CMAKE_SOURCE_DIR}/include/PLTManager/AxisDataBundle.h
-        ${CMAKE_SOURCE_DIR}/include/PLTManager/NoRollInteractorStyle.h
-        ${CMAKE_SOURCE_DIR}/include/PLTManager/PLTStaticToolkit.h
-        ${CMAKE_SOURCE_DIR}/include/PLTManager/DataProcessor.h
-        ${CMAKE_SOURCE_DIR}/include/PLTManager/DataSaver.h
+        # Frame
+        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/LidarToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameProcessor.h
+        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameSaver.h
+        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/NoRollInteractorStyle.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/QCP2DBase.h
 )
@@ -120,10 +119,9 @@ set(SRC_FILES
         # RUN
         ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
 
-        # PLT
-        ${CMAKE_SOURCE_DIR}/src/PLTManager/PLTStaticToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/PLTManager/DataProcessor.cpp
-        ${CMAKE_SOURCE_DIR}/src/PLTManager/DataSaver.cpp
+        # Frame
+        ${CMAKE_SOURCE_DIR}/src/FrameProcessor/LidarToolkit.cpp
+        ${CMAKE_SOURCE_DIR}/src/FrameProcessor/FrameSaver.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/VTK3DBase.cpp
         ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/QCP2DBase.cpp
 
@@ -183,7 +181,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/PTZ
         ${CMAKE_SOURCE_DIR}/include/RUNManager
-        ${CMAKE_SOURCE_DIR}/include/PLTManager
+        ${CMAKE_SOURCE_DIR}/include/FrameProcessor
 )
 
 target_link_libraries(LiDAR_DataACQ PRIVATE

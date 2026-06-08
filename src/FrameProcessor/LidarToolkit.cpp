@@ -1,4 +1,4 @@
-#include "PLTStaticToolkit.h"
+#include "LidarToolkit.h"
 
 #define M_PI (3.14159265358979323846)
 
@@ -11,7 +11,7 @@ static inline double gauss(const double x, const double A, const double x0, cons
 
 // ────── 初始参数估计 ──────
 
-PLTStaticToolkit::GaussParams PLTStaticToolkit::EstimateInitialParams(const quint64 *y, const int n) {
+LidarToolkit::GaussParams LidarToolkit::EstimateInitialParams(const quint64 *y, const int n) {
     GaussParams p;
     if (n <= 0) return p;
 
@@ -43,7 +43,7 @@ PLTStaticToolkit::GaussParams PLTStaticToolkit::EstimateInitialParams(const quin
 
 // ────── Levenberg-Marquardt 拟合 ──────
 
-PLTStaticToolkit::GaussFitResult PLTStaticToolkit::GaussFitLM(
+LidarToolkit::GaussFitResult LidarToolkit::GaussFitLM(
     const quint64 *y, const int n, const GaussParams &init, const int maxIter, const double tol) {
     constexpr int NP = 4;
 
@@ -198,8 +198,8 @@ bool mat3Inv(const double M[3][3], double inv[3][3]) {
 }
 } // namespace
 
-std::shared_ptr<PLTStaticToolkit::WindProfileResult>
-PLTStaticToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double gateSpacingMeters) {
+std::unique_ptr<LidarToolkit::WindProfileResult>
+LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double gateSpacingMeters) {
     const int N = beams.size();
     if (N < 4) return nullptr;
 
@@ -239,7 +239,7 @@ PLTStaticToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const do
         if (!beams[i].ws || beams[i].ws->size() != nGates) return nullptr;
     }
 
-    auto result = std::make_shared<WindProfileResult>();
+    auto result = std::make_unique<WindProfileResult>();
     result->hSpeed.resize(nGates);
     result->hDir.resize(nGates);
     result->vSpeed.resize(nGates);

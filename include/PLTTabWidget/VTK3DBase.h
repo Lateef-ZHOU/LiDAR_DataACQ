@@ -41,7 +41,9 @@ class VTK3DBase : public QVTKOpenGLNativeWidget {
                        QWidget *parent = nullptr);
 
 public slots:
-    void updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec) const;
+    // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责
+    // （约定：worker 模块自己 invokeMethod 排到 GUI，主线程类只管单线程同步语义）。
+    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const;
     void setColRange(const int &colMin, const int &colMax) const;
     void setRowRange(const int &rowMin, const int &rowMax) const;
     void setValRange(qint64 valMin, qint64 valMax) const;

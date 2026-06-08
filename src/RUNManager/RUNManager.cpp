@@ -18,6 +18,8 @@
 // PTZ + DAQ 两把锁先后拿；中途若 DAQ 拿不到，先归还 PTZ 再退。
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
+    const QDateTime sessionStart = QDateTime::currentDateTime();
+
     // ── acquire ──
     fixedAxisPTZ_ = tryLockPTZ();
     if (!fixedAxisPTZ_)
@@ -58,8 +60,11 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
         }
         else
         {
-            processor_.submit(std::make_unique<ProcessTask>(
-                ResultBase::takeBytes(std::move(daqResult)), /*save=*/true));
+            processor_.submit(std::make_shared<ProcessTask>(
+                ResultBase::takeFrame(std::move(daqResult)),
+                /*save=*/true,
+                sessionStart,
+                QStringLiteral("FixedAxis")));
             appStatus_.showMessage("单轴完成");
         }
     }
@@ -77,6 +82,8 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
 // ============================================================
 QCoro::Task<bool> RUNManager::runDAQTestCoro(int durationSec, bool save)
 {
+    const QDateTime sessionStart = QDateTime::currentDateTime();
+
     // ── acquire ──
     daqTestDAQ_ = tryLockDAQ();
     if (!daqTestDAQ_)
@@ -95,8 +102,11 @@ QCoro::Task<bool> RUNManager::runDAQTestCoro(int durationSec, bool save)
     const bool ok = static_cast<bool>(result);
     if (ok)
     {
-        processor_.submit(std::make_unique<ProcessTask>(
-            ResultBase::takeBytes(std::move(result)), save));
+        processor_.submit(std::make_shared<ProcessTask>(
+            ResultBase::takeFrame(std::move(result)),
+            save,
+            sessionStart,
+            QStringLiteral("DAQTest")));
         appStatus_.showMessage("DAQ 测试完成");
     }
     else

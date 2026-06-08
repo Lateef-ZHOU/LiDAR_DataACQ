@@ -1,7 +1,5 @@
 #pragma once
 #include "AppParamUIStore.h"
-#include "PLTManager/DataProcessor.h"
-#include "PLTManager/DataSaver.h"
 #include "RUNManager/RUNManager.h"
 
 // ============================================================
@@ -57,11 +55,11 @@ private:
 
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
-    // ── 数据处理（DataProcessor 不再持 Device 引用，可先于 RUNManager）──
-    DataProcessor dataProcessor_{*store_.hom3DChart_, *store_.cdl3DChart_,
-                                 *store_.hom2DChart_, *store_.cdl2DChart_};
     // ── 采集运行（DeviceManager 持 PTZ/DAQ Device；result 静态回调
     //              统一吃下"完成 / 断开 / 失败"三种上抛事件）
-    RUNManager runManager_{store_.statusBar, dataProcessor_, this};
-    DataSaver dataSaver_{dataProcessor_};
+    //              内部拥有 FrameProcessor → FrameSaver 整条数据链。
+    RUNManager runManager_{store_.statusBar,
+                           *store_.hom3DChart_, *store_.cdl3DChart_,
+                           *store_.hom2DChart_, *store_.cdl2DChart_,
+                           this};
 };

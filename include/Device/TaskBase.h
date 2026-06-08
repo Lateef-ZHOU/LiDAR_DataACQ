@@ -86,6 +86,27 @@ public:
         // result 在此处析构 → 空壳 Result 销毁
     }
 
+    // 杀鸡取卵 · 零 move 版本：把 Result 整体抬进一个 shared_ptr，再用
+    // aliasing 构造给出一个指向其 QByteArray 子对象的 shared_ptr<const>。
+    //
+    //   · 跟 takeBytes 共享"unique_ptr 消费 = 调用方手里没有残留"的契约；
+    //   · 但不再把 QByteArray 子对象 move 出来，连那一次 d-pointer swap 都省了；
+    //   · ResultBase 整体随 aliasing-shared 一起延寿到最后一个 holder 释放。
+    //     ResultBase 除了 QByteArray 子对象就只有一个 bool frozen_，延寿成本忽略。
+    //
+    // QByteArray 是 protected 基类——外部无法做 static_cast<const QByteArray*>
+    // 切片，所以这一步只能在 ResultBase 自己的成员函数里做，对外是受控出口。
+    //
+    // 典型用法：
+    //   auto frame = ResultBase::takeFrame(std::move(daqResult));   // shared_ptr<const QByteArray>
+    [[nodiscard]] static std::shared_ptr<const QByteArray>
+    takeFrame(std::unique_ptr<ResultBase> result)
+    {
+        std::shared_ptr<ResultBase> holder(std::move(result));
+        return std::shared_ptr<const QByteArray>(
+            holder, static_cast<const QByteArray *>(holder.get()));
+    }
+
 protected:
     // 派生类的算法实现 —— 不直接对外暴露，由基类 feed 编排调用
     virtual void doFeed(const QByteArray &data) = 0;

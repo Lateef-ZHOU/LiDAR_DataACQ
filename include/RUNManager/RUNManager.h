@@ -1,13 +1,13 @@
 #pragma once
 #include <QCoroTask>
 #include "DeviceManager.h"
-#include "PLTManager/DataProcessor.h"
+#include "FrameProcessor/FrameProcessor.h"
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
 //
 // 继承 DeviceManager：所有设备访问 / 鉴权 / Lock 分发都在那一层。
-// 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 DataProcessor"。
+// 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
 //
 // 锁的占用模式：
 //   · 单轴 / 多轴 RUN  —— 同时占 PTZ + DAQ 锁
@@ -45,10 +45,13 @@ class RUNManager : public DeviceManager
 {
     Q_OBJECT
 public:
-    explicit RUNManager(const AppStatusBar &statusBar, DataProcessor &processor,
+    explicit RUNManager(const AppStatusBar &statusBar,
+                        VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                        QCP2DBase &hom2D, QCP2DBase &cdl2D,
                         QObject *parent = nullptr)
         : DeviceManager(statusBar, parent),
-          processor_(processor), appStatus_(statusBar)
+          processor_(hom3D, cdl3D, hom2D, cdl2D, this),
+          appStatus_(statusBar)
     {
     }
 
@@ -122,7 +125,7 @@ private:
     QCoro::Task<bool> runPTZAngleTestCoro(double hAngle, double vAngle);
     QCoro::Task<bool> runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed);
 
-    DataProcessor &processor_;
+    FrameProcessor processor_;  // 拥有，不再是引用
     const AppStatusBar &appStatus_;
 
     // ── 各模块的协程变量 + 锁成员 ──────────────────────────

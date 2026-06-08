@@ -123,10 +123,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
     // ════════════════════════════════════════════════════════════
     // 信号连接（按所属 Tab 分类）
     // ════════════════════════════════════════════════════════════
-    // DataSaver 的 per-frame 路径在自己 ctor 里订阅 DataProcessor::axisDataReady。
-    // TODO: 风廓线聚合路径搬到 DataProcessor 之后，这里补
-    //       connect(&dataProcessor_, &DataProcessor::windProfileReady,
-    //               &dataSaver_, &DataSaver::onWindProfile);
+    // Frame 通路（FrameProcessor → FrameSaver / widgets）全在 RUNManager
+    // 拥有的子树里直接函数调用走完，AppWindow 不参与。
 }
 
 // ============================================================

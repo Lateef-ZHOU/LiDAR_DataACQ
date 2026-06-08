@@ -1,28 +1,36 @@
 #pragma once
-#include "PLTStaticToolkit.h"
-#include "PLTManager/AxisDataBundle.h"
-#include "PLTManager/DataProcessor.h"
+#include <memory>
+#include <QObject>
+#include "LidarToolkit.h"
+
+class ProcessTask;
 
 // ============================================================
-// DataSaver — 异步数据存储
+// FrameSaver — 落盘服务（同步）
 //
-// 构造函数连接 DataProcessor::axisDataReady 信号，
-// 收到 AxisDataBundle 快照后异步写盘。
-// windProfileReady → onWindProfile 连接由外部完成。
+// 是 FrameProcessor 的成员（所有权下层）。Processor 在 process() 末尾
+// 同步调用 save() / onWindProfile()，IO 跑在 Processor 自己的 worker 线程上。
+//
+// 同步选择的依据：低帧率 LiDAR 数据流，IO 不会卡 Processor；省掉异步带来
+// 的 task 生命期管理负担。
+//
+// 任何字段对 saver 都是只读：const shared_ptr<const ProcessTask>& 让
+// saver 既不能 reset / 换指，也不能解引用修改 task 字段。
 // ============================================================
-class DataSaver : public QObject
+class FrameSaver : public QObject
 {
-Q_OBJECT public : explicit DataSaver(DataProcessor &processor, QObject *parent = nullptr);
+    Q_OBJECT
+public:
+    explicit FrameSaver(QObject *parent = nullptr) : QObject(parent) {}
+    ~FrameSaver() override = default;
 
-    void watch(AxisDataBundle result);
+    // task->save == false 时直接返。
+    void save(const std::shared_ptr<const ProcessTask> &task);
 
-public slots:
-    void onAxisDataReady(std::shared_ptr<AxisDataBundle> result);
-    void onWindProfile(std::shared_ptr<const PLTStaticToolkit::WindProfileResult> result,
+    // 风廓线快照落盘。
+    void onWindProfile(const std::unique_ptr<const LidarToolkit::WindProfileResult> &result,
                        const QString &fileStem);
 
 private:
     static void ensureDir(const QString &path);
-    static QString buildDir(const QString &base, const AxisDataBundle &result);
-    static QString buildFileStem(const QDateTime &specTime, double longitude, double latitude);
 };

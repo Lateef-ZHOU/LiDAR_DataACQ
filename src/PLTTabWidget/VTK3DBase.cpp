@@ -67,8 +67,13 @@ VTK3DBase::VTK3DBase(const VTK3DConfig &cfg,
     Render();
 }
 
-void VTK3DBase::updateSpectrum(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec) const {
-    vtkImage->GetPointData()->SetScalars(spec);
+// 同步方法 —— 跨线程 hop 由调用方在 invokeMethod 里负责。
+void VTK3DBase::updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const {
+    // VTK 的 SetScalars 吃 vtkDataArray*（非 const）—— VTK 体系本身的 const
+    // 模型就是漏的（很多写读混合的 setter 都要 non-const）。一次 const_cast
+    // 把泄漏收在唯一一个调用点，上游 (ProcessTask::SpecPtr) 完整保持 pointee const。
+    vtkImage->GetPointData()->SetScalars(
+        const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
     vtkImage->Modified();
     Render();
 }
