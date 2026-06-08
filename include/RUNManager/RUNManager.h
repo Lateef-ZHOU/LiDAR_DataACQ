@@ -62,19 +62,17 @@ public:
     bool startFixedAxis(double hAngle, double vAngle, int durationSec)
     {
         fixedAxisPTZ_ = tryLockPTZ();
-        if (!fixedAxisPTZ_)
-        {
-            appStatus_.showMessage("PTZ 已被占用或未连接");
-            return false;
-        }
         fixedAxisDAQ_ = tryLockDAQ();
-        if (!fixedAxisDAQ_)
+        if (!fixedAxisPTZ_ || !fixedAxisDAQ_)
         {
-            appStatus_.showMessage("DAQ 已被占用或未连接");
+            appStatus_.showMessage("需求设备已被占用或未连接");
+            releaseLockPTZ(fixedAxisPTZ_);
+            releaseLockDAQ(fixedAxisDAQ_);
             fixedAxisPTZ_.reset();
+            fixedAxisDAQ_.reset();
             return false;
         }
-        currentRun_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
+        currentFixedAxis_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
         return true;
     }
 
@@ -170,7 +168,7 @@ private:
     // ── 各模块的协程槽 + 锁成员 ──────────────────────────
     // 锁的"宿主"在这一层：start 时存进来，coro 末尾 reset。模块隔离意味着
     // 每个 stop 函数只能 cancel 本模块的锁，跨模块 kill 自动失效。
-    QCoro::Task<bool> currentRun_;
+    QCoro::Task<bool> currentFixedAxis_;
     std::shared_ptr<PTZLock> fixedAxisPTZ_;
     std::shared_ptr<DAQLock> fixedAxisDAQ_;
 
