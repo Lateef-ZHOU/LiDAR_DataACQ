@@ -3,17 +3,38 @@
 // ============================================================
 // RUNManager 协程体——4 个 runXxxCoro 的状态机逻辑
 //
-// 调用入口在头文件的 start* 系列；那里负责验状态、拿锁、存 Task。
-// 这里只关心"协程身上跑什么"——co_await、co_return、release + reset。
+// 协程三段式（acquire → work → release）：
+//   ① 拿锁 + 失败提示 + 早退（acquire）
+//   ② 任务编排 + 等结果（work）
+//   ③ 释放锁 + reset 成员（release）
+//
+// 这套对称之所以好：start 函数只判"协程槽是否空闲"，acquire/release 责任
+// 全在协程内；start 失败的提示（PTZ/DAQ 占用 / 未连接）也由协程统一报。
 // ============================================================
 
 // ============================================================
 // 模块一：单轴 RUN
 // ============================================================
-// PTZ 转到位 → DAQ 采集 → 投递。中断 / 失败两条路径都汇入末尾的
-// releaseLockXXX + reset。
+// PTZ + DAQ 两把锁先后拿；中途若 DAQ 拿不到，先归还 PTZ 再退。
 QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int durationSec)
 {
+    // ── acquire ──
+    fixedAxisPTZ_ = tryLockPTZ();
+    if (!fixedAxisPTZ_)
+    {
+        appStatus_.showMessage("PTZ 已被占用或未连接");
+        co_return false;
+    }
+    fixedAxisDAQ_ = tryLockDAQ();
+    if (!fixedAxisDAQ_)
+    {
+        appStatus_.showMessage("DAQ 已被占用或未连接");
+        releaseLockPTZ(fixedAxisPTZ_);
+        fixedAxisPTZ_.reset();
+        co_return false;
+    }
+
+    // ── work ──
     bool ok = true;
 
     appStatus_.showMessage("PTZ 转到位中...");
@@ -42,6 +63,7 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
         }
     }
 
+    // ── release ──
     releaseLockDAQ(fixedAxisDAQ_);
     releaseLockPTZ(fixedAxisPTZ_);
     fixedAxisDAQ_.reset();
@@ -54,6 +76,15 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
 // ============================================================
 QCoro::Task<bool> RUNManager::runDAQTestCoro(int durationSec, bool save)
 {
+    // ── acquire ──
+    daqTestDAQ_ = tryLockDAQ();
+    if (!daqTestDAQ_)
+    {
+        appStatus_.showMessage("DAQ 已被占用或未连接");
+        co_return false;
+    }
+
+    // ── work ──
     appStatus_.showMessage(QString("DAQ 测试采集中 (%1 秒)%2...")
                                .arg(durationSec)
                                .arg(save ? "（落盘）" : "（不落盘）"));
@@ -70,16 +101,27 @@ QCoro::Task<bool> RUNManager::runDAQTestCoro(int durationSec, bool save)
     {
         appStatus_.showMessage("DAQ 测试失败 / 取消");
     }
+
+    // ── release ──
     releaseLockDAQ(daqTestDAQ_);
     daqTestDAQ_.reset();
     co_return ok;
 }
 
 // ============================================================
-// 模块三：PTZ 设备测试
+// 模块三：PTZ 设备测试（角度 / 方向共享槽位）
 // ============================================================
 QCoro::Task<bool> RUNManager::runPTZAngleTestCoro(double hAngle, double vAngle)
 {
+    // ── acquire ──
+    ptzTestPTZ_ = tryLockPTZ();
+    if (!ptzTestPTZ_)
+    {
+        appStatus_.showMessage("PTZ 已被占用或未连接");
+        co_return false;
+    }
+
+    // ── work ──
     appStatus_.showMessage(QString("PTZ 测试转向 (%1°, %2°)...")
                                .arg(hAngle, 0, 'f', 2).arg(vAngle, 0, 'f', 2));
     std::shared_ptr<PTZTask> plan =
@@ -88,6 +130,8 @@ QCoro::Task<bool> RUNManager::runPTZAngleTestCoro(double hAngle, double vAngle)
 
     const bool ok = static_cast<bool>(result);
     appStatus_.showMessage(ok ? "PTZ 角度测试到位" : "PTZ 角度测试失败 / 取消");
+
+    // ── release ──
     releaseLockPTZ(ptzTestPTZ_);
     ptzTestPTZ_.reset();
     co_return ok;
@@ -96,6 +140,15 @@ QCoro::Task<bool> RUNManager::runPTZAngleTestCoro(double hAngle, double vAngle)
 // 方向运动靠"硬限位"自然终止；中途松开按键 → cancelPTZ → null。
 QCoro::Task<bool> RUNManager::runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed)
 {
+    // ── acquire ──
+    ptzTestPTZ_ = tryLockPTZ();
+    if (!ptzTestPTZ_)
+    {
+        appStatus_.showMessage("PTZ 已被占用或未连接");
+        co_return false;
+    }
+
+    // ── work ──
     appStatus_.showMessage("PTZ 方向运动中...");
     std::shared_ptr<PTZTask> plan =
         std::make_shared<PTZDirecTask>(dir, hSpeed, vSpeed);
@@ -103,6 +156,8 @@ QCoro::Task<bool> RUNManager::runPTZDirecTestCoro(PelcoD::Direction dir, int hSp
 
     const bool ok = static_cast<bool>(result);
     appStatus_.showMessage(ok ? "PTZ 到限位停止" : "PTZ 方向运动停止");
+
+    // ── release ──
     releaseLockPTZ(ptzTestPTZ_);
     ptzTestPTZ_.reset();
     co_return ok;

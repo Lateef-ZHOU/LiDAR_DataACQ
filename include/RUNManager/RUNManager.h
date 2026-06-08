@@ -56,22 +56,12 @@ public:
     ~RUNManager() override = default;
 
     // ╔══ 模块一：单轴 / 多轴 RUN ════════════════════════════╗
-    // "是否在跑"完全由 tryLockXXX 裁决——拿不到锁就是被自己（上一轮还
-    // 没退场的协程）或别人占着。不再写 current*_.isReady() 守卫，因为
-    // tryLock 失败本身已经表达了同样的信息。
+    // start 只判一件事：协程槽是否空闲——若占着说明正在跑，幂等返回。
+    // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。
     bool startFixedAxis(double hAngle, double vAngle, int durationSec)
     {
-        fixedAxisPTZ_ = tryLockPTZ();
-        fixedAxisDAQ_ = tryLockDAQ();
-        if (!fixedAxisPTZ_ || !fixedAxisDAQ_)
-        {
-            appStatus_.showMessage("需求设备已被占用或未连接");
-            releaseLockPTZ(fixedAxisPTZ_);
-            releaseLockDAQ(fixedAxisDAQ_);
-            fixedAxisPTZ_.reset();
-            fixedAxisDAQ_.reset();
+        if (!fixedAxisCoro_.isReady())
             return false;
-        }
         fixedAxisCoro_ = runFixedAxisCoro(hAngle, vAngle, durationSec);
         return true;
     }
@@ -93,12 +83,8 @@ public:
     // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
     bool startDAQTest(int durationSec, bool save)
     {
-        daqTestDAQ_ = tryLockDAQ();
-        if (!daqTestDAQ_)
-        {
-            appStatus_.showMessage("DAQ 已被占用或未连接");
+        if (!daqTestCoro_.isReady())
             return false;
-        }
         daqTestCoro_ = runDAQTestCoro(durationSec, save);
         return true;
     }
@@ -113,24 +99,16 @@ public:
     // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
     bool startPTZAngleTest(double hAngle, double vAngle)
     {
-        ptzTestPTZ_ = tryLockPTZ();
-        if (!ptzTestPTZ_)
-        {
-            appStatus_.showMessage("PTZ 已被占用或未连接");
+        if (!ptzTestCoro_.isReady())
             return false;
-        }
         ptzTestCoro_ = runPTZAngleTestCoro(hAngle, vAngle);
         return true;
     }
 
     bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed)
     {
-        ptzTestPTZ_ = tryLockPTZ();
-        if (!ptzTestPTZ_)
-        {
-            appStatus_.showMessage("PTZ 已被占用或未连接");
+        if (!ptzTestCoro_.isReady())
             return false;
-        }
         ptzTestCoro_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
         return true;
     }
