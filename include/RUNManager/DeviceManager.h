@@ -143,7 +143,7 @@ public:
         result_ = nullptr;
         // submit 成功 → 真挂起；失败 → 不挂起，立即落到 await_resume。
         // 两条路径都汇入 await_resume，h_ 的清零交给那里统一处理。
-        return dm_.submitTask(task_, lock_.get());
+        return dm_.submitTask(task_, lock_);
     }
 
     std::unique_ptr<ResultT> await_resume() noexcept
@@ -232,7 +232,8 @@ public:
     // 拒绝条件：① 已被持有  ② 设备未连接
     [[nodiscard]] std::shared_ptr<PTZLock> tryLockPTZ()
     {
-        if (!canSubmitPTZ(nullptr)) // 设备未连接也算拒绝
+        // 复用裸路径准入：空 shared_ptr → 要求 DM 空闲 + 设备已连
+        if (!canSubmitPTZ({}))
             return nullptr;
         auto lock = std::make_shared<PTZLock>();
         ptzLock_ = lock;
@@ -240,7 +241,7 @@ public:
     }
     [[nodiscard]] std::shared_ptr<DAQLock> tryLockDAQ()
     {
-        if (!canSubmitDAQ(nullptr)) // 设备未连接也算拒绝
+        if (!canSubmitDAQ({}))
             return nullptr;
         auto lock = std::make_shared<DAQLock>();
         daqLock_ = lock;
@@ -251,14 +252,14 @@ public:
     // 不查 isOpen——断联场景下也要能清理。
     void releaseLockPTZ(const std::shared_ptr<PTZLock> &lock) noexcept
     {
-        if (!isCurrentLock(lock.get()))
+        if (!isCurrentLock(lock))
             return;
         ptzLock_.reset();
         ptz_.finishRun(nullptr);
     }
     void releaseLockDAQ(const std::shared_ptr<DAQLock> &lock) noexcept
     {
-        if (!isCurrentLock(lock.get()))
+        if (!isCurrentLock(lock))
             return;
         daqLock_.reset();
         daq_.finishRun(nullptr);
@@ -266,6 +267,8 @@ public:
 
     // ── 取消正在等待的协程（严格身份核对）─────────────────
     // 调用方必须能提供当前认可的 Lock 才能取消——跟 release 同档。
+    // 空 shared_ptr（调用方手里没锁）直接拒——cancel 不接受裸调用，
+    // 防 "无锁就能 SIGKILL" 的越权。
     //
     // 关键设计取舍：DM **不暴露 currentXXXLock 这类访问器**。各运行模块
     // 在 RUNManager 一侧用自己的 shared_ptr<Lock> 成员存住锁，stop 函数
@@ -273,27 +276,30 @@ public:
     // 要么是别人的锁，鉴权自然过不去——模块隔离落地为编译期事实。
     //
     // 不查 isOpen——断联触发的清理路径同样要能 cancel。
-    void cancelPTZ(PTZLock *lock) noexcept
+    void cancelPTZ(const std::shared_ptr<PTZLock> &lock) noexcept
     {
-        if (!isCurrentLock(lock))
+        if (!lock || !isCurrentLock(lock))
             return;
         ptz_.finishRun(nullptr);
     }
-    void cancelDAQ(DAQLock *lock) noexcept
+    void cancelDAQ(const std::shared_ptr<DAQLock> &lock) noexcept
     {
-        if (!isCurrentLock(lock))
+        if (!lock || !isCurrentLock(lock))
             return;
         daq_.finishRun(nullptr);
     }
 
     // ── 任务下发（外部验证：身份匹配 OR 空闲+连接）──────────
-    [[nodiscard]] bool submitTask(std::shared_ptr<PTZTask> task, PTZLock *lock)
+    // lock 为空 shared_ptr 即"裸路径":DM 空闲 + 设备已连才放行。
+    [[nodiscard]] bool submitTask(std::shared_ptr<PTZTask> task,
+                                  const std::shared_ptr<PTZLock> &lock)
     {
         if (!canSubmitPTZ(lock))
             return false;
         return ptz_.startRun(std::move(task));
     }
-    [[nodiscard]] bool submitTask(std::shared_ptr<DAQTask> task, DAQLock *lock)
+    [[nodiscard]] bool submitTask(std::shared_ptr<DAQTask> task,
+                                  const std::shared_ptr<DAQLock> &lock)
     {
         if (!canSubmitDAQ(lock))
             return false;
@@ -306,28 +312,28 @@ public:
 
 private:
     // ── 身份鉴权（严格版，内部用）─────────────────────────
-    // weak.lock().get() == p 一句话覆盖三种情况：
-    //   · 同时 null（DM 空闲 + 调用方传 nullptr）→ 通过
-    //   · 同时非 null 且相等                     → 通过
-    //   · 任何不符                               → 拒绝
-    [[nodiscard]] bool isCurrentLock(const PTZLock *p) const noexcept
+    // shared_ptr 的 operator== 比较的就是底层指针——三种情况同一表达式覆盖：
+    //   · 同时 null（DM 空闲 + 调用方传空 shared_ptr）→ 通过
+    //   · 同时非 null 且指向同一对象                    → 通过
+    //   · 任何不符                                       → 拒绝
+    [[nodiscard]] bool isCurrentLock(const std::shared_ptr<PTZLock> &p) const noexcept
     {
-        return ptzLock_.lock().get() == p;
+        return ptzLock_.lock() == p;
     }
-    [[nodiscard]] bool isCurrentLock(const DAQLock *p) const noexcept
+    [[nodiscard]] bool isCurrentLock(const std::shared_ptr<DAQLock> &p) const noexcept
     {
-        return daqLock_.lock().get() == p;
+        return daqLock_.lock() == p;
     }
 
     // ── submit 准入（外部用：身份匹配 OR DM 空闲 + 设备已连）──
     // 后半句的 isOpen 跟 tryLockXXX 的入口检查对齐：裸路径只在设备能
     // 接收指令时放行。"已持锁"路径不再查 isOpen（断联会让 startRun 这一
     // 层兜底返 false，task.cb 会拿到 nullptr）。
-    [[nodiscard]] bool canSubmitPTZ(const PTZLock *p) const noexcept
+    [[nodiscard]] bool canSubmitPTZ(const std::shared_ptr<PTZLock> &p) const noexcept
     {
         return isCurrentLock(p) || (ptzLock_.expired() && ptz_.handle().isOpen());
     }
-    [[nodiscard]] bool canSubmitDAQ(const DAQLock *p) const noexcept
+    [[nodiscard]] bool canSubmitDAQ(const std::shared_ptr<DAQLock> &p) const noexcept
     {
         return isCurrentLock(p) || (daqLock_.expired() && daq_.handle().isOpen());
     }

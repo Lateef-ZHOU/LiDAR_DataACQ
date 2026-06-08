@@ -68,10 +68,9 @@ public:
 
     void stopFixedAxis()
     {
-        if (fixedAxisPTZ_)
-            cancelPTZ(fixedAxisPTZ_.get());
-        if (fixedAxisDAQ_)
-            cancelDAQ(fixedAxisDAQ_.get());
+        // cancelXXX 自己拦空 shared_ptr，外面不用再 if 一道
+        cancelPTZ(fixedAxisPTZ_);
+        cancelDAQ(fixedAxisDAQ_);
     }
 
     // 多轴模式：等单轴 demo 验证通过后再实现
@@ -91,8 +90,7 @@ public:
 
     void stopDAQTest()
     {
-        if (daqTestDAQ_)
-            cancelDAQ(daqTestDAQ_.get());
+        cancelDAQ(daqTestDAQ_);
     }
 
     // ╔══ 模块三：PTZ 设备测试（仅占 PTZ 锁）════════════════╗
@@ -115,8 +113,7 @@ public:
 
     void stopPTZ()
     {
-        if (ptzTestPTZ_)
-            cancelPTZ(ptzTestPTZ_.get());
+        cancelPTZ(ptzTestPTZ_);
     }
 
 private:
@@ -134,10 +131,8 @@ private:
     {
         auto frame = std::make_shared<const QByteArray>(
             ResultBase::takeBytes(std::move(result)));
-        QMetaObject::invokeMethod(&processor_,
-                                  [this, frame, save]
-                                  { processor_.processFrame(frame, save); },
-                                  Qt::QueuedConnection);
+        QMetaObject::invokeMethod(&processor_, [this, frame, save]
+                                  { processor_.processFrame(frame, save); }, Qt::QueuedConnection);
     }
 
     DataProcessor &processor_;
