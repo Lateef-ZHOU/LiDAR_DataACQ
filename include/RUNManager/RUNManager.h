@@ -36,9 +36,8 @@
 // ============================================================
 // 文件拆分
 // ============================================================
-// start / stop / 多轴 stub / 构造 / 析构 / dispatchFrame 模板 / 成员声明
-// 都在这个头里。每个 start 体很短（验状态 + 拿锁 + 存协程帧），值得放在
-// 调用方一目了然的位置。
+// start / stop / 多轴 stub / 构造 / 析构 / 成员声明都在这个头里。
+// 每个 start 体很短（验状态 + 启协程），值得放在调用方一目了然的位置。
 //
 // 4 个 runXxxCoro 协程体——是真正的状态机逻辑，放在 RUNManager.cpp 里。
 // ============================================================
@@ -122,18 +121,6 @@ private:
     QCoro::Task<bool> runDAQTestCoro(int durationSec, bool save);
     QCoro::Task<bool> runPTZAngleTestCoro(double hAngle, double vAngle);
     QCoro::Task<bool> runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed);
-
-    // ── DAQ 字节移交 DataProcessor 线程（模板，留在头里）──
-    // 用 lambda 形式的 invokeMethod：Qt6 支持，参数 (frame, save) 不用注册
-    // 元类型。frame 用 shared_ptr 包一份字节，跨线程零拷贝。
-    template <typename Result>
-    void dispatchFrame(std::unique_ptr<Result> result, bool save)
-    {
-        auto frame = std::make_shared<const QByteArray>(
-            ResultBase::takeBytes(std::move(result)));
-        QMetaObject::invokeMethod(&processor_, [this, frame, save]
-                                  { processor_.processFrame(frame, save); }, Qt::QueuedConnection);
-    }
 
     DataProcessor &processor_;
     const AppStatusBar &appStatus_;

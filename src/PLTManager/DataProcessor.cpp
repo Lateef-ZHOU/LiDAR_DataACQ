@@ -26,10 +26,32 @@ DataProcessor::~DataProcessor() { stop(); }
 
 void DataProcessor::run()
 {
-    // TODO: processFrame 的实现需要重写为基于 DAQResult 字节流的解析路径，
-    //       完成后 emit homSpectrumUpdated / cdlSpectrumUpdated / *WSUpdated /
-    //       *CNRUpdated / axisDataReady。当前 run() 仅起事件循环等待。
+    // 起事件循环，等 submit 通过 invokeMethod 把 process() 调用排进来。
     exec();
+}
+
+// [任意线程入口] 异步投递。
+//
+// unique_ptr 进来表达独占所有权（"我把这个 task 交给你了"），但 lambda
+// 跨线程捕获要 Copyable，所以入口处 wrap 成 shared_ptr 再 capture。
+// 调用方 unique_ptr 在此处被 move 走，离开 submit 后已为空——独占语义
+// 落在调用点完成。
+void DataProcessor::submit(std::unique_ptr<ProcessTask> task)
+{
+    if (!task)
+        return;
+    auto shared = std::shared_ptr<ProcessTask>(std::move(task));
+    QMetaObject::invokeMethod(this, [this, shared]
+                              { process(shared); }, Qt::QueuedConnection);
+}
+
+// [DataProcessor 自己的事件循环线程] 真正的处理逻辑。
+void DataProcessor::process(std::shared_ptr<ProcessTask> task)
+{
+    Q_UNUSED(task);
+    // TODO: 字节流解析 → extractHOM / extractCDL / computeWindCNR →
+    //       emit homSpectrumUpdated / cdlSpectrumUpdated / *WSUpdated /
+    //       *CNRUpdated / axisDataReady；task->save 控制是否触发 DataSaver。
 }
 
 void DataProcessor::stop()

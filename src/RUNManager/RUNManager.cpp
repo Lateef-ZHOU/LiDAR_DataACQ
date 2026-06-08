@@ -58,7 +58,8 @@ QCoro::Task<bool> RUNManager::runFixedAxisCoro(double hAngle, double vAngle, int
         }
         else
         {
-            dispatchFrame(std::move(daqResult), /*save=*/true);
+            processor_.submit(std::make_unique<ProcessTask>(
+                ResultBase::takeBytes(std::move(daqResult)), /*save=*/true));
             appStatus_.showMessage("单轴完成");
         }
     }
@@ -94,7 +95,8 @@ QCoro::Task<bool> RUNManager::runDAQTestCoro(int durationSec, bool save)
     const bool ok = static_cast<bool>(result);
     if (ok)
     {
-        dispatchFrame(std::move(result), save);
+        processor_.submit(std::make_unique<ProcessTask>(
+            ResultBase::takeBytes(std::move(result)), save));
         appStatus_.showMessage("DAQ 测试完成");
     }
     else
