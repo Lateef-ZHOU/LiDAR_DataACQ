@@ -9,13 +9,10 @@
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>
-#include <QList>
 #include <QMetaObject>
-#include <QMutex>
 #include <QString>
 #include <QThread>
 #include <QVector>
-#include <QWaitCondition>
 #include <Qt>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
@@ -47,8 +44,13 @@ class ProcessTask
 {
 public:
     using RawFramePtr = std::shared_ptr<const QByteArray>;
-    using SpecPtr    = vtkSmartPointer<const vtkUnsignedLongLongArray>;
-    using WindVecPtr = std::shared_ptr<const QVector<double>>;
+    // 注意：SpecPtr 的 pointee 非 const。VTK 的 vtkSmartPointer<const T> 无法
+    // 赋值（其 operator= 会把 const T* 喂给 vtkSmartPointerBase 的非 const
+    // 形参，编译不过），所以 pointee-const 在 VTK 这条线根本表达不出来。
+    // 对下游的只读保证靠 const ProcessTask&（不能 reseat 智能指针）；pointee
+    // 本身因 GetPointer 非 const 而无法封死，是 VTK 的固有漏洞，认了。
+    using SpecPtr    = vtkSmartPointer<vtkUnsignedLongLongArray>;
+    using WindVecPtr = std::shared_ptr<const QVector<double>>;  // 这条 shared_ptr 真能锁 pointee
 
     ProcessTask(RawFramePtr rawFrame,
                 bool save,
@@ -89,17 +91,23 @@ public:
 // ============================================================
 // FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
 //
-// 线程模型：QThread 子类 + 自家 producer-consumer 队列（不用 Qt event loop）。
-//   · ctor 直接 start()，run() 进入自家循环
-//   · submit() 任意线程入，QMutex 保护 push、QWaitCondition 唤醒 worker
-//   · run() 单线程串行 pop → process()，windBuf_ 不需要锁
-//   · 析构 set stopping_ → wake → wait
+// 线程模型：QObject + 自家 QThread + Qt 事件循环。
+//   · 本体是 QObject（无 parent —— moveToThread 要求对象无父）；ctor 在主
+//     线程跑，把自己 moveToThread(&thread_) 到内部那条 worker 线程，再
+//     thread_.start() 拉起默认事件循环。
+//   · submit() 任意线程入，invokeMethod(this, …, QueuedConnection) 把活儿
+//     投进 worker 的事件循环。事件循环天生 FIFO，process() 一个接一个串行
+//     执行 —— windBuf_ 这类状态变量只被 worker 线程摸，无需任何锁。
+//   · 析构在主线程：thread_.quit() + wait() 收尾。
 //
-// 为什么不走 Qt 事件循环 + invokeMethod 路径？
-//   QThread 子类的 QObject 亲缘性默认在构造它的线程上（通常是 GUI），要让
-//   invokeMethod(this) 真的排到 worker 必须 moveToThread(this) —— 这一步
-//   语义模糊（"把还没起的线程当目标"），析构期间也有 corner case。
-//   producer-consumer 队列把所有跨线程语义摆在明面上，没什么可绕的。
+// 为什么是事件循环而不是手搓 producer-consumer 队列？
+//   风廓线移位寄存器是 Processor 自己的状态。事件循环本来就是一个经过千锤
+//   百炼的 FIFO 队列 + 串行执行器，拿来即用、语义清楚；手搓 QMutex +
+//   QWaitCondition 是在重新发明它，还多一份出错面。
+//
+// 为什么不是 moveToThread(this)（QThread 子类自移）？
+//   那个反模式里 this 既是被移动对象又是目标线程，构造期线程归属拧巴。这里
+//   thread_ 是独立的成员线程，主线程构造、主线程发起 move —— 标准且干净。
 //
 // 跨线程约定（项目级）：
 //   主线程的类（VTK3DBase / QCP2DBase）是纯同步 API，不感知线程。Worker
@@ -107,61 +115,39 @@ public:
 //     · 自家提供异步接口给主线程（submit）
 //     · 自家 invokeMethod 把绘图调用排到 widget 那一头（这边主动 hop 过去）
 //
-// FrameSaver 是 Processor 的成员，同步借用 task；不跨线程，不需要 hop。
+// FrameSaver 是 Processor 的成员（parent=this，随 move 一起迁到 worker
+// 线程），同步借用 task；不跨线程，不需要 hop。
 //
 // 所有权树：RUNManager → FrameProcessor → FrameSaver。
 // ============================================================
-class FrameProcessor : public QThread
+class FrameProcessor : public QObject
 {
     Q_OBJECT
 public:
     explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
-                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                            QObject *parent = nullptr)
-        : QThread(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D)
+                            QCP2DBase &hom2D, QCP2DBase &cdl2D)
+        : hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D)
     {
-        start();
+        // 本对象（含子对象 saver_）迁到 worker 线程，再拉起事件循环。
+        moveToThread(&thread_);
+        thread_.start();
     }
 
     ~FrameProcessor() override
     {
-        {
-            QMutexLocker lk(&mtx_);
-            stopping_ = true;
-        }
-        cv_.wakeAll();
-        wait();
+        thread_.quit();
+        thread_.wait();
     }
 
-    // [任意线程入口] 推队列就返。
+    // [任意线程入口] 把任务投进 worker 事件循环就返；不阻塞调用方。
     void submit(std::shared_ptr<ProcessTask> task)
     {
         if (!task)
             return;
-        {
-            QMutexLocker lk(&mtx_);
-            queue_.append(std::move(task));
-        }
-        cv_.wakeOne();
-    }
-
-protected:
-    void run() override
-    {
-        while (true)
-        {
-            std::shared_ptr<ProcessTask> task;
-            {
-                QMutexLocker lk(&mtx_);
-                while (queue_.isEmpty() && !stopping_)
-                    cv_.wait(&mtx_);
-                if (stopping_ && queue_.isEmpty())
-                    return;
-                task = std::move(queue_.front());
-                queue_.removeFirst();
-            }
-            process(std::move(task));
-        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, task = std::move(task)]() mutable { process(std::move(task)); },
+            Qt::QueuedConnection);
     }
 
 private:
@@ -336,7 +322,7 @@ private:
     using WindCNR = std::pair<std::shared_ptr<const QVector<double>>,
                               std::shared_ptr<const QVector<double>>>;
 
-    static WindCNR computeWindCNR(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec,
+    static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
                                   const int &rows, const int &cols,
                                   const double &slope, const double &intercept)
     {
@@ -357,18 +343,16 @@ private:
         return {ws, cnr};  // 隐式 shared<QVector> → shared<const QVector>
     }
 
+    // ── worker 线程（本对象 moveToThread 的目标，事件循环跑在其上）──
+    // 声明在最前 → 析构序最后；dtor 体已先 quit()+wait()，这里只是兜底。
+    QThread thread_;
+
     // ── 下游 ──────────────────────────────────────────────
     VTK3DBase &hom3D_;
     VTK3DBase &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
-    FrameSaver saver_;
-
-    // ── 收件队列（cross-thread 唯一 sync 点）─────────────
-    QMutex mtx_;
-    QWaitCondition cv_;
-    QList<std::shared_ptr<ProcessTask>> queue_;
-    bool stopping_ = false;
+    FrameSaver saver_{this};  // parent=this → 随 moveToThread 一起迁到 worker
 
     // ── 风廓线累积器（仅 worker 线程访问，无锁）──────────
     static constexpr int kWindAxes = 4;

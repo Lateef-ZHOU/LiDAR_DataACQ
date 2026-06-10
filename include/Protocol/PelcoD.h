@@ -53,6 +53,21 @@ namespace PelcoD
         LeftUp = 0x0c,
         Stop = 0x00   // 九宫格中心键，复用 buildStop 帧
     };
+    [[nodiscard]] inline QString directionToString(Direction dir)
+    {
+        switch (dir)
+        {
+        case Up: return "上";
+        case RightUp: return "右上";
+        case Right: return "右";
+        case RightDown: return "右下";
+        case Down: return "下";
+        case LeftDown: return "左下";
+        case Left: return "左";
+        case LeftUp: return "左上";
+        case Stop: return "停止";
+        }
+    }
 
     // ── 7 字节帧 + 校验（发送侧）────────────────────────
     [[nodiscard]] inline QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,

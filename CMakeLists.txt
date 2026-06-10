@@ -84,11 +84,26 @@ set(INCLUDE_FILES
         # 协议层（framing 原语，不随设备变）
         ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h
         ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h
+        ${CMAKE_SOURCE_DIR}/include/Protocol/SleepWire.h
 
-        # Device 基类
-        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
+        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param）
+        ${CMAKE_SOURCE_DIR}/include/Handle/HandleBase.h
+        ${CMAKE_SOURCE_DIR}/include/Handle/SerialHandle.h
+        ${CMAKE_SOURCE_DIR}/include/Handle/PcapHandle.h
+        ${CMAKE_SOURCE_DIR}/include/Handle/SleepHandle.h
+
+        # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result）
+        ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
+        ${CMAKE_SOURCE_DIR}/include/Task/PTZTask.h
+        ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
+        ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
+
+        # Device 基类（DeviceBase + DeviceManager）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h
+        # Device 具体（各自一个 Device 子类）
+        ${CMAKE_SOURCE_DIR}/include/Device/SerialDevice.h
+        ${CMAKE_SOURCE_DIR}/include/Device/PcapDevice.h
+        ${CMAKE_SOURCE_DIR}/include/Device/SleepDevice.h
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -97,7 +112,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
         # RUN
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/DeviceManager.h
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/TaskAwaiter.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # Frame
@@ -178,6 +193,8 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/PTZTabWidget
         ${CMAKE_SOURCE_DIR}/include/RUNTabWidget
         ${CMAKE_SOURCE_DIR}/include/PLTTabWidget
+        ${CMAKE_SOURCE_DIR}/include/Handle
+        ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/PTZ
         ${CMAKE_SOURCE_DIR}/include/RUNManager

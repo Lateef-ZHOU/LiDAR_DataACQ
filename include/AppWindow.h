@@ -55,8 +55,8 @@ private:
 
     // ── 参数与 UI 控件聚合 ────────────────────────────────────
     AppParamUIStore store_;
-    // ── 采集运行（DeviceManager 持 PTZ/DAQ Device；result 静态回调
-    //              统一吃下"完成 / 断开 / 失败"三种上抛事件）
+    // ── 采集运行（RUNManager 持 ptz_/daq_ 两台设备，各自带锁层；result
+    //              静态回调统一吃下"完成 / 断开 / 失败"三种上抛事件）
     //              内部拥有 FrameProcessor → FrameSaver 整条数据链。
     RUNManager runManager_{store_.statusBar,
                            *store_.hom3DChart_, *store_.cdl3DChart_,

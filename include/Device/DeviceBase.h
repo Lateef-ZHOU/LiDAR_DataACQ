@@ -4,9 +4,8 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
-#include "HandleBase.h"
-#include "Protocol/PelcoD.h"
-#include "Device/TaskBase.h"
+#include "Handle/HandleBase.h"
+#include "Task/TaskBase.h"
 
 // ============================================================
 // DeviceBase<HandleT, PlanT> — 设备模板基类
@@ -58,6 +57,7 @@ class DeviceBase : public QObject
 {
 public:
     using ParamType = typename HandleT::ParamType;
+    using TaskType = PlanT;  // 给 DeviceManager / TaskAwaiter 反查任务类型
     using ResultT = typename PlanT::ResultType;
     using FeedFn = void (*)(DeviceBase *, const QByteArray &);
 
@@ -84,8 +84,12 @@ public:
 
     [[nodiscard]] const HandleT &handle() const { return handle_; }
 
+protected:
     // ════════════════════════════════════════════════════════════
-    // 2. Task                             [主]
+    // 2. Task                       [主，仅子类 DeviceManager 调用]
+    //
+    // startRun / finishRun 收紧为 protected：对外只暴露 DeviceManager 的
+    // tryLock / submitTask / releaseLock / cancel，裸状态机入口不外泄。
     //
     // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。
     // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
@@ -199,9 +203,13 @@ private:
     {
         if (self->result_->feed(raw))
         {
-            QMetaObject::invokeMethod(self, &DeviceBase::finishRun,
-                                      Qt::QueuedConnection,
-                                      std::move(self->result_));
+            // functor 形（lambda）才真支持 move-only 参数排队；PMF 形
+            // (&DeviceBase::finishRun) 走元类型 marshal，会试图拷贝 unique_ptr。
+            QMetaObject::invokeMethod(
+                self,
+                [self, r = std::move(self->result_)]() mutable
+                { self->finishRun(std::move(r)); },
+                Qt::QueuedConnection);
             self->feedFn_.store(&idleFn, std::memory_order_release);
         }
     }
@@ -218,28 +226,25 @@ private:
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
 
-    // [主] Handle::connectionChanged 信号槽。AutoConnection 自动 queued，
-    //      到这里时已经在主线程；可以安全 finishRun（resendTimer_ 同线程）。
+protected:
+    // [主] Handle::connectionChanged 的处理 —— 虚函数，分层 override。
+    //      AutoConnection 自动 queued，到这里已在主线程，可安全 finishRun。
     //
-    //      断开 → finishRun(nullptr) 经当前 task.cb 闪 null 给协程 Awaiter
-    //      （若有），Awaiter 唤醒 coro、coro 走 cleanup 路径。
-    //      DM 那边自己订阅同一 connectionChanged 信号，清自己的弱锁。
+    //      DeviceBase 这层只管"立即停"：断开 → finishRun(nullptr) 经当前
+    //      task.cb 闪 null 给协程 Awaiter（若有），coro 走 cleanup 路径。
+    //
+    //      锁层（DeviceManager）override 本函数：先调 Base:: 停机，再查锁、
+    //      经锁 emit deviceLost 连坐停模块、释放自锁。一条信号连接 + 虚分派，
+    //      处理顺序由 override 显式保证（不再靠两条 connect 的先后）。
     //      重连不上抛——已连成功没什么"上层应立刻响应"的语义。
-    void handleConnChanged(bool connected)
+    virtual void handleConnChanged(bool connected)
     {
-        // 断联：finishRun(nullptr) 停状态机 + 把"任务失败"经 task.cb 闪给
-        // 发起方（若当前有 task 在跑；cachedPlan_ 为空时这步是 no-op）。
-        //
-        // DM 那边自己 connect 到 handle_.connectionChanged 信号——Qt 自带
-        // 多播能力，DeviceBase 不必再代发一次。AutoConnection 在跨线程时
-        // 会自动 queued，所以两个 slot（这里的 handleConnChanged 和 DM 的
-        // lambda）在主线程上顺序执行：先停状态机/上抛 null，再清弱锁。
-        // 重连：不主动清——上一次断联已经走过 finishRun，状态机本就干净。
         if (connected)
             return;
         finishRun(nullptr);
     }
 
+private:
     // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
     void onResendTimeout()
     {
@@ -259,80 +264,147 @@ private:
 };
 
 // ============================================================
-// SerialDevice — 串口 / 云台
+// DeviceLock — 模块级排他令牌（QObject）+ 断联回程信号
+//
+// 没有任何按设备区分的状态——单一类型即可。一个运行模块造一把锁，名下
+// 多台设备的 DeviceManager 弱引用都指向同一把（单轴 = PTZ + DAQ 共享）。
+//
+// deviceLost：设备断联时由对应设备的 DeviceManager 触发 → emit。RUNManager
+// 造锁后把本信号连到"停本模块"的 stop 槽，于是断联 → 模块自停（cancel 名下
+// 所有设备）。用 QObject 信号而非 std::function：连接随任一端析构自动断开，
+// 不留悬空回调。
+//
+// 仍是 identity 令牌：Q_DISABLE_COPY 禁拷贝，object identity 即权限。
 // ============================================================
-class SerialDevice : public DeviceBase<SerialHandle, PTZTask>
+class DeviceLock : public QObject
 {
     Q_OBJECT
-
+    Q_DISABLE_COPY(DeviceLock)
 public:
-    using DeviceBase::DeviceBase;
+    explicit DeviceLock(QObject *parent = nullptr) : QObject(parent) {}
+    ~DeviceLock() override = default;
 
-    // ── PTZ 非 Plan 类指令（preset / 查询）────────────────
-    // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
-    [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
+    // 对应设备的 DeviceManager 在断联时调：发 deviceLost。没人连（理论上不该
+    // 发生）时空发，由 DeviceManager 的兜底 releaseLock 收场。
+signals:
+    void deviceLost();
+};
+
+using DeviceLockPtr = std::shared_ptr<DeviceLock>;
+
+// ============================================================
+// DeviceManager<HandleT, PlanT> — 单设备的锁层（DeviceBase 与具体设备之间）
+//
+//   DeviceBase（状态机） ← DeviceManager（锁 + 鉴权） ← 具体设备
+//
+// 旧设计把"PTZ 锁 + DAQ 锁"两套几乎一样的函数堆在一个大 DeviceManager 里
+// （tryLockPTZ / tryLockDAQ / releaseLockPTZ / …）。把锁层下沉到每个设备
+// 自己身上后，每台设备只有一份 tryLock / releaseLock / cancel / submitTask，
+// 重复消失，设备路由也不必再靠重载/类型分型。
+//
+// 职责：
+//   · 持本设备的 weak_ptr<DeviceLock>，做 identity 鉴权
+//   · tryLock / releaseLock / cancel / submitTask（都只针对本设备）
+//   · override DeviceBase::handleConnChanged：断联时先让 Base 停机，再经锁
+//     emit deviceLost（连坐停本模块）+ releaseLock（清自己的弱锁）。本层不
+//     另起 connect，复用 DeviceBase 那一条信号连接 + 虚分派。
+//
+// 鉴权——对外只有两种口径，共用一个锁谓词：
+//   lockMatches(p) = 自身未加锁（空闲）OR 锁匹配
+//   ① 严格（tryLock / submitTask）= lockMatches + 设备已连(isOpen)
+//   ② 宽松（release / cancel）     = lockMatches（不查 isOpen，断联清理也要能跑）
+// 两者只差一个 isOpen；不再有 "!lock || ..." 这类零散特判。
+//   · 空闲时任何锁（含 null）都过 lockMatches —— 此时 release/cancel 是 no-op，
+//     无害；而 tryLock/submitTask 还要过 isOpen，不会误授权。
+//   · 设备被 A 占用时，B（或 null）过不了 lockMatches —— 跨模块 kill 天然失效。
+//
+// 不是 Q_OBJECT（模板类，moc 不处理）：本层不声明自有 signals/slots，断联
+// 处理走虚函数 override（C++ 虚分派，非 moc），无需 moc。
+// ============================================================
+template <typename HandleT, typename PlanT>
+class DeviceManager : public DeviceBase<HandleT, PlanT>
+{
+public:
+    using Base = DeviceBase<HandleT, PlanT>;
+
+    // 断联监听不在这层 connect：DeviceBase 已连 handle 的 connectionChanged
+    // 到（虚）handleConnChanged，本层 override 它即可（见下方 protected）。
+    using Base::Base;
+
+    ~DeviceManager() override
     {
-        return PelcoD::makeFrame(setFlag ? 0x03 : 0x07, 0x00, preset, 0);
+        // 救命符：正常路径 coro 已 release（弱锁 expired），这里 no-op；
+        // 若有 shared_ptr 漏到本对象寿命之外，兜底清理。
+        if (auto l = lock_.lock())
+            releaseLock(l);
     }
-    [[nodiscard]] static QByteArray buildQueryLongitude()
+
+    // ── 登记锁（RUNManager 造好递进来）── 严格口径：lockMatches + isOpen
+    [[nodiscard]] bool tryLock(const DeviceLockPtr &lock)
     {
-        return PelcoD::makeFrame(0x51, 0x00, 0x00, 0x52);
+        if (!canEngage(lock))
+            return false;
+        lock_ = lock;
+        return true;
     }
-    [[nodiscard]] static QByteArray buildQueryLatitude()
+
+    // ── 下发任务 ── 严格口径：lockMatches + isOpen（lock 为空即裸路径）
+    [[nodiscard]] bool submitTask(std::shared_ptr<PlanT> task, const DeviceLockPtr &lock)
     {
-        return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
+        if (!canEngage(lock))
+            return false;
+        return this->startRun(std::move(task));
+    }
+
+    // ── 显式归还 ── 宽松口径：lockMatches（不查 isOpen）
+    void releaseLock(const DeviceLockPtr &lock) noexcept
+    {
+        if (!lockMatches(lock))
+            return;
+        lock_.reset();
+        this->finishRun(nullptr);
+    }
+
+    // ── 取消正在等待的协程 ── 宽松口径：lockMatches（不查 isOpen）
+    void cancel(const DeviceLockPtr &lock) noexcept
+    {
+        if (!lockMatches(lock))
+            return;
+        this->finishRun(nullptr);
+    }
+
+protected:
+    // 锁层断联处理（override DeviceBase 的虚函数）：
+    //   ① 先调 Base:: 让本设备状态机立即停（finishRun(nullptr)）；
+    //   ② 断开时若持锁，经锁 emit deviceLost（模块 stop 连坐停名下其它设备），
+    //      再兜底 release 自锁。signals 即 public，可直接 emit 他对象的信号。
+    void handleConnChanged(bool connected) override
+    {
+        Base::handleConnChanged(connected);
+        if (connected)
+            return;
+        if (auto l = lock_.lock())
+        {
+            emit l->deviceLost();
+            releaseLock(l);
+        }
     }
 
 private:
-    // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
-    // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
-    // 字节解析委托给 PTZResult 静态方法，Device 不持有任何布局知识
-    void onDataReceived(const QByteArray &raw) override
+    // 锁谓词：自身未加锁（空闲）或锁匹配。release / cancel 直接用。
+    [[nodiscard]] bool lockMatches(const DeviceLockPtr &p) const noexcept
     {
-        if (!PTZResult::hasCurrent(raw))
-            return;
-        statusBar_.setPTZReceiveStatus(PTZResult::curLon(raw), PTZResult::curLat(raw));
+        return lock_.expired() || lock_.lock() == p;
     }
+    // 严格谓词：锁验证 + 设备已连。tryLock / submitTask 用。
+    [[nodiscard]] bool canEngage(const DeviceLockPtr &p) const noexcept
+    {
+        return lockMatches(p) && this->handle().isOpen();
+    }
+
+    std::weak_ptr<DeviceLock> lock_;
 };
 
-// ============================================================
-// PcapDevice — 数采
-// ============================================================
-class PcapDevice : public DeviceBase<PcapHandle, DAQTask>
-{
-    Q_OBJECT
-    // 注：Q_OBJECT 保留是为 QObject 元对象机制（parent-child / 跨线程 invokeMethod）。
-    // 当前没有自定义 signals/slots——result 走 task.cb 闪现，断联走 Handle 的 Qt signal。
-public:
-    using DeviceBase::DeviceBase;
-
-    [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x02));
-        p.append(static_cast<char>(gain >> 8 & 0xFF));
-        p.append(static_cast<char>(gain & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsMaxValue(const quint16 maxValue)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x03));
-        p.append(static_cast<char>(maxValue >> 8 & 0xFF));
-        p.append(static_cast<char>(maxValue & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsDuration(const quint16 durationSec)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x04));
-        p.append(static_cast<char>(durationSec >> 8 & 0xFF));
-        p.append(static_cast<char>(durationSec & 0xFF));
-        return p;
-    }
-};
+// 具体设备（SerialDevice / PcapDevice / SleepDevice）连同各自的 Session /
+// Handle 定义在各自的 <XxxDevice.h> 里——Session 形态不对齐，经 Device 二次
+// 封装才对齐，故按设备分文件。

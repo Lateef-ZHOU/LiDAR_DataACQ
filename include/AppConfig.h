@@ -102,8 +102,9 @@ namespace AppConfig {
 
     // ── RUN 定轴采集 ─────────────────────────────────────────────
     namespace RUNFixedAxis {
-        static constexpr int hAngle = 0; // 水平角度默认值（°）
-        static constexpr int vAngle = 0; // 垂直角度默认值（°）
+        static constexpr int hAngle = 0;    // 水平角度默认值（°）
+        static constexpr int vAngle = 0;    // 垂直角度默认值（°）
+        static constexpr int settleSec = 2; // 云台到位后沉降等待（秒），可取消
         // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFixedAxis
