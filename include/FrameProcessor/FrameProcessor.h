@@ -167,13 +167,12 @@ private:
     {
         if (!task || !task->rawFrame)
             return;
-        const QByteArray &frame = *task->rawFrame;
 
         namespace DC = AppConfig::DataProcessConfig;
 
         // 1. HOM 3D 谱
         {
-            ProcessTask::SpecPtr spec = extractHOM(frame,
+            ProcessTask::SpecPtr spec = extractHOM(task->rawFrame,
                                                   DC::homSpecElement,
                                                   DC::homSpecElementIndex);
             QMetaObject::invokeMethod(&hom3D_,
@@ -184,7 +183,7 @@ private:
 
         // 2. CDL 3D 谱
         {
-            ProcessTask::SpecPtr spec = extractCDL(frame,
+            ProcessTask::SpecPtr spec = extractCDL(task->rawFrame,
                                                   DC::cdlSpecElement,
                                                   DC::cdlSpecElementIndex);
             QMetaObject::invokeMethod(&cdl3D_,
@@ -228,19 +227,15 @@ private:
         // 5. TODO: longitude / latitude —— 从 rawFrame 解析 PTZ 反馈 or
         //         上层在 submit 时已填好；具体来源待定。
 
-        // 6. 落盘 + 累积（const 视图）
+        // 6. 异步落盘 + 累积移位（累积由本函数自己管，满批才交给 accumulate）
+        //    · 落盘：FrameSaver 自己起线程跑 IO，立即返回，不阻塞本 worker。
+        //    · 移位：append → 满 4 判 session 一致：
+        //        一致 → 整批 move 给 accumulateWindProfile 直接开算；
+        //        不一致 → 丢最旧的，腾位。
         auto frozen = std::const_pointer_cast<const ProcessTask>(task);
-        saver_.save(frozen);
-        accumulateWindProfile(std::move(frozen));
-    }
+        FrameSaver::save(frozen);
 
-    // [worker 线程] 4 长度移位存储器，单线程串行 → 无锁。
-    void accumulateWindProfile(std::shared_ptr<const ProcessTask> task)
-    {
-        if (!task)
-            return;
-
-        windBuf_.append(std::move(task));  // 放右边
+        windBuf_.append(std::move(frozen));
         if (windBuf_.size() < kWindAxes)
             return;
 
@@ -248,23 +243,26 @@ private:
         const bool sessionMatch = std::all_of(
             windBuf_.cbegin(), windBuf_.cend(),
             [&](const auto &t) { return t->sessionTime == s0; });
-
         if (!sessionMatch)
         {
-            windBuf_.removeFirst();  // 丢最旧的，腾位置
+            windBuf_.removeFirst();
             return;
         }
 
-        auto result = computeWindProfile(windBuf_);
-        const QString fileStem = s0.toString("yyyyMMdd_HHmmss") + "_"
-                                 + windBuf_.front()->submitterTag;
-        windBuf_.clear();  // 整批 shared_ptr 释放
+        auto batch = std::move(windBuf_);  // 满 4 且同 session：整批交出
+        windBuf_.clear();
+        accumulateWindProfile(std::move(batch));
+    }
 
-        if (result)
-        {
-            std::unique_ptr<const LidarToolkit::WindProfileResult> frozen(std::move(result));
-            saver_.onWindProfile(frozen, fileStem);
-        }
+    // [worker 线程] 收到满 4 且同 session 的一批 → 直接开算风廓线 → 异步落盘。
+    void accumulateWindProfile(QVector<std::shared_ptr<const ProcessTask>> axes)
+    {
+        auto result = computeWindProfile(axes);
+        if (!result)
+            return;
+        const QString fileStem = axes.front()->sessionTime.toString("yyyyMMdd_HHmmss") + "_"
+                                 + axes.front()->submitterTag;
+        FrameSaver::saveWindProfile(std::move(result), fileStem);
     }
 
     [[nodiscard]] static std::unique_ptr<LidarToolkit::WindProfileResult>
@@ -283,9 +281,9 @@ private:
     }
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractHOM(const QByteArray &frame, const int &n, const int &offset)
+    extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
     {
-        const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
+        const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
         auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
         arr->SetNumberOfComponents(1);
         arr->SetNumberOfTuples(n);
@@ -304,9 +302,9 @@ private:
     }
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractCDL(const QByteArray &frame, const int &n, const int &offset)
+    extractCDL(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
     {
-        const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
+        const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
         auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
         arr->SetNumberOfComponents(1);
         arr->SetNumberOfTuples(n);
@@ -352,7 +350,7 @@ private:
     VTK3DBase &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
-    FrameSaver saver_{this};  // parent=this → 随 moveToThread 一起迁到 worker
+    // FrameSaver 全静态，不再持实例——process() 里直接 FrameSaver::save(...)。
 
     // ── 风廓线累积器（仅 worker 线程访问，无锁）──────────
     static constexpr int kWindAxes = 4;

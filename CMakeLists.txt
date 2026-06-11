@@ -112,7 +112,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
 
         # RUN
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/TaskAwaiter.h
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/RunTask.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # Frame

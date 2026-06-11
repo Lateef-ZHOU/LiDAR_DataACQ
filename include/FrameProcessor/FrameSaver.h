@@ -1,36 +1,34 @@
 #pragma once
 #include <memory>
-#include <QObject>
+#include <QString>
 #include "LidarToolkit.h"
 
 class ProcessTask;
 
 // ============================================================
-// FrameSaver — 落盘服务（同步）
+// FrameSaver — 落盘服务（全静态 + 异步，无状态）
 //
-// 是 FrameProcessor 的成员（所有权下层）。Processor 在 process() 末尾
-// 同步调用 save() / onWindProfile()，IO 跑在 Processor 自己的 worker 线程上。
+// 没有任何状态可言 → 不需要实例、不继承 QObject，所有接口都是静态函数。
+// 每次调用起一条 detached 线程跑磁盘 IO，立即返回，绝不阻塞 FrameProcessor
+// 的 worker。要落盘的数据靠 shared_ptr / unique_ptr 按值捕获进线程，保活到
+// IO 结束（vtkSmartPointer / QVector 等都随 task 一起延寿）。
 //
-// 同步选择的依据：低帧率 LiDAR 数据流，IO 不会卡 Processor；省掉异步带来
-// 的 task 生命期管理负担。
-//
-// 任何字段对 saver 都是只读：const shared_ptr<const ProcessTask>& 让
-// saver 既不能 reset / 换指，也不能解引用修改 task 字段。
+// 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。
+// 代价：detached 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
 // ============================================================
-class FrameSaver : public QObject
+class FrameSaver
 {
-    Q_OBJECT
 public:
-    explicit FrameSaver(QObject *parent = nullptr) : QObject(parent) {}
-    ~FrameSaver() override = default;
+    // task->save == false 直接返；否则起线程异步落盘这一帧。
+    static void save(std::shared_ptr<const ProcessTask> task);
 
-    // task->save == false 时直接返。
-    void save(const std::shared_ptr<const ProcessTask> &task);
-
-    // 风廓线快照落盘。
-    void onWindProfile(const std::unique_ptr<const LidarToolkit::WindProfileResult> &result,
-                       const QString &fileStem);
+    // 风廓线快照异步落盘。
+    static void saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+                                QString fileStem);
 
 private:
+    // [独立线程] 真正的 IO。
+    static void doSave(const ProcessTask &task);
+    static void doSaveWindProfile(const LidarToolkit::WindProfileResult &result, const QString &fileStem);
     static void ensureDir(const QString &path);
 };

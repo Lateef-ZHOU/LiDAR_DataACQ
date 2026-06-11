@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <memory>
+#include <tuple>
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
@@ -264,30 +265,55 @@ private:
 };
 
 // ============================================================
-// DeviceLock — 模块级排他令牌（QObject）+ 断联回程信号
+// DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联回程通道
 //
 // 没有任何按设备区分的状态——单一类型即可。一个运行模块造一把锁，名下
-// 多台设备的 DeviceManager 弱引用都指向同一把（单轴 = PTZ + DAQ 共享）。
+// 多台设备的 DeviceManager 弱引用都指向同一把（单轴 = PTZ + DAQ + sleep 共享）。
 //
-// deviceLost：设备断联时由对应设备的 DeviceManager 触发 → emit。RUNManager
-// 造锁后把本信号连到"停本模块"的 stop 槽，于是断联 → 模块自停（cancel 名下
-// 所有设备）。用 QObject 信号而非 std::function：连接随任一端析构自动断开，
-// 不留悬空回调。
+// 断联回程不走 Qt 信号，走单槽 C 回调（fn_ + user_）：
+//   · 跨线程那一跳由上游 connectionChanged 的 AutoConnection 负责——deviceLost
+//     回程触发时（DM::handleConnChanged 内）已在主线程，无需信号做编组。
+//   · 协程线性：任一时刻至多挂起一个等待器 → 至多注册一个回调，单槽即足。
+//   · 自动断连由等待器自己的 detach()（dtor 兜底）负责 clearLost——锁恒比
+//     等待器活得久，不存在悬空锁，只剩悬空回调，detach 已消除之。
 //
-// 仍是 identity 令牌：Q_DISABLE_COPY 禁拷贝，object identity 即权限。
+// 用法：等待器挂起时 onLost 登记自己、detach 时 clearLost；对应设备的
+//   DeviceManager 在断联时 fireLost → 唤醒当前等待器 cancel。
+//
+// 仍是 identity 令牌：禁拷贝，object identity 即权限。
 // ============================================================
-class DeviceLock : public QObject
+class DeviceLock
 {
-    Q_OBJECT
-    Q_DISABLE_COPY(DeviceLock)
 public:
-    explicit DeviceLock(QObject *parent = nullptr) : QObject(parent) {}
-    ~DeviceLock() override = default;
+    DeviceLock() = default;
+    DeviceLock(const DeviceLock &) = delete;
+    DeviceLock &operator=(const DeviceLock &) = delete;
 
-    // 对应设备的 DeviceManager 在断联时调：发 deviceLost。没人连（理论上不该
-    // 发生）时空发，由 DeviceManager 的兜底 releaseLock 收场。
-signals:
-    void deviceLost();
+    using LostFn = void (*)(void *);
+
+    // [主] 等待器挂起登记 / 注销断联回调（单槽，覆盖式）。
+    void onLost(LostFn fn, void *user) noexcept
+    {
+        fn_ = fn;
+        user_ = user;
+    }
+    void clearLost() noexcept
+    {
+        fn_ = nullptr;
+        user_ = nullptr;
+    }
+
+    // [主] 对应设备的 DeviceManager 在断联时调：唤醒当前等待器（若有）。
+    //      没人登记（裸路径 / 无挂起等待器）时空触发，无害。
+    void fireLost() noexcept
+    {
+        if (fn_)
+            fn_(user_);
+    }
+
+private:
+    LostFn fn_ = nullptr;
+    void *user_ = nullptr;
 };
 
 using DeviceLockPtr = std::shared_ptr<DeviceLock>;
@@ -376,18 +402,18 @@ public:
 protected:
     // 锁层断联处理（override DeviceBase 的虚函数）：
     //   ① 先调 Base:: 让本设备状态机立即停（finishRun(nullptr)）；
-    //   ② 断开时若持锁，经锁 emit deviceLost（模块 stop 连坐停名下其它设备），
-    //      再兜底 release 自锁。signals 即 public，可直接 emit 他对象的信号。
+    //   ② 断开时若持锁，经锁 fireLost —— 唤醒正挂在本模块某个设备上的
+    //      等待器（它向锁登记了断联回调），由等待器 cancel → 协程退出 →
+    //      协程内 Locker RAII 释放全部锁。本层不再自己 release（release 是
+    //      协程 RAII 的活）。fireLost 同线程同步调用（跨线程那跳由上游
+    //      connectionChanged 的 AutoConnection 已经做过）。
     void handleConnChanged(bool connected) override
     {
         Base::handleConnChanged(connected);
         if (connected)
             return;
         if (auto l = lock_.lock())
-        {
-            emit l->deviceLost();
-            releaseLock(l);
-        }
+            l->fireLost();
     }
 
 private:
@@ -408,3 +434,34 @@ private:
 // 具体设备（SerialDevice / PcapDevice / SleepDevice）连同各自的 Session /
 // Handle 定义在各自的 <XxxDevice.h> 里——Session 形态不对齐，经 Device 二次
 // 封装才对齐，故按设备分文件。
+
+// ============================================================
+// Locker — 一把锁 + 一组设备的 RAII 释放（层级在 DeviceManager / DeviceLock 之上）
+//
+// 协程顶部 `Locker locker(lock, ptz_, daq_, sleep_);`：构造只记下锁与设备，
+// 析构时逐台 releaseLock(lock)。任何出口（早退 / 失败 / 取消 / 协程帧销毁）
+// 都自动释放——不必每个 co_return 手动 release。
+//
+// acquire(tryLock) 仍由协程手动做（要决定顺序与各自的失败提示）；Locker 只
+// 管释放。未拿到的设备 releaseLock 是 no-op，所以 Locker 放在 tryLock 之前也
+// 安全（部分 acquire 失败时，未得到的那几台被 no-op 跳过）。
+// ============================================================
+template <typename... Devs>
+class Locker
+{
+public:
+    explicit Locker(DeviceLockPtr lock, Devs &...devs)
+        : lock_(std::move(lock)), devs_(devs...) {}
+
+    ~Locker()
+    {
+        std::apply([this](Devs &...d) { (d.releaseLock(lock_), ...); }, devs_);
+    }
+
+    Locker(const Locker &) = delete;
+    Locker &operator=(const Locker &) = delete;
+
+private:
+    DeviceLockPtr lock_;
+    std::tuple<Devs &...> devs_;
+};
