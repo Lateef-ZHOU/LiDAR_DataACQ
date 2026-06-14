@@ -33,6 +33,7 @@ public:
         calibOutZeroAzimuth.edit()->setEnabled(false);
         calibOutZeroElevation.edit()->setEnabled(false);
         calibOutZeroRoll.edit()->setEnabled(false);
+        calibOutResidual.edit()->setEnabled(false);
 
         // 四轴采集·等距约束：四个水平轴均可编辑，改任一个，其余三个自动按 +90° 顺延。
         // 仅当「等距约束」勾选时联动；取消勾选 → 四轴各自独立（自定模式），联动直接返回。
@@ -267,6 +268,10 @@ public:
         "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
+    DoubleParamForLineEdit calibOutResidual{
+        "拟合角残差（°）", 0.0, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
 
     // ── RUN 各采集页"现用站点标定"（零位方位角/高度角/翻滚角，可手填或从工具页导入）──
     // 三页各一份（不同采集用户、各自自包含）；统一从工具页最近结果导入避免漂移。
@@ -410,9 +415,8 @@ public:
     QPointer<QPushButton> btnRUNFourStart_ = new QPushButton("开始采集");
     QPointer<QPushButton> btnRUNFourStop_ = new QPushButton("停止采集");
 
-    // ── RUN 站点标定（计算按钮 + 残差只读展示；α₀/β/γ 输出见 calibOut* 参数对象）──
+    // ── RUN 站点标定（计算按钮；残差与零位姿态输出均见 calibOut* 参数对象）──
     QPointer<QPushButton> btnSiteCalibCompute_ = new QPushButton("计算标定");
-    QPointer<QLabel> calibResResidual_ = new QLabel("—");
 
     // ── RUN 各采集页"导入标定"按钮（从工具页最近结果拷数）──────
     QPointer<QPushButton> btnFixedPasteCalib_ = new QPushButton("从工具页导入标定");

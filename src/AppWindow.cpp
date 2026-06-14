@@ -82,10 +82,10 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         const auto pltTab_ = new QTabWidget();
         pltTab_->setUsesScrollButtons(false);
         pltTab_->setElideMode(Qt::ElideNone);
-        pltTab_->addTab(buildPLT3DHOMTab(), "HOM功率谱");
-        pltTab_->addTab(buildPLT3DCDLTab(), "CDL功率谱");
-        pltTab_->addTab(buildPLT2DHOMTab(), "HOM风速 | CNR");
-        pltTab_->addTab(buildPLT2DCDLTab(), "CDL风速 | CNR");
+        pltTab_->addTab(buildPLT3DHOMTab(), "HOM 3D");
+        pltTab_->addTab(buildPLT3DCDLTab(), "CDL 3D");
+        pltTab_->addTab(buildPLT2DHOMTab(), "HOM 2D");
+        pltTab_->addTab(buildPLT2DCDLTab(), "CDL 2D");
         const auto pltDock_ = new QDockWidget("图表设置");
         pltDock_->setWidget(pltTab_);
         addDockWidget(Qt::RightDockWidgetArea, pltDock_);
@@ -433,7 +433,7 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
     form->addRow(store_.calibOutZeroAzimuth.label(), store_.calibOutZeroAzimuth.edit());
     form->addRow(store_.calibOutZeroElevation.label(), store_.calibOutZeroElevation.edit());
     form->addRow(store_.calibOutZeroRoll.label(), store_.calibOutZeroRoll.edit());
-    form->addRow(QStringLiteral("拟合残差"), store_.calibResResidual_);
+    form->addRow(store_.calibOutResidual.label(), store_.calibOutResidual.edit());
     return item;
 }
 
@@ -614,7 +614,7 @@ void AppWindow::connectRUNSiteCalib()
         store_.calibOutZeroAzimuth.setValue(r.zeroAzimuth);
         store_.calibOutZeroElevation.setValue(r.zeroElevation);
         store_.calibOutZeroRoll.setValue(r.zeroRoll);
-        store_.calibResResidual_->setText(QString::number(r.residualDeg, 'f', 3) + "°");
+        store_.calibOutResidual.setValue(r.residualDeg);
         store_.statusBar.showMessage(
             r.residualDeg > 1.0
                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)

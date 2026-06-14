@@ -434,6 +434,9 @@ LidarToolkit::BaseToWorldRotation(const double zeroAzimuth, const double zeroEle
     const double b[3] = {bv.x, bv.y, bv.z};
 
     // 无翻滚右(X0)/上(Z0)基，再绕 boresight 翻滚 φ：Xb=cosφ·X0+sinφ·Z0、Zb=−sinφ·X0+cosφ·Z0
+    // 翻滚符号约定：φ>0 → 右轴 Xb(=pan 90° 方向)抬起 = boresight 右高左低。手填零位翻滚角
+    // 务必按此符号(否则倾斜安装下整套世界↔云台变换会系统性出错)；标定拟合走同一 noRollBasis，
+    // 正反自洽，无此风险。
     double X0[3], Z0[3];
     noRollBasis(b, X0, Z0);
     const double c = std::cos(phi), s = std::sin(phi);

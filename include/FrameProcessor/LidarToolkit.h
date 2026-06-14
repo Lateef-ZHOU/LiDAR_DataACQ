@@ -72,7 +72,7 @@ public:
     struct SiteCalibResult {
         double zeroAzimuth = 0.0;   ///< 零位方位角 (°，真北顺时针)
         double zeroElevation = 0.0; ///< 零位高度角 (°，抬头为正)
-        double zeroRoll = 0.0;      ///< 零位翻滚角 (°，绕 boresight)
+        double zeroRoll = 0.0;      ///< 零位翻滚角 (°，绕 boresight；右高左低为正)
         double residualDeg = 0.0;   ///< 拟合 RMS 残差 (°)，越小越可信
         bool ok = false;            ///< 四点近似共线 / 样本不足时为 false
     };
