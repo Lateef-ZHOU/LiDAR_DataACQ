@@ -9,7 +9,149 @@
 #include "Task/TaskBase.h"
 
 // ============================================================
-// DeviceBase<HandleT, PlanT> — 设备模板基类
+// DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联取消汇合点
+//
+// 没有任何按设备区分的状态——单一类型即可。每次 run 由协程内的 Locker 现场 new 一把
+// （非持久复用），名下多台设备的弱引用都指向同一把（单轴 = PTZ + DAQ + sleep 共享）。
+// 锁的唯一强引用在 Locker，设备 / promise 皆 weak 观测——与 Device 之于 Task 对称：
+// 协程出口 ~Locker 释放，锁随之死，所有 weak 过期。
+//
+// 取消两条触发分两条路（不再都汇到锁）：
+//   · 设备断联 → 对应设备 handleConnChanged 经 device.lock_（weak）→ requestCancel
+//                → 登记在锁上的 promise.cancel（锁是断联→协程的唯一桥）。
+//   · 手动 stop → RUNManager 持 RunCoro，直接 RunCoro::cancel → promise.cancel，
+//                不经锁（锁已是协程私有，RUNManager 够不到也不需要）。
+//
+// 走单槽 C 回调（fn_ + who_）而非 Qt 信号：跨线程那跳由上游 connectionChanged 的
+// AutoConnection 负责，requestCancel 触发时已在主线程；协程线性，至多一个登记。
+// 仍是 identity 令牌：禁拷贝，object identity 即权限。
+// ============================================================
+class DeviceLock
+{
+public:
+    DeviceLock() = default;
+    DeviceLock(const DeviceLock &) = delete;
+    DeviceLock &operator=(const DeviceLock &) = delete;
+
+    using CancelFn = void (*)(void *who);
+
+    // [主] 协程 promise 登记取消回调（单槽，每条协程首挂时登记一次，见 RunCoro.h）。
+    //   锁是 per-run 的（Locker 现场 new、随协程出口而亡），登记时 who_ 必空——故不再
+    //   需要 unregisterSuspend：没有"复用旧锁、旧登记拖到下一 run"的问题，锁亡即连同
+    //   who_/fn_ 一起消失，requestCancel 不会打进已死 promise。`if(who_) return` 仅作
+    //   防御性兜底（正常路径下 who_ 恒为空）。
+    void registerSuspend(void *who, CancelFn fn) noexcept
+    {
+        who_ = who;
+        fn_ = fn;
+    }
+
+    // [主] 唤醒当前挂起的协程（若有）取消。断联触发（设备经 lock_ 调）。没人登记
+    //      （裸路径 / 无挂起协程）时空触发，无害。
+    void requestCancel() noexcept
+    {
+        if (fn_)
+            fn_(who_);
+    }
+
+private:
+    void *who_ = nullptr;
+    CancelFn fn_ = nullptr;
+};
+
+using DeviceLockPtr = std::shared_ptr<DeviceLock>;
+
+// ============================================================
+// DeviceBase — 设备非模板基类：锁层骨架（NVI）+ identity 鉴权
+//
+// 把"不碰模板"的锁 / 取消职责收成一条直线基类——取代旧的 ICancellable 旁支 +
+// 独立的 DeviceManager 层。加锁 / 放锁 / 取消的逻辑（lockMatches 判定 + lock_
+// 增删）是模板无关的，落在这；唯独触及设备模板的两件事——"是否已连"与"停当前
+// 任务"——以受保护纯虚钩子（deviceIsOpen / stopCurrent）下放给模板层 Device<H,T>
+// 实现。这就是 NVI：公开的 tryLock / releaseLock / cancel 非虚、骨架在基类，
+// 可变的两点是虚钩子。
+//
+// 协程 promise 持一个 DeviceBase*（"当前正在跑的设备"），断联 / 手动 stop 时
+// dev->cancel()（无锁，虚分派到具体设备的 finishRun(nullptr)）。
+//
+// QObject：本基类即承载 QObject，使 QObject ← DeviceBase ← Device<H,T> 成一条直线
+// （Device 的 invokeMethod / connect 都靠它）。本层无自有 signals/slots，不需 Q_OBJECT。
+//
+// 鉴权——对外只有两种口径，共用锁谓词 lockMatches(p)=空闲 OR 锁匹配：
+//   ① 严格（tryLock / submitTask）= lockMatches + 设备已连(deviceIsOpen)
+//   ② 宽松（release / cancel）     = lockMatches（不查 isOpen，断联清理也要能跑）
+//   · 空闲时任何锁（含 null）都过 lockMatches —— release/cancel 是 no-op，无害。
+//   · 设备被 A 占用时 B（或 null）过不了 —— 跨模块 kill 天然失效。
+//
+// 锁层 / 任务层各走"清状态 + 通知"两段，结构对称（不再内联耦合）：
+//   · finishRun = clearTask（清任务态）+ Task.deliver（带 result 唤醒）。
+//   · releaseLock = clearLock（清锁态）+ Lock.requestCancel（带取消唤醒）。
+//   releaseLock 不再内联 stopCurrent/finishRun——当年那条"finishRun→…→releaseLock→
+//   stopCurrent→finishRun"内联递归链不存在了；现在 requestCancel 绕回 promise.cancel
+//   由其 exchange 截断成 no-op，环最多转一圈（见 RunCoro promise.cancel）。
+// ============================================================
+class DeviceBase : public QObject
+{
+public:
+    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
+        : QObject(parent), statusBar_(statusBar) {}
+    // ── 加锁 ── 严格口径：lockMatches + 设备已连
+    [[nodiscard]] bool tryLock(const DeviceLockPtr &lock)
+    {
+        if (!canEngage(lock))
+            return false;
+        lock_ = lock;
+        return true;
+    }
+
+    // ── 归还锁 ── 三段式，与 finishRun 对称（clearTask + Task.deliver ↔ clearLock +
+    //    Lock.requestCancel）：① 检查匹配性（宽松口径 lockMatches，不查 isOpen）；
+    //    ② clearLock —— 清本设备锁态 lock_.reset()；③ 经锁 requestCancel 通知。
+    //
+    //    两个调用方各取所需：
+    //      · ~Locker（协程出口）：此刻协程已被唤醒/取消（currentDevice_ 已空或 task 已清），
+    //        requestCancel 绕回 promise.cancel 被其 exchange 截断 → no-op，环不递归。
+    //      · handleConnChanged（断联·无 task 分支）：本设备空持锁、协程挂在本模块别处，
+    //        requestCancel 是真实的跨设备唤醒（对称于 Task 分支的 deliver）。
+    //
+    //    force-destroy 安全：requestCancel 会 resume，若 ~Locker 嵌在 h.destroy() 里即 UB；
+    //    故 ~RunCoro 先 cancel-到-co_return 再内建 h.destroy()，保证 ~Locker 永不在
+    //    h.destroy() 栈内跑（见 RunCoro.h）。lock 为空 → 跳过 requestCancel（防御）。
+    void releaseLock(const DeviceLockPtr &lock) noexcept
+    {
+        if (!lockMatches(lock))
+            return;
+        lock_.reset(); // clearLock：清本设备锁态
+        if (lock)
+            lock->requestCancel(); // 经锁通知（对称于 Task.deliver）
+    }
+
+    // ── 取消正在等待的协程 ── promise 持 DeviceBase* currentDevice_，断联 / 手动 stop
+    //    时调（内部虚分派到具体设备的 finishRun(nullptr)）。无锁形参：promise 只 cancel
+    //    自己当前 await 的设备——必由本协程 Locker 锁住，鉴权恒真，故不再校验。
+    virtual void cancel() noexcept = 0;
+
+protected:
+    // ── NVI 的两个可变点：由模板层 Device<H,T> 实现 ──
+    [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isOpen()
+
+    // 锁谓词：自身未加锁（空闲）或锁匹配。release / cancel 直接用。
+    [[nodiscard]] bool lockMatches(const DeviceLockPtr &p) const noexcept
+    {
+        return lock_.expired() || lock_.lock() == p;
+    }
+    // 严格谓词：锁验证 + 设备已连。tryLock 与子类 submitTask 用。
+    [[nodiscard]] bool canEngage(const DeviceLockPtr &p) const noexcept
+    {
+        return lockMatches(p) && deviceIsOpen();
+    }
+
+    const AppStatusBar &statusBar_;  // 子类可见：状态栏（实时反馈）
+    std::weak_ptr<DeviceLock> lock_; // 本设备的弱锁（identity 鉴权；绝不对外泄露）
+};
+
+// ============================================================
+// Device<HandleT, PlanT> — 设备模板层：状态机 + 下发任务（旧 DeviceBase + DeviceManager 合并）
 //
 // ── 线程纪律（严格遵守）──────────────────────────────
 //   · 主线程函数 / 成员：仅主线程使用       — 标记 [主]
@@ -17,90 +159,90 @@
 //
 // ── 线程通信非对称 ─────────────────────────────────────
 //   worker → 主：invokeMethod（主是 Qt 事件循环，随便投）
-//   主 → worker：atomic FeedFn（worker 是 pcap_loop / readyRead 回调，
-//                              无事件循环，只能偷改流水线分支）
-//
-//   推论：
-//   · result_ 由 worker 独占（主无法投递任务，强行共享会要锁）
-//   · resendTimer_ 主独占（worker hop 回来改）
-//   · feedFn_ 主线程写、worker 读，必须 atomic + lock-free
-//   · cachedPlan_ 主线程写、worker initFn 读 1 次（取 Plan 烤 Result
-//     的 criteria）—— 类型 shared_ptr<PlanT>，atomic_load/store；
-//     局部 shared_ptr 延寿，Plan 只读，多线程安全
+//   主 → worker：atomic FeedFn（worker 是 pcap_loop / readyRead 回调，无事件循环，
+//                              只能偷改流水线分支）
+//   推论：result_ 由 worker 独占；resendTimer_ 主独占；feedFn_ atomic + lock-free；
+//        cachedTask_ 主写 worker 读 1 次，std::atomic<weak_ptr<PlanT>> 同步——设备只
+//        weak 观测 Task（唯一 shared 在 Awaiter 手里），读侧 .load().lock() promote。
 //
 // ── 数据流（状态机）─────────────────────────────────────
 //   主线程 startRun → feedFn_ = initFn (atomic store)
-//                         │
-//                         ▼
 //   worker 拿到包 → 走 feedFn_ 当前函数：
 //     initFn      : plan->makeResult() 烤入 criteria，切 accumulate，处理本包
-//     accumulateFn: result_->feed(data)；满则 invokeMethod hop + 切回 idle
+//     accumulateFn: result_->feed(data)；满则 invokeMethod hop 回主线程 + 切回 idle
 //     idleFn      : 丢包（stop 路径也走这个）
-//
 //   accumulateFn 满包 (worker) → invokeMethod 投到主线程 finishRun
-//   finishRun (主)             → 停 timer + 清 cachedPlan_ + plan->deliverTo(result)
+//   finishRun (主)             → 停 timer + 清 cachedTask_ + plan->deliver(result)
 //
 // ── 上抛通道（两路完全独立）─────────────────────────────
-//   · 任务结果 → 走 Task 自带的 cb / user（红警超时空采矿车模型）
-//                Task 提交前由 Awaiter 烤入 cb，finishRun 直接闪回发起方，
-//                DeviceBase 不再做路由分发
-//   · 设备断联 → 走 Handle 的 Qt 信号 connectionChanged（DM 自己 connect）
-//                DeviceBase 这边只在 handleConnChanged 里跑 finishRun(nullptr)
-//                让 task.cb 闪给 Awaiter（若有）；DM 那边订阅同一信号清自己
-//                的弱锁。多播通过 Qt signal 多接收方天然支持，无需 DM 转发。
+//   · 任务结果 → 走 Task 自持的数据通道（install 续体 + result 载荷）：Awaiter 提交前
+//                install，finishRun lock() promote Task 后调 plan->deliver 写结果并恢复协程。
+//   · 设备断联 → 走 Handle 的 Qt 信号 connectionChanged：handleConnChanged 智能择一
+//                ——有 Task 走 Task 入口（clearTask+deliver(null)）、否则经 weak 锁
+//                requestCancel 唤醒挂在本模块别处的协程（详见该函数）。
 //
-// ── Result 契约 ────────────────────────────────────────
-//   继承 ResultBase（virtual feed / isComplete + protected QByteArray 存储）
+// ── NVI 钩子 ──：实现基类 DeviceBase 的 deviceIsOpen / stopCurrent，让非模板的
+//   锁骨架够到本层 —— tryLock/submitTask 经 deviceIsOpen 看 handle().isOpen；
+//   cancel 经 stopCurrent 走 finishRun。releaseLock 纯还锁，不碰任务层。
 // ============================================================
-
 template <typename HandleT, typename PlanT>
-class DeviceBase : public QObject
+class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
-    using TaskType = PlanT;  // 给 DeviceManager / TaskAwaiter 反查任务类型
+    using TaskType = PlanT; // 给 TaskAwaiter 反查任务类型
     using ResultT = typename PlanT::ResultType;
-    using FeedFn = void (*)(DeviceBase *, const QByteArray &);
+    using FeedFn = void (*)(Device *, const QByteArray &);
 
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
-    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QObject(parent), statusBar_(statusBar),
-          handle_(statusBar, &DeviceBase::onDataStatic, this)
+    explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
+        : DeviceBase(statusBar, parent),
+          handle_(statusBar, &Device::onDataStatic, this)
     {
         resendTimer_.setSingleShot(true);
-        connect(&resendTimer_, &QTimer::timeout, this, &DeviceBase::onResendTimeout);
-        // Handle 连接变更 → Device 处理；AutoConnection 跨线程自动 queued
-        connect(&handle_, &HandleT::connectionChanged,
-                this, &DeviceBase::handleConnChanged);
+        connect(&resendTimer_, &QTimer::timeout, this, &Device::onResendTimeout);
+        // Handle 连接变更 → 本层处理；AutoConnection 跨线程自动 queued
+        connect(&handle_, &HandleT::connectionChanged, this, &Device::handleConnChanged);
     }
 
-    // ════════════════════════════════════════════════════════════
-    // 1. Handle 访问 — 取代过去的 connectToDevice / disconnectFromDevice /
-    //    rawSend 三个 pass-through。Handle 的对应方法都是 const，外部拿到
-    //    const ref 即可调全套：device.handle().connectToDevice(p) /
-    //    .disconnectFromDevice() / .send(d)。
-    // ════════════════════════════════════════════════════════════
+    ~Device() override
+    {
+        // 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
+        // 是 ~RUNManager：协程成员先于设备析构，coro-teardown 只 reset 锁、不再停
+        // 设备）遗留的运行态在此收口——finishRun(nullptr) 把 feedFn_ 切回 idle 静默
+        // worker、停 timer、清 plan。空闲设备调它是 no-op（plan 空，见 finishRun）。
+        // 体内调时具体设备已先析构，动态类型是 Device<H,T>，finishRun 是本层私有
+        // 实体函数（非虚），安全。
+        finishRun(nullptr);
+    }
 
+    // Handle 访问 —— 外部拿 const ref 即可调全套：handle().connectToDevice(p) /
+    // .disconnectFromDevice() / .send(d)（Handle 对应方法都是 const）。
     [[nodiscard]] const HandleT &handle() const { return handle_; }
 
-protected:
-    // ════════════════════════════════════════════════════════════
-    // 2. Task                       [主，仅子类 DeviceManager 调用]
-    //
-    // startRun / finishRun 收紧为 protected：对外只暴露 DeviceManager 的
-    // tryLock / submitTask / releaseLock / cancel，裸状态机入口不外泄。
-    //
-    // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。
-    // startRun 在 plan 正在飞时调，旧 plan 的半填 Result 会被静默丢弃。
-    // ════════════════════════════════════════════════════════════
+    // ── 下发任务 ── 严格口径：canEngage（lockMatches + isOpen；lock 为空即裸路径）
+    [[nodiscard]] bool submitTask(std::shared_ptr<PlanT> task, const DeviceLockPtr &lock)
+    {
+        if (!canEngage(lock))
+            return false;
+        return startRun(std::move(task));
+    }
+    void cancel() noexcept override { finishRun(nullptr); }
 
-    // 双重 isOpen 检查（DM::submitTask 入口已经过一道，这里是设备层兜底）：
-    // 因为 DeviceBase 和 DM 都各自订阅 handle 的 connectionChanged 来清理
-    // 自己的状态，"设置状态时检查 isOpen" 这条对称纪律也得对齐——两层都
-    // 在状态写入前问一次"现在能不能动"，避免 DM 那边鉴权通过、设备这边
-    // 已经断联的窗口。
+protected:
+    // ── NVI 钩子实现（基类 DeviceBase 的锁骨架经此够到模板层）──
+    [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
+
+private:
+    // ════════════════════════════════════════════════════════════
+    // 状态机入口                              [主]
+    //
+    // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。startRun 在 plan 正在飞时
+    // 调，旧 plan 的半填 Result 会被静默丢弃。双重 isOpen 检查（submitTask 入口
+    // canEngage 已过一道，这里设备层兜底）：避免鉴权通过、设备已断联的窗口。
+    // ════════════════════════════════════════════════════════════
     [[nodiscard]] bool startRun(std::shared_ptr<PlanT> plan)
     {
         if (!plan)
@@ -113,74 +255,99 @@ protected:
             statusBar_.showMessage("设备未连接，无法启动运行计划");
             return false;
         }
-        cachedPlan_.store(plan);
+        cachedTask_.store(plan);
         onResendTimeout();
         return true;
     }
 
-    // [主] 本轮 Task 收尾——停状态机 + 把 result 闪回发起方。
+    // [主] 本轮 Task 收尾——两段式：① clearTask 清自身状态机并摘出在飞 Task；
+    //   ② 经摘出的 Task.deliver 把 result 闪回协程（同步 resume）。
     //
-    // 调用路径：
-    //   · worker accumulateFn 满包  → finishRun(result)   自然完成
-    //   · handleConnChanged(false) → finishRun(nullptr)  断联（DM 同步订阅 Qt 信号清弱锁）
-    //   · DM::releaseLockXXX        → finishRun(nullptr)  受控释放
-    //   · DM::cancelXXX             → finishRun(nullptr)  外部取消
+    // 调用路径：worker accumulateFn 满包 → finishRun(result) 自然完成；其余
+    //   （handleConnChanged 断联 / cancel 外部取消 / ~Device 兜底）→ finishRun(nullptr)。
+    //   releaseLock 不再进这条路——锁层与停机已解耦。
     //
-    // 路由：result 直接走当前 cachedPlan_ 的 task.cb / user——红警超时空
-    // 采矿车模型，task 自带"闪现锚点"。Task 未注册 cb（裸调用 / Awaiter 已死）
-    // → deliverTo 内部静默丢弃 result。
+    // 为何拆两段（关键）：deliver 同步 resume，DAQ 测试这类循环协程会在 resume 里
+    //   立刻 co_await 下一个 Task → 同设备 startRun 重建 cachedTask_/feedFn_/timer。
+    //   若清状态与 fire 同处一函数，正确性就只能靠"清在前、fire 在最后一句"的纪律
+    //   护着（fire 后再碰任何成员都会损坏 resume 期间重建的新状态）。拆出 clearTask：
+    //   它一手包办全部成员清理、返回摘出的 Task；finishRun 之后手里只剩局部 shared，
+    //   只对它 deliver——"清在前"成结构事实（clearTask 已返回）、"fire 不碰成员"成
+    //   结构事实（够不到 this）。纪律 → 机制。
     //
-    // result == nullptr 时往硬件推一条 PlanT::buildStopCommand()——PTZ 是
-    // PelcoD Stop 帧，DAQ 暂为空。"软件状态机停 + 硬件状态停"两边一致。
-    // handle_.send 在断联状态下会失败，但是 silent，无副作用。
-    //
-    // 顺序：先 sample plan，再清 cachedPlan_，再 fire cb。这样"task.cb
-    // 触发时状态机已经回到 idle"——cb 内若立刻发起下一次 startRun 也
-    // 不会撞上半清不清的状态。
-    //
-    // 幂等：多次连续调用安全（timer.stop / store({}) / store(idleFn) 都幂等）。
-    // 第二次进来 cachedPlan_ 已经是空，deliverTo 路径自然 no-op。
+    //   · result == nullptr 推一条 PlanT::buildStopCommand()（PTZ 是 PelcoD Stop 帧，
+    //     DAQ 暂为空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
+    //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
+    //     （连带其 shared<Task>），靠本局部不悬空。
     void finishRun(std::unique_ptr<ResultT> result)
     {
-        auto plan = cachedPlan_.load();
-        resendTimer_.stop();
-        cachedPlan_.store(std::shared_ptr<PlanT>{});
-        feedFn_.store(&idleFn, std::memory_order_release);
-        // 不区分"普通取消"和"断联引发的取消"——后者 handle_.send 会被 Handle
-        // 的 isOpen 检查静默驳回，硬发也无害。少一个 bool 参数，少一处分支。
-        // 若将来 Handle 撤掉这层兜底，需要在这儿加 bool disconnect 区分。
-        if (!result)
-            handle_.send(PlanT::buildStopCommand());
-        if (plan)
-            plan->deliverTo(std::move(result));
-        // plan 未持回调（裸调用 / Awaiter 已注销）→ deliverTo 内部静默丢弃
+        if (auto plan = clearTask())
+        {
+            if (!result)
+                handle_.send(PlanT::buildStopCommand());
+            plan->deliver(std::move(result));
+        }
     }
 
-protected:
-    // ── 子类可见的唯一基类成员：状态栏（实时反馈用）─────
-    const AppStatusBar &statusBar_;
+    // [主] 停状态机并摘出在飞 Task：promote cachedTask_（失败=Awaiter 已亡 / 裸路径
+    //   从没 store → 返回空）、停 timer、清 cachedTask_、feedFn 回 idle。返回后设备
+    //   已彻底 idle——后续 deliver→resume 里同设备 startRun 写入的全新成员状态，本
+    //   调用链不会再碰（手里只剩返回的局部 shared）。
+    //   幂等：连续调用安全（timer.stop / store({}) / store(idleFn) 都幂等，第二次返回空）。
+    //   [[nodiscard]]：摘出的 Task 必须被 deliver，否则协程永远挂起——禁止悄悄丢弃。
+    [[nodiscard]] std::shared_ptr<PlanT> clearTask()
+    {
+        auto plan = cachedTask_.load().lock(); // 先 promote，后清——失败即无在飞 Task
+        resendTimer_.stop();
+        cachedTask_.store(std::weak_ptr<PlanT>{});
+        feedFn_.store(&idleFn, std::memory_order_release);
+        return plan;
+    }
 
-private:
-    HandleT handle_;
+    // [主] Handle::connectionChanged 处理（AutoConnection 已 queued 到主线程，是一次
+    //   全新事件回调，不在 co_return / destroy 栈里，可安全 resume）。断开时按
+    //   "有 Task 选 Task 入口 / 没 Task 选 Lock 入口 / 都没有不动"智能择一：
+    //     · 本设备有在飞 Task → 协程正挂在本设备：clearTask 摘出后 deliver(nullptr)
+    //       唤醒它走向取消。不补发 stop——设备已断，send 必失败。
+    //     · 本设备无 Task 但持模块锁 → 协程挂在本模块的别的设备：releaseLock 清本设备
+    //       锁态 + 经锁 requestCancel 唤醒它，由它去 cancel 那台在跑的设备（断联连坐）。
+    //     · 既无 Task 又无锁 → 本设备与任何协程无关，no-op。
+    //   两入口对称择一：Task 入口 = clearTask + Task.deliver；Lock 入口 = releaseLock
+    //   （= clearLock + Lock.requestCancel）。不再裸调 requestCancel——清状态那半交给
+    //   releaseLock，与 Task 侧"清 + 通知"同构。
+    //   重连不上抛——已连成功无"上层应立刻响应"语义。
+    void handleConnChanged(bool connected)
+    {
+        if (connected)
+            return;
+        if (auto plan = clearTask())
+            plan->deliver(nullptr);
+        else if (auto l = lock_.lock())
+            releaseLock(l);
+    }
 
-    // ── [仅 worker] ─────────────────────────────────────
-    std::unique_ptr<ResultT> result_;
+    // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
+    void onResendTimeout()
+    {
+        auto plan = cachedTask_.load().lock();
+        if (!plan)
+            return;
+        feedFn_.store(&initFn, std::memory_order_release);
+        handle_.send(plan->buildCommand());
+        resendTimer_.start(plan->expectedDurationMs());
+    }
 
-    // ── [跨线程：原子] ──────────────────────────────────
-    std::atomic<FeedFn> feedFn_{&idleFn};
-
-    // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）
+    // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）─────
 
     // [worker] 当前无任务，丢包
-    static void idleFn(DeviceBase *, const QByteArray &) {}
+    static void idleFn(Device *, const QByteArray &) {}
 
-    // [worker] 起新 Result，切 accumulate，本包顺手处理
-    //
-    // 唯一访问 cachedPlan_ 的 worker 函数：atomic_load 一次到栈上局部，
-    // 局部 shared_ptr 自动延寿，即使主同时 reset 也安全。
-    static void initFn(DeviceBase *self, const QByteArray &raw)
+    // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一访问 cachedTask_ 的
+    //          worker 函数：load().lock() promote 一次到栈上 shared 局部，使用期内
+    //          Task 不会被主线程析构（promote 失败=Awaiter 已亡，回 idle 丢包）。
+    static void initFn(Device *self, const QByteArray &raw)
     {
-        auto plan = self->cachedPlan_.load();
+        auto plan = self->cachedTask_.load().lock();
         if (!plan)
         {
             self->feedFn_.store(&idleFn, std::memory_order_release);
@@ -191,21 +358,14 @@ private:
         accumulateFn(self, raw);
     }
 
-    // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle
-    //
-    // hop 走的是普通成员函数调用（QMetaObject::invokeMethod functor 形），
-    // 不是 signal/slot，所以可以直接搬 unique_ptr —— Qt 6 的 functor 形
-    // invokeMethod 支持 move-only 参数。最终上抛给 RUNManager 的回调
-    // 也是普通函数指针签名（unique_ptr<ResultT>），全程没有 Qt signal 边界。
-    //
-    // RAII 收益：万一 invokeMethod 排队失败（目标对象已死等），
-    // 裸指针会泄漏；unique_ptr 兜底释放。
-    static void accumulateFn(DeviceBase *self, const QByteArray &raw)
+    // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle。hop 走 functor 形
+    //          invokeMethod（Qt 6 支持 move-only 参数排队），直接搬 unique_ptr。
+    static void accumulateFn(Device *self, const QByteArray &raw)
     {
         if (self->result_->feed(raw))
         {
             // functor 形（lambda）才真支持 move-only 参数排队；PMF 形
-            // (&DeviceBase::finishRun) 走元类型 marshal，会试图拷贝 unique_ptr。
+            // (&Device::finishRun) 走元类型 marshal，会试图拷贝 unique_ptr。
             QMetaObject::invokeMethod(
                 self,
                 [self, r = std::move(self->result_)]() mutable
@@ -218,7 +378,7 @@ private:
     // [worker] Handle 回调入口；按 feedFn_ 分发
     static void onDataStatic(void *user, const QByteArray &data)
     {
-        auto *self = static_cast<DeviceBase *>(user);
+        auto *self = static_cast<Device *>(user);
         // 始终调虚钩子（如 PTZ 状态栏实时更新），独立于 Plan 状态
         self->onDataReceived(data);
         self->feedFn_.load(std::memory_order_acquire)(self, data);
@@ -227,241 +387,61 @@ private:
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
 
-protected:
-    // [主] Handle::connectionChanged 的处理 —— 虚函数，分层 override。
-    //      AutoConnection 自动 queued，到这里已在主线程，可安全 finishRun。
-    //
-    //      DeviceBase 这层只管"立即停"：断开 → finishRun(nullptr) 经当前
-    //      task.cb 闪 null 给协程 Awaiter（若有），coro 走 cleanup 路径。
-    //
-    //      锁层（DeviceManager）override 本函数：先调 Base:: 停机，再查锁、
-    //      经锁 emit deviceLost 连坐停模块、释放自锁。一条信号连接 + 虚分派，
-    //      处理顺序由 override 显式保证（不再靠两条 connect 的先后）。
-    //      重连不上抛——已连成功没什么"上层应立刻响应"的语义。
-    virtual void handleConnChanged(bool connected)
-    {
-        if (connected)
-            return;
-        finishRun(nullptr);
-    }
+    HandleT handle_;
 
-private:
-    // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令
-    void onResendTimeout()
-    {
-        auto plan = cachedPlan_.load();
-        if (!plan)
-            return;
-        feedFn_.store(&initFn, std::memory_order_release);
-        handle_.send(plan->buildCommand());
-        resendTimer_.start(plan->expectedDurationMs());
-    }
-
-    // [主写 + worker initFn 读]：shared_ptr<PlanT>
-    // std::atomic<shared_ptr> 同步；Plan 内容主线程独占可写（Awaiter 设
-    // cb / user），worker 只调 const 的 makeResult / buildCommand。无竞争。
-    std::atomic<std::shared_ptr<PlanT>> cachedPlan_;
+    std::unique_ptr<ResultT> result_;              // [仅 worker]
+    std::atomic<FeedFn> feedFn_{&idleFn};          // [跨线程：原子]
+    std::atomic<std::weak_ptr<PlanT>> cachedTask_; // [主写 + worker initFn 读]：weak 观测，
+    // Awaiter 持唯一 shared —— 读侧 .load().lock() promote，promote 失败即 Awaiter 已亡。
     QTimer resendTimer_; // [仅主]
 };
 
-// ============================================================
-// DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联回程通道
-//
-// 没有任何按设备区分的状态——单一类型即可。一个运行模块造一把锁，名下
-// 多台设备的 DeviceManager 弱引用都指向同一把（单轴 = PTZ + DAQ + sleep 共享）。
-//
-// 断联回程不走 Qt 信号，走单槽 C 回调（fn_ + user_）：
-//   · 跨线程那一跳由上游 connectionChanged 的 AutoConnection 负责——deviceLost
-//     回程触发时（DM::handleConnChanged 内）已在主线程，无需信号做编组。
-//   · 协程线性：任一时刻至多挂起一个等待器 → 至多注册一个回调，单槽即足。
-//   · 自动断连由等待器自己的 detach()（dtor 兜底）负责 clearLost——锁恒比
-//     等待器活得久，不存在悬空锁，只剩悬空回调，detach 已消除之。
-//
-// 用法：等待器挂起时 onLost 登记自己、detach 时 clearLost；对应设备的
-//   DeviceManager 在断联时 fireLost → 唤醒当前等待器 cancel。
-//
-// 仍是 identity 令牌：禁拷贝，object identity 即权限。
-// ============================================================
-class DeviceLock
-{
-public:
-    DeviceLock() = default;
-    DeviceLock(const DeviceLock &) = delete;
-    DeviceLock &operator=(const DeviceLock &) = delete;
-
-    using LostFn = void (*)(void *);
-
-    // [主] 等待器挂起登记 / 注销断联回调（单槽，覆盖式）。
-    void onLost(LostFn fn, void *user) noexcept
-    {
-        fn_ = fn;
-        user_ = user;
-    }
-    void clearLost() noexcept
-    {
-        fn_ = nullptr;
-        user_ = nullptr;
-    }
-
-    // [主] 对应设备的 DeviceManager 在断联时调：唤醒当前等待器（若有）。
-    //      没人登记（裸路径 / 无挂起等待器）时空触发，无害。
-    void fireLost() noexcept
-    {
-        if (fn_)
-            fn_(user_);
-    }
-
-private:
-    LostFn fn_ = nullptr;
-    void *user_ = nullptr;
-};
-
-using DeviceLockPtr = std::shared_ptr<DeviceLock>;
+// 具体设备（SerialDevice / PcapDevice / SleepDevice）连同各自的 Session / Handle
+// 定义在各自的 <XxxDevice.h> 里——Session 形态不对齐，经 Device 二次封装才对齐。
 
 // ============================================================
-// DeviceManager<HandleT, PlanT> — 单设备的锁层（DeviceBase 与具体设备之间）
+// Locker — per-run 锁的所有者 + 一组设备的 RAII 加锁/释放（层级在 Device/DeviceLock 之上）
 //
-//   DeviceBase（状态机） ← DeviceManager（锁 + 鉴权） ← 具体设备
+// 协程顶部 `Locker locker(ptz_, daq_, sleep_);`：构造即现场 new 一把 DeviceLock（本 run
+// 独有，不复用持久锁），再逐台 tryLock（&& 折叠，任一失败短路）；operator bool 报是否
+// 全部加锁成功，协程一行 `if (!locker) co_return` 即可。锁的唯一强引用在本对象，设备
+// 以 weak 观测、promise 以 weak 观测——与 Device 之于 Task 对称。
 //
-// 旧设计把"PTZ 锁 + DAQ 锁"两套几乎一样的函数堆在一个大 DeviceManager 里
-// （tryLockPTZ / tryLockDAQ / releaseLockPTZ / …）。把锁层下沉到每个设备
-// 自己身上后，每台设备只有一份 tryLock / releaseLock / cancel / submitTask，
-// 重复消失，设备路由也不必再靠重载/类型分型。
+// 析构逐台 releaseLock(lock) 后锁随本对象一起亡，所有 weak 过期：未获 / 他占的设备谓词
+// 不匹配，不会误伤别的模块，部分加锁失败时也能安全收尾。任何出口（早退 / 失败 / 取消 /
+// 协程帧销毁）都自动释放并销毁锁。
 //
-// 职责：
-//   · 持本设备的 weak_ptr<DeviceLock>，做 identity 鉴权
-//   · tryLock / releaseLock / cancel / submitTask（都只针对本设备）
-//   · override DeviceBase::handleConnChanged：断联时先让 Base 停机，再经锁
-//     emit deviceLost（连坐停本模块）+ releaseLock（清自己的弱锁）。本层不
-//     另起 connect，复用 DeviceBase 那一条信号连接 + 虚分派。
-//
-// 鉴权——对外只有两种口径，共用一个锁谓词：
-//   lockMatches(p) = 自身未加锁（空闲）OR 锁匹配
-//   ① 严格（tryLock / submitTask）= lockMatches + 设备已连(isOpen)
-//   ② 宽松（release / cancel）     = lockMatches（不查 isOpen，断联清理也要能跑）
-// 两者只差一个 isOpen；不再有 "!lock || ..." 这类零散特判。
-//   · 空闲时任何锁（含 null）都过 lockMatches —— 此时 release/cancel 是 no-op，
-//     无害；而 tryLock/submitTask 还要过 isOpen，不会误授权。
-//   · 设备被 A 占用时，B（或 null）过不了 lockMatches —— 跨模块 kill 天然失效。
-//
-// 不是 Q_OBJECT（模板类，moc 不处理）：本层不声明自有 signals/slots，断联
-// 处理走虚函数 override（C++ 虚分派，非 moc），无需 moc。
-// ============================================================
-template <typename HandleT, typename PlanT>
-class DeviceManager : public DeviceBase<HandleT, PlanT>
-{
-public:
-    using Base = DeviceBase<HandleT, PlanT>;
-
-    // 断联监听不在这层 connect：DeviceBase 已连 handle 的 connectionChanged
-    // 到（虚）handleConnChanged，本层 override 它即可（见下方 protected）。
-    using Base::Base;
-
-    ~DeviceManager() override
-    {
-        // 救命符：正常路径 coro 已 release（弱锁 expired），这里 no-op；
-        // 若有 shared_ptr 漏到本对象寿命之外，兜底清理。
-        if (auto l = lock_.lock())
-            releaseLock(l);
-    }
-
-    // ── 登记锁（RUNManager 造好递进来）── 严格口径：lockMatches + isOpen
-    [[nodiscard]] bool tryLock(const DeviceLockPtr &lock)
-    {
-        if (!canEngage(lock))
-            return false;
-        lock_ = lock;
-        return true;
-    }
-
-    // ── 下发任务 ── 严格口径：lockMatches + isOpen（lock 为空即裸路径）
-    [[nodiscard]] bool submitTask(std::shared_ptr<PlanT> task, const DeviceLockPtr &lock)
-    {
-        if (!canEngage(lock))
-            return false;
-        return this->startRun(std::move(task));
-    }
-
-    // ── 显式归还 ── 宽松口径：lockMatches（不查 isOpen）
-    void releaseLock(const DeviceLockPtr &lock) noexcept
-    {
-        if (!lockMatches(lock))
-            return;
-        lock_.reset();
-        this->finishRun(nullptr);
-    }
-
-    // ── 取消正在等待的协程 ── 宽松口径：lockMatches（不查 isOpen）
-    void cancel(const DeviceLockPtr &lock) noexcept
-    {
-        if (!lockMatches(lock))
-            return;
-        this->finishRun(nullptr);
-    }
-
-protected:
-    // 锁层断联处理（override DeviceBase 的虚函数）：
-    //   ① 先调 Base:: 让本设备状态机立即停（finishRun(nullptr)）；
-    //   ② 断开时若持锁，经锁 fireLost —— 唤醒正挂在本模块某个设备上的
-    //      等待器（它向锁登记了断联回调），由等待器 cancel → 协程退出 →
-    //      协程内 Locker RAII 释放全部锁。本层不再自己 release（release 是
-    //      协程 RAII 的活）。fireLost 同线程同步调用（跨线程那跳由上游
-    //      connectionChanged 的 AutoConnection 已经做过）。
-    void handleConnChanged(bool connected) override
-    {
-        Base::handleConnChanged(connected);
-        if (connected)
-            return;
-        if (auto l = lock_.lock())
-            l->fireLost();
-    }
-
-private:
-    // 锁谓词：自身未加锁（空闲）或锁匹配。release / cancel 直接用。
-    [[nodiscard]] bool lockMatches(const DeviceLockPtr &p) const noexcept
-    {
-        return lock_.expired() || lock_.lock() == p;
-    }
-    // 严格谓词：锁验证 + 设备已连。tryLock / submitTask 用。
-    [[nodiscard]] bool canEngage(const DeviceLockPtr &p) const noexcept
-    {
-        return lockMatches(p) && this->handle().isOpen();
-    }
-
-    std::weak_ptr<DeviceLock> lock_;
-};
-
-// 具体设备（SerialDevice / PcapDevice / SleepDevice）连同各自的 Session /
-// Handle 定义在各自的 <XxxDevice.h> 里——Session 形态不对齐，经 Device 二次
-// 封装才对齐，故按设备分文件。
-
-// ============================================================
-// Locker — 一把锁 + 一组设备的 RAII 释放（层级在 DeviceManager / DeviceLock 之上）
-//
-// 协程顶部 `Locker locker(lock, ptz_, daq_, sleep_);`：构造只记下锁与设备，
-// 析构时逐台 releaseLock(lock)。任何出口（早退 / 失败 / 取消 / 协程帧销毁）
-// 都自动释放——不必每个 co_return 手动 release。
-//
-// acquire(tryLock) 仍由协程手动做（要决定顺序与各自的失败提示）；Locker 只
-// 管释放。未拿到的设备 releaseLock 是 no-op，所以 Locker 放在 tryLock 之前也
-// 安全（部分 acquire 失败时，未得到的那几台被 no-op 跳过）。
+// 取锁句柄：协程把 locker.lock() 传给 TaskAwaiter（→ submitTask 鉴权 + promise 首挂登记
+// 取消回调）。锁不外泄给 RUNManager——手动 stop 改走 RunCoro::cancel。
 // ============================================================
 template <typename... Devs>
 class Locker
 {
 public:
-    explicit Locker(DeviceLockPtr lock, Devs &...devs)
-        : lock_(std::move(lock)), devs_(devs...) {}
+    explicit Locker(Devs &...devs)
+        : lock_(std::make_shared<DeviceLock>()), devs_(devs...)
+    {
+        ok_ = std::apply([this](Devs &...d)
+                         { return (d.tryLock(lock_) && ...); }, devs_);
+    }
 
     ~Locker()
     {
-        std::apply([this](Devs &...d) { (d.releaseLock(lock_), ...); }, devs_);
+        std::apply([this](Devs &...d)
+                   { (d.releaseLock(lock_), ...); }, devs_);
     }
+
+    // 全部设备加锁成功才为 true；任一失败即 false（已加的那几台由析构释放）。
+    explicit operator bool() const noexcept { return ok_; }
+
+    // 传给 TaskAwaiter 的锁句柄（submitTask 鉴权 + promise 首挂登记）。
+    [[nodiscard]] const DeviceLockPtr &lock() const noexcept { return lock_; }
 
     Locker(const Locker &) = delete;
     Locker &operator=(const Locker &) = delete;
 
 private:
-    DeviceLockPtr lock_;
+    DeviceLockPtr lock_; // 本 run 独有，唯一强引用；设备 / promise 皆 weak 观测
     std::tuple<Devs &...> devs_;
+    bool ok_ = false;
 };

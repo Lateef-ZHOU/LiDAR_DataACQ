@@ -187,6 +187,48 @@ private:
 
 
 // ------------------------------------------------------------
+// DoubleParamForLineEdit —— double 具体化（小数角度等）
+// ------------------------------------------------------------
+class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<double> {
+    Q_OBJECT public:
+    static QString format(const double t) { return QString::number(t, 'f', 3); }
+    static double parse(const QString &s, bool &ok) { return s.toDouble(&ok); }
+    static bool validate(const double t, const double min, const double max) { return t >= min && t <= max; }
+    static QString hint(const double min, const double max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }
+
+    explicit DoubleParamForLineEdit(const QString &text, const double defaultValue, const double min, const double max,
+                                    std::function<void(const QString &)> messageCallback = {},
+                                    QObject *parent = nullptr) : QObject(parent),
+                                                                 ParamForLineEdit(
+                                                                     text, defaultValue,
+                                                                     new QRegularExpressionValidator(
+                                                                         QRegularExpression(
+                                                                             min < 0 ? QStringLiteral(
+                                                                                           "^-?\\d{0,6}(\\.\\d{0,4})?$") :
+                                                                                 QStringLiteral("^\\d{0,6}(\\.\\d{0,4})?$"))),
+                                                                     format(defaultValue), hint(min, max),
+                                                                     [this](const bool &ok, const double &v) {
+                                                                         if (ok) emit valueEdited(v);
+                                                                     }, std::move(messageCallback)),
+                                                                 min_(min),
+                                                                 max_(max) {}
+
+    [[nodiscard]] double rangeMin() const { return min_; }
+    [[nodiscard]] double rangeMax() const { return max_; }
+
+signals:
+    void valueEdited(const double &value);
+
+private:
+    double fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
+    [[nodiscard]] QString toString(const double &t) const override { return format(t); }
+    [[nodiscard]] bool isValid(const double &t) const override { return validate(t, min_, max_); }
+
+    double min_, max_;
+};
+
+
+// ------------------------------------------------------------
 // IPv4ParamForLineEdit —— T = quint32（主机字节序）
 // ------------------------------------------------------------
 class IPv4ParamForLineEdit final : public QObject, public ParamForLineEdit<quint32> {

@@ -39,11 +39,13 @@ private:
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
     [[nodiscard]] QWidget *buildRUNOffsetFourTab() const;
     [[nodiscard]] QWidget *buildRUNManualFourTab() const;
+    [[nodiscard]] QWidget *buildRUNSiteCalibTab() const;
 
     // ── RUN 信号连接 ────────────────────────────────────────
     void connectRUNFixedAxis();
     void connectRUNOffsetFourAxis();
     void connectRUNManualFourAxis();
+    void connectRUNSiteCalib();
 
     // ── PLT 3D Tab 构建 ─────────────────────────────────────
     [[nodiscard]] QWidget *buildPLT3DHOMTab() const;

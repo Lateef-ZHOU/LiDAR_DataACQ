@@ -1,4 +1,7 @@
 #include "LidarToolkit.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 #define M_PI (3.14159265358979323846)
 
@@ -277,4 +280,98 @@ LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double
         }
     }
     return result;
+}
+
+// ────── 站点标定 ──────
+//
+// 几何：tilt=0 时激光指向 d_W(p) = R_tilt(β,γ)·R_yaw(α₀)·[sin p, cos p, 0]，
+//   即"基座平面内方位 (α₀+p) 的水平矢量再被 R_tilt 抬起"。四个测量点都垂直于
+//   pan 轴 u(=安装面法向)。于是：
+//     ① u = 归一化的相邻叉积之和（强制 u_z>0 取物理朝上法向）→ γ=acos(u_z)、
+//        β=atan2(u_x,u_y)。此步对 pan 旋向/瞄准恒定偏差天然鲁棒。
+//     ② α₀ = circmean( baseAzimuth(R_tilt^T d_k) − pan_k )——把每点旋回基座平面
+//        读方位再减去已知 pan，四点求圆均值。
+//     ③ 残差 = 实测方向与模型方向夹角的 RMS，供 UI 判可信度 / 坏点。
+LidarToolkit::SiteCalibResult
+LidarToolkit::EstimateSiteCalib(const QList<SiteCalibSample> &samples) {
+    SiteCalibResult res;
+    const int N = samples.size();
+    if (N < 3) return res;
+
+    constexpr double D2R = M_PI / 180.0;
+    constexpr double R2D = 180.0 / M_PI;
+
+    // 按 pan 排序，保证叉积的环序一致
+    QList<SiteCalibSample> s = samples;
+    std::sort(s.begin(), s.end(),
+              [](const SiteCalibSample &a, const SiteCalibSample &b) { return a.pan < b.pan; });
+
+    // 实测世界系指向单位矢量（ENU，方位真北顺时针）
+    QVector<std::array<double, 3>> d(N);
+    for (int i = 0; i < N; ++i) {
+        const double H = s[i].heading * D2R;
+        const double P = s[i].pitch * D2R;
+        const double cP = std::cos(P);
+        d[i] = {std::sin(H) * cP, std::cos(H) * cP, std::sin(P)};
+    }
+
+    // ① pan 轴 u = 相邻叉积之和（环绕），归一并取朝上
+    double ux = 0.0, uy = 0.0, uz = 0.0;
+    for (int i = 0; i < N; ++i) {
+        const auto &a = d[i];
+        const auto &b = d[(i + 1) % N];
+        ux += a[1] * b[2] - a[2] * b[1];
+        uy += a[2] * b[0] - a[0] * b[2];
+        uz += a[0] * b[1] - a[1] * b[0];
+    }
+    const double un = std::sqrt(ux * ux + uy * uy + uz * uz);
+    if (un < 1e-9) return res; // 四点近似共线 → 无法定平面
+    ux /= un; uy /= un; uz /= un;
+    if (uz < 0.0) { ux = -ux; uy = -uy; uz = -uz; } // 物理法向朝上
+
+    const double gamma = std::acos(std::clamp(uz, -1.0, 1.0));
+    const double beta = std::atan2(ux, uy);
+
+    // R_tilt(β,γ)：Rodrigues，轴 [-cosβ, sinβ, 0]、角 γ（第三列即 u，可自检）
+    const double sb = std::sin(beta), cb = std::cos(beta);
+    const double sg = std::sin(gamma), cg = std::cos(gamma), omc = 1.0 - cg;
+    const double Rt[3][3] = {
+        {1.0 - omc * sb * sb, -omc * sb * cb,      sg * sb},
+        {-omc * sb * cb,       1.0 - omc * cb * cb, sg * cb},
+        {-sg * sb,            -sg * cb,             cg}};
+
+    // ② α₀ = circmean( atan2(v_x, v_y) − pan )，v = R_tilt^T · d（旋回基座平面）
+    double sumSin = 0.0, sumCos = 0.0;
+    for (int i = 0; i < N; ++i) {
+        const double vx = Rt[0][0] * d[i][0] + Rt[1][0] * d[i][1] + Rt[2][0] * d[i][2];
+        const double vy = Rt[0][1] * d[i][0] + Rt[1][1] * d[i][1] + Rt[2][1] * d[i][2];
+        const double a0 = std::atan2(vx, vy) - s[i].pan * D2R;
+        sumSin += std::sin(a0);
+        sumCos += std::cos(a0);
+    }
+    const double alpha0 = std::atan2(sumSin, sumCos);
+
+    // ③ 残差：实测方向 vs 模型方向 d_model = R_tilt·[sin(α₀+p), cos(α₀+p), 0]
+    double sse = 0.0;
+    for (int i = 0; i < N; ++i) {
+        const double psi = alpha0 + s[i].pan * D2R;
+        const double hx = std::sin(psi), hy = std::cos(psi);
+        const double mx = Rt[0][0] * hx + Rt[0][1] * hy;
+        const double my = Rt[1][0] * hx + Rt[1][1] * hy;
+        const double mz = Rt[2][0] * hx + Rt[2][1] * hy;
+        const double dot = mx * d[i][0] + my * d[i][1] + mz * d[i][2];
+        const double ang = std::acos(std::clamp(dot, -1.0, 1.0));
+        sse += ang * ang;
+    }
+
+    auto wrap360 = [](double deg) {
+        deg = std::fmod(deg, 360.0);
+        return deg < 0.0 ? deg + 360.0 : deg;
+    };
+    res.zeroHeading = wrap360(alpha0 * R2D);
+    res.tiltAzimuth = wrap360(beta * R2D);
+    res.tiltMagnitude = gamma * R2D;
+    res.residualDeg = std::sqrt(sse / N) * R2D;
+    res.ok = true;
+    return res;
 }

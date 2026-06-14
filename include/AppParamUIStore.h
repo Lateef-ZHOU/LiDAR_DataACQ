@@ -31,6 +31,10 @@ public:
         offsetFourH2.edit()->setEnabled(false);
         offsetFourH3.edit()->setEnabled(false);
         offsetFourH4.edit()->setEnabled(false);
+        // 站点标定·计算输出：只读展示，关 Enable（值由工具页计算 setValue 写入）
+        calibOutZeroHeading.edit()->setEnabled(false);
+        calibOutTiltAzimuth.edit()->setEnabled(false);
+        calibOutTiltMag.edit()->setEnabled(false);
         QObject::connect(&offsetFourOffset, &IntParamForLineEdit::valueEdited, &statusBar, [this] {
             const int offset = offsetFourOffset.value() % 360;
             manualFourH1.setValue(offset);
@@ -223,6 +227,93 @@ public:
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
+    // ── RUN 站点标定（四点：航向 + 俯仰，pan 固定 0/90/180/270）─
+    DoubleParamForLineEdit calibHead1{
+        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibPitch1{
+        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibHead2{
+        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibPitch2{
+        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibHead3{
+        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibPitch3{
+        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibHead4{
+        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibPitch4{
+        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+
+    // ── RUN 站点标定·计算输出（只读：关 Enable；采集页"导入"从这三个参数对象取数）──
+    DoubleParamForLineEdit calibOutZeroHeading{
+        "零位航向 α₀", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibOutTiltAzimuth{
+        "倾斜方位 β", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit calibOutTiltMag{
+        "倾斜角 γ", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+
+    // ── RUN 各采集页"现用站点标定"（α₀/β/γ，可手填或从工具页导入）──
+    // 三页各一份（不同采集用户、各自自包含）；统一从工具页最近结果导入避免漂移。
+    DoubleParamForLineEdit fixedZeroHeading{
+        "零位航向", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit fixedTiltAzimuth{
+        "倾斜方位", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit fixedTiltMag{
+        "倾斜角", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit offsetZeroHeading{
+        "零位航向", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit offsetTiltAzimuth{
+        "倾斜方位", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit offsetTiltMag{
+        "倾斜角", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit manualZeroHeading{
+        "零位航向", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit manualTiltAzimuth{
+        "倾斜方位", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+    DoubleParamForLineEdit manualTiltMag{
+        "倾斜角", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+        [this](const QString &msg) { statusBar.showMessage(msg); }
+    };
+
     // ── 状态栏 ────────────────────────────────────────────────
     AppStatusBar statusBar;
 
@@ -341,6 +432,15 @@ public:
     // ── RUN 手动四轴采集 ──────────────────────────────────────
     QPointer<QPushButton> btnRUNManualStart_ = new QPushButton("开始采集");
     QPointer<QPushButton> btnRUNManualStop_ = new QPushButton("停止采集");
+
+    // ── RUN 站点标定（计算按钮 + 残差只读展示；α₀/β/γ 输出见 calibOut* 参数对象）──
+    QPointer<QPushButton> btnSiteCalibCompute_ = new QPushButton("计算标定");
+    QPointer<QLabel> calibResResidual_ = new QLabel("—");
+
+    // ── RUN 各采集页"导入标定"按钮（从工具页最近结果拷数）──────
+    QPointer<QPushButton> btnFixedPasteCalib_ = new QPushButton("从工具页导入标定");
+    QPointer<QPushButton> btnOffsetPasteCalib_ = new QPushButton("从工具页导入标定");
+    QPointer<QPushButton> btnManualPasteCalib_ = new QPushButton("从工具页导入标定");
 
     // ── 图表 Widget ──────────────────────────────────────────
     QPointer<VTK3DBase> hom3DChart_ = new VTK3DBase(

@@ -2,185 +2,174 @@
 #include <coroutine>
 #include <memory>
 #include <utility>
-#include "Device/DeviceBase.h"  // DeviceLock / DeviceLockPtr + 设备类型
+#include "Device/DeviceBase.h" // DeviceBase / DeviceLock / DeviceLockPtr + 设备类型
 
 // ============================================================
-// RUNManager 协程支持：可取消的 RunTask + 等待器（基类抽公共，派生只留模板）
+// RUNManager 协程支持：可取消的 RunCoro + 等待器（promise 担纲执行上下文）
 //
-// · RunTask 替代 QCoro::Task<bool>：promise 持"当前等待器"指针，stop 经协程
-//   句柄 → 当前等待器 → 设备 cancel，从而恢复并退出协程（协程内 Locker RAII
-//   释放锁）。eager 启动，调用即同步跑 acquire。
-// · 取消两条触发都汇到等待器 cancel()：手动 stop（RunTask::requestStop 经协程
-//   句柄够到）/ 设备断联（等待器自己监听 lock->deviceLost）。
+// 命名说明：RunCoro 是 RUNManager 一次 run 的协程返回类型（协程句柄 + promise
+// 上下文），与 TaskBase.h 里"单台设备一次 I/O 任务"的 Task 是两层东西，勿混。
+//
+// 三方分工（关键在于"谁触发 resume 的对象必须活得比 resume 久"）：
+//   · TaskAwaiter（co_await 临时量，resume 期间即析构）—— 纯数据载体：三函数。
+//     挂起时把"续体"install 进 Task、把"当前设备"交给 promise、submit；恢复时
+//     从 Task take 结果。以 shared 拥有 Task = 唯一存活信号。不持句柄、不 resume、不管打断。
+//   · Task（载荷 + 续体自持；设备 cachedPlan_ 仅 weak 观测，Awaiter 持唯一 shared）——
+//     完成时设备 finishRun lock() promote 后调 Task.deliver 写结果并 resume（见 TaskBase.h）。
+//     正常完成的 resume 落在这；恢复期间 Task 由 finishRun 的 shared 局部撑活。
+//   · promise（定制句柄，frame 寿命）—— 只持"当前设备 currentDevice_"（不再持锁），
+//     打断时 cancel() → currentDevice_->cancel()（无锁，内部 finishRun）。断联经设备
+//     weak 锁 requestCancel、手动 stop 经 RunCoro::cancel，都汇到 promise.cancel()。
+//     打断的 resume 由设备 finishRun → Task.deliver 完成，promise 是 durable 的，故全程
+//     无"resume 必须最后一句"踩踏。promise 单向注册进锁（Lock.who_ 回指），不持锁引用。
+//
+// RunCoro 本身退化为纯协程寿命持有者（eager 启动 + ~RunCoro 拆帧 + isReady）。
 // ============================================================
-
-// ============================================================
-// TaskAwaiterBase — 等待器里"不碰模板"的部分全在这（成员 + 逻辑）
-// ============================================================
-class TaskAwaiterBase
-{
-public:
-    explicit TaskAwaiterBase(DeviceLockPtr lock) : lock_(std::move(lock)) {}
-    virtual ~TaskAwaiterBase() { detach(); }
-
-    TaskAwaiterBase(const TaskAwaiterBase &) = delete;
-    TaskAwaiterBase &operator=(const TaskAwaiterBase &) = delete;
-
-    bool await_ready() noexcept { return false; }
-
-    // 取消的执行点（派生：dev_.cancel(lock_)）。手动 stop 与断联最终都调它。
-    virtual void cancel() = 0;
-
-protected:
-    // 挂起登记：记句柄 + 把自己塞进 promise.currentAwaiter_（stop 经此够到）
-    //          + 向锁登记断联回调（断联级联，单槽覆盖式）。
-    void registerSuspend(std::coroutine_handle<> h, TaskAwaiterBase **slot) noexcept
-    {
-        h_ = h;
-        cancelSlot_ = slot;
-        *slot = this;
-        lock_->onLost(&s_lost, this);
-    }
-
-    // 撤登记 + 清断联回调。幂等（正常恢复 / submit 失败 / 帧销毁都会走到）。
-    void detach() noexcept
-    {
-        if (cancelSlot_)
-        {
-            if (*cancelSlot_ == this)
-                *cancelSlot_ = nullptr;
-            cancelSlot_ = nullptr;
-        }
-        lock_->clearLost();
-    }
-
-    void finishAwait() noexcept
-    {
-        detach();
-        h_ = {};
-    }
-
-    const DeviceLockPtr lock_;
-    std::coroutine_handle<> h_;
-    TaskAwaiterBase **cancelSlot_ = nullptr;
-
-private:
-    // 锁断联回调的 C 适配（DeviceLock::fireLost 调）→ 转当前等待器 cancel。
-    static void s_lost(void *self) noexcept
-    {
-        static_cast<TaskAwaiterBase *>(self)->cancel();
-    }
-};
-
-// ============================================================
-// RunTask + promise_type
-// ============================================================
-class RunTask
+class RunCoro
 {
 public:
     struct promise_type
     {
-        TaskAwaiterBase *currentAwaiter_ = nullptr;  // 当前挂起点等待器（stop 够到）
+        DeviceBase *currentDevice_ = nullptr; // 当前挂起所在设备（cancel 目标 + 注册载体）
 
-        RunTask get_return_object()
+        // 返回类型即 RunCoro 本身（协程惯用法）：编译器在此自动找到 promise_type，无需
+        // coroutine_traits 特化（那东西只能写在命名空间作用域，搬不进类，是段“魔法”）。
+        // body 是 complete-class 上下文，RunCoro 在此视为完整，可直接按值返回、inline。
+        RunCoro get_return_object()
         {
-            return RunTask{std::coroutine_handle<promise_type>::from_promise(*this)};
+            return RunCoro{std::coroutine_handle<promise_type>::from_promise(*this)};
         }
-        std::suspend_never initial_suspend() noexcept { return {}; }  // eager：调用即跑 acquire
-        std::suspend_always final_suspend() noexcept { return {}; }   // 留住帧，RunTask 负责 destroy
-        void return_value(bool) noexcept {}                           // 协程 bool 返回不被消费
-        void unhandled_exception() noexcept {}                        // 协程体不抛；兜底吞掉
+        std::suspend_never initial_suspend() noexcept { return {}; } // eager：调用即跑 acquire
+        std::suspend_always final_suspend() noexcept { return {}; }  // 留住帧，RunCoro 负责 destroy
+        void return_value(bool) noexcept {}                          // 锁是 per-run 的，无需手动撤监听
+        void unhandled_exception() noexcept {}                       // 协程体不抛；兜底吞掉
+
+        // 不再需要 detachLock：锁每 run 一把、随 Locker（协程出口）一起死。注册时
+        // who_ 必空（新锁）→ 不会被拒；锁先于/随 promise 而亡 → 没有活锁拖着野 who_，
+        // requestCancel 不会打进已死 promise，无 UAF。
+        //
+        // promise 不再持锁引用（曾经的 lockW_ 已删）：锁的所有者唯一是 Locker，promise
+        //   只把自己（cancel 回调）单向注册进锁——和 Task 经 h_ 回指续体同形（Lock 经
+        //   who_ 回指 promise）。注册经 registerSuspend 的 who_ 守卫天然幂等，每挂起调
+        //   一次无害，省掉"首挂判断"的状态。
+        void enterAwait(DeviceBase *dev, const DeviceLockPtr &lock) noexcept
+        {
+            currentDevice_ = dev;
+            lock->registerSuspend(this, &s_cancel);
+        }
+
+        // 打断入口：断联经锁 requestCancel、手动 stop 经 RunCoro::cancel，都汇到这——
+        // 停当前设备。dev->cancel 内部 finishRun → Task.deliver → resume，把 null 闪回
+        // 挂起的 await。本函数在 durable 的 promise 上，resume 后安全返回。
+        //
+        // 清在前、发在后（与 finishRun 同构）：先 exchange 摘掉 currentDevice_，再
+        // dispatch。取消链本质是个环（Coro→DeviceTask→Awaiter→co_return→DeviceLock
+        // →Coro），若信号绕一圈回到本函数（断联广播 / 二次 requestCancel），
+        // currentDevice_ 已空 → no-op，环最多转一圈即止，结构上不重入。
+        //
+        // dev->cancel 不带锁：promise 只 cancel 自己的 currentDevice_——那必然是本协程
+        //   await、本协程 Locker 锁住的设备，旧的 lockMatches 校验恒真，是死防御，删之。
+        void cancel() noexcept
+        {
+            if (auto *dev = std::exchange(currentDevice_, nullptr))
+                dev->cancel();
+        }
+
+    private:
+        // 锁取消回调的 C 适配（DeviceLock::requestCancel 调）→ 转 promise.cancel。
+        static void s_cancel(void *who) noexcept
+        {
+            static_cast<promise_type *>(who)->cancel();
+        }
     };
 
-    RunTask() = default;
-    explicit RunTask(std::coroutine_handle<promise_type> h) : h_(h) {}
-    RunTask(RunTask &&o) noexcept : h_(std::exchange(o.h_, {})) {}
-    RunTask &operator=(RunTask &&o) noexcept
+    // 句柄持有者：默认空槽（h_ 为 null，isReady 真）；有参构造从 get_return_object 来。
+    // 不可拷贝（一个帧只能一个主），可移动——movability 在 RunCoro 自己身上：移动构造摘走
+    // 源句柄留空壳，移动赋值先整套停掉旧帧再接管新帧。RUNManager 直接按值存槽，start 里
+    // 的 `xxxCoro_ = runXxx()` 就是这条移动赋值，连带一套“停旧 + 启新”。
+    RunCoro() noexcept = default;
+    explicit RunCoro(std::coroutine_handle<promise_type> h) noexcept : h_(h) {}
+    RunCoro(const RunCoro &) = delete;
+    RunCoro &operator=(const RunCoro &) = delete;
+    RunCoro(RunCoro &&o) noexcept : h_(std::exchange(o.h_, {})) {}
+    RunCoro &operator=(RunCoro &&o) noexcept
     {
         if (this != &o)
         {
-            destroy();
-            h_ = std::exchange(o.h_, {});
+            teardown();                  // ① 整套停掉旧帧（cancel → destroy）
+            h_ = std::exchange(o.h_, {}); // ② 接管新帧，源置空
         }
         return *this;
     }
-    RunTask(const RunTask &) = delete;
-    RunTask &operator=(const RunTask &) = delete;
-    ~RunTask() { destroy(); }
+
+    // 析构 = 拆帧（见 teardown）。
+    ~RunCoro() { teardown(); }
 
     // 协程槽空闲：无协程 或 已结束（co_return 后停在 final_suspend）。
     [[nodiscard]] bool isReady() const { return !h_ || h_.done(); }
 
-    // stop 用：经协程句柄够到当前等待器，让它取消（→ 设备 cancel → 协程退出）。
-    void requestStop() const
+    // [主] 手动 stop 入口：RUNManager 持有本 RunCoro，直接 poke promise.cancel——
+    //   锁是协程内 Locker 私有，RUNManager 拿不到也不需要它的句柄。已结束 / 空协程
+    //   → no-op（promise.cancel 内 currentDevice_ 已空亦再兜一道）。
+    void cancel()
     {
-        if (h_ && !h_.done() && h_.promise().currentAwaiter_)
-            h_.promise().currentAwaiter_->cancel();
+        if (h_ && !h_.done())
+            h_.promise().cancel();
     }
 
 private:
-    void destroy()
+    // 拆帧两拍（析构 / 移动赋值共用）：① 未结束先 cancel 让协程优雅退出到 co_return
+    //   （finishRun 给设备发 stop、~Locker 在干净栈上放锁）；② 内建 h.destroy() 释放帧。
+    // 顺序铁律：cancel 必须在 h.destroy() 之前。直接对挂起协程调内建 destroy，其拆局部
+    //   时 ~Locker→releaseLock→requestCancel 会 resume 一个正被销毁的协程 = UB；语言不给
+    //   "局部拆解前"的 promise hook，故由这里保证顺序（见文件头）。
+    void teardown() noexcept
     {
+        cancel(); // ① 优雅退出（done / 空 → no-op）
         if (h_)
-            h_.destroy();  // 含挂起态：跑局部析构（等待器 + Locker）→ 释放锁
-        h_ = {};
+            h_.destroy(); // ② 释放帧
     }
-    std::coroutine_handle<promise_type> h_;
+
+    std::coroutine_handle<promise_type> h_{}; // 默认空；移动时被摘走/置空
 };
 
 // ============================================================
-// TaskAwaiter<DeviceT> — 只留"碰模板"的部分（dev_ / task_ / result_）
+// TaskAwaiter<DeviceT> — 纯数据载体（三函数，载荷折回 Task）
+//
+// 以 shared_ptr 拥有 Task（task_）——设备 cachedPlan_ 改以 weak 观测后，这个 shared
+// 就是 Task 的唯一存活信号：Awaiter 死则 Task 亡、设备 weak 过期，finishRun promote
+// 失败即不碰已亡协程，无需 disarm。Awaiter 虽拥有 Task，却只能 install（装自己的
+// 续体）/ take（取结果），恢复入口 deliver 私有 + 友元 Device，机制上够不到 resume。
+// 不持句柄、不自我 resume、不管打断——这些落在 Task（续体 + deliver）和 promise
+// （当前设备 + cancel）。
 // ============================================================
 template <typename DeviceT>
-class TaskAwaiter : public TaskAwaiterBase
+class TaskAwaiter
 {
 public:
     using TaskT = typename DeviceT::TaskType;
     using ResultT = typename TaskT::ResultType;
 
     TaskAwaiter(DeviceT &dev, DeviceLockPtr lock, std::shared_ptr<TaskT> task)
-        : TaskAwaiterBase(std::move(lock)), dev_(dev), task_(std::move(task))
+        : dev_(dev), lock_(std::move(lock)), task_(std::move(task)) {}
+
+    TaskAwaiter(const TaskAwaiter &) = delete;
+    TaskAwaiter &operator=(const TaskAwaiter &) = delete;
+
+    bool await_ready() noexcept { return false; }
+
+    bool await_suspend(std::coroutine_handle<RunCoro::promise_type> h) noexcept
     {
-        task_->registerDestination(this, &s_deliver);
+        h.promise().enterAwait(&dev_, lock_); // promise 记当前设备 + 首挂监听锁
+        task_->install(h);                    // 续体装进 Task（设句柄≠能恢复，deliver 私有）
+        // submit 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（Task 里 result 为空）。
+        return dev_.submitTask(task_, lock_);
     }
 
-    ~TaskAwaiter() { task_->unregisterDestination(this); }  // base dtor 随后 detach
-
-    // 模板在 promise 上：登记自己为"当前等待器"（stop 经协程句柄够到）。
-    template <typename Promise>
-    bool await_suspend(std::coroutine_handle<Promise> h) noexcept
-    {
-        result_ = nullptr;
-        registerSuspend(h, &h.promise().currentAwaiter_);
-        if (dev_.submitTask(task_, lock_))
-            return true;       // submit 成功 → 真挂起
-        detach();              // 失败 → 撤登记/信号，不挂起，落到 await_resume 拿空
-        return false;
-    }
-
-    std::unique_ptr<ResultT> await_resume() noexcept
-    {
-        finishAwait();
-        return std::move(result_);
-    }
-
-    void cancel() override { dev_.cancel(lock_); }
+    std::unique_ptr<ResultT> await_resume() noexcept { return task_->take(); }
 
 private:
-    void deliverResult(std::unique_ptr<ResultT> r) noexcept
-    {
-        if (!h_)
-            return;
-        result_ = std::move(r);
-        h_.resume();  // 同步：跑协程到 await_resume（那里 finishAwait）
-    }
-
-    static void s_deliver(void *user, std::unique_ptr<ResultT> r) noexcept
-    {
-        static_cast<TaskAwaiter *>(user)->deliverResult(std::move(r));
-    }
-
     DeviceT &dev_;
-    const std::shared_ptr<TaskT> task_;
-    std::unique_ptr<ResultT> result_;
+    const DeviceLockPtr lock_;
+    const std::shared_ptr<TaskT> task_; // 拥有 Task = 唯一存活信号；只 install/take，碰不到 deliver
 };

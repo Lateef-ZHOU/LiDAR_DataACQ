@@ -57,7 +57,7 @@ public:
 
     ~HandleBase() override { wait(); }
 
-    // const 化是为了让上层 (DeviceBase / DeviceManager) 暴露 const ref 即可
+    // const 化是为了让上层 (Device<H,T>) 暴露 const ref 即可
     // 提供完整 API，外部无需再写一层 pass-through。
     // 撒谎的局部：QThread::start() / wait() 与 doBreakLoop 都是非 const，
     // 在入口处一次性 const_cast 自己；mutable 仅落在确实需要写的两个成员上。

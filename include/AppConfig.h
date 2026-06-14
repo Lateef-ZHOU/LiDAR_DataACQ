@@ -132,6 +132,31 @@ namespace AppConfig {
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNManualFourAxis
 
+    // ── RUN 站点标定（云台零位航向 + 安装面倾斜）──────────────
+    // 四个测量点的 pan 指令角固定为 0/90/180/270；每点录入手机水平仪读到的
+    // 激光指向航向(°，真北顺时针)与俯仰(°，前高后低为正)。
+    namespace SiteCalib {
+        static constexpr double pan1 = 0.0;
+        static constexpr double pan2 = 90.0;
+        static constexpr double pan3 = 180.0;
+        static constexpr double pan4 = 270.0;
+
+        static constexpr double heading = 0.0; // 航向默认值（°）
+        static constexpr double headingMin = 0.0;
+        static constexpr double headingMax = 360.0;
+
+        static constexpr double pitch = 0.0; // 俯仰默认值（°）
+        static constexpr double pitchMin = -90.0;
+        static constexpr double pitchMax = 90.0;
+
+        // 采集页"现用标定"默认值（α₀/β 共用 heading 范围 [0,360]）
+        static constexpr double zeroHeading = 0.0; // α₀ 默认（°）
+        static constexpr double tiltAzimuth = 0.0; // β 默认（°）
+        static constexpr double tiltMag = 0.0;     // γ 默认（°）
+        static constexpr double tiltMagMin = 0.0;
+        static constexpr double tiltMagMax = 90.0;
+    } // namespace SiteCalib
+
     // ============================================================
     // DAQDataProcessConfig — 数据处理常量（编译期固定）
     // ============================================================

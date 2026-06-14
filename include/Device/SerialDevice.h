@@ -1,22 +1,22 @@
 #pragma once
 #include <QByteArray>
-#include "Device/DeviceBase.h"   // DeviceManager / DeviceBase / DeviceLock
+#include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
 #include "Task/PTZTask.h"        // PTZTask / PTZResult
 #include "Handle/SerialHandle.h" // SerialHandle（含 SerialSession / PTZParams）
 #include "Protocol/PelcoD.h"
 
 // ============================================================
-// SerialDevice — 串口 / 云台（锁层 + 状态机）
+// SerialDevice — 串口 / 云台（锁骨架 + 状态机）
 //
-//   DeviceBase（状态机） ← DeviceManager（锁层） ← SerialDevice
+//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
 // 句柄那套（PTZParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
 // ============================================================
-class SerialDevice : public DeviceManager<SerialHandle, PTZTask>
+class SerialDevice : public Device<SerialHandle, PTZTask>
 {
     Q_OBJECT
 
 public:
-    using DeviceManager::DeviceManager;
+    using Device::Device;
 
     // ── PTZ 非 Plan 类指令（preset / 查询）────────────────
     // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机

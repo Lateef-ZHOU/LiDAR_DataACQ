@@ -1,4 +1,5 @@
 #pragma once
+#include <coroutine>
 #include <memory>
 #include <QByteArray>
 #include <QList>
@@ -113,76 +114,83 @@ private:
     bool frozen_ = false;
 };
 
+// 友元前置声明：设备模板层 finishRun 调本类私有 deliver 恢复协程。
+template <typename HandleT, typename PlanT>
+class Device;
+
 // ============================================================
-// TaskBase<ResultT> — Task 公共契约 + 闪现锚点容器
+// TaskBase<ResultT> — Task 公共契约 + operation-state（交付载荷 + 续体）
 //
-// 架构上 PTZTask / DAQTask 永远经 DeviceBase<Handle, Task> 模板持有，
-// 不存在 unique_ptr<TaskBase> 这种 runtime 多态用法。本基类的两个职责：
+// 架构上 PTZTask / DAQTask 永远经 Device<Handle, Task> 模板持有，不存在
+// unique_ptr<TaskBase> 这种 runtime 多态用法。本基类两个职责：
 //
 //   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类
 //      照着实现就行。makeResult 因 ResultType 各异无法虚化，由
 //      PlanT 家族基类（PTZTask / DAQTask）声明虚函数。
 //
-//   ② 闪现锚点容器：cb_ / user_ 私有，register/unregister/deliverTo 一组
-//      公开方法。提交前由 Awaiter 调 registerDestination 烤入，完成时
-//      DeviceBase::finishRun 调 deliverTo，Awaiter 析构调 unregisterDestination。
+//   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
+//      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；
+//       现在设备改以 weak 观测 Task —— Awaiter 持的 shared<Task> 即唯一存活信号，
+//       槽没有存在的必要，整个折回 Task 自身。）
 //
-//      register: 已注册即拒绝（防覆盖 / 防劫持）。
-//      unregister: 不是注册时的 user 即拒绝（防错误注销）。
+// ── 所有权 ≠ 访问权（机制，不靠纪律）──────────────────────
+//   · Awaiter 以 shared_ptr 拥有 Task（它的 task_），设备 cachedPlan_ 以 weak 观测。
+//     Awaiter 一死 → 最后一个 shared 释放 → Task 亡 → 设备 weak 过期：finishRun
+//     promote 失败即静默丢弃，机制上不碰已亡协程。这是"存活信号"。
+//   · Awaiter 虽拥有 Task，却只能调 public 的 install（装自己的续体，不触发恢复）
+//     与 take（取结果）；恢复入口 deliver 是 private + 友元 Device —— 只有设备
+//     finishRun 能恢复。Awaiter resume-incapable 靠访问控制兜底，不靠纪律。
 //
-// 模板参数 ResultT 是为了让 cb_ 的签名类型化；运行时无开销，编译期 PTZ/DAQ
-// 两条线类型完全隔离。
-//
-// 线程纪律：cb_ / user_ 仅主线程读写（Awaiter 注册 / 注销、finishRun 投递
-// 都在主线程）。worker 线程只通过 makeResult() / buildCommand() 读 Task
-// 描述字段，不触 cb_ / user_，无需 atomic。
+// ── 线程纪律 ──：result_ / h_ 仅主线程读写（Awaiter install/take、finishRun
+//   deliver 都在主线程）。worker 只经 makeResult() / buildCommand() 读 Task 描述
+//   字段，不触 result_ / h_。Task 寿命由设备 weak 观测，worker 用前先 lock() promote。
 // ============================================================
 template <typename ResultT>
 class TaskBase
 {
 public:
-    using ResultCb = void (*)(void *user, std::unique_ptr<ResultT>);
-
     virtual ~TaskBase() = default;
 
     [[nodiscard]] virtual QList<QByteArray> buildCommand() const = 0;
     [[nodiscard]] virtual int expectedDurationMs() const = 0;
 
-    // ── 闪现锚点 ──────────────────────────────────────────
-    void registerDestination(void *u, ResultCb c) noexcept
-    {
-        if (user_)
-            return;
-        user_ = u;
-        cb_ = c;
-    }
-    void unregisterDestination(void *who) noexcept
-    {
-        if (user_ != who)
-            return;
-        user_ = nullptr;
-        cb_ = nullptr;
-    }
-    void deliverTo(std::unique_ptr<ResultT> r) const noexcept
-    {
-        if (cb_)
-            cb_(user_, std::move(r));
-    }
+    // [主] Awaiter await_suspend 时装入续体。装句柄 ≠ 能恢复 —— 恢复入口 deliver
+    //      私有，Awaiter 够不到。
+    void install(std::coroutine_handle<> h) noexcept { h_ = h; }
+
+    // [主] Awaiter await_resume 取走结果（唯一公开取口，碰不到句柄、不触发恢复）。
+    [[nodiscard]] std::unique_ptr<ResultT> take() noexcept { return std::move(result_); }
 
 private:
-    void *user_ = nullptr;
-    ResultCb cb_ = nullptr;
+    template <typename, typename>
+    friend class Device; // 只有设备 finishRun 能 deliver（恢复协程）
+
+    // [主] finishRun 调：写结果 + 恢复协程。先清 h_ 再 resume —— durable：finishRun
+    //      用 lock() promote 出的 shared 局部把 Task 撑过整个 resume，就地析构
+    //      Awaiter（连带最后一个 shared）后仍安全返回。
+    void deliver(std::unique_ptr<ResultT> r) noexcept
+    {
+        result_ = std::move(r);
+        auto h = h_;
+        h_ = {};
+        if (h)
+            h.resume();
+    }
+
+    std::unique_ptr<ResultT> result_; // [主] 交付载荷（await_resume take 走）
+    std::coroutine_handle<> h_;       // [主] 续体（deliver 恢复，非拥有）
 };
 
 // ============================================================
-// 设计后记：Task = "做什么 + 做完了找谁"（红警超时空采矿车模型）
+// 设计后记：Task = "做什么 + 数据回哪儿 + 谁来续"（operation-state）
 //
-// TaskBase<ResultT> 把"闪现锚点"统一封在基类里 —— 各 Task 只描述任务参数，
-// cb / user 容器和 register/unregister/deliverTo 接口由基类共享。提交前
-// Awaiter 调 task->registerDestination 烤入 cb；完成时 DeviceBase::finishRun
-// 调 task->deliverTo 把 result 闪给发起方，不绕 RUNManager 做路由分发。
+// TaskBase<ResultT> 自持交付载荷 + 续体，各 Task 只额外描述任务参数。Awaiter 挂起前
+// install 续体；完成时 DeviceBase::finishRun 经设备 weak lock() 住 Task、调 deliver
+// 写结果并恢复协程，不绕 RUNManager 做路由分发。
 //
-// 这样 Lock 退化为纯设备排他令牌（连 submit/stop 回调都没了），不再
-// 承担"结果路由表"的角色。bare 路径下没有 Lock 也无所谓——只要 cb 填了，
-// 结果自然回到发起方手上。
+// 两道机制（不靠纪律）：① deliver/h_ private + 友元 Device —— Awaiter 拥有 Task 却
+// 够不到 resume；② 设备只 weak 观测 Task，Awaiter 持唯一 shared —— Awaiter 死则 Task
+// 亡、weak 过期，finishRun promote 失败，碰不到已亡协程。恢复期间 Task 被 finishRun
+// promote 的 shared 局部撑活，就地析构 Awaiter 后仍安全。打断不走这条线——由协程
+// promise 持"当前设备"经 DeviceBase::cancel 发起。
 // ============================================================

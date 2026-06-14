@@ -2,7 +2,8 @@
 #include <array>
 #include <cmath>
 #include "AppConfig.h"
-#include "RUNManager/RunTask.h"
+#include "RUNManager/RunCoro.h"
+#include "RUNManager/RunPlan.h" // 世界系↔云台系 坐标变换（消费站点标定 α₀/β/γ）
 #include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
@@ -11,8 +12,8 @@
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
 //
-// 持有 ptz_ / daq_ 两台设备（各自是 DeviceManager<H,T> 子类——锁层下沉到
-// 设备自身）。RUNManager 不再继承一个"管两台设备的大 DeviceManager"，而是
+// 持有 ptz_ / daq_ 两台设备（各自是 Device<H,T> 子类——锁骨架在非模板 DeviceBase
+// 里，状态机在 Device<H,T>）。RUNManager 不再继承一个"管两台设备的大管理器"，而是
 // 把锁操作打到具体设备上：ptz_.tryLock / daq_.submitTask / …。
 // 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
 //
@@ -22,25 +23,26 @@
 //   · DAQ 设备测试     —— 一把锁，仅授权 DAQ
 //
 // ============================================================
-// "运行模块" = start + stop + 协程体 + 锁成员
+// "运行模块" = start + stop + 协程体（锁是协程内 per-run，不再是成员）
 // ============================================================
 // 每个运行模式构成一个完整模块：
-//   · start  函数：只判协程槽空闲，启协程（拿锁/报错/收尾全在协程内）
-//   · stop   函数：用本模块的锁成员调 设备.cancel(锁)（鉴权天然通过）；
-//                  ctor 已把它连到本模块锁的 deviceLost 信号（断联连坐停机）
-//   · 协程体：     acquire 阶段 设备.tryLock(本模块锁)；出口 设备.releaseLock
-//   · 锁成员：     DeviceLockPtr，构造时造好、终生持久；占用与否看设备弱引用
+//   · start  函数：只判协程槽空闲，启协程（new 锁 / 拿锁 / 报错 / 收尾全在协程内）
+//   · stop   函数：调本模块协程的 RunCoro::cancel()——直接 poke promise.cancel
+//                  唤醒当前挂起的等待器取消（空闲 / 已结束协程自动 no-op）
+//   · 协程体：     acquire 阶段 Locker 现场 new 锁 + 逐台 tryLock；出口 ~Locker
+//                  releaseLock 并销毁锁
 //
 // 跨模块 kill 的安全性：
-//   · 模块 A 的 stop 只持模块 A 的锁成员；模块 B 的锁是另一个变量。
-//   · A 的 stop 调 设备.cancel(A.lock)——B 的锁对设备 weak 不匹配，无法影响 B。
-//   · 设备不暴露 currentLock，B 模块的锁不可能被 A 拿到——隔离落地为编译期事实。
+//   · 每个 stop 只调本模块自己那个 Coro_ 成员的 cancel；模块 B 的协程是另一个变量。
+//   · cancel 只能停本协程当前所挂的设备（promise.currentDevice_），够不到别的模块。
+//   · 隔离落地为编译期事实——RUNManager 各模块的 RunCoro 成员物理隔离。
 //
-// 中断信号路径（两种触发，殊途同归）：
-//   · 手动 stop  → 设备.cancel(本模块锁) ┐
-//   · 设备断联   → 设备经锁调本模块 stop ┘→ finishRun(null) → task.cb 闪 null
-//     给 Awaiter → 协程恢复 → 走 cleanup 分支 → release。
-//   断联连坐：单轴跑一半 PTZ 掉线，ptz_ 经锁调 stopFixedAxis，连 daq_ 一起停。
+// 中断信号路径（两种触发，殊途同归汇到 promise.cancel）：
+//   · 手动 stop  → 本模块 Coro_.cancel()        ┐
+//   · 设备断联   → 设备经 lock_(weak).requestCancel ┘→ promise.cancel → 当前设备.cancel
+//     → finishRun(null) → Task.deliver 闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//   断联连坐：单轴跑一半 PTZ 掉线，ptz_ 经本 run 共享锁 requestCancel，唤醒挂在 DAQ
+//   上的等待器，协程退出，~Locker 连 daq_ / sleep_ 一起释放并销毁锁。
 //
 // ============================================================
 // 文件拆分
@@ -65,8 +67,9 @@ public:
           processor_(hom3D, cdl3D, hom2D, cdl2D), // 无 parent：要 moveToThread
           appStatus_(statusBar)
     {
-        // 锁的 deviceLost 不再由 RUNManager 监听——改由"当前挂起的等待器"监听
-        // （见 TaskAwaiter）。RUNManager 不碰锁信号；stop 只动自己的协程槽。
+        // 取消两条路殊途同归到 promise.cancel：手动 stop 经 RunCoro::cancel 直接 poke；
+        // 断联经设备 weak 锁的 requestCancel（promise 首挂时登记，见 enterAwait）。
+        // RUNManager ctor 无需再 connect 任何信号，也不再持有任何锁成员。
     }
 
     ~RUNManager() override = default;
@@ -90,16 +93,16 @@ public:
         // 后从 store_ 取真实值再透传。
         fixedAxisCoro_ = runFixedAxisCoro(hAngle, vAngle, durationSec,
                                           AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-                                          fixedAxisLock_, QStringLiteral("FixedAxis"));
-        appStatus_.showMessage("开始单轴运行");
+                                          QStringLiteral("FixedAxis"));
+        appStatus_.showMessage("开始单轴采集");
         return true;
     }
 
     void stopFixedAxis()
     {
-        // 不碰设备：经协程句柄够到当前挂起的等待器，由它给在跑的那台设备下
-        // cancel → 协程恢复拿 null → co_return → ScopeGuard 释放三把锁。
-        fixedAxisCoro_.requestStop();
+        // 不碰设备：直接 poke 本模块协程的 promise.cancel，唤醒当前挂起的等待器，
+        // 由它给在跑的那台设备下 cancel → 协程恢复拿 null → co_return → Locker 释放锁。
+        fixedAxisCoro_.cancel();
         appStatus_.showMessage("单轴采集已停止");
     }
 
@@ -120,14 +123,14 @@ public:
         }
         manualFourCoro_ = runFourAxisCoro({h1, h2, h3, h4}, vAngle, durationSec,
                                           AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-                                          manualFourLock_, QStringLiteral("ManualFour"));
-        appStatus_.showMessage("开始手动四轴运行");
+                                          QStringLiteral("ManualFour"));
+        appStatus_.showMessage("开始自定四轴采集");
         return true;
     }
     void stopManualFourAxis()
     {
-        manualFourCoro_.requestStop();
-        appStatus_.showMessage("手动四轴采集已停止");
+        manualFourCoro_.cancel();
+        appStatus_.showMessage("自定四轴采集已停止");
     }
 
     bool startOffsetFourAxis(double offset, double vAngle, int durationSec)
@@ -143,13 +146,13 @@ public:
         offsetFourCoro_ = runFourAxisCoro(
             {wrap(offset), wrap(offset + 90.0), wrap(offset + 180.0), wrap(offset + 270.0)},
             vAngle, durationSec, AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-            offsetFourLock_, QStringLiteral("OffsetFour"));
-        appStatus_.showMessage("开始等距四轴运行");
+            QStringLiteral("OffsetFour"));
+        appStatus_.showMessage("开始等距四轴采集");
         return true;
     }
     void stopOffsetFourAxis()
     {
-        offsetFourCoro_.requestStop();
+        offsetFourCoro_.cancel();
         appStatus_.showMessage("等距四轴采集已停止");
     }
 
@@ -167,7 +170,7 @@ public:
 
     void stopDAQTest()
     {
-        daqTestCoro_.requestStop();
+        daqTestCoro_.cancel();
         appStatus_.showMessage("采集卡 测试已停止");
     }
 
@@ -191,30 +194,32 @@ public:
             appStatus_.showMessage("云台 方向测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed); 
+        ptzTestCoro_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
         return true;
     }
 
     void stopPTZ()
     {
-        ptzTestCoro_.requestStop();
+        ptzTestCoro_.cancel();
     }
 
 private:
     // ── 协程任务体（实现在 RUNManager.cpp）────────────────
-    RunTask runFixedAxisCoro(double hAngle, double vAngle, int durationSec, int gapSec, bool save,
-                                       DeviceLockPtr lock, QString tag);
-    // 手动 / 等距四轴共用一个函数体：4 个水平角在 start 里算好传进来；lock 与
-    // tag 是"哪个用户在跑"的身份参数（手动 / 等距各传自己的），coro 据此 acquire
-    // / cancel / 落盘分文件。
-    RunTask runFourAxisCoro(std::array<double, 4> hAngles, double vAngle,
-                                      int durationSec, int gapSec, bool save,
-                                      DeviceLockPtr lock, QString tag);
-    RunTask runDAQTestCoro(int durationSec, bool save);
-    RunTask runPTZAngleTestCoro(double hAngle, double vAngle);
-    RunTask runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed);
+    // 返回 RunCoro（协程惯用法，自身即返回类型）：movability 在 RunCoro 自己身上，
+    // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。
+    RunCoro runFixedAxisCoro(double hAngle, double vAngle, int durationSec,
+                             int gapSec, bool save, QString tag);
+    // 手动 / 等距四轴共用一个函数体：4 个水平角在 start 里算好传进来；tag 是"哪个
+    // 用户在跑"的身份参数（手动 / 等距各传自己的），coro 据此落盘分文件。锁由协程内
+    // Locker 现场创建（per-run），不再从外面传。
+    RunCoro runFourAxisCoro(std::array<double, 4> hAngles, double vAngle,
+                            int durationSec, int gapSec, bool save,
+                            QString tag);
+    RunCoro runDAQTestCoro(int durationSec, bool save);
+    RunCoro runPTZAngleTestCoro(double hAngle, double vAngle);
+    RunCoro runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed);
 
-    // ── 三台设备（各自 DeviceManager<H,T> 子类，自带锁层）─────
+    // ── 三台设备（各自 Device<H,T> 子类，自带锁骨架）─────
     // 值成员 + parent=this：QObject 析构时各自先从父链摘除，无双删。
     // sleep_ 只需一个：当前占用模式下只有单轴/多轴扫描用得到它，而它们同一
     // 时刻最多跑一种（DAQ/PTZ 测试可与扫描并发，但都不碰 sleep_）。日后若要
@@ -226,31 +231,18 @@ private:
     FrameProcessor processor_; // 拥有，不再是引用
     const AppStatusBar &appStatus_;
 
-    // ── 各模块的协程变量 + 锁成员 ──────────────────────────
-    // 命名套路：<模块>Coro_ 是协程变量（RunTask 的 RAII 持有，
-    // 不挂在成员上协程帧立刻销毁，仅此一个职能，没有"current/running"语义）；
-    // <模块>Lock_ 是锁成员——一模块一锁，构造时造好、deviceLost 已在 ctor
-    // 连到本模块 stop，终生持久。三个扫描模块（单轴 / 手动四轴 / 等距四轴）
-    // 各一把，每把同时授权 PTZ + DAQ + sleep 三台；它们靠设备层互斥串行。
+    // ── 各模块的协程变量 ───────────────────────────────────
+    // 命名套路：<模块>Coro_ 是协程槽，按值持有 RunCoro——start 重赋值（移动赋值）时，
+    // RunCoro 自己整套停掉旧帧（teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为
+    // null，isReady 真）。锁不再是成员——每次 run 由协程内 Locker 现场 new 一把 per-run
+    // 锁，随协程出口而亡（与 Task 对称）。
     //
-    // 为什么持久而非每 run 新建？占用与否由设备的弱引用表达（tryLock 置、
-    // release 清），不靠锁对象寿命；持久锁省掉 coro 里反复 make_shared +
-    // connect + reset，identity 模型一字不动。
-    //
-    // 模块隔离：每个 stop 只 cancel 本模块的锁；空闲时设备弱引用为空，
-    // isCurrentLock 不匹配 → cancel 自动 no-op，跨模块 kill 天然失效。
-    RunTask fixedAxisCoro_;
-    DeviceLockPtr fixedAxisLock_ = std::make_shared<DeviceLock>();
-
-    RunTask manualFourCoro_;
-    DeviceLockPtr manualFourLock_ = std::make_shared<DeviceLock>();
-
-    RunTask offsetFourCoro_;
-    DeviceLockPtr offsetFourLock_ = std::make_shared<DeviceLock>();
-
-    RunTask daqTestCoro_;
-    DeviceLockPtr daqTestLock_ = std::make_shared<DeviceLock>();
-
-    RunTask ptzTestCoro_;
-    DeviceLockPtr ptzTestLock_ = std::make_shared<DeviceLock>();
+    // 模块隔离 + 取消：每个 stop 直接 poke 本模块协程的 promise.cancel（RunCoro::cancel），
+    // 只动本协程，天然不跨模块；空 / 已结束协程 → no-op。断联连坐则经设备的 weak 锁 →
+    // requestCancel 唤醒登记在那把 per-run 锁上的 promise。
+    RunCoro fixedAxisCoro_;
+    RunCoro manualFourCoro_;
+    RunCoro offsetFourCoro_;
+    RunCoro daqTestCoro_;
+    RunCoro ptzTestCoro_;
 };
