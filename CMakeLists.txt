@@ -75,7 +75,9 @@ find_package(QCustomPlot REQUIRED)
 # ============================================================
 set(INCLUDE_FILES
         # 参数对象
+        ${CMAKE_SOURCE_DIR}/include/Params/LenientValidator.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForLineEdit.h
+        ${CMAKE_SOURCE_DIR}/include/Params/DualParamForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/Params/ListForComboBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h

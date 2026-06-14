@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QtEndian>
 #include <QValidator>
+#include "Params/LenientValidator.h"
 
 // ============================================================
 // 单值 LineEdit 参数对象（全部定义于本文件）
@@ -23,18 +24,8 @@
 // 构造时内建 QLabel + QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / edit() 取指针后放入布局（Qt 自动 reparent）。
 // 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
+// LenientValidator 已抽出到 Params/LenientValidator.h（与 DualParamForLineEdit 共用）。
 // ============================================================
-
-// LenientValidator — 非法字符仍拒绝，但 Intermediate 视为 Acceptable，
-// 确保部分输入也能触发 editingFinished，最终校验由 fromString 完成。
-class LenientValidator final : public QRegularExpressionValidator {
-public:
-    using QRegularExpressionValidator::QRegularExpressionValidator;
-
-    State validate(QString &input, int &pos) const override {
-        return QRegularExpressionValidator::validate(input, pos) == Invalid ? Invalid : Acceptable;
-    }
-};
 
 template<typename T> class ParamForLineEdit {
 public:
@@ -191,7 +182,7 @@ private:
 // ------------------------------------------------------------
 class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<double> {
     Q_OBJECT public:
-    static QString format(const double t) { return QString::number(t, 'f', 3); }
+    static QString format(const double t) { return QString::number(t, 'f', 2); }
     static double parse(const QString &s, bool &ok) { return s.toDouble(&ok); }
     static bool validate(const double t, const double min, const double max) { return t >= min && t <= max; }
     static QString hint(const double min, const double max) { return QStringLiteral("[%1, %2]").arg(min).arg(max); }

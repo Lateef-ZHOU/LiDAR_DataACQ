@@ -106,54 +106,31 @@ public:
         appStatus_.showMessage("单轴采集已停止");
     }
 
-    // ── 多轴扫描（手动 / 等距四轴）──────────────────────────
-    // 三种扫描（单轴 / 手动四轴 / 等距四轴）是三个不同的"采集用户"：各自一把
-    // 锁 + 一个协程槽 + 一个 stop，互不误杀。它们都吃 PTZ+DAQ+sleep，靠设备层
-    // 互斥保证同一时刻只跑一个（谁先 tryLock 谁占住，后来者 acquire 即失败）。
+    // ── 多轴扫描（四轴采集）─────────────────────────────────
+    // 两种扫描（单轴 / 四轴）是两个不同的"采集用户"：各自一把锁 + 一个协程槽 +
+    // 一个 stop，互不误杀。它们都吃 PTZ+DAQ+sleep，靠设备层互斥保证同一时刻只跑
+    // 一个（谁先 tryLock 谁占住，后来者 acquire 即失败）。
     //
-    // 手动 / 等距只差"4 个水平角怎么来"，故共用同一个 runFourAxisCoro 函数体，
-    // 但各自灌进自己的槽、传自己的锁与指纹（tag）。
-    bool startManualFourAxis(double h1, double h2, double h3, double h4,
-                             double vAngle, int durationSec)
+    // 等距/自定已在 UI 层合并为一个"四轴采集"页：是否等距只是 UI 联动约束，4 个
+    // 水平角一律在 start 里直接传进来，协程体 runFourAxisCoro 不关心它们怎么来的。
+    bool startFourAxis(double h1, double h2, double h3, double h4,
+                       double vAngle, int durationSec)
     {
-        if (!manualFourCoro_.isReady())
+        if (!fourAxisCoro_.isReady())
         {
-            appStatus_.showMessage("手动四轴采集正在进行中");
+            appStatus_.showMessage("四轴采集正在进行中");
             return false;
         }
-        manualFourCoro_ = runFourAxisCoro({h1, h2, h3, h4}, vAngle, durationSec,
-                                          AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-                                          QStringLiteral("ManualFour"));
-        appStatus_.showMessage("开始自定四轴采集");
+        fourAxisCoro_ = runFourAxisCoro({h1, h2, h3, h4}, vAngle, durationSec,
+                                        AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
+                                        QStringLiteral("FourAxis"));
+        appStatus_.showMessage("开始四轴采集");
         return true;
     }
-    void stopManualFourAxis()
+    void stopFourAxis()
     {
-        manualFourCoro_.cancel();
-        appStatus_.showMessage("自定四轴采集已停止");
-    }
-
-    bool startOffsetFourAxis(double offset, double vAngle, int durationSec)
-    {
-        if (!offsetFourCoro_.isReady())
-        {
-            appStatus_.showMessage("等距四轴采集正在进行中");
-            return false;
-        }
-        // 等距：offset 起，每轴 +90°，回绕到 [0, 360)
-        const auto wrap = [](double a)
-        { a = std::fmod(a, 360.0); return a < 0.0 ? a + 360.0 : a; };
-        offsetFourCoro_ = runFourAxisCoro(
-            {wrap(offset), wrap(offset + 90.0), wrap(offset + 180.0), wrap(offset + 270.0)},
-            vAngle, durationSec, AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-            QStringLiteral("OffsetFour"));
-        appStatus_.showMessage("开始等距四轴采集");
-        return true;
-    }
-    void stopOffsetFourAxis()
-    {
-        offsetFourCoro_.cancel();
-        appStatus_.showMessage("等距四轴采集已停止");
+        fourAxisCoro_.cancel();
+        appStatus_.showMessage("四轴采集已停止");
     }
 
     // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
@@ -209,9 +186,8 @@ private:
     // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。
     RunCoro runFixedAxisCoro(double hAngle, double vAngle, int durationSec,
                              int gapSec, bool save, QString tag);
-    // 手动 / 等距四轴共用一个函数体：4 个水平角在 start 里算好传进来；tag 是"哪个
-    // 用户在跑"的身份参数（手动 / 等距各传自己的），coro 据此落盘分文件。锁由协程内
-    // Locker 现场创建（per-run），不再从外面传。
+    // 四轴采集函数体：4 个水平角在 start 里算好传进来；tag 是"哪个用户在跑"的身份
+    // 参数，coro 据此落盘分文件。锁由协程内 Locker 现场创建（per-run），不再从外面传。
     RunCoro runFourAxisCoro(std::array<double, 4> hAngles, double vAngle,
                             int durationSec, int gapSec, bool save,
                             QString tag);
@@ -241,8 +217,7 @@ private:
     // 只动本协程，天然不跨模块；空 / 已结束协程 → no-op。断联连坐则经设备的 weak 锁 →
     // requestCancel 唤醒登记在那把 per-run 锁上的 promise。
     RunCoro fixedAxisCoro_;
-    RunCoro manualFourCoro_;
-    RunCoro offsetFourCoro_;
+    RunCoro fourAxisCoro_;
     RunCoro daqTestCoro_;
     RunCoro ptzTestCoro_;
 };

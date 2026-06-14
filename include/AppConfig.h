@@ -18,8 +18,7 @@
 //   AppConfig::PTZSerial            PTZ 串口
 //   AppConfig::PTZTest              PTZ 云台测试
 //   AppConfig::RUNFixedAxis         RUN 定轴采集
-//   AppConfig::RUNOffsetFourAxis    RUN 偏移四轴采集
-//   AppConfig::RUNManualFourAxis    RUN 手动四轴采集
+//   AppConfig::RUNFourAxis          RUN 四轴采集（等距/自定合并）
 //   AppConfig::PLT3DHOM             PLT 3D HOM 功率谱显示范围
 //   AppConfig::PLT3DCDL             PLT 3D CDL 功率谱显示范围
 //   AppConfig::PLT2DHOM             PLT 2D HOM 显示范围
@@ -109,37 +108,26 @@ namespace AppConfig {
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFixedAxis
 
-    // ── RUN 偏移四轴采集 ─────────────────────────────────────────
-    namespace RUNOffsetFourAxis {
-        static constexpr int offset = 0; // 角度偏移默认值（°）
+    // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
+    namespace RUNFourAxis {
         static constexpr int h1 = 0; // 水平轴1默认值（°）
         static constexpr int h2 = 90; // 水平轴2默认值（°）
         static constexpr int h3 = 180; // 水平轴3默认值（°）
         static constexpr int h4 = 270; // 水平轴4默认值（°）
         static constexpr int vAngle = 0; // 垂直角度默认值（°）
+        static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
         // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
-    } // namespace RUNOffsetFourAxis
-
-    // ── RUN 手动四轴采集 ─────────────────────────────────────────
-    namespace RUNManualFourAxis {
-        static constexpr int h1 = 0; // 水平轴1默认值（°）
-        static constexpr int h2 = 90; // 水平轴2默认值（°）
-        static constexpr int h3 = 180; // 水平轴3默认值（°）
-        static constexpr int h4 = 270; // 水平轴4默认值（°）
-        static constexpr int vAngle = 0; // 垂直角度默认值（°）
-        // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
-        // 时间范围共享 DAQAcqer::durationMin/Max
-    } // namespace RUNManualFourAxis
+    } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位航向 + 安装面倾斜）──────────────
     // 四个测量点的 pan 指令角固定为 0/90/180/270；每点录入手机水平仪读到的
     // 激光指向航向(°，真北顺时针)与俯仰(°，前高后低为正)。
     namespace SiteCalib {
-        static constexpr double pan1 = 0.0;
-        static constexpr double pan2 = 90.0;
-        static constexpr double pan3 = 180.0;
-        static constexpr double pan4 = 270.0;
+        static constexpr int pan1 = 0;
+        static constexpr int pan2 = 90;
+        static constexpr int pan3 = 180;
+        static constexpr int pan4 = 270;
 
         static constexpr double heading = 0.0; // 航向默认值（°）
         static constexpr double headingMin = 0.0;

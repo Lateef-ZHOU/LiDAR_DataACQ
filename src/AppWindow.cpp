@@ -68,16 +68,14 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         runTab_->setUsesScrollButtons(false);
         runTab_->setElideMode(Qt::ElideNone);
         runTab_->addTab(buildRUNFixedAxisTab(), "定轴采集");
-        runTab_->addTab(buildRUNOffsetFourTab(), "等距四轴采集");
-        runTab_->addTab(buildRUNManualFourTab(), "自定四轴采集");
+        runTab_->addTab(buildRUNFourAxisTab(), "四轴采集");
         runTab_->addTab(buildRUNSiteCalibTab(), "站点标定");
         const auto runDock_ = new QDockWidget("采集运行面板");
         runDock_->setWidget(runTab_);
         addDockWidget(Qt::RightDockWidgetArea, runDock_);
         // 信号连接
         connectRUNFixedAxis();
-        connectRUNOffsetFourAxis();
-        connectRUNManualFourAxis();
+        connectRUNFourAxis();
         connectRUNSiteCalib();
 
         // ── 右侧 Dock：PLT 3D（中）─────────────────────────────────────────────────
@@ -387,48 +385,25 @@ QWidget *AppWindow::buildRUNFixedAxisTab() const
 }
 
 // ============================================================
-// buildRUNOffsetFourTab
+// buildRUNFourAxisTab — 四轴采集（等距/自定合并，"等距约束"勾选框切换）
 // ============================================================
-QWidget *AppWindow::buildRUNOffsetFourTab() const
+QWidget *AppWindow::buildRUNFourAxisTab() const
 {
-    store_.btnRUNOffsetStop_->setEnabled(false);
+    store_.btnRUNFourStop_->setEnabled(false);
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.offsetZeroHeading, store_.offsetTiltAzimuth, store_.offsetTiltMag,
-                    store_.btnOffsetPasteCalib_);
-    form->addRow(store_.offsetFourOffset.label(), store_.offsetFourOffset.edit());
-    form->addRow(store_.offsetFourH1.label(), store_.offsetFourH1.edit());
-    form->addRow(store_.offsetFourH2.label(), store_.offsetFourH2.edit());
-    form->addRow(store_.offsetFourH3.label(), store_.offsetFourH3.edit());
-    form->addRow(store_.offsetFourH4.label(), store_.offsetFourH4.edit());
-    form->addRow(store_.offsetFourVAngle.label(), store_.offsetFourVAngle.edit());
-    form->addRow(store_.offsetFourDuration.label(), store_.offsetFourDuration.edit());
-    form->addRow(store_.btnRUNOffsetStart_);
-    form->addRow(store_.btnRUNOffsetStop_);
-    return item;
-}
-
-// ============================================================
-// buildRUNManualFourTab
-// ============================================================
-QWidget *AppWindow::buildRUNManualFourTab() const
-{
-    store_.btnRUNManualStop_->setEnabled(false);
-
-    auto *item = new QWidget;
-    auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.manualZeroHeading, store_.manualTiltAzimuth, store_.manualTiltMag,
-                    store_.btnManualPasteCalib_);
-    form->addRow(store_.manualFourRef.label(), store_.manualFourRef.edit());
-    form->addRow(store_.manualFourH1.label(), store_.manualFourH1.edit());
-    form->addRow(store_.manualFourH2.label(), store_.manualFourH2.edit());
-    form->addRow(store_.manualFourH3.label(), store_.manualFourH3.edit());
-    form->addRow(store_.manualFourH4.label(), store_.manualFourH4.edit());
-    form->addRow(store_.manualFourVAngle.label(), store_.manualFourVAngle.edit());
-    form->addRow(store_.manualFourDuration.label(), store_.manualFourDuration.edit());
-    form->addRow(store_.btnRUNManualStart_);
-    form->addRow(store_.btnRUNManualStop_);
+    addCalibSection(form, store_.fourAxisZeroHeading, store_.fourAxisTiltAzimuth, store_.fourAxisTiltMag,
+                    store_.btnFourPasteCalib_);
+    form->addRow(store_.fourAxisEquidistant.checkBox());
+    form->addRow(store_.fourAxisH1.label(), store_.fourAxisH1.edit());
+    form->addRow(store_.fourAxisH2.label(), store_.fourAxisH2.edit());
+    form->addRow(store_.fourAxisH3.label(), store_.fourAxisH3.edit());
+    form->addRow(store_.fourAxisH4.label(), store_.fourAxisH4.edit());
+    form->addRow(store_.fourAxisVAngle.label(), store_.fourAxisVAngle.edit());
+    form->addRow(store_.fourAxisDuration.label(), store_.fourAxisDuration.edit());
+    form->addRow(store_.btnRUNFourStart_);
+    form->addRow(store_.btnRUNFourStop_);
     return item;
 }
 
@@ -446,17 +421,20 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
         l->setFont(f);
         return l;
     };
-    const auto addPoint = [&](const QString &title, const DoubleParamForLineEdit &head,
-                              const DoubleParamForLineEdit &pitch) {
-        form->addRow(bold(new QLabel(title)));
-        form->addRow(head.label(), head.edit());
-        form->addRow(pitch.label(), pitch.edit());
+    // 每个测量点一行：行标签 + [航向][俯仰] 并排（DualParamForLineEdit）。
+    const auto addDualRow = [&](const DualDoubleParamForLineEdit &dp) {
+        auto *hb = new QHBoxLayout;
+        hb->setContentsMargins(0, 0, 0, 0);
+        hb->addWidget(dp.firstEdit());
+        hb->addWidget(dp.secondEdit());
+        form->addRow(dp.label(), hb);
     };
 
-    addPoint(QStringLiteral("测量点 ①  pan = 0°"), store_.calibHead1, store_.calibPitch1);
-    addPoint(QStringLiteral("测量点 ②  pan = 90°"), store_.calibHead2, store_.calibPitch2);
-    addPoint(QStringLiteral("测量点 ③  pan = 180°"), store_.calibHead3, store_.calibPitch3);
-    addPoint(QStringLiteral("测量点 ④  pan = 270°"), store_.calibHead4, store_.calibPitch4);
+    form->addRow(bold(new QLabel(QStringLiteral("测量点（航向 | 俯仰）"))));
+    addDualRow(store_.calibPoint1);
+    addDualRow(store_.calibPoint2);
+    addDualRow(store_.calibPoint3);
+    addDualRow(store_.calibPoint4);
 
     form->addRow(store_.btnSiteCalibCompute_);
 
@@ -604,37 +582,20 @@ void AppWindow::connectRUNFixedAxis()
 }
 
 // ============================================================
-// connectRUNOffsetFourAxis — 偏移四轴采集
+// connectRUNFourAxis — 四轴采集（4 个水平角直接传，等距与否只是 UI 联动）
 // ============================================================
-void AppWindow::connectRUNOffsetFourAxis()
+void AppWindow::connectRUNFourAxis()
 {
-    connect(store_.btnRUNOffsetStart_, &QPushButton::clicked, this, [this]
-            { runManager_.startOffsetFourAxis(store_.offsetFourOffset.value(), store_.offsetFourVAngle.value(),
-                                              store_.offsetFourDuration.value()); });
-    connect(store_.btnRUNOffsetStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopOffsetFourAxis);
-    connect(store_.btnOffsetPasteCalib_, &QPushButton::clicked, this, [this]
+    connect(store_.btnRUNFourStart_, &QPushButton::clicked, this, [this]
+            { runManager_.startFourAxis(store_.fourAxisH1.value(), store_.fourAxisH2.value(),
+                                        store_.fourAxisH3.value(), store_.fourAxisH4.value(),
+                                        store_.fourAxisVAngle.value(), store_.fourAxisDuration.value()); });
+    connect(store_.btnRUNFourStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopFourAxis);
+    connect(store_.btnFourPasteCalib_, &QPushButton::clicked, this, [this]
             {
-        store_.offsetZeroHeading.setValue(store_.calibOutZeroHeading.value());
-        store_.offsetTiltAzimuth.setValue(store_.calibOutTiltAzimuth.value());
-        store_.offsetTiltMag.setValue(store_.calibOutTiltMag.value());
-        store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
-}
-
-// ============================================================
-// connectRUNManualFourAxis — 手动四轴采集
-// ============================================================
-void AppWindow::connectRUNManualFourAxis()
-{
-    connect(store_.btnRUNManualStart_, &QPushButton::clicked, this, [this]
-            { runManager_.startManualFourAxis(store_.manualFourH1.value(), store_.manualFourH2.value(),
-                                              store_.manualFourH3.value(), store_.manualFourH4.value(),
-                                              store_.manualFourVAngle.value(), store_.manualFourDuration.value()); });
-    connect(store_.btnRUNManualStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopManualFourAxis);
-    connect(store_.btnManualPasteCalib_, &QPushButton::clicked, this, [this]
-            {
-        store_.manualZeroHeading.setValue(store_.calibOutZeroHeading.value());
-        store_.manualTiltAzimuth.setValue(store_.calibOutTiltAzimuth.value());
-        store_.manualTiltMag.setValue(store_.calibOutTiltMag.value());
+        store_.fourAxisZeroHeading.setValue(store_.calibOutZeroHeading.value());
+        store_.fourAxisTiltAzimuth.setValue(store_.calibOutTiltAzimuth.value());
+        store_.fourAxisTiltMag.setValue(store_.calibOutTiltMag.value());
         store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
 }
 
@@ -646,10 +607,10 @@ void AppWindow::connectRUNSiteCalib()
     connect(store_.btnSiteCalibCompute_, &QPushButton::clicked, this, [this]
             {
         const QList<LidarToolkit::SiteCalibSample> samples = {
-            {AppConfig::SiteCalib::pan1, store_.calibHead1.value(), store_.calibPitch1.value()},
-            {AppConfig::SiteCalib::pan2, store_.calibHead2.value(), store_.calibPitch2.value()},
-            {AppConfig::SiteCalib::pan3, store_.calibHead3.value(), store_.calibPitch3.value()},
-            {AppConfig::SiteCalib::pan4, store_.calibHead4.value(), store_.calibPitch4.value()},
+            {AppConfig::SiteCalib::pan1, store_.calibPoint1.first(), store_.calibPoint1.second()},
+            {AppConfig::SiteCalib::pan2, store_.calibPoint2.first(), store_.calibPoint2.second()},
+            {AppConfig::SiteCalib::pan3, store_.calibPoint3.first(), store_.calibPoint3.second()},
+            {AppConfig::SiteCalib::pan4, store_.calibPoint4.first(), store_.calibPoint4.second()},
         };
         const auto r = LidarToolkit::EstimateSiteCalib(samples);
         if (!r.ok)

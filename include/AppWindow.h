@@ -37,14 +37,12 @@ private:
 
     // ── RUN Tab 构建 ────────────────────────────────────────
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
-    [[nodiscard]] QWidget *buildRUNOffsetFourTab() const;
-    [[nodiscard]] QWidget *buildRUNManualFourTab() const;
+    [[nodiscard]] QWidget *buildRUNFourAxisTab() const;
     [[nodiscard]] QWidget *buildRUNSiteCalibTab() const;
 
     // ── RUN 信号连接 ────────────────────────────────────────
     void connectRUNFixedAxis();
-    void connectRUNOffsetFourAxis();
-    void connectRUNManualFourAxis();
+    void connectRUNFourAxis();
     void connectRUNSiteCalib();
 
     // ── PLT 3D Tab 构建 ─────────────────────────────────────

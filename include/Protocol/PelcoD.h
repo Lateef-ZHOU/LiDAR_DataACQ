@@ -66,7 +66,9 @@ namespace PelcoD
         case Left: return "左";
         case LeftUp: return "左上";
         case Stop: return "停止";
+        default:return QString::asprintf("未知方向(0x%02x)", dir);
         }
+        return {};
     }
 
     // ── 7 字节帧 + 校验（发送侧）────────────────────────
