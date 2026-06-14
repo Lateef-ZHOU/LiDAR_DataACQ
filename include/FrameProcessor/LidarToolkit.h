@@ -65,22 +65,37 @@ public:
         double elevation; ///< 激光指向的世界系高度角 (°，抬头为正)
     };
 
+    // 标定输出统一用"云台零位(水平角=俯仰角=0)时的世界系姿态"三元组表示：
+    // boresight 指向 (方位角, 高度角) + 绕 boresight 的翻滚角。它与 (α₀,β,γ) 是同一个
+    // SO(3) 的两种参数化，互为无损双射；选它是因为雷达罩顶与激光平行时，用户在零位
+    // 用手机一次就能(粗略)读出这三个数，提供更便捷的录入方式。
     struct SiteCalibResult {
-        double zeroHeading = 0.0;   ///< α₀：水平角=0 时的世界系方位角 (°)
-        double tiltAzimuth = 0.0;   ///< β：安装面法向倾向方位 (°，高边方向)
-        double tiltMagnitude = 0.0; ///< γ：安装面与水平面夹角 (°)
+        double zeroAzimuth = 0.0;   ///< 零位方位角 (°，真北顺时针)
+        double zeroElevation = 0.0; ///< 零位高度角 (°，抬头为正)
+        double zeroRoll = 0.0;      ///< 零位翻滚角 (°，绕 boresight)
         double residualDeg = 0.0;   ///< 拟合 RMS 残差 (°)，越小越可信
         bool ok = false;            ///< 四点近似共线 / 样本不足时为 false
     };
 
     static SiteCalibResult EstimateSiteCalib(const QList<SiteCalibSample> &samples);
 
+    // ── 几何原语（球面角 ↔ 单位矢量；ENU，水平角真北顺时针、垂直角抬头为正）──
+    // 世界系 (方位角,高度角) 与云台系 (水平角 pan,俯仰角 tilt) 公式同构，共用同一对原语：
+    //   d = [sin(h)cos(v), cos(h)cos(v), sin(v)]；h = atan2(d.x,d.y)、v = asin(d.z)。
+    // 风廓线反演 / 站点标定 / 各坐标变换都从这里取，约定只在此定义一次。
+    struct Vec3 {
+        double x, y, z;
+    };
+    static Vec3 UnitDir(double horizDeg, double vertDeg); ///< 球面角 → 单位矢量
+    static double DirHoriz(const Vec3 &d);                ///< 单位矢量 → 水平角 [0,360)（°）
+    static double DirVert(const Vec3 &d);                 ///< 单位矢量 → 垂直角 [-90,90]（°）
+
     // ── 世界系 ↔ 云台系 坐标变换 ────────────────────────────
     //
-    // 消费站点标定（α₀ 零位方位角、β 倾斜方位[高边]、γ 倾斜角）得到的基座→世界旋转
-    // R = R_tilt(β,γ)·R_yaw(α₀)，把"真实想指的世界系方位角/高度角"与"云台水平角/俯仰角
-    // 指令"互相换算。约定与 EstimateSiteCalib / CalcWindProfile 完全一致：ENU(东,北,天)；
-    // 方位角(真北顺时针,°)、高度角(°)；水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正；
+    // 消费站点标定（零位方位角/高度角/翻滚角，即云台零位时 boresight 的世界姿态）建出
+    // 基座→世界旋转 R，把"真实想指的世界系方位角/高度角"与"云台水平角/俯仰角指令"互相
+    // 换算。约定与 EstimateSiteCalib / CalcWindProfile 完全一致：ENU(东,北,天)；方位角
+    // (真北顺时针,°)、高度角(°)；水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正；
     // d_B=[sin pan·cos tilt, cos pan·cos tilt, sin tilt]，d_W=R·d_B、d_B=Rᵀ·d_W。
     //
     // 单次换算自带一次 BaseToWorldRotation 没必要；调用方（如 RunPlan）应先建一次 R，
@@ -97,12 +112,16 @@ public:
         double elevation; ///< 世界系高度角（°）
     };
 
-    // R = R_tilt(β,γ)·R_yaw(α₀)，base→world（第三列即安装面法向 u）。入参均为度。
-    static Mat3 BaseToWorldRotation(double zeroHeading, double tiltAzimuth, double tiltMagnitude);
+    // 由"云台零位姿态三元组"(零位方位角/高度角/翻滚角，°) 建 base→world 旋转 R：
+    // R 第二列 = boresight 世界指向(方位角,高度角)，再绕 boresight 翻滚。三者全 0 → R=I。
+    static Mat3 BaseToWorldRotation(double zeroAzimuth, double zeroElevation, double zeroRoll);
 
     // 世界系 → 云台系：把"真实想指的方位角/高度角"换算成云台水平角/俯仰角指令（d_B = Rᵀ·d_W）。
     static GimbalAngles WorldToGimbal(const Mat3 &R, double azimuth, double elevation);
 
     // 云台系 → 世界系：把云台水平角/俯仰角反算成真实方位角/高度角（d_W = R·d_B）。
     static WorldDir GimbalToWorld(const Mat3 &R, double pan, double tilt);
+
+    // 角度回绕到 [0, 360)（通用工具，UI 联动 / 各换算共用，避免各处重抄）。
+    static double Wrap360(double deg);
 };

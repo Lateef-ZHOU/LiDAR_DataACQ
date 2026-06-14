@@ -1,7 +1,7 @@
 #pragma once
-#include <cmath>
 #include <QPointer>
 #include "AppConfig.h"
+#include "FrameProcessor/LidarToolkit.h" // 复用 LidarToolkit::Wrap360（四轴等距联动）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -30,49 +30,49 @@ class AppParamUIStore {
 public:
     AppParamUIStore() {
         // 站点标定·计算输出：只读展示，关 Enable（值由工具页计算 setValue 写入）
-        calibOutZeroHeading.edit()->setEnabled(false);
-        calibOutTiltAzimuth.edit()->setEnabled(false);
-        calibOutTiltMag.edit()->setEnabled(false);
+        calibOutZeroAzimuth.edit()->setEnabled(false);
+        calibOutZeroElevation.edit()->setEnabled(false);
+        calibOutZeroRoll.edit()->setEnabled(false);
 
         // 四轴采集·等距约束：四个水平轴均可编辑，改任一个，其余三个自动按 +90° 顺延。
         // 仅当「等距约束」勾选时联动；取消勾选 → 四轴各自独立（自定模式），联动直接返回。
         // setValue 只刷新、不发 valueEdited（QSignalBlocker），故互相 setValue 不会递归。
-        // 角度为 double，回绕用 wrap360（fmod 到 [0, 360)）。
+        // 角度为 double，回绕用 LidarToolkit::Wrap360（fmod 到 [0, 360)）。
         QObject::connect(&fourAxisH1, &DoubleParamForLineEdit::valueEdited, &statusBar, [this] {
             if (!fourAxisEquidistant.value()) { return; }
-            const double b = wrap360(fourAxisH1.value());
-            fourAxisH2.setValue(wrap360(b + 90.0));
-            fourAxisH3.setValue(wrap360(b + 180.0));
-            fourAxisH4.setValue(wrap360(b + 270.0));
+            const double b = LidarToolkit::Wrap360(fourAxisH1.value());
+            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 90.0));
+            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 180.0));
+            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 270.0));
         });
         QObject::connect(&fourAxisH2, &DoubleParamForLineEdit::valueEdited, &statusBar, [this] {
             if (!fourAxisEquidistant.value()) { return; }
-            const double b = wrap360(fourAxisH2.value());
-            fourAxisH1.setValue(wrap360(b + 270.0));
-            fourAxisH3.setValue(wrap360(b + 90.0));
-            fourAxisH4.setValue(wrap360(b + 180.0));
+            const double b = LidarToolkit::Wrap360(fourAxisH2.value());
+            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 270.0));
+            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 90.0));
+            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 180.0));
         });
         QObject::connect(&fourAxisH3, &DoubleParamForLineEdit::valueEdited, &statusBar, [this] {
             if (!fourAxisEquidistant.value()) { return; }
-            const double b = wrap360(fourAxisH3.value());
-            fourAxisH1.setValue(wrap360(b + 180.0));
-            fourAxisH2.setValue(wrap360(b + 270.0));
-            fourAxisH4.setValue(wrap360(b + 90.0));
+            const double b = LidarToolkit::Wrap360(fourAxisH3.value());
+            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 180.0));
+            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 270.0));
+            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 90.0));
         });
         QObject::connect(&fourAxisH4, &DoubleParamForLineEdit::valueEdited, &statusBar, [this] {
             if (!fourAxisEquidistant.value()) { return; }
-            const double b = wrap360(fourAxisH4.value());
-            fourAxisH1.setValue(wrap360(b + 90.0));
-            fourAxisH2.setValue(wrap360(b + 180.0));
-            fourAxisH3.setValue(wrap360(b + 270.0));
+            const double b = LidarToolkit::Wrap360(fourAxisH4.value());
+            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 90.0));
+            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 180.0));
+            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 270.0));
         });
         // 勾选「等距约束」的一刻立即把四轴拉回等距（以 H1 为基准 +90° 顺延）。
         QObject::connect(&fourAxisEquidistant, &BoolForCheckBox::toggled, &statusBar, [this](const bool on) {
             if (!on) { return; }
-            const double b = wrap360(fourAxisH1.value());
-            fourAxisH2.setValue(wrap360(b + 90.0));
-            fourAxisH3.setValue(wrap360(b + 180.0));
-            fourAxisH4.setValue(wrap360(b + 270.0));
+            const double b = LidarToolkit::Wrap360(fourAxisH1.value());
+            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 90.0));
+            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 180.0));
+            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 270.0));
         });
     }
 
@@ -82,12 +82,6 @@ public:
     AppParamUIStore &operator=(const AppParamUIStore &) = delete;
     AppParamUIStore(AppParamUIStore &&) = delete;
     AppParamUIStore &operator=(AppParamUIStore &&) = delete;
-
-    // 角度回绕到 [0, 360)，供四轴等距联动用（double，避免 int 取模丢小数）。
-    static double wrap360(double a) {
-        a = std::fmod(a, 360.0);
-        return a < 0.0 ? a + 360.0 : a;
-    }
 
     static QToolButton *makeBtn(const QString &text, QWidget *parent = nullptr) {
         auto *btn = new QToolButton(parent);
@@ -261,43 +255,43 @@ public:
     };
 
     // ── RUN 站点标定·计算输出（只读：关 Enable；采集页"导入"从这三个参数对象取数）──
-    DoubleParamForLineEdit calibOutZeroHeading{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit calibOutZeroAzimuth{
+        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit calibOutTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit calibOutZeroElevation{
+        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit calibOutTiltMag{
-        "倾斜角（°）", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+    DoubleParamForLineEdit calibOutZeroRoll{
+        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
-    // ── RUN 各采集页"现用站点标定"（α₀/β/γ，可手填或从工具页导入）──
+    // ── RUN 各采集页"现用站点标定"（零位方位角/高度角/翻滚角，可手填或从工具页导入）──
     // 三页各一份（不同采集用户、各自自包含）；统一从工具页最近结果导入避免漂移。
-    DoubleParamForLineEdit fixedZeroHeading{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit fixedZeroAzimuth{
+        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit fixedTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit fixedZeroElevation{
+        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit fixedTiltMag{
-        "倾斜角度（°）", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+    DoubleParamForLineEdit fixedZeroRoll{
+        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit fourAxisZeroHeading{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit fourAxisZeroAzimuth{
+        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit fourAxisTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+    DoubleParamForLineEdit fourAxisZeroElevation{
+        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
-    DoubleParamForLineEdit fourAxisTiltMag{
-        "倾斜角度（°）", AppConfig::SiteCalib::tiltMag, AppConfig::SiteCalib::tiltMagMin, AppConfig::SiteCalib::tiltMagMax,
+    DoubleParamForLineEdit fourAxisZeroRoll{
+        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 

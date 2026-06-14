@@ -341,8 +341,8 @@ void AppWindow::connectPTZTestCommands()
 // addCalibSection — 采集页顶部"站点标定参数"区段（三页共用）
 //   α₀/β/γ 三行可手填，简单地形直接输入；复杂地形点"导入"从工具页粘数。
 // ============================================================
-static void addCalibSection(QFormLayout *form, const DoubleParamForLineEdit &zeroHeading,
-                            const DoubleParamForLineEdit &tiltAzimuth, const DoubleParamForLineEdit &tiltMag,
+static void addCalibSection(QFormLayout *form, const DoubleParamForLineEdit &zeroAzimuth,
+                            const DoubleParamForLineEdit &zeroElevation, const DoubleParamForLineEdit &zeroRoll,
                             QPushButton *pasteBtn)
 {
     auto *sec = new QLabel(QStringLiteral("站点标定参数"));
@@ -350,9 +350,9 @@ static void addCalibSection(QFormLayout *form, const DoubleParamForLineEdit &zer
     f.setBold(true);
     sec->setFont(f);
     form->addRow(sec);
-    form->addRow(zeroHeading.label(), zeroHeading.edit());
-    form->addRow(tiltAzimuth.label(), tiltAzimuth.edit());
-    form->addRow(tiltMag.label(), tiltMag.edit());
+    form->addRow(zeroAzimuth.label(), zeroAzimuth.edit());
+    form->addRow(zeroElevation.label(), zeroElevation.edit());
+    form->addRow(zeroRoll.label(), zeroRoll.edit());
     form->addRow(pasteBtn);
 }
 
@@ -365,7 +365,7 @@ QWidget *AppWindow::buildRUNFixedAxisTab() const
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.fixedZeroHeading, store_.fixedTiltAzimuth, store_.fixedTiltMag,
+    addCalibSection(form, store_.fixedZeroAzimuth, store_.fixedZeroElevation, store_.fixedZeroRoll,
                     store_.btnFixedPasteCalib_);
     form->addRow(store_.fixedHAngle.label(), store_.fixedHAngle.edit());
     form->addRow(store_.fixedVAngle.label(), store_.fixedVAngle.edit());
@@ -384,7 +384,7 @@ QWidget *AppWindow::buildRUNFourAxisTab() const
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.fourAxisZeroHeading, store_.fourAxisTiltAzimuth, store_.fourAxisTiltMag,
+    addCalibSection(form, store_.fourAxisZeroAzimuth, store_.fourAxisZeroElevation, store_.fourAxisZeroRoll,
                     store_.btnFourPasteCalib_);
     form->addRow(store_.fourAxisEquidistant.checkBox());
     form->addRow(store_.fourAxisH1.label(), store_.fourAxisH1.edit());
@@ -421,7 +421,7 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
         form->addRow(dp.label(), hb);
     };
 
-    form->addRow(bold(new QLabel(QStringLiteral("测量点（方位角 | 高度角）"))));
+    form->addRow(bold(new QLabel(QStringLiteral("测量点（俯仰角置 0° 测；方位角 | 高度角）"))));
     addDualRow(store_.calibPoint1);
     addDualRow(store_.calibPoint2);
     addDualRow(store_.calibPoint3);
@@ -430,9 +430,9 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
     form->addRow(store_.btnSiteCalibCompute_);
 
     form->addRow(bold(new QLabel(QStringLiteral("计算结果（只读，供采集页导入）"))));
-    form->addRow(store_.calibOutZeroHeading.label(), store_.calibOutZeroHeading.edit());
-    form->addRow(store_.calibOutTiltAzimuth.label(), store_.calibOutTiltAzimuth.edit());
-    form->addRow(store_.calibOutTiltMag.label(), store_.calibOutTiltMag.edit());
+    form->addRow(store_.calibOutZeroAzimuth.label(), store_.calibOutZeroAzimuth.edit());
+    form->addRow(store_.calibOutZeroElevation.label(), store_.calibOutZeroElevation.edit());
+    form->addRow(store_.calibOutZeroRoll.label(), store_.calibOutZeroRoll.edit());
     form->addRow(QStringLiteral("拟合残差"), store_.calibResResidual_);
     return item;
 }
@@ -566,9 +566,9 @@ void AppWindow::connectRUNFixedAxis()
     connect(store_.btnRUNFixedStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopFixedAxis);
     connect(store_.btnFixedPasteCalib_, &QPushButton::clicked, this, [this]
             {
-        store_.fixedZeroHeading.setValue(store_.calibOutZeroHeading.value());
-        store_.fixedTiltAzimuth.setValue(store_.calibOutTiltAzimuth.value());
-        store_.fixedTiltMag.setValue(store_.calibOutTiltMag.value());
+        store_.fixedZeroAzimuth.setValue(store_.calibOutZeroAzimuth.value());
+        store_.fixedZeroElevation.setValue(store_.calibOutZeroElevation.value());
+        store_.fixedZeroRoll.setValue(store_.calibOutZeroRoll.value());
         store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
 }
 
@@ -584,9 +584,9 @@ void AppWindow::connectRUNFourAxis()
     connect(store_.btnRUNFourStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopFourAxis);
     connect(store_.btnFourPasteCalib_, &QPushButton::clicked, this, [this]
             {
-        store_.fourAxisZeroHeading.setValue(store_.calibOutZeroHeading.value());
-        store_.fourAxisTiltAzimuth.setValue(store_.calibOutTiltAzimuth.value());
-        store_.fourAxisTiltMag.setValue(store_.calibOutTiltMag.value());
+        store_.fourAxisZeroAzimuth.setValue(store_.calibOutZeroAzimuth.value());
+        store_.fourAxisZeroElevation.setValue(store_.calibOutZeroElevation.value());
+        store_.fourAxisZeroRoll.setValue(store_.calibOutZeroRoll.value());
         store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
 }
 
@@ -611,9 +611,9 @@ void AppWindow::connectRUNSiteCalib()
             return;
         }
         // 结果写进只读参数对象——它们就是各采集页"导入"的数据源（无需另存结构体）
-        store_.calibOutZeroHeading.setValue(r.zeroHeading);
-        store_.calibOutTiltAzimuth.setValue(r.tiltAzimuth);
-        store_.calibOutTiltMag.setValue(r.tiltMagnitude);
+        store_.calibOutZeroAzimuth.setValue(r.zeroAzimuth);
+        store_.calibOutZeroElevation.setValue(r.zeroElevation);
+        store_.calibOutZeroRoll.setValue(r.zeroRoll);
         store_.calibResResidual_->setText(QString::number(r.residualDeg, 'f', 3) + "°");
         store_.statusBar.showMessage(
             r.residualDeg > 1.0

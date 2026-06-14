@@ -199,6 +199,26 @@ bool mat3Inv(const double M[3][3], double inv[3][3]) {
             inv[r][c] = C[c][r] * invDet;
     return true;
 }
+
+double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
+
+// no-roll 基：给定 boresight b（单位向量），取与世界上方最接近的"无翻滚"右(X0)/上(Z0)基，
+// 满足 (X0, b, Z0) 右手系。供"零位姿态三元组 ↔ R"的正反换算共用，确保两侧翻滚定义一致。
+// boresight 近竖直时（gimbal-lock）退化为以世界北做参考。
+void noRollBasis(const double b[3], double X0[3], double Z0[3]) {
+    const double dotUp = b[2]; // up·b, up=[0,0,1]
+    double z[3] = {-dotUp * b[0], -dotUp * b[1], 1.0 - dotUp * b[2]};
+    double zn = std::sqrt(z[0]*z[0] + z[1]*z[1] + z[2]*z[2]);
+    if (zn < 1e-9) {
+        const double dotN = b[1]; // north·b, north=[0,1,0]
+        z[0] = -dotN * b[0]; z[1] = 1.0 - dotN * b[1]; z[2] = -dotN * b[2];
+        zn = std::sqrt(z[0]*z[0] + z[1]*z[1] + z[2]*z[2]);
+    }
+    Z0[0] = z[0]/zn; Z0[1] = z[1]/zn; Z0[2] = z[2]/zn;
+    X0[0] = b[1]*Z0[2] - b[2]*Z0[1]; // X0 = b × Z0
+    X0[1] = b[2]*Z0[0] - b[0]*Z0[2];
+    X0[2] = b[0]*Z0[1] - b[1]*Z0[0];
+}
 } // namespace
 
 std::unique_ptr<LidarToolkit::WindProfileResult>
@@ -210,12 +230,10 @@ LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double
 
     QVector<double> A(N * 3);
     for (int i = 0; i < N; ++i) {
-        const double az    = beams[i].azimuth   * DEG_TO_RAD;
-        const double el    = beams[i].elevation * DEG_TO_RAD;
-        const double cosEl = std::cos(el);
-        A[i*3 + 0] = cosEl * std::sin(az);
-        A[i*3 + 1] = cosEl * std::cos(az);
-        A[i*3 + 2] = std::sin(el);
+        const Vec3 a = UnitDir(beams[i].azimuth, beams[i].elevation);
+        A[i*3 + 0] = a.x;
+        A[i*3 + 1] = a.y;
+        A[i*3 + 2] = a.z;
     }
 
     double AtA[3][3] = {};
@@ -309,10 +327,8 @@ LidarToolkit::EstimateSiteCalib(const QList<SiteCalibSample> &samples) {
     // 实测世界系指向单位矢量（ENU，方位真北顺时针）
     QVector<std::array<double, 3>> d(N);
     for (int i = 0; i < N; ++i) {
-        const double az = s[i].azimuth * D2R;
-        const double el = s[i].elevation * D2R;
-        const double cE = std::cos(el);
-        d[i] = {std::sin(az) * cE, std::cos(az) * cE, std::sin(el)};
+        const Vec3 v = UnitDir(s[i].azimuth, s[i].elevation);
+        d[i] = {v.x, v.y, v.z};
     }
 
     // ① pan 轴 u = 相邻叉积之和（环绕），归一并取朝上
@@ -364,76 +380,90 @@ LidarToolkit::EstimateSiteCalib(const QList<SiteCalibSample> &samples) {
         sse += ang * ang;
     }
 
-    auto wrap360 = [](double deg) {
-        deg = std::fmod(deg, 360.0);
-        return deg < 0.0 ? deg + 360.0 : deg;
-    };
-    res.zeroHeading = wrap360(alpha0 * R2D);
-    res.tiltAzimuth = wrap360(beta * R2D);
-    res.tiltMagnitude = gamma * R2D;
+    // 内部用 (α₀,β,γ) 建出完整 R = R_tilt·R_yaw(α₀)，再换算成零位姿态三元组输出。
+    const double caz = std::cos(alpha0), saz = std::sin(alpha0);
+    const double Ry[3][3] = {{caz, saz, 0.0}, {-saz, caz, 0.0}, {0.0, 0.0, 1.0}};
+    double R[3][3];
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            R[r][c] = Rt[r][0]*Ry[0][c] + Rt[r][1]*Ry[1][c] + Rt[r][2]*Ry[2][c];
+    const double bdir[3] = {R[0][1], R[1][1], R[2][1]}; // boresight = 第二列（云台零位指向）
+    const double Xb[3]   = {R[0][0], R[1][0], R[2][0]}; // 第一列
+    double X0[3], Z0[3];
+    noRollBasis(bdir, X0, Z0);
+    res.zeroAzimuth = DirHoriz({bdir[0], bdir[1], bdir[2]});
+    res.zeroElevation = DirVert({bdir[0], bdir[1], bdir[2]});
+    res.zeroRoll = std::atan2(Xb[0]*Z0[0] + Xb[1]*Z0[1] + Xb[2]*Z0[2],
+                              Xb[0]*X0[0] + Xb[1]*X0[1] + Xb[2]*X0[2]) * R2D;
     res.residualDeg = std::sqrt(sse / N) * R2D;
     res.ok = true;
     return res;
 }
 
-// ────── 世界系 ↔ 云台系 坐标变换 ──────
+// ────── 通用工具 + 几何原语（球面角 ↔ 单位矢量）──────
 
-namespace {
-double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
-double wrap360deg(double deg) {
+double LidarToolkit::Wrap360(double deg) {
     deg = std::fmod(deg, 360.0);
     return deg < 0.0 ? deg + 360.0 : deg;
 }
-} // namespace
+
+// ────── 几何原语：球面角 ↔ 单位矢量（水平角真北顺时针、垂直角抬头为正）──────
+
+LidarToolkit::Vec3 LidarToolkit::UnitDir(const double horizDeg, const double vertDeg) {
+    constexpr double D2R = M_PI / 180.0;
+    const double h = horizDeg * D2R, v = vertDeg * D2R, cv = std::cos(v);
+    return {std::sin(h) * cv, std::cos(h) * cv, std::sin(v)};
+}
+
+double LidarToolkit::DirHoriz(const Vec3 &d) {
+    return Wrap360(std::atan2(d.x, d.y) * (180.0 / M_PI));
+}
+
+double LidarToolkit::DirVert(const Vec3 &d) {
+    return std::asin(clamp1(d.z)) * (180.0 / M_PI);
+}
+
+// ────── 世界系 ↔ 云台系 坐标变换 ──────
 
 LidarToolkit::Mat3
-LidarToolkit::BaseToWorldRotation(const double zeroHeading, const double tiltAzimuth, const double tiltMagnitude) {
-    constexpr double D2R = M_PI / 180.0;
-    const double a = zeroHeading * D2R, b = tiltAzimuth * D2R, g = tiltMagnitude * D2R;
+LidarToolkit::BaseToWorldRotation(const double zeroAzimuth, const double zeroElevation, const double zeroRoll) {
+    const double phi = zeroRoll * (M_PI / 180.0);
 
-    // R_yaw(α₀)
-    const double ca = std::cos(a), sa = std::sin(a);
-    const double Ry[3][3] = {{ca, sa, 0.0}, {-sa, ca, 0.0}, {0.0, 0.0, 1.0}};
+    // boresight 世界指向（方位角 A、高度角 E）——即 R 的第二列、云台零位 d_B=[0,1,0] 的像
+    const Vec3 bv = UnitDir(zeroAzimuth, zeroElevation);
+    const double b[3] = {bv.x, bv.y, bv.z};
 
-    // R_tilt(β,γ)：Rodrigues，轴 [-cosβ, sinβ, 0]、角 γ（第三列即安装面法向 u）
-    const double sb = std::sin(b), cb = std::cos(b), sg = std::sin(g), cg = std::cos(g), omc = 1.0 - cg;
-    const double Rt[3][3] = {
-        {1.0 - omc * sb * sb, -omc * sb * cb,       sg * sb},
-        {-omc * sb * cb,       1.0 - omc * cb * cb,  sg * cb},
-        {-sg * sb,            -sg * cb,              cg}};
+    // 无翻滚右(X0)/上(Z0)基，再绕 boresight 翻滚 φ：Xb=cosφ·X0+sinφ·Z0、Zb=−sinφ·X0+cosφ·Z0
+    double X0[3], Z0[3];
+    noRollBasis(b, X0, Z0);
+    const double c = std::cos(phi), s = std::sin(phi);
 
-    // R = R_tilt · R_yaw
+    // R 的三列分别是基座 X/Y/Z 轴的世界坐标：[Xb | boresight | Zb]
     Mat3 R{};
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c) {
-            double s = 0.0;
-            for (int k = 0; k < 3; ++k)
-                s += Rt[r][k] * Ry[k][c];
-            R.m[r][c] = s;
-        }
+    for (int r = 0; r < 3; ++r) {
+        R.m[r][0] = c * X0[r] + s * Z0[r];
+        R.m[r][1] = b[r];
+        R.m[r][2] = -s * X0[r] + c * Z0[r];
+    }
     return R;
 }
 
 LidarToolkit::GimbalAngles
 LidarToolkit::WorldToGimbal(const Mat3 &R, const double azimuth, const double elevation) {
-    constexpr double D2R = M_PI / 180.0, R2D = 180.0 / M_PI;
-    const double az = azimuth * D2R, el = elevation * D2R, cE = std::cos(el);
-    const double d[3] = {std::sin(az) * cE, std::cos(az) * cE, std::sin(el)};
+    const Vec3 d = UnitDir(azimuth, elevation);
     // d_B = Rᵀ·d_W —— R 的各列点 d
-    const double bx = R.m[0][0] * d[0] + R.m[1][0] * d[1] + R.m[2][0] * d[2];
-    const double by = R.m[0][1] * d[0] + R.m[1][1] * d[1] + R.m[2][1] * d[2];
-    const double bz = R.m[0][2] * d[0] + R.m[1][2] * d[1] + R.m[2][2] * d[2];
-    return {wrap360deg(std::atan2(bx, by) * R2D), std::asin(clamp1(bz)) * R2D};
+    const Vec3 b{R.m[0][0] * d.x + R.m[1][0] * d.y + R.m[2][0] * d.z,
+                 R.m[0][1] * d.x + R.m[1][1] * d.y + R.m[2][1] * d.z,
+                 R.m[0][2] * d.x + R.m[1][2] * d.y + R.m[2][2] * d.z};
+    return {DirHoriz(b), DirVert(b)};
 }
 
 LidarToolkit::WorldDir
 LidarToolkit::GimbalToWorld(const Mat3 &R, const double pan, const double tilt) {
-    constexpr double D2R = M_PI / 180.0, R2D = 180.0 / M_PI;
-    const double p = pan * D2R, t = tilt * D2R, cT = std::cos(t);
-    const double b[3] = {std::sin(p) * cT, std::cos(p) * cT, std::sin(t)};
-    // d_W = R·d_B —— R 的各行点 b
-    const double wx = R.m[0][0] * b[0] + R.m[0][1] * b[1] + R.m[0][2] * b[2];
-    const double wy = R.m[1][0] * b[0] + R.m[1][1] * b[1] + R.m[1][2] * b[2];
-    const double wz = R.m[2][0] * b[0] + R.m[2][1] * b[1] + R.m[2][2] * b[2];
-    return {wrap360deg(std::atan2(wx, wy) * R2D), std::asin(clamp1(wz)) * R2D};
+    const Vec3 d = UnitDir(pan, tilt);
+    // d_W = R·d_B —— R 的各行点 d
+    const Vec3 w{R.m[0][0] * d.x + R.m[0][1] * d.y + R.m[0][2] * d.z,
+                 R.m[1][0] * d.x + R.m[1][1] * d.y + R.m[1][2] * d.z,
+                 R.m[2][0] * d.x + R.m[2][1] * d.y + R.m[2][2] * d.z};
+    return {DirHoriz(w), DirVert(w)};
 }

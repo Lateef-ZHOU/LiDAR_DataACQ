@@ -135,12 +135,13 @@ namespace AppConfig {
         static constexpr double elevationMin = -90.0;
         static constexpr double elevationMax = 90.0;
 
-        // 采集页"现用标定"默认值（α₀/β 共用方位角范围 [0,360]）
-        static constexpr double zeroHeading = 0.0; // α₀ 默认（°）
-        static constexpr double tiltAzimuth = 0.0; // β 默认（°）
-        static constexpr double tiltMag = 0.0;     // γ 默认（°）
-        static constexpr double tiltMagMin = 0.0;
-        static constexpr double tiltMagMax = 90.0;
+        // 标定结果 / 采集页"现用标定"默认值：云台零位姿态三元组。
+        // 零位方位角共用 azimuth 范围 [0,360]，零位高度角共用 elevation 范围 [-90,90]。
+        static constexpr double zeroAzimuth = 0.0;   // 零位方位角默认（°）
+        static constexpr double zeroElevation = 0.0; // 零位高度角默认（°）
+        static constexpr double zeroRoll = 0.0;      // 零位翻滚角默认（°）
+        static constexpr double rollMin = -180.0;
+        static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
     // ============================================================

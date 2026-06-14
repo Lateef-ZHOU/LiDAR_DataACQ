@@ -11,7 +11,7 @@
 //   理清后改名 Task，Device::cachedTask_ 也随之从 cachedPlan_ 更名）。名字腾出来后
 //   专给这个"把世界系采集意图换算成云台指令"的运行计划。
 //
-// 它消费站点标定（α₀ 零位方位角、β 倾斜方位[高边]、γ 倾斜角），携带本次世界系目标
+// 它消费站点标定（零位方位角/高度角/翻滚角，即云台零位姿态），携带本次世界系目标
 //   （四方位+单高度，或单方位+单高度）。坐标变换的数学本体不在这里——都集中到了
 //   LidarToolkit（BaseToWorldRotation / WorldToGimbal / GimbalToWorld）；RunPlan 只负责
 //   "建一次 R、对每个目标复用变换、排序 + 校验"这层编排，并对外转一手语义化接口。
@@ -31,10 +31,10 @@ public:
     // 正向移动，把时间窗口压到最小（跨零那一跳只发生在轮与轮之间，落在测量窗口外）；
     // ② 校验每个 tilt 落在 [0,90]——越界（含为保持世界水平而需负俯仰）即 valid_=false，
     // 采集任务据此拒绝执行。
-    RunPlan(double zeroHeading, double tiltAzimuth, double tiltMagnitude,
+    RunPlan(double zeroAzimuth, double zeroElevation, double zeroRoll,
             QVector<double> worldAzimuths, double worldElevation)
         : worldAz_(std::move(worldAzimuths)), worldEl_(worldElevation),
-          R_(LidarToolkit::BaseToWorldRotation(zeroHeading, tiltAzimuth, tiltMagnitude))
+          R_(LidarToolkit::BaseToWorldRotation(zeroAzimuth, zeroElevation, zeroRoll))
     {
         computeTargets();
     }
