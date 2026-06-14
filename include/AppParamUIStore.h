@@ -183,21 +183,21 @@ public:
         [this](const QString &msg) { statusBar.showMessage(msg); }, AppConfig::PTZTest::vSpeedStep
     };
     DoubleParamForLineEdit ptzHAngle{
-        "水平角度", AppConfig::PTZTest::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "水平角", AppConfig::PTZTest::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit ptzVAngle{
-        "垂直角度", AppConfig::PTZTest::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
+        "俯仰角", AppConfig::PTZTest::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
     // ── RUN 定轴采集 ───────────────────────────────────────────
     DoubleParamForLineEdit fixedHAngle{
-        "水平角度", AppConfig::RUNFixedAxis::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "方位角", AppConfig::RUNFixedAxis::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fixedVAngle{
-        "垂直角度", AppConfig::RUNFixedAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
+        "高度角", AppConfig::RUNFixedAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     IntParamForLineEdit fixedDuration{
@@ -210,23 +210,23 @@ public:
         "等距约束", AppConfig::RUNFourAxis::equidistant, [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisH1{
-        "航向① （°）", AppConfig::RUNFourAxis::h1, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "方位角① （°）", AppConfig::RUNFourAxis::h1, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisH2{
-        "航向② （°）", AppConfig::RUNFourAxis::h2, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "方位角② （°）", AppConfig::RUNFourAxis::h2, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisH3{
-        "航向③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "方位角③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisH4{
-        "航向④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
+        "方位角④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisVAngle{
-        "俯仰（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
+        "高度角（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     IntParamForLineEdit fourAxisDuration{
@@ -234,39 +234,39 @@ public:
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
-    // ── RUN 站点标定（四点，每点 航向+俯仰 挤一行；pan 固定 0/90/180/270）─
+    // ── RUN 站点标定（四点，每点 方位角+高度角 挤一行；水平角固定 0/90/180/270）─
     DualDoubleParamForLineEdit calibPoint1{
-        "① pan = 0°",
-        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
-        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        "① 水平角 = 0°",
+        "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DualDoubleParamForLineEdit calibPoint2{
-        "② pan = 90°",
-        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
-        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        "② 水平角 = 90°",
+        "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DualDoubleParamForLineEdit calibPoint3{
-        "③ pan = 180°",
-        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
-        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        "③ 水平角 = 180°",
+        "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DualDoubleParamForLineEdit calibPoint4{
-        "④ pan = 270°",
-        "航向", AppConfig::SiteCalib::heading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
-        "俯仰", AppConfig::SiteCalib::pitch, AppConfig::SiteCalib::pitchMin, AppConfig::SiteCalib::pitchMax,
+        "④ 水平角 = 270°",
+        "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
 
     // ── RUN 站点标定·计算输出（只读：关 Enable；采集页"导入"从这三个参数对象取数）──
     DoubleParamForLineEdit calibOutZeroHeading{
-        "零位航向（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit calibOutTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit calibOutTiltMag{
@@ -277,11 +277,11 @@ public:
     // ── RUN 各采集页"现用站点标定"（α₀/β/γ，可手填或从工具页导入）──
     // 三页各一份（不同采集用户、各自自包含）；统一从工具页最近结果导入避免漂移。
     DoubleParamForLineEdit fixedZeroHeading{
-        "零位航向（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fixedTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fixedTiltMag{
@@ -289,11 +289,11 @@ public:
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisZeroHeading{
-        "零位航向（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "零位方位角（°）", AppConfig::SiteCalib::zeroHeading, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisTiltAzimuth{
-        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::headingMin, AppConfig::SiteCalib::headingMax,
+        "倾斜方位（°）", AppConfig::SiteCalib::tiltAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
         [this](const QString &msg) { statusBar.showMessage(msg); }
     };
     DoubleParamForLineEdit fourAxisTiltMag{
@@ -392,8 +392,8 @@ public:
     QPointer<QPushButton> btnPTZSelfCheckOff_ = new QPushButton("关闭自检");
     QPointer<QPushButton> btnPTZAngleRealtime_ = new QPushButton("角度实时回传");
     QPointer<QPushButton> btnPTZAngleQuery_ = new QPushButton("角度手动查询");
-    QPointer<QPushButton> btnPTZQueryH_ = new QPushButton("查询水平角度");
-    QPointer<QPushButton> btnPTZQueryV_ = new QPushButton("查询垂直角度");
+    QPointer<QPushButton> btnPTZQueryH_ = new QPushButton("查询水平角");
+    QPointer<QPushButton> btnPTZQueryV_ = new QPushButton("查询俯仰角");
 
     // ── PTZ 云台测试（九宫格 + 角度测试）────────────────────
     QPointer<QToolButton> btnPTZLeftUp_ = makeBtn(QStringLiteral("↖"));

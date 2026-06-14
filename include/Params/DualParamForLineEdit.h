@@ -20,7 +20,7 @@
 //     └─ DualDoubleParamForLineEdit
 //
 // 一个 QLabel + 两个互相独立的 QLineEdit，把"两个相关但独立的标量"挤到一行
-// （如站点标定的 航向 + 俯仰）。两个值各有自己的 默认值 / 范围 / 校验 / 占位提示 /
+// （如站点标定的 方位角 + 高度角）。两个值各有自己的 默认值 / 范围 / 校验 / 占位提示 /
 // 回调，互不约束——区别于 RangeForLineEdit 的 lower≤upper 范围语义。
 //
 // 构造参数 = ParamForLineEdit 的入参各复制一份（first/second），但 text 与
@@ -186,11 +186,11 @@ private:
 
 
 // ------------------------------------------------------------
-// DualDoubleParamForLineEdit —— double 具体化（航向+俯仰等）
+// DualDoubleParamForLineEdit —— double 具体化（方位角+高度角等）
 // ------------------------------------------------------------
 class DualDoubleParamForLineEdit final : public QObject, public DualParamForLineEdit<double> {
     Q_OBJECT public:
-    static QString format(const double t) { return QString::number(t, 'f', 3); }
+    static QString format(const double t) { return QString::number(t, 'f', 2); }
     static double parse(const QString &s, bool &ok) { return s.toDouble(&ok); }
     static bool validate(const double t, const double min, const double max) { return t >= min && t <= max; }
     static QString hint(const QString &name, const double min, const double max) {

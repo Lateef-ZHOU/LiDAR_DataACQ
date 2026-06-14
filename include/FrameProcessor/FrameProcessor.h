@@ -79,12 +79,12 @@ public:
     WindVecPtr cdlWS;
     WindVecPtr homCNR;
     WindVecPtr cdlCNR;
-    std::optional<double> longitude;
-    std::optional<double> latitude;
+    std::optional<double> azimuth;   ///< 世界系方位角（°，真北顺时针）
+    std::optional<double> elevation; ///< 世界系高度角（°）
 
-    [[nodiscard]] bool hasGeo() const noexcept
+    [[nodiscard]] bool hasDir() const noexcept
     {
-        return longitude.has_value() && latitude.has_value();
+        return azimuth.has_value() && elevation.has_value();
     }
 };
 
@@ -224,7 +224,7 @@ private:
             task->cdlCNR = std::move(cnr);
         }
 
-        // 5. TODO: longitude / latitude —— 从 rawFrame 解析 PTZ 反馈 or
+        // 5. TODO: azimuth / elevation —— 从 rawFrame 解析 PTZ 反馈 or
         //         上层在 submit 时已填好；具体来源待定。
 
         // 6. 异步落盘 + 累积移位（累积由本函数自己管，满批才交给 accumulate）
@@ -272,8 +272,8 @@ private:
         // TODO: 真实计算 ——
         //   QList<LidarToolkit::WindProfileInput> beams;
         //   for (const auto &t : axes) {
-        //       if (!t->hasGeo() || !t->cdlWS || !t->cdlCNR) return nullptr;
-        //       beams.append({*t->longitude, *t->latitude,
+        //       if (!t->hasDir() || !t->cdlWS || !t->cdlCNR) return nullptr;
+        //       beams.append({*t->azimuth, *t->elevation,
         //                     t->cdlWS.get(), t->cdlCNR.get()});  // raw view
         //   }
         //   return LidarToolkit::CalcWindProfile(beams, /*gateSpacingMeters=*/...);

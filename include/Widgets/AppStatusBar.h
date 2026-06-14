@@ -72,7 +72,7 @@ signals:
 
     void setDAQReceiveStatus(const int &fftID, const bool &received) const;
 
-    void setPTZReceiveStatus(const double &longitude, const double &latitude) const;
+    void setPTZReceiveStatus(const double &pan, const double &tilt) const;
 
     void showMessage(const QString &message) const;
 
@@ -104,9 +104,9 @@ private slots:
         daqReceiveBar_->showMessage(QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
     }
 
-    void setPTZReceiveStatusSlots(const double &longitude, const double &latitude) const {
+    void setPTZReceiveStatusSlots(const double &pan, const double &tilt) const {
         if (!ptzReceiveBar_) { return; }
-        ptzReceiveBar_->showMessage(QString("水平：%1° 垂直：%2°").arg(longitude, 0, 'f', 2).arg(latitude, 0, 'f', 2), 2000);
+        ptzReceiveBar_->showMessage(QString("水平角：%1° 俯仰角：%2°").arg(pan, 0, 'f', 2).arg(tilt, 0, 'f', 2), 2000);
     }
 
     void showMessageSlots(const QString &message) const {

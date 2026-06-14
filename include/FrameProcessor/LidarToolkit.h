@@ -36,8 +36,8 @@ public:
     // ws / cnr 是 view，调用方持有所有权（通常是 ProcessTask 的 unique_ptr 字段），
     // 只需活到 CalcWindProfile 返回。
     struct WindProfileInput {
-        double longitude;  ///< 方位角 (°)
-        double latitude;   ///< 仰角 (°)
+        double azimuth;    ///< 世界系方位角 (°，真北顺时针)
+        double elevation;  ///< 世界系高度角 (°)
         const QVector<double> *ws;
         const QVector<double> *cnr;
     };
@@ -54,19 +54,19 @@ public:
 
     // ── 站点标定 ────────────────────────────────────────────
     //
-    // 把"激光指向随 pan 旋转扫出的倾斜圆"反求成三个安装参数。每个测量点在
-    // 已知 pan 指令角下、由手机水平仪读出激光指向的航向(罗盘)+ 俯仰(倾角)。
-    // tilt 恒为 0：四点都落在安装面内、绕 pan 轴 90° 等分，过定 3 个未知量
+    // 把"激光指向随水平角旋转扫出的倾斜圆"反求成三个安装参数。每个测量点在
+    // 已知水平角下、由手机水平仪读出激光指向的方位角(罗盘)+ 高度角(倾角)。
+    // 俯仰角恒为 0：四点都落在安装面内、绕水平轴 90° 等分，过定 3 个未知量
     // (α₀, β, γ)，最小二乘抑噪。约定与 CalcWindProfile 一致：方位真北顺时针，
-    // ENU(东,北,天)；pan 顺时针(俯视)增。
+    // ENU(东,北,天)；水平角顺时针(俯视)增。
     struct SiteCalibSample {
-        double pan;     ///< 已知云台 pan 指令角 (°)，如 0/90/180/270
-        double heading; ///< 激光指向方位角 (°，真北顺时针)
-        double pitch;   ///< 垂直倾斜/俯仰 (°，前高后低为正 = 指向仰角)
+        double pan;       ///< 已知云台水平角 (°)，如 0/90/180/270
+        double azimuth;   ///< 激光指向的世界系方位角 (°，真北顺时针)
+        double elevation; ///< 激光指向的世界系高度角 (°，抬头为正)
     };
 
     struct SiteCalibResult {
-        double zeroHeading = 0.0;   ///< α₀：pan=0 时的世界航向 (°)
+        double zeroHeading = 0.0;   ///< α₀：水平角=0 时的世界系方位角 (°)
         double tiltAzimuth = 0.0;   ///< β：安装面法向倾向方位 (°，高边方向)
         double tiltMagnitude = 0.0; ///< γ：安装面与水平面夹角 (°)
         double residualDeg = 0.0;   ///< 拟合 RMS 残差 (°)，越小越可信
@@ -74,4 +74,35 @@ public:
     };
 
     static SiteCalibResult EstimateSiteCalib(const QList<SiteCalibSample> &samples);
+
+    // ── 世界系 ↔ 云台系 坐标变换 ────────────────────────────
+    //
+    // 消费站点标定（α₀ 零位方位角、β 倾斜方位[高边]、γ 倾斜角）得到的基座→世界旋转
+    // R = R_tilt(β,γ)·R_yaw(α₀)，把"真实想指的世界系方位角/高度角"与"云台水平角/俯仰角
+    // 指令"互相换算。约定与 EstimateSiteCalib / CalcWindProfile 完全一致：ENU(东,北,天)；
+    // 方位角(真北顺时针,°)、高度角(°)；水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正；
+    // d_B=[sin pan·cos tilt, cos pan·cos tilt, sin tilt]，d_W=R·d_B、d_B=Rᵀ·d_W。
+    //
+    // 单次换算自带一次 BaseToWorldRotation 没必要；调用方（如 RunPlan）应先建一次 R，
+    // 再对多个目标复用 WorldToGimbal / GimbalToWorld。
+    struct Mat3 {
+        double m[3][3];
+    };
+    struct GimbalAngles {
+        double pan;  ///< 云台系水平角（°）
+        double tilt; ///< 云台系俯仰角（°）
+    };
+    struct WorldDir {
+        double azimuth;   ///< 世界系方位角（°，真北顺时针）
+        double elevation; ///< 世界系高度角（°）
+    };
+
+    // R = R_tilt(β,γ)·R_yaw(α₀)，base→world（第三列即安装面法向 u）。入参均为度。
+    static Mat3 BaseToWorldRotation(double zeroHeading, double tiltAzimuth, double tiltMagnitude);
+
+    // 世界系 → 云台系：把"真实想指的方位角/高度角"换算成云台水平角/俯仰角指令（d_B = Rᵀ·d_W）。
+    static GimbalAngles WorldToGimbal(const Mat3 &R, double azimuth, double elevation);
+
+    // 云台系 → 世界系：把云台水平角/俯仰角反算成真实方位角/高度角（d_W = R·d_B）。
+    static WorldDir GimbalToWorld(const Mat3 &R, double pan, double tilt);
 };

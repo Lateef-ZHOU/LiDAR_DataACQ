@@ -34,7 +34,7 @@ void FrameSaver::doSave(const ProcessTask &task)
     // TODO: 按 task.submitterTag / sessionTime / frameTime 编排目录与文件名，
     //       写 *task.rawFrame / *task.homSpec / *task.cdlSpec /
     //       *task.homWS / *task.cdlWS / *task.homCNR / *task.cdlCNR /
-    //       task.longitude / task.latitude。
+    //       task.azimuth / task.elevation。
     (void)task;
 }
 

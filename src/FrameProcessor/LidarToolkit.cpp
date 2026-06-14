@@ -210,8 +210,8 @@ LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double
 
     QVector<double> A(N * 3);
     for (int i = 0; i < N; ++i) {
-        const double az    = beams[i].longitude * DEG_TO_RAD;
-        const double el    = beams[i].latitude  * DEG_TO_RAD;
+        const double az    = beams[i].azimuth   * DEG_TO_RAD;
+        const double el    = beams[i].elevation * DEG_TO_RAD;
         const double cosEl = std::cos(el);
         A[i*3 + 0] = cosEl * std::sin(az);
         A[i*3 + 1] = cosEl * std::cos(az);
@@ -249,7 +249,7 @@ LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double
     result->high.resize(nGates);
 
     double meanEl = 0.0;
-    for (int i = 0; i < N; ++i) meanEl += beams[i].latitude * DEG_TO_RAD;
+    for (int i = 0; i < N; ++i) meanEl += beams[i].elevation * DEG_TO_RAD;
     meanEl /= N;
     const double cosEl = std::cos(meanEl);
     const double *pinvU = Pinv.constData() + 0 * N;
@@ -309,10 +309,10 @@ LidarToolkit::EstimateSiteCalib(const QList<SiteCalibSample> &samples) {
     // 实测世界系指向单位矢量（ENU，方位真北顺时针）
     QVector<std::array<double, 3>> d(N);
     for (int i = 0; i < N; ++i) {
-        const double H = s[i].heading * D2R;
-        const double P = s[i].pitch * D2R;
-        const double cP = std::cos(P);
-        d[i] = {std::sin(H) * cP, std::cos(H) * cP, std::sin(P)};
+        const double az = s[i].azimuth * D2R;
+        const double el = s[i].elevation * D2R;
+        const double cE = std::cos(el);
+        d[i] = {std::sin(az) * cE, std::cos(az) * cE, std::sin(el)};
     }
 
     // ① pan 轴 u = 相邻叉积之和（环绕），归一并取朝上
@@ -374,4 +374,66 @@ LidarToolkit::EstimateSiteCalib(const QList<SiteCalibSample> &samples) {
     res.residualDeg = std::sqrt(sse / N) * R2D;
     res.ok = true;
     return res;
+}
+
+// ────── 世界系 ↔ 云台系 坐标变换 ──────
+
+namespace {
+double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
+double wrap360deg(double deg) {
+    deg = std::fmod(deg, 360.0);
+    return deg < 0.0 ? deg + 360.0 : deg;
+}
+} // namespace
+
+LidarToolkit::Mat3
+LidarToolkit::BaseToWorldRotation(const double zeroHeading, const double tiltAzimuth, const double tiltMagnitude) {
+    constexpr double D2R = M_PI / 180.0;
+    const double a = zeroHeading * D2R, b = tiltAzimuth * D2R, g = tiltMagnitude * D2R;
+
+    // R_yaw(α₀)
+    const double ca = std::cos(a), sa = std::sin(a);
+    const double Ry[3][3] = {{ca, sa, 0.0}, {-sa, ca, 0.0}, {0.0, 0.0, 1.0}};
+
+    // R_tilt(β,γ)：Rodrigues，轴 [-cosβ, sinβ, 0]、角 γ（第三列即安装面法向 u）
+    const double sb = std::sin(b), cb = std::cos(b), sg = std::sin(g), cg = std::cos(g), omc = 1.0 - cg;
+    const double Rt[3][3] = {
+        {1.0 - omc * sb * sb, -omc * sb * cb,       sg * sb},
+        {-omc * sb * cb,       1.0 - omc * cb * cb,  sg * cb},
+        {-sg * sb,            -sg * cb,              cg}};
+
+    // R = R_tilt · R_yaw
+    Mat3 R{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k)
+                s += Rt[r][k] * Ry[k][c];
+            R.m[r][c] = s;
+        }
+    return R;
+}
+
+LidarToolkit::GimbalAngles
+LidarToolkit::WorldToGimbal(const Mat3 &R, const double azimuth, const double elevation) {
+    constexpr double D2R = M_PI / 180.0, R2D = 180.0 / M_PI;
+    const double az = azimuth * D2R, el = elevation * D2R, cE = std::cos(el);
+    const double d[3] = {std::sin(az) * cE, std::cos(az) * cE, std::sin(el)};
+    // d_B = Rᵀ·d_W —— R 的各列点 d
+    const double bx = R.m[0][0] * d[0] + R.m[1][0] * d[1] + R.m[2][0] * d[2];
+    const double by = R.m[0][1] * d[0] + R.m[1][1] * d[1] + R.m[2][1] * d[2];
+    const double bz = R.m[0][2] * d[0] + R.m[1][2] * d[1] + R.m[2][2] * d[2];
+    return {wrap360deg(std::atan2(bx, by) * R2D), std::asin(clamp1(bz)) * R2D};
+}
+
+LidarToolkit::WorldDir
+LidarToolkit::GimbalToWorld(const Mat3 &R, const double pan, const double tilt) {
+    constexpr double D2R = M_PI / 180.0, R2D = 180.0 / M_PI;
+    const double p = pan * D2R, t = tilt * D2R, cT = std::cos(t);
+    const double b[3] = {std::sin(p) * cT, std::cos(p) * cT, std::sin(t)};
+    // d_W = R·d_B —— R 的各行点 b
+    const double wx = R.m[0][0] * b[0] + R.m[0][1] * b[1] + R.m[0][2] * b[2];
+    const double wy = R.m[1][0] * b[0] + R.m[1][1] * b[1] + R.m[1][2] * b[2];
+    const double wz = R.m[2][0] * b[0] + R.m[2][1] * b[1] + R.m[2][2] * b[2];
+    return {wrap360deg(std::atan2(wx, wy) * R2D), std::asin(clamp1(wz)) * R2D};
 }

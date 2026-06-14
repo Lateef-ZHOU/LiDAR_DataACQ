@@ -66,10 +66,10 @@ namespace AppConfig {
         static constexpr int presetMin = 1;
         static constexpr int presetMax = 255; // 范围待确认
 
-        static constexpr int hAngleMin = 0; // 水平角范围（°），PTZ 电机特性
-        static constexpr int hAngleMax = 360;
-        static constexpr int vAngleMin = 0; // 垂直角范围（°），PTZ 电机特性
-        static constexpr int vAngleMax = 90;
+        static constexpr double hAngleMin = 0.0; // 水平角范围（°），PTZ 电机特性
+        static constexpr double hAngleMax = 360.0;
+        static constexpr double vAngleMin = 0.0; // 俯仰角范围（°），PTZ 电机特性
+        static constexpr double vAngleMax = 90.0;
 
         static constexpr double robustAngle = 0.1; // 最大容许角度偏差（×0.1°）
     } // namespace PTZMotor
@@ -94,15 +94,15 @@ namespace AppConfig {
         static constexpr int vSpeedMax = 63;
         static constexpr int vSpeedStep = 1;
 
-        static constexpr int hAngle = 0; // 水平角度默认值（°）
-        static constexpr int vAngle = 0; // 垂直角度默认值（°）
+        static constexpr double hAngle = 0.0; // 云台系水平角默认值（°）
+        static constexpr double vAngle = 0.0; // 云台系俯仰角默认值（°）
         // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
     } // namespace PTZTest
 
     // ── RUN 定轴采集 ─────────────────────────────────────────────
     namespace RUNFixedAxis {
-        static constexpr int hAngle = 0;    // 水平角度默认值（°）
-        static constexpr int vAngle = 0;    // 垂直角度默认值（°）
+        static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
+        static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         static constexpr int settleSec = 2; // 云台到位后沉降等待（秒），可取消
         // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
@@ -110,34 +110,32 @@ namespace AppConfig {
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
     namespace RUNFourAxis {
-        static constexpr int h1 = 0; // 水平轴1默认值（°）
-        static constexpr int h2 = 90; // 水平轴2默认值（°）
-        static constexpr int h3 = 180; // 水平轴3默认值（°）
-        static constexpr int h4 = 270; // 水平轴4默认值（°）
-        static constexpr int vAngle = 0; // 垂直角度默认值（°）
+        static constexpr double h1 = 0.0; // 世界系方位角1默认值（°）
+        static constexpr double h2 = 90.0; // 世界系方位角2默认值（°）
+        static constexpr double h3 = 180.0; // 世界系方位角3默认值（°）
+        static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
+        static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
         // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFourAxis
 
-    // ── RUN 站点标定（云台零位航向 + 安装面倾斜）──────────────
-    // 四个测量点的 pan 指令角固定为 0/90/180/270；每点录入手机水平仪读到的
-    // 激光指向航向(°，真北顺时针)与俯仰(°，前高后低为正)。
+    // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
+    // 四个测量点的水平角指令固定为 0/90/180/270；每点录入手机水平仪读到的
+    // 激光指向方位角(°，真北顺时针)与高度角(°，抬头为正)。
     namespace SiteCalib {
-        static constexpr int pan1 = 0;
-        static constexpr int pan2 = 90;
-        static constexpr int pan3 = 180;
-        static constexpr int pan4 = 270;
+        static constexpr double azimuth1 = 0.0;
+        static constexpr double azimuth2 = 90.0;
+        static constexpr double azimuth3 = 180.0;
+        static constexpr double azimuth4 = 270.0;
+        static constexpr double azimuthMin = 0.0;
+        static constexpr double azimuthMax = 360.0;
 
-        static constexpr double heading = 0.0; // 航向默认值（°）
-        static constexpr double headingMin = 0.0;
-        static constexpr double headingMax = 360.0;
+        static constexpr double elevation = 0.0; // 高度角默认值（°）
+        static constexpr double elevationMin = -90.0;
+        static constexpr double elevationMax = 90.0;
 
-        static constexpr double pitch = 0.0; // 俯仰默认值（°）
-        static constexpr double pitchMin = -90.0;
-        static constexpr double pitchMax = 90.0;
-
-        // 采集页"现用标定"默认值（α₀/β 共用 heading 范围 [0,360]）
+        // 采集页"现用标定"默认值（α₀/β 共用方位角范围 [0,360]）
         static constexpr double zeroHeading = 0.0; // α₀ 默认（°）
         static constexpr double tiltAzimuth = 0.0; // β 默认（°）
         static constexpr double tiltMag = 0.0;     // γ 默认（°）

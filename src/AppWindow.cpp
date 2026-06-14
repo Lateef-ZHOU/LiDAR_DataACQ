@@ -78,29 +78,20 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         connectRUNFourAxis();
         connectRUNSiteCalib();
 
-        // ── 右侧 Dock：PLT 3D（中）─────────────────────────────────────────────────
-        const auto plt3DTab_ = new QTabWidget();
-        plt3DTab_->setUsesScrollButtons(false);
-        plt3DTab_->setElideMode(Qt::ElideNone);
-        plt3DTab_->addTab(buildPLT3DHOMTab(), "HOM功率谱");
-        plt3DTab_->addTab(buildPLT3DCDLTab(), "CDL功率谱");
-        const auto plt3DDock_ = new QDockWidget("功率谱 图表设置");
-        plt3DDock_->setWidget(plt3DTab_);
-        addDockWidget(Qt::RightDockWidgetArea, plt3DDock_);
-
-        // ── 右侧 Dock：PLT 2D（下）─────────────────────────────────────────────────
-        const auto plt2DTab_ = new QTabWidget();
-        plt2DTab_->setUsesScrollButtons(false);
-        plt2DTab_->setElideMode(Qt::ElideNone);
-        plt2DTab_->addTab(buildPLT2DHOMTab(), "HOM风速 | CNR");
-        plt2DTab_->addTab(buildPLT2DCDLTab(), "CDL风速 | CNR");
-        const auto plt2DDock_ = new QDockWidget("风速 | CNR 图表设置");
-        plt2DDock_->setWidget(plt2DTab_);
-        addDockWidget(Qt::RightDockWidgetArea, plt2DDock_);
+        // ── 右侧 Dock：PLT 图表设置（下）——功率谱(3D) + 风速|CNR(2D) 合并一个 TabWidget ─
+        const auto pltTab_ = new QTabWidget();
+        pltTab_->setUsesScrollButtons(false);
+        pltTab_->setElideMode(Qt::ElideNone);
+        pltTab_->addTab(buildPLT3DHOMTab(), "HOM功率谱");
+        pltTab_->addTab(buildPLT3DCDLTab(), "CDL功率谱");
+        pltTab_->addTab(buildPLT2DHOMTab(), "HOM风速 | CNR");
+        pltTab_->addTab(buildPLT2DCDLTab(), "CDL风速 | CNR");
+        const auto pltDock_ = new QDockWidget("图表设置");
+        pltDock_->setWidget(pltTab_);
+        addDockWidget(Qt::RightDockWidgetArea, pltDock_);
 
         // ── 初始化UI排列────────────────────────────────────────────────────────────
-        splitDockWidget(runDock_, plt3DDock_, Qt::Vertical);
-        splitDockWidget(plt3DDock_, plt2DDock_, Qt::Vertical);
+        splitDockWidget(runDock_, pltDock_, Qt::Vertical);
     }
     {
         // ── 状态栏 ────────────────────────────────────────────────────────────────
@@ -408,7 +399,7 @@ QWidget *AppWindow::buildRUNFourAxisTab() const
 }
 
 // ============================================================
-// buildRUNSiteCalibTab — 站点标定（四点航向/俯仰 → α₀/β/γ）
+// buildRUNSiteCalibTab — 站点标定（四点方位角/高度角 → α₀/β/γ）
 // ============================================================
 QWidget *AppWindow::buildRUNSiteCalibTab() const
 {
@@ -421,7 +412,7 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
         l->setFont(f);
         return l;
     };
-    // 每个测量点一行：行标签 + [航向][俯仰] 并排（DualParamForLineEdit）。
+    // 每个测量点一行：行标签 + [方位角][高度角] 并排（DualParamForLineEdit）。
     const auto addDualRow = [&](const DualDoubleParamForLineEdit &dp) {
         auto *hb = new QHBoxLayout;
         hb->setContentsMargins(0, 0, 0, 0);
@@ -430,7 +421,7 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
         form->addRow(dp.label(), hb);
     };
 
-    form->addRow(bold(new QLabel(QStringLiteral("测量点（航向 | 俯仰）"))));
+    form->addRow(bold(new QLabel(QStringLiteral("测量点（方位角 | 高度角）"))));
     addDualRow(store_.calibPoint1);
     addDualRow(store_.calibPoint2);
     addDualRow(store_.calibPoint3);
@@ -606,11 +597,12 @@ void AppWindow::connectRUNSiteCalib()
 {
     connect(store_.btnSiteCalibCompute_, &QPushButton::clicked, this, [this]
             {
+        // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
         const QList<LidarToolkit::SiteCalibSample> samples = {
-            {AppConfig::SiteCalib::pan1, store_.calibPoint1.first(), store_.calibPoint1.second()},
-            {AppConfig::SiteCalib::pan2, store_.calibPoint2.first(), store_.calibPoint2.second()},
-            {AppConfig::SiteCalib::pan3, store_.calibPoint3.first(), store_.calibPoint3.second()},
-            {AppConfig::SiteCalib::pan4, store_.calibPoint4.first(), store_.calibPoint4.second()},
+            {0.0,   store_.calibPoint1.first(), store_.calibPoint1.second()},
+            {90.0,  store_.calibPoint2.first(), store_.calibPoint2.second()},
+            {180.0, store_.calibPoint3.first(), store_.calibPoint3.second()},
+            {270.0, store_.calibPoint4.first(), store_.calibPoint4.second()},
         };
         const auto r = LidarToolkit::EstimateSiteCalib(samples);
         if (!r.ok)
