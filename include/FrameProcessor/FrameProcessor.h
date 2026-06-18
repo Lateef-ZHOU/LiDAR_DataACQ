@@ -49,8 +49,8 @@ public:
     // 形参，编译不过），所以 pointee-const 在 VTK 这条线根本表达不出来。
     // 对下游的只读保证靠 const ProcessTask&（不能 reseat 智能指针）；pointee
     // 本身因 GetPointer 非 const 而无法封死，是 VTK 的固有漏洞，认了。
-    using SpecPtr    = vtkSmartPointer<vtkUnsignedLongLongArray>;
-    using WindVecPtr = std::shared_ptr<const QVector<double>>;  // 这条 shared_ptr 真能锁 pointee
+    using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
+    using WindVecPtr = std::shared_ptr<const QVector<double>>; // 这条 shared_ptr 真能锁 pointee
 
     ProcessTask(RawFramePtr rawFrame,
                 bool save,
@@ -70,7 +70,7 @@ public:
     const bool save;
     const QDateTime sessionTime;
     const QDateTime frameTime;
-    const QString submitterTag;  // 任务下达方指纹，分文件保存用
+    const QString submitterTag; // 任务下达方指纹，分文件保存用
 
     // ── Processor 填一次的产物，Saver / widget 只读 ──────
     SpecPtr homSpec;
@@ -140,13 +140,14 @@ public:
     }
 
     // [任意线程入口] 把任务投进 worker 事件循环就返；不阻塞调用方。
+    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
+    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
     void submit(std::shared_ptr<ProcessTask> task)
     {
-        if (!task)
-            return;
         QMetaObject::invokeMethod(
             this,
-            [this, task = std::move(task)]() mutable { process(std::move(task)); },
+            [this, task = std::move(task)]() mutable
+            { process(std::move(task)); },
             Qt::QueuedConnection);
     }
 
@@ -166,29 +167,31 @@ private:
     void process(std::shared_ptr<ProcessTask> task)
     {
         if (!task || !task->rawFrame)
+        {
+            QMetaObject::invokeMethod(this, [this]
+                                      { tryCalcWindProfile(); }, Qt::QueuedConnection);
             return;
+        }
 
         namespace DC = AppConfig::DataProcessConfig;
 
         // 1. HOM 3D 谱
         {
             ProcessTask::SpecPtr spec = extractHOM(task->rawFrame,
-                                                  DC::homSpecElement,
-                                                  DC::homSpecElementIndex);
-            QMetaObject::invokeMethod(&hom3D_,
-                                      [&w = hom3D_, spec] { w.updateSpectrum(spec); },
-                                      Qt::QueuedConnection);
+                                                   DC::homSpecElement,
+                                                   DC::homSpecElementIndex);
+            QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, spec]
+                                      { w.updateSpectrum(spec); }, Qt::QueuedConnection);
             task->homSpec = std::move(spec);
         }
 
         // 2. CDL 3D 谱
         {
             ProcessTask::SpecPtr spec = extractCDL(task->rawFrame,
-                                                  DC::cdlSpecElement,
-                                                  DC::cdlSpecElementIndex);
-            QMetaObject::invokeMethod(&cdl3D_,
-                                      [&w = cdl3D_, spec] { w.updateSpectrum(spec); },
-                                      Qt::QueuedConnection);
+                                                   DC::cdlSpecElement,
+                                                   DC::cdlSpecElementIndex);
+            QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, spec]
+                                      { w.updateSpectrum(spec); }, Qt::QueuedConnection);
             task->cdlSpec = std::move(spec);
         }
 
@@ -198,12 +201,10 @@ private:
                                             DC::homSpecDbin, DC::homSpecFreq,
                                             DC::homFreq2WsSlope,
                                             DC::homFreq2WsIntercept);
-            QMetaObject::invokeMethod(&hom2D_,
-                                      [&w = hom2D_, ws] { w.updateWS(ws); },
-                                      Qt::QueuedConnection);
-            QMetaObject::invokeMethod(&hom2D_,
-                                      [&w = hom2D_, cnr] { w.updateCNR(cnr); },
-                                      Qt::QueuedConnection);
+            QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, ws]
+                                      { w.updateWS(ws); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, cnr]
+                                      { w.updateCNR(cnr); }, Qt::QueuedConnection);
             task->homWS = std::move(ws);
             task->homCNR = std::move(cnr);
         }
@@ -214,12 +215,10 @@ private:
                                             DC::cdlSpecDbin, DC::cdlSpecFreq,
                                             DC::cdlFreq2WsSlope,
                                             DC::cdlFreq2WsIntercept);
-            QMetaObject::invokeMethod(&cdl2D_,
-                                      [&w = cdl2D_, ws] { w.updateWS(ws); },
-                                      Qt::QueuedConnection);
-            QMetaObject::invokeMethod(&cdl2D_,
-                                      [&w = cdl2D_, cnr] { w.updateCNR(cnr); },
-                                      Qt::QueuedConnection);
+            QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, ws]
+                                      { w.updateWS(ws); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cnr]
+                                      { w.updateCNR(cnr); }, Qt::QueuedConnection);
             task->cdlWS = std::move(ws);
             task->cdlCNR = std::move(cnr);
         }
@@ -227,41 +226,26 @@ private:
         // 5. TODO: azimuth / elevation —— 从 rawFrame 解析 PTZ 反馈 or
         //         上层在 submit 时已填好；具体来源待定。
 
-        // 6. 异步落盘 + 累积移位（累积由本函数自己管，满批才交给 accumulate）
-        //    · 落盘：FrameSaver 自己起线程跑 IO，立即返回，不阻塞本 worker。
-        //    · 移位：append → 满 4 判 session 一致：
-        //        一致 → 整批 move 给 accumulateWindProfile 直接开算；
-        //        不一致 → 丢最旧的，腾位。
+        // 6. 异步落盘 + 入本轮缓存。风廓线不在这里触发——由 submit(nullptr) 轮末显式 flush
+        //    （见 tryCalcWindProfile）。落盘：FrameSaver 自起线程跑 IO，立即返回不阻塞本 worker。
         auto frozen = std::const_pointer_cast<const ProcessTask>(task);
         FrameSaver::save(frozen);
-
         windBuf_.append(std::move(frozen));
-        if (windBuf_.size() < kWindAxes)
-            return;
-
-        const QDateTime &s0 = windBuf_.front()->sessionTime;
-        const bool sessionMatch = std::all_of(
-            windBuf_.cbegin(), windBuf_.cend(),
-            [&](const auto &t) { return t->sessionTime == s0; });
-        if (!sessionMatch)
-        {
-            windBuf_.removeFirst();
-            return;
-        }
-
-        auto batch = std::move(windBuf_);  // 满 4 且同 session：整批交出
-        windBuf_.clear();
-        accumulateWindProfile(std::move(batch));
     }
 
-    // [worker 线程] 收到满 4 且同 session 的一批 → 直接开算风廓线 → 异步落盘。
-    void accumulateWindProfile(QVector<std::shared_ptr<const ProcessTask>> axes)
+    // [worker 线程] 轮末 flush：本轮缓存的帧整批 move 出去算风廓线，move 后 windBuf_ 即空、
+    // 下一轮从零累积。不足以成廓线（computeWindProfile 内 N<4）→ 返回 nullptr 自然丢弃。
+    // 采集协程在每轮 start 也投一个 nullptr，顺带清掉上一次取消可能残留的半轮缓存。
+    void tryCalcWindProfile()
     {
-        auto result = computeWindProfile(axes);
+        if (windBuf_.isEmpty())
+            return;
+        const auto batch = std::move(windBuf_);
+        windBuf_.clear();
+        auto result = computeWindProfile(batch);
         if (!result)
             return;
-        const QString fileStem = axes.front()->sessionTime.toString("yyyyMMdd_HHmmss") + "_"
-                                 + axes.front()->submitterTag;
+        const QString fileStem = batch.front()->sessionTime.toString("yyyyMMdd_HHmmss") + "_" + batch.front()->submitterTag;
         FrameSaver::saveWindProfile(std::move(result), fileStem);
     }
 
@@ -338,7 +322,7 @@ private:
             (*ws)[row] = result.params.x0 * slope + intercept;
             (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
         }
-        return {ws, cnr};  // 隐式 shared<QVector> → shared<const QVector>
+        return {ws, cnr}; // 隐式 shared<QVector> → shared<const QVector>
     }
 
     // ── worker 线程（本对象 moveToThread 的目标，事件循环跑在其上）──
@@ -352,7 +336,6 @@ private:
     QCP2DBase &cdl2D_;
     // FrameSaver 全静态，不再持实例——process() 里直接 FrameSaver::save(...)。
 
-    // ── 风廓线累积器（仅 worker 线程访问，无锁）──────────
-    static constexpr int kWindAxes = 4;
+    // ── 风廓线累积器（仅 worker 线程访问，无锁；按轮累积，submit(nullptr) flush）──
     QVector<std::shared_ptr<const ProcessTask>> windBuf_;
 };

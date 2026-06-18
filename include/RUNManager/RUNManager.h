@@ -1,6 +1,4 @@
 #pragma once
-#include <array>
-#include <cmath>
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h" // 世界系↔云台系 坐标变换（消费站点标定 α₀/β/γ）
@@ -45,12 +43,10 @@
 //   上的等待器，协程退出，~Locker 连 daq_ / sleep_ 一起释放并销毁锁。
 //
 // ============================================================
-// 文件拆分
+// 全部 header-only
 // ============================================================
-// start / stop / 多轴 stub / 构造 / 析构 / 成员声明都在这个头里。
-// 每个 start 体很短（验状态 + 启协程），值得放在调用方一目了然的位置。
-//
-// 4 个 runXxxCoro 协程体——是真正的状态机逻辑，放在 RUNManager.cpp 里。
+// start / stop / 构造 / 析构 / 成员声明 + 4 个 runXxxCoro 协程体都在这个头里。
+// 合并单/四轴后协程已极简（差异收进 RunPlan），不再单开 .cpp。
 // ============================================================
 class RUNManager : public QObject
 {
@@ -78,59 +74,38 @@ public:
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
 
-    // ╔══ 模块一：单轴 / 多轴 RUN ════════════════════════════╗
-    // start 只判一件事：协程槽是否空闲——若占着说明正在跑，幂等返回。
-    // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。
-    bool startFixedAxis(double hAngle, double vAngle, int durationSec)
+    // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
+    // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：它从站点标定换算出
+    // 1 或 4 个云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 PTZ→沉
+    // 降→数采、一轮共用 sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
+    //
+    // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
+    // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
+    bool startAcq(RunPlan plan, int durationSec, QString tag)
     {
-        if (!fixedAxisCoro_.isReady())
+        if (!acqCoro_.isReady())
         {
-            appStatus_.showMessage("单轴采集正在进行中");
+            appStatus_.showMessage("采集正在进行中");
             return false;
         }
-
-        // gapSec（云台沉降等待）暂用配置默认值；save 暂固定 true。待 UI 接入
-        // 后从 store_ 取真实值再透传。
-        fixedAxisCoro_ = runFixedAxisCoro(hAngle, vAngle, durationSec,
-                                          AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-                                          QStringLiteral("FixedAxis"));
-        appStatus_.showMessage("开始单轴采集");
+        if (!plan.valid())
+        {
+            appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
+            return false;
+        }
+        // gapSec（云台沉降等待）暂用配置默认值；save 暂固定 true。
+        acqCoro_ = runAcqCoro(std::move(plan), durationSec,
+                              AppConfig::RUNFixedAxis::settleSec, /*save=*/true, std::move(tag));
+        appStatus_.showMessage("开始采集");
         return true;
     }
 
-    void stopFixedAxis()
+    void stopAcq()
     {
         // 不碰设备：直接 poke 本模块协程的 promise.cancel，唤醒当前挂起的等待器，
         // 由它给在跑的那台设备下 cancel → 协程恢复拿 null → co_return → Locker 释放锁。
-        fixedAxisCoro_.cancel();
-        appStatus_.showMessage("单轴采集已停止");
-    }
-
-    // ── 多轴扫描（四轴采集）─────────────────────────────────
-    // 两种扫描（单轴 / 四轴）是两个不同的"采集用户"：各自一把锁 + 一个协程槽 +
-    // 一个 stop，互不误杀。它们都吃 PTZ+DAQ+sleep，靠设备层互斥保证同一时刻只跑
-    // 一个（谁先 tryLock 谁占住，后来者 acquire 即失败）。
-    //
-    // 等距/自定已在 UI 层合并为一个"四轴采集"页：是否等距只是 UI 联动约束，4 个
-    // 水平角一律在 start 里直接传进来，协程体 runFourAxisCoro 不关心它们怎么来的。
-    bool startFourAxis(double h1, double h2, double h3, double h4,
-                       double vAngle, int durationSec)
-    {
-        if (!fourAxisCoro_.isReady())
-        {
-            appStatus_.showMessage("四轴采集正在进行中");
-            return false;
-        }
-        fourAxisCoro_ = runFourAxisCoro({h1, h2, h3, h4}, vAngle, durationSec,
-                                        AppConfig::RUNFixedAxis::settleSec, /*save=*/true,
-                                        QStringLiteral("FourAxis"));
-        appStatus_.showMessage("开始四轴采集");
-        return true;
-    }
-    void stopFourAxis()
-    {
-        fourAxisCoro_.cancel();
-        appStatus_.showMessage("四轴采集已停止");
+        acqCoro_.cancel();
+        appStatus_.showMessage("采集已停止");
     }
 
     // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
@@ -178,22 +153,161 @@ public:
     void stopPTZ()
     {
         ptzTestCoro_.cancel();
+        appStatus_.showMessage("云台 测试已停止");
     }
 
 private:
-    // ── 协程任务体（实现在 RUNManager.cpp）────────────────
+    // ── 协程任务体（header-only 内联）────────────────────────
     // 返回 RunCoro（协程惯用法，自身即返回类型）：movability 在 RunCoro 自己身上，
-    // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。
-    RunCoro runFixedAxisCoro(double hAngle, double vAngle, int durationSec,
-                             int gapSec, bool save, QString tag);
-    // 四轴采集函数体：4 个水平角在 start 里算好传进来；tag 是"哪个用户在跑"的身份
-    // 参数，coro 据此落盘分文件。锁由协程内 Locker 现场创建（per-run），不再从外面传。
-    RunCoro runFourAxisCoro(std::array<double, 4> hAngles, double vAngle,
-                            int durationSec, int gapSec, bool save,
-                            QString tag);
-    RunCoro runDAQTestCoro(int durationSec, bool save);
-    RunCoro runPTZAngleTestCoro(double hAngle, double vAngle);
-    RunCoro runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed);
+    // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。合并后协程已极简，
+    // 不再单开 .cpp。
+
+    // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 个云台指令算好排好；coro 遍历目标
+    // PTZ→沉降→数采，一轮共用 sessionTime，用 plan.gimbalToWorld 反推真实世界方位角/
+    // 高度角填进 ProcessTask（供风廓线）。轮末投 nullptr 让 FrameProcessor 算风廓线；
+    // 开跑先投一个 nullptr，顺带清掉上次取消残留的半轮缓存。plan 按值入参，拷进协程帧、
+    // 活过整条协程。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
+    RunCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
+    {
+        Locker locker(ptz_, daq_, sleep_);
+        if (!locker)
+        {
+            appStatus_.showMessage("云台 / 采集卡 / 等待器 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        processor_.submit(nullptr); // 清掉上次取消可能残留的半轮缓存（flush，<4 → 丢弃）
+
+        while (true)
+        {
+            const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
+            for (const RunPlan::Gimbal g : plan.gimbalTargets()) // {pan, tilt}，云台系指令
+            {
+                // ① 云台到位
+                appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
+                                           .arg(g.pan, 0, 'f', 2).arg(g.tilt, 0, 'f', 2));
+                auto ptzResult = co_await TaskAwaiter<SerialDevice>(
+                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g.pan, g.tilt));
+                if (!ptzResult)
+                {
+                    appStatus_.showMessage("云台 任务失败 / 采集取消");
+                    co_return false;
+                }
+
+                // ② 沉降等待（可取消）
+                if (gapSec > 0)
+                {
+                    appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
+                    auto gapResult = co_await TaskAwaiter<SleepDevice>(
+                        sleep_, locker.lock(), std::make_shared<SleepTask>(gapSec * 1000));
+                    if (!gapResult)
+                    {
+                        appStatus_.showMessage("沉降等待 任务失败 / 采集取消");
+                        co_return false;
+                    }
+                }
+
+                // ③ 数采
+                appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
+                                           .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
+                auto daqResult = co_await TaskAwaiter<PcapDevice>(
+                    daq_, locker.lock(), std::make_shared<DAQTask>(durationSec));
+                if (!daqResult)
+                {
+                    appStatus_.showMessage("采集卡 任务失败 / 采集取消");
+                    co_return false;
+                }
+
+                // ④ 投帧（同 sessionTime 分组）——plan 反推真实世界方位角/高度角填进 ProcessTask。
+                const RunPlan::World w = plan.gimbalToWorld(g.pan, g.tilt);
+                auto task = std::make_shared<ProcessTask>(
+                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag);
+                task->azimuth = w.azimuth;
+                task->elevation = w.elevation;
+                processor_.submit(std::move(task));
+            }
+            // ⑤ 轮末：投 nullptr 让 FrameProcessor 把本轮帧 move 出去算风廓线。
+            processor_.submit(nullptr);
+        }
+    }
+
+    // 模块二：DAQ 设备测试（仅占 DAQ 锁）
+    RunCoro runDAQTestCoro(int durationSec, bool save)
+    {
+        Locker locker(daq_);
+        if (!locker)
+        {
+            appStatus_.showMessage("采集卡 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        const QDateTime sessionTime = QDateTime::currentDateTime();
+        while (true)
+        {
+            appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
+                                       .arg(durationSec)
+                                       .arg(save ? "（落盘）" : "（不落盘）"));
+            auto daqResult = co_await TaskAwaiter<PcapDevice>(
+                daq_, locker.lock(), std::make_shared<DAQTask>(durationSec));
+            if (!daqResult)
+            {
+                appStatus_.showMessage("采集卡 任务失败 / 测试取消");
+                co_return false;
+            }
+            processor_.submit(std::make_shared<ProcessTask>(
+                ResultBase::takeFrame(std::move(daqResult)), save, sessionTime,
+                QStringLiteral("DAQTest")));
+        }
+    }
+
+    // 模块三：PTZ 角度测试（角度 / 方向共享槽位）
+    RunCoro runPTZAngleTestCoro(double hAngle, double vAngle)
+    {
+        Locker locker(ptz_);
+        if (!locker)
+        {
+            appStatus_.showMessage("云台 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        appStatus_.showMessage(QString("云台 前往角度 (%1°, %2°)...")
+                                   .arg(hAngle, 0, 'f', 2)
+                                   .arg(vAngle, 0, 'f', 2));
+        auto result = co_await TaskAwaiter<SerialDevice>(
+            ptz_, locker.lock(), std::make_shared<PTZAngleTask>(hAngle, vAngle));
+        if (!result)
+        {
+            appStatus_.showMessage("云台 任务失败 / 测试取消");
+            co_return false;
+        }
+        appStatus_.showMessage("云台 角度测试到位");
+        co_return true;
+    }
+
+    // 方向运动靠"硬限位"自然终止；中途松开按键 → stopPTZ → ptzTestCoro_.cancel → null。
+    RunCoro runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    {
+        Locker locker(ptz_);
+        if (!locker)
+        {
+            appStatus_.showMessage("云台 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        appStatus_.showMessage(QString("云台 前往方向：%1\tH%2\tV%3")
+                                   .arg(PelcoD::directionToString(dir))
+                                   .arg(hSpeed)
+                                   .arg(vSpeed));
+        auto result = co_await TaskAwaiter<SerialDevice>(
+            ptz_, locker.lock(), std::make_shared<PTZDirecTask>(dir, hSpeed, vSpeed));
+        if (!result)
+        {
+            appStatus_.showMessage("云台 任务失败 / 测试取消");
+            co_return false;
+        }
+        appStatus_.showMessage("云台 到限位停止");
+        co_return true;
+    }
 
     // ── 三台设备（各自 Device<H,T> 子类，自带锁骨架）─────
     // 值成员 + parent=this：QObject 析构时各自先从父链摘除，无双删。
@@ -216,8 +330,7 @@ private:
     // 模块隔离 + 取消：每个 stop 直接 poke 本模块协程的 promise.cancel（RunCoro::cancel），
     // 只动本协程，天然不跨模块；空 / 已结束协程 → no-op。断联连坐则经设备的 weak 锁 →
     // requestCancel 唤醒登记在那把 per-run 锁上的 promise。
-    RunCoro fixedAxisCoro_;
-    RunCoro fourAxisCoro_;
+    RunCoro acqCoro_;
     RunCoro daqTestCoro_;
     RunCoro ptzTestCoro_;
 };

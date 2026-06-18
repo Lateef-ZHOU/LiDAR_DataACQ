@@ -45,40 +45,9 @@ public:
         upperEdit_->setValidator(&validator_);
         upperEdit_->setPlaceholderText(placeholder);
         upperEdit_->setText(initialUpper);
-
-        connLower_ = QObject::connect(lowerEdit_, &QLineEdit::editingFinished, lowerEdit_, [this] {
-            const QString input = lowerEdit_->text();
-            if (input == toString(lower_)) { return; }
-            bool ok;
-            const T v = fromString(input, ok);
-            ok = ok && setLower(v);
-            if (!ok) { refreshLowerEdit(); }
-            if (callback_) { callback_(ok, lower_, upper_); }
-            if (label_ && messageCallback_) {
-                messageCallback_(ok ? label_->text() + " 下限：" + toString(lower_)
-                                    : label_->text() + " 下限 无效设置");
-            }
-        });
-
-        connUpper_ = QObject::connect(upperEdit_, &QLineEdit::editingFinished, upperEdit_, [this] {
-            const QString input = upperEdit_->text();
-            if (input == toString(upper_)) { return; }
-            bool ok;
-            const T v = fromString(input, ok);
-            ok = ok && setUpper(v);
-            if (!ok) { refreshUpperEdit(); }
-            if (callback_) { callback_(ok, lower_, upper_); }
-            if (label_ && messageCallback_) {
-                messageCallback_(ok ? label_->text() + " 上限：" + toString(upper_)
-                                    : label_->text() + " 上限 无效设置");
-            }
-        });
     }
 
-    virtual ~RangeForLineEdit() {
-        QObject::disconnect(connLower_);
-        QObject::disconnect(connUpper_);
-    }
+    virtual ~RangeForLineEdit() = default;
 
     // lower() == upper() 时表示范围自适应（由数据决定），消费方据此分支处理。
     // 具体等于什么值不重要，只要相等即触发自适应语义。
@@ -107,6 +76,40 @@ public:
         return true;
     }
 
+protected:
+    // 两个 editingFinished 槽体。派生类（QObject）各用一行转发槽以 PMF 接上：
+    //   connect(lowerEdit(), &QLineEdit::editingFinished, this, &Derived::onLowerCommit);
+    //   connect(upperEdit(), &QLineEdit::editingFinished, this, &Derived::onUpperCommit);
+    // 接收方=派生对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect。
+    // 槽须声明在派生类：PMF connect 把槽的类当 QObject*，本模板基类非 QObject。
+    void commitLower() {
+        const QString input = lowerEdit_->text();
+        if (input == toString(lower_)) { return; }
+        bool ok;
+        const T v = fromString(input, ok);
+        ok = ok && setLower(v);
+        if (!ok) { refreshLowerEdit(); }
+        if (callback_) { callback_(ok, lower_, upper_); }
+        if (label_ && messageCallback_) {
+            messageCallback_(ok ? label_->text() + " 下限：" + toString(lower_)
+                                : label_->text() + " 下限 无效设置");
+        }
+    }
+
+    void commitUpper() {
+        const QString input = upperEdit_->text();
+        if (input == toString(upper_)) { return; }
+        bool ok;
+        const T v = fromString(input, ok);
+        ok = ok && setUpper(v);
+        if (!ok) { refreshUpperEdit(); }
+        if (callback_) { callback_(ok, lower_, upper_); }
+        if (label_ && messageCallback_) {
+            messageCallback_(ok ? label_->text() + " 上限：" + toString(upper_)
+                                : label_->text() + " 上限 无效设置");
+        }
+    }
+
 private:
     virtual T fromString(const QString &str, bool &ok) const = 0;
 
@@ -128,7 +131,6 @@ private:
     QRegularExpressionValidator validator_;
     QPointer<QLabel> label_;
     QPointer<QLineEdit> lowerEdit_, upperEdit_;
-    QMetaObject::Connection connLower_, connUpper_;
     std::function<void(bool, const T &, const T &)> callback_;
     std::function<void(const QString &)> messageCallback_;
 };
@@ -147,7 +149,10 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {}
+        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {
+        QObject::connect(lowerEdit(), &QLineEdit::editingFinished, this, &IntRangeForLineEdit::onLowerCommit);
+        QObject::connect(upperEdit(), &QLineEdit::editingFinished, this, &IntRangeForLineEdit::onUpperCommit);
+    }
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
@@ -159,6 +164,9 @@ signals:
     void rangeEdited(const int &lower, const int &upper);
 
 private:
+    void onLowerCommit() { commitLower(); }
+    void onUpperCommit() { commitUpper(); }
+
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
     [[nodiscard]] QString toString(const int &v) const override { return QString::number(v); }
 };
@@ -178,7 +186,10 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,19}$") : QStringLiteral("^\\d{0,19}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {}
+        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {
+        QObject::connect(lowerEdit(), &QLineEdit::editingFinished, this, &Int64RangeForLineEdit::onLowerCommit);
+        QObject::connect(upperEdit(), &QLineEdit::editingFinished, this, &Int64RangeForLineEdit::onUpperCommit);
+    }
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
@@ -190,6 +201,9 @@ signals:
     void rangeEdited(const qint64 &lower, const qint64 &upper);
 
 private:
+    void onLowerCommit() { commitLower(); }
+    void onUpperCommit() { commitUpper(); }
+
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }
     [[nodiscard]] QString toString(const qint64 &v) const override { return QString::number(v); }
 };

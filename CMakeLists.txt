@@ -134,8 +134,7 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
         ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
 
-        # RUN
-        ${CMAKE_SOURCE_DIR}/src/RUNManager/RUNManager.cpp
+        # RUN（RUNManager 现为 header-only，无 .cpp）
 
         # Frame
         ${CMAKE_SOURCE_DIR}/src/FrameProcessor/LidarToolkit.cpp

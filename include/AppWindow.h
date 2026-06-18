@@ -15,35 +15,20 @@ Q_OBJECT public : explicit AppWindow(QWidget *parent = nullptr);
     ~AppWindow() override = default;
 
 private:
-    // ── DAQ Tab 构建 ────────────────────────────────────────
+    // ── DAQ Tab 构建（连接逻辑已下沉至 DAQModule::wire）──────
     [[nodiscard]] QWidget *buildDAQNetworkTab() const;
     [[nodiscard]] QWidget *buildDAQParamsTab() const;
     [[nodiscard]] QWidget *buildDAQTestTab() const;
 
-    // ── DAQ 信号连接 ────────────────────────────────────────
-    void connectDAQNetworkCommands();
-    void connectDAQParamsCommands();
-    void connectDAQTestCommands();
-
-    // ── PTZ Tab 构建 ────────────────────────────────────────
+    // ── PTZ Tab 构建（连接逻辑已下沉至 PTZModule::wire）──────
     [[nodiscard]] QWidget *buildPTZSerialTab() const;
     [[nodiscard]] QWidget *buildPTZParamsTab() const;
     [[nodiscard]] QWidget *buildPTZTestTab() const;
 
-    // ── PTZ 信号连接 ────────────────────────────────────────
-    void connectPTZSerialCommands();
-    void connectPTZParamCommands();
-    void connectPTZTestCommands();
-
-    // ── RUN Tab 构建 ────────────────────────────────────────
+    // ── RUN Tab 构建（连接逻辑已下沉至 RUNModule::wire）────────
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
     [[nodiscard]] QWidget *buildRUNFourAxisTab() const;
     [[nodiscard]] QWidget *buildRUNSiteCalibTab() const;
-
-    // ── RUN 信号连接 ────────────────────────────────────────
-    void connectRUNFixedAxis();
-    void connectRUNFourAxis();
-    void connectRUNSiteCalib();
 
     // ── PLT 3D Tab 构建 ─────────────────────────────────────
     [[nodiscard]] QWidget *buildPLT3DHOMTab() const;
@@ -59,7 +44,7 @@ private:
     //              静态回调统一吃下"完成 / 断开 / 失败"三种上抛事件）
     //              内部拥有 FrameProcessor → FrameSaver 整条数据链。
     RUNManager runManager_{store_.statusBar,
-                           *store_.hom3DChart_, *store_.cdl3DChart_,
-                           *store_.hom2DChart_, *store_.cdl2DChart_,
+                           *store_.plt.hom3DChart, *store_.plt.cdl3DChart,
+                           *store_.plt.hom2DChart, *store_.plt.cdl2DChart,
                            this};
 };

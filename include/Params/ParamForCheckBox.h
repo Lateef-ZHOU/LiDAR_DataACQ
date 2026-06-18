@@ -24,17 +24,10 @@ public:
           messageCallback_(std::move(messageCallback)) {
         checkBox_->setChecked(defaultValue);
 
-        connection_ = connect(checkBox_, &QCheckBox::toggled, checkBox_, [this](const bool checked) {
-            emit toggled(checked);
-            if (messageCallback_) {
-                messageCallback_(checkBox_->text() + "：" + (checked ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
-            }
-        });
+        connect(checkBox_, &QCheckBox::toggled, this, &BoolForCheckBox::onToggled);
     }
 
-    ~BoolForCheckBox() override {
-        disconnect(connection_);
-    }
+    ~BoolForCheckBox() override = default;
 
     BoolForCheckBox(const BoolForCheckBox &) = delete;
     BoolForCheckBox &operator=(const BoolForCheckBox &) = delete;
@@ -50,7 +43,14 @@ signals:
     void toggled(const bool &checked);
 
 private:
+    // toggled 槽体（PMF 接入，接收方=本对象 → ~QObject 自动断连，零捕获、无手动 disconnect）
+    void onToggled(const bool checked) {
+        emit toggled(checked);
+        if (messageCallback_) {
+            messageCallback_(checkBox_->text() + "：" + (checked ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+        }
+    }
+
     QPointer<QCheckBox> checkBox_;
-    QMetaObject::Connection connection_;
     std::function<void(const QString &)> messageCallback_;
 };

@@ -22,10 +22,10 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         const auto chartTab_ = new QTabWidget();
         chartTab_->setUsesScrollButtons(false);
         chartTab_->setElideMode(Qt::ElideNone);
-        chartTab_->addTab(store_.hom3DChart_, "HOM 功率谱 3D");
-        chartTab_->addTab(store_.cdl3DChart_, "CDL 功率谱 3D");
-        chartTab_->addTab(store_.hom2DChart_, "HOM 风速 | CNR");
-        chartTab_->addTab(store_.cdl2DChart_, "CDL 风速 | CNR");
+        chartTab_->addTab(store_.plt.hom3DChart, "HOM 功率谱 3D");
+        chartTab_->addTab(store_.plt.cdl3DChart, "CDL 功率谱 3D");
+        chartTab_->addTab(store_.plt.hom2DChart, "HOM 风速 | CNR");
+        chartTab_->addTab(store_.plt.cdl2DChart, "CDL 风速 | CNR");
         setCentralWidget(chartTab_);
     }
     {
@@ -39,10 +39,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         const auto daqDock_ = new QDockWidget("数采配置面板");
         daqDock_->setWidget(daqConfigTab_);
         addDockWidget(Qt::LeftDockWidgetArea, daqDock_);
-        // 信号连接
-        connectDAQNetworkCommands();
-        connectDAQParamsCommands();
-        connectDAQTestCommands();
+        // 信号连接：DAQ 模块自连接（两段式 wire，runManager_ 已就绪）
+        store_.daq.wire(runManager_);
 
         // ── 左侧 Dock：PTZ（下）────────────────────────────────────────────────────
         const auto ptzControlTab_ = new QTabWidget();
@@ -54,10 +52,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         const auto ptzDock_ = new QDockWidget("云台控制面板");
         ptzDock_->setWidget(ptzControlTab_);
         addDockWidget(Qt::LeftDockWidgetArea, ptzDock_);
-        // 信号连接
-        connectPTZSerialCommands();
-        connectPTZParamCommands();
-        connectPTZTestCommands();
+        // 信号连接：PTZ 模块自连接（两段式 wire）
+        store_.ptz.wire(runManager_);
 
         // ── 初始化UI排列────────────────────────────────────────────────────────────
         splitDockWidget(daqDock_, ptzDock_, Qt::Vertical);
@@ -73,10 +69,8 @@ AppWindow::AppWindow(QWidget *parent) : QMainWindow(parent)
         const auto runDock_ = new QDockWidget("采集运行面板");
         runDock_->setWidget(runTab_);
         addDockWidget(Qt::RightDockWidgetArea, runDock_);
-        // 信号连接
-        connectRUNFixedAxis();
-        connectRUNFourAxis();
-        connectRUNSiteCalib();
+        // 信号连接：RUN 模块自连接（两段式 wire）
+        store_.run.wire(runManager_);
 
         // ── 右侧 Dock：PLT 图表设置（下）——功率谱(3D) + 风速|CNR(2D) 合并一个 TabWidget ─
         const auto pltTab_ = new QTabWidget();
@@ -126,16 +120,16 @@ QWidget *AppWindow::buildDAQNetworkTab() const
 {
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    store_.networkInterface.label()->setVisible(false);
-    store_.networkInterface.label()->setParent(store_.networkInterface.combo());
-    form->addRow(store_.networkInterface.combo());
-    form->addRow(store_.hostIPv4.label(), store_.hostIPv4.edit());
-    form->addRow(store_.hostPort.label(), store_.hostPort.edit());
-    form->addRow(store_.deviceMAC.label(), store_.deviceMAC.edit());
-    form->addRow(store_.deviceIPv4.label(), store_.deviceIPv4.edit());
-    form->addRow(store_.devicePort.label(), store_.devicePort.edit());
-    form->addRow(store_.btnDAQConnect_);
-    form->addRow(store_.btnDAQDisconnect_);
+    store_.daq.networkInterface.label()->setVisible(false);
+    store_.daq.networkInterface.label()->setParent(store_.daq.networkInterface.combo());
+    form->addRow(store_.daq.networkInterface.combo());
+    form->addRow(store_.daq.hostIPv4.label(), store_.daq.hostIPv4.edit());
+    form->addRow(store_.daq.hostPort.label(), store_.daq.hostPort.edit());
+    form->addRow(store_.daq.deviceMAC.label(), store_.daq.deviceMAC.edit());
+    form->addRow(store_.daq.deviceIPv4.label(), store_.daq.deviceIPv4.edit());
+    form->addRow(store_.daq.devicePort.label(), store_.daq.devicePort.edit());
+    form->addRow(store_.daq.btnConnect);
+    form->addRow(store_.daq.btnDisconnect);
     return item;
 }
 
@@ -146,10 +140,10 @@ QWidget *AppWindow::buildDAQParamsTab() const
 {
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    form->addRow(store_.gain.label(), store_.gain.edit());
-    form->addRow(store_.maxValue.label(), store_.maxValue.edit());
-    form->addRow(store_.acqDuration.label(), store_.acqDuration.edit());
-    form->addRow(store_.btnDAQSendParams_);
+    form->addRow(store_.daq.gain.label(), store_.daq.gain.edit());
+    form->addRow(store_.daq.maxValue.label(), store_.daq.maxValue.edit());
+    form->addRow(store_.daq.acqDuration.label(), store_.daq.acqDuration.edit());
+    form->addRow(store_.daq.btnSendParams);
     return item;
 }
 
@@ -160,46 +154,35 @@ QWidget *AppWindow::buildDAQTestTab() const
 {
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    form->addRow(store_.testDuration.label(), store_.testDuration.edit());
-    form->addRow(store_.daqTestSave.checkBox());
-    form->addRow(store_.btnDAQTestStart_);
-    form->addRow(store_.btnDAQTestStop_);
+    form->addRow(store_.daq.testDuration.label(), store_.daq.testDuration.edit());
+    form->addRow(store_.daq.testSave.checkBox());
+    form->addRow(store_.daq.btnTestStart);
+    form->addRow(store_.daq.btnTestStop);
     return item;
 }
 
 // ============================================================
-// connectDAQNetworkCommands — DAQ 设备连接/断开
+// DAQModule::wire — DAQ 自连接（连/断设备 · 下发采集参数 · 采集测试TODO）
+//   两段式：store 先构造（模块只持 params + 按钮），AppWindow 在 runManager_
+//   就绪后调本函数。接收方=本模块（QObject）→ ~QObject 自动断连；按钮 clicked
+//   只从事件循环触发，teardown 期不会射向已亡 runManager_，与原 AppWindow 等价。
 // ============================================================
-void AppWindow::connectDAQNetworkCommands()
+void DAQModule::wire(RUNManager &rm)
 {
-    connect(store_.btnDAQConnect_, &QPushButton::clicked, this, [this]
-            { runManager_.daq().handle().connectToDevice(DAQParams{
-                  store_.networkInterface.value(), store_.hostIPv4.value(),
-                  static_cast<quint16>(store_.hostPort.value()), store_.deviceIPv4.value(),
-                  static_cast<quint16>(store_.devicePort.value())}); });
-    connect(store_.btnDAQDisconnect_, &QPushButton::clicked, this, [this]
-            { runManager_.daq().handle().disconnectFromDevice(); });
-}
-
-// ============================================================
-// connectDAQParamsCommands — DAQ 采集参数下发
-// ============================================================
-void AppWindow::connectDAQParamsCommands()
-{
-    connect(store_.btnDAQSendParams_, &QPushButton::clicked, this, [this]
-            { return runManager_.daq().handle().send(PcapDevice::buildParamsGain(static_cast<quint16>(store_.gain.value()))) &&
-                     runManager_.daq().handle().send(PcapDevice::buildParamsMaxValue(static_cast<quint16>(store_.maxValue.value()))) &&
-                     runManager_.daq().handle().send(PcapDevice::buildParamsDuration(static_cast<quint16>(store_.acqDuration.value()))); });
-}
-
-// ============================================================
-// connectDAQTestCommands — DAQ 采集测试 开始/停止
-// ============================================================
-void AppWindow::connectDAQTestCommands()
-{
-    // TODO: 测试功能后续由 RUNManager 实现
-    Q_UNUSED(store_.btnDAQTestStart_);
-    Q_UNUSED(store_.btnDAQTestStop_);
+    connect(btnConnect, &QPushButton::clicked, this, [this, &rm]
+            { rm.daq().handle().connectToDevice(DAQParams{
+                  networkInterface.value(), hostIPv4.value(),
+                  static_cast<quint16>(hostPort.value()), deviceIPv4.value(),
+                  static_cast<quint16>(devicePort.value())}); });
+    connect(btnDisconnect, &QPushButton::clicked, this, [&rm]
+            { rm.daq().handle().disconnectFromDevice(); });
+    connect(btnSendParams, &QPushButton::clicked, this, [this, &rm]
+            { return rm.daq().handle().send(PcapDevice::buildParamsGain(static_cast<quint16>(gain.value()))) &&
+                     rm.daq().handle().send(PcapDevice::buildParamsMaxValue(static_cast<quint16>(maxValue.value()))) &&
+                     rm.daq().handle().send(PcapDevice::buildParamsDuration(static_cast<quint16>(acqDuration.value()))); });
+    // 采集测试：TODO（后续由 RUNManager 实现）
+    Q_UNUSED(btnTestStart);
+    Q_UNUSED(btnTestStop);
 }
 
 // ============================================================
@@ -209,13 +192,13 @@ QWidget *AppWindow::buildPTZSerialTab() const
 {
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    form->addRow(store_.serialPort.label(), store_.serialPort.combo());
-    form->addRow(store_.baudRate.label(), store_.baudRate.combo());
-    form->addRow(store_.dataBits.label(), store_.dataBits.combo());
-    form->addRow(store_.stopBits.label(), store_.stopBits.combo());
-    form->addRow(store_.parity.label(), store_.parity.combo());
-    form->addRow(store_.btnPTZConnect_);
-    form->addRow(store_.btnPTZDisconnect_);
+    form->addRow(store_.ptz.serialPort.label(), store_.ptz.serialPort.combo());
+    form->addRow(store_.ptz.baudRate.label(), store_.ptz.baudRate.combo());
+    form->addRow(store_.ptz.dataBits.label(), store_.ptz.dataBits.combo());
+    form->addRow(store_.ptz.stopBits.label(), store_.ptz.stopBits.combo());
+    form->addRow(store_.ptz.parity.label(), store_.ptz.parity.combo());
+    form->addRow(store_.ptz.btnConnect);
+    form->addRow(store_.ptz.btnDisconnect);
     return item;
 }
 
@@ -226,19 +209,19 @@ QWidget *AppWindow::buildPTZParamsTab() const
 {
     auto *item = new QWidget;
     auto *form = new QFormLayout();
-    form->addRow(store_.preset.label(), store_.preset.edit());
+    form->addRow(store_.ptz.preset.label(), store_.ptz.preset.edit());
     auto *vbox1 = new QVBoxLayout();
-    vbox1->addWidget(store_.btnPTZSetPreset_);
+    vbox1->addWidget(store_.ptz.btnSetPreset);
     vbox1->addSpacing(20);
-    vbox1->addWidget(store_.btnPTZSelfCheckOn_);
-    vbox1->addWidget(store_.btnPTZAngleRealtime_);
-    vbox1->addWidget(store_.btnPTZQueryH_);
+    vbox1->addWidget(store_.ptz.btnSelfCheckOn);
+    vbox1->addWidget(store_.ptz.btnAngleRealtime);
+    vbox1->addWidget(store_.ptz.btnQueryH);
     auto *vbox2 = new QVBoxLayout();
-    vbox2->addWidget(store_.btnPTZRecallPreset_);
+    vbox2->addWidget(store_.ptz.btnRecallPreset);
     vbox2->addSpacing(20);
-    vbox2->addWidget(store_.btnPTZSelfCheckOff_);
-    vbox2->addWidget(store_.btnPTZAngleQuery_);
-    vbox2->addWidget(store_.btnPTZQueryV_);
+    vbox2->addWidget(store_.ptz.btnSelfCheckOff);
+    vbox2->addWidget(store_.ptz.btnAngleQuery);
+    vbox2->addWidget(store_.ptz.btnQueryV);
     auto *hbox = new QHBoxLayout();
     hbox->addLayout(vbox1);
     hbox->addLayout(vbox2);
@@ -263,30 +246,30 @@ QWidget *AppWindow::buildPTZTestTab() const
     auto *gridLayout = new QGridLayout(gridWidget);
     gridLayout->setSpacing(4);
     gridLayout->setContentsMargins(0, 0, 0, 0);
-    gridLayout->addWidget(store_.btnPTZLeftUp_, 0, 0);
-    gridLayout->addWidget(store_.btnPTZUp_, 0, 1);
-    gridLayout->addWidget(store_.btnPTZRightUp_, 0, 2);
-    gridLayout->addWidget(store_.btnPTZLeft_, 1, 0);
-    gridLayout->addWidget(store_.btnPTZStop_, 1, 1);
-    gridLayout->addWidget(store_.btnPTZRight_, 1, 2);
-    gridLayout->addWidget(store_.btnPTZLeftDown_, 2, 0);
-    gridLayout->addWidget(store_.btnPTZDown_, 2, 1);
-    gridLayout->addWidget(store_.btnPTZRightDown_, 2, 2);
+    gridLayout->addWidget(store_.ptz.btnLeftUp, 0, 0);
+    gridLayout->addWidget(store_.ptz.btnUp, 0, 1);
+    gridLayout->addWidget(store_.ptz.btnRightUp, 0, 2);
+    gridLayout->addWidget(store_.ptz.btnLeft, 1, 0);
+    gridLayout->addWidget(store_.ptz.btnStop, 1, 1);
+    gridLayout->addWidget(store_.ptz.btnRight, 1, 2);
+    gridLayout->addWidget(store_.ptz.btnLeftDown, 2, 0);
+    gridLayout->addWidget(store_.ptz.btnDown, 2, 1);
+    gridLayout->addWidget(store_.ptz.btnRightDown, 2, 2);
     vLayout->addWidget(gridWidget, 0, Qt::AlignCenter);
 
     // ── 速度滑块 + 角度输入 ──────────────────────────────────────
     auto *form = new QFormLayout;
-    form->addRow(store_.ptzHSpeed.label(), store_.ptzHSpeed.slider());
-    form->addRow(store_.ptzVSpeed.label(), store_.ptzVSpeed.slider());
-    form->addRow(store_.ptzHAngle.label(), store_.ptzHAngle.edit());
-    form->addRow(store_.ptzVAngle.label(), store_.ptzVAngle.edit());
+    form->addRow(store_.ptz.hSpeed.label(), store_.ptz.hSpeed.slider());
+    form->addRow(store_.ptz.vSpeed.label(), store_.ptz.vSpeed.slider());
+    form->addRow(store_.ptz.hAngle.label(), store_.ptz.hAngle.edit());
+    form->addRow(store_.ptz.vAngle.label(), store_.ptz.vAngle.edit());
     vLayout->addLayout(form);
 
     // ── 测试控制 ──────────────────────────────────────────────────
-    store_.btnPTZTestStop_->setEnabled(false);
+    store_.ptz.btnTestStop->setEnabled(false);
     auto *btnRow = new QHBoxLayout;
-    btnRow->addWidget(store_.btnPTZTestStart_);
-    btnRow->addWidget(store_.btnPTZTestStop_);
+    btnRow->addWidget(store_.ptz.btnTestStart);
+    btnRow->addWidget(store_.ptz.btnTestStop);
     vLayout->addLayout(btnRow);
     vLayout->addStretch();
 
@@ -294,47 +277,34 @@ QWidget *AppWindow::buildPTZTestTab() const
 }
 
 // ============================================================
-// connectPTZSerialCommands — 串口连接/断开
+// PTZModule::wire — PTZ 自连接（串口连/断 · 电机参数指令 · 云台测试TODO）
+//   两段式：runManager_ 就绪后由 AppWindow 调；接收方=本模块 → ~QObject 自动断连。
 // ============================================================
-void AppWindow::connectPTZSerialCommands()
+void PTZModule::wire(RUNManager &rm)
 {
-    connect(store_.btnPTZConnect_, &QPushButton::clicked, this, [this]
-            { runManager_.ptz().handle().connectToDevice(PTZParams{
-                  store_.serialPort.value(), store_.baudRate.value(), store_.dataBits.value(),
-                  store_.stopBits.value(), store_.parity.value()}); });
-    connect(store_.btnPTZDisconnect_, &QPushButton::clicked, this, [this]
-            { runManager_.ptz().handle().disconnectFromDevice(); });
-}
-
-// ============================================================
-// connectPTZParamCommands — 电机参数指令
-// ============================================================
-void AppWindow::connectPTZParamCommands()
-{
-    connect(store_.btnPTZSetPreset_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), true)); });
-    connect(store_.btnPTZRecallPreset_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(store_.preset.value()), false)); });
-    connect(store_.btnPTZSelfCheckOn_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, true)); });
-    connect(store_.btnPTZSelfCheckOff_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, false)); });
-    connect(store_.btnPTZAngleRealtime_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, true)); });
-    connect(store_.btnPTZAngleQuery_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, false)); });
-    connect(store_.btnPTZQueryH_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildQueryLongitude()); });
-    connect(store_.btnPTZQueryV_, &QPushButton::clicked, this, [this]
-            { return runManager_.ptz().handle().send(SerialDevice::buildQueryLatitude()); });
-}
-
-// ============================================================
-// connectPTZTestCommands — 方向测试 + 角度测试 + 停止
-// ============================================================
-void AppWindow::connectPTZTestCommands()
-{
-    // TODO: 测试功能后续由 RUNManager 实现
+    connect(btnConnect, &QPushButton::clicked, this, [this, &rm]
+            { rm.ptz().handle().connectToDevice(PTZParams{
+                  serialPort.value(), baudRate.value(), dataBits.value(),
+                  stopBits.value(), parity.value()}); });
+    connect(btnDisconnect, &QPushButton::clicked, this, [&rm]
+            { rm.ptz().handle().disconnectFromDevice(); });
+    connect(btnSetPreset, &QPushButton::clicked, this, [this, &rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(preset.value()), true)); });
+    connect(btnRecallPreset, &QPushButton::clicked, this, [this, &rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(preset.value()), false)); });
+    connect(btnSelfCheckOn, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(0xd3, true)); });
+    connect(btnSelfCheckOff, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(0xd3, false)); });
+    connect(btnAngleRealtime, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(0xc8, true)); });
+    connect(btnAngleQuery, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildPresetting(0xc8, false)); });
+    connect(btnQueryH, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildQueryLongitude()); });
+    connect(btnQueryV, &QPushButton::clicked, this, [&rm]
+            { return rm.ptz().handle().send(SerialDevice::buildQueryLatitude()); });
+    // 云台测试（方向 / 角度 / 停止）：TODO（后续由 RUNManager 实现）
 }
 
 // ============================================================
@@ -361,17 +331,17 @@ static void addCalibSection(QFormLayout *form, const DoubleParamForLineEdit &zer
 // ============================================================
 QWidget *AppWindow::buildRUNFixedAxisTab() const
 {
-    store_.btnRUNFixedStop_->setEnabled(false);
+    store_.run.btnFixedStop->setEnabled(false);
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.fixedZeroAzimuth, store_.fixedZeroElevation, store_.fixedZeroRoll,
-                    store_.btnFixedPasteCalib_);
-    form->addRow(store_.fixedHAngle.label(), store_.fixedHAngle.edit());
-    form->addRow(store_.fixedVAngle.label(), store_.fixedVAngle.edit());
-    form->addRow(store_.fixedDuration.label(), store_.fixedDuration.edit());
-    form->addRow(store_.btnRUNFixedStart_);
-    form->addRow(store_.btnRUNFixedStop_);
+    addCalibSection(form, store_.run.fixedZeroAzimuth, store_.run.fixedZeroElevation, store_.run.fixedZeroRoll,
+                    store_.run.btnFixedPaste);
+    form->addRow(store_.run.fixedHAngle.label(), store_.run.fixedHAngle.edit());
+    form->addRow(store_.run.fixedVAngle.label(), store_.run.fixedVAngle.edit());
+    form->addRow(store_.run.fixedDuration.label(), store_.run.fixedDuration.edit());
+    form->addRow(store_.run.btnFixedStart);
+    form->addRow(store_.run.btnFixedStop);
     return item;
 }
 
@@ -380,21 +350,21 @@ QWidget *AppWindow::buildRUNFixedAxisTab() const
 // ============================================================
 QWidget *AppWindow::buildRUNFourAxisTab() const
 {
-    store_.btnRUNFourStop_->setEnabled(false);
+    store_.run.btnFourStop->setEnabled(false);
 
     auto *item = new QWidget;
     auto *form = new QFormLayout(item);
-    addCalibSection(form, store_.fourAxisZeroAzimuth, store_.fourAxisZeroElevation, store_.fourAxisZeroRoll,
-                    store_.btnFourPasteCalib_);
-    form->addRow(store_.fourAxisEquidistant.checkBox());
-    form->addRow(store_.fourAxisH1.label(), store_.fourAxisH1.edit());
-    form->addRow(store_.fourAxisH2.label(), store_.fourAxisH2.edit());
-    form->addRow(store_.fourAxisH3.label(), store_.fourAxisH3.edit());
-    form->addRow(store_.fourAxisH4.label(), store_.fourAxisH4.edit());
-    form->addRow(store_.fourAxisVAngle.label(), store_.fourAxisVAngle.edit());
-    form->addRow(store_.fourAxisDuration.label(), store_.fourAxisDuration.edit());
-    form->addRow(store_.btnRUNFourStart_);
-    form->addRow(store_.btnRUNFourStop_);
+    addCalibSection(form, store_.run.fourAxisZeroAzimuth, store_.run.fourAxisZeroElevation, store_.run.fourAxisZeroRoll,
+                    store_.run.btnFourPaste);
+    form->addRow(store_.run.fourAxisEquidistant.checkBox());
+    form->addRow(store_.run.fourAxisH1.label(), store_.run.fourAxisH1.edit());
+    form->addRow(store_.run.fourAxisH2.label(), store_.run.fourAxisH2.edit());
+    form->addRow(store_.run.fourAxisH3.label(), store_.run.fourAxisH3.edit());
+    form->addRow(store_.run.fourAxisH4.label(), store_.run.fourAxisH4.edit());
+    form->addRow(store_.run.fourAxisVAngle.label(), store_.run.fourAxisVAngle.edit());
+    form->addRow(store_.run.fourAxisDuration.label(), store_.run.fourAxisDuration.edit());
+    form->addRow(store_.run.btnFourStart);
+    form->addRow(store_.run.btnFourStop);
     return item;
 }
 
@@ -422,18 +392,18 @@ QWidget *AppWindow::buildRUNSiteCalibTab() const
     };
 
     form->addRow(bold(new QLabel(QStringLiteral("测量点（俯仰角置 0° 测；方位角 | 高度角）"))));
-    addDualRow(store_.calibPoint1);
-    addDualRow(store_.calibPoint2);
-    addDualRow(store_.calibPoint3);
-    addDualRow(store_.calibPoint4);
+    addDualRow(store_.run.calibPoint1);
+    addDualRow(store_.run.calibPoint2);
+    addDualRow(store_.run.calibPoint3);
+    addDualRow(store_.run.calibPoint4);
 
-    form->addRow(store_.btnSiteCalibCompute_);
+    form->addRow(store_.run.btnCalibCompute);
 
     form->addRow(bold(new QLabel(QStringLiteral("计算结果（只读，供采集页导入）"))));
-    form->addRow(store_.calibOutZeroAzimuth.label(), store_.calibOutZeroAzimuth.edit());
-    form->addRow(store_.calibOutZeroElevation.label(), store_.calibOutZeroElevation.edit());
-    form->addRow(store_.calibOutZeroRoll.label(), store_.calibOutZeroRoll.edit());
-    form->addRow(store_.calibOutResidual.label(), store_.calibOutResidual.edit());
+    form->addRow(store_.run.calibOutZeroAzimuth.label(), store_.run.calibOutZeroAzimuth.edit());
+    form->addRow(store_.run.calibOutZeroElevation.label(), store_.run.calibOutZeroElevation.edit());
+    form->addRow(store_.run.calibOutZeroRoll.label(), store_.run.calibOutZeroRoll.edit());
+    form->addRow(store_.run.calibOutResidual.label(), store_.run.calibOutResidual.edit());
     return item;
 }
 
@@ -449,20 +419,20 @@ QWidget *AppWindow::buildPLT3DHOMTab() const
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int r = 0;
-    grid->addWidget(store_.plt3DHOMRow.label(), r, 0);
-    grid->addWidget(store_.plt3DHOMRow.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DHOMRow.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DHOMRow.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DHOMRow.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DHOMRow.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DHOMCol.label(), r, 0);
-    grid->addWidget(store_.plt3DHOMCol.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DHOMCol.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DHOMCol.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DHOMCol.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DHOMCol.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DHOMVal.label(), r, 0);
-    grid->addWidget(store_.plt3DHOMVal.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DHOMVal.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DHOMVal.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DHOMVal.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DHOMVal.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DHOMColorMap.label(), r, 0);
-    grid->addWidget(store_.plt3DHOMColorMap.combo(), r, 1, 1, 2);
+    grid->addWidget(store_.plt.plt3DHOMColorMap.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DHOMColorMap.combo(), r, 1, 1, 2);
     vLayout->addLayout(grid);
     vLayout->addStretch();
     return item;
@@ -480,20 +450,20 @@ QWidget *AppWindow::buildPLT3DCDLTab() const
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int r = 0;
-    grid->addWidget(store_.plt3DCDLRow.label(), r, 0);
-    grid->addWidget(store_.plt3DCDLRow.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DCDLRow.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DCDLRow.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DCDLRow.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DCDLRow.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DCDLCol.label(), r, 0);
-    grid->addWidget(store_.plt3DCDLCol.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DCDLCol.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DCDLCol.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DCDLCol.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DCDLCol.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DCDLVal.label(), r, 0);
-    grid->addWidget(store_.plt3DCDLVal.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt3DCDLVal.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt3DCDLVal.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DCDLVal.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt3DCDLVal.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt3DCDLColorMap.label(), r, 0);
-    grid->addWidget(store_.plt3DCDLColorMap.combo(), r, 1, 1, 2);
+    grid->addWidget(store_.plt.plt3DCDLColorMap.label(), r, 0);
+    grid->addWidget(store_.plt.plt3DCDLColorMap.combo(), r, 1, 1, 2);
     vLayout->addLayout(grid);
     vLayout->addStretch();
     return item;
@@ -511,17 +481,17 @@ QWidget *AppWindow::buildPLT2DHOMTab() const
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int r = 0;
-    grid->addWidget(store_.plt2DHOMDist.label(), r, 0);
-    grid->addWidget(store_.plt2DHOMDist.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DHOMDist.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DHOMDist.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DHOMDist.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DHOMDist.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt2DHOMWS.label(), r, 0);
-    grid->addWidget(store_.plt2DHOMWS.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DHOMWS.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DHOMWS.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DHOMWS.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DHOMWS.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt2DHOMCNR.label(), r, 0);
-    grid->addWidget(store_.plt2DHOMCNR.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DHOMCNR.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DHOMCNR.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DHOMCNR.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DHOMCNR.upperEdit(), r, 2);
     vLayout->addLayout(grid);
     vLayout->addStretch();
     return item;
@@ -539,83 +509,77 @@ QWidget *AppWindow::buildPLT2DCDLTab() const
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int r = 0;
-    grid->addWidget(store_.plt2DCDLDist.label(), r, 0);
-    grid->addWidget(store_.plt2DCDLDist.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DCDLDist.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DCDLDist.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DCDLDist.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DCDLDist.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt2DCDLWS.label(), r, 0);
-    grid->addWidget(store_.plt2DCDLWS.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DCDLWS.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DCDLWS.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DCDLWS.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DCDLWS.upperEdit(), r, 2);
     ++r;
-    grid->addWidget(store_.plt2DCDLCNR.label(), r, 0);
-    grid->addWidget(store_.plt2DCDLCNR.lowerEdit(), r, 1);
-    grid->addWidget(store_.plt2DCDLCNR.upperEdit(), r, 2);
+    grid->addWidget(store_.plt.plt2DCDLCNR.label(), r, 0);
+    grid->addWidget(store_.plt.plt2DCDLCNR.lowerEdit(), r, 1);
+    grid->addWidget(store_.plt.plt2DCDLCNR.upperEdit(), r, 2);
     vLayout->addLayout(grid);
     vLayout->addStretch();
     return item;
 }
 
 // ============================================================
-// connectRUNFixedAxis — 定轴采集
+// RUNModule::wire — RUN 自连接（定轴/四轴 开始·停止·导入标定 · 计算标定）
+//   两段式：runManager_ 就绪后由 AppWindow 调；接收方=本模块 → ~QObject 自动断连。
+//   stop 直接 PMF 到 runManager_.stopAcq（接收方=runManager_）。
 // ============================================================
-void AppWindow::connectRUNFixedAxis()
+void RUNModule::wire(RUNManager &rm)
 {
-    connect(store_.btnRUNFixedStart_, &QPushButton::clicked, this, [this]
-            { runManager_.startFixedAxis(store_.fixedHAngle.value(), store_.fixedVAngle.value(),
-                                         store_.fixedDuration.value()); });
-    connect(store_.btnRUNFixedStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopFixedAxis);
-    connect(store_.btnFixedPasteCalib_, &QPushButton::clicked, this, [this]
+    // 定轴 = 单个世界目标：站点标定三元组 + {方位角} + 高度角 → RunPlan（1 个云台指令）。
+    connect(btnFixedStart, &QPushButton::clicked, this, [this, &rm]
+            { rm.startAcq(RunPlan(fixedZeroAzimuth.value(), fixedZeroElevation.value(), fixedZeroRoll.value(),
+                                  {fixedHAngle.value()}, fixedVAngle.value()),
+                          fixedDuration.value(), QStringLiteral("FixedAxis")); });
+    connect(btnFixedStop, &QPushButton::clicked, &rm, &RUNManager::stopAcq);
+    connect(btnFixedPaste, &QPushButton::clicked, this, [this]
             {
-        store_.fixedZeroAzimuth.setValue(store_.calibOutZeroAzimuth.value());
-        store_.fixedZeroElevation.setValue(store_.calibOutZeroElevation.value());
-        store_.fixedZeroRoll.setValue(store_.calibOutZeroRoll.value());
-        store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
-}
+        fixedZeroAzimuth.setValue(calibOutZeroAzimuth.value());
+        fixedZeroElevation.setValue(calibOutZeroElevation.value());
+        fixedZeroRoll.setValue(calibOutZeroRoll.value());
+        status_.showMessage("已从工具页导入站点标定参数"); });
 
-// ============================================================
-// connectRUNFourAxis — 四轴采集（4 个水平角直接传，等距与否只是 UI 联动）
-// ============================================================
-void AppWindow::connectRUNFourAxis()
-{
-    connect(store_.btnRUNFourStart_, &QPushButton::clicked, this, [this]
-            { runManager_.startFourAxis(store_.fourAxisH1.value(), store_.fourAxisH2.value(),
-                                        store_.fourAxisH3.value(), store_.fourAxisH4.value(),
-                                        store_.fourAxisVAngle.value(), store_.fourAxisDuration.value()); });
-    connect(store_.btnRUNFourStop_, &QPushButton::clicked, &runManager_, &RUNManager::stopFourAxis);
-    connect(store_.btnFourPasteCalib_, &QPushButton::clicked, this, [this]
+    // 四轴 = 4 个世界方位角共用一个高度角：站点标定三元组 + {方位角×4} + 高度角 → RunPlan。
+    connect(btnFourStart, &QPushButton::clicked, this, [this, &rm]
+            { rm.startAcq(RunPlan(fourAxisZeroAzimuth.value(), fourAxisZeroElevation.value(), fourAxisZeroRoll.value(),
+                                  {fourAxisH1.value(), fourAxisH2.value(), fourAxisH3.value(), fourAxisH4.value()},
+                                  fourAxisVAngle.value()),
+                          fourAxisDuration.value(), QStringLiteral("FourAxis")); });
+    connect(btnFourStop, &QPushButton::clicked, &rm, &RUNManager::stopAcq);
+    connect(btnFourPaste, &QPushButton::clicked, this, [this]
             {
-        store_.fourAxisZeroAzimuth.setValue(store_.calibOutZeroAzimuth.value());
-        store_.fourAxisZeroElevation.setValue(store_.calibOutZeroElevation.value());
-        store_.fourAxisZeroRoll.setValue(store_.calibOutZeroRoll.value());
-        store_.statusBar.showMessage("已从工具页导入站点标定参数"); });
-}
+        fourAxisZeroAzimuth.setValue(calibOutZeroAzimuth.value());
+        fourAxisZeroElevation.setValue(calibOutZeroElevation.value());
+        fourAxisZeroRoll.setValue(calibOutZeroRoll.value());
+        status_.showMessage("已从工具页导入站点标定参数"); });
 
-// ============================================================
-// connectRUNSiteCalib — 站点标定：收四点 → EstimateSiteCalib → 展示
-// ============================================================
-void AppWindow::connectRUNSiteCalib()
-{
-    connect(store_.btnSiteCalibCompute_, &QPushButton::clicked, this, [this]
+    // 站点标定：收四点 → EstimateSiteCalib → 写只读输出（采集页"导入"的数据源）。
+    connect(btnCalibCompute, &QPushButton::clicked, this, [this]
             {
         // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
         const QList<LidarToolkit::SiteCalibSample> samples = {
-            {0.0,   store_.calibPoint1.first(), store_.calibPoint1.second()},
-            {90.0,  store_.calibPoint2.first(), store_.calibPoint2.second()},
-            {180.0, store_.calibPoint3.first(), store_.calibPoint3.second()},
-            {270.0, store_.calibPoint4.first(), store_.calibPoint4.second()},
+            {0.0,   calibPoint1.first(), calibPoint1.second()},
+            {90.0,  calibPoint2.first(), calibPoint2.second()},
+            {180.0, calibPoint3.first(), calibPoint3.second()},
+            {270.0, calibPoint4.first(), calibPoint4.second()},
         };
         const auto r = LidarToolkit::EstimateSiteCalib(samples);
         if (!r.ok)
         {
-            store_.statusBar.showMessage("站点标定失败：四点近似共线或数据非法");
+            status_.showMessage("站点标定失败：四点近似共线或数据非法");
             return;
         }
-        // 结果写进只读参数对象——它们就是各采集页"导入"的数据源（无需另存结构体）
-        store_.calibOutZeroAzimuth.setValue(r.zeroAzimuth);
-        store_.calibOutZeroElevation.setValue(r.zeroElevation);
-        store_.calibOutZeroRoll.setValue(r.zeroRoll);
-        store_.calibOutResidual.setValue(r.residualDeg);
-        store_.statusBar.showMessage(
+        calibOutZeroAzimuth.setValue(r.zeroAzimuth);
+        calibOutZeroElevation.setValue(r.zeroElevation);
+        calibOutZeroRoll.setValue(r.zeroRoll);
+        calibOutResidual.setValue(r.residualDeg);
+        status_.showMessage(
             r.residualDeg > 1.0
                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)
                 : "站点标定完成"); });

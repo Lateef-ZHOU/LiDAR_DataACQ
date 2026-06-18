@@ -28,15 +28,10 @@ public:
         slider_->setSingleStep(step);
         slider_->setValue(defaultValue);
 
-        connection_ = connect(slider_, &QSlider::valueChanged, slider_, [this](const int v) {
-            emit valueChanged(v);
-            if (label_ && messageCallback_) { messageCallback_(label_->text() + "：" + QString::number(v)); }
-        });
+        connect(slider_, &QSlider::valueChanged, this, &IntParamForSlider::onSliderChanged);
     }
 
-    ~IntParamForSlider() override {
-        disconnect(connection_);
-    }
+    ~IntParamForSlider() override = default;
 
     IntParamForSlider(const IntParamForSlider &) = delete;
     IntParamForSlider &operator=(const IntParamForSlider &) = delete;
@@ -59,8 +54,13 @@ signals:
     void valueChanged(const int &value);
 
 private:
+    // valueChanged 槽体（PMF 接入，接收方=本对象 → ~QObject 自动断连，零捕获、无手动 disconnect）
+    void onSliderChanged(const int v) {
+        emit valueChanged(v);
+        if (label_ && messageCallback_) { messageCallback_(label_->text() + "：" + QString::number(v)); }
+    }
+
     QPointer<QLabel> label_;
     QPointer<QSlider> slider_;
-    QMetaObject::Connection connection_;
     std::function<void(const QString &)> messageCallback_;
 };

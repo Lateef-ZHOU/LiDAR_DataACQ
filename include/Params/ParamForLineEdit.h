@@ -25,6 +25,11 @@
 // UI 层通过 label() / edit() 取指针后放入布局（Qt 自动 reparent）。
 // 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
 // LenientValidator 已抽出到 Params/LenientValidator.h（与 DualParamForLineEdit 共用）。
+//
+// editingFinished 连接采用 PMF：接收方=派生参数对象自身（QObject），
+// 由 ~QObject 自动断连。零捕获、无手动 disconnect、无逐站点寿命分析——
+// 安全是连接形式的属性，不是纪律。槽体 commitEdit() 在基类，派生类用一行
+// 转发槽 onEditCommit() 接上（详见基类 commitEdit 注释）。
 // ============================================================
 
 template<typename T> class ParamForLineEdit {
@@ -43,23 +48,12 @@ public:
         edit_->setValidator(validator);
         edit_->setPlaceholderText(placeholder);
         edit_->setText(initialText);
-
-        connection_ = QObject::connect(edit_, &QLineEdit::editingFinished, edit_, [this] {
-            const QString input = edit_->text();
-            if (input == toString()) { return; }
-            bool ok;
-            const T result = fromString(input, ok);
-            ok = ok && setValue(result);
-            if (!ok) { refreshEdit(); }
-            if (callback_) { callback_(ok, value_); }
-            if (label_ && messageCallback_) {
-                messageCallback_(
-                    ok ? label_->text() + "：" + toString() : label_->text() + " 无效设置");
-            }
-        });
+        // 忽略 QLineEdit 自带的 ~17 字符首选宽度（否则面板按它求和、开局偏宽）：
+        // 横向 Ignored → 不抬高布局首选宽，仍能撑满 / 压缩，宽度全交父布局分配。
+        edit_->setSizePolicy(QSizePolicy::Ignored, edit_->sizePolicy().verticalPolicy());
     }
 
-    virtual ~ParamForLineEdit() { QObject::disconnect(connection_); }
+    virtual ~ParamForLineEdit() = default;
 
     [[nodiscard]] T value() const { return value_; }
     [[nodiscard]] QString toString() const { return toString(value_); }
@@ -71,6 +65,26 @@ public:
         value_ = v;
         refreshEdit();
         return true;
+    }
+
+protected:
+    // editingFinished 的槽体。派生类（QObject）用一行转发槽以 PMF 接上：
+    //   void onEditCommit() { commitEdit(); }
+    //   connect(edit(), &QLineEdit::editingFinished, this, &Derived::onEditCommit);
+    // 接收方=派生参数对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect、无悬空可分析。
+    // 槽必须声明在派生类：Qt 的 PMF connect 把槽的类当 QObject*，而本模板基类非 QObject。
+    void commitEdit() {
+        const QString input = edit_->text();
+        if (input == toString()) { return; }
+        bool ok;
+        const T result = fromString(input, ok);
+        ok = ok && setValue(result);
+        if (!ok) { refreshEdit(); }
+        if (callback_) { callback_(ok, value_); }
+        if (label_ && messageCallback_) {
+            messageCallback_(
+                ok ? label_->text() + "：" + toString() : label_->text() + " 无效设置");
+        }
     }
 
 private:
@@ -89,7 +103,6 @@ private:
     T value_;
     QPointer<QLabel> label_;
     QPointer<QLineEdit> edit_;
-    QMetaObject::Connection connection_;
     std::function<void(bool, const T &)> callback_;
     std::function<void(const QString &)> messageCallback_;
 };
@@ -119,7 +132,9 @@ class IntParamForLineEdit final : public QObject, public ParamForLineEdit<int> {
                                                                       if (ok) emit valueEdited(v);
                                                                   }, std::move(messageCallback)),
                                                               min_(min),
-                                                              max_(max) {}
+                                                              max_(max) {
+        QObject::connect(edit(), &QLineEdit::editingFinished, this, &IntParamForLineEdit::onEditCommit);
+    }
 
     [[nodiscard]] int rangeMin() const { return min_; }
     [[nodiscard]] int rangeMax() const { return max_; }
@@ -128,6 +143,8 @@ signals:
     void valueEdited(const int &value);
 
 private:
+    void onEditCommit() { commitEdit(); }
+
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const int &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const int &t) const override { return validate(t, min_, max_); }
@@ -160,7 +177,9 @@ class Int64ParamForLineEdit final : public QObject, public ParamForLineEdit<qint
                                                                         if (ok) emit valueEdited(v);
                                                                     }, std::move(messageCallback)),
                                                                 min_(min),
-                                                                max_(max) {}
+                                                                max_(max) {
+        QObject::connect(edit(), &QLineEdit::editingFinished, this, &Int64ParamForLineEdit::onEditCommit);
+    }
 
     [[nodiscard]] qint64 rangeMin() const { return min_; }
     [[nodiscard]] qint64 rangeMax() const { return max_; }
@@ -169,6 +188,8 @@ signals:
     void valueEdited(const qint64 &value);
 
 private:
+    void onEditCommit() { commitEdit(); }
+
     qint64 fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const qint64 &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const qint64 &t) const override { return validate(t, min_, max_); }
@@ -202,7 +223,9 @@ class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<dou
                                                                          if (ok) emit valueEdited(v);
                                                                      }, std::move(messageCallback)),
                                                                  min_(min),
-                                                                 max_(max) {}
+                                                                 max_(max) {
+        QObject::connect(edit(), &QLineEdit::editingFinished, this, &DoubleParamForLineEdit::onEditCommit);
+    }
 
     [[nodiscard]] double rangeMin() const { return min_; }
     [[nodiscard]] double rangeMax() const { return max_; }
@@ -211,6 +234,8 @@ signals:
     void valueEdited(const double &value);
 
 private:
+    void onEditCommit() { commitEdit(); }
+
     double fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const double &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const double &t) const override { return validate(t, min_, max_); }
@@ -269,7 +294,9 @@ class IPv4ParamForLineEdit final : public QObject, public ParamForLineEdit<quint
                                                                    format(parse(defaultAddr)), hint(),
                                                                    [this](const bool &ok, const quint32 &v) {
                                                                        if (ok) emit valueEdited(v);
-                                                                   }, std::move(messageCallback)) {}
+                                                                   }, std::move(messageCallback)) {
+        QObject::connect(edit(), &QLineEdit::editingFinished, this, &IPv4ParamForLineEdit::onEditCommit);
+    }
 
     [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
 
@@ -277,6 +304,8 @@ signals:
     void valueEdited(const quint32 &value);
 
 private:
+    void onEditCommit() { commitEdit(); }
+
     quint32 fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
     [[nodiscard]] QString toString(const quint32 &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const quint32 &t) const override { return validate(t); }
@@ -344,12 +373,16 @@ class MACParamForLineEdit final : public QObject, public ParamForLineEdit<QByteA
                                                                   format(parse(defaultMAC)), hint(),
                                                                   [this](const bool &ok, const QByteArray &v) {
                                                                       if (ok) emit valueEdited(v);
-                                                                  }, std::move(messageCallback)) {}
+                                                                  }, std::move(messageCallback)) {
+        QObject::connect(edit(), &QLineEdit::editingFinished, this, &MACParamForLineEdit::onEditCommit);
+    }
 
 signals:
     void valueEdited(const QByteArray &value);
 
 private:
+    void onEditCommit() { commitEdit(); }
+
     QByteArray fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
     [[nodiscard]] QString toString(const QByteArray &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const QByteArray &t) const override { return validate(t); }

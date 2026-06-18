@@ -50,37 +50,13 @@ public:
         secondEdit_->setValidator(secondValidator);
         secondEdit_->setPlaceholderText(secondPlaceholder);
         secondEdit_->setText(secondInitial);
-
-        connFirst_ = QObject::connect(firstEdit_, &QLineEdit::editingFinished, firstEdit_, [this] {
-            const QString input = firstEdit_->text();
-            if (input == toString(first_)) { return; }
-            bool ok;
-            const T result = fromString(input, ok);
-            ok = ok && setFirst(result);
-            if (!ok) { refreshFirst(); }
-            if (firstCallback_) { firstCallback_(ok, first_); }
-            if (messageCallback_) {
-                messageCallback_(ok ? firstText_ + "：" + toString(first_) : firstText_ + " 无效设置");
-            }
-        });
-        connSecond_ = QObject::connect(secondEdit_, &QLineEdit::editingFinished, secondEdit_, [this] {
-            const QString input = secondEdit_->text();
-            if (input == toString(second_)) { return; }
-            bool ok;
-            const T result = fromString(input, ok);
-            ok = ok && setSecond(result);
-            if (!ok) { refreshSecond(); }
-            if (secondCallback_) { secondCallback_(ok, second_); }
-            if (messageCallback_) {
-                messageCallback_(ok ? secondText_ + "：" + toString(second_) : secondText_ + " 无效设置");
-            }
-        });
+        // 忽略 QLineEdit 自带的 ~17 字符首选宽度（否则一行两编辑求和、开局偏宽）：
+        // 横向 Ignored → 宽度全交父布局分配，仍能撑满 / 压缩（与 ParamForLineEdit 一致）。
+        firstEdit_->setSizePolicy(QSizePolicy::Ignored, firstEdit_->sizePolicy().verticalPolicy());
+        secondEdit_->setSizePolicy(QSizePolicy::Ignored, secondEdit_->sizePolicy().verticalPolicy());
     }
 
-    virtual ~DualParamForLineEdit() {
-        QObject::disconnect(connFirst_);
-        QObject::disconnect(connSecond_);
-    }
+    virtual ~DualParamForLineEdit() = default;
 
     [[nodiscard]] T first() const { return first_; }
     [[nodiscard]] T second() const { return second_; }
@@ -99,6 +75,38 @@ public:
         second_ = v;
         refreshSecond();
         return true;
+    }
+
+protected:
+    // 两个 editingFinished 槽体。派生类（QObject）各用一行转发槽以 PMF 接上：
+    //   connect(firstEdit(),  &QLineEdit::editingFinished, this, &Derived::onFirstCommit);
+    //   connect(secondEdit(), &QLineEdit::editingFinished, this, &Derived::onSecondCommit);
+    // 接收方=派生对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect。
+    // 槽须声明在派生类：PMF connect 把槽的类当 QObject*，本模板基类非 QObject。
+    void commitFirst() {
+        const QString input = firstEdit_->text();
+        if (input == toString(first_)) { return; }
+        bool ok;
+        const T result = fromString(input, ok);
+        ok = ok && setFirst(result);
+        if (!ok) { refreshFirst(); }
+        if (firstCallback_) { firstCallback_(ok, first_); }
+        if (messageCallback_) {
+            messageCallback_(ok ? firstText_ + "：" + toString(first_) : firstText_ + " 无效设置");
+        }
+    }
+
+    void commitSecond() {
+        const QString input = secondEdit_->text();
+        if (input == toString(second_)) { return; }
+        bool ok;
+        const T result = fromString(input, ok);
+        ok = ok && setSecond(result);
+        if (!ok) { refreshSecond(); }
+        if (secondCallback_) { secondCallback_(ok, second_); }
+        if (messageCallback_) {
+            messageCallback_(ok ? secondText_ + "：" + toString(second_) : secondText_ + " 无效设置");
+        }
     }
 
 private:
@@ -124,7 +132,6 @@ private:
     QString firstText_, secondText_;
     QPointer<QLabel> label_;
     QPointer<QLineEdit> firstEdit_, secondEdit_;
-    QMetaObject::Connection connFirst_, connSecond_;
     std::function<void(bool, const T &)> firstCallback_, secondCallback_;
     std::function<void(const QString &)> messageCallback_;
 };
@@ -169,13 +176,19 @@ class DualIntParamForLineEdit final : public QObject, public DualParamForLineEdi
                                                                       },
                                                                       std::move(messageCallback)),
                                                                   firstMin_(firstMin), firstMax_(firstMax),
-                                                                  secondMin_(secondMin), secondMax_(secondMax) {}
+                                                                  secondMin_(secondMin), secondMax_(secondMax) {
+        QObject::connect(firstEdit(), &QLineEdit::editingFinished, this, &DualIntParamForLineEdit::onFirstCommit);
+        QObject::connect(secondEdit(), &QLineEdit::editingFinished, this, &DualIntParamForLineEdit::onSecondCommit);
+    }
 
 signals:
     void firstEdited(const int &value);
     void secondEdited(const int &value);
 
 private:
+    void onFirstCommit() { commitFirst(); }
+    void onSecondCommit() { commitSecond(); }
+
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const int &t) const override { return format(t); }
     [[nodiscard]] bool isValidFirst(const int &t) const override { return validate(t, firstMin_, firstMax_); }
@@ -225,13 +238,19 @@ class DualDoubleParamForLineEdit final : public QObject, public DualParamForLine
                                                                          },
                                                                          std::move(messageCallback)),
                                                                      firstMin_(firstMin), firstMax_(firstMax),
-                                                                     secondMin_(secondMin), secondMax_(secondMax) {}
+                                                                     secondMin_(secondMin), secondMax_(secondMax) {
+        QObject::connect(firstEdit(), &QLineEdit::editingFinished, this, &DualDoubleParamForLineEdit::onFirstCommit);
+        QObject::connect(secondEdit(), &QLineEdit::editingFinished, this, &DualDoubleParamForLineEdit::onSecondCommit);
+    }
 
 signals:
     void firstEdited(const double &value);
     void secondEdited(const double &value);
 
 private:
+    void onFirstCommit() { commitFirst(); }
+    void onSecondCommit() { commitSecond(); }
+
     double fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const double &t) const override { return format(t); }
     [[nodiscard]] bool isValidFirst(const double &t) const override { return validate(t, firstMin_, firstMax_); }
