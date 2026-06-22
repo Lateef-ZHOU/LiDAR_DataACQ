@@ -10,6 +10,7 @@
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
 // 句柄那套（PTZParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
+// 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class SerialDevice : public Device<SerialHandle, PTZTask>
 {

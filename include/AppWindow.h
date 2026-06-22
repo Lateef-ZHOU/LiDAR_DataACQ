@@ -25,10 +25,17 @@ private:
     [[nodiscard]] QWidget *buildPTZParamsTab() const;
     [[nodiscard]] QWidget *buildPTZTestTab() const;
 
-    // ── RUN Tab 构建（连接逻辑已下沉至 RUNModule::wire）────────
+    // ── RUN Tab 构建 ────────────────────────────────────────
     [[nodiscard]] QWidget *buildRUNFixedAxisTab() const;
     [[nodiscard]] QWidget *buildRUNFourAxisTab() const;
     [[nodiscard]] QWidget *buildRUNSiteCalibTab() const;
+
+    // ── 按钮→设备 跨层接线（仅本最上层做：同时见 store 与 runManager_）──
+    // 后端（设备/RUNManager）对 UI 零认知；这里经 runManager_.daq().handle() /
+    // startAcq 把 store_ 的按钮接到设备操作。RUN 的导入/计算（纯 UI）在 RUNModule ctor。
+    void connectDAQ();
+    void connectPTZ();
+    void connectRUN();
 
     // ── PLT 3D Tab 构建 ─────────────────────────────────────
     [[nodiscard]] QWidget *buildPLT3DHOMTab() const;
@@ -43,8 +50,10 @@ private:
     // ── 采集运行（RUNManager 持 ptz_/daq_ 两台设备，各自带锁层；result
     //              静态回调统一吃下"完成 / 断开 / 失败"三种上抛事件）
     //              内部拥有 FrameProcessor → FrameSaver 整条数据链。
+    // store_ 先构造（含 UI 模块 + 图表）；RUNManager 只收 statusBar + 4 图表（消息/数据
+    // 接收口），对 UI 模块零认知。按钮→设备的接线由 AppWindow（connectDAQ/PTZ/RUN）做。
     RUNManager runManager_{store_.statusBar,
-                           *store_.plt.hom3DChart, *store_.plt.cdl3DChart,
-                           *store_.plt.hom2DChart, *store_.plt.cdl2DChart,
+                           *store_.plt.hom3D.chart, *store_.plt.cdl3D.chart,
+                           *store_.plt.hom2D.chart, *store_.plt.cdl2D.chart,
                            this};
 };

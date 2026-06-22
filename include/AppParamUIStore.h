@@ -14,394 +14,439 @@
 #include "PLTTabWidget/VTK3DBase.h"
 #include "Widgets/AppStatusBar.h"
 
-// 前置声明：各设备模块 wire(RUNManager&) 只需声明，定义在 AppWindow.cpp，
-// 借此把重型 RUNManager.h（设备/协程/FrameProcessor）挡在本头之外。
-class RUNManager;
+// 各模块是纯数据聚合：持 params + 按钮，零后端依赖（不 include 设备/RUNManager，无前置声明）。
+// 仅"纯 UI 内部联动"（无设备依赖）在自己 ctor 里接：四轴等距、标定输出只读、导入/计算标定。
+// 按钮→设备/采集 的跨层 connect 一律在 AppWindow（最上层，同时见 store 与 RUNManager）做。
 
 // ============================================================
 // DAQModule — 数采（DAQ）设备模块
 //
-// 粗粒度按设备分模块；模块内部按 tab 再分组（网络 / 采集参数 / 采集测试，注释分区）。
-// 持 AppStatusBar& 引用，自带 showMsg_（所有 param 的 messageCallback 共用一份）。
+// 纯 struct（不继承 QObject）：connect 用 3 参重载，连接寿命挂在 sender（按钮 / 参数
+// 对象，本就是 QObject）上；按钮 clicked 只从事件循环触发，teardown 期没有事件射向
+// 已亡对象，故不需要模块自身做接收方。模块内部按 tab 再拆 3 个 sub-struct
+// （网络 / 采集参数 / 采集测试）；各 sub-struct ctor 收 showMsg 转发给自己的 param。
 //
-// 两段式 wire：store 先整体构造（模块只含 params + 按钮，零 runManager 依赖），
-// AppWindow 在 runManager_ 就绪后调 wire(runManager_) 完成按钮 connect——"设备自连"。
-// 本身派生 QObject 仅为充当 connect 接收方（~QObject 自动断连，延续 PMF 寿命纪律）；
-// 无自有信号 / 槽，故不带 Q_OBJECT。
+// 两段式 wire：store 先整体构造（零 runManager 依赖），AppWindow 在 runManager_
+// 就绪后调 wire(runManager_) 完成按钮 connect。wire 定义在 AppWindow.cpp。
 // ============================================================
-class DAQModule : public QObject {
-    AppStatusBar &status_; // 被依赖方：声明在最前，活得比本模块所有 param 久
-    const std::function<void(const QString &)> showMsg_ =
-        [&s = status_](const QString &msg) { s.showMessage(msg); };
-
-public:
-    explicit DAQModule(AppStatusBar &status) : status_(status) {}
-
-    void wire(RUNManager &rm); // 连/断设备 · 下发采集参数 · 采集测试（定义于 AppWindow.cpp）
-
-    // ── 网络 ──────────────────────────────────────────────────
-    NetworkInterfaceListForComboBox networkInterface{"网卡", {}, showMsg_};
-    IPv4ParamForLineEdit hostIPv4{"本机 IPv4", showMsg_, AppConfig::DAQNetwork::hostIPv4};
-    IntParamForLineEdit hostPort{
-        "本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin,
-        AppConfig::DAQNetwork::hostPortMax, showMsg_
-    };
-    MACParamForLineEdit deviceMAC{"设备 MAC", showMsg_, AppConfig::DAQNetwork::deviceMAC};
-    IPv4ParamForLineEdit deviceIPv4{"设备 IPv4", showMsg_, AppConfig::DAQNetwork::deviceIPv4};
-    IntParamForLineEdit devicePort{
-        "设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
-        AppConfig::DAQNetwork::devicePortMax, showMsg_
-    };
-    QPointer<QPushButton> btnConnect = new QPushButton("连接设备");
-    QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
-
-    // ── 采集参数 ──────────────────────────────────────────────
-    IntParamForLineEdit gain{
-        "增益", AppConfig::DAQAcqer::gain, AppConfig::DAQAcqer::gainMin, AppConfig::DAQAcqer::gainMax, showMsg_
-    };
-    IntParamForLineEdit maxValue{
-        "最大值", AppConfig::DAQAcqer::maxValue, AppConfig::DAQAcqer::maxValueMin, AppConfig::DAQAcqer::maxValueMax,
-        showMsg_
-    };
-    IntParamForLineEdit acqDuration{
-        "累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax, showMsg_
-    };
-    QPointer<QPushButton> btnSendParams = new QPushButton("发送参数");
-
-    // ── 采集测试 ──────────────────────────────────────────────
-    BoolForCheckBox testSave{"保存数据", false, showMsg_};
-    IntParamForLineEdit testDuration{
-        "累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax, showMsg_
-    };
-    QPointer<QPushButton> btnTestStart = new QPushButton("开始采集");
-    QPointer<QPushButton> btnTestStop = new QPushButton("停止采集");
-};
-
-// ============================================================
-// PTZModule — 云台（PTZ）设备模块（串口 / 电机参数 / 云台测试）
-// 结构同 DAQModule：持 AppStatusBar&，两段式 wire(RUNManager&) 自连接。
-// 九宫格方向键用 makeBtn 造（大字 QToolButton），仅本模块用，故移进来。
-// ============================================================
-class PTZModule : public QObject {
+struct DAQModule {
     AppStatusBar &status_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
-    static QToolButton *makeBtn(const QString &text) {
-        auto *btn = new QToolButton();
-        btn->setContentsMargins(0, 0, 0, 0);
-        btn->setText(text);
-        btn->setAutoRaise(true);
-        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        auto f = btn->font();
-        f.setPointSize(24);
-        f.setBold(true);
-        btn->setFont(f);
-        btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
-        btn->setMinimumSize(56, 56);
-        btn->setIconSize(QSize(0, 0));
-        return btn;
-    }
+    explicit DAQModule(AppStatusBar &status) : status_(status) {}
 
-public:
+    // ── 网络 ──────────────────────────────────────────────────
+    struct Network {
+        explicit Network(const std::function<void(const QString &)> &m)
+            : networkInterface("网卡", {}, m),
+              hostIPv4("本机 IPv4", m, AppConfig::DAQNetwork::hostIPv4),
+              hostPort("本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin,
+                       AppConfig::DAQNetwork::hostPortMax, m),
+              deviceMAC("设备 MAC", m, AppConfig::DAQNetwork::deviceMAC),
+              deviceIPv4("设备 IPv4", m, AppConfig::DAQNetwork::deviceIPv4),
+              devicePort("设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
+                         AppConfig::DAQNetwork::devicePortMax, m) {}
+        NetworkInterfaceListForComboBox networkInterface;
+        IPv4ParamForLineEdit hostIPv4;
+        IntParamForLineEdit hostPort;
+        MACParamForLineEdit deviceMAC;
+        IPv4ParamForLineEdit deviceIPv4;
+        IntParamForLineEdit devicePort;
+        QPointer<QPushButton> btnConnect = new QPushButton("连接设备");
+        QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
+    } network{showMsg_};
+
+    // ── 采集参数 ──────────────────────────────────────────────
+    struct Params {
+        explicit Params(const std::function<void(const QString &)> &m)
+            : gain("增益", AppConfig::DAQAcqer::gain, AppConfig::DAQAcqer::gainMin, AppConfig::DAQAcqer::gainMax, m),
+              maxValue("最大值", AppConfig::DAQAcqer::maxValue, AppConfig::DAQAcqer::maxValueMin,
+                       AppConfig::DAQAcqer::maxValueMax, m),
+              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
+                       AppConfig::DAQAcqer::durationMax, m) {}
+        IntParamForLineEdit gain;
+        IntParamForLineEdit maxValue;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnSend = new QPushButton("发送参数");
+    } params{showMsg_};
+
+    // ── 采集测试 ──────────────────────────────────────────────
+    struct Test {
+        explicit Test(const std::function<void(const QString &)> &m)
+            : save("保存数据", false, m),
+              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
+                       AppConfig::DAQAcqer::durationMax, m) {}
+        BoolForCheckBox save;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnStart = new QPushButton("开始采集");
+        QPointer<QPushButton> btnStop = new QPushButton("停止采集");
+    } test{showMsg_};
+};
+
+// 九宫格大字方向键工厂（仅 PTZ 云台测试用）
+inline QToolButton *makeGridBtn(const QString &text) {
+    auto *btn = new QToolButton();
+    btn->setContentsMargins(0, 0, 0, 0);
+    btn->setText(text);
+    btn->setAutoRaise(true);
+    btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    auto f = btn->font();
+    f.setPointSize(24);
+    f.setBold(true);
+    btn->setFont(f);
+    btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
+    btn->setMinimumSize(56, 56);
+    btn->setIconSize(QSize(0, 0));
+    return btn;
+}
+
+// ============================================================
+// PTZModule — 云台（PTZ）设备模块（串口 / 电机参数 / 云台测试）
+// 纯 struct，结构同 DAQModule：内部 3 个 sub-struct，ctor 转发 showMsg，3 参 connect。
+// ============================================================
+struct PTZModule {
+    AppStatusBar &status_;
+    const std::function<void(const QString &)> showMsg_ =
+        [&s = status_](const QString &msg) { s.showMessage(msg); };
+
     explicit PTZModule(AppStatusBar &status) : status_(status) {}
 
-    void wire(RUNManager &rm); // 串口连/断 · 电机参数指令（云台测试 TODO）
-
     // ── 串口 ──────────────────────────────────────────────────
-    SerialPortListForComboBox serialPort{"串口", {}, showMsg_};
-    BaudRateListForComboBox baudRate{"波特率", {}, showMsg_, AppConfig::PTZSerial::baudRate};
-    DataBitsListForComboBox dataBits{"数据位", {}, showMsg_, AppConfig::PTZSerial::dataBits};
-    StopBitsListForComboBox stopBits{"停止位", {}, showMsg_, AppConfig::PTZSerial::stopBits};
-    ParityListForComboBox parity{"校验位", {}, showMsg_, AppConfig::PTZSerial::parity};
-    QPointer<QPushButton> btnConnect = new QPushButton("连接串口");
-    QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
+    struct Serial {
+        explicit Serial(const std::function<void(const QString &)> &m)
+            : serialPort("串口", {}, m),
+              baudRate("波特率", {}, m, AppConfig::PTZSerial::baudRate),
+              dataBits("数据位", {}, m, AppConfig::PTZSerial::dataBits),
+              stopBits("停止位", {}, m, AppConfig::PTZSerial::stopBits),
+              parity("校验位", {}, m, AppConfig::PTZSerial::parity) {}
+        SerialPortListForComboBox serialPort;
+        BaudRateListForComboBox baudRate;
+        DataBitsListForComboBox dataBits;
+        StopBitsListForComboBox stopBits;
+        ParityListForComboBox parity;
+        QPointer<QPushButton> btnConnect = new QPushButton("连接串口");
+        QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
+    } serial{showMsg_};
 
     // ── 电机参数 ──────────────────────────────────────────────
-    IntParamForLineEdit preset{
-        "预置位", AppConfig::PTZMotor::preset, AppConfig::PTZMotor::presetMin, AppConfig::PTZMotor::presetMax, showMsg_
-    };
-    QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
-    QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
-    QPointer<QPushButton> btnSelfCheckOn = new QPushButton("开启自检");
-    QPointer<QPushButton> btnSelfCheckOff = new QPushButton("关闭自检");
-    QPointer<QPushButton> btnAngleRealtime = new QPushButton("角度实时回传");
-    QPointer<QPushButton> btnAngleQuery = new QPushButton("角度手动查询");
-    QPointer<QPushButton> btnQueryH = new QPushButton("查询水平角");
-    QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
+    struct Motor {
+        explicit Motor(const std::function<void(const QString &)> &m)
+            : preset("预置位", AppConfig::PTZMotor::preset, AppConfig::PTZMotor::presetMin,
+                     AppConfig::PTZMotor::presetMax, m) {}
+        IntParamForLineEdit preset;
+        QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
+        QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
+        QPointer<QPushButton> btnSelfCheckOn = new QPushButton("开启自检");
+        QPointer<QPushButton> btnSelfCheckOff = new QPushButton("关闭自检");
+        QPointer<QPushButton> btnAngleRealtime = new QPushButton("角度实时回传");
+        QPointer<QPushButton> btnAngleQuery = new QPushButton("角度手动查询");
+        QPointer<QPushButton> btnQueryH = new QPushButton("查询水平角");
+        QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
+    } motor{showMsg_};
 
     // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入）────────────
-    IntParamForSlider hSpeed{
-        "水平速度", AppConfig::PTZTest::hSpeed, AppConfig::PTZTest::hSpeedMin, AppConfig::PTZTest::hSpeedMax,
-        showMsg_, AppConfig::PTZTest::hSpeedStep
-    };
-    IntParamForSlider vSpeed{
-        "垂直速度", AppConfig::PTZTest::vSpeed, AppConfig::PTZTest::vSpeedMin, AppConfig::PTZTest::vSpeedMax,
-        showMsg_, AppConfig::PTZTest::vSpeedStep
-    };
-    DoubleParamForLineEdit hAngle{
-        "水平角", AppConfig::PTZTest::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit vAngle{
-        "俯仰角", AppConfig::PTZTest::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax, showMsg_
-    };
-    QPointer<QToolButton> btnLeftUp = makeBtn(QStringLiteral("↖"));
-    QPointer<QToolButton> btnUp = makeBtn(QStringLiteral("↑"));
-    QPointer<QToolButton> btnRightUp = makeBtn(QStringLiteral("↗"));
-    QPointer<QToolButton> btnLeft = makeBtn(QStringLiteral("←"));
-    QPointer<QToolButton> btnStop = makeBtn(QStringLiteral("■"));
-    QPointer<QToolButton> btnRight = makeBtn(QStringLiteral("→"));
-    QPointer<QToolButton> btnLeftDown = makeBtn(QStringLiteral("↙"));
-    QPointer<QToolButton> btnDown = makeBtn(QStringLiteral("↓"));
-    QPointer<QToolButton> btnRightDown = makeBtn(QStringLiteral("↘"));
-    QPointer<QPushButton> btnTestStart = new QPushButton("开始测试");
-    QPointer<QPushButton> btnTestStop = new QPushButton("立即停止");
+    struct Test {
+        explicit Test(const std::function<void(const QString &)> &m)
+            : hSpeed("水平速度", AppConfig::PTZTest::hSpeed, AppConfig::PTZTest::hSpeedMin,
+                     AppConfig::PTZTest::hSpeedMax, m, AppConfig::PTZTest::hSpeedStep),
+              vSpeed("垂直速度", AppConfig::PTZTest::vSpeed, AppConfig::PTZTest::vSpeedMin,
+                     AppConfig::PTZTest::vSpeedMax, m, AppConfig::PTZTest::vSpeedStep),
+              hAngle("水平角", AppConfig::PTZTest::hAngle, AppConfig::PTZMotor::hAngleMin,
+                     AppConfig::PTZMotor::hAngleMax, m),
+              vAngle("俯仰角", AppConfig::PTZTest::vAngle, AppConfig::PTZMotor::vAngleMin,
+                     AppConfig::PTZMotor::vAngleMax, m) {}
+        IntParamForSlider hSpeed;
+        IntParamForSlider vSpeed;
+        DoubleParamForLineEdit hAngle;
+        DoubleParamForLineEdit vAngle;
+        QPointer<QToolButton> btnLeftUp = makeGridBtn(QStringLiteral("↖"));
+        QPointer<QToolButton> btnUp = makeGridBtn(QStringLiteral("↑"));
+        QPointer<QToolButton> btnRightUp = makeGridBtn(QStringLiteral("↗"));
+        QPointer<QToolButton> btnLeft = makeGridBtn(QStringLiteral("←"));
+        QPointer<QToolButton> btnStop = makeGridBtn(QStringLiteral("■"));
+        QPointer<QToolButton> btnRight = makeGridBtn(QStringLiteral("→"));
+        QPointer<QToolButton> btnLeftDown = makeGridBtn(QStringLiteral("↙"));
+        QPointer<QToolButton> btnDown = makeGridBtn(QStringLiteral("↓"));
+        QPointer<QToolButton> btnRightDown = makeGridBtn(QStringLiteral("↘"));
+        QPointer<QPushButton> btnTestStart = new QPushButton("开始测试");
+        QPointer<QPushButton> btnTestStop = new QPushButton("立即停止");
+    } test{showMsg_};
 };
 
 // ============================================================
 // RUNModule — 采集运行模块（定轴 / 四轴 / 站点标定）
-// 持 AppStatusBar&。两类连接：
-//   · 内部联动（无 runManager 依赖）在 ctor 里：标定输出只读 + 四轴等距 +90° 联动。
+// 纯 struct，内部 3 个 sub-struct。两类连接：
+//   · 内部联动（无 runManager）在 sub-struct ctor 里：Four 四轴等距 +90° 联动、
+//     SiteCalib 计算输出只读。均用 3 参 connect（sender 即参数对象自身）。
 //   · wire(RUNManager&)：开始/停止采集、从工具页导入标定、计算标定。
 // ============================================================
-class RUNModule : public QObject {
+struct RUNModule {
     AppStatusBar &status_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
-public:
     explicit RUNModule(AppStatusBar &status) : status_(status) {
-        // 站点标定·计算输出：只读展示（值由"计算标定"setValue 写入）
-        calibOutZeroAzimuth.edit()->setEnabled(false);
-        calibOutZeroElevation.edit()->setEnabled(false);
-        calibOutZeroRoll.edit()->setEnabled(false);
-        calibOutResidual.edit()->setEnabled(false);
-
-        // 四轴等距约束：改任一水平轴 → 其余三个按 +90° 顺延（仅勾选时联动；取消则各自独立）。
-        // setValue 走 QSignalBlocker 不发 valueEdited，互相 setValue 不递归。接收方=本模块。
-        connect(&fourAxisH1, &DoubleParamForLineEdit::valueEdited, this, [this] {
-            if (!fourAxisEquidistant.value()) { return; }
-            const double b = LidarToolkit::Wrap360(fourAxisH1.value());
-            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 90.0));
-            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 180.0));
-            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 270.0));
+        // 内部联动（无 runManager 依赖，3 参 connect 寿命挂 sender 按钮上）：
+        //   · 从工具页导入标定：把 siteCalib 的只读输出拷进各采集页的零位三元组。
+        //   · 计算标定：四点 → EstimateSiteCalib → 写只读输出。
+        // 开始/停止采集是管理器级（startAcq/stopAcq），由 RUNManager ctor 反向接。
+        QObject::connect(fixed.btnPaste, &QPushButton::clicked, [this] {
+            fixed.zeroAzimuth.setValue(siteCalib.outZeroAzimuth.value());
+            fixed.zeroElevation.setValue(siteCalib.outZeroElevation.value());
+            fixed.zeroRoll.setValue(siteCalib.outZeroRoll.value());
+            status_.showMessage("已从工具页导入站点标定参数");
         });
-        connect(&fourAxisH2, &DoubleParamForLineEdit::valueEdited, this, [this] {
-            if (!fourAxisEquidistant.value()) { return; }
-            const double b = LidarToolkit::Wrap360(fourAxisH2.value());
-            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 270.0));
-            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 90.0));
-            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 180.0));
+        QObject::connect(four.btnPaste, &QPushButton::clicked, [this] {
+            four.zeroAzimuth.setValue(siteCalib.outZeroAzimuth.value());
+            four.zeroElevation.setValue(siteCalib.outZeroElevation.value());
+            four.zeroRoll.setValue(siteCalib.outZeroRoll.value());
+            status_.showMessage("已从工具页导入站点标定参数");
         });
-        connect(&fourAxisH3, &DoubleParamForLineEdit::valueEdited, this, [this] {
-            if (!fourAxisEquidistant.value()) { return; }
-            const double b = LidarToolkit::Wrap360(fourAxisH3.value());
-            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 180.0));
-            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 270.0));
-            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 90.0));
-        });
-        connect(&fourAxisH4, &DoubleParamForLineEdit::valueEdited, this, [this] {
-            if (!fourAxisEquidistant.value()) { return; }
-            const double b = LidarToolkit::Wrap360(fourAxisH4.value());
-            fourAxisH1.setValue(LidarToolkit::Wrap360(b + 90.0));
-            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 180.0));
-            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 270.0));
-        });
-        // 勾选「等距约束」的一刻立即把四轴拉回等距（以 H1 为基准 +90° 顺延）。
-        connect(&fourAxisEquidistant, &BoolForCheckBox::toggled, this, [this](const bool on) {
-            if (!on) { return; }
-            const double b = LidarToolkit::Wrap360(fourAxisH1.value());
-            fourAxisH2.setValue(LidarToolkit::Wrap360(b + 90.0));
-            fourAxisH3.setValue(LidarToolkit::Wrap360(b + 180.0));
-            fourAxisH4.setValue(LidarToolkit::Wrap360(b + 270.0));
+        QObject::connect(siteCalib.btnCompute, &QPushButton::clicked, [this] {
+            // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
+            const QList<LidarToolkit::SiteCalibSample> samples = {
+                {0.0,   siteCalib.point1.first(), siteCalib.point1.second()},
+                {90.0,  siteCalib.point2.first(), siteCalib.point2.second()},
+                {180.0, siteCalib.point3.first(), siteCalib.point3.second()},
+                {270.0, siteCalib.point4.first(), siteCalib.point4.second()},
+            };
+            const auto r = LidarToolkit::EstimateSiteCalib(samples);
+            if (!r.ok) {
+                status_.showMessage("站点标定失败：四点近似共线或数据非法");
+                return;
+            }
+            siteCalib.outZeroAzimuth.setValue(r.zeroAzimuth);
+            siteCalib.outZeroElevation.setValue(r.zeroElevation);
+            siteCalib.outZeroRoll.setValue(r.zeroRoll);
+            siteCalib.outResidual.setValue(r.residualDeg);
+            status_.showMessage(r.residualDeg > 1.0
+                                    ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)
+                                    : "站点标定完成");
         });
     }
 
-    void wire(RUNManager &rm); // 开始/停止采集 · 从工具页导入标定 · 计算标定
-
     // ── 定轴采集（站点标定三元组 + 方位角 + 高度角）────────────
-    DoubleParamForLineEdit fixedZeroAzimuth{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
-        AppConfig::SiteCalib::azimuthMax, showMsg_
-    };
-    DoubleParamForLineEdit fixedZeroElevation{
-        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
-        AppConfig::SiteCalib::elevationMax, showMsg_
-    };
-    DoubleParamForLineEdit fixedZeroRoll{
-        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
-        AppConfig::SiteCalib::rollMax, showMsg_
-    };
-    DoubleParamForLineEdit fixedHAngle{
-        "方位角", AppConfig::RUNFixedAxis::hAngle, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit fixedVAngle{
-        "高度角", AppConfig::RUNFixedAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax, showMsg_
-    };
-    IntParamForLineEdit fixedDuration{
-        "累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax, showMsg_
-    };
-    QPointer<QPushButton> btnFixedStart = new QPushButton("开始采集");
-    QPointer<QPushButton> btnFixedStop = new QPushButton("停止采集");
-    QPointer<QPushButton> btnFixedPaste = new QPushButton("从工具页导入标定");
+    struct Fixed {
+        explicit Fixed(const std::function<void(const QString &)> &m)
+            : zeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
+                          AppConfig::SiteCalib::azimuthMax, m),
+              zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
+                            AppConfig::SiteCalib::elevationMax, m),
+              zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
+                       AppConfig::SiteCalib::rollMax, m),
+              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, AppConfig::PTZMotor::hAngleMin,
+                     AppConfig::PTZMotor::hAngleMax, m),
+              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, AppConfig::PTZMotor::vAngleMin,
+                     AppConfig::PTZMotor::vAngleMax, m),
+              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
+                       AppConfig::DAQAcqer::durationMax, m) {}
+        DoubleParamForLineEdit zeroAzimuth;
+        DoubleParamForLineEdit zeroElevation;
+        DoubleParamForLineEdit zeroRoll;
+        DoubleParamForLineEdit hAngle;
+        DoubleParamForLineEdit vAngle;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnStart = new QPushButton("开始采集");
+        QPointer<QPushButton> btnStop = new QPushButton("停止采集");
+        QPointer<QPushButton> btnPaste = new QPushButton("从工具页导入标定");
+    } fixed{showMsg_};
 
-    // ── 四轴采集（等距/自定合并；等距约束开→四轴 +90° 联动，关→各自独立）──
-    DoubleParamForLineEdit fourAxisZeroAzimuth{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
-        AppConfig::SiteCalib::azimuthMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisZeroElevation{
-        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
-        AppConfig::SiteCalib::elevationMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisZeroRoll{
-        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
-        AppConfig::SiteCalib::rollMax, showMsg_
-    };
-    BoolForCheckBox fourAxisEquidistant{"等距约束", AppConfig::RUNFourAxis::equidistant, showMsg_};
-    DoubleParamForLineEdit fourAxisH1{
-        "方位角① （°）", AppConfig::RUNFourAxis::h1, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisH2{
-        "方位角② （°）", AppConfig::RUNFourAxis::h2, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisH3{
-        "方位角③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisH4{
-        "方位角④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::PTZMotor::hAngleMin, AppConfig::PTZMotor::hAngleMax, showMsg_
-    };
-    DoubleParamForLineEdit fourAxisVAngle{
-        "高度角（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::PTZMotor::vAngleMin, AppConfig::PTZMotor::vAngleMax, showMsg_
-    };
-    IntParamForLineEdit fourAxisDuration{
-        "累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-        AppConfig::DAQAcqer::durationMax, showMsg_
-    };
-    QPointer<QPushButton> btnFourStart = new QPushButton("开始采集");
-    QPointer<QPushButton> btnFourStop = new QPushButton("停止采集");
-    QPointer<QPushButton> btnFourPaste = new QPushButton("从工具页导入标定");
+    // ── 四轴采集（等距/自定合并；ctor 内建 +90° 等距联动）──────
+    struct Four {
+        explicit Four(const std::function<void(const QString &)> &m)
+            : zeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
+                          AppConfig::SiteCalib::azimuthMax, m),
+              zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
+                            AppConfig::SiteCalib::elevationMax, m),
+              zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
+                       AppConfig::SiteCalib::rollMax, m),
+              equidistant("等距约束", AppConfig::RUNFourAxis::equidistant, m),
+              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, AppConfig::PTZMotor::hAngleMin,
+                 AppConfig::PTZMotor::hAngleMax, m),
+              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, AppConfig::PTZMotor::hAngleMin,
+                 AppConfig::PTZMotor::hAngleMax, m),
+              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::PTZMotor::hAngleMin,
+                 AppConfig::PTZMotor::hAngleMax, m),
+              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::PTZMotor::hAngleMin,
+                 AppConfig::PTZMotor::hAngleMax, m),
+              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::PTZMotor::vAngleMin,
+                     AppConfig::PTZMotor::vAngleMax, m),
+              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
+                       AppConfig::DAQAcqer::durationMax, m) {
+            // 等距约束：改任一水平轴 → 其余三个按 +90° 顺延（仅勾选时联动；取消则各自独立）。
+            // setValue 走 QSignalBlocker 不发 valueEdited，互相 setValue 不递归。3 参 connect →
+            // 寿命挂在 sender（hX）上。
+            QObject::connect(&h1, &DoubleParamForLineEdit::valueEdited, [this] {
+                if (!equidistant.value()) { return; }
+                const double b = LidarToolkit::Wrap360(h1.value());
+                h2.setValue(LidarToolkit::Wrap360(b + 90.0));
+                h3.setValue(LidarToolkit::Wrap360(b + 180.0));
+                h4.setValue(LidarToolkit::Wrap360(b + 270.0));
+            });
+            QObject::connect(&h2, &DoubleParamForLineEdit::valueEdited, [this] {
+                if (!equidistant.value()) { return; }
+                const double b = LidarToolkit::Wrap360(h2.value());
+                h1.setValue(LidarToolkit::Wrap360(b + 270.0));
+                h3.setValue(LidarToolkit::Wrap360(b + 90.0));
+                h4.setValue(LidarToolkit::Wrap360(b + 180.0));
+            });
+            QObject::connect(&h3, &DoubleParamForLineEdit::valueEdited, [this] {
+                if (!equidistant.value()) { return; }
+                const double b = LidarToolkit::Wrap360(h3.value());
+                h1.setValue(LidarToolkit::Wrap360(b + 180.0));
+                h2.setValue(LidarToolkit::Wrap360(b + 270.0));
+                h4.setValue(LidarToolkit::Wrap360(b + 90.0));
+            });
+            QObject::connect(&h4, &DoubleParamForLineEdit::valueEdited, [this] {
+                if (!equidistant.value()) { return; }
+                const double b = LidarToolkit::Wrap360(h4.value());
+                h1.setValue(LidarToolkit::Wrap360(b + 90.0));
+                h2.setValue(LidarToolkit::Wrap360(b + 180.0));
+                h3.setValue(LidarToolkit::Wrap360(b + 270.0));
+            });
+            QObject::connect(&equidistant, &BoolForCheckBox::toggled, [this](const bool on) {
+                if (!on) { return; }
+                const double b = LidarToolkit::Wrap360(h1.value());
+                h2.setValue(LidarToolkit::Wrap360(b + 90.0));
+                h3.setValue(LidarToolkit::Wrap360(b + 180.0));
+                h4.setValue(LidarToolkit::Wrap360(b + 270.0));
+            });
+        }
+        DoubleParamForLineEdit zeroAzimuth;
+        DoubleParamForLineEdit zeroElevation;
+        DoubleParamForLineEdit zeroRoll;
+        BoolForCheckBox equidistant;
+        DoubleParamForLineEdit h1;
+        DoubleParamForLineEdit h2;
+        DoubleParamForLineEdit h3;
+        DoubleParamForLineEdit h4;
+        DoubleParamForLineEdit vAngle;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnStart = new QPushButton("开始采集");
+        QPointer<QPushButton> btnStop = new QPushButton("停止采集");
+        QPointer<QPushButton> btnPaste = new QPushButton("从工具页导入标定");
+    } four{showMsg_};
 
-    // ── 站点标定（四点，每点 方位角+高度角 挤一行；水平角固定 0/90/180/270）──
-    DualDoubleParamForLineEdit calibPoint1{
-        "① 水平角 = 0°",
-        "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-        showMsg_
-    };
-    DualDoubleParamForLineEdit calibPoint2{
-        "② 水平角 = 90°",
-        "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-        showMsg_
-    };
-    DualDoubleParamForLineEdit calibPoint3{
-        "③ 水平角 = 180°",
-        "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-        showMsg_
-    };
-    DualDoubleParamForLineEdit calibPoint4{
-        "④ 水平角 = 270°",
-        "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-        "高度角", AppConfig::SiteCalib::elevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-        showMsg_
-    };
-    QPointer<QPushButton> btnCalibCompute = new QPushButton("计算标定");
-
-    // ── 站点标定·计算输出（只读，ctor 关 Enable；采集页"导入"从这四个取数）──
-    DoubleParamForLineEdit calibOutZeroAzimuth{
-        "零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
-        AppConfig::SiteCalib::azimuthMax, showMsg_
-    };
-    DoubleParamForLineEdit calibOutZeroElevation{
-        "零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
-        AppConfig::SiteCalib::elevationMax, showMsg_
-    };
-    DoubleParamForLineEdit calibOutZeroRoll{
-        "零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
-        AppConfig::SiteCalib::rollMax, showMsg_
-    };
-    DoubleParamForLineEdit calibOutResidual{
-        "拟合角残差（°）", 0.0, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, showMsg_
-    };
+    // ── 站点标定（四点 + 计算 + 只读输出；ctor 关输出 Enable）────
+    struct SiteCalib {
+        explicit SiteCalib(const std::function<void(const QString &)> &m)
+            : point1("① 水平角 = 0°", "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point2("② 水平角 = 90°", "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point3("③ 水平角 = 180°", "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point4("④ 水平角 = 270°", "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              outZeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
+                             AppConfig::SiteCalib::azimuthMax, m),
+              outZeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
+                               AppConfig::SiteCalib::elevationMax, m),
+              outZeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
+                          AppConfig::SiteCalib::rollMax, m),
+              outResidual("拟合角残差（°）", 0.0, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m) {
+            // 计算输出只读（值由"计算标定"setValue 写入）
+            outZeroAzimuth.edit()->setEnabled(false);
+            outZeroElevation.edit()->setEnabled(false);
+            outZeroRoll.edit()->setEnabled(false);
+            outResidual.edit()->setEnabled(false);
+        }
+        DualDoubleParamForLineEdit point1;
+        DualDoubleParamForLineEdit point2;
+        DualDoubleParamForLineEdit point3;
+        DualDoubleParamForLineEdit point4;
+        QPointer<QPushButton> btnCompute = new QPushButton("计算标定");
+        DoubleParamForLineEdit outZeroAzimuth;
+        DoubleParamForLineEdit outZeroElevation;
+        DoubleParamForLineEdit outZeroRoll;
+        DoubleParamForLineEdit outResidual;
+    } siteCalib{showMsg_};
 };
 
 // ============================================================
-// PLTModule — 绘图（PLT）模块：4 张图表 + 各自的 range / colorMap 设置参数
-// 无设备连接（图表经自身 ctor 消费 range 参数自连），故无 wire、非 QObject。
-// 图表 widget 须声明在其消费的 range 参数之后（成员初始化按声明序）。
+// PLTModule — 绘图（PLT）模块：4 张图表，各一个 sub-struct（range/colorMap + chart）。
+// 纯 struct，无设备连接（图表经自身 ctor 消费 range 参数自连），故无 wire。
+// chart 须声明在其消费的 range 参数之后（成员初始化按声明序）。
 // ============================================================
-class PLTModule {
+struct PLTModule {
     AppStatusBar &status_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
-public:
     explicit PLTModule(AppStatusBar &status) : status_(status) {}
 
     // ── 3D HOM 功率谱 ─────────────────────────────────────────
-    IntRangeForLineEdit plt3DHOMRow{
-        "距离门范围", AppConfig::PLT3DHOM::rowMin, AppConfig::PLT3DHOM::rowMax, AppConfig::PLT3DHOM::rowMin,
-        AppConfig::PLT3DHOM::rowMax, showMsg_
-    };
-    IntRangeForLineEdit plt3DHOMCol{
-        "频率值范围", AppConfig::PLT3DHOM::colMin, AppConfig::PLT3DHOM::colMax, AppConfig::PLT3DHOM::colMin,
-        AppConfig::PLT3DHOM::colMax, showMsg_
-    };
-    Int64RangeForLineEdit plt3DHOMVal{"功率谱范围", AppConfig::PLT3DHOM::valMin, AppConfig::PLT3DHOM::valMax, showMsg_};
-    ColorMapListForComboBox plt3DHOMColorMap{"颜色图", showMsg_};
+    struct Hom3D {
+        explicit Hom3D(const std::function<void(const QString &)> &m)
+            : row("距离门范围", AppConfig::PLT3DHOM::rowMin, AppConfig::PLT3DHOM::rowMax, AppConfig::PLT3DHOM::rowMin,
+                  AppConfig::PLT3DHOM::rowMax, m),
+              col("频率值范围", AppConfig::PLT3DHOM::colMin, AppConfig::PLT3DHOM::colMax, AppConfig::PLT3DHOM::colMin,
+                  AppConfig::PLT3DHOM::colMax, m),
+              val("功率谱范围", AppConfig::PLT3DHOM::valMin, AppConfig::PLT3DHOM::valMax, m),
+              colorMap("颜色图", m) {}
+        IntRangeForLineEdit row;
+        IntRangeForLineEdit col;
+        Int64RangeForLineEdit val;
+        ColorMapListForComboBox colorMap;
+        QPointer<VTK3DBase> chart = new VTK3DBase(
+            {AppConfig::DataProcessConfig::homSpecFreq, AppConfig::DataProcessConfig::homSpecDbin},
+            row, col, val, colorMap);
+    } hom3D{showMsg_};
 
     // ── 3D CDL 功率谱 ─────────────────────────────────────────
-    IntRangeForLineEdit plt3DCDLRow{
-        "距离门范围", AppConfig::PLT3DCDL::rowMin, AppConfig::PLT3DCDL::rowMax, AppConfig::PLT3DCDL::rowMin,
-        AppConfig::PLT3DCDL::rowMax, showMsg_
-    };
-    IntRangeForLineEdit plt3DCDLCol{
-        "频率值范围", AppConfig::PLT3DCDL::colMin, AppConfig::PLT3DCDL::colMax, AppConfig::PLT3DCDL::colMin,
-        AppConfig::PLT3DCDL::colMax, showMsg_
-    };
-    Int64RangeForLineEdit plt3DCDLVal{"功率谱范围", AppConfig::PLT3DCDL::valMin, AppConfig::PLT3DCDL::valMax, showMsg_};
-    ColorMapListForComboBox plt3DCDLColorMap{"颜色图", showMsg_};
+    struct Cdl3D {
+        explicit Cdl3D(const std::function<void(const QString &)> &m)
+            : row("距离门范围", AppConfig::PLT3DCDL::rowMin, AppConfig::PLT3DCDL::rowMax, AppConfig::PLT3DCDL::rowMin,
+                  AppConfig::PLT3DCDL::rowMax, m),
+              col("频率值范围", AppConfig::PLT3DCDL::colMin, AppConfig::PLT3DCDL::colMax, AppConfig::PLT3DCDL::colMin,
+                  AppConfig::PLT3DCDL::colMax, m),
+              val("功率谱范围", AppConfig::PLT3DCDL::valMin, AppConfig::PLT3DCDL::valMax, m),
+              colorMap("颜色图", m) {}
+        IntRangeForLineEdit row;
+        IntRangeForLineEdit col;
+        Int64RangeForLineEdit val;
+        ColorMapListForComboBox colorMap;
+        QPointer<VTK3DBase> chart = new VTK3DBase(
+            {AppConfig::DataProcessConfig::cdlSpecFreq, AppConfig::DataProcessConfig::cdlSpecDbin},
+            row, col, val, colorMap);
+    } cdl3D{showMsg_};
 
-    // ── 2D HOM ────────────────────────────────────────────────
-    IntRangeForLineEdit plt2DHOMDist{"距离范围", AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax, showMsg_};
-    IntRangeForLineEdit plt2DHOMWS{
-        "风速范围", AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax, AppConfig::PLT2DHOM::wsMin,
-        AppConfig::PLT2DHOM::wsMax, showMsg_
-    };
-    IntRangeForLineEdit plt2DHOMCNR{
-        "CNR 范围", AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax, AppConfig::PLT2DHOM::cnrMin,
-        AppConfig::PLT2DHOM::cnrMax, showMsg_
-    };
+    // ── 2D HOM 风速 | CNR ─────────────────────────────────────
+    struct Hom2D {
+        explicit Hom2D(const std::function<void(const QString &)> &m)
+            : dist("距离范围", AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax, m),
+              ws("风速范围", AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax, AppConfig::PLT2DHOM::wsMin,
+                 AppConfig::PLT2DHOM::wsMax, m),
+              cnr("CNR 范围", AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax, AppConfig::PLT2DHOM::cnrMin,
+                  AppConfig::PLT2DHOM::cnrMax, m) {}
+        IntRangeForLineEdit dist;
+        IntRangeForLineEdit ws;
+        IntRangeForLineEdit cnr;
+        QPointer<QCP2DBase> chart = new QCP2DBase(
+            {AppConfig::DataProcessConfig::homSpecDbin, AppConfig::DataProcessConfig::homDBinDist},
+            dist, ws, cnr);
+    } hom2D{showMsg_};
 
-    // ── 2D CDL ────────────────────────────────────────────────
-    IntRangeForLineEdit plt2DCDLDist{"距离范围", AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax, showMsg_};
-    IntRangeForLineEdit plt2DCDLWS{
-        "风速范围", AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax, AppConfig::PLT2DCDL::wsMin,
-        AppConfig::PLT2DCDL::wsMax, showMsg_
-    };
-    IntRangeForLineEdit plt2DCDLCNR{
-        "CNR 范围", AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax, AppConfig::PLT2DCDL::cnrMin,
-        AppConfig::PLT2DCDL::cnrMax, showMsg_
-    };
-
-    // ── 图表 Widget（消费上面的 range 参数，故声明在其后）──────
-    QPointer<VTK3DBase> hom3DChart = new VTK3DBase(
-        {AppConfig::DataProcessConfig::homSpecFreq, AppConfig::DataProcessConfig::homSpecDbin},
-        plt3DHOMRow, plt3DHOMCol, plt3DHOMVal, plt3DHOMColorMap);
-    QPointer<VTK3DBase> cdl3DChart = new VTK3DBase(
-        {AppConfig::DataProcessConfig::cdlSpecFreq, AppConfig::DataProcessConfig::cdlSpecDbin},
-        plt3DCDLRow, plt3DCDLCol, plt3DCDLVal, plt3DCDLColorMap);
-    QPointer<QCP2DBase> hom2DChart = new QCP2DBase(
-        {AppConfig::DataProcessConfig::homSpecDbin, AppConfig::DataProcessConfig::homDBinDist},
-        plt2DHOMDist, plt2DHOMWS, plt2DHOMCNR);
-    QPointer<QCP2DBase> cdl2DChart = new QCP2DBase(
-        {AppConfig::DataProcessConfig::cdlSpecDbin, AppConfig::DataProcessConfig::cdlDBinDist},
-        plt2DCDLDist, plt2DCDLWS, plt2DCDLCNR);
+    // ── 2D CDL 风速 | CNR ─────────────────────────────────────
+    struct Cdl2D {
+        explicit Cdl2D(const std::function<void(const QString &)> &m)
+            : dist("距离范围", AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax, m),
+              ws("风速范围", AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax, AppConfig::PLT2DCDL::wsMin,
+                 AppConfig::PLT2DCDL::wsMax, m),
+              cnr("CNR 范围", AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax, AppConfig::PLT2DCDL::cnrMin,
+                  AppConfig::PLT2DCDL::cnrMax, m) {}
+        IntRangeForLineEdit dist;
+        IntRangeForLineEdit ws;
+        IntRangeForLineEdit cnr;
+        QPointer<QCP2DBase> chart = new QCP2DBase(
+            {AppConfig::DataProcessConfig::cdlSpecDbin, AppConfig::DataProcessConfig::cdlDBinDist},
+            dist, ws, cnr);
+    } cdl2D{showMsg_};
 };
 
 // ============================================================

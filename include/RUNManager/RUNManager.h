@@ -6,6 +6,8 @@
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
 #include "FrameProcessor/FrameProcessor.h"
+// 本层（采集编排）对 UI 零认知：不 include AppParamUIStore / 任何模块。
+// statusBar 与图表 widget 作为"消息 / 数据接收口"由上层注入，按钮接线全在 AppWindow。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -65,7 +67,7 @@ public:
     {
         // 取消两条路殊途同归到 promise.cancel：手动 stop 经 RunCoro::cancel 直接 poke；
         // 断联经设备 weak 锁的 requestCancel（promise 首挂时登记，见 enterAwait）。
-        // RUNManager ctor 无需再 connect 任何信号，也不再持有任何锁成员。
+        // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 handle()/startAcq 调）。
     }
 
     ~RUNManager() override = default;
