@@ -74,20 +74,8 @@ private:
         append(data);
     }
 
-    [[nodiscard]] bool checkComplete() const override
-    {
-        if (!hasSample())
-            return false;
-        // 速度归零：cur 与 prev 完全一致（设备同源同精度，严格 == 是合法判据）
-        if (curLon() != prevLon())
-            return false;
-        if (curLat() != prevLat())
-            return false;
-        if (mode_ == Mode::Direc)
-            return true;
-        // Angle 模式：还要贴近目标
-        return std::abs(curLon() - targetLon_) < kAngleTol && std::abs(curLat() - targetLat_) < kAngleTol;
-    }
+    // 完成判据（速度归零 / Angle 模式还要贴近目标）。实现见类外。
+    [[nodiscard]] bool checkComplete() const override;
 
     // SerialSession 的 4-double 布局：[cur_lon, cur_lat, prev_lon, prev_lat]
     // 命名访问器，调用方无需关心字节偏移；调用前需 hasSample() 保证 size 够。
@@ -111,6 +99,28 @@ private:
     // TODO: 阈值待调
     static constexpr double kAngleTol = 0.05;
 };
+
+// ============================================================
+// PTZResult — inline 实现
+// ============================================================
+
+// 完成判据：
+//   · Direc 模式：cur ≈ prev（速度 ≈ 0）即到位
+//   · Angle 模式：速度 ≈ 0 且 cur ≈ target
+// 速度归零判据用严格 ==（设备同源同精度，合法）。
+inline bool PTZResult::checkComplete() const
+{
+    if (!hasSample())
+        return false;
+    if (curLon() != prevLon())
+        return false;
+    if (curLat() != prevLat())
+        return false;
+    if (mode_ == Mode::Direc)
+        return true;
+    return std::abs(curLon() - targetLon_) < kAngleTol && std::abs(curLat() - targetLat_) < kAngleTol;
+}
+
 Q_DECLARE_METATYPE(PTZResult *)
 
 // ============================================================

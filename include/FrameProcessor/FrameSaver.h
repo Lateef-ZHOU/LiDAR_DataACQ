@@ -1,9 +1,15 @@
 #pragma once
+#include <cmath>
 #include <memory>
+#include <thread>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QString>
+#include <QTextStream>
 #include "LidarToolkit.h"
 
-class ProcessTask;
+class ProcessTask; // 前向声明：save/doSave 的实现放 FrameProcessor.h（ProcessTask 完整定义之后）
 
 // ============================================================
 // FrameSaver — 落盘服务（全静态 + 异步，无状态）
@@ -32,3 +38,58 @@ private:
     static void doSaveWindProfile(const LidarToolkit::WindProfileResult &result, const QString &fileStem);
     static void ensureDir(const QString &path);
 };
+
+// ============================================================
+// FrameSaver — inline 实现（合并自 FrameSaver.cpp，header-only）
+//
+// 注：save / doSave 依赖 ProcessTask 完整定义，而 FrameSaver.h 与 FrameProcessor.h
+// 互为前向（FrameProcessor.h include 本头持 FrameSaver 成员），故这两者的 inline
+// 实现放在 FrameProcessor.h 末尾（ProcessTask 定义之后），避免循环 include。
+// 本头只提供不依赖 ProcessTask 完整定义的实现。
+// ============================================================
+
+inline void FrameSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
+
+inline void FrameSaver::saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+                                        QString fileStem)
+{
+    if (!result || result->hSpeed.isEmpty())
+        return;
+    std::thread([result = std::move(result), stem = std::move(fileStem)]
+                { doSaveWindProfile(*result, stem); })
+        .detach();
+}
+
+// [独立线程] 风廓线快照落盘。
+inline void FrameSaver::doSaveWindProfile(const LidarToolkit::WindProfileResult &result, const QString &fileStem)
+{
+    ensureDir("Windprofile");
+    QFile file("Windprofile/" + fileStem + ".txt");
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return;
+    QTextStream ts(&file);
+    auto writeArray = [&](const QVector<double> &vec)
+    {
+        ts << "[";
+        for (int i = 0; i < vec.size(); ++i)
+        {
+            if (i > 0)
+                ts << ",";
+            ts << (std::isnan(vec[i]) ? "NaN" : QString::number(vec[i], 'f', 4));
+        }
+        ts << "]";
+    };
+    ts << "{\"HSpeed\":";
+    writeArray(result.hSpeed);
+    ts << ",\n";
+    ts << "\"HDir\":";
+    writeArray(result.hDir);
+    ts << ",\n";
+    ts << "\"VSpeed\":";
+    writeArray(result.vSpeed);
+    ts << ",\n";
+    ts << "\"High\":";
+    writeArray(result.high);
+    ts << ",\n";
+    ts << "\"Date\":\"" << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
+}

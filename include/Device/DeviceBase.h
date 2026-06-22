@@ -95,40 +95,14 @@ class DeviceBase : public QObject
 public:
     explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent), statusBar_(statusBar) {}
-    // ── 加锁 ── 严格口径：lockMatches + 设备已连
-    [[nodiscard]] bool tryLock(const DeviceLockPtr &lock)
-    {
-        if (!canEngage(lock))
-            return false;
-        lock_ = lock;
-        return true;
-    }
 
-    // ── 归还锁 ── 三段式，与 finishRun 对称（clearTask + Task.deliver ↔ clearLock +
-    //    Lock.requestCancel）：① 检查匹配性（宽松口径 lockMatches，不查 isOpen）；
-    //    ② clearLock —— 清本设备锁态 lock_.reset()；③ 经锁 requestCancel 通知。
-    //
-    //    两个调用方各取所需：
-    //      · ~Locker（协程出口）：此刻协程已被唤醒/取消（currentDevice_ 已空或 task 已清），
-    //        requestCancel 绕回 promise.cancel 被其 exchange 截断 → no-op，环不递归。
-    //      · handleConnChanged（断联·无 task 分支）：本设备空持锁、协程挂在本模块别处，
-    //        requestCancel 是真实的跨设备唤醒（对称于 Task 分支的 deliver）。
-    //
-    //    force-destroy 安全：requestCancel 会 resume，若 ~Locker 嵌在 h.destroy() 里即 UB；
-    //    故 ~RunCoro 先 cancel-到-co_return 再内建 h.destroy()，保证 ~Locker 永不在
-    //    h.destroy() 栈内跑（见 RunCoro.h）。lock 为空 → 跳过 requestCancel（防御）。
-    void releaseLock(const DeviceLockPtr &lock) noexcept
-    {
-        if (!lockMatches(lock))
-            return;
-        lock_.reset(); // clearLock：清本设备锁态
-        if (lock)
-            lock->requestCancel(); // 经锁通知（对称于 Task.deliver）
-    }
+    // 加锁（严格口径：lockMatches + 设备已连）。实现见类外。
+    [[nodiscard]] bool tryLock(const DeviceLockPtr &lock);
 
-    // ── 取消正在等待的协程 ── promise 持 DeviceBase* currentDevice_，断联 / 手动 stop
-    //    时调（内部虚分派到具体设备的 finishRun(nullptr)）。无锁形参：promise 只 cancel
-    //    自己当前 await 的设备——必由本协程 Locker 锁住，鉴权恒真，故不再校验。
+    // 归还锁（三段式，与 finishRun 对称）。实现见类外。
+    void releaseLock(const DeviceLockPtr &lock) noexcept;
+
+    // 取消正在等待的协程（虚分派到具体设备的 finishRun(nullptr)）。
     virtual void cancel() noexcept = 0;
 
 protected:
@@ -149,6 +123,44 @@ protected:
     const AppStatusBar &statusBar_;  // 子类可见：状态栏（实时反馈）
     std::weak_ptr<DeviceLock> lock_; // 本设备的弱锁（identity 鉴权；绝不对外泄露）
 };
+
+// ============================================================
+// DeviceBase — inline 实现
+// ============================================================
+
+// 加锁 ── 严格口径：canEngage（lockMatches + deviceIsOpen）通过则持有锁。
+// 失败（设备被他人占用 / 未连接）即返 false，不改变状态。
+inline bool DeviceBase::tryLock(const DeviceLockPtr &lock)
+{
+    if (!canEngage(lock))
+        return false;
+    lock_ = lock;
+    return true;
+}
+
+// 归还锁 ── 三段式，与 Device<H,T>::finishRun 对称（clearTask + Task.deliver ↔
+// clearLock + Lock.requestCancel）：
+//   ① 宽松口径 lockMatches 校验（不查 isOpen——断联清理也要能跑）；
+//   ② clearLock —— lock_.reset() 清本设备锁态；
+//   ③ 经锁 requestCancel 通知（对称于 Task.deliver 唤醒协程）。
+//
+// 两个调用方各取所需：
+//   · ~Locker（协程出口）：协程已被唤醒/取消，requestCancel 绕回 promise.cancel
+//     被其 exchange 截断 → no-op，环不递归。
+//   · handleConnChanged（断联·无 task 分支）：本设备空持锁、协程挂在本模块别处，
+//     requestCancel 是真实的跨设备唤醒（对称于 Task 分支的 deliver）。
+//
+// force-destroy 安全：requestCancel 会 resume，若 ~Locker 嵌在 h.destroy() 里即 UB；
+// 故 ~RunCoro 先 cancel-到-co_return 再 h.destroy()，保证 ~Locker 不在 destroy 栈内跑。
+// lock 为空 → 跳过 requestCancel（防御）。
+inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
+{
+    if (!lockMatches(lock))
+        return;
+    lock_.reset();              // clearLock：清本设备锁态
+    if (lock)
+        lock->requestCancel();  // 经锁通知（对称于 Task.deliver）
+}
 
 // ============================================================
 // Device<HandleT, PlanT> — 设备模板层：状态机 + 下发任务（旧 DeviceBase + DeviceManager 合并）

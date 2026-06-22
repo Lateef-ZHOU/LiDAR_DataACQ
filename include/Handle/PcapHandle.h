@@ -91,35 +91,8 @@ public:
 private:
     explicit PcapSession(const DAQParams &params) : params_(params) {}
 
-    bool connectToDevice()
-    {
-        char errbuf[PCAP_ERRBUF_SIZE];
-        handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
-        if (!handle_)
-            return false;
-
-        const QString filterStr = QStringLiteral(
-                                      "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
-                                      .arg(IPv4ParamForLineEdit::format(params_.hostIPv4), IntParamForLineEdit::format(params_.hostPort),
-                                           IPv4ParamForLineEdit::format(params_.deviceIPv4), IntParamForLineEdit::format(params_.devicePort));
-
-        bpf_program fcode{};
-        if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
-        {
-            pcap_close(handle_);
-            handle_ = nullptr;
-            return false;
-        }
-        if (pcap_setfilter(handle_, &fcode) < 0)
-        {
-            pcap_freecode(&fcode);
-            pcap_close(handle_);
-            handle_ = nullptr;
-            return false;
-        }
-        pcap_freecode(&fcode);
-        return true;
-    }
+    // 打开 pcap 句柄 + 编译 BPF 过滤器。实现见类外。
+    bool connectToDevice();
 
     // [1] 平台 I/O 入口：pcap_loop 回调签名适配 → 委托 onFrame
     //     pcap 已交付完整以太网帧，无需 [byte→frame] 这一步。
@@ -131,32 +104,8 @@ private:
         self->onFrame(packet, static_cast<int>(pkthdr->caplen));
     }
 
-    // [2] 协议 dispatch 中心：完整帧 → 类型分派
-    //     · IPv4: 剥头后 [3] 上传
-    //     · ARP : 本地状态自决，立即回复，不上传
-    //     · 其他: 丢弃
-    void onFrame(const unsigned char *packet, const int caplen)
-    {
-        switch (DAQNet::readEtherType(packet))
-        {
-        // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
-        case DAQNet::EtherTypeIPv4:
-            // [3] 上传给 Handle
-            callback_(user_, QByteArray::fromRawData(
-                                 reinterpret_cast<const char *>(packet + DAQNet::IPv4UDPPayloadOffset),
-                                 caplen - DAQNet::IPv4UDPPayloadOffset));
-            break;
-        case DAQNet::EtherTypeARP:
-        {
-            // 自决：用 params_ 内的本机 MAC/IP 立即回复，无需上传
-            const auto sender = DAQNet::extractARPSender(packet);
-            replayARP(sender.mac, sender.ipv4);
-            break;
-        }
-        default:
-            break;
-        }
-    }
+    // [2] 协议 dispatch 中心：完整帧 → 类型分派。实现见类外。
+    void onFrame(const unsigned char *packet, const int caplen);
 
     void replayARP(const QByteArray &dstMAC, const quint32 dstIPv4) const
     {
@@ -169,6 +118,67 @@ private:
     DataCallback callback_ = nullptr;
     void *user_ = nullptr;
 };
+
+// ============================================================
+// PcapSession — inline 实现
+// ============================================================
+
+inline bool PcapSession::connectToDevice()
+{
+    char errbuf[PCAP_ERRBUF_SIZE];
+    handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    if (!handle_)
+        return false;
+
+    const QString filterStr = QStringLiteral(
+                                  "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
+                                  .arg(IPv4ParamForLineEdit::format(params_.hostIPv4), IntParamForLineEdit::format(params_.hostPort),
+                                       IPv4ParamForLineEdit::format(params_.deviceIPv4), IntParamForLineEdit::format(params_.devicePort));
+
+    bpf_program fcode{};
+    if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
+    {
+        pcap_close(handle_);
+        handle_ = nullptr;
+        return false;
+    }
+    if (pcap_setfilter(handle_, &fcode) < 0)
+    {
+        pcap_freecode(&fcode);
+        pcap_close(handle_);
+        handle_ = nullptr;
+        return false;
+    }
+    pcap_freecode(&fcode);
+    return true;
+}
+
+// [2] 协议 dispatch 中心：完整帧 → 类型分派
+//     · IPv4: 剥头后 [3] 上传
+//     · ARP : 本地状态自决，立即回复，不上传
+//     · 其他: 丢弃
+inline void PcapSession::onFrame(const unsigned char *packet, const int caplen)
+{
+    switch (DAQNet::readEtherType(packet))
+    {
+    // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
+    case DAQNet::EtherTypeIPv4:
+        // [3] 上传给 Handle
+        callback_(user_, QByteArray::fromRawData(
+                             reinterpret_cast<const char *>(packet + DAQNet::IPv4UDPPayloadOffset),
+                             caplen - DAQNet::IPv4UDPPayloadOffset));
+        break;
+    case DAQNet::EtherTypeARP:
+    {
+        // 自决：用 params_ 内的本机 MAC/IP 立即回复，无需上传
+        const auto sender = DAQNet::extractARPSender(packet);
+        replayARP(sender.mac, sender.ipv4);
+        break;
+    }
+    default:
+        break;
+    }
+}
 
 // ============================================================
 // PcapHandle — pcap 异步封装

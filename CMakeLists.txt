@@ -140,15 +140,11 @@ set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
 
         # Dock 面板：纯头实现（DAQ/PTZ/RUN/PLTDock.h，无 .cpp）
-        # 图表 widget（DockWidget/ChartWidget 子目录）
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/VTK3DBase.cpp
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/QCP2DBase.cpp
+        # 图表 widget（DockWidget/ChartWidget 子目录，纯头实现，无 .cpp）
 
         # RUN（RUNManager 现为 header-only，无 .cpp）
 
-        # Frame
-        ${CMAKE_SOURCE_DIR}/src/FrameProcessor/LidarToolkit.cpp
-        ${CMAKE_SOURCE_DIR}/src/FrameProcessor/FrameSaver.cpp
+        # Frame（FrameProcessor / FrameSaver / LidarToolkit 现为 header-only，无 .cpp）
 
         # Status
 
