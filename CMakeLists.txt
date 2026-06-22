@@ -139,11 +139,7 @@ set(INCLUDE_FILES
 set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
 
-        # Dock 面板（DockWidget 下统一收纳）
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/DAQDock.cpp
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/PTZDock.cpp
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/RUNDock.cpp
-        ${CMAKE_SOURCE_DIR}/src/DockWidget/PLTDock.cpp
+        # Dock 面板：纯头实现（DAQ/PTZ/RUN/PLTDock.h，无 .cpp）
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/VTK3DBase.cpp
         ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/QCP2DBase.cpp
