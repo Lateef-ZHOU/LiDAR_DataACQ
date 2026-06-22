@@ -98,7 +98,6 @@ public:
         // gapSec（云台沉降等待）暂用配置默认值；save 暂固定 true。
         acqCoro_ = runAcqCoro(std::move(plan), durationSec,
                               AppConfig::RUNFixedAxis::settleSec, /*save=*/true, std::move(tag));
-        appStatus_.showMessage("开始采集");
         return true;
     }
 
