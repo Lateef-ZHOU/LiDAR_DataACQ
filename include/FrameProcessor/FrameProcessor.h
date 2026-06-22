@@ -20,8 +20,8 @@
 #include "AppConfig.h"
 #include "FrameProcessor/FrameSaver.h"
 #include "LidarToolkit.h"
-#include "PLTTabWidget/QCP2DBase.h"
-#include "PLTTabWidget/VTK3DBase.h"
+#include "QCP2DBase.h"
+#include "VTK3DBase.h"
 
 // ============================================================
 // ProcessTask — Processor 填，Saver / windBuf_ 借用

@@ -109,9 +109,18 @@ set(INCLUDE_FILES
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
-        ${CMAKE_SOURCE_DIR}/include/AppParamUIStore.h
         ${CMAKE_SOURCE_DIR}/include/AppWindow.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
+
+        # Dock 面板（DockWidget 下统一收纳；各自自包含：build tab + PMF 接线；含 Q_OBJECT，须经 AUTOMOC）
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/DAQDock.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/PTZDock.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/RUNDock.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/PLTDock.h
+        # 图表 widget（DockWidget/ChartWidget 子目录）
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/NoRollInteractorStyle.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
 
         # RUN
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunCoro.h
@@ -122,9 +131,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/LidarToolkit.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameProcessor.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameSaver.h
-        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/NoRollInteractorStyle.h
-        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/VTK3DBase.h
-        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget/QCP2DBase.h
 )
 
 # ============================================================
@@ -132,15 +138,21 @@ set(INCLUDE_FILES
 # ============================================================
 set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
-        ${CMAKE_SOURCE_DIR}/src/AppWindow.cpp
+
+        # Dock 面板（DockWidget 下统一收纳）
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/DAQDock.cpp
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/PTZDock.cpp
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/RUNDock.cpp
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/PLTDock.cpp
+        # 图表 widget（DockWidget/ChartWidget 子目录）
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/VTK3DBase.cpp
+        ${CMAKE_SOURCE_DIR}/src/DockWidget/ChartWidget/QCP2DBase.cpp
 
         # RUN（RUNManager 现为 header-only，无 .cpp）
 
         # Frame
         ${CMAKE_SOURCE_DIR}/src/FrameProcessor/LidarToolkit.cpp
         ${CMAKE_SOURCE_DIR}/src/FrameProcessor/FrameSaver.cpp
-        ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/VTK3DBase.cpp
-        ${CMAKE_SOURCE_DIR}/src/PLTTabWidget/QCP2DBase.cpp
 
         # Status
 
@@ -191,10 +203,8 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Params
         ${CMAKE_SOURCE_DIR}/include/Params/Composite
         ${CMAKE_SOURCE_DIR}/include/Widgets
-        ${CMAKE_SOURCE_DIR}/include/DAQTabWidget
-        ${CMAKE_SOURCE_DIR}/include/PTZTabWidget
-        ${CMAKE_SOURCE_DIR}/include/RUNTabWidget
-        ${CMAKE_SOURCE_DIR}/include/PLTTabWidget
+        ${CMAKE_SOURCE_DIR}/include/DockWidget
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
         ${CMAKE_SOURCE_DIR}/include/Handle
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Device
