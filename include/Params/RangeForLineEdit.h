@@ -10,57 +10,86 @@
 // ============================================================
 // 整数范围参数（全部定义于本文件）
 //
-//   RangeForLineEdit<T>   ← T = int | qint64
-//     ├─ IntRangeForLineEdit
-//     └─ Int64RangeForLineEdit
+// 层次结构（Base + 模板基类 + 具体类，connect 收敛到 Base）：
+//
+//   RangeForLineEditBase : QObject      ← label_/两个edit_/validator_/connect/两个纯虚槽
+//     └─ RangeForLineEdit<T>            ← lower_/upper_/min_/max_(T)/commitLower/Upper/T相关纯虚
+//          ├─ IntRangeForLineEdit
+//          └─ Int64RangeForLineEdit
 //
 // 构造时内建 QLabel + 两个 QLineEdit（无 parent），信号一次性连接。
-// UI 层通过 label() / lowerEdit() / upperEdit() 取指针后放入布局。
-// 构造函数中传入 callback(ok, lower, upper)，替代原 onLowerChanged / onUpperChanged。
+// editingFinished 连接落在非模板 QObject 基类，具体类不再写转发槽。
 // ============================================================
 
-template<typename T> class RangeForLineEdit {
+// ============================================================
+// RangeForLineEditBase — 非模板 QObject 基类：持 UI 控件 + connect + 虚槽
+// ============================================================
+class RangeForLineEditBase : public QObject
+{
+    Q_OBJECT
+public:
+    explicit RangeForLineEditBase(const QString &text, const QRegularExpression &pattern,
+                                  const QString &placeholder,
+                                  const QString &initialLower, const QString &initialUpper,
+                                  std::function<void(const QString &)> messageCallback,
+                                  QObject *parent = nullptr)
+        : QObject(parent),
+          validator_(pattern),
+          label_(new QLabel(text)),
+          lowerEdit_(new QLineEdit), upperEdit_(new QLineEdit),
+          messageCallback_(std::move(messageCallback)) {
+        lowerEdit_->setValidator(&validator_);
+        lowerEdit_->setPlaceholderText(placeholder);
+        lowerEdit_->setText(initialLower);
+        upperEdit_->setValidator(&validator_);
+        upperEdit_->setPlaceholderText(placeholder);
+        upperEdit_->setText(initialUpper);
+        connect(lowerEdit_, &QLineEdit::editingFinished, this, &RangeForLineEditBase::onLowerCommit);
+        connect(upperEdit_, &QLineEdit::editingFinished, this, &RangeForLineEditBase::onUpperCommit);
+    }
+
+    [[nodiscard]] QLabel *label() const { return label_; }
+    [[nodiscard]] QLineEdit *lowerEdit() const { return lowerEdit_; }
+    [[nodiscard]] QLineEdit *upperEdit() const { return upperEdit_; }
+
+protected:
+    virtual void onLowerCommit() = 0;
+    virtual void onUpperCommit() = 0;
+
+    QRegularExpressionValidator validator_;
+    QPointer<QLabel> label_;
+    QPointer<QLineEdit> lowerEdit_, upperEdit_;
+    std::function<void(const QString &)> messageCallback_;
+};
+
+// ============================================================
+// RangeForLineEdit<T> — 模板基类：范围值存储 + 提交逻辑 + T 相关算法
+// ============================================================
+template<typename T> class RangeForLineEdit : public RangeForLineEditBase {
     static_assert(std::is_same_v<T, int> || std::is_same_v<T, qint64>, "RangeForLineEdit<T>: T must be int or qint64");
 
 public:
-    // initialLower / initialUpper 由派生类在初始化列表中预先计算，
-    // 以规避基类构造函数内无法调用纯虚函数的限制。
     explicit RangeForLineEdit(const QString &text, const T &defaultLower, const T &defaultUpper, const T &min,
                               const T &max, const QRegularExpression &pattern, const QString &initialMin,
                               const QString &initialMax, const QString &initialLower, const QString &initialUpper,
                               std::function<void(bool, const T &, const T &)> callback = {},
-                              std::function<void(const QString &)> messageCallback = {})
-        : lower_(defaultLower), upper_(defaultUpper),
-          min_(min), max_(max), validator_(pattern),
-          label_(new QLabel(text)),
-          lowerEdit_(new QLineEdit), upperEdit_(new QLineEdit),
-          callback_(std::move(callback)),
-          messageCallback_(std::move(messageCallback)) {
-        const QString placeholder = QStringLiteral("[%1, %2]").arg(initialMin, initialMax);
-
-        lowerEdit_->setValidator(&validator_);
-        lowerEdit_->setPlaceholderText(placeholder);
-        lowerEdit_->setText(initialLower);
-
-        upperEdit_->setValidator(&validator_);
-        upperEdit_->setPlaceholderText(placeholder);
-        upperEdit_->setText(initialUpper);
-    }
+                              std::function<void(const QString &)> messageCallback = {},
+                              QObject *parent = nullptr)
+        : RangeForLineEditBase(text, pattern,
+                               QStringLiteral("[%1, %2]").arg(initialMin, initialMax),
+                               initialLower, initialUpper, std::move(messageCallback), parent),
+          lower_(defaultLower), upper_(defaultUpper),
+          min_(min), max_(max), callback_(std::move(callback)) {}
 
     virtual ~RangeForLineEdit() = default;
 
     // lower() == upper() 时表示范围自适应（由数据决定），消费方据此分支处理。
-    // 具体等于什么值不重要，只要相等即触发自适应语义。
     [[nodiscard]] bool isAutoRange() const { return lower_ == upper_; }
 
     [[nodiscard]] T lower() const { return lower_; }
     [[nodiscard]] T upper() const { return upper_; }
     [[nodiscard]] T rangeMin() const { return min_; }
     [[nodiscard]] T rangeMax() const { return max_; }
-
-    [[nodiscard]] QLabel *label() const { return label_; }
-    [[nodiscard]] QLineEdit *lowerEdit() const { return lowerEdit_; }
-    [[nodiscard]] QLineEdit *upperEdit() const { return upperEdit_; }
 
     bool setLower(const T &v) {
         if (v < min_ || v > max_ || v > upper_) { return false; }
@@ -77,11 +106,7 @@ public:
     }
 
 protected:
-    // 两个 editingFinished 槽体。派生类（QObject）各用一行转发槽以 PMF 接上：
-    //   connect(lowerEdit(), &QLineEdit::editingFinished, this, &Derived::onLowerCommit);
-    //   connect(upperEdit(), &QLineEdit::editingFinished, this, &Derived::onUpperCommit);
-    // 接收方=派生对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect。
-    // 槽须声明在派生类：PMF connect 把槽的类当 QObject*，本模板基类非 QObject。
+    // editingFinished 的槽体（依赖 T，故在 TBase）。
     void commitLower() {
         const QString input = lowerEdit_->text();
         if (input == toString(lower_)) { return; }
@@ -111,6 +136,9 @@ protected:
     }
 
 private:
+    void onLowerCommit() override { commitLower(); }
+    void onUpperCommit() override { commitUpper(); }
+
     virtual T fromString(const QString &str, bool &ok) const = 0;
 
     [[nodiscard]] virtual QString toString(const T &v) const = 0;
@@ -128,31 +156,24 @@ private:
     }
 
     T lower_, upper_, min_, max_;
-    QRegularExpressionValidator validator_;
-    QPointer<QLabel> label_;
-    QPointer<QLineEdit> lowerEdit_, upperEdit_;
     std::function<void(bool, const T &, const T &)> callback_;
-    std::function<void(const QString &)> messageCallback_;
 };
 
 
 // ------------------------------------------------------------
 // IntRangeForLineEdit —— int 具体化
 // ------------------------------------------------------------
-class IntRangeForLineEdit final : public QObject, public RangeForLineEdit<int> {
+class IntRangeForLineEdit final : public RangeForLineEdit<int> {
     Q_OBJECT
 public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit IntRangeForLineEdit(const QString &text, const int defaultLower, const int defaultUpper, const int min,
                                  const int max, std::function<void(const QString &)> messageCallback = {},
-                                 QObject *parent = nullptr) : QObject(parent), RangeForLineEdit<int>(
+                                 QObject *parent = nullptr) : RangeForLineEdit<int>(
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {
-        QObject::connect(lowerEdit(), &QLineEdit::editingFinished, this, &IntRangeForLineEdit::onLowerCommit);
-        QObject::connect(upperEdit(), &QLineEdit::editingFinished, this, &IntRangeForLineEdit::onUpperCommit);
-    }
+        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
@@ -164,9 +185,6 @@ signals:
     void rangeEdited(const int &lower, const int &upper);
 
 private:
-    void onLowerCommit() { commitLower(); }
-    void onUpperCommit() { commitUpper(); }
-
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
     [[nodiscard]] QString toString(const int &v) const override { return QString::number(v); }
 };
@@ -175,21 +193,18 @@ private:
 // ------------------------------------------------------------
 // Int64RangeForLineEdit —— qint64 具体化
 // ------------------------------------------------------------
-class Int64RangeForLineEdit final : public QObject, public RangeForLineEdit<qint64> {
+class Int64RangeForLineEdit final : public RangeForLineEdit<qint64> {
     Q_OBJECT
 public:
     // 固定范围：初始显示 [defaultLower, defaultUpper]
     explicit Int64RangeForLineEdit(const QString &text, const qint64 defaultLower, const qint64 defaultUpper,
                                    const qint64 min, const qint64 max,
                                    std::function<void(const QString &)> messageCallback = {},
-                                   QObject *parent = nullptr) : QObject(parent), RangeForLineEdit(
+                                   QObject *parent = nullptr) : RangeForLineEdit(
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,19}$") : QStringLiteral("^\\d{0,19}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback)) {
-        QObject::connect(lowerEdit(), &QLineEdit::editingFinished, this, &Int64RangeForLineEdit::onLowerCommit);
-        QObject::connect(upperEdit(), &QLineEdit::editingFinished, this, &Int64RangeForLineEdit::onUpperCommit);
-    }
+        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) {}
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
@@ -201,9 +216,6 @@ signals:
     void rangeEdited(const qint64 &lower, const qint64 &upper);
 
 private:
-    void onLowerCommit() { commitLower(); }
-    void onUpperCommit() { commitUpper(); }
-
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }
     [[nodiscard]] QString toString(const qint64 &v) const override { return QString::number(v); }
 };

@@ -11,25 +11,59 @@
 #include "Params/LenientValidator.h"
 
 // ============================================================
-// 双值 LineEdit 参数对象（全部定义于本文件，与 ParamForLineEdit 同构）
+// 双值 LineEdit 参数对象（全部定义于本文件）
 //
-// 层次结构：
+// 层次结构（Base + 模板基类 + 具体类，connect 收敛到 Base）：
 //
-//     DualParamForLineEdit<T>
-//     ├─ DualIntParamForLineEdit
-//     └─ DualDoubleParamForLineEdit
+//   DualParamForLineEditBase : QObject    ← label_/两个edit_/connect/两个纯虚槽
+//     └─ DualParamForLineEdit<T>          ← first_/second_(T)/commitFirst/Second/T相关纯虚
+//          ├─ DualIntParamForLineEdit
+//          └─ DualDoubleParamForLineEdit
 //
-// 一个 QLabel + 两个互相独立的 QLineEdit，把"两个相关但独立的标量"挤到一行
-// （如站点标定的 方位角 + 高度角）。两个值各有自己的 默认值 / 范围 / 校验 / 占位提示 /
-// 回调，互不约束——区别于 RangeForLineEdit 的 lower≤upper 范围语义。
-//
-// 构造参数 = ParamForLineEdit 的入参各复制一份（first/second），但 text 与
-// messageCallback 两者共享（一个标签、一条状态栏）。派生类用静态方法在初始化列表
-// 中预先算好 initialText / placeholder / validator，规避基类构造期不能调虚函数。
-// UI 层通过 label() / firstEdit() / secondEdit() 取指针放进布局（两编辑并排成一行）。
+// 一个 QLabel + 两个互相独立的 QLineEdit。两个值各有自己的 默认值 / 范围 / 校验 /
+// 占位提示 / 回调，互不约束——区别于 RangeForLineEdit 的 lower≤upper 范围语义。
+// editingFinished 连接落在非模板 QObject 基类，具体类不再写转发槽。
 // ============================================================
 
-template<typename T> class DualParamForLineEdit {
+// ============================================================
+// DualParamForLineEditBase — 非模板 QObject 基类：持 UI 控件 + connect + 虚槽
+// ============================================================
+class DualParamForLineEditBase : public QObject
+{
+    Q_OBJECT
+public:
+    explicit DualParamForLineEditBase(const QString &text,
+                                      const QString &firstText, const QString &secondText,
+                                      std::function<void(const QString &)> messageCallback,
+                                      QObject *parent = nullptr)
+        : QObject(parent),
+          firstText_(firstText), secondText_(secondText),
+          label_(new QLabel(text)), firstEdit_(new QLineEdit), secondEdit_(new QLineEdit),
+          messageCallback_(std::move(messageCallback)) {
+        firstEdit_->setSizePolicy(QSizePolicy::Ignored, firstEdit_->sizePolicy().verticalPolicy());
+        secondEdit_->setSizePolicy(QSizePolicy::Ignored, secondEdit_->sizePolicy().verticalPolicy());
+        connect(firstEdit_, &QLineEdit::editingFinished, this, &DualParamForLineEditBase::onFirstCommit);
+        connect(secondEdit_, &QLineEdit::editingFinished, this, &DualParamForLineEditBase::onSecondCommit);
+    }
+
+    [[nodiscard]] QLabel *label() const { return label_; }
+    [[nodiscard]] QLineEdit *firstEdit() const { return firstEdit_; }
+    [[nodiscard]] QLineEdit *secondEdit() const { return secondEdit_; }
+
+protected:
+    virtual void onFirstCommit() = 0;
+    virtual void onSecondCommit() = 0;
+
+    QString firstText_, secondText_;
+    QPointer<QLabel> label_;
+    QPointer<QLineEdit> firstEdit_, secondEdit_;
+    std::function<void(const QString &)> messageCallback_;
+};
+
+// ============================================================
+// DualParamForLineEdit<T> — 模板基类：双值存储 + 提交逻辑 + T 相关算法
+// ============================================================
+template<typename T> class DualParamForLineEdit : public DualParamForLineEditBase {
 public:
     explicit DualParamForLineEdit(const QString &text,
                                   const QString &firstText, T firstDefault, const QValidator *firstValidator,
@@ -38,31 +72,23 @@ public:
                                   const QString &secondText, T secondDefault, const QValidator *secondValidator,
                                   const QString &secondInitial, const QString &secondPlaceholder,
                                   std::function<void(bool, const T &)> secondCallback,
-                                  std::function<void(const QString &)> messageCallback)
-        : first_(std::move(firstDefault)), second_(std::move(secondDefault)),
-          firstText_(firstText), secondText_(secondText),
-          label_(new QLabel(text)), firstEdit_(new QLineEdit), secondEdit_(new QLineEdit),
-          firstCallback_(std::move(firstCallback)), secondCallback_(std::move(secondCallback)),
-          messageCallback_(std::move(messageCallback)) {
+                                  std::function<void(const QString &)> messageCallback,
+                                  QObject *parent = nullptr)
+        : DualParamForLineEditBase(text, firstText, secondText, std::move(messageCallback), parent),
+          first_(std::move(firstDefault)), second_(std::move(secondDefault)),
+          firstCallback_(std::move(firstCallback)), secondCallback_(std::move(secondCallback)) {
         firstEdit_->setValidator(firstValidator);
         firstEdit_->setPlaceholderText(firstPlaceholder);
         firstEdit_->setText(firstInitial);
         secondEdit_->setValidator(secondValidator);
         secondEdit_->setPlaceholderText(secondPlaceholder);
         secondEdit_->setText(secondInitial);
-        // 忽略 QLineEdit 自带的 ~17 字符首选宽度（否则一行两编辑求和、开局偏宽）：
-        // 横向 Ignored → 宽度全交父布局分配，仍能撑满 / 压缩（与 ParamForLineEdit 一致）。
-        firstEdit_->setSizePolicy(QSizePolicy::Ignored, firstEdit_->sizePolicy().verticalPolicy());
-        secondEdit_->setSizePolicy(QSizePolicy::Ignored, secondEdit_->sizePolicy().verticalPolicy());
     }
 
     virtual ~DualParamForLineEdit() = default;
 
     [[nodiscard]] T first() const { return first_; }
     [[nodiscard]] T second() const { return second_; }
-    [[nodiscard]] QLabel *label() const { return label_; }
-    [[nodiscard]] QLineEdit *firstEdit() const { return firstEdit_; }
-    [[nodiscard]] QLineEdit *secondEdit() const { return secondEdit_; }
 
     bool setFirst(const T &v) {
         if (!isValidFirst(v)) { return false; }
@@ -78,11 +104,7 @@ public:
     }
 
 protected:
-    // 两个 editingFinished 槽体。派生类（QObject）各用一行转发槽以 PMF 接上：
-    //   connect(firstEdit(),  &QLineEdit::editingFinished, this, &Derived::onFirstCommit);
-    //   connect(secondEdit(), &QLineEdit::editingFinished, this, &Derived::onSecondCommit);
-    // 接收方=派生对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect。
-    // 槽须声明在派生类：PMF connect 把槽的类当 QObject*，本模板基类非 QObject。
+    // editingFinished 的槽体（依赖 T，故在 TBase）。详见 ParamForLineEdit 同构注释。
     void commitFirst() {
         const QString input = firstEdit_->text();
         if (input == toString(first_)) { return; }
@@ -110,6 +132,9 @@ protected:
     }
 
 private:
+    void onFirstCommit() override { commitFirst(); }
+    void onSecondCommit() override { commitSecond(); }
+
     [[nodiscard]] virtual bool isValidFirst(const T &t) const = 0;
     [[nodiscard]] virtual bool isValidSecond(const T &t) const = 0;
 
@@ -129,18 +154,14 @@ private:
     }
 
     T first_, second_;
-    QString firstText_, secondText_;
-    QPointer<QLabel> label_;
-    QPointer<QLineEdit> firstEdit_, secondEdit_;
     std::function<void(bool, const T &)> firstCallback_, secondCallback_;
-    std::function<void(const QString &)> messageCallback_;
 };
 
 
 // ------------------------------------------------------------
 // DualIntParamForLineEdit —— int 具体化
 // ------------------------------------------------------------
-class DualIntParamForLineEdit final : public QObject, public DualParamForLineEdit<int> {
+class DualIntParamForLineEdit final : public DualParamForLineEdit<int> {
     Q_OBJECT public:
     static QString format(const int t) { return QString::number(t); }
     static int parse(const QString &s, bool &ok) { return s.toInt(&ok); }
@@ -159,8 +180,7 @@ class DualIntParamForLineEdit final : public QObject, public DualParamForLineEdi
                                      const QString &secondName, const int secondDefault, const int secondMin,
                                      const int secondMax,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     QObject *parent = nullptr) : QObject(parent),
-                                                                  DualParamForLineEdit(
+                                     QObject *parent = nullptr) : DualParamForLineEdit(
                                                                       text,
                                                                       firstName, firstDefault, makeValidator(firstMin),
                                                                       format(firstDefault),
@@ -174,21 +194,15 @@ class DualIntParamForLineEdit final : public QObject, public DualParamForLineEdi
                                                                       [this](const bool &ok, const int &v) {
                                                                           if (ok) emit secondEdited(v);
                                                                       },
-                                                                      std::move(messageCallback)),
+                                                                      std::move(messageCallback), parent),
                                                                   firstMin_(firstMin), firstMax_(firstMax),
-                                                                  secondMin_(secondMin), secondMax_(secondMax) {
-        QObject::connect(firstEdit(), &QLineEdit::editingFinished, this, &DualIntParamForLineEdit::onFirstCommit);
-        QObject::connect(secondEdit(), &QLineEdit::editingFinished, this, &DualIntParamForLineEdit::onSecondCommit);
-    }
+                                                                  secondMin_(secondMin), secondMax_(secondMax) {}
 
 signals:
     void firstEdited(const int &value);
     void secondEdited(const int &value);
 
 private:
-    void onFirstCommit() { commitFirst(); }
-    void onSecondCommit() { commitSecond(); }
-
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const int &t) const override { return format(t); }
     [[nodiscard]] bool isValidFirst(const int &t) const override { return validate(t, firstMin_, firstMax_); }
@@ -201,7 +215,7 @@ private:
 // ------------------------------------------------------------
 // DualDoubleParamForLineEdit —— double 具体化（方位角+高度角等）
 // ------------------------------------------------------------
-class DualDoubleParamForLineEdit final : public QObject, public DualParamForLineEdit<double> {
+class DualDoubleParamForLineEdit final : public DualParamForLineEdit<double> {
     Q_OBJECT public:
     static QString format(const double t) { return QString::number(t, 'f', 2); }
     static double parse(const QString &s, bool &ok) { return s.toDouble(&ok); }
@@ -221,8 +235,7 @@ class DualDoubleParamForLineEdit final : public QObject, public DualParamForLine
                                         const QString &secondName, const double secondDefault, const double secondMin,
                                         const double secondMax,
                                         std::function<void(const QString &)> messageCallback = {},
-                                        QObject *parent = nullptr) : QObject(parent),
-                                                                     DualParamForLineEdit(
+                                        QObject *parent = nullptr) : DualParamForLineEdit(
                                                                          text,
                                                                          firstName, firstDefault, makeValidator(firstMin),
                                                                          format(firstDefault),
@@ -236,21 +249,15 @@ class DualDoubleParamForLineEdit final : public QObject, public DualParamForLine
                                                                          [this](const bool &ok, const double &v) {
                                                                              if (ok) emit secondEdited(v);
                                                                          },
-                                                                         std::move(messageCallback)),
+                                                                         std::move(messageCallback), parent),
                                                                      firstMin_(firstMin), firstMax_(firstMax),
-                                                                     secondMin_(secondMin), secondMax_(secondMax) {
-        QObject::connect(firstEdit(), &QLineEdit::editingFinished, this, &DualDoubleParamForLineEdit::onFirstCommit);
-        QObject::connect(secondEdit(), &QLineEdit::editingFinished, this, &DualDoubleParamForLineEdit::onSecondCommit);
-    }
+                                                                     secondMin_(secondMin), secondMax_(secondMax) {}
 
 signals:
     void firstEdited(const double &value);
     void secondEdited(const double &value);
 
 private:
-    void onFirstCommit() { commitFirst(); }
-    void onSecondCommit() { commitSecond(); }
-
     double fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const double &t) const override { return format(t); }
     [[nodiscard]] bool isValidFirst(const double &t) const override { return validate(t, firstMin_, firstMax_); }

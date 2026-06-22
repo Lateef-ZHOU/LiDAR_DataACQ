@@ -24,21 +24,50 @@
 // ============================================================
 // 下拉框参数对象（全部定义于本文件）
 //
-//   ListForComboBox<T>
-//     ├─ BaudRateListForComboBox
-//     ├─ DataBitsListForComboBox
-//     ├─ StopBitsListForComboBox
-//     ├─ ParityListForComboBox
-//     ├─ SerialPortListForComboBox
-//     ├─ NetworkInterfaceListForComboBox
-//     └─ ColorMapListForComboBox
+// 层次结构（Base + 模板基类 + 具体类，connect 收敛到 Base）：
+//
+//   ListForComboBoxBase : QObject      ← combo_/label_/messageCallback_/connect/纯虚槽
+//     └─ ListForComboBox<T>            ← options_(含T)/callback_(含T)/value()/commitSelection()
+//          ├─ BaudRateListForComboBox
+//          ├─ ...
+//          └─ ColorMapListForComboBox
 //
 // 构造时内建 QLabel + QComboBox（无 parent），信号一次性连接。
-// UI 层通过 label() / combo() 取指针后放入布局。
-// 构造函数回调参数在选项变化时调用，替代原 bindTo / onChanged。
+// currentIndexChanged 连接落在非模板 QObject 基类，具体类不再写转发槽。
 // ============================================================
 
-template<typename T> class ListForComboBox {
+// ============================================================
+// ListForComboBoxBase — 非模板 QObject 基类：持 UI 控件 + connect + 虚槽
+// ============================================================
+class ListForComboBoxBase : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ListForComboBoxBase(const QString &text,
+                                 std::function<void(const QString &)> messageCallback,
+                                 QObject *parent = nullptr)
+        : QObject(parent),
+          label_(new QLabel(text)),
+          combo_(new QComboBox),
+          messageCallback_(std::move(messageCallback)) {
+        connect(combo_, &QComboBox::currentIndexChanged, this, &ListForComboBoxBase::onSelectionChanged);
+    }
+
+    [[nodiscard]] QLabel *label() const { return label_; }
+    [[nodiscard]] QComboBox *combo() const { return combo_; }
+
+protected:
+    virtual void onSelectionChanged() = 0;
+
+    QPointer<QLabel> label_;
+    QPointer<QComboBox> combo_;
+    std::function<void(const QString &)> messageCallback_;
+};
+
+// ============================================================
+// ListForComboBox<T> — 模板基类：选项存储 + 提交逻辑 + T 相关算法
+// ============================================================
+template<typename T> class ListForComboBox : public ListForComboBoxBase {
 public:
     using OptionList = QList<QPair<T, QString> >;
     using OptionListPtr = std::shared_ptr<const OptionList>;
@@ -53,19 +82,15 @@ public:
 
     explicit ListForComboBox(const QString &text, OptionListPtr options, const T &defaultValue,
                              std::function<void(const T &, const QString &)> callback,
-                             std::function<void(const QString &)> messageCallback = {})
-        : options_(std::move(options)),
-          label_(new QLabel(text)),
-          combo_(new QComboBox),
-          callback_(std::move(callback)),
-          messageCallback_(std::move(messageCallback)) {
+                             std::function<void(const QString &)> messageCallback = {},
+                             QObject *parent = nullptr)
+        : ListForComboBoxBase(text, std::move(messageCallback), parent),
+          options_(std::move(options)),
+          callback_(std::move(callback)) {
         if (const int index = indexOfOption(defaultValue); index != -1) {
             for (const auto &opt: *options_) { combo_->addItem(opt.second); }
             combo_->setCurrentIndex(index == -2 ? 0 : index);
         }
-        // connect 由 QObject 派生子类在构造函数里以 PMF 接入（onSelectionChanged →
-        // commitSelection），基类只提供槽体逻辑。原因：PMF connect 要求槽所属类是 QObject，
-        // 而本模板基类非 QObject——与 ParamForLineEdit 的 commitEdit/onEditCommit 同构。
     }
 
     virtual ~ListForComboBox() = default;
@@ -86,15 +111,8 @@ public:
         return true;
     }
 
-    [[nodiscard]] QLabel *label() const { return label_; }
-    [[nodiscard]] QComboBox *combo() const { return combo_; }
-
 protected:
-    // currentIndexChanged 的槽体。QObject 派生子类用一行转发槽以 PMF 接上：
-    //   void onSelectionChanged() { commitSelection(); }
-    //   connect(combo(), &QComboBox::currentIndexChanged, this, &Derived::onSelectionChanged);
-    // 接收方=派生参数对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect、无悬空可分析。
-    // 槽必须声明在派生类：Qt 的 PMF connect 把槽的类当 QObject*，而本模板基类非 QObject。
+    // currentIndexChanged 的槽体（依赖 T：callback_(value(), ...) 故在 TBase）。
     void commitSelection() {
         if (callback_) { callback_(value(), combo_->currentText()); }
         if (label_ && messageCallback_) {
@@ -103,6 +121,8 @@ protected:
     }
 
 private:
+    void onSelectionChanged() override { commitSelection(); }
+
     [[nodiscard]] int indexOfOption(const T &v) const {
         if (!options_ || options_->isEmpty()) { return -1; }
         for (int i = 0; i < options_->size(); ++i) { if (options_->at(i).first == v) { return i; } }
@@ -110,29 +130,22 @@ private:
     }
 
     OptionListPtr options_;
-    QPointer<QLabel> label_;
-    QPointer<QComboBox> combo_;
     std::function<void(const T &, const QString &)> callback_;
-    std::function<void(const QString &)> messageCallback_;
 };
 
 // ------------------------------------------------------------
 // BaudRateListForComboBox —— 波特率
 // ------------------------------------------------------------
-class BaudRateListForComboBox final : public QObject, public ListForComboBox<QSerialPort::BaudRate> {
+class BaudRateListForComboBox final : public ListForComboBox<QSerialPort::BaudRate> {
     Q_OBJECT public:
     explicit BaudRateListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::BaudRate &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600,
-                                     QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), defaultBaud, std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &BaudRateListForComboBox::onSelectionChanged);
-    }
+                                     QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), defaultBaud, std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
             {QSerialPort::Baud1200, "1200"}, {QSerialPort::Baud2400, "2400"}, {QSerialPort::Baud4800, "4800"},
@@ -146,20 +159,16 @@ private:
 // ------------------------------------------------------------
 // DataBitsListForComboBox —— 数据位
 // ------------------------------------------------------------
-class DataBitsListForComboBox final : public QObject, public ListForComboBox<QSerialPort::DataBits> {
+class DataBitsListForComboBox final : public ListForComboBox<QSerialPort::DataBits> {
     Q_OBJECT public:
     explicit DataBitsListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::DataBits &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::DataBits defaultBits = QSerialPort::Data8,
-                                     QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &DataBitsListForComboBox::onSelectionChanged);
-    }
+                                     QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
             {QSerialPort::Data5, "5"}, {QSerialPort::Data6, "6"}, {QSerialPort::Data7, "7"}, {QSerialPort::Data8, "8"},
@@ -171,20 +180,16 @@ private:
 // ------------------------------------------------------------
 // StopBitsListForComboBox —— 停止位
 // ------------------------------------------------------------
-class StopBitsListForComboBox final : public QObject, public ListForComboBox<QSerialPort::StopBits> {
+class StopBitsListForComboBox final : public ListForComboBox<QSerialPort::StopBits> {
     Q_OBJECT public:
     explicit StopBitsListForComboBox(const QString &text,
                                      std::function<void(const QSerialPort::StopBits &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
                                      const QSerialPort::StopBits defaultBits = QSerialPort::OneStop,
-                                     QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &StopBitsListForComboBox::onSelectionChanged);
-    }
+                                     QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
             {QSerialPort::OneStop, "1"}, {QSerialPort::OneAndHalfStop, "1.5"}, {QSerialPort::TwoStop, "2"},
@@ -196,20 +201,16 @@ private:
 // ------------------------------------------------------------
 // ParityListForComboBox —— 校验位
 // ------------------------------------------------------------
-class ParityListForComboBox final : public QObject, public ListForComboBox<QSerialPort::Parity> {
+class ParityListForComboBox final : public ListForComboBox<QSerialPort::Parity> {
     Q_OBJECT public:
     explicit ParityListForComboBox(const QString &text,
                                    std::function<void(const QSerialPort::Parity &, const QString &)> callback,
                                    std::function<void(const QString &)> messageCallback = {},
                                    const QSerialPort::Parity defaultParity = QSerialPort::NoParity,
-                                   QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), defaultParity, std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &ParityListForComboBox::onSelectionChanged);
-    }
+                                   QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), defaultParity, std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
             {QSerialPort::NoParity, "None"}, {QSerialPort::EvenParity, "Even"}, {QSerialPort::OddParity, "Odd"},
@@ -222,20 +223,16 @@ private:
 // ------------------------------------------------------------
 // SerialPortListForComboBox —— 串口选择
 // ------------------------------------------------------------
-class SerialPortListForComboBox final : public QObject, public ListForComboBox<QString> {
+class SerialPortListForComboBox final : public ListForComboBox<QString> {
     Q_OBJECT public:
     explicit SerialPortListForComboBox(const QString &text,
                                        std::function<void(const QString &, const QString &)> callback,
                                        std::function<void(const QString &)> messageCallback = {},
                                        const QString &defaultPort = firstAvailable(),
-                                       QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), defaultPort, std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &SerialPortListForComboBox::onSelectionChanged);
-    }
+                                       QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), defaultPort, std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr = buildOptions();
         return kPtr;
@@ -271,7 +268,7 @@ struct NetworkInterfaceInfo {
 // ------------------------------------------------------------
 // NetworkInterfaceListForComboBox —— 网络接口选择
 // ------------------------------------------------------------
-class NetworkInterfaceListForComboBox final : public QObject, public ListForComboBox<NetworkInterfaceInfo> {
+class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInterfaceInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr = buildOptions();
@@ -309,14 +306,10 @@ public:
                                              std::function<void(const NetworkInterfaceInfo &, const QString &)> callback,
                                              std::function<void(const QString &)> messageCallback
                                              = {},
-                                             QObject *parent = nullptr) : QObject(parent), ListForComboBox(
-        text, sharedOptions(), firstAvailable(), std::move(callback), std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &NetworkInterfaceListForComboBox::onSelectionChanged);
-    }
+                                             QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), firstAvailable(), std::move(callback), std::move(messageCallback), parent) {}
 
 private:
-    void onSelectionChanged() { commitSelection(); }
-
     static NetworkInterfaceInfo firstAvailable() {
         const auto &opts = *sharedOptions();
         return opts.isEmpty() ? NetworkInterfaceInfo{} : opts.first().first;
@@ -339,7 +332,7 @@ enum class ColorMap {
 // ------------------------------------------------------------
 // ColorMapListForComboBox —— 颜色图选择（VTK LUT 预构建缓存）
 // ------------------------------------------------------------
-class ColorMapListForComboBox final : public QObject, public ListForComboBox<ColorMap> {
+class ColorMapListForComboBox final : public ListForComboBox<ColorMap> {
     Q_OBJECT
     using LutMap = std::map<ColorMap, vtkSmartPointer<vtkLookupTable> >;
 
@@ -355,12 +348,10 @@ public:
     explicit ColorMapListForComboBox(const QString &text,
                                      std::function<void(const QString &)> messageCallback = {},
                                      const ColorMap defaultColorMap = ColorMap::Turbo,
-                                     QObject *parent = nullptr) : QObject(parent), ListForComboBox(
+                                     QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultColorMap,
         [this](const ColorMap &cmap, const QString &) { emit colorMapChanged(cmap); },
-        std::move(messageCallback)) {
-        connect(combo(), &QComboBox::currentIndexChanged, this, &ColorMapListForComboBox::onSelectionChanged);
-    }
+        std::move(messageCallback), parent) {}
 
 signals:
     void colorMapChanged(const ColorMap &cmap);
@@ -374,7 +365,6 @@ public:
     [[nodiscard]] const vtkLookupTable *getLut() const { return getLut(value()); }
 
 private:
-    void onSelectionChanged() { commitSelection(); }
     static vtkSmartPointer<vtkLookupTable> buildLut(const ColorMap colorMap) {
         const auto ctf = vtkSmartPointer<vtkColorTransferFunction>::New();
         ctf->SetColorSpaceToRGB();

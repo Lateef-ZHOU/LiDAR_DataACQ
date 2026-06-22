@@ -14,51 +14,89 @@
 // ============================================================
 // 单值 LineEdit 参数对象（全部定义于本文件）
 //
-// 层次结构：
+// 层次结构（Base + 模板基类 + 具体类，connect 收敛到 Base）：
 //
-//     ├─ IntParamForLineEdit
-//     ├─ Int64ParamForLineEdit
-//     ├─ IPv4ParamForLineEdit
-//     └─ MACParamForLineEdit
+//   ParamForLineEditBase : QObject          ← edit_/label_/messageCallback_/connect/纯虚槽
+//     └─ ParamForLineEdit<T>                ← value_(T)/callback_(含T)/commitEdit()/T相关纯虚
+//          ├─ IntParamForLineEdit
+//          ├─ Int64ParamForLineEdit
+//          ├─ DoubleParamForLineEdit
+//          ├─ IPv4ParamForLineEdit
+//          └─ MACParamForLineEdit
 //
 // 构造时内建 QLabel + QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / edit() 取指针后放入布局（Qt 自动 reparent）。
 // 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
 // LenientValidator 已抽出到 Params/LenientValidator.h（与 DualParamForLineEdit 共用）。
 //
-// editingFinished 连接采用 PMF：接收方=派生参数对象自身（QObject），
-// 由 ~QObject 自动断连。零捕获、无手动 disconnect、无逐站点寿命分析——
-// 安全是连接形式的属性，不是纪律。槽体 commitEdit() 在基类，派生类用一行
-// 转发槽 onEditCommit() 接上（详见基类 commitEdit 注释）。
+// editingFinished 连接采用 PMF，落在非模板 QObject 基类 ParamForLineEditBase：
+// connect 指向 Base 的纯虚槽 onEditCommit，由 TBase<T> override 调 commitEdit()。
+// 接收方=本对象 → ~QObject 自动断连；零捕获、无手动 disconnect。
+// 具体类不再需要转发槽（旧模式每个派生类各写 onEditCommit(){commitEdit();}）。
 // ============================================================
 
-template<typename T> class ParamForLineEdit {
+// ============================================================
+// ParamForLineEditBase — 非模板 QObject 基类：持 UI 控件 + connect + 虚槽
+//
+// 把不依赖模板参数 T 的部分（QLabel/QLineEdit 指针、messageCallback、connect 接线）
+// 收成一层 QObject 基类，使 PMF connect 的槽落在 QObject 成员上——
+// 与 DeviceBase 之于 Device<H,T> 同构。
+// commitEdit() 依赖 T（fromString→T / isValid(T) / callback_(T)），留在 TBase。
+// ============================================================
+class ParamForLineEditBase : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ParamForLineEditBase(const QString &text,
+                                  std::function<void(const QString &)> messageCallback,
+                                  QObject *parent = nullptr)
+        : QObject(parent),
+          label_(new QLabel(text)),
+          edit_(new QLineEdit),
+          messageCallback_(std::move(messageCallback))
+    {
+        // 忽略 QLineEdit 自带的 ~17 字符首选宽度（否则面板按它求和、开局偏宽）：
+        // 横向 Ignored → 不抬高布局首选宽，仍能撑满 / 压缩，宽度全交父布局分配。
+        edit_->setSizePolicy(QSizePolicy::Ignored, edit_->sizePolicy().verticalPolicy());
+        connect(edit_, &QLineEdit::editingFinished, this, &ParamForLineEditBase::onEditCommit);
+    }
+
+    [[nodiscard]] QLabel *label() const { return label_; }
+    [[nodiscard]] QLineEdit *edit() const { return edit_; }
+
+protected:
+    // editingFinished 的虚槽：TBase<T> override 调 commitEdit()。
+    virtual void onEditCommit() = 0;
+
+    QPointer<QLabel> label_;
+    QPointer<QLineEdit> edit_;
+    std::function<void(const QString &)> messageCallback_;
+};
+
+// ============================================================
+// ParamForLineEdit<T> — 模板基类：值存储 + 提交逻辑 + T 相关算法
+// ============================================================
+template<typename T> class ParamForLineEdit : public ParamForLineEditBase {
 public:
     // initialText / placeholder 由派生类在初始化列表中用静态方法预先计算，
     // 以规避基类构造函数内无法调用纯虚函数的限制。
     explicit ParamForLineEdit(const QString &text, T defaultValue, const QValidator *validator,
                               const QString &initialText, const QString &placeholder,
                               std::function<void(bool, const T &)> callback,
-                              std::function<void(const QString &)> messageCallback) : value_(std::move(defaultValue)),
-                                                                                      label_(new QLabel(text)),
-                                                                                      edit_(new QLineEdit),
-                                                                                      callback_(std::move(callback)),
-                                                                                      messageCallback_(
-                                                                                          std::move(messageCallback)) {
+                              std::function<void(const QString &)> messageCallback,
+                              QObject *parent = nullptr)
+        : ParamForLineEditBase(text, std::move(messageCallback), parent),
+          value_(std::move(defaultValue)),
+          callback_(std::move(callback)) {
         edit_->setValidator(validator);
         edit_->setPlaceholderText(placeholder);
         edit_->setText(initialText);
-        // 忽略 QLineEdit 自带的 ~17 字符首选宽度（否则面板按它求和、开局偏宽）：
-        // 横向 Ignored → 不抬高布局首选宽，仍能撑满 / 压缩，宽度全交父布局分配。
-        edit_->setSizePolicy(QSizePolicy::Ignored, edit_->sizePolicy().verticalPolicy());
     }
 
     virtual ~ParamForLineEdit() = default;
 
     [[nodiscard]] T value() const { return value_; }
     [[nodiscard]] QString toString() const { return toString(value_); }
-    [[nodiscard]] QLabel *label() const { return label_; }
-    [[nodiscard]] QLineEdit *edit() const { return edit_; }
 
     bool setValue(const T &v) {
         if (!isValid(v)) { return false; }
@@ -68,11 +106,8 @@ public:
     }
 
 protected:
-    // editingFinished 的槽体。派生类（QObject）用一行转发槽以 PMF 接上：
-    //   void onEditCommit() { commitEdit(); }
-    //   connect(edit(), &QLineEdit::editingFinished, this, &Derived::onEditCommit);
-    // 接收方=派生参数对象自身 → ~QObject 自动断连；零捕获、无手动 disconnect、无悬空可分析。
-    // 槽必须声明在派生类：Qt 的 PMF connect 把槽的类当 QObject*，而本模板基类非 QObject。
+    // editingFinished 的槽体：读输入 → 校验 → 通知。
+    // 依赖 T（fromString→T / isValid(T) / callback_(T)），故留在 TBase 而非 Base。
     void commitEdit() {
         const QString input = edit_->text();
         if (input == toString()) { return; }
@@ -88,6 +123,8 @@ protected:
     }
 
 private:
+    void onEditCommit() override { commitEdit(); }
+
     [[nodiscard]] virtual bool isValid(const T &t) const = 0;
 
     virtual T fromString(const QString &str, bool &ok) const = 0;
@@ -101,17 +138,14 @@ private:
     }
 
     T value_;
-    QPointer<QLabel> label_;
-    QPointer<QLineEdit> edit_;
     std::function<void(bool, const T &)> callback_;
-    std::function<void(const QString &)> messageCallback_;
 };
 
 
 // ------------------------------------------------------------
 // IntParamForLineEdit —— int 具体化
 // ------------------------------------------------------------
-class IntParamForLineEdit final : public QObject, public ParamForLineEdit<int> {
+class IntParamForLineEdit final : public ParamForLineEdit<int> {
     Q_OBJECT public:
     static QString format(const int t) { return QString::number(t); }
     static int parse(const QString &s, bool &ok) { return s.toInt(&ok); }
@@ -120,8 +154,7 @@ class IntParamForLineEdit final : public QObject, public ParamForLineEdit<int> {
 
     explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min, const int max,
                                  std::function<void(const QString &)> messageCallback = {},
-                                 QObject *parent = nullptr) : QObject(parent),
-                                                              ParamForLineEdit(
+                                 QObject *parent = nullptr) : ParamForLineEdit(
                                                                   text, defaultValue,
                                                                   new QRegularExpressionValidator(
                                                                       QRegularExpression(
@@ -130,11 +163,9 @@ class IntParamForLineEdit final : public QObject, public ParamForLineEdit<int> {
                                                                   format(defaultValue), hint(min, max),
                                                                   [this](const bool &ok, const int &v) {
                                                                       if (ok) emit valueEdited(v);
-                                                                  }, std::move(messageCallback)),
+                                                                  }, std::move(messageCallback), parent),
                                                               min_(min),
-                                                              max_(max) {
-        QObject::connect(edit(), &QLineEdit::editingFinished, this, &IntParamForLineEdit::onEditCommit);
-    }
+                                                              max_(max) {}
 
     [[nodiscard]] int rangeMin() const { return min_; }
     [[nodiscard]] int rangeMax() const { return max_; }
@@ -143,8 +174,6 @@ signals:
     void valueEdited(const int &value);
 
 private:
-    void onEditCommit() { commitEdit(); }
-
     int fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const int &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const int &t) const override { return validate(t, min_, max_); }
@@ -156,7 +185,7 @@ private:
 // ------------------------------------------------------------
 // Int64ParamForLineEdit —— qint64 具体化
 // ------------------------------------------------------------
-class Int64ParamForLineEdit final : public QObject, public ParamForLineEdit<qint64> {
+class Int64ParamForLineEdit final : public ParamForLineEdit<qint64> {
     Q_OBJECT public:
     static QString format(const qint64 t) { return QString::number(t); }
     static qint64 parse(const QString &s, bool &ok) { return s.toLongLong(&ok); }
@@ -165,8 +194,7 @@ class Int64ParamForLineEdit final : public QObject, public ParamForLineEdit<qint
 
     explicit Int64ParamForLineEdit(const QString &text, const qint64 defaultValue, const qint64 min, const qint64 max,
                                    std::function<void(const QString &)> messageCallback = {},
-                                   QObject *parent = nullptr) : QObject(parent),
-                                                                ParamForLineEdit(
+                                   QObject *parent = nullptr) : ParamForLineEdit(
                                                                     text, defaultValue,
                                                                     new QRegularExpressionValidator(
                                                                         QRegularExpression(
@@ -175,11 +203,9 @@ class Int64ParamForLineEdit final : public QObject, public ParamForLineEdit<qint
                                                                     format(defaultValue), hint(min, max),
                                                                     [this](const bool &ok, const qint64 &v) {
                                                                         if (ok) emit valueEdited(v);
-                                                                    }, std::move(messageCallback)),
+                                                                    }, std::move(messageCallback), parent),
                                                                 min_(min),
-                                                                max_(max) {
-        QObject::connect(edit(), &QLineEdit::editingFinished, this, &Int64ParamForLineEdit::onEditCommit);
-    }
+                                                                max_(max) {}
 
     [[nodiscard]] qint64 rangeMin() const { return min_; }
     [[nodiscard]] qint64 rangeMax() const { return max_; }
@@ -188,8 +214,6 @@ signals:
     void valueEdited(const qint64 &value);
 
 private:
-    void onEditCommit() { commitEdit(); }
-
     qint64 fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const qint64 &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const qint64 &t) const override { return validate(t, min_, max_); }
@@ -201,7 +225,7 @@ private:
 // ------------------------------------------------------------
 // DoubleParamForLineEdit —— double 具体化（小数角度等）
 // ------------------------------------------------------------
-class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<double> {
+class DoubleParamForLineEdit final : public ParamForLineEdit<double> {
     Q_OBJECT public:
     static QString format(const double t) { return QString::number(t, 'f', 2); }
     static double parse(const QString &s, bool &ok) { return s.toDouble(&ok); }
@@ -210,8 +234,7 @@ class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<dou
 
     explicit DoubleParamForLineEdit(const QString &text, const double defaultValue, const double min, const double max,
                                     std::function<void(const QString &)> messageCallback = {},
-                                    QObject *parent = nullptr) : QObject(parent),
-                                                                 ParamForLineEdit(
+                                    QObject *parent = nullptr) : ParamForLineEdit(
                                                                      text, defaultValue,
                                                                      new QRegularExpressionValidator(
                                                                          QRegularExpression(
@@ -221,11 +244,9 @@ class DoubleParamForLineEdit final : public QObject, public ParamForLineEdit<dou
                                                                      format(defaultValue), hint(min, max),
                                                                      [this](const bool &ok, const double &v) {
                                                                          if (ok) emit valueEdited(v);
-                                                                     }, std::move(messageCallback)),
+                                                                     }, std::move(messageCallback), parent),
                                                                  min_(min),
-                                                                 max_(max) {
-        QObject::connect(edit(), &QLineEdit::editingFinished, this, &DoubleParamForLineEdit::onEditCommit);
-    }
+                                                                 max_(max) {}
 
     [[nodiscard]] double rangeMin() const { return min_; }
     [[nodiscard]] double rangeMax() const { return max_; }
@@ -234,8 +255,6 @@ signals:
     void valueEdited(const double &value);
 
 private:
-    void onEditCommit() { commitEdit(); }
-
     double fromString(const QString &s, bool &ok) const override { return parse(s, ok); }
     [[nodiscard]] QString toString(const double &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const double &t) const override { return validate(t, min_, max_); }
@@ -247,7 +266,7 @@ private:
 // ------------------------------------------------------------
 // IPv4ParamForLineEdit —— T = quint32（主机字节序）
 // ------------------------------------------------------------
-class IPv4ParamForLineEdit final : public QObject, public ParamForLineEdit<quint32> {
+class IPv4ParamForLineEdit final : public ParamForLineEdit<quint32> {
     Q_OBJECT public:
     static quint32 parse(const QString &str, bool &ok) {
         const QStringList parts = str.split(QLatin1Char('.'));
@@ -284,8 +303,7 @@ class IPv4ParamForLineEdit final : public QObject, public ParamForLineEdit<quint
 
     explicit IPv4ParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
                                   const QString &defaultAddr = QStringLiteral("0.0.0.0"),
-                                  QObject *parent = nullptr) : QObject(parent),
-                                                               ParamForLineEdit(
+                                  QObject *parent = nullptr) : ParamForLineEdit(
                                                                    text, parse(defaultAddr),
                                                                    new QRegularExpressionValidator(
                                                                        QRegularExpression(
@@ -294,9 +312,7 @@ class IPv4ParamForLineEdit final : public QObject, public ParamForLineEdit<quint
                                                                    format(parse(defaultAddr)), hint(),
                                                                    [this](const bool &ok, const quint32 &v) {
                                                                        if (ok) emit valueEdited(v);
-                                                                   }, std::move(messageCallback)) {
-        QObject::connect(edit(), &QLineEdit::editingFinished, this, &IPv4ParamForLineEdit::onEditCommit);
-    }
+                                                                   }, std::move(messageCallback), parent) {}
 
     [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
 
@@ -304,8 +320,6 @@ signals:
     void valueEdited(const quint32 &value);
 
 private:
-    void onEditCommit() { commitEdit(); }
-
     quint32 fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
     [[nodiscard]] QString toString(const quint32 &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const quint32 &t) const override { return validate(t); }
@@ -315,7 +329,7 @@ private:
 // ------------------------------------------------------------
 // MACParamForLineEdit —— T = QByteArray（6 字节，网络顺序）
 // ------------------------------------------------------------
-class MACParamForLineEdit final : public QObject, public ParamForLineEdit<QByteArray> {
+class MACParamForLineEdit final : public ParamForLineEdit<QByteArray> {
     Q_OBJECT public:
     static QByteArray parse(const QString &str, bool &ok) {
         QString cleaned = str;
@@ -363,8 +377,7 @@ class MACParamForLineEdit final : public QObject, public ParamForLineEdit<QByteA
 
     explicit MACParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
                                  const QString &defaultMAC = QStringLiteral("00-00-00-00-00-00"),
-                                 QObject *parent = nullptr) : QObject(parent),
-                                                              ParamForLineEdit(
+                                 QObject *parent = nullptr) : ParamForLineEdit(
                                                                   text, parse(defaultMAC),
                                                                   new LenientValidator(
                                                                       QRegularExpression(
@@ -373,16 +386,12 @@ class MACParamForLineEdit final : public QObject, public ParamForLineEdit<QByteA
                                                                   format(parse(defaultMAC)), hint(),
                                                                   [this](const bool &ok, const QByteArray &v) {
                                                                       if (ok) emit valueEdited(v);
-                                                                  }, std::move(messageCallback)) {
-        QObject::connect(edit(), &QLineEdit::editingFinished, this, &MACParamForLineEdit::onEditCommit);
-    }
+                                                                  }, std::move(messageCallback), parent) {}
 
 signals:
     void valueEdited(const QByteArray &value);
 
 private:
-    void onEditCommit() { commitEdit(); }
-
     QByteArray fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
     [[nodiscard]] QString toString(const QByteArray &t) const override { return format(t); }
     [[nodiscard]] bool isValid(const QByteArray &t) const override { return validate(t); }
