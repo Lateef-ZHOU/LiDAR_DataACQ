@@ -129,6 +129,7 @@ set(INCLUDE_FILES
 
         # Frame
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/LidarToolkit.h
+        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/ProcessTask.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameProcessor.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameSaver.h
 )

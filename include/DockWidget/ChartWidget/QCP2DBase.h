@@ -53,34 +53,6 @@ private:
 };
 
 // ============================================================
-// QCP2DBase — WS + CNR 双视图容器
-//
-// 内部左右排列两个 QCP2DPanel，crosshair 联动。
-// 构造时传入 IntRangeForLineEdit 引用，内部完成信号连接。
-// ============================================================
-class QCP2DBase : public QWidget {
-    Q_OBJECT public:
-    explicit QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange, const IntRangeForLineEdit &cnrRange,
-                       QWidget *parent = nullptr);
-
-public slots:
-    // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
-    void updateWS(const std::shared_ptr<const QVector<double>> &data) const { wsPanel_->updateData(data); }
-    void updateCNR(const std::shared_ptr<const QVector<double>> &data) const { cnrPanel_->updateData(data); }
-
-    void setDistRange(const int &distMin, const int &distMax) const {
-        wsPanel_->setDistRange(distMin, distMax);
-        cnrPanel_->setDistRange(distMin, distMax);
-    }
-    void setWSRange(const int &dataMin, const int &dataMax) const { wsPanel_->setDataRange(dataMin, dataMax); }
-    void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
-
-private:
-    QCP2DPanel *wsPanel_;
-    QCP2DPanel *cnrPanel_;
-};
-
-// ============================================================
 // QCP2DPanel — inline 实现（合并自 QCP2DBase.cpp，header-only）
 // ============================================================
 
@@ -241,6 +213,34 @@ inline void QCP2DPanel::onMouseMove(QMouseEvent *event) {
     applyCrosshair(row);
     emit rowHovered(row);
 }
+
+// ============================================================
+// QCP2DBase — WS + CNR 双视图容器
+//
+// 内部左右排列两个 QCP2DPanel，crosshair 联动。
+// 构造时传入 IntRangeForLineEdit 引用，内部完成信号连接。
+// ============================================================
+class QCP2DBase : public QWidget {
+    Q_OBJECT public:
+    explicit QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange, const IntRangeForLineEdit &cnrRange,
+                       QWidget *parent = nullptr);
+
+public slots:
+    // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
+    void updateWS(const std::shared_ptr<const QVector<double>> &data) const { wsPanel_->updateData(data); }
+    void updateCNR(const std::shared_ptr<const QVector<double>> &data) const { cnrPanel_->updateData(data); }
+
+    void setDistRange(const int &distMin, const int &distMax) const {
+        wsPanel_->setDistRange(distMin, distMax);
+        cnrPanel_->setDistRange(distMin, distMax);
+    }
+    void setWSRange(const int &dataMin, const int &dataMax) const { wsPanel_->setDataRange(dataMin, dataMax); }
+    void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
+
+private:
+    QCP2DPanel *wsPanel_;
+    QCP2DPanel *cnrPanel_;
+};
 
 // ============================================================
 // QCP2DBase — inline 实现（合并自 QCP2DBase.cpp，header-only）

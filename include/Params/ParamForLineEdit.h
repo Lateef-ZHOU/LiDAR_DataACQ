@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <QByteArray>
 #include <QLabel>
 #include <QLineEdit>
@@ -80,15 +81,16 @@ template<typename T> class ParamForLineEdit : public ParamForLineEditBase {
 public:
     // initialText / placeholder 由派生类在初始化列表中用静态方法预先计算，
     // 以规避基类构造函数内无法调用纯虚函数的限制。
-    explicit ParamForLineEdit(const QString &text, T defaultValue, const QValidator *validator,
+    explicit ParamForLineEdit(const QString &text, T defaultValue, QValidator *validator,
                               const QString &initialText, const QString &placeholder,
                               std::function<void(bool, const T &)> callback,
                               std::function<void(const QString &)> messageCallback,
                               QObject *parent = nullptr)
         : ParamForLineEditBase(text, std::move(messageCallback), parent),
+          validator_(validator),
           value_(std::move(defaultValue)),
           callback_(std::move(callback)) {
-        edit_->setValidator(validator);
+        edit_->setValidator(validator_.get()); // unique_ptr 持有（QLineEdit::setValidator 不接管所有权）
         edit_->setPlaceholderText(placeholder);
         edit_->setText(initialText);
     }
@@ -137,6 +139,7 @@ private:
         edit_->setText(toString(value_));
     }
 
+    std::unique_ptr<QValidator> validator_; // 拥有 validator（消除原裸 new 泄漏；与 Range 的成员持有同构）
     T value_;
     std::function<void(bool, const T &)> callback_;
 };

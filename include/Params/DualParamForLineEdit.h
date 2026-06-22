@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <QLabel>
 #include <QLineEdit>
 #include <QObject>
@@ -66,21 +67,22 @@ protected:
 template<typename T> class DualParamForLineEdit : public DualParamForLineEditBase {
 public:
     explicit DualParamForLineEdit(const QString &text,
-                                  const QString &firstText, T firstDefault, const QValidator *firstValidator,
+                                  const QString &firstText, T firstDefault, QValidator *firstValidator,
                                   const QString &firstInitial, const QString &firstPlaceholder,
                                   std::function<void(bool, const T &)> firstCallback,
-                                  const QString &secondText, T secondDefault, const QValidator *secondValidator,
+                                  const QString &secondText, T secondDefault, QValidator *secondValidator,
                                   const QString &secondInitial, const QString &secondPlaceholder,
                                   std::function<void(bool, const T &)> secondCallback,
                                   std::function<void(const QString &)> messageCallback,
                                   QObject *parent = nullptr)
         : DualParamForLineEditBase(text, firstText, secondText, std::move(messageCallback), parent),
+          firstValidator_(firstValidator), secondValidator_(secondValidator),
           first_(std::move(firstDefault)), second_(std::move(secondDefault)),
           firstCallback_(std::move(firstCallback)), secondCallback_(std::move(secondCallback)) {
-        firstEdit_->setValidator(firstValidator);
+        firstEdit_->setValidator(firstValidator_.get()); // unique_ptr 持有（setValidator 不接管）
         firstEdit_->setPlaceholderText(firstPlaceholder);
         firstEdit_->setText(firstInitial);
-        secondEdit_->setValidator(secondValidator);
+        secondEdit_->setValidator(secondValidator_.get());
         secondEdit_->setPlaceholderText(secondPlaceholder);
         secondEdit_->setText(secondInitial);
     }
@@ -153,6 +155,7 @@ private:
         secondEdit_->setText(toString(second_));
     }
 
+    std::unique_ptr<QValidator> firstValidator_, secondValidator_; // 拥有 validator（消除原 makeValidator(this) 的构造期 UB + 泄漏）
     T first_, second_;
     std::function<void(bool, const T &)> firstCallback_, secondCallback_;
 };
@@ -169,9 +172,12 @@ class DualIntParamForLineEdit final : public DualParamForLineEdit<int> {
     static QString hint(const QString &name, const int min, const int max) {
         return QStringLiteral("%1 [%2, %3]").arg(name).arg(min).arg(max);
     }
-    QValidator *makeValidator(const int min) {
+    // static + 不带 parent：原 `, this` 在基类 mem-initializer 实参里求值，此刻 QObject
+    // 基尚未构造，把 this 转成 QObject* 登记父子是 [class.cdtor]/3 的 UB。validator 的
+    // 所有权改由 DualParamForLineEditBase 经 unique_ptr 持有，这里只造不挂。
+    static QValidator *makeValidator(const int min) {
         return new QRegularExpressionValidator(
-            QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), this);
+            QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")));
     }
 
     explicit DualIntParamForLineEdit(const QString &text,
@@ -223,10 +229,11 @@ class DualDoubleParamForLineEdit final : public DualParamForLineEdit<double> {
     static QString hint(const QString &name, const double min, const double max) {
         return QStringLiteral("%1 [%2, %3]").arg(name).arg(min).arg(max);
     }
-    QValidator *makeValidator(const double min) {
+    // static + 不带 parent（理由同 DualIntParamForLineEdit::makeValidator）。
+    static QValidator *makeValidator(const double min) {
         return new QRegularExpressionValidator(
             QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,6}(\\.\\d{0,4})?$")
-                                       : QStringLiteral("^\\d{0,6}(\\.\\d{0,4})?$")), this);
+                                       : QStringLiteral("^\\d{0,6}(\\.\\d{0,4})?$")));
     }
 
     explicit DualDoubleParamForLineEdit(const QString &text,

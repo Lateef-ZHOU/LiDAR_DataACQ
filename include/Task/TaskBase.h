@@ -78,10 +78,12 @@ public:
     //
     // 典型用法：
     //   auto bytes = ResultBase::takeBytes(std::move(daqResult));   // daqResult 现在已亡
-    [[nodiscard]] static QByteArray takeBytes(std::unique_ptr<ResultBase> result)
+    [[nodiscard]] static QByteArray takeBytes(std::unique_ptr<const ResultBase> result)
     {
-        return std::move(static_cast<QByteArray &>(*result));
-        // result 在此处析构 → 空壳 Result 销毁
+        // result 已 const，但 QByteArray 子对象需要非 const 才能 move——这里对 pointee
+        // 去 const 安全：result 是 unique_ptr 按值消费，move 后立即析构，无别处引用。
+        return std::move(const_cast<QByteArray &>(
+                             static_cast<const QByteArray &>(*result)));
     }
 
     // 杀鸡取卵 · 零 move 版本：把 Result 整体抬进一个 shared_ptr，再用
@@ -98,9 +100,9 @@ public:
     // 典型用法：
     //   auto frame = ResultBase::takeFrame(std::move(daqResult));   // shared_ptr<const QByteArray>
     [[nodiscard]] static std::shared_ptr<const QByteArray>
-    takeFrame(std::unique_ptr<ResultBase> result)
+    takeFrame(std::unique_ptr<const ResultBase> result)
     {
-        std::shared_ptr<ResultBase> holder(std::move(result));
+        std::shared_ptr<const ResultBase> holder(std::move(result));
         return std::shared_ptr<const QByteArray>(
             holder, static_cast<const QByteArray *>(holder.get()));
     }
@@ -159,7 +161,7 @@ public:
     void install(std::coroutine_handle<> h) noexcept { h_ = h; }
 
     // [主] Awaiter await_resume 取走结果（唯一公开取口，碰不到句柄、不触发恢复）。
-    [[nodiscard]] std::unique_ptr<ResultT> take() noexcept { return std::move(result_); }
+    [[nodiscard]] std::unique_ptr<const ResultT> take() noexcept { return std::move(result_); }
 
 private:
     template <typename, typename>
@@ -168,7 +170,7 @@ private:
     // [主] finishRun 调：写结果 + 恢复协程。先清 h_ 再 resume —— durable：finishRun
     //      用 lock() promote 出的 shared 局部把 Task 撑过整个 resume，就地析构
     //      Awaiter（连带最后一个 shared）后仍安全返回。
-    void deliver(std::unique_ptr<ResultT> r) noexcept
+    void deliver(std::unique_ptr<const ResultT> r) noexcept
     {
         result_ = std::move(r);
         auto h = h_;
@@ -177,7 +179,7 @@ private:
             h.resume();
     }
 
-    std::unique_ptr<ResultT> result_; // [主] 交付载荷（await_resume take 走）
+    std::unique_ptr<const ResultT> result_; // [主] 交付载荷（await_resume take 走）
     std::coroutine_handle<> h_;       // [主] 续体（deliver 恢复，非拥有）
 };
 

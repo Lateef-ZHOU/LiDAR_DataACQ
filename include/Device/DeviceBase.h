@@ -221,7 +221,12 @@ public:
 
     ~Device() override
     {
-        // 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
+        // ① 先停 handle 的 I/O worker 并 join（幂等：stopRequested_ + breakLoop + wait）。
+        //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onDataStatic，
+        //    访问已析构的 feedFn_ / result_，或对半毁对象做虚调用 onDataReceived（UAF）。
+        //    join 之后再无 worker 回调，下面的 finishRun 与成员析构都在单线程语境下安全。
+        handle_.disconnectFromDevice();
+        // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
         // 是 ~RUNManager：协程成员先于设备析构，coro-teardown 只 reset 锁、不再停
         // 设备）遗留的运行态在此收口——finishRun(nullptr) 把 feedFn_ 切回 idle 静默
         // worker、停 timer、清 plan。空闲设备调它是 no-op（plan 空，见 finishRun）。
@@ -291,7 +296,7 @@ private:
     //     DAQ 暂为空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
     //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
     //     （连带其 shared<Task>），靠本局部不悬空。
-    void finishRun(std::unique_ptr<ResultT> result)
+    void finishRun(std::unique_ptr<const ResultT> result)
     {
         if (auto plan = clearTask())
         {

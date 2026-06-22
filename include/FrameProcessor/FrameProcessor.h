@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>
@@ -19,81 +18,17 @@
 
 #include "AppConfig.h"
 #include "FrameProcessor/FrameSaver.h"
+#include "FrameProcessor/ProcessTask.h"
 #include "LidarToolkit.h"
 #include "QCP2DBase.h"
 #include "VTK3DBase.h"
 
 // ============================================================
-// ProcessTask — Processor 填，Saver / windBuf_ 借用
-//
-// 智能指针选型说明（为什么是 shared 不是 unique）：
-//   process() 里每填好一项就 emit-style 推 widget —— widget invoke 进 GUI
-//   后异步执行，lambda 持一份；task 本地还要持一份给后续 saver / windBuf
-//   消费。这是天生的多 holder 时段。unique 的话要么 invoke 同步阻塞、要么
-//   绕"const ref + 本地 move"等丑陋手法。shared_ptr 一把抹平。
-//
-// vtkSmartPointer 本就 refcount 共享，跟 shared_ptr 模型一致。
-//
-// 字段分两段：
-//   · const 输入段：rawFrame / save / sessionTime / frameTime /
-//     submitterTag —— 构造时锁定，整个生命周期不可重新指向 / 不可改值。
-//   · mutable 产物段：3D 功率谱 / 2D 风速谱 / 2D CNR 谱 / 经纬度
-//     —— 智能指针可重新指向（Processor 写一次），所指数据 pointee const。
-// ============================================================
-class ProcessTask
-{
-public:
-    using RawFramePtr = std::shared_ptr<const QByteArray>;
-    // 注意：SpecPtr 的 pointee 非 const。VTK 的 vtkSmartPointer<const T> 无法
-    // 赋值（其 operator= 会把 const T* 喂给 vtkSmartPointerBase 的非 const
-    // 形参，编译不过），所以 pointee-const 在 VTK 这条线根本表达不出来。
-    // 对下游的只读保证靠 const ProcessTask&（不能 reseat 智能指针）；pointee
-    // 本身因 GetPointer 非 const 而无法封死，是 VTK 的固有漏洞，认了。
-    using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
-    using WindVecPtr = std::shared_ptr<const QVector<double>>; // 这条 shared_ptr 真能锁 pointee
-
-    ProcessTask(RawFramePtr rawFrame,
-                bool save,
-                QDateTime sessionTime,
-                QString submitterTag,
-                QDateTime frameTime = QDateTime::currentDateTime())
-        : rawFrame(std::move(rawFrame)),
-          save(save),
-          sessionTime(std::move(sessionTime)),
-          frameTime(std::move(frameTime)),
-          submitterTag(std::move(submitterTag))
-    {
-    }
-
-    // ── 不可变输入 ────────────────────────────────────────
-    const RawFramePtr rawFrame;
-    const bool save;
-    const QDateTime sessionTime;
-    const QDateTime frameTime;
-    const QString submitterTag; // 任务下达方指纹，分文件保存用
-
-    // ── Processor 填一次的产物，Saver / widget 只读 ──────
-    SpecPtr homSpec;
-    SpecPtr cdlSpec;
-    WindVecPtr homWS;
-    WindVecPtr cdlWS;
-    WindVecPtr homCNR;
-    WindVecPtr cdlCNR;
-    std::optional<double> azimuth;   ///< 世界系方位角（°，真北顺时针）
-    std::optional<double> elevation; ///< 世界系高度角（°）
-
-    [[nodiscard]] bool hasDir() const noexcept
-    {
-        return azimuth.has_value() && elevation.has_value();
-    }
-};
-
-// ============================================================
 // FrameWorker — worker 线程承载者：状态 + 处理逻辑（对齐 Session 模式）
 //
-// 在 worker 线程内创建（经 QThread::started + DirectConnection），亲和性天然是
-// worker 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——与
-// SerialSession 以 QSerialPort 自身为锚点同构。
+// 在 worker 线程内创建（FrameProcessor::run() 体内 new），亲和性天然是 worker
+// 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——与 SerialSession
+// 以 QSerialPort 自身为锚点同构。
 //
 // 持 widget 引用（主线程对象，worker 通过引用读指针调 invokeMethod 投事件到 GUI，
 // 合法——只读指针、不访问 widget 内部状态）。windBuf_ 是 worker 私有状态，无锁。
@@ -108,14 +43,11 @@ public:
         : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    void process(std::shared_ptr<ProcessTask> task);
+    void process(std::shared_ptr<const ProcessTask> task);
 
 private:
-    // [worker 线程] 轮末 flush：本轮缓存帧整批算风廓线并落盘。实现见类外。
-    void tryCalcWindProfile();
-
-    [[nodiscard]] static std::unique_ptr<LidarToolkit::WindProfileResult>
-    computeWindProfile(const QVector<std::shared_ptr<const ProcessTask>> &axes);
+    [[nodiscard]] static std::unique_ptr<const LidarToolkit::WindProfileResult>
+    computeWindProfile(QVector<WindProfFrame> axes);
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset);
@@ -137,74 +69,7 @@ private:
     QCP2DBase &cdl2D_;
 
     // ── 风廓线累积器（仅 worker 线程访问，无锁；按轮累积，submit(nullptr) flush）──
-    QVector<std::shared_ptr<const ProcessTask>> windBuf_;
-};
-
-// ============================================================
-// FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
-//
-// 线程模型（对齐 Session 模式，零 moveToThread）：
-//   · FrameProcessor 继承 QThread：自身即线程，"对象在线程内创建"天然满足。
-//     默认 run() = exec()，启动事件循环，无需重写。
-//   · 构造：connect started → 在 worker 线程内 new FrameWorker（锚点）。
-//     started 信号在 worker 线程发射，DirectConnection 使 FrameWorker 自出生
-//     就在 worker 线程——亲和性天然正确，零 moveToThread。
-//   · submit() 任意线程入，invokeMethod(worker_, …, QueuedConnection) 投进
-//     worker 事件循环。worker_ 以自身为锚点（与 SerialSession 同构），
-//     process 串行执行，windBuf_ 是 worker 私有状态，无锁。
-//   · 析构：BlockingQueued 在 worker 线程同步 delete worker_，再 quit()+wait()。
-//
-// 与旧版差异：旧版 FrameProcessor 自身 moveToThread(&thread_)，worker 逻辑与
-// 主线程对象耦合在一个对象上；新版 FrameProcessor 即 QThread、worker 对象
-// (FrameWorker) 在目标线程创建，彻底消除 moveToThread。
-//
-// 所有权树：RUNManager → FrameProcessor → FrameWorker。
-// ============================================================
-class FrameProcessor : public QThread
-{
-    Q_OBJECT
-public:
-    explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
-                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                            QObject *parent = nullptr)
-        : QThread(parent)
-    {
-        // started 信号在 worker 线程发射，DirectConnection 让 lambda 在 worker 线程执行：
-        // FrameWorker 自出生就在 worker 线程，亲和性天然正确。
-        connect(this, &QThread::started, this,
-                [this, &hom3D, &cdl3D, &hom2D, &cdl2D]() {
-                    worker_ = new FrameWorker(hom3D, cdl3D, hom2D, cdl2D);
-                }, Qt::DirectConnection);
-        start(); // → run() → exec()，事件循环启动
-    }
-
-    ~FrameProcessor() override
-    {
-        // worker_ 亲和性是 worker 线程：BlockingQueued 在 worker 线程同步 delete。
-        if (worker_) {
-            QMetaObject::invokeMethod(worker_, [this] { delete worker_; worker_ = nullptr; },
-                                      Qt::BlockingQueuedConnection);
-        }
-        quit();
-        wait();
-    }
-
-    // [任意线程入口] 把任务投进 worker 事件循环就返；不阻塞调用方。
-    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
-    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
-    void submit(std::shared_ptr<ProcessTask> task)
-    {
-        if (!worker_)
-            return;
-        QMetaObject::invokeMethod(
-            worker_,
-            [w = worker_, task = std::move(task)]() mutable
-            { w->process(std::move(task)); },
-            Qt::QueuedConnection);
-    }
-
-private:
-    FrameWorker *worker_ = nullptr;
+    QVector<WindProfFrame> windBuf_;
 };
 
 // ============================================================
@@ -217,110 +82,80 @@ private:
 // —— shared_ptr 的 refcount 让 lambda 和 task 互不干扰。
 //
 // 顺序：
-//   1. extractHOM   → 3D HOM     → task->homSpec
-//   2. extractCDL   → 3D CDL     → task->cdlSpec
-//   3. WindCNR(HOM) → 2D HOM ×2  → task->homWS / homCNR
-//   4. WindCNR(CDL) → 2D CDL ×2  → task->cdlWS / cdlCNR
+//   1. extractHOM   → 3D HOM     → homSpec
+//   2. extractCDL   → 3D CDL     → cdlSpec
+//   3. WindCNR(HOM) → 2D HOM ×2  → homWS / homCNR
+//   4. WindCNR(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 经纬度填充（来源待定）
-//   6. 落盘 + 累积风廓线（const 视图）
-inline void FrameWorker::process(std::shared_ptr<ProcessTask> task)
+//   6. 三类产物各自起线程落盘 + 入 windBuf_（组装为 WindProfFrame）
+inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
 {
     if (!task || !task->rawFrame)
     {
-        QMetaObject::invokeMethod(this, [this]
-                                  { tryCalcWindProfile(); }, Qt::QueuedConnection);
+        if (windBuf_.isEmpty())
+            return;
+        auto batch = std::move(windBuf_);
+        const QString sessionDir = batch.front().task->sessionDir();
+        auto result = computeWindProfile(std::move(batch));
+        if (result)
+            FrameSaver::saveWindProfile(std::move(result), sessionDir);
         return;
     }
 
     namespace DC = AppConfig::DataProcessConfig;
 
-    // 1. HOM 3D 谱
-    {
-        ProcessTask::SpecPtr spec = extractHOM(task->rawFrame,
-                                               DC::homSpecElement,
-                                               DC::homSpecElementIndex);
-        QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, spec]
-                                  { w.updateSpectrum(spec); }, Qt::QueuedConnection);
-        task->homSpec = std::move(spec);
-    }
+    // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
+    const auto homSpec = extractHOM(task->rawFrame, DC::homSpecElement, DC::homSpecElementIndex);
+    QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
+                              { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
+    FrameSaver::saveSpec(task, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
-    {
-        ProcessTask::SpecPtr spec = extractCDL(task->rawFrame,
-                                               DC::cdlSpecElement,
-                                               DC::cdlSpecElementIndex);
-        QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, spec]
-                                  { w.updateSpectrum(spec); }, Qt::QueuedConnection);
-        task->cdlSpec = std::move(spec);
-    }
+    const auto cdlSpec = extractCDL(task->rawFrame, DC::cdlSpecElement, DC::cdlSpecElementIndex);
+    QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
+                              { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
+    FrameSaver::saveSpec(task, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
-    {
-        auto [ws, cnr] = computeWindCNR(task->homSpec,
-                                        DC::homSpecDbin, DC::homSpecFreq,
-                                        DC::homFreq2WsSlope,
-                                        DC::homFreq2WsIntercept);
-        QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, ws]
-                                  { w.updateWS(ws); }, Qt::QueuedConnection);
-        QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, cnr]
-                                  { w.updateCNR(cnr); }, Qt::QueuedConnection);
-        task->homWS = std::move(ws);
-        task->homCNR = std::move(cnr);
-    }
+    const auto [homWS, homCNR] = computeWindCNR(homSpec, DC::homSpecDbin, DC::homSpecFreq,
+                                                DC::homFreq2WsSlope, DC::homFreq2WsIntercept);
+    QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homWS]
+                              { w.updateWS(homWS); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homCNR]
+                              { w.updateCNR(homCNR); }, Qt::QueuedConnection);
 
     // 4. CDL 2D 风速 + CNR
+    const auto [cdlWS, cdlCNR] = computeWindCNR(cdlSpec, DC::cdlSpecDbin, DC::cdlSpecFreq,
+                                                DC::cdlFreq2WsSlope, DC::cdlFreq2WsIntercept);
+    QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlWS]
+                              { w.updateWS(cdlWS); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
+                              { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
+
+    // 5. 落盘原始帧 + 径向风 + 入 windBuf_
+    FrameSaver::saveRawFrame(task);
+    FrameSaver::saveRadialWind(task, homWS, homCNR, cdlWS, cdlCNR);
+
+    windBuf_.push_back({task, homWS, cdlWS});
+}
+
+inline std::unique_ptr<const LidarToolkit::WindProfileResult>
+FrameWorker::computeWindProfile(QVector<WindProfFrame> axes)
+{
+    if (axes.size() < 4)
+        return nullptr;
+
+    // 取 **CDL 通道**反演（远距）。每个轴一束：世界系方位角/高度角（上层 RUNManager 在
+    // submit 前按 RunPlan 反推填进 task）+ 该轴的 CDL 径向风速廓线。N<4 由 CalcWindProfile 内部判空。
+    QList<LidarToolkit::WindProfileInput> beams;
+    beams.reserve(static_cast<qsizetype>(axes.size()));
+    for (const auto &wf : axes)
     {
-        auto [ws, cnr] = computeWindCNR(task->cdlSpec,
-                                        DC::cdlSpecDbin, DC::cdlSpecFreq,
-                                        DC::cdlFreq2WsSlope,
-                                        DC::cdlFreq2WsIntercept);
-        QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, ws]
-                                  { w.updateWS(ws); }, Qt::QueuedConnection);
-        QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cnr]
-                                  { w.updateCNR(cnr); }, Qt::QueuedConnection);
-        task->cdlWS = std::move(ws);
-        task->cdlCNR = std::move(cnr);
+        if (!wf.task->hasDir() || !wf.cdlWS)
+            return nullptr;
+        beams.append({*wf.task->azimuth, *wf.task->elevation, wf.cdlWS.get()});
     }
-
-    // 5. TODO: azimuth / elevation —— 从 rawFrame 解析 PTZ 反馈 or
-    //         上层在 submit 时已填好；具体来源待定。
-
-    // 6. 异步落盘 + 入本轮缓存。风廓线不在这里触发——由 submit(nullptr) 轮末显式 flush
-    //    （见 tryCalcWindProfile）。落盘：FrameSaver 自起线程跑 IO，立即返回不阻塞本 worker。
-    auto frozen = std::const_pointer_cast<const ProcessTask>(task);
-    FrameSaver::save(frozen);
-    windBuf_.append(std::move(frozen));
-}
-
-// [worker 线程] 轮末 flush：本轮缓存的帧整批 move 出去算风廓线，move 后 windBuf_ 即空、
-// 下一轮从零累积。不足以成廓线（computeWindProfile 内 N<4）→ 返回 nullptr 自然丢弃。
-// 采集协程在每轮 start 也投一个 nullptr，顺带清掉上一次取消可能残留的半轮缓存。
-inline void FrameWorker::tryCalcWindProfile()
-{
-    if (windBuf_.isEmpty())
-        return;
-    const auto batch = std::move(windBuf_);
-    windBuf_.clear();
-    auto result = computeWindProfile(batch);
-    if (!result)
-        return;
-    const QString fileStem = batch.front()->sessionTime.toString("yyyyMMdd_HHmmss") + "_" + batch.front()->submitterTag;
-    FrameSaver::saveWindProfile(std::move(result), fileStem);
-}
-
-inline std::unique_ptr<LidarToolkit::WindProfileResult>
-FrameWorker::computeWindProfile(const QVector<std::shared_ptr<const ProcessTask>> &axes)
-{
-    Q_UNUSED(axes);
-    // TODO: 真实计算 ——
-    //   QList<LidarToolkit::WindProfileInput> beams;
-    //   for (const auto &t : axes) {
-    //       if (!t->hasDir() || !t->cdlWS || !t->cdlCNR) return nullptr;
-    //       beams.append({*t->azimuth, *t->elevation,
-    //                     t->cdlWS.get(), t->cdlCNR.get()});  // raw view
-    //   }
-    //   return LidarToolkit::CalcWindProfile(beams, /*gateSpacingMeters=*/...);
-    return nullptr;
+    return LidarToolkit::CalcWindProfile(beams, AppConfig::DataProcessConfig::cdlDBinDist);
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -385,27 +220,72 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 }
 
 // ============================================================
-// FrameSaver::save / doSave 的 inline 实现
+// FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
 //
-// 放在此处（FrameProcessor.h 末尾）而非 FrameSaver.h，是因为这两个函数依赖
-// ProcessTask 的完整定义（访问 task->save 成员），而 FrameSaver.h 与本头互为前向
-// （本头 include FrameSaver.h 持其声明、FrameSaver.h 仅前向声明 ProcessTask）。
-// 此处 ProcessTask 已完整定义，inline 实现安全。其余 FrameSaver 函数的 inline
-// 实现在 FrameSaver.h 内（不依赖 ProcessTask 完整定义）。
+// 线程模型（对齐 Session 模式，零 moveToThread）：
+//   · FrameProcessor 继承 QThread 并**重写 run()**：worker 在 run() 体内（即 worker
+//     线程内）由局部 shared_ptr 持有 → 亲和性天然正确，零 moveToThread、零裸 new/delete；
+//     随后 exec() 起事件循环；析构 quit() 令 exec() 返回，run() 退出时局部 shared_ptr
+//     RAII 析构 worker（在 worker 线程内）。生与灭都在同一个 run() 栈帧，干净对称。
+//   · 投递走**纯信号与槽**：FrameProcessor 的 submit 直接就是信号（不再有转发方法），run()
+//     建好 worker 后用 **PMF + QueuedConnection** 把它接到 FrameWorker::process（receiver=
+//     worker）。外部 processor_.submit(task) 即触发发射；跨线程派发由连接负责，寿命由
+//     "receiver 析构即自动断连"兜底——既无 invokeMethod/lambda、也无 worker_ 观测成员，更不必
+//     操心捕获引用悬空。worker 未建 / 已亡时发射即 no-op。能这么写的前提：receiver 现在是真正
+//     的 QObject 槽载体（FrameWorker），不再是当初"锚点是裸 QObject、必须 lambda 包一层"的局面。
+//   · process 串行执行，windBuf_ 是 worker 私有状态，无锁。
+//
+// 所有权树：RUNManager → FrameProcessor →（run() 局部 shared_ptr）→ FrameWorker。
 // ============================================================
-
-inline void FrameSaver::save(std::shared_ptr<const ProcessTask> task)
+class FrameProcessor : public QThread
 {
-    if (!task || !task->save)
-        return;
-    std::thread([task = std::move(task)] { doSave(*task); }).detach();
-}
+    Q_OBJECT
+public:
+    explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                            QObject *parent = nullptr)
+        : QThread(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D)
+    {
+        // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
+        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
+        qRegisterMetaType<std::shared_ptr<ProcessTask>>();
+        start(); // → run()：worker 线程内建 worker 并 exec()
+    }
 
-inline void FrameSaver::doSave(const ProcessTask &task)
-{
-    // TODO: 按 task.submitterTag / sessionTime / frameTime 编排目录与文件名，
-    //       写 *task.rawFrame / *task.homSpec / *task.cdlSpec /
-    //       *task.homWS / *task.cdlWS / *task.homCNR / *task.cdlCNR /
-    //       task.azimuth / task.elevation。
-    (void)task;
-}
+    ~FrameProcessor() override
+    {
+        quit(); // 令 run() 的 exec() 返回 → 局部 shared_ptr 析构 worker（连带自动断连）、线程收尾
+        wait();
+    }
+
+signals:
+    // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(task) 直接
+    // 触发发射，无需再包一层转发方法。不阻塞调用方。
+    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
+    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
+    //
+    // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
+    // 线程的 process；receiver=worker → ~FrameWorker 自动断连，worker 已亡 / 未建时发射即
+    // no-op。纯信号与槽，无 invokeMethod / lambda / weak.lock。
+    void submit(std::shared_ptr<const ProcessTask> task);
+
+protected:
+    // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的
+    //   submitTask 信号用 **PMF + QueuedConnection** 接到 FrameWorker::process（receiver=
+    //   worker → 跨线程投递，且 ~worker 自动断连）。exec() 退出后局部 shared_ptr 在本 worker
+    //   线程内 RAII 析构 worker。全程无裸 new/delete、无 lambda、无悬空捕获之忧。
+    void run() override
+    {
+        const auto worker = std::make_shared<FrameWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_);
+        const auto connection = connect(this, &FrameProcessor::submit, worker.get(), &FrameWorker::process,
+                Qt::QueuedConnection);
+        exec();
+    }
+
+private:
+    // run() 在 ctor 之后异步执行，故 4 个 widget 引用要存成员供其取用。
+    VTK3DBase &hom3D_;
+    VTK3DBase &cdl3D_;
+    QCP2DBase &hom2D_;
+    QCP2DBase &cdl2D_;
+};

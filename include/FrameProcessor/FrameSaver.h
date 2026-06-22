@@ -7,17 +7,21 @@
 #include <QFile>
 #include <QString>
 #include <QTextStream>
+#include "FrameProcessor/ProcessTask.h" // ProcessTask 已提到下层，直接 include（不再前向声明）
 #include "LidarToolkit.h"
-
-class ProcessTask; // 前向声明：save/doSave 的实现放 FrameProcessor.h（ProcessTask 完整定义之后）
 
 // ============================================================
 // FrameSaver — 落盘服务（全静态 + 异步，无状态）
 //
 // 没有任何状态可言 → 不需要实例、不继承 QObject，所有接口都是静态函数。
-// 每次调用起一条 detached 线程跑磁盘 IO，立即返回，绝不阻塞 FrameProcessor
-// 的 worker。要落盘的数据靠 shared_ptr / unique_ptr 按值捕获进线程，保活到
-// IO 结束（vtkSmartPointer / QVector 等都随 task 一起延寿）。
+// 两层命名规范：public `save* ` 是入口（算路径标识 + 起 detached 线程，立即返回）；
+// private `doSave*` 是真正在线程里跑的 IO 体。save() 把一帧的三类产物（原始帧 / 功率谱 /
+// 径向风）各起一条线程并行落盘——三类互相独立、无依赖，并行最省墙钟。
+//
+// 数据交付方式：直接把现成的**智能指针按值传给各 doSave***（shared_ptr / vtkSmartPointer /
+// unique_ptr，refcount 或所有权随之转移），与来源对象（ProcessTask / 计算结果）完全解耦——
+// 来源可在入口函数返回后即亡，每条线程各自持有自己那份数据到 IO 结束。不取裸指针、不靠
+// const& 延寿。
 //
 // 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。
 // 代价：detached 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
@@ -25,46 +29,132 @@ class ProcessTask; // 前向声明：save/doSave 的实现放 FrameProcessor.h�
 class FrameSaver
 {
 public:
-    // task->save == false 直接返；否则起线程异步落盘这一帧。
-    static void save(std::shared_ptr<const ProcessTask> task);
-
-    // 风廓线快照异步落盘。
+    static void saveRawFrame(std::shared_ptr<const ProcessTask> task);
+    static void saveSpec(std::shared_ptr<const ProcessTask> task,
+                         ProcessTask::SpecPtr spec, QString tag);
+    static void saveRadialWind(std::shared_ptr<const ProcessTask> task,
+                               ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
+                               ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
     static void saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
-                                QString fileStem);
+                                QString sessionDir);
 
 private:
-    // [独立线程] 真正的 IO。
-    static void doSave(const ProcessTask &task);
-    static void doSaveWindProfile(const LidarToolkit::WindProfileResult &result, const QString &fileStem);
+    // 各 doSave* 收 task（自算路径）+ 数据智能指针；各自独立线程执行。
+    static void doSaveRawFrame(std::shared_ptr<const ProcessTask> task);
+    static void doSaveSpec(std::shared_ptr<const ProcessTask> task, ProcessTask::SpecPtr spec, QString tag);
+    static void doSaveRadialWind(std::shared_ptr<const ProcessTask> task,
+                                 ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
+                                 ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
+    static void doSaveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+                                  QString sessionDir);
     static void ensureDir(const QString &path);
 };
 
 // ============================================================
-// FrameSaver — inline 实现（合并自 FrameSaver.cpp，header-only）
-//
-// 注：save / doSave 依赖 ProcessTask 完整定义，而 FrameSaver.h 与 FrameProcessor.h
-// 互为前向（FrameProcessor.h include 本头持 FrameSaver 成员），故这两者的 inline
-// 实现放在 FrameProcessor.h 末尾（ProcessTask 定义之后），避免循环 include。
-// 本头只提供不依赖 ProcessTask 完整定义的实现。
+// FrameSaver — inline 实现
 // ============================================================
 
 inline void FrameSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
 
+// ── 入口：判 save 标志 + 起线程；doSave* 自算路径 ──────
+
+inline void FrameSaver::saveRawFrame(std::shared_ptr<const ProcessTask> task)
+{
+    if (!task || !task->save)
+        return;
+    std::thread(&FrameSaver::doSaveRawFrame, task).detach();
+}
+
+inline void FrameSaver::saveSpec(std::shared_ptr<const ProcessTask> task,
+                                 ProcessTask::SpecPtr spec, QString tag)
+{
+    if (!task || !task->save)
+        return;
+    std::thread(&FrameSaver::doSaveSpec, task, spec, tag).detach();
+}
+
+inline void FrameSaver::saveRadialWind(std::shared_ptr<const ProcessTask> task,
+                                       ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
+                                       ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR)
+{
+    if (!task || !task->save)
+        return;
+    std::thread(&FrameSaver::doSaveRadialWind, task, homWS, homCNR, cdlWS, cdlCNR).detach();
+}
+
+// 一轮一份风廓线：所有权（unique_ptr）移进线程。
 inline void FrameSaver::saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
-                                        QString fileStem)
+                                        QString sessionDir)
 {
     if (!result || result->hSpeed.isEmpty())
         return;
-    std::thread([result = std::move(result), stem = std::move(fileStem)]
-                { doSaveWindProfile(*result, stem); })
-        .detach();
+    std::thread(&FrameSaver::doSaveWindProfile, std::move(result), std::move(sessionDir)).detach();
 }
 
-// [独立线程] 风廓线快照落盘。
-inline void FrameSaver::doSaveWindProfile(const LidarToolkit::WindProfileResult &result, const QString &fileStem)
+// [独立线程] 原始帧 → Rawdata/<sessionDir>/<fileStem>.bin
+inline void FrameSaver::doSaveRawFrame(std::shared_ptr<const ProcessTask> task)
+{
+    if (!task->rawFrame)
+        return;
+    const QString dir = "Rawdata/" + task->sessionDir();
+    ensureDir(dir);
+    QFile f(dir + "/" + task->fileStem() + ".bin");
+    if (f.open(QIODevice::WriteOnly))
+        f.write(task->rawFrame->constData(), task->rawFrame->size());
+}
+
+// [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin
+inline void FrameSaver::doSaveSpec(std::shared_ptr<const ProcessTask> task,
+                                   ProcessTask::SpecPtr spec, QString tag)
+{
+    if (!spec)
+        return;
+    const QString dir = "Rawspec/" + task->sessionDir();
+    ensureDir(dir);
+    QFile f(dir + "/" + tag + "_" + task->fileStem() + ".bin");
+    if (f.open(QIODevice::WriteOnly))
+        f.write(reinterpret_cast<const char *>(spec->GetPointer(0)),
+                static_cast<qint64>(spec->GetNumberOfTuples()) * sizeof(quint64));
+}
+
+// [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
+inline void FrameSaver::doSaveRadialWind(std::shared_ptr<const ProcessTask> task,
+                                         ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
+                                         ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR)
+{
+    if (!homWS || !homCNR || !cdlWS || !cdlCNR)
+        return;
+    const QString dir = "Radialwind/" + task->sessionDir();
+    ensureDir(dir);
+    QFile f(dir + "/" + task->fileStem() + ".txt");
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+        return;
+    QTextStream ts(&f);
+    const auto writeArray = [&](const QVector<double> &vec) {
+        ts << "[";
+        for (int i = 0; i < vec.size(); ++i)
+        {
+            if (i > 0)
+                ts << ",";
+            ts << (std::isnan(vec[i]) ? "NaN" : QString::number(vec[i], 'f', 6));
+        }
+        ts << "]";
+    };
+    ts << "{\n";
+    ts << "  \"Vrcdl\":";  writeArray(*cdlWS);  ts << ",\n";
+    ts << "  \"CNRcdl\":"; writeArray(*cdlCNR); ts << ",\n";
+    ts << "  \"Vrhom\":";  writeArray(*homWS);  ts << ",\n";
+    ts << "  \"CNRhom\":"; writeArray(*homCNR); ts << ",\n";
+    ts << "  \"date\":\"" << task->timeStem() << "\"\n";
+    ts << "}\n";
+}
+
+// [独立线程] 风廓线快照 → Windprofile/<sessionDir>.txt（一轮一份）。
+inline void FrameSaver::doSaveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+                                          QString sessionDir)
 {
     ensureDir("Windprofile");
-    QFile file("Windprofile/" + fileStem + ".txt");
+    QFile file("Windprofile/" + sessionDir + ".txt");
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
     QTextStream ts(&file);
@@ -80,16 +170,16 @@ inline void FrameSaver::doSaveWindProfile(const LidarToolkit::WindProfileResult 
         ts << "]";
     };
     ts << "{\"HSpeed\":";
-    writeArray(result.hSpeed);
+    writeArray(result->hSpeed);
     ts << ",\n";
     ts << "\"HDir\":";
-    writeArray(result.hDir);
+    writeArray(result->hDir);
     ts << ",\n";
     ts << "\"VSpeed\":";
-    writeArray(result.vSpeed);
+    writeArray(result->vSpeed);
     ts << ",\n";
     ts << "\"High\":";
-    writeArray(result.high);
+    writeArray(result->high);
     ts << ",\n";
     ts << "\"Date\":\"" << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
 }

@@ -37,13 +37,11 @@ public:
 
     // ── 风廓线反演 ──────────────────────────────────────────
 
-    // ws / cnr 是 view，调用方持有所有权（通常是 ProcessTask 的 unique_ptr 字段），
-    // 只需活到 CalcWindProfile 返回。
+    // ws 是 view，调用方持有所有权，只需活到 CalcWindProfile 返回。
     struct WindProfileInput {
         double azimuth;    ///< 世界系方位角 (°，真北顺时针)
         double elevation;  ///< 世界系高度角 (°)
         const QVector<double> *ws;
-        const QVector<double> *cnr;
     };
 
     struct WindProfileResult {
@@ -53,7 +51,7 @@ public:
         QVector<double> high;
     };
 
-    static std::unique_ptr<WindProfileResult> CalcWindProfile(const QList<WindProfileInput> &beams,
+    static std::unique_ptr<const WindProfileResult> CalcWindProfile(const QList<WindProfileInput> &beams,
                                                               double gateSpacingMeters);
 
     // ── 站点标定 ────────────────────────────────────────────
@@ -352,7 +350,7 @@ inline LidarToolkit::GaussFitResult LidarToolkit::GaussFitLM(
 
 // ────── 风廓线反演 ──────
 
-inline std::unique_ptr<LidarToolkit::WindProfileResult>
+inline std::unique_ptr<const LidarToolkit::WindProfileResult>
 LidarToolkit::CalcWindProfile(const QList<WindProfileInput> &beams, const double gateSpacingMeters) {
     using LidarToolkitDetail::kPi;
     using LidarToolkitDetail::mat3Inv;

@@ -166,7 +166,7 @@ public:
         return dev_.submitTask(task_, lock_);
     }
 
-    std::unique_ptr<ResultT> await_resume() noexcept { return task_->take(); }
+    std::unique_ptr<const ResultT> await_resume() noexcept { return task_->take(); }
 
 private:
     DeviceT &dev_;

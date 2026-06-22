@@ -222,11 +222,9 @@ private:
 
                 // ④ 投帧（同 sessionTime 分组）——plan 反推真实世界方位角/高度角填进 ProcessTask。
                 const RunPlan::World w = plan.gimbalToWorld(g.pan, g.tilt);
-                auto task = std::make_shared<ProcessTask>(
-                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag);
-                task->azimuth = w.azimuth;
-                task->elevation = w.elevation;
-                processor_.submit(std::move(task));
+                processor_.submit(std::make_shared<ProcessTask>(
+                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
+                    QDateTime::currentDateTime(), w.azimuth, w.elevation));
             }
             // ⑤ 轮末：投 nullptr 让 FrameProcessor 把本轮帧 move 出去算风廓线。
             processor_.submit(nullptr);
