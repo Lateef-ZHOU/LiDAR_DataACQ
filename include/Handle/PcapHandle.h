@@ -81,10 +81,9 @@ public:
     }
 
     // 启动阻塞循环，回调收到 IPv4 数据包 payload（fromRawData 零拷贝）
-    int startLoop(DataCallback callback, void *user)
+    int startLoop(DataCallback callback)
     {
-        callback_ = callback;
-        user_ = user;
+        callback_ = std::move(callback);
         return pcap_loop(handle_, -1, onPacket, reinterpret_cast<u_char *>(this));
     }
 
@@ -115,8 +114,7 @@ private:
 
     const DAQParams params_;
     pcap_t *handle_ = nullptr;
-    DataCallback callback_ = nullptr;
-    void *user_ = nullptr;
+    DataCallback callback_;
 };
 
 // ============================================================
@@ -163,8 +161,9 @@ inline void PcapSession::onFrame(const unsigned char *packet, const int caplen)
     {
     // fromRawData 零拷贝引用 pcap 缓冲区，回调同步返回前缓冲有效
     case DAQNet::EtherTypeIPv4:
-        // [3] 上传给 Handle
-        callback_(user_, QByteArray::fromRawData(
+        // [3] 上传给 Handle（lambda 回调，对象携带在闭包里）
+        if (callback_)
+            callback_(QByteArray::fromRawData(
                              reinterpret_cast<const char *>(packet + DAQNet::IPv4UDPPayloadOffset),
                              caplen - DAQNet::IPv4UDPPayloadOffset));
         break;
@@ -189,8 +188,8 @@ class PcapHandle : public HandleBase<PcapSession, DAQParams>
 
 public:
     explicit PcapHandle(const AppStatusBar &statusBar,
-                        DataCallback onData, void *onDataUser)
-        : HandleBase(statusBar, onData, onDataUser)
+                        DataCallback onData)
+        : HandleBase(statusBar, std::move(onData))
     {
     }
 
@@ -211,7 +210,7 @@ protected:
         statusBar_.setDAQNetworkStatus(p.ifaceInfo.friendlyName, IPv4ParamForLineEdit::format(p.hostIPv4), IntParamForLineEdit::format(p.hostPort),
                                        IPv4ParamForLineEdit::format(p.deviceIPv4), IntParamForLineEdit::format(p.devicePort));
 
-        const int ret = s->startLoop(onDataCallback_, onDataUser_);
+        const int ret = s->startLoop(onDataCallback_);
         statusBar_.resetDAQNetworkStatus();
         return ret == -2; // PCAP_ERROR_BREAK
     }

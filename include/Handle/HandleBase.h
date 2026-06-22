@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <QByteArray>
 #include <QList>
@@ -7,10 +8,15 @@
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// DataCallback — C 风格回调：静态函数 + void* user
-// 避免 std::function 和 lambda 捕获的隐晦，生命周期完全透明
+// DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
+//
+// 历史曾用 C 风格 `void(*)(void* user, const QByteArray&)` + void* user 装箱：
+// Device 把 &onDataStatic + this 传给 Handle，Handle 透传给 Session，Session 触发时
+// 回译 user 调 onDataStatic。现改为 std::function——lambda 捕获 this 直接调成员，
+// 消除 static 适配函数 + void* 装箱/回译。安全性不变（this 线程归属未变），
+// 代码简化。
 // ============================================================
-using DataCallback = void (*)(void *user, const QByteArray &data);
+using DataCallback = std::function<void(const QByteArray &data)>;
 
 // ============================================================
 // HandleBase.h — 设备句柄的通用模板（多线程异步 I/O 封装）
@@ -50,8 +56,8 @@ public:
 
 public:
     explicit HandleBase(const AppStatusBar &statusBar,
-                        DataCallback onData, void *onDataUser)
-        : statusBar_(statusBar), onDataCallback_(onData), onDataUser_(onDataUser)
+                        DataCallback onData)
+        : statusBar_(statusBar), onDataCallback_(std::move(onData))
     {
     }
 
@@ -126,7 +132,6 @@ protected:
     const AppStatusBar &statusBar_;
 
     const DataCallback onDataCallback_;
-    void *const onDataUser_;
 
     void run() final
     {

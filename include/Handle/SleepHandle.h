@@ -55,10 +55,9 @@ public:
     }
 
     // 监听 timeout → 回调（DirectConnection，同线程），对齐 SerialSession::onDataReceived
-    QMetaObject::Connection onDataReceived(DataCallback callback, void *user)
+    QMetaObject::Connection onDataReceived(DataCallback callback)
     {
-        callback_ = callback;
-        user_ = user;
+        callback_ = std::move(callback);
         return connect(this, &QTimer::timeout, this, &SleepSession::onTimeout, Qt::DirectConnection);
     }
 
@@ -69,12 +68,11 @@ private:
     void onTimeout()
     {
         if (callback_)
-            callback_(user_, SleepWire::encodeMs(interval()));
+            callback_(SleepWire::encodeMs(interval()));
     }
 
     SleepParams params_;
-    DataCallback callback_ = nullptr;
-    void *user_ = nullptr;
+    DataCallback callback_;
 };
 
 // ============================================================
@@ -89,8 +87,8 @@ class SleepHandle : public HandleBase<SleepSession, SleepParams>
 
 public:
     explicit SleepHandle(const AppStatusBar &statusBar,
-                         DataCallback onData, void *onDataUser)
-        : HandleBase(statusBar, onData, onDataUser)
+                         DataCallback onData)
+        : HandleBase(statusBar, std::move(onData))
     {
     }
 
@@ -114,7 +112,7 @@ private:
             statusBar_.showMessage("数据回调未设置，无法接收数据");
             return false;
         }
-        const auto conn = s->onDataReceived(onDataCallback_, onDataUser_);
+        const auto conn = s->onDataReceived(onDataCallback_);
         const int ret = exec();  // 事件循环：QTimer 在此触发、arm 在此执行
         QObject::disconnect(conn);
         return ret == 0;  // quit() → 0 → 干净退出（非异常断开，不重连）

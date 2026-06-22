@@ -62,10 +62,9 @@ public:
     bool rawSend(const QByteArray &data) { return write(data) != -1 && flush(); }
 
     // 代理：监听 readyRead → 帧解析 → 回调角度数组（DirectConnection，同线程）
-    QMetaObject::Connection onDataReceived(DataCallback callback, void *user)
+    QMetaObject::Connection onDataReceived(DataCallback callback)
     {
-        callback_ = callback;
-        user_ = user;
+        callback_ = std::move(callback);
         return connect(this, &QIODevice::readyRead, this, &SerialSession::onReadyRead, Qt::DirectConnection);
     }
 
@@ -92,8 +91,7 @@ private:
     // [2] 协议 dispatch 中心：完整帧 → 状态更新 → 上传。实现见类外。
     void onFrame(const PelcoD::ExtractedFrame &f);
 
-    DataCallback callback_ = nullptr;
-    void *user_ = nullptr;
+    DataCallback callback_;
     double angle_[4] = {};
 };
 
@@ -119,8 +117,9 @@ inline void SerialSession::onFrame(const PelcoD::ExtractedFrame &f)
     default:
         return; // 未知 type，丢弃
     }
-    // [3] 上传给 Handle（通过 C 风格回调）
-    callback_(user_, QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
+    // [3] 上传给 Handle（lambda 回调，对象携带在闭包里）
+    if (callback_)
+        callback_(QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
 }
 
 // ============================================================
@@ -132,8 +131,8 @@ class SerialHandle : public HandleBase<SerialSession, PTZParams>
 
 public:
     explicit SerialHandle(const AppStatusBar &statusBar,
-                          DataCallback onData, void *onDataUser)
-        : HandleBase(statusBar, onData, onDataUser)
+                          DataCallback onData)
+        : HandleBase(statusBar, std::move(onData))
     {
     }
 
@@ -160,7 +159,7 @@ private:
             return false;
         }
         statusBar_.setPTZSerialStatus(params(s).portName);
-        const auto conn = s->onDataReceived(onDataCallback_, onDataUser_);
+        const auto conn = s->onDataReceived(onDataCallback_);
         const int ret = exec();
         disconnect(conn);
         statusBar_.resetPTZSerialStatus();

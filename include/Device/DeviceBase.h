@@ -211,7 +211,7 @@ public:
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : DeviceBase(statusBar, parent),
-          handle_(statusBar, &Device::onDataStatic, this)
+          handle_(statusBar, [this](const QByteArray &data) { onDataStatic(data); })
     {
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &Device::onResendTimeout);
@@ -387,13 +387,13 @@ private:
         }
     }
 
-    // [worker] Handle 回调入口；按 feedFn_ 分发
-    static void onDataStatic(void *user, const QByteArray &data)
+    // [worker] Handle 回调入口；按 feedFn_ 分发。lambda 捕获 this 直接调本成员，
+    //          无需 static 适配 + void* 回译（原 C 风格回调的产物）。
+    void onDataStatic(const QByteArray &data)
     {
-        auto *self = static_cast<Device *>(user);
         // 始终调虚钩子（如 PTZ 状态栏实时更新），独立于 Plan 状态
-        self->onDataReceived(data);
-        self->feedFn_.load(std::memory_order_acquire)(self, data);
+        onDataReceived(data);
+        feedFn_.load(std::memory_order_acquire)(this, data);
     }
 
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override

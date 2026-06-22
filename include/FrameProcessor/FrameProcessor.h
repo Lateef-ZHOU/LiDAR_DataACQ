@@ -89,72 +89,28 @@ public:
 };
 
 // ============================================================
-// FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
+// FrameWorker — worker 线程承载者：状态 + 处理逻辑（对齐 Session 模式）
 //
-// 线程模型：QObject + 自家 QThread + Qt 事件循环。
-//   · 本体是 QObject（无 parent —— moveToThread 要求对象无父）；ctor 在主
-//     线程跑，把自己 moveToThread(&thread_) 到内部那条 worker 线程，再
-//     thread_.start() 拉起默认事件循环。
-//   · submit() 任意线程入，invokeMethod(this, …, QueuedConnection) 把活儿
-//     投进 worker 的事件循环。事件循环天生 FIFO，process() 一个接一个串行
-//     执行 —— windBuf_ 这类状态变量只被 worker 线程摸，无需任何锁。
-//   · 析构在主线程：thread_.quit() + wait() 收尾。
+// 在 worker 线程内创建（经 QThread::started + DirectConnection），亲和性天然是
+// worker 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——与
+// SerialSession 以 QSerialPort 自身为锚点同构。
 //
-// 为什么是事件循环而不是手搓 producer-consumer 队列？
-//   风廓线移位寄存器是 Processor 自己的状态。事件循环本来就是一个经过千锤
-//   百炼的 FIFO 队列 + 串行执行器，拿来即用、语义清楚；手搓 QMutex +
-//   QWaitCondition 是在重新发明它，还多一份出错面。
-//
-// 为什么不是 moveToThread(this)（QThread 子类自移）？
-//   那个反模式里 this 既是被移动对象又是目标线程，构造期线程归属拧巴。这里
-//   thread_ 是独立的成员线程，主线程构造、主线程发起 move —— 标准且干净。
-//
-// 跨线程约定（项目级）：
-//   主线程的类（VTK3DBase / QCP2DBase）是纯同步 API，不感知线程。Worker
-//   模块自己负责跨线程：
-//     · 自家提供异步接口给主线程（submit）
-//     · 自家 invokeMethod 把绘图调用排到 widget 那一头（这边主动 hop 过去）
-//
-// FrameSaver 是 Processor 的成员（parent=this，随 move 一起迁到 worker
-// 线程），同步借用 task；不跨线程，不需要 hop。
-//
-// 所有权树：RUNManager → FrameProcessor → FrameSaver。
+// 持 widget 引用（主线程对象，worker 通过引用读指针调 invokeMethod 投事件到 GUI，
+// 合法——只读指针、不访问 widget 内部状态）。windBuf_ 是 worker 私有状态，无锁。
 // ============================================================
-class FrameProcessor : public QObject
+class FrameWorker : public QObject
 {
     Q_OBJECT
 public:
-    explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
-                            QCP2DBase &hom2D, QCP2DBase &cdl2D)
-        : hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D)
-    {
-        // 本对象（含子对象 saver_）迁到 worker 线程，再拉起事件循环。
-        moveToThread(&thread_);
-        thread_.start();
-    }
+    explicit FrameWorker(VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                         QObject *parent = nullptr)
+        : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D) {}
 
-    ~FrameProcessor() override
-    {
-        thread_.quit();
-        thread_.wait();
-    }
-
-    // [任意线程入口] 把任务投进 worker 事件循环就返；不阻塞调用方。
-    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
-    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
-    void submit(std::shared_ptr<ProcessTask> task)
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, task = std::move(task)]() mutable
-            { process(std::move(task)); },
-            Qt::QueuedConnection);
-    }
-
-private:
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
     void process(std::shared_ptr<ProcessTask> task);
 
+private:
     // [worker 线程] 轮末 flush：本轮缓存帧整批算风廓线并落盘。实现见类外。
     void tryCalcWindProfile();
 
@@ -174,23 +130,85 @@ private:
                                   const int &rows, const int &cols,
                                   const double &slope, const double &intercept);
 
-    // ── worker 线程（本对象 moveToThread 的目标，事件循环跑在其上）──
-    // 声明在最前 → 析构序最后；dtor 体已先 quit()+wait()，这里只是兜底。
-    QThread thread_;
-
-    // ── 下游 ──────────────────────────────────────────────
+    // ── 下游（主线程对象，worker 经引用读指针投事件）──
     VTK3DBase &hom3D_;
     VTK3DBase &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
-    // FrameSaver 全静态，不再持实例——process() 里直接 FrameSaver::save(...)。
 
     // ── 风廓线累积器（仅 worker 线程访问，无锁；按轮累积，submit(nullptr) flush）──
     QVector<std::shared_ptr<const ProcessTask>> windBuf_;
 };
 
 // ============================================================
-// FrameProcessor — inline 实现
+// FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
+//
+// 线程模型（对齐 Session 模式，零 moveToThread）：
+//   · FrameProcessor 继承 QThread：自身即线程，"对象在线程内创建"天然满足。
+//     默认 run() = exec()，启动事件循环，无需重写。
+//   · 构造：connect started → 在 worker 线程内 new FrameWorker（锚点）。
+//     started 信号在 worker 线程发射，DirectConnection 使 FrameWorker 自出生
+//     就在 worker 线程——亲和性天然正确，零 moveToThread。
+//   · submit() 任意线程入，invokeMethod(worker_, …, QueuedConnection) 投进
+//     worker 事件循环。worker_ 以自身为锚点（与 SerialSession 同构），
+//     process 串行执行，windBuf_ 是 worker 私有状态，无锁。
+//   · 析构：BlockingQueued 在 worker 线程同步 delete worker_，再 quit()+wait()。
+//
+// 与旧版差异：旧版 FrameProcessor 自身 moveToThread(&thread_)，worker 逻辑与
+// 主线程对象耦合在一个对象上；新版 FrameProcessor 即 QThread、worker 对象
+// (FrameWorker) 在目标线程创建，彻底消除 moveToThread。
+//
+// 所有权树：RUNManager → FrameProcessor → FrameWorker。
+// ============================================================
+class FrameProcessor : public QThread
+{
+    Q_OBJECT
+public:
+    explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                            QObject *parent = nullptr)
+        : QThread(parent)
+    {
+        // started 信号在 worker 线程发射，DirectConnection 让 lambda 在 worker 线程执行：
+        // FrameWorker 自出生就在 worker 线程，亲和性天然正确。
+        connect(this, &QThread::started, this,
+                [this, &hom3D, &cdl3D, &hom2D, &cdl2D]() {
+                    worker_ = new FrameWorker(hom3D, cdl3D, hom2D, cdl2D);
+                }, Qt::DirectConnection);
+        start(); // → run() → exec()，事件循环启动
+    }
+
+    ~FrameProcessor() override
+    {
+        // worker_ 亲和性是 worker 线程：BlockingQueued 在 worker 线程同步 delete。
+        if (worker_) {
+            QMetaObject::invokeMethod(worker_, [this] { delete worker_; worker_ = nullptr; },
+                                      Qt::BlockingQueuedConnection);
+        }
+        quit();
+        wait();
+    }
+
+    // [任意线程入口] 把任务投进 worker 事件循环就返；不阻塞调用方。
+    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
+    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
+    void submit(std::shared_ptr<ProcessTask> task)
+    {
+        if (!worker_)
+            return;
+        QMetaObject::invokeMethod(
+            worker_,
+            [w = worker_, task = std::move(task)]() mutable
+            { w->process(std::move(task)); },
+            Qt::QueuedConnection);
+    }
+
+private:
+    FrameWorker *worker_ = nullptr;
+};
+
+// ============================================================
+// FrameWorker — inline 实现
 // ============================================================
 
 // [worker 线程] 真正的处理逻辑。
@@ -205,7 +223,7 @@ private:
 //   4. WindCNR(CDL) → 2D CDL ×2  → task->cdlWS / cdlCNR
 //   5. 经纬度填充（来源待定）
 //   6. 落盘 + 累积风廓线（const 视图）
-inline void FrameProcessor::process(std::shared_ptr<ProcessTask> task)
+inline void FrameWorker::process(std::shared_ptr<ProcessTask> task)
 {
     if (!task || !task->rawFrame)
     {
@@ -277,7 +295,7 @@ inline void FrameProcessor::process(std::shared_ptr<ProcessTask> task)
 // [worker 线程] 轮末 flush：本轮缓存的帧整批 move 出去算风廓线，move 后 windBuf_ 即空、
 // 下一轮从零累积。不足以成廓线（computeWindProfile 内 N<4）→ 返回 nullptr 自然丢弃。
 // 采集协程在每轮 start 也投一个 nullptr，顺带清掉上一次取消可能残留的半轮缓存。
-inline void FrameProcessor::tryCalcWindProfile()
+inline void FrameWorker::tryCalcWindProfile()
 {
     if (windBuf_.isEmpty())
         return;
@@ -291,7 +309,7 @@ inline void FrameProcessor::tryCalcWindProfile()
 }
 
 inline std::unique_ptr<LidarToolkit::WindProfileResult>
-FrameProcessor::computeWindProfile(const QVector<std::shared_ptr<const ProcessTask>> &axes)
+FrameWorker::computeWindProfile(const QVector<std::shared_ptr<const ProcessTask>> &axes)
 {
     Q_UNUSED(axes);
     // TODO: 真实计算 ——
@@ -306,7 +324,7 @@ FrameProcessor::computeWindProfile(const QVector<std::shared_ptr<const ProcessTa
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-FrameProcessor::extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
+FrameWorker::extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
@@ -327,7 +345,7 @@ FrameProcessor::extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, 
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-FrameProcessor::extractCDL(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
+FrameWorker::extractCDL(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
@@ -343,8 +361,8 @@ FrameProcessor::extractCDL(const ProcessTask::RawFramePtr &frame, const int &n, 
 }
 
 // 信号功率 = sqrt(2π)·|A·w|；噪声 = |d|·cols；CNR = 10·log10(signal/noise)。
-inline FrameProcessor::WindCNR
-FrameProcessor::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
+inline FrameWorker::WindCNR
+FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
                                const int &rows, const int &cols,
                                const double &slope, const double &intercept)
 {
