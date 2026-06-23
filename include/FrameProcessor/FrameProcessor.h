@@ -228,11 +228,10 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
     for (int row = 0; row < rows; ++row)
     {
         const quint64 *rowBuf = buf + row * cols;
-        const auto init = GaussFit::EstimateInitialParams(rowBuf, cols);
-        const auto result = GaussFit::FitLM(rowBuf, cols, init);
-        const double signal = std::sqrt(2.0 * kPi) * std::abs(result.params.A * result.params.w);
-        const double noise = std::abs(result.params.d) * cols;
-        (*ws)[row] = result.params.x0 * slope + intercept;
+        const GaussFit::Params p = GaussFit(rowBuf, cols).params; // 构造即拟合，取参数
+        const double signal = std::sqrt(2.0 * kPi) * std::abs(p.A * p.w);
+        const double noise = std::abs(p.d) * cols;
+        (*ws)[row] = p.x0 * slope + intercept;
         (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
     return {ws, cnr}; // 隐式 shared<QVector> → shared<const QVector>
