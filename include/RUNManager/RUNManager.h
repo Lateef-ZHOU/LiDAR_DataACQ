@@ -167,8 +167,9 @@ private:
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 个云台指令算好排好；coro 遍历目标
     // PTZ→沉降→数采，一轮共用 sessionTime，用 plan.gimbalToWorld 反推真实世界方位角/
     // 高度角填进 ProcessTask（供风廓线）。轮末投 nullptr 让 FrameProcessor 算风廓线；
-    // 开跑先投一个 nullptr，顺带清掉上次取消残留的半轮缓存。plan 按值入参，拷进协程帧、
-    // 活过整条协程。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
+    // plan 按值入参，拷进协程帧、活过整条协程。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
+    // 风廓线累积不再靠轮末 submit(nullptr)：每帧带 ProfilePhase（First 清旧+起组 / Middle 续 /
+    // Last 反演），目标数 <4（单轴）则全 None 不累积；半组残留由下一轮 First 清理。
     RunCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
         Locker locker(ptz_, daq_, sleep_);
@@ -178,13 +179,16 @@ private:
             co_return false;
         }
 
-        processor_.submit(nullptr); // 清掉上次取消可能残留的半轮缓存（flush，<4 → 丢弃）
+        const auto targets = plan.gimbalTargets();       // {pan, tilt} 云台系指令；1=单轴 / 4=四轴
+        const int n = static_cast<int>(targets.size());
+        const bool wantProfile = n >= 4;                 // 够 4 束才反演风廓线（单轴 / 测试不累积）
 
         while (true)
         {
             const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
-            for (const RunPlan::Gimbal g : plan.gimbalTargets()) // {pan, tilt}，云台系指令
+            for (int i = 0; i < n; ++i)
             {
+                const RunPlan::Gimbal g = targets[i];
                 // ① 云台到位
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g.pan, 0, 'f', 2).arg(g.tilt, 0, 'f', 2));
@@ -221,13 +225,17 @@ private:
                 }
 
                 // ④ 投帧（同 sessionTime 分组）——plan 反推真实世界方位角/高度角填进 ProcessTask。
+                //    phase 标本帧在风廓线波束组里的位置：不够 4 束 → None（不累积）；否则 首/中/末。
                 const RunPlan::World w = plan.gimbalToWorld(g.pan, g.tilt);
+                const ProfilePhase phase = !wantProfile ? ProfilePhase::None
+                                           : i == 0      ? ProfilePhase::First
+                                           : i + 1 == n  ? ProfilePhase::Last
+                                                         : ProfilePhase::Middle;
                 processor_.submit(std::make_shared<ProcessTask>(
                     ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
-                    QDateTime::currentDateTime(), w.azimuth, w.elevation));
+                    QDateTime::currentDateTime(), w.azimuth, w.elevation, phase));
             }
-            // ⑤ 轮末：投 nullptr 让 FrameProcessor 把本轮帧 move 出去算风廓线。
-            processor_.submit(nullptr);
+            // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }
     }
 

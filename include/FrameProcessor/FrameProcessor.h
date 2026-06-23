@@ -49,11 +49,15 @@ public:
     void process(std::shared_ptr<const ProcessTask> task);
 
 private:
-    // [worker] 一个通道的风廓线：通用反演 + 异步落盘（tag 分通道）+ invokeMethod 喂风羽图。
+    // [worker] 一组波束齐了（Last 帧触发）：两通道各反演一次（save 取自本组帧，同轮一致）。
+    void flushProfiles();
+
+    // [worker] 一个通道的风廓线：通用反演 + invokeMethod 喂风羽图（总是）+ 异步落盘（仅 save）。
     //   wsField 选 WindProfFrame 的 homWS / cdlWS；gateSpacing 须与该通道门距一致（HOM 150 / CDL 60）。
     void tryProfile(const QVector<WindProfFrame> &batch,
                     ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
-                    WindBarbChart &chart, const QString &tag, const QString &sessionDir, double timeKey);
+                    WindBarbChart &chart, const QString &tag, const QString &sessionDir,
+                    double timeKey, bool save);
 
     // 通用风廓线反演：从每个轴取选定通道的径向风速组束，喂 CalcWindProfile。
     [[nodiscard]] static std::unique_ptr<const LidarToolkit::WindProfileResult>
@@ -81,7 +85,8 @@ private:
     WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
     WindBarbChart &cdlBarb_; // CDL 风羽图（400 档 @60m）
 
-    // ── 风廓线累积器（仅 worker 线程访问，无锁；按轮累积，submit(nullptr) flush）──
+    // ── 风廓线累积器（仅 worker 线程访问，无锁；按 ProfilePhase 累积：First 清+起 / Middle 续 /
+    //    Last 反演后 move 空）──
     QVector<WindProfFrame> windBuf_;
 };
 
@@ -99,23 +104,13 @@ private:
 //   2. extractCDL   → 3D CDL     → cdlSpec
 //   3. WindCNR(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. WindCNR(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
-//   5. 经纬度填充（来源待定）
-//   6. 三类产物各自起线程落盘 + 入 windBuf_（组装为 WindProfFrame）
+//   5. 落盘原始帧 + 径向风
+//   6. 按 task->profilePhase 累积 windBuf_：None 不入组 / First 清空后入 / Middle 续入 /
+//      Last 入组并反演（flushProfiles）。前 1-5 步与 phase 无关，所有帧都做（实时显示 + 落盘）。
 inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
 {
     if (!task || !task->rawFrame)
-    {
-        if (windBuf_.isEmpty())
-            return;
-        const auto batch = std::move(windBuf_);
-        const QString sessionDir = batch.front().task->sessionDir();
-        const auto timeKey = static_cast<double>(batch.front().task->sessionTime.toSecsSinceEpoch());
-        namespace DC = AppConfig::DataProcessConfig;
-        // 两幅风廓线：仅高度通道不同（HOM 80档@150m / CDL 400档@60m），同一反演函数算两次。
-        tryProfile(batch, &WindProfFrame::homWS, DC::homDBinDist, homBarb_, QStringLiteral("HOM"), sessionDir, timeKey);
-        tryProfile(batch, &WindProfFrame::cdlWS, DC::cdlDBinDist, cdlBarb_, QStringLiteral("CDL"), sessionDir, timeKey);
-        return;
-    }
+        return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
     namespace DC = AppConfig::DataProcessConfig;
 
@@ -147,28 +142,59 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
                               { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
 
-    // 5. 落盘原始帧 + 径向风 + 入 windBuf_
+    // 5. 落盘原始帧 + 径向风
     FrameSaver::saveRawFrame(task);
     FrameSaver::saveRadialWind(task, homWS, homCNR, cdlWS, cdlCNR);
 
-    windBuf_.push_back({task, homWS, cdlWS});
+    // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
+    switch (task->profilePhase)
+    {
+    case ProfilePhase::None:
+        break;
+    case ProfilePhase::First:
+        windBuf_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
+        windBuf_.push_back({task, homWS, cdlWS});
+        break;
+    case ProfilePhase::Middle:
+        windBuf_.push_back({task, homWS, cdlWS});
+        break;
+    case ProfilePhase::Last:
+        windBuf_.push_back({task, homWS, cdlWS});
+        flushProfiles(); // 一组齐了 → 两通道反演
+        break;
+    }
 }
 
-// [worker] 一个通道：反演 → 喂图（先，COW 拷贝数组进队列）→ 落盘（后，所有权移交 saver）。
+// [worker] Last 帧：本组波束齐，两通道各反演一次（仅高度门距不同）。save 取自本组首帧（同轮一致）。
+inline void FrameWorker::flushProfiles()
+{
+    if (windBuf_.isEmpty())
+        return;
+    const auto batch = std::move(windBuf_); // move 走 → windBuf_ 清空，下组 First 再起
+    const ProcessTask &t0 = *batch.front().task;
+    const QString sessionDir = t0.sessionDir();
+    const auto timeKey = static_cast<double>(t0.sessionTime.toSecsSinceEpoch());
+    const bool save = t0.save;
+    namespace DC = AppConfig::DataProcessConfig;
+    tryProfile(batch, &WindProfFrame::homWS, DC::homDBinDist, homBarb_, QStringLiteral("HOM"), sessionDir, timeKey, save);
+    tryProfile(batch, &WindProfFrame::cdlWS, DC::cdlDBinDist, cdlBarb_, QStringLiteral("CDL"), sessionDir, timeKey, save);
+}
+
+// [worker] 一个通道：反演 → 喂图（总是，COW 拷贝数组进队列）→ 落盘（仅 save，所有权移交 saver）。
 inline void FrameWorker::tryProfile(const QVector<WindProfFrame> &batch,
                                     ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
                                     WindBarbChart &chart, const QString &tag,
-                                    const QString &sessionDir, double timeKey)
+                                    const QString &sessionDir, double timeKey, bool save)
 {
     auto result = computeWindProfile(batch, wsField, gateSpacing);
     if (!result)
         return;
-    // 先 invokeMethod 喂风羽图：捕获 high/hSpeed/hDir 的 COW 拷贝（浅拷，只读，安全）；
-    // 再把 unique_ptr 整体移交 saver——两边各持一份只读视图，互不干扰。
+    // 喂风羽图（不论是否落盘——实时显示）：捕获 high/hSpeed/hDir 的 COW 拷贝（浅拷，只读，安全）。
     QMetaObject::invokeMethod(&chart,
                               [&w = chart, timeKey, h = result->high, s = result->hSpeed, d = result->hDir]
                               { w.appendColumn(timeKey, h, s, d); }, Qt::QueuedConnection);
-    FrameSaver::saveWindProfile(std::move(result), sessionDir, tag);
+    if (save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
+        FrameSaver::saveWindProfile(std::move(result), sessionDir, tag);
 }
 
 // 通用反演：每个轴一束（世界系方位角/高度角 + 选定通道径向风速）。N<4 由 CalcWindProfile 判空。

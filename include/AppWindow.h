@@ -32,7 +32,7 @@ class AppWindow final : public QMainWindow
 public:
     explicit AppWindow(QWidget *parent = nullptr) : QMainWindow(parent)
     {
-        setWindowTitle("LiDAR 数据采集系统 V7");
+        setWindowTitle("LiDAR 数据采集系统 V7.00");
 
         // ── 中央图表 Tab（4 张图表 widget 由 pltDock_ 持有，这里 reparent 进中央区）──
         {

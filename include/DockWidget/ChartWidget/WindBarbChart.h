@@ -34,7 +34,8 @@ public:
         xAxis->setTicker(ticker);
         xAxis->setLabel("时间");
         yAxis->setLabel("高度 (m)");
-        axisRect()->setupFullAxesBox(true);
+        axisRect()->setupFullAxesBox(true); // 四边 Box，与 2D 风速/CNR 图一致
+        applyTheme();                       // 暗/浅主题随调色板（同 QCP2DPanel）
     }
 
 public slots:
@@ -52,7 +53,42 @@ public slots:
     void setMaxVert(int n) { maxVert_ = std::max(1, n); barb_->setMaxBarbs(maxHoriz_, maxVert_); }
     void clearData() { barb_->clearData(); }
 
+protected:
+    // 主题切换（暗/浅）→ 重新上色，同 QCP2DPanel。
+    void changeEvent(QEvent *event) override
+    {
+        QCustomPlot::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange)
+            applyTheme();
+    }
+
 private:
+    // 背景/轴/网格随调色板（Base=底色、WindowText=前景），box + 虚线网格风格与 2D 风速/CNR 图一致。
+    void applyTheme()
+    {
+        const QPalette pal = palette();
+        const QColor bg = pal.color(QPalette::Base);
+        const QColor fg = pal.color(QPalette::WindowText);
+        const QColor gridColor(qRound(bg.red() * 0.55 + fg.red() * 0.45),
+                               qRound(bg.green() * 0.55 + fg.green() * 0.45),
+                               qRound(bg.blue() * 0.55 + fg.blue() * 0.45));
+
+        setBackground(QBrush(bg));
+        for (auto *axis : {xAxis, yAxis, xAxis2, yAxis2})
+        {
+            axis->setBasePen(QPen(fg));
+            axis->setTickPen(QPen(fg));
+            axis->setSubTickPen(QPen(fg));
+            axis->setTickLabelColor(fg);
+            axis->setLabelColor(fg);
+        }
+        xAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
+        yAxis->grid()->setPen(QPen(gridColor, 1, Qt::DashLine));
+        xAxis->grid()->setZeroLinePen(Qt::NoPen);
+        yAxis->grid()->setZeroLinePen(Qt::NoPen);
+        replot();
+    }
+
     // 时间窗 = 最近 timeWinMin_ 分钟；高度窗 = [heightLo_, heightHi_]（hi<=lo 则不设、保持现状）。
     void refreshView()
     {

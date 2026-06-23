@@ -10,13 +10,31 @@
 #include <vtkUnsignedLongLongArray.h>
 
 // ============================================================
+// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定 windBuf_ 累积行为）
+//
+// 风廓线由一轮多束（≥4 个不同方位）反演而来。每帧声明自己处于这一组的哪一段：
+//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
+//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
+//   Middle —— 中间束：直接存。
+//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
+// 取代原先「轮末 submit(nullptr)」标记——nullptr 不携带 save 等信息，改由 Last 帧自带。
+// ============================================================
+enum class ProfilePhase
+{
+    None,
+    First,
+    Middle,
+    Last
+};
+
+// ============================================================
 // ProcessTask — 一帧采集的处理任务（纯数据载体，不含处理产物）
 //
 // 独立成一文件，打破原先 FrameSaver.h ⇄ FrameProcessor.h 的循环。
 //
 // 字段分两段：
 //   · const 输入段：rawFrame / save / sessionTime / frameTime /
-//     submitterTag —— 构造时锁定，整个生命周期不可重新指向 / 不可改值。
+//     submitterTag / profilePhase —— 构造时锁定，整个生命周期不可重新指向 / 不可改值。
 //   · mutable 输入段：azimuth / elevation —— Processor 或上层填入。
 //
 // 处理产物（3D 谱 / 2D 风速 / CNR）不再寄存于 ProcessTask，而是由
@@ -36,12 +54,14 @@ public:
                 QString submitterTag,
                 QDateTime frameTime = QDateTime::currentDateTime(),
                 std::optional<double> azimuth = {},
-                std::optional<double> elevation = {})
+                std::optional<double> elevation = {},
+                ProfilePhase profilePhase = ProfilePhase::None)
         : rawFrame(std::move(rawFrame)),
           save(save),
           sessionTime(std::move(sessionTime)),
           frameTime(std::move(frameTime)),
           submitterTag(std::move(submitterTag)),
+          profilePhase(profilePhase),
           azimuth(azimuth),
           elevation(elevation)
     {
@@ -53,6 +73,7 @@ public:
     const QDateTime sessionTime;
     const QDateTime frameTime;
     const QString submitterTag;
+    const ProfilePhase profilePhase;       ///< 本帧在风廓线波束组里的位置（None 不累积）
     const std::optional<double> azimuth;   ///< 世界系方位角（°，真北顺时针）
     const std::optional<double> elevation; ///< 世界系高度角（°）
 

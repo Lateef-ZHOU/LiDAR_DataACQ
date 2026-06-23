@@ -280,8 +280,6 @@ private slots:
 private:
     QWidget *buildFixedAxisTab()
     {
-        fixed.btnStop->setEnabled(false);
-
         auto *item = new QWidget;
         auto *form = new QFormLayout(item);
         addCalibSection(form, fixed.zeroAzimuth, fixed.zeroElevation, fixed.zeroRoll, fixed.btnPaste);
@@ -295,8 +293,6 @@ private:
 
     QWidget *buildFourAxisTab()
     {
-        four.btnStop->setEnabled(false);
-
         auto *item = new QWidget;
         auto *form = new QFormLayout(item);
         addCalibSection(form, four.zeroAzimuth, four.zeroElevation, four.zeroRoll, four.btnPaste);
