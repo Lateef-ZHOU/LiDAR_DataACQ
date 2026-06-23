@@ -129,8 +129,14 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
+        # Algorithm（按服务拆分的静态算法集，原 LidarToolkit）
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalib.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/GimbalTransform.h
+
         # Frame
-        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/LidarToolkit.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/ProcessTask.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameProcessor.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameSaver.h
@@ -147,7 +153,7 @@ set(SRC_FILES
 
         # RUN（RUNManager 现为 header-only，无 .cpp）
 
-        # Frame（FrameProcessor / FrameSaver / LidarToolkit 现为 header-only，无 .cpp）
+        # Frame / Algorithm（FrameProcessor / FrameSaver / 五个算法头现为 header-only，无 .cpp）
 
         # Status
 

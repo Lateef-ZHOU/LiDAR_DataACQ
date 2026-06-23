@@ -72,10 +72,12 @@ namespace PelcoD
     }
 
     // ── 7 字节帧 + 校验（发送侧）────────────────────────
+    //   帧结构：FF 01 cmd1 cmd2 d1 d2 sum（地址固定 0x01；
+    //   sum = (0x01 + cmd1 + cmd2 + d1 + d2) & 0xff，写入 byte6）。
     [[nodiscard]] inline QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
                                               const quint8 d1 = 0, const quint8 d2 = 0)
     {
-        quint8 b[FrameSize] = {SyncByte, 0x01, 0x00, cmd1, cmd2, d1, d2};
+        quint8 b[FrameSize] = {SyncByte, 0x01, cmd1, cmd2, d1, d2, 0};
         b[6] = std::accumulate(b + 1, b + 6, 0u) & 0xff;
         return {reinterpret_cast<const char *>(b), FrameSize};
     }

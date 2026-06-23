@@ -2,6 +2,7 @@
 #include "qcustomplot.h"
 
 #include <algorithm>
+#include <QDateTime>
 #include <QVector>
 
 #include "WindBarbPlottable.h"
@@ -40,10 +41,11 @@ public:
 
 public slots:
     // [GUI] 追加一列并按当前窗口刷新（worker 算完一轮风廓线 → invokeMethod 到此）。
-    void appendColumn(double timeKey, const QVector<double> &height,
+    // 入参是本轮完成时刻的 QDateTime；DateTime 轴以「秒数」为键，转换在此一处完成。
+    void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
     {
-        barb_->appendColumn(timeKey, height, speed, dir);
+        barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
         refreshView();
     }
 

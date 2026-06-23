@@ -8,7 +8,7 @@
 #include <QString>
 #include <QTextStream>
 #include "FrameProcessor/ProcessTask.h" // ProcessTask 已提到下层，直接 include（不再前向声明）
-#include "LidarToolkit.h"
+#include "Algorithm/WindProfile.h"
 
 // ============================================================
 // FrameSaver — 落盘服务（全静态 + 异步，无状态）
@@ -35,7 +35,7 @@ public:
     static void saveRadialWind(std::shared_ptr<const ProcessTask> task,
                                ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
                                ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
-    static void saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+    static void saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                 QString sessionDir, QString tag);
 
 private:
@@ -45,7 +45,7 @@ private:
     static void doSaveRadialWind(std::shared_ptr<const ProcessTask> task,
                                  ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
                                  ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
-    static void doSaveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+    static void doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                   QString sessionDir, QString tag);
     static void ensureDir(const QString &path);
 };
@@ -83,7 +83,7 @@ inline void FrameSaver::saveRadialWind(std::shared_ptr<const ProcessTask> task,
 }
 
 // 一轮一份风廓线：所有权（unique_ptr）移进线程。tag（HOM/CDL）分通道存（同 saveSpec 形态）。
-inline void FrameSaver::saveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+inline void FrameSaver::saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                         QString sessionDir, QString tag)
 {
     if (!result || result->hSpeed.isEmpty())
@@ -150,7 +150,7 @@ inline void FrameSaver::doSaveRadialWind(std::shared_ptr<const ProcessTask> task
 }
 
 // [独立线程] 风廓线快照 → Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void FrameSaver::doSaveWindProfile(std::unique_ptr<const LidarToolkit::WindProfileResult> result,
+inline void FrameSaver::doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                           QString sessionDir, QString tag)
 {
     ensureDir("Windprofile");

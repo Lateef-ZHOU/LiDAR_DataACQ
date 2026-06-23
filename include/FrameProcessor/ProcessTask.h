@@ -10,7 +10,7 @@
 #include <vtkUnsignedLongLongArray.h>
 
 // ============================================================
-// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定 windBuf_ 累积行为）
+// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定风廓线累积行为）
 //
 // 风廓线由一轮多束（≥4 个不同方位）反演而来。每帧声明自己处于这一组的哪一段：
 //   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
@@ -38,8 +38,8 @@ enum class ProfilePhase
 //   · mutable 输入段：azimuth / elevation —— Processor 或上层填入。
 //
 // 处理产物（3D 谱 / 2D 风速 / CNR）不再寄存于 ProcessTask，而是由
-// FrameWorker::process() 内局部变量持有并随 WindProfFrame 一起推入
-// windBuf_ 或传给 FrameSaver——各数据的寿命由 shared_ptr 独立管理。
+// FrameWorker::process() 内局部变量持有，按需推入风廓线累积器或传给
+// FrameSaver——各数据的寿命由 shared_ptr 独立管理。
 // ============================================================
 class ProcessTask
 {
@@ -86,18 +86,4 @@ public:
     [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + submitterTag; }
     [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
     [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }
-};
-
-// ============================================================
-// WindProfFrame — 风廓线计算单元：ProcessTask + 处理产物
-//
-// windBuf_ 的元素类型。每帧在 FrameWorker::process() 里组装——task 提供
-// 元数据与方向，各谱/风速智能指针独立延寿。computeWindProfile 直接从本
-// 结构取用。
-// ============================================================
-struct WindProfFrame
-{
-    std::shared_ptr<const ProcessTask> task;
-    ProcessTask::WindVecPtr homWS;   ///< HOM 径向风速（CalcWindProfile 用）
-    ProcessTask::WindVecPtr cdlWS;   ///< CDL 径向风速（CalcWindProfile 用）
 };

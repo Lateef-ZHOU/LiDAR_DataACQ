@@ -9,7 +9,8 @@
 #include <QWidget>
 #include <functional>
 #include "AppConfig.h"
-#include "FrameProcessor/LidarToolkit.h" // Wrap360（四轴等距）+ EstimateSiteCalib（站点标定）
+#include "Algorithm/Geometry.h"  // Wrap360（四轴等距）
+#include "Algorithm/SiteCalib.h" // EstimateSiteCalib（站点标定）
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -215,13 +216,14 @@ private slots:
     void onCompute()
     {
         // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
-        const QList<LidarToolkit::SiteCalibSample> samples = {
+        // ::SiteCalib 显式跳全局——本类有同名嵌套 struct SiteCalib（成员 siteCalib）会遮蔽命名空间。
+        const QList<::SiteCalib::Sample> samples = {
             {0.0, siteCalib.point1.first(), siteCalib.point1.second()},
             {90.0, siteCalib.point2.first(), siteCalib.point2.second()},
             {180.0, siteCalib.point3.first(), siteCalib.point3.second()},
             {270.0, siteCalib.point4.first(), siteCalib.point4.second()},
         };
-        const auto r = LidarToolkit::EstimateSiteCalib(samples);
+        const auto r = ::SiteCalib::Estimate(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：四点近似共线或数据非法");
             return;
@@ -239,42 +241,42 @@ private slots:
     void onH1Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LidarToolkit::Wrap360(four.h1.value());
-        four.h2.setValue(LidarToolkit::Wrap360(b + 90.0));
-        four.h3.setValue(LidarToolkit::Wrap360(b + 180.0));
-        four.h4.setValue(LidarToolkit::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h1.value());
+        four.h2.setValue(Geometry::Wrap360(b + 90.0));
+        four.h3.setValue(Geometry::Wrap360(b + 180.0));
+        four.h4.setValue(Geometry::Wrap360(b + 270.0));
     }
     void onH2Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LidarToolkit::Wrap360(four.h2.value());
-        four.h1.setValue(LidarToolkit::Wrap360(b + 270.0));
-        four.h3.setValue(LidarToolkit::Wrap360(b + 90.0));
-        four.h4.setValue(LidarToolkit::Wrap360(b + 180.0));
+        const double b = Geometry::Wrap360(four.h2.value());
+        four.h1.setValue(Geometry::Wrap360(b + 270.0));
+        four.h3.setValue(Geometry::Wrap360(b + 90.0));
+        four.h4.setValue(Geometry::Wrap360(b + 180.0));
     }
     void onH3Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LidarToolkit::Wrap360(four.h3.value());
-        four.h1.setValue(LidarToolkit::Wrap360(b + 180.0));
-        four.h2.setValue(LidarToolkit::Wrap360(b + 270.0));
-        four.h4.setValue(LidarToolkit::Wrap360(b + 90.0));
+        const double b = Geometry::Wrap360(four.h3.value());
+        four.h1.setValue(Geometry::Wrap360(b + 180.0));
+        four.h2.setValue(Geometry::Wrap360(b + 270.0));
+        four.h4.setValue(Geometry::Wrap360(b + 90.0));
     }
     void onH4Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LidarToolkit::Wrap360(four.h4.value());
-        four.h1.setValue(LidarToolkit::Wrap360(b + 90.0));
-        four.h2.setValue(LidarToolkit::Wrap360(b + 180.0));
-        four.h3.setValue(LidarToolkit::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h4.value());
+        four.h1.setValue(Geometry::Wrap360(b + 90.0));
+        four.h2.setValue(Geometry::Wrap360(b + 180.0));
+        four.h3.setValue(Geometry::Wrap360(b + 270.0));
     }
     void onEquidistantToggled(const bool on)
     {
         if (!on) { return; }
-        const double b = LidarToolkit::Wrap360(four.h1.value());
-        four.h2.setValue(LidarToolkit::Wrap360(b + 90.0));
-        four.h3.setValue(LidarToolkit::Wrap360(b + 180.0));
-        four.h4.setValue(LidarToolkit::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h1.value());
+        four.h2.setValue(Geometry::Wrap360(b + 90.0));
+        four.h3.setValue(Geometry::Wrap360(b + 180.0));
+        four.h4.setValue(Geometry::Wrap360(b + 270.0));
     }
 
 private:

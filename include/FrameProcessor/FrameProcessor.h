@@ -17,9 +17,10 @@
 #include <vtkUnsignedLongLongArray.h>
 
 #include "AppConfig.h"
+#include "Algorithm/GaussFit.h"
+#include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
 #include "FrameProcessor/ProcessTask.h"
-#include "LidarToolkit.h"
 #include "QCP2DBase.h"
 #include "VTK3DBase.h"
 #include "WindBarbChart.h"
@@ -32,7 +33,7 @@
 // 以 QSerialPort 自身为锚点同构。
 //
 // 持 widget 引用（主线程对象，worker 通过引用读指针调 invokeMethod 投事件到 GUI，
-// 合法——只读指针、不访问 widget 内部状态）。windBuf_ 是 worker 私有状态，无锁。
+// 合法——只读指针、不访问 widget 内部状态）。风廓线累积器是 worker 私有状态，无锁。
 // ============================================================
 class FrameWorker : public QObject
 {
@@ -49,21 +50,6 @@ public:
     void process(std::shared_ptr<const ProcessTask> task);
 
 private:
-    // [worker] 一组波束齐了（Last 帧触发）：两通道各反演一次（save 取自本组帧，同轮一致）。
-    void flushProfiles();
-
-    // [worker] 一个通道的风廓线：通用反演 + invokeMethod 喂风羽图（总是）+ 异步落盘（仅 save）。
-    //   wsField 选 WindProfFrame 的 homWS / cdlWS；gateSpacing 须与该通道门距一致（HOM 150 / CDL 60）。
-    void tryProfile(const QVector<WindProfFrame> &batch,
-                    ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
-                    WindBarbChart &chart, const QString &tag, const QString &sessionDir,
-                    double timeKey, bool save);
-
-    // 通用风廓线反演：从每个轴取选定通道的径向风速组束，喂 CalcWindProfile。
-    [[nodiscard]] static std::unique_ptr<const LidarToolkit::WindProfileResult>
-    computeWindProfile(const QVector<WindProfFrame> &axes,
-                       ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing);
-
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset);
 
@@ -85,9 +71,10 @@ private:
     WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
     WindBarbChart &cdlBarb_; // CDL 风羽图（400 档 @60m）
 
-    // ── 风廓线累积器（仅 worker 线程访问，无锁；按 ProfilePhase 累积：First 清+起 / Middle 续 /
-    //    Last 反演后 move 空）──
-    QVector<WindProfFrame> windBuf_;
+    // ── 风廓线累积器（仅 worker 线程访问，无锁；每路一个 beam 列，按 ProfilePhase 累积：
+    //    First 清+起 / Middle 续 / Last 反演后整体 move 空）。Input 自持 ws → 无需平行数组兜寿命。
+    QVector<WindProfile::Input> homBeams_; // HOM 各波束（方位/高度/径向风速）
+    QVector<WindProfile::Input> cdlBeams_; // CDL 各波束
 };
 
 // ============================================================
@@ -105,14 +92,17 @@ private:
 //   3. WindCNR(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. WindCNR(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘原始帧 + 径向风
-//   6. 按 task->profilePhase 累积 windBuf_：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并反演（flushProfiles）。前 1-5 步与 phase 无关，所有帧都做（实时显示 + 落盘）。
+//   6. 按 task->profilePhase 累积三条平行数组：None 不入组 / First 清空后入 / Middle 续入 /
+//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 task->save 落盘）。前 1-5 步与
+//      phase 无关，所有帧都做（实时显示 + 落盘）。
 inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
 {
     if (!task || !task->rawFrame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
     namespace DC = AppConfig::DataProcessConfig;
+    // 0. 落盘原始帧
+    FrameSaver::saveRawFrame(task);
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(task->rawFrame, DC::homSpecElement, DC::homSpecElementIndex);
@@ -142,80 +132,49 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
                               { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
 
-    // 5. 落盘原始帧 + 径向风
-    FrameSaver::saveRawFrame(task);
+    // 5. 落盘径向风
     FrameSaver::saveRadialWind(task, homWS, homCNR, cdlWS, cdlCNR);
 
     // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
+    //    profile 相位下方位/高度必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
     switch (task->profilePhase)
     {
     case ProfilePhase::None:
         break;
     case ProfilePhase::First:
-        windBuf_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
-        windBuf_.push_back({task, homWS, cdlWS});
+        homBeams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
+        cdlBeams_.clear();
+        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
+        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
         break;
     case ProfilePhase::Middle:
-        windBuf_.push_back({task, homWS, cdlWS});
+        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
+        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
         break;
     case ProfilePhase::Last:
-        windBuf_.push_back({task, homWS, cdlWS});
-        flushProfiles(); // 一组齐了 → 两通道反演
+        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
+        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
+
+        // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
+        // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
+        if (auto result = WindProfile::Calc(std::move(homBeams_), DC::homDBinDist))
+        {
+            QMetaObject::invokeMethod(&homBarb_,
+                                      [&w = homBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
+            if (task->save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
+                FrameSaver::saveWindProfile(std::move(result), task->sessionDir(), QStringLiteral("HOM"));
+        }
+        if (auto result = WindProfile::Calc(std::move(cdlBeams_), DC::cdlDBinDist))
+        {
+            QMetaObject::invokeMethod(&cdlBarb_,
+                                      [&w = cdlBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
+            if (task->save)
+                FrameSaver::saveWindProfile(std::move(result), task->sessionDir(), QStringLiteral("CDL"));
+        }
         break;
     }
-}
-
-// [worker] Last 帧：本组波束齐，两通道各反演一次（仅高度门距不同）。save 取自本组首帧（同轮一致）。
-inline void FrameWorker::flushProfiles()
-{
-    if (windBuf_.isEmpty())
-        return;
-    const auto batch = std::move(windBuf_); // move 走 → windBuf_ 清空，下组 First 再起
-    const ProcessTask &t0 = *batch.front().task;
-    const QString sessionDir = t0.sessionDir();
-    const auto timeKey = static_cast<double>(t0.sessionTime.toSecsSinceEpoch());
-    const bool save = t0.save;
-    namespace DC = AppConfig::DataProcessConfig;
-    tryProfile(batch, &WindProfFrame::homWS, DC::homDBinDist, homBarb_, QStringLiteral("HOM"), sessionDir, timeKey, save);
-    tryProfile(batch, &WindProfFrame::cdlWS, DC::cdlDBinDist, cdlBarb_, QStringLiteral("CDL"), sessionDir, timeKey, save);
-}
-
-// [worker] 一个通道：反演 → 喂图（总是，COW 拷贝数组进队列）→ 落盘（仅 save，所有权移交 saver）。
-inline void FrameWorker::tryProfile(const QVector<WindProfFrame> &batch,
-                                    ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
-                                    WindBarbChart &chart, const QString &tag,
-                                    const QString &sessionDir, double timeKey, bool save)
-{
-    auto result = computeWindProfile(batch, wsField, gateSpacing);
-    if (!result)
-        return;
-    // 喂风羽图（不论是否落盘——实时显示）：捕获 high/hSpeed/hDir 的 COW 拷贝（浅拷，只读，安全）。
-    QMetaObject::invokeMethod(&chart,
-                              [&w = chart, timeKey, h = result->high, s = result->hSpeed, d = result->hDir]
-                              { w.appendColumn(timeKey, h, s, d); }, Qt::QueuedConnection);
-    if (save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-        FrameSaver::saveWindProfile(std::move(result), sessionDir, tag);
-}
-
-// 通用反演：每个轴一束（世界系方位角/高度角 + 选定通道径向风速）。N<4 由 CalcWindProfile 判空。
-//   gateSpacing 必须与 wsField 选中的通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
-inline std::unique_ptr<const LidarToolkit::WindProfileResult>
-FrameWorker::computeWindProfile(const QVector<WindProfFrame> &axes,
-                                ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing)
-{
-    if (axes.size() < 4)
-        return nullptr;
-
-    QList<LidarToolkit::WindProfileInput> beams;
-    beams.reserve(static_cast<qsizetype>(axes.size()));
-    for (const auto &wf : axes)
-    {
-        const ProcessTask::WindVecPtr &ws = wf.*wsField;
-        if (!wf.task->hasDir() || !ws)
-            return nullptr;
-        beams.append({*wf.task->azimuth, *wf.task->elevation, ws.get()});
-    }
-    return LidarToolkit::CalcWindProfile(beams, gateSpacing);
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -269,8 +228,8 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
     for (int row = 0; row < rows; ++row)
     {
         const quint64 *rowBuf = buf + row * cols;
-        const auto init = LidarToolkit::EstimateInitialParams(rowBuf, cols);
-        const auto result = LidarToolkit::GaussFitLM(rowBuf, cols, init);
+        const auto init = GaussFit::EstimateInitialParams(rowBuf, cols);
+        const auto result = GaussFit::FitLM(rowBuf, cols, init);
         const double signal = std::sqrt(2.0 * kPi) * std::abs(result.params.A * result.params.w);
         const double noise = std::abs(result.params.d) * cols;
         (*ws)[row] = result.params.x0 * slope + intercept;
@@ -293,7 +252,7 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 //     "receiver 析构即自动断连"兜底——既无 invokeMethod/lambda、也无 worker_ 观测成员，更不必
 //     操心捕获引用悬空。worker 未建 / 已亡时发射即 no-op。能这么写的前提：receiver 现在是真正
 //     的 QObject 槽载体（FrameWorker），不再是当初"锚点是裸 QObject、必须 lambda 包一层"的局面。
-//   · process 串行执行，windBuf_ 是 worker 私有状态，无锁。
+//   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
 //
 // 所有权树：RUNManager → FrameProcessor →（run() 局部 shared_ptr）→ FrameWorker。
 // ============================================================
@@ -323,8 +282,8 @@ public:
 signals:
     // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(task) 直接
     // 触发发射，无需再包一层转发方法。不阻塞调用方。
-    // 传 nullptr = 轮末标记：worker 把本轮已缓存的帧整批 move 出去试算风廓线
-    // （tryCalcWindProfile）。采集协程一轮目标走完投一个 nullptr 即可触发计算。
+    // 风廓线触发不再靠 nullptr 标记：每个 task 自带 ProfilePhase，worker 在 Last 帧就地
+    // move 出本组累积反演两通道（见 process()）。
     //
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
     // 线程的 process；receiver=worker → ~FrameWorker 自动断连，worker 已亡 / 未建时发射即

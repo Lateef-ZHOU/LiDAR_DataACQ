@@ -23,15 +23,15 @@ public:
     // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
     [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
     {
-        return PelcoD::makeFrame(setFlag ? 0x03 : 0x07, 0x00, preset, 0);
+        return PelcoD::makeFrame(0x00, setFlag ? 0x03 : 0x07, 0x00, preset);
     }
     [[nodiscard]] static QByteArray buildQueryLongitude()
     {
-        return PelcoD::makeFrame(0x51, 0x00, 0x00, 0x52);
+        return PelcoD::makeFrame(0x00, 0x51);
     }
     [[nodiscard]] static QByteArray buildQueryLatitude()
     {
-        return PelcoD::makeFrame(0x53, 0x00, 0x00, 0x54);
+        return PelcoD::makeFrame(0x00, 0x53);
     }
 
 private:

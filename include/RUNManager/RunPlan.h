@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <QVector>
-#include "FrameProcessor/LidarToolkit.h" // 坐标变换算法集中在此（BaseToWorldRotation / WorldToGimbal）
+#include "Algorithm/GimbalTransform.h" // 坐标变换算法集中在此（BaseToWorldRotation / WorldToGimbal）
 
 // ============================================================
 // RunPlan — 一次采集运行的"计划"：站点标定 + 世界系目标 + 云台↔世界 坐标变换
@@ -13,17 +13,17 @@
 //
 // 它消费站点标定（零位方位角/高度角/翻滚角，即云台零位姿态），携带本次世界系目标
 //   （四方位+单高度，或单方位+单高度）。坐标变换的数学本体不在这里——都集中到了
-//   LidarToolkit（BaseToWorldRotation / WorldToGimbal / GimbalToWorld）；RunPlan 只负责
+//   GimbalTransform（BaseToWorldRotation / WorldToGimbal / GimbalToWorld）；RunPlan 只负责
 //   "建一次 R、对每个目标复用变换、排序 + 校验"这层编排，并对外转一手语义化接口。
 //
-// 约定（与 LidarToolkit 各算法完全一致）：ENU(东,北,天)；世界系 方位角(真北顺时针,°)、
+// 约定（与 Geometry / GimbalTransform 各算法完全一致）：ENU(东,北,天)；世界系 方位角(真北顺时针,°)、
 //   高度角(°)；云台系 水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正。
 // ============================================================
 class RunPlan
 {
 public:
-    using Gimbal = LidarToolkit::GimbalAngles; ///< {pan, tilt}（水平角/俯仰角，°）
-    using World = LidarToolkit::WorldDir;       ///< {azimuth, elevation}（方位角/高度角，°）
+    using Gimbal = GimbalTransform::GimbalAngles; ///< {pan, tilt}（水平角/俯仰角，°）
+    using World = GimbalTransform::WorldDir;       ///< {azimuth, elevation}（方位角/高度角，°）
 
     // 标定 α₀/β/γ（°）+ 世界系目标：worldAzimuths 含 1 或 4 个方位，共用单一 elevation。
     // 构造期一次性把世界目标换算成云台指令并固化（gimbalTargets_）：① 按 pan 升序排——
@@ -34,7 +34,7 @@ public:
     RunPlan(double zeroAzimuth, double zeroElevation, double zeroRoll,
             QVector<double> worldAzimuths, double worldElevation)
         : worldAz_(std::move(worldAzimuths)), worldEl_(worldElevation),
-          R_(LidarToolkit::BaseToWorldRotation(zeroAzimuth, zeroElevation, zeroRoll))
+          R_(GimbalTransform::BaseToWorldRotation(zeroAzimuth, zeroElevation, zeroRoll))
     {
         computeTargets();
     }
@@ -51,13 +51,13 @@ public:
     // 世界系 → 云台系：把"真实想指的方位角/高度角"换算成云台水平角/俯仰角指令。
     [[nodiscard]] Gimbal worldToGimbal(const double azimuth, const double elevation) const noexcept
     {
-        return LidarToolkit::WorldToGimbal(R_, azimuth, elevation);
+        return GimbalTransform::WorldToGimbal(R_, azimuth, elevation);
     }
 
     // 云台系 → 世界系：把云台水平角/俯仰角反算成真实方位角/高度角。
     [[nodiscard]] World gimbalToWorld(const double pan, const double tilt) const noexcept
     {
-        return LidarToolkit::GimbalToWorld(R_, pan, tilt);
+        return GimbalTransform::GimbalToWorld(R_, pan, tilt);
     }
 
 private:
@@ -85,7 +85,7 @@ private:
 
     QVector<double> worldAz_;       // 1 或 4 个世界系方位角（°）
     double worldEl_;                // 单一世界系高度角（°）
-    LidarToolkit::Mat3 R_;          // base→world 旋转（构造期建一次，供两向变换复用）
+    Geometry::Mat3 R_;              // base→world 旋转（构造期建一次，供两向变换复用）
     QVector<Gimbal> gimbalTargets_; // 构造期固化：已按 pan 升序的云台指令序列
     bool valid_ = false;            // 全部 tilt ∈ [0,90] 才为 true
 };

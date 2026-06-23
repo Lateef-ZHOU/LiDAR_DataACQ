@@ -151,7 +151,7 @@ public:
     // 空列表（PcapHandle::send 接空 list 是 no-op）。
     [[nodiscard]] static QList<QByteArray> buildStopCommand()
     {
-        return {PelcoD::makeFrame(0x00, 0x00, 0x00, 0x01)};
+        return {PelcoD::makeFrame(0x00, 0x00)};
     }
 };
 
@@ -179,12 +179,12 @@ private:
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
         const quint16 c = PelcoD::Longitude2Code(lon);
-        return PelcoD::makeFrame(0x4b, 0x00, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+        return PelcoD::makeFrame(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
     }
     [[nodiscard]] static QByteArray buildLatitude(const double lat)
     {
         const quint16 c = PelcoD::Latitude2Code(lat);
-        return PelcoD::makeFrame(0x4d, 0x00, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+        return PelcoD::makeFrame(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
     }
 };
 
@@ -217,10 +217,10 @@ private:
     [[nodiscard]] static QByteArray buildRun(const PelcoD::Direction dir,
                                              const quint8 h, const quint8 v)
     {
-        return PelcoD::makeFrame(static_cast<quint8>(dir), h, v, 0);
+        return PelcoD::makeFrame(0x00, static_cast<quint8>(dir), h, v);
     }
     [[nodiscard]] static QByteArray buildStop()
     {
-        return PelcoD::makeFrame(0x00, 0x00, 0x00, 0x01);
+        return PelcoD::makeFrame(0x00, 0x00);
     }
 };
