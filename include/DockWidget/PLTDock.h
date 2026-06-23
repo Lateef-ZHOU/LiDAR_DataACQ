@@ -8,9 +8,11 @@
 #include <functional>
 #include "AppConfig.h"
 #include "Params/ListForComboBox.h"
+#include "Params/ParamForSlider.h"
 #include "Params/RangeForLineEdit.h"
 #include "QCP2DBase.h"
 #include "VTK3DBase.h"
+#include "WindBarbChart.h"
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -41,6 +43,8 @@ public:
         tab->addTab(buildCdl3DTab(), "CDL 3D");
         tab->addTab(buildHom2DTab(), "HOM 2D");
         tab->addTab(buildCdl2DTab(), "CDL 2D");
+        tab->addTab(buildBarbTab(homBarb), "HOM 风羽");
+        tab->addTab(buildBarbTab(cdlBarb), "CDL 风羽");
         setWidget(tab);
     }
 
@@ -112,7 +116,90 @@ public:
             dist, ws, cnr);
     } cdl2D{showMsg_};
 
+    // ── 风羽图（时间×高度）。两幅仅高度通道不同：HOM 80档@150m / CDL 400档@60m。
+    //   maxColumns = 时间窗容量（从开始采集累积，满则环形覆盖最旧列）。≈24h @ 10s/列；
+    //   CDL 400档 内存 ≈ 8640×400×2×4 ≈ 27MB，可接受。
+    //   4 个旋钮：时间窗（最近 N 分钟）/ 高度窗（米）/ 横向最多风羽 / 纵向最多风羽。ctor 内
+    //   连到 chart 并推一次初值。时间窗暂用单值滑块，后续可换 DateTimeRangeForLineEdit。
+    static constexpr int kBarbMaxColumns = 8640;
+    struct HomBarb {
+        explicit HomBarb(const std::function<void(const QString &)> &m)
+            : timeMin("时间窗（最近分钟）", 1440, 1, 1440, m),
+              height("高度范围（米）", 0, AppConfig::PLT2DHOM::distMax, 0, AppConfig::PLT2DHOM::distMax, m),
+              maxH("横向最多风羽", 200, 10, 2000, m),
+              maxV("纵向最多风羽", AppConfig::DataProcessConfig::homSpecDbin, 10,
+                   AppConfig::DataProcessConfig::homSpecDbin, m)
+        {
+            QObject::connect(&timeMin, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setTimeWindowMinutes);
+            QObject::connect(&height, &IntRangeForLineEdit::rangeEdited, chart, &WindBarbChart::setHeightRange);
+            QObject::connect(&maxH, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setMaxHoriz);
+            QObject::connect(&maxV, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setMaxVert);
+            chart->setTimeWindowMinutes(timeMin.value());
+            chart->setHeightRange(height.lower(), height.upper());
+            chart->setMaxHoriz(maxH.value());
+            chart->setMaxVert(maxV.value());
+        }
+        IntParamForSlider timeMin;
+        IntRangeForLineEdit height;
+        IntParamForSlider maxH;
+        IntParamForSlider maxV;
+        QPointer<WindBarbChart> chart =
+            new WindBarbChart({AppConfig::DataProcessConfig::homSpecDbin, kBarbMaxColumns});
+    } homBarb{showMsg_};
+
+    struct CdlBarb {
+        explicit CdlBarb(const std::function<void(const QString &)> &m)
+            : timeMin("时间窗（最近分钟）", 1440, 1, 1440, m),
+              height("高度范围（米）", 0, AppConfig::PLT2DCDL::distMax, 0, AppConfig::PLT2DCDL::distMax, m),
+              maxH("横向最多风羽", 200, 10, 2000, m),
+              maxV("纵向最多风羽", 100, 10, AppConfig::DataProcessConfig::cdlSpecDbin, m)
+        {
+            QObject::connect(&timeMin, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setTimeWindowMinutes);
+            QObject::connect(&height, &IntRangeForLineEdit::rangeEdited, chart, &WindBarbChart::setHeightRange);
+            QObject::connect(&maxH, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setMaxHoriz);
+            QObject::connect(&maxV, &IntParamForSlider::valueChanged, chart, &WindBarbChart::setMaxVert);
+            chart->setTimeWindowMinutes(timeMin.value());
+            chart->setHeightRange(height.lower(), height.upper());
+            chart->setMaxHoriz(maxH.value());
+            chart->setMaxVert(maxV.value());
+        }
+        IntParamForSlider timeMin;
+        IntRangeForLineEdit height;
+        IntParamForSlider maxH;
+        IntParamForSlider maxV;
+        QPointer<WindBarbChart> chart =
+            new WindBarbChart({AppConfig::DataProcessConfig::cdlSpecDbin, kBarbMaxColumns});
+    } cdlBarb{showMsg_};
+
 private:
+    // 风羽图设置 tab（4 个旋钮）；HomBarb/CdlBarb 成员同名，模板共用一套布局。
+    template <typename Barb>
+    QWidget *buildBarbTab(Barb &b)
+    {
+        auto *item = new QWidget;
+        auto *vLayout = new QVBoxLayout(item);
+        vLayout->setContentsMargins(8, 8, 8, 8);
+        auto *grid = new QGridLayout;
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(2, 1);
+        int r = 0;
+        grid->addWidget(b.timeMin.label(), r, 0);
+        grid->addWidget(b.timeMin.slider(), r, 1, 1, 2);
+        ++r;
+        grid->addWidget(b.height.label(), r, 0);
+        grid->addWidget(b.height.lowerEdit(), r, 1);
+        grid->addWidget(b.height.upperEdit(), r, 2);
+        ++r;
+        grid->addWidget(b.maxH.label(), r, 0);
+        grid->addWidget(b.maxH.slider(), r, 1, 1, 2);
+        ++r;
+        grid->addWidget(b.maxV.label(), r, 0);
+        grid->addWidget(b.maxV.slider(), r, 1, 1, 2);
+        vLayout->addLayout(grid);
+        vLayout->addStretch();
+        return item;
+    }
+
     // ── 各图表的 range / colorMap 设置 tab（图表 widget 本身在中央区）──
     QWidget *buildHom3DTab()
     {

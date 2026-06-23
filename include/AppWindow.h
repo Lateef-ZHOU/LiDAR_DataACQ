@@ -43,6 +43,8 @@ public:
             chartTab->addTab(pltDock_.cdl3D.chart, "CDL 功率谱 3D");
             chartTab->addTab(pltDock_.hom2D.chart, "HOM 风速 | CNR");
             chartTab->addTab(pltDock_.cdl2D.chart, "CDL 风速 | CNR");
+            chartTab->addTab(pltDock_.homBarb.chart, "HOM 风羽图");
+            chartTab->addTab(pltDock_.cdlBarb.chart, "CDL 风羽图");
             setCentralWidget(chartTab);
         }
 
@@ -87,6 +89,7 @@ private:
     RUNManager runManager_{statusBar_,
                            *pltDock_.hom3D.chart, *pltDock_.cdl3D.chart,
                            *pltDock_.hom2D.chart, *pltDock_.cdl2D.chart,
+                           *pltDock_.homBarb.chart, *pltDock_.cdlBarb.chart,
                            this};
     DAQDock daqDock_{statusBar_, runManager_};
     PTZDock ptzDock_{statusBar_, runManager_};

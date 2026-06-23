@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <QDateTime>
 #include <QLabel>
 #include <QLineEdit>
 #include <QObject>
@@ -66,7 +67,8 @@ protected:
 // RangeForLineEdit<T> — 模板基类：范围值存储 + 提交逻辑 + T 相关算法
 // ============================================================
 template<typename T> class RangeForLineEdit : public RangeForLineEditBase {
-    static_assert(std::is_same_v<T, int> || std::is_same_v<T, qint64>, "RangeForLineEdit<T>: T must be int or qint64");
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, qint64> || std::is_same_v<T, QDateTime>,
+                  "RangeForLineEdit<T>: T must be int, qint64 or QDateTime");
 
 public:
     explicit RangeForLineEdit(const QString &text, const T &defaultLower, const T &defaultUpper, const T &min,
@@ -218,4 +220,41 @@ signals:
 private:
     qint64 fromString(const QString &str, bool &ok) const override { return str.toLongLong(&ok); }
     [[nodiscard]] QString toString(const qint64 &v) const override { return QString::number(v); }
+};
+
+
+// ------------------------------------------------------------
+// DateTimeRangeForLineEdit —— QDateTime 具体化（绝对时间区间）
+//
+// 备用类型：风羽图时间窗当前用「最近 N 分钟」单值滑块；待需要绝对 from/to 框选时，
+// 把控件换成本类即可，无需改动模板基类。校验用宽松正则（数字/冒号/横杠/空格），真正
+// 的合法性由 fromString 的 QDateTime::fromString 判定（非法即 invalid → ok=false）。
+// ------------------------------------------------------------
+class DateTimeRangeForLineEdit final : public RangeForLineEdit<QDateTime> {
+    Q_OBJECT
+public:
+    static constexpr auto kFormat = "yyyy-MM-dd HH:mm:ss";
+    explicit DateTimeRangeForLineEdit(const QString &text,
+                                      const QDateTime &defaultLower, const QDateTime &defaultUpper,
+                                      const QDateTime &min, const QDateTime &max,
+                                      std::function<void(const QString &)> messageCallback = {},
+                                      QObject *parent = nullptr)
+        : RangeForLineEdit<QDateTime>(
+              text, defaultLower, defaultUpper, min, max,
+              QRegularExpression(QStringLiteral("^[0-9:\\-\\s]*$")),
+              min.toString(kFormat), max.toString(kFormat),
+              defaultLower.toString(kFormat), defaultUpper.toString(kFormat),
+              [this](const bool &ok, const QDateTime &l, const QDateTime &u) { if (ok) emit rangeEdited(l, u); },
+              std::move(messageCallback), parent) {}
+
+signals:
+    void rangeEdited(const QDateTime &lower, const QDateTime &upper);
+
+private:
+    QDateTime fromString(const QString &str, bool &ok) const override {
+        const QDateTime dt = QDateTime::fromString(str, kFormat);
+        ok = dt.isValid();
+        return dt;
+    }
+    [[nodiscard]] QString toString(const QDateTime &v) const override { return v.toString(kFormat); }
 };

@@ -121,6 +121,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/NoRollInteractorStyle.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbPlottable.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
 
         # RUN
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunCoro.h

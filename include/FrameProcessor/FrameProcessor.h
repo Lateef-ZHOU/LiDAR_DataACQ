@@ -22,6 +22,7 @@
 #include "LidarToolkit.h"
 #include "QCP2DBase.h"
 #include "VTK3DBase.h"
+#include "WindBarbChart.h"
 
 // ============================================================
 // FrameWorker — worker 线程承载者：状态 + 处理逻辑（对齐 Session 模式）
@@ -39,15 +40,25 @@ class FrameWorker : public QObject
 public:
     explicit FrameWorker(VTK3DBase &hom3D, VTK3DBase &cdl3D,
                          QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                         WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                          QObject *parent = nullptr)
-        : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D) {}
+        : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
+          homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
     void process(std::shared_ptr<const ProcessTask> task);
 
 private:
+    // [worker] 一个通道的风廓线：通用反演 + 异步落盘（tag 分通道）+ invokeMethod 喂风羽图。
+    //   wsField 选 WindProfFrame 的 homWS / cdlWS；gateSpacing 须与该通道门距一致（HOM 150 / CDL 60）。
+    void tryProfile(const QVector<WindProfFrame> &batch,
+                    ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
+                    WindBarbChart &chart, const QString &tag, const QString &sessionDir, double timeKey);
+
+    // 通用风廓线反演：从每个轴取选定通道的径向风速组束，喂 CalcWindProfile。
     [[nodiscard]] static std::unique_ptr<const LidarToolkit::WindProfileResult>
-    computeWindProfile(QVector<WindProfFrame> axes);
+    computeWindProfile(const QVector<WindProfFrame> &axes,
+                       ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing);
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractHOM(const ProcessTask::RawFramePtr &frame, const int &n, const int &offset);
@@ -67,6 +78,8 @@ private:
     VTK3DBase &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
+    WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
+    WindBarbChart &cdlBarb_; // CDL 风羽图（400 档 @60m）
 
     // ── 风廓线累积器（仅 worker 线程访问，无锁；按轮累积，submit(nullptr) flush）──
     QVector<WindProfFrame> windBuf_;
@@ -94,11 +107,13 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     {
         if (windBuf_.isEmpty())
             return;
-        auto batch = std::move(windBuf_);
+        const auto batch = std::move(windBuf_);
         const QString sessionDir = batch.front().task->sessionDir();
-        auto result = computeWindProfile(std::move(batch));
-        if (result)
-            FrameSaver::saveWindProfile(std::move(result), sessionDir);
+        const auto timeKey = static_cast<double>(batch.front().task->sessionTime.toSecsSinceEpoch());
+        namespace DC = AppConfig::DataProcessConfig;
+        // 两幅风廓线：仅高度通道不同（HOM 80档@150m / CDL 400档@60m），同一反演函数算两次。
+        tryProfile(batch, &WindProfFrame::homWS, DC::homDBinDist, homBarb_, QStringLiteral("HOM"), sessionDir, timeKey);
+        tryProfile(batch, &WindProfFrame::cdlWS, DC::cdlDBinDist, cdlBarb_, QStringLiteral("CDL"), sessionDir, timeKey);
         return;
     }
 
@@ -139,23 +154,42 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     windBuf_.push_back({task, homWS, cdlWS});
 }
 
+// [worker] 一个通道：反演 → 喂图（先，COW 拷贝数组进队列）→ 落盘（后，所有权移交 saver）。
+inline void FrameWorker::tryProfile(const QVector<WindProfFrame> &batch,
+                                    ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing,
+                                    WindBarbChart &chart, const QString &tag,
+                                    const QString &sessionDir, double timeKey)
+{
+    auto result = computeWindProfile(batch, wsField, gateSpacing);
+    if (!result)
+        return;
+    // 先 invokeMethod 喂风羽图：捕获 high/hSpeed/hDir 的 COW 拷贝（浅拷，只读，安全）；
+    // 再把 unique_ptr 整体移交 saver——两边各持一份只读视图，互不干扰。
+    QMetaObject::invokeMethod(&chart,
+                              [&w = chart, timeKey, h = result->high, s = result->hSpeed, d = result->hDir]
+                              { w.appendColumn(timeKey, h, s, d); }, Qt::QueuedConnection);
+    FrameSaver::saveWindProfile(std::move(result), sessionDir, tag);
+}
+
+// 通用反演：每个轴一束（世界系方位角/高度角 + 选定通道径向风速）。N<4 由 CalcWindProfile 判空。
+//   gateSpacing 必须与 wsField 选中的通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
 inline std::unique_ptr<const LidarToolkit::WindProfileResult>
-FrameWorker::computeWindProfile(QVector<WindProfFrame> axes)
+FrameWorker::computeWindProfile(const QVector<WindProfFrame> &axes,
+                                ProcessTask::WindVecPtr WindProfFrame::*wsField, double gateSpacing)
 {
     if (axes.size() < 4)
         return nullptr;
 
-    // 取 **CDL 通道**反演（远距）。每个轴一束：世界系方位角/高度角（上层 RUNManager 在
-    // submit 前按 RunPlan 反推填进 task）+ 该轴的 CDL 径向风速廓线。N<4 由 CalcWindProfile 内部判空。
     QList<LidarToolkit::WindProfileInput> beams;
     beams.reserve(static_cast<qsizetype>(axes.size()));
     for (const auto &wf : axes)
     {
-        if (!wf.task->hasDir() || !wf.cdlWS)
+        const ProcessTask::WindVecPtr &ws = wf.*wsField;
+        if (!wf.task->hasDir() || !ws)
             return nullptr;
-        beams.append({*wf.task->azimuth, *wf.task->elevation, wf.cdlWS.get()});
+        beams.append({*wf.task->azimuth, *wf.task->elevation, ws.get()});
     }
-    return LidarToolkit::CalcWindProfile(beams, AppConfig::DataProcessConfig::cdlDBinDist);
+    return LidarToolkit::CalcWindProfile(beams, gateSpacing);
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -243,8 +277,10 @@ class FrameProcessor : public QThread
 public:
     explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
                             QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                            WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                             QObject *parent = nullptr)
-        : QThread(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D)
+        : QThread(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
+          homBarb_(homBarb), cdlBarb_(cdlBarb)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
@@ -276,16 +312,18 @@ protected:
     //   线程内 RAII 析构 worker。全程无裸 new/delete、无 lambda、无悬空捕获之忧。
     void run() override
     {
-        const auto worker = std::make_shared<FrameWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_);
+        const auto worker = std::make_shared<FrameWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_);
         const auto connection = connect(this, &FrameProcessor::submit, worker.get(), &FrameWorker::process,
                 Qt::QueuedConnection);
         exec();
     }
 
 private:
-    // run() 在 ctor 之后异步执行，故 4 个 widget 引用要存成员供其取用。
+    // run() 在 ctor 之后异步执行，故 6 个 widget 引用要存成员供其取用。
     VTK3DBase &hom3D_;
     VTK3DBase &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
+    WindBarbChart &homBarb_;
+    WindBarbChart &cdlBarb_;
 };

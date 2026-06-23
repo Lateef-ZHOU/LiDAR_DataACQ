@@ -57,12 +57,13 @@ public:
     explicit RUNManager(const AppStatusBar &statusBar,
                         VTK3DBase &hom3D, VTK3DBase &cdl3D,
                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
+                        WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                         QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
           daq_(statusBar, this),
           sleep_(statusBar, this),
-          processor_(hom3D, cdl3D, hom2D, cdl2D), // FrameWorker 在 worker 线程内创建，无 moveToThread
+          processor_(hom3D, cdl3D, hom2D, cdl2D, homBarb, cdlBarb), // worker 线程内创建，无 moveToThread
           appStatus_(statusBar)
     {
         // 取消两条路殊途同归到 promise.cancel：手动 stop 经 RunCoro::cancel 直接 poke；

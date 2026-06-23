@@ -171,21 +171,21 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //
 // ── 线程通信非对称 ─────────────────────────────────────
 //   worker → 主：invokeMethod（主是 Qt 事件循环，随便投）
-//   主 → worker：atomic<shared_ptr<闭包>>（worker 是 pcap_loop / readyRead 回调，无事件
-//                循环，只能靠原子换闭包偷改流水线分支）
-//   推论：feed_ 是 atomic<shared_ptr<AccSlot>>（AccSlot=具名 accumulate 槽，只此一种形态）——
-//        主线程造好「独占本轮 Result 的 accumulate 槽」原子发布，worker 每包 load 出来执行；
-//        空(nullptr)=idle 丢包。Result 不再是成员，以 unique_ptr 独占活在槽里，切 idle = 换上
-//        nullptr = 旧槽连同其 Result 随 refcount 归零而亡。worker 不读 cachedTask_。
-//        resendTimer_ 主独占；cachedTask_ 仅主线程读写（startRun/clearTask/onResendTimeout）。
-//        刻意放弃 lock-free：atomic<shared_ptr> 内部有小锁，对低帧率 LiDAR 无感，换来闭包自包含。
+//   主 → worker：atomic<FeedFn>（FeedFn=函数指针；worker 是 pcap_loop / readyRead 回调，无事件
+//                循环，只能靠原子换函数指针偷改流水线分支）
+//   推论：feed_ 是 atomic<void(*)(Device*,const QByteArray&)>，lock-free——函数指针指向静态代码、
+//        无生命周期账，onDataStatic load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
+//        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。
+//        nullptr=idle（无独立 idleFn）。result_ 由 worker 独占（initFn worker 侧 makeResult，全程只
+//        worker 碰，无跨线程写）。resendTimer_ 主独占；cachedTask_ 主写 + worker initFn 读 1 次——
+//        语义上跨线程读 plan，但 makeResult const、实际安全：少有的机制妥协，纪律兜底。
 //
-// ── 数据流（状态机）─────────────────────────────────────
-//   主线程 onResendTimeout → 造 accumulate 槽(独占 makeResult() 的 Result)原子 store 进 feed_
-//   worker 拿到包 → load 出槽执行：result->feed(data)；满则 invokeMethod hop 回主线程
-//                   finishRun + 把 feed_ store 回 nullptr(idle)
-//   feed_ == nullptr (idle) → 丢包（stop 路径 clearTask 也 store nullptr）
-//   finishRun (主)          → 停 timer + 清 cachedTask_ + plan->deliver(result)
+// ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
+//   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
+//   worker 拿到包 → 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearTask 亦 store nullptr）：
+//     initFn      : cachedTask_ promote 看 plan → makeResult() 烤入 criteria → 切 accumulate → 处理本包
+//     accumulateFn: result_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
+//   finishRun (主) → 停 timer + 清 cachedTask_ + plan->deliver(result)
 //
 // ── 上抛通道（两路完全独立）─────────────────────────────
 //   · 任务结果 → 走 Task 自持的数据通道（install 续体 + result 载荷）：Awaiter 提交前
@@ -205,34 +205,15 @@ public:
     using ParamType = typename HandleT::ParamType;
     using TaskType = PlanT; // 给 TaskAwaiter 反查任务类型
     using ResultT = typename PlanT::ResultType;
-    // ── 流水线槽 AccSlot ──────────────────────────────────────
-    // worker 的分发槽 feed_ 只此一种形态（accumulate）：独占本轮 Result，满包则把它偷走排回
-    // 主线程 finishRun，再把 feed_ 置 nullptr(=idle) 自废。只有一种形态，故用具名 struct 直存，
-    // 不引入 std::function / 泛型类型擦除——atomic 装不下带状态对象本身（非平凡可拷贝），套
-    // shared_ptr 经指针原子搬运即可。代价：放弃 lock-free（atomic<shared_ptr> 内部小锁）+ 每轮
-    // 一次堆分配，对低帧率 LiDAR 无感（见类顶注释）。将来若需多形态，在 Task 层做文章，不在此膨胀。
-    struct AccSlot
-    {
-        Device *self;
-        std::unique_ptr<ResultT> result;
-        AccSlot(Device *self, std::unique_ptr<ResultT> result)
-            : self(self), result(std::move(result)) {}
+    // 流水线分支以函数指针形式存在，原子换指针即切状态。函数指针指向静态代码、无生命周期账：
+    // onDataStatic 里 load 出的值哪怕调用期被主线程改写，正在跑的这一帧也能无缝跑到 ret——数据
+    // 对象做不到（pointee 可能被 free，必须 refcount 续命）。这是选函数指针而非 atomic<shared_ptr>
+    // 的根：换得 lock-free + 零额外分配 + 零 refcount。代价是 Result 退回 worker 独占成员、initFn
+    // 须在 worker 侧 makeResult（语义上跨线程读 plan，但 makeResult const、实际安全，纪律兜底）。
+    using FeedFn = void (*)(Device *, const QByteArray &);
 
-        // [worker] 单线程进入（pcap_loop / readyRead 串行）；onDataStatic 已把本槽 promote 到栈上
-        //          局部，故哪怕体内把 feed_ 换走也活到调用返回，不自毁。
-        void operator()(const QByteArray &raw)
-        {
-            if (result->feed(raw))
-            {
-                // 满包：独占 Result 直接偷走排队回主线程（functor 形 invokeMethod 支持 move-only 载荷）；
-                // 再 store(nullptr) 切 idle。
-                QMetaObject::invokeMethod(
-                    self, [self = self, r = std::move(result)]() mutable { self->finishRun(std::move(r)); },
-                    Qt::QueuedConnection);
-                self->feed_.store(nullptr, std::memory_order_release);
-            }
-        }
-    };
+    static_assert(std::atomic<FeedFn>::is_always_lock_free,
+                  "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : DeviceBase(statusBar, parent),
@@ -248,7 +229,7 @@ public:
     {
         // ① 先停 handle 的 I/O worker 并 join（幂等：stopRequested_ + breakLoop + wait）。
         //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onDataStatic，
-        //    访问已析构的 feed_（及其捕获的 Result），或对半毁对象做虚调用 onDataReceived（UAF）。
+        //    访问已析构的 feed_ / result_，或对半毁对象做虚调用 onDataReceived（UAF）。
         //    join 之后再无 worker 回调，下面的 finishRun 与成员析构都在单线程语境下安全。
         handle_.disconnectFromDevice();
         // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
@@ -368,28 +349,63 @@ private:
             releaseLock(l);
     }
 
-    // [主] 超时未完成 — 造一个「独占本轮全新 Result」的 accumulate 槽，原子发布给 worker，并
-    //   重发命令。makeResult() 的 unique_ptr 直接交给 AccSlot 持有；重复触发即换上新槽，旧槽连同
-    //   其半满 Result 自然作废。原先「主存 initFn → worker 下一包 makeResult」两步并作一步：
-    //   Result 在主线程造好，worker 自此不再读 cachedTask_。
+    // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令。只翻函数指针（lock-free，无数据
+    //   搬运）；真正的 makeResult 落在 worker 的 initFn，result_ 始终 worker 独占。
     void onResendTimeout()
     {
         auto plan = cachedTask_.load().lock();
         if (!plan)
             return;
-        feed_.store(std::make_shared<AccSlot>(this, plan->makeResult()), std::memory_order_release);
+        feed_.store(&initFn, std::memory_order_release);
         handle_.send(plan->buildCommand());
         resendTimer_.start(plan->expectedDurationMs());
     }
 
-    // [worker] Handle 回调入口；load 出当前闭包执行。promote 到栈上局部：哪怕本次回调
-    //          把 feed_ 换走 / 置空，本闭包仍活到调用返回。nullptr = idle，丢包。
+    // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）─────
+    //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onDataStatic 判空跳过。
+
+    // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
+    //          load().lock() promote 一次到栈上 shared 局部，使用期内 plan 不被主线程析构
+    //          （promote 失败=Awaiter 已亡，回 idle 丢包）。语义上跨线程读 plan，但 makeResult
+    //          const、实际安全——纪律兜底的机制妥协，换 lock-free + 零分配。
+    static void initFn(Device *self, const QByteArray &raw)
+    {
+        auto plan = self->cachedTask_.load().lock();
+        if (!plan)
+        {
+            self->feed_.store(nullptr, std::memory_order_release);
+            return;
+        }
+        self->result_ = plan->makeResult(); // 把 criteria 烤进 Result
+        self->feed_.store(&accumulateFn, std::memory_order_release);
+        accumulateFn(self, raw);
+    }
+
+    // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle(nullptr)。hop 走 functor 形 invokeMethod
+    //          （Qt 6 支持 move-only 参数排队），直接搬 unique_ptr。
+    static void accumulateFn(Device *self, const QByteArray &raw)
+    {
+        if (self->result_->feed(raw))
+        {
+            // functor 形（lambda）才真支持 move-only 参数排队；PMF 形（&Device::finishRun）
+            // 走元类型 marshal，会试图拷贝 unique_ptr。
+            QMetaObject::invokeMethod(
+                self,
+                [self, r = std::move(self->result_)]() mutable
+                { self->finishRun(std::move(r)); },
+                Qt::QueuedConnection);
+            self->feed_.store(nullptr, std::memory_order_release);
+        }
+    }
+
+    // [worker] Handle 回调入口；按 feed_ 分发。lambda 捕获 this 直接调本成员（无需 static 适配 +
+    //          void* 回译）。load 出函数指针即值语义，调用期不惧主线程改写；nullptr=idle，丢包。
     void onDataStatic(const QByteArray &data)
     {
         // 始终调虚钩子（如 PTZ 状态栏实时更新），独立于 Plan 状态
         onDataReceived(data);
         if (const auto fn = feed_.load(std::memory_order_acquire))
-            (*fn)(data);
+            fn(this, data);
     }
 
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
@@ -397,9 +413,10 @@ private:
 
     HandleT handle_;
 
-    std::atomic<std::shared_ptr<AccSlot>> feed_;   // [跨线程：原子] nullptr=idle；非 lock-free
-    std::atomic<std::weak_ptr<PlanT>> cachedTask_; // [仅主] weak 观测在飞 Task；Awaiter 持唯一
-    // shared —— clearTask/onResendTimeout 以 .load().lock() promote，失败即 Awaiter 已亡。
+    std::unique_ptr<ResultT> result_;              // [仅 worker] 独占；initFn 建、accumulateFn 喂/交
+    std::atomic<FeedFn> feed_{nullptr};            // [跨线程：原子] nullptr=idle；lock-free
+    std::atomic<std::weak_ptr<PlanT>> cachedTask_; // [主写 + worker initFn 读]：weak 观测，Awaiter 持
+    // 唯一 shared —— 读侧 .load().lock() promote，promote 失败即 Awaiter 已亡。
     QTimer resendTimer_; // [仅主]
 };
 
