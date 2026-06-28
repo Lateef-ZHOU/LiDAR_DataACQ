@@ -1,8 +1,8 @@
 #pragma once
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
-#include "RUNManager/RunPlan.h"        // 世界目标 → 已排序/校验的云台指令序列
-#include "Algorithm/SiteCalibration.h" // 标定对象：startAcq 构造，供 plan 算指令 + coro 反向变换
+#include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
+#include "Algorithm/Geometry.h"   // Angles（零位标定 / 云台测试角与速度入参）
 #include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
@@ -83,9 +83,8 @@ public:
     // 云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 PTZ→沉降→数采、一轮共用
     // sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
     //
-    // 职责切分：start 现场构造**两个对象**——标定对象 calib(零位三元组) + plan(借 calib 算云台指令)，
-    // 校验后把二者并列 move 进协程。plan 不再持有 calib，依赖只剩"构造期借用"。入参收零位三元组 +
-    // 世界目标(1 或 4 方位 + 单高度)的原始值，构造收敛在本函数。
+    // 入参收零位标定 zeroPose（Angles）+ 世界目标(1 或 4 方位 + 单高度)。plan 构造期借 zeroPose 经
+    // Geometry 无状态变换把每束的 target/world/phase 全算好（坐标变换已下沉 Geometry，无需标定对象）。
     //
     // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
     // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
@@ -97,9 +96,7 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        // 现场造标定对象算出 plan（每束已带 target/world/phase），calib 用完即弃——不进协程。
-        const SiteCalibration calib(zeroPose);
-        RunPlan plan(calib, worldAzimuths, worldElevation);
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation);
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
@@ -139,25 +136,25 @@ public:
 
     // ╔══ 模块三：PTZ 设备测试（仅占 PTZ 锁）════════════════╗
     // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
-    bool startPTZAngleTest(double hAngle, double vAngle)
+    bool startPTZAngleTest(Geometry::Angles target)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 角度测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runPTZAngleTestCoro(hAngle, vAngle);
+        ptzTestCoro_ = runPTZAngleTestCoro(target);
         return true;
     }
 
-    bool startPTZDirecTest(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    bool startPTZDirecTest(Geometry::Angles velocity)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 方向测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runPTZDirecTestCoro(dir, hSpeed, vSpeed);
+        ptzTestCoro_ = runPTZDirecTestCoro(velocity);
         return true;
     }
 
@@ -197,7 +194,7 @@ private:
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g.horizontal, 0, 'f', 2).arg(g.vertical, 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g.horizontal, g.vertical));
+                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g));
                 if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务失败 / 采集取消");
@@ -268,7 +265,7 @@ private:
     }
 
     // 模块三：PTZ 角度测试（角度 / 方向共享槽位）
-    RunCoro runPTZAngleTestCoro(double hAngle, double vAngle)
+    RunCoro runPTZAngleTestCoro(Geometry::Angles target)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -278,10 +275,10 @@ private:
         }
 
         appStatus_.showMessage(QString("云台 前往角度 (%1°, %2°)...")
-                                   .arg(hAngle, 0, 'f', 2)
-                                   .arg(vAngle, 0, 'f', 2));
+                                   .arg(target.horizontal, 0, 'f', 2)
+                                   .arg(target.vertical, 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<PTZAngleTask>(hAngle, vAngle));
+            ptz_, locker.lock(), std::make_shared<PTZAngleTask>(target));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");
@@ -292,7 +289,7 @@ private:
     }
 
     // 方向运动靠"硬限位"自然终止；中途松开按键 → stopPTZ → ptzTestCoro_.cancel → null。
-    RunCoro runPTZDirecTestCoro(PelcoD::Direction dir, int hSpeed, int vSpeed)
+    RunCoro runPTZDirecTestCoro(Geometry::Angles velocity)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -301,12 +298,11 @@ private:
             co_return false;
         }
 
-        appStatus_.showMessage(QString("云台 前往方向：%1\tH%2\tV%3")
-                                   .arg(PelcoD::directionToString(dir))
-                                   .arg(hSpeed)
-                                   .arg(vSpeed));
+        appStatus_.showMessage(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
+                                   .arg(velocity.horizontal, 0, 'f', 0)
+                                   .arg(velocity.vertical, 0, 'f', 0));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<PTZDirecTask>(dir, hSpeed, vSpeed));
+            ptz_, locker.lock(), std::make_shared<PTZDirecTask>(velocity));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");

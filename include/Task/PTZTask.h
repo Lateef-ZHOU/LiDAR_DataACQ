@@ -1,125 +1,81 @@
 #pragma once
 #include <cmath>
 #include <memory>
-#include <optional>
 #include <QByteArray>
 #include <QList>
 #include <QMetaType>
 #include <QtGlobal>
 #include "Task/TaskBase.h"
 #include "Protocol/PelcoD.h"
+#include "Algorithm/Geometry.h" // Angles（角度目标 / 带符号速度向量，均三数无坐标系含义）
 
 // ============================================================
-// PTZResult — 云台到位结果（worker 填、主线程接管）
+// PTZResult 家族 — 云台到位结果（worker 填、主线程接管）
 //
-// 完成判据依赖 Task 模式：
-//   · Direc 模式：cur ≈ prev（速度 ≈ 0）即认为到位
-//   · Angle 模式：速度 ≈ 0 且 cur ≈ target
-//
-// 判据在构造期由 PTZTask::makeResult() 烤入；
+// 与 PTZTask 家族对称，按完成判据拆两个子类（取代原 Mode 枚举）：
+//   · PTZDirecResult：速度归零（cur ≈ prev）即到位。
+//   · PTZAngleResult：速度归零 且 cur ≈ target。
+// 公共的字节解析 / 速度归零判据在基类 PTZResult；子类只补各自 checkComplete。
+// 角度统一用 Geometry::Angles（horizontal=水平角 / vertical=俯仰角）。
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
 class PTZResult : public ResultBase
 {
-public:
-    enum class Mode
-    {
-        Angle,
-        Direc
-    };
+protected:
+    PTZResult() { reserve(kSampleBytes); }
 
-    // Direc 模式：仅判 cur == prev（速度归零）
-    explicit PTZResult(const Mode mode) : mode_(mode)
-    {
-        reserve(kSampleBytes);
-    }
-    // Angle 模式：速度归零 + cur ≈ target
-    explicit PTZResult(const double targetLon, const double targetLat)
-        : mode_(Mode::Angle), targetLon_(targetLon), targetLat_(targetLat)
-    {
-        reserve(kSampleBytes);
-    }
-
-    [[nodiscard]] std::optional<double> actualLongitude() const
-    {
-        return hasSample() ? std::optional{curLon()} : std::nullopt;
-    }
-    [[nodiscard]] std::optional<double> actualLatitude() const
-    {
-        return hasSample() ? std::optional{curLat()} : std::nullopt;
-    }
-
-    // ── 字节布局解析（静态，给 Device 常态化 hook 共用）────
-    // 完整样本是 4-double 布局 [cur_lon, cur_lat, prev_lon, prev_lat]，
-    // 但 PTZ 实时帧每包只需要 cur 那两个；外部（SerialDevice::onDataReceived
-    // 之类的常态化 hook）拿到 raw QByteArray 时不应自己写 reinterpret_cast
-    // 重抄一遍——所有偏移都集中在这里。成员访问器在 private 段转发。
-    //
-    // 字节大小检查：hasCurrent 只要求 16 字节；checkComplete 用的 hasSample
-    // 仍是 32 字节（要 prev）。
-    [[nodiscard]] static bool hasCurrent(const QByteArray &b)
-    {
-        return b.size() >= static_cast<qsizetype>(2 * sizeof(double));
-    }
-    [[nodiscard]] static double curLon(const QByteArray &b) { return at_(b, 0); }
-    [[nodiscard]] static double curLat(const QByteArray &b) { return at_(b, 1); }
-
-private:
     void doFeed(const QByteArray &data) override
     {
-        // 数据来源是 HandleBase 的 fromRawData(angle_, ...) —— 非拥有视图，
-        // 下一包会被 HandleBase 覆写。必须深拷贝，不能 COW 共享。
-        // clear()+append() 复用 ctor reserve 的 32B buffer，无 realloc。
+        // 来源是 HandleBase fromRawData 的非拥有视图，下一包会覆写 → 必须深拷贝；
+        // clear()+append() 复用 reserve 的 32B buffer，无 realloc。
         clear();
         append(data);
     }
 
-    // 完成判据（速度归零 / Angle 模式还要贴近目标）。实现见类外。
-    [[nodiscard]] bool checkComplete() const override;
+    // 速度归零：cur == prev（设备同源同精度，严格 ==）。样本不足即未到位。
+    [[nodiscard]] bool velocityZero() const
+    {
+        if (!hasSample())
+            return false;
+        const Geometry::Angles c = curAngles(), p = prevAngles();
+        return c.horizontal == p.horizontal && c.vertical == p.vertical;
+    }
+    [[nodiscard]] Geometry::Angles curAngles() const { return {at_(0), at_(1)}; }
+    [[nodiscard]] Geometry::Angles prevAngles() const { return {at_(2), at_(3)}; }
 
-    // SerialSession 的 4-double 布局：[cur_lon, cur_lat, prev_lon, prev_lat]
-    // 命名访问器，调用方无需关心字节偏移；调用前需 hasSample() 保证 size 够。
-    // 成员版操作自身字节缓冲（QByteArray 基类）；cur* 转发到上方公开静态版。
+private:
+    // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
+    // 由 SerialSession 写入（见其 onFrame）。本类只读自己的样本，不对外解析任意字节。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
-    [[nodiscard]] double curLon() const { return curLon(static_cast<const QByteArray &>(*this)); }
-    [[nodiscard]] double curLat() const { return curLat(static_cast<const QByteArray &>(*this)); }
-    [[nodiscard]] double prevLon() const { return at_(*this, 2); }
-    [[nodiscard]] double prevLat() const { return at_(*this, 3); }
-    [[nodiscard]] static double at_(const QByteArray &b, const int i)
-    {
-        return reinterpret_cast<const double *>(b.constData())[i];
-    }
-
-    Mode mode_;
-    double targetLon_ = 0.0;
-    double targetLat_ = 0.0;
-    // 字节存储继承自 ResultBase → QByteArray：尺寸不够即"还没收到完整样本"。
-
-    // TODO: 阈值待调
-    static constexpr double kAngleTol = 0.05;
+    [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
 };
 
-// ============================================================
-// PTZResult — inline 实现
-// ============================================================
-
-// 完成判据：
-//   · Direc 模式：cur ≈ prev（速度 ≈ 0）即到位
-//   · Angle 模式：速度 ≈ 0 且 cur ≈ target
-// 速度归零判据用严格 ==（设备同源同精度，合法）。
-inline bool PTZResult::checkComplete() const
+// 方向模式：速度归零即到位。
+class PTZDirecResult final : public PTZResult
 {
-    if (!hasSample())
-        return false;
-    if (curLon() != prevLon())
-        return false;
-    if (curLat() != prevLat())
-        return false;
-    if (mode_ == Mode::Direc)
-        return true;
-    return std::abs(curLon() - targetLon_) < kAngleTol && std::abs(curLat() - targetLat_) < kAngleTol;
-}
+    [[nodiscard]] bool checkComplete() const override { return velocityZero(); }
+};
+
+// 角度模式：速度归零 且 cur 贴近目标姿态。
+class PTZAngleResult final : public PTZResult
+{
+public:
+    explicit PTZAngleResult(const Geometry::Angles target) : target_(target) {}
+
+private:
+    [[nodiscard]] bool checkComplete() const override
+    {
+        if (!velocityZero())
+            return false;
+        const Geometry::Angles c = curAngles();
+        return std::abs(c.horizontal - target_.horizontal) < kAngleTol
+            && std::abs(c.vertical - target_.vertical) < kAngleTol;
+    }
+
+    Geometry::Angles target_;
+    static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
+};
 
 Q_DECLARE_METATYPE(PTZResult *)
 
@@ -159,23 +115,22 @@ public:
 class PTZAngleTask : public PTZTask
 {
 public:
-    double presetLongitude = 0.0;
-    double presetLatitude = 0.0;
-
-    PTZAngleTask(const double lon, const double lat)
-        : presetLongitude(lon), presetLatitude(lat) {}
+    // 目标姿态（horizontal=水平角 / vertical=俯仰角；2 轴云台 roll 不用）。
+    explicit PTZAngleTask(const Geometry::Angles target) : target_(target) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {buildLongitude(presetLongitude), buildLatitude(presetLatitude)};
+        return {buildLongitude(target_.horizontal), buildLatitude(target_.vertical)};
     }
 
     [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const override
     {
-        return std::make_unique<PTZResult>(presetLongitude, presetLatitude);
+        return std::make_unique<PTZAngleResult>(target_);
     }
 
 private:
+    Geometry::Angles target_;
+
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
         const quint16 c = PelcoD::Longitude2Code(lon);
@@ -188,36 +143,39 @@ private:
     }
 };
 
-// ── 按方向连续运动（PelcoD::Stop 即停止指令）─────────────
+// ── 按方向连续运动 ─────────────────────────────────────
+// 方向用**带符号速度向量** velocity_（Geometry::Angles 复用为速率）标识：horizontal=方位速度、
+// vertical=俯仰速度、roll=翻滚速度，符号即作动方向、绝对值即速度大小——数学自洽。2 轴云台无翻滚
+// 作动，roll 分量忽略。全零 = 停止。buildCommand 由各分量符号合成 Pelco 方向位、绝对值给速度字节。
 class PTZDirecTask : public PTZTask
 {
 public:
-    PelcoD::Direction direc = PelcoD::Stop;
-    quint8 hSpeed = 0;
-    quint8 vSpeed = 0;
-
-    PTZDirecTask() = default;   // 默认 Stop 方向 = 停止指令
-
-    PTZDirecTask(const PelcoD::Direction dir, const int h, const int v)
-        : direc(dir),
-          hSpeed(static_cast<quint8>(h)), vSpeed(static_cast<quint8>(v)) {}
+    PTZDirecTask() = default; // 默认零速 = 停止
+    explicit PTZDirecTask(const Geometry::Angles velocity) : velocity_(velocity) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {direc == PelcoD::Stop ? buildStop()
-                                      : buildRun(direc, hSpeed, vSpeed)};
+        const int vh = static_cast<int>(std::lround(velocity_.horizontal));
+        const int vv = static_cast<int>(std::lround(velocity_.vertical));
+        if (vh == 0 && vv == 0)
+            return {buildStop()};
+        quint8 dir = 0; // Pelco 方向位由分量符号合成（Right/Left/Up/Down 是互不重叠的位）
+        if (vh > 0) dir |= PelcoD::Right; else if (vh < 0) dir |= PelcoD::Left;
+        if (vv > 0) dir |= PelcoD::Up;    else if (vv < 0) dir |= PelcoD::Down;
+        return {buildRun(dir, static_cast<quint8>(std::abs(vh)), static_cast<quint8>(std::abs(vv)))};
     }
 
     [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const override
     {
-        return std::make_unique<PTZResult>(PTZResult::Mode::Direc);
+        return std::make_unique<PTZDirecResult>();
     }
 
 private:
-    [[nodiscard]] static QByteArray buildRun(const PelcoD::Direction dir,
-                                             const quint8 h, const quint8 v)
+    Geometry::Angles velocity_{0.0, 0.0, 0.0};
+
+    [[nodiscard]] static QByteArray buildRun(const quint8 dir, const quint8 h, const quint8 v)
     {
-        return PelcoD::makeFrame(0x00, static_cast<quint8>(dir), h, v);
+        return PelcoD::makeFrame(0x00, dir, h, v);
     }
     [[nodiscard]] static QByteArray buildStop()
     {

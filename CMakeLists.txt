@@ -130,6 +130,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
         # Algorithm（按服务拆分的静态算法集，原 LidarToolkit）
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h

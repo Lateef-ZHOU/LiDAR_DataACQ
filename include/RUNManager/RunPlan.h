@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <QVector>
-#include "Algorithm/SiteCalibration.h"   // 构造期借标定对象把世界目标换算成云台指令（不持有）
+#include "Algorithm/Geometry.h"          // Angles + worldToGimbal / gimbalToWorld（无状态变换）
 #include "FrameProcessor/ProcessTask.h"  // ProfilePhase（每束在风廓线波束组里的角色）
 
 // ============================================================
@@ -10,11 +10,12 @@
 // 命名沿革：RunPlan 这个名字曾属于现在的 Task（旧名 RunPlan / PTZRunPlan，职责理清后改名
 //   Task）。名字腾出来后专给这个"把世界系采集意图换算成云台指令"的运行计划。
 //
-// 职责单一：构造期借一个 SiteCalibration 把世界目标算成云台指令（**不持有**标定对象），排序、
-//   校验，并按"目标数 ≥4 才反演风廓线 + 首/中/末"给每束定下 ProfilePhase——这些都是计划的结构
-//   属性，收在此处。对外即一个**可迭代**的波束序列：`for (const auto& beam : plan)` 直接拿到
-//   {云台指令 target, 相位 phase}，协程无需再算下标 / 判首末。标定对象由 RUNManager::startAcq
-//   另行构造、与本 plan 并列 move 进协程，反向变换（gimbalToWorld）直接找它，与 RunPlan 互不牵连。
+// 职责单一：构造期借零位标定 zeroPose（Angles）经 Geometry 无状态变换把世界目标算成云台指令，排序、
+//   校验，并按"目标数 ≥4 才反演风廓线 + 首/中/末"给每束定下 ProfilePhase——这些都是计划的结构属性，
+//   收在此处。对外即一个**可迭代**的波束序列：`for (const auto& beam : plan)` 直接拿到 {云台指令
+//   target, 真实世界朝向 world, 相位 phase}，协程无需再算下标 / 判首末 / 做坐标变换。
+//
+// 备注：随着角度类型整合，本类核心只剩"排序 + 校验 + 定相"——职责在变薄，后续或并入采集协程。
 //
 // 约定（与 Geometry / SiteCalibration 各算法完全一致）：ENU(东,北,天)；世界系 方位角(真北顺时针,°)、
 //   高度角(°)；云台系 水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正。
@@ -32,18 +33,18 @@ public:
         ProfilePhase phase;
     };
 
-    // 借标定对象 calib（仅构造期用）+ 世界系目标（1 或 4 个方位，共用单一高度）算出波束序列：
+    // 零位标定 zeroPose（Angles：方位/高度/翻滚）+ 世界系目标（1 或 4 个方位，共用单一高度）算波束序列：
     // ① 按水平角升序排——云台无 359°→0° 跨越能力，跨零要逆时针绕近一圈，升序保证一轮扫描里每步都是
     // 小幅正向移动，把时间窗口压到最小（跨零那一跳只发生在轮与轮之间，落在测量窗口外）；
     // ② 校验每个俯仰角落在 [0,90]——越界（含为保持世界水平而需负俯仰）即 valid_=false，采集据此拒绝；
     // ③ 每束预算真实世界朝向（gimbalToWorld）+ 定相位——目标数 ≥4 才反演风廓线（单轴 / 不足束 → 全
-    //    None），否则首 First / 末 Last / 余 Middle。calib 用完即弃，本 plan 不持有它。
-    RunPlan(const SiteCalibration &calib, const QVector<double> &worldAzimuths, double worldElevation)
+    //    None），否则首 First / 末 Last / 余 Middle。变换走 Geometry 无状态自由函数，本 plan 只持结果。
+    RunPlan(const Geometry::Angles &zeroPose, const QVector<double> &worldAzimuths, double worldElevation)
     {
         QVector<Geometry::Angles> targets;
         targets.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
-            targets.push_back(calib.worldToGimbal({az, worldElevation}));
+            targets.push_back(Geometry::worldToGimbal(zeroPose, {az, worldElevation}));
         std::sort(targets.begin(), targets.end(),
                   [](const Geometry::Angles &a, const Geometry::Angles &b) { return a.horizontal < b.horizontal; });
 
@@ -54,7 +55,7 @@ public:
         const bool wantProfile = targets.size() >= 4; // 够 4 束才反演风廓线
         beams_.reserve(targets.size());
         for (const Geometry::Angles &t : targets)
-            beams_.push_back({t, calib.gimbalToWorld(t), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
+            beams_.push_back({t, Geometry::gimbalToWorld(zeroPose, t), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
         if (wantProfile) // n≥4 保证 front≠back：首束 First、末束 Last、其余维持 Middle
         {
             beams_.front().phase = ProfilePhase::First;

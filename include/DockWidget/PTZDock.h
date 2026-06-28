@@ -14,7 +14,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Protocol/PelcoD.h"       // PelcoD::Direction（方向模式测试槽参数）
+#include "Algorithm/Geometry.h"    // Angles（方向模式带符号速度向量）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.ptz().handle() 接线
 #include "Widgets/AppStatusBar.h"
 
@@ -183,7 +183,7 @@ private slots:
     //   start* 占 PTZ 锁的测试协程；btnTestStop 随启停切换可用性，中心■ 始终可停。
     void onAngleTestStart()
     {
-        if (runManager_.startPTZAngleTest(test.hAngle.value(), test.vAngle.value()))
+        if (runManager_.startPTZAngleTest({test.hAngle.value(), test.vAngle.value()}))
             test.btnTestStop->setEnabled(true);
     }
     void onTestStop()
@@ -191,20 +191,23 @@ private slots:
         runManager_.stopPTZ();
         test.btnTestStop->setEnabled(false);
     }
-    void onDirLeftUp() { startDirec(PelcoD::LeftUp); }
-    void onDirUp() { startDirec(PelcoD::Up); }
-    void onDirRightUp() { startDirec(PelcoD::RightUp); }
-    void onDirLeft() { startDirec(PelcoD::Left); }
-    void onDirRight() { startDirec(PelcoD::Right); }
-    void onDirLeftDown() { startDirec(PelcoD::LeftDown); }
-    void onDirDown() { startDirec(PelcoD::Down); }
-    void onDirRightDown() { startDirec(PelcoD::RightDown); }
+    // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
+    void onDirLeftUp() { startDirec(-1, +1); }
+    void onDirUp() { startDirec(0, +1); }
+    void onDirRightUp() { startDirec(+1, +1); }
+    void onDirLeft() { startDirec(-1, 0); }
+    void onDirRight() { startDirec(+1, 0); }
+    void onDirLeftDown() { startDirec(-1, -1); }
+    void onDirDown() { startDirec(0, -1); }
+    void onDirRightDown() { startDirec(+1, -1); }
 
 private:
-    // 八个方向槽共用：读 hSpeed/vSpeed → runManager_.startPTZDirecTest(dir,…)
-    void startDirec(const PelcoD::Direction dir)
+    // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startPTZDirecTest(velocity)。
+    void startDirec(const int signH, const int signV)
     {
-        if (runManager_.startPTZDirecTest(dir, test.hSpeed.value(), test.vSpeed.value()))
+        const Geometry::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
+                                        static_cast<double>(signV * test.vSpeed.value()), 0.0};
+        if (runManager_.startPTZDirecTest(velocity))
             test.btnTestStop->setEnabled(true);
     }
 

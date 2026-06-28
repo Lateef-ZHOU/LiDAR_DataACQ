@@ -31,38 +31,12 @@ namespace WindProfile
         QVector<double> high;   ///< 高度 (m)
     };
 
-    namespace detail
-    {
-        // 3×3 逆（伴随矩阵 / 行列式）；仅风廓线的伪逆 (AᵀA)⁻¹ 用到。
-        inline bool mat3Inv(const double M[3][3], double inv[3][3])
-        {
-            double C[3][3];
-            C[0][0] =  M[1][1] * M[2][2] - M[1][2] * M[2][1];
-            C[0][1] = -(M[1][0] * M[2][2] - M[1][2] * M[2][0]);
-            C[0][2] =  M[1][0] * M[2][1] - M[1][1] * M[2][0];
-            C[1][0] = -(M[0][1] * M[2][2] - M[0][2] * M[2][1]);
-            C[1][1] =  M[0][0] * M[2][2] - M[0][2] * M[2][0];
-            C[1][2] = -(M[0][0] * M[2][1] - M[0][1] * M[2][0]);
-            C[2][0] =  M[0][1] * M[1][2] - M[0][2] * M[1][1];
-            C[2][1] = -(M[0][0] * M[1][2] - M[0][2] * M[1][0]);
-            C[2][2] =  M[0][0] * M[1][1] - M[0][1] * M[1][0];
-            const double det = M[0][0] * C[0][0] + M[0][1] * C[0][1] + M[0][2] * C[0][2];
-            if (std::abs(det) < 1e-15) return false;
-            const double invDet = 1.0 / det;
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                    inv[r][c] = C[c][r] * invDet;
-            return true;
-        }
-    } // namespace detail
-
     // 反演：beams 按值收（move 入）。N<4 / 伪逆奇异 / ws 空或长度不一 → 返回 nullptr。
     //   gateSpacingMeters 必须与 ws 所属通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
     [[nodiscard]] inline std::unique_ptr<const Result>
     Calc(const QVector<Input> beams, const double gateSpacingMeters)
     {
         using Geometry::kPi;
-        using detail::mat3Inv;
         const int N = beams.size();
         if (N < 4) return nullptr;
 
@@ -71,20 +45,20 @@ namespace WindProfile
         QVector<double> A(N * 3);
         for (int i = 0; i < N; ++i)
         {
-            const Geometry::Vec3 a = Geometry::UnitDir(beams[i].dir.horizontal, beams[i].dir.vertical);
+            const Geometry::Vec3 a = Geometry::UnitDir(beams[i].dir);
             A[i * 3 + 0] = a.x;
             A[i * 3 + 1] = a.y;
             A[i * 3 + 2] = a.z;
         }
 
-        double AtA[3][3] = {};
+        Geometry::Mat3 AtA{};
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
                 for (int i = 0; i < N; ++i)
-                    AtA[r][c] += A[i * 3 + r] * A[i * 3 + c];
+                    AtA.m[r][c] += A[i * 3 + r] * A[i * 3 + c];
 
-        double AtA_inv[3][3];
-        if (!mat3Inv(AtA, AtA_inv)) return nullptr;
+        Geometry::Mat3 AtA_inv;
+        if (!Geometry::inverse(AtA, AtA_inv)) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         QVector<double> Pinv(3 * N, 0.0);
         for (int r = 0; r < 3; ++r)
@@ -92,7 +66,7 @@ namespace WindProfile
             {
                 double val = 0.0;
                 for (int c = 0; c < 3; ++c)
-                    val += AtA_inv[r][c] * A[i * 3 + c];
+                    val += AtA_inv.m[r][c] * A[i * 3 + c];
                 Pinv[r * N + i] = val;
             }
 

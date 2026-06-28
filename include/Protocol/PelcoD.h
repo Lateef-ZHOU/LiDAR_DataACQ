@@ -53,24 +53,6 @@ namespace PelcoD
         LeftUp = 0x0c,
         Stop = 0x00   // 九宫格中心键，复用 buildStop 帧
     };
-    [[nodiscard]] inline QString directionToString(Direction dir)
-    {
-        switch (dir)
-        {
-        case Up: return "上";
-        case RightUp: return "右上";
-        case Right: return "右";
-        case RightDown: return "右下";
-        case Down: return "下";
-        case LeftDown: return "左下";
-        case Left: return "左";
-        case LeftUp: return "左上";
-        case Stop: return "停止";
-        default:return QString::asprintf("未知方向(0x%02x)", dir);
-        }
-        return {};
-    }
-
     // ── 7 字节帧 + 校验（发送侧）────────────────────────
     //   帧结构：FF 01 cmd1 cmd2 d1 d2 sum（地址固定 0x01；
     //   sum = (0x01 + cmd1 + cmd2 + d1 + d2) & 0xff，写入 byte6）。

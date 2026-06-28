@@ -35,13 +35,15 @@ public:
     }
 
 private:
-    // [worker] 实时状态栏更新——独立于 Plan 流程，每包都跑
-    // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全
-    // 字节解析委托给 PTZResult 静态方法，Device 不持有任何布局知识
+    // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
+    // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全。
+    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession::onFrame
+    // 填），实时显示只取 cur 两轴。谁用谁解析——放在消费方（本 Device），不外摊给会话 / 结果类。
     void onDataReceived(const QByteArray &raw) override
     {
-        if (!PTZResult::hasCurrent(raw))
+        if (raw.size() < static_cast<qsizetype>(2 * sizeof(double)))
             return;
-        statusBar_.setPTZReceiveStatus(PTZResult::curLon(raw), PTZResult::curLat(raw));
+        const auto *p = reinterpret_cast<const double *>(raw.constData());
+        statusBar_.setPTZReceiveStatus({p[0], p[1]}); // Geometry::Angles{horizontal=水平角, vertical=俯仰角}
     }
 };

@@ -33,7 +33,7 @@ private:
     double WorldUp[3]{};
 
     // 旋转/平移后把相机翻滚归零：视线 + 世界上向 → 无滚转视基的 up，写回 ViewUp。
-    // 纯几何构造与站点标定的 noRollBasis 同源，统一走 Geometry::OrthonormalFrame。
+    // 无滚转视基的纯几何构造，统一走 Geometry::OrthonormalFrame（前向 + 参考上向 → 右/上正交基）。
     void FixRoll() {
         if (!this->CurrentRenderer) { return; }
         vtkCamera *camera = this->CurrentRenderer->GetActiveCamera();
