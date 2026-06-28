@@ -24,6 +24,15 @@ namespace Geometry
         double m[3][3];
     };
 
+    // 三角姿态：水平角 / 垂直角 / 翻滚角（°）。底层**无坐标系含义**——只是三个数；究竟是世界系
+    // （方位角/高度角）还是云台系（水平角/俯仰角）由上层按字段语境赋义。方向类（无翻滚）留 roll=0。
+    struct Angles
+    {
+        double horizontal;
+        double vertical;
+        double roll = 0.0;
+    };
+
     [[nodiscard]] inline Vec3 UnitDir(const double horizDeg, const double vertDeg) ///< 球面角 → 单位矢量
     {
         constexpr double D2R = kPi / 180.0;
@@ -46,30 +55,32 @@ namespace Geometry
     namespace detail
     {
         [[nodiscard]] inline double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
-
-        // no-roll 基：给定 boresight b（单位向量），取与世界上方最接近的"无翻滚"右(X0)/上(Z0)基，
-        // 满足 (X0, b, Z0) 右手系。供"零位姿态三元组 ↔ R"的正反换算（站点标定 + 坐标变换）共用，
-        // 确保两侧翻滚定义一致。boresight 近竖直时（gimbal-lock）退化为以世界北做参考。
-        inline void noRollBasis(const double b[3], double X0[3], double Z0[3])
-        {
-            const double dotUp = b[2]; // up·b, up=[0,0,1]
-            double z[3] = {-dotUp * b[0], -dotUp * b[1], 1.0 - dotUp * b[2]};
-            double zn = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-            if (zn < 1e-9)
-            {
-                const double dotN = b[1]; // north·b, north=[0,1,0]
-                z[0] = -dotN * b[0]; z[1] = 1.0 - dotN * b[1]; z[2] = -dotN * b[2];
-                zn = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-            }
-            Z0[0] = z[0] / zn; Z0[1] = z[1] / zn; Z0[2] = z[2] / zn;
-            X0[0] = b[1] * Z0[2] - b[2] * Z0[1]; // X0 = b × Z0
-            X0[1] = b[2] * Z0[0] - b[0] * Z0[2];
-            X0[2] = b[0] * Z0[1] - b[1] * Z0[0];
-        }
     } // namespace detail
 
     [[nodiscard]] inline double DirVert(const Vec3 &d) ///< 单位矢量 → 垂直角 [-90,90]（°）
     {
         return std::asin(detail::clamp1(d.z)) * (180.0 / kPi);
+    }
+
+    // 无滚转正交基（纯算法，零应用语义）：给定前向 forward 与参考上向 up，构造右手系基
+    //   frameUp = up 在 ⟂forward 上的归一分量（Gram-Schmidt）、right = forward × frameUp。
+    // forward 内部归一；forward ∥ up（叉积退化）→ 返回 false，right/frameUp 不写，由调用方
+    // 自择参考向量。等价于"look-at"相机的无滚转视基，标定与三维相机 NoRoll 共用此原语。
+    [[nodiscard]] inline bool OrthonormalFrame(Vec3 forward, const Vec3 &up, Vec3 &right, Vec3 &frameUp)
+    {
+        const double fn = std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+        if (fn < 1e-12) return false;
+        forward = {forward.x / fn, forward.y / fn, forward.z / fn};
+
+        const double d = up.x * forward.x + up.y * forward.y + up.z * forward.z;
+        const Vec3 proj{up.x - d * forward.x, up.y - d * forward.y, up.z - d * forward.z};
+        const double pn = std::sqrt(proj.x * proj.x + proj.y * proj.y + proj.z * proj.z);
+        if (pn < 1e-9) return false;
+
+        frameUp = {proj.x / pn, proj.y / pn, proj.z / pn};
+        right = {forward.y * frameUp.z - forward.z * frameUp.y, // right = forward × frameUp
+                 forward.z * frameUp.x - forward.x * frameUp.z,
+                 forward.x * frameUp.y - forward.y * frameUp.x};
+        return true;
     }
 } // namespace Geometry

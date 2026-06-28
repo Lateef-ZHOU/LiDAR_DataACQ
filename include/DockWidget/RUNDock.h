@@ -9,8 +9,8 @@
 #include <QWidget>
 #include <functional>
 #include "AppConfig.h"
-#include "Algorithm/Geometry.h"  // Wrap360（四轴等距）
-#include "Algorithm/SiteCalib.h" // EstimateSiteCalib（站点标定）
+#include "Algorithm/Geometry.h"        // Wrap360（四轴等距）
+#include "Algorithm/SiteCalibration.h" // 站点标定估计（estimateFromSamples）
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -182,17 +182,16 @@ private slots:
     // 跨层：开始采集（停止直接 PMF 到 &RUNManager::stopAcq，无需槽）。
     void onFixedStart()
     {
-        // 定轴 = 单世界目标：站点标定三元组 + {方位角} + 高度角 → RunPlan（1 个云台指令）。
-        runManager_.startAcq(RunPlan(fixed.zeroAzimuth.value(), fixed.zeroElevation.value(), fixed.zeroRoll.value(),
-                                     {fixed.hAngle.value()}, fixed.vAngle.value()),
+        // 定轴 = 单世界目标：零位姿态 Angles + {方位角} + 高度角（标定/计划对象由 startAcq 构造）。
+        runManager_.startAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(), fixed.zeroRoll.value()},
+                             {fixed.hAngle.value()}, fixed.vAngle.value(),
                              fixed.duration.value(), QStringLiteral("FixedAxis"));
     }
     void onFourStart()
     {
-        // 四轴 = 4 个世界方位角共用一个高度角：站点标定三元组 + {方位角×4} + 高度角 → RunPlan。
-        runManager_.startAcq(RunPlan(four.zeroAzimuth.value(), four.zeroElevation.value(), four.zeroRoll.value(),
-                                     {four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()},
-                                     four.vAngle.value()),
+        // 四轴 = 4 个世界方位角共用一个高度角：零位姿态 Angles + {方位角×4} + 高度角。
+        runManager_.startAcq({four.zeroAzimuth.value(), four.zeroElevation.value(), four.zeroRoll.value()},
+                             {four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()}, four.vAngle.value(),
                              four.duration.value(), QStringLiteral("FourAxis"));
     }
 
@@ -216,21 +215,20 @@ private slots:
     void onCompute()
     {
         // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
-        // ::SiteCalib 显式跳全局——本类有同名嵌套 struct SiteCalib（成员 siteCalib）会遮蔽命名空间。
-        const QList<::SiteCalib::Sample> samples = {
+        const QList<SiteCalibration::Sample> samples = {
             {0.0, siteCalib.point1.first(), siteCalib.point1.second()},
             {90.0, siteCalib.point2.first(), siteCalib.point2.second()},
             {180.0, siteCalib.point3.first(), siteCalib.point3.second()},
             {270.0, siteCalib.point4.first(), siteCalib.point4.second()},
         };
-        const auto r = ::SiteCalib::Estimate(samples);
+        const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：四点近似共线或数据非法");
             return;
         }
-        siteCalib.outZeroAzimuth.setValue(r.zeroAzimuth);
-        siteCalib.outZeroElevation.setValue(r.zeroElevation);
-        siteCalib.outZeroRoll.setValue(r.zeroRoll);
+        siteCalib.outZeroAzimuth.setValue(r.pose.horizontal);
+        siteCalib.outZeroElevation.setValue(r.pose.vertical);
+        siteCalib.outZeroRoll.setValue(r.pose.roll);
         siteCalib.outResidual.setValue(r.residualDeg);
         status_.showMessage(r.residualDeg > 1.0
                                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)

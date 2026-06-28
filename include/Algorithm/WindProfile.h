@@ -19,8 +19,7 @@ namespace WindProfile
 {
     struct Input
     {
-        double azimuth;   ///< 世界系方位角 (°，真北顺时针)
-        double elevation; ///< 世界系高度角 (°)
+        Geometry::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
         std::shared_ptr<const QVector<double>> ws; ///< 该波束径向风速（每门一个）
     };
 
@@ -72,7 +71,7 @@ namespace WindProfile
         QVector<double> A(N * 3);
         for (int i = 0; i < N; ++i)
         {
-            const Geometry::Vec3 a = Geometry::UnitDir(beams[i].azimuth, beams[i].elevation);
+            const Geometry::Vec3 a = Geometry::UnitDir(beams[i].dir.horizontal, beams[i].dir.vertical);
             A[i * 3 + 0] = a.x;
             A[i * 3 + 1] = a.y;
             A[i * 3 + 2] = a.z;
@@ -111,7 +110,7 @@ namespace WindProfile
         result->high.resize(nGates);
 
         double meanEl = 0.0;
-        for (int i = 0; i < N; ++i) meanEl += beams[i].elevation * DEG_TO_RAD;
+        for (int i = 0; i < N; ++i) meanEl += beams[i].dir.vertical * DEG_TO_RAD;
         meanEl /= N;
         const double cosEl = std::cos(meanEl);
         const double *pinvU = Pinv.constData() + 0 * N;

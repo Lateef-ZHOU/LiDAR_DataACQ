@@ -136,7 +136,7 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     FrameSaver::saveRadialWind(task, homWS, homCNR, cdlWS, cdlCNR);
 
     // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
-    //    profile 相位下方位/高度必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
+    //    profile 相位下 task->dir 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
     switch (task->profilePhase)
     {
     case ProfilePhase::None:
@@ -144,16 +144,16 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     case ProfilePhase::First:
         homBeams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
         cdlBeams_.clear();
-        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
-        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
+        homBeams_.push_back({*task->dir, homWS});
+        cdlBeams_.push_back({*task->dir, cdlWS});
         break;
     case ProfilePhase::Middle:
-        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
-        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
+        homBeams_.push_back({*task->dir, homWS});
+        cdlBeams_.push_back({*task->dir, cdlWS});
         break;
     case ProfilePhase::Last:
-        homBeams_.push_back({*task->azimuth, *task->elevation, homWS});
-        cdlBeams_.push_back({*task->azimuth, *task->elevation, cdlWS});
+        homBeams_.push_back({*task->dir, homWS});
+        cdlBeams_.push_back({*task->dir, cdlWS});
 
         // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
         // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。

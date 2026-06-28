@@ -133,8 +133,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalib.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/GimbalTransform.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalibration.h
 
         # Frame
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/ProcessTask.h

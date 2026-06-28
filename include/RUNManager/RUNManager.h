@@ -1,7 +1,8 @@
 #pragma once
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
-#include "RUNManager/RunPlan.h" // 世界系↔云台系 坐标变换（消费站点标定 α₀/β/γ）
+#include "RUNManager/RunPlan.h"        // 世界目标 → 已排序/校验的云台指令序列
+#include "Algorithm/SiteCalibration.h" // 标定对象：startAcq 构造，供 plan 算指令 + coro 反向变换
 #include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
@@ -78,19 +79,27 @@ public:
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
-    // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：它从站点标定换算出
-    // 1 或 4 个云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 PTZ→沉
-    // 降→数采、一轮共用 sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
+    // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：借标定对象把 1 或 4 个世界目标换算成
+    // 云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 PTZ→沉降→数采、一轮共用
+    // sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
+    //
+    // 职责切分：start 现场构造**两个对象**——标定对象 calib(零位三元组) + plan(借 calib 算云台指令)，
+    // 校验后把二者并列 move 进协程。plan 不再持有 calib，依赖只剩"构造期借用"。入参收零位三元组 +
+    // 世界目标(1 或 4 方位 + 单高度)的原始值，构造收敛在本函数。
     //
     // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
     // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
-    bool startAcq(RunPlan plan, int durationSec, QString tag)
+    bool startAcq(Geometry::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
+                  int durationSec, QString tag)
     {
         if (!acqCoro_.isReady())
         {
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
+        // 现场造标定对象算出 plan（每束已带 target/world/phase），calib 用完即弃——不进协程。
+        const SiteCalibration calib(zeroPose);
+        RunPlan plan(calib, worldAzimuths, worldElevation);
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
@@ -164,12 +173,11 @@ private:
     // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。合并后协程已极简，
     // 不再单开 .cpp。
 
-    // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 个云台指令算好排好；coro 遍历目标
-    // PTZ→沉降→数采，一轮共用 sessionTime，用 plan.gimbalToWorld 反推真实世界方位角/
-    // 高度角填进 ProcessTask（供风廓线）。轮末投 nullptr 让 FrameProcessor 算风廓线；
-    // plan 按值入参，拷进协程帧、活过整条协程。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
-    // 风廓线累积不再靠轮末 submit(nullptr)：每帧带 ProfilePhase（First 清旧+起组 / Middle 续 /
-    // Last 反演），目标数 <4（单轴）则全 None 不累积；半组残留由下一轮 First 清理。
+    // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
+    // （真实世界朝向，喂 ProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 PTZ→沉降→数采，
+    // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
+    // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
+    // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
     RunCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
         Locker locker(ptz_, daq_, sleep_);
@@ -179,21 +187,17 @@ private:
             co_return false;
         }
 
-        const auto targets = plan.gimbalTargets();       // {pan, tilt} 云台系指令；1=单轴 / 4=四轴
-        const int n = static_cast<int>(targets.size());
-        const bool wantProfile = n >= 4;                 // 够 4 束才反演风廓线（单轴 / 测试不累积）
-
         while (true)
         {
             const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
-            for (int i = 0; i < n; ++i)
+            for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
             {
-                const RunPlan::Gimbal g = targets[i];
+                const Geometry::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
                 // ① 云台到位
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
-                                           .arg(g.pan, 0, 'f', 2).arg(g.tilt, 0, 'f', 2));
+                                           .arg(g.horizontal, 0, 'f', 2).arg(g.vertical, 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g.pan, g.tilt));
+                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g.horizontal, g.vertical));
                 if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务失败 / 采集取消");
@@ -224,16 +228,11 @@ private:
                     co_return false;
                 }
 
-                // ④ 投帧（同 sessionTime 分组）——plan 反推真实世界方位角/高度角填进 ProcessTask。
-                //    phase 标本帧在风廓线波束组里的位置：不够 4 束 → None（不累积）；否则 首/中/末。
-                const RunPlan::World w = plan.gimbalToWorld(g.pan, g.tilt);
-                const ProfilePhase phase = !wantProfile ? ProfilePhase::None
-                                           : i == 0      ? ProfilePhase::First
-                                           : i + 1 == n  ? ProfilePhase::Last
-                                                         : ProfilePhase::Middle;
+                // ④ 投帧（同 sessionTime 分组）——beam.world 即真实世界朝向（plan 预算好），直接填
+                //    ProcessTask；beam.phase 已定好本束在风廓线波束组里的位置（None / 首 / 中 / 末）。
                 processor_.submit(std::make_shared<ProcessTask>(
                     ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
-                    QDateTime::currentDateTime(), w.azimuth, w.elevation, phase));
+                    QDateTime::currentDateTime(), beam.world, beam.phase));
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }

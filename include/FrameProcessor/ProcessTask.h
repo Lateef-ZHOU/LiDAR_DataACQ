@@ -8,6 +8,7 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
+#include "Algorithm/Geometry.h" // Angles（本帧世界朝向，方向无坐标系含义由本层赋义）
 
 // ============================================================
 // ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定风廓线累积行为）
@@ -53,8 +54,7 @@ public:
                 QDateTime sessionTime,
                 QString submitterTag,
                 QDateTime frameTime = QDateTime::currentDateTime(),
-                std::optional<double> azimuth = {},
-                std::optional<double> elevation = {},
+                std::optional<Geometry::Angles> dir = {},
                 ProfilePhase profilePhase = ProfilePhase::None)
         : rawFrame(std::move(rawFrame)),
           save(save),
@@ -62,8 +62,7 @@ public:
           frameTime(std::move(frameTime)),
           submitterTag(std::move(submitterTag)),
           profilePhase(profilePhase),
-          azimuth(azimuth),
-          elevation(elevation)
+          dir(dir)
     {
     }
 
@@ -73,14 +72,10 @@ public:
     const QDateTime sessionTime;
     const QDateTime frameTime;
     const QString submitterTag;
-    const ProfilePhase profilePhase;       ///< 本帧在风廓线波束组里的位置（None 不累积）
-    const std::optional<double> azimuth;   ///< 世界系方位角（°，真北顺时针）
-    const std::optional<double> elevation; ///< 世界系高度角（°）
+    const ProfilePhase profilePhase;        ///< 本帧在风廓线波束组里的位置（None 不累积）
+    const std::optional<Geometry::Angles> dir; ///< 本帧世界朝向（horizontal=方位角 / vertical=高度角，°）；非定向帧为空
 
-    [[nodiscard]] bool hasDir() const noexcept
-    {
-        return azimuth.has_value() && elevation.has_value();
-    }
+    [[nodiscard]] bool hasDir() const noexcept { return dir.has_value(); }
 
     // ── 落盘路径辅助（FrameSaver 各 doSave* 共用，避免重复计算）──
     [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + submitterTag; }
