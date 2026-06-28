@@ -214,21 +214,23 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 第一个字段是固定的云台水平角指令（0/90/180/270），后两个是该点实测方位角/高度角。
+        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。当前 UI 只采 pan、
+        // 不采 tilt/roll，故各点 gimbal 俯仰=0、measured 翻滚=0——手眼退化为只解 R_base（offset=I）。
+        // 待 UI 扩成「每点 pan+tilt | 方位+高度+翻滚」并加俯仰激励点后，R_offset 才会被显式解出。
         const QList<SiteCalibration::Sample> samples = {
-            {0.0, siteCalib.point1.first(), siteCalib.point1.second()},
-            {90.0, siteCalib.point2.first(), siteCalib.point2.second()},
-            {180.0, siteCalib.point3.first(), siteCalib.point3.second()},
-            {270.0, siteCalib.point4.first(), siteCalib.point4.second()},
+            {{0.0, 0.0}, {siteCalib.point1.first(), siteCalib.point1.second()}},
+            {{90.0, 0.0}, {siteCalib.point2.first(), siteCalib.point2.second()}},
+            {{180.0, 0.0}, {siteCalib.point3.first(), siteCalib.point3.second()}},
+            {{270.0, 0.0}, {siteCalib.point4.first(), siteCalib.point4.second()}},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
-            status_.showMessage("站点标定失败：四点近似共线或数据非法");
+            status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        siteCalib.outZeroAzimuth.setValue(r.pose.horizontal);
-        siteCalib.outZeroElevation.setValue(r.pose.vertical);
-        siteCalib.outZeroRoll.setValue(r.pose.roll);
+        siteCalib.outZeroAzimuth.setValue(r.base.horizontal);
+        siteCalib.outZeroElevation.setValue(r.base.vertical);
+        siteCalib.outZeroRoll.setValue(r.base.roll);
         siteCalib.outResidual.setValue(r.residualDeg);
         status_.showMessage(r.residualDeg > 1.0
                                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)

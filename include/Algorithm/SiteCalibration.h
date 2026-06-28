@@ -1,5 +1,4 @@
 #pragma once
-#include <algorithm>
 #include <cmath>
 #include <QList>
 #include <QVector>
@@ -7,37 +6,43 @@
 #include "Algorithm/Geometry.h"
 
 // ============================================================
-// SiteCalibration — 站点标定估计（四点 → 零位三元组）
+// SiteCalibration — 站点标定（手眼标定 AX=XB，分离地基与手机偏差）
 //
-// 标定的本体是「云台零位（水平角=俯仰角=0）时 boresight 的世界姿态」三元组：零位方位角 /
-// 高度角 / 翻滚角，用 Geometry::Angles 表示。已知水平角下手机测得各点方位/高度（Sample），四点
-// 落在安装面内、绕水平轴 90° 等分，过定 3 个未知量，最小二乘抑噪反求三元组。
+// 物理模型（全程旋转、roll 全在场）：手机贴云台顶，第 i 点已知云台姿态 gimbal_i、手机实测世界系
+// 全朝向 measured_i，满足
+//     R_meas_i = R_base · R_gimbal_i · R_offset
+//   R_base  ：地基安装姿态（= 零位三元组，待求）
+//   R_offset：手机相对云台顶的固定偏差（待求）
 //
-// 注：零位三元组 ↔ R 的正反角度变换（worldToGimbal / gimbalToWorld）已下沉为 Geometry 的无状态
-// 自由函数（直接收零位 Angles + 方向 Angles），本类不再持 R / 不再做变换，只剩这一个估计算法。
+// 解法（两步，皆为旋转，不假设 pan 等分、不丢 roll）：
+//   ① 手眼：相邻对的相对运动 A=R_meas_iᵀR_meas_j、B=R_gimbal_iᵀR_gimbal_j 满足 B=R_off·A·R_offᵀ，
+//      即旋转向量 log(B)=R_off·log(A)。累加 Wahba 阵 M=Σ log(B)·log(A)ᵀ，最近旋转即 R_offset。
+//      **需 ≥2 个不平行的相对转轴** → 标定时云台除 pan 还须 tilt（俯仰激励）；否则转轴共线、
+//      R_offset 与 R_base 绕 pan 轴的分量不可分（规范自由度），此时**退化为 R_offset=I**、只解 R_base。
+//   ② 回代：R_base = 平均_i( R_meas_i · (R_gimbal_i·R_offset)ᵀ )，求和后投影回 SO(3)。
 //
-// 约定：ENU(东,北,天)；方位角真北顺时针(°)、高度角(°)；水平角 pan 顺时针(俯视)增、俯仰角抬头为正。
-// 声明与定义分开：类内只留声明，inline 定义集中在类外（header-only，单文件）。
+// 约定：ENU(东,北,天)；方位真北顺时针(°)、高度抬头为正(°)、翻滚(°)。样本按运动顺序传入（相邻相对
+// 旋转避免接近 180°，否则旋转向量轴向不可靠）。声明/定义分开，inline 类外（header-only，单文件）。
 // ============================================================
 class SiteCalibration
 {
 public:
     struct Sample
     {
-        double pan;       ///< 已知云台水平角 (°)，如 0/90/180/270
-        double azimuth;   ///< 激光指向的世界系方位角 (°，真北顺时针)
-        double elevation; ///< 激光指向的世界系高度角 (°，抬头为正)
+        Geometry::Angles gimbal;   ///< 已知云台姿态（horizontal=pan / vertical=tilt / roll，°）
+        Geometry::Angles measured; ///< 手机实测世界系全朝向（方位 / 高度 / 翻滚，°）
     };
 
-    // 估计结果：零位姿态（Angles，roll=翻滚）+ 拟合残差 + 有效性（四点近似共线 / 样本不足 → ok=false）。
     struct Estimate
     {
-        Geometry::Angles pose;    ///< 零位姿态（horizontal=方位角 / vertical=高度角 / roll=翻滚角，°）
-        double residualDeg = 0.0; ///< 拟合 RMS 残差 (°)，越小越可信
+        Geometry::Angles base;     ///< 地基零位姿态 R_base（方位 / 高度 / 翻滚，°）
+        Geometry::Angles offset;   ///< 手机相对云台顶偏差 R_offset（°）；数据仅 pan 时退化为 0
+        bool offsetResolved = false; ///< true=俯仰激励足够、R_offset 被显式解出；false=退化为 I
+        double residualDeg = 0.0;  ///< 拟合 RMS 残差 (°)，越小越可信
         bool ok = false;
     };
 
-    // 四点 → 零位三元组（最小二乘）。N<3 / 四点近似共线 → ok=false。
+    // N<3 / 旋转求解退化 → ok=false。
     [[nodiscard]] static Estimate estimateFromSamples(const QList<Sample> &samples);
 };
 
@@ -47,64 +52,62 @@ public:
 
 inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QList<Sample> &samples)
 {
-    using Geometry::kPi;
+    using namespace Geometry;
     Estimate res;
     const int N = samples.size();
     if (N < 3) return res;
 
-    constexpr double D2R = kPi / 180.0;
-    constexpr double R2D = 180.0 / kPi;
-
-    QList<Sample> s = samples;
-    std::sort(s.begin(), s.end(),
-              [](const Sample &a, const Sample &b) { return a.pan < b.pan; });
-
-    QVector<Geometry::Vec3> d(N);
-    for (int i = 0; i < N; ++i)
-        d[i] = Geometry::UnitDir({s[i].azimuth, s[i].elevation}); // Sample → 世界系单位指向（roll 0）
-
-    // 各点共面（安装面）→ 面法向 u = Σ 相邻指向叉积（绕一圈累加抑噪），归一并取上半球。
-    Geometry::Vec3 u{0.0, 0.0, 0.0};
-    for (int i = 0; i < N; ++i)
-        u = u + Geometry::cross(d[i], d[(i + 1) % N]);
-    const double un = Geometry::norm(u);
-    if (un < 1e-9) return res; // 四点近似共线 → 面退化
-    u = (1.0 / un) * u;
-    if (u.z < 0.0) u = -1.0 * u;
-
-    // 把法向 u 旋到 +z 的旋转 Rt（Rodrigues 闭式，绕 u×z）。
-    const double gamma = std::acos(std::clamp(u.z, -1.0, 1.0));
-    const double beta = std::atan2(u.x, u.y);
-    const double sb = std::sin(beta), cb = std::cos(beta);
-    const double sg = std::sin(gamma), cg = std::cos(gamma), omc = 1.0 - cg;
-    const Geometry::Mat3 Rt{{{1.0 - omc * sb * sb, -omc * sb * cb,       sg * sb},
-                             {-omc * sb * cb,       1.0 - omc * cb * cb,  sg * cb},
-                             {-sg * sb,            -sg * cb,              cg}}};
-
-    // 剩余绕 +z 方位 alpha0：各点拉平到 z=0 后与 pan 的相位差取圆均值。
-    double sumSin = 0.0, sumCos = 0.0;
+    QVector<Mat3> Rm(N), Rg(N); // 各点：手机实测旋转 / 云台已知旋转
     for (int i = 0; i < N; ++i)
     {
-        const Geometry::Vec3 v = Geometry::transpose(Rt) * d[i];
-        const double a0 = std::atan2(v.x, v.y) - s[i].pan * D2R;
-        sumSin += std::sin(a0);
-        sumCos += std::cos(a0);
+        Rm[i] = rotationFromAngles(samples[i].measured);
+        Rg[i] = rotationFromAngles(samples[i].gimbal);
     }
-    const double alpha0 = std::atan2(sumSin, sumCos);
 
-    // 残差：用估出的零位重建各点方向，与实测取夹角 RMS。
+    // ① 手眼解 R_offset：相邻对的相对旋转向量 b = R_off·a，累加 Wahba 阵 M = Σ b·aᵀ。
+    Mat3 M{};
+    for (int i = 0; i + 1 < N; ++i)
+    {
+        const Vec3 a = logRotation(transpose(Rm[i]) * Rm[i + 1]);
+        const Vec3 b = logRotation(transpose(Rg[i]) * Rg[i + 1]);
+        const double pairs[3] = {b.x, b.y, b.z};
+        const double cols[3] = {a.x, a.y, a.z};
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                M.m[r][c] += pairs[r] * cols[c];
+    }
+    Mat3 Roff = identity();
+    const Mat3 cand = nearestRotation(M);
+    if (determinant(cand) > 0.5) // 两轴激励充分 → 采纳；否则（转轴共线/退化）退回 I
+    {
+        Roff = cand;
+        res.offsetResolved = true;
+    }
+
+    // ② 回代旋转平均求 R_base：S = Σ R_meas_i·(R_gimbal_i·R_off)ᵀ，投影回 SO(3)。
+    Mat3 S{};
+    for (int i = 0; i < N; ++i)
+    {
+        const Mat3 Rbi = Rm[i] * transpose(Rg[i] * Roff);
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                S.m[r][c] += Rbi.m[r][c];
+    }
+    const Mat3 Rbase = nearestRotation(S);
+    if (determinant(Rbase) < 0.5) return res; // 求和退化（朝向自相矛盾）→ 失败
+
+    // ③ 残差：predicted = R_base·R_gimbal_i·R_off，与实测的失配旋转取角，RMS。
     double sse = 0.0;
     for (int i = 0; i < N; ++i)
     {
-        const double psi = alpha0 + s[i].pan * D2R;
-        const Geometry::Vec3 m = Rt * Geometry::Vec3{std::sin(psi), std::cos(psi), 0.0};
-        const double ang = std::acos(std::clamp(Geometry::dot(m, d[i]), -1.0, 1.0));
+        const Mat3 err = transpose(Rbase * Rg[i] * Roff) * Rm[i];
+        const double ang = norm(logRotation(err)); // 失配角（弧度）
         sse += ang * ang;
     }
 
-    // 零位旋转 R = Rt · Rz(-alpha0)，再分解回三元组——正是 Geometry::rotationFromAngles 的逆。
-    res.pose = Geometry::anglesFromRotation(Rt * Geometry::rotZ(-alpha0));
-    res.residualDeg = std::sqrt(sse / N) * R2D;
+    res.base = anglesFromRotation(Rbase);
+    res.offset = anglesFromRotation(Roff);
+    res.residualDeg = std::sqrt(sse / N) * (180.0 / kPi);
     res.ok = true;
     return res;
 }

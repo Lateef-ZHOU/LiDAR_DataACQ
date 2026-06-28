@@ -41,11 +41,6 @@ namespace Geometry
         return deg < 0.0 ? deg + 360.0 : deg;
     }
 
-    namespace detail
-    {
-        [[nodiscard]] inline double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
-    } // namespace detail
-
     // 无滚转正交基（纯算法，零应用语义）：给定前向 forward 与参考上向 up，构造右手系基
     //   frameUp = up 在 ⟂forward 上的归一分量（Gram-Schmidt）、right = forward × frameUp。
     // forward 内部归一；forward ∥ up（叉积退化）→ 返回 false，right/frameUp 不写，由调用方
@@ -53,18 +48,19 @@ namespace Geometry
     [[nodiscard]] inline bool OrthonormalFrame(Vec3 forward, const Vec3 &up, Vec3 &right, Vec3 &frameUp)
     {
         const double fn = norm(forward);
-        if (fn < 1e-12) return false;
+        if (fn < 1e-12)
+            return false;
         forward = (1.0 / fn) * forward;
 
         const Vec3 proj = up - dot(up, forward) * forward; // up ⟂forward 分量（Gram-Schmidt）
         const double pn = norm(proj);
-        if (pn < 1e-9) return false;
+        if (pn < 1e-9)
+            return false;
 
         frameUp = (1.0 / pn) * proj;
         right = cross(forward, frameUp);
         return true;
     }
-
     // 姿态三元组 → 旋转矩阵 R：Tait-Bryan 欧拉序——方位(绕世界上向)→俯仰→滚转(绕 boresight)。
     // ENU + 方位真北顺时针 + boresight=机体 Y(前向) 的约定 ⇒ R = Rz(-方位)·Rx(俯仰)·Ry(-滚转)；三者全 0 → I。
     // 纯几何，无坐标系语义。boresight 即 R 第 2 列。
@@ -81,7 +77,7 @@ namespace Geometry
     {
         constexpr double R2D = 180.0 / kPi;
         return {Wrap360(std::atan2(R.m[0][1], R.m[1][1]) * R2D), // 方位
-                std::asin(detail::clamp1(R.m[2][1])) * R2D,      // 俯仰
+                std::asin(std::clamp(R.m[2][1], -1.0, 1.0)) * R2D,      // 俯仰
                 std::atan2(R.m[2][0], R.m[2][2]) * R2D};         // 滚转
     }
 
