@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <optional>
 
 #include "Algorithm/Matrix.h" // Vec3 / Mat3 + 线性代数运算（底座之底座）
 
@@ -37,25 +38,30 @@ namespace LinAlg
         return deg < 0.0 ? deg + 360.0 : deg;
     }
 
-    // 无滚转正交基（纯算法，零应用语义）：给定前向 forward 与参考上向 up，构造右手系基
-    //   frameUp = up 在 ⟂forward 上的归一分量（Gram-Schmidt）、right = forward × frameUp。
-    // forward 内部归一；forward ∥ up（叉积退化）→ 返回 false，right/frameUp 不写，由调用方
-    // 自择参考向量。等价于"look-at"相机的无滚转视基，标定与三维相机 NoRoll 共用此原语。
-    [[nodiscard]] inline bool OrthonormalFrame(Vec3 forward, const Vec3 &up, Vec3 &right, Vec3 &frameUp)
+    // 正交基三元组（look-at 视基）：right / up / forward 两两垂直、均单位长。
+    struct Basis
     {
-        const double fn = norm(forward);
-        if (fn < 1e-12)
-            return false;
-        forward = (1.0 / fn) * forward;
+        Vec3 right;
+        Vec3 up;
+        Vec3 forward;
+    };
 
-        const Vec3 proj = up - dot(up, forward) * forward; // up ⟂forward 分量（Gram-Schmidt）
-        const double pn = norm(proj);
-        if (pn < 1e-9)
-            return false;
+    // 清除 roll（纯算法，零应用语义）：给前向 forward + 参考上向 up，两次叉积得无滚转正交基——
+    //   right = forward × up（⟂二者）；up' = right × forward（把 up 拉回 ⟂forward 的正交分量）。
+    // forward 内部归一；forward ∥ up（首次叉积退化）→ 返回 nullopt，由调用方自择参考向量。
+    // 标定与三维相机 NoRoll 共用此原语（VTK 相机只取 up' 写回 ViewUp）。
+    [[nodiscard]] inline std::optional<Basis> OrthonormalFrame(const Vec3 &forward, const Vec3 &up)
+    {
+        const double fl = norm(forward);
+        if (fl < 1e-12) return std::nullopt; // forward 退化
+        const Vec3 f = (1.0 / fl) * forward;
 
-        frameUp = (1.0 / pn) * proj;
-        right = cross(forward, frameUp);
-        return true;
+        Vec3 right = cross(f, up);
+        const double rl = norm(right);
+        if (rl < 1e-9) return std::nullopt; // forward ∥ up，roll 无从定义
+        right = (1.0 / rl) * right;
+
+        return Basis{right, cross(right, f), f}; // cross(right,f) 已单位（right⊥f 且均归一）
     }
 
     // ── 装配约定目录（GimbalModel）──────────────────────────────────────────────
@@ -94,7 +100,7 @@ namespace LinAlg
     // （如风廓线正规方程的 AᵀA）。约定边界全强制带 GimbalModel，无 model 的裸变换不复存在。
     struct Rotation : Mat3
     {
-        Rotation() : Mat3(identity()) {}
+        Rotation() : Mat3(Mat3::identity) {}
         explicit Rotation(const Mat3 &mat) : Mat3(mat) {}
 
         // 角 → 朝向 / 朝向 → 角：按 model 分派（新增云台在两个 switch 各加一 case + 其 detail 数学）。

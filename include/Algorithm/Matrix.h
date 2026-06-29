@@ -27,16 +27,15 @@ namespace LinAlg
         // ---- 左操作数即 Mat3 的运算：成员 ----
         [[nodiscard]] Mat3 operator*(const Mat3 &B) const
         {
-            Mat3 R{};
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                {
-                    double v = 0.0;
-                    for (int k = 0; k < 3; ++k)
-                        v += m[r][k] * B.m[k][c];
-                    R.m[r][c] = v;
-                }
-            return R;
+            return {{{m[0][0] * B.m[0][0] + m[0][1] * B.m[1][0] + m[0][2] * B.m[2][0],
+                      m[0][0] * B.m[0][1] + m[0][1] * B.m[1][1] + m[0][2] * B.m[2][1],
+                      m[0][0] * B.m[0][2] + m[0][1] * B.m[1][2] + m[0][2] * B.m[2][2]},
+                     {m[1][0] * B.m[0][0] + m[1][1] * B.m[1][0] + m[1][2] * B.m[2][0],
+                      m[1][0] * B.m[0][1] + m[1][1] * B.m[1][1] + m[1][2] * B.m[2][1],
+                      m[1][0] * B.m[0][2] + m[1][1] * B.m[1][2] + m[1][2] * B.m[2][2]},
+                     {m[2][0] * B.m[0][0] + m[2][1] * B.m[1][0] + m[2][2] * B.m[2][0],
+                      m[2][0] * B.m[0][1] + m[2][1] * B.m[1][1] + m[2][2] * B.m[2][1],
+                      m[2][0] * B.m[0][2] + m[2][1] * B.m[1][2] + m[2][2] * B.m[2][2]}}};
         }
 
         [[nodiscard]] Vec3 operator*(const Vec3 &v) const
@@ -49,33 +48,9 @@ namespace LinAlg
         // 转置（旋转矩阵正交，转置即逆——worldToGimbal 用它拉回云台系）。
         [[nodiscard]] Mat3 transpose() const
         {
-            Mat3 R{};
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                    R.m[r][c] = m[c][r];
-            return R;
-        }
-
-        // 逆（伴随矩阵 / 行列式）；奇异（|det|<1e-15）→ false，inv 不写。
-        [[nodiscard]] bool inverse(Mat3 &inv) const
-        {
-            Mat3 C; // 余子式（代数余子式）矩阵
-            C.m[0][0] =  m[1][1] * m[2][2] - m[1][2] * m[2][1];
-            C.m[0][1] = -(m[1][0] * m[2][2] - m[1][2] * m[2][0]);
-            C.m[0][2] =  m[1][0] * m[2][1] - m[1][1] * m[2][0];
-            C.m[1][0] = -(m[0][1] * m[2][2] - m[0][2] * m[2][1]);
-            C.m[1][1] =  m[0][0] * m[2][2] - m[0][2] * m[2][0];
-            C.m[1][2] = -(m[0][0] * m[2][1] - m[0][1] * m[2][0]);
-            C.m[2][0] =  m[0][1] * m[1][2] - m[0][2] * m[1][1];
-            C.m[2][1] = -(m[0][0] * m[1][2] - m[0][2] * m[1][0]);
-            C.m[2][2] =  m[0][0] * m[1][1] - m[0][1] * m[1][0];
-            const double det = m[0][0] * C.m[0][0] + m[0][1] * C.m[0][1] + m[0][2] * C.m[0][2];
-            if (std::abs(det) < 1e-15) return false;
-            const double invDet = 1.0 / det;
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                    inv.m[r][c] = C.m[c][r] * invDet; // 伴随 = 余子式转置
-            return true;
+            return {{{m[0][0], m[1][0], m[2][0]},
+                     {m[0][1], m[1][1], m[2][1]},
+                     {m[0][2], m[1][2], m[2][2]}}};
         }
 
         [[nodiscard]] double determinant() const
@@ -84,7 +59,32 @@ namespace LinAlg
                    m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
                    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
         }
+
+        // 逆：先算行列式判奇异（|det|<1e-15 → ok=false、返回零阵哨兵，调用方据 ok 取舍、不得用返回值）；
+        // 非奇异才值得算伴随阵（= 余子式转置）。返回阵每项 = 对应代数余子式 / det，一步 brace 成形。
+        [[nodiscard]] Mat3 inverse(bool &ok) const
+        {
+            const double det = determinant();
+            ok = std::abs(det) >= 1e-15;
+            if (!ok) return {};
+            const double s = 1.0 / det;
+            return {{{(m[1][1] * m[2][2] - m[1][2] * m[2][1]) * s,
+                      (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * s,
+                      (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * s},
+                     {(m[1][2] * m[2][0] - m[1][0] * m[2][2]) * s,
+                      (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * s,
+                      (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * s},
+                     {(m[1][0] * m[2][1] - m[1][1] * m[2][0]) * s,
+                      (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * s,
+                      (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * s}}};
+        }
+
+        // 单位阵：公开静态常量（取代旧 identity() 函数）。类内只能声明（此处 Mat3 尚不完整），
+        // 定义在类外。inline 变量（C++17）允许 header-only 多 TU 单一实体。
+        static const Mat3 identity;
     };
+
+    inline const Mat3 Mat3::identity{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
 
     // ---- Vec3 代数（左操作数非 Vec3 / 对称运算：自由函数）----
     [[nodiscard]] inline Vec3 operator+(const Vec3 &a, const Vec3 &b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -97,12 +97,11 @@ namespace LinAlg
     {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     }
-    [[nodiscard]] inline double norm(const Vec3 &v) { return std::sqrt(dot(v, v)); }
-
-    [[nodiscard]] inline Mat3 identity()
-    {
-        return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-    }
+    // 模方 = ‖v‖²（= v·v）：只为「比大小 / 判退化」时用它，省下 norm 的一次 sqrt——
+    // 数学上 ‖a‖<‖b‖ ⇔ ‖a‖²<‖b‖²，但 sqrt 吃算力，能不开方就不开方（计算机上的妥协）。
+    [[nodiscard]] inline double norm2(const Vec3 &v) { return dot(v, v); }
+    // 模长 ‖v‖：真要长度（归一化 / 取夹角弧度）时才用，内部走 norm2 再开方。
+    [[nodiscard]] inline double norm(const Vec3 &v) { return std::sqrt(norm2(v)); }
 
     // 最近旋转（正交极分解的旋转因子）：把"近似/带噪/求和后"的矩阵投影回最接近的正交阵。
     // Higham 迭代 R ← ½(R + R⁻ᵀ) 收敛到 M 的正交极因子。旋转平均 / Wahba 求解都靠它落回 SO(3)。
@@ -112,8 +111,9 @@ namespace LinAlg
         Mat3 R = M;
         for (int it = 0; it < 32; ++it)
         {
-            Mat3 Rinv;
-            if (!R.inverse(Rinv)) break; // M 奇异 → 提前退出，det 自检会判退化
+            bool ok;
+            const Mat3 Rinv = R.inverse(ok);
+            if (!ok) break; // M 奇异 → 提前退出，det 自检会判退化
             const Mat3 Rit = Rinv.transpose();
             double diff = 0.0;
             Mat3 next;

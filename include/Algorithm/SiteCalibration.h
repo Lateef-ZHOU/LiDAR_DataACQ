@@ -77,7 +77,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
             for (int c = 0; c < 3; ++c)
                 M.m[r][c] += pairs[r] * cols[c];
     }
-    Mat3 Roff = identity();
+    Mat3 Roff = Mat3::identity;
     const Mat3 cand = nearestRotation(M);
     if (cand.determinant() > 0.5) // 两轴激励充分 → 采纳；否则（转轴共线/退化）退回 I
     {
