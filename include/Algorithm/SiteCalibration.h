@@ -66,18 +66,18 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     }
 
     // ① 手眼解 R_offset：相邻对的相对旋转向量 b = R_off·a，累加 Wahba 阵 M = Σ b·aᵀ。
-    Mat3 M{};
+    Mat3 M = Mat3::Zeros();
     for (int i = 0; i + 1 < N; ++i)
     {
         const Vec3 a = logRotation(Rm[i].transpose() * Rm[i + 1]);
         const Vec3 b = logRotation(Rg[i].transpose() * Rg[i + 1]);
-        const double pairs[3] = {b.x, b.y, b.z};
-        const double cols[3] = {a.x, a.y, a.z};
+        const double pairs[3] = {b.x(), b.y(), b.z()};
+        const double cols[3] = {a.x(), a.y(), a.z()};
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
-                M.m[r][c] += pairs[r] * cols[c];
+                M(r, c) += pairs[r] * cols[c];
     }
-    Mat3 Roff = Mat3::identity;
+    Mat3 Roff = Mat3::Identity();
     const Mat3 cand = nearestRotation(M);
     if (cand.determinant() > 0.5) // 两轴激励充分 → 采纳；否则（转轴共线/退化）退回 I
     {
@@ -86,13 +86,13 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     }
 
     // ② 回代旋转平均求 R_base：S = Σ R_meas_i·(R_gimbal_i·R_off)ᵀ，投影回 SO(3)。
-    Mat3 S{};
+    Mat3 S = Mat3::Zeros();
     for (int i = 0; i < N; ++i)
     {
         const Mat3 Rbi = Rm[i] * (Rg[i] * Roff).transpose();
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
-                S.m[r][c] += Rbi.m[r][c];
+                S(r, c) += Rbi(r, c);
     }
     const Mat3 Rbase = nearestRotation(S);
     if (Rbase.determinant() < 0.5) return res; // 求和退化（朝向自相矛盾）→ 失败
@@ -102,7 +102,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     for (int i = 0; i < N; ++i)
     {
         const Mat3 err = (Rbase * Rg[i] * Roff).transpose() * Rm[i];
-        const double ang = norm(logRotation(err)); // 失配角（弧度）
+        const double ang = logRotation(err).norm(); // 失配角（弧度）
         sse += ang * ang;
     }
 

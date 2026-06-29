@@ -1,6 +1,5 @@
 #pragma once
 #include <cmath>
-#include <optional>
 
 #include "Algorithm/Matrix.h" // Vec3 / Mat3 + 线性代数运算（底座之底座）
 
@@ -38,30 +37,21 @@ namespace LinAlg
         return deg < 0.0 ? deg + 360.0 : deg;
     }
 
-    // 正交基三元组（look-at 视基）：right / up / forward 两两垂直、均单位长。
-    struct Basis
+    // 清除 roll（纯算法，零应用语义）：给前向 forward + 参考上向 up，返回「无滚转」上向——
+    // 即 up 在 ⟂forward 平面内的单位分量。两次叉积：right = forward×up，noRollUp = right̂×forward
+    // （等价于 up 减去其在 forward 上的投影，但叉积式天然给出单位长结果，省一次归一化）。
+    // forward 内部归一；forward ∥ up（叉积退化、roll 无从定义）→ 返回 Vec3::Empty()，调用方 if(!up)
+    // 取舍、自择参考向量。三维相机 NoRoll 取它写回 ViewUp；中间量 right 不外露（无人需要）。
+    [[nodiscard]] inline Vec3 NoRollUp(const Vec3 &forward, const Vec3 &up)
     {
-        Vec3 right;
-        Vec3 up;
-        Vec3 forward;
-    };
-
-    // 清除 roll（纯算法，零应用语义）：给前向 forward + 参考上向 up，两次叉积得无滚转正交基——
-    //   right = forward × up（⟂二者）；up' = right × forward（把 up 拉回 ⟂forward 的正交分量）。
-    // forward 内部归一；forward ∥ up（首次叉积退化）→ 返回 nullopt，由调用方自择参考向量。
-    // 标定与三维相机 NoRoll 共用此原语（VTK 相机只取 up' 写回 ViewUp）。
-    [[nodiscard]] inline std::optional<Basis> OrthonormalFrame(const Vec3 &forward, const Vec3 &up)
-    {
-        const double fl = norm(forward);
-        if (fl < 1e-12) return std::nullopt; // forward 退化
+        const double fl = forward.norm();
+        if (fl < 1e-12) return Vec3::Empty(); // forward 退化
         const Vec3 f = (1.0 / fl) * forward;
 
-        Vec3 right = cross(f, up);
-        const double rl = norm(right);
-        if (rl < 1e-9) return std::nullopt; // forward ∥ up，roll 无从定义
-        right = (1.0 / rl) * right;
-
-        return Basis{right, cross(right, f), f}; // cross(right,f) 已单位（right⊥f 且均归一）
+        const Vec3 right = f.cross(up);
+        const double rl = right.norm();
+        if (rl < 1e-9) return Vec3::Empty();    // forward ∥ up
+        return ((1.0 / rl) * right).cross(f);   // right̂×f：已单位（right̂⊥f 且均归一）
     }
 
     // ── 装配约定目录（GimbalModel）──────────────────────────────────────────────
@@ -88,9 +78,9 @@ namespace LinAlg
         [[nodiscard]] inline Angles eulerFromMatStandard(const Mat3 &R)
         {
             constexpr double R2D = 180.0 / kPi;
-            return {Wrap360(std::atan2(R.m[0][1], R.m[1][1]) * R2D),
-                    std::asin(clamp1(R.m[2][1])) * R2D,
-                    std::atan2(R.m[2][0], R.m[2][2]) * R2D};
+            return {Wrap360(std::atan2(R(0, 1), R(1, 1)) * R2D),
+                    std::asin(clamp1(R(2, 1))) * R2D,
+                    std::atan2(R(2, 0), R(2, 2)) * R2D};
         }
     } // namespace detail
 
@@ -100,7 +90,7 @@ namespace LinAlg
     // （如风廓线正规方程的 AᵀA）。约定边界全强制带 GimbalModel，无 model 的裸变换不复存在。
     struct Rotation : Mat3
     {
-        Rotation() : Mat3(Mat3::identity) {}
+        Rotation() : Mat3(Mat3::Identity()) {}
         explicit Rotation(const Mat3 &mat) : Mat3(mat) {}
 
         // 角 → 朝向 / 朝向 → 角：按 model 分派（新增云台在两个 switch 各加一 case + 其 detail 数学）。

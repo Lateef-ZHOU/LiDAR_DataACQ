@@ -54,15 +54,14 @@ namespace WindProfile
             A[i * 3 + 2] = std::sin(v);
         }
 
-        LinAlg::Mat3 AtA{};
+        LinAlg::Mat3 AtA = LinAlg::Mat3::Zeros();
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
                 for (int i = 0; i < N; ++i)
-                    AtA.m[r][c] += A[i * 3 + r] * A[i * 3 + c];
+                    AtA(r, c) += A[i * 3 + r] * A[i * 3 + c];
 
-        bool ok;
-        const LinAlg::Mat3 AtA_inv = AtA.inverse(ok);
-        if (!ok) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
+        const LinAlg::Mat3 AtA_inv = AtA.inverse();
+        if (!AtA_inv) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         QVector<double> Pinv(3 * N, 0.0);
         for (int r = 0; r < 3; ++r)
@@ -70,7 +69,7 @@ namespace WindProfile
             {
                 double val = 0.0;
                 for (int c = 0; c < 3; ++c)
-                    val += AtA_inv.m[r][c] * A[i * 3 + c];
+                    val += AtA_inv(r, c) * A[i * 3 + c];
                 Pinv[r * N + i] = val;
             }
 
