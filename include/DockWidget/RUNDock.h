@@ -14,6 +14,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
+#include "Task/PTZTask.h"          // Gimbal::toQuat/toAngles（云台约定收口：欧拉↔四元数）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq
 #include "Widgets/AppStatusBar.h"
 
@@ -214,23 +215,25 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。当前 UI 只采 pan、
-        // 不采 tilt/roll，故各点 gimbal 俯仰=0、measured 翻滚=0——手眼退化为只解 R_base（offset=I）。
-        // 待 UI 扩成「每点 pan+tilt | 方位+高度+翻滚」并加俯仰激励点后，R_offset 才会被显式解出。
+        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→四元数经 Gimbal
+        // 收口（它持本台云台约定），Geometry 只收四元数。当前 UI 只采 pan、不采 tilt/roll，故各点
+        // 俯仰=0、翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩成「每点 pan+tilt | 方位+高度+
+        // 翻滚」并加俯仰激励点后，R_offset 才会被显式解出。
         const QList<SiteCalibration::Sample> samples = {
-            {{0.0, 0.0}, {siteCalib.point1.first(), siteCalib.point1.second()}},
-            {{90.0, 0.0}, {siteCalib.point2.first(), siteCalib.point2.second()}},
-            {{180.0, 0.0}, {siteCalib.point3.first(), siteCalib.point3.second()}},
-            {{270.0, 0.0}, {siteCalib.point4.first(), siteCalib.point4.second()}},
+            {Gimbal::toQuat({0.0, 0.0}), Gimbal::toQuat({siteCalib.point1.first(), siteCalib.point1.second()})},
+            {Gimbal::toQuat({90.0, 0.0}), Gimbal::toQuat({siteCalib.point2.first(), siteCalib.point2.second()})},
+            {Gimbal::toQuat({180.0, 0.0}), Gimbal::toQuat({siteCalib.point3.first(), siteCalib.point3.second()})},
+            {Gimbal::toQuat({270.0, 0.0}), Gimbal::toQuat({siteCalib.point4.first(), siteCalib.point4.second()})},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        siteCalib.outZeroAzimuth.setValue(r.base.horizontal);
-        siteCalib.outZeroElevation.setValue(r.base.vertical);
-        siteCalib.outZeroRoll.setValue(r.base.roll);
+        const Geometry::Angles base = Gimbal::toAngles(r.base); // 四元数结果经收口转回欧拉显示
+        siteCalib.outZeroAzimuth.setValue(base.horizontal);
+        siteCalib.outZeroElevation.setValue(base.vertical);
+        siteCalib.outZeroRoll.setValue(base.roll);
         siteCalib.outResidual.setValue(r.residualDeg);
         status_.showMessage(r.residualDeg > 1.0
                                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)

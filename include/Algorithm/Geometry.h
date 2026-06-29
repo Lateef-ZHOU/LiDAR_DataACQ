@@ -17,22 +17,18 @@ namespace Geometry
     // M_PI 换 constexpr，避免宏污染 include 本头的 TU。后续各表用 Geometry::kPi。
     inline constexpr double kPi = 3.14159265358979323846;
 
-    // 三角姿态：水平角 / 垂直角 / 翻滚角（°）。底层**无坐标系含义**——只是三个数；究竟是世界系
-    // （方位角/高度角）还是云台系（水平角/俯仰角）由上层按字段语境赋义。方向类（无翻滚）留 roll=0。
+    // 三个角度数（°），**本身不构成一个确定朝向**——故意不叫 EulerAngles：它按上下文身兼三职：
+    //   ① 朝向：作 Euler 角时三个数不够，还需「轴序/内外旋/符号」装配约定，约定在 quatFromEuler(·,
+    //      GimbalModel) 这个具名边界注入（底座不默认）；
+    //   ② 角速度：PTZDirecTask 复用为三轴速率（符号=方向、绝对值=速率），此时与 Euler 无关；
+    //   ③ 2-DOF 方向：只用 horizontal/vertical（方位/高度），roll 留 0。
+    // 即"三个数 + 语境赋义"，约定的显式性落在操作（quatFromEuler）而非类型名上。
     struct Angles
     {
         double horizontal;
         double vertical;
         double roll = 0.0;
     };
-
-    // 姿态 → 单位矢量：用 horizontal/vertical 两球面角（roll 不参与方向，忽略）。
-    [[nodiscard]] inline Vec3 UnitDir(const Angles a)
-    {
-        constexpr double D2R = kPi / 180.0;
-        const double h = a.horizontal * D2R, v = a.vertical * D2R, cv = std::cos(v);
-        return {std::sin(h) * cv, std::cos(h) * cv, std::sin(v)};
-    }
 
     // 角度回绕到 [0, 360)（通用工具，UI 联动 / 各换算共用，避免各处重抄）。
     [[nodiscard]] inline double Wrap360(double deg)
@@ -79,6 +75,35 @@ namespace Geometry
         return {Wrap360(std::atan2(R.m[0][1], R.m[1][1]) * R2D), // 方位
                 std::asin(std::clamp(R.m[2][1], -1.0, 1.0)) * R2D,      // 俯仰
                 std::atan2(R.m[2][0], R.m[2][2]) * R2D};         // 滚转
+    }
+
+    // ── 欧拉角 ↔ 四元数（**唯一需要"装配约定"的边界**）──────────────────────────────
+    // 三个角不足以确定朝向，还需「轴序 / 内外旋 / 符号」这套约定。底座有权知道"有哪些约定"
+    // （纯数学目录），但**无权假设用哪个**——调用方（云台知识的持有者，见 PTZTask）必须显式传入
+    // GimbalModel。换一台装配不同的云台 = 在此扩一个枚举值 + 其数学，下游标定/变换全不动。
+    enum class GimbalModel
+    {
+        Standard ///< 我们这台：内旋 ZXY、方位与翻滚取负向、ENU；即 rotationFromAngles 的约定。
+    };
+
+    [[nodiscard]] inline Quat quatFromEuler(const Angles a, const GimbalModel model)
+    {
+        switch (model)
+        {
+        case GimbalModel::Standard:
+        default:
+            return quatFromMat(rotationFromAngles(a));
+        }
+    }
+
+    [[nodiscard]] inline Angles eulerFromQuat(const Quat &q, const GimbalModel model)
+    {
+        switch (model)
+        {
+        case GimbalModel::Standard:
+        default:
+            return anglesFromRotation(matFromQuat(q));
+        }
     }
 
     // 给「零位标定姿态 pose」+ 一个朝向角，在 pose 关联的两个系之间换算。

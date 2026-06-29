@@ -42,13 +42,16 @@ namespace WindProfile
 
         constexpr double DEG_TO_RAD = kPi / 180.0;
 
+        // 设计矩阵每行 = 波束世界指向的单位矢量（ENU 球面→笛卡尔，方位/高度，本就是风反演的内核）。
         QVector<double> A(N * 3);
         for (int i = 0; i < N; ++i)
         {
-            const Geometry::Vec3 a = Geometry::UnitDir(beams[i].dir);
-            A[i * 3 + 0] = a.x;
-            A[i * 3 + 1] = a.y;
-            A[i * 3 + 2] = a.z;
+            const double h = beams[i].dir.horizontal * DEG_TO_RAD;
+            const double v = beams[i].dir.vertical * DEG_TO_RAD;
+            const double cv = std::cos(v);
+            A[i * 3 + 0] = std::sin(h) * cv;
+            A[i * 3 + 1] = std::cos(h) * cv;
+            A[i * 3 + 2] = std::sin(v);
         }
 
         Geometry::Mat3 AtA{};

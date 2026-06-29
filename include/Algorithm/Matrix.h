@@ -20,6 +20,12 @@ namespace Geometry
         double m[3][3];
     };
 
+    // 单位四元数 (w + xi + yj + zk)：朝向的紧凑无歧义表示。与 Mat3 互转见下方 quatFromMat/matFromQuat。
+    struct Quat
+    {
+        double w, x, y, z;
+    };
+
     // ---- Vec3 代数 ----
     [[nodiscard]] inline Vec3 operator+(const Vec3 &a, const Vec3 &b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
     [[nodiscard]] inline Vec3 operator-(const Vec3 &a, const Vec3 &b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -136,6 +142,55 @@ namespace Geometry
         const double s = norm(w);
         if (s < 1e-12) return {0.0, 0.0, 0.0}; // 近单位 → 零旋转
         return (angle / s) * w;                // = angle · 单位轴
+    }
+
+    // 旋转矩阵 → 单位四元数（Shepperd，按最大对角元择分支保数值稳定）。纯数学，约定无关。
+    [[nodiscard]] inline Quat quatFromMat(const Mat3 &R)
+    {
+        const double t = R.m[0][0] + R.m[1][1] + R.m[2][2];
+        Quat q;
+        if (t > 0.0)
+        {
+            const double s = std::sqrt(t + 1.0) * 2.0; // s = 4w
+            q.w = 0.25 * s;
+            q.x = (R.m[2][1] - R.m[1][2]) / s;
+            q.y = (R.m[0][2] - R.m[2][0]) / s;
+            q.z = (R.m[1][0] - R.m[0][1]) / s;
+        }
+        else if (R.m[0][0] > R.m[1][1] && R.m[0][0] > R.m[2][2])
+        {
+            const double s = std::sqrt(1.0 + R.m[0][0] - R.m[1][1] - R.m[2][2]) * 2.0; // 4x
+            q.w = (R.m[2][1] - R.m[1][2]) / s;
+            q.x = 0.25 * s;
+            q.y = (R.m[0][1] + R.m[1][0]) / s;
+            q.z = (R.m[0][2] + R.m[2][0]) / s;
+        }
+        else if (R.m[1][1] > R.m[2][2])
+        {
+            const double s = std::sqrt(1.0 + R.m[1][1] - R.m[0][0] - R.m[2][2]) * 2.0; // 4y
+            q.w = (R.m[0][2] - R.m[2][0]) / s;
+            q.x = (R.m[0][1] + R.m[1][0]) / s;
+            q.y = 0.25 * s;
+            q.z = (R.m[1][2] + R.m[2][1]) / s;
+        }
+        else
+        {
+            const double s = std::sqrt(1.0 + R.m[2][2] - R.m[0][0] - R.m[1][1]) * 2.0; // 4z
+            q.w = (R.m[1][0] - R.m[0][1]) / s;
+            q.x = (R.m[0][2] + R.m[2][0]) / s;
+            q.y = (R.m[1][2] + R.m[2][1]) / s;
+            q.z = 0.25 * s;
+        }
+        return q;
+    }
+
+    // 单位四元数 → 旋转矩阵。纯数学，约定无关（输入应已归一）。
+    [[nodiscard]] inline Mat3 matFromQuat(const Quat &q)
+    {
+        const double w = q.w, x = q.x, y = q.y, z = q.z;
+        return {{{1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)},
+                 {2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)},
+                 {2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)}}};
     }
 
     // 初等旋转：绕 +x/+y/+z 轴 CCW（右手系），弧度。拼 Tait-Bryan 欧拉矩阵积的积木。
