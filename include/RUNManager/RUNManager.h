@@ -88,7 +88,7 @@ public:
     //
     // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
     // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
-    bool startAcq(LinAlg::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
+    bool startAcq(Geometry::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
                   int durationSec, QString tag)
     {
         if (!acqCoro_.isReady())
@@ -136,7 +136,7 @@ public:
 
     // ╔══ 模块三：PTZ 设备测试（仅占 PTZ 锁）════════════════╗
     // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
-    bool startPTZAngleTest(LinAlg::Angles target)
+    bool startPTZAngleTest(Geometry::Angles target)
     {
         if (!ptzTestCoro_.isReady())
         {
@@ -147,7 +147,7 @@ public:
         return true;
     }
 
-    bool startPTZDirecTest(LinAlg::Angles velocity)
+    bool startPTZDirecTest(Geometry::Angles velocity)
     {
         if (!ptzTestCoro_.isReady())
         {
@@ -189,7 +189,7 @@ private:
             const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
             for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
             {
-                const LinAlg::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
+                const Geometry::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
                 // ① 云台到位
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g.horizontal, 0, 'f', 2).arg(g.vertical, 0, 'f', 2));
@@ -265,7 +265,7 @@ private:
     }
 
     // 模块三：PTZ 角度测试（角度 / 方向共享槽位）
-    RunCoro runPTZAngleTestCoro(LinAlg::Angles target)
+    RunCoro runPTZAngleTestCoro(Geometry::Angles target)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -289,7 +289,7 @@ private:
     }
 
     // 方向运动靠"硬限位"自然终止；中途松开按键 → stopPTZ → ptzTestCoro_.cancel → null。
-    RunCoro runPTZDirecTestCoro(LinAlg::Angles velocity)
+    RunCoro runPTZDirecTestCoro(Geometry::Angles velocity)
     {
         Locker locker(ptz_);
         if (!locker)

@@ -205,7 +205,7 @@ private:
     // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startPTZDirecTest(velocity)。
     void startDirec(const int signH, const int signV)
     {
-        const LinAlg::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
+        const Geometry::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
                                         static_cast<double>(signV * test.vSpeed.value()), 0.0};
         if (runManager_.startPTZDirecTest(velocity))
             test.btnTestStop->setEnabled(true);

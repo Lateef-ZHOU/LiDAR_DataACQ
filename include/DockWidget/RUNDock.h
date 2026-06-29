@@ -230,7 +230,7 @@ private slots:
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        const LinAlg::Angles base = Gimbal::toAngles(r.base); // 矩阵结果经收口转回欧拉显示
+        const Geometry::Angles base = Gimbal::toAngles(r.base); // 矩阵结果经收口转回欧拉显示
         siteCalib.outZeroAzimuth.setValue(base.horizontal);
         siteCalib.outZeroElevation.setValue(base.vertical);
         siteCalib.outZeroRoll.setValue(base.roll);
@@ -244,42 +244,42 @@ private slots:
     void onH1Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LinAlg::Wrap360(four.h1.value());
-        four.h2.setValue(LinAlg::Wrap360(b + 90.0));
-        four.h3.setValue(LinAlg::Wrap360(b + 180.0));
-        four.h4.setValue(LinAlg::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h1.value());
+        four.h2.setValue(Geometry::Wrap360(b + 90.0));
+        four.h3.setValue(Geometry::Wrap360(b + 180.0));
+        four.h4.setValue(Geometry::Wrap360(b + 270.0));
     }
     void onH2Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LinAlg::Wrap360(four.h2.value());
-        four.h1.setValue(LinAlg::Wrap360(b + 270.0));
-        four.h3.setValue(LinAlg::Wrap360(b + 90.0));
-        four.h4.setValue(LinAlg::Wrap360(b + 180.0));
+        const double b = Geometry::Wrap360(four.h2.value());
+        four.h1.setValue(Geometry::Wrap360(b + 270.0));
+        four.h3.setValue(Geometry::Wrap360(b + 90.0));
+        four.h4.setValue(Geometry::Wrap360(b + 180.0));
     }
     void onH3Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LinAlg::Wrap360(four.h3.value());
-        four.h1.setValue(LinAlg::Wrap360(b + 180.0));
-        four.h2.setValue(LinAlg::Wrap360(b + 270.0));
-        four.h4.setValue(LinAlg::Wrap360(b + 90.0));
+        const double b = Geometry::Wrap360(four.h3.value());
+        four.h1.setValue(Geometry::Wrap360(b + 180.0));
+        four.h2.setValue(Geometry::Wrap360(b + 270.0));
+        four.h4.setValue(Geometry::Wrap360(b + 90.0));
     }
     void onH4Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = LinAlg::Wrap360(four.h4.value());
-        four.h1.setValue(LinAlg::Wrap360(b + 90.0));
-        four.h2.setValue(LinAlg::Wrap360(b + 180.0));
-        four.h3.setValue(LinAlg::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h4.value());
+        four.h1.setValue(Geometry::Wrap360(b + 90.0));
+        four.h2.setValue(Geometry::Wrap360(b + 180.0));
+        four.h3.setValue(Geometry::Wrap360(b + 270.0));
     }
     void onEquidistantToggled(const bool on)
     {
         if (!on) { return; }
-        const double b = LinAlg::Wrap360(four.h1.value());
-        four.h2.setValue(LinAlg::Wrap360(b + 90.0));
-        four.h3.setValue(LinAlg::Wrap360(b + 180.0));
-        four.h4.setValue(LinAlg::Wrap360(b + 270.0));
+        const double b = Geometry::Wrap360(four.h1.value());
+        four.h2.setValue(Geometry::Wrap360(b + 90.0));
+        four.h3.setValue(Geometry::Wrap360(b + 180.0));
+        four.h4.setValue(Geometry::Wrap360(b + 270.0));
     }
 
 private:

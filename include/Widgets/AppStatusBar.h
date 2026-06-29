@@ -6,7 +6,7 @@
 #include <QString>
 #include "Algorithm/Geometry.h" // Angles（云台实时角度显示入参）
 
-Q_DECLARE_METATYPE(LinAlg::Angles) // 跨线程 setPTZReceiveStatus 信号需登记
+Q_DECLARE_METATYPE(Geometry::Angles) // 跨线程 setPTZReceiveStatus 信号需登记
 
 // ============================================================
 // AppStatusBar — 状态栏控件聚合（继承 QObject，信号即公共 API）
@@ -37,7 +37,7 @@ class AppStatusBar : public QObject {
         messageBar_->setSizeGripEnabled(false);
         messageBar_->setMinimumWidth(300);
 
-        qRegisterMetaType<LinAlg::Angles>(); // setPTZReceiveStatus 跨线程队列连接传 Angles 需此登记
+        qRegisterMetaType<Geometry::Angles>(); // setPTZReceiveStatus 跨线程队列连接传 Angles 需此登记
 
         connect(this, &AppStatusBar::setDAQNetworkStatus, this, &AppStatusBar::setDAQNetworkStatusSlots,
                 Qt::QueuedConnection);
@@ -78,7 +78,7 @@ signals:
 
     void setDAQReceiveStatus(const int &fftID, const bool &received) const;
 
-    void setPTZReceiveStatus(LinAlg::Angles angles) const;
+    void setPTZReceiveStatus(Geometry::Angles angles) const;
 
     void showMessage(const QString &message) const;
 
@@ -110,7 +110,7 @@ private slots:
         daqReceiveBar_->showMessage(QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
     }
 
-    void setPTZReceiveStatusSlots(const LinAlg::Angles angles) const {
+    void setPTZReceiveStatusSlots(const Geometry::Angles angles) const {
         if (!ptzReceiveBar_) { return; }
         ptzReceiveBar_->showMessage(
             QString("水平角：%1° 俯仰角：%2°").arg(angles.horizontal, 0, 'f', 2).arg(angles.vertical, 0, 'f', 2), 2000);

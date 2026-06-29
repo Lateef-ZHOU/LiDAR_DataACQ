@@ -21,7 +21,7 @@
 //      R_offset 与 R_base 绕 pan 轴的分量不可分（规范自由度），此时**退化为 R_offset=I**、只解 R_base。
 //   ② 回代：R_base = 平均_i( R_meas_i · (R_gimbal_i·R_offset)ᵀ )，求和后投影回 SO(3)。
 //
-// 样本与结果一律用**朝向 Rotation**（旋转矩阵本体），本类自始至终不碰欧拉角、不知装配约定——欧拉↔矩阵
+// 样本与结果一律用**朝向 Geometry**（旋转矩阵本体），本类自始至终不碰欧拉角、不知装配约定——欧拉↔矩阵
 // 的转换由上层（PTZTask 持云台约定）先做好再喂进来。样本按运动顺序传入（相邻相对旋转避免接近 180°，
 // 否则旋转向量轴向不可靠）。声明/定义分开，inline 类外（header-only，单文件）。
 // ============================================================
@@ -30,14 +30,14 @@ class SiteCalibration
 public:
     struct Sample
     {
-        LinAlg::Rotation gimbal;   ///< 已知云台姿态（朝向）
-        LinAlg::Rotation measured; ///< 手机实测世界系朝向
+        Geometry gimbal;   ///< 已知云台姿态（朝向）
+        Geometry measured; ///< 手机实测世界系朝向
     };
 
     struct Estimate
     {
-        LinAlg::Rotation base;   ///< 地基零位姿态 R_base
-        LinAlg::Rotation offset; ///< 手机相对云台顶偏差 R_offset；数据仅单轴时退化为单位阵
+        Geometry base;   ///< 地基零位姿态 R_base
+        Geometry offset; ///< 手机相对云台顶偏差 R_offset；数据仅单轴时退化为单位阵
         bool offsetResolved = false; ///< true=俯仰激励足够、R_offset 被显式解出；false=退化为 I
         double residualDeg = 0.0;  ///< 拟合 RMS 残差 (°)，越小越可信
         bool ok = false;
@@ -69,8 +69,8 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     Mat3 M = Mat3::Zeros();
     for (int i = 0; i + 1 < N; ++i)
     {
-        const Vec3 a = logRotation(Rm[i].transpose() * Rm[i + 1]);
-        const Vec3 b = logRotation(Rg[i].transpose() * Rg[i + 1]);
+        const Vec3 a = Geometry::logRotation(Rm[i].transpose() * Rm[i + 1]);
+        const Vec3 b = Geometry::logRotation(Rg[i].transpose() * Rg[i + 1]);
         const double pairs[3] = {b.x(), b.y(), b.z()};
         const double cols[3] = {a.x(), a.y(), a.z()};
         for (int r = 0; r < 3; ++r)
@@ -78,7 +78,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
                 M(r, c) += pairs[r] * cols[c];
     }
     Mat3 Roff = Mat3::Identity();
-    const Mat3 cand = nearestRotation(M);
+    const Mat3 cand = Geometry::nearestRotation(M);
     if (cand.determinant() > 0.5) // 两轴激励充分 → 采纳；否则（转轴共线/退化）退回 I
     {
         Roff = cand;
@@ -94,7 +94,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
             for (int c = 0; c < 3; ++c)
                 S(r, c) += Rbi(r, c);
     }
-    const Mat3 Rbase = nearestRotation(S);
+    const Mat3 Rbase = Geometry::nearestRotation(S);
     if (Rbase.determinant() < 0.5) return res; // 求和退化（朝向自相矛盾）→ 失败
 
     // ③ 残差：predicted = R_base·R_gimbal_i·R_off，与实测的失配旋转取角，RMS。
@@ -102,13 +102,13 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     for (int i = 0; i < N; ++i)
     {
         const Mat3 err = (Rbase * Rg[i] * Roff).transpose() * Rm[i];
-        const double ang = logRotation(err).norm(); // 失配角（弧度）
+        const double ang = Geometry::logRotation(err).norm(); // 失配角（弧度）
         sse += ang * ang;
     }
 
-    res.base = Rotation(Rbase);
-    res.offset = Rotation(Roff);
-    res.residualDeg = std::sqrt(sse / N) * (180.0 / kPi);
+    res.base = Geometry(Rbase);
+    res.offset = Geometry(Roff);
+    res.residualDeg = std::sqrt(sse / N) * (180.0 / Geometry::kPi);
     res.ok = true;
     return res;
 }

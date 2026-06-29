@@ -190,49 +190,9 @@ namespace LinAlg
         bool valid_ = true;
     };
 
-    // 最近旋转（正交极分解的旋转因子）：把"近似/带噪/求和后"的矩阵投影回最接近的正交阵。
-    // Higham 迭代 R ← ½(R + R⁻ᵀ) 收敛到 M 的正交极因子。旋转平均 / Wahba 求解都靠它落回 SO(3)。
-    // 注：返回阵的 det 可能为 +1(旋转) 或 -1(反射，M 退化时)——调用方用 determinant() 自检。
-    [[nodiscard]] inline Mat3 nearestRotation(const Mat3 &M)
-    {
-        Mat3 R = M;
-        for (int it = 0; it < 32; ++it)
-        {
-            const Mat3 Rinv = R.inverse();
-            if (!Rinv)
-                break; // M 奇异 → 提前退出，det 自检会判退化
-            const Mat3 Rit = Rinv.transpose();
-            double diff = 0.0;
-            Mat3 next;
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                {
-                    next(r, c) = 0.5 * (R(r, c) + Rit(r, c));
-                    diff += std::abs(next(r, c) - R(r, c));
-                }
-            R = next;
-            if (diff < 1e-12)
-                break;
-        }
-        return R;
-    }
-
-    // 旋转对数（SO(3) → so(3) 的向量形式）：返回 axis·angle 的旋转向量。
-    //   angle = acos((trace−1)/2)；轴 ∝ R 的反对称部分 (R21−R12, R02−R20, R10−R01) = 2·sinθ·n。
-    // 角 0 → 零向量；角接近 π 时反对称部分趋零、轴向不可靠（调用方避免用接近 180° 的相对旋转）。
-    [[nodiscard]] inline Vec3 logRotation(const Mat3 &R)
-    {
-        double cosA = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) * 0.5;
-        cosA = cosA < -1.0 ? -1.0 : (cosA > 1.0 ? 1.0 : cosA);
-        const double angle = std::acos(cosA);
-        const Vec3 w{R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1)};
-        const double s = w.norm();
-        if (s < 1e-12)
-            return Vec3::Zeros(); // 近单位 → 零旋转
-        return (angle / s) * w;     // = angle · 单位轴
-    }
-
     // 初等旋转：绕 +x/+y/+z 轴 CCW（右手系），弧度。拼 Tait-Bryan 欧拉矩阵积的积木。
+    // （SO(3) 流形工具 nearestRotation/logRotation 已上移到 Geometry.h——它们"知道矩阵是旋转"，
+    //   是旋转层的专用算法，不属于这个零语义的线代底座。）
     [[nodiscard]] inline Mat3 rotX(const double a)
     {
         const double c = std::cos(a), s = std::sin(a);

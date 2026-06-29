@@ -44,6 +44,6 @@ private:
         if (raw.size() < static_cast<qsizetype>(2 * sizeof(double)))
             return;
         const auto *p = reinterpret_cast<const double *>(raw.constData());
-        statusBar_.setPTZReceiveStatus({p[0], p[1]}); // LinAlg::Angles{horizontal=水平角, vertical=俯仰角}
+        statusBar_.setPTZReceiveStatus({p[0], p[1]}); // Geometry::Angles{horizontal=水平角, vertical=俯仰角}
     }
 };

@@ -7,7 +7,7 @@
 #include <QtGlobal>
 #include "Task/TaskBase.h"
 #include "Protocol/PelcoD.h"
-#include "Algorithm/Geometry.h" // LinAlg::Angles / Rotation（角度目标 / 带符号速度向量，均三数无坐标系含义）
+#include "Algorithm/Geometry.h" // Geometry::Angles / Rotation（角度目标 / 带符号速度向量，均三数无坐标系含义）
 
 // ============================================================
 // Gimbal — 「装配约定」在全工程的唯一落点（收口）
@@ -15,14 +15,14 @@
 // 三个欧拉角不足以确定朝向，需附「轴序/内外旋/符号」约定；底座 Geometry 只提供"给定 model 的"
 // 欧拉↔旋转矩阵数学，**究竟用哪个 model 是云台知识**，钉死在这里。下发任务仍收欧拉角（UI/电机母语）；
 // 标定时 UI 经此把欧拉读数转旋转矩阵交 Geometry（它全程不碰欧拉、不知约定）。
-// 换云台 = 改 kModel（必要时在 LinAlg::GimbalModel 增枚举值 + 其数学），下游标定/变换不动。
+// 换云台 = 改 kModel（必要时在 Geometry::GimbalModel 增枚举值 + 其数学），下游标定/变换不动。
 // ============================================================
 namespace Gimbal
 {
-    inline constexpr LinAlg::GimbalModel kModel = LinAlg::GimbalModel::Standard;
+    inline constexpr Geometry::GimbalModel kModel = Geometry::GimbalModel::Standard;
 
-    [[nodiscard]] inline LinAlg::Rotation toRotation(const LinAlg::Angles a) { return LinAlg::Rotation::fromEuler(a, kModel); }
-    [[nodiscard]] inline LinAlg::Angles toAngles(const LinAlg::Rotation &R) { return R.toEuler(kModel); }
+    [[nodiscard]] inline Geometry toRotation(const Geometry::Angles a) { return Geometry::fromEuler(a, kModel); }
+    [[nodiscard]] inline Geometry::Angles toAngles(const Geometry &R) { return R.toEuler(kModel); }
 } // namespace Gimbal
 
 // ============================================================
@@ -32,7 +32,7 @@ namespace Gimbal
 //   · PTZDirecResult：速度归零（cur ≈ prev）即到位。
 //   · PTZAngleResult：速度归零 且 cur ≈ target。
 // 公共的字节解析 / 速度归零判据在基类 PTZResult；子类只补各自 checkComplete。
-// 角度统一用 LinAlg::Angles（horizontal=水平角 / vertical=俯仰角）。
+// 角度统一用 Geometry::Angles（horizontal=水平角 / vertical=俯仰角）。
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
 class PTZResult : public ResultBase
@@ -53,11 +53,11 @@ protected:
     {
         if (!hasSample())
             return false;
-        const LinAlg::Angles c = curAngles(), p = prevAngles();
+        const Geometry::Angles c = curAngles(), p = prevAngles();
         return c.horizontal == p.horizontal && c.vertical == p.vertical;
     }
-    [[nodiscard]] LinAlg::Angles curAngles() const { return {at_(0), at_(1)}; }
-    [[nodiscard]] LinAlg::Angles prevAngles() const { return {at_(2), at_(3)}; }
+    [[nodiscard]] Geometry::Angles curAngles() const { return {at_(0), at_(1)}; }
+    [[nodiscard]] Geometry::Angles prevAngles() const { return {at_(2), at_(3)}; }
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
@@ -77,19 +77,19 @@ class PTZDirecResult final : public PTZResult
 class PTZAngleResult final : public PTZResult
 {
 public:
-    explicit PTZAngleResult(const LinAlg::Angles target) : target_(target) {}
+    explicit PTZAngleResult(const Geometry::Angles target) : target_(target) {}
 
 private:
     [[nodiscard]] bool checkComplete() const override
     {
         if (!velocityZero())
             return false;
-        const LinAlg::Angles c = curAngles();
+        const Geometry::Angles c = curAngles();
         return std::abs(c.horizontal - target_.horizontal) < kAngleTol
             && std::abs(c.vertical - target_.vertical) < kAngleTol;
     }
 
-    LinAlg::Angles target_;
+    Geometry::Angles target_;
     static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
 };
 
@@ -132,7 +132,7 @@ class PTZAngleTask : public PTZTask
 {
 public:
     // 目标姿态（horizontal=水平角 / vertical=俯仰角；2 轴云台 roll 不用）。
-    explicit PTZAngleTask(const LinAlg::Angles target) : target_(target) {}
+    explicit PTZAngleTask(const Geometry::Angles target) : target_(target) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -145,7 +145,7 @@ public:
     }
 
 private:
-    LinAlg::Angles target_;
+    Geometry::Angles target_;
 
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
@@ -160,14 +160,14 @@ private:
 };
 
 // ── 按方向连续运动 ─────────────────────────────────────
-// 方向用**带符号速度向量** velocity_（LinAlg::Angles 复用为速率）标识：horizontal=方位速度、
+// 方向用**带符号速度向量** velocity_（Geometry::Angles 复用为速率）标识：horizontal=方位速度、
 // vertical=俯仰速度、roll=翻滚速度，符号即作动方向、绝对值即速度大小——数学自洽。2 轴云台无翻滚
 // 作动，roll 分量忽略。全零 = 停止。buildCommand 由各分量符号合成 Pelco 方向位、绝对值给速度字节。
 class PTZDirecTask : public PTZTask
 {
 public:
     PTZDirecTask() = default; // 默认零速 = 停止
-    explicit PTZDirecTask(const LinAlg::Angles velocity) : velocity_(velocity) {}
+    explicit PTZDirecTask(const Geometry::Angles velocity) : velocity_(velocity) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -187,7 +187,7 @@ public:
     }
 
 private:
-    LinAlg::Angles velocity_{0.0, 0.0, 0.0};
+    Geometry::Angles velocity_{0.0, 0.0, 0.0};
 
     [[nodiscard]] static QByteArray buildRun(const quint8 dir, const quint8 h, const quint8 v)
     {
