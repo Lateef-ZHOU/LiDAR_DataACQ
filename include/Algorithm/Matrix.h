@@ -2,13 +2,18 @@
 #include <cmath>
 
 // ============================================================
-// Matrix — 3D 线性代数原语（最底座，零几何/坐标系/角度语义）
+// LinAlg — 3D 线性代数原语（最底座，零几何/坐标系/角度语义）
 //
 // 只管「数」本身：Vec3 / Mat3 及其加减、点叉积、范数、矩阵积、转置、逆、初等旋转。
-// 角 ↔ 单位矢量 ↔ 姿态旋转 的几何换算在 Geometry.h（依赖本头）。
-// 运算用算符重载，让上层把矩阵式写成数学原样：R = rotZ(a) * rotX(b) * rotY(c)。
+// 这是能搬去任何项目的**通用设施**，故命名空间叫 LinAlg（线性代数），不叫 Geometry——
+// 几何是线代的一个应用，反过来挂"几何"招牌是错位。角 ↔ 朝向 的几何约定在 Geometry.h
+// （同属 LinAlg 命名空间，按主题分文件：本文件管裸矩阵，那个管旋转/角度表示）。
+//
+// 「左操作数即本类型」的运算（A*B、A*v、A.transpose()/inverse()/determinant()）做成 Mat3
+// 成员，让上层把矩阵式写成数学原样：R = rotZ(a) * rotX(b) * rotY(c)；对称的 dot/cross/标量积
+// 留作自由函数（挂成员会制造"谁点谁"的假不对称）。
 // ============================================================
-namespace Geometry
+namespace LinAlg
 {
     struct Vec3
     {
@@ -18,9 +23,70 @@ namespace Geometry
     struct Mat3
     {
         double m[3][3];
+
+        // ---- 左操作数即 Mat3 的运算：成员 ----
+        [[nodiscard]] Mat3 operator*(const Mat3 &B) const
+        {
+            Mat3 R{};
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                {
+                    double v = 0.0;
+                    for (int k = 0; k < 3; ++k)
+                        v += m[r][k] * B.m[k][c];
+                    R.m[r][c] = v;
+                }
+            return R;
+        }
+
+        [[nodiscard]] Vec3 operator*(const Vec3 &v) const
+        {
+            return {m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z,
+                    m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
+                    m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z};
+        }
+
+        // 转置（旋转矩阵正交，转置即逆——worldToGimbal 用它拉回云台系）。
+        [[nodiscard]] Mat3 transpose() const
+        {
+            Mat3 R{};
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                    R.m[r][c] = m[c][r];
+            return R;
+        }
+
+        // 逆（伴随矩阵 / 行列式）；奇异（|det|<1e-15）→ false，inv 不写。
+        [[nodiscard]] bool inverse(Mat3 &inv) const
+        {
+            Mat3 C; // 余子式（代数余子式）矩阵
+            C.m[0][0] =  m[1][1] * m[2][2] - m[1][2] * m[2][1];
+            C.m[0][1] = -(m[1][0] * m[2][2] - m[1][2] * m[2][0]);
+            C.m[0][2] =  m[1][0] * m[2][1] - m[1][1] * m[2][0];
+            C.m[1][0] = -(m[0][1] * m[2][2] - m[0][2] * m[2][1]);
+            C.m[1][1] =  m[0][0] * m[2][2] - m[0][2] * m[2][0];
+            C.m[1][2] = -(m[0][0] * m[2][1] - m[0][1] * m[2][0]);
+            C.m[2][0] =  m[0][1] * m[1][2] - m[0][2] * m[1][1];
+            C.m[2][1] = -(m[0][0] * m[1][2] - m[0][2] * m[1][0]);
+            C.m[2][2] =  m[0][0] * m[1][1] - m[0][1] * m[1][0];
+            const double det = m[0][0] * C.m[0][0] + m[0][1] * C.m[0][1] + m[0][2] * C.m[0][2];
+            if (std::abs(det) < 1e-15) return false;
+            const double invDet = 1.0 / det;
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                    inv.m[r][c] = C.m[c][r] * invDet; // 伴随 = 余子式转置
+            return true;
+        }
+
+        [[nodiscard]] double determinant() const
+        {
+            return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+                   m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        }
     };
 
-    // ---- Vec3 代数 ----
+    // ---- Vec3 代数（左操作数非 Vec3 / 对称运算：自由函数）----
     [[nodiscard]] inline Vec3 operator+(const Vec3 &a, const Vec3 &b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
     [[nodiscard]] inline Vec3 operator-(const Vec3 &a, const Vec3 &b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
     [[nodiscard]] inline Vec3 operator*(const double s, const Vec3 &v) { return {s * v.x, s * v.y, s * v.z}; }
@@ -33,83 +99,22 @@ namespace Geometry
     }
     [[nodiscard]] inline double norm(const Vec3 &v) { return std::sqrt(dot(v, v)); }
 
-    // ---- Mat3 代数 ----
-    [[nodiscard]] inline Mat3 operator*(const Mat3 &A, const Mat3 &B)
-    {
-        Mat3 R{};
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-            {
-                double v = 0.0;
-                for (int k = 0; k < 3; ++k)
-                    v += A.m[r][k] * B.m[k][c];
-                R.m[r][c] = v;
-            }
-        return R;
-    }
-
-    [[nodiscard]] inline Vec3 operator*(const Mat3 &A, const Vec3 &v)
-    {
-        return {A.m[0][0] * v.x + A.m[0][1] * v.y + A.m[0][2] * v.z,
-                A.m[1][0] * v.x + A.m[1][1] * v.y + A.m[1][2] * v.z,
-                A.m[2][0] * v.x + A.m[2][1] * v.y + A.m[2][2] * v.z};
-    }
-
-    // 转置（旋转矩阵正交，转置即逆——worldToGimbal 用它拉回云台系）。
-    [[nodiscard]] inline Mat3 transpose(const Mat3 &A)
-    {
-        Mat3 R{};
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                R.m[r][c] = A.m[c][r];
-        return R;
-    }
-
     [[nodiscard]] inline Mat3 identity()
     {
         return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
     }
 
-    // 逆（伴随矩阵 / 行列式）；奇异（|det|<1e-15）→ false，inv 不写。
-    [[nodiscard]] inline bool inverse(const Mat3 &M, Mat3 &inv)
-    {
-        Mat3 C; // 余子式（代数余子式）矩阵
-        C.m[0][0] =  M.m[1][1] * M.m[2][2] - M.m[1][2] * M.m[2][1];
-        C.m[0][1] = -(M.m[1][0] * M.m[2][2] - M.m[1][2] * M.m[2][0]);
-        C.m[0][2] =  M.m[1][0] * M.m[2][1] - M.m[1][1] * M.m[2][0];
-        C.m[1][0] = -(M.m[0][1] * M.m[2][2] - M.m[0][2] * M.m[2][1]);
-        C.m[1][1] =  M.m[0][0] * M.m[2][2] - M.m[0][2] * M.m[2][0];
-        C.m[1][2] = -(M.m[0][0] * M.m[2][1] - M.m[0][1] * M.m[2][0]);
-        C.m[2][0] =  M.m[0][1] * M.m[1][2] - M.m[0][2] * M.m[1][1];
-        C.m[2][1] = -(M.m[0][0] * M.m[1][2] - M.m[0][2] * M.m[1][0]);
-        C.m[2][2] =  M.m[0][0] * M.m[1][1] - M.m[0][1] * M.m[1][0];
-        const double det = M.m[0][0] * C.m[0][0] + M.m[0][1] * C.m[0][1] + M.m[0][2] * C.m[0][2];
-        if (std::abs(det) < 1e-15) return false;
-        const double invDet = 1.0 / det;
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                inv.m[r][c] = C.m[c][r] * invDet; // 伴随 = 余子式转置
-        return true;
-    }
-
-    [[nodiscard]] inline double determinant(const Mat3 &M)
-    {
-        return M.m[0][0] * (M.m[1][1] * M.m[2][2] - M.m[1][2] * M.m[2][1]) -
-               M.m[0][1] * (M.m[1][0] * M.m[2][2] - M.m[1][2] * M.m[2][0]) +
-               M.m[0][2] * (M.m[1][0] * M.m[2][1] - M.m[1][1] * M.m[2][0]);
-    }
-
     // 最近旋转（正交极分解的旋转因子）：把"近似/带噪/求和后"的矩阵投影回最接近的正交阵。
     // Higham 迭代 R ← ½(R + R⁻ᵀ) 收敛到 M 的正交极因子。旋转平均 / Wahba 求解都靠它落回 SO(3)。
-    // 注：返回阵的 det 可能为 +1(旋转) 或 -1(反射，M 退化时)——调用方用 determinant 自检。
+    // 注：返回阵的 det 可能为 +1(旋转) 或 -1(反射，M 退化时)——调用方用 determinant() 自检。
     [[nodiscard]] inline Mat3 nearestRotation(const Mat3 &M)
     {
         Mat3 R = M;
         for (int it = 0; it < 32; ++it)
         {
             Mat3 Rinv;
-            if (!inverse(R, Rinv)) break; // M 奇异 → 提前退出，det 自检会判退化
-            const Mat3 Rit = transpose(Rinv);
+            if (!R.inverse(Rinv)) break; // M 奇异 → 提前退出，det 自检会判退化
+            const Mat3 Rit = Rinv.transpose();
             double diff = 0.0;
             Mat3 next;
             for (int r = 0; r < 3; ++r)
@@ -154,4 +159,4 @@ namespace Geometry
         const double c = std::cos(a), s = std::sin(a);
         return {{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
     }
-} // namespace Geometry
+} // namespace LinAlg

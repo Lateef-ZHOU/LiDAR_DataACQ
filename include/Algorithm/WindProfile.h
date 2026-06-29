@@ -19,7 +19,7 @@ namespace WindProfile
 {
     struct Input
     {
-        Geometry::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
+        LinAlg::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
         std::shared_ptr<const QVector<double>> ws; ///< 该波束径向风速（每门一个）
     };
 
@@ -36,7 +36,7 @@ namespace WindProfile
     [[nodiscard]] inline std::unique_ptr<const Result>
     Calc(const QVector<Input> beams, const double gateSpacingMeters)
     {
-        using Geometry::kPi;
+        using LinAlg::kPi;
         const int N = beams.size();
         if (N < 4) return nullptr;
 
@@ -54,14 +54,14 @@ namespace WindProfile
             A[i * 3 + 2] = std::sin(v);
         }
 
-        Geometry::Mat3 AtA{};
+        LinAlg::Mat3 AtA{};
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
                 for (int i = 0; i < N; ++i)
                     AtA.m[r][c] += A[i * 3 + r] * A[i * 3 + c];
 
-        Geometry::Mat3 AtA_inv;
-        if (!Geometry::inverse(AtA, AtA_inv)) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
+        LinAlg::Mat3 AtA_inv;
+        if (!AtA.inverse(AtA_inv)) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         QVector<double> Pinv(3 * N, 0.0);
         for (int r = 0; r < 3; ++r)

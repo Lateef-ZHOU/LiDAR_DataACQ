@@ -54,7 +54,7 @@ public:
                 QDateTime sessionTime,
                 QString submitterTag,
                 QDateTime frameTime = QDateTime::currentDateTime(),
-                std::optional<Geometry::Angles> dir = {},
+                std::optional<LinAlg::Angles> dir = {},
                 ProfilePhase profilePhase = ProfilePhase::None)
         : rawFrame(std::move(rawFrame)),
           save(save),
@@ -73,7 +73,7 @@ public:
     const QDateTime frameTime;
     const QString submitterTag;
     const ProfilePhase profilePhase;        ///< 本帧在风廓线波束组里的位置（None 不累积）
-    const std::optional<Geometry::Angles> dir; ///< 本帧世界朝向（horizontal=方位角 / vertical=高度角，°）；非定向帧为空
+    const std::optional<LinAlg::Angles> dir; ///< 本帧世界朝向（horizontal=方位角 / vertical=高度角，°）；非定向帧为空
 
     [[nodiscard]] bool hasDir() const noexcept { return dir.has_value(); }
 
