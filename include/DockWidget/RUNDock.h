@@ -215,22 +215,22 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→四元数经 Gimbal
-        // 收口（它持本台云台约定），Geometry 只收四元数。当前 UI 只采 pan、不采 tilt/roll，故各点
+        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→旋转矩阵经 Gimbal
+        // 收口（它持本台云台约定），Geometry 只收矩阵。当前 UI 只采 pan、不采 tilt/roll，故各点
         // 俯仰=0、翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩成「每点 pan+tilt | 方位+高度+
         // 翻滚」并加俯仰激励点后，R_offset 才会被显式解出。
         const QList<SiteCalibration::Sample> samples = {
-            {Gimbal::toQuat({0.0, 0.0}), Gimbal::toQuat({siteCalib.point1.first(), siteCalib.point1.second()})},
-            {Gimbal::toQuat({90.0, 0.0}), Gimbal::toQuat({siteCalib.point2.first(), siteCalib.point2.second()})},
-            {Gimbal::toQuat({180.0, 0.0}), Gimbal::toQuat({siteCalib.point3.first(), siteCalib.point3.second()})},
-            {Gimbal::toQuat({270.0, 0.0}), Gimbal::toQuat({siteCalib.point4.first(), siteCalib.point4.second()})},
+            {Gimbal::toRotation({0.0, 0.0}), Gimbal::toRotation({siteCalib.point1.first(), siteCalib.point1.second()})},
+            {Gimbal::toRotation({90.0, 0.0}), Gimbal::toRotation({siteCalib.point2.first(), siteCalib.point2.second()})},
+            {Gimbal::toRotation({180.0, 0.0}), Gimbal::toRotation({siteCalib.point3.first(), siteCalib.point3.second()})},
+            {Gimbal::toRotation({270.0, 0.0}), Gimbal::toRotation({siteCalib.point4.first(), siteCalib.point4.second()})},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        const Geometry::Angles base = Gimbal::toAngles(r.base); // 四元数结果经收口转回欧拉显示
+        const Geometry::Angles base = Gimbal::toAngles(r.base); // 矩阵结果经收口转回欧拉显示
         siteCalib.outZeroAzimuth.setValue(base.horizontal);
         siteCalib.outZeroElevation.setValue(base.vertical);
         siteCalib.outZeroRoll.setValue(base.roll);

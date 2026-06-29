@@ -13,16 +13,16 @@
 // Gimbal — 「装配约定」在全工程的唯一落点（收口）
 //
 // 三个欧拉角不足以确定朝向，需附「轴序/内外旋/符号」约定；底座 Geometry 只提供"给定 model 的"
-// 欧拉↔四元数数学，**究竟用哪个 model 是云台知识**，钉死在这里。下发任务仍收欧拉角（UI/电机母语）；
-// 标定时 UI 经此把欧拉读数转四元数交 Geometry（它全程不碰欧拉、不知约定）。
+// 欧拉↔旋转矩阵数学，**究竟用哪个 model 是云台知识**，钉死在这里。下发任务仍收欧拉角（UI/电机母语）；
+// 标定时 UI 经此把欧拉读数转旋转矩阵交 Geometry（它全程不碰欧拉、不知约定）。
 // 换云台 = 改 kModel（必要时在 Geometry::GimbalModel 增枚举值 + 其数学），下游标定/变换不动。
 // ============================================================
 namespace Gimbal
 {
     inline constexpr Geometry::GimbalModel kModel = Geometry::GimbalModel::Standard;
 
-    [[nodiscard]] inline Geometry::Quat toQuat(const Geometry::Angles a) { return Geometry::quatFromEuler(a, kModel); }
-    [[nodiscard]] inline Geometry::Angles toAngles(const Geometry::Quat &q) { return Geometry::eulerFromQuat(q, kModel); }
+    [[nodiscard]] inline Geometry::Mat3 toRotation(const Geometry::Angles a) { return Geometry::rotationFromEuler(a, kModel); }
+    [[nodiscard]] inline Geometry::Angles toAngles(const Geometry::Mat3 &R) { return Geometry::eulerFromRotation(R, kModel); }
 } // namespace Gimbal
 
 // ============================================================

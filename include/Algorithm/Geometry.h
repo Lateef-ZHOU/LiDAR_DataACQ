@@ -57,71 +57,57 @@ namespace Geometry
         right = cross(forward, frameUp);
         return true;
     }
-    // 姿态三元组 → 旋转矩阵 R：Tait-Bryan 欧拉序——方位(绕世界上向)→俯仰→滚转(绕 boresight)。
-    // ENU + 方位真北顺时针 + boresight=机体 Y(前向) 的约定 ⇒ R = Rz(-方位)·Rx(俯仰)·Ry(-滚转)；三者全 0 → I。
-    // 纯几何，无坐标系语义。boresight 即 R 第 2 列。
-    [[nodiscard]] inline Mat3 rotationFromAngles(const Angles a)
-    {
-        constexpr double D2R = kPi / 180.0;
-        return rotZ(-a.horizontal * D2R) * rotX(a.vertical * D2R) * rotY(-a.roll * D2R);
-    }
-
-    // rotationFromAngles 的严格逆：直接从 R 的元素读回三元组（无需中转 Vec3）。
-    //   boresight = R 第 2 列 → 方位=atan2(R01,R11)、俯仰=asin(R21)；滚转=atan2(R20,R22)（藏在 R 别处）。
-    // 三轴无损往返：anglesFromRotation(rotationFromAngles(a)) == a（除万向锁奇异 cos v=0）。
-    [[nodiscard]] inline Angles anglesFromRotation(const Mat3 &R)
-    {
-        constexpr double R2D = 180.0 / kPi;
-        return {Wrap360(std::atan2(R.m[0][1], R.m[1][1]) * R2D), // 方位
-                std::asin(std::clamp(R.m[2][1], -1.0, 1.0)) * R2D,      // 俯仰
-                std::atan2(R.m[2][0], R.m[2][2]) * R2D};         // 滚转
-    }
-
-    // ── 欧拉角 ↔ 四元数（**唯一需要"装配约定"的边界**）──────────────────────────────
+    // ── 装配约定目录（GimbalModel）──────────────────────────────────────────────
     // 三个角不足以确定朝向，还需「轴序 / 内外旋 / 符号」这套约定。底座有权知道"有哪些约定"
-    // （纯数学目录），但**无权假设用哪个**——调用方（云台知识的持有者，见 PTZTask）必须显式传入
-    // GimbalModel。换一台装配不同的云台 = 在此扩一个枚举值 + 其数学，下游标定/变换全不动。
+    // （纯数学目录），但**无权假设用哪个**——调用方（云台知识的持有者，见 PTZTask::Gimbal）必须显式
+    // 传入。换一台装配不同的云台 = 增一个枚举值 + 其 detail 数学，下游标定/变换全不动。
     enum class GimbalModel
     {
-        Standard ///< 我们这台：内旋 ZXY、方位与翻滚取负向、ENU；即 rotationFromAngles 的约定。
+        Standard ///< 我们这台：内旋 ZXY、方位与翻滚取负向、ENU。
     };
 
-    [[nodiscard]] inline Quat quatFromEuler(const Angles a, const GimbalModel model)
+    namespace detail
     {
-        switch (model)
+        [[nodiscard]] inline double clamp1(const double x) { return x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x); }
+
+        // —— Standard 模型的「角 ↔ 旋转矩阵」数学（**私有**：只许本头按 model 分派调用；外部裸用 =
+        //    "不带约定的危险变换"，故不出 detail）。R = Rz(-方位)·Rx(俯仰)·Ry(-滚转)，boresight=R 第2列。
+        [[nodiscard]] inline Mat3 matFromEulerStandard(const Angles a)
         {
-        case GimbalModel::Standard:
-        default:
-            return quatFromMat(rotationFromAngles(a));
+            constexpr double D2R = kPi / 180.0;
+            return rotZ(-a.horizontal * D2R) * rotX(a.vertical * D2R) * rotY(-a.roll * D2R);
         }
-    }
-
-    [[nodiscard]] inline Angles eulerFromQuat(const Quat &q, const GimbalModel model)
-    {
-        switch (model)
+        // 严格逆：方位=atan2(R01,R11)、俯仰=asin(R21)、滚转=atan2(R20,R22)（无损往返，除万向锁 cos v=0）。
+        [[nodiscard]] inline Angles eulerFromMatStandard(const Mat3 &R)
         {
-        case GimbalModel::Standard:
-        default:
-            return anglesFromRotation(matFromQuat(q));
+            constexpr double R2D = 180.0 / kPi;
+            return {Wrap360(std::atan2(R.m[0][1], R.m[1][1]) * R2D),
+                    std::asin(clamp1(R.m[2][1])) * R2D,
+                    std::atan2(R.m[2][0], R.m[2][2]) * R2D};
         }
+    } // namespace detail
+
+    // ── 角 ↔ 朝向（**唯一**用旋转矩阵 Mat3 当朝向通货；约定边界全强制带 GimbalModel）──
+    // 矩阵与四元数等价，只留矩阵：手眼/Wahba/极分解/log 全是矩阵原生，无 slerp 需求。按 model 分派
+    // （新增云台在两个 switch 各加一 case + 其 detail 数学）。无 model 的裸变换不复存在。
+    [[nodiscard]] inline Mat3 rotationFromEuler(const Angles a, const GimbalModel model)
+    {
+        switch (model) { case GimbalModel::Standard: default: return detail::matFromEulerStandard(a); }
+    }
+    [[nodiscard]] inline Angles eulerFromRotation(const Mat3 &R, const GimbalModel model)
+    {
+        switch (model) { case GimbalModel::Standard: default: return detail::eulerFromMatStandard(R); }
     }
 
-    // 给「零位标定姿态 pose」+ 一个朝向角，在 pose 关联的两个系之间换算。
-    // 三轴完整版：朝向也升格为整旋转 R(·)，按旋转复合（左乘）传递，滚转一并携带——
-    //   gimbalToWorld：R_world  = R(pose)·R(gimbal)
-    //   worldToGimbal：R_gimbal = R(pose)ᵀ·R(world)
-    // 二者互逆。应用层把这对读作 世界系 ↔ 云台系：pose 即站点标定零位三元组。
-    // 注：旋转不可交换，顺序固定（后一旋转作用在前一旋转已转过的坐标系里）。
-
-    // 云台系 → 世界系。
-    [[nodiscard]] inline Angles gimbalToWorld(const Angles pose, const Angles gimbal)
+    // 给「零位标定姿态 pose」+ 一个朝向角，在 pose 关联的两系间换算（整旋转左乘复合，滚转一并携带）：
+    //   gimbalToWorld：R_world  = R(pose)·R(gimbal)；worldToGimbal：R_gimbal = R(pose)ᵀ·R(world)。
+    // 二者互逆，同样强制带 model（pose 与 gimbal/world 同一约定）。旋转不可交换，顺序固定。
+    [[nodiscard]] inline Angles gimbalToWorld(const Angles pose, const Angles gimbal, const GimbalModel model)
     {
-        return anglesFromRotation(rotationFromAngles(pose) * rotationFromAngles(gimbal));
+        return eulerFromRotation(rotationFromEuler(pose, model) * rotationFromEuler(gimbal, model), model);
     }
-
-    // 世界系 → 云台系。
-    [[nodiscard]] inline Angles worldToGimbal(const Angles pose, const Angles world)
+    [[nodiscard]] inline Angles worldToGimbal(const Angles pose, const Angles world, const GimbalModel model)
     {
-        return anglesFromRotation(transpose(rotationFromAngles(pose)) * rotationFromAngles(world));
+        return eulerFromRotation(transpose(rotationFromEuler(pose, model)) * rotationFromEuler(world, model), model);
     }
 } // namespace Geometry

@@ -21,8 +21,8 @@
 //      R_offset 与 R_base 绕 pan 轴的分量不可分（规范自由度），此时**退化为 R_offset=I**、只解 R_base。
 //   ② 回代：R_base = 平均_i( R_meas_i · (R_gimbal_i·R_offset)ᵀ )，求和后投影回 SO(3)。
 //
-// 样本与结果一律用**四元数**（朝向本体），本类自始至终不碰欧拉角、不知装配约定——欧拉↔四元数的
-// 转换由上层（PTZTask 持云台约定）先做好再喂进来。样本按运动顺序传入（相邻相对旋转避免接近 180°，
+// 样本与结果一律用**旋转矩阵 Mat3**（朝向本体），本类自始至终不碰欧拉角、不知装配约定——欧拉↔矩阵
+// 的转换由上层（PTZTask 持云台约定）先做好再喂进来。样本按运动顺序传入（相邻相对旋转避免接近 180°，
 // 否则旋转向量轴向不可靠）。声明/定义分开，inline 类外（header-only，单文件）。
 // ============================================================
 class SiteCalibration
@@ -30,14 +30,14 @@ class SiteCalibration
 public:
     struct Sample
     {
-        Geometry::Quat gimbal;   ///< 已知云台姿态（朝向四元数）
-        Geometry::Quat measured; ///< 手机实测世界系朝向（四元数）
+        Geometry::Mat3 gimbal;   ///< 已知云台姿态（旋转矩阵）
+        Geometry::Mat3 measured; ///< 手机实测世界系朝向（旋转矩阵）
     };
 
     struct Estimate
     {
-        Geometry::Quat base;     ///< 地基零位姿态 R_base（四元数）
-        Geometry::Quat offset;   ///< 手机相对云台顶偏差 R_offset（四元数）；数据仅单轴时退化为单位四元数
+        Geometry::Mat3 base;     ///< 地基零位姿态 R_base
+        Geometry::Mat3 offset;   ///< 手机相对云台顶偏差 R_offset；数据仅单轴时退化为单位阵
         bool offsetResolved = false; ///< true=俯仰激励足够、R_offset 被显式解出；false=退化为 I
         double residualDeg = 0.0;  ///< 拟合 RMS 残差 (°)，越小越可信
         bool ok = false;
@@ -58,11 +58,11 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     const int N = samples.size();
     if (N < 3) return res;
 
-    QVector<Mat3> Rm(N), Rg(N); // 各点：手机实测旋转 / 云台已知旋转（四元数 → 矩阵，皆约定无关）
+    QVector<Mat3> Rm(N), Rg(N); // 各点：手机实测旋转 / 云台已知旋转（样本本就是矩阵，直接取）
     for (int i = 0; i < N; ++i)
     {
-        Rm[i] = matFromQuat(samples[i].measured);
-        Rg[i] = matFromQuat(samples[i].gimbal);
+        Rm[i] = samples[i].measured;
+        Rg[i] = samples[i].gimbal;
     }
 
     // ① 手眼解 R_offset：相邻对的相对旋转向量 b = R_off·a，累加 Wahba 阵 M = Σ b·aᵀ。
@@ -106,8 +106,8 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
         sse += ang * ang;
     }
 
-    res.base = quatFromMat(Rbase);
-    res.offset = quatFromMat(Roff);
+    res.base = Rbase;
+    res.offset = Roff;
     res.residualDeg = std::sqrt(sse / N) * (180.0 / kPi);
     res.ok = true;
     return res;

@@ -96,7 +96,7 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        RunPlan plan(zeroPose, worldAzimuths, worldElevation);
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation, Gimbal::kModel); // 云台约定经收口注入
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");

@@ -39,12 +39,13 @@ public:
     // ② 校验每个俯仰角落在 [0,90]——越界（含为保持世界水平而需负俯仰）即 valid_=false，采集据此拒绝；
     // ③ 每束预算真实世界朝向（gimbalToWorld）+ 定相位——目标数 ≥4 才反演风廓线（单轴 / 不足束 → 全
     //    None），否则首 First / 末 Last / 余 Middle。变换走 Geometry 无状态自由函数，本 plan 只持结果。
-    RunPlan(const Geometry::Angles &zeroPose, const QVector<double> &worldAzimuths, double worldElevation)
+    RunPlan(const Geometry::Angles &zeroPose, const QVector<double> &worldAzimuths, double worldElevation,
+            const Geometry::GimbalModel model)
     {
         QVector<Geometry::Angles> targets;
         targets.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
-            targets.push_back(Geometry::worldToGimbal(zeroPose, {az, worldElevation}));
+            targets.push_back(Geometry::worldToGimbal(zeroPose, {az, worldElevation}, model));
         std::sort(targets.begin(), targets.end(),
                   [](const Geometry::Angles &a, const Geometry::Angles &b) { return a.horizontal < b.horizontal; });
 
@@ -55,7 +56,7 @@ public:
         const bool wantProfile = targets.size() >= 4; // 够 4 束才反演风廓线
         beams_.reserve(targets.size());
         for (const Geometry::Angles &t : targets)
-            beams_.push_back({t, Geometry::gimbalToWorld(zeroPose, t), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
+            beams_.push_back({t, Geometry::gimbalToWorld(zeroPose, t, model), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
         if (wantProfile) // n≥4 保证 front≠back：首束 First、末束 Last、其余维持 Middle
         {
             beams_.front().phase = ProfilePhase::First;
