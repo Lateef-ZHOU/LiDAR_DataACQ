@@ -2,7 +2,7 @@
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
-#include "Algorithm/Geometry.h"   // Angles（零位标定 / 云台测试角与速度入参）
+#include "Algorithm/SO3.h"   // Angles（零位标定 / 云台测试角与速度入参）
 #include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
@@ -19,8 +19,8 @@
 // 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：
-//   · 单轴 / 多轴 RUN  —— 一把锁，授权 PTZ + DAQ 两台设备
-//   · PTZ 设备测试     —— 一把锁，仅授权 PTZ（角度模式 / 方向模式）
+//   · 单轴 / 多轴 RUN  —— 一把锁，授权 GMB + DAQ 两台设备
+//   · GMB 设备测试     —— 一把锁，仅授权 GMB（角度模式 / 方向模式）
 //   · DAQ 设备测试     —— 一把锁，仅授权 DAQ
 //
 // ============================================================
@@ -42,7 +42,7 @@
 //   · 手动 stop  → 本模块 Coro_.cancel()        ┐
 //   · 设备断联   → 设备经 lock_(weak).requestCancel ┘→ promise.cancel → 当前设备.cancel
 //     → finishRun(null) → Task.deliver 闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
-//   断联连坐：单轴跑一半 PTZ 掉线，ptz_ 经本 run 共享锁 requestCancel，唤醒挂在 DAQ
+//   断联连坐：单轴跑一半 GMB 掉线，ptz_ 经本 run 共享锁 requestCancel，唤醒挂在 DAQ
 //   上的等待器，协程退出，~Locker 连 daq_ / sleep_ 一起释放并销毁锁。
 //
 // ============================================================
@@ -80,15 +80,15 @@ public:
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
     // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：借标定对象把 1 或 4 个世界目标换算成
-    // 云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 PTZ→沉降→数采、一轮共用
+    // 云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 GMB→沉降→数采、一轮共用
     // sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
     //
     // 入参收零位标定 zeroPose（Angles）+ 世界目标(1 或 4 方位 + 单高度)。plan 构造期借 zeroPose 经
-    // Geometry 无状态变换把每束的 target/world/phase 全算好（坐标变换已下沉 Geometry，无需标定对象）。
+    // SO3 无状态变换把每束的 target/world/phase 全算好（坐标变换已下沉 SO3，无需标定对象）。
     //
     // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
     // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
-    bool startAcq(Geometry::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
+    bool startAcq(SO3::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
                   int durationSec, QString tag)
     {
         if (!acqCoro_.isReady())
@@ -96,7 +96,7 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SerialDevice::kModel); // 云台模型由 PTZ 设备持有
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SerialDevice::kModel); // 云台模型由 GMB 设备持有
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
@@ -134,31 +134,31 @@ public:
         appStatus_.showMessage("采集卡 测试已停止");
     }
 
-    // ╔══ 模块三：PTZ 设备测试（仅占 PTZ 锁）════════════════╗
-    // 角度模式和方向模式共享 PTZ 测试槽位（同一时刻只能一种）。
-    bool startPTZAngleTest(Geometry::Angles target)
+    // ╔══ 模块三：GMB 设备测试（仅占 GMB 锁）════════════════╗
+    // 角度模式和方向模式共享 GMB 测试槽位（同一时刻只能一种）。
+    bool startGMBAngleTest(SO3::Angles target)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 角度测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runPTZAngleTestCoro(target);
+        ptzTestCoro_ = runGMBAngleTestCoro(target);
         return true;
     }
 
-    bool startPTZDirecTest(Geometry::Angles velocity)
+    bool startGMBDirecTest(SO3::Angles velocity)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 方向测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runPTZDirecTestCoro(velocity);
+        ptzTestCoro_ = runGMBDirecTestCoro(velocity);
         return true;
     }
 
-    void stopPTZ()
+    void stopGMB()
     {
         ptzTestCoro_.cancel();
         appStatus_.showMessage("云台 测试已停止");
@@ -171,7 +171,7 @@ private:
     // 不再单开 .cpp。
 
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
-    // （真实世界朝向，喂 ProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 PTZ→沉降→数采，
+    // （真实世界朝向，喂 ProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
     // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
@@ -189,12 +189,12 @@ private:
             const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
             for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
             {
-                const Geometry::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
+                const SO3::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
                 // ① 云台到位
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g.horizontal, 0, 'f', 2).arg(g.vertical, 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), std::make_shared<PTZAngleTask>(g));
+                    ptz_, locker.lock(), std::make_shared<GMBAngleTask>(g));
                 if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务失败 / 采集取消");
@@ -264,8 +264,8 @@ private:
         }
     }
 
-    // 模块三：PTZ 角度测试（角度 / 方向共享槽位）
-    RunCoro runPTZAngleTestCoro(Geometry::Angles target)
+    // 模块三：GMB 角度测试（角度 / 方向共享槽位）
+    RunCoro runGMBAngleTestCoro(SO3::Angles target)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -278,7 +278,7 @@ private:
                                    .arg(target.horizontal, 0, 'f', 2)
                                    .arg(target.vertical, 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<PTZAngleTask>(target));
+            ptz_, locker.lock(), std::make_shared<GMBAngleTask>(target));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");
@@ -288,8 +288,8 @@ private:
         co_return true;
     }
 
-    // 方向运动靠"硬限位"自然终止；中途松开按键 → stopPTZ → ptzTestCoro_.cancel → null。
-    RunCoro runPTZDirecTestCoro(Geometry::Angles velocity)
+    // 方向运动靠"硬限位"自然终止；中途松开按键 → stopGMB → ptzTestCoro_.cancel → null。
+    RunCoro runGMBDirecTestCoro(SO3::Angles velocity)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -302,7 +302,7 @@ private:
                                    .arg(velocity.horizontal, 0, 'f', 0)
                                    .arg(velocity.vertical, 0, 'f', 0));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<PTZDirecTask>(velocity));
+            ptz_, locker.lock(), std::make_shared<GMBDirecTask>(velocity));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");
@@ -315,7 +315,7 @@ private:
     // ── 三台设备（各自 Device<H,T> 子类，自带锁骨架）─────
     // 值成员 + parent=this：QObject 析构时各自先从父链摘除，无双删。
     // sleep_ 只需一个：当前占用模式下只有单轴/多轴扫描用得到它，而它们同一
-    // 时刻最多跑一种（DAQ/PTZ 测试可与扫描并发，但都不碰 sleep_）。日后若要
+    // 时刻最多跑一种（DAQ/GMB 测试可与扫描并发，但都不碰 sleep_）。日后若要
     // 多扫描并发各自等待，再多申请几个 SleepDevice 即可——彼此完全独立。
     SerialDevice ptz_;
     PcapDevice daq_;

@@ -5,9 +5,9 @@
 // LinAlg — 3D 线性代数原语（最底座，零几何/坐标系/角度语义）
 //
 // 只管「数」本身：Vec3 / Mat3 及其加减、点叉积、范数、矩阵积、转置、逆、初等旋转。
-// 这是能搬去任何项目的**通用设施**，故命名空间叫 LinAlg（线性代数），不叫 Geometry——
-// 几何是线代的一个应用，反过来挂"几何"招牌是错位。角 ↔ 朝向 的几何约定在 Geometry.h
-// （同属 LinAlg 命名空间，按主题分文件：本文件管裸矩阵，那个管旋转/角度表示）。
+// 这是能搬去任何项目的**通用设施**，故命名空间叫 LinAlg（线性代数），不挂"几何"招牌——
+// 几何/旋转是线代的一个应用，反过来拿应用命名底座是错位。角 ↔ 朝向 的旋转约定在 SO3.h
+// （那里是脱离 LinAlg 的全局 class SO3，按主题分文件：本文件管裸矩阵，那个管旋转/角度表示）。
 //
 // Vec3/Mat3 升级为**封装类**：数据私有，对外只给构造函数 + 访问器（Vec3 的 x()/y()/z()、
 // Mat3 的 operator()(r,c)）+ 运算。有效性用私有 bool valid_，经 explicit operator bool 暴露
@@ -190,7 +190,7 @@ namespace LinAlg
         double m_[3][3]{};
         bool valid_ = true;
     };
-    // 注：初等旋转 rotX/Y/Z 与 SO(3) 流形工具(expmap/nearestRotation/logRotation)都在 Geometry.h——
+    // 注：初等旋转 rotX/Y/Z 与 SO(3) 流形工具(expmap/nearestRotation/logRotation)都在 SO3.h——
     // 它们"知道矩阵是旋转"，属旋转层；本头是零几何语义的纯线代。绕基轴的初等旋转只是 expmap 的特例
     // (rotX(a)≡expmap(a·x̂))，已被 expmap 涵盖，不单列。
 } // namespace LinAlg

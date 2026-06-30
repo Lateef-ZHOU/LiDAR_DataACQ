@@ -7,25 +7,25 @@
 #include <QtGlobal>
 #include "Task/TaskBase.h"
 #include "Protocol/PelcoD.h"
-#include "Algorithm/Geometry.h" // Geometry::Angles（角度目标 / 带符号速度向量，均三数无坐标系含义）
+#include "Algorithm/SO3.h" // SO3::Angles（角度目标 / 带符号速度向量，均三数无坐标系含义）
 
-// 「装配约定」（GimbalModel 轴矩阵）现由 PTZ 设备持有（见 SerialDevice::kModel），不再钉在此处——
+// 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——
 // 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经设备的 kModel 完成。
 
 // ============================================================
-// PTZResult 家族 — 云台到位结果（worker 填、主线程接管）
+// GMBResult 家族 — 云台到位结果（worker 填、主线程接管）
 //
-// 与 PTZTask 家族对称，按完成判据拆两个子类（取代原 Mode 枚举）：
-//   · PTZDirecResult：速度归零（cur ≈ prev）即到位。
-//   · PTZAngleResult：速度归零 且 cur ≈ target。
-// 公共的字节解析 / 速度归零判据在基类 PTZResult；子类只补各自 checkComplete。
-// 角度统一用 Geometry::Angles（horizontal=水平角 / vertical=俯仰角）。
+// 与 GMBTask 家族对称，按完成判据拆两个子类（取代原 Mode 枚举）：
+//   · GMBDirecResult：速度归零（cur ≈ prev）即到位。
+//   · GMBAngleResult：速度归零 且 cur ≈ target。
+// 公共的字节解析 / 速度归零判据在基类 GMBResult；子类只补各自 checkComplete。
+// 角度统一用 SO3::Angles（horizontal=水平角 / vertical=俯仰角）。
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
-class PTZResult : public ResultBase
+class GMBResult : public ResultBase
 {
 protected:
-    PTZResult() { reserve(kSampleBytes); }
+    GMBResult() { reserve(kSampleBytes); }
 
     void doFeed(const QByteArray &data) override
     {
@@ -40,11 +40,11 @@ protected:
     {
         if (!hasSample())
             return false;
-        const Geometry::Angles c = curAngles(), p = prevAngles();
+        const SO3::Angles c = curAngles(), p = prevAngles();
         return c.horizontal == p.horizontal && c.vertical == p.vertical;
     }
-    [[nodiscard]] Geometry::Angles curAngles() const { return {at_(0), at_(1)}; }
-    [[nodiscard]] Geometry::Angles prevAngles() const { return {at_(2), at_(3)}; }
+    [[nodiscard]] SO3::Angles curAngles() const { return {at_(0), at_(1)}; }
+    [[nodiscard]] SO3::Angles prevAngles() const { return {at_(2), at_(3)}; }
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
@@ -55,58 +55,58 @@ private:
 };
 
 // 方向模式：速度归零即到位。
-class PTZDirecResult final : public PTZResult
+class GMBDirecResult final : public GMBResult
 {
     [[nodiscard]] bool checkComplete() const override { return velocityZero(); }
 };
 
 // 角度模式：速度归零 且 cur 贴近目标姿态。
-class PTZAngleResult final : public PTZResult
+class GMBAngleResult final : public GMBResult
 {
 public:
-    explicit PTZAngleResult(const Geometry::Angles target) : target_(target) {}
+    explicit GMBAngleResult(const SO3::Angles target) : target_(target) {}
 
 private:
     [[nodiscard]] bool checkComplete() const override
     {
         if (!velocityZero())
             return false;
-        const Geometry::Angles c = curAngles();
+        const SO3::Angles c = curAngles();
         return std::abs(c.horizontal - target_.horizontal) < kAngleTol
             && std::abs(c.vertical - target_.vertical) < kAngleTol;
     }
 
-    Geometry::Angles target_;
+    SO3::Angles target_;
     static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
 };
 
-Q_DECLARE_METATYPE(PTZResult *)
+Q_DECLARE_METATYPE(GMBResult *)
 
 // ============================================================
-// PTZTask — 云台任务族基类（抽象）
+// GMBTask — 云台任务族基类（抽象）
 //
-// 与 DAQTask 不同，PTZ 任务天然有两种互不相交形态（按角度定位 /
+// 与 DAQTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
 // 按方向连续运动），各自的参数集和指令字节流完全不重叠。继续做成
 // tagged union 就是 if-switch 的反复重写；拆成派生类后 DeviceBase
-// 仍按 PTZTask 这一层模板化，运行时虚分派只在 PTZ 家族内部使用。
+// 仍按 GMBTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。
 //
 // 指令层（命令字 0x4b/0x4d/Direction 等）放派生类自带的 builder；
 // framing 层（makeFrame / Longitude2Code）在 PelcoD。
 // ============================================================
-class PTZTask : public TaskBase<PTZResult>
+class GMBTask : public TaskBase<GMBResult>
 {
 public:
-    using ResultType = PTZResult;
+    using ResultType = GMBResult;
 
     [[nodiscard]] int expectedDurationMs() const override { return 5000; }
 
-    // 家族内部多态：派生类返回各自语义下的 PTZResult。
-    // 返回类型固定为 unique_ptr<PTZResult>，可以做成虚函数（不像
+    // 家族内部多态：派生类返回各自语义下的 GMBResult。
+    // 返回类型固定为 unique_ptr<GMBResult>，可以做成虚函数（不像
     // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
-    [[nodiscard]] virtual std::unique_ptr<PTZResult> makeResult() const = 0;
+    [[nodiscard]] virtual std::unique_ptr<GMBResult> makeResult() const = 0;
 
     // ── 硬件级 Stop 指令（任务中止时由 DeviceBase::finishRun 调用）──
-    // PTZ 用 PelcoD Stop 帧让云台真正停转；DAQ 暂无硬件层 abort 协议返
+    // GMB 用 PelcoD Stop 帧让云台真正停转；DAQ 暂无硬件层 abort 协议返
     // 空列表（PcapHandle::send 接空 list 是 no-op）。
     [[nodiscard]] static QList<QByteArray> buildStopCommand()
     {
@@ -115,24 +115,24 @@ public:
 };
 
 // ── 按角度定位 ─────────────────────────────────────────
-class PTZAngleTask : public PTZTask
+class GMBAngleTask : public GMBTask
 {
 public:
     // 目标姿态（horizontal=水平角 / vertical=俯仰角；2 轴云台 roll 不用）。
-    explicit PTZAngleTask(const Geometry::Angles target) : target_(target) {}
+    explicit GMBAngleTask(const SO3::Angles target) : target_(target) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
         return {buildLongitude(target_.horizontal), buildLatitude(target_.vertical)};
     }
 
-    [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const override
+    [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
     {
-        return std::make_unique<PTZAngleResult>(target_);
+        return std::make_unique<GMBAngleResult>(target_);
     }
 
 private:
-    Geometry::Angles target_;
+    SO3::Angles target_;
 
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
@@ -147,14 +147,14 @@ private:
 };
 
 // ── 按方向连续运动 ─────────────────────────────────────
-// 方向用**带符号速度向量** velocity_（Geometry::Angles 复用为速率）标识：horizontal=方位速度、
+// 方向用**带符号速度向量** velocity_（SO3::Angles 复用为速率）标识：horizontal=方位速度、
 // vertical=俯仰速度、roll=翻滚速度，符号即作动方向、绝对值即速度大小——数学自洽。2 轴云台无翻滚
 // 作动，roll 分量忽略。全零 = 停止。buildCommand 由各分量符号合成 Pelco 方向位、绝对值给速度字节。
-class PTZDirecTask : public PTZTask
+class GMBDirecTask : public GMBTask
 {
 public:
-    PTZDirecTask() = default; // 默认零速 = 停止
-    explicit PTZDirecTask(const Geometry::Angles velocity) : velocity_(velocity) {}
+    GMBDirecTask() = default; // 默认零速 = 停止
+    explicit GMBDirecTask(const SO3::Angles velocity) : velocity_(velocity) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -168,13 +168,13 @@ public:
         return {buildRun(dir, static_cast<quint8>(std::abs(vh)), static_cast<quint8>(std::abs(vv)))};
     }
 
-    [[nodiscard]] std::unique_ptr<PTZResult> makeResult() const override
+    [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
     {
-        return std::make_unique<PTZDirecResult>();
+        return std::make_unique<GMBDirecResult>();
     }
 
 private:
-    Geometry::Angles velocity_{0.0, 0.0, 0.0};
+    SO3::Angles velocity_{0.0, 0.0, 0.0};
 
     [[nodiscard]] static QByteArray buildRun(const quint8 dir, const quint8 h, const quint8 v)
     {

@@ -4,7 +4,7 @@
 #include <memory>
 #include <QVector>
 
-#include "Algorithm/Geometry.h"
+#include "Algorithm/SO3.h"
 
 // ============================================================
 // WindProfile — 多波束径向风反演风廓线
@@ -19,7 +19,7 @@ namespace WindProfile
 {
     struct Input
     {
-        Geometry::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
+        SO3::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
         std::shared_ptr<const QVector<double>> ws; ///< 该波束径向风速（每门一个）
     };
 
@@ -36,7 +36,7 @@ namespace WindProfile
     [[nodiscard]] inline std::unique_ptr<const Result>
     Calc(const QVector<Input> beams, const double gateSpacingMeters)
     {
-        constexpr double kPi = Geometry::kPi;
+        constexpr double kPi = SO3::kPi;
         const int N = beams.size();
         if (N < 4) return nullptr;
 

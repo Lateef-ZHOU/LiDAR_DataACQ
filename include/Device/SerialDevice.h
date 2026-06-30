@@ -1,18 +1,18 @@
 #pragma once
 #include <QByteArray>
 #include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
-#include "Task/PTZTask.h"        // PTZTask / PTZResult
-#include "Handle/SerialHandle.h" // SerialHandle（含 SerialSession / PTZParams）
+#include "Task/GMBTask.h"        // GMBTask / GMBResult
+#include "Handle/SerialHandle.h" // SerialHandle（含 SerialSession / GMBParams）
 #include "Protocol/PelcoD.h"
 
 // ============================================================
 // SerialDevice — 串口 / 云台（锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
-// 句柄那套（PTZParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
+// 句柄那套（GMBParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
-class SerialDevice : public Device<SerialHandle, PTZTask>
+class SerialDevice : public Device<SerialHandle, GMBTask>
 {
     Q_OBJECT
 
@@ -21,10 +21,10 @@ public:
 
     // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
     // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。这套知识属于
-    // 物理云台，故由 PTZ 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
+    // 物理云台，故由 GMB 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
     static const GimbalModel kModel;
 
-    // ── PTZ 非 Plan 类指令（preset / 查询）────────────────
+    // ── GMB 非 Plan 类指令（preset / 查询）────────────────
     // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
     [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
     {
@@ -49,9 +49,10 @@ private:
         if (raw.size() < static_cast<qsizetype>(2 * sizeof(double)))
             return;
         const auto *p = reinterpret_cast<const double *>(raw.constData());
-        statusBar_.setPTZReceiveStatus({p[0], p[1]}); // Geometry::Angles{horizontal=水平角, vertical=俯仰角}
+        statusBar_.setGMBReceiveStatus({p[0], p[1]}); // SO3::Angles{horizontal=水平角, vertical=俯仰角}
     }
 };
 
-// 我们这台云台的装配模型（内旋 ZXY、方位/翻滚取负、ENU）。换云台 = 改此一行。
-inline const GimbalModel SerialDevice::kModel = GimbalModel::Standard();
+// 我们这台云台的装配模型：双轴 pan 绕 -ẑ（方位真北顺时针为正）、tilt 绕 x̂（抬头为正），ENU。
+// 即 R = Rz(-az)·Rx(el)。换云台 = 改此一行的轴列表。
+inline const GimbalModel SerialDevice::kModel = GimbalModel::fromAxes({{0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}});

@@ -16,7 +16,7 @@
 //   · 标准方向码
 //
 // 具体命令字节（如 0x4b/0x51/0x53 等）属于"设备指令层"，
-// 由 PTZTask / SerialDevice 各自持有。
+// 由 GMBTask / SerialDevice 各自持有。
 //
 // ── 接收侧两层 API ─────────────────────────────────────
 //   tryExtractFrame(QIODevice*)  ← 层 1：成帧 + 完整性校验

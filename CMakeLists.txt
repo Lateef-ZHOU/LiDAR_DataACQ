@@ -96,7 +96,7 @@ set(INCLUDE_FILES
 
         # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
-        ${CMAKE_SOURCE_DIR}/include/Task/PTZTask.h
+        ${CMAKE_SOURCE_DIR}/include/Task/GMBTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
 
@@ -114,7 +114,7 @@ set(INCLUDE_FILES
 
         # Dock 面板（DockWidget 下统一收纳；各自自包含：build tab + PMF 接线；含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/DAQDock.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/PTZDock.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/GMBDock.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/RUNDock.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/PLTDock.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
@@ -131,7 +131,7 @@ set(INCLUDE_FILES
 
         # Algorithm（按服务拆分的静态算法集，原 LidarToolkit）
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/SO3.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalibration.h
@@ -148,7 +148,7 @@ set(INCLUDE_FILES
 set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
 
-        # Dock 面板：纯头实现（DAQ/PTZ/RUN/PLTDock.h，无 .cpp）
+        # Dock 面板：纯头实现（DAQ/GMB/RUN/PLTDock.h，无 .cpp）
         # 图表 widget（DockWidget/ChartWidget 子目录，纯头实现，无 .cpp）
 
         # RUN（RUNManager 现为 header-only，无 .cpp）
@@ -209,7 +209,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Handle
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Device
-        ${CMAKE_SOURCE_DIR}/include/PTZ
+        ${CMAKE_SOURCE_DIR}/include/GMB
         ${CMAKE_SOURCE_DIR}/include/RUNManager
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor
 )

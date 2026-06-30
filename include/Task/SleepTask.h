@@ -8,7 +8,7 @@
 // ============================================================
 // SleepResult / SleepTask — 伪设备"睡眠"的结果 / 任务（标准 Task 类）
 //
-// 跟 PTZ/DAQ 完全同构地住在 Task 层。命令字节由 Protocol/SleepWire 编解
+// 跟 GMB/DAQ 完全同构地住在 Task 层。命令字节由 Protocol/SleepWire 编解
 // （与 SleepHandle 共用），故 buildCommand 编进等待毫秒数，SleepHandle::doSend
 // 解出来起 QTimer。SleepResult 收到 timer 喂的 1 字节即完成。
 // ============================================================

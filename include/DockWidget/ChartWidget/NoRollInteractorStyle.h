@@ -3,7 +3,7 @@
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkRenderer.h>
 
-#include "Algorithm/Matrix.h" // LinAlg::Vec3（只需向量代数；本类不碰朝向/云台，故不依赖 Geometry）
+#include "Algorithm/Matrix.h" // LinAlg::Vec3（只需向量代数；本类不碰朝向/云台，故不依赖 SO3）
 
 class NoRollInteractorStyle : public vtkInteractorStyleTrackballCamera {
 public:

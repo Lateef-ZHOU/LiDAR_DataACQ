@@ -6,20 +6,20 @@
 #include "Algorithm/Matrix.h" // LinAlg::Vec3 / Mat3 + 线性代数底座
 
 // ============================================================
-// Geometry — 朝向对象（继承 LinAlg::Mat3）+ 通用几何工具门面
+// SO3 — 朝向对象（继承 LinAlg::Mat3，本体即 SO(3) 群元素 = 旋转矩阵）+ 通用几何工具门面
 //
-// 线代是通用设施（LinAlg），几何是其应用，独立成类、脱离 LinAlg。Geometry 本体 IS-A 旋转矩阵
+// 线代是通用设施（LinAlg），旋转是其应用，独立成类、脱离 LinAlg。SO3 本体 IS-A 旋转矩阵
 // （朝向矩阵即内部状态），把"复合 / 求逆"做成方法；Angles 嵌套；Wrap360 / SO(3) 流形工具
 // （expmap / nearestRotation / logRotation）作静态方法。**"角↔朝向"的换算不在这里——它依赖云台装配，
 // 交给 GimbalModel**（见下，本类只管"朝向本身"，与具体装配无关）。ENU：水平角真北顺时针、垂直角抬头为正。
 // ============================================================
-class Geometry : public LinAlg::Mat3
+class SO3 : public LinAlg::Mat3
 {
 public:
     static constexpr double kPi = 3.14159265358979323846;
 
     // 三个角度数（°），**本身不构成确定朝向**——故意不叫 EulerAngles，按上下文身兼三职：朝向 Euler
-    //（需 GimbalModel 才定向）/ 角速度（PTZDirecTask 复用）/ 2-DOF 方向（只用 horizontal/vertical）。
+    //（需 GimbalModel 才定向）/ 角速度（GMBDirecTask 复用）/ 2-DOF 方向（只用 horizontal/vertical）。
     struct Angles
     {
         double horizontal;
@@ -27,17 +27,17 @@ public:
         double roll = 0.0;
     };
 
-    Geometry() : LinAlg::Mat3(LinAlg::Mat3::Identity()) {} // 单位朝向
+    SO3() : LinAlg::Mat3(LinAlg::Mat3::Identity()) {} // 单位朝向
 
-    // 构造只走「保证正交」的路:轴角指数映射 / 把近似阵投影回最近旋转 / 拷贝既有 Geometry。**不开放裸
+    // 构造只走「保证正交」的路:轴角指数映射 / 把近似阵投影回最近旋转 / 拷贝既有 SO3。**不开放裸
     // Mat3 构造**——随手给个 Mat3 未必正交,而 inverse()=转置、各种复合都依赖"本体恒正交"这条不变量
-    // (否则转置≠逆、复合脱离 SO(3))。裸 Mat3→Geometry 仅作私有,供已知正交的内部复合包装(见末尾)。
-    [[nodiscard]] static Geometry exp(const LinAlg::Vec3 &rotvec) { return Geometry(expmap(rotvec)); }       // 轴角(旋量/四元数同源)→旋转
-    [[nodiscard]] static Geometry fromApprox(const LinAlg::Mat3 &m) { return Geometry(nearestRotation(m)); } // 近似/带噪阵→最近旋转(Higham)
+    // (否则转置≠逆、复合脱离 SO(3))。裸 Mat3→SO3 仅作私有,供已知正交的内部复合包装(见末尾)。
+    [[nodiscard]] static SO3 exp(const LinAlg::Vec3 &rotvec) { return SO3(expmap(rotvec)); }       // 轴角(旋量/四元数同源)→旋转
+    [[nodiscard]] static SO3 fromApprox(const LinAlg::Mat3 &m) { return SO3(nearestRotation(m)); } // 近似/带噪阵→最近旋转(Higham)
 
-    [[nodiscard]] Geometry inverse() const { return Geometry(transpose()); } // 本体恒正交 → 转置即逆
+    [[nodiscard]] SO3 inverse() const { return SO3(transpose()); } // 本体恒正交 → 转置即逆
     // 复合保型（左乘）：旋转不可交换，顺序固定。转方向沿用基类 Mat3::operator*(Vec3)。
-    [[nodiscard]] Geometry operator*(const Geometry &o) const { return Geometry(LinAlg::Mat3::operator*(o)); }
+    [[nodiscard]] SO3 operator*(const SO3 &o) const { return SO3(LinAlg::Mat3::operator*(o)); }
     [[nodiscard]] LinAlg::Vec3 operator*(const LinAlg::Vec3 &v) const { return LinAlg::Mat3::operator*(v); }
 
     // 角度回绕到 [0, 360)（通用工具，UI 联动 / 各换算共用）。
@@ -100,74 +100,72 @@ public:
 
 private:
     // 裸包装:仅供已知正交的内部路径(exp/fromApprox/operator*/inverse)用，不对外——外部进不来非正交阵。
-    explicit Geometry(const LinAlg::Mat3 &m) : LinAlg::Mat3(m) {}
+    explicit SO3(const LinAlg::Mat3 &m) : LinAlg::Mat3(m) {}
 };
 
 // ============================================================
 // GimbalModel — 云台装配模型（关节轴列表）及"角 ↔ 朝向"换算
 //
-// 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节轴的（带符号）单位向量按复合顺序排成一串
-// (**`Vec3` 列表,轴数即列表长度,不写死**;我们这台恰好双轴 pan+tilt,但结构不假设)。指数积(PoE)/旋量：
+// 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节轴的（带符号）单位向量按复合顺序排成一串。
+// 关节轴列表**就是模型的核心数据**，故 GimbalModel **IS-A** `std::vector<Vec3>`（继承而非持有，轴数即
+// size()，不写死；我们这台恰好双轴 pan+tilt，但结构不假设）。指数积(PoE)/旋量：
 //     R(θ₁,…,θ_N) = ∏ exp(θ_i[û_i]×)   （内旋=动轴=正序连乘）
 // 符号塌缩进轴向、轴序进列序。`Angles` 三槽 (horizontal/vertical/roll) 依次喂前 N 根轴(故 N≤3)。
 //
 // 正向 toOrientation 用 PoE(逐轴连乘,任意 N);反向 toAngles 把轴补成正交 U∈SO(3)(缺的列叉积补),
 // `E=UᵀRU` 还原标准内旋 XYZ 再提取——超出轴数的角分量自然≈0(双轴时 roll≈0)。要求各轴正交(常见云台皆是)。
+// **无 Standard()**：我们这台双轴一点都不"标准"，装配由 SerialDevice::kModel 用 fromAxes 显式给出。
 // ============================================================
-class GimbalModel
+class GimbalModel : public std::vector<LinAlg::Vec3>
 {
 public:
-    // 我们这台 Standard：双轴。pan 绕 -ẑ（方位真北顺时针为正）、tilt 绕 x̂（抬头为正）、ENU。即 R=Rz(-az)·Rx(el)。
-    [[nodiscard]] static GimbalModel Standard() { return GimbalModel({{0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}}); }
-    // 通用：给一串（带符号单位）关节轴，按复合顺序。轴数 = 列表长度（≤3，因 Angles 三槽）。
+    // 通用且唯一的工厂：给一串（带符号单位）关节轴，按复合顺序。轴数 = 列表长度（≤3，因 Angles 三槽）。
     [[nodiscard]] static GimbalModel fromAxes(std::vector<LinAlg::Vec3> axes) { return GimbalModel(std::move(axes)); }
 
     // 角 → 朝向（PoE 正向）：R = ∏ exp(θ_i·û_i)，θ_i 取 Angles 三槽前 N 个。
-    [[nodiscard]] Geometry toOrientation(const Geometry::Angles a) const
+    [[nodiscard]] SO3 toOrientation(const SO3::Angles a) const
     {
         const double angs[3] = {a.horizontal, a.vertical, a.roll};
-        constexpr double D2R = Geometry::kPi / 180.0;
-        Geometry R; // 单位
-        for (std::size_t i = 0; i < axes_.size() && i < 3; ++i)
-            R = R * Geometry::exp(angs[i] * D2R * axes_[i]); // 逐轴轴角指数(各保证正交)再复合
+        constexpr double D2R = SO3::kPi / 180.0;
+        SO3 R; // 单位
+        for (std::size_t i = 0; i < size() && i < 3; ++i)
+            R = R * SO3::exp(angs[i] * D2R * (*this)[i]); // 逐轴轴角指数(各保证正交)再复合
         return R;
     }
     // 朝向 → 角（反向）：补成正交 U∈SO(3)，E=UᵀRU 还原标准内旋 XYZ 再提取；超出轴数的分量自然≈0。
-    [[nodiscard]] Geometry::Angles toAngles(const Geometry &R) const
+    [[nodiscard]] SO3::Angles toAngles(const SO3 &R) const
     {
         const LinAlg::Mat3 U = orthoBasis();
         const LinAlg::Mat3 E = U.transpose() * R * U;
-        constexpr double R2D = 180.0 / Geometry::kPi;
+        constexpr double R2D = 180.0 / SO3::kPi;
         const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
-        return {Geometry::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁ horizontal
-                std::asin(e02) * R2D,                                   // θ₂ vertical
-                std::atan2(-E(0, 1), E(0, 0)) * R2D};                   // θ₃ roll(轴数<3 时≈0)
+        return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁ horizontal
+                std::asin(e02) * R2D,                              // θ₂ vertical
+                std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃ roll(轴数<3 时≈0)
     }
 
     // 给「零位姿态 pose」+ 一个朝向角，在 pose 关联两系间换算：
     //   gimbalToWorld：R_world = R(pose)·R(gimbal)；worldToGimbal：R_gimbal = R(pose)⁻¹·R(world)。互逆。
-    [[nodiscard]] Geometry::Angles gimbalToWorld(const Geometry::Angles pose, const Geometry::Angles gimbal) const
+    [[nodiscard]] SO3::Angles gimbalToWorld(const SO3::Angles pose, const SO3::Angles gimbal) const
     {
         return toAngles(toOrientation(pose) * toOrientation(gimbal));
     }
-    [[nodiscard]] Geometry::Angles worldToGimbal(const Geometry::Angles pose, const Geometry::Angles world) const
+    [[nodiscard]] SO3::Angles worldToGimbal(const SO3::Angles pose, const SO3::Angles world) const
     {
         return toAngles(toOrientation(pose).inverse() * toOrientation(world));
     }
 
 private:
-    explicit GimbalModel(std::vector<LinAlg::Vec3> axes) : axes_(std::move(axes)) {}
+    explicit GimbalModel(std::vector<LinAlg::Vec3> axes) : std::vector<LinAlg::Vec3>(std::move(axes)) {}
 
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
     [[nodiscard]] LinAlg::Mat3 orthoBasis() const
     {
-        const LinAlg::Vec3 a0 = axes_[0];
-        const LinAlg::Vec3 a1 = axes_[1];
-        const LinAlg::Vec3 a2 = axes_.size() > 2 ? axes_[2] : LinAlg::Vec3::cross(a0, a1);
+        const LinAlg::Vec3 a0 = (*this)[0];
+        const LinAlg::Vec3 a1 = (*this)[1];
+        const LinAlg::Vec3 a2 = size() > 2 ? (*this)[2] : LinAlg::Vec3::cross(a0, a1);
         return {a0.x(), a1.x(), a2.x(),
                 a0.y(), a1.y(), a2.y(),
                 a0.z(), a1.z(), a2.z()};
     }
-
-    std::vector<LinAlg::Vec3> axes_; ///< 关节轴(带符号单位向量,复合顺序);轴数=size(),≤3
 };

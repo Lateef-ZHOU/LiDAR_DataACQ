@@ -4,9 +4,9 @@
 #include <QPointer>
 #include <QStatusBar>
 #include <QString>
-#include "Algorithm/Geometry.h" // Angles（云台实时角度显示入参）
+#include "Algorithm/SO3.h" // Angles（云台实时角度显示入参）
 
-Q_DECLARE_METATYPE(Geometry::Angles) // 跨线程 setPTZReceiveStatus 信号需登记
+Q_DECLARE_METATYPE(SO3::Angles) // 跨线程 setGMBReceiveStatus 信号需登记
 
 // ============================================================
 // AppStatusBar — 状态栏控件聚合（继承 QObject，信号即公共 API）
@@ -37,19 +37,19 @@ class AppStatusBar : public QObject {
         messageBar_->setSizeGripEnabled(false);
         messageBar_->setMinimumWidth(300);
 
-        qRegisterMetaType<Geometry::Angles>(); // setPTZReceiveStatus 跨线程队列连接传 Angles 需此登记
+        qRegisterMetaType<SO3::Angles>(); // setGMBReceiveStatus 跨线程队列连接传 Angles 需此登记
 
         connect(this, &AppStatusBar::setDAQNetworkStatus, this, &AppStatusBar::setDAQNetworkStatusSlots,
                 Qt::QueuedConnection);
         connect(this, &AppStatusBar::resetDAQNetworkStatus, this, &AppStatusBar::resetDAQNetworkStatusSlots);
-        connect(this, &AppStatusBar::setPTZSerialStatus, this, &AppStatusBar::setPTZSerialStatusSlots);
-        connect(this, &AppStatusBar::resetPTZSerialStatus, this, &AppStatusBar::resetPTZSerialStatusSlots);
+        connect(this, &AppStatusBar::setGMBSerialStatus, this, &AppStatusBar::setGMBSerialStatusSlots);
+        connect(this, &AppStatusBar::resetGMBSerialStatus, this, &AppStatusBar::resetGMBSerialStatusSlots);
         connect(this, &AppStatusBar::setDAQReceiveStatus, this, &AppStatusBar::setDAQReceiveStatusSlots);
-        connect(this, &AppStatusBar::setPTZReceiveStatus, this, &AppStatusBar::setPTZReceiveStatusSlots);
+        connect(this, &AppStatusBar::setGMBReceiveStatus, this, &AppStatusBar::setGMBReceiveStatusSlots);
         connect(this, &AppStatusBar::showMessage, this, &AppStatusBar::showMessageSlots);
 
         resetDAQNetworkStatus();
-        resetPTZSerialStatus();
+        resetGMBSerialStatus();
     }
 
     AppStatusBar(const AppStatusBar &) = delete;
@@ -72,13 +72,13 @@ signals:
 
     void resetDAQNetworkStatus() const;
 
-    void setPTZSerialStatus(const QString &portName) const;
+    void setGMBSerialStatus(const QString &portName) const;
 
-    void resetPTZSerialStatus() const;
+    void resetGMBSerialStatus() const;
 
     void setDAQReceiveStatus(const int &fftID, const bool &received) const;
 
-    void setPTZReceiveStatus(Geometry::Angles angles) const;
+    void setGMBReceiveStatus(SO3::Angles angles) const;
 
     void showMessage(const QString &message) const;
 
@@ -95,12 +95,12 @@ private slots:
         daqNetworkLabel_->setText("网络配置：未配置");
     }
 
-    void setPTZSerialStatusSlots(const QString &portName) const {
+    void setGMBSerialStatusSlots(const QString &portName) const {
         if (!ptzSerialLabel_) { return; }
         ptzSerialLabel_->setText(QString("串口配置：%1").arg(portName));
     }
 
-    void resetPTZSerialStatusSlots() const {
+    void resetGMBSerialStatusSlots() const {
         if (!ptzSerialLabel_) { return; }
         ptzSerialLabel_->setText("串口配置：未配置");
     }
@@ -110,7 +110,7 @@ private slots:
         daqReceiveBar_->showMessage(QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
     }
 
-    void setPTZReceiveStatusSlots(const Geometry::Angles angles) const {
+    void setGMBReceiveStatusSlots(const SO3::Angles angles) const {
         if (!ptzReceiveBar_) { return; }
         ptzReceiveBar_->showMessage(
             QString("水平角：%1° 俯仰角：%2°").arg(angles.horizontal, 0, 'f', 2).arg(angles.vertical, 0, 'f', 2), 2000);

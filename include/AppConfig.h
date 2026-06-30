@@ -14,9 +14,9 @@
 // 分组命名空间：
 //   AppConfig::DAQNetwork           DAQ 网络
 //   AppConfig::DAQAcqer             DAQ 采集参数
-//   AppConfig::PTZMotor             PTZ 电机参数
-//   AppConfig::PTZSerial            PTZ 串口
-//   AppConfig::PTZTest              PTZ 云台测试
+//   AppConfig::GMBMotor             GMB 电机参数
+//   AppConfig::GMBSerial            GMB 串口
+//   AppConfig::GMBTest              GMB 云台测试
 //   AppConfig::RUNFixedAxis         RUN 定轴采集
 //   AppConfig::RUNFourAxis          RUN 四轴采集（等距/自定合并）
 //   AppConfig::PLT3DHOM             PLT 3D HOM 功率谱显示范围
@@ -60,30 +60,30 @@ namespace AppConfig {
         static constexpr int durationMax = 3600; // 范围待确认
     } // namespace DAQAcqer
 
-    // ── PTZ 电机参数 ─────────────────────────────────────────────
-    namespace PTZMotor {
+    // ── GMB 电机参数 ─────────────────────────────────────────────
+    namespace GMBMotor {
         static constexpr int preset = 1; // 预置位编号
         static constexpr int presetMin = 1;
         static constexpr int presetMax = 255; // 范围待确认
 
-        static constexpr double hAngleMin = 0.0; // 水平角范围（°），PTZ 电机特性
+        static constexpr double hAngleMin = 0.0; // 水平角范围（°），GMB 电机特性
         static constexpr double hAngleMax = 360.0;
-        static constexpr double vAngleMin = 0.0; // 俯仰角范围（°），PTZ 电机特性
+        static constexpr double vAngleMin = 0.0; // 俯仰角范围（°），GMB 电机特性
         static constexpr double vAngleMax = 90.0;
 
         static constexpr double robustAngle = 0.1; // 最大容许角度偏差（×0.1°）
-    } // namespace PTZMotor
+    } // namespace GMBMotor
 
-    // ── PTZ 串口 ────────────────────────────────────────────────
-    namespace PTZSerial {
+    // ── GMB 串口 ────────────────────────────────────────────────
+    namespace GMBSerial {
         static constexpr QSerialPort::BaudRate baudRate = QSerialPort::Baud9600;
         static constexpr QSerialPort::DataBits dataBits = QSerialPort::Data8;
         static constexpr QSerialPort::StopBits stopBits = QSerialPort::OneStop;
         static constexpr QSerialPort::Parity parity = QSerialPort::NoParity;
-    } // namespace PTZSerial
+    } // namespace GMBSerial
 
-    // ── PTZ 云台测试 ─────────────────────────────────────────────
-    namespace PTZTest {
+    // ── GMB 云台测试 ─────────────────────────────────────────────
+    namespace GMBTest {
         static constexpr int hSpeed = 63; // 水平速度，范围待确认
         static constexpr int hSpeedMin = 1;
         static constexpr int hSpeedMax = 63;
@@ -96,15 +96,15 @@ namespace AppConfig {
 
         static constexpr double hAngle = 0.0; // 云台系水平角默认值（°）
         static constexpr double vAngle = 0.0; // 云台系俯仰角默认值（°）
-        // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
-    } // namespace PTZTest
+        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
+    } // namespace GMBTest
 
     // ── RUN 定轴采集 ─────────────────────────────────────────────
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         static constexpr int settleSec = 2; // 云台到位后沉降等待（秒），可取消
-        // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
+        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFixedAxis
 
@@ -116,7 +116,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围共享 PTZMotor::hAngleMin/Max, vAngleMin/Max
+        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFourAxis
 

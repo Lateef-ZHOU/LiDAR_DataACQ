@@ -12,7 +12,7 @@
 // DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联取消汇合点
 //
 // 没有任何按设备区分的状态——单一类型即可。每次 run 由协程内的 Locker 现场 new 一把
-// （非持久复用），名下多台设备的弱引用都指向同一把（单轴 = PTZ + DAQ + sleep 共享）。
+// （非持久复用），名下多台设备的弱引用都指向同一把（单轴 = GMB + DAQ + sleep 共享）。
 // 锁的唯一强引用在 Locker，设备 / promise 皆 weak 观测——与 Device 之于 Task 对称：
 // 协程出口 ~Locker 释放，锁随之死，所有 weak 过期。
 //
@@ -298,7 +298,7 @@ private:
     //   只对它 deliver——"清在前"成结构事实（clearTask 已返回）、"fire 不碰成员"成
     //   结构事实（够不到 this）。纪律 → 机制。
     //
-    //   · result == nullptr 推一条 PlanT::buildStopCommand()（PTZ 是 PelcoD Stop 帧，
+    //   · result == nullptr 推一条 PlanT::buildStopCommand()（GMB 是 PelcoD Stop 帧，
     //     DAQ 暂为空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
     //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
     //     （连带其 shared<Task>），靠本局部不悬空。
@@ -402,7 +402,7 @@ private:
     //          void* 回译）。load 出函数指针即值语义，调用期不惧主线程改写；nullptr=idle，丢包。
     void onDataStatic(const QByteArray &data)
     {
-        // 始终调虚钩子（如 PTZ 状态栏实时更新），独立于 Plan 状态
+        // 始终调虚钩子（如 GMB 状态栏实时更新），独立于 Plan 状态
         onDataReceived(data);
         if (const auto fn = feed_.load(std::memory_order_acquire))
             fn(this, data);

@@ -8,7 +8,7 @@
 // ============================================================
 // SerialHandle 文件 — 串口 / 云台 的句柄栈（Param + Session + Handle）
 //
-//   PTZParams（参数） + SerialSession（QSerialPort 事件驱动会话）
+//   GMBParams（参数） + SerialSession（QSerialPort 事件驱动会话）
 //     → SerialHandle（QThread 句柄）
 //
 // Session 在这一层还不与 PcapSession / SleepSession 对齐——经 SerialHandle
@@ -16,9 +16,9 @@
 // ============================================================
 
 // ============================================================
-// PTZParams — 云台串口参数
+// GMBParams — 云台串口参数
 // ============================================================
-struct PTZParams
+struct GMBParams
 {
     QString portName;
     QSerialPort::BaudRate baudRate = QSerialPort::Baud9600;
@@ -26,13 +26,13 @@ struct PTZParams
     QSerialPort::StopBits stopBits = QSerialPort::OneStop;
     QSerialPort::Parity parity = QSerialPort::NoParity;
 
-    bool operator==(const PTZParams &o) const
+    bool operator==(const GMBParams &o) const
     {
         return portName == o.portName && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
                parity == o.parity;
     }
 
-    bool operator!=(const PTZParams &o) const { return !operator==(o); }
+    bool operator!=(const GMBParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
@@ -46,7 +46,7 @@ class SerialSession : public QSerialPort
     Q_DISABLE_COPY(SerialSession)
 
 public:
-    static std::unique_ptr<SerialSession> createSession(const PTZParams &params)
+    static std::unique_ptr<SerialSession> createSession(const GMBParams &params)
     {
         auto s = std::unique_ptr<SerialSession>(new SerialSession(params));
         if (!s->open(QIODevice::ReadWrite))
@@ -54,7 +54,7 @@ public:
         return s;
     }
 
-    [[nodiscard]] PTZParams params() const
+    [[nodiscard]] GMBParams params() const
     {
         return {portName(), static_cast<BaudRate>(baudRate()), dataBits(), stopBits(), parity()};
     }
@@ -69,7 +69,7 @@ public:
     }
 
 private:
-    explicit SerialSession(const PTZParams &params) : QSerialPort(params.portName)
+    explicit SerialSession(const GMBParams &params) : QSerialPort(params.portName)
     {
         setBaudRate(params.baudRate);
         setDataBits(params.dataBits);
@@ -125,7 +125,7 @@ inline void SerialSession::onFrame(const PelcoD::ExtractedFrame &f)
 // ============================================================
 // SerialHandle — QSerialPort 异步封装
 // ============================================================
-class SerialHandle : public HandleBase<SerialSession, PTZParams>
+class SerialHandle : public HandleBase<SerialSession, GMBParams>
 {
     Q_OBJECT
 
@@ -144,12 +144,12 @@ signals:
     void connectionChanged(bool connected) override;
 
 private:
-    std::unique_ptr<SerialSession> doConnect(const PTZParams &params) override
+    std::unique_ptr<SerialSession> doConnect(const GMBParams &params) override
     {
         return SerialSession::createSession(params);
     }
 
-    PTZParams params(const std::unique_ptr<SerialSession> &session) const override { return session->params(); }
+    GMBParams params(const std::unique_ptr<SerialSession> &session) const override { return session->params(); }
 
     bool doLoop(const std::unique_ptr<SerialSession> &s) override
     {
@@ -158,11 +158,11 @@ private:
             statusBar_.showMessage("数据回调未设置，无法接收数据");
             return false;
         }
-        statusBar_.setPTZSerialStatus(params(s).portName);
+        statusBar_.setGMBSerialStatus(params(s).portName);
         const auto conn = s->onDataReceived(onDataCallback_);
         const int ret = exec();
         disconnect(conn);
-        statusBar_.resetPTZSerialStatus();
+        statusBar_.resetGMBSerialStatus();
         return ret == 0;
     }
 

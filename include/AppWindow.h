@@ -5,7 +5,7 @@
 #include <QWidget>
 #include "DAQDock.h"
 #include "PLTDock.h"
-#include "PTZDock.h"
+#include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
 #include "Widgets/AppStatusBar.h"
@@ -14,7 +14,7 @@
 // AppWindow — 主窗口（纯头实现：只负责中央图表区 + 把四个 Dock 摆好 + 状态栏）
 //
 // 原来平铺在 AppParamUIStore 里的参数/控件，已"集合式"地并入各 Dock 子类
-// （DAQDock / PTZDock / RUNDock / PLTDock，统一收在 DockWidget/）。每个 Dock 自包含：
+// （DAQDock / GMBDock / RUNDock / PLTDock，统一收在 DockWidget/）。每个 Dock 自包含：
 // 自己 build tab、自己用 PMF 把按钮接到自己的具名槽（receiver=Dock → 天然不悬空）。
 // AppWindow 不再写任何 build*Tab / connect*，只摆位置，故整体精简到一个 ctor，header-only。
 //
@@ -48,7 +48,7 @@ public:
             setCentralWidget(chartTab);
         }
 
-        // ── 左侧：DAQ（上）/ PTZ（下）──────────────────────────────
+        // ── 左侧：DAQ（上）/ GMB（下）──────────────────────────────
         addDockWidget(Qt::LeftDockWidgetArea, &daqDock_);
         addDockWidget(Qt::LeftDockWidgetArea, &ptzDock_);
         splitDockWidget(&daqDock_, &ptzDock_, Qt::Vertical);
@@ -92,6 +92,6 @@ private:
                            *pltDock_.homBarb.chart, *pltDock_.cdlBarb.chart,
                            this};
     DAQDock daqDock_{statusBar_, runManager_};
-    PTZDock ptzDock_{statusBar_, runManager_};
+    GMBDock ptzDock_{statusBar_, runManager_};
     RUNDock runDock_{statusBar_, runManager_};
 };

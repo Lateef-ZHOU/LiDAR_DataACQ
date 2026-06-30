@@ -7,12 +7,12 @@
 // ============================================================
 // Task / Result —— 设备 I/O 任务 + 数据回传容器（基类契约）
 //
-// 命名说明：本文件曾名 RunPlan.h，类名 PTZRunPlan / DAQRunPlan。
+// 命名说明：本文件曾名 RunPlan.h，类名 GMBRunPlan / DAQRunPlan。
 // 实际语义是"给单台设备的一次 I/O 任务"，不是多步运行计划，
 // 故改名 Task。多步编排在 RUNManager。
 //
-// 每个具体 Task（PTZ / DAQ / Sleep）连同它的 Result 各自一文件：
-//   Task/PTZTask.h · Task/DAQTask.h · Task/SleepTask.h
+// 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件：
+//   Task/GMBTask.h · Task/DAQTask.h · Task/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）
@@ -123,12 +123,12 @@ class Device;
 // ============================================================
 // TaskBase<ResultT> — Task 公共契约 + operation-state（交付载荷 + 续体）
 //
-// 架构上 PTZTask / DAQTask 永远经 Device<Handle, Task> 模板持有，不存在
+// 架构上 GMBTask / DAQTask 永远经 Device<Handle, Task> 模板持有，不存在
 // unique_ptr<TaskBase> 这种 runtime 多态用法。本基类两个职责：
 //
 //   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类
 //      照着实现就行。makeResult 因 ResultType 各异无法虚化，由
-//      PlanT 家族基类（PTZTask / DAQTask）声明虚函数。
+//      PlanT 家族基类（GMBTask / DAQTask）声明虚函数。
 //
 //   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
 //      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；

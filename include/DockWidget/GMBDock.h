@@ -14,11 +14,11 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Algorithm/Geometry.h"    // Angles（方向模式带符号速度向量）
+#include "Algorithm/SO3.h"    // Angles（方向模式带符号速度向量）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.ptz().handle() 接线
 #include "Widgets/AppStatusBar.h"
 
-// 九宫格大字方向键工厂（仅 PTZ 云台测试用）
+// 九宫格大字方向键工厂（仅 GMB 云台测试用）
 inline QToolButton *makeGridBtn(const QString &text) {
     auto *btn = new QToolButton();
     btn->setContentsMargins(0, 0, 0, 0);
@@ -36,14 +36,14 @@ inline QToolButton *makeGridBtn(const QString &text) {
 }
 
 // ============================================================
-// PTZDock — 云台（PTZ）控制面板（QDockWidget 子类，纯头实现，自包含）
+// GMBDock — 云台（GMB）控制面板（QDockWidget 子类，纯头实现，自包含）
 //
-// 原 AppParamUIStore::PTZModule 的成员（串口 / 电机参数 / 云台测试 三 sub-struct）直接
+// 原 AppParamUIStore::GMBModule 的成员（串口 / 电机参数 / 云台测试 三 sub-struct）直接
 // 并入本 Dock。串口连/断、电机指令按钮用 **PMF 接到自己的具名槽**（receiver=this）。
 // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止。跨层走
-// runManager_.ptz().handle() / startPTZ*Test。小工程方法全部 inline 在头里。
+// runManager_.ptz().handle() / startGMB*Test。小工程方法全部 inline 在头里。
 // ============================================================
-class PTZDock : public QDockWidget {
+class GMBDock : public QDockWidget {
     Q_OBJECT
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
@@ -52,7 +52,7 @@ class PTZDock : public QDockWidget {
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    explicit PTZDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+    explicit GMBDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager)
     {
         auto *tab = new QTabWidget(this);
@@ -63,45 +63,45 @@ public:
         tab->addTab(buildTestTab(), "云台测试");
         setWidget(tab);
 
-        // PMF：receiver=this(QObject) → ~PTZDock 自动断连。
-        connect(serial.btnConnect, &QPushButton::clicked, this, &PTZDock::onSerialConnect);
-        connect(serial.btnDisconnect, &QPushButton::clicked, this, &PTZDock::onSerialDisconnect);
-        connect(motor.btnSetPreset, &QPushButton::clicked, this, &PTZDock::onSetPreset);
-        connect(motor.btnRecallPreset, &QPushButton::clicked, this, &PTZDock::onRecallPreset);
-        connect(motor.btnSelfCheckOn, &QPushButton::clicked, this, &PTZDock::onSelfCheckOn);
-        connect(motor.btnSelfCheckOff, &QPushButton::clicked, this, &PTZDock::onSelfCheckOff);
-        connect(motor.btnAngleRealtime, &QPushButton::clicked, this, &PTZDock::onAngleRealtime);
-        connect(motor.btnAngleQuery, &QPushButton::clicked, this, &PTZDock::onAngleQuery);
-        connect(motor.btnQueryH, &QPushButton::clicked, this, &PTZDock::onQueryH);
-        connect(motor.btnQueryV, &QPushButton::clicked, this, &PTZDock::onQueryV);
+        // PMF：receiver=this(QObject) → ~GMBDock 自动断连。
+        connect(serial.btnConnect, &QPushButton::clicked, this, &GMBDock::onSerialConnect);
+        connect(serial.btnDisconnect, &QPushButton::clicked, this, &GMBDock::onSerialDisconnect);
+        connect(motor.btnSetPreset, &QPushButton::clicked, this, &GMBDock::onSetPreset);
+        connect(motor.btnRecallPreset, &QPushButton::clicked, this, &GMBDock::onRecallPreset);
+        connect(motor.btnSelfCheckOn, &QPushButton::clicked, this, &GMBDock::onSelfCheckOn);
+        connect(motor.btnSelfCheckOff, &QPushButton::clicked, this, &GMBDock::onSelfCheckOff);
+        connect(motor.btnAngleRealtime, &QPushButton::clicked, this, &GMBDock::onAngleRealtime);
+        connect(motor.btnAngleQuery, &QPushButton::clicked, this, &GMBDock::onAngleQuery);
+        connect(motor.btnQueryH, &QPushButton::clicked, this, &GMBDock::onQueryH);
+        connect(motor.btnQueryV, &QPushButton::clicked, this, &GMBDock::onQueryV);
 
         // ── 云台测试：角度（btnTestStart）/ 方向（九宫格 8 向）/ 停止（btnTestStop + 中心■）──
-        connect(test.btnTestStart, &QPushButton::clicked, this, &PTZDock::onAngleTestStart);
-        connect(test.btnTestStop, &QPushButton::clicked, this, &PTZDock::onTestStop);
-        connect(test.btnStop, &QToolButton::clicked, this, &PTZDock::onTestStop); // 九宫格中心键：点击即停
+        connect(test.btnTestStart, &QPushButton::clicked, this, &GMBDock::onAngleTestStart);
+        connect(test.btnTestStop, &QPushButton::clicked, this, &GMBDock::onTestStop);
+        connect(test.btnStop, &QToolButton::clicked, this, &GMBDock::onTestStop); // 九宫格中心键：点击即停
         // 八个方向键 = 点动（jog）：按下发对应方向指令，松开即停（与 RUNManager 方向测试"松开→cancel"对仗）。
-        connect(test.btnLeftUp, &QToolButton::pressed, this, &PTZDock::onDirLeftUp);
-        connect(test.btnUp, &QToolButton::pressed, this, &PTZDock::onDirUp);
-        connect(test.btnRightUp, &QToolButton::pressed, this, &PTZDock::onDirRightUp);
-        connect(test.btnLeft, &QToolButton::pressed, this, &PTZDock::onDirLeft);
-        connect(test.btnRight, &QToolButton::pressed, this, &PTZDock::onDirRight);
-        connect(test.btnLeftDown, &QToolButton::pressed, this, &PTZDock::onDirLeftDown);
-        connect(test.btnDown, &QToolButton::pressed, this, &PTZDock::onDirDown);
-        connect(test.btnRightDown, &QToolButton::pressed, this, &PTZDock::onDirRightDown);
+        connect(test.btnLeftUp, &QToolButton::pressed, this, &GMBDock::onDirLeftUp);
+        connect(test.btnUp, &QToolButton::pressed, this, &GMBDock::onDirUp);
+        connect(test.btnRightUp, &QToolButton::pressed, this, &GMBDock::onDirRightUp);
+        connect(test.btnLeft, &QToolButton::pressed, this, &GMBDock::onDirLeft);
+        connect(test.btnRight, &QToolButton::pressed, this, &GMBDock::onDirRight);
+        connect(test.btnLeftDown, &QToolButton::pressed, this, &GMBDock::onDirLeftDown);
+        connect(test.btnDown, &QToolButton::pressed, this, &GMBDock::onDirDown);
+        connect(test.btnRightDown, &QToolButton::pressed, this, &GMBDock::onDirRightDown);
         for (auto *b : {test.btnLeftUp.data(), test.btnUp.data(), test.btnRightUp.data(),
                         test.btnLeft.data(), test.btnRight.data(),
                         test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
-            connect(b, &QToolButton::released, this, &PTZDock::onTestStop);
+            connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
     }
 
     // ── 串口 ──────────────────────────────────────────────────
     struct Serial {
         explicit Serial(const std::function<void(const QString &)> &m)
             : serialPort("串口", {}, m),
-              baudRate("波特率", {}, m, AppConfig::PTZSerial::baudRate),
-              dataBits("数据位", {}, m, AppConfig::PTZSerial::dataBits),
-              stopBits("停止位", {}, m, AppConfig::PTZSerial::stopBits),
-              parity("校验位", {}, m, AppConfig::PTZSerial::parity) {}
+              baudRate("波特率", {}, m, AppConfig::GMBSerial::baudRate),
+              dataBits("数据位", {}, m, AppConfig::GMBSerial::dataBits),
+              stopBits("停止位", {}, m, AppConfig::GMBSerial::stopBits),
+              parity("校验位", {}, m, AppConfig::GMBSerial::parity) {}
         SerialPortListForComboBox serialPort;
         BaudRateListForComboBox baudRate;
         DataBitsListForComboBox dataBits;
@@ -114,8 +114,8 @@ public:
     // ── 电机参数 ──────────────────────────────────────────────
     struct Motor {
         explicit Motor(const std::function<void(const QString &)> &m)
-            : preset("预置位", AppConfig::PTZMotor::preset, AppConfig::PTZMotor::presetMin,
-                     AppConfig::PTZMotor::presetMax, m) {}
+            : preset("预置位", AppConfig::GMBMotor::preset, AppConfig::GMBMotor::presetMin,
+                     AppConfig::GMBMotor::presetMax, m) {}
         IntParamForLineEdit preset;
         QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
         QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
@@ -130,14 +130,14 @@ public:
     // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入）────────────
     struct Test {
         explicit Test(const std::function<void(const QString &)> &m)
-            : hSpeed("水平速度", AppConfig::PTZTest::hSpeed, AppConfig::PTZTest::hSpeedMin,
-                     AppConfig::PTZTest::hSpeedMax, m, AppConfig::PTZTest::hSpeedStep),
-              vSpeed("垂直速度", AppConfig::PTZTest::vSpeed, AppConfig::PTZTest::vSpeedMin,
-                     AppConfig::PTZTest::vSpeedMax, m, AppConfig::PTZTest::vSpeedStep),
-              hAngle("水平角", AppConfig::PTZTest::hAngle, AppConfig::PTZMotor::hAngleMin,
-                     AppConfig::PTZMotor::hAngleMax, m),
-              vAngle("俯仰角", AppConfig::PTZTest::vAngle, AppConfig::PTZMotor::vAngleMin,
-                     AppConfig::PTZMotor::vAngleMax, m) {}
+            : hSpeed("水平速度", AppConfig::GMBTest::hSpeed, AppConfig::GMBTest::hSpeedMin,
+                     AppConfig::GMBTest::hSpeedMax, m, AppConfig::GMBTest::hSpeedStep),
+              vSpeed("垂直速度", AppConfig::GMBTest::vSpeed, AppConfig::GMBTest::vSpeedMin,
+                     AppConfig::GMBTest::vSpeedMax, m, AppConfig::GMBTest::vSpeedStep),
+              hAngle("水平角", AppConfig::GMBTest::hAngle, AppConfig::GMBMotor::hAngleMin,
+                     AppConfig::GMBMotor::hAngleMax, m),
+              vAngle("俯仰角", AppConfig::GMBTest::vAngle, AppConfig::GMBMotor::vAngleMin,
+                     AppConfig::GMBMotor::vAngleMax, m) {}
         IntParamForSlider hSpeed;
         IntParamForSlider vSpeed;
         DoubleParamForLineEdit hAngle;
@@ -159,7 +159,7 @@ private slots:
     // 串口连/断 + 电机指令（PMF 具名槽，receiver=this）
     void onSerialConnect()
     {
-        runManager_.ptz().handle().connectToDevice(PTZParams{
+        runManager_.ptz().handle().connectToDevice(GMBParams{
             serial.serialPort.value(), serial.baudRate.value(), serial.dataBits.value(),
             serial.stopBits.value(), serial.parity.value()});
     }
@@ -180,15 +180,15 @@ private slots:
     void onQueryV() { runManager_.ptz().handle().send(SerialDevice::buildQueryLatitude()); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
-    //   start* 占 PTZ 锁的测试协程；btnTestStop 随启停切换可用性，中心■ 始终可停。
+    //   start* 占 GMB 锁的测试协程；btnTestStop 随启停切换可用性，中心■ 始终可停。
     void onAngleTestStart()
     {
-        if (runManager_.startPTZAngleTest({test.hAngle.value(), test.vAngle.value()}))
+        if (runManager_.startGMBAngleTest({test.hAngle.value(), test.vAngle.value()}))
             test.btnTestStop->setEnabled(true);
     }
     void onTestStop()
     {
-        runManager_.stopPTZ();
+        runManager_.stopGMB();
         test.btnTestStop->setEnabled(false);
     }
     // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
@@ -202,12 +202,12 @@ private slots:
     void onDirRightDown() { startDirec(+1, -1); }
 
 private:
-    // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startPTZDirecTest(velocity)。
+    // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startGMBDirecTest(velocity)。
     void startDirec(const int signH, const int signV)
     {
-        const Geometry::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
+        const SO3::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
                                         static_cast<double>(signV * test.vSpeed.value()), 0.0};
-        if (runManager_.startPTZDirecTest(velocity))
+        if (runManager_.startGMBDirecTest(velocity))
             test.btnTestStop->setEnabled(true);
     }
 

@@ -9,7 +9,7 @@
 #include <QWidget>
 #include <functional>
 #include "AppConfig.h"
-#include "Algorithm/Geometry.h"        // Wrap360（四轴等距）
+#include "Algorithm/SO3.h"        // Wrap360（四轴等距）
 #include "Algorithm/SiteCalibration.h" // 站点标定估计（estimateFromSamples）
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
@@ -91,10 +91,10 @@ public:
                             AppConfig::SiteCalib::elevationMax, m),
               zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
                        AppConfig::SiteCalib::rollMax, m),
-              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, AppConfig::PTZMotor::hAngleMin,
-                     AppConfig::PTZMotor::hAngleMax, m),
-              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, AppConfig::PTZMotor::vAngleMin,
-                     AppConfig::PTZMotor::vAngleMax, m),
+              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, AppConfig::GMBMotor::hAngleMin,
+                     AppConfig::GMBMotor::hAngleMax, m),
+              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, AppConfig::GMBMotor::vAngleMin,
+                     AppConfig::GMBMotor::vAngleMax, m),
               duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
                        AppConfig::DAQAcqer::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
@@ -118,16 +118,16 @@ public:
               zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
                        AppConfig::SiteCalib::rollMax, m),
               equidistant("等距约束", AppConfig::RUNFourAxis::equidistant, m),
-              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, AppConfig::PTZMotor::hAngleMin,
-                 AppConfig::PTZMotor::hAngleMax, m),
-              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, AppConfig::PTZMotor::hAngleMin,
-                 AppConfig::PTZMotor::hAngleMax, m),
-              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::PTZMotor::hAngleMin,
-                 AppConfig::PTZMotor::hAngleMax, m),
-              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::PTZMotor::hAngleMin,
-                 AppConfig::PTZMotor::hAngleMax, m),
-              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::PTZMotor::vAngleMin,
-                     AppConfig::PTZMotor::vAngleMax, m),
+              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, AppConfig::GMBMotor::hAngleMin,
+                 AppConfig::GMBMotor::hAngleMax, m),
+              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, AppConfig::GMBMotor::hAngleMin,
+                 AppConfig::GMBMotor::hAngleMax, m),
+              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, AppConfig::GMBMotor::hAngleMin,
+                 AppConfig::GMBMotor::hAngleMax, m),
+              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, AppConfig::GMBMotor::hAngleMin,
+                 AppConfig::GMBMotor::hAngleMax, m),
+              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, AppConfig::GMBMotor::vAngleMin,
+                     AppConfig::GMBMotor::vAngleMax, m),
               duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
                        AppConfig::DAQAcqer::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
@@ -214,7 +214,7 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→朝向经 PTZ 设备持有的
+        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→朝向经 GMB 设备持有的
         // 装配模型 kModel（SiteCalibration 只收朝向矩阵）。当前 UI 只采 pan、不采 tilt/roll，故各点俯仰=0、
         // 翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩「每点 pan+tilt | 方位+高度+翻滚」+ 俯仰激励后才显式解出 R_offset。
         const GimbalModel &M = SerialDevice::kModel;
@@ -229,7 +229,7 @@ private slots:
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        const Geometry::Angles base = M.toAngles(r.base); // 朝向结果经装配模型转回欧拉显示
+        const SO3::Angles base = M.toAngles(r.base); // 朝向结果经装配模型转回欧拉显示
         siteCalib.outZeroAzimuth.setValue(base.horizontal);
         siteCalib.outZeroElevation.setValue(base.vertical);
         siteCalib.outZeroRoll.setValue(base.roll);
@@ -243,42 +243,42 @@ private slots:
     void onH1Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = Geometry::Wrap360(four.h1.value());
-        four.h2.setValue(Geometry::Wrap360(b + 90.0));
-        four.h3.setValue(Geometry::Wrap360(b + 180.0));
-        four.h4.setValue(Geometry::Wrap360(b + 270.0));
+        const double b = SO3::Wrap360(four.h1.value());
+        four.h2.setValue(SO3::Wrap360(b + 90.0));
+        four.h3.setValue(SO3::Wrap360(b + 180.0));
+        four.h4.setValue(SO3::Wrap360(b + 270.0));
     }
     void onH2Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = Geometry::Wrap360(four.h2.value());
-        four.h1.setValue(Geometry::Wrap360(b + 270.0));
-        four.h3.setValue(Geometry::Wrap360(b + 90.0));
-        four.h4.setValue(Geometry::Wrap360(b + 180.0));
+        const double b = SO3::Wrap360(four.h2.value());
+        four.h1.setValue(SO3::Wrap360(b + 270.0));
+        four.h3.setValue(SO3::Wrap360(b + 90.0));
+        four.h4.setValue(SO3::Wrap360(b + 180.0));
     }
     void onH3Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = Geometry::Wrap360(four.h3.value());
-        four.h1.setValue(Geometry::Wrap360(b + 180.0));
-        four.h2.setValue(Geometry::Wrap360(b + 270.0));
-        four.h4.setValue(Geometry::Wrap360(b + 90.0));
+        const double b = SO3::Wrap360(four.h3.value());
+        four.h1.setValue(SO3::Wrap360(b + 180.0));
+        four.h2.setValue(SO3::Wrap360(b + 270.0));
+        four.h4.setValue(SO3::Wrap360(b + 90.0));
     }
     void onH4Edited()
     {
         if (!four.equidistant.value()) { return; }
-        const double b = Geometry::Wrap360(four.h4.value());
-        four.h1.setValue(Geometry::Wrap360(b + 90.0));
-        four.h2.setValue(Geometry::Wrap360(b + 180.0));
-        four.h3.setValue(Geometry::Wrap360(b + 270.0));
+        const double b = SO3::Wrap360(four.h4.value());
+        four.h1.setValue(SO3::Wrap360(b + 90.0));
+        four.h2.setValue(SO3::Wrap360(b + 180.0));
+        four.h3.setValue(SO3::Wrap360(b + 270.0));
     }
     void onEquidistantToggled(const bool on)
     {
         if (!on) { return; }
-        const double b = Geometry::Wrap360(four.h1.value());
-        four.h2.setValue(Geometry::Wrap360(b + 90.0));
-        four.h3.setValue(Geometry::Wrap360(b + 180.0));
-        four.h4.setValue(Geometry::Wrap360(b + 270.0));
+        const double b = SO3::Wrap360(four.h1.value());
+        four.h2.setValue(SO3::Wrap360(b + 90.0));
+        four.h3.setValue(SO3::Wrap360(b + 180.0));
+        four.h4.setValue(SO3::Wrap360(b + 270.0));
     }
 
 private:
