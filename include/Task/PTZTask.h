@@ -7,23 +7,10 @@
 #include <QtGlobal>
 #include "Task/TaskBase.h"
 #include "Protocol/PelcoD.h"
-#include "Algorithm/Geometry.h" // Geometry::Angles / Rotation（角度目标 / 带符号速度向量，均三数无坐标系含义）
+#include "Algorithm/Geometry.h" // Geometry::Angles（角度目标 / 带符号速度向量，均三数无坐标系含义）
 
-// ============================================================
-// Gimbal — 「装配约定」在全工程的唯一落点（收口）
-//
-// 三个欧拉角不足以确定朝向，需附「轴序/内外旋/符号」约定；底座 Geometry 只提供"给定 model 的"
-// 欧拉↔旋转矩阵数学，**究竟用哪个 model 是云台知识**，钉死在这里。下发任务仍收欧拉角（UI/电机母语）；
-// 标定时 UI 经此把欧拉读数转旋转矩阵交 Geometry（它全程不碰欧拉、不知约定）。
-// 换云台 = 改 kModel（必要时在 Geometry::GimbalModel 增枚举值 + 其数学），下游标定/变换不动。
-// ============================================================
-namespace Gimbal
-{
-    inline constexpr Geometry::GimbalModel kModel = Geometry::GimbalModel::Standard;
-
-    [[nodiscard]] inline Geometry toRotation(const Geometry::Angles a) { return Geometry::fromEuler(a, kModel); }
-    [[nodiscard]] inline Geometry::Angles toAngles(const Geometry &R) { return R.toEuler(kModel); }
-} // namespace Gimbal
+// 「装配约定」（GimbalModel 轴矩阵）现由 PTZ 设备持有（见 SerialDevice::kModel），不再钉在此处——
+// 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经设备的 kModel 完成。
 
 // ============================================================
 // PTZResult 家族 — 云台到位结果（worker 填、主线程接管）

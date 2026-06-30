@@ -14,8 +14,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Task/PTZTask.h"          // Gimbal::toQuat/toAngles（云台约定收口：欧拉↔四元数）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 SerialDevice::kModel
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -215,22 +214,22 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→旋转矩阵经 Gimbal
-        // 收口（它持本台云台约定），Geometry 只收矩阵。当前 UI 只采 pan、不采 tilt/roll，故各点
-        // 俯仰=0、翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩成「每点 pan+tilt | 方位+高度+
-        // 翻滚」并加俯仰激励点后，R_offset 才会被显式解出。
+        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→朝向经 PTZ 设备持有的
+        // 装配模型 kModel（SiteCalibration 只收朝向矩阵）。当前 UI 只采 pan、不采 tilt/roll，故各点俯仰=0、
+        // 翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩「每点 pan+tilt | 方位+高度+翻滚」+ 俯仰激励后才显式解出 R_offset。
+        const GimbalModel &M = SerialDevice::kModel;
         const QList<SiteCalibration::Sample> samples = {
-            {Gimbal::toRotation({0.0, 0.0}), Gimbal::toRotation({siteCalib.point1.first(), siteCalib.point1.second()})},
-            {Gimbal::toRotation({90.0, 0.0}), Gimbal::toRotation({siteCalib.point2.first(), siteCalib.point2.second()})},
-            {Gimbal::toRotation({180.0, 0.0}), Gimbal::toRotation({siteCalib.point3.first(), siteCalib.point3.second()})},
-            {Gimbal::toRotation({270.0, 0.0}), Gimbal::toRotation({siteCalib.point4.first(), siteCalib.point4.second()})},
+            {M.toOrientation({0.0, 0.0}), M.toOrientation({siteCalib.point1.first(), siteCalib.point1.second()})},
+            {M.toOrientation({90.0, 0.0}), M.toOrientation({siteCalib.point2.first(), siteCalib.point2.second()})},
+            {M.toOrientation({180.0, 0.0}), M.toOrientation({siteCalib.point3.first(), siteCalib.point3.second()})},
+            {M.toOrientation({270.0, 0.0}), M.toOrientation({siteCalib.point4.first(), siteCalib.point4.second()})},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        const Geometry::Angles base = Gimbal::toAngles(r.base); // 矩阵结果经收口转回欧拉显示
+        const Geometry::Angles base = M.toAngles(r.base); // 朝向结果经装配模型转回欧拉显示
         siteCalib.outZeroAzimuth.setValue(base.horizontal);
         siteCalib.outZeroElevation.setValue(base.vertical);
         siteCalib.outZeroRoll.setValue(base.roll);

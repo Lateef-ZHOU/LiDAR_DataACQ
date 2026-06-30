@@ -19,6 +19,11 @@ class SerialDevice : public Device<SerialHandle, PTZTask>
 public:
     using Device::Device;
 
+    // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
+    // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。这套知识属于
+    // 物理云台，故由 PTZ 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
+    static const GimbalModel kModel;
+
     // ── PTZ 非 Plan 类指令（preset / 查询）────────────────
     // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
     [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
@@ -47,3 +52,6 @@ private:
         statusBar_.setPTZReceiveStatus({p[0], p[1]}); // Geometry::Angles{horizontal=水平角, vertical=俯仰角}
     }
 };
+
+// 我们这台云台的装配模型（内旋 ZXY、方位/翻滚取负、ENU）。换云台 = 改此一行。
+inline const GimbalModel SerialDevice::kModel = GimbalModel::Standard();

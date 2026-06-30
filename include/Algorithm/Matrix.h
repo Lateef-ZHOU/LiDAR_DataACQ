@@ -13,7 +13,7 @@
 // Mat3 的 operator()(r,c)）+ 运算。有效性用私有 bool valid_，经 explicit operator bool 暴露
 // （if(M)/if(!M) 即判），Empty() 造无效实例（inverse 奇异 / 去 roll 退化时返回）；不抢占 double
 // 的 NaN 位、对 /fp:fast 免疫。一步构建结果靠 9 参（Mat3）/ 3 参（Vec3）构造函数——`return {e0,
-// …}` 仍是列表初始化命中该构造函数，写起来如数学原样：R = rotZ(a) * rotX(b) * rotY(c)。
+// …}` 仍是列表初始化命中该构造函数，写起来如数学原样：R = A * B * C。
 // 「左操作数即本类型」的运算做成成员（A*B、A*v、A.transpose()/inverse()/determinant()）；对称的
 // dot/cross/标量积留作自由函数（挂成员会制造"谁点谁"的假不对称）。
 // ============================================================
@@ -58,21 +58,22 @@ namespace LinAlg
             return {v_[0] * s, v_[1] * s, v_[2] * s};
         }
 
-        // dot 失效返回 NaN（double 无 Empty；NaN 令后续比较失败，安全）。norm2/norm 建在 dot/自身上，
-        // 失效经 NaN 自动传播（sqrt(NaN)=NaN），无需各自再判。
-        [[nodiscard]] double dot(const Vec3 &b) const
+        // dot/cross 都不是运算符（无中缀好处），单参成员会读成"a 点/叉 b"的假不对称——故都做成**静态
+        // 双参**对称形式。dot 失效返回 NaN（double 无 Empty；NaN 令后续比较失败，安全）。norm2/norm 建在
+        // dot/自身上，失效经 NaN 自动传播（sqrt(NaN)=NaN），无需各自再判。
+        [[nodiscard]] static double dot(const Vec3 &a, const Vec3 &b)
         {
-            if (!valid_ || !b.valid_) return NAN;
-            return v_[0] * b.v_[0] + v_[1] * b.v_[1] + v_[2] * b.v_[2];
+            if (!a.valid_ || !b.valid_) return NAN;
+            return a.v_[0] * b.v_[0] + a.v_[1] * b.v_[1] + a.v_[2] * b.v_[2];
         }
-        [[nodiscard]] Vec3 cross(const Vec3 &b) const
+        [[nodiscard]] static Vec3 cross(const Vec3 &a, const Vec3 &b)
         {
-            if (!valid_ || !b.valid_) return Empty();
-            return {v_[1] * b.v_[2] - v_[2] * b.v_[1], v_[2] * b.v_[0] - v_[0] * b.v_[2], v_[0] * b.v_[1] - v_[1] * b.v_[0]};
+            if (!a.valid_ || !b.valid_) return Empty();
+            return {a.v_[1] * b.v_[2] - a.v_[2] * b.v_[1], a.v_[2] * b.v_[0] - a.v_[0] * b.v_[2], a.v_[0] * b.v_[1] - a.v_[1] * b.v_[0]};
         }
         // 模方 = ‖v‖²（v·v）：比大小 / 判退化用它，省一次 sqrt（数学上 ‖a‖<‖b‖ ⇔ ‖a‖²<‖b‖²，sqrt
         // 吃算力，能不开方就不开方）。模长 ‖v‖：真要长度（归一化 / 取夹角弧度）才用，走 norm2 再开方。
-        [[nodiscard]] double norm2() const { return dot(*this); }
+        [[nodiscard]] double norm2() const { return dot(*this, *this); }
         [[nodiscard]] double norm() const { return std::sqrt(norm2()); }
 
     private:
@@ -92,7 +93,7 @@ namespace LinAlg
     {
     public:
         Mat3() = default;
-        // 行优先 9 元素构造：让上层把矩阵式一步写出，如 transpose()/inverse()/rotX 的 return。
+        // 行优先 9 元素构造：让上层把矩阵式一步写出，如 transpose()/inverse() 及 expmap 的 return。
         Mat3(const double a00, const double a01, const double a02,
              const double a10, const double a11, const double a12,
              const double a20, const double a21, const double a22)
@@ -189,23 +190,7 @@ namespace LinAlg
         double m_[3][3]{};
         bool valid_ = true;
     };
-
-    // 初等旋转：绕 +x/+y/+z 轴 CCW（右手系），弧度。拼 Tait-Bryan 欧拉矩阵积的积木。
-    // （SO(3) 流形工具 nearestRotation/logRotation 已上移到 Geometry.h——它们"知道矩阵是旋转"，
-    //   是旋转层的专用算法，不属于这个零语义的线代底座。）
-    [[nodiscard]] inline Mat3 rotX(const double a)
-    {
-        const double c = std::cos(a), s = std::sin(a);
-        return {1, 0, 0, 0, c, -s, 0, s, c};
-    }
-    [[nodiscard]] inline Mat3 rotY(const double a)
-    {
-        const double c = std::cos(a), s = std::sin(a);
-        return {c, 0, s, 0, 1, 0, -s, 0, c};
-    }
-    [[nodiscard]] inline Mat3 rotZ(const double a)
-    {
-        const double c = std::cos(a), s = std::sin(a);
-        return {c, -s, 0, s, c, 0, 0, 0, 1};
-    }
+    // 注：初等旋转 rotX/Y/Z 与 SO(3) 流形工具(expmap/nearestRotation/logRotation)都在 Geometry.h——
+    // 它们"知道矩阵是旋转"，属旋转层；本头是零几何语义的纯线代。绕基轴的初等旋转只是 expmap 的特例
+    // (rotX(a)≡expmap(a·x̂))，已被 expmap 涵盖，不单列。
 } // namespace LinAlg

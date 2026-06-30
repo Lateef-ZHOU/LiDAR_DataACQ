@@ -106,8 +106,8 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
         sse += ang * ang;
     }
 
-    res.base = Geometry(Rbase);
-    res.offset = Geometry(Roff);
+    res.base = Geometry::fromApprox(Rbase);   // Rbase/Roff 已是 nearestRotation 输出(正交)，
+    res.offset = Geometry::fromApprox(Roff);   // fromApprox 再投影一次幂等、安全(不走裸构造)
     res.residualDeg = std::sqrt(sse / N) * (180.0 / Geometry::kPi);
     res.ok = true;
     return res;
