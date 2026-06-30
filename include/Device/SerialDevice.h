@@ -49,10 +49,13 @@ private:
         if (raw.size() < static_cast<qsizetype>(2 * sizeof(double)))
             return;
         const auto *p = reinterpret_cast<const double *>(raw.constData());
-        statusBar_.setGMBReceiveStatus({p[0], p[1]}); // SO3::Angles{horizontal=水平角, vertical=俯仰角}
+        statusBar_.setGMBReceiveStatus({p[0], p[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
     }
 };
 
-// 我们这台云台的装配模型：双轴 pan 绕 -ẑ（方位真北顺时针为正）、tilt 绕 x̂（抬头为正），ENU。
-// 即 R = Rz(-az)·Rx(el)。换云台 = 改此一行的轴列表。
-inline const GimbalModel SerialDevice::kModel = GimbalModel::fromAxes({{0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}});
+// 我们这台云台的装配模型：双轴 pan 绕 -ẑ（方位真北顺时针为正，作动 [0,360)）、tilt 绕 x̂
+//（抬头为正，作动 [0,90]），ENU。即 R = Rz(-az)·Rx(el)。换云台 = 改此一处的关节列表（轴向 + 作动范围）。
+inline const GimbalModel SerialDevice::kModel = GimbalModel::fromJoints({
+    {{0.0, 0.0, -1.0}, 0.0, 360.0}, // pan
+    {{1.0, 0.0, 0.0}, 0.0, 90.0},   // tilt
+});

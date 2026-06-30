@@ -7,7 +7,7 @@
 #include <QtGlobal>
 #include "Task/TaskBase.h"
 #include "Protocol/PelcoD.h"
-#include "Algorithm/SO3.h" // SO3::Angles（角度目标 / 带符号速度向量，均三数无坐标系含义）
+#include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
 // 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——
 // 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经设备的 kModel 完成。
@@ -19,7 +19,7 @@
 //   · GMBDirecResult：速度归零（cur ≈ prev）即到位。
 //   · GMBAngleResult：速度归零 且 cur ≈ target。
 // 公共的字节解析 / 速度归零判据在基类 GMBResult；子类只补各自 checkComplete。
-// 角度统一用 SO3::Angles（horizontal=水平角 / vertical=俯仰角）。
+// 角度统一用 Actuation（[0]=水平角 / [1]=俯仰角，按云台轴对位）。
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
 class GMBResult : public ResultBase
@@ -40,11 +40,11 @@ protected:
     {
         if (!hasSample())
             return false;
-        const SO3::Angles c = curAngles(), p = prevAngles();
-        return c.horizontal == p.horizontal && c.vertical == p.vertical;
+        const Actuation c = curAngles(), p = prevAngles();
+        return c[0] == p[0] && c[1] == p[1];
     }
-    [[nodiscard]] SO3::Angles curAngles() const { return {at_(0), at_(1)}; }
-    [[nodiscard]] SO3::Angles prevAngles() const { return {at_(2), at_(3)}; }
+    [[nodiscard]] Actuation curAngles() const { return {at_(0), at_(1)}; }
+    [[nodiscard]] Actuation prevAngles() const { return {at_(2), at_(3)}; }
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
@@ -64,19 +64,19 @@ class GMBDirecResult final : public GMBResult
 class GMBAngleResult final : public GMBResult
 {
 public:
-    explicit GMBAngleResult(const SO3::Angles target) : target_(target) {}
+    explicit GMBAngleResult(Actuation target) : target_(std::move(target)) {}
 
 private:
     [[nodiscard]] bool checkComplete() const override
     {
         if (!velocityZero())
             return false;
-        const SO3::Angles c = curAngles();
-        return std::abs(c.horizontal - target_.horizontal) < kAngleTol
-            && std::abs(c.vertical - target_.vertical) < kAngleTol;
+        const Actuation c = curAngles();
+        return std::abs(c[0] - target_[0]) < kAngleTol
+            && std::abs(c[1] - target_[1]) < kAngleTol;
     }
 
-    SO3::Angles target_;
+    Actuation target_;
     static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
 };
 
@@ -118,12 +118,12 @@ public:
 class GMBAngleTask : public GMBTask
 {
 public:
-    // 目标姿态（horizontal=水平角 / vertical=俯仰角；2 轴云台 roll 不用）。
-    explicit GMBAngleTask(const SO3::Angles target) : target_(target) {}
+    // 目标作动量（[0]=水平角 / [1]=俯仰角；2 轴云台无第三分量）。
+    explicit GMBAngleTask(Actuation target) : target_(std::move(target)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {buildLongitude(target_.horizontal), buildLatitude(target_.vertical)};
+        return {buildLongitude(target_[0]), buildLatitude(target_[1])};
     }
 
     [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
@@ -132,7 +132,7 @@ public:
     }
 
 private:
-    SO3::Angles target_;
+    Actuation target_;
 
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
@@ -147,19 +147,19 @@ private:
 };
 
 // ── 按方向连续运动 ─────────────────────────────────────
-// 方向用**带符号速度向量** velocity_（SO3::Angles 复用为速率）标识：horizontal=方位速度、
-// vertical=俯仰速度、roll=翻滚速度，符号即作动方向、绝对值即速度大小——数学自洽。2 轴云台无翻滚
-// 作动，roll 分量忽略。全零 = 停止。buildCommand 由各分量符号合成 Pelco 方向位、绝对值给速度字节。
+// 方向用**带符号速度向量** velocity_（Actuation 复用为速率，临时占位——作动方向另有一套理论待定）：
+// [0]=方位速度、[1]=俯仰速度，符号即作动方向、绝对值即速度大小。全零 = 停止。buildCommand 由各分量
+// 符号合成 Pelco 方向位、绝对值给速度字节。
 class GMBDirecTask : public GMBTask
 {
 public:
     GMBDirecTask() = default; // 默认零速 = 停止
-    explicit GMBDirecTask(const SO3::Angles velocity) : velocity_(velocity) {}
+    explicit GMBDirecTask(Actuation velocity) : velocity_(std::move(velocity)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        const int vh = static_cast<int>(std::lround(velocity_.horizontal));
-        const int vv = static_cast<int>(std::lround(velocity_.vertical));
+        const int vh = static_cast<int>(std::lround(velocity_[0]));
+        const int vv = static_cast<int>(std::lround(velocity_[1]));
         if (vh == 0 && vv == 0)
             return {buildStop()};
         quint8 dir = 0; // Pelco 方向位由分量符号合成（Right/Left/Up/Down 是互不重叠的位）
@@ -174,7 +174,7 @@ public:
     }
 
 private:
-    SO3::Angles velocity_{0.0, 0.0, 0.0};
+    Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号），默认零速
 
     [[nodiscard]] static QByteArray buildRun(const quint8 dir, const quint8 h, const quint8 v)
     {

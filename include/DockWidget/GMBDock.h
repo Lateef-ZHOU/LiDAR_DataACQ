@@ -14,7 +14,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Algorithm/SO3.h"    // Angles（方向模式带符号速度向量）
+#include "Algorithm/SO3.h"    // Actuation（方向模式带符号速度向量）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.ptz().handle() 接线
 #include "Widgets/AppStatusBar.h"
 
@@ -205,8 +205,8 @@ private:
     // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startGMBDirecTest(velocity)。
     void startDirec(const int signH, const int signV)
     {
-        const SO3::Angles velocity{static_cast<double>(signH * test.hSpeed.value()),
-                                        static_cast<double>(signV * test.vSpeed.value()), 0.0};
+        const Actuation velocity{static_cast<double>(signH * test.hSpeed.value()),
+                                 static_cast<double>(signV * test.vSpeed.value())};
         if (runManager_.startGMBDirecTest(velocity))
             test.btnTestStop->setEnabled(true);
     }

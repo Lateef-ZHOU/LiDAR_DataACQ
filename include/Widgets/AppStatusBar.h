@@ -4,9 +4,9 @@
 #include <QPointer>
 #include <QStatusBar>
 #include <QString>
-#include "Algorithm/SO3.h" // Angles（云台实时角度显示入参）
+#include "Algorithm/SO3.h" // Actuation（云台实时角度显示入参）
 
-Q_DECLARE_METATYPE(SO3::Angles) // 跨线程 setGMBReceiveStatus 信号需登记
+Q_DECLARE_METATYPE(Actuation) // 跨线程 setGMBReceiveStatus 信号需登记（Actuation = std::vector<double>）
 
 // ============================================================
 // AppStatusBar — 状态栏控件聚合（继承 QObject，信号即公共 API）
@@ -37,7 +37,7 @@ class AppStatusBar : public QObject {
         messageBar_->setSizeGripEnabled(false);
         messageBar_->setMinimumWidth(300);
 
-        qRegisterMetaType<SO3::Angles>(); // setGMBReceiveStatus 跨线程队列连接传 Angles 需此登记
+        qRegisterMetaType<Actuation>(); // setGMBReceiveStatus 跨线程队列连接传 Actuation 需此登记
 
         connect(this, &AppStatusBar::setDAQNetworkStatus, this, &AppStatusBar::setDAQNetworkStatusSlots,
                 Qt::QueuedConnection);
@@ -78,7 +78,7 @@ signals:
 
     void setDAQReceiveStatus(const int &fftID, const bool &received) const;
 
-    void setGMBReceiveStatus(SO3::Angles angles) const;
+    void setGMBReceiveStatus(Actuation angles) const;
 
     void showMessage(const QString &message) const;
 
@@ -110,10 +110,10 @@ private slots:
         daqReceiveBar_->showMessage(QString("FFT ID:%1 %2").arg(fftID).arg(received ? "接收" : "丢失"), 2000);
     }
 
-    void setGMBReceiveStatusSlots(const SO3::Angles angles) const {
-        if (!ptzReceiveBar_) { return; }
+    void setGMBReceiveStatusSlots(const Actuation angles) const {
+        if (!ptzReceiveBar_ || angles.size() < 2) { return; }
         ptzReceiveBar_->showMessage(
-            QString("水平角：%1° 俯仰角：%2°").arg(angles.horizontal, 0, 'f', 2).arg(angles.vertical, 0, 'f', 2), 2000);
+            QString("水平角：%1° 俯仰角：%2°").arg(angles[0], 0, 'f', 2).arg(angles[1], 0, 'f', 2), 2000);
     }
 
     void showMessageSlots(const QString &message) const {

@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <QVector>
-#include "Algorithm/SO3.h"          // Angles + worldToGimbal / gimbalToWorld（无状态变换）
+#include "Algorithm/SO3.h"          // Actuation / WorldModel + worldToGimbal / gimbalToWorld（无状态变换）
 #include "FrameProcessor/ProcessTask.h"  // ProfilePhase（每束在风廓线波束组里的角色）
 
 // ============================================================
@@ -10,7 +10,7 @@
 // 命名沿革：RunPlan 这个名字曾属于现在的 Task（旧名 RunPlan / GMBRunPlan，职责理清后改名
 //   Task）。名字腾出来后专给这个"把世界系采集意图换算成云台指令"的运行计划。
 //
-// 职责单一：构造期借零位标定 zeroPose（Angles）经 SO3 无状态变换把世界目标算成云台指令，排序、
+// 职责单一：构造期借零位标定 zeroPose（Actuation）经 SO3 无状态变换把世界目标算成云台指令，排序、
 //   校验，并按"目标数 ≥4 才反演风廓线 + 首/中/末"给每束定下 ProfilePhase——这些都是计划的结构属性，
 //   收在此处。对外即一个**可迭代**的波束序列：`for (const auto& beam : plan)` 直接拿到 {云台指令
 //   target, 真实世界朝向 world, 相位 phase}，协程无需再算下标 / 判首末 / 做坐标变换。
@@ -28,35 +28,36 @@ public:
     // 风廓线波束组里的角色 phase（None=不反演 / First / Middle / Last）。
     struct Beam
     {
-        SO3::Angles target;
-        SO3::Angles world;
+        Actuation target; // 云台作动量（[0]=水平角 [1]=俯仰角）
+        Actuation world;  // 世界系作动量（[0]=方位角 [1]=高度角 [2]=翻滚）
         ProfilePhase phase;
     };
 
-    // 零位标定 zeroPose（Angles：方位/高度/翻滚）+ 世界系目标（1 或 4 个方位，共用单一高度）算波束序列：
+    // 零位标定 zeroPose（Actuation：方位/高度/翻滚）+ 世界系目标（1 或 4 个方位，共用单一高度）算波束序列：
     // ① 按水平角升序排——云台无 359°→0° 跨越能力，跨零要逆时针绕近一圈，升序保证一轮扫描里每步都是
     // 小幅正向移动，把时间窗口压到最小（跨零那一跳只发生在轮与轮之间，落在测量窗口外）；
     // ② 校验每个俯仰角落在 [0,90]——越界（含为保持世界水平而需负俯仰）即 valid_=false，采集据此拒绝；
     // ③ 每束预算真实世界朝向（gimbalToWorld）+ 定相位——目标数 ≥4 才反演风廓线（单轴 / 不足束 → 全
     //    None），否则首 First / 末 Last / 余 Middle。变换走 SO3 无状态自由函数，本 plan 只持结果。
-    RunPlan(const SO3::Angles &zeroPose, const QVector<double> &worldAzimuths, double worldElevation,
+    RunPlan(const Actuation &zeroPose, const QVector<double> &worldAzimuths, double worldElevation,
             const GimbalModel &model)
     {
-        QVector<SO3::Angles> targets;
+        const WorldModel world; // 世界系 = 三正交轴虚拟云台；pose/目标皆其作动量
+        QVector<Actuation> targets;
         targets.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
-            targets.push_back(model.worldToGimbal(zeroPose, {az, worldElevation}));
+            targets.push_back(model.worldToGimbal(world, zeroPose, {az, worldElevation}));
         std::sort(targets.begin(), targets.end(),
-                  [](const SO3::Angles &a, const SO3::Angles &b) { return a.horizontal < b.horizontal; });
+                  [](const Actuation &a, const Actuation &b) { return a[0] < b[0]; });
 
-        valid_ = std::all_of(targets.cbegin(), targets.cend(), [](const SO3::Angles &g) {
-            return g.vertical >= kTiltMin - kTiltEps && g.vertical <= kTiltMax + kTiltEps;
+        valid_ = std::all_of(targets.cbegin(), targets.cend(), [](const Actuation &g) {
+            return g[1] >= kTiltMin - kTiltEps && g[1] <= kTiltMax + kTiltEps;
         });
 
         const bool wantProfile = targets.size() >= 4; // 够 4 束才反演风廓线
         beams_.reserve(targets.size());
-        for (const SO3::Angles &t : targets)
-            beams_.push_back({t, model.gimbalToWorld(zeroPose, t), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
+        for (const Actuation &t : targets)
+            beams_.push_back({t, model.gimbalToWorld(world, zeroPose, t), wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
         if (wantProfile) // n≥4 保证 front≠back：首束 First、末束 Last、其余维持 Middle
         {
             beams_.front().phase = ProfilePhase::First;

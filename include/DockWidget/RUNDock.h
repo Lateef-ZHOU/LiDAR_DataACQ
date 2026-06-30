@@ -182,14 +182,14 @@ private slots:
     // 跨层：开始采集（停止直接 PMF 到 &RUNManager::stopAcq，无需槽）。
     void onFixedStart()
     {
-        // 定轴 = 单世界目标：零位姿态 Angles + {方位角} + 高度角（标定/计划对象由 startAcq 构造）。
+        // 定轴 = 单世界目标：零位姿态 Actuation{方位/高度/翻滚} + {方位角} + 高度角（计划对象由 startAcq 构造）。
         runManager_.startAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(), fixed.zeroRoll.value()},
                              {fixed.hAngle.value()}, fixed.vAngle.value(),
                              fixed.duration.value(), QStringLiteral("FixedAxis"));
     }
     void onFourStart()
     {
-        // 四轴 = 4 个世界方位角共用一个高度角：零位姿态 Angles + {方位角×4} + 高度角。
+        // 四轴 = 4 个世界方位角共用一个高度角：零位姿态 Actuation{方位/高度/翻滚} + {方位角×4} + 高度角。
         runManager_.startAcq({four.zeroAzimuth.value(), four.zeroElevation.value(), four.zeroRoll.value()},
                              {four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()}, four.vAngle.value(),
                              four.duration.value(), QStringLiteral("FourAxis"));
@@ -229,10 +229,11 @@ private slots:
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        const SO3::Angles base = M.toAngles(r.base); // 朝向结果经装配模型转回欧拉显示
-        siteCalib.outZeroAzimuth.setValue(base.horizontal);
-        siteCalib.outZeroElevation.setValue(base.vertical);
-        siteCalib.outZeroRoll.setValue(base.roll);
+        // r.base 是基座零位的世界系朝向 → 用世界系模型(三正交轴)解出 az/el/roll 三作动量显示。
+        const Actuation base = WorldModel{}.toAngles(r.base);
+        siteCalib.outZeroAzimuth.setValue(base[0]);
+        siteCalib.outZeroElevation.setValue(base[1]);
+        siteCalib.outZeroRoll.setValue(base[2]);
         siteCalib.outResidual.setValue(r.residualDeg);
         status_.showMessage(r.residualDeg > 1.0
                                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)

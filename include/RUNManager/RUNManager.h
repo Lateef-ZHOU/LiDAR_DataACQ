@@ -2,7 +2,7 @@
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
-#include "Algorithm/SO3.h"   // Angles（零位标定 / 云台测试角与速度入参）
+#include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
 #include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
 #include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
@@ -83,12 +83,12 @@ public:
     // 云台指令(已按水平角升序、校验过俯仰范围)。协程体只管"逐个目标 GMB→沉降→数采、一轮共用
     // sessionTime",故二者合一为 runAcqCoro，共用一个槽 / 一个 stop。
     //
-    // 入参收零位标定 zeroPose（Angles）+ 世界目标(1 或 4 方位 + 单高度)。plan 构造期借 zeroPose 经
+    // 入参收零位标定 zeroPose（Actuation）+ 世界目标(1 或 4 方位 + 单高度)。plan 构造期借 zeroPose 经
     // SO3 无状态变换把每束的 target/world/phase 全算好（坐标变换已下沉 SO3，无需标定对象）。
     //
     // start 只判两件事：协程槽空闲(占着即正在跑,幂等返回) + 计划有效(俯仰越界则拒绝)。
     // 拿锁 / 报错 / 收尾全在协程体里做，跟 release 路径对称。tag 入参分采集页落盘指纹。
-    bool startAcq(SO3::Angles zeroPose, QVector<double> worldAzimuths, double worldElevation,
+    bool startAcq(Actuation zeroPose, QVector<double> worldAzimuths, double worldElevation,
                   int durationSec, QString tag)
     {
         if (!acqCoro_.isReady())
@@ -136,25 +136,25 @@ public:
 
     // ╔══ 模块三：GMB 设备测试（仅占 GMB 锁）════════════════╗
     // 角度模式和方向模式共享 GMB 测试槽位（同一时刻只能一种）。
-    bool startGMBAngleTest(SO3::Angles target)
+    bool startGMBAngleTest(Actuation target)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 角度测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runGMBAngleTestCoro(target);
+        ptzTestCoro_ = runGMBAngleTestCoro(std::move(target));
         return true;
     }
 
-    bool startGMBDirecTest(SO3::Angles velocity)
+    bool startGMBDirecTest(Actuation velocity)
     {
         if (!ptzTestCoro_.isReady())
         {
             appStatus_.showMessage("云台 方向测试正在进行中");
             return false;
         }
-        ptzTestCoro_ = runGMBDirecTestCoro(velocity);
+        ptzTestCoro_ = runGMBDirecTestCoro(std::move(velocity));
         return true;
     }
 
@@ -189,10 +189,10 @@ private:
             const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
             for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
             {
-                const SO3::Angles g = beam.target; // {horizontal=水平角, vertical=俯仰角}
+                const Actuation g = beam.target; // {[0]=水平角, [1]=俯仰角}
                 // ① 云台到位
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
-                                           .arg(g.horizontal, 0, 'f', 2).arg(g.vertical, 0, 'f', 2));
+                                           .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
                     ptz_, locker.lock(), std::make_shared<GMBAngleTask>(g));
                 if (!ptzResult)
@@ -265,7 +265,7 @@ private:
     }
 
     // 模块三：GMB 角度测试（角度 / 方向共享槽位）
-    RunCoro runGMBAngleTestCoro(SO3::Angles target)
+    RunCoro runGMBAngleTestCoro(Actuation target)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -275,10 +275,10 @@ private:
         }
 
         appStatus_.showMessage(QString("云台 前往角度 (%1°, %2°)...")
-                                   .arg(target.horizontal, 0, 'f', 2)
-                                   .arg(target.vertical, 0, 'f', 2));
+                                   .arg(target[0], 0, 'f', 2)
+                                   .arg(target[1], 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<GMBAngleTask>(target));
+            ptz_, locker.lock(), std::make_shared<GMBAngleTask>(std::move(target)));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");
@@ -289,7 +289,7 @@ private:
     }
 
     // 方向运动靠"硬限位"自然终止；中途松开按键 → stopGMB → ptzTestCoro_.cancel → null。
-    RunCoro runGMBDirecTestCoro(SO3::Angles velocity)
+    RunCoro runGMBDirecTestCoro(Actuation velocity)
     {
         Locker locker(ptz_);
         if (!locker)
@@ -299,10 +299,10 @@ private:
         }
 
         appStatus_.showMessage(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
-                                   .arg(velocity.horizontal, 0, 'f', 0)
-                                   .arg(velocity.vertical, 0, 'f', 0));
+                                   .arg(velocity[0], 0, 'f', 0)
+                                   .arg(velocity[1], 0, 'f', 0));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<GMBDirecTask>(velocity));
+            ptz_, locker.lock(), std::make_shared<GMBDirecTask>(std::move(velocity)));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");

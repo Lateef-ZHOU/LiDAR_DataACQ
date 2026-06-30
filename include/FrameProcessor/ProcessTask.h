@@ -8,7 +8,7 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Algorithm/SO3.h" // Angles（本帧世界朝向，方向无坐标系含义由本层赋义）
+#include "Algorithm/SO3.h" // Actuation（本帧世界朝向作动量，方向无坐标系含义由本层赋义）
 
 // ============================================================
 // ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定风廓线累积行为）
@@ -54,7 +54,7 @@ public:
                 QDateTime sessionTime,
                 QString submitterTag,
                 QDateTime frameTime = QDateTime::currentDateTime(),
-                std::optional<SO3::Angles> dir = {},
+                std::optional<Actuation> dir = {},
                 ProfilePhase profilePhase = ProfilePhase::None)
         : rawFrame(std::move(rawFrame)),
           save(save),
@@ -73,7 +73,7 @@ public:
     const QDateTime frameTime;
     const QString submitterTag;
     const ProfilePhase profilePhase;        ///< 本帧在风廓线波束组里的位置（None 不累积）
-    const std::optional<SO3::Angles> dir; ///< 本帧世界朝向（horizontal=方位角 / vertical=高度角，°）；非定向帧为空
+    const std::optional<Actuation> dir; ///< 本帧世界朝向作动量（[0]=方位角 / [1]=高度角，°）；非定向帧为空
 
     [[nodiscard]] bool hasDir() const noexcept { return dir.has_value(); }
 

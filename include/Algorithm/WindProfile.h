@@ -19,7 +19,7 @@ namespace WindProfile
 {
     struct Input
     {
-        SO3::Angles dir; ///< 该波束世界朝向（horizontal=方位角 / vertical=高度角，°）
+        Actuation dir; ///< 该波束世界朝向作动量（[0]=方位角 / [1]=高度角，°）
         std::shared_ptr<const QVector<double>> ws; ///< 该波束径向风速（每门一个）
     };
 
@@ -46,8 +46,8 @@ namespace WindProfile
         QVector<double> A(N * 3);
         for (int i = 0; i < N; ++i)
         {
-            const double h = beams[i].dir.horizontal * DEG_TO_RAD;
-            const double v = beams[i].dir.vertical * DEG_TO_RAD;
+            const double h = beams[i].dir[0] * DEG_TO_RAD;
+            const double v = beams[i].dir[1] * DEG_TO_RAD;
             const double cv = std::cos(v);
             A[i * 3 + 0] = std::sin(h) * cv;
             A[i * 3 + 1] = std::cos(h) * cv;
@@ -87,7 +87,7 @@ namespace WindProfile
         result->high.resize(nGates);
 
         double meanEl = 0.0;
-        for (int i = 0; i < N; ++i) meanEl += beams[i].dir.vertical * DEG_TO_RAD;
+        for (int i = 0; i < N; ++i) meanEl += beams[i].dir[1] * DEG_TO_RAD;
         meanEl /= N;
         const double cosEl = std::cos(meanEl);
         const double *pinvU = Pinv.constData() + 0 * N;
