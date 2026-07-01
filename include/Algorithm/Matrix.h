@@ -129,7 +129,7 @@ namespace LinAlg
                     m_[2][0] * v.x() + m_[2][1] * v.y() + m_[2][2] * v.z()};
         }
 
-        // 转置（旋转矩阵正交，转置即逆——worldToGimbal 用它拉回云台系）。
+        // 转置（旋转矩阵正交，转置即逆——世界→云台换算用它拉回云台系）。
         [[nodiscard]] Mat3 transpose() const
         {
             if (!valid_)

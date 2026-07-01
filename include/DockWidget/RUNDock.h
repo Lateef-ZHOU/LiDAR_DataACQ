@@ -148,18 +148,24 @@ public:
     // ── 站点标定（四点 + 计算 + 只读输出）────────────────────────
     struct SiteCalib {
         explicit SiteCalib(const std::function<void(const QString &)> &m)
-            : point1("① 水平角 = 0°", "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin,
+            : tiltExcite("俯仰激励角（°，30~60）", AppConfig::SiteCalib::gimbalTiltExcite,
+                         AppConfig::SiteCalib::gimbalTiltExciteMin, AppConfig::SiteCalib::gimbalTiltExciteMax, m),
+              point1("① 云台 pan=0° tilt=0°", "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin,
                      AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
                      AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
-              point2("② 水平角 = 90°", "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin,
+              point2("② 云台 pan=90° tilt=+激励角", "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin,
                      AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
                      AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
-              point3("③ 水平角 = 180°", "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin,
+              point3("③ 云台 pan=180° tilt=0°", "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin,
                      AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
                      AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
-              point4("④ 水平角 = 270°", "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin,
+              point4("④ 云台 pan=270° tilt=+激励角", "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin,
                      AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
                      AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              roll1("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll2("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll3("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll4("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
               outZeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin,
                              AppConfig::SiteCalib::azimuthMax, m),
               outZeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin,
@@ -167,10 +173,15 @@ public:
               outZeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin,
                           AppConfig::SiteCalib::rollMax, m),
               outResidual("拟合角残差（°）", 0.0, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m) {}
+        DoubleParamForLineEdit tiltExcite; ///< 俯仰激励角（°，[30,60]）：点②④的云台 tilt，用户可调
         DualDoubleParamForLineEdit point1;
         DualDoubleParamForLineEdit point2;
         DualDoubleParamForLineEdit point3;
         DualDoubleParamForLineEdit point4;
+        DoubleParamForLineEdit roll1; ///< 各点手机实测翻滚角（°）——手机放歪时此列非 0，标定据此解出 COMPASS
+        DoubleParamForLineEdit roll2;
+        DoubleParamForLineEdit roll3;
+        DoubleParamForLineEdit roll4;
         QPointer<QPushButton> btnCompute = new QPushButton("计算标定");
         DoubleParamForLineEdit outZeroAzimuth;
         DoubleParamForLineEdit outZeroElevation;
@@ -214,15 +225,17 @@ private slots:
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
     {
-        // 云台姿态(pan=0/90/180/270，tilt=0) + 手机实测世界系朝向(方位/高度)。欧拉→朝向经 GMB 设备持有的
-        // 装配模型 kModel（SiteCalibration 只收朝向矩阵）。当前 UI 只采 pan、不采 tilt/roll，故各点俯仰=0、
-        // 翻滚=0——手眼退化为只解 R_base（offset=I）。待 UI 扩「每点 pan+tilt | 方位+高度+翻滚」+ 俯仰激励后才显式解出 R_offset。
-        const GimbalModel &M = SerialDevice::kModel;
+        // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
+        // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
+        // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
+        const PanTiltModel &M = SerialDevice::kModel;
+        const WorldModel W;
+        const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
         const QList<SiteCalibration::Sample> samples = {
-            {M.toOrientation({0.0, 0.0}), M.toOrientation({siteCalib.point1.first(), siteCalib.point1.second()})},
-            {M.toOrientation({90.0, 0.0}), M.toOrientation({siteCalib.point2.first(), siteCalib.point2.second()})},
-            {M.toOrientation({180.0, 0.0}), M.toOrientation({siteCalib.point3.first(), siteCalib.point3.second()})},
-            {M.toOrientation({270.0, 0.0}), M.toOrientation({siteCalib.point4.first(), siteCalib.point4.second()})},
+            {M.toOrientation({0.0, 0.0}),   W.toOrientation({siteCalib.point1.first(), siteCalib.point1.second(), siteCalib.roll1.value()})},
+            {M.toOrientation({90.0, T}),    W.toOrientation({siteCalib.point2.first(), siteCalib.point2.second(), siteCalib.roll2.value()})},
+            {M.toOrientation({180.0, 0.0}), W.toOrientation({siteCalib.point3.first(), siteCalib.point3.second(), siteCalib.roll3.value()})},
+            {M.toOrientation({270.0, T}),   W.toOrientation({siteCalib.point4.first(), siteCalib.point4.second(), siteCalib.roll4.value()})},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
@@ -329,20 +342,24 @@ private:
             l->setFont(f);
             return l;
         };
-        // 每个测量点一行：行标签 + [方位角][高度角] 并排（DualParamForLineEdit）。
-        const auto addDualRow = [&](const DualDoubleParamForLineEdit &dp) {
+        // 每个测量点一行：行标签(云台 pan/tilt 指令) + [方位角][高度角][翻滚角] 并排——手机在该云台位姿下实测的世界系全朝向。
+        const auto addPointRow = [&](const DualDoubleParamForLineEdit &dp, const DoubleParamForLineEdit &roll) {
             auto *hb = new QHBoxLayout;
             hb->setContentsMargins(0, 0, 0, 0);
             hb->addWidget(dp.firstEdit());
             hb->addWidget(dp.secondEdit());
+            hb->addWidget(roll.edit());
             form->addRow(dp.label(), hb);
         };
 
-        form->addRow(bold(new QLabel(QStringLiteral("测量点（俯仰角置 0° 测；方位角 | 高度角）"))));
-        addDualRow(siteCalib.point1);
-        addDualRow(siteCalib.point2);
-        addDualRow(siteCalib.point3);
-        addDualRow(siteCalib.point4);
+        form->addRow(bold(new QLabel(QStringLiteral("俯仰激励角（点②④的云台 tilt；偏大条件数越好、偏小手机越稳）"))));
+        form->addRow(siteCalib.tiltExcite.label(), siteCalib.tiltExcite.edit());
+
+        form->addRow(bold(new QLabel(QStringLiteral("测量点（把云台开到行标签位姿，填手机实测：方位角 | 高度角 | 翻滚角）"))));
+        addPointRow(siteCalib.point1, siteCalib.roll1);
+        addPointRow(siteCalib.point2, siteCalib.roll2);
+        addPointRow(siteCalib.point3, siteCalib.roll3);
+        addPointRow(siteCalib.point4, siteCalib.roll4);
 
         form->addRow(siteCalib.btnCompute);
 

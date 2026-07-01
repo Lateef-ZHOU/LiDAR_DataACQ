@@ -16,7 +16,7 @@
 //     只发生在内核门口一处，且内存里存的值人能读。
 //   · 弧度 = SO(3) 内核的实现细节，**绝不外逃**：仅 expmap / logRotation 及局部 trig 吃/吐弧度，
 //     它们在自己首/末行换算（`D2R`=deg→rad 进门、`R2D`=rad→deg 出门）。`D2R`/`R2D`/`DEG_TO_RAD`
-//     就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点（现仅 SO3::toOrientation/toAngles、
+//     就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点（现仅 SO3::toOrientation/intrinsicXYZ、
 //     WindProfile、WindBarbPlottable、SiteCalibration 输出处，各是一次门口换算，无泄漏）。
 //   · 铁律：任何函数若需弧度，就地换、就地用、就地换回，**不得把弧度写进 Actuation 或跨模块传递**。
 // ════════════════════════════════════════════════════════════
@@ -33,6 +33,8 @@ using Actuation = std::vector<double>;
 // （朝向矩阵即内部状态），把"复合 / 求逆"做成方法；Wrap360 / SO(3) 流形工具
 // （expmap / nearestRotation / logRotation）作静态方法。**"作动量↔朝向"的换算不在这里——它依赖装配，
 // 交给 GimbalModel**（见下，本类只管"朝向本身"，与具体装配无关）。ENU：方位真北顺时针、高度抬头为正。
+//
+// 声明与定义分开：类内只留声明 + 一行式平凡成员，复杂 inline 定义集中在类外（仍 header-only，单文件）。
 // ============================================================
 class SO3 : public LinAlg::Mat3
 {
@@ -59,61 +61,68 @@ public:
         return deg < 0.0 ? deg + 360.0 : deg;
     }
 
-    // ── SO(3) 流形工具（手眼标定 / 装配模型用）──
-    // 指数映射（Rodrigues，logRotation 的逆）：旋转向量 axis·angle → 旋转矩阵。PoE 正向的积木。
-    //   R = cosθ·I + sinθ·[û]× + (1−cosθ)·ûûᵀ，θ=‖rotvec‖。近零 → 单位阵。
-    [[nodiscard]] static LinAlg::Mat3 expmap(const LinAlg::Vec3 &rotvec)
-    {
-        const double th = rotvec.norm();
-        if (th < 1e-12) return LinAlg::Mat3::Identity();
-        const LinAlg::Vec3 u = (1.0 / th) * rotvec;
-        const double c = std::cos(th), s = std::sin(th), k = 1.0 - c;
-        const double x = u.x(), y = u.y(), z = u.z();
-        return {c + k * x * x, k * x * y - s * z, k * x * z + s * y,
-                k * y * x + s * z, c + k * y * y, k * y * z - s * x,
-                k * z * x - s * y, k * z * y + s * x, c + k * z * z};
-    }
-    // 最近旋转（Higham 正交极分解）：把带噪/求和后的矩阵投影回最近正交阵。det 可能 ±1，调用方自检。
-    [[nodiscard]] static LinAlg::Mat3 nearestRotation(const LinAlg::Mat3 &M)
-    {
-        LinAlg::Mat3 R = M;
-        for (int it = 0; it < 32; ++it)
-        {
-            const LinAlg::Mat3 Rinv = R.inverse();
-            if (!Rinv)
-                break; // M 奇异 → 提前退出，det 自检会判退化
-            const LinAlg::Mat3 Rit = Rinv.transpose();
-            double diff = 0.0;
-            LinAlg::Mat3 next;
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                {
-                    next(r, c) = 0.5 * (R(r, c) + Rit(r, c));
-                    diff += std::abs(next(r, c) - R(r, c));
-                }
-            R = next;
-            if (diff < 1e-12)
-                break;
-        }
-        return R;
-    }
-    // 旋转对数（SO(3) → so(3)）：axis·angle 向量。角 0 → 零向量；角近 π 轴向不可靠。
-    [[nodiscard]] static LinAlg::Vec3 logRotation(const LinAlg::Mat3 &R)
-    {
-        double cosA = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) * 0.5;
-        cosA = cosA < -1.0 ? -1.0 : (cosA > 1.0 ? 1.0 : cosA);
-        const double angle = std::acos(cosA);
-        const LinAlg::Vec3 w{R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1)};
-        const double s = w.norm();
-        if (s < 1e-12)
-            return LinAlg::Vec3::Zeros(); // 近单位 → 零旋转
-        return (angle / s) * w;           // = angle · 单位轴
-    }
+    // ── SO(3) 流形工具（手眼标定 / 装配模型用；复杂实现见类外）──
+    [[nodiscard]] static LinAlg::Mat3 expmap(const LinAlg::Vec3 &rotvec);   // 指数映射（Rodrigues，弧度）
+    [[nodiscard]] static LinAlg::Mat3 nearestRotation(const LinAlg::Mat3 &M); // 最近旋转（Higham 极分解）
+    [[nodiscard]] static LinAlg::Vec3 logRotation(const LinAlg::Mat3 &R);     // 旋转对数（SO(3)→so(3)，弧度）
 
 private:
     // 裸包装:仅供已知正交的内部路径(exp/fromApprox/operator*/inverse)用，不对外——外部进不来非正交阵。
     explicit SO3(const LinAlg::Mat3 &m) : LinAlg::Mat3(m) {}
 };
+
+// ── SO3 inline 实现（类外，header-only）────────────────────────
+// 指数映射（Rodrigues，logRotation 的逆）：旋转向量 axis·angle（弧度）→ 旋转矩阵。PoE 正向的积木。
+//   R = cosθ·I + sinθ·[û]× + (1−cosθ)·ûûᵀ，θ=‖rotvec‖。近零 → 单位阵。
+inline LinAlg::Mat3 SO3::expmap(const LinAlg::Vec3 &rotvec)
+{
+    const double th = rotvec.norm();
+    if (th < 1e-12) return LinAlg::Mat3::Identity();
+    const LinAlg::Vec3 u = (1.0 / th) * rotvec;
+    const double c = std::cos(th), s = std::sin(th), k = 1.0 - c;
+    const double x = u.x(), y = u.y(), z = u.z();
+    return {c + k * x * x, k * x * y - s * z, k * x * z + s * y,
+            k * y * x + s * z, c + k * y * y, k * y * z - s * x,
+            k * z * x - s * y, k * z * y + s * x, c + k * z * z};
+}
+
+// 最近旋转（Higham 正交极分解）：把带噪/求和后的矩阵投影回最近正交阵。det 可能 ±1，调用方自检。
+inline LinAlg::Mat3 SO3::nearestRotation(const LinAlg::Mat3 &M)
+{
+    LinAlg::Mat3 R = M;
+    for (int it = 0; it < 32; ++it)
+    {
+        const LinAlg::Mat3 Rinv = R.inverse();
+        if (!Rinv)
+            break; // M 奇异 → 提前退出，det 自检会判退化
+        const LinAlg::Mat3 Rit = Rinv.transpose();
+        double diff = 0.0;
+        LinAlg::Mat3 next;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+            {
+                next(r, c) = 0.5 * (R(r, c) + Rit(r, c));
+                diff += std::abs(next(r, c) - R(r, c));
+            }
+        R = next;
+        if (diff < 1e-12)
+            break;
+    }
+    return R;
+}
+
+// 旋转对数（SO(3) → so(3)）：axis·angle 向量（弧度）。角 0 → 零向量；角近 π 轴向不可靠。
+inline LinAlg::Vec3 SO3::logRotation(const LinAlg::Mat3 &R)
+{
+    double cosA = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) * 0.5;
+    cosA = cosA < -1.0 ? -1.0 : (cosA > 1.0 ? 1.0 : cosA);
+    const double angle = std::acos(cosA);
+    const LinAlg::Vec3 w{R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1)};
+    const double s = w.norm();
+    if (s < 1e-12)
+        return LinAlg::Vec3::Zeros(); // 近单位 → 零旋转
+    return (angle / s) * w;           // = angle · 单位轴
+}
 
 // ============================================================
 // Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max]（°）
@@ -141,18 +150,20 @@ private:
 };
 
 // ============================================================
-// GimbalModel — 装配模型（关节列表）及"作动量 ↔ 朝向"换算
+// GimbalModel — 装配模型（关节列表）：作动量 ↔ 朝向
 //
 // 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节的（带符号）单位轴向按复合顺序排成一串。
 // 关节列表**就是模型的核心数据**，故 GimbalModel **IS-A** `std::vector<Joint>`（继承而非持有，轴数即
 // size()，不写死；每个 Joint 自带作动范围）。指数积(PoE)/旋量：
 //     R(θ₁,…,θ_N) = ∏ exp(θ_i[û_i]×)   （内旋=动轴=正序连乘）
-// 符号塌缩进轴向、轴序进列序。作动量 `Actuation`（每轴一个）依次喂前 N 根轴。
 //
-// 正向 toOrientation 用 PoE(逐轴连乘,任意 N)，通用且简单，收在基类。**反向 toAngles = 真逆运动学**，
-// 通用解复杂度极高、可能多解/无解（见 [[project_gimbal_inverse_kinematics]]），故**做成纯虚 → 基类抽象，
-// 每个具体模型自写简单闭式**：正交轴子类(WorldModel/PanTiltModel)复用 protected intrinsicXYZ 提取；
-// 将来非正交轴子类另写 Paden–Kahan。**无 fromJoints**——一袋任意关节没有已知反解，不能是可实例化模型。
+// 正向 toOrientation 通用且简单，收在基类。**反向 toAngles = 真逆运动学**，通用解复杂度极高、可能
+// 多解/无解（见 [[project_gimbal_inverse_kinematics]]），故**做成纯虚 → 基类抽象，每个具体模型自写
+// 简单闭式**：正交轴子类(WorldModel/PanTiltModel)复用 protected intrinsicXYZ 提取；将来非正交轴子类
+// 另写 Paden–Kahan。**无 fromJoints**——一袋任意关节没有已知反解，不能是可实例化模型。
+//
+// 「两个模型间换算」（世界↔云台）**不做成成员**——它是两台 model + 一个基座位姿的关系，不属于任一模型；
+// 就是几行 SO3 复合（`frame.toOrientation` / `inverse` / `toAngles`），在唯一用它的 RunPlan 里就地写。
 // ============================================================
 class GimbalModel : public std::vector<Joint>
 {
@@ -160,57 +171,52 @@ public:
     virtual ~GimbalModel() = default;
 
     // 作动量 → 朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
-    [[nodiscard]] SO3 toOrientation(const Actuation &act) const
-    {
-        constexpr double D2R = SO3::kPi / 180.0;
-        SO3 R; // 单位
-        for (std::size_t i = 0; i < size() && i < act.size(); ++i)
-            R = R * SO3::exp(act[i] * D2R * (*this)[i]); // 逐轴轴角指数(各保证正交)再复合
-        return R;
-    }
+    [[nodiscard]] SO3 toOrientation(const Actuation &act) const;
     // 朝向 → 作动量（反向 = 逆运动学）：**纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
     [[nodiscard]] virtual Actuation toAngles(const SO3 &R) const = 0;
-
-    // 在「pose 所在 frame 模型」与本模型间换算（pose/world 是 frame 的作动量，gimbal 是本模型的作动量）：
-    //   gimbalToWorld：R_world = R_pose·R_gimbal，回到 frame 作动量；
-    //   worldToGimbal：R_gimbal = R_pose⁻¹·R_world，落到本模型作动量。互逆。（toAngles 虚分派到各自模型）
-    [[nodiscard]] Actuation gimbalToWorld(const GimbalModel &frame, const Actuation &pose, const Actuation &gimbal) const
-    {
-        return frame.toAngles(frame.toOrientation(pose) * toOrientation(gimbal));
-    }
-    [[nodiscard]] Actuation worldToGimbal(const GimbalModel &frame, const Actuation &pose, const Actuation &world) const
-    {
-        return toAngles(frame.toOrientation(pose).inverse() * frame.toOrientation(world));
-    }
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : std::vector<Joint>(std::move(joints)) {}
 
     // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
     //（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。子类按自身轴数截断即作动量。
-    [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const
-    {
-        const LinAlg::Mat3 U = orthoBasis();
-        const LinAlg::Mat3 E = U.transpose() * R * U;
-        constexpr double R2D = 180.0 / SO3::kPi;
-        const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
-        return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁
-                std::asin(e02) * R2D,                              // θ₂
-                std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃
-    }
+    [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;
 
 private:
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
-    [[nodiscard]] LinAlg::Mat3 orthoBasis() const
-    {
-        const LinAlg::Vec3 a0 = (*this)[0];
-        const LinAlg::Vec3 a1 = (*this)[1];
-        const LinAlg::Vec3 a2 = size() > 2 ? LinAlg::Vec3((*this)[2]) : LinAlg::Vec3::cross(a0, a1);
-        return {a0.x(), a1.x(), a2.x(),
-                a0.y(), a1.y(), a2.y(),
-                a0.z(), a1.z(), a2.z()};
-    }
+    [[nodiscard]] LinAlg::Mat3 orthoBasis() const;
 };
+
+// ── GimbalModel inline 实现（类外，header-only）─────────────────
+inline SO3 GimbalModel::toOrientation(const Actuation &act) const
+{
+    constexpr double D2R = SO3::kPi / 180.0;
+    SO3 R; // 单位
+    for (std::size_t i = 0; i < size() && i < act.size(); ++i)
+        R = R * SO3::exp(act[i] * D2R * (*this)[i]); // 逐轴轴角指数(各保证正交)再复合
+    return R;
+}
+
+inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
+{
+    const LinAlg::Mat3 U = orthoBasis();
+    const LinAlg::Mat3 E = U.transpose() * R * U;
+    constexpr double R2D = 180.0 / SO3::kPi;
+    const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
+    return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁
+            std::asin(e02) * R2D,                              // θ₂
+            std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃
+}
+
+inline LinAlg::Mat3 GimbalModel::orthoBasis() const
+{
+    const LinAlg::Vec3 a0 = (*this)[0];
+    const LinAlg::Vec3 a1 = (*this)[1];
+    const LinAlg::Vec3 a2 = size() > 2 ? LinAlg::Vec3((*this)[2]) : LinAlg::Vec3::cross(a0, a1);
+    return {a0.x(), a1.x(), a2.x(),
+            a0.y(), a1.y(), a2.y(),
+            a0.z(), a1.z(), a2.z()};
+}
 
 // ============================================================
 // WorldModel — 世界系 ENU，本质是一台「三正交轴、内旋」的虚拟云台

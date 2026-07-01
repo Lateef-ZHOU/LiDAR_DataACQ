@@ -135,6 +135,13 @@ namespace AppConfig {
         static constexpr double elevationMin = -90.0;
         static constexpr double elevationMax = 90.0;
 
+        // 云台俯仰激励角（°）：标定四点隔点抬俯仰(pan 0/90/180/270、tilt 0/激励/0/激励)，令相邻相对转轴
+        // 不共线 → COMPASS(手机偏差)可解。全 0(只掰 pan)退化成只解 Base。用户可调：条件数随激励增大而改善
+        // 但边际递减、且近 90° 撞万向锁，故限 [30,60]；偏大越稳、偏小手机越不易滑。
+        static constexpr double gimbalTiltExcite = 40.0; // 默认（°）
+        static constexpr double gimbalTiltExciteMin = 30.0;
+        static constexpr double gimbalTiltExciteMax = 60.0;
+
         // 标定结果 / 采集页"现用标定"默认值：云台零位姿态三元组。
         // 零位方位角共用 azimuth 范围 [0,360]，零位高度角共用 elevation 范围 [-90,90]。
         static constexpr double zeroAzimuth = 0.0;   // 零位方位角默认（°）
