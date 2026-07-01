@@ -22,7 +22,7 @@ public:
     // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
     // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。这套知识属于
     // 物理云台，故由 GMB 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
-    static const GimbalModel kModel;
+    static const PanTiltModel kModel;
 
     // ── GMB 非 Plan 类指令（preset / 查询）────────────────
     // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
@@ -53,9 +53,6 @@ private:
     }
 };
 
-// 我们这台云台的装配模型：双轴 pan 绕 -ẑ（方位真北顺时针为正，作动 [0,360)）、tilt 绕 x̂
-//（抬头为正，作动 [0,90]），ENU。即 R = Rz(-az)·Rx(el)。换云台 = 改此一处的关节列表（轴向 + 作动范围）。
-inline const GimbalModel SerialDevice::kModel = GimbalModel::fromJoints({
-    {{0.0, 0.0, -1.0}, 0.0, 360.0}, // pan
-    {{1.0, 0.0, 0.0}, 0.0, 90.0},   // tilt
-});
+// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定：pan 绕 -ẑ、tilt 绕 x̂，ENU，R=Rz(-az)·Rx(el)）；
+// 此处只给作动范围 pan[0,360)/tilt[0,90]。换同构云台 = 改这一行的范围。
+inline const PanTiltModel SerialDevice::kModel{0.0, 360.0, 0.0, 90.0};

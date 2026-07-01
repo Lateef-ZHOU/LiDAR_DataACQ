@@ -1,10 +1,25 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
 
 #include "Algorithm/Matrix.h" // LinAlg::Vec3 / Mat3 + 线性代数底座
+
+// ════════════════════════════════════════════════════════════
+// 【单位契约】全工程角量：**跨边界一律「角度(°)」，弧度只活在 SO(3) 内核**
+//
+//   · canonical = 角度：凡跨边界 / 被存储 / 被传递的角量——Actuation、ProcessTask::dir、Task 参数、
+//     Joint 作动范围、WorldModel 三轴范围、落盘文件、UI 显示——全部是「度」。为什么选度而非弧度：
+//     UI / 文件 / 电机协议(PelcoD)三个外边界天生是度，只有最内核的 trig/exp 需要弧度；选度 → 换算
+//     只发生在内核门口一处，且内存里存的值人能读。
+//   · 弧度 = SO(3) 内核的实现细节，**绝不外逃**：仅 expmap / logRotation 及局部 trig 吃/吐弧度，
+//     它们在自己首/末行换算（`D2R`=deg→rad 进门、`R2D`=rad→deg 出门）。`D2R`/`R2D`/`DEG_TO_RAD`
+//     就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点（现仅 SO3::toOrientation/toAngles、
+//     WindProfile、WindBarbPlottable、SiteCalibration 输出处，各是一次门口换算，无泄漏）。
+//   · 铁律：任何函数若需弧度，就地换、就地用、就地换回，**不得把弧度写进 Actuation 或跨模块传递**。
+// ════════════════════════════════════════════════════════════
 
 // 作动量：一台 model 各轴的作动值（°），按关节位置对位，长度 = 轴数。原 SO3::Angles{h,v,roll} 三槽
 // 即此——它本就是「世界系这台三轴虚拟云台」的作动量（见 WorldModel）。世界角 / 云台角 / 角速度都是它，
@@ -134,17 +149,17 @@ private:
 //     R(θ₁,…,θ_N) = ∏ exp(θ_i[û_i]×)   （内旋=动轴=正序连乘）
 // 符号塌缩进轴向、轴序进列序。作动量 `Actuation`（每轴一个）依次喂前 N 根轴。
 //
-// 正向 toOrientation 用 PoE(逐轴连乘,任意 N);**反向 toAngles 反解尚未完工**——现借「补成正交 U∈SO(3)
-// (缺的列叉积补)，E=UᵀRU 还原标准内旋 XYZ 提取」临时实现，取前 N(=轴数)个分量。要求各轴正交(常见云台皆是)。
-// ctor 为 protected：供 fromJoints 及子类（WorldModel）调；外部只能经 fromJoints / 子类构造。
+// 正向 toOrientation 用 PoE(逐轴连乘,任意 N)，通用且简单，收在基类。**反向 toAngles = 真逆运动学**，
+// 通用解复杂度极高、可能多解/无解（见 [[project_gimbal_inverse_kinematics]]），故**做成纯虚 → 基类抽象，
+// 每个具体模型自写简单闭式**：正交轴子类(WorldModel/PanTiltModel)复用 protected intrinsicXYZ 提取；
+// 将来非正交轴子类另写 Paden–Kahan。**无 fromJoints**——一袋任意关节没有已知反解，不能是可实例化模型。
 // ============================================================
 class GimbalModel : public std::vector<Joint>
 {
 public:
-    // 通用且唯一的工厂：给一串关节（轴向 + 作动范围），按复合顺序。轴数 = 列表长度。
-    [[nodiscard]] static GimbalModel fromJoints(std::vector<Joint> joints) { return GimbalModel(std::move(joints)); }
+    virtual ~GimbalModel() = default;
 
-    // 作动量 → 朝向（PoE 正向）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
+    // 作动量 → 朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
     [[nodiscard]] SO3 toOrientation(const Actuation &act) const
     {
         constexpr double D2R = SO3::kPi / 180.0;
@@ -153,22 +168,12 @@ public:
             R = R * SO3::exp(act[i] * D2R * (*this)[i]); // 逐轴轴角指数(各保证正交)再复合
         return R;
     }
-    // 朝向 → 作动量（反向，反解待完善）：补成正交 U∈SO(3)，E=UᵀRU 还原标准内旋 XYZ 提取，取前 N(=轴数)个。
-    [[nodiscard]] Actuation toAngles(const SO3 &R) const
-    {
-        const LinAlg::Mat3 U = orthoBasis();
-        const LinAlg::Mat3 E = U.transpose() * R * U;
-        constexpr double R2D = 180.0 / SO3::kPi;
-        const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
-        const double all[3] = {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁ horizontal
-                               std::asin(e02) * R2D,                              // θ₂ vertical
-                               std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃ roll
-        return Actuation(all, all + std::min<std::size_t>(size(), 3));
-    }
+    // 朝向 → 作动量（反向 = 逆运动学）：**纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
+    [[nodiscard]] virtual Actuation toAngles(const SO3 &R) const = 0;
 
     // 在「pose 所在 frame 模型」与本模型间换算（pose/world 是 frame 的作动量，gimbal 是本模型的作动量）：
     //   gimbalToWorld：R_world = R_pose·R_gimbal，回到 frame 作动量；
-    //   worldToGimbal：R_gimbal = R_pose⁻¹·R_world，落到本模型作动量。互逆。
+    //   worldToGimbal：R_gimbal = R_pose⁻¹·R_world，落到本模型作动量。互逆。（toAngles 虚分派到各自模型）
     [[nodiscard]] Actuation gimbalToWorld(const GimbalModel &frame, const Actuation &pose, const Actuation &gimbal) const
     {
         return frame.toAngles(frame.toOrientation(pose) * toOrientation(gimbal));
@@ -180,6 +185,19 @@ public:
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : std::vector<Joint>(std::move(joints)) {}
+
+    // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
+    //（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。子类按自身轴数截断即作动量。
+    [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const
+    {
+        const LinAlg::Mat3 U = orthoBasis();
+        const LinAlg::Mat3 E = U.transpose() * R * U;
+        constexpr double R2D = 180.0 / SO3::kPi;
+        const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
+        return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁
+                std::asin(e02) * R2D,                              // θ₂
+                std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃
+    }
 
 private:
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
@@ -198,8 +216,8 @@ private:
 // WorldModel — 世界系 ENU，本质是一台「三正交轴、内旋」的虚拟云台
 //
 // 关键洞见：世界系不是独立概念，它就是个 GimbalModel——az/el/roll 即这台三轴虚拟云台的作动量。
-// 三轴取 û₁=-ẑ(方位,真北顺时针)、û₂=x̂(高度,抬头为正)、û₃=û₁×û₂=-ŷ(翻滚)，正是物理云台 orthoBasis
-// 一直在临时拼的那组正交基。物理云台与世界系经各自 toOrientation/toAngles 借 SO3 互转（见 worldToGimbal）。
+// 三轴取 û₁=-ẑ(方位,真北顺时针)、û₂=x̂(高度,抬头为正)、û₃=û₁×û₂=-ŷ(翻滚)，正是 orthoBasis 补出的正交基。
+// 反解：三正交轴直接 XYZ 提取，返回 {az, el, roll} 三作动量。
 // ============================================================
 class WorldModel : public GimbalModel
 {
@@ -208,5 +226,34 @@ public:
                                 {{1.0, 0.0, 0.0}, -90.0, 90.0},     // el 高度
                                 {{0.0, -1.0, 0.0}, -180.0, 180.0}}) // roll 翻滚
     {
+    }
+
+    [[nodiscard]] Actuation toAngles(const SO3 &R) const override
+    {
+        const auto e = intrinsicXYZ(R);
+        return {e[0], e[1], e[2]}; // az, el, roll
+    }
+};
+
+// ============================================================
+// PanTiltModel — 我们这台物理云台：双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
+//
+// 轴向/符号是「pan-tilt」的定义，固定写死；作动范围随设备，由 ctor 传入（换同构云台改范围即可）。
+// 反解 = 良定的 2-DOF 指向：正交双轴走 intrinsicXYZ，取前两分量 {pan, tilt}（第三分量 roll 双轴产生不出，
+// 丢弃即投到可达指向；基座真倾斜时这一丢是已知近似，见 [[project_gimbal_inverse_kinematics]]）。
+// ============================================================
+class PanTiltModel : public GimbalModel
+{
+public:
+    PanTiltModel(const double panMin, const double panMax, const double tiltMin, const double tiltMax)
+        : GimbalModel({{{0.0, 0.0, -1.0}, panMin, panMax},   // pan
+                       {{1.0, 0.0, 0.0}, tiltMin, tiltMax}}) // tilt
+    {
+    }
+
+    [[nodiscard]] Actuation toAngles(const SO3 &R) const override
+    {
+        const auto e = intrinsicXYZ(R);
+        return {e[0], e[1]}; // pan, tilt
     }
 };
