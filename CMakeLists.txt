@@ -116,7 +116,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/DAQDock.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/GMBDock.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/RUNDock.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/PLTDock.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/NoRollInteractorStyle.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h

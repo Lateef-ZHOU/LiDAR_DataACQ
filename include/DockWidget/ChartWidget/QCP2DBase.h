@@ -1,7 +1,11 @@
 #pragma once
 #include "qcustomplot.h"
 
+#include <functional>
 #include <numeric>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 
 #include "Params/RangeForLineEdit.h"
 
@@ -215,15 +219,17 @@ inline void QCP2DPanel::onMouseMove(QMouseEvent *event) {
 }
 
 // ============================================================
-// QCP2DBase — WS + CNR 双视图容器
+// QCP2DBase — WS + CNR 双视图 + 底部控件条（自包含绘图模块）
 //
-// 内部左右排列两个 QCP2DPanel，crosshair 联动。
-// 构造时传入 IntRangeForLineEdit 引用，内部完成信号连接。
+// IS-A QWidget：竖直排列 [ (WS|CNR 两 QCP2DPanel 并排) 撑满 + 底部控件条(距离/风速/CNR 区间) ]。
+// **自持区间参数**（原先由 PLTDock 外部传入并连线，现融进本类：拥有 dist_/ws_/cnr_，ctor 内自连到两
+// 面板的 setter）。上层只 new 出来摆进中央区、拿 updateWS/updateCNR 喂数据，不再 buildTab/connect。
+// crosshair 两面板联动。控件排在最下方（overlay 首步：图满上、控件贴底）。
 // ============================================================
 class QCP2DBase : public QWidget {
     Q_OBJECT public:
-    explicit QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange, const IntRangeForLineEdit &cnrRange,
-                       QWidget *parent = nullptr);
+    QCP2DBase(const QCP2DConfig &cfg, int distMin, int distMax, int wsMin, int wsMax,
+              int cnrMin, int cnrMax, const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
 
 public slots:
     // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
@@ -238,6 +244,7 @@ public slots:
     void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
 
 private:
+    IntRangeForLineEdit dist_, ws_, cnr_; // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     QCP2DPanel *wsPanel_;
     QCP2DPanel *cnrPanel_;
 };
@@ -246,25 +253,51 @@ private:
 // QCP2DBase — inline 实现（合并自 QCP2DBase.cpp，header-only）
 // ============================================================
 
-inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const IntRangeForLineEdit &distRange, const IntRangeForLineEdit &wsRange,
-                     const IntRangeForLineEdit &cnrRange, QWidget *parent) : QWidget(parent) {
+inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int distMax, const int wsMin,
+                            const int wsMax, const int cnrMin, const int cnrMax,
+                            const std::function<void(const QString &)> &m, QWidget *parent)
+    : QWidget(parent),
+      dist_("距离范围", distMin, distMax, m),
+      ws_("风速范围", wsMin, wsMax, wsMin, wsMax, m),
+      cnr_("CNR 范围", cnrMin, cnrMax, cnrMin, cnrMax, m) {
     wsPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(30, 144, 255), true);
     cnrPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(255, 100, 50), false);
 
-    wsPanel_->setDataRange(wsRange.lower(), wsRange.upper());
-    wsPanel_->setDistRange(distRange.lower(), distRange.upper());
-    cnrPanel_->setDataRange(cnrRange.lower(), cnrRange.upper());
-    cnrPanel_->setDistRange(distRange.lower(), distRange.upper());
+    wsPanel_->setDataRange(ws_.lower(), ws_.upper());
+    wsPanel_->setDistRange(dist_.lower(), dist_.upper());
+    cnrPanel_->setDataRange(cnr_.lower(), cnr_.upper());
+    cnrPanel_->setDistRange(dist_.lower(), dist_.upper());
 
-    connect(&distRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setDistRange);
-    connect(&wsRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setWSRange);
-    connect(&cnrRange, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setCNRRange);
+    connect(&dist_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setDistRange);
+    connect(&ws_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setWSRange);
+    connect(&cnr_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setCNRRange);
     connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
     connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
 
-    auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addWidget(wsPanel_);
-    layout->addWidget(cnrPanel_);
+    // 两图并排（撑满上方）
+    auto *plotRow = new QWidget;
+    auto *h = new QHBoxLayout(plotRow);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(0);
+    h->addWidget(wsPanel_);
+    h->addWidget(cnrPanel_);
+
+    // 底部控件条：距离 | 风速 | CNR 区间
+    auto *ctrl = new QWidget;
+    auto *g = new QGridLayout(ctrl);
+    g->setContentsMargins(8, 4, 8, 4);
+    g->setColumnStretch(1, 1);
+    g->setColumnStretch(2, 1);
+    int r = 0;
+    for (IntRangeForLineEdit *rg : {&dist_, &ws_, &cnr_}) {
+        g->addWidget(rg->label(), r, 0);
+        g->addWidget(rg->lowerEdit(), r, 1);
+        g->addWidget(rg->upperEdit(), r, 2);
+        ++r;
+    }
+
+    auto *v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->addWidget(plotRow, 1);
+    v->addWidget(ctrl);
 }

@@ -180,17 +180,13 @@ private slots:
     void onQueryV() { runManager_.ptz().handle().send(SerialDevice::buildQueryLatitude()); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
-    //   start* 占 GMB 锁的测试协程；btnTestStop 随启停切换可用性，中心■ 始终可停。
+    //   start* 占 GMB 锁的测试协程；btnTestStop 始终可用——停止对空闲设备是 no-op，设备锁机制自动兜底，
+    //   UI 不做"启动后才可停"的门控（那反而与锁状态脱节、易出 Bug）。
     void onAngleTestStart()
     {
-        if (runManager_.startGMBAngleTest({test.hAngle.value(), test.vAngle.value()}))
-            test.btnTestStop->setEnabled(true);
+        runManager_.startGMBAngleTest({test.hAngle.value(), test.vAngle.value()});
     }
-    void onTestStop()
-    {
-        runManager_.stopGMB();
-        test.btnTestStop->setEnabled(false);
-    }
+    void onTestStop() { runManager_.stopGMB(); }
     // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
     void onDirLeftUp() { startDirec(-1, +1); }
     void onDirUp() { startDirec(0, +1); }
@@ -207,8 +203,7 @@ private:
     {
         const Actuation velocity{static_cast<double>(signH * test.hSpeed.value()),
                                  static_cast<double>(signV * test.vSpeed.value())};
-        if (runManager_.startGMBDirecTest(velocity))
-            test.btnTestStop->setEnabled(true);
+        runManager_.startGMBDirecTest(velocity);
     }
 
     QWidget *buildSerialTab()
@@ -283,7 +278,6 @@ private:
         vLayout->addLayout(form);
 
         // ── 测试控制 ──────────────────────────────────────────────────
-        test.btnTestStop->setEnabled(false);
         auto *btnRow = new QHBoxLayout;
         btnRow->addWidget(test.btnTestStart);
         btnRow->addWidget(test.btnTestStop);

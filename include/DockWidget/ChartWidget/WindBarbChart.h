@@ -2,13 +2,19 @@
 #include "qcustomplot.h"
 
 #include <algorithm>
+#include <functional>
 #include <QDateTime>
+#include <QGridLayout>
+#include <QPointer>
+#include <QVBoxLayout>
 #include <QVector>
 
+#include "Params/ParamForLineEdit.h"
+#include "Params/RangeForLineEdit.h"
 #include "WindBarbPlottable.h"
 
 // ============================================================
-// WindBarbChart — 风羽图容器（QCustomPlot，X=时间 / Y=高度）
+// WindBarbPanel — 风羽图容器（QCustomPlot，X=时间 / Y=高度）
 //
 // 一张图一个 WindBarbPlottable（自持环形矩阵）。本容器只管：建轴（时间轴用
 // DateTime ticker、高度轴米）、把一列数据喂给 plottable、并暴露 appendColumn 槽供
@@ -21,11 +27,11 @@
 //   · 横/纵最多风羽数：转发给 plottable.setMaxBarbs，draw() 据此抽稀。
 // 旋钮变 → 对应 setter → refreshView/setMaxBarbs → 重绘；draw() 内 ROI + 步长自动重算。
 // ============================================================
-class WindBarbChart : public QCustomPlot
+class WindBarbPanel : public QCustomPlot
 {
     Q_OBJECT
 public:
-    explicit WindBarbChart(const WindBarbConfig &cfg, QWidget *parent = nullptr)
+    explicit WindBarbPanel(const WindBarbConfig &cfg, QWidget *parent = nullptr)
         : QCustomPlot(parent)
     {
         barb_ = new WindBarbPlottable(xAxis, yAxis, cfg); // ctor 自动注册到本 plot
@@ -111,4 +117,73 @@ private:
     int timeWinMin_ = 1440;             // 最近分钟数（默认 24h≈全显）
     int heightLo_ = 0, heightHi_ = 0;   // 高度窗（米）；hi<=lo 表示未设
     int maxHoriz_ = 200, maxVert_ = 200;
+};
+
+// ============================================================
+// WindBarbChart — 风羽绘图模块 = WindBarbPanel（图）+ 底部控件条
+//
+// 与 3D 对齐：QCustomPlot 是绘图画布、不宜内嵌控件，故图单拆成 WindBarbPanel，本类 IS-A QWidget，竖直
+// 排列 [面板撑满 + 底部控件条(时间窗/高度/横纵最多风羽)]。**自持参数**，ctor 内自连到面板 setter 并推初值。
+// 上层只 new + 摆位 + appendColumn 喂数据（转发给面板）。
+// ============================================================
+class WindBarbChart : public QWidget
+{
+    Q_OBJECT
+public:
+    WindBarbChart(const WindBarbConfig &cfg, const int heightMax, const int maxVDefault, const int maxVMax,
+                  const std::function<void(const QString &)> &m, QWidget *parent = nullptr)
+        : QWidget(parent),
+          timeMin_("时间窗（最近分钟）", 1440, 1, 1440, m),
+          height_("高度范围（米）", 0, heightMax, 0, heightMax, m),
+          maxH_("横向最多风羽", 200, 10, 2000, m),
+          maxV_("纵向最多风羽", maxVDefault, 10, maxVMax, m),
+          panel_(new WindBarbPanel(cfg))
+    {
+        connect(&timeMin_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setTimeWindowMinutes);
+        connect(&height_, &IntRangeForLineEdit::rangeEdited, panel_, &WindBarbPanel::setHeightRange);
+        connect(&maxH_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setMaxHoriz);
+        connect(&maxV_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setMaxVert);
+        panel_->setTimeWindowMinutes(timeMin_.value());
+        panel_->setHeightRange(height_.lower(), height_.upper());
+        panel_->setMaxHoriz(maxH_.value());
+        panel_->setMaxVert(maxV_.value());
+
+        auto *ctrl = new QWidget;
+        auto *g = new QGridLayout(ctrl);
+        g->setContentsMargins(8, 4, 8, 4);
+        g->setColumnStretch(1, 1);
+        g->setColumnStretch(2, 1);
+        int r = 0;
+        g->addWidget(timeMin_.label(), r, 0);
+        g->addWidget(timeMin_.edit(), r, 1, 1, 2);
+        ++r;
+        g->addWidget(height_.label(), r, 0);
+        g->addWidget(height_.lowerEdit(), r, 1);
+        g->addWidget(height_.upperEdit(), r, 2);
+        ++r;
+        g->addWidget(maxH_.label(), r, 0);
+        g->addWidget(maxH_.edit(), r, 1, 1, 2);
+        ++r;
+        g->addWidget(maxV_.label(), r, 0);
+        g->addWidget(maxV_.edit(), r, 1, 1, 2);
+
+        auto *v = new QVBoxLayout(this);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->addWidget(panel_, 1);
+        v->addWidget(ctrl);
+    }
+
+    // 供 FrameProcessor 喂一轮风廓线（invokeMethod 目标为本模块，转发到内部面板）。
+    void appendColumn(const QDateTime &time, const QVector<double> &height,
+                      const QVector<double> &speed, const QVector<double> &dir)
+    {
+        panel_->appendColumn(time, height, speed, dir);
+    }
+    void clearData() { panel_->clearData(); }
+
+private:
+    IntParamForLineEdit timeMin_;
+    IntRangeForLineEdit height_;
+    IntParamForLineEdit maxH_, maxV_;
+    QPointer<WindBarbPanel> panel_;
 };

@@ -73,6 +73,10 @@ public:
         connect(fixed.btnPaste, &QPushButton::clicked, this, &RUNDock::onFixedPaste);
         connect(four.btnPaste, &QPushButton::clicked, this, &RUNDock::onFourPaste);
         connect(siteCalib.btnCompute, &QPushButton::clicked, this, &RUNDock::onCompute);
+        connect(siteCalib.btnGoto1, &QPushButton::clicked, this, &RUNDock::onGoto1);
+        connect(siteCalib.btnGoto2, &QPushButton::clicked, this, &RUNDock::onGoto2);
+        connect(siteCalib.btnGoto3, &QPushButton::clicked, this, &RUNDock::onGoto3);
+        connect(siteCalib.btnGoto4, &QPushButton::clicked, this, &RUNDock::onGoto4);
 
         // ── 四轴等距 +90° 联动 ──
         connect(&four.h1, &DoubleParamForLineEdit::valueEdited, this, &RUNDock::onH1Edited);
@@ -182,6 +186,10 @@ public:
         DoubleParamForLineEdit roll2;
         DoubleParamForLineEdit roll3;
         DoubleParamForLineEdit roll4;
+        QPointer<QPushButton> btnGoto1 = new QPushButton("前往"); ///< 驱动云台到点①位姿（pan=0/tilt=0）
+        QPointer<QPushButton> btnGoto2 = new QPushButton("前往"); ///< 点②（pan=90/tilt=激励角）
+        QPointer<QPushButton> btnGoto3 = new QPushButton("前往"); ///< 点③（pan=180/tilt=0）
+        QPointer<QPushButton> btnGoto4 = new QPushButton("前往"); ///< 点④（pan=270/tilt=激励角）
         QPointer<QPushButton> btnCompute = new QPushButton("计算标定");
         DoubleParamForLineEdit outZeroAzimuth;
         DoubleParamForLineEdit outZeroElevation;
@@ -221,6 +229,13 @@ private slots:
         four.zeroRoll.setValue(siteCalib.outZeroRoll.value());
         status_.showMessage("已从工具页导入站点标定参数");
     }
+
+    // 前往标定点位姿：驱动云台到该点 pan/tilt（点②④的 tilt = 用户设的激励角，与 onCompute 保持一致）。
+    void onGoto1() { gotoPose(0.0, 0.0); }
+    void onGoto2() { gotoPose(90.0, siteCalib.tiltExcite.value()); }
+    void onGoto3() { gotoPose(180.0, 0.0); }
+    void onGoto4() { gotoPose(270.0, siteCalib.tiltExcite.value()); }
+    void gotoPose(const double pan, const double tilt) { runManager_.startGMBAngleTest({pan, tilt}); }
 
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
@@ -342,24 +357,27 @@ private:
             l->setFont(f);
             return l;
         };
-        // 每个测量点一行：行标签(云台 pan/tilt 指令) + [方位角][高度角][翻滚角] 并排——手机在该云台位姿下实测的世界系全朝向。
-        const auto addPointRow = [&](const DualDoubleParamForLineEdit &dp, const DoubleParamForLineEdit &roll) {
+        // 每个测量点两行（压窄）：行1 = 位姿标签 + [前往]（驱动云台到该 pan/tilt）；
+        // 行2 = [方位角][高度角][翻滚角] 并排——手机在该云台位姿下实测的世界系全朝向。
+        const auto addPointRow = [&](const DualDoubleParamForLineEdit &dp, const DoubleParamForLineEdit &roll,
+                                     QPushButton *goBtn) {
+            form->addRow(dp.label(), goBtn);
             auto *hb = new QHBoxLayout;
             hb->setContentsMargins(0, 0, 0, 0);
             hb->addWidget(dp.firstEdit());
             hb->addWidget(dp.secondEdit());
             hb->addWidget(roll.edit());
-            form->addRow(dp.label(), hb);
+            form->addRow(hb);
         };
 
-        form->addRow(bold(new QLabel(QStringLiteral("俯仰激励角（点②④的云台 tilt；偏大条件数越好、偏小手机越稳）"))));
+        form->addRow(bold(new QLabel(QStringLiteral("俯仰激励角（越大越好，但确保测量仪固定）"))));
         form->addRow(siteCalib.tiltExcite.label(), siteCalib.tiltExcite.edit());
 
-        form->addRow(bold(new QLabel(QStringLiteral("测量点（把云台开到行标签位姿，填手机实测：方位角 | 高度角 | 翻滚角）"))));
-        addPointRow(siteCalib.point1, siteCalib.roll1);
-        addPointRow(siteCalib.point2, siteCalib.roll2);
-        addPointRow(siteCalib.point3, siteCalib.roll3);
-        addPointRow(siteCalib.point4, siteCalib.roll4);
+        form->addRow(bold(new QLabel(QStringLiteral("测量点（方位角 | 高度角 | 翻滚角）"))));
+        addPointRow(siteCalib.point1, siteCalib.roll1, siteCalib.btnGoto1);
+        addPointRow(siteCalib.point2, siteCalib.roll2, siteCalib.btnGoto2);
+        addPointRow(siteCalib.point3, siteCalib.roll3, siteCalib.btnGoto3);
+        addPointRow(siteCalib.point4, siteCalib.roll4, siteCalib.btnGoto4);
 
         form->addRow(siteCalib.btnCompute);
 
