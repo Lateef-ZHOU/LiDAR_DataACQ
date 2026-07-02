@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <QDateTime>
-#include <QGridLayout>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QPointer>
 #include <QVBoxLayout>
 #include <QVector>
 
+#include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForLineEdit.h"
 #include "WindBarbPlottable.h"
@@ -135,37 +138,48 @@ public:
         : QWidget(parent),
           timeMin_("时间窗（最近分钟）", 1440, 1, 1440, m),
           height_("高度范围（米）", 0, heightMax, 0, heightMax, m),
-          maxH_("横向最多风羽", 200, 10, 2000, m),
-          maxV_("纵向最多风羽", maxVDefault, 10, maxVMax, m),
+          maxBarbs_("最多风羽", "横向", 200, 10, 2000, "纵向", maxVDefault, 10, maxVMax, m),
           panel_(new WindBarbPanel(cfg))
     {
         connect(&timeMin_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setTimeWindowMinutes);
         connect(&height_, &IntRangeForLineEdit::rangeEdited, panel_, &WindBarbPanel::setHeightRange);
-        connect(&maxH_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setMaxHoriz);
-        connect(&maxV_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setMaxVert);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, panel_, &WindBarbPanel::setMaxHoriz);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, panel_, &WindBarbPanel::setMaxVert);
         panel_->setTimeWindowMinutes(timeMin_.value());
         panel_->setHeightRange(height_.lower(), height_.upper());
-        panel_->setMaxHoriz(maxH_.value());
-        panel_->setMaxVert(maxV_.value());
+        panel_->setMaxHoriz(maxBarbs_.first());
+        panel_->setMaxVert(maxBarbs_.second());
 
+        // 底部控件条：时间窗 | 高度范围 | 最多风羽(横向|纵向)，各为一列「上 label + 下编辑框」，竖线分隔，一行。
+        const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
+            QFont lf = label->font();
+            lf.setBold(true);
+            label->setFont(lf); // 提示词加粗
+            auto *w = new QWidget;
+            auto *gv = new QVBoxLayout(w);
+            gv->setContentsMargins(0, 0, 0, 0);
+            gv->setSpacing(2);
+            gv->addWidget(label);
+            auto *ge = new QHBoxLayout;
+            ge->setContentsMargins(0, 0, 0, 0);
+            for (QWidget *e : editors) ge->addWidget(e);
+            gv->addLayout(ge);
+            return w;
+        };
+        const auto sep = [] {
+            auto *line = new QFrame;
+            line->setFrameShape(QFrame::VLine);
+            line->setFrameShadow(QFrame::Sunken);
+            return line;
+        };
         auto *ctrl = new QWidget;
-        auto *g = new QGridLayout(ctrl);
-        g->setContentsMargins(8, 4, 8, 4);
-        g->setColumnStretch(1, 1);
-        g->setColumnStretch(2, 1);
-        int r = 0;
-        g->addWidget(timeMin_.label(), r, 0);
-        g->addWidget(timeMin_.edit(), r, 1, 1, 2);
-        ++r;
-        g->addWidget(height_.label(), r, 0);
-        g->addWidget(height_.lowerEdit(), r, 1);
-        g->addWidget(height_.upperEdit(), r, 2);
-        ++r;
-        g->addWidget(maxH_.label(), r, 0);
-        g->addWidget(maxH_.edit(), r, 1, 1, 2);
-        ++r;
-        g->addWidget(maxV_.label(), r, 0);
-        g->addWidget(maxV_.edit(), r, 1, 1, 2);
+        auto *hc = new QHBoxLayout(ctrl);
+        hc->setContentsMargins(8, 4, 8, 4);
+        hc->addWidget(column(timeMin_.label(), {timeMin_.edit()}), 1);
+        hc->addWidget(sep());
+        hc->addWidget(column(height_.label(), {height_.lowerEdit(), height_.upperEdit()}), 1);
+        hc->addWidget(sep());
+        hc->addWidget(column(maxBarbs_.label(), {maxBarbs_.firstEdit(), maxBarbs_.secondEdit()}), 1);
 
         auto *v = new QVBoxLayout(this);
         v->setContentsMargins(0, 0, 0, 0);
@@ -184,6 +198,6 @@ public:
 private:
     IntParamForLineEdit timeMin_;
     IntRangeForLineEdit height_;
-    IntParamForLineEdit maxH_, maxV_;
+    DualIntParamForLineEdit maxBarbs_; // 横向|纵向最多风羽（合成一个双值控件）
     QPointer<WindBarbPanel> panel_;
 };

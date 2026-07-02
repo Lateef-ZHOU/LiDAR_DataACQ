@@ -24,8 +24,11 @@
 //   环形矩阵全程只 GUI 线程碰。
 //
 // 抽稀 + 定大小（每帧现算，见 draw）：时间窗/高度窗 = 两轴 range，铺满图床；按 maxHoriz/
-//   maxVert 双向抽稀敲定显示数量，横/纵可行间距各 = 图床宽高 / 显示数量，风羽大小取两者较
-//   小（× fillFactor 留缝）。窗口一变 → 轴 range 变 → 步长/大小自动重算，无需专门信道。
+//   maxVert 双向抽稀敲定显示数量，横/纵格距各 = 图床宽高 / 显示数量。
+// 独占空间模型：数据点 = 杆中点(旋转原点)，风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
+//   kBarbReach×杆长），取其外接正方形为「要求独占空间」，相邻不得干涉 → 边长 ≤ min(横格距,纵格距)。
+//   于是 杆长 = min(横格距,纵格距) / (2·kBarbReach) × fillFactor（各向同性、与风向无关）。
+//   窗口一变 → 轴 range 变 → 步长/大小自动重算，无需专门信道。
 //
 // 渲染：风速 → 羽毛分解（满羽 kFullFeatherSpeed=4m/s、半羽 kHalfFeatherSpeed=2m/s，
 //   ≥kMaxSpeed=24 即满羽 6 根并封顶）；颜色蓝→红随风速升高、≥kMaxSpeed 恒红。三个阈值是
@@ -36,7 +39,7 @@ struct WindBarbConfig
 {
     int heightBins;          // H：高度档数（固定网格，来自门数）
     int maxColumns;          // W：最大列数（时间窗容量），满则环形覆盖最旧
-    double fillFactor = 0.8; // 风羽大小 = min(横,纵间距) × 此值，留缝防相切
+    double fillFactor = 0.8; // 独占正方形占格距的比例，留缝防相切
 };
 
 class WindBarbPlottable : public QCPAbstractPlottable
@@ -77,6 +80,9 @@ private:
     static constexpr double kMaxSpeed = 24.0;        // ≥此：满羽 + 恒红（6 根满羽 = 24/4）
     static constexpr double kFullFeatherSpeed = 4.0; // 一根满羽代表的风速 (m/s)
     static constexpr double kHalfFeatherSpeed = 2.0; // 一根半羽代表的风速 (m/s)
+    // 风羽绕数据点(=杆中点)旋转的最远伸展 / 杆长：尾端满羽 tip 距中点 sqrt((L/2+skew)²+featherLen²)，
+    // skew=0.15L、featherLen=0.42L → ≈0.77L；取 0.8 留点余量。独占正方形边长 = 2·kBarbReach·杆长。
+    static constexpr double kBarbReach = 0.8;
 
     WindBarbConfig cfg_;
     int maxHoriz_ = 200;
@@ -222,9 +228,10 @@ inline void WindBarbPlottable::draw(QCPPainter *painter)
     const int shownV = (vertVisible + strideH - 1) / strideH;
 
     const QRect canvas = keyAxis()->axisRect()->rect(); // 图床（轴内绘图区）
-    const double barbSize = std::min(static_cast<double>(canvas.width()) / std::max(1, shownH),
-                                     static_cast<double>(canvas.height()) / std::max(1, shownV)) *
-                            cfg_.fillFactor;
+    // 独占正方形边长 = min(横格距,纵格距)×fillFactor；由「正方形 = 风羽外接圆」反推杆长。
+    const double cell = std::min(static_cast<double>(canvas.width()) / std::max(1, shownH),
+                                 static_cast<double>(canvas.height()) / std::max(1, shownV));
+    const double barbSize = cell * cfg_.fillFactor / (2.0 * kBarbReach);
 
     // ── 跨步遍历绘制 ──
     for (int c = c0; c <= c1; c += strideT)
@@ -251,19 +258,23 @@ inline void WindBarbPlottable::drawBarb(QCPPainter *painter, double x, double y,
     painter->setPen(pen);
     painter->setBrush(Qt::NoBrush);
 
-    // dirDeg = 气象“风的来向”(真北顺时针)。杆从数据点指向上风端；屏幕 y 向下 → 角度 (90-dir)、sin 取负。
+    // dirDeg = 气象“风的来向”(真北顺时针)。杆指向上风端；屏幕 y 向下 → 角度 (90-dir)、sin 取负。
     const double th = (90.0 - dirDeg) * kPi / 180.0;
-    const double ux = std::cos(th), uy = -std::sin(th); // 杆方向（数据点 → 上风端/尾端）
+    const double ux = std::cos(th), uy = -std::sin(th); // 杆方向（杆头 → 上风端/尾端）
     const double sx = -uy, sy = ux;                     // 羽毛伸出方向（杆的一侧）
 
-    const QPointF basePt(x, y);                            // 数据点
-    const QPointF tail(x + ux * sizePx, y + uy * sizePx); // 杆尾端（羽毛从这里向数据点方向排）
-    painter->drawLine(basePt, tail);
+    // 旋转原点 = 数据点 = 杆中点：杆头(无羽)、尾端(有羽)各朝相反方向伸出半根 sizePx，
+    // 使 0°/90° 等各朝向的风羽都以数据点居中、同列对齐。
+    const double halfLen = sizePx * 0.5;
+    const QPointF center(x, y);                                 // 数据点 = 杆中点
+    const QPointF headPt(x - ux * halfLen, y - uy * halfLen);   // 杆头（无羽端）
+    const QPointF tail(x + ux * halfLen, y + uy * halfLen);     // 上风端（羽毛从这里向杆头方向排）
+    painter->drawLine(headPt, tail);
 
     // 静风：小圈，无羽毛
     if (speed < kHalfFeatherSpeed * 0.5)
     {
-        painter->drawEllipse(basePt, sizePx * 0.12, sizePx * 0.12);
+        painter->drawEllipse(center, sizePx * 0.12, sizePx * 0.12);
         return;
     }
 
@@ -275,7 +286,7 @@ inline void WindBarbPlottable::drawBarb(QCPPainter *painter, double x, double y,
     const double featherLen = sizePx * 0.42;     // 满羽长度
     const double featherGap = sizePx * 0.15;     // 沿杆的羽毛间距
     const double skew = featherGap;              // 羽毛斜指尾端（沿杆分量）
-    double pos = sizePx;                         // 从尾端起，向数据点方向递减
+    double pos = halfLen;                        // 从尾端(+halfLen)起，向杆头方向递减
 
     const auto feather = [&](double lenScale) {
         const QPointF root(x + ux * pos, y + uy * pos);

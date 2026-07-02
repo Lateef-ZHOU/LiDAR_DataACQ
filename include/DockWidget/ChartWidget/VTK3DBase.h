@@ -18,7 +18,9 @@
 #include <vtkUnsignedLongLongArray.h>
 #include <vtkWarpScalar.h>
 #include <functional>
-#include <QGridLayout>
+#include <initializer_list>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QPointer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -279,27 +281,39 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const int rowMin, const int 
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::setColorMap);
     panel_->setColorMap(cmap_.value()); // 初始颜色图
 
-    // 底部控件条：距离门 | 频率 | 功率谱区间 + 颜色图
+    // 底部控件条：距离门 | 频率值 | 功率谱 | 颜色图，各为一列「上 label + 下编辑框」，竖线分隔，整体一行。
+    // 列宽随较宽者自适应 → label 可写得更详细。
+    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
+        QFont lf = label->font();
+        lf.setBold(true);
+        label->setFont(lf); // 提示词加粗
+        auto *w = new QWidget;
+        auto *gv = new QVBoxLayout(w);
+        gv->setContentsMargins(0, 0, 0, 0);
+        gv->setSpacing(2);
+        gv->addWidget(label);
+        auto *ge = new QHBoxLayout;
+        ge->setContentsMargins(0, 0, 0, 0);
+        for (QWidget *e : editors) ge->addWidget(e);
+        gv->addLayout(ge);
+        return w;
+    };
+    const auto sep = [] {
+        auto *line = new QFrame;
+        line->setFrameShape(QFrame::VLine);
+        line->setFrameShadow(QFrame::Sunken);
+        return line;
+    };
     auto *ctrl = new QWidget;
-    auto *g = new QGridLayout(ctrl);
-    g->setContentsMargins(8, 4, 8, 4);
-    g->setColumnStretch(1, 1);
-    g->setColumnStretch(2, 1);
-    int r = 0;
-    g->addWidget(row_.label(), r, 0);
-    g->addWidget(row_.lowerEdit(), r, 1);
-    g->addWidget(row_.upperEdit(), r, 2);
-    ++r;
-    g->addWidget(col_.label(), r, 0);
-    g->addWidget(col_.lowerEdit(), r, 1);
-    g->addWidget(col_.upperEdit(), r, 2);
-    ++r;
-    g->addWidget(val_.label(), r, 0);
-    g->addWidget(val_.lowerEdit(), r, 1);
-    g->addWidget(val_.upperEdit(), r, 2);
-    ++r;
-    g->addWidget(cmap_.label(), r, 0);
-    g->addWidget(cmap_.combo(), r, 1, 1, 2);
+    auto *hc = new QHBoxLayout(ctrl);
+    hc->setContentsMargins(8, 4, 8, 4);
+    hc->addWidget(column(row_.label(), {row_.lowerEdit(), row_.upperEdit()}), 1);
+    hc->addWidget(sep());
+    hc->addWidget(column(col_.label(), {col_.lowerEdit(), col_.upperEdit()}), 1);
+    hc->addWidget(sep());
+    hc->addWidget(column(val_.label(), {val_.lowerEdit(), val_.upperEdit()}), 1);
+    hc->addWidget(sep());
+    hc->addWidget(column(cmap_.label(), {cmap_.combo()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);

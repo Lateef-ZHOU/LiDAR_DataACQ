@@ -2,8 +2,9 @@
 #include "qcustomplot.h"
 
 #include <functional>
+#include <initializer_list>
 #include <numeric>
-#include <QGridLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
@@ -282,19 +283,37 @@ inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int
     h->addWidget(wsPanel_);
     h->addWidget(cnrPanel_);
 
-    // 底部控件条：距离 | 风速 | CNR 区间
+    // 底部控件条：每组「上 label + 下并排编辑框」为一列，组间竖线分隔，整体一行。
+    // 列宽随 label / 编辑框较宽者自适应 → label 可写得更详细。
+    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
+        QFont lf = label->font();
+        lf.setBold(true);
+        label->setFont(lf); // 提示词加粗
+        auto *w = new QWidget;
+        auto *gv = new QVBoxLayout(w);
+        gv->setContentsMargins(0, 0, 0, 0);
+        gv->setSpacing(2);
+        gv->addWidget(label);
+        auto *ge = new QHBoxLayout;
+        ge->setContentsMargins(0, 0, 0, 0);
+        for (QWidget *e : editors) ge->addWidget(e);
+        gv->addLayout(ge);
+        return w;
+    };
+    const auto sep = [] {
+        auto *line = new QFrame;
+        line->setFrameShape(QFrame::VLine);
+        line->setFrameShadow(QFrame::Sunken);
+        return line;
+    };
     auto *ctrl = new QWidget;
-    auto *g = new QGridLayout(ctrl);
-    g->setContentsMargins(8, 4, 8, 4);
-    g->setColumnStretch(1, 1);
-    g->setColumnStretch(2, 1);
-    int r = 0;
-    for (IntRangeForLineEdit *rg : {&dist_, &ws_, &cnr_}) {
-        g->addWidget(rg->label(), r, 0);
-        g->addWidget(rg->lowerEdit(), r, 1);
-        g->addWidget(rg->upperEdit(), r, 2);
-        ++r;
-    }
+    auto *hc = new QHBoxLayout(ctrl);
+    hc->setContentsMargins(8, 4, 8, 4);
+    hc->addWidget(column(dist_.label(), {dist_.lowerEdit(), dist_.upperEdit()}), 1);
+    hc->addWidget(sep());
+    hc->addWidget(column(ws_.label(), {ws_.lowerEdit(), ws_.upperEdit()}), 1);
+    hc->addWidget(sep());
+    hc->addWidget(column(cnr_.label(), {cnr_.lowerEdit(), cnr_.upperEdit()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
