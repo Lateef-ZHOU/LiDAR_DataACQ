@@ -8,7 +8,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
-#include "Params/RangeForLineEdit.h"
+#include "Params/RangeForSlider.h"
 
 // ============================================================
 // QCP2DConfig
@@ -245,7 +245,7 @@ public slots:
     void setCNRRange(const int &dataMin, const int &dataMax) const { cnrPanel_->setDataRange(dataMin, dataMax); }
 
 private:
-    IntRangeForLineEdit dist_, ws_, cnr_; // 自持区间参数（声明在面板指针之前，ctor 体内先用）
+    IntRangeForSlider dist_, ws_, cnr_; // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     QCP2DPanel *wsPanel_;
     QCP2DPanel *cnrPanel_;
 };
@@ -269,9 +269,9 @@ inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int
     cnrPanel_->setDataRange(cnr_.lower(), cnr_.upper());
     cnrPanel_->setDistRange(dist_.lower(), dist_.upper());
 
-    connect(&dist_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setDistRange);
-    connect(&ws_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setWSRange);
-    connect(&cnr_, &IntRangeForLineEdit::rangeEdited, this, &QCP2DBase::setCNRRange);
+    connect(&dist_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::setDistRange);
+    connect(&ws_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::setWSRange);
+    connect(&cnr_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::setCNRRange);
     connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
     connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
 
@@ -309,11 +309,11 @@ inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int
     auto *ctrl = new QWidget;
     auto *hc = new QHBoxLayout(ctrl);
     hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(dist_.label(), {dist_.lowerEdit(), dist_.upperEdit()}), 1);
+    hc->addWidget(column(dist_.label(), {dist_.slider()}), 1);
     hc->addWidget(sep());
-    hc->addWidget(column(ws_.label(), {ws_.lowerEdit(), ws_.upperEdit()}), 1);
+    hc->addWidget(column(ws_.label(), {ws_.slider()}), 1);
     hc->addWidget(sep());
-    hc->addWidget(column(cnr_.label(), {cnr_.lowerEdit(), cnr_.upperEdit()}), 1);
+    hc->addWidget(column(cnr_.label(), {cnr_.slider()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);

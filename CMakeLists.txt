@@ -82,6 +82,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ListForComboBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
+        ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
         # 协议层（framing 原语，不随设备变）
         ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h
@@ -111,6 +112,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
         ${CMAKE_SOURCE_DIR}/include/AppWindow.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
+        ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
         # Dock 面板（DockWidget 下统一收纳；各自自包含：build tab + PMF 接线；含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/DAQDock.h

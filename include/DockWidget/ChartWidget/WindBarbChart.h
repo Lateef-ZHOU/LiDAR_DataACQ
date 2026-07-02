@@ -13,7 +13,7 @@
 
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
-#include "Params/RangeForLineEdit.h"
+#include "Params/RangeForSlider.h"
 #include "WindBarbPlottable.h"
 
 // ============================================================
@@ -142,7 +142,7 @@ public:
           panel_(new WindBarbPanel(cfg))
     {
         connect(&timeMin_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setTimeWindowMinutes);
-        connect(&height_, &IntRangeForLineEdit::rangeEdited, panel_, &WindBarbPanel::setHeightRange);
+        connect(&height_, &IntRangeForSlider::rangeEdited, panel_, &WindBarbPanel::setHeightRange);
         connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, panel_, &WindBarbPanel::setMaxHoriz);
         connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, panel_, &WindBarbPanel::setMaxVert);
         panel_->setTimeWindowMinutes(timeMin_.value());
@@ -177,7 +177,7 @@ public:
         hc->setContentsMargins(8, 4, 8, 4);
         hc->addWidget(column(timeMin_.label(), {timeMin_.edit()}), 1);
         hc->addWidget(sep());
-        hc->addWidget(column(height_.label(), {height_.lowerEdit(), height_.upperEdit()}), 1);
+        hc->addWidget(column(height_.label(), {height_.slider()}), 1);
         hc->addWidget(sep());
         hc->addWidget(column(maxBarbs_.label(), {maxBarbs_.firstEdit(), maxBarbs_.secondEdit()}), 1);
 
@@ -197,7 +197,7 @@ public:
 
 private:
     IntParamForLineEdit timeMin_;
-    IntRangeForLineEdit height_;
+    IntRangeForSlider height_;
     DualIntParamForLineEdit maxBarbs_; // 横向|纵向最多风羽（合成一个双值控件）
     QPointer<WindBarbPanel> panel_;
 };

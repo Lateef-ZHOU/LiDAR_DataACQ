@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <QByteArray>
@@ -158,12 +159,12 @@ class IntParamForLineEdit final : public ParamForLineEdit<int> {
     explicit IntParamForLineEdit(const QString &text, const int defaultValue, const int min, const int max,
                                  std::function<void(const QString &)> messageCallback = {},
                                  QObject *parent = nullptr) : ParamForLineEdit(
-                                                                  text, defaultValue,
+                                                                  text, std::clamp(defaultValue, min, max), // 夹取初值到 [min,max]
                                                                   new QRegularExpressionValidator(
                                                                       QRegularExpression(
                                                                           min < 0 ? QStringLiteral("^-?\\d{0,10}$") :
                                                                               QStringLiteral("^\\d{0,10}$"))),
-                                                                  format(defaultValue), hint(min, max),
+                                                                  format(std::clamp(defaultValue, min, max)), hint(min, max),
                                                                   [this](const bool &ok, const int &v) {
                                                                       if (ok) emit valueEdited(v);
                                                                   }, std::move(messageCallback), parent),
@@ -198,12 +199,12 @@ class Int64ParamForLineEdit final : public ParamForLineEdit<qint64> {
     explicit Int64ParamForLineEdit(const QString &text, const qint64 defaultValue, const qint64 min, const qint64 max,
                                    std::function<void(const QString &)> messageCallback = {},
                                    QObject *parent = nullptr) : ParamForLineEdit(
-                                                                    text, defaultValue,
+                                                                    text, std::clamp(defaultValue, min, max), // 夹取初值到 [min,max]
                                                                     new QRegularExpressionValidator(
                                                                         QRegularExpression(
                                                                             min < 0 ? QStringLiteral("^-?\\d{0,19}$") :
                                                                                 QStringLiteral("^\\d{0,19}$"))),
-                                                                    format(defaultValue), hint(min, max),
+                                                                    format(std::clamp(defaultValue, min, max)), hint(min, max),
                                                                     [this](const bool &ok, const qint64 &v) {
                                                                         if (ok) emit valueEdited(v);
                                                                     }, std::move(messageCallback), parent),
@@ -238,13 +239,13 @@ class DoubleParamForLineEdit final : public ParamForLineEdit<double> {
     explicit DoubleParamForLineEdit(const QString &text, const double defaultValue, const double min, const double max,
                                     std::function<void(const QString &)> messageCallback = {},
                                     QObject *parent = nullptr) : ParamForLineEdit(
-                                                                     text, defaultValue,
+                                                                     text, std::clamp(defaultValue, min, max), // 夹取初值到 [min,max]
                                                                      new QRegularExpressionValidator(
                                                                          QRegularExpression(
                                                                              min < 0 ? QStringLiteral(
                                                                                            "^-?\\d{0,6}(\\.\\d{0,4})?$") :
                                                                                  QStringLiteral("^\\d{0,6}(\\.\\d{0,4})?$"))),
-                                                                     format(defaultValue), hint(min, max),
+                                                                     format(std::clamp(defaultValue, min, max)), hint(min, max),
                                                                      [this](const bool &ok, const double &v) {
                                                                          if (ok) emit valueEdited(v);
                                                                      }, std::move(messageCallback), parent),

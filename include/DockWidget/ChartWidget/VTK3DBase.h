@@ -28,6 +28,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForLineEdit.h"
+#include "Params/RangeForSlider.h"
 
 // ============================================================
 // VTK3DConfig
@@ -260,7 +261,7 @@ class VTK3DBase : public QWidget {
     void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const { panel_->updateSpectrum(spec); }
 
 private:
-    IntRangeForLineEdit row_, col_;
+    IntRangeForSlider row_, col_;
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_;
     QPointer<VTK3DPanel> panel_;
@@ -275,8 +276,8 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const int rowMin, const int 
       val_("功率谱范围", valMin, valMax, m),
       cmap_("颜色图", m),
       panel_(new VTK3DPanel(cfg)) {
-    connect(&col_, &IntRangeForLineEdit::rangeEdited, panel_, &VTK3DPanel::setColRange);
-    connect(&row_, &IntRangeForLineEdit::rangeEdited, panel_, &VTK3DPanel::setRowRange);
+    connect(&col_, &IntRangeForSlider::rangeEdited, panel_, &VTK3DPanel::setColRange);
+    connect(&row_, &IntRangeForSlider::rangeEdited, panel_, &VTK3DPanel::setRowRange);
     connect(&val_, &Int64RangeForLineEdit::rangeEdited, panel_, &VTK3DPanel::setValRange);
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::setColorMap);
     panel_->setColorMap(cmap_.value()); // 初始颜色图
@@ -307,9 +308,9 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const int rowMin, const int 
     auto *ctrl = new QWidget;
     auto *hc = new QHBoxLayout(ctrl);
     hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(row_.label(), {row_.lowerEdit(), row_.upperEdit()}), 1);
+    hc->addWidget(column(row_.label(), {row_.slider()}), 1);
     hc->addWidget(sep());
-    hc->addWidget(column(col_.label(), {col_.lowerEdit(), col_.upperEdit()}), 1);
+    hc->addWidget(column(col_.label(), {col_.slider()}), 1);
     hc->addWidget(sep());
     hc->addWidget(column(val_.label(), {val_.lowerEdit(), val_.upperEdit()}), 1);
     hc->addWidget(sep());

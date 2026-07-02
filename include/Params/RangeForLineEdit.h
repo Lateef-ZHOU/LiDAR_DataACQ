@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <QDateTime>
 #include <QLabel>
@@ -80,8 +81,12 @@ public:
         : RangeForLineEditBase(text, pattern,
                                QStringLiteral("[%1, %2]").arg(initialMin, initialMax),
                                initialLower, initialUpper, std::move(messageCallback), parent),
-          lower_(defaultLower), upper_(defaultUpper),
-          min_(min), max_(max), callback_(std::move(callback)) {}
+          // 收敛夹取（同 RangeSlider）：越界/倒挂的初值一律夹回合法区间，杜绝 setLower/setUpper
+          // 互锁的卡死非法态。成员按声明序 min_→max_→lower_→upper_ 初始化，故引用链合法。
+          min_(min), max_(std::max(min, max)),
+          lower_(std::clamp(defaultLower, min_, max_)),
+          upper_(std::clamp(defaultUpper, lower_, max_)),
+          callback_(std::move(callback)) {}
 
     virtual ~RangeForLineEdit() = default;
 
@@ -108,6 +113,13 @@ public:
     }
 
 protected:
+    // 把两个 edit 的显示同步到（可能被 ctor 夹过的）当前值。虚函数 toString 只有在最派生类构造
+    // 完成后才可安全调用，故本方法由各叶子 ctor 体调用（在模板 ctor 里调 = 纯虚调用，UB）。
+    void syncEditsToValues() {
+        refreshLowerEdit();
+        refreshUpperEdit();
+    }
+
     // editingFinished 的槽体（依赖 T，故在 TBase）。
     void commitLower() {
         const QString input = lowerEdit_->text();
@@ -157,7 +169,7 @@ private:
         upperEdit_->setText(toString(upper_));
     }
 
-    T lower_, upper_, min_, max_;
+    T min_, max_, lower_, upper_; // 声明序即初始化序：min_/max_ 先定，lower_/upper_ 的夹取才能引用之
     std::function<void(bool, const T &, const T &)> callback_;
 };
 
@@ -175,7 +187,7 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,10}$") : QStringLiteral("^\\d{0,10}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) {}
+        [this](const bool &ok, const int &l, const int &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) { syncEditsToValues(); }
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit IntRangeForLineEdit(const QString &text, const int min, const int max,
@@ -206,7 +218,7 @@ public:
         text, defaultLower, defaultUpper, min, max,
         QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,19}$") : QStringLiteral("^\\d{0,19}$")), toString(min),
         toString(max), toString(defaultLower), toString(defaultUpper),
-        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) {}
+        [this](const bool &ok, const qint64 &l, const qint64 &u) { if (ok) emit rangeEdited(l, u); }, std::move(messageCallback), parent) { syncEditsToValues(); }
 
     // 自适应范围：初始 lower == upper，isAutoRange() == true
     explicit Int64RangeForLineEdit(const QString &text, const qint64 min, const qint64 max,
@@ -245,7 +257,7 @@ public:
               min.toString(kFormat), max.toString(kFormat),
               defaultLower.toString(kFormat), defaultUpper.toString(kFormat),
               [this](const bool &ok, const QDateTime &l, const QDateTime &u) { if (ok) emit rangeEdited(l, u); },
-              std::move(messageCallback), parent) {}
+              std::move(messageCallback), parent) { syncEditsToValues(); }
 
 signals:
     void rangeEdited(const QDateTime &lower, const QDateTime &upper);

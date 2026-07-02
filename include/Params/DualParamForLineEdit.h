@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <QLabel>
@@ -188,14 +189,16 @@ class DualIntParamForLineEdit final : public DualParamForLineEdit<int> {
                                      std::function<void(const QString &)> messageCallback = {},
                                      QObject *parent = nullptr) : DualParamForLineEdit(
                                                                       text,
-                                                                      firstName, firstDefault, makeValidator(firstMin),
-                                                                      format(firstDefault),
+                                                                      firstName, std::clamp(firstDefault, firstMin, firstMax),
+                                                                      makeValidator(firstMin),
+                                                                      format(std::clamp(firstDefault, firstMin, firstMax)),
                                                                       hint(firstName, firstMin, firstMax),
                                                                       [this](const bool &ok, const int &v) {
                                                                           if (ok) emit firstEdited(v);
                                                                       },
-                                                                      secondName, secondDefault, makeValidator(secondMin),
-                                                                      format(secondDefault),
+                                                                      secondName, std::clamp(secondDefault, secondMin, secondMax),
+                                                                      makeValidator(secondMin),
+                                                                      format(std::clamp(secondDefault, secondMin, secondMax)),
                                                                       hint(secondName, secondMin, secondMax),
                                                                       [this](const bool &ok, const int &v) {
                                                                           if (ok) emit secondEdited(v);
@@ -244,14 +247,16 @@ class DualDoubleParamForLineEdit final : public DualParamForLineEdit<double> {
                                         std::function<void(const QString &)> messageCallback = {},
                                         QObject *parent = nullptr) : DualParamForLineEdit(
                                                                          text,
-                                                                         firstName, firstDefault, makeValidator(firstMin),
-                                                                         format(firstDefault),
+                                                                         firstName, std::clamp(firstDefault, firstMin, firstMax),
+                                                                         makeValidator(firstMin),
+                                                                         format(std::clamp(firstDefault, firstMin, firstMax)),
                                                                          hint(firstName, firstMin, firstMax),
                                                                          [this](const bool &ok, const double &v) {
                                                                              if (ok) emit firstEdited(v);
                                                                          },
-                                                                         secondName, secondDefault, makeValidator(secondMin),
-                                                                         format(secondDefault),
+                                                                         secondName, std::clamp(secondDefault, secondMin, secondMax),
+                                                                         makeValidator(secondMin),
+                                                                         format(std::clamp(secondDefault, secondMin, secondMax)),
                                                                          hint(secondName, secondMin, secondMax),
                                                                          [this](const bool &ok, const double &v) {
                                                                              if (ok) emit secondEdited(v);
