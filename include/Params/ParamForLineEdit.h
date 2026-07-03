@@ -305,18 +305,20 @@ class IPv4ParamForLineEdit final : public ParamForLineEdit<quint32> {
 
     static QString hint() { return QStringLiteral("A.B.C.D"); }
 
+    // 原生类型构造（主）：默认值直接给 quint32（IP 打包成 32 位，与本类值类型一致）。
     explicit IPv4ParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
-                                  const QString &defaultAddr = QStringLiteral("0.0.0.0"),
-                                  QObject *parent = nullptr) : ParamForLineEdit(
-                                                                   text, parse(defaultAddr),
-                                                                   new QRegularExpressionValidator(
-                                                                       QRegularExpression(
-                                                                           QStringLiteral(
-                                                                               "^(\\d{0,3}\\.){0,3}\\d{0,3}$"))),
-                                                                   format(parse(defaultAddr)), hint(),
-                                                                   [this](const bool &ok, const quint32 &v) {
-                                                                       if (ok) emit valueEdited(v);
-                                                                   }, std::move(messageCallback), parent) {}
+                                  quint32 defaultAddr = 0, QObject *parent = nullptr)
+        : ParamForLineEdit(text, defaultAddr,
+                           new QRegularExpressionValidator(
+                               QRegularExpression(QStringLiteral("^(\\d{0,3}\\.){0,3}\\d{0,3}$"))),
+                           format(defaultAddr), hint(),
+                           [this](const bool &ok, const quint32 &v) { if (ok) emit valueEdited(v); },
+                           std::move(messageCallback), parent) {}
+
+    // 字符串便利构造：静态 parse 转 quint32 后**转发**到原生构造（书写形式 → 原生值，只解析一次）。
+    IPv4ParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback,
+                         const QString &defaultAddr, QObject *parent = nullptr)
+        : IPv4ParamForLineEdit(text, std::move(messageCallback), parse(defaultAddr), parent) {}
 
     [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
 
@@ -379,18 +381,20 @@ class MACParamForLineEdit final : public ParamForLineEdit<QByteArray> {
 
     static QString hint() { return QStringLiteral("AA-BB-CC-DD-EE-FF"); }
 
+    // 原生类型构造（主）：默认值直接给 QByteArray（6 字节网络序，与本类值类型一致）。
     explicit MACParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
-                                 const QString &defaultMAC = QStringLiteral("00-00-00-00-00-00"),
-                                 QObject *parent = nullptr) : ParamForLineEdit(
-                                                                  text, parse(defaultMAC),
-                                                                  new LenientValidator(
-                                                                      QRegularExpression(
-                                                                          QStringLiteral(
-                                                                              "^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$"))),
-                                                                  format(parse(defaultMAC)), hint(),
-                                                                  [this](const bool &ok, const QByteArray &v) {
-                                                                      if (ok) emit valueEdited(v);
-                                                                  }, std::move(messageCallback), parent) {}
+                                 QByteArray defaultMAC = QByteArray(6, '\0'), QObject *parent = nullptr)
+        : ParamForLineEdit(text, defaultMAC,
+                           new LenientValidator(
+                               QRegularExpression(QStringLiteral("^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$"))),
+                           format(defaultMAC), hint(),
+                           [this](const bool &ok, const QByteArray &v) { if (ok) emit valueEdited(v); },
+                           std::move(messageCallback), parent) {}
+
+    // 字符串便利构造：静态 parse 转 QByteArray 后**转发**到原生构造。
+    MACParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback,
+                        const QString &defaultMAC, QObject *parent = nullptr)
+        : MACParamForLineEdit(text, std::move(messageCallback), parse(defaultMAC), parent) {}
 
 signals:
     void valueEdited(const QByteArray &value);

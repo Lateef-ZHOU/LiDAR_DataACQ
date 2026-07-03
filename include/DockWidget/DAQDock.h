@@ -1,12 +1,14 @@
 #pragma once
+#include <QByteArray>
 #include <QDockWidget>
 #include <QFormLayout>
 #include <QPointer>
 #include <QPushButton>
+#include <QString>
 #include <QTabWidget>
+#include <QtGlobal>
 #include <QWidget>
 #include <functional>
-#include "AppConfig.h"
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -16,14 +18,31 @@
 // ============================================================
 // DAQDock — 数采（DAQ）配置面板（QDockWidget 子类，纯头实现，自包含）
 //
-// 原 AppParamUIStore::DAQModule 的成员（网络 / 采集参数 / 采集测试 三 sub-struct）直接
-// 并入本 Dock。Dock 自己 build 三个 tab，并把按钮用 **PMF 接到自己的具名槽**
-// （receiver = this，QDockWidget 是 QObject → ~QObject 自动断连，天然不悬空）。
+// AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
+// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。三个 tab / 按钮 PMF 接线不变。
 // 跨层调用走 runManager_.daq().handle() / startDAQTest——后端设备对 UI 仍零认知。
-// 小工程编译代价忽略不计，方法全部 inline 在头里，不再拆 .cpp。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
+
+public:
+    // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
+    struct Config {
+        // 网络。IPv4/MAC 用**原生值类型** quint32 / QByteArray（对齐 IPv4ParamForLineEdit=ParamForLineEdit<quint32>、
+        // MACParamForLineEdit=ParamForLineEdit<QByteArray>，也与 DAQParams 里的 quint32/字节一致）。可读的点分/冒号
+        // 书写形式留在 AppConfig，由 AppWindow 用 Param 的静态 parse 转成原生值填入（书写与类型两全）。
+        quint32 hostIPv4;
+        int hostPort, hostPortMin, hostPortMax;
+        QByteArray deviceMAC;
+        quint32 deviceIPv4;
+        int devicePort, devicePortMin, devicePortMax;
+        // 采集参数（duration 同时供「采集参数」与「采集测试」两页）
+        int gain, gainMin, gainMax;
+        int maxValue, maxValueMin, maxValueMax;
+        int duration, durationMin, durationMax;
+    };
+
+private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
     RUNManager &runManager_;
@@ -31,8 +50,10 @@ class DAQDock : public QDockWidget {
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    explicit DAQDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
-        : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager)
+    // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
+    explicit DAQDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+        : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
+          network(showMsg_, cfg), params(showMsg_, cfg), test(showMsg_, cfg)
     {
         auto *tab = new QTabWidget(this);
         tab->setUsesScrollButtons(false);
@@ -52,15 +73,13 @@ public:
 
     // ── 网络 ──────────────────────────────────────────────────
     struct Network {
-        explicit Network(const std::function<void(const QString &)> &m)
+        Network(const std::function<void(const QString &)> &m, const Config &c)
             : networkInterface("网卡", {}, m),
-              hostIPv4("本机 IPv4", m, AppConfig::DAQNetwork::hostIPv4),
-              hostPort("本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin,
-                       AppConfig::DAQNetwork::hostPortMax, m),
-              deviceMAC("设备 MAC", m, AppConfig::DAQNetwork::deviceMAC),
-              deviceIPv4("设备 IPv4", m, AppConfig::DAQNetwork::deviceIPv4),
-              devicePort("设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
-                         AppConfig::DAQNetwork::devicePortMax, m) {}
+              hostIPv4("本机 IPv4", m, c.hostIPv4),
+              hostPort("本机端口", c.hostPort, c.hostPortMin, c.hostPortMax, m),
+              deviceMAC("设备 MAC", m, c.deviceMAC),
+              deviceIPv4("设备 IPv4", m, c.deviceIPv4),
+              devicePort("设备端口", c.devicePort, c.devicePortMin, c.devicePortMax, m) {}
         NetworkInterfaceListForComboBox networkInterface;
         IPv4ParamForLineEdit hostIPv4;
         IntParamForLineEdit hostPort;
@@ -69,33 +88,30 @@ public:
         IntParamForLineEdit devicePort;
         QPointer<QPushButton> btnConnect = new QPushButton("连接设备");
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
-    } network{showMsg_};
+    } network;
 
     // ── 采集参数 ──────────────────────────────────────────────
     struct Params {
-        explicit Params(const std::function<void(const QString &)> &m)
-            : gain("增益", AppConfig::DAQAcqer::gain, AppConfig::DAQAcqer::gainMin, AppConfig::DAQAcqer::gainMax, m),
-              maxValue("最大值", AppConfig::DAQAcqer::maxValue, AppConfig::DAQAcqer::maxValueMin,
-                       AppConfig::DAQAcqer::maxValueMax, m),
-              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-                       AppConfig::DAQAcqer::durationMax, m) {}
+        Params(const std::function<void(const QString &)> &m, const Config &c)
+            : gain("增益", c.gain, c.gainMin, c.gainMax, m),
+              maxValue("最大值", c.maxValue, c.maxValueMin, c.maxValueMax, m),
+              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
         IntParamForLineEdit gain;
         IntParamForLineEdit maxValue;
         IntParamForLineEdit duration;
         QPointer<QPushButton> btnSend = new QPushButton("发送参数");
-    } params{showMsg_};
+    } params;
 
     // ── 采集测试 ──────────────────────────────────────────────
     struct Test {
-        explicit Test(const std::function<void(const QString &)> &m)
+        Test(const std::function<void(const QString &)> &m, const Config &c)
             : save("保存数据", false, m),
-              duration("累积时长（s）", AppConfig::DAQAcqer::duration, AppConfig::DAQAcqer::durationMin,
-                       AppConfig::DAQAcqer::durationMax, m) {}
+              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
         BoolForCheckBox save;
         IntParamForLineEdit duration;
         QPointer<QPushButton> btnStart = new QPushButton("开始采集");
         QPointer<QPushButton> btnStop = new QPushButton("停止采集");
-    } test{showMsg_};
+    } test;
 
 private slots:
     // 按钮 → 设备（PMF 具名槽，receiver=this）

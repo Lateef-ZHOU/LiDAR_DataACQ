@@ -48,21 +48,33 @@ public:
         applyTheme();                       // 暗/浅主题随调色板（同 QCP2DPanel）
     }
 
-public slots:
-    // [GUI] 追加一列并按当前窗口刷新（worker 算完一轮风廓线 → invokeMethod 到此）。
-    // 入参是本轮完成时刻的 QDateTime；DateTime 轴以「秒数」为键，转换在此一处完成。
+public:
+    // [GUI] 追加一列（worker 算完一轮风廓线 → 经 Base 转发到此）。入参是本轮完成时刻的 QDateTime；
+    // DateTime 轴以「秒数」为键，转换在此一处完成。重绘的窗口施加留给 render（由 Base 紧随调用）。
     void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
     {
         barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
-        refreshView();
     }
-
-    void setTimeWindowMinutes(int minutes) { timeWinMin_ = std::max(1, minutes); refreshView(); }
-    void setHeightRange(int lo, int hi) { heightLo_ = lo; heightHi_ = hi; refreshView(); }
-    void setMaxHoriz(int n) { maxHoriz_ = std::max(1, n); barb_->setMaxBarbs(maxHoriz_, maxVert_); }
-    void setMaxVert(int n) { maxVert_ = std::max(1, n); barb_->setMaxBarbs(maxHoriz_, maxVert_); }
     void clearData() { barb_->clearData(); }
+
+    // 纯渲染：窗口参数全由上层（WindBarbChart 读参数）传入，本类不缓存、不回报。
+    // 时间窗 = 最近 timeWinMin 分钟；高度窗 = [heightLo, heightHi]（hi<=lo 则不设、保持现状）。
+    void render(int timeWinMin, int heightLo, int heightHi, int maxHoriz, int maxVert)
+    {
+        barb_->setMaxBarbs(maxHoriz, maxVert);
+        bool found = false;
+        const QCPRange kr = barb_->getKeyRange(found);
+        if (found)
+        {
+            const double hi = kr.upper;
+            const double lo = std::max(kr.lower, hi - static_cast<double>(std::max(1, timeWinMin)) * 60.0);
+            xAxis->setRange(lo, hi);
+        }
+        if (heightHi > heightLo)
+            yAxis->setRange(heightLo, heightHi);
+        replot(rpQueuedReplot);
+    }
 
 protected:
     // 主题切换（暗/浅）→ 重新上色，同 QCP2DPanel。
@@ -100,26 +112,7 @@ private:
         replot();
     }
 
-    // 时间窗 = 最近 timeWinMin_ 分钟；高度窗 = [heightLo_, heightHi_]（hi<=lo 则不设、保持现状）。
-    void refreshView()
-    {
-        bool found = false;
-        const QCPRange kr = barb_->getKeyRange(found);
-        if (found)
-        {
-            const double hi = kr.upper;
-            const double lo = std::max(kr.lower, hi - static_cast<double>(timeWinMin_) * 60.0);
-            xAxis->setRange(lo, hi);
-        }
-        if (heightHi_ > heightLo_)
-            yAxis->setRange(heightLo_, heightHi_);
-        replot(rpQueuedReplot);
-    }
-
-    WindBarbPlottable *barb_ = nullptr; // 由本 QCustomPlot 拥有
-    int timeWinMin_ = 1440;             // 最近分钟数（默认 24h≈全显）
-    int heightLo_ = 0, heightHi_ = 0;   // 高度窗（米）；hi<=lo 表示未设
-    int maxHoriz_ = 200, maxVert_ = 200;
+    WindBarbPlottable *barb_ = nullptr; // 由本 QCustomPlot 拥有；范围/窗口状态一律不留（真源在 Base 参数）
 };
 
 // ============================================================
@@ -141,14 +134,11 @@ public:
           maxBarbs_("最多风羽", "横向", 200, 10, 2000, "纵向", maxVDefault, 10, maxVMax, m),
           panel_(new WindBarbPanel(cfg))
     {
-        connect(&timeMin_, &IntParamForLineEdit::valueEdited, panel_, &WindBarbPanel::setTimeWindowMinutes);
-        connect(&height_, &IntRangeForSlider::rangeEdited, panel_, &WindBarbPanel::setHeightRange);
-        connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, panel_, &WindBarbPanel::setMaxHoriz);
-        connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, panel_, &WindBarbPanel::setMaxVert);
-        panel_->setTimeWindowMinutes(timeMin_.value());
-        panel_->setHeightRange(height_.lower(), height_.upper());
-        panel_->setMaxHoriz(maxBarbs_.first());
-        panel_->setMaxVert(maxBarbs_.second());
+        connect(&timeMin_, &IntParamForLineEdit::valueEdited, this, &WindBarbChart::pushToPanel);
+        connect(&height_, &IntRangeForSlider::rangeEdited, this, &WindBarbChart::pushToPanel);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, this, &WindBarbChart::pushToPanel);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::pushToPanel);
+        pushToPanel(); // 初始按当前参数立好窗口
 
         // 底部控件条：时间窗 | 高度范围 | 最多风羽(横向|纵向)，各为一列「上 label + 下编辑框」，竖线分隔，一行。
         const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
@@ -187,15 +177,26 @@ public:
         v->addWidget(ctrl);
     }
 
-    // 供 FrameProcessor 喂一轮风廓线（invokeMethod 目标为本模块，转发到内部面板）。
+    // 供 FrameProcessor 喂一轮风廓线（invokeMethod 目标为本模块）。数据到达 = 追加列 + 按当前
+    // 参数重渲染（数据与窗口参数合并下发，唯一入口在此上层）。
     void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
     {
         panel_->appendColumn(time, height, speed, dir);
+        pushToPanel();
     }
     void clearData() { panel_->clearData(); }
 
 private:
+    // pushToPanel：读当前参数下发面板重绘。窗口/范围真源只参数一份，面板不留副本、不回报 →
+    // 结构上无 panel→控制 反向边，杜绝「数据改范围→触发重绘→再改范围」的环。
+    // 各控件信号（valueEdited/rangeEdited/firstEdited/secondEdited）→ 无参槽；receiver=this → 析构自动断连。
+    void pushToPanel()
+    {
+        panel_->render(timeMin_.value(), height_.lower(), height_.upper(),
+                       maxBarbs_.first(), maxBarbs_.second());
+    }
+
     IntParamForLineEdit timeMin_;
     IntRangeForSlider height_;
     DualIntParamForLineEdit maxBarbs_; // 横向|纵向最多风羽（合成一个双值控件）

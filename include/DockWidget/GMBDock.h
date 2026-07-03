@@ -8,9 +8,9 @@
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QSerialPort>
 #include <QWidget>
 #include <functional>
-#include "AppConfig.h"
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
@@ -45,6 +45,26 @@ inline QToolButton *makeGridBtn(const QString &text) {
 // ============================================================
 class GMBDock : public QDockWidget {
     Q_OBJECT
+
+public:
+    // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
+    struct Config {
+        // 串口
+        QSerialPort::BaudRate baudRate;
+        QSerialPort::DataBits dataBits;
+        QSerialPort::StopBits stopBits;
+        QSerialPort::Parity parity;
+        // 电机
+        int preset, presetMin, presetMax;
+        // 云台测试：速度
+        int hSpeed, hSpeedMin, hSpeedMax, hSpeedStep;
+        int vSpeed, vSpeedMin, vSpeedMax, vSpeedStep;
+        // 云台测试：角度（角度范围沿用电机的 hAngleMin/Max, vAngleMin/Max）
+        double hAngle, hAngleMin, hAngleMax;
+        double vAngle, vAngleMin, vAngleMax;
+    };
+
+private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
     RUNManager &runManager_;
@@ -52,8 +72,10 @@ class GMBDock : public QDockWidget {
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    explicit GMBDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
-        : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager)
+    // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
+    explicit GMBDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+        : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager),
+          serial(showMsg_, cfg), motor(showMsg_, cfg), test(showMsg_, cfg)
     {
         auto *tab = new QTabWidget(this);
         tab->setUsesScrollButtons(false);
@@ -96,12 +118,12 @@ public:
 
     // ── 串口 ──────────────────────────────────────────────────
     struct Serial {
-        explicit Serial(const std::function<void(const QString &)> &m)
+        Serial(const std::function<void(const QString &)> &m, const Config &c)
             : serialPort("串口", {}, m),
-              baudRate("波特率", {}, m, AppConfig::GMBSerial::baudRate),
-              dataBits("数据位", {}, m, AppConfig::GMBSerial::dataBits),
-              stopBits("停止位", {}, m, AppConfig::GMBSerial::stopBits),
-              parity("校验位", {}, m, AppConfig::GMBSerial::parity) {}
+              baudRate("波特率", {}, m, c.baudRate),
+              dataBits("数据位", {}, m, c.dataBits),
+              stopBits("停止位", {}, m, c.stopBits),
+              parity("校验位", {}, m, c.parity) {}
         SerialPortListForComboBox serialPort;
         BaudRateListForComboBox baudRate;
         DataBitsListForComboBox dataBits;
@@ -109,13 +131,12 @@ public:
         ParityListForComboBox parity;
         QPointer<QPushButton> btnConnect = new QPushButton("连接串口");
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
-    } serial{showMsg_};
+    } serial;
 
     // ── 电机参数 ──────────────────────────────────────────────
     struct Motor {
-        explicit Motor(const std::function<void(const QString &)> &m)
-            : preset("预置位", AppConfig::GMBMotor::preset, AppConfig::GMBMotor::presetMin,
-                     AppConfig::GMBMotor::presetMax, m) {}
+        Motor(const std::function<void(const QString &)> &m, const Config &c)
+            : preset("预置位", c.preset, c.presetMin, c.presetMax, m) {}
         IntParamForLineEdit preset;
         QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
         QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
@@ -125,19 +146,15 @@ public:
         QPointer<QPushButton> btnAngleQuery = new QPushButton("角度手动查询");
         QPointer<QPushButton> btnQueryH = new QPushButton("查询水平角");
         QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
-    } motor{showMsg_};
+    } motor;
 
     // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入）────────────
     struct Test {
-        explicit Test(const std::function<void(const QString &)> &m)
-            : hSpeed("水平速度", AppConfig::GMBTest::hSpeed, AppConfig::GMBTest::hSpeedMin,
-                     AppConfig::GMBTest::hSpeedMax, m, AppConfig::GMBTest::hSpeedStep),
-              vSpeed("垂直速度", AppConfig::GMBTest::vSpeed, AppConfig::GMBTest::vSpeedMin,
-                     AppConfig::GMBTest::vSpeedMax, m, AppConfig::GMBTest::vSpeedStep),
-              hAngle("水平角", AppConfig::GMBTest::hAngle, AppConfig::GMBMotor::hAngleMin,
-                     AppConfig::GMBMotor::hAngleMax, m),
-              vAngle("俯仰角", AppConfig::GMBTest::vAngle, AppConfig::GMBMotor::vAngleMin,
-                     AppConfig::GMBMotor::vAngleMax, m) {}
+        Test(const std::function<void(const QString &)> &m, const Config &c)
+            : hSpeed("水平速度", c.hSpeed, c.hSpeedMin, c.hSpeedMax, m, c.hSpeedStep),
+              vSpeed("垂直速度", c.vSpeed, c.vSpeedMin, c.vSpeedMax, m, c.vSpeedStep),
+              hAngle("水平角", c.hAngle, c.hAngleMin, c.hAngleMax, m),
+              vAngle("俯仰角", c.vAngle, c.vAngleMin, c.vAngleMax, m) {}
         IntParamForSlider hSpeed;
         IntParamForSlider vSpeed;
         DoubleParamForLineEdit hAngle;
@@ -153,7 +170,7 @@ public:
         QPointer<QToolButton> btnRightDown = makeGridBtn(QStringLiteral("↘"));
         QPointer<QPushButton> btnTestStart = new QPushButton("开始测试");
         QPointer<QPushButton> btnTestStop = new QPushButton("立即停止");
-    } test{showMsg_};
+    } test;
 
 private slots:
     // 串口连/断 + 电机指令（PMF 具名槽，receiver=this）

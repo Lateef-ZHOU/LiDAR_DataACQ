@@ -1,323 +1,133 @@
 #pragma once
-#include <QVTKOpenGLNativeWidget.h>
-#include <vtkActor.h>
-#include <vtkCubeAxesActor.h>
 #include <vtkExtractVOI.h>
-#include <vtkGenericOpenGLRenderWindow.h>
-#include <vtkGeometryFilter.h>
 #include <vtkImageData.h>
-#include <vtkImageDataGeometryFilter.h>
-#include <vtkLookupTable.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
-#include <vtkPolyDataMapper.h>
-#include <vtkProperty.h>
-#include <vtkRenderer.h>
-#include <vtkTextProperty.h>
-#include <vtkThreshold.h>
+#include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include <vtkWarpScalar.h>
+#include <algorithm>
 #include <functional>
-#include <initializer_list>
-#include <QFrame>
-#include <QHBoxLayout>
-#include <QPointer>
-#include <QVBoxLayout>
-#include <QWidget>
-#include "NoRollInteractorStyle.h"
-#include "Params/ListForComboBox.h"
-#include "Params/ParamForLineEdit.h"
+#include <QMetaType>
+#include <QObject>
+#include <QString>
+#include "AppConfig.h" // VTK3DConfig / Chart3D / AppConfig::plt3d
 #include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
 
-// ============================================================
-// VTK3DConfig
-// ============================================================
-struct VTK3DConfig {
-    int specCols;
-    int specRows;
-    double absRowSize = 1.00;
-    double absColSize = 1.00;
-    double absValSize = 0.75;
-};
+// 绘图信号载荷：一份**脱钩快照 Image**（vtkImageData）。注册成 Qt 元类型 → 日后控制器移到 worker 线程时，
+// processed(Image) 可经 QueuedConnection 安全跨线程投给 GUI 的 Panel（值语义拷指针、快照独立于本类管线）。
+Q_DECLARE_METATYPE(vtkSmartPointer<vtkImageData>)
 
 // ============================================================
-// VTK3DPanel — 3D 功率谱渲染基类
+// VTK3DController — 3D 功率谱的数据引擎（下层，QObject，非 widget）
 //
-// 持有完整 VTK 管线。构造时传入范围参数与颜色图引用，
-// 内部完成信号连接与初始颜色图设置。
+// 分层：本类是**下层**，由 FrameProcessor 持有（见 FrameProcessor.h：hom3D_/cdl3D_ 值成员）——Processor
+// 的 worker 拿它喂谱、顺带借 worker 线程做 clamp/裁剪。上层的 VTKTab / VTK3DPanel（见 VTKTab.h）只按引用
+// 拿本控制器：Panel 监听 processed(Image) 拿到快照后自建几何渲染；「UI 需要的参数」(row/col/val) 就隐含在
+// 本控制器里，自持自连。
+//
+// 职责：**唯一读 AppConfig 的人**（ctor 收 Chart3D，委托到 plt3d(ch)）：读量程建参数(row/col/val)；
+// updateSpectrum 供 Processor 喂原始谱；applyAndRefresh 做 clamp 值域抹平 + VOI 空间裁剪，产出一份
+// **脱钩快照 Image** 经 processed(Image) 信号交给 Panel。不再在构造期跨对象搭渲染管线、也不暴露 outputPort：
+// 绘图数据一律走信号载荷，控制器与 Panel 的 VTK 管线彼此独立（无共享易变对象 → 天然可跨线程）。
+// clamp 恒从自持原始谱重钳（无漂移）；VOI 塌缩轴=全幅（直拷 vtkImage，VOI 不执行）。
 // ============================================================
-class VTK3DPanel : public QVTKOpenGLNativeWidget {
-    Q_OBJECT public:
-    explicit VTK3DPanel(const VTK3DConfig &cfg, QWidget *parent = nullptr);
+class VTK3DController : public QObject {
+    Q_OBJECT
+public:
+    VTK3DController(const Chart3D channel, const std::function<void(const QString &)> &m, QObject *parent = nullptr)
+        : VTK3DController(AppConfig::plt3d(channel), m, parent) {} // 唯一读 AppConfig 处
 
-public slots:
-    // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责
-    // （约定：worker 模块自己 invokeMethod 排到 GUI，主线程类只管单线程同步语义）。
-    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const;
-    void setColRange(const int &colMin, const int &colMax) const;
-    void setRowRange(const int &rowMin, const int &rowMax) const;
-    void setValRange(qint64 valMin, qint64 valMax) const;
-    void setColorMap(const ColorMap &cmap) const;
+    // 供 FrameProcessor 喂谱。DeepCopy 进自持缓冲：不 alias 上游易变缓冲（worker 可能复用 → 漂移）；
+    // 每帧一次归属拷贝（微秒级），换数据稳定 + clamp 旁路可安全用 rawScalars_。
+    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) {
+        if (!rawScalars_)
+            rawScalars_ = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+        rawScalars_->DeepCopy(const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
+        applyAndRefresh();
+    }
+
+    // 最近一帧脱钩快照（Panel 构造时取来做首帧渲染；后续帧走 processed 信号）。
+    [[nodiscard]] vtkSmartPointer<vtkImageData> currentImage() const { return displayImage_; }
+    [[nodiscard]] IntRangeForSlider &rowParam() { return row_; }
+    [[nodiscard]] IntRangeForSlider &colParam() { return col_; }
+    [[nodiscard]] Int64RangeForLineEdit &valParam() { return val_; }
+
+signals:
+    void processed(vtkSmartPointer<vtkImageData> image); // 裁剪好的快照 Image → Panel 接收后渲染
 
 private:
-    void Render() const;
-    void ApplyThemeToVtk() const;
-    [[nodiscard]] bool isVOIInstalled() const;
-    void installVOI() const;
-    void removeVOI() const;
+    explicit VTK3DController(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
+        : QObject(parent), cfg_(cfg),
+          row_("距离门范围", cfg.rowMin, cfg.rowMax, cfg.rowMin, cfg.rowMax, m),
+          col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
+          val_("功率谱范围", cfg.valMin, cfg.valMax, m) {
+        qRegisterMetaType<vtkSmartPointer<vtkImageData>>(); // processed(Image) 跨线程排队所需（幂等）
+
+        // 全幅数据源 vtkImage（零填充，clamp 后原始谱塞进它）→ VOI 输入恒 = vtkImage。裁剪产出经 DeepCopy
+        // 脱钩后经信号交出，故本类管线不需下游 imageGeom（已移到 Panel）。
+        const auto initArr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+        initArr->SetNumberOfComponents(1);
+        initArr->SetNumberOfTuples(cfg_.colMax * cfg_.rowMax);
+        initArr->Fill(0);
+        vtkImage->SetDimensions(cfg_.colMax, cfg_.rowMax, 1); // X=频率(colMax) × Y=距离门(rowMax)
+        vtkImage->GetPointData()->SetScalars(initArr);
+        rawScalars_ = initArr;
+        vtkVOI->SetInputData(vtkImage);
+
+        connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DController::applyAndRefresh);
+        connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DController::applyAndRefresh);
+        connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DController::applyAndRefresh);
+        applyAndRefresh(); // 产出首帧零谱快照（此刻消费端未连，Panel 构造时经 currentImage() 主动取首帧）
+    }
+
+    void applyAndRefresh() {
+        // clamp：写进 vtkImage 的 scalars（自持原始 → 无漂移）。lower==upper 不钳，直接用原始（曲面不留洞）。
+        const qint64 valLo = val_.lower(), valHi = val_.upper();
+        vtkUnsignedLongLongArray *display = rawScalars_;
+        vtkSmartPointer<vtkUnsignedLongLongArray> clamped;
+        if (valLo != valHi) {
+            const vtkIdType n = rawScalars_->GetNumberOfTuples();
+            clamped = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+            clamped->SetNumberOfComponents(1);
+            clamped->SetNumberOfTuples(n);
+            clamped->SetName(rawScalars_->GetName());
+            const unsigned long long *in = rawScalars_->GetPointer(0);
+            unsigned long long *out = clamped->GetPointer(0);
+            const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
+            const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
+            for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
+            display = clamped;
+        }
+        vtkImage->GetPointData()->SetScalars(display);
+        vtkImage->Modified();
+
+        // 裁剪 → 产出一份脱钩快照 Image（DeepCopy，独立于本类易变管线）经信号交给 Panel。
+        // col/row 塌缩(lower==upper)=该轴全幅：全幅直拷 vtkImage（VOI 不执行），否则跑 VOI 再拷其裁剪输出。
+        const bool colFull = col_.lower() == col_.upper();
+        const bool rowFull = row_.lower() == row_.upper();
+        displayImage_ = vtkSmartPointer<vtkImageData>::New();
+        if (colFull && rowFull) {
+            displayImage_->DeepCopy(vtkImage);
+        } else {
+            const int cLo = colFull ? 0 : std::max(0, col_.lower());
+            const int cHi = colFull ? cfg_.colMax : std::min(cfg_.colMax, col_.upper());
+            const int rLo = rowFull ? 0 : std::max(0, row_.lower());
+            const int rHi = rowFull ? cfg_.rowMax : std::min(cfg_.rowMax, row_.upper());
+            vtkVOI->SetVOI(cLo, cHi, rLo, rHi, 0, 0);
+            vtkVOI->Update();
+            displayImage_->DeepCopy(vtkVOI->GetOutput());
+        }
+        emit processed(displayImage_); // 携带快照 → Panel 自建几何 + 位移 + 渲染
+    }
 
     VTK3DConfig cfg_;
+    mutable vtkSmartPointer<vtkUnsignedLongLongArray> rawScalars_; // 自持原始谱（val 范围变时从它重钳）
+    vtkSmartPointer<vtkImageData> displayImage_;                   // 最近一帧脱钩快照（信号载荷 + 首帧 getter）
 
-    vtkNew<vtkImageData> vtkImage;
-    vtkNew<vtkExtractVOI> vtkVOI;
-    vtkNew<vtkImageDataGeometryFilter> vtkImageGeomFilter;
-    vtkNew<vtkGeometryFilter> vtkGeomFilter;
-    vtkNew<vtkThreshold> vtkThreshold;
-    vtkNew<vtkWarpScalar> vtkSurfWarp;
-    vtkNew<vtkPolyDataMapper> vtkSurfMapper;
-    vtkNew<vtkActor> vtkSurfActor;
-    vtkNew<vtkCubeAxesActor> vtkCubeAxes;
-    vtkNew<vtkRenderer> vtkRender;
-};
+    vtkNew<vtkImageData> vtkImage; // 全幅数据源（clamp 后塞入）
+    vtkNew<vtkExtractVOI> vtkVOI;  // 空间裁剪（输入恒 = vtkImage）
 
-// ============================================================
-// VTK3DPanel — inline 实现（合并自 VTK3DPanel.cpp，header-only）
-// ============================================================
-
-inline VTK3DPanel::VTK3DPanel(const VTK3DConfig &cfg, QWidget *parent)
-    : QVTKOpenGLNativeWidget(parent), cfg_(cfg) {
-    // 参数与信号连接由外层 VTK3DBase 负责（本面板只是纯 GL 渲染 + setter 槽）。
-
-    // 初始化 vtkImageData（零填充）
-    const auto initArr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    initArr->SetNumberOfComponents(1);
-    initArr->SetNumberOfTuples(cfg_.specCols * cfg_.specRows);
-    initArr->Fill(0);
-    vtkImage->SetDimensions(cfg_.specCols, cfg_.specRows, 1);
-    vtkImage->GetPointData()->SetScalars(initArr);
-
-    vtkVOI->SetInputData(vtkImage);
-    vtkImageGeomFilter->SetInputData(vtkImage);
-    vtkThreshold->SetInputData(vtkImage);
-    vtkGeomFilter->SetInputConnection(vtkThreshold->GetOutputPort());
-    vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort());
-    vtkSurfMapper->SetInputConnection(vtkSurfWarp->GetOutputPort());
-    vtkSurfActor->SetMapper(vtkSurfMapper);
-    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
-    vtkCubeAxes->SetCamera(vtkRender->GetActiveCamera());
-    vtkRender->AddActor(vtkSurfActor);
-    vtkRender->AddActor(vtkCubeAxes);
-    renderWindow()->AddRenderer(vtkRender);
-
-    // 交互器
-    renderWindow()->GetInteractor()->SetInteractorStyle(new NoRollInteractorStyle);
-
-    // 外观参数
-    vtkThreshold->SetThresholdFunction(vtkThreshold::THRESHOLD_BETWEEN);
-    vtkSurfActor->GetProperty()->LightingOff();
-    vtkCubeAxes->SetFlyModeToOuterEdges();
-    vtkCubeAxes->SetUseTextActor3D(false);
-    vtkCubeAxes->SetScreenSize(14);
-    vtkCubeAxes->SetXTitle("Frequency");
-    vtkCubeAxes->SetYTitle("Distance");
-    vtkCubeAxes->SetZTitle("Intensity");
-    vtkCubeAxes->DrawXGridlinesOn();
-    vtkCubeAxes->DrawYGridlinesOn();
-    vtkCubeAxes->DrawZGridlinesOn();
-    vtkCubeAxes->SetXAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetYAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetZAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetGridLineLocation(vtkCubeAxesActor::VTK_GRID_LINES_FURTHEST);
-    vtkCubeAxes->GetXAxesGridlinesProperty()->SetLineWidth(2);
-    vtkCubeAxes->GetYAxesGridlinesProperty()->SetLineWidth(2);
-    vtkCubeAxes->GetZAxesGridlinesProperty()->SetLineWidth(2);
-
-    ApplyThemeToVtk();
-    Render();
-}
-
-// 同步方法 —— 跨线程 hop 由调用方在 invokeMethod 里负责。
-inline void VTK3DPanel::updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const {
-    // VTK 的 SetScalars 吃 vtkDataArray*（非 const）—— VTK 体系本身的 const
-    // 模型就是漏的（很多写读混合的 setter 都要 non-const）。一次 const_cast
-    // 把泄漏收在唯一一个调用点，上游 (ProcessTask::SpecPtr) 完整保持 pointee const。
-    vtkImage->GetPointData()->SetScalars(
-        const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
-    vtkImage->Modified();
-    Render();
-}
-
-inline void VTK3DPanel::setColRange(const int &colMin, const int &colMax) const {
-    const int actualColMin = colMin != colMax ? colMin : 0;
-    const int actualColMax = colMin != colMax ? colMax : cfg_.specCols;
-    const int actualRowMin = isVOIInstalled() ? vtkVOI->GetVOI()[2] : 0;
-    const int actualRowMax = isVOIInstalled() ? vtkVOI->GetVOI()[3] : cfg_.specRows;
-    const bool isAutoNeeded = actualColMin == 0 && actualColMax == cfg_.specCols && actualRowMin == 0 && actualRowMax ==
-                              cfg_.specRows;
-    if (isAutoNeeded) { removeVOI(); } else {
-        installVOI();
-        vtkVOI->SetVOI(actualColMin, actualColMax, actualRowMin, actualRowMax, 0, 0);
-        vtkVOI->Update();
-    }
-    Render();
-}
-
-inline void VTK3DPanel::setRowRange(const int &rowMin, const int &rowMax) const {
-    const int actualColMin = isVOIInstalled() ? vtkVOI->GetVOI()[0] : 0;
-    const int actualColMax = isVOIInstalled() ? vtkVOI->GetVOI()[1] : cfg_.specCols;
-    const int actualRowMin = rowMin != rowMax ? rowMin : 0;
-    const int actualRowMax = rowMin != rowMax ? rowMax : cfg_.specRows;
-    const bool isAutoNeeded = actualColMin == 0 && actualColMax == cfg_.specCols && actualRowMin == 0 && actualRowMax ==
-                              cfg_.specRows;
-    if (isAutoNeeded) { removeVOI(); } else {
-        installVOI();
-        vtkVOI->SetVOI(actualColMin, actualColMax, actualRowMin, actualRowMax, 0, 0);
-        vtkVOI->Update();
-    }
-    Render();
-}
-
-inline void VTK3DPanel::setValRange(const qint64 valMin, const qint64 valMax) const {
-    if (valMin == valMax) { vtkSurfWarp->SetInputConnection(vtkImageGeomFilter->GetOutputPort()); } else {
-        vtkSurfWarp->SetInputConnection(vtkGeomFilter->GetOutputPort());
-        vtkThreshold->SetLowerThreshold(static_cast<double>(valMin));
-        vtkThreshold->SetUpperThreshold(static_cast<double>(valMax));
-        vtkGeomFilter->Update();
-    }
-    Render();
-}
-
-inline void VTK3DPanel::setColorMap(const ColorMap &cmap) const {
-    vtkSurfMapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap)));
-    renderWindow()->Render();
-}
-
-inline void VTK3DPanel::Render() const {
-    vtkSurfWarp->Update();
-    const double *bounds = vtkSurfWarp->GetOutput()->GetBounds();
-    const double colFactor = bounds[1] == bounds[0] ? cfg_.absColSize : cfg_.absColSize / (bounds[1] - bounds[0]);
-    const double rowFactor = bounds[3] == bounds[2] ? cfg_.absRowSize : cfg_.absRowSize / (bounds[3] - bounds[2]);
-    const double valFactor = bounds[5] == bounds[4] ? cfg_.absValSize : cfg_.absValSize / (bounds[5] - bounds[4]);
-    vtkSurfMapper->SetScalarRange(bounds[4], bounds[5]);
-    vtkSurfMapper->Update();
-    vtkSurfActor->SetScale(colFactor, rowFactor, valFactor);
-    vtkSurfActor->SetPosition(-(bounds[0] + bounds[1]) / 2.0 * colFactor, -(bounds[2] + bounds[3]) / 2.0 * rowFactor,
-                              -(bounds[4] + bounds[5]) / 2.0 * valFactor);
-    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
-    vtkCubeAxes->SetXAxisRange(bounds + 0);
-    vtkCubeAxes->SetYAxisRange(bounds + 2);
-    vtkCubeAxes->SetZAxisRange(bounds + 4);
-    vtkRender->ResetCameraClippingRange();
-    renderWindow()->Render();
-}
-
-inline void VTK3DPanel::ApplyThemeToVtk() const {
-    const QPalette pal = this->palette();
-    const QColor bg = pal.color(QPalette::Base);
-    const QColor fg = pal.color(QPalette::WindowText);
-
-    vtkRender->SetBackground(bg.redF(), bg.greenF(), bg.blueF());
-
-    for (auto *prop: {
-             vtkCubeAxes->GetXAxesGridlinesProperty(), vtkCubeAxes->GetYAxesGridlinesProperty(),
-             vtkCubeAxes->GetZAxesGridlinesProperty(), vtkCubeAxes->GetXAxesLinesProperty(),
-             vtkCubeAxes->GetYAxesLinesProperty(), vtkCubeAxes->GetZAxesLinesProperty()
-         }) { prop->SetColor(fg.redF(), fg.greenF(), fg.blueF()); }
-
-    for (auto *prop: {
-             vtkCubeAxes->GetXAxesLabelProperty(), vtkCubeAxes->GetYAxesLabelProperty(),
-             vtkCubeAxes->GetZAxesLabelProperty(), vtkCubeAxes->GetXAxesTitleProperty(),
-             vtkCubeAxes->GetYAxesTitleProperty(), vtkCubeAxes->GetZAxesTitleProperty()
-         }) { prop->SetColor(fg.redF(), fg.greenF(), fg.blueF()); }
-    renderWindow()->Render();
-}
-
-inline bool VTK3DPanel::isVOIInstalled() const { return vtkImageGeomFilter->GetNumberOfInputConnections(0) > 0; }
-
-inline void VTK3DPanel::installVOI() const {
-    vtkImageGeomFilter->SetInputConnection(vtkVOI->GetOutputPort());
-    vtkThreshold->SetInputConnection(vtkVOI->GetOutputPort());
-}
-
-inline void VTK3DPanel::removeVOI() const {
-    vtkImageGeomFilter->SetInputData(vtkImage);
-    vtkThreshold->SetInputData(vtkImage);
-}
-
-// ============================================================
-// VTK3DBase — 3D 功率谱绘图模块 = VTK3DPanel（GL 面板）+ 底部控件条
-//
-// QVTKOpenGLNativeWidget 是原生 GL 窗口、内部不能塞 Qt 布局，故与 2D 对齐：GL 面板单拆成 VTK3DPanel，
-// 本类 IS-A QWidget，竖直排列 [面板撑满 + 底部控件条(距离门/频率/功率谱区间 + 颜色图)]。**自持参数**
-// (row_/col_/val_/cmap_)，ctor 内自连到面板 setter。上层只 new + 摆位 + updateSpectrum 喂谱（转发给面板）。
-// ============================================================
-class VTK3DBase : public QWidget {
-    Q_OBJECT public:
-    VTK3DBase(const VTK3DConfig &cfg, int rowMin, int rowMax, int colMin, int colMax,
-              qint64 valMin, qint64 valMax, const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
-
-    // 供 FrameProcessor 喂谱（invokeMethod 目标为本模块，转发到内部 GL 面板）。
-    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) const { panel_->updateSpectrum(spec); }
-
-private:
     IntRangeForSlider row_, col_;
     Int64RangeForLineEdit val_;
-    ColorMapListForComboBox cmap_;
-    QPointer<VTK3DPanel> panel_;
 };
-
-inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const int rowMin, const int rowMax, const int colMin,
-                            const int colMax, const qint64 valMin, const qint64 valMax,
-                            const std::function<void(const QString &)> &m, QWidget *parent)
-    : QWidget(parent),
-      row_("距离门范围", rowMin, rowMax, rowMin, rowMax, m),
-      col_("频率值范围", colMin, colMax, colMin, colMax, m),
-      val_("功率谱范围", valMin, valMax, m),
-      cmap_("颜色图", m),
-      panel_(new VTK3DPanel(cfg)) {
-    connect(&col_, &IntRangeForSlider::rangeEdited, panel_, &VTK3DPanel::setColRange);
-    connect(&row_, &IntRangeForSlider::rangeEdited, panel_, &VTK3DPanel::setRowRange);
-    connect(&val_, &Int64RangeForLineEdit::rangeEdited, panel_, &VTK3DPanel::setValRange);
-    connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::setColorMap);
-    panel_->setColorMap(cmap_.value()); // 初始颜色图
-
-    // 底部控件条：距离门 | 频率值 | 功率谱 | 颜色图，各为一列「上 label + 下编辑框」，竖线分隔，整体一行。
-    // 列宽随较宽者自适应 → label 可写得更详细。
-    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
-        QFont lf = label->font();
-        lf.setBold(true);
-        label->setFont(lf); // 提示词加粗
-        auto *w = new QWidget;
-        auto *gv = new QVBoxLayout(w);
-        gv->setContentsMargins(0, 0, 0, 0);
-        gv->setSpacing(2);
-        gv->addWidget(label);
-        auto *ge = new QHBoxLayout;
-        ge->setContentsMargins(0, 0, 0, 0);
-        for (QWidget *e : editors) ge->addWidget(e);
-        gv->addLayout(ge);
-        return w;
-    };
-    const auto sep = [] {
-        auto *line = new QFrame;
-        line->setFrameShape(QFrame::VLine);
-        line->setFrameShadow(QFrame::Sunken);
-        return line;
-    };
-    auto *ctrl = new QWidget;
-    auto *hc = new QHBoxLayout(ctrl);
-    hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(row_.label(), {row_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(col_.label(), {col_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(val_.label(), {val_.lowerEdit(), val_.upperEdit()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(cmap_.label(), {cmap_.combo()}), 1);
-
-    auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(panel_, 1);
-    v->addWidget(ctrl);
-}

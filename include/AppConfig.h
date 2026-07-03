@@ -29,6 +29,14 @@
 //   DataConfig::DAQReceivingConfig
 // ============================================================
 
+// 3D 功率谱图配置（供 VTK3DController 读取）；HOM/CDL 两通道由 Chart3D 选，AppConfig::plt3d(ch) 装配分发。
+struct VTK3DConfig {
+    int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
+    int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
+    qint64 valMin, valMax; // 功率谱范围量程
+};
+enum class Chart3D { HOM, CDL };
+
 namespace AppConfig {
     // ── DAQ 网络 ─────────────────────────────────────────────────
     namespace DAQNetwork {
@@ -218,6 +226,19 @@ namespace AppConfig {
         static constexpr qint64 valMin = 0;
         static constexpr qint64 valMax = Q_INT64_C(9999999999999);
     } // namespace PLT3DCDL
+
+    // 按通道装配 3D 图配置——PLT3D* 常量只此一处对外分发，消费方（VTK3DController）只认 plt3d(ch)。
+    inline VTK3DConfig plt3d(const Chart3D ch) {
+        switch (ch) {
+            case Chart3D::HOM:
+                return {PLT3DHOM::rowMin, PLT3DHOM::rowMax, PLT3DHOM::colMin, PLT3DHOM::colMax,
+                        PLT3DHOM::valMin, PLT3DHOM::valMax};
+            case Chart3D::CDL:
+                return {PLT3DCDL::rowMin, PLT3DCDL::rowMax, PLT3DCDL::colMin, PLT3DCDL::colMax,
+                        PLT3DCDL::valMin, PLT3DCDL::valMax};
+        }
+        return {}; // 不可达（枚举穷尽）
+    }
 
     // ── PLT 2D HOM 显示范围 ──────────────────────────────────────
     // Dist（米）：上限 = 80门×150 m/门 = 12000 m

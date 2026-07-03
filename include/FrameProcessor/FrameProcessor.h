@@ -4,6 +4,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <QByteArray>
@@ -22,7 +23,7 @@
 #include "FrameProcessor/FrameSaver.h"
 #include "FrameProcessor/ProcessTask.h"
 #include "QCP2DBase.h"
-#include "VTK3DBase.h"
+#include "VTK3DController.h"
 #include "WindBarbChart.h"
 
 // ============================================================
@@ -39,7 +40,7 @@ class FrameWorker : public QObject
 {
     Q_OBJECT
 public:
-    explicit FrameWorker(VTK3DBase &hom3D, VTK3DBase &cdl3D,
+    explicit FrameWorker(VTK3DController &hom3D, VTK3DController &cdl3D,
                          QCP2DBase &hom2D, QCP2DBase &cdl2D,
                          WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                          QObject *parent = nullptr)
@@ -64,8 +65,8 @@ private:
                                   const double &slope, const double &intercept);
 
     // ── 下游（主线程对象，worker 经引用读指针投事件）──
-    VTK3DBase &hom3D_;
-    VTK3DBase &cdl3D_;
+    VTK3DController &hom3D_;
+    VTK3DController &cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
     WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
@@ -259,12 +260,15 @@ class FrameProcessor : public QThread
 {
     Q_OBJECT
 public:
-    explicit FrameProcessor(VTK3DBase &hom3D, VTK3DBase &cdl3D,
+    // 拥有两个 3D 控制器（下层数据引擎，唯一读 AppConfig）：ctor 收 showMsg 现场造 HOM/CDL 两路；
+    // 上层 VTKTab / Panel 经 RUNManager→本类的 hom3DController()/cdl3DController() 按引用拿去接渲染。
+    // 2D / 风羽图仍是上层 AppWindow 拥有的 widget，本类只按引用喂。
+    explicit FrameProcessor(const std::function<void(const QString &)> &showMsg,
                             QCP2DBase &hom2D, QCP2DBase &cdl2D,
                             WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                             QObject *parent = nullptr)
-        : QThread(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
-          homBarb_(homBarb), cdlBarb_(cdlBarb)
+        : QThread(parent), hom3D_(Chart3D::HOM, showMsg), cdl3D_(Chart3D::CDL, showMsg),
+          hom2D_(hom2D), cdl2D_(cdl2D), homBarb_(homBarb), cdlBarb_(cdlBarb)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
@@ -277,6 +281,10 @@ public:
         quit(); // 令 run() 的 exec() 返回 → 局部 shared_ptr 析构 worker（连带自动断连）、线程收尾
         wait();
     }
+
+    // 下层 3D 控制器（本类拥有）供上层 VTKTab 接渲染 —— 经 RUNManager 转发到 AppWindow。
+    [[nodiscard]] VTK3DController &hom3DController() { return hom3D_; }
+    [[nodiscard]] VTK3DController &cdl3DController() { return cdl3D_; }
 
 signals:
     // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(task) 直接
@@ -303,9 +311,11 @@ protected:
     }
 
 private:
-    // run() 在 ctor 之后异步执行，故 6 个 widget 引用要存成员供其取用。
-    VTK3DBase &hom3D_;
-    VTK3DBase &cdl3D_;
+    // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
+    // hom3D_/cdl3D_ 是**本类拥有**的下层控制器（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用
+    // invokeMethod 喂谱）；2D / 风羽图是上层 widget，按引用持有。
+    VTK3DController hom3D_;
+    VTK3DController cdl3D_;
     QCP2DBase &hom2D_;
     QCP2DBase &cdl2D_;
     WindBarbChart &homBarb_;

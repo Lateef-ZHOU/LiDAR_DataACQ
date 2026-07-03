@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
@@ -55,8 +56,10 @@ class RUNManager : public QObject
 {
     Q_OBJECT
 public:
+    // 3D 控制器不再由上层注入：改由本层的 processor_ 拥有（下层数据引擎，见 FrameProcessor.h）。
+    // ctor 收 showMsg 转给 processor_ 造两路控制器；2D / 风羽图仍是上层 AppWindow 的 widget，按引用注入。
     explicit RUNManager(const AppStatusBar &statusBar,
-                        VTK3DBase &hom3D, VTK3DBase &cdl3D,
+                        const std::function<void(const QString &)> &showMsg,
                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
                         WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                         QObject *parent = nullptr)
@@ -64,7 +67,7 @@ public:
           ptz_(statusBar, this),
           daq_(statusBar, this),
           sleep_(statusBar, this),
-          processor_(hom3D, cdl3D, hom2D, cdl2D, homBarb, cdlBarb), // worker 线程内创建，无 moveToThread
+          processor_(showMsg, hom2D, cdl2D, homBarb, cdlBarb), // worker 线程内创建，无 moveToThread
           appStatus_(statusBar)
     {
         // 取消两条路殊途同归到 promise.cancel：手动 stop 经 RunCoro::cancel 直接 poke；
@@ -77,6 +80,10 @@ public:
     // ── 设备只读访问（AppWindow 透过 handle() 连/断/发非 Plan 指令）──
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
+
+    // ── 下层 3D 控制器（processor_ 拥有）转发给上层 AppWindow 装配 VTKTab ──
+    [[nodiscard]] VTK3DController &hom3DController() { return processor_.hom3DController(); }
+    [[nodiscard]] VTK3DController &cdl3DController() { return processor_.cdl3DController(); }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
     // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：借标定对象把 1 或 4 个世界目标换算成

@@ -390,7 +390,7 @@ private:
             // functor 形（lambda）才真支持 move-only 参数排队；PMF 形（&Device::finishRun）
             // 走元类型 marshal，会试图拷贝 unique_ptr。
             QMetaObject::invokeMethod(
-                self,
+                self, 
                 [self, r = std::move(self->result_)]() mutable
                 { self->finishRun(std::move(r)); },
                 Qt::QueuedConnection);

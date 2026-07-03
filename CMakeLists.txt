@@ -120,7 +120,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/RUNDock.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/NoRollInteractorStyle.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DController.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTKTab.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbPlottable.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
