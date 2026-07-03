@@ -11,6 +11,7 @@
 #include <QSerialPort>
 #include <QWidget>
 #include <functional>
+#include "Protocol/PelcoD.h" // PTZ 命令帧构造（预置位/查询——UI 直接调 Pelco-D 命令层）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
@@ -183,18 +184,18 @@ private slots:
     void onSerialDisconnect() { runManager_.ptz().handle().disconnectFromDevice(); }
     void onSetPreset()
     {
-        runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
+        runManager_.ptz().handle().send(PelcoD::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
     }
     void onRecallPreset()
     {
-        runManager_.ptz().handle().send(SerialDevice::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
+        runManager_.ptz().handle().send(PelcoD::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
     }
-    void onSelfCheckOn() { runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, true)); }
-    void onSelfCheckOff() { runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xd3, false)); }
-    void onAngleRealtime() { runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, true)); }
-    void onAngleQuery() { runManager_.ptz().handle().send(SerialDevice::buildPresetting(0xc8, false)); }
-    void onQueryH() { runManager_.ptz().handle().send(SerialDevice::buildQueryLongitude()); }
-    void onQueryV() { runManager_.ptz().handle().send(SerialDevice::buildQueryLatitude()); }
+    void onSelfCheckOn() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xd3, true)); }
+    void onSelfCheckOff() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xd3, false)); }
+    void onAngleRealtime() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xc8, true)); }
+    void onAngleQuery() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xc8, false)); }
+    void onQueryH() { runManager_.ptz().handle().send(PelcoD::buildQueryLongitude()); }
+    void onQueryV() { runManager_.ptz().handle().send(PelcoD::buildQueryLatitude()); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   start* 占 GMB 锁的测试协程；btnTestStop 始终可用——停止对空闲设备是 no-op，设备锁机制自动兜底，

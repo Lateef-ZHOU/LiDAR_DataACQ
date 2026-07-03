@@ -6,7 +6,7 @@
 #include <QMetaType>
 #include <QtGlobal>
 #include "Task/TaskBase.h"
-#include "Handle/PelcoD.h" // Pelco-D framing（造角度/方向命令帧）
+#include "Protocol/PelcoD.h" // Pelco-D 命令帧构造（造角度/方向命令帧，PelcoD::build*）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
 // 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——
@@ -48,7 +48,7 @@ protected:
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
-    // 由 SerialSession 写入（见其 onFrame）。本类只读自己的样本，不对外解析任意字节。
+    // 由 SerialHandle 的 PelcoD 处理器写入（见其 feed）。本类只读自己的样本，不对外解析任意字节。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
     [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
@@ -90,8 +90,8 @@ Q_DECLARE_METATYPE(GMBResult *)
 // tagged union 就是 if-switch 的反复重写；拆成派生类后 DeviceBase
 // 仍按 GMBTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。
 //
-// 指令层（命令字 0x4b/0x4d/Direction 等）放派生类自带的 builder；
-// framing 层（makeFrame / Longitude2Code）在 PelcoD。
+// 命令帧构造（含命令字 0x4b/0x4d/Direction）已整体下沉到 PelcoD（PTZ 协议视作 Pelco-D 一部分）；
+// 本层只把业务量（目标角 / 带符号速度）喂给 PelcoD::build*，不再自持 makeFrame。
 // ============================================================
 class GMBTask : public TaskBase<GMBResult>
 {
@@ -105,13 +105,8 @@ public:
     // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
     [[nodiscard]] virtual std::unique_ptr<GMBResult> makeResult() const = 0;
 
-    // ── 硬件级 Stop 指令（任务中止时由 DeviceBase::finishRun 调用）──
-    // GMB 用 PelcoD Stop 帧让云台真正停转；DAQ 暂无硬件层 abort 协议返
-    // 空列表（PcapHandle::send 接空 list 是 no-op）。
-    [[nodiscard]] static QList<QByteArray> buildStopCommand()
-    {
-        return {PelcoD::makeFrame(0x00, 0x00)};
-    }
+    // 中止命令（PelcoD Stop 帧让云台真正停转）已上移到设备层 SerialDevice::buildStopCommand——
+    // Task 只管 buildCommand（运行命令），"如何停这台设备"是设备属性。
 };
 
 // ── 按角度定位 ─────────────────────────────────────────
@@ -123,7 +118,7 @@ public:
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {buildLongitude(target_[0]), buildLatitude(target_[1])};
+        return {PelcoD::buildLongitude(target_[0]), PelcoD::buildLatitude(target_[1])};
     }
 
     [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
@@ -133,17 +128,6 @@ public:
 
 private:
     Actuation target_;
-
-    [[nodiscard]] static QByteArray buildLongitude(const double lon)
-    {
-        const quint16 c = PelcoD::Longitude2Code(lon);
-        return PelcoD::makeFrame(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
-    }
-    [[nodiscard]] static QByteArray buildLatitude(const double lat)
-    {
-        const quint16 c = PelcoD::Latitude2Code(lat);
-        return PelcoD::makeFrame(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
-    }
 };
 
 // ── 按方向连续运动 ─────────────────────────────────────
@@ -158,14 +142,10 @@ public:
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
+        // Actuation→整数速度是本层的速率解释；方向位合成 / 停止判定 / 成帧全在 PelcoD::buildMove。
         const int vh = static_cast<int>(std::lround(velocity_[0]));
         const int vv = static_cast<int>(std::lround(velocity_[1]));
-        if (vh == 0 && vv == 0)
-            return {buildStop()};
-        quint8 dir = 0; // Pelco 方向位由分量符号合成（Right/Left/Up/Down 是互不重叠的位）
-        if (vh > 0) dir |= PelcoD::Right; else if (vh < 0) dir |= PelcoD::Left;
-        if (vv > 0) dir |= PelcoD::Up;    else if (vv < 0) dir |= PelcoD::Down;
-        return {buildRun(dir, static_cast<quint8>(std::abs(vh)), static_cast<quint8>(std::abs(vv)))};
+        return {PelcoD::buildMove(vh, vv)};
     }
 
     [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
@@ -175,13 +155,4 @@ public:
 
 private:
     Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号），默认零速
-
-    [[nodiscard]] static QByteArray buildRun(const quint8 dir, const quint8 h, const quint8 v)
-    {
-        return PelcoD::makeFrame(0x00, dir, h, v);
-    }
-    [[nodiscard]] static QByteArray buildStop()
-    {
-        return PelcoD::makeFrame(0x00, 0x00);
-    }
 };

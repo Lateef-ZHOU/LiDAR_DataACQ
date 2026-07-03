@@ -2,14 +2,14 @@
 #include <QByteArray>
 #include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
 #include "Task/GMBTask.h"        // GMBTask / GMBResult
-#include "Handle/SerialHandle.h" // SerialHandle（含 SerialSession / GMBParams）
-#include "Handle/PelcoD.h" // Pelco-D framing（造预置位/查询命令帧）
+#include "Handle/SerialHandle.h" // SerialHandle（含 GMBParams；Session 已并入 Handle）
+#include "Protocol/PelcoD.h" // Pelco-D 命令（本设备的中止命令 = PelcoD::buildStop）
 
 // ============================================================
 // SerialDevice — 串口 / 云台（锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
-// 句柄那套（GMBParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
+// 句柄那套（GMBParams / SerialHandle，Session 已并入）在 Handle/SerialHandle.h。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class SerialDevice : public Device<SerialHandle, GMBTask>
@@ -24,25 +24,14 @@ public:
     // 物理云台，故由 GMB 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
     static const PanTiltModel kModel;
 
-    // ── GMB 非 Plan 类指令（preset / 查询）────────────────
-    // 业务上由 AppWindow 透过 rawSend 直接发，不走 startRun 状态机
-    [[nodiscard]] static QByteArray buildPresetting(const quint8 preset, const bool setFlag)
-    {
-        return PelcoD::makeFrame(0x00, setFlag ? 0x03 : 0x07, 0x00, preset);
-    }
-    [[nodiscard]] static QByteArray buildQueryLongitude()
-    {
-        return PelcoD::makeFrame(0x00, 0x51);
-    }
-    [[nodiscard]] static QByteArray buildQueryLatitude()
-    {
-        return PelcoD::makeFrame(0x00, 0x53);
-    }
-
 private:
+    // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
+    //   非 Plan 命令（预置位 / 查询）已下沉 Pelco-D，UI 直接调 PelcoD::buildPresetting / buildQuery*。
+    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {PelcoD::buildStop()}; }
+
     // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全。
-    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession::onFrame
+    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialHandle 的 PelcoD 处理器
     // 填），实时显示只取 cur 两轴。谁用谁解析——放在消费方（本 Device），不外摊给会话 / 结果类。
     void onDataReceived(const QByteArray &raw) override
     {

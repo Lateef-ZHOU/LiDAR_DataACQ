@@ -55,9 +55,6 @@ public:
     {
         return std::make_unique<DAQResult>();
     }
-
-    // ── 硬件级 Stop 指令（任务中止时由 DeviceBase::finishRun 调用）──
-    // TODO: 数采硬件目前没有 abort 字节协议，先返空。等硬件支持后填充——
-    // 它能解决"上一次未完成的采集尾巴混进下次采集"的重入问题。
-    [[nodiscard]] static QList<QByteArray> buildStopCommand() { return {}; }
+    // 中止命令：数采硬件暂无 abort 字节协议，故不 override 设备层 buildStopCommand（用基类默认空）。
+    // TODO: 硬件支持后在 PcapDevice::buildStopCommand override——解决"上次采集尾巴混进下次"的重入。
 };

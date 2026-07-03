@@ -51,12 +51,7 @@ public:
     {
         return std::make_unique<SleepResult>();
     }
-
-    // 中止指令：撤表（finishRun(nullptr) 会发它，把 worker 的 QTimer 停掉）。
-    [[nodiscard]] static QList<QByteArray> buildStopCommand()
-    {
-        return {SleepWire::encodeMs(SleepWire::kDisarm)};
-    }
+    // 中止命令（撤表）已上移到设备层 SleepDevice::buildStopCommand——Task 只管 buildCommand（运行）。
 
 private:
     static constexpr int kResendMarginMs = 3000;  // expected = 等待时长 + 这个余量

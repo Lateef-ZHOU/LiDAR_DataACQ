@@ -6,7 +6,7 @@
 //
 // 描述 DAQ 一帧原始数据「长什么样」：谱矩阵维度 / 帧内偏移 / 物理换算（频率↔风速、门↔距离）+ 包载荷
 // 字节结构。这是 DAQ 设备帧格式，随该设备走，故落在 Task 层（DAQTask/DAQResult 就是这帧的载体）。
-// 底层 framing（IP/UDP/ARP、Pelco-D）随会话住在 Handle 层（Handle/DAQNet.h、Handle/PelcoD.h）。
+// 底层协议（IP/UDP/ARP、Pelco-D）现为协议处理器，住在 Protocol 层（Protocol/DAQNet.h、Protocol/PelcoD.h）。
 //
 // 消费者往下读它：DAQResult 判帧齐（allSpecByte）、FrameProcessor 抽谱/算风、绘图层按谱维定尺。
 // 注：udpPacketByte 是 UDP 传输级常量（"UDP 这个层次"，本属 Device/Handle/Session）；此处仅为算包数暂

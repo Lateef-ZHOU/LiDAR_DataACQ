@@ -1,19 +1,19 @@
 #pragma once
 #include <memory>
 #include <QByteArray>
+#include <QMetaObject>
 #include <QTimer>
 #include "Handle/HandleBase.h"   // HandleBase / DataCallback
 #include "Task/SleepWire.h" // 命令线格式（等待毫秒数 ↔ 字节；命令归 Task 层，会话解码用）
 
 // ============================================================
-// SleepHandle 文件 — 伪设备"睡眠"的句柄栈（Param + Session + Handle）
+// SleepHandle 文件 — 伪设备"睡眠"的句柄（Param + Handle，Session 已并入）
 //
-//   SleepParams（参数，空占位） + SleepSession（QTimer 定时器会话）
-//     → SleepHandle（QThread 句柄，跑事件循环让 QTimer 有处可烧）
+//   SleepParams（空占位） + SleepHandle（QThread 句柄，直接持 QTimer）
 //
-// 核心类比：真实设备「等硬件回数据」→ 这里「QTimer 到点回一帧」。timer 到点
-// = 一次"采集"完成，交付 1 字节，触发 DeviceBase 的 feed→complete。Session
-// 与 Serial / Pcap 形态各异，经 SleepHandle 封装后对齐。
+// 核心类比：真实设备「等硬件回数据」→ 这里「QTimer 到点回一帧」。timer 到点 = 一次"采集"完成，交付
+// 1 帧（实际睡眠时长），触发 DeviceBase 的 feed→complete。伪设备无线协议、无处理器，onTimeout 直接回传。
+// QTimer 由 doConnect 在 worker 创建 → worker 亲和、作事件锚点（高度对齐 SerialHandle 的 QSerialPort）。
 // ============================================================
 
 // ── 参数：伪设备无真实参数，空结构占位（HandleBase 需要 ParamT）──
@@ -24,70 +24,17 @@ struct SleepParams
 };
 
 // ============================================================
-// SleepSession — 等待会话：IS-A QTimer，到点即"回数据"
-//
-// 高度对齐 SerialSession（IS-A QSerialPort）：两者都是「事件驱动 + exec 阻塞」
-// 模型，自身即 worker 线程的事件锚点。SerialSession 监听 readyRead 做帧解析，
-// SleepSession 监听 timeout 直接回传——唯一区别是无需任何解析。timer 活在
-// worker 线程（doConnect 在 worker 跑），arm 经 invokeMethod 投到该线程。
-// ============================================================
-class SleepSession : public QTimer
-{
-    Q_DISABLE_COPY(SleepSession)
-
-public:
-    static std::unique_ptr<SleepSession> createSession(const SleepParams &p)
-    {
-        return std::unique_ptr<SleepSession>(new SleepSession(p));  // 伪设备永不失败
-    }
-
-    [[nodiscard]] SleepParams params() const { return params_; }
-
-    // 送命令原语（对齐 SerialSession::rawSend）：解出毫秒数，ms >= 0 起表；
-    // ms < 0 撤表。wire 解码归 Session（与 onTimeout 的编码对称）。
-    void arm(const QByteArray &cmd)
-    {
-        const qint32 ms = SleepWire::decodeMs(cmd);
-        if (ms < 0)
-            stop();
-        else
-            start(ms);
-    }
-
-    // 监听 timeout → 回调（DirectConnection，同线程），对齐 SerialSession::onDataReceived
-    QMetaObject::Connection onDataReceived(DataCallback callback)
-    {
-        callback_ = std::move(callback);
-        return connect(this, &QTimer::timeout, this, &SleepSession::onTimeout, Qt::DirectConnection);
-    }
-
-private:
-    explicit SleepSession(const SleepParams &p) : params_(p) { setSingleShot(true); }
-
-    // [worker] 到点 = 一次"采集"完成，回传实际睡眠时长（QTimer::interval，物尽其用）。
-    void onTimeout()
-    {
-        if (callback_)
-            callback_(SleepWire::encodeMs(interval()));
-    }
-
-    SleepParams params_;
-    DataCallback callback_;
-};
-
-// ============================================================
 // SleepHandle — QThread 句柄，跑事件循环让 QTimer 有处可烧
 //
-// 对齐 SerialHandle：doLoop 内 exec()（事件循环），doBreakLoop quit()。
-// 不同的是数据源是会话自带的 QTimer，而非外部硬件。
+// 对齐 SerialHandle：doLoop 内 exec()（事件循环），doBreakLoop quit()。不同的是数据源是自持的 QTimer
+// 而非外部硬件，且无协议处理器（睡眠无线协议）。
 // ============================================================
-class SleepHandle : public HandleBase<SleepSession, SleepParams>
+class SleepHandle : public HandleBase<SleepParams>
 {
     Q_OBJECT
 
 public:
-    explicit SleepHandle(const AppStatusBar &statusBar,
-                         DataCallback onData)
+    explicit SleepHandle(const AppStatusBar &statusBar, DataCallback onData)
         : HandleBase(statusBar, std::move(onData))
     {
     }
@@ -98,34 +45,57 @@ signals:
     void connectionChanged(bool connected) override;
 
 private:
-    std::unique_ptr<SleepSession> doConnect(const SleepParams &params) override
+    // [worker] 建 QTimer（本 worker 线程 → 事件锚点）、单次触发。伪设备永不失败。
+    bool doConnect(const SleepParams &) override
     {
-        return SleepSession::createSession(params);
+        auto timer = std::make_unique<QTimer>();
+        timer->setSingleShot(true);
+        timer_ = std::move(timer);
+        return true;
     }
 
-    SleepParams params(const std::unique_ptr<SleepSession> &s) const override { return s->params(); }
-
-    bool doLoop(const std::unique_ptr<SleepSession> &s) override
+    // [worker] timeout → onTimeout（DirectConnection，同 worker 线程）；exec() 让 QTimer 有事件循环可烧。
+    bool doLoop() override
     {
         if (!onDataCallback_)
         {
             statusBar_.showMessage("数据回调未设置，无法接收数据");
             return false;
         }
-        const auto conn = s->onDataReceived(onDataCallback_);
-        const int ret = exec();  // 事件循环：QTimer 在此触发、arm 在此执行
-        QObject::disconnect(conn);
-        return ret == 0;  // quit() → 0 → 干净退出（非异常断开，不重连）
+        const auto conn = connect(timer_.get(), &QTimer::timeout, this, &SleepHandle::onTimeout, Qt::DirectConnection);
+        const int ret = exec(); // 事件循环：QTimer 在此触发、arm 在此执行
+        disconnect(conn);
+        return ret == 0; // quit() → 0 → 干净退出（非异常断开，不重连）
     }
 
-    void doDisconnect(std::unique_ptr<SleepSession>) override {}
-    void doBreakLoop(const std::unique_ptr<SleepSession> & /*s*/) override { quit(); }
+    void doDisconnect() override { timer_.reset(); }
+    void doBreakLoop() override { quit(); }
 
-    bool doSend(const std::unique_ptr<SleepSession> &s, const QByteArray &data) const override
+    // [主] 送命令：marshal 到 worker（timer_ 亲和）起/撤表；Blocking 确保返回前表已起/停。
+    [[nodiscard]] bool doSend(const QByteArray &data) const override
     {
-        // 纯转发（对齐 SerialHandle::doSend 调 rawSend）。arm 必须在会话所在
-        // 线程执行；Blocking 确保返回前表已起 / 停。
-        QMetaObject::invokeMethod(s.get(), [&] { s->arm(data); }, Qt::BlockingQueuedConnection);
+        QMetaObject::invokeMethod(timer_.get(), [this, &data] { arm(data); }, Qt::BlockingQueuedConnection);
         return true;
     }
+
+    [[nodiscard]] bool isConnected() const override { return timer_ != nullptr; }
+
+    // [worker] 起/撤表：解出毫秒数，ms >= 0 起表；ms < 0 撤表（wire 解码与 onTimeout 编码对称）。
+    void arm(const QByteArray &cmd) const
+    {
+        const qint32 ms = SleepWire::decodeMs(cmd);
+        if (ms < 0)
+            timer_->stop();
+        else
+            timer_->start(ms);
+    }
+
+    // [worker] 到点 = 一次"采集"完成，回传实际睡眠时长（QTimer::interval，物尽其用）。
+    void onTimeout()
+    {
+        if (onDataCallback_)
+            onDataCallback_(SleepWire::encodeMs(timer_->interval()));
+    }
+
+    std::unique_ptr<QTimer> timer_; // [worker 建/用/析构] 事件锚点
 };

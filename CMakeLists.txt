@@ -84,10 +84,13 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param；线协议 framing 随会话）
+        # Protocol 层（协议处理器：基类 + 各协议 framing/RX 一体；Session 原样喂字节 → 裁决 Accept/Reject/Drop）
+        ${CMAKE_SOURCE_DIR}/include/Protocol/ProtocolProcessor.h   # 基类 + 裁决类型 Verdict/Processed
+        ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h   # Pelco-D（TX build* + RX feed，SerialSession 用）
+        ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h   # IP/UDP/ARP（出向 buildUDPPacket + RX feed，PcapSession 用）
+
+        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param）
         ${CMAKE_SOURCE_DIR}/include/Handle/HandleBase.h
-        ${CMAKE_SOURCE_DIR}/include/Handle/DAQNet.h   # IP/UDP/ARP framing（PcapSession 说）
-        ${CMAKE_SOURCE_DIR}/include/Handle/PelcoD.h   # Pelco-D framing（SerialSession 说）
         ${CMAKE_SOURCE_DIR}/include/Handle/SerialHandle.h
         ${CMAKE_SOURCE_DIR}/include/Handle/PcapHandle.h
         ${CMAKE_SOURCE_DIR}/include/Handle/SleepHandle.h

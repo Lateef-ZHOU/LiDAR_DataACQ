@@ -298,8 +298,8 @@ private:
     //   只对它 deliver——"清在前"成结构事实（clearTask 已返回）、"fire 不碰成员"成
     //   结构事实（够不到 this）。纪律 → 机制。
     //
-    //   · result == nullptr 推一条 PlanT::buildStopCommand()（GMB 是 PelcoD Stop 帧，
-    //     DAQ 暂为空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
+    //   · result == nullptr 推一条设备级 buildStopCommand()（虚，GMB override 成 PelcoD Stop 帧，
+    //     DAQ 用基类默认空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
     //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
     //     （连带其 shared<Task>），靠本局部不悬空。
     void finishRun(std::unique_ptr<const ResultT> result)
@@ -307,7 +307,7 @@ private:
         if (auto plan = clearTask())
         {
             if (!result)
-                handle_.send(PlanT::buildStopCommand());
+                handle_.send(buildStopCommand()); // 虚，派发到具体设备的中止命令（默认空）
             plan->deliver(std::move(result));
         }
     }
@@ -410,6 +410,10 @@ private:
 
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
+
+    // [主] 子类可重写——设备级中止命令（任务取消时 finishRun 发的硬件停机帧）。默认无（DAQ 无 abort 协议）。
+    //   从 Task 上移到设备层：Task 只负责 buildCommand（运行命令），"如何停这台设备"是设备自身属性。
+    [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
 
     HandleT handle_;
 
