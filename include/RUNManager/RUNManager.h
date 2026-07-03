@@ -1,6 +1,5 @@
 #pragma once
 #include <functional>
-#include "AppConfig.h"
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
@@ -109,9 +108,9 @@ public:
             appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
             return false;
         }
-        // gapSec（云台沉降等待）暂用配置默认值；save 暂固定 true。
+        // gapSec（云台沉降等待）用本模块自持默认；save 暂固定 true。
         acqCoro_ = runAcqCoro(std::move(plan), durationSec,
-                              AppConfig::RUNFixedAxis::settleSec, /*save=*/true, std::move(tag));
+                              kSettleSec, /*save=*/true, std::move(tag));
         return true;
     }
 
@@ -172,6 +171,9 @@ public:
     }
 
 private:
+    // 云台沉降等待默认（秒）：本模块自持默认值，不经 AppWindow/AppConfig（谁用谁定）。
+    static constexpr int kSettleSec = 2;
+
     // ── 协程任务体（header-only 内联）────────────────────────
     // 返回 RunCoro（协程惯用法，自身即返回类型）：movability 在 RunCoro 自己身上，
     // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。合并后协程已极简，

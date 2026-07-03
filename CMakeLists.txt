@@ -97,6 +97,7 @@ set(INCLUDE_FILES
 
         # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
+        ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h
         ${CMAKE_SOURCE_DIR}/include/Task/GMBTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h

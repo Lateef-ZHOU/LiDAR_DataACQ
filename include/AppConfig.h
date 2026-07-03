@@ -1,6 +1,7 @@
 #pragma once
 #include <QSerialPort>
 #include <QtGlobal>
+#include "Task/DAQFrame.h" // PLT* 显示范围由 DAQ 谱维度/门距推导，故引 DAQ 帧定义（绘图特例待后续）
 
 // ============================================================
 // AppConfig — 全局参数默认值（编译期常量）
@@ -24,9 +25,8 @@
 //   AppConfig::PLT2DHOM             PLT 2D HOM 显示范围
 //   AppConfig::PLT2DCDL             PLT 2D CDL 显示范围
 //
-// 数据处理与接收协议常量（编译期固定，不可调节）：
-//   DataConfig::DAQDataProcessConfig
-//   DataConfig::DAQReceivingConfig
+// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出到 Task/DAQFrame.h（DAQ 帧定义，Task 层）。
+// 本文件只留 UI 参数默认值/范围，读者收紧到 AppWindow 一处。
 // ============================================================
 
 // 3D 功率谱图配置（供 VTK3DController 读取）；HOM/CDL 两通道由 Chart3D 选，AppConfig::plt3d(ch) 装配分发。
@@ -111,7 +111,7 @@ namespace AppConfig {
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
-        static constexpr int settleSec = 2; // 云台到位后沉降等待（秒），可取消
+        // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
         // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
         // 时间范围共享 DAQAcqer::durationMin/Max
     } // namespace RUNFixedAxis
@@ -159,53 +159,18 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // ============================================================
-    // DAQDataProcessConfig — 数据处理常量（编译期固定）
-    // ============================================================
-    namespace DataProcessConfig {
-        // 3D 功率谱参数
-        static constexpr int homSpecDbin = 80;
-        static constexpr int homSpecFreq = 160;
-        static constexpr int cdlSpecDbin = 400;
-        static constexpr int cdlSpecFreq = 80;
-        static constexpr int homSpecElement = homSpecDbin * homSpecFreq;
-        static constexpr int cdlSpecElement = cdlSpecDbin * cdlSpecFreq;
-        static constexpr int allSpecElement = homSpecElement + cdlSpecElement;
-        static constexpr int homSpecElementIndex = 0;
-        static constexpr int cdlSpecElementIndex = homSpecElementIndex + homSpecElement;
-        // 2D 风速参数
-        static constexpr double homFreq2WsSlope = 500. / 1024. * 1.55 / 2.;
-        static constexpr double cdlFreq2WsSlope = 500. / 512. * 1.55 / 2.;
-        static constexpr double homFreq2WsIntercept = -homSpecFreq * homFreq2WsSlope / 2.;
-        static constexpr double cdlFreq2WsIntercept = -cdlSpecFreq * cdlFreq2WsSlope / 2.;
-        // 2D 距离门到距离换算常数
-        static constexpr double homDBinDist = 150.;
-        static constexpr double cdlDBinDist = 60.;
-    } // namespace DataProcessConfig
-
-    // ============================================================
-    // DAQReceivingConfig — 接收协议常量（编译期固定）
-    // ============================================================
-    namespace UDPPacketConfig {
-        static constexpr int udpPacketByte = 1024;
-        static constexpr int ElementByte = sizeof(quint64);
-        static constexpr int homSpecByte = ElementByte * DataProcessConfig::homSpecElement;
-        static constexpr int cdlSpecByte = ElementByte * DataProcessConfig::cdlSpecElement;
-        static constexpr int allSpecByte = homSpecByte + cdlSpecByte;
-        static constexpr int homSpecPacket = homSpecByte / udpPacketByte;
-        static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketByte;
-        static constexpr int allSpecPacket = homSpecPacket + cdlSpecPacket;
-    } // namespace UDPPacketConfig
+    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已迁至 Task/DAQFrame.h。
+    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 DAQFrame::*（绘图特例待后续）。
 
     // ── PLT 3D HOM 功率谱显示范围 ────────────────────────────────
     // HOM 像素值 = I² + Q²（I/Q 各 21 bit），物理最大 ≈ 8.8×10¹²
     // Row = 距离门轴 [0, homSpecDbin=80]，Col = 频率值轴 [0, homSpecFreq=160]
     namespace PLT3DHOM {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DataProcessConfig::homSpecDbin; // 80
+        static constexpr int rowMax = DAQFrame::homSpecDbin; // 80
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DataProcessConfig::homSpecFreq; // 160
+        static constexpr int colMax = DAQFrame::homSpecFreq; // 160
 
         // 物理最大值 2×(2²¹−1)² ≈ 8.8×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -217,10 +182,10 @@ namespace AppConfig {
     // Row = 距离门轴 [0, cdlSpecDbin=400]，Col = 频率值轴 [0, cdlSpecFreq=80]
     namespace PLT3DCDL {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DataProcessConfig::cdlSpecDbin; // 400
+        static constexpr int rowMax = DAQFrame::cdlSpecDbin; // 400
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DataProcessConfig::cdlSpecFreq; // 80
+        static constexpr int colMax = DAQFrame::cdlSpecFreq; // 80
 
         // 物理最大值 2⁴²−1 ≈ 4.4×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -246,7 +211,7 @@ namespace AppConfig {
     // CNR（dB）：物理范围 ±25 dB
     namespace PLT2DHOM {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DataProcessConfig::homSpecDbin * DataProcessConfig::homDBinDist; // 80 × 150 m
+        static constexpr int distMax = DAQFrame::homSpecDbin * DAQFrame::homDBinDist; // 80 × 150 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;
@@ -260,7 +225,7 @@ namespace AppConfig {
     // WS / CNR 同 HOM
     namespace PLT2DCDL {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DataProcessConfig::cdlSpecDbin * DataProcessConfig::cdlDBinDist; // 400 × 60 m
+        static constexpr int distMax = DAQFrame::cdlSpecDbin * DAQFrame::cdlDBinDist; // 400 × 60 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;

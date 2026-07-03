@@ -3,8 +3,8 @@
 #include <QByteArray>
 #include <QList>
 #include <QMetaType>
+#include "Task/DAQFrame.h" // DAQ 帧数据定义（谱格式 + 包字节），本 Task 层持有
 #include "Task/TaskBase.h"
-#include "AppConfig.h"
 
 // ============================================================
 // DAQResult — 数采原始帧（worker 填、主线程接管）
@@ -14,7 +14,7 @@ class DAQResult : public ResultBase
 public:
     DAQResult()
     {
-        reserve(AppConfig::UDPPacketConfig::allSpecByte);
+        reserve(DAQFrame::allSpecByte);
     }
 
     // 只读视图：用于 peek（大小、空判等），不夺所有权
@@ -25,7 +25,7 @@ private:
 
     [[nodiscard]] bool checkComplete() const override
     {
-        return size() >= AppConfig::UDPPacketConfig::allSpecByte;
+        return size() >= DAQFrame::allSpecByte;
     }
 };
 Q_DECLARE_METATYPE(DAQResult *)
