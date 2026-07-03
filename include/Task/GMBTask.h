@@ -6,7 +6,7 @@
 #include <QMetaType>
 #include <QtGlobal>
 #include "Task/TaskBase.h"
-#include "Protocol/PelcoD.h"
+#include "Handle/PelcoD.h" // Pelco-D framing（造角度/方向命令帧）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
 // 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——

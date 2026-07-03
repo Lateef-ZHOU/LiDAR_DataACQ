@@ -3,7 +3,7 @@
 #include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
 #include "Task/GMBTask.h"        // GMBTask / GMBResult
 #include "Handle/SerialHandle.h" // SerialHandle（含 SerialSession / GMBParams）
-#include "Protocol/PelcoD.h"
+#include "Handle/PelcoD.h" // Pelco-D framing（造预置位/查询命令帧）
 
 // ============================================================
 // SerialDevice — 串口 / 云台（锁骨架 + 状态机）

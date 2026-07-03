@@ -3,7 +3,7 @@
 #include <QMetaObject>
 #include <QSerialPort>
 #include "Handle/HandleBase.h"  // HandleBase / DataCallback
-#include "Protocol/PelcoD.h"
+#include "Handle/PelcoD.h" // Pelco-D framing（本会话说的线协议；具体命令在 GMBTask/SerialDevice）
 
 // ============================================================
 // SerialHandle 文件 — 串口 / 云台 的句柄栈（Param + Session + Handle）

@@ -84,20 +84,18 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # 协议层（framing 原语，不随设备变）
-        ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h
-        ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h
-        ${CMAKE_SOURCE_DIR}/include/Protocol/SleepWire.h
-
-        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param）
+        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param；线协议 framing 随会话）
         ${CMAKE_SOURCE_DIR}/include/Handle/HandleBase.h
+        ${CMAKE_SOURCE_DIR}/include/Handle/DAQNet.h   # IP/UDP/ARP framing（PcapSession 说）
+        ${CMAKE_SOURCE_DIR}/include/Handle/PelcoD.h   # Pelco-D framing（SerialSession 说）
         ${CMAKE_SOURCE_DIR}/include/Handle/SerialHandle.h
         ${CMAKE_SOURCE_DIR}/include/Handle/PcapHandle.h
         ${CMAKE_SOURCE_DIR}/include/Handle/SleepHandle.h
 
-        # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result）
+        # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result；命令载荷格式随 Task）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
-        ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h
+        ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h    # DAQ 帧数据定义（谱格式 + 包字节）
+        ${CMAKE_SOURCE_DIR}/include/Task/SleepWire.h   # 睡眠命令线格式
         ${CMAKE_SOURCE_DIR}/include/Task/GMBTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h

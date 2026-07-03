@@ -9,7 +9,7 @@
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
 // 句柄那套（SleepParams / SleepSession / SleepHandle）在 Handle/SleepHandle.h，
 // 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，命令线格式在
-// Protocol/SleepWire.h —— 跟真实设备一样的分层。
+// Task/SleepWire.h（命令归 Task 层）—— 跟真实设备一样的分层。
 //
 // 伪设备没有 UI 连接入口，构造即自连（永远 isOpen），这样协程随时能
 // submitTask。其余（tryLock/releaseLock/cancel/submitTask、断联处理）

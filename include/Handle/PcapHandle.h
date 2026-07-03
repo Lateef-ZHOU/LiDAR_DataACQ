@@ -4,7 +4,7 @@
 #include "Handle/HandleBase.h"  // HandleBase / DataCallback
 #include "Params/ListForComboBox.h"   // NetworkInterfaceInfo
 #include "Params/ParamForLineEdit.h"  // IPv4ParamForLineEdit / IntParamForLineEdit
-#include "Protocol/DAQNet.h"
+#include "Handle/DAQNet.h" // IP/UDP/ARP framing（传输层，本会话说的线协议）
 
 // ============================================================
 // PcapHandle 文件 — 数采 的句柄栈（Param + Session + Handle）

@@ -3,7 +3,7 @@
 #include <QByteArray>
 #include <QTimer>
 #include "Handle/HandleBase.h"   // HandleBase / DataCallback
-#include "Protocol/SleepWire.h"  // 命令线格式（等待毫秒数 ↔ 字节）
+#include "Task/SleepWire.h" // 命令线格式（等待毫秒数 ↔ 字节；命令归 Task 层，会话解码用）
 
 // ============================================================
 // SleepHandle 文件 — 伪设备"睡眠"的句柄栈（Param + Session + Handle）

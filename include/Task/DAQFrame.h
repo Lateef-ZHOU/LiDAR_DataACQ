@@ -5,8 +5,8 @@
 // DAQFrame — DAQ 采集帧的数据定义（Task 层持有；编译期固定）
 //
 // 描述 DAQ 一帧原始数据「长什么样」：谱矩阵维度 / 帧内偏移 / 物理换算（频率↔风速、门↔距离）+ 包载荷
-// 字节结构。这是 DAQ 设备帧格式，随该设备走，故落在 Task 层（DAQTask/DAQResult 就是这帧的载体），不放
-// Protocol/（Protocol/ 只留设备无关的底层 framing：DAQNet 的 UDP/IP/ARP、PelcoD 等）。
+// 字节结构。这是 DAQ 设备帧格式，随该设备走，故落在 Task 层（DAQTask/DAQResult 就是这帧的载体）。
+// 底层 framing（IP/UDP/ARP、Pelco-D）随会话住在 Handle 层（Handle/DAQNet.h、Handle/PelcoD.h）。
 //
 // 消费者往下读它：DAQResult 判帧齐（allSpecByte）、FrameProcessor 抽谱/算风、绘图层按谱维定尺。
 // 注：udpPacketByte 是 UDP 传输级常量（"UDP 这个层次"，本属 Device/Handle/Session）；此处仅为算包数暂
