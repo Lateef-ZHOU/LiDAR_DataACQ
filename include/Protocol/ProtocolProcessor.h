@@ -51,3 +51,15 @@ protected:
     [[nodiscard]] static Processed reject(QByteArray data) { return {Verdict::Reject, std::move(data)}; }
     [[nodiscard]] static Processed drop() { return {Verdict::Drop, {}}; }
 };
+
+// ============================================================
+// TransparentProcessor — 透明协议（处理器族的 identity 元素）
+//
+// 无线协议的会话（伪设备 Sleep：数据自产、无需解析）用它保持三会话与处理器模型全对称：
+// 一切原样 Accept 上抛。Session<D,P,ProtoT> 模板因此无需为"无协议"开特例。
+// ============================================================
+class TransparentProcessor final : public ProtocolProcessor
+{
+public:
+    [[nodiscard]] Processed feed(const QByteArray &raw) override { return accept(raw); }
+};

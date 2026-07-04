@@ -5,7 +5,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
-#include "Handle/HandleBase.h"
+#include "Device/HandleBase.h"
 #include "Task/TaskBase.h"
 
 // ============================================================
@@ -67,12 +67,15 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 // 把"不碰模板"的锁 / 取消职责收成一条直线基类——取代旧的 ICancellable 旁支 +
 // 独立的 DeviceManager 层。加锁 / 放锁 / 取消的逻辑（lockMatches 判定 + lock_
 // 增删）是模板无关的，落在这；唯独触及设备模板的两件事——"是否已连"与"停当前
-// 任务"——以受保护纯虚钩子（deviceIsOpen / stopCurrent）下放给模板层 Device<H,T>
-// 实现。这就是 NVI：公开的 tryLock / releaseLock / cancel 非虚、骨架在基类，
-// 可变的两点是虚钩子。
+// 任务"——以**私有纯虚**钩子（deviceIsOpen / doCancel）下放给模板层 Device<H,T>
+// 实现（覆写私有虚合法——访问控制只管调用不管覆写）。这就是 NVI：公开的
+// tryLock / releaseLock / cancel 全部非虚、骨架在基类，可变点全是私有虚钩子。
+//
+// ── NVI 纪律（全栈基类统一）──：protected 域只放 const 数据（statusBar_）；锁谓词与 lock_
+// 全私有，以 friend 白名单仅授权框架中层 Device<H,T>（friend 不随继承传递——具体设备摸不到）。
 //
 // 协程 promise 持一个 DeviceBase*（"当前正在跑的设备"），断联 / 手动 stop 时
-// dev->cancel()（无锁，虚分派到具体设备的 finishRun(nullptr)）。
+// dev->cancel()（无锁，公开非虚入口经私有虚 doCancel 分派到模板层的 finishRun(nullptr)）。
 //
 // QObject：本基类即承载 QObject，使 QObject ← DeviceBase ← Device<H,T> 成一条直线
 // （Device 的 invokeMethod / connect 都靠它）。本层无自有 signals/slots，不需 Q_OBJECT。
@@ -90,6 +93,8 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 //   stopCurrent→finishRun"内联递归链不存在了；现在 requestCancel 绕回 promise.cancel
 //   由其 exchange 截断成 no-op，环最多转一圈（见 RunCoro promise.cancel）。
 // ============================================================
+template <typename HandleT, typename PlanT> class Device; // 前向声明：friend 白名单用
+
 class DeviceBase : public QObject
 {
 public:
@@ -102,11 +107,19 @@ public:
     // 归还锁（三段式，与 finishRun 对称）。实现见类外。
     void releaseLock(const DeviceLockPtr &lock) noexcept;
 
-    // 取消正在等待的协程（虚分派到具体设备的 finishRun(nullptr)）。
-    virtual void cancel() noexcept = 0;
+    // 取消正在等待的协程（NVI：公开非虚入口 → 私有虚 doCancel → Device<H,T>::finishRun(nullptr)）。
+    void cancel() noexcept { doCancel(); }
 
 protected:
-    // ── NVI 的两个可变点：由模板层 Device<H,T> 实现 ──
+    // 唯一 protected 成员：const 引用（子类实时反馈的合法出口）。
+    const AppStatusBar &statusBar_;
+
+private:
+    // 框架中层白名单：锁谓词 / lock_ 仅 Device<H,T> 可触（friend 不随继承传递——具体设备摸不到）。
+    template <typename H, typename P> friend class Device;
+
+    // ── 私有虚可变点：由模板层 Device<H,T> 实现 ──
+    virtual void doCancel() noexcept = 0;
     [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isOpen()
 
     // 锁谓词：自身未加锁（空闲）或锁匹配。release / cancel 直接用。
@@ -114,13 +127,12 @@ protected:
     {
         return lock_.expired() || lock_.lock() == p;
     }
-    // 严格谓词：锁验证 + 设备已连。tryLock 与子类 submitTask 用。
+    // 严格谓词：锁验证 + 设备已连。tryLock 与中层 submitTask 用。
     [[nodiscard]] bool canEngage(const DeviceLockPtr &p) const noexcept
     {
         return lockMatches(p) && deviceIsOpen();
     }
 
-    const AppStatusBar &statusBar_;  // 子类可见：状态栏（实时反馈）
     std::weak_ptr<DeviceLock> lock_; // 本设备的弱锁（identity 鉴权；绝不对外泄露）
 };
 
@@ -194,9 +206,9 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //                ——有 Task 走 Task 入口（clearTask+deliver(null)）、否则经 weak 锁
 //                requestCancel 唤醒挂在本模块别处的协程（详见该函数）。
 //
-// ── NVI 钩子 ──：实现基类 DeviceBase 的 deviceIsOpen / stopCurrent，让非模板的
+// ── NVI 钩子 ──：实现基类 DeviceBase 的私有虚 deviceIsOpen / doCancel，让非模板的
 //   锁骨架够到本层 —— tryLock/submitTask 经 deviceIsOpen 看 handle().isOpen；
-//   cancel 经 stopCurrent 走 finishRun。releaseLock 纯还锁，不碰任务层。
+//   cancel（基类公开非虚）经 doCancel 走 finishRun。releaseLock 纯还锁，不碰任务层。
 // ============================================================
 template <typename HandleT, typename PlanT>
 class Device : public DeviceBase
@@ -252,13 +264,12 @@ public:
             return false;
         return startRun(std::move(task));
     }
-    void cancel() noexcept override { finishRun(nullptr); }
-
-protected:
-    // ── NVI 钩子实现（基类 DeviceBase 的锁骨架经此够到模板层）──
-    [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
 
 private:
+    // ── 基类私有虚的实现（NVI 可变点；锁骨架经此够到模板层。覆写私有虚合法）──
+    void doCancel() noexcept override { finishRun(nullptr); }
+    [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
+
     // ════════════════════════════════════════════════════════════
     // 状态机入口                              [主]
     //

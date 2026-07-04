@@ -92,12 +92,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h   # Pelco-D（TX build* + RX feed，SerialSession 用）
         ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h   # IP/UDP/ARP（出向 buildUDPPacket + RX feed，PcapSession 用）
 
-        # Handle 层（HandleBase + 各 Handle 子类，各含自己的 Session / Param）
-        ${CMAKE_SOURCE_DIR}/include/Handle/HandleBase.h
-        ${CMAKE_SOURCE_DIR}/include/Handle/SerialHandle.h
-        ${CMAKE_SOURCE_DIR}/include/Handle/PcapHandle.h
-        ${CMAKE_SOURCE_DIR}/include/Handle/SleepHandle.h
-
         # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result；命令载荷格式随 Task）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
         ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h    # DAQ 帧数据定义（谱格式 + 包字节）
@@ -106,12 +100,20 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
 
-        # Device 基类（DeviceBase + DeviceManager）
+        # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）在根
+        ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
+        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        # Device 具体（各自一个 Device 子类）
-        ${CMAKE_SOURCE_DIR}/include/Device/SerialDevice.h
-        ${CMAKE_SOURCE_DIR}/include/Device/PcapDevice.h
-        ${CMAKE_SOURCE_DIR}/include/Device/SleepDevice.h
+        # Device 栈：具体三件套按设备切片收子夹（夹内箭头 Device→Handle→Session 单向向下）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialSession.h # 含 SerialPortInfo / GMBParams / 端口枚举
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialHandle.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapSession.h     # 含 NetworkInterfaceInfo / DAQParams / 网卡枚举
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapHandle.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepSession.h   # 含 SleepParams
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepHandle.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -213,7 +215,6 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Widgets
         ${CMAKE_SOURCE_DIR}/include/DockWidget
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
-        ${CMAKE_SOURCE_DIR}/include/Handle
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/GMB

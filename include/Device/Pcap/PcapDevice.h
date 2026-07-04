@@ -2,13 +2,13 @@
 #include <QByteArray>
 #include "Device/DeviceBase.h" // DeviceBase / Device / DeviceLock
 #include "Task/DAQTask.h"      // DAQTask / DAQResult
-#include "Handle/PcapHandle.h" // PcapHandle（含 DAQParams / PcapSession）
+#include "Device/Pcap/PcapHandle.h" // PcapHandle（栈内下层，同夹）
 
 // ============================================================
 // PcapDevice — 数采（锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice
-// 句柄那套（DAQParams / PcapSession / PcapHandle）在 Handle/PcapHandle.h。
+// 栈内下层（NetworkInterfaceInfo / DAQParams / PcapSession / PcapHandle）同住 Device/Pcap/。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class PcapDevice : public Device<PcapHandle, DAQTask>

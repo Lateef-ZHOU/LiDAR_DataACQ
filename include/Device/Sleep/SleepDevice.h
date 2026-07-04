@@ -1,13 +1,13 @@
 #pragma once
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Task/SleepTask.h"     // SleepTask / SleepResult
-#include "Handle/SleepHandle.h" // SleepHandle（含 SleepParams / SleepSession）
+#include "Device/Sleep/SleepHandle.h" // SleepHandle（栈内下层，同夹）
 
 // ============================================================
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
-// 句柄那套（SleepParams / SleepSession / SleepHandle）在 Handle/SleepHandle.h，
+// 栈内下层（SleepParams / SleepSession / SleepHandle）同住 Device/Sleep/，
 // 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，命令线格式在
 // Task/SleepWire.h（命令归 Task 层）—— 跟真实设备一样的分层。
 //

@@ -2,6 +2,7 @@
 #include <cstring>
 #include <utility>
 #include <QByteArray>
+#include <QString>
 #include <QtEndian>
 #include <QtGlobal>
 #include "Protocol/ProtocolProcessor.h"
@@ -43,6 +44,12 @@ public:
         default:
             return drop();
         }
+    }
+
+    // ── IPv4 文本形（点分十进制）：协议文本知识归协议层。BPF 过滤串 / 状态栏展示共用。──
+    [[nodiscard]] static QString formatIPv4(const quint32 ip)
+    {
+        return QString::asprintf("%u.%u.%u.%u", ip >> 24 & 0xFF, ip >> 16 & 0xFF, ip >> 8 & 0xFF, ip & 0xFF);
     }
 
     // ── 出向：UDP 完整封包（PcapSession::sendPayload 把命令 payload 封帧上线）──

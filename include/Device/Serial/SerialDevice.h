@@ -2,14 +2,14 @@
 #include <QByteArray>
 #include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
 #include "Task/GMBTask.h"        // GMBTask / GMBResult
-#include "Handle/SerialHandle.h" // SerialHandle（含 GMBParams / SerialSession）
+#include "Device/Serial/SerialHandle.h" // SerialHandle（栈内下层，同夹）
 #include "Protocol/PelcoD.h" // Pelco-D 命令（本设备的中止命令 = PelcoD::buildStop）
 
 // ============================================================
 // SerialDevice — 串口 / 云台（锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
-// 句柄那套（GMBParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
+// 栈内下层（SerialPortInfo / GMBParams / SerialSession / SerialHandle）同住 Device/Serial/。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class SerialDevice : public Device<SerialHandle, GMBTask>

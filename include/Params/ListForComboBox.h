@@ -5,20 +5,16 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
-#include <libserialport.h> // 串口词汇（sp_parity）+ 端口枚举（sp_list_ports）——弃 QSerialPort
+#include <libserialport.h> // 串口词汇（sp_parity，Parity 组合框的值类型）
+
+// 设备枚举从会话层取（UI→下层，方向正确）：Info 结构与枚举函数是设备域知识，归 Session 文件
+#include "Device/Serial/SerialSession.h" // SerialPortInfo / SerialSession::availablePorts
+#include "Device/Pcap/PcapSession.h"     // NetworkInterfaceInfo / PcapSession::availableInterfaces
 
 // VTK
 #include <vtkColorTransferFunction.h>
 #include <vtkLookupTable.h>
 #include <vtkSmartPointer.h>
-
-// Windows 网卡枚举（顺序敏感）
-// clang-format off  --  顺序敏感：WinSock2.h 必须在 Windows.h 之前
-#include <WinSock2.h>
- // ReSharper disable once CppWrongIncludesOrder
-#include <iphlpapi.h>
-#pragma comment(lib, "iphlpapi.lib")
-// clang-format on
 
 // ============================================================
 // 下拉框参数对象（全部定义于本文件）
@@ -246,40 +242,14 @@ private:
 };
 
 // ------------------------------------------------------------
-// SerialPortInfo —— 串口设备信息（对仗 NetworkInterfaceInfo：名字为身份键 + 描述作 tooltip）
-// ------------------------------------------------------------
-struct SerialPortInfo {
-    QString portName;    // "COM3"——sp_get_port_by_name 的入参（身份键）
-    QString description; // 设备描述（如 "USB-SERIAL CH340"）
-
-    bool operator==(const SerialPortInfo &o) const { return portName == o.portName; }
-    bool operator!=(const SerialPortInfo &o) const { return portName != o.portName; }
-};
-
-// ------------------------------------------------------------
-// SerialPortListForComboBox —— 串口选择（枚举镜像 NetworkInterfaceListForComboBox）
+// SerialPortListForComboBox —— 串口选择（选项来自会话层枚举 SerialSession::availablePorts）
 // ------------------------------------------------------------
 class SerialPortListForComboBox final : public ListForComboBox<SerialPortInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
-        static const OptionListPtr kPtr = buildOptions();
+        static const OptionListPtr kPtr =
+            std::make_shared<const OptionList>(SerialSession::availablePorts());
         return kPtr;
-    }
-
-    // 设备枚举（对仗 NIC 侧的 GetAdaptersAddresses）：sp_list_ports 列全部串口，
-    // 逐个取 name + description 折进 info；列表用完即还（sp_free_port_list）。
-    static OptionListPtr buildOptions() {
-        auto opts = std::make_shared<OptionList>();
-        sp_port **ports = nullptr;
-        if (sp_list_ports(&ports) != SP_OK) { return opts; }
-        for (int i = 0; ports[i] != nullptr; ++i) {
-            SerialPortInfo info;
-            info.portName = QString::fromLocal8Bit(sp_get_port_name(ports[i]));
-            info.description = QString::fromLocal8Bit(sp_get_port_description(ports[i]));
-            opts->append(info);
-        }
-        sp_free_port_list(ports);
-        return opts;
     }
 
 public:
@@ -302,53 +272,14 @@ private:
 };
 
 // ------------------------------------------------------------
-// NetworkInterfaceInfo
-// ------------------------------------------------------------
-struct NetworkInterfaceInfo {
-    QString friendlyName;
-    QString description;
-    QString pcapDeviceName;
-    QByteArray macAddress;
-
-    bool operator==(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName == ifaceInfo.pcapDeviceName; }
-    bool operator!=(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName != ifaceInfo.pcapDeviceName; };
-};
-
-// ------------------------------------------------------------
-// NetworkInterfaceListForComboBox —— 网络接口选择
+// NetworkInterfaceListForComboBox —— 网络接口选择（选项来自会话层枚举 PcapSession::availableInterfaces）
 // ------------------------------------------------------------
 class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInterfaceInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
-        static const OptionListPtr kPtr = buildOptions();
+        static const OptionListPtr kPtr =
+            std::make_shared<const OptionList>(PcapSession::availableInterfaces());
         return kPtr;
-    }
-
-    static OptionListPtr buildOptions() {
-        auto opts = std::make_shared<OptionList>();
-        ULONG bufferSize = 0;
-        if (GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, nullptr, &bufferSize) != ERROR_BUFFER_OVERFLOW) { return opts; }
-        for (;;) {
-            const std::unique_ptr<BYTE[]> buffer(new BYTE[bufferSize]);
-            auto *allAdapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.get());
-            const ULONG result = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, allAdapters, &bufferSize);
-            if (result == ERROR_NO_DATA) { return opts; }
-            if (result == ERROR_BUFFER_OVERFLOW) { continue; }
-            if (result != NO_ERROR) { return opts; }
-            for (const auto *adapter = allAdapters; adapter != nullptr; adapter = adapter->Next) {
-                // 仅限以太网和 Wi-Fi（Npcap 在 managed mode 下两者帧格式统一为伪以太网帧）
-                if (adapter->IfType != IF_TYPE_ETHERNET_CSMACD && adapter->IfType != IF_TYPE_IEEE80211) { continue; }
-                if (adapter->PhysicalAddressLength != 6) { continue; }
-                NetworkInterfaceInfo info;
-                info.friendlyName = QString::fromWCharArray(adapter->FriendlyName);
-                info.description = QString::fromWCharArray(adapter->Description);
-                info.pcapDeviceName = QStringLiteral("\\Device\\NPF_") + QString::fromLatin1(adapter->AdapterName);
-                info.macAddress = QByteArray(reinterpret_cast<const char *>(adapter->PhysicalAddress), 6);
-                opts->append(info);
-            }
-            break;
-        }
-        return opts;
     }
 
 public:

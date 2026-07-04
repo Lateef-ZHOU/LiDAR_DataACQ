@@ -3,9 +3,9 @@
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
-#include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
-#include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
-#include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
+#include "Device/Serial/SerialDevice.h" // SerialDevice（+ 同夹 SerialSession / SerialHandle）
+#include "Device/Pcap/PcapDevice.h"     // PcapDevice（+ 同夹 PcapSession / PcapHandle）
+#include "Device/Sleep/SleepDevice.h"   // SleepDevice（可取消的定时等待；+ 同夹 SleepSession / SleepHandle）
 #include "FrameProcessor/FrameProcessor.h"
 // 本层（采集编排）对 UI 零认知：不 include AppParamUIStore / 任何模块。
 // statusBar 与图表 widget 作为"消息 / 数据接收口"由上层注入，按钮接线全在 AppWindow。
