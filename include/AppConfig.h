@@ -1,7 +1,7 @@
 #pragma once
 #include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
 #include <QtGlobal>
-#include "Task/DAQFrame.h" // PLT* 显示范围由 DAQ 谱维度/门距推导，故引 DAQ 帧定义（绘图特例待后续）
+#include "Task/DAQTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 DAQTask 类内；绘图特例待后续）
 
 // ============================================================
 // AppConfig — 全局参数默认值（编译期常量）
@@ -14,10 +14,7 @@
 //
 // 分组命名空间：
 //   AppConfig::DAQNetwork           DAQ 网络
-//   AppConfig::DAQAcqer             DAQ 采集参数
-//   AppConfig::GMBMotor             GMB 电机参数
 //   AppConfig::GMBSerial            GMB 串口
-//   AppConfig::GMBTest              GMB 云台测试
 //   AppConfig::RUNFixedAxis         RUN 定轴采集
 //   AppConfig::RUNFourAxis          RUN 四轴采集（等距/自定合并）
 //   AppConfig::PLT3DHOM             PLT 3D HOM 功率谱显示范围
@@ -25,7 +22,7 @@
 //   AppConfig::PLT2DHOM             PLT 2D HOM 显示范围
 //   AppConfig::PLT2DCDL             PLT 2D CDL 显示范围
 //
-// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出到 Task/DAQFrame.h（DAQ 帧定义，Task 层）。
+// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出为 DAQTask 类内静态常量（随采集卡走，Task 层）。
 // 本文件只留 UI 参数默认值/范围，读者收紧到 AppWindow 一处。
 // ============================================================
 
@@ -53,34 +50,9 @@ namespace AppConfig {
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
     } // namespace DAQNetwork
 
-    // ── DAQ 采集参数 ─────────────────────────────────────────────
-    namespace DAQAcqer {
-        static constexpr int gain = 35;
-        static constexpr int gainMin = 0;
-        static constexpr int gainMax = 100; // 范围待确认
-
-        static constexpr int maxValue = 65535;
-        static constexpr int maxValueMin = 0;
-        static constexpr int maxValueMax = 65535;
-
-        static constexpr int duration = 1; // FFT 累计时间（秒）
-        static constexpr int durationMin = 1;
-        static constexpr int durationMax = 3600; // 范围待确认
-    } // namespace DAQAcqer
-
-    // ── GMB 电机参数 ─────────────────────────────────────────────
-    namespace GMBMotor {
-        static constexpr int preset = 1; // 预置位编号
-        static constexpr int presetMin = 1;
-        static constexpr int presetMax = 255; // 范围待确认
-
-        static constexpr double hAngleMin = 0.0; // 水平角范围（°），GMB 电机特性
-        static constexpr double hAngleMax = 360.0;
-        static constexpr double vAngleMin = 0.0; // 俯仰角范围（°），GMB 电机特性
-        static constexpr double vAngleMax = 90.0;
-
-        static constexpr double robustAngle = 0.1; // 最大容许角度偏差（×0.1°）
-    } // namespace GMBMotor
+    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 DAQTask::kGain*/kMaxValue*/kDuration*。
+    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——协议期常量随词典走，并入 PelcoD::k*；
+    // 云台轴作动范围的唯一事实源是 PelcoD::kPan*/kTilt*（GMBTask::kModel 构造亦取此）。
 
     // ── GMB 串口（libserialport 词汇：裸 int + sp_parity）─────────
     namespace GMBSerial {
@@ -90,30 +62,12 @@ namespace AppConfig {
         static constexpr sp_parity parity = SP_PARITY_NONE;
     } // namespace GMBSerial
 
-    // ── GMB 云台测试 ─────────────────────────────────────────────
-    namespace GMBTest {
-        static constexpr int hSpeed = 63; // 水平速度，范围待确认
-        static constexpr int hSpeedMin = 1;
-        static constexpr int hSpeedMax = 63;
-        static constexpr int hSpeedStep = 1;
-
-        static constexpr int vSpeed = 63; // 垂直速度，范围待确认
-        static constexpr int vSpeedMin = 1;
-        static constexpr int vSpeedMax = 63;
-        static constexpr int vSpeedStep = 1;
-
-        static constexpr double hAngle = 0.0; // 云台系水平角默认值（°）
-        static constexpr double vAngle = 0.0; // 云台系俯仰角默认值（°）
-        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
-    } // namespace GMBTest
-
     // ── RUN 定轴采集 ─────────────────────────────────────────────
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
-        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
-        // 时间范围共享 DAQAcqer::durationMin/Max
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = DAQTask::kDuration*（直取）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -124,8 +78,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围共享 GMBMotor::hAngleMin/Max, vAngleMin/Max
-        // 时间范围共享 DAQAcqer::durationMin/Max
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = DAQTask::kDuration*（直取）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
@@ -159,18 +112,18 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已迁至 Task/DAQFrame.h。
-    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 DAQFrame::*（绘图特例待后续）。
+    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已并入 DAQTask 类内静态常量。
+    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 DAQTask::*（绘图特例待后续）。
 
     // ── PLT 3D HOM 功率谱显示范围 ────────────────────────────────
     // HOM 像素值 = I² + Q²（I/Q 各 21 bit），物理最大 ≈ 8.8×10¹²
     // Row = 距离门轴 [0, homSpecDbin=80]，Col = 频率值轴 [0, homSpecFreq=160]
     namespace PLT3DHOM {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DAQFrame::homSpecDbin; // 80
+        static constexpr int rowMax = DAQTask::homSpecDbin; // 80
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DAQFrame::homSpecFreq; // 160
+        static constexpr int colMax = DAQTask::homSpecFreq; // 160
 
         // 物理最大值 2×(2²¹−1)² ≈ 8.8×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -182,10 +135,10 @@ namespace AppConfig {
     // Row = 距离门轴 [0, cdlSpecDbin=400]，Col = 频率值轴 [0, cdlSpecFreq=80]
     namespace PLT3DCDL {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DAQFrame::cdlSpecDbin; // 400
+        static constexpr int rowMax = DAQTask::cdlSpecDbin; // 400
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DAQFrame::cdlSpecFreq; // 80
+        static constexpr int colMax = DAQTask::cdlSpecFreq; // 80
 
         // 物理最大值 2⁴²−1 ≈ 4.4×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -211,7 +164,7 @@ namespace AppConfig {
     // CNR（dB）：物理范围 ±25 dB
     namespace PLT2DHOM {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DAQFrame::homSpecDbin * DAQFrame::homDBinDist; // 80 × 150 m
+        static constexpr int distMax = DAQTask::homSpecDbin * DAQTask::homDBinDist; // 80 × 150 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;
@@ -225,7 +178,7 @@ namespace AppConfig {
     // WS / CNR 同 HOM
     namespace PLT2DCDL {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DAQFrame::cdlSpecDbin * DAQFrame::cdlDBinDist; // 400 × 60 m
+        static constexpr int distMax = DAQTask::cdlSpecDbin * DAQTask::cdlDBinDist; // 400 × 60 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;

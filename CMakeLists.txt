@@ -89,10 +89,8 @@ set(INCLUDE_FILES
 
         # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result；命令载荷格式随 Task）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
-        ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h    # DAQ 帧数据定义（谱格式 + 包字节）
-        ${CMAKE_SOURCE_DIR}/include/Task/SleepWire.h   # 睡眠命令线格式
         ${CMAKE_SOURCE_DIR}/include/Task/GMBTask.h
-        ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
+        ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h     # 数采任务 + 帧数据常量（谱格式 + 包字节，随卡走）
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
 
         # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
@@ -103,12 +101,13 @@ set(INCLUDE_FILES
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
         # 协议处理器（PelcoD/DAQNet）随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量
         # 文件，不随主文件拖进 Task/Device 依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/PelcoD.h       # Pelco-D 协议处理器（TX build* + RX feed）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/PelcoD.h       # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # GMBParams + SerialSession + SerialHandle + SerialDevice
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/DAQNet.h         # IP/UDP/ARP 协议处理器（出向 buildUDPPacket + RX feed）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/DAQNet.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # DAQParams + PcapSession + PcapHandle + PcapDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepWire.h     # 睡眠协议全典（identity 处理器 + 毫秒数词典）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
 
         # 全局配置

@@ -48,21 +48,15 @@ class GMBDock : public QDockWidget {
     Q_OBJECT
 
 public:
-    // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
+    // ── 参数契约（在最前面声明）：默认值由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
+    // 只剩串口——电机/云台测试的默认值与范围是协议期常量（预置位/速度/角度限位），本 Dock 直读
+    // PelcoD 词典，不经 AppConfig→AppWindow 下发（原 GMBMotor/GMBTest 两 namespace 已解散）。
     struct Config {
         // 串口（libserialport 词汇：裸 int + sp_parity；字段序与 AppWindow 按位聚合初始化对齐）
         int baudRate;
         int dataBits;
         int stopBits;
         sp_parity parity;
-        // 电机
-        int preset, presetMin, presetMax;
-        // 云台测试：速度
-        int hSpeed, hSpeedMin, hSpeedMax, hSpeedStep;
-        int vSpeed, vSpeedMin, vSpeedMax, vSpeedStep;
-        // 云台测试：角度（角度范围沿用电机的 hAngleMin/Max, vAngleMin/Max）
-        double hAngle, hAngleMin, hAngleMax;
-        double vAngle, vAngleMin, vAngleMax;
     };
 
 private:
@@ -76,7 +70,7 @@ public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
     explicit GMBDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager),
-          serial(showMsg_, cfg), motor(showMsg_, cfg), test(showMsg_, cfg)
+          serial(showMsg_, cfg), motor(showMsg_), test(showMsg_)
     {
         auto *tab = new QTabWidget(this);
         tab->setUsesScrollButtons(false);
@@ -134,10 +128,10 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
     } serial;
 
-    // ── 电机参数 ──────────────────────────────────────────────
+    // ── 电机参数（默认值/范围 = PelcoD 协议期常量，直读词典）────
     struct Motor {
-        Motor(const std::function<void(const QString &)> &m, const Config &c)
-            : preset("预置位", c.preset, c.presetMin, c.presetMax, m) {}
+        explicit Motor(const std::function<void(const QString &)> &m)
+            : preset("预置位", PelcoD::kPresetDefault, PelcoD::kPresetMin, PelcoD::kPresetMax, m) {}
         IntParamForLineEdit preset;
         QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
         QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
@@ -149,13 +143,13 @@ public:
         QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
     } motor;
 
-    // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入）────────────
+    // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入；默认值/范围 = PelcoD 协议期常量，直读词典）──
     struct Test {
-        Test(const std::function<void(const QString &)> &m, const Config &c)
-            : hSpeed("水平速度", c.hSpeed, c.hSpeedMin, c.hSpeedMax, m, c.hSpeedStep),
-              vSpeed("垂直速度", c.vSpeed, c.vSpeedMin, c.vSpeedMax, m, c.vSpeedStep),
-              hAngle("水平角", c.hAngle, c.hAngleMin, c.hAngleMax, m),
-              vAngle("俯仰角", c.vAngle, c.vAngleMin, c.vAngleMax, m) {}
+        explicit Test(const std::function<void(const QString &)> &m)
+            : hSpeed("水平速度", PelcoD::kSpeedDefault, PelcoD::kSpeedMin, PelcoD::kSpeedMax, m, PelcoD::kSpeedStep),
+              vSpeed("垂直速度", PelcoD::kSpeedDefault, PelcoD::kSpeedMin, PelcoD::kSpeedMax, m, PelcoD::kSpeedStep),
+              hAngle("水平角", PelcoD::kAngleDefault, PelcoD::kPanMin, PelcoD::kPanMax, m),
+              vAngle("俯仰角", PelcoD::kAngleDefault, PelcoD::kTiltMin, PelcoD::kTiltMax, m) {}
         IntParamForSlider hSpeed;
         IntParamForSlider vSpeed;
         DoubleParamForLineEdit hAngle;

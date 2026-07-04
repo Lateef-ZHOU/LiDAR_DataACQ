@@ -34,9 +34,11 @@ public:
     };
 
     // 零位标定 zeroPose（Actuation：方位/高度/翻滚）+ 世界系目标（1 或 4 个方位，共用单一高度）算波束序列：
-    // ① 按水平角升序排——云台无 359°→0° 跨越能力，跨零要逆时针绕近一圈，升序保证一轮扫描里每步都是
-    // 小幅正向移动，把时间窗口压到最小（跨零那一跳只发生在轮与轮之间，落在测量窗口外）；
-    // ② 校验每个俯仰角落在 [0,90]——越界（含为保持世界水平而需负俯仰）即 valid_=false，采集据此拒绝；
+    // ① 世界目标反解到云台作动量——**范围校验在 model.toAngles 内**（关节作动范围是 GimbalModel 的
+    //    职责，越界——如为保持世界水平需负俯仰——返 nullopt），任一 nullopt 即整计划无效（valid_=false、
+    //    beams_ 空），采集据此拒绝；
+    // ② 按水平角升序排——云台无 359°→0° 跨越能力，跨零要逆时针绕近一圈，升序保证一轮扫描里每步都是
+    //    小幅正向移动，把时间窗口压到最小（跨零那一跳只发生在轮与轮之间，落在测量窗口外）；
     // ③ 每束预算真实世界朝向（world.toAngles(Rpose·R_gimbal)）+ 定相位——目标数 ≥4 才反演风廓线（单轴 / 不足束 → 全
     //    None），否则首 First / 末 Last / 余 Middle。变换走 SO3 无状态自由函数，本 plan 只持结果。
     RunPlan(const Actuation &zeroPose, const QVector<double> &worldAzimuths, double worldElevation,
@@ -50,18 +52,20 @@ public:
         QVector<Actuation> targets;
         targets.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths) // 世界目标 → 云台指令：R_gimbal = R_pose⁻¹·R_world，再反解到云台作动量
-            targets.push_back(model.toAngles(RposeInv * world.toOrientation({az, worldElevation})));
+        {
+            auto t = model.toAngles(RposeInv * world.toOrientation({az, worldElevation}));
+            if (!t)
+                return; // 云台够不着 → valid_ 保持 false、beams_ 保持空
+            targets.push_back(std::move(*t));
+        }
         std::sort(targets.begin(), targets.end(),
                   [](const Actuation &a, const Actuation &b) { return a[0] < b[0]; });
-
-        valid_ = std::all_of(targets.cbegin(), targets.cend(), [](const Actuation &g) {
-            return g[1] >= kTiltMin - kTiltEps && g[1] <= kTiltMax + kTiltEps;
-        });
+        valid_ = true;
 
         const bool wantProfile = targets.size() >= 4; // 够 4 束才反演风廓线
         beams_.reserve(targets.size());
         for (const Actuation &t : targets) // 云台指令 → 真实世界朝向：R_world = R_pose·R_gimbal，再解回世界作动量
-            beams_.push_back({t, world.toAngles(Rpose * model.toOrientation(t)),
+            beams_.push_back({t, *world.toAngles(Rpose * model.toOrientation(t)), // 世界模型三轴范围覆盖值域，恒有值
                               wantProfile ? ProfilePhase::Middle : ProfilePhase::None});
         if (wantProfile) // n≥4 保证 front≠back：首束 First、末束 Last、其余维持 Middle
         {
@@ -70,7 +74,8 @@ public:
         }
     }
 
-    // 全部 tilt 落在 [0,90] 才为 true；任一越界（负俯仰 / 超 90°）→ false，采集应拒绝执行。
+    // 全部世界目标都反解进云台关节作动范围才为 true（校验在 GimbalModel::toAngles，本类不设私限位）；
+    // 任一够不着（负俯仰 / 超限）→ false 且 beams_ 空，采集应拒绝执行。
     [[nodiscard]] bool valid() const noexcept { return valid_; }
 
     // 可迭代：range-for 直接遍历各束（{target, phase}），固化序列、只读。
@@ -79,11 +84,6 @@ public:
     [[nodiscard]] bool empty() const noexcept { return beams_.isEmpty(); }
 
 private:
-    // 云台俯仰物理范围（与 AppConfig::GMBMotor::vAngleMin/Max 一致），带极小容差吸收浮点噪声。
-    static constexpr double kTiltMin = 0.0;
-    static constexpr double kTiltMax = 90.0;
-    static constexpr double kTiltEps = 1e-6;
-
     QVector<Beam> beams_; // 构造期固化：已按 pan 升序、已定相位的波束序列
-    bool valid_ = false;  // 全部 tilt ∈ [0,90] 才为 true
+    bool valid_ = false;  // 全部目标反解落在关节作动范围内才为 true（范围知识在 model，不在本类）
 };

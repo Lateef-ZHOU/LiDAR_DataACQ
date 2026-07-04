@@ -36,10 +36,8 @@ public:
         QByteArray deviceMAC;
         quint32 deviceIPv4;
         int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（duration 同时供「采集参数」与「采集测试」两页）
-        int gain, gainMin, gainMax;
-        int maxValue, maxValueMin, maxValueMax;
-        int duration, durationMin, durationMax;
+        // 采集参数（gain/maxValue/duration）是高层协议常量，本 Dock 直读 DAQTask::k*，
+        // 不经 AppConfig→AppWindow 下发（原 DAQAcqer namespace 已解散）。
     };
 
 private:
@@ -53,7 +51,7 @@ public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
     explicit DAQDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
-          network(showMsg_, cfg), params(showMsg_, cfg), test(showMsg_, cfg)
+          network(showMsg_, cfg), params(showMsg_), test(showMsg_)
     {
         auto *tab = new QTabWidget(this);
         tab->setUsesScrollButtons(false);
@@ -90,12 +88,12 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
-    // ── 采集参数 ──────────────────────────────────────────────
+    // ── 采集参数（默认值/范围 = DAQTask 高层协议常量，直读）────
     struct Params {
-        Params(const std::function<void(const QString &)> &m, const Config &c)
-            : gain("增益", c.gain, c.gainMin, c.gainMax, m),
-              maxValue("最大值", c.maxValue, c.maxValueMin, c.maxValueMax, m),
-              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
+        explicit Params(const std::function<void(const QString &)> &m)
+            : gain("增益", DAQTask::kGainDefault, DAQTask::kGainMin, DAQTask::kGainMax, m),
+              maxValue("最大值", DAQTask::kMaxValueDefault, DAQTask::kMaxValueMin, DAQTask::kMaxValueMax, m),
+              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
         IntParamForLineEdit gain;
         IntParamForLineEdit maxValue;
         IntParamForLineEdit duration;
@@ -104,9 +102,9 @@ public:
 
     // ── 采集测试 ──────────────────────────────────────────────
     struct Test {
-        Test(const std::function<void(const QString &)> &m, const Config &c)
+        explicit Test(const std::function<void(const QString &)> &m)
             : save("保存数据", false, m),
-              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
+              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
         BoolForCheckBox save;
         IntParamForLineEdit duration;
         QPointer<QPushButton> btnStart = new QPushButton("开始采集");

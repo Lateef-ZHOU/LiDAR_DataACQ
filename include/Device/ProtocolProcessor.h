@@ -57,15 +57,6 @@ protected:
     [[nodiscard]] static Processed drop() { return {Verdict::Drop, {}}; }
 };
 
-// ============================================================
-// TransparentProcessor — 透明协议（处理器族的 identity 元素）
-//
-// 无线协议的会话（伪设备 Sleep：数据自产、无需解析）用它保持三会话与处理器模型全对称：
-// 一切原样 Accept 上抛。Session<D,P,ProtoT> 模板因此无需为"无协议"开特例。
-// ============================================================
-class TransparentProcessor final : public ProtocolProcessor
-{
-public:
-    [[nodiscard]] Processed feed(const QByteArray &raw) override { return accept(raw); }
-    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override { return payload; } // 无信封，identity
-};
+// 处理器族的 identity 元素（一切原样 Accept / wrap 无信封）现由 SleepWire 承担
+// （Device/Sleep/SleepWire.h：identity 处理器 + 睡眠词典一体）——原通用 TransparentProcessor
+// 唯一用户即睡眠会话，已并入；将来出现第二个无线协议会话再拆回通用类。

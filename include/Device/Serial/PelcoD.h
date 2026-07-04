@@ -94,6 +94,23 @@ public:
     [[nodiscard]] static QByteArray buildQueryLongitude() { return makeCommand(0x00, 0x51); }
     [[nodiscard]] static QByteArray buildQueryLatitude() { return makeCommand(0x00, 0x53); }
 
+    // ── 协议期常量（GMB 全协议视作 Pelco-D：默认值与范围随词典走，UI / 装配模型直接取用，
+    //    不经 AppConfig→AppWindow 下发——原 AppConfig::GMBMotor/GMBTest 已解散并入此处）──
+    static constexpr int kPresetDefault = 1; // 预置位编号默认
+    static constexpr int kPresetMin = 1;
+    static constexpr int kPresetMax = 255;   // data 字节上限 0xFF
+
+    static constexpr int kSpeedDefault = 63; // 速度默认 = 协议上限（全速）
+    static constexpr int kSpeedMin = 1;
+    static constexpr int kSpeedMax = 63;     // Pelco-D 速度字节上限 0x3F（协议定死，无需"待确认"）
+    static constexpr int kSpeedStep = 1;
+
+    static constexpr double kPanMin = 0.0;   // 水平轴作动范围（°）——GMBTask::kModel 构造即取此
+    static constexpr double kPanMax = 360.0;
+    static constexpr double kTiltMin = 0.0;  // 俯仰轴作动范围（°）
+    static constexpr double kTiltMax = 90.0;
+    static constexpr double kAngleDefault = 0.0; // 云台角输入框默认值（°，两轴共用）
+
 private:
     // ── RX 帧语义（仅 feed 内部用）────────────────────────
     enum class FrameType : quint8

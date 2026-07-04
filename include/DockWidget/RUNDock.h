@@ -13,7 +13,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 SerialDevice::kModel
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 GMBTask::kModel / DAQTask 常量
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -47,16 +47,13 @@ class RUNDock : public QDockWidget {
 
 public:
     // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
+    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直取 DAQTask::kDuration*——
+    // 均非 UI 参数，不经 AppConfig 下发。
     struct Config {
         // 站点标定零位三元组（定轴 / 四轴 / 标定输出共用默认与范围）
         double zeroAzimuth, azimuthMin, azimuthMax;
         double zeroElevation, elevationMin, elevationMax;
         double zeroRoll, rollMin, rollMax;
-        // 云台角范围（方位/高度角输入框，来自 GMBMotor）
-        double hAngleMin, hAngleMax;
-        double vAngleMin, vAngleMax;
-        // 累积时长
-        int duration, durationMin, durationMax;
         // 定轴采集默认
         double fixedHAngle, fixedVAngle;
         // 四轴采集默认
@@ -74,6 +71,11 @@ private:
     RUNManager &runManager_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
+
+    // 世界系角度输入范围的事实源：世界模型（三正交轴虚拟云台）的关节作动范围 az[0,360]/el[-90,90]。
+    // 不再借云台轴范围（那是框架混用——零位不为零时会错误挡住可达的世界目标）；"云台够不够得着"
+    // 由 RunPlan→toAngles(nullopt)→valid() 结构性把关，输入框只管世界系自身的定义域。
+    static inline const WorldModel kWorld{};
 
 public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
@@ -118,9 +120,9 @@ public:
             : zeroAzimuth("零位方位角（°）", c.zeroAzimuth, c.azimuthMin, c.azimuthMax, m),
               zeroElevation("零位高度角（°）", c.zeroElevation, c.elevationMin, c.elevationMax, m),
               zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
-              hAngle("方位角", c.fixedHAngle, c.hAngleMin, c.hAngleMax, m),
-              vAngle("高度角", c.fixedVAngle, c.vAngleMin, c.vAngleMax, m),
-              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
+              hAngle("方位角", c.fixedHAngle, kWorld[0].min(), kWorld[0].max(), m),
+              vAngle("高度角", c.fixedVAngle, kWorld[1].min(), kWorld[1].max(), m),
+              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -139,12 +141,12 @@ public:
               zeroElevation("零位高度角（°）", c.zeroElevation, c.elevationMin, c.elevationMax, m),
               zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
               equidistant("等距约束", c.equidistant, m),
-              h1("方位角① （°）", c.h1, c.hAngleMin, c.hAngleMax, m),
-              h2("方位角② （°）", c.h2, c.hAngleMin, c.hAngleMax, m),
-              h3("方位角③ （°）", c.h3, c.hAngleMin, c.hAngleMax, m),
-              h4("方位角④ （°）", c.h4, c.hAngleMin, c.hAngleMax, m),
-              vAngle("高度角（°）", c.fourVAngle, c.vAngleMin, c.vAngleMax, m),
-              duration("累积时长（s）", c.duration, c.durationMin, c.durationMax, m) {}
+              h1("方位角① （°）", c.h1, kWorld[0].min(), kWorld[0].max(), m),
+              h2("方位角② （°）", c.h2, kWorld[0].min(), kWorld[0].max(), m),
+              h3("方位角③ （°）", c.h3, kWorld[0].min(), kWorld[0].max(), m),
+              h4("方位角④ （°）", c.h4, kWorld[0].min(), kWorld[0].max(), m),
+              vAngle("高度角（°）", c.fourVAngle, kWorld[1].min(), kWorld[1].max(), m),
+              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -246,7 +248,7 @@ private slots:
         // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
         // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
         // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
-        const PanTiltModel &M = SerialDevice::kModel;
+        const PanTiltModel &M = GMBTask::kModel;
         const WorldModel W;
         const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
         const QList<SiteCalibration::Sample> samples = {
@@ -261,7 +263,8 @@ private slots:
             return;
         }
         // r.base 是基座零位的世界系朝向 → 用世界系模型(三正交轴)解出 az/el/roll 三作动量显示。
-        const Actuation base = WorldModel{}.toAngles(r.base);
+        // WorldModel 三轴范围覆盖 intrinsicXYZ 值域，反解恒有值，直接解引用。
+        const Actuation base = *WorldModel{}.toAngles(r.base);
         siteCalib.outZeroAzimuth.setValue(base[0]);
         siteCalib.outZeroElevation.setValue(base[1]);
         siteCalib.outZeroRoll.setValue(base[2]);

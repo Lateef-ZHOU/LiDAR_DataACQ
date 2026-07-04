@@ -9,8 +9,8 @@
 #include "Device/Serial/PelcoD.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
-// 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——
-// 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经设备的 kModel 完成。
+// 「装配约定」（GimbalModel 轴矩阵）由本 Task 层持有（GMBTask::kModel，作动范围取 PelcoD 词典常量）——
+// 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经 kModel 完成。
 
 // ============================================================
 // GMBResult 家族 — 云台到位结果（worker 填、主线程接管）
@@ -99,6 +99,12 @@ class GMBTask : public TaskBase<GMBResult>
 public:
     using ResultType = GMBResult;
 
+    // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
+    // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。轴向/符号由
+    // PanTiltModel 类型固定（pan 绕 -ẑ、tilt 绕 x̂，ENU）；作动范围取 PelcoD 协议期常量——GMB 全协议
+    // 视作 Pelco-D，限位即词典知识（承认略显装模作样：限位真身在电机；但单一事实源的方向正确）。
+    static const PanTiltModel kModel;
+
     [[nodiscard]] int expectedDurationMs() const override { return 5000; }
 
     // 家族内部多态：派生类返回各自语义下的 GMBResult。
@@ -157,3 +163,7 @@ public:
 private:
     Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号），默认零速
 };
+
+// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定），作动范围从 PelcoD 词典取——
+// 换同构云台 = 改 PelcoD 的 kPan*/kTilt* 常量，此行不动。
+inline const PanTiltModel GMBTask::kModel{PelcoD::kPanMin, PelcoD::kPanMax, PelcoD::kTiltMin, PelcoD::kTiltMax};

@@ -162,10 +162,7 @@ class SerialDevice : public Device<SerialHandle, GMBTask>
 public:
     using Device::Device;
 
-    // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
-    // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。这套知识属于
-    // 物理云台，故由 GMB 设备持有。角↔朝向 / 世界↔云台变换 / 标定全经此 kModel；下发任务仍收欧拉角。
-    static const PanTiltModel kModel;
+    // 云台装配模型 kModel 已随"高层协议归 Task 层"迁至 GMBTask::kModel（作动范围取 PelcoD 词典常量）。
 
 private:
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
@@ -185,7 +182,3 @@ private:
         statusBar_.setGMBReceiveStatus({p[0], p[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
     }
 };
-
-// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定：pan 绕 -ẑ、tilt 绕 x̂，ENU，R=Rz(-az)·Rx(el)）；
-// 此处只给作动范围 pan[0,360)/tilt[0,90]。换同构云台 = 改这一行的范围。
-inline const PanTiltModel SerialDevice::kModel{0.0, 360.0, 0.0, 90.0};

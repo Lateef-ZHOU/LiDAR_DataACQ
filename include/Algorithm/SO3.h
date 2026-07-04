@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -128,8 +129,8 @@ inline LinAlg::Vec3 SO3::logRotation(const LinAlg::Mat3 &R)
 // Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max]（°）
 //
 // 把"轴向"和"这根轴能转多少"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，正向不变），
-// 额外持作动限位 min_/max_。角度命令的环形归一在此收口（wrap → [0,360)）；如何据 [min,max]
-// 做校验 / 夹取暂留给上层——先把基础设施搭好。
+// 额外持作动限位 min_/max_。角度命令的环形归一（wrap → [0,360)）与范围判定（contains，含浮点
+// 容差）都在此收口——"这根轴够不够得着"是关节自己的知识，上层不得另设硬编码限位。
 // ============================================================
 class Joint : public LinAlg::Vec3
 {
@@ -144,7 +145,11 @@ public:
     // 命令角环形归一到 [0,360)。
     [[nodiscard]] double wrap(const double deg) const { return SO3::Wrap360(deg); }
 
+    // 作动值落在 [min,max] 内（带极小容差吸收反解链路的浮点噪声）。
+    [[nodiscard]] bool contains(const double deg) const { return deg >= min_ - kEps && deg <= max_ + kEps; }
+
 private:
+    static constexpr double kEps = 1e-6; // 浮点噪声容差（trig/矩阵链路的舍入）
     double min_ = 0.0;
     double max_ = 360.0;
 };
@@ -173,10 +178,21 @@ public:
     // 作动量 → 朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
     [[nodiscard]] SO3 toOrientation(const Actuation &act) const;
     // 朝向 → 作动量（反向 = 逆运动学）：**纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
-    [[nodiscard]] virtual Actuation toAngles(const SO3 &R) const = 0;
+    // 反解落在关节作动范围外（如 pan-tilt 够不着的负俯仰）→ nullopt——"够不够得着"是模型职责，
+    // 上层拿到 nullopt 即拒绝，不得自设硬编码限位复查。
+    [[nodiscard]] virtual std::optional<Actuation> toAngles(const SO3 &R) const = 0;
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : std::vector<Joint>(std::move(joints)) {}
+
+    // 范围收口（供各子类 toAngles 末行收尾）：逐轴过 Joint::contains，任一越界即 nullopt。
+    [[nodiscard]] std::optional<Actuation> checkRange(Actuation act) const
+    {
+        for (std::size_t i = 0; i < size() && i < act.size(); ++i)
+            if (!(*this)[i].contains(act[i]))
+                return std::nullopt;
+        return act;
+    }
 
     // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
     //（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。子类按自身轴数截断即作动量。
@@ -234,10 +250,10 @@ public:
     {
     }
 
-    [[nodiscard]] Actuation toAngles(const SO3 &R) const override
+    [[nodiscard]] std::optional<Actuation> toAngles(const SO3 &R) const override
     {
         const auto e = intrinsicXYZ(R);
-        return {e[0], e[1], e[2]}; // az, el, roll
+        return checkRange({e[0], e[1], e[2]}); // az, el, roll（三轴范围覆盖 intrinsicXYZ 值域，实际恒有值）
     }
 };
 
@@ -257,9 +273,9 @@ public:
     {
     }
 
-    [[nodiscard]] Actuation toAngles(const SO3 &R) const override
+    [[nodiscard]] std::optional<Actuation> toAngles(const SO3 &R) const override
     {
         const auto e = intrinsicXYZ(R);
-        return {e[0], e[1]}; // pan, tilt
+        return checkRange({e[0], e[1]}); // pan, tilt（tilt 越出 [tiltMin,tiltMax]——如负俯仰——即 nullopt）
     }
 };

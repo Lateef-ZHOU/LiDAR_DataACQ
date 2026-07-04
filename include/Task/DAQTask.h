@@ -3,8 +3,22 @@
 #include <QByteArray>
 #include <QList>
 #include <QMetaType>
-#include "Task/DAQFrame.h" // DAQ 帧数据定义（谱格式 + 包字节），本 Task 层持有
+#include <QtGlobal> // quint64（ElementByte = sizeof(quint64)）
 #include "Task/TaskBase.h"
+
+// ============================================================
+// DAQTask.h — 数采任务 + 采集帧数据定义（一文件；随采集卡走的高层协议整体收在此）
+//
+// 帧定义（原独立 namespace DAQFrame）并入 DAQTask 作类内静态常量：谱矩阵维度 / 帧内偏移 /
+// 物理换算（频率↔风速、门↔距离）/ 包载荷字节结构——这是"这张采集卡说什么"的高层协议，
+// 与"怎么驱动这张卡"（buildCommand / 判齐）同生共死。后续换卡 = 新增一个 DAQTask 类，
+// 帧定义随类一起新增，不再有第二个文件要对齐。
+// 底层协议（IP/UDP/ARP）是传输，与卡无关，住 Device/Pcap/DAQNet.h。
+//
+// 消费者：DAQResult 判帧齐（allSpecByte）、FrameProcessor 抽谱/算风、绘图层按谱维定尺。
+// 注：udpPacketByte 是 UDP 传输级常量（"UDP 这个层次"，本属 Device/Handle/Session）；此处仅为算包数暂
+// 放，且包数目前无消费者（reassembly 未实现），待接收层落地时下沉。
+// ============================================================
 
 // ============================================================
 // DAQResult — 数采原始帧（worker 填、主线程接管）
@@ -12,10 +26,7 @@
 class DAQResult : public ResultBase
 {
 public:
-    DAQResult()
-    {
-        reserve(DAQFrame::allSpecByte);
-    }
+    DAQResult(); // 定义在 DAQTask 后（预留量取其帧常量）
 
     // 只读视图：用于 peek（大小、空判等），不夺所有权
     [[nodiscard]] const QByteArray &rawFrame() const { return *this; }
@@ -23,20 +34,58 @@ public:
 private:
     void doFeed(const QByteArray &data) override { append(data); }
 
-    [[nodiscard]] bool checkComplete() const override
-    {
-        return size() >= DAQFrame::allSpecByte;
-    }
+    [[nodiscard]] bool checkComplete() const override; // 定义在 DAQTask 后（判齐阈值取其帧常量）
 };
 Q_DECLARE_METATYPE(DAQResult *)
 
 // ============================================================
-// DAQTask — 数采任务模板
+// DAQTask — 数采任务模板 + 帧数据常量（编译期固定）
 // ============================================================
 class DAQTask : public TaskBase<DAQResult>
 {
 public:
     using ResultType = DAQResult;
+
+    // ── 谱矩阵维度 + 帧内偏移 ────────────────────────────────────
+    static constexpr int homSpecDbin = 80;
+    static constexpr int homSpecFreq = 160;
+    static constexpr int cdlSpecDbin = 400;
+    static constexpr int cdlSpecFreq = 80;
+    static constexpr int homSpecElement = homSpecDbin * homSpecFreq;
+    static constexpr int cdlSpecElement = cdlSpecDbin * cdlSpecFreq;
+    static constexpr int allSpecElement = homSpecElement + cdlSpecElement;
+    static constexpr int homSpecElementIndex = 0;
+    static constexpr int cdlSpecElementIndex = homSpecElementIndex + homSpecElement;
+
+    // ── 物理换算（频率 → 风速、距离门 → 距离）────────────────────
+    static constexpr double homFreq2WsSlope = 500. / 1024. * 1.55 / 2.;
+    static constexpr double cdlFreq2WsSlope = 500. / 512. * 1.55 / 2.;
+    static constexpr double homFreq2WsIntercept = -homSpecFreq * homFreq2WsSlope / 2.;
+    static constexpr double cdlFreq2WsIntercept = -cdlSpecFreq * cdlFreq2WsSlope / 2.;
+    static constexpr double homDBinDist = 150.;
+    static constexpr double cdlDBinDist = 60.;
+
+    // ── 包载荷字节结构（"UDP Packet 内部的样子"）────────────────
+    static constexpr int udpPacketByte = 1024; // UDP 传输级：单包载荷字节（待下沉接收层）
+    static constexpr int ElementByte = sizeof(quint64);
+    static constexpr int homSpecByte = ElementByte * homSpecElement;
+    static constexpr int cdlSpecByte = ElementByte * cdlSpecElement;
+    static constexpr int allSpecByte = homSpecByte + cdlSpecByte;
+    static constexpr int homSpecPacket = homSpecByte / udpPacketByte;
+    static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketByte;
+    static constexpr int allSpecPacket = homSpecPacket + cdlSpecPacket;
+
+    // ── 采集参数默认值/范围（高层协议随卡走：UI 直接取用，不经 AppConfig→AppWindow 下发——
+    //    原 AppConfig::DAQAcqer 已解散并入此处）──
+    static constexpr int kGainDefault = 35;
+    static constexpr int kGainMin = 0;
+    static constexpr int kGainMax = 100; // 范围待确认
+    static constexpr int kMaxValueDefault = 65535;
+    static constexpr int kMaxValueMin = 0;
+    static constexpr int kMaxValueMax = 65535;
+    static constexpr int kDurationDefault = 1; // FFT 累计时间（秒）
+    static constexpr int kDurationMin = 1;
+    static constexpr int kDurationMax = 3600; // 范围待确认
 
     int durationSec = 1;
 
@@ -45,8 +94,17 @@ public:
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        // TODO: DAQ 采集启动包（p0/p1 双包协议）
-        return {};
+        // DAQ 采集启动：p0/p1 双包。字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive
+        // （现场标定的魔法字节，含义未逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。
+        // 此处只出 payload——UDP 信封由会话的 DAQNet::wrap 在 pacSend 时上（V6 版靠单例抓
+        // MAC/IP/端口现场拼完整帧，Task 拿不到会话参数，故长期搁置为 TODO；pacSend 落地后解禁）。
+        // 超时重发（onResendTimeout）重发本双包，对齐 V6 RestartReceive 的语义。
+        static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,
+                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
+        static constexpr quint8 p1[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 54, 0, 0,
+                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
+        return {QByteArray(reinterpret_cast<const char *>(p0), sizeof p0),
+                QByteArray(reinterpret_cast<const char *>(p1), sizeof p1)};
     }
 
     [[nodiscard]] int expectedDurationMs() const override { return (durationSec + 2) * 1000; }
@@ -58,3 +116,8 @@ public:
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override 设备层 buildStopCommand（用基类默认空）。
     // TODO: 硬件支持后在 PcapDevice::buildStopCommand override——解决"上次采集尾巴混进下次"的重入。
 };
+
+// DAQResult 用到 DAQTask 的帧常量，而 DAQTask : TaskBase<DAQResult> 又要求 DAQResult 先完整——
+// 故 DAQResult 类体在前、这两个函数体在后（类外 inline），声明序与依赖序各得其所。
+inline DAQResult::DAQResult() { reserve(DAQTask::allSpecByte); }
+inline bool DAQResult::checkComplete() const { return size() >= DAQTask::allSpecByte; }

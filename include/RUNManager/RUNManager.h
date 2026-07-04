@@ -102,10 +102,10 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SerialDevice::kModel); // 云台模型由 GMB 设备持有
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation, GMBTask::kModel); // 云台模型由 GMBTask（高层协议层）持有
         if (!plan.valid())
         {
-            appStatus_.showMessage("目标经站点标定换算后云台俯仰越界（须 0~90°），已拒绝采集");
+            appStatus_.showMessage("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
             return false;
         }
         // gapSec（云台沉降等待）用本模块自持默认；save 暂固定 true。

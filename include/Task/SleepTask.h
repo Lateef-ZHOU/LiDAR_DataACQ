@@ -3,14 +3,14 @@
 #include <QByteArray>
 #include <QList>
 #include "Task/TaskBase.h"
-#include "Task/SleepWire.h" // 命令线格式（本 Task 持有；SleepSession 解码共用）
+#include "Device/Sleep/SleepWire.h" // 睡眠协议词典（取词下发——对仗 GMBTask 调 PelcoD::build*）
 
 // ============================================================
 // SleepResult / SleepTask — 伪设备"睡眠"的结果 / 任务（标准 Task 类）
 //
-// 跟 GMB/DAQ 完全同构地住在 Task 层。命令字节由 Task/SleepWire 编解
-// （与 SleepSession 共用），故 buildCommand 编进等待毫秒数，SleepSession::send
-// 解出来起截止表（cv 等待）。SleepResult 收到到点喂的一帧即完成。
+// 跟 GMB/DAQ 完全同构地住在 Task 层。命令字节从 SleepWire 词典取（词典随设备族住
+// Device/Sleep/，对仗 GMBTask 调 PelcoD::build*）：buildCommand 编进等待毫秒数，
+// SleepSession::doSend 解出来起截止表（cv 等待）。SleepResult 收到到点喂的一帧即完成。
 // ============================================================
 class SleepResult : public ResultBase
 {

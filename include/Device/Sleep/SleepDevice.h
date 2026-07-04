@@ -9,7 +9,7 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Task/SleepTask.h"    // SleepTask / SleepResult
-#include "Task/SleepWire.h"    // 命令线格式（等待毫秒数 ↔ 字节；命令归 Task 层，会话解码用）
+#include "Device/Sleep/SleepWire.h" // 睡眠协议全典（identity 处理器 + 毫秒数↔字节词典，对仗 PelcoD）
 
 // ============================================================
 // SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Session + Handle + Device，一文件）
@@ -25,8 +25,8 @@
 //
 // 核心类比：真实设备「阻塞等硬件回数据」→ 这里「阻塞等截止时刻到点回一帧」。三会话对称的
 // 同步阻塞模型下，睡眠自然落成 cv 等待。到点 = 一次"采集"完成，交付实际睡眠时长一帧，
-// 触发 DeviceBase 的 feed→complete。无线协议 →"协议"即 TransparentProcessor（identity 元素，
-// 原样 Accept），与真实会话共用模板层全套。
+// 触发 DeviceBase 的 feed→complete。无线协议 →"协议"即 SleepWire（identity 处理器 + 词典一体，
+// 原样 Accept / wrap 无信封），与真实会话共用模板层全套。
 // ============================================================
 
 // ── 参数：伪设备无真实参数，空结构占位（HandleBase 需要 ParamType）──
@@ -37,7 +37,7 @@ struct SleepParams
 };
 
 // ============================================================
-// SleepSession — 截止等待会话（Session<自身, SleepParams, TransparentProcessor>；create 永不失败）
+// SleepSession — 截止等待会话（Session<自身, SleepParams, SleepWire>；create 永不失败）
 //
 // 无线协议，"协议"即透明处理器（identity：一切原样 Accept 上抛）——三会话与处理器模型全对称，
 // ParamType / create 工厂 / onFrame 分派照用模板层，不开特例。
@@ -46,7 +46,7 @@ struct SleepParams
 //   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
 //                      互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepSession final : public Session<SleepSession, SleepParams, TransparentProcessor> // InfoT 走默认 = SleepParams
+class SleepSession final : public Session<SleepSession, SleepParams, SleepWire> // InfoT 走默认 = SleepParams
 {
 public:
     // 轻构造；公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
@@ -141,8 +141,8 @@ signals:
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
-// 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，命令线格式在
-// Task/SleepWire.h（命令归 Task 层）—— 跟真实设备一样的分层。
+// 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，协议全典（identity 处理器 +
+// 毫秒数词典）在 Device/Sleep/SleepWire.h—— 跟真实设备一样的分层（对仗 PelcoD 之于 GMB）。
 //
 // 伪设备没有 UI 连接入口，构造即自连（永远 isOpen），这样协程随时能
 // submitTask。其余（tryLock/releaseLock/cancel/submitTask、断联处理）
