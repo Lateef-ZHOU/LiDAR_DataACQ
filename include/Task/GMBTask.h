@@ -6,7 +6,7 @@
 #include <QMetaType>
 #include <QtGlobal>
 #include "Task/TaskBase.h"
-#include "Protocol/PelcoD.h" // Pelco-D 命令帧构造（造角度/方向命令帧，PelcoD::build*）
+#include "Device/Serial/PelcoD.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
 // 「装配约定」（GimbalModel 轴矩阵）现由 GMB 设备持有（见 SerialDevice::kModel），不再钉在此处——
@@ -90,8 +90,9 @@ Q_DECLARE_METATYPE(GMBResult *)
 // tagged union 就是 if-switch 的反复重写；拆成派生类后 DeviceBase
 // 仍按 GMBTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。
 //
-// 命令帧构造（含命令字 0x4b/0x4d/Direction）已整体下沉到 PelcoD（PTZ 协议视作 Pelco-D 一部分）；
-// 本层只把业务量（目标角 / 带符号速度）喂给 PelcoD::build*，不再自持 makeFrame。
+// 命令词典（词汇 build* + 信封 wrap + RX 解析）整本在 PelcoD——本层只持**意图**：何时说哪个词、
+// 给什么业务量（目标角 / 带符号速度）。buildCommand 从 PelcoD::build* 取 4B 命令 payload（词不是
+// 帧），经 Handle::send（pacSend）送回 PelcoD::wrap 上信封（FF/地址/校验和），全程单向下行。
 // ============================================================
 class GMBTask : public TaskBase<GMBResult>
 {
@@ -105,7 +106,7 @@ public:
     // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
     [[nodiscard]] virtual std::unique_ptr<GMBResult> makeResult() const = 0;
 
-    // 中止命令（PelcoD Stop 帧让云台真正停转）已上移到设备层 SerialDevice::buildStopCommand——
+    // 中止命令（PelcoD::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——
     // Task 只管 buildCommand（运行命令），"如何停这台设备"是设备属性。
 };
 
@@ -142,7 +143,7 @@ public:
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        // Actuation→整数速度是本层的速率解释；方向位合成 / 停止判定 / 成帧全在 PelcoD::buildMove。
+        // Actuation→整数速度是本层的速率解释；方向位合成 / 停止判定在词典 PelcoD::buildMove。
         const int vh = static_cast<int>(std::lround(velocity_[0]));
         const int vv = static_cast<int>(std::lround(velocity_[1]));
         return {PelcoD::buildMove(vh, vv)};

@@ -7,20 +7,24 @@
 #include <QIODevice>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Protocol/ProtocolProcessor.h"
+#include "Device/ProtocolProcessor.h"
 
 // ============================================================
-// PelcoD — Pelco-D 协议（framing 内核 + 有状态 RX 处理器，一体）
+// PelcoD — Pelco-D 协议全典（TX 词汇 + 信封 + 有状态 RX 处理器，一体）
 //
-// 从「静态工具类 + 外挂 PelcoDProcessor」彻底合并成一个类：所有 Pelco-D 知识收在此，两组高层 API——
-//   · TX（静态）：命令帧构造 buildLongitude / buildMove / buildStop / buildPresetting / buildQuery*；
-//                 GMBTask / SerialDevice / GMBDock 直接 PelcoD:: 调，不实例化。
-//   · RX（实例）：作为 ProtocolProcessor，持累积缓冲 + angle_ 滑窗。SerialSession 把串口字节**原样**
-//                 feed 进来 → 成帧 → 折进滑窗 → 返回裁决。Pelco-D 纯上报，只产生 accept / drop，无 reject。
+// 词典整本归本类（裁决：7 字节中间那 4 位也是 Pelco-D 规范的一部分，词汇撕给上层就得在两处
+// 维护同一份规范知识）。上层只保留**意图**——何时说哪个词、给什么业务量：
+//   · TX 词汇（静态 build*）：业务量（角度 / 带符号速度 / 预置位号）→ 4B 命令 payload
+//     {cmd1,cmd2,d1,d2}——**词不是帧**。意图方（GMBTask / SerialDevice / GMBDock）取词后经
+//     Session::pacSend 送回本类 wrap 上信封，全程单向下行，无"借底层封好再发回"的回流。
+//   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），裁决分派转 rawSend 上线。
+//   · RX（实例，常态化）：作为 ProtocolProcessor，持累积缓冲 + angle_ 滑窗。SerialSession 把串口
+//     字节**原样** feed 进来 → 成帧 → 折进滑窗 → 返回裁决。设备说什么是数据流固有语法（0x59/0x5b
+//     应答帧 + 码→角），不由 Task 决定——实时角度显示因此与任务存活无关。
+//     Pelco-D 纯上报，只产生 accept / drop，无 reject。
 //
 // 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。7 字节成帧 / 校验 /
-// 方向码 / 角↔设备码 / 帧类型这些内核细节一律 private，外部只碰上面两组高层 API，杜绝绕过去拼字节。
-// PTZ 命令与 framing、角↔码强耦合（收发对称：发 Longitude 命令、收 Longitude 帧起表），故整体归本类。
+// 帧类型 / 角↔码这些内核细节一律 private，外部只碰 feed / wrap / build*，杜绝绕过去拼字节。
 // ============================================================
 class PelcoD : public ProtocolProcessor
 {
@@ -43,19 +47,30 @@ public:
         return accept(QByteArray(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
     }
 
-    // ── TX：PTZ 命令帧构造（静态；调用方只给业务量：角度 / 带符号速度 / 预置位号）──
-    [[nodiscard]] static QByteArray buildStop() { return makeFrame(0x00, 0x00); }
+    // ── TX 信封：4B 词汇 payload {cmd1, cmd2, d1, d2} → 7B 完整帧（FF + 地址 + 校验和）──
+    // payload 由下面的词汇表 build* 产出，经 Session::pacSend 送到这里装帧。长度不对即
+    // payload 非法，返空（pacSend 据此失败），不猜不补。
+    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override
+    {
+        if (payload.size() != CommandSize)
+            return {};
+        const auto *p = reinterpret_cast<const quint8 *>(payload.constData());
+        return makeFrame(p[0], p[1], p[2], p[3]);
+    }
 
-    // 云台到位：pan(经度) / tilt(纬度) 绝对角 → 设备码 → 命令帧
+    // ── TX 词汇表（静态；调用方只给业务量，拿到的是**词不是帧**——信封归 wrap）──
+    [[nodiscard]] static QByteArray buildStop() { return makeCommand(0x00, 0x00); }
+
+    // 云台到位：pan(经度) / tilt(纬度) 绝对角 → 设备码 → 命令 payload
     [[nodiscard]] static QByteArray buildLongitude(const double lon)
     {
         const quint16 c = Longitude2Code(lon);
-        return makeFrame(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+        return makeCommand(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
     }
     [[nodiscard]] static QByteArray buildLatitude(const double lat)
     {
         const quint16 c = Latitude2Code(lat);
-        return makeFrame(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
+        return makeCommand(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
     }
 
     // 方向连续运动：带符号速度分量 (vh,vv) → Pelco 方向位（Right/Left/Up/Down）+ 速度大小；全零即停止。
@@ -67,17 +82,17 @@ public:
         if (vh > 0) dir |= Right; else if (vh < 0) dir |= Left;
         if (vv > 0) dir |= Up;    else if (vv < 0) dir |= Down;
         const auto mag = [](const int x) { return static_cast<quint8>(x < 0 ? -x : x); };
-        return makeFrame(0x00, dir, mag(vh), mag(vv));
+        return makeCommand(0x00, dir, mag(vh), mag(vv));
     }
 
     // 预置位 set/clear（也复用于自检 0xd3 / 角度实时回传 0xc8 等"设置型"扩展命令：code 传对应功能字）
     [[nodiscard]] static QByteArray buildPresetting(const quint8 code, const bool setFlag)
     {
-        return makeFrame(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
+        return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
     }
-    // 角度查询（设备回 Longitude / Latitude 帧，本处理器 feed 起表解析）
-    [[nodiscard]] static QByteArray buildQueryLongitude() { return makeFrame(0x00, 0x51); }
-    [[nodiscard]] static QByteArray buildQueryLatitude() { return makeFrame(0x00, 0x53); }
+    // 角度查询（设备回 Longitude / Latitude 帧，feed 起表解析——收发词汇在本典团圆）
+    [[nodiscard]] static QByteArray buildQueryLongitude() { return makeCommand(0x00, 0x51); }
+    [[nodiscard]] static QByteArray buildQueryLatitude() { return makeCommand(0x00, 0x53); }
 
 private:
     // ── RX 帧语义（仅 feed 内部用）────────────────────────
@@ -160,6 +175,7 @@ private:
 
     // ── framing 内核（帧头 FF + 校验和）+ 方向码 + 角→设备码：外部不碰 ──
     static constexpr int FrameSize = 7;
+    static constexpr int CommandSize = 4; // 词汇 payload 定长：{cmd1, cmd2, d1, d2}
     static constexpr quint8 SyncByte = 0xff;
 
     enum Direction : quint8
@@ -172,8 +188,17 @@ private:
         LeftDown = 0x14,
         Left = 0x04,
         LeftUp = 0x0c,
-        Stop = 0x00 // 九宫格中心键，复用 buildStop 帧
+        Stop = 0x00 // 九宫格中心键，复用 buildStop
     };
+
+    // 4B 命令 payload {cmd1, cmd2, d1, d2}——只有词没有信封（FF/地址/校验和归 makeFrame，wrap 时上）。
+    [[nodiscard]] static QByteArray makeCommand(const quint8 cmd1, const quint8 cmd2,
+                                                const quint8 d1 = 0, const quint8 d2 = 0)
+    {
+        const char b[CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
+                                     static_cast<char>(d1), static_cast<char>(d2)};
+        return {b, CommandSize};
+    }
 
     // 7 字节帧 + 校验：FF 01 cmd1 cmd2 d1 d2 sum（地址固定 0x01；sum=(0x01+cmd1+cmd2+d1+d2)&0xff，写 byte6）。
     [[nodiscard]] static QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
@@ -184,7 +209,7 @@ private:
         return {reinterpret_cast<const char *>(b), FrameSize};
     }
 
-    // 角度 → 设备码（发命令用）
+    // 角度 → 设备码（发命令用；与 RX 的 Code2* 在同一本典里对望）
     [[nodiscard]] static quint16 Longitude2Code(const double longitude)
     {
         return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;

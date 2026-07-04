@@ -7,7 +7,7 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
-#include "Protocol/DAQNet.h" // DAQNet 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
+#include "Device/Pcap/DAQNet.h" // DAQNet 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
 #include "Task/DAQTask.h"    // DAQTask / DAQResult
 
 // ============================================================
@@ -53,10 +53,12 @@ struct DAQParams
 class PcapSession final : public Session<PcapSession, DAQParams, DAQNet, NetworkInterfaceInfo>
 {
 public:
-    // 轻构造（不碰硬件）：变参尾巴把本机 MAC/IP 转发给 DAQNet 处理器（ARP 应答用）；真连接在
+    // 轻构造（不碰硬件）：变参尾巴把本机 MAC/IP/端口 + 设备 IP/端口转发给 DAQNet 处理器
+    // （ARP 应答 + wrap 封 UDP 信封用；对端 MAC 处理器自己从 RX 学）；真连接在
     // open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
     PcapSession(const DAQParams &params, DataCallback onData)
-        : Session(std::move(onData), params.ifaceInfo.macAddress, params.hostIPv4) {}
+        : Session(std::move(onData), params.ifaceInfo.macAddress, params.hostIPv4, params.hostPort,
+                  params.deviceIPv4, params.devicePort) {}
 
     // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）。
     ~PcapSession() override
@@ -84,10 +86,9 @@ private:
     // [任意线程] pcap 自带的外部打断原语。
     void doBreakLoop() override { pcap_breakloop(handle_); }
 
-    // [任意线程] 一帧**原样**上线（命令下发 / ARP 应答共用原语）。
-    //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。ARP 应答本就是完整以太帧；
-    //   命令 payload 的 UDP 封帧（payload→完整帧）待 DAQ 命令实现时由 DAQNet 出向路径接入
-    //  （现 buildCommand 为空，无命令下发）。
+    // [任意线程] 原始发送原语：一帧**已封好的完整以太帧**原样上线。ARP 应答（Reject 分派→rawSend）
+    //   天生完整帧直达这里；命令 payload 走 pacSend→DAQNet::wrap 封成 UDP 帧后也落到这里。
+    //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
     bool doSend(const QByteArray &data) override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
@@ -185,6 +186,9 @@ class PcapDevice : public Device<PcapHandle, DAQTask>
 public:
     using Device::Device;
 
+    // ── TX 命令词汇（0xAA 参数帧 payload）：DAQDock 经 handle().send（pacSend）下发，
+    //    以太/IP/UDP 信封由会话的 DAQNet::wrap 上——此前 send 即裸发，这些 payload 若真发出去
+    //    会以非法以太帧上线，pacSend 拆弹。──
     [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
     {
         QByteArray p;

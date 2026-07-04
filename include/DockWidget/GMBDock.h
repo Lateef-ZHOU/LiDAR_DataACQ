@@ -11,7 +11,7 @@
 #include <QWidget>
 #include <libserialport.h> // sp_parity（Config 串口字段的词汇）
 #include <functional>
-#include "Protocol/PelcoD.h" // PTZ 命令帧构造（预置位/查询——UI 直接调 Pelco-D 命令层）
+#include "Device/Serial/PelcoD.h" // Pelco-D 词典（预置位/查询取 4B 词——UI 的意图经 pacSend 由会话上信封）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"

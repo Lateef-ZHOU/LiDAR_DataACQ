@@ -42,8 +42,13 @@ class ProtocolProcessor
 public:
     virtual ~ProtocolProcessor() = default;
 
-    // 吃原始字节流，吐一个裁决。派生类按各自协议实现（成帧 / 分派 / 状态维护全在这里面）。
+    // RX：吃原始字节流，吐一个裁决。派生类按各自协议实现（成帧 / 分派 / 状态维护全在这里面）。
     [[nodiscard]] virtual Processed feed(const QByteArray &raw) = 0;
+
+    // TX 信封：意图 payload → 完整可上线帧（Pelco-D 上 FF/地址/校验和；DAQNet 上以太/IP/UDP 头）。
+    // 封不了（payload 非法 / 对端未知）返空——pacSend 据此返 false。const：上信封是纯查表+拼帧，
+    // 不得有状态副作用（协议状态只归 feed 维护）；也因此可与 worker 侧 feed 并发（各会话自证）。
+    [[nodiscard]] virtual QByteArray wrap(const QByteArray &payload) const = 0;
 
 protected:
     // 裁决工厂（共享实现）：派生 feed 体用它们收口，读作 `return accept(payload);` / `reject(arp);` / `drop();`。
@@ -62,4 +67,5 @@ class TransparentProcessor final : public ProtocolProcessor
 {
 public:
     [[nodiscard]] Processed feed(const QByteArray &raw) override { return accept(raw); }
+    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override { return payload; } // 无信封，identity
 };

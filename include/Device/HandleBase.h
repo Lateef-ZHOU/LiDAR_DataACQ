@@ -81,14 +81,16 @@ public:
     // 会话在 = 连接在（RAII：生命周期即连接）
     [[nodiscard]] bool isOpen() const { return session_ != nullptr; }
 
-    bool send(const QByteArray &data) const
+    // 发送 = pacSend（意图 payload 经协议处理器上信封后上线）。上层（Device/Task/UI）手里只有
+    // 词汇 payload，没有"已封好帧"的合法来源——rawSend 是会话内务（Reject 回送），本层不外泄。
+    bool send(const QByteArray &payload) const
     {
         if (!session_)
         {
             statusBar_.showMessage("设备未连接，无法发送数据");
             return false;
         }
-        return session_->send(data);
+        return session_->pacSend(payload);
     }
 
     bool send(const QList<QByteArray> &commands) const
@@ -99,7 +101,7 @@ public:
             return false;
         }
         for (const auto &cmd : commands)
-            if (!session_->send(cmd))
+            if (!session_->pacSend(cmd))
                 return false;
         return true;
     }

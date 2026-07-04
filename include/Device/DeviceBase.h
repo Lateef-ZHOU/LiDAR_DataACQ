@@ -309,7 +309,7 @@ private:
     //   只对它 deliver——"清在前"成结构事实（clearTask 已返回）、"fire 不碰成员"成
     //   结构事实（够不到 this）。纪律 → 机制。
     //
-    //   · result == nullptr 推一条设备级 buildStopCommand()（虚，GMB override 成 PelcoD Stop 帧，
+    //   · result == nullptr 推一条设备级 buildStopCommand()（虚，GMB override 成停转词汇 payload，
     //     DAQ 用基类默认空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
     //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
     //     （连带其 shared<Task>），靠本局部不悬空。

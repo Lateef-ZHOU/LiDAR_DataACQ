@@ -87,11 +87,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Protocol 层（协议处理器：基类 + 各协议 framing/RX 一体；Session 原样喂字节 → 裁决 Accept/Reject/Drop）
-        ${CMAKE_SOURCE_DIR}/include/Protocol/ProtocolProcessor.h   # 基类 + 裁决类型 Verdict/Processed
-        ${CMAKE_SOURCE_DIR}/include/Protocol/PelcoD.h   # Pelco-D（TX build* + RX feed，SerialSession 用）
-        ${CMAKE_SOURCE_DIR}/include/Protocol/DAQNet.h   # IP/UDP/ARP（出向 buildUDPPacket + RX feed，PcapSession 用）
-
         # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result；命令载荷格式随 Task）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
         ${CMAKE_SOURCE_DIR}/include/Task/DAQFrame.h    # DAQ 帧数据定义（谱格式 + 包字节）
@@ -100,14 +95,18 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h
         ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
 
-        # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）在根
+        # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
+        ${CMAKE_SOURCE_DIR}/include/Device/ProtocolProcessor.h # 基类 + 裁决类型 Verdict/Processed
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
-        # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
+        # 协议处理器（PelcoD/DAQNet）随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量
+        # 文件，不随主文件拖进 Task/Device 依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/PelcoD.h       # Pelco-D 协议处理器（TX build* + RX feed）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # GMBParams + SerialSession + SerialHandle + SerialDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/DAQNet.h         # IP/UDP/ARP 协议处理器（出向 buildUDPPacket + RX feed）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # DAQParams + PcapSession + PcapHandle + PcapDevice
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice

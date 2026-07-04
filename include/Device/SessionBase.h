@@ -4,7 +4,7 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include "Protocol/ProtocolProcessor.h" // ProtocolProcessor / Verdict / Processed（Session::onFrame 裁决分派用）
+#include "Device/ProtocolProcessor.h" // ProtocolProcessor / Verdict / Processed（Session::onFrame 裁决分派用）
 
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
@@ -43,7 +43,10 @@ using DataCallback = std::function<void(const QByteArray &data)>;
 //
 //   · loop()      [worker]   阻塞收循环；true=干净退出（breakLoop 所致），false=I/O 异常（触发重连）
 //   · breakLoop() [任意线程] 打断 loop（线程安全）
-//   · send(data)  [任意线程] 一帧**原样**上线（线程安全、可与 loop 并发；命令下发与 Reject 应答共用出口）
+//   · rawSend(f)  [任意线程] 一帧**已封好的完整帧**原样上线（Reject 应答等会话内务——上层没有
+//                 "已封好帧"的合法来源，Handle 层不外泄此口）
+//   · pacSend(p)  [任意线程] 意图 payload 经协议处理器上信封后上线（命令下发的唯一上层出口）
+// 两口都线程安全、可与 loop 并发（各会话的 doSend 自证）。
 // ============================================================
 class SessionBase
 {
@@ -55,7 +58,8 @@ public:
 
     [[nodiscard]] bool loop() { return doLoop(); }
     void breakLoop() { doBreakLoop(); }
-    bool send(const QByteArray &data) { return doSend(data); }
+    bool rawSend(const QByteArray &frame) { return doSend(frame); }
+    bool pacSend(const QByteArray &payload) { return doPacSend(payload); }
 
 private:
     // 私有虚原语：实现「怎么收 / 怎么断 / 怎么发」，不决定「收到之后做什么」。
@@ -63,10 +67,12 @@ private:
     // 具体会话无论如何都要有一个"收到字节交给谁"的回调，回调本就该是 lambda 这种形态；
     // sink 是本函数调用期内的局部量，具体会话的循环体在同一次调用栈内用它，生命周期天然覆盖，
     // 不存在悬挂。分派裁决（DROP/回绝/上抛）留在基类，具体会话只管把字节递给 sink。
-    // doBreakLoop / doSend 由具体会话实现。
+    // doBreakLoop / doSend（原始发送原语）由具体会话实现；doPacSend 由 Session<> 模板层终实现
+    // （proto_.wrap 上信封 → 走 rawSend）——具体会话只有"把字节放上线"一个发送原语，不知信封。
     [[nodiscard]] virtual bool doLoop() = 0;
     virtual void doBreakLoop() = 0;
     virtual bool doSend(const QByteArray &data) = 0;
+    virtual bool doPacSend(const QByteArray &payload) = 0;
 };
 
 // ============================================================
@@ -124,6 +130,14 @@ private:
         return doLoop([this](const QByteArray &raw) { onFrame(raw); });
     }
 
+    // 终实现封装发送：意图 payload → 处理器上信封 → 原始发送。封不了（payload 非法 / 对端未知）
+    // 即失败，不半截上线。与 doLoop() final 对仗：模板层管协议，具体会话只管 I/O。
+    bool doPacSend(const QByteArray &payload) final
+    {
+        const QByteArray frame = proto_.wrap(payload);
+        return !frame.isEmpty() && rawSend(frame);
+    }
+
     // ── 具体会话的私有虚原语（严格实现，不参与裁决决策）──
     // 真连接（create 经本层口径虚分派；失败路径不就地清理，统一交析构收口）。
     [[nodiscard]] virtual bool open(const ParamT &params) = 0;
@@ -144,7 +158,7 @@ private:
                 onData_(r.data); // 上抛给 Device 状态机
             break;
         case Verdict::Reject:
-            send(r.data); // 回送即发送（处理器造好的应答帧原样上线）
+            rawSend(r.data); // 回送即发送（处理器造好的**完整应答帧**原样上线，不再过信封）
             break;
         case Verdict::Drop:
             break;

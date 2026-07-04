@@ -8,7 +8,7 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
-#include "Protocol/PelcoD.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
+#include "Device/Serial/PelcoD.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
 #include "Task/GMBTask.h"    // GMBTask / GMBResult
 
 // ============================================================
@@ -106,7 +106,8 @@ private:
     // [任意线程] 置标志，loop 在 ≤kPollMs 内退出（clean）。
     void doBreakLoop() override { break_.store(true, std::memory_order_relaxed); }
 
-    // [任意线程] 一帧原样上线（命令下发原语；Pelco-D 无 Reject，不会从分派回送进来）。
+    // [任意线程] 原始发送原语：已封好的完整帧原样上线（命令 payload 经 pacSend→PelcoD::wrap 封成
+    //   7B 帧后落到这里；Pelco-D 无 Reject，不会有应答帧从分派回送进来）。
     //   与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
     bool doSend(const QByteArray &data) override
     {
@@ -168,7 +169,8 @@ public:
 
 private:
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
-    //   非 Plan 命令（预置位 / 查询）已下沉 Pelco-D，UI 直接调 PelcoD::buildPresetting / buildQuery*。
+    //   词（4B payload）取自 PelcoD 词典，信封由会话的 PelcoD::wrap 在 pacSend 时上；
+    //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 PelcoD::buildPresetting / buildQuery*。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {PelcoD::buildStop()}; }
 
     // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
