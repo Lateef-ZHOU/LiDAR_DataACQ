@@ -1,5 +1,5 @@
 #pragma once
-#include <QSerialPort>
+#include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
 #include <QtGlobal>
 #include "Task/DAQFrame.h" // PLT* 显示范围由 DAQ 谱维度/门距推导，故引 DAQ 帧定义（绘图特例待后续）
 
@@ -82,12 +82,12 @@ namespace AppConfig {
         static constexpr double robustAngle = 0.1; // 最大容许角度偏差（×0.1°）
     } // namespace GMBMotor
 
-    // ── GMB 串口 ────────────────────────────────────────────────
+    // ── GMB 串口（libserialport 词汇：裸 int + sp_parity）─────────
     namespace GMBSerial {
-        static constexpr QSerialPort::BaudRate baudRate = QSerialPort::Baud9600;
-        static constexpr QSerialPort::DataBits dataBits = QSerialPort::Data8;
-        static constexpr QSerialPort::StopBits stopBits = QSerialPort::OneStop;
-        static constexpr QSerialPort::Parity parity = QSerialPort::NoParity;
+        static constexpr int baudRate = 9600;
+        static constexpr int dataBits = 8;
+        static constexpr int stopBits = 1; // libserialport 只收 1/2（无 1.5）
+        static constexpr sp_parity parity = SP_PARITY_NONE;
     } // namespace GMBSerial
 
     // ── GMB 云台测试 ─────────────────────────────────────────────

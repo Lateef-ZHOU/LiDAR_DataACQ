@@ -3,8 +3,8 @@
 #include "RUNManager/RunCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
-#include "Device/SerialDevice.h" // SerialDevice + SerialHandle（Session 已并入 Handle）
-#include "Device/PcapDevice.h"   // PcapDevice + PcapHandle（Session 已并入 Handle）
+#include "Device/SerialDevice.h" // SerialDevice + SerialSession + SerialHandle
+#include "Device/PcapDevice.h"   // PcapDevice + PcapSession + PcapHandle
 #include "Device/SleepDevice.h"  // SleepDevice（可取消的定时等待）+ DeviceLock
 #include "FrameProcessor/FrameProcessor.h"
 // 本层（采集编排）对 UI 零认知：不 include AppParamUIStore / 任何模块。

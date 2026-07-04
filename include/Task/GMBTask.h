@@ -48,7 +48,7 @@ protected:
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
-    // 由 SerialHandle 的 PelcoD 处理器写入（见其 feed）。本类只读自己的样本，不对外解析任意字节。
+    // 由 SerialSession 的 PelcoD 处理器写入（见其 feed）。本类只读自己的样本，不对外解析任意字节。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
     [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }

@@ -171,8 +171,8 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //
 // ── 线程通信非对称 ─────────────────────────────────────
 //   worker → 主：invokeMethod（主是 Qt 事件循环，随便投）
-//   主 → worker：atomic<FeedFn>（FeedFn=函数指针；worker 是 pcap_loop / readyRead 回调，无事件
-//                循环，只能靠原子换函数指针偷改流水线分支）
+//   主 → worker：atomic<FeedFn>（FeedFn=函数指针；worker 是 pcap_loop / 阻塞 read / cv 等待，
+//                一律无事件循环，只能靠原子换函数指针偷改流水线分支）
 //   推论：feed_ 是 atomic<void(*)(Device*,const QByteArray&)>，lock-free——函数指针指向静态代码、
 //        无生命周期账，onDataStatic load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
 //        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。

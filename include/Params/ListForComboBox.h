@@ -4,9 +4,8 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
-#include <QSerialPort>
-#include <QSerialPortInfo>
 #include <QString>
+#include <libserialport.h> // 串口词汇（sp_parity）+ 端口枚举（sp_list_ports）——弃 QSerialPort
 
 // VTK
 #include <vtkColorTransferFunction.h>
@@ -146,14 +145,14 @@ private:
 };
 
 // ------------------------------------------------------------
-// BaudRateListForComboBox —— 波特率
+// BaudRateListForComboBox —— 波特率（裸 int，libserialport sp_set_baudrate 直接吃）
 // ------------------------------------------------------------
-class BaudRateListForComboBox final : public ListForComboBox<QSerialPort::BaudRate> {
+class BaudRateListForComboBox final : public ListForComboBox<int> {
     Q_OBJECT public:
     explicit BaudRateListForComboBox(const QString &text,
-                                     std::function<void(const QSerialPort::BaudRate &, const QString &)> callback,
+                                     std::function<void(const int &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const QSerialPort::BaudRate defaultBaud = QSerialPort::Baud9600,
+                                     const int defaultBaud = 9600,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBaud, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBaud);
@@ -162,36 +161,22 @@ class BaudRateListForComboBox final : public ListForComboBox<QSerialPort::BaudRa
 private:
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            QSerialPort::Baud1200, QSerialPort::Baud2400, QSerialPort::Baud4800,
-            QSerialPort::Baud9600, QSerialPort::Baud19200, QSerialPort::Baud38400,
-            QSerialPort::Baud57600, QSerialPort::Baud115200,
+            1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200,
         });
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const QSerialPort::BaudRate &v) const override {
-        switch (v) {
-            case QSerialPort::Baud1200: return QStringLiteral("1200");
-            case QSerialPort::Baud2400: return QStringLiteral("2400");
-            case QSerialPort::Baud4800: return QStringLiteral("4800");
-            case QSerialPort::Baud9600: return QStringLiteral("9600");
-            case QSerialPort::Baud19200: return QStringLiteral("19200");
-            case QSerialPort::Baud38400: return QStringLiteral("38400");
-            case QSerialPort::Baud57600: return QStringLiteral("57600");
-            case QSerialPort::Baud115200: return QStringLiteral("115200");
-            default: return QString::number(v);
-        }
-    }
+    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
 };
 
 // ------------------------------------------------------------
-// DataBitsListForComboBox —— 数据位
+// DataBitsListForComboBox —— 数据位（裸 int，sp_set_bits 直接吃）
 // ------------------------------------------------------------
-class DataBitsListForComboBox final : public ListForComboBox<QSerialPort::DataBits> {
+class DataBitsListForComboBox final : public ListForComboBox<int> {
     Q_OBJECT public:
     explicit DataBitsListForComboBox(const QString &text,
-                                     std::function<void(const QSerialPort::DataBits &, const QString &)> callback,
+                                     std::function<void(const int &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const QSerialPort::DataBits defaultBits = QSerialPort::Data8,
+                                     const int defaultBits = 8,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBits);
@@ -199,31 +184,21 @@ class DataBitsListForComboBox final : public ListForComboBox<QSerialPort::DataBi
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            QSerialPort::Data5, QSerialPort::Data6, QSerialPort::Data7, QSerialPort::Data8,
-        });
+        static const auto kPtr = std::make_shared<const OptionList>(OptionList{5, 6, 7, 8});
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const QSerialPort::DataBits &v) const override {
-        switch (v) {
-            case QSerialPort::Data5: return QStringLiteral("5");
-            case QSerialPort::Data6: return QStringLiteral("6");
-            case QSerialPort::Data7: return QStringLiteral("7");
-            case QSerialPort::Data8: return QStringLiteral("8");
-            default: return QString::number(v);
-        }
-    }
+    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
 };
 
 // ------------------------------------------------------------
-// StopBitsListForComboBox —— 停止位
+// StopBitsListForComboBox —— 停止位（裸 int，sp_set_stopbits 只收 1/2；1.5 档随 QSerialPort 一起裁掉）
 // ------------------------------------------------------------
-class StopBitsListForComboBox final : public ListForComboBox<QSerialPort::StopBits> {
+class StopBitsListForComboBox final : public ListForComboBox<int> {
     Q_OBJECT public:
     explicit StopBitsListForComboBox(const QString &text,
-                                     std::function<void(const QSerialPort::StopBits &, const QString &)> callback,
+                                     std::function<void(const int &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const QSerialPort::StopBits defaultBits = QSerialPort::OneStop,
+                                     const int defaultBits = 1,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBits);
@@ -231,30 +206,21 @@ class StopBitsListForComboBox final : public ListForComboBox<QSerialPort::StopBi
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            QSerialPort::OneStop, QSerialPort::OneAndHalfStop, QSerialPort::TwoStop,
-        });
+        static const auto kPtr = std::make_shared<const OptionList>(OptionList{1, 2});
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const QSerialPort::StopBits &v) const override {
-        switch (v) {
-            case QSerialPort::OneStop: return QStringLiteral("1");
-            case QSerialPort::OneAndHalfStop: return QStringLiteral("1.5");
-            case QSerialPort::TwoStop: return QStringLiteral("2");
-            default: return QString::number(v);
-        }
-    }
+    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
 };
 
 // ------------------------------------------------------------
-// ParityListForComboBox —— 校验位
+// ParityListForComboBox —— 校验位（libserialport sp_parity）
 // ------------------------------------------------------------
-class ParityListForComboBox final : public ListForComboBox<QSerialPort::Parity> {
+class ParityListForComboBox final : public ListForComboBox<sp_parity> {
     Q_OBJECT public:
     explicit ParityListForComboBox(const QString &text,
-                                   std::function<void(const QSerialPort::Parity &, const QString &)> callback,
+                                   std::function<void(const sp_parity &, const QString &)> callback,
                                    std::function<void(const QString &)> messageCallback = {},
-                                   const QSerialPort::Parity defaultParity = QSerialPort::NoParity,
+                                   const sp_parity defaultParity = SP_PARITY_NONE,
                                    QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultParity, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultParity);
@@ -263,56 +229,75 @@ class ParityListForComboBox final : public ListForComboBox<QSerialPort::Parity> 
 private:
     static OptionListPtr sharedOptions() {
         static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            QSerialPort::NoParity, QSerialPort::EvenParity, QSerialPort::OddParity,
-            QSerialPort::MarkParity, QSerialPort::SpaceParity,
+            SP_PARITY_NONE, SP_PARITY_EVEN, SP_PARITY_ODD, SP_PARITY_MARK, SP_PARITY_SPACE,
         });
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const QSerialPort::Parity &v) const override {
+    [[nodiscard]] QString T2String(const sp_parity &v) const override {
         switch (v) {
-            case QSerialPort::NoParity: return QStringLiteral("None");
-            case QSerialPort::EvenParity: return QStringLiteral("Even");
-            case QSerialPort::OddParity: return QStringLiteral("Odd");
-            case QSerialPort::MarkParity: return QStringLiteral("Mark");
-            case QSerialPort::SpaceParity: return QStringLiteral("Space");
+            case SP_PARITY_NONE: return QStringLiteral("None");
+            case SP_PARITY_EVEN: return QStringLiteral("Even");
+            case SP_PARITY_ODD: return QStringLiteral("Odd");
+            case SP_PARITY_MARK: return QStringLiteral("Mark");
+            case SP_PARITY_SPACE: return QStringLiteral("Space");
             default: return {};
         }
     }
 };
 
 // ------------------------------------------------------------
-// SerialPortListForComboBox —— 串口选择
+// SerialPortInfo —— 串口设备信息（对仗 NetworkInterfaceInfo：名字为身份键 + 描述作 tooltip）
 // ------------------------------------------------------------
-class SerialPortListForComboBox final : public ListForComboBox<QString> {
-    Q_OBJECT public:
-    explicit SerialPortListForComboBox(const QString &text,
-                                       std::function<void(const QString &, const QString &)> callback,
-                                       std::function<void(const QString &)> messageCallback = {},
-                                       const QString &defaultPort = firstAvailable(),
-                                       QObject *parent = nullptr) : ListForComboBox(
-        text, sharedOptions(), defaultPort, std::move(callback), std::move(messageCallback), parent) {
-        populateCombo(defaultPort);
-    }
+struct SerialPortInfo {
+    QString portName;    // "COM3"——sp_get_port_by_name 的入参（身份键）
+    QString description; // 设备描述（如 "USB-SERIAL CH340"）
 
-private:
+    bool operator==(const SerialPortInfo &o) const { return portName == o.portName; }
+    bool operator!=(const SerialPortInfo &o) const { return portName != o.portName; }
+};
+
+// ------------------------------------------------------------
+// SerialPortListForComboBox —— 串口选择（枚举镜像 NetworkInterfaceListForComboBox）
+// ------------------------------------------------------------
+class SerialPortListForComboBox final : public ListForComboBox<SerialPortInfo> {
+    Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr = buildOptions();
         return kPtr;
     }
 
+    // 设备枚举（对仗 NIC 侧的 GetAdaptersAddresses）：sp_list_ports 列全部串口，
+    // 逐个取 name + description 折进 info；列表用完即还（sp_free_port_list）。
     static OptionListPtr buildOptions() {
         auto opts = std::make_shared<OptionList>();
-        for (const auto &info: QSerialPortInfo::availablePorts()) {
-            opts->append(info.portName());
+        sp_port **ports = nullptr;
+        if (sp_list_ports(&ports) != SP_OK) { return opts; }
+        for (int i = 0; ports[i] != nullptr; ++i) {
+            SerialPortInfo info;
+            info.portName = QString::fromLocal8Bit(sp_get_port_name(ports[i]));
+            info.description = QString::fromLocal8Bit(sp_get_port_description(ports[i]));
+            opts->append(info);
         }
+        sp_free_port_list(ports);
         return opts;
     }
 
-    [[nodiscard]] QString T2String(const QString &v) const override { return v; }
+public:
+    explicit SerialPortListForComboBox(const QString &text,
+                                       std::function<void(const SerialPortInfo &, const QString &)> callback,
+                                       std::function<void(const QString &)> messageCallback = {},
+                                       QObject *parent = nullptr) : ListForComboBox(
+        text, sharedOptions(), firstAvailable(), std::move(callback), std::move(messageCallback), parent) {
+        populateCombo(firstAvailable());
+    }
 
-    static QString firstAvailable() {
+private:
+    [[nodiscard]] QString T2String(const SerialPortInfo &v) const override { return v.portName; }
+    [[nodiscard]] QString T2Tip(const SerialPortInfo &v) const override { return v.description; }
+
+    static SerialPortInfo firstAvailable() {
         const auto &opts = *sharedOptions();
-        return opts.isEmpty() ? QString{} : opts.first();
+        return opts.isEmpty() ? SerialPortInfo{} : opts.first();
     }
 };
 

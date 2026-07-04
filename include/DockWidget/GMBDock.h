@@ -8,8 +8,8 @@
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <QSerialPort>
 #include <QWidget>
+#include <libserialport.h> // sp_parity（Config 串口字段的词汇）
 #include <functional>
 #include "Protocol/PelcoD.h" // PTZ 命令帧构造（预置位/查询——UI 直接调 Pelco-D 命令层）
 #include "Params/ListForComboBox.h"
@@ -50,11 +50,11 @@ class GMBDock : public QDockWidget {
 public:
     // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
     struct Config {
-        // 串口
-        QSerialPort::BaudRate baudRate;
-        QSerialPort::DataBits dataBits;
-        QSerialPort::StopBits stopBits;
-        QSerialPort::Parity parity;
+        // 串口（libserialport 词汇：裸 int + sp_parity；字段序与 AppWindow 按位聚合初始化对齐）
+        int baudRate;
+        int dataBits;
+        int stopBits;
+        sp_parity parity;
         // 电机
         int preset, presetMin, presetMax;
         // 云台测试：速度

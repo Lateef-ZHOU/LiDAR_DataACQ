@@ -1,13 +1,13 @@
 #pragma once
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Task/SleepTask.h"     // SleepTask / SleepResult
-#include "Handle/SleepHandle.h" // SleepHandle（含 SleepParams；Session 已并入 Handle）
+#include "Handle/SleepHandle.h" // SleepHandle（含 SleepParams / SleepSession）
 
 // ============================================================
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
-// 句柄那套（SleepParams / SleepHandle，Session 已并入）在 Handle/SleepHandle.h，
+// 句柄那套（SleepParams / SleepSession / SleepHandle）在 Handle/SleepHandle.h，
 // 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，命令线格式在
 // Task/SleepWire.h（命令归 Task 层）—— 跟真实设备一样的分层。
 //
@@ -31,7 +31,7 @@ public:
     ~SleepDevice() override { handle().disconnectFromDevice(); }
 
 private:
-    // 设备级中止命令：撤表（finishRun(nullptr) 发它把 worker 的 QTimer 停掉）。
+    // 设备级中止命令：撤表（finishRun(nullptr) 发它把会话的截止表撤掉）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {
         return {SleepWire::encodeMs(SleepWire::kDisarm)};

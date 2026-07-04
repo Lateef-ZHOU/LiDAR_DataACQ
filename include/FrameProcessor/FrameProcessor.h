@@ -30,8 +30,8 @@
 // FrameWorker — worker 线程承载者：状态 + 处理逻辑（对齐 Session 模式）
 //
 // 在 worker 线程内创建（FrameProcessor::run() 体内 new），亲和性天然是 worker
-// 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——与 SerialSession
-// 以 QSerialPort 自身为锚点同构。
+// 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——「run() 体内建的
+// 对象天然 worker 亲和」与 Handle 层 Session 由 run() 建同构。
 //
 // 持 widget 引用（主线程对象，worker 通过引用读指针调 invokeMethod 投事件到 GUI，
 // 合法——只读指针、不访问 widget 内部状态）。风廓线累积器是 worker 私有状态，无锁。

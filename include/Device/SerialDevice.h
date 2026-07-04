@@ -2,14 +2,14 @@
 #include <QByteArray>
 #include "Device/DeviceBase.h"   // DeviceBase / Device / DeviceLock
 #include "Task/GMBTask.h"        // GMBTask / GMBResult
-#include "Handle/SerialHandle.h" // SerialHandle（含 GMBParams；Session 已并入 Handle）
+#include "Handle/SerialHandle.h" // SerialHandle（含 GMBParams / SerialSession）
 #include "Protocol/PelcoD.h" // Pelco-D 命令（本设备的中止命令 = PelcoD::buildStop）
 
 // ============================================================
 // SerialDevice — 串口 / 云台（锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
-// 句柄那套（GMBParams / SerialHandle，Session 已并入）在 Handle/SerialHandle.h。
+// 句柄那套（GMBParams / SerialSession / SerialHandle）在 Handle/SerialHandle.h。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class SerialDevice : public Device<SerialHandle, GMBTask>
@@ -31,7 +31,7 @@ private:
 
     // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全。
-    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialHandle 的 PelcoD 处理器
+    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession 的 PelcoD 处理器
     // 填），实时显示只取 cur 两轴。谁用谁解析——放在消费方（本 Device），不外摊给会话 / 结果类。
     void onDataReceived(const QByteArray &raw) override
     {
