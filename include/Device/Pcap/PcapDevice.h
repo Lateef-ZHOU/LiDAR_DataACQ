@@ -67,6 +67,12 @@ public:
             pcap_close(handle_);
     }
 
+    // [任意线程] pcap 自带的外部打断原语。（公开虚，无皮；const=可并发调用——pcap_breakloop 自证）
+    void breakLoop() const override { pcap_breakloop(handle_); }
+
+    // 设备枚举契约：转发 PcapInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
+    [[nodiscard]] QList<NetworkInterfaceInfo> available() const override { return PcapInfo::availableInterfaces(); }
+
 private:
     // 真连接：开 pcap 句柄 + 编译 BPF 过滤器。实现见类外。
     [[nodiscard]] bool open(const DAQParams &params) override;
@@ -80,16 +86,10 @@ private:
                          reinterpret_cast<u_char *>(const_cast<DataCallback *>(&sink))) == -2;
     }
 
-    // 设备枚举契约：转发 PcapInfo 的公开自由函数。
-    [[nodiscard]] QList<NetworkInterfaceInfo> availableDevices() const override { return PcapInfo::availableInterfaces(); }
-
-    // [任意线程] pcap 自带的外部打断原语。
-    void doBreakLoop() override { pcap_breakloop(handle_); }
-
-    // [任意线程] 原始发送原语：一帧**已封好的完整以太帧**原样上线。ARP 应答（Reject 分派→rawSend）
+    // [任意线程] 原始发送原语：一帧**已封好的完整以太帧**原样上线。ARP 应答（Reject 分派直发）
     //   天生完整帧直达这里；命令 payload 走 pacSend→DAQNet::wrap 封成 UDP 帧后也落到这里。
     //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
-    bool doSend(const QByteArray &data) override
+    bool doSend(const QByteArray &data) const override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
                                static_cast<int>(data.size())) == 0;

@@ -15,7 +15,7 @@
 //   · framing（静态）：readEtherType / extractARPSender / extractUDPPayload / IP·UDP 校验和 /
 //                      buildUDPPacket / buildARPPacket——全部 private，外部只碰 feed / wrap / formatIPv4。
 //   · RX（实例）：作为 ProtocolProcessor。pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 →
-//                 IPv4：剥头 accept(payload)；ARP：造应答 reject(arp 包，交裁决分派 rawSend 回送)；其余 drop。
+//                 IPv4：剥头 accept(payload)；ARP：造应答 reject(arp 包，裁决分派经 doSend 直发回送)；其余 drop。
 //                 造 ARP 应答需本机 MAC/IP，故实例持之（ctor 从会话参数注入）。
 //   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧。信封六元组里唯一天生不知道的是**对端 MAC**
 //                 ——那是链路自维护知识，恰由 RX 顺路学（来包源 MAC / ARP 请求 sender），学到前 wrap

@@ -71,6 +71,13 @@ public:
         }
     }
 
+    // [任意线程] 置标志，loop 在 ≤kPollMs 内退出（clean）。（公开虚，无皮；const=可并发调用，
+    // break_ 是 mutable atomic——内同步故诚实）
+    void breakLoop() const override { break_.store(true, std::memory_order_relaxed); }
+
+    // 设备枚举契约：转发 SerialInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
+    [[nodiscard]] QList<SerialPortInfo> available() const override { return SerialInfo::availablePorts(); }
+
 private:
     // 真连接：找端口 → 开 → 配参。失败路径不就地清理——半成品统一由析构收口。
     [[nodiscard]] bool open(const GMBParams &p) override
@@ -100,16 +107,10 @@ private:
         return true;
     }
 
-    // 设备枚举契约：转发 SerialInfo 的公开自由函数。
-    [[nodiscard]] QList<SerialPortInfo> availableDevices() const override { return SerialInfo::availablePorts(); }
-
-    // [任意线程] 置标志，loop 在 ≤kPollMs 内退出（clean）。
-    void doBreakLoop() override { break_.store(true, std::memory_order_relaxed); }
-
     // [任意线程] 原始发送原语：已封好的完整帧原样上线（命令 payload 经 pacSend→PelcoD::wrap 封成
     //   7B 帧后落到这里；Pelco-D 无 Reject，不会有应答帧从分派回送进来）。
     //   与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
-    bool doSend(const QByteArray &data) override
+    bool doSend(const QByteArray &data) const override
     {
         return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
                static_cast<int>(data.size());
@@ -119,8 +120,8 @@ private:
     static constexpr unsigned kPollMs = 100;      // read_next 超时 = break_ 轮询周期
     static constexpr unsigned kSendTimeoutMs = 500; // 写超时（7B@9600 约 7ms，宽裕）
 
-    sp_port *port_ = nullptr;        // RAII：本会话独占，析构关闭
-    std::atomic<bool> break_{false}; // doBreakLoop → doLoop 退出
+    sp_port *port_ = nullptr;                // RAII：本会话独占，析构关闭
+    mutable std::atomic<bool> break_{false}; // breakLoop(const) → doLoop 退出（atomic 内同步）
 };
 
 // ============================================================

@@ -52,6 +52,19 @@ public:
     // 轻构造；公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
     SleepSession(const SleepParams &, DataCallback onData) : Session(std::move(onData)) {}
 
+    // [任意线程] 打断等待（公开虚，无皮；const=可并发调用——mutable 成员全在互斥下，内同步故诚实）。
+    void breakLoop() const override
+    {
+        {
+            std::lock_guard lk(m_);
+            break_ = true;
+        }
+        cv_.notify_all();
+    }
+
+    // 设备枚举契约：伪设备不经真实端点连接，无可枚举。
+    [[nodiscard]] QList<SleepParams> available() const override { return {}; }
+
 private:
     [[nodiscard]] bool open(const SleepParams &) override { return true; } // 伪设备永不失败
 
@@ -80,20 +93,8 @@ private:
         return true;
     }
 
-    // 设备枚举契约：伪设备不经真实端点连接，无可枚举。
-    [[nodiscard]] QList<SleepParams> availableDevices() const override { return {}; }
-
-    void doBreakLoop() override
-    {
-        {
-            std::lock_guard lk(m_);
-            break_ = true;
-        }
-        cv_.notify_all();
-    }
-
-    // 起 / 撤表（wire 解码与 loop 到点的编码对称）。
-    bool doSend(const QByteArray &cmd) override
+    // 起 / 撤表（wire 解码与 loop 到点的编码对称；const=可并发调用——表状态在互斥下改，内同步）。
+    bool doSend(const QByteArray &cmd) const override
     {
         const qint32 ms = SleepWire::decodeMs(cmd);
         {
@@ -110,12 +111,14 @@ private:
         return true;
     }
 
+    // mutable 家族：const（=可并发调用）入口 breakLoop/doSend 的内同步状态——全部只在 m_ 锁下读写，
+    // mutable 不是撒谎而是"位可变、语义线程安全"的正规写法（互斥/条件变量本就惯例 mutable）。
     using Clock = std::chrono::steady_clock;
-    std::mutex m_;
-    std::condition_variable cv_;
-    bool break_ = false;                          // doBreakLoop → doLoop 退出（互斥保护）
-    std::optional<Clock::time_point> deadline_;   // 空 = 未起表
-    qint32 intervalMs_ = 0;                       // 本次表长（到点回传，物尽其用）
+    mutable std::mutex m_;
+    mutable std::condition_variable cv_;
+    mutable bool break_ = false;                        // breakLoop → doLoop 退出（互斥保护）
+    mutable std::optional<Clock::time_point> deadline_; // 空 = 未起表
+    mutable qint32 intervalMs_ = 0;                     // 本次表长（到点回传，物尽其用）
 };
 
 // ============================================================

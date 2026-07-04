@@ -17,7 +17,7 @@
 //   · TX 词汇（静态 build*）：业务量（角度 / 带符号速度 / 预置位号）→ 4B 命令 payload
 //     {cmd1,cmd2,d1,d2}——**词不是帧**。意图方（GMBTask / SerialDevice / GMBDock）取词后经
 //     Session::pacSend 送回本类 wrap 上信封，全程单向下行，无"借底层封好再发回"的回流。
-//   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），裁决分派转 rawSend 上线。
+//   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），pacSend 内落 doSend 上线。
 //   · RX（实例，常态化）：作为 ProtocolProcessor，持累积缓冲 + angle_ 滑窗。SerialSession 把串口
 //     字节**原样** feed 进来 → 成帧 → 折进滑窗 → 返回裁决。设备说什么是数据流固有语法（0x59/0x5b
 //     应答帧 + 码→角），不由 Task 决定——实时角度显示因此与任务存活无关。

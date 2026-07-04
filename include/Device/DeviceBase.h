@@ -67,15 +67,15 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 // 把"不碰模板"的锁 / 取消职责收成一条直线基类——取代旧的 ICancellable 旁支 +
 // 独立的 DeviceManager 层。加锁 / 放锁 / 取消的逻辑（lockMatches 判定 + lock_
 // 增删）是模板无关的，落在这；唯独触及设备模板的两件事——"是否已连"与"停当前
-// 任务"——以**私有纯虚**钩子（deviceIsOpen / doCancel）下放给模板层 Device<H,T>
-// 实现（覆写私有虚合法——访问控制只管调用不管覆写）。这就是 NVI：公开的
-// tryLock / releaseLock / cancel 全部非虚、骨架在基类，可变点全是私有虚钩子。
+// 任务"——以虚钩子（私有 deviceIsOpen / 公开纯虚 cancel）下放给模板层 Device<H,T>
+// 实现（覆写可留私有——访问控制只管调用不管覆写）。tryLock / releaseLock 有真骨架故
+// 保持公开非虚；cancel 原是纯转发皮，已按"纯皮不留"修正案直接公开纯虚。
 //
 // ── NVI 纪律（全栈基类统一）──：protected 域只放 const 数据（statusBar_）；锁谓词与 lock_
 // 全私有，以 friend 白名单仅授权框架中层 Device<H,T>（friend 不随继承传递——具体设备摸不到）。
 //
 // 协程 promise 持一个 DeviceBase*（"当前正在跑的设备"），断联 / 手动 stop 时
-// dev->cancel()（无锁，公开非虚入口经私有虚 doCancel 分派到模板层的 finishRun(nullptr)）。
+// dev->cancel()（无锁，公开纯虚直分派到模板层私有 override 的 finishRun(nullptr)）。
 //
 // QObject：本基类即承载 QObject，使 QObject ← DeviceBase ← Device<H,T> 成一条直线
 // （Device 的 invokeMethod / connect 都靠它）。本层无自有 signals/slots，不需 Q_OBJECT。
@@ -107,8 +107,9 @@ public:
     // 归还锁（三段式，与 finishRun 对称）。实现见类外。
     void releaseLock(const DeviceLockPtr &lock) noexcept;
 
-    // 取消正在等待的协程（NVI：公开非虚入口 → 私有虚 doCancel → Device<H,T>::finishRun(nullptr)）。
-    void cancel() noexcept { doCancel(); }
+    // 取消正在等待的协程（公开纯虚，无皮——纯转发皮已废；Device<H,T> 私有 override 成
+    // finishRun(nullptr)，调用方持 DeviceBase*，访问控制只看静态类型，私有 override 不挡道）。
+    virtual void cancel() noexcept = 0;
 
 protected:
     // 唯一 protected 成员：const 引用（子类实时反馈的合法出口）。
@@ -119,7 +120,6 @@ private:
     template <typename H, typename P> friend class Device;
 
     // ── 私有虚可变点：由模板层 Device<H,T> 实现 ──
-    virtual void doCancel() noexcept = 0;
     [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isOpen()
 
     // 锁谓词：自身未加锁（空闲）或锁匹配。release / cancel 直接用。
@@ -190,7 +190,8 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。
 //        nullptr=idle（无独立 idleFn）。result_ 由 worker 独占（initFn worker 侧 makeResult，全程只
 //        worker 碰，无跨线程写）。resendTimer_ 主独占；cachedTask_ 主写 + worker initFn 读 1 次——
-//        语义上跨线程读 plan，但 makeResult const、实际安全：少有的机制妥协，纪律兜底。
+//        worker 的 promote 落 shared_ptr<const PlanT>（只读视图编译期强制），主线程 promote 非
+//        const（deliver 真突变是主的权力）：视图 const 程度 = 线程权限。
 //
 // ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
 //   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
@@ -206,9 +207,9 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //                ——有 Task 走 Task 入口（clearTask+deliver(null)）、否则经 weak 锁
 //                requestCancel 唤醒挂在本模块别处的协程（详见该函数）。
 //
-// ── NVI 钩子 ──：实现基类 DeviceBase 的私有虚 deviceIsOpen / doCancel，让非模板的
+// ── 基类虚钩子 ──：实现 DeviceBase 的私有虚 deviceIsOpen 与公开纯虚 cancel，让非模板的
 //   锁骨架够到本层 —— tryLock/submitTask 经 deviceIsOpen 看 handle().isOpen；
-//   cancel（基类公开非虚）经 doCancel 走 finishRun。releaseLock 纯还锁，不碰任务层。
+//   cancel 私有 override 走 finishRun。releaseLock 纯还锁，不碰任务层。
 // ============================================================
 template <typename HandleT, typename PlanT>
 class Device : public DeviceBase
@@ -267,7 +268,7 @@ public:
 
 private:
     // ── 基类私有虚的实现（NVI 可变点；锁骨架经此够到模板层。覆写私有虚合法）──
-    void doCancel() noexcept override { finishRun(nullptr); }
+    void cancel() noexcept override { finishRun(nullptr); }
     [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
 
     // ════════════════════════════════════════════════════════════
@@ -376,12 +377,14 @@ private:
     //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onDataStatic 判空跳过。
 
     // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
-    //          load().lock() promote 一次到栈上 shared 局部，使用期内 plan 不被主线程析构
-    //          （promote 失败=Awaiter 已亡，回 idle 丢包）。语义上跨线程读 plan，但 makeResult
-    //          const、实际安全——纪律兜底的机制妥协，换 lock-free + 零分配。
+    //          load().lock() promote 一次到栈上局部，使用期内 plan 不被主线程析构
+    //          （promote 失败=Awaiter 已亡，回 idle 丢包）。**promote 落到 const 视图**——
+    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（makeResult/buildCommand
+    //          皆 const），"跨线程读 plan 实际安全"从纪律兜底升级为编译期强制；deliver（真突变）
+    //          是主线程的权力，走主线程 clearTask 的非 const promote。
     static void initFn(Device *self, const QByteArray &raw)
     {
-        auto plan = self->cachedTask_.load().lock();
+        const std::shared_ptr<const PlanT> plan = self->cachedTask_.load().lock();
         if (!plan)
         {
             self->feed_.store(nullptr, std::memory_order_release);
