@@ -104,16 +104,13 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        # Device 栈：具体三件套按设备切片收子夹（夹内箭头 Device→Handle→Session 单向向下）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialSession.h # 含 SerialPortInfo / GMBParams / 端口枚举
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialHandle.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapSession.h     # 含 NetworkInterfaceInfo / DAQParams / 网卡枚举
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapHandle.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepSession.h   # 含 SleepParams
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepHandle.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h
+        # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
+        # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # GMBParams + SerialSession + SerialHandle + SerialDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # DAQParams + PcapSession + PcapHandle + PcapDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h

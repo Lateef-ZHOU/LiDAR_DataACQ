@@ -7,9 +7,10 @@
 #include <QString>
 #include <libserialport.h> // 串口词汇（sp_parity，Parity 组合框的值类型）
 
-// 设备枚举从会话层取（UI→下层，方向正确）：Info 结构与枚举函数是设备域知识，归 Session 文件
-#include "Device/Serial/SerialSession.h" // SerialPortInfo / SerialSession::availablePorts
-#include "Device/Pcap/PcapSession.h"     // NetworkInterfaceInfo / PcapSession::availableInterfaces
+// 设备枚举从轻量 Info 文件取（UI→下层，方向正确）：Info 结构 + 枚举函数是设备域知识，但拆成独立
+// 文件而非随 Session/Handle/Device 主文件——UI 层不该为了一个数据结构被迫拖进 Task/Device 重依赖。
+#include "Device/Serial/SerialInfo.h" // SerialPortInfo / SerialInfo::availablePorts
+#include "Device/Pcap/PcapInfo.h"     // NetworkInterfaceInfo / PcapInfo::availableInterfaces
 
 // VTK
 #include <vtkColorTransferFunction.h>
@@ -242,13 +243,13 @@ private:
 };
 
 // ------------------------------------------------------------
-// SerialPortListForComboBox —— 串口选择（选项来自会话层枚举 SerialSession::availablePorts）
+// SerialPortListForComboBox —— 串口选择（选项来自 SerialInfo::availablePorts）
 // ------------------------------------------------------------
 class SerialPortListForComboBox final : public ListForComboBox<SerialPortInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(SerialSession::availablePorts());
+            std::make_shared<const OptionList>(SerialInfo::availablePorts());
         return kPtr;
     }
 
@@ -272,13 +273,13 @@ private:
 };
 
 // ------------------------------------------------------------
-// NetworkInterfaceListForComboBox —— 网络接口选择（选项来自会话层枚举 PcapSession::availableInterfaces）
+// NetworkInterfaceListForComboBox —— 网络接口选择（选项来自 PcapInfo::availableInterfaces）
 // ------------------------------------------------------------
 class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInterfaceInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(PcapSession::availableInterfaces());
+            std::make_shared<const OptionList>(PcapInfo::availableInterfaces());
         return kPtr;
     }
 
