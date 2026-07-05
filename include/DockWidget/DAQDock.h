@@ -126,9 +126,9 @@ private slots:
     void onSendParams()
     {
         const auto &h = runManager_.daq().handle();
-        h.send(PcapDevice::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
-            h.send(PcapDevice::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
-            h.send(PcapDevice::buildParamsDuration(static_cast<quint16>(params.duration.value())));
+        h.send(PcapTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
+            h.send(PcapTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
+            h.send(PcapTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
     }
 
     // 采集测试：开始/停止 → runManager_ 的 DAQ 测试协程（仅占 DAQ 锁）

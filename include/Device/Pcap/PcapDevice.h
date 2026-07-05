@@ -174,9 +174,13 @@ private:
 };
 
 // ============================================================
-// PcapDevice — 数采（锁骨架 + 状态机）
+// PcapDevice — 数采（锁骨架 + 状态机；纯装配落点）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice
+//
+// 本类只剩 Handle×Task 的绑定——机制归模板层，型号知识（0xAA 词汇：p0/p1 启动包 +
+// buildParams* 参数帧）整本归 PcapTask（换卡改 Task 不动本层，变化轴判据）。
+// 停机命令待硬件支持后在此 override buildStopCommand（见 PcapTask 尾注 TODO）。
 // ============================================================
 class PcapDevice : public Device<PcapHandle, PcapTask>
 {
@@ -185,37 +189,4 @@ class PcapDevice : public Device<PcapHandle, PcapTask>
     // 当前没有自定义 signals/slots——result 走 Task 数据通道，断联走 Handle 的 Qt signal。
 public:
     using Device::Device;
-
-    // ── TX 命令词汇（0xAA 参数帧 payload）：DAQDock 经 handle().send（pacSend）下发，
-    //    以太/IP/UDP 信封由会话的 PcapProtocol::wrap 上——此前 send 即裸发，这些 payload 若真发出去
-    //    会以非法以太帧上线，pacSend 拆弹。──
-    [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x02));
-        p.append(static_cast<char>(gain >> 8 & 0xFF));
-        p.append(static_cast<char>(gain & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsMaxValue(const quint16 maxValue)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x03));
-        p.append(static_cast<char>(maxValue >> 8 & 0xFF));
-        p.append(static_cast<char>(maxValue & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsDuration(const quint16 durationSec)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x04));
-        p.append(static_cast<char>(durationSec >> 8 & 0xFF));
-        p.append(static_cast<char>(durationSec & 0xFF));
-        return p;
-    }
 };

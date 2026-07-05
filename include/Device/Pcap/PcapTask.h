@@ -113,6 +113,41 @@ public:
     {
         return std::make_unique<PcapResult>();
     }
+
+    // ── TX 参数词汇（0xAA 参数帧 payload）：与 p0/p1 启动包同属这张卡的规范，词典不撕两处
+    //    （原挂 PcapDevice——型号知识误住链路层，换卡本不该动 Device/Pcap 机制件）。DAQDock 取词后经
+    //    handle().send（pacSend）下发，以太/IP/UDP 信封由会话的 PcapProtocol::wrap 上。
+    //    对仗 GMB 侧：SerialProtocol::build* 之于 GMBDock。──
+    [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
+    {
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x02));
+        p.append(static_cast<char>(gain >> 8 & 0xFF));
+        p.append(static_cast<char>(gain & 0xFF));
+        return p;
+    }
+
+    [[nodiscard]] static QByteArray buildParamsMaxValue(const quint16 maxValue)
+    {
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x03));
+        p.append(static_cast<char>(maxValue >> 8 & 0xFF));
+        p.append(static_cast<char>(maxValue & 0xFF));
+        return p;
+    }
+
+    [[nodiscard]] static QByteArray buildParamsDuration(const quint16 durationSec)
+    {
+        QByteArray p;
+        p.append(static_cast<char>(0xAA));
+        p.append(static_cast<char>(0x04));
+        p.append(static_cast<char>(durationSec >> 8 & 0xFF));
+        p.append(static_cast<char>(durationSec & 0xFF));
+        return p;
+    }
+
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override 设备层 buildStopCommand（用基类默认空）。
     // TODO: 硬件支持后在 PcapDevice::buildStopCommand override——解决"上次采集尾巴混进下次"的重入。
 };
