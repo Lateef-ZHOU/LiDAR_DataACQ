@@ -17,7 +17,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Device/Pcap/DAQTask.h" // 谱维度 / 频率↔风速 / 门↔距离（DAQ 帧常量并在 DAQTask 类内，处理层读它）
+#include "Device/Pcap/PcapTask.h" // 谱维度 / 频率↔风速 / 门↔距离（DAQ 帧常量并在 PcapTask 类内，处理层读它）
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
@@ -101,7 +101,7 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     if (!task || !task->rawFrame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
-    using DC = DAQTask; // 帧常量已并入 DAQTask 类（namespace 别名随之换 using）
+    using DC = PcapTask; // 帧常量已并入 PcapTask 类（namespace 别名随之换 using）
     // 0. 落盘原始帧
     FrameSaver::saveRawFrame(task);
 

@@ -11,7 +11,7 @@
 #include <QWidget>
 #include <libserialport.h> // sp_parity（Config 串口字段的词汇）
 #include <functional>
-#include "Device/Serial/PelcoD.h" // Pelco-D 词典（预置位/查询取 4B 词——UI 的意图经 pacSend 由会话上信封）
+#include "Device/Serial/SerialProtocol.h" // Pelco-D 词典（预置位/查询取 4B 词——UI 的意图经 pacSend 由会话上信封）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
@@ -50,7 +50,7 @@ class GMBDock : public QDockWidget {
 public:
     // ── 参数契约（在最前面声明）：默认值由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
     // 只剩串口——电机/云台测试的默认值与范围是协议期常量（预置位/速度/角度限位），本 Dock 直读
-    // PelcoD 词典，不经 AppConfig→AppWindow 下发（原 GMBMotor/GMBTest 两 namespace 已解散）。
+    // SerialProtocol 词典，不经 AppConfig→AppWindow 下发（原 GMBMotor/GMBTest 两 namespace 已解散）。
     struct Config {
         // 串口（libserialport 词汇：裸 int + sp_parity；字段序与 AppWindow 按位聚合初始化对齐）
         int baudRate;
@@ -128,10 +128,10 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
     } serial;
 
-    // ── 电机参数（默认值/范围 = PelcoD 协议期常量，直读词典）────
+    // ── 电机参数（默认值/范围 = SerialProtocol 协议期常量，直读词典）────
     struct Motor {
         explicit Motor(const std::function<void(const QString &)> &m)
-            : preset("预置位", PelcoD::kPresetDefault, PelcoD::kPresetMin, PelcoD::kPresetMax, m) {}
+            : preset("预置位", SerialProtocol::kPresetDefault, SerialProtocol::kPresetMin, SerialProtocol::kPresetMax, m) {}
         IntParamForLineEdit preset;
         QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
         QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
@@ -143,13 +143,13 @@ public:
         QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
     } motor;
 
-    // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入；默认值/范围 = PelcoD 协议期常量，直读词典）──
+    // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入；默认值/范围 = SerialProtocol 协议期常量，直读词典）──
     struct Test {
         explicit Test(const std::function<void(const QString &)> &m)
-            : hSpeed("水平速度", PelcoD::kSpeedDefault, PelcoD::kSpeedMin, PelcoD::kSpeedMax, m, PelcoD::kSpeedStep),
-              vSpeed("垂直速度", PelcoD::kSpeedDefault, PelcoD::kSpeedMin, PelcoD::kSpeedMax, m, PelcoD::kSpeedStep),
-              hAngle("水平角", PelcoD::kAngleDefault, PelcoD::kPanMin, PelcoD::kPanMax, m),
-              vAngle("俯仰角", PelcoD::kAngleDefault, PelcoD::kTiltMin, PelcoD::kTiltMax, m) {}
+            : hSpeed("水平速度", SerialProtocol::kSpeedDefault, SerialProtocol::kSpeedMin, SerialProtocol::kSpeedMax, m, SerialProtocol::kSpeedStep),
+              vSpeed("垂直速度", SerialProtocol::kSpeedDefault, SerialProtocol::kSpeedMin, SerialProtocol::kSpeedMax, m, SerialProtocol::kSpeedStep),
+              hAngle("水平角", SerialProtocol::kAngleDefault, SerialProtocol::kPanMin, SerialProtocol::kPanMax, m),
+              vAngle("俯仰角", SerialProtocol::kAngleDefault, SerialProtocol::kTiltMin, SerialProtocol::kTiltMax, m) {}
         IntParamForSlider hSpeed;
         IntParamForSlider vSpeed;
         DoubleParamForLineEdit hAngle;
@@ -178,18 +178,18 @@ private slots:
     void onSerialDisconnect() { runManager_.ptz().handle().disconnectFromDevice(); }
     void onSetPreset()
     {
-        runManager_.ptz().handle().send(PelcoD::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
+        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
     }
     void onRecallPreset()
     {
-        runManager_.ptz().handle().send(PelcoD::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
+        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
     }
-    void onSelfCheckOn() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xd3, true)); }
-    void onSelfCheckOff() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xd3, false)); }
-    void onAngleRealtime() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xc8, true)); }
-    void onAngleQuery() { runManager_.ptz().handle().send(PelcoD::buildPresetting(0xc8, false)); }
-    void onQueryH() { runManager_.ptz().handle().send(PelcoD::buildQueryLongitude()); }
-    void onQueryV() { runManager_.ptz().handle().send(PelcoD::buildQueryLatitude()); }
+    void onSelfCheckOn() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, true)); }
+    void onSelfCheckOff() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, false)); }
+    void onAngleRealtime() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, true)); }
+    void onAngleQuery() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, false)); }
+    void onQueryH() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLongitude()); }
+    void onQueryV() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLatitude()); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   start* 占 GMB 锁的测试协程；btnTestStop 始终可用——停止对空闲设备是 no-op，设备锁机制自动兜底，

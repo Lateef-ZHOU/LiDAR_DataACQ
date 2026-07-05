@@ -3,13 +3,13 @@
 #include <QByteArray>
 #include <QList>
 #include "Device/TaskBase.h"
-#include "Device/Sleep/SleepWire.h" // 睡眠协议词典（取词下发——对仗 GMBTask 调 PelcoD::build*）
+#include "Device/Sleep/SleepProtocol.h" // 睡眠协议词典（取词下发——对仗 SerialTask 调 SerialProtocol::build*）
 
 // ============================================================
 // SleepResult / SleepTask — 伪设备"睡眠"的结果 / 任务（标准 Task 类）
 //
-// 跟 GMB/DAQ 完全同构地住在 Task 层。命令字节从 SleepWire 词典取（词典随设备族住
-// Device/Sleep/，对仗 GMBTask 调 PelcoD::build*）：buildCommand 编进等待毫秒数，
+// 跟 GMB/DAQ 完全同构地住在 Task 层。命令字节从 SleepProtocol 词典取（词典随设备族住
+// Device/Sleep/，对仗 SerialTask 调 SerialProtocol::build*）：buildCommand 编进等待毫秒数，
 // SleepSession::doSend 解出来起截止表（cv 等待）。SleepResult 收到到点喂的一帧即完成。
 // ============================================================
 class SleepResult : public ResultBase
@@ -18,7 +18,7 @@ public:
     // worker 到点回传的就是实际睡眠时长（会话记下的表长），解出来物尽其用。
     [[nodiscard]] qint32 sleptMs() const
     {
-        return SleepWire::decodeMs(static_cast<const QByteArray &>(*this));
+        return SleepProtocol::decodeMs(static_cast<const QByteArray &>(*this));
     }
 
 private:
@@ -39,7 +39,7 @@ public:
     // 命令即"等多少毫秒"——SleepSession 据此起截止表。
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {SleepWire::encodeMs(durationMs_)};
+        return {SleepProtocol::encodeMs(durationMs_)};
     }
 
     // resend 超时须比实际等待长几秒：保证截止表到点（sleep 结束）先于

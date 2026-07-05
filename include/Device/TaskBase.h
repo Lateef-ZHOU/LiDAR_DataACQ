@@ -12,7 +12,7 @@
 // 故改名 Task。多步编排在 RUNManager。
 //
 // 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件，随设备族收子夹：
-//   Device/Serial/GMBTask.h · Device/Pcap/DAQTask.h · Device/Sleep/SleepTask.h
+//   Device/Serial/SerialTask.h · Device/Pcap/PcapTask.h · Device/Sleep/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）
@@ -123,12 +123,12 @@ class Device;
 // ============================================================
 // TaskBase<ResultT> — Task 公共契约 + operation-state（交付载荷 + 续体）
 //
-// 架构上 GMBTask / DAQTask 永远经 Device<Handle, Task> 模板持有，不存在
+// 架构上 SerialTask / PcapTask 永远经 Device<Handle, Task> 模板持有，不存在
 // unique_ptr<TaskBase> 这种 runtime 多态用法。本基类两个职责：
 //
 //   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类
 //      照着实现就行。makeResult 因 ResultType 各异无法虚化，由
-//      PlanT 家族基类（GMBTask / DAQTask）声明虚函数。
+//      PlanT 家族基类（SerialTask / PcapTask）声明虚函数。
 //
 //   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
 //      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；

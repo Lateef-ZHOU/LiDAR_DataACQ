@@ -13,7 +13,7 @@
 //
 //   · canonical = 角度：凡跨边界 / 被存储 / 被传递的角量——Actuation、ProcessTask::dir、Task 参数、
 //     Joint 作动范围、WorldModel 三轴范围、落盘文件、UI 显示——全部是「度」。为什么选度而非弧度：
-//     UI / 文件 / 电机协议(PelcoD)三个外边界天生是度，只有最内核的 trig/exp 需要弧度；选度 → 换算
+//     UI / 文件 / 电机协议(SerialProtocol)三个外边界天生是度，只有最内核的 trig/exp 需要弧度；选度 → 换算
 //     只发生在内核门口一处，且内存里存的值人能读。
 //   · 弧度 = SO(3) 内核的实现细节，**绝不外逃**：仅 expmap / logRotation 及局部 trig 吃/吐弧度，
 //     它们在自己首/末行换算（`D2R`=deg→rad 进门、`R2D`=rad→deg 出门）。`D2R`/`R2D`/`DEG_TO_RAD`

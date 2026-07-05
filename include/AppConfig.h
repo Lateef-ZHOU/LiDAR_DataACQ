@@ -1,7 +1,7 @@
 #pragma once
 #include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
 #include <QtGlobal>
-#include "Device/Pcap/DAQTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 DAQTask 类内；绘图特例待后续）
+#include "Device/Pcap/PcapTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 PcapTask 类内；绘图特例待后续）
 
 // ============================================================
 // AppConfig — 全局参数默认值（编译期常量）
@@ -22,7 +22,7 @@
 //   AppConfig::PLT2DHOM             PLT 2D HOM 显示范围
 //   AppConfig::PLT2DCDL             PLT 2D CDL 显示范围
 //
-// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出为 DAQTask 类内静态常量（随采集卡走，Task 层）。
+// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出为 PcapTask 类内静态常量（随采集卡走，Task 层）。
 // 本文件只留 UI 参数默认值/范围，读者收紧到 AppWindow 一处。
 // ============================================================
 
@@ -50,9 +50,9 @@ namespace AppConfig {
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
     } // namespace DAQNetwork
 
-    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 DAQTask::kGain*/kMaxValue*/kDuration*。
-    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——协议期常量随词典走，并入 PelcoD::k*；
-    // 云台轴作动范围的唯一事实源是 PelcoD::kPan*/kTilt*（GMBTask::kModel 构造亦取此）。
+    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 PcapTask::kGain*/kMaxValue*/kDuration*。
+    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——协议期常量随词典走，并入 SerialProtocol::k*；
+    // 云台轴作动范围的唯一事实源是 SerialProtocol::kPan*/kTilt*（SerialTask::kModel 构造亦取此）。
 
     // ── GMB 串口（libserialport 词汇：裸 int + sp_parity）─────────
     namespace GMBSerial {
@@ -67,7 +67,7 @@ namespace AppConfig {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = DAQTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = PcapTask::kDuration*（直取）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -78,7 +78,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = DAQTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = PcapTask::kDuration*（直取）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
@@ -112,18 +112,18 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已并入 DAQTask 类内静态常量。
-    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 DAQTask::*（绘图特例待后续）。
+    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已并入 PcapTask 类内静态常量。
+    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 PcapTask::*（绘图特例待后续）。
 
     // ── PLT 3D HOM 功率谱显示范围 ────────────────────────────────
     // HOM 像素值 = I² + Q²（I/Q 各 21 bit），物理最大 ≈ 8.8×10¹²
     // Row = 距离门轴 [0, homSpecDbin=80]，Col = 频率值轴 [0, homSpecFreq=160]
     namespace PLT3DHOM {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DAQTask::homSpecDbin; // 80
+        static constexpr int rowMax = PcapTask::homSpecDbin; // 80
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DAQTask::homSpecFreq; // 160
+        static constexpr int colMax = PcapTask::homSpecFreq; // 160
 
         // 物理最大值 2×(2²¹−1)² ≈ 8.8×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -135,10 +135,10 @@ namespace AppConfig {
     // Row = 距离门轴 [0, cdlSpecDbin=400]，Col = 频率值轴 [0, cdlSpecFreq=80]
     namespace PLT3DCDL {
         static constexpr int rowMin = 0;
-        static constexpr int rowMax = DAQTask::cdlSpecDbin; // 400
+        static constexpr int rowMax = PcapTask::cdlSpecDbin; // 400
 
         static constexpr int colMin = 0;
-        static constexpr int colMax = DAQTask::cdlSpecFreq; // 80
+        static constexpr int colMax = PcapTask::cdlSpecFreq; // 80
 
         // 物理最大值 2⁴²−1 ≈ 4.4×10¹²，取整数上界 10¹³
         static constexpr qint64 valMin = 0;
@@ -164,7 +164,7 @@ namespace AppConfig {
     // CNR（dB）：物理范围 ±25 dB
     namespace PLT2DHOM {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DAQTask::homSpecDbin * DAQTask::homDBinDist; // 80 × 150 m
+        static constexpr int distMax = PcapTask::homSpecDbin * PcapTask::homDBinDist; // 80 × 150 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;
@@ -178,7 +178,7 @@ namespace AppConfig {
     // WS / CNR 同 HOM
     namespace PLT2DCDL {
         static constexpr int distMin = 0;
-        static constexpr int distMax = DAQTask::cdlSpecDbin * DAQTask::cdlDBinDist; // 400 × 60 m
+        static constexpr int distMax = PcapTask::cdlSpecDbin * PcapTask::cdlDBinDist; // 400 × 60 m
 
         static constexpr int wsMin = -60;
         static constexpr int wsMax = 60;

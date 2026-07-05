@@ -102,7 +102,7 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        RunPlan plan(zeroPose, worldAzimuths, worldElevation, GMBTask::kModel); // 云台模型由 GMBTask（高层协议层）持有
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SerialTask::kModel); // 云台模型由 SerialTask（高层协议层）持有
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
@@ -203,7 +203,7 @@ private:
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), std::make_shared<GMBAngleTask>(g));
+                    ptz_, locker.lock(), std::make_shared<SerialAngleTask>(g));
                 if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务失败 / 采集取消");
@@ -227,7 +227,7 @@ private:
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
                 auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                    daq_, locker.lock(), std::make_shared<DAQTask>(durationSec));
+                    daq_, locker.lock(), std::make_shared<PcapTask>(durationSec));
                 if (!daqResult)
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 采集取消");
@@ -261,7 +261,7 @@ private:
                                        .arg(durationSec)
                                        .arg(save ? "（落盘）" : "（不落盘）"));
             auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                daq_, locker.lock(), std::make_shared<DAQTask>(durationSec));
+                daq_, locker.lock(), std::make_shared<PcapTask>(durationSec));
             if (!daqResult)
             {
                 appStatus_.showMessage("采集卡 任务失败 / 测试取消");
@@ -287,7 +287,7 @@ private:
                                    .arg(target[0], 0, 'f', 2)
                                    .arg(target[1], 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<GMBAngleTask>(std::move(target)));
+            ptz_, locker.lock(), std::make_shared<SerialAngleTask>(std::move(target)));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");
@@ -311,7 +311,7 @@ private:
                                    .arg(velocity[0], 0, 'f', 0)
                                    .arg(velocity[1], 0, 'f', 0));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<GMBDirecTask>(std::move(velocity)));
+            ptz_, locker.lock(), std::make_shared<SerialDirecTask>(std::move(velocity)));
         if (!result)
         {
             appStatus_.showMessage("云台 任务失败 / 测试取消");

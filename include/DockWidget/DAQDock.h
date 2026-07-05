@@ -36,7 +36,7 @@ public:
         QByteArray deviceMAC;
         quint32 deviceIPv4;
         int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（gain/maxValue/duration）是高层协议常量，本 Dock 直读 DAQTask::k*，
+        // 采集参数（gain/maxValue/duration）是高层协议常量，本 Dock 直读 PcapTask::k*，
         // 不经 AppConfig→AppWindow 下发（原 DAQAcqer namespace 已解散）。
     };
 
@@ -88,12 +88,12 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
-    // ── 采集参数（默认值/范围 = DAQTask 高层协议常量，直读）────
+    // ── 采集参数（默认值/范围 = PcapTask 高层协议常量，直读）────
     struct Params {
         explicit Params(const std::function<void(const QString &)> &m)
-            : gain("增益", DAQTask::kGainDefault, DAQTask::kGainMin, DAQTask::kGainMax, m),
-              maxValue("最大值", DAQTask::kMaxValueDefault, DAQTask::kMaxValueMin, DAQTask::kMaxValueMax, m),
-              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
+            : gain("增益", PcapTask::kGainDefault, PcapTask::kGainMin, PcapTask::kGainMax, m),
+              maxValue("最大值", PcapTask::kMaxValueDefault, PcapTask::kMaxValueMin, PcapTask::kMaxValueMax, m),
+              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
         IntParamForLineEdit gain;
         IntParamForLineEdit maxValue;
         IntParamForLineEdit duration;
@@ -104,7 +104,7 @@ public:
     struct Test {
         explicit Test(const std::function<void(const QString &)> &m)
             : save("保存数据", false, m),
-              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
+              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
         BoolForCheckBox save;
         IntParamForLineEdit duration;
         QPointer<QPushButton> btnStart = new QPushButton("开始采集");

@@ -5,7 +5,7 @@
 #include <QTabWidget>
 #include <QWidget>
 #include "AppConfig.h"            // AppConfig 读取权收紧到本类：用于填各 Dock 的 Config 契约
-#include "Device/Pcap/DAQTask.h" // 2D/风羽图按谱维度定尺（DAQ 帧常量并在 DAQTask 类内；绘图特例待后续处理）
+#include "Device/Pcap/PcapTask.h" // 2D/风羽图按谱维度定尺（DAQ 帧常量并在 PcapTask 类内；绘图特例待后续处理）
 #include "DAQDock.h"
 #include "GMBDock.h"
 #include "QCP2DBase.h"
@@ -98,22 +98,22 @@ private:
     // ── 绘图模块（各 = 图 + 底部控件条，自包含）。2D / 风羽图由本层拥有；3D 只余 VTKTab（见 runManager_
     //    之后）——其下层控制器改由 runManager_ 的 processor_ 拥有，本类按引用装配 ──
     QCP2DBase hom2D_{
-        {DAQTask::homSpecDbin, DAQTask::homDBinDist},
+        {PcapTask::homSpecDbin, PcapTask::homDBinDist},
         AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax,
         AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax,
         AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax, showMsg_};
     QCP2DBase cdl2D_{
-        {DAQTask::cdlSpecDbin, DAQTask::cdlDBinDist},
+        {PcapTask::cdlSpecDbin, PcapTask::cdlDBinDist},
         AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax,
         AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax,
         AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax, showMsg_};
     WindBarbChart homBarb_{
-        {DAQTask::homSpecDbin, kBarbMaxColumns},
-        AppConfig::PLT2DHOM::distMax, DAQTask::homSpecDbin,
-        DAQTask::homSpecDbin, showMsg_};
+        {PcapTask::homSpecDbin, kBarbMaxColumns},
+        AppConfig::PLT2DHOM::distMax, PcapTask::homSpecDbin,
+        PcapTask::homSpecDbin, showMsg_};
     WindBarbChart cdlBarb_{
-        {DAQTask::cdlSpecDbin, kBarbMaxColumns},
-        AppConfig::PLT2DCDL::distMax, 100, DAQTask::cdlSpecDbin, showMsg_};
+        {PcapTask::cdlSpecDbin, kBarbMaxColumns},
+        AppConfig::PLT2DCDL::distMax, 100, PcapTask::cdlSpecDbin, showMsg_};
 
     RUNManager runManager_{statusBar_, showMsg_, hom2D_, cdl2D_, homBarb_, cdlBarb_, this};
 

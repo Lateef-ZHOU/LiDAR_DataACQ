@@ -4,7 +4,7 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include "Device/ProtocolProcessor.h" // ProtocolProcessor / Verdict / Processed（Session::onFrame 裁决分派用）
+#include "Device/Protocol.h" // Protocol / Verdict / Processed（Session::onFrame 裁决分派用）
 
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
@@ -72,8 +72,8 @@ public:
 //
 // 吸走具体会话的全部同构件，且全部**私有**（具体会话摸不到回调与处理器）：
 //   · ParamType 导出——HandleBase<SessionT> 经此取参数类型；
-//   · 协议处理器值成员 proto_（私有；ctor 变参转发其构造实参——如 DAQNet 要本机 MAC/IP，
-//     无线协议的伪设备给 SleepWire——identity 处理器 + 词典一体）；
+//   · 协议处理器值成员 proto_（私有；ctor 变参转发其构造实参——如 PcapProtocol 要本机 MAC/IP，
+//     无线协议的伪设备给 SleepProtocol——identity 处理器 + 词典一体）；
 //   · 上行回调 onData_（私有；Accept 出口，具体会话无法绕过处理器直接上抛）；
 //   · loop() final（公开，皮下有肉）：把私有 onFrame 绑成 sink 参数，递给具体会话的收循环原语
 //     doLoop(sink)——具体会话本就需要"收到字节交给谁"的回调，回调形态本就是 lambda；sink 是
@@ -124,7 +124,7 @@ public:
         return !frame.isEmpty() && doSend(frame);
     }
 
-    // 变参尾巴转发给 proto_ 构造（PelcoD/Transparent 无参；DAQNet 要 MAC/IP）。
+    // 变参尾巴转发给 proto_ 构造（SerialProtocol/Transparent 无参；PcapProtocol 要 MAC/IP）。
     // 公有：本类仍是抽象类（四原语未实现），建不出实例，无需额外防护。
     template <typename... ProtoArgs>
     explicit Session(DataCallback onData, ProtoArgs &&...protoArgs)

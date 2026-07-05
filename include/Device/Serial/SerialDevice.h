@@ -8,15 +8,15 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
-#include "Device/Serial/PelcoD.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
-#include "Device/Serial/GMBTask.h" // GMBTask / GMBResult
+#include "Device/Serial/SerialProtocol.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
+#include "Device/Serial/SerialTask.h" // SerialTask / SerialResult
 
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   GMBParams（参数） + SerialSession（libserialport 同步阻塞会话）
 //     → SerialHandle（HandleBase<SerialSession> 薄句柄）
-//       → SerialDevice（Device<SerialHandle, GMBTask> 锁骨架 + 状态机）
+//       → SerialDevice（Device<SerialHandle, SerialTask> 锁骨架 + 状态机）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -48,13 +48,13 @@ struct GMBParams
 };
 
 // ============================================================
-// SerialSession — 串口会话（Session<自身, GMBParams, PelcoD, SerialPortInfo>；RAII：create 即开，析构即关）
+// SerialSession — 串口会话（Session<自身, GMBParams, SerialProtocol, SerialPortInfo>；RAII：create 即开，析构即关）
 //
 // 持 sp_port*；处理器 / ParamType / create 工厂 / 裁决分派全由 Session 模板层携带。本类只供四原语：
 // open（真连接）/ doLoop(sink)（阻塞收循环，收到字节交给 sink）/ doBreakLoop / doSend。
 // Pelco-D 只产生 Accept / Drop（无回送）。
 // ============================================================
-class SerialSession final : public Session<SerialSession, GMBParams, PelcoD, SerialPortInfo>
+class SerialSession final : public Session<SerialSession, GMBParams, SerialProtocol, SerialPortInfo>
 {
 public:
     // 轻构造（不碰硬件）：真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，
@@ -92,7 +92,7 @@ private:
     }
 
     // [worker] 阻塞收循环：read_next 一有数据就经 sink 递交（fromRawData 零拷贝视图，
-    //   PelcoD::feed 内部 append 深拷贝续帧）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
+    //   SerialProtocol::feed 内部 append 深拷贝续帧）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
     [[nodiscard]] bool doLoop(const DataCallback &sink) override
     {
         QByteArray buf(kChunkBytes, Qt::Uninitialized);
@@ -107,7 +107,7 @@ private:
         return true;
     }
 
-    // [任意线程] 原始发送原语：已封好的完整帧原样上线（命令 payload 经 pacSend→PelcoD::wrap 封成
+    // [任意线程] 原始发送原语：已封好的完整帧原样上线（命令 payload 经 pacSend→SerialProtocol::wrap 封成
     //   7B 帧后落到这里；Pelco-D 无 Reject，不会有应答帧从分派回送进来）。
     //   与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
     bool doSend(const QByteArray &data) const override
@@ -156,24 +156,24 @@ private:
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
-class SerialDevice : public Device<SerialHandle, GMBTask>
+class SerialDevice : public Device<SerialHandle, SerialTask>
 {
     Q_OBJECT
 
 public:
     using Device::Device;
 
-    // 云台装配模型 kModel 已随"高层协议归 Task 层"迁至 GMBTask::kModel（作动范围取 PelcoD 词典常量）。
+    // 云台装配模型 kModel 已随"高层协议归 Task 层"迁至 SerialTask::kModel（作动范围取 SerialProtocol 词典常量）。
 
 private:
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
-    //   词（4B payload）取自 PelcoD 词典，信封由会话的 PelcoD::wrap 在 pacSend 时上；
-    //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 PelcoD::buildPresetting / buildQuery*。
-    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {PelcoD::buildStop()}; }
+    //   词（4B payload）取自 SerialProtocol 词典，信封由会话的 SerialProtocol::wrap 在 pacSend 时上；
+    //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 SerialProtocol::buildPresetting / buildQuery*。
+    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {SerialProtocol::buildStop()}; }
 
     // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
     // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全。
-    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession 的 PelcoD 处理器
+    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession 的 SerialProtocol 处理器
     // 填），实时显示只取 cur 两轴。谁用谁解析——放在消费方（本 Device），不外摊给会话 / 结果类。
     void onDataReceived(const QByteArray &raw) override
     {

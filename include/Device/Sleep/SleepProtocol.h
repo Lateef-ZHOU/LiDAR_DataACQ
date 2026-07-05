@@ -2,12 +2,12 @@
 #include <cstring>
 #include <QByteArray>
 #include <QtGlobal>
-#include "Device/ProtocolProcessor.h"
+#include "Device/Protocol.h"
 
 // ============================================================
-// SleepWire — 伪设备"睡眠"的协议全典（identity 处理器 + 词典，一体）
+// SleepProtocol — 伪设备"睡眠"的协议全典（identity 处理器 + 词典，一体）
 //
-// 对表真实设备：等价 PelcoD 之于 GMB——协议词典骑在协议处理器上，随设备族住 Device/Sleep/。
+// 对表真实设备：等价 SerialProtocol 之于 GMB——协议词典骑在协议处理器上，随设备族住 Device/Sleep/。
 // 伪设备没有传输层、没有成帧没有校验，词典（毫秒数 ↔ 字节）即整个协议栈，故处理器两向皆 identity：
 //   · feed：到点回传的时长字节原样 Accept 上抛（SleepResult 解码物尽其用）；
 //   · wrap：命令 payload 无信封可上，原样落 doSend（会话解码起表——会话即"硬件"）。
@@ -15,7 +15,7 @@
 // 将来若出现第二个无线协议会话，再把 identity 半边拆回通用 Transparent）。
 // 词汇：qint32 毫秒数原样四字节；负数 = 撤表（kDisarm）。
 // ============================================================
-class SleepWire final : public ProtocolProcessor
+class SleepProtocol final : public Protocol
 {
 public:
     // ── identity 处理器半边（无成帧无信封）──

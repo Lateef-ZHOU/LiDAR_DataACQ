@@ -6,26 +6,26 @@
 #include <QMetaType>
 #include <QtGlobal>
 #include "Device/TaskBase.h"
-#include "Device/Serial/PelcoD.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
+#include "Device/Serial/SerialProtocol.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
-// 「装配约定」（GimbalModel 轴矩阵）由本 Task 层持有（GMBTask::kModel，作动范围取 PelcoD 词典常量）——
+// 「装配约定」（GimbalModel 轴矩阵）由本 Task 层持有（SerialTask::kModel，作动范围取 SerialProtocol 词典常量）——
 // 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经 kModel 完成。
 
 // ============================================================
-// GMBResult 家族 — 云台到位结果（worker 填、主线程接管）
+// SerialResult 家族 — 云台到位结果（worker 填、主线程接管）
 //
-// 与 GMBTask 家族对称，按完成判据拆两个子类（取代原 Mode 枚举）：
-//   · GMBDirecResult：速度归零（cur ≈ prev）即到位。
-//   · GMBAngleResult：速度归零 且 cur ≈ target。
-// 公共的字节解析 / 速度归零判据在基类 GMBResult；子类只补各自 checkComplete。
+// 与 SerialTask 家族对称，按完成判据拆两个子类（取代原 Mode 枚举）：
+//   · SerialDirecResult：速度归零（cur ≈ prev）即到位。
+//   · SerialAngleResult：速度归零 且 cur ≈ target。
+// 公共的字节解析 / 速度归零判据在基类 SerialResult；子类只补各自 checkComplete。
 // 角度统一用 Actuation（[0]=水平角 / [1]=俯仰角，按云台轴对位）。
 // worker 仅调 feed/isComplete，不再访问 Task。
 // ============================================================
-class GMBResult : public ResultBase
+class SerialResult : public ResultBase
 {
 protected:
-    GMBResult() { reserve(kSampleBytes); }
+    SerialResult() { reserve(kSampleBytes); }
 
     void doFeed(const QByteArray &data) override
     {
@@ -48,23 +48,23 @@ protected:
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
-    // 由 SerialSession 的 PelcoD 处理器写入（见其 feed）。本类只读自己的样本，不对外解析任意字节。
+    // 由 SerialSession 的 SerialProtocol 处理器写入（见其 feed）。本类只读自己的样本，不对外解析任意字节。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
     [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
 };
 
 // 方向模式：速度归零即到位。
-class GMBDirecResult final : public GMBResult
+class SerialDirecResult final : public SerialResult
 {
     [[nodiscard]] bool checkComplete() const override { return velocityZero(); }
 };
 
 // 角度模式：速度归零 且 cur 贴近目标姿态。
-class GMBAngleResult final : public GMBResult
+class SerialAngleResult final : public SerialResult
 {
 public:
-    explicit GMBAngleResult(Actuation target) : target_(std::move(target)) {}
+    explicit SerialAngleResult(Actuation target) : target_(std::move(target)) {}
 
 private:
     [[nodiscard]] bool checkComplete() const override
@@ -80,57 +80,57 @@ private:
     static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
 };
 
-Q_DECLARE_METATYPE(GMBResult *)
+Q_DECLARE_METATYPE(SerialResult *)
 
 // ============================================================
-// GMBTask — 云台任务族基类（抽象）
+// SerialTask — 云台任务族基类（抽象）
 //
-// 与 DAQTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
+// 与 PcapTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
 // 按方向连续运动），各自的参数集和指令字节流完全不重叠。继续做成
 // tagged union 就是 if-switch 的反复重写；拆成派生类后 DeviceBase
-// 仍按 GMBTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。
+// 仍按 SerialTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。
 //
-// 命令词典（词汇 build* + 信封 wrap + RX 解析）整本在 PelcoD——本层只持**意图**：何时说哪个词、
-// 给什么业务量（目标角 / 带符号速度）。buildCommand 从 PelcoD::build* 取 4B 命令 payload（词不是
-// 帧），经 Handle::send（pacSend）送回 PelcoD::wrap 上信封（FF/地址/校验和），全程单向下行。
+// 命令词典（词汇 build* + 信封 wrap + RX 解析）整本在 SerialProtocol——本层只持**意图**：何时说哪个词、
+// 给什么业务量（目标角 / 带符号速度）。buildCommand 从 SerialProtocol::build* 取 4B 命令 payload（词不是
+// 帧），经 Handle::send（pacSend）送回 SerialProtocol::wrap 上信封（FF/地址/校验和），全程单向下行。
 // ============================================================
-class GMBTask : public TaskBase<GMBResult>
+class SerialTask : public TaskBase<SerialResult>
 {
 public:
-    using ResultType = GMBResult;
+    using ResultType = SerialResult;
 
     // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
     // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。轴向/符号由
-    // PanTiltModel 类型固定（pan 绕 -ẑ、tilt 绕 x̂，ENU）；作动范围取 PelcoD 协议期常量——GMB 全协议
+    // PanTiltModel 类型固定（pan 绕 -ẑ、tilt 绕 x̂，ENU）；作动范围取 SerialProtocol 协议期常量——GMB 全协议
     // 视作 Pelco-D，限位即词典知识（承认略显装模作样：限位真身在电机；但单一事实源的方向正确）。
     static const PanTiltModel kModel;
 
     [[nodiscard]] int expectedDurationMs() const override { return 5000; }
 
-    // 家族内部多态：派生类返回各自语义下的 GMBResult。
-    // 返回类型固定为 unique_ptr<GMBResult>，可以做成虚函数（不像
+    // 家族内部多态：派生类返回各自语义下的 SerialResult。
+    // 返回类型固定为 unique_ptr<SerialResult>，可以做成虚函数（不像
     // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
-    [[nodiscard]] virtual std::unique_ptr<GMBResult> makeResult() const = 0;
+    [[nodiscard]] virtual std::unique_ptr<SerialResult> makeResult() const = 0;
 
-    // 中止命令（PelcoD::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——
+    // 中止命令（SerialProtocol::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——
     // Task 只管 buildCommand（运行命令），"如何停这台设备"是设备属性。
 };
 
 // ── 按角度定位 ─────────────────────────────────────────
-class GMBAngleTask : public GMBTask
+class SerialAngleTask : public SerialTask
 {
 public:
     // 目标作动量（[0]=水平角 / [1]=俯仰角；2 轴云台无第三分量）。
-    explicit GMBAngleTask(Actuation target) : target_(std::move(target)) {}
+    explicit SerialAngleTask(Actuation target) : target_(std::move(target)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        return {PelcoD::buildLongitude(target_[0]), PelcoD::buildLatitude(target_[1])};
+        return {SerialProtocol::buildLongitude(target_[0]), SerialProtocol::buildLatitude(target_[1])};
     }
 
-    [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
+    [[nodiscard]] std::unique_ptr<SerialResult> makeResult() const override
     {
-        return std::make_unique<GMBAngleResult>(target_);
+        return std::make_unique<SerialAngleResult>(target_);
     }
 
 private:
@@ -141,29 +141,29 @@ private:
 // 方向用**带符号速度向量** velocity_（Actuation 复用为速率，临时占位——作动方向另有一套理论待定）：
 // [0]=方位速度、[1]=俯仰速度，符号即作动方向、绝对值即速度大小。全零 = 停止。buildCommand 由各分量
 // 符号合成 Pelco 方向位、绝对值给速度字节。
-class GMBDirecTask : public GMBTask
+class SerialDirecTask : public SerialTask
 {
 public:
-    GMBDirecTask() = default; // 默认零速 = 停止
-    explicit GMBDirecTask(Actuation velocity) : velocity_(std::move(velocity)) {}
+    SerialDirecTask() = default; // 默认零速 = 停止
+    explicit SerialDirecTask(Actuation velocity) : velocity_(std::move(velocity)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
-        // Actuation→整数速度是本层的速率解释；方向位合成 / 停止判定在词典 PelcoD::buildMove。
+        // Actuation→整数速度是本层的速率解释；方向位合成 / 停止判定在词典 SerialProtocol::buildMove。
         const int vh = static_cast<int>(std::lround(velocity_[0]));
         const int vv = static_cast<int>(std::lround(velocity_[1]));
-        return {PelcoD::buildMove(vh, vv)};
+        return {SerialProtocol::buildMove(vh, vv)};
     }
 
-    [[nodiscard]] std::unique_ptr<GMBResult> makeResult() const override
+    [[nodiscard]] std::unique_ptr<SerialResult> makeResult() const override
     {
-        return std::make_unique<GMBDirecResult>();
+        return std::make_unique<SerialDirecResult>();
     }
 
 private:
     Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号），默认零速
 };
 
-// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定），作动范围从 PelcoD 词典取——
-// 换同构云台 = 改 PelcoD 的 kPan*/kTilt* 常量，此行不动。
-inline const PanTiltModel GMBTask::kModel{PelcoD::kPanMin, PelcoD::kPanMax, PelcoD::kTiltMin, PelcoD::kTiltMax};
+// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定），作动范围从 SerialProtocol 词典取——
+// 换同构云台 = 改 SerialProtocol 的 kPan*/kTilt* 常量，此行不动。
+inline const PanTiltModel SerialTask::kModel{SerialProtocol::kPanMin, SerialProtocol::kPanMax, SerialProtocol::kTiltMin, SerialProtocol::kTiltMax};

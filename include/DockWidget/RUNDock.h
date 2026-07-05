@@ -13,7 +13,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 GMBTask::kModel / DAQTask 常量
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 SerialTask::kModel / PcapTask 常量
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -47,7 +47,7 @@ class RUNDock : public QDockWidget {
 
 public:
     // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直取 DAQTask::kDuration*——
+    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直取 PcapTask::kDuration*——
     // 均非 UI 参数，不经 AppConfig 下发。
     struct Config {
         // 站点标定零位三元组（定轴 / 四轴 / 标定输出共用默认与范围）
@@ -122,7 +122,7 @@ public:
               zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
               hAngle("方位角", c.fixedHAngle, kWorld[0].min(), kWorld[0].max(), m),
               vAngle("高度角", c.fixedVAngle, kWorld[1].min(), kWorld[1].max(), m),
-              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
+              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -146,7 +146,7 @@ public:
               h3("方位角③ （°）", c.h3, kWorld[0].min(), kWorld[0].max(), m),
               h4("方位角④ （°）", c.h4, kWorld[0].min(), kWorld[0].max(), m),
               vAngle("高度角（°）", c.fourVAngle, kWorld[1].min(), kWorld[1].max(), m),
-              duration("累积时长（s）", DAQTask::kDurationDefault, DAQTask::kDurationMin, DAQTask::kDurationMax, m) {}
+              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -248,7 +248,7 @@ private slots:
         // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
         // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
         // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
-        const PanTiltModel &M = GMBTask::kModel;
+        const PanTiltModel &M = SerialTask::kModel;
         const WorldModel W;
         const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
         const QList<SiteCalibration::Sample> samples = {
