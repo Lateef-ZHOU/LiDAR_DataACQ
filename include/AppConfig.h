@@ -1,7 +1,7 @@
 #pragma once
 #include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
 #include <QtGlobal>
-#include "Task/DAQTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 DAQTask 类内；绘图特例待后续）
+#include "Device/Pcap/DAQTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 DAQTask 类内；绘图特例待后续）
 
 // ============================================================
 // AppConfig — 全局参数默认值（编译期常量）

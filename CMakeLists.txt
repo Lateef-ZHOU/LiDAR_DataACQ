@@ -87,27 +87,25 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Task 层（TaskBase 契约 + 各 Task 子类，各含自己的 Result；命令载荷格式随 Task）
-        ${CMAKE_SOURCE_DIR}/include/Task/TaskBase.h
-        ${CMAKE_SOURCE_DIR}/include/Task/GMBTask.h
-        ${CMAKE_SOURCE_DIR}/include/Task/DAQTask.h     # 数采任务 + 帧数据常量（谱格式 + 包字节，随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Task/SleepTask.h
-
-        # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
+        # Device 栈：基类四部曲（Task 契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
         ${CMAKE_SOURCE_DIR}/include/Device/ProtocolProcessor.h # 基类 + 裁决类型 Verdict/Processed
+        ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h           # TaskBase / ResultBase 契约（per-run 意图载体）
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
-        # 协议处理器（PelcoD/DAQNet）随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量
-        # 文件，不随主文件拖进 Task/Device 依赖。
+        # 协议处理器（PelcoD/DAQNet）与 Task 子类随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
+        # 函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/PelcoD.h       # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/GMBTask.h      # 云台任务 + kModel（关节作动范围装配落点）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # GMBParams + SerialSession + SerialHandle + SerialDevice
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/DAQNet.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/DAQTask.h        # 数采任务 + 帧数据常量（谱格式 + 包字节，随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # DAQParams + PcapSession + PcapHandle + PcapDevice
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepWire.h     # 睡眠协议全典（identity 处理器 + 毫秒数词典）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepTask.h     # 睡眠任务 + SleepResult
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
 
         # 全局配置
@@ -210,9 +208,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Widgets
         ${CMAKE_SOURCE_DIR}/include/DockWidget
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
-        ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Device
-        ${CMAKE_SOURCE_DIR}/include/GMB
         ${CMAKE_SOURCE_DIR}/include/RUNManager
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor
 )

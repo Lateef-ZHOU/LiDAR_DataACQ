@@ -8,7 +8,7 @@
 #include <QList>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
-#include "Task/SleepTask.h"    // SleepTask / SleepResult
+#include "Device/Sleep/SleepTask.h" // SleepTask / SleepResult
 #include "Device/Sleep/SleepWire.h" // 睡眠协议全典（identity 处理器 + 毫秒数↔字节词典，对仗 PelcoD）
 
 // ============================================================
@@ -144,7 +144,7 @@ signals:
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
-// 任务/结果（SleepTask / SleepResult）在 Task/SleepTask.h，协议全典（identity 处理器 +
+// 任务/结果（SleepTask / SleepResult）在 Device/Sleep/SleepTask.h，协议全典（identity 处理器 +
 // 毫秒数词典）在 Device/Sleep/SleepWire.h—— 跟真实设备一样的分层（对仗 PelcoD 之于 GMB）。
 //
 // 伪设备没有 UI 连接入口，构造即自连（永远 isOpen），这样协程随时能

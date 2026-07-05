@@ -5,7 +5,7 @@
 #include <QTabWidget>
 #include <QWidget>
 #include "AppConfig.h"            // AppConfig 读取权收紧到本类：用于填各 Dock 的 Config 契约
-#include "Task/DAQTask.h"        // 2D/风羽图按谱维度定尺（DAQ 帧常量并在 DAQTask 类内；绘图特例待后续处理）
+#include "Device/Pcap/DAQTask.h" // 2D/风羽图按谱维度定尺（DAQ 帧常量并在 DAQTask 类内；绘图特例待后续处理）
 #include "DAQDock.h"
 #include "GMBDock.h"
 #include "QCP2DBase.h"

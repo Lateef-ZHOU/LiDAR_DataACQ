@@ -11,8 +11,8 @@
 // 实际语义是"给单台设备的一次 I/O 任务"，不是多步运行计划，
 // 故改名 Task。多步编排在 RUNManager。
 //
-// 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件：
-//   Task/GMBTask.h · Task/DAQTask.h · Task/SleepTask.h
+// 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件，随设备族收子夹：
+//   Device/Serial/GMBTask.h · Device/Pcap/DAQTask.h · Device/Sleep/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）

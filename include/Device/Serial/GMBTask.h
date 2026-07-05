@@ -5,7 +5,7 @@
 #include <QList>
 #include <QMetaType>
 #include <QtGlobal>
-#include "Task/TaskBase.h"
+#include "Device/TaskBase.h"
 #include "Device/Serial/PelcoD.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 

@@ -6,7 +6,7 @@
 #include <QObject>
 #include <QTimer>
 #include "Device/HandleBase.h"
-#include "Task/TaskBase.h"
+#include "Device/TaskBase.h"
 
 // ============================================================
 // DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联取消汇合点

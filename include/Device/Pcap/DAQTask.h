@@ -4,7 +4,7 @@
 #include <QList>
 #include <QMetaType>
 #include <QtGlobal> // quint64（ElementByte = sizeof(quint64)）
-#include "Task/TaskBase.h"
+#include "Device/TaskBase.h"
 
 // ============================================================
 // DAQTask.h — 数采任务 + 采集帧数据定义（一文件；随采集卡走的高层协议整体收在此）

@@ -8,7 +8,7 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
 #include "Device/Pcap/DAQNet.h" // DAQNet 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
-#include "Task/DAQTask.h"    // DAQTask / DAQResult
+#include "Device/Pcap/DAQTask.h" // DAQTask / DAQResult
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）

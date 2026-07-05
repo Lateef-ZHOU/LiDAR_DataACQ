@@ -2,7 +2,7 @@
 #include <memory>
 #include <QByteArray>
 #include <QList>
-#include "Task/TaskBase.h"
+#include "Device/TaskBase.h"
 #include "Device/Sleep/SleepWire.h" // 睡眠协议词典（取词下发——对仗 GMBTask 调 PelcoD::build*）
 
 // ============================================================

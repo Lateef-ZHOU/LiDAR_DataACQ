@@ -9,7 +9,7 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
 #include "Device/Serial/PelcoD.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
-#include "Task/GMBTask.h"    // GMBTask / GMBResult
+#include "Device/Serial/GMBTask.h" // GMBTask / GMBResult
 
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）

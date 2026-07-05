@@ -17,7 +17,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Task/DAQTask.h" // 谱维度 / 频率↔风速 / 门↔距离（DAQ 帧常量并在 DAQTask 类内，处理层读它）
+#include "Device/Pcap/DAQTask.h" // 谱维度 / 频率↔风速 / 门↔距离（DAQ 帧常量并在 DAQTask 类内，处理层读它）
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
