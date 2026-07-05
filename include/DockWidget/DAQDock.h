@@ -29,7 +29,7 @@ public:
     // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
     struct Config {
         // 网络。IPv4/MAC 用**原生值类型** quint32 / QByteArray（对齐 IPv4ParamForLineEdit=ParamForLineEdit<quint32>、
-        // MACParamForLineEdit=ParamForLineEdit<QByteArray>，也与 DAQParams 里的 quint32/字节一致）。可读的点分/冒号
+        // MACParamForLineEdit=ParamForLineEdit<QByteArray>，也与 PcapParams 里的 quint32/字节一致）。可读的点分/冒号
         // 书写形式留在 AppConfig，由 AppWindow 用 Param 的静态 parse 转成原生值填入（书写与类型两全）。
         quint32 hostIPv4;
         int hostPort, hostPortMin, hostPortMax;
@@ -115,7 +115,7 @@ private slots:
     // 按钮 → 设备（PMF 具名槽，receiver=this）
     void onConnect()
     {
-        runManager_.daq().handle().connectToDevice(DAQParams{
+        runManager_.daq().handle().connectToDevice(PcapParams{
             network.networkInterface.value(), network.hostIPv4.value(),
             static_cast<quint16>(network.hostPort.value()), network.deviceIPv4.value(),
             static_cast<quint16>(network.devicePort.value())});

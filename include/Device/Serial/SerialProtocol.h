@@ -7,7 +7,7 @@
 #include <QIODevice>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Device/Protocol.h"
+#include "Device/ProtocolBase.h"
 
 // ============================================================
 // SerialProtocol — Pelco-D 协议全典（TX 词汇 + 信封 + 有状态 RX 处理器，一体）
@@ -18,7 +18,7 @@
 //     {cmd1,cmd2,d1,d2}——**词不是帧**。意图方（SerialTask / SerialDevice / GMBDock）取词后经
 //     Session::pacSend 送回本类 wrap 上信封，全程单向下行，无"借底层封好再发回"的回流。
 //   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），pacSend 内落 doSend 上线。
-//   · RX（实例，常态化）：作为 Protocol，持累积缓冲 + angle_ 滑窗。SerialSession 把串口
+//   · RX（实例，常态化）：作为 ProtocolBase，持累积缓冲 + angle_ 滑窗。SerialSession 把串口
 //     字节**原样** feed 进来 → 成帧 → 折进滑窗 → 返回裁决。设备说什么是数据流固有语法（0x59/0x5b
 //     应答帧 + 码→角），不由 Task 决定——实时角度显示因此与任务存活无关。
 //     Pelco-D 纯上报，只产生 accept / drop，无 reject。
@@ -26,7 +26,7 @@
 // 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。7 字节成帧 / 校验 /
 // 帧类型 / 角↔码这些内核细节一律 private，外部只碰 feed / wrap / build*，杜绝绕过去拼字节。
 // ============================================================
-class SerialProtocol : public Protocol
+class SerialProtocol : public ProtocolBase
 {
 public:
     // ── RX：作为协议处理器（有状态）───────────────────────

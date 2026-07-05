@@ -13,7 +13,7 @@
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
-//   DAQParams（参数） + PcapSession（pcap_t* 同步阻塞会话）
+//   PcapParams（参数） + PcapSession（pcap_t* 同步阻塞会话）
 //     → PcapHandle（HandleBase<PcapSession> 薄句柄）
 //       → PcapDevice（Device<PcapHandle, PcapTask> 锁骨架 + 状态机）
 //
@@ -25,9 +25,9 @@
 // ============================================================
 
 // ============================================================
-// DAQParams — 数采参数
+// PcapParams — 数采参数
 // ============================================================
-struct DAQParams
+struct PcapParams
 {
     NetworkInterfaceInfo ifaceInfo;
     quint32 hostIPv4 = 0;
@@ -35,28 +35,28 @@ struct DAQParams
     quint32 deviceIPv4 = 0;
     quint16 devicePort = 0;
 
-    bool operator==(const DAQParams &o) const
+    bool operator==(const PcapParams &o) const
     {
         return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
     }
-    bool operator!=(const DAQParams &o) const { return !operator==(o); }
+    bool operator!=(const PcapParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
-// PcapSession — 数采会话（Session<自身, DAQParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
+// PcapSession — 数采会话（Session<自身, PcapParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。处理器 / ParamType / create 工厂 /
 // 裁决分派全由 Session 模板层携带（PcapProtocol 造 ARP 应答需本机 MAC/IP——ctor 变参转发注入）。
 // 本类只供四原语：open / doLoop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ doBreakLoop /
 // doSend。帧的裁决（IPv4→Accept、ARP→Reject 回送、其余→Drop）全在基类分派。
 // ============================================================
-class PcapSession final : public Session<PcapSession, DAQParams, PcapProtocol, NetworkInterfaceInfo>
+class PcapSession final : public Session<PcapSession, PcapParams, PcapProtocol, NetworkInterfaceInfo>
 {
 public:
     // 轻构造（不碰硬件）：变参尾巴把本机 MAC/IP/端口 + 设备 IP/端口转发给 PcapProtocol 处理器
     // （ARP 应答 + wrap 封 UDP 信封用；对端 MAC 处理器自己从 RX 学）；真连接在
     // open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
-    PcapSession(const DAQParams &params, DataCallback onData)
+    PcapSession(const PcapParams &params, DataCallback onData)
         : Session(std::move(onData), params.ifaceInfo.macAddress, params.hostIPv4, params.hostPort,
                   params.deviceIPv4, params.devicePort) {}
 
@@ -75,7 +75,7 @@ public:
 
 private:
     // 真连接：开 pcap 句柄 + 编译 BPF 过滤器。实现见类外。
-    [[nodiscard]] bool open(const DAQParams &params) override;
+    [[nodiscard]] bool open(const PcapParams &params) override;
 
     // [worker] 阻塞收循环。pcap_breakloop 打断 → 返 -2（PCAP_ERROR_BREAK）= clean；其余负值 = I/O 错 → 重连。
     //   pcap 的 user 指针直接装 sink 地址（sink 是本函数栈上实参，pcap_loop 全程同步阻塞在本函数
@@ -113,7 +113,7 @@ private:
 // PcapSession — inline 实现
 // ============================================================
 
-inline bool PcapSession::open(const DAQParams &params)
+inline bool PcapSession::open(const PcapParams &params)
 {
     char errbuf[PCAP_ERRBUF_SIZE];
     handle_ = pcap_open_live(params.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
@@ -164,7 +164,7 @@ signals:
 
 private:
     // 装饰钩子（覆写基类私有虚）：只做展示，数据由参数传入——不碰基类状态。
-    void onSessionUp(const DAQParams &params) override
+    void onSessionUp(const PcapParams &params) override
     {
         statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, PcapProtocol::formatIPv4(params.hostIPv4),
                                        QString::number(params.hostPort), PcapProtocol::formatIPv4(params.deviceIPv4),

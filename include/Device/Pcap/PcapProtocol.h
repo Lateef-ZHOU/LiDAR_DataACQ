@@ -6,7 +6,7 @@
 #include <QString>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Device/Protocol.h"
+#include "Device/ProtocolBase.h"
 
 // ============================================================
 // PcapProtocol — IP/UDP/ARP 传输层协议（framing 内核 + 有状态 RX 处理器，一体）
@@ -14,7 +14,7 @@
 // 本类曾名 DAQNet（namespace 升级成 class 并与处理器彻底合并）：所有网络传输知识收在此（对称 SerialProtocol）。
 //   · framing（静态）：readEtherType / extractARPSender / extractUDPPayload / IP·UDP 校验和 /
 //                      buildUDPPacket / buildARPPacket——全部 private，外部只碰 feed / wrap / formatIPv4。
-//   · RX（实例）：作为 Protocol。pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 →
+//   · RX（实例）：作为 ProtocolBase。pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 →
 //                 IPv4：剥头 accept(payload)；ARP：造应答 reject(arp 包，裁决分派经 doSend 直发回送)；其余 drop。
 //                 造 ARP 应答需本机 MAC/IP，故实例持之（ctor 从会话参数注入）。
 //   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧。信封六元组里唯一天生不知道的是**对端 MAC**
@@ -22,9 +22,9 @@
 //                 返空（pacSend 失败）：设备还没开口，本来就没资格朝它单播。
 //
 // 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容（gain/duration
-// 等设备参数）属"设备指令层"，由 PcapDevice / 调用方持有。
+// 等设备参数）是随卡走的型号词汇，归 PcapTask（buildParams* / p0/p1）。
 // ============================================================
-class PcapProtocol : public Protocol
+class PcapProtocol : public ProtocolBase
 {
 public:
     PcapProtocol(QByteArray hostMAC, const quint32 hostIPv4, const quint16 hostPort,

@@ -14,7 +14,7 @@
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
-//   GMBParams（参数） + SerialSession（libserialport 同步阻塞会话）
+//   SerialParams（参数） + SerialSession（libserialport 同步阻塞会话）
 //     → SerialHandle（HandleBase<SerialSession> 薄句柄）
 //       → SerialDevice（Device<SerialHandle, SerialTask> 锁骨架 + 状态机）
 //
@@ -25,12 +25,12 @@
 // ============================================================
 
 // ============================================================
-// GMBParams — 云台串口参数（libserialport 词汇：裸 int + sp_parity）
+// SerialParams — 云台串口参数（libserialport 词汇：裸 int + sp_parity）
 //
-// 持整个 SerialPortInfo（对仗 DAQParams 持 NetworkInterfaceInfo）：枚举给出的设备信息
+// 持整个 SerialPortInfo（对仗 PcapParams 持 NetworkInterfaceInfo）：枚举给出的设备信息
 // 原样入参，身份比较由 info 自己定义（按 portName）。
 // ============================================================
-struct GMBParams
+struct SerialParams
 {
     SerialPortInfo portInfo;
     int baudRate = 9600;
@@ -38,28 +38,28 @@ struct GMBParams
     int stopBits = 1; // libserialport 只收 1/2（无 1.5）
     sp_parity parity = SP_PARITY_NONE;
 
-    bool operator==(const GMBParams &o) const
+    bool operator==(const SerialParams &o) const
     {
         return portInfo == o.portInfo && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
                parity == o.parity;
     }
 
-    bool operator!=(const GMBParams &o) const { return !operator==(o); }
+    bool operator!=(const SerialParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
-// SerialSession — 串口会话（Session<自身, GMBParams, SerialProtocol, SerialPortInfo>；RAII：create 即开，析构即关）
+// SerialSession — 串口会话（Session<自身, SerialParams, SerialProtocol, SerialPortInfo>；RAII：create 即开，析构即关）
 //
 // 持 sp_port*；处理器 / ParamType / create 工厂 / 裁决分派全由 Session 模板层携带。本类只供四原语：
 // open（真连接）/ doLoop(sink)（阻塞收循环，收到字节交给 sink）/ doBreakLoop / doSend。
 // Pelco-D 只产生 Accept / Drop（无回送）。
 // ============================================================
-class SerialSession final : public Session<SerialSession, GMBParams, SerialProtocol, SerialPortInfo>
+class SerialSession final : public Session<SerialSession, SerialParams, SerialProtocol, SerialPortInfo>
 {
 public:
     // 轻构造（不碰硬件）：真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，
     // 工厂纪律兜底；无需 friend 授权。
-    SerialSession(const GMBParams &, DataCallback onData) : Session(std::move(onData)) {}
+    SerialSession(const SerialParams &, DataCallback onData) : Session(std::move(onData)) {}
 
     // 析构 = 唯一清理点（open 半途失败也归这里：close 对未 open 的端口是无害 no-op → free）。
     ~SerialSession() override
@@ -80,7 +80,7 @@ public:
 
 private:
     // 真连接：找端口 → 开 → 配参。失败路径不就地清理——半成品统一由析构收口。
-    [[nodiscard]] bool open(const GMBParams &p) override
+    [[nodiscard]] bool open(const SerialParams &p) override
     {
         if (sp_get_port_by_name(p.portInfo.portName.toLocal8Bit().constData(), &port_) != SP_OK)
             return false;
@@ -146,7 +146,7 @@ signals:
 
 private:
     // 装饰钩子（覆写基类私有虚）：只做展示，数据由参数传入——不碰基类状态。
-    void onSessionUp(const GMBParams &params) override { statusBar_.setGMBSerialStatus(params.portInfo.portName); }
+    void onSessionUp(const SerialParams &params) override { statusBar_.setGMBSerialStatus(params.portInfo.portName); }
     void onSessionDown() override { statusBar_.resetGMBSerialStatus(); }
 };
 

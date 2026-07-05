@@ -2,7 +2,7 @@
 #include <cstring>
 #include <QByteArray>
 #include <QtGlobal>
-#include "Device/Protocol.h"
+#include "Device/ProtocolBase.h"
 
 // ============================================================
 // SleepProtocol — 伪设备"睡眠"的协议全典（identity 处理器 + 词典，一体）
@@ -15,7 +15,7 @@
 // 将来若出现第二个无线协议会话，再把 identity 半边拆回通用 Transparent）。
 // 词汇：qint32 毫秒数原样四字节；负数 = 撤表（kDisarm）。
 // ============================================================
-class SleepProtocol final : public Protocol
+class SleepProtocol final : public ProtocolBase
 {
 public:
     // ── identity 处理器半边（无成帧无信封）──

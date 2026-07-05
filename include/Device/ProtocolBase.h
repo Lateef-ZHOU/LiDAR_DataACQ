@@ -4,7 +4,7 @@
 #include <QtGlobal>
 
 // ============================================================
-// Protocol — 面向「信息流」的常态化协议处理器（基类 + 裁决类型）
+// ProtocolBase — 面向「信息流」的常态化协议处理器（基类 + 裁决类型）
 //
 // 动机：PcapProtocol / Pelco-D 这类协议，过去逼着 Session 在 onFrame 里自己 switch（EtherType /
 //   FrameType）、维护状态（angle_ 滑窗）、自决回送（ARP 应答）——「拿收到的数据做什么」散落
@@ -37,10 +37,10 @@ struct Processed
     QByteArray data;
 };
 
-class Protocol
+class ProtocolBase
 {
 public:
-    virtual ~Protocol() = default;
+    virtual ~ProtocolBase() = default;
 
     // RX：吃原始字节流，吐一个裁决。派生类按各自协议实现（成帧 / 分派 / 状态维护全在这里面）。
     [[nodiscard]] virtual Processed feed(const QByteArray &raw) = 0;

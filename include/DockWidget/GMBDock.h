@@ -171,7 +171,7 @@ private slots:
     // 串口连/断 + 电机指令（PMF 具名槽，receiver=this）
     void onSerialConnect()
     {
-        runManager_.ptz().handle().connectToDevice(GMBParams{
+        runManager_.ptz().handle().connectToDevice(SerialParams{
             serial.serialPort.value(), serial.baudRate.value(), serial.dataBits.value(),
             serial.stopBits.value(), serial.parity.value()});
     }

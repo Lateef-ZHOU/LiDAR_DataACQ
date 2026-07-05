@@ -88,7 +88,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
         # Device 栈：基类四部曲（Task 契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
-        ${CMAKE_SOURCE_DIR}/include/Device/Protocol.h # 基类 + 裁决类型 Verdict/Processed
+        ${CMAKE_SOURCE_DIR}/include/Device/ProtocolBase.h # 基类 + 裁决类型 Verdict/Processed
         ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h           # TaskBase / ResultBase 契约（per-run 意图载体）
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
@@ -99,11 +99,11 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h       # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialTask.h      # 云台任务 + kModel（关节作动范围装配落点）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # GMBParams + SerialSession + SerialHandle + SerialDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h        # 数采任务 + 帧数据常量（谱格式 + 包字节，随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # DAQParams + PcapSession + PcapHandle + PcapDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepProtocol.h     # 睡眠协议全典（identity 处理器 + 毫秒数词典）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepTask.h     # 睡眠任务 + SleepResult
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice

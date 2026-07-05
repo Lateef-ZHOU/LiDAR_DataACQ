@@ -4,7 +4,7 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include "Device/Protocol.h" // Protocol / Verdict / Processed（Session::onFrame 裁决分派用）
+#include "Device/ProtocolBase.h" // ProtocolBase / Verdict / Processed（Session::onFrame 裁决分派用）
 
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
