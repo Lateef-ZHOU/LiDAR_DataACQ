@@ -2,12 +2,12 @@
 #include "Device/DeviceCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
-#include "Device/Serial/SerialDevice.h" // SerialDevice（同文件含 SerialSession / SerialHandle）
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡设备子类（本层是装配根：实例化具体型号，驱动只经族基 PcapDevice&）
-#include "Device/Sleep/SleepDevice.h"   // SleepDevice（可取消的定时等待；同文件含 SleepSession / SleepHandle）
-#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // 帧处理器类型（随卡走；实例由型号模块拥有，此处只观测）
-// 本层（采集编排）对 UI 零认知：不 include 任何 Dock/模块。
-// statusBar 作为"消息口"由上层注入；帧处理器由型号模块（HfnlDAQ）连接后 installProcessor 装入。
+#include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号，驱动只经族基 SerialDevice&；族根栈随其 include 而来）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
+#include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
+#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // FrameProcessor + ProcessTask（采集协程把帧直投官邸值持有的处理器）
+// 本层（采集编排）对 UI 零认知：不 include 任何 Dock。
+// statusBar 作为"消息口"由上层注入；帧处理器随官邸 HfnlDevice 与设备同生，协程直投无观测口。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -18,7 +18,7 @@
 // 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
-// GMB + DAQ + sleep 三台。设备自测试协程已迁各型号模块（HfnlDAQ 采集测试 / SqafGMB 云台
+// GMB + DAQ + sleep 三台。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
 // 测试），标定指向在 RUNDock：各持有者自持 DeviceCoro 槽 + Locker 拿锁（DeviceCoro 已出栈
 // 为设备栈调用面），跨持有者互斥由设备锁天然保证（占用即对方 start 失败弹消息），隔离仍是
 // 编译期事实（协程槽物理分居各持有者）。设备实体归本层拥有，经非 const ptz()/daq() 出借引用。
@@ -50,8 +50,8 @@ class RUNManager : public QObject
 {
     Q_OBJECT
 public:
-    // 帧处理器 / 图表不再由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），随型号模块
-    // （Device/Pcap/hfnlDAQ/HfnlDAQ.h）在设备连接后诞生，经 installProcessor 装入本层观测口。
+    // 帧处理器 / 图表不由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），由型号官邸
+    // （HfnlDevice）值持有、与设备同生——协程投帧直打 daq_.processor()，无观测口无判空。
     explicit RUNManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
@@ -70,18 +70,19 @@ public:
     // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
     // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / submitTask
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
-    // DAQ 出借的是**族基** PcapDevice&：调用方经虚工厂 makeAcqTask 拿任务，型号无涉
-    // （本层是装配根：成员实例化具体型号 HfnlDevice，加国耀 = 平行加一台 LidarQDevice 成员 + 出借口）。
+    // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&）：调用方经族根虚工厂
+    // make*Task 拿任务，型号无涉（本层是装配根：成员实例化具体型号 SqafDevice/HfnlDevice，
+    // 加国耀 = 平行加一台 LidarQDevice 成员 + 出借口）。
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     [[nodiscard]] SerialDevice &ptz() { return ptz_; }
     [[nodiscard]] PcapDevice &daq() { return daq_; }
 
-    // ── 帧处理器安装口 ────────────────────────────────────────
-    // [主] 型号模块（HfnlDAQ）连接后装入、析构时置空卸下（模块声明晚于本层 → 先亡，卸载
-    // 必然先于观测口悬空）。协程投帧前判空：无处理器 = 帧无处可去，静默丢弃（正常时序下
-    // 不会发生——协程能启动的前提是 DAQ 已连接，连接即意味着模块已装好）。
-    void installProcessor(FrameProcessor *processor) { processor_ = processor; }
+    // ── 具体型号出借口（装配根特权）──────────────────────────
+    // 国实卡官邸：处理器是型号类型（FrameProcessor），族基 PcapDevice& 给不了——AppWindow 挂
+    // 六图、DAQDock 测试协程投帧都经此到达 processor()。设备操作（锁/任务/发送）仍走族基
+    // daq()。加国耀 = 平行加一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
+    [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
     // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：借标定对象把 1 或 4 个世界目标换算成
@@ -101,7 +102,7 @@ public:
             appStatus_.showMessage("采集正在进行中");
             return false;
         }
-        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SerialTask::kModel); // 云台模型由 SerialTask（高层协议层）持有
+        RunPlan plan(zeroPose, worldAzimuths, worldElevation, SqafDevice::kModel); // 云台装配模型由型号官邸持有（「用哪个约定」归设备）
         if (!plan.valid())
         {
             appStatus_.showMessage("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
@@ -121,7 +122,7 @@ public:
         appStatus_.showMessage("采集已停止");
     }
 
-    // （设备自测试模块已迁出：DAQ 测试归 HfnlDAQ、云台测试归 SqafGMB、标定指向归 RUNDock——
+    // （设备自测试模块已迁出：DAQ 测试归 DAQDock、云台测试归 GMBDock、标定指向归 RUNDock——
     //   各自持 DeviceCoro 槽经非 const 设备引用驱动，本层只留采集编排。）
 
 private:
@@ -157,7 +158,7 @@ private:
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await TaskAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), std::make_shared<SerialAngleTask>(g));
+                    ptz_, locker.lock(), ptz_.makeAngleTask(g));
                 if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务失败 / 采集取消");
@@ -169,7 +170,7 @@ private:
                 {
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
                     auto gapResult = co_await TaskAwaiter<SleepDevice>(
-                        sleep_, locker.lock(), std::make_shared<SleepTask>(gapSec * 1000));
+                        sleep_, locker.lock(), sleep_.makeSleepTask(gapSec * 1000));
                     if (!gapResult)
                     {
                         appStatus_.showMessage("沉降等待 任务失败 / 采集取消");
@@ -188,12 +189,11 @@ private:
                     co_return false;
                 }
 
-                // ④ 投帧（同 sessionTime 分组）——beam.world 即真实世界朝向（plan 预算好），直接填
-                //    ProcessTask；beam.phase 已定好本束在风廓线波束组里的位置（None / 首 / 中 / 末）。
-                if (processor_)
-                    processor_->submit(std::make_shared<ProcessTask>(
-                        ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
-                        QDateTime::currentDateTime(), beam.world, beam.phase));
+                // ④ 投帧（同 sessionTime 分组）——直投官邸值持有的处理器（与设备同寿命，无判空）。
+                //    beam.world 即真实世界朝向（plan 预算好），beam.phase 定好风廓线相位。
+                daq_.processor().submit(std::make_shared<ProcessTask>(
+                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
+                    QDateTime::currentDateTime(), beam.world, beam.phase));
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }
@@ -204,12 +204,10 @@ private:
     // sleep_ 只需一个：当前占用模式下只有单轴/多轴扫描用得到它，而它们同一
     // 时刻最多跑一种（DAQ/GMB 测试可与扫描并发，但都不碰 sleep_）。日后若要
     // 多扫描并发各自等待，再多申请几个 SleepDevice 即可——彼此完全独立。
-    SerialDevice ptz_;
-    HfnlDevice daq_;     // 国实卡（成员类型 = 具体型号：本层即装配根；对外出借族基引用）
-    SleepDevice sleep_;  // 伪设备：单轴里"云台沉降"的可取消等待（统一 statusBar 构造）
+    SqafDevice ptz_;       // sqaf 云台（成员类型 = 具体型号：本层即装配根；对外出借族基引用）
+    HfnlDevice daq_;       // 国实卡（同上）
+    StdSleepDevice sleep_; // 伪设备：单轴里"云台沉降"的可取消等待（统一 statusBar 构造；唯一造点在本层，工厂非虚直接点名）
 
-    // [主] 帧处理器观测口（型号模块拥有实例；installProcessor 装/卸）。协程主线程读，判空丢帧。
-    FrameProcessor *processor_ = nullptr;
     const AppStatusBar &appStatus_;
 
     // ── 协程槽 ─────────────────────────────────────────────

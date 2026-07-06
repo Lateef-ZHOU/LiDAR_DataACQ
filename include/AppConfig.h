@@ -19,8 +19,8 @@
 //   AppConfig::SiteCalib            RUN 站点标定
 //
 // 本文件**不再为设备型号内的参数负责**：数据处理/包协议常量、采集参数范围、绘图显示范围
-// （原 PLT3D*/PLT2D*，由谱维度/门距推导）全部随卡住 HfnlTask 类内静态常量（型号夹最底层
-// 文件），FrameProcessor 构图时装配注入 ChartWidget 基类——本文件对型号零依赖。
+// （原 PLT3D*/PLT2D*，由谱维度/门距推导）全部随卡住常量店 HfnlConfig（立于子夹官邸
+// HfnlDevice 前，同款官邸模式），由 HfnlDevice 填形参结构体分发——本文件对型号零依赖。
 // 只留 UI 参数默认值/范围（机制层连接配置 + RUN 编排默认），读者收紧到 AppWindow 一处。
 // ============================================================
 
@@ -40,9 +40,9 @@ namespace AppConfig {
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
     } // namespace DAQNetwork
 
-    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 HfnlTask::kGain*/kMaxValue*/kDuration*。
-    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——协议期常量随词典走，并入 SerialProtocol::k*；
-    // 云台轴作动范围的唯一事实源是 SerialProtocol::kPan*/kTilt*（SerialTask::kModel 构造亦取此）。
+    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入常量店 HfnlConfig（gain*/maxValue*/duration*）。
+    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——先并词典、后随官邸模式归常量店 SqafConfig；
+    // 云台轴作动范围的唯一事实源是 SqafConfig::pan*/tilt*（SqafDevice::kModel 构造亦取此）。
 
     // ── GMB 串口（libserialport 词汇：裸 int + sp_parity）─────────
     namespace GMBSerial {
@@ -57,7 +57,7 @@ namespace AppConfig {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -68,7 +68,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
@@ -102,7 +102,7 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // 绘图显示范围（原 PLT3D*/PLT2D* + plt3d 装配函数）已随卡迁 HfnlTask::kPlt*——
+    // 绘图显示范围（原 PLT3D*/PLT2D* + plt3d 装配函数）已随卡迁常量店 HfnlConfig（plt3d*/plt2d*）——
     // 谱维度/门距是型号事实，推导出的显示范围自然也随型号走；VTK3DConfig 结构随消费方向
     // 迁 VTK3DController.h（图表基类自己的词汇），Chart3D 枚举随 plt3d 一并消亡。
 } // namespace AppConfig

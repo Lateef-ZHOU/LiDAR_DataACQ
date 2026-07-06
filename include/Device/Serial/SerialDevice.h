@@ -151,9 +151,9 @@ private:
 };
 
 // ============================================================
-// SerialDevice — 串口 / 云台（锁骨架 + 状态机）
+// SerialDevice — 串口 / 云台 族根（锁骨架 + 状态机 + 虚工厂契约，抽象）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice
+//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice ← SqafDevice（型号官邸）
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 class SerialDevice : public Device<SerialHandle, SerialTask>
@@ -163,7 +163,11 @@ class SerialDevice : public Device<SerialHandle, SerialTask>
 public:
     using Device::Device;
 
-    // 云台装配模型 kModel 已随"高层协议归 Task 层"迁至 SerialTask::kModel（作动范围取 SerialProtocol 词典常量）。
+    // 族根虚工厂（对仗 PcapDevice::makeAcqTask）：调用方（RUNManager 采集 / RUNDock 指向 /
+    // GMBDock 测试）持族基引用造任务，形参结构体（SerialTask::Config）由型号官邸 SqafDevice
+    // 从常量店 SqafConfig 填发——本层不认识数值。云台装配模型 kModel 亦住官邸。
+    [[nodiscard]] virtual std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const = 0;
+    [[nodiscard]] virtual std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const = 0;
 
 private:
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。

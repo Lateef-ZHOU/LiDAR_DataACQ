@@ -1,5 +1,9 @@
 #pragma once
+#include <array>
+#include <functional>
+#include <memory>
 #include <QByteArray>
+#include <QDateTime>
 #include <QDockWidget>
 #include <QFormLayout>
 #include <QPointer>
@@ -8,21 +12,30 @@
 #include <QTabWidget>
 #include <QtGlobal>
 #include <QWidget>
-#include <functional>
 #include "Params/ListForComboBox.h"
+#include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.daq().handle() 接线
+#include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 官邸：常量店 HfnlConfig（旋钮范围直读）；测试协程经 hfnl().processor() 投帧
+#include "Device/Pcap/hfnlDAQ/HfnlTask.h" // 0xAA 词汇 buildParams*（词在规范类，意图在 UI）
+#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // ProcessTask + submit（测试协程投帧）
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// DAQDock — 数采（DAQ）连接面板（QDockWidget 子类，纯头实现，自包含）
+// DAQDock — 数采（DAQ）面板（QDockWidget 子类，纯头实现，自包含）
 //
 // AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
 // 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。
-// 本 Dock 只剩**机制层**的网络配置页（连/断是 Pcap 链路的事，与卡型号无关）；采集参数页 /
-// 采集测试页是型号知识，随型号模块（Device/Pcap/hfnlDAQ/HfnlDAQ.h）在设备连接后经 tabs()
-// 挂入本 Dock 的页容器——连接前用户面前只有网络配置。
-// 跨层调用走 runManager_.daq().handle()——后端设备对 UI 仍零认知。
+//
+// 三页：网络配置（机制层：连/断是 Pcap 链路的事，与卡型号无关）+ 采集参数 / 采集测试
+// （型号页：原 HfnlDAQ 模块所有，随模块裁撤迁回本 Dock——旋钮范围直读常量店 HfnlConfig、
+// 词汇取 HfnlTask::buildParams*，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
+// 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
+//
+// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：设备操作走族基 daq()（锁/虚工厂
+// 任务），帧直投官邸值持有的处理器（经具体型号出借口 hfnl()——处理器是型号类型，族基给
+// 不了）；与采集 RUN 的互斥由设备锁天然保证。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -38,8 +51,8 @@ public:
         QByteArray deviceMAC;
         quint32 deviceIPv4;
         int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（gain/maxValue/duration）随型号模块走（HfnlDAQ::Params 直读 HfnlTask::k*），
-        // 不在本 Dock、也不经 AppConfig→AppWindow 下发。
+        // 采集参数（gain/maxValue/duration）在采集参数页，数值直读常量店 HfnlConfig——
+        // 型号知识不经 AppConfig→AppWindow 下发，故不在本契约里。
     };
 
 private:
@@ -53,21 +66,31 @@ public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
     explicit DAQDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
-          network(showMsg_, cfg)
+          network(showMsg_, cfg), params(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
         tabs_->setUsesScrollButtons(false);
         tabs_->setElideMode(Qt::ElideNone);
         tabs_->addTab(buildNetworkTab(), "网络配置");
+        // 型号页：构造期挂上、连接前隐藏（index 恒定；数据/输入值常驻，断线重连都在）。
+        modelIdx_ = {tabs_->addTab(buildParamsTab(), "采集参数"),
+                     tabs_->addTab(buildTestTab(), "采集测试")};
+        for (const int i : modelIdx_)
+            tabs_->setTabVisible(i, false);
         setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → 连接寿命挂在 this 上，~DAQDock 自动断连。
         connect(network.btnConnect, &QPushButton::clicked, this, &DAQDock::onConnect);
         connect(network.btnDisconnect, &QPushButton::clicked, this, &DAQDock::onDisconnect);
-    }
+        connect(params.btnSend, &QPushButton::clicked, this, &DAQDock::onSendParams);
+        connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
+        connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-    // 页容器出口：型号模块（HfnlDAQ）连接后把采集参数/测试页挂进来（挂/显隐归模块，容器归本 Dock）。
-    [[nodiscard]] QTabWidget &tabs() const { return *tabs_; }
+        // 型号页显隐自理（worker 发信号，AutoConnection 自动 queued 回主线程）；
+        // 中央六图的显隐由 AppWindow 对同一信号各自接线——各管各的 widget。
+        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
+                this, &DAQDock::onConnectionChanged);
+    }
 
     // ── 网络 ──────────────────────────────────────────────────
     struct Network {
@@ -88,6 +111,29 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
+    // ── 采集参数（默认值/范围直读常量店 HfnlConfig——面板不是 Device 创建的子类，不走结构体分发）──
+    struct Params {
+        explicit Params(const std::function<void(const QString &)> &m)
+            : gain("增益", HfnlConfig::gainDefault, HfnlConfig::gainMin, HfnlConfig::gainMax, m),
+              maxValue("最大值", HfnlConfig::maxValueDefault, HfnlConfig::maxValueMin, HfnlConfig::maxValueMax, m),
+              duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
+        IntParamForLineEdit gain;
+        IntParamForLineEdit maxValue;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnSend = new QPushButton("发送参数");
+    } params;
+
+    // ── 采集测试 ──────────────────────────────────────────────
+    struct Test {
+        explicit Test(const std::function<void(const QString &)> &m)
+            : save("保存数据", false, m),
+              duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
+        BoolForCheckBox save;
+        IntParamForLineEdit duration;
+        QPointer<QPushButton> btnStart = new QPushButton("开始采集");
+        QPointer<QPushButton> btnStop = new QPushButton("停止采集");
+    } test;
+
 private slots:
     // 按钮 → 设备（PMF 具名槽，receiver=this）
     void onConnect()
@@ -100,7 +146,75 @@ private slots:
 
     void onDisconnect() { runManager_.daq().handle().disconnectFromDevice(); }
 
+    // [主] 连接态 → 型号页显隐（宿主 Tab 不删页，index 恒定）。
+    void onConnectionChanged(const bool connected)
+    {
+        for (const int i : modelIdx_)
+            tabs_->setTabVisible(i, connected);
+    }
+
+    // 词典取词（HfnlTask::buildParams*）→ pacSend 上信封（意图在 UI，词在规范类）。
+    void onSendParams()
+    {
+        const auto &h = runManager_.daq().handle();
+        h.send(HfnlTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
+            h.send(HfnlTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
+            h.send(HfnlTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
+    }
+
+    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧直投官邸的处理器）
+    void onTestStart() { startTest(test.duration.value(), test.save.value()); }
+    void onTestStop() { stopTest(); }
+
 private:
+    // ── 自持采集测试（start/stop/协程体三件套，对仗 RUNDock 的标定指向）──
+    bool startTest(const int durationSec, const bool save)
+    {
+        if (!testCoro_.isReady())
+        {
+            showMsg_("采集卡 测试正在进行中");
+            return false;
+        }
+        testCoro_ = runTestCoro(durationSec, save);
+        return true;
+    }
+
+    void stopTest()
+    {
+        testCoro_.cancel();
+        showMsg_("采集卡 测试已停止");
+    }
+
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧直投官邸值持有的处理器。设备操作（锁/任务）
+    // 走族基 daq()；唯独 processor() 是型号类型，经具体型号出借口 hfnl() 到达。
+    DeviceCoro runTestCoro(int durationSec, bool save)
+    {
+        Locker locker(runManager_.daq());
+        if (!locker)
+        {
+            showMsg_("采集卡 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        const QDateTime sessionTime = QDateTime::currentDateTime();
+        while (true)
+        {
+            showMsg_(QString("开始采集 (%1 秒)%2...")
+                         .arg(durationSec)
+                         .arg(save ? "（落盘）" : "（不落盘）"));
+            auto daqResult = co_await TaskAwaiter<PcapDevice>(
+                runManager_.daq(), locker.lock(), runManager_.daq().makeAcqTask(durationSec));
+            if (!daqResult)
+            {
+                showMsg_("采集卡 任务失败 / 测试取消");
+                co_return false;
+            }
+            runManager_.hfnl().processor().submit(std::make_shared<ProcessTask>(
+                ResultBase::takeFrame(std::move(daqResult)), save, sessionTime,
+                QStringLiteral("DAQTest")));
+        }
+    }
+
     QWidget *buildNetworkTab()
     {
         auto *item = new QWidget;
@@ -118,5 +232,32 @@ private:
         return item;
     }
 
-    QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）；tabs() 供型号模块挂页
+    QWidget *buildParamsTab()
+    {
+        auto *item = new QWidget;
+        auto *form = new QFormLayout(item);
+        form->addRow(params.gain.label(), params.gain.edit());
+        form->addRow(params.maxValue.label(), params.maxValue.edit());
+        form->addRow(params.duration.label(), params.duration.edit());
+        form->addRow(params.btnSend);
+        return item;
+    }
+
+    QWidget *buildTestTab()
+    {
+        auto *item = new QWidget;
+        auto *form = new QFormLayout(item);
+        form->addRow(test.duration.label(), test.duration.edit());
+        form->addRow(test.save.checkBox());
+        form->addRow(test.btnStart);
+        form->addRow(test.btnStop);
+        return item;
+    }
+
+    QPointer<QTabWidget> tabs_;    // 页容器（child，setWidget 归本 Dock 拥有）
+    std::array<int, 2> modelIdx_{}; // 型号页（采集参数/测试）在容器里的 index（显隐用）
+
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
+    // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
+    DeviceCoro testCoro_;
 };

@@ -34,7 +34,14 @@ class SleepTask : public TaskBase<SleepResult>
 public:
     using ResultType = SleepResult;
 
-    explicit SleepTask(int durationMs) : durationMs_(durationMs) {}
+    // 形参结构体：本类需要的型号常量（官邸 StdSleepDevice 从常量店 StdSleepConfig 填好
+    // 经工厂 makeSleepTask 分发——本类对店零认知）。
+    struct Config
+    {
+        int resendMarginMs; // expectedDurationMs = 等待时长 + 这个余量
+    };
+
+    SleepTask(const Config &cfg, const int durationMs) : cfg_(cfg), durationMs_(durationMs) {}
 
     // 命令即"等多少毫秒"——SleepSession 据此起截止表。
     [[nodiscard]] QList<QByteArray> buildCommand() const override
@@ -45,7 +52,7 @@ public:
     // resend 超时须比实际等待长几秒：保证截止表到点（sleep 结束）先于
     // DeviceBase 的 onResendTimeout 触发，否则 resend 重发命令把表重置，
     // 永远等不完。
-    [[nodiscard]] int expectedDurationMs() const override { return durationMs_ + kResendMarginMs; }
+    [[nodiscard]] int expectedDurationMs() const override { return durationMs_ + cfg_.resendMarginMs; }
 
     [[nodiscard]] std::unique_ptr<SleepResult> makeResult() const
     {
@@ -54,6 +61,6 @@ public:
     // 中止命令（撤表）已上移到设备层 SleepDevice::buildStopCommand——Task 只管 buildCommand（运行）。
 
 private:
-    static constexpr int kResendMarginMs = 3000;  // expected = 等待时长 + 这个余量
+    const Config cfg_; // 官邸分发来的型号常量
     int durationMs_;
 };

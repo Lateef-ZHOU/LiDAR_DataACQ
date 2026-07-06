@@ -14,7 +14,7 @@
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；经此可达 SerialTask::kModel / HfnlTask 常量
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；经此可达 SqafDevice::kModel / 常量店 HfnlConfig·SqafConfig
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -48,7 +48,7 @@ class RUNDock : public QDockWidget {
 
 public:
     // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直取 HfnlTask::kDuration*——
+    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直读常量店 HfnlConfig::duration*——
     // 均非 UI 参数，不经 AppConfig 下发。
     // TODO(多卡)：采集页时长范围暂取国实卡常量；两卡同连后应随"采集用哪张卡"的选择走（选卡 UI 未建）。
     struct Config {
@@ -124,7 +124,7 @@ public:
               zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
               hAngle("方位角", c.fixedHAngle, kWorld[0].min(), kWorld[0].max(), m),
               vAngle("高度角", c.fixedVAngle, kWorld[1].min(), kWorld[1].max(), m),
-              duration("累积时长（s）", HfnlTask::kDurationDefault, HfnlTask::kDurationMin, HfnlTask::kDurationMax, m) {}
+              duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -148,7 +148,7 @@ public:
               h3("方位角③ （°）", c.h3, kWorld[0].min(), kWorld[0].max(), m),
               h4("方位角④ （°）", c.h4, kWorld[0].min(), kWorld[0].max(), m),
               vAngle("高度角（°）", c.fourVAngle, kWorld[1].min(), kWorld[1].max(), m),
-              duration("累积时长（s）", HfnlTask::kDurationDefault, HfnlTask::kDurationMin, HfnlTask::kDurationMax, m) {}
+              duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
@@ -244,7 +244,7 @@ private slots:
     void onGoto4() { gotoPose(270.0, siteCalib.tiltExcite.value()); }
 
     // 标定指向是本页工作流的意图，协程**自持**（RUNManager 只留采集编排；DeviceCoro 已出栈为
-    // 设备栈调用面）——与云台自测试（SqafGMB）/ 采集 RUN 的互斥由设备锁天然保证（占用则失败弹消息）。
+    // 设备栈调用面）——与云台自测试（GMBDock）/ 采集 RUN 的互斥由设备锁天然保证（占用则失败弹消息）。
     void gotoPose(const double pan, const double tilt)
     {
         if (!pointingCoro_.isReady())
@@ -261,7 +261,7 @@ private slots:
         // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
         // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
         // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
-        const PanTiltModel &M = SerialTask::kModel;
+        const PanTiltModel &M = SqafDevice::kModel; // 物理云台模型住型号官邸（标定本就是对这台云台）
         const WorldModel W;
         const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
         const QList<SiteCalibration::Sample> samples = {
@@ -344,7 +344,7 @@ private:
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), std::make_shared<SerialAngleTask>(std::move(target)));
+            runManager_.ptz(), locker.lock(), runManager_.ptz().makeAngleTask(std::move(target)));
         if (!result)
         {
             status_.showMessage("云台 指向失败 / 已取消");

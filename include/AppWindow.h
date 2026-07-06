@@ -1,6 +1,5 @@
 #pragma once
-#include <functional>
-#include <memory>
+#include <array>
 #include <QHBoxLayout>
 #include <QMainWindow>
 #include <QPointer>
@@ -11,25 +10,26 @@
 #include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
-#include "Device/Pcap/hfnlDAQ/HfnlDAQ.h" // 国实卡型号 UI 模块（连接后装配：参数/测试页 + 六图 + 帧处理器 + 自持测试协程）
-#include "Device/Serial/sqafGMB/SqafGMB.h" // sqaf 云台型号 UI 模块（连接后装配：参数/测试页 + 自持测试协程）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 hfnl().processor() 取 widget 挂载）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// AppWindow — 主窗口（纯头实现：中央图表宿主 + 把三个 Dock 摆好 + 状态栏 + 型号模块生命周期）
+// AppWindow — 主窗口（纯头实现：中央图表宿主 + 把三个 Dock 摆好 + 状态栏）
 //
-// 绘图不再是本类的静态成员：显示哪些图、图的维度是**采集卡型号知识**，随型号模块
-// （HfnlDAQ）在 PcapDevice 首次连接时惰性创建——模块用 ChartWidget 基类 + 型号参数造图，
-// 挂进本类的中央 Tab（chartTab_）与 DAQDock 的页容器；此后随连接态显隐（不销毁，断线
-// 重连图和数据都在）。连接前用户面前只有网络配置页 + 空图区。
+// 型号 UI 模块已全数裁撤（HfnlDAQ / SqafGMB）：型号页归各 Dock 自理（DAQDock 采集参数/测试、
+// GMBDock 云台参数/测试——构造期挂上隐藏、自听 connectionChanged 显隐），六图归官邸
+// HfnlDevice 值持有的 FrameProcessor（算 + 汇 + 图一体，与设备同生）。本类只做一件型号事：
+// 构造期把六图 widget 挂进中央 Tab（addTab reparent 不夺所有权）并**隐藏**，此后随 DAQ
+// 连接态显隐（不销毁，断线重连图和数据都在）。云台暂无图，本类对 GMB 连接零接线；未来若加
+// （如轨迹图），照 DAQ 形制：官邸 SqafDevice 值持有 + 此处平行挂载。
+// 连接前用户面前只有网络/串口配置页 + 空图区。
 //
 // 成员声明序 = 构造序（析构逆序，被依赖者后亡）：
-//   statusBar_  最先构造、最后亡（各模块/Dock 的 showMsg_ 都引用它）
-//   showMsg_    状态栏消息回调（转给各 Dock / 型号模块）
-//   runManager_ 收 statusBar_（帧处理器由型号模块连接后 installProcessor 装入）
+//   statusBar_  最先构造、最后亡（各 Dock / 设备栈的 showMsg 都引用它）
+//   runManager_ 收 statusBar_（设备实体在此：HfnlDevice 连带处理器与六图随之出生）
 //   daq/ptz/runDock_ 收 statusBar_ + runManager_（跨层按钮→设备/采集 的 PMF 接线在各 Dock 内）
-//   hfnl_       声明最末 → 最先析构：先于 Dock 与中央 Tab（它值持有的图从宿主自动摘除，
-//               无双删），析构首事把处理器从 runManager_ 卸下（runManager_ 死在它之后，安全）
+//   六图的析构在 runManager_ → daq_ → processor_ 链上：晚于本类各 Dock、早于中央 Tab
+//   （child 归 ~QMainWindow 基类收尾），widget 析构自动从宿主摘除，无双删。
 // ============================================================
 class AppWindow final : public QMainWindow
 {
@@ -40,11 +40,22 @@ public:
     {
         setWindowTitle("LiDAR 数据采集系统 V7.00");
 
-        // ── 中央图表宿主（空壳 Tab：图由型号模块连接后挂入）──
+        // ── 中央图表宿主 + 六图挂载（图归官邸的处理器拥有，本类只挂载；连接前隐藏）──
         chartTab_ = new QTabWidget();
         chartTab_->setUsesScrollButtons(false);
         chartTab_->setElideMode(Qt::ElideNone);
         setCentralWidget(chartTab_);
+        {
+            auto &proc = runManager_.hfnl().processor();
+            chartIdx_ = {chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D"),
+                         chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D"),
+                         chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR"),
+                         chartTab_->addTab(&proc.cdl2D(), "CDL 风速 | CNR"),
+                         chartTab_->addTab(&proc.homBarb(), "HOM 风羽图"),
+                         chartTab_->addTab(&proc.cdlBarb(), "CDL 风羽图")};
+            for (const int i : chartIdx_)
+                chartTab_->setTabVisible(i, false);
+        }
 
         // ── 左侧：DAQ（上）/ GMB（下）──────────────────────────────
         addDockWidget(Qt::LeftDockWidgetArea, &daqDock_);
@@ -73,45 +84,31 @@ public:
             addDockWidget(Qt::BottomDockWidgetArea, statusDock);
         }
 
-        // ── 型号模块生命周期：跟各设备连接态走（worker 发信号，AutoConnection 自动
-        //    queued 回主线程——模块创建/显隐全在 GUI 线程）──
+        // ── 显隐随连接态走（worker 发信号，AutoConnection 自动 queued 回主线程）：
+        //    本类只管中央六图；两个 Dock 的型号页各自听同一信号自理。云台无图 → 本类对
+        //    GMB 连接零接线 ──
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
-        connect(&runManager_.ptz().handle(), &SerialHandle::connectionChanged,
-                this, &AppWindow::onGMBConnectionChanged);
 
-        // Frame 通路（协程 → processor → FrameSaver / widgets）在 runManager_ 与型号模块
-        // 之间直接函数调用走完，AppWindow 只管模块生死，不参与数据流。
+        // Frame 通路（协程 → 官邸的 processor → FrameSaver / widgets）在设备栈内直接函数
+        // 调用走完，AppWindow 只管挂载与显隐，不参与数据流。
     }
 
     ~AppWindow() override = default;
 
 private slots:
-    // [主] DAQ 连接态 → 型号 UI：首次连接惰性创建，此后随连接态显隐。设备与模块**配对**
-    // （模块收自己那台卡的族基引用）——加国耀 = RUNManager 加一台 LidarQDevice + 此处平行
-    // 加一组 connect/槽/unique_ptr（三行接线，型号选择权留在装配层；不经 AppStatusBar 转发）。
+    // [主] DAQ 连接态 → 中央六图显隐（图常驻——官邸值持有，挂载在构造期已完成）。
+    // 加国耀 = RUNManager 加一台 LidarQDevice + 此处平行挂它的图组（不经 AppStatusBar 转发）。
     void onDAQConnectionChanged(const bool connected)
     {
-        if (connected && !hfnl_)
-            hfnl_ = std::make_unique<HfnlDAQ>(showMsg_, runManager_, runManager_.daq(),
-                                              daqDock_.tabs(), *chartTab_);
-        if (hfnl_)
-            hfnl_->setPanelsVisible(connected);
-    }
-
-    // [主] GMB 连接态 → 型号 UI（对仗 DAQ 侧；云台模块只有两页 + 自持测试协程，不碰中央图表区）。
-    void onGMBConnectionChanged(const bool connected)
-    {
-        if (connected && !sqaf_)
-            sqaf_ = std::make_unique<SqafGMB>(showMsg_, runManager_, ptzDock_.tabs());
-        if (sqaf_)
-            sqaf_->setPanelsVisible(connected);
+        for (const int i : chartIdx_)
+            chartTab_->setTabVisible(i, connected);
     }
 
 private:
     AppStatusBar statusBar_;
-    const std::function<void(const QString &)> showMsg_ =
-        [&s = statusBar_](const QString &msg) { s.showMessage(msg); };
+    // （showMsg 回调不再由本类持有：原本转发给型号模块，模块裁撤后各 Dock / 设备栈
+    //   自己从 statusBar 成形。）
 
     RUNManager runManager_{statusBar_, this};
 
@@ -147,9 +144,5 @@ private:
         statusBar_, runManager_};
 
     QPointer<QTabWidget> chartTab_; // 中央图表宿主（child，setCentralWidget 归本窗口拥有）
-
-    // 型号模块：声明最末 → 最先析构（见类头注释的析构序契约：先于 Dock 与中央 Tab，
-    // 析构首事 cancel 自持协程 / 卸处理器）。unique_ptr 独占，不给 QObject parent。
-    std::unique_ptr<HfnlDAQ> hfnl_;
-    std::unique_ptr<SqafGMB> sqaf_;
+    std::array<int, 6> chartIdx_{}; // 六图在中央 Tab 里的 index（构造期挂载，显隐用）
 };

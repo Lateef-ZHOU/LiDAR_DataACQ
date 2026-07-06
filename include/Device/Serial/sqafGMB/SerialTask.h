@@ -9,8 +9,9 @@
 #include "Device/Serial/sqafGMB/SerialProtocol.h" // Pelco-D 词典（同夹型号件；build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
-// 「装配约定」（GimbalModel 轴矩阵）由本 Task 层持有（SerialTask::kModel，作动范围取 SerialProtocol 词典常量）——
-// 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经 kModel 完成。
+// 「装配约定」（GimbalModel 轴矩阵）已随官邸模式迁 SqafDevice::kModel（作动范围取常量店 SqafConfig）——
+// 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经 kModel 完成。本文件的型号常量
+// （到位阈值 / 看门狗时长）经形参结构体 Config 由官邸填发，本层对店零认知。
 
 // ============================================================
 // SerialResult 家族 — 云台到位结果（worker 填、主线程接管）
@@ -60,11 +61,12 @@ class SerialDirecResult final : public SerialResult
     [[nodiscard]] bool checkComplete() const override { return velocityZero(); }
 };
 
-// 角度模式：速度归零 且 cur 贴近目标姿态。
+// 角度模式：速度归零 且 cur 贴近目标姿态（判差阈值经 SerialAngleTask::makeResult 分发注入）。
 class SerialAngleResult final : public SerialResult
 {
 public:
-    explicit SerialAngleResult(Actuation target) : target_(std::move(target)) {}
+    SerialAngleResult(Actuation target, const double angleTol)
+        : target_(std::move(target)), angleTol_(angleTol) {}
 
 private:
     [[nodiscard]] bool checkComplete() const override
@@ -72,12 +74,12 @@ private:
         if (!velocityZero())
             return false;
         const Actuation c = curAngles();
-        return std::abs(c[0] - target_[0]) < kAngleTol
-            && std::abs(c[1] - target_[1]) < kAngleTol;
+        return std::abs(c[0] - target_[0]) < angleTol_
+            && std::abs(c[1] - target_[1]) < angleTol_;
     }
 
     Actuation target_;
-    static constexpr double kAngleTol = 0.05; // TODO: 阈值待调
+    const double angleTol_; // 到位判差阈值（°；"待调"挂账见常量店注释）
 };
 
 Q_DECLARE_METATYPE(SerialResult *)
@@ -99,13 +101,17 @@ class SerialTask : public TaskBase<SerialResult>
 public:
     using ResultType = SerialResult;
 
-    // ── 云台装配模型（「用哪个约定」的唯一落点；换云台只改这里）──
-    // 三个欧拉角不足以定朝向，还需「轴序/内外旋/符号」——本质是一个轴矩阵（GimbalModel）。轴向/符号由
-    // PanTiltModel 类型固定（pan 绕 -ẑ、tilt 绕 x̂，ENU）；作动范围取 SerialProtocol 协议期常量——GMB 全协议
-    // 视作 Pelco-D，限位即词典知识（承认略显装模作样：限位真身在电机；但单一事实源的方向正确）。
-    static const PanTiltModel kModel;
+    // 形参结构体：族内两任务共用一张表（官邸 SqafDevice 从常量店 SqafConfig 填好、
+    // 经族根虚工厂 makeAngleTask/makeDirecTask 随实例分发）。
+    struct Config
+    {
+        double angleTol;        // 角度到位判差阈值（°；AngleResult 用，Direc 模式不看）
+        int expectedDurationMs; // 完成看门狗：单次云台动作的预期时长上限
+    };
 
-    [[nodiscard]] int expectedDurationMs() const override { return 5000; }
+    // 云台装配模型 kModel 已随官邸模式迁 SqafDevice（「用哪个约定」归设备官邸；作动范围取店）。
+
+    [[nodiscard]] int expectedDurationMs() const override { return cfg_.expectedDurationMs; }
 
     // 家族内部多态：派生类返回各自语义下的 SerialResult。
     // 返回类型固定为 unique_ptr<SerialResult>，可以做成虚函数（不像
@@ -114,14 +120,20 @@ public:
 
     // 中止命令（SerialProtocol::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——
     // Task 只管 buildCommand（运行命令），"如何停这台设备"是设备属性。
+
+protected:
+    explicit SerialTask(const Config &cfg) : cfg_(cfg) {}
+
+    const Config cfg_; // 官邸分发来的型号常量（protected 纪律：只放 const 数据）
 };
 
 // ── 按角度定位 ─────────────────────────────────────────
 class SerialAngleTask : public SerialTask
 {
 public:
-    // 目标作动量（[0]=水平角 / [1]=俯仰角；2 轴云台无第三分量）。
-    explicit SerialAngleTask(Actuation target) : target_(std::move(target)) {}
+    // 目标作动量（[0]=水平角 / [1]=俯仰角；2 轴云台无第三分量）；Config 由官邸工厂填入。
+    SerialAngleTask(const Config &cfg, Actuation target)
+        : SerialTask(cfg), target_(std::move(target)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -130,7 +142,7 @@ public:
 
     [[nodiscard]] std::unique_ptr<SerialResult> makeResult() const override
     {
-        return std::make_unique<SerialAngleResult>(target_);
+        return std::make_unique<SerialAngleResult>(target_, cfg_.angleTol);
     }
 
 private:
@@ -144,8 +156,8 @@ private:
 class SerialDirecTask : public SerialTask
 {
 public:
-    SerialDirecTask() = default; // 默认零速 = 停止
-    explicit SerialDirecTask(Actuation velocity) : velocity_(std::move(velocity)) {}
+    SerialDirecTask(const Config &cfg, Actuation velocity)
+        : SerialTask(cfg), velocity_(std::move(velocity)) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -161,9 +173,5 @@ public:
     }
 
 private:
-    Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号），默认零速
+    Actuation velocity_{0.0, 0.0}; // [0]=方位速度 [1]=俯仰速度（带符号）
 };
-
-// 我们这台云台的装配模型：PanTiltModel（轴向/符号由类型固定），作动范围从 SerialProtocol 词典取——
-// 换同构云台 = 改 SerialProtocol 的 kPan*/kTilt* 常量，此行不动。
-inline const PanTiltModel SerialTask::kModel{SerialProtocol::kPanMin, SerialProtocol::kPanMax, SerialProtocol::kTiltMin, SerialProtocol::kTiltMax};

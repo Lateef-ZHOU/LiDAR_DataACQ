@@ -98,24 +98,26 @@ set(INCLUDE_FILES
         # 协议处理器（SerialProtocol/PcapProtocol）与 Task 子类随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
         # 函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice（族根抽象 + 虚工厂契约）
         # Serial 型号层（sqaf 云台）：Pelco-D 是这台云台的协议，词典+任务随型号走（串口传输机制留根上）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialProtocol.h # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialTask.h     # 云台任务 + kModel（关节作动范围装配落点）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafGMB.h        # 型号 UI 模块（云台参数/测试页 + 自持测试协程，连接后装配）
+        # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialProtocol.h # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed；常量归店）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialTask.h     # 云台任务族（形参结构体 Config；kModel 已迁官邸）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（常量店 SqafConfig + kModel + 虚工厂实现）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h       # 族基 PcapTask/PcapResult（一台 Device 一种 Task 的收口点）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice（族根抽象 + 虚工厂）
-        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——设备子类 + 任务/帧定义 + 帧处理器 + 型号 UI 模块
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlTask.h       # 国实卡任务 + 帧数据常量 + 0xAA 词汇（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 国实卡设备子类（虚工厂 makeAcqTask）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/FrameProcessor.h # 频谱处理 + 风廓线累积 + 六路数据汇（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDAQ.h        # 型号 UI 模块（连接后装配，AppWindow 惰性创建）
+        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
+        # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlTask.h       # 国实卡任务 + 0xAA 词汇（形参结构体 Config；常量归店）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（常量店 HfnlConfig + 虚工厂 makeAcqTask + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/FrameProcessor.h # 频谱处理 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
         # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠协议全典（identity 处理器 + 毫秒数词典）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepTask.h     # 睡眠任务 + SleepResult
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepTask.h     # 睡眠任务 + SleepResult（形参结构体 Config）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepDevice.h # 型号官邸（常量店 StdSleepConfig + makeSleepTask）
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h

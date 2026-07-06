@@ -17,13 +17,13 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Device/Pcap/hfnlDAQ/HfnlTask.h" // 谱维度 / 频率↔风速 / 门↔距离（同夹型号件：帧常量并在 HfnlTask 类内）
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
 #include "FrameProcessor/ProcessTask.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
+#include "VTKTab.h" // 3D 上壳（随 HfnlDAQ 模块裁撤迁入：算 + 汇 + 图 + 上壳一体）
 #include "WindBarbChart.h"
 
 // ============================================================
@@ -40,11 +40,33 @@ class FrameWorker : public QObject
 {
     Q_OBJECT
 public:
-    explicit FrameWorker(VTK3DController &hom3D, VTK3DController &cdl3D,
+    // 形参结构体：worker 的算法常量（抽谱偏移 / 谱维度 / 物理换算）。官邸 HfnlDevice 从常量店
+    // HfnlConfig 填好、嵌在 FrameProcessor::Config 里一路分发进来——本类对店零认知。
+    struct Config
+    {
+        // 抽谱（帧内元素数与偏移，以 quint64 元素计）
+        int homSpecElement;
+        int homSpecElementIndex;
+        int cdlSpecElement;
+        int cdlSpecElementIndex;
+        // 谱维度（行 = 距离门 × 列 = 频点）+ 频点→风速 / 距离门→距离 物理换算
+        int homSpecDbin;
+        int homSpecFreq;
+        double homFreq2WsSlope;
+        double homFreq2WsIntercept;
+        double homDBinDist;
+        int cdlSpecDbin;
+        int cdlSpecFreq;
+        double cdlFreq2WsSlope;
+        double cdlFreq2WsIntercept;
+        double cdlDBinDist;
+    };
+
+    explicit FrameWorker(const Config &cfg, VTK3DController &hom3D, VTK3DController &cdl3D,
                          QCP2DBase &hom2D, QCP2DBase &cdl2D,
                          WindBarbChart &homBarb, WindBarbChart &cdlBarb,
                          QObject *parent = nullptr)
-        : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
+        : QObject(parent), cfg_(cfg), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
@@ -63,6 +85,8 @@ private:
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
                                   const int &rows, const int &cols,
                                   const double &slope, const double &intercept);
+
+    const Config cfg_; // 算法常量（构造期注入后只读，worker 线程独享访问）
 
     // ── 下游（主线程对象，worker 经引用读指针投事件）──
     VTK3DController &hom3D_;
@@ -101,33 +125,32 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     if (!task || !task->rawFrame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
-    using DC = HfnlTask; // 帧常量已并入 HfnlTask 类（namespace 别名随之换 using）
     // 0. 落盘原始帧
     FrameSaver::saveRawFrame(task);
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
-    const auto homSpec = extractHOM(task->rawFrame, DC::homSpecElement, DC::homSpecElementIndex);
+    const auto homSpec = extractHOM(task->rawFrame, cfg_.homSpecElement, cfg_.homSpecElementIndex);
     QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
                               { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
     FrameSaver::saveSpec(task, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
-    const auto cdlSpec = extractCDL(task->rawFrame, DC::cdlSpecElement, DC::cdlSpecElementIndex);
+    const auto cdlSpec = extractCDL(task->rawFrame, cfg_.cdlSpecElement, cfg_.cdlSpecElementIndex);
     QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
                               { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
     FrameSaver::saveSpec(task, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
-    const auto [homWS, homCNR] = computeWindCNR(homSpec, DC::homSpecDbin, DC::homSpecFreq,
-                                                DC::homFreq2WsSlope, DC::homFreq2WsIntercept);
+    const auto [homWS, homCNR] = computeWindCNR(homSpec, cfg_.homSpecDbin, cfg_.homSpecFreq,
+                                                cfg_.homFreq2WsSlope, cfg_.homFreq2WsIntercept);
     QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homWS]
                               { w.updateWS(homWS); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homCNR]
                               { w.updateCNR(homCNR); }, Qt::QueuedConnection);
 
     // 4. CDL 2D 风速 + CNR
-    const auto [cdlWS, cdlCNR] = computeWindCNR(cdlSpec, DC::cdlSpecDbin, DC::cdlSpecFreq,
-                                                DC::cdlFreq2WsSlope, DC::cdlFreq2WsIntercept);
+    const auto [cdlWS, cdlCNR] = computeWindCNR(cdlSpec, cfg_.cdlSpecDbin, cfg_.cdlSpecFreq,
+                                                cfg_.cdlFreq2WsSlope, cfg_.cdlFreq2WsIntercept);
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlWS]
                               { w.updateWS(cdlWS); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
@@ -158,7 +181,7 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
 
         // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
         // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
-        if (auto result = WindProfile::Calc(std::move(homBeams_), DC::homDBinDist))
+        if (auto result = WindProfile::Calc(std::move(homBeams_), cfg_.homDBinDist))
         {
             QMetaObject::invokeMethod(&homBarb_,
                                       [&w = homBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
@@ -166,7 +189,7 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
             if (task->save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
                 FrameSaver::saveWindProfile(std::move(result), task->sessionDir(), QStringLiteral("HOM"));
         }
-        if (auto result = WindProfile::Calc(std::move(cdlBeams_), DC::cdlDBinDist))
+        if (auto result = WindProfile::Calc(std::move(cdlBeams_), cfg_.cdlDBinDist))
         {
             QMetaObject::invokeMethod(&cdlBarb_,
                                       [&w = cdlBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
@@ -254,36 +277,62 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 //     的 QObject 槽载体（FrameWorker），不再是当初"锚点是裸 QObject、必须 lambda 包一层"的局面。
 //   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
 //
-// 所有权树：HfnlDAQ（型号模块）→ FrameProcessor →（run() 局部 shared_ptr）→ FrameWorker；
-// RUNManager 只经 installProcessor 的指针观测口投帧（本类随卡走，是型号知识，故住 hfnlDAQ/）。
+// 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ FrameProcessor →（run() 局部
+// shared_ptr）→ FrameWorker。Config 由官邸从常量店填好注入；挂载归上层（AppWindow 经
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧方（RUNManager 采集协程 /
+// DAQDock 测试协程）同口直投 submit——原 installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡
+//（本类随卡走，是型号知识，故住 hfnlDAQ/）。
 // ============================================================
 class FrameProcessor : public QThread
 {
     Q_OBJECT
 public:
+    // 形参结构体：六路数据汇的量程/维度 + 嵌套的 worker 算法常量（分发链下一跳：run() 建
+    // worker 时把 .worker 转交——官邸→处理器→worker，对齐 AppWindow→Dock 的层层下发）。
+    // 官邸 HfnlDevice 从常量店 HfnlConfig 填好整包传入——本类对店零认知，ChartWidget 基类只见数值。
+    struct Config
+    {
+        FrameWorker::Config worker;
+        // 3D 功率谱值域（轴量程即谱维度，直取 worker 里的 dbin/freq，不另存一份）
+        qint64 plt3dValMin;
+        qint64 plt3dValMax;
+        // 2D 风速|CNR：距离上限 = 门数 × 门距；WS/CNR 为物理范围（两通道同）
+        int plt2dDistMin;
+        int plt2dHomDistMax;
+        int plt2dCdlDistMax;
+        int plt2dWsMin;
+        int plt2dWsMax;
+        int plt2dCnrMin;
+        int plt2dCnrMax;
+        // 风羽图时间窗容量
+        int barbMaxColumns;
+    };
+
     // 拥有全部六路数据汇（谱的消费端一体：算 + 汇 + 图）：3D 控制器 ×2 + 2D 风速|CNR ×2 +
-    // 风羽图 ×2，量程/维度全部由同夹 HfnlTask 常量装配注入（基类 + 传参创建实例——ChartWidget
-    // 层对型号零认知，AppConfig 不再插手型号内参数）。型号模块（HfnlDAQ）只经访问器把 widget
+    // 风羽图 ×2，量程/维度全部经 Config 注入（基类 + 传参创建实例——ChartWidget 层对型号
+    // 零认知，AppConfig 不再插手型号内参数）。上层（AppWindow）只经访问器把 widget
     // 挂上宿主 Tab，不拥有图。本类 GUI 线程构造 → 图表天然 GUI 亲和；worker 只经引用 invokeMethod 喂。
-    explicit FrameProcessor(const std::function<void(const QString &)> &showMsg, QObject *parent = nullptr)
-        : QThread(parent),
-          hom3D_(VTK3DConfig{0, HfnlTask::homSpecDbin, 0, HfnlTask::homSpecFreq,
-                             HfnlTask::kPlt3dValMin, HfnlTask::kPlt3dValMax}, showMsg),
-          cdl3D_(VTK3DConfig{0, HfnlTask::cdlSpecDbin, 0, HfnlTask::cdlSpecFreq,
-                             HfnlTask::kPlt3dValMin, HfnlTask::kPlt3dValMax}, showMsg),
-          hom2D_{{HfnlTask::homSpecDbin, HfnlTask::homDBinDist},
-                 HfnlTask::kPlt2dDistMin, HfnlTask::kPlt2dHomDistMax,
-                 HfnlTask::kPlt2dWsMin, HfnlTask::kPlt2dWsMax,
-                 HfnlTask::kPlt2dCnrMin, HfnlTask::kPlt2dCnrMax, showMsg},
-          cdl2D_{{HfnlTask::cdlSpecDbin, HfnlTask::cdlDBinDist},
-                 HfnlTask::kPlt2dDistMin, HfnlTask::kPlt2dCdlDistMax,
-                 HfnlTask::kPlt2dWsMin, HfnlTask::kPlt2dWsMax,
-                 HfnlTask::kPlt2dCnrMin, HfnlTask::kPlt2dCnrMax, showMsg},
-          homBarb_{{HfnlTask::homSpecDbin, HfnlTask::kBarbMaxColumns},
-                   HfnlTask::kPlt2dHomDistMax, HfnlTask::homSpecDbin,
-                   HfnlTask::homSpecDbin, showMsg},
-          cdlBarb_{{HfnlTask::cdlSpecDbin, HfnlTask::kBarbMaxColumns},
-                   HfnlTask::kPlt2dCdlDistMax, 100, HfnlTask::cdlSpecDbin, showMsg}
+    explicit FrameProcessor(const Config &cfg, const std::function<void(const QString &)> &showMsg,
+                            QObject *parent = nullptr)
+        : QThread(parent), cfg_(cfg),
+          hom3D_(VTK3DConfig{0, cfg.worker.homSpecDbin, 0, cfg.worker.homSpecFreq,
+                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsg),
+          cdl3D_(VTK3DConfig{0, cfg.worker.cdlSpecDbin, 0, cfg.worker.cdlSpecFreq,
+                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsg),
+          hom2D_{{cfg.worker.homSpecDbin, cfg.worker.homDBinDist},
+                 cfg.plt2dDistMin, cfg.plt2dHomDistMax,
+                 cfg.plt2dWsMin, cfg.plt2dWsMax,
+                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsg},
+          cdl2D_{{cfg.worker.cdlSpecDbin, cfg.worker.cdlDBinDist},
+                 cfg.plt2dDistMin, cfg.plt2dCdlDistMax,
+                 cfg.plt2dWsMin, cfg.plt2dWsMax,
+                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsg},
+          homBarb_{{cfg.worker.homSpecDbin, cfg.barbMaxColumns},
+                   cfg.plt2dHomDistMax, cfg.worker.homSpecDbin,
+                   cfg.worker.homSpecDbin, showMsg},
+          cdlBarb_{{cfg.worker.cdlSpecDbin, cfg.barbMaxColumns},
+                   cfg.plt2dCdlDistMax, 100, cfg.worker.cdlSpecDbin, showMsg},
+          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
@@ -297,10 +346,11 @@ public:
         wait();
     }
 
-    // 数据汇访问器：3D 控制器给 VTKTab 接渲染，2D/风羽 widget 给型号模块挂上宿主 Tab。
-    // 全部按引用出借——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一保证）。
-    [[nodiscard]] VTK3DController &hom3DController() { return hom3D_; }
-    [[nodiscard]] VTK3DController &cdl3DController() { return cdl3D_; }
+    // 数据汇访问器：六个**可挂载 widget**（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借
+    // 给上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
+    // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
+    [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
+    [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
     [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
     [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
     [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
@@ -324,13 +374,16 @@ protected:
     //   线程内 RAII 析构 worker。全程无裸 new/delete、无 lambda、无悬空捕获之忧。
     void run() override
     {
-        const auto worker = std::make_shared<FrameWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_);
+        const auto worker = std::make_shared<FrameWorker>(cfg_.worker,
+                                                          hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_);
         const auto connection = connect(this, &FrameProcessor::submit, worker.get(), &FrameWorker::process,
                 Qt::QueuedConnection);
         exec();
     }
 
 private:
+    const Config cfg_; // run() 异步取 .worker 建 worker，故存成员；构造期注入后只读，跨线程读安全
+
     // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
     // 六路数据汇全部**本类拥有**（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
     // 投事件）。析构序：~FrameProcessor 先 quit+wait 停 worker，成员图表随后才亡——喂图引用
@@ -341,4 +394,9 @@ private:
     QCP2DBase cdl2D_;
     WindBarbChart homBarb_;
     WindBarbChart cdlBarb_;
+
+    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。原 HfnlDAQ 模块的成员，随模块
+    // 裁撤迁入——上层拿到的六路出借全是可挂载 widget，不再自己拼 VTKTab。
+    VTKTab hom3DTab_;
+    VTKTab cdl3DTab_;
 };

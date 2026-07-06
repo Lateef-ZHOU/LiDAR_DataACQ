@@ -15,7 +15,8 @@
 #include "Params/RangeForSlider.h"
 
 // ── 3D 功率谱图配置（本基类自己的词汇，原住 AppConfig）──
-// 数值由型号层供给（如 HfnlTask::kPlt3d* + 谱维度帧常量），FrameProcessor 装配后经 ctor 注入
+// 数值由型号层供给（常量店 HfnlConfig 的 plt3d* + 谱维度帧常量，官邸 HfnlDevice 填进
+// FrameProcessor::Config），FrameProcessor 装配后经 ctor 注入
 // ——基类 + 传参创建实例，本图表层对型号 / AppConfig 零认知。
 struct VTK3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
