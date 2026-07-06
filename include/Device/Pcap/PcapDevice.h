@@ -1,14 +1,16 @@
 #pragma once
 #include <memory>
+#include <mutex>
 #include <pcap.h>
 #include <QByteArray>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
 #include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
-#include "Device/Pcap/PcapTask.h" // PcapTask / PcapResult
+#include "Device/Pcap/hfnlDAQ/PcapTask.h" // PcapTask / PcapResult（型号层：任务+帧定义+0xAA 词汇随卡走）
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
@@ -60,11 +62,17 @@ public:
         : Session(std::move(onData), params.ifaceInfo.macAddress, params.hostIPv4, params.hostPort,
                   params.deviceIPv4, params.devicePort) {}
 
-    // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）。
+    // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）。占用的过滤器一并归还——
+    // open 的所有失败路径也走这里（create 工厂 open 失败即销毁半成品会话）。
     ~PcapSession() override
     {
         if (handle_)
             pcap_close(handle_);
+        if (!filterKey_.isEmpty())
+        {
+            std::lock_guard lk(filtersMutex());
+            activeFilters().remove(filterKey_);
+        }
     }
 
     // [任意线程] pcap 自带的外部打断原语。（公开虚，无皮；const=可并发调用——pcap_breakloop 自证）
@@ -106,6 +114,22 @@ private:
                                      static_cast<int>(pkthdr->caplen)));
     }
 
+    // ── 并存护栏：同一网卡上完全相同的 BPF 过滤器禁止挂两次 ──
+    // pcap 是旁路抓包（不像 socket 绑端口独占）：重复过滤器 = 两个会话各收到同一份包，数据双份
+    // 且互相说不清。多卡并存的正确姿势是端口 / 设备 IP 至少一处不同（过滤器随之不同，放行）；
+    // 不同网卡互不干涉（键含网卡名）。进程级注册表 + 互斥：open 在各 Handle 的 worker 线程跑，
+    // 析构可能落主线程（promote 续命），必须锁。
+    [[nodiscard]] static QSet<QString> &activeFilters()
+    {
+        static QSet<QString> s;
+        return s;
+    }
+    [[nodiscard]] static std::mutex &filtersMutex()
+    {
+        static std::mutex m;
+        return m;
+    }
+    QString filterKey_;        // 已占用的（网卡|过滤器）键；空 = 未占用（析构据此归还）
     pcap_t *handle_ = nullptr; // RAII：本会话独占，析构关闭
 };
 
@@ -115,16 +139,27 @@ private:
 
 inline bool PcapSession::open(const PcapParams &params)
 {
-    char errbuf[PCAP_ERRBUF_SIZE];
-    handle_ = pcap_open_live(params.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
-    if (!handle_)
-        return false;
-
     // BPF 过滤串：IP 文本由 PcapProtocol::formatIPv4 给（协议文本知识归协议层），端口纯数字。
     const QString filterStr = QStringLiteral(
                                   "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
                                   .arg(PcapProtocol::formatIPv4(params.hostIPv4), QString::number(params.hostPort),
                                        PcapProtocol::formatIPv4(params.deviceIPv4), QString::number(params.devicePort));
+
+    // 先占坑再开卡（检查+登记在一把锁内原子完成，两路并发 connect 不会双双通过）；
+    // 占坑后任何失败路径由析构归还（filterKey_ 非空即负责）。
+    const QString key = params.ifaceInfo.pcapDeviceName + QLatin1Char('|') + filterStr;
+    {
+        std::lock_guard lk(filtersMutex());
+        if (activeFilters().contains(key))
+            return false; // 同网卡同过滤器已被占用：拒绝（多卡并存须端口/设备 IP 至少一处不同）
+        activeFilters().insert(key);
+    }
+    filterKey_ = key;
+
+    char errbuf[PCAP_ERRBUF_SIZE];
+    handle_ = pcap_open_live(params.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    if (!handle_)
+        return false;
 
     bpf_program fcode{};
     if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)

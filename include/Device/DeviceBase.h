@@ -19,7 +19,7 @@
 // 取消两条触发分两条路（不再都汇到锁）：
 //   · 设备断联 → 对应设备 handleConnChanged 经 device.lock_（weak）→ requestCancel
 //                → 登记在锁上的 promise.cancel（锁是断联→协程的唯一桥）。
-//   · 手动 stop → RUNManager 持 RunCoro，直接 RunCoro::cancel → promise.cancel，
+//   · 手动 stop → RUNManager 持 DeviceCoro，直接 DeviceCoro::cancel → promise.cancel，
 //                不经锁（锁已是协程私有，RUNManager 够不到也不需要）。
 //
 // 走单槽 C 回调（fn_ + who_）而非 Qt 信号：跨线程那跳由上游 connectionChanged 的
@@ -35,7 +35,7 @@ public:
 
     using CancelFn = void (*)(void *who);
 
-    // [主] 协程 promise 登记取消回调（单槽，每条协程首挂时登记一次，见 RunCoro.h）。
+    // [主] 协程 promise 登记取消回调（单槽，每条协程首挂时登记一次，见 DeviceCoro.h）。
     //   锁是 per-run 的（Locker 现场 new、随协程出口而亡），登记时 who_ 必空——故不再
     //   需要 unregisterSuspend：没有"复用旧锁、旧登记拖到下一 run"的问题，锁亡即连同
     //   who_/fn_ 一起消失，requestCancel 不会打进已死 promise。`if(who_) return` 仅作
@@ -91,7 +91,7 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 //   · releaseLock = clearLock（清锁态）+ Lock.requestCancel（带取消唤醒）。
 //   releaseLock 不再内联 stopCurrent/finishRun——当年那条"finishRun→…→releaseLock→
 //   stopCurrent→finishRun"内联递归链不存在了；现在 requestCancel 绕回 promise.cancel
-//   由其 exchange 截断成 no-op，环最多转一圈（见 RunCoro promise.cancel）。
+//   由其 exchange 截断成 no-op，环最多转一圈（见 DeviceCoro promise.cancel）。
 // ============================================================
 template <typename HandleT, typename PlanT> class Device; // 前向声明：friend 白名单用
 
@@ -163,7 +163,7 @@ inline bool DeviceBase::tryLock(const DeviceLockPtr &lock)
 //     requestCancel 是真实的跨设备唤醒（对称于 Task 分支的 deliver）。
 //
 // force-destroy 安全：requestCancel 会 resume，若 ~Locker 嵌在 h.destroy() 里即 UB；
-// 故 ~RunCoro 先 cancel-到-co_return 再 h.destroy()，保证 ~Locker 不在 destroy 栈内跑。
+// 故 ~DeviceCoro 先 cancel-到-co_return 再 h.destroy()，保证 ~Locker 不在 destroy 栈内跑。
 // lock 为空 → 跳过 requestCancel（防御）。
 inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 {
@@ -454,7 +454,7 @@ private:
 // 协程帧销毁）都自动释放并销毁锁。
 //
 // 取锁句柄：协程把 locker.lock() 传给 TaskAwaiter（→ submitTask 鉴权 + promise 首挂登记
-// 取消回调）。锁不外泄给 RUNManager——手动 stop 改走 RunCoro::cancel。
+// 取消回调）。锁不外泄给 RUNManager——手动 stop 改走 DeviceCoro::cancel。
 // ============================================================
 template <typename... Devs>
 class Locker

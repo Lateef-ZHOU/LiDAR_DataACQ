@@ -8,8 +8,8 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
-#include "Device/Serial/SerialProtocol.h" // Pelco-D 协议处理器（RX feed + TX build*，含中止命令 buildStop）；含 Verdict / Processed
-#include "Device/Serial/SerialTask.h" // SerialTask / SerialResult
+#include "Device/Serial/sqafGMB/SerialProtocol.h" // Pelco-D 协议处理器（型号层：这台云台的词典随型号走）；含 Verdict / Processed
+#include "Device/Serial/sqafGMB/SerialTask.h" // SerialTask / SerialResult（型号层：任务 + kModel 随型号走）
 
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）

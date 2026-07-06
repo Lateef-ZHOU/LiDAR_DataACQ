@@ -3,7 +3,7 @@
 #include <QByteArray>
 #include <QList>
 #include "Device/TaskBase.h"
-#include "Device/Sleep/SleepProtocol.h" // 睡眠协议词典（取词下发——对仗 SerialTask 调 SerialProtocol::build*）
+#include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠协议词典（同夹型号件；取词下发——对仗 SerialTask 调 SerialProtocol::build*）
 
 // ============================================================
 // SleepResult / SleepTask — 伪设备"睡眠"的结果 / 任务（标准 Task 类）

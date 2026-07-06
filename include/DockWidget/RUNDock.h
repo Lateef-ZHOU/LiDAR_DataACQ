@@ -13,7 +13,8 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq；经此可达 SerialTask::kModel / PcapTask 常量
+#include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；经此可达 SerialTask::kModel / PcapTask 常量
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -240,7 +241,18 @@ private slots:
     void onGoto2() { gotoPose(90.0, siteCalib.tiltExcite.value()); }
     void onGoto3() { gotoPose(180.0, 0.0); }
     void onGoto4() { gotoPose(270.0, siteCalib.tiltExcite.value()); }
-    void gotoPose(const double pan, const double tilt) { runManager_.startGMBAngleTest({pan, tilt}); }
+
+    // 标定指向是本页工作流的意图，协程**自持**（RUNManager 只留采集编排；DeviceCoro 已出栈为
+    // 设备栈调用面）——与云台自测试（SqafGMB）/ 采集 RUN 的互斥由设备锁天然保证（占用则失败弹消息）。
+    void gotoPose(const double pan, const double tilt)
+    {
+        if (!pointingCoro_.isReady())
+        {
+            status_.showMessage("云台 指向正在进行中");
+            return;
+        }
+        pointingCoro_ = runPointingCoro({pan, tilt});
+    }
 
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
     void onCompute()
@@ -317,6 +329,30 @@ private slots:
     }
 
 private:
+    // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
+    DeviceCoro runPointingCoro(Actuation target)
+    {
+        Locker locker(runManager_.ptz());
+        if (!locker)
+        {
+            status_.showMessage("云台 已被占用或 设备 未连接");
+            co_return false;
+        }
+
+        status_.showMessage(QString("云台 前往标定位 (%1°, %2°)...")
+                                .arg(target[0], 0, 'f', 2)
+                                .arg(target[1], 0, 'f', 2));
+        auto result = co_await TaskAwaiter<SerialDevice>(
+            runManager_.ptz(), locker.lock(), std::make_shared<SerialAngleTask>(std::move(target)));
+        if (!result)
+        {
+            status_.showMessage("云台 指向失败 / 已取消");
+            co_return false;
+        }
+        status_.showMessage("云台 已到标定位");
+        co_return true;
+    }
+
     QWidget *buildFixedAxisTab()
     {
         auto *item = new QWidget;
@@ -394,4 +430,8 @@ private:
         form->addRow(siteCalib.outResidual.label(), siteCalib.outResidual.edit());
         return item;
     }
+
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的指向 cancel 到 co_return，设备（RUNManager
+    // 成员，声明先于各 Dock）此时仍活着。
+    DeviceCoro pointingCoro_;
 };

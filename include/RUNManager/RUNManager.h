@@ -1,14 +1,13 @@
 #pragma once
-#include <functional>
-#include "RUNManager/RunCoro.h"
+#include "Device/DeviceCoro.h"
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
 #include "Device/Serial/SerialDevice.h" // SerialDevice（同文件含 SerialSession / SerialHandle）
 #include "Device/Pcap/PcapDevice.h"     // PcapDevice（同文件含 PcapSession / PcapHandle）
 #include "Device/Sleep/SleepDevice.h"   // SleepDevice（可取消的定时等待；同文件含 SleepSession / SleepHandle）
-#include "FrameProcessor/FrameProcessor.h"
-// 本层（采集编排）对 UI 零认知：不 include AppParamUIStore / 任何模块。
-// statusBar 与图表 widget 作为"消息 / 数据接收口"由上层注入，按钮接线全在 AppWindow。
+#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // 帧处理器类型（随卡走；实例由型号模块拥有，此处只观测）
+// 本层（采集编排）对 UI 零认知：不 include 任何 Dock/模块。
+// statusBar 作为"消息口"由上层注入；帧处理器由型号模块（HfnlDAQ）连接后 installProcessor 装入。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -18,25 +17,21 @@
 // 把锁操作打到具体设备上：ptz_.tryLock / daq_.submitTask / …。
 // 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
 //
-// 一模块一锁（占用的设备由模块决定，锁只有一把）：
-//   · 单轴 / 多轴 RUN  —— 一把锁，授权 GMB + DAQ 两台设备
-//   · GMB 设备测试     —— 一把锁，仅授权 GMB（角度模式 / 方向模式）
-//   · DAQ 设备测试     —— 一把锁，仅授权 DAQ
+// 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
+// GMB + DAQ + sleep 三台。设备自测试协程已迁各型号模块（HfnlDAQ 采集测试 / SqafGMB 云台
+// 测试），标定指向在 RUNDock：各持有者自持 DeviceCoro 槽 + Locker 拿锁（DeviceCoro 已出栈
+// 为设备栈调用面），跨持有者互斥由设备锁天然保证（占用即对方 start 失败弹消息），隔离仍是
+// 编译期事实（协程槽物理分居各持有者）。设备实体归本层拥有，经非 const ptz()/daq() 出借引用。
 //
 // ============================================================
 // "运行模块" = start + stop + 协程体（锁是协程内 per-run，不再是成员）
 // ============================================================
-// 每个运行模式构成一个完整模块：
 //   · start  函数：只判协程槽空闲，启协程（new 锁 / 拿锁 / 报错 / 收尾全在协程内）
-//   · stop   函数：调本模块协程的 RunCoro::cancel()——直接 poke promise.cancel
+//   · stop   函数：调本模块协程的 DeviceCoro::cancel()——直接 poke promise.cancel
 //                  唤醒当前挂起的等待器取消（空闲 / 已结束协程自动 no-op）
 //   · 协程体：     acquire 阶段 Locker 现场 new 锁 + 逐台 tryLock；出口 ~Locker
 //                  releaseLock 并销毁锁
-//
-// 跨模块 kill 的安全性：
-//   · 每个 stop 只调本模块自己那个 Coro_ 成员的 cancel；模块 B 的协程是另一个变量。
-//   · cancel 只能停本协程当前所挂的设备（promise.currentDevice_），够不到别的模块。
-//   · 隔离落地为编译期事实——RUNManager 各模块的 RunCoro 成员物理隔离。
+//   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发，殊途同归汇到 promise.cancel）：
 //   · 手动 stop  → 本模块 Coro_.cancel()        ┐
@@ -55,34 +50,36 @@ class RUNManager : public QObject
 {
     Q_OBJECT
 public:
-    // 3D 控制器不再由上层注入：改由本层的 processor_ 拥有（下层数据引擎，见 FrameProcessor.h）。
-    // ctor 收 showMsg 转给 processor_ 造两路控制器；2D / 风羽图仍是上层 AppWindow 的 widget，按引用注入。
-    explicit RUNManager(const AppStatusBar &statusBar,
-                        const std::function<void(const QString &)> &showMsg,
-                        QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                        WindBarbChart &homBarb, WindBarbChart &cdlBarb,
-                        QObject *parent = nullptr)
+    // 帧处理器 / 图表不再由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），随型号模块
+    // （Device/Pcap/hfnlDAQ/HfnlDAQ.h）在设备连接后诞生，经 installProcessor 装入本层观测口。
+    explicit RUNManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
           daq_(statusBar, this),
           sleep_(statusBar, this),
-          processor_(showMsg, hom2D, cdl2D, homBarb, cdlBarb), // worker 线程内创建，无 moveToThread
           appStatus_(statusBar)
     {
-        // 取消两条路殊途同归到 promise.cancel：手动 stop 经 RunCoro::cancel 直接 poke；
+        // 取消两条路殊途同归到 promise.cancel：手动 stop 经 DeviceCoro::cancel 直接 poke；
         // 断联经设备 weak 锁的 requestCancel（promise 首挂时登记，见 enterAwait）。
         // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 handle()/startAcq 调）。
     }
 
     ~RUNManager() override = default;
 
-    // ── 设备只读访问（AppWindow 透过 handle() 连/断/发非 Plan 指令）──
+    // ── 设备访问 ──────────────────────────────────────────────
+    // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
+    // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / submitTask
+    // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
+    [[nodiscard]] SerialDevice &ptz() { return ptz_; }
+    [[nodiscard]] PcapDevice &daq() { return daq_; }
 
-    // ── 下层 3D 控制器（processor_ 拥有）转发给上层 AppWindow 装配 VTKTab ──
-    [[nodiscard]] VTK3DController &hom3DController() { return processor_.hom3DController(); }
-    [[nodiscard]] VTK3DController &cdl3DController() { return processor_.cdl3DController(); }
+    // ── 帧处理器安装口 ────────────────────────────────────────
+    // [主] 型号模块（HfnlDAQ）连接后装入、析构时置空卸下（模块声明晚于本层 → 先亡，卸载
+    // 必然先于观测口悬空）。协程投帧前判空：无处理器 = 帧无处可去，静默丢弃（正常时序下
+    // 不会发生——协程能启动的前提是 DAQ 已连接，连接即意味着模块已装好）。
+    void installProcessor(FrameProcessor *processor) { processor_ = processor; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
     // 单轴与四轴只差"几个世界目标",这层差异整个收进 RunPlan：借标定对象把 1 或 4 个世界目标换算成
@@ -122,60 +119,15 @@ public:
         appStatus_.showMessage("采集已停止");
     }
 
-    // ╔══ 模块二：DAQ 设备测试（仅占 DAQ 锁）════════════════╗
-    bool startDAQTest(int durationSec, bool save)
-    {
-        if (!daqTestCoro_.isReady())
-        {
-            appStatus_.showMessage("采集卡 测试正在进行中");
-            return false;
-        }
-        daqTestCoro_ = runDAQTestCoro(durationSec, save);
-        return true;
-    }
-
-    void stopDAQTest()
-    {
-        daqTestCoro_.cancel();
-        appStatus_.showMessage("采集卡 测试已停止");
-    }
-
-    // ╔══ 模块三：GMB 设备测试（仅占 GMB 锁）════════════════╗
-    // 角度模式和方向模式共享 GMB 测试槽位（同一时刻只能一种）。
-    bool startGMBAngleTest(Actuation target)
-    {
-        if (!ptzTestCoro_.isReady())
-        {
-            appStatus_.showMessage("云台 角度测试正在进行中");
-            return false;
-        }
-        ptzTestCoro_ = runGMBAngleTestCoro(std::move(target));
-        return true;
-    }
-
-    bool startGMBDirecTest(Actuation velocity)
-    {
-        if (!ptzTestCoro_.isReady())
-        {
-            appStatus_.showMessage("云台 方向测试正在进行中");
-            return false;
-        }
-        ptzTestCoro_ = runGMBDirecTestCoro(std::move(velocity));
-        return true;
-    }
-
-    void stopGMB()
-    {
-        ptzTestCoro_.cancel();
-        appStatus_.showMessage("云台 测试已停止");
-    }
+    // （设备自测试模块已迁出：DAQ 测试归 HfnlDAQ、云台测试归 SqafGMB、标定指向归 RUNDock——
+    //   各自持 DeviceCoro 槽经非 const 设备引用驱动，本层只留采集编排。）
 
 private:
     // 云台沉降等待默认（秒）：本模块自持默认值，不经 AppWindow/AppConfig（谁用谁定）。
     static constexpr int kSettleSec = 2;
 
     // ── 协程任务体（header-only 内联）────────────────────────
-    // 返回 RunCoro（协程惯用法，自身即返回类型）：movability 在 RunCoro 自己身上，
+    // 返回 DeviceCoro（协程惯用法，自身即返回类型）：movability 在 DeviceCoro 自己身上，
     // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。合并后协程已极简，
     // 不再单开 .cpp。
 
@@ -184,7 +136,7 @@ private:
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
     // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
-    RunCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
+    DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
         Locker locker(ptz_, daq_, sleep_);
         if (!locker)
@@ -236,89 +188,13 @@ private:
 
                 // ④ 投帧（同 sessionTime 分组）——beam.world 即真实世界朝向（plan 预算好），直接填
                 //    ProcessTask；beam.phase 已定好本束在风廓线波束组里的位置（None / 首 / 中 / 末）。
-                processor_.submit(std::make_shared<ProcessTask>(
-                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
-                    QDateTime::currentDateTime(), beam.world, beam.phase));
+                if (processor_)
+                    processor_->submit(std::make_shared<ProcessTask>(
+                        ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
+                        QDateTime::currentDateTime(), beam.world, beam.phase));
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }
-    }
-
-    // 模块二：DAQ 设备测试（仅占 DAQ 锁）
-    RunCoro runDAQTestCoro(int durationSec, bool save)
-    {
-        Locker locker(daq_);
-        if (!locker)
-        {
-            appStatus_.showMessage("采集卡 已被占用或 设备 未连接");
-            co_return false;
-        }
-
-        const QDateTime sessionTime = QDateTime::currentDateTime();
-        while (true)
-        {
-            appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
-                                       .arg(durationSec)
-                                       .arg(save ? "（落盘）" : "（不落盘）"));
-            auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                daq_, locker.lock(), std::make_shared<PcapTask>(durationSec));
-            if (!daqResult)
-            {
-                appStatus_.showMessage("采集卡 任务失败 / 测试取消");
-                co_return false;
-            }
-            processor_.submit(std::make_shared<ProcessTask>(
-                ResultBase::takeFrame(std::move(daqResult)), save, sessionTime,
-                QStringLiteral("DAQTest")));
-        }
-    }
-
-    // 模块三：GMB 角度测试（角度 / 方向共享槽位）
-    RunCoro runGMBAngleTestCoro(Actuation target)
-    {
-        Locker locker(ptz_);
-        if (!locker)
-        {
-            appStatus_.showMessage("云台 已被占用或 设备 未连接");
-            co_return false;
-        }
-
-        appStatus_.showMessage(QString("云台 前往角度 (%1°, %2°)...")
-                                   .arg(target[0], 0, 'f', 2)
-                                   .arg(target[1], 0, 'f', 2));
-        auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<SerialAngleTask>(std::move(target)));
-        if (!result)
-        {
-            appStatus_.showMessage("云台 任务失败 / 测试取消");
-            co_return false;
-        }
-        appStatus_.showMessage("云台 角度测试到位");
-        co_return true;
-    }
-
-    // 方向运动靠"硬限位"自然终止；中途松开按键 → stopGMB → ptzTestCoro_.cancel → null。
-    RunCoro runGMBDirecTestCoro(Actuation velocity)
-    {
-        Locker locker(ptz_);
-        if (!locker)
-        {
-            appStatus_.showMessage("云台 已被占用或 设备 未连接");
-            co_return false;
-        }
-
-        appStatus_.showMessage(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
-                                   .arg(velocity[0], 0, 'f', 0)
-                                   .arg(velocity[1], 0, 'f', 0));
-        auto result = co_await TaskAwaiter<SerialDevice>(
-            ptz_, locker.lock(), std::make_shared<SerialDirecTask>(std::move(velocity)));
-        if (!result)
-        {
-            appStatus_.showMessage("云台 任务失败 / 测试取消");
-            co_return false;
-        }
-        appStatus_.showMessage("云台 到限位停止");
-        co_return true;
     }
 
     // ── 三台设备（各自 Device<H,T> 子类，自带锁骨架）─────
@@ -330,19 +206,16 @@ private:
     PcapDevice daq_;
     SleepDevice sleep_;  // 伪设备：单轴里"云台沉降"的可取消等待（统一 statusBar 构造）
 
-    FrameProcessor processor_; // 拥有，不再是引用
+    // [主] 帧处理器观测口（型号模块拥有实例；installProcessor 装/卸）。协程主线程读，判空丢帧。
+    FrameProcessor *processor_ = nullptr;
     const AppStatusBar &appStatus_;
 
-    // ── 各模块的协程变量 ───────────────────────────────────
-    // 命名套路：<模块>Coro_ 是协程槽，按值持有 RunCoro——start 重赋值（移动赋值）时，
-    // RunCoro 自己整套停掉旧帧（teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为
-    // null，isReady 真）。锁不再是成员——每次 run 由协程内 Locker 现场 new 一把 per-run
-    // 锁，随协程出口而亡（与 Task 对称）。
-    //
-    // 模块隔离 + 取消：每个 stop 直接 poke 本模块协程的 promise.cancel（RunCoro::cancel），
-    // 只动本协程，天然不跨模块；空 / 已结束协程 → no-op。断联连坐则经设备的 weak 锁 →
-    // requestCancel 唤醒登记在那把 per-run 锁上的 promise。
-    RunCoro acqCoro_;
-    RunCoro daqTestCoro_;
-    RunCoro ptzTestCoro_;
+    // ── 协程槽 ─────────────────────────────────────────────
+    // 按值持有 DeviceCoro——start 重赋值（移动赋值）时，DeviceCoro 自己整套停掉旧帧
+    // （teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为 null，isReady 真）。锁不是
+    // 成员——每次 run 由协程内 Locker 现场 new 一把 per-run 锁，随协程出口而亡（与 Task 对称）。
+    // 取消：stop 直接 poke promise.cancel（DeviceCoro::cancel）；断联连坐经设备的 weak 锁 →
+    // requestCancel 唤醒登记在那把 per-run 锁上的 promise。设备自测试的槽已随协程迁各型号
+    // 模块 / RUNDock——跨持有者互斥由设备锁保证，不需要槽住在同一处。
+    DeviceCoro acqCoro_;
 };

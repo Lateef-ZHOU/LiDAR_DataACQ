@@ -58,5 +58,5 @@ protected:
 };
 
 // 处理器族的 identity 元素（一切原样 Accept / wrap 无信封）现由 SleepProtocol 承担
-// （Device/Sleep/SleepProtocol.h：identity 处理器 + 睡眠词典一体）——原通用 TransparentProcessor
+// （Device/Sleep/stdSleep/SleepProtocol.h：identity 处理器 + 睡眠词典一体）——原通用 TransparentProcessor
 // 唯一用户即睡眠会话，已并入；将来出现第二个无线协议会话再拆回通用类。

@@ -1,56 +1,32 @@
 #pragma once
 #include <QDockWidget>
 #include <QFormLayout>
-#include <QGridLayout>
-#include <QHBoxLayout>
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
-#include <QToolButton>
-#include <QVBoxLayout>
 #include <QWidget>
 #include <libserialport.h> // sp_parity（Config 串口字段的词汇）
 #include <functional>
-#include "Device/Serial/SerialProtocol.h" // Pelco-D 词典（预置位/查询取 4B 词——UI 的意图经 pacSend 由会话上信封）
 #include "Params/ListForComboBox.h"
-#include "Params/ParamForLineEdit.h"
-#include "Params/ParamForSlider.h"
-#include "Algorithm/SO3.h"    // Actuation（方向模式带符号速度向量）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.ptz().handle() 接线
 #include "Widgets/AppStatusBar.h"
 
-// 九宫格大字方向键工厂（仅 GMB 云台测试用）
-inline QToolButton *makeGridBtn(const QString &text) {
-    auto *btn = new QToolButton();
-    btn->setContentsMargins(0, 0, 0, 0);
-    btn->setText(text);
-    btn->setAutoRaise(true);
-    btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    auto f = btn->font();
-    f.setPointSize(24);
-    f.setBold(true);
-    btn->setFont(f);
-    btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
-    btn->setMinimumSize(56, 56);
-    btn->setIconSize(QSize(0, 0));
-    return btn;
-}
-
 // ============================================================
-// GMBDock — 云台（GMB）控制面板（QDockWidget 子类，纯头实现，自包含）
+// GMBDock — 云台（GMB）连接面板（QDockWidget 子类，纯头实现，自包含）
 //
-// 原 AppParamUIStore::GMBModule 的成员（串口 / 电机参数 / 云台测试 三 sub-struct）直接
-// 并入本 Dock。串口连/断、电机指令按钮用 **PMF 接到自己的具名槽**（receiver=this）。
-// 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止。跨层走
-// runManager_.ptz().handle() / startGMB*Test。小工程方法全部 inline 在头里。
+// AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
+// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。
+// 本 Dock 只剩**机制层**的串口配置页（连/断是串口链路的事，与云台型号无关）；云台参数页 /
+// 云台测试页是型号知识（字段全来自 SerialProtocol 词典、测试协程驱动 SerialTask），随型号
+// 模块（Device/Serial/sqafGMB/SqafGMB.h）在设备连接后经 tabs() 挂入本 Dock 的页容器——
+// 连接前用户面前只有串口配置（对仗 DAQDock 之于 HfnlDAQ）。
+// 跨层调用走 runManager_.ptz().handle()——后端设备对 UI 仍零认知。
 // ============================================================
 class GMBDock : public QDockWidget {
     Q_OBJECT
 
 public:
     // ── 参数契约（在最前面声明）：默认值由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    // 只剩串口——电机/云台测试的默认值与范围是协议期常量（预置位/速度/角度限位），本 Dock 直读
-    // SerialProtocol 词典，不经 AppConfig→AppWindow 下发（原 GMBMotor/GMBTest 两 namespace 已解散）。
     struct Config {
         // 串口（libserialport 词汇：裸 int + sp_parity；字段序与 AppWindow 按位聚合初始化对齐）
         int baudRate;
@@ -70,46 +46,21 @@ public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
     explicit GMBDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager),
-          serial(showMsg_, cfg), motor(showMsg_), test(showMsg_)
+          serial(showMsg_, cfg)
     {
-        auto *tab = new QTabWidget(this);
-        tab->setUsesScrollButtons(false);
-        tab->setElideMode(Qt::ElideNone);
-        tab->addTab(buildSerialTab(), "串口配置");
-        tab->addTab(buildParamsTab(), "云台参数");
-        tab->addTab(buildTestTab(), "云台测试");
-        setWidget(tab);
+        tabs_ = new QTabWidget(this);
+        tabs_->setUsesScrollButtons(false);
+        tabs_->setElideMode(Qt::ElideNone);
+        tabs_->addTab(buildSerialTab(), "串口配置");
+        setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → ~GMBDock 自动断连。
         connect(serial.btnConnect, &QPushButton::clicked, this, &GMBDock::onSerialConnect);
         connect(serial.btnDisconnect, &QPushButton::clicked, this, &GMBDock::onSerialDisconnect);
-        connect(motor.btnSetPreset, &QPushButton::clicked, this, &GMBDock::onSetPreset);
-        connect(motor.btnRecallPreset, &QPushButton::clicked, this, &GMBDock::onRecallPreset);
-        connect(motor.btnSelfCheckOn, &QPushButton::clicked, this, &GMBDock::onSelfCheckOn);
-        connect(motor.btnSelfCheckOff, &QPushButton::clicked, this, &GMBDock::onSelfCheckOff);
-        connect(motor.btnAngleRealtime, &QPushButton::clicked, this, &GMBDock::onAngleRealtime);
-        connect(motor.btnAngleQuery, &QPushButton::clicked, this, &GMBDock::onAngleQuery);
-        connect(motor.btnQueryH, &QPushButton::clicked, this, &GMBDock::onQueryH);
-        connect(motor.btnQueryV, &QPushButton::clicked, this, &GMBDock::onQueryV);
-
-        // ── 云台测试：角度（btnTestStart）/ 方向（九宫格 8 向）/ 停止（btnTestStop + 中心■）──
-        connect(test.btnTestStart, &QPushButton::clicked, this, &GMBDock::onAngleTestStart);
-        connect(test.btnTestStop, &QPushButton::clicked, this, &GMBDock::onTestStop);
-        connect(test.btnStop, &QToolButton::clicked, this, &GMBDock::onTestStop); // 九宫格中心键：点击即停
-        // 八个方向键 = 点动（jog）：按下发对应方向指令，松开即停（与 RUNManager 方向测试"松开→cancel"对仗）。
-        connect(test.btnLeftUp, &QToolButton::pressed, this, &GMBDock::onDirLeftUp);
-        connect(test.btnUp, &QToolButton::pressed, this, &GMBDock::onDirUp);
-        connect(test.btnRightUp, &QToolButton::pressed, this, &GMBDock::onDirRightUp);
-        connect(test.btnLeft, &QToolButton::pressed, this, &GMBDock::onDirLeft);
-        connect(test.btnRight, &QToolButton::pressed, this, &GMBDock::onDirRight);
-        connect(test.btnLeftDown, &QToolButton::pressed, this, &GMBDock::onDirLeftDown);
-        connect(test.btnDown, &QToolButton::pressed, this, &GMBDock::onDirDown);
-        connect(test.btnRightDown, &QToolButton::pressed, this, &GMBDock::onDirRightDown);
-        for (auto *b : {test.btnLeftUp.data(), test.btnUp.data(), test.btnRightUp.data(),
-                        test.btnLeft.data(), test.btnRight.data(),
-                        test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
-            connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
     }
+
+    // 页容器出口：型号模块（SqafGMB）连接后把云台参数/测试页挂进来（挂/显隐归模块，容器归本 Dock）。
+    [[nodiscard]] QTabWidget &tabs() const { return *tabs_; }
 
     // ── 串口 ──────────────────────────────────────────────────
     struct Serial {
@@ -128,47 +79,8 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开串口");
     } serial;
 
-    // ── 电机参数（默认值/范围 = SerialProtocol 协议期常量，直读词典）────
-    struct Motor {
-        explicit Motor(const std::function<void(const QString &)> &m)
-            : preset("预置位", SerialProtocol::kPresetDefault, SerialProtocol::kPresetMin, SerialProtocol::kPresetMax, m) {}
-        IntParamForLineEdit preset;
-        QPointer<QPushButton> btnSetPreset = new QPushButton("设置预置位");
-        QPointer<QPushButton> btnRecallPreset = new QPushButton("取消预置位");
-        QPointer<QPushButton> btnSelfCheckOn = new QPushButton("开启自检");
-        QPointer<QPushButton> btnSelfCheckOff = new QPushButton("关闭自检");
-        QPointer<QPushButton> btnAngleRealtime = new QPushButton("角度实时回传");
-        QPointer<QPushButton> btnAngleQuery = new QPushButton("角度手动查询");
-        QPointer<QPushButton> btnQueryH = new QPushButton("查询水平角");
-        QPointer<QPushButton> btnQueryV = new QPushButton("查询俯仰角");
-    } motor;
-
-    // ── 云台测试（九宫格方向 + 速度滑块 + 角度输入；默认值/范围 = SerialProtocol 协议期常量，直读词典）──
-    struct Test {
-        explicit Test(const std::function<void(const QString &)> &m)
-            : hSpeed("水平速度", SerialProtocol::kSpeedDefault, SerialProtocol::kSpeedMin, SerialProtocol::kSpeedMax, m, SerialProtocol::kSpeedStep),
-              vSpeed("垂直速度", SerialProtocol::kSpeedDefault, SerialProtocol::kSpeedMin, SerialProtocol::kSpeedMax, m, SerialProtocol::kSpeedStep),
-              hAngle("水平角", SerialProtocol::kAngleDefault, SerialProtocol::kPanMin, SerialProtocol::kPanMax, m),
-              vAngle("俯仰角", SerialProtocol::kAngleDefault, SerialProtocol::kTiltMin, SerialProtocol::kTiltMax, m) {}
-        IntParamForSlider hSpeed;
-        IntParamForSlider vSpeed;
-        DoubleParamForLineEdit hAngle;
-        DoubleParamForLineEdit vAngle;
-        QPointer<QToolButton> btnLeftUp = makeGridBtn(QStringLiteral("↖"));
-        QPointer<QToolButton> btnUp = makeGridBtn(QStringLiteral("↑"));
-        QPointer<QToolButton> btnRightUp = makeGridBtn(QStringLiteral("↗"));
-        QPointer<QToolButton> btnLeft = makeGridBtn(QStringLiteral("←"));
-        QPointer<QToolButton> btnStop = makeGridBtn(QStringLiteral("■"));
-        QPointer<QToolButton> btnRight = makeGridBtn(QStringLiteral("→"));
-        QPointer<QToolButton> btnLeftDown = makeGridBtn(QStringLiteral("↙"));
-        QPointer<QToolButton> btnDown = makeGridBtn(QStringLiteral("↓"));
-        QPointer<QToolButton> btnRightDown = makeGridBtn(QStringLiteral("↘"));
-        QPointer<QPushButton> btnTestStart = new QPushButton("开始测试");
-        QPointer<QPushButton> btnTestStop = new QPushButton("立即停止");
-    } test;
-
 private slots:
-    // 串口连/断 + 电机指令（PMF 具名槽，receiver=this）
+    // 串口连/断（PMF 具名槽，receiver=this）
     void onSerialConnect()
     {
         runManager_.ptz().handle().connectToDevice(SerialParams{
@@ -176,48 +88,8 @@ private slots:
             serial.stopBits.value(), serial.parity.value()});
     }
     void onSerialDisconnect() { runManager_.ptz().handle().disconnectFromDevice(); }
-    void onSetPreset()
-    {
-        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
-    }
-    void onRecallPreset()
-    {
-        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
-    }
-    void onSelfCheckOn() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, true)); }
-    void onSelfCheckOff() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, false)); }
-    void onAngleRealtime() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, true)); }
-    void onAngleQuery() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, false)); }
-    void onQueryH() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLongitude()); }
-    void onQueryV() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLatitude()); }
-
-    // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
-    //   start* 占 GMB 锁的测试协程；btnTestStop 始终可用——停止对空闲设备是 no-op，设备锁机制自动兜底，
-    //   UI 不做"启动后才可停"的门控（那反而与锁状态脱节、易出 Bug）。
-    void onAngleTestStart()
-    {
-        runManager_.startGMBAngleTest({test.hAngle.value(), test.vAngle.value()});
-    }
-    void onTestStop() { runManager_.stopGMB(); }
-    // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
-    void onDirLeftUp() { startDirec(-1, +1); }
-    void onDirUp() { startDirec(0, +1); }
-    void onDirRightUp() { startDirec(+1, +1); }
-    void onDirLeft() { startDirec(-1, 0); }
-    void onDirRight() { startDirec(+1, 0); }
-    void onDirLeftDown() { startDirec(-1, -1); }
-    void onDirDown() { startDirec(0, -1); }
-    void onDirRightDown() { startDirec(+1, -1); }
 
 private:
-    // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量 → runManager_.startGMBDirecTest(velocity)。
-    void startDirec(const int signH, const int signV)
-    {
-        const Actuation velocity{static_cast<double>(signH * test.hSpeed.value()),
-                                 static_cast<double>(signV * test.vSpeed.value())};
-        runManager_.startGMBDirecTest(velocity);
-    }
-
     QWidget *buildSerialTab()
     {
         auto *item = new QWidget;
@@ -232,70 +104,5 @@ private:
         return item;
     }
 
-    QWidget *buildParamsTab()
-    {
-        auto *item = new QWidget;
-        auto *form = new QFormLayout();
-        form->addRow(motor.preset.label(), motor.preset.edit());
-        auto *vbox1 = new QVBoxLayout();
-        vbox1->addWidget(motor.btnSetPreset);
-        vbox1->addSpacing(20);
-        vbox1->addWidget(motor.btnSelfCheckOn);
-        vbox1->addWidget(motor.btnAngleRealtime);
-        vbox1->addWidget(motor.btnQueryH);
-        auto *vbox2 = new QVBoxLayout();
-        vbox2->addWidget(motor.btnRecallPreset);
-        vbox2->addSpacing(20);
-        vbox2->addWidget(motor.btnSelfCheckOff);
-        vbox2->addWidget(motor.btnAngleQuery);
-        vbox2->addWidget(motor.btnQueryV);
-        auto *hbox = new QHBoxLayout();
-        hbox->addLayout(vbox1);
-        hbox->addLayout(vbox2);
-        auto *vbox0 = new QVBoxLayout(item);
-        vbox0->addLayout(form);
-        vbox0->addLayout(hbox);
-        vbox0->addStretch();
-        return item;
-    }
-
-    QWidget *buildTestTab()
-    {
-        auto *item = new QWidget;
-        auto *vLayout = new QVBoxLayout(item);
-        vLayout->setContentsMargins(8, 8, 8, 8);
-
-        // ── 九宫格 ────────────────────────────────────────────────────
-        auto *gridWidget = new QWidget(item);
-        auto *gridLayout = new QGridLayout(gridWidget);
-        gridLayout->setSpacing(4);
-        gridLayout->setContentsMargins(0, 0, 0, 0);
-        gridLayout->addWidget(test.btnLeftUp, 0, 0);
-        gridLayout->addWidget(test.btnUp, 0, 1);
-        gridLayout->addWidget(test.btnRightUp, 0, 2);
-        gridLayout->addWidget(test.btnLeft, 1, 0);
-        gridLayout->addWidget(test.btnStop, 1, 1);
-        gridLayout->addWidget(test.btnRight, 1, 2);
-        gridLayout->addWidget(test.btnLeftDown, 2, 0);
-        gridLayout->addWidget(test.btnDown, 2, 1);
-        gridLayout->addWidget(test.btnRightDown, 2, 2);
-        vLayout->addWidget(gridWidget, 0, Qt::AlignCenter);
-
-        // ── 速度滑块 + 角度输入 ──────────────────────────────────────
-        auto *form = new QFormLayout;
-        form->addRow(test.hSpeed.label(), test.hSpeed.slider());
-        form->addRow(test.vSpeed.label(), test.vSpeed.slider());
-        form->addRow(test.hAngle.label(), test.hAngle.edit());
-        form->addRow(test.vAngle.label(), test.vAngle.edit());
-        vLayout->addLayout(form);
-
-        // ── 测试控制 ──────────────────────────────────────────────────
-        auto *btnRow = new QHBoxLayout;
-        btnRow->addWidget(test.btnTestStart);
-        btnRow->addWidget(test.btnTestStop);
-        vLayout->addLayout(btnRow);
-        vLayout->addStretch();
-
-        return item;
-    }
+    QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）；tabs() 供型号模块挂页
 };

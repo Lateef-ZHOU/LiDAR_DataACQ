@@ -6,7 +6,7 @@
 #include <QMetaType>
 #include <QtGlobal>
 #include "Device/TaskBase.h"
-#include "Device/Serial/SerialProtocol.h" // Pelco-D 词典（build* 取 4B 命令 payload——词不是帧，信封归 wrap）
+#include "Device/Serial/sqafGMB/SerialProtocol.h" // Pelco-D 词典（同夹型号件；build* 取 4B 命令 payload——词不是帧，信封归 wrap）
 #include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，均按轴对位的作动量）
 
 // 「装配约定」（GimbalModel 轴矩阵）由本 Task 层持有（SerialTask::kModel，作动范围取 SerialProtocol 词典常量）——

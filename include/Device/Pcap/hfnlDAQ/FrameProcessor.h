@@ -17,7 +17,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Device/Pcap/PcapTask.h" // 谱维度 / 频率↔风速 / 门↔距离（DAQ 帧常量并在 PcapTask 类内，处理层读它）
+#include "Device/Pcap/hfnlDAQ/PcapTask.h" // 谱维度 / 频率↔风速 / 门↔距离（同夹型号件：帧常量并在 PcapTask 类内）
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
@@ -254,15 +254,16 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 //     的 QObject 槽载体（FrameWorker），不再是当初"锚点是裸 QObject、必须 lambda 包一层"的局面。
 //   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
 //
-// 所有权树：RUNManager → FrameProcessor →（run() 局部 shared_ptr）→ FrameWorker。
+// 所有权树：HfnlDAQ（型号模块）→ FrameProcessor →（run() 局部 shared_ptr）→ FrameWorker；
+// RUNManager 只经 installProcessor 的指针观测口投帧（本类随卡走，是型号知识，故住 hfnlDAQ/）。
 // ============================================================
 class FrameProcessor : public QThread
 {
     Q_OBJECT
 public:
     // 拥有两个 3D 控制器（下层数据引擎，唯一读 AppConfig）：ctor 收 showMsg 现场造 HOM/CDL 两路；
-    // 上层 VTKTab / Panel 经 RUNManager→本类的 hom3DController()/cdl3DController() 按引用拿去接渲染。
-    // 2D / 风羽图仍是上层 AppWindow 拥有的 widget，本类只按引用喂。
+    // VTKTab 经 hom3DController()/cdl3DController() 按引用拿去接渲染。2D / 风羽图是型号模块
+    // （HfnlDAQ）拥有的 widget，本类只按引用喂——模块声明序保证四图先构造、后析构。
     explicit FrameProcessor(const std::function<void(const QString &)> &showMsg,
                             QCP2DBase &hom2D, QCP2DBase &cdl2D,
                             WindBarbChart &homBarb, WindBarbChart &cdlBarb,

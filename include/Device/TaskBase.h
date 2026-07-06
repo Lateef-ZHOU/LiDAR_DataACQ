@@ -12,7 +12,7 @@
 // 故改名 Task。多步编排在 RUNManager。
 //
 // 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件，随设备族收子夹：
-//   Device/Serial/SerialTask.h · Device/Pcap/PcapTask.h · Device/Sleep/SleepTask.h
+//   Device/Serial/sqafGMB/SerialTask.h · Device/Pcap/hfnlDAQ/PcapTask.h · Device/Sleep/stdSleep/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）

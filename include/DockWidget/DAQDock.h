@@ -10,17 +10,19 @@
 #include <QWidget>
 #include <functional>
 #include "Params/ListForComboBox.h"
-#include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：经 runManager_.daq().handle() 接线
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// DAQDock — 数采（DAQ）配置面板（QDockWidget 子类，纯头实现，自包含）
+// DAQDock — 数采（DAQ）连接面板（QDockWidget 子类，纯头实现，自包含）
 //
 // AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
-// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。三个 tab / 按钮 PMF 接线不变。
-// 跨层调用走 runManager_.daq().handle() / startDAQTest——后端设备对 UI 仍零认知。
+// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。
+// 本 Dock 只剩**机制层**的网络配置页（连/断是 Pcap 链路的事，与卡型号无关）；采集参数页 /
+// 采集测试页是型号知识，随型号模块（Device/Pcap/hfnlDAQ/HfnlDAQ.h）在设备连接后经 tabs()
+// 挂入本 Dock 的页容器——连接前用户面前只有网络配置。
+// 跨层调用走 runManager_.daq().handle()——后端设备对 UI 仍零认知。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -36,8 +38,8 @@ public:
         QByteArray deviceMAC;
         quint32 deviceIPv4;
         int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（gain/maxValue/duration）是高层协议常量，本 Dock 直读 PcapTask::k*，
-        // 不经 AppConfig→AppWindow 下发（原 DAQAcqer namespace 已解散）。
+        // 采集参数（gain/maxValue/duration）随型号模块走（HfnlDAQ::Params 直读 PcapTask::k*），
+        // 不在本 Dock、也不经 AppConfig→AppWindow 下发。
     };
 
 private:
@@ -51,23 +53,21 @@ public:
     // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
     explicit DAQDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
-          network(showMsg_, cfg), params(showMsg_), test(showMsg_)
+          network(showMsg_, cfg)
     {
-        auto *tab = new QTabWidget(this);
-        tab->setUsesScrollButtons(false);
-        tab->setElideMode(Qt::ElideNone);
-        tab->addTab(buildNetworkTab(), "网络配置");
-        tab->addTab(buildParamsTab(), "采集参数");
-        tab->addTab(buildTestTab(), "采集测试");
-        setWidget(tab);
+        tabs_ = new QTabWidget(this);
+        tabs_->setUsesScrollButtons(false);
+        tabs_->setElideMode(Qt::ElideNone);
+        tabs_->addTab(buildNetworkTab(), "网络配置");
+        setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → 连接寿命挂在 this 上，~DAQDock 自动断连。
         connect(network.btnConnect, &QPushButton::clicked, this, &DAQDock::onConnect);
         connect(network.btnDisconnect, &QPushButton::clicked, this, &DAQDock::onDisconnect);
-        connect(params.btnSend, &QPushButton::clicked, this, &DAQDock::onSendParams);
-        connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
-        connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
     }
+
+    // 页容器出口：型号模块（HfnlDAQ）连接后把采集参数/测试页挂进来（挂/显隐归模块，容器归本 Dock）。
+    [[nodiscard]] QTabWidget &tabs() const { return *tabs_; }
 
     // ── 网络 ──────────────────────────────────────────────────
     struct Network {
@@ -88,29 +88,6 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
-    // ── 采集参数（默认值/范围 = PcapTask 高层协议常量，直读）────
-    struct Params {
-        explicit Params(const std::function<void(const QString &)> &m)
-            : gain("增益", PcapTask::kGainDefault, PcapTask::kGainMin, PcapTask::kGainMax, m),
-              maxValue("最大值", PcapTask::kMaxValueDefault, PcapTask::kMaxValueMin, PcapTask::kMaxValueMax, m),
-              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
-        IntParamForLineEdit gain;
-        IntParamForLineEdit maxValue;
-        IntParamForLineEdit duration;
-        QPointer<QPushButton> btnSend = new QPushButton("发送参数");
-    } params;
-
-    // ── 采集测试 ──────────────────────────────────────────────
-    struct Test {
-        explicit Test(const std::function<void(const QString &)> &m)
-            : save("保存数据", false, m),
-              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
-        BoolForCheckBox save;
-        IntParamForLineEdit duration;
-        QPointer<QPushButton> btnStart = new QPushButton("开始采集");
-        QPointer<QPushButton> btnStop = new QPushButton("停止采集");
-    } test;
-
 private slots:
     // 按钮 → 设备（PMF 具名槽，receiver=this）
     void onConnect()
@@ -122,18 +99,6 @@ private slots:
     }
 
     void onDisconnect() { runManager_.daq().handle().disconnectFromDevice(); }
-
-    void onSendParams()
-    {
-        const auto &h = runManager_.daq().handle();
-        h.send(PcapTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
-            h.send(PcapTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
-            h.send(PcapTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
-    }
-
-    // 采集测试：开始/停止 → runManager_ 的 DAQ 测试协程（仅占 DAQ 锁）
-    void onTestStart() { runManager_.startDAQTest(test.duration.value(), test.save.value()); }
-    void onTestStop() { runManager_.stopDAQTest(); }
 
 private:
     QWidget *buildNetworkTab()
@@ -153,25 +118,5 @@ private:
         return item;
     }
 
-    QWidget *buildParamsTab()
-    {
-        auto *item = new QWidget;
-        auto *form = new QFormLayout(item);
-        form->addRow(params.gain.label(), params.gain.edit());
-        form->addRow(params.maxValue.label(), params.maxValue.edit());
-        form->addRow(params.duration.label(), params.duration.edit());
-        form->addRow(params.btnSend);
-        return item;
-    }
-
-    QWidget *buildTestTab()
-    {
-        auto *item = new QWidget;
-        auto *form = new QFormLayout(item);
-        form->addRow(test.duration.label(), test.duration.edit());
-        form->addRow(test.save.checkBox());
-        form->addRow(test.btnStart);
-        form->addRow(test.btnStop);
-        return item;
-    }
+    QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）；tabs() 供型号模块挂页
 };

@@ -92,21 +92,28 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h           # TaskBase / ResultBase 契约（per-run 意图载体）
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + TaskAwaiter：契约面向派生方，本件面向调用方）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
         # 协议处理器（SerialProtocol/PcapProtocol）与 Task 子类随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
         # 函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h       # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialTask.h      # 云台任务 + kModel（关节作动范围装配落点）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice
+        # Serial 型号层（sqaf 云台）：Pelco-D 是这台云台的协议，词典+任务随型号走（串口传输机制留根上）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialProtocol.h # Pelco-D 协议全典（TX 词汇 build* + 信封 wrap + RX feed）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialTask.h     # 云台任务 + kModel（关节作动范围装配落点）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafGMB.h        # 型号 UI 模块（云台参数/测试页 + 自持测试协程，连接后装配）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h        # 数采任务 + 帧数据常量（谱格式 + 包字节，随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepProtocol.h     # 睡眠协议全典（identity 处理器 + 毫秒数词典）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepTask.h     # 睡眠任务 + SleepResult
+        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——任务/帧定义 + 帧处理器 + 型号 UI 模块
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/PcapTask.h       # 数采任务 + 帧数据常量 + 0xAA 词汇（随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/FrameProcessor.h # 频谱处理 + 风廓线累积 + 下游分发（随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDAQ.h        # 型号 UI 模块（连接后装配，AppWindow 惰性创建）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
+        # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠协议全典（identity 处理器 + 毫秒数词典）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepTask.h     # 睡眠任务 + SleepResult
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -126,8 +133,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbPlottable.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
 
-        # RUN
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/RunCoro.h
+        # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
 
@@ -140,7 +146,6 @@ set(INCLUDE_FILES
 
         # Frame
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/ProcessTask.h
-        ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameProcessor.h
         ${CMAKE_SOURCE_DIR}/include/FrameProcessor/FrameSaver.h
 )
 
