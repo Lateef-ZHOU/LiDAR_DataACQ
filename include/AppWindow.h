@@ -87,13 +87,14 @@ public:
     ~AppWindow() override = default;
 
 private slots:
-    // [主] DAQ 连接态 → 型号 UI：首次连接惰性创建（此刻才知道对面是哪张卡），此后随连接态显隐。
-    // 今天型号写死国实（HfnlDAQ）——设备栈只认识 PcapTask 一张卡；国耀（LidarQ）到手后，这里
-    // 按连接配置选型号模块，是那轮"型号拆分"战役的最后一步。
+    // [主] DAQ 连接态 → 型号 UI：首次连接惰性创建，此后随连接态显隐。设备与模块**配对**
+    // （模块收自己那台卡的族基引用）——加国耀 = RUNManager 加一台 LidarQDevice + 此处平行
+    // 加一组 connect/槽/unique_ptr（三行接线，型号选择权留在装配层；不经 AppStatusBar 转发）。
     void onDAQConnectionChanged(const bool connected)
     {
         if (connected && !hfnl_)
-            hfnl_ = std::make_unique<HfnlDAQ>(showMsg_, runManager_, daqDock_.tabs(), *chartTab_);
+            hfnl_ = std::make_unique<HfnlDAQ>(showMsg_, runManager_, runManager_.daq(),
+                                              daqDock_.tabs(), *chartTab_);
         if (hfnl_)
             hfnl_->setPanelsVisible(connected);
     }

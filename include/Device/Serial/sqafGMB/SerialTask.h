@@ -85,7 +85,7 @@ Q_DECLARE_METATYPE(SerialResult *)
 // ============================================================
 // SerialTask — 云台任务族基类（抽象）
 //
-// 与 PcapTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
+// 与 HfnlTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
 // 按方向连续运动），各自的参数集和指令字节流完全不重叠。继续做成
 // tagged union 就是 if-switch 的反复重写；拆成派生类后 DeviceBase
 // 仍按 SerialTask 这一层模板化，运行时虚分派只在 GMB 家族内部使用。

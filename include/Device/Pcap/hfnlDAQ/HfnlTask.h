@@ -4,47 +4,43 @@
 #include <QList>
 #include <QMetaType>
 #include <QtGlobal> // quint64（ElementByte = sizeof(quint64)）
-#include "Device/TaskBase.h"
+#include "Device/Pcap/PcapTask.h" // 族基 PcapTask / PcapResult（一台 Device 一种 Task 的收口点）
 
 // ============================================================
-// PcapTask.h — 数采任务 + 采集帧数据定义（一文件；随采集卡走的高层协议整体收在此）
+// HfnlTask.h — 国实卡任务 + 采集帧数据定义（一文件；随采集卡走的高层协议整体收在此）
 //
-// 帧定义（原独立 namespace DAQFrame）并入 PcapTask 作类内静态常量：谱矩阵维度 / 帧内偏移 /
-// 物理换算（频率↔风速、门↔距离）/ 包载荷字节结构——这是"这张采集卡说什么"的高层协议，
-// 与"怎么驱动这张卡"（buildCommand / 判齐）同生共死。后续换卡 = 新增一个 PcapTask 类，
-// 帧定义随类一起新增，不再有第二个文件要对齐。
+// 派生族基 PcapTask（原名 PcapTask 时代本类即族唯一成员；2026-07-06 随 B 方案设备侧落地
+// 具名化）：durationSec / 完成看门狗在族基，本类只带国实卡专属——帧定义（谱矩阵维度 /
+// 帧内偏移 / 物理换算 / 包字节结构）、p0/p1 启动双包、0xAA 参数词汇、判齐阈值。
+// 换卡 = 平行新增 LidarQTask（族基收口，Device/RUNManager 全不动）。
 // 底层协议（IP/UDP/ARP）是传输，与卡无关，住 Device/Pcap/PcapProtocol.h。
 //
-// 消费者：PcapResult 判帧齐（allSpecByte）、FrameProcessor 抽谱/算风、绘图层按谱维定尺。
+// 消费者：HfnlResult 判帧齐（allSpecByte）、FrameProcessor 抽谱/算风、绘图层按谱维定尺。
 // 注：udpPacketByte 是 UDP 传输级常量（"UDP 这个层次"，本属 Device/Handle/Session）；此处仅为算包数暂
 // 放，且包数目前无消费者（reassembly 未实现），待接收层落地时下沉。
 // ============================================================
 
 // ============================================================
-// PcapResult — 数采原始帧（worker 填、主线程接管）
+// HfnlResult — 国实卡原始帧（worker 填、主线程接管）：裸累积，判齐 = 攒够 allSpecByte
 // ============================================================
-class PcapResult : public ResultBase
+class HfnlResult final : public PcapResult
 {
 public:
-    PcapResult(); // 定义在 PcapTask 后（预留量取其帧常量）
-
-    // 只读视图：用于 peek（大小、空判等），不夺所有权
-    [[nodiscard]] const QByteArray &rawFrame() const { return *this; }
+    HfnlResult(); // 定义在 HfnlTask 后（预留量取其帧常量）
 
 private:
     void doFeed(const QByteArray &data) override { append(data); }
 
-    [[nodiscard]] bool checkComplete() const override; // 定义在 PcapTask 后（判齐阈值取其帧常量）
+    [[nodiscard]] bool checkComplete() const override; // 定义在 HfnlTask 后（判齐阈值取其帧常量）
 };
-Q_DECLARE_METATYPE(PcapResult *)
+Q_DECLARE_METATYPE(HfnlResult *)
 
 // ============================================================
-// PcapTask — 数采任务模板 + 帧数据常量（编译期固定）
+// HfnlTask — 国实卡任务 + 帧数据常量（编译期固定）
 // ============================================================
-class PcapTask : public TaskBase<PcapResult>
+class HfnlTask final : public PcapTask
 {
 public:
-    using ResultType = PcapResult;
 
     // ── 谱矩阵维度 + 帧内偏移 ────────────────────────────────────
     static constexpr int homSpecDbin = 80;
@@ -87,10 +83,26 @@ public:
     static constexpr int kDurationMin = 1;
     static constexpr int kDurationMax = 3600; // 范围待确认
 
-    int durationSec = 1;
+    // ── 绘图显示范围（随卡走；原 AppConfig::PLT3D*/PLT2D*——AppConfig 不再为型号内参数负责）──
+    // 纯数值放本类（型号夹最底层文件，零图表类型依赖）；FrameProcessor 构图时把它们装配成
+    // VTK3DConfig / 各 ChartWidget 基类的 ctor 实参——基类 + 传参创建实例，图表层对型号零认知。
+    // 3D 功率谱值域：HOM 像素 = I²+Q²（I/Q 各 21bit）物理最大 ≈ 8.8×10¹²，CDL 像素 42bit
+    // ≈ 4.4×10¹²——valMax 统一取整数上界 10¹³；轴量程即谱维度（0..dbin / 0..freq），直取帧常量。
+    static constexpr qint64 kPlt3dValMin = 0;
+    static constexpr qint64 kPlt3dValMax = Q_INT64_C(9999999999999);
+    // 2D 风速|CNR：Dist 上限 = 门数 × 门距；WS ±60 m/s、CNR ±25 dB 为物理范围（两通道同）。
+    static constexpr int kPlt2dDistMin = 0;
+    static constexpr int kPlt2dHomDistMax = homSpecDbin * homDBinDist; // 80 × 150 m = 12000
+    static constexpr int kPlt2dCdlDistMax = cdlSpecDbin * cdlDBinDist; // 400 × 60 m = 24000
+    static constexpr int kPlt2dWsMin = -60;
+    static constexpr int kPlt2dWsMax = 60;
+    static constexpr int kPlt2dCnrMin = -25;
+    static constexpr int kPlt2dCnrMax = 25;
+    // 风羽图时间窗容量（≈24h @ 10s/列）。
+    static constexpr int kBarbMaxColumns = 8640;
 
-    PcapTask() = default;
-    explicit PcapTask(const int sec) : durationSec(sec) {}
+    // durationSec / 完成看门狗 expectedDurationMs 在族基 PcapTask（跨卡共有的采集语义）。
+    explicit HfnlTask(const int sec) : PcapTask(sec) {}
 
     [[nodiscard]] QList<QByteArray> buildCommand() const override
     {
@@ -107,11 +119,10 @@ public:
                 QByteArray(reinterpret_cast<const char *>(p1), sizeof p1)};
     }
 
-    [[nodiscard]] int expectedDurationMs() const override { return (durationSec + 2) * 1000; }
-
-    [[nodiscard]] std::unique_ptr<PcapResult> makeResult() const
+    // 族基虚工厂的国实实现：裸累积结果（判齐 = allSpecByte）。
+    [[nodiscard]] std::unique_ptr<PcapResult> makeResult() const override
     {
-        return std::make_unique<PcapResult>();
+        return std::make_unique<HfnlResult>();
     }
 
     // ── TX 参数词汇（0xAA 参数帧 payload）：与 p0/p1 启动包同属这张卡的规范，词典不撕两处
@@ -152,7 +163,7 @@ public:
     // TODO: 硬件支持后在 PcapDevice::buildStopCommand override——解决"上次采集尾巴混进下次"的重入。
 };
 
-// PcapResult 用到 PcapTask 的帧常量，而 PcapTask : TaskBase<PcapResult> 又要求 PcapResult 先完整——
-// 故 PcapResult 类体在前、这两个函数体在后（类外 inline），声明序与依赖序各得其所。
-inline PcapResult::PcapResult() { reserve(PcapTask::allSpecByte); }
-inline bool PcapResult::checkComplete() const { return size() >= PcapTask::allSpecByte; }
+// HfnlResult 用到 HfnlTask 的帧常量，而 HfnlTask : TaskBase<HfnlResult> 又要求 HfnlResult 先完整——
+// 故 HfnlResult 类体在前、这两个函数体在后（类外 inline），声明序与依赖序各得其所。
+inline HfnlResult::HfnlResult() { reserve(HfnlTask::allSpecByte); }
+inline bool HfnlResult::checkComplete() const { return size() >= HfnlTask::allSpecByte; }

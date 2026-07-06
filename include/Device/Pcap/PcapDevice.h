@@ -10,14 +10,14 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
 #include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
-#include "Device/Pcap/hfnlDAQ/PcapTask.h" // PcapTask / PcapResult（型号层：任务+帧定义+0xAA 词汇随卡走）
+#include "Device/Pcap/PcapTask.h" // 族基 PcapTask / PcapResult（机制层只认族基——具体卡的任务经虚工厂来）
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   PcapParams（参数） + PcapSession（pcap_t* 同步阻塞会话）
 //     → PcapHandle（HandleBase<PcapSession> 薄句柄）
-//       → PcapDevice（Device<PcapHandle, PcapTask> 锁骨架 + 状态机）
+//       → PcapDevice（Device<PcapHandle, PcapTask 族基> 锁骨架 + 状态机 + 型号虚工厂）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -209,13 +209,16 @@ private:
 };
 
 // ============================================================
-// PcapDevice — 数采（锁骨架 + 状态机；纯装配落点）
+// PcapDevice — 数采族根（锁骨架 + 状态机 + 型号虚工厂；抽象）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice
+//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice ← HfnlDevice / LidarQDevice…
 //
-// 本类只剩 Handle×Task 的绑定——机制归模板层，型号知识（0xAA 词汇：p0/p1 启动包 +
-// buildParams* 参数帧）整本归 PcapTask（换卡改 Task 不动本层，变化轴判据）。
-// 停机命令待硬件支持后在此 override buildStopCommand（见 PcapTask 尾注 TODO）。
+// B 方案（继承延伸）的设备侧：`Device<PcapHandle, PcapTask 族基>` 只实例化一次，全部卡共用
+// 状态机与提交口；**一台 Device 一种 Task**——每张卡一个 final 子类，只添两样：虚工厂
+// makeAcqTask（族基 durationSec → 本卡任务）+（将来）型号常态钩子/停机命令。上层
+// （RUNManager / 模块协程）持族基引用驱动，型号耦合止于工厂内部。两卡同连 = 两个子类实例
+// 并存（过滤器护栏在 PcapSession::open 把关）。
+// 停机命令待硬件支持后在具体子类 override buildStopCommand（见 HfnlTask 尾注 TODO）。
 // ============================================================
 class PcapDevice : public Device<PcapHandle, PcapTask>
 {
@@ -224,4 +227,8 @@ class PcapDevice : public Device<PcapHandle, PcapTask>
     // 当前没有自定义 signals/slots——result 走 Task 数据通道，断联走 Handle 的 Qt signal。
 public:
     using Device::Device;
+
+    // 型号虚工厂：采集任务由具体卡的子类制造——调用方（RUNManager 采集协程 / 模块测试协程）
+    // 只说"采多久"，不知道也不需要知道对面是哪张卡。
+    [[nodiscard]] virtual std::shared_ptr<PcapTask> makeAcqTask(int durationSec) const = 0;
 };

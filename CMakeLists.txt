@@ -104,11 +104,13 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SerialTask.h     # 云台任务 + kModel（关节作动范围装配落点）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafGMB.h        # 型号 UI 模块（云台参数/测试页 + 自持测试协程，连接后装配）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h       # 族基 PcapTask/PcapResult（一台 Device 一种 Task 的收口点）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice
-        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——任务/帧定义 + 帧处理器 + 型号 UI 模块
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/PcapTask.h       # 数采任务 + 帧数据常量 + 0xAA 词汇（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/FrameProcessor.h # 频谱处理 + 风廓线累积 + 下游分发（随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice（族根抽象 + 虚工厂）
+        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——设备子类 + 任务/帧定义 + 帧处理器 + 型号 UI 模块
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlTask.h       # 国实卡任务 + 帧数据常量 + 0xAA 词汇（随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 国实卡设备子类（虚工厂 makeAcqTask）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/FrameProcessor.h # 频谱处理 + 风廓线累积 + 六路数据汇（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDAQ.h        # 型号 UI 模块（连接后装配，AppWindow 惰性创建）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
         # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备

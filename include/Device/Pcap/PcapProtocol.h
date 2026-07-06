@@ -22,7 +22,7 @@
 //                 返空（pacSend 失败）：设备还没开口，本来就没资格朝它单播。
 //
 // 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容（gain/duration
-// 等设备参数）是随卡走的型号词汇，归 PcapTask（buildParams* / p0/p1）。
+// 等设备参数）是随卡走的型号词汇，归 HfnlTask（buildParams* / p0/p1）。
 // ============================================================
 class PcapProtocol : public ProtocolBase
 {

@@ -17,7 +17,7 @@
 //
 // 单独拆出本文件的原因：NetworkInterfaceInfo + availableInterfaces() 是 UI 组合框
 // （NetworkInterfaceListForComboBox）唯一需要的东西——UI 层不该为了拿一个数据结构和一个
-// 枚举函数，被迫连带拖进 Session/Handle/Device 整套栈（那意味着连带 hfnlDAQ/PcapTask.h、
+// 枚举函数，被迫连带拖进 Session/Handle/Device 整套栈（那意味着连带 hfnlDAQ/HfnlTask.h、
 // Device/DeviceBase.h 的 QThread/协程相关重量级依赖）。PcapDevice.h 里的 PcapSession
 // 也 include 本文件、把 availableDevices() 契约转发到 PcapInfo::availableInterfaces()。
 // ============================================================

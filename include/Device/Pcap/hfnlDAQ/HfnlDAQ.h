@@ -11,15 +11,14 @@
 #include <QTabWidget>
 #include <QWidget>
 #include <QtGlobal>
-#include "AppConfig.h" // PLT* 显示范围（谱维度/门距推导）——本类是 AppWindow 装配职责的型号切片，与其同权直读
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持测试协程）；Locker 随 DeviceBase.h 来
-#include "RUNManager/RUNManager.h" // 参数下发（daq().handle().send）+ 设备引用出借口 daq()（设备实体归编排层拥有）
-#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // 含 ProcessTask（测试协程投帧）
-#include "QCP2DBase.h"
-#include "VTKTab.h"
-#include "WindBarbChart.h"
+#include "RUNManager/RUNManager.h" // installProcessor（帧通路装/卸——设备实体归编排层拥有，配对引用经 ctor 注入）
+#include "Device/Pcap/PcapDevice.h" // 族基设备引用（配对的那台卡；虚工厂 makeAcqTask）
+#include "Device/Pcap/hfnlDAQ/HfnlTask.h" // 同夹型号常量（采集参数 k* + 0xAA 词汇 buildParams*）
+#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // 处理器 + 六路数据汇（含 ProcessTask，测试协程投帧）
+#include "VTKTab.h" // 3D 上层 UI（按引用装配 processor_ 的控制器）
 
 // ============================================================
 // HfnlDAQ — 国实采集卡的型号 UI 模块（连接后装配：参数/测试页 + 六张图 + 帧处理器）
@@ -34,12 +33,13 @@
 // 采集测试协程**自持**（testCoro_ 槽 + Locker(daq)，帧直投自家 processor_）——设备自测试是
 // 型号内政，不经 RUNManager（那里只留采集编排）；与采集 RUN 的互斥由设备锁天然保证。
 //
-// ── 所有权 / 析构序（对齐原 AppWindow 的声明序纪律）──────
-//   本类值持有六图与处理器；addTab 会把图 reparent 给宿主 TabWidget，但**所有权仍在本类**
-//   ——AppWindow 把本类声明为最末成员（unique_ptr），保证先于两个宿主析构：值成员析构时
-//   自动从宿主摘除，无双删。类内声明序 = 构造序（析构逆序）：
-//     2D/风羽 4 图 → processor_（喂图 worker，析构 quit+wait 先停）→ VTKTab×2（引用
-//     processor_ 拥有的 3D 控制器，须先于它亡）。
+// ── 所有权 / 析构序 ─────────────────────────────────────
+//   六路数据汇（3D 控制器 + 2D + 风羽图）**全归 processor_ 拥有**（谱的消费端一体：算 + 汇 +
+//   图，量程由同夹 HfnlTask 常量注入）——本类只把 widget 挂上宿主 Tab（addTab 会 reparent，
+//   但所有权仍在 processor_ 的值成员）。AppWindow 把本类声明为最末成员（unique_ptr），保证
+//   先于两个宿主析构：图表析构时自动从宿主摘除，无双删。类内声明序 = 构造序（析构逆序）：
+//     processor_（含六汇；析构先 quit+wait 停 worker 再亡图）→ VTKTab×2（引用 processor_
+//     拥有的 3D 控制器，须先于它亡）→ testCoro_（最先亡：先把在跑的测试 cancel 干净）。
 //   ~HfnlDAQ 首事是把处理器从 RUNManager 卸下（RUNManager 声明在前、死在后，引用安全）。
 // ============================================================
 class HfnlDAQ final : public QObject
@@ -47,35 +47,24 @@ class HfnlDAQ final : public QObject
     Q_OBJECT
 
 public:
+    // device = 本模块配对的那台卡（多卡同连时各模块打各的实例，不摸"那台 DAQ"的全局概念）。
     HfnlDAQ(const std::function<void(const QString &)> &showMsg, RUNManager &runManager,
-            QTabWidget &dockTabs, QTabWidget &chartTabs)
+            PcapDevice &device, QTabWidget &dockTabs, QTabWidget &chartTabs)
         : params(showMsg), test(showMsg), // params/test 声明在 public 段（先于私有数据），初始化列表按声明序
-          runManager_(runManager), dockTabs_(&dockTabs), chartTabs_(&chartTabs), showMsg_(showMsg),
-          hom2D_{{PcapTask::homSpecDbin, PcapTask::homDBinDist},
-                 AppConfig::PLT2DHOM::distMin, AppConfig::PLT2DHOM::distMax,
-                 AppConfig::PLT2DHOM::wsMin, AppConfig::PLT2DHOM::wsMax,
-                 AppConfig::PLT2DHOM::cnrMin, AppConfig::PLT2DHOM::cnrMax, showMsg},
-          cdl2D_{{PcapTask::cdlSpecDbin, PcapTask::cdlDBinDist},
-                 AppConfig::PLT2DCDL::distMin, AppConfig::PLT2DCDL::distMax,
-                 AppConfig::PLT2DCDL::wsMin, AppConfig::PLT2DCDL::wsMax,
-                 AppConfig::PLT2DCDL::cnrMin, AppConfig::PLT2DCDL::cnrMax, showMsg},
-          homBarb_{{PcapTask::homSpecDbin, kBarbMaxColumns},
-                   AppConfig::PLT2DHOM::distMax, PcapTask::homSpecDbin,
-                   PcapTask::homSpecDbin, showMsg},
-          cdlBarb_{{PcapTask::cdlSpecDbin, kBarbMaxColumns},
-                   AppConfig::PLT2DCDL::distMax, 100, PcapTask::cdlSpecDbin, showMsg},
-          processor_(showMsg, hom2D_, cdl2D_, homBarb_, cdlBarb_),
+          runManager_(runManager), device_(device), dockTabs_(&dockTabs), chartTabs_(&chartTabs), showMsg_(showMsg),
+          processor_(showMsg), // 六路数据汇（3D 控制器 + 2D + 风羽图）随处理器一体构造，量程取自 HfnlTask
           hom3D_(processor_.hom3DController()), cdl3D_(processor_.cdl3DController())
     {
-        // ── 挂载：两页进 DAQDock 的 TabWidget、六图进中央图表 Tab（记 index 供显隐）──
+        // ── 挂载：两页进 DAQDock 的 TabWidget、六图进中央图表 Tab（记 index 供显隐）。
+        //    图归 processor_ 拥有，本类只借引用挂载（addTab reparent 不夺所有权）──
         dockIdx_ = {dockTabs.addTab(buildParamsTab(), "采集参数"),
                     dockTabs.addTab(buildTestTab(), "采集测试")};
         chartIdx_ = {chartTabs.addTab(&hom3D_, "HOM 功率谱 3D"),
                      chartTabs.addTab(&cdl3D_, "CDL 功率谱 3D"),
-                     chartTabs.addTab(&hom2D_, "HOM 风速 | CNR"),
-                     chartTabs.addTab(&cdl2D_, "CDL 风速 | CNR"),
-                     chartTabs.addTab(&homBarb_, "HOM 风羽图"),
-                     chartTabs.addTab(&cdlBarb_, "CDL 风羽图")};
+                     chartTabs.addTab(&processor_.hom2D(), "HOM 风速 | CNR"),
+                     chartTabs.addTab(&processor_.cdl2D(), "CDL 风速 | CNR"),
+                     chartTabs.addTab(&processor_.homBarb(), "HOM 风羽图"),
+                     chartTabs.addTab(&processor_.cdlBarb(), "CDL 风羽图")};
 
         // PMF：receiver=this → 连接寿命挂在 this 上，析构自动断连。
         connect(params.btnSend, &QPushButton::clicked, this, &HfnlDAQ::onSendParams);
@@ -99,12 +88,12 @@ public:
                 chartTabs_->setTabVisible(i, on);
     }
 
-    // ── 采集参数（默认值/范围 = PcapTask 高层协议常量，直读）────
+    // ── 采集参数（默认值/范围 = HfnlTask 高层协议常量，直读）────
     struct Params {
         explicit Params(const std::function<void(const QString &)> &m)
-            : gain("增益", PcapTask::kGainDefault, PcapTask::kGainMin, PcapTask::kGainMax, m),
-              maxValue("最大值", PcapTask::kMaxValueDefault, PcapTask::kMaxValueMin, PcapTask::kMaxValueMax, m),
-              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
+            : gain("增益", HfnlTask::kGainDefault, HfnlTask::kGainMin, HfnlTask::kGainMax, m),
+              maxValue("最大值", HfnlTask::kMaxValueDefault, HfnlTask::kMaxValueMin, HfnlTask::kMaxValueMax, m),
+              duration("累积时长（s）", HfnlTask::kDurationDefault, HfnlTask::kDurationMin, HfnlTask::kDurationMax, m) {}
         IntParamForLineEdit gain;
         IntParamForLineEdit maxValue;
         IntParamForLineEdit duration;
@@ -115,7 +104,7 @@ public:
     struct Test {
         explicit Test(const std::function<void(const QString &)> &m)
             : save("保存数据", false, m),
-              duration("累积时长（s）", PcapTask::kDurationDefault, PcapTask::kDurationMin, PcapTask::kDurationMax, m) {}
+              duration("累积时长（s）", HfnlTask::kDurationDefault, HfnlTask::kDurationMin, HfnlTask::kDurationMax, m) {}
         BoolForCheckBox save;
         IntParamForLineEdit duration;
         QPointer<QPushButton> btnStart = new QPushButton("开始采集");
@@ -123,13 +112,13 @@ public:
     } test;
 
 private slots:
-    // 词典取词（PcapTask::buildParams*）→ pacSend 上信封（意图在 UI，词在规范类）。
+    // 词典取词（HfnlTask::buildParams*）→ pacSend 上信封（意图在 UI，词在规范类）。
     void onSendParams()
     {
-        const auto &h = runManager_.daq().handle();
-        h.send(PcapTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
-            h.send(PcapTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
-            h.send(PcapTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
+        const auto &h = device_.handle();
+        h.send(HfnlTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
+            h.send(HfnlTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
+            h.send(HfnlTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
     }
 
     // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧直投自家 processor_）
@@ -137,8 +126,6 @@ private slots:
     void onTestStop() { stopTest(); }
 
 private:
-    static constexpr int kBarbMaxColumns = 8640; // 风羽图时间窗容量（≈24h @ 10s/列）
-
     // ── 自持采集测试（start/stop/协程体三件套，照抄 RUNManager 的运行模块模式）──
     bool startTest(const int durationSec, const bool save)
     {
@@ -161,7 +148,7 @@ private:
     // 它的 installProcessor 观测口是给采集 RUN 用的）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        Locker locker(runManager_.daq());
+        Locker locker(device_);
         if (!locker)
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
@@ -175,7 +162,7 @@ private:
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
             auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                runManager_.daq(), locker.lock(), std::make_shared<PcapTask>(durationSec));
+                device_, locker.lock(), device_.makeAcqTask(durationSec));
             if (!daqResult)
             {
                 showMsg_("采集卡 任务失败 / 测试取消");
@@ -210,17 +197,14 @@ private:
     }
 
     RUNManager &runManager_;
+    PcapDevice &device_;             // 配对的那台卡（族基引用；测试协程/参数下发全打它）
     QPointer<QTabWidget> dockTabs_;  // 宿主：DAQDock 的页容器（本类只挂/显隐，不拥有）
     QPointer<QTabWidget> chartTabs_; // 宿主：AppWindow 中央图表 Tab
     const std::function<void(const QString &)> showMsg_; // 状态栏消息口（测试协程/守卫用）
 
-    // ── 绘图模块（值持有；声明序 = 原 AppWindow 的析构纪律，见类头注释）──
-    QCP2DBase hom2D_;
-    QCP2DBase cdl2D_;
-    WindBarbChart homBarb_;
-    WindBarbChart cdlBarb_;
-    FrameProcessor processor_; // 帧处理器（拥有两路 3D 控制器；喂上面四图）
-    VTKTab hom3D_;             // 在 processor_ 之后：按引用装配其 3D 控制器，析构先亡
+    // ── 帧处理器（拥有全部六路数据汇：3D 控制器 ×2 + 2D ×2 + 风羽 ×2）与 3D 上层 UI ──
+    FrameProcessor processor_;
+    VTKTab hom3D_; // 在 processor_ 之后：按引用装配其 3D 控制器，析构先亡
     VTKTab cdl3D_;
 
     std::array<int, 2> dockIdx_{};  // 参数/测试页在宿主里的 index

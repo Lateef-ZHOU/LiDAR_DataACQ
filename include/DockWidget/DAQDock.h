@@ -38,7 +38,7 @@ public:
         QByteArray deviceMAC;
         quint32 deviceIPv4;
         int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（gain/maxValue/duration）随型号模块走（HfnlDAQ::Params 直读 PcapTask::k*），
+        // 采集参数（gain/maxValue/duration）随型号模块走（HfnlDAQ::Params 直读 HfnlTask::k*），
         // 不在本 Dock、也不经 AppConfig→AppWindow 下发。
     };
 

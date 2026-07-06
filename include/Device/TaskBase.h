@@ -12,7 +12,7 @@
 // 故改名 Task。多步编排在 RUNManager。
 //
 // 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件，随设备族收子夹：
-//   Device/Serial/sqafGMB/SerialTask.h · Device/Pcap/hfnlDAQ/PcapTask.h · Device/Sleep/stdSleep/SleepTask.h
+//   Device/Serial/sqafGMB/SerialTask.h · Device/Pcap/hfnlDAQ/HfnlTask.h · Device/Sleep/stdSleep/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）
@@ -123,7 +123,7 @@ class Device;
 // ============================================================
 // TaskBase<ResultT> — Task 公共契约 + operation-state（交付载荷 + 续体）
 //
-// 架构上 SerialTask / PcapTask 永远经 Device<Handle, Task> 模板持有，不存在
+// 架构上 SerialTask / PcapTask（族基）永远经 Device<Handle, Task> 模板持有，不存在
 // unique_ptr<TaskBase> 这种 runtime 多态用法。本基类两个职责：
 //
 //   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类

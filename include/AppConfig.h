@@ -1,7 +1,6 @@
 #pragma once
 #include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
 #include <QtGlobal>
-#include "Device/Pcap/hfnlDAQ/PcapTask.h" // PLT* 显示范围由 DAQ 谱维度/门距推导（帧常量并在 PcapTask 类内；绘图特例待后续）
 
 // ============================================================
 // AppConfig — 全局参数默认值（编译期常量）
@@ -17,22 +16,13 @@
 //   AppConfig::GMBSerial            GMB 串口
 //   AppConfig::RUNFixedAxis         RUN 定轴采集
 //   AppConfig::RUNFourAxis          RUN 四轴采集（等距/自定合并）
-//   AppConfig::PLT3DHOM             PLT 3D HOM 功率谱显示范围
-//   AppConfig::PLT3DCDL             PLT 3D CDL 功率谱显示范围
-//   AppConfig::PLT2DHOM             PLT 2D HOM 显示范围
-//   AppConfig::PLT2DCDL             PLT 2D CDL 显示范围
+//   AppConfig::SiteCalib            RUN 站点标定
 //
-// 数据处理/包协议常量（编译期固定、非 UI 参数）已迁出为 PcapTask 类内静态常量（随采集卡走，Task 层）。
-// 本文件只留 UI 参数默认值/范围，读者收紧到 AppWindow 一处。
+// 本文件**不再为设备型号内的参数负责**：数据处理/包协议常量、采集参数范围、绘图显示范围
+// （原 PLT3D*/PLT2D*，由谱维度/门距推导）全部随卡住 HfnlTask 类内静态常量（型号夹最底层
+// 文件），FrameProcessor 构图时装配注入 ChartWidget 基类——本文件对型号零依赖。
+// 只留 UI 参数默认值/范围（机制层连接配置 + RUN 编排默认），读者收紧到 AppWindow 一处。
 // ============================================================
-
-// 3D 功率谱图配置（供 VTK3DController 读取）；HOM/CDL 两通道由 Chart3D 选，AppConfig::plt3d(ch) 装配分发。
-struct VTK3DConfig {
-    int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
-    int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
-    qint64 valMin, valMax; // 功率谱范围量程
-};
-enum class Chart3D { HOM, CDL };
 
 namespace AppConfig {
     // ── DAQ 网络 ─────────────────────────────────────────────────
@@ -50,7 +40,7 @@ namespace AppConfig {
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
     } // namespace DAQNetwork
 
-    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 PcapTask::kGain*/kMaxValue*/kDuration*。
+    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入 HfnlTask::kGain*/kMaxValue*/kDuration*。
     // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——协议期常量随词典走，并入 SerialProtocol::k*；
     // 云台轴作动范围的唯一事实源是 SerialProtocol::kPan*/kTilt*（SerialTask::kModel 构造亦取此）。
 
@@ -67,7 +57,7 @@ namespace AppConfig {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = PcapTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlTask::kDuration*（直取）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -78,7 +68,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = PcapTask::kDuration*（直取）。
+        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlTask::kDuration*（直取）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
@@ -112,78 +102,7 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // DAQ 帧数据常量（谱维度、频率↔风速、门↔距离、包尺寸）已并入 PcapTask 类内静态常量。
-    // 下面 PLT* 显示范围是 UI 参数，但由谱维度/门距推导，故引 PcapTask::*（绘图特例待后续）。
-
-    // ── PLT 3D HOM 功率谱显示范围 ────────────────────────────────
-    // HOM 像素值 = I² + Q²（I/Q 各 21 bit），物理最大 ≈ 8.8×10¹²
-    // Row = 距离门轴 [0, homSpecDbin=80]，Col = 频率值轴 [0, homSpecFreq=160]
-    namespace PLT3DHOM {
-        static constexpr int rowMin = 0;
-        static constexpr int rowMax = PcapTask::homSpecDbin; // 80
-
-        static constexpr int colMin = 0;
-        static constexpr int colMax = PcapTask::homSpecFreq; // 160
-
-        // 物理最大值 2×(2²¹−1)² ≈ 8.8×10¹²，取整数上界 10¹³
-        static constexpr qint64 valMin = 0;
-        static constexpr qint64 valMax = Q_INT64_C(9999999999999);
-    } // namespace PLT3DHOM
-
-    // ── PLT 3D CDL 功率谱显示范围 ────────────────────────────────
-    // CDL 像素值为 42-bit 整数，物理最大 ≈ 4.4×10¹²
-    // Row = 距离门轴 [0, cdlSpecDbin=400]，Col = 频率值轴 [0, cdlSpecFreq=80]
-    namespace PLT3DCDL {
-        static constexpr int rowMin = 0;
-        static constexpr int rowMax = PcapTask::cdlSpecDbin; // 400
-
-        static constexpr int colMin = 0;
-        static constexpr int colMax = PcapTask::cdlSpecFreq; // 80
-
-        // 物理最大值 2⁴²−1 ≈ 4.4×10¹²，取整数上界 10¹³
-        static constexpr qint64 valMin = 0;
-        static constexpr qint64 valMax = Q_INT64_C(9999999999999);
-    } // namespace PLT3DCDL
-
-    // 按通道装配 3D 图配置——PLT3D* 常量只此一处对外分发，消费方（VTK3DController）只认 plt3d(ch)。
-    inline VTK3DConfig plt3d(const Chart3D ch) {
-        switch (ch) {
-            case Chart3D::HOM:
-                return {PLT3DHOM::rowMin, PLT3DHOM::rowMax, PLT3DHOM::colMin, PLT3DHOM::colMax,
-                        PLT3DHOM::valMin, PLT3DHOM::valMax};
-            case Chart3D::CDL:
-                return {PLT3DCDL::rowMin, PLT3DCDL::rowMax, PLT3DCDL::colMin, PLT3DCDL::colMax,
-                        PLT3DCDL::valMin, PLT3DCDL::valMax};
-        }
-        return {}; // 不可达（枚举穷尽）
-    }
-
-    // ── PLT 2D HOM 显示范围 ──────────────────────────────────────
-    // Dist（米）：上限 = 80门×150 m/门 = 12000 m
-    // WS（m/s）：物理范围 ±60 m/s
-    // CNR（dB）：物理范围 ±25 dB
-    namespace PLT2DHOM {
-        static constexpr int distMin = 0;
-        static constexpr int distMax = PcapTask::homSpecDbin * PcapTask::homDBinDist; // 80 × 150 m
-
-        static constexpr int wsMin = -60;
-        static constexpr int wsMax = 60;
-
-        static constexpr int cnrMin = -25;
-        static constexpr int cnrMax = 25;
-    } // namespace PLT2DHOM
-
-    // ── PLT 2D CDL 显示范围 ──────────────────────────────────────
-    // Dist（米）：上限 = 400门×60 m/门 = 24000 m
-    // WS / CNR 同 HOM
-    namespace PLT2DCDL {
-        static constexpr int distMin = 0;
-        static constexpr int distMax = PcapTask::cdlSpecDbin * PcapTask::cdlDBinDist; // 400 × 60 m
-
-        static constexpr int wsMin = -60;
-        static constexpr int wsMax = 60;
-
-        static constexpr int cnrMin = -25;
-        static constexpr int cnrMax = 25;
-    } // namespace PLT2DCDL
+    // 绘图显示范围（原 PLT3D*/PLT2D* + plt3d 装配函数）已随卡迁 HfnlTask::kPlt*——
+    // 谱维度/门距是型号事实，推导出的显示范围自然也随型号走；VTK3DConfig 结构随消费方向
+    // 迁 VTK3DController.h（图表基类自己的词汇），Chart3D 枚举随 plt3d 一并消亡。
 } // namespace AppConfig

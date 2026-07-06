@@ -17,7 +17,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Device/Pcap/hfnlDAQ/PcapTask.h" // 谱维度 / 频率↔风速 / 门↔距离（同夹型号件：帧常量并在 PcapTask 类内）
+#include "Device/Pcap/hfnlDAQ/HfnlTask.h" // 谱维度 / 频率↔风速 / 门↔距离（同夹型号件：帧常量并在 HfnlTask 类内）
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "FrameProcessor/FrameSaver.h"
@@ -101,7 +101,7 @@ inline void FrameWorker::process(std::shared_ptr<const ProcessTask> task)
     if (!task || !task->rawFrame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
-    using DC = PcapTask; // 帧常量已并入 PcapTask 类（namespace 别名随之换 using）
+    using DC = HfnlTask; // 帧常量已并入 HfnlTask 类（namespace 别名随之换 using）
     // 0. 落盘原始帧
     FrameSaver::saveRawFrame(task);
 
@@ -239,7 +239,7 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 }
 
 // ============================================================
-// FrameProcessor — 频谱处理 + 风廓线累积 + 下游分发（header-only）
+// FrameProcessor — 频谱处理 + 风廓线累积 + 数据汇（六图）拥有者（header-only）
 //
 // 线程模型（对齐 Session 模式，零 moveToThread）：
 //   · FrameProcessor 继承 QThread 并**重写 run()**：worker 在 run() 体内（即 worker
@@ -261,15 +261,29 @@ class FrameProcessor : public QThread
 {
     Q_OBJECT
 public:
-    // 拥有两个 3D 控制器（下层数据引擎，唯一读 AppConfig）：ctor 收 showMsg 现场造 HOM/CDL 两路；
-    // VTKTab 经 hom3DController()/cdl3DController() 按引用拿去接渲染。2D / 风羽图是型号模块
-    // （HfnlDAQ）拥有的 widget，本类只按引用喂——模块声明序保证四图先构造、后析构。
-    explicit FrameProcessor(const std::function<void(const QString &)> &showMsg,
-                            QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                            WindBarbChart &homBarb, WindBarbChart &cdlBarb,
-                            QObject *parent = nullptr)
-        : QThread(parent), hom3D_(Chart3D::HOM, showMsg), cdl3D_(Chart3D::CDL, showMsg),
-          hom2D_(hom2D), cdl2D_(cdl2D), homBarb_(homBarb), cdlBarb_(cdlBarb)
+    // 拥有全部六路数据汇（谱的消费端一体：算 + 汇 + 图）：3D 控制器 ×2 + 2D 风速|CNR ×2 +
+    // 风羽图 ×2，量程/维度全部由同夹 HfnlTask 常量装配注入（基类 + 传参创建实例——ChartWidget
+    // 层对型号零认知，AppConfig 不再插手型号内参数）。型号模块（HfnlDAQ）只经访问器把 widget
+    // 挂上宿主 Tab，不拥有图。本类 GUI 线程构造 → 图表天然 GUI 亲和；worker 只经引用 invokeMethod 喂。
+    explicit FrameProcessor(const std::function<void(const QString &)> &showMsg, QObject *parent = nullptr)
+        : QThread(parent),
+          hom3D_(VTK3DConfig{0, HfnlTask::homSpecDbin, 0, HfnlTask::homSpecFreq,
+                             HfnlTask::kPlt3dValMin, HfnlTask::kPlt3dValMax}, showMsg),
+          cdl3D_(VTK3DConfig{0, HfnlTask::cdlSpecDbin, 0, HfnlTask::cdlSpecFreq,
+                             HfnlTask::kPlt3dValMin, HfnlTask::kPlt3dValMax}, showMsg),
+          hom2D_{{HfnlTask::homSpecDbin, HfnlTask::homDBinDist},
+                 HfnlTask::kPlt2dDistMin, HfnlTask::kPlt2dHomDistMax,
+                 HfnlTask::kPlt2dWsMin, HfnlTask::kPlt2dWsMax,
+                 HfnlTask::kPlt2dCnrMin, HfnlTask::kPlt2dCnrMax, showMsg},
+          cdl2D_{{HfnlTask::cdlSpecDbin, HfnlTask::cdlDBinDist},
+                 HfnlTask::kPlt2dDistMin, HfnlTask::kPlt2dCdlDistMax,
+                 HfnlTask::kPlt2dWsMin, HfnlTask::kPlt2dWsMax,
+                 HfnlTask::kPlt2dCnrMin, HfnlTask::kPlt2dCnrMax, showMsg},
+          homBarb_{{HfnlTask::homSpecDbin, HfnlTask::kBarbMaxColumns},
+                   HfnlTask::kPlt2dHomDistMax, HfnlTask::homSpecDbin,
+                   HfnlTask::homSpecDbin, showMsg},
+          cdlBarb_{{HfnlTask::cdlSpecDbin, HfnlTask::kBarbMaxColumns},
+                   HfnlTask::kPlt2dCdlDistMax, 100, HfnlTask::cdlSpecDbin, showMsg}
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
@@ -283,9 +297,14 @@ public:
         wait();
     }
 
-    // 下层 3D 控制器（本类拥有）供上层 VTKTab 接渲染 —— 经 RUNManager 转发到 AppWindow。
+    // 数据汇访问器：3D 控制器给 VTKTab 接渲染，2D/风羽 widget 给型号模块挂上宿主 Tab。
+    // 全部按引用出借——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一保证）。
     [[nodiscard]] VTK3DController &hom3DController() { return hom3D_; }
     [[nodiscard]] VTK3DController &cdl3DController() { return cdl3D_; }
+    [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
+    [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
+    [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
+    [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
     // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(task) 直接
@@ -313,12 +332,13 @@ protected:
 
 private:
     // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
-    // hom3D_/cdl3D_ 是**本类拥有**的下层控制器（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用
-    // invokeMethod 喂谱）；2D / 风羽图是上层 widget，按引用持有。
+    // 六路数据汇全部**本类拥有**（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
+    // 投事件）。析构序：~FrameProcessor 先 quit+wait 停 worker，成员图表随后才亡——喂图引用
+    // 与图同主，寿命结构性成立，不再依赖外部持有者的声明序契约。
     VTK3DController hom3D_;
     VTK3DController cdl3D_;
-    QCP2DBase &hom2D_;
-    QCP2DBase &cdl2D_;
-    WindBarbChart &homBarb_;
-    WindBarbChart &cdlBarb_;
+    QCP2DBase hom2D_;
+    QCP2DBase cdl2D_;
+    WindBarbChart homBarb_;
+    WindBarbChart cdlBarb_;
 };

@@ -3,7 +3,7 @@
 #include "RUNManager/RunPlan.h"   // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
 #include "Device/Serial/SerialDevice.h" // SerialDevice（同文件含 SerialSession / SerialHandle）
-#include "Device/Pcap/PcapDevice.h"     // PcapDevice（同文件含 PcapSession / PcapHandle）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡设备子类（本层是装配根：实例化具体型号，驱动只经族基 PcapDevice&）
 #include "Device/Sleep/SleepDevice.h"   // SleepDevice（可取消的定时等待；同文件含 SleepSession / SleepHandle）
 #include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // 帧处理器类型（随卡走；实例由型号模块拥有，此处只观测）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock/模块。
@@ -68,10 +68,12 @@ public:
 
     // ── 设备访问 ──────────────────────────────────────────────
     // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
-    [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
-    [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / submitTask
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
+    // DAQ 出借的是**族基** PcapDevice&：调用方经虚工厂 makeAcqTask 拿任务，型号无涉
+    // （本层是装配根：成员实例化具体型号 HfnlDevice，加国耀 = 平行加一台 LidarQDevice 成员 + 出借口）。
+    [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
+    [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     [[nodiscard]] SerialDevice &ptz() { return ptz_; }
     [[nodiscard]] PcapDevice &daq() { return daq_; }
 
@@ -175,11 +177,11 @@ private:
                     }
                 }
 
-                // ③ 数采
+                // ③ 数采（任务经设备的型号虚工厂来——本层只说"采多久"，不认识具体卡）
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
                 auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                    daq_, locker.lock(), std::make_shared<PcapTask>(durationSec));
+                    daq_, locker.lock(), daq_.makeAcqTask(durationSec));
                 if (!daqResult)
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 采集取消");
@@ -203,7 +205,7 @@ private:
     // 时刻最多跑一种（DAQ/GMB 测试可与扫描并发，但都不碰 sleep_）。日后若要
     // 多扫描并发各自等待，再多申请几个 SleepDevice 即可——彼此完全独立。
     SerialDevice ptz_;
-    PcapDevice daq_;
+    HfnlDevice daq_;     // 国实卡（成员类型 = 具体型号：本层即装配根；对外出借族基引用）
     SleepDevice sleep_;  // 伪设备：单轴里"云台沉降"的可取消等待（统一 statusBar 构造）
 
     // [主] 帧处理器观测口（型号模块拥有实例；installProcessor 装/卸）。协程主线程读，判空丢帧。

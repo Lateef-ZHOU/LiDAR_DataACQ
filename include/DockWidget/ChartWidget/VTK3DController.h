@@ -10,9 +10,18 @@
 #include <QMetaType>
 #include <QObject>
 #include <QString>
-#include "AppConfig.h" // VTK3DConfig / Chart3D / AppConfig::plt3d
+#include <QtGlobal>
 #include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
+
+// ── 3D 功率谱图配置（本基类自己的词汇，原住 AppConfig）──
+// 数值由型号层供给（如 HfnlTask::kPlt3d* + 谱维度帧常量），FrameProcessor 装配后经 ctor 注入
+// ——基类 + 传参创建实例，本图表层对型号 / AppConfig 零认知。
+struct VTK3DConfig {
+    int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
+    int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
+    qint64 valMin, valMax; // 功率谱范围量程
+};
 
 // 绘图信号载荷：一份**脱钩快照 Image**（vtkImageData）。注册成 Qt 元类型 → 日后控制器移到 worker 线程时，
 // processed(Image) 可经 QueuedConnection 安全跨线程投给 GUI 的 Panel（值语义拷指针、快照独立于本类管线）。
@@ -26,8 +35,8 @@ Q_DECLARE_METATYPE(vtkSmartPointer<vtkImageData>)
 // 拿本控制器：Panel 监听 processed(Image) 拿到快照后自建几何渲染；「UI 需要的参数」(row/col/val) 就隐含在
 // 本控制器里，自持自连。
 //
-// 职责：**唯一读 AppConfig 的人**（ctor 收 Chart3D，委托到 plt3d(ch)）：读量程建参数(row/col/val)；
-// updateSpectrum 供 Processor 喂原始谱；applyAndRefresh 做 clamp 值域抹平 + VOI 空间裁剪，产出一份
+// 职责：配置注入（ctor 收 VTK3DConfig，数值由型号层装配——不再读 AppConfig）：按量程建参数
+// (row/col/val)；updateSpectrum 供 Processor 喂原始谱；applyAndRefresh 做 clamp 值域抹平 + VOI 空间裁剪，产出一份
 // **脱钩快照 Image** 经 processed(Image) 信号交给 Panel。不再在构造期跨对象搭渲染管线、也不暴露 outputPort：
 // 绘图数据一律走信号载荷，控制器与 Panel 的 VTK 管线彼此独立（无共享易变对象 → 天然可跨线程）。
 // clamp 恒从自持原始谱重钳（无漂移）；VOI 塌缩轴=全幅（直拷 vtkImage，VOI 不执行）。
@@ -35,29 +44,9 @@ Q_DECLARE_METATYPE(vtkSmartPointer<vtkImageData>)
 class VTK3DController : public QObject {
     Q_OBJECT
 public:
-    VTK3DController(const Chart3D channel, const std::function<void(const QString &)> &m, QObject *parent = nullptr)
-        : VTK3DController(AppConfig::plt3d(channel), m, parent) {} // 唯一读 AppConfig 处
-
-    // 供 FrameProcessor 喂谱。DeepCopy 进自持缓冲：不 alias 上游易变缓冲（worker 可能复用 → 漂移）；
-    // 每帧一次归属拷贝（微秒级），换数据稳定 + clamp 旁路可安全用 rawScalars_。
-    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) {
-        if (!rawScalars_)
-            rawScalars_ = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-        rawScalars_->DeepCopy(const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
-        applyAndRefresh();
-    }
-
-    // 最近一帧脱钩快照（Panel 构造时取来做首帧渲染；后续帧走 processed 信号）。
-    [[nodiscard]] vtkSmartPointer<vtkImageData> currentImage() const { return displayImage_; }
-    [[nodiscard]] IntRangeForSlider &rowParam() { return row_; }
-    [[nodiscard]] IntRangeForSlider &colParam() { return col_; }
-    [[nodiscard]] Int64RangeForLineEdit &valParam() { return val_; }
-
-signals:
-    void processed(vtkSmartPointer<vtkImageData> image); // 裁剪好的快照 Image → Panel 接收后渲染
-
-private:
-    explicit VTK3DController(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
+    // 配置注入入口：量程数值由型号层（FrameProcessor 从 HfnlTask 常量装配）传入。
+    explicit VTK3DController(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m,
+                             QObject *parent = nullptr)
         : QObject(parent), cfg_(cfg),
           row_("距离门范围", cfg.rowMin, cfg.rowMax, cfg.rowMin, cfg.rowMax, m),
           col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
@@ -81,6 +70,25 @@ private:
         applyAndRefresh(); // 产出首帧零谱快照（此刻消费端未连，Panel 构造时经 currentImage() 主动取首帧）
     }
 
+    // 供 FrameProcessor 喂谱。DeepCopy 进自持缓冲：不 alias 上游易变缓冲（worker 可能复用 → 漂移）；
+    // 每帧一次归属拷贝（微秒级），换数据稳定 + clamp 旁路可安全用 rawScalars_。
+    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) {
+        if (!rawScalars_)
+            rawScalars_ = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+        rawScalars_->DeepCopy(const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
+        applyAndRefresh();
+    }
+
+    // 最近一帧脱钩快照（Panel 构造时取来做首帧渲染；后续帧走 processed 信号）。
+    [[nodiscard]] vtkSmartPointer<vtkImageData> currentImage() const { return displayImage_; }
+    [[nodiscard]] IntRangeForSlider &rowParam() { return row_; }
+    [[nodiscard]] IntRangeForSlider &colParam() { return col_; }
+    [[nodiscard]] Int64RangeForLineEdit &valParam() { return val_; }
+
+signals:
+    void processed(vtkSmartPointer<vtkImageData> image); // 裁剪好的快照 Image → Panel 接收后渲染
+
+private:
     void applyAndRefresh() {
         // clamp：写进 vtkImage 的 scalars（自持原始 → 无漂移）。lower==upper 不钳，直接用原始（曲面不留洞）。
         const qint64 valLo = val_.lower(), valHi = val_.upper();
