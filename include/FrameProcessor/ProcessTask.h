@@ -9,24 +9,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 #include "Algorithm/SO3.h" // Actuation（本帧世界朝向作动量，方向无坐标系含义由本层赋义）
-
-// ============================================================
-// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定风廓线累积行为）
-//
-// 风廓线由一轮多束（≥4 个不同方位）反演而来。每帧声明自己处于这一组的哪一段：
-//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
-//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
-//   Middle —— 中间束：直接存。
-//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
-// 取代原先「轮末 submit(nullptr)」标记——nullptr 不携带 save 等信息，改由 Last 帧自带。
-// ============================================================
-enum class ProfilePhase
-{
-    None,
-    First,
-    Middle,
-    Last
-};
+#include "Device/Pcap/PcapTask.h" // ProfilePhase（采集出处词汇已下沉数采族根——设备族运载、本处理层消费）
 
 // ============================================================
 // ProcessTask — 一帧采集的处理任务（纯数据载体，不含处理产物）

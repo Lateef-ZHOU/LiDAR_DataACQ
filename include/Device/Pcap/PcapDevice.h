@@ -214,10 +214,10 @@ private:
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice ← HfnlDevice / LidarQDevice…
 //
 // B 方案（继承延伸）的设备侧：`Device<PcapHandle, PcapTask 族基>` 只实例化一次，全部卡共用
-// 状态机与提交口；**一台 Device 一种 Task**——每张卡一个 final 子类，只添两样：虚工厂
-// makeAcqTask（族基 durationSec → 本卡任务）+（将来）型号常态钩子/停机命令。上层
-// （RUNManager / 模块协程）持族基引用驱动，型号耦合止于工厂内部。两卡同连 = 两个子类实例
-// 并存（过滤器护栏在 PcapSession::open 把关）。
+// 状态机与提交口；**一台 Device 一种 Task**——每张卡一个 final 子类，只添三样：虚工厂
+// makeAcqTask（族基 durationSec → 本卡任务）+ 帧汇点 submitFrame（成果 → 本卡处理管线）
+// +（将来）停机命令。上层（RUNManager / 模块协程）持族基引用驱动，型号耦合止于工厂与
+// 汇点内部。两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）。
 // 停机命令待硬件支持后在具体子类 override buildStopCommand（见 HfnlTask 尾注 TODO）。
 // ============================================================
 class PcapDevice : public Device<PcapHandle, PcapTask>
@@ -231,4 +231,10 @@ public:
     // 型号虚工厂：采集任务由具体卡的子类制造——调用方（RUNManager 采集协程 / 模块测试协程）
     // 只说"采多久"，不知道也不需要知道对面是哪张卡。
     [[nodiscard]] virtual std::shared_ptr<PcapTask> makeAcqTask(int durationSec) const = 0;
+
+    // 型号虚汇点（与虚工厂对偶：工厂"造任务"、汇点"收成果"）：完成的采集结果连同出处元
+    // 数据交回设备，具体卡的子类转给**自家**处理管线——调用方对处理器 / ProcessTask 零认知，
+    // 驱动哪台就投哪台（多卡天然成立，"一份上交（deliver 给协程）、一份虚派发（本口）"）。
+    // 杀鸡取卵（takeFrame）在官邸完成：result 按值交回，调用方手里无残留。[主] 协程恢复处调用。
+    virtual void submitFrame(std::unique_ptr<const PcapResult> result, PcapAcqMeta meta) = 0;
 };

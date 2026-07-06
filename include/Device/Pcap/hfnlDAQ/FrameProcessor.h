@@ -24,6 +24,7 @@
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（随 HfnlDAQ 模块裁撤迁入：算 + 汇 + 图 + 上壳一体）
+#include "Widgets/AppStatusBar.h" // showMessage（const 信号，跨线程安全）——本类直收状态栏
 #include "WindBarbChart.h"
 
 // ============================================================
@@ -279,9 +280,9 @@ FrameWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spe
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ FrameProcessor →（run() 局部
 // shared_ptr）→ FrameWorker。Config 由官邸从常量店填好注入；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧方（RUNManager 采集协程 /
-// DAQDock 测试协程）同口直投 submit——原 installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡
-//（本类随卡走，是型号知识，故住 hfnlDAQ/）。
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从官邸 submitFrame 进来
+//（族基虚汇点的国实实现——采集/测试协程对本类零认知；原 installProcessor 观测口随 HfnlDAQ
+// 模块裁撤而消亡）。本类随卡走，是型号知识，故住 hfnlDAQ/。
 // ============================================================
 class FrameProcessor : public QThread
 {
@@ -312,26 +313,29 @@ public:
     // 风羽图 ×2，量程/维度全部经 Config 注入（基类 + 传参创建实例——ChartWidget 层对型号
     // 零认知，AppConfig 不再插手型号内参数）。上层（AppWindow）只经访问器把 widget
     // 挂上宿主 Tab，不拥有图。本类 GUI 线程构造 → 图表天然 GUI 亲和；worker 只经引用 invokeMethod 喂。
-    explicit FrameProcessor(const Config &cfg, const std::function<void(const QString &)> &showMsg,
+    // 状态栏**直收**（本类是型号件，有资格依赖应用件；showMessage 是 const 信号，跨线程安全）：
+    // std::function 的类型消除不发生在官邸→本类这道型号内边界，下沉到 ChartWidget 那道
+    // 真正通用的边界（见 showMsgOf）。
+    explicit FrameProcessor(const Config &cfg, const AppStatusBar &statusBar,
                             QObject *parent = nullptr)
         : QThread(parent), cfg_(cfg),
           hom3D_(VTK3DConfig{0, cfg.worker.homSpecDbin, 0, cfg.worker.homSpecFreq,
-                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsg),
+                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsgOf(statusBar)),
           cdl3D_(VTK3DConfig{0, cfg.worker.cdlSpecDbin, 0, cfg.worker.cdlSpecFreq,
-                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsg),
+                             cfg.plt3dValMin, cfg.plt3dValMax}, showMsgOf(statusBar)),
           hom2D_{{cfg.worker.homSpecDbin, cfg.worker.homDBinDist},
                  cfg.plt2dDistMin, cfg.plt2dHomDistMax,
                  cfg.plt2dWsMin, cfg.plt2dWsMax,
-                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsg},
+                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsgOf(statusBar)},
           cdl2D_{{cfg.worker.cdlSpecDbin, cfg.worker.cdlDBinDist},
                  cfg.plt2dDistMin, cfg.plt2dCdlDistMax,
                  cfg.plt2dWsMin, cfg.plt2dWsMax,
-                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsg},
+                 cfg.plt2dCnrMin, cfg.plt2dCnrMax, showMsgOf(statusBar)},
           homBarb_{{cfg.worker.homSpecDbin, cfg.barbMaxColumns},
                    cfg.plt2dHomDistMax, cfg.worker.homSpecDbin,
-                   cfg.worker.homSpecDbin, showMsg},
+                   cfg.worker.homSpecDbin, showMsgOf(statusBar)},
           cdlBarb_{{cfg.worker.cdlSpecDbin, cfg.barbMaxColumns},
-                   cfg.plt2dCdlDistMax, 100, cfg.worker.cdlSpecDbin, showMsg},
+                   cfg.plt2dCdlDistMax, 100, cfg.worker.cdlSpecDbin, showMsgOf(statusBar)},
           hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
@@ -382,6 +386,14 @@ protected:
     }
 
 private:
+    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（设计
+    // 约束——通用件不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。
+    // 捕获的是 statusBar 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
+    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
+    {
+        return [&s = statusBar](const QString &m) { s.showMessage(m); };
+    }
+
     const Config cfg_; // run() 异步取 .worker 建 worker，故存成员；构造期注入后只读，跨线程读安全
 
     // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。

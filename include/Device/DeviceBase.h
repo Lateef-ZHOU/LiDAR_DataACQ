@@ -369,7 +369,7 @@ private:
         if (!plan)
             return;
         feed_.store(&initFn, std::memory_order_release);
-        handle_.send(plan->buildCommand());
+        handle_.send(plan->commands());
         resendTimer_.start(plan->expectedDurationMs());
     }
 
@@ -379,9 +379,10 @@ private:
     // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
     //          load().lock() promote 一次到栈上局部，使用期内 plan 不被主线程析构
     //          （promote 失败=Awaiter 已亡，回 idle 丢包）。**promote 落到 const 视图**——
-    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（makeResult/buildCommand
-    //          皆 const），"跨线程读 plan 实际安全"从纪律兜底升级为编译期强制；deliver（真突变）
-    //          是主线程的权力，走主线程 clearTask 的非 const promote。
+    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（makeResult const；
+    //          commands/expectedDurationMs 是构造期只读数据，且由主线程消费），"跨线程读 plan
+    //          实际安全"从纪律兜底升级为编译期强制；deliver（真突变）是主线程的权力，
+    //          走主线程 clearTask 的非 const promote。
     static void initFn(Device *self, const QByteArray &raw)
     {
         const std::shared_ptr<const PlanT> plan = self->cachedTask_.load().lock();
@@ -426,7 +427,8 @@ private:
     virtual void onDataReceived(const QByteArray &) {}
 
     // [主] 子类可重写——设备级中止命令（任务取消时 finishRun 发的硬件停机帧）。默认无（DAQ 无 abort 协议）。
-    //   从 Task 上移到设备层：Task 只负责 buildCommand（运行命令），"如何停这台设备"是设备自身属性。
+    //   从 Task 上移到设备层：Task 只携带运行命令（commands，官邸工厂填发的构造期数据），
+    //   "如何停这台设备"是设备自身属性。
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
 
     HandleT handle_;

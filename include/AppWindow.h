@@ -90,8 +90,8 @@ public:
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
-        // Frame 通路（协程 → 官邸的 processor → FrameSaver / widgets）在设备栈内直接函数
-        // 调用走完，AppWindow 只管挂载与显隐，不参与数据流。
+        // Frame 通路（协程 → 族基虚汇点 submitFrame → 官邸 processor → FrameSaver / widgets）
+        // 在设备栈内直接函数调用走完，AppWindow 只管挂载与显隐，不参与数据流。
     }
 
     ~AppWindow() override = default;

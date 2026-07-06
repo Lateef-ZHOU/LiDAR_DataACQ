@@ -1,12 +1,15 @@
 #pragma once
 #include <memory>
+#include <QByteArray>
+#include <QList>
 #include "Device/Sleep/SleepDevice.h" // 族根 SleepDevice（设备栈；构造即自连，同文件含 Session / Handle）
+#include "Device/Sleep/stdSleep/SleepProtocol.h" // 词典（encodeMs——命令在工厂期就地造好随任务填发）
 
 // ============================================================
 // StdSleepConfig — std 睡眠伪设备常量店（官邸模式，对齐 HfnlConfig / SqafConfig）
 //
 // 伪设备的"型号"= 标准库，店里只有一条任务期常量。仪式虽小，三族形制统一：
-// 读店的只有官邸，SleepTask 声明形参结构体 Config，官邸填好经工厂分发。
+// 读店的只有官邸——命令与看门狗时长由官邸经工厂实参填发（SleepTask::Config 已随命令退化消亡）。
 // ============================================================
 namespace StdSleepConfig {
     // resend 超时须比实际等待长几秒：保证截止表到点（sleep 结束）先于 DeviceBase 的
@@ -28,10 +31,11 @@ class StdSleepDevice final : public SleepDevice
 public:
     using SleepDevice::SleepDevice;
 
-    // 任务创建：形参结构体现填现发（店 → SleepTask::Config）。
+    // 任务创建：命令 + 看门狗现造现发（词典 encodeMs + 店里的余量 → 任务 ctor 实参）。
+    // 命令即"等多少毫秒"（SleepSession 据此起截止表）；看门狗 = 等待时长 + resendMarginMs。
     [[nodiscard]] std::shared_ptr<SleepTask> makeSleepTask(const int durationMs) const
     {
-        return std::make_shared<SleepTask>(
-            SleepTask::Config{.resendMarginMs = StdSleepConfig::resendMarginMs}, durationMs);
+        return std::make_shared<SleepTask>(QList<QByteArray>{SleepProtocol::encodeMs(durationMs)},
+                                           durationMs + StdSleepConfig::resendMarginMs);
     }
 };

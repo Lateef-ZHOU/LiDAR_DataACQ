@@ -5,9 +5,9 @@
 #include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号，驱动只经族基 SerialDevice&；族根栈随其 include 而来）
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
 #include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
-#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // FrameProcessor + ProcessTask（采集协程把帧直投官邸值持有的处理器）
-// 本层（采集编排）对 UI 零认知：不 include 任何 Dock。
-// statusBar 作为"消息口"由上层注入；帧处理器随官邸 HfnlDevice 与设备同生，协程直投无观测口。
+// 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
+// 对处理器/ProcessTask 也零认知：帧连同出处元数据经族基虚汇点 submitFrame 交回设备，
+// 官邸转自家处理管线——本层不 include FrameProcessor。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -15,7 +15,8 @@
 // 持有 ptz_ / daq_ 两台设备（各自是 Device<H,T> 子类——锁骨架在非模板 DeviceBase
 // 里，状态机在 Device<H,T>）。RUNManager 不再继承一个"管两台设备的大管理器"，而是
 // 把锁操作打到具体设备上：ptz_.tryLock / daq_.submitTask / …。
-// 这里只写"协程怎么编排 + 拿到 DAQ 字节后怎么投给 FrameProcessor"。
+// 这里只写"协程怎么编排"——拿到的 DAQ 成果经族基虚汇点 submitFrame 交回设备（连同出处
+// 元数据），本层对处理器零认知。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
 // GMB + DAQ + sleep 三台。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
@@ -51,7 +52,7 @@ class RUNManager : public QObject
     Q_OBJECT
 public:
     // 帧处理器 / 图表不由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），由型号官邸
-    // （HfnlDevice）值持有、与设备同生——协程投帧直打 daq_.processor()，无观测口无判空。
+    // （HfnlDevice）值持有、与设备同生——协程投帧走族基虚汇点 submitFrame，无观测口无判空。
     explicit RUNManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
@@ -80,8 +81,9 @@ public:
 
     // ── 具体型号出借口（装配根特权）──────────────────────────
     // 国实卡官邸：处理器是型号类型（FrameProcessor），族基 PcapDevice& 给不了——AppWindow 挂
-    // 六图、DAQDock 测试协程投帧都经此到达 processor()。设备操作（锁/任务/发送）仍走族基
-    // daq()。加国耀 = 平行加一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
+    // 六图（processor() 取 widget）、DAQDock 参数下发（sendParams）经此到达。投帧已族基化
+    // （submitFrame），不再经此口。设备操作（锁/任务/发送）走族基 daq()。加国耀 = 平行加
+    // 一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
     [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
@@ -189,11 +191,12 @@ private:
                     co_return false;
                 }
 
-                // ④ 投帧（同 sessionTime 分组）——直投官邸值持有的处理器（与设备同寿命，无判空）。
+                // ④ 投帧（同 sessionTime 分组）——帧 + 出处元数据经族基虚汇点交回设备，官邸转
+                //    自家处理管线（本层不认识 processor / ProcessTask；多卡时驱动哪台就投哪台）。
                 //    beam.world 即真实世界朝向（plan 预算好），beam.phase 定好风廓线相位。
-                daq_.processor().submit(std::make_shared<ProcessTask>(
-                    ResultBase::takeFrame(std::move(daqResult)), save, sessionTime, tag,
-                    QDateTime::currentDateTime(), beam.world, beam.phase));
+                daq_.submitFrame(std::move(daqResult),
+                                 {.save = save, .sessionTime = sessionTime, .tag = tag,
+                                  .world = beam.world, .phase = beam.phase});
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }

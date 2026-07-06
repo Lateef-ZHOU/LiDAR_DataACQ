@@ -164,8 +164,8 @@ public:
     using Device::Device;
 
     // 族根虚工厂（对仗 PcapDevice::makeAcqTask）：调用方（RUNManager 采集 / RUNDock 指向 /
-    // GMBDock 测试）持族基引用造任务，形参结构体（SerialTask::Config）由型号官邸 SqafDevice
-    // 从常量店 SqafConfig 填发——本层不认识数值。云台装配模型 kModel 亦住官邸。
+    // GMBDock 测试）持族基引用造任务；命令与任务期常量由型号官邸 SqafDevice 从词典/常量店
+    // 造好、作为 TaskBase 构造期数据随任务填发——本层不认识数值与词汇。kModel 亦住官邸。
     [[nodiscard]] virtual std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const = 0;
     [[nodiscard]] virtual std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const = 0;
 

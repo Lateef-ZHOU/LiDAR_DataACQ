@@ -3,17 +3,15 @@
 #include <QByteArray>
 #include <QList>
 #include <QMetaType>
-#include <QtGlobal> // quint8/quint16（词汇字节）
 #include "Device/Pcap/PcapTask.h" // 族基 PcapTask / PcapResult（一台 Device 一种 Task 的收口点）
 
 // ============================================================
-// HfnlTask.h — 国实卡任务（随采集卡走的高层协议：p0/p1 启动双包 + 0xAA 参数词汇 + 判齐）
+// HfnlTask.h — 国实卡任务（随采集卡走的判齐规范）
 //
-// 派生族基 PcapTask（2026-07-06 随 B 方案设备侧落地具名化）：durationSec / 完成看门狗在族基，
-// 本类只带国实卡专属。型号常量不再住这里——官邸模式（对齐 AppConfig→AppWindow→Dock::Config）：
-// 常量店 HfnlConfig 立在子夹最高长官 HfnlDevice 前面，本类只声明自己需要的形参结构体
-// Config，由 HfnlDevice::makeAcqTask 从店里填好经 ctor 分发进来，本类对店零认知。
-// 换卡 = 平行新增 LidarQTask（族基收口，Device/RUNManager 全不动）。
+// 命令词汇全体收口官邸 HfnlDevice：p0/p1 启动双包在 makeAcqTask 造好、作为 TaskBase 构造期
+// 数据随任务填发（原 buildCommand 虚契约已退化），0xAA 参数词汇在直发口 sendParams。
+// 本类只剩「怎么算收齐一帧」——makeResult 把判齐阈值烤进 HfnlResult，是族基 PcapTask 之下
+// 最薄的型号切面。换卡 = 平行新增 LidarQTask（空命令表 + 帧重组判齐，族基收口全不动）。
 // 底层协议（IP/UDP/ARP）是传输，与卡无关，住 Device/Pcap/PcapProtocol.h。
 // ============================================================
 
@@ -37,7 +35,7 @@ private:
 Q_DECLARE_METATYPE(HfnlResult *)
 
 // ============================================================
-// HfnlTask — 国实卡任务（形参经 Config 注入；词汇编译期固定）
+// HfnlTask — 国实卡任务（命令与形参全由官邸填发；本类只剩判齐工厂）
 // ============================================================
 class HfnlTask final : public PcapTask
 {
@@ -49,62 +47,14 @@ public:
         int allSpecByte; // 判齐阈值（= HfnlResult 预留量）
     };
 
-    // durationSec / 完成看门狗 expectedDurationMs 在族基 PcapTask（跨卡共有的采集语义）。
-    explicit HfnlTask(const Config &cfg, const int sec) : PcapTask(sec), cfg_(cfg) {}
-
-    [[nodiscard]] QList<QByteArray> buildCommand() const override
-    {
-        // DAQ 采集启动：p0/p1 双包。字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive
-        // （现场标定的魔法字节，含义未逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。
-        // 此处只出 payload——UDP 信封由会话的 PcapProtocol::wrap 在 pacSend 时上（V6 版靠单例抓
-        // MAC/IP/端口现场拼完整帧，Task 拿不到会话参数，故长期搁置为 TODO；pacSend 落地后解禁）。
-        // 超时重发（onResendTimeout）重发本双包，对齐 V6 RestartReceive 的语义。
-        static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,
-                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
-        static constexpr quint8 p1[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 54, 0, 0,
-                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
-        return {QByteArray(reinterpret_cast<const char *>(p0), sizeof p0),
-                QByteArray(reinterpret_cast<const char *>(p1), sizeof p1)};
-    }
+    // 命令（p0/p1 启动双包）由官邸随工厂造好传入（见 HfnlDevice::makeAcqTask / acqCommands）。
+    HfnlTask(const Config &cfg, QList<QByteArray> commands, const int sec)
+        : PcapTask(std::move(commands), sec), cfg_(cfg) {}
 
     // 族基虚工厂的国实实现：裸累积结果（判齐阈值随 Config 分发）。
     [[nodiscard]] std::unique_ptr<PcapResult> makeResult() const override
     {
         return std::make_unique<HfnlResult>(cfg_.allSpecByte);
-    }
-
-    // ── TX 参数词汇（0xAA 参数帧 payload）：与 p0/p1 启动包同属这张卡的规范，词典不撕两处
-    //    （原挂 PcapDevice——型号知识误住链路层，换卡本不该动 Device/Pcap 机制件）。UI 取词后经
-    //    handle().send（pacSend）下发，以太/IP/UDP 信封由会话的 PcapProtocol::wrap 上。
-    //    对仗 GMB 侧：SerialProtocol::build* 之于云台 UI。──
-    [[nodiscard]] static QByteArray buildParamsGain(const quint16 gain)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x02));
-        p.append(static_cast<char>(gain >> 8 & 0xFF));
-        p.append(static_cast<char>(gain & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsMaxValue(const quint16 maxValue)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x03));
-        p.append(static_cast<char>(maxValue >> 8 & 0xFF));
-        p.append(static_cast<char>(maxValue & 0xFF));
-        return p;
-    }
-
-    [[nodiscard]] static QByteArray buildParamsDuration(const quint16 durationSec)
-    {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(0x04));
-        p.append(static_cast<char>(durationSec >> 8 & 0xFF));
-        p.append(static_cast<char>(durationSec & 0xFF));
-        return p;
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override 设备层 buildStopCommand（用基类默认空）。

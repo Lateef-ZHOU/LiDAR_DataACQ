@@ -16,9 +16,7 @@
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 官邸：常量店 HfnlConfig（旋钮范围直读）；测试协程经 hfnl().processor() 投帧
-#include "Device/Pcap/hfnlDAQ/HfnlTask.h" // 0xAA 词汇 buildParams*（词在规范类，意图在 UI）
-#include "Device/Pcap/hfnlDAQ/FrameProcessor.h" // ProcessTask + submit（测试协程投帧）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 官邸：常量店 HfnlConfig（旋钮范围直读）+ sendParams 直发口
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
 
@@ -30,12 +28,12 @@
 //
 // 三页：网络配置（机制层：连/断是 Pcap 链路的事，与卡型号无关）+ 采集参数 / 采集测试
 // （型号页：原 HfnlDAQ 模块所有，随模块裁撤迁回本 Dock——旋钮范围直读常量店 HfnlConfig、
-// 词汇取 HfnlTask::buildParams*，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
+// 参数下发经官邸直发口 HfnlDevice::sendParams，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
 // 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
 //
-// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：设备操作走族基 daq()（锁/虚工厂
-// 任务），帧直投官邸值持有的处理器（经具体型号出借口 hfnl()——处理器是型号类型，族基给
-// 不了）；与采集 RUN 的互斥由设备锁天然保证。
+// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：设备操作与投帧全走族基 daq()
+//（锁 / 虚工厂任务 / submitFrame 帧汇点——本 Dock 对处理器零认知，官邸转自家处理管线）；
+// 与采集 RUN 的互斥由设备锁天然保证。hfnl() 具体出借口只为参数下发（sendParams）。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -153,16 +151,17 @@ private slots:
             tabs_->setTabVisible(i, connected);
     }
 
-    // 词典取词（HfnlTask::buildParams*）→ pacSend 上信封（意图在 UI，词在规范类）。
+    // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams 成帧 + 直发）——
+    // 参数词汇同处理器一样是型号资产，族基给不了，经具体型号出借口 hfnl() 到达。返 bool 就地反馈。
     void onSendParams()
     {
-        const auto &h = runManager_.daq().handle();
-        h.send(HfnlTask::buildParamsGain(static_cast<quint16>(params.gain.value()))) &&
-            h.send(HfnlTask::buildParamsMaxValue(static_cast<quint16>(params.maxValue.value()))) &&
-            h.send(HfnlTask::buildParamsDuration(static_cast<quint16>(params.duration.value())));
+        const bool sent = runManager_.hfnl().sendParams(static_cast<quint16>(params.gain.value()),
+                                                        static_cast<quint16>(params.maxValue.value()),
+                                                        static_cast<quint16>(params.duration.value()));
+        showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
     }
 
-    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧直投官邸的处理器）
+    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧经族基 submitFrame 交回设备）
     void onTestStart() { startTest(test.duration.value(), test.save.value()); }
     void onTestStop() { stopTest(); }
 
@@ -185,8 +184,8 @@ private:
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧直投官邸值持有的处理器。设备操作（锁/任务）
-    // 走族基 daq()；唯独 processor() 是型号类型，经具体型号出借口 hfnl() 到达。
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧经族基虚汇点 submitFrame 交回设备（官邸转
+    // 自家处理管线——本协程对处理器零认知，world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
         Locker locker(runManager_.daq());
@@ -209,9 +208,9 @@ private:
                 showMsg_("采集卡 任务失败 / 测试取消");
                 co_return false;
             }
-            runManager_.hfnl().processor().submit(std::make_shared<ProcessTask>(
-                ResultBase::takeFrame(std::move(daqResult)), save, sessionTime,
-                QStringLiteral("DAQTest")));
+            runManager_.daq().submitFrame(std::move(daqResult),
+                                          {.save = save, .sessionTime = sessionTime,
+                                           .tag = QStringLiteral("DAQTest")});
         }
     }
 

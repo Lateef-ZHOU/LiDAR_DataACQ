@@ -21,8 +21,8 @@
 //                 ——那是链路自维护知识，恰由 RX 顺路学（来包源 MAC / ARP 请求 sender），学到前 wrap
 //                 返空（pacSend 失败）：设备还没开口，本来就没资格朝它单播。
 //
-// 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容（gain/duration
-// 等设备参数）是随卡走的型号词汇，归 HfnlTask（buildParams* / p0/p1）。
+// 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容是随卡走的
+// 型号词汇——启动包 p0/p1 归 HfnlTask，参数下发（gain/duration 等）归官邸直发口 HfnlDevice::sendParams。
 // ============================================================
 class PcapProtocol : public ProtocolBase
 {

@@ -15,10 +15,11 @@
 //   Device/Serial/sqafGMB/SerialTask.h · Device/Pcap/hfnlDAQ/HfnlTask.h · Device/Sleep/stdSleep/SleepTask.h
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
-// XxxTask: 命令模板（值类型，主线程持有 / 移交 Device 后即可丢）
-//   · buildCommand()        返回设备应发送的字节序列
-//   · expectedDurationMs()  用于 resend 超时
-//   · makeResult()          工厂：把"如何判完成"的 criteria 烤入 Result
+// XxxTask: 命令载体（值类型，主线程持有 / 移交 Device 后即可丢）
+//   · commands()            设备应发送的字节序列——**构造期数据**，官邸工厂填发（非虚）
+//   · expectedDurationMs()  resend 超时——同上，构造期数据
+//   · makeResult()          工厂：把"如何判完成"的 criteria 烤入 Result——唯一存活的虚化点
+//                           （族基声明；判完成的**逻辑**随型号/种类变，数据表达不了）
 //
 // XxxResult: 数据回传容器
 //   · 由 Device 在 worker 线程通过 Task::makeResult() 创建
@@ -126,9 +127,10 @@ class Device;
 // 架构上 SerialTask / PcapTask（族基）永远经 Device<Handle, Task> 模板持有，不存在
 // unique_ptr<TaskBase> 这种 runtime 多态用法。本基类两个职责：
 //
-//   ① 文档式契约：buildCommand / expectedDurationMs 两个 virtual 让派生类
-//      照着实现就行。makeResult 因 ResultType 各异无法虚化，由
-//      PlanT 家族基类（SerialTask / PcapTask）声明虚函数。
+//   ① 命令载体：commands / expectedDurationMs 是**构造期只读数据**，官邸工厂从词典/常量店
+//      填发（原先的两个纯虚已退化：运行期的消费只有「启动发送 + 看门狗超时原样重发」，
+//      不存在需要现场重算的场景——数据比虚函数诚实）。makeResult 因 ResultType 各异
+//      无法在本层虚化，由 PlanT 家族基类（SerialTask / PcapTask）声明。
 //
 //   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
 //      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；
@@ -144,8 +146,9 @@ class Device;
 //     finishRun 能恢复。Awaiter resume-incapable 靠访问控制兜底，不靠纪律。
 //
 // ── 线程纪律 ──：result_ / h_ 仅主线程读写（Awaiter install/take、finishRun
-//   deliver 都在主线程）。worker 只经 makeResult() / buildCommand() 读 Task 描述
-//   字段，不触 result_ / h_。Task 寿命由设备 weak 观测，worker 用前先 lock() promote。
+//   deliver 都在主线程）。worker 只经 makeResult() 读 Task 描述字段（commands /
+//   expectedDurationMs 由主线程 onResendTimeout 消费），不触 result_ / h_。
+//   Task 寿命由设备 weak 观测，worker 用前先 lock() promote。
 // ============================================================
 template <typename ResultT>
 class TaskBase
@@ -153,8 +156,10 @@ class TaskBase
 public:
     virtual ~TaskBase() = default;
 
-    [[nodiscard]] virtual QList<QByteArray> buildCommand() const = 0;
-    [[nodiscard]] virtual int expectedDurationMs() const = 0;
+    // 命令与看门狗时长：构造期数据（官邸工厂填发）。运行期消费只有「发送 + 超时原样重发」
+    //（Device 的 onResendTimeout，主线程），无现场重算需求，故非虚。
+    [[nodiscard]] const QList<QByteArray> &commands() const { return commands_; }
+    [[nodiscard]] int expectedDurationMs() const { return expectedDurationMs_; }
 
     // [主] Awaiter await_suspend 时装入续体。装句柄 ≠ 能恢复 —— 恢复入口 deliver
     //      私有，Awaiter 够不到。
@@ -162,6 +167,11 @@ public:
 
     // [主] Awaiter await_resume 取走结果（唯一公开取口，碰不到句柄、不触发恢复）。
     [[nodiscard]] std::unique_ptr<const ResultT> take() noexcept { return std::move(result_); }
+
+protected:
+    // 官邸工厂填发（数据分发——派生任务不回读常量店、不摸词典）。
+    TaskBase(QList<QByteArray> commands, const int expectedDurationMs)
+        : commands_(std::move(commands)), expectedDurationMs_(expectedDurationMs) {}
 
 private:
     template <typename, typename>
@@ -178,6 +188,9 @@ private:
         if (h)
             h.resume();
     }
+
+    const QList<QByteArray> commands_;      // 运行命令（启动发送 + 看门狗超时原样重发）
+    const int expectedDurationMs_;          // 完成看门狗时长（ms）
 
     std::unique_ptr<const ResultT> result_; // [主] 交付载荷（await_resume take 走）
     std::coroutine_handle<> h_;       // [主] 续体（deliver 恢复，非拥有）
