@@ -3,25 +3,21 @@
 #include <QtGlobal>
 
 // ============================================================
-// AppConfig — 全局参数默认值（编译期常量）
+// AppConfig — 应用宪法：全局参数默认值（编译期常量，独立文件）
 //
-// 本文件只存储原始默认值，不持有任何参数对象。
-// 参数对象（IntParamForLineEdit 等）由 AppParamUIStore 在运行期构建，
-// 构造时将此处的常量作为 defaultValue 传入。
+// 本文件只存储原始默认值，不持有任何参数对象。读者 = 各 Dock **直读**（2026-07-06 修正案：
+// 原"读取权收紧到 AppWindow、经 Dock::Config 契约填发"解散——Dock 是本应用的面板，与本
+// 宪法同域；形参结构体只立在真正的通用边界上，Params 控件层照旧经构造实参收数值）。
+//
+// 本文件**不再为设备型号内的参数负责**：型号常量全部住各型号夹宪法（HfnlConfig / SqafConfig /
+// StdSleepConfig，均已独立成文件），夹内居民与 UI 型号页直读——本文件对型号零依赖。
+//
+// 【未来去向（用户 2026-07-06 预留，暂维持，等 UI 革新）】剩余两类的归宿已有方向：
+//   · RUN 编排/标定默认（RUNFixedAxis / RUNFourAxis / SiteCalib）→ 可搬进 RUNManager（编排域）；
+//   · 连接默认（DAQNetwork / GMBSerial）→ 可继续搬进各 Device（连接 Dock 目前跨型号公用，
+//     能维持多久未定）。届时本文件消亡，"应用级宪法"这一层退位给域内宪法。
 //
 //       速度单位待硬件确认；带"范围待确认"注释的常量需后续核对。
-//
-// 分组命名空间：
-//   AppConfig::DAQNetwork           DAQ 网络
-//   AppConfig::GMBSerial            GMB 串口
-//   AppConfig::RUNFixedAxis         RUN 定轴采集
-//   AppConfig::RUNFourAxis          RUN 四轴采集（等距/自定合并）
-//   AppConfig::SiteCalib            RUN 站点标定
-//
-// 本文件**不再为设备型号内的参数负责**：数据处理/包协议常量、采集参数范围、绘图显示范围
-// （原 PLT3D*/PLT2D*，由谱维度/门距推导）全部随卡住常量店 HfnlConfig（立于子夹官邸
-// HfnlDevice 前，同款官邸模式），由 HfnlDevice 填形参结构体分发——本文件对型号零依赖。
-// 只留 UI 参数默认值/范围（机制层连接配置 + RUN 编排默认），读者收紧到 AppWindow 一处。
 // ============================================================
 
 namespace AppConfig {

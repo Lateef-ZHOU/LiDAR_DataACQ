@@ -233,7 +233,7 @@ public:
     [[nodiscard]] virtual std::shared_ptr<PcapTask> makeAcqTask(int durationSec) const = 0;
 
     // 型号虚汇点（与虚工厂对偶：工厂"造任务"、汇点"收成果"）：完成的采集结果连同出处元
-    // 数据交回设备，具体卡的子类转给**自家**处理管线——调用方对处理器 / ProcessTask 零认知，
+    // 数据交回设备，具体卡的子类转给**自家**处理管线——调用方对处理器 / HfnlProcessTask 零认知，
     // 驱动哪台就投哪台（多卡天然成立，"一份上交（deliver 给协程）、一份虚派发（本口）"）。
     // 杀鸡取卵（takeFrame）在官邸完成：result 按值交回，调用方手里无残留。[主] 协程恢复处调用。
     virtual void submitFrame(std::unique_ptr<const PcapResult> result, PcapAcqMeta meta) = 0;

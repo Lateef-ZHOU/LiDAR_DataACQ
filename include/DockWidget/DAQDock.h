@@ -2,7 +2,6 @@
 #include <array>
 #include <functional>
 #include <memory>
-#include <QByteArray>
 #include <QDateTime>
 #include <QDockWidget>
 #include <QFormLayout>
@@ -12,19 +11,22 @@
 #include <QTabWidget>
 #include <QtGlobal>
 #include <QWidget>
+#include "AppConfig.h" // 应用宪法（网络连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 官邸：常量店 HfnlConfig（旋钮范围直读）+ sendParams 直发口
+#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；官邸 HfnlDevice 经 RUNManager.h 而来）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
 // DAQDock — 数采（DAQ）面板（QDockWidget 子类，纯头实现，自包含）
 //
-// AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
-// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。
+// 参数直读两部宪法（2026-07-06 修正案：形参结构体只立在通用边界——本 Dock 是本应用的面板，
+// 与 AppConfig 同域，原 Config 契约与 AppWindow 的填发摆渡解散）：网络连接默认值读
+// AppConfig::DAQNetwork（IPv4/MAC 就地 parse 成原生值）、型号页旋钮范围读 HfnlConfig；
+// 真通用的 Params 控件层照旧经构造实参收数值。
 //
 // 三页：网络配置（机制层：连/断是 Pcap 链路的事，与卡型号无关）+ 采集参数 / 采集测试
 // （型号页：原 HfnlDAQ 模块所有，随模块裁撤迁回本 Dock——旋钮范围直读常量店 HfnlConfig、
@@ -38,21 +40,6 @@
 class DAQDock : public QDockWidget {
     Q_OBJECT
 
-public:
-    // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    struct Config {
-        // 网络。IPv4/MAC 用**原生值类型** quint32 / QByteArray（对齐 IPv4ParamForLineEdit=ParamForLineEdit<quint32>、
-        // MACParamForLineEdit=ParamForLineEdit<QByteArray>，也与 PcapParams 里的 quint32/字节一致）。可读的点分/冒号
-        // 书写形式留在 AppConfig，由 AppWindow 用 Param 的静态 parse 转成原生值填入（书写与类型两全）。
-        quint32 hostIPv4;
-        int hostPort, hostPortMin, hostPortMax;
-        QByteArray deviceMAC;
-        quint32 deviceIPv4;
-        int devicePort, devicePortMin, devicePortMax;
-        // 采集参数（gain/maxValue/duration）在采集参数页，数值直读常量店 HfnlConfig——
-        // 型号知识不经 AppConfig→AppWindow 下发，故不在本契约里。
-    };
-
 private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
@@ -61,10 +48,9 @@ private:
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
-    explicit DAQDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+    explicit DAQDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
-          network(showMsg_, cfg), params(showMsg_), test(showMsg_)
+          network(showMsg_), params(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
         tabs_->setUsesScrollButtons(false);
@@ -90,15 +76,19 @@ public:
                 this, &DAQDock::onConnectionChanged);
     }
 
-    // ── 网络 ──────────────────────────────────────────────────
+    // ── 网络（连接默认值直读应用宪法 AppConfig::DAQNetwork）────
     struct Network {
-        Network(const std::function<void(const QString &)> &m, const Config &c)
+        // IPv4/MAC：AppConfig 存可读书写形式（点分/冒号），就地用 Param 静态 parse 转成
+        // 原生值（quint32 / QByteArray）——书写与类型两全，parse 点随消费点走。
+        explicit Network(const std::function<void(const QString &)> &m)
             : networkInterface("网卡", {}, m),
-              hostIPv4("本机 IPv4", m, c.hostIPv4),
-              hostPort("本机端口", c.hostPort, c.hostPortMin, c.hostPortMax, m),
-              deviceMAC("设备 MAC", m, c.deviceMAC),
-              deviceIPv4("设备 IPv4", m, c.deviceIPv4),
-              devicePort("设备端口", c.devicePort, c.devicePortMin, c.devicePortMax, m) {}
+              hostIPv4("本机 IPv4", m, IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4)),
+              hostPort("本机端口", AppConfig::DAQNetwork::hostPort,
+                       AppConfig::DAQNetwork::hostPortMin, AppConfig::DAQNetwork::hostPortMax, m),
+              deviceMAC("设备 MAC", m, MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC)),
+              deviceIPv4("设备 IPv4", m, IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4)),
+              devicePort("设备端口", AppConfig::DAQNetwork::devicePort,
+                         AppConfig::DAQNetwork::devicePortMin, AppConfig::DAQNetwork::devicePortMax, m) {}
         NetworkInterfaceListForComboBox networkInterface;
         IPv4ParamForLineEdit hostIPv4;
         IntParamForLineEdit hostPort;

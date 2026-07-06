@@ -7,11 +7,11 @@
 #include <QFile>
 #include <QString>
 #include <QTextStream>
-#include "FrameProcessor/ProcessTask.h" // ProcessTask 已提到下层，直接 include（不再前向声明）
+#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // HfnlProcessTask 已提到下层，直接 include（不再前向声明）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
-// FrameSaver — 落盘服务（全静态 + 异步，无状态）
+// HfnlSaver — 落盘服务（全静态 + 异步，无状态）
 //
 // 没有任何状态可言 → 不需要实例、不继承 QObject，所有接口都是静态函数。
 // 两层命名规范：public `save* ` 是入口（算路径标识 + 起 detached 线程，立即返回）；
@@ -19,80 +19,80 @@
 // 径向风）各起一条线程并行落盘——三类互相独立、无依赖，并行最省墙钟。
 //
 // 数据交付方式：直接把现成的**智能指针按值传给各 doSave***（shared_ptr / vtkSmartPointer /
-// unique_ptr，refcount 或所有权随之转移），与来源对象（ProcessTask / 计算结果）完全解耦——
+// unique_ptr，refcount 或所有权随之转移），与来源对象（HfnlProcessTask / 计算结果）完全解耦——
 // 来源可在入口函数返回后即亡，每条线程各自持有自己那份数据到 IO 结束。不取裸指针、不靠
 // const& 延寿。
 //
 // 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。
 // 代价：detached 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
 // ============================================================
-class FrameSaver
+class HfnlSaver
 {
 public:
-    static void saveRawFrame(std::shared_ptr<const ProcessTask> task);
-    static void saveSpec(std::shared_ptr<const ProcessTask> task,
-                         ProcessTask::SpecPtr spec, QString tag);
-    static void saveRadialWind(std::shared_ptr<const ProcessTask> task,
-                               ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
-                               ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
+    static void saveRawFrame(std::shared_ptr<const HfnlProcessTask> task);
+    static void saveSpec(std::shared_ptr<const HfnlProcessTask> task,
+                         HfnlProcessTask::SpecPtr spec, QString tag);
+    static void saveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
+                               HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
+                               HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR);
     static void saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                 QString sessionDir, QString tag);
 
 private:
     // 各 doSave* 收 task（自算路径）+ 数据智能指针；各自独立线程执行。
-    static void doSaveRawFrame(std::shared_ptr<const ProcessTask> task);
-    static void doSaveSpec(std::shared_ptr<const ProcessTask> task, ProcessTask::SpecPtr spec, QString tag);
-    static void doSaveRadialWind(std::shared_ptr<const ProcessTask> task,
-                                 ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
-                                 ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR);
+    static void doSaveRawFrame(std::shared_ptr<const HfnlProcessTask> task);
+    static void doSaveSpec(std::shared_ptr<const HfnlProcessTask> task, HfnlProcessTask::SpecPtr spec, QString tag);
+    static void doSaveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
+                                 HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
+                                 HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR);
     static void doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                   QString sessionDir, QString tag);
     static void ensureDir(const QString &path);
 };
 
 // ============================================================
-// FrameSaver — inline 实现
+// HfnlSaver — inline 实现
 // ============================================================
 
-inline void FrameSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
+inline void HfnlSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
 
 // ── 入口：判 save 标志 + 起线程；doSave* 自算路径 ──────
 
-inline void FrameSaver::saveRawFrame(std::shared_ptr<const ProcessTask> task)
+inline void HfnlSaver::saveRawFrame(std::shared_ptr<const HfnlProcessTask> task)
 {
     if (!task || !task->save)
         return;
-    std::thread(&FrameSaver::doSaveRawFrame, task).detach();
+    std::thread(&HfnlSaver::doSaveRawFrame, task).detach();
 }
 
-inline void FrameSaver::saveSpec(std::shared_ptr<const ProcessTask> task,
-                                 ProcessTask::SpecPtr spec, QString tag)
+inline void HfnlSaver::saveSpec(std::shared_ptr<const HfnlProcessTask> task,
+                                 HfnlProcessTask::SpecPtr spec, QString tag)
 {
     if (!task || !task->save)
         return;
-    std::thread(&FrameSaver::doSaveSpec, task, spec, tag).detach();
+    std::thread(&HfnlSaver::doSaveSpec, task, spec, tag).detach();
 }
 
-inline void FrameSaver::saveRadialWind(std::shared_ptr<const ProcessTask> task,
-                                       ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
-                                       ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR)
+inline void HfnlSaver::saveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
+                                       HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
+                                       HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR)
 {
     if (!task || !task->save)
         return;
-    std::thread(&FrameSaver::doSaveRadialWind, task, homWS, homCNR, cdlWS, cdlCNR).detach();
+    std::thread(&HfnlSaver::doSaveRadialWind, task, homWS, homCNR, cdlWS, cdlCNR).detach();
 }
 
 // 一轮一份风廓线：所有权（unique_ptr）移进线程。tag（HOM/CDL）分通道存（同 saveSpec 形态）。
-inline void FrameSaver::saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
+inline void HfnlSaver::saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                         QString sessionDir, QString tag)
 {
     if (!result || result->hSpeed.isEmpty())
         return;
-    std::thread(&FrameSaver::doSaveWindProfile, std::move(result), std::move(sessionDir), std::move(tag)).detach();
+    std::thread(&HfnlSaver::doSaveWindProfile, std::move(result), std::move(sessionDir), std::move(tag)).detach();
 }
 
 // [独立线程] 原始帧 → Rawdata/<sessionDir>/<fileStem>.bin
-inline void FrameSaver::doSaveRawFrame(std::shared_ptr<const ProcessTask> task)
+inline void HfnlSaver::doSaveRawFrame(std::shared_ptr<const HfnlProcessTask> task)
 {
     if (!task->rawFrame)
         return;
@@ -104,8 +104,8 @@ inline void FrameSaver::doSaveRawFrame(std::shared_ptr<const ProcessTask> task)
 }
 
 // [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin
-inline void FrameSaver::doSaveSpec(std::shared_ptr<const ProcessTask> task,
-                                   ProcessTask::SpecPtr spec, QString tag)
+inline void HfnlSaver::doSaveSpec(std::shared_ptr<const HfnlProcessTask> task,
+                                   HfnlProcessTask::SpecPtr spec, QString tag)
 {
     if (!spec)
         return;
@@ -118,9 +118,9 @@ inline void FrameSaver::doSaveSpec(std::shared_ptr<const ProcessTask> task,
 }
 
 // [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
-inline void FrameSaver::doSaveRadialWind(std::shared_ptr<const ProcessTask> task,
-                                         ProcessTask::WindVecPtr homWS, ProcessTask::WindVecPtr homCNR,
-                                         ProcessTask::WindVecPtr cdlWS, ProcessTask::WindVecPtr cdlCNR)
+inline void HfnlSaver::doSaveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
+                                         HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
+                                         HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR)
 {
     if (!homWS || !homCNR || !cdlWS || !cdlCNR)
         return;
@@ -150,7 +150,7 @@ inline void FrameSaver::doSaveRadialWind(std::shared_ptr<const ProcessTask> task
 }
 
 // [独立线程] 风廓线快照 → Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void FrameSaver::doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
+inline void HfnlSaver::doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                           QString sessionDir, QString tag)
 {
     ensureDir("Windprofile");

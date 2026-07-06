@@ -26,7 +26,7 @@
 // ProfilePhase / PcapAcqMeta — 采集出处词汇（设备族**运载不解读**）
 //
 // 一帧的出处（哪次会话、什么标签、哪个世界方向、风廓线组里的哪一段）出生在编排/测试协程，
-// 消费在型号官邸的处理管线（ProcessTask）——中间隔着族基虚汇点 PcapDevice::submitFrame，
+// 消费在型号官邸的处理管线（HfnlProcessTask）——中间隔着族基虚汇点 PcapDevice::submitFrame，
 // 故词汇定义落族根（2026-07-06 用户裁"帧改道"：换来采集协程完全族基化，多卡直接复用）。
 // ============================================================
 
@@ -44,7 +44,7 @@ enum class ProfilePhase
     Last
 };
 
-// PcapAcqMeta — 一帧采集的出处元数据（submitFrame 的随帧实参，官邸拼进自家 ProcessTask）。
+// PcapAcqMeta — 一帧采集的出处元数据（submitFrame 的随帧实参，官邸拼进自家 HfnlProcessTask）。
 // 尾两字段带默认：测试投帧只填前三项，world/phase 留空即"不参与风廓线"。
 struct PcapAcqMeta
 {

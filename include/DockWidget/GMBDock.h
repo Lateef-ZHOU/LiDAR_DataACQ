@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <functional>
-#include <libserialport.h> // sp_parity（Config 串口字段的词汇）
 #include <QDockWidget>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -19,8 +18,9 @@
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
+#include "AppConfig.h" // 应用宪法（串口连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
 #include "Device/Serial/sqafGMB/SerialProtocol.h" // 词典（预置位/自检/查询取 4B 词——意图经 pacSend 由会话上信封）
-#include "Device/Serial/sqafGMB/SqafDevice.h" // 官邸：常量店 SqafConfig（旋钮范围直读）；任务经 ptz() 族基虚工厂来，本 Dock 不名任务类
+#include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 ptz() 族基虚工厂来，本 Dock 不名任务类）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz()
 #include "Widgets/AppStatusBar.h"
 
@@ -44,8 +44,9 @@ inline QToolButton *makeGridBtn(const QString &text) {
 // ============================================================
 // GMBDock — 云台（GMB）面板（QDockWidget 子类，纯头实现，自包含）
 //
-// AppConfig 读取权收紧：本 Dock **不再直接读 AppConfig**，而是在最前面声明自己的参数契约 Config，由
-// 构造函数强制传入；实参由上层 AppWindow 借助 AppConfig 填好。
+// 参数直读两部宪法（2026-07-06 修正案：形参结构体只立在通用边界——本 Dock 是本应用的面板，
+// 与 AppConfig 同域，原 Config 契约与 AppWindow 的填发摆渡解散）：串口连接默认值读 AppConfig::GMBSerial、
+// 型号页旋钮范围读 SqafConfig；真通用的 Params 控件层照旧经构造实参收数值。
 //
 // 三页：串口配置（机制层：连/断是串口链路的事，与云台型号无关）+ 云台参数 / 云台测试
 // （型号页：原 SqafGMB 模块所有，随模块裁撤迁回本 Dock，对仗 DAQDock——旋钮范围直读常量店
@@ -59,16 +60,6 @@ inline QToolButton *makeGridBtn(const QString &text) {
 class GMBDock : public QDockWidget {
     Q_OBJECT
 
-public:
-    // ── 参数契约（在最前面声明）：默认值由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    struct Config {
-        // 串口（libserialport 词汇：裸 int + sp_parity；字段序与 AppWindow 按位聚合初始化对齐）
-        int baudRate;
-        int dataBits;
-        int stopBits;
-        sp_parity parity;
-    };
-
 private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
@@ -77,10 +68,9 @@ private:
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
-    explicit GMBDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+    explicit GMBDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager),
-          serial(showMsg_, cfg), motor(showMsg_), test(showMsg_)
+          serial(showMsg_), motor(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
         tabs_->setUsesScrollButtons(false);
@@ -129,14 +119,14 @@ public:
                 this, &GMBDock::onConnectionChanged);
     }
 
-    // ── 串口 ──────────────────────────────────────────────────
+    // ── 串口（连接默认值直读应用宪法 AppConfig::GMBSerial）────
     struct Serial {
-        Serial(const std::function<void(const QString &)> &m, const Config &c)
+        explicit Serial(const std::function<void(const QString &)> &m)
             : serialPort("串口", {}, m),
-              baudRate("波特率", {}, m, c.baudRate),
-              dataBits("数据位", {}, m, c.dataBits),
-              stopBits("停止位", {}, m, c.stopBits),
-              parity("校验位", {}, m, c.parity) {}
+              baudRate("波特率", {}, m, AppConfig::GMBSerial::baudRate),
+              dataBits("数据位", {}, m, AppConfig::GMBSerial::dataBits),
+              stopBits("停止位", {}, m, AppConfig::GMBSerial::stopBits),
+              parity("校验位", {}, m, AppConfig::GMBSerial::parity) {}
         SerialPortListForComboBox serialPort;
         BaudRateListForComboBox baudRate;
         DataBitsListForComboBox dataBits;

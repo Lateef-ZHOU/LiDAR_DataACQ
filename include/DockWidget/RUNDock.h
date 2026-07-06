@@ -10,11 +10,13 @@
 #include <functional>
 #include "Algorithm/SO3.h"        // Wrap360（四轴等距）
 #include "Algorithm/SiteCalibration.h" // 站点标定估计（estimateFromSamples）
+#include "AppConfig.h" // 应用宪法（RUN 编排/标定默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；经此可达 SqafDevice::kModel / 常量店 HfnlConfig·SqafConfig
+#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；SqafDevice::kModel 经此可达
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -47,25 +49,10 @@ class RUNDock : public QDockWidget {
     Q_OBJECT
 
 public:
-    // ── 参数契约（在最前面声明）：所有默认值 / 范围由外部（AppWindow 借 AppConfig）填好后经构造函数传入。──
-    // 世界系方位/高度角输入范围直取 kWorld（世界模型关节）、累积时长直读常量店 HfnlConfig::duration*——
-    // 均非 UI 参数，不经 AppConfig 下发。
+    // 参数直读宪法（2026-07-06 修正案：原 25 字段 Config 契约与 AppWindow 的位置实参填发解散——
+    // 本 Dock 与 AppConfig 同域直读）。世界系方位/高度角输入范围直取 kWorld（世界模型关节）、
+    // 累积时长直读 HfnlConfig::duration*——均非 AppConfig 参数。
     // TODO(多卡)：采集页时长范围暂取国实卡常量；两卡同连后应随"采集用哪张卡"的选择走（选卡 UI 未建）。
-    struct Config {
-        // 站点标定零位三元组（定轴 / 四轴 / 标定输出共用默认与范围）
-        double zeroAzimuth, azimuthMin, azimuthMax;
-        double zeroElevation, elevationMin, elevationMax;
-        double zeroRoll, rollMin, rollMax;
-        // 定轴采集默认
-        double fixedHAngle, fixedVAngle;
-        // 四轴采集默认
-        bool equidistant;
-        double h1, h2, h3, h4, fourVAngle;
-        // 站点标定：俯仰激励角 + 四点方位角默认 + 四点高度角默认
-        double tiltExcite, tiltExciteMin, tiltExciteMax;
-        double azimuth1, azimuth2, azimuth3, azimuth4;
-        double pointElevation;
-    };
 
 private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
@@ -80,10 +67,9 @@ private:
     static inline const WorldModel kWorld{};
 
 public:
-    // 构造强制要求 Config 实参（无默认）：调用方（AppWindow）必须借 AppConfig 填好再传。
-    explicit RUNDock(const Config &cfg, AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
+    explicit RUNDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
         : QDockWidget("采集运行面板", parent), status_(status), runManager_(runManager),
-          fixed(showMsg_, cfg), four(showMsg_, cfg), siteCalib(showMsg_, cfg)
+          fixed(showMsg_), four(showMsg_), siteCalib(showMsg_)
     {
         auto *tab = new QTabWidget(this);
         tab->setUsesScrollButtons(false);
@@ -116,14 +102,14 @@ public:
         connect(&four.equidistant, &BoolForCheckBox::toggled, this, &RUNDock::onEquidistantToggled);
     }
 
-    // ── 定轴采集（站点标定三元组 + 方位角 + 高度角）────────────
+    // ── 定轴采集（站点标定三元组 + 方位角 + 高度角；默认值/范围直读 AppConfig）────────────
     struct Fixed {
-        Fixed(const std::function<void(const QString &)> &m, const Config &c)
-            : zeroAzimuth("零位方位角（°）", c.zeroAzimuth, c.azimuthMin, c.azimuthMax, m),
-              zeroElevation("零位高度角（°）", c.zeroElevation, c.elevationMin, c.elevationMax, m),
-              zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
-              hAngle("方位角", c.fixedHAngle, kWorld[0].min(), kWorld[0].max(), m),
-              vAngle("高度角", c.fixedVAngle, kWorld[1].min(), kWorld[1].max(), m),
+        explicit Fixed(const std::function<void(const QString &)> &m)
+            : zeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m),
+              zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, kWorld[0].min(), kWorld[0].max(), m),
+              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, kWorld[1].min(), kWorld[1].max(), m),
               duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
@@ -136,18 +122,18 @@ public:
         QPointer<QPushButton> btnPaste = new QPushButton("从工具页导入标定");
     } fixed;
 
-    // ── 四轴采集（等距/自定合并；+90° 等距联动现为 RUNDock 的 PMF 槽）──
+    // ── 四轴采集（等距/自定合并；+90° 等距联动现为 RUNDock 的 PMF 槽；默认值直读 AppConfig）──
     struct Four {
-        Four(const std::function<void(const QString &)> &m, const Config &c)
-            : zeroAzimuth("零位方位角（°）", c.zeroAzimuth, c.azimuthMin, c.azimuthMax, m),
-              zeroElevation("零位高度角（°）", c.zeroElevation, c.elevationMin, c.elevationMax, m),
-              zeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
-              equidistant("等距约束", c.equidistant, m),
-              h1("方位角① （°）", c.h1, kWorld[0].min(), kWorld[0].max(), m),
-              h2("方位角② （°）", c.h2, kWorld[0].min(), kWorld[0].max(), m),
-              h3("方位角③ （°）", c.h3, kWorld[0].min(), kWorld[0].max(), m),
-              h4("方位角④ （°）", c.h4, kWorld[0].min(), kWorld[0].max(), m),
-              vAngle("高度角（°）", c.fourVAngle, kWorld[1].min(), kWorld[1].max(), m),
+        explicit Four(const std::function<void(const QString &)> &m)
+            : zeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m),
+              zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              equidistant("等距约束", AppConfig::RUNFourAxis::equidistant, m),
+              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, kWorld[0].min(), kWorld[0].max(), m),
+              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, kWorld[0].min(), kWorld[0].max(), m),
+              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, kWorld[0].min(), kWorld[0].max(), m),
+              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, kWorld[0].min(), kWorld[0].max(), m),
+              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, kWorld[1].min(), kWorld[1].max(), m),
               duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
@@ -164,26 +150,34 @@ public:
         QPointer<QPushButton> btnPaste = new QPushButton("从工具页导入标定");
     } four;
 
-    // ── 站点标定（四点 + 计算 + 只读输出）────────────────────────
+    // ── 站点标定（四点 + 计算 + 只读输出；默认值/范围直读 AppConfig::SiteCalib）────────────
     struct SiteCalib {
-        SiteCalib(const std::function<void(const QString &)> &m, const Config &c)
-            : tiltExcite("俯仰激励角（°，30~60）", c.tiltExcite, c.tiltExciteMin, c.tiltExciteMax, m),
-              point1("① 云台 pan=0° tilt=0°", "方位角", c.azimuth1, c.azimuthMin,
-                     c.azimuthMax, "高度角", c.pointElevation, c.elevationMin, c.elevationMax, m),
-              point2("② 云台 pan=90° tilt=+激励角", "方位角", c.azimuth2, c.azimuthMin,
-                     c.azimuthMax, "高度角", c.pointElevation, c.elevationMin, c.elevationMax, m),
-              point3("③ 云台 pan=180° tilt=0°", "方位角", c.azimuth3, c.azimuthMin,
-                     c.azimuthMax, "高度角", c.pointElevation, c.elevationMin, c.elevationMax, m),
-              point4("④ 云台 pan=270° tilt=+激励角", "方位角", c.azimuth4, c.azimuthMin,
-                     c.azimuthMax, "高度角", c.pointElevation, c.elevationMin, c.elevationMax, m),
-              roll1("翻滚角", c.zeroRoll, c.rollMin, c.rollMax, m),
-              roll2("翻滚角", c.zeroRoll, c.rollMin, c.rollMax, m),
-              roll3("翻滚角", c.zeroRoll, c.rollMin, c.rollMax, m),
-              roll4("翻滚角", c.zeroRoll, c.rollMin, c.rollMax, m),
-              outZeroAzimuth("零位方位角（°）", c.zeroAzimuth, c.azimuthMin, c.azimuthMax, m),
-              outZeroElevation("零位高度角（°）", c.zeroElevation, c.elevationMin, c.elevationMax, m),
-              outZeroRoll("零位翻滚角（°）", c.zeroRoll, c.rollMin, c.rollMax, m),
-              outResidual("拟合角残差（°）", 0.0, c.azimuthMin, c.azimuthMax, m) {}
+        explicit SiteCalib(const std::function<void(const QString &)> &m)
+            : tiltExcite("俯仰激励角（°，30~60）", AppConfig::SiteCalib::gimbalTiltExcite,
+                         AppConfig::SiteCalib::gimbalTiltExciteMin, AppConfig::SiteCalib::gimbalTiltExciteMax, m),
+              point1("① 云台 pan=0° tilt=0°", "方位角", AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point2("② 云台 pan=90° tilt=+激励角", "方位角", AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point3("③ 云台 pan=180° tilt=0°", "方位角", AppConfig::SiteCalib::azimuth3, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              point4("④ 云台 pan=270° tilt=+激励角", "方位角", AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::azimuthMin,
+                     AppConfig::SiteCalib::azimuthMax, "高度角", AppConfig::SiteCalib::elevation,
+                     AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              roll1("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll2("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll3("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              roll4("翻滚角", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              outZeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth,
+                             AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m),
+              outZeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation,
+                               AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
+              outZeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll,
+                          AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
+              outResidual("拟合角残差（°）", 0.0, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m) {}
         DoubleParamForLineEdit tiltExcite; ///< 俯仰激励角（°，[30,60]）：点②④的云台 tilt，用户可调
         DualDoubleParamForLineEdit point1;
         DualDoubleParamForLineEdit point2;

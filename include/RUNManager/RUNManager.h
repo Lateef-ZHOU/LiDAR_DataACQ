@@ -6,8 +6,8 @@
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
 #include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
-// 对处理器/ProcessTask 也零认知：帧连同出处元数据经族基虚汇点 submitFrame 交回设备，
-// 官邸转自家处理管线——本层不 include FrameProcessor。
+// 对处理器/HfnlProcessTask 也零认知：帧连同出处元数据经族基虚汇点 submitFrame 交回设备，
+// 官邸转自家处理管线——本层不 include HfnlProcessor。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -80,7 +80,7 @@ public:
     [[nodiscard]] PcapDevice &daq() { return daq_; }
 
     // ── 具体型号出借口（装配根特权）──────────────────────────
-    // 国实卡官邸：处理器是型号类型（FrameProcessor），族基 PcapDevice& 给不了——AppWindow 挂
+    // 国实卡官邸：处理器是型号类型（HfnlProcessor），族基 PcapDevice& 给不了——AppWindow 挂
     // 六图（processor() 取 widget）、DAQDock 参数下发（sendParams）经此到达。投帧已族基化
     // （submitFrame），不再经此口。设备操作（锁/任务/发送）走族基 daq()。加国耀 = 平行加
     // 一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
@@ -137,7 +137,7 @@ private:
     // 不再单开 .cpp。
 
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
-    // （真实世界朝向，喂 ProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
+    // （真实世界朝向，喂 HfnlProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
     // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
@@ -192,7 +192,7 @@ private:
                 }
 
                 // ④ 投帧（同 sessionTime 分组）——帧 + 出处元数据经族基虚汇点交回设备，官邸转
-                //    自家处理管线（本层不认识 processor / ProcessTask；多卡时驱动哪台就投哪台）。
+                //    自家处理管线（本层不认识 processor / HfnlProcessTask；多卡时驱动哪台就投哪台）。
                 //    beam.world 即真实世界朝向（plan 预算好），beam.phase 定好风廓线相位。
                 daq_.submitFrame(std::move(daqResult),
                                  {.save = save, .sessionTime = sessionTime, .tag = tag,

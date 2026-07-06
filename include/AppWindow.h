@@ -5,7 +5,6 @@
 #include <QPointer>
 #include <QTabWidget>
 #include <QWidget>
-#include "AppConfig.h"            // AppConfig 读取权收紧到本类：用于填各 Dock 的 Config 契约
 #include "DAQDock.h"
 #include "GMBDock.h"
 #include "RUNDock.h"
@@ -18,7 +17,7 @@
 //
 // 型号 UI 模块已全数裁撤（HfnlDAQ / SqafGMB）：型号页归各 Dock 自理（DAQDock 采集参数/测试、
 // GMBDock 云台参数/测试——构造期挂上隐藏、自听 connectionChanged 显隐），六图归官邸
-// HfnlDevice 值持有的 FrameProcessor（算 + 汇 + 图一体，与设备同生）。本类只做一件型号事：
+// HfnlDevice 值持有的 HfnlProcessor（算 + 汇 + 图一体，与设备同生）。本类只做一件型号事：
 // 构造期把六图 widget 挂进中央 Tab（addTab reparent 不夺所有权）并**隐藏**，此后随 DAQ
 // 连接态显隐（不销毁，断线重连图和数据都在）。云台暂无图，本类对 GMB 连接零接线；未来若加
 // （如轨迹图），照 DAQ 形制：官邸 SqafDevice 值持有 + 此处平行挂载。
@@ -90,7 +89,7 @@ public:
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
-        // Frame 通路（协程 → 族基虚汇点 submitFrame → 官邸 processor → FrameSaver / widgets）
+        // Frame 通路（协程 → 族基虚汇点 submitFrame → 官邸 processor → HfnlSaver / widgets）
         // 在设备栈内直接函数调用走完，AppWindow 只管挂载与显隐，不参与数据流。
     }
 
@@ -112,36 +111,12 @@ private:
 
     RUNManager runManager_{statusBar_, this};
 
-    // Config 契约由本类借 AppConfig 填好后传入（Dock 自己不再读 AppConfig）。
-    DAQDock daqDock_{
-        DAQDock::Config{
-            // IPv4/MAC：AppConfig 存可读书写形式，这里用 Param 静态 parse 转成原生值（quint32 / QByteArray）填入。
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
-            AppConfig::DAQNetwork::hostPortMin, AppConfig::DAQNetwork::hostPortMax,
-            MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC),
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4),
-            AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
-            AppConfig::DAQNetwork::devicePortMax},
-        statusBar_, runManager_};
-    GMBDock ptzDock_{
-        GMBDock::Config{
-            AppConfig::GMBSerial::baudRate, AppConfig::GMBSerial::dataBits,
-            AppConfig::GMBSerial::stopBits, AppConfig::GMBSerial::parity},
-        statusBar_, runManager_};
-    RUNDock runDock_{
-        RUNDock::Config{
-            AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-            AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-            AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
-            AppConfig::RUNFixedAxis::hAngle, AppConfig::RUNFixedAxis::vAngle,
-            AppConfig::RUNFourAxis::equidistant,
-            AppConfig::RUNFourAxis::h1, AppConfig::RUNFourAxis::h2, AppConfig::RUNFourAxis::h3,
-            AppConfig::RUNFourAxis::h4, AppConfig::RUNFourAxis::vAngle,
-            AppConfig::SiteCalib::gimbalTiltExcite, AppConfig::SiteCalib::gimbalTiltExciteMin,
-            AppConfig::SiteCalib::gimbalTiltExciteMax,
-            AppConfig::SiteCalib::azimuth1, AppConfig::SiteCalib::azimuth2, AppConfig::SiteCalib::azimuth3,
-            AppConfig::SiteCalib::azimuth4, AppConfig::SiteCalib::elevation},
-        statusBar_, runManager_};
+    // 各 Dock 直读宪法（AppConfig / 型号店）——Config 契约与本类的填发摆渡已解散
+    // （2026-07-06 修正案：形参结构体只立在通用边界；Dock 与 AppConfig 同域直读。
+    //   原 RUNDock::Config 的 25 个位置实参是全工程最脆的一处，随之消亡）。
+    DAQDock daqDock_{statusBar_, runManager_};
+    GMBDock ptzDock_{statusBar_, runManager_};
+    RUNDock runDock_{statusBar_, runManager_};
 
     QPointer<QTabWidget> chartTab_; // 中央图表宿主（child，setCentralWidget 归本窗口拥有）
     std::array<int, 6> chartIdx_{}; // 六图在中央 Tab 里的 index（构造期挂载，显隐用）

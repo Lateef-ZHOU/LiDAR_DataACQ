@@ -15,9 +15,8 @@
 #include "Params/RangeForSlider.h"
 
 // ── 3D 功率谱图配置（本基类自己的词汇，原住 AppConfig）──
-// 数值由型号层供给（常量店 HfnlConfig 的 plt3d* + 谱维度帧常量，官邸 HfnlDevice 填进
-// FrameProcessor::Config），FrameProcessor 装配后经 ctor 注入
-// ——基类 + 传参创建实例，本图表层对型号 / AppConfig 零认知。
+// 数值由型号层供给（HfnlProcessor 直读宪法 HfnlConfig 的 plt3d* + 谱维度帧常量，现填本
+// 结构经 ctor 注入）——基类 + 传参创建实例，本图表层对型号 / AppConfig 零认知。
 struct VTK3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
     int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
@@ -31,7 +30,7 @@ Q_DECLARE_METATYPE(vtkSmartPointer<vtkImageData>)
 // ============================================================
 // VTK3DController — 3D 功率谱的数据引擎（下层，QObject，非 widget）
 //
-// 分层：本类是**下层**，由 FrameProcessor 持有（见 FrameProcessor.h：hom3D_/cdl3D_ 值成员）——Processor
+// 分层：本类是**下层**，由 HfnlProcessor 持有（见 HfnlProcessor.h：hom3D_/cdl3D_ 值成员）——Processor
 // 的 worker 拿它喂谱、顺带借 worker 线程做 clamp/裁剪。上层的 VTKTab / VTK3DPanel（见 VTKTab.h）只按引用
 // 拿本控制器：Panel 监听 processed(Image) 拿到快照后自建几何渲染；「UI 需要的参数」(row/col/val) 就隐含在
 // 本控制器里，自持自连。
@@ -45,7 +44,7 @@ Q_DECLARE_METATYPE(vtkSmartPointer<vtkImageData>)
 class VTK3DController : public QObject {
     Q_OBJECT
 public:
-    // 配置注入入口：量程数值由型号层（FrameProcessor 从 HfnlTask 常量装配）传入。
+    // 配置注入入口：量程数值由型号层（HfnlProcessor 直读宪法 HfnlConfig 装配）传入。
     explicit VTK3DController(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m,
                              QObject *parent = nullptr)
         : QObject(parent), cfg_(cfg),
@@ -71,7 +70,7 @@ public:
         applyAndRefresh(); // 产出首帧零谱快照（此刻消费端未连，Panel 构造时经 currentImage() 主动取首帧）
     }
 
-    // 供 FrameProcessor 喂谱。DeepCopy 进自持缓冲：不 alias 上游易变缓冲（worker 可能复用 → 漂移）；
+    // 供 HfnlProcessor 喂谱。DeepCopy 进自持缓冲：不 alias 上游易变缓冲（worker 可能复用 → 漂移）；
     // 每帧一次归属拷贝（微秒级），换数据稳定 + clamp 旁路可安全用 rawScalars_。
     void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) {
         if (!rawScalars_)

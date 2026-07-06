@@ -14,7 +14,7 @@
 //   GaussFit fit(rowBuf, cols);
 //   fit.params.x0 ...  fit.residual
 // 实现：公开 ctor 在初始化列表里调静态 fit() 出整包结果，委托给私有 ctor 把各字段 spread 进
-// const 成员（const 成员只能初始化列表赋值，静态函数入列表合法）。由 FrameProcessor::
+// const 成员（const 成员只能初始化列表赋值，静态函数入列表合法）。由 HfnlWorker::
 // computeWindCNR 逐行调用。
 //
 // 声明与定义分开：类内只留声明，inline 定义集中在类外（仍 header-only，单文件）。

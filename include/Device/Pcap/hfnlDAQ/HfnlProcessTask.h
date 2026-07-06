@@ -12,27 +12,27 @@
 #include "Device/Pcap/PcapTask.h" // ProfilePhase（采集出处词汇已下沉数采族根——设备族运载、本处理层消费）
 
 // ============================================================
-// ProcessTask — 一帧采集的处理任务（纯数据载体，不含处理产物）
+// HfnlProcessTask — 一帧采集的处理任务（纯数据载体，不含处理产物）
 //
-// 独立成一文件，打破原先 FrameSaver.h ⇄ FrameProcessor.h 的循环。
+// 独立成一文件，打破原先 HfnlSaver.h ⇄ 处理器头（现 HfnlProcessor.h）的循环。
 //
 // 字段分两段：
 //   · const 输入段：rawFrame / save / sessionTime / frameTime /
 //     submitterTag / profilePhase —— 构造时锁定，整个生命周期不可重新指向 / 不可改值。
 //   · mutable 输入段：azimuth / elevation —— Processor 或上层填入。
 //
-// 处理产物（3D 谱 / 2D 风速 / CNR）不再寄存于 ProcessTask，而是由
-// FrameWorker::process() 内局部变量持有，按需推入风廓线累积器或传给
-// FrameSaver——各数据的寿命由 shared_ptr 独立管理。
+// 处理产物（3D 谱 / 2D 风速 / CNR）不再寄存于 HfnlProcessTask，而是由
+// HfnlWorker::process() 内局部变量持有，按需推入风廓线累积器或传给
+// HfnlSaver——各数据的寿命由 shared_ptr 独立管理。
 // ============================================================
-class ProcessTask
+class HfnlProcessTask
 {
 public:
     using RawFramePtr = std::shared_ptr<const QByteArray>;
     using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
     using WindVecPtr = std::shared_ptr<const QVector<double>>;
 
-    ProcessTask(RawFramePtr rawFrame,
+    HfnlProcessTask(RawFramePtr rawFrame,
                 bool save,
                 QDateTime sessionTime,
                 QString submitterTag,
@@ -60,7 +60,7 @@ public:
 
     [[nodiscard]] bool hasDir() const noexcept { return dir.has_value(); }
 
-    // ── 落盘路径辅助（FrameSaver 各 doSave* 共用，避免重复计算）──
+    // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用，避免重复计算）──
     [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + submitterTag; }
     [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
     [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }

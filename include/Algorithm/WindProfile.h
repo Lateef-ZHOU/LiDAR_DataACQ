@@ -12,7 +12,7 @@
 // 一轮 ≥4 个不同方位的波束（各自世界系方位角/高度角 + 一列径向风速），最小二乘解出
 // 每个高度门的 (u,v,w)，给出水平风速/风向/垂直速度/高度。
 //
-// Input.ws 自持 shared_ptr：调用方（FrameProcessor worker）按帧累积 QVector<Input>，
+// Input.ws 自持 shared_ptr：调用方（HfnlWorker）按帧累积 QVector<Input>，
 // 各 ws 寿命随 vector 元素延续，Last 帧整体 move 进 Calc——无需平行数组兜寿命、无手搓 zip。
 // ============================================================
 namespace WindProfile

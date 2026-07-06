@@ -177,7 +177,7 @@ public:
         v->addWidget(ctrl);
     }
 
-    // 供 FrameProcessor 喂一轮风廓线（invokeMethod 目标为本模块）。数据到达 = 追加列 + 按当前
+    // 供 HfnlProcessor 喂一轮风廓线（invokeMethod 目标为本模块）。数据到达 = 追加列 + 按当前
     // 参数重渲染（数据与窗口参数合并下发，唯一入口在此上层）。
     void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
