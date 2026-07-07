@@ -24,28 +24,8 @@
 // （UI 组合框的轻量入口，不必为了一个数据结构拖进本文件后半段的 Task/Device 重依赖）。
 // ============================================================
 
-// ============================================================
-// SerialParams — 云台串口参数（libserialport 词汇：裸 int + sp_parity）
-//
-// 持整个 SerialPortInfo（对仗 PcapParams 持 NetworkInterfaceInfo）：枚举给出的设备信息
-// 原样入参，身份比较由 info 自己定义（按 portName）。
-// ============================================================
-struct SerialParams
-{
-    SerialPortInfo portInfo;
-    int baudRate = 9600;
-    int dataBits = 8;
-    int stopBits = 1; // libserialport 只收 1/2（无 1.5）
-    sp_parity parity = SP_PARITY_NONE;
-
-    bool operator==(const SerialParams &o) const
-    {
-        return portInfo == o.portInfo && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
-               parity == o.parity;
-    }
-
-    bool operator!=(const SerialParams &o) const { return !operator==(o); }
-};
+// （SerialParams 已随"处理器无状态化"迁 SerialInfo.h——参数内嵌 Info、同属连接前知识，
+//   且 SerialProtocol 的 Protocol<ParamT> 契约签名要认识它，住本文件会环。）
 
 // ============================================================
 // SerialSession — 串口会话（Session<自身, SerialParams, SerialProtocol, SerialPortInfo>；RAII：create 即开，析构即关）
@@ -57,9 +37,9 @@ struct SerialParams
 class SerialSession final : public Session<SerialSession, SerialParams, SerialProtocol, SerialPortInfo>
 {
 public:
-    // 轻构造（不碰硬件）：真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，
-    // 工厂纪律兜底；无需 friend 授权。
-    SerialSession(const SerialParams &, DataCallback onData) : Session(std::move(onData)) {}
+    // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
+    // 公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
+    using Session::Session;
 
     // 析构 = 唯一清理点（open 半途失败也归这里：close 对未 open 的端口是无害 no-op → free）。
     ~SerialSession() override
@@ -79,15 +59,16 @@ public:
     [[nodiscard]] QList<SerialPortInfo> available() const override { return SerialInfo::availablePorts(); }
 
 private:
-    // 真连接：找端口 → 开 → 配参。失败路径不就地清理——半成品统一由析构收口。
-    [[nodiscard]] bool open(const SerialParams &p) override
+    // 真连接：找端口 → 开 → 配参（参数读 params_，构造期已持有）。失败路径不就地清理——
+    // 半成品统一由析构收口。
+    [[nodiscard]] bool open() override
     {
-        if (sp_get_port_by_name(p.portInfo.portName.toLocal8Bit().constData(), &port_) != SP_OK)
+        if (sp_get_port_by_name(params_.portInfo.portName.toLocal8Bit().constData(), &port_) != SP_OK)
             return false;
         if (sp_open(port_, SP_MODE_READ_WRITE) != SP_OK)
             return false;
-        return sp_set_baudrate(port_, p.baudRate) == SP_OK && sp_set_bits(port_, p.dataBits) == SP_OK &&
-               sp_set_parity(port_, p.parity) == SP_OK && sp_set_stopbits(port_, p.stopBits) == SP_OK &&
+        return sp_set_baudrate(port_, params_.baudRate) == SP_OK && sp_set_bits(port_, params_.dataBits) == SP_OK &&
+               sp_set_parity(port_, params_.parity) == SP_OK && sp_set_stopbits(port_, params_.stopBits) == SP_OK &&
                sp_set_flowcontrol(port_, SP_FLOWCONTROL_NONE) == SP_OK;
     }
 

@@ -15,12 +15,21 @@
 // 将来若出现第二个无线协议会话，再把 identity 半边拆回通用 Transparent）。
 // 词汇：qint32 毫秒数原样四字节；负数 = 撤表（kDisarm）。
 // ============================================================
-class SleepProtocol final : public ProtocolBase
+
+// ── 参数：伪设备无真实参数，空结构占位（HandleBase 需要 ParamType；Protocol<ParamT> 契约
+//    签名需要它，随协议全典同住——Sleep 族无 Info 文件可去）──
+struct SleepParams
+{
+    bool operator==(const SleepParams &) const { return true; }
+    bool operator!=(const SleepParams &) const { return false; }
+};
+
+class SleepProtocol final : public Protocol<SleepParams>
 {
 public:
-    // ── identity 处理器半边（无成帧无信封）──
-    [[nodiscard]] Processed feed(const QByteArray &raw) override { return accept(raw); }
-    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override { return payload; }
+    // ── identity 处理器半边（无成帧无信封；零数据成员=无状态自证，契约形参不具名）──
+    [[nodiscard]] Processed feed(const QByteArray &raw, const SleepParams &) override { return accept(raw); }
+    [[nodiscard]] QByteArray wrap(const QByteArray &payload, const SleepParams &) const override { return payload; }
 
     // ── 词典半边（SleepTask/SleepDevice 取词下发、SleepSession 与 SleepResult 解码）──
     static constexpr qint32 kDisarm = -1;

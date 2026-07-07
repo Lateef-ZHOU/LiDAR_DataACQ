@@ -124,19 +124,16 @@ private:
                                         0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
         static constexpr quint8 p1[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 54, 0, 0,
                                         0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
-        return {QByteArray(reinterpret_cast<const char *>(p0), sizeof p0),
-                QByteArray(reinterpret_cast<const char *>(p1), sizeof p1)};
+        return {QByteArray::fromRawData(reinterpret_cast<const char *>(p0), sizeof p0),
+                QByteArray::fromRawData(reinterpret_cast<const char *>(p1), sizeof p1)}; // 静态存储期，零拷贝视图安全
     }
 
     // 0xAA 参数帧 payload 成帧（词汇内核）：AA + 命令字 + 大端 quint16 值。
     [[nodiscard]] static QByteArray buildParams(const quint8 cmd, const quint16 value)
     {
-        QByteArray p;
-        p.append(static_cast<char>(0xAA));
-        p.append(static_cast<char>(cmd));
-        p.append(static_cast<char>(value >> 8 & 0xFF));
-        p.append(static_cast<char>(value & 0xFF));
-        return p;
+        const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
+                          static_cast<char>(value & 0xFF)};
+        return {p, sizeof p};
     }
 
     HfnlProcessor processor_; // 值成员（声明即所有权）：析构先 quit+wait 停 worker 再亡图

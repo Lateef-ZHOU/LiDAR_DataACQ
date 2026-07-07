@@ -1,69 +1,55 @@
 #pragma once
-#include <atomic>
 #include <cstring>
-#include <utility>
 #include <QByteArray>
 #include <QString>
 #include <QtEndian>
 #include <QtGlobal>
 #include "Device/ProtocolBase.h"
+#include "Device/Pcap/PcapInfo.h" // PcapParams（连接参数——feed/wrap 按次借，本类不持）
 
 // ============================================================
-// PcapProtocol — IP/UDP/ARP 传输层协议（framing 内核 + 有状态 RX 处理器，一体）
+// PcapProtocol — IP/UDP/ARP 传输层协议（framing 内核 + 无状态处理器，一体）
 //
 // 本类曾名 DAQNet（namespace 升级成 class 并与处理器彻底合并）：所有网络传输知识收在此（对称 SerialProtocol）。
-//   · framing（静态）：readEtherType / extractARPSender / extractUDPPayload / IP·UDP 校验和 /
-//                      buildUDPPacket / buildARPPacket——全部 private，外部只碰 feed / wrap / formatIPv4。
-//   · RX（实例）：作为 ProtocolBase。pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 →
-//                 IPv4：剥头 accept(payload)；ARP：造应答 reject(arp 包，裁决分派经 doSend 直发回送)；其余 drop。
-//                 造 ARP 应答需本机 MAC/IP，故实例持之（ctor 从会话参数注入）。
-//   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧。信封六元组里唯一天生不知道的是**对端 MAC**
-//                 ——那是链路自维护知识，恰由 RX 顺路学（来包源 MAC / ARP 请求 sender），学到前 wrap
-//                 返空（pacSend 失败）：设备还没开口，本来就没资格朝它单播。
+//   · framing：readEtherType / extractARPSender / extractUDPPayload / IP·UDP 校验和 /
+//              buildUDPPacket / buildARPPacket——全部 private，外部只碰 feed / wrap / formatIPv4。
+//   · RX（feed）：pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 → IPv4：剥头
+//                 accept(payload)；ARP：造应答 reject(arp 包，裁决分派经 doSend 直发回送)；其余 drop。
+//   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧。
+//   信封六元组（本机/设备 MAC/IP/端口）全部是 **Session 的连接知识**：随 PcapParams 按次递入，
+//   本类零数据成员（无状态自证）——既不持拷贝（2026-07-07"处理器不带参数"裁决），更不设
+//   RX 学习（同日"找 Session 要"裁决拆除 peerMAC_ 原子自学）。
 //
 // 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容是随卡走的
 // 型号词汇——启动包 p0/p1 与参数下发（gain/duration 等）全体收口官邸（HfnlDevice::acqCommands / sendParams）。
 // ============================================================
-class PcapProtocol : public ProtocolBase
+class PcapProtocol final : public Protocol<PcapParams>
 {
 public:
-    PcapProtocol(QByteArray hostMAC, const quint32 hostIPv4, const quint16 hostPort,
-           const quint32 deviceIPv4, const quint16 devicePort)
-        : hostMAC_(std::move(hostMAC)), hostIPv4_(hostIPv4), hostPort_(hostPort),
-          deviceIPv4_(deviceIPv4), devicePort_(devicePort) {}
-
-    // ── RX：完整以太帧原样喂入 → 按 EtherType 裁决（顺路学对端 MAC——链路自维护）──
-    [[nodiscard]] Processed feed(const QByteArray &frame) override
+    // ── RX：完整以太帧原样喂入 → 按 EtherType 裁决（造 ARP 应答的本机身份从参数取）──
+    [[nodiscard]] Processed feed(const QByteArray &frame, const PcapParams &params) override
     {
         const auto *packet = reinterpret_cast<const unsigned char *>(frame.constData());
         switch (readEtherType(packet))
         {
         case EtherTypeIPv4:
-            // BPF 过滤器已限定 src host = 设备 IP，来包源 MAC（偏移 6）即设备 MAC。
-            peerMAC_.store(packMAC(packet + 6), std::memory_order_relaxed);
             return accept(extractUDPPayload(packet, frame.size()));
         case EtherTypeARP:
         {
             const auto sender = extractARPSender(packet);
-            if (sender.ipv4 == deviceIPv4_) // 设备在问路 → 它的 sender MAC 就是对端 MAC
-                peerMAC_.store(packMAC(reinterpret_cast<const unsigned char *>(sender.mac.constData())),
-                               std::memory_order_relaxed);
-            return reject(buildARPPacket(hostMAC_, sender.mac, hostIPv4_, sender.ipv4));
+            return reject(buildARPPacket(params.ifaceInfo.macAddress, sender.mac, params.hostIPv4, sender.ipv4));
         }
         default:
             return drop();
         }
     }
 
-    // ── TX 信封：设备命令 payload → 完整 UDP 帧（六元组：MAC×2 + IP×2 + 端口×2）──
-    // 对端 MAC 未学到（设备尚无来包 / ARP）→ 返空，pacSend 据此失败。const + 原子读：
-    // 与 worker 侧 feed 的原子写并发安全（MAC 六字节装进一个 quint64，天然免撕裂）。
-    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override
+    // ── TX 信封：设备命令 payload → 完整 UDP 帧（六元组即会话参数本身，按次借用）──
+    // 封包失败（MAC 长度不对）返空，pacSend 据此失败。
+    [[nodiscard]] QByteArray wrap(const QByteArray &payload, const PcapParams &params) const override
     {
-        const quint64 mac = peerMAC_.load(std::memory_order_relaxed);
-        if (!mac)
-            return {};
-        return buildUDPPacket(hostMAC_, unpackMAC(mac), hostIPv4_, deviceIPv4_, hostPort_, devicePort_, payload);
+        return buildUDPPacket(params.ifaceInfo.macAddress, params.deviceMAC, params.hostIPv4,
+                              params.deviceIPv4, params.hostPort, params.devicePort, payload);
     }
 
     // ── IPv4 文本形（点分十进制）：协议文本知识归协议层。BPF 过滤串 / 状态栏展示共用。──
@@ -82,6 +68,8 @@ private:
                                                    const quint16 srcPort, const quint16 dstPort,
                                                    const QByteArray &payload)
     {
+        if (srcMAC.size() != 6 || dstMAC.size() != 6)
+            return {};
         static constexpr unsigned char kHeader[IPv4UDPPayloadOffset] = {
             0, 0, 0, 0, 0, 0, /*dstMAC*/ 0, 0, 0, 0, 0, 0, /*srcMAC*/ 0x08, 0x00,             // 以太网：EtherType=IPv4
             0x45, 0x00, 0, 0, /*总长*/ 0x00, 0x01, 0x40, 0x00, 0x40, 0x11, 0, 0, /*IP 校验和*/ // IP：版本/IHL TOS ID DF TTL=64 协议=UDP
@@ -200,27 +188,4 @@ private:
         qToBigEndian<quint32>(dstIPv4, d + 38);     // target IP
         return packet;
     }
-
-    // ── MAC ↔ quint64（六字节装一字，好让 peerMAC_ 走原子——feed[worker] 写 / wrap[主] 读免撕裂）──
-    [[nodiscard]] static quint64 packMAC(const unsigned char *p)
-    {
-        quint64 v = 0;
-        for (int i = 0; i < 6; ++i)
-            v = v << 8 | p[i];
-        return v;
-    }
-    [[nodiscard]] static QByteArray unpackMAC(quint64 v)
-    {
-        char b[6];
-        for (int i = 5; i >= 0; --i, v >>= 8)
-            b[i] = static_cast<char>(v & 0xFF);
-        return {b, 6};
-    }
-
-    QByteArray hostMAC_;   // 本机 MAC（造 ARP 应答 / UDP 信封源地址）
-    quint32 hostIPv4_;     // 本机 IP（同上）
-    quint16 hostPort_;     // 本机端口（UDP 信封源端口）
-    quint32 deviceIPv4_;   // 设备 IP（UDP 信封目的地址 + ARP 学习的身份校验）
-    quint16 devicePort_;   // 设备端口（UDP 信封目的端口）
-    std::atomic<quint64> peerMAC_{0}; // 设备 MAC（链路自维护：RX 顺路学；0=未学到，wrap 拒发）
 };

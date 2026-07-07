@@ -26,41 +26,23 @@
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 
-// ============================================================
-// PcapParams — 数采参数
-// ============================================================
-struct PcapParams
-{
-    NetworkInterfaceInfo ifaceInfo;
-    quint32 hostIPv4 = 0;
-    quint16 hostPort = 0;
-    quint32 deviceIPv4 = 0;
-    quint16 devicePort = 0;
-
-    bool operator==(const PcapParams &o) const
-    {
-        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
-    }
-    bool operator!=(const PcapParams &o) const { return !operator==(o); }
-};
+// （PcapParams 已随"处理器无状态化"迁 PcapInfo.h——参数内嵌 Info、同属连接前知识，
+//   且 PcapProtocol 的 feed/wrap 签名要认识它，住本文件会环。）
 
 // ============================================================
 // PcapSession — 数采会话（Session<自身, PcapParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。处理器 / ParamType / create 工厂 /
-// 裁决分派全由 Session 模板层携带（PcapProtocol 造 ARP 应答需本机 MAC/IP——ctor 变参转发注入）。
+// 裁决分派全由 Session 模板层携带（PcapProtocol 无状态：封帧/造应答所需连接参数按次递入）。
 // 本类只供四原语：open / doLoop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ doBreakLoop /
 // doSend。帧的裁决（IPv4→Accept、ARP→Reject 回送、其余→Drop）全在基类分派。
 // ============================================================
 class PcapSession final : public Session<PcapSession, PcapParams, PcapProtocol, NetworkInterfaceInfo>
 {
 public:
-    // 轻构造（不碰硬件）：变参尾巴把本机 MAC/IP/端口 + 设备 IP/端口转发给 PcapProtocol 处理器
-    // （ARP 应答 + wrap 封 UDP 信封用；对端 MAC 处理器自己从 RX 学）；真连接在
-    // open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
-    PcapSession(const PcapParams &params, DataCallback onData)
-        : Session(std::move(onData), params.ifaceInfo.macAddress, params.hostIPv4, params.hostPort,
-                  params.deviceIPv4, params.devicePort) {}
+    // 轻构造直接继承（收参持参在模板层；信封六元组由 pacSend/onFrame 按次借给无状态 PcapProtocol）；
+    // 真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
+    using Session::Session;
 
     // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）。占用的过滤器一并归还——
     // open 的所有失败路径也走这里（create 工厂 open 失败即销毁半成品会话）。
@@ -82,8 +64,8 @@ public:
     [[nodiscard]] QList<NetworkInterfaceInfo> available() const override { return PcapInfo::availableInterfaces(); }
 
 private:
-    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器。实现见类外。
-    [[nodiscard]] bool open(const PcapParams &params) override;
+    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（参数读 params_，构造期已持有）。实现见类外。
+    [[nodiscard]] bool open() override;
 
     // [worker] 阻塞收循环。pcap_breakloop 打断 → 返 -2（PCAP_ERROR_BREAK）= clean；其余负值 = I/O 错 → 重连。
     //   pcap 的 user 指针直接装 sink 地址（sink 是本函数栈上实参，pcap_loop 全程同步阻塞在本函数
@@ -137,17 +119,17 @@ private:
 // PcapSession — inline 实现
 // ============================================================
 
-inline bool PcapSession::open(const PcapParams &params)
+inline bool PcapSession::open()
 {
     // BPF 过滤串：IP 文本由 PcapProtocol::formatIPv4 给（协议文本知识归协议层），端口纯数字。
     const QString filterStr = QStringLiteral(
                                   "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
-                                  .arg(PcapProtocol::formatIPv4(params.hostIPv4), QString::number(params.hostPort),
-                                       PcapProtocol::formatIPv4(params.deviceIPv4), QString::number(params.devicePort));
+                                  .arg(PcapProtocol::formatIPv4(params_.hostIPv4), QString::number(params_.hostPort),
+                                       PcapProtocol::formatIPv4(params_.deviceIPv4), QString::number(params_.devicePort));
 
     // 先占坑再开卡（检查+登记在一把锁内原子完成，两路并发 connect 不会双双通过）；
     // 占坑后任何失败路径由析构归还（filterKey_ 非空即负责）。
-    const QString key = params.ifaceInfo.pcapDeviceName + QLatin1Char('|') + filterStr;
+    const QString key = params_.ifaceInfo.pcapDeviceName + QLatin1Char('|') + filterStr;
     {
         std::lock_guard lk(filtersMutex());
         if (activeFilters().contains(key))
@@ -157,7 +139,7 @@ inline bool PcapSession::open(const PcapParams &params)
     filterKey_ = key;
 
     char errbuf[PCAP_ERRBUF_SIZE];
-    handle_ = pcap_open_live(params.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
     if (!handle_)
         return false;
 

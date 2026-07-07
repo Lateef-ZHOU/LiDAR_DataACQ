@@ -1,10 +1,11 @@
 #pragma once
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include "Device/ProtocolBase.h" // ProtocolBase / Verdict / Processed（Session::onFrame 裁决分派用）
+#include "Device/ProtocolBase.h" // Protocol<ParamT> / Verdict / Processed（Session::onFrame 裁决分派用）
 
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
@@ -70,10 +71,15 @@ public:
 // ============================================================
 // Session<Derived, ParamT, ProtoT> — 会话模板层（对仗 Device<HandleT, PlanT>）
 //
-// 吸走具体会话的全部同构件，且全部**私有**（具体会话摸不到回调与处理器）：
+// 吸走具体会话的全部同构件（回调与处理器私有，具体会话摸不到）：
 //   · ParamType 导出——HandleBase<SessionT> 经此取参数类型；
-//   · 协议处理器值成员 proto_（私有；ctor 变参转发其构造实参——如 PcapProtocol 要本机 MAC/IP，
-//     无线协议的伪设备给 SleepProtocol——identity 处理器 + 词典一体）；
+//   · 连接参数 params_（**protected const**：构造期收下即持有——参数是 Session 的连接知识，
+//     给你下发的参数不许丢。具体会话 open/doLoop 同域直读；协议处理器封帧/造应答按次递入
+//     （feed/wrap 的 ParamT 形参），不复制到任何别处）；
+//   · 协议处理器值成员 proto_（私有；**默认构造**——处理器无配置状态，只许有协议状态如成帧缓冲，
+//     原变参转发尾巴随"处理器无状态化"裁决消亡）。ProtoT 须派生自 Protocol<ParamT>（契约层，
+//     static_assert 把关——对仗 HandleBase 对 SessionBase 的把关），feed/wrap 调的是契约口径，
+//     具体值成员对象直调静态绑定（运行期无多态）；
 //   · 上行回调 onData_（私有；Accept 出口，具体会话无法绕过处理器直接上抛）；
 //   · loop() final（公开，皮下有肉）：把私有 onFrame 绑成 sink 参数，递给具体会话的收循环原语
 //     doLoop(sink)——具体会话本就需要"收到字节交给谁"的回调，回调形态本就是 lambda；sink 是
@@ -82,11 +88,11 @@ public:
 //   · 设备枚举契约：公开纯虚 available()——具体会话公开 override 即转发自己的公开静态
 //     （枚举先于实例存在，静态是真入口；纯虚是编译器逼齐的契约；「虚转发静态」是唯一消不掉的转发，
 //     多态入口本身即那层转发，故虚函数直接公开、不再套皮）；
-//   · create 工厂骨架（CRTP）：make_unique<Derived>（轻构造，不碰硬件）→ open(params)（私有纯虚，
-//     经本层口径虚分派到具体会话，真连接）→ 失败即回收返 nullptr。全程不触达 Derived 私产，
-//     无需 friend；失败路径的资源统一交 ~Derived 收口（析构是唯一清理点）。
+//   · create 工厂骨架（CRTP）：make_unique<Derived>（轻构造：收参持参，不碰硬件）→ open()（私有
+//     纯虚，读 params_ 真连接——参数构造期已持有，不再递第二遍）→ 失败即回收返 nullptr。全程
+//     不触达 Derived 私产，无需 friend；失败路径的资源统一交 ~Derived 收口（析构是唯一清理点）。
 //
-// 具体会话只剩：公开 ctor（轻构造；常规入口是 create，工厂纪律兜底）+ 公开 breakLoop/available
+// 具体会话只剩：ctor 继承（一行 `using Session::Session;`）+ 公开 breakLoop/available
 // override + 私有 open/doLoop(sink)/doSend 原语 + I/O 原语成员。
 // ============================================================
 template <typename Derived, typename ParamT, typename ProtoT, typename InfoT = ParamT>
@@ -95,12 +101,15 @@ class Session : public SessionBase
 public:
     using ParamType = ParamT;
 
+    static_assert(std::is_base_of_v<Protocol<ParamT>, ProtoT>,
+                  "ProtoT 必须派生自 Protocol<ParamT>（协议契约层：feed/wrap 签名带族参数类型）");
+
     // 工厂骨架：轻构造 → 真连接；任一步失败返 nullptr（半成品由 ~Derived 收口，不逃出本函数）。
     [[nodiscard]] static std::unique_ptr<Derived> create(const ParamT &params, DataCallback onData)
     {
         auto s = std::make_unique<Derived>(params, std::move(onData));
         Session &raw = *s; // 上溯到本层口径：open 在本层私有可及，虚分派落到具体会话的私有 override
-        if (!raw.open(params))
+        if (!raw.open())   // 参数构造期已持有（params_），open 直读，不递第二遍
             return nullptr;
         return s;
     }
@@ -116,26 +125,27 @@ public:
     }
 
     // [任意线程] 封装发送——唯一公开发送口（实体非转发：上信封 + 守卫）：意图 payload → 处理器
-    // wrap 上信封 → doSend 上线。封不了（payload 非法 / 对端未知）即失败，不半截上线。
-    // const = 可并发调用（wrap 无状态副作用 + doSend 各会话自证）。
+    // wrap 上信封（连接参数按次出借）→ doSend 上线。封不了（payload 非法）即失败，不半截上线。
+    // const = 可并发调用（wrap 无状态 + doSend 各会话自证）。
     bool pacSend(const QByteArray &payload) const
     {
-        const QByteArray frame = proto_.wrap(payload);
+        const QByteArray frame = proto_.wrap(payload, params_);
         return !frame.isEmpty() && doSend(frame);
     }
 
-    // 变参尾巴转发给 proto_ 构造（SerialProtocol/Transparent 无参；PcapProtocol 要 MAC/IP）。
-    // 公有：本类仍是抽象类（四原语未实现），建不出实例，无需额外防护。
-    template <typename... ProtoArgs>
-    explicit Session(DataCallback onData, ProtoArgs &&...protoArgs)
-        : onData_(std::move(onData)), proto_(std::forward<ProtoArgs>(protoArgs)...)
-    {
-    }
+    // 构造即持参：参数是 Session 的连接知识，收下就不丢——open 读它连接、proto_ 按次借它封帧/
+    // 造应答。公有：本类仍是抽象类（四原语未实现），建不出实例；具体会话一行 using 继承。
+    Session(ParamT params, DataCallback onData) : params_(std::move(params)), onData_(std::move(onData)) {}
+
+protected:
+    // protected 只放 const 数据（NVI 纪律白名单，对仗 HandleBase::statusBar_）：具体会话的
+    // open/doLoop 同域直读，会话存续期内参数不变（换参数 = 拆旧建新，HandleBase 把关）。
+    const ParamT params_;
 
 private:
     // ── 具体会话的私有虚原语（严格实现，不参与裁决决策）──
-    // 真连接（create 经本层口径虚分派；失败路径不就地清理，统一交析构收口）。
-    [[nodiscard]] virtual bool open(const ParamT &params) = 0;
+    // 真连接（读 params_；create 经本层口径虚分派；失败路径不就地清理，统一交析构收口）。
+    [[nodiscard]] virtual bool open() = 0;
     // 阻塞收循环：凡收到的原始字节一律经 sink 递交——唯一提交通道；循环怎么转（轮询 / 阻塞 API /
     // cv 等待）由具体会话自定，sink 只在调用期内使用，不外泄。
     [[nodiscard]] virtual bool doLoop(const DataCallback &sink) = 0;
@@ -144,10 +154,11 @@ private:
     // 声明在本层而非 SessionBase：消费者只有本层的 pacSend 与 onFrame(Reject)，契约跟消费者走。
     virtual bool doSend(const QByteArray &frame) const = 0;
 
-    // [worker] 裁决分派：原始数据 → 喂私有处理器 → Accept 上抛 / Reject 回送 / Drop 忽略。
+    // [worker] 裁决分派：原始数据 → 喂私有处理器（连接参数按次出借——造 ARP 应答等要本机身份）
+    // → Accept 上抛 / Reject 回送 / Drop 忽略。
     void onFrame(const QByteArray &raw)
     {
-        const Processed r = proto_.feed(raw);
+        const Processed r = proto_.feed(raw, params_);
         switch (r.verdict)
         {
         case Verdict::Accept:

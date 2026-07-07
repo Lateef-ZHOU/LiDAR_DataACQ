@@ -129,8 +129,8 @@ private slots:
     {
         runManager_.daq().handle().connectToDevice(PcapParams{
             network.networkInterface.value(), network.hostIPv4.value(),
-            static_cast<quint16>(network.hostPort.value()), network.deviceIPv4.value(),
-            static_cast<quint16>(network.devicePort.value())});
+            static_cast<quint16>(network.hostPort.value()), network.deviceMAC.value(),
+            network.deviceIPv4.value(), static_cast<quint16>(network.devicePort.value())});
     }
 
     void onDisconnect() { runManager_.daq().handle().disconnectFromDevice(); }

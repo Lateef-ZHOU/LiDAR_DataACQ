@@ -29,12 +29,8 @@
 // 原样 Accept / wrap 无信封），与真实会话共用模板层全套。
 // ============================================================
 
-// ── 参数：伪设备无真实参数，空结构占位（HandleBase 需要 ParamType）──
-struct SleepParams
-{
-    bool operator==(const SleepParams &) const { return true; }
-    bool operator!=(const SleepParams &) const { return false; }
-};
+// （SleepParams 空占位已随"处理器无状态化"迁 SleepProtocol.h——Protocol<ParamT> 契约签名要认识它，
+//   Sleep 族无 Info 文件，随协议全典同住。）
 
 // ============================================================
 // SleepSession — 截止等待会话（Session<自身, SleepParams, SleepProtocol>；create 永不失败）
@@ -49,8 +45,9 @@ struct SleepParams
 class SleepSession final : public Session<SleepSession, SleepParams, SleepProtocol> // InfoT 走默认 = SleepParams
 {
 public:
-    // 轻构造；公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
-    SleepSession(const SleepParams &, DataCallback onData) : Session(std::move(onData)) {}
+    // 轻构造直接继承（收参持参在模板层——空占位参数照持，不开特例）；公开 ctor——常规入口是
+    // create，工厂纪律兜底；无需 friend 授权。
+    using Session::Session;
 
     // [任意线程] 打断等待（公开虚，无皮；const=可并发调用——mutable 成员全在互斥下，内同步故诚实）。
     void breakLoop() const override
@@ -66,7 +63,7 @@ public:
     [[nodiscard]] QList<SleepParams> available() const override { return {}; }
 
 private:
-    [[nodiscard]] bool open(const SleepParams &) override { return true; } // 伪设备永不失败
+    [[nodiscard]] bool open() override { return true; } // 伪设备永不失败
 
     // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点经 sink 递交、撤表；
     //   被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean（返 true）。

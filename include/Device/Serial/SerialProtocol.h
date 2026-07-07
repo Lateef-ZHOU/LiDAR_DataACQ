@@ -6,6 +6,7 @@
 #include <QIODevice>
 #include <QtGlobal>
 #include "Device/ProtocolBase.h"
+#include "Device/Serial/SerialInfo.h" // SerialParams（Protocol<ParamT> 契约签名——串口信封与连接参数无关，形参不用）
 
 // ============================================================
 // SerialProtocol — 串口传输协议（**只管信封**：帧头 FF + 地址 + 校验和；族根件）
@@ -24,14 +25,16 @@
 // 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。成帧 / 校验
 // 内核一律 private，外部只碰 feed / wrap 与两条长度契约，杜绝绕过去拼字节。
 // ============================================================
-class SerialProtocol : public ProtocolBase
+class SerialProtocol final : public Protocol<SerialParams>
 {
 public:
     // ── RX：成帧处理器（只管信封，与 TX 的 wrap 对称）───────
     // 串口字节原样喂入：QBuffer 把成员累积缓冲伪装成 QIODevice，复用 tryExtractFrame 的 cursor 逻辑攒帧
     //（半帧尾巴留到下次 readyRead）。上抛契约：Accept 数据 = 本批**完整已校验帧**的串联（每帧
     // FrameSize 字节，消费者按此步长切帧解语义）；一帧没凑出 → drop。
-    [[nodiscard]] Processed feed(const QByteArray &raw) override
+    // 串口信封不吃连接参数，契约形参不具名；buffer_ 是**协议状态**（字节流自己的知识）非配置，
+    // 处理器持它合法。
+    [[nodiscard]] Processed feed(const QByteArray &raw, const SerialParams &) override
     {
         buffer_.append(raw);
         QByteArray frames;
@@ -52,8 +55,8 @@ public:
 
     // ── TX 信封：4B 词汇 payload → 7B 完整帧（FF + 地址 + 校验和）──
     // payload 由官邸词汇表产出，经 Session::pacSend 送到这里装帧。长度不对即 payload 非法，
-    // 返空（pacSend 据此失败），不猜不补。
-    [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override
+    // 返空（pacSend 据此失败），不猜不补。无状态（串口信封不吃连接参数，契约形参不具名）。
+    [[nodiscard]] QByteArray wrap(const QByteArray &payload, const SerialParams &) const override
     {
         if (payload.size() != CommandSize)
             return {};

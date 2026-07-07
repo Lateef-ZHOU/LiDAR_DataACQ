@@ -4,13 +4,15 @@
 #include <QString>
 
 // ============================================================
-// SerialInfo.h — 串口设备信息 + 枚举（轻量、独立于 Session/Handle/Device 栈）
+// SerialInfo.h — 串口设备信息 + 枚举 + 连接参数（轻量、独立于 Session/Handle/Device 栈）
 //
 // 单独拆出本文件的原因：SerialPortInfo + availablePorts() 是 UI 组合框
 // （SerialPortListForComboBox）唯一需要的东西——UI 层不该为了拿一个数据结构和一个
 // 枚举函数，被迫连带拖进 Session/Handle/Device 整套栈（对仗 PcapInfo.h 的取舍）。
 // SerialDevice.h 里的 SerialSession 也 include 本文件、把 availableDevices() 契约
-// 转发到 SerialInfo::availablePorts()。
+// 转发到 SerialInfo::availablePorts()。SerialParams 同住（2026-07-07 随"处理器无状态化"
+// 从 SerialDevice.h 迁入，理由对仗 PcapParams：参数内嵌 Info、同属连接前知识，
+// 且 SerialProtocol 的 Protocol<ParamT> 契约签名要认识它）。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -23,6 +25,29 @@ struct SerialPortInfo
 
     bool operator==(const SerialPortInfo &o) const { return portName == o.portName; }
     bool operator!=(const SerialPortInfo &o) const { return portName != o.portName; }
+};
+
+// ------------------------------------------------------------
+// SerialParams —— 云台串口连接参数（libserialport 词汇：裸 int + sp_parity）
+//
+// 持整个 SerialPortInfo（对仗 PcapParams 持 NetworkInterfaceInfo）：枚举给出的设备信息
+// 原样入参，身份比较由 info 自己定义（按 portName）。
+// ------------------------------------------------------------
+struct SerialParams
+{
+    SerialPortInfo portInfo;
+    int baudRate = 9600;
+    int dataBits = 8;
+    int stopBits = 1; // libserialport 只收 1/2（无 1.5）
+    sp_parity parity = SP_PARITY_NONE;
+
+    bool operator==(const SerialParams &o) const
+    {
+        return portInfo == o.portInfo && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
+               parity == o.parity;
+    }
+
+    bool operator!=(const SerialParams &o) const { return !operator==(o); }
 };
 
 namespace SerialInfo
