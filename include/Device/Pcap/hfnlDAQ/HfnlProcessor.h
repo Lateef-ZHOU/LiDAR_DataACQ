@@ -20,7 +20,7 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/TaskBase.h" // FramePtr / ProfilePhase / AcqMeta（成果改道词汇——载体已删，管线直接消费二元组）
+#include "Device/Pcap/PcapTask.h" // ProfilePhase / PcapPcapAcqMeta（采集参数词汇——官邸从任务摘录下发；FramePtr 随 TaskBase.h 来）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -52,7 +52,7 @@ public:
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    void process(FramePtr frame, AcqMeta meta);
+    void process(FramePtr frame, PcapAcqMeta meta);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -100,7 +100,7 @@ private:
 //   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
-inline void HfnlWorker::process(FramePtr frame, AcqMeta meta)
+inline void HfnlWorker::process(FramePtr frame, PcapAcqMeta meta)
 {
     if (!frame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
@@ -300,7 +300,7 @@ public:
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
         qRegisterMetaType<FramePtr>();
-        qRegisterMetaType<AcqMeta>();
+        qRegisterMetaType<PcapAcqMeta>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -322,14 +322,14 @@ public:
 
 signals:
     // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(frame, meta)
-    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (FramePtr, AcqMeta)
+    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (FramePtr, PcapAcqMeta)
     // 二元组（原载体类与 meta 字段重复，已删）。风廓线触发不靠 nullptr 标记：meta 自带
     // ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
     //
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
     // 线程的 process；receiver=worker → ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即
     // no-op。纯信号与槽，无 invokeMethod / lambda / weak.lock。
-    void submit(FramePtr frame, AcqMeta meta);
+    void submit(FramePtr frame, PcapAcqMeta meta);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的

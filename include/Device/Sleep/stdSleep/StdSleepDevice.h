@@ -12,9 +12,10 @@
 // StdSleepDevice — 睡眠伪设备子类：子夹最高长官（对仗 SqafDevice / HfnlDevice）
 //
 // 工厂**非虚**（族根 SleepDevice 不设契约）：睡眠任务的唯一造点在装配根 RUNManager
-// （成员即本具体型，直接点名调用），无"外部持族基引用造任务"的出借需求——对比
-// SerialDevice 的纯虚工厂（三处调用方全持族基），此处虚化零收益，不立空契约
-// （Pcap 侧 2026-07-07 同判去虚：makeAcqTask 收官邸 HfnlDevice，族根类整个消亡成别名）。
+// （成员即本具体型，直接点名调用），无"外部持族基引用造任务"的出借需求，虚化零收益，
+// 不立空契约。2026-07-07 三族同判：Pcap/Serial 的族基造任务点清零后工厂同样去虚收官邸
+// （makeAcqTask→HfnlDevice、makeAngle/DirecTask→SqafDevice），两族根类消亡成别名——本类
+// 当年的判据成了全族通则。
 // ============================================================
 class StdSleepDevice final : public SleepDevice
 {

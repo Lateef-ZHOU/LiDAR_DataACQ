@@ -16,7 +16,7 @@
 //
 //   SerialParams（参数） + SerialSession（libserialport 同步阻塞会话）
 //     → SerialHandle（HandleBase<SerialSession> 薄句柄）
-//       → SerialDevice（Device<SerialHandle, SerialTask> 锁骨架 + 状态机）
+//       → SerialDevice = Device<SerialHandle, SerialTask>（别名族根：锁骨架 + 状态机，官邸直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -151,36 +151,15 @@ private:
 };
 
 // ============================================================
-// SerialDevice — 串口 / 云台 族根（锁骨架 + 状态机 + 虚工厂契约，抽象）
+// SerialDevice — 串口 / 云台 族根 = 模板实例本身（**别名声明，不设类**；对齐 Pcap）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice ← SqafDevice（型号官邸）
+//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice(=别名) ← SqafDevice（型号官邸）
+//
+// 2026-07-07 用户裁"对齐 hfnl/pcap"：原族根类两条内容各有去处——
+//   · 虚工厂 makeAngleTask/makeDirecTask **去虚收官邸**（消费拓扑判据：RUNManager 用具体
+//     成员 ptz_、RUNDock/GMBDock 改经 sqaf() 具体出借口，族基造任务点清零，空契约不立）；
+//   · makeResult 种类转询（plan->makeResult() 一行）随官邸 SqafDevice 实现 Device<H,T> 私有虚。
+// 族名只为调用面留（ptz() 出借、TaskAwaiter<SerialDevice>、Locker）。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
-class SerialDevice : public Device<SerialHandle, SerialTask>
-{
-    Q_OBJECT
-
-public:
-    using Device::Device;
-
-    // 族根虚工厂（本族**该**虚——消费拓扑判据：RUNManager 采集 / RUNDock 指向 / GMBDock 测试
-    // 三处调用方全持族基引用造任务；对比 Pcap/Sleep 无族基造任务点，工厂非虚住官邸）；
-    // 命令与任务期常量由型号官邸 SqafDevice 从词汇表/常量店造好、作为 TaskBase 构造期数据
-    // 随任务填发——本层不认识数值与词汇。kModel 亦住官邸。
-    [[nodiscard]] virtual std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const = 0;
-    [[nodiscard]] virtual std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const = 0;
-
-private:
-    // 结果容器工厂（Device<H,T> 私有虚的 Serial 策略，[worker] 调）：本族结果种类随**任务
-    // 种类**走（Angle 判到位 / Direc 判速度归零），族根统一转询任务的 const makeResult——
-    // 虚派发点在设备、种类多态留任务，两级各管各的变化轴；型号官邸（SqafDevice）无需过问。
-    [[nodiscard]] std::unique_ptr<SerialResult> makeResult(const std::shared_ptr<const SerialTask> &plan) const override
-    {
-        return plan->makeResult();
-    }
-
-    // 停机命令 buildStopCommand 与 RX 语义解析 parseData 都不在本层：词汇（0x00 停转 /
-    // 0x59/0x5b 应答帧型 / 角↔码）是型号规范，随官邸 SqafDevice 走——本族根只剩
-    // 虚工厂契约 + makeResult 种类转询。这两条是真内容，故本族根仍是类（Pcap 族根已因
-    // 空继承级裁决退化为别名）。
-};
+using SerialDevice = Device<SerialHandle, SerialTask>;

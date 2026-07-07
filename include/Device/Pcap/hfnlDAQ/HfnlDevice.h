@@ -16,11 +16,12 @@
 // 随 HfnlTask 消亡迁入官邸文件（2026-07-06：makeResult 虚派发点上移设备后，任务收敛为族级
 // 具体类，型号夹不再有任务子类）——本卡只剩这一个 Result，是判齐**逻辑**的唯一载体，由下方
 // 官邸的 makeResult 工厂出。Result = 收集器（Collector）：官邸出给 Device<H,T> 状态机的
-// 收数容器，怎么收集是各卡自己的事——基类直上机制层 ResultBase（族级 PcapResult 已消亡）。
+// 收数容器，怎么收集是各卡自己的事——收集**逻辑**住此，**类型**上族级交付词汇 PcapResult
+//（协程/改道口按族收窄的空占位基类）。
 //（原 Q_DECLARE_METATYPE(HfnlResult*) 系化石随删：结果全程 unique_ptr 经 deliver 直调交付，
 // 从不排队 marshal。）
 // ============================================================
-class HfnlResult final : public ResultBase
+class HfnlResult final : public PcapResult
 {
 public:
     HfnlResult() { reserve(HfnlConfig::allSpecByte); }
@@ -46,9 +47,9 @@ private:
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
 //      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
-//   ④ 成果改道口 submitFrame（DeviceBase 公开虚的国实覆写）——takeFrame 杀鸡取卵后
-//      帧 + 出处直投自家 processor_（管线词汇即机制层 (FramePtr, AcqMeta)，原载体
-//      HfnlProcessTask 与 meta 字段重复已删）；投帧方（采集/测试协程）对处理器零认知。
+//   ④ 成果改道口 submitFrame（Device<H,T> 公开虚的国实覆写）——takeFrame 杀鸡取卵后，
+//      从任务原件摘采集参数、盖帧时刻，帧 + 参数直投自家 processor_（管线词汇即
+//      (FramePtr, PcapAcqMeta) 二元组）；投帧方（采集/测试协程）对处理器零认知。
 // （原"参数分发官邸"职责已随宪法独立而消亡：夹内居民直读 HfnlConfig.h，本类不再摆渡参数。）
 // 加国耀 = 平行新增 LidarQDevice + 它自己的店与处理器（常发流无命令 + 帧重组判齐），
 // 两实例可同连（BPF 过滤器护栏要求端口/设备 IP 至少一处不同）。
@@ -67,19 +68,21 @@ public:
     }
 
     // 任务创建（非虚——无族基造任务点，见类注①）：命令现造现发（p0/p1 词汇 → TaskBase
-    // 构造期数据），任务即族级具体 PcapTask。国耀官邸自出同名工厂给空命令表，调用点在
-    // 各自的具体出借口后面，互不相识。
-    [[nodiscard]] std::shared_ptr<PcapTask> makeAcqTask(const int durationSec) const
+    // 构造期数据）+ 采集参数同期填齐（参数并入任务——任务即一次采集的完整描述），任务即
+    // 族级具体 PcapTask。国耀官邸自出同名工厂给空命令表，调用点在各自的具体出借口后面。
+    [[nodiscard]] std::shared_ptr<PcapTask> makeAcqTask(const int durationSec, PcapAcqMeta meta) const
     {
-        return std::make_shared<PcapTask>(acqCommands(), durationSec);
+        return std::make_shared<PcapTask>(acqCommands(), durationSec, std::move(meta));
     }
 
-    // 成果改道口（DeviceBase 公开虚的国实实现）：杀鸡取卵（takeFrame，result 按值交回、
-    // 调用方手里无残留）后帧 + 出处直投自家处理器——管线词汇即 (FramePtr, AcqMeta) 二元组
-    //（原载体 HfnlProcessTask 与 meta 字段重复，2026-07-07 处决；帧时刻已随 meta 在协程
-    // 提交处盖好）。[主] 协程恢复处经设备引用虚派发到此。
-    void submitFrame(std::unique_ptr<const ResultBase> result, AcqMeta meta) override
+    // 成果改道口（Device<H,T> 公开虚的国实实现）：杀鸡取卵（takeFrame，result 按值交回、
+    // 调用方手里无残留）后，从**任务原件**摘采集参数、盖帧时刻（改道此刻=帧完成时刻，
+    // 落盘文件名用），帧 + 参数直投自家处理器——管线词汇即 (FramePtr, PcapAcqMeta) 二元组。
+    // [主] 协程恢复处经设备引用虚派发到此（协程自持任务 shared 到此交回）。
+    void submitFrame(std::unique_ptr<const PcapResult> result, std::shared_ptr<const PcapTask> task) override
     {
+        PcapAcqMeta meta = task->meta();
+        meta.frameTime = QDateTime::currentDateTime();
         processor_.submit(ResultBase::takeFrame(std::move(result)), std::move(meta));
     }
 
@@ -102,7 +105,7 @@ public:
 private:
     // 收集器工厂（Device<H,T> 私有虚的国实实现，[worker] 调）：判齐是逻辑不是参数——
     // 问设备不问任务（任务已是族级具体类，零型号知识），每次看门狗重发出一个新鲜容器。
-    [[nodiscard]] std::unique_ptr<ResultBase> makeResult(const std::shared_ptr<const PcapTask> &) const override
+    [[nodiscard]] std::unique_ptr<PcapResult> makeResult(const std::shared_ptr<const PcapTask> &) const override
     {
         return std::make_unique<HfnlResult>();
     }

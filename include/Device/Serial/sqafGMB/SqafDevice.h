@@ -6,7 +6,7 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel / Actuation（装配模型 + 作动量词汇）
-#include "Device/Serial/SerialDevice.h" // 族根 SerialDevice（设备栈 + 虚工厂契约；传输协议 SerialProtocol 随之而来）
+#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialTask>（设备栈；传输协议 SerialProtocol 随之而来）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（任务期常量 / kModel 作动范围直读）
 
 // （常量店已独立成 SqafConfig.h——型号夹宪法，夹内皆可读、夹外不可及；UI 型号页
@@ -15,18 +15,23 @@
 // ============================================================
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）
 //
-// 族根 SerialDevice 携带全部机制（锁骨架 / 状态机 / submitTask / 断联取消），传输协议
-// SerialProtocol 只管信封（FF/地址/校验和）——**中间 4 字节的高层协议整本归本官邸**
-//（2026-07-07 随"信封/语义"分层迁入，原住 SerialProtocol）。本类补五件型号事：
-//   ① 任务工厂 makeAngleTask / makeDirecTask（族根虚工厂的 sqaf 实现）——命令在工厂期
-//      从本典就地造好、连同到位阈值/看门狗时长随任务填发（虚派发点即工厂）；
-//   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
+// 族根即模板实例（别名 SerialDevice = Device<SerialHandle, SerialTask>，原族根类随"空继承级
+// 不留 + 消费拓扑判据"消亡），携带全部机制（锁骨架 / 状态机 / submitTask / 断联取消）；
+// 传输协议 SerialProtocol 只管信封（FF/地址/校验和）——**中间 4 字节的高层协议整本归本官邸**。
+// 本类直接继承，补六件型号事：
+//   ① 任务工厂 makeAngleTask / makeDirecTask（**非虚**：调用方 = 装配根具体成员 ptz_ +
+//      RUNDock/GMBDock 经 sqaf() 具体出借口，无族基造任务点——三族工厂同判）——命令在
+//      工厂期从本典就地造好、连同到位阈值/看门狗时长随任务填发；
+//   ② 收集器工厂 makeResult（Device<H,T> 私有虚的 sqaf 实现）——本族结果种类随**任务
+//      种类**走（Angle 判到位 / Direc 判速度归零），一行转询任务的 const makeResult；
+//   ③ 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
 //      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
 //      是本卡词汇，不外泄 UI）；
-//   ③ RX 语义解析 parseData（覆写 Device 私有虚）——应答帧型 0x59/0x5b + 码→角 + 滑窗；
-//   ④ 停机命令 buildStopCommand（任务取消时 finishRun 发，让云台真正停转）；
-//   ⑤ 装配模型 kModel（作动范围取宪法 SqafConfig）。
-// 换异构云台 = 平行新增型号夹与官邸（族基收口，编排层不动）；换同构云台 = 只改店内 pan*/tilt*。
+//   ④ RX 语义解析 parseData（覆写 Device 私有虚）——应答帧型 0x59/0x5b + 码→角 + 滑窗；
+//   ⑤ 停机命令 buildStopCommand（任务取消时 finishRun 发，让云台真正停转）；
+//   ⑥ 装配模型 kModel（作动范围取宪法 SqafConfig）。
+// 换异构云台 = 平行新增型号夹与官邸（编排层经锁/等待/改道口的族基面不动）；换同构云台 =
+// 只改店内 pan*/tilt*。
 // ============================================================
 class SqafDevice final : public SerialDevice
 {
@@ -40,16 +45,17 @@ public:
     // 固定（pan 绕 -ẑ、tilt 绕 x̂，ENU），作动范围取常量店。
     static const PanTiltModel kModel;
 
-    // 任务创建：命令 + 常量现造现发（本典 + 店 → 任务 ctor 实参）。定位双包就地成词
-    //（4B payload，词不是帧——信封归会话 wrap）；target 同时作为判到位语义参数进任务。
-    [[nodiscard]] std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const override
+    // 任务创建（非虚——无族基造任务点，见类注①）：命令 + 常量现造现发（本典 + 店 → 任务
+    // ctor 实参）。定位双包就地成词（4B payload，词不是帧——信封归会话 wrap）；target 同时
+    // 作为判到位语义参数进任务。
+    [[nodiscard]] std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const
     {
         QList<QByteArray> commands{buildLongitude(target[0]), buildLatitude(target[1])};
         return std::make_shared<SerialAngleTask>(std::move(commands), SqafConfig::expectedDurationMs,
                                                  std::move(target), SqafConfig::angleTol);
     }
 
-    [[nodiscard]] std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const override
+    [[nodiscard]] std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const
     {
         // Actuation→整数速度是此处的速率解释（符号即方向、绝对值即速度，全零 = 停止）；
         // 方向位合成 / 停止判定在 buildMove。任务不留速度——完成判据（速度归零）不含任务参数。
@@ -74,6 +80,14 @@ public:
     bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
 
 private:
+    // 收集器工厂（Device<H,T> 私有虚的 sqaf 实现，[worker] 调）：本族结果种类随**任务种类**走
+    //（Angle 判到位 / Direc 判速度归零），一行转询任务的 const makeResult——虚派发点在设备、
+    // 种类多态留任务，两级各管各的变化轴（原族根 SerialDevice 的转询随族根别名化迁此）。
+    [[nodiscard]] std::unique_ptr<SerialResult> makeResult(const std::shared_ptr<const SerialTask> &plan) const override
+    {
+        return plan->makeResult();
+    }
+
     // ── RX 语义解析（覆写 Device 私有虚，[worker]，每包必经——独立于任务存活）──────
     // 传输协议只上抛**完整已校验帧**的串联（信封归协议，语义归官邸）：按 FrameSize 步长切帧
     // 折进 angle_ 滑窗，本批出现过经纬度应答才有产出——产出即滑窗快照

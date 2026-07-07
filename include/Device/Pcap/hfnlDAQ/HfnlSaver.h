@@ -10,7 +10,7 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Device/TaskBase.h" // FramePtr / AcqMeta（成果改道词汇——路径辅助在 meta 身上）
+#include "Device/Pcap/PcapTask.h" // PcapPcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；FramePtr 随 TaskBase.h 来）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
@@ -22,7 +22,7 @@
 // 径向风）各起一条线程并行落盘——三类互相独立、无依赖，并行最省墙钟。
 //
 // 数据交付方式：智能指针与 meta 都**按值传给各 doSave***（shared_ptr / vtkSmartPointer /
-// unique_ptr 转 refcount 或所有权；AcqMeta 值语义 COW 浅拷），与来源完全解耦——
+// unique_ptr 转 refcount 或所有权；PcapAcqMeta 值语义 COW 浅拷），与来源完全解耦——
 // 来源可在入口函数返回后即亡，每条线程各自持有自己那份数据到 IO 结束。不取裸指针、不靠
 // const& 延寿。
 //
@@ -33,13 +33,13 @@ class HfnlSaver
 {
 public:
     // 处理产物的指针词汇（谱/风速列是 HOM/CDL 管线自己的词汇，随本类走；帧词汇 FramePtr、
-    // 出处与路径辅助 AcqMeta 在机制层 TaskBase.h——原载体类已删，直接消费二元组）
+    // 出处与路径辅助 PcapAcqMeta 在机制层 TaskBase.h——原载体类已删，直接消费二元组）
     using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
     using WindVecPtr = std::shared_ptr<const QVector<double>>;
 
-    static void saveRawFrame(FramePtr frame, AcqMeta meta);
-    static void saveSpec(AcqMeta meta, SpecPtr spec, QString tag);
-    static void saveRadialWind(AcqMeta meta,
+    static void saveRawFrame(FramePtr frame, PcapAcqMeta meta);
+    static void saveSpec(PcapAcqMeta meta, SpecPtr spec, QString tag);
+    static void saveRadialWind(PcapAcqMeta meta,
                                WindVecPtr homWS, WindVecPtr homCNR,
                                WindVecPtr cdlWS, WindVecPtr cdlCNR);
     static void saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
@@ -47,9 +47,9 @@ public:
 
 private:
     // 各 doSave* 收 meta（自算路径）+ 数据智能指针；各自独立线程执行。
-    static void doSaveRawFrame(FramePtr frame, AcqMeta meta);
-    static void doSaveSpec(AcqMeta meta, SpecPtr spec, QString tag);
-    static void doSaveRadialWind(AcqMeta meta,
+    static void doSaveRawFrame(FramePtr frame, PcapAcqMeta meta);
+    static void doSaveSpec(PcapAcqMeta meta, SpecPtr spec, QString tag);
+    static void doSaveRadialWind(PcapAcqMeta meta,
                                  WindVecPtr homWS, WindVecPtr homCNR,
                                  WindVecPtr cdlWS, WindVecPtr cdlCNR);
     static void doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
@@ -65,21 +65,21 @@ inline void HfnlSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
 
 // ── 入口：判 save 标志 + 起线程；doSave* 自算路径 ──────
 
-inline void HfnlSaver::saveRawFrame(FramePtr frame, AcqMeta meta)
+inline void HfnlSaver::saveRawFrame(FramePtr frame, PcapAcqMeta meta)
 {
     if (!meta.save || !frame)
         return;
     std::thread(&HfnlSaver::doSaveRawFrame, std::move(frame), std::move(meta)).detach();
 }
 
-inline void HfnlSaver::saveSpec(AcqMeta meta, SpecPtr spec, QString tag)
+inline void HfnlSaver::saveSpec(PcapAcqMeta meta, SpecPtr spec, QString tag)
 {
     if (!meta.save)
         return;
     std::thread(&HfnlSaver::doSaveSpec, std::move(meta), spec, std::move(tag)).detach();
 }
 
-inline void HfnlSaver::saveRadialWind(AcqMeta meta,
+inline void HfnlSaver::saveRadialWind(PcapAcqMeta meta,
                                        WindVecPtr homWS, WindVecPtr homCNR,
                                        WindVecPtr cdlWS, WindVecPtr cdlCNR)
 {
@@ -98,7 +98,7 @@ inline void HfnlSaver::saveWindProfile(std::unique_ptr<const WindProfile::Result
 }
 
 // [独立线程] 原始帧 → Rawdata/<sessionDir>/<fileStem>.bin
-inline void HfnlSaver::doSaveRawFrame(FramePtr frame, AcqMeta meta)
+inline void HfnlSaver::doSaveRawFrame(FramePtr frame, PcapAcqMeta meta)
 {
     const QString dir = "Rawdata/" + meta.sessionDir();
     ensureDir(dir);
@@ -108,7 +108,7 @@ inline void HfnlSaver::doSaveRawFrame(FramePtr frame, AcqMeta meta)
 }
 
 // [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin
-inline void HfnlSaver::doSaveSpec(AcqMeta meta, SpecPtr spec, QString tag)
+inline void HfnlSaver::doSaveSpec(PcapAcqMeta meta, SpecPtr spec, QString tag)
 {
     if (!spec)
         return;
@@ -121,7 +121,7 @@ inline void HfnlSaver::doSaveSpec(AcqMeta meta, SpecPtr spec, QString tag)
 }
 
 // [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
-inline void HfnlSaver::doSaveRadialWind(AcqMeta meta,
+inline void HfnlSaver::doSaveRadialWind(PcapAcqMeta meta,
                                          WindVecPtr homWS, WindVecPtr homCNR,
                                          WindVecPtr cdlWS, WindVecPtr cdlCNR)
 {

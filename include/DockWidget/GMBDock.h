@@ -19,7 +19,7 @@
 #include "Params/ParamForSlider.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
-#include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 ptz() 族基虚工厂来，本 Dock 不名任务类）
+#include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 sqaf() 官邸工厂来，本 Dock 不名任务类）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz()
 #include "Widgets/AppStatusBar.h"
 
@@ -54,7 +54,7 @@ inline QToolButton *makeGridBtn(const QString &text) {
 // 云台暂无绘图——未来若加（如轨迹图），照 DAQ 侧形制挂官邸 SqafDevice 值持有、AppWindow 挂载。
 //
 // 云台测试协程**自持**（对仗 DAQDock 采集测试 / RUNDock 标定指向）：角度/方向共享一槽，
-// 设备操作全走族基 ptz()（锁 / 族根虚工厂任务）；与采集 RUN / 标定指向的互斥由设备锁天然保证。
+// 锁 / 等待走族基 ptz()，任务经 sqaf() 官邸工厂造；与采集 RUN / 标定指向的互斥由设备锁天然保证。
 // ============================================================
 class GMBDock : public QDockWidget {
     Q_OBJECT
@@ -253,7 +253,7 @@ private:
         showMsg_("云台 测试已停止");
     }
 
-    // 角度测试协程（仅占 GMB 锁；任务经族基虚工厂来，本 Dock 不名任务类）
+    // 角度测试协程（仅占 GMB 锁；任务经 sqaf() 官邸工厂来，本 Dock 不名任务类）
     DeviceCoro runAngleTestCoro(Actuation target)
     {
         Locker locker(runManager_.ptz());
@@ -267,7 +267,7 @@ private:
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.ptz().makeAngleTask(std::move(target)));
+            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeAngleTask(std::move(target)));
         if (!result)
         {
             showMsg_("云台 任务失败 / 测试取消");
@@ -291,7 +291,7 @@ private:
                      .arg(velocity[0], 0, 'f', 0)
                      .arg(velocity[1], 0, 'f', 0));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.ptz().makeDirecTask(std::move(velocity)));
+            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeDirecTask(std::move(velocity)));
         if (!result)
         {
             showMsg_("云台 任务失败 / 测试取消");

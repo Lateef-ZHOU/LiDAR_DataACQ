@@ -192,16 +192,17 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
+            auto daqTask = runManager_.hfnl().makeAcqTask(
+                durationSec, {.save = save, .sessionTime = sessionTime,
+                              .tag = QStringLiteral("DAQTest")});
             auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                runManager_.daq(), locker.lock(), runManager_.hfnl().makeAcqTask(durationSec));
+                runManager_.daq(), locker.lock(), daqTask);
             if (!daqResult)
             {
                 showMsg_("采集卡 任务失败 / 测试取消");
                 co_return false;
             }
-            runManager_.daq().submitFrame(std::move(daqResult),
-                                          {.save = save, .sessionTime = sessionTime,
-                                           .tag = QStringLiteral("DAQTest")});
+            runManager_.daq().submitFrame(std::move(daqResult), std::move(daqTask));
         }
     }
 

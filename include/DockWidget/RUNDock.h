@@ -338,7 +338,7 @@ private:
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
         auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.ptz().makeAngleTask(std::move(target)));
+            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeAngleTask(std::move(target)));
         if (!result)
         {
             status_.showMessage("云台 指向失败 / 已取消");

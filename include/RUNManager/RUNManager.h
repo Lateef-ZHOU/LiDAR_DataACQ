@@ -71,11 +71,11 @@ public:
     // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
     // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / submitTask
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
-    // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&——后者是 Device<H,T> 别名）：
-    // 锁 / 等待 / 发送 / submitFrame 走族基；造任务两族分道——GMB 经族根虚工厂 make*Task
-    //（三处调用方全持族基引用），DAQ 工厂非虚住官邸（经 hfnl() 造，消费拓扑判据）。
-    // 本层是装配根：成员实例化具体型号 SqafDevice/HfnlDevice，加国耀 = 平行加一台
-    // LidarQDevice 成员 + 出借口。
+    // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&——皆 Device<H,T> 别名，族根类
+    // 已随"空继承级不留"消亡）：锁 / 等待 / 发送 / submitFrame 走族基；造任务一律经官邸
+    //（本层协程用具体成员 ptz_/daq_，Dock 经 sqaf()/hfnl() 具体出借口——工厂全族非虚，
+    // 消费拓扑判据）。本层是装配根：成员实例化具体型号 SqafDevice/HfnlDevice，加国耀 =
+    // 平行加一台 LidarQDevice 成员 + 出借口。
     [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
     [[nodiscard]] const PcapDevice &daq() const { return daq_; }
     [[nodiscard]] SerialDevice &ptz() { return ptz_; }
@@ -88,9 +88,9 @@ public:
     // 发送走族基 daq()。加国耀 = 平行加一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
     [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
 
-    // sqaf 云台官邸（对仗 hfnl()）：词汇直发口 send*（预置位/自检/角度回传/查询）是型号
-    // 词汇，族基 SerialDevice& 给不了——GMBDock 电机指令经此到达。任务仍走族基 ptz()
-    // 虚工厂，本口不经手。
+    // sqaf 云台官邸（对仗 hfnl()）：词汇直发口 send*（预置位/自检/角度回传/查询）与任务
+    // 工厂 makeAngle/DirecTask（非虚）是型号资产，族基 SerialDevice& 给不了——GMBDock 电机
+    // 指令与测试造任务、RUNDock 标定指向造任务经此到达。锁/等待走族基 ptz()。
     [[nodiscard]] SqafDevice &sqaf() { return ptz_; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
@@ -144,7 +144,7 @@ private:
     // 不再单开 .cpp。
 
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
-    // （真实世界朝向，随 AcqMeta 交设备）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
+    // （真实世界朝向，随 PcapAcqMeta 上任务）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
     // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
@@ -187,23 +187,24 @@ private:
                     }
                 }
 
-                // ③ 数采（任务经官邸工厂来——本层是装配根，daq_ 即具体成员，直接点名）
+                // ③ 数采（任务经官邸工厂来——本层是装配根，daq_ 即具体成员，直接点名）。
+                //    参数并入任务：出处元数据创建期一次填齐（beam.world 现取 plan 预算的真实
+                //    世界朝向；接机后可改喂云台实测回传角经标定换算——见 SerialResult::curAngles）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                    daq_, locker.lock(), daq_.makeAcqTask(durationSec));
+                auto daqTask = daq_.makeAcqTask(durationSec,
+                    {.save = save, .sessionTime = sessionTime, .tag = tag,
+                     .world = beam.world, .phase = beam.phase});
+                auto daqResult = co_await TaskAwaiter<PcapDevice>(daq_, locker.lock(), daqTask);
                 if (!daqResult)
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 采集取消");
                     co_return false;
                 }
 
-                // ④ 投帧（同 sessionTime 分组）——成果 + 出处元数据经设备根虚 submitFrame 交回，
-                //    官邸直投自家处理管线（本层对处理器零认知；多卡时驱动哪台就投哪台）。
-                //    beam.world 即真实世界朝向（plan 预算好），beam.phase 定好风廓线相位。
-                daq_.submitFrame(std::move(daqResult),
-                                 {.save = save, .sessionTime = sessionTime, .tag = tag,
-                                  .world = beam.world, .phase = beam.phase});
+                // ④ 投帧——成果 + 任务原件（参数在任务上）经设备虚 submitFrame 交回，官邸摘参
+                //    盖帧时刻直投自家处理管线（本层对处理器零认知；多卡时驱动哪台就投哪台）。
+                daq_.submitFrame(std::move(daqResult), std::move(daqTask));
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }

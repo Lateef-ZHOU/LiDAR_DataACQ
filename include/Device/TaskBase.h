@@ -1,12 +1,8 @@
 #pragma once
 #include <coroutine>
 #include <memory>
-#include <optional>
 #include <QByteArray>
-#include <QDateTime>
 #include <QList>
-#include <QString>
-#include "Algorithm/SO3.h" // Actuation（AcqMeta::world——本帧世界朝向作动量）
 
 // ============================================================
 // Task / Result —— 设备 I/O 任务 + 数据回传容器（基类契约）
@@ -17,14 +13,14 @@
 //
 // 具体 Task 随设备族走：Device/Serial/SerialTask.h（族内 Angle/Direc 种类多态）·
 //   Device/Pcap/PcapTask.h（族级具体，型号任务子类已消亡）· Device/Sleep/stdSleep/SleepTask.h（族级具体）。
-// 本文件放两条已对齐的基类契约（ResultBase + TaskBase<ResultT>）+ 成果改道词汇
-// （FramePtr / ProfilePhase / AcqMeta——DeviceBase::submitFrame 的随帧实参）。
+// 本文件放两条已对齐的基类契约（ResultBase + TaskBase<ResultT>）+ 帧词汇 FramePtr
+// （takeFrame 的产物类型；采集出处元数据 PcapAcqMeta 已并入 PcapTask——参数随任务走）。
 //
 // XxxTask: 命令载体（值类型，主线程持有 / 移交 Device 后即可丢）
 //   · commands()            设备应发送的字节序列——**构造期数据**，官邸工厂填发（非虚）
 //   · expectedDurationMs()  resend 超时——同上，构造期数据
 //   判完成容器不再由任务出：Device<H,T> 私有虚 makeResult(plan)（问设备不问任务——Pcap 按卡、
-//   Sleep 族根直出、Serial 族根转询任务种类）。任务 = 纯命令载体 + operation-state，
+//   Sleep 族根直出、Serial 官邸转询任务种类）。任务 = 纯命令载体 + operation-state，
 //   零虚函数（除 dtor）；型号任务子类随之消亡（原 HfnlTask）。
 //
 // XxxResult: 数据回传容器
@@ -123,48 +119,8 @@ private:
     bool frozen_ = false;
 };
 
-// ============================================================
-// FramePtr / ProfilePhase / AcqMeta — 成果改道词汇（DeviceBase::submitFrame 的随帧实参，机制层）
-//
-// 一帧成果的出处（哪次会话、什么标签、哪个世界方向、风廓线组里的哪一段）出生在编排/测试
-// 协程，消费在设备自家的处理管线——中间只隔 DeviceBase::submitFrame 一跳虚派发。原载体类
-// （ProcessTask→HfnlProcessTask→PcapProcessTask→HfnlProcessTask 四易其名）与本词汇字段重复
-// （2026-07-07 用户裁"删除后者，让管线兼容前者"），已处决：管线直接消费 (FramePtr, AcqMeta)
-// 二元组，载体的路径辅助收进 meta 本身，帧时刻收进 frameTime 缺省值。
-// ============================================================
-
 // ResultBase::takeFrame 的产物（杀鸡取卵所得帧）——管线的帧词汇。
 using FramePtr = std::shared_ptr<const QByteArray>;
-
-// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：
-//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
-//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
-//   Middle —— 中间束：直接存。
-//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
-enum class ProfilePhase
-{
-    None,
-    First,
-    Middle,
-    Last
-};
-
-// AcqMeta — 一帧采集的出处元数据。协程在 co_await 拿到成果处就地聚合初始化：测试投帧只填
-// 前三项，world/phase 留空即"不参与风廓线"，frameTime 缺省=构造此刻（成果到手即帧完成时刻）。
-struct AcqMeta
-{
-    bool save = false;                // 落盘开关
-    QDateTime sessionTime;            // 本轮会话时间键（落盘目录 / 图表时间轴分组）
-    QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
-    std::optional<Actuation> world{}; // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
-    ProfilePhase phase = ProfilePhase::None;            // 风廓线组相位
-    QDateTime frameTime = QDateTime::currentDateTime(); // 帧时刻（缺省即提交此刻，无需谁来盖章）
-
-    // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用；随载体之死迁入）──
-    [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag; }
-    [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
-    [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }
-};
 
 // 友元前置声明：设备模板层 finishRun 调本类私有 deliver 恢复协程。
 template <typename HandleT, typename PlanT>
@@ -180,7 +136,7 @@ class Device;
 //      填发（原先的两个纯虚已退化：运行期的消费只有「启动发送 + 看门狗超时原样重发」，
 //      不存在需要现场重算的场景——数据比虚函数诚实）。判完成容器由设备虚工厂出
 //      （Device<H,T>::makeResult(plan)），任务不再声明结果工厂——Serial 族的种类多态
-//      （SerialTask::makeResult）是族内自留，由其族根转询。
+//      （SerialTask::makeResult）是族内自留，由官邸 SqafDevice 转询。
 //
 //   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
 //      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；

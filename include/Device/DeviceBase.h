@@ -111,12 +111,8 @@ public:
     // finishRun(nullptr)，调用方持 DeviceBase*，访问控制只看静态类型，私有 override 不挡道）。
     virtual void cancel() noexcept = 0;
 
-    // 成果改道口（公开虚，直接虚派发——不设 NVI 皮：机制层没有共有收尾可挂，Task/状态机也
-    // 不调本口，皮必然是空的，修正案"纯转发皮不留"）。协程在 co_await 拿到成果后调用——
-    // "一份上交（deliver 给协程）、一份交回（本口）"：成果连同出处元数据交回设备，设备转
-    // 自家处理管线（HfnlDevice：takeFrame 杀鸡取卵 + 直投 processor）。基类默认丢弃——
-    // 无管线设备（Serial/Sleep）不 override。[主] 协程恢复处调用。
-    virtual void submitFrame(std::unique_ptr<const ResultBase> /*result*/, AcqMeta /*meta*/) {}
+    // （成果改道口 submitFrame 在模板层 Device<H,T>：参数并入任务后签名要 ResultT/PlanT
+    //   族类型，本非模板层给不出——仍是机制层，同文件下移一层。）
 
 protected:
     // 唯一 protected 成员：const 引用（子类实时反馈的合法出口）。
@@ -272,6 +268,14 @@ public:
             return false;
         return startRun(std::move(task));
     }
+
+    // 成果改道口（公开虚，直接虚派发——不设 NVI 皮：机制层没有共有收尾可挂，Task/状态机也
+    // 不调本口，皮必然是空的，修正案"纯转发皮不留"）。协程在 co_await 拿到成果后调用——
+    // "一份上交（deliver 给协程）、一份交回（本口）"：成果连同**任务原件**（参数已并入任务，
+    // 协程自持 shared 到此交回）交回设备，设备转自家处理管线（HfnlDevice：takeFrame 杀鸡
+    // 取卵 + 从任务摘参数、盖帧时刻、直投 processor）。基类默认丢弃——无管线设备
+    //（Serial/Sleep）不 override。[主] 协程恢复处调用。
+    virtual void submitFrame(std::unique_ptr<const ResultT> /*result*/, std::shared_ptr<const PlanT> /*task*/) {}
 
 private:
     // ── 基类私有虚的实现（NVI 可变点；锁骨架经此够到模板层。覆写私有虚合法）──
@@ -430,7 +434,7 @@ private:
 
     // [worker] 型号虚工厂——结果容器（判齐/判到位的**逻辑**载体，数据表达不了）随设备走：
     //   Pcap 按卡（HfnlDevice 出 HfnlResult / 国耀出重组容器）、Sleep 族根直出、Serial 族根
-    //   转询任务（本族结果种类随任务种类走，见 SerialDevice::makeResult）。任务因此退化成
+    //   转询任务（本族结果种类随任务种类走，见 SqafDevice::makeResult）。任务因此退化成
     //   纯命令载体（型号任务子类消亡）。每次看门狗重发都要**新鲜**容器，故是工厂非预建。
     //   实参即 initFn promote 出的 const 视图智能指针（原样下传，不解引用——寿命随指针自明）。
     //   worker 线程调用安全：const + 只读宪法/任务描述，设备寿命盖过 worker（析构先 join）。

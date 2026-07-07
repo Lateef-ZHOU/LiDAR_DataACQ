@@ -24,7 +24,7 @@ class RunPlan
 {
 public:
     // 一束：云台指令 target（{horizontal=水平角, vertical=俯仰角}）+ 对应真实世界朝向 world
-    // （{[0]=方位角, [1]=高度角}，构造期 world.toAngles(Rpose·R_gimbal) 预算，随帧实参喂 AcqMeta）+ 它在
+    // （{[0]=方位角, [1]=高度角}，构造期 world.toAngles(Rpose·R_gimbal) 预算，任务创建期喂 PcapAcqMeta）+ 它在
     // 风廓线波束组里的角色 phase（None=不反演 / First / Middle / Last）。
     struct Beam
     {

@@ -98,7 +98,7 @@ set(INCLUDE_FILES
         # 协议处理器（SerialProtocol/PcapProtocol）与 Task 子类随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
         # 函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice（族根抽象 + 虚工厂契约）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice（别名族根 = Device<SerialHandle, SerialTask>，空继承级不留）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h # 传输协议（只管信封：FF/地址/校验和；词汇/语义归官邸——对齐 Pcap 分层）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialTask.h     # 族级任务/结果（Angle/Direc 种类多态族内自留；命令由官邸工厂填发）
         # Serial 型号层（sqaf 云台）：中间 4 字节的高层协议（词汇/角↔码/应答语义）随官邸走
@@ -113,7 +113,7 @@ set(INCLUDE_FILES
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
-        # （HfnlProcessTask.h 已处决：载体与 AcqMeta 字段重复，管线直接消费 (FramePtr, AcqMeta) 二元组）
+        # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (FramePtr, PcapAcqMeta) 二元组）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlResult 收集器 + 任务/收集器双工厂 + submitFrame 改道口 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）

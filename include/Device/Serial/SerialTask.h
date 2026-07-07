@@ -25,6 +25,16 @@
 // ============================================================
 class SerialResult : public ResultBase
 {
+public:
+    // 最终回传角（**协程消费口**：co_await 拿到 unique_ptr<const SerialResult> 后读实测姿态。
+    // 2026-07-07 用户点明本族 Result 的消费者即协程——未来采集协程可拿此实测角经标定换算
+    // 喂 PcapAcqMeta.world，取代 plan 预算值；接机后接线）。公开口自带样本守卫：无样本返
+    // 零值（正常交付必有样本——checkComplete 过不了；防的是取消路径半成品被误读）。
+    [[nodiscard]] Actuation curAngles() const
+    {
+        return hasSample() ? Actuation{at_(0), at_(1)} : Actuation{0, 0};
+    }
+
 protected:
     SerialResult() { reserve(kSampleBytes); }
 
@@ -44,7 +54,6 @@ protected:
         const Actuation c = curAngles(), p = prevAngles();
         return c[0] == p[0] && c[1] == p[1];
     }
-    [[nodiscard]] Actuation curAngles() const { return {at_(0), at_(1)}; }
     [[nodiscard]] Actuation prevAngles() const { return {at_(2), at_(3)}; }
 
 private:
@@ -91,7 +100,7 @@ private:
 // 与 Pcap/Sleep 的族级具体任务不同，GMB 任务天然有两种互不相交形态（按角度定位 /
 // 按方向连续运动），各自的完成判据不重叠。继续做成 tagged union 就是
 // if-switch 的反复重写；拆成派生类后 DeviceBase 仍按 SerialTask 这一层
-// 模板化，运行时虚分派只在 GMB 家族内部使用（设备虚工厂经族根转询到此）。
+// 模板化，运行时虚分派只在 GMB 家族内部使用（设备虚工厂经官邸转询到此）。
 //
 // 词汇表（build* / 角↔码 / 应答语义）整本在官邸 SqafDevice（传输协议 SerialProtocol 只管
 // 信封）：命令在工厂期（makeAngleTask / makeDirecTask）就地造好、作为 TaskBase 构造期
@@ -106,7 +115,7 @@ public:
 
     // 云台装配模型 kModel 已随官邸模式迁 SqafDevice（「用哪个约定」归设备官邸；作动范围取店）。
 
-    // 家族内部多态（**族内自留**，设备虚工厂 SerialDevice::makeResult 统一转询到此）：
+    // 家族内部多态（**族内自留**，设备虚工厂 SqafDevice::makeResult 统一转询到此）：
     // 派生类返回各自语义下的 SerialResult——本族结果种类随任务种类走（Angle/Direc），
     // 是任务侧仅存的虚化点；Pcap/Sleep 的任务已零虚函数。
     [[nodiscard]] virtual std::unique_ptr<SerialResult> makeResult() const = 0;

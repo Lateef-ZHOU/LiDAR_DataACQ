@@ -143,9 +143,11 @@ private:
 // ============================================================
 // TaskAwaiter<DeviceT> — 纯数据载体（三函数，载荷折回 Task）
 //
-// 以 shared_ptr 拥有 Task（task_）——设备 cachedPlan_ 改以 weak 观测后，这个 shared
-// 就是 Task 的唯一存活信号：Awaiter 死则 Task 亡、设备 weak 过期，finishRun promote
-// 失败即不碰已亡协程，无需 disarm。Awaiter 虽拥有 Task，却只能 install（装自己的
+// 以 shared_ptr 拥有 Task（task_）——设备 cachedPlan_ 改以 weak 观测后，shared 引用计数
+// 就是 Task 的存活信号：全亡则设备 weak 过期，finishRun promote 失败即不碰已亡协程，
+// 无需 disarm。协程体可**另持**一份 shared（如 Pcap 投帧后把任务原件交回 submitFrame）——
+// 它是协程帧的局部量，随帧同生死，存活信号仍忠实跟踪协程寿命（强销路径先 cancel 到
+// co_return 才 destroy，局部 shared 随 co_return 析构）。Awaiter 虽拥有 Task，却只能 install（装自己的
 // 续体）/ take（取结果），恢复入口 deliver 私有 + 友元 Device，机制上够不到 resume。
 // 不持句柄、不自我 resume、不管打断——这些落在 Task（续体 + deliver）和 promise
 // （当前设备 + cancel）。
