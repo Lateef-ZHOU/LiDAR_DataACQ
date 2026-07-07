@@ -33,9 +33,10 @@
 // 参数下发经官邸直发口 HfnlDevice::sendParams，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
 // 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
 //
-// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：设备操作与投帧全走族基 daq()
-//（锁 / 虚工厂任务 / submitFrame 帧汇点——本 Dock 对处理器零认知，官邸转自家处理管线）；
-// 与采集 RUN 的互斥由设备锁天然保证。hfnl() 具体出借口只为参数下发（sendParams）。
+// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：锁 / 等待 / submitFrame 改道口走
+// 族基 daq()（本 Dock 对处理器零认知，官邸转自家处理管线），任务经 hfnl() 官邸工厂造；
+// 与采集 RUN 的互斥由设备锁天然保证。hfnl() 具体出借口管参数下发（sendParams）与造任务
+//（makeAcqTask 非虚住官邸——族根别名无工厂）；锁/等待/投帧仍走族基 daq()。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -151,7 +152,7 @@ private slots:
         showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
     }
 
-    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧经族基 submitFrame 交回设备）
+    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；帧经设备根虚 submitFrame 交回设备）
     void onTestStart() { startTest(test.duration.value(), test.save.value()); }
     void onTestStop() { stopTest(); }
 
@@ -174,7 +175,7 @@ private:
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧经族基虚汇点 submitFrame 交回设备（官邸转
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧经设备根虚 submitFrame 交回设备（官邸转
     // 自家处理管线——本协程对处理器零认知，world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
@@ -192,7 +193,7 @@ private:
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
             auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                runManager_.daq(), locker.lock(), runManager_.daq().makeAcqTask(durationSec));
+                runManager_.daq(), locker.lock(), runManager_.hfnl().makeAcqTask(durationSec));
             if (!daqResult)
             {
                 showMsg_("采集卡 任务失败 / 测试取消");

@@ -1,5 +1,4 @@
 #pragma once
-#include <cmath>
 #include <numeric>
 #include <optional>
 #include <QBuffer>
@@ -9,22 +8,21 @@
 #include "Device/ProtocolBase.h"
 
 // ============================================================
-// SerialProtocol — Pelco-D 协议全典（TX 词汇 + 信封 + 有状态 RX 处理器，一体）
+// SerialProtocol — 串口传输协议（**只管信封**：帧头 FF + 地址 + 校验和；族根件）
 //
-// 词典整本归本类（裁决：7 字节中间那 4 位也是 Pelco-D 规范的一部分，词汇撕给上层就得在两处
-// 维护同一份规范知识）。上层只保留**意图**——何时说哪个词、给什么业务量：
-//   · TX 词汇（静态 build*）：业务量（角度 / 带符号速度 / 预置位号）→ 4B 命令 payload
-//     {cmd1,cmd2,d1,d2}——**词不是帧**。意图方（SerialTask / SerialDevice / GMBDock）取词后经
-//     Session::pacSend 送回本类 wrap 上信封，全程单向下行，无"借底层封好再发回"的回流。
-//   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），pacSend 内落 doSend 上线。
-//   · RX（实例，**只管信封**）：作为 ProtocolBase，持累积缓冲。SerialSession 把串口字节
-//     **原样** feed 进来 → 成帧 + 校验 → 本批完整帧串联上抛。应答**语义**（0x59/0x5b 帧型 +
-//     码→角 + cur/prev 滑窗）已随"传输协议只管信封"裁决迁设备层（SerialDevice::parseData，
-//     对齐 TX 侧 DAQ 0xAA 归设备层）——设备说什么是数据流固有语法，但"听懂它"是设备族的事。
-//     Pelco-D 纯上报，只产生 accept / drop，无 reject。
+// 2026-07-07 随"信封/语义"分层迁出型号夹（原住 sqafGMB/，词汇同文件）：本类只剩传输层
+// 规范——7B 帧的成帧/校验（RX）与上信封（TX），**中间 4 字节说什么一概不懂**。高层协议
+//（词汇 build* / 角↔码 / 应答帧型与滑窗）整体归官邸 SqafDevice：中间四字节的含义是型号
+// 规范、信封是链路规范——类边界=规范边界=变化轴（对仗 Pcap 侧：PcapProtocol 只管
+// 以太/IP/UDP 信封，0xAA 词汇归 HfnlDevice）。
+//   · TX 信封（wrap）：4B 词汇 payload {cmd1,cmd2,d1,d2} → 7B 完整帧（FF + 地址 + 校验和），
+//     pacSend 内落 doSend 上线。payload 从哪来它不管（官邸工厂造好随任务填发 / 官邸直发口）。
+//   · RX（实例，成帧处理器）：持累积缓冲，SerialSession 把串口字节**原样** feed 进来 →
+//     成帧 + 校验 → 本批完整帧串联上抛（Accept）；语义解析在设备层私有虚 parseData
+//    （SqafDevice 覆写）。纯上报链路，只产生 accept / drop，无 reject。
 //
-// 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。7 字节成帧 / 校验 /
-// 帧类型 / 角↔码这些内核细节一律 private，外部只碰 feed / wrap / build*，杜绝绕过去拼字节。
+// 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。成帧 / 校验
+// 内核一律 private，外部只碰 feed / wrap 与两条长度契约，杜绝绕过去拼字节。
 // ============================================================
 class SerialProtocol : public ProtocolBase
 {
@@ -32,7 +30,7 @@ public:
     // ── RX：成帧处理器（只管信封，与 TX 的 wrap 对称）───────
     // 串口字节原样喂入：QBuffer 把成员累积缓冲伪装成 QIODevice，复用 tryExtractFrame 的 cursor 逻辑攒帧
     //（半帧尾巴留到下次 readyRead）。上抛契约：Accept 数据 = 本批**完整已校验帧**的串联（每帧
-    // FrameSize 字节，消费者 SerialDevice::parseData 按此步长切帧解语义）；一帧没凑出 → drop。
+    // FrameSize 字节，消费者按此步长切帧解语义）；一帧没凑出 → drop。
     [[nodiscard]] Processed feed(const QByteArray &raw) override
     {
         buffer_.append(raw);
@@ -45,13 +43,16 @@ public:
         return frames.isEmpty() ? drop() : accept(std::move(frames));
     }
 
-    // RX 上抛契约的步长（帧定长）：公开给语义消费者（SerialDevice）切帧用——信封细节
-    //（FF/地址/校验和的成帧与校验）仍私有。
+    // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
+    // RX 上抛步长（帧定长）：语义消费者（SqafDevice::parseData）切帧用。
     static constexpr int FrameSize = 7;
+    // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}：造词者（SqafDevice::makeCommand）按此出词，
+    // wrap 按此校验——长度不对即 payload 非法。
+    static constexpr int CommandSize = 4;
 
-    // ── TX 信封：4B 词汇 payload {cmd1, cmd2, d1, d2} → 7B 完整帧（FF + 地址 + 校验和）──
-    // payload 由下面的词汇表 build* 产出，经 Session::pacSend 送到这里装帧。长度不对即
-    // payload 非法，返空（pacSend 据此失败），不猜不补。
+    // ── TX 信封：4B 词汇 payload → 7B 完整帧（FF + 地址 + 校验和）──
+    // payload 由官邸词汇表产出，经 Session::pacSend 送到这里装帧。长度不对即 payload 非法，
+    // 返空（pacSend 据此失败），不猜不补。
     [[nodiscard]] QByteArray wrap(const QByteArray &payload) const override
     {
         if (payload.size() != CommandSize)
@@ -59,45 +60,6 @@ public:
         const auto *p = reinterpret_cast<const quint8 *>(payload.constData());
         return makeFrame(p[0], p[1], p[2], p[3]);
     }
-
-    // ── TX 词汇表（静态；调用方只给业务量，拿到的是**词不是帧**——信封归 wrap）──
-    [[nodiscard]] static QByteArray buildStop() { return makeCommand(0x00, 0x00); }
-
-    // 云台到位：pan(经度) / tilt(纬度) 绝对角 → 设备码 → 命令 payload
-    [[nodiscard]] static QByteArray buildLongitude(const double lon)
-    {
-        const quint16 c = Longitude2Code(lon);
-        return makeCommand(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
-    }
-    [[nodiscard]] static QByteArray buildLatitude(const double lat)
-    {
-        const quint16 c = Latitude2Code(lat);
-        return makeCommand(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
-    }
-
-    // 方向连续运动：带符号速度分量 (vh,vv) → Pelco 方向位（Right/Left/Up/Down）+ 速度大小；全零即停止。
-    [[nodiscard]] static QByteArray buildMove(const int vh, const int vv)
-    {
-        if (vh == 0 && vv == 0)
-            return buildStop();
-        quint8 dir = 0;
-        if (vh > 0) dir |= Right; else if (vh < 0) dir |= Left;
-        if (vv > 0) dir |= Up;    else if (vv < 0) dir |= Down;
-        const auto mag = [](const int x) { return static_cast<quint8>(x < 0 ? -x : x); };
-        return makeCommand(0x00, dir, mag(vh), mag(vv));
-    }
-
-    // 预置位 set/clear（也复用于自检 0xd3 / 角度实时回传 0xc8 等"设置型"扩展命令：code 传对应功能字）
-    [[nodiscard]] static QByteArray buildPresetting(const quint8 code, const bool setFlag)
-    {
-        return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
-    }
-    // 角度查询（设备回 Longitude / Latitude 帧，feed 起表解析——收发词汇在本典团圆）
-    [[nodiscard]] static QByteArray buildQueryLongitude() { return makeCommand(0x00, 0x51); }
-    [[nodiscard]] static QByteArray buildQueryLatitude() { return makeCommand(0x00, 0x53); }
-
-    // 协议期常量（预置位/速度/轴作动范围的默认值与范围）已随官邸模式迁常量店 SqafConfig
-    // （SqafDevice.h，店内注明哪些上限是协议定死的字节事实）——本典只剩词汇 build* 与成帧内核。
 
 private:
     // 成帧 + 完整性校验（消耗字节流）：从 QIODevice 找 sync → peek 余下 6B → 校验和。
@@ -126,32 +88,6 @@ private:
         return std::nullopt;
     }
 
-    // ── framing 内核（帧头 FF + 校验和）+ 方向码 + 角→设备码：外部不碰 ──
-    static constexpr int CommandSize = 4; // 词汇 payload 定长：{cmd1, cmd2, d1, d2}
-    static constexpr quint8 SyncByte = 0xff;
-
-    enum Direction : quint8
-    {
-        Up = 0x08,
-        RightUp = 0x0a,
-        Right = 0x02,
-        RightDown = 0x12,
-        Down = 0x10,
-        LeftDown = 0x14,
-        Left = 0x04,
-        LeftUp = 0x0c,
-        Stop = 0x00 // 九宫格中心键，复用 buildStop
-    };
-
-    // 4B 命令 payload {cmd1, cmd2, d1, d2}——只有词没有信封（FF/地址/校验和归 makeFrame，wrap 时上）。
-    [[nodiscard]] static QByteArray makeCommand(const quint8 cmd1, const quint8 cmd2,
-                                                const quint8 d1 = 0, const quint8 d2 = 0)
-    {
-        const char b[CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
-                                     static_cast<char>(d1), static_cast<char>(d2)};
-        return {b, CommandSize};
-    }
-
     // 7 字节帧 + 校验：FF 01 cmd1 cmd2 d1 d2 sum（地址固定 0x01；sum=(0x01+cmd1+cmd2+d1+d2)&0xff，写 byte6）。
     [[nodiscard]] static QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
                                               const quint8 d1 = 0, const quint8 d2 = 0)
@@ -161,16 +97,7 @@ private:
         return {reinterpret_cast<const char *>(b), FrameSize};
     }
 
-    // 角度 → 设备码（发命令用；RX 的逆函数 Code2* 已随语义解析迁 SerialDevice——隔典对望：
-    // 这边是"说"，那边是"听"）
-    [[nodiscard]] static quint16 Longitude2Code(const double longitude)
-    {
-        return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;
-    }
-    [[nodiscard]] static quint16 Latitude2Code(const double latitude)
-    {
-        return 36000 - static_cast<quint16>(std::lround(latitude * 100.0)) % 36000;
-    }
+    static constexpr quint8 SyncByte = 0xff;
 
     // ── RX 状态 ──────────────────────────────────────────
     QByteArray buffer_; // 跨 readyRead 的帧重组缓冲（只留半帧尾巴；随会话生灭——重连即清零）

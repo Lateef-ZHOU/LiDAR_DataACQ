@@ -3,9 +3,8 @@
 #include <QByteArray>
 #include <QList>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
-#include "Device/Pcap/PcapDevice.h" // 族根 PcapDevice（Device<PcapHandle, PcapTask> + 虚工厂契约；族级具体任务 PcapTask 随之而来）
+#include "Device/Pcap/PcapDevice.h" // 别名族根 PcapDevice = Device<PcapHandle, PcapTask>（族级具体任务 PcapTask 随之而来）
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（HfnlResult 判齐阈值直读）
-#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // 本卡处理载体（consumeFrame 收食材后由本官邸拼装）
 #include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（形参结构体、创建与**所有权**都归本官邸——值成员）
 
 // （常量店已独立成 HfnlConfig.h——型号夹宪法，夹内皆可读、夹外不可及；2026-07-06 修正案：
@@ -35,18 +34,21 @@ private:
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官（B 方案继承延伸：一台 Device 一种 Task）
 //
-// 族根 PcapDevice 携带全部机制（锁骨架 / 状态机 / submitTask / 断联取消），本类补四件型号事：
-//   ① 任务/容器双工厂——makeAcqTask（p0/p1 命令造好随**族级具体任务**填发；原 HfnlTask
-//      随 makeResult 虚派发点上移设备而消亡）+ makeResult（判齐容器 HfnlResult，
-//      Device<H,T> 私有虚的国实实现，[worker] 每次重发出新鲜容器）；
+// 族根即模板实例（别名 PcapDevice = Device<PcapHandle, PcapTask>，原族根类只剩一条虚工厂
+// 已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / submitTask / 断联取消），
+// 本类直接继承，补四件型号事：
+//   ① 任务/容器双工厂——makeAcqTask（**非虚**：工厂虚不虚看消费拓扑，RUNManager 用具体
+//      成员、DAQDock 经 hfnl()，无族基造任务点——对齐 StdSleepDevice；p0/p1 命令造好随
+//      **族级具体任务**填发）+ makeResult（判齐容器 HfnlResult，Device<H,T> 私有虚的国实
+//      实现，[worker] 每次重发出新鲜容器）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
 //      的彻底形态（原 HfnlDAQ 模块已裁撤）：图表与累积数据同设备共寿命，断线重连都在。
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
 //      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
-//   ④ 处理管线入口 consumeFrame（族基帧汇点 submitFrame 皮下的私有虚）——皮做完所有权
-//      收口（takeFrame）后交来食材（帧 + meta），本官邸拼自家载体 HfnlProcessTask 交
-//      processor_；投帧方（采集/测试协程）经族基 submitFrame 到达，对处理器零认知。
+//   ④ 成果改道口 submitFrame（DeviceBase 公开虚的国实覆写）——takeFrame 杀鸡取卵后
+//      帧 + 出处直投自家 processor_（管线词汇即机制层 (FramePtr, AcqMeta)，原载体
+//      HfnlProcessTask 与 meta 字段重复已删）；投帧方（采集/测试协程）对处理器零认知。
 // （原"参数分发官邸"职责已随宪法独立而消亡：夹内居民直读 HfnlConfig.h，本类不再摆渡参数。）
 // 加国耀 = 平行新增 LidarQDevice + 它自己的店与处理器（常发流无命令 + 帧重组判齐），
 // 两实例可同连（BPF 过滤器护栏要求端口/设备 IP 至少一处不同）。
@@ -64,22 +66,32 @@ public:
     {
     }
 
-    // 任务创建：命令现造现发（p0/p1 词汇 → TaskBase 构造期数据），任务即族级具体 PcapTask。
-    // 虚派发点即本工厂——族基收参数、官邸出命令；国耀官邸同参数给空命令表，协程一字不改。
-    [[nodiscard]] std::shared_ptr<PcapTask> makeAcqTask(const int durationSec) const override
+    // 任务创建（非虚——无族基造任务点，见类注①）：命令现造现发（p0/p1 词汇 → TaskBase
+    // 构造期数据），任务即族级具体 PcapTask。国耀官邸自出同名工厂给空命令表，调用点在
+    // 各自的具体出借口后面，互不相识。
+    [[nodiscard]] std::shared_ptr<PcapTask> makeAcqTask(const int durationSec) const
     {
         return std::make_shared<PcapTask>(acqCommands(), durationSec);
     }
 
+    // 成果改道口（DeviceBase 公开虚的国实实现）：杀鸡取卵（takeFrame，result 按值交回、
+    // 调用方手里无残留）后帧 + 出处直投自家处理器——管线词汇即 (FramePtr, AcqMeta) 二元组
+    //（原载体 HfnlProcessTask 与 meta 字段重复，2026-07-07 处决；帧时刻已随 meta 在协程
+    // 提交处盖好）。[主] 协程恢复处经设备引用虚派发到此。
+    void submitFrame(std::unique_ptr<const ResultBase> result, AcqMeta meta) override
+    {
+        processor_.submit(ResultBase::takeFrame(std::move(result)), std::move(meta));
+    }
+
     // 帧处理器出借（挂载口）：处理器是型号类型，族基 PcapDevice& 给不了——AppWindow 经
-    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧已族基化（submitFrame），
-    // 不再走此口。
+    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧走 submitFrame 虚派发，
+    // 不经此口。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + handle().send
     // 直发（以太/IP/UDP 信封由会话的 PcapProtocol::wrap 在 pacSend 时上），任一帧失败即 false
     //（&& 短路）。词汇与 p0/p1 启动包同属这张卡的规范，随官邸走——族基给不了（国耀常发流
-    // 无参数命令），调用方（DAQDock）经 hfnl() 到达；对仗 GMB 侧 SerialProtocol::build* + send。
+    // 无参数命令），调用方（DAQDock）经 hfnl() 到达；对仗 GMB 侧官邸 SqafDevice::send* 直发口。
     bool sendParams(const quint16 gain, const quint16 maxValue, const quint16 durationSec) const
     {
         return handle().send(buildParams(0x02, gain)) &&      // 0x02 = 增益
@@ -93,16 +105,6 @@ private:
     [[nodiscard]] std::unique_ptr<ResultBase> makeResult(const std::shared_ptr<const PcapTask> &) const override
     {
         return std::make_unique<HfnlResult>();
-    }
-
-    // 处理管线入口（族基帧汇点 submitFrame 皮下的私有虚可变点）：皮已做完所有权收口
-    //（takeFrame），本官邸拿食材拼自家载体（frameTime 缺省即拼装此刻）交自家处理器——
-    // 载体是官邸↔管线的词汇，拼装归官邸；别的卡想给管线什么形状随它。
-    void consumeFrame(std::shared_ptr<const QByteArray> frame, PcapAcqMeta meta) override
-    {
-        processor_.submit(std::make_shared<HfnlProcessTask>(
-            std::move(frame), meta.save, std::move(meta.sessionTime),
-            std::move(meta.tag), std::move(meta.world), meta.phase));
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空）。

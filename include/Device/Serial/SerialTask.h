@@ -9,7 +9,9 @@
 
 // 「装配约定」（GimbalModel 轴矩阵）已随官邸模式迁 SqafDevice::kModel（作动范围取常量店 SqafConfig）——
 // 下发任务仍收欧拉角（UI/电机母语），角↔朝向换算 / 标定经 kModel 完成。命令与型号常量
-// （到位阈值 / 看门狗时长）由官邸工厂实参填发（词典 SerialProtocol 的消费者是官邸，本层零认知）。
+// （到位阈值 / 看门狗时长）由官邸工厂实参填发（词汇表整本在官邸 SqafDevice，本层零认知）。
+// 2026-07-07 随"族夹只 Task"章程迁族根 Device/Serial/（对齐 PcapTask）——结果家族留同文件：
+// Serial 结果的变化轴是**任务种类**（Angle/Direc）不是型号，故与任务同住族级。
 
 // ============================================================
 // SerialResult 家族 — 云台到位结果（worker 填、主线程接管）
@@ -47,8 +49,8 @@ protected:
 
 private:
     // 自身缓冲（继承自 ResultBase→QByteArray）布局 4-double [cur_h, cur_v, prev_h, prev_v]；
-    // 由 SerialDevice::parseData 折滑窗后产出（协议只管成帧，语义解析在设备层）。
-    // 本类只读自己的样本，不对外解析任意字节。
+    // 由官邸 parseData（SqafDevice）折滑窗后产出——快照布局是族级 RX 契约（协议只管成帧，
+    // 语义解析在官邸）。本类只读自己的样本，不对外解析任意字节。
     static constexpr qsizetype kSampleBytes = 4 * sizeof(double);
     [[nodiscard]] bool hasSample() const { return size() >= kSampleBytes; }
     [[nodiscard]] double at_(const int i) const { return reinterpret_cast<const double *>(constData())[i]; }
@@ -91,9 +93,9 @@ private:
 // if-switch 的反复重写；拆成派生类后 DeviceBase 仍按 SerialTask 这一层
 // 模板化，运行时虚分派只在 GMB 家族内部使用（设备虚工厂经族根转询到此）。
 //
-// 命令词典（词汇 build* + 信封 wrap + RX 解析）整本在 SerialProtocol，词的**消费者是官邸**
-// SqafDevice：命令在工厂期（makeAngleTask / makeDirecTask）就地造好、作为 TaskBase 构造期
-// 数据随任务填发——本族对词典零认知，只剩「怎么判到位」（makeResult 按种类烤 Result）。
+// 词汇表（build* / 角↔码 / 应答语义）整本在官邸 SqafDevice（传输协议 SerialProtocol 只管
+// 信封）：命令在工厂期（makeAngleTask / makeDirecTask）就地造好、作为 TaskBase 构造期
+// 数据随任务填发——本族对词汇零认知，只剩「怎么判到位」（makeResult 按种类烤 Result）。
 // SerialTask::Config 随命令退化消亡：expectedDurationMs 进 TaskBase 数据、angleTol 只有
 // AngleTask 要——单字段不立表，官邸工厂直接实参填发。
 // ============================================================
@@ -109,7 +111,7 @@ public:
     // 是任务侧仅存的虚化点；Pcap/Sleep 的任务已零虚函数。
     [[nodiscard]] virtual std::unique_ptr<SerialResult> makeResult() const = 0;
 
-    // 中止命令（SerialProtocol::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——
+    // 中止命令（停转词 0x00）由官邸 SqafDevice::buildStopCommand 出——
     // Task 只携带运行命令（数据），"如何停这台设备"是设备属性。
 
 protected:

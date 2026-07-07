@@ -19,7 +19,6 @@
 #include "Params/ParamForSlider.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
-#include "Device/Serial/sqafGMB/SerialProtocol.h" // 词典（预置位/自检/查询取 4B 词——意图经 pacSend 由会话上信封）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 ptz() 族基虚工厂来，本 Dock 不名任务类）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz()
 #include "Widgets/AppStatusBar.h"
@@ -50,7 +49,7 @@ inline QToolButton *makeGridBtn(const QString &text) {
 //
 // 三页：串口配置（机制层：连/断是串口链路的事，与云台型号无关）+ 云台参数 / 云台测试
 // （型号页：原 SqafGMB 模块所有，随模块裁撤迁回本 Dock，对仗 DAQDock——旋钮范围直读常量店
-// SqafConfig、词汇取 SerialProtocol::build*，数值不经 AppConfig）。型号页构造期就挂上但
+// SqafConfig、电机指令经官邸词汇直发口 sqaf().send*，数值不经 AppConfig）。型号页构造期就挂上但
 // **隐藏**，本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有串口配置页）。
 // 云台暂无绘图——未来若加（如轨迹图），照 DAQ 侧形制挂官邸 SqafDevice 值持有、AppWindow 挂载。
 //
@@ -192,21 +191,16 @@ private slots:
             tabs_->setTabVisible(i, connected);
     }
 
-    // 电机指令：词典取词（SerialProtocol::build*）→ pacSend 上信封（意图在 UI，词在规范类）
-    void onSetPreset()
-    {
-        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), true));
-    }
-    void onRecallPreset()
-    {
-        runManager_.ptz().handle().send(SerialProtocol::buildPresetting(static_cast<quint8>(motor.preset.value()), false));
-    }
-    void onSelfCheckOn() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, true)); }
-    void onSelfCheckOff() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xd3, false)); }
-    void onAngleRealtime() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, true)); }
-    void onAngleQuery() { runManager_.ptz().handle().send(SerialProtocol::buildPresetting(0xc8, false)); }
-    void onQueryH() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLongitude()); }
-    void onQueryV() { runManager_.ptz().handle().send(SerialProtocol::buildQueryLatitude()); }
+    // 电机指令：意图经官邸词汇直发口（runManager_.sqaf().send*——词与魔法码归官邸，本 Dock
+    // 只说意图与数值，对仗 DAQDock 之于 sendParams；发送失败 HandleBase::send 已弹状态栏消息）
+    void onSetPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
+    void onRecallPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
+    void onSelfCheckOn() { runManager_.sqaf().sendSelfCheck(true); }
+    void onSelfCheckOff() { runManager_.sqaf().sendSelfCheck(false); }
+    void onAngleRealtime() { runManager_.sqaf().sendAngleRealtime(true); }
+    void onAngleQuery() { runManager_.sqaf().sendAngleRealtime(false); }
+    void onQueryH() { runManager_.sqaf().sendQueryLongitude(); }
+    void onQueryV() { runManager_.sqaf().sendQueryLatitude(); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   btnTestStop 始终可用——停止对空闲协程是 no-op，UI 不做"启动后才可停"的门控。

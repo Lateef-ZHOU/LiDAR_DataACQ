@@ -111,6 +111,13 @@ public:
     // finishRun(nullptr)，调用方持 DeviceBase*，访问控制只看静态类型，私有 override 不挡道）。
     virtual void cancel() noexcept = 0;
 
+    // 成果改道口（公开虚，直接虚派发——不设 NVI 皮：机制层没有共有收尾可挂，Task/状态机也
+    // 不调本口，皮必然是空的，修正案"纯转发皮不留"）。协程在 co_await 拿到成果后调用——
+    // "一份上交（deliver 给协程）、一份交回（本口）"：成果连同出处元数据交回设备，设备转
+    // 自家处理管线（HfnlDevice：takeFrame 杀鸡取卵 + 直投 processor）。基类默认丢弃——
+    // 无管线设备（Serial/Sleep）不 override。[主] 协程恢复处调用。
+    virtual void submitFrame(std::unique_ptr<const ResultBase> /*result*/, AcqMeta /*meta*/) {}
+
 protected:
     // 唯一 protected 成员：const 引用（子类实时反馈的合法出口）。
     const AppStatusBar &statusBar_;
@@ -414,10 +421,11 @@ private:
     }
 
     // [worker] 私有虚可变点：设备数据流的**语义解析**（每包必经，独立于任务存活）。会话协议
-    //   只管信封（成帧/校验，见 ProtocolBase），字节到设备这层才有语义——SerialDevice 折
-    //   Pelco-D 应答帧成角度滑窗快照（顺带刷状态栏实时角度）；Pcap/Sleep 的会话已交付完整
-    //   payload，用默认透传。返回喂给状态机的净数据，**返空 = 本批无产出**（如纯未知帧型），
-    //   不进流水线。与 TX 侧对望：传输协议只管信封，词汇/语义归设备族。
+    //   只管信封（成帧/校验，见 ProtocolBase），字节到设备这层才有语义——官邸 SqafDevice 折
+    //   应答帧成角度滑窗快照（顺带刷状态栏实时角度）；Pcap/Sleep 的会话已交付完整 payload，
+    //   用默认透传（QByteArray 隐式共享，按值返回只动 refcount）。产出直接进流水线，**空产出
+    //   不设旁路**——判据在 Result（checkComplete 看样本自决），热路径不为它加分支。
+    //   与 TX 侧对望：传输协议只管信封，词汇/语义归设备（官邸）。
     [[nodiscard]] virtual QByteArray parseData(const QByteArray &raw) { return raw; }
 
     // [worker] 型号虚工厂——结果容器（判齐/判到位的**逻辑**载体，数据表达不了）随设备走：
@@ -434,14 +442,15 @@ private:
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
 
     // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与私有虚——
-    //   不再经成员函数转发层，链路一眼见底）：私有虚 parseData 解语义 → 有产出才走 feed_
-    //   当前流水线分支（load 出函数指针即值语义，调用期不惧主线程改写；nullptr=idle 丢包）。
+    //   不再经成员函数转发层，链路一眼见底）：私有虚 parseData 解语义（const& 接住返回值，
+    //   延寿到语句尾、零具名拷贝）→ 走 feed_ 当前流水线分支（load 出函数指针即值语义，调用
+    //   期不惧主线程改写；nullptr=idle 丢包）。不判空产出——判据在 Result，热路径不加分支。
     //   **声明必须先于 handle_**（成员按声明序初始化，ctor 把成品转交 Handle）。
     const DataCallback onData_ = [this](const QByteArray &raw)
     {
-        if (const QByteArray data = parseData(raw); !data.isEmpty())
-            if (const auto fn = feed_.load(std::memory_order_acquire))
-                fn(this, data);
+        const QByteArray &data = parseData(raw); // 每包必经（官邸覆写内挂实时展示）
+        if (const auto fn = feed_.load(std::memory_order_acquire))
+            fn(this, data);
     };
 
     HandleT handle_;

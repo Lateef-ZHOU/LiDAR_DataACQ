@@ -89,7 +89,7 @@ public:
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
-        // Frame 通路（协程 → 族基虚汇点 submitFrame → 官邸 processor → HfnlSaver / widgets）
+        // Frame 通路（协程 → 设备根虚 submitFrame → 官邸 processor → HfnlSaver / widgets）
         // 在设备栈内直接函数调用走完，AppWindow 只管挂载与显隐，不参与数据流。
     }
 

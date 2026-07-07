@@ -20,7 +20,7 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // 本卡处理载体（官邸 consumeFrame 拼装，本管线只消费）
+#include "Device/TaskBase.h" // FramePtr / ProfilePhase / AcqMeta（成果改道词汇——载体已删，管线直接消费二元组）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -52,14 +52,14 @@ public:
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    void process(std::shared_ptr<const HfnlProcessTask> task);
+    void process(FramePtr frame, AcqMeta meta);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractHOM(const HfnlProcessTask::RawFramePtr &frame, const int &n, const int &offset);
+    extractHOM(const FramePtr &frame, const int &n, const int &offset);
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractCDL(const HfnlProcessTask::RawFramePtr &frame, const int &n, const int &offset);
+    extractCDL(const FramePtr &frame, const int &n, const int &offset);
 
     using WindCNR = std::pair<std::shared_ptr<const QVector<double>>,
                               std::shared_ptr<const QVector<double>>>;
@@ -88,8 +88,8 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就 invokeMethod 排到 GUI，task 本地也存一份
-// —— shared_ptr 的 refcount 让 lambda 和 task 互不干扰。
+// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 本地也存一份
+// —— shared_ptr 的 refcount / meta 值语义让 lambda 与本函数互不干扰。
 //
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec
@@ -97,28 +97,28 @@ private:
 //   3. WindCNR(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. WindCNR(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘原始帧 + 径向风
-//   6. 按 task->profilePhase 累积三条平行数组：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 task->save 落盘）。前 1-5 步与
+//   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
+//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
-inline void HfnlWorker::process(std::shared_ptr<const HfnlProcessTask> task)
+inline void HfnlWorker::process(FramePtr frame, AcqMeta meta)
 {
-    if (!task || !task->rawFrame)
+    if (!frame)
         return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
 
     // 0. 落盘原始帧
-    HfnlSaver::saveRawFrame(task);
+    HfnlSaver::saveRawFrame(frame, meta);
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
-    const auto homSpec = extractHOM(task->rawFrame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
+    const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
                               { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
-    HfnlSaver::saveSpec(task, homSpec, QStringLiteral("HOM"));
+    HfnlSaver::saveSpec(meta, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
-    const auto cdlSpec = extractCDL(task->rawFrame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
+    const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
                               { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
-    HfnlSaver::saveSpec(task, cdlSpec, QStringLiteral("CDL"));
+    HfnlSaver::saveSpec(meta, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = computeWindCNR(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
@@ -137,52 +137,52 @@ inline void HfnlWorker::process(std::shared_ptr<const HfnlProcessTask> task)
                               { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
 
     // 5. 落盘径向风
-    HfnlSaver::saveRadialWind(task, homWS, homCNR, cdlWS, cdlCNR);
+    HfnlSaver::saveRadialWind(meta, homWS, homCNR, cdlWS, cdlCNR);
 
     // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
-    //    profile 相位下 task->dir 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
-    switch (task->profilePhase)
+    //    profile 相位下 meta.world 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
+    switch (meta.phase)
     {
     case ProfilePhase::None:
         break;
     case ProfilePhase::First:
         homBeams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
         cdlBeams_.clear();
-        homBeams_.push_back({*task->dir, homWS});
-        cdlBeams_.push_back({*task->dir, cdlWS});
+        homBeams_.push_back({*meta.world, homWS});
+        cdlBeams_.push_back({*meta.world, cdlWS});
         break;
     case ProfilePhase::Middle:
-        homBeams_.push_back({*task->dir, homWS});
-        cdlBeams_.push_back({*task->dir, cdlWS});
+        homBeams_.push_back({*meta.world, homWS});
+        cdlBeams_.push_back({*meta.world, cdlWS});
         break;
     case ProfilePhase::Last:
-        homBeams_.push_back({*task->dir, homWS});
-        cdlBeams_.push_back({*task->dir, cdlWS});
+        homBeams_.push_back({*meta.world, homWS});
+        cdlBeams_.push_back({*meta.world, cdlWS});
 
         // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
         // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
         if (auto result = WindProfile::Calc(std::move(homBeams_), HfnlConfig::homDBinDist))
         {
             QMetaObject::invokeMethod(&homBarb_,
-                                      [&w = homBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      [&w = homBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (task->save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                HfnlSaver::saveWindProfile(std::move(result), task->sessionDir(), QStringLiteral("HOM"));
+            if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
+                HfnlSaver::saveWindProfile(std::move(result), meta.sessionDir(), QStringLiteral("HOM"));
         }
         if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
         {
             QMetaObject::invokeMethod(&cdlBarb_,
-                                      [&w = cdlBarb_, t = task->sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      [&w = cdlBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (task->save)
-                HfnlSaver::saveWindProfile(std::move(result), task->sessionDir(), QStringLiteral("CDL"));
+            if (meta.save)
+                HfnlSaver::saveWindProfile(std::move(result), meta.sessionDir(), QStringLiteral("CDL"));
         }
         break;
     }
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-HfnlWorker::extractHOM(const HfnlProcessTask::RawFramePtr &frame, const int &n, const int &offset)
+HfnlWorker::extractHOM(const FramePtr &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
@@ -203,7 +203,7 @@ HfnlWorker::extractHOM(const HfnlProcessTask::RawFramePtr &frame, const int &n, 
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-HfnlWorker::extractCDL(const HfnlProcessTask::RawFramePtr &frame, const int &n, const int &offset)
+HfnlWorker::extractCDL(const FramePtr &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
@@ -259,8 +259,8 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
 // shared_ptr）→ HfnlWorker。量程/算法常量各自直读宪法 HfnlConfig；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从族基帧汇点 submitFrame
-// 进来（皮交食材 → 官邸 consumeFrame 拼载体转本类——采集/测试协程对本类零认知；原
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从设备根虚 submitFrame
+// 进来（官邸覆写：杀鸡取卵 + 帧/出处直投本类——采集/测试协程对本类零认知；原
 // installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡）。本类随卡走，是型号知识，故住 hfnlDAQ/。
 // ============================================================
 class HfnlProcessor : public QThread
@@ -299,7 +299,8 @@ public:
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
-        qRegisterMetaType<std::shared_ptr<HfnlProcessTask>>();
+        qRegisterMetaType<FramePtr>();
+        qRegisterMetaType<AcqMeta>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -320,15 +321,15 @@ public:
     [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
-    // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(task) 直接
-    // 触发发射，无需再包一层转发方法。不阻塞调用方。
-    // 风廓线触发不再靠 nullptr 标记：每个 task 自带 ProfilePhase，worker 在 Last 帧就地
-    // move 出本组累积反演两通道（见 process()）。
+    // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(frame, meta)
+    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (FramePtr, AcqMeta)
+    // 二元组（原载体类与 meta 字段重复，已删）。风廓线触发不靠 nullptr 标记：meta 自带
+    // ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
     //
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
     // 线程的 process；receiver=worker → ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即
     // no-op。纯信号与槽，无 invokeMethod / lambda / weak.lock。
-    void submit(std::shared_ptr<const HfnlProcessTask> task);
+    void submit(FramePtr frame, AcqMeta meta);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的

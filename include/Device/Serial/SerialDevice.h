@@ -5,12 +5,11 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
-#include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
-#include "Device/Serial/sqafGMB/SerialProtocol.h" // Pelco-D 协议处理器（型号层：这台云台的词典随型号走）；含 Verdict / Processed
-#include "Device/Serial/sqafGMB/SerialTask.h" // SerialTask / SerialResult（型号层：任务 + kModel 随型号走）
+#include "Device/Serial/SerialProtocol.h" // 传输协议（只管信封：FF/地址/校验和；族根件）；含 Verdict / Processed
+#include "Device/Serial/SerialTask.h" // SerialTask / SerialResult（族级任务/结果——种类多态族内自留）
 
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
@@ -164,9 +163,10 @@ class SerialDevice : public Device<SerialHandle, SerialTask>
 public:
     using Device::Device;
 
-    // 族根虚工厂（对仗 PcapDevice::makeAcqTask）：调用方（RUNManager 采集 / RUNDock 指向 /
-    // GMBDock 测试）持族基引用造任务；命令与任务期常量由型号官邸 SqafDevice 从词典/常量店
-    // 造好、作为 TaskBase 构造期数据随任务填发——本层不认识数值与词汇。kModel 亦住官邸。
+    // 族根虚工厂（本族**该**虚——消费拓扑判据：RUNManager 采集 / RUNDock 指向 / GMBDock 测试
+    // 三处调用方全持族基引用造任务；对比 Pcap/Sleep 无族基造任务点，工厂非虚住官邸）；
+    // 命令与任务期常量由型号官邸 SqafDevice 从词汇表/常量店造好、作为 TaskBase 构造期数据
+    // 随任务填发——本层不认识数值与词汇。kModel 亦住官邸。
     [[nodiscard]] virtual std::shared_ptr<SerialTask> makeAngleTask(Actuation target) const = 0;
     [[nodiscard]] virtual std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const = 0;
 
@@ -179,66 +179,8 @@ private:
         return plan->makeResult();
     }
 
-    // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
-    //   词（4B payload）取自 SerialProtocol 词典，信封由会话的 SerialProtocol::wrap 在 pacSend 时上；
-    //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 SerialProtocol::buildPresetting / buildQuery*。
-    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {SerialProtocol::buildStop()}; }
-
-    // ── RX 语义解析（覆写 Device 私有虚，[worker]，每包必经——独立于任务存活）──────
-    // 会话协议只上抛**完整已校验帧**的串联（信封归协议，语义归设备；原 Pelco-D 高级解析住
-    // SerialProtocol::feed，随此裁决迁入）：按 FrameSize 步长切帧折进 angle_ 滑窗，本批出现过
-    // 经纬度应答才有产出——产出即滑窗快照 [cur_h, cur_v, prev_h, prev_v]（SerialResult 按此
-    // 布局判到位），顺手刷状态栏实时角度（AppStatusBar setter 是 signal，跨线程安全）；
-    // 纯未知帧型的批返空，不进流水线。
-    QByteArray parseData(const QByteArray &frames) override
-    {
-        bool got = false;
-        for (qsizetype i = 0; i + SerialProtocol::FrameSize <= frames.size(); i += SerialProtocol::FrameSize)
-            got |= fold(frames.constData() + i);
-        if (!got)
-            return {};
-        statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
-        return {reinterpret_cast<const char *>(angle_), sizeof angle_};
-    }
-
-    // 应答帧型词汇（帧内第 3 字节；与 TX 词汇隔典对望——那边"说"（Longitude2Code），这边"听"）。
-    enum class RxFrame : quint8
-    {
-        Longitude = 0x59,
-        Latitude = 0x5b,
-    };
-
-    // 单帧折入滑窗：经度 / 纬度各维护 cur/prev；返回是否为经纬度应答帧（未知帧型不折）。
-    bool fold(const char *frame)
-    {
-        const auto *p = reinterpret_cast<const unsigned char *>(frame);
-        const quint16 code = qFromBigEndian<quint16>(p + 4);
-        switch (static_cast<RxFrame>(p[3]))
-        {
-        case RxFrame::Longitude:
-            angle_[2] = angle_[0];
-            angle_[0] = Code2Longitude(code);
-            return true;
-        case RxFrame::Latitude:
-            angle_[3] = angle_[1];
-            angle_[1] = Code2Latitude(code);
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    // 设备码 → 角度（收帧起表用；TX 的角→码在 SerialProtocol 词典）
-    [[nodiscard]] static double Code2Longitude(const quint16 code) { return code % 36000 / 100.0; }
-    [[nodiscard]] static double Code2Latitude(const quint16 code)
-    {
-        int latitude = 36000 - static_cast<int>(code);
-        if (latitude < -18000)
-            latitude += 36000;
-        else if (latitude >= 18000)
-            latitude -= 36000;
-        return latitude / 100.0;
-    }
-
-    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（parseData 折入）
+    // 停机命令 buildStopCommand 与 RX 语义解析 parseData 都不在本层：词汇（0x00 停转 /
+    // 0x59/0x5b 应答帧型 / 角↔码）是型号规范，随官邸 SqafDevice 走——本族根只剩
+    // 虚工厂契约 + makeResult 种类转询。这两条是真内容，故本族根仍是类（Pcap 族根已因
+    // 空继承级裁决退化为别名）。
 };

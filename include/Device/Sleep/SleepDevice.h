@@ -145,7 +145,8 @@ signals:
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
 // 任务/结果（SleepTask / SleepResult）与协议全典（identity 处理器 + 毫秒数词典）在型号夹
-// Device/Sleep/stdSleep/—— 跟真实设备一样的分层（对仗 sqafGMB/SerialProtocol 之于 GMB）。
+// Device/Sleep/stdSleep/—— 跟真实设备一样的分层（睡眠的"协议"含词典故随型号夹；
+// Serial/Pcap 的纯传输协议住族根）。
 //
 // 伪设备没有 UI 连接入口，构造即自连（永远 isOpen），这样协程随时能
 // submitTask。其余（tryLock/releaseLock/cancel/submitTask、断联处理）

@@ -1,8 +1,12 @@
 #pragma once
 #include <coroutine>
 #include <memory>
+#include <optional>
 #include <QByteArray>
+#include <QDateTime>
 #include <QList>
+#include <QString>
+#include "Algorithm/SO3.h" // Actuation（AcqMeta::world——本帧世界朝向作动量）
 
 // ============================================================
 // Task / Result —— 设备 I/O 任务 + 数据回传容器（基类契约）
@@ -11,9 +15,10 @@
 // 实际语义是"给单台设备的一次 I/O 任务"，不是多步运行计划，
 // 故改名 Task。多步编排在 RUNManager。
 //
-// 具体 Task 随设备族走：Device/Serial/sqafGMB/SerialTask.h（族内 Angle/Direc 种类多态）·
+// 具体 Task 随设备族走：Device/Serial/SerialTask.h（族内 Angle/Direc 种类多态）·
 //   Device/Pcap/PcapTask.h（族级具体，型号任务子类已消亡）· Device/Sleep/stdSleep/SleepTask.h（族级具体）。
-// 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
+// 本文件放两条已对齐的基类契约（ResultBase + TaskBase<ResultT>）+ 成果改道词汇
+// （FramePtr / ProfilePhase / AcqMeta——DeviceBase::submitFrame 的随帧实参）。
 //
 // XxxTask: 命令载体（值类型，主线程持有 / 移交 Device 后即可丢）
 //   · commands()            设备应发送的字节序列——**构造期数据**，官邸工厂填发（非虚）
@@ -116,6 +121,49 @@ protected:
 
 private:
     bool frozen_ = false;
+};
+
+// ============================================================
+// FramePtr / ProfilePhase / AcqMeta — 成果改道词汇（DeviceBase::submitFrame 的随帧实参，机制层）
+//
+// 一帧成果的出处（哪次会话、什么标签、哪个世界方向、风廓线组里的哪一段）出生在编排/测试
+// 协程，消费在设备自家的处理管线——中间只隔 DeviceBase::submitFrame 一跳虚派发。原载体类
+// （ProcessTask→HfnlProcessTask→PcapProcessTask→HfnlProcessTask 四易其名）与本词汇字段重复
+// （2026-07-07 用户裁"删除后者，让管线兼容前者"），已处决：管线直接消费 (FramePtr, AcqMeta)
+// 二元组，载体的路径辅助收进 meta 本身，帧时刻收进 frameTime 缺省值。
+// ============================================================
+
+// ResultBase::takeFrame 的产物（杀鸡取卵所得帧）——管线的帧词汇。
+using FramePtr = std::shared_ptr<const QByteArray>;
+
+// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：
+//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
+//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
+//   Middle —— 中间束：直接存。
+//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
+enum class ProfilePhase
+{
+    None,
+    First,
+    Middle,
+    Last
+};
+
+// AcqMeta — 一帧采集的出处元数据。协程在 co_await 拿到成果处就地聚合初始化：测试投帧只填
+// 前三项，world/phase 留空即"不参与风廓线"，frameTime 缺省=构造此刻（成果到手即帧完成时刻）。
+struct AcqMeta
+{
+    bool save = false;                // 落盘开关
+    QDateTime sessionTime;            // 本轮会话时间键（落盘目录 / 图表时间轴分组）
+    QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
+    std::optional<Actuation> world{}; // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
+    ProfilePhase phase = ProfilePhase::None;            // 风廓线组相位
+    QDateTime frameTime = QDateTime::currentDateTime(); // 帧时刻（缺省即提交此刻，无需谁来盖章）
+
+    // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用；随载体之死迁入）──
+    [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag; }
+    [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
+    [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }
 };
 
 // 友元前置声明：设备模板层 finishRun 调本类私有 deliver 恢复协程。
