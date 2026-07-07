@@ -16,6 +16,9 @@
 //     · Reject：需要回应（ARP 应答等）  → Session 交给自己的回应出口（如 replyARP）。
 //     · Drop：  半帧 / 无关 / 攒不够   → Session 什么都不做。
 //   Session 退化成「喂数据 + 按裁决 switch」，协议知识（成帧 / 状态 / 应答）全收进处理器。
+//   再分层（2026-07-07）：处理器只管**信封**（成帧/校验/应答），Accept 上抛原始净数据；
+//   数据流的**语义**（如 Pelco-D 应答帧型 + 码→角滑窗）归设备层私有虚 parseData（见 DeviceBase）
+//   ——传输协议不听懂设备在说什么，正如它不替官邸造词（TX 侧同判）。
 //   Verdict 三态借 nftables 语汇（Accept/Drop/Reject）：Reject 严格说不算“拒绝”——它的消费者是
 //   Session 的 replyARP，data 是处理器**造好的**应答包（非原始数据回传），沿用此名只为对齐直觉。
 //

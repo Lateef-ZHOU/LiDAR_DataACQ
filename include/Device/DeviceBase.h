@@ -186,7 +186,7 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //   主 → worker：atomic<FeedFn>（FeedFn=函数指针；worker 是 pcap_loop / 阻塞 read / cv 等待，
 //                一律无事件循环，只能靠原子换函数指针偷改流水线分支）
 //   推论：feed_ 是 atomic<void(*)(Device*,const QByteArray&)>，lock-free——函数指针指向静态代码、
-//        无生命周期账，onDataStatic load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
+//        无生命周期账，onData_ load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
 //        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。
 //        nullptr=idle（无独立 idleFn）。result_ 由 worker 独占（initFn worker 侧 makeResult，全程只
 //        worker 碰，无跨线程写）。resendTimer_ 主独占；cachedTask_ 主写 + worker initFn 读 1 次——
@@ -195,7 +195,8 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //
 // ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
 //   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
-//   worker 拿到包 → 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearTask 亦 store nullptr）：
+//   worker 拿到包 → onData_ 先经私有虚 parseData 解语义（Serial 折应答帧成角度快照；返空=
+//   本批无产出，丢弃）→ 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearTask 亦 store nullptr）：
 //     initFn      : cachedTask_ promote 看 plan → 设备虚工厂 makeResult(plan) 烤入 criteria → 切 accumulate → 处理本包
 //     accumulateFn: result_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
 //   finishRun (主) → 停 timer + 清 cachedTask_ + plan->deliver(result)
@@ -219,7 +220,7 @@ public:
     using TaskType = PlanT; // 给 TaskAwaiter 反查任务类型
     using ResultT = typename PlanT::ResultType;
     // 流水线分支以函数指针形式存在，原子换指针即切状态。函数指针指向静态代码、无生命周期账：
-    // onDataStatic 里 load 出的值哪怕调用期被主线程改写，正在跑的这一帧也能无缝跑到 ret——数据
+    // onData_ 里 load 出的值哪怕调用期被主线程改写，正在跑的这一帧也能无缝跑到 ret——数据
     // 对象做不到（pointee 可能被 free，必须 refcount 续命）。这是选函数指针而非 atomic<shared_ptr>
     // 的根：换得 lock-free + 零额外分配 + 零 refcount。代价是 Result 退回 worker 独占成员、initFn
     // 须在 worker 侧 makeResult（语义上跨线程读 plan，但 makeResult const、实际安全，纪律兜底）。
@@ -229,8 +230,7 @@ public:
                   "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent),
-          handle_(statusBar, [this](const QByteArray &data) { onDataStatic(data); })
+        : DeviceBase(statusBar, parent), handle_(statusBar, onData_)
     {
         resendTimer_.setSingleShot(true);
         connect(&resendTimer_, &QTimer::timeout, this, &Device::onResendTimeout);
@@ -241,8 +241,8 @@ public:
     ~Device() override
     {
         // ① 先停 handle 的 I/O worker 并 join（幂等：stopRequested_ + breakLoop + wait）。
-        //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onDataStatic，
-        //    访问已析构的 feed_ / result_，或对半毁对象做虚调用 onDataReceived（UAF）。
+        //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onData_，
+        //    访问已析构的 feed_ / result_，或对半毁对象做虚调用 parseData（UAF）。
         //    join 之后再无 worker 回调，下面的 finishRun 与成员析构都在单线程语境下安全。
         handle_.disconnectFromDevice();
         // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
@@ -374,15 +374,15 @@ private:
     }
 
     // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）─────
-    //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onDataStatic 判空跳过。
+    //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onData_ 判空跳过。
 
     // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
     //          load().lock() promote 一次到栈上局部，使用期内 plan 不被主线程析构
     //          （promote 失败=Awaiter 已亡，回 idle 丢包）。**promote 落到 const 视图**——
-    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（只作只读实参递给
-    //          设备虚工厂 makeResult；Serial 族在工厂内转询任务的 const makeResult），"跨线程
-    //          读 plan 实际安全"从纪律兜底升级为编译期强制；deliver（真突变）是主线程的权力，
-    //          走主线程 clearTask 的非 const promote。
+    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（智能指针**原样**递给
+    //          设备虚工厂 makeResult，不解引用造裸引用——寿命随指针自明；Serial 族在工厂内转询
+    //          任务的 const makeResult），"跨线程读 plan 实际安全"从纪律兜底升级为编译期强制；
+    //          deliver（真突变）是主线程的权力，走主线程 clearTask 的非 const promote。
     static void initFn(Device *self, const QByteArray &raw)
     {
         const std::shared_ptr<const PlanT> plan = self->cachedTask_.load().lock();
@@ -391,7 +391,7 @@ private:
             self->feed_.store(nullptr, std::memory_order_release);
             return;
         }
-        self->result_ = self->makeResult(*plan); // 烤入 criteria——问设备不问任务（结果类型随型号走）
+        self->result_ = self->makeResult(plan); // 烤入 criteria——问设备不问任务（结果类型随型号走）
         self->feed_.store(&accumulateFn, std::memory_order_release);
         accumulateFn(self, raw);
     }
@@ -413,30 +413,36 @@ private:
         }
     }
 
-    // [worker] Handle 回调入口；按 feed_ 分发。lambda 捕获 this 直接调本成员（无需 static 适配 +
-    //          void* 回译）。load 出函数指针即值语义，调用期不惧主线程改写；nullptr=idle，丢包。
-    void onDataStatic(const QByteArray &data)
-    {
-        // 始终调虚钩子（如 GMB 状态栏实时更新），独立于 Plan 状态
-        onDataReceived(data);
-        if (const auto fn = feed_.load(std::memory_order_acquire))
-            fn(this, data);
-    }
-
-    // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
-    virtual void onDataReceived(const QByteArray &) {}
+    // [worker] 私有虚可变点：设备数据流的**语义解析**（每包必经，独立于任务存活）。会话协议
+    //   只管信封（成帧/校验，见 ProtocolBase），字节到设备这层才有语义——SerialDevice 折
+    //   Pelco-D 应答帧成角度滑窗快照（顺带刷状态栏实时角度）；Pcap/Sleep 的会话已交付完整
+    //   payload，用默认透传。返回喂给状态机的净数据，**返空 = 本批无产出**（如纯未知帧型），
+    //   不进流水线。与 TX 侧对望：传输协议只管信封，词汇/语义归设备族。
+    [[nodiscard]] virtual QByteArray parseData(const QByteArray &raw) { return raw; }
 
     // [worker] 型号虚工厂——结果容器（判齐/判到位的**逻辑**载体，数据表达不了）随设备走：
     //   Pcap 按卡（HfnlDevice 出 HfnlResult / 国耀出重组容器）、Sleep 族根直出、Serial 族根
     //   转询任务（本族结果种类随任务种类走，见 SerialDevice::makeResult）。任务因此退化成
     //   纯命令载体（型号任务子类消亡）。每次看门狗重发都要**新鲜**容器，故是工厂非预建。
+    //   实参即 initFn promote 出的 const 视图智能指针（原样下传，不解引用——寿命随指针自明）。
     //   worker 线程调用安全：const + 只读宪法/任务描述，设备寿命盖过 worker（析构先 join）。
-    [[nodiscard]] virtual std::unique_ptr<ResultT> makeResult(const PlanT &plan) const = 0;
+    [[nodiscard]] virtual std::unique_ptr<ResultT> makeResult(const std::shared_ptr<const PlanT> &plan) const = 0;
 
     // [主] 子类可重写——设备级中止命令（任务取消时 finishRun 发的硬件停机帧）。默认无（DAQ 无 abort 协议）。
     //   从 Task 上移到设备层：Task 只携带运行命令（commands，官邸工厂填发的构造期数据），
     //   "如何停这台设备"是设备自身属性。
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
+
+    // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与私有虚——
+    //   不再经成员函数转发层，链路一眼见底）：私有虚 parseData 解语义 → 有产出才走 feed_
+    //   当前流水线分支（load 出函数指针即值语义，调用期不惧主线程改写；nullptr=idle 丢包）。
+    //   **声明必须先于 handle_**（成员按声明序初始化，ctor 把成品转交 Handle）。
+    const DataCallback onData_ = [this](const QByteArray &raw)
+    {
+        if (const QByteArray data = parseData(raw); !data.isEmpty())
+            if (const auto fn = feed_.load(std::memory_order_acquire))
+                fn(this, data);
+    };
 
     HandleT handle_;
 

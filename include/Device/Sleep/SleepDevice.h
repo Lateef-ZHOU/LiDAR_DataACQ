@@ -168,7 +168,7 @@ public:
 
 private:
     // 结果容器工厂（Device<H,T> 私有虚，[worker] 调）：睡眠只有一种结果——收到点帧即完成。
-    [[nodiscard]] std::unique_ptr<SleepResult> makeResult(const SleepTask &) const override
+    [[nodiscard]] std::unique_ptr<SleepResult> makeResult(const std::shared_ptr<const SleepTask> &) const override
     {
         return std::make_unique<SleepResult>();
     }

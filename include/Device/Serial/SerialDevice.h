@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
@@ -173,9 +174,9 @@ private:
     // 结果容器工厂（Device<H,T> 私有虚的 Serial 策略，[worker] 调）：本族结果种类随**任务
     // 种类**走（Angle 判到位 / Direc 判速度归零），族根统一转询任务的 const makeResult——
     // 虚派发点在设备、种类多态留任务，两级各管各的变化轴；型号官邸（SqafDevice）无需过问。
-    [[nodiscard]] std::unique_ptr<SerialResult> makeResult(const SerialTask &plan) const override
+    [[nodiscard]] std::unique_ptr<SerialResult> makeResult(const std::shared_ptr<const SerialTask> &plan) const override
     {
-        return plan.makeResult();
+        return plan->makeResult();
     }
 
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
@@ -183,15 +184,61 @@ private:
     //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 SerialProtocol::buildPresetting / buildQuery*。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {SerialProtocol::buildStop()}; }
 
-    // [worker] 实时状态栏更新——独立于 Plan 流程（有无 Task 在跑都刷），每包都跑。
-    // AppStatusBar 的 setter 是 signal，自动 hop 到主线程，跨线程安全。
-    // 本设备解析自己的数据流：回调缓冲布局 [cur_h, cur_v, prev_h, prev_v]（SerialSession 的 SerialProtocol 处理器
-    // 填），实时显示只取 cur 两轴。谁用谁解析——放在消费方（本 Device），不外摊给会话 / 结果类。
-    void onDataReceived(const QByteArray &raw) override
+    // ── RX 语义解析（覆写 Device 私有虚，[worker]，每包必经——独立于任务存活）──────
+    // 会话协议只上抛**完整已校验帧**的串联（信封归协议，语义归设备；原 Pelco-D 高级解析住
+    // SerialProtocol::feed，随此裁决迁入）：按 FrameSize 步长切帧折进 angle_ 滑窗，本批出现过
+    // 经纬度应答才有产出——产出即滑窗快照 [cur_h, cur_v, prev_h, prev_v]（SerialResult 按此
+    // 布局判到位），顺手刷状态栏实时角度（AppStatusBar setter 是 signal，跨线程安全）；
+    // 纯未知帧型的批返空，不进流水线。
+    QByteArray parseData(const QByteArray &frames) override
     {
-        if (raw.size() < static_cast<qsizetype>(2 * sizeof(double)))
-            return;
-        const auto *p = reinterpret_cast<const double *>(raw.constData());
-        statusBar_.setGMBReceiveStatus({p[0], p[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
+        bool got = false;
+        for (qsizetype i = 0; i + SerialProtocol::FrameSize <= frames.size(); i += SerialProtocol::FrameSize)
+            got |= fold(frames.constData() + i);
+        if (!got)
+            return {};
+        statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
+        return {reinterpret_cast<const char *>(angle_), sizeof angle_};
     }
+
+    // 应答帧型词汇（帧内第 3 字节；与 TX 词汇隔典对望——那边"说"（Longitude2Code），这边"听"）。
+    enum class RxFrame : quint8
+    {
+        Longitude = 0x59,
+        Latitude = 0x5b,
+    };
+
+    // 单帧折入滑窗：经度 / 纬度各维护 cur/prev；返回是否为经纬度应答帧（未知帧型不折）。
+    bool fold(const char *frame)
+    {
+        const auto *p = reinterpret_cast<const unsigned char *>(frame);
+        const quint16 code = qFromBigEndian<quint16>(p + 4);
+        switch (static_cast<RxFrame>(p[3]))
+        {
+        case RxFrame::Longitude:
+            angle_[2] = angle_[0];
+            angle_[0] = Code2Longitude(code);
+            return true;
+        case RxFrame::Latitude:
+            angle_[3] = angle_[1];
+            angle_[1] = Code2Latitude(code);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // 设备码 → 角度（收帧起表用；TX 的角→码在 SerialProtocol 词典）
+    [[nodiscard]] static double Code2Longitude(const quint16 code) { return code % 36000 / 100.0; }
+    [[nodiscard]] static double Code2Latitude(const quint16 code)
+    {
+        int latitude = 36000 - static_cast<int>(code);
+        if (latitude < -18000)
+            latitude += 36000;
+        else if (latitude >= 18000)
+            latitude -= 36000;
+        return latitude / 100.0;
+    }
+
+    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（parseData 折入）
 };

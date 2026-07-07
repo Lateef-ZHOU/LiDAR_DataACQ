@@ -90,7 +90,7 @@ public:
 private:
     // 收集器工厂（Device<H,T> 私有虚的国实实现，[worker] 调）：判齐是逻辑不是参数——
     // 问设备不问任务（任务已是族级具体类，零型号知识），每次看门狗重发出一个新鲜容器。
-    [[nodiscard]] std::unique_ptr<ResultBase> makeResult(const PcapTask &) const override
+    [[nodiscard]] std::unique_ptr<ResultBase> makeResult(const std::shared_ptr<const PcapTask> &) const override
     {
         return std::make_unique<HfnlResult>();
     }

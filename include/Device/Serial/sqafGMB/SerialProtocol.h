@@ -5,7 +5,6 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QIODevice>
-#include <QtEndian>
 #include <QtGlobal>
 #include "Device/ProtocolBase.h"
 
@@ -18,9 +17,10 @@
 //     {cmd1,cmd2,d1,d2}——**词不是帧**。意图方（SerialTask / SerialDevice / GMBDock）取词后经
 //     Session::pacSend 送回本类 wrap 上信封，全程单向下行，无"借底层封好再发回"的回流。
 //   · TX 信封（wrap）：4B payload → 7B 完整帧（FF + 地址 + 校验和），pacSend 内落 doSend 上线。
-//   · RX（实例，常态化）：作为 ProtocolBase，持累积缓冲 + angle_ 滑窗。SerialSession 把串口
-//     字节**原样** feed 进来 → 成帧 → 折进滑窗 → 返回裁决。设备说什么是数据流固有语法（0x59/0x5b
-//     应答帧 + 码→角），不由 Task 决定——实时角度显示因此与任务存活无关。
+//   · RX（实例，**只管信封**）：作为 ProtocolBase，持累积缓冲。SerialSession 把串口字节
+//     **原样** feed 进来 → 成帧 + 校验 → 本批完整帧串联上抛。应答**语义**（0x59/0x5b 帧型 +
+//     码→角 + cur/prev 滑窗）已随"传输协议只管信封"裁决迁设备层（SerialDevice::parseData，
+//     对齐 TX 侧 DAQ 0xAA 归设备层）——设备说什么是数据流固有语法，但"听懂它"是设备族的事。
 //     Pelco-D 纯上报，只产生 accept / drop，无 reject。
 //
 // 协议最核心：**帧头 FF + 帧尾校验和**（见 private makeFrame / tryExtractFrame）。7 字节成帧 / 校验 /
@@ -29,23 +29,25 @@
 class SerialProtocol : public ProtocolBase
 {
 public:
-    // ── RX：作为协议处理器（有状态）───────────────────────
+    // ── RX：成帧处理器（只管信封，与 TX 的 wrap 对称）───────
     // 串口字节原样喂入：QBuffer 把成员累积缓冲伪装成 QIODevice，复用 tryExtractFrame 的 cursor 逻辑攒帧
-    //（半帧尾巴留到下次 readyRead），每完整帧折进 angle_ 滑窗；本批出现过经纬度帧 → accept(快照上抛)，
-    // 否则 drop。一次 feed 含多帧（低波特率罕见）折成一个净裁决（最新快照）——下游只关心当前姿态。
+    //（半帧尾巴留到下次 readyRead）。上抛契约：Accept 数据 = 本批**完整已校验帧**的串联（每帧
+    // FrameSize 字节，消费者 SerialDevice::parseData 按此步长切帧解语义）；一帧没凑出 → drop。
     [[nodiscard]] Processed feed(const QByteArray &raw) override
     {
         buffer_.append(raw);
-        bool got = false;
+        QByteArray frames;
         QBuffer cur(&buffer_);
         cur.open(QIODevice::ReadOnly);
         while (auto frame = tryExtractFrame(&cur))
-            got |= fold(parseFields(*frame));
+            frames += *frame;
         buffer_.remove(0, cur.pos()); // 丢弃已消费前缀，半帧留到下次
-        if (!got)
-            return drop();
-        return accept(QByteArray(reinterpret_cast<const char *>(angle_), sizeof(angle_)));
+        return frames.isEmpty() ? drop() : accept(std::move(frames));
     }
+
+    // RX 上抛契约的步长（帧定长）：公开给语义消费者（SerialDevice）切帧用——信封细节
+    //（FF/地址/校验和的成帧与校验）仍私有。
+    static constexpr int FrameSize = 7;
 
     // ── TX 信封：4B 词汇 payload {cmd1, cmd2, d1, d2} → 7B 完整帧（FF + 地址 + 校验和）──
     // payload 由下面的词汇表 build* 产出，经 Session::pacSend 送到这里装帧。长度不对即
@@ -98,18 +100,6 @@ public:
     // （SqafDevice.h，店内注明哪些上限是协议定死的字节事实）——本典只剩词汇 build* 与成帧内核。
 
 private:
-    // ── RX 帧语义（仅 feed 内部用）────────────────────────
-    enum class FrameType : quint8
-    {
-        Longitude = 0x59,
-        Latitude = 0x5b,
-    };
-    struct ExtractedFrame
-    {
-        FrameType type;
-        quint16 code; // big-endian payload，由 type 决定语义
-    };
-
     // 成帧 + 完整性校验（消耗字节流）：从 QIODevice 找 sync → peek 余下 6B → 校验和。
     //   成功：消费 7B 返回合法原始帧；坏 sync：消费跳过续扫；数据不足：留字节返 nullopt 等下次 feed。
     //   read(1) 扫 sync 比 peek(7)+skip 省 6 倍拷贝；成帧后 peek(6)+skip(6) 避免吃了又退。
@@ -136,48 +126,7 @@ private:
         return std::nullopt;
     }
 
-    // 字段语义提取（纯函数，假定输入已过 framing 校验）。
-    [[nodiscard]] static ExtractedFrame parseFields(const QByteArray &frame)
-    {
-        const auto *p = reinterpret_cast<const unsigned char *>(frame.constData());
-        return {static_cast<FrameType>(p[3]), qFromBigEndian<quint16>(p + 4)};
-    }
-
-    // 设备码 → 角度（收帧起表用）
-    [[nodiscard]] static double Code2Longitude(const quint16 code)
-    {
-        return code % 36000 / 100.0;
-    }
-    [[nodiscard]] static double Code2Latitude(const quint16 code)
-    {
-        int latitude = 36000 - static_cast<int>(code);
-        if (latitude < -18000)
-            latitude += 36000;
-        else if (latitude >= 18000)
-            latitude -= 36000;
-        return latitude / 100.0;
-    }
-
-    // 单帧折入 angle_ 滑窗：经度 / 纬度各维护 cur/prev；返回是否为可上抛的经纬度帧（未知 type 不折）。
-    bool fold(const ExtractedFrame &f)
-    {
-        switch (f.type)
-        {
-        case FrameType::Longitude:
-            angle_[2] = angle_[0];
-            angle_[0] = Code2Longitude(f.code);
-            return true;
-        case FrameType::Latitude:
-            angle_[3] = angle_[1];
-            angle_[1] = Code2Latitude(f.code);
-            return true;
-        default:
-            return false;
-        }
-    }
-
     // ── framing 内核（帧头 FF + 校验和）+ 方向码 + 角→设备码：外部不碰 ──
-    static constexpr int FrameSize = 7;
     static constexpr int CommandSize = 4; // 词汇 payload 定长：{cmd1, cmd2, d1, d2}
     static constexpr quint8 SyncByte = 0xff;
 
@@ -212,7 +161,8 @@ private:
         return {reinterpret_cast<const char *>(b), FrameSize};
     }
 
-    // 角度 → 设备码（发命令用；与 RX 的 Code2* 在同一本典里对望）
+    // 角度 → 设备码（发命令用；RX 的逆函数 Code2* 已随语义解析迁 SerialDevice——隔典对望：
+    // 这边是"说"，那边是"听"）
     [[nodiscard]] static quint16 Longitude2Code(const double longitude)
     {
         return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;
@@ -223,6 +173,5 @@ private:
     }
 
     // ── RX 状态 ──────────────────────────────────────────
-    QByteArray buffer_;    // 跨 readyRead 的帧重组缓冲（只留半帧尾巴）
-    double angle_[4] = {}; // [cur_h, cur_v, prev_h, prev_v]
+    QByteArray buffer_; // 跨 readyRead 的帧重组缓冲（只留半帧尾巴；随会话生灭——重连即清零）
 };
