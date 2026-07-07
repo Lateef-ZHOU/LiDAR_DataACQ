@@ -29,19 +29,14 @@ private:
     }
 };
 
-class SleepTask : public TaskBase<SleepResult>
+class SleepTask final : public TaskBase<SleepResult>
 {
 public:
     using ResultType = SleepResult;
 
-    // 命令（编码等待毫秒的一帧）与看门狗时长由官邸工厂填发——本类只剩「收帧即完成」的
-    // 结果工厂（原 Config{resendMarginMs} / durationMs_ 随命令退化消亡，余量语义在官邸）。
+    // 命令（编码等待毫秒的一帧）与看门狗时长由官邸工厂填发——纯命令载体（结果容器由族根
+    // SleepDevice::makeResult 出；原 Config{resendMarginMs} / durationMs_ 随命令退化消亡）。
     SleepTask(QList<QByteArray> commands, const int expectedDurationMs)
         : TaskBase(std::move(commands), expectedDurationMs) {}
-
-    [[nodiscard]] std::unique_ptr<SleepResult> makeResult() const
-    {
-        return std::make_unique<SleepResult>();
-    }
     // 中止命令（撤表）已上移到设备层 SleepDevice::buildStopCommand——Task 只携带运行命令（数据）。
 };

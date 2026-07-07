@@ -5,40 +5,37 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
-#include <QVector>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
-#include "Algorithm/SO3.h" // Actuation（本帧世界朝向作动量，方向无坐标系含义由本层赋义）
-#include "Device/Pcap/PcapTask.h" // ProfilePhase（采集出处词汇已下沉数采族根——设备族运载、本处理层消费）
+#include "Algorithm/SO3.h" // Actuation（本帧世界朝向作动量，方向无坐标系含义由消费层赋义）
+#include "Device/Pcap/PcapTask.h" // ProfilePhase（采集出处词汇——官邸从 PcapAcqMeta 摘录拼进本载体）
 
 // ============================================================
-// HfnlProcessTask — 一帧采集的处理任务（纯数据载体，不含处理产物）
+// HfnlProcessTask — 一帧采集的处理任务（国实卡**官邸↔管线**的纯数据载体，不含处理产物）
 //
-// 独立成一文件，打破原先 HfnlSaver.h ⇄ 处理器头（现 HfnlProcessor.h）的循环。
+// 归属裁定（2026-07-07，"归族"一日即再纠）：本载体由官邸 HfnlDevice::consumeFrame 拼装、
+// 交自家 HfnlProcessor 消费——是官邸与自家管线之间的词汇，别的卡的管线想要什么形状是
+// 它们自己的事。族基 submitFrame 皮只做真正族不变的一步（takeFrame 杀鸡取卵），把食材
+//（帧 + PcapAcqMeta）经私有虚 consumeFrame 交官邸。命名沿革：ProcessTask（住
+// FrameProcessor/）→ HfnlProcessTask → PcapProcessTask（误判"全族同形"，一日即纠）→ 现名。
 //
-// 字段分两段：
-//   · const 输入段：rawFrame / save / sessionTime / frameTime /
-//     submitterTag / profilePhase —— 构造时锁定，整个生命周期不可重新指向 / 不可改值。
-//   · mutable 输入段：azimuth / elevation —— Processor 或上层填入。
-//
-// 处理产物（3D 谱 / 2D 风速 / CNR）不再寄存于 HfnlProcessTask，而是由
-// HfnlWorker::process() 内局部变量持有，按需推入风廓线累积器或传给
-// HfnlSaver——各数据的寿命由 shared_ptr 独立管理。
+// 字段全 const：构造时锁定，整个生命周期不可重新指向 / 不可改值。
+// 处理产物（3D 谱 / 2D 风速 / CNR）不寄存于此，由 HfnlWorker::process() 内局部变量持有，
+// 按需推入风廓线累积器或传给 HfnlSaver——各数据的寿命由 shared_ptr 独立管理
+//（谱/风速列的指针词汇 SpecPtr / WindVecPtr 是 HOM/CDL 管线自己的，随 HfnlSaver 走）。
 // ============================================================
 class HfnlProcessTask
 {
 public:
     using RawFramePtr = std::shared_ptr<const QByteArray>;
-    using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
-    using WindVecPtr = std::shared_ptr<const QVector<double>>;
 
+    // 唯一构造点是官邸 consumeFrame（从食材 frame + meta 摘录）；frameTime 缺省即"拼装
+    // 此刻"——帧完成与拼装同栈同刻，缺省值即语义。
     HfnlProcessTask(RawFramePtr rawFrame,
-                bool save,
-                QDateTime sessionTime,
-                QString submitterTag,
-                QDateTime frameTime = QDateTime::currentDateTime(),
-                std::optional<Actuation> dir = {},
-                ProfilePhase profilePhase = ProfilePhase::None)
+                    bool save,
+                    QDateTime sessionTime,
+                    QString submitterTag,
+                    std::optional<Actuation> dir = {},
+                    ProfilePhase profilePhase = ProfilePhase::None,
+                    QDateTime frameTime = QDateTime::currentDateTime())
         : rawFrame(std::move(rawFrame)),
           save(save),
           sessionTime(std::move(sessionTime)),

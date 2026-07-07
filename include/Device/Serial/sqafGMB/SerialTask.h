@@ -3,7 +3,6 @@
 #include <memory>
 #include <QByteArray>
 #include <QList>
-#include <QMetaType>
 #include <QtGlobal>
 #include "Device/TaskBase.h"
 #include "Algorithm/SO3.h" // Actuation（角度目标——判到位的语义参数，按轴对位的作动量）
@@ -81,15 +80,15 @@ private:
     const double angleTol_; // 到位判差阈值（°；"待调"挂账见常量店注释）
 };
 
-Q_DECLARE_METATYPE(SerialResult *)
+// （原 Q_DECLARE_METATYPE(SerialResult*) 系化石已删：结果全程 unique_ptr 经 deliver 直调交付，从不排队 marshal。）
 
 // ============================================================
 // SerialTask — 云台任务族基类（抽象）
 //
-// 与 HfnlTask 不同，GMB 任务天然有两种互不相交形态（按角度定位 /
+// 与 Pcap/Sleep 的族级具体任务不同，GMB 任务天然有两种互不相交形态（按角度定位 /
 // 按方向连续运动），各自的完成判据不重叠。继续做成 tagged union 就是
 // if-switch 的反复重写；拆成派生类后 DeviceBase 仍按 SerialTask 这一层
-// 模板化，运行时虚分派只在 GMB 家族内部使用。
+// 模板化，运行时虚分派只在 GMB 家族内部使用（设备虚工厂经族根转询到此）。
 //
 // 命令词典（词汇 build* + 信封 wrap + RX 解析）整本在 SerialProtocol，词的**消费者是官邸**
 // SqafDevice：命令在工厂期（makeAngleTask / makeDirecTask）就地造好、作为 TaskBase 构造期
@@ -104,9 +103,9 @@ public:
 
     // 云台装配模型 kModel 已随官邸模式迁 SqafDevice（「用哪个约定」归设备官邸；作动范围取店）。
 
-    // 家族内部多态：派生类返回各自语义下的 SerialResult。
-    // 返回类型固定为 unique_ptr<SerialResult>，可以做成虚函数（不像
-    // TaskBase 的 makeResult 那样因 ResultType 各异而无法虚化）。
+    // 家族内部多态（**族内自留**，设备虚工厂 SerialDevice::makeResult 统一转询到此）：
+    // 派生类返回各自语义下的 SerialResult——本族结果种类随任务种类走（Angle/Direc），
+    // 是任务侧仅存的虚化点；Pcap/Sleep 的任务已零虚函数。
     [[nodiscard]] virtual std::unique_ptr<SerialResult> makeResult() const = 0;
 
     // 中止命令（SerialProtocol::buildStop 让云台真正停转）由设备层 SerialDevice::buildStopCommand 调——

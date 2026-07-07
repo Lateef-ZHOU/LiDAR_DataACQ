@@ -20,7 +20,7 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h"
+#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // 本卡处理载体（官邸 consumeFrame 拼装，本管线只消费）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -259,9 +259,9 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
 // shared_ptr）→ HfnlWorker。量程/算法常量各自直读宪法 HfnlConfig；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从官邸 submitFrame 进来
-//（族基虚汇点的国实实现——采集/测试协程对本类零认知；原 installProcessor 观测口随 HfnlDAQ
-// 模块裁撤而消亡）。本类随卡走，是型号知识，故住 hfnlDAQ/。
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从族基帧汇点 submitFrame
+// 进来（皮交食材 → 官邸 consumeFrame 拼载体转本类——采集/测试协程对本类零认知；原
+// installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡）。本类随卡走，是型号知识，故住 hfnlDAQ/。
 // ============================================================
 class HfnlProcessor : public QThread
 {

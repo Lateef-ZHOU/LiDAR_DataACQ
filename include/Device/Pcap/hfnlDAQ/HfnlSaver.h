@@ -7,7 +7,10 @@
 #include <QFile>
 #include <QString>
 #include <QTextStream>
-#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // HfnlProcessTask 已提到下层，直接 include（不再前向声明）
+#include <QVector>
+#include <vtkSmartPointer.h>
+#include <vtkUnsignedLongLongArray.h>
+#include "Device/Pcap/hfnlDAQ/HfnlProcessTask.h" // 本卡处理载体（本类只消费；SpecPtr/WindVecPtr 词汇归本类）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
@@ -29,22 +32,26 @@
 class HfnlSaver
 {
 public:
+    // 处理产物的指针词汇（原挂载体上；谱/风速列是 HOM/CDL 管线自己的词汇，随本类走）
+    using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
+    using WindVecPtr = std::shared_ptr<const QVector<double>>;
+
     static void saveRawFrame(std::shared_ptr<const HfnlProcessTask> task);
     static void saveSpec(std::shared_ptr<const HfnlProcessTask> task,
-                         HfnlProcessTask::SpecPtr spec, QString tag);
+                         SpecPtr spec, QString tag);
     static void saveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
-                               HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
-                               HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR);
+                               WindVecPtr homWS, WindVecPtr homCNR,
+                               WindVecPtr cdlWS, WindVecPtr cdlCNR);
     static void saveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                 QString sessionDir, QString tag);
 
 private:
     // 各 doSave* 收 task（自算路径）+ 数据智能指针；各自独立线程执行。
     static void doSaveRawFrame(std::shared_ptr<const HfnlProcessTask> task);
-    static void doSaveSpec(std::shared_ptr<const HfnlProcessTask> task, HfnlProcessTask::SpecPtr spec, QString tag);
+    static void doSaveSpec(std::shared_ptr<const HfnlProcessTask> task, SpecPtr spec, QString tag);
     static void doSaveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
-                                 HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
-                                 HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR);
+                                 WindVecPtr homWS, WindVecPtr homCNR,
+                                 WindVecPtr cdlWS, WindVecPtr cdlCNR);
     static void doSaveWindProfile(std::unique_ptr<const WindProfile::Result> result,
                                   QString sessionDir, QString tag);
     static void ensureDir(const QString &path);
@@ -66,7 +73,7 @@ inline void HfnlSaver::saveRawFrame(std::shared_ptr<const HfnlProcessTask> task)
 }
 
 inline void HfnlSaver::saveSpec(std::shared_ptr<const HfnlProcessTask> task,
-                                 HfnlProcessTask::SpecPtr spec, QString tag)
+                                 SpecPtr spec, QString tag)
 {
     if (!task || !task->save)
         return;
@@ -74,8 +81,8 @@ inline void HfnlSaver::saveSpec(std::shared_ptr<const HfnlProcessTask> task,
 }
 
 inline void HfnlSaver::saveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
-                                       HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
-                                       HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR)
+                                       WindVecPtr homWS, WindVecPtr homCNR,
+                                       WindVecPtr cdlWS, WindVecPtr cdlCNR)
 {
     if (!task || !task->save)
         return;
@@ -105,7 +112,7 @@ inline void HfnlSaver::doSaveRawFrame(std::shared_ptr<const HfnlProcessTask> tas
 
 // [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin
 inline void HfnlSaver::doSaveSpec(std::shared_ptr<const HfnlProcessTask> task,
-                                   HfnlProcessTask::SpecPtr spec, QString tag)
+                                   SpecPtr spec, QString tag)
 {
     if (!spec)
         return;
@@ -119,8 +126,8 @@ inline void HfnlSaver::doSaveSpec(std::shared_ptr<const HfnlProcessTask> task,
 
 // [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
 inline void HfnlSaver::doSaveRadialWind(std::shared_ptr<const HfnlProcessTask> task,
-                                         HfnlProcessTask::WindVecPtr homWS, HfnlProcessTask::WindVecPtr homCNR,
-                                         HfnlProcessTask::WindVecPtr cdlWS, HfnlProcessTask::WindVecPtr cdlCNR)
+                                         WindVecPtr homWS, WindVecPtr homCNR,
+                                         WindVecPtr cdlWS, WindVecPtr cdlCNR)
 {
     if (!homWS || !homCNR || !cdlWS || !cdlCNR)
         return;

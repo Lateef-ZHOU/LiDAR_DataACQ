@@ -6,7 +6,7 @@
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
 #include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
-// 对处理器/HfnlProcessTask 也零认知：帧连同出处元数据经族基虚汇点 submitFrame 交回设备，
+// 对处理器与载体拼装也零认知：帧连同出处元数据经族基帧汇点 submitFrame 交回设备，
 // 官邸转自家处理管线——本层不 include HfnlProcessor。
 
 // ============================================================
@@ -137,7 +137,7 @@ private:
     // 不再单开 .cpp。
 
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
-    // （真实世界朝向，喂 HfnlProcessTask）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
+    // （真实世界朝向，随 PcapAcqMeta 交设备）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
     // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
@@ -191,8 +191,8 @@ private:
                     co_return false;
                 }
 
-                // ④ 投帧（同 sessionTime 分组）——帧 + 出处元数据经族基虚汇点交回设备，官邸转
-                //    自家处理管线（本层不认识 processor / HfnlProcessTask；多卡时驱动哪台就投哪台）。
+                // ④ 投帧（同 sessionTime 分组）——帧 + 出处元数据经族基帧汇点交回设备，官邸拼
+                //    自家载体转自家处理管线（本层不认识 processor 也不认识载体；多卡时驱动哪台就投哪台）。
                 //    beam.world 即真实世界朝向（plan 预算好），beam.phase 定好风廓线相位。
                 daq_.submitFrame(std::move(daqResult),
                                  {.save = save, .sessionTime = sessionTime, .tag = tag,

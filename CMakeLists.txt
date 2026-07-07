@@ -106,16 +106,16 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 虚工厂实现）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h       # 族基 PcapTask/PcapResult（一台 Device 一种 Task 的收口点）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h       # 族级具体任务 + meta 词汇（族夹只出现 Task——Result 收集器随卡走，族级 PcapResult 已消亡）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice（族根抽象 + 虚工厂）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice（族根抽象 + 虚工厂 + 帧汇点 NVI 皮）
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlTask.h       # 国实卡任务（判齐规范；命令/0xAA 词汇已收口官邸）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（虚工厂/帧汇点 + sendParams + 值持有处理器）
+        # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessTask.h # 本卡处理载体（官邸 consumeFrame 拼装、自家管线消费——官邸↔管线的词汇，随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlResult 收集器 + 任务/收集器双工厂 + consumeFrame 拼载体 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessTask.h # 一帧采集的处理任务（纯数据载体；原 ProcessTask，随夹解散迁入）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
         # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备

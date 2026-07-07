@@ -167,6 +167,12 @@ public:
     ~SleepDevice() override { handle().disconnectFromDevice(); }
 
 private:
+    // 结果容器工厂（Device<H,T> 私有虚，[worker] 调）：睡眠只有一种结果——收到点帧即完成。
+    [[nodiscard]] std::unique_ptr<SleepResult> makeResult(const SleepTask &) const override
+    {
+        return std::make_unique<SleepResult>();
+    }
+
     // 设备级中止命令：撤表（finishRun(nullptr) 发它把会话的截止表撤掉）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {

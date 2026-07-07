@@ -11,15 +11,16 @@
 // 实际语义是"给单台设备的一次 I/O 任务"，不是多步运行计划，
 // 故改名 Task。多步编排在 RUNManager。
 //
-// 每个具体 Task（GMB / DAQ / Sleep）连同它的 Result 各自一文件，随设备族收子夹：
-//   Device/Serial/sqafGMB/SerialTask.h · Device/Pcap/hfnlDAQ/HfnlTask.h · Device/Sleep/stdSleep/SleepTask.h
+// 具体 Task 随设备族走：Device/Serial/sqafGMB/SerialTask.h（族内 Angle/Direc 种类多态）·
+//   Device/Pcap/PcapTask.h（族级具体，型号任务子类已消亡）· Device/Sleep/stdSleep/SleepTask.h（族级具体）。
 // 本文件只放两条已对齐的基类契约：ResultBase + TaskBase<ResultT>。
 //
 // XxxTask: 命令载体（值类型，主线程持有 / 移交 Device 后即可丢）
 //   · commands()            设备应发送的字节序列——**构造期数据**，官邸工厂填发（非虚）
 //   · expectedDurationMs()  resend 超时——同上，构造期数据
-//   · makeResult()          工厂：把"如何判完成"的 criteria 烤入 Result——唯一存活的虚化点
-//                           （族基声明；判完成的**逻辑**随型号/种类变，数据表达不了）
+//   判完成容器不再由任务出：Device<H,T> 私有虚 makeResult(plan)（问设备不问任务——Pcap 按卡、
+//   Sleep 族根直出、Serial 族根转询任务种类）。任务 = 纯命令载体 + operation-state，
+//   零虚函数（除 dtor）；型号任务子类随之消亡（原 HfnlTask）。
 //
 // XxxResult: 数据回传容器
 //   · 由 Device 在 worker 线程通过 Task::makeResult() 创建
@@ -129,8 +130,9 @@ class Device;
 //
 //   ① 命令载体：commands / expectedDurationMs 是**构造期只读数据**，官邸工厂从词典/常量店
 //      填发（原先的两个纯虚已退化：运行期的消费只有「启动发送 + 看门狗超时原样重发」，
-//      不存在需要现场重算的场景——数据比虚函数诚实）。makeResult 因 ResultType 各异
-//      无法在本层虚化，由 PlanT 家族基类（SerialTask / PcapTask）声明。
+//      不存在需要现场重算的场景——数据比虚函数诚实）。判完成容器由设备虚工厂出
+//      （Device<H,T>::makeResult(plan)），任务不再声明结果工厂——Serial 族的种类多态
+//      （SerialTask::makeResult）是族内自留，由其族根转询。
 //
 //   ② operation-state：自持本次 co_await 的交付载荷 result_ + 续体 h_。
 //      （原先这对住在独立的 DeliverySlot 里、Awaiter shared 拥有 / Task weak 观测；
@@ -146,8 +148,8 @@ class Device;
 //     finishRun 能恢复。Awaiter resume-incapable 靠访问控制兜底，不靠纪律。
 //
 // ── 线程纪律 ──：result_ / h_ 仅主线程读写（Awaiter install/take、finishRun
-//   deliver 都在主线程）。worker 只经 makeResult() 读 Task 描述字段（commands /
-//   expectedDurationMs 由主线程 onResendTimeout 消费），不触 result_ / h_。
+//   deliver 都在主线程）。worker 只把 plan 作只读实参递给设备虚工厂 makeResult
+//   （commands / expectedDurationMs 由主线程 onResendTimeout 消费），不触 result_ / h_。
 //   Task 寿命由设备 weak 观测，worker 用前先 lock() promote。
 // ============================================================
 template <typename ResultT>

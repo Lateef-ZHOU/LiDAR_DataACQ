@@ -196,7 +196,7 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 // ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
 //   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
 //   worker 拿到包 → 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearTask 亦 store nullptr）：
-//     initFn      : cachedTask_ promote 看 plan → makeResult() 烤入 criteria → 切 accumulate → 处理本包
+//     initFn      : cachedTask_ promote 看 plan → 设备虚工厂 makeResult(plan) 烤入 criteria → 切 accumulate → 处理本包
 //     accumulateFn: result_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
 //   finishRun (主) → 停 timer + 清 cachedTask_ + plan->deliver(result)
 //
@@ -379,9 +379,9 @@ private:
     // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
     //          load().lock() promote 一次到栈上局部，使用期内 plan 不被主线程析构
     //          （promote 失败=Awaiter 已亡，回 idle 丢包）。**promote 落到 const 视图**——
-    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（makeResult const；
-    //          commands/expectedDurationMs 是构造期只读数据，且由主线程消费），"跨线程读 plan
-    //          实际安全"从纪律兜底升级为编译期强制；deliver（真突变）是主线程的权力，
+    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（只作只读实参递给
+    //          设备虚工厂 makeResult；Serial 族在工厂内转询任务的 const makeResult），"跨线程
+    //          读 plan 实际安全"从纪律兜底升级为编译期强制；deliver（真突变）是主线程的权力，
     //          走主线程 clearTask 的非 const promote。
     static void initFn(Device *self, const QByteArray &raw)
     {
@@ -391,7 +391,7 @@ private:
             self->feed_.store(nullptr, std::memory_order_release);
             return;
         }
-        self->result_ = plan->makeResult(); // 把 criteria 烤进 Result
+        self->result_ = self->makeResult(*plan); // 烤入 criteria——问设备不问任务（结果类型随型号走）
         self->feed_.store(&accumulateFn, std::memory_order_release);
         accumulateFn(self, raw);
     }
@@ -425,6 +425,13 @@ private:
 
     // [worker] 子类可重写——NVI 模式，私有虚函数允许 override
     virtual void onDataReceived(const QByteArray &) {}
+
+    // [worker] 型号虚工厂——结果容器（判齐/判到位的**逻辑**载体，数据表达不了）随设备走：
+    //   Pcap 按卡（HfnlDevice 出 HfnlResult / 国耀出重组容器）、Sleep 族根直出、Serial 族根
+    //   转询任务（本族结果种类随任务种类走，见 SerialDevice::makeResult）。任务因此退化成
+    //   纯命令载体（型号任务子类消亡）。每次看门狗重发都要**新鲜**容器，故是工厂非预建。
+    //   worker 线程调用安全：const + 只读宪法/任务描述，设备寿命盖过 worker（析构先 join）。
+    [[nodiscard]] virtual std::unique_ptr<ResultT> makeResult(const PlanT &plan) const = 0;
 
     // [主] 子类可重写——设备级中止命令（任务取消时 finishRun 发的硬件停机帧）。默认无（DAQ 无 abort 协议）。
     //   从 Task 上移到设备层：Task 只携带运行命令（commands，官邸工厂填发的构造期数据），

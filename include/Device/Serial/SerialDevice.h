@@ -170,6 +170,14 @@ public:
     [[nodiscard]] virtual std::shared_ptr<SerialTask> makeDirecTask(Actuation velocity) const = 0;
 
 private:
+    // 结果容器工厂（Device<H,T> 私有虚的 Serial 策略，[worker] 调）：本族结果种类随**任务
+    // 种类**走（Angle 判到位 / Direc 判速度归零），族根统一转询任务的 const makeResult——
+    // 虚派发点在设备、种类多态留任务，两级各管各的变化轴；型号官邸（SqafDevice）无需过问。
+    [[nodiscard]] std::unique_ptr<SerialResult> makeResult(const SerialTask &plan) const override
+    {
+        return plan.makeResult();
+    }
+
     // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转。
     //   词（4B payload）取自 SerialProtocol 词典，信封由会话的 SerialProtocol::wrap 在 pacSend 时上；
     //   非 Plan 命令（预置位 / 查询）同理，UI 直接调 SerialProtocol::buildPresetting / buildQuery*。

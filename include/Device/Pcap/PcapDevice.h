@@ -10,7 +10,7 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
 #include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
-#include "Device/Pcap/PcapTask.h" // 族基 PcapTask / PcapResult（机制层只认族基——具体卡的任务经虚工厂来）
+#include "Device/Pcap/PcapTask.h" // 族级具体任务 PcapTask + 出处词汇（ProfilePhase/PcapAcqMeta）
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
@@ -213,12 +213,16 @@ private:
 //
 //   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice ← HfnlDevice / LidarQDevice…
 //
-// B 方案（继承延伸）的设备侧：`Device<PcapHandle, PcapTask 族基>` 只实例化一次，全部卡共用
-// 状态机与提交口；**一台 Device 一种 Task**——每张卡一个 final 子类，只添三样：虚工厂
-// makeAcqTask（族基 durationSec → 本卡任务）+ 帧汇点 submitFrame（成果 → 本卡处理管线）
-// +（将来）停机命令。上层（RUNManager / 模块协程）持族基引用驱动，型号耦合止于工厂与
-// 汇点内部。两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）。
-// 停机命令待硬件支持后在具体子类 override buildStopCommand（见 HfnlTask 尾注 TODO）。
+// B 方案（继承延伸）的设备侧：`Device<PcapHandle, PcapTask>` 只实例化一次，全部卡共用
+// 状态机与提交口；任务已收敛为族级具体类——每张卡一个 final 设备子类，只添四样：虚工厂
+// makeAcqTask（命令随卡造好 → 族级任务）+ 收集器工厂 makeResult（Device<H,T> 私有虚的
+// 本卡实现，数据怎么收集是各卡自己的事，基类直上 ResultBase——族级 Result 不设）+ 管线
+// 入口 consumeFrame（帧汇点 submitFrame 皮下的私有虚——皮交食材，官邸拼自家载体接管线）
+// +（将来）停机命令。上层持族基引用驱动，型号耦合止于工厂与管线入口内部。
+// 分层章程（2026-07-07）：本夹只出现 Task（全部卡共有的运行参数）与 meta 词汇——不出现
+// Result（收集器随卡走，住各型号夹），也不出现处理载体（官邸↔自家管线的词汇）。
+// 两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）。
+// 停机命令待硬件支持后在具体子类 override buildStopCommand（见 HfnlDevice 内 TODO）。
 // ============================================================
 class PcapDevice : public Device<PcapHandle, PcapTask>
 {
@@ -232,9 +236,20 @@ public:
     // 只说"采多久"，不知道也不需要知道对面是哪张卡。
     [[nodiscard]] virtual std::shared_ptr<PcapTask> makeAcqTask(int durationSec) const = 0;
 
-    // 型号虚汇点（与虚工厂对偶：工厂"造任务"、汇点"收成果"）：完成的采集结果连同出处元
-    // 数据交回设备，具体卡的子类转给**自家**处理管线——调用方对处理器 / HfnlProcessTask 零认知，
-    // 驱动哪台就投哪台（多卡天然成立，"一份上交（deliver 给协程）、一份虚派发（本口）"）。
-    // 杀鸡取卵（takeFrame）在官邸完成：result 按值交回，调用方手里无残留。[主] 协程恢复处调用。
-    virtual void submitFrame(std::unique_ptr<const PcapResult> result, PcapAcqMeta meta) = 0;
+    // 帧汇点（与虚工厂对偶：工厂"造任务"、汇点"收成果"；**公开非虚，皮下有肉——NVI**）：
+    // 完成的采集结果连同出处元数据交回设备。皮只做真正族不变的一步——杀鸡取卵
+    //（takeFrame，result 按值交回、调用方手里无残留，受控出口只有 ResultBase 自己开得了），
+    // 然后把食材（帧 + meta）原样交私有虚 consumeFrame：拼什么载体、交哪条管线是各卡
+    // 自己的事（HfnlDevice → HfnlProcessTask → processor_；别的卡的管线要什么形状随它）。
+    // 调用方（采集/测试协程）持族基引用，驱动哪台就投哪台（多卡天然成立，
+    // "一份上交（deliver 给协程）、一份虚派发（本口）"）。[主] 协程恢复处调用。
+    void submitFrame(std::unique_ptr<const ResultBase> result, PcapAcqMeta meta)
+    {
+        consumeFrame(ResultBase::takeFrame(std::move(result)), std::move(meta));
+    }
+
+private:
+    // 私有虚可变点：本卡的处理管线入口——收食材、拼自家载体、交自家管线（子类不参与
+    // 皮里的所有权收口，但载体是它与自家管线的词汇，拼装归它）。
+    virtual void consumeFrame(std::shared_ptr<const QByteArray> frame, PcapAcqMeta meta) = 0;
 };
