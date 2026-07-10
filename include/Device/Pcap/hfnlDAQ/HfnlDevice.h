@@ -45,9 +45,10 @@ private:
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
 //      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
-//   ④ 投帧口 submitFrame（**具体方法非虚**——协程自持采集参数 PcapAcqMeta，恢复后随帧
-//      交到这）：takeFrame 杀鸡取卵、盖帧时刻，帧 + 参数直投自家 processor_（管线词汇即
-//      (FramePtr, PcapAcqMeta) 二元组）；投帧方（采集/测试协程）对处理器零认知。
+//   ④ 数据链路钩子 consumeData（Device<H,C,M> 私有虚的国实覆写——机制层 finishRun 摘出
+//      meta 后自动派发，协程零投帧动作）：frameOf 取共寿帧视图、盖帧时刻，帧 + 参数直投
+//      自家 processor_（管线词汇即 (FramePtr, PcapAcqMeta) 二元组）；采集/测试协程对
+//      处理器与投帧一并零认知。
 // （原"参数分发官邸"职责已随宪法独立而消亡：夹内居民直读 HfnlConfig.h，本类不再摆渡参数。）
 // 加国耀 = 平行新增 LidarQDevice + 它自己的店与处理器（常发流无命令 + 帧重组判齐），
 // 两实例可同连（BPF 过滤器护栏要求端口/设备 IP 至少一处不同）。
@@ -65,19 +66,9 @@ public:
     {
     }
 
-    // 投帧口（具体方法非虚——"删除 Task"后采集参数由协程自持，随帧交到这）：杀鸡取卵
-    // （takeFrame，collector 按值交回、调用方手里无残留）、盖帧时刻（此刻=帧完成时刻，
-    // 落盘文件名用），帧 + 参数直投自家处理器——管线词汇即 (FramePtr, PcapAcqMeta) 二元组。
-    // [主] 协程恢复处调用（RUNManager 用具体成员 daq_、DAQDock 经 hfnl()）。
-    void submitFrame(std::unique_ptr<const PcapCollector> collector, PcapAcqMeta meta)
-    {
-        meta.frameTime = QDateTime::currentDateTime();
-        processor_.submit(CollectorBase::takeFrame(std::move(collector)), std::move(meta));
-    }
-
     // 帧处理器出借（挂载口）：处理器是型号类型，族基 PcapDevice& 给不了——AppWindow 经
-    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧走上方 submitFrame，
-    // 不经此口。
+    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧走下方 consumeData
+    // （机制层自动派发），不经此口。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + handle().send
@@ -104,6 +95,21 @@ private:
     [[nodiscard]] std::unique_ptr<PcapCollector> makeCollector(const PcapAcqMeta &) const override
     {
         return std::make_unique<HfnlCollector>();
+    }
+
+    // 数据链路钩子（Device<H,C,M> 私有虚的国实覆写，[主] finishRun 自动派发——meta 摘出后
+    // 的第二春；协程 resume 之后才到这，重活趁协程挂起期做）：本官邸即最终解引用者，判空
+    // 在此（取消路径成果为空 → 无帧可投）；frameOf 取共寿帧视图（与协程共享收集器，谁后
+    // 释放都安全）、值拷 meta 盖帧时刻（此刻=帧完成时刻，落盘文件名用），直投自家处理器
+    // ——管线词汇即 (FramePtr, PcapAcqMeta) 二元组，协程对整条链路零认知。
+    void consumeData(const std::shared_ptr<const PcapCollector> &collector,
+                     const std::shared_ptr<const PcapAcqMeta> &meta) override
+    {
+        if (!collector || !meta)
+            return;
+        PcapAcqMeta stamped = *meta;
+        stamped.frameTime = QDateTime::currentDateTime();
+        processor_.submit(CollectorBase::frameOf(collector), std::move(stamped));
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空）。

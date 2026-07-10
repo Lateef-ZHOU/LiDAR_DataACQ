@@ -30,7 +30,7 @@
 //   · 主线程函数：connectToDevice / disconnectFromDevice / isOpen / send —— 标记 [主]
 //   · worker 线程函数：run() 及其调的 onSessionUp/Down、connectionChanged —— 标记 [worker]
 //   · session_ 是跨线程**数据**（worker 建/毁，主线程要用）：函数指针那套救不了数据寿命，
-//     故照抄 Device 的 cachedRun_ 范式——**唯一强引用在 run() 栈上（worker 即所有者），
+//     故照抄 Device 的 cachedMeta_ 范式——**唯一强引用在 run() 栈上（worker 即所有者），
 //     成员只存 atomic<weak_ptr> 观测口**，主线程 lock() promote 出局部强引用再用：worker
 //     中途 reset 也只是放掉所有权，会话对象活到主线程用完（析构因此可能落在主线程：
 //     sp_close/pcap_close/cv 均无线程亲和，安全）。weak 的关键红利：强引用亡则自动过期，
@@ -186,7 +186,7 @@ private:
     // [主写（仅线程未跑时，isRunning 门卫）/ worker 读] 请求参数：设一次/连接，worker 跑动期间独占读。
     mutable ParamType params_;
     // [worker store / 主 load().lock() promote] 会话观测口：**唯一强引用在 run() 栈上**（worker 即
-    // 所有者），此处只 weak 观测——对仗 Device 的 cachedRun_（Awaiter 持 shared、设备 weak 观测）。
+    // 所有者），此处只 weak 观测——对仗 Device 的 cachedMeta_（Awaiter 持 shared、设备 weak 观测）。
     // 过期=未连（真值结构导出）。atomic 非 lock-free，但只在连/断/发送触碰；worker 不回读此口。
     // **指向 const**：观测口的 const 程度 = 观测者（主线程）的权限——promote 出的 const 视图只够到
     // 会话的 const（=自证并发安全）入口 pacSend/breakLoop，worker 专属的 loop()（非 const）连编译

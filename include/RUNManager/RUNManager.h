@@ -6,8 +6,8 @@
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
 #include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
-// 对处理器零认知：帧连同出处元数据（协程自持）交官邸具体 submitFrame，
-// 官邸转自家处理管线——本层不 include HfnlProcessor。
+// 对处理器与投帧一并零认知：完成时机制层摘出 meta 自动派发数据链路钩子 consumeData，
+// 官邸转自家处理管线——本层不 include HfnlProcessor，协程只判成败。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -15,8 +15,8 @@
 // 持有 ptz_ / daq_ 两台设备（各自是 Device<H,C> 子类——锁骨架在非模板 DeviceBase
 // 里，状态机在 Device<H,C>）。RUNManager 不再继承一个"管两台设备的大管理器"，而是
 // 把锁操作打到具体设备上：ptz_.tryLock / daq_.submitRun / …。
-// 这里只写"协程怎么编排"——拿到的 DAQ 成果连同出处元数据（协程自持）交官邸具体
-// submitFrame，本层对处理器零认知。
+// 这里只写"协程怎么编排"——DAQ 成果的处理/保存由机制层摘 meta 派发官邸 consumeData
+// 自动打通，本层对处理器零认知。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
 // GMB + DAQ + sleep 三台。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
@@ -37,7 +37,7 @@
 // 中断信号路径（两种触发，殊途同归汇到 promise.cancel）：
 //   · 手动 stop  → 本模块 Coro_.cancel()        ┐
 //   · 设备断联   → 设备经 lock_(weak).requestCancel ┘→ promise.cancel → 当前设备.cancel
-//     → finishRun(null) → RunState.deliver 闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//     → finishRun(null) → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
 //   断联连坐：单轴跑一半 GMB 掉线，ptz_ 经本 run 共享锁 requestCancel，唤醒挂在 DAQ
 //   上的等待器，协程退出，~Locker 连 daq_ / sleep_ 一起释放并销毁锁。
 //
@@ -52,7 +52,7 @@ class RUNManager : public QObject
     Q_OBJECT
 public:
     // 帧处理器 / 图表不由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），由型号官邸
-    // （HfnlDevice）值持有、与设备同生——协程投帧走设备根虚 submitFrame，无观测口无判空。
+    // （HfnlDevice）值持有、与设备同生——投帧由机制层 consumeData 自动派发，无观测口无判空。
     explicit RUNManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
@@ -82,9 +82,9 @@ public:
     [[nodiscard]] PcapDevice &daq() { return daq_; }
 
     // ── 具体型号出借口（装配根特权）──────────────────────────
-    // 国实卡官邸：处理器 / 参数词汇 / 投帧口是型号资产，族基 PcapDevice& 给不了——
-    // AppWindow 挂六图（processor() 取 widget）、DAQDock 参数下发（sendParams）与投帧
-    // （submitFrame 具体方法）经此到达。锁/等待/发送与 co_await（meta 拉模式，无造任务点）
+    // 国实卡官邸：处理器 / 参数词汇是型号资产，族基 PcapDevice& 给不了——
+    // AppWindow 挂六图（processor() 取 widget）、DAQDock 参数下发（sendParams）经此到达。
+    // 锁/等待/发送与 co_await（meta 拉模式，投帧由 consumeData 自动派发）
     // 走族基 daq()。加国耀 = 平行加一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
     [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
 
@@ -187,25 +187,23 @@ private:
                     }
                 }
 
-                // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——一份进机制层
-                //    （命令/看门狗/收集器由官邸三虚现场衍生），原件留协程投帧用。
-                //    beam.world 现取 plan 预算的真实世界朝向；接机后可改喂云台实测回传角
-                //    经标定换算——见 SerialCollector::curAngles。
+                // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/看门狗/
+                //    收集器由官邸三虚现场衍生；完成时机制层摘出 meta 自动派发数据链路钩子
+                //    consumeData（官邸盖帧时刻直投自家处理管线），本层对处理器与投帧一并
+                //    零认知，协程只判成败。beam.world 现取 plan 预算的真实世界朝向；接机后
+                //    可改喂云台实测回传角经标定换算——见 SerialCollector::curAngles。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                PcapAcqMeta meta{.durationSec = durationSec, .save = save,
-                                 .sessionTime = sessionTime, .tag = tag,
-                                 .world = beam.world, .phase = beam.phase};
-                auto daqResult = co_await RunAwaiter<PcapDevice>(daq_, locker.lock(), meta);
+                auto daqResult = co_await RunAwaiter<PcapDevice>(
+                    daq_, locker.lock(),
+                    PcapAcqMeta{.durationSec = durationSec, .save = save,
+                                .sessionTime = sessionTime, .tag = tag,
+                                .world = beam.world, .phase = beam.phase});
                 if (!daqResult)
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 采集取消");
                     co_return false;
                 }
-
-                // ④ 投帧——收集器 + meta 原件交官邸具体 submitFrame（官邸盖帧时刻直投自家
-                //    处理管线；本层对处理器零认知，多卡时驱动哪台就投哪台）。
-                daq_.submitFrame(std::move(daqResult), std::move(meta));
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
         }

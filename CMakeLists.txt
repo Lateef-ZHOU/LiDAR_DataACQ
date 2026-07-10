@@ -89,7 +89,7 @@ set(INCLUDE_FILES
 
         # Device 栈：基类四部曲（收集器契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
         ${CMAKE_SOURCE_DIR}/include/Device/ProtocolBase.h # 基类 + 裁决类型 Verdict/Processed + 契约层 Protocol<ParamT>
-        ${CMAKE_SOURCE_DIR}/include/Device/CollectorBase.h     # CollectorBase 收集器契约 + FramePtr（原 TaskBase.h——Task 类已删：meta 拉模式，operation-state 归 RunState（DeviceBase.h））
+        ${CMAKE_SOURCE_DIR}/include/Device/CollectorBase.h     # CollectorBase 收集器契约 + FramePtr（原 TaskBase.h——Task 类已删：meta 拉模式 + one-shot 恢复器，皆在 Device<H,C,M>）
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：契约面向派生方，本件面向调用方）
@@ -114,7 +114,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
         # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (FramePtr, PcapAcqMeta) 二元组）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlCollector 收集器 + 三私有虚(meta 拉模式) + 投帧口 submitFrame + sendParams + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlCollector 收集器 + 四私有虚(meta 拉模式 + consumeData 投帧) + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepSession + SleepHandle + SleepDevice

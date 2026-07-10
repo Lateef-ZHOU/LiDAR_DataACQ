@@ -8,27 +8,24 @@
 // DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器（promise 担纲执行上下文）
 //
 // 定位：设备栈原生 API 是回调形状的（submitRun 收规格+恢复器，完成时 finishRun→
-// RunState.deliver 触发恢复器）——本文件把它翻译成 `co_await RunAwaiter{dev, lock, spec}`
+// 摘出恢复器触发恢复）——本文件把它翻译成 `co_await RunAwaiter{dev, lock, meta}`
 // 一行，是 Device 给**调用方**的官方语法糖，与契约同住 Device/ 根：契约面向派生方
 // （做一台设备），本件面向调用方（驱动一台设备）。对编排零认知——RUNManager 只是第一个
 // 消费者，型号模块（设备自测试协程）等任何上层同样可用。
 //
 // 命名说明：DeviceCoro（原名 RunCoro，2026-07-06 随出栈改名）是"一次驱动设备的协程"的
-// 返回类型（协程句柄 + promise 上下文），与"单台设备一次 I/O 运行"的 RunState
-// 是两层东西，勿混。
+// 返回类型（协程句柄 + promise 上下文），与"单台设备一次 I/O 运行"是两层东西，勿混。
 //
 // 三方分工（关键在于"谁触发 resume 的对象必须活得比 resume 久"）：
-//   · RunAwaiter（co_await 临时量，resume 期间即析构）—— 挂起时把协程给的 meta 与
-//     就地成形的**恢复器 lambda**（捕获等待器与续体：向等待器提交数据、向句柄恢复协程）
-//     装进 RunState、把"当前设备"交给 promise、submitRun；恢复时从自己的交付槽取结果。
-//     以 shared 拥有 RunState = 唯一存活信号。不自我 resume、不管打断。
-//   · RunState（规格 + 恢复器自持；设备 cachedRun_ 仅 weak 观测，Awaiter 持唯一 shared）——
-//     完成时设备 finishRun lock() promote 后调 deliver 触发恢复器（见 DeviceBase.h）。
-//     正常完成的 resume 落在这；恢复期间 RunState 由 finishRun 的 shared 局部撑活。
+//   · RunAwaiter（co_await 临时量，resume 期间即析构）—— 挂起时把协程给的
+//     shared<const MetaT>（唯一事实源，Awaiter 持股=存活信号、设备只 weak 观测）与
+//     就地成形的 **one-shot 恢复器 lambda**（捕获等待器与续体：向等待器提交数据、向句柄
+//     恢复协程，用一次即丢弃续体）交给 submitRun、把"当前设备"交给 promise；恢复时从
+//     自己的交付槽取结果。不自我 resume、不管打断。
 //   · promise（定制句柄，frame 寿命）—— 只持"当前设备 currentDevice_"（不再持锁），
 //     打断时 cancel() → currentDevice_->cancel()（无锁，内部 finishRun）。断联经设备
 //     weak 锁 requestCancel、手动 stop 经 DeviceCoro::cancel，都汇到 promise.cancel()。
-//     打断的 resume 由设备 finishRun → RunState.deliver 完成，promise 是 durable 的，故全程
+//     打断的 resume 由设备 finishRun 摘出恢复器完成，promise 是 durable 的，故全程
 //     无"resume 必须最后一句"踩踏。promise 单向注册进锁（cancel 闭包回指），不持锁引用。
 //
 // DeviceCoro 本身退化为纯协程寿命持有者（eager 启动 + ~DeviceCoro 拆帧 + isReady）。
@@ -56,7 +53,7 @@ public:
         // promise 而亡 → 没有活锁拖着野回调，requestCancel 不会打进已死 promise，无 UAF。
         //
         // promise 不再持锁引用（曾经的 lockW_ 已删）：锁的所有者唯一是 Locker，promise
-        //   只把自己（cancel 闭包）单向注册进锁——和 RunState 经恢复器回指等待器同形。
+        //   只把自己（cancel 闭包）单向注册进锁——和设备经恢复器回指等待器同形。
         //   每挂起重登记天然幂等（同一 promise 的同款闭包），省掉"首挂判断"的状态。
         //   闭包捕获裸 this 而非 weak：寿命论证同旧 who_ ——锁 ⊆ 协程帧（Locker 是帧内
         //   局部），锁活着 promise 必活着。（原 C 风格 s_cancel(void*) 适配层已清理——
@@ -136,17 +133,18 @@ private:
 };
 
 // ============================================================
-// RunAwaiter<DeviceT> — 等待器（meta 进、收集器出；operation-state 在机制层 RunState）
+// RunAwaiter<DeviceT> — 等待器（meta 进、收集器出；"meta+回调再包一层就是变相 Task"——
+// RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + one-shot 恢复器）
 //
-// 以 shared_ptr 拥有 RunState（state_）——设备 cachedRun_ 以 weak 观测，shared 引用计数
-// 就是存活信号：全亡则设备 weak 过期，finishRun promote 失败即不碰已亡协程，无需 disarm。
-// 协程只递**运行参数 meta**（一次运行的唯一事实源）：命令 / 看门狗 / 收集器由设备三私有虚
-// 从 meta 现场衍生（拉模式——不再有官邸工厂的快照打包）。恢复器是 await_suspend 就地成形
-// 的类型擦除 lambda：捕获等待器（this）与续体（h），执行体"向等待器交付槽提交数据、向句柄
-// 恢复协程"——lambda 随 RunState 走，**协程恢复机制不出 DeviceBase.h**（官邸/子类只见
-// meta 纯数据）。捕获 this 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到
-// resume 完成。Awaiter 虽拥有 RunState，恢复入口 deliver 却私有 + 友元 Device，机制上够
-// 不到 resume。不自我 resume、不管打断——打断落在 promise（当前设备 + cancel）。
+// 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 cachedMeta_ 以 weak 观测，
+// shared 引用计数就是存活信号：全亡则设备 weak 过期，promote 失败即不碰已亡协程，无需
+// disarm（协程体可**另持**一份 shared 到投帧处——帧内局部随帧同生死，信号仍忠实）。
+// 命令 / 看门狗 / 收集器由设备三私有虚从 meta 现场衍生（拉模式）。恢复器是 await_suspend
+// 就地成形的 **one-shot** lambda：捕获等待器（this）与续体（h），执行体"向等待器交付槽
+// 提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程特效：幂等是闭包自身
+// 性质，谁重复调都打空）——恢复机制不出机制层（官邸/子类只见 meta 纯数据）。捕获 this
+// 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume 完成。不自我 resume、
+// 不管打断——打断落在 promise（当前设备 + cancel）。
 // ============================================================
 template <typename DeviceT>
 class RunAwaiter
@@ -155,8 +153,13 @@ public:
     using CollectorT = typename DeviceT::CollectorType;
     using MetaT = typename DeviceT::MetaType;
 
-    RunAwaiter(DeviceT &dev, DeviceLockPtr lock, MetaT meta)
+    // 主构造：meta 以 shared<const> 入（协程要留原件到投帧处时用——同一对象零拷贝共享）。
+    RunAwaiter(DeviceT &dev, DeviceLockPtr lock, std::shared_ptr<const MetaT> meta)
         : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta)) {}
+
+    // 便捷构造：值语义 meta 就地上抬（协程不留原件的场合——Serial 指向 / 沉降等待）。
+    RunAwaiter(DeviceT &dev, DeviceLockPtr lock, MetaT meta)
+        : RunAwaiter(dev, std::move(lock), std::make_shared<const MetaT>(std::move(meta))) {}
 
     RunAwaiter(const RunAwaiter &) = delete;
     RunAwaiter &operator=(const RunAwaiter &) = delete;
@@ -166,23 +169,27 @@ public:
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
     {
         h.promise().enterAwait(&dev_, lock_); // promise 记当前设备 + 首挂监听锁
-        state_ = std::make_shared<RunState<CollectorT, MetaT>>(
-            std::move(meta_),
-            [this, h](std::unique_ptr<const CollectorT> collector)
-            {
-                result_ = std::move(collector); // 向等待器提交数据
-                h.resume();                     // 向句柄恢复协程
-            });
         // submit 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（交付槽为空）。
-        return dev_.submitRun(state_, lock_);
+        return dev_.submitRun(
+            meta_, // 拷 shared 给设备 weak 观测（本 Awaiter 仍持股——存活信号）
+            [this, h](std::shared_ptr<const CollectorT> collector) mutable
+            {
+                if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体
+                {
+                    result_ = std::move(collector); // 向等待器提交数据
+                    once.resume();                  // 向句柄恢复协程
+                }
+            },
+            lock_);
     }
 
-    [[nodiscard]] std::unique_ptr<const CollectorT> await_resume() noexcept { return std::move(result_); }
+    // 交付成果 shared<const>：与设备数据链路钩子（consumeData——处理/保存管线）共享收集器，
+    // 协程侧只读消费（判成败 / SerialCollector::curAngles）。
+    [[nodiscard]] std::shared_ptr<const CollectorT> await_resume() noexcept { return std::move(result_); }
 
 private:
     DeviceT &dev_;
     const DeviceLockPtr lock_;
-    MetaT meta_;                                         // 运行参数（挂起时移入 RunState）
-    std::shared_ptr<RunState<CollectorT, MetaT>> state_; // 拥有 RunState = 唯一存活信号；deliver 私有碰不到
-    std::unique_ptr<const CollectorT> result_;           // 交付槽（恢复器写、await_resume 取走）
+    const std::shared_ptr<const MetaT> meta_;  // 持股唯一事实源 = 存活信号（设备只 weak 观测）
+    std::shared_ptr<const CollectorT> result_; // 交付槽（恢复器写、await_resume 取走）
 };
