@@ -1,12 +1,16 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <tuple>
+#include <utility>
+#include <QByteArray>
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
 #include "Device/HandleBase.h"
-#include "Device/TaskBase.h"
+#include "Device/CollectorBase.h" // CollectorBase / FramePtr（收集器契约；RunState 在本文件）
 
 // ============================================================
 // DeviceLock — 模块级排他令牌（纯回调令牌，非 QObject）+ 断联取消汇合点
@@ -22,9 +26,10 @@
 //   · 手动 stop → RUNManager 持 DeviceCoro，直接 DeviceCoro::cancel → promise.cancel，
 //                不经锁（锁已是协程私有，RUNManager 够不到也不需要）。
 //
-// 走单槽 C 回调（fn_ + who_）而非 Qt 信号：跨线程那跳由上游 connectionChanged 的
-// AutoConnection 负责，requestCancel 触发时已在主线程；协程线性，至多一个登记。
-// 仍是 identity 令牌：禁拷贝，object identity 即权限。
+// 走单槽 lambda（类型擦除 std::function，捕获一个 promise 指针走 SBO 零分配——原 C 风格
+// fn_+who_ 双槽已随"C 回调只留给 C API 强制处"清理）而非 Qt 信号：跨线程那跳由上游
+// connectionChanged 的 AutoConnection 负责，requestCancel 触发时已在主线程；协程线性，
+// 至多一个登记。仍是 identity 令牌：禁拷贝，object identity 即权限。
 // ============================================================
 class DeviceLock
 {
@@ -33,30 +38,25 @@ public:
     DeviceLock(const DeviceLock &) = delete;
     DeviceLock &operator=(const DeviceLock &) = delete;
 
-    using CancelFn = void (*)(void *who);
-
-    // [主] 协程 promise 登记取消回调（单槽，每条协程首挂时登记一次，见 DeviceCoro.h）。
-    //   锁是 per-run 的（Locker 现场 new、随协程出口而亡），登记时 who_ 必空——故不再
-    //   需要 unregisterSuspend：没有"复用旧锁、旧登记拖到下一 run"的问题，锁亡即连同
-    //   who_/fn_ 一起消失，requestCancel 不会打进已死 promise。`if(who_) return` 仅作
-    //   防御性兜底（正常路径下 who_ 恒为空）。
-    void registerSuspend(void *who, CancelFn fn) noexcept
+    // [主] 协程 promise 登记取消回调（单槽，每次挂起重登记幂等——同一 promise 的同款闭包，
+    //   见 DeviceCoro.h enterAwait）。锁是 per-run 的（Locker 现场 new、随协程出口而亡），
+    //   没有"复用旧锁、旧登记拖到下一 run"的问题：锁亡即连同 onCancel_ 一起消失，
+    //   requestCancel 不会打进已死 promise。
+    void registerSuspend(std::function<void()> onCancel) noexcept
     {
-        who_ = who;
-        fn_ = fn;
+        onCancel_ = std::move(onCancel);
     }
 
     // [主] 唤醒当前挂起的协程（若有）取消。断联触发（设备经 lock_ 调）。没人登记
     //      （裸路径 / 无挂起协程）时空触发，无害。
     void requestCancel() noexcept
     {
-        if (fn_)
-            fn_(who_);
+        if (onCancel_)
+            onCancel_();
     }
 
 private:
-    void *who_ = nullptr;
-    CancelFn fn_ = nullptr;
+    std::function<void()> onCancel_; // 协程 promise 的取消入口（[this]{cancel();}，单指针捕获）
 };
 
 using DeviceLockPtr = std::shared_ptr<DeviceLock>;
@@ -81,19 +81,19 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 // （Device 的 invokeMethod / connect 都靠它）。本层无自有 signals/slots，不需 Q_OBJECT。
 //
 // 鉴权——对外只有两种口径，共用锁谓词 lockMatches(p)=空闲 OR 锁匹配：
-//   ① 严格（tryLock / submitTask）= lockMatches + 设备已连(deviceIsOpen)
+//   ① 严格（tryLock / submitRun）= lockMatches + 设备已连(deviceIsOpen)
 //   ② 宽松（release / cancel）     = lockMatches（不查 isOpen，断联清理也要能跑）
 //   · 空闲时任何锁（含 null）都过 lockMatches —— release/cancel 是 no-op，无害。
 //   · 设备被 A 占用时 B（或 null）过不了 —— 跨模块 kill 天然失效。
 //
 // 锁层 / 任务层各走"清状态 + 通知"两段，结构对称（不再内联耦合）：
-//   · finishRun = clearTask（清任务态）+ Task.deliver（带 result 唤醒）。
+//   · finishRun = clearRun（清运行态）+ RunState.deliver（带收集器唤醒）。
 //   · releaseLock = clearLock（清锁态）+ Lock.requestCancel（带取消唤醒）。
 //   releaseLock 不再内联 stopCurrent/finishRun——当年那条"finishRun→…→releaseLock→
 //   stopCurrent→finishRun"内联递归链不存在了；现在 requestCancel 绕回 promise.cancel
 //   由其 exchange 截断成 no-op，环最多转一圈（见 DeviceCoro promise.cancel）。
 // ============================================================
-template <typename HandleT, typename PlanT> class Device; // 前向声明：friend 白名单用
+template <typename HandleT, typename CollectorT, typename MetaT> class Device; // 前向声明：friend 白名单用
 
 class DeviceBase : public QObject
 {
@@ -111,16 +111,16 @@ public:
     // finishRun(nullptr)，调用方持 DeviceBase*，访问控制只看静态类型，私有 override 不挡道）。
     virtual void cancel() noexcept = 0;
 
-    // （成果改道口 submitFrame 在模板层 Device<H,T>：参数并入任务后签名要 ResultT/PlanT
-    //   族类型，本非模板层给不出——仍是机制层，同文件下移一层。）
+    // （成果改道口 submitFrame 已随"删除 Task"裁决去虚收官邸：采集参数由协程自持、恢复后
+    //   随帧交给具体型号的 submitFrame(collector, meta)——消费拓扑上投帧方都拿得到具体型号。）
 
 protected:
     // 唯一 protected 成员：const 引用（子类实时反馈的合法出口）。
     const AppStatusBar &statusBar_;
 
 private:
-    // 框架中层白名单：锁谓词 / lock_ 仅 Device<H,T> 可触（friend 不随继承传递——具体设备摸不到）。
-    template <typename H, typename P> friend class Device;
+    // 框架中层白名单：锁谓词 / lock_ 仅 Device<H,C,M> 可触（friend 不随继承传递——具体设备摸不到）。
+    template <typename H, typename C, typename M> friend class Device;
 
     // ── 私有虚可变点：由模板层 Device<H,T> 实现 ──
     [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isOpen()
@@ -130,7 +130,7 @@ private:
     {
         return lock_.expired() || lock_.lock() == p;
     }
-    // 严格谓词：锁验证 + 设备已连。tryLock 与中层 submitTask 用。
+    // 严格谓词：锁验证 + 设备已连。tryLock 与中层 submitRun 用。
     [[nodiscard]] bool canEngage(const DeviceLockPtr &p) const noexcept
     {
         return lockMatches(p) && deviceIsOpen();
@@ -153,7 +153,7 @@ inline bool DeviceBase::tryLock(const DeviceLockPtr &lock)
     return true;
 }
 
-// 归还锁 ── 三段式，与 Device<H,T>::finishRun 对称（clearTask + Task.deliver ↔
+// 归还锁 ── 三段式，与 Device<H,C>::finishRun 对称（clearRun + RunState.deliver ↔
 // clearLock + Lock.requestCancel）：
 //   ① 宽松口径 lockMatches 校验（不查 isOpen——断联清理也要能跑）；
 //   ② clearLock —— lock_.reset() 清本设备锁态；
@@ -178,7 +178,60 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 }
 
 // ============================================================
-// Device<HandleT, PlanT> — 设备模板层：状态机 + 下发任务（旧 DeviceBase + DeviceManager 合并）
+// RunState<CollectorT, MetaT> — 机制层 operation-state（运行参数 + 协程恢复器）
+//
+// 原 Task 类三族的职责按归属拆解后（2026-07-07"删除 Task"+ 同日"参数拉模式"修正）：
+//   · **meta 是一次运行的唯一事实源**（协程表达的完整意图：Pcap=PcapAcqMeta、Serial=
+//     SerialMoveMeta、Sleep=毫秒数）——本对象持它跨执行周期；命令 / 看门狗 / 收集器都是
+//     它的**衍生物**，不落地存储（曾经的 RunSpec 快照被用户否：同时持有 meta 与衍生物，
+//     状态同步是分析的无底洞），机制层需要时调设备三私有虚现场衍生（buildCommands /
+//     expectedDurationMs / makeCollector——"我持有 meta，随时找子类要"）。
+//   · 恢复器是 RunAwaiter 就地成形的类型擦除 lambda（捕获等待器与续体，执行体 = 向等待器
+//     提交数据、向句柄恢复协程）——**有意走不出机制层**：官邸/子类只见 meta（纯数据），
+//     续体与恢复逻辑对它们不存在（用户裁"Task 和协程恢复器分离"）。
+//
+// ── 所有权 ≠ 访问权（机制，不靠纪律——原 Task 骨架原样保留）────
+//   · RunAwaiter 以 shared_ptr 拥有本对象，设备 cachedRun_ 以 weak 观测。Awaiter 一死 →
+//     最后一个 shared 释放 → RunState 亡 → 设备 weak 过期：finishRun promote 失败即静默
+//     丢弃，机制上不碰已亡协程。这是"存活信号"。
+//   · Awaiter 虽拥有本对象，恢复入口 deliver 却是 private + 友元 Device——只有设备
+//     finishRun 能触发恢复。Awaiter resume-incapable 靠访问控制兜底，不靠纪律。
+//
+// ── 线程纪律 ──：onDone_ 仅主线程（finishRun deliver）；meta 由 worker 经 const 视图读
+//   （initFn promote 出 shared_ptr<const RunState>，递给设备 const 虚工厂）。deliver 先
+//   exchange 摘恢复器再调（对应原"先清 h_ 再 resume"）——resume 内同设备重建新 run 不被
+//   本调用链破坏。
+// ============================================================
+template <typename CollectorT, typename MetaT>
+class RunState
+{
+public:
+    using DoneFn = std::function<void(std::unique_ptr<const CollectorT>)>;
+
+    RunState(MetaT meta, DoneFn onDone)
+        : meta_(std::move(meta)), onDone_(std::move(onDone)) {}
+
+    [[nodiscard]] const MetaT &meta() const noexcept { return meta_; }
+
+private:
+    template <typename, typename, typename>
+    friend class Device; // 只有设备 finishRun 能 deliver（触发协程恢复）
+
+    // [主] finishRun 调：摘出恢复器再调（幂等：二次 deliver 是 no-op）。恢复器执行体
+    //      "向等待器提交数据 + 向句柄恢复协程"；resume 期间本对象由 finishRun promote
+    //      出的 shared 局部撑活，就地析构 Awaiter（连带最后一个 shared）后仍安全返回。
+    void deliver(std::unique_ptr<const CollectorT> collector) noexcept
+    {
+        if (const auto fn = std::exchange(onDone_, nullptr))
+            fn(std::move(collector));
+    }
+
+    const MetaT meta_; // 一次运行的唯一事实源（构造期锁定；[worker/主] 经 const 口出借给三虚衍生）
+    DoneFn onDone_;    // [主] 协程恢复器（RunAwaiter 装入；deliver 摘出即清）
+};
+
+// ============================================================
+// Device<HandleT, CollectorT, MetaT> — 设备模板层：状态机 + 下发运行（旧 DeviceBase + DeviceManager 合并）
 //
 // ── 线程纪律（严格遵守）──────────────────────────────
 //   · 主线程函数 / 成员：仅主线程使用       — 标记 [主]
@@ -191,42 +244,43 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //   推论：feed_ 是 atomic<void(*)(Device*,const QByteArray&)>，lock-free——函数指针指向静态代码、
 //        无生命周期账，onData_ load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
 //        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。
-//        nullptr=idle（无独立 idleFn）。result_ 由 worker 独占（initFn worker 侧 makeResult，全程只
-//        worker 碰，无跨线程写）。resendTimer_ 主独占；cachedTask_ 主写 + worker initFn 读 1 次——
-//        worker 的 promote 落 shared_ptr<const PlanT>（只读视图编译期强制），主线程 promote 非
-//        const（deliver 真突变是主的权力）：视图 const 程度 = 线程权限。
+//        nullptr=idle（无独立 idleFn）。collector_ 由 worker 独占（initFn worker 侧经 spec 工厂出，
+//        全程只 worker 碰，无跨线程写）。resendTimer_ 主独占；cachedRun_ 主写 + worker initFn 读
+//        1 次——worker 的 promote 落 shared_ptr<const RunState>（只读视图编译期强制），主线程
+//        promote 非 const（deliver 真突变是主的权力）：视图 const 程度 = 线程权限。
 //
 // ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
 //   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
 //   worker 拿到包 → onData_ 先经私有虚 parseData 解语义（Serial 折应答帧成角度快照；返空=
-//   本批无产出，丢弃）→ 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearTask 亦 store nullptr）：
-//     initFn      : cachedTask_ promote 看 plan → 设备虚工厂 makeResult(plan) 烤入 criteria → 切 accumulate → 处理本包
-//     accumulateFn: result_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
-//   finishRun (主) → 停 timer + 清 cachedTask_ + plan->deliver(result)
+//   本批无产出，丢弃）→ 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearRun 亦 store nullptr）：
+//     initFn      : cachedRun_ promote 看 run → makeCollector(meta) 现场衍生新鲜容器 → 切 accumulate → 处理本包
+//     accumulateFn: collector_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
+//   finishRun (主) → 停 timer + 清 cachedRun_ + run->deliver(collector)
 //
 // ── 上抛通道（两路完全独立）─────────────────────────────
-//   · 任务结果 → 走 Task 自持的数据通道（install 续体 + result 载荷）：Awaiter 提交前
-//                install，finishRun lock() promote Task 后调 plan->deliver 写结果并恢复协程。
+//   · 运行成果 → 走 RunState 自持的数据通道（恢复器 lambda）：Awaiter 提交前装入恢复器，
+//                finishRun lock() promote RunState 后调 deliver——恢复器向等待器提交数据并
+//                恢复协程。
 //   · 设备断联 → 走 Handle 的 Qt 信号 connectionChanged：handleConnChanged 智能择一
-//                ——有 Task 走 Task 入口（clearTask+deliver(null)）、否则经 weak 锁
+//                ——有在飞 run 走 run 入口（clearRun+deliver(null)）、否则经 weak 锁
 //                requestCancel 唤醒挂在本模块别处的协程（详见该函数）。
 //
 // ── 基类虚钩子 ──：实现 DeviceBase 的私有虚 deviceIsOpen 与公开纯虚 cancel，让非模板的
-//   锁骨架够到本层 —— tryLock/submitTask 经 deviceIsOpen 看 handle().isOpen；
+//   锁骨架够到本层 —— tryLock/submitRun 经 deviceIsOpen 看 handle().isOpen；
 //   cancel 私有 override 走 finishRun。releaseLock 纯还锁，不碰任务层。
 // ============================================================
-template <typename HandleT, typename PlanT>
+template <typename HandleT, typename CollectorT, typename MetaT>
 class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
-    using TaskType = PlanT; // 给 TaskAwaiter 反查任务类型
-    using ResultT = typename PlanT::ResultType;
+    using CollectorType = CollectorT; // 给 RunAwaiter 反查收集器类型
+    using MetaType = MetaT;           // 给 RunAwaiter 反查运行参数类型（一次运行的唯一事实源）
     // 流水线分支以函数指针形式存在，原子换指针即切状态。函数指针指向静态代码、无生命周期账：
     // onData_ 里 load 出的值哪怕调用期被主线程改写，正在跑的这一帧也能无缝跑到 ret——数据
     // 对象做不到（pointee 可能被 free，必须 refcount 续命）。这是选函数指针而非 atomic<shared_ptr>
-    // 的根：换得 lock-free + 零额外分配 + 零 refcount。代价是 Result 退回 worker 独占成员、initFn
-    // 须在 worker 侧 makeResult（语义上跨线程读 plan，但 makeResult const、实际安全，纪律兜底）。
+    // 的根：换得 lock-free + 零额外分配 + 零 refcount。代价是收集器退回 worker 独占成员、initFn
+    // 须在 worker 侧经 spec 工厂出容器（跨线程读 spec，但工厂 const 视图调用、实际安全）。
     using FeedFn = void (*)(Device *, const QByteArray &);
 
     static_assert(std::atomic<FeedFn>::is_always_lock_free,
@@ -245,7 +299,7 @@ public:
     {
         // ① 先停 handle 的 I/O worker 并 join（幂等：stopRequested_ + breakLoop + wait）。
         //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onData_，
-        //    访问已析构的 feed_ / result_，或对半毁对象做虚调用 parseData（UAF）。
+        //    访问已析构的 feed_ / collector_，或对半毁对象做虚调用 parseData（UAF）。
         //    join 之后再无 worker 回调，下面的 finishRun 与成员析构都在单线程语境下安全。
         handle_.disconnectFromDevice();
         // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
@@ -261,21 +315,18 @@ public:
     // .disconnectFromDevice() / .send(d)（Handle 对应方法都是 const）。
     [[nodiscard]] const HandleT &handle() const { return handle_; }
 
-    // ── 下发任务 ── 严格口径：canEngage（lockMatches + isOpen；lock 为空即裸路径）
-    [[nodiscard]] bool submitTask(std::shared_ptr<PlanT> task, const DeviceLockPtr &lock)
+    // ── 下发运行 ── 严格口径：canEngage（lockMatches + isOpen；lock 为空即裸路径）。
+    // 调用方 = RunAwaiter（机制层调用面）：meta + 恢复器已装进 RunState，Awaiter 持唯一
+    // shared 到此提交，本层只 weak 观测（存活信号）。
+    [[nodiscard]] bool submitRun(std::shared_ptr<RunState<CollectorT, MetaT>> run, const DeviceLockPtr &lock)
     {
         if (!canEngage(lock))
             return false;
-        return startRun(std::move(task));
+        return startRun(std::move(run));
     }
 
-    // 成果改道口（公开虚，直接虚派发——不设 NVI 皮：机制层没有共有收尾可挂，Task/状态机也
-    // 不调本口，皮必然是空的，修正案"纯转发皮不留"）。协程在 co_await 拿到成果后调用——
-    // "一份上交（deliver 给协程）、一份交回（本口）"：成果连同**任务原件**（参数已并入任务，
-    // 协程自持 shared 到此交回）交回设备，设备转自家处理管线（HfnlDevice：takeFrame 杀鸡
-    // 取卵 + 从任务摘参数、盖帧时刻、直投 processor）。基类默认丢弃——无管线设备
-    //（Serial/Sleep）不 override。[主] 协程恢复处调用。
-    virtual void submitFrame(std::unique_ptr<const ResultT> /*result*/, std::shared_ptr<const PlanT> /*task*/) {}
+    // （成果改道口 submitFrame 已随"删除 Task"去虚收官邸：协程自持采集参数，恢复后随帧
+    //   交给具体型号的 submitFrame(collector, meta)——本层不再设虚化点。）
 
 private:
     // ── 基类私有虚的实现（NVI 可变点；锁骨架经此够到模板层。覆写私有虚合法）──
@@ -285,15 +336,15 @@ private:
     // ════════════════════════════════════════════════════════════
     // 状态机入口                              [主]
     //
-    // 同一时刻只有一个 plan 在飞（RUNManager 单调度）。startRun 在 plan 正在飞时
-    // 调，旧 plan 的半填 Result 会被静默丢弃。双重 isOpen 检查（submitTask 入口
-    // canEngage 已过一道，这里设备层兜底）：避免鉴权通过、设备已断联的窗口。
+    // 同一时刻只有一个 run 在飞（单调度）。startRun 在 run 正在飞时调，旧 run 的半填
+    // 收集器会被静默丢弃。双重 isOpen 检查（submitRun 入口 canEngage 已过一道，这里
+    // 设备层兜底）：避免鉴权通过、设备已断联的窗口。
     // ════════════════════════════════════════════════════════════
-    [[nodiscard]] bool startRun(std::shared_ptr<PlanT> plan)
+    [[nodiscard]] bool startRun(std::shared_ptr<RunState<CollectorT, MetaT>> run)
     {
-        if (!plan)
+        if (!run)
         {
-            statusBar_.showMessage("Plan 为空，无法启动运行计划");
+            statusBar_.showMessage("运行参数为空，无法启动");
             return false;
         }
         if (!handle_.isOpen())
@@ -301,108 +352,110 @@ private:
             statusBar_.showMessage("设备未连接，无法启动运行计划");
             return false;
         }
-        cachedTask_.store(plan);
+        cachedRun_.store(run);
         onResendTimeout();
         return true;
     }
 
-    // [主] 本轮 Task 收尾——两段式：① clearTask 清自身状态机并摘出在飞 Task；
-    //   ② 经摘出的 Task.deliver 把 result 闪回协程（同步 resume）。
+    // [主] 本轮 run 收尾——两段式：① clearRun 清自身状态机并摘出在飞 RunState；
+    //   ② 经摘出的 RunState.deliver 把收集器闪回协程（恢复器同步 resume）。
     //
-    // 调用路径：worker 闭包满包 → finishRun(result) 自然完成；其余
+    // 调用路径：worker 闭包满包 → finishRun(collector) 自然完成；其余
     //   （handleConnChanged 断联 / cancel 外部取消 / ~Device 兜底）→ finishRun(nullptr)。
     //   releaseLock 不再进这条路——锁层与停机已解耦。
     //
     // 为何拆两段（关键）：deliver 同步 resume，DAQ 测试这类循环协程会在 resume 里
-    //   立刻 co_await 下一个 Task → 同设备 startRun 重建 cachedTask_/feed_/timer。
+    //   立刻 co_await 下一个 run → 同设备 startRun 重建 cachedRun_/feed_/timer。
     //   若清状态与 fire 同处一函数，正确性就只能靠"清在前、fire 在最后一句"的纪律
-    //   护着（fire 后再碰任何成员都会损坏 resume 期间重建的新状态）。拆出 clearTask：
-    //   它一手包办全部成员清理、返回摘出的 Task；finishRun 之后手里只剩局部 shared，
-    //   只对它 deliver——"清在前"成结构事实（clearTask 已返回）、"fire 不碰成员"成
+    //   护着（fire 后再碰任何成员都会损坏 resume 期间重建的新状态）。拆出 clearRun：
+    //   它一手包办全部成员清理、返回摘出的 RunState；finishRun 之后手里只剩局部 shared，
+    //   只对它 deliver——"清在前"成结构事实（clearRun 已返回）、"fire 不碰成员"成
     //   结构事实（够不到 this）。纪律 → 机制。
     //
-    //   · result == nullptr 推一条设备级 buildStopCommand()（虚，GMB override 成停转词汇 payload，
-    //     DAQ 用基类默认空）；空闲设备（clearTask 返回空）→ 纯 no-op，不向硬件乱发停命令。
-    //   · 局部 plan 跨 deliver 把 Task 撑过 resume：resume 内 co_return 析构 Awaiter
-    //     （连带其 shared<Task>），靠本局部不悬空。
-    void finishRun(std::unique_ptr<const ResultT> result)
+    //   · collector == nullptr 推一条设备级 buildStopCommand()（虚，GMB override 成停转词汇 payload，
+    //     DAQ 用基类默认空）；空闲设备（clearRun 返回空）→ 纯 no-op，不向硬件乱发停命令。
+    //   · 局部 run 跨 deliver 把 RunState 撑过 resume：resume 内 co_return 析构 Awaiter
+    //     （连带其 shared<RunState>），靠本局部不悬空。
+    void finishRun(std::unique_ptr<const CollectorT> collector)
     {
-        if (auto plan = clearTask())
+        if (auto run = clearRun())
         {
-            if (!result)
+            if (!collector)
                 handle_.send(buildStopCommand()); // 虚，派发到具体设备的中止命令（默认空）
-            plan->deliver(std::move(result));
+            run->deliver(std::move(collector));
         }
     }
 
-    // [主] 停状态机并摘出在飞 Task：promote cachedTask_（失败=Awaiter 已亡 / 裸路径
-    //   从没 store → 返回空）、停 timer、清 cachedTask_、feedFn 回 idle。返回后设备
+    // [主] 停状态机并摘出在飞 RunState：promote cachedRun_（失败=Awaiter 已亡 / 裸路径
+    //   从没 store → 返回空）、停 timer、清 cachedRun_、feedFn 回 idle。返回后设备
     //   已彻底 idle——后续 deliver→resume 里同设备 startRun 写入的全新状态，本调用链不会
     //   再碰（手里只剩返回的局部 shared）。
     //   幂等：连续调用安全（timer.stop / store({}) / store(nullptr) 都幂等，第二次返回空）。
-    //   [[nodiscard]]：摘出的 Task 必须被 deliver，否则协程永远挂起——禁止悄悄丢弃。
-    [[nodiscard]] std::shared_ptr<PlanT> clearTask()
+    //   [[nodiscard]]：摘出的 RunState 必须被 deliver，否则协程永远挂起——禁止悄悄丢弃。
+    [[nodiscard]] std::shared_ptr<RunState<CollectorT, MetaT>> clearRun()
     {
-        auto plan = cachedTask_.load().lock(); // 先 promote，后清——失败即无在飞 Task
+        auto run = cachedRun_.load().lock(); // 先 promote，后清——失败即无在飞 run
         resendTimer_.stop();
-        cachedTask_.store(std::weak_ptr<PlanT>{});
+        cachedRun_.store(std::weak_ptr<RunState<CollectorT, MetaT>>{});
         feed_.store(nullptr, std::memory_order_release);
-        return plan;
+        return run;
     }
 
     // [主] Handle::connectionChanged 处理（AutoConnection 已 queued 到主线程，是一次
     //   全新事件回调，不在 co_return / destroy 栈里，可安全 resume）。断开时按
-    //   "有 Task 选 Task 入口 / 没 Task 选 Lock 入口 / 都没有不动"智能择一：
-    //     · 本设备有在飞 Task → 协程正挂在本设备：clearTask 摘出后 deliver(nullptr)
+    //   "有 run 选 run 入口 / 没 run 选 Lock 入口 / 都没有不动"智能择一：
+    //     · 本设备有在飞 run → 协程正挂在本设备：clearRun 摘出后 deliver(nullptr)
     //       唤醒它走向取消。不补发 stop——设备已断，send 必失败。
-    //     · 本设备无 Task 但持模块锁 → 协程挂在本模块的别的设备：releaseLock 清本设备
+    //     · 本设备无 run 但持模块锁 → 协程挂在本模块的别的设备：releaseLock 清本设备
     //       锁态 + 经锁 requestCancel 唤醒它，由它去 cancel 那台在跑的设备（断联连坐）。
-    //     · 既无 Task 又无锁 → 本设备与任何协程无关，no-op。
-    //   两入口对称择一：Task 入口 = clearTask + Task.deliver；Lock 入口 = releaseLock
+    //     · 既无 run 又无锁 → 本设备与任何协程无关，no-op。
+    //   两入口对称择一：run 入口 = clearRun + RunState.deliver；Lock 入口 = releaseLock
     //   （= clearLock + Lock.requestCancel）。不再裸调 requestCancel——清状态那半交给
-    //   releaseLock，与 Task 侧"清 + 通知"同构。
+    //   releaseLock，与 run 侧"清 + 通知"同构。
     //   重连不上抛——已连成功无"上层应立刻响应"语义。
     void handleConnChanged(bool connected)
     {
         if (connected)
             return;
-        if (auto plan = clearTask())
-            plan->deliver(nullptr);
+        if (auto run = clearRun())
+            run->deliver(nullptr);
         else if (auto l = lock_.lock())
             releaseLock(l);
     }
 
-    // [主] 超时未完成 — 让 worker 下一包重新起 Result + 重发命令。只翻函数指针（lock-free，无数据
-    //   搬运）；真正的 makeResult 落在 worker 的 initFn，result_ 始终 worker 独占。
+    // [主] 超时未完成 — 让 worker 下一包重新起收集器 + 重发命令。只翻函数指针（lock-free，无数据
+    //   搬运）；真正的容器创建落在 worker 的 initFn，collector_ 始终 worker 独占。
+    //   命令与看门狗时长**现场衍生**（拉模式：meta 是唯一事实源，不存快照——纯函数同 meta
+    //   同输出，重发即重算，语义等价"原样重发"）。
     void onResendTimeout()
     {
-        auto plan = cachedTask_.load().lock();
-        if (!plan)
+        auto run = cachedRun_.load().lock();
+        if (!run)
             return;
         feed_.store(&initFn, std::memory_order_release);
-        handle_.send(plan->commands());
-        resendTimer_.start(plan->expectedDurationMs());
+        handle_.send(buildCommands(run->meta()));
+        resendTimer_.start(expectedDurationMs(run->meta()));
     }
 
     // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）─────
     //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onData_ 判空跳过。
 
-    // [worker] 起新 Result，切 accumulate，本包顺手处理。唯一读 cachedTask_ 的 worker 函数：
-    //          load().lock() promote 一次到栈上局部，使用期内 plan 不被主线程析构
+    // [worker] 起新收集器，切 accumulate，本包顺手处理。唯一读 cachedRun_ 的 worker 函数：
+    //          load().lock() promote 一次到栈上局部，使用期内 run 不被主线程析构
     //          （promote 失败=Awaiter 已亡，回 idle 丢包）。**promote 落到 const 视图**——
-    //          视图的 const 程度 = 本线程的权限：worker 对 plan 只有读权（智能指针**原样**递给
-    //          设备虚工厂 makeResult，不解引用造裸引用——寿命随指针自明；Serial 族在工厂内转询
-    //          任务的 const makeResult），"跨线程读 plan 实际安全"从纪律兜底升级为编译期强制；
-    //          deliver（真突变）是主线程的权力，走主线程 clearTask 的非 const promote。
+    //          视图的 const 程度 = 本线程的权限：worker 对 run 只有读权（meta 经 const 口
+    //          出借给设备 const 虚工厂 makeCollector 现场衍生），"跨线程读实际安全"是
+    //          编译期强制；deliver（真突变）是主线程的权力，走主线程 clearRun 的非 const
+    //          promote。
     static void initFn(Device *self, const QByteArray &raw)
     {
-        const std::shared_ptr<const PlanT> plan = self->cachedTask_.load().lock();
-        if (!plan)
+        const std::shared_ptr<const RunState<CollectorT, MetaT>> run = self->cachedRun_.load().lock();
+        if (!run)
         {
             self->feed_.store(nullptr, std::memory_order_release);
             return;
         }
-        self->result_ = self->makeResult(plan); // 烤入 criteria——问设备不问任务（结果类型随型号走）
+        self->collector_ = self->makeCollector(run->meta()); // 新鲜容器——从唯一事实源现场衍生
         self->feed_.store(&accumulateFn, std::memory_order_release);
         accumulateFn(self, raw);
     }
@@ -411,13 +464,13 @@ private:
     //          （Qt 6 支持 move-only 参数排队），直接搬 unique_ptr。
     static void accumulateFn(Device *self, const QByteArray &raw)
     {
-        if (self->result_->feed(raw))
+        if (self->collector_->feed(raw))
         {
             // functor 形（lambda）才真支持 move-only 参数排队；PMF 形（&Device::finishRun）
             // 走元类型 marshal，会试图拷贝 unique_ptr。
             QMetaObject::invokeMethod(
-                self, 
-                [self, r = std::move(self->result_)]() mutable
+                self,
+                [self, r = std::move(self->collector_)]() mutable
                 { self->finishRun(std::move(r)); },
                 Qt::QueuedConnection);
             self->feed_.store(nullptr, std::memory_order_release);
@@ -432,17 +485,21 @@ private:
     //   与 TX 侧对望：传输协议只管信封，词汇/语义归设备（官邸）。
     [[nodiscard]] virtual QByteArray parseData(const QByteArray &raw) { return raw; }
 
-    // [worker] 型号虚工厂——结果容器（判齐/判到位的**逻辑**载体，数据表达不了）随设备走：
-    //   Pcap 按卡（HfnlDevice 出 HfnlResult / 国耀出重组容器）、Sleep 族根直出、Serial 族根
-    //   转询任务（本族结果种类随任务种类走，见 SqafDevice::makeResult）。任务因此退化成
-    //   纯命令载体（型号任务子类消亡）。每次看门狗重发都要**新鲜**容器，故是工厂非预建。
-    //   实参即 initFn promote 出的 const 视图智能指针（原样下传，不解引用——寿命随指针自明）。
-    //   worker 线程调用安全：const + 只读宪法/任务描述，设备寿命盖过 worker（析构先 join）。
-    [[nodiscard]] virtual std::unique_ptr<ResultT> makeResult(const std::shared_ptr<const PlanT> &plan) const = 0;
+    // ── 三私有虚：一次运行的三样衍生物，从唯一事实源 meta 现场衍生（拉模式——机制层持
+    //    meta"随时找子类要"，不存快照，与 meta 无状态同步问题；曾经的 RunSpec 一次性打包
+    //    被用户否）。全部 const + 纯函数纪律（同 meta 同输出）：buildCommands/expectedDurationMs
+    //    [主] onResendTimeout 每轮重算；makeCollector [worker] initFn 调（跨线程 const 调用
+    //    安全同原 makeResult 先例——只读宪法/意图，设备寿命盖过 worker）。──
+    // 运行命令（启动发送 + 看门狗超时重算重发——纯函数语义等价"原样重发"）。
+    [[nodiscard]] virtual QList<QByteArray> buildCommands(const MetaT &meta) const = 0;
+    // 完成看门狗时长（ms）。
+    [[nodiscard]] virtual int expectedDurationMs(const MetaT &meta) const = 0;
+    // 新鲜收集器（判齐/判到位的**逻辑**载体，数据表达不了——种类/型号知识在官邸实现里，
+    // 判据参数从 meta 取）。每次看门狗重发都要新容器，故是工厂非预建。
+    [[nodiscard]] virtual std::unique_ptr<CollectorT> makeCollector(const MetaT &meta) const = 0;
 
     // [主] 子类可重写——设备级中止命令（任务取消时 finishRun 发的硬件停机帧）。默认无（DAQ 无 abort 协议）。
-    //   从 Task 上移到设备层：Task 只携带运行命令（commands，官邸工厂填发的构造期数据），
-    //   "如何停这台设备"是设备自身属性。
+    //   "如何停这台设备"是设备自身属性，不随 run 走（故无 meta 形参）。
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
 
     // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与私有虚——
@@ -459,10 +516,10 @@ private:
 
     HandleT handle_;
 
-    std::unique_ptr<ResultT> result_;              // [仅 worker] 独占；initFn 建、accumulateFn 喂/交
-    std::atomic<FeedFn> feed_{nullptr};            // [跨线程：原子] nullptr=idle；lock-free
-    std::atomic<std::weak_ptr<PlanT>> cachedTask_; // [主写 + worker initFn 读]：weak 观测，Awaiter 持
-    // 唯一 shared —— 读侧 .load().lock() promote，promote 失败即 Awaiter 已亡。
+    std::unique_ptr<CollectorT> collector_; // [仅 worker] 独占；initFn 建、accumulateFn 喂/交
+    std::atomic<FeedFn> feed_{nullptr};     // [跨线程：原子] nullptr=idle；lock-free
+    std::atomic<std::weak_ptr<RunState<CollectorT, MetaT>>> cachedRun_; // [主写 + worker initFn 读]：weak
+    // 观测，Awaiter 持唯一 shared —— 读侧 .load().lock() promote，promote 失败即 Awaiter 已亡。
     QTimer resendTimer_; // [仅主]
 };
 
@@ -481,7 +538,7 @@ private:
 // 不匹配，不会误伤别的模块，部分加锁失败时也能安全收尾。任何出口（早退 / 失败 / 取消 /
 // 协程帧销毁）都自动释放并销毁锁。
 //
-// 取锁句柄：协程把 locker.lock() 传给 TaskAwaiter（→ submitTask 鉴权 + promise 首挂登记
+// 取锁句柄：协程把 locker.lock() 传给 RunAwaiter（→ submitRun 鉴权 + promise 首挂登记
 // 取消回调）。锁不外泄给 RUNManager——手动 stop 改走 DeviceCoro::cancel。
 // ============================================================
 template <typename... Devs>
@@ -504,7 +561,7 @@ public:
     // 全部设备加锁成功才为 true；任一失败即 false（已加的那几台由析构释放）。
     explicit operator bool() const noexcept { return ok_; }
 
-    // 传给 TaskAwaiter 的锁句柄（submitTask 鉴权 + promise 首挂登记）。
+    // 传给 RunAwaiter 的锁句柄（submitRun 鉴权 + promise 首挂登记）。
     [[nodiscard]] const DeviceLockPtr &lock() const noexcept { return lock_; }
 
     Locker(const Locker &) = delete;

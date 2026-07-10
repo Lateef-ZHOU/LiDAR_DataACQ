@@ -15,7 +15,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；官邸 HfnlDevice 经 RUNManager.h 而来）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
@@ -33,10 +33,10 @@
 // 参数下发经官邸直发口 HfnlDevice::sendParams，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
 // 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
 //
-// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：锁 / 等待 / submitFrame 改道口走
-// 族基 daq()（本 Dock 对处理器零认知，官邸转自家处理管线），任务经 hfnl() 官邸工厂造；
-// 与采集 RUN 的互斥由设备锁天然保证。hfnl() 具体出借口管参数下发（sendParams）与造任务
-//（makeAcqTask 非虚住官邸——族根别名无工厂）；锁/等待/投帧仍走族基 daq()。
+// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：锁 / 等待与 co_await（meta 拉模式）
+// 走族基 daq()（本 Dock 对处理器零认知，官邸转自家处理管线），投帧经 hfnl() 官邸
+// （submitFrame 具体方法非虚——meta 由协程自持随帧交付）；与采集 RUN 的互斥由设备锁
+// 天然保证。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -175,7 +175,7 @@ private:
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧经设备根虚 submitFrame 交回设备（官邸转
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧连同出处元数据交官邸具体 submitFrame（官邸转
     // 自家处理管线——本协程对处理器零认知，world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
@@ -192,17 +192,18 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            auto daqTask = runManager_.hfnl().makeAcqTask(
-                durationSec, {.save = save, .sessionTime = sessionTime,
-                              .tag = QStringLiteral("DAQTest")});
-            auto daqResult = co_await TaskAwaiter<PcapDevice>(
-                runManager_.daq(), locker.lock(), daqTask);
+            // meta 是一次采集的唯一事实源：一份进机制层（命令/看门狗/收集器官邸三虚现场
+            // 衍生），原件随帧交官邸具体 submitFrame。
+            PcapAcqMeta meta{.durationSec = durationSec, .save = save,
+                             .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")};
+            auto daqResult = co_await RunAwaiter<PcapDevice>(
+                runManager_.daq(), locker.lock(), meta);
             if (!daqResult)
             {
                 showMsg_("采集卡 任务失败 / 测试取消");
                 co_return false;
             }
-            runManager_.daq().submitFrame(std::move(daqResult), std::move(daqTask));
+            runManager_.hfnl().submitFrame(std::move(daqResult), std::move(meta));
         }
     }
 

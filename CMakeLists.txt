@@ -87,42 +87,42 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Device 栈：基类四部曲（Task 契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
-        ${CMAKE_SOURCE_DIR}/include/Device/ProtocolBase.h # 基类 + 裁决类型 Verdict/Processed
-        ${CMAKE_SOURCE_DIR}/include/Device/TaskBase.h           # TaskBase / ResultBase 契约（per-run 意图载体）
+        # Device 栈：基类四部曲（收集器契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
+        ${CMAKE_SOURCE_DIR}/include/Device/ProtocolBase.h # 基类 + 裁决类型 Verdict/Processed + 契约层 Protocol<ParamT>
+        ${CMAKE_SOURCE_DIR}/include/Device/CollectorBase.h     # CollectorBase 收集器契约 + FramePtr（原 TaskBase.h——Task 类已删：meta 拉模式，operation-state 归 RunState（DeviceBase.h））
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + TaskAwaiter：契约面向派生方，本件面向调用方）
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：契约面向派生方，本件面向调用方）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
-        # 协议处理器（SerialProtocol/PcapProtocol）与 Task 子类随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
-        # 函数单独拆轻量文件，不随主文件拖进 Task/Device 依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialSession + SerialHandle + SerialDevice（别名族根 = Device<SerialHandle, SerialTask>，空继承级不留）
+        # 协议处理器（SerialProtocol/PcapProtocol）与收集器随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
+        # 函数单独拆轻量文件（连接参数 Params 同住），不随主文件拖进 Device 依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + SerialParams + availablePorts（UI 轻量入口）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialSession + SerialHandle + SerialDevice（别名族根 = Device<SerialHandle, SerialCollector>，空继承级不留）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h # 传输协议（只管信封：FF/地址/校验和；词汇/语义归官邸——对齐 Pcap 分层）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialTask.h     # 族级任务/结果（Angle/Direc 种类多态族内自留；命令由官邸工厂填发）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialCollector.h # 族级收集器（Angle/Direc 判据逻辑；原 SerialTask.h——任务类已删，判据参数进官邸规格闭包）
         # Serial 型号层（sqaf 云台）：中间 4 字节的高层协议（词汇/角↔码/应答语义）随官邸走
         # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 双工厂 + 词汇表/直发口 send* + parseData + 停机命令）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapTask.h       # 族级具体任务（族夹只出现 Task——Result 收集器随卡走；出处词汇已上移 TaskBase.h）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + availableInterfaces（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapSession + PcapHandle + PcapDevice（别名族根 = Device<PcapHandle, PcapTask>，空继承级不留）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapCollector.h  # 族级交付词汇 PcapCollector + PcapAcqMeta（原 PcapTask.h——任务类已删，meta 由协程自持）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + PcapParams + availableInterfaces（UI 轻量入口）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapSession + PcapHandle + PcapDevice（别名族根 = Device<PcapHandle, PcapCollector>，空继承级不留）
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
         # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (FramePtr, PcapAcqMeta) 二元组）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlResult 收集器 + 任务/收集器双工厂 + submitFrame 改道口 + sendParams + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（HfnlCollector 收集器 + 三私有虚(meta 拉模式) + 投帧口 submitFrame + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepParams + SleepSession + SleepHandle + SleepDevice
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepSession + SleepHandle + SleepDevice
         # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠协议全典（identity 处理器 + 毫秒数词典）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepTask.h     # 睡眠任务 + SleepResult（命令由官邸工厂填发）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠协议全典（identity 处理器 + 毫秒数词典 + SleepParams 空占位）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepCollector.h # 睡眠收集器（原 SleepTask.h——任务类已删）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepConfig.h # 型号夹宪法（常量店独立成文件）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepDevice.h # 型号官邸（makeSleepTask）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepDevice.h # 型号官邸（三私有虚——meta=毫秒数拉模式）
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h

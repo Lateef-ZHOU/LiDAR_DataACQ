@@ -10,7 +10,7 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Device/Pcap/PcapTask.h" // PcapPcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；FramePtr 随 TaskBase.h 来）
+#include "Device/Pcap/PcapCollector.h" // PcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；FramePtr 随 CollectorBase.h 来）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
@@ -33,7 +33,7 @@ class HfnlSaver
 {
 public:
     // 处理产物的指针词汇（谱/风速列是 HOM/CDL 管线自己的词汇，随本类走；帧词汇 FramePtr、
-    // 出处与路径辅助 PcapAcqMeta 在机制层 TaskBase.h——原载体类已删，直接消费二元组）
+    // 出处与路径辅助 PcapAcqMeta 在族级词汇 PcapCollector.h——原载体类已删，直接消费二元组）
     using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
     using WindVecPtr = std::shared_ptr<const QVector<double>>;
 

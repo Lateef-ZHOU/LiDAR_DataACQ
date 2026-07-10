@@ -17,7 +17,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 sqaf() 官邸工厂来，本 Dock 不名任务类）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz()
@@ -253,7 +253,7 @@ private:
         showMsg_("云台 测试已停止");
     }
 
-    // 角度测试协程（仅占 GMB 锁；任务经 sqaf() 官邸工厂来，本 Dock 不名任务类）
+    // 角度测试协程（仅占 GMB 锁；规格经 sqaf() 官邸工厂来，本 Dock 不名收集器类）
     DeviceCoro runAngleTestCoro(Actuation target)
     {
         Locker locker(runManager_.ptz());
@@ -266,8 +266,8 @@ private:
         showMsg_(QString("云台 前往角度 (%1°, %2°)...")
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
-        auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeAngleTask(std::move(target)));
+        auto result = co_await RunAwaiter<SerialDevice>(
+            runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
         if (!result)
         {
             showMsg_("云台 任务失败 / 测试取消");
@@ -290,8 +290,9 @@ private:
         showMsg_(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
                      .arg(velocity[0], 0, 'f', 0)
                      .arg(velocity[1], 0, 'f', 0));
-        auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeDirecTask(std::move(velocity)));
+        auto result = co_await RunAwaiter<SerialDevice>(
+            runManager_.ptz(), locker.lock(),
+            SerialMoveMeta{.value = std::move(velocity), .mode = SerialMoveMeta::Mode::Direc});
         if (!result)
         {
             showMsg_("云台 任务失败 / 测试取消");

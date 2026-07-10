@@ -10,14 +10,14 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
 #include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
-#include "Device/Pcap/PcapTask.h" // 族级具体任务 PcapTask（出处词汇已上移机制层 TaskBase.h）
+#include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   PcapParams（参数） + PcapSession（pcap_t* 同步阻塞会话）
 //     → PcapHandle（HandleBase<PcapSession> 薄句柄）
-//       → PcapDevice = Device<PcapHandle, PcapTask>（别名族根：锁骨架 + 状态机，型号子类直接继承）
+//       → PcapDevice = Device<PcapHandle, PcapCollector>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -193,18 +193,15 @@ private:
 // ============================================================
 // PcapDevice — 数采族根 = 模板实例本身（**别名声明，不设类**）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← PcapDevice(=别名) ← HfnlDevice / LidarQDevice…
+//   DeviceBase（锁骨架/非模板） ← Device<H,C>（状态机） ← PcapDevice(=别名) ← HfnlDevice / LidarQDevice…
 //
-// 2026-07-07 用户裁"完全空的继承级删掉"：原 PcapDevice 类只剩 makeAcqTask 一条纯虚——而
-// 工厂虚不虚看**消费拓扑**（外部经族基引用造任务才虚化，对齐 StdSleepDevice 判据）：
-// RUNManager 协程用具体成员 daq_、DAQDock 经 hfnl() 具体出借口，已无族基造任务点，
-// 空契约不立。族根即 `Device<PcapHandle, PcapTask>`（只实例化一次，全部卡共用状态机 /
-// 锁骨架 / 提交口），别名只为调用面留个族名（daq() 出借、TaskAwaiter<PcapDevice>）。
-// 每张卡一个 final 设备子类直接继承，只添四样：工厂 makeAcqTask（非虚，官邸自己的公开口）
-// + 收集器工厂 makeResult（Device<H,T> 私有虚的本卡实现，基类直上 ResultBase——族级
-// Result 不设）+ 成果改道口 submitFrame（DeviceBase 公开虚的本卡覆写）+（将来）停机命令。
-// 分层章程：本夹只出现 Task；出处词汇随消费口 submitFrame 住机制层 TaskBase.h。
-// 两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）；多卡的选卡发生在
-// 造任务处（届时若出现族基造任务点，再按消费拓扑判据恢复虚工厂——不为未到的需求立约）。
+// 2026-07-07 用户裁"完全空的继承级删掉"：族根即 `Device<PcapHandle, PcapCollector,
+// PcapAcqMeta>`（只实例化一次，全部卡共用状态机 / 锁骨架 / 提交口），别名只为调用面留个
+// 族名（daq() 出借、RunAwaiter<PcapDevice>）。同日"删除 Task"+"参数拉模式"后每张卡一个
+// final 设备子类直接继承，只添两样：三私有虚（buildCommands / expectedDurationMs /
+// makeCollector——从唯一事实源 PcapAcqMeta 现场衍生命令 / 看门狗 / 判齐容器）+ 投帧口
+// submitFrame（**具体方法非虚**：协程自持采集参数，恢复后随帧交到这——消费拓扑上投帧方
+// 都拿得到具体型号）。两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）；
+// 多卡的选卡发生在协程造 meta / 挑设备处。
 // ============================================================
-using PcapDevice = Device<PcapHandle, PcapTask>;
+using PcapDevice = Device<PcapHandle, PcapCollector, PcapAcqMeta>;

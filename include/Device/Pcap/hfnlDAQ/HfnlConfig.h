@@ -8,7 +8,7 @@
 // 夹内居民（HfnlTask / HfnlProcessor / HfnlWorker）经手写形参结构体摆渡自己夹子的常量
 // （一个参数四处露脸：店、Config 声明、官邸填发、消费点）——纪律修正为：
 //   **店 = 型号夹宪法，夹内皆可读、夹外不可及**（UI 型号页直读者除外：DAQDock / RUNDock）。
-//   形参结构体只立在真正的通用边界上（ChartWidget / Params / TaskBase / 机制层——接收方
+//   形参结构体只立在真正的通用边界上（ChartWidget / Params / 机制层——接收方
 //   不得认识出处才立表）；同夹居民直读本宪法。
 // 名字带型号前缀而非裸"DeviceConfig"：装配根（RUNManager）同 TU 包含多家设备头，裸名
 // namespace 会静默合并撞名。

@@ -20,7 +20,7 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/PcapTask.h" // ProfilePhase / PcapPcapAcqMeta（采集参数词汇——官邸从任务摘录下发；FramePtr 随 TaskBase.h 来）
+#include "Device/Pcap/PcapCollector.h" // ProfilePhase / PcapAcqMeta（采集参数词汇——协程自持随帧交官邸下发；FramePtr 随 CollectorBase.h 来）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -259,8 +259,8 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
 // shared_ptr）→ HfnlWorker。量程/算法常量各自直读宪法 HfnlConfig；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从设备根虚 submitFrame
-// 进来（官邸覆写：杀鸡取卵 + 帧/出处直投本类——采集/测试协程对本类零认知；原
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从官邸具体 submitFrame
+// 进来（杀鸡取卵 + 帧/出处直投本类——采集/测试协程对本类零认知；原
 // installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡）。本类随卡走，是型号知识，故住 hfnlDAQ/。
 // ============================================================
 class HfnlProcessor : public QThread
@@ -333,7 +333,7 @@ signals:
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的
-    //   submitTask 信号用 **PMF + QueuedConnection** 接到 HfnlWorker::process（receiver=
+    //   submit 信号用 **PMF + QueuedConnection** 接到 HfnlWorker::process（receiver=
     //   worker → 跨线程投递，且 ~worker 自动断连）。exec() 退出后局部 shared_ptr 在本 worker
     //   线程内 RAII 析构 worker。全程无裸 new/delete、无 lambda、无悬空捕获之忧。
     void run() override

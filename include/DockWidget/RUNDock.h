@@ -14,7 +14,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / TaskAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；SqafDevice::kModel 经此可达
 #include "Widgets/AppStatusBar.h"
@@ -337,8 +337,8 @@ private:
         status_.showMessage(QString("云台 前往标定位 (%1°, %2°)...")
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
-        auto result = co_await TaskAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), runManager_.sqaf().makeAngleTask(std::move(target)));
+        auto result = co_await RunAwaiter<SerialDevice>(
+            runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
         if (!result)
         {
             status_.showMessage("云台 指向失败 / 已取消");

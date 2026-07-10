@@ -8,7 +8,7 @@
 #include <QList>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
-#include "Device/Sleep/stdSleep/SleepTask.h" // SleepTask / SleepResult（型号层：虚拟设备的"型号"即标准库）
+#include "Device/Sleep/stdSleep/SleepCollector.h" // SleepCollector（型号层：虚拟设备的"型号"即标准库）
 #include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠协议全典（identity 处理器 + 毫秒数↔字节词典，对仗 SerialProtocol）
 
 // ============================================================
@@ -16,7 +16,7 @@
 //
 //   SleepParams（空占位） + SleepSession（condition_variable 截止等待会话）
 //     → SleepHandle（HandleBase<SleepSession> 薄句柄）
-//       → SleepDevice（Device<SleepHandle, SleepTask> 锁骨架 + 状态机）
+//       → SleepDevice（Device<SleepHandle, SleepCollector> 锁骨架 + 状态机）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -140,16 +140,18 @@ signals:
 // ============================================================
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SleepDevice
-// 任务/结果（SleepTask / SleepResult）与协议全典（identity 处理器 + 毫秒数词典）在型号夹
+//   DeviceBase（锁骨架/非模板） ← Device<H,C>（状态机） ← SleepDevice
+// 收集器（SleepCollector）与协议全典（identity 处理器 + 毫秒数词典）在型号夹
 // Device/Sleep/stdSleep/—— 跟真实设备一样的分层（睡眠的"协议"含词典故随型号夹；
 // Serial/Pcap 的纯传输协议住族根）。
 //
 // 伪设备没有 UI 连接入口，构造即自连（永远 isOpen），这样协程随时能
-// submitTask。其余（tryLock/releaseLock/cancel/submitTask、断联处理）
-// 全部继承自 Device<SleepHandle, SleepTask>。
+// submitRun。其余（tryLock/releaseLock/cancel/submitRun、断联处理）
+// 全部继承自 Device<SleepHandle, SleepCollector, int>——meta 即"等多少毫秒"（一次等待
+// 的唯一事实源，命令/看门狗/收集器由官邸 StdSleepDevice 三私有虚现场衍生）。
+// 薄类真内容 = 自连对称 + 撤表停机命令（三虚留给官邸，本类仍抽象）。
 // ============================================================
-class SleepDevice : public Device<SleepHandle, SleepTask>
+class SleepDevice : public Device<SleepHandle, SleepCollector, int>
 {
     Q_OBJECT
 
@@ -165,12 +167,6 @@ public:
     ~SleepDevice() override { handle().disconnectFromDevice(); }
 
 private:
-    // 结果容器工厂（Device<H,T> 私有虚，[worker] 调）：睡眠只有一种结果——收到点帧即完成。
-    [[nodiscard]] std::unique_ptr<SleepResult> makeResult(const std::shared_ptr<const SleepTask> &) const override
-    {
-        return std::make_unique<SleepResult>();
-    }
-
     // 设备级中止命令：撤表（finishRun(nullptr) 发它把会话的截止表撤掉）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {

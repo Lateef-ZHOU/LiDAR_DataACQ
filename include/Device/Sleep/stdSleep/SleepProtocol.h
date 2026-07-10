@@ -9,7 +9,7 @@
 //
 // 对表真实设备：等价 SerialProtocol 之于 GMB——协议词典骑在协议处理器上，随设备族住 Device/Sleep/。
 // 伪设备没有传输层、没有成帧没有校验，词典（毫秒数 ↔ 字节）即整个协议栈，故处理器两向皆 identity：
-//   · feed：到点回传的时长字节原样 Accept 上抛（SleepResult 解码物尽其用）；
+//   · feed：到点回传的时长字节原样 Accept 上抛（SleepCollector 解码物尽其用）；
 //   · wrap：命令 payload 无信封可上，原样落 doSend（会话解码起表——会话即"硬件"）。
 // 本类同时是处理器族的 identity 元素（原 TransparentProcessor 已并入——它唯一的用户就是本会话；
 // 将来若出现第二个无线协议会话，再把 identity 半边拆回通用 Transparent）。
@@ -31,7 +31,7 @@ public:
     [[nodiscard]] Processed feed(const QByteArray &raw, const SleepParams &) override { return accept(raw); }
     [[nodiscard]] QByteArray wrap(const QByteArray &payload, const SleepParams &) const override { return payload; }
 
-    // ── 词典半边（SleepTask/SleepDevice 取词下发、SleepSession 与 SleepResult 解码）──
+    // ── 词典半边（官邸工厂/SleepDevice 取词下发、SleepSession 与 SleepCollector 解码）──
     static constexpr qint32 kDisarm = -1;
 
     [[nodiscard]] static QByteArray encodeMs(qint32 ms)

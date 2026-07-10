@@ -9,14 +9,14 @@
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
 #include "Device/Serial/SerialProtocol.h" // 传输协议（只管信封：FF/地址/校验和；族根件）；含 Verdict / Processed
-#include "Device/Serial/SerialTask.h" // SerialTask / SerialResult（族级任务/结果——种类多态族内自留）
+#include "Device/Serial/SerialCollector.h" // SerialCollector 家族（族级收集器——Angle/Direc 判据逻辑）
 
 // ============================================================
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   SerialParams（参数） + SerialSession（libserialport 同步阻塞会话）
 //     → SerialHandle（HandleBase<SerialSession> 薄句柄）
-//       → SerialDevice = Device<SerialHandle, SerialTask>（别名族根：锁骨架 + 状态机，官邸直接继承）
+//       → SerialDevice = Device<SerialHandle, SerialCollector>（别名族根：锁骨架 + 状态机，官邸直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
@@ -134,13 +134,13 @@ private:
 // ============================================================
 // SerialDevice — 串口 / 云台 族根 = 模板实例本身（**别名声明，不设类**；对齐 Pcap）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,T>（状态机） ← SerialDevice(=别名) ← SqafDevice（型号官邸）
+//   DeviceBase（锁骨架/非模板） ← Device<H,C>（状态机） ← SerialDevice(=别名) ← SqafDevice（型号官邸）
 //
-// 2026-07-07 用户裁"对齐 hfnl/pcap"：原族根类两条内容各有去处——
-//   · 虚工厂 makeAngleTask/makeDirecTask **去虚收官邸**（消费拓扑判据：RUNManager 用具体
-//     成员 ptz_、RUNDock/GMBDock 改经 sqaf() 具体出借口，族基造任务点清零，空契约不立）；
-//   · makeResult 种类转询（plan->makeResult() 一行）随官邸 SqafDevice 实现 Device<H,T> 私有虚。
-// 族名只为调用面留（ptz() 出借、TaskAwaiter<SerialDevice>、Locker）。
+// 2026-07-07 用户裁"对齐 hfnl/pcap"+"删除 Task"+"参数拉模式"：族根即
+// `Device<SerialHandle, SerialCollector, SerialMoveMeta>`。命令 / 看门狗 / 收集器由官邸
+// SqafDevice 三私有虚从唯一事实源 SerialMoveMeta 现场衍生（种类分派 Angle/Direc 收在
+// 三虚实现里，判到位逻辑仍在收集器子类）。
+// 族名只为调用面留（ptz() 出借、RunAwaiter<SerialDevice>、Locker）。
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
-using SerialDevice = Device<SerialHandle, SerialTask>;
+using SerialDevice = Device<SerialHandle, SerialCollector, SerialMoveMeta>;
