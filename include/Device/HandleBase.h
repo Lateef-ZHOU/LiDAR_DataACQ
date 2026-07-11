@@ -29,9 +29,10 @@
 // ── 线程纪律（严格遵守，对齐 Device 层标记法）───────────
 //   · 主线程函数：connectToDevice / disconnectFromDevice / isOpen / send —— 标记 [主]
 //   · worker 线程函数：run() 及其调的 onSessionUp/Down、connectionChanged —— 标记 [worker]
-//   · session_ 是跨线程**数据**（worker 建/毁，主线程要用）：函数指针那套救不了数据寿命，
-//     故照抄 Device 的 cachedMeta_ 范式——**唯一强引用在 run() 栈上（worker 即所有者），
-//     成员只存 atomic<weak_ptr> 观测口**，主线程 lock() promote 出局部强引用再用：worker
+//   · session_ 是跨线程**数据**（worker 建/毁，主线程要用）：数据寿命只能靠 refcount 续命
+//     ——**唯一强引用在 run() 栈上（worker 即所有者），成员只存 atomic<weak_ptr> 观测口**
+//     （与 Device 的 collector_ 同理：原子保指针完整、智能指针保活），主线程 lock()
+//     promote 出局部强引用再用：worker
 //     中途 reset 也只是放掉所有权，会话对象活到主线程用完（析构因此可能落在主线程：
 //     sp_close/pcap_close/cv 均无线程亲和，安全）。weak 的关键红利：强引用亡则自动过期，
 //     isOpen 的真值**结构导出**，不靠"reset 前先 store(nullptr)"的顺序纪律。原 unique_ptr

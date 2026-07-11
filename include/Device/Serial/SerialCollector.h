@@ -36,7 +36,7 @@ struct SerialMoveMeta
 class SerialCollector : public CollectorBase
 {
 public:
-    // 最终回传角（**协程消费口**：co_await 拿到 unique_ptr<const SerialCollector> 后读实测姿态。
+    // 最终回传角（**协程消费口**：co_await 拿到 shared_ptr<const SerialCollector> 后读实测姿态。
     // 2026-07-07 用户点明本族收集器的消费者即协程——未来采集协程可拿此实测角经标定换算
     // 喂 PcapAcqMeta.world，取代 plan 预算值；接机后接线）。公开口自带样本守卫：无样本返
     // 零值（正常交付必有样本——checkComplete 过不了；防的是取消路径半成品被误读）。
@@ -48,9 +48,10 @@ public:
 protected:
     SerialCollector() { reserve(kSampleBytes); }
 
-    void doFeed(const QByteArray &data) override
+    // 双流选 data（官邸 parseData 折出的角度滑窗快照——本族的消费对象是语义流，raw 占位）。
+    void doFeed(const QByteArray & /*raw*/, const QByteArray &data) override
     {
-        // 来源是 HandleBase fromRawData 的非拥有视图，下一包会覆写 → 必须深拷贝；
+        // 来源是官邸 angle_ 滑窗的 fromRawData 非拥有视图，下一包会覆写 → 必须深拷贝；
         // clear()+append() 复用 reserve 的 32B buffer，无 realloc。
         clear();
         append(data);

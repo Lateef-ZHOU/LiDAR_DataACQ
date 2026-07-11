@@ -197,23 +197,26 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //
 // ── 线程通信非对称 ─────────────────────────────────────
 //   worker → 主：invokeMethod（主是 Qt 事件循环，随便投）
-//   主 → worker：atomic<FeedFn>（FeedFn=函数指针；worker 是 pcap_loop / 阻塞 read / cv 等待，
-//                一律无事件循环，只能靠原子换函数指针偷改流水线分支）
-//   推论：feed_ 是 atomic<void(*)(Device*,const QByteArray&)>，lock-free——函数指针指向静态代码、
-//        无生命周期账，onData_ load 出的值哪怕调用期被主线程改写也能跑到 ret（数据做不到，
-//        必须 refcount 续命；这是函数指针不可替代的性质，换得 lock-free + 零分配 + 零 refcount）。
-//        nullptr=idle（无独立 idleFn）。collector_ 由 worker 独占（initFn worker 侧经 spec 工厂出，
-//        全程只 worker 碰，无跨线程写）。resendTimer_ 主独占；cachedMeta_ 主写 + worker initFn 读
-//        1 次——meta 本就 shared<const>（worker 只读编译期强制）；恢复器 onDone_ [仅主] 成员，
-//        worker 不可及：视图 const 程度 = 线程权限。
+//   主 → worker：atomic<shared_ptr<CollectorT>>（worker 是 pcap_loop / 阻塞 read / cv 等待，
+//                一律无事件循环，只能靠原子上/下架收集器改变流水线行为）
+//   推论：**收集器本身即状态**（有无=是否 idle）——收集过程的多态嫁接在 Collector 自身，
+//        最符合第一性原理；原 atomic<FeedFn> 三态（nullptr/initFn/accumulateFn）的函数多态
+//        整体消亡：init 相位存在的唯一理由是"创建要 meta 而 meta 在主线程"，创建权收回
+//        主线程（startRun/onResendTimeout 手里就攥着 meta，当场 makeCollector 上架）后
+//        相位无物可指。数据寿命由 shared_ptr 自理：worker load 出局部强引用，喂入期间
+//        主线程换/清架子也保活到本包 ret（当年选函数指针正是因为裸数据做不到这点——
+//        refcount 就是那笔"续命账"，现在明码标价付掉）。代价=每包一次自旋锁（MSVC
+//        atomic<shared_ptr> 非 lock-free）+ refcount ±1，store 一个 run 仅数次、竞争趋零，
+//        纳秒级 vs 每包 memcpy 微秒级——测不出。collector_ 主建 worker 喂：上架后主线程
+//        不再解引用（纪律）；resendTimer_ / cachedMeta_ / onDone_ 全 [仅主]，worker 不可及。
 //
-// ── 数据流（状态机：nullptr=idle / initFn / accumulateFn）────────────────
-//   主线程 onResendTimeout → feed_ = &initFn (atomic store) + 重发命令 + 起 timer
-//   worker 拿到包 → onData_ 先经私有虚 parseData 解语义（Serial 折应答帧成角度快照；返空=
-//   本批无产出，丢弃）→ 走 feed_ 当前函数（nullptr 则丢包，stop 路径 clearRun 亦 store nullptr）：
-//     initFn      : cachedMeta_ promote 看 meta → makeCollector(*meta) 现场衍生新鲜容器 → 切 accumulate → 处理本包
-//     accumulateFn: collector_->feed(data)；满则 invokeMethod hop 回主线程 finishRun + feed_=nullptr
-//   finishRun (主) → clearRun（停 timer + 清 cachedMeta_ + 摘出恢复器）→ onDone(collector)
+// ── 数据流（两态：collector_ 空=idle / 非空=收集中）────────────────
+//   主线程 startRun/onResendTimeout → makeCollector(*meta) 新鲜容器原子上架 + 发命令 + 起 timer
+//   worker 拿到包 → onData_ 先经私有虚 parseData 解语义（Serial 折应答帧成角度快照；默认
+//   占位空产出）→ load 收集器（空=idle 丢包，stop 路径 clearRun 亦下架）→ feed(raw, data)
+//   双流喂入（一次调用链内 raw 全程存活，两个句柄一并递到消费点，收集器自选消费流）；
+//   满则自行下架（后续包立即静默）+ invokeMethod hop 回主线程 finishRun
+//   finishRun (主) → clearRun（停 timer + 清 meta 观测 + 下架 + 摘出恢复器）→ onDone → consumeData
 //
 // ── 上抛通道（两路完全独立）─────────────────────────────
 //   · 运行成果 → 走 one-shot 恢复器：Awaiter 提交时装入单槽 onDone_，finishRun 经 clearRun
@@ -237,15 +240,6 @@ public:
     // 载荷 shared<const>：成果由数据链路钩子 consumeData（子类管线）与协程**共享**——
     // 帧视图经 CollectorBase::frameOf aliasing 与收集器共寿，谁后释放都安全。
     using DoneFn = std::function<void(std::shared_ptr<const CollectorT>)>;
-    // 流水线分支以函数指针形式存在，原子换指针即切状态。函数指针指向静态代码、无生命周期账：
-    // onData_ 里 load 出的值哪怕调用期被主线程改写，正在跑的这一帧也能无缝跑到 ret——数据
-    // 对象做不到（pointee 可能被 free，必须 refcount 续命）。这是选函数指针而非 atomic<shared_ptr>
-    // 的根：换得 lock-free + 零额外分配 + 零 refcount。代价是收集器退回 worker 独占成员、initFn
-    // 须在 worker 侧经 spec 工厂出容器（跨线程读 spec，但工厂 const 视图调用、实际安全）。
-    using FeedFn = void (*)(Device *, const QByteArray &);
-
-    static_assert(std::atomic<FeedFn>::is_always_lock_free,
-                  "FeedFn 原子操作必须 lock-free（普通函数指针通常 1 word，应自动满足）");
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : DeviceBase(statusBar, parent), handle_(statusBar, onData_)
@@ -260,13 +254,13 @@ public:
     {
         // ① 先停 handle 的 I/O worker 并 join（幂等：stopRequested_ + breakLoop + wait）。
         //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onData_，
-        //    访问已析构的 feed_ / collector_，或对半毁对象做虚调用 parseData（UAF）。
+        //    访问已析构的 collector_，或对半毁对象做虚调用 parseData（UAF）。
         //    join 之后再无 worker 回调，下面的 finishRun 与成员析构都在单线程语境下安全。
         handle_.disconnectFromDevice();
         // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
         // 是 ~RUNManager：协程成员先于设备析构，coro-teardown 只 reset 锁、不再停
-        // 设备）遗留的运行态在此收口——finishRun(nullptr) 把 feed_ 切回 idle 静默
-        // worker、停 timer、清 plan。空闲设备调它是 no-op（plan 空，见 finishRun）。
+        // 设备）遗留的运行态在此收口——finishRun(nullptr) 经 clearRun 下架收集器静默
+        // worker、停 timer、清 meta 观测。空闲设备调它是 no-op（摘出物皆空）。
         // 体内调时具体设备已先析构，动态类型是 Device<H,T>，finishRun 是本层私有
         // 实体函数（非虚），安全。
         finishRun(nullptr);
@@ -313,7 +307,7 @@ private:
             statusBar_.showMessage("设备未连接，无法启动运行计划");
             return false;
         }
-        cachedMeta_.store(meta);
+        cachedMeta_ = meta;
         onDone_ = std::move(onDone);
         onResendTimeout();
         return true;
@@ -328,7 +322,7 @@ private:
     //   releaseLock 不再进这条路——锁层与停机已解耦。
     //
     // 为何拆两段（关键）：恢复器同步 resume，DAQ 测试这类循环协程会在 resume 里
-    //   立刻 co_await 下一个 run → 同设备 startRun 重建 cachedMeta_/onDone_/feed_/timer。
+    //   立刻 co_await 下一个 run → 同设备 startRun 重建 cachedMeta_/onDone_/collector_/timer。
     //   若清状态与 fire 同处一函数，正确性就只能靠"清在前、fire 在最后一句"的纪律
     //   护着（fire 后再碰任何成员都会损坏 resume 期间重建的新状态）。拆出 clearRun：
     //   它一手包办全部成员清理、返回摘出物；finishRun 之后手里只剩局部量，
@@ -344,10 +338,9 @@ private:
     //     不可见，访问控制保证），两者不相扰。
     //   · consumeData **不判空直传指针**（用户原则：由最终解引用者判空，传一次判一次
     //     效率极低）；两个消费者共享成果、互不知晓；恢复器 one-shot，谁重复调都幂等。
-    void finishRun(std::unique_ptr<const CollectorT> collector)
+    void finishRun(std::shared_ptr<const CollectorT> result)
     {
         auto [meta, onDone] = clearRun();
-        const std::shared_ptr<const CollectorT> result(std::move(collector));
         if (!result)
             handle_.send(buildStopCommand()); // 虚，派发到具体设备的中止命令（默认空）
         if (onDone)
@@ -356,18 +349,19 @@ private:
     }
 
     // [主] 停状态机并摘出 {meta, 恢复器}：promote cachedMeta_（meta 交 finishRun 的数据链路
-    //   继续发光发热——处理/保存都以它为出处）、停 timer、清观测、feedFn 回 idle、exchange
+    //   继续发光发热——处理/保存都以它为出处）、停 timer、清观测、收集器下架（=回 idle，
+    //   worker 下一包 load 到空即丢；正喂着的那包由 worker 局部强引用保活到 ret）、exchange
     //   摘出 onDone_（成员即清空）。返回后设备已彻底 idle——后续 resume 里同设备 startRun
     //   写入的全新状态，本调用链不会再碰（手里只剩返回的局部量）。
-    //   幂等：连续调用安全（timer.stop / store({}) / store(nullptr) / exchange 都幂等，
+    //   幂等：连续调用安全（timer.stop / reset / store(nullptr) / exchange 都幂等，
     //   第二次返回空对）。"有 run 在飞"的真值 = 摘出的恢复器非空。
     //   [[nodiscard]]：摘出的恢复器必须被调用，否则协程永远挂起——禁止悄悄丢弃。
     [[nodiscard]] std::pair<std::shared_ptr<const MetaT>, DoneFn> clearRun()
     {
-        auto meta = cachedMeta_.load().lock(); // 先 promote 后清——摘出的 meta 供数据链路消费
+        auto meta = cachedMeta_.lock(); // 先 promote 后清——摘出的 meta 供数据链路消费
         resendTimer_.stop();
-        cachedMeta_.store(std::weak_ptr<const MetaT>{});
-        feed_.store(nullptr, std::memory_order_release);
+        cachedMeta_.reset();
+        collector_.store(nullptr);
         return {std::move(meta), std::exchange(onDone_, nullptr)};
     }
 
@@ -393,72 +387,35 @@ private:
             releaseLock(l);
     }
 
-    // [主] 超时未完成 — 让 worker 下一包重新起收集器 + 重发命令。只翻函数指针（lock-free，无数据
-    //   搬运）；真正的容器创建落在 worker 的 initFn，collector_ 始终 worker 独占。
+    // [主] 超时未完成 — 新鲜容器原子上架（旧的半填容器随之被丢弃；worker 正喂着的那包
+    //   由其局部强引用保活到 ret，数据寿命 shared_ptr 自理）+ 重发命令 + 重起 timer。
     //   命令与看门狗时长**现场衍生**（拉模式：meta 是唯一事实源，不存快照——纯函数同 meta
     //   同输出，重发即重算，语义等价"原样重发"）。promote 出的局部 shared 撑住解引用期。
     void onResendTimeout()
     {
-        const auto meta = cachedMeta_.load().lock();
+        const auto meta = cachedMeta_.lock();
         if (!meta)
             return;
-        feed_.store(&initFn, std::memory_order_release);
+        collector_.store(makeCollector(*meta)); // 新鲜容器——从唯一事实源现场衍生，上架即换态
         handle_.send(buildCommands(*meta));
         resendTimer_.start(expectedDurationMs(*meta));
     }
 
-    // ── 基类 FeedFn 槽（worker 流水线，子类无需也不应触碰）─────
-    //   idle 态 = feed_ 为 nullptr（无独立 idleFn）；onData_ 判空跳过。
-
-    // [worker] 起新收集器，切 accumulate，本包顺手处理。唯一读 cachedMeta_ 的 worker 函数：
-    //          load().lock() promote 一次到栈上局部，使用期内 meta 不被主线程析构
-    //          （promote 失败=Awaiter 已亡，回 idle 丢包）。meta 本就是 **shared<const>**
-    //          （用户裁的签名）——worker 天然只有读权，经 const 虚工厂 makeCollector 现场
-    //          衍生，"跨线程读实际安全"是编译期强制；恢复器（真突变）是主线程的权力
-    //          （onDone_ [仅主] 成员，worker 不可及）。
-    static void initFn(Device *self, const QByteArray &raw)
-    {
-        const std::shared_ptr<const MetaT> meta = self->cachedMeta_.load().lock();
-        if (!meta)
-        {
-            self->feed_.store(nullptr, std::memory_order_release);
-            return;
-        }
-        self->collector_ = self->makeCollector(*meta); // 新鲜容器——从唯一事实源现场衍生
-        self->feed_.store(&accumulateFn, std::memory_order_release);
-        accumulateFn(self, raw);
-    }
-
-    // [worker] 喂入；满则 hop 回主线程做善后 + 切回 idle(nullptr)。hop 走 functor 形 invokeMethod
-    //          （Qt 6 支持 move-only 参数排队），直接搬 unique_ptr。
-    static void accumulateFn(Device *self, const QByteArray &raw)
-    {
-        if (self->collector_->feed(raw))
-        {
-            // functor 形（lambda）才真支持 move-only 参数排队；PMF 形（&Device::finishRun）
-            // 走元类型 marshal，会试图拷贝 unique_ptr。
-            QMetaObject::invokeMethod(
-                self,
-                [self, r = std::move(self->collector_)]() mutable
-                { self->finishRun(std::move(r)); },
-                Qt::QueuedConnection);
-            self->feed_.store(nullptr, std::memory_order_release);
-        }
-    }
-
     // [worker] 私有虚可变点：设备数据流的**语义解析**（每包必经，独立于任务存活）。会话协议
     //   只管信封（成帧/校验，见 ProtocolBase），字节到设备这层才有语义——官邸 SqafDevice 折
-    //   应答帧成角度滑窗快照（顺带刷状态栏实时角度）；Pcap/Sleep 的会话已交付完整 payload，
-    //   用默认透传（QByteArray 隐式共享，按值返回只动 refcount）。产出直接进流水线，**空产出
-    //   不设旁路**——判据在 Result（checkComplete 看样本自决），热路径不为它加分支。
+    //   应答帧成角度滑窗快照（顺带刷状态栏实时角度）。**产出与 raw 双流并递**进收集器
+    //   （feed(raw, data)，用哪个收集器自选）：值返回是拷贝不是转发（虚多态与模板转发互斥，
+    //   变换者的存在又封死引用返回），但一次调用链内 raw 全程存活——原件句柄不因中转丢失，
+    //   直接一并递到消费点。默认实现即"无语义产出"占位（Pcap/Sleep 收集器直吃 raw，
+    //   连透传那次 refcount 都省了——返回 null 实例零成本），不再是透传。
     //   与 TX 侧对望：传输协议只管信封，词汇/语义归设备（官邸）。
-    [[nodiscard]] virtual QByteArray parseData(const QByteArray &raw) { return raw; }
+    [[nodiscard]] virtual QByteArray parseData(const QByteArray & /*raw*/) { return {}; }
 
     // ── 三私有虚：一次运行的三样衍生物，从唯一事实源 meta 现场衍生（拉模式——机制层持
     //    meta"随时找子类要"，不存快照，与 meta 无状态同步问题；曾经的 RunSpec 一次性打包
-    //    被用户否）。全部 const + 纯函数纪律（同 meta 同输出）：buildCommands/expectedDurationMs
-    //    [主] onResendTimeout 每轮重算；makeCollector [worker] initFn 调（跨线程 const 调用
-    //    安全同原 makeResult 先例——只读宪法/意图，设备寿命盖过 worker）。──
+    //    被用户否）。全部 const + 纯函数纪律（同 meta 同输出），三件皆 [主] onResendTimeout
+    //    每轮重算（makeCollector 原 [worker] initFn 调——创建权随 init 相位消亡回归主线程，
+    //    跨线程 const 调用的论证不再需要）。──
     // 运行命令（启动发送 + 看门狗超时重算重发——纯函数语义等价"原样重发"）。
     [[nodiscard]] virtual QList<QByteArray> buildCommands(const MetaT &meta) const = 0;
     // 完成看门狗时长（ms）。
@@ -481,22 +438,36 @@ private:
 
     // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与私有虚——
     //   不再经成员函数转发层，链路一眼见底）：私有虚 parseData 解语义（const& 接住返回值，
-    //   延寿到语句尾、零具名拷贝）→ 走 feed_ 当前流水线分支（load 出函数指针即值语义，调用
-    //   期不惧主线程改写；nullptr=idle 丢包）。不判空产出——判据在 Result，热路径不加分支。
+    //   延寿到语句尾、零具名拷贝）→ load 收集器（局部强引用保活整包处理期，主线程换/清架
+    //   都不慌；空=idle 丢包）→ **raw + data 双流喂入**（一次调用链内 raw 全程存活，两个
+    //   句柄一并递到消费点，收集器自选——不为"选哪个"在热路径加分支或判空）；满则当场下架
+    //   （后续包立即静默）+ hop 回主线程收尾。
+    //   看门狗换新与本包判齐赛跑的极端窗口：判齐的旧容器数据完整有效，照常交付正确
+    //   （看门狗只是虚惊），下架顺手清掉新容器亦无妨——run 本来就随 finishRun 结束。
     //   **声明必须先于 handle_**（成员按声明序初始化，ctor 把成品转交 Handle）。
     const DataCallback onData_ = [this](const QByteArray &raw)
     {
         const QByteArray &data = parseData(raw); // 每包必经（官邸覆写内挂实时展示）
-        if (const auto fn = feed_.load(std::memory_order_acquire))
-            fn(this, data);
+        if (auto c = collector_.load(); c && c->feed(raw, data))
+        {
+            collector_.store(nullptr); // 先下架再 hop：已判齐容器不再受喂
+            QMetaObject::invokeMethod(
+                this,
+                [this, r = std::shared_ptr<const CollectorT>(std::move(c))]() mutable
+                { finishRun(std::move(r)); },
+                Qt::QueuedConnection);
+        }
     };
 
     HandleT handle_;
 
-    std::unique_ptr<CollectorT> collector_; // [仅 worker] 独占；initFn 建、accumulateFn 喂/交
-    std::atomic<FeedFn> feed_{nullptr};     // [跨线程：原子] nullptr=idle；lock-free
-    std::atomic<std::weak_ptr<const MetaT>> cachedMeta_; // [主写 + worker initFn 读]：唯一事实源的 weak
-    // 观测，Awaiter 持唯一 shared —— 读侧 .load().lock() promote，promote 失败即 Awaiter 已亡。
+    // [跨线程：原子] 收集器即状态机（空=idle / 非空=收集中）：主线程 makeCollector 上架
+    // （startRun→onResendTimeout）、clearRun 下架，上架后主线程不再解引用；worker 每包 load
+    // 局部强引用喂入、判齐自行下架。MSVC atomic<shared_ptr> 是自旋锁实现（非 lock-free），
+    // 但 store 一个 run 仅数次、竞争趋零——每包代价一次自旋锁 + refcount ±1，纳秒级。
+    std::atomic<std::shared_ptr<CollectorT>> collector_;
+    std::weak_ptr<const MetaT> cachedMeta_; // [仅主] 唯一事实源的 weak 观测：Awaiter 持唯一
+    // shared——promote 失败即 Awaiter 已亡（worker 读取点随 init 相位消亡，原子性同步降级）。
     DoneFn onDone_;      // [仅主] one-shot 恢复器单槽（submitRun 装、clearRun 摘出即清）
     QTimer resendTimer_; // [仅主]
 };

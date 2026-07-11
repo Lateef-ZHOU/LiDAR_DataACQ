@@ -25,7 +25,8 @@ public:
     HfnlCollector() { reserve(HfnlConfig::allSpecByte); }
 
 private:
-    void doFeed(const QByteArray &data) override { append(data); }
+    // 双流选 raw（会话已剥完 UDP 信封、交付整包 payload——parseData 用默认占位空产出）。
+    void doFeed(const QByteArray &raw, const QByteArray & /*data*/) override { append(raw); }
 
     [[nodiscard]] bool checkComplete() const override { return size() >= HfnlConfig::allSpecByte; }
 };
@@ -38,8 +39,8 @@ private:
 // 本类直接继承，补四件型号事：
 //   ① 三私有虚 buildCommands / expectedDurationMs / makeCollector——机制层持唯一事实源
 //      PcapAcqMeta"随时找子类要"（拉模式，无衍生物快照）：p0/p1 命令（与 meta 无关，固定
-//      双包）、看门狗（采集时长 + 2s 余量）、判齐容器（HfnlCollector，[worker] 每次重发出
-//      新鲜容器）；
+//      双包）、看门狗（采集时长 + 2s 余量）、判齐容器（HfnlCollector，[主] 每次重发出
+//      新鲜容器上架）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
 //      的彻底形态（原 HfnlDAQ 模块已裁撤）：图表与累积数据同设备共寿命，断线重连都在。
 //      挂载归 AppWindow（经 processor() 出借 widget）；
@@ -91,7 +92,7 @@ private:
     {
         return (meta.durationSec + 2) * 1000;
     }
-    // 判齐容器（[worker] 每次看门狗重发出新鲜容器）：判齐是逻辑不是参数，与 meta 无关。
+    // 判齐容器（[主] 每次看门狗重发出新鲜容器上架）：判齐是逻辑不是参数，与 meta 无关。
     [[nodiscard]] std::unique_ptr<PcapCollector> makeCollector(const PcapAcqMeta &) const override
     {
         return std::make_unique<HfnlCollector>();

@@ -10,7 +10,7 @@
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
 //
-// Device 把成员 lambda onData_（私有虚 parseData 解语义 → feed_ 流水线）交给 Handle 构造，
+// Device 把成员 lambda onData_（私有虚 parseData 解语义 → 收集器流水线）交给 Handle 构造，
 // Handle 在每次建会话时转交给 Session；协议处理器裁决为 Accept 后 Session 经它上抛给 Device。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;

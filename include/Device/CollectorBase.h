@@ -21,10 +21,14 @@
 //     外部看不到 QByteArray API，只看收集器自己的接口
 //
 // NVI 模板方法：基类持有 frozen_，派生类只实现"做事 + 判完成"两个算法步骤：
-//   feed(data) → bool 完成态：         isComplete():
+//   feed(raw, data) → bool 完成态：      isComplete():
 //     ① frozen_ ? return true            return frozen_   ← O(1) 读
-//     ② doFeed(data)
+//     ② doFeed(raw, data)
 //     ③ checkComplete() → 冻结 → 返回
+//
+// 喂入是**双流**（raw=会话原始帧 / data=parseData 语义产出），用哪个收集器自选：
+//   一次调用链内 raw 全程存活，parseData 值返回只是复制了一个句柄、原件并没消失——
+//   把两个句柄都递到消费点，信息不因中转而丢失（Hfnl/Sleep 吃 raw，Serial 吃 data）。
 //
 //   "完成"是单调状态（一旦达到永不回退），值得 memo。
 //   收益：每次 feed 周期里重的 checkComplete() 只跑一次；外部 isComplete()
@@ -39,11 +43,11 @@ public:
     virtual ~CollectorBase() = default;
 
     // 返回值：本次 feed 之后是否进入完成态（含此前已冻结的情况）
-    bool feed(const QByteArray &data)
+    bool feed(const QByteArray &raw, const QByteArray &data)
     {
         if (frozen_)
             return true;
-        doFeed(data);
+        doFeed(raw, data);
         if (checkComplete())
         {
             frozen_ = true;
@@ -71,8 +75,10 @@ public:
     }
 
 protected:
-    // 派生类的算法实现 —— 不直接对外暴露，由基类 feed 编排调用
-    virtual void doFeed(const QByteArray &data) = 0;
+    // 派生类的算法实现 —— 不直接对外暴露，由基类 feed 编排调用。双流任选其一消费
+    // （另一个形参占位即可）：raw / data 都是调用栈上的 const 视图，只在本次调用内有效，
+    // 要跨包留存必须深拷贝（QByteArray append/= 即可，CoW 帮不上 fromRawData 视图）。
+    virtual void doFeed(const QByteArray &raw, const QByteArray &data) = 0;
     [[nodiscard]] virtual bool checkComplete() const = 0;
 
 private:

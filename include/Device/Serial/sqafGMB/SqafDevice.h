@@ -77,7 +77,7 @@ private:
         return SqafConfig::expectedDurationMs;
     }
 
-    // 收集器按 mode 出（[worker] 每次看门狗重发出新鲜容器）：Angle 判到位（target/angleTol
+    // 收集器按 mode 出（[主] 每次看门狗重发出新鲜容器上架）：Angle 判到位（target/angleTol
     // 从 meta/宪法取）、Direc 判速度归零（无参数）。
     [[nodiscard]] std::unique_ptr<SerialCollector> makeCollector(const SerialMoveMeta &meta) const override
     {
@@ -91,7 +91,8 @@ private:
     // 折进 angle_ 滑窗，本批出现过经纬度应答才有产出——产出即滑窗快照
     // [cur_h, cur_v, prev_h, prev_v]（SerialCollector 按此布局判到位，族级 RX 契约），顺手刷
     // 状态栏实时角度（AppStatusBar setter 是 signal，跨线程安全）。返回 fromRawData 零拷贝
-    // 视图：消费（Result::doFeed 深拷贝）在同一次回调栈内同步完成，angle_ 到下一包前不变。
+    // 视图，作双流喂入的 data 流（本族收集器选它，raw 占位）：消费（SerialCollector::doFeed
+    // 深拷贝）在同一次回调栈内同步完成，angle_ 到下一包前不变。
     QByteArray parseData(const QByteArray &frames) override
     {
         bool got = false;

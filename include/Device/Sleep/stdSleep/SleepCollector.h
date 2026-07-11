@@ -21,7 +21,8 @@ public:
     }
 
 private:
-    void doFeed(const QByteArray &data) override { append(data); }
+    // 双流选 raw（会话到点回传的原始帧即产品，无语义解析——parseData 用默认占位空产出）。
+    void doFeed(const QByteArray &raw, const QByteArray & /*data*/) override { append(raw); }
     [[nodiscard]] bool checkComplete() const override
     {
         return size() >= static_cast<qsizetype>(sizeof(qint32));  // 收齐一个时长即完成
