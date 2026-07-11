@@ -63,9 +63,10 @@ protected:
 // ============================================================
 // Protocol<ParamT> — 协议契约层（模板：签名带族参数类型，对仗 Device<H,T> / Session<>）
 //
-// 两条纯虚即处理器的全部对外口径（Session 模板层唯二调用点 onFrame/pacSend 各据其一）；
-// 连接参数按次递入（const&），处理器不持配置。无配置也无协议状态的实现（Pcap/Sleep）
-// override 体照常写，无状态由"零数据成员"自证。
+// 两条纯虚即处理器的全部对外口径（Session 模板层唯二调用点 onFrame_/pacSend 各据其一）；
+// 连接参数按次递入（const&），处理器不持配置；**协议状态**（字节流自己的知识）可持——
+// Serial 的成帧缓冲 buffer_、Pcap 的 ARP 表 arpTable_ 皆是。无配置也无协议状态的
+// 实现（Sleep）override 体照常写，无状态由"零数据成员"自证。
 // ============================================================
 template <typename ParamT>
 class Protocol : public ProtocolBase

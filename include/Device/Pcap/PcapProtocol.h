@@ -1,27 +1,30 @@
 #pragma once
 #include <cstring>
+#include <mutex>
+#include <vector>
 #include <QByteArray>
-#include <QString>
-#include <QtEndian>
 #include <QtGlobal>
 #include "Device/ProtocolBase.h"
-#include "Device/Pcap/PcapInfo.h" // PcapParams（连接参数——feed/wrap 按次借，本类不持）
+#include "Device/Pcap/PcapInfo.h" // 网络词汇底座（MAC/IPv4 值对象 + 四层信封 struct）+ PcapParams（连接参数——feed/wrap 按次借，本类不持）
 
 // ============================================================
-// PcapProtocol — IP/UDP/ARP 传输层协议（framing 内核 + 无状态处理器，一体）
+// PcapProtocol — IP/UDP/ARP 传输层协议处理器（裁决 + ARP 表 + 组包组合）
 //
-// 本类曾名 DAQNet（namespace 升级成 class 并与处理器彻底合并）：所有网络传输知识收在此（对称 SerialProtocol）。
-//   · framing：readEtherType / extractARPSender / extractUDPPayload / IP·UDP 校验和 /
-//              buildUDPPacket / buildARPPacket——全部 private，外部只碰 feed / wrap / formatIPv4。
-//   · RX（feed）：pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 → IPv4：剥头
-//                 accept(payload)；ARP：造应答 reject(arp 包，裁决分派经 doSend 直发回送)；其余 drop。
-//   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧。
-//   信封六元组（本机/设备 MAC/IP/端口）全部是 **Session 的连接知识**：随 PcapParams 按次递入，
-//   本类零数据成员（无状态自证）——既不持拷贝（2026-07-07"处理器不带参数"裁决），更不设
-//   RX 学习（同日"找 Session 要"裁决拆除 peerMAC_ 原子自学）。
+// 本类曾名 DAQNet。2026-07-11 词汇底座下沉 PcapInfo.h 之后，本类只剩三件事（对称 SerialProtocol）：
+//   · RX（feed）：pcap 已交付完整以太帧，PcapSession 把它**原样** feed 进来 → 按 EtherType
+//     字段分派（数据自带类型标签，switch 即分派点）：IPv4 剥头 accept(payload)；ARP（不关心
+//     发送者是谁，只看是否冲本机来——target IP 为门）问到本机的请求造应答 reject 回送、
+//     答给本机的应答记表，其余 drop。
+//   · TX（wrap）：意图 payload（设备命令）→ 完整 UDP 帧；目的 MAC 走生效序（查表 ?: 配置）。
+//   · ARP 表 arpTable_（IP→MAC 表项列表：find 覆盖 / 无则 append；协议状态非配置——"字节流
+//     自己的知识"，SerialProtocol::buffer_ 判例）。2026-07-07 拆 peerMAC_ 自学的判据是"配置
+//     给得了就不自学"（当时只有不答 ARP 的采集卡）；2026-07-11 UDP 云台（答 ARP、可后开机）
+//     把答案改了——配置给不了的部分回归学习，判据未变。**学习项压配置**：活网络的自证 >
+//     人的假设；表随会话生灭 = 免费过期语义。
 //
-// 只放 RFC 定义的、不随设备变的东西（ARP / IPv4+UDP 封包 / 校验和）；具体 payload 内容是随卡走的
-// 型号词汇——启动包 p0/p1 与参数下发（gain/duration 等）全体收口官邸（HfnlDevice::acqCommands / sendParams）。
+// 组包 = 信封逐层 write 的组合（分层是"装着一种"不是"是一种"——组合非继承，无虚函数）；
+// 帧内字段的偏移/校验和/固定值全部归各层 struct（PcapInfo.h），本类不再有裸偏移算术。
+// 信封六元组随 PcapParams 按次递入（"处理器不带参数"裁决不变）。
 // ============================================================
 class PcapProtocol final : public Protocol<PcapParams>
 {
@@ -29,163 +32,142 @@ public:
     // ── RX：完整以太帧原样喂入 → 按 EtherType 裁决（造 ARP 应答的本机身份从参数取）──
     [[nodiscard]] Processed feed(const QByteArray &frame, const PcapParams &params) override
     {
+        if (frame.size() < EtherHeader::Size)
+            return drop();
         const auto *packet = reinterpret_cast<const unsigned char *>(frame.constData());
-        switch (readEtherType(packet))
+        switch (EtherHeader::read(packet).type)
         {
-        case EtherTypeIPv4:
+        case EtherHeader::TypeIPv4:
             return accept(extractUDPPayload(packet, frame.size()));
-        case EtherTypeARP:
+        case EtherHeader::TypeARP:
         {
-            const auto sender = extractARPSender(packet);
-            return reject(buildARPPacket(params.ifaceInfo.macAddress, sender.mac, params.hostIPv4, sender.ipv4));
+            if (frame.size() < EtherHeader::Size + ArpBody::Size)
+                return drop();
+            const ArpBody arp = ArpBody::read(packet + EtherHeader::Size);
+            // 处理 ARP 不关心发送者是谁——只看"这帧是不是冲本机来的"（target IP）：
+            if (arp.op == ArpBody::OpRequest && arp.targetIP == params.hostIPv4)
+                return reject(buildARPReply(params, arp)); // 问到本机 → 造应答回送
+            if (arp.op == ArpBody::OpReply && arp.targetIP == params.hostIPv4)
+                learn(arp.senderIP, arp.senderMAC); // 答给本机 → 记表（发送者自报 IP→MAC，是谁记谁）
+            return drop();
         }
         default:
             return drop();
         }
     }
 
-    // ── TX 信封：设备命令 payload → 完整 UDP 帧（六元组即会话参数本身，按次借用）──
-    // 封包失败（MAC 长度不对）返空，pacSend 据此失败。
+    // ── TX 信封：设备命令 payload → 完整 UDP 帧（六元组即会话参数本身，按次借用；目的 MAC
+    // 走生效序 effectiveMAC）。目的 MAC 未知（未配置且未学到）返空，pacSend 据此失败。
+    // （send-miss 主动补射 = TX Verdict 词汇页，待新设备到货落地。）
     [[nodiscard]] QByteArray wrap(const QByteArray &payload, const PcapParams &params) const override
     {
-        return buildUDPPacket(params.ifaceInfo.macAddress, params.deviceMAC, params.hostIPv4,
+        return buildUDPPacket(params.ifaceInfo.macAddress, effectiveMAC(params), params.hostIPv4,
                               params.deviceIPv4, params.hostPort, params.devicePort, payload);
     }
 
-    // ── IPv4 文本形（点分十进制）：协议文本知识归协议层。BPF 过滤串 / 状态栏展示共用。──
-    [[nodiscard]] static QString formatIPv4(const quint32 ip)
+    // ── 连接期 ARP 探测帧（PcapSession::open 尾部 fire-and-forget 直发）：以太广播 + OPER=请求，
+    // 问设备 IP 的 MAC。词汇归协议、时机归生命周期所有者（open）；应答回流 feed 记表。
+    // 不答 ARP 的设备（采集卡）石沉大海零伤害——静态表项（配置）照常生效。
+    [[nodiscard]] static QByteArray buildARPRequest(const PcapParams &params)
     {
-        return QString::asprintf("%u.%u.%u.%u", ip >> 24 & 0xFF, ip >> 16 & 0xFF, ip >> 8 & 0xFF, ip & 0xFF);
+        return buildARPFrame(MAC::broadcast(), params.ifaceInfo.macAddress,
+                             {ArpBody::OpRequest, params.ifaceInfo.macAddress, params.hostIPv4,
+                              MAC{}, params.deviceIPv4});
     }
 
 private:
-    // ── 出向：UDP 完整封包（wrap 专用——外部经 pacSend 走 wrap，不直接拼帧）──
-    // 固定字段（EtherType / 版本 / IHL / ID / DF / TTL / 协议）编译期烤进 42B 头模板，一次 memcpy 落底；
-    // 变量字段（MAC / 长度 / IP / 端口 / 校验和）按偏移大端补写。校验和最后算：模板里对应字段为 0，
-    // 且 calc* 依赖的长度 / 地址 / payload 此时已全部就位。
-    [[nodiscard]] static QByteArray buildUDPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC,
-                                                   const quint32 srcIPv4, const quint32 dstIPv4,
+    // ── 出向组包：信封逐层 write（载荷先落位——UDP 校验和覆盖它）──────
+    [[nodiscard]] static QByteArray buildUDPPacket(const MAC &srcMAC, const MAC &dstMAC,
+                                                   const IPv4 &srcIPv4, const IPv4 &dstIPv4,
                                                    const quint16 srcPort, const quint16 dstPort,
                                                    const QByteArray &payload)
     {
-        if (srcMAC.size() != 6 || dstMAC.size() != 6)
-            return {};
-        static constexpr unsigned char kHeader[IPv4UDPPayloadOffset] = {
-            0, 0, 0, 0, 0, 0, /*dstMAC*/ 0, 0, 0, 0, 0, 0, /*srcMAC*/ 0x08, 0x00,             // 以太网：EtherType=IPv4
-            0x45, 0x00, 0, 0, /*总长*/ 0x00, 0x01, 0x40, 0x00, 0x40, 0x11, 0, 0, /*IP 校验和*/ // IP：版本/IHL TOS ID DF TTL=64 协议=UDP
-            0, 0, 0, 0, /*srcIP*/ 0, 0, 0, 0, /*dstIP*/                                        // IP：地址
-            0, 0, /*srcPort*/ 0, 0, /*dstPort*/ 0, 0, /*UDP 长*/ 0, 0, /*UDP 校验和*/          // UDP
-        };
-        QByteArray packet(IPv4UDPPayloadOffset + payload.size(), Qt::Uninitialized);
+        if (dstMAC.isNull())
+            return {}; // 目的 MAC 未知（未配置且未学到）：拒发，pacSend 据此失败
+        constexpr int headerSize = EtherHeader::Size + IPv4Header::Size + UdpHeader::Size; // 42
+        QByteArray packet(headerSize + payload.size(), Qt::Uninitialized);
         auto *d = reinterpret_cast<unsigned char *>(packet.data());
-        std::memcpy(d, kHeader, sizeof kHeader);
-        std::memcpy(d + IPv4UDPPayloadOffset, payload.constData(), payload.size());
-        std::memcpy(d, dstMAC.constData(), 6);
-        std::memcpy(d + 6, srcMAC.constData(), 6);
-        const auto udpLen = static_cast<quint16>(UDPHeaderSize + payload.size());
-        qToBigEndian<quint16>(static_cast<quint16>(IPv4HeaderSize + udpLen), d + 16); // IP 总长
-        qToBigEndian<quint32>(srcIPv4, d + 26);
-        qToBigEndian<quint32>(dstIPv4, d + 30);
-        qToBigEndian<quint16>(srcPort, d + 34);
-        qToBigEndian<quint16>(dstPort, d + 36);
-        qToBigEndian<quint16>(udpLen, d + 38);
-        qToBigEndian<quint16>(calcIPChecksum(d + EthernetHeaderSize, IPv4HeaderSize), d + 24);
-        qToBigEndian<quint16>(calcUDPChecksum(d + EthernetHeaderSize, d + 34, udpLen), d + 40);
+        std::memcpy(d + headerSize, payload.constData(), payload.size());
+        EtherHeader{dstMAC, srcMAC, EtherHeader::TypeIPv4}.write(d);
+        const auto udpLen = static_cast<quint16>(UdpHeader::Size + payload.size());
+        const IPv4Header ip{static_cast<quint16>(IPv4Header::Size + udpLen), IPv4Header::ProtoUDP, srcIPv4, dstIPv4};
+        ip.write(d + EtherHeader::Size);
+        UdpHeader{srcPort, dstPort, udpLen}.write(d + EtherHeader::Size + IPv4Header::Size, ip);
         return packet;
     }
 
-    // ── 包结构常量 ──────────────────────────────────────
-    static constexpr int EthernetHeaderSize = 14;
-    static constexpr int IPv4HeaderSize     = 20;
-    static constexpr int UDPHeaderSize      = 8;
-    static constexpr int IPv4UDPPayloadOffset = EthernetHeaderSize + IPv4HeaderSize + UDPHeaderSize; // 42
-    static constexpr int EtherTypeOffset    = 12;
-    static constexpr int ARPSenderMACOffset = 22;
-    static constexpr int ARPSenderIPOffset  = 28;
-
-    static constexpr quint16 EtherTypeIPv4 = 0x0800;
-    static constexpr quint16 EtherTypeARP  = 0x0806;
-
-    // ── 以太帧字段提取 ──────────────────────────────────
-    [[nodiscard]] static quint16 readEtherType(const unsigned char *packet)
+    // 造 ARP 应答（问到本机的请求 → 以太单播回问方；sender=本机，target=问方——从请求体镜像）。
+    [[nodiscard]] static QByteArray buildARPReply(const PcapParams &params, const ArpBody &request)
     {
-        return qFromBigEndian<quint16>(packet + EtherTypeOffset);
+        return buildARPFrame(request.senderMAC, params.ifaceInfo.macAddress,
+                             {ArpBody::OpReply, params.ifaceInfo.macAddress, params.hostIPv4,
+                              request.senderMAC, request.senderIP});
     }
 
-    struct ARPSender
+    // ARP 帧 = 以太信封 + 报文体（两层 write 组合）。
+    [[nodiscard]] static QByteArray buildARPFrame(const MAC &etherDst, const MAC &etherSrc, const ArpBody &body)
     {
-        QByteArray mac;
-        quint32 ipv4;
-    };
-
-    [[nodiscard]] static ARPSender extractARPSender(const unsigned char *packet)
-    {
-        return {
-            QByteArray(reinterpret_cast<const char *>(packet + ARPSenderMACOffset), 6),
-            qFromBigEndian<quint32>(packet + ARPSenderIPOffset)
-        };
+        QByteArray packet(EtherHeader::Size + ArpBody::Size, Qt::Uninitialized);
+        auto *d = reinterpret_cast<unsigned char *>(packet.data());
+        EtherHeader{etherDst, etherSrc, EtherHeader::TypeARP}.write(d);
+        body.write(d + EtherHeader::Size);
+        return packet;
     }
 
-    // 剥以太/IP/UDP 头，payload 零拷贝成视图：指向 pcap 缓冲，同步分派（→ Result::feed 深拷）内有效。
+    // 剥以太/IP/UDP 头，payload 零拷贝成视图：指向 pcap 缓冲，同步分派（→ Collector::doFeed 深拷）内有效。
+    // 载荷长以 UDP 头长度字段为准，不按帧长切——以太帧短于 60B 会被物理层垫底，按帧长切会把
+    // 垫底字节当载荷（大包采集卡踩不到，小载荷设备必踩）；字段异常按帧内可用量收窄，不越界。
     [[nodiscard]] static QByteArray extractUDPPayload(const unsigned char *packet, const qsizetype frameSize)
     {
-        return QByteArray::fromRawData(reinterpret_cast<const char *>(packet + IPv4UDPPayloadOffset),
-                                       frameSize - IPv4UDPPayloadOffset);
-    }
-
-    // ── 校验和 ──────────────────────────────────────────
-    [[nodiscard]] static quint16 calcIPChecksum(const unsigned char *data, const int length)
-    {
-        quint32 sum = 0;
-        for (int i = 0; i < length; i += 2)
-            sum += static_cast<quint16>(data[i]) << 8 | data[i + 1];
-        while (sum >> 16)
-            sum = (sum & 0xFFFF) + (sum >> 16);
-        return static_cast<quint16>(~sum);
-    }
-
-    [[nodiscard]] static quint16 calcUDPChecksum(const unsigned char *ipHeader,
-                                                 const unsigned char *udpPacket,
-                                                 const int udpLength)
-    {
-        quint32 sum = 0;
-        sum += static_cast<quint16>(ipHeader[12]) << 8 | ipHeader[13];
-        sum += static_cast<quint16>(ipHeader[14]) << 8 | ipHeader[15];
-        sum += static_cast<quint16>(ipHeader[16]) << 8 | ipHeader[17];
-        sum += static_cast<quint16>(ipHeader[18]) << 8 | ipHeader[19];
-        sum += 17;
-        sum += udpLength;
-        for (int i = 0; i < udpLength - 1; i += 2)
-            sum += static_cast<quint16>(udpPacket[i]) << 8 | udpPacket[i + 1];
-        if (udpLength & 1)
-            sum += static_cast<quint16>(udpPacket[udpLength - 1]) << 8;
-        while (sum >> 16)
-            sum = (sum & 0xFFFF) + (sum >> 16);
-        return static_cast<quint16>(~sum);
-    }
-
-    // 固定字段（EtherType=ARP / HTYPE / PTYPE / HLEN / PLEN / OPER=应答）编译期烤进 42B 帧模板，
-    // 一次 memcpy 落底；MAC / IP 按偏移补写（对仗 buildUDPPacket）。全帧无校验和，补完即成。
-    [[nodiscard]] static QByteArray buildARPPacket(const QByteArray &srcMAC, const QByteArray &dstMAC,
-                                                   const quint32 srcIPv4, const quint32 dstIPv4)
-    {
-        if (srcMAC.size() != 6 || dstMAC.size() != 6)
+        constexpr int payloadOffset = EtherHeader::Size + IPv4Header::Size + UdpHeader::Size;
+        if (frameSize < payloadOffset)
             return {};
-        static constexpr unsigned char kFrame[EthernetHeaderSize + 28] = {                        // ARP 帧长 = 以太头 + 28
-            0, 0, 0, 0, 0, 0, /*dstMAC*/ 0, 0, 0, 0, 0, 0, /*srcMAC*/ 0x08, 0x06,                 // 以太网：EtherType=ARP
-            0x00, 0x01, 0x08, 0x00, 0x06, 0x04, 0x00, 0x02,                                       // ARP：HTYPE=以太 PTYPE=IPv4 HLEN=6 PLEN=4 OPER=应答
-            0, 0, 0, 0, 0, 0, /*sender MAC*/ 0, 0, 0, 0, /*sender IP*/                            // 应答方（本机）
-            0, 0, 0, 0, 0, 0, /*target MAC*/ 0, 0, 0, 0, /*target IP*/                            // 请求方
-        };
-        QByteArray packet(sizeof kFrame, Qt::Uninitialized);
-        auto *d = reinterpret_cast<unsigned char *>(packet.data());
-        std::memcpy(d, kFrame, sizeof kFrame);
-        std::memcpy(d, dstMAC.constData(), 6);
-        std::memcpy(d + 6, srcMAC.constData(), 6);
-        std::memcpy(d + 22, srcMAC.constData(), 6); // sender MAC = 本机
-        qToBigEndian<quint32>(srcIPv4, d + 28);     // sender IP
-        std::memcpy(d + 32, dstMAC.constData(), 6); // target MAC = 请求方
-        qToBigEndian<quint32>(dstIPv4, d + 38);     // target IP
-        return packet;
+        const qsizetype declared = UdpHeader::read(packet + EtherHeader::Size + IPv4Header::Size).len - UdpHeader::Size;
+        return QByteArray::fromRawData(reinterpret_cast<const char *>(packet + payloadOffset),
+                                       qBound<qsizetype>(0, declared, frameSize - payloadOffset));
     }
+
+    // ── ARP 表（协议状态："字节流自己的知识"）────────────────
+    // 表项 = 发送者自报的 IP→MAC 映射。学习端不关心对端配置是谁（键 = 帧内 sender IP，是谁
+    // 记谁）；消费端 effectiveMAC 按 params.deviceIPv4 查询。feed [worker] 写、wrap [主] 读，
+    // 互斥内同步（mutable：const = 可并发调用的入口白名单，SleepSession 判例；ARP 帧稀有 +
+    // 命令低频，锁竞争趋零）。表随会话生灭 = 免费过期语义，不设定时器。
+    struct ARPEntry
+    {
+        IPv4 ipv4;
+        MAC mac;
+    };
+
+    // 记表：先 find（已有表项覆盖——设备重启/换网卡换 MAC 即刷新），无则 append。
+    void learn(const IPv4 ipv4, const MAC &mac)
+    {
+        std::lock_guard lk(arpMutex_);
+        for (auto &e : arpTable_)
+            if (e.ipv4 == ipv4)
+            {
+                e.mac = mac;
+                return;
+            }
+        arpTable_.push_back({ipv4, mac});
+    }
+
+    [[nodiscard]] MAC lookup(const IPv4 ipv4) const
+    {
+        std::lock_guard lk(arpMutex_);
+        for (const auto &e : arpTable_)
+            if (e.ipv4 == ipv4)
+                return e.mac;
+        return {};
+    }
+
+    // 生效 MAC（学习项压配置：活网络的自证 > 人的假设）。配置槽 = 静态表项——不答 ARP 的
+    // 设备（采集卡）全靠它；isNull = 未配置，由封包守卫按"未知"拒发。
+    [[nodiscard]] MAC effectiveMAC(const PcapParams &params) const
+    {
+        const MAC learned = lookup(params.deviceIPv4);
+        return learned.isNull() ? params.deviceMAC : learned;
+    }
+
+    mutable std::mutex arpMutex_;
+    std::vector<ARPEntry> arpTable_;
 };

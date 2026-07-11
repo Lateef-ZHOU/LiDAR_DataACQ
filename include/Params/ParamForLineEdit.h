@@ -9,8 +9,8 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
-#include <QtEndian>
 #include <QValidator>
+#include "Device/Pcap/PcapInfo.h" // MAC / IPv4 值对象（网络字面量词汇的唯一实现点——本文件两个网络控件全转委托）
 #include "Params/LenientValidator.h"
 
 // ============================================================
@@ -268,139 +268,72 @@ private:
 
 
 // ------------------------------------------------------------
-// IPv4ParamForLineEdit —— T = quint32（主机字节序）
+// IPv4ParamForLineEdit —— T = IPv4（值对象，解析/格式化全委托 PcapInfo.h 的唯一实现点；
+// 原本地 parse/format/validate 与 formatIPv4 的双版本随之消亡，toNetworkOrder 零消费者已删）
 // ------------------------------------------------------------
-class IPv4ParamForLineEdit final : public ParamForLineEdit<quint32> {
+class IPv4ParamForLineEdit final : public ParamForLineEdit<IPv4> {
     Q_OBJECT public:
-    static quint32 parse(const QString &str, bool &ok) {
-        const QStringList parts = str.split(QLatin1Char('.'));
-        if (parts.size() != 4) {
-            ok = false;
-            return {};
-        }
-        quint32 result = 0;
-        for (int i = 0; i < 4; ++i) {
-            bool segOk = false;
-            const uint seg = parts[i].toUInt(&segOk);
-            if (!segOk || seg > 255) {
-                ok = false;
-                return {};
-            }
-            result = result << 8 | seg;
-        }
-        ok = true;
-        return result;
-    }
-
-    static quint32 parse(const QString &str) {
-        bool ok = false;
-        return parse(str, ok);
-    }
-
-    static bool validate(quint32) { return true; }
-
-    static QString format(const quint32 t) {
-        return QString::asprintf("%u.%u.%u.%u", t >> 24 & 0xFF, t >> 16 & 0xFF, t >> 8 & 0xFF, t & 0xFF);
-    }
-
+    static IPv4 parse(const QString &str, bool &ok) { return IPv4::fromString(str, ok); }
+    static IPv4 parse(const QString &str) { return IPv4::fromString(str); }
+    static QString format(const IPv4 &t) { return t.toString(); }
     static QString hint() { return QStringLiteral("A.B.C.D"); }
 
-    // 原生类型构造（主）：默认值直接给 quint32（IP 打包成 32 位，与本类值类型一致）。
+    // 原生类型构造（主）：默认值直接给 IPv4 值对象。
     explicit IPv4ParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
-                                  quint32 defaultAddr = 0, QObject *parent = nullptr)
+                                  IPv4 defaultAddr = {}, QObject *parent = nullptr)
         : ParamForLineEdit(text, defaultAddr,
                            new QRegularExpressionValidator(
                                QRegularExpression(QStringLiteral("^(\\d{0,3}\\.){0,3}\\d{0,3}$"))),
                            format(defaultAddr), hint(),
-                           [this](const bool &ok, const quint32 &v) { if (ok) emit valueEdited(v); },
+                           [this](const bool &ok, const IPv4 &v) { if (ok) emit valueEdited(v); },
                            std::move(messageCallback), parent) {}
 
-    // 字符串便利构造：静态 parse 转 quint32 后**转发**到原生构造（书写形式 → 原生值，只解析一次）。
+    // 字符串便利构造：静态 parse 转 IPv4 后**转发**到原生构造（书写形式 → 原生值，只解析一次）。
     IPv4ParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback,
                          const QString &defaultAddr, QObject *parent = nullptr)
         : IPv4ParamForLineEdit(text, std::move(messageCallback), parse(defaultAddr), parent) {}
 
-    [[nodiscard]] quint32 toNetworkOrder() const { return qToBigEndian(value()); }
-
 signals:
-    void valueEdited(const quint32 &value);
+    void valueEdited(const IPv4 &value);
 
 private:
-    quint32 fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
-    [[nodiscard]] QString toString(const quint32 &t) const override { return format(t); }
-    [[nodiscard]] bool isValid(const quint32 &t) const override { return validate(t); }
+    IPv4 fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
+    [[nodiscard]] QString toString(const IPv4 &t) const override { return format(t); }
+    [[nodiscard]] bool isValid(const IPv4 &) const override { return true; } // 类型即有效
 };
 
 
 // ------------------------------------------------------------
-// MACParamForLineEdit —— T = QByteArray（6 字节，网络顺序）
+// MACParamForLineEdit —— T = MAC（值对象，恒 6 字节为构造期不变量——原 validate(size==6)
+// 与 format 的长度特判随类型保证消亡；解析/格式化全委托 PcapInfo.h 的唯一实现点）
 // ------------------------------------------------------------
-class MACParamForLineEdit final : public ParamForLineEdit<QByteArray> {
+class MACParamForLineEdit final : public ParamForLineEdit<MAC> {
     Q_OBJECT public:
-    static QByteArray parse(const QString &str, bool &ok) {
-        QString cleaned = str;
-        cleaned.remove(QLatin1Char(':'));
-        cleaned.remove(QLatin1Char('-'));
-        if (cleaned.size() != 12) {
-            ok = false;
-            return {};
-        }
-        static const QRegularExpression hexRe(QStringLiteral("^[0-9A-Fa-f]{12}$"));
-        if (!hexRe.match(cleaned).hasMatch()) {
-            ok = false;
-            return {};
-        }
-        QByteArray tmp;
-        tmp.reserve(6);
-        for (int i = 0; i < 12; i += 2) {
-            bool byteOk = false;
-            const quint8 byte = static_cast<quint8>(QStringView(cleaned).mid(i, 2).toUInt(&byteOk, 16));
-            if (!byteOk) {
-                ok = false;
-                return {};
-            }
-            tmp.append(static_cast<char>(byte));
-        }
-        ok = true;
-        return tmp;
-    }
-
-    static QByteArray parse(const QString &str) {
-        bool ok = false;
-        return parse(str, ok);
-    }
-
-    static bool validate(const QByteArray &t) { return t.size() == 6; }
-
-    static QString format(const QByteArray &t) {
-        if (t.size() != 6) { return QStringLiteral("00-00-00-00-00-00"); }
-        return QString::asprintf("%02X-%02X-%02X-%02X-%02X-%02X", static_cast<quint8>(t[0]), static_cast<quint8>(t[1]),
-                                 static_cast<quint8>(t[2]), static_cast<quint8>(t[3]), static_cast<quint8>(t[4]),
-                                 static_cast<quint8>(t[5]));
-    }
-
+    static MAC parse(const QString &str, bool &ok) { return MAC::fromString(str, ok); }
+    static MAC parse(const QString &str) { return MAC::fromString(str); }
+    static QString format(const MAC &t) { return t.toString(); }
     static QString hint() { return QStringLiteral("AA-BB-CC-DD-EE-FF"); }
 
-    // 原生类型构造（主）：默认值直接给 QByteArray（6 字节网络序，与本类值类型一致）。
+    // 原生类型构造（主）：默认值直接给 MAC 值对象（全零 = 未配置占位）。
     explicit MACParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback = {},
-                                 QByteArray defaultMAC = QByteArray(6, '\0'), QObject *parent = nullptr)
+                                 MAC defaultMAC = {}, QObject *parent = nullptr)
         : ParamForLineEdit(text, defaultMAC,
                            new LenientValidator(
                                QRegularExpression(QStringLiteral("^[0-9A-Fa-f]{2}([:\\-][0-9A-Fa-f]{2}){5}$"))),
                            format(defaultMAC), hint(),
-                           [this](const bool &ok, const QByteArray &v) { if (ok) emit valueEdited(v); },
+                           [this](const bool &ok, const MAC &v) { if (ok) emit valueEdited(v); },
                            std::move(messageCallback), parent) {}
 
-    // 字符串便利构造：静态 parse 转 QByteArray 后**转发**到原生构造。
+    // 字符串便利构造：静态 parse 转 MAC 后**转发**到原生构造。
     MACParamForLineEdit(const QString &text, std::function<void(const QString &)> messageCallback,
                         const QString &defaultMAC, QObject *parent = nullptr)
         : MACParamForLineEdit(text, std::move(messageCallback), parse(defaultMAC), parent) {}
 
 signals:
-    void valueEdited(const QByteArray &value);
+    void valueEdited(const MAC &value);
 
 private:
-    QByteArray fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
-    [[nodiscard]] QString toString(const QByteArray &t) const override { return format(t); }
-    [[nodiscard]] bool isValid(const QByteArray &t) const override { return validate(t); }
+    MAC fromString(const QString &str, bool &ok) const override { return parse(str, ok); }
+    [[nodiscard]] QString toString(const MAC &t) const override { return format(t); }
+    [[nodiscard]] bool isValid(const MAC &) const override { return true; } // 类型即有效（全零占位亦合法）
 };

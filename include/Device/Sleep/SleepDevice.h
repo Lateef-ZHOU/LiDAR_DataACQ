@@ -36,7 +36,7 @@
 // SleepSession — 截止等待会话（Session<自身, SleepParams, SleepProtocol>；create 永不失败）
 //
 // 无线协议，"协议"即透明处理器（identity：一切原样 Accept 上抛）——三会话与处理器模型全对称，
-// ParamType / create 工厂 / onFrame 分派照用模板层，不开特例。
+// ParamType / create 工厂 / onFrame_ 分派照用模板层，不开特例。
 //   · loop  [worker]   无表 → cv.wait 睡；有表 → wait_until 到点经 sink 递交、撤表；
 //                      被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
 //   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；

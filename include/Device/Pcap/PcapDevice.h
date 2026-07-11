@@ -1,15 +1,13 @@
 #pragma once
 #include <memory>
-#include <mutex>
 #include <pcap.h>
 #include <QByteArray>
 #include <QList>
-#include <QSet>
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
-#include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + 出向 buildUDPPacket + formatIPv4）；含 Verdict / Processed
+#include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + TX wrap + ARP 表/探测词汇）；含 Verdict / Processed
 #include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
@@ -33,28 +31,24 @@
 // PcapSession — 数采会话（Session<自身, PcapParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。处理器 / ParamType / create 工厂 /
-// 裁决分派全由 Session 模板层携带（PcapProtocol 无状态：封帧/造应答所需连接参数按次递入）。
+// 裁决分派全由 Session 模板层携带（连接参数按次借给 PcapProtocol；对端 MAC 归处理器的单元素
+// ARP 表自理——本会话只在 open 尾部替它发一次探测，此外不操心 MAC）。
 // 本类只供四原语：open / doLoop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ doBreakLoop /
 // doSend。帧的裁决（IPv4→Accept、ARP→Reject 回送、其余→Drop）全在基类分派。
 // ============================================================
 class PcapSession final : public Session<PcapSession, PcapParams, PcapProtocol, NetworkInterfaceInfo>
 {
 public:
-    // 轻构造直接继承（收参持参在模板层；信封六元组由 pacSend/onFrame 按次借给无状态 PcapProtocol）；
+    // 轻构造直接继承（收参持参在模板层；信封六元组由 pacSend/onFrame_ 按次借给 PcapProtocol）；
     // 真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
     using Session::Session;
 
-    // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）。占用的过滤器一并归还——
-    // open 的所有失败路径也走这里（create 工厂 open 失败即销毁半成品会话）。
+    // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）——open 的所有失败路径也走这里
+    // （create 工厂 open 失败即销毁半成品会话）。
     ~PcapSession() override
     {
         if (handle_)
             pcap_close(handle_);
-        if (!filterKey_.isEmpty())
-        {
-            std::lock_guard lk(filtersMutex());
-            activeFilters().remove(filterKey_);
-        }
     }
 
     // [任意线程] pcap 自带的外部打断原语。（公开虚，无皮；const=可并发调用——pcap_breakloop 自证）
@@ -96,22 +90,6 @@ private:
                                      static_cast<int>(pkthdr->caplen)));
     }
 
-    // ── 并存护栏：同一网卡上完全相同的 BPF 过滤器禁止挂两次 ──
-    // pcap 是旁路抓包（不像 socket 绑端口独占）：重复过滤器 = 两个会话各收到同一份包，数据双份
-    // 且互相说不清。多卡并存的正确姿势是端口 / 设备 IP 至少一处不同（过滤器随之不同，放行）；
-    // 不同网卡互不干涉（键含网卡名）。进程级注册表 + 互斥：open 在各 Handle 的 worker 线程跑，
-    // 析构可能落主线程（promote 续命），必须锁。
-    [[nodiscard]] static QSet<QString> &activeFilters()
-    {
-        static QSet<QString> s;
-        return s;
-    }
-    [[nodiscard]] static std::mutex &filtersMutex()
-    {
-        static std::mutex m;
-        return m;
-    }
-    QString filterKey_;        // 已占用的（网卡|过滤器）键；空 = 未占用（析构据此归还）
     pcap_t *handle_ = nullptr; // RAII：本会话独占，析构关闭
 };
 
@@ -121,23 +99,16 @@ private:
 
 inline bool PcapSession::open()
 {
-    // BPF 过滤串：IP 文本由 PcapProtocol::formatIPv4 给（协议文本知识归协议层），端口纯数字。
+    // BPF 过滤串：IP 文本由值对象自述（IPv4::toString——字面量词汇的唯一实现点），端口纯数字。
+    // ARP 分支只放"冲本机来的"（tpa=%1）——问本机的请求（应答器）与答本机的应答（记表），
+    // 恰与 feed 的两条 ARP 业务同门（都以 target IP=本机为判），opcode 细分在 feed。
     const QString filterStr = QStringLiteral(
-                                  "(arp dst host %1 and arp[6:2] = 1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
-                                  .arg(PcapProtocol::formatIPv4(params_.hostIPv4), QString::number(params_.hostPort),
-                                       PcapProtocol::formatIPv4(params_.deviceIPv4), QString::number(params_.devicePort));
+                                  "(arp dst host %1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
+                                  .arg(params_.hostIPv4.toString(), QString::number(params_.hostPort),
+                                       params_.deviceIPv4.toString(), QString::number(params_.devicePort));
 
-    // 先占坑再开卡（检查+登记在一把锁内原子完成，两路并发 connect 不会双双通过）；
-    // 占坑后任何失败路径由析构归还（filterKey_ 非空即负责）。
-    const QString key = params_.ifaceInfo.pcapDeviceName + QLatin1Char('|') + filterStr;
-    {
-        std::lock_guard lk(filtersMutex());
-        if (activeFilters().contains(key))
-            return false; // 同网卡同过滤器已被占用：拒绝（多卡并存须端口/设备 IP 至少一处不同）
-        activeFilters().insert(key);
-    }
-    filterKey_ = key;
-
+    // （原"同网卡同过滤器禁双开"护栏已删——pcap 旁路抓包无独占语义，同 IP 同端口配两台设备
+    //   属于局域网本身已废的配置错误，结局就是同一份包拷贝进两个会话，不设进程级注册表拦它。）
     char errbuf[PCAP_ERRBUF_SIZE];
     handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
     if (!handle_)
@@ -158,6 +129,12 @@ inline bool PcapSession::open()
         return false;
     }
     pcap_freecode(&fcode);
+
+    // 连接期 ARP 探测（无条件 fire-and-forget——词汇归协议、时机归生命周期所有者 open）：
+    // 答 ARP 的设备应答回流 feed 写学习槽；不答的（采集卡）石沉大海零伤害，静态表项照常生效。
+    // 发送结果不碍连接成功（探测是预热不是握手）；内核自 pcap 激活起已按 BPF 缓存，
+    // loop 稍后起跑不丢应答。
+    doSend(PcapProtocol::buildARPRequest(params_));
     return true;
 }
 
@@ -183,8 +160,8 @@ private:
     // 装饰钩子（覆写基类私有虚）：只做展示，数据由参数传入——不碰基类状态。
     void onSessionUp(const PcapParams &params) override
     {
-        statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, PcapProtocol::formatIPv4(params.hostIPv4),
-                                       QString::number(params.hostPort), PcapProtocol::formatIPv4(params.deviceIPv4),
+        statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, params.hostIPv4.toString(),
+                                       QString::number(params.hostPort), params.deviceIPv4.toString(),
                                        QString::number(params.devicePort));
     }
     void onSessionDown() override { statusBar_.resetDAQNetworkStatus(); }
@@ -201,7 +178,7 @@ private:
 // final 设备子类直接继承，只添四私有虚：buildCommands / expectedDurationMs / makeCollector
 // （从唯一事实源 PcapAcqMeta 现场衍生命令 / 看门狗 / 判齐容器）+ 数据链路钩子 consumeData
 // （finishRun 摘出 meta 自动派发——官邸盖帧时刻直投自家处理管线，协程零投帧动作）。
-// 两卡同连 = 两个子类实例并存（过滤器护栏在 PcapSession::open 把关）；
+// 两卡同连 = 两个子类实例并存（各会话独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；
 // 多卡的选卡发生在协程造 meta / 挑设备处。
 // ============================================================
 using PcapDevice = Device<PcapHandle, PcapCollector, PcapAcqMeta>;
