@@ -4,6 +4,15 @@
 #include <QtGlobal>
 
 // ============================================================
+// TODO(通路重划 2026-07-12)：本文件待处决。用户裁"给 Handle 加职责，打断 Device↔Session 双向
+// 穿透"——Session 已解除处理器依赖（proto_/onFrame_/pacSend/ProtoT 出列，步骤一完成）：Verdict
+// 跨族裁决词汇失去唯一消费者（Session 分派），Accept/Reject/Drop 从"强找的共性"（Serial 从不
+// Reject、Sleep 只会 Accept）退化为各族 Handle 派生类的私有控制流。三具体协议的存活知识
+// （Pcap 表+甄别业务、Serial 成帧+信封+长度契约、Sleep 词典）各自收编 Handle 派生类/官邸后，
+// 本契约层（ProtocolBase / Protocol<ParamT>）随之删除。下方全部文档为存量沿革，不再更新。
+// ============================================================
+
+// ============================================================
 // ProtocolBase — 面向「信息流」的常态化协议处理器（裁决词汇 + 共享工厂）
 //
 // 动机：PcapProtocol / Pelco-D 这类协议，过去逼着 Session 在 onFrame 里自己 switch（EtherType /

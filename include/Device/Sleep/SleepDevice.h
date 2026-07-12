@@ -9,7 +9,7 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Sleep/stdSleep/SleepCollector.h" // SleepCollector（型号层：虚拟设备的"型号"即标准库）
-#include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠协议全典（identity 处理器 + 毫秒数↔字节词典，对仗 SerialProtocol）
+#include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠词典（毫秒数↔字节 encodeMs/decodeMs/kDisarm；identity 处理器已随通路重划出列待删）
 
 // ============================================================
 // SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Session + Handle + Device，一文件）
@@ -25,24 +25,24 @@
 //
 // 核心类比：真实设备「阻塞等硬件回数据」→ 这里「阻塞等截止时刻到点回一帧」。三会话对称的
 // 同步阻塞模型下，睡眠自然落成 cv 等待。到点 = 一次"采集"完成，交付实际睡眠时长一帧，
-// 触发 DeviceBase 的 feed→complete。无线协议 →"协议"即 SleepProtocol（identity 处理器 + 词典一体，
-// 原样 Accept / wrap 无信封），与真实会话共用模板层全套。
+// 触发 DeviceBase 的 feed→complete。无线协议——词典（SleepProtocol::encodeMs/decodeMs）编解
+// 等待毫秒数；identity 处理器随通路重划出列（到点帧本就原样上抛，Sleep 是重划的零成本受益者）。
 // ============================================================
 
-// （SleepParams 空占位已随"处理器无状态化"迁 SleepProtocol.h——Protocol<ParamT> 契约签名要认识它，
-//   Sleep 族无 Info 文件，随协议全典同住。）
+// （SleepParams 空占位住 SleepProtocol.h——Sleep 族无 Info 文件，随词典同住。沿革注：当年为
+//   Protocol<ParamT> 契约签名迁入；通路重划后处理器出列，位置不动。）
 
 // ============================================================
-// SleepSession — 截止等待会话（Session<自身, SleepParams, SleepProtocol>；create 永不失败）
+// SleepSession — 截止等待会话（Session<自身, SleepParams>；create 永不失败）
 //
-// 无线协议，"协议"即透明处理器（identity：一切原样 Accept 上抛）——三会话与处理器模型全对称，
-// ParamType / create 工厂 / onFrame_ 分派照用模板层，不开特例。
+// 无线协议——通路重划（2026-07-12）后与三族同列纯 I/O 机器（identity 处理器随裁剪出列，
+// 本会话零改动受益：到点帧本就原样上抛）。ParamType / create 工厂照用模板层，不开特例。
 //   · loop  [worker]   无表 → cv.wait 睡；有表 → wait_until 到点经 sink 递交、撤表；
 //                      被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
 //   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
 //                      互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepSession final : public Session<SleepSession, SleepParams, SleepProtocol> // InfoT 走默认 = SleepParams
+class SleepSession final : public Session<SleepSession, SleepParams> // InfoT 走默认 = SleepParams
 {
 public:
     // 轻构造直接继承（收参持参在模板层——空占位参数照持，不开特例）；公开 ctor——常规入口是
@@ -62,12 +62,10 @@ public:
     // 设备枚举契约：伪设备不经真实端点连接，无可枚举。
     [[nodiscard]] QList<SleepParams> available() const override { return {}; }
 
-private:
-    [[nodiscard]] bool open() override { return true; } // 伪设备永不失败
-
-    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点经 sink 递交、撤表；
-    //   被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean（返 true）。
-    [[nodiscard]] bool doLoop(const DataCallback &sink) override
+    // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）：无表 → cv.wait 睡；有表 →
+    //   wait_until 到点经 sink 递交、撤表；被 send/breakLoop 唤醒即回头重审状态。
+    //   唯一退出路径是 breakLoop → 永远 clean（返 true）。
+    [[nodiscard]] bool loop(const DataCallback &sink) override
     {
         std::unique_lock lk(m_);
         while (!break_)
@@ -84,14 +82,15 @@ private:
             const qint32 ms = intervalMs_;
             deadline_.reset();
             lk.unlock();
-            sink(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（经透明协议 → Accept 上抛实际时长）
+            sink(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样上抛实际时长——sink 直通）
             lk.lock();
         }
         return true;
     }
 
-    // 起 / 撤表（wire 解码与 loop 到点的编码对称；const=可并发调用——表状态在互斥下改，内同步）。
-    bool doSend(const QByteArray &cmd) const override
+    // 起 / 撤表（公开直发口；wire 解码与 loop 到点的编码对称；const=可并发调用——表状态在
+    //   互斥下改，内同步）。
+    bool send(const QByteArray &cmd) const override
     {
         const qint32 ms = SleepProtocol::decodeMs(cmd);
         {
@@ -108,12 +107,15 @@ private:
         return true;
     }
 
-    // mutable 家族：const（=可并发调用）入口 breakLoop/doSend 的内同步状态——全部只在 m_ 锁下读写，
+private:
+    [[nodiscard]] bool open() override { return true; } // 伪设备永不失败
+
+    // mutable 家族：const（=可并发调用）入口 breakLoop/send 的内同步状态——全部只在 m_ 锁下读写，
     // mutable 不是撒谎而是"位可变、语义线程安全"的正规写法（互斥/条件变量本就惯例 mutable）。
     using Clock = std::chrono::steady_clock;
     mutable std::mutex m_;
     mutable std::condition_variable cv_;
-    mutable bool break_ = false;                        // breakLoop → doLoop 退出（互斥保护）
+    mutable bool break_ = false;                        // breakLoop → loop 退出（互斥保护）
     mutable std::optional<Clock::time_point> deadline_; // 空 = 未起表
     mutable qint32 intervalMs_ = 0;                     // 本次表长（到点回传，物尽其用）
 };
@@ -134,7 +136,8 @@ public:
     ~SleepHandle() override { disconnectFromDevice(); }
 
 signals:
-    void connectionChanged(bool connected) override;
+    // 虚信号（携参——伪设备无装饰无连接期状态，无自连槽；参数为空占位纯走形式）。
+    void connectionChanged(bool connected, const SleepParams &params) override;
 };
 
 // ============================================================

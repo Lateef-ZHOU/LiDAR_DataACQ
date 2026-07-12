@@ -6,7 +6,8 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel / Actuation（装配模型 + 作动量词汇）
-#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialCollector>（设备栈；传输协议 SerialProtocol 随之而来）
+#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialCollector>（设备栈）
+#include "Device/Serial/SerialProtocol.h" // 长度契约 FrameSize/CommandSize（通路重划后 include 跟消费者走，不再经 SerialDevice.h 转运）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（任务期常量 / kModel 作动范围直读）
 
 // （常量店已独立成 SqafConfig.h——型号夹宪法，夹内皆可读、夹外不可及；UI 型号页

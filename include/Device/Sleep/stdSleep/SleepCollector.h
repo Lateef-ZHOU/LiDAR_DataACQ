@@ -8,7 +8,7 @@
 // SleepCollector — 伪设备"睡眠"的收集器（本文件曾名 SleepTask.h）
 //
 // 2026-07-07 用户裁"删除 Task"+"参数拉模式"：SleepTask 类消亡——meta 即毫秒数（唯一
-// 事实源），命令（编码等待毫秒数的一帧，SleepSession::doSend 解出来起截止表）与看门狗
+// 事实源），命令（编码等待毫秒数的一帧，SleepSession::send 解出来起截止表）与看门狗
 // 由官邸 StdSleepDevice 三私有虚现场衍生。本收集器收到到点喂的一帧即完成。
 // ============================================================
 class SleepCollector : public CollectorBase

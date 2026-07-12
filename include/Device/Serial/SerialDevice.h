@@ -7,8 +7,7 @@
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
-#include "Device/Serial/SerialInfo.h" // SerialPortInfo + availablePorts（UI 层轻量入口，独立文件）
-#include "Device/Serial/SerialProtocol.h" // 传输协议（只管信封：FF/地址/校验和；族根件）；含 Verdict / Processed
+#include "Device/Serial/SerialInfo.h" // SerialPortInfo + SerialParams + availablePorts（UI 层轻量入口，独立文件）
 #include "Device/Serial/SerialCollector.h" // SerialCollector 家族（族级收集器——Angle/Direc 判据逻辑）
 
 // ============================================================
@@ -28,13 +27,15 @@
 //   且 SerialProtocol 的 Protocol<ParamT> 契约签名要认识它，住本文件会环。）
 
 // ============================================================
-// SerialSession — 串口会话（Session<自身, SerialParams, SerialProtocol, SerialPortInfo>；RAII：create 即开，析构即关）
+// SerialSession — 串口会话（Session<自身, SerialParams, SerialPortInfo>；RAII：create 即开，析构即关）
 //
-// 持 sp_port*；处理器 / ParamType / create 工厂 / 裁决分派全由 Session 模板层携带。本类只供四原语：
-// open（真连接）/ doLoop(sink)（阻塞收循环，收到字节交给 sink）/ doBreakLoop / doSend。
-// Pelco-D 只产生 Accept / Drop（无回送）。
+// 持 sp_port*；ParamType / create 工厂由 Session 模板层携带。通路重划（2026-07-12）后本会话
+// 不再认识协议处理器——纯 I/O 机器，四原语：open（真连接）/ loop(sink)（阻塞收循环，收到
+// 字节交给 sink）/ breakLoop / send（完整帧直发）。
+// TODO(通路重划)：成帧（FF/校验和/半帧续帧）与信封（4B 词→7B 帧）待 SerialHandle 接管——
+// 过渡态 RX 原样上抛未成帧字节块、TX 裸发 4B 词（无信封）。
 // ============================================================
-class SerialSession final : public Session<SerialSession, SerialParams, SerialProtocol, SerialPortInfo>
+class SerialSession final : public Session<SerialSession, SerialParams, SerialPortInfo>
 {
 public:
     // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
@@ -58,6 +59,33 @@ public:
     // 设备枚举契约：转发 SerialInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
     [[nodiscard]] QList<SerialPortInfo> available() const override { return SerialInfo::availablePorts(); }
 
+    // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）：read_next 一有数据就经
+    //   sink 递交（fromRawData 零拷贝视图，sink 消费端该深拷的都深拷——成帧政策待 SerialHandle
+    //   接管，当前直通 Device）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
+    [[nodiscard]] bool loop(const DataCallback &sink) override
+    {
+        QByteArray buf(kChunkBytes, Qt::Uninitialized);
+        while (!break_.load(std::memory_order_relaxed))
+        {
+            const int n = sp_blocking_read_next(port_, buf.data(), kChunkBytes, kPollMs);
+            if (n < 0)
+                return false;
+            if (n > 0)
+                sink(QByteArray::fromRawData(buf.constData(), n));
+        }
+        return true;
+    }
+
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层）：完整帧原样
+    //   上线。与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套
+    //   OVERLAPPED）。
+    //   TODO(通路重划)：当前 HandleBase::send 裸发 4B 词（Pelco-D 信封待 SerialHandle 接管）。
+    bool send(const QByteArray &data) const override
+    {
+        return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
+               static_cast<int>(data.size());
+    }
+
 private:
     // 真连接：找端口 → 开 → 配参（参数读 params_，构造期已持有）。失败路径不就地清理——
     // 半成品统一由析构收口。
@@ -72,37 +100,12 @@ private:
                sp_set_flowcontrol(port_, SP_FLOWCONTROL_NONE) == SP_OK;
     }
 
-    // [worker] 阻塞收循环：read_next 一有数据就经 sink 递交（fromRawData 零拷贝视图，
-    //   SerialProtocol::feed 内部 append 深拷贝续帧）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
-    [[nodiscard]] bool doLoop(const DataCallback &sink) override
-    {
-        QByteArray buf(kChunkBytes, Qt::Uninitialized);
-        while (!break_.load(std::memory_order_relaxed))
-        {
-            const int n = sp_blocking_read_next(port_, buf.data(), kChunkBytes, kPollMs);
-            if (n < 0)
-                return false;
-            if (n > 0)
-                sink(QByteArray::fromRawData(buf.constData(), n));
-        }
-        return true;
-    }
-
-    // [任意线程] 原始发送原语：已封好的完整帧原样上线（命令 payload 经 pacSend→SerialProtocol::wrap 封成
-    //   7B 帧后落到这里；Pelco-D 无 Reject，不会有应答帧从分派回送进来）。
-    //   与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
-    bool doSend(const QByteArray &data) const override
-    {
-        return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
-               static_cast<int>(data.size());
-    }
-
     static constexpr int kChunkBytes = 256;       // 单轮最大读取（7B 帧绰绰有余）
     static constexpr unsigned kPollMs = 100;      // read_next 超时 = break_ 轮询周期
     static constexpr unsigned kSendTimeoutMs = 500; // 写超时（7B@9600 约 7ms，宽裕）
 
     sp_port *port_ = nullptr;                // RAII：本会话独占，析构关闭
-    mutable std::atomic<bool> break_{false}; // breakLoop(const) → doLoop 退出（atomic 内同步）
+    mutable std::atomic<bool> break_{false}; // breakLoop(const) → loop 退出（atomic 内同步）
 };
 
 // ============================================================
@@ -116,19 +119,27 @@ public:
     explicit SerialHandle(const AppStatusBar &statusBar, DataCallback onData)
         : HandleBase(statusBar, std::move(onData))
     {
+        // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
+        // 直调换成 queued 落主线程）。
+        connect(this, &SerialHandle::connectionChanged, this, &SerialHandle::onConnectionChanged);
     }
 
     ~SerialHandle() override { disconnectFromDevice(); }
 
 signals:
-    // 虚信号：override HandleBase::connectionChanged 纯虚。moc 生成的 signal body 即虚实现，
-    // HandleBase::run() 的虚调用直接 emit。
-    void connectionChanged(bool connected) override;
+    // 虚信号（携参）：override HandleBase::connectionChanged 纯虚。moc 生成的 signal body 即
+    // 虚实现，HandleBase::run() 的虚调用直接 emit；既有 bool 槽照连不误（Qt 允许槽吃更少实参）。
+    void connectionChanged(bool connected, const SerialParams &params) override;
 
 private:
-    // 装饰钩子（覆写基类私有虚）：只做展示，数据由参数传入——不碰基类状态。
-    void onSessionUp(const SerialParams &params) override { statusBar_.setGMBSerialStatus(params.portInfo.portName); }
-    void onSessionDown() override { statusBar_.resetGMBSerialStatus(); }
+    // [主] 状态栏装饰槽：连接展示串口名，断开复位。
+    void onConnectionChanged(const bool connected, const SerialParams &params) const
+    {
+        if (connected)
+            statusBar_.setGMBSerialStatus(params.portInfo.portName);
+        else
+            statusBar_.resetGMBSerialStatus();
+    }
 };
 
 // ============================================================

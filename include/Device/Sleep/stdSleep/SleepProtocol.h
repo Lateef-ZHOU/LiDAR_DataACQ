@@ -5,6 +5,12 @@
 #include "Device/ProtocolBase.h"
 
 // ============================================================
+// TODO(通路重划 2026-07-12)：identity 处理器半边（feed/wrap + Protocol<SleepParams> 基座）已被
+// Session 解除挂载、无调用者——待删；**词典半边（encodeMs/decodeMs/kDisarm）与 SleepParams
+// 全数存活**（SleepSession/SleepCollector/官邸取词），届时本类退化为纯词典（基座摘除）。
+// ============================================================
+
+// ============================================================
 // SleepProtocol — 伪设备"睡眠"的协议全典（identity 处理器 + 词典，一体）
 //
 // 对表真实设备：等价 SerialProtocol 之于 GMB——协议词典骑在协议处理器上，随设备族住 Device/Sleep/。

@@ -8,6 +8,22 @@
 #include "Device/Pcap/PcapInfo.h" // 网络词汇底座（值对象 + 帧类型全族 + 甄别口 kindOf）+ PcapParams（连接参数——feed/wrap 按次借，本类不持）
 
 // ============================================================
+// TODO(通路重划 2026-07-12)：本类已被 Session 解除挂载（proto_ 出列）——feed/wrap 现无调用者，
+// buildARPRequest 已内联 PcapSession::open。存活知识待迁 PcapHandle（族协议政策宿主）：
+//   · 甄别 switch 业务（feed 体）→ 派生类现场生成的 sink（会话级闭包，重连自动清零）；
+//   · 查表组包（wrap/effectiveMAC）→ send 拦截 [仅主]（无表可发探测+定时补射——send-miss
+//     挂账的宿主终于出现：Handle 是主线程 QObject，有钟）；
+//   · ARP 表 → Handle 普通成员 [仅主]（learn 投递 invokeMethod(this,...)——context 即宿主，
+//     析构自动丢弃排队事件，shared_ptr 续命机制随属地宿主简化）；**连接期语义定案**
+//     （2026-07-13 用户虑"放 Handle 变常驻期、与 connect 联动不优雅"）：不回 Session——回去
+//     即"worker 写/主读"跨线程共享复活（本页第三代属地成果尽弃）；联动点=自家携参信号
+//     connectionChanged(true) 槽内清表（事件队列 FIFO：清表后于前一连接的一切学习投递、先于
+//     本连接的一切学习投递——结构性保证无需同步）；sink 只写不读表（Request 支不查表、Reply
+//     支纯学习、UDP 支无关），主线程独占读写成立。
+// 迁毕本文件删除。下方实现为存量，编入时按上表拆解。
+// ============================================================
+
+// ============================================================
 // PcapProtocol — IP/UDP/ARP 传输层协议处理器（裁决 + ARP 表 + 身份映射）
 //
 // 本类曾名 DAQNet。2026-07-12 帧的基本行为（甄别 / 读口 / 组包）随数据归 PcapInfo.h 帧对象

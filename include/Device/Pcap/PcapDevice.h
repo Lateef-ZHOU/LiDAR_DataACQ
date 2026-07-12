@@ -6,8 +6,7 @@
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
-#include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
-#include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（裁决 + ARP 表 + 身份映射）；帧词汇经它转出 PcapInfo.h
+#include "Device/Pcap/PcapInfo.h" // 网络词汇底座（帧族 + 甄别口）+ NetworkInterfaceInfo + PcapParams（open 探测直用 ARPRequest）
 #include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
@@ -24,23 +23,24 @@
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 
-// （PcapParams 已随"处理器无状态化"迁 PcapInfo.h——参数内嵌 Info、同属连接前知识，
-//   且 PcapProtocol 的 feed/wrap 签名要认识它，住本文件会环。）
+// （PcapParams 住 PcapInfo.h——参数内嵌 Info、同属连接前知识。沿革注：当年为 Protocol<ParamT>
+//   契约签名迁出；通路重划后处理器已从 Session 出列，位置不回迁。）
 
 // ============================================================
-// PcapSession — 数采会话（Session<自身, PcapParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
+// PcapSession — 数采会话（Session<自身, PcapParams, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
 //
-// pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。处理器 / ParamType / create 工厂 /
-// 裁决分派全由 Session 模板层携带（连接参数按次借给 PcapProtocol；对端 MAC 归处理器的
-// ARP 表自理——本会话只在 open 尾部替它发一次探测，此外不操心 MAC）。
-// 本类只供四原语：open / doLoop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ doBreakLoop /
-// doSend。帧的裁决（IPv4→Accept、ARP→Reject 回送、其余→Drop）全在基类分派。
+// pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。ParamType / create 工厂由 Session
+// 模板层携带。通路重划（2026-07-12）后本会话不再认识协议处理器——纯 I/O 机器，四原语：
+// open / loop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ breakLoop / send（完整帧直发）。
+// TODO(通路重划)：裁决（甄别/应答/记表）与信封（查表组包）待 PcapHandle 接管——过渡态
+// RX 原样上抛完整以太帧（含 ARP！）、TX 裸发 payload；ARP 探测暂留 open 尾（时机归生命周期
+// 所有者），身份映射三参就地写（原 PcapProtocol::buildARPRequest 的内联）。
 // ============================================================
-class PcapSession final : public Session<PcapSession, PcapParams, PcapProtocol, NetworkInterfaceInfo>
+class PcapSession final : public Session<PcapSession, PcapParams, NetworkInterfaceInfo>
 {
 public:
-    // 轻构造直接继承（收参持参在模板层；信封六元组由 pacSend/onFrame_ 按次借给 PcapProtocol）；
-    // 真连接在 open（create 工厂内虚分派）。公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
+    // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
+    // 公开 ctor——常规入口是 create，工厂纪律兜底；无需 friend 授权。
     using Session::Session;
 
     // 析构 = 唯一清理点（create 工厂骨架在 Session 模板层）——open 的所有失败路径也走这里
@@ -57,30 +57,32 @@ public:
     // 设备枚举契约：转发 PcapInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
     [[nodiscard]] QList<NetworkInterfaceInfo> available() const override { return PcapInfo::availableInterfaces(); }
 
-private:
-    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（参数读 params_，构造期已持有）。实现见类外。
-    [[nodiscard]] bool open() override;
-
-    // [worker] 阻塞收循环。pcap_breakloop 打断 → 返 -2（PCAP_ERROR_BREAK）= clean；其余负值 = I/O 错 → 重连。
-    //   pcap 的 user 指针直接装 sink 地址（sink 是本函数栈上实参，pcap_loop 全程同步阻塞在本函数
-    //   调用期内，生命周期天然覆盖）；onPacket 回译后直接调用，无需会话本体。
-    [[nodiscard]] bool doLoop(const DataCallback &sink) override
+    // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）。pcap_breakloop 打断 →
+    //   返 -2（PCAP_ERROR_BREAK）= clean；其余负值 = I/O 错 → 重连。pcap 的 user 指针直接装
+    //   sink 地址（sink 是本函数栈上实参，pcap_loop 全程同步阻塞在本函数调用期内，生命周期
+    //   天然覆盖）；onPacket 回译后直接调用，无需会话本体。
+    [[nodiscard]] bool loop(const DataCallback &sink) override
     {
         return pcap_loop(handle_, -1, onPacket,
                          reinterpret_cast<u_char *>(const_cast<DataCallback *>(&sink))) == -2;
     }
 
-    // [任意线程] 原始发送原语：一帧**已封好的完整以太帧**原样上线。ARP 应答（Reject 分派直发）
-    //   天生完整帧直达这里；命令 payload 走 pacSend→PcapProtocol::wrap 封成 UDP 帧后也落到这里。
-    //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
-    bool doSend(const QByteArray &data) const override
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层）：一帧完整
+    //   以太帧原样上线。pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
+    //   TODO(通路重划)：当前 HandleBase::send 裸发 payload（信封/查表拦截待 PcapHandle 接管）。
+    bool send(const QByteArray &data) const override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
                                static_cast<int>(data.size())) == 0;
     }
 
+private:
+    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（参数读 params_，构造期已持有）。实现见类外。
+    [[nodiscard]] bool open() override;
+
     // [worker] pcap_loop 回调签名适配：回译 user 为 sink，完整以太帧零拷贝包成 QByteArray 递交。
-    //   fromRawData 视图指向 pcap 缓冲；同步处理期间有效（PcapProtocol 上抛前该深拷的都深拷）。
+    //   fromRawData 视图指向 pcap 缓冲；同步处理期间有效（sink 消费端该深拷的都深拷——裁决
+    //   政策待 PcapHandle 接管，当前直通 Device）。
     static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet)
     {
         const auto &sink = *reinterpret_cast<const DataCallback *>(user);
@@ -130,12 +132,13 @@ inline bool PcapSession::open()
     }
     pcap_freecode(&fcode);
 
-    // 连接期 ARP 探测（无条件 fire-and-forget——帧形归词汇 ARPRequest、身份映射归
-    // 协议 buildARPRequest、时机归生命周期所有者 open）：
-    // 答 ARP 的设备应答回流 feed 学习（投递主线程落账）；不答的（采集卡）石沉大海零伤害，静态表项照常生效。
-    // 发送结果不碍连接成功（探测是预热不是握手）；内核自 pcap 激活起已按 BPF 缓存，
-    // loop 稍后起跑不丢应答。
-    doSend(PcapProtocol::buildARPRequest(params_));
+    // 连接期 ARP 探测（无条件 fire-and-forget——帧形归词汇 ARPRequest、时机归生命周期所有者
+    // open；身份映射三参就地写：本机 = 问方、设备 = 所问——原 PcapProtocol::buildARPRequest
+    // 一行的内联，通路重划解除对处理器的最后依赖）。
+    // TODO(通路重划)：应答的学习/记表待 PcapHandle sink 接管（过渡态原样上抛 Device）；探测的
+    // 政策归宿随 ARP 政策上移一并再定。发送结果不碍连接成功（探测是预热不是握手）；内核自
+    // pcap 激活起已按 BPF 缓存，loop 稍后起跑不丢应答。
+    send(ARPRequest(params_.ifaceInfo.macAddress, params_.hostIPv4, params_.deviceIPv4));
     return true;
 }
 
@@ -150,22 +153,28 @@ public:
     explicit PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
         : HandleBase(statusBar, std::move(onData))
     {
+        // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
+        // 直调换成 queued 落主线程）。TODO(通路重划)：接政策后本槽兼作 ARP 表复位铃。
+        connect(this, &PcapHandle::connectionChanged, this, &PcapHandle::onConnectionChanged);
     }
 
     ~PcapHandle() override { disconnectFromDevice(); }
 
 signals:
-    void connectionChanged(bool connected) override;
+    // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
+    void connectionChanged(bool connected, const PcapParams &params) override;
 
 private:
-    // 装饰钩子（覆写基类私有虚）：只做展示，数据由参数传入——不碰基类状态。
-    void onSessionUp(const PcapParams &params) override
+    // [主] 状态栏装饰槽：连接展示网络六元组，断开复位。
+    void onConnectionChanged(const bool connected, const PcapParams &params) const
     {
-        statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, params.hostIPv4.toString(),
-                                       QString::number(params.hostPort), params.deviceIPv4.toString(),
-                                       QString::number(params.devicePort));
+        if (connected)
+            statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, params.hostIPv4.toString(),
+                                           QString::number(params.hostPort), params.deviceIPv4.toString(),
+                                           QString::number(params.devicePort));
+        else
+            statusBar_.resetDAQNetworkStatus();
     }
-    void onSessionDown() override { statusBar_.resetDAQNetworkStatus(); }
 };
 
 // ============================================================

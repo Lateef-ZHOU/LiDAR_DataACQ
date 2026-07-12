@@ -9,6 +9,14 @@
 #include "Device/Serial/SerialInfo.h" // SerialParams（Protocol<ParamT> 契约签名——串口信封与连接参数无关，形参不用）
 
 // ============================================================
+// TODO(通路重划 2026-07-12)：本类已被 Session 解除挂载（proto_ 出列）——feed/wrap 现无调用者。
+// 存活知识分两路收编：成帧（feed 体 + buffer_ + tryExtractFrame）→ SerialHandle 现场生成的
+// sink（会话级状态住闭包=重连自动清零红利保留）；信封（wrap/makeFrame）→ SerialHandle 的
+// send 拦截；**长度契约 FrameSize/CommandSize 仍有活消费者**（SqafDevice 切帧/出词，已改直接
+// include 本文件）——收编时随成帧/出词知识一并迁址后，本文件删除。
+// ============================================================
+
+// ============================================================
 // SerialProtocol — 串口传输协议（**只管信封**：帧头 FF + 地址 + 校验和；族根件）
 //
 // 2026-07-07 随"信封/语义"分层迁出型号夹（原住 sqafGMB/，词汇同文件）：本类只剩传输层
