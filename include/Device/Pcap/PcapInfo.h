@@ -1,7 +1,8 @@
 #pragma once
-#include <array>
+#include <algorithm>
 #include <cstring>
 #include <memory>
+#include <type_traits>
 #include <QByteArray>
 #include <QList>
 #include <QRegularExpression>
@@ -21,42 +22,56 @@
 // PcapInfo.h — 网络词汇底座（自下而上）+ 数采设备信息 / 枚举 / 连接参数
 //
 // 层级自下而上（2026-07-11 用户裁"把这些层级都从下到上写好"）：
-//   ① 字面量值对象 MAC / IPv4 —— 不变量进构造期（MAC 恒 6 字节，SO3 判例）：解析/格式化/
-//      判空的**唯一实现点**，原 PcapProtocol::formatIPv4 与 ParamForLineEdit 侧 parse/format/
-//      validate 双版本全部收编于此；
-//   ② 分层信封 EtherHeader / ArpBody / IPv4Header / UdpHeader —— 每层一个平凡值 struct
-//      （字段 + read/write + 本层校验和），包 = 组合顺序（**组合非继承**：分层是"装着一种"
-//      不是"是一种"，信封套信封；运行期类型 = 字段驱动分派，EtherType/protocol/port 即数据
-//      自带的类型标签——feed 的 switch 就是分派点，无虚函数无基类）；
+//   ① 字面量值对象 MAC / IPv4 —— 不变量进构造期（SO3 判例）：各继承 QByteArray（2026-07-12
+//      终裁：与帧同底座、全线同货币；恒长 = 构造纪律，Size 为定长唯一声明点；存储即线上序）；
+//      解析/格式化/判空的**唯一实现点**，原 PcapProtocol::formatIPv4 与 ParamForLineEdit 侧
+//      parse/format/validate 双版本全部收编于此；
+//   ② OSI 分层（2026-07-12 起自底向上重建，原游标机制同日拆除）：**层级间用继承连接**
+//      （用户定向，取代原"组合非继承"——ARPPacket final : EtherFrame），层级内分支并列、
+//      final 收口；**TX = 构造即完整报文**（用户裁：帧继承 QByteArray——帧"是"字节序列，
+//      字段不另存、信息值从字节现取；final 层构造前算定总长并现场分配，**私有静态 fill 链**
+//      沿实参链自尾向前逐段填充、至基座 move 收编——**构造函数体全空**，直接初始化构造完；
+//      级联虚与 toBytes 消亡——组装即构造，wrap 返回即隐式收窄 CoW 浅拷）。**中间层抽象
+//      是语义正确而非妥协**（用户定性："单独构造 EtherFrame / IPv4Packet 有什么意义？
+//      构造的必是某个 final 类"）——构造参数式 + 种类分支自盖 + 意图字节进构造期。
+//      **TX 全链完工**：EtherFrame（基座：Type 枚举 + 一次分配 + 信封段）→ ARP 分支
+//      ARPPacket（支内 ARPRequest / ARPReply 两 final 收口）、IPv4 分支 IPv4Packet（非 final，
+//      Proto 枚举由传输分支自盖）→ UDP 收口 UDPDatagram final（PDU 本名：帧/包/数据报）；
+//      **RX 全链完工**（2026-07-12）：甄别口 kindOf → 叶层收编口 explicit(QByteArray) →
+//      读口按消费价值现取（详见下方纪要）。
+//      **基本行为随数据住帧**（用户裁"数据集合到了 Info、基本行为也归 Info"）：TX = 具名
+//      类型（ARPRequest / ARPReply——报文形状升格为类型本身，不外泄处理器）+ 构造即组包；
+//      RX 材料化程度按消费价值定。**全员 class**（2026-07-12 用户裁：struct 关键字废止——"C++ 里写
+//      struct 没啥意义，徒增理解成本"，数据集同样用 class + 显式 public: 表达；聚合初始化 /
+//      designated-init 不因关键字受损）。Rule of Zero 照旧：不写任何拷贝/移动构造；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）；
 //   ④ PcapParams —— 连接前知识（UI 填 → Session 持 → 协议按次借），字段即①的值对象。
 // ============================================================
 
 // ------------------------------------------------------------
-// MAC —— 链路层地址值对象（不变量：恒 6 字节，构造期保证——"处处检查"升格为类型性质）
+// MAC —— 链路层地址值对象 = 定长字节序列**本身**。底座 QByteArray（2026-07-12 终裁：帧已
+// 继承 QByteArray、全线同货币，"最底层不拖 Qt 容器"的初衷失效，且 mid/fromHex/toHex 原生口
+// 对报文拼读确实好用——原 std::array 底座退休）；恒 6 字节从编译期类型性质改为**构造纪律**：
+// 构造口全部定长自证（checked 兜底 Q_ASSERT），Size 即定长的唯一声明点（QByteArray 无编译期
+// 长度可问）。全零 = 未配置占位（线上非法值兼作哨兵）。填帧 = 序列拷贝、取字段 = mid 一行。
 // ------------------------------------------------------------
-class MAC
+class MAC : public QByteArray
 {
 public:
-    MAC() = default; // 全零 = 未配置占位（线上非法值兼作哨兵）
+    static constexpr int Size = 6; // 定长唯一声明点（ARP 的 HLEN 即此值）
 
-    // 帧内读（调用方过长度关卡后递入）。
-    [[nodiscard]] static MAC fromRaw(const unsigned char *p)
-    {
-        MAC m;
-        std::memcpy(m.b_.data(), p, 6);
-        return m;
-    }
+    MAC() : QByteArray(Size, '\0') {} // 全零 = 未配置占位（成员/容器缺省态可判 isNull）
 
-    [[nodiscard]] static MAC broadcast()
-    {
-        MAC m;
-        m.b_.fill(0xFF);
-        return m;
-    }
+    // 六字节序列收编（mid / fromHex / WinAPI 缓冲等一切来源）——定长由调用现场自证，checked 兜底。
+    explicit MAC(QByteArray bytes) : QByteArray(checked(std::move(bytes))) {}
+
+    [[nodiscard]] static MAC broadcast() { return MAC(QByteArray(Size, char(0xFF))); }
 
     // 书写形解析（"AA-BB-CC-DD-EE-FF" / "AA:BB:CC:DD:EE:FF"）：UI/配置侧唯一入口。
+    // **只此一个签名**（用户裁：不设忽略 ok 的便捷版——解析失败是调用方的问题，值对象
+    // 不替它掩盖，倒逼各调用点自带检查政策）。有效性政策归正则（恰 12 个 hex 位），
+    // 转换归 fromHex 一次完成（对齐串一次转字节列表——QByteArray 原生口）。
     [[nodiscard]] static MAC fromString(const QString &str, bool &ok)
     {
         QString cleaned = str;
@@ -66,172 +81,355 @@ public:
         ok = hexRe.match(cleaned).hasMatch();
         if (!ok)
             return {};
-        MAC m;
-        for (int i = 0; i < 6; ++i)
-            m.b_[i] = static_cast<unsigned char>(QStringView(cleaned).mid(2 * i, 2).toUInt(nullptr, 16));
-        return m;
+        return MAC(QByteArray::fromHex(cleaned.toLatin1()));
     }
 
-    [[nodiscard]] static MAC fromString(const QString &str)
+    [[nodiscard]] QString toString() const { return QString::fromLatin1(toHex('-').toUpper()); }
+
+    [[nodiscard]] bool isNull() const
     {
-        bool ok = false;
-        return fromString(str, ok);
+        static const QByteArray kNull(Size, '\0'); // 零值静态常量化，不逐调用现造
+        return *this == kNull;
     }
-
-    [[nodiscard]] QString toString() const
-    {
-        return QString::asprintf("%02X-%02X-%02X-%02X-%02X-%02X", b_[0], b_[1], b_[2], b_[3], b_[4], b_[5]);
-    }
-
-    [[nodiscard]] bool isNull() const { return b_ == std::array<unsigned char, 6>{}; } // 全零判定唯一实现
-
-    void writeTo(unsigned char *p) const { std::memcpy(p, b_.data(), 6); } // 写帧
-
-    friend bool operator==(const MAC &, const MAC &) = default;
 
 private:
-    std::array<unsigned char, 6> b_{};
+    // 定长纪律的兜底（构造体空——检查也走静态函数）：六字节不足/超出即调用方编程错误。
+    [[nodiscard]] static QByteArray checked(QByteArray bytes)
+    {
+        Q_ASSERT(bytes.size() == Size);
+        return bytes;
+    }
 };
 
 // ------------------------------------------------------------
-// IPv4 —— 网络层地址值对象（内部主机序 quint32；toString 即原 formatIPv4 的唯一遗产）
+// IPv4 —— 网络层地址值对象 = 定长字节序列本身（底座 QByteArray，同 MAC 判例）：点分十进制
+// 就是字节序列的逐字节十进制书写，线上形与值形合一——存储即网络序，全文件 IP 零字节序转换。
+// 恒 4 字节 = 构造纪律（Size 即定长唯一声明点，checked 兜底）。全零 = 0.0.0.0 未设占位。
 // ------------------------------------------------------------
-class IPv4
+class IPv4 : public QByteArray
 {
 public:
-    constexpr IPv4() = default; // 0.0.0.0 = 未设
-    explicit constexpr IPv4(const quint32 host) : v_(host) {}
+    static constexpr int Size = 4; // 定长唯一声明点（ARP 的 PLEN 即此值）
 
-    // 点分十进制解析（UI/配置侧唯一入口）。
+    IPv4() : QByteArray(Size, '\0') {} // 0.0.0.0 = 未设（成员/容器缺省态可判 isNull）
+
+    // 四字节序列收编（mid 等一切来源）——定长由调用现场自证，checked 兜底。
+    explicit IPv4(QByteArray bytes) : QByteArray(checked(std::move(bytes))) {}
+
+    // 点分十进制解析（UI/配置侧唯一入口；**只此一个签名**——不设忽略 ok 的便捷版，同 MAC）。
+    // 段宽可变（"1.2.3.4"/"192.168.001.100"）不对齐，无一次性转换可借——四段直写四遍
+    // （四是协议常数不是集合，不设循环不设 lambda）；ok 只在入口置否、成功点置真。
     [[nodiscard]] static IPv4 fromString(const QString &str, bool &ok)
     {
-        const QStringList parts = str.split(QLatin1Char('.'));
         ok = false;
-        if (parts.size() != 4)
+        const QStringList parts = str.split(QLatin1Char('.'));
+        if (parts.size() != Size) // 段数即字节数——从定长声明点拿，不另立字面量
             return {};
-        quint32 result = 0;
-        for (const QString &part : parts)
-        {
-            bool segOk = false;
-            const uint seg = part.toUInt(&segOk);
-            if (!segOk || seg > 255)
-                return {};
-            result = result << 8 | seg;
-        }
+        bool ok0 = false, ok1 = false, ok2 = false, ok3 = false;
+        const uint s0 = parts[0].toUInt(&ok0);
+        const uint s1 = parts[1].toUInt(&ok1);
+        const uint s2 = parts[2].toUInt(&ok2);
+        const uint s3 = parts[3].toUInt(&ok3);
+        if (!ok0 || !ok1 || !ok2 || !ok3 || s0 > 255 || s1 > 255 || s2 > 255 || s3 > 255)
+            return {};
         ok = true;
-        return IPv4(result);
-    }
-
-    [[nodiscard]] static IPv4 fromString(const QString &str)
-    {
-        bool ok = false;
-        return fromString(str, ok);
+        const char bytes[] = {char(s0), char(s1), char(s2), char(s3)};
+        return IPv4(QByteArray(bytes, Size));
     }
 
     [[nodiscard]] QString toString() const
     {
-        return QString::asprintf("%u.%u.%u.%u", v_ >> 24 & 0xFF, v_ >> 16 & 0xFF, v_ >> 8 & 0xFF, v_ & 0xFF);
+        const auto *b = reinterpret_cast<const unsigned char *>(constData());
+        return QString::asprintf("%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
     }
 
-    [[nodiscard]] constexpr quint32 value() const { return v_; }
-    [[nodiscard]] constexpr bool isNull() const { return v_ == 0; }
-
-    friend constexpr bool operator==(const IPv4 &, const IPv4 &) = default;
+    [[nodiscard]] bool isNull() const
+    {
+        static const QByteArray kNull(Size, '\0'); // 零值静态常量化（同 MAC）
+        return *this == kNull;
+    }
 
 private:
-    quint32 v_ = 0; // 主机序
-};
-
-// ------------------------------------------------------------
-// EtherHeader —— 链路层信封（14B：dst/src MAC + EtherType）
-// ------------------------------------------------------------
-struct EtherHeader
-{
-    static constexpr int Size = 14;
-    static constexpr quint16 TypeIPv4 = 0x0800;
-    static constexpr quint16 TypeARP  = 0x0806;
-
-    MAC dst;
-    MAC src;
-    quint16 type = 0;
-
-    [[nodiscard]] static EtherHeader read(const unsigned char *p)
+    // 定长纪律的兜底（构造体空——检查也走静态函数）：四字节不足/超出即调用方编程错误。
+    [[nodiscard]] static QByteArray checked(QByteArray bytes)
     {
-        return {MAC::fromRaw(p), MAC::fromRaw(p + 6), qFromBigEndian<quint16>(p + 12)};
-    }
-
-    void write(unsigned char *p) const
-    {
-        dst.writeTo(p);
-        src.writeTo(p + 6);
-        qToBigEndian<quint16>(type, p + 12);
+        Q_ASSERT(bytes.size() == Size);
+        return bytes;
     }
 };
 
 // ------------------------------------------------------------
-// ArpBody —— ARP 报文体（28B，紧随以太头）：HTYPE/PTYPE/HLEN/PLEN 固定为"以太+IPv4"
-// 烤在 write；read 取 op + 四元组（本工程消费的全部字段）。
+// OSI 重建完工纪要（2026-07-12 单日：游标拆除 → 自底向上重建 → 双向收口）。
+// **TX = 构造即完整报文**：帧继承 QByteArray，final 层算定总长并现场分配→私有静态 fill 链
+// 自尾向前填段→基座 move 收编，构造体全空；字节机制 = 直构 / 序列拷贝 / 顺序推进。
+// **RX = 甄别 → 收编 → 现取**：kindOf 甄别口（文尾：线上分用键 Type→Proto/Op 复合读出 +
+// 长度门，三键读章各归其层）→ 叶层收编口（explicit(QByteArray) 过境链——现场引用语义，
+// 视图 / CoW 皆浅共享零拷贝；case 标签即类型担保）→ 字段读口按消费价值现取（ARP 四元组
+// 整帧材料化 / UDP 只裁载荷 body / bodyView）。
+// 层级：EtherFrame（基座）→ ARP 分支 ARPPacket（支内 ARPRequest / ARPReply 两 final）、
+// IPv4 分支 IPv4Packet → UDP 收口 UDPDatagram final——wrap / buildARPRequest / feed 全真产出。
+// 全程免检令下未编译验证——首次构建预期有待修噪音。
 // ------------------------------------------------------------
-struct ArpBody
+
+// ------------------------------------------------------------
+// EtherFrame —— 链路层（OSI 自底向上第一层，重建起点）。**单居民写死**：Npcap managed 模式
+// 下以太/Wi-Fi 统一伪以太帧，链路层暂无第二居民（PPP 等）——层内多态等居民进场再立，抽象
+// 不提前。Type 枚举 = 帧种类标签（收编原散装 quint16 常量）：数据自带类型，上层 switch
+// 分派；RX 线上值可以不在枚举名单内（switch default 即 drop 门），枚举只命名本工程认识的
+// 种类。**帧"是"字节序列——继承 QByteArray**（用户裁；MAC/IPv4/帧全员同底座，"是"字节
+// 序列则继承字节序列）：
+// 字段不另存变量、信息值从字节现取，**构造即有完整报文**——TX 单次分配：final 层构造前
+// 算定总长并现场分配缓冲，**私有静态 fill 链**沿实参链自上而下、自尾向前逐段填充（传入
+// 引用→填本层段→传出引用），至本基座 move 收编为 QByteArray；**构造函数体全空**（用户裁：
+// 非必要不用构造体，直接初始化构造完；级联虚与 toBytes 消亡：组装即构造）。
+// 帧对象可直接当 QByteArray 用（wrap 返回即隐式收窄到基类，CoW 浅拷零字节复制）；RX 侧
+// 亦为此铺路——完整报文可现场引用（fromRawData 同款）后按读口取字段。
+// 本层抽象是语义正确（单独构造无意义——成帧的必是某个 final 类）：构造 protected，
+// 种类由分支自盖（调用方无从给定）。
+// RX 已落成：typeOf 读章供甄别（文尾 kindOf），protected explicit(QByteArray) 过境收编——
+// 完整线上报文原样入座（现场引用语义：视图 / CoW 皆浅共享零拷贝），字段经读章 / 读口现取；
+// 公开收编口只开在甄别口担保的叶层（case 标签即类型担保）。
+// ------------------------------------------------------------
+class EtherFrame : public QByteArray
 {
-    static constexpr int Size = 28;
-    static constexpr quint16 OpRequest = 0x0001;
-    static constexpr quint16 OpReply   = 0x0002;
-
-    quint16 op = 0;
-    MAC senderMAC;
-    IPv4 senderIP;
-    MAC targetMAC;
-    IPv4 targetIP;
-
-    [[nodiscard]] static ArpBody read(const unsigned char *p)
+public:
+    // 底型 = 线上字段宽的**唯一声明点**：写入按底型（underlying_type 显式转换）、尺寸问
+    // sizeof(枚举/成员)——声明什么宽就写什么宽，不设第二个手写 quint16 与之"碰巧一致"。
+    enum class Type : quint16
     {
-        return {qFromBigEndian<quint16>(p + 6), MAC::fromRaw(p + 8), IPv4(qFromBigEndian<quint32>(p + 14)),
-                MAC::fromRaw(p + 18), IPv4(qFromBigEndian<quint32>(p + 24))};
+        IPv4 = 0x0800,
+        ARP  = 0x0806,
+    };
+
+    // 头长 = 两地址 + 类型字（14B）——从字段的定长声明点导出，不立字面量。
+    static constexpr int HeaderSize = 2 * MAC::Size + sizeof(Type);
+
+    // RX 读章：线上分用键现取（甄别口 kindOf 专供）——TX"种类自盖"的对偶方向。前提：kindOf
+    // 已保长度 ≥ HeaderSize；不在名单内的线上值照样成值（底型齐宽），switch default 兜住。
+    [[nodiscard]] static Type typeOf(const QByteArray &frame)
+    {
+        return static_cast<Type>(qFromBigEndian<std::underlying_type_t<Type>>(frame.constData() + kTypeOffset));
     }
 
-    void write(unsigned char *p) const
+protected:
+    // 构造体空（用户裁：构造函数非必要不用）——缓冲自叶层经实参链传抵，fillLink 填毕信封段
+    // 后 move 进 QByteArray 基类：直接初始化构造完。
+    EtherFrame(QByteArray &&frame, const MAC &dst, const MAC &src, const Type type)
+        : QByteArray(fillLink(std::move(frame), dst, src, type))
     {
-        static constexpr unsigned char kFixed[] = {0x00, 0x01, 0x08, 0x00, 0x06, 0x04}; // HTYPE=以太 PTYPE=IPv4 HLEN=6 PLEN=4
-        std::memcpy(p, kFixed, sizeof kFixed);
-        qToBigEndian<quint16>(op, p + 6);
-        senderMAC.writeTo(p + 8);
-        qToBigEndian<quint32>(senderIP.value(), p + 14);
-        targetMAC.writeTo(p + 18);
-        qToBigEndian<quint32>(targetIP.value(), p + 24);
+    }
+
+    // RX 过境收编：完整线上报文原样入座（甄别口 kindOf 已保结构长度与种类；现场引用语义——
+    // 源为 fromRawData 视图或 CoW 皆浅共享零拷贝）。中间层不公开，公开收编口只开在叶层。
+    explicit EtherFrame(QByteArray frame) : QByteArray(std::move(frame)) {}
+
+private:
+    static constexpr int kTypeOffset = 2 * MAC::Size; // 分用键居两地址之后（字宽导出，读写同源）
+
+    // fill 链收口一环：填 [0, HeaderSize) 信封段——传入引用、填本层、传出引用。
+    [[nodiscard]] static QByteArray &&fillLink(QByteArray &&frame, const MAC &dst, const MAC &src, const Type type)
+    {
+        auto *p = reinterpret_cast<unsigned char *>(frame.data());
+        p = std::ranges::copy(dst, p).out; // 地址即字节序列——写出 = 序列拷贝
+        p = std::ranges::copy(src, p).out;
+        qToBigEndian(static_cast<std::underlying_type_t<Type>>(type), p); // 种类按底型写入
+        return std::move(frame);
     }
 };
 
 // ------------------------------------------------------------
-// IPv4Header —— 网络层信封（20B 无选项）：版本/IHL/TOS/ID/DF/TTL 固定值烤在 write，
-// 首部校验和（RFC 791 反码和）归本层、写完现算。
+// ARPPacket —— ARP 报文 = 链路层的一个**继承分支**（非 final：ARP 支内再分 Request / Reply
+// 两个 final 收口——RX 侧的静态类型天花板曾是本类（op 在字节里、读了才知道是哪种）；甄别口
+// kindOf 落成后 op 先读后收编，叶层类型成为被担保的事实，Request / Reply 自此双栖：
+// TX 构造语义 + RX 收编类型）。定长缓冲现场分配，fillBody 填本体段
+// [HeaderSize, +BodySize) 后交基类 fill 链收口——构造体空，构造即有完整报文。
+// 构造 protected（中间层单独构造无意义），Op 由两 final 自盖（种类字段由收口者盖的第三例）；
+// 原具名工厂 request/reply 升格为具名类型 ARPRequest/ARPReply。
+// 读口 sender/target：字段从字节现取（序列即存储，不另设成员）——镜像便捷构造与 RX 消费
+// （feed 两判 / 学习项）共用。
+// RX 已落成：定长且四元组全用——整帧材料化（收编口开在两 final 叶层，本类过境）。
 // ------------------------------------------------------------
-struct IPv4Header
+class ARPPacket : public EtherFrame
 {
-    static constexpr int Size = 20;
-    static constexpr quint8 ProtoUDP = 0x11;
-
-    quint16 totalLen = 0; // 本层 + 载荷（含 UDP 头）
-    quint8 protocol = ProtoUDP;
-    IPv4 src;
-    IPv4 dst;
-
-    void write(unsigned char *p) const
+public:
+    enum class Op : quint16 // 底型 = OPER 字段宽（2B）——写入按底型（EtherFrame::Type 同则）
     {
-        static constexpr unsigned char kFixed[] = {0x45, 0x00, 0, 0, 0x00, 0x01,
-                                                   0x40, 0x00, 0x40, 0,    0, 0}; // 版本/IHL TOS [总长] ID DF TTL=64 [协议] [校验和]
-        std::memcpy(p, kFixed, sizeof kFixed);
-        qToBigEndian<quint16>(totalLen, p + 2);
-        p[9] = protocol;
-        qToBigEndian<quint32>(src.value(), p + 12);
-        qToBigEndian<quint32>(dst.value(), p + 16);
-        qToBigEndian<quint16>(checksum(p), p + 10); // 最后算：此时长度/地址已就位、校验和字段为 0
+        Request = 0x0001,
+        Reply   = 0x0002,
+    };
+
+    static constexpr int BodySize = 28; // HTYPE/PTYPE/HLEN/PLEN 固定段 + OPER + 两组 MAC/IP
+
+    // RX 读章：OPER 现取（甄别口 kindOf 专供，前提：长度 ≥ HeaderSize + BodySize）。ARP 支的
+    // 枚举细分不越静态类型天花板——op 是读出值不是类型，材料化仍到 ARPPacket 为止。
+    [[nodiscard]] static Op opOf(const QByteArray &frame)
+    {
+        return static_cast<Op>(qFromBigEndian<std::underlying_type_t<Op>>(frame.constData() + kOpOffset));
     }
 
+    // 读口：字段从字节现取（mid 一行——QByteArray 同底座的红利）。
+    [[nodiscard]] MAC senderMAC() const { return MAC(mid(kSenderOffset, MAC::Size)); }
+
+    [[nodiscard]] IPv4 senderIP() const { return IPv4(mid(kSenderOffset + MAC::Size, IPv4::Size)); }
+
+    [[nodiscard]] IPv4 targetIP() const { return IPv4(mid(kTargetOffset + MAC::Size, IPv4::Size)); }
+
+protected:
+    // 构造体空：定长缓冲现场分配（链路头 + 本体，总长构造前即知），fillBody 填毕本体段后
+    // 沿实参链交基类收口；Type::ARP 自盖；Op 由 Request/Reply 收口者报入。
+    ARPPacket(const MAC &etherDst, const MAC &etherSrc, const Op op, const MAC &senderMAC, const IPv4 senderIP,
+              const MAC &targetMAC, const IPv4 targetIP)
+        : EtherFrame(fillBody(QByteArray(HeaderSize + BodySize, Qt::Uninitialized), op, senderMAC, senderIP,
+                              targetMAC, targetIP),
+                     etherDst, etherSrc, Type::ARP)
+    {
+    }
+
+    // RX 过境收编（中间层不公开；类型担保 = kindOf 的 case 标签，叶层收编口经此过境）。
+    explicit ARPPacket(QByteArray frame) : EtherFrame(std::move(frame)) {}
+
+private:
+    // OPER 居链路头 + HTYPE/PTYPE + HLEN/PLEN 之后，sender / target 二元组依次紧随
+    // （偏移全由字宽导出、逐项链式推进，不立字面量）。
+    static constexpr int kOpOffset     = HeaderSize + 2 * sizeof(quint16) + 2 * sizeof(quint8);
+    static constexpr int kSenderOffset = kOpOffset + sizeof(Op);
+    static constexpr int kTargetOffset = kSenderOffset + MAC::Size + IPv4::Size;
+
+    // 填本体段 [HeaderSize, +BodySize)：固定段烤死 + OPER + 四元组——传入引用、填毕传出。
+    [[nodiscard]] static QByteArray &&fillBody(QByteArray &&frame, const Op op, const MAC &senderMAC,
+                                               const IPv4 senderIP, const MAC &targetMAC, const IPv4 targetIP)
+    {
+        auto *p = reinterpret_cast<unsigned char *>(frame.data()) + HeaderSize;
+        qToBigEndian<quint16>(0x0001, p); // HTYPE = 以太（非枚举的线上常数，字段宽 2B 直书）
+        p += sizeof(quint16);
+        qToBigEndian(static_cast<std::underlying_type_t<Type>>(Type::IPv4), p); // PTYPE：所解析的协议是 IPv4（词汇同 EtherType，按底型写入）
+        p += sizeof(Type);
+        *p++ = MAC::Size;  // HLEN
+        *p++ = IPv4::Size; // PLEN
+        qToBigEndian(static_cast<std::underlying_type_t<Op>>(op), p); // OPER 按底型写入
+        p += sizeof(op);
+        p = std::ranges::copy(senderMAC, p).out; // 地址即字节序列——写出 = 序列拷贝
+        p = std::ranges::copy(senderIP, p).out;
+        p = std::ranges::copy(targetMAC, p).out;
+        std::ranges::copy(targetIP, p);
+        return std::move(frame);
+    }
+};
+
+// ------------------------------------------------------------
+// ARPRequest —— ARP 探测请求（final）：以太广播问全网"targetIP 的 MAC 是谁"（target MAC
+// 置零 = 所问即未知）；Op::Request 自盖。
+// ------------------------------------------------------------
+class ARPRequest final : public ARPPacket
+{
+public:
+    ARPRequest(const MAC &senderMAC, const IPv4 senderIP, const IPv4 targetIP)
+        : ARPPacket(MAC::broadcast(), senderMAC, Op::Request, senderMAC, senderIP, MAC{}, targetIP)
+    {
+    }
+
+    // RX 收编口：kindOf 甄别为 ARPRequest 后整帧入座（case 标签即类型担保），四元组经读口现取。
+    explicit ARPRequest(QByteArray frame) : ARPPacket(std::move(frame)) {}
+};
+
+// ------------------------------------------------------------
+// ARPReply —— ARP 应答（final）：以太单播回问方；Op::Reply 自盖。
+//   · 普通构造：自报 sender 二元组 + 指名 target 二元组（以太目的 = target MAC）；
+//   · 便捷构造：收一份请求 + 本机 MAC——应答是请求的镜像（target 二元组照抄请求的 sender
+//     二元组），且本机 IP 就是请求所问的 targetIP（问到谁、谁作答），一并从请求字节现取，
+//     故只需再报一个 MAC。
+// ------------------------------------------------------------
+class ARPReply final : public ARPPacket
+{
+public:
+    ARPReply(const MAC &senderMAC, const IPv4 senderIP, const MAC &targetMAC, const IPv4 targetIP)
+        : ARPPacket(targetMAC, senderMAC, Op::Reply, senderMAC, senderIP, targetMAC, targetIP)
+    {
+    }
+
+    // 便捷构造：谁问答谁（委托普通构造——本机 IP = request.targetIP()，target = 请求的 sender）。
+    ARPReply(const ARPRequest &request, const MAC &selfMAC)
+        : ARPReply(selfMAC, request.targetIP(), request.senderMAC(), request.senderIP())
+    {
+    }
+
+    // RX 收编口：kindOf 甄别为 ARPReply 后整帧入座（学习项 = sender 二元组，经读口现取）。
+    explicit ARPReply(QByteArray frame) : ARPPacket(std::move(frame)) {}
+};
+
+// ------------------------------------------------------------
+// IPv4Packet —— IPv4 报文 = 链路层的另一个**继承分支**（非 final：传输层在其上收口——中间
+// 层单独构造无意义，构造 protected）。fillNetwork 填本层头段 [EtherFrame::HeaderSize, +20)，
+// totalLen / 校验和就地现算现盖（totalLen = 整帧 − 链路头：缓冲总长自明）——构造体空。
+// 分用键的**声明**住本层（Proto 枚举 = IP 头 protocol 字段，规范范式同 EtherFrame::Type），
+// 值由传输分支构造期自盖。
+// RX 已落成：proto 读章供甄别；本层字段（TTL / 校验和等）无 RX 消费者不设读口（读口按消费
+// 价值定），收编过境一行（公开收编口在 UDP 收口叶层）。
+// ------------------------------------------------------------
+class IPv4Packet : public EtherFrame
+{
+public:
+    enum class Proto : quint8 // 底型 = IP 头 protocol 字段宽（1B）——写入按底型（EtherFrame::Type 同则）
+    {
+        UDP = 0x11, // 枚举只命名本工程认识的种类（TCP/ICMP 等居民进场再添）
+    };
+
+    static constexpr int HeaderSize = 20; // 无选项 IHL=5 恒 20B（有意遮蔽基类同名——各层报自己的头长）
+
+    // RX 读章：IP 头 protocol 字段现取（甄别口 kindOf 专供，前提：长度已保覆盖本层头）。
+    [[nodiscard]] static Proto protoOf(const QByteArray &frame)
+    {
+        return static_cast<Proto>(qFromBigEndian<std::underlying_type_t<Proto>>(frame.constData() + kProtoOffset));
+    }
+
+protected:
+    // 构造体空：缓冲实参链过境，fillNetwork 填毕本层头段后传下；Type::IPv4 自盖。
+    IPv4Packet(QByteArray &&frame, const MAC &etherDst, const MAC &etherSrc, const IPv4 srcIP,
+               const IPv4 dstIP, const Proto proto)
+        : EtherFrame(fillNetwork(std::move(frame), srcIP, dstIP, proto), etherDst, etherSrc, Type::IPv4)
+    {
+    }
+
+    // RX 过境收编（中间层不公开；叶层收编口经此过境）。
+    explicit IPv4Packet(QByteArray frame) : EtherFrame(std::move(frame)) {}
+
+private:
+    // protocol 居版本/IHL、TOS、TTL 三个单字节与 totalLen/ID/flags 三个双字节之后（RFC 791
+    // 固定偏移——选项在头 20B 之后，本偏移不受 IHL 影响；字宽导出，与 fillNetwork 顺序走笔同源）。
+    static constexpr int kProtoOffset = EtherFrame::HeaderSize + 3 * sizeof(quint8) + 3 * sizeof(quint16);
+
+    // 填本层头段 [EtherFrame::HeaderSize, +HeaderSize)：固定值烤死 + totalLen/校验和现算现盖
+    // （totalLen = 整帧 − 链路头：缓冲总长自明）——传入引用、填毕传出。
+    [[nodiscard]] static QByteArray &&fillNetwork(QByteArray &&frame, const IPv4 srcIP, const IPv4 dstIP,
+                                                  const Proto proto)
+    {
+        auto *p = reinterpret_cast<unsigned char *>(frame.data()) + EtherFrame::HeaderSize;
+        const auto *const head = p;
+        *p++ = 0x45; // 版本/IHL
+        *p++ = 0x00; // TOS
+        qToBigEndian(static_cast<quint16>(frame.size() - EtherFrame::HeaderSize), p); // totalLen = 整帧 − 链路头
+        p += sizeof(quint16);
+        qToBigEndian<quint16>(0x0001, p); // ID
+        p += sizeof(quint16);
+        qToBigEndian<quint16>(0x4000, p); // DF
+        p += sizeof(quint16);
+        *p++ = 0x40; // TTL = 64
+        qToBigEndian(static_cast<std::underlying_type_t<Proto>>(proto), p); // protocol 按底型写入（1B 大端即本身）
+        p += sizeof(proto);
+        auto *const slot = p; // 校验和占位（参与求和时须为零——RFC 791 规程）
+        *p++ = 0;
+        *p++ = 0;
+        p = std::ranges::copy(srcIP, p).out; // 地址即字节序列——写出 = 序列拷贝
+        p = std::ranges::copy(dstIP, p).out;
+        qToBigEndian(checksum(head), slot); // 字段全落位后盖章
+        return std::move(frame);
+    }
+
+    // RFC 791 首部校验和：16 位反码和（求和时校验和字段为零）。字节求和是叶子活。
     [[nodiscard]] static quint16 checksum(const unsigned char *header)
     {
         quint32 sum = 0;
-        for (int i = 0; i < Size; i += 2)
+        for (int i = 0; i < HeaderSize; i += 2)
             sum += static_cast<quint16>(header[i]) << 8 | header[i + 1];
         while (sum >> 16)
             sum = (sum & 0xFFFF) + (sum >> 16);
@@ -240,44 +438,105 @@ struct IPv4Header
 };
 
 // ------------------------------------------------------------
-// UdpHeader —— 传输层信封（8B）：校验和覆盖伪首部 + 本层 + 载荷（RFC 768），故 write 前
-// **载荷必须已落位**（紧随本层之后）；伪首部字段从外层 IPv4Header 借。
+// UDPDatagram —— UDP 数据报 = IPv4 分支上的传输层**收口**（final）。RFC 768 的 PDU 本名是
+// datagram（segment 是 TCP 的）——各层类名沿用各自 PDU 本名：帧 / 包 / 数据报。
+// **总长在此算定并现场分配**（构造前已知：三层头 + 载荷——"UDP 构造前就知道总长度"）；
+// fillTrans 填本层段 + 载荷后沿实参链下传（fill 链自尾向前），RFC 768 校验和就地现算
+// （伪首部取实参，**载荷先落位再求和**）——构造体空。Proto::UDP 自盖。无形状工厂：
+// UDP 是通用运输，构造公开。
+// RX：收编口 + 载荷双读口 body / bodyView（拷贝版 / fromRawData 视图版，2026-07-12 用户令）
+// ——裁切按 UDP 头长度字段，**不按帧长切**（以太帧短于 60B 物理层垫底，按帧长切会把垫底
+// 字节当载荷——大包采集卡踩不到，小载荷设备必踩）；头部四元组 BPF 已验明正身、无消费价值
+// 不设读口。
 // ------------------------------------------------------------
-struct UdpHeader
+class UDPDatagram final : public IPv4Packet
 {
-    static constexpr int Size = 8;
+public:
+    // 头长 = srcPort / dstPort / len / checksum 四字（8B）——从字段类型导出，不立字面量
+    // （遮蔽基类同名——各层报自己的头长）。
+    static constexpr int HeaderSize = 4 * sizeof(quint16);
 
-    quint16 srcPort = 0;
-    quint16 dstPort = 0;
-    quint16 len = 0; // 本层 + 载荷
-
-    [[nodiscard]] static UdpHeader read(const unsigned char *p)
+    // 构造体空："UDP 构造前就知道总长度"的兑现处——缓冲在此分配（三层头 + 载荷），
+    // fillTrans 填毕本层段 + 载荷后沿实参链下传，fill 链自尾向前，至基座 move 收编。
+    UDPDatagram(const MAC &etherDst, const MAC &etherSrc, const IPv4 srcIP, const IPv4 dstIP,
+                const quint16 srcPort, const quint16 dstPort, const QByteArray &payload)
+        : IPv4Packet(fillTrans(QByteArray(EtherFrame::HeaderSize + IPv4Packet::HeaderSize + HeaderSize +
+                                              payload.size(),
+                                          Qt::Uninitialized),
+                               srcPort, dstPort, payload, srcIP, dstIP),
+                     etherDst, etherSrc, srcIP, dstIP, Proto::UDP)
     {
-        return {qFromBigEndian<quint16>(p), qFromBigEndian<quint16>(p + 2), qFromBigEndian<quint16>(p + 4)};
     }
 
-    void write(unsigned char *p, const IPv4Header &ip) const
+    // RX 收编口：kindOf 甄别为 UDPDatagram 后整帧入座（case 标签即类型担保）。
+    explicit UDPDatagram(QByteArray frame) : IPv4Packet(std::move(frame)) {}
+
+    // 载荷双读口（get 前缀循读口成例省去——senderMAC() 判例）：
+    //   · body：常规版，mid 即深拷贝语义——独立寿命，随处安全；
+    //   · bodyView：视图版，fromRawData 零拷贝——寿命随源帧字节，仅同步消费场景（feed 递交
+    //     链内收集器落账即深拷）；收藏原样字节者须自深拷。
+    [[nodiscard]] QByteArray body() const { return mid(kBodyOffset, bodyLen()); }
+
+    [[nodiscard]] QByteArray bodyView() const
     {
-        qToBigEndian<quint16>(srcPort, p);
-        qToBigEndian<quint16>(dstPort, p + 2);
-        qToBigEndian<quint16>(len, p + 4);
-        p[6] = p[7] = 0;
-        qToBigEndian<quint16>(checksum(p, ip), p + 6);
+        return QByteArray::fromRawData(constData() + kBodyOffset, bodyLen());
     }
 
-    [[nodiscard]] quint16 checksum(const unsigned char *p, const IPv4Header &ip) const
+private:
+    // len 字段居两端口之后；载荷段居三层头之后（字宽导出，与 fillTrans 顺序走笔同源）。
+    static constexpr int kLenOffset  = EtherFrame::HeaderSize + IPv4Packet::HeaderSize + 2 * sizeof(quint16);
+    static constexpr int kBodyOffset = EtherFrame::HeaderSize + IPv4Packet::HeaderSize + HeaderSize;
+
+    // 载荷长 = len 字段 − 本层头（RFC768：字段含头长）。qBound 夹紧 [0, 帧内实际可用]：下界防
+    // 坏 len（<8），上界防 len 谎报超帧；垫底字节因按字段裁天然出局（"不按帧长切"的兑现处）。
+    [[nodiscard]] int bodyLen() const
+    {
+        const int fieldLen = qFromBigEndian<quint16>(constData() + kLenOffset) - HeaderSize;
+        return qBound(0, fieldLen, static_cast<int>(size()) - kBodyOffset);
+    }
+
+    // 填本层段 [链路头 + IP 头, end)：四字头 + 载荷落位 + RFC768 校验和（伪首部取实参，
+    // **载荷先落位再求和**）——传入引用、填毕传出。
+    [[nodiscard]] static QByteArray &&fillTrans(QByteArray &&frame, const quint16 srcPort, const quint16 dstPort,
+                                                const QByteArray &payload, const IPv4 srcIP, const IPv4 dstIP)
+    {
+        auto *p = reinterpret_cast<unsigned char *>(frame.data()) + EtherFrame::HeaderSize + IPv4Packet::HeaderSize;
+        const auto *const head = p;
+        qToBigEndian(srcPort, p);
+        p += sizeof(srcPort);
+        qToBigEndian(dstPort, p);
+        p += sizeof(dstPort);
+        const auto len = static_cast<quint16>(HeaderSize + payload.size()); // len = 本层 + 载荷
+        qToBigEndian(len, p);
+        p += sizeof(len);
+        auto *const slot = p; // 校验和占位（参与求和时须为零——RFC 768 规程）
+        *p++ = 0;
+        *p++ = 0;
+        std::memcpy(p, payload.constData(), payload.size()); // 载荷先落位
+        qToBigEndian(checksum(head, len, srcIP, dstIP), slot); // 全员落位后盖章
+        return std::move(frame);
+    }
+
+    // RFC 768 校验和：伪首部 + 本层 + 载荷的 16 位反码和（求和时校验和字段为零）。
+    // 伪首部 = srcIP / dstIP / Proto::UDP / len——取构造实参。字节求和是叶子活。
+    [[nodiscard]] static quint16 checksum(const unsigned char *head, const quint16 len, const IPv4 srcIP,
+                                          const IPv4 dstIP)
     {
         quint32 sum = 0;
-        sum += ip.src.value() >> 16;
-        sum += ip.src.value() & 0xFFFF;
-        sum += ip.dst.value() >> 16;
-        sum += ip.dst.value() & 0xFFFF;
-        sum += ip.protocol;
+        // 伪首部地址：IPv4 即字节序列，按 16 位字直读（经 uchar 视图——QByteArray 的 char 有符号，
+        // 直接下标会符号扩展污染求和）。
+        const auto *s = reinterpret_cast<const unsigned char *>(srcIP.constData());
+        const auto *d = reinterpret_cast<const unsigned char *>(dstIP.constData());
+        sum += quint32(s[0]) << 8 | s[1];
+        sum += quint32(s[2]) << 8 | s[3];
+        sum += quint32(d[0]) << 8 | d[1];
+        sum += quint32(d[2]) << 8 | d[3];
+        sum += static_cast<std::underlying_type_t<Proto>>(Proto::UDP); // 伪首部 protocol 字（零字节 + 协议号）
         sum += len;
         for (int i = 0; i < len - 1; i += 2)
-            sum += static_cast<quint16>(p[i]) << 8 | p[i + 1];
+            sum += static_cast<quint16>(head[i]) << 8 | head[i + 1];
         if (len & 1)
-            sum += static_cast<quint16>(p[len - 1]) << 8; // 奇数长补零字节
+            sum += static_cast<quint16>(head[len - 1]) << 8; // 奇数长补零字节
         while (sum >> 16)
             sum = (sum & 0xFFFF) + (sum >> 16);
         return static_cast<quint16>(~sum);
@@ -285,10 +544,60 @@ struct UdpHeader
 };
 
 // ------------------------------------------------------------
+// RX 甄别口 ——"类型帧别"（2026-07-12 用户令）：收完整以太帧，读出帧种，feed 据以 switch。
+// 理想形"switch(类型本身)"语言到不了：返回类型是编译期属性、运行期字节选不了静态类型，
+// switch 也只吃整型/枚举（最近似物 variant+visit 被弃——帧已"是"QByteArray，再套一层
+// 非线上的 tagged 盒子多此一举）。而这枚举无需发明：**FrameKind 就是线上分用键
+// （EtherFrame::Type → IPv4Packet::Proto / ARPPacket::Op）的复合读出**——TX"种类分支
+// 自盖"的 RX 对偶：盖章的逆操作是读章。成员即现有 final 收口类；ARP 支比 RX 静态类型
+// 天花板（ARPPacket）细一档不越界——op 是读出值不是类型，feed 的两条 ARP 业务（问到
+// 本机→应答 / 答给本机→记表）恰按它分岔。无显式底型：底型 = 线上字段宽的唯一声明点，
+// 本枚举不是线上字段（同一条则的反面印证）。**长度门在此收口**：各分支结构最短长不足
+// 即 Unknown——读章与后续 case 体的字节读取自此安全（深校验如按 UDP 长度字段裁载荷
+// 归各读口）；不认识的种类同归 Unknown → drop（枚举只命名本工程认识的种类）。
+// ------------------------------------------------------------
+enum class FrameKind
+{
+    Unknown, // 不认识的种类 / 结构长度不足——feed 的 drop 门
+    ARPRequest,
+    ARPReply,
+    UDPDatagram,
+};
+
+[[nodiscard]] inline FrameKind kindOf(const QByteArray &frame)
+{
+    if (frame.size() < EtherFrame::HeaderSize)
+        return FrameKind::Unknown;
+    switch (EtherFrame::typeOf(frame))
+    {
+    case EtherFrame::Type::ARP:
+        if (frame.size() < EtherFrame::HeaderSize + ARPPacket::BodySize)
+            return FrameKind::Unknown; // 短于 ARP 定长本体（60B 物理垫底只会更长不会更短）
+        switch (ARPPacket::opOf(frame))
+        {
+        case ARPPacket::Op::Request:
+            return FrameKind::ARPRequest;
+        case ARPPacket::Op::Reply:
+            return FrameKind::ARPReply;
+        default:
+            return FrameKind::Unknown; // RARP 等不认识的 op
+        }
+    case EtherFrame::Type::IPv4:
+        if (frame.size() < EtherFrame::HeaderSize + IPv4Packet::HeaderSize + UDPDatagram::HeaderSize ||
+            IPv4Packet::protoOf(frame) != IPv4Packet::Proto::UDP)
+            return FrameKind::Unknown; // 三层头结构最短长不足，或非 UDP 载荷
+        return FrameKind::UDPDatagram;
+    default:
+        return FrameKind::Unknown; // 不在 Type 名单（VLAN/IPv6…）——枚举只命名认识的种类
+    }
+}
+
+// ------------------------------------------------------------
 // NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip）
 // ------------------------------------------------------------
-struct NetworkInterfaceInfo
+class NetworkInterfaceInfo
 {
+public:
     QString friendlyName;
     QString description;
     QString pcapDeviceName;
@@ -301,8 +610,9 @@ struct NetworkInterfaceInfo
 // ------------------------------------------------------------
 // PcapParams —— 数采连接参数（UI 填、Session 构造期持有、协议封帧/应答按次借）
 // ------------------------------------------------------------
-struct PcapParams
+class PcapParams
 {
+public:
     NetworkInterfaceInfo ifaceInfo;
     IPv4 hostIPv4;
     quint16 hostPort = 0;
@@ -350,7 +660,8 @@ namespace PcapInfo
                 info.friendlyName = QString::fromWCharArray(adapter->FriendlyName);
                 info.description = QString::fromWCharArray(adapter->Description);
                 info.pcapDeviceName = QStringLiteral("\\Device\\NPF_") + QString::fromLatin1(adapter->AdapterName);
-                info.macAddress = MAC::fromRaw(adapter->PhysicalAddress);
+                info.macAddress = MAC(QByteArray(reinterpret_cast<const char *>(adapter->PhysicalAddress),
+                                                 MAC::Size)); // 六字节序列收编（长度==6 已过关）
                 infos.append(info);
             }
             break;

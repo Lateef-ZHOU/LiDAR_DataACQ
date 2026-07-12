@@ -274,7 +274,15 @@ private:
 class IPv4ParamForLineEdit final : public ParamForLineEdit<IPv4> {
     Q_OBJECT public:
     static IPv4 parse(const QString &str, bool &ok) { return IPv4::fromString(str, ok); }
-    static IPv4 parse(const QString &str) { return IPv4::fromString(str); }
+    // 配置默认值专用（AppConfig 书写形常量）：值对象不设忽略 ok 的通道（用户裁——倒逼调用方
+    // 自带政策），本控件的政策 = 坏常量即编程错误，断言修配置；用户输入走两参版（commitEdit）。
+    static IPv4 parse(const QString &str)
+    {
+        bool ok = false;
+        const IPv4 v = IPv4::fromString(str, ok);
+        Q_ASSERT(ok);
+        return v;
+    }
     static QString format(const IPv4 &t) { return t.toString(); }
     static QString hint() { return QStringLiteral("A.B.C.D"); }
 
@@ -310,7 +318,14 @@ private:
 class MACParamForLineEdit final : public ParamForLineEdit<MAC> {
     Q_OBJECT public:
     static MAC parse(const QString &str, bool &ok) { return MAC::fromString(str, ok); }
-    static MAC parse(const QString &str) { return MAC::fromString(str); }
+    // 配置默认值专用（政策同 IPv4ParamForLineEdit::parse：坏常量断言，不静默传播）。
+    static MAC parse(const QString &str)
+    {
+        bool ok = false;
+        const MAC m = MAC::fromString(str, ok);
+        Q_ASSERT(ok);
+        return m;
+    }
     static QString format(const MAC &t) { return t.toString(); }
     static QString hint() { return QStringLiteral("AA-BB-CC-DD-EE-FF"); }
 

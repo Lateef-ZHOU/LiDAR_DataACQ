@@ -7,7 +7,7 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Pcap/PcapInfo.h" // NetworkInterfaceInfo + availableInterfaces（UI 层轻量入口，独立文件）
-#include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（RX feed + TX wrap + ARP 表/探测词汇）；含 Verdict / Processed
+#include "Device/Pcap/PcapProtocol.h" // PcapProtocol 协议处理器（裁决 + ARP 表 + 身份映射）；帧词汇经它转出 PcapInfo.h
 #include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
@@ -31,7 +31,7 @@
 // PcapSession — 数采会话（Session<自身, PcapParams, PcapProtocol, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。处理器 / ParamType / create 工厂 /
-// 裁决分派全由 Session 模板层携带（连接参数按次借给 PcapProtocol；对端 MAC 归处理器的单元素
+// 裁决分派全由 Session 模板层携带（连接参数按次借给 PcapProtocol；对端 MAC 归处理器的
 // ARP 表自理——本会话只在 open 尾部替它发一次探测，此外不操心 MAC）。
 // 本类只供四原语：open / doLoop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ doBreakLoop /
 // doSend。帧的裁决（IPv4→Accept、ARP→Reject 回送、其余→Drop）全在基类分派。
@@ -130,8 +130,9 @@ inline bool PcapSession::open()
     }
     pcap_freecode(&fcode);
 
-    // 连接期 ARP 探测（无条件 fire-and-forget——词汇归协议、时机归生命周期所有者 open）：
-    // 答 ARP 的设备应答回流 feed 写学习槽；不答的（采集卡）石沉大海零伤害，静态表项照常生效。
+    // 连接期 ARP 探测（无条件 fire-and-forget——帧形归词汇 ARPRequest、身份映射归
+    // 协议 buildARPRequest、时机归生命周期所有者 open）：
+    // 答 ARP 的设备应答回流 feed 学习（投递主线程落账）；不答的（采集卡）石沉大海零伤害，静态表项照常生效。
     // 发送结果不碍连接成功（探测是预热不是握手）；内核自 pcap 激活起已按 BPF 缓存，
     // loop 稍后起跑不丢应答。
     doSend(PcapProtocol::buildARPRequest(params_));
