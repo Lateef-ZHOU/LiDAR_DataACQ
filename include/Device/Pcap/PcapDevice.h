@@ -173,14 +173,19 @@ signals:
 
 private:
     // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（设备名 + BPF 过滤器；衍生物
-    // 每次建连现场衍生不落地）。谓词组合恰是 kindOf 甄别的镜像书写（内核预滤 ⊆ 用户态甄别），
+    // 每次建连现场衍生不落地）。**全部业务组合收拢于此**（谓词链摊平范式：帧类谓词纯机制、
+    // 全字段 any-able，"哪些字段关心"是本调用点的业务申告）——恰是 kindOf 甄别的镜像书写
+    // （内核预滤 ⊆ 用户态甄别）：
+    //   · 问本机的 ARP request（tpa = host，应答支材料；案 2 无学习故 reply 支不放行——比旧
+    //     tcpdump 串更精确，案 1 复活时补一句 matchReply）；
+    //   · 设备 → 本机的 UDP 流（六元组中四字段收方向匹配，以太两址不关心）。
     // 应用语义（IP / 端口 / 网卡）就此止步——Session 拿到的已是纯机器参数。纯函数（worker 调）。
     [[nodiscard]] PcapSessionParams buildSessionParams(const PcapParams &params) const override
     {
         return {params.ifaceInfo.pcapDeviceName,
-                ARPPacket::filterTo(params.hostIPv4) |
-                    UDPDatagram::filterFlow(params.hostIPv4, params.hostPort, params.deviceIPv4,
-                                            params.devicePort)};
+                ARPRequest::matchRequest({}, {}, {}, {}, {}, params.hostIPv4) |
+                    UDPDatagram::matchUDP({}, {}, params.deviceIPv4, params.hostIPv4, params.devicePort,
+                                          params.hostPort)};
     }
 
     // [主] 状态栏装饰槽：连接展示网络六元组，断开复位。

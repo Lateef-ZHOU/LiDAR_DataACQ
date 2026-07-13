@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <QByteArray>
 #include <QList>
@@ -46,7 +47,8 @@
 //      designated-init 不因关键字受损）。Rule of Zero 照旧：不写任何拷贝/移动构造；
 //   ②′ Filter —— BPF 过滤器值对象（2026-07-13：**谓词 = 帧种的第三面**——构造 = TX 组包、
 //      读章 = RX 甄别、谓词 = 内核预滤，三面共用同一批偏移 / 枚举 / 定长机制事实；字节谓词
-//      ether[off:size]=val 取代 tcpdump 方言，谓词链与 fill 链同构沿继承组合）；
+//      ether[off:size]=val 取代 tcpdump 方言；**摊平范式**：各层 matchXxx 签名 = 本层 ctor
+//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 buildSessionParams）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）；
 //   ④ PcapParams（原始参数 = 应用语义唯一事实源，UI 填 → Handle 持）+ PcapSessionParams
@@ -169,55 +171,97 @@ private:
 // （2026-07-13 用户裁）：正确性由构造机制担保，人类界面 = 构造表达式本身。
 // **谓词 = 帧种的第三面**（构造 = TX 组包、读章 = RX 甄别、谓词 = 内核预滤）：机制原语 match
 // 的三元组全取既有机制事实——偏移 = 各层 kXxxOffset（TX 填 / RX 读同一批常量，抄错三面同炸
-// = 交叉验证即机制）、字宽 = sizeof(枚举底型) / 值对象 Size（"底型 = 线上字段宽唯一声明点"
-// 的第三个消费者）、值 = 枚举常量 / 值对象字节 toHex。tcpdump 方言（arp / udp dst port…）
-// 整体不用：那是人类命令行语法糖，字节谓词 ether[off:size] = val 才是机制层——手写方言 =
-// 无机制约束的第四份平行知识，被裁。
+// = 交叉验证即机制）、字宽 = 重载签名本身（BPF 三宽 1/2/4 即三个数值重载；枚举经 qToUnderlying
+// 落到底型宽的重载——"底型 = 线上字段宽唯一声明点"的第三个消费者，由重载决议兑现）、值 =
+// 枚举常量 / 值对象字节 toHex。tcpdump 方言（arp / udp dst port…）整体不用：那是人类命令行
+// 语法糖，字节谓词 ether[off:size] = val 才是机制层——手写方言 = 无机制约束的第四份平行知识，
+// 被裁。
 // 组合子仅 &（and）/ |（or），**构造即括号**：BPF 方言 and 优先于 or，裸串拼接漏括号 = 静默
-// 错滤，类型收口灭此事故门（嵌套冗余括号无害，人不看）。构造私有：合法子句只能出自 match
-// 原语与组合运算。
-// 谓词链与 fill 链 / ctor 链同构：每层谓词只管自家字段（自家私有偏移可及），种类值由收口者
-// 报入（TX"自盖"同则），沿继承链组合；中间层 protected、叶层 public（filterTo / filterFlow）。
+// 错滤，类型收口灭此事故门（嵌套冗余括号无害，人不看）。带参构造私有：合法子句只能出自
+// match 原语与组合运算；公开默认构造 = **恒真谓词**（空串 = 无约束——& 的单位元、| 的吸收元），
+// 是 any 字段"省略子句"的机制底座。
+// **谓词链摊平范式**（2026-07-13 用户令"编写要摊平、设计要系统"）：每层谓词参数 = 本层 TX
+// 构造字段集去掉缓冲/载荷——matchEther(type,两址) / matchARP(op,ether 两址,四元组) /
+// matchIPv4(proto,ether 两址,两 IP) / matchUDP(ether 两址,两 IP,两端口)；章参数（Type/Op/
+// Proto）由收口者报入（TX"自盖"同则）且**前置必填**（2026-07-14 optional 化随判：默认实参
+// 语法不许有默认者后跟无默认者，字段相对序仍对齐 ctor），业务字段全员 **any-able**
+// （std::optional 带空默认，nullopt = 不约束省略子句——哨兵版 matchIf 废：0 / 全零恢复为
+// 可匹配的普通线上值）；中间层 protected、叶层 public（matchRequest / matchReply / matchUDP）
+// ——与 ctor 链的域格局对齐。"哪些字段关心"的业务知识不住帧类，整体收拢到调用点
+// （PcapHandle::buildSessionParams）——帧类只剩纯机制，与 typeOf 读章同格。
+// （Filter 自身做伴随继承链以携带"我匹配什么"的类型担保——被否：为担保复制整条帧链 =
+//   平行类型体系，传"材料"不传"零件"的 ctor 链判例同样压住谓词链。）
 // 假定注记：字节谓词写死偏移即 IHL=20（无选项 IP 头）——与 RX 侧 kLenOffset / kBodyOffset
 // 同一假定（内核滤与用户态读共用同一张偏移表，双生更诚实）。
 // ------------------------------------------------------------
 class Filter : public QString
 {
 public:
-    // 字节谓词原语：帧内 [offset, offset + 宽) 的大端值 == value → "ether[off:size] = 0x…"。
-    // 宽从类型机制导出：枚举 = sizeof 底型、值对象 = Size（QByteArray 底座者）、整型 = sizeof。
-    template <typename V>
-    [[nodiscard]] static Filter match(const int offset, const V value)
+    Filter() = default; // 恒真谓词（无约束）：& 的单位元 / | 的吸收元——any 字段的机制底座
+
+    // ── 字节谓词原语：帧内 [offset, offset + 宽) 的大端值 == value → "ether[off:size] = 0x…"。
+    // 底层不做高级分派（2026-07-13 用户裁）：**BPF 三宽（1/2/4）即三个数值重载的签名本身**，
+    // 字宽分派交给重载决议——枚举调用点 qToUnderlying 落到底型宽的重载（"底型 = 线上字段宽
+    // 唯一声明点"经语言机制兑现）；值对象经 QByteArray 基类引用落到序列版（任意长贪心拆段
+    // ——MAC 六字节即 4+2 两段 and，IPv4 恰一段四字节版可并存）。
+    // 三宽是 cBPF 指令集的硬边界（32 位累加器机，加载仅 BPF_B/H/W——[off:size] 超 4 或长十六
+    // 进制串是 pcap_compile 语法错），非风格选择：tcpdump 方言的 ether host 编译后同样拆段，
+    // 方言只是把拆段藏进编译器；三个数值重载恰与三条加载指令一一对应（重载集与目标机同构）。
+    [[nodiscard]] static Filter match(const int offset, const quint8 value)
     {
-        if constexpr (std::is_enum_v<V>)
-            return Filter(QStringLiteral("ether[%1:%2] = 0x%3")
-                              .arg(offset)
-                              .arg(sizeof(std::underlying_type_t<V>))
-                              .arg(static_cast<quint64>(static_cast<std::underlying_type_t<V>>(value)), 0, 16));
-        else if constexpr (std::is_base_of_v<QByteArray, V>)
-        {
-            // BPF 的 [offset:size] 只收 1/2/4——IPv4 恰好；MAC 六字节需拆两段（无现需求，要用再立）。
-            static_assert(V::Size == 4 || V::Size == 2 || V::Size == 1, "BPF 字节谓词宽只收 1/2/4");
-            return Filter(QStringLiteral("ether[%1:%2] = 0x%3")
-                              .arg(offset)
-                              .arg(V::Size)
-                              .arg(QString::fromLatin1(value.toHex())));
-        }
-        else
-        {
-            static_assert(std::is_integral_v<V>, "match 只收枚举 / 值对象 / 整型");
-            return Filter(QStringLiteral("ether[%1:%2] = 0x%3").arg(offset).arg(sizeof(V)).arg(value, 0, 16));
-        }
+        return Filter(QStringLiteral("ether[%1:1] = 0x%2").arg(offset).arg(value, 0, 16));
     }
 
-    // 组合子（构造即括号——方言优先级事故就此出局）。
+    [[nodiscard]] static Filter match(const int offset, const quint16 value)
+    {
+        return Filter(QStringLiteral("ether[%1:2] = 0x%2").arg(offset).arg(value, 0, 16));
+    }
+
+    [[nodiscard]] static Filter match(const int offset, const quint32 value)
+    {
+        return Filter(QStringLiteral("ether[%1:4] = 0x%2").arg(offset).arg(value, 0, 16));
+    }
+
+    [[nodiscard]] static Filter match(const int offset, const QByteArray &value) // 序列版：4/2/1 贪心拆段
+    {
+        Filter f;
+        for (int pos = 0; pos < value.size();)
+        {
+            const int w = value.size() - pos >= 4 ? 4 : value.size() - pos >= 2 ? 2 : 1;
+            f = f & Filter(QStringLiteral("ether[%1:%2] = 0x%3")
+                               .arg(offset + pos)
+                               .arg(w)
+                               .arg(QString::fromLatin1(value.mid(pos, w).toHex())));
+            pos += w;
+        }
+        return f;
+    }
+
+    // ── any 皮：any-able 字段以 std::optional 表达"未申告"（2026-07-14 用户裁，废哨兵版
+    // matchIf——0 / 全零不再兼任 any 标记，恢复为可匹配的普通线上值）。nullopt = 不约束，
+    // 贡献恒真、子句省略；有值即解包转发——分派仍归四裸重载的重载决议（裸值实参不经此皮，
+    // 章参数照走裸重载；签名直接 optional 化被否：裸整型对三个 optional 数值版三路可转 =
+    // 重载歧义）。
+    template <typename V>
+    [[nodiscard]] static Filter match(const int offset, const std::optional<V> &value)
+    {
+        return value ? match(offset, *value) : Filter{};
+    }
+
+    // 组合子（构造即括号——方言优先级事故就此出局；恒真按代数律短路：真∧x=x、真∨x=真）。
     [[nodiscard]] Filter operator&(const Filter &rhs) const
     {
+        if (isEmpty())
+            return rhs;
+        if (rhs.isEmpty())
+            return *this;
         return Filter(QStringLiteral("(%1) and (%2)").arg(*this, rhs));
     }
 
     [[nodiscard]] Filter operator|(const Filter &rhs) const
     {
+        if (isEmpty() || rhs.isEmpty())
+            return {};
         return Filter(QStringLiteral("(%1) or (%2)").arg(*this, rhs));
     }
 
@@ -290,12 +334,22 @@ protected:
     // 源为 fromRawData 视图或 CoW 皆浅共享零拷贝）。中间层不公开，公开收编口只开在叶层。
     explicit EtherFrame(QByteArray frame) : QByteArray(std::move(frame)) {}
 
-    // 内核预滤谓词（本层字段：帧种）——谓词链起点，种类值由上层报入（TX"自盖"同则）；
-    // 偏移 / 字宽与 fillLink / typeOf 同源（帧种的第三面：填、读、滤共用一份机制事实）。
-    [[nodiscard]] static Filter filterType(const Type type) { return Filter::match(kTypeOffset, type); }
+    // 内核预滤谓词（摊平范式：本层 ctor 字段集——**章前置必填**[默认实参语法所迫]、业务字段
+    // std::optional any-able 带空默认，nullopt = 不约束）：谓词链起点，type 章由上层分支报入
+    // （TX"自盖"同则）；偏移 / 字宽与 fillLink / typeOf 同源（帧种的第三面：填、读、滤共用
+    // 一份机制事实；qToUnderlying 落底型宽重载 = 字宽声明点的重载决议兑现）。
+    [[nodiscard]] static Filter matchEther(const Type type, const std::optional<MAC> &dst = {},
+                                           const std::optional<MAC> &src = {})
+    {
+        return Filter::match(kTypeOffset, qToUnderlying(type)) & Filter::match(kDstMACOffset, dst) &
+               Filter::match(kSrcMACOffset, src);
+    }
 
 private:
-    static constexpr int kTypeOffset = 2 * MAC::Size; // 分用键居两地址之后（字宽导出，读写同源）
+    // 信封三字段偏移（字宽导出、链式推进——与 fillLink 顺序走笔同源；谓词与读章共用）。
+    static constexpr int kDstMACOffset = 0;
+    static constexpr int kSrcMACOffset = kDstMACOffset + MAC::Size;
+    static constexpr int kTypeOffset   = kSrcMACOffset + MAC::Size; // 分用键居两地址之后
 
     // fill 链收口一环：填 [0, HeaderSize) 信封段——传入引用、填本层、传出引用。
     [[nodiscard]] static QByteArray &&fillLink(QByteArray &&frame, const MAC &dst, const MAC &src, const Type type)
@@ -345,15 +399,23 @@ public:
 
     [[nodiscard]] IPv4 targetIP() const { return IPv4(mid(kTargetOffset + MAC::Size, IPv4::Size)); }
 
-    // 内核预滤谓词（叶口）：冲 host 来的 ARP——问它的 request（tpa = host）与答它的 reply
-    // （tpa 同位 = host）同门放行，opcode 细分留给用户态读章（kindOf 的两 case）。
-    // targetIP 偏移与读口 targetIP() 同一表达式——滤与读同一张偏移表。
-    [[nodiscard]] static Filter filterTo(const IPv4 &host)
-    {
-        return filterType(Type::ARP) & Filter::match(kTargetOffset + MAC::Size, host);
-    }
-
 protected:
+    // 内核预滤谓词（摊平范式：本层 ctor 字段集，章前置必填、业务字段 optional any-able 带空
+    // 默认）：Type::ARP 章自盖，op 章由两 final 收口者报入（TX 同则），四元组偏移与读口
+    // sender/target 同一批表达式——填、读、滤一张表。中间层谓词不公开，对齐 ctor 链域格局。
+    [[nodiscard]] static Filter matchARP(const Op op, const std::optional<MAC> &etherDst = {},
+                                         const std::optional<MAC> &etherSrc = {},
+                                         const std::optional<MAC> &senderMAC = {},
+                                         const std::optional<IPv4> &senderIP = {},
+                                         const std::optional<MAC> &targetMAC = {},
+                                         const std::optional<IPv4> &targetIP = {})
+    {
+        return matchEther(Type::ARP, etherDst, etherSrc) & Filter::match(kOpOffset, qToUnderlying(op)) &
+               Filter::match(kSenderOffset, senderMAC) &
+               Filter::match(kSenderOffset + MAC::Size, senderIP) &
+               Filter::match(kTargetOffset, targetMAC) &
+               Filter::match(kTargetOffset + MAC::Size, targetIP);
+    }
     // 构造体空：定长缓冲现场分配（链路头 + 本体，总长构造前即知），fillBody 填毕本体段后
     // 沿实参链交基类收口；Type::ARP 自盖；Op 由 Request/Reply 收口者报入。
     ARPPacket(const MAC &etherDst, const MAC &etherSrc, const Op op, const MAC &senderMAC, const IPv4 senderIP,
@@ -409,6 +471,18 @@ public:
 
     // RX 收编口：kindOf 甄别为 ARPRequest 后整帧入座（case 标签即类型担保），四元组经读口现取。
     explicit ARPRequest(QByteArray frame) : ARPPacket(std::move(frame)) {}
+
+    // 内核预滤谓词（叶口，公开）：Op::Request 章自盖，其余全字段透传 any-able 带空默认（谓词
+    // 不做 TX 构造的语义压缩——广播 / 置零是构造必然事实，匹配与否是调用点的业务自由度）。
+    [[nodiscard]] static Filter matchRequest(const std::optional<MAC> &etherDst = {},
+                                             const std::optional<MAC> &etherSrc = {},
+                                             const std::optional<MAC> &senderMAC = {},
+                                             const std::optional<IPv4> &senderIP = {},
+                                             const std::optional<MAC> &targetMAC = {},
+                                             const std::optional<IPv4> &targetIP = {})
+    {
+        return matchARP(Op::Request, etherDst, etherSrc, senderMAC, senderIP, targetMAC, targetIP);
+    }
 };
 
 // ------------------------------------------------------------
@@ -434,6 +508,17 @@ public:
 
     // RX 收编口：kindOf 甄别为 ARPReply 后整帧入座（学习项 = sender 二元组，经读口现取）。
     explicit ARPReply(QByteArray frame) : ARPPacket(std::move(frame)) {}
+
+    // 内核预滤谓词（叶口，公开）：Op::Reply 章自盖，其余全字段透传 any-able 带空默认。
+    [[nodiscard]] static Filter matchReply(const std::optional<MAC> &etherDst = {},
+                                           const std::optional<MAC> &etherSrc = {},
+                                           const std::optional<MAC> &senderMAC = {},
+                                           const std::optional<IPv4> &senderIP = {},
+                                           const std::optional<MAC> &targetMAC = {},
+                                           const std::optional<IPv4> &targetIP = {})
+    {
+        return matchARP(Op::Reply, etherDst, etherSrc, senderMAC, senderIP, targetMAC, targetIP);
+    }
 };
 
 // ------------------------------------------------------------
@@ -472,11 +557,15 @@ protected:
     // RX 过境收编（中间层不公开；叶层收编口经此过境）。
     explicit IPv4Packet(QByteArray frame) : EtherFrame(std::move(frame)) {}
 
-    // 内核预滤谓词（本层字段：帧种 + 分用键 + 两地址）——proto 值由传输层收口者报入（TX 构造
-    // "种类字段由上一层盖章"同则），链上 filterType 管链路层；中间层谓词不公开，对齐 ctor 链。
-    [[nodiscard]] static Filter filterNetwork(const Proto proto, const IPv4 &srcIP, const IPv4 &dstIP)
+    // 内核预滤谓词（摊平范式：本层 ctor 字段集，章前置必填、业务字段 optional any-able 带空
+    // 默认）：Type::IPv4 章自盖，proto 章由传输层收口者报入（TX 同则）；中间层谓词不公开，
+    // 对齐 ctor 链域格局。
+    [[nodiscard]] static Filter matchIPv4(const Proto proto, const std::optional<MAC> &etherDst = {},
+                                          const std::optional<MAC> &etherSrc = {},
+                                          const std::optional<IPv4> &srcIP = {},
+                                          const std::optional<IPv4> &dstIP = {})
     {
-        return filterType(Type::IPv4) & Filter::match(kProtoOffset, proto) &
+        return matchEther(Type::IPv4, etherDst, etherSrc) & Filter::match(kProtoOffset, qToUnderlying(proto)) &
                Filter::match(kSrcIPOffset, srcIP) & Filter::match(kDstIPOffset, dstIP);
     }
 
@@ -572,14 +661,18 @@ public:
         return QByteArray::fromRawData(constData() + kBodyOffset, bodyLen());
     }
 
-    // 内核预滤谓词（叶口）：收方向六元组匹配的 UDP 流——设备 → 本机（src = device、dst = host）。
-    // 谓词组合恰是 kindOf 甄别的镜像书写（内核预滤 ⊆ 用户态甄别——预滤是性能优化、甄别是业务
-    // 真理，feed 的 default drop 兜底不因预滤在场而撤岗）；Proto::UDP 由本收口者报入（TX 同则）。
-    [[nodiscard]] static Filter filterFlow(const IPv4 &host, const quint16 hostPort, const IPv4 &device,
-                                           const quint16 devicePort)
+    // 内核预滤谓词（叶口，公开；摊平范式：本层 ctor 字段集去载荷，全字段 optional any-able
+    // 带空默认——本层无章参数，Proto::UDP 章自盖报入网络层[TX 同则]）。"哪些字段关心"是
+    // 调用点的业务知识——本口纯机制。
+    [[nodiscard]] static Filter matchUDP(const std::optional<MAC> &etherDst = {},
+                                         const std::optional<MAC> &etherSrc = {},
+                                         const std::optional<IPv4> &srcIP = {},
+                                         const std::optional<IPv4> &dstIP = {},
+                                         const std::optional<quint16> &srcPort = {},
+                                         const std::optional<quint16> &dstPort = {})
     {
-        return filterNetwork(Proto::UDP, device, host) & Filter::match(kSrcPortOffset, devicePort) &
-               Filter::match(kDstPortOffset, hostPort);
+        return matchIPv4(Proto::UDP, etherDst, etherSrc, srcIP, dstIP) &
+               Filter::match(kSrcPortOffset, srcPort) & Filter::match(kDstPortOffset, dstPort);
     }
 
 private:
