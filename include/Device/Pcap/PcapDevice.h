@@ -6,7 +6,7 @@
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
-#include "Device/Pcap/PcapInfo.h" // 网络词汇底座（帧族 + 甄别口）+ NetworkInterfaceInfo + PcapParams（open 探测直用 ARPRequest）
+#include "Device/Pcap/PcapInfo.h" // 网络词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo + 原始/机器双参数
 #include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
@@ -23,20 +23,26 @@
 // 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 
-// （PcapParams 住 PcapInfo.h——参数内嵌 Info、同属连接前知识。沿革注：当年为 Protocol<ParamT>
-//   契约签名迁出；通路重划后处理器已从 Session 出列，位置不回迁。）
+// （PcapParams / PcapSessionParams / Filter 住 PcapInfo.h——参数内嵌 Info + 谓词内嵌帧族，
+//   同属词汇底座。沿革注：当年为 Protocol<ParamT> 契约签名迁出；通路重划后处理器已从
+//   Session 出列，位置不回迁。）
 
 // ============================================================
-// PcapSession — 数采会话（Session<自身, PcapParams, NetworkInterfaceInfo>；RAII：create 即开+编 BPF，析构即关）
+// PcapSession — 数采会话（Session<自身, PcapSessionParams, NetworkInterfaceInfo>；RAII：
+// create 即开 + 装滤，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。ParamType / create 工厂由 Session
-// 模板层携带。通路重划（2026-07-12）后本会话不再认识协议处理器——纯 I/O 机器，四原语：
-// open / loop(sink)（pcap_loop 阻塞收，onPacket 回译 sink 递交）/ breakLoop / send（完整帧直发）。
-// TODO(通路重划)：裁决（甄别/应答/记表）与信封（查表组包）待 PcapHandle 接管——过渡态
-// RX 原样上抛完整以太帧（含 ARP！）、TX 裸发 payload；ARP 探测暂留 open 尾（时机归生命周期
-// 所有者），身份映射三参就地写（原 PcapProtocol::buildARPRequest 的内联）。
+// 模板层携带。通路重划后本会话是**纯 I/O 机器**，四原语：open / loop(sink)（pcap_loop 阻塞收，
+// onPacket 回译 sink 递交）/ breakLoop / send（完整帧直发）。
+// **机器参数化**（2026-07-13）：ParamType = PcapSessionParams（设备名 + BPF 过滤器）——由
+// PcapHandle::buildSessionParams 从原始参数现场衍生。本会话对 IP / 端口 / MAC **零认知**：
+// BPF 串在词汇底座（Filter 谓词链）构造完毕递入，open 只开卡装滤；原 open 尾的 ARP 探测
+// 随案 2（静态寻址）出列——探测是 ARP 政策不是 I/O，机器参数下亦无从取材（应用语义三参
+// 已不在场），蓝本封存 PcapProtocol.h。
+// TODO(通路重划)：过渡态 RX 原样上抛完整以太帧（含 ARP！）——甄别 / 应答待 PcapHandle sink
+// 接管；TX 裸发 payload——查参组包待 PcapHandle send 接管。
 // ============================================================
-class PcapSession final : public Session<PcapSession, PcapParams, NetworkInterfaceInfo>
+class PcapSession final : public Session<PcapSession, PcapSessionParams, NetworkInterfaceInfo>
 {
 public:
     // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
@@ -101,23 +107,17 @@ private:
 
 inline bool PcapSession::open()
 {
-    // BPF 过滤串：IP 文本由值对象自述（IPv4::toString——字面量词汇的唯一实现点），端口纯数字。
-    // ARP 分支只放"冲本机来的"（tpa=%1）——问本机的请求（应答器）与答本机的应答（记表），
-    // 恰与 feed 的两条 ARP 业务同门（都以 target IP=本机为判），opcode 细分在 feed。
-    const QString filterStr = QStringLiteral(
-                                  "(arp dst host %1) or (dst host %1 and udp dst port %2 and src host %3 and udp src port %4)")
-                                  .arg(params_.hostIPv4.toString(), QString::number(params_.hostPort),
-                                       params_.deviceIPv4.toString(), QString::number(params_.devicePort));
-
+    // 纯机器两件事：开卡 + 装滤。过滤器是构造完毕的机器参数（谓词链在词汇底座组合、Handle
+    // 虚派发递入——本会话不认识它拦的是什么，正如不认识收发的字节是什么）。
     // （原"同网卡同过滤器禁双开"护栏已删——pcap 旁路抓包无独占语义，同 IP 同端口配两台设备
     //   属于局域网本身已废的配置错误，结局就是同一份包拷贝进两个会话，不设进程级注册表拦它。）
     char errbuf[PCAP_ERRBUF_SIZE];
-    handle_ = pcap_open_live(params_.ifaceInfo.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    handle_ = pcap_open_live(params_.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
     if (!handle_)
         return false;
 
     bpf_program fcode{};
-    if (pcap_compile(handle_, &fcode, filterStr.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
+    if (pcap_compile(handle_, &fcode, params_.filter.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
     {
         pcap_close(handle_);
         handle_ = nullptr;
@@ -131,35 +131,29 @@ inline bool PcapSession::open()
         return false;
     }
     pcap_freecode(&fcode);
-
-    // 连接期 ARP 探测（无条件 fire-and-forget——帧形归词汇 ARPRequest、时机归生命周期所有者
-    // open；身份映射三参就地写：本机 = 问方、设备 = 所问——原 PcapProtocol::buildARPRequest
-    // 一行的内联，通路重划解除对处理器的最后依赖）。
-    // TODO(通路重划)：应答的学习/记表待 PcapHandle sink 接管（过渡态原样上抛 Device）；探测的
-    // 政策归宿随 ARP 政策上移一并再定。发送结果不碍连接成功（探测是预热不是握手）；内核自
-    // pcap 激活起已按 BPF 缓存，loop 稍后起跑不丢应答。
-    send(ARPRequest(params_.ifaceInfo.macAddress, params_.hostIPv4, params_.deviceIPv4));
     return true;
 }
 
 // ============================================================
-// PcapHandle — 族协议政策宿主：HandleBase<PcapSession> + 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
-//（通路重划骨架已接：sink 构造期生成 / send 政策口 / deviceMAC 静态表项落户——政策本体待入驻）
+// PcapHandle — 族协议政策宿主：HandleBase<PcapSession, PcapParams>（机器参数 ≠ 原始参数的
+// 异型族）+ 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
+//（通路重划骨架已接：sink 构造期生成 / send 政策口 / buildSessionParams 参数虚派发——甄别与
+// 组包政策本体待入驻；ARP 学习机制按案 2 封存，deviceMAC 静态寻址随原始参数直达组包点）
 // ============================================================
-class PcapHandle : public HandleBase<PcapSession>
+class PcapHandle : public HandleBase<PcapSession, PcapParams>
 {
     Q_OBJECT
 
 public:
     // 过渡态 sink = onData 拷贝（直通上抛，含 ARP 帧！）。TODO(通路重划)：换政策闭包（捕 this）
-    // ——switch (kindOf)：UDP → bodyView 零拷贝上抛 onData_ / ARPRequest 问本机 → rawSend 应答 /
-    // ARPReply 答本机 → invokeMethod(this) 投学习项 [仅主] 落表（sink 只写不读表）/ 其余 drop。
+    // ——switch (kindOf)：UDP → bodyView 零拷贝上抛 onData_ / ARPRequest 问本机 → rawSend 应答
+    // （被问作答：对端按标准协议栈解析本机 MAC 时不应答即失联）/ 其余（含 ARPReply）drop
+    // （案 2 无学习——蓝本封存 PcapProtocol.h）。
     explicit PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
         : HandleBase(statusBar, onData, onData)
     {
         // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
-        // 直调换成 queued 落主线程）。TODO(通路重划)：ARP 学习表入驻后本槽兼作复位铃（connected
-        // =true 清表——FIFO 保证清表居前后连接学习投递之间）。
+        // 直调换成 queued 落主线程）。
         connect(this, &PcapHandle::connectionChanged, this, &PcapHandle::onConnectionChanged);
     }
 
@@ -167,20 +161,28 @@ public:
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
-    // [主] TX 政策口：过渡态裸发 payload。TODO(通路重划)：查 ARP 表组包（UDPDatagram 六元组
-    // 就地构造，目的 MAC 生效序 = 学习项 > deviceMAC_ 静态项）；无表 → rawSend 探测 + 定时补射
-    // （send-miss 挂账的宿主：本类是主线程 QObject，有钟）。
+    // [主] TX 政策口：过渡态裸发 payload。TODO(通路重划)：查参组包——UDPDatagram 六元组就地
+    // 构造，寻址全取原始参数（deviceMAC 静态寻址案 2：send 自带 MAC 的原始套接字模式，无表
+    // 无探测无补射）；组包需读 params_（基类私有）——protected 读口随政策入驻一并立
+    // （无消费者不提前开口）。
     bool send(const QByteArray &payload) const override { return rawSend(payload); }
-
-    // [主] ARP 静态表项注入（连接前 UI 配置，与会话参数分账——PcapParams 已不含 MAC 政策）。
-    // const 化对齐 connectToDevice：上层 handle() 出借 const ref 即全 API。
-    void setDeviceMAC(const MAC &mac) const { deviceMAC_ = mac; }
 
 signals:
     // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
     void connectionChanged(bool connected, const PcapParams &params) override;
 
 private:
+    // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（设备名 + BPF 过滤器；衍生物
+    // 每次建连现场衍生不落地）。谓词组合恰是 kindOf 甄别的镜像书写（内核预滤 ⊆ 用户态甄别），
+    // 应用语义（IP / 端口 / 网卡）就此止步——Session 拿到的已是纯机器参数。纯函数（worker 调）。
+    [[nodiscard]] PcapSessionParams buildSessionParams(const PcapParams &params) const override
+    {
+        return {params.ifaceInfo.pcapDeviceName,
+                ARPPacket::filterTo(params.hostIPv4) |
+                    UDPDatagram::filterFlow(params.hostIPv4, params.hostPort, params.deviceIPv4,
+                                            params.devicePort)};
+    }
+
     // [主] 状态栏装饰槽：连接展示网络六元组，断开复位。
     void onConnectionChanged(const bool connected, const PcapParams &params) const
     {
@@ -191,11 +193,6 @@ private:
         else
             statusBar_.resetDAQNetworkStatus();
     }
-
-    // [仅主] ARP 静态映射表项（isNull=未配置：答 ARP 的设备靠 open 探测 + RX 学习补全；不答
-    // ARP 的采集卡必填真值）。UI 写（setDeviceMAC）、send 政策读（生效序回退）——调用面全在
-    // 主线程，属地即并发自证。TODO(通路重划)：ARP 学习表（IP→MAC）随政策入驻同住本类 [仅主]。
-    mutable MAC deviceMAC_;
 };
 
 // ============================================================

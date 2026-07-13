@@ -145,6 +145,10 @@ public:
 signals:
     // 虚信号（携参——伪设备无装饰无连接期状态，无自连槽；参数为空占位纯走形式）。
     void connectionChanged(bool connected, const SleepParams &params) override;
+
+private:
+    // [worker] 参数虚派发：伪设备空占位参数——identity。
+    [[nodiscard]] SleepParams buildSessionParams(const SleepParams &params) const override { return params; }
 };
 
 // ============================================================

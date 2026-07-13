@@ -44,9 +44,14 @@
 //      RX 材料化程度按消费价值定。**全员 class**（2026-07-12 用户裁：struct 关键字废止——"C++ 里写
 //      struct 没啥意义，徒增理解成本"，数据集同样用 class + 显式 public: 表达；聚合初始化 /
 //      designated-init 不因关键字受损）。Rule of Zero 照旧：不写任何拷贝/移动构造；
+//   ②′ Filter —— BPF 过滤器值对象（2026-07-13：**谓词 = 帧种的第三面**——构造 = TX 组包、
+//      读章 = RX 甄别、谓词 = 内核预滤，三面共用同一批偏移 / 枚举 / 定长机制事实；字节谓词
+//      ether[off:size]=val 取代 tcpdump 方言，谓词链与 fill 链同构沿继承组合）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）；
-//   ④ PcapParams —— 连接前知识（UI 填 → Session 持 → 协议按次借），字段即①的值对象。
+//   ④ PcapParams（原始参数 = 应用语义唯一事实源，UI 填 → Handle 持）+ PcapSessionParams
+//      （会话机器参数 = 设备名 + 过滤器，Handle 虚派发现场衍生——参数拉模式下沉 Handle–
+//      Session 边界，Session 对应用语义零认知），字段即①②′的值对象。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -159,6 +164,68 @@ private:
 };
 
 // ------------------------------------------------------------
+// Filter —— BPF 过滤器值对象（内核预滤谓词）。继承 QString：在本工程的地平线内过滤器"是"
+// pcap_compile 的表达式串——库只收串（bpf_insn 字节码层未公开），串是**机器交付物，人不看**
+// （2026-07-13 用户裁）：正确性由构造机制担保，人类界面 = 构造表达式本身。
+// **谓词 = 帧种的第三面**（构造 = TX 组包、读章 = RX 甄别、谓词 = 内核预滤）：机制原语 match
+// 的三元组全取既有机制事实——偏移 = 各层 kXxxOffset（TX 填 / RX 读同一批常量，抄错三面同炸
+// = 交叉验证即机制）、字宽 = sizeof(枚举底型) / 值对象 Size（"底型 = 线上字段宽唯一声明点"
+// 的第三个消费者）、值 = 枚举常量 / 值对象字节 toHex。tcpdump 方言（arp / udp dst port…）
+// 整体不用：那是人类命令行语法糖，字节谓词 ether[off:size] = val 才是机制层——手写方言 =
+// 无机制约束的第四份平行知识，被裁。
+// 组合子仅 &（and）/ |（or），**构造即括号**：BPF 方言 and 优先于 or，裸串拼接漏括号 = 静默
+// 错滤，类型收口灭此事故门（嵌套冗余括号无害，人不看）。构造私有：合法子句只能出自 match
+// 原语与组合运算。
+// 谓词链与 fill 链 / ctor 链同构：每层谓词只管自家字段（自家私有偏移可及），种类值由收口者
+// 报入（TX"自盖"同则），沿继承链组合；中间层 protected、叶层 public（filterTo / filterFlow）。
+// 假定注记：字节谓词写死偏移即 IHL=20（无选项 IP 头）——与 RX 侧 kLenOffset / kBodyOffset
+// 同一假定（内核滤与用户态读共用同一张偏移表，双生更诚实）。
+// ------------------------------------------------------------
+class Filter : public QString
+{
+public:
+    // 字节谓词原语：帧内 [offset, offset + 宽) 的大端值 == value → "ether[off:size] = 0x…"。
+    // 宽从类型机制导出：枚举 = sizeof 底型、值对象 = Size（QByteArray 底座者）、整型 = sizeof。
+    template <typename V>
+    [[nodiscard]] static Filter match(const int offset, const V value)
+    {
+        if constexpr (std::is_enum_v<V>)
+            return Filter(QStringLiteral("ether[%1:%2] = 0x%3")
+                              .arg(offset)
+                              .arg(sizeof(std::underlying_type_t<V>))
+                              .arg(static_cast<quint64>(static_cast<std::underlying_type_t<V>>(value)), 0, 16));
+        else if constexpr (std::is_base_of_v<QByteArray, V>)
+        {
+            // BPF 的 [offset:size] 只收 1/2/4——IPv4 恰好；MAC 六字节需拆两段（无现需求，要用再立）。
+            static_assert(V::Size == 4 || V::Size == 2 || V::Size == 1, "BPF 字节谓词宽只收 1/2/4");
+            return Filter(QStringLiteral("ether[%1:%2] = 0x%3")
+                              .arg(offset)
+                              .arg(V::Size)
+                              .arg(QString::fromLatin1(value.toHex())));
+        }
+        else
+        {
+            static_assert(std::is_integral_v<V>, "match 只收枚举 / 值对象 / 整型");
+            return Filter(QStringLiteral("ether[%1:%2] = 0x%3").arg(offset).arg(sizeof(V)).arg(value, 0, 16));
+        }
+    }
+
+    // 组合子（构造即括号——方言优先级事故就此出局）。
+    [[nodiscard]] Filter operator&(const Filter &rhs) const
+    {
+        return Filter(QStringLiteral("(%1) and (%2)").arg(*this, rhs));
+    }
+
+    [[nodiscard]] Filter operator|(const Filter &rhs) const
+    {
+        return Filter(QStringLiteral("(%1) or (%2)").arg(*this, rhs));
+    }
+
+private:
+    explicit Filter(QString clause) : QString(std::move(clause)) {}
+};
+
+// ------------------------------------------------------------
 // OSI 重建完工纪要（2026-07-12 单日：游标拆除 → 自底向上重建 → 双向收口）。
 // **TX = 构造即完整报文**：帧继承 QByteArray，final 层算定总长并现场分配→私有静态 fill 链
 // 自尾向前填段→基座 move 收编，构造体全空；字节机制 = 直构 / 序列拷贝 / 顺序推进。
@@ -223,6 +290,10 @@ protected:
     // 源为 fromRawData 视图或 CoW 皆浅共享零拷贝）。中间层不公开，公开收编口只开在叶层。
     explicit EtherFrame(QByteArray frame) : QByteArray(std::move(frame)) {}
 
+    // 内核预滤谓词（本层字段：帧种）——谓词链起点，种类值由上层报入（TX"自盖"同则）；
+    // 偏移 / 字宽与 fillLink / typeOf 同源（帧种的第三面：填、读、滤共用一份机制事实）。
+    [[nodiscard]] static Filter filterType(const Type type) { return Filter::match(kTypeOffset, type); }
+
 private:
     static constexpr int kTypeOffset = 2 * MAC::Size; // 分用键居两地址之后（字宽导出，读写同源）
 
@@ -273,6 +344,14 @@ public:
     [[nodiscard]] IPv4 senderIP() const { return IPv4(mid(kSenderOffset + MAC::Size, IPv4::Size)); }
 
     [[nodiscard]] IPv4 targetIP() const { return IPv4(mid(kTargetOffset + MAC::Size, IPv4::Size)); }
+
+    // 内核预滤谓词（叶口）：冲 host 来的 ARP——问它的 request（tpa = host）与答它的 reply
+    // （tpa 同位 = host）同门放行，opcode 细分留给用户态读章（kindOf 的两 case）。
+    // targetIP 偏移与读口 targetIP() 同一表达式——滤与读同一张偏移表。
+    [[nodiscard]] static Filter filterTo(const IPv4 &host)
+    {
+        return filterType(Type::ARP) & Filter::match(kTargetOffset + MAC::Size, host);
+    }
 
 protected:
     // 构造体空：定长缓冲现场分配（链路头 + 本体，总长构造前即知），fillBody 填毕本体段后
@@ -393,10 +472,21 @@ protected:
     // RX 过境收编（中间层不公开；叶层收编口经此过境）。
     explicit IPv4Packet(QByteArray frame) : EtherFrame(std::move(frame)) {}
 
+    // 内核预滤谓词（本层字段：帧种 + 分用键 + 两地址）——proto 值由传输层收口者报入（TX 构造
+    // "种类字段由上一层盖章"同则），链上 filterType 管链路层；中间层谓词不公开，对齐 ctor 链。
+    [[nodiscard]] static Filter filterNetwork(const Proto proto, const IPv4 &srcIP, const IPv4 &dstIP)
+    {
+        return filterType(Type::IPv4) & Filter::match(kProtoOffset, proto) &
+               Filter::match(kSrcIPOffset, srcIP) & Filter::match(kDstIPOffset, dstIP);
+    }
+
 private:
     // protocol 居版本/IHL、TOS、TTL 三个单字节与 totalLen/ID/flags 三个双字节之后（RFC 791
-    // 固定偏移——选项在头 20B 之后，本偏移不受 IHL 影响；字宽导出，与 fillNetwork 顺序走笔同源）。
+    // 固定偏移——选项在头 20B 之后，本偏移不受 IHL 影响；字宽导出，与 fillNetwork 顺序走笔同源）；
+    // src / dst 地址居 protocol + 校验和之后（链式推进——谓词消费，与 fill 顺序走笔同源）。
     static constexpr int kProtoOffset = EtherFrame::HeaderSize + 3 * sizeof(quint8) + 3 * sizeof(quint16);
+    static constexpr int kSrcIPOffset = kProtoOffset + sizeof(Proto) + sizeof(quint16);
+    static constexpr int kDstIPOffset = kSrcIPOffset + IPv4::Size;
 
     // 填本层头段 [EtherFrame::HeaderSize, +HeaderSize)：固定值烤死 + totalLen/校验和现算现盖
     // （totalLen = 整帧 − 链路头：缓冲总长自明）——传入引用、填毕传出。
@@ -482,10 +572,23 @@ public:
         return QByteArray::fromRawData(constData() + kBodyOffset, bodyLen());
     }
 
+    // 内核预滤谓词（叶口）：收方向六元组匹配的 UDP 流——设备 → 本机（src = device、dst = host）。
+    // 谓词组合恰是 kindOf 甄别的镜像书写（内核预滤 ⊆ 用户态甄别——预滤是性能优化、甄别是业务
+    // 真理，feed 的 default drop 兜底不因预滤在场而撤岗）；Proto::UDP 由本收口者报入（TX 同则）。
+    [[nodiscard]] static Filter filterFlow(const IPv4 &host, const quint16 hostPort, const IPv4 &device,
+                                           const quint16 devicePort)
+    {
+        return filterNetwork(Proto::UDP, device, host) & Filter::match(kSrcPortOffset, devicePort) &
+               Filter::match(kDstPortOffset, hostPort);
+    }
+
 private:
-    // len 字段居两端口之后；载荷段居三层头之后（字宽导出，与 fillTrans 顺序走笔同源）。
-    static constexpr int kLenOffset  = EtherFrame::HeaderSize + IPv4Packet::HeaderSize + 2 * sizeof(quint16);
-    static constexpr int kBodyOffset = EtherFrame::HeaderSize + IPv4Packet::HeaderSize + HeaderSize;
+    // 端口两字居三层头起点，len 紧随，载荷段居本层头之后（字宽导出、链式推进——与 fillTrans
+    // 顺序走笔同源；谓词与读口共用）。
+    static constexpr int kSrcPortOffset = EtherFrame::HeaderSize + IPv4Packet::HeaderSize;
+    static constexpr int kDstPortOffset = kSrcPortOffset + sizeof(quint16);
+    static constexpr int kLenOffset     = kDstPortOffset + sizeof(quint16);
+    static constexpr int kBodyOffset    = kSrcPortOffset + HeaderSize;
 
     // 载荷长 = len 字段 − 本层头（RFC768：字段含头长）。qBound 夹紧 [0, 帧内实际可用]：下界防
     // 坏 len（<8），上界防 len 谎报超帧；垫底字节因按字段裁天然出局（"不按帧长切"的兑现处）。
@@ -608,10 +711,13 @@ public:
 };
 
 // ------------------------------------------------------------
-// PcapParams —— 数采**会话**连接参数（UI 填、Session 构造期持有：开卡 + BPF + 探测的全部知识）。
-// deviceMAC 已拆出（2026-07-13 通路重划：会话参数与协议参数分账——ARP 静态表项是 MAC 政策
-// 知识，Session 五字段没有一处用它；归政策宿主 PcapHandle::deviceMAC_，UI 经 setDeviceMAC
-// 注入，send 政策按生效序"学习项 > 静态项"回退消费）。
+// PcapParams —— 数采**原始参数**（应用语义的唯一事实源：UI 填 → connectToDevice → Handle
+// 持有并派生消费；会话机器参数由 PcapHandle::buildSessionParams 现场衍生——参数拉模式下沉
+// Handle–Session 边界，对齐 Device 的 meta → buildCommands，衍生物不落地）。
+// deviceMAC 回归（2026-07-13 案 2 定案：**静态寻址 = 原始套接字模式**——send 组包直读参数
+// 自带的 MAC；无 ARP 学习表 / 无探测 / 无补射：现役采集卡不答 ARP，学习机制对其恒为死代码，
+// 全套设计封存 PcapProtocol.h 蓝本，UDP 云台到货按案 1 复活。同日前轮的 setDeviceMAC 旁门
+// 随之撤销——参数整体上车；MAC 变更触发重连判据属正确语义：MAC 变了即设备换了）。
 // ------------------------------------------------------------
 class PcapParams
 {
@@ -619,15 +725,28 @@ public:
     NetworkInterfaceInfo ifaceInfo;
     IPv4 hostIPv4;
     quint16 hostPort = 0;
+    MAC deviceMAC; // 设备 MAC 静态寻址（不答 ARP 的采集卡必填真值；组包直读，学习机制封存）
     IPv4 deviceIPv4;
     quint16 devicePort = 0;
 
     bool operator==(const PcapParams &o) const
     {
         return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort &&
-               deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
+               deviceMAC == o.deviceMAC && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
     }
     bool operator!=(const PcapParams &o) const { return !operator==(o); }
+};
+
+// ------------------------------------------------------------
+// PcapSessionParams —— 会话**机器参数**（衍生物：buildSessionParams 每次建连现场衍生，不落地
+// 不回流不判等——重连判据用原始参数）。Session 消费面 = pcap_open_live（设备名）+ pcap_compile
+// （过滤器）：对 IP / 端口 / MAC 零认知——纯 I/O 机器的参数形态，应用语义就此止步于 Handle。
+// ------------------------------------------------------------
+class PcapSessionParams
+{
+public:
+    QString pcapDeviceName;
+    Filter filter;
 };
 
 namespace PcapInfo

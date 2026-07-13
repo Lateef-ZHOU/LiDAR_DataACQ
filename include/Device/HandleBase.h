@@ -19,19 +19,25 @@
 //
 // 通路重划（2026-07-13 骨架落成）：本层是 Device↔Session 双向通路的**断口**，派生类是**族协议
 // 政策的宿主**——Session 已裁成纯 I/O 机器（loop/send/breakLoop 三原语），协议知识全数上移：
-//   · RX：run() 把 sink_ 递给会话 loop。sink 由派生类构造期生成（政策闭包：Pcap 甄别 switch/
-//     应答/学习，Serial 成帧续帧），分析后经上抛出口 onData_ 交 Device 流水线；
+//   · RX：run() 把 sink_ 递给会话 loop。sink 由派生类构造期生成（政策闭包：Pcap 甄别 switch
+//     ——UDP 载荷上抛 / 被问作答 / 其余 drop，Serial 成帧续帧），分析后经上抛出口 onData_ 交
+//     Device 流水线；
 //   · TX：公开纯虚 send = 政策口——派生类接受发送指令、分析后经 protected 原语 rawSend 发出
-//     原始指令（Pcap 查 ARP 表组包/无表发探测+定时补射，Serial 上 Pelco-D 信封，Sleep 直发）。
+//     原始指令（Pcap 查参组包——**静态寻址案 2**，Serial 上 Pelco-D 信封，Sleep 直发）。
+//   · 参数：**双 ParamType**——ParamT = 原始参数（应用语义唯一事实源：connectToDevice 收、
+//     params_ 持、重连判据、connectionChanged 携带），SessionT::ParamType = 会话机器参数
+//     （衍生物：私有虚 buildSessionParams 每次建连现场衍生，不落地——参数拉模式下沉本边界，
+//     对齐 Device 的 meta → buildCommands；Pcap = 设备名 + BPF 过滤器，Session 对应用语义
+//     零认知）。同型族（Serial / Sleep）模板第二参走默认、覆写一行 identity。
 // 两回调的"连接"（sink 何时/如何调 onData_）本是派生类政策；持有是共性——故双双落本层
-// protected const。具体 Handle 四件事：① 虚信号 connectionChanged（携参；moc 需要 Q_OBJECT，
-// 模板给不了）+ 连自家信号的装饰/复位槽；② 构造期生成 sink（RX 政策）；③ 实现 send（TX 政策）；
-// ④ `using HandleBase::send;` 收编 QList 逐帧皮（override 遮蔽的显式恢复）。
+// protected const。具体 Handle 五件事：① 虚信号 connectionChanged（携参；moc 需要 Q_OBJECT，
+// 模板给不了）+ 连自家信号的装饰槽；② 构造期生成 sink（RX 政策）；③ 实现 send（TX 政策）；
+// ④ 实现 buildSessionParams（参数虚派发）；⑤ `using HandleBase::send;` 收编 QList 逐帧皮。
 // TODO(通路重划)：骨架已立、政策未驻——过渡态 RX 直通上抛（sink = onData 拷贝，Pcap 含 ARP
 // 帧、Serial 未成帧）/ TX 裸发（send = rawSend 直转），免检期不跑真流量。下一步三族政策入驻
-// （Pcap 的 ARP 学习表随政策住派生类 [仅主]，**连接期语义靠复位铃**：connected=true 槽内清表
-// ——FIFO 保证清表后于前连接一切学习、先于本连接一切学习；run 重连轮不重发信号=表跨重连存活，
-// open 再探测刷新，同参续用是收益），随后协议家族处决。
+// （Pcap 甄别 / 应答 / 查参组包；Serial 成帧 / 信封），随后协议家族处决。ARP 学习 / 探测 /
+// 补射全套按案 2 封存 PcapProtocol.h 蓝本（现役采集卡不答 ARP——死代码不建；UDP 云台到货按
+// 案 1 复活：学习表 [仅主] + 复位铃清表 + 建连探测 + 定时补射）。
 //
 // ── 域纪律（通路重划修正）─────────────────────────────
 // protected 域 = const 数据（statusBar_ / onData_ / sink_——派生类政策的展示出口与通路两端）
@@ -66,11 +72,12 @@
 // 兼作连接期状态的复位铃（connected=true 槽内清表/清缓存）。注意：携参跨线程 queued 需参数
 // 类型可拷贝（Qt6 moc 自动登记 metatype——三族 Params 均满足，首建观察点）。
 // ============================================================
-template <typename SessionT>
+template <typename SessionT, typename ParamT = typename SessionT::ParamType>
 class HandleBase : public QThread
 {
 public:
-    using ParamType = typename SessionT::ParamType;
+    // 原始参数类型（应用语义）；SessionT::ParamType 是其虚派发衍生的机器参数——同型族走默认参。
+    using ParamType = ParamT;
     Q_DISABLE_COPY(HandleBase)
 
     static_assert(std::is_base_of_v<SessionBase, SessionT> || sizeof(SessionT) == 0,
@@ -167,6 +174,11 @@ private:
     // 对删——2026-07-13 用户令"有 connectionChanged 信号还不够？"）。
     virtual void connectionChanged(bool connected, const ParamType &params) = 0;
 
+    // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（衍生物，每次建连现场衍生不落地
+    // ——对齐 Device 的 meta → buildCommands）。实现须为纯函数（worker 调用，勿碰 [仅主] 状态）；
+    // 同型族一行 identity（return params）。
+    [[nodiscard]] virtual typename SessionT::ParamType buildSessionParams(const ParamType &params) const = 0;
+
     // [worker] 会话的建/毁全在本函数：**唯一强引用是栈上局部 s**（worker 即所有者，热路径零原子
     // 操作），session_ 只存 weak 观测。s.reset() 放掉所有权即弃——weak 自动过期，主线程侧"未连"
     // 真值结构导出，无需显式清口；主线程恰在 promote 期内时，会话对象由其局部强引用续命到用完
@@ -184,7 +196,7 @@ private:
     // 判空守卫已删（判空归发起者）。
     void run() final
     {
-        std::shared_ptr<SessionT> s = SessionT::create(params_);
+        std::shared_ptr<SessionT> s = SessionT::create(buildSessionParams(params_));
         if (!s)
         {
             statusBar_.showMessage("设备连接失败");
@@ -212,13 +224,14 @@ private:
             statusBar_.showMessage(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
             if (stopGate_.tryAcquire(1, 1000)) // 可叫醒的重连间隙：被提前叫醒 = 停机票 → 收尾
                 break;
-            s = SessionT::create(params_); // 环尾裸 create：成败都不判——L 门下轮自决
+            s = SessionT::create(buildSessionParams(params_)); // 环尾裸 create：成败都不判——L 门下轮自决
         }
         statusBar_.showMessage("设备连接断开");
         connectionChanged(false, params_);
     }
 
-    // [主写（仅线程未跑时，isRunning 门卫）/ worker 读] 请求参数：设一次/连接，worker 跑动期间独占读。
+    // [主写（仅线程未跑时，isRunning 门卫）/ worker 读] 原始参数（应用语义唯一事实源）：设一次/
+    // 连接，worker 跑动期间独占读；机器参数经 buildSessionParams 从它现场衍生（衍生物不落地）。
     mutable ParamType params_;
     // [worker store / 主 load().lock() promote] 会话观测口：**唯一强引用在 run() 栈上**（worker 即
     // 所有者），此处只 weak 观测——对仗 Device 的 cachedMeta_（Awaiter 持 shared、设备 weak 观测）。

@@ -86,8 +86,10 @@ public:
 // Session<Derived, ParamT, InfoT> — 会话模板层（对仗 Device<HandleT, ...>）
 //
 // 吸走具体会话的同构件：
-//   · ParamType 导出——HandleBase<SessionT> 经此取参数类型；
-//   · 连接参数 params_（**protected const**：构造期收下即持有——参数是 Session 的连接知识，
+//   · ParamType 导出——HandleBase 模板第二参的默认值经此取（同型族原始参数即会话参数；异型
+//     族如 Pcap 的会话参数是 Handle 虚派发 buildSessionParams 衍生的**机器参数**——2026-07-13
+//     机器参数化：Session 对应用语义零认知，衍生物每次建连现场造、不落地）；
+//   · 会话参数 params_（**protected const**：构造期收下即持有——参数是 Session 的连接知识，
 //     给你下发的参数不许丢。具体会话 open/loop 同域直读）；
 //   · 设备枚举契约：公开纯虚 available()——具体会话公开 override 即转发自己的公开静态
 //     （枚举先于实例存在，静态是真入口；纯虚是编译器逼齐的契约；「虚转发静态」是唯一消不掉的

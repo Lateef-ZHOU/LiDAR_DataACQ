@@ -142,6 +142,9 @@ signals:
     void connectionChanged(bool connected, const SerialParams &params) override;
 
 private:
+    // [worker] 参数虚派发：串口族原始参数即机器参数（端口名 / 波特率本就是 sp_ 词汇）——identity。
+    [[nodiscard]] SerialParams buildSessionParams(const SerialParams &params) const override { return params; }
+
     // [主] 状态栏装饰槽：连接展示串口名，断开复位。
     void onConnectionChanged(const bool connected, const SerialParams &params) const
     {

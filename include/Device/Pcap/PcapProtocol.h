@@ -20,11 +20,15 @@
 //     connectionChanged(true) 槽内清表（事件队列 FIFO：清表后于前一连接的一切学习投递、先于
 //     本连接的一切学习投递——结构性保证无需同步）；sink 只写不读表（Request 支不查表、Reply
 //     支纯学习、UDP 支无关），主线程独占读写成立。
-// 2026-07-13 骨架轮补注：HandleBase 通路已断（sink 构造期生成 + send 政策口 + rawSend 原语），
-// deviceMAC 亦从 PcapParams 拆出（会话/协议参数分账）落户 PcapHandle::deviceMAC_ [仅主]
-// （UI 经 setDeviceMAC 注入）——下方 effectiveMAC 的 params.deviceMAC 引用已 stale（本文件
-// 无人 include 不碍编译），政策入驻时按新属地改读成员。
-// 迁毕本文件删除。下方实现为存量，编入时按上表拆解。
+// 2026-07-13 骨架轮补注：HandleBase 通路已断（sink 构造期生成 + send 政策口 + rawSend 原语 +
+// buildSessionParams 参数虚派发——Session 已机器参数化，对应用语义零认知）。
+// **案 2 定案（同日）：ARP 学习机制整体封存**——现役采集卡不答 ARP，学习表 / 探测 / 补射 /
+// 生效序对其恒为死代码；deviceMAC 回归 PcapParams（静态寻址 = 原始套接字模式，send 组包直读
+// 参数自带 MAC），同日骨架轮的 setDeviceMAC 旁门随之撤销。本文件自此为**封存蓝本**（无人
+// include 不碍编译）：learn 属地投递 / lookup / effectiveMAC 生效序 / 复位铃清表 / 建连探测 /
+// 定时补射——UDP 云台（答 ARP 的设备）到货按案 1 复活，届时按本页三代演化直接编入 PcapHandle。
+// 仍存活待迁：feed 甄别 switch 的业务形状（sink 政策蓝本——应答支保留、学习支按案 2 裁）与
+// wrap 查参组包（send 政策蓝本）。迁毕本文件删除。
 // ============================================================
 
 // ============================================================
