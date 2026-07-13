@@ -9,8 +9,9 @@
 // 单独拆出本文件的原因：SerialPortInfo + availablePorts() 是 UI 组合框
 // （SerialPortListForComboBox）唯一需要的东西——UI 层不该为了拿一个数据结构和一个
 // 枚举函数，被迫连带拖进 Session/Handle/Device 整套栈（对仗 PcapInfo.h 的取舍）。
-// SerialDevice.h 里的 SerialSession 也 include 本文件、把 availableDevices() 契约
-// 转发到 SerialInfo::availablePorts()。SerialParams 同住（2026-07-07 随"处理器无状态化"
+// （原 Session::available() 枚举契约 2026-07-14 处决——枚举先于会话存在，唯一消费通路就是
+// UI 组合框直调本文件自由函数；枚举职责归 Handle 属地待消费者。）SerialParams 同住
+// （2026-07-07 随"处理器无状态化"
 // 从 SerialDevice.h 迁入——当年理由是 Protocol<ParamT> 契约签名要认识它；处理器已亡，Pcap
 // 侧参数已迁回 PcapDevice.h 各归宿主类之前[2026-07-14]。Serial 是同型族（原始即机器参数、
 // Session/Handle 共用 ParamType），暂维持原位，随 Serial 政策入驻轮再定去留）。

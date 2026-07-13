@@ -87,28 +87,26 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Device 栈：基类四部曲（收集器契约 + Session←Handle←Device，一层一文件）+ 协议处理器基类（Session 用）在根
-        ${CMAKE_SOURCE_DIR}/include/Device/ProtocolBase.h # 基类 + 裁决类型 Verdict/Processed + 契约层 Protocol<ParamT>
+        # Device 栈：基类四部曲（收集器契约 + Session←Handle←Device，一层一文件）在根
+        # （ProtocolBase.h 已随协议家族处决——通路重划：协议政策归 Handle 派生类，Verdict 裁决词汇消亡）
         ${CMAKE_SOURCE_DIR}/include/Device/CollectorBase.h     # CollectorBase 收集器契约 + FramePtr（原 TaskBase.h——Task 类已删：meta 拉模式 + one-shot 恢复器，皆在 Device<H,C,M>）
         ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：契约面向派生方，本件面向调用方）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
-        # 协议处理器（SerialProtocol/PcapProtocol）与收集器随各自设备同夹；UI 组合框需要的 Info 结构 + 枚举
-        # 函数单独拆轻量文件（连接参数 Params 同住），不随主文件拖进 Device 依赖。
+        # 协议政策（成帧/信封/甄别/组包）归各族 Handle（协议处理器家族已随通路重划处决）；
+        # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Device 依赖。
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + SerialParams + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialSession + SerialHandle + SerialDevice（别名族根 = Device<SerialHandle, SerialCollector>，空继承级不留）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h # 传输协议（只管信封：FF/地址/校验和；词汇/语义归官邸——对齐 Pcap 分层）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialSession + SerialProcesser（Pelco-D 信封知识完整载体）+ SerialHandle + SerialDevice（别名族根）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialCollector.h # 族级收集器（Angle/Direc 判据逻辑；原 SerialTask.h——任务类已删，判据参数进官邸规格闭包）
         # Serial 型号层（sqaf 云台）：中间 4 字节的高层协议（词汇/角↔码/应答语义）随官邸走
         # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 双工厂 + 词汇表/直发口 send* + parseData + 停机命令）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # 封存蓝本（ARP 学习/探测/补射按案 2 待云台复活；无人 include）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapCollector.h  # 族级交付词汇 PcapCollector + PcapAcqMeta（原 PcapTask.h——任务类已删，meta 由协程自持）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # 网络词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo + availableInterfaces
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # 双 Params + PcapSession + PcapHandle + PcapDevice（别名族根，参数各归其类之前）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # 双 Params + PcapSession + PcapProcesser（甄别器）+ PcapHandle + PcapDevice（别名族根）
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
@@ -119,7 +117,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepSession + SleepHandle + SleepDevice
         # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠协议全典（identity 处理器 + 毫秒数词典 + SleepParams 空占位）
+        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠纯词典（毫秒数↔字节——identity 处理器半边已随协议家族处决）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepCollector.h # 睡眠收集器（原 SleepTask.h——任务类已删）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepConfig.h # 型号夹宪法（常量店独立成文件）
         ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepDevice.h # 型号官邸（三私有虚——meta=毫秒数拉模式）

@@ -6,8 +6,7 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel / Actuation（装配模型 + 作动量词汇）
-#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialCollector>（设备栈）
-#include "Device/Serial/SerialProtocol.h" // 长度契约 FrameSize/CommandSize（通路重划后 include 跟消费者走，不再经 SerialDevice.h 转运）
+#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialCollector>（设备栈；长度契约 SerialProcesser::FrameSize/CommandSize 亦随之而来）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（任务期常量 / kModel 作动范围直读）
 
 // （常量店已独立成 SqafConfig.h——型号夹宪法，夹内皆可读、夹外不可及；UI 型号页
@@ -18,8 +17,9 @@
 //
 // 族根即模板实例（别名 SerialDevice = Device<SerialHandle, SerialCollector, SerialMoveMeta>，
 // 原族根类随"空继承级不留 + 消费拓扑判据"消亡），携带全部机制（锁骨架 / 状态机 / submitRun /
-// 断联取消）；传输协议 SerialProtocol 只管信封（FF/地址/校验和）——**中间 4 字节的高层协议
-// 整本归本官邸**。本类直接继承，补五件型号事：
+// 断联取消）；信封（FF/地址/校验和——成帧 sink + 信封 send）归政策宿主 SerialHandle
+// （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
+// 本类直接继承，补五件型号事：
 //   ① 三私有虚 buildCommands / expectedDurationMs / makeCollector——机制层持唯一事实源
 //      SerialMoveMeta"随时找子类要"（拉模式，无衍生物快照）：命令从本典按 mode 现场成词、
 //      看门狗取宪法常量、收集器按 mode 出（Angle 判到位带 target/angleTol / Direc 判速度
@@ -88,8 +88,9 @@ private:
     }
 
     // ── RX 语义解析（覆写 Device 私有虚，[worker]，每包必经——独立于任务存活）──────
-    // 传输协议只上抛**完整已校验帧**的串联（信封归协议，语义归官邸）：按 FrameSize 步长切帧
-    // 折进 angle_ 滑窗，本批出现过经纬度应答才有产出——产出即滑窗快照
+    // 政策宿主 SerialHandle 成帧后上抛**完整已校验帧**（信封归 Handle，语义归官邸；现逐帧
+    // 上抛——FrameSize 步长切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗，本批出现
+    // 过经纬度应答才有产出——产出即滑窗快照
     // [cur_h, cur_v, prev_h, prev_v]（SerialCollector 按此布局判到位，族级 RX 契约），顺手刷
     // 状态栏实时角度（AppStatusBar setter 是 signal，跨线程安全）。返回 fromRawData 零拷贝
     // 视图，作双流喂入的 data 流（本族收集器选它，raw 占位）：消费（SerialCollector::doFeed
@@ -97,7 +98,7 @@ private:
     QByteArray parseData(const QByteArray &frames) override
     {
         bool got = false;
-        for (qsizetype i = 0; i + SerialProtocol::FrameSize <= frames.size(); i += SerialProtocol::FrameSize)
+        for (qsizetype i = 0; i + SerialProcesser::FrameSize <= frames.size(); i += SerialProcesser::FrameSize)
             got |= fold(frames.constData() + i);
         if (!got)
             return {};
@@ -169,13 +170,13 @@ private:
         return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
     }
 
-    // 4B 命令 payload 成词内核（长度契约取传输协议的 CommandSize——只借长度，不借含义）。
+    // 4B 命令 payload 成词内核（长度契约取协议器的 CommandSize——只借长度，不借含义）。
     [[nodiscard]] static QByteArray makeCommand(const quint8 cmd1, const quint8 cmd2,
                                                 const quint8 d1 = 0, const quint8 d2 = 0)
     {
-        const char b[SerialProtocol::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
-                                                     static_cast<char>(d1), static_cast<char>(d2)};
-        return {b, SerialProtocol::CommandSize};
+        const char b[SerialProcesser::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
+                                                      static_cast<char>(d1), static_cast<char>(d2)};
+        return {b, SerialProcesser::CommandSize};
     }
 
     enum Direction : quint8

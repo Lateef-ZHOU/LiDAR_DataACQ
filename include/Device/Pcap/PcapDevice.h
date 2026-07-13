@@ -13,7 +13,7 @@
 // PcapDevice.h — 数采 的完整设备栈（Params + Session + Handle + Device，一文件）
 //
 //   PcapSessionParams（机器参数） + PcapSession（pcap_t* 同步阻塞会话）
-//     → PcapHandleParams（原始参数） + PcapHandle（HandleBase<PcapSession, PcapHandleParams> 政策宿主）
+//     → PcapHandleParams（原始参数） + PcapProcesser（甄别器） + PcapHandle（政策宿主）
 //       → PcapDevice = Device<PcapHandle, PcapCollector>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
@@ -41,8 +41,7 @@ public:
 };
 
 // ============================================================
-// PcapSession — 数采会话（Session<自身, PcapSessionParams, NetworkInterfaceInfo>；RAII：
-// create 即开 + 装滤，析构即关）
+// PcapSession — 数采会话（Session<自身, PcapSessionParams>；RAII：create 即开 + 装滤，析构即关）
 //
 // pcap_t 是 C 不透明结构体，无法继承，由析构做 pcap_close。ParamType / create 工厂由 Session
 // 模板层携带。通路重划后本会话是**纯 I/O 机器**，四原语：open / loop(sink)（pcap_loop 阻塞收，
@@ -51,11 +50,10 @@ public:
 // PcapHandle::buildSessionParams 从原始参数现场衍生。本会话对 IP / 端口 / MAC **零认知**：
 // BPF 串在词汇底座（Filter 谓词链）构造完毕递入，open 只开卡装滤；原 open 尾的 ARP 探测
 // 随案 2（静态寻址）出列——探测是 ARP 政策不是 I/O，机器参数下亦无从取材（应用语义三参
-// 已不在场），蓝本封存 PcapProtocol.h。
-// TODO(通路重划)：过渡态 RX 原样上抛完整以太帧（含 ARP！）——甄别 / 应答待 PcapHandle sink
-// 接管；TX 裸发 payload——查参组包待 PcapHandle send 接管。
+// 已不在场）。RX 原样上抛完整以太帧经 sink 抵达会话处理器 PcapProcesser 甄别分派（2026-07-14
+// 器化）；TX 完整帧由 PcapHandle::send 组包后经 rawSend 抵达本层 send 原语。
 // ============================================================
-class PcapSession final : public Session<PcapSession, PcapSessionParams, NetworkInterfaceInfo>
+class PcapSession final : public Session<PcapSession, PcapSessionParams>
 {
 public:
     // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
@@ -73,9 +71,6 @@ public:
     // [任意线程] pcap 自带的外部打断原语。（公开虚，无皮；const=可并发调用——pcap_breakloop 自证）
     void breakLoop() const override { pcap_breakloop(handle_); }
 
-    // 设备枚举契约：转发 PcapInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
-    [[nodiscard]] QList<NetworkInterfaceInfo> available() const override { return PcapInfo::availableInterfaces(); }
-
     // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）。pcap_breakloop 打断 →
     //   返 -2（PCAP_ERROR_BREAK）= clean；其余负值 = I/O 错 → 重连。pcap 的 user 指针直接装
     //   sink 地址（sink 是本函数栈上实参，pcap_loop 全程同步阻塞在本函数调用期内，生命周期
@@ -86,9 +81,9 @@ public:
                          reinterpret_cast<u_char *>(const_cast<DataCallback *>(&sink))) == -2;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层：经 protected
-    //   rawSend 抵达）：一帧完整以太帧原样上线。pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
-    //   TODO(通路重划)：当前 PcapHandle::send 政策口裸发 payload（查表组包待入驻）。
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = Handle 政策层：PcapHandle::send
+    //   查参组包 / sink 甄别应答，经 protected rawSend 抵达）：一帧完整以太帧原样上线。
+    //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
     bool send(const QByteArray &data) const override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
@@ -96,8 +91,8 @@ public:
     }
 
 private:
-    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（参数读 params_，构造期已持有）。实现见类外。
-    [[nodiscard]] bool open() override;
+    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（参数经 create 实参直达）。实现见类外。
+    [[nodiscard]] bool open(const PcapSessionParams &params) override;
 
     // [worker] pcap_loop 回调签名适配：回译 user 为 sink，完整以太帧零拷贝包成 QByteArray 递交。
     //   fromRawData 视图指向 pcap 缓冲；同步处理期间有效（sink 消费端该深拷的都深拷——裁决
@@ -118,19 +113,19 @@ private:
 // PcapSession — inline 实现
 // ============================================================
 
-inline bool PcapSession::open()
+inline bool PcapSession::open(const PcapSessionParams &params)
 {
     // 纯机器两件事：开卡 + 装滤。过滤器是构造完毕的机器参数（谓词链在词汇底座组合、Handle
-    // 虚派发递入——本会话不认识它拦的是什么，正如不认识收发的字节是什么）。
+    // 虚派发递入，create 实参直达——本会话不认识它拦的是什么，正如不认识收发的字节是什么）。
     // （原"同网卡同过滤器禁双开"护栏已删——pcap 旁路抓包无独占语义，同 IP 同端口配两台设备
     //   属于局域网本身已废的配置错误，结局就是同一份包拷贝进两个会话，不设进程级注册表拦它。）
     char errbuf[PCAP_ERRBUF_SIZE];
-    handle_ = pcap_open_live(params_.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    handle_ = pcap_open_live(params.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
     if (!handle_)
         return false;
 
     bpf_program fcode{};
-    if (pcap_compile(handle_, &fcode, params_.filter.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
+    if (pcap_compile(handle_, &fcode, params.filter.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
     {
         pcap_close(handle_);
         handle_ = nullptr;
@@ -154,9 +149,9 @@ inline bool PcapSession::open()
 // 原名 PcapParams，2026-07-14 随迁改名——命名对齐宿主（SessionParams 归 Session、HandleParams
 // 归 Handle），各归其类之前。
 // deviceMAC 案 2 定案（2026-07-13）：**静态寻址 = 原始套接字模式**——send 组包直读参数自带
-// 的 MAC；无 ARP 学习表 / 无探测 / 无补射（现役采集卡不答 ARP，学习机制对其恒为死代码，全套
-// 封存 PcapProtocol.h 蓝本，UDP 云台到货按案 1 复活）；MAC 变更触发重连判据属正确语义：MAC
-// 变了即设备换了。
+// 的 MAC；无 ARP 学习表 / 无探测 / 无补射（现役采集卡不答 ARP，学习机制对其恒为死代码；设计
+// 全案存记忆档案，UDP 云台到货按案 1 复活）；MAC 变更触发重连判据属正确语义：MAC 变了即
+// 设备换了。
 // ============================================================
 class PcapHandleParams
 {
@@ -177,22 +172,63 @@ public:
 };
 
 // ============================================================
+// PcapProcesser — Pcap 族会话处理器（RX 甄别政策的对象载体；ProcesserBase 派生——与会话
+// 同生，重连即新造。器与参数同判"各归宿主类之前"）
+//
+// feed = switch (kindOf) 只做**种类分派**——"Session 筛字段、Handle 认种类"分工定则
+// （2026-07-14）：字段级筛选是 BPF 滤器（机器参数）的唯一岗，放行的都是要的，此处不重复判
+// 字段；甄别只认"具体是哪一种"（滤器放行多种帧，种类分派 BPF 给不了）。出口构造注入，
+// 器自主调用——无跨族裁决词汇。现役无会话级状态（案 2 无学习表）；案 1 复活时 ARP 学习表
+// 落本器成员 = 会话级状态，重连自动清零（复位铃机制不再需要）。
+// ============================================================
+class PcapProcesser final : public ProcesserBase
+{
+public:
+    PcapProcesser(DataCallback onData, DataCallback reply, MAC selfMAC)
+        : onData_(std::move(onData)), reply_(std::move(reply)), selfMAC_(std::move(selfMAC))
+    {
+    }
+
+    void feed(const QByteArray &raw) override
+    {
+        switch (kindOf(raw))
+        {
+        case FrameKind::UDPDatagram:
+            // 载荷零拷贝上抛（bodyView 视图寿命 = 本次同步递交链——下游收集器落账即深拷）；
+            // 空载荷不设判空分支（收集器自决——Serial 判例）。
+            onData_(UDPDatagram(raw).bodyView());
+            return;
+        case FrameKind::ARPRequest:
+            // 被问作答（问到谁、谁作答）：对端按标准协议栈解析本机 MAC，不应答即失联。
+            // tpa==本机由 BPF 预滤担保（matchRequest 的 targetIP 谓词）——不重复判；应答帧形
+            // 归词汇（ARPReply 便捷构造 = 请求的镜像）。
+            reply_(ARPReply(ARPRequest(raw), selfMAC_));
+            return;
+        default:
+            return; // 种类分派的完备性兜底：不认识的种类 / 结构长度不足 / 垫底帧——drop
+        }
+    }
+
+private:
+    const DataCallback onData_; // 上抛出口（Handle 的 onData_ 拷贝注入）
+    const DataCallback reply_;  // 回送出口（Handle 的 rawSend 闭包注入——应答 fire-and-forget，不消费返回值）
+    const MAC selfMAC_;         // 应答身份（工厂自原始参数值拷贝注入）
+};
+
+// ============================================================
 // PcapHandle — 族协议政策宿主：HandleBase<PcapSession, PcapHandleParams>（机器参数 ≠ 原始
 // 参数的异型族）+ 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
-//（通路重划骨架已接：sink 构造期生成 / send 政策口 / buildSessionParams 参数虚派发——甄别与
-// 组包政策本体待入驻；ARP 学习机制按案 2 封存，deviceMAC 静态寻址随原始参数直达组包点）
+//（2026-07-14 政策入驻并器化：RX = PcapProcesser 甄别器 [makeProcesser 每连现造]、send =
+// 查参组包 [UDP/IP/以太全信封，deviceMAC 静态寻址案 2]；ARP 学习 / 探测 / 补射按案 2 未建
+// ——现役采集卡不答 ARP，UDP 云台到货按案 1 复活[学习表届时落器成员=会话级状态]，全案见档案）
 // ============================================================
 class PcapHandle : public HandleBase<PcapSession, PcapHandleParams>
 {
     Q_OBJECT
 
 public:
-    // 过渡态 sink = onData 拷贝（直通上抛，含 ARP 帧！）。TODO(通路重划)：换政策闭包（捕 this）
-    // ——switch (kindOf)：UDP → bodyView 零拷贝上抛 onData_ / ARPRequest 问本机 → rawSend 应答
-    // （被问作答：对端按标准协议栈解析本机 MAC 时不应答即失联）/ 其余（含 ARPReply）drop
-    // （案 2 无学习——蓝本封存 PcapProtocol.h）。
     explicit PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, onData, onData)
+        : HandleBase(statusBar, std::move(onData))
     {
         // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
         // 直调换成 queued 落主线程）。
@@ -203,21 +239,40 @@ public:
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
-    // [主] TX 政策口：过渡态裸发 payload。TODO(通路重划)：查参组包——UDPDatagram 六元组就地
-    // 构造，寻址全取原始参数（deviceMAC 静态寻址案 2：send 自带 MAC 的原始套接字模式，无表
-    // 无探测无补射）；组包需读 params_（基类私有）——protected 读口随政策入驻一并立
-    // （无消费者不提前开口）。
-    bool send(const QByteArray &payload) const override { return rawSend(payload); }
+    // [主] TX 政策口：查参组包——payload 上 UDP/IP/以太全信封（构造即完整报文），六元组与
+    // 静态寻址 deviceMAC 全取原始参数（案 2：send 自带 MAC 的原始套接字模式，无表无探测无
+    // 补射）。MAC 未配置拒发——静态寻址无学习可回退，组不出合法目的地就诚实失败。
+    bool send(const QByteArray &payload) const override
+    {
+        const PcapHandleParams &p = params();
+        if (p.deviceMAC.isNull())
+        {
+            statusBar_.showMessage("设备 MAC 未配置，无法发送数据");
+            return false;
+        }
+        return rawSend(UDPDatagram(p.deviceMAC, p.ifaceInfo.macAddress, p.hostIPv4, p.deviceIPv4,
+                                   p.hostPort, p.devicePort, payload));
+    }
 
 signals:
     // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
     void connectionChanged(bool connected, const PcapHandleParams &params) override;
 
 private:
+    // [worker] RX 政策器工厂（对位 makeCollector）：出口构造注入——上抛 = onData_ 拷贝、回送 =
+    // 捕 this 闭包（rawSend 走 worker 路径：loop 运行中会话必在架）、应答身份 = 本机 MAC 值
+    // 拷贝（取工厂实参，器与会话同生期内参数只读不变）。
+    [[nodiscard]] std::unique_ptr<ProcesserBase> makeProcesser(const PcapHandleParams &params) const override
+    {
+        return std::make_unique<PcapProcesser>(
+            onData_, [this](const QByteArray &frame) { rawSend(frame); }, params.ifaceInfo.macAddress);
+    }
+
     // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（设备名 + BPF 过滤器；衍生物
     // 每次建连现场衍生不落地）。**全部业务组合收拢于此**（谓词链摊平范式：帧类谓词纯机制、
-    // 全字段 any-able，"哪些字段关心"是本调用点的业务申告）——恰是 kindOf 甄别的镜像书写
-    // （内核预滤 ⊆ 用户态甄别）：
+    // 全字段 any-able，"哪些字段关心"是本调用点的业务申告）——**"Session 筛字段、Handle 认
+    // 种类"的分工**（2026-07-14 用户定则）：此处申告的字段谓词即字段级筛选的唯一岗（甄别器
+    // 信任放行结果不重复判），器的 kindOf switch 只认种类：
     //   · 问本机的 ARP request（tpa = host，应答支材料；案 2 无学习故 reply 支不放行——比旧
     //     tcpdump 串更精确，案 1 复活时补一句 matchReply）；
     //   · 设备 → 本机的 UDP 流（六元组中四字段收方向匹配，以太两址不关心）。

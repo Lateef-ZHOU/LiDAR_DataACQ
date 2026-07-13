@@ -9,13 +9,13 @@
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
 #include "Device/Sleep/stdSleep/SleepCollector.h" // SleepCollector（型号层：虚拟设备的"型号"即标准库）
-#include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠词典（毫秒数↔字节 encodeMs/decodeMs/kDisarm；identity 处理器已随通路重划出列待删）
+#include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠纯词典（毫秒数↔字节 encodeMs/decodeMs/kDisarm——识别处理器半边已随协议家族处决）
 
 // ============================================================
 // SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   SleepParams（空占位） + SleepSession（condition_variable 截止等待会话）
-//     → SleepHandle（HandleBase<SleepSession> 薄句柄）
+//     → SleepProcesser（直通器） + SleepHandle（HandleBase<SleepSession> 薄句柄）
 //       → SleepDevice（Device<SleepHandle, SleepCollector> 锁骨架 + 状态机）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
@@ -26,11 +26,20 @@
 // 核心类比：真实设备「阻塞等硬件回数据」→ 这里「阻塞等截止时刻到点回一帧」。三会话对称的
 // 同步阻塞模型下，睡眠自然落成 cv 等待。到点 = 一次"采集"完成，交付实际睡眠时长一帧，
 // 触发 DeviceBase 的 feed→complete。无线协议——词典（SleepProtocol::encodeMs/decodeMs）编解
-// 等待毫秒数；identity 处理器随通路重划出列（到点帧本就原样上抛，Sleep 是重划的零成本受益者）。
+// 等待毫秒数；sink/send 直通即终态（Sleep 是通路重划的零成本受益者，无甄别无成帧无信封）。
 // ============================================================
 
-// （SleepParams 空占位住 SleepProtocol.h——Sleep 族无 Info 文件，随词典同住。沿革注：当年为
-//   Protocol<ParamT> 契约签名迁入；通路重划后处理器出列，位置不动。）
+// ============================================================
+// SleepParams —— 伪设备空占位参数（HandleBase/Session 的 ParamType 契约需要它）。
+// 2026-07-14 自 SleepProtocol.h 迁入——"参数各归宿主类之前"判例（当年住词典文件的理由是
+// Protocol<ParamT> 契约签名，随协议家族处决失效）。
+// ============================================================
+class SleepParams
+{
+public:
+    bool operator==(const SleepParams &) const { return true; }
+    bool operator!=(const SleepParams &) const { return false; }
+};
 
 // ============================================================
 // SleepSession — 截止等待会话（Session<自身, SleepParams>；create 永不失败）
@@ -42,7 +51,7 @@
 //   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
 //                      互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepSession final : public Session<SleepSession, SleepParams> // InfoT 走默认 = SleepParams
+class SleepSession final : public Session<SleepSession, SleepParams>
 {
 public:
     // 轻构造直接继承（收参持参在模板层——空占位参数照持，不开特例）；公开 ctor——常规入口是
@@ -58,9 +67,6 @@ public:
         }
         cv_.notify_all();
     }
-
-    // 设备枚举契约：伪设备不经真实端点连接，无可枚举。
-    [[nodiscard]] QList<SleepParams> available() const override { return {}; }
 
     // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）：无表 → cv.wait 睡；有表 →
     //   wait_until 到点经 sink 递交、撤表；被 send/breakLoop 唤醒即回头重审状态。
@@ -108,7 +114,7 @@ public:
     }
 
 private:
-    [[nodiscard]] bool open() override { return true; } // 伪设备永不失败
+    [[nodiscard]] bool open(const SleepParams &) override { return true; } // 伪设备永不失败（空占位参数不具名）
 
     // mutable 家族：const（=可并发调用）入口 breakLoop/send 的内同步状态——全部只在 m_ 锁下读写，
     // mutable 不是撒谎而是"位可变、语义线程安全"的正规写法（互斥/条件变量本就惯例 mutable）。
@@ -121,17 +127,31 @@ private:
 };
 
 // ============================================================
+// SleepProcesser — Sleep 族会话处理器 = 直通器（无线协议：到点帧原样上抛，无甄别无成帧——
+// 器化范式下的 identity 元素；与 SleepCollector 同格，伪设备不嫌器小）
+// ============================================================
+class SleepProcesser final : public ProcesserBase
+{
+public:
+    explicit SleepProcesser(DataCallback onData) : onData_(std::move(onData)) {}
+
+    void feed(const QByteArray &raw) override { onData_(raw); }
+
+private:
+    const DataCallback onData_; // 上抛出口（Handle 的 onData_ 拷贝注入）
+};
+
+// ============================================================
 // SleepHandle — 薄句柄：HandleBase<SleepSession> + 虚信号（无状态栏装饰；无线协议无政策——
-// 通路重划骨架下 sink/send 双双直通**即终态**，不是过渡态）
+// RX 直通器 / send 直发即终态，不是过渡态）
 // ============================================================
 class SleepHandle : public HandleBase<SleepSession>
 {
     Q_OBJECT
 
 public:
-    // sink = onData 拷贝：直通即终态（到点帧本就原样上抛，无甄别无成帧）。
     explicit SleepHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, onData, onData)
+        : HandleBase(statusBar, std::move(onData))
     {
     }
 
@@ -147,6 +167,12 @@ signals:
     void connectionChanged(bool connected, const SleepParams &params) override;
 
 private:
+    // [worker] RX 政策器工厂：直通器（无甄别无成帧——与 SleepCollector 同格，伪设备不嫌器小）。
+    [[nodiscard]] std::unique_ptr<ProcesserBase> makeProcesser(const SleepParams &) const override
+    {
+        return std::make_unique<SleepProcesser>(onData_);
+    }
+
     // [worker] 参数虚派发：伪设备空占位参数——identity。
     [[nodiscard]] SleepParams buildSessionParams(const SleepParams &params) const override { return params; }
 };

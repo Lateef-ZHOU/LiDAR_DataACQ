@@ -8,12 +8,10 @@
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
 //
-// 通路重划（2026-07-12）后归 Handle 层存储：loop 期间作 sink 递入会话（会话零回调成员），
-// 凡收到的字节一律经 sink 递交。
-// TODO(通路重划)：当前 HandleBase 直接把 Device 注入的回调递入 loop（裁决暂悬空——RX 原样
-// 上抛）；下一步 sink 改由 Handle 派生类现场生成（族协议政策宿主：甄别/裁决/应答/记表在闭包
-// 内自主，会话级状态住闭包、跨会话状态住派生类成员），Device 注入的回调降级为派生类 sink
-// 的上抛出口。
+// 通路重划终态：loop 的 sink 实参由 HandleBase::run 接线到**会话处理器**（ProcesserBase
+// 派生，Handle 派生类工厂每次建连现场制造——Pcap 甄别分派 / Serial 成帧 / Sleep 直通），
+// 凡收到的字节一律经 sink 递交器的 feed；onData_（Device 注入的上抛出口）由器分析毕调用
+// （工厂构造注入）。2026-07-14 器化收官。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
 
@@ -31,9 +29,9 @@ using DataCallback = std::function<void(const QByteArray &data)>;
 // 机器（RAII 连接 + 阻塞收循环 + 完整帧直发）。裁决（Accept/Reject/Drop）与信封（wrap）的
 // 新宿主 = Handle 派生类（族协议政策代表：有执行上下文、有钟、有属地），Verdict 跨族裁决
 // 词汇随"各族自主"消亡（Serial 从不 Reject、Sleep 只会 Accept——强找的共性不再强找）。
-// TODO(通路重划)：步骤一止于本层。当前过渡态——RX 原样上抛（无甄别/无成帧）、TX 裸 payload
-// 直发（无信封/无查表），待 HandleBase 虚化 send 拦截 + 派生类生成 sink 后接管；协议家族
-// （ProtocolBase + 三具体）暂存量待收编。
+// 2026-07-14 政策入驻收官：RX 甄别/成帧、TX 组包/信封全数落 Handle 派生类；协议家族处决
+// （ProtocolBase / PcapProtocol / SerialProtocol 删除，SleepProtocol 退化纯词典），Verdict
+// 裁决词汇随唯一消费者消亡。
 //
 // ── NVI 纪律（全栈基类统一，修正案：纯皮不留）───────────
 // 公开非虚入口只在**皮下有肉**时保留（create 的工厂骨架）；纯转发皮一律废——loop 原二段式
@@ -83,27 +81,28 @@ public:
 };
 
 // ============================================================
-// Session<Derived, ParamT, InfoT> — 会话模板层（对仗 Device<HandleT, ...>）
+// Session<Derived, ParamT> — 会话模板层（对仗 Device<HandleT, ...>）
 //
 // 吸走具体会话的同构件：
 //   · ParamType 导出——HandleBase 模板第二参的默认值经此取（同型族原始参数即会话参数；异型
 //     族如 Pcap 的会话参数是 Handle 虚派发 buildSessionParams 衍生的**机器参数**——2026-07-13
 //     机器参数化：Session 对应用语义零认知，衍生物每次建连现场造、不落地）；
-//   · 会话参数 params_（**protected const**：构造期收下即持有——参数是 Session 的连接知识，
-//     给你下发的参数不许丢。具体会话 open/loop 同域直读）；
-//   · 设备枚举契约：公开纯虚 available()——具体会话公开 override 即转发自己的公开静态
-//     （枚举先于实例存在，静态是真入口；纯虚是编译器逼齐的契约；「虚转发静态」是唯一消不掉的
-//     转发，多态入口本身即那层转发，故虚函数直接公开、不再套皮）；
-//   · create 工厂骨架（CRTP）：make_unique<Derived>（轻构造：收参持参，不碰硬件）→ open()
-//     （私有纯虚，读 params_ 真连接——参数构造期已持有，不再递第二遍）→ 失败即回收返
-//     nullptr。全程不触达 Derived 私产，无需 friend；失败路径的资源统一交 ~Derived 收口
-//     （析构是唯一清理点）。
+//   · 会话参数 params_（**private 存档**——2026-07-14 open 参数化后读取面归零，protected
+//     直读随之收回，见成员注释）；
+//   · create 工厂骨架（CRTP）：make_unique<Derived>（轻构造：收参持参，不碰硬件）→
+//     open(params)（私有纯虚，实参即 create 所收——参数经实参链直达，不回读成员）→ 失败即
+//     回收返 nullptr。全程不触达 Derived 私产，无需 friend；失败路径的资源统一交 ~Derived
+//     收口（析构是唯一清理点）。
 //
 // （原第三模板轴 ProtoT 及 proto_ / onFrame_ / pacSend / 契约 static_assert 已随通路重划
-// 出列——见文首。）具体会话只剩：ctor 继承（一行 `using Session::Session;`）+ 公开
-// loop / send / breakLoop / available override + 私有 open + I/O 原语成员。
+// 出列——见文首。**原设备枚举契约 available() 及 InfoT 模板轴 2026-07-14 处决**：枚举先于
+// 会话存在，现役消费通路 = UI 组合框直调 PcapInfo / SerialInfo 公开自由函数，虚成员全族零
+// 调用者——"虚转发静态是唯一消不掉的转发"实为无人走的转发；设备信息不再是 Session 该操心
+// 的，枚举职责归 Handle 属地（族政策宿主），设备栈内出现消费者时在 Handle 开口。）
+// 具体会话只剩：ctor 继承（一行 `using Session::Session;`）+ 公开 loop / send / breakLoop
+// override + 私有 open + I/O 原语成员。
 // ============================================================
-template <typename Derived, typename ParamT, typename InfoT = ParamT>
+template <typename Derived, typename ParamT>
 class Session : public SessionBase
 {
 public:
@@ -113,25 +112,21 @@ public:
     [[nodiscard]] static std::unique_ptr<Derived> create(const ParamT &params)
     {
         auto s = std::make_unique<Derived>(params);
-        Session &raw = *s; // 上溯到本层口径：open 在本层私有可及，虚分派落到具体会话的私有 override
-        if (!raw.open())   // 参数构造期已持有（params_），open 直读，不递第二遍
+        Session &raw = *s;     // 上溯到本层口径：open 在本层私有可及，虚分派落到具体会话的私有 override
+        if (!raw.open(params)) // 参数经实参直达（成员 params_ 仅存档，不回读）
             return nullptr;
         return s;
     }
 
-    // 设备枚举契约（公开纯虚，无皮）：具体会话公开 override 即转发自己的公开静态。
-    [[nodiscard]] virtual QList<InfoT> available() const = 0;
-
-    // 构造即持参：参数是 Session 的连接知识，收下就不丢——open 读它连接、具体会话 loop/send
-    // 同域直读。公有：本类仍是抽象类（原语未实现），建不出实例；具体会话一行 using 继承。
+    // 构造即持参存档。公有：本类仍是抽象类（原语未实现），建不出实例；具体会话一行 using 继承。
     explicit Session(ParamT params) : params_(std::move(params)) {}
 
-protected:
-    // protected 只放 const 数据（NVI 纪律白名单，对仗 HandleBase::statusBar_）：具体会话的
-    // open/loop 同域直读，会话存续期内参数不变（换参数 = 拆旧建新，HandleBase 把关）。
-    const ParamT params_;
-
 private:
-    // 真连接（读 params_；create 经本层口径虚分派；失败路径不就地清理，统一交析构收口）。
-    [[nodiscard]] virtual bool open() = 0;
+    // 真连接（实参 = create 所收连接参数；失败路径不就地清理，统一交析构收口）。
+    [[nodiscard]] virtual bool open(const ParamT &params) = 0;
+
+    // [private 存档] 会话参数：构造期收下即持有（构造契约——给你下发的参数不许丢），但
+    // 2026-07-14 open 参数化后**读取面归零**（open 走实参、loop/send 不碰参数）——原 protected
+    // 直读收回；是否连持有一起撤，待有定论再动。
+    const ParamT params_;
 };

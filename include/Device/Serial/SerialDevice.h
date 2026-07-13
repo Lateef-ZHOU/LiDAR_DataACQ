@@ -1,8 +1,12 @@
 #pragma once
 #include <atomic>
 #include <memory>
+#include <numeric>
+#include <optional>
 #include <libserialport.h>
+#include <QBuffer>
 #include <QByteArray>
+#include <QIODevice>
 #include <QList>
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
@@ -14,7 +18,7 @@
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   SerialParams（参数） + SerialSession（libserialport 同步阻塞会话）
-//     → SerialHandle（HandleBase<SerialSession> 薄句柄）
+//     → SerialProcesser（成帧/信封知识载体） + SerialHandle（HandleBase<SerialSession> 政策宿主）
 //       → SerialDevice = Device<SerialHandle, SerialCollector>（别名族根：锁骨架 + 状态机，官邸直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
@@ -27,15 +31,14 @@
 //   且 SerialProtocol 的 Protocol<ParamT> 契约签名要认识它，住本文件会环。）
 
 // ============================================================
-// SerialSession — 串口会话（Session<自身, SerialParams, SerialPortInfo>；RAII：create 即开，析构即关）
+// SerialSession — 串口会话（Session<自身, SerialParams>；RAII：create 即开，析构即关）
 //
-// 持 sp_port*；ParamType / create 工厂由 Session 模板层携带。通路重划（2026-07-12）后本会话
-// 不再认识协议处理器——纯 I/O 机器，四原语：open（真连接）/ loop(sink)（阻塞收循环，收到
-// 字节交给 sink）/ breakLoop / send（完整帧直发）。
-// TODO(通路重划)：成帧（FF/校验和/半帧续帧）与信封（4B 词→7B 帧）待 SerialHandle 接管——
-// 过渡态 RX 原样上抛未成帧字节块、TX 裸发 4B 词（无信封）。
+// 持 sp_port*；ParamType / create 工厂由 Session 模板层携带。通路重划后本会话是纯 I/O 机器，
+// 四原语：open（真连接）/ loop(sink)（阻塞收循环，收到字节交给 sink）/ breakLoop / send
+// （完整帧直发）。RX 未成帧字节块经 sink 抵达会话处理器 SerialProcesser 成帧（2026-07-14
+// 器化）；TX 完整帧由 SerialHandle::send 上信封后经 rawSend 抵达本层 send 原语。
 // ============================================================
-class SerialSession final : public Session<SerialSession, SerialParams, SerialPortInfo>
+class SerialSession final : public Session<SerialSession, SerialParams>
 {
 public:
     // 轻构造直接继承（收参持参在模板层）；真连接在 open（create 工厂内虚分派）。
@@ -56,12 +59,9 @@ public:
     // break_ 是 mutable atomic——内同步故诚实）
     void breakLoop() const override { break_.store(true, std::memory_order_relaxed); }
 
-    // 设备枚举契约：转发 SerialInfo 的公开自由函数。（虚转发静态——唯一消不掉的转发）
-    [[nodiscard]] QList<SerialPortInfo> available() const override { return SerialInfo::availablePorts(); }
-
     // [worker] 阻塞收循环（公开 override——去皮存肉后契约直接公开）：read_next 一有数据就经
-    //   sink 递交（fromRawData 零拷贝视图，sink 消费端该深拷的都深拷——成帧政策待 SerialHandle
-    //   接管，当前直通 Device）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
+    //   sink 递交（fromRawData 零拷贝视图——sink 接线到 SerialProcesser::feed，append 进
+    //   缓冲即深拷，视图寿命恰好覆盖）；返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
     [[nodiscard]] bool loop(const DataCallback &sink) override
     {
         QByteArray buf(kChunkBytes, Qt::Uninitialized);
@@ -76,10 +76,9 @@ public:
         return true;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层：经 protected
-    //   rawSend 抵达）：完整帧原样上线。与 loop 的 blocking_read 并发安全：串口全双工，读写
-    //   各自独立（Windows 上各持一套 OVERLAPPED）。
-    //   TODO(通路重划)：当前 SerialHandle::send 政策口裸发 4B 词（Pelco-D 信封待入驻）。
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = SerialHandle::send 信封政策，
+    //   经 protected rawSend 抵达）：完整帧原样上线。与 loop 的 blocking_read 并发安全：
+    //   串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
     bool send(const QByteArray &data) const override
     {
         return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
@@ -87,16 +86,16 @@ public:
     }
 
 private:
-    // 真连接：找端口 → 开 → 配参（参数读 params_，构造期已持有）。失败路径不就地清理——
+    // 真连接：找端口 → 开 → 配参（参数经 create 实参直达）。失败路径不就地清理——
     // 半成品统一由析构收口。
-    [[nodiscard]] bool open() override
+    [[nodiscard]] bool open(const SerialParams &params) override
     {
-        if (sp_get_port_by_name(params_.portInfo.portName.toLocal8Bit().constData(), &port_) != SP_OK)
+        if (sp_get_port_by_name(params.portInfo.portName.toLocal8Bit().constData(), &port_) != SP_OK)
             return false;
         if (sp_open(port_, SP_MODE_READ_WRITE) != SP_OK)
             return false;
-        return sp_set_baudrate(port_, params_.baudRate) == SP_OK && sp_set_bits(port_, params_.dataBits) == SP_OK &&
-               sp_set_parity(port_, params_.parity) == SP_OK && sp_set_stopbits(port_, params_.stopBits) == SP_OK &&
+        return sp_set_baudrate(port_, params.baudRate) == SP_OK && sp_set_bits(port_, params.dataBits) == SP_OK &&
+               sp_set_parity(port_, params.parity) == SP_OK && sp_set_stopbits(port_, params.stopBits) == SP_OK &&
                sp_set_flowcontrol(port_, SP_FLOWCONTROL_NONE) == SP_OK;
     }
 
@@ -109,19 +108,93 @@ private:
 };
 
 // ============================================================
+// SerialProcesser — Serial 族会话处理器 = **Pelco-D 信封知识的完整载体**（ProcesserBase 派生；
+// 与会话同生，重连即新造。器与参数同判"各归宿主类之前"）
+//
+// 原 SerialProtocol 知识整本归此（2026-07-14 器化收编）：RX 成帧（feed + buffer_ +
+// tryExtractFrame——**缓冲住器成员 = 会话级状态，重连自动清零**，前案"跨会话残留靠自愈"
+// 的妥协随之退役，回归"随会话生灭"原语义）+ TX 信封（makeFrame——消费者 SerialHandle::send）
+// + 两条长度契约（FrameSize / CommandSize——SqafDevice 切帧 / 出词取用）。SyncByte 双栖
+// （TX 写头 / RX 扫头）随信封知识同住，归属难题消解。
+// ============================================================
+class SerialProcesser final : public ProcesserBase
+{
+public:
+    explicit SerialProcesser(DataCallback onData) : onData_(std::move(onData)) {}
+
+    // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
+    static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧
+    static constexpr int CommandSize = 4; // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}
+
+    // [worker] RX 成帧：QBuffer 把缓冲伪装成 QIODevice 复用 tryExtractFrame 的 cursor 逻辑
+    // 攒帧，成一帧经 onData_ 上抛一帧（下游 parseData 的 FrameSize 步长切帧循环对单帧退化
+    // 兼容）；半帧尾巴留缓冲续下次。
+    void feed(const QByteArray &chunk) override
+    {
+        buffer_.append(chunk);
+        QBuffer cur(&buffer_);
+        cur.open(QIODevice::ReadOnly);
+        while (auto frame = tryExtractFrame(&cur))
+            onData_(*frame);
+        buffer_.remove(0, cur.pos()); // 丢弃已消费前缀，半帧留到下次
+    }
+
+    // 7 字节帧 + 校验（TX 信封，消费者 SerialHandle::send）：FF 01 cmd1 cmd2 d1 d2 sum
+    // （地址固定 0x01；sum = (0x01+cmd1+cmd2+d1+d2) & 0xff，写 byte6）。
+    [[nodiscard]] static QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
+                                              const quint8 d1 = 0, const quint8 d2 = 0)
+    {
+        quint8 b[FrameSize] = {SyncByte, 0x01, cmd1, cmd2, d1, d2, 0};
+        b[6] = std::accumulate(b + 1, b + 6, 0u) & 0xff;
+        return {reinterpret_cast<const char *>(b), FrameSize};
+    }
+
+private:
+    // 成帧 + 完整性校验（消耗字节流）：从 QIODevice 找 sync → peek 余下 6B → 校验和。
+    // 成功：消费 7B 返回合法原始帧；坏 sync：消费跳过续扫（垃圾容错——串口噪声本职）；
+    // 数据不足：留字节返 nullopt 等下次。
+    // read(1) 扫 sync 比 peek(7)+skip 省 6 倍拷贝；成帧后 peek(6)+skip(6) 避免吃了又退。
+    [[nodiscard]] static std::optional<QByteArray> tryExtractFrame(QIODevice *dev)
+    {
+        if (dev->bytesAvailable() < FrameSize)
+            return std::nullopt; // 数据不够，连 buffer 都不必构造
+        QByteArray buffer(FrameSize, Qt::Uninitialized);
+        while (dev->bytesAvailable() >= FrameSize)
+        {
+            if (dev->read(buffer.data(), 1) != 1)
+                return std::nullopt;
+            if (static_cast<quint8>(buffer[0]) != SyncByte)
+                continue;
+            if (dev->peek(buffer.data() + 1, FrameSize - 1) != FrameSize - 1)
+                return std::nullopt;
+            const auto *p = reinterpret_cast<const unsigned char *>(buffer.constData());
+            const auto sum = std::accumulate(p + 1, p + 6, 0u) & 0xff;
+            if (p[6] != sum)
+                continue;
+            dev->skip(FrameSize - 1);
+            return buffer;
+        }
+        return std::nullopt;
+    }
+
+    static constexpr quint8 SyncByte = 0xff; // 帧头（TX makeFrame 写 / RX tryExtractFrame 扫——双栖同住）
+
+    const DataCallback onData_; // 上抛出口（Handle 的 onData_ 拷贝注入）
+    QByteArray buffer_;         // 跨 read 的帧重组缓冲（会话级状态：随器生灭——重连即清零）
+};
+
+// ============================================================
 // SerialHandle — 族协议政策宿主：HandleBase<SerialSession> + 虚信号 + 状态栏装饰 + Pelco-D 政策
-//（通路重划骨架已接：sink 构造期生成 / send 政策口——成帧与信封本体待入驻）
+//（2026-07-14 器化收编：RX 成帧归 SerialProcesser[makeProcesser 每连现造]，TX 信封 send 借
+// 器的 makeFrame/CommandSize——信封知识的家在器，Handle 是政策调用面）
 // ============================================================
 class SerialHandle : public HandleBase<SerialSession>
 {
     Q_OBJECT
 
 public:
-    // 过渡态 sink = onData 拷贝（直通上抛未成帧字节块）。TODO(通路重划)：换成帧政策闭包
-    //（捕 this）——FF 定界 / 校验和 / 半帧续帧，缓冲住闭包 = 会话级状态、重连自动清零；
-    // 成帧毕经 onData_ 上抛整帧。
     explicit SerialHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, onData, onData)
+        : HandleBase(statusBar, std::move(onData))
     {
         // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
         // 直调换成 queued 落主线程）。
@@ -132,9 +205,15 @@ public:
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
-    // [主] TX 政策口：过渡态裸发 4B 词。TODO(通路重划)：Pelco-D 信封入驻（4B 词 → 7B 帧：
-    // FF + 地址 + 词 + 校验和——SerialProtocol 遗产迁此后协议家族处决）。
-    bool send(const QByteArray &cmd) const override { return rawSend(cmd); }
+    // [主] TX 政策口：4B 词上 Pelco-D 信封成 7B 帧（FF + 地址 + 校验和——信封知识借器）→
+    // rawSend 上线。长度不对即 payload 非法——拒发，不猜不补。
+    bool send(const QByteArray &cmd) const override
+    {
+        if (cmd.size() != SerialProcesser::CommandSize)
+            return false;
+        const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
+        return rawSend(SerialProcesser::makeFrame(p[0], p[1], p[2], p[3]));
+    }
 
 signals:
     // 虚信号（携参）：override HandleBase::connectionChanged 纯虚。moc 生成的 signal body 即
@@ -142,6 +221,13 @@ signals:
     void connectionChanged(bool connected, const SerialParams &params) override;
 
 private:
+    // [worker] RX 政策器工厂（对位 makeCollector）：出口 = onData_ 拷贝注入；成帧缓冲住器
+    // 成员，重连即新造清零。
+    [[nodiscard]] std::unique_ptr<ProcesserBase> makeProcesser(const SerialParams &) const override
+    {
+        return std::make_unique<SerialProcesser>(onData_);
+    }
+
     // [worker] 参数虚派发：串口族原始参数即机器参数（端口名 / 波特率本就是 sp_ 词汇）——identity。
     [[nodiscard]] SerialParams buildSessionParams(const SerialParams &params) const override { return params; }
 
