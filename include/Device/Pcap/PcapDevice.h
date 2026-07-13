@@ -10,22 +10,35 @@
 #include "Device/Pcap/PcapCollector.h" // 族级交付词汇 PcapCollector + 采集出处元数据 PcapAcqMeta
 
 // ============================================================
-// PcapDevice.h — 数采 的完整设备栈（Param + Session + Handle + Device，一文件）
+// PcapDevice.h — 数采 的完整设备栈（Params + Session + Handle + Device，一文件）
 //
-//   PcapParams（参数） + PcapSession（pcap_t* 同步阻塞会话）
-//     → PcapHandle（HandleBase<PcapSession> 薄句柄）
+//   PcapSessionParams（机器参数） + PcapSession（pcap_t* 同步阻塞会话）
+//     → PcapHandleParams（原始参数） + PcapHandle（HandleBase<PcapSession, PcapHandleParams> 政策宿主）
 //       → PcapDevice = Device<PcapHandle, PcapCollector>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
-// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
-// 合并一文件，减少文件数量。NetworkInterfaceInfo + 枚举独立在 PcapInfo.h（UI 组合框的轻量入口，
-// 不必为了一个数据结构拖进本文件后半段的 Task/Device 重依赖）。
-// 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
+// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的具体类因此都很薄——遂合并
+// 一文件，减少文件数量。**参数各归其类之前**（2026-07-14 用户令，自 PcapInfo.h 迁入并随宿主
+// 改名：PcapParams → PcapHandleParams——ParamType 契约跟宿主同文件对读）。NetworkInterfaceInfo
+// + 枚举独立在 PcapInfo.h（UI 组合框的轻量入口，不必为了一个数据结构拖进本文件的设备栈重
+// 依赖）。本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
 // ============================================================
 
-// （PcapParams / PcapSessionParams / Filter 住 PcapInfo.h——参数内嵌 Info + 谓词内嵌帧族，
-//   同属词汇底座。沿革注：当年为 Protocol<ParamT> 契约签名迁出；通路重划后处理器已从
-//   Session 出列，位置不回迁。）
+// ============================================================
+// PcapSessionParams —— 会话**机器参数**（衍生物：PcapHandle::buildSessionParams 每次建连
+// 现场衍生，不落地不回流不判等——重连判据用原始参数 PcapHandleParams）。Session 消费面 =
+// pcap_open_live（设备名）+ pcap_compile（过滤器）：对 IP / 端口 / MAC 零认知——纯 I/O 机器
+// 的参数形态，应用语义止步于 Handle。
+// （2026-07-14 自 PcapInfo.h 迁入：参数是宿主类的 ParamType 契约，各归其类之前对读——当年
+//   住词汇底座的理由是 Protocol<ParamT> 契约签名，处理器已亡。Filter 谓词仍住 PcapInfo.h
+//   帧族——谓词是帧种的第三面，跟帧走不跟参数走。）
+// ============================================================
+class PcapSessionParams
+{
+public:
+    QString pcapDeviceName;
+    Filter filter;
+};
 
 // ============================================================
 // PcapSession — 数采会话（Session<自身, PcapSessionParams, NetworkInterfaceInfo>；RAII：
@@ -135,12 +148,41 @@ inline bool PcapSession::open()
 }
 
 // ============================================================
-// PcapHandle — 族协议政策宿主：HandleBase<PcapSession, PcapParams>（机器参数 ≠ 原始参数的
-// 异型族）+ 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
+// PcapHandleParams —— **原始参数**（应用语义的唯一事实源：UI 填 → connectToDevice → Handle
+// 持有并派生消费；会话机器参数由 buildSessionParams 现场衍生——参数拉模式下沉 Handle–Session
+// 边界，对齐 Device 的 meta → buildCommands，衍生物不落地）。
+// 原名 PcapParams，2026-07-14 随迁改名——命名对齐宿主（SessionParams 归 Session、HandleParams
+// 归 Handle），各归其类之前。
+// deviceMAC 案 2 定案（2026-07-13）：**静态寻址 = 原始套接字模式**——send 组包直读参数自带
+// 的 MAC；无 ARP 学习表 / 无探测 / 无补射（现役采集卡不答 ARP，学习机制对其恒为死代码，全套
+// 封存 PcapProtocol.h 蓝本，UDP 云台到货按案 1 复活）；MAC 变更触发重连判据属正确语义：MAC
+// 变了即设备换了。
+// ============================================================
+class PcapHandleParams
+{
+public:
+    NetworkInterfaceInfo ifaceInfo;
+    IPv4 hostIPv4;
+    quint16 hostPort = 0;
+    MAC deviceMAC; // 设备 MAC 静态寻址（不答 ARP 的采集卡必填真值；组包直读，学习机制封存）
+    IPv4 deviceIPv4;
+    quint16 devicePort = 0;
+
+    bool operator==(const PcapHandleParams &o) const
+    {
+        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort &&
+               deviceMAC == o.deviceMAC && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
+    }
+    bool operator!=(const PcapHandleParams &o) const { return !operator==(o); }
+};
+
+// ============================================================
+// PcapHandle — 族协议政策宿主：HandleBase<PcapSession, PcapHandleParams>（机器参数 ≠ 原始
+// 参数的异型族）+ 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
 //（通路重划骨架已接：sink 构造期生成 / send 政策口 / buildSessionParams 参数虚派发——甄别与
 // 组包政策本体待入驻；ARP 学习机制按案 2 封存，deviceMAC 静态寻址随原始参数直达组包点）
 // ============================================================
-class PcapHandle : public HandleBase<PcapSession, PcapParams>
+class PcapHandle : public HandleBase<PcapSession, PcapHandleParams>
 {
     Q_OBJECT
 
@@ -169,7 +211,7 @@ public:
 
 signals:
     // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
-    void connectionChanged(bool connected, const PcapParams &params) override;
+    void connectionChanged(bool connected, const PcapHandleParams &params) override;
 
 private:
     // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（设备名 + BPF 过滤器；衍生物
@@ -180,7 +222,7 @@ private:
     //     tcpdump 串更精确，案 1 复活时补一句 matchReply）；
     //   · 设备 → 本机的 UDP 流（六元组中四字段收方向匹配，以太两址不关心）。
     // 应用语义（IP / 端口 / 网卡）就此止步——Session 拿到的已是纯机器参数。纯函数（worker 调）。
-    [[nodiscard]] PcapSessionParams buildSessionParams(const PcapParams &params) const override
+    [[nodiscard]] PcapSessionParams buildSessionParams(const PcapHandleParams &params) const override
     {
         return {params.ifaceInfo.pcapDeviceName,
                 ARPRequest::matchRequest({}, {}, {}, {}, {}, params.hostIPv4) |
@@ -189,7 +231,7 @@ private:
     }
 
     // [主] 状态栏装饰槽：连接展示网络六元组，断开复位。
-    void onConnectionChanged(const bool connected, const PcapParams &params) const
+    void onConnectionChanged(const bool connected, const PcapHandleParams &params) const
     {
         if (connected)
             statusBar_.setDAQNetworkStatus(params.ifaceInfo.friendlyName, params.hostIPv4.toString(),

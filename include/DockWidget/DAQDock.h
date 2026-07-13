@@ -129,7 +129,7 @@ private slots:
     {
         // 原始参数整体上车（deviceMAC 案 2 静态寻址随参直达组包点；机器参数由 PcapHandle
         // 虚派发现场衍生——UI 只认识应用语义）。
-        runManager_.daq().handle().connectToDevice(PcapParams{
+        runManager_.daq().handle().connectToDevice(PcapHandleParams{
             network.networkInterface.value(), network.hostIPv4.value(),
             static_cast<quint16>(network.hostPort.value()), network.deviceMAC.value(),
             network.deviceIPv4.value(), static_cast<quint16>(network.devicePort.value())});

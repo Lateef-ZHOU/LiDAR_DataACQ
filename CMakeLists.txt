@@ -105,10 +105,10 @@ set(INCLUDE_FILES
         # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 双工厂 + 词汇表/直发口 send* + parseData + 停机命令）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # IP/UDP/ARP 传输协议（信封 wrap + RX feed + ARP 应答）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h         # 封存蓝本（ARP 学习/探测/补射按案 2 待云台复活；无人 include）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapCollector.h  # 族级交付词汇 PcapCollector + PcapAcqMeta（原 PcapTask.h——任务类已删，meta 由协程自持）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # NetworkInterfaceInfo + PcapParams + availableInterfaces（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapSession + PcapHandle + PcapDevice（别名族根 = Device<PcapHandle, PcapCollector>，空继承级不留）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # 网络词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo + availableInterfaces
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # 双 Params + PcapSession + PcapHandle + PcapDevice（别名族根，参数各归其类之前）
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）

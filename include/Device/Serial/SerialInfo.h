@@ -11,8 +11,9 @@
 // 枚举函数，被迫连带拖进 Session/Handle/Device 整套栈（对仗 PcapInfo.h 的取舍）。
 // SerialDevice.h 里的 SerialSession 也 include 本文件、把 availableDevices() 契约
 // 转发到 SerialInfo::availablePorts()。SerialParams 同住（2026-07-07 随"处理器无状态化"
-// 从 SerialDevice.h 迁入，理由对仗 PcapParams：参数内嵌 Info、同属连接前知识，
-// 且 SerialProtocol 的 Protocol<ParamT> 契约签名要认识它）。
+// 从 SerialDevice.h 迁入——当年理由是 Protocol<ParamT> 契约签名要认识它；处理器已亡，Pcap
+// 侧参数已迁回 PcapDevice.h 各归宿主类之前[2026-07-14]。Serial 是同型族（原始即机器参数、
+// Session/Handle 共用 ParamType），暂维持原位，随 Serial 政策入驻轮再定去留）。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -30,8 +31,8 @@ struct SerialPortInfo
 // ------------------------------------------------------------
 // SerialParams —— 云台串口连接参数（libserialport 词汇：裸 int + sp_parity）
 //
-// 持整个 SerialPortInfo（对仗 PcapParams 持 NetworkInterfaceInfo）：枚举给出的设备信息
-// 原样入参，身份比较由 info 自己定义（按 portName）。
+// 持整个 SerialPortInfo（对仗 PcapHandleParams 持 NetworkInterfaceInfo）：枚举给出的设备
+// 信息原样入参，身份比较由 info 自己定义（按 portName）。
 // ------------------------------------------------------------
 struct SerialParams
 {
