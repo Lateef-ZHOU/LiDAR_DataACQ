@@ -67,9 +67,9 @@ public:
                          reinterpret_cast<u_char *>(const_cast<DataCallback *>(&sink))) == -2;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层）：一帧完整
-    //   以太帧原样上线。pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
-    //   TODO(通路重划)：当前 HandleBase::send 裸发 payload（信封/查表拦截待 PcapHandle 接管）。
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层：经 protected
+    //   rawSend 抵达）：一帧完整以太帧原样上线。pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
+    //   TODO(通路重划)：当前 PcapHandle::send 政策口裸发 payload（查表组包待入驻）。
     bool send(const QByteArray &data) const override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
@@ -143,22 +143,38 @@ inline bool PcapSession::open()
 }
 
 // ============================================================
-// PcapHandle — 薄句柄：HandleBase<PcapSession> + 虚信号 + 状态栏装饰
+// PcapHandle — 族协议政策宿主：HandleBase<PcapSession> + 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
+//（通路重划骨架已接：sink 构造期生成 / send 政策口 / deviceMAC 静态表项落户——政策本体待入驻）
 // ============================================================
 class PcapHandle : public HandleBase<PcapSession>
 {
     Q_OBJECT
 
 public:
+    // 过渡态 sink = onData 拷贝（直通上抛，含 ARP 帧！）。TODO(通路重划)：换政策闭包（捕 this）
+    // ——switch (kindOf)：UDP → bodyView 零拷贝上抛 onData_ / ARPRequest 问本机 → rawSend 应答 /
+    // ARPReply 答本机 → invokeMethod(this) 投学习项 [仅主] 落表（sink 只写不读表）/ 其余 drop。
     explicit PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, std::move(onData))
+        : HandleBase(statusBar, onData, onData)
     {
         // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
-        // 直调换成 queued 落主线程）。TODO(通路重划)：接政策后本槽兼作 ARP 表复位铃。
+        // 直调换成 queued 落主线程）。TODO(通路重划)：ARP 学习表入驻后本槽兼作复位铃（connected
+        // =true 清表——FIFO 保证清表居前后连接学习投递之间）。
         connect(this, &PcapHandle::connectionChanged, this, &PcapHandle::onConnectionChanged);
     }
 
     ~PcapHandle() override { disconnectFromDevice(); }
+
+    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
+
+    // [主] TX 政策口：过渡态裸发 payload。TODO(通路重划)：查 ARP 表组包（UDPDatagram 六元组
+    // 就地构造，目的 MAC 生效序 = 学习项 > deviceMAC_ 静态项）；无表 → rawSend 探测 + 定时补射
+    // （send-miss 挂账的宿主：本类是主线程 QObject，有钟）。
+    bool send(const QByteArray &payload) const override { return rawSend(payload); }
+
+    // [主] ARP 静态表项注入（连接前 UI 配置，与会话参数分账——PcapParams 已不含 MAC 政策）。
+    // const 化对齐 connectToDevice：上层 handle() 出借 const ref 即全 API。
+    void setDeviceMAC(const MAC &mac) const { deviceMAC_ = mac; }
 
 signals:
     // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
@@ -175,6 +191,11 @@ private:
         else
             statusBar_.resetDAQNetworkStatus();
     }
+
+    // [仅主] ARP 静态映射表项（isNull=未配置：答 ARP 的设备靠 open 探测 + RX 学习补全；不答
+    // ARP 的采集卡必填真值）。UI 写（setDeviceMAC）、send 政策读（生效序回退）——调用面全在
+    // 主线程，属地即并发自证。TODO(通路重划)：ARP 学习表（IP→MAC）随政策入驻同住本类 [仅主]。
+    mutable MAC deviceMAC_;
 };
 
 // ============================================================

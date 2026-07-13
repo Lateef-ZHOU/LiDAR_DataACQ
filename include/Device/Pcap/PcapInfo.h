@@ -608,7 +608,10 @@ public:
 };
 
 // ------------------------------------------------------------
-// PcapParams —— 数采连接参数（UI 填、Session 构造期持有、协议封帧/应答按次借）
+// PcapParams —— 数采**会话**连接参数（UI 填、Session 构造期持有：开卡 + BPF + 探测的全部知识）。
+// deviceMAC 已拆出（2026-07-13 通路重划：会话参数与协议参数分账——ARP 静态表项是 MAC 政策
+// 知识，Session 五字段没有一处用它；归政策宿主 PcapHandle::deviceMAC_，UI 经 setDeviceMAC
+// 注入，send 政策按生效序"学习项 > 静态项"回退消费）。
 // ------------------------------------------------------------
 class PcapParams
 {
@@ -616,15 +619,13 @@ public:
     NetworkInterfaceInfo ifaceInfo;
     IPv4 hostIPv4;
     quint16 hostPort = 0;
-    MAC deviceMAC; // 设备 MAC 静态表项（UI 配置，**不再强制**——isNull=未配置）：不答 ARP 的设备
-                   // （采集卡）必填真 MAC；答 ARP 的设备可占位空着，靠连接期探测 + RX 学习自动
-                   // 补全（学习项压配置，生效序见 PcapProtocol::effectiveMAC）
     IPv4 deviceIPv4;
     quint16 devicePort = 0;
 
     bool operator==(const PcapParams &o) const
     {
-        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort && deviceMAC == o.deviceMAC && deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
+        return ifaceInfo == o.ifaceInfo && hostIPv4 == o.hostIPv4 && hostPort == o.hostPort &&
+               deviceIPv4 == o.deviceIPv4 && devicePort == o.devicePort;
     }
     bool operator!=(const PcapParams &o) const { return !operator==(o); }
 };

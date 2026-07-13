@@ -20,6 +20,10 @@
 //     connectionChanged(true) 槽内清表（事件队列 FIFO：清表后于前一连接的一切学习投递、先于
 //     本连接的一切学习投递——结构性保证无需同步）；sink 只写不读表（Request 支不查表、Reply
 //     支纯学习、UDP 支无关），主线程独占读写成立。
+// 2026-07-13 骨架轮补注：HandleBase 通路已断（sink 构造期生成 + send 政策口 + rawSend 原语），
+// deviceMAC 亦从 PcapParams 拆出（会话/协议参数分账）落户 PcapHandle::deviceMAC_ [仅主]
+// （UI 经 setDeviceMAC 注入）——下方 effectiveMAC 的 params.deviceMAC 引用已 stale（本文件
+// 无人 include 不碍编译），政策入驻时按新属地改读成员。
 // 迁毕本文件删除。下方实现为存量，编入时按上表拆解。
 // ============================================================
 

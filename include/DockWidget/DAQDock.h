@@ -127,9 +127,13 @@ private slots:
     // 按钮 → 设备（PMF 具名槽，receiver=this）
     void onConnect()
     {
-        runManager_.daq().handle().connectToDevice(PcapParams{
+        // 会话参数与协议参数分账（通路重划）：deviceMAC 是 ARP 静态表项 = MAC 政策知识，
+        // 不进 PcapParams——先注入政策宿主（表项就位先于连接），再以纯会话参数建连。
+        const auto &handle = runManager_.daq().handle();
+        handle.setDeviceMAC(network.deviceMAC.value());
+        handle.connectToDevice(PcapParams{
             network.networkInterface.value(), network.hostIPv4.value(),
-            static_cast<quint16>(network.hostPort.value()), network.deviceMAC.value(),
+            static_cast<quint16>(network.hostPort.value()),
             network.deviceIPv4.value(), static_cast<quint16>(network.devicePort.value())});
     }
 

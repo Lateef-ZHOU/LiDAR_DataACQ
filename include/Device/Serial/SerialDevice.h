@@ -76,10 +76,10 @@ public:
         return true;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层）：完整帧原样
-    //   上线。与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立（Windows 上各持一套
-    //   OVERLAPPED）。
-    //   TODO(通路重划)：当前 HandleBase::send 裸发 4B 词（Pelco-D 信封待 SerialHandle 接管）。
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源上移 Handle 政策层：经 protected
+    //   rawSend 抵达）：完整帧原样上线。与 loop 的 blocking_read 并发安全：串口全双工，读写
+    //   各自独立（Windows 上各持一套 OVERLAPPED）。
+    //   TODO(通路重划)：当前 SerialHandle::send 政策口裸发 4B 词（Pelco-D 信封待入驻）。
     bool send(const QByteArray &data) const override
     {
         return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
@@ -109,15 +109,19 @@ private:
 };
 
 // ============================================================
-// SerialHandle — 薄句柄：HandleBase<SerialSession> + 虚信号 + 状态栏装饰
+// SerialHandle — 族协议政策宿主：HandleBase<SerialSession> + 虚信号 + 状态栏装饰 + Pelco-D 政策
+//（通路重划骨架已接：sink 构造期生成 / send 政策口——成帧与信封本体待入驻）
 // ============================================================
 class SerialHandle : public HandleBase<SerialSession>
 {
     Q_OBJECT
 
 public:
+    // 过渡态 sink = onData 拷贝（直通上抛未成帧字节块）。TODO(通路重划)：换成帧政策闭包
+    //（捕 this）——FF 定界 / 校验和 / 半帧续帧，缓冲住闭包 = 会话级状态、重连自动清零；
+    // 成帧毕经 onData_ 上抛整帧。
     explicit SerialHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, std::move(onData))
+        : HandleBase(statusBar, onData, onData)
     {
         // 自家信号连自家槽（PMF + receiver=自身；原 onSessionUp/Down 装饰钩子对删——worker
         // 直调换成 queued 落主线程）。
@@ -125,6 +129,12 @@ public:
     }
 
     ~SerialHandle() override { disconnectFromDevice(); }
+
+    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
+
+    // [主] TX 政策口：过渡态裸发 4B 词。TODO(通路重划)：Pelco-D 信封入驻（4B 词 → 7B 帧：
+    // FF + 地址 + 词 + 校验和——SerialProtocol 遗产迁此后协议家族处决）。
+    bool send(const QByteArray &cmd) const override { return rawSend(cmd); }
 
 signals:
     // 虚信号（携参）：override HandleBase::connectionChanged 纯虚。moc 生成的 signal body 即

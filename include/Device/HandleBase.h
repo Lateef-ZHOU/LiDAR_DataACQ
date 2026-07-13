@@ -10,32 +10,38 @@
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// HandleBase<SessionT> — QThread 异步骨架：建会话 / 跑循环 / 重连 / 收发转发（设备栈基类三部曲之二）
+// HandleBase<SessionT> — QThread 异步骨架：建会话 / 跑循环 / 重连 / 收发通路（设备栈基类三部曲之二）
 //
-//   SessionBase（SessionBase.h） ← HandleBase<SessionT>（本文件） ← DeviceBase / Device<H,T>（DeviceBase.h）
+//   SessionBase（SessionBase.h） ← HandleBase<SessionT>（本文件） ← 具体句柄（族协议政策宿主）
 //
 // 与 Device 层完全同构：DeviceBase ← Device<HandleT> ← 具体设备（传具体 Handle 实参），
 //                      SessionBase ← HandleBase<SessionT> ← 具体句柄（传具体 Session 实参）。
 //
-// 完全泛型——具体 I/O 知识全在 SessionT（就像 Device<HandleT> 的设备知识全在 HandleT）：
-//   run() = SessionT::create(params_) → s->loop(onDataCallback_) → 异常断开则重连 → 收尾。
-// 具体 Handle 现剩两件事：① 虚信号 connectionChanged（携参；moc 需要 Q_OBJECT，模板给不了）；
-// ② 连自家信号的装饰槽（原 onSessionUp/Down 钩子对删——各设备展示字段不同，queued 落主线程）。
-// TODO(通路重划 2026-07-12)：本层即将成为**族协议政策的宿主**——send NVI 虚化交派生类拦截
-// （Pcap 查 ARP 表组包/探测补射定时、Serial 上信封、Sleep 直发），sink 由派生类现场生成
-// （会话级状态住闭包=重连自动清零）；ARP 表住派生类成员 [仅主]，**连接期语义靠复位铃**
-// （2026-07-13 定案：connected=true 槽内清表——自家携参信号即 connect 联动点；FIFO 保证清表
-// 后于前连接一切学习、先于本连接一切学习；run 重连轮不重发信号=表跨重连存活，open 再探测
-// 刷新，同参续用是收益）；当前过渡态 RX 原样上抛 / TX 裸发（步骤一：Session 已裁成纯 I/O 机器）。
+// 通路重划（2026-07-13 骨架落成）：本层是 Device↔Session 双向通路的**断口**，派生类是**族协议
+// 政策的宿主**——Session 已裁成纯 I/O 机器（loop/send/breakLoop 三原语），协议知识全数上移：
+//   · RX：run() 把 sink_ 递给会话 loop。sink 由派生类构造期生成（政策闭包：Pcap 甄别 switch/
+//     应答/学习，Serial 成帧续帧），分析后经上抛出口 onData_ 交 Device 流水线；
+//   · TX：公开纯虚 send = 政策口——派生类接受发送指令、分析后经 protected 原语 rawSend 发出
+//     原始指令（Pcap 查 ARP 表组包/无表发探测+定时补射，Serial 上 Pelco-D 信封，Sleep 直发）。
+// 两回调的"连接"（sink 何时/如何调 onData_）本是派生类政策；持有是共性——故双双落本层
+// protected const。具体 Handle 四件事：① 虚信号 connectionChanged（携参；moc 需要 Q_OBJECT，
+// 模板给不了）+ 连自家信号的装饰/复位槽；② 构造期生成 sink（RX 政策）；③ 实现 send（TX 政策）；
+// ④ `using HandleBase::send;` 收编 QList 逐帧皮（override 遮蔽的显式恢复）。
+// TODO(通路重划)：骨架已立、政策未驻——过渡态 RX 直通上抛（sink = onData 拷贝，Pcap 含 ARP
+// 帧、Serial 未成帧）/ TX 裸发（send = rawSend 直转），免检期不跑真流量。下一步三族政策入驻
+// （Pcap 的 ARP 学习表随政策住派生类 [仅主]，**连接期语义靠复位铃**：connected=true 槽内清表
+// ——FIFO 保证清表后于前连接一切学习、先于本连接一切学习；run 重连轮不重发信号=表跨重连存活，
+// open 再探测刷新，同参续用是收益），随后协议家族处决。
 //
-// ── NVI 纪律（全栈基类统一）─────────────────────────────
-// protected 域只放 const 数据（statusBar_，派生类装饰槽的唯一合法出口）；可变状态（params_ /
-// session_ / stopGate_ / onDataCallback_）全私有；唯一私有虚 = 虚信号 connectionChanged
-// （携参——参数传递取代状态共享），派生类只发信号/装饰展示，不参与任何行为决策。
+// ── 域纪律（通路重划修正）─────────────────────────────
+// protected 域 = const 数据（statusBar_ / onData_ / sink_——派生类政策的展示出口与通路两端）
+// + 唯一原语函数 rawSend（政策分析后的下行出口）；可变状态（params_ / session_ / stopGate_）
+// 全私有。公开纯虚 send 与构造期 sink 是派生类的两个政策可变点（原"子类只装饰、不参与行为
+// 决策"的纪律随政策宿主升格而修订）；虚信号 connectionChanged 仍私有虚（只发信号/装饰展示）。
 //
 // ── 线程纪律（严格遵守，对齐 Device 层标记法）───────────
-//   · 主线程函数：connectToDevice / disconnectFromDevice / isOpen / send —— 标记 [主]
-//   · worker 线程函数：run() 及其发的 connectionChanged —— 标记 [worker]（携参虚信号，消费落主线程）
+//   · 主线程函数：connectToDevice / disconnectFromDevice / isOpen / send / rawSend —— 标记 [主]
+//   · worker 线程函数：run() 及其发的 connectionChanged、其递入会话 loop 的 sink_ —— 标记 [worker]
 //   · session_ 是跨线程**数据**（worker 建/毁，主线程要用）：数据寿命只能靠 refcount 续命
 //     ——**唯一强引用在 run() 栈上（worker 即所有者），成员只存 atomic<weak_ptr> 观测口**
 //     （与 Device 的 collector_ 同理：原子保指针完整、智能指针保活），主线程 lock()
@@ -70,11 +76,6 @@ public:
     static_assert(std::is_base_of_v<SessionBase, SessionT> || sizeof(SessionT) == 0,
                   "SessionT 必须派生自 SessionBase（RAII 会话契约）");
 
-    explicit HandleBase(const AppStatusBar &statusBar, DataCallback onData)
-        : statusBar_(statusBar), onDataCallback_(std::move(onData))
-    {
-    }
-
     ~HandleBase() override { wait(); }
 
     // [主] const 化是为了让上层 (Device<H,T>) 暴露 const ref 即可提供完整 API，外部无需再写一层 pass-through。
@@ -93,7 +94,9 @@ public:
         if (self->isRunning() || session_.load().lock())
             return;
         params_ = params;
-        stopGate_.tryAcquire(stopGate_.available)// 清旧停机票（上次停机若由 breakLoop 生效，票未被间隙消费）
+        // 清旧停机票（上次停机若由 breakLoop 生效，票未被间隙消费）：available() 现值一次清光
+        // ——门卫已保证线程未跑（无 worker 并发验票），读-清两步无竞态；0 张时 tryAcquire(0) 无害。
+        stopGate_.tryAcquire(stopGate_.available());
         self->start();
     }
 
@@ -111,13 +114,37 @@ public:
     // 真值由 weak 过期结构导出，无需 worker 显式清口。
     [[nodiscard]] bool isOpen() const { return session_.load().lock() != nullptr; }
 
-    // [主] 发送：promote 后打到会话公开直发口 send。lock-promote：发送前把 weak 提成局部强
+    // [主] TX 政策口（公开纯虚）：派生类接受发送指令，分析后经 rawSend 发出原始指令——
+    // Pcap 查 ARP 表组包 / 无表发探测 + 定时补射（send-miss 挂账的宿主：本类是主线程 QObject，
+    // 有钟），Serial 上 Pelco-D 信封，Sleep 直发。
+    // TODO(通路重划)：三族过渡态皆 rawSend 直转（裸发），政策下一步入驻。
+    virtual bool send(const QByteArray &payload) const = 0;
+
+    // [主] 命令组逐帧皮：逐帧过 send 政策、短路失败（调用面 = Device 的 buildCommands /
+    // buildStopCommand）。派生类 override send(QByteArray) 会遮蔽本重载——各派生类以
+    // `using HandleBase::send;` 显式收编重载集（忘写 = 调用点编译错自曝，非静默）。
+    bool send(const QList<QByteArray> &commands) const
+    {
+        for (const auto &cmd : commands)
+            if (!send(cmd))
+                return false;
+        return true;
+    }
+
+protected:
+    // 双回调构造（构造只服务派生类——本类抽象，中间层构造 protected 家规）：onData = 上层
+    // （Device）传入的上抛出口，sink = 派生类现场生成的会话数据入口。派生类 sink 闭包捕 this
+    // 合法：构造期只存不调，调用全在 run() 会话期（对象早已完整）。
+    HandleBase(const AppStatusBar &statusBar, DataCallback onData, DataCallback sink)
+        : statusBar_(statusBar), onData_(std::move(onData)), sink_(std::move(sink))
+    {
+    }
+
+    // [主] TX 原语：promote + 守卫 → 会话原始直发（派生类 send 政策的唯一下行出口——"已封好
+    // 帧"的合法来源即政策层自身，口跟着封装知识走）。lock-promote：发送前把 weak 提成局部强
     // 引用，撑过整个发送期——worker 此间 reset/重连不构成 UAF（会话对象延至本函数返回后才
     // 析构）；promote 失败即未连。
-    // TODO(通路重划)：当前 payload **裸发**（信封/查表随 Session 裁剪暂悬空——过渡态，免检期
-    // 不跑真流量）；下一步本函数 NVI 虚化：皮（promote+守卫+消息）留基类，肉交派生类拦截
-    // （Pcap 查 ARP 表组包/无表发探测+定时补射，Serial 上 Pelco-D 信封，Sleep 直发）。
-    bool send(const QByteArray &payload) const
+    bool rawSend(const QByteArray &payload) const
     {
         const auto s = session_.load().lock();
         if (!s)
@@ -128,26 +155,13 @@ public:
         return s->send(payload);
     }
 
-    bool send(const QList<QByteArray> &commands) const
-    {
-        const auto s = session_.load().lock();
-        if (!s)
-        {
-            statusBar_.showMessage("设备未连接，无法发送数据");
-            return false;
-        }
-        for (const auto &cmd : commands)
-            if (!s->send(cmd))
-                return false;
-        return true;
-    }
-
-protected:
-    // 唯一 protected 成员：const 引用（装饰钩子 / 派生类展示的合法出口）。
-    const AppStatusBar &statusBar_;
+    // ── protected const 数据（派生类政策的合法出口与通路两端；可变状态全私有）──
+    const AppStatusBar &statusBar_; // 装饰槽 / 政策消息的展示出口
+    const DataCallback onData_;     // [worker 内调，ctor 定] 上抛出口（Device 传入）：sink 分析毕经此交流水线
+    const DataCallback sink_;       // [worker 读，ctor 定] 会话数据入口（派生类生成）：run() 递给 loop——RX 政策本体
 
 private:
-    // ── 私有虚可变点：派生类只发信号，不参与行为决策 ──
+    // ── 私有虚可变点 ──
     // [worker] 虚信号（派生 signals: override 接，moc 生成体即实现；AutoConnection 自动 queued 到
     // 主线程）。携参：装饰/连接期复位由派生类连自家信号的私有槽完成（原 onSessionUp/Down 钩子
     // 对删——2026-07-13 用户令"有 connectionChanged 信号还不够？"）。
@@ -167,8 +181,7 @@ private:
     // 每逻辑连接一次）。**宣布先于上架**（环头合站的代价，有意接受）：connectionChanged(true)
     // 发出时 store 未落——消费契约 = 槽自足于信号携带的 params，不回头同步反查 isOpen/send
     // （携参信号的本意）。间隙 = stopGate_.tryAcquire(1, 1000) 可叫醒睡眠（返回值即停机判据）。
-    // 判空守卫已删（判空归发起者）。TODO(通路重划)：下一步 sink 改由派生类现场生成（裁决政策
-    // 入驻），onDataCallback_ 降级为派生类 sink 的上抛出口。
+    // 判空守卫已删（判空归发起者）。
     void run() final
     {
         std::shared_ptr<SessionT> s = SessionT::create(params_);
@@ -191,7 +204,7 @@ private:
                 // breakLoop 必中——两序必中其一，悬死不可能（票空放入账是这套交叉的前提）。
                 if (stopGate_.tryAcquire())
                     break;
-                const bool clean = s->loop(onDataCallback_);
+                const bool clean = s->loop(sink_); // sink = 派生类 RX 政策（过渡态直通上抛）
                 s.reset(); // RAII：放掉所有权即关连接（weak 随之过期，isOpen 立即失联）
                 if (clean)
                     break;
@@ -205,8 +218,6 @@ private:
         connectionChanged(false, params_);
     }
 
-    const DataCallback onDataCallback_; // [worker 读，ctor 定] 上行回调（loop 期作 sink 递入会话；
-                                        // TODO(通路重划)：下一步降级为派生类 sink 的上抛出口）
     // [主写（仅线程未跑时，isRunning 门卫）/ worker 读] 请求参数：设一次/连接，worker 跑动期间独占读。
     mutable ParamType params_;
     // [worker store / 主 load().lock() promote] 会话观测口：**唯一强引用在 run() 栈上**（worker 即

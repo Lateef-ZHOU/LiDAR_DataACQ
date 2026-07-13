@@ -437,7 +437,9 @@ private:
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
 
     // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与私有虚——
-    //   不再经成员函数转发层，链路一眼见底）：私有虚 parseData 解语义（const& 接住返回值，
+    //   不再经成员函数转发层，链路一眼见底）。通路重划后本回调是 Handle 政策层的**上抛终点**
+    //   （构造转交后住 HandleBase::onData_，派生类 sink 分析毕经它抵达——过渡态 sink 直通拷贝，
+    //   行为全同）：私有虚 parseData 解语义（const& 接住返回值，
     //   延寿到语句尾、零具名拷贝）→ load 收集器（局部强引用保活整包处理期，主线程换/清架
     //   都不慌；空=idle 丢包）→ **raw + data 双流喂入**（一次调用链内 raw 全程存活，两个
     //   句柄一并递到消费点，收集器自选——不为"选哪个"在热路径加分支或判空）；满则当场下架

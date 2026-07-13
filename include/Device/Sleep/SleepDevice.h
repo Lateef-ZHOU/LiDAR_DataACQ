@@ -121,19 +121,26 @@ private:
 };
 
 // ============================================================
-// SleepHandle — 薄句柄：HandleBase<SleepSession> + 虚信号（无状态栏装饰）
+// SleepHandle — 薄句柄：HandleBase<SleepSession> + 虚信号（无状态栏装饰；无线协议无政策——
+// 通路重划骨架下 sink/send 双双直通**即终态**，不是过渡态）
 // ============================================================
 class SleepHandle : public HandleBase<SleepSession>
 {
     Q_OBJECT
 
 public:
+    // sink = onData 拷贝：直通即终态（到点帧本就原样上抛，无甄别无成帧）。
     explicit SleepHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, std::move(onData))
+        : HandleBase(statusBar, onData, onData)
     {
     }
 
     ~SleepHandle() override { disconnectFromDevice(); }
+
+    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
+
+    // [主] TX 政策口的"无政策"申告：直发即终态（毫秒数词无信封——契约实现，非转发皮）。
+    bool send(const QByteArray &cmd) const override { return rawSend(cmd); }
 
 signals:
     // 虚信号（携参——伪设备无装饰无连接期状态，无自连槽；参数为空占位纯走形式）。
