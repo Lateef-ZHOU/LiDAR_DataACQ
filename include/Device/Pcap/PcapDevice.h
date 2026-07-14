@@ -13,7 +13,7 @@
 // PcapDevice.h — 数采 的完整设备栈（Params + Session + Handle + Device，一文件）
 //
 //   PcapSessionParams（机器参数） + PcapSession（pcap_t* 同步阻塞会话）
-//     → PcapHandleParams（原始参数） + PcapProcesser（甄别器） + PcapHandle（政策宿主）
+//     → PcapHandleParams（原始参数） + PcapProcesser（响应器：RX 甄别 + TX 组包） + PcapHandle（泵/站点）
 //       → PcapDevice = Device<PcapHandle, PcapCollector>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
@@ -50,8 +50,8 @@ public:
 // PcapHandle::buildSessionParams 从原始参数现场衍生。本会话对 IP / 端口 / MAC **零认知**：
 // BPF 串在词汇底座（Filter 谓词链）构造完毕递入，open 只开卡装滤；原 open 尾的 ARP 探测
 // 随案 2（静态寻址）出列——探测是 ARP 政策不是 I/O，机器参数下亦无从取材（应用语义三参
-// 已不在场）。RX 原样上抛完整以太帧经 sink 抵达会话处理器 PcapProcesser 甄别分派（2026-07-14
-// 器化）；TX 完整帧由 PcapHandle::send 组包后经 rawSend 抵达本层 send 原语。
+// 已不在场）。RX 完整以太帧经 sink（HandleBase::run 的裁决站点）抵达响应器 PcapProcesser
+// 甄别裁决；TX 完整帧由器 judgeSend 查参组包、站点经 rawSend 抵达本层 send 原语。
 // ============================================================
 class PcapSession final : public Session<PcapSession, PcapSessionParams>
 {
@@ -81,9 +81,9 @@ public:
                          reinterpret_cast<u_char *>(const_cast<DataCallback *>(&sink))) == -2;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = Handle 政策层：PcapHandle::send
-    //   查参组包 / sink 甄别应答，经 protected rawSend 抵达）：一帧完整以太帧原样上线。
-    //   pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = 响应器 PcapProcesser 的两面
+    //   裁决：TX judgeSend 查参组包 / RX 甄别应答，站点经 rawSend 抵达）：一帧完整以太帧
+    //   原样上线。pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal。
     bool send(const QByteArray &data) const override
     {
         return pcap_sendpacket(handle_, reinterpret_cast<const u_char *>(data.constData()),
@@ -95,8 +95,8 @@ private:
     [[nodiscard]] bool open(const PcapSessionParams &params) override;
 
     // [worker] pcap_loop 回调签名适配：回译 user 为 sink，完整以太帧零拷贝包成 QByteArray 递交。
-    //   fromRawData 视图指向 pcap 缓冲；同步处理期间有效（sink 消费端该深拷的都深拷——裁决
-    //   政策待 PcapHandle 接管，当前直通 Device）。
+    //   fromRawData 视图指向 pcap 缓冲；同步处理期间有效（sink = HandleBase::run 的 RX 裁决
+    //   站点——器甄别裁决、up/down 同步执行，消费端该深拷的都深拷）。
     static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet)
     {
         const auto &sink = *reinterpret_cast<const DataCallback *>(user);
@@ -172,54 +172,64 @@ public:
 };
 
 // ============================================================
-// PcapProcesser — Pcap 族会话处理器（RX 甄别政策的对象载体；ProcesserBase 派生——与会话
+// PcapProcesser — Pcap 族响应器（RX/TX 双向政策的完整载体；ProcesserBase 派生——与会话
 // 同生，重连即新造。器与参数同判"各归宿主类之前"）
 //
-// feed = switch (kindOf) 只做**种类分派**——"Session 筛字段、Handle 认种类"分工定则
+// RX feed = switch (kindOf) 只做**种类分派**——"Session 筛字段、Handle 认种类"分工定则
 // （2026-07-14）：字段级筛选是 BPF 滤器（机器参数）的唯一岗，放行的都是要的，此处不重复判
-// 字段；甄别只认"具体是哪一种"（滤器放行多种帧，种类分派 BPF 给不了）。出口构造注入，
-// 器自主调用——无跨族裁决词汇。现役无会话级状态（案 2 无学习表）；案 1 复活时 ARP 学习表
-// 落本器成员 = 会话级状态，重连自动清零（复位铃机制不再需要）。
+// 字段；甄别只认"具体是哪一种"（滤器放行多种帧，种类分派 BPF 给不了）。裁决出、动作归
+// 宿主站点——器零出口零回调（响应器统一：原 onData/reply 注入退役）。TX judgeSend = 查参
+// 组包（静态寻址案 2）。政策参数 = 构造期整份原始参数快照（RX 应答身份与 TX 组包六元组
+// 同源；连接期 params 只读不变，快照正确性由重连判据保证）。现役无会话级可变状态（案 2
+// 无学习表）；案 1 复活时 ARP 学习表落本器成员——"RX 学 TX 查"跨线程，届时器内自锁（升级点）。
 // ============================================================
 class PcapProcesser final : public ProcesserBase
 {
 public:
-    PcapProcesser(DataCallback onData, DataCallback reply, MAC selfMAC)
-        : onData_(std::move(onData)), reply_(std::move(reply)), selfMAC_(std::move(selfMAC))
-    {
-    }
+    explicit PcapProcesser(PcapHandleParams params) : params_(std::move(params)) {}
 
-    void feed(const QByteArray &raw) override
+    // [worker] RX 裁决：种类分派。
+    [[nodiscard]] RxRuling feed(const QByteArray &raw) override
     {
         switch (kindOf(raw))
         {
         case FrameKind::UDPDatagram:
-            // 载荷零拷贝上抛（bodyView 视图寿命 = 本次同步递交链——下游收集器落账即深拷）；
+            // 载荷零拷贝上抛（bodyView 视图寿命 = 站点同步递交链——下游收集器落账即深拷）；
             // 空载荷不设判空分支（收集器自决——Serial 判例）。
-            onData_(UDPDatagram(raw).bodyView());
-            return;
+            return {.up = {UDPDatagram(raw).bodyView()}};
         case FrameKind::ARPRequest:
             // 被问作答（问到谁、谁作答）：对端按标准协议栈解析本机 MAC，不应答即失联。
             // tpa==本机由 BPF 预滤担保（matchRequest 的 targetIP 谓词）——不重复判；应答帧形
-            // 归词汇（ARPReply 便捷构造 = 请求的镜像）。
-            reply_(ARPReply(ARPRequest(raw), selfMAC_));
-            return;
+            // 归词汇（ARPReply 便捷构造 = 请求的镜像）；下发由站点 rawSend 执行——响应式
+            // 应答，非主动指令（裁决器的本分）。
+            return {.down = {ARPReply(ARPRequest(raw), params_.ifaceInfo.macAddress)}};
         default:
-            return; // 种类分派的完备性兜底：不认识的种类 / 结构长度不足 / 垫底帧——drop
+            return {}; // 种类分派的完备性兜底：不认识的种类 / 结构长度不足 / 垫底帧——drop
         }
     }
 
+    // [主] TX 裁决：查参组包——payload 上 UDP/IP/以太全信封（构造即完整报文），六元组与
+    // 静态寻址 deviceMAC 全取构造期快照（案 2：send 自带 MAC 的原始套接字模式，无表无探测
+    // 无补射）。MAC 未配置拒发——静态寻址无学习可回退，组不出合法目的地就诚实失败
+    // （message 经站点上状态栏）。
+    [[nodiscard]] TxRuling judgeSend(const QByteArray &payload) const override
+    {
+        if (params_.deviceMAC.isNull())
+            return {.message = "设备 MAC 未配置，无法发送数据"};
+        return {.down = {UDPDatagram(params_.deviceMAC, params_.ifaceInfo.macAddress, params_.hostIPv4,
+                                     params_.deviceIPv4, params_.hostPort, params_.devicePort, payload)},
+                .ok = true};
+    }
+
 private:
-    const DataCallback onData_; // 上抛出口（Handle 的 onData_ 拷贝注入）
-    const DataCallback reply_;  // 回送出口（Handle 的 rawSend 闭包注入——应答 fire-and-forget，不消费返回值）
-    const MAC selfMAC_;         // 应答身份（工厂自原始参数值拷贝注入）
+    const PcapHandleParams params_; // [双栖只读] 构造期快照（RX 应答身份 / TX 组包六元组同源）
 };
 
 // ============================================================
-// PcapHandle — 族协议政策宿主：HandleBase<PcapSession, PcapHandleParams>（机器参数 ≠ 原始
-// 参数的异型族）+ 虚信号 + 状态栏装饰 + IP/UDP/ARP 政策
-//（2026-07-14 政策入驻并器化：RX = PcapProcesser 甄别器 [makeProcesser 每连现造]、send =
-// 查参组包 [UDP/IP/以太全信封，deviceMAC 静态寻址案 2]；ARP 学习 / 探测 / 补射按案 2 未建
+// PcapHandle — 泵 + 裁决执行站点：HandleBase<PcapSession, PcapHandleParams>（机器参数 ≠
+// 原始参数的异型族）+ 虚信号 + 状态栏装饰
+//（2026-07-14 政策入驻→器化→响应器统一：族协议政策 [RX 甄别分派 + TX 查参组包] 整本归
+// PcapProcesser——本类只剩器工厂 + 参数虚派发 + 装饰；ARP 学习 / 探测 / 补射按案 2 未建
 // ——现役采集卡不答 ARP，UDP 云台到货按案 1 复活[学习表届时落器成员=会话级状态]，全案见档案）
 // ============================================================
 class PcapHandle : public HandleBase<PcapSession, PcapHandleParams>
@@ -237,35 +247,17 @@ public:
 
     ~PcapHandle() override { disconnectFromDevice(); }
 
-    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
-
-    // [主] TX 政策口：查参组包——payload 上 UDP/IP/以太全信封（构造即完整报文），六元组与
-    // 静态寻址 deviceMAC 全取原始参数（案 2：send 自带 MAC 的原始套接字模式，无表无探测无
-    // 补射）。MAC 未配置拒发——静态寻址无学习可回退，组不出合法目的地就诚实失败。
-    bool send(const QByteArray &payload) const override
-    {
-        const PcapHandleParams &p = params();
-        if (p.deviceMAC.isNull())
-        {
-            statusBar_.showMessage("设备 MAC 未配置，无法发送数据");
-            return false;
-        }
-        return rawSend(UDPDatagram(p.deviceMAC, p.ifaceInfo.macAddress, p.hostIPv4, p.deviceIPv4,
-                                   p.hostPort, p.devicePort, payload));
-    }
-
 signals:
     // 虚信号（携参——参数即装饰数据源；既有 bool 槽照连不误：Qt 允许槽吃更少实参）。
     void connectionChanged(bool connected, const PcapHandleParams &params) override;
 
 private:
-    // [worker] RX 政策器工厂（对位 makeCollector）：出口构造注入——上抛 = onData_ 拷贝、回送 =
-    // 捕 this 闭包（rawSend 走 worker 路径：loop 运行中会话必在架）、应答身份 = 本机 MAC 值
-    // 拷贝（取工厂实参，器与会话同生期内参数只读不变）。
-    [[nodiscard]] std::unique_ptr<ProcesserBase> makeProcesser(const PcapHandleParams &params) const override
+    // [worker] 响应器工厂（对位 makeCollector）：整份原始参数构造期快照注入——RX 应答身份
+    // 与 TX 组包六元组同源；器与会话同生期内参数只读不变（快照正确性由重连判据保证）。
+    // 器零出口零回调——裁决出、动作归站点（响应器统一）。
+    [[nodiscard]] std::shared_ptr<ProcesserBase> makeProcesser(const PcapHandleParams &params) const override
     {
-        return std::make_unique<PcapProcesser>(
-            onData_, [this](const QByteArray &frame) { rawSend(frame); }, params.ifaceInfo.macAddress);
+        return std::make_shared<PcapProcesser>(params);
     }
 
     // [worker] 参数虚派发：原始参数（应用语义）→ 会话机器参数（设备名 + BPF 过滤器；衍生物

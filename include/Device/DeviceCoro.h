@@ -2,6 +2,9 @@
 #include <coroutine>
 #include <memory>
 #include <utility>
+#include <QList>
+#include <QObject>
+#include <QTimer>
 #include "Device/DeviceBase.h" // DeviceBase / DeviceLock / DeviceLockPtr + 设备类型
 
 // ============================================================
@@ -134,17 +137,28 @@ private:
 
 // ============================================================
 // RunAwaiter<DeviceT> — 等待器（meta 进、收集器出；"meta+回调再包一层就是变相 Task"——
-// RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + one-shot 恢复器）
+// RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + 主动知识 + one-shot 恢复器）
 //
 // 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 cachedMeta_ 以 weak 观测，
 // shared 引用计数就是存活信号：全亡则设备 weak 过期，promote 失败即不碰已亡协程，无需
 // disarm（协程体可**另持**一份 shared 到投帧处——帧内局部随帧同生死，信号仍忠实）。
-// 命令 / 看门狗 / 收集器由设备三私有虚从 meta 现场衍生（拉模式）。恢复器是 await_suspend
-// 就地成形的 **one-shot** lambda：捕获等待器（this）与续体（h），执行体"向等待器交付槽
-// 提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程特效：幂等是闭包自身
-// 性质，谁重复调都打空）——恢复机制不出机制层（官邸/子类只见 meta 纯数据）。捕获 this
-// 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume 完成。不自我 resume、
-// 不管打断——打断落在 promise（当前设备 + cancel）。
+//
+// **主动知识住本层（响应器统一 2026-07-14：裁决器与设备状态机都拒绝主动发指令——原三虚
+// Hook 处决，"把 build 命令上交给 DeviceCoro"）**：构造期从设备公开 build 口现场衍生
+// {启动命令, 停机命令, 看门狗时长}（虚 = 族基通路，实现在官邸；纯函数同 meta 同输出），
+// await_suspend 把前两样随 submitRun 递回设备（commands 即发即弃、stopCommands 落地到
+// 取消路径），**看门狗 QTimer 自持**：submit 成功起表，超时打设备公开口 timeout()——
+// 设备交付半填容器（非空、!isComplete），协程借 isComplete 区分超时与取消（null）；
+// 重试权归协程体（原"看门狗无限重发"语义随之改为"超时即本次 run 失败"——超时重试 =
+// 协程重新 co_await 全新 run，新容器新命令天然成立；真机若需自动重试，协程体加循环）。
+// timer 是 awaiter 成员：主线程构造/析构，寿命恒 ⊆ 挂起期——resume 后随全表达式析构自停，
+// 迟到 fire 由 timeout() 的在架判据兜底（幂等自证，误杀新 run 不可能：fire 前 timer 已亡）。
+//
+// 恢复器是 await_suspend 就地成形的 **one-shot** lambda：捕获等待器（this）与续体（h），
+// 执行体"向等待器交付槽提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程
+// 特效：幂等是闭包自身性质，谁重复调都打空）——恢复机制不出机制层（官邸/子类只见 meta
+// 纯数据）。捕获 this 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume
+// 完成。不自我 resume、不管打断——打断落在 promise（当前设备 + cancel）。
 // ============================================================
 template <typename DeviceT>
 class RunAwaiter
@@ -154,8 +168,17 @@ public:
     using MetaT = typename DeviceT::MetaType;
 
     // 主构造：meta 以 shared<const> 入（协程要留原件到投帧处时用——同一对象零拷贝共享）。
+    // 主动知识构造期衍生（meta 非空是调用面纪律——现役调用点全为就地构造上抬）。
     RunAwaiter(DeviceT &dev, DeviceLockPtr lock, std::shared_ptr<const MetaT> meta)
-        : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta)) {}
+        : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta)),
+          commands_(dev_.buildCommands(*meta_)), stopCommands_(dev_.buildStopCommand()),
+          durationMs_(dev_.expectedDurationMs(*meta_))
+    {
+        timer_.setSingleShot(true);
+        // 看门狗超时 → 设备公开口 timeout()（在架判据幂等）。context = timer_ 自身（同生
+        // 同灭断连）；[this] 捕获安全——timer_ 是本 awaiter 成员，寿命恒 ⊆ awaiter。
+        QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] { dev_.timeout(); });
+    }
 
     // 便捷构造：值语义 meta 就地上抬（协程不留原件的场合——Serial 指向 / 沉降等待）。
     RunAwaiter(DeviceT &dev, DeviceLockPtr lock, MetaT meta)
@@ -170,8 +193,10 @@ public:
     {
         h.promise().enterAwait(&dev_, lock_); // promise 记当前设备 + 首挂监听锁
         // submit 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（交付槽为空）。
-        return dev_.submitRun(
+        // 主动知识随行递回设备；看门狗自持——submit 成功才起表。
+        const bool submitted = dev_.submitRun(
             meta_, // 拷 shared 给设备 weak 观测（本 Awaiter 仍持股——存活信号）
+            commands_, stopCommands_,
             [this, h](std::shared_ptr<const CollectorT> collector) mutable
             {
                 if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体
@@ -181,15 +206,26 @@ public:
                 }
             },
             lock_);
+        if (submitted)
+            timer_.start(durationMs_);
+        return submitted;
     }
 
     // 交付成果 shared<const>：与设备数据链路钩子（consumeData——处理/保存管线）共享收集器，
-    // 协程侧只读消费（判成败 / SerialCollector::curAngles）。
-    [[nodiscard]] std::shared_ptr<const CollectorT> await_resume() noexcept { return std::move(result_); }
+    // 协程侧只读消费（判成败/超时 [isComplete] / SerialCollector::curAngles）。
+    [[nodiscard]] std::shared_ptr<const CollectorT> await_resume() noexcept
+    {
+        timer_.stop(); // 撤表（意图声明；resume 栈内 fire 本就不可能，析构亦自停）
+        return std::move(result_);
+    }
 
 private:
     DeviceT &dev_;
     const DeviceLockPtr lock_;
     const std::shared_ptr<const MetaT> meta_;  // 持股唯一事实源 = 存活信号（设备只 weak 观测）
+    const QList<QByteArray> commands_;         // 启动命令（构造期公开口衍生；submit 递回即弃）
+    const QList<QByteArray> stopCommands_;     // 停机命令（同上；设备落地到取消路径）
+    const int durationMs_;                     // 看门狗时长（构造期公开口衍生）
+    QTimer timer_;                             // 看门狗（自持：主线程成员，寿命 ⊆ 挂起期）
     std::shared_ptr<const CollectorT> result_; // 交付槽（恢复器写、await_resume 取走）
 };

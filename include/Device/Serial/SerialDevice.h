@@ -18,7 +18,7 @@
 // SerialDevice.h — 串口 / 云台 的完整设备栈（Param + Session + Handle + Device，一文件）
 //
 //   SerialParams（参数） + SerialSession（libserialport 同步阻塞会话）
-//     → SerialProcesser（成帧/信封知识载体） + SerialHandle（HandleBase<SerialSession> 政策宿主）
+//     → SerialProcesser（响应器：RX 成帧 + TX 信封） + SerialHandle（泵/站点）
 //       → SerialDevice = Device<SerialHandle, SerialCollector>（别名族根：锁骨架 + 状态机，官邸直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
@@ -35,8 +35,8 @@
 //
 // 持 sp_port*；ParamType / create 工厂由 Session 模板层携带。通路重划后本会话是纯 I/O 机器，
 // 四原语：open（真连接）/ loop(sink)（阻塞收循环，收到字节交给 sink）/ breakLoop / send
-// （完整帧直发）。RX 未成帧字节块经 sink 抵达会话处理器 SerialProcesser 成帧（2026-07-14
-// 器化）；TX 完整帧由 SerialHandle::send 上信封后经 rawSend 抵达本层 send 原语。
+// （完整帧直发）。RX 未成帧字节块经 sink（HandleBase::run 的裁决站点）抵达响应器
+// SerialProcesser 成帧裁决；TX 完整帧由器 judgeSend 上信封、站点经 rawSend 抵达本层 send 原语。
 // ============================================================
 class SerialSession final : public Session<SerialSession, SerialParams>
 {
@@ -76,8 +76,8 @@ public:
         return true;
     }
 
-    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = SerialHandle::send 信封政策，
-    //   经 protected rawSend 抵达）：完整帧原样上线。与 loop 的 blocking_read 并发安全：
+    // [任意线程] 原始发送原语（公开——"已封好帧"的合法来源 = 响应器 SerialProcesser 的 TX
+    //   信封裁决，站点经 rawSend 抵达）：完整帧原样上线。与 loop 的 blocking_read 并发安全：
     //   串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
     bool send(const QByteArray &data) const override
     {
@@ -108,38 +108,52 @@ private:
 };
 
 // ============================================================
-// SerialProcesser — Serial 族会话处理器 = **Pelco-D 信封知识的完整载体**（ProcesserBase 派生；
+// SerialProcesser — Serial 族响应器 = **Pelco-D 信封知识的完整载体**（ProcesserBase 派生；
 // 与会话同生，重连即新造。器与参数同判"各归宿主类之前"）
 //
-// 原 SerialProtocol 知识整本归此（2026-07-14 器化收编）：RX 成帧（feed + buffer_ +
-// tryExtractFrame——**缓冲住器成员 = 会话级状态，重连自动清零**，前案"跨会话残留靠自愈"
-// 的妥协随之退役，回归"随会话生灭"原语义）+ TX 信封（makeFrame——消费者 SerialHandle::send）
-// + 两条长度契约（FrameSize / CommandSize——SqafDevice 切帧 / 出词取用）。SyncByte 双栖
-// （TX 写头 / RX 扫头）随信封知识同住，归属难题消解。
+// 原 SerialProtocol 知识整本归此（2026-07-14 器化收编，同日响应器统一）：RX 成帧裁决
+// （feed + buffer_ + tryExtractFrame——**缓冲住器成员 = 会话级状态，重连自动清零**，前案
+// "跨会话残留靠自愈"的妥协随之退役，回归"随会话生灭"原语义；一 chunk 解 0..N 帧由裁决
+// up 列表天然吸收）+ TX 信封裁决（judgeSend：长度验 + makeFrame 上信封）+ 两条长度契约
+// （FrameSize / CommandSize——SqafDevice 切帧 / 出词取用）。SyncByte 双栖（TX 写头 / RX
+// 扫头）随信封知识同住，归属难题消解。器零出口零回调（原 onData 注入退役）。
+// 线程纪律：buffer_ 只许 RX 面（feed [worker]）碰；judgeSend [主] 纯 static 逻辑，零共享。
 // ============================================================
 class SerialProcesser final : public ProcesserBase
 {
 public:
-    explicit SerialProcesser(DataCallback onData) : onData_(std::move(onData)) {}
+    SerialProcesser() = default;
 
     // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
     static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧
     static constexpr int CommandSize = 4; // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}
 
-    // [worker] RX 成帧：QBuffer 把缓冲伪装成 QIODevice 复用 tryExtractFrame 的 cursor 逻辑
-    // 攒帧，成一帧经 onData_ 上抛一帧（下游 parseData 的 FrameSize 步长切帧循环对单帧退化
+    // [worker] RX 成帧裁决：QBuffer 把缓冲伪装成 QIODevice 复用 tryExtractFrame 的 cursor
+    // 逻辑攒帧，成几帧上抛几帧（up 列表；下游 parseData 的 FrameSize 步长切帧循环对单帧退化
     // 兼容）；半帧尾巴留缓冲续下次。
-    void feed(const QByteArray &chunk) override
+    [[nodiscard]] RxRuling feed(const QByteArray &chunk) override
     {
         buffer_.append(chunk);
         QBuffer cur(&buffer_);
         cur.open(QIODevice::ReadOnly);
+        RxRuling r;
         while (auto frame = tryExtractFrame(&cur))
-            onData_(*frame);
+            r.up << std::move(*frame);
         buffer_.remove(0, cur.pos()); // 丢弃已消费前缀，半帧留到下次
+        return r;
     }
 
-    // 7 字节帧 + 校验（TX 信封，消费者 SerialHandle::send）：FF 01 cmd1 cmd2 d1 d2 sum
+    // [主] TX 信封裁决：4B 词上 Pelco-D 信封成 7B 帧。长度不对即 payload 非法——拒发，
+    // 不猜不补（默认 ok=false 即 Reject；静默——与原政策一致，无消息）。
+    [[nodiscard]] TxRuling judgeSend(const QByteArray &cmd) const override
+    {
+        if (cmd.size() != CommandSize)
+            return {};
+        const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
+        return {.down = {makeFrame(p[0], p[1], p[2], p[3])}, .ok = true};
+    }
+
+    // 7 字节帧 + 校验（TX 信封内核，judgeSend 与官邸词汇测试共用）：FF 01 cmd1 cmd2 d1 d2 sum
     // （地址固定 0x01；sum = (0x01+cmd1+cmd2+d1+d2) & 0xff，写 byte6）。
     [[nodiscard]] static QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
                                               const quint8 d1 = 0, const quint8 d2 = 0)
@@ -179,14 +193,13 @@ private:
 
     static constexpr quint8 SyncByte = 0xff; // 帧头（TX makeFrame 写 / RX tryExtractFrame 扫——双栖同住）
 
-    const DataCallback onData_; // 上抛出口（Handle 的 onData_ 拷贝注入）
-    QByteArray buffer_;         // 跨 read 的帧重组缓冲（会话级状态：随器生灭——重连即清零）
+    QByteArray buffer_; // [worker] 跨 read 的帧重组缓冲（会话级状态：随器生灭——重连即清零）
 };
 
 // ============================================================
-// SerialHandle — 族协议政策宿主：HandleBase<SerialSession> + 虚信号 + 状态栏装饰 + Pelco-D 政策
-//（2026-07-14 器化收编：RX 成帧归 SerialProcesser[makeProcesser 每连现造]，TX 信封 send 借
-// 器的 makeFrame/CommandSize——信封知识的家在器，Handle 是政策调用面）
+// SerialHandle — 泵 + 裁决执行站点：HandleBase<SerialSession> + 虚信号 + 状态栏装饰
+//（2026-07-14 器化收编→响应器统一：Pelco-D 政策 [RX 成帧 + TX 信封] 整本归 SerialProcesser
+// ——本类只剩器工厂 + 参数虚派发 + 装饰）
 // ============================================================
 class SerialHandle : public HandleBase<SerialSession>
 {
@@ -203,29 +216,17 @@ public:
 
     ~SerialHandle() override { disconnectFromDevice(); }
 
-    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
-
-    // [主] TX 政策口：4B 词上 Pelco-D 信封成 7B 帧（FF + 地址 + 校验和——信封知识借器）→
-    // rawSend 上线。长度不对即 payload 非法——拒发，不猜不补。
-    bool send(const QByteArray &cmd) const override
-    {
-        if (cmd.size() != SerialProcesser::CommandSize)
-            return false;
-        const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
-        return rawSend(SerialProcesser::makeFrame(p[0], p[1], p[2], p[3]));
-    }
-
 signals:
     // 虚信号（携参）：override HandleBase::connectionChanged 纯虚。moc 生成的 signal body 即
     // 虚实现，HandleBase::run() 的虚调用直接 emit；既有 bool 槽照连不误（Qt 允许槽吃更少实参）。
     void connectionChanged(bool connected, const SerialParams &params) override;
 
 private:
-    // [worker] RX 政策器工厂（对位 makeCollector）：出口 = onData_ 拷贝注入；成帧缓冲住器
-    // 成员，重连即新造清零。
-    [[nodiscard]] std::unique_ptr<ProcesserBase> makeProcesser(const SerialParams &) const override
+    // [worker] 响应器工厂（对位 makeCollector）：零参制造（政策纯 static 逻辑 + 成帧缓冲，
+    // 无参数取材）；缓冲住器成员，重连即新造清零。器零出口零回调（响应器统一）。
+    [[nodiscard]] std::shared_ptr<ProcesserBase> makeProcesser(const SerialParams &) const override
     {
-        return std::make_unique<SerialProcesser>(onData_);
+        return std::make_shared<SerialProcesser>();
     }
 
     // [worker] 参数虚派发：串口族原始参数即机器参数（端口名 / 波特率本就是 sp_ 词汇）——identity。

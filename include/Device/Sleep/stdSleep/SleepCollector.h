@@ -22,7 +22,12 @@ public:
 
 private:
     // 双流选 raw（会话到点回传的原始帧即产品，无语义解析——parseData 用默认占位空产出）。
-    void doFeed(const QByteArray &raw, const QByteArray & /*data*/) override { append(raw); }
+    // 纯吸收裁决（up/down 空；exit 由基类按 checkComplete 盖章）。
+    [[nodiscard]] RxRuling doFeed(const QByteArray &raw, const QByteArray & /*data*/) override
+    {
+        append(raw);
+        return {};
+    }
     [[nodiscard]] bool checkComplete() const override
     {
         return size() >= static_cast<qsizetype>(sizeof(qint32));  // 收齐一个时长即完成

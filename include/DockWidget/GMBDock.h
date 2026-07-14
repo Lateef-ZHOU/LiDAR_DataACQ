@@ -268,9 +268,9 @@ private:
                      .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
-        if (!result)
+        if (!result || !result->isComplete()) // null=取消；半填=看门狗超时（响应器统一后超时即败）
         {
-            showMsg_("云台 任务失败 / 测试取消");
+            showMsg_("云台 任务超时 / 失败 / 测试取消");
             co_return false;
         }
         showMsg_("云台 角度测试到位");
@@ -293,9 +293,11 @@ private:
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), locker.lock(),
             SerialMoveMeta{.value = std::move(velocity), .mode = SerialMoveMeta::Mode::Direc});
-        if (!result)
+        // 持续运动超过看门狗节拍会以"超时"收场（取消路径自发停转命令，云台不失控）——原
+        // "看门狗无限重发"下转到限位永不超时；真机若需长转，官邸 expectedDurationMs 按 mode 放宽。
+        if (!result || !result->isComplete())
         {
-            showMsg_("云台 任务失败 / 测试取消");
+            showMsg_("云台 任务超时 / 失败 / 测试取消");
             co_return false;
         }
         showMsg_("云台 到限位停止");

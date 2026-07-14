@@ -339,9 +339,9 @@ private:
                                 .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
-        if (!result)
+        if (!result || !result->isComplete()) // null=取消；半填=看门狗超时（响应器统一后超时即败）
         {
-            status_.showMessage("云台 指向失败 / 已取消");
+            status_.showMessage("云台 指向超时 / 失败 / 已取消");
             co_return false;
         }
         status_.showMessage("云台 已到标定位");

@@ -49,12 +49,14 @@ protected:
     SerialCollector() { reserve(kSampleBytes); }
 
     // 双流选 data（官邸 parseData 折出的角度滑窗快照——本族的消费对象是语义流，raw 占位）。
-    void doFeed(const QByteArray & /*raw*/, const QByteArray &data) override
+    // 纯吸收裁决（up/down 空；exit 由基类按 checkComplete 盖章）。
+    [[nodiscard]] RxRuling doFeed(const QByteArray & /*raw*/, const QByteArray &data) override
     {
         // 来源是官邸 angle_ 滑窗的 fromRawData 非拥有视图，下一包会覆写 → 必须深拷贝；
         // clear()+append() 复用 reserve 的 32B buffer，无 realloc。
         clear();
         append(data);
+        return {};
     }
 
     // 速度归零：cur == prev（设备同源同精度，严格 ==）。样本不足即未到位。

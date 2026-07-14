@@ -194,16 +194,17 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：命令/看门狗/收集器官邸三虚现场衍生；完成时
-            // 机制层摘出 meta 自动派发数据链路钩子 consumeData（官邸转自家处理管线），
-            // 本协程对处理器与投帧一并零认知，只判成败。
+            // meta 是一次采集的唯一事实源：命令/停机命令/看门狗由 RunAwaiter 构造期从官邸
+            // 公开 build 口现场衍生（主动知识住协程层——响应器统一），收集器仍由设备唯一
+            // 私有虚衍生；完成时机制层摘出 meta 自动派发数据链路钩子 consumeData（官邸转
+            // 自家处理管线），本协程对处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(), locker.lock(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,
                             .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")});
-            if (!daqResult)
+            if (!daqResult || !daqResult->isComplete()) // null=取消；半填=看门狗超时
             {
-                showMsg_("采集卡 任务失败 / 测试取消");
+                showMsg_("采集卡 任务超时 / 失败 / 测试取消");
                 co_return false;
             }
         }

@@ -168,9 +168,11 @@ private:
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await RunAwaiter<SerialDevice>(
                     ptz_, locker.lock(), SerialMoveMeta{.value = g});
-                if (!ptzResult)
+                // null = 取消/断联；半填（!isComplete）= 看门狗超时——重试权在本协程体
+                // （现策：超时即失败退出，真机实测后按需加重试循环）。
+                if (!ptzResult || !ptzResult->isComplete())
                 {
-                    appStatus_.showMessage("云台 任务失败 / 采集取消");
+                    appStatus_.showMessage("云台 任务超时 / 失败 / 采集取消");
                     co_return false;
                 }
 
@@ -180,18 +182,19 @@ private:
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
                     auto gapResult = co_await RunAwaiter<SleepDevice>(
                         sleep_, locker.lock(), gapSec * 1000);
-                    if (!gapResult)
+                    if (!gapResult || !gapResult->isComplete())
                     {
-                        appStatus_.showMessage("沉降等待 任务失败 / 采集取消");
+                        appStatus_.showMessage("沉降等待 任务超时 / 失败 / 采集取消");
                         co_return false;
                     }
                 }
 
-                // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/看门狗/
-                //    收集器由官邸三虚现场衍生；完成时机制层摘出 meta 自动派发数据链路钩子
-                //    consumeData（官邸盖帧时刻直投自家处理管线），本层对处理器与投帧一并
-                //    零认知，协程只判成败。beam.world 现取 plan 预算的真实世界朝向；接机后
-                //    可改喂云台实测回传角经标定换算——见 SerialCollector::curAngles。
+                // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/停机命令/
+                //    看门狗由 RunAwaiter 构造期从官邸公开 build 口现场衍生（主动知识住协程
+                //    层——响应器统一），收集器仍由设备唯一私有虚衍生；完成时机制层摘出 meta
+                //    自动派发数据链路钩子 consumeData（官邸盖帧时刻直投自家处理管线），本层
+                //    对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
+                //    世界朝向；接机后可改喂云台实测回传角经标定换算——见 SerialCollector::curAngles。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
                 auto daqResult = co_await RunAwaiter<PcapDevice>(
@@ -199,9 +202,9 @@ private:
                     PcapAcqMeta{.durationSec = durationSec, .save = save,
                                 .sessionTime = sessionTime, .tag = tag,
                                 .world = beam.world, .phase = beam.phase});
-                if (!daqResult)
+                if (!daqResult || !daqResult->isComplete())
                 {
-                    appStatus_.showMessage("采集卡 任务失败 / 采集取消");
+                    appStatus_.showMessage("采集卡 任务超时 / 失败 / 采集取消");
                     co_return false;
                 }
             }

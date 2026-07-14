@@ -8,10 +8,10 @@
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
 //
-// 通路重划终态：loop 的 sink 实参由 HandleBase::run 接线到**会话处理器**（ProcesserBase
-// 派生，Handle 派生类工厂每次建连现场制造——Pcap 甄别分派 / Serial 成帧 / Sleep 直通），
-// 凡收到的字节一律经 sink 递交器的 feed；onData_（Device 注入的上抛出口）由器分析毕调用
-// （工厂构造注入）。2026-07-14 器化收官。
+// 通路重划终态：loop 的 sink 实参 = HandleBase::run 的 **RX 裁决执行站点**——字节递交
+// 响应器（ProcesserBase 派生，Handle 派生类工厂每次建连现场制造——Pcap 甄别 / Serial 成帧
+// / Sleep 直通）feed 换取 RxRuling 裁决，站点执行动作：up 经 onData_（Device 注入的上抛
+// 出口）交流水线 / down 原语直发 / exit 断连。2026-07-14 器化→响应器统一收官。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
 

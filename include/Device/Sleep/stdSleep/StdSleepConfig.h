@@ -7,7 +7,7 @@
 // 店 = 型号夹宪法，夹内皆可读、夹外不可及（本夹消费点只有官邸工厂）。
 // ============================================================
 namespace StdSleepConfig {
-    // resend 超时须比实际等待长几秒：保证截止表到点（sleep 结束）先于 DeviceBase 的
-    // onResendTimeout 触发，否则 resend 重发命令把表重置，永远等不完。
+    // 看门狗须比实际等待长几秒：保证截止表到点（sleep 结束）先于 awaiter 看门狗超时触发
+    // （RunAwaiter 自持 QTimer——超时即取消本次等待、交付半填），否则等待永远以超时收场。
     static constexpr int resendMarginMs = 3000;
 } // namespace StdSleepConfig

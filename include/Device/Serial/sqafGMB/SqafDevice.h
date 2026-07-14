@@ -19,17 +19,17 @@
 // 原族根类随"空继承级不留 + 消费拓扑判据"消亡），携带全部机制（锁骨架 / 状态机 / submitRun /
 // 断联取消）；信封（FF/地址/校验和——成帧 sink + 信封 send）归政策宿主 SerialHandle
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
-// 本类直接继承，补五件型号事：
-//   ① 三私有虚 buildCommands / expectedDurationMs / makeCollector——机制层持唯一事实源
-//      SerialMoveMeta"随时找子类要"（拉模式，无衍生物快照）：命令从本典按 mode 现场成词、
-//      看门狗取宪法常量、收集器按 mode 出（Angle 判到位带 target/angleTol / Direc 判速度
-//      归零——种类分派收在三虚实现里，判据逻辑仍在收集器子类）；
+// 本类直接继承，补四件型号事：
+//   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand（消费者 =
+//      RunAwaiter 构造期从唯一事实源 SerialMoveMeta 现场衍生——响应器统一后 Hook 已死，
+//      状态机零调用）：命令从本典按 mode 现场成词、看门狗取宪法常量、停机命令让云台真正
+//      停转；+ 唯一私有虚 makeCollector（收集器按 mode 出：Angle 判到位带 target/angleTol
+//      / Direc 判速度归零——种类分派收在实现里，判据逻辑仍在收集器子类）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
 //      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
 //      是本卡词汇，不外泄 UI）；
 //   ③ RX 语义解析 parseData（覆写 Device 私有虚）——应答帧型 0x59/0x5b + 码→角 + 滑窗；
-//   ④ 停机命令 buildStopCommand（任务取消时 finishRun 发，让云台真正停转）；
-//   ⑤ 装配模型 kModel（作动范围取宪法 SqafConfig）。
+//   ④ 装配模型 kModel（作动范围取宪法 SqafConfig）。
 // 换异构云台 = 平行新增型号夹与官邸（编排层经锁/等待/改道口的族基面不动）；换同构云台 =
 // 只改店内 pan*/tilt*。
 // ============================================================
@@ -59,10 +59,10 @@ public:
     bool sendQueryLongitude() const { return handle().send(makeCommand(0x00, 0x51)); }
     bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
 
-private:
-    // ── 三私有虚的 sqaf 实现（Device<H,C,M> 拉模式消费口：机制层持 meta 按需现场衍生；
-    //    种类分派 Angle/Direc 收在此处，判到位**逻辑**仍在收集器子类，无 if 复写）──
-    // 命令按 mode 现场成词（定位双包 / 移动单包；4B payload，词不是帧——信封归会话 wrap）。
+    // ── 主动知识公开口的 sqaf 实现（响应器统一：Hook 已死——唯一消费者 RunAwaiter 构造期
+    //    现场衍生，随基类声明域公开；种类分派 Angle/Direc 收在此处，判到位**逻辑**仍在
+    //    收集器子类，无 if 复写）──
+    // 命令按 mode 现场成词（定位双包 / 移动单包；4B payload，词不是帧——信封归响应器 TX 裁决）。
     // Direc 的 Actuation→整数速度是此处的速率解释（符号即方向、绝对值即速度，全零=停止）。
     [[nodiscard]] QList<QByteArray> buildCommands(const SerialMoveMeta &meta) const override
     {
@@ -72,14 +72,19 @@ private:
                           static_cast<int>(std::lround(meta.value[1])))};
     }
 
-    // 看门狗：本云台统一节拍（取宪法常量，与 meta 无关）。
+    // 看门狗：本云台统一节拍（取宪法常量，与 meta 无关；awaiter 自持 QTimer——超时=取消
+    // 本次 run，重试权归协程体）。
     [[nodiscard]] int expectedDurationMs(const SerialMoveMeta &) const override
     {
         return SqafConfig::expectedDurationMs;
     }
 
-    // 收集器按 mode 出（[主] 每次看门狗重发出新鲜容器上架）：Angle 判到位（target/angleTol
-    // 从 meta/宪法取）、Direc 判速度归零（无参数）。
+    // ── 设备级中止命令（awaiter 递回 submitRun 落地，取消路径 finishRun 发）：让云台真正停转 ──
+    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
+
+private:
+    // 收集器按 mode 出（唯一私有虚工厂，[主] startRun 现场衍生上架）：Angle 判到位
+    // （target/angleTol 从 meta/宪法取）、Direc 判速度归零（无参数）。
     [[nodiscard]] std::unique_ptr<SerialCollector> makeCollector(const SerialMoveMeta &meta) const override
     {
         if (meta.mode == SerialMoveMeta::Mode::Angle)
@@ -133,10 +138,7 @@ private:
         }
     }
 
-    // ── 设备级中止命令（任务取消时 Device::finishRun 发）：让云台真正停转 ──
-    [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
-
-    // ── TX 词汇表（静态：业务量 → 4B payload {cmd1,cmd2,d1,d2}，词不是帧——信封归会话 wrap）──
+    // ── TX 词汇表（静态：业务量 → 4B payload {cmd1,cmd2,d1,d2}，词不是帧——信封归响应器 TX 裁决）──
     // 原 SerialProtocol 的词汇 build* 整本迁此：中间 4 字节的含义是型号规范，随官邸走。
     [[nodiscard]] static QByteArray buildStop() { return makeCommand(0x00, 0x00); }
 
