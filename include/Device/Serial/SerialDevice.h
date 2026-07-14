@@ -123,13 +123,16 @@ private:
             c->break_.store(true, std::memory_order_relaxed);
     }
 
-    // [任意线程] 原始发送原语：完整帧原样上线。判空归此：空 = 未连接返 false；值传份额
-    // 保活整个发送期。与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立
-    // （Windows 上各持一套 OVERLAPPED）。
+    // [任意线程] 原始发送原语：完整帧原样上线。判空归此（谁解引用谁判空，喊话随判断走）：
+    // 空 = 未连接，喊话 + 返 false；值传份额保活整个发送期。与 loop 的 blocking_read 并发
+    // 安全：串口全双工，读写各自独立（Windows 上各持一套 OVERLAPPED）。
     bool send(std::shared_ptr<SerialConn> c, const QByteArray &data) const override
     {
         if (!c)
+        {
+            statusBar_.showMessage("设备未连接，无法发送数据");
             return false;
+        }
         return sp_blocking_write(c->port, data.constData(), data.size(), kSendTimeoutMs) ==
                static_cast<int>(data.size());
     }

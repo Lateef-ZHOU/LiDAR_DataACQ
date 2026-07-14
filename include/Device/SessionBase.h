@@ -171,21 +171,15 @@ public:
     void breakLoop() const final { breakLoop(handle_.load().lock()); }
 
     // [任意线程] 原语直发（"已封好帧"的合法来源 = Handle 政策层，经 doSend 抵达）：
-    // promote 原物转交，判空归原语（空 = 未连接返 false）；值传份额即保活——整个发送期
-    // 资源必活。未连接的喊话在本皮（三十七续"检测归 Session 自己的 send"——皮只喊话不
-    // 拦路，拒发仍是原语的判空职责：消息与控制流分离）。
-    bool send(const QByteArray &data) const
-    {
-        auto h = handle_.load().lock();
-        if (!h)
-            statusBar_.showMessage("设备未连接，无法发送数据");
-        return send(std::move(h), data);
-    }
+    // promote 原物转交零代劳——判空与未连接喊话都归原语（**谁解引用谁判空**，喊话随判断
+    // 走）；值传份额即保活——整个发送期资源必活。
+    bool send(const QByteArray &data) const { return send(handle_.load().lock(), data); }
 
-    // [任意线程] send 原语（虚，与上重载成集）：判空归此——空 = 未连接返 false；与 loop 的
-    // 并发安全由具体协议自证。**公开而非私有是访问税**：具体类须 `using Session::send;`
-    // 收编被 override 遮蔽的公共皮，而 using 声明提名基类**全部**同名重载并要求各个可访问
-    // ——私有原语混在集里即编译错（实测）；公开无实害（外部无从取材句柄，误呼无门）。
+    // [任意线程] send 原语（虚，与上重载成集）：判空归此（谁解引用谁判空）——空 = 未连接，
+    // 喊话 + 返 false；与 loop 的并发安全由具体协议自证。**公开而非私有是访问税**：具体类
+    // 须 `using Session::send;` 收编被 override 遮蔽的公共皮，而 using 声明提名基类**全部**
+    // 同名重载并要求各个可访问——私有原语混在集里即编译错（实测）；公开无实害（外部无从
+    // 取材句柄，误呼无门）。
     virtual bool send(std::shared_ptr<HandleT> h, const QByteArray &data) const = 0;
 
 protected:

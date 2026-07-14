@@ -128,11 +128,14 @@ private:
     }
 
     // [任意线程] 起 / 撤表（wire 解码与 loop 到点的编码对称；表状态互斥下改，与 loop 并发
-    // 安全）。判空归此：空 = 未连接返 false。
+    // 安全）。判空归此（谁解引用谁判空，喊话随判断走）：空 = 未连接，喊话 + 返 false。
     bool send(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
     {
         if (!c)
+        {
+            statusBar_.showMessage("设备未连接，无法发送数据");
             return false;
+        }
         const qint32 ms = SleepProtocol::decodeMs(cmd);
         {
             std::lock_guard lk(c->m);

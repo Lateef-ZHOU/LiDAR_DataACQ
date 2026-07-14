@@ -51,9 +51,9 @@
 //      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapParams::buildFilter）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）。
-// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——PcapHandleParams 与联合参数
-//   PcapParams，2026-07-14；ARPEntry 三十六续随迁 [唯一消费者是参数]，机器半边
-//   PcapSessionParams 亡于 filter 现场衍生 + 单字段不立表。）
+// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——PcapSessionParams [机器半边：设备
+//   名 + 过滤/寻址四元组] / PcapHandleParams [应用半边：纯 IP↔MAC 地址簿] / 联合
+//   PcapParams / ARPEntry，2026-07-14。）
 // ============================================================
 
 // ------------------------------------------------------------
@@ -797,7 +797,7 @@ enum class FrameKind
 // ------------------------------------------------------------
 // NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip；
 // UI 组合框专用——连接参数侧已不持它 [三十六续 ifaceInfo 消亡：MAC 收编 host 条目、
-// 设备名直升联合包机器半边]，ARPEntry 词汇随参数迁 PcapDevice.h）
+// 设备名归机器半边 SessionParams]，ARPEntry 词汇随参数迁 PcapDevice.h）
 // ------------------------------------------------------------
 class NetworkInterfaceInfo
 {

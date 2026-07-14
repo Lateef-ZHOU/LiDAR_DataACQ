@@ -126,36 +126,34 @@ public:
     } test;
 
 private slots:
-    // 按钮 → 联合启动（联动内迁：激活随携参信号由 HandleBase 联动槽自动完成）：联合包
-    // UI 手工聚合 [三十六续用户裁"HandleParams 根本推不出 PcapParams"——收口重载死]——
-    // 机器半边 = 网卡框设备名直填；应用半边 = 地址簿（arpTable 首条 = 设备条目）+ host
-    // 三元组（本机 MAC 从网卡框取——原 ifaceInfo 的收编去向）。参数直投不留快照。
+    // 按钮 → 联合启动（联动内迁：激活即连接）：联合包 UI 手工聚合——机器半边 = 设备名 +
+    // 过滤/寻址四元组（三十八续 SessionParams 复活），应用半边 = 地址簿（arpTable 首条 =
+    // 设备条目）+ host（本机 MAC 从网卡框取——原 ifaceInfo 的收编去向）；IP 数值两半边
+    // 重复填写是拍板语义（"用途不同，可以重复"——一致性由本槽同源取材担保）。直投不留快照。
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
+        const IPv4 hostIPv4 = network.hostIPv4.value();
+        const IPv4 deviceIPv4 = network.deviceIPv4.value();
         runManager_.daq().handle().start(PcapParams{
-            iface.pcapDeviceName,
-            {{{network.deviceIPv4.value(), network.deviceMAC.value(),
-               static_cast<quint16>(network.devicePort.value())}},
-             {network.hostIPv4.value(), iface.macAddress,
-              static_cast<quint16>(network.hostPort.value())}}});
+            {iface.pcapDeviceName, hostIPv4, deviceIPv4, static_cast<quint16>(network.hostPort.value()),
+             static_cast<quint16>(network.devicePort.value())},
+            {{{deviceIPv4, network.deviceMAC.value()}}, {hostIPv4, iface.macAddress}}});
     }
 
     void onDisconnect() { runManager_.daq().handle().stop(); }
 
     // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：
-    //   · 状态栏装饰（装饰数据 = 信号所携联合参数——host 三元组 + arpTable 首条设备条目；
-    //     网卡列显机器名 pcapDeviceName——friendlyName 随 ifaceInfo 消亡，真名虽长但真实）；
+    //   · 状态栏装饰（装饰数据 = 信号所携联合参数的机器半边——IP/端口数值源；网卡列显
+    //     机器名 pcapDeviceName——friendlyName 随 ifaceInfo 消亡，真名虽长但真实）；
     //   · 型号页显隐（宿主 Tab 不删页，index 恒定）。
     void onConnectionChanged(const bool connected, const PcapParams &params)
     {
-        if (connected && !params.handle.arpTable.isEmpty())
-        {
-            const ARPEntry &dev = params.handle.arpTable.first();
-            status_.setDAQNetworkStatus(params.pcapDeviceName, params.handle.host.ipv4.toString(),
-                                        QString::number(params.handle.host.port), dev.ipv4.toString(),
-                                        QString::number(dev.port));
-        }
+        if (connected)
+            status_.setDAQNetworkStatus(params.session.pcapDeviceName, params.session.hostIPv4.toString(),
+                                        QString::number(params.session.hostPort),
+                                        params.session.deviceIPv4.toString(),
+                                        QString::number(params.session.devicePort));
         else
             status_.resetDAQNetworkStatus();
         for (const int i : modelIdx_)
