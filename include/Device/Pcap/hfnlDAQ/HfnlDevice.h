@@ -1,60 +1,37 @@
 #pragma once
 #include <memory>
+#include <utility> // std::exchange（onSink 判齐成品 move 交出顺手清零）
 #include <QByteArray>
 #include <QList>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
-#include "Device/Pcap/PcapDevice.h" // 别名族根 PcapDevice = Device<PcapHandle, PcapCollector, PcapAcqMeta>（族级词汇随之而来）
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（HfnlCollector 判齐阈值直读）
+#include "Device/Pcap/PcapDevice.h" // 别名族根 PcapDevice = Device<PcapHandle, PcapAcqMeta>（族级词汇随之而来）
+#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（onSink 判齐阈值 allSpecByte 直读）
 #include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（形参结构体、创建与**所有权**都归本官邸——值成员）
 
 // （常量店已独立成 HfnlConfig.h——型号夹宪法，夹内皆可读、夹外不可及；2026-07-06 修正案：
 //   形参结构体只立在通用边界，夹内居民直读宪法，官邸不再摆渡参数。）
-
-// ============================================================
-// HfnlCollector — 国实卡原始帧收集器（worker 填、主线程接管）：裸累积，判齐 = 攒够
-// HfnlConfig::allSpecByte。
-//
-// 判齐**逻辑**的唯一载体（数据表达不了），由下方官邸三私有虚之 makeCollector 出——
-// 怎么收集是各卡自己的事：收集**逻辑**住此，**类型**上族级交付词汇 PcapCollector
-//（协程交付/投帧口按族收窄的空占位基类）。曾名 HfnlResult，2026-07-07 随"Result 不形象"
-// 裁决全族改名 Collector。
-// ============================================================
-class HfnlCollector final : public PcapCollector
-{
-public:
-    HfnlCollector() { reserve(HfnlConfig::allSpecByte); }
-
-private:
-    // 双流选 raw（响应器已剥完 UDP 信封、站点交付整包 payload——parseData 用默认占位空产出）。
-    // 纯吸收裁决（up/down 空；exit 由基类按 checkComplete 盖章）。
-    [[nodiscard]] RxRuling doFeed(const QByteArray &raw, const QByteArray & /*data*/) override
-    {
-        append(raw);
-        return {};
-    }
-
-    [[nodiscard]] bool checkComplete() const override { return size() >= HfnlConfig::allSpecByte; }
-};
+// （HfnlCollector 已随删减令处决——裸累积 + 判齐 = 攒够 HfnlConfig::allSpecByte 收进下方
+//   官邸 onSink，缓冲做官邸成员。）
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官（B 方案继承延伸：一台 Device 一种 Task）
 //
-// 族根即模板实例（别名 PcapDevice = Device<PcapHandle, PcapCollector, PcapAcqMeta>，原族根
-// 类已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / submitRun / 断联取消），
+// 族根即模板实例（别名 PcapDevice = Device<PcapHandle, PcapAcqMeta>，原族根
+// 类已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / 运行提交 / 超时兜底），
 // 本类直接继承，补四件型号事：
 //   ① 主动知识公开口 buildCommands / expectedDurationMs（消费者 = RunAwaiter 构造期现场
-//      衍生——响应器统一后 Hook 已死，状态机零调用）：p0/p1 命令（与 meta 无关，固定双包）、
-//      看门狗（采集时长 + 2s 余量，awaiter 自持）；+ 唯一私有虚 makeCollector（判齐容器
-//      HfnlCollector，[主] startRun 现场衍生上架）；
+//      衍生——Hook 已死，状态机零调用）：p0/p1 命令（与 meta 无关，固定双包）、看门狗
+//      （采集时长 + 2s 余量，awaiter 自持）；+ RX 政策 onSink（裸累积 + 判齐 = 攒够宪法
+//      allSpecByte——原 HfnlCollector 职责收编，缓冲做本官邸成员 [仅 worker]）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
 //      的彻底形态（原 HfnlDAQ 模块已裁撤）：图表与累积数据同设备共寿命，断线重连都在。
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
 //      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
-//   ④ 数据链路钩子 consumeData（Device<H,C,M> 私有虚的国实覆写——机制层 finishRun 摘出
-//      meta 后自动派发，协程零投帧动作）：frameOf 取共寿帧视图、盖帧时刻，帧 + 参数直投
-//      自家 processor_（管线词汇即 (FramePtr, PcapAcqMeta) 二元组）；采集/测试协程对
-//      处理器与投帧一并零认知。
+//   ④ 数据链路钩子 consumeData（Device<H,M> 私有虚的国实覆写——机制层 finishRun 摘出
+//      meta 后自动派发，协程零投帧动作）：盖帧时刻，帧（FramePtr——onSink 判齐成品的
+//      shared<const> 上抬）+ 参数直投自家 processor_（管线词汇即 (FramePtr, PcapAcqMeta)
+//      二元组）；采集/测试协程对处理器与投帧一并零认知。
 // （原"参数分发官邸"职责已随宪法独立而消亡：夹内居民直读 HfnlConfig.h，本类不再摆渡参数。）
 // 加国耀 = 平行新增 LidarQDevice + 它自己的店与处理器（常发流无命令 + 帧重组判齐），
 // 两实例可同连（各会话独立 BPF 过滤，端口/设备 IP 配得不同即互不干涉）。
@@ -100,27 +77,35 @@ public:
     }
 
 private:
-    // 判齐容器（唯一私有虚工厂，[主] startRun 现场衍生上架）：判齐是逻辑不是参数，与 meta 无关。
-    [[nodiscard]] std::unique_ptr<PcapCollector> makeCollector(const PcapAcqMeta &) const override
+    // [worker] RX 政策口（原 HfnlCollector 职责收编）：裸累积 + 判齐 = 攒够宪法 allSpecByte
+    // ——判齐是逻辑不是参数，与 meta 无关；meta 地址兼 run 身份戳（同 run 同对象、新 run 新
+    // make_shared），首包见新戳即清缓冲——原"新鲜容器上架"的等价物，跨 run 残留自清。
+    // 判齐成品 move 交出（exchange 顺手清零复位）。
+    [[nodiscard]] QByteArray onSink(const QByteArray &raw, const PcapAcqMeta &meta) override
     {
-        return std::make_unique<HfnlCollector>();
+        if (lastRun_ != &meta)
+        {
+            lastRun_ = &meta;
+            buf_.clear();
+            buf_.reserve(HfnlConfig::allSpecByte);
+        }
+        buf_.append(raw);
+        return buf_.size() >= HfnlConfig::allSpecByte ? std::exchange(buf_, {}) : QByteArray{};
     }
 
-    // 数据链路钩子（Device<H,C,M> 私有虚的国实覆写，[主] finishRun 自动派发——meta 摘出后
+    // 数据链路钩子（Device<H,M> 私有虚的国实覆写，[主] finishRun 自动派发——meta 摘出后
     // 的第二春；协程 resume 之后才到这，重活趁协程挂起期做）：本官邸即最终解引用者，判空
-    // 在此（取消路径成果为空 → 无帧可投）；frameOf 取共寿帧视图（与协程共享收集器，谁后
-    // 释放都安全）、值拷 meta 盖帧时刻（此刻=帧完成时刻，落盘文件名用），直投自家处理器
-    // ——管线词汇即 (FramePtr, PcapAcqMeta) 二元组，协程对整条链路零认知。
-    void consumeData(const std::shared_ptr<const PcapCollector> &collector,
-                     const std::shared_ptr<const PcapAcqMeta> &meta) override
+    // 在此；帧即 FramePtr（与协程共享 onSink 判齐成品，谁后释放都安全）、值拷 meta 盖帧
+    // 时刻（此刻=帧完成时刻，落盘文件名用），直投自家处理器——管线词汇即
+    // (FramePtr, PcapAcqMeta) 二元组，协程对整条链路零认知。
+    void consumeData(const FramePtr &frame, const std::shared_ptr<const PcapAcqMeta> &meta) override
     {
-        // 判空 + 判齐都在最终解引用者：取消路径成果空 / 二次 finishRun meta 空 / 看门狗
-        // 超时交付**半填**（isComplete 假——脏谱不入管线，协程侧只拿它区分超时与取消）。
-        if (!collector || !meta || !collector->isComplete())
+        // 判空在最终解引用者：取消/断联/超时路径成果空、二次 finishRun meta 空——皆无帧可投。
+        if (!frame || !meta)
             return;
         PcapAcqMeta stamped = *meta;
         stamped.frameTime = QDateTime::currentDateTime();
-        processor_.submit(CollectorBase::frameOf(collector), std::move(stamped));
+        processor_.submit(frame, std::move(stamped));
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空
@@ -130,8 +115,8 @@ private:
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义未
     // 逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——UDP/IP/以太全
-    // 信封由响应器 PcapProcesser 的 TX 裁决查参组包。看门狗超时后的"重发"= 协程重试重新
-    // submitRun 再发本双包（重发权归协程体——对齐 V6 RestartReceive 的语义）。
+    // 信封由 PcapHandle::send 政策口查参组包。看门狗超时后的"重发"= 协程重试重新发起
+    // run 再发本双包（重发权归协程体——对齐 V6 RestartReceive 的语义）。
     [[nodiscard]] static QList<QByteArray> acqCommands()
     {
         static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,
@@ -151,4 +136,7 @@ private:
     }
 
     HfnlProcessor processor_; // 值成员（声明即所有权）：析构先 quit+wait 停 worker 再亡图
+
+    QByteArray buf_;                // [仅 worker] 收集缓冲（onSink 独占——原 HfnlCollector 的容器）
+    const void *lastRun_ = nullptr; // [仅 worker] run 身份戳（meta 对象地址——新 run 首包清缓冲）
 };

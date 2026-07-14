@@ -83,10 +83,10 @@ public:
             addDockWidget(Qt::BottomDockWidgetArea, statusDock);
         }
 
-        // ── 显隐随连接态走（worker 发信号，AutoConnection 自动 queued 回主线程）：
-        //    本类只管中央六图；两个 Dock 的型号页各自听同一信号自理。云台无图 → 本类对
-        //    GMB 连接零接线 ──
-        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
+        // ── 显隐随连接态走（真信号住 Session——三层分离；worker 发，AutoConnection 自动
+        //    queued 回主线程）：本类只管中央六图；DAQDock 的型号页/协议层随动/装饰各自听
+        //    同一信号自理。云台无图 → 本类对 GMB 连接零接线 ──
+        connect(&runManager_.daq().handle().session(), &SessionBase::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
         // Frame 通路（机制层 finishRun 摘 meta → 官邸 consumeData → processor → HfnlSaver /

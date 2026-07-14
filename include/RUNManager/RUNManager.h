@@ -14,7 +14,7 @@
 //
 // 持有 ptz_ / daq_ 两台设备（各自是 Device<H,C> 子类——锁骨架在非模板 DeviceBase
 // 里，状态机在 Device<H,C>）。RUNManager 不再继承一个"管两台设备的大管理器"，而是
-// 把锁操作打到具体设备上：ptz_.tryLock / daq_.submitRun / …。
+// 把锁操作打到具体设备上：ptz_.tryLock / daq_.start / …。
 // 这里只写"协程怎么编排"——DAQ 成果的处理/保存由机制层摘 meta 派发官邸 consumeData
 // 自动打通，本层对处理器零认知。
 //
@@ -34,12 +34,12 @@
 //                  releaseLock 并销毁锁
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
-// 中断信号路径（两种触发，殊途同归汇到 promise.cancel）：
-//   · 手动 stop  → 本模块 Coro_.cancel()        ┐
-//   · 设备断联   → 设备经 lock_(weak).requestCancel ┘→ promise.cancel → 当前设备.cancel
+// 中断信号路径（两种触发）：
+//   · 手动 stop  → 本模块 Coro_.cancel() → promise.cancel → 当前设备.stop()
 //     → finishRun(null) → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
-//   断联连坐：单轴跑一半 GMB 掉线，ptz_ 经本 run 共享锁 requestCancel，唤醒挂在 DAQ
-//   上的等待器，协程退出，~Locker 连 daq_ / sleep_ 一起释放并销毁锁。
+//   · 看门狗超时 → awaiter QTimer → Device::timeout() → finishRun(null)（同上收场）。
+//   断联连坐已随三层分离处决：Session 断线重连内政化、对上透明——跑一半 GMB 掉线，
+//   数据断流由该束的看门狗超时兜底取消（协程拿 null 退出，~Locker 释放全部锁）。
 //
 // ============================================================
 // 全部 header-only
@@ -69,7 +69,7 @@ public:
 
     // ── 设备访问 ──────────────────────────────────────────────
     // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
-    // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / submitRun
+    // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / Device::start
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
     // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&——皆 Device<H,C> 别名，族根类
     // 已随"空继承级不留"消亡）：锁 / 等待 / 发送走族基；造规格与投帧一律经官邸
@@ -126,7 +126,7 @@ public:
     void stopAcq()
     {
         // 不碰设备：直接 poke 本模块协程的 promise.cancel，唤醒当前挂起的等待器，
-        // 由它给在跑的那台设备下 cancel → 协程恢复拿 null → co_return → Locker 释放锁。
+        // 由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → Locker 释放锁。
         acqCoro_.cancel();
         appStatus_.showMessage("采集已停止");
     }
@@ -168,9 +168,9 @@ private:
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await RunAwaiter<SerialDevice>(
                     ptz_, locker.lock(), SerialMoveMeta{.value = g});
-                // null = 取消/断联；半填（!isComplete）= 看门狗超时——重试权在本协程体
-                // （现策：超时即失败退出，真机实测后按需加重试循环）。
-                if (!ptzResult || !ptzResult->isComplete())
+                // 空 = 取消/断联/看门狗超时（不分辨——重试权在本协程体，现策一律失败退出，
+                // 真机实测后按需加重试循环）。
+                if (!ptzResult)
                 {
                     appStatus_.showMessage("云台 任务超时 / 失败 / 采集取消");
                     co_return false;
@@ -182,7 +182,7 @@ private:
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
                     auto gapResult = co_await RunAwaiter<SleepDevice>(
                         sleep_, locker.lock(), gapSec * 1000);
-                    if (!gapResult || !gapResult->isComplete())
+                    if (!gapResult)
                     {
                         appStatus_.showMessage("沉降等待 任务超时 / 失败 / 采集取消");
                         co_return false;
@@ -194,7 +194,8 @@ private:
                 //    层——响应器统一），收集器仍由设备唯一私有虚衍生；完成时机制层摘出 meta
                 //    自动派发数据链路钩子 consumeData（官邸盖帧时刻直投自家处理管线），本层
                 //    对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
-                //    世界朝向；接机后可改喂云台实测回传角经标定换算——见 SerialCollector::curAngles。
+                //    世界朝向；接机后可改喂云台实测回传角经标定换算——实测滑窗在官邸
+                //    SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
                 auto daqResult = co_await RunAwaiter<PcapDevice>(
@@ -202,7 +203,7 @@ private:
                     PcapAcqMeta{.durationSec = durationSec, .save = save,
                                 .sessionTime = sessionTime, .tag = tag,
                                 .world = beam.world, .phase = beam.phase});
-                if (!daqResult || !daqResult->isComplete())
+                if (!daqResult)
                 {
                     appStatus_.showMessage("采集卡 任务超时 / 失败 / 采集取消");
                     co_return false;

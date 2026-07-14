@@ -11,8 +11,8 @@
 // （send 直通即终态），identity 在新通路里连形式都不剩。SleepParams 随"参数各归宿主类之前"
 // 判例迁 SleepDevice.h（SleepSession 前）。
 // 词典即 Sleep 族的全部协议：qint32 毫秒数原样四字节；负数 = 撤表（kDisarm）。消费者 =
-// SleepSession（loop 到点编码 / send 解码起撤表）、SleepCollector（解码物尽其用）、官邸
-// StdSleepDevice 与 SleepDevice（取词下发 / 停机命令）。
+// SleepSession（loop 到点编码 / send 解码起撤表）、官邸 StdSleepDevice 与 SleepDevice
+// （取词下发 / 停机命令；到点帧解码按需——SleepCollector 已随删减令处决）。
 // ============================================================
 class SleepProtocol final
 {

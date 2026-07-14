@@ -11,10 +11,10 @@
 // ============================================================
 // StdSleepDevice — 睡眠伪设备子类：子夹最高长官（对仗 SqafDevice / HfnlDevice）
 //
-// 主动知识公开口的 std 实现（响应器统一：Hook 已死——唯一消费者 RunAwaiter 构造期从
-// meta=毫秒数现场衍生）：命令从词典 encodeMs 现场成词（SleepSession 据此起截止表）、
-// 看门狗 = 等待时长 + 店里的余量（awaiter 自持）；+ 唯一私有虚 makeCollector（收到点帧
-// 即完成）。
+// 主动知识公开口的 std 实现（Hook 已死——唯一消费者 RunAwaiter 构造期从 meta=毫秒数
+// 现场衍生）：命令从词典 encodeMs 现场成词（SleepSession 据此起截止表）、看门狗 = 等待
+// 时长 + 店里的余量（awaiter 自持）；+ RX 政策 onSink（到点帧即成品——收集器家族已随
+// 删减令处决，判齐一行归官邸）。
 // ============================================================
 class StdSleepDevice final : public SleepDevice
 {
@@ -34,8 +34,7 @@ public:
     }
 
 private:
-    [[nodiscard]] std::unique_ptr<SleepCollector> makeCollector(const int &) const override
-    {
-        return std::make_unique<SleepCollector>();
-    }
+    // [worker] RX 政策口：到点帧即成品（帧内容 = 实际睡眠时长的 encodeMs 编码——原样交付，
+    // 消费者按需 decodeMs；无累积无判据，伪设备的判齐 = 收到即齐）。
+    [[nodiscard]] QByteArray onSink(const QByteArray &raw, const int &) override { return raw; }
 };

@@ -6,7 +6,7 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel / Actuation（装配模型 + 作动量词汇）
-#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialCollector>（设备栈；长度契约 SerialProcesser::FrameSize/CommandSize 亦随之而来）
+#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialMoveMeta>（设备栈；长度契约 SerialHandle::FrameSize/CommandSize 亦随之而来）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（任务期常量 / kModel 作动范围直读）
 
 // （常量店已独立成 SqafConfig.h——型号夹宪法，夹内皆可读、夹外不可及；UI 型号页
@@ -15,21 +15,21 @@
 // ============================================================
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）
 //
-// 族根即模板实例（别名 SerialDevice = Device<SerialHandle, SerialCollector, SerialMoveMeta>，
-// 原族根类随"空继承级不留 + 消费拓扑判据"消亡），携带全部机制（锁骨架 / 状态机 / submitRun /
+// 族根即模板实例（别名 SerialDevice = Device<SerialHandle, SerialMoveMeta>，
+// 原族根类随"空继承级不留 + 消费拓扑判据"消亡），携带全部机制（锁骨架 / 状态机 / 运行提交 /
 // 断联取消）；信封（FF/地址/校验和——成帧 sink + 信封 send）归政策宿主 SerialHandle
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
 // 本类直接继承，补四件型号事：
 //   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand（消费者 =
 //      RunAwaiter 构造期从唯一事实源 SerialMoveMeta 现场衍生——响应器统一后 Hook 已死，
 //      状态机零调用）：命令从本典按 mode 现场成词、看门狗取宪法常量、停机命令让云台真正
-//      停转；+ 唯一私有虚 makeCollector（收集器按 mode 出：Angle 判到位带 target/angleTol
-//      / Direc 判速度归零——种类分派收在实现里，判据逻辑仍在收集器子类）；
+//      停转；+ RX 政策 onSink（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
+//      Direc 判速度归零——收集器家族已随删减令处决，种类分派与判据全收官邸实现）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
 //      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
 //      是本卡词汇，不外泄 UI）；
-//   ③ RX 语义解析 parseData（覆写 Device 私有虚）——应答帧型 0x59/0x5b + 码→角 + 滑窗；
-//   ④ 装配模型 kModel（作动范围取宪法 SqafConfig）。
+//   ③ 装配模型 kModel（作动范围取宪法 SqafConfig）。
+//（RX 语义解析——应答帧型 0x59/0x5b + 码→角 + 滑窗——已并入①的 onSink 一站。）
 // 换异构云台 = 平行新增型号夹与官邸（编排层经锁/等待/改道口的族基面不动）；换同构云台 =
 // 只改店内 pan*/tilt*。
 // ============================================================
@@ -55,7 +55,7 @@ public:
     bool sendSelfCheck(const bool on) const { return sendPresetting(0xd3, on); }
     // 角度实时回传开关（0xc8；开 = 持续上报，关 = 停止）。
     bool sendAngleRealtime(const bool on) const { return sendPresetting(0xc8, on); }
-    // 单次角度查询（设备回 0x59/0x5b 应答帧，parseData 折滑窗——收发词汇在本官邸团圆）。
+    // 单次角度查询（设备回 0x59/0x5b 应答帧，onSink 折滑窗——收发词汇在本官邸团圆）。
     bool sendQueryLongitude() const { return handle().send(makeCommand(0x00, 0x51)); }
     bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
 
@@ -79,36 +79,35 @@ public:
         return SqafConfig::expectedDurationMs;
     }
 
-    // ── 设备级中止命令（awaiter 递回 submitRun 落地，取消路径 finishRun 发）：让云台真正停转 ──
+    // ── 设备级中止命令（awaiter 递回 Device::start 落地，取消路径 finishRun 发）：让云台真正停转 ──
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
 
 private:
-    // 收集器按 mode 出（唯一私有虚工厂，[主] startRun 现场衍生上架）：Angle 判到位
-    // （target/angleTol 从 meta/宪法取）、Direc 判速度归零（无参数）。
-    [[nodiscard]] std::unique_ptr<SerialCollector> makeCollector(const SerialMoveMeta &meta) const override
-    {
-        if (meta.mode == SerialMoveMeta::Mode::Angle)
-            return std::make_unique<SerialAngleCollector>(meta.value, SqafConfig::angleTol);
-        return std::make_unique<SerialDirecCollector>();
-    }
-
-    // ── RX 语义解析（覆写 Device 私有虚，[worker]，每包必经——独立于任务存活）──────
+    // ── RX 政策口（覆写 Device 私有虚 onSink，[worker]——原 parseData 语义解析 + SerialCollector
+    //    家族判到位收编一站；收集器家族已随删减令处决）──────
     // 政策宿主 SerialHandle 成帧后上抛**完整已校验帧**（信封归 Handle，语义归官邸；现逐帧
-    // 上抛——FrameSize 步长切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗，本批出现
-    // 过经纬度应答才有产出——产出即滑窗快照
-    // [cur_h, cur_v, prev_h, prev_v]（SerialCollector 按此布局判到位，族级 RX 契约），顺手刷
-    // 状态栏实时角度（AppStatusBar setter 是 signal，跨线程安全）。返回 fromRawData 零拷贝
-    // 视图，作双流喂入的 data 流（本族收集器选它，raw 占位）：消费（SerialCollector::doFeed
-    // 深拷贝）在同一次回调栈内同步完成，angle_ 到下一包前不变。
-    QByteArray parseData(const QByteArray &frames) override
+    // 上抛——FrameSize 步长切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗
+    // [cur_h, cur_v, prev_h, prev_v]，本批出现过经纬度应答才判到位，顺手刷状态栏实时角度
+    // （AppStatusBar setter 是 signal，跨线程安全）。判到位（原 Angle/Direc 收集器判据，
+    // 种类分派收在此）：速度归零（cur == prev——设备同源同精度，严格 ==；滑窗初值 0 只存活
+    // 到首帧，不构成误判）+ Angle 模式再判贴近目标（target/angleTol 从 meta/宪法取）。
+    // 到位即交付滑窗快照（深拷——angle_ 是本官邸长寿成员，跨 run 持续跟踪不清零：新 run
+    // 首包前"云台停在上次目标"本就是物理事实，判据以当前 meta 为参照天然正确）。
+    [[nodiscard]] QByteArray onSink(const QByteArray &frames, const SerialMoveMeta &meta) override
     {
         bool got = false;
-        for (qsizetype i = 0; i + SerialProcesser::FrameSize <= frames.size(); i += SerialProcesser::FrameSize)
+        for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
             got |= fold(frames.constData() + i);
         if (!got)
             return {};
         statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
-        return QByteArray::fromRawData(reinterpret_cast<const char *>(angle_), sizeof angle_);
+        if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
+            return {}; // 速度未归零：仍在转
+        if (meta.mode == SerialMoveMeta::Mode::Angle &&
+            (std::abs(angle_[0] - meta.value[0]) >= SqafConfig::angleTol ||
+             std::abs(angle_[1] - meta.value[1]) >= SqafConfig::angleTol))
+            return {}; // 停着但不在目标上（未启动/半途）：继续等
+        return {reinterpret_cast<const char *>(angle_), sizeof angle_}; // 到位：交付滑窗快照
     }
 
     // 应答帧型词汇（帧内第 3 字节；与下方 TX 词汇同典团圆——那边"说"，这边"听"）。
@@ -172,13 +171,13 @@ private:
         return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
     }
 
-    // 4B 命令 payload 成词内核（长度契约取协议器的 CommandSize——只借长度，不借含义）。
+    // 4B 命令 payload 成词内核（长度契约取政策宿主 SerialHandle 的 CommandSize——只借长度，不借含义）。
     [[nodiscard]] static QByteArray makeCommand(const quint8 cmd1, const quint8 cmd2,
                                                 const quint8 d1 = 0, const quint8 d2 = 0)
     {
-        const char b[SerialProcesser::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
-                                                      static_cast<char>(d1), static_cast<char>(d2)};
-        return {b, SerialProcesser::CommandSize};
+        const char b[SerialHandle::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
+                                                   static_cast<char>(d1), static_cast<char>(d2)};
+        return {b, SerialHandle::CommandSize};
     }
 
     enum Direction : quint8
@@ -214,7 +213,7 @@ private:
         return latitude / 100.0;
     }
 
-    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（parseData 折入）
+    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（onSink 折入；跨 run 持续跟踪不清零）
 };
 
 inline const PanTiltModel SqafDevice::kModel{SqafConfig::panMin, SqafConfig::panMax,

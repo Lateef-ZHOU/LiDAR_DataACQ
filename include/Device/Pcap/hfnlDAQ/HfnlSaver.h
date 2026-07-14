@@ -10,7 +10,8 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Device/Pcap/PcapCollector.h" // PcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；FramePtr 随 CollectorBase.h 来）
+#include "Device/Pcap/PcapAcqMeta.h" // PcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；文件曾名 PcapCollector.h）
+#include "Device/SessionBase.h" // FramePtr（帧词汇——设备栈底座；原随 CollectorBase.h 来，收集器家族已处决）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
@@ -32,8 +33,8 @@
 class HfnlSaver
 {
 public:
-    // 处理产物的指针词汇（谱/风速列是 HOM/CDL 管线自己的词汇，随本类走；帧词汇 FramePtr、
-    // 出处与路径辅助 PcapAcqMeta 在族级词汇 PcapCollector.h——原载体类已删，直接消费二元组）
+    // 处理产物的指针词汇（谱/风速列是 HOM/CDL 管线自己的词汇，随本类走；帧词汇 FramePtr
+    // 住 SessionBase.h 底座、出处与路径辅助 PcapAcqMeta 在族级词汇 PcapAcqMeta.h——直接消费二元组）
     using SpecPtr = vtkSmartPointer<vtkUnsignedLongLongArray>;
     using WindVecPtr = std::shared_ptr<const QVector<double>>;
 
