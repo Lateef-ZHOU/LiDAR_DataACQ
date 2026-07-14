@@ -41,79 +41,73 @@ public:
 };
 
 // ============================================================
-// SleepSession — 截止等待连接主体（Session<SleepParams>；持久对象，open 永不失败）
+// SleepConn — 睡眠连接句柄（shared_ptr 载体：促断标志 + 截止表 + 同步原语）。**新连接
+// 新对象**：上次促断标志与旧表随旧句柄湮灭，"open 复位点"纪律结构性消亡。无外部资源
+// ——默认析构即拆解（原 close no-op 的等价物）。原 mutable 家族正名：状态不再挂 const
+// 会话的 this 上，const 原语改非 const 句柄天经地义。
+// ============================================================
+struct SleepConn
+{
+    using Clock = std::chrono::steady_clock;
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool break_ = false;                        // breakLoop → loop 退出（互斥保护）
+    std::optional<Clock::time_point> deadline;  // 空 = 未起表
+    qint32 intervalMs = 0;                      // 本次表长（到点回传，物尽其用）
+};
+
+// ============================================================
+// SleepSession — 截止等待连接主体（Session<SleepParams, SleepConn>；持久对象，open 永不
+// 失败——make_shared 产全新句柄即"连接"）
 //
-// 无线协议、无连接资源（close = no-op；open = "新连接新状态"复位：break_ / 残留表清零
-// ——持久对象跨连接，上次促断标志与旧表不得毒化新连接）。
+// 无线协议、无外部资源。句柄即状态（三十三续）：上下架/promote 保活全在模板层，本类
+// 零成员——四原语纯句柄操作。
 //   · loop  [worker]   无表 → cv.wait 睡；有表 → wait_until 到点经基类 onData_ 递交、撤表；
 //                      被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
 //   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
 //                      互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepSession final : public Session<SleepParams>
+class SleepSession final : public Session<SleepParams, SleepConn>
 {
+    Q_OBJECT // 虚信号覆写需要元对象（moc 支持模板基类的具体派生）
+
 public:
     using Session::Session; // (statusBar, onData) 直达基类
+    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)（对仗 Handle 的 QList 皮收编）
 
     ~SleepSession() override { stop(); } // 析构纪律：对象完整期 join（虚原语仍在架）
 
-    // [任意线程] 打断等待（公开虚，无皮；const=可并发调用——mutable 成员全在互斥下，内同步故诚实）。
-    void breakLoop() const override
-    {
-        {
-            std::lock_guard lk(m_);
-            break_ = true;
-        }
-        cv_.notify_all();
-    }
-
-    // 起 / 撤表（公开直发口；wire 解码与 loop 到点的编码对称；const=可并发调用——表状态在
-    //   互斥下改，内同步）。
-    bool send(const QByteArray &cmd) const override
-    {
-        const qint32 ms = SleepProtocol::decodeMs(cmd);
-        {
-            std::lock_guard lk(m_);
-            if (ms < 0)
-                deadline_.reset();
-            else
-            {
-                intervalMs_ = ms;
-                deadline_ = Clock::now() + std::chrono::milliseconds(ms);
-            }
-        }
-        cv_.notify_all();
-        return true;
-    }
+signals:
+    // 虚信号覆写（模板层 protected 纯虚的 moc 兑现——携参信号的参数类型属模板域，非模板
+    // 基类给不了真信号，虚派发即发射 [三十五续正名复辟]；空占位参数纯凑形制）。
+    void connectionChanged(bool connected, const SleepParams &params) override;
 
 private:
-    // 伪设备永不失败；兼"新连接新状态"复位点（空占位参数不具名）。
-    [[nodiscard]] bool open(const SleepParams &) override
+    // 伪设备永不失败：全新句柄即全新连接状态（空占位参数不具名）。
+    [[nodiscard]] std::shared_ptr<SleepConn> open(const SleepParams &) override
     {
-        std::lock_guard lk(m_);
-        break_ = false;
-        deadline_.reset();
-        return true;
+        return std::make_shared<SleepConn>();
     }
 
     // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点经基类 onData_ 递交、
     //   撤表；被 send/breakLoop 唤醒即回头重审状态。唯一退出路径 breakLoop → 永远 clean。
-    [[nodiscard]] bool loop() override
+    [[nodiscard]] bool loop(std::shared_ptr<SleepConn> c) override
     {
-        std::unique_lock lk(m_);
-        while (!break_)
+        std::unique_lock lk(c->m);
+        while (!c->break_)
         {
-            if (!deadline_)
+            if (!c->deadline)
             {
-                cv_.wait(lk); // 无表：睡到被 send / breakLoop 唤醒
+                c->cv.wait(lk); // 无表：睡到被 send / breakLoop 唤醒
                 continue;
             }
-            if (cv_.wait_until(lk, *deadline_) != std::cv_status::timeout)
+            if (c->cv.wait_until(lk, *c->deadline) != std::cv_status::timeout)
                 continue; // 中途被唤醒（改表 / 撤表 / 停）：回头重审状态
-            if (!deadline_ || Clock::now() < *deadline_)
+            if (!c->deadline || SleepConn::Clock::now() < *c->deadline)
                 continue; // 虚假到点或表已被改：再等
-            const qint32 ms = intervalMs_;
-            deadline_.reset();
+            const qint32 ms = c->intervalMs;
+            c->deadline.reset();
             lk.unlock();
             onData_(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样上抛实际时长）
             lk.lock();
@@ -121,16 +115,38 @@ private:
         return true;
     }
 
-    void close() override {} // 无连接资源（幂等 no-op）
+    // [任意线程] 打断等待。判空归此：空 = 未连接 no-op。
+    void breakLoop(std::shared_ptr<SleepConn> c) const override
+    {
+        if (!c)
+            return;
+        {
+            std::lock_guard lk(c->m);
+            c->break_ = true;
+        }
+        c->cv.notify_all();
+    }
 
-    // mutable 家族：const（=可并发调用）入口 breakLoop/send 的内同步状态——全部只在 m_ 锁下读写，
-    // mutable 不是撒谎而是"位可变、语义线程安全"的正规写法（互斥/条件变量本就惯例 mutable）。
-    using Clock = std::chrono::steady_clock;
-    mutable std::mutex m_;
-    mutable std::condition_variable cv_;
-    mutable bool break_ = false;                        // breakLoop → loop 退出（互斥保护；open 复位）
-    mutable std::optional<Clock::time_point> deadline_; // 空 = 未起表（open 复位）
-    mutable qint32 intervalMs_ = 0;                     // 本次表长（到点回传，物尽其用）
+    // [任意线程] 起 / 撤表（wire 解码与 loop 到点的编码对称；表状态互斥下改，与 loop 并发
+    // 安全）。判空归此：空 = 未连接返 false。
+    bool send(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
+    {
+        if (!c)
+            return false;
+        const qint32 ms = SleepProtocol::decodeMs(cmd);
+        {
+            std::lock_guard lk(c->m);
+            if (ms < 0)
+                c->deadline.reset();
+            else
+            {
+                c->intervalMs = ms;
+                c->deadline = SleepConn::Clock::now() + std::chrono::milliseconds(ms);
+            }
+        }
+        c->cv.notify_all();
+        return true;
+    }
 };
 
 // ============================================================
@@ -143,7 +159,7 @@ class SleepHandle : public HandleBase<SleepSession>
 public:
     using HandleBase::HandleBase;
 
-    ~SleepHandle() override { session().stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架）
+    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架；stop 内含 session().stop()）
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
@@ -162,12 +178,12 @@ private:
 // 词典（SleepProtocol）在型号夹 Device/Sleep/stdSleep/——跟真实设备一样的分层（睡眠的
 // "协议"含词典故随型号夹；Serial/Pcap 的纯传输协议住族根）。
 //
-// 伪设备没有 UI 连接入口，构造即自连——三层分离下自连也走标准姿势：session().start()
-// 异步起线程（open 永真），connectionChanged(true) 信号（queued 落主线程）驱动
-// handle().start()（"上级连接要求下级连接"的时序由信号保证——紧跟着同步调必撞
-// isOpen=false）。其余（tryLock/releaseLock/stop/start 运行、看门狗兜底）全部继承自
-// Device<SleepHandle, int>——meta 即"等多少毫秒"（一次等待的唯一事实源，命令/看门狗由
-// RunAwaiter 经官邸公开 build 口衍生，判齐在官邸 onSink——收到点帧即成品）。
+// 伪设备没有 UI 连接入口，构造即自连——联动内迁（三十四续）后一行 handle().start()：
+// 发起连接，携参 connectionChanged(true) 由 HandleBase 联动槽自动激活（原本类
+// connect + 两级 start 的信号驱动样板整体收编基类）。其余（tryLock/releaseLock/stop/
+// start 运行、看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"
+// （一次等待的唯一事实源，命令/看门狗由 RunAwaiter 经官邸公开 build 口衍生，判齐在官邸
+// onSink——收到点帧即成品）。
 // 薄类真内容 = 自连对称 + 撤表停机命令（build 口与 onSink 留给官邸，本类仍抽象）。
 // ============================================================
 class SleepDevice : public Device<SleepHandle, int>
@@ -178,18 +194,11 @@ public:
     explicit SleepDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : Device(statusBar, parent)
     {
-        // 构造即自连（信号驱动两级 start——伪设备是"UI 手动同步"的机内特例）。
-        connect(&handle().session(), &SessionBase::connectionChanged, this,
-                [this](const bool connected)
-                {
-                    if (connected)
-                        handle().start(SleepParams{});
-                });
-        handle().session().start(SleepParams{});
+        handle().start(SleepParams{}); // 构造即自连（联动内迁：激活随连接信号自动）
     }
 
     // 对称：构造自连 ↔ 析构断联（~SleepHandle 也会兜底停，但显式更清楚——此刻对象完整）。
-    ~SleepDevice() override { handle().session().stop(); }
+    ~SleepDevice() override { handle().stop(); }
 
     // 设备级中止命令：撤表（awaiter 取材、随 start 提交落地，取消路径 finishRun 发它把会话
     // 的截止表撤掉——主动知识上交后 Device 只见数据，公开虚随基类声明域走）。

@@ -8,7 +8,6 @@
 #include <QByteArray>
 #include <QIODevice>
 #include <QList>
-#include <QMutex>
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
@@ -32,45 +31,58 @@
 //   SerialCollector.h，收集器家族随删减令处决后迁本文件别名之前——判到位逻辑进官邸 onSink。）
 
 // ============================================================
-// SerialSession — 串口连接生命周期主体（Session<SerialParams>；持久对象——连接生灭 ≠
-// 对象生灭，sp_port* 是可再生内部资源：open 建 / close 拆 / 断线重建）
-//
-// 五原语：open（找端口/开/配参 + break_ 复位）/ loop（阻塞收循环，字节经基类 onData_
-// 上抛）/ close（拆资源）/ breakLoop（置标志，不碰资源零锁）/ send（完整帧直发，锁内判
-// 资源）。RX 未成帧字节块经 onData_（Handle 注入，自带激活门）直通 SerialHandle::onSink
-// 成帧；TX 完整帧由 SerialHandle::send 上信封后经 rawSend 抵达本层 send 原语。
+// SerialConn — 串口连接句柄（shared_ptr 载体：端口资源 + 促断标志）。**新连接新对象**：
+// 上次促断标志随旧句柄湮灭，"open 复位点"纪律结构性消亡。拆解知识住析构（sp 双步拆）
+// ——自家类型析构自带，默认删除器即拆资源（对比 pcap_t 外来不透明类型须注入 &pcap_close）。
 // ============================================================
-class SerialSession final : public Session<SerialParams>
+struct SerialConn
 {
+    ~SerialConn()
+    {
+        if (!port)
+            return; // open 装配路径担保非空；判空只为析构自洽，不依赖装配侧承诺
+        sp_close(port);
+        sp_free_port(port);
+    }
+
+    sp_port *port = nullptr;         // open 装配成功才入住（构造后即赋，不半开）
+    std::atomic<bool> break_{false}; // breakLoop → loop 退出（atomic 内同步）
+};
+
+// ============================================================
+// SerialSession — 串口连接生命周期主体（Session<SerialParams, SerialConn>；持久对象——
+// 连接生灭 ≠ 对象生灭，SerialConn 是可再生连接句柄：open 产 / 断线重建）
+//
+// 四原语：open（找端口/开/配参，产句柄）/ loop（阻塞收循环，字节经基类 onData_ 上抛）/
+// breakLoop（置句柄内标志）/ send（完整帧直发）。句柄即状态（三十三续）：上下架/promote
+// 保活全在模板层，本类零成员零锁——send [任意线程] 到手的句柄引用已被 promote 续命，
+// 与 worker 拆资源零竞态。RX 未成帧字节块经 onData_（Handle 注入，自带激活门）直通
+// SerialHandle::onSink 成帧；TX 完整帧由 SerialHandle::send 上信封后经 rawSend 抵达本层
+// send 原语。
+// ============================================================
+class SerialSession final : public Session<SerialParams, SerialConn>
+{
+    Q_OBJECT // 虚信号覆写需要元对象（moc 支持模板基类的具体派生）
+
 public:
     using Session::Session; // (statusBar, onData) 直达基类
+    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)（对仗 Handle 的 QList 皮收编）
 
     ~SerialSession() override { stop(); } // 析构纪律：对象完整期 join（虚原语仍在架）
 
-    // [任意线程] 置标志，loop 在 ≤kPollMs 内退出（clean）。不碰资源——零锁（atomic 内同步）。
-    void breakLoop() const override { break_.store(true, std::memory_order_relaxed); }
-
-    // [任意线程] 原始发送原语：完整帧原样上线。锁内判资源（与 worker close 的窗口自证；
-    // 资源空 = 未连 false）。与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立
-    // （Windows 上各持一套 OVERLAPPED）。
-    bool send(const QByteArray &data) const override
-    {
-        QMutexLocker lock(&m_);
-        if (!port_)
-            return false;
-        return sp_blocking_write(port_, data.constData(), data.size(), kSendTimeoutMs) ==
-               static_cast<int>(data.size());
-    }
+signals:
+    // 虚信号覆写（模板层 protected 纯虚的 moc 兑现——携参信号的参数类型属模板域，非模板
+    // 基类给不了真信号，虚派发即发射 [三十五续正名复辟]；同型族联合即原型）。
+    void connectionChanged(bool connected, const SerialParams &params) override;
 
 private:
-    // 真连接：找端口 → 开 → 配参（失败自清纪律：任一步败即 close 收拾半成品）；兼
-    // "新连接新状态"复位点（break_ 清零——持久对象跨连接，上次促断标志不得毒化新连接）。
-    [[nodiscard]] bool open(const SerialParams &params) override
+    // 真连接：找端口 → 开 → 配参 → 包成句柄（失败自清纪律：任一步败即 close 收拾半成品，
+    // 返回空；促断标志住新句柄——天然全新，无复位动作）。
+    [[nodiscard]] std::shared_ptr<SerialConn> open(const SerialParams &params) override
     {
-        break_.store(false, std::memory_order_relaxed);
         sp_port *p = nullptr;
         if (sp_get_port_by_name(params.portInfo.portName.toLocal8Bit().constData(), &p) != SP_OK)
-            return false;
+            return nullptr;
         const bool ok = sp_open(p, SP_MODE_READ_WRITE) == SP_OK &&
                         sp_set_baudrate(p, params.baudRate) == SP_OK && sp_set_bits(p, params.dataBits) == SP_OK &&
                         sp_set_parity(p, params.parity) == SP_OK && sp_set_stopbits(p, params.stopBits) == SP_OK &&
@@ -79,22 +91,22 @@ private:
         {
             sp_close(p); // 对未 open 成功的端口是无害 no-op
             sp_free_port(p);
-            return false;
+            return nullptr;
         }
-        QMutexLocker lock(&m_);
-        port_ = p; // 装配完成才上架（成员不半开）
-        return true;
+        auto c = std::make_shared<SerialConn>();
+        c->port = p; // 装配完成才入住（句柄不半开）
+        return c;
     }
 
     // [worker] 阻塞收循环：read_next 一有数据就经基类 onData_ 上抛（fromRawData 零拷贝
     //   视图——直通 SerialHandle::onSink，append 进缓冲即深拷，视图寿命恰好覆盖）；
     //   返回 0=超时空转（轮询 break_）；<0=I/O 错 → 重连。
-    [[nodiscard]] bool loop() override
+    [[nodiscard]] bool loop(std::shared_ptr<SerialConn> c) override
     {
         QByteArray buf(kChunkBytes, Qt::Uninitialized);
-        while (!break_.load(std::memory_order_relaxed))
+        while (!c->break_.load(std::memory_order_relaxed))
         {
-            const int n = sp_blocking_read_next(port_, buf.data(), kChunkBytes, kPollMs);
+            const int n = sp_blocking_read_next(c->port, buf.data(), kChunkBytes, kPollMs);
             if (n < 0)
                 return false;
             if (n > 0)
@@ -103,25 +115,28 @@ private:
         return true;
     }
 
-    // [worker] 拆资源（幂等：空 = no-op——run 环形收尾会兜底二次调用）。
-    void close() override
+    // [任意线程] 置标志，loop 在 ≤kPollMs 内退出（clean）。判空归此：空 = 未连接 no-op；
+    // 零锁（atomic 内同步）。
+    void breakLoop(std::shared_ptr<SerialConn> c) const override
     {
-        QMutexLocker lock(&m_);
-        if (port_)
-        {
-            sp_close(port_);
-            sp_free_port(port_);
-            port_ = nullptr;
-        }
+        if (c)
+            c->break_.store(true, std::memory_order_relaxed);
+    }
+
+    // [任意线程] 原始发送原语：完整帧原样上线。判空归此：空 = 未连接返 false；值传份额
+    // 保活整个发送期。与 loop 的 blocking_read 并发安全：串口全双工，读写各自独立
+    // （Windows 上各持一套 OVERLAPPED）。
+    bool send(std::shared_ptr<SerialConn> c, const QByteArray &data) const override
+    {
+        if (!c)
+            return false;
+        return sp_blocking_write(c->port, data.constData(), data.size(), kSendTimeoutMs) ==
+               static_cast<int>(data.size());
     }
 
     static constexpr int kChunkBytes = 256;         // 单轮最大读取（7B 帧绰绰有余）
     static constexpr unsigned kPollMs = 100;        // read_next 超时 = break_ 轮询周期
     static constexpr unsigned kSendTimeoutMs = 500; // 写超时（7B@9600 约 7ms，宽裕）
-
-    sp_port *port_ = nullptr;                // [worker open/close，锁内写] 可再生连接资源
-    mutable QMutex m_;                       // send [任意] × close/open 上架 [worker] 的资源小锁
-    mutable std::atomic<bool> break_{false}; // breakLoop(const) → loop 退出（atomic 内同步；open 复位）
 };
 
 // ============================================================
@@ -139,7 +154,7 @@ class SerialHandle : public HandleBase<SerialSession>
 public:
     using HandleBase::HandleBase;
 
-    ~SerialHandle() override { session().stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架）
+    ~SerialHandle() override { stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架；stop 内含 session().stop()）
 
     // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
     static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧

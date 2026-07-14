@@ -113,9 +113,10 @@ public:
                         test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
             connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
 
-        // 连接状态自听（真信号住 Session——三层分离；worker 发，AutoConnection 自动
-        // queued 回主线程）：型号页显隐 + 协议层随动启停 + 状态栏装饰全在 onConnectionChanged。
-        connect(&runManager_.ptz().handle().session(), &SessionBase::connectionChanged,
+        // 连接状态自听（携参虚信号住具体 Session [三十五续]；worker 发，AutoConnection
+        // 自动 queued 回主线程）：型号页显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽
+        // （协议层随动启停已联动内迁 HandleBase；装饰数据取材信号参数，表单快照除役）。
+        connect(&runManager_.ptz().handle().session(), &SerialSession::connectionChanged,
                 this, &GMBDock::onConnectionChanged);
     }
 
@@ -176,35 +177,24 @@ public:
     } test;
 
 private slots:
-    // 串口连/断（三层分离：连接槽只启 Session——参数存 pending，Handle 激活由
-    // connectionChanged(true) 驱动；同型族机器参数 = 原始参数，双 start 同参直投无衍生）。
+    // 串口连/断——联合启动（联动内迁 [三十四续]：同型族联合即原型直投不留快照；激活随
+    // 携参信号由 HandleBase 联动槽自动完成，原"两级 start + 槽随动"样板出栈）。
     void onSerialConnect()
     {
-        pendingParams_ = SerialParams{
+        runManager_.ptz().handle().start(SerialParams{
             serial.serialPort.value(), serial.baudRate.value(), serial.dataBits.value(),
-            serial.stopBits.value(), serial.parity.value()};
-        runManager_.ptz().handle().session().start(pendingParams_);
+            serial.stopBits.value(), serial.parity.value()});
     }
-    void onSerialDisconnect()
-    {
-        runManager_.ptz().handle().stop();
-        runManager_.ptz().handle().session().stop();
-    }
+    void onSerialDisconnect() { runManager_.ptz().handle().stop(); }
 
-    // [主] 连接态一站槽（"上级连接要求下级连接"的 UI 手动同步落点）：协议层随动启停 +
-    // 状态栏装饰（原 Handle 装饰槽迁此——装饰数据 = 自持表单参数）+ 型号页显隐。
-    void onConnectionChanged(const bool connected)
+    // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：状态栏装饰（装饰
+    // 数据 = 信号所携参数——携参正名 [三十五续]，表单快照除役）+ 型号页显隐。
+    void onConnectionChanged(const bool connected, const SerialParams &params)
     {
         if (connected)
-        {
-            runManager_.ptz().handle().start(pendingParams_);
-            status_.setGMBSerialStatus(pendingParams_.portInfo.portName);
-        }
+            status_.setGMBSerialStatus(params.portInfo.portName);
         else
-        {
-            runManager_.ptz().handle().stop();
             status_.resetGMBSerialStatus();
-        }
         for (const int i : modelIdx_)
             tabs_->setTabVisible(i, connected);
     }
@@ -405,9 +395,7 @@ private:
 
     QPointer<QTabWidget> tabs_;     // 页容器（child，setWidget 归本 Dock 拥有）
     std::array<int, 2> modelIdx_{}; // 型号页（云台参数/测试）在容器里的 index（显隐用）
-    // [仅主] 连接表单快照（onSerialConnect 存）：connectionChanged(true) 槽以它激活 Handle
-    // 与装饰状态栏——三层手动同步的参数一致性。
-    SerialParams pendingParams_;
+    // （连接表单快照 pendingParams_ 已随携参信号除役——装饰数据取材信号参数 [三十五续]。）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。

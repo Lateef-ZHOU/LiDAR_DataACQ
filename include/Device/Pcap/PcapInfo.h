@@ -48,11 +48,11 @@
 //   ②′ Filter —— BPF 过滤器值对象（2026-07-13：**谓词 = 帧种的第三面**——构造 = TX 组包、
 //      读章 = RX 甄别、谓词 = 内核预滤，三面共用同一批偏移 / 枚举 / 定长机制事实；字节谓词
 //      ether[off:size]=val 取代 tcpdump 方言；**摊平范式**：各层 matchXxx 签名 = 本层 ctor
-//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 buildSessionParams）；
+//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapParams::buildFilter）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）。
-// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——PcapHandleParams[原名 PcapParams，原始
-//   参数]与 PcapSessionParams[会话机器参数]，2026-07-14。）
+// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——应用半边 PcapHandleParams、机器半边
+//   PcapSessionParams 与三十四续联合参数 PcapParams，2026-07-14。ARPEntry 词汇留本底座。）
 // ============================================================
 
 // ------------------------------------------------------------
@@ -187,7 +187,7 @@ private:
 // （std::optional 带空默认，nullopt = 不约束省略子句——哨兵版 matchIf 废：0 / 全零恢复为
 // 可匹配的普通线上值）；中间层 protected、叶层 public（matchRequest / matchReply / matchUDP）
 // ——与 ctor 链的域格局对齐。"哪些字段关心"的业务知识不住帧类，整体收拢到调用点
-// （PcapHandle::buildSessionParams）——帧类只剩纯机制，与 typeOf 读章同格。
+// （PcapParams::buildFilter——装配即构造）——帧类只剩纯机制，与 typeOf 读章同格。
 // （Filter 自身做伴随继承链以携带"我匹配什么"的类型担保——被否：为担保复制整条帧链 =
 //   平行类型体系，传"材料"不传"零件"的 ctor 链判例同样压住谓词链。）
 // **"Session 筛字段、Handle 认种类"分工定则**（2026-07-14 用户）：滤器（机器参数）是字段级
@@ -792,6 +792,24 @@ enum class FrameKind
         return FrameKind::Unknown; // 不在 Type 名单（VLAN/IPv6…）——枚举只命名认识的种类
     }
 }
+
+// ------------------------------------------------------------
+// ARPEntry —— 地址簿条目（IP ↔ MAC 绑定 + 该地址上的 UDP 服务端口）。名取 ARP 本义
+// （IP↔MAC 映射）；端口是工程扩展——本工程的"地址"语义 = 可收发 UDP 的一端（本机或
+// 对端），端口与地址同源配置、同条目携带。静态表住 PcapHandleParams（案 2 静态寻址的
+// 表化推广：本机条目 = mac 匹配网卡者，其余 = 对端，多对端就绪）；案 1（动态学习）复活
+// 时同词汇做学习表条目。
+// ------------------------------------------------------------
+class ARPEntry
+{
+public:
+    IPv4 ipv4;
+    MAC mac;
+    quint16 port = 0;
+
+    bool operator==(const ARPEntry &o) const { return ipv4 == o.ipv4 && mac == o.mac && port == o.port; }
+    bool operator!=(const ARPEntry &o) const { return !operator==(o); }
+};
 
 // ------------------------------------------------------------
 // NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip）

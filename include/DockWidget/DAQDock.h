@@ -71,11 +71,11 @@ public:
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-        // 连接状态自听（真信号住 Session——三层分离；worker 发，AutoConnection 自动
-        // queued 回主线程）：型号页显隐 + 协议层随动启停 + 状态栏装饰全在 onConnectionChanged
-        // ——"Session 连接与 Handle 激活的同步由顶层 UI 手动实现"的落点即此槽；
-        // 中央六图的显隐由 AppWindow 对同一信号各自接线——各管各的 widget。
-        connect(&runManager_.daq().handle().session(), &SessionBase::connectionChanged,
+        // 连接状态自听（携参虚信号住具体 Session [三十五续]；worker 发，AutoConnection
+        // 自动 queued 回主线程）：型号页显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽
+        // （协议层随动启停已联动内迁 HandleBase；装饰数据取材信号参数，表单快照除役）；
+        // 中央六图的显隐由 AppWindow 对同一信号各自接线。
+        connect(&runManager_.daq().handle().session(), &PcapSession::connectionChanged,
                 this, &DAQDock::onConnectionChanged);
     }
 
@@ -126,45 +126,36 @@ public:
     } test;
 
 private slots:
-    // 按钮 → 会话连接（三层分离：本槽只启 Session——原始参数存 pending，Handle 激活由
-    // connectionChanged(true) 驱动 [session().start 异步起线程，紧跟着同步激活必撞
-    // isOpen=false]；机器参数由 PcapHandle::buildSessionParams 静态衍生——UI 摆渡）。
+    // 按钮 → 联合启动（联动内迁 [三十四续]：激活随携参信号由 HandleBase 联动槽自动完成，
+    // 原"两级 start + 槽随动"的 UI 手动同步样板整体出栈）：表单六字段组装地址簿——
+    // [0] 本机条目（IP/端口 + 网卡 MAC）、[1] 设备条目；机器半边由 PcapHandle::start
+    // 收口经 PcapParams 构造就地衍生，本槽不识联合包，参数直投不留快照。
     void onConnect()
     {
-        pendingParams_ = PcapHandleParams{
-            network.networkInterface.value(), network.hostIPv4.value(),
-            static_cast<quint16>(network.hostPort.value()), network.deviceMAC.value(),
-            network.deviceIPv4.value(), static_cast<quint16>(network.devicePort.value())};
-        runManager_.daq().handle().session().start(PcapHandle::buildSessionParams(pendingParams_));
+        const NetworkInterfaceInfo iface = network.networkInterface.value();
+        runManager_.daq().handle().start(PcapHandleParams{
+            iface,
+            {{network.hostIPv4.value(), iface.macAddress, static_cast<quint16>(network.hostPort.value())},
+             {network.deviceIPv4.value(), network.deviceMAC.value(),
+              static_cast<quint16>(network.devicePort.value())}}});
     }
 
-    void onDisconnect()
-    {
-        runManager_.daq().handle().stop();
-        runManager_.daq().handle().session().stop();
-    }
+    void onDisconnect() { runManager_.daq().handle().stop(); }
 
-    // [主] 连接态一站槽（"上级连接要求下级连接"的 UI 手动同步落点）：
-    //   · 协议层随动——连上（含 Session 内政重连成功）即以 pending 参数激活 Handle，
-    //     断开（含断线）即停（数据断流的在飞 run 由看门狗超时兜底，此处不碰 Device）；
-    //   · 状态栏装饰（原 Handle 装饰槽迁此——装饰数据 = 自持表单参数，"槽自足"契约）；
+    // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：
+    //   · 状态栏装饰（装饰数据 = 信号所携联合参数的应用半边——携参正名 [三十五续]，
+    //     表单快照除役；地址簿经语义查询口取条目，不依赖组装序）；
     //   · 型号页显隐（宿主 Tab 不删页，index 恒定）。
-    void onConnectionChanged(const bool connected)
+    void onConnectionChanged(const bool connected, const PcapParams &params)
     {
-        if (connected)
-        {
-            runManager_.daq().handle().start(pendingParams_);
-            status_.setDAQNetworkStatus(pendingParams_.ifaceInfo.friendlyName,
-                                        pendingParams_.hostIPv4.toString(),
-                                        QString::number(pendingParams_.hostPort),
-                                        pendingParams_.deviceIPv4.toString(),
-                                        QString::number(pendingParams_.devicePort));
-        }
+        const ARPEntry *host = params.handle.hostEntry();
+        const ARPEntry *dev = params.handle.deviceEntry();
+        if (connected && host && dev)
+            status_.setDAQNetworkStatus(params.handle.ifaceInfo.friendlyName, host->ipv4.toString(),
+                                        QString::number(host->port), dev->ipv4.toString(),
+                                        QString::number(dev->port));
         else
-        {
-            runManager_.daq().handle().stop();
             status_.resetDAQNetworkStatus();
-        }
         for (const int i : modelIdx_)
             tabs_->setTabVisible(i, connected);
     }
@@ -276,10 +267,7 @@ private:
 
     QPointer<QTabWidget> tabs_;    // 页容器（child，setWidget 归本 Dock 拥有）
     std::array<int, 2> modelIdx_{}; // 型号页（采集参数/测试）在容器里的 index（显隐用）
-    // [仅主] 连接表单快照（onConnect 存）：connectionChanged(true) 槽以它激活 Handle 与
-    // 装饰状态栏——三层手动同步的参数一致性（Session 用的与 Handle 激活的同源，连接期
-    // 用户改表单不串味）。
-    PcapHandleParams pendingParams_;
+    // （连接表单快照 pendingParams_ 已随携参信号除役——装饰数据取材信号参数 [三十五续]。）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。

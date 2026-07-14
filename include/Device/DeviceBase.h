@@ -222,8 +222,8 @@ public:
     }
 
     // Handle 访问：const 版给发指令面（handle().send 皆 const）；非 const 版给连接触达面
-    // （UI 经层级住址 handle().session().start/stop、handle().start/stop——三层分离后
-    // 连接是真突变，不再走 const 化把戏）。
+    // （UI 经层级住址 handle().start/stop 一次到位 [联动内迁]、装饰接线经 handle().session()
+    // 连信号——连接是真突变，不再走 const 化把戏）。
     [[nodiscard]] const HandleT &handle() const { return handle_; }
     [[nodiscard]] HandleT &handle() { return handle_; }
 
