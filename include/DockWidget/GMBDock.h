@@ -113,10 +113,10 @@ public:
                         test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
             connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
 
-        // 连接状态自听（携参虚信号住具体 Session [三十五续]；worker 发，AutoConnection
-        // 自动 queued 回主线程）：型号页显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽
-        // （协议层随动启停已联动内迁 HandleBase；装饰数据取材信号参数，表单快照除役）。
-        connect(&runManager_.ptz().handle().session(), &SerialSession::connectionChanged,
+        // 连接状态自听（三十七续 session 不出借——接 Handle 的转发信号 [Session 携参虚
+        // 信号 → HandleBase 联动虚 → 具体 Handle signals 转发]）：型号页显隐 + 状态栏
+        // 装饰在 onConnectionChanged——纯 UI 槽（装饰数据取材信号参数）。
+        connect(&runManager_.ptz().handle(), &SerialHandle::connectionChanged,
                 this, &GMBDock::onConnectionChanged);
     }
 

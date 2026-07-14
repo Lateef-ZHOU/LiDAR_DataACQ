@@ -32,8 +32,8 @@ struct SerialPortInfo
 // ------------------------------------------------------------
 // SerialParams —— 云台串口连接参数（libserialport 词汇：裸 int + sp_parity）
 //
-// 持整个 SerialPortInfo（对仗 PcapHandleParams 持 NetworkInterfaceInfo）：枚举给出的设备
-// 信息原样入参，身份比较由 info 自己定义（按 portName）。
+// 持整个 SerialPortInfo：枚举给出的设备信息原样入参，身份比较由 info 自己定义（按
+// portName）。（Pcap 侧原对仗形态已亡——三十六续 ifaceInfo 退出连接参数。）
 // ------------------------------------------------------------
 struct SerialParams
 {

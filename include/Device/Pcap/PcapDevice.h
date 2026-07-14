@@ -13,127 +13,78 @@
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Params + Session + Handle + Device，一文件）
 //
-//   PcapSessionParams（机器半边） + PcapHandleParams（应用半边：网卡 + 地址簿） + PcapParams（联合）
-//     → PcapSession（连接生命周期主体：Session<PcapParams, pcap_t> + pcap 四原语）
-//       → PcapHandle（族协议政策宿主：start 收口衍生装配 + onSink 甄别 + send 查表组包）
+//   ARPEntry（地址簿条目） + PcapHandleParams（应用半边：对端表 + host） + PcapParams（联合）
+//     → PcapSession（连接生命周期主体：Session<PcapParams, pcap_t> + pcap 四原语 + buildFilter 谓词衍生）
+//       → PcapHandle（族协议政策宿主：onSink 甄别分派；TX 政策待定盘暂承直通默认）
 //         → PcapDevice = Device<PcapHandle, PcapAcqMeta>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
 // （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的具体类因此都很薄——遂合并
-// 一文件，减少文件数量。**参数各归其类之前**（2026-07-14 用户令；三十四续联合参数化：
-// PcapParams = 机器半边 + 应用半边一包到底，异型族的双参模板轴随之消亡）。ARPEntry /
-// NetworkInterfaceInfo + 枚举独立在 PcapInfo.h（词汇底座与 UI 组合框的轻量入口，不必为了
-// 数据结构拖进本文件的设备栈重依赖）。本层对 UI 零认知：按钮接线由 Dock（上层）经 handle() 完成。
+// 一文件，减少文件数量。**参数各归其类之前**（2026-07-14 用户令；三十四续联合参数化 +
+// 三十六续瘦身：机器半边 = 裸设备名 [PcapSessionParams 亡于 filter 现场衍生 + 单字段不
+// 立表]，异型族的双参模板轴随之消亡）。NetworkInterfaceInfo + 枚举独立在 PcapInfo.h
+// （UI 组合框的轻量入口，不必为了数据结构拖进本文件的设备栈重依赖）。本层对 UI 零认知：
+// 按钮接线由 Dock（上层）经 handle() 完成。
 // ============================================================
 
 // ============================================================
-// PcapSessionParams —— 会话**机器参数**（衍生物：PcapParams 构造期自应用半边一次衍生落座
-// [装配即构造]——衍生确定性故不判等，重连判据只看应用半边）。Session 消费面 =
-// pcap_open_live（设备名）+ pcap_compile（过滤器）：对 IP / 端口 / MAC 零认知——
-// 纯 I/O 机器的参数形态，应用语义止步于 Handle。
-// （2026-07-14 自 PcapInfo.h 迁入：参数是宿主类的 ParamType 契约，各归其类之前对读——当年
-//   住词汇底座的理由是 Protocol<ParamT> 契约签名，处理器已亡。Filter 谓词仍住 PcapInfo.h
-//   帧族——谓词是帧种的第三面，跟帧走不跟参数走。）
+// ARPEntry —— 地址簿条目（IP ↔ MAC 绑定 + 该地址上的 UDP 服务端口）。名取 ARP 本义
+// （IP↔MAC 映射）；端口是工程扩展——本工程的"地址"语义 = 可收发 UDP 的一端，端口与
+// 地址同源配置、同条目携带。2026-07-14 三十六续自 PcapInfo.h 迁此（"留在 Info 没啥意义"
+// ——唯一消费者是下方参数，各归宿主类之前）；案 1（动态学习）复活时同词汇做学习表条目。
 // ============================================================
-class PcapSessionParams
+class ARPEntry
 {
 public:
-    QString pcapDeviceName;
-    Filter filter;
+    IPv4 ipv4;
+    MAC mac;
+    quint16 port = 0;
+
+    bool operator==(const ARPEntry &o) const { return ipv4 == o.ipv4 && mac == o.mac && port == o.port; }
+    bool operator!=(const ARPEntry &o) const { return !operator==(o); }
 };
 
 // ============================================================
-// PcapHandleParams —— **原始参数**（应用语义的唯一事实源，2026-07-14 三十四续瘦身：网卡 +
-// 静态地址簿两件）。六元组散字段（host/device 的 IP/MAC/端口四散六字段）收编进
-// QList<ARPEntry>：本机条目 = mac 匹配 ifaceInfo.macAddress 者，其余 = 对端（当前单设备 =
-// 首个对端条目；多对端就绪——谓词逐条 or、send 语义届时再扩）。案 2 静态寻址不变：组包
-// 直读表，无学习无探测无补射（现役采集卡不答 ARP；案 1 复活时学习表与本表同词汇）。
-// 表内容变更触发重连判据属正确语义：地址簿变了即对端拓扑变了。
+// PcapHandleParams —— **应用参数**（三十六续对齐系统 ARP 表语义：邻居缓存**不含本机**——
+// arpTable 只装对端，本机三元组 host 单列 [用户备选形态拍板]）。ifaceInfo 消亡：本机 MAC
+// 收编 host.mac，pcapDeviceName 是机器参数直升联合包机器半边——hostEntry/deviceEntry
+// 查询口随之无事可查（本机即 host、对端即表条目，当前单设备 = arpTable 首条）。
+// 案 2 静态寻址不变：组包直读，无学习无探测无补射（现役采集卡不答 ARP；案 1 复活时
+// 学习表与 arpTable 同词汇）。内容变更触发重连判据属正确语义：地址簿变了即拓扑变了。
 // ============================================================
 class PcapHandleParams
 {
 public:
-    NetworkInterfaceInfo ifaceInfo;
-    QList<ARPEntry> arpTable; // 静态地址簿（本机 + 对端们；条目含该端 UDP 服务端口）
-
-    // ── 地址簿查询（查自己的表——参数自身的知识；判空归调用者，返回指向自身条目的裸
-    // 指针，现场消费寿命自明）──
-    // 本机条目 = mac 匹配网卡者。
-    [[nodiscard]] const ARPEntry *hostEntry() const
-    {
-        for (const auto &e : arpTable)
-            if (e.mac == ifaceInfo.macAddress)
-                return &e;
-        return nullptr;
-    }
-
-    // 对端条目 = 首个非本机者（当前单设备语义；多对端时消费方需指名寻址，届时再扩）。
-    [[nodiscard]] const ARPEntry *deviceEntry() const
-    {
-        for (const auto &e : arpTable)
-            if (e.mac != ifaceInfo.macAddress)
-                return &e;
-        return nullptr;
-    }
+    QList<ARPEntry> arpTable; // 静态地址簿：对端们（对齐系统 ARP 表——首条 = 当前设备）
+    ARPEntry host;            // 本机三元组（IP/MAC/端口——MAC 即原 ifaceInfo.macAddress 的收编居所）
 
     bool operator==(const PcapHandleParams &o) const
     {
-        return ifaceInfo == o.ifaceInfo && arpTable == o.arpTable;
+        return arpTable == o.arpTable && host == o.host;
     }
     bool operator!=(const PcapHandleParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
 // PcapParams —— **联合连接参数**（三十四续，用户裁"Session 前面加一个联合参数类型"）：
-// 机器半边 + 应用半边一包到底——Handle::start 整包递 Session（Session 只消费 .session、
-// 携带不识 .handle——"Handle 的参数让 Session 看见是这种设计的小代价"[用户]），连接成功
-// 联动激活时 Handle 整包上架、政策只取材 .handle。**装配即构造**（三十五续，用户裁
-// "HandleParams 已经推导不出 SessionParams，唯一的办法是优化 PcapParams 的构造函数"）：
-// 应用半边进门，机器半边（设备名 + BPF 谓词）构造期衍生落座——联合包的装配知识住联合包
-// 自己的构造函数，衍生物 = 构造期不变量。判等只看应用半边（衍生确定性，重连判据不重复问）。
+// 机器半边 + 应用半边一包到底——Handle::start 整包递 Session（Session 消费 .pcapDeviceName
+// 开卡、经 buildFilter 消费 .handle 装滤 [谓词衍生归 Session 子类，三十六续]），连接成功
+// 联动激活时 Handle 整包上架、政策只取材 .handle。**纯聚合回归**（三十六续："HandleParams
+// 根本推不出 PcapParams"——explicit 衍生构造死 [ifaceInfo 亡后设备名不在应用半边内，
+// 推导链断]，UI 两半边分别填、手工聚合即正道）。判等两半边都看（设备名变 = 换卡，
+// 与地址簿同为重连判据——机器半边不再是衍生物而是真参数）。
 // ============================================================
 class PcapParams
 {
 public:
-    PcapParams() = default; // 缺省态（Session 的 params_ 成员在 start 前的空占位——无连接语义）
+    QString pcapDeviceName;  // 机器半边（Session 开卡消费；UI 网卡框直填——机器参数直达）
+    PcapHandleParams handle; // 应用半边（地址簿——Handle 政策取材；BPF 谓词由 Session 现场衍生）
 
-    // 装配即构造：机器半边就地衍生（谓词组合见 buildFilter——业务申告收拢于此）。
-    explicit PcapParams(PcapHandleParams handleParams)
-        : session{handleParams.ifaceInfo.pcapDeviceName, buildFilter(handleParams)},
-          handle(std::move(handleParams))
+    bool operator==(const PcapParams &o) const
     {
+        return pcapDeviceName == o.pcapDeviceName && handle == o.handle;
     }
-
-    PcapSessionParams session; // 机器半边（Session 消费面：设备名 + BPF 过滤器）
-    PcapHandleParams handle;   // 应用半边（Handle 政策取材：网卡 + 地址簿）
-
-    bool operator==(const PcapParams &o) const { return handle == o.handle; }
     bool operator!=(const PcapParams &o) const { return !operator==(o); }
-
-private:
-    // BPF 谓词衍生（**全部业务组合收拢于此**——谓词链摊平范式：帧类谓词纯机制、全字段
-    // any-able，"哪些字段关心"是本调用点的业务申告）——**"Session 筛字段、Handle 认种类"
-    // 的分工**：此处申告的字段谓词即字段级筛选的唯一岗（onSink 信任放行结果不重复判）：
-    //   · 问本机的 ARP request（tpa = 本机条目 IP，应答支材料；案 2 无学习故 reply 支不
-    //     放行——案 1 复活时补一句 matchReply）；本机条目缺失则不放行任何 ARP（应答功能
-    //     诚实关闭，不做无谓词的泛应答）；
-    //   · 每个对端条目 → 本机的 UDP 流（or 链——多对端就绪；四字段收方向匹配，以太两址
-    //     不关心）。
-    // 逐段 or 从首段起积——Filter 的空串 = 恒真（| 的吸收元），以空为起点累积会塌成恒真。
-    [[nodiscard]] static Filter buildFilter(const PcapHandleParams &params)
-    {
-        const ARPEntry *host = params.hostEntry();
-        std::optional<Filter> acc;
-        const auto join = [&acc](const Filter &clause) { acc = acc ? *acc | clause : clause; };
-        if (host)
-            join(ARPRequest::matchRequest({}, {}, {}, {}, {}, host->ipv4));
-        for (const auto &e : params.arpTable)
-            if (&e != host)
-                join(UDPDatagram::matchUDP({}, {}, e.ipv4,
-                                           host ? std::optional<IPv4>(host->ipv4) : std::nullopt, e.port,
-                                           host ? std::optional<quint16>(host->port) : std::nullopt));
-        return acc.value_or(Filter{});
-    }
 };
 
 // ============================================================
@@ -145,11 +96,13 @@ private:
 // 回译经基类 onData_ 上抛）/ breakLoop / send（完整帧直发）。句柄即状态（三十三续）：
 // 上下架/promote 保活全在模板层，本类零成员零锁——send·breakLoop [任意线程] 到手的
 // 句柄引用已被 promote 续命，与 worker 拆资源零竞态。
-// **联合参数化**（三十四续）：ParamType = PcapParams，open 只消费 .session 机器半边
-// （设备名 + BPF 过滤器——PcapHandle::start 装配期衍生），.handle 应用半边携带不识
-// ——本会话对 IP / 端口 / MAC 的**消费面零认知**如故。RX 完整以太帧经 onData_（Handle
-// 注入，自带激活门）直通 PcapHandle::onSink 甄别分派；TX 完整帧由 PcapHandle::send 查表
-// 组包后经 rawSend 抵达本层 send 原语。
+// **谓词衍生归本类**（三十六续，用户裁"buildFilter 属于 SessionParams 域——但参数类加
+// 成员函数要 ParamsBase 是开倒车，放 Session 让子类实现"）：BPF 谓词的唯一消费者 =
+// open 的 pcap_compile，组装知识随消费点住本类（口跟着封装知识走）——open 现场从
+// .handle 地址簿衍生，SessionParams 的 filter 字段随之消亡（衍生物不落地的彻底形态：
+// 连落座都不落，现用现衍）。不设虚：模板层无调用点，虚派发无人可派（工厂虚不虚判据 =
+// 消费拓扑）——buildFilter 即"子类实现"的兑现体。
+// RX 完整以太帧经 onData_（具体 Handle 注入 sink）直通 PcapHandle::onSink 甄别分派。
 // ============================================================
 class PcapSession final : public Session<PcapParams, pcap_t>
 {
@@ -167,9 +120,33 @@ signals:
     void connectionChanged(bool connected, const PcapParams &params) override;
 
 private:
-    // 真连接：开 pcap 句柄 + 编译 BPF 过滤器（局部装配、全部成功才包成 shared_ptr——失败
-    // 自清纪律由局部变量天然满足）。只消费机器半边。实现见类外。
+    // 真连接：开卡（机器半边）+ 编译 BPF 过滤器（buildFilter 现场衍生自应用半边）——局部
+    // 装配、全部成功才包成 shared_ptr（失败自清纪律由局部变量天然满足）。实现见类外。
     [[nodiscard]] std::shared_ptr<pcap_t> open(const PcapParams &params) override;
+
+    // BPF 谓词衍生（**全部业务组合收拢于此**——谓词链摊平范式：帧类谓词纯机制、全字段
+    // any-able，"哪些字段关心"是本调用点的业务申告）——**"Session 筛字段、Handle 认种类"
+    // 的分工**：此处申告的字段谓词即字段级筛选的唯一岗（onSink 信任放行结果不重复判）：
+    //   · 问本机的 ARP request（tpa = host.ipv4，应答支材料；案 2 无学习故 reply 支不
+    //     放行——案 1 复活时补一句 matchReply）；host 未配置（IP 空）则不放行任何 ARP
+    //     （应答功能诚实关闭，不做无谓词的泛应答）；
+    //   · 每个对端条目 → 本机的 UDP 流（or 链——多对端就绪；四字段收方向匹配，以太两址
+    //     不关心）。
+    // 逐段 or 从首段起积——Filter 的空串 = 恒真（| 的吸收元），以空为起点累积会塌成恒真。
+    [[nodiscard]] static Filter buildFilter(const PcapHandleParams &params)
+    {
+        const bool hostKnown = !params.host.ipv4.isNull();
+        std::optional<Filter> acc;
+        const auto join = [&acc](const Filter &clause) { acc = acc ? *acc | clause : clause; };
+        if (hostKnown)
+            join(ARPRequest::matchRequest({}, {}, {}, {}, {}, params.host.ipv4));
+        for (const auto &e : params.arpTable)
+            join(UDPDatagram::matchUDP({}, {}, e.ipv4,
+                                       hostKnown ? std::optional<IPv4>(params.host.ipv4) : std::nullopt,
+                                       e.port,
+                                       hostKnown ? std::optional<quint16>(params.host.port) : std::nullopt));
+        return acc.value_or(Filter{});
+    }
 
     // [worker] 阻塞收循环：pcap_breakloop 打断 → 返 -2（PCAP_ERROR_BREAK）= clean；其余
     // 负值 = I/O 错 → 重连。user 指针装 this（loop 全程同步阻塞在本调用期，寿命天然覆盖）。
@@ -215,17 +192,16 @@ private:
 
 inline std::shared_ptr<pcap_t> PcapSession::open(const PcapParams &params)
 {
-    // 纯机器两件事：开卡 + 装滤（只消费 .session 机器半边——应用半边携带不识）。过滤器
-    // 是构造完毕的机器参数（谓词链在词汇底座组合——本会话不认识它拦的是什么，正如不认识
-    // 收发的字节是什么）。局部 h 装配、全部成功才包成 shared_ptr 交出（失败路径局部自清；
-    // 删除器 = pcap_close，拆解知识随句柄走）。
+    // 两件事：开卡（机器半边）+ 装滤（谓词 buildFilter 现场衍生自应用半边——现用现衍，
+    // 衍生物连落座都不落）。局部 h 装配、全部成功才包成 shared_ptr 交出（失败路径局部
+    // 自清；删除器 = pcap_close，拆解知识随句柄走）。
     char errbuf[PCAP_ERRBUF_SIZE];
-    pcap_t *h = pcap_open_live(params.session.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    pcap_t *h = pcap_open_live(params.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
     if (!h)
         return nullptr;
 
     bpf_program fcode{};
-    if (pcap_compile(h, &fcode, params.session.filter.toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
+    if (pcap_compile(h, &fcode, buildFilter(params.handle).toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
     {
         pcap_close(h);
         return nullptr;
@@ -243,57 +219,65 @@ inline std::shared_ptr<pcap_t> PcapSession::open(const PcapParams &params)
 // ============================================================
 // PcapHandle — 族协议政策宿主：HandleBase<PcapSession>（联合参数 PcapParams）+ IP/UDP/ARP
 // 政策
-//（三十四/三十五续：联动内迁——携参连接信号驱动激活/去激活全在 HandleBase，本类零联动
-// 代码；启动收口 start(PcapHandleParams)——经 PcapParams 显式构造装配联合包 [衍生知识住
-// 联合包构造函数]，基类联合形态 start 被有意遮蔽 [UI 不该手工组联合包]。本类只剩双向政策
-// ——RX = onSink 甄别分派 [种类知识]、TX = send 查地址簿组包 [UDP/IP/以太全信封，案 2
-// 静态寻址的表化形态]；ARP 学习 / 探测 / 补射按案 2 未建——现役采集卡不答 ARP，UDP 云台
-// 到货按案 1 复活 [学习表届时落本类成员，与 arpTable 同词汇]，全案见档案）
+//（三十七续 Handle 无状态化：sink 闭包构造期自注入 [绑私有非虚 onSink——虚派发层免]；
+// send 组包回归 [TX 政策纯虚"必须重写，不能原样发出"——材料 params() 找 Session 要]；
+// onConnectionChanged 虚派发 = signals: 转发给 UI [session 不出借后装饰接线的新通路]
+// 兼未来初始 ARP 表构建钩子；ARP 学习 / 探测 / 补射按案 2 未建——现役采集卡不答 ARP，
+// UDP 云台到货按案 1 复活 [学习表届时落本类成员，与 arpTable 同词汇]，全案见档案）
 // ============================================================
 class PcapHandle : public HandleBase<PcapSession>
 {
-public:
-    using HandleBase::HandleBase;
+    Q_OBJECT // 转发信号需要元对象（moc 支持模板基类的具体派生）
 
-    ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架；stop 内含 session().stop()）
+public:
+    // sink 自注入（绑本类私有 onSink——"让子类提供，不用额外加一层虚派发"；闭包捕 this
+    // 只存不调，调用在 run 期对象完整）。
+    PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
+        : HandleBase(statusBar, std::move(onData), [this](const QByteArray &raw) { onSink(raw); })
+    {
+    }
+
+    ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
-    // [主] 启动收口（应用参数版；基类联合形态 start(PcapParams) 被本重载**有意遮蔽**——
-    // 调用方不该手工组联合包）：装配 = PcapParams 显式构造（机器半边构造期衍生——装配
-    // 知识住联合包自己 [三十五续用户裁]），发起连接（激活由基类联动槽随携参信号自动完成）。
-    bool start(const PcapHandleParams &params)
-    {
-        return HandleBase::start(PcapParams(params));
-    }
-
     // [主] TX 政策口：查地址簿组包——payload 上 UDP/IP/以太全信封（构造即完整报文），
-    // 六元组材料 = 本机条目（IP/端口）+ 网卡 MAC + 对端条目（IP/MAC/端口）。未激活取材
-    // 空 = 静默拒发（联动后激活 ⇔ 连接同步，"未连接"的报错归发送链，不重复喊）；地址簿
-    // 缺本机/对端条目或对端 MAC 未配置拒发——静态寻址无学习可回退，组不出合法目的地就
-    // 诚实失败。
+    // 六元组材料 = host 三元组 + arpTable 首条对端（案 2 静态寻址表化形态），取材找
+    // Session 要（断连期取材空 = 静默拒发，未连接喊话归 Session::send）。地址簿缺对端或
+    // MAC 未配置拒发——静态寻址无学习可回退，组不出合法目的地就诚实失败。
     bool send(const QByteArray &payload) const override
     {
         const auto p = params();
         if (!p)
             return false;
-        const auto *host = p->handle.hostEntry();
-        const auto *dev = p->handle.deviceEntry();
-        if (!host || !dev || dev->mac.isNull())
+        const ARPEntry &host = p->handle.host;
+        if (p->handle.arpTable.isEmpty() || p->handle.arpTable.first().mac.isNull() || host.mac.isNull())
         {
             statusBar_.showMessage("地址簿缺本机或设备条目，无法发送数据");
             return false;
         }
-        return rawSend(UDPDatagram(dev->mac, p->handle.ifaceInfo.macAddress, host->ipv4, dev->ipv4,
-                                   host->port, dev->port, payload));
+        const ARPEntry &dev = p->handle.arpTable.first();
+        return doSend(UDPDatagram(dev.mac, host.mac, host.ipv4, dev.ipv4, host.port, dev.port, payload));
     }
 
+signals:
+    // 连接态转发信号（UI 装饰接线的通路——session 不出借 [三十七续]，本类是 UI 可达的
+    // 最下层 QObject；由下方联动虚 onConnectionChanged 的实现体发射）。
+    void connectionChanged(bool connected, const PcapParams &params);
+
 private:
-    // [worker] RX 政策口：switch (kindOf) 只做**种类分派**——"Session 筛字段、Handle 认
-    // 种类"分工定则（2026-07-14）：字段级筛选是 BPF 滤器（机器参数）的唯一岗，放行的都是
-    // 要的，此处不重复判字段；甄别只认"具体是哪一种"（滤器放行多种帧，种类分派 BPF 给不了）。
-    // params = 激活参数快照形参（联合形态，应答身份取材 .handle 半边）。
-    void onSink(const QByteArray &raw, const PcapParams &params) override
+    // [主] 联动虚的本族实现：转发给 UI（未来案 1 复活时，此处兼构建初始 ARP 学习表——
+    // 用户预留的钩子语义）。
+    void onConnectionChanged(const bool connected, const PcapParams &params) override
+    {
+        emit connectionChanged(connected, params);
+    }
+
+    // [worker] RX 处理（sink 闭包绑定的私有非虚函数——原纯虚 onSink 的平替，名字沿用）：
+    // switch (kindOf) 只做**种类分派**——"Session 筛字段、Handle 认种类"分工定则：字段级
+    // 筛选是 BPF 滤器的唯一岗（PcapSession::buildFilter 申告），放行的都是要的，此处不
+    // 重复判字段；甄别只认"具体是哪一种"（滤器放行多种帧，种类分派 BPF 给不了）。
+    void onSink(const QByteArray &raw) const
     {
         switch (kindOf(raw))
         {
@@ -304,17 +288,16 @@ private:
             return;
         case FrameKind::ARPRequest:
             // 被问作答（问到谁、谁作答）：对端按标准协议栈解析本机 MAC，不应答即失联。
-            // tpa==本机由 BPF 预滤担保（matchRequest 的 targetIP 谓词）——不重复判；应答帧形
-            // 归词汇（ARPReply 便捷构造 = 请求的镜像）；rawSend 走 worker 路径（loop 运行中
-            // 连接必在）。
-            rawSend(ARPReply(ARPRequest(raw), params.handle.ifaceInfo.macAddress));
+            // tpa==本机由 BPF 预滤担保（matchRequest 的 targetIP 谓词）——不重复判；应答帧
+            // 形归词汇（ARPReply 便捷构造 = 请求的镜像——完整帧，doSend 直转正确）；本机
+            // MAC 找 Session 要（worker 路径 loop 运行中连接必在，取材必有值——判空为形制）。
+            if (const auto p = params())
+                doSend(ARPReply(ARPRequest(raw), p->handle.host.mac));
             return;
         default:
             return; // 种类分派的完备性兜底：不认识的种类 / 结构长度不足 / 垫底帧——drop
         }
     }
-    // （地址簿查询已成 PcapHandleParams 成员——查自己的表；BPF 谓词衍生已随"装配即构造"
-    //   迁 PcapParams 私有件——本类不再持有任何参数衍生知识。）
 };
 
 // ============================================================

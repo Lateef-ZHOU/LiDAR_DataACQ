@@ -83,11 +83,10 @@ public:
             addDockWidget(Qt::BottomDockWidgetArea, statusDock);
         }
 
-        // ── 显隐随连接态走（携参虚信号住具体 Session [三十五续]；worker 发，AutoConnection
-        //    自动 queued 回主线程；本槽只吃 bool——信号参数多于槽参数，Qt 允许）：本类只管
-        //    中央六图；DAQDock 的型号页/装饰各自听同一信号自理，协议层随动已内迁
-        //    HandleBase。云台无图 → 本类对 GMB 连接零接线 ──
-        connect(&runManager_.daq().handle().session(), &PcapSession::connectionChanged,
+        // ── 显隐随连接态走（三十七续 session 不出借——接 Handle 的转发信号；本槽只吃
+        //    bool——信号参数多于槽参数，Qt 允许）：本类只管中央六图；DAQDock 的型号页/
+        //    装饰各自听同一信号自理。云台无图 → 本类对 GMB 连接零接线 ──
+        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
         // Frame 通路（机制层 finishRun 摘 meta → 官邸 consumeData → processor → HfnlSaver /

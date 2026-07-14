@@ -2,6 +2,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <QByteArray>
 #include <QSemaphore>
 #include <QString>
@@ -12,8 +13,9 @@
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
 //
 // 三层通路（2026-07-14 Session 持久化收官）：Session 的 loop 收到字节经本回调上抛——
-// Handle 构造注入的闭包（内含激活门：params 未上架即丢弃）→ Handle::onSink 政策消化
-// → Handle 的 onData_（Device 注入）→ Device 站点 → 官邸 onSink 判齐。
+// 具体 Handle 构造期注入的 sink 闭包（绑其私有处理函数——三十七续，激活门随 Handle
+// 无状态化消亡）→ 政策消化 → Handle 的 onData_（Device 注入）→ Device 站点 → 官邸
+// onSink 判齐。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
 
@@ -46,8 +48,9 @@ using FramePtr = std::shared_ptr<const QByteArray>;
 //     send/breakLoop [任意线程] promote 保活：未连接 promote 空 = 拒发/no-op；与 worker
 //     拆资源零竞态——在飞 promote 者续命句柄至用毕（届时删除器在彼线程执行，彼刻 worker
 //     已不碰资源，"单线程使用"不变式保持）。opened_ 原子位与具体类 QMutex 资源小锁全灭：
-//     **连接真值 = 句柄在架**（isOpen = weak 非过期判），与 Handle"参数即激活态"/Device
-//     "meta 即状态"三层同构收官；线程活性另有 isRunning（QThread 自带）——原 opened_ 的
+//     **连接真值 = 句柄在架**（isOpen = weak 非过期判），与 Device"meta 即状态"同构
+//     （Handle 无状态化后激活即连接，本真值兼任 isStarted）；线程活性另有 isRunning
+//     （QThread 自带）——原 opened_ 的
 //     两重职责（线程在跑/连接成功）拆还两处。"新连接新句柄对象"使 open 复位点纪律结构性
 //     消亡（break_ 等促断状态随旧句柄湮灭，不可能毒化新连接）；
 //   · **虚信号携参正名**（三十五续，反转三十二续"携参版亡"）——联动内迁后 Handle 激活
@@ -98,7 +101,7 @@ public:
     // 取决于基类中的访问级**，using 声明写在哪个域无关 [P0136]：具体 Session 全靠
     // using 继承本签名，而 HandleBase 值持有 session_ 须能类外构造，protected 会连坐
     // 封死整条链）：statusBar = 连接过程消息出口（showMessage 为信号，跨线程安全）；
-    // onData = 上抛回调（Handle 注入，闭包自带激活门）。
+    // onData = 上抛回调（具体 Handle 构造期注入的 sink 闭包）。
     // （本层无信号无槽——connectionChanged 携参属模板域，Q_OBJECT 不再需要，QThread 的
     //   元对象机能照旧。）
     SessionBase(const AppStatusBar &statusBar, DataCallback onData)
@@ -154,14 +157,30 @@ public:
     // isStarted / Device 的 deviceIsOpen 同构成三层"数据在架即状态"）。
     [[nodiscard]] bool isOpen() const { return !handle_.load().expired(); }
 
+    // [任意线程] 连接参数读口（三十七续"需要 param 找 Session 要"——参数唯一事实源在此，
+    // Handle 无状态化后政策取材经此）：连接期返回快照、断连期返回空（params_ 在断连期
+    // 语义上是无效值——判 isOpen 而不清成员 [用户案 a]：读口无写者纯读安全，run 尾闾
+    // 清空反而制造写读竞态）。跑动期 params_ 无人写（start 门卫），拷贝快照零锁。
+    [[nodiscard]] std::optional<ParamType> params() const
+    {
+        return isOpen() ? std::optional<ParamType>(params_) : std::nullopt;
+    }
+
     // [任意线程] 打断 loop：promote 原物转交——判空/取裸指针全是使用端（原语）的动作，
     // 本层零代劳（空 = 未连接，原语 no-op）。
     void breakLoop() const final { breakLoop(handle_.load().lock()); }
 
-    // [任意线程] 原语直发（"已封好帧"的合法来源 = Handle 政策层，经 rawSend 抵达）：
+    // [任意线程] 原语直发（"已封好帧"的合法来源 = Handle 政策层，经 doSend 抵达）：
     // promote 原物转交，判空归原语（空 = 未连接返 false）；值传份额即保活——整个发送期
-    // 资源必活。
-    bool send(const QByteArray &data) const { return send(handle_.load().lock(), data); }
+    // 资源必活。未连接的喊话在本皮（三十七续"检测归 Session 自己的 send"——皮只喊话不
+    // 拦路，拒发仍是原语的判空职责：消息与控制流分离）。
+    bool send(const QByteArray &data) const
+    {
+        auto h = handle_.load().lock();
+        if (!h)
+            statusBar_.showMessage("设备未连接，无法发送数据");
+        return send(std::move(h), data);
+    }
 
     // [任意线程] send 原语（虚，与上重载成集）：判空归此——空 = 未连接返 false；与 loop 的
     // 并发安全由具体协议自证。**公开而非私有是访问税**：具体类须 `using Session::send;`

@@ -71,11 +71,11 @@ public:
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-        // 连接状态自听（携参虚信号住具体 Session [三十五续]；worker 发，AutoConnection
-        // 自动 queued 回主线程）：型号页显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽
-        // （协议层随动启停已联动内迁 HandleBase；装饰数据取材信号参数，表单快照除役）；
-        // 中央六图的显隐由 AppWindow 对同一信号各自接线。
-        connect(&runManager_.daq().handle().session(), &PcapSession::connectionChanged,
+        // 连接状态自听（三十七续 session 不出借——接 Handle 的转发信号 [Session 携参虚
+        // 信号 → HandleBase 联动虚 → 具体 Handle signals 转发]；源发射在 worker，经联动
+        // 槽 queued 落主后同线程直达）：型号页显隐 + 状态栏装饰在 onConnectionChanged——
+        // 纯 UI 槽（装饰数据取材信号参数）；中央六图的显隐由 AppWindow 对同一信号各自接线。
+        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &DAQDock::onConnectionChanged);
     }
 
@@ -126,34 +126,36 @@ public:
     } test;
 
 private slots:
-    // 按钮 → 联合启动（联动内迁 [三十四续]：激活随携参信号由 HandleBase 联动槽自动完成，
-    // 原"两级 start + 槽随动"的 UI 手动同步样板整体出栈）：表单六字段组装地址簿——
-    // [0] 本机条目（IP/端口 + 网卡 MAC）、[1] 设备条目；机器半边由 PcapHandle::start
-    // 收口经 PcapParams 构造就地衍生，本槽不识联合包，参数直投不留快照。
+    // 按钮 → 联合启动（联动内迁：激活随携参信号由 HandleBase 联动槽自动完成）：联合包
+    // UI 手工聚合 [三十六续用户裁"HandleParams 根本推不出 PcapParams"——收口重载死]——
+    // 机器半边 = 网卡框设备名直填；应用半边 = 地址簿（arpTable 首条 = 设备条目）+ host
+    // 三元组（本机 MAC 从网卡框取——原 ifaceInfo 的收编去向）。参数直投不留快照。
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
-        runManager_.daq().handle().start(PcapHandleParams{
-            iface,
-            {{network.hostIPv4.value(), iface.macAddress, static_cast<quint16>(network.hostPort.value())},
-             {network.deviceIPv4.value(), network.deviceMAC.value(),
-              static_cast<quint16>(network.devicePort.value())}}});
+        runManager_.daq().handle().start(PcapParams{
+            iface.pcapDeviceName,
+            {{{network.deviceIPv4.value(), network.deviceMAC.value(),
+               static_cast<quint16>(network.devicePort.value())}},
+             {network.hostIPv4.value(), iface.macAddress,
+              static_cast<quint16>(network.hostPort.value())}}});
     }
 
     void onDisconnect() { runManager_.daq().handle().stop(); }
 
     // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：
-    //   · 状态栏装饰（装饰数据 = 信号所携联合参数的应用半边——携参正名 [三十五续]，
-    //     表单快照除役；地址簿经语义查询口取条目，不依赖组装序）；
+    //   · 状态栏装饰（装饰数据 = 信号所携联合参数——host 三元组 + arpTable 首条设备条目；
+    //     网卡列显机器名 pcapDeviceName——friendlyName 随 ifaceInfo 消亡，真名虽长但真实）；
     //   · 型号页显隐（宿主 Tab 不删页，index 恒定）。
     void onConnectionChanged(const bool connected, const PcapParams &params)
     {
-        const ARPEntry *host = params.handle.hostEntry();
-        const ARPEntry *dev = params.handle.deviceEntry();
-        if (connected && host && dev)
-            status_.setDAQNetworkStatus(params.handle.ifaceInfo.friendlyName, host->ipv4.toString(),
-                                        QString::number(host->port), dev->ipv4.toString(),
-                                        QString::number(dev->port));
+        if (connected && !params.handle.arpTable.isEmpty())
+        {
+            const ARPEntry &dev = params.handle.arpTable.first();
+            status_.setDAQNetworkStatus(params.pcapDeviceName, params.handle.host.ipv4.toString(),
+                                        QString::number(params.handle.host.port), dev.ipv4.toString(),
+                                        QString::number(dev.port));
+        }
         else
             status_.resetDAQNetworkStatus();
         for (const int i : modelIdx_)

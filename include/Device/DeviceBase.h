@@ -22,7 +22,7 @@
 // 透明——"设备断联 → 经锁唤醒挂起协程"的唯一真实触发源消失，registerSuspend /
 // requestCancel / onCancel_ 死代码化删除）。协程取消只剩两源：手动 stop（RUNManager 持
 // DeviceCoro，直接 DeviceCoro::cancel → promise.cancel）+ 看门狗超时（awaiter QTimer →
-// Device::timeout）——数据断流（断线/手动 session().stop()）统一由超时兜底收场。
+// Device::timeout）——数据断流（断线/手动 handle().stop()）统一由超时兜底收场。
 // ============================================================
 class DeviceLock
 {
@@ -206,11 +206,12 @@ public:
 
     ~Device() override
     {
-        // ① 先停 Session 的 I/O worker 并 join（幂等：停机票 + breakLoop + wait）。
-        //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onData_，对半毁
-        //    对象做虚调用 onSink（UAF）。join 之后再无 worker 回调，下面的 finishRun 与
+        // ① 先经 Handle 联合断开停 Session 的 I/O worker 并 join（幂等：停机票 + breakLoop
+        //    + wait；session 不出借 [三十七续]，handle_.stop() 即唯一停机通道）。
+        //    必须在任何成员析构之前 join：否则仍在跑的 worker 线程可能回调 onData_/sink
+        //    闭包，对半毁对象取成员（UAF）。join 之后再无 worker 回调，下面的 finishRun 与
         //    成员析构都在单线程语境下安全（handle_ 成员析构时的 ~具体Handle 二次 stop 幂等）。
-        handle_.session().stop();
+        handle_.stop();
         // ② 兜底停机：releaseLock 已与停机解耦，故"任务在飞时强销协程"（唯一路径
         // 是 ~RUNManager：协程成员先于设备析构，coro-teardown 只 reset 锁、不再停
         // 设备）遗留的运行态在此收口——finishRun(nullptr) 经 clearRun 下架 meta 静默
@@ -222,8 +223,8 @@ public:
     }
 
     // Handle 访问：const 版给发指令面（handle().send 皆 const）；非 const 版给连接触达面
-    // （UI 经层级住址 handle().start/stop 一次到位 [联动内迁]、装饰接线经 handle().session()
-    // 连信号——连接是真突变，不再走 const 化把戏）。
+    // （UI 经层级住址 handle().start/stop 一次到位 [联动内迁]、装饰接线连 handle() 自身的
+    // 转发信号 [session 不出借]——连接是真突变，不再走 const 化把戏）。
     [[nodiscard]] const HandleT &handle() const { return handle_; }
     [[nodiscard]] HandleT &handle() { return handle_; }
 

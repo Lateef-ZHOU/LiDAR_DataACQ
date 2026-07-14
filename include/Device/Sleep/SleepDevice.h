@@ -157,18 +157,26 @@ private:
 class SleepHandle : public HandleBase<SleepSession>
 {
 public:
-    using HandleBase::HandleBase;
+    // sink 自注入（绑本类私有 onSink——"让子类提供，不用额外加一层虚派发"）。
+    SleepHandle(const AppStatusBar &statusBar, DataCallback onData)
+        : HandleBase(statusBar, std::move(onData), [this](const QByteArray &raw) { onSink(raw); })
+    {
+    }
 
-    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（onSink 虚仍在架；stop 内含 session().stop()）
+    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
 
     using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
-    // [主] TX 政策口的"无政策"申告：直发即终态（毫秒数词无信封——契约实现，非转发皮）。
-    bool send(const QByteArray &cmd) const override { return rawSend(cmd); }
+    // [主] TX 政策口（纯虚的本族实现——"协议层要处理"的无线协议申告：直通即处理）。
+    bool send(const QByteArray &cmd) const override { return doSend(cmd); }
 
 private:
-    // [worker] RX 政策口的"无政策"申告：到点帧原样上抛（无甄别无成帧；空占位参数无材可取）。
-    void onSink(const QByteArray &raw, const SleepParams & /*params*/) override { onData_(raw); }
+    // [主] 联动虚的本族实现：无事可做（伪设备无 UI 装饰、无连接期初始化——空体即申告）。
+    void onConnectionChanged(bool /*connected*/, const SleepParams & /*params*/) override {}
+
+    // [worker] RX 处理（sink 闭包绑定的私有非虚函数）："无政策"申告——到点帧原样上抛
+    // （无甄别无成帧无取材）。
+    void onSink(const QByteArray &raw) const { onData_(raw); }
 };
 
 // ============================================================
@@ -179,7 +187,7 @@ private:
 // "协议"含词典故随型号夹；Serial/Pcap 的纯传输协议住族根）。
 //
 // 伪设备没有 UI 连接入口，构造即自连——联动内迁（三十四续）后一行 handle().start()：
-// 发起连接，携参 connectionChanged(true) 由 HandleBase 联动槽自动激活（原本类
+// 发起连接即全部（Handle 无状态化后激活即连接——三十七续；原本类
 // connect + 两级 start 的信号驱动样板整体收编基类）。其余（tryLock/releaseLock/stop/
 // start 运行、看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"
 // （一次等待的唯一事实源，命令/看门狗由 RunAwaiter 经官邸公开 build 口衍生，判齐在官邸
@@ -194,7 +202,7 @@ public:
     explicit SleepDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : Device(statusBar, parent)
     {
-        handle().start(SleepParams{}); // 构造即自连（联动内迁：激活随连接信号自动）
+        handle().start(SleepParams{}); // 构造即自连（激活即连接——Handle 无状态）
     }
 
     // 对称：构造自连 ↔ 析构断联（~SleepHandle 也会兜底停，但显式更清楚——此刻对象完整）。

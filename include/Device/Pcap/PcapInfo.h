@@ -51,8 +51,9 @@
 //      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapParams::buildFilter）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）。
-// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——应用半边 PcapHandleParams、机器半边
-//   PcapSessionParams 与三十四续联合参数 PcapParams，2026-07-14。ARPEntry 词汇留本底座。）
+// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——PcapHandleParams 与联合参数
+//   PcapParams，2026-07-14；ARPEntry 三十六续随迁 [唯一消费者是参数]，机器半边
+//   PcapSessionParams 亡于 filter 现场衍生 + 单字段不立表。）
 // ============================================================
 
 // ------------------------------------------------------------
@@ -794,25 +795,9 @@ enum class FrameKind
 }
 
 // ------------------------------------------------------------
-// ARPEntry —— 地址簿条目（IP ↔ MAC 绑定 + 该地址上的 UDP 服务端口）。名取 ARP 本义
-// （IP↔MAC 映射）；端口是工程扩展——本工程的"地址"语义 = 可收发 UDP 的一端（本机或
-// 对端），端口与地址同源配置、同条目携带。静态表住 PcapHandleParams（案 2 静态寻址的
-// 表化推广：本机条目 = mac 匹配网卡者，其余 = 对端，多对端就绪）；案 1（动态学习）复活
-// 时同词汇做学习表条目。
-// ------------------------------------------------------------
-class ARPEntry
-{
-public:
-    IPv4 ipv4;
-    MAC mac;
-    quint16 port = 0;
-
-    bool operator==(const ARPEntry &o) const { return ipv4 == o.ipv4 && mac == o.mac && port == o.port; }
-    bool operator!=(const ARPEntry &o) const { return !operator==(o); }
-};
-
-// ------------------------------------------------------------
-// NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip）
+// NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip；
+// UI 组合框专用——连接参数侧已不持它 [三十六续 ifaceInfo 消亡：MAC 收编 host 条目、
+// 设备名直升联合包机器半边]，ARPEntry 词汇随参数迁 PcapDevice.h）
 // ------------------------------------------------------------
 class NetworkInterfaceInfo
 {
@@ -826,9 +811,8 @@ public:
     bool operator!=(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName != ifaceInfo.pcapDeviceName; };
 };
 
-// （PcapSessionParams / PcapHandleParams 已迁 PcapDevice.h——2026-07-14 用户令"放在各自的
-//   类位置之前"：参数是 Session / Handle 各自的 ParamType 契约，跟宿主同文件对读（当年迁来
-//   本文件的理由是 Protocol<ParamT> 契约签名——处理器已亡，位置理由随之失效）。）
+// （连接参数（PcapHandleParams / PcapParams / ARPEntry）全住 PcapDevice.h——参数各归
+//   宿主类之前；本文件只剩纯词汇底座 + 本 UI 入口。）
 
 namespace PcapInfo
 {
