@@ -405,23 +405,30 @@ public:
 
     [[nodiscard]] IPv4 targetIP() const { return IPv4(mid(kTargetOffset + MAC::Size, IPv4::Size)); }
 
-protected:
-    // 内核预滤谓词（摊平范式：本层 ctor 字段集，章前置必填、业务字段 optional any-able 带空
-    // 默认）：Type::ARP 章自盖，op 章由两 final 收口者报入（TX 同则），四元组偏移与读口
-    // sender/target 同一批表达式——填、读、滤一张表。中间层谓词不公开，对齐 ctor 链域格局。
-    [[nodiscard]] static Filter matchARP(const Op op, const std::optional<MAC> &etherDst = {},
+    // 内核预滤谓词（摊平范式：本层 ctor 字段集，业务字段 optional any-able 带空默认）：
+    // Type::ARP 章自盖；**op 章亦 any-able**（三十九续升格公开叶口——ARP 学习要求
+    // Request/Reply 双收：op 空 = 不判种类，一条谓词双语义 [targetIP 同字段天然覆盖
+    // "问本机的 Request"与"答本机的 Reply"]——比 op=1 or op=2 的双支 or 更省：pcap 优化
+    // 器不保证合并 Op 位，省略子句即我们代做的合并优化 [用户令]）。四元组偏移与读口
+    // sender/target 同一批表达式——填、读、滤一张表。两 final 叶口（matchRequest /
+    // matchReply）报章委托于此照旧。
+    [[nodiscard]] static Filter matchARP(const std::optional<Op> &op = {},
+                                         const std::optional<MAC> &etherDst = {},
                                          const std::optional<MAC> &etherSrc = {},
                                          const std::optional<MAC> &senderMAC = {},
                                          const std::optional<IPv4> &senderIP = {},
                                          const std::optional<MAC> &targetMAC = {},
                                          const std::optional<IPv4> &targetIP = {})
     {
-        return matchEther(Type::ARP, etherDst, etherSrc) & Filter::match(kOpOffset, qToUnderlying(op)) &
+        return matchEther(Type::ARP, etherDst, etherSrc) &
+               Filter::match(kOpOffset, op ? std::optional<quint16>(qToUnderlying(*op)) : std::nullopt) &
                Filter::match(kSenderOffset, senderMAC) &
                Filter::match(kSenderOffset + MAC::Size, senderIP) &
                Filter::match(kTargetOffset, targetMAC) &
                Filter::match(kTargetOffset + MAC::Size, targetIP);
     }
+
+protected:
     // 构造体空：定长缓冲现场分配（链路头 + 本体，总长构造前即知），fillBody 填毕本体段后
     // 沿实参链交基类收口；Type::ARP 自盖；Op 由 Request/Reply 收口者报入。
     ARPPacket(const MAC &etherDst, const MAC &etherSrc, const Op op, const MAC &senderMAC, const IPv4 senderIP,

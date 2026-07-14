@@ -200,7 +200,7 @@ private slots:
     }
 
     // 电机指令：意图经官邸词汇直发口（runManager_.sqaf().send*——词与魔法码归官邸，本 Dock
-    // 只说意图与数值，对仗 DAQDock 之于 sendParams；发送失败 HandleBase::send 已弹状态栏消息）
+    // 只说意图与数值，对仗 DAQDock 之于 sendParams；未连接时发送链 [Session 原语] 已弹状态栏消息）
     void onSetPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
     void onRecallPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
     void onSelfCheckOn() { runManager_.sqaf().sendSelfCheck(true); }

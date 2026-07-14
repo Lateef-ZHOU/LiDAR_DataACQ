@@ -79,7 +79,7 @@ using FramePtr = std::shared_ptr<const QByteArray>;
 // ── NVI 纪律 ────
 // 四原语全私有虚且**带句柄形参**（open 产句柄；loop/breakLoop/send 拿句柄干活——"底层
 // 原语 = 朴素重载集"：公共 send(payload) 与原语 send(h, payload) 同名重载，具体类
-// `using Session::send;` 收编被遮蔽的公共皮，对仗 HandleBase 的 QList 皮收编）。open 失败
+// `using Session::send;` 收编被遮蔽的公共皮）。open 失败
 // **自清**纪律：返回空前资源必须已释放（run 环形不替失败的 open 收拾）。
 // ============================================================
 class SessionBase : public QThread

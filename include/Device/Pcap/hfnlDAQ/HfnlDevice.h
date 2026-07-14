@@ -109,7 +109,7 @@ private:
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空
-    // ——awaiter 递回空表，取消路径逐帧皮零次循环 no-op）。
+    // ——awaiter 递回空表，取消路径 Device 连发口零次循环 no-op）。
     // TODO: 硬件支持后 override——解决"上次采集尾巴混进下次"的重入。
 
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──

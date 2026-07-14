@@ -66,7 +66,7 @@ class SerialSession final : public Session<SerialParams, SerialConn>
 
 public:
     using Session::Session; // (statusBar, onData) 直达基类
-    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)（对仗 Handle 的 QList 皮收编）
+    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)
 
     ~SerialSession() override { stop(); } // 析构纪律：对象完整期 join（虚原语仍在架）
 
@@ -169,8 +169,6 @@ public:
     // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
     static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧
     static constexpr int CommandSize = 4; // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}
-
-    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
     // [主] TX 政策口（纯虚的本族实现——真信封政策）：4B 词上 Pelco-D 信封成 7B 帧
     // （FF + 地址 + 校验和）→ doSend 上线。长度不对即 payload 非法——拒发，不猜不补。

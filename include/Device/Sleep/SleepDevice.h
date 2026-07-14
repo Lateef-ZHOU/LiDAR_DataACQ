@@ -74,7 +74,7 @@ class SleepSession final : public Session<SleepParams, SleepConn>
 
 public:
     using Session::Session; // (statusBar, onData) 直达基类
-    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)（对仗 Handle 的 QList 皮收编）
+    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)
 
     ~SleepSession() override { stop(); } // 析构纪律：对象完整期 join（虚原语仍在架）
 
@@ -167,8 +167,6 @@ public:
     }
 
     ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
-
-    using HandleBase::send; // 收编 QList 逐帧皮（override 遮蔽的显式恢复）
 
     // [主] TX 政策口（纯虚的本族实现——"协议层要处理"的无线协议申告：直通即处理）。
     bool send(const QByteArray &cmd) const override { return doSend(cmd); }

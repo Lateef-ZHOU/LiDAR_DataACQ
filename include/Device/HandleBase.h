@@ -35,7 +35,7 @@
 // 访问性连坐见 SessionBase 注）。protected = doSend（下行原语：直转 session.send，判断
 // 归 Session 自己——"不要帮 Session 做判断"）+ params()（取材转发口）+ const 数据。
 // 公开纯虚 send 是 TX 政策可变点（**必须重写**——"协议层要处理，不能原样发出"，直通
-// 默认死）+ QList 逐帧皮（override 者 using 收编）。
+// 默认死；QList 连发皮已上移 Device——本层单帧即全部）。
 //
 // ── 析构纪律 ────
 // 具体 Handle 析构必须 `stop()`（内含 session.stop() 的对象完整期 join——sink 闭包绑的
@@ -73,20 +73,11 @@ public:
 
     // [主] TX 政策口（公开纯虚——**必须重写**："协议层要处理，不能原样发出"）：派生类
     // 接受发送指令，取材（params() 找 Session 要）、组包/上信封后经 doSend 发出——Pcap
-    // 查地址簿组 UDP 全信封，Serial 上 Pelco-D 信封，Sleep 直通（无线协议的"处理"即申告
-    // 直通）。
+    // 查表组 UDP 全信封，Serial 上 Pelco-D 信封，Sleep 直通（无线协议的"处理"即申告直通）。
+    // （QList 逐帧皮已上移 Device 层 [三十九续："底层提供连发，上级就要逐一支持"——连发
+    //   语义只在顶层立口，本层单帧即全部]；派生类 override 不再遮蔽任何重载，using 收编
+    //   税随之消亡。）
     virtual bool send(const QByteArray &payload) const = 0;
-
-    // [主] 命令组逐帧皮：逐帧过 send 政策、短路失败（调用面 = awaiter 启动命令 / Device
-    // 停机命令 / 官邸多帧词汇）。派生类 override send(QByteArray) 会遮蔽本重载——各派生
-    // 类以 `using HandleBase::send;` 显式收编重载集（忘写 = 调用点编译错自曝，非静默）。
-    bool send(const QList<QByteArray> &commands) const
-    {
-        for (const auto &cmd : commands)
-            if (!send(cmd))
-                return false;
-        return true;
-    }
 
 protected:
     // [双栖] TX 原语：直转会话（判断归 Session::send 自己——"不要帮 Session 做判断"，

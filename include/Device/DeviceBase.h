@@ -296,7 +296,18 @@ private:
         onDone_ = std::move(onDone);
         stopCommands_ = std::move(stopCommands);
         cachedMeta_.store(meta); // meta 上架即换态（meta 即状态：worker promote 得 = 收集中）
-        handle_.send(commands);  // 启动命令（awaiter 衍生传入——即发即弃）
+        send(commands);          // 启动命令（awaiter 衍生传入——即发即弃）
+        return true;
+    }
+
+    // [主] 命令组连发（原 Handle 层 QList 皮上移本层收编 [三十九续："底层提供连发，上级
+    // 就要逐一支持"——连发语义只在顶层立口]）：逐帧过 Handle send 政策、短路失败。
+    // 消费者 = startRun 启动命令 / finishRun 停机命令（发送失败不回滚 run——看门狗兜底）。
+    bool send(const QList<QByteArray> &commands) const
+    {
+        for (const auto &cmd : commands)
+            if (!handle_.send(cmd))
+                return false;
         return true;
     }
 
@@ -331,7 +342,7 @@ private:
     {
         auto [meta, onDone, stopCommands] = clearRun();
         if (!result)
-            handle_.send(stopCommands); // 摘出的中止命令数据（取消/断联/超时路径；空表 = 无 abort 协议，逐帧皮零次循环 no-op）
+            send(stopCommands); // 摘出的中止命令数据（取消/断联/超时路径；空表 = 本层连发口零次循环 no-op）
         if (onDone)
             onDone(result);
         consumeData(result, meta); // 数据链路钩子：帧 + meta 指针原样交子类管线
