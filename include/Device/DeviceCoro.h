@@ -2,9 +2,6 @@
 #include <coroutine>
 #include <memory>
 #include <utility>
-#include <QList>
-#include <QObject>
-#include <QTimer>
 #include "Device/DeviceBase.h" // DeviceBase / DeviceLock / DeviceLockPtr + 设备类型
 
 // ============================================================
@@ -28,8 +25,8 @@
 //   · promise（定制句柄，frame 寿命）—— 只持"当前设备 currentDevice_"，打断时 cancel()
 //     → currentDevice_->stop()（内部 finishRun）。触发源仅剩手动 stop（DeviceCoro::cancel）
 //     ——断联经锁的取消桥已随三层分离处决（Session 重连内政化、对上透明，数据断流由
-//     awaiter 看门狗超时兜底），promise 不再登记锁。打断的 resume 由设备 finishRun 摘出
-//     恢复器完成，promise 是 durable 的，故全程无"resume 必须最后一句"踩踏。
+//     设备层看门狗超时兜底 [四十续内迁]），promise 不再登记锁。打断的 resume 由设备
+//     finishRun 摘出恢复器完成，promise 是 durable 的，故全程无"resume 必须最后一句"踩踏。
 //
 // DeviceCoro 本身退化为纯协程寿命持有者（eager 启动 + ~DeviceCoro 拆帧 + isReady）。
 // ============================================================
@@ -122,23 +119,17 @@ private:
 };
 
 // ============================================================
-// RunAwaiter<DeviceT> — 等待器（meta 进、收集器出；"meta+回调再包一层就是变相 Task"——
-// RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + 主动知识 + one-shot 恢复器）
+// RunAwaiter<DeviceT> — 等待器（meta 进、成果出；"meta+回调再包一层就是变相 Task"——
+// RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + one-shot 恢复器 + 锁）
 //
 // 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 cachedMeta_ 以 weak 观测，
 // shared 引用计数就是存活信号：全亡则设备 weak 过期，promote 失败即不碰已亡协程，无需
 // disarm（协程体可**另持**一份 shared 到投帧处——帧内局部随帧同生死，信号仍忠实）。
 //
-// **主动知识住本层（2026-07-14"把 build 命令上交给 DeviceCoro"——设备状态机拒绝主动发
-// 指令，三虚 Hook 处决）**：构造期从设备公开 build 口现场衍生{启动命令, 停机命令, 看门狗
-// 时长}（虚 = 族基通路，实现在官邸；纯函数同 meta 同输出），await_suspend 把前两样随
-// Device::start 递回设备（commands 即发即弃、stopCommands 落地到取消路径），**看门狗 QTimer
-// 自持**：submit 成功起表，超时打设备公开口 timeout() = 取消本次 run（协程拿 null，超时
-// 与取消不再分辨——收集器家族处决后无 isComplete 载体，删减令下的有意让渡）；重试权归
-// 协程体（原"看门狗无限重发"语义随之改为"超时即本次 run 失败"——超时重试 = 协程重新
-// co_await 全新 run；真机若需自动重试，协程体加循环）。timer 是 awaiter 成员：主线程
-// 构造/析构，寿命恒 ⊆ 挂起期——resume 后随全表达式析构自停，迟到 fire 打空状态机 no-op
-// （幂等自证，误杀新 run 不可能：fire 前 timer 已亡）。
+// **纯桥接（四十续瘦身：主动知识与看门狗回迁设备层——启动/停机命令由 Device::start
+// 从 build 口就地衍生、看门狗 QTimer 常驻 Device 成员）**：本类只做三件事——持股 meta、
+// 就地成形恢复器、把三样递给 Device::start。原"构造期衍生 + 自持 timer"的整套代持职责
+// 消亡（"给 Device 继承一个类……buildStart 和 buildStop 也弄到继承类里"[用户]）。
 //
 // 恢复器是 await_suspend 就地成形的 **one-shot** lambda：捕获等待器（this）与续体（h），
 // 执行体"向等待器交付槽提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程
@@ -153,16 +144,9 @@ public:
     using MetaT = typename DeviceT::MetaType;
 
     // 主构造：meta 以 shared<const> 入（协程要留原件到投帧处时用——同一对象零拷贝共享）。
-    // 主动知识构造期衍生（meta 非空是调用面纪律——现役调用点全为就地构造上抬）。
     RunAwaiter(DeviceT &dev, DeviceLockPtr lock, std::shared_ptr<const MetaT> meta)
-        : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta)),
-          commands_(dev_.buildCommands(*meta_)), stopCommands_(dev_.buildStopCommand()),
-          durationMs_(dev_.expectedDurationMs(*meta_))
+        : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta))
     {
-        timer_.setSingleShot(true);
-        // 看门狗超时 → 设备公开口 timeout()（在架判据幂等）。context = timer_ 自身（同生
-        // 同灭断连）；[this] 捕获安全——timer_ 是本 awaiter 成员，寿命恒 ⊆ awaiter。
-        QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] { dev_.timeout(); });
     }
 
     // 便捷构造：值语义 meta 就地上抬（协程不留原件的场合——Serial 指向 / 沉降等待）。
@@ -178,10 +162,9 @@ public:
     {
         h.promise().enterAwait(&dev_); // promise 记当前设备（锁登记已随取消桥处决）
         // start 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（交付槽为空）。
-        // 主动知识随行递回设备；看门狗自持——start 成功才起表。
-        const bool submitted = dev_.start(
+        // 主动知识衍生与看门狗上表都在设备层 start 体内（四十续回迁）。
+        return dev_.start(
             meta_, // 拷 shared 给设备 weak 观测（本 Awaiter 仍持股——存活信号）
-            commands_, stopCommands_,
             [this, h](FramePtr frame) mutable
             {
                 if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体
@@ -191,26 +174,15 @@ public:
                 }
             },
             lock_);
-        if (submitted)
-            timer_.start(durationMs_);
-        return submitted;
     }
 
     // 交付成果 FramePtr（shared<const>）：与设备数据链路钩子（consumeData——处理/保存管线）
     // 共享判齐帧，协程侧只读消费（判成败——空 = 取消/断联/超时）。
-    [[nodiscard]] FramePtr await_resume() noexcept
-    {
-        timer_.stop(); // 撤表（意图声明；resume 栈内 fire 本就不可能，析构亦自停）
-        return std::move(result_);
-    }
+    [[nodiscard]] FramePtr await_resume() noexcept { return std::move(result_); }
 
 private:
     DeviceT &dev_;
     const DeviceLockPtr lock_;
     const std::shared_ptr<const MetaT> meta_; // 持股唯一事实源 = 存活信号（设备只 weak 观测）
-    const QList<QByteArray> commands_;        // 启动命令（构造期公开口衍生；submit 递回即弃）
-    const QList<QByteArray> stopCommands_;    // 停机命令（同上；设备落地到取消路径）
-    const int durationMs_;                    // 看门狗时长（构造期公开口衍生）
-    QTimer timer_;                            // 看门狗（自持：主线程成员，寿命 ⊆ 挂起期）
     FramePtr result_;                         // 交付槽（恢复器写、await_resume 取走）
 };

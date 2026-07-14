@@ -19,10 +19,11 @@
 // 族根即模板实例（别名 PcapDevice = Device<PcapHandle, PcapAcqMeta>，原族根
 // 类已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / 运行提交 / 超时兜底），
 // 本类直接继承，补四件型号事：
-//   ① 主动知识公开口 buildCommands / expectedDurationMs（消费者 = RunAwaiter 构造期现场
-//      衍生——Hook 已死，状态机零调用）：p0/p1 命令（与 meta 无关，固定双包）、看门狗
-//      （采集时长 + 2s 余量，awaiter 自持）；+ RX 政策 onSink（裸累积 + 判齐 = 攒够宪法
-//      allSpecByte——原 HfnlCollector 职责收编，缓冲做本官邸成员 [仅 worker]）；
+//   ① 主动知识公开口 buildCommands / expectedDurationMs（消费者 = Device::start 就地
+//      衍生 [四十续回迁]——Hook 已死，状态机碎片零调用）：p0/p1 命令（与 meta 无关，
+//      固定双包）、看门狗（采集时长 + 2s 余量，Device 看门狗上表）；+ RX 政策 onSink
+//      （裸累积 + 判齐 = 攒够宪法 allSpecByte——原 HfnlCollector 职责收编，缓冲做本官邸
+//      成员 [仅 worker]）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
 //      的彻底形态（原 HfnlDAQ 模块已裁撤）：图表与累积数据同设备共寿命，断线重连都在。
 //      挂载归 AppWindow（经 processor() 出借 widget）；
@@ -66,11 +67,11 @@ public:
                handle().send(buildParams(0x04, durationSec)); // 0x04 = FFT 累积时长（秒）
     }
 
-    // ── 主动知识公开口的国实实现（响应器统一：Hook 已死——唯一消费者 RunAwaiter 构造期
-    //    现场衍生，随基类声明域公开；纯函数纪律不变）──
+    // ── 主动知识公开口的国实实现（Hook 已死——唯一消费者 Device::start 就地衍生
+    //    [四十续回迁]，随基类声明域公开；纯函数纪律不变）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
     [[nodiscard]] QList<QByteArray> buildCommands(const PcapAcqMeta &) const override { return acqCommands(); }
-    // 看门狗 = 采集时长 + 2s 余量（awaiter 自持 QTimer；超时=取消本次 run，重试权归协程体）。
+    // 看门狗 = 采集时长 + 2s 余量（Device 看门狗上表；超时=取消本次 run，重试权归协程体）。
     [[nodiscard]] int expectedDurationMs(const PcapAcqMeta &meta) const override
     {
         return (meta.durationSec + 2) * 1000;
@@ -109,7 +110,7 @@ private:
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空
-    // ——awaiter 递回空表，取消路径 Device 连发口零次循环 no-op）。
+    // ——衍生空表落地，取消路径 Device 连发口零次循环 no-op）。
     // TODO: 硬件支持后 override——解决"上次采集尾巴混进下次"的重入。
 
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──

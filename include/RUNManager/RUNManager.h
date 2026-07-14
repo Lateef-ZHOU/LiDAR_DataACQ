@@ -37,7 +37,7 @@
 // 中断信号路径（两种触发）：
 //   · 手动 stop  → 本模块 Coro_.cancel() → promise.cancel → 当前设备.stop()
 //     → finishRun(null) → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
-//   · 看门狗超时 → awaiter QTimer → Device::timeout() → finishRun(null)（同上收场）。
+//   · 看门狗超时 → Device 层看门狗（四十续内迁）→ finishRun(null)（同上收场）。
 //   断联连坐已随三层分离处决：Session 断线重连内政化、对上透明——跑一半 GMB 掉线，
 //   数据断流由该束的看门狗超时兜底取消（协程拿 null 退出，~Locker 释放全部锁）。
 //
@@ -62,7 +62,7 @@ public:
     {
         // 取消两条路殊途同归到 promise.cancel：手动 stop 经 DeviceCoro::cancel 直接 poke；
         // 断联经设备 weak 锁的 requestCancel（promise 首挂时登记，见 enterAwait）。
-        // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 handle()/startAcq 调）。
+        // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 open/close/startAcq 调）。
     }
 
     ~RUNManager() override = default;
@@ -190,8 +190,8 @@ private:
                 }
 
                 // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/停机命令/
-                //    看门狗由 RunAwaiter 构造期从官邸公开 build 口现场衍生（主动知识住协程
-                //    层——响应器统一），收集器仍由设备唯一私有虚衍生；完成时机制层摘出 meta
+                //    看门狗由 Device::start 从官邸公开 build 口就地衍生（四十续回迁——主动
+                //    知识住设备编排层）；完成时机制层摘出 meta
                 //    自动派发数据链路钩子 consumeData（官邸盖帧时刻直投自家处理管线），本层
                 //    对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
                 //    世界朝向；接机后可改喂云台实测回传角经标定换算——实测滑窗在官邸

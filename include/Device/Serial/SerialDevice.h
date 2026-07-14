@@ -252,8 +252,8 @@ private:
 // ============================================================
 // SerialMoveMeta — 一次云台运动的运行参数（**唯一事实源**，对仗 PcapAcqMeta；原住
 // SerialCollector.h，收集器家族随删减令处决后迁此）：协程只表达意图（哪种运动、什么量值），
-// 命令 / 看门狗由 RunAwaiter 经官邸公开 build 口衍生、判到位由官邸 onSink 以它为参照。
-// 两种互不相交形态用 mode 标注——种类分派收在官邸实现里。
+// 命令 / 看门狗由 Device::start 经官邸公开 build 口就地衍生 [四十续回迁]、判到位由官邸
+// onSink 以它为参照。两种互不相交形态用 mode 标注——种类分派收在官邸实现里。
 // ============================================================
 struct SerialMoveMeta
 {
@@ -270,12 +270,13 @@ struct SerialMoveMeta
 // ============================================================
 // SerialDevice — 串口 / 云台 族根 = 模板实例本身（**别名声明，不设类**；对齐 Pcap）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,M>（状态机） ← SerialDevice(=别名) ← SqafDevice（型号官邸）
+//   DeviceBase（锁骨架/非模板） ← DeviceCore<H,M>（状态机件） ← Device<H,M>（编排+看门狗）
+//     ← SerialDevice(=别名) ← SqafDevice（型号官邸）
 //
-// 族根即 `Device<SerialHandle, SerialMoveMeta>`。命令 / 看门狗由 RunAwaiter 经官邸公开
-// build 口从唯一事实源 SerialMoveMeta 现场衍生；语义解析 + 判到位在官邸 onSink（收集器
-// 家族已随删减令处决——种类分派 Angle/Direc 收在官邸实现里）。
+// 族根即 `Device<SerialHandle, SerialMoveMeta>`。命令 / 看门狗由 Device::start 经官邸公开
+// build 口从唯一事实源 SerialMoveMeta 就地衍生 [四十续回迁]；语义解析 + 判到位在官邸
+// onSink（收集器家族已随删减令处决——种类分派 Angle/Direc 收在官邸实现里）。
 // 族名只为调用面留（ptz() 出借、RunAwaiter<SerialDevice>、Locker）。
-// 本层对 UI 零认知：按钮接线由 AppWindow（上层）经 handle() 完成。
+// 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close、装饰接线连 const handle() 的转发信号。
 // ============================================================
 using SerialDevice = Device<SerialHandle, SerialMoveMeta>;

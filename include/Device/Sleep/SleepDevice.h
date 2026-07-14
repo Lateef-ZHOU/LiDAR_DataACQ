@@ -183,16 +183,17 @@ private:
 // ============================================================
 // SleepDevice — 可取消的定时等待（伪设备，锁骨架 + 状态机）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,M>（状态机） ← SleepDevice
+//   DeviceBase（锁骨架/非模板） ← DeviceCore<H,M>（状态机件） ← Device<H,M>（编排+看门狗）
+//     ← SleepDevice
 // 词典（SleepProtocol）在型号夹 Device/Sleep/stdSleep/——跟真实设备一样的分层（睡眠的
 // "协议"含词典故随型号夹；Serial/Pcap 的纯传输协议住族根）。
 //
-// 伪设备没有 UI 连接入口，构造即自连——联动内迁（三十四续）后一行 handle().start()：
-// 发起连接即全部（Handle 无状态化后激活即连接——三十七续；原本类
-// connect + 两级 start 的信号驱动样板整体收编基类）。其余（tryLock/releaseLock/stop/
-// start 运行、看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"
-// （一次等待的唯一事实源，命令/看门狗由 RunAwaiter 经官邸公开 build 口衍生，判齐在官邸
-// onSink——收到点帧即成品）。
+// 伪设备没有 UI 连接入口，构造即自连——联动内迁（三十四续）后一行 open()：
+// 发起连接即全部（Handle 无状态化后激活即连接——三十七续；连断走 Device 代理 open/close
+// [四十续，非 const handle() 出借已删]）。其余（tryLock/releaseLock/stop/start 运行、
+// 看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"（一次等待的
+// 唯一事实源，命令/看门狗由 Device::start 经官邸公开 build 口就地衍生 [四十续回迁]，
+// 判齐在官邸 onSink——收到点帧即成品）。
 // 薄类真内容 = 自连对称 + 撤表停机命令（build 口与 onSink 留给官邸，本类仍抽象）。
 // ============================================================
 class SleepDevice : public Device<SleepHandle, int>
@@ -203,14 +204,14 @@ public:
     explicit SleepDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : Device(statusBar, parent)
     {
-        handle().start(SleepParams{}); // 构造即自连（激活即连接——Handle 无状态）
+        open(SleepParams{}); // 构造即自连（激活即连接——Handle 无状态）
     }
 
     // 对称：构造自连 ↔ 析构断联（~SleepHandle 也会兜底停，但显式更清楚——此刻对象完整）。
-    ~SleepDevice() override { handle().stop(); }
+    ~SleepDevice() override { close(); }
 
-    // 设备级中止命令：撤表（awaiter 取材、随 start 提交落地，取消路径 finishRun 发它把会话
-    // 的截止表撤掉——主动知识上交后 Device 只见数据，公开虚随基类声明域走）。
+    // 设备级中止命令：撤表（Device::start 衍生落地，取消路径 finishRun 发它把会话
+    // 的截止表撤掉——主动知识数据化后取消路径只见数据，公开虚随基类声明域走）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {
         return {SleepProtocol::encodeMs(SleepProtocol::kDisarm)};

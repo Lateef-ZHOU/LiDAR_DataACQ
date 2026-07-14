@@ -21,8 +21,8 @@
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
 // 本类直接继承，补四件型号事：
 //   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand（消费者 =
-//      RunAwaiter 构造期从唯一事实源 SerialMoveMeta 现场衍生——响应器统一后 Hook 已死，
-//      状态机零调用）：命令从本典按 mode 现场成词、看门狗取宪法常量、停机命令让云台真正
+//      Device::start 从唯一事实源 SerialMoveMeta 就地衍生 [四十续回迁]——Hook 已死，
+//      状态机碎片零调用）：命令从本典按 mode 现场成词、看门狗取宪法常量、停机命令让云台真正
 //      停转；+ RX 政策 onSink（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
 //      Direc 判速度归零——收集器家族已随删减令处决，种类分派与判据全收官邸实现）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
@@ -59,8 +59,8 @@ public:
     bool sendQueryLongitude() const { return handle().send(makeCommand(0x00, 0x51)); }
     bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
 
-    // ── 主动知识公开口的 sqaf 实现（响应器统一：Hook 已死——唯一消费者 RunAwaiter 构造期
-    //    现场衍生，随基类声明域公开；种类分派 Angle/Direc 收在此处，判到位**逻辑**仍在
+    // ── 主动知识公开口的 sqaf 实现（Hook 已死——唯一消费者 Device::start 就地衍生
+    //    [四十续回迁]，随基类声明域公开；种类分派 Angle/Direc 收在此处，判到位**逻辑**仍在
     //    收集器子类，无 if 复写）──
     // 命令按 mode 现场成词（定位双包 / 移动单包；4B payload，词不是帧——信封归响应器 TX 裁决）。
     // Direc 的 Actuation→整数速度是此处的速率解释（符号即方向、绝对值即速度，全零=停止）。
@@ -72,14 +72,14 @@ public:
                           static_cast<int>(std::lround(meta.value[1])))};
     }
 
-    // 看门狗：本云台统一节拍（取宪法常量，与 meta 无关；awaiter 自持 QTimer——超时=取消
-    // 本次 run，重试权归协程体）。
+    // 看门狗：本云台统一节拍（取宪法常量，与 meta 无关；Device 看门狗上表 [四十续内迁]——
+    // 超时=取消本次 run，重试权归协程体）。
     [[nodiscard]] int expectedDurationMs(const SerialMoveMeta &) const override
     {
         return SqafConfig::expectedDurationMs;
     }
 
-    // ── 设备级中止命令（awaiter 递回 Device::start 落地，取消路径 finishRun 发）：让云台真正停转 ──
+    // ── 设备级中止命令（Device::start 衍生落地，取消路径 finishRun 发）：让云台真正停转 ──
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
 
 private:

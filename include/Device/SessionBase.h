@@ -65,9 +65,9 @@ using FramePtr = std::shared_ptr<const QByteArray>;
 // ── 三层连接分离 + 联动内迁（用户裁；三十四续改联动）────
 // Session 连接 / Handle 激活 / Device 运行是三个独立状态。Handle-Session 的同步已**联动
 // 内迁**（充分利用 connectionChanged：Handle 构造期自连本信号——连上自动激活、断开自动
-// 去激活，断线自停/重连自启成为 Handle 内政，UI 只调 handle().start/stop 一次）；
+// 去激活，断线自停/重连自启成为 Handle 内政，UI 只经 Device 代理 open/close 各调一次）；
 // Handle-Device 的联动住断开侧现状（Device::start 判 handle.isStarted + 数据断流由
-// awaiter 看门狗超时兜底取消）。断线重连是本层内政（**对上透明**——Device 状态不动）。
+// 设备层看门狗超时兜底取消 [四十续内迁]）。断线重连是本层内政（**对上透明**——Device 状态不动）。
 //
 // ── 环形定案（自原 HandleBase::run 平移，展开法论证不变）────
 // 周期相位恒序 [L? → W → C?]：L 门 = run 栈上的强引用 h（连接寿命本体，局部判空零原子）、

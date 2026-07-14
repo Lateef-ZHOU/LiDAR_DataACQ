@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <optional>
 #include <pcap.h>
 #include <QByteArray>
 #include <QList>
@@ -12,8 +13,8 @@
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Params + Session + Handle + Device，一文件）
 //
-//   ARPEntry（IP↔MAC 条目） + PcapSessionParams（机器半边：设备名 + 过滤/寻址四元组）
-//     + PcapHandleParams（应用半边：对端表 + host） + PcapParams（联合）
+//   PcapSessionParams（机器半边：设备名 + 过滤/寻址四元组）
+//     + PcapHandleParams（应用半边：对端表 + host，内嵌 ARPEntry 条目） + PcapParams（联合）
 //     → PcapSession（连接生命周期主体：Session<PcapParams, pcap_t> + pcap 四原语 + buildFilter 谓词衍生）
 //       → PcapHandle（族协议政策宿主：onSink 甄别分派 + send 组包 + 联动转发信号）
 //         → PcapDevice = Device<PcapHandle, PcapAcqMeta>（别名族根：锁骨架 + 状态机，型号子类直接继承）
@@ -23,7 +24,7 @@
 // 一文件，减少文件数量。**参数各归其类之前**（2026-07-14 用户令；三十四续联合参数化，
 // 三十八续两半边定形：信息可部分重叠、用途不同可以重复）。NetworkInterfaceInfo + 枚举
 // 独立在 PcapInfo.h（UI 组合框的轻量入口，不必为了数据结构拖进本文件的设备栈重依赖）。
-// 本层对 UI 零认知：按钮接线由 Dock（上层）经 handle() 完成。
+// 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close、装饰接线连 const handle() 的转发信号。
 // ============================================================
 
 // ============================================================
@@ -54,8 +55,9 @@ public:
 // ============================================================
 // PcapHandleParams —— **应用参数**（对齐系统 ARP 表语义：邻居缓存**不含本机**——arpTable
 // 只装对端，本机 host 单列）。条目 = 纯 IP↔MAC（端口归机器半边）；本机 MAC 住 host.mac
-// （原 ifaceInfo.macAddress 的收编居所）。案 2 静态寻址不变：组包直读，无学习无探测无
-// 补射（现役采集卡不答 ARP；案 1 复活时学习表与 arpTable 同词汇）。
+// （原 ifaceInfo.macAddress 的收编居所）。本类是**配置载体**：连接成功后整包入住
+// PcapHandle 自持（optional——arpTable 化连接期活表 [种子 + Reply 学习]，host = 应答
+// 身份与组包 srcMAC 的自家来源，不再找 Session 要）。
 // ============================================================
 class PcapHandleParams
 {
@@ -229,7 +231,8 @@ inline std::shared_ptr<pcap_t> PcapSession::open(const PcapParams &params)
 // worker 的读写需求**全化为事件投递**（invokeMethod → 本 QObject 属地）：
 //   · 写表（学习）：worker 备好 Entry 投递；
 //   · 读表 + send（应答）：查表与发送本就同属主线程动作——一并投递，无阻塞等待。
-// 生灭随联动：connectionChanged(true) 建表（种子 = 配置对端表）、false 清空——连接期活表。
+// 生灭随联动：connectionChanged(true) 应用半边 optional 整包入住（活表种子 + host 身份
+// 一体——**本层维护的一部分，不找 Session 要一遍**）、false 湮灭——连接期活参数。
 // （探测 / 定时补射未建——种子表 + Reply 学习先行，全案见档案。）
 // ============================================================
 class PcapHandle : public HandleBase<PcapSession>
@@ -247,29 +250,30 @@ public:
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
 
     // [仅主] TX 政策口：查学习表组包——payload 上 UDP/IP/以太全信封（构造即完整报文）。
-    // 六元组材料：dstMAC = 表查（deviceIPv4 → MAC；学习表 [仅主]，send 全调用面在主线程
-    // ——官邸直发 / Device 命令），srcMAC = host.mac（应用半边），IP/端口数值从机器半边
-    // （与 BPF 过滤同源——"信息重叠用途不同，可以重复"[用户]）。取材找 Session 要（断连
-    // 期取材空 = 静默拒发，未连接喊话归 Session::send 原语）；表无对端条目或 MAC 空即
-    // 拒发——组不出合法目的地就诚实失败（种子 MAC 未配置的 UDP 云台场景待探测机制补射）。
+    // 六元组材料**按半边各取各的**：链路层身份从自持 params_（dstMAC = 活表查 deviceIPv4
+    // → MAC，srcMAC = host.mac——应用半边是本层维护的一部分，不找 Session 要一遍），IP/
+    // 端口数值从机器半边找 Session 快照（与 BPF 过滤同源——"信息重叠用途不同，可以重复"
+    // [用户]）。任一半边空 = 未连接（含联动 queued 在飞窗口），静默拒发（未连接喊话归
+    // Session::send 原语）；表无对端条目或 MAC 空即拒发——组不出合法目的地就诚实失败
+    // （种子 MAC 未配置的 UDP 云台场景待探测机制补射）。
     bool send(const QByteArray &payload) const override
     {
-        const auto p = params();
-        if (!p)
+        const auto p = params(); // 机器半边快照（IP/端口数值）
+        if (!p || !params_)
             return false;
         const MAC *dst = nullptr;
-        for (const auto &e : arpTable_)
+        for (const auto &e : params_->arpTable)
             if (e.ipv4 == p->session.deviceIPv4)
             {
                 dst = &e.mac;
                 break;
             }
-        if (!dst || dst->isNull() || p->handle.host.mac.isNull())
+        if (!dst || dst->isNull() || params_->host.mac.isNull())
         {
             statusBar_.showMessage("ARP 表无对端条目，无法发送数据");
             return false;
         }
-        return doSend(UDPDatagram(*dst, p->handle.host.mac, p->session.hostIPv4, p->session.deviceIPv4,
+        return doSend(UDPDatagram(*dst, params_->host.mac, p->session.hostIPv4, p->session.deviceIPv4,
                                   p->session.hostPort, p->session.devicePort, payload));
     }
 
@@ -279,24 +283,27 @@ signals:
     void connectionChanged(bool connected, const PcapParams &params);
 
 private:
-    // [主] 联动虚的本族实现（本槽 queued 落主——表属地动作合法）：true 建表（种子 =
-    // 配置对端表）、false 清空——连接期活表；转发 UI 照旧。
+    // [主] 联动虚的本族实现（本槽 queued 落主——属地动作合法）：true 应用半边整包入住
+    // （optional 直存 PcapHandleParams——host 身份与活表种子一体）、false 湮灭；转发 UI 照旧。
     void onConnectionChanged(const bool connected, const PcapParams &params) override
     {
-        arpTable_ = connected ? params.handle.arpTable : QList<ARPEntry>{};
+        params_ = connected ? std::optional<PcapHandleParams>(params.handle) : std::nullopt;
         emit connectionChanged(connected, params);
     }
 
-    // [主] 学习写表（invokeMethod 事件语境——表属地写）：同 IP 更新 MAC、新 IP 追加。
-    void learn(const ARPEntry &entry)
+    // [主] 学习写表（invokeMethod 事件语境——属地写）：同 IP 更新 MAC、新 IP 追加。
+    // 判空归此（解引用者）：断连竞态自愈——投递在飞时断连，执行时表已随 optional 亡即弃。
+    void learn(const PcapHandleParams::ARPEntry &entry)
     {
-        for (auto &e : arpTable_)
+        if (!params_)
+            return;
+        for (auto &e : params_->arpTable)
             if (e.ipv4 == entry.ipv4)
             {
                 e.mac = entry.mac;
                 return;
             }
-        arpTable_.append(entry);
+        params_->arpTable.append(entry);
     }
 
     // [worker] RX 处理（sink 闭包绑定的私有非虚函数）：switch (kindOf) 只做**种类分派**
@@ -317,12 +324,13 @@ private:
         case FrameKind::ARPRequest:
             // 被问作答（问到谁、谁作答；tpa==本机由 BPF 预滤担保——不重复判）：应答动作
             // （身份取材 + 组帧 + send）整体投递主线程；req 整帧深拷入闭包（60B 级，廉价）。
-            // 断连竞态自愈：投递在飞时断连，执行时取材空即弃。
+            // 身份取材自持 params_——Handle 知道自己 MAC 是多少，不找 Session 要。断连竞态
+            // 自愈：投递在飞时断连，执行时 optional 已亡即弃。
             QMetaObject::invokeMethod(this,
                                       [this, req = ARPRequest(QByteArray(raw.constData(), raw.size()))]
                                       {
-                                          if (const auto p = params())
-                                              doSend(ARPReply(req, p->handle.host.mac));
+                                          if (params_)
+                                              doSend(ARPReply(req, params_->host.mac));
                                       });
             return;
         case FrameKind::ARPReply:
@@ -331,7 +339,7 @@ private:
             // 读口 mid 即深拷，Entry 在同步语境备好，写表动作投递主线程（"worker 想写表：
             // 准备好 Entry，投递事件"[用户]）。
             const ARPReply reply(raw);
-            QMetaObject::invokeMethod(this, [this, e = ARPEntry{reply.senderIP(), reply.senderMAC()}]
+            QMetaObject::invokeMethod(this, [this, e = PcapHandleParams::ARPEntry{reply.senderIP(), reply.senderMAC()}]
                                       { learn(e); });
             return;
         }
@@ -340,21 +348,24 @@ private:
         }
     }
 
-    // [仅主] ARP 学习表（案 1 启建）：连接期活表——种子 = 配置对端表（联动 true 建）、
-    // ARPReply 学习更新（同 IP 换 MAC / 新 IP 追加）、断连清空。send 组包的 dstMAC 唯一
-    // 来源（表查 by deviceIPv4）。
-    QList<ARPEntry> arpTable_;
+    // [仅主] 应用半边自持（"host 也是你维护的一部分，不找 Session 要一遍"[用户]）：
+    // optional 空 = 未激活。arpTable = 连接期活表（种子 = 配置对端表 [联动 true 整包入住]、
+    // ARPReply 学习更新 [同 IP 换 MAC / 新 IP 追加]、断连随 optional 湮灭）——send 组包
+    // dstMAC 唯一来源（表查 by deviceIPv4）；host.mac = ARP 应答身份 + 组包 srcMAC。
+    // 与基类 params()（找 Session 要联合参数快照——机器半边取材口）分工互补。
+    std::optional<PcapHandleParams> params_;
 };
 
 // ============================================================
 // PcapDevice — 数采族根 = 模板实例本身（**别名声明，不设类**）
 //
-//   DeviceBase（锁骨架/非模板） ← Device<H,M>（状态机） ← PcapDevice(=别名) ← HfnlDevice / LidarQDevice…
+//   DeviceBase（锁骨架/非模板） ← DeviceCore<H,M>（状态机件） ← Device<H,M>（编排+看门狗）
+//     ← PcapDevice(=别名) ← HfnlDevice / LidarQDevice…
 //
 // 2026-07-07 用户裁"完全空的继承级删掉"：族根即 `Device<PcapHandle, PcapAcqMeta>`
 // （只实例化一次，全部卡共用状态机 / 锁骨架 / 提交口），别名只为调用面留个族名（daq()
 // 出借、RunAwaiter<PcapDevice>）。每张卡一个 final 设备子类直接继承，补四件：主动知识
-// 公开口 buildCommands / expectedDurationMs（awaiter 消费）+ RX 政策 onSink（语义/收集/
+// 公开口 buildCommands / expectedDurationMs（Device::start 就地衍生消费）+ RX 政策 onSink（语义/收集/
 // 判齐一站——收集器家族已随删减令处决，缓冲做官邸成员）+ 数据链路钩子 consumeData
 // （finishRun 摘出 meta 自动派发——官邸盖帧时刻直投自家处理管线，协程零投帧动作）。
 // 两卡同连 = 两个子类实例并存（各会话独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；

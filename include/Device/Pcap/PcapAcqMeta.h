@@ -27,8 +27,8 @@ enum class ProfilePhase
 
 // PcapAcqMeta — 一次采集的运行参数 + 出处元数据（**唯一事实源**：协程创建期填齐经
 // RunAwaiter 上抬 shared<const>——设备 weak 观测兼状态位 [meta 即状态]，命令/看门狗由
-// awaiter 公开 build 口衍生、判齐由官邸 onSink 以它为参照；完成时机制层摘出 meta 派发
-// 官邸 consumeData 投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；
+// Device::start 经公开 build 口就地衍生 [四十续回迁]、判齐由官邸 onSink 以它为参照；
+// 完成时机制层摘出 meta 派发官邸 consumeData 投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；
 // world 现取计划预算值。frameTime 创建期留空，由官邸在 consumeData 盖章（帧完成时刻，
 // 落盘文件名用）。
 struct PcapAcqMeta

@@ -126,22 +126,23 @@ public:
     } test;
 
 private slots:
-    // 按钮 → 联合启动（联动内迁：激活即连接）：联合包 UI 手工聚合——机器半边 = 设备名 +
-    // 过滤/寻址四元组（三十八续 SessionParams 复活），应用半边 = 地址簿（arpTable 首条 =
-    // 设备条目）+ host（本机 MAC 从网卡框取——原 ifaceInfo 的收编去向）；IP 数值两半边
-    // 重复填写是拍板语义（"用途不同，可以重复"——一致性由本槽同源取材担保）。直投不留快照。
+    // 按钮 → 联合启动（联动内迁：激活即连接；四十续经 Device 连断代理 open/close——非
+    // const handle() 出借已删）：联合包 UI 手工聚合——机器半边 = 设备名 + 过滤/寻址四元组
+    // （三十八续 SessionParams 复活），应用半边 = 地址簿（arpTable 首条 = 设备条目）+ host
+    // （本机 MAC 从网卡框取——原 ifaceInfo 的收编去向）；IP 数值两半边重复填写是拍板语义
+    // （"用途不同，可以重复"——一致性由本槽同源取材担保）。直投不留快照。
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
         const IPv4 hostIPv4 = network.hostIPv4.value();
         const IPv4 deviceIPv4 = network.deviceIPv4.value();
-        runManager_.daq().handle().start(PcapParams{
+        runManager_.daq().open(PcapParams{
             {iface.pcapDeviceName, hostIPv4, deviceIPv4, static_cast<quint16>(network.hostPort.value()),
              static_cast<quint16>(network.devicePort.value())},
             {{{deviceIPv4, network.deviceMAC.value()}}, {hostIPv4, iface.macAddress}}});
     }
 
-    void onDisconnect() { runManager_.daq().handle().stop(); }
+    void onDisconnect() { runManager_.daq().close(); }
 
     // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：
     //   · 状态栏装饰（装饰数据 = 信号所携联合参数的机器半边——IP/端口数值源；网卡列显
@@ -210,10 +211,10 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：命令/停机命令/看门狗由 RunAwaiter 构造期从官邸
-            // 公开 build 口现场衍生（主动知识住协程层——响应器统一），收集器仍由设备唯一
-            // 私有虚衍生；完成时机制层摘出 meta 自动派发数据链路钩子 consumeData（官邸转
-            // 自家处理管线），本协程对处理器与投帧一并零认知，只判成败。
+            // meta 是一次采集的唯一事实源：命令/停机命令/看门狗由 Device::start 从官邸
+            // 公开 build 口就地衍生（四十续回迁——主动知识住设备编排层）；完成时机制层
+            // 摘出 meta 自动派发数据链路钩子 consumeData（官邸转自家处理管线），本协程对
+            // 处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(), locker.lock(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,

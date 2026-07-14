@@ -178,14 +178,15 @@ public:
 
 private slots:
     // 串口连/断——联合启动（联动内迁 [三十四续]：同型族联合即原型直投不留快照；激活随
-    // 携参信号由 HandleBase 联动槽自动完成，原"两级 start + 槽随动"样板出栈）。
+    // 携参信号由 HandleBase 联动槽自动完成，原"两级 start + 槽随动"样板出栈；四十续经
+    // Device 连断代理 open/close——非 const handle() 出借已删）。
     void onSerialConnect()
     {
-        runManager_.ptz().handle().start(SerialParams{
+        runManager_.ptz().open(SerialParams{
             serial.serialPort.value(), serial.baudRate.value(), serial.dataBits.value(),
             serial.stopBits.value(), serial.parity.value()});
     }
-    void onSerialDisconnect() { runManager_.ptz().handle().stop(); }
+    void onSerialDisconnect() { runManager_.ptz().close(); }
 
     // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：状态栏装饰（装饰
     // 数据 = 信号所携参数——携参正名 [三十五续]，表单快照除役）+ 型号页显隐。
