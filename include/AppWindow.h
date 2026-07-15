@@ -83,8 +83,8 @@ public:
             addDockWidget(Qt::BottomDockWidgetArea, statusDock);
         }
 
-        // ── 显隐随连接态走（三十七续 session 不出借——接 Handle 的转发信号；本槽只吃
-        //    bool——信号参数多于槽参数，Qt 允许）：本类只管中央六图；DAQDock 的型号页/
+        // ── 显隐随连接态走（四十三续合并后接 SessionBase 真信号 connectionChanged(bool)
+        //    ——bool-only，与本槽正好齐参）：本类只管中央六图；DAQDock 的型号页/
         //    装饰各自听同一信号自理。云台无图 → 本类对 GMB 连接零接线 ──
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);

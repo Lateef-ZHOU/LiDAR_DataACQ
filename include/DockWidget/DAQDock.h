@@ -71,10 +71,10 @@ public:
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-        // 连接状态自听（三十七续 session 不出借——接 Handle 的转发信号 [Session 携参虚
-        // 信号 → HandleBase 联动虚 → 具体 Handle signals 转发]；源发射在 worker，经联动
-        // 槽 queued 落主后同线程直达）：型号页显隐 + 状态栏装饰在 onConnectionChanged——
-        // 纯 UI 槽（装饰数据取材信号参数）；中央六图的显隐由 AppWindow 对同一信号各自接线。
+        // 连接状态自听（四十三续合并后接 SessionBase 真信号 connectionChanged(bool)——
+        // 携参虚信号/转发信号双亡；源发射在 worker，AutoConnection queued 落主）：型号页
+        // 显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽（装饰数据取自家表单现值）；
+        // 中央六图的显隐由 AppWindow 对同一信号各自接线。
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &DAQDock::onConnectionChanged);
     }
@@ -143,17 +143,19 @@ private slots:
 
     void onDisconnect() { runManager_.daq().close(); }
 
-    // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：
-    //   · 状态栏装饰（装饰数据 = 信号所携连接参数 [四十二续扁平直读]；网卡列显机器名
-    //     pcapDeviceName——friendlyName 随 ifaceInfo 消亡，真名虽长但真实）；
+    // [主] 连接态装饰槽（本槽纯 UI）：
+    //   · 状态栏装饰（装饰数据 = 自家表单现值——四十三续携参信号退役 [bool-only]：连接
+    //     成功瞬间表单值即连接所用值 [onConnect 同源直投]，此后改表单不回溯装饰；网卡列
+    //     显机器名 pcapDeviceName——真名虽长但真实）；
     //   · 型号页显隐（宿主 Tab 不删页，index 恒定）。
-    void onConnectionChanged(const bool connected, const PcapParams &params)
+    void onConnectionChanged(const bool connected)
     {
         if (connected)
-            status_.setDAQNetworkStatus(params.pcapDeviceName, params.hostIPv4.toString(),
-                                        QString::number(params.hostPort),
-                                        params.deviceIPv4.toString(),
-                                        QString::number(params.devicePort));
+            status_.setDAQNetworkStatus(network.networkInterface.value().pcapDeviceName,
+                                        network.hostIPv4.value().toString(),
+                                        QString::number(network.hostPort.value()),
+                                        network.deviceIPv4.value().toString(),
+                                        QString::number(network.devicePort.value()));
         else
             status_.resetDAQNetworkStatus();
         for (const int i : modelIdx_)

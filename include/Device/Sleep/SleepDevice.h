@@ -11,21 +11,21 @@
 #include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠纯词典（毫秒数↔字节 encodeMs/decodeMs/kDisarm）
 
 // ============================================================
-// SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Session + Handle + Device，一文件）
+// SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Handle + Device，一文件）
 //
-//   SleepParams（空占位） + SleepSession（condition_variable 截止等待会话）
-//     → SleepHandle（HandleBase<SleepSession> 薄句柄：双向直通）
+//   SleepParams（空占位） + SleepConn（连接句柄）
+//     → SleepHandle（协议栈具体类 [四十三续 Session/Handle 合并]：cv 截止等待四原语 + 双向直通裁决）
 //       → SleepDevice（Device<SleepHandle, int> 锁骨架 + 状态机）
 //
-// Session/Handle/Device 三层的通用行为已分别收进 Session<>/HandleBase<>/Device<H,T> 模板层
-// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的三个具体类因此都很薄——遂
+// 连接件/协议件/运行层的通用行为已分别收进 Session<>/HandleBase<>/DeviceCore-Device<H,T>
+// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的具体类因此很薄——遂
 // 合并一文件，减少文件数量（对仗 PcapDevice.h / SerialDevice.h）。伪设备无 UI 枚举需求
 // （没有 SleepXxxListForComboBox），故无需像 Pcap/Serial 那样再拆一个轻量 Info 文件。
 //
-// 核心类比：真实设备「阻塞等硬件回数据」→ 这里「阻塞等截止时刻到点回一帧」。三会话对称的
-// 同步阻塞模型下，睡眠自然落成 cv 等待。到点 = 一次"采集"完成，交付实际睡眠时长一帧，
-// 触发 DeviceBase 的 feed→complete。无线协议——词典（SleepProtocol::encodeMs/decodeMs）编解
-// 等待毫秒数；双向直通即终态（Sleep 是通路重划的零成本受益者，无甄别无成帧无信封）。
+// 核心类比：真实设备「阻塞等硬件回数据」→ 这里「阻塞等截止时刻到点回一帧」。对称的
+// 同步阻塞模型下，睡眠自然落成 cv 等待。到点 = 一次"采集"完成，交付实际睡眠时长一帧。
+// 无线协议——词典（SleepProtocol::encodeMs/decodeMs）编解等待毫秒数；双向直通即终态
+// （Sleep 是通路重划的零成本受益者，无甄别无成帧无信封）。
 // ============================================================
 
 // ============================================================
@@ -58,40 +58,36 @@ struct SleepConn
 };
 
 // ============================================================
-// SleepSession — 截止等待连接主体（Session<SleepParams, SleepConn>；持久对象，open 永不
-// 失败——make_shared 产全新句柄即"连接"）
+// SleepHandle — 睡眠协议栈具体类（四十三续 Session/Handle 合并：原 SleepSession 类消亡，
+// **遗留接口全在此实现**——连接件四原语 + 协议件三裁决，一类收口；open 永不失败——
+// make_shared 产全新句柄即"连接"）
 //
-// 无线协议、无外部资源。句柄即状态（三十三续）：上下架/promote 保活全在模板层，本类
-// 零成员——四原语纯句柄操作。
-//   · loop  [worker]   无表 → cv.wait 睡；有表 → wait_until 到点经基类 onData_ 递交、撤表；
-//                      被 send/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
-//   · send  [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
-//                      互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
+// 无线协议、无外部资源。句柄即状态（三十三续）：上下架/promote 保活全在 Session 模板层，
+// 本类零成员——四原语纯句柄操作，三裁决"无政策"申告（双向直通即终态，不是过渡态）。
+//   · loop    [worker]   无表 → cv.wait 睡；有表 → wait_until 到点直进 dispatch、撤表；
+//                        被 sendRaw/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
+//   · sendRaw [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
+//                        互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepSession final : public Session<SleepParams, SleepConn>
+class SleepHandle final : public HandleBase<SleepParams, SleepConn>
 {
-    Q_OBJECT // 虚信号覆写需要元对象（moc 支持模板基类的具体派生）
-
 public:
-    using Session::Session; // (statusBar, onData) 直达基类
-    using Session::send;    // 收编被原语重载遮蔽的公共 send(payload)
+    using HandleBase::HandleBase; // 构造零职责（(statusBar, onData) 直达基类）
 
-    ~SleepSession() override { stop(); } // 析构纪律：对象完整期 join（虚原语仍在架）
-
-signals:
-    // 虚信号覆写（模板层 protected 纯虚的 moc 兑现——携参信号的参数类型属模板域，非模板
-    // 基类给不了真信号，虚派发即发射 [三十五续正名复辟]；空占位参数纯凑形制）。
-    void connectionChanged(bool connected, const SleepParams &params) override;
+    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
 
 private:
+    // ══ 连接件遗留接口（四原语 [Session 声明]）══
+
     // 伪设备永不失败：全新句柄即全新连接状态（空占位参数不具名）。
     [[nodiscard]] std::shared_ptr<SleepConn> open(const SleepParams &) override
     {
         return std::make_shared<SleepConn>();
     }
 
-    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点经基类 onData_ 递交、
-    //   撤表；被 send/breakLoop 唤醒即回头重审状态。唯一退出路径 breakLoop → 永远 clean。
+    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点直进 dispatch（裁决
+    //   派发）、撤表；被 sendRaw/breakLoop 唤醒即回头重审状态。唯一退出路径 breakLoop →
+    //   永远 clean。
     [[nodiscard]] bool loop(std::shared_ptr<SleepConn> c) override
     {
         std::unique_lock lk(c->m);
@@ -99,7 +95,7 @@ private:
         {
             if (!c->deadline)
             {
-                c->cv.wait(lk); // 无表：睡到被 send / breakLoop 唤醒
+                c->cv.wait(lk); // 无表：睡到被 sendRaw / breakLoop 唤醒
                 continue;
             }
             if (c->cv.wait_until(lk, *c->deadline) != std::cv_status::timeout)
@@ -109,7 +105,7 @@ private:
             const qint32 ms = c->intervalMs;
             c->deadline.reset();
             lk.unlock();
-            onData_(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样上抛实际时长）
+            dispatch(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样递交实际时长）
             lk.lock();
         }
         return true;
@@ -127,9 +123,10 @@ private:
         c->cv.notify_all();
     }
 
-    // [任意线程] 起 / 撤表（wire 解码与 loop 到点的编码对称；表状态互斥下改，与 loop 并发
-    // 安全）。判空归此（谁解引用谁判空，喊话随判断走）：空 = 未连接，喊话 + 返 false。
-    bool send(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
+    // [任意线程] 起 / 撤表原语（四十三续 send→sendRaw 改名；wire 解码与 loop 到点的编码
+    // 对称；表状态互斥下改，与 loop 并发安全）。判空归此（谁解引用谁判空，喊话随判断走）：
+    // 空 = 未连接，喊话 + 返 false。
+    [[nodiscard]] bool sendRaw(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
     {
         if (!c)
         {
@@ -150,32 +147,19 @@ private:
         c->cv.notify_all();
         return true;
     }
-};
 
-// ============================================================
-// SleepHandle — 薄句柄：HandleBase<SleepSession>（无状态栏装饰；无线协议无政策——双向
-// 直通即终态，不是过渡态。三层分离后本类零信号零槽——虚信号 hack 随 Session QObject 化
-// 全线消亡）
-// ============================================================
-class SleepHandle : public HandleBase<SleepSession>
-{
-public:
-    using HandleBase::HandleBase; // 构造零职责（sink 注入死于四十一续裁决器——闭包归基类自持）
+    // ══ 协议件遗留接口（三裁决 [HandleBase 声明]）══
 
-    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
+    // [主，自连槽] 联动：无事可做（伪设备无连接期初始化——空体即申告）。
+    void onConnectionChanged(bool /*connected*/) override {}
 
-private:
-    // [主] 联动虚的本族实现：无事可做（伪设备无 UI 装饰、无连接期初始化——空体即申告）。
-    void onConnectionChanged(bool /*connected*/, const SleepParams & /*params*/) override {}
-
-    // [主] TX 裁决（基类纯虚的本族实现——"无政策"申告：直通即处理，Encode 原样 [修正案二]）。
+    // [主] TX 裁决（"无政策"申告：直通即处理，Encode 原样 [修正案二]）。
     [[nodiscard]] TxRuling onSend(const QByteArray &cmd) const override
     {
         return {TxRuling::Encode, true, cmd};
     }
 
-    // [worker] RX 裁决（基类纯虚的本族实现）："无政策"申告——到点帧原样 Decode 上抛
-    // （无甄别无成帧无取材）。
+    // [worker] RX 裁决（"无政策"申告：到点帧原样 Decode 上抛——无甄别无成帧无取材）。
     [[nodiscard]] RXRuling onSink(const QByteArray &raw) override
     {
         return {RXRuling::Decode, false, raw};

@@ -56,7 +56,7 @@ using DeviceLockPtr = std::shared_ptr<DeviceLock>;
 // （Device 的 invokeMethod / connect 都靠它）。本层无自有 signals/slots，不需 Q_OBJECT。
 //
 // 鉴权——对外只有两种口径，共用锁谓词 lockMatches(p)=空闲 OR 锁匹配：
-//   ① 严格（tryLock / Device::start）= lockMatches + 下级就绪(deviceIsOpen→handle.isStarted)
+//   ① 严格（tryLock / Device::start）= lockMatches + 下级就绪(deviceIsOpen→handle.isOpen)
 //   ② 宽松（release / stop）          = lockMatches（不查就绪，收尾清理也要能跑）
 //   · 空闲时任何锁（含 null）都过 lockMatches —— release/stop 是 no-op，无害。
 //   · 设备被 A 占用时 B（或 null）过不了 —— 跨模块 kill 天然失效。
@@ -92,7 +92,7 @@ private:
     template <typename H, typename M> friend class Device;
 
     // ── 私有虚可变点：由模板层 Device<H,M> 实现 ──
-    [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isStarted()（层级不变量：上级 start 判下级就绪）
+    [[nodiscard]] virtual bool deviceIsOpen() const noexcept = 0; // → handle().isOpen()（层级不变量：上级 start 判下级就绪）
 
     // 锁谓词：自身未加锁（空闲）或锁匹配。release / stop 直接用。
     [[nodiscard]] bool lockMatches(const DeviceLockPtr &p) const noexcept
@@ -189,7 +189,7 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //   （原"设备断联"通道随三层分离处决：Session 断线重连内政化、对上透明——本层不再连
 //   任何信号；数据断流的在飞 run 由看门狗超时兜底取消。）
 //
-// ── 基类虚钩子 ──：实现 DeviceBase 的私有虚 deviceIsOpen（→ handle_.isStarted，层级不变
+// ── 基类虚钩子 ──：实现 DeviceBase 的私有虚 deviceIsOpen（→ handle_.isOpen，层级不变
 //   量：上级 start 判下级就绪）。公开纯虚 stop **不在本层落地**——收 run 要停表而表在
 //   上半（本层遂为抽象件，上下半合体才是完整设备）。releaseLock 纯还锁，不碰任务层。
 // ============================================================
@@ -209,8 +209,8 @@ public:
     {
     }
 
-    // 析构纪律：经 Handle 联合断开停 Session 的 I/O worker 并 join（幂等：停机票 + breakLoop
-    // + wait；session 不出借 [三十七续]，联合断开即唯一停机通道）。必须在本层成员析构之前
+    // 析构纪律：停 Handle 的 I/O worker 并 join（幂等：停机票 + breakLoop + wait——四十三
+    // 续合并后 Handle 自己就是连接主体，stop 即唯一停机通道）。必须在本层成员析构之前
     // join：否则仍在跑的 worker 线程可能回调 onData_/sink 闭包，对半毁对象取成员（UAF）。
     // **run 态兜底收口已前移上半 ~Device**（finishRun + 清锁——那时本层还完整、连接仍在
     // 架，停机命令真发得出去 [原"先 join 后兜底"次序下停机命令必然发进已断连接]）；本层
@@ -225,7 +225,7 @@ public:
 
     // Handle 连断代理（"目前的架构已经很科学了，容许出现 Device 给 Handle 的代理"[用户]）：
     // UI 连接按钮 → open(联合参数)、断开按钮 → close()——与谓词 deviceIsOpen（→
-    // handle.isStarted）同族词汇，避开本层四口 start/stop（运行语义）。返回值 = Handle::
+    // handle.isOpen）同族词汇，避开本层四口 start/stop（运行语义）。返回值 = Handle::
     // start 门卫的诚实反馈（连接结果本身经 Handle 转发信号异步回报 UI）。
     bool open(const ParamType &params) { return handle_.start(params); }
     void close() { handle_.stop(); }
@@ -257,7 +257,7 @@ protected:
             statusBar_.showMessage("运行参数为空，无法启动");
             return false;
         }
-        if (!handle_.isStarted())
+        if (!handle_.isOpen())
         {
             statusBar_.showMessage("协议层未启动，无法启动运行计划");
             return false;
@@ -326,7 +326,7 @@ protected:
 private:
     // 层级不变量：Device 运行的前提是 Handle 已激活（上级 start 判下级就绪；DeviceBase
     // 私有虚——覆写私有虚合法，锁骨架经此够到模板层）。
-    [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isStarted(); }
+    [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
 
     // [worker] RX 政策口（私有纯虚——官邸实现；对仗 Handle 层的 onSink，"onData/onSink
     //   方式推广到 Device 层"）：**语义解析 + 收集 + 判齐一站消化**（原 parseData 虚 +
@@ -436,7 +436,7 @@ public:
     // ── 下发运行（四口之 start——"Device 连接" = 一次 run 的存续，高层协议处理即采集
     // 过程；对位 Session.start(params)/Handle.start(params)，各层 start 各带各的参数）──
     // 三参瘦身（四十续：主动知识回迁本层，awaiter 不再衍生/代持）。严格口径：canEngage
-    // （lockMatches + 下级就绪 [handle.isStarted]；lock 为空即裸路径）。meta 判空归本层
+    // （lockMatches + 下级就绪 [handle.isOpen]；lock 为空即裸路径）。meta 判空归本层
     // （下方 build 衍生要解引用——谁解引用谁判空）；衍生次序局部量顺序化（严禁实参位置
     // std::move(meta) 与 *meta 共存——实参求值序不定）。startRun 碎片过则上表，看门狗
     // 时长 = expectedDurationMs(meta)（超时打 finishRun(nullptr)，重试权归协程体）。

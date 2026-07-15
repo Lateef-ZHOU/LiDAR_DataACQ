@@ -48,7 +48,7 @@
 //   ②′ Filter —— BPF 过滤器值对象（2026-07-13：**谓词 = 帧种的第三面**——构造 = TX 组包、
 //      读章 = RX 甄别、谓词 = 内核预滤，三面共用同一批偏移 / 枚举 / 定长机制事实；字节谓词
 //      ether[off:size]=val 取代 tcpdump 方言；**摊平范式**：各层 matchXxx 签名 = 本层 ctor
-//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapSession::buildFilter）；
+//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapHandle::buildFilter）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）。
 // （原④ 连接参数已迁 PcapDevice.h——PcapParams 扁平核心参数 [四十二续两半边合一：同一组

@@ -113,9 +113,9 @@ public:
                         test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
             connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
 
-        // 连接状态自听（三十七续 session 不出借——接 Handle 的转发信号 [Session 携参虚
-        // 信号 → HandleBase 联动虚 → 具体 Handle signals 转发]）：型号页显隐 + 状态栏
-        // 装饰在 onConnectionChanged——纯 UI 槽（装饰数据取材信号参数）。
+        // 连接状态自听（四十三续合并后接 SessionBase 真信号 connectionChanged(bool)——
+        // 携参虚信号/转发信号双亡）：型号页显隐 + 状态栏装饰在 onConnectionChanged——
+        // 纯 UI 槽（装饰数据取自家表单现值）。
         connect(&runManager_.ptz().handle(), &SerialHandle::connectionChanged,
                 this, &GMBDock::onConnectionChanged);
     }
@@ -188,12 +188,12 @@ private slots:
     }
     void onSerialDisconnect() { runManager_.ptz().close(); }
 
-    // [主] 连接态装饰槽（协议层随动已内迁 HandleBase——本槽纯 UI）：状态栏装饰（装饰
-    // 数据 = 信号所携参数——携参正名 [三十五续]，表单快照除役）+ 型号页显隐。
-    void onConnectionChanged(const bool connected, const SerialParams &params)
+    // [主] 连接态装饰槽（本槽纯 UI）：状态栏装饰（装饰数据 = 自家表单现值——四十三续
+    // 携参信号退役 [bool-only]：连接成功瞬间表单值即连接所用值）+ 型号页显隐。
+    void onConnectionChanged(const bool connected)
     {
         if (connected)
-            status_.setGMBSerialStatus(params.portInfo.portName);
+            status_.setGMBSerialStatus(serial.serialPort.value().portName);
         else
             status_.resetGMBSerialStatus();
         for (const int i : modelIdx_)

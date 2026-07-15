@@ -2,7 +2,6 @@
 #include <atomic>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <QByteArray>
 #include <QSemaphore>
 #include <QString>
@@ -12,9 +11,8 @@
 // ============================================================
 // DataCallback — 数据上行回调（lambda 类型擦除，对象携带在闭包里）
 //
-// 三层通路（2026-07-14 Session 持久化收官）：Session 的 loop 收到字节经本回调上抛——
-// 具体 Handle 构造期注入的 sink 闭包（绑其私有处理函数——三十七续，激活门随 Handle
-// 无状态化消亡）→ 政策消化 → Handle 的 onData_（Device 注入）→ Device 站点 → 官邸
+// 通路（四十三续 Session/Handle 合并后）：具体类 loop 收到字节直进本对象 dispatch（裁决
+// 派发，HandleBase 层）→ Decode 产物经 onData_（Device 注入）→ Device 站点 → 官邸
 // onSink 判齐。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
@@ -24,66 +22,57 @@ using DataCallback = std::function<void(const QByteArray &data)>;
 using FramePtr = std::shared_ptr<const QByteArray>;
 
 // ============================================================
-// SessionBase.h — 会话层双层结构（对齐 DeviceBase.h 的 DeviceBase + Device<H,M> 布局）
+// SessionBase.h — 会话层双层结构（对齐 DeviceBase.h 的 DeviceBase + DeviceCore 布局）
 //
-//   SessionBase（QThread 非模板：停机门铃 + 真信号 + 促断纯虚）
-//     ← Session<ParamT, HandleT>（模板：start 收参 + run 重连环形 + 句柄持有与观测口 isOpen/send/breakLoop）
-//       ← PcapSession / SerialSession / SleepSession（具体：四原语 open/loop/breakLoop/send——纯协议动作）
+//   SessionBase（QThread 非模板：停机门铃 + **真信号 connectionChanged(bool)** + 促断纯虚）
+//     ← Session<ParamT, ConnT>（模板：start 收参 + run 重连环形 + 连接句柄持有与观测口）
+//       ← HandleBase<ParamT, ConnT>（协议扩展层，HandleBase.h——四十三续合并进本继承链）
+//         ← PcapHandle / SerialHandle / SleepHandle（具体：四原语 + 三裁决——遗留接口全实现）
 //
-// ── Session 持久化（2026-07-14 用户裁"设备连接和失败重连应当下放给 Session"）────
-// 本层是 QSerialPort 时期的遗留（弥补串口/网口事件模型差异），串口(libserialport)与
-// 网口(pcap)同步阻塞模型对齐后，原"纯 I/O 机器"薄层与 HandleBase 的 QThread 泵**合并**：
-// 连接生命周期（起线程/重连环形/停机门铃/促断 join）整体下放本层，对外四样：
-//   · start(params) [主]  —— 连接/重连启动（参数变了拆旧连新；线程跑动期幂等）
-//   · stop()        [主]  —— 停机票 + 促断 + join（幂等）
-//   · send(frame) [任意]  —— 原语直发（promote 句柄保活——与 worker 拆资源零竞态）
-//   · onData     [ctor]   —— 上抛回调（Handle 注入）
-// 随之而来的清算：
-//   · **对象生灭 ≠ 连接生灭**——原"RAII：create 即开、析构即关"退役（create 工厂 / CRTP
-//     Derived 轴 / session_ 原子 weak 观测 / promote 范式全部消亡），连接资源降为可再生
-//     内部资源（open 建 / 断线重建）；
-//   · **句柄即状态**（三十三续）——资源句柄升 shared_ptr（拆解知识 = 删除器，这无法避免：
-//     各协议拆法不同，经 open 注入 [&pcap_close] 或句柄类型析构自带 [SerialConn/SleepConn]），
-//     模板层 atomic<weak_ptr> 观测，**强引用唯一住 run 栈**（连接寿命 = 栈变量作用域）。
-//     send/breakLoop [任意线程] promote 保活：未连接 promote 空 = 拒发/no-op；与 worker
-//     拆资源零竞态——在飞 promote 者续命句柄至用毕（届时删除器在彼线程执行，彼刻 worker
-//     已不碰资源，"单线程使用"不变式保持）。opened_ 原子位与具体类 QMutex 资源小锁全灭：
-//     **连接真值 = 句柄在架**（isOpen = weak 非过期判），与 Device"meta 即状态"同构
-//     （Handle 无状态化后激活即连接，本真值兼任 isStarted）；线程活性另有 isRunning
-//     （QThread 自带）——原 opened_ 的
-//     两重职责（线程在跑/连接成功）拆还两处。"新连接新句柄对象"使 open 复位点纪律结构性
-//     消亡（break_ 等促断状态随旧句柄湮灭，不可能毒化新连接）；
-//   · **虚信号携参正名**（三十五续，反转三十二续"携参版亡"）——联动内迁后 Handle 激活
-//     需要参数随信号走（自留快照 pending_ 是错位方案：参数的唯一事实源在 Session，快照
-//     是第二份账），而携参信号的参数类型属模板域，非模板基类给不了真信号：**模板层
-//     protected 纯虚 connectionChanged(bool, const ParamT&) + 具体 Session signals:
-//     override** 的虚派发是唯一通路（moc 生成信号体 = 纯虚的兑现）。发射点即 run 环形
-//     （worker 发，AutoConnection 自动 queued）；重连成功/断开都如实上报，Handle 联动
-//     激活与 UI 装饰的依据即此信号。首连失败**不发**（用户裁"不是很有用"——状态栏消息
-//     足矣，此时无人处于"已连"错觉中，无需纠偏信号）。
+// ── Session/Handle 合并（四十三续，用户裁）────
+// "HandleBase 已经没有状态了，状态全在 Handle 的派生类里，而且状态是和 Session 同步的
+// ——Session 和 Handle 就可以合并了，这个合并和 DeviceCore 和 Device 的那种非常像：
+// HandleBase 继承 SessionBase，主要是对功能做扩展，派生类再继承 HandleBase，实现它们
+// 遗留下来的接口"。垂直分工小分层的第二例：Session = 连接件（生命周期/重连环形/句柄），
+// HandleBase = 协议件（裁决器/联动/上抛），具体类 = 全部虚接口的实现体。合并清算：
+//   · Handle 四口皮（start/stop/isStarted 转发）死——外界直达 Session 面（isStarted ⇔
+//     isOpen 本就一个真值，皮税清零）；
+//   · **携参虚信号 hack 二次退役**（三十五续正名复辟 → 四十三续随参数扁平死）：Handle
+//     自持 params_ 死后信号不必携参——SessionBase 回归**真信号 connectionChanged(bool)**
+//     （Q_OBJECT 复活；三十二续形态回归），具体类 signals: override 的 moc 兑现税全灭；
+//   · Handle 政策取材 = **直读本对象 params_**（protected——运行期 worker 独占读、主线
+//     程零写 [start 门卫]，任意线程读安全：ARPRequest 应答的 invokeMethod 阻塞查询税与
+//     其环等死锁窗口一并消亡）；学习活值（Pcap deviceMAC_）是派生类属地状态，联动
+//     true 时由 params_ 种子初始化——"状态和 Session 同步"；
+//   · sink 闭包死（SessionBase ctor 单参化）——loop 收字节直调 dispatch（HandleBase
+//     protected，层内直达）。
 //
-// ── 三层连接分离 + 联动内迁（用户裁；三十四续改联动）────
-// Session 连接 / Handle 激活 / Device 运行是三个独立状态。Handle-Session 的同步已**联动
-// 内迁**（充分利用 connectionChanged：Handle 构造期自连本信号——连上自动激活、断开自动
-// 去激活，断线自停/重连自启成为 Handle 内政，UI 只经 Device 代理 open/close 各调一次）；
-// Handle-Device 的联动住断开侧现状（Device::start 判 handle.isStarted + 数据断流由
-// 设备层看门狗超时兜底取消 [四十续内迁]）。断线重连是本层内政（**对上透明**——Device 状态不动）。
+// ── 连接生命周期（既有定案照旧）────
+//   · **对象生灭 ≠ 连接生灭**——连接资源是可再生内部资源（open 建 / 断线重建）；
+//   · **句柄即状态**（三十三续）——资源句柄 shared_ptr（拆解知识 = 删除器），模板层
+//     atomic<weak_ptr> 观测，**强引用唯一住 run 栈**（连接寿命 = 栈变量作用域）。
+//     doSend/breakLoop [任意线程] promote 保活：未连接 promote 空 = 拒发/no-op；断线
+//     下架次序 = 先 store({}) 降观测再 reset 放强引用（在飞 promote 者续命至用毕）。
+//     连接真值 = 句柄在架（isOpen = weak 非过期判）；"新连接新句柄对象"使 open 复位点
+//     纪律结构性消亡；
+//   · 环形定案（展开法论证不变）：周期相位恒序 [L? → W → C?]，停机门铃三站票务/交叉
+//     互补/可叫醒间隙全套照旧（stop = release 票 + breakLoop 促断，两序必中其一）。
 //
-// ── 环形定案（自原 HandleBase::run 平移，展开法论证不变）────
-// 周期相位恒序 [L? → W → C?]：L 门 = run 栈上的强引用 h（连接寿命本体，局部判空零原子）、
-// W = 验票 + loop、C = 环尾重建。停机门铃三站票务/交叉互补/可叫醒间隙全套平移
-// （stop = release 票 + breakLoop 促断：句柄未上架时票在环头被验、已上架时促断必中——
-// 两序必中其一，悬死不可能）。断线下架次序：先 store({}) 降观测（isOpen/send 即刻见断）
-// 再 reset 放强引用（删除器随最后引用走）。
+// ── 三层→两层连接分离 ────
+// Session 连接（含协议件）/ Device 运行是两个独立状态。断线重连是本层内政（**对上透明**
+// ——Device 状态不动，数据断流由设备层看门狗超时兜底取消 [四十续内迁]）；联动内迁照旧
+// （HandleBase 构造期自连 connectionChanged——连上派发联动虚，断线自停/重连自启）。
 //
 // ── NVI 纪律 ────
-// 四原语全私有虚且**带句柄形参**（open 产句柄；loop/breakLoop/send 拿句柄干活——"底层
-// 原语 = 朴素重载集"：公共 send(payload) 与原语 send(h, payload) 同名重载，具体类
-// `using Session::send;` 收编被遮蔽的公共皮）。open 失败
-// **自清**纪律：返回空前资源必须已释放（run 环形不替失败的 open 收拾）。
+// 四原语全私有虚且**带句柄形参**（open 产句柄；loop/breakLoop/sendRaw 拿句柄干活）。
+// 原语 sendRaw 改名（四十三续——原"公共皮与原语同名重载集"判例退役：合并后公共 send
+// 是 HandleBase 裁决动作，同名会遮蔽跨层公共口、逼出两级 using 收编税，改名彻底解套）。
+// open 失败**自清**纪律：返回空前资源必须已释放（run 环形不替失败的 open 收拾）。
 // ============================================================
 class SessionBase : public QThread
 {
+    Q_OBJECT // 真信号复活（四十三续：携参虚信号 hack 随参数扁平死——bool-only 回非模板层）
+
 public:
     // [主] 断开：停机票（叫醒重连间隙的可叫醒睡眠）+ 促断（打断 loop）+ join。幂等——
     // 未跑时票空放入账（下次 start 起跑前清票），breakLoop 打给空句柄是 no-op（原语自判空）。
@@ -98,22 +87,24 @@ public:
     virtual void breakLoop() const = 0;
 
     // 构造公开（本类抽象性由 breakLoop 纯虚担保，不靠域拦——**继承构造函数的可访问性
-    // 取决于基类中的访问级**，using 声明写在哪个域无关 [P0136]：具体 Session 全靠
-    // using 继承本签名，而 HandleBase 值持有 session_ 须能类外构造，protected 会连坐
-    // 封死整条链）：statusBar = 连接过程消息出口（showMessage 为信号，跨线程安全）；
-    // onData = 上抛回调（具体 Handle 构造期注入的 sink 闭包）。
-    // （本层无信号无槽——connectionChanged 携参属模板域，Q_OBJECT 不再需要，QThread 的
-    //   元对象机能照旧。）
-    SessionBase(const AppStatusBar &statusBar, DataCallback onData)
-        : statusBar_(statusBar), onData_(std::move(onData)) {}
+    // 取决于基类中的访问级**，using 声明写在哪个域无关 [P0136]：整条链靠 using 继承本
+    // 签名，protected 会连坐封死）：statusBar = 连接过程消息出口（showMessage 为信号，
+    // 跨线程安全）。（onData 参数已随 sink 闭包死于四十三续——字节入口 = 本对象 dispatch。）
+    explicit SessionBase(const AppStatusBar &statusBar) : statusBar_(statusBar) {}
+
+signals:
+    // 连接态真信号（worker 发，AutoConnection 对主线程接收方自动 queued）：重连成功/断开
+    // 都如实上报——HandleBase 联动虚与 UI 装饰的依据。首连失败**不发**（用户裁"不是很
+    // 有用"——状态栏消息足矣，无人处于"已连"错觉中）。bool-only：参数不随信号走（四十三
+    // 续——政策取材直读本对象 params_，UI 装饰取自家表单现值）。
+    void connectionChanged(bool connected);
 
 protected:
     // 析构纪律：QThread 析构前必须 join，但基类析构期虚函数（breakLoop）已退化——
-    // **stop() 由具体 Session 的析构调**（对象完整期）；此处 wait 只是兜底（已停则瞬回）。
+    // **stop() 由具体类的析构调**（对象完整期）；此处 wait 只是兜底（已停则瞬回）。
     ~SessionBase() override { wait(); }
 
     const AppStatusBar &statusBar_; // 连接过程消息出口
-    const DataCallback onData_;     // [worker] 上抛出口（具体类 loop 内直用）
     // [主 release / worker tryAcquire] 停机门铃：QSemaphore 空放安全（无人等待票即入账
     // 不丢失——计数器即防丢失机制）；票务三站 = 环头零超时验票（堵建连窗口）+ 间隙
     // tryAcquire(1,1000)（可叫醒睡眠，返回值即停机判据）+ start 起跑前清票（防毒化）。
@@ -121,21 +112,21 @@ protected:
 };
 
 // ============================================================
-// Session<ParamT, HandleT> — 参数 + 句柄模板层：start 收参存参 + run 重连环形 + 句柄
-// 持有与观测口（promote 样板全在此，具体类只写四原语——纯协议动作，零状态管理）
+// Session<ParamT, ConnT> — 参数 + 连接句柄模板层：start 收参存参 + run 重连环形 + 句柄
+// 持有与观测口（promote 样板全在此；模板第二参数四十三续 HandleT→ConnT 改名——Handle
+// 词汇让位继承链上的协议层，本参数指的是连接资源句柄 [pcap_t / SerialConn / SleepConn]）
 // ============================================================
-template <typename ParamT, typename HandleT>
+template <typename ParamT, typename ConnT>
 class Session : public SessionBase
 {
 public:
     using ParamType = ParamT;
-    using HandleType = HandleT;
+    using ConnType = ConnT;
 
-    // [主] 连接/重连启动（原 HandleBase::connectToDevice 平移）：参数变了 → 拆掉旧连接
-    // （breakLoop 即 clean 退出，run 收尾）再重启；线程跑动期（含重连间隙）再点 = no-op
-    // （门卫：params_ 归 worker 独占读，主线程不得写——用户稍后再点即可）。
-    // 返回"参数是否被收下"（门卫拒收 = false——调用方 [Handle::start 皮/UI] 的诚实反馈；
-    // 激活参数同源已由携参信号结构性担保，无需返回值参与）。
+    // [主] 连接/重连启动：参数变了 → 拆掉旧连接（breakLoop 即 clean 退出，run 收尾）再
+    // 重启；线程跑动期（含重连间隙）再点 = no-op（门卫：params_ 归 worker 独占读，主线程
+    // 不得写——用户稍后再点即可）。返回"参数是否被收下"（门卫拒收 = false——调用方的
+    // 诚实反馈）。
     bool start(const ParamType &params)
     {
         if (isOpen() && params_ != params)
@@ -153,45 +144,29 @@ public:
         return true;
     }
 
-    // [任意线程] 连接真值 = 句柄在架（run 环形上下架；weak 过期即断——与 Handle 的
-    // isStarted / Device 的 deviceIsOpen 同构成三层"数据在架即状态"）。
-    [[nodiscard]] bool isOpen() const { return !handle_.load().expired(); }
-
-    // （params() 读口已随 HandleBase 转发口一并处决 [四十一续修正案二："加接口的前提是
-    //   充分论证必要性——反倒给其他模块偷懒"]：Handle 政策取材 = 自持 params_（联动整包
-    //   入住），本类的份只服务自家消费点（open/buildFilter）——同型原件**不外流**；
-    //   params_ 在断连期语义上是无效值，判而不清 [用户案 a] 的纪律随成员注释保留。）
+    // [任意线程] 连接真值 = 句柄在架（run 环形上下架；weak 过期即断——与 Device 的
+    // deviceIsOpen 同构"数据在架即状态"；四十三续合并后 isStarted 皮死，本口即协议层
+    // 激活真值）。
+    [[nodiscard]] bool isOpen() const { return !conn_.load().expired(); }
 
     // [任意线程] 打断 loop：promote 原物转交——判空/取裸指针全是使用端（原语）的动作，
     // 本层零代劳（空 = 未连接，原语 no-op）。
-    void breakLoop() const final { breakLoop(handle_.load().lock()); }
-
-    // [任意线程] 原语直发（"已封好帧"的合法来源 = Handle 政策层，经 doSend 抵达）：
-    // promote 原物转交零代劳——判空与未连接喊话都归原语（**谁解引用谁判空**，喊话随判断
-    // 走）；值传份额即保活——整个发送期资源必活。
-    bool send(const QByteArray &data) const { return send(handle_.load().lock(), data); }
-
-    // [任意线程] send 原语（虚，与上重载成集）：判空归此（谁解引用谁判空）——空 = 未连接，
-    // 喊话 + 返 false；与 loop 的并发安全由具体协议自证。**公开而非私有是访问税**：具体类
-    // 须 `using Session::send;` 收编被 override 遮蔽的公共皮，而 using 声明提名基类**全部**
-    // 同名重载并要求各个可访问——私有原语混在集里即编译错（实测）；公开无实害（外部无从
-    // 取材句柄，误呼无门）。
-    virtual bool send(std::shared_ptr<HandleT> h, const QByteArray &data) const = 0;
+    void breakLoop() const final { breakLoop(conn_.load().lock()); }
 
 protected:
     using SessionBase::SessionBase;
 
-    // 携参连接信号（protected 纯虚——具体 Session 以 `signals: ... override` 覆写，moc
-    // 生成的信号体即纯虚的兑现，虚派发即发射 [worker 发，AutoConnection 自动 queued]）：
-    // 参数 = 本层现用连接参数（唯一事实源随信号走——Handle 联动激活与 UI 装饰取材于此，
-    // 自留快照的第二份账消亡）。
-    virtual void connectionChanged(bool connected, const ParamT &params) = 0;
+    // [任意线程] 原语直发（"已封好帧"的合法来源 = HandleBase 两动作 [Encode 支 / Reject
+    // 支]，经 doSend 抵达）：promote 原物转交零代劳——判空与未连接喊话都归原语（**谁解
+    // 引用谁判空**，喊话随判断走）；值传份额即保活。四十三续自 HandleBase::doSend 收编
+    // 皮体（原 Session 公共 send 皮死——与裁决动作 send 同名遮蔽，改由本口一站直达）。
+    bool doSend(const QByteArray &data) const { return sendRaw(conn_.load().lock(), data); }
 
-    // [worker] 连接的建/毁全在本函数（环形定案平移——L 门 = 栈上强引用 h，连接寿命即
-    // 变量作用域）。首连是序幕折不进环（失败出口无"断开"尾、**不发信号**——用户裁：
-    // 状态栏消息足矣，无人处于"已连"错觉中）；重连成功如实发 true（对上透明 ≠ 对 UI
-    // 隐瞒——状态展示的依据）。上架先于发射（联动槽激活时 isOpen 必真）；下架先于放
-    // 引用（观测一致，删除器随最后引用走）。
+    // [worker] 连接的建/毁全在本函数（环形定案——L 门 = 栈上强引用 h，连接寿命即变量
+    // 作用域）。首连是序幕折不进环（失败出口无"断开"尾、**不发信号**）；重连成功如实
+    // 发 true（对上透明 ≠ 对 UI 隐瞒）。上架先于发射（联动槽激活时 isOpen 必真）；下架
+    // 先于放引用（观测一致，删除器随最后引用走）。信号 = SessionBase 真信号（四十三续
+    // ——虚派发发射体死，emit 直发 bool）。
     void run() final
     {
         auto h = open(params_); // 强引用唯一持有者（拆解知识在删除器里，随 open 而来）
@@ -200,8 +175,8 @@ protected:
             statusBar_.showMessage("设备连接失败");
             return;
         }
-        handle_.store(h);
-        connectionChanged(true, params_);
+        conn_.store(h);
+        emit connectionChanged(true);
         statusBar_.showMessage("设备连接成功");
 
         for (int i = 1;; ++i)
@@ -213,8 +188,8 @@ protected:
                 if (stopGate_.tryAcquire())
                     break;
                 const bool clean = loop(h);
-                handle_.store({}); // 先下架（isOpen/send/breakLoop 即刻见断）……
-                h.reset();         // ……再放强引用：删除器拆资源（在飞 promote 者续命至用毕）
+                conn_.store({}); // 先下架（isOpen/doSend/breakLoop 即刻见断）……
+                h.reset();       // ……再放强引用：删除器拆资源（在飞 promote 者续命至用毕）
                 if (clean)
                     break;
             }
@@ -223,34 +198,42 @@ protected:
                 break;
             if ((h = open(params_))) // 环尾重建：失败不弃——下轮 L 门跳过，再等再试
             {
-                handle_.store(h);
-                connectionChanged(true, params_);
+                conn_.store(h);
+                emit connectionChanged(true);
             }
         }
-        handle_.store({}); // 幂等（clean/断线路径已下架；验票 break 路径句柄仍在，在此收口）
+        conn_.store({}); // 幂等（clean/断线路径已下架；验票 break 路径句柄仍在，在此收口）
         h.reset();
         statusBar_.showMessage("设备连接断开");
-        connectionChanged(false, params_);
+        emit connectionChanged(false);
     }
 
+    // [主写（仅线程未跑时，start 门卫）/ 跑动期任意线程只读] 连接参数——protected 供
+    // 协议层与具体类政策直读（四十三续合并红利：运行期零写多读，worker 裁决取材 [如
+    // ARP 应答身份 hostMAC] 直读零投递——原 invokeMethod 阻塞查询税与其环等死锁窗口
+    // 一并消亡）。断连期语义上是无效值——判 isOpen 而不清成员（判而不清 [用户案 a]：
+    // 读口无写者纯读安全，run 尾闾清空反而制造写读竞态）。学习类活值**不写回本成员**
+    // （原件不漂移——重连判据用原件；活值是派生类属地成员，联动时种子初始化）。
+    ParamT params_;
+
 private:
-    // ── 虚原语其余三件（send 原语因 using 访问税住公开区，见上）——"底层原语 = 朴素重载
-    // 集"：公共皮与原语同名，句柄形参即分界。句柄以 **promote 原物（shared_ptr 值传）**
-    // 递交：本层零判断零代劳——判空、取裸指针（.get() 直传 C API）、取成员全是使用端的
-    // 动作；值传份额即保活（整个调用期资源必活）。空 = 未连接：send 返 false /
-    // breakLoop no-op（使用端契约）。──
+    // ── 四原语（私有虚 + 句柄形参；具体类 = "遗留接口"的实现体 [四十三续用户语]）。
+    // 句柄以 **promote 原物（shared_ptr 值传）**递交：本层零判断零代劳——判空、取裸指针
+    // （.get() 直传 C API）、取成员全是使用端的动作；值传份额即保活。──
     // 真连接：产句柄（shared_ptr 自带拆解删除器——新连接新对象，促断标志等连接级状态
     // 随旧句柄湮灭，无复位纪律）。失败**自清**：返回空前资源必须已释放。[worker]
-    [[nodiscard]] virtual std::shared_ptr<HandleT> open(const ParamT &params) = 0;
-    // 阻塞收循环（收到字节经基类 onData_ 上抛）：返回 true = 促断退出（clean，不重连）、
-    // false = I/O 错（断线，走重连）。h 非空由 run 的 L 门业务判断担保（非代劳）。[worker]
-    [[nodiscard]] virtual bool loop(std::shared_ptr<HandleT> h) = 0;
+    [[nodiscard]] virtual std::shared_ptr<ConnT> open(const ParamT &params) = 0;
+    // 阻塞收循环（收到字节直调 dispatch——HandleBase 层裁决派发，四十三续 sink 闭包死）：
+    // 返回 true = 促断退出（clean，不重连）、false = I/O 错（断线，走重连）。h 非空由
+    // run 的 L 门业务判断担保（非代劳）。[worker]
+    [[nodiscard]] virtual bool loop(std::shared_ptr<ConnT> h) = 0;
     // 打断 loop（判空归此——空 = 未连接 no-op；打给未 loop 的句柄须安全）。[任意线程]
-    virtual void breakLoop(std::shared_ptr<HandleT> h) const = 0;
+    virtual void breakLoop(std::shared_ptr<ConnT> h) const = 0;
+    // 原始发送（判空归此——空 = 未连接，喊话 + 返 false；与 loop 的并发安全由具体协议
+    // 自证）。四十三续改名（原与公共 send 同名重载——判例退役，见头注释）。[任意线程]
+    [[nodiscard]] virtual bool sendRaw(std::shared_ptr<ConnT> h, const QByteArray &data) const = 0;
 
-    // [主写（仅线程未跑时，start 门卫）/ 跑动期 worker 独占读] 连接参数。
-    ParamT params_;
-    // [worker 上下架 / 任意线程 promote] 句柄观测口（weak 不延寿——状态即句柄寿命本身，
-    // 不设两份账；强引用唯一在 run 栈）。
-    std::atomic<std::weak_ptr<HandleT>> handle_;
+    // [worker 上下架 / 任意线程 promote] 连接句柄观测口（weak 不延寿——状态即句柄寿命
+    // 本身，不设两份账；强引用唯一在 run 栈。四十三续 handle_→conn_ 改名随模板参数）。
+    std::atomic<std::weak_ptr<ConnT>> conn_;
 };
