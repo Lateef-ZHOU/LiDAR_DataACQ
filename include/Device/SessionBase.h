@@ -157,14 +157,10 @@ public:
     // isStarted / Device 的 deviceIsOpen 同构成三层"数据在架即状态"）。
     [[nodiscard]] bool isOpen() const { return !handle_.load().expired(); }
 
-    // [任意线程] 连接参数读口（三十七续"需要 param 找 Session 要"——参数唯一事实源在此，
-    // Handle 无状态化后政策取材经此）：连接期返回快照、断连期返回空（params_ 在断连期
-    // 语义上是无效值——判 isOpen 而不清成员 [用户案 a]：读口无写者纯读安全，run 尾闾
-    // 清空反而制造写读竞态）。跑动期 params_ 无人写（start 门卫），拷贝快照零锁。
-    [[nodiscard]] std::optional<ParamType> params() const
-    {
-        return isOpen() ? std::optional<ParamType>(params_) : std::nullopt;
-    }
+    // （params() 读口已随 HandleBase 转发口一并处决 [四十一续修正案二："加接口的前提是
+    //   充分论证必要性——反倒给其他模块偷懒"]：Handle 政策取材 = 自持 params_（联动整包
+    //   入住），本类的份只服务自家消费点（open/buildFilter）——同型原件**不外流**；
+    //   params_ 在断连期语义上是无效值，判而不清 [用户案 a] 的纪律随成员注释保留。）
 
     // [任意线程] 打断 loop：promote 原物转交——判空/取裸指针全是使用端（原语）的动作，
     // 本层零代劳（空 = 未连接，原语 no-op）。

@@ -56,7 +56,7 @@ struct SerialConn
 // 四原语：open（找端口/开/配参，产句柄）/ loop（阻塞收循环，字节经基类 onData_ 上抛）/
 // breakLoop（置句柄内标志）/ send（完整帧直发）。句柄即状态（三十三续）：上下架/promote
 // 保活全在模板层，本类零成员零锁——send [任意线程] 到手的句柄引用已被 promote 续命，
-// 与 worker 拆资源零竞态。RX 未成帧字节块经 onData_（具体 Handle 注入 sink）直通
+// 与 worker 拆资源零竞态。RX 未成帧字节块经 onData_（HandleBase 自持的裁决派发闭包）直通
 // SerialHandle::onSink 成帧；TX 完整帧由 SerialHandle::send 上信封后经 doSend 抵达本层
 // send 原语。
 // ============================================================
@@ -157,28 +157,13 @@ class SerialHandle : public HandleBase<SerialSession>
     Q_OBJECT // 转发信号需要元对象（moc 支持模板基类的具体派生）
 
 public:
-    // sink 自注入（绑本类私有 onSink——"让子类提供，不用额外加一层虚派发"；闭包捕 this
-    // 只存不调，调用在 run 期对象完整）。
-    SerialHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, std::move(onData), [this](const QByteArray &raw) { onSink(raw); })
-    {
-    }
+    using HandleBase::HandleBase; // 构造零职责（sink 注入死于四十一续裁决器——闭包归基类自持）
 
     ~SerialHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
 
     // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
     static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧
     static constexpr int CommandSize = 4; // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}
-
-    // [主] TX 政策口（纯虚的本族实现——真信封政策）：4B 词上 Pelco-D 信封成 7B 帧
-    // （FF + 地址 + 校验和）→ doSend 上线。长度不对即 payload 非法——拒发，不猜不补。
-    bool send(const QByteArray &cmd) const override
-    {
-        if (cmd.size() != CommandSize)
-            return false;
-        const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
-        return doSend(makeFrame(p[0], p[1], p[2], p[3]));
-    }
 
 signals:
     // 连接态转发信号（UI 装饰接线的通路——session 不出借 [三十七续]，本类是 UI 可达的
@@ -192,19 +177,33 @@ private:
         emit connectionChanged(connected, params);
     }
 
-    // [worker] RX 处理（sink 闭包绑定的私有非虚函数——原纯虚 onSink 的平替，名字沿用）：
-    // QBuffer 把缓冲伪装成 QIODevice 复用 tryExtractFrame 的 cursor 逻辑攒帧，成一帧经
-    // onData_ 上抛一帧（下游官邸 onSink 的 FrameSize 步长切帧循环对单帧退化兼容）；半帧
-    // 尾巴留缓冲续下次。buffer_ 跨会话残留不设清零机制——成帧扫 sync + 校验和天然容错
+    // [worker] RX 裁决（基类纯虚的本族实现——裁决归此、动作归基类 [四十一续]）：**一次
+    // 进料抽一帧**（"目前可以认只有单包"[用户]——每进料恰一裁决，裁决循环已撤）：append
+    // 进缓冲后 QBuffer 伪装 QIODevice 复用 tryExtractFrame 的 cursor 逻辑抽一帧返 Decode；
+    // 无帧可抽（半帧未齐）返 Drop。余帧/半帧留缓冲随下次进料消化（角度回传流连续，延迟
+    // 一个 read 周期）。buffer_ 跨会话残留不设清零机制——成帧扫 sync + 校验和天然容错
     // （串口噪声本职），残留字节至多被当噪声跳过。成帧零参政策——无取材。
-    void onSink(const QByteArray &chunk)
+    [[nodiscard]] RXRuling onSink(const QByteArray &chunk) override
     {
         buffer_.append(chunk);
         QBuffer cur(&buffer_);
         cur.open(QIODevice::ReadOnly);
-        while (auto frame = tryExtractFrame(&cur))
-            onData_(*frame);
-        buffer_.remove(0, cur.pos()); // 丢弃已消费前缀，半帧留到下次
+        const auto frame = tryExtractFrame(&cur);
+        buffer_.remove(0, cur.pos()); // 丢弃已消费前缀（含跳过的噪声），余帧/半帧留到下次
+        if (!frame)
+            return {};
+        return {RXRuling::Decode, false, *frame};
+    }
+
+    // [主] TX 裁决（基类纯虚的本族实现——真信封政策 [修正案二]）：4B 词上 Pelco-D 信封
+    // 成 7B 帧（FF + 地址 + 校验和）Encode 下行。长度不对即 payload 非法——Drop 报败，
+    // 不猜不补。
+    [[nodiscard]] TxRuling onSend(const QByteArray &cmd) const override
+    {
+        if (cmd.size() != CommandSize)
+            return {};
+        const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
+        return {TxRuling::Encode, true, makeFrame(p[0], p[1], p[2], p[3])};
     }
 
     // 7 字节帧 + 校验（TX 信封内核，send 与官邸词汇测试共用）：FF 01 cmd1 cmd2 d1 d2 sum

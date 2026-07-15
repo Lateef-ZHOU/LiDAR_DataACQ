@@ -48,12 +48,11 @@
 //   ②′ Filter —— BPF 过滤器值对象（2026-07-13：**谓词 = 帧种的第三面**——构造 = TX 组包、
 //      读章 = RX 甄别、谓词 = 内核预滤，三面共用同一批偏移 / 枚举 / 定长机制事实；字节谓词
 //      ether[off:size]=val 取代 tcpdump 方言；**摊平范式**：各层 matchXxx 签名 = 本层 ctor
-//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapParams::buildFilter）；
+//      签名去缓冲/载荷、章由收口者报入、业务字段 any-able，业务组合收拢 PcapSession::buildFilter）；
 //   ③ NetworkInterfaceInfo + availableInterfaces —— UI 组合框的轻量入口（单独住本文件的
 //      原因不变：UI 不该为一个数据结构拖进 Session/Handle/Device 整套栈）。
-// （原④ 连接参数已迁 PcapDevice.h 各归宿主类之前——PcapSessionParams [机器半边：设备
-//   名 + 过滤/寻址四元组] / PcapHandleParams [应用半边：纯 IP↔MAC 地址簿] / 联合
-//   PcapParams / ARPEntry，2026-07-14。）
+// （原④ 连接参数已迁 PcapDevice.h——PcapParams 扁平核心参数 [四十二续两半边合一：同一组
+//   数值，Session 读作开卡/过滤、Handle 读作组包/应答/学习]，2026-07-14/15。）
 // ============================================================
 
 // ------------------------------------------------------------
@@ -803,8 +802,8 @@ enum class FrameKind
 
 // ------------------------------------------------------------
 // NetworkInterfaceInfo —— 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip；
-// UI 组合框专用——连接参数侧已不持它 [三十六续 ifaceInfo 消亡：MAC 收编 host 条目、
-// 设备名归机器半边 SessionParams]，ARPEntry 词汇随参数迁 PcapDevice.h）
+// UI 组合框专用——连接参数侧已不持它 [三十六续 ifaceInfo 消亡：MAC/设备名由 UI 组装时
+// 拆填进 PcapParams 扁平字段]）
 // ------------------------------------------------------------
 class NetworkInterfaceInfo
 {
@@ -818,8 +817,8 @@ public:
     bool operator!=(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName != ifaceInfo.pcapDeviceName; };
 };
 
-// （连接参数（PcapHandleParams / PcapParams / ARPEntry）全住 PcapDevice.h——参数各归
-//   宿主类之前；本文件只剩纯词汇底座 + 本 UI 入口。）
+// （连接参数（PcapParams——四十二续扁平合一）住 PcapDevice.h；本文件只剩纯词汇底座 +
+//   本 UI 入口。）
 
 namespace PcapInfo
 {

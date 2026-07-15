@@ -160,24 +160,26 @@ private:
 class SleepHandle : public HandleBase<SleepSession>
 {
 public:
-    // sink 自注入（绑本类私有 onSink——"让子类提供，不用额外加一层虚派发"）。
-    SleepHandle(const AppStatusBar &statusBar, DataCallback onData)
-        : HandleBase(statusBar, std::move(onData), [this](const QByteArray &raw) { onSink(raw); })
-    {
-    }
+    using HandleBase::HandleBase; // 构造零职责（sink 注入死于四十一续裁决器——闭包归基类自持）
 
     ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（sink 绑本类私有函数；stop 内含 session 停机）
-
-    // [主] TX 政策口（纯虚的本族实现——"协议层要处理"的无线协议申告：直通即处理）。
-    bool send(const QByteArray &cmd) const override { return doSend(cmd); }
 
 private:
     // [主] 联动虚的本族实现：无事可做（伪设备无 UI 装饰、无连接期初始化——空体即申告）。
     void onConnectionChanged(bool /*connected*/, const SleepParams & /*params*/) override {}
 
-    // [worker] RX 处理（sink 闭包绑定的私有非虚函数）："无政策"申告——到点帧原样上抛
+    // [主] TX 裁决（基类纯虚的本族实现——"无政策"申告：直通即处理，Encode 原样 [修正案二]）。
+    [[nodiscard]] TxRuling onSend(const QByteArray &cmd) const override
+    {
+        return {TxRuling::Encode, true, cmd};
+    }
+
+    // [worker] RX 裁决（基类纯虚的本族实现）："无政策"申告——到点帧原样 Decode 上抛
     // （无甄别无成帧无取材）。
-    void onSink(const QByteArray &raw) const { onData_(raw); }
+    [[nodiscard]] RXRuling onSink(const QByteArray &raw) override
+    {
+        return {RXRuling::Decode, false, raw};
+    }
 };
 
 // ============================================================

@@ -56,7 +56,7 @@ public:
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + handle().send
-    // 直发（以太/IP/UDP 全信封由 PcapHandle::send 政策口查参组包——2026-07-14 政策入驻），
+    // 直发（以太/IP/UDP 全信封由 PcapHandle::onSend 裁决组包——四十一续修正案二 TX 裁决器），
     // 任一帧失败即 false（&& 短路）。词汇与 p0/p1 启动包同属这张卡的规范，随官邸走——族基
     // 给不了（国耀常发流无参数命令），调用方（DAQDock）经 hfnl() 到达；对仗 GMB 侧官邸
     // SqafDevice::send* 直发口。
@@ -116,7 +116,7 @@ private:
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义未
     // 逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——UDP/IP/以太全
-    // 信封由 PcapHandle::send 政策口查参组包。看门狗超时后的"重发"= 协程重试重新发起
+    // 信封由 PcapHandle::onSend 裁决组包。看门狗超时后的"重发"= 协程重试重新发起
     // run 再发本双包（重发权归协程体——对齐 V6 RestartReceive 的语义）。
     [[nodiscard]] static QList<QByteArray> acqCommands()
     {
