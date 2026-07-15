@@ -9,7 +9,7 @@
 //
 // 2026-07-14 删减令：收集器家族处决（CollectorBase/PcapCollector/HfnlCollector 皆亡——
 // 收集/判齐是官邸虚函数 onSink 的职责，缓冲做官邸成员），本文件只剩 meta 词汇，随之
-// 改名。管线词汇 = (FramePtr, PcapAcqMeta) 二元组（FramePtr 住 SessionBase.h 底座）。
+// 改名。管线词汇 = (FramePtr, PcapAcqMeta) 二元组（FramePtr 住 HandleBase.h 底座）。
 // ============================================================
 
 // ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：

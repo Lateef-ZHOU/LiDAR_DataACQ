@@ -45,7 +45,7 @@ public:
     // 固定（pan 绕 -ẑ、tilt 绕 x̂，ENU），作动范围取常量店。
     static const PanTiltModel kModel;
 
-    // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [Session 原语] 已弹状态栏消息）────
+    // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）────
     // 预置位 set/recall（code = 预置位号，UI 旋钮给）。
     bool sendPresetting(const quint8 code, const bool setFlag) const
     {

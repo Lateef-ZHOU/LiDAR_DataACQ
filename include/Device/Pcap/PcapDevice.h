@@ -1,11 +1,12 @@
 #pragma once
 #include <memory>
+#include <utility>
 #include <pcap.h>
 #include <QByteArray>
 #include <QList>
 #include <QString>
 #include "Device/DeviceBase.h"       // DeviceBase / Device / DeviceLock
-#include "Device/HandleBase.h"       // HandleBase / SessionBase / DataCallback / RXRuling / TxRuling
+#include "Device/HandleBase.h"       // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Pcap/PcapInfo.h"    // 网络词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
 #include "Device/Pcap/PcapAcqMeta.h" // 采集出处元数据 PcapAcqMeta + ProfilePhase（族级词汇——文件曾名 PcapCollector.h）
 
@@ -13,21 +14,21 @@
 // PcapDevice.h — 数采 的完整设备栈（Params + Handle + Device，一文件）
 //
 //   PcapParams（扁平核心参数——四十二续两半边合一）
-//     → PcapHandle（协议栈具体类 [四十三续 Session/Handle 合并]：HandleBase<PcapParams,
-//       pcap_t> 遗留接口全实现——pcap 四原语 + buildFilter 谓词衍生 + 双向裁决 + ARP 学习）
+//     → PcapHandle（协议栈具体类：Handle<PcapParams, pcap_t> 遗留接口全实现——pcap
+//       conn 四口 + buildFilter 谓词衍生 + RX/TX 两裁决 + 信号 moc 兑现 + 属地联动/ARP 学习）
 //       → PcapDevice = Device<PcapHandle, PcapAcqMeta>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
-// 连接件/协议件/运行层的通用行为已分别收进 Session<>/HandleBase<>/DeviceCore-Device<H,T>
-// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的具体类因此很薄——遂合并
+// 连接/协议/运行层的通用行为已分别收进 Handle<>/DeviceCore-Device<H,T>
+// （见 HandleBase.h / DeviceBase.h——四十六修三单模板根 Handle<>），本文件里的具体类因此很薄——遂合并
 // 一文件。NetworkInterfaceInfo + 枚举独立在 PcapInfo.h（UI 组合框的轻量入口，不必为了
 // 数据结构拖进本文件的设备栈重依赖）。
 // 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close、装饰接线连 const handle() 的
-// SessionBase 真信号 connectionChanged(bool)。
+// connectionChanged(bool) 信号（虚派发——本类 moc 兑现）。
 // ============================================================
 
 // ============================================================
 // PcapParams —— 连接参数（四十二续扁平合一：原 PcapSessionParams/PcapHandleParams 两半边
-// 处决——onSend 的组包判据暴露"Handle 层有资格知道目标 IP"，两类重叠度就此升至**完全
+// 处决——onTX 的组包判据暴露"Handle 层有资格知道目标 IP"，两类重叠度就此升至**完全
 // 重叠，只是解释方式不同**[用户]：同一组数值，连接件读作开卡/过滤材料、协议件读作
 // 组包/应答/学习身份。一份数值两种解释——"信息重叠可以重复"判例随双类退役；ARPEntry/
 // arpTable 词汇一并消亡 [单对端模型：学习退化为 deviceMAC_ 活值更新，多对端需求出现时再
@@ -35,7 +36,7 @@
 //   开卡 = pcapDeviceName；过滤四元组 = 两 IP + 两端口（buildFilter 全材料）；
 //   组包六元组 = 两 MAC + 两 IP + 两端口；应答身份 = hostMAC；学习种子 = deviceMAC
 //   （可空——学习活值住 PcapHandle::deviceMAC_，本原件不漂移 [重连判据]）。
-// 四十三续合并后单份存储（Session::params_ 即政策取材处——运行期零写多读、任意线程
+// 四十三续合并后单份存储（Handle<>::params_ 即政策取材处——运行期零写多读、任意线程
 // 读安全）。判等全字段（皆真参数，同为重连判据）。
 // ============================================================
 class PcapParams
@@ -60,42 +61,62 @@ public:
 
 // ============================================================
 // PcapHandle — 数采协议栈具体类（四十三续 Session/Handle 合并：原 PcapSession 类消亡，
-// **遗留接口全在此实现**——连接件四原语 + 协议件三裁决，一类收口）
+// **遗留接口全在此实现**——句柄控制层 conn 四口 + 协议决策层 RX/TX 两口，一类收口）
 //
-// ── 连接件（原 PcapSession）────
-// pcap_t 是 C 不透明结构体，四原语围绕它：open（开卡 + 装滤，产 shared_ptr——拆解知识
-// = 注入的 &pcap_close 删除器，外来类型给不了析构）/ loop（pcap_loop 阻塞收，onPacket
-// 回译直进 dispatch [裁决派发——sink 闭包死]）/ breakLoop / sendRaw（完整帧直发）。
-// 句柄即状态（三十三续）：上下架/promote 保活全在 Session 模板层——doSend·breakLoop
+// ── 句柄控制层（机制面，原 PcapSession）────
+// pcap_t 是 C 不透明结构体，conn 四口围绕它：connOpen（开卡 + 装滤，产 shared_ptr——
+// 拆解知识 = 注入的 &pcap_close 删除器，外来类型给不了析构）/ connLoop（pcap_loop 阻塞
+// 收，onPacket 回译 user 为 sink 直交字节 [四十六修四：字节出口由基类塞进来——静态回调
+// 不碰对象]）/ connBreak / connSend（完整帧直发）。
+// 句柄即状态（三十三续）：上下架/promote 保活全在 Handle<> 机件——send·stop
 // [任意线程] 到手的句柄引用已被 promote 续命，与 worker 拆资源零竞态。
 // **谓词衍生归本类**（三十六续）：BPF 谓词的唯一消费者 = open 的 pcap_compile，组装知识
 // 随消费点（口跟着封装知识走）——open 现场从过滤四元组衍生（衍生物连落座都不落）。
 //
 // ── 协议件（原 PcapHandle）+ ARP 学习────
-// 双向裁决（四十一续）：onSink 甄别分派 / onSend 组包——动作全在 HandleBase。学习活值
-// deviceMAC_ [仅主]（"状态全在派生类里，且和 Session 同步"[用户]——联动 true 以
-// params_.deviceMAC 种子初始化、false 清；四十二续表退化单字段）。线程模型：活值属主
-// 线程零锁（worker 写需求 = 备好学习项投递 learn）；params_ 取材**直读**（四十三续合并
-// 红利：运行期零写多读、任意线程安全——ARPRequest 应答的阻塞查询税与环等死锁窗口
-// 一并消亡）。（探测 / 定时补射未建——种子 + Reply 学习先行，全案见档案。）
+// 双向裁决（四十一续）：onRX 甄别分派 / onTX 组包——动作全在 Handle<>。学习活值
+// deviceMAC_ + 挂起报文 pending_ [皆仅主]（"状态全在派生类里，且和 Session 同步"[用户]
+// ——联动即初始化/清）。**探测已建（四十四续 + 修正案）**：onTX 遇对端 MAC 未知即
+// **暂存报文（单槽覆写）+ 借 Encode 支发 ARP 探测**（真实协议栈 sendto 语义——受理
+// 挂起）；Reply 支阻塞交接 {写活值 + 摘挂起}，补发**借 Reject 机制出线**（"把动作标准
+// 化，就是为了避免自己 send，从而让代码风险变高"[用户]——派生类零自发送）。线程模型：
+// 属地状态全 [仅主]，worker 写/摘需求 = invokeMethod（阻塞交接的环等死锁窗口见 Reply
+// 支注——四十一续用户知情拍板的真机观察点，随本修正案复活）；params_ 取材**直读**
+// （线程安全模型见 Handle<>::params_ 注——worker 侧机制担保，主线程侧靠紧密操作推理
+// [机制化挂账]）。（定时补射未建——丢探测靠下次 send 再触发，穷人版自愈。）
 // ============================================================
-class PcapHandle final : public HandleBase<PcapParams, pcap_t>
+class PcapHandle final : public Handle<PcapParams, pcap_t>
 {
+    Q_OBJECT // 虚派发信号的 moc 兑现地（四十六修三——模板基类不吃 moc，发射体住具体类）
+
 public:
-    using HandleBase::HandleBase; // 构造零职责（(statusBar, onData) 直达基类）
+    // 构造 = 基类直达 + **属地联动自连**（四十六修三联动属地化：信号是基类虚派发点，
+    // 联动是本类内政——PMF + receiver = this，~this 自动断连；AutoConnection——worker
+    // 发射对主线程接收方自动 queued，联动动作恒落 [主]）。
+    PcapHandle(const AppStatusBar &statusBar, DataCallback onData)
+        : Handle(statusBar, std::move(onData))
+    {
+        connect(this, &PcapHandle::connectionChanged, this, &PcapHandle::onConnectionChanged);
+    }
 
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
 
-private:
-    // ══ 连接件遗留接口（四原语 [Session 声明]）══
+signals:
+    // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射 [worker→queued]）：
+    // UI 装饰（DAQDock/AppWindow 直连本 PMF）与上方属地联动共同的依据。
+    void connectionChanged(bool connected) override;
 
-    // 真连接：开卡 + 编译 BPF 过滤器（buildFilter 现场衍生——材料 = 过滤四元组）——局部
-    // 装配、全部成功才包成 shared_ptr（失败自清纪律由局部变量天然满足）。实现见类外。
-    [[nodiscard]] std::shared_ptr<pcap_t> open(const PcapParams &params) override;
+private:
+    // ══ 句柄控制层（conn 四口 [Handle<> 声明]——机制面：与 pcap_t 打交道，不懂协议）══
+
+    // 真连接：开卡 + 编译 BPF 过滤器（buildFilter 现场衍生——材料 = 过滤四元组）——句柄
+    // 一到手即交删除器接管，失败路径 return 空即自清（四十五续：拆解知识唯一住删除器，
+    // 手拷贝拆解代码禁绝）。实现见类外。
+    [[nodiscard]] std::shared_ptr<pcap_t> connOpen(const PcapParams &params) override;
 
     // BPF 谓词衍生（材料 = 过滤四元组；**全部业务组合收拢于此**——谓词链摊平范式：帧类
     // 谓词纯机制、全字段 any-able，"哪些字段关心"是本调用点的业务申告）——**"过滤器筛
-    // 字段、裁决认种类"的分工**：此处申告的字段谓词即字段级筛选的唯一岗（onSink 信任
+    // 字段、裁决认种类"的分工**：此处申告的字段谓词即字段级筛选的唯一岗（onRX 信任
     // 放行结果不重复判）：
     //   · target = 本机的 ARP（**op 省略 = Request/Reply 合体收**——三十九续 ARP 学习
     //     启建："Handle 层就是要学习 ARP 的，势必要收 ARPReply"[用户]；targetIP 同字段
@@ -110,25 +131,28 @@ private:
     }
 
     // [worker] 阻塞收循环：pcap_breakloop 打断 → 返 -2（PCAP_ERROR_BREAK）= clean；其余
-    // 负值 = I/O 错 → 重连。user 指针装 this（loop 全程同步阻塞在本调用期，寿命天然覆盖）。
-    [[nodiscard]] bool loop(std::shared_ptr<pcap_t> h) override
+    // 负值 = I/O 错 → 重连。**两实参皆基类 run 备好**（四十六修四）：conn 引用即非空
+    // 担保（原 h.get() 的无检查解引用消亡——"解引用要检查！！！"[用户]），sink = 字节
+    // 出口。user 指针装 &sink（**不再回译 this**——静态回调只触达真正需要的出口；sink
+    // 是本调用的形参，pcap_loop 全程同步阻塞在此，地址寿命天然覆盖）。
+    [[nodiscard]] bool connLoop(pcap_t &conn, DataCallback sink) override
     {
-        return pcap_loop(h.get(), -1, onPacket, reinterpret_cast<u_char *>(this)) == -2;
+        return pcap_loop(&conn, -1, onPacket, reinterpret_cast<u_char *>(&sink)) == -2;
     }
 
-    // [任意线程] pcap 自带的外部打断原语（判空归此：空 = 未连接 no-op；打给未 loop 的句柄
-    // 安全——下次 loop 立即返回 BREAK）。
-    void breakLoop(std::shared_ptr<pcap_t> h) const override
+    // [任意线程] pcap 自带的外部打断原语（判空归此：空 = 未连接 no-op；打给未跑的句柄
+    // 安全——下次 pcap_loop 立即返回 BREAK）。
+    void connBreak(std::shared_ptr<pcap_t> h) const override
     {
         if (h)
             pcap_breakloop(h.get());
     }
 
-    // [任意线程] 原始发送原语（四十三续 send→sendRaw 改名——同名重载集判例退役）：一帧
-    // 完整以太帧原样上线（pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal）。判空
-    // 归此（谁解引用谁判空，喊话随判断走）：空 = 未连接，喊话 + 返 false；值传份额保活
-    // 整个发送期。
-    [[nodiscard]] bool sendRaw(std::shared_ptr<pcap_t> h, const QByteArray &data) const override
+    // [任意线程] 原始发送原语（四十六修五 sendRaw→connSend 改名——句柄控制层统一前缀）：
+    // 一帧完整以太帧原样上线（pcap_sendpacket 与 pcap_loop 并发安全，直发不 marshal）。
+    // 判空归此（谁解引用谁判空，喊话随判断走）：空 = 未连接，喊话 + 返 false；值传份额
+    // 保活整个发送期。
+    [[nodiscard]] bool connSend(std::shared_ptr<pcap_t> h, const QByteArray &data) const override
     {
         if (!h)
         {
@@ -139,40 +163,37 @@ private:
                                static_cast<int>(data.size())) == 0;
     }
 
-    // [worker] pcap_loop 回调签名适配：回译 user 为本对象，完整以太帧零拷贝包成 QByteArray
-    //   直进 dispatch（裁决派发——fromRawData 视图指向 pcap 缓冲，同步处理期间有效；
-    //   裁决链消费端该深拷的都深拷）。
+    // [worker] pcap_loop 回调签名适配：回译 user 为 **sink**（四十六修四——本对象不入
+    //   回调，静态回调与对象解耦），完整以太帧零拷贝包成 QByteArray 直交出口（fromRawData
+    //   视图指向 pcap 缓冲，同步处理期间有效；裁决链消费端该深拷的都深拷）。
+    //   **caplen != len 即截断丢弃**（snaplen 裁剪出的"标称长/实收长"双账——pcap 特有，
+    //   残帧解析即垃圾；Serial 字节流无此双账，故其回调零前置判断）。
     static void onPacket(u_char *user, const pcap_pkthdr *pkthdr, const u_char *packet)
     {
-        auto *self = reinterpret_cast<PcapHandle *>(user);
         if (pkthdr->caplen != pkthdr->len)
             return;
-        self->dispatch(QByteArray::fromRawData(reinterpret_cast<const char *>(packet),
-                                               static_cast<int>(pkthdr->caplen)));
+        (*reinterpret_cast<DataCallback *>(user))(QByteArray::fromRawData(
+            reinterpret_cast<const char *>(packet), static_cast<int>(pkthdr->caplen)));
     }
 
-    // ══ 协议件遗留接口（三裁决 [HandleBase 声明]）+ ARP 学习══
+    // ══ 协议决策层（RX/TX 两口 [Handle<> 声明]——政策面：懂协议，不碰句柄）+ 属地联动
+    //    + ARP 学习══
 
-    // [主，自连槽 queued 落主] 联动（"每次接收到 connectionChanged true 信号时，初始化
-    // ARP 表即可"[用户]——表已退化单活值）：true 以 params_ 种子初始化、false 清。
-    void onConnectionChanged(const bool connected) override
+    // [主，自连槽 queued 落主] 属地联动（四十六修三：不再是基类纯虚——本类自连自家
+    // 信号的私有槽，"每次接收到 connectionChanged true 信号时，初始化 ARP 表即可"
+    // [用户]——表已退化单活值）：true 以 params_ 种子初始化、false 清；挂起缓存随联动
+    // 清（false = 连接亡缓存亡；true = 新连接新账——断线重连的 true 可不经 false 直达
+    // [run 环形重连成功即发射]，旧挂起不跨连接补发，数据断流由设备层看门狗兜底）。
+    void onConnectionChanged(const bool connected)
     {
         deviceMAC_ = connected ? params_.deviceMAC : MAC{};
+        pending_.clear();
     }
 
-    // [主] 学习写活值（invokeMethod 事件语境——deviceMAC_ 属地写）：对端 IP 匹配则更新
-    // （单对端模型——"新 IP 追加"无消费者；多对端需求出现时再复活表）。断连竞态自愈：
-    // 投递在飞时断连，执行时 isOpen 已假即弃（断连期 params_ 语义无效值，不比不写）。
-    void learn(const IPv4 &ip, const MAC &mac)
-    {
-        if (isOpen() && ip == params_.deviceIPv4)
-            deviceMAC_ = mac;
-    }
-
-    // [worker] RX 裁决（裁决归此、动作归基类 dispatch [四十一续]）：switch (kindOf) 只做
-    // **种类分派**——字段级筛选是 BPF 滤器的唯一岗（buildFilter 申告），放行的都是要的，
-    // 此处不重复判字段。
-    [[nodiscard]] RXRuling onSink(const QByteArray &raw) override
+    // [worker] RX 裁决（裁决归此、动作归基类 [四十一续]）：switch (kindOf) 只做**种类
+    // 分派**——字段级筛选是 BPF 滤器的唯一岗（buildFilter 申告），放行的都是要的，此处
+    // 不重复判字段。
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw) override
     {
         switch (kindOf(raw))
         {
@@ -182,7 +203,7 @@ private:
             return {RXRuling::Decode, false, UDPDatagram(raw).bodyView()};
         case FrameKind::ARPRequest:
             // 被问作答（问到谁、谁作答；tpa==本机由 BPF 预滤担保——不重复判）= Reject
-            // 形态：不上抛、回发应答（基类投递主线程 doSend）。应答身份 = params_.hostMAC
+            // 形态：不上抛、回发应答（基类投递主线程发送）。应答身份 = params_.hostMAC
             // **直读**（四十三续合并红利：params_ 运行期零写多读、任意线程安全——原
             // invokeMethod 阻塞查询税与其环等死锁窗口一并消亡）；身份未配即 Drop。应答帧
             // 同步组好即自持（TX 构造即报文）。
@@ -191,13 +212,34 @@ private:
             return {RXRuling::Reject, false, ARPReply(ARPRequest(raw), params_.hostMAC)};
         case FrameKind::ARPReply:
         {
-            // 学习（sender 二元组即学习项；BPF 已保 target = 本机——答我的才进得来）：
-            // 读口 mid 即深拷，学习项在同步语境备好，写活值动作投递主线程（"worker 想写：
-            // 准备好材料，投递事件"[用户]）——纯副作用支，对基类即 Drop。
+            // 学习 + 补发（sender 二元组即学习项；BPF 已保 target = 本机——答我的才进
+            // 得来）：对端匹配判断就地（四十四续 learn 皮删——ip == params_.deviceIPv4
+            // 是 worker 自己的活 [params_ 直读]；isOpen 判亦删："没打开的话 worker 线程
+            // 自己都不存在"[用户]）。**阻塞交接 + Reject 出线**（修正案："把动作标准化，
+            // 就是为了避免自己 send，从而让代码风险变高"——自调 send 被裁）：
+            // BlockingQueuedConnection 投主线程一站 {写活值 + 摘挂起}（属地状态 [仅主]
+            // 的互斥交接；引用捕获局部的寿命由阻塞担保），摘得报文即在本同步语境组包
+            // （学习项 mac 在手 + params_ 直读，不必等活值落座）返 Reject——基类投递
+            // 主线程发送，动作标准归一。空 = 无挂起，纯学习支即 Drop。
+            // **环等死锁窗口**（真机观察点——四十一续用户知情拍板的先例随阻塞复活）：
+            // stop 的 wait() 不泵事件 × worker 阻塞等主线程事件循环——ARP 应答分钟级
+            // 低频，撞停机的窗口极窄。
             const ARPReply reply(raw);
-            QMetaObject::invokeMethod(this, [this, ip = reply.senderIP(), mac = reply.senderMAC()]
-                                      { learn(ip, mac); });
-            return {};
+            if (reply.senderIP() != params_.deviceIPv4)
+                return {};
+            const MAC mac = reply.senderMAC();
+            QByteArray pending;
+            QMetaObject::invokeMethod(this, [this, mac, &pending]
+                                      {
+                                          deviceMAC_ = mac;
+                                          pending = std::exchange(pending_, {});
+                                      },
+                                      Qt::BlockingQueuedConnection);
+            if (pending.isEmpty())
+                return {};
+            return {RXRuling::Reject, false,
+                    UDPDatagram(mac, params_.hostMAC, params_.hostIPv4, params_.deviceIPv4,
+                                params_.hostPort, params_.devicePort, pending)};
         }
         default:
             return {}; // 完备性兜底：不认识的种类 / 结构长度不足 / 垫底帧——Drop
@@ -205,22 +247,24 @@ private:
     }
 
     // [主] TX 裁决（组包政策）：payload 上 UDP/IP/以太全信封 Encode 下行（构造即完整
-    // 报文）。六元组全材料直读（params_ + 学习活值 deviceMAC_——四十二续扁平、四十三续
-    // 单份存储）。未连接 / 身份不全（deviceMAC_ 种子未配且未学到）→ Drop 报败（喊话随
-    // 判断走；UDP 云台场景待探测机制补射）。
-    [[nodiscard]] TxRuling onSend(const QByteArray &payload) const override
+    // 报文），六元组材料直读（params_ + 学习活值 deviceMAC_）。**连接与否不归此口操心**
+    // （四十四续用户裁"不是你该操心的，send 会自己判断"——未连接的判空与喊话在 connSend
+    // [谁解引用谁判空]）。判据只剩 deviceMAC_（种子 + 学习更新后的现值，空 = 对端身份
+    // 未知——hostMAC 判亦删：本机身份来自网卡枚举，构造性非空）。**未知不报败，缓存 +
+    // 探测**（"没 MAC 那你发 ARPRequest 啊，然后把报文暂存下来"[用户]——真实协议栈
+    // sendto 语义：受理挂起，Reply 学习毕自动补发 [Reject 出线]；缓存**单槽覆写**只保
+    // 最新一条 [修正案]；探测帧借 Encode 支上线，send 返回值 = 探测实发结果；每次 send
+    // 都重发探测——丢探测自愈，定时补射未建期的穷人版）。
+    [[nodiscard]] TXRuling onTX(const QByteArray &payload) const override
     {
-        if (!isOpen())
+        if (deviceMAC_.isNull())
         {
-            statusBar_.showMessage("设备未连接，无法发送数据");
-            return {};
+            pending_ = payload;
+            statusBar_.showMessage("对端 MAC 未知，报文已暂存——已发 ARP 探测");
+            return {TXRuling::Encode, true,
+                    ARPRequest(params_.hostMAC, params_.hostIPv4, params_.deviceIPv4)};
         }
-        if (deviceMAC_.isNull() || params_.hostMAC.isNull())
-        {
-            statusBar_.showMessage("对端 MAC 未知，无法发送数据");
-            return {};
-        }
-        return {TxRuling::Encode, true,
+        return {TXRuling::Encode, true,
                 UDPDatagram(deviceMAC_, params_.hostMAC, params_.hostIPv4, params_.deviceIPv4,
                             params_.hostPort, params_.devicePort, payload)};
     }
@@ -229,36 +273,38 @@ private:
     // 以 params_.deviceMAC 种子初始化、Reply 学习补/换、false 清；原件 params_.deviceMAC
     // 不漂移 [重连判据用原件]）。
     MAC deviceMAC_;
+
+    // [仅主] MAC 未解析期的挂起报文（四十四续探测启建，修正案定形**单槽覆写**）：onTX
+    // 空 MAC 分支暂存（只保最新一条——"缓存过多，到时候把历史记录全吐出来，可能会和
+    // 上层的失败重传发生干涉"[用户]：旧挂起让位、上层重传自会再来，恰与 Reject 单帧
+    // 载荷兼容）、Reply 支阻塞摘出即清、联动清。mutable 对齐 stopGate_ 先例：TX 调用面
+    // 全 const（官邸 const 直发口 + handle() 出借只剩 const 面 [四十续定案]），本缓存是
+    // **递送机件**不是逻辑状态（对外语义"已受理"不因缓存与否而变）。
+    mutable QByteArray pending_;
 };
 
 // ============================================================
 // PcapHandle — inline 实现
 // ============================================================
 
-inline std::shared_ptr<pcap_t> PcapHandle::open(const PcapParams &params)
+inline std::shared_ptr<pcap_t> PcapHandle::connOpen(const PcapParams &params)
 {
-    // 两件事：开卡 + 装滤（谓词 buildFilter 现场衍生——全材料在过滤四元组，现用
-    // 现衍、衍生物连落座都不落）。局部 h 装配、全部成功才包成 shared_ptr 交出（失败路径
-    // 局部自清；删除器 = pcap_close，拆解知识随句柄走）。
+    // 两件事：开卡 + 装滤（谓词 buildFilter 现场衍生——全材料在过滤四元组，现用现衍、
+    // 衍生物连落座都不落）。**句柄一到手即交删除器接管**（四十五续："删除操作统一用
+    // 智能指针完成，不要自己拷贝代码实现"[用户]——失败自清从纪律变结构：此后任何失败
+    // 路径 return 空，删除器 pcap_close 自清，原两处手写 pcap_close 消亡）。
     char errbuf[PCAP_ERRBUF_SIZE];
-    pcap_t *h = pcap_open_live(params.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
-    if (!h)
-        return nullptr;
+    pcap_t *raw = pcap_open_live(params.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    if (!raw)
+        return nullptr; // 空指针不包（shared_ptr 对 null 也会调删除器——pcap_close 不受理空）
+    std::shared_ptr<pcap_t> h(raw, &pcap_close);
 
     bpf_program fcode{};
-    if (pcap_compile(h, &fcode, buildFilter(params).toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
-    {
-        pcap_close(h);
+    if (pcap_compile(raw, &fcode, buildFilter(params).toLocal8Bit().constData(), 1, PCAP_NETMASK_UNKNOWN) < 0)
         return nullptr;
-    }
-    const bool set = pcap_setfilter(h, &fcode) == 0;
+    const bool set = pcap_setfilter(raw, &fcode) == 0;
     pcap_freecode(&fcode);
-    if (!set)
-    {
-        pcap_close(h);
-        return nullptr;
-    }
-    return {h, &pcap_close};
+    return set ? h : nullptr;
 }
 
 // ============================================================

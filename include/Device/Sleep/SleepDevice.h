@@ -7,18 +7,18 @@
 #include <QByteArray>
 #include <QList>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
-#include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback
+#include "Device/HandleBase.h" // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Sleep/stdSleep/SleepProtocol.h" // 睡眠纯词典（毫秒数↔字节 encodeMs/decodeMs/kDisarm）
 
 // ============================================================
 // SleepDevice.h — 伪设备"睡眠"的完整设备栈（Param + Handle + Device，一文件）
 //
 //   SleepParams（空占位） + SleepConn（连接句柄）
-//     → SleepHandle（协议栈具体类 [四十三续 Session/Handle 合并]：cv 截止等待四原语 + 双向直通裁决）
+//     → SleepHandle（协议栈具体类 [四十三续 Session/Handle 合并]：cv 截止等待 conn 四口 + RX/TX 直通裁决）
 //       → SleepDevice（Device<SleepHandle, int> 锁骨架 + 状态机）
 //
-// 连接件/协议件/运行层的通用行为已分别收进 Session<>/HandleBase<>/DeviceCore-Device<H,T>
-// （见 SessionBase.h / HandleBase.h / DeviceBase.h），本文件里的具体类因此很薄——遂
+// 连接/协议/运行层的通用行为已分别收进 Handle<>/DeviceCore-Device<H,T>
+// （见 HandleBase.h / DeviceBase.h——四十六修三单模板根 Handle<>），本文件里的具体类因此很薄——遂
 // 合并一文件，减少文件数量（对仗 PcapDevice.h / SerialDevice.h）。伪设备无 UI 枚举需求
 // （没有 SleepXxxListForComboBox），故无需像 Pcap/Serial 那样再拆一个轻量 Info 文件。
 //
@@ -29,7 +29,7 @@
 // ============================================================
 
 // ============================================================
-// SleepParams —— 伪设备空占位参数（HandleBase/Session 的 ParamType 契约需要它）。
+// SleepParams —— 伪设备空占位参数（Handle<> 的 ParamType 契约需要它）。
 // 2026-07-14 自 SleepProtocol.h 迁入——"参数各归宿主类之前"判例（当年住词典文件的理由是
 // Protocol<ParamT> 契约签名，随协议家族处决失效）。
 // ============================================================
@@ -45,6 +45,11 @@ public:
 // 新对象**：上次促断标志与旧表随旧句柄湮灭，"open 复位点"纪律结构性消亡。无外部资源
 // ——默认析构即拆解（原 close no-op 的等价物）。原 mutable 家族正名：状态不再挂 const
 // 会话的 this 上，const 原语改非 const 句柄天经地义。
+// （四十五修正案后与 Serial 同形：连接级状态与资源同生共死、同住 conn——"促断标志
+//   自己单独存在会有很多奇怪的问题"[用户]。差别只在拆解形态：本类无外来资源，默认
+//   删除器即拆解；SerialConn 携 sp_port，拆解住注入的删除器 SerialConn::close [小类
+//   无析构]——同一"拆解知识唯一住删除器"原则。本类不设 C 门面：cv 等待的循环没有
+//   可摘出的"每有数据调一次"节拍，loop 语义即协议本身。）
 // ============================================================
 struct SleepConn
 {
@@ -52,67 +57,75 @@ struct SleepConn
 
     std::mutex m;
     std::condition_variable cv;
-    bool break_ = false;                        // breakLoop → loop 退出（互斥保护）
+    bool break_ = false;                        // connBreak → connLoop 退出（互斥保护）
     std::optional<Clock::time_point> deadline;  // 空 = 未起表
     qint32 intervalMs = 0;                      // 本次表长（到点回传，物尽其用）
 };
 
 // ============================================================
 // SleepHandle — 睡眠协议栈具体类（四十三续 Session/Handle 合并：原 SleepSession 类消亡，
-// **遗留接口全在此实现**——连接件四原语 + 协议件三裁决，一类收口；open 永不失败——
-// make_shared 产全新句柄即"连接"）
+// **遗留接口全在此实现**——句柄控制层 conn 四口 + 协议决策层 RX/TX 两口，一类收口；
+// connOpen 永不失败——make_shared 产全新句柄即"连接"）
 //
-// 无线协议、无外部资源。句柄即状态（三十三续）：上下架/promote 保活全在 Session 模板层，
-// 本类零成员——四原语纯句柄操作，三裁决"无政策"申告（双向直通即终态，不是过渡态）。
-//   · loop    [worker]   无表 → cv.wait 睡；有表 → wait_until 到点直进 dispatch、撤表；
-//                        被 sendRaw/breakLoop 唤醒即回头重审状态。唯一退出路径是 breakLoop → 永远 clean。
-//   · sendRaw [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
-//                        互斥保护 + notify，与 loop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
+// 无线协议、无外部资源。句柄即状态（三十三续）：上下架/promote 保活全在 Handle<> 机件，
+// 本类零成员——conn 四口纯句柄操作，RX/TX 两口"无政策"申告（双向直通即终态，不是过渡态）。
+//   · connLoop [worker]   无表 → cv.wait 睡；有表 → wait_until 到点交 sink、撤表；
+//                         被 connSend/connBreak 唤醒即回头重审状态。唯一退出路径是 connBreak → 永远 clean。
+//   · connSend [任意线程] 起 / 撤表：解出毫秒数，ms ≥ 0 起表（记 interval + 截止时刻），ms < 0 撤表；
+//                         互斥保护 + notify，与 connLoop 天然并发安全（对齐真实会话的"发送由调用方线程直打"）。
 // ============================================================
-class SleepHandle final : public HandleBase<SleepParams, SleepConn>
+class SleepHandle final : public Handle<SleepParams, SleepConn>
 {
-public:
-    using HandleBase::HandleBase; // 构造零职责（(statusBar, onData) 直达基类）
+    Q_OBJECT // 虚派发信号的 moc 兑现地（四十六修三）
 
-    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
+public:
+    using Handle::Handle; // 构造零职责（(statusBar, onData) 直达基类；本族零联动零自连）
+
+    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（基类 dispatch_ 闭包调纯虚裁决，join 前对象必须完整）
+
+signals:
+    // 连接态信号（moc 兑现的虚派发发射体——纯形制兑现：伪设备无 UI 接线也无属地联动，
+    // 纯虚必须重写 = 结构性提醒，静默默认是信号的脚枪）。
+    void connectionChanged(bool connected) override;
 
 private:
-    // ══ 连接件遗留接口（四原语 [Session 声明]）══
+    // ══ 句柄控制层（conn 四口 [Handle<> 声明]——机制面：与 SleepConn 打交道，不懂协议）══
 
     // 伪设备永不失败：全新句柄即全新连接状态（空占位参数不具名）。
-    [[nodiscard]] std::shared_ptr<SleepConn> open(const SleepParams &) override
+    [[nodiscard]] std::shared_ptr<SleepConn> connOpen(const SleepParams &) override
     {
         return std::make_shared<SleepConn>();
     }
 
-    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点直进 dispatch（裁决
-    //   派发）、撤表；被 sendRaw/breakLoop 唤醒即回头重审状态。唯一退出路径 breakLoop →
-    //   永远 clean。
-    [[nodiscard]] bool loop(std::shared_ptr<SleepConn> c) override
+    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点交 sink（字节出口）、
+    //   撤表；被 connSend/connBreak 唤醒即回头重审状态。唯一退出路径 connBreak → 永远
+    //   clean。**两实参皆基类 run 备好**（四十六修四）：conn 引用即非空担保（原
+    //   shared_ptr 全程 c-> 解引用消亡）、sink = 字节出口（本族无 C 回调，直调即可）。
+    [[nodiscard]] bool connLoop(SleepConn &conn, DataCallback sink) override
     {
-        std::unique_lock lk(c->m);
-        while (!c->break_)
+        std::unique_lock lk(conn.m);
+        while (!conn.break_)
         {
-            if (!c->deadline)
+            if (!conn.deadline)
             {
-                c->cv.wait(lk); // 无表：睡到被 sendRaw / breakLoop 唤醒
+                conn.cv.wait(lk); // 无表：睡到被 connSend / connBreak 唤醒
                 continue;
             }
-            if (c->cv.wait_until(lk, *c->deadline) != std::cv_status::timeout)
+            if (conn.cv.wait_until(lk, *conn.deadline) != std::cv_status::timeout)
                 continue; // 中途被唤醒（改表 / 撤表 / 停）：回头重审状态
-            if (!c->deadline || SleepConn::Clock::now() < *c->deadline)
+            if (!conn.deadline || SleepConn::Clock::now() < *conn.deadline)
                 continue; // 虚假到点或表已被改：再等
-            const qint32 ms = c->intervalMs;
-            c->deadline.reset();
+            const qint32 ms = conn.intervalMs;
+            conn.deadline.reset();
             lk.unlock();
-            dispatch(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样递交实际时长）
+            sink(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样递交实际时长）
             lk.lock();
         }
         return true;
     }
 
     // [任意线程] 打断等待。判空归此：空 = 未连接 no-op。
-    void breakLoop(std::shared_ptr<SleepConn> c) const override
+    void connBreak(std::shared_ptr<SleepConn> c) const override
     {
         if (!c)
             return;
@@ -123,10 +136,10 @@ private:
         c->cv.notify_all();
     }
 
-    // [任意线程] 起 / 撤表原语（四十三续 send→sendRaw 改名；wire 解码与 loop 到点的编码
-    // 对称；表状态互斥下改，与 loop 并发安全）。判空归此（谁解引用谁判空，喊话随判断走）：
-    // 空 = 未连接，喊话 + 返 false。
-    [[nodiscard]] bool sendRaw(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
+    // [任意线程] 起 / 撤表原语（四十六修五 sendRaw→connSend 改名——句柄控制层统一前缀；
+    // wire 解码与 connLoop 到点的编码对称；表状态互斥下改，与 connLoop 并发安全）。判空
+    // 归此（谁解引用谁判空，喊话随判断走）：空 = 未连接，喊话 + 返 false。
+    [[nodiscard]] bool connSend(std::shared_ptr<SleepConn> c, const QByteArray &cmd) const override
     {
         if (!c)
         {
@@ -148,19 +161,17 @@ private:
         return true;
     }
 
-    // ══ 协议件遗留接口（三裁决 [HandleBase 声明]）══
-
-    // [主，自连槽] 联动：无事可做（伪设备无连接期初始化——空体即申告）。
-    void onConnectionChanged(bool /*connected*/) override {}
+    // ══ 协议决策层（RX/TX 两口 [Handle<> 声明]——政策面：本族"无政策"申告；联动纯虚
+    //    已随属地化消亡 [四十六修三]，本族原空体 override 一并湮灭）══
 
     // [主] TX 裁决（"无政策"申告：直通即处理，Encode 原样 [修正案二]）。
-    [[nodiscard]] TxRuling onSend(const QByteArray &cmd) const override
+    [[nodiscard]] TXRuling onTX(const QByteArray &cmd) const override
     {
-        return {TxRuling::Encode, true, cmd};
+        return {TXRuling::Encode, true, cmd};
     }
 
     // [worker] RX 裁决（"无政策"申告：到点帧原样 Decode 上抛——无甄别无成帧无取材）。
-    [[nodiscard]] RXRuling onSink(const QByteArray &raw) override
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw) override
     {
         return {RXRuling::Decode, false, raw};
     }

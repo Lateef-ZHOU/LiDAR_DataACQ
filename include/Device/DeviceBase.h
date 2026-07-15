@@ -9,7 +9,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
-#include "Device/HandleBase.h" // HandleBase / SessionBase / DataCallback / FramePtr
+#include "Device/HandleBase.h" // Handle<> / RXRuling / TXRuling / DataCallback / FramePtr
 
 // ============================================================
 // DeviceLock — 模块级排他令牌（纯 identity 令牌，非 QObject）
@@ -173,7 +173,7 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //        onDone_ / stopCommands_ 全 [仅主]，worker 不可及；官邸收集缓冲 [仅 worker]，
 //        跨 run 残留由 run 身份戳自清（见官邸 onSink——原"新鲜容器上架"的等价物）。
 //
-// ── 数据流（两态：cachedMeta_ 空=idle / 在架=收集中；本层 onData_ 与 HandleBase::run 的
+// ── 数据流（两态：cachedMeta_ 空=idle / 在架=收集中；本层 onData_ 与 Handle<>::dispatch_ 的
 //    sink 同构——收到字节直通派生类 onSink 政策）────────────────
 //   主线程（上半 start 鉴权 + 衍生）→ startRun：meta 原子上架 + 发启动命令
 //   worker 拿到包 → onData_ promote meta（空=idle 丢包，stop 路径 clearRun 亦下架）→ 官邸
@@ -346,7 +346,7 @@ private:
                              const std::shared_ptr<const MetaT> & /*meta*/) {}
 
     // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与虚碎片——
-    //   不再经成员函数转发层，链路一眼见底。与 HandleBase 的 sink 同构：收到字节直通
+    //   不再经成员函数转发层，链路一眼见底。与 Handle<> 的 sink 同构：收到字节直通
     //   派生类 onSink 政策）：promote meta（meta 即状态——空 = idle 丢包，stop 路径 clearRun
     //   亦下架；局部强引用保活整包处理期，Awaiter 持股续命到 resume 完成）→ 官邸虚 onSink
     //   消化（解析/累积/判齐）→ 非空产出 = 判齐成品：当场下架（后续包立即静默）+ 上抬

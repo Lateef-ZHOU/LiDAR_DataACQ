@@ -87,12 +87,10 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Device 栈：基类三部曲（Session←Handle←Device，一层一文件）在根
-        # （删减令 2026-07-14：器件层 [Ruling/CollectorBase/ProcesserBase/族 Collector] 整体处决——
-        #   政策回归派生类虚函数 onSink/send，收集判齐进官邸，FramePtr 升 SessionBase 底座词汇；
-        #   主动知识 [启动/停机命令、看门狗] 住 RunAwaiter——三虚 Hook 已死）
-        ${CMAKE_SOURCE_DIR}/include/Device/SessionBase.h       # SessionBase / Session<> + DataCallback / FramePtr 底座词汇
-        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h
+        # Device 栈：基类两部曲（协议栈 HandleBase.h + 设备 DeviceBase.h，文件名对仗
+        #   ——四十六修三单模板根：Handle<ParamT,ConnT> [QThread 直系] ← 具体 XxxHandle
+        #   [Q_OBJECT，connectionChanged 虚派发信号 moc 兑现]；非模板基类死）
+        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h        # Handle<>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback / FramePtr 底座词汇
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：主动知识宿主——命令衍生 + 自持看门狗）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；

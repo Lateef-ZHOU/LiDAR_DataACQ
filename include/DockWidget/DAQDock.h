@@ -71,7 +71,7 @@ public:
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-        // 连接状态自听（四十三续合并后接 SessionBase 真信号 connectionChanged(bool)——
+        // 连接状态自听（接 connectionChanged(bool) 信号 [虚派发——具体类 moc 兑现]——
         // 携参虚信号/转发信号双亡；源发射在 worker，AutoConnection queued 落主）：型号页
         // 显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽（装饰数据取自家表单现值）；
         // 中央六图的显隐由 AppWindow 对同一信号各自接线。
