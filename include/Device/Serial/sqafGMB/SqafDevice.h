@@ -20,16 +20,17 @@
 // 断联取消）；信封（FF/地址/校验和——成帧 sink + 信封 send）归政策宿主 SerialHandle
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
 // 本类直接继承，补四件型号事：
-//   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand（消费者 =
-//      Device::start 从唯一事实源 SerialMoveMeta 就地衍生 [四十续回迁]——Hook 已死，
-//      状态机碎片零调用）：命令从本典按 mode 现场成词、看门狗取宪法常量、停机命令让云台真正
-//      停转；+ RX 政策 onSink（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
+//   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand：命令从本典按
+//      mode 现场成词、看门狗取宪法常量、停机命令让云台真正停转。**消费现状**：只有
+//      expectedDurationMs 仍被 Device::start 衍生上表；**两个 build 口暂无消费者**——基类
+//      已不硬编码 onStart/onStop [用户]，待本官邸自连 runChanged 自行发（TODO，见
+//      DeviceBase 的 runChanged 注）。**在此之前云台停不下来。**+ RX 政策 onRX（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
 //      Direc 判速度归零——收集器家族已随删减令处决，种类分派与判据全收官邸实现）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
 //      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
 //      是本卡词汇，不外泄 UI）；
 //   ③ 装配模型 kModel（作动范围取宪法 SqafConfig）。
-//（RX 语义解析——应答帧型 0x59/0x5b + 码→角 + 滑窗——已并入①的 onSink 一站。）
+//（RX 语义解析——应答帧型 0x59/0x5b + 码→角 + 滑窗——已并入①的 onRX 一站。）
 // 换异构云台 = 平行新增型号夹与官邸（编排层经锁/等待/改道口的族基面不动）；换同构云台 =
 // 只改店内 pan*/tilt*。
 // ============================================================
@@ -55,7 +56,7 @@ public:
     bool sendSelfCheck(const bool on) const { return sendPresetting(0xd3, on); }
     // 角度实时回传开关（0xc8；开 = 持续上报，关 = 停止）。
     bool sendAngleRealtime(const bool on) const { return sendPresetting(0xc8, on); }
-    // 单次角度查询（设备回 0x59/0x5b 应答帧，onSink 折滑窗——收发词汇在本官邸团圆）。
+    // 单次角度查询（设备回 0x59/0x5b 应答帧，onRX 折滑窗——收发词汇在本官邸团圆）。
     bool sendQueryLongitude() const { return handle().send(makeCommand(0x00, 0x51)); }
     bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
 
@@ -83,7 +84,7 @@ public:
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
 
 private:
-    // ── RX 政策口（覆写 Device 私有虚 onSink，[worker]——原 parseData 语义解析 + SerialCollector
+    // ── RX 政策口（覆写 Device 私有虚 onRX，[worker]——原 parseData 语义解析 + SerialCollector
     //    家族判到位收编一站；收集器家族已随删减令处决）──────
     // 政策宿主 SerialHandle 成帧后上抛**完整已校验帧**（信封归 Handle，语义归官邸；现逐帧
     // 上抛——FrameSize 步长切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗
@@ -93,13 +94,13 @@ private:
     // 到首帧，不构成误判）+ Angle 模式再判贴近目标（target/angleTol 从 meta/宪法取）。
     // 到位即交付滑窗快照（深拷——angle_ 是本官邸长寿成员，跨 run 持续跟踪不清零：新 run
     // 首包前"云台停在上次目标"本就是物理事实，判据以当前 meta 为参照天然正确）。
-    [[nodiscard]] QByteArray onSink(const QByteArray &frames, const SerialMoveMeta &meta) override
+    [[nodiscard]] RXRuling onRX(const QByteArray &frames, const SerialMoveMeta &meta) override
     {
         bool got = false;
         for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
             got |= fold(frames.constData() + i);
         if (!got)
-            return {};
+            return {}; // 无经纬度应答：Drop 继续等
         statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
             return {}; // 速度未归零：仍在转
@@ -107,7 +108,9 @@ private:
             (std::abs(angle_[0] - meta.value[0]) >= SqafConfig::angleTol ||
              std::abs(angle_[1] - meta.value[1]) >= SqafConfig::angleTol))
             return {}; // 停着但不在目标上（未启动/半途）：继续等
-        return {reinterpret_cast<const char *>(angle_), sizeof angle_}; // 到位：交付滑窗快照
+        // 到位：Decode 交付滑窗快照（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零）
+        return {RXRuling::Decode, false,
+                QByteArray(reinterpret_cast<const char *>(angle_), sizeof angle_)};
     }
 
     // 应答帧型词汇（帧内第 3 字节；与下方 TX 词汇同典团圆——那边"说"，这边"听"）。
@@ -213,7 +216,7 @@ private:
         return latitude / 100.0;
     }
 
-    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（onSink 折入；跨 run 持续跟踪不清零）
+    double angle_[4] = {}; // [仅 worker] RX 滑窗 [cur_h, cur_v, prev_h, prev_v]（onRX 折入；跨 run 持续跟踪不清零）
 };
 
 inline const PanTiltModel SqafDevice::kModel{SqafConfig::panMin, SqafConfig::panMax,

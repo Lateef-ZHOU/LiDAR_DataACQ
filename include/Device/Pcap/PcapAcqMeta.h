@@ -8,7 +8,7 @@
 // PcapAcqMeta.h — 数采族级词汇：采集出处元数据（本文件曾名 PcapCollector.h / PcapTask.h）
 //
 // 2026-07-14 删减令：收集器家族处决（CollectorBase/PcapCollector/HfnlCollector 皆亡——
-// 收集/判齐是官邸虚函数 onSink 的职责，缓冲做官邸成员），本文件只剩 meta 词汇，随之
+// 收集/判齐是官邸虚函数 onRX 的职责，缓冲做官邸成员），本文件只剩 meta 词汇，随之
 // 改名。管线词汇 = (FramePtr, PcapAcqMeta) 二元组（FramePtr 住 HandleBase.h 底座）。
 // ============================================================
 
@@ -27,7 +27,7 @@ enum class ProfilePhase
 
 // PcapAcqMeta — 一次采集的运行参数 + 出处元数据（**唯一事实源**：协程创建期填齐经
 // RunAwaiter 上抬 shared<const>——设备 weak 观测兼状态位 [meta 即状态]，命令/看门狗由
-// Device::start 经公开 build 口就地衍生 [四十续回迁]、判齐由官邸 onSink 以它为参照；
+// Device::start 经公开 build 口就地衍生 [四十续回迁]、判齐由官邸 onRX 以它为参照；
 // 完成时机制层摘出 meta 派发官邸 consumeData 投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；
 // world 现取计划预算值。frameTime 创建期留空，由官邸在 consumeData 盖章（帧完成时刻，
 // 落盘文件名用）。

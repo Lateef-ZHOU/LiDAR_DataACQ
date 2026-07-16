@@ -190,8 +190,8 @@ private:
 // [四十续，非 const handle() 出借已删]）。其余（tryLock/releaseLock/stop/start 运行、
 // 看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"（一次等待的
 // 唯一事实源，命令/看门狗由 Device::start 经官邸公开 build 口就地衍生 [四十续回迁]，
-// 判齐在官邸 onSink——收到点帧即成品）。
-// 薄类真内容 = 自连对称 + 撤表停机命令（build 口与 onSink 留给官邸，本类仍抽象）。
+// 判齐在官邸 onRX——收到点帧即成品）。
+// 薄类真内容 = 自连对称 + 撤表停机命令（build 口与 onRX 留给官邸，本类仍抽象）。
 // ============================================================
 class SleepDevice : public Device<SleepHandle, int>
 {
@@ -207,8 +207,9 @@ public:
     // 对称：构造自连 ↔ 析构断联（~SleepHandle 也会兜底停，但显式更清楚——此刻对象完整）。
     ~SleepDevice() override { close(); }
 
-    // 设备级中止命令：撤表（Device::start 衍生落地，取消路径 finishRun 发它把会话
-    // 的截止表撤掉——主动知识数据化后取消路径只见数据，公开虚随基类声明域走）。
+    // 设备级中止命令：撤表（把 Handle 的截止表撤掉）。**暂无消费者**——原"startRun 落地 +
+    // 取消路径 finishRun 发"的整支已随"基类不硬编码 onStart/onStop"[用户] 处决，待官邸自连
+    // runChanged(false) 自行发（TODO，见 DeviceBase 的 runChanged 注）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {
         return {SleepProtocol::encodeMs(SleepProtocol::kDisarm)};

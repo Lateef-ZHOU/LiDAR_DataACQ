@@ -138,7 +138,7 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //
 // 四十续（2026-07-15）看门狗内迁拆分：原 Device 一分为二——本类持 run 状态机碎片
 // （startRun / finishRun / clearRun 收 protected 域，供上半组装）与 I/O 通路（handle_ /
-// onData_ / 官邸虚 onSink / consumeData），上半 Device<H,M> 补编排（鉴权 start + 主动知识
+// dispatch_ / 官邸虚 onRX·onTX / consumeData），上半 Device<H,M> 补编排（鉴权 start + 主动知识
 // build 三口 + 看门狗 QTimer）。**这俩类更像一个类**——继承只表达简单的垂直分工（小分
 // 层），与 NVI 的大分层（跨模块契约）不同 [用户裁]；protected 碎片即"层内私有"，NVI
 // "protected 只放 const 数据"纪律于小分层内不适用（碎片函数正是给上半的装配件）。
@@ -148,8 +148,8 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //    （原 RunState 已拆散："meta + 回调"再包一层就是变相的 Task——2026-07-07 处决）──
 //   · meta 以 **shared_ptr<const MetaT>** 接收：Awaiter 持唯一 shared（存活信号），本层
 //     cachedMeta_ 只 weak 观测——Awaiter 亡则 weak 过期，promote 失败即静默丢弃，机制上
-//     不碰已亡协程。命令由上半 start 从 build 口现场衍生传入（本层零主动知识——commands
-//     即发即弃、stopCommands 落地到取消路径）。**收集/判齐是官邸虚函数 onSink 的职责**
+//     不碰已亡协程。（本层零主动知识：**命令下发已整个撤出**——基类不硬编码 onStart/onStop
+//     [用户]，改由官邸自连 runChanged 自行发；见其注 + TODO。）**收集/判齐是官邸虚函数 onRX 的职责**
 //     （删减令：收集器家族整体处决——判齐逻辑与收集缓冲直接做官邸虚函数与成员，交付
 //     载荷 = FramePtr [官邸判齐产物上抬 shared<const>]）。
 //   · 恢复器 onDone_ 是**单槽成员**（[仅主]：startRun 装、clearRun 摘出即清）——RunAwaiter
@@ -167,27 +167,28 @@ inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 //                一律无事件循环，只能靠原子上/下架改变流水线行为）
 //   推论：**meta 即状态**（观测口过期/空 = idle 丢包，promote 得 = 收集中——原"收集器即
 //        状态"的直接继任：收集器对象亡后，状态载体回到唯一事实源自身）。worker 每包
-//        promote 出局部强引用递官邸 onSink（判齐参照就是 meta——target/时长皆在其身），
+//        promote 出局部强引用递官邸 onRX（判齐参照就是 meta——target/时长皆在其身），
 //        Awaiter 持股保活到 resume 完成，喂入期主线程换/清架不构成 UAF。代价 = 每包一次
 //        原子 promote + refcount ±1（MSVC atomic<weak_ptr> 自旋锁），纳秒级——测不出。
-//        onDone_ / stopCommands_ 全 [仅主]，worker 不可及；官邸收集缓冲 [仅 worker]，
-//        跨 run 残留由 run 身份戳自清（见官邸 onSink——原"新鲜容器上架"的等价物）。
+//        onDone_ [仅主]，worker 不可及；官邸收集缓冲 [仅 worker]，
+//        跨 run 残留由 run 身份戳自清（见官邸 onRX——原"新鲜容器上架"的等价物）。
 //
-// ── 数据流（两态：cachedMeta_ 空=idle / 在架=收集中；本层 onData_ 与 Handle<>::dispatch_ 的
-//    sink 同构——收到字节直通派生类 onSink 政策）────────────────
-//   主线程（上半 start 鉴权 + 衍生）→ startRun：meta 原子上架 + 发启动命令
-//   worker 拿到包 → onData_ promote meta（空=idle 丢包，stop 路径 clearRun 亦下架）→ 官邸
-//   虚 onSink(raw, meta)：语义解析/累积/判齐全在官邸体内（缓冲做官邸成员）——返回空 =
-//   未完成继续收；返回非空 = 判齐成品 → 当场下架（后续包立即静默）+ 上抬 FramePtr hop 回
-//   主线程 finishRun（虚——上半停表后落回本层碎片）
-//   finishRun (主) → clearRun（下架 + 摘出恢复器与停机命令）→ onDone → consumeData
+// ── 数据流（两态：cachedMeta_ 空=idle / 在架=收集中；本层 dispatch_ 即 handle_ 的 onData
+//    [ctor 注入]——与 Handle::dispatch_ 同构，收到字节过官邸 onRX 政策）────────────────
+//   主线程（上半 start 鉴权 + 上表）→ startRun：meta 原子上架 + 发 runChanged(true)
+//   worker 拿到包 → dispatch_ promote meta（空=idle 丢包，stop 路径 clearRun 亦下架）→ 官邸
+//   虚 onRX(raw, meta) 裁决：Decode = 判齐成品 → 当场下架（后续包立即静默）+ 上抬 FramePtr
+//   hop 回主线程 finishRun（虚——上半停表后落回本层碎片）；Drop = 继续收；Reject = 回发
+//   handle().send；exit = 收 run（预留）
+//   finishRun (主) → clearRun（下架 + 摘出恢复器）→ runChanged(false) → onDone → consumeData
 //   看门狗超时（上半 Device 的 QTimer）→ finishRun(nullptr)，与取消同形
 //
 // ── 上抛通道 ─────────────────────────────
 //   运行成果 → 走 one-shot 恢复器：Awaiter 提交时装入单槽 onDone_，finishRun 经 clearRun
 //   摘出后调——恢复器向等待器提交数据并恢复协程（用一次即丢弃续体）。
-//   （原"设备断联"通道随三层分离处决：Session 断线重连内政化、对上透明——本层不再连
-//   任何信号；数据断流的在飞 run 由看门狗超时兜底取消。）
+//   （瞬时断联仍对上透明：Session 断线重连内政化、不发 connectionChanged——数据断流卡
+//   在重连的在飞 run 由看门狗超时兜底取消。**主动断开**则由上半 Device 监听 handle 的
+//   connectionChanged(false) 级联收 run + 清锁 [用户裁，见 Device::onConnectionChanged]。）
 //
 // ── 基类虚钩子 ──：实现 DeviceBase 的私有虚 deviceIsOpen（→ handle_.isOpen，层级不变
 //   量：上级 start 判下级就绪）。公开纯虚 stop **不在本层落地**——收 run 要停表而表在
@@ -200,18 +201,18 @@ public:
     using ParamType = typename HandleT::ParamType;
     using MetaType = MetaT; // 给 RunAwaiter / 上半反查运行参数类型（一次运行的唯一事实源）
     // 恢复器形状（RunAwaiter 就地成形 one-shot lambda 装入）：帧进、协程醒。
-    // 载荷 FramePtr（shared<const>）：官邸 onSink 判齐成品上抬——数据链路钩子 consumeData
+    // 载荷 FramePtr（shared<const>）：官邸 onRX 判齐成品上抬——数据链路钩子 consumeData
     // （子类管线）与协程**共享**，谁后释放都安全。空 = 取消/断联/超时。
     using DoneFn = std::function<void(FramePtr)>;
 
     explicit DeviceCore(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent), handle_(statusBar, onData_)
+        : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)
     {
     }
 
     // 析构纪律：停 Handle 的 I/O worker 并 join（幂等：停机票 + breakLoop + wait——四十三
     // 续合并后 Handle 自己就是连接主体，stop 即唯一停机通道）。必须在本层成员析构之前
-    // join：否则仍在跑的 worker 线程可能回调 onData_/sink 闭包，对半毁对象取成员（UAF）。
+    // join：否则仍在跑的 worker 线程可能回调 dispatch_/sink 闭包，对半毁对象取成员（UAF）。
     // **run 态兜底收口已前移上半 ~Device**（finishRun + 清锁——那时本层还完整、连接仍在
     // 架，停机命令真发得出去 [原"先 join 后兜底"次序下停机命令必然发进已断连接]）；本层
     // 析构只管自家成员期安全（handle_ 成员析构时的 ~具体Handle 二次 stop 幂等）。
@@ -230,48 +231,88 @@ public:
     bool open(const ParamType &params) { return handle_.start(params); }
     void close() { handle_.stop(); }
 
+    // [主] 单帧 TX（对仗 Handle::send——基类主持裁决动作、官邸裁决 onTX）：Encode = 应用层
+    // 信封成品 → handle().send 下行（Handle 自身 onTX 再做传输封装）；Drop = 拒发返 ok 位。
+    // ok 位先决——false 一票否决。**onTX 目前对称预留**：三官邸未 override（默认直通）。
+    // 官邸自己的 send*/sendParams 仍直连 handle().send（"基类向子类索要封装"不含官邸自发
+    // 自成的报文 [用户]）。现激活点 = dispatch_ 的 Reject 支；启动/停机命令改由官邸自连
+    // runChanged 时经本口发（TODO——原 startRun/finishRun 的硬编码下发已撤）。
+    bool send(const QByteArray &command) const
+    {
+        const TXRuling r = onTX(command);
+        switch (r.act)
+        {
+        case TXRuling::Drop:
+            return r.ok;
+        case TXRuling::Encode:
+            return r.ok && handle_.send(r.payload);
+        }
+        return false;
+    }
+
     // [主] 命令组连发（连发语义只在顶层立口 [三十九续："底层提供连发，上级就要逐一支
-    // 持"]）：逐帧过 Handle send 政策、短路失败。消费者 = 上半 start 启动命令 / finishRun
-    // 停机命令（发送失败不回滚 run——看门狗兜底）。
+    // 持"]）：逐帧过 onTX 裁决 + handle 下行、短路失败。**暂无消费者**——原 startRun/
+    // finishRun 的命令下发已撤（基类不硬编码 onStart/onStop [用户]）；留作官邸 runChanged
+    // 槽发命令组的出口（TODO）。
     bool send(const QList<QByteArray> &commands) const
     {
         for (const auto &cmd : commands)
-            if (!handle_.send(cmd))
+            if (!send(cmd))
                 return false;
         return true;
     }
 
 protected:
+    // [主 发射语境] 运行态**虚信号**（对仗 Handle 的 connectionChanged——"这个信号跟 handle
+    //   对称，是用来指示运行开始和结束的，可以换个名字贴合语义"[用户]；Device 的"连接"
+    //   就是一次 run 的存续，故取 run 词汇）：本层声明发射点，官邸 `signals: void
+    //   runChanged(bool) override;` 交 moc 兑现发射体（三十五续虚派发范式，同 Handle）。
+    //   发射点：startRun 上架后 true（槽内看 run 必在飞）/ finishRun 收 run 时 false
+    //   （**先于 resume**——官邸的停机命令趁协程尚未重启新 run 时发得出去）。
+    //
+    // **非纯虚、默认空体**（唯一处不同于 Handle 的 connectionChanged 纯虚）：~Device 兜底
+    //   要调 finishRun(nullptr)，那时官邸已半毁——**纯虚在此 = purecall 崩溃**，故留默认
+    //   空体让虚调用退化（与原 buildStopCommand"在此会退化到默认空"同一判例）。代价 =
+    //   官邸漏声明即静默无信号（"静默默认是信号的脚枪"，但硬崩更不可接受）。
+    //
+    // **消费 = TODO**：基类**不再硬编码**启动/停机命令的发送（"我们不打算在 DeviceBase 层
+    //   提供 onStart 和 onStop 的直接实现，这是一种硬编码"[用户]）——startRun 的 commands /
+    //   stopCommands 形参与其 send 已删。改由官邸自连本信号、在自家槽里发命令（对仗 Handle
+    //   侧"联动属地化"：需要者自连自家信号），或改由协程完成。**在钩子接好之前，启动/停机
+    //   命令实际无人发送**（含原"~Device 兜底停机命令数据化保真"的红利一并失效——官邸半毁
+    //   期信号退化空体，那条路不复存在）。
+    virtual void runChanged(bool /*running*/) {}
+
     // ══ run 状态机碎片 [主]（四十续："startRun / clearRun / finishRun 拆分放进 protected
     // 域，继承类通过这些碎片重新实现"——供上半 Device 组装，protected 即层内私有）══
 
     // 碎片① 启动一次 run。同一时刻只有一个 run 在飞（单调度）——正在飞时调，旧 run 被
-    // 静默顶替（官邸缓冲的旧残留由 run 身份戳自清——见官邸 onSink）。双重就绪检查（上半
+    // 静默顶替（官邸缓冲的旧残留由 run 身份戳自清——见官邸 onRX）。双重就绪检查（上半
     // start 入口 canEngage 已过一道，这里设备层兜底）：避免鉴权通过、协议层恰被停掉的
-    // 窗口。一次性动作：meta 原子上架即换态 + 装恢复器/停机命令 + 发启动命令。
-    [[nodiscard]] bool startRun(std::shared_ptr<const MetaT> meta, const QList<QByteArray> &commands,
-                                QList<QByteArray> stopCommands, DoneFn onDone)
+    // 窗口。一次性动作：meta 原子上架即换态 + 装恢复器 + 发 runChanged(true)。
+    // **启动命令不在此发**（commands / stopCommands 形参与其 send 已删——基类不硬编码
+    // onStart/onStop [用户]；官邸自连 runChanged 自行发，见其注 + TODO）。
+    [[nodiscard]] bool startRun(std::shared_ptr<const MetaT> meta, DoneFn onDone)
     {
-        if (!meta)
-        {
-            statusBar_.showMessage("运行参数为空，无法启动");
-            return false;
-        }
         if (!handle_.isOpen())
         {
             statusBar_.showMessage("协议层未启动，无法启动运行计划");
             return false;
         }
+        if (!meta)
+        {
+            statusBar_.showMessage("运行参数为空，无法启动");
+            return false;
+        }
         onDone_ = std::move(onDone);
-        stopCommands_ = std::move(stopCommands);
         cachedMeta_.store(meta); // meta 上架即换态（meta 即状态：worker promote 得 = 收集中）
-        send(commands);          // 启动命令（上半衍生传入——即发即弃）
+        runChanged(true);        // 虚派发即发射：上架先于发射——槽内看 run 必在飞
         return true;
     }
 
     // 碎片② 本轮 run 收尾（**唯一虚碎片**——收 run 必须捎带停表而表住上半：本层判齐
     //   hop 与上半的取消/超时/析构兜底全打本口，运行期动态分派到上半 override [停表 +
-    //   调回本层实体]）——两段式：① clearRun 清自身状态机并摘出 {meta, 恢复器, 停机命令}；
+    //   调回本层实体]）——两段式：① clearRun 清自身状态机并摘出 {meta, 恢复器}；
     //   ② 成果先过数据链路钩子 consumeData（meta 摘出后仍发光发热：子类的处理/保存管线
     //   由它打通），再经恢复器闪回协程（one-shot lambda 同步 resume）。
     //
@@ -280,17 +321,19 @@ protected:
     //   releaseLock 不进这条路——锁层与停机解耦（锁态兜底在 ~Device 与本口并肩收口）。
     //
     // 为何拆两段（关键）：恢复器同步 resume，DAQ 测试这类循环协程会在 resume 里
-    //   立刻 co_await 下一个 run → 同设备 startRun 重建 cachedMeta_/onDone_/stopCommands_。
+    //   立刻 co_await 下一个 run → 同设备 startRun 重建 cachedMeta_/onDone_。
     //   若清状态与 fire 同处一函数，正确性就只能靠"清在前、fire 在最后一句"的纪律
     //   护着（fire 后再碰任何成员都会损坏 resume 期间重建的新状态）。拆出 clearRun：
     //   它一手包办全部成员清理、返回摘出物；finishRun 之后手里只剩局部量，
     //   只消费它们——"清在前"成结构事实（clearRun 已返回）、"fire 不碰成员"成结构事实
     //   （够不到 this）。纪律 → 机制。
     //
-    //   · result == nullptr（取消/超时）推摘出的 stopCommands（上半衍生、startRun 落地的
-    //     设备级中止命令——数据成员非虚调用：~Device 兜底路径上官邸已半毁，原
-    //     buildStopCommand 虚调用会退化到默认空丢失官邸停机词汇，数据化后摘出照发，
-    //     停机命令保真——主动知识数据化的意外红利）。
+    //   · **停机命令不在此发**（原 "result==nullptr 推摘出 stopCommands" 整支已删——基类
+    //     不硬编码 onStop [用户]）：改由官邸自连 runChanged(false) 自行发。**代价记账**：
+    //     原"停机命令数据化 → ~Device 兜底期官邸半毁也照发保真"的意外红利随之失效（半毁
+    //     期信号退化空体，那条路不复存在）。钩子接好前无人发停机命令——TODO。
+    //   · **runChanged(false) 先于 onDone**：onDone 同步 resume 协程、协程可能立刻
+    //     co_await 下一个 run——官邸停机命令必须赶在那之前发出去。
     //   · **先 onDone 后 consumeData**（用户定序）：onDone 同步 resume 协程，跑到下一次
     //     co_await 挂起才返回——协程先把下一段任务发出去（如云台指令上线），重活
     //     consumeData（管线投递）趁挂起期间做，提高事件循环效率。resume 期间同设备
@@ -300,27 +343,30 @@ protected:
     //     效率极低）；两个消费者共享成果、互不知晓；恢复器 one-shot，谁重复调都幂等。
     virtual void finishRun(FramePtr result)
     {
-        auto [meta, onDone, stopCommands] = clearRun();
-        if (!result)
-            send(stopCommands); // 摘出的中止命令数据（取消/断联/超时路径；空表 = 本层连发口零次循环 no-op）
-        if (onDone)
+        auto [meta, onDone] = clearRun();
+        if (onDone) // 恢复器非空 = 确有 run 在飞（空 = 空闲兜底 / 二次 finishRun：不发信号）
+        {
+            runChanged(false); // 先于 resume——官邸停机命令趁协程未重启新 run 时发
             onDone(result);
+        }
         consumeData(result, meta); // 数据链路钩子：帧 + meta 指针原样交子类管线
     }
 
-    // 碎片③ 停状态机并摘出 {meta, 恢复器, 停机命令}：promote cachedMeta_（摘出的 meta 交
-    //   finishRun 的数据链路继续发光发热——处理/保存都以它为出处）、下架观测（=回 idle，
-    //   worker 下一包 promote 失败即丢；正喂着的那包由 worker 局部强引用保活到 ret）、
-    //   exchange 摘出 onDone_ 与 stopCommands_（成员即清空）。返回后设备已彻底 idle——后续
-    //   resume 里同设备 startRun 写入的全新状态，本调用链不会再碰（手里只剩返回的局部量）。
+    // 碎片③ 停状态机并摘出 {meta, 恢复器}：promote cachedMeta_（摘出的 meta 交 finishRun
+    //   的数据链路继续发光发热——处理/保存都以它为出处）、下架观测（=回 idle，worker 下
+    //   一包 promote 失败即丢；正喂着的那包由 worker 局部强引用保活到 ret）、exchange 摘出
+    //   onDone_（成员即清空）。返回后设备已彻底 idle——后续 resume 里同设备 startRun 写入的
+    //   全新状态，本调用链不会再碰（手里只剩返回的局部量）。
     //   幂等：连续调用安全（store 空 / exchange 都幂等，第二次返回空组）。
-    //   "有 run 在飞"的真值 = 摘出的恢复器非空。
+    //   "有 run 在飞"的真值 = 摘出的恢复器非空（判齐路径 dispatch_ 已先下架 meta，故 meta
+    //   不是可靠真值——finishRun 的 runChanged(false) 判据取恢复器）。
+    //   （停机命令那一元随 stopCommands_ 处决一并删——见 runChanged 注。）
     //   [[nodiscard]]：摘出的恢复器必须被调用，否则协程永远挂起——禁止悄悄丢弃。
-    [[nodiscard]] std::tuple<std::shared_ptr<const MetaT>, DoneFn, QList<QByteArray>> clearRun()
+    [[nodiscard]] std::tuple<std::shared_ptr<const MetaT>, DoneFn> clearRun()
     {
         auto meta = cachedMeta_.load().lock(); // 先 promote 后清——摘出的 meta 供数据链路消费
         cachedMeta_.store({});
-        return {std::move(meta), std::exchange(onDone_, nullptr), std::exchange(stopCommands_, {})};
+        return {std::move(meta), std::exchange(onDone_, nullptr)};
     }
 
 private:
@@ -328,14 +374,29 @@ private:
     // 私有虚——覆写私有虚合法，锁骨架经此够到模板层）。
     [[nodiscard]] bool deviceIsOpen() const noexcept override { return handle_.isOpen(); }
 
-    // [worker] RX 政策口（私有纯虚——官邸实现；对仗 Handle 层的 onSink，"onData/onSink
-    //   方式推广到 Device 层"）：**语义解析 + 收集 + 判齐一站消化**（原 parseData 虚 +
-    //   Collector 家族的职责合并——收集缓冲/滑窗做官邸成员 [仅 worker]，判齐参照就是形参
-    //   meta [target/时长皆在其身]）。返回空 = 未完成继续收；返回非空 = 判齐成品（站点上抬
-    //   FramePtr hop 交付）。跨 run 残留自清纪律：官邸以 meta 对象地址做 run 身份戳（同 run
-    //   同对象、新 run 新 make_shared），首包见新戳即清自家缓冲——原"新鲜容器上架"的等价物。
-    //   与 TX 侧对望：传输协议只管信封（Handle 层 onSink/send），字节到设备这层才有语义。
-    [[nodiscard]] virtual QByteArray onSink(const QByteArray &raw, const MetaT &meta) = 0;
+    // ══ 协议决策层（RX/TX 两口，私有虚——官邸的政策实现面：懂协议、判齐/封装；对仗
+    //    Handle 的 onRX/onTX，Device 与 Handle 各在本层有对称的 RX/TX 裁决器 [用户裁]。
+    //    同名不冲突——分属两条继承链 [DeviceCore 派生 vs Handle 派生]）══
+    // [worker] RX 裁决口（原 onSink→onRX，返回 RXRuling 对齐 Handle）：**语义解析 + 收集 +
+    //   判齐一站**（原 parseData 虚 + Collector 家族职责合并——收集缓冲/滑窗做官邸成员
+    //   [仅 worker]，判齐参照 = 形参 meta [target/时长皆在其身]）。裁决动作（dispatch 派发）：
+    //   · Decode = 判齐成品（payload 上抬 FramePtr hop 交付）；
+    //   · Drop = 未完成继续收 / 纯副作用（原"返回空"的等价物）；
+    //   · Reject = 回发响应（payload = 应答帧，dispatch 投主线程 handle().send）；
+    //   · exit = 收 run（预留，现无官邸产出）。
+    //   跨 run 残留自清：官邸以 meta 对象地址做 run 身份戳（同 run 同对象、新 run 新
+    //   make_shared），首包见新戳即清缓冲——原"新鲜容器上架"的等价物。
+    [[nodiscard]] virtual RXRuling onRX(const QByteArray &raw, const MetaT &meta) = 0;
+
+    // [主] TX 裁决口（对称 onRX；上方 send 主持动作、官邸裁决）：应用层封装的政策落点。
+    //   **默认对称预留直通**（非纯虚——RX 判齐是每台设备必须，TX 应用层封装现由官邸
+    //   build*/send* helper 担、onTX 与它们重叠即"不明朗"[用户]，故给默认不强制 override；
+    //   需要 TX policy 的官邸再覆写）：Encode 原 payload 直通 handle().send（Handle 自身
+    //   onTX 再做传输封装——两层信封各司其层）。取材直读 params_/属地活值（send 全 [主]）。
+    [[nodiscard]] virtual TXRuling onTX(const QByteArray &payload) const
+    {
+        return {TXRuling::Encode, true, payload};
+    }
 
     // [主] 数据链路钩子（finishRun 摘出 meta 后的第二春：成果 + 出处交子类管线处理/保存，
     //   与交协程的恢复器**共享**帧——FramePtr 本就是 shared<const>）。
@@ -345,29 +406,47 @@ private:
     virtual void consumeData(const FramePtr & /*frame*/,
                              const std::shared_ptr<const MetaT> & /*meta*/) {}
 
-    // [worker] 会话上行回调（成员 lambda：定义点在类内，闭包体直接可及私有成员与虚碎片——
-    //   不再经成员函数转发层，链路一眼见底。与 Handle<> 的 sink 同构：收到字节直通
-    //   派生类 onSink 政策）：promote meta（meta 即状态——空 = idle 丢包，stop 路径 clearRun
-    //   亦下架；局部强引用保活整包处理期，Awaiter 持股续命到 resume 完成）→ 官邸虚 onSink
-    //   消化（解析/累积/判齐）→ 非空产出 = 判齐成品：当场下架（后续包立即静默）+ 上抬
-    //   FramePtr hop 回主线程收尾（finishRun 虚分派——上半停表后落回本层碎片）。
-    //   超时/取消收场与本包判齐赛跑的极端窗口：本包判齐的成品照常交付，二次 finishRun 由
-    //   摘出物皆空 + one-shot 恢复器闭环。
-    //   **声明必须先于 handle_**（成员按声明序初始化，ctor 把成品转交 Handle）。
-    const DataCallback onData_ = [this](const QByteArray &raw)
+    // [worker] 裁决派发**闭包本体**（对仗 Handle::dispatch_——每层的字节入口都是成员闭包，
+    //   注入下层当其 onData：本闭包即 handle_ 的 onData [ctor 注入]，Handle 的 Decode 产物
+    //   直落于此）。与 Handle::dispatch_ 如出一辙，动作按 Device 所在层适配：promote meta
+    //   （meta 即状态——空 = idle 丢包，stop 路径 clearRun 亦下架；局部强引用保活整包处理
+    //   期，Awaiter 持股续命到 resume 完成）→ 官邸虚 onRX 裁决 → RXRuling 派发：
+    //   · Decode：判齐成品——先下架（后续包立即静默）+ 上抬 FramePtr hop 回主线程收尾
+    //     （finishRun 虚分派：上半停表后落回本层碎片）；
+    //   · Reject：回发响应——worker→主投递 handle().send（应答帧走 Handle 自身 onTX 做传输
+    //     封装，**不经 Device onTX**——对仗 Handle 的 Reject 不经自身 onTX；载荷自持 = 官邸
+    //     onRX 组好的应答帧，值捕保活）；
+    //   · Drop：继续收 / 纯副作用支（半帧未齐 / 不认识的种类）；
+    //   · exit：本帧裁定收 run——投递主线程 finishRun(nullptr)（对仗 Handle exit→stop，
+    //     Device 的"停"= 收 run；worker 不能自碰状态机收尾 [仅主]。现无官邸产出，预留形制）。
+    //   超时/取消收场与本包判齐赛跑的极端窗口：本包 Decode 的成品照常交付，二次 finishRun
+    //   由摘出物皆空 + one-shot 恢复器闭环。**声明必须先于 handle_**（成员按声明序初始化，
+    //   ctor 把本闭包转交 Handle 当 onData）。
+    const DataCallback dispatch_ = [this](const QByteArray &raw)
     {
         const auto meta = cachedMeta_.load().lock();
         if (!meta)
             return; // idle：无 run 在飞（meta 即状态）
-        if (QByteArray frame = onSink(raw, *meta); !frame.isEmpty())
+        RXRuling r = onRX(raw, *meta);
+        switch (r.act)
         {
+        case RXRuling::Decode:
             cachedMeta_.store({}); // 先下架再 hop：已判齐 run 不再受喂
             QMetaObject::invokeMethod(
                 this,
-                [this, f = std::make_shared<const QByteArray>(std::move(frame))]() mutable
+                [this, f = std::make_shared<const QByteArray>(std::move(r.payload))]() mutable
                 { finishRun(std::move(f)); },
                 Qt::QueuedConnection);
+            break;
+        case RXRuling::Reject: // 回发响应：worker→主投递，直调自家 send（过 onTX 裁决下行）
+            QMetaObject::invokeMethod(this, [this, payload = std::move(r.payload)]
+                                      { send(payload); });
+            break;
+        case RXRuling::Drop:
+            break;
         }
+        if (r.exit) // 本帧裁定收 run（对仗 Handle exit→stop；Device 的"停"= finishRun(nullptr)）
+            QMetaObject::invokeMethod(this, [this] { finishRun(nullptr); });
     };
 
     HandleT handle_;
@@ -379,10 +458,8 @@ private:
     // 每包代价一次 promote + refcount ±1，纳秒级——测不出。
     std::atomic<std::weak_ptr<const MetaT>> cachedMeta_;
     DoneFn onDone_; // [仅主] one-shot 恢复器单槽（startRun 装、clearRun 摘出即清）
-    // [仅主] 设备级中止命令落地（上半 start 衍生随 startRun 入、clearRun 摘出——取消路径
-    // 消费）：主动知识唯一落地项——数据成员非虚调用，~Device 兜底路径（官邸已半毁）照发
-    // 保真。
-    QList<QByteArray> stopCommands_;
+    // （原 stopCommands_ 已随"基类不硬编码 onStart/onStop"[用户] 处决——主动知识不再落地
+    //   本层；停机命令改由官邸自连 runChanged(false) 自行发 [TODO，见 runChanged 注]。）
 };
 
 // ============================================================
@@ -416,6 +493,13 @@ public:
         watchdog_.setSingleShot(true);
         // PMF + receiver=this（自操作槽纪律）：超时与取消同形收 run；this 亡连接亡。
         QObject::connect(&watchdog_, &QTimer::timeout, this, &Device::onWatchdogTimeout);
+        // 正常断开级联（用户裁：正常断开 Device 必清 run + 锁）：监听 handle 的
+        // connectionChanged(false)——**只在主动断开/析构时发**（瞬时掉线由 Handle 内部静默
+        // 重连、不发 false，对上透明对瞬时掉线仍成立；数据断流卡在重连由看门狗超时兜底，
+        // 两者互补）。虚派发信号，具体 HandleT moc 兑现；AutoConnection worker→主自动 queued，
+        // 槽落主线程碰状态机/锁安全。PMF + receiver=this：this 亡连接亡。
+        QObject::connect(&this->handle(), &HandleT::connectionChanged, this,
+                         &Device::onConnectionChanged);
     }
 
     ~Device() override
@@ -423,10 +507,11 @@ public:
         // 兜底收口两件套（"finishRun 了为何不 releaseLock——这俩是同等的"[用户]）：
         // ① finishRun(nullptr) 收 run——"任务在飞时强销协程"（唯一路径 ~RUNManager：协程
         //    成员先于设备析构，coro-teardown 只 reset 锁不停设备）遗留的运行态在此收口：
-        //    停表 + 下架 meta 静默 worker + 摘出停机命令照发。本析构体内本层还完整（虚分派
-        //    落自家 override，watchdog_ 在架）、连接仍未断（handle 停机推迟到 ~DeviceCore）
-        //    ——停机命令真发得出去；停机命令是数据成员，官邸已半毁也照发保真（虚调用
-        //    buildStopCommand 在此会退化到默认空）。空闲设备调它是 no-op（摘出物皆空）。
+        //    停表 + 下架 meta 静默 worker + 闪空恢复器。本析构体内本层还完整（虚分派落自家
+        //    override，watchdog_ 在架）。空闲设备调它是 no-op（摘出物皆空）。
+        //    **此路径发不出停机命令**：官邸已半毁，finishRun 里的 runChanged(false) 虚调用
+        //    退化到默认空体（正因如此该信号不设纯虚——否则 purecall 崩溃，见其注）。原
+        //    "停机命令数据化 → 半毁期照发保真"的红利随 stopCommands_ 处决失效——记账在案。
         // ② 清锁态——与收 run 同等的兜底（releaseLock 的自家形态：identity 校验对自己
         //    恒真，径直 reset；正常路径锁仍归 ~Locker 释放，此处只兜设备先亡的残局）。
         finishRun(nullptr);
@@ -437,38 +522,45 @@ public:
     // 过程；对位 Session.start(params)/Handle.start(params)，各层 start 各带各的参数）──
     // 三参瘦身（四十续：主动知识回迁本层，awaiter 不再衍生/代持）。严格口径：canEngage
     // （lockMatches + 下级就绪 [handle.isOpen]；lock 为空即裸路径）。meta 判空归本层
-    // （下方 build 衍生要解引用——谁解引用谁判空）；衍生次序局部量顺序化（严禁实参位置
-    // std::move(meta) 与 *meta 共存——实参求值序不定）。startRun 碎片过则上表，看门狗
-    // 时长 = expectedDurationMs(meta)（超时打 finishRun(nullptr)，重试权归协程体）。
+    // （下方 expectedDurationMs 衍生要解引用——谁解引用谁判空）；衍生次序局部量顺序化
+    // （严禁实参位置 std::move(meta) 与 *meta 共存——实参求值序不定）。startRun 碎片过则
+    // 上表，看门狗时长 = expectedDurationMs(meta)（超时打 finishRun(nullptr)，重试权归协程体）。
+    // **启动/停机命令的衍生与下发已从本口撤出**（基类不硬编码 onStart/onStop [用户]——
+    // buildCommands/buildStopCommand 遂暂无消费者，见其 TODO）。
     [[nodiscard]] bool start(std::shared_ptr<const MetaT> meta, DoneFn onDone, const DeviceLockPtr &lock)
     {
         if (!this->canEngage(lock) || !meta)
             return false;
         const int durationMs = expectedDurationMs(*meta);
-        const QList<QByteArray> commands = buildCommands(*meta);
-        if (!this->startRun(std::move(meta), commands, buildStopCommand(), std::move(onDone)))
+        if (!this->startRun(std::move(meta), std::move(onDone)))
             return false;
         watchdog_.start(durationMs);
         return true;
     }
 
-    // ── 主动知识公开口（四十续回迁："buildStart 和 buildStop 弄到继承类里"[用户]——唯一
-    //    消费者 = 上方 start 就地衍生；虚 = 族基通路 [实现在官邸]；纯函数纪律不变：同 meta
-    //    同输出）──
-    // 一次运行的启动命令（start 衍生递碎片，即发即弃）。
+    // ── 主动知识公开口（四十续回迁："buildStart 和 buildStop 弄到继承类里"[用户]；虚 =
+    //    族基通路 [实现在官邸]；纯函数纪律不变：同 meta 同输出）──
+    //
+    // **TODO（命令下发钩子未定）**：下面两个 build 口**目前无消费者**——基类不再硬编码
+    //   onStart/onStop（"这是一种硬编码"[用户]），start/finishRun 已不衍生也不发命令。
+    //   待定方案：① 官邸自连 runChanged(bool) 在自家槽里发（则这两口该降为官邸私有
+    //   helper，本层声明取消）；② 交协程完成（则命令知识随编排走）。在钩子接好之前
+    //   **启动/停机命令实际无人发送**——设备发不出 p0/p1、云台停不下来、Sleep 撤不了表。
+    // 一次运行的启动命令。
     [[nodiscard]] virtual QList<QByteArray> buildCommands(const MetaT &meta) const = 0;
-    // 完成看门狗时长 ms（start 衍生上表）。
-    [[nodiscard]] virtual int expectedDurationMs(const MetaT &meta) const = 0;
-    // 设备级中止命令（start 衍生递碎片落地，取消路径 finishRun 发它；默认无——DAQ 无
-    // abort 协议）。"如何停这台设备"是设备自身属性，不随 run 走（故无 meta 形参）。
+    // 设备级中止命令（默认无——DAQ 无 abort 协议）。"如何停这台设备"是设备自身属性，
+    // 不随 run 走（故无 meta 形参）。
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
+
+    // 完成看门狗时长 ms（**唯一仍在消费的主动知识口**：start 衍生上表）。
+    [[nodiscard]] virtual int expectedDurationMs(const MetaT &meta) const = 0;
 
 private:
     // DeviceBase 公开纯虚的落地（调用方持 DeviceBase*，私有 override 不挡道——访问控制
     // 只看静态类型）：外部取消 = 收 run，与超时同形。
     void stop() noexcept override { finishRun(nullptr); }
 
-    // 唯一虚碎片的上半实现：停表 + 下半碎片。判齐 hop（下半 onData_ 虚分派）/ stop 取消 /
+    // 唯一虚碎片的上半实现：停表 + 下半碎片。判齐 hop（下半 dispatch_ 虚分派）/ stop 取消 /
     // 看门狗超时 / ~Device 兜底全汇于此——表常驻本层，每次收 run 必停，迟到 fire 结构
     // 不可能（对齐原 awaiter 自持表"寿命 ⊆ 挂起期"的自停红利）。
     void finishRun(FramePtr result) override
@@ -482,6 +574,20 @@ private:
     // 重新 co_await 全新 run）。幂等：判齐/取消已收场的迟到语义不存在（finishRun 必停表），
     // 防御上打进空状态机也是 no-op（摘出物皆空 + one-shot 恢复器双保险）。
     void onWatchdogTimeout() { finishRun(nullptr); }
+
+    // [主] 正常断开级联槽（用户裁：正常断开 Device 必清 run + 锁——锁与采集本是语义独立
+    // 的两个状态，唯一的依赖就在这条断开路径上）：① 清 run = finishRun(nullptr)（停表 + 收
+    // run + 发停机命令[连接已断，连发口判空 no-op]）；② 清锁 = lock_.reset()（weak 复位，设备
+    // 立即对他模块可用；强锁仍在协程 Locker，其出口 releaseLock 幂等 no-op）。两步皆幂等
+    // ——"有 run 就清、有锁就清、没有即 no-op"内建在幂等里，不必显式判有无。connected==true
+    // 不动作（Device 不自启 run）。仅主动断开/析构触发（见 ctor connect 注）。
+    void onConnectionChanged(bool connected)
+    {
+        if (connected)
+            return;
+        finishRun(nullptr);
+        this->lock_.reset();
+    }
 
     // [仅主] 完成看门狗（四十续内迁：原 awaiter 自持——现常驻本层成员）：单发；start 上
     // 表（时长 = expectedDurationMs(meta)）、finishRun 停表。

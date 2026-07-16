@@ -11,9 +11,11 @@
 // ============================================================
 // StdSleepDevice — 睡眠伪设备子类：子夹最高长官（对仗 SqafDevice / HfnlDevice）
 //
-// 主动知识公开口的 std 实现（Hook 已死——唯一消费者 Device::start 从 meta=毫秒数
-// 就地衍生 [四十续回迁]）：命令从词典 encodeMs 现场成词（SleepHandle 据此起截止表）、
-// 看门狗 = 等待时长 + 店里的余量（Device 看门狗上表）；+ RX 政策 onSink（到点帧即成品
+// 主动知识公开口的 std 实现（**消费现状**：只有 expectedDurationMs 仍被 Device::start 衍生
+// 上表；**buildCommands 暂无消费者**——基类已不硬编码 onStart/onStop [用户]，待本官邸自连
+// runChanged 自行发 [TODO，见 DeviceBase 的 runChanged 注]；在此之前起不了截止表）：
+// 命令从词典 encodeMs 现场成词（SleepHandle 据此起截止表）、
+// 看门狗 = 等待时长 + 店里的余量（Device 看门狗上表）；+ RX 政策 onRX（到点帧即成品
 // ——收集器家族已随删减令处决，判齐一行归官邸）。
 // ============================================================
 class StdSleepDevice final : public SleepDevice
@@ -36,5 +38,8 @@ public:
 private:
     // [worker] RX 政策口：到点帧即成品（帧内容 = 实际睡眠时长的 encodeMs 编码——原样交付，
     // 消费者按需 decodeMs；无累积无判据，伪设备的判齐 = 收到即齐）。
-    [[nodiscard]] QByteArray onSink(const QByteArray &raw, const int &) override { return raw; }
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw, const int &) override
+    {
+        return {RXRuling::Decode, false, raw};
+    }
 };

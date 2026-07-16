@@ -18,12 +18,12 @@
 //   · **connLoop 的 sink 形参**——基类塞给具体类的字节出口（收到字节即调）；
 //   · **onData_**——Device 注入的上抛出口（Decode 动作的唯一消费点）。
 // 通路：具体类 connLoop 收到字节调 sink（= dispatch_）→ onRX 裁决 → Decode 产物经
-// onData_ → Device 站点 → 官邸 onSink 判齐。
+// onData_ → Device 站点 → 官邸 onRX 判齐。
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
 
 // FramePtr — 交付帧词汇（协程成果 / 管线 (FramePtr, AcqMeta) 二元组的帧半边）。
-// 判齐成品由官邸 onSink 返回、机制层 hop 时上抬 shared<const>。
+// 判齐成品由官邸 onRX 返回、机制层 hop 时上抬 shared<const>。
 using FramePtr = std::shared_ptr<const QByteArray>;
 
 // ============================================================
@@ -99,7 +99,8 @@ struct TXRuling
 //     四口全与句柄打交道（产/跑/断/发），前缀即族名。原 sendRaw 的 Raw 后缀随之退休
 //     （四十三续改名只为避开与公共 send 的同名遮蔽——conn 前缀后不同名，理由消失）。
 //   · **协议决策层（RX/TX）**：onRX / onTX——收发两向的裁决口，与 RXRuling / TXRuling
-//     词汇对仗（原 onSink/onSend：Sink/Send 与官邸 onSink、公共 send 撞词，方向感也弱）。
+//     词汇对仗（原 onSink/onSend：Sink/Send 方向感弱、Send 与公共 send 撞词。Device 官邸层
+//     后来同采 onRX/onTX——两层刻意对称，分属两条继承链不冲突 [Device 改造续]）。
 //   分层判据：句柄层是**机制**（与 C 库句柄打交道，不懂协议）、决策层是**政策**（懂
 //   协议，不碰句柄）——两族名字分开，一眼可辨某口属于哪一层。
 //
@@ -336,8 +337,9 @@ private:
 
     // ══ 协议决策层（RX/TX 两口，私有纯虚——具体类的政策实现面：懂协议，不碰句柄；
     //    裁决归派生类、动作归本层 [四十一续]。原三裁决之联动纯虚随属地化消亡 [修三]）══
-    // [worker] RX 裁决口（四十六修五 onSink→onRX——与 RXRuling 对仗，且避开与官邸
-    // onSink 撞词）：甄别/成帧/取材/组帧等协议知识全在裁决体内，产物与定性经 RXRuling
+    // [worker] RX 裁决口（四十六修五 onSink→onRX——与 RXRuling 对仗，方向感强于 Sink；
+    // Device 官邸层后来同采 onRX，两层对称分属两链不冲突）：甄别/成帧/取材/组帧等协议
+    // 知识全在裁决体内，产物与定性经 RXRuling
     // 交回。取材直读本对象 params_（运行期零写多读，任意线程读安全）；主线程属地活值
     // （Pcap deviceMAC_）仍只可投递写。
     [[nodiscard]] virtual RXRuling onRX(const QByteArray &raw) = 0;
