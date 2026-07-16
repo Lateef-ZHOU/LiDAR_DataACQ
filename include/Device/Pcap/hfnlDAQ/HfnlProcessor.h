@@ -260,9 +260,9 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
 // shared_ptr）→ HfnlWorker。量程/算法常量各自直读宪法 HfnlConfig；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧统一从官邸 consumeData 钩子
-// 进来（机制层 finishRun 摘 meta 自动派发：帧视图 + 出处直投本类——采集/测试协程对本类
-// 零认知；原 installProcessor 观测口随 HfnlDAQ 模块裁撤而消亡）。本类随卡走，是型号知识，
+// runManager_.hfnl().processor() 取六个 widget addTab）；投帧从官邸 onRX 判齐当场进来
+// （帧 + 盖了时刻的 meta 直投本类——submit 是 [任意线程入口] 信号，官邸在 [worker] 直发；
+// 采集/测试协程对本类零认知；原 consumeData 钩子与 installProcessor 观测口皆已消亡）。本类随卡走，是型号知识，
 // 故住 hfnlDAQ/。
 // ============================================================
 class HfnlProcessor : public QThread

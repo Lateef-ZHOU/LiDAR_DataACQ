@@ -34,7 +34,7 @@
 // 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
 //
 // 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：锁 / 等待与 co_await（meta 拉模式）
-// 走族基 daq()——投帧由机制层摘 meta 派发官邸 consumeData 自动打通，本 Dock 对处理器
+// 走族基 daq()——投帧由官邸 onRX 判齐当场就地打通，本 Dock 对处理器
 // 与投帧一并零认知；hfnl() 只剩参数下发（sendParams）。与采集 RUN 的互斥由设备锁
 // 天然保证。
 // ============================================================
@@ -172,7 +172,7 @@ private slots:
         showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
     }
 
-    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；投帧由 consumeData 自动派发）
+    // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；投帧由官邸 onRX 就地打通）
     void onTestStart() { startTest(test.duration.value(), test.save.value()); }
     void onTestStop() { stopTest(); }
 
@@ -195,8 +195,8 @@ private:
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由机制层摘 meta 派发官邸
-    // consumeData 自动打通（world/phase 留默认即"不参与风廓线"）。
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由官邸 onRX 判齐当场就地
+    // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
         Locker locker(runManager_.daq());
@@ -212,10 +212,9 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：命令/停机命令/看门狗由 Device::start 从官邸
-            // 公开 build 口就地衍生（四十续回迁——主动知识住设备编排层）；完成时机制层
-            // 摘出 meta 自动派发数据链路钩子 consumeData（官邸转自家处理管线），本协程对
-            // 处理器与投帧一并零认知，只判成败。
+            // meta 是一次采集的唯一事实源：看门狗由 Device::start 从官邸公开 build 口就地
+            // 衍生（启动/停机命令的下发钩子待定——见 DeviceBase 的 runChanged TODO）；帧的
+            // 处理/保存由官邸 onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(), locker.lock(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,

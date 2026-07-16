@@ -317,8 +317,8 @@ inline std::shared_ptr<pcap_t> PcapHandle::connOpen(const PcapParams &params)
 // （只实例化一次，全部卡共用状态机 / 锁骨架 / 提交口），别名只为调用面留个族名（daq()
 // 出借、RunAwaiter<PcapDevice>）。每张卡一个 final 设备子类直接继承，补四件：主动知识
 // 公开口 buildCommands（暂无消费者——TODO）/ expectedDurationMs（Device::start 衍生上表）+ RX 政策 onRX（语义/收集/
-// 判齐一站——收集器家族已随删减令处决，缓冲做官邸成员）+ 数据链路钩子 consumeData
-// （finishRun 摘出 meta 自动派发——官邸盖帧时刻直投自家处理管线，协程零投帧动作）。
+// 判齐一站——收集器家族已随删减令处决，缓冲做官邸成员；**判齐当场就地投帧**：盖帧时刻 +
+// 直投自家处理管线，协程零投帧动作。原数据链路钩子 consumeData 已随之处决）。
 // 两卡同连 = 两个子类实例并存（各自独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；
 // 多卡的选卡发生在协程造 meta / 挑设备处。
 // ============================================================

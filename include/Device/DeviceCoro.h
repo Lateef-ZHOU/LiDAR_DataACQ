@@ -122,7 +122,7 @@ private:
 // RunAwaiter<DeviceT> — 等待器（meta 进、成果出；"meta+回调再包一层就是变相 Task"——
 // RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + one-shot 恢复器 + 锁）
 //
-// 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 cachedMeta_ 以 weak 观测，
+// 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 run_ 的 RunState::meta 以 weak 观测，
 // shared 引用计数就是存活信号：全亡则设备 weak 过期，promote 失败即不碰已亡协程，无需
 // disarm（协程体可**另持**一份 shared 到投帧处——帧内局部随帧同生死，信号仍忠实）。
 //
@@ -176,8 +176,8 @@ public:
             lock_);
     }
 
-    // 交付成果 FramePtr（shared<const>）：与设备数据链路钩子（consumeData——处理/保存管线）
-    // 共享判齐帧，协程侧只读消费（判成败——空 = 取消/断联/超时）。
+    // 交付成果 FramePtr（shared<const>）：官邸 onRX 的判齐帧（它自己那份处理/保存管线已在
+    // 判齐当场就地投出，与本通道各走各的），协程侧只读消费（判成败——空 = 取消/断联/超时）。
     [[nodiscard]] FramePtr await_resume() noexcept { return std::move(result_); }
 
 private:

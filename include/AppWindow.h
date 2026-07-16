@@ -89,8 +89,8 @@ public:
         connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
                 this, &AppWindow::onDAQConnectionChanged);
 
-        // Frame 通路（机制层 finishRun 摘 meta → 官邸 consumeData → processor → HfnlSaver /
-        // widgets）在设备栈内直接函数调用走完，AppWindow 只管挂载与显隐，不参与数据流。
+        // Frame 通路（官邸 onRX 判齐当场 → processor → HfnlSaver / widgets）在设备栈内走完，
+        // AppWindow 只管挂载与显隐，不参与数据流。
     }
 
     ~AppWindow() override = default;

@@ -38,7 +38,7 @@ public:
 private:
     // [worker] RX 政策口：到点帧即成品（帧内容 = 实际睡眠时长的 encodeMs 编码——原样交付，
     // 消费者按需 decodeMs；无累积无判据，伪设备的判齐 = 收到即齐）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &raw, const int &) override
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw, const std::shared_ptr<const int> &) override
     {
         return {RXRuling::Decode, false, raw};
     }

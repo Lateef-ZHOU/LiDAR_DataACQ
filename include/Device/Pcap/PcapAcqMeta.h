@@ -28,8 +28,8 @@ enum class ProfilePhase
 // PcapAcqMeta — 一次采集的运行参数 + 出处元数据（**唯一事实源**：协程创建期填齐经
 // RunAwaiter 上抬 shared<const>——设备 weak 观测兼状态位 [meta 即状态]，命令/看门狗由
 // Device::start 经公开 build 口就地衍生 [四十续回迁]、判齐由官邸 onRX 以它为参照；
-// 完成时机制层摘出 meta 派发官邸 consumeData 投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；
-// world 现取计划预算值。frameTime 创建期留空，由官邸在 consumeData 盖章（帧完成时刻，
+// 判齐当场由官邸 onRX 就地投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；
+// world 现取计划预算值。frameTime 创建期留空，由官邸在 onRX 判齐处盖章（帧完成时刻，
 // 落盘文件名用）。
 struct PcapAcqMeta
 {
@@ -39,7 +39,7 @@ struct PcapAcqMeta
     QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
     std::optional<Actuation> world{}; // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
     ProfilePhase phase = ProfilePhase::None; // 风廓线组相位
-    QDateTime frameTime;              // 帧时刻（创建期空；官邸 consumeData 盖章）
+    QDateTime frameTime;              // 帧时刻（创建期空；官邸 onRX 判齐处盖章）
 
     // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用）──
     [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag; }

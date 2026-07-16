@@ -31,10 +31,10 @@
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
 //      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
-//   ④ 数据链路钩子 consumeData（Device<H,M> 私有虚的国实覆写——机制层 finishRun 摘出
-//      meta 后自动派发，协程零投帧动作）：盖帧时刻，帧（FramePtr——onRX 判齐成品的
-//      shared<const> 上抬）+ 参数直投自家 processor_（管线词汇即 (FramePtr, PcapAcqMeta)
-//      二元组）；采集/测试协程对处理器与投帧一并零认知。
+//   ④ **投帧就在 onRX 里**（原数据链路钩子 consumeData 已随"consume 可由 onRX 完成"[用户]
+//      处决）：判齐当场盖帧时刻 + 值拷 meta 直投自家 processor_（管线词汇即
+//      (FramePtr, PcapAcqMeta) 二元组）——submit 是 [任意线程入口] 信号，[worker] 直发合法，
+//      比原先跳一趟主线程再转投少一次线程跳；采集/测试协程对处理器与投帧一并零认知。
 // （原"参数分发官邸"职责已随宪法独立而消亡：夹内居民直读 HfnlConfig.h，本类不再摆渡参数。）
 // 加国耀 = 平行新增 LidarQDevice + 它自己的店与处理器（常发流无命令 + 帧重组判齐），
 // 两实例可同连（各会话独立 BPF 过滤，端口/设备 IP 配得不同即互不干涉）。
@@ -53,8 +53,8 @@ public:
     }
 
     // 帧处理器出借（挂载口）：处理器是型号类型，族基 PcapDevice& 给不了——AppWindow 经
-    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧走下方 consumeData
-    // （机制层自动派发），不经此口。
+    // RUNManager::hfnl() 具体型号出借口取六图 widget 挂载。投帧走下方 onRX 判齐处
+    // （官邸就地投），不经此口。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + handle().send
@@ -83,34 +83,33 @@ private:
     // [worker] RX 政策口（原 HfnlCollector 职责收编）：裸累积 + 判齐 = 攒够宪法 allSpecByte
     // ——判齐是逻辑不是参数，与 meta 无关；meta 地址兼 run 身份戳（同 run 同对象、新 run 新
     // make_shared），首包见新戳即清缓冲——原"新鲜容器上架"的等价物，跨 run 残留自清。
-    // 攒够即 Decode 交成品（exchange move 清零复位）；未满 Drop 继续收（默认 {Drop}）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &raw, const PcapAcqMeta &meta) override
+    // 未满 Drop 继续收（默认 {Drop}）；**攒够即就地 consume + Decode 交成品**（原 consumeData
+    // 钩子的活随其处决前移至此——"子类判断数据已经收集完成，自己就已经可以着手 consume"[用户]）。
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw,
+                                const std::shared_ptr<const PcapAcqMeta> &meta) override
     {
-        if (lastRun_ != &meta)
+        if (!meta)
+            return {}; // 谁解引用谁判空（判齐后盖帧时刻要读 *meta）
+        // run 身份戳只借 meta 的对象地址，不解引用。
+        if (lastRun_ != meta.get())
         {
-            lastRun_ = &meta;
+            lastRun_ = meta.get();
             buf_.clear();
             buf_.reserve(HfnlConfig::allSpecByte);
         }
         buf_.append(raw);
-        if (buf_.size() >= HfnlConfig::allSpecByte)
-            return {RXRuling::Decode, false, std::exchange(buf_, {})};
-        return {};
-    }
+        if (buf_.size() < HfnlConfig::allSpecByte)
+            return {}; // 未攒够：Drop 继续收
 
-    // 数据链路钩子（Device<H,M> 私有虚的国实覆写，[主] finishRun 自动派发——meta 摘出后
-    // 的第二春；协程 resume 之后才到这，重活趁协程挂起期做）：本官邸即最终解引用者，判空
-    // 在此；帧即 FramePtr（与协程共享 onRX 判齐成品，谁后释放都安全）、值拷 meta 盖帧
-    // 时刻（此刻=帧完成时刻，落盘文件名用），直投自家处理器——管线词汇即
-    // (FramePtr, PcapAcqMeta) 二元组，协程对整条链路零认知。
-    void consumeData(const FramePtr &frame, const std::shared_ptr<const PcapAcqMeta> &meta) override
-    {
-        // 判空在最终解引用者：取消/断联/超时路径成果空、二次 finishRun meta 空——皆无帧可投。
-        if (!frame || !meta)
-            return;
+        // 判齐——**本官邸即消费者，就地投**：值拷 meta 盖帧时刻（此刻=帧完成时刻，落盘文件
+        // 名用）直投自家处理器。processor_.submit 是 **[任意线程入口] 信号**（run() 里那条
+        // QueuedConnection 派发到处理器 worker），故本函数虽在 [worker] 亦可直发——比原先
+        // 跳一趟主线程再转投少一次线程跳，且盖帧时刻取在判齐当场、更准。
+        auto frame = std::make_shared<const QByteArray>(std::exchange(buf_, {}));
         PcapAcqMeta stamped = *meta;
         stamped.frameTime = QDateTime::currentDateTime();
         processor_.submit(frame, std::move(stamped));
+        return {RXRuling::Decode, false, *frame}; // 成果同时交协程（QByteArray 隐式共享，非深拷）
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空

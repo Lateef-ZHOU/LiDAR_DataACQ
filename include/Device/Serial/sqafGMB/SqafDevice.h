@@ -94,8 +94,11 @@ private:
     // 到首帧，不构成误判）+ Angle 模式再判贴近目标（target/angleTol 从 meta/宪法取）。
     // 到位即交付滑窗快照（深拷——angle_ 是本官邸长寿成员，跨 run 持续跟踪不清零：新 run
     // 首包前"云台停在上次目标"本就是物理事实，判据以当前 meta 为参照天然正确）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &frames, const SerialMoveMeta &meta) override
+    [[nodiscard]] RXRuling onRX(const QByteArray &frames,
+                                const std::shared_ptr<const SerialMoveMeta> &meta) override
     {
+        if (!meta)
+            return {}; // 谁解引用谁判空（下方判到位要读 target/tol）
         bool got = false;
         for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
             got |= fold(frames.constData() + i);
@@ -104,9 +107,9 @@ private:
         statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
             return {}; // 速度未归零：仍在转
-        if (meta.mode == SerialMoveMeta::Mode::Angle &&
-            (std::abs(angle_[0] - meta.value[0]) >= SqafConfig::angleTol ||
-             std::abs(angle_[1] - meta.value[1]) >= SqafConfig::angleTol))
+        if (meta->mode == SerialMoveMeta::Mode::Angle &&
+            (std::abs(angle_[0] - meta->value[0]) >= SqafConfig::angleTol ||
+             std::abs(angle_[1] - meta->value[1]) >= SqafConfig::angleTol))
             return {}; // 停着但不在目标上（未启动/半途）：继续等
         // 到位：Decode 交付滑窗快照（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零）
         return {RXRuling::Decode, false,

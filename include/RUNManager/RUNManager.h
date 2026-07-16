@@ -6,8 +6,8 @@
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
 #include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
-// 对处理器与投帧一并零认知：完成时机制层摘出 meta 自动派发数据链路钩子 consumeData，
-// 官邸转自家处理管线——本层不 include HfnlProcessor，协程只判成败。
+// 对处理器与投帧一并零认知：判齐当场官邸 onRX 就地投自家处理管线——本层不 include
+// HfnlProcessor，协程只判成败。
 
 // ============================================================
 // RUNManager — 单/多轴采集 + 设备独立测试 的协程编排
@@ -15,8 +15,8 @@
 // 持有 ptz_ / daq_ 两台设备（各自是 Device<H,C> 子类——锁骨架在非模板 DeviceBase
 // 里，状态机在 Device<H,C>）。RUNManager 不再继承一个"管两台设备的大管理器"，而是
 // 把锁操作打到具体设备上：ptz_.tryLock / daq_.start / …。
-// 这里只写"协程怎么编排"——DAQ 成果的处理/保存由机制层摘 meta 派发官邸 consumeData
-// 自动打通，本层对处理器零认知。
+// 这里只写"协程怎么编排"——DAQ 成果的处理/保存由官邸 onRX 判齐当场就地投出，本层对
+// 处理器零认知。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
 // GMB + DAQ + sleep 三台。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
@@ -52,7 +52,7 @@ class RUNManager : public QObject
     Q_OBJECT
 public:
     // 帧处理器 / 图表不由本层拥有：它们是型号知识（哪张卡出什么谱、画什么图），由型号官邸
-    // （HfnlDevice）值持有、与设备同生——投帧由机制层 consumeData 自动派发，无观测口无判空。
+    // （HfnlDevice）值持有、与设备同生——投帧由官邸 onRX 判齐当场就地打通，无观测口无判空。
     explicit RUNManager(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent),
           ptz_(statusBar, this),
@@ -84,7 +84,7 @@ public:
     // ── 具体型号出借口（装配根特权）──────────────────────────
     // 国实卡官邸：处理器 / 参数词汇是型号资产，族基 PcapDevice& 给不了——
     // AppWindow 挂六图（processor() 取 widget）、DAQDock 参数下发（sendParams）经此到达。
-    // 锁/等待/发送与 co_await（meta 拉模式，投帧由 consumeData 自动派发）
+    // 锁/等待/发送与 co_await（meta 拉模式，投帧由官邸 onRX 就地打通）
     // 走族基 daq()。加国耀 = 平行加一个出借口（TODO(多卡) 的选卡问题在消费方，不在此口）。
     [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
 
@@ -191,9 +191,9 @@ private:
 
                 // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/停机命令/
                 //    看门狗由 Device::start 从官邸公开 build 口就地衍生（四十续回迁——主动
-                //    知识住设备编排层）；完成时机制层摘出 meta
-                //    自动派发数据链路钩子 consumeData（官邸盖帧时刻直投自家处理管线），本层
-                //    对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
+                //    知识住设备编排层；启动/停机命令的下发钩子待定，见 DeviceBase 的
+                //    runChanged TODO）；帧的处理/保存由官邸 onRX 判齐当场盖帧时刻直投自家
+                //    处理管线，本层对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
                 //    世界朝向；接机后可改喂云台实测回传角经标定换算——实测滑窗在官邸
                 //    SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
