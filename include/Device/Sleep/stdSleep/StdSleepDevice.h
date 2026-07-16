@@ -11,10 +11,8 @@
 // ============================================================
 // StdSleepDevice — 睡眠伪设备子类：子夹最高长官（对仗 SqafDevice / HfnlDevice）
 //
-// 主动知识公开口的 std 实现（**消费现状**：只有 expectedDurationMs 仍被 Device::start 衍生
-// 上表；**buildCommands 暂无消费者**——基类已不硬编码 onStart/onStop [用户]，待本官邸自连
-// runChanged 自行发 [TODO，见 DeviceBase 的 runChanged 注]；在此之前起不了截止表）：
-// 命令从词典 encodeMs 现场成词（SleepHandle 据此起截止表）、
+// 主动知识公开口的 std 实现（消费者 = Device 的 onPreStart 发命令 + 起表 / onPostStop 停表 +
+// 发撤表命令）：命令从词典 encodeMs 现场成词（SleepHandle 据此起截止表）、
 // 看门狗 = 等待时长 + 店里的余量（Device 看门狗上表）；+ RX 政策 onRX（到点帧即成品
 // ——收集器家族已随删减令处决，判齐一行归官邸）。
 // ============================================================

@@ -209,7 +209,7 @@ public:
 
     // 设备级中止命令：撤表（把 Handle 的截止表撤掉）。**暂无消费者**——原"startRun 落地 +
     // 取消路径 finishRun 发"的整支已随"基类不硬编码 onStart/onStop"[用户] 处决，待官邸自连
-    // runChanged(false) 自行发（TODO，见 DeviceBase 的 runChanged 注）。
+    // onPostStop 里发（TODO，见 DeviceBase 的 onPostStop 注）。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {
         return {SleepProtocol::encodeMs(SleepProtocol::kDisarm)};

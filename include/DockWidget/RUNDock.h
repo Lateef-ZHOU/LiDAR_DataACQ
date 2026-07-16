@@ -327,7 +327,7 @@ private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
     DeviceCoro runPointingCoro(Actuation target)
     {
-        Locker locker(runManager_.ptz());
+        Locker locker(co_await LockCallback{}, runManager_.ptz());
         if (!locker)
         {
             status_.showMessage("云台 已被占用或 设备 未连接");

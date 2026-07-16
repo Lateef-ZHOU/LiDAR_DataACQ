@@ -21,10 +21,9 @@
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
 // 本类直接继承，补四件型号事：
 //   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand：命令从本典按
-//      mode 现场成词、看门狗取宪法常量、停机命令让云台真正停转。**消费现状**：只有
-//      expectedDurationMs 仍被 Device::start 衍生上表；**两个 build 口暂无消费者**——基类
-//      已不硬编码 onStart/onStop [用户]，待本官邸自连 runChanged 自行发（TODO，见
-//      DeviceBase 的 runChanged 注）。**在此之前云台停不下来。**+ RX 政策 onRX（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
+//      mode 现场成词、**重发节拍**取宪法常量（看门狗到点即重发指令，不是取消）、停机命令
+//      让云台真正停转。消费者 = Device 的 onPreStart（发命令 + 起表）/ onPostStop（停表 +
+//      发停机命令）。+ RX 政策 onRX（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
 //      Direc 判速度归零——收集器家族已随删减令处决，种类分派与判据全收官邸实现）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
 //      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码

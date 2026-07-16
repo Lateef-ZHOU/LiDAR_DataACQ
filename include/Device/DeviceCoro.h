@@ -1,5 +1,6 @@
 #pragma once
 #include <coroutine>
+#include <functional>
 #include <memory>
 #include <utility>
 #include "Device/DeviceBase.h" // DeviceBase / DeviceLock / DeviceLockPtr + 设备类型
@@ -22,11 +23,14 @@
 //     就地成形的 **one-shot 恢复器 lambda**（捕获等待器与续体：向等待器提交数据、向句柄
 //     恢复协程，用一次即丢弃续体）交给 Device::start、把"当前设备"交给 promise；恢复时
 //     从自己的交付槽取结果。不自我 resume、不管打断。
-//   · promise（定制句柄，frame 寿命）—— 只持"当前设备 currentDevice_"，打断时 cancel()
-//     → currentDevice_->stop()（内部 finishRun）。触发源仅剩手动 stop（DeviceCoro::cancel）
-//     ——断联经锁的取消桥已随三层分离处决（Session 重连内政化、对上透明，数据断流由
-//     设备层看门狗超时兜底 [四十续内迁]），promise 不再登记锁。打断的 resume 由设备
-//     finishRun 摘出恢复器完成，promise 是 durable 的，故全程无"resume 必须最后一句"踩踏。
+//   · promise（定制句柄，frame 寿命）—— **不持设备句柄**（2026-07-17 用户裁："我不想让协程
+//     对象也参与到设备操作"）：只持一个**盲调用**的收尾闭包 cancelFn_（lambdaB，可变槽），
+//     由等待器每次挂起前填成 {dev.stop()}；另有 const 成员闭包 onLockReleased_（lambdaA），
+//     内容就是调 lambdaB，Locker 构造时一次性注册给锁。**这与 dispatch_ + run_ 同一套路**：
+//     const 闭包一次注册永不换手，只换它读的可变槽。打断两源：手动 stop（DeviceCoro::cancel）
+//     + **设备扔锁**（锁回调 → lambdaA → lambdaB——取消桥的新形态，见 DeviceBase 的 DeviceLock
+//     注）。打断的 resume 由设备 finishRun 摘出恢复器完成，promise 是 durable 的，故全程无
+//     "resume 必须最后一句"踩踏。
 //
 // DeviceCoro 本身退化为纯协程寿命持有者（eager 启动 + ~DeviceCoro 拆帧 + isReady）。
 // ============================================================
@@ -35,7 +39,12 @@ class DeviceCoro
 public:
     struct promise_type
     {
-        DeviceBase *currentDevice_ = nullptr; // 当前挂起所在设备（cancel 目标 + 注册载体）
+        // lambdaB：**可变槽**——每次挂起前由等待器填成 {dev.stop()}（cancel 的**盲调用**版本：
+        // 本 promise 不知道对面是什么，只管调）。原 `DeviceBase *currentDevice_` 的继任。
+        std::function<void()> cancelFn_;
+        // lambdaA：**const 成员闭包**——内容就是调 lambdaB；Locker 构造时一次性注册给锁，
+        // 设备扔锁即经它回头收本协程当前在等的那个 run。捕获 this 安全：promise 是 durable 的。
+        const std::function<void()> onLockReleased_ = [this] { cancel(); };
 
         // 返回类型即 DeviceCoro 本身（协程惯用法）：编译器在此自动找到 promise_type，无需
         // coroutine_traits 特化（那东西只能写在命名空间作用域，搬不进类，是段“魔法”）。
@@ -49,21 +58,25 @@ public:
         void return_value(bool) noexcept {}                          // 锁是 per-run 的，无需手动撤监听
         void unhandled_exception() noexcept {}                       // 协程体不抛；兜底吞掉
 
-        // 记"当前挂起所在设备"（原第二职责"登记锁上的取消回调"随取消桥处决删除——锁
-        // 退化纯互斥令牌，enterAwait 单参化）。
-        void enterAwait(DeviceBase *dev) noexcept { currentDevice_ = dev; }
+        // 记"当前挂起的收尾动作"（等待器每次挂起前塞——原 enterAwait(DeviceBase*) 的继任：
+        // 句柄换成盲调用闭包，promise 遂对设备零认知）。
+        void enterAwait(std::function<void()> cancelFn) noexcept { cancelFn_ = std::move(cancelFn); }
 
-        // 打断入口：手动 stop 经 DeviceCoro::cancel 汇到这——停当前设备。dev->stop 内部
-        // finishRun → 恢复器把 null 闪回挂起的 await。本函数在 durable 的 promise 上，
-        // resume 后安全返回。
+        // 打断入口：手动 stop（DeviceCoro::cancel）与设备扔锁（锁回调 → lambdaA）都汇到这
+        // ——闭包内部即 dev.stop() → finishRun → 恢复器把 null 闪回挂起的 await。本函数在
+        // durable 的 promise 上，resume 后安全返回。
         //
-        // 清在前、发在后（与 finishRun 同构）：先 exchange 摘掉 currentDevice_，再
-        // dispatch——二次触发打进空槽 no-op，结构上不重入。
+        // 清在前、发在后（与 finishRun 同构）：先 exchange 摘掉 lambdaB，再调——二次触发
+        // 打进空槽 no-op，结构上不重入（~Locker 出口那次通知正是打空的那一发）。
         void cancel() noexcept
         {
-            if (auto *dev = std::exchange(currentDevice_, nullptr))
-                dev->stop();
+            if (const auto fn = std::exchange(cancelFn_, nullptr))
+                fn();
         }
+
+        // 锁回调（lambdaA）出借——**协程体够不到自己的 promise**，故由 LockCallback 等待器
+        // 取出来交给 Locker 的构造。
+        [[nodiscard]] const std::function<void()> &lockCallback() const noexcept { return onLockReleased_; }
     };
 
     // 句柄持有者：默认空槽（h_ 为 null，isReady 真）；有参构造从 get_return_object 来。
@@ -93,7 +106,7 @@ public:
 
     // [主] 手动 stop 入口：协程槽的持有者（RUNManager / 型号模块）直接 poke promise.cancel
     //   ——锁是协程内 Locker 私有，持有者拿不到也不需要它的句柄。已结束 / 空协程
-    //   → no-op（promise.cancel 内 currentDevice_ 已空亦再兜一道）。
+    //   → no-op（promise.cancel 内 cancelFn_ 已空亦再兜一道）。
     void cancel()
     {
         if (h_ && !h_.done())
@@ -116,6 +129,28 @@ private:
     }
 
     std::coroutine_handle<promise_type> h_{}; // 默认空；移动时被摘走/置空
+};
+
+// ============================================================
+// LockCallback — 取本协程的锁回调（**不挂起**的小等待器）
+//
+// 为何要它：锁回调（lambdaA）是 promise 的成员，而**协程体够不到自己的 promise**，偏偏
+// Locker 的构造就要它。故借 await_suspend 拿到句柄、取出回调、`return false` 不挂起——
+// `co_await` 在这儿只是**通道**，没有等待语义。
+//
+// 协程体一行：`Locker locker(co_await LockCallback{}, ptz_, daq_, sleep_);`
+// ============================================================
+struct LockCallback
+{
+    std::function<void()> cb;
+
+    bool await_ready() const noexcept { return false; }
+    bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
+    {
+        cb = h.promise().lockCallback(); // 拷一份 const 闭包（它捕获的 promise 是 durable 的）
+        return false;                    // 不挂起，径直落 await_resume
+    }
+    std::function<void()> await_resume() noexcept { return std::move(cb); }
 };
 
 // ============================================================
@@ -160,7 +195,9 @@ public:
 
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
     {
-        h.promise().enterAwait(&dev_); // promise 记当前设备（锁登记已随取消桥处决）
+        // promise 记"本次挂起怎么收尾"——**盲调用闭包**（它对设备零认知；上溯 DeviceBase*
+        // 是因为 stop() 的公开面在那儿，Device 的 override 是私有的）。
+        h.promise().enterAwait([dev = static_cast<DeviceBase *>(&dev_)] { dev->stop(); });
         // start 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（交付槽为空）。
         // 主动知识衍生与看门狗上表都在设备层 start 体内（四十续回迁）。
         return dev_.start(

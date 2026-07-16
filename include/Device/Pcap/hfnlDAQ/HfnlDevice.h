@@ -20,10 +20,9 @@
 // 类已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / 运行提交 / 超时兜底），
 // 本类直接继承，补四件型号事：
 //   ① 主动知识公开口 buildCommands / expectedDurationMs：p0/p1 命令（与 meta 无关，固定
-//      双包）、看门狗（采集时长 + 2s 余量，Device 看门狗上表）。**消费现状**：只有
-//      expectedDurationMs 仍被 Device::start 衍生上表；**buildCommands 暂无消费者**——基类
-//      已不硬编码 onStart/onStop [用户]，待本官邸自连 runChanged 自行发（TODO，见
-//      DeviceBase 的 runChanged 注）。**在此之前 p0/p1 发不出去，采集不会启动。**+ RX 政策 onRX
+//      双包）、**重发节拍**（采集时长 + 2s 余量——看门狗到点即重发 p0/p1，不是取消）。
+//      消费者 = Device 的 onPreStart（发命令 + 起表）/ onPostStop（停表 + 发停机命令）。
+//      + RX 政策 onRX
 //      （裸累积 + 判齐 = 攒够宪法 allSpecByte——原 HfnlCollector 职责收编，缓冲做本官邸
 //      成员 [仅 worker]）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
@@ -80,9 +79,18 @@ public:
     }
 
 private:
+    // [worker] **重来一次**：清掉半截谱。触发 = 基类 dispatch_ 见 needInit 置位即派发——新 run
+    // 首包 + **重发之后的首包**（看门狗到点重发 p0/p1，本 run 从头收）。
+    // （原"以 meta 对象地址做 run 身份戳、首包见新戳即清"那套已随本口消亡：它**检测不出重发**
+    //   ——重发时 meta 是同一个对象。lastRun_ 成员一并删。）
+    void onInit(const std::shared_ptr<const PcapAcqMeta> &) override
+    {
+        buf_.clear();
+        buf_.reserve(HfnlConfig::allSpecByte);
+    }
+
     // [worker] RX 政策口（原 HfnlCollector 职责收编）：裸累积 + 判齐 = 攒够宪法 allSpecByte
-    // ——判齐是逻辑不是参数，与 meta 无关；meta 地址兼 run 身份戳（同 run 同对象、新 run 新
-    // make_shared），首包见新戳即清缓冲——原"新鲜容器上架"的等价物，跨 run 残留自清。
+    // ——判齐是逻辑不是参数，与 meta 无关（meta 只在判齐后盖帧时刻用）。
     // 未满 Drop 继续收（默认 {Drop}）；**攒够即就地 consume + Decode 交成品**（原 consumeData
     // 钩子的活随其处决前移至此——"子类判断数据已经收集完成，自己就已经可以着手 consume"[用户]）。
     [[nodiscard]] RXRuling onRX(const QByteArray &raw,
@@ -90,13 +98,6 @@ private:
     {
         if (!meta)
             return {}; // 谁解引用谁判空（判齐后盖帧时刻要读 *meta）
-        // run 身份戳只借 meta 的对象地址，不解引用。
-        if (lastRun_ != meta.get())
-        {
-            lastRun_ = meta.get();
-            buf_.clear();
-            buf_.reserve(HfnlConfig::allSpecByte);
-        }
         buf_.append(raw);
         if (buf_.size() < HfnlConfig::allSpecByte)
             return {}; // 未攒够：Drop 继续收
@@ -141,6 +142,5 @@ private:
 
     HfnlProcessor processor_; // 值成员（声明即所有权）：析构先 quit+wait 停 worker 再亡图
 
-    QByteArray buf_;                // [仅 worker] 收集缓冲（onRX 独占——原 HfnlCollector 的容器）
-    const void *lastRun_ = nullptr; // [仅 worker] run 身份戳（meta 对象地址——新 run 首包清缓冲）
+    QByteArray buf_; // [仅 worker] 收集缓冲（onInit 清 / onRX 攒——同线程，无竞争）
 };

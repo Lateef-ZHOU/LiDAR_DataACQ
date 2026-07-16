@@ -199,7 +199,7 @@ private:
     // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        Locker locker(runManager_.daq());
+        Locker locker(co_await LockCallback{}, runManager_.daq());
         if (!locker)
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
@@ -213,7 +213,7 @@ private:
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
             // meta 是一次采集的唯一事实源：看门狗由 Device::start 从官邸公开 build 口就地
-            // 衍生（启动/停机命令的下发钩子待定——见 DeviceBase 的 runChanged TODO）；帧的
+            // 衍生（启动/停机命令的下发钩子待定——见 DeviceBase 的 onPreStart TODO）；帧的
             // 处理/保存由官邸 onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(), locker.lock(),

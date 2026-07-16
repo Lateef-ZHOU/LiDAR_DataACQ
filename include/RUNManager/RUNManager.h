@@ -61,7 +61,7 @@ public:
           appStatus_(statusBar)
     {
         // 取消两条路殊途同归到 promise.cancel：手动 stop 经 DeviceCoro::cancel 直接 poke；
-        // 断联经设备 weak 锁的 requestCancel（promise 首挂时登记，见 enterAwait）。
+        // **设备主动断开时自己扔锁** → 锁回调（Locker 构造时装的 lambdaA）→ promise.cancel。
         // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 open/close/startAcq 调）。
     }
 
@@ -150,7 +150,7 @@ private:
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
     DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
-        Locker locker(ptz_, daq_, sleep_);
+        Locker locker(co_await LockCallback{}, ptz_, daq_, sleep_);
         if (!locker)
         {
             appStatus_.showMessage("云台 / 采集卡 / 等待器 已被占用或 设备 未连接");
@@ -192,7 +192,7 @@ private:
                 // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/停机命令/
                 //    看门狗由 Device::start 从官邸公开 build 口就地衍生（四十续回迁——主动
                 //    知识住设备编排层；启动/停机命令的下发钩子待定，见 DeviceBase 的
-                //    runChanged TODO）；帧的处理/保存由官邸 onRX 判齐当场盖帧时刻直投自家
+                //    onPreStart TODO）；帧的处理/保存由官邸 onRX 判齐当场盖帧时刻直投自家
                 //    处理管线，本层对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
                 //    世界朝向；接机后可改喂云台实测回传角经标定换算——实测滑窗在官邸
                 //    SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
@@ -228,8 +228,8 @@ private:
     // 按值持有 DeviceCoro——start 重赋值（移动赋值）时，DeviceCoro 自己整套停掉旧帧
     // （teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为 null，isReady 真）。锁不是
     // 成员——每次 run 由协程内 Locker 现场 new 一把 per-run 锁，随协程出口而亡（与 Task 对称）。
-    // 取消：stop 直接 poke promise.cancel（DeviceCoro::cancel）；断联连坐经设备的 weak 锁 →
-    // requestCancel 唤醒登记在那把 per-run 锁上的 promise。设备自测试的槽已随协程迁各型号
+    // 取消：stop 直接 poke promise.cancel（DeviceCoro::cancel）；断联连坐经设备的 releaseLock →
+    // 锁自带的回调（lambdaA）→ promise.cancel。设备自测试的槽已随协程迁各型号
     // 模块 / RUNDock——跨持有者互斥由设备锁保证，不需要槽住在同一处。
     DeviceCoro acqCoro_;
 };
