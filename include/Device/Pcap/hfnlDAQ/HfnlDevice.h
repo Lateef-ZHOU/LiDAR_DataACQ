@@ -69,12 +69,12 @@ public:
     // ── 主动知识公开口的国实实现（Hook 已死——唯一消费者 Device::start 就地衍生
     //    [四十续回迁]，随基类声明域公开；纯函数纪律不变）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
-    [[nodiscard]] QList<QByteArray> buildCommands(const PcapAcqMeta &) const override { return acqCommands(); }
+    [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const PcapAcqMeta>) const override { return acqCommands(); }
     // 重发节拍 = 采集时长 + 2s 余量（Device::onPreStart 上表）：到点即**重发 p0/p1 + 整斗
     // 作废，本 run 从头收**——不是取消，重试权在设备层。
-    [[nodiscard]] int expectedDurationMs(const PcapAcqMeta &meta) const override
+    [[nodiscard]] int expectedDurationMs(std::shared_ptr<const PcapAcqMeta> meta) const override
     {
-        return (meta.durationSec + 2) * 1000;
+        return (meta->durationSec + 2) * 1000; // 用者自解 meta->（全栈裁补：onPreStart 透传，不代解）
     }
 
 private:
@@ -93,14 +93,14 @@ private:
     //   · 主线程只动指针、碰不到斗里的字节 ⇒ 原先"主线程想清 [仅 worker] 缓冲就是数据竞争"
     //     的撞点结构性消失；
     //   · 斗随 rs 走 ⇒ 换 run 即换斗，旧残留没有机会脏到下一个 run。
-    [[nodiscard]] FramePtr onRX(const QByteArray &raw, RunState &rs) override
+    [[nodiscard]] FramePtr onRX(const QByteArray &raw, std::shared_ptr<RunState> rs) override
     {
-        auto buf = rs.collector.load();
+        auto buf = rs->collector.load(); // 解自己收的 rs->（全栈裁：官邸解引用，不靠调用点 *rs）
         if (!buf) // 空斗 = 本 run 该从头收（新 run / 看门狗刚重发过）
         {
             buf = std::make_shared<QByteArray>();
             buf->reserve(HfnlConfig::allSpecByte);
-            rs.collector.store(buf); // 造出来即"已初始化"——写数据与置位是同一个动作
+            rs->collector.store(buf); // 造出来即"已初始化"——写数据与置位是同一个动作
         }
         buf->append(raw);
         if (buf->size() < HfnlConfig::allSpecByte)
@@ -113,7 +113,7 @@ private:
         // **不摘斗**：成品走返回值直接交出去（基类 dispatch_ 判齐后 CAS 摘 run_ 槽止后续喂——
         // 本 run 不会再进 onRX，斗留在 rs 里随 rs 亡即可）；返回值攥住 buf，看门狗那句
         // collector.store(nullptr) 清的是斗指针、清不掉这个已经在手的返回值。
-        PcapAcqMeta stamped = *rs.meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
+        PcapAcqMeta stamped = *rs->meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
         stamped.frameTime = QDateTime::currentDateTime();
         processor_.submit(buf, std::move(stamped)); // shared<QByteArray> → FramePtr 隐式加 const
         return buf; // 非 null = 齐，返回的就是成品（隐式加 const；与 processor 那份隐式共享，非深拷）

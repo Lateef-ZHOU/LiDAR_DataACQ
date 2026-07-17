@@ -68,17 +68,18 @@ public:
     //    收集器子类，无 if 复写）──
     // 命令按 mode 现场成词（定位双包 / 移动单包；4B payload，词不是帧——信封归响应器 TX 裁决）。
     // Direc 的 Actuation→整数速度是此处的速率解释（符号即方向、绝对值即速度，全零=停止）。
-    [[nodiscard]] QList<QByteArray> buildCommands(const SerialMoveMeta &meta) const override
+    [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const SerialMoveMeta> meta) const override
     {
-        if (meta.mode == SerialMoveMeta::Mode::Angle)
-            return {buildLongitude(meta.value[0]), buildLatitude(meta.value[1])};
-        return {buildMove(static_cast<int>(std::lround(meta.value[0])),
-                          static_cast<int>(std::lround(meta.value[1])))};
+        // 用者自解 meta->（全栈裁补：onPreStart 透传指针，本口用字段故自解、不代解）
+        if (meta->mode == SerialMoveMeta::Mode::Angle)
+            return {buildLongitude(meta->value[0]), buildLatitude(meta->value[1])};
+        return {buildMove(static_cast<int>(std::lround(meta->value[0])),
+                          static_cast<int>(std::lround(meta->value[1])))};
     }
 
     // 重发节拍：本云台统一（取宪法常量，与 meta 无关；Device::onPreStart 上表）——到点即
     // **在同一个 run 内重发本条指令**，不是取消。
-    [[nodiscard]] int expectedDurationMs(const SerialMoveMeta &) const override
+    [[nodiscard]] int expectedDurationMs(std::shared_ptr<const SerialMoveMeta>) const override
     {
         return SqafConfig::expectedDurationMs;
     }
@@ -100,9 +101,9 @@ private:
     // 返回 FramePtr：null=未到位（继续等）/ 非null=到位（快照即成品）。**本官邸不用 rs.collector**
     // （那是跨包累积的料斗，供 Hfnl 那种攒半截的设备用）：angle_ 是**物理状态**不是半截结果，
     // 跨 run 持续跟踪本就该留——"该重来了"这件事对它没有意义。
-    [[nodiscard]] FramePtr onRX(const QByteArray &frames, RunState &rs) override
+    [[nodiscard]] FramePtr onRX(const QByteArray &frames, std::shared_ptr<RunState> rs) override
     {
-        const SerialMoveMeta &meta = *rs.meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
+        const SerialMoveMeta &meta = *rs->meta; // 官邸解自己收的 rs->（非空 = RunState 构造期不变量，门卫判过）
         bool got = false;
         for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
             got |= fold(frames.constData() + i);

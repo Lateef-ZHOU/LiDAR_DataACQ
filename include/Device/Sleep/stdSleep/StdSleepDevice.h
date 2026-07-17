@@ -23,21 +23,21 @@ class StdSleepDevice final : public SleepDevice
 public:
     using SleepDevice::SleepDevice;
 
-    [[nodiscard]] QList<QByteArray> buildCommands(const int &durationMs) const override
+    [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const int> durationMs) const override
     {
-        return {SleepProtocol::encodeMs(durationMs)};
+        return {SleepProtocol::encodeMs(*durationMs)}; // MetaT=int：用者自解 *durationMs（全栈裁补，onPreStart 透传）
     }
 
-    [[nodiscard]] int expectedDurationMs(const int &durationMs) const override
+    [[nodiscard]] int expectedDurationMs(std::shared_ptr<const int> durationMs) const override
     {
-        return durationMs + StdSleepConfig::resendMarginMs;
+        return *durationMs + StdSleepConfig::resendMarginMs;
     }
 
 private:
     // [worker] RX 判齐口（返回 FramePtr——伪设备恒非 null：收到即齐）：到点帧即成品（帧内容 =
     // 实际睡眠时长的 encodeMs 编码——原样交付，消费者按需 decodeMs；无累积无判据）。
     // rs 一眼不看：无判齐参照（收到即齐）、无料斗（无累积）——形参在此纯属形制。
-    [[nodiscard]] FramePtr onRX(const QByteArray &raw, RunState &) override
+    [[nodiscard]] FramePtr onRX(const QByteArray &raw, std::shared_ptr<RunState>) override
     {
         return std::make_shared<const QByteArray>(raw); // 非 null = 齐，raw 即成品
     }

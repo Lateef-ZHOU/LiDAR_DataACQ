@@ -375,15 +375,15 @@ protected:
     //   依赖**（startRun 原先那道 handle_.isOpen() 遂删——它问的那个问题，发送本身会答）。
     //   也给"onPreStart 必须先于上架"补了个硬理由：**上架依赖它成功**，不再只是对称。
     //
-    // **形参收 `const MetaT&` 不收指针**（2026-07-17 用户裁："不要帮忙解引用"——原先本层递
-    //   shared_ptr、上半掉头 `buildCommands(*meta)` 自己解，那是**借用者替官邸解引用**）：
-    //   根治不是把解引用推给官邸（那会逼出四个 `if (!meta) return {};` 的死检查 + 无意义的
-    //   兜底返回值），而是**让它压根没有指针可解**——解引用回到**持有者**手上，且持有者就在
-    //   两行前判过空（startRun 的门卫 / RunState 的构造期不变量）。**形参类型即机制**（同
-    //   Handle 的 `connLoop(ConnT&)` 判例：只被特定调用点调用、语义上不可能为空 ⇒ 就不该收
-    //   可空类型）：上半与官邸从此零判空零解引用，build 三口的签名一个字没动。
-    [[nodiscard]] virtual bool onPreStart(const MetaT &meta) = 0;
-    virtual void onPostStop(const MetaT & /*meta*/) {}
+    // **形参收 `std::shared_ptr<const MetaT>`**（2026-07-18 全栈裁"调用点不替下游解引用"翻案
+    //   2026-07-17 的 `const MetaT&`）：startRun / deliver / 看门狗三处调用点不再 `*meta` 替本口
+    //   解引用，传 meta 原物下来。**onPreStart 亦不解引用**——把 meta 原物再透传给 build 二口
+    //   （buildCommands / expectedDurationMs 亦已收窄成 shared_ptr [全栈裁补]，真用 meta 字段的
+    //   自解 `meta->`）。判空**不跟着挪**：meta 由 startRun 门卫 / RunState 构造期不变量担保非空，
+    //   本口零判空（给必非空的东西加判空 = 把 bug 藏进 else 支 [十二裁修正案 ③]）。onPostStop 压根
+    //   不看 meta（形参纯形制）。
+    [[nodiscard]] virtual bool onPreStart(std::shared_ptr<const MetaT> meta) = 0;
+    virtual void onPostStop(std::shared_ptr<const MetaT> /*meta*/) {}
 
     // ══ run 状态机碎片（四十续："startRun / clearRun / finishRun 拆分放进 protected
     // 域，继承类通过这些碎片重新实现"——供上半 Device 组装，protected 即层内私有）══
@@ -424,7 +424,7 @@ protected:
         std::atomic<std::shared_ptr<QByteArray>> collector;
 
         // [主] **递交本次 run 的成果——写进 RunState 自己**（2026-07-17 用户裁："我发现 deliver
-        //   可以写进 RunState 里"）：递交本就是拿本 run 的两样东西做两件事——`onPostStop(*meta)`
+        //   可以写进 RunState 里"）：递交本就是拿本 run 的两样东西做两件事——`onPostStop(meta)`
         //   外围撤除、`onDone(result)` 交成果——两样都是 rs 的私产，"rs 递交 rs 自己"比让外面
         //   的 DeviceCore 拿着 rs 递交它更贴。前提是**槽已被摘出**（本口不碰槽，摘槽是调用方的
         //   仲裁动作：worker 的 CAS 或主线程的 exchange）。
@@ -433,10 +433,11 @@ protected:
         //   · **次序即语义**：先 onPostStop（run 已死，外围才撤——窗口包含性）、再 onDone
         //     （外围撤在 resume 之前：停机命令要赶在协程可能立刻 co_await 新 run 之前）。
         //   · onDone one-shot：谁重复调都幂等（第二道保险，第一道是调用方摘槽那一下）。
-        //   · `*meta`：**本 rs 解自己的 meta**（非空是构造期不变量）——官邸 onPostStop 收 const MetaT&。
+        //   · 传 `meta` 原物：**本 rs 不 `*meta` 替 onPostStop 解引用**（2026-07-18 全栈裁"调用点
+        //     不替下游解引用"）——onPostStop 收 shared_ptr、压根不看它（撤除只停表 + 发停机命令）。
         void deliver(DeviceCore *dev, FramePtr result) const
         {
-            dev->onPostStop(*meta);
+            dev->onPostStop(meta);
             if (onDone)
                 onDone(result);
         }
@@ -484,8 +485,9 @@ private:
     // **原那道 handle_.isOpen() 已删**（用户裁）：设备没打开的表现就是 onPreStart 里的命令
     // 发不出去 → 返 false → 不上架——**代码检查变成执行依赖**。（start 的 canEngage 里那道
     // onPreLock 仍在，本层这道本就是第二道。）
-    // **本口是 meta 的持有者**（形参按值收）：门卫判空之后 `*meta` 是**持有者解自己的引用**
-    // ——同 Handle::run 的 `connLoop(*h, …)` 判例，不是"代客解引用"。
+    // **本口是 meta 的持有者**（形参按值收）：门卫判空之后传 `meta` 原物给 onPreStart（不 `*meta`
+    // ——2026-07-18 全栈裁"调用点不替下游解引用"；解引用一路透传到真用 meta 字段的 build 口官邸，
+    // 本处 / onPreStart 皆零解引用）。
     // 顺带记账："发出"早于"上架"——从 send 返回到 store 之间设备若已回包，会被 dispatch_ 的
     // idle 门丢掉。窗口 = 纳秒级（设备响应至少一个往返），实际不可达；换来的是"外围先就位"
     // 这条结构性质。
@@ -496,7 +498,7 @@ private:
             statusBar_.showMessage("运行参数为空，无法启动");
             return false;
         }
-        if (!onPreStart(*meta)) // 上架**之前**：外围先就位；备不起来（≈设备没连接）就不上架
+        if (!onPreStart(meta)) // 上架**之前**：外围先就位；备不起来（≈设备没连接）就不上架
             return false;
         run_.store(std::make_shared<RunState>(std::move(meta), std::move(onDone)));
         return true;
@@ -558,11 +560,12 @@ private:
     //     边界完成就撞上），dispatch 读到 null 便把成品误报成失败。**成品走返回值 = 判齐当场就攥在
     //     手里**，看门狗清不掉它。（这正是"原子的还意味着放对地方"那条判例的延伸：别让成品经过一
     //     个会被并发清空的中转。）
-    // **形参收整个 rs**（用户裁："onRX 直接传 rs，它要访问数据"）：判齐参照 `rs.meta` + 料斗
-    //   `rs.collector`（跨包累积的官邸用，如 Hfnl；一次成形的官邸不碰它，如 Sqaf/Sleep）都在其身。
-    //   收 `RunState&` 而非 `RunStatePtr`——dispatch_ 是持有者、为自己判过空（idle 门），rs 恒非空，
-    //   **形参类型即机制**（同 Handle 的 `connLoop(ConnT&)` 判例）：官邸拿引用，零判空零解引用。
-    [[nodiscard]] virtual FramePtr onRX(const QByteArray &raw, RunState &rs) = 0;
+    // **形参收整个 rs**（用户裁："onRX 直接传 rs，它要访问数据"）：判齐参照 `rs->meta` + 料斗
+    //   `rs->collector`（跨包累积的官邸用，如 Hfnl；一次成形的官邸不碰它，如 Sqaf/Sleep）都在其身。
+    //   **收 `RunStatePtr` 而非 `RunState&`**（2026-07-18 全栈裁"调用点不替下游解引用"翻案此前的
+    //   `RunState&`）：dispatch_ 不再 `*rs` 替官邸解引用，传 rs 原物；官邸解自己的 `rs->`、**不重复
+    //   判空**——rs 由 dispatch_ 的 idle 门 + RunState 构造期不变量担保非空（挪的是解引用不是判空）。
+    [[nodiscard]] virtual FramePtr onRX(const QByteArray &raw, RunStatePtr rs) = 0;
 
     // （原 [主] 数据链路钩子 consumeData 已删——"consume 其实没那么必要，其实可以由 onRX
     //   来完成，子类判断数据已经收集完成，自己就已经可以着手 consume 了"[用户]：判齐当场
@@ -609,8 +612,9 @@ private:
     {
         const RunStatePtr rs = run_.load(); // 读（拿 rs 喂 onRX；仲裁在下方 CAS）
         if (!rs)
-            return;                        // idle：无 run 在飞。**本闭包自家的门**，不替官邸判空
-        const FramePtr frame = onRX(raw, *rs); // 持有者解自己的引用；null=未齐 / 非null=齐+成品
+            return; // **判 rs = 问"有无任务在飞"、非防错**（rs 真能空 = idle 无 run；≠ Handle::dispatch_
+                    // 的 conn 因果必非空故不判 [2026-07-18 用户裁]）：空即 idle 丢包
+        const FramePtr frame = onRX(raw, rs); // rs 原物交下去（不 *rs——调用点零解引用）；null=未齐 / 非null=齐
         if (!frame)
             return;                        // 未齐：继续收
         // 齐：先 CAS 摘槽（"exit / 清状态"），抢到才递交（"Decode"）——次序即用户要的"先 exit 后 Decode"
@@ -672,22 +676,25 @@ public:
     // ── 主动知识公开口（虚 = 族基通路 [实现在官邸]；纯函数纪律不变：同 meta 同输出）──
     //    消费者 = 本层的两钩子 —— **形参 meta 由 onPreStart 带来**（用户裁："调用这俩的时候……
     //    meta 参数还没有入栈，所以解法仍然是 preStart 里加 Meta 参数，告诉派生类：基于此参数
-    //    的采集即将入站开采"）。**收 `const MetaT&`**：两钩子拿到的本就是引用，本层遂**一次
-    //    解引用都不做**（"不要帮忙解引用"[用户]——解引用留在了持有者 startRun / finishRun 那边）。
+    //    的采集即将入站开采"）。**收 `shared_ptr<const MetaT>`**（2026-07-18 全栈裁补：收 meta 的
+    //    build 二口随之收窄——onPreStart 不再 `*meta` 替它们解引用，把**指针原物透传**下来，真用
+    //    meta 字段的口自己解 `meta->`，不用的 [Hfnl buildCommands / Sqaf expectedDurationMs] 压根
+    //    不碰。"能非空 ≠ 该我解"：解引用后生命周期从签名消失、还可能触发拷贝——归用者做 [用户]）。
     // 一次运行的启动命令。
-    [[nodiscard]] virtual QList<QByteArray> buildCommands(const MetaT &meta) const = 0;
+    [[nodiscard]] virtual QList<QByteArray> buildCommands(std::shared_ptr<const MetaT> meta) const = 0;
     // 设备级中止命令（默认无——DAQ 无 abort 协议）。"如何停这台设备"是设备自身属性，
-    // 不随 run 走（故无 meta 形参）。
+    // 不随 run 走（故无 meta 形参——本口不在收窄之列）。
     [[nodiscard]] virtual QList<QByteArray> buildStopCommand() const { return {}; }
-    // 重发节拍 ms（看门狗表长）。
-    [[nodiscard]] virtual int expectedDurationMs(const MetaT &meta) const = 0;
+    // 重发节拍 ms（看门狗表长）。收 shared_ptr（同 buildCommands——onPreStart 透传、用者自解 meta->）。
+    [[nodiscard]] virtual int expectedDurationMs(std::shared_ptr<const MetaT> meta) const = 0;
 
 private:
     // [主] **外围就位**：发启动命令 + 起表。返回"备好了没"——**发不出去基本就是设备没连接**，
     //   返 false 即下半不上架（"从代码检查变成执行依赖"[用户]）。
     //   次序：先发命令再起表——表是给这条命令计时的。
-    [[nodiscard]] bool onPreStart(const MetaT &meta) override
+    [[nodiscard]] bool onPreStart(std::shared_ptr<const MetaT> meta) override
     {
+        // 不解引用：meta 原物透传给 build 二口，各自解自己要用的字段（全栈裁补——本口只转运、不代解）
         if (!this->send(buildCommands(meta)))
             return false;
         watchdog_.start(expectedDurationMs(meta));
@@ -696,7 +703,7 @@ private:
 
     // [主] **外围撤除**：停表 + 发停机命令（run 已收，此刻发才不会打扰新 run）。
     //   ~DeviceCore 兜底路径上本口退化空体（官邸已半毁）——那时发不出停机命令，已记账。
-    void onPostStop(const MetaT & /*meta*/) override
+    void onPostStop(std::shared_ptr<const MetaT> /*meta*/) override
     {
         watchdog_.stop();
         this->send(buildStopCommand());
@@ -716,7 +723,7 @@ private:
         if (!rs)
             return;
         rs->collector.store(nullptr);
-        onPreStart(*rs->meta);
+        onPreStart(rs->meta); // 传 rs->meta 原物（不 *rs->meta——调用点零解引用）
     }
 
     // [仅主] 重发看门狗：单发；onPreStart 起表（表长 = expectedDurationMs）、onPostStop 停表

@@ -131,9 +131,8 @@ private slots:
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
-        runManager_.daq().open(PcapParams{iface.pcapDeviceName,
+        runManager_.daq().open(PcapParams{iface, // host 一体（pcapDeviceName + macAddress，网卡框直接给出）
                                           network.hostIPv4.value(),
-                                          iface.macAddress,
                                           network.deviceIPv4.value(),
                                           network.deviceMAC.value(),
                                           static_cast<quint16>(network.hostPort.value()),

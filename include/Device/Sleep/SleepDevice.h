@@ -81,7 +81,7 @@ class SleepHandle final : public Handle<SleepParams, SleepConn>
 public:
     using Handle::Handle; // 构造零职责（(statusBar, onData) 直达基类；本族零联动零自连）
 
-    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（基类 dispatch_ 闭包调纯虚裁决，join 前对象必须完整）
+    ~SleepHandle() override { stop(); } // 析构纪律：对象完整期 join（基类 dispatch 调纯虚裁决，join 前对象必须完整）
 
 signals:
     // 连接态信号（moc 兑现的虚派发发射体——纯形制兑现：伪设备无 UI 接线也无属地联动，
@@ -97,29 +97,32 @@ private:
         return std::make_shared<SleepConn>();
     }
 
-    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点交 sink（字节出口）、
-    //   撤表；被 connSend/connBreak 唤醒即回头重审状态。唯一退出路径 connBreak → 永远
-    //   clean。**两实参皆基类 run 备好**（四十六修四）：conn 引用即非空担保（原
-    //   shared_ptr 全程 c-> 解引用消亡）、sink = 字节出口（本族无 C 回调，直调即可）。
-    [[nodiscard]] bool connLoop(SleepConn &conn, DataCallback sink) override
+    // [worker] 阻塞收循环：无表 → cv.wait 睡；有表 → wait_until 到点交 sink、撤表；被 connSend/
+    //   connBreak 唤醒即回头重审状态。唯一退出路径 connBreak → 永远 clean。**收 shared_ptr、解自己
+    //   的 `conn->`**（2026-07-18 全栈裁：调用点不替下游解引用——run 传 h 原物；conn 由 L 门担保
+    //   非空、本口不判空）。**sink 收 (conn,bytes)**——本族无 C 回调，到点直接 `sink(conn, ·)`（无
+    //   feed 桥；conn 就在手，随手交下去）。
+    [[nodiscard]] bool connLoop(std::shared_ptr<SleepConn> conn, Sink sink) override
     {
-        std::unique_lock lk(conn.m);
-        while (!conn.break_)
+        std::unique_lock lk(conn->m);
+        while (!conn->break_)
         {
-            if (!conn.deadline)
+            if (!conn->deadline)
             {
-                conn.cv.wait(lk); // 无表：睡到被 connSend / connBreak 唤醒
+                conn->cv.wait(lk); // 无表：睡到被 connSend / connBreak 唤醒
                 continue;
             }
-            if (conn.cv.wait_until(lk, *conn.deadline) != std::cv_status::timeout)
+            if (conn->cv.wait_until(lk, *conn->deadline) != std::cv_status::timeout)
                 continue; // 中途被唤醒（改表 / 撤表 / 停）：回头重审状态
-            if (!conn.deadline || SleepConn::Clock::now() < *conn.deadline)
+            if (!conn->deadline || SleepConn::Clock::now() < *conn->deadline)
                 continue; // 虚假到点或表已被改：再等
-            const qint32 ms = conn.intervalMs;
-            conn.deadline.reset();
+            const qint32 ms = conn->intervalMs;
+            conn->deadline.reset();
             lk.unlock();
-            sink(SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（原样递交实际时长）
+            const bool exit = sink(conn, SleepProtocol::encodeMs(ms)); // 到点 = 一次"采集"完成（conn 随手交）
             lk.lock();
+            if (exit) // sink 返 true(exit) → break while（本族无 C 桥、本口自查）→ return true(clean)
+                break;
         }
         return true;
     }
@@ -164,14 +167,15 @@ private:
     // ══ 协议决策层（RX/TX 两口 [Handle<> 声明]——政策面：本族"无政策"申告；联动纯虚
     //    已随属地化消亡 [四十六修三]，本族原空体 override 一并湮灭）══
 
-    // [主] TX 裁决（"无政策"申告：直通即处理，Encode 原样 [修正案二]）。
-    [[nodiscard]] TXRuling onTX(const QByteArray &cmd) const override
+    // [主] TX 裁决（"无政策"申告：直通即处理，Encode 原样 [修正案二]）。conn 不看（无信封无学习态，
+    // 收 shared_ptr 仅对齐基类签名，不判空不解引用——谁用谁判，本口不用）。
+    [[nodiscard]] TXRuling onTX(const QByteArray &cmd, std::shared_ptr<SleepConn>) const override
     {
         return {TXRuling::Encode, true, cmd};
     }
 
-    // [worker] RX 裁决（"无政策"申告：到点帧原样 Decode 上抛——无甄别无成帧无取材）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &raw) override
+    // [worker] RX 裁决（"无政策"申告：到点帧原样 Decode 上抛——无甄别无成帧无取材）。conn 不看。
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw, std::shared_ptr<SleepConn>) override
     {
         return {RXRuling::Decode, false, raw};
     }
