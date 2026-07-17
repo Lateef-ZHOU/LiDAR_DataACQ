@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <QHBoxLayout>
 #include <QMainWindow>
 #include <QPointer>
@@ -16,12 +15,10 @@
 // AppWindow — 主窗口（纯头实现：中央图表宿主 + 把三个 Dock 摆好 + 状态栏）
 //
 // 型号 UI 模块已全数裁撤（HfnlDAQ / SqafGMB）：型号页归各 Dock 自理（DAQDock 采集参数/测试、
-// GMBDock 云台参数/测试——构造期挂上隐藏、自听 connectionChanged 显隐），六图归官邸
-// HfnlDevice 值持有的 HfnlProcessor（算 + 汇 + 图一体，与设备同生）。本类只做一件型号事：
-// 构造期把六图 widget 挂进中央 Tab（addTab reparent 不夺所有权）并**隐藏**，此后随 DAQ
-// 连接态显隐（不销毁，断线重连图和数据都在）。云台暂无图，本类对 GMB 连接零接线；未来若加
-// （如轨迹图），照 DAQ 形制：官邸 SqafDevice 值持有 + 此处平行挂载。
-// 连接前用户面前只有网络/串口配置页 + 空图区。
+// GMBDock 云台参数/测试），六图归官邸 HfnlDevice 值持有的 HfnlProcessor（算 + 汇 + 图一体，
+// 与设备同生）。本类只做一件型号事：构造期把六图 widget 挂进中央 Tab（addTab reparent 不夺
+// 所有权）——**挂上即常驻可见**，不随任何连接态显隐（见下方接线处的处决注）。云台暂无图；
+// 未来若加（如轨迹图），照 DAQ 形制：官邸 SqafDevice 值持有 + 此处平行挂载。
 //
 // 成员声明序 = 构造序（析构逆序，被依赖者后亡）：
 //   statusBar_  最先构造、最后亡（各 Dock / 设备栈的 showMsg 都引用它）
@@ -46,14 +43,12 @@ public:
         setCentralWidget(chartTab_);
         {
             auto &proc = runManager_.hfnl().processor();
-            chartIdx_ = {chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D"),
-                         chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D"),
-                         chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR"),
-                         chartTab_->addTab(&proc.cdl2D(), "CDL 风速 | CNR"),
-                         chartTab_->addTab(&proc.homBarb(), "HOM 风羽图"),
-                         chartTab_->addTab(&proc.cdlBarb(), "CDL 风羽图")};
-            for (const int i : chartIdx_)
-                chartTab_->setTabVisible(i, false);
+            chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D");
+            chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D");
+            chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR");
+            chartTab_->addTab(&proc.cdl2D(), "CDL 风速 | CNR");
+            chartTab_->addTab(&proc.homBarb(), "HOM 风羽图");
+            chartTab_->addTab(&proc.cdlBarb(), "CDL 风羽图");
         }
 
         // ── 左侧：DAQ（上）/ GMB（下）──────────────────────────────
@@ -83,26 +78,17 @@ public:
             addDockWidget(Qt::BottomDockWidgetArea, statusDock);
         }
 
-        // ── 显隐随连接态走（接 connectionChanged(bool) 信号 [虚派发——具体类 moc 兑现]
-        //    ——bool-only，与本槽正好齐参）：本类只管中央六图；DAQDock 的型号页/
-        //    装饰各自听同一信号自理。云台无图 → 本类对 GMB 连接零接线 ──
-        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
-                this, &AppWindow::onDAQConnectionChanged);
+        // （原"六图显隐随 DAQ 连接态走"的接线与槽已删——2026-07-17 用户裁："目前删了吧，
+        //   **之后的 UI 肯定是多设备多页面的**"：这版要做**多云台多采集卡 + 云台与采集卡绑定**，
+        //   "**那**台 DAQ 的连接态"这个单数概念届时不成立，六图跟着谁显隐无从谈起。顺带它本
+        //   就撞了"UI 不做交互门控"的既有判例——图是纯展示，没有理由因为没连接就藏起来。
+        //   六图遂**常驻可见**：连接前空图，连上即有数据，断线重连图和数据都在。）
 
         // Frame 通路（官邸 onRX 判齐当场 → processor → HfnlSaver / widgets）在设备栈内走完，
-        // AppWindow 只管挂载与显隐，不参与数据流。
+        // AppWindow 只管挂载，不参与数据流。
     }
 
     ~AppWindow() override = default;
-
-private slots:
-    // [主] DAQ 连接态 → 中央六图显隐（图常驻——官邸值持有，挂载在构造期已完成）。
-    // 加国耀 = RUNManager 加一台 LidarQDevice + 此处平行挂它的图组（不经 AppStatusBar 转发）。
-    void onDAQConnectionChanged(const bool connected)
-    {
-        for (const int i : chartIdx_)
-            chartTab_->setTabVisible(i, connected);
-    }
 
 private:
     AppStatusBar statusBar_;
@@ -119,5 +105,5 @@ private:
     RUNDock runDock_{statusBar_, runManager_};
 
     QPointer<QTabWidget> chartTab_; // 中央图表宿主（child，setCentralWidget 归本窗口拥有）
-    std::array<int, 6> chartIdx_{}; // 六图在中央 Tab 里的 index（构造期挂载，显隐用）
+    // （原 chartIdx_ 已随六图显隐消亡：挂载不再需要留 index——addTab 的返回值无人再问。）
 };

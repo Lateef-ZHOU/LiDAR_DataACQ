@@ -187,9 +187,9 @@ private:
 //
 // 伪设备没有 UI 连接入口，构造即自连——联动内迁（三十四续）后一行 open()：
 // 发起连接即全部（Handle 无状态化后激活即连接——三十七续；连断走 Device 代理 open/close
-// [四十续，非 const handle() 出借已删]）。其余（tryLock/releaseLock/stop/start 运行、
-// 看门狗兜底）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"（一次等待的
-// 唯一事实源，命令/看门狗由 Device::start 经官邸公开 build 口就地衍生 [四十续回迁]，
+// [四十续，非 const handle() 出借已删]）。其余（tryLock/releaseLock/start/finishRun 运行、
+// 看门狗重发）全部继承自 Device<SleepHandle, int>——meta 即"等多少毫秒"（一次等待的
+// 唯一事实源，命令/看门狗节拍由 Device 的两钩子经官邸公开 build 口就地衍生 [四十续回迁]，
 // 判齐在官邸 onRX——收到点帧即成品）。
 // 薄类真内容 = 自连对称 + 撤表停机命令（build 口与 onRX 留给官邸，本类仍抽象）。
 // ============================================================
@@ -207,9 +207,8 @@ public:
     // 对称：构造自连 ↔ 析构断联（~SleepHandle 也会兜底停，但显式更清楚——此刻对象完整）。
     ~SleepDevice() override { close(); }
 
-    // 设备级中止命令：撤表（把 Handle 的截止表撤掉）。**暂无消费者**——原"startRun 落地 +
-    // 取消路径 finishRun 发"的整支已随"基类不硬编码 onStart/onStop"[用户] 处决，待官邸自连
-    // onPostStop 里发（TODO，见 DeviceBase 的 onPostStop 注）。
+    // 设备级中止命令：撤表（把 Handle 的截止表撤掉）。消费者 = Device::onPostStop（收 run
+    // 之后发）——取消/断联时把已起的截止表撤掉，伪设备不会在无人等待时再"到点"一次。
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override
     {
         return {SleepProtocol::encodeMs(SleepProtocol::kDisarm)};

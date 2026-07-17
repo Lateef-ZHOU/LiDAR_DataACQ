@@ -99,8 +99,10 @@ struct TXRuling
 //     四口全与句柄打交道（产/跑/断/发），前缀即族名。原 sendRaw 的 Raw 后缀随之退休
 //     （四十三续改名只为避开与公共 send 的同名遮蔽——conn 前缀后不同名，理由消失）。
 //   · **协议决策层（RX/TX）**：onRX / onTX——收发两向的裁决口，与 RXRuling / TXRuling
-//     词汇对仗（原 onSink/onSend：Sink/Send 方向感弱、Send 与公共 send 撞词。Device 官邸层
-//     后来同采 onRX/onTX——两层刻意对称，分属两条继承链不冲突 [Device 改造续]）。
+//     词汇对仗（原 onSink/onSend：Sink/Send 方向感弱、Send 与公共 send 撞词）。
+//     （2026-07-17：**RXRuling/TXRuling 现在只剩本层用**——Device 官邸层曾同采，后经用户裁
+//      退回：那层的裁决其实只有"齐/未齐"一问，onRX 改返 FramePtr、onTX 整个删。本层不同——
+//      ARP 要 Reject、断连要 exit，四值裁决在这里是真需要的。同名不再对称，但本就分属两条链。）
 //   分层判据：句柄层是**机制**（与 C 库句柄打交道，不懂协议）、决策层是**政策**（懂
 //   协议，不碰句柄）——两族名字分开，一眼可辨某口属于哪一层。
 //
@@ -211,7 +213,7 @@ public:
     }
 
     // [任意线程] 连接真值 = 句柄在架（run 环形上下架；weak 过期即断——与 Device 的
-    // deviceIsOpen 同构"数据在架即状态"；本口即协议层激活真值）。
+    // onPreLock 同构"数据在架即状态"；本口即协议层激活真值）。
     [[nodiscard]] bool isOpen() const { return !conn_.load().expired(); }
 
     // [主] TX 口（四口之 send——基类主持裁决动作 [四十一续修正案二 TX 裁决器]，政策裁决

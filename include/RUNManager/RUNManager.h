@@ -35,11 +35,15 @@
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发）：
-//   · 手动 stop  → 本模块 Coro_.cancel() → promise.cancel → 当前设备.stop()
-//     → finishRun(null) → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
-//   · 看门狗超时 → Device 层看门狗（四十续内迁）→ finishRun(null)（同上收场）。
-//   断联连坐已随三层分离处决：Session 断线重连内政化、对上透明——跑一半 GMB 掉线，
-//   数据断流由该束的看门狗超时兜底取消（协程拿 null 退出，~Locker 释放全部锁）。
+//   · 手动 stop → 本模块 Coro_.cancel() → promise.cancel → 等待器挂起前填好的收尾闭包
+//     {dev.finishRun(lock)} → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁自带的回调 → promise.cancel（同上收场）
+//     ——**哪怕在跑的是别的设备**（取消桥的新形态，见 DeviceBase 的 DeviceLock 注）。
+//   **看门狗不再是中断源**（2026-07-17）：到点 = **同 meta 重发命令 + 重新起表**，run 不收
+//   ——重试权从本协程体回到了设备层。推论：**设备一直不回话，协程就一直等**（用户有意：
+//   "看门狗就是为了超时重发，而不是超时失败"）；真要放弃只有手动 stop 或设备断开两条路。
+//   瞬时掉线仍对上透明（Handle 内部静默重连、不发 connectionChanged），重连期的数据断流
+//   由重发节拍顶着。
 //
 // ============================================================
 // 全部 header-only
@@ -68,7 +72,8 @@ public:
     ~RUNManager() override = default;
 
     // ── 设备访问 ──────────────────────────────────────────────
-    // const 版：AppWindow / Dock 连断与发指令（handle() 的 const API 即够）。
+    // const 版：AppWindow / Dock 连断（open/close 代理）+ 发指令（官邸 const 直发口）+ 接
+    // handle() 的 connectionChanged 装饰信号——全是 const API。
     // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / Device::start
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
     // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&——皆 Device<H,C> 别名，族根类
@@ -168,11 +173,11 @@ private:
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await RunAwaiter<SerialDevice>(
                     ptz_, locker.lock(), SerialMoveMeta{.value = g});
-                // 空 = 取消/断联/看门狗超时（不分辨——重试权在本协程体，现策一律失败退出，
-                // 真机实测后按需加重试循环）。
+                // 空 = 取消 / 设备断开 / 命令根本没发出去（onPreStart 返 false ⇒ start 不上架）。
+                // **不含"超时"**——看门狗改作重发后，超时不再产出空成果（见类注中断信号路径）。
                 if (!ptzResult)
                 {
-                    appStatus_.showMessage("云台 任务超时 / 失败 / 采集取消");
+                    appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                     co_return false;
                 }
 
@@ -184,15 +189,15 @@ private:
                         sleep_, locker.lock(), gapSec * 1000);
                     if (!gapResult)
                     {
-                        appStatus_.showMessage("沉降等待 任务超时 / 失败 / 采集取消");
+                        appStatus_.showMessage("沉降等待 任务失败 / 采集取消");
                         co_return false;
                     }
                 }
 
                 // ③ 数采：meta 是一次采集的唯一事实源（协程创建期填齐）——命令/停机命令/
-                //    看门狗由 Device::start 从官邸公开 build 口就地衍生（四十续回迁——主动
-                //    知识住设备编排层；启动/停机命令的下发钩子待定，见 DeviceBase 的
-                //    onPreStart TODO）；帧的处理/保存由官邸 onRX 判齐当场盖帧时刻直投自家
+                //    看门狗由设备层的两钩子 onPreStart / onPostStop 从官邸公开 build 口就地
+                //    衍生并下发（四十续回迁——主动知识住设备编排层）；帧的处理/保存由官邸
+                //    onRX 判齐当场盖帧时刻直投自家
                 //    处理管线，本层对处理器与投帧一并零认知，协程只判成败。beam.world 现取 plan 预算的真实
                 //    世界朝向；接机后可改喂云台实测回传角经标定换算——实测滑窗在官邸
                 //    SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
@@ -205,7 +210,7 @@ private:
                                 .world = beam.world, .phase = beam.phase});
                 if (!daqResult)
                 {
-                    appStatus_.showMessage("采集卡 任务超时 / 失败 / 采集取消");
+                    appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                     co_return false;
                 }
             }

@@ -57,11 +57,10 @@ public:
         tabs_->setUsesScrollButtons(false);
         tabs_->setElideMode(Qt::ElideNone);
         tabs_->addTab(buildNetworkTab(), "网络配置");
-        // 型号页：构造期挂上、连接前隐藏（index 恒定；数据/输入值常驻，断线重连都在）。
-        modelIdx_ = {tabs_->addTab(buildParamsTab(), "采集参数"),
-                     tabs_->addTab(buildTestTab(), "采集测试")};
-        for (const int i : modelIdx_)
-            tabs_->setTabVisible(i, false);
+        // 型号页：构造期挂上即**常驻可见**（原"连接前隐藏、自听 connectionChanged 显隐"已随
+        // 下方接线一并处决）。输入值常驻，断线重连都在。
+        tabs_->addTab(buildParamsTab(), "采集参数");
+        tabs_->addTab(buildTestTab(), "采集测试");
         setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → 连接寿命挂在 this 上，~DAQDock 自动断连。
@@ -71,12 +70,12 @@ public:
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
 
-        // 连接状态自听（接 connectionChanged(bool) 信号 [虚派发——具体类 moc 兑现]——
-        // 携参虚信号/转发信号双亡；源发射在 worker，AutoConnection queued 落主）：型号页
-        // 显隐 + 状态栏装饰在 onConnectionChanged——纯 UI 槽（装饰数据取自家表单现值）；
-        // 中央六图的显隐由 AppWindow 对同一信号各自接线。
-        connect(&runManager_.daq().handle(), &PcapHandle::connectionChanged,
-                this, &DAQDock::onConnectionChanged);
+        // （原"连接状态自听"接线与 onConnectionChanged 槽已删——2026-07-17 用户裁"整个槽 +
+        //   connect 全删"：这版要做**多云台多采集卡 + 云台采集卡绑定**，"**那**台 DAQ 的连接态"
+        //   这个单数概念届时不成立，本 Dock 的型号页与状态栏那条网络配置栏一样跟着谁都不对；
+        //   且型号页显隐本就撞了"UI 不做交互门控"的既有判例。**本 Dock 遂对连接态零接线**——
+        //   连接成败的反馈只剩状态栏消息（Handle 的 run 里发的那几条），这也是多设备 UI 重做
+        //   之前的正确形态：不猜、不装饰、不门控。）
     }
 
     // ── 网络（连接默认值直读应用宪法 AppConfig::DAQNetwork）────
@@ -143,24 +142,10 @@ private slots:
 
     void onDisconnect() { runManager_.daq().close(); }
 
-    // [主] 连接态装饰槽（本槽纯 UI）：
-    //   · 状态栏装饰（装饰数据 = 自家表单现值——四十三续携参信号退役 [bool-only]：连接
-    //     成功瞬间表单值即连接所用值 [onConnect 同源直投]，此后改表单不回溯装饰；网卡列
-    //     显机器名 pcapDeviceName——真名虽长但真实）；
-    //   · 型号页显隐（宿主 Tab 不删页，index 恒定）。
-    void onConnectionChanged(const bool connected)
-    {
-        if (connected)
-            status_.setDAQNetworkStatus(network.networkInterface.value().pcapDeviceName,
-                                        network.hostIPv4.value().toString(),
-                                        QString::number(network.hostPort.value()),
-                                        network.deviceIPv4.value().toString(),
-                                        QString::number(network.devicePort.value()));
-        else
-            status_.resetDAQNetworkStatus();
-        for (const int i : modelIdx_)
-            tabs_->setTabVisible(i, connected);
-    }
+    // （原 [主] 连接态装饰槽 onConnectionChanged 已删——见构造期接线处的处决注。它做的两件事
+    //   各自的死因不同：**型号页显隐**撞"UI 不做交互门控"判例；**状态栏网络配置装饰**则是
+    //   多设备下的单数概念（"网络配置：…"只写得下一台卡）。两者都等多设备 UI 重做时按新形制
+    //   重立，不留半截。）
 
     // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams 成帧 + 直发）——
     // 参数词汇同处理器一样是型号资产，族基给不了，经具体型号出借口 hfnl() 到达。返 bool 就地反馈。
@@ -212,16 +197,16 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：看门狗由 Device::start 从官邸公开 build 口就地
-            // 衍生（启动/停机命令的下发钩子待定——见 DeviceBase 的 onPreStart TODO）；帧的
-            // 处理/保存由官邸 onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
+            // meta 是一次采集的唯一事实源：启动/停机命令与看门狗节拍由设备层的两钩子
+            // onPreStart / onPostStop 从官邸公开 build 口就地衍生并下发；帧的处理/保存由官邸
+            // onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(), locker.lock(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,
                             .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")});
-            if (!daqResult) // 空 = 取消/断联/看门狗超时（超时即败——重试权归协程体）
+            if (!daqResult) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
             {
-                showMsg_("采集卡 任务超时 / 失败 / 测试取消");
+                showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;
             }
         }
@@ -266,9 +251,8 @@ private:
         return item;
     }
 
-    QPointer<QTabWidget> tabs_;    // 页容器（child，setWidget 归本 Dock 拥有）
-    std::array<int, 2> modelIdx_{}; // 型号页（采集参数/测试）在容器里的 index（显隐用）
-    // （连接表单快照 pendingParams_ 已随携参信号除役——装饰数据取材信号参数 [三十五续]。）
+    QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）
+    // （modelIdx_ 已随型号页显隐处决——页常驻可见，无需再留 index。）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。

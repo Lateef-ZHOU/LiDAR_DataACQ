@@ -26,7 +26,7 @@
 //      发停机命令）。+ RX 政策 onRX（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
 //      Direc 判速度归零——收集器家族已随删减令处决，种类分派与判据全收官邸实现）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——UI（GMBDock）只说意图，
-//      成词 + handle().send 直发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
+//      成词 + 族基 send 下发返 bool（对仗 HfnlDevice::sendParams；0xd3/0xc8 等魔法码
 //      是本卡词汇，不外泄 UI）；
 //   ③ 装配模型 kModel（作动范围取宪法 SqafConfig）。
 //（RX 语义解析——应答帧型 0x59/0x5b + 码→角 + 滑窗——已并入①的 onRX 一站。）
@@ -46,18 +46,22 @@ public:
     static const PanTiltModel kModel;
 
     // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）────
+    // **走族基的 send，不再直连 handle().send**（2026-07-17 用户裁："有 Device 的代理 send 啊，
+    // 即 onTX 那一支"）：本官邸没覆写 onTX ⇒ 默认直通 ⇒ 两条路逐字节等价，而绕开一层是白绕。
+    // 语义上也该走：**本层 TX 政策管本层发出的一切**——哪天本官邸真要覆写 onTX（限流/序号/
+    // 补字段），这些自发自成的报文本就该一并受管，没有理由从后门溜出去。
     // 预置位 set/recall（code = 预置位号，UI 旋钮给）。
     bool sendPresetting(const quint8 code, const bool setFlag) const
     {
-        return handle().send(buildPresetting(code, setFlag));
+        return send(buildPresetting(code, setFlag));
     }
     // 自检开关（0xd3 是这台云台的功能码——魔法码归官邸，UI 不背字节）。
     bool sendSelfCheck(const bool on) const { return sendPresetting(0xd3, on); }
     // 角度实时回传开关（0xc8；开 = 持续上报，关 = 停止）。
     bool sendAngleRealtime(const bool on) const { return sendPresetting(0xc8, on); }
     // 单次角度查询（设备回 0x59/0x5b 应答帧，onRX 折滑窗——收发词汇在本官邸团圆）。
-    bool sendQueryLongitude() const { return handle().send(makeCommand(0x00, 0x51)); }
-    bool sendQueryLatitude() const { return handle().send(makeCommand(0x00, 0x53)); }
+    bool sendQueryLongitude() const { return send(makeCommand(0x00, 0x51)); }
+    bool sendQueryLatitude() const { return send(makeCommand(0x00, 0x53)); }
 
     // ── 主动知识公开口的 sqaf 实现（Hook 已死——唯一消费者 Device::start 就地衍生
     //    [四十续回迁]，随基类声明域公开；种类分派 Angle/Direc 收在此处，判到位**逻辑**仍在
@@ -72,14 +76,14 @@ public:
                           static_cast<int>(std::lround(meta.value[1])))};
     }
 
-    // 看门狗：本云台统一节拍（取宪法常量，与 meta 无关；Device 看门狗上表 [四十续内迁]——
-    // 超时=取消本次 run，重试权归协程体）。
+    // 重发节拍：本云台统一（取宪法常量，与 meta 无关；Device::onPreStart 上表）——到点即
+    // **在同一个 run 内重发本条指令**，不是取消。
     [[nodiscard]] int expectedDurationMs(const SerialMoveMeta &) const override
     {
         return SqafConfig::expectedDurationMs;
     }
 
-    // ── 设备级中止命令（Device::start 衍生落地，取消路径 finishRun 发）：让云台真正停转 ──
+    // ── 设备级中止命令（消费者 = Device::onPostStop，收 run 之后发）：让云台真正停转 ──
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
 
 private:
@@ -93,26 +97,27 @@ private:
     // 到首帧，不构成误判）+ Angle 模式再判贴近目标（target/angleTol 从 meta/宪法取）。
     // 到位即交付滑窗快照（深拷——angle_ 是本官邸长寿成员，跨 run 持续跟踪不清零：新 run
     // 首包前"云台停在上次目标"本就是物理事实，判据以当前 meta 为参照天然正确）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &frames,
-                                const std::shared_ptr<const SerialMoveMeta> &meta) override
+    // 返回 FramePtr：null=未到位（继续等）/ 非null=到位（快照即成品）。**本官邸不用 rs.collector**
+    // （那是跨包累积的料斗，供 Hfnl 那种攒半截的设备用）：angle_ 是**物理状态**不是半截结果，
+    // 跨 run 持续跟踪本就该留——"该重来了"这件事对它没有意义。
+    [[nodiscard]] FramePtr onRX(const QByteArray &frames, RunState &rs) override
     {
-        if (!meta)
-            return {}; // 谁解引用谁判空（下方判到位要读 target/tol）
+        const SerialMoveMeta &meta = *rs.meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
         bool got = false;
         for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
             got |= fold(frames.constData() + i);
         if (!got)
-            return {}; // 无经纬度应答：Drop 继续等
+            return nullptr; // 无经纬度应答：未齐，继续等
         statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
-            return {}; // 速度未归零：仍在转
-        if (meta->mode == SerialMoveMeta::Mode::Angle &&
-            (std::abs(angle_[0] - meta->value[0]) >= SqafConfig::angleTol ||
-             std::abs(angle_[1] - meta->value[1]) >= SqafConfig::angleTol))
-            return {}; // 停着但不在目标上（未启动/半途）：继续等
-        // 到位：Decode 交付滑窗快照（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零）
-        return {RXRuling::Decode, false,
-                QByteArray(reinterpret_cast<const char *>(angle_), sizeof angle_)};
+            return nullptr; // 速度未归零：仍在转
+        if (meta.mode == SerialMoveMeta::Mode::Angle &&
+            (std::abs(angle_[0] - meta.value[0]) >= SqafConfig::angleTol ||
+             std::abs(angle_[1] - meta.value[1]) >= SqafConfig::angleTol))
+            return nullptr; // 停着但不在目标上（未启动/半途）：继续等
+        // 到位：返回滑窗快照即成品（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零）
+        return std::make_shared<const QByteArray>(
+            reinterpret_cast<const char *>(angle_), sizeof angle_);
     }
 
     // 应答帧型词汇（帧内第 3 字节；与下方 TX 词汇同典团圆——那边"说"，这边"听"）。

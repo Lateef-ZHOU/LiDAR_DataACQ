@@ -25,7 +25,7 @@
 //     从自己的交付槽取结果。不自我 resume、不管打断。
 //   · promise（定制句柄，frame 寿命）—— **不持设备句柄**（2026-07-17 用户裁："我不想让协程
 //     对象也参与到设备操作"）：只持一个**盲调用**的收尾闭包 cancelFn_（lambdaB，可变槽），
-//     由等待器每次挂起前填成 {dev.stop()}；另有 const 成员闭包 onLockReleased_（lambdaA），
+//     由等待器每次挂起前填成 {dev.finishRun(lock)}；另有 const 成员闭包 onLockReleased_（lambdaA），
 //     内容就是调 lambdaB，Locker 构造时一次性注册给锁。**这与 dispatch_ + run_ 同一套路**：
 //     const 闭包一次注册永不换手，只换它读的可变槽。打断两源：手动 stop（DeviceCoro::cancel）
 //     + **设备扔锁**（锁回调 → lambdaA → lambdaB——取消桥的新形态，见 DeviceBase 的 DeviceLock
@@ -39,8 +39,12 @@ class DeviceCoro
 public:
     struct promise_type
     {
-        // lambdaB：**可变槽**——每次挂起前由等待器填成 {dev.stop()}（cancel 的**盲调用**版本：
-        // 本 promise 不知道对面是什么，只管调）。原 `DeviceBase *currentDevice_` 的继任。
+        // lambdaB：**可变槽**——每次挂起前由等待器填成 {dev.finishRun(lock)}（cancel 的**盲调用**
+        // 版本：本 promise 不知道对面是什么，只管调）。原 `DeviceBase *currentDevice_` 的继任。
+        // **本槽即 DeviceBase 那个公开纯虚 stop() 消亡的直接原因**（2026-07-17 用户裁："virtual
+        // void stop() 这个没必要了……现在协程对象可以 lambda 盲调了"）：当年要 stop() 是为了让
+        // 协程握着 DeviceBase* 虚分派，而闭包由等待器就地成形——**那儿具体类型是现成的**，
+        // 类型擦除发生在闭包边界，共同基类遂不必再背一个虚口。
         std::function<void()> cancelFn_;
         // lambdaA：**const 成员闭包**——内容就是调 lambdaB；Locker 构造时一次性注册给锁，
         // 设备扔锁即经它回头收本协程当前在等的那个 run。捕获 this 安全：promise 是 durable 的。
@@ -63,7 +67,7 @@ public:
         void enterAwait(std::function<void()> cancelFn) noexcept { cancelFn_ = std::move(cancelFn); }
 
         // 打断入口：手动 stop（DeviceCoro::cancel）与设备扔锁（锁回调 → lambdaA）都汇到这
-        // ——闭包内部即 dev.stop() → finishRun → 恢复器把 null 闪回挂起的 await。本函数在
+        // ——闭包内部即 dev.finishRun(lock) → 恢复器把 null 闪回挂起的 await。本函数在
         // durable 的 promise 上，resume 后安全返回。
         //
         // 清在前、发在后（与 finishRun 同构）：先 exchange 摘掉 lambdaB，再调——二次触发
@@ -157,9 +161,10 @@ struct LockCallback
 // RunAwaiter<DeviceT> — 等待器（meta 进、成果出；"meta+回调再包一层就是变相 Task"——
 // RunState 已随用户裁决拆散，设备直接收 shared<const MetaT> + one-shot 恢复器 + 锁）
 //
-// 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——设备 run_ 的 RunState::meta 以 weak 观测，
-// shared 引用计数就是存活信号：全亡则设备 weak 过期，promote 失败即不碰已亡协程，无需
-// disarm（协程体可**另持**一份 shared 到投帧处——帧内局部随帧同生死，信号仍忠实）。
+// 以 shared_ptr<const MetaT> 拥有 meta（唯一事实源）——**设备也持一份 shared**（2026-07-17
+// 用户裁"RunState 里的 MetaT 不能是弱引用"）：原先设备只 weak 观测，指望"协程亡 → promote
+// 失败 → 静默丢弃"当保险，但那条路走不到（cancel-before-destroy 铁律 ⇒ 协程销毁前必先收 run
+// 摘空槽 ⇒ 设备手里根本不会剩下一个指向已亡协程的 rs）。meta 是 const 的，两家共持无碍。
 //
 // **纯桥接（四十续瘦身：主动知识与看门狗回迁设备层——启动/停机命令由 Device::start
 // 从 build 口就地衍生、看门狗 QTimer 常驻 Device 成员）**：本类只做三件事——持股 meta、
@@ -170,7 +175,7 @@ struct LockCallback
 // 执行体"向等待器交付槽提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程
 // 特效：幂等是闭包自身性质，谁重复调都打空）——恢复机制不出机制层（官邸/子类只见 meta
 // 纯数据）。捕获 this 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume
-// 完成。不自我 resume、不管打断——打断落在 promise（当前设备 + cancel）。
+// 完成。不自我 resume、不管打断——打断落在 promise（收尾闭包 + cancel）。
 // ============================================================
 template <typename DeviceT>
 class RunAwaiter
@@ -195,13 +200,18 @@ public:
 
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
     {
-        // promise 记"本次挂起怎么收尾"——**盲调用闭包**（它对设备零认知；上溯 DeviceBase*
-        // 是因为 stop() 的公开面在那儿，Device 的 override 是私有的）。
-        h.promise().enterAwait([dev = static_cast<DeviceBase *>(&dev_)] { dev->stop(); });
+        // promise 记"本次挂起怎么收尾"——**盲调用闭包**（它对设备零认知）。
+        // 打的是**带锁校验的公开口 finishRun(lock)**，与紧接着那句 start(…, lock) 对称：
+        // 持锁者开 run、持锁者收 run。**不再上溯 DeviceBase***——原先那次 static_cast 是为了
+        // 够到公开纯虚 stop()，而本类手里 DeviceT 是现成的具体类型，直接打；那个纯虚遂消亡。
+        // 锁按值捕（本闭包活在 promise 里，可能长过本临时等待器）：多出的这份强引用只在
+        // Locker 作用域内存活——协程任何出口都先经 ~Locker → 锁回调 → cancel() → 本闭包被
+        // exchange 出来用掉即亡，"锁随 ~Locker 而死"的不变量不破。
+        h.promise().enterAwait([dev = &dev_, lock = lock_] { dev->finishRun(lock); });
         // start 失败 → 返回 false 不挂起，协程径直进 await_resume 取空（交付槽为空）。
         // 主动知识衍生与看门狗上表都在设备层 start 体内（四十续回迁）。
         return dev_.start(
-            meta_, // 拷 shared 给设备 weak 观测（本 Awaiter 仍持股——存活信号）
+            meta_, // 拷 shared 给设备（两家共持同一个 const 原件——唯一事实源，零拷贝）
             [this, h](FramePtr frame) mutable
             {
                 if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体
@@ -219,7 +229,7 @@ public:
 
 private:
     DeviceT &dev_;
-    const DeviceLockPtr lock_;
-    const std::shared_ptr<const MetaT> meta_; // 持股唯一事实源 = 存活信号（设备只 weak 观测）
+    const DeviceLockPtr lock_;                // 开 run 与收 run 的同一张凭据（start / finishRun 各用一次）
+    const std::shared_ptr<const MetaT> meta_; // 唯一事实源（设备共持同一原件）
     FramePtr result_;                         // 交付槽（恢复器写、await_resume 取走）
 };

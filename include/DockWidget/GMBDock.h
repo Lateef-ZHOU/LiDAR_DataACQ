@@ -75,11 +75,10 @@ public:
         tabs_->setUsesScrollButtons(false);
         tabs_->setElideMode(Qt::ElideNone);
         tabs_->addTab(buildSerialTab(), "串口配置");
-        // 型号页：构造期挂上、连接前隐藏（index 恒定；输入值常驻，断线重连都在）。
-        modelIdx_ = {tabs_->addTab(buildParamsTab(), "云台参数"),
-                     tabs_->addTab(buildTestTab(), "云台测试")};
-        for (const int i : modelIdx_)
-            tabs_->setTabVisible(i, false);
+        // 型号页：构造期挂上即**常驻可见**（原"连接前隐藏、自听 connectionChanged 显隐"已随
+        // 下方接线一并处决）。输入值常驻，断线重连都在。
+        tabs_->addTab(buildParamsTab(), "云台参数");
+        tabs_->addTab(buildTestTab(), "云台测试");
         setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → ~GMBDock 自动断连。
@@ -113,11 +112,9 @@ public:
                         test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
             connect(b, &QToolButton::released, this, &GMBDock::onTestStop);
 
-        // 连接状态自听（接 connectionChanged(bool) 信号 [虚派发——具体类 moc 兑现]——
-        // 携参虚信号/转发信号双亡）：型号页显隐 + 状态栏装饰在 onConnectionChanged——
-        // 纯 UI 槽（装饰数据取自家表单现值）。
-        connect(&runManager_.ptz().handle(), &SerialHandle::connectionChanged,
-                this, &GMBDock::onConnectionChanged);
+        // （原"连接状态自听"接线与 onConnectionChanged 槽已删——2026-07-17 用户裁"整个槽 +
+        //   connect 全删"：对仗 DAQDock，见其构造期处决注。本 Dock 对连接态零接线——型号页
+        //   常驻可见，串口配置反馈只剩状态栏消息。）
     }
 
     // ── 串口（连接默认值直读应用宪法 AppConfig::GMBSerial）────
@@ -188,17 +185,8 @@ private slots:
     }
     void onSerialDisconnect() { runManager_.ptz().close(); }
 
-    // [主] 连接态装饰槽（本槽纯 UI）：状态栏装饰（装饰数据 = 自家表单现值——四十三续
-    // 携参信号退役 [bool-only]：连接成功瞬间表单值即连接所用值）+ 型号页显隐。
-    void onConnectionChanged(const bool connected)
-    {
-        if (connected)
-            status_.setGMBSerialStatus(serial.serialPort.value().portName);
-        else
-            status_.resetGMBSerialStatus();
-        for (const int i : modelIdx_)
-            tabs_->setTabVisible(i, connected);
-    }
+    // （原 [主] 连接态装饰槽 onConnectionChanged 已删——对仗 DAQDock，见其同名注：型号页显隐
+    //   撞门控判例、串口配置状态栏装饰是多设备下的单数概念，两者一并等 UI 重做时重立。）
 
     // 电机指令：意图经官邸词汇直发口（runManager_.sqaf().send*——词与魔法码归官邸，本 Dock
     // 只说意图与数值，对仗 DAQDock 之于 sendParams；未连接时发送链 [connSend 原语] 已弹状态栏消息）
@@ -277,9 +265,9 @@ private:
                      .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
-        if (!result) // 空 = 取消/断联/看门狗超时（超时即败——重试权归协程体）
+        if (!result) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
         {
-            showMsg_("云台 任务超时 / 失败 / 测试取消");
+            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
             co_return false;
         }
         showMsg_("云台 角度测试到位");
@@ -302,11 +290,15 @@ private:
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), locker.lock(),
             SerialMoveMeta{.value = std::move(velocity), .mode = SerialMoveMeta::Mode::Direc});
-        // 持续运动超过看门狗节拍会以"超时"收场（取消路径自发停转命令，云台不失控）——原
-        // "看门狗无限重发"下转到限位永不超时；真机若需长转，官邸 expectedDurationMs 按 mode 放宽。
+        // **长转已不再被看门狗掐断**（看门狗改作"到点重发同一条命令"后，转到限位之前永远
+        // 不会超时收场）——本协程只在"到限位速度归零 [官邸 onRX 判到位]"或"松开按键
+        // [onTestStop → cancel]"两处终止，正是本测试想要的语义。
+        // **代价（首次接机重点看）**：设备若始终不回话，本协程就一直挂着、云台按重发节拍
+        // 反复收到同一条移动命令——真机若发现重发扰动了运动，官邸 expectedDurationMs 按
+        // mode 放宽即可（Direc 给一个远大于限位行程的节拍）。
         if (!result)
         {
-            showMsg_("云台 任务超时 / 失败 / 测试取消");
+            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
             co_return false;
         }
         showMsg_("云台 到限位停止");
@@ -394,9 +386,8 @@ private:
         return item;
     }
 
-    QPointer<QTabWidget> tabs_;     // 页容器（child，setWidget 归本 Dock 拥有）
-    std::array<int, 2> modelIdx_{}; // 型号页（云台参数/测试）在容器里的 index（显隐用）
-    // （连接表单快照 pendingParams_ 已随携参信号除役——装饰数据取材信号参数 [三十五续]。）
+    QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）
+    // （modelIdx_ 已随型号页显隐处决——页常驻可见，无需再留 index。）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。

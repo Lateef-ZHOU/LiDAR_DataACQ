@@ -1,6 +1,5 @@
 #pragma once
 #include <memory>
-#include <utility> // std::exchange（onRX 判齐成品 move 交出顺手清零）
 #include <QByteArray>
 #include <QList>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
@@ -22,14 +21,13 @@
 //   ① 主动知识公开口 buildCommands / expectedDurationMs：p0/p1 命令（与 meta 无关，固定
 //      双包）、**重发节拍**（采集时长 + 2s 余量——看门狗到点即重发 p0/p1，不是取消）。
 //      消费者 = Device 的 onPreStart（发命令 + 起表）/ onPostStop（停表 + 发停机命令）。
-//      + RX 政策 onRX
-//      （裸累积 + 判齐 = 攒够宪法 allSpecByte——原 HfnlCollector 职责收编，缓冲做本官邸
-//      成员 [仅 worker]）；
+//      + RX 政策 onRX（裸累积 + 判齐 = 攒够宪法 allSpecByte——原 HfnlCollector 职责收编；
+//      **料斗住在形参 rs 里**，本官邸无跨包状态成员）；
 //   ② **值持有 HfnlProcessor**（算 + 汇 + 六图 + 3D 上壳一体）——「由 Device 创建 Processer」
 //      的彻底形态（原 HfnlDAQ 模块已裁撤）：图表与累积数据同设备共寿命，断线重连都在。
 //      挂载归 AppWindow（经 processor() 出借 widget）；
 //   ③ 参数下发口 sendParams——0xAA 参数词汇（原 HfnlTask::buildParams* 三件）与发送收口
-//      本官邸：UI（DAQDock）只说意图与数值，成帧 + handle().send 直发、返 bool；
+//      本官邸：UI（DAQDock）只说意图与数值，成帧 + 族基 send 下发、返 bool；
 //   ④ **投帧就在 onRX 里**（原数据链路钩子 consumeData 已随"consume 可由 onRX 完成"[用户]
 //      处决）：判齐当场盖帧时刻 + 值拷 meta 直投自家 processor_（管线词汇即
 //      (FramePtr, PcapAcqMeta) 二元组）——submit 是 [任意线程入口] 信号，[worker] 直发合法，
@@ -56,61 +54,69 @@ public:
     // （官邸就地投），不经此口。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
-    // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + handle().send
-    // 直发（以太/IP/UDP 全信封由 PcapHandle::onTX 裁决组包——四十一续修正案二 TX 裁决器），
-    // 任一帧失败即 false（&& 短路）。词汇与 p0/p1 启动包同属这张卡的规范，随官邸走——族基
-    // 给不了（国耀常发流无参数命令），调用方（DAQDock）经 hfnl() 到达；对仗 GMB 侧官邸
-    // SqafDevice::send* 直发口。
+    // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 族基 send
+    // 下发（本层 onTX 默认直通 → 以太/IP/UDP 全信封由 PcapHandle::onTX 裁决组包——两层信封
+    // 各司其层），任一帧失败即 false（&& 短路）。词汇与 p0/p1 启动包同属这张卡的规范，随官邸
+    // 走——族基给不了（国耀常发流无参数命令），调用方（DAQDock）经 hfnl() 到达；对仗 GMB 侧
+    // 官邸 SqafDevice::send* 直发口（**两边同步改走族基 send**，见其注）。
     bool sendParams(const quint16 gain, const quint16 maxValue, const quint16 durationSec) const
     {
-        return handle().send(buildParams(0x02, gain)) &&      // 0x02 = 增益
-               handle().send(buildParams(0x03, maxValue)) &&  // 0x03 = 最大值
-               handle().send(buildParams(0x04, durationSec)); // 0x04 = FFT 累积时长（秒）
+        return send(buildParams(0x02, gain)) &&      // 0x02 = 增益
+               send(buildParams(0x03, maxValue)) &&  // 0x03 = 最大值
+               send(buildParams(0x04, durationSec)); // 0x04 = FFT 累积时长（秒）
     }
 
     // ── 主动知识公开口的国实实现（Hook 已死——唯一消费者 Device::start 就地衍生
     //    [四十续回迁]，随基类声明域公开；纯函数纪律不变）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
     [[nodiscard]] QList<QByteArray> buildCommands(const PcapAcqMeta &) const override { return acqCommands(); }
-    // 看门狗 = 采集时长 + 2s 余量（Device 看门狗上表；超时=取消本次 run，重试权归协程体）。
+    // 重发节拍 = 采集时长 + 2s 余量（Device::onPreStart 上表）：到点即**重发 p0/p1 + 整斗
+    // 作废，本 run 从头收**——不是取消，重试权在设备层。
     [[nodiscard]] int expectedDurationMs(const PcapAcqMeta &meta) const override
     {
         return (meta.durationSec + 2) * 1000;
     }
 
 private:
-    // [worker] **重来一次**：清掉半截谱。触发 = 基类 dispatch_ 见 needInit 置位即派发——新 run
-    // 首包 + **重发之后的首包**（看门狗到点重发 p0/p1，本 run 从头收）。
-    // （原"以 meta 对象地址做 run 身份戳、首包见新戳即清"那套已随本口消亡：它**检测不出重发**
-    //   ——重发时 meta 是同一个对象。lastRun_ 成员一并删。）
-    void onInit(const std::shared_ptr<const PcapAcqMeta> &) override
+    // [worker] RX 判齐口（原 HfnlCollector 职责收编；返回 FramePtr——null=未齐 / 非null=齐+成品）：
+    // 裸累积 + 判齐 = 攒够宪法 allSpecByte——判齐是逻辑不是参数，与 meta 无关（meta 只在判齐后盖
+    // 帧时刻用）。未满即 return nullptr 继续收；**攒够即就地 consume（投处理器）+ 返回成品**（原
+    // consumeData 钩子的活随其处决前移至此——"子类判断数据已经收集完成，自己就已经可以着手
+    // consume"[用户]）。
+    //
+    // **料斗住在 rs 里，不再是本官邸成员**（2026-07-17 用户裁："RunState 里没有原始数据……
+    // 如果让 worker 线程在其他地方存储的话，就会遇到状态同步问题"）。原 buf_ 成员 + onInit
+    // 虚口 + needInit 原子位这三件套一并消亡，换来：
+    //   · **空斗 = 该从头收**：新 run 天生空斗；看门狗重发时主线程 store(nullptr) 整斗作废
+    //     ——**造斗这个动作本身就是"已初始化"**，不需要另一个变量记它（"数据自身代表着
+    //     needInit 语义"[用户]）；
+    //   · 主线程只动指针、碰不到斗里的字节 ⇒ 原先"主线程想清 [仅 worker] 缓冲就是数据竞争"
+    //     的撞点结构性消失；
+    //   · 斗随 rs 走 ⇒ 换 run 即换斗，旧残留没有机会脏到下一个 run。
+    [[nodiscard]] FramePtr onRX(const QByteArray &raw, RunState &rs) override
     {
-        buf_.clear();
-        buf_.reserve(HfnlConfig::allSpecByte);
-    }
-
-    // [worker] RX 政策口（原 HfnlCollector 职责收编）：裸累积 + 判齐 = 攒够宪法 allSpecByte
-    // ——判齐是逻辑不是参数，与 meta 无关（meta 只在判齐后盖帧时刻用）。
-    // 未满 Drop 继续收（默认 {Drop}）；**攒够即就地 consume + Decode 交成品**（原 consumeData
-    // 钩子的活随其处决前移至此——"子类判断数据已经收集完成，自己就已经可以着手 consume"[用户]）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &raw,
-                                const std::shared_ptr<const PcapAcqMeta> &meta) override
-    {
-        if (!meta)
-            return {}; // 谁解引用谁判空（判齐后盖帧时刻要读 *meta）
-        buf_.append(raw);
-        if (buf_.size() < HfnlConfig::allSpecByte)
-            return {}; // 未攒够：Drop 继续收
+        auto buf = rs.collector.load();
+        if (!buf) // 空斗 = 本 run 该从头收（新 run / 看门狗刚重发过）
+        {
+            buf = std::make_shared<QByteArray>();
+            buf->reserve(HfnlConfig::allSpecByte);
+            rs.collector.store(buf); // 造出来即"已初始化"——写数据与置位是同一个动作
+        }
+        buf->append(raw);
+        if (buf->size() < HfnlConfig::allSpecByte)
+            return nullptr; // 未攒够：null = 未齐，继续收
 
         // 判齐——**本官邸即消费者，就地投**：值拷 meta 盖帧时刻（此刻=帧完成时刻，落盘文件
         // 名用）直投自家处理器。processor_.submit 是 **[任意线程入口] 信号**（run() 里那条
         // QueuedConnection 派发到处理器 worker），故本函数虽在 [worker] 亦可直发——比原先
         // 跳一趟主线程再转投少一次线程跳，且盖帧时刻取在判齐当场、更准。
-        auto frame = std::make_shared<const QByteArray>(std::exchange(buf_, {}));
-        PcapAcqMeta stamped = *meta;
+        // **不摘斗**：成品走返回值直接交出去（基类 dispatch_ 判齐后 CAS 摘 run_ 槽止后续喂——
+        // 本 run 不会再进 onRX，斗留在 rs 里随 rs 亡即可）；返回值攥住 buf，看门狗那句
+        // collector.store(nullptr) 清的是斗指针、清不掉这个已经在手的返回值。
+        PcapAcqMeta stamped = *rs.meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
         stamped.frameTime = QDateTime::currentDateTime();
-        processor_.submit(frame, std::move(stamped));
-        return {RXRuling::Decode, false, *frame}; // 成果同时交协程（QByteArray 隐式共享，非深拷）
+        processor_.submit(buf, std::move(stamped)); // shared<QByteArray> → FramePtr 隐式加 const
+        return buf; // 非 null = 齐，返回的就是成品（隐式加 const；与 processor 那份隐式共享，非深拷）
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空
@@ -120,8 +126,8 @@ private:
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义未
     // 逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——UDP/IP/以太全
-    // 信封由 PcapHandle::onTX 裁决组包。看门狗超时后的"重发"= 协程重试重新发起
-    // run 再发本双包（重发权归协程体——对齐 V6 RestartReceive 的语义）。
+    // 信封由 PcapHandle::onTX 裁决组包。看门狗到点即**在同一个 run 内重发本双包**
+    // （Device::onWatchdogTimeout 直接再走一次 onPreStart——对齐 V6 RestartReceive 的语义）。
     [[nodiscard]] static QList<QByteArray> acqCommands()
     {
         static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,
@@ -141,6 +147,6 @@ private:
     }
 
     HfnlProcessor processor_; // 值成员（声明即所有权）：析构先 quit+wait 停 worker 再亡图
-
-    QByteArray buf_; // [仅 worker] 收集缓冲（onInit 清 / onRX 攒——同线程，无竞争）
+    // （原 buf_ [仅 worker] 收集缓冲已随"收集器住进 RunState"消亡——本官邸从此**无跨包状态**，
+    //   料斗跟着 run 走，见 onRX。）
 };
