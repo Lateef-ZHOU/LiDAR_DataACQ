@@ -1,5 +1,5 @@
 #pragma once
-#include <libserialport.h> // sp_parity（GMBSerial 默认值的串口词汇）
+#include "Device/Serial/SerialProtocol.h" // BaudRate/DataBits/StopBits 三枚举 + sp_parity（GMBSerial 默认值的串口词汇——二十三裁枚举化）
 #include <QtGlobal>
 
 // ============================================================
@@ -40,11 +40,11 @@ namespace AppConfig {
     // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——先并词典、后随官邸模式归常量店 SqafConfig；
     // 云台轴作动范围的唯一事实源是 SqafConfig::pan*/tilt*（SqafDevice::kModel 构造亦取此）。
 
-    // ── GMB 串口（libserialport 词汇：裸 int + sp_parity）─────────
+    // ── GMB 串口（强类型词汇：三枚举 [SerialProtocol.h] + sp_parity——二十三裁裸 int 升格）──
     namespace GMBSerial {
-        static constexpr int baudRate = 9600;
-        static constexpr int dataBits = 8;
-        static constexpr int stopBits = 1; // libserialport 只收 1/2（无 1.5）
+        static constexpr BaudRate baudRate = BaudRate::B9600;
+        static constexpr DataBits dataBits = DataBits::D8;
+        static constexpr StopBits stopBits = StopBits::One; // libserialport 只收 1/2（无 1.5）
         static constexpr sp_parity parity = SP_PARITY_NONE;
     } // namespace GMBSerial
 

@@ -1,15 +1,17 @@
 #pragma once
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <pcap.h>
 #include <QByteArray>
+#include <QDateTime>
 #include <QList>
 #include <QString>
-#include "Device/DeviceBase.h"       // DeviceBase / Device / DeviceLock
-#include "Device/HandleBase.h"       // Handle<> / RXRuling / TXRuling / DataCallback
-#include "Device/Pcap/PcapInfo.h"    // 网络词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
-#include "Device/Pcap/PcapAcqMeta.h" // 采集出处元数据 PcapAcqMeta + ProfilePhase（族级词汇——文件曾名 PcapCollector.h）
+#include "Algorithm/SO3.h"            // Actuation（PcapAcqMeta::world——本帧世界朝向作动量）
+#include "Device/DeviceBase.h"        // DeviceBase / Device / DeviceLock
+#include "Device/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
+#include "Device/Pcap/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
 
 // ============================================================
 // PcapDevice.h — 数采 的完整设备栈（Params + Handle + Device，一文件）
@@ -17,12 +19,13 @@
 //   PcapParams（扁平核心参数——四十二续两半边合一）
 //     → PcapHandle（协议栈具体类：Handle<PcapParams, PcapConn> 遗留接口全实现——pcap
 //       conn 四口 + buildFilter 谓词衍生 + RX/TX 两裁决 + 信号 moc 兑现；ARP 学习态住 PcapConn）
-//       → PcapDevice = Device<PcapHandle, PcapAcqMeta>（别名族根：锁骨架 + 状态机，型号子类直接继承）
+//       → PcapAcqMeta（运行词汇——二十三裁自 PcapAcqMeta.h 迁入）+ PcapDevice =
+//         Device<PcapHandle, PcapAcqMeta>（别名族根：锁骨架 + 状态机，型号子类直接继承）
 //
 // 连接/协议/运行层的通用行为已分别收进 Handle<>/DeviceCore-Device<H,T>
 // （见 HandleBase.h / DeviceBase.h——四十六修三单模板根 Handle<>），本文件里的具体类因此很薄——遂合并
-// 一文件。NetworkInterfaceInfo + 枚举独立在 PcapInfo.h（UI 组合框的轻量入口，不必为了
-// 数据结构拖进本文件的设备栈重依赖）。
+// 一文件。NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（原 PcapInfo.h，二十一裁改名——
+// UI 组合框的轻量入口，不必为了数据结构拖进本文件的设备栈重依赖）。
 // 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close、装饰接线连 const handle() 的
 // connectionChanged(bool) 信号（虚派发——本类 moc 兑现）。
 // ============================================================
@@ -33,7 +36,7 @@
 // 重叠，只是解释方式不同**[用户]：同一组数值，连接件读作开卡/过滤材料、协议件读作
 // 组包/应答/学习身份。一份数值两种解释——"信息重叠可以重复"判例随双类退役；ARPEntry/
 // arpTable 词汇一并消亡 [单对端模型：学习退化为 deviceMAC_ 活值更新，多对端需求出现时再
-// 复活表]）。核心参数先自写——更标准的参数形态待找 PcapInfo 取经 [用户预留]。
+// 复活表]）。核心参数先自写——更标准的参数形态待找 PcapProtocol（原 PcapInfo）取经 [用户预留]。
 //   开卡 = host.pcapDeviceName；过滤四元组 = 两 IP + 两端口（buildFilter 全材料）；
 //   组包六元组 = 两 MAC + 两 IP + 两端口；应答身份 = host.macAddress；学习种子 = deviceMAC
 //   （可空——学习活值住 PcapConn::arp 原子槽 [ArpState.deviceMAC]，本原件不漂移 [重连判据]）。
@@ -82,27 +85,36 @@ struct ArpState
 // PcapConn — 数采连接对象（2026-07-18：pcap_t 是 C 不透明类型、装不下字段，故仿 SerialConn 包
 // 一层 struct，把 policy 要的一切都收进来——"handle 子类状态全进 conn、params_ 只留 run 碰"[用户]）
 //
-//   ① 资源：pcap_t*（拆解知识唯一住删除器 close = pcap_close + delete，外来类型给不了析构）；
-//   ② **policy 配置 = 整体一份 PcapParams**（connOpen 一次性拷入，此后不变）：组包/应答要的本机
+// **三类数据定型（2026-07-18 十六裁：设备指针/构建器参数 const、运行期变量原子）**——句柄的
+// 并发契约写进类型：前两类构造即终身（const = "并发读安全"的编译期担保，谁想写谁编译不过），
+// 可变的只剩原子槽：
+//   ① 设备指针（const）：pcap_t*（拆解知识唯一住删除器 close = pcap_close + delete，外来类型
+//      给不了析构；const 成员不碍 delete）；
+//   ② 构建器参数（const）= 整体一份 PcapParams（connOpen 一次性拷入）：组包/应答要的本机
 //      MAC/IP、对端 IP、两端口全在其内——onRX/onTX 取材于 `conn->params.*`，不再读 params_。**不逐
-//      字段照抄**（"持有一个 PcapParams 成员不就行了"[用户 2026-07-18]）。构造后只读 ⇒ 并发读安全；
-//   ③ **运行态 = 一个原子槽 arp**（对仗 Device 的 run_/collector）：载荷 ArpState{deviceMAC,
-//      pending} 一体（见其注——**两态绑一起才能一次 exchange 原子完成"学 MAC + 摘挂起"**）。
-//      onRX[worker] exchange 学习、onTX[main] load + CAS 暂存，**原子即同步**——原
-//      BlockingQueuedConnection 阻塞交接连同其环等死锁窗口一并删除。
+//      字段照抄**（"持有一个 PcapParams 成员不就行了"[用户 2026-07-18]）；
+//   ③ 运行期变量 = 一个原子槽 arp（对仗 Device 的 run_）：载荷 ArpState{deviceMAC, pending} 一体
+//      （见其注——**两态绑一起才能一次 exchange 原子完成"学 MAC + 摘挂起"**）。onRX[worker]
+//      exchange 学习、onTX[main] load + CAS 暂存，**原子即同步**——原 BlockingQueuedConnection
+//      阻塞交接连同其环等死锁窗口一并删除。**指向物 const（shared_ptr<const ArpState>）即"先造
+//      好数据、再换指针"的申告**[十九裁原则①：他线程要访问的运行态 = 原子指针 + 不可变载荷，
+//      换手永远整块替换]。**"conn 原子 + 内部运行态原子"的二级形态在本类降
+//      不得**（十六裁用户自陈：主线程要在 arp 缺 MAC 时暂存 payload、worker 要清 pending 存
+//      deviceMAC——真两线程的账；Device 侧 collector 去原子化的判据"谁的线程谁的账"在此反向
+//      成立。无妨：写 arp 只在 ARP 帧与 send 时，**不是热路径**）。
 // 新连接新对象：学习态随旧 conn 湮灭、种子由 connOpen 从 params 重播——"断线重连清活值"
 // 结构性自动（原属地联动 onConnectionChanged 遂删）。
 // ============================================================
 struct PcapConn
 {
-    pcap_t *p = nullptr; // 资源（删除器 close 拆）
+    pcap_t *const p = nullptr; // ① 设备指针（构造即终身；删除器 close 拆）
 
-    // policy 配置：**整体持有一份 PcapParams**（2026-07-18 用户裁"你不用全部照抄 PcapParams 的成员，
-    // 持有一个 PcapParams 成员不就行了"）——connOpen 一次性拷入，构造后只读（组包/应答取材于此、
-    // 不读 params_）。原逐字段照抄（hostMAC/hostIPv4/…）纯冗余，一份 params 收口。
-    PcapParams params;
+    // ② 构建器参数：**整体持有一份 PcapParams**（2026-07-18 用户裁"你不用全部照抄 PcapParams 的成员，
+    // 持有一个 PcapParams 成员不就行了"）——connOpen 一次性拷入，const 即构造后只读（组包/应答
+    // 取材于此、不读 params_）。原逐字段照抄（hostMAC/hostIPv4/…）纯冗余，一份 params 收口。
+    const PcapParams params;
 
-    // 运行态一体（原子——worker 学 / main 用）：null = 全新未学（对端 MAC 未知、无挂起）。
+    // ③ 运行期变量一体（原子——worker 学 / main 用）：null = 全新未学（对端 MAC 未知、无挂起）。
     // **MAC/QByteArray 非平凡可拷贝、atomic<ArpState> 不成立**，故藏在 shared_ptr 后原子换手。
     std::atomic<std::shared_ptr<const ArpState>> arp;
 
@@ -137,7 +149,8 @@ struct PcapConn
 // pending} 一体——两态绑一起才能一次 exchange 原子完成"学 MAC + 摘挂起"，见 ArpState 注），
 // onRX[worker] exchange、onTX[main] load+CAS——**原子即同步**，原 BlockingQueuedConnection
 // 阻塞交接连同其环等死锁窗口（曾是真机观察点）一并删除；配置是 conn 构造期只读拷贝，并发读安全。
-// （定时补射未建——丢探测靠下次 send 再触发，穷人版自愈。）
+// （定时补射**不设**——2026-07-19 用户定案"不用再考虑"：丢探测靠下次 send 再触发，穷人版
+//   自愈即终态，本项销账。）
 // ============================================================
 class PcapHandle final : public Handle<PcapParams, PcapConn>
 {
@@ -252,7 +265,7 @@ private:
             return {RXRuling::Decode, false, UDPDatagram(raw).bodyView()};
         case FrameKind::ARPRequest:
             // 被问作答（问到谁、谁作答；tpa==本机由 BPF 预滤担保——不重复判）= Reject 形态：
-            // 不上抛、回发应答（基类投递主线程发送）。应答身份 = conn->params.host.macAddress（本机 MAC）。
+            // 不上抛、回发应答（基类 worker 当场经 connSend 直发 [十六裁]）。应答身份 = conn->params.host.macAddress（本机 MAC）。
             // （原 hostMAC.isNull() 兜底已删——2026-07-18 用户裁"hostMAC 是必然存在的，在
             //   NetworkInterface 上"：本机 MAC 由网卡枚举而来、构造性非空，给不存在的东西写
             //   防御分支反而掩盖"若真为空则 conn 组织出了 bug"这件事。isNull 若真发生 = 上游 bug，
@@ -264,8 +277,8 @@ private:
             // 对端匹配就地判（ip == conn->params.deviceIPv4）。**"学 MAC + 摘挂起" = 一次 exchange**
             // （2026-07-18 用户裁"两个原子叠起来不是原子了，直接把这俩绑起来"——原 store(MAC) +
             // exchange(pending) 两步中间会被 onTX 插入而漏发）：原地构造 {learned, 无挂起} 换入、
-            // 取出旧的 {_, oldPending}，判 oldPending——有即就地组包返 Reject（基类投递主线程发送，
-            // 派生类零自发送）。空 = 无挂起，纯学习支即 Drop。
+            // 取出旧的 {_, oldPending}，判 oldPending——有即就地组包返 Reject（基类 worker 当场
+            // 经 connSend 直发 [十六裁]，派生类零自发送）。空 = 无挂起，纯学习支即 Drop。
             const ARPReply reply(raw);
             if (reply.senderIP() != conn->params.deviceIPv4)
                 return {};
@@ -347,6 +360,48 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 }
 
 // ============================================================
+// ProfilePhase / PcapAcqMeta — 数采族级词汇：采集出处元数据（2026-07-19 二十三裁自
+// PcapAcqMeta.h 迁入——"和 serial 那边一样放进 PcapDevice"[用户]：与 SerialMoveMeta 住
+// SerialDevice.h 同格，50 行不足以单独成文件；原文件曾名 PcapCollector.h / PcapTask.h，
+// 2026-07-14 删减令后只剩 meta 词汇。管线词汇 = (FramePtr, PcapAcqMeta) 二元组）。
+// ============================================================
+
+// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：
+//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
+//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
+//   Middle —— 中间束：直接存。
+//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
+enum class ProfilePhase
+{
+    None,
+    First,
+    Middle,
+    Last
+};
+
+// PcapAcqMeta — 一次采集的运行参数 + 出处元数据（**唯一事实源**：协程创建期填齐经
+// RunAwaiter 上抬 shared<const>——设备共持兼状态位 [meta 即状态；原"weak 观测"注随
+// 2026-07-17 "RunState 里的 MetaT 不能是弱引用"裁作古]，命令/看门狗由 Device::start 经
+// 公开 build 口就地衍生 [四十续回迁]、判齐由官邸 onRX 以它为参照；判齐当场由官邸 onRX
+// 就地投帧）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；world 现取
+// 计划预算值。frameTime 创建期留空，由官邸在 onRX 判齐处盖章（帧完成时刻，落盘文件名用）。
+struct PcapAcqMeta
+{
+    int durationSec = 0;              // 采集时长（s）——看门狗时长是它的衍生物（官邸 expectedDurationMs 算）
+    bool save = false;                // 落盘开关
+    QDateTime sessionTime;            // 本轮会话时间键（落盘目录 / 图表时间轴分组）
+    QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
+    std::optional<Actuation> world{}; // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
+    ProfilePhase phase = ProfilePhase::None; // 风廓线组相位
+    QDateTime frameTime;              // 帧时刻（创建期空；官邸 onRX 判齐处盖章）
+
+    // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用）──
+    [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag; }
+    [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
+    [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }
+};
+
+// ============================================================
 // PcapDevice — 数采族根 = 模板实例本身（**别名声明，不设类**）
 //
 //   DeviceBase（锁骨架/非模板） ← DeviceCore<H,M>（状态机件） ← Device<H,M>（编排+看门狗）
@@ -360,5 +415,8 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 // 直投自家处理管线，协程零投帧动作。原数据链路钩子 consumeData 已随之处决）。
 // 两卡同连 = 两个子类实例并存（各自独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；
 // 多卡的选卡发生在协程造 meta / 挑设备处。
+// RunT 走默认 QByteArray（2026-07-19 十九裁运行期参数模板化——Hfnl 值语义字节斗；国耀常发流
+// 采集卡到站若需**双缓存**，自带 RunT 实例化即可，基类零消费不设限——**上交仍恒 FramePtr**
+// [二十裁]：双缓存只是收集内政，判齐成品照旧 QByteArray 上抬）。
 // ============================================================
 using PcapDevice = Device<PcapHandle, PcapAcqMeta>;

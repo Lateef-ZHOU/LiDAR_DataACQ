@@ -70,8 +70,8 @@ public:
     //    [四十续回迁]，随基类声明域公开；纯函数纪律不变）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
     [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const PcapAcqMeta>) const override { return acqCommands(); }
-    // 重发节拍 = 采集时长 + 2s 余量（Device::onPreStart 上表）：到点即**重发 p0/p1 + 整斗
-    // 作废，本 run 从头收**——不是取消，重试权在设备层。
+    // 重发节拍 = 采集时长 + 2s 余量（Device::onPreStart 上表）：到点即**重发 p0/p1 + 换新
+    // RunState 顶替（新斗天生空，从头收）**——不是取消，重试权在设备层 [十六裁改换载体]。
     [[nodiscard]] int expectedDurationMs(std::shared_ptr<const PcapAcqMeta> meta) const override
     {
         return (meta->durationSec + 2) * 1000; // 用者自解 meta->（全栈裁补：onPreStart 透传，不代解）
@@ -87,36 +87,37 @@ private:
     // **料斗住在 rs 里，不再是本官邸成员**（2026-07-17 用户裁："RunState 里没有原始数据……
     // 如果让 worker 线程在其他地方存储的话，就会遇到状态同步问题"）。原 buf_ 成员 + onInit
     // 虚口 + needInit 原子位这三件套一并消亡，换来：
-    //   · **空斗 = 该从头收**：新 run 天生空斗；看门狗重发时主线程 store(nullptr) 整斗作废
-    //     ——**造斗这个动作本身就是"已初始化"**，不需要另一个变量记它（"数据自身代表着
-    //     needInit 语义"[用户]）；
-    //   · 主线程只动指针、碰不到斗里的字节 ⇒ 原先"主线程想清 [仅 worker] 缓冲就是数据竞争"
-    //     的撞点结构性消失；
-    //   · 斗随 rs 走 ⇒ 换 run 即换斗，旧残留没有机会脏到下一个 run。
+    //   · **空斗 = 该从头收**：新 run 天生空斗；看门狗重发 = 换新 RunState 顶替（新斗亦天生空
+    //     ——十六裁：斗已去原子化 [仅 worker]，主线程连指针都不碰了）。**首包 reserve 即"已
+    //     初始化"**——写数据与置位是同一个动作（"数据自身代表着 needInit 语义"[用户]）；
+    //   · 主线程碰不到斗（普通成员、worker 独占）⇒ 原先"主线程想清 [仅 worker] 缓冲就是数据
+    //     竞争"的撞点结构性消失；
+    //   · 斗随 rs 走 ⇒ 换 run 即换斗，旧残留没有机会脏到下一个 run；
+    //   · **斗是值语义 QByteArray**（2026-07-19 十九裁运行期参数模板化：RunT 默认即它——
+    //     [仅 worker] 线程安全已定 ⇒ shared 壳免，每 run 的造斗 heap 亦免；判齐时 move 掏斗
+    //     上抬 FramePtr，一次 heap per 判齐）。
     [[nodiscard]] FramePtr onRX(const QByteArray &raw, std::shared_ptr<RunState> rs) override
     {
-        auto buf = rs->collector.load(); // 解自己收的 rs->（全栈裁：官邸解引用，不靠调用点 *rs）
-        if (!buf) // 空斗 = 本 run 该从头收（新 run / 看门狗刚重发过）
-        {
-            buf = std::make_shared<QByteArray>();
-            buf->reserve(HfnlConfig::allSpecByte);
-            rs->collector.store(buf); // 造出来即"已初始化"——写数据与置位是同一个动作
-        }
-        buf->append(raw);
-        if (buf->size() < HfnlConfig::allSpecByte)
+        QByteArray &buf = rs->collector; // 解自己收的 rs->；值斗直读直写——热路径零二级原子加载（十六/十九裁）
+        if (buf.isEmpty()) // 空斗 = 本 run 该从头收（新 run / 看门狗换的新载体——皆天生空）
+            buf.reserve(HfnlConfig::allSpecByte); // 首包预留即"已初始化"——写数据与置位是同一个动作
+        buf.append(raw);
+        if (buf.size() < HfnlConfig::allSpecByte)
             return nullptr; // 未攒够：null = 未齐，继续收
 
         // 判齐——**本官邸即消费者，就地投**：值拷 meta 盖帧时刻（此刻=帧完成时刻，落盘文件
         // 名用）直投自家处理器。processor_.submit 是 **[任意线程入口] 信号**（run() 里那条
         // QueuedConnection 派发到处理器 worker），故本函数虽在 [worker] 亦可直发——比原先
         // 跳一趟主线程再转投少一次线程跳，且盖帧时刻取在判齐当场、更准。
-        // **不摘斗**：成品走返回值直接交出去（基类 dispatch_ 判齐后 CAS 摘 run_ 槽止后续喂——
-        // 本 run 不会再进 onRX，斗留在 rs 里随 rs 亡即可）；返回值攥住 buf，看门狗那句
-        // collector.store(nullptr) 清的是斗指针、清不掉这个已经在手的返回值。
+        // **move 掏斗上抬成品**（十九裁值斗版的"不摘斗"）：斗搬进 shared<const>（QByteArray
+        // move 偷指针零深拷，一次 heap per 判齐而非 per 包），处理器与协程共享同一块成品；本
+        // run 就此结束（基类 dispatch_ 判齐后 CAS 摘 run_ 槽止后续喂——掏空的斗随 rs 亡，无人
+        // 再读；看门狗不碰斗——重发是换整个 rs，本 rs 的去留由判齐 CAS 分晓 [十六裁]）。
         PcapAcqMeta stamped = *rs->meta; // 非空是 RunState 的构造期不变量（startRun 门卫判过）
         stamped.frameTime = QDateTime::currentDateTime();
-        processor_.submit(buf, std::move(stamped)); // shared<QByteArray> → FramePtr 隐式加 const
-        return buf; // 非 null = 齐，返回的就是成品（隐式加 const；与 processor 那份隐式共享，非深拷）
+        const auto frame = std::make_shared<const QByteArray>(std::move(buf));
+        processor_.submit(frame, std::move(stamped));
+        return frame; // 非 null = 齐，返回的就是成品（与 processor 那份隐式共享，非深拷）
     }
 
     // 中止命令：数采硬件暂无 abort 字节协议，故不 override buildStopCommand（用基类默认空
@@ -126,8 +127,8 @@ private:
     // ── 采集启动命令（p0/p1 双包；原 HfnlTask::buildCommand，随"命令退化为数据"收口官邸）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义未
     // 逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——UDP/IP/以太全
-    // 信封由 PcapHandle::onTX 裁决组包。看门狗到点即**在同一个 run 内重发本双包**
-    // （Device::onWatchdogTimeout 直接再走一次 onPreStart——对齐 V6 RestartReceive 的语义）。
+    // 信封由 PcapHandle::onTX 裁决组包。看门狗到点即**同 meta 重发本双包**（换新 RunState
+    // 载体再走一次 onPreStart [十六裁]——对齐 V6 RestartReceive 的语义）。
     [[nodiscard]] static QList<QByteArray> acqCommands()
     {
         static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,

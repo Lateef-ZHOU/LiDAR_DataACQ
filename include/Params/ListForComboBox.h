@@ -7,10 +7,11 @@
 #include <QString>
 #include <libserialport.h> // 串口词汇（sp_parity，Parity 组合框的值类型）
 
-// 设备枚举从轻量 Info 文件取（UI→下层，方向正确）：Info 结构 + 枚举函数是设备域知识，但拆成独立
-// 文件而非随 Session/Handle/Device 主文件——UI 层不该为了一个数据结构被迫拖进 Task/Device 重依赖。
-#include "Device/Serial/SerialInfo.h" // SerialPortInfo / SerialInfo::availablePorts
-#include "Device/Pcap/PcapInfo.h"     // NetworkInterfaceInfo / PcapInfo::availableInterfaces
+// 设备枚举从轻量协议词汇文件取（UI→下层，方向正确）：Info 结构 + 枚举函数是设备域知识，但拆成
+// 独立文件而非随 Handle/Device 主文件——UI 层不该为了一个数据结构被迫拖进 Device 重依赖。
+// （二十一裁：两文件改名 XxxInfo.h → XxxProtocol.h、namespace 删除——枚举函数落全局。）
+#include "Device/Serial/SerialProtocol.h" // SerialPortInfo / availablePorts
+#include "Device/Pcap/PcapProtocol.h"     // NetworkInterfaceInfo / availableInterfaces
 
 // VTK
 #include <vtkColorTransferFunction.h>
@@ -103,11 +104,13 @@ public:
         if (!combo_) { return true; }
         QSignalBlocker blocker(combo_);
         combo_->setCurrentIndex(index);
+        refreshTip(); // blocker 压住了信号槽——闭合框 tip 手动跟上
         return true;
     }
 
 protected:
     void commitSelection() {
+        refreshTip(); // 用户改选：闭合框 tip 跟随当前项（先刷后报，与回调次序无关）
         if (callback_) { callback_(value(), combo_->currentText()); }
         if (label_ && messageCallback_) {
             messageCallback_(label_->text() + "：" + combo_->currentText());
@@ -126,10 +129,18 @@ protected:
             if (!tip.isEmpty()) { combo_->setItemData(combo_->count() - 1, tip, Qt::ToolTipRole); }
         }
         combo_->setCurrentIndex(index == -2 ? 0 : index);
+        refreshTip(); // 初值：setCurrentIndex 未必发信号（addItem 已自动选中 0 位即 no-op），手动兜
     }
 
 private:
     void onSelectionChanged() override { commitSelection(); }
+
+    // 闭合框本体 tooltip = 当前选中项的 tip（2026-07-19 用户令"改基类的行为即可"：条目级
+    // Qt::ToolTipRole 只在**展开的下拉列表**上生效，框体闭合时 Qt 不自动借用——遂在三个选中
+    // 变化点统一刷新：populateCombo 初值 / setValue 程序改 [blocker 压住信号，必须手动] /
+    // commitSelection 用户改。T2Tip 空默认的框（裸 int 族）刷进空串 = 无 tooltip，天然无害
+    // ——基类一改，pcap/serial 两框同得，具体类零改动）。
+    void refreshTip() { if (combo_) combo_->setToolTip(T2Tip(value())); }
 
     [[nodiscard]] int indexOfOption(const T &v) const {
         if (!options_ || options_->isEmpty()) { return -1; }
@@ -142,14 +153,15 @@ private:
 };
 
 // ------------------------------------------------------------
-// BaudRateListForComboBox —— 波特率（裸 int，libserialport sp_set_baudrate 直接吃）
+// BaudRateListForComboBox —— 波特率（强类型 BaudRate [SerialProtocol.h]；选项列表从 protocol
+// 拿——对仗 availablePorts。二十三裁枚举化：裸 int 与本地写死列表退场）
 // ------------------------------------------------------------
-class BaudRateListForComboBox final : public ListForComboBox<int> {
+class BaudRateListForComboBox final : public ListForComboBox<BaudRate> {
     Q_OBJECT public:
     explicit BaudRateListForComboBox(const QString &text,
-                                     std::function<void(const int &, const QString &)> callback,
+                                     std::function<void(const BaudRate &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const int defaultBaud = 9600,
+                                     const BaudRate defaultBaud = BaudRate::B9600,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBaud, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBaud);
@@ -157,23 +169,21 @@ class BaudRateListForComboBox final : public ListForComboBox<int> {
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200,
-        });
+        static const auto kPtr = std::make_shared<const OptionList>(availableBaudRates());
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
+    [[nodiscard]] QString T2String(const BaudRate &v) const override { return QString::number(qToUnderlying(v)); }
 };
 
 // ------------------------------------------------------------
-// DataBitsListForComboBox —— 数据位（裸 int，sp_set_bits 直接吃）
+// DataBitsListForComboBox —— 数据位（强类型 DataBits [SerialProtocol.h]；列表从 protocol 拿）
 // ------------------------------------------------------------
-class DataBitsListForComboBox final : public ListForComboBox<int> {
+class DataBitsListForComboBox final : public ListForComboBox<DataBits> {
     Q_OBJECT public:
     explicit DataBitsListForComboBox(const QString &text,
-                                     std::function<void(const int &, const QString &)> callback,
+                                     std::function<void(const DataBits &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const int defaultBits = 8,
+                                     const DataBits defaultBits = DataBits::D8,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBits);
@@ -181,21 +191,22 @@ class DataBitsListForComboBox final : public ListForComboBox<int> {
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{5, 6, 7, 8});
+        static const auto kPtr = std::make_shared<const OptionList>(availableDataBits());
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
+    [[nodiscard]] QString T2String(const DataBits &v) const override { return QString::number(qToUnderlying(v)); }
 };
 
 // ------------------------------------------------------------
-// StopBitsListForComboBox —— 停止位（裸 int，sp_set_stopbits 只收 1/2；1.5 档随 QSerialPort 一起裁掉）
+// StopBitsListForComboBox —— 停止位（强类型 StopBits [SerialProtocol.h]；列表从 protocol 拿。
+// libserialport 只收 1/2——1.5 档不存在于枚举，选项即全集）
 // ------------------------------------------------------------
-class StopBitsListForComboBox final : public ListForComboBox<int> {
+class StopBitsListForComboBox final : public ListForComboBox<StopBits> {
     Q_OBJECT public:
     explicit StopBitsListForComboBox(const QString &text,
-                                     std::function<void(const int &, const QString &)> callback,
+                                     std::function<void(const StopBits &, const QString &)> callback,
                                      std::function<void(const QString &)> messageCallback = {},
-                                     const int defaultBits = 1,
+                                     const StopBits defaultBits = StopBits::One,
                                      QObject *parent = nullptr) : ListForComboBox(
         text, sharedOptions(), defaultBits, std::move(callback), std::move(messageCallback), parent) {
         populateCombo(defaultBits);
@@ -203,10 +214,10 @@ class StopBitsListForComboBox final : public ListForComboBox<int> {
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{1, 2});
+        static const auto kPtr = std::make_shared<const OptionList>(availableStopBits());
         return kPtr;
     }
-    [[nodiscard]] QString T2String(const int &v) const override { return QString::number(v); }
+    [[nodiscard]] QString T2String(const StopBits &v) const override { return QString::number(qToUnderlying(v)); }
 };
 
 // ------------------------------------------------------------
@@ -225,9 +236,7 @@ class ParityListForComboBox final : public ListForComboBox<sp_parity> {
 
 private:
     static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{
-            SP_PARITY_NONE, SP_PARITY_EVEN, SP_PARITY_ODD, SP_PARITY_MARK, SP_PARITY_SPACE,
-        });
+        static const auto kPtr = std::make_shared<const OptionList>(availableParities());
         return kPtr;
     }
     [[nodiscard]] QString T2String(const sp_parity &v) const override {
@@ -243,13 +252,13 @@ private:
 };
 
 // ------------------------------------------------------------
-// SerialPortListForComboBox —— 串口选择（选项来自 SerialInfo::availablePorts）
+// SerialPortListForComboBox —— 串口选择（选项来自 availablePorts [SerialProtocol.h]）
 // ------------------------------------------------------------
 class SerialPortListForComboBox final : public ListForComboBox<SerialPortInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(SerialInfo::availablePorts());
+            std::make_shared<const OptionList>(availablePorts());
         return kPtr;
     }
 
@@ -273,13 +282,13 @@ private:
 };
 
 // ------------------------------------------------------------
-// NetworkInterfaceListForComboBox —— 网络接口选择（选项来自 PcapInfo::availableInterfaces）
+// NetworkInterfaceListForComboBox —— 网络接口选择（选项来自 availableInterfaces [PcapProtocol.h]）
 // ------------------------------------------------------------
 class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInterfaceInfo> {
     Q_OBJECT
     static OptionListPtr sharedOptions() {
         static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(PcapInfo::availableInterfaces());
+            std::make_shared<const OptionList>(availableInterfaces());
         return kPtr;
     }
 

@@ -10,7 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <QValidator>
-#include "Device/Pcap/PcapInfo.h" // MAC / IPv4 值对象（网络字面量词汇的唯一实现点——本文件两个网络控件全转委托）
+#include "Device/Pcap/PcapProtocol.h" // MAC / IPv4 值对象（网络字面量词汇的唯一实现点——本文件两个网络控件全转委托）
 #include "Params/LenientValidator.h"
 
 // ============================================================
@@ -268,7 +268,7 @@ private:
 
 
 // ------------------------------------------------------------
-// IPv4ParamForLineEdit —— T = IPv4（值对象，解析/格式化全委托 PcapInfo.h 的唯一实现点；
+// IPv4ParamForLineEdit —— T = IPv4（值对象，解析/格式化全委托 PcapProtocol.h 的唯一实现点；
 // 原本地 parse/format/validate 与 formatIPv4 的双版本随之消亡，toNetworkOrder 零消费者已删）
 // ------------------------------------------------------------
 class IPv4ParamForLineEdit final : public ParamForLineEdit<IPv4> {
@@ -313,7 +313,7 @@ private:
 
 // ------------------------------------------------------------
 // MACParamForLineEdit —— T = MAC（值对象，恒 6 字节为构造期不变量——原 validate(size==6)
-// 与 format 的长度特判随类型保证消亡；解析/格式化全委托 PcapInfo.h 的唯一实现点）
+// 与 format 的长度特判随类型保证消亡；解析/格式化全委托 PcapProtocol.h 的唯一实现点）
 // ------------------------------------------------------------
 class MACParamForLineEdit final : public ParamForLineEdit<MAC> {
     Q_OBJECT public:

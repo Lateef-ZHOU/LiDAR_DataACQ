@@ -96,15 +96,14 @@ set(INCLUDE_FILES
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
         # 协议政策（成帧/信封/甄别/组包）归各族 Handle（协议处理器家族已随通路重划处决）；
         # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Device 依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialInfo.h   # SerialPortInfo + SerialParams + availablePorts（UI 轻量入口）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialHandle（四原语 + onRX 成帧 + onTX 信封——Pelco-D 知识完整载体）+ SerialMoveMeta + SerialDevice（别名族根）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts（原 SerialInfo.h，二十一裁改名）
+        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封——帧词汇取 SerialProtocol）+ SerialMoveMeta + SerialDevice（别名族根）
         # Serial 型号层（sqaf 云台）：中间 4 字节的高层协议（词汇/角↔码/应答语义）随官邸走
         # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
         ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 主动知识公开口 + onRX 语义/判到位 + 词汇表/直发口 send*）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapAcqMeta.h    # 族级词汇 PcapAcqMeta + ProfilePhase（文件曾名 PcapCollector.h——收集器类已随删减令处决）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapInfo.h       # 网络词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo + availableInterfaces
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）+ PcapDevice（别名族根）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo + availableInterfaces（原 PcapInfo.h，二十一裁改名）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）+ PcapAcqMeta/ProfilePhase（二十三裁并入）+ PcapDevice（别名族根）
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）

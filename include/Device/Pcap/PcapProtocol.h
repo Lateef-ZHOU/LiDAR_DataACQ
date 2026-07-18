@@ -20,7 +20,10 @@
 // clang-format on
 
 // ============================================================
-// PcapInfo.h — 网络词汇底座（自下而上）+ 数采设备信息 / 枚举
+// PcapProtocol.h — 网络协议词汇底座（自下而上）+ 数采设备信息 / 枚举
+// （2026-07-19 二十一裁改名 [原 PcapInfo.h]：文件主体是**协议词汇**——值对象/帧族/甄别/
+//   谓词，Info 只是搭住的轻量 UI 入口，名随主体；namespace PcapInfo 同裁删除 ["意义不大"
+//   (用户)]，availableInterfaces 落全局。Serial 侧 SerialProtocol.h 同日仿此定形。）
 //
 // 层级自下而上（2026-07-11 用户裁"把这些层级都从下到上写好"）：
 //   ① 字面量值对象 MAC / IPv4 —— 不变量进构造期（SO3 判例）：各继承 QByteArray（2026-07-12
@@ -820,43 +823,41 @@ public:
 // （连接参数（PcapParams——四十二续扁平合一）住 PcapDevice.h；本文件只剩纯词汇底座 +
 //   本 UI 入口。）
 
-namespace PcapInfo
+// 设备枚举（namespace PcapInfo 已删 [二十一裁]，落全局——对仗 availablePorts [SerialProtocol.h]）：
+// GetAdaptersAddresses 列网卡，仅收以太网/Wi-Fi（Npcap managed mode 下两者帧格式统一为伪
+// 以太网帧）且 MAC 六字节者。
+[[nodiscard]] inline QList<NetworkInterfaceInfo> availableInterfaces()
 {
-    // 设备枚举：GetAdaptersAddresses 列网卡，仅收以太网/Wi-Fi（Npcap managed mode 下两者帧格式
-    // 统一为伪以太网帧）且 MAC 六字节者。
-    [[nodiscard]] inline QList<NetworkInterfaceInfo> availableInterfaces()
-    {
-        QList<NetworkInterfaceInfo> infos;
-        ULONG bufferSize = 0;
-        if (GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, nullptr, &bufferSize) != ERROR_BUFFER_OVERFLOW)
-            return infos;
-        for (;;)
-        {
-            const std::unique_ptr<BYTE[]> buffer(new BYTE[bufferSize]);
-            auto *allAdapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.get());
-            const ULONG result = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, allAdapters, &bufferSize);
-            if (result == ERROR_NO_DATA)
-                return infos;
-            if (result == ERROR_BUFFER_OVERFLOW)
-                continue;
-            if (result != NO_ERROR)
-                return infos;
-            for (const auto *adapter = allAdapters; adapter != nullptr; adapter = adapter->Next)
-            {
-                if (adapter->IfType != IF_TYPE_ETHERNET_CSMACD && adapter->IfType != IF_TYPE_IEEE80211)
-                    continue;
-                if (adapter->PhysicalAddressLength != 6)
-                    continue;
-                NetworkInterfaceInfo info;
-                info.friendlyName = QString::fromWCharArray(adapter->FriendlyName);
-                info.description = QString::fromWCharArray(adapter->Description);
-                info.pcapDeviceName = QStringLiteral("\\Device\\NPF_") + QString::fromLatin1(adapter->AdapterName);
-                info.macAddress = MAC(QByteArray(reinterpret_cast<const char *>(adapter->PhysicalAddress),
-                                                 MAC::Size)); // 六字节序列收编（长度==6 已过关）
-                infos.append(info);
-            }
-            break;
-        }
+    QList<NetworkInterfaceInfo> infos;
+    ULONG bufferSize = 0;
+    if (GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, nullptr, &bufferSize) != ERROR_BUFFER_OVERFLOW)
         return infos;
+    for (;;)
+    {
+        const std::unique_ptr<BYTE[]> buffer(new BYTE[bufferSize]);
+        auto *allAdapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.get());
+        const ULONG result = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr, allAdapters, &bufferSize);
+        if (result == ERROR_NO_DATA)
+            return infos;
+        if (result == ERROR_BUFFER_OVERFLOW)
+            continue;
+        if (result != NO_ERROR)
+            return infos;
+        for (const auto *adapter = allAdapters; adapter != nullptr; adapter = adapter->Next)
+        {
+            if (adapter->IfType != IF_TYPE_ETHERNET_CSMACD && adapter->IfType != IF_TYPE_IEEE80211)
+                continue;
+            if (adapter->PhysicalAddressLength != 6)
+                continue;
+            NetworkInterfaceInfo info;
+            info.friendlyName = QString::fromWCharArray(adapter->FriendlyName);
+            info.description = QString::fromWCharArray(adapter->Description);
+            info.pcapDeviceName = QStringLiteral("\\Device\\NPF_") + QString::fromLatin1(adapter->AdapterName);
+            info.macAddress = MAC(QByteArray(reinterpret_cast<const char *>(adapter->PhysicalAddress),
+                                             MAC::Size)); // 六字节序列收编（长度==6 已过关）
+            infos.append(info);
+        }
+        break;
     }
+    return infos;
 }

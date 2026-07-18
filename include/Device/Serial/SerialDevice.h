@@ -1,17 +1,13 @@
 #pragma once
 #include <atomic>
 #include <memory>
-#include <numeric>
-#include <optional>
 #include <libserialport.h>
-#include <QBuffer>
 #include <QByteArray>
-#include <QIODevice>
 #include <QList>
 #include <QString>
 #include "Device/DeviceBase.h"  // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h" // Handle<> / RXRuling / TXRuling / DataCallback
-#include "Device/Serial/SerialInfo.h" // SerialPortInfo + SerialParams + availablePorts（UI 层轻量入口，独立文件）
+#include "Device/Serial/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
 #include "Algorithm/SO3.h" // Actuation（SerialMoveMeta::value——角度目标 / 带符号速度的作动量词汇）
 
 // ============================================================
@@ -19,17 +15,44 @@
 //
 //   SerialParams（参数） + SerialConn（资源聚合 + pcap 形制 C 门面——纯数据 + 静态三口，拆解住删除器）
 //     → SerialHandle（协议栈具体类 [四十三续 Session/Handle 合并]：libserialport conn 四口 +
-//       onRX 成帧 + onTX 信封——Pelco-D 知识完整载体）
+//       onRX 成帧 + onTX 信封——帧结构词汇取 SerialProtocol.h 的 PelcoFrame [二十一裁迁出]）
 //       → SerialMoveMeta（运行词汇） + SerialDevice = Device<SerialHandle, SerialMoveMeta>（别名族根，官邸直接继承）
 //
 // 连接/协议/运行层的通用行为已分别收进 Handle<>/DeviceCore-Device<H,M>
 // （见 HandleBase.h / DeviceBase.h——四十六修三单模板根 Handle<>），本文件里的具体类因此很薄——遂
-// 合并一文件，减少文件数量（对仗 PcapDevice.h）。SerialPortInfo + 枚举独立在 SerialInfo.h
-// （UI 组合框的轻量入口，不必为了一个数据结构拖进本文件后半段的设备栈重依赖）。
+// 合并一文件，减少文件数量（对仗 PcapDevice.h）。SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立
+// 在 SerialProtocol.h（原 SerialInfo.h，二十一裁改名——UI/协议词汇不拖设备栈重依赖）。
 // ============================================================
 
-// （SerialParams 住 SerialInfo.h——参数内嵌 Info、同属连接前知识；SerialMoveMeta 原住
-//   SerialCollector.h，收集器家族随删减令处决后迁本文件别名之前——判到位逻辑进官邸 onRX。）
+// （SerialMoveMeta 原住 SerialCollector.h，收集器家族随删减令处决后迁本文件别名之前——判到位
+//   逻辑进官邸 onRX。）
+
+// ============================================================
+// SerialParams —— 云台串口连接参数（强类型词汇：三枚举 [SerialProtocol.h] + sp_parity——
+// 2026-07-19 二十三裁"要用枚举"，裸 int 三字段升格：合法档位即枚举成员，非法值编译不过）
+//
+// 2026-07-19 二十一裁自 SerialProtocol.h（原 SerialInfo.h）迁回宿主——跟 PcapParams 住
+// PcapDevice.h 对齐（"参数各归宿主类"判例补完 Serial 侧；当年住 Info 文件的理由是
+// Protocol<ParamT> 契约签名要认识它，随协议家族处决早已失效）。
+// 持整个 SerialPortInfo：枚举给出的设备信息原样入参，身份比较由 info 自己定义（按 portName）。
+// ============================================================
+class SerialParams
+{
+public:
+    SerialPortInfo portInfo;
+    BaudRate baudRate = BaudRate::B9600; // 底型值 = sp_set_* 实收 int（connOpen qToUnderlying 直喂）
+    DataBits dataBits = DataBits::D8;
+    StopBits stopBits = StopBits::One; // libserialport 只收 1/2（无 1.5）——档位即枚举全集
+    sp_parity parity = SP_PARITY_NONE;
+
+    bool operator==(const SerialParams &o) const
+    {
+        return portInfo == o.portInfo && baudRate == o.baudRate && dataBits == o.dataBits && stopBits == o.stopBits &&
+               parity == o.parity;
+    }
+
+    bool operator!=(const SerialParams &o) const { return !operator==(o); }
+};
 
 // ============================================================
 // SerialConn — 串口连接资源聚合 + **pcap 形制的 C 门面**（四十五修正案 + 修二）
@@ -51,7 +74,8 @@ struct SerialConn
     // C 回调形状（对位 pcap_handler：不透明 user 指针 + 数据块，函数指针无捕获）。
     using Handler = void (*)(void *user, const char *data, int len);
 
-    static constexpr int kChunkBytes = 256;  // 单轮最大读取（7B 帧绰绰有余）
+    static constexpr int kChunkBytes = 256;  // 单轮最大读取上限（**纯机制容量**——协议数字不进
+                                             //   本层：帧长归 policy 的 onRX 管 [二十裁]）
     static constexpr unsigned kPollMs = 100; // read_next 超时 = 促断标志轮询周期
 
     // 模仿 pcap_close（兼删除器——先后释放 [用户定序]：先串口 sp 双步拆、后 delete 小类
@@ -66,6 +90,9 @@ struct SerialConn
     // 模仿 pcap_loop（循环式包成回调式）：库内循环 = 带超时的阻塞读 + 促断标志边界检查，
     // 有数据才调回调（错误/超时的分派全在本壳内消化——回调侧无需再判，pcap 侧的
     // caplen != len 截断判在串口无对应物：字节流没有"标称长/实收长"双账，n 即真值）。
+    // **read_next 到一个字节就返回**（等首字节 ≤kPollMs、到即携当下所有可用字节返回，绝不等
+    // 凑满 buf）——"读到字节就交 onRX"[二十裁]：组帧是 policy 的事，本层不认识帧长，绝不等
+    // "凑一帧"才交（等帧读法 = 当前帧的集齐依赖下一帧字节到达，断流时永远差一口气 [用户判据]）。
     // 返回值同 pcap_loop 词汇：-2 = 被 breakLoop 打断、-1 = I/O 错。
     static int loop(SerialConn *c, const Handler callback, void *user)
     {
@@ -84,20 +111,27 @@ struct SerialConn
     // 模仿 pcap_breakloop：置促断标志（atomic 内同步零锁），loop 在 ≤kPollMs 边界退出。
     static void breakLoop(SerialConn *c) { c->break_.store(true, std::memory_order_relaxed); }
 
-    sp_port *port = nullptr;         // open 装配（找到即入住，删除器双步拆）
-    std::atomic<bool> break_{false}; // breakLoop → loop 退出（与会话门铃 stopGate_ 不同物）
+    // ── 三类数据定型（2026-07-18 十六裁：设备指针 const、运行期变量按线程归属定原子与否）——
+    // 本类无"构建器参数"一类：波特率等配置经 sp_set_* 全部写进设备本身，不留副本 ──
+    sp_port *const port = nullptr;   // ① 设备指针（构造即终身；open 装配，删除器双步拆）
+    std::atomic<bool> break_{false}; // ③ 运行期变量·跨线程（breakLoop[任意线程] 写 / loop[worker] 读
+                                     //   ——两线程的账才上原子；与会话门铃 stopGate_ 不同物）
 
-    // [仅 worker] 跨 read 的帧重组缓冲（2026-07-18 从 SerialHandle::buffer_ 迁入——"handle 子类
-    // 状态全进 conn"[用户]）：连接级 worker 独占状态本就该住连接对象（onRX 攒、随连接生灭，
-    // 新连接新缓冲，"跨会话残留"从此结构性不存在——原成员靠成帧扫 sync 兜残留的挂账消解）。
-    // 非原子：onRX 独占（worker），onTX 不碰——单线程访问无需同步。
+    // ③ 运行期变量·worker 独占 [仅 worker]：跨 read 的帧重组缓冲（2026-07-18 从 SerialHandle::
+    // buffer_ 迁入——"handle 子类状态全进 conn"[用户]）：连接级 worker 独占状态本就该住连接对象
+    // （onRX 攒、随连接生灭，新连接新缓冲，"跨会话残留"从此结构性不存在——原成员靠成帧扫 sync
+    // 兜残留的挂账消解）。**非原子**：单线程独占的运行态不上跨线程的账（十六裁判据"谁的线程谁的
+    // 账"——与 Device 侧 collector 去原子化同判据；onTX 不碰它）。（十九裁原则②补记：本斗
+    // "原则上不该挂句柄、为寿命绑定而挂"[用户]，**by-value 即其正形**；onTX[主] 经签名可见
+    // conn 而不碰 buffer——"他线程彻底不可见"的更强形制留作愿景。）
     QByteArray buffer;
 };
 
 // ============================================================
 // SerialHandle — 串口/云台协议栈具体类（四十三续 Session/Handle 合并：原 SerialSession
 // 类消亡，**遗留接口全在此实现**——句柄控制层 conn 四口 + 协议决策层 RX/TX 两口，
-// 一类收口）= **Pelco-D 信封知识的完整载体**
+// 一类收口）= **Pelco-D 成帧/裁决宿主**（帧结构词汇二十一裁迁 SerialProtocol.h 的
+// PelcoFrame——本类用词不造词：TX 构造 PelcoFrame、RX 扫描 + kindOf 过关）
 //
 // ── 句柄控制层（机制面，原 SerialSession）────
 // conn 四口：connOpen（找端口/开/配参——句柄一到手即交删除器接管 [四十五续]）/ connLoop
@@ -107,10 +141,11 @@ struct SerialConn
 // 全在 Handle<> 机件——[任意线程] 到手的句柄引用已被 promote 续命，与 worker 拆资源零竞态。
 //
 // ── 协议件（原 SerialHandle）──── **本官邸零成员**（2026-07-18）
-// RX 成帧 onRX [取 conn.buffer 重组 + tryExtractFrame；重组缓冲住 SerialConn，新连接新缓冲、
-// 跨会话残留结构性不存在] + TX 信封 onTX [makeFrame，纯函数不看 conn] + 两条长度契约
-// [FrameSize / CommandSize——SqafDevice 切帧 / 出词取用]。SyncByte 双栖 [TX 写头 / RX 扫头]
-// 随信封知识同住。本族零属地联动（UI 装饰直连本类信号——moc 兑现的虚派发体）。
+// RX 成帧 onRX [conn.buffer 滑窗：kindOf ≥7 判首窗、过关摘首帧 (拷 7 + 左移 7)、不过左移 1——
+// 二十二裁+修重铸，tryExtractFrame/QBuffer 伪装整套消亡] + TX 信封 onTX [构造 PelcoFrame，纯函数不看 conn]。帧结构知识
+// （定长 / 词长 / 帧头 / 校验和 / 组包）已随 PelcoFrame 迁 SerialProtocol.h [二十一裁]——
+// 本类用词不造词；SqafDevice 的切帧 / 出词长度契约亦改取 PelcoFrame::Size / CommandSize。
+// 本族零属地联动（UI 装饰直连本类信号——moc 兑现的虚派发体）。
 // ============================================================
 class SerialHandle final : public Handle<SerialParams, SerialConn>
 {
@@ -126,9 +161,8 @@ signals:
     // 唯一消费者 = UI 装饰（GMBDock 直连本 PMF）。
     void connectionChanged(bool connected) override;
 
-    // ── 两条公开长度契约（信封的对外全部知识——字节的**含义**不在此列）──
-    static constexpr int FrameSize = 7;   // RX 上抛步长（帧定长）：语义消费者按此切帧
-    static constexpr int CommandSize = 4; // TX 词汇 payload 定长 {cmd1, cmd2, d1, d2}
+    // （原两条公开长度契约 FrameSize / CommandSize 已随帧结构知识收编 PelcoFrame [二十一裁]
+    //   ——消费者改取 PelcoFrame::Size / PelcoFrame::CommandSize，协议词汇一站取齐。）
 
 private:
     // ══ 句柄控制层（conn 四口 [Handle<> 声明]——机制面：与 SerialConn 打交道，不懂协议；
@@ -144,8 +178,10 @@ private:
             return nullptr; // 空资源不包（删除器无条件解引用，聚合前判空归此）
         const std::shared_ptr<SerialConn> h(new SerialConn{p}, &SerialConn::close);
         const bool ok = sp_open(p, SP_MODE_READ_WRITE) == SP_OK &&
-                        sp_set_baudrate(p, params.baudRate) == SP_OK && sp_set_bits(p, params.dataBits) == SP_OK &&
-                        sp_set_parity(p, params.parity) == SP_OK && sp_set_stopbits(p, params.stopBits) == SP_OK &&
+                        sp_set_baudrate(p, qToUnderlying(params.baudRate)) == SP_OK &&
+                        sp_set_bits(p, qToUnderlying(params.dataBits)) == SP_OK &&
+                        sp_set_parity(p, params.parity) == SP_OK &&
+                        sp_set_stopbits(p, qToUnderlying(params.stopBits)) == SP_OK &&
                         sp_set_flowcontrol(p, SP_FLOWCONTROL_NONE) == SP_OK;
         return ok ? h : nullptr;
     }
@@ -206,74 +242,55 @@ private:
     // ══ 协议决策层（RX/TX 两口 [Handle<> 声明]——政策面：懂 Pelco-D，不碰句柄；联动
     //    纯虚已随属地化消亡 [四十六修三]，本族原空体 override 一并湮灭）══
 
-    // [worker] RX 裁决（基类纯虚的本族实现——裁决归此、动作归基类 [四十一续]）：**一次
-    // 进料抽一帧**（"目前可以认只有单包"[用户]——每进料恰一裁决，裁决循环已撤）：append
-    // 进 **conn 的重组缓冲** 后 QBuffer 伪装 QIODevice 复用 tryExtractFrame 抽一帧返 Decode；
-    // 无帧可抽（半帧未齐）返 Drop。余帧/半帧留缓冲随下次进料消化（角度回传流连续，延迟
-    // 一个 read 周期）。缓冲住 conn（2026-07-18——本官邸零成员）：新连接新缓冲，跨会话残留
-    // 结构性不存在。成帧零参政策——无取材（conn 只用它的 buffer 字段）。
+    // [worker] RX 裁决（基类纯虚的本族实现——裁决归此、动作归基类 [四十一续]）：**滑窗成帧**
+    // （2026-07-19 二十二裁重铸 + **修案补"防 >7"**——原"过关整批 move 上抛"只防了 <7、>7 时
+    // 整批裹尾；今**三支穷尽、各自单调**，"假使出现（按逻辑不该出现的）病态缓冲，代码也收敛
+    // 向正确方向"[用户]。tryExtractFrame/QBuffer 伪装整套消亡照旧）：
+    //   · **不足一帧（<7）**：留缓冲等下次进料——唯一的"等"支（不许左移：半帧头是合法在途）；
+    //   · **首窗不过关**：左移一字节即 Drop——每进料泄 1，下次进料再审（噪声容错的滑窗表达）；
+    //   · **首窗过关**：**摘首帧上抛 Decode**——拷前 7 字节 + 左移 7（"这个拷贝咽下了，7 字节
+    //     不如拷一个 double 吃力"[用户]）；余料留缓冲随后续进料消化（burst 每进料泄 7，角度流
+    //     连续至多延迟一个进料周期）——上抛恒为**恰一完整已过关帧**，不再裹尾。
+    // kindOf 改 ≥7 判首窗（见 SerialProtocol.h——整缓冲直喂，不必先裁窗）。缓冲住 conn（本官邸
+    // 零成员）：新连接新缓冲，跨会话残留结构性不存在。成帧零参政策——无取材（conn 只用 buffer
+    // 字段）。**协议数字唯一住协议层**[二十裁立、二十一裁宿主定格]：定长/帧头/校验和全在
+    // PelcoFrame::kindOf 一口，本口零协议知识——机制层 SerialConn::loop 只认容量上限、逐到即交
+    // （进料粒度可以是 1 字节，组帧对读法零假设）。
     [[nodiscard]] RXRuling onRX(const QByteArray &chunk, std::shared_ptr<SerialConn> conn) override
     {
-        conn->buffer.append(chunk); // 解自己收的 conn->（官邸解引用；conn 因果必非空，本口不判）
-        QBuffer cur(&conn->buffer);
-        cur.open(QIODevice::ReadOnly);
-        const auto frame = tryExtractFrame(&cur);
-        conn->buffer.remove(0, cur.pos()); // 丢弃已消费前缀（含跳过的噪声），余帧/半帧留到下次
-        if (!frame)
+        QByteArray &buf = conn->buffer; // 解自己收的 conn->（官邸解引用；conn 因果必非空，本口不判）
+        buf.append(chunk);
+        if (buf.size() < PelcoFrame::Size)
+            return {}; // 不足一帧：留缓冲等下次（"等"支——半帧头是合法在途，不许左移）
+        if (!PelcoFrame::kindOf(buf)) // ≥7：判首窗（kindOf 自含长度门，整缓冲直喂）
+        {
+            buf.remove(0, 1); // 首窗不过关：左移一字节即 Drop，下次进料再审
             return {};
-        return {RXRuling::Decode, false, *frame};
+        }
+        QByteArray frame = buf.first(PelcoFrame::Size); // 摘首帧：拷前 7（"咽下"——不如拷 double 吃力）
+        buf.remove(0, PelcoFrame::Size);                // 左移 7：余料留缓冲随后续进料消化
+        return {RXRuling::Decode, false, std::move(frame)};
     }
 
     // [主] TX 裁决（基类纯虚的本族实现——真信封政策 [修正案二]）：4B 词上 Pelco-D 信封
-    // 成 7B 帧（FF + 地址 + 校验和）Encode 下行。长度不对即 payload 非法——Drop 报败，
+    // 成 7B 帧——**构造 PelcoFrame 即组包**（"构造即完整报文"帧族判例，结构知识住协议文件
+    // [二十一裁]）Encode 下行。长度不对即 payload 非法——Drop 报败，
     // 不猜不补。**conn 一眼不看**（收 shared_ptr 与基类签名对齐，但 Pelco-D 信封是纯函数——
     // 地址固定、无学习态、无需 conn，故不判空不解引用：谁用谁判，本口不用）。
     [[nodiscard]] TXRuling onTX(const QByteArray &cmd, std::shared_ptr<SerialConn>) const override
     {
-        if (cmd.size() != CommandSize)
+        if (cmd.size() != PelcoFrame::CommandSize)
             return {};
         const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
-        return {TXRuling::Encode, true, makeFrame(p[0], p[1], p[2], p[3])};
+        return {TXRuling::Encode, true, PelcoFrame(p[0], p[1], p[2], p[3])};
     }
 
-    // 7 字节帧 + 校验（TX 信封内核，send 与官邸词汇测试共用）：FF 01 cmd1 cmd2 d1 d2 sum
-    // （地址固定 0x01；sum = (0x01+cmd1+cmd2+d1+d2) & 0xff，写 byte6）。
-    [[nodiscard]] static QByteArray makeFrame(const quint8 cmd1, const quint8 cmd2,
-                                              const quint8 d1 = 0, const quint8 d2 = 0)
-    {
-        quint8 b[FrameSize] = {SyncByte, 0x01, cmd1, cmd2, d1, d2, 0};
-        b[6] = std::accumulate(b + 1, b + 6, 0u) & 0xff;
-        return {reinterpret_cast<const char *>(b), FrameSize};
-    }
+    // （原 makeFrame TX 信封内核已升格 PelcoFrame 构造器 [二十一裁]——"构造即组包"随帧族判例
+    //   迁 SerialProtocol.h；SyncByte / FrameSize / CommandSize 三常量一并收编。）
 
-    // 成帧 + 完整性校验（消耗字节流）：从 QIODevice 找 sync → peek 余下 6B → 校验和。
-    // 成功：消费 7B 返回合法原始帧；坏 sync：消费跳过续扫（垃圾容错——串口噪声本职）；
-    // 数据不足：留字节返 nullopt 等下次。
-    // read(1) 扫 sync 比 peek(7)+skip 省 6 倍拷贝；成帧后 peek(6)+skip(6) 避免吃了又退。
-    [[nodiscard]] static std::optional<QByteArray> tryExtractFrame(QIODevice *dev)
-    {
-        if (dev->bytesAvailable() < FrameSize)
-            return std::nullopt; // 数据不够，连 buffer 都不必构造
-        QByteArray buffer(FrameSize, Qt::Uninitialized);
-        while (dev->bytesAvailable() >= FrameSize)
-        {
-            if (dev->read(buffer.data(), 1) != 1)
-                return std::nullopt;
-            if (static_cast<quint8>(buffer[0]) != SyncByte)
-                continue;
-            if (dev->peek(buffer.data() + 1, FrameSize - 1) != FrameSize - 1)
-                return std::nullopt;
-            const auto *p = reinterpret_cast<const unsigned char *>(buffer.constData());
-            const auto sum = std::accumulate(p + 1, p + 6, 0u) & 0xff;
-            if (p[6] != sum)
-                continue;
-            dev->skip(FrameSize - 1);
-            return buffer;
-        }
-        return std::nullopt;
-    }
-
-    static constexpr quint8 SyncByte = 0xff; // 帧头（TX makeFrame 写 / RX tryExtractFrame 扫——双栖同住）
+    // （原 tryExtractFrame 成帧提取器已随二十二裁**彻底消失**——"在新框架下已经没用了"[用户]：
+    //   滑窗成帧直接写在 onRX 体内 [append → kindOf → move/左移]，QIODevice 伪装、read/peek/skip
+    //   推进策略、<optional> 返回一并出局。）
 
     // （原 buffer_ 成员已迁 SerialConn::buffer——本官邸从此零成员，纯政策。）
 };

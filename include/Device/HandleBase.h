@@ -3,7 +3,6 @@
 #include <functional>
 #include <memory>
 #include <QByteArray>
-#include <QMetaObject>
 #include <QObject>
 #include <QSemaphore>
 #include <QString>
@@ -35,13 +34,16 @@ using FramePtr = std::shared_ptr<const QByteArray>;
 // （"目前可以认只有单包需要发送"[用户]——Serial 成帧余帧留缓冲，随下次进料消化）：
 //   · Decode：本帧已解码——payload = 解析产物，基类经 onData_ 同步上抛（视图安全：寿命
 //     = 本递交链）；
-//   · Reject：不上抛、回发响应——payload = 回发帧（**必须自持内存**：动作是投递主线程
-//     发送，TX 帧族构造即报文天然满足），对位 netfilter 的 REJECT（丢弃但给回应——
+//   · Reject：不上抛、回发响应——payload = 回发帧（worker 当场经 connSend 直发 [2026-07-18
+//     十六裁：connSend 本就 [任意线程] 原语且不碰 Handle 可变成员，原"投递主线程发送"的绕行
+//     删；同步消费即毕，寿命 = 本递交链与 Decode 同，"必须自持"随异步投递一并消亡——TX 帧族
+//     构造即报文照旧自足]），对位 netfilter 的 REJECT（丢弃但给回应——
 //     ARP 被问作答即此形态；学习毕补发挂起报文亦借此口出线 [四十四修正案："把动作标准
 //     化，就是为了避免自己 send"[用户]——派生类零自发送]）；
 //   · Drop：静默丢弃（不认识的种类 / 纯副作用支 [如 ARP 学习] / 半帧未齐 / 垫底）。
-//   · exit（正交附带）：本帧裁定断开连接——基类动作毕投递主线程 stop()
-//     （worker 不能自 join）。预留形制：三族现无产出点。
+//   · exit（正交附带）：本帧裁定断开连接——dispatch_ 把它作返回值交 connLoop，
+//     connLoop 见 true 即自断收 clean（十五裁·再结：返回值驱动，原"投递主线程
+//     stop()"的出口转内销删）。预留形制：三族现无产出点。
 // ============================================================
 struct RXRuling
 {
@@ -152,7 +154,8 @@ struct TXRuling
 //     自家类型默认删除器即拆解 [SleepConn]），atomic<weak_ptr<ConnT>> 观测，**强引用
 //     唯一住 run 栈**（连接寿命 = 栈变量作用域）。promote 保活 [任意线程]：未连接
 //     promote 空 = 拒发/no-op（**promote 归用点**——四十六修五 doSend 皮删：一行 promote
-//     样板不值一层皮，send / dispatch 的 Reject 支各自 `conn_.load().lock()` 现取）；断线
+//     样板不值一层皮，send 自 `conn_.load().lock()` 现取 [dispatch 侧已改 connLoop 参传
+//     （十五裁），Reject 直发亦不再 promote（十六裁）]）；断线
 //     下架次序 = 先 store({}) 降观测再 reset 放强引用（在飞 promote 者续命至用毕）。
 //     连接真值 = 句柄在架（isOpen = weak 非过期判）；"新连接新句柄对象"使 open 复位点
 //     纪律结构性消亡；
@@ -388,9 +391,10 @@ private:
     //   loop→dispatch），onRX 收 shared_ptr 自解、本闭包不判空（≠ Device::dispatch_ 判 rs 是问"有无
     //   任务"、答真问题非防错）：
     //   · Decode：产物同步上抛（视图安全——寿命 = 本递交链，下游落账即深拷）；
-    //   · Reject：回发帧投递主线程发送（发送调用面统一主线程；载荷自持——TX 帧构造即报文，值捕即
-    //     隐式共享保活）。**conn 值捕进投递闭包**（不再第二次 promote conn_——shared_ptr 拷贝保活到
-    //     主线程执行时，connSend 线程安全）；
+    //   · Reject：回发帧 **worker 当场直发**（2026-07-18 十六裁删 invokeMethod：connSend 是
+    //     [任意线程] 原语且不碰 Handle 可变成员 [Pcap sendpacket 与 loop 并发安全 / Serial 全双工 /
+    //     Sleep 的 sink 在锁外被喂、connSend 自取锁不重入]，绕主线程纯付延迟；conn 就在手、同步调
+    //     完即毕——载荷寿命 = 本递交链，与 Decode 同）。回发尽力而为：结果无人可报，弃值即申告；
     //   · Drop：无动作；
     //   · exit：**本帧裁定断连 → 返 true**（2026-07-18 用户裁"现在就改"）。**返回值驱动、connLoop
     //     自断**——不再 invokeMethod(stop()) 那条"出口转内销"（worker 发信号求主线程回来打断自己）：
@@ -407,8 +411,7 @@ private:
             onData_(r.payload);
             break;
         case RXRuling::Reject:
-            QMetaObject::invokeMethod(this, [this, conn, payload = r.payload]
-                                      { connSend(conn, payload); }); // 值捕 conn，不再第二次 promote
+            (void)connSend(conn, r.payload); // [任意线程] 原语 worker 直发——回发尽力而为，弃值即申告
             break;
         case RXRuling::Drop:
             break;

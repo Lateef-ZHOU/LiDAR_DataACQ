@@ -25,8 +25,9 @@
 //     从自己的交付槽取结果。不自我 resume、不管打断。
 //   · promise（定制句柄，frame 寿命）—— **不持设备句柄**（2026-07-17 用户裁："我不想让协程
 //     对象也参与到设备操作"）：只持一个**盲调用**的收尾闭包 cancelFn_（lambdaB，可变槽），
-//     由等待器每次挂起前填成 {dev.finishRun(lock)}；另有 const 成员闭包 onLockReleased_（lambdaA），
-//     内容就是调 lambdaB，Locker 构造时一次性注册给锁。**这与 dispatch_ + run_ 同一套路**：
+//     由等待器每次挂起前填成 {dev.finishRun(lock)}；另有**独苗闭包** onLockReleased_（lambdaA，
+//     promise 以 shared_ptr 唯一强持有 [十八裁指针化]），内容就是调 lambdaB，Locker 构造时把
+//     **份额**注册给锁（锁内降 weak 观测）。**这与 dispatch_ + run_ 同一套路**：
 //     const 闭包一次注册永不换手，只换它读的可变槽。打断两源：手动 stop（DeviceCoro::cancel）
 //     + **设备扔锁**（锁回调 → lambdaA → lambdaB——取消桥的新形态，见 DeviceBase 的 DeviceLock
 //     注）。打断的 resume 由设备 finishRun 摘出恢复器完成，promise 是 durable 的，故全程无
@@ -45,10 +46,21 @@ public:
         // void stop() 这个没必要了……现在协程对象可以 lambda 盲调了"）：当年要 stop() 是为了让
         // 协程握着 DeviceBase* 虚分派，而闭包由等待器就地成形——**那儿具体类型是现成的**，
         // 类型擦除发生在闭包边界，共同基类遂不必再背一个虚口。
+        // **十八裁盘查判免（不独苗化）**：其一，本槽从不被拷贝（enterAwait 移入、cancel
+        // exchange 移出，全程独份）；其二，即便有拷贝也无害——闭包体 {dev.finishRun(lock)}
+        // **自带放重入**（finishRun exchange 摘空即幂等 [用户："stop 本身就做了放重入"]），
+        // 真 one-shot 态在设备槽 run_ 与独苗 Resumer 里、不在本闭包——"停机句柄"是无状态
+        // 扳机，多扣一次打空。
         std::function<void()> cancelFn_;
-        // lambdaA：**const 成员闭包**——内容就是调 lambdaB；Locker 构造时一次性注册给锁，
-        // 设备扔锁即经它回头收本协程当前在等的那个 run。捕获 this 安全：promise 是 durable 的。
-        const std::function<void()> onLockReleased_ = [this] { cancel(); };
+        // lambdaA：**独苗闭包，promise 唯一强持有**（2026-07-19 十八裁指针化——原 const
+        // std::function 值语义流转：LockCallback 拷一份、锁再存一份，捕 this 的闭包**逃出
+        // promise 的寿命纪律**，安全全靠"锁 ⊆ Locker ⊆ 帧、promise 最后亡"的结构推理兜底
+        // [与 Resumer 同病：靠推理不靠类型]。今流转皆**份额**、锁内降 weak——promise 亡则
+        // 闭包亡，晚到的通知 promote 空、**结构性静默**）。内容就是调 lambdaB；Locker 构造
+        // 时注册份额给锁，设备扔锁即经它回头收本协程当前在等的那个 run。捕获 this 安全的账
+        // 从"durable 推理"换成**"独苗强引用在此，闭包寿命 = promise 寿命"**。
+        const std::shared_ptr<UniqueFn<void()>> onLockReleased_ =
+            std::make_shared<UniqueFn<void()>>([this] { cancel(); });
 
         // 返回类型即 DeviceCoro 本身（协程惯用法）：编译器在此自动找到 promise_type，无需
         // coroutine_traits 特化（那东西只能写在命名空间作用域，搬不进类，是段“魔法”）。
@@ -78,9 +90,9 @@ public:
                 fn();
         }
 
-        // 锁回调（lambdaA）出借——**协程体够不到自己的 promise**，故由 LockCallback 等待器
-        // 取出来交给 Locker 的构造。
-        [[nodiscard]] const std::function<void()> &lockCallback() const noexcept { return onLockReleased_; }
+        // 锁回调（lambdaA）**份额**出借——**协程体够不到自己的 promise**，故由 LockCallback
+        // 等待器取出来交给 Locker 的构造（拷走的是 shared_ptr 份额，闭包独苗不动）。
+        [[nodiscard]] const std::shared_ptr<UniqueFn<void()>> &lockCallback() const noexcept { return onLockReleased_; }
     };
 
     // 句柄持有者：默认空槽（h_ 为 null，isReady 真）；有参构造从 get_return_object 来。
@@ -146,15 +158,15 @@ private:
 // ============================================================
 struct LockCallback
 {
-    std::function<void()> cb;
+    std::shared_ptr<UniqueFn<void()>> cb;
 
     bool await_ready() const noexcept { return false; }
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
     {
-        cb = h.promise().lockCallback(); // 拷一份 const 闭包（它捕获的 promise 是 durable 的）
+        cb = h.promise().lockCallback(); // 拷的是**份额**不是闭包（十八裁指针化——闭包独苗在 promise）
         return false;                    // 不挂起，径直落 await_resume
     }
-    std::function<void()> await_resume() noexcept { return std::move(cb); }
+    std::shared_ptr<UniqueFn<void()>> await_resume() noexcept { return std::move(cb); }
 };
 
 // ============================================================
@@ -174,7 +186,11 @@ struct LockCallback
 // 恢复器是 await_suspend 就地成形的 **one-shot** lambda：捕获等待器（this）与续体（h），
 // 执行体"向等待器交付槽提交数据、向句柄恢复协程"，**用一次即 exchange 丢弃续体**（半程
 // 特效：幂等是闭包自身性质，谁重复调都打空）——恢复机制不出机制层（官邸/子类只见 meta
-// 纯数据）。捕获 this 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume
+// 纯数据）。**闭包装进独苗 Resumer、以 shared_ptr 递交**（2026-07-18 十七裁："罪在回调"——
+// std::function 拷贝即拷贝闭包，捕获的 h 与 exchange 位分裂成两份独立 one-shot [看门狗换
+// RunState 载体拷 onDone 即案发]；禁拷贝 + 份额递交后新旧载体共享同一只闭包，双 resume
+// 类型上不可能。另案"h 作静态"被否 [用户]：同类型等待器全局只许一个挂起——多卡扇出即撞死）。
+// 捕获 this 安全：Awaiter 是 co_await 全表达式临时量，寿命覆盖挂起到 resume
 // 完成。不自我 resume、不管打断——打断落在 promise（收尾闭包 + cancel）。
 // ============================================================
 template <typename DeviceT>
@@ -212,14 +228,14 @@ public:
         // 主动知识衍生与看门狗上表都在设备层 start 体内（四十续回迁）。
         return dev_.start(
             meta_, // 拷 shared 给设备（两家共持同一个 const 原件——唯一事实源，零拷贝）
-            [this, h](FramePtr frame) mutable
+            std::make_shared<Resumer>([this, h](FramePtr frame) mutable
             {
-                if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体
+                if (const auto once = std::exchange(h, {})) // one-shot：用一次即丢弃续体（独苗闭包，此位仅一份）
                 {
                     result_ = std::move(frame); // 向等待器提交数据
                     once.resume();              // 向句柄恢复协程
                 }
-            },
+            }), // 独苗闭包 + 份额递交（十七裁）——设备侧换 RunState 载体拷的是份额，不裂 one-shot
             lock_);
     }
 

@@ -6,7 +6,7 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel / Actuation（装配模型 + 作动量词汇）
-#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialMoveMeta>（设备栈；长度契约 SerialHandle::FrameSize/CommandSize 亦随之而来）
+#include "Device/Serial/SerialDevice.h" // 别名族根 SerialDevice = Device<SerialHandle, SerialMoveMeta>（设备栈；帧词汇 PelcoFrame [SerialProtocol.h] 亦随之而来——切帧/出词长度契约取其 Size/CommandSize）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（任务期常量 / kModel 作动范围直读）
 
 // （常量店已独立成 SqafConfig.h——型号夹宪法，夹内皆可读、夹外不可及；UI 型号页
@@ -90,8 +90,9 @@ public:
 private:
     // ── RX 政策口（覆写 Device 私有虚 onRX，[worker]——原 parseData 语义解析 + SerialCollector
     //    家族判到位收编一站；收集器家族已随删减令处决）──────
-    // 政策宿主 SerialHandle 成帧后上抛**完整已校验帧**（信封归 Handle，语义归官邸；现逐帧
-    // 上抛——FrameSize 步长切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗
+    // 政策宿主 SerialHandle 成帧后上抛**恰一完整已过关帧**（信封归 Handle，语义归官邸；二十二
+    // 裁·修定形：Handle 每进料至多摘一帧 [拷 7 + 左移 7]，恰 7 字节上抛——PelcoFrame::Size 步长
+    // 切帧循环对单帧退化兼容，防御性保留）：折进 angle_ 滑窗
     // [cur_h, cur_v, prev_h, prev_v]，本批出现过经纬度应答才判到位，顺手刷状态栏实时角度
     // （AppStatusBar setter 是 signal，跨线程安全）。判到位（原 Angle/Direc 收集器判据，
     // 种类分派收在此）：速度归零（cur == prev——设备同源同精度，严格 ==；滑窗初值 0 只存活
@@ -105,7 +106,7 @@ private:
     {
         const SerialMoveMeta &meta = *rs->meta; // 官邸解自己收的 rs->（非空 = RunState 构造期不变量，门卫判过）
         bool got = false;
-        for (qsizetype i = 0; i + SerialHandle::FrameSize <= frames.size(); i += SerialHandle::FrameSize)
+        for (qsizetype i = 0; i + PelcoFrame::Size <= frames.size(); i += PelcoFrame::Size)
             got |= fold(frames.constData() + i);
         if (!got)
             return nullptr; // 无经纬度应答：未齐，继续等
@@ -182,13 +183,14 @@ private:
         return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
     }
 
-    // 4B 命令 payload 成词内核（长度契约取政策宿主 SerialHandle 的 CommandSize——只借长度，不借含义）。
+    // 4B 命令 payload 成词内核（长度契约取协议词汇 PelcoFrame::CommandSize [二十一裁迁址]——
+    // 只借长度，不借含义）。
     [[nodiscard]] static QByteArray makeCommand(const quint8 cmd1, const quint8 cmd2,
                                                 const quint8 d1 = 0, const quint8 d2 = 0)
     {
-        const char b[SerialHandle::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
-                                                   static_cast<char>(d1), static_cast<char>(d2)};
-        return {b, SerialHandle::CommandSize};
+        const char b[PelcoFrame::CommandSize] = {static_cast<char>(cmd1), static_cast<char>(cmd2),
+                                                 static_cast<char>(d1), static_cast<char>(d2)};
+        return {b, PelcoFrame::CommandSize};
     }
 
     enum Direction : quint8

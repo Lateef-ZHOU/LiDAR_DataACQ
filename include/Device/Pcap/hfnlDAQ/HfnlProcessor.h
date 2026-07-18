@@ -20,7 +20,7 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/PcapAcqMeta.h" // ProfilePhase / PcapAcqMeta（采集参数词汇——协程自持随帧交官邸下发；文件曾名 PcapCollector.h）
+#include "Device/Pcap/PcapDevice.h" // ProfilePhase / PcapAcqMeta（采集参数词汇——协程自持随帧交官邸下发；二十三裁并入数采族根文件）
 #include "Device/HandleBase.h" // FramePtr（帧词汇——设备栈底座）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"

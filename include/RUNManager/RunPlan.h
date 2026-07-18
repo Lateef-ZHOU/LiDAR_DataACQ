@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <QVector>
 #include "Algorithm/SO3.h"          // Actuation / SO3 / WorldModel（世界↔云台换算就地写：toOrientation/inverse/toAngles）
-#include "Device/Pcap/PcapAcqMeta.h" // ProfilePhase（每束在风廓线波束组里的角色；采集出处词汇住数采族根——文件曾名 PcapCollector.h）
+#include "Device/Pcap/PcapDevice.h" // ProfilePhase（每束在风廓线波束组里的角色；族级词汇二十三裁并入数采族根文件）
 
 // ============================================================
 // RunPlan — 一次采集运行的"计划"：世界目标 → 已排序 / 已校验的云台波束序列（可迭代）
