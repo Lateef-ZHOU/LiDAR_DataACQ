@@ -61,9 +61,10 @@ private:
 //   · **promise 出生自造本锁、回调焊死**（二十六裁创建权移交——原"Locker 造锁装回调"的
 //     取出-安装-放回消亡），DeviceBase::releaseLock 摘出本锁后调它；
 //   · 协程遂**不必持设备句柄**（"我不想让协程对象也参与到设备操作"[用户]）——它只握一个
-//     盲调用的 std::function，由等待器每次挂起前填成 {dev.finishRun(lock)}。
+//     盲调用的 std::function，由等待器族根在启动成功后登记为 [awaiter]{ onCanceled(); }
+//     （单设备版内容 = dev.finishRun(lock)；登记期 = 挂起存活期 [二十九裁]）。
 // 这正是 dispatch_ + run_ 的同一套路：**const 闭包一次注册永不换手，只换它读的可变槽**。
-// 协程取消现有两源：手动 stop（DeviceCoro::cancel）+ 设备扔锁（本回调）；看门狗超时不再
+// 协程取消现有两源：手动 stop（持有者协程槽 reset → ~DeviceCoro）+ 设备扔锁（本回调）；看门狗超时不再
 // 是取消源——它改作**超时重发**（见 Device::onWatchdogTimeout）。
 // ============================================================
 class DeviceLock
@@ -847,7 +848,7 @@ private:
 //
 // 取锁句柄：协程把 locker.lock() 传给 RunAwaiter——它既是 start 的鉴权凭据，也是收 run 的
 // 凭据（等待器的取消闭包即 {dev.finishRun(lock)}，与 start(…, lock) 对称：**持锁者开 run、
-// 持锁者收**）。锁不外泄给 RUNManager——手动 stop 走 DeviceCoro::cancel；设备扔锁走锁自带
+// 持锁者收**）。锁不外泄给 RUNManager——手动 stop 走协程槽 reset（~DeviceCoro 打 cancel_）；设备扔锁走锁自带
 // 的回调（见 DeviceLock 注）。
 // ============================================================
 template <typename... Devs>

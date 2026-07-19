@@ -164,18 +164,19 @@ private:
     // ── 自持采集测试（start/stop/协程体三件套，对仗 RUNDock 的标定指向）──
     bool startTest(const int durationSec, const bool save)
     {
-        if (!testCoro_.isReady())
+        if (testCoro_ && !testCoro_->done())
         {
             showMsg_("采集卡 测试正在进行中");
             return false;
         }
-        testCoro_ = runTestCoro(durationSec, save);
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略（二十八裁）。
+        testCoro_.reset(new DeviceCoro(runTestCoro(durationSec, save)));
         return true;
     }
 
     void stopTest()
     {
-        testCoro_.cancel();
+        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op，二十八裁）
         showMsg_("采集卡 测试已停止");
     }
 
@@ -255,5 +256,5 @@ private:
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
-    DeviceCoro testCoro_;
+    std::unique_ptr<DeviceCoro> testCoro_;
 };

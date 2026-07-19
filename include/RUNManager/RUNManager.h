@@ -30,15 +30,16 @@
 // ============================================================
 //   · start  函数：只判协程槽空闲，启协程（拿锁 / 报错 / 收尾全在协程内——锁由 promise
 //                  出生自造 [二十六裁]）
-//   · stop   函数：调本模块协程的 DeviceCoro::cancel()——直接调 promise 的取消闭包 cancel_，
-//                  唤醒当前挂起的等待器取消（空闲 / 已结束协程自动 no-op）
+//   · stop   函数：协程槽 reset()——~DeviceCoro 经 promise 的取消闭包 cancel_ 唤醒当前
+//                  挂起的等待器再拆帧（空槽 no-op、已结束帧 cancel 打空只拆帧）
 //   · 协程体：     acquire 阶段 Locker 收 promise 自造锁（SelfLock 取）+ 逐台 tryLock；出口
 //                  ~Locker 逐台 releaseLock
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发）：
-//   · 手动 stop → 本模块 Coro_.cancel() → promise 取消闭包 cancel_ → 等待器挂起前填好的收尾槽
-//     finishAwait_ = {dev.finishRun(lock)} → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//   · 手动 stop → 本模块 Coro_.reset()（~DeviceCoro）→ promise 取消闭包 cancel_ → 收尾槽
+//     finishAwait_（等待器族根启动成功后登记，打回等待器 onCanceled——单设备版 =
+//     dev.finishRun(lock)）→ 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
 //   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁 weak promote → cancel_（同上收场）
 //     ——**哪怕在跑的是别的设备**（取消桥的新形态，见 DeviceBase 的 DeviceLock 注）。
 //   **看门狗不再是中断源**（2026-07-17）：到点 = **同 meta 重发命令 + 重新起表**，run 不收
@@ -65,7 +66,7 @@ public:
           daq_(statusBar, this),
           appStatus_(statusBar)
     {
-        // 取消两条路殊途同归到 promise 的 cancel_ 闭包：手动 stop 经 DeviceCoro::cancel 直接调；
+        // 取消两条路殊途同归到 promise 的 cancel_ 闭包：手动 stop 经协程槽 reset（~DeviceCoro）；
         // **设备主动断开时自己扔锁** → 锁 weak promote → cancel_（锁由 promise 出生自造、回调
         // 焊死 [二十六裁]）。
         // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 open/close/startAcq 调）。
@@ -113,7 +114,7 @@ public:
     bool startAcq(Actuation zeroPose, QVector<double> worldAzimuths, double worldElevation,
                   int durationSec, QString tag)
     {
-        if (!acqCoro_.isReady())
+        if (acqCoro_ && !acqCoro_->done())
         {
             appStatus_.showMessage("采集正在进行中");
             return false;
@@ -124,17 +125,20 @@ public:
             appStatus_.showMessage("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
             return false;
         }
-        // gapSec（云台沉降等待）用本模块自持默认；save 暂固定 true。
-        acqCoro_ = runAcqCoro(std::move(plan), durationSec,
-                              kSettleSec, /*save=*/true, std::move(tag));
+        // gapSec（云台沉降等待）用本模块自持默认；save 暂固定 true。裸 new 是刻意的：
+        // make_unique 走转发必索 move（DeviceCoro 不可动），同类型 prvalue 进 new 表达式
+        // 直构堆对象（保证省略）——见 DeviceCoro 类注 [二十八裁]。
+        acqCoro_.reset(new DeviceCoro(runAcqCoro(std::move(plan), durationSec,
+                                                 kSettleSec, /*save=*/true, std::move(tag))));
         return true;
     }
 
     void stopAcq()
     {
-        // 不碰设备：直接调本模块协程 promise 的取消闭包 cancel_，唤醒当前挂起的等待器，
-        // 由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → Locker 释放锁。
-        acqCoro_.cancel();
+        // 不碰设备：槽 reset——~DeviceCoro 经 promise 取消闭包 cancel_ 唤醒当前挂起的等待
+        // 器，由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → Locker 释放锁；
+        // 随即帧毁 promise 亡（停止协程即释放 promise；空槽自动 no-op [二十八裁]）。
+        acqCoro_.reset();
         appStatus_.showMessage("采集已停止");
     }
 
@@ -146,14 +150,14 @@ private:
     static constexpr int kSettleSec = 2;
 
     // ── 协程任务体（header-only 内联）────────────────────────
-    // 返回 DeviceCoro（协程惯用法，自身即返回类型）：movability 在 DeviceCoro 自己身上，
-    // 按值灌进下面的协程槽，重赋值即移动赋值（停旧帧 + 接管新帧）。合并后协程已极简，
-    // 不再单开 .cpp。
+    // 返回 DeviceCoro（协程惯用法，自身即返回类型）：不可拷不可动 [二十八裁]——
+    // get_return_object 的 prvalue 保证省略直达 new 表达式、进 unique_ptr 槽。
+    // 合并后协程已极简，不再单开 .cpp。
 
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
     // （真实世界朝向，随 PcapAcqMeta 上任务）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
-    // 用完即弃，coro 不持有它。Locker 现场 new per-run 锁，任何出口 RAII 释放并销毁。
+    // 用完即弃，coro 不持有它。per-run 锁由 promise 出生自造（SelfLock 取），任何出口 RAII 释放。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
     DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
@@ -229,11 +233,11 @@ private:
     const AppStatusBar &appStatus_;
 
     // ── 协程槽 ─────────────────────────────────────────────
-    // 按值持有 DeviceCoro——start 重赋值（移动赋值）时，DeviceCoro 自己整套停掉旧帧
-    // （teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为 null，isReady 真）。锁不是
-    // 成员——每次 run 由协程内 Locker 现场 new 一把 per-run 锁，随协程出口而亡（与 Task 对称）。
-    // 取消：stop 直接调 promise 的 cancel_（DeviceCoro::cancel）；断联连坐经设备的 releaseLock →
-    // 锁 weak promote → cancel_。设备自测试的槽已随协程迁各型号
+    // unique_ptr 包装持有 [二十八裁]：DeviceCoro 不可拷不可动、五件只手写析构——空/换/停的
+    // 槽语义全在包装上（start reset(new …) 同类型 prvalue 直构保证省略、停车 reset()、空闲
+    // 判定 = !槽 || done，判空归消费端）。锁不是成员——per-run 锁由 promise 出生自造
+    // [二十六裁]，随协程帧亡。取消：stop reset 经 ~DeviceCoro 打 cancel_；断联连坐经设备的
+    // releaseLock → 锁 weak promote → cancel_。设备自测试的槽已随协程迁各型号
     // 模块 / RUNDock——跨持有者互斥由设备锁保证，不需要槽住在同一处。
-    DeviceCoro acqCoro_;
+    std::unique_ptr<DeviceCoro> acqCoro_;
 };

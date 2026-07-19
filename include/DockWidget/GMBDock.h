@@ -224,29 +224,30 @@ private:
     // ── 自持云台测试（start/stop/协程体三件套；角度/方向共享一槽——同一时刻只能一种）──
     bool startAngleTest(Actuation target)
     {
-        if (!testCoro_.isReady())
+        if (testCoro_ && !testCoro_->done())
         {
             showMsg_("云台 角度测试正在进行中");
             return false;
         }
-        testCoro_ = runAngleTestCoro(std::move(target));
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略（二十八裁）。
+        testCoro_.reset(new DeviceCoro(runAngleTestCoro(std::move(target))));
         return true;
     }
 
     bool startDirecTest(Actuation velocity)
     {
-        if (!testCoro_.isReady())
+        if (testCoro_ && !testCoro_->done())
         {
             showMsg_("云台 方向测试正在进行中");
             return false;
         }
-        testCoro_ = runDirecTestCoro(std::move(velocity));
+        testCoro_.reset(new DeviceCoro(runDirecTestCoro(std::move(velocity))));
         return true;
     }
 
     void stopTest()
     {
-        testCoro_.cancel();
+        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op，二十八裁）
         showMsg_("云台 测试已停止");
     }
 
@@ -274,7 +275,7 @@ private:
         co_return true;
     }
 
-    // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.cancel → null。
+    // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.reset() → cancel_ 闪 null。
     DeviceCoro runDirecTestCoro(Actuation velocity)
     {
         Locker locker(co_await SelfLock{}, runManager_.ptz());
@@ -391,5 +392,5 @@ private:
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
     // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
-    DeviceCoro testCoro_;
+    std::unique_ptr<DeviceCoro> testCoro_;
 };

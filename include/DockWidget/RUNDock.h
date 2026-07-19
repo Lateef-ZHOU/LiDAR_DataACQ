@@ -241,12 +241,13 @@ private slots:
     // 设备栈调用面）——与云台自测试（GMBDock）/ 采集 RUN 的互斥由设备锁天然保证（占用则失败弹消息）。
     void gotoPose(const double pan, const double tilt)
     {
-        if (!pointingCoro_.isReady())
+        if (pointingCoro_ && !pointingCoro_->done())
         {
             status_.showMessage("云台 指向正在进行中");
             return;
         }
-        pointingCoro_ = runPointingCoro({pan, tilt});
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略（二十八裁）。
+        pointingCoro_.reset(new DeviceCoro(runPointingCoro({pan, tilt})));
     }
 
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
@@ -428,5 +429,5 @@ private:
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的指向 cancel 到 co_return，设备（RUNManager
     // 成员，声明先于各 Dock）此时仍活着。
-    DeviceCoro pointingCoro_;
+    std::unique_ptr<DeviceCoro> pointingCoro_;
 };
