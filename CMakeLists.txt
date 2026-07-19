@@ -112,11 +112,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（主动知识公开口 + onRX 累积/判齐/就地投帧 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/SleepDevice.h   # SleepHandle + SleepDevice
-        # Sleep 型号层（stdSleep：虚拟设备，"厂商"即 C++ 标准库 std::cv/chrono）——结构对仗真实设备
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/SleepProtocol.h # 睡眠纯词典（毫秒数↔字节）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepConfig.h # 型号夹宪法（常量店独立成文件）
-        ${CMAKE_SOURCE_DIR}/include/Device/Sleep/stdSleep/StdSleepDevice.h # 型号官邸（主动知识公开口 + onRX——meta=毫秒数）
+        # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h

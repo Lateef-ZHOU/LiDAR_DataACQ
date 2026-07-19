@@ -92,9 +92,10 @@ struct TXRuling
 //   Handle<ParamT, ConnT>（QThread 直系模板单根：会话机件 [start/stop/run 重连环形/
 //     门铃全协议私有/句柄观测] + 型化 [params_/ConnT] + 协议件 [双向裁决器/上抛出口]
 //     + 虚信号发射点）
-//     ← PcapHandle / SerialHandle / SleepHandle（具体：Q_OBJECT + signals:
-//        connectionChanged override [moc 兑现发射体] + 四原语 + 两裁决；联动动作属地化
-//        ——需要者自连自家信号 [Pcap 种子槽]，不需要者零接线 [Serial/Sleep]）
+//     ← PcapHandle / SerialHandle（具体：Q_OBJECT + signals:
+//        connectionChanged override [moc 兑现发射体] + 四原语 + 两裁决；现两族皆零联动
+//        零自连 [Pcap 种子已改 connOpen 拷入]。原第三族 SleepHandle 随 Sleep 伪设备
+//        整族退役 [二十四裁——沉降等待改协程 SleepAwaiter]）
 //
 // ── 派生类实现面 = 两族六口（四十六修五定名，用户裁）────
 //   · **句柄控制层（conn 前缀）**：connOpen / connLoop / connBreak / connSend——一族
@@ -151,7 +152,7 @@ struct TXRuling
 //     （四十五续 + 修正案定形：单资源直入 shared_ptr [pcap_t 注入 &pcap_close]；多件
 //     连接级状态与资源**同生共死**则聚合纯数据小类、拆解住注入删除器不住析构
 //     [SerialConn{port, break_} 注入 SerialConn::close；修二升格 pcap 形制 C 门面]；
-//     自家类型默认删除器即拆解 [SleepConn]），atomic<weak_ptr<ConnT>> 观测，**强引用
+//     自家类型默认删除器即拆解 [原 SleepConn 判例，族已退役]），atomic<weak_ptr<ConnT>> 观测，**强引用
 //     唯一住 run 栈**（连接寿命 = 栈变量作用域）。promote 保活 [任意线程]：未连接
 //     promote 空 = 拒发/no-op（**promote 归用点**——四十六修五 doSend 皮删：一行 promote
 //     样板不值一层皮，send 自 `conn_.load().lock()` 现取 [dispatch 侧已改 connLoop 参传
@@ -234,7 +235,7 @@ public:
     // 归派生类 onTX）：Encode = 信封成品经 connSend 下行；Drop = 拒发，返回 ok 位。
     // **本口不判空、不解引用**（2026-07-18 用户裁"不要传解引用，也不要帮忙判断能不能发数据，
     // 最后的 connSend 会给我们结果"）：promote 一次即把 **shared_ptr 原物**交 onTX（谁用谁判断
-    // ——用 conn 组包的 onTX 自己判空；不用 conn 的 Serial/Sleep 压根不碰）。连接与否是 connSend
+    // ——用 conn 组包的 onTX 自己判空；不用 conn 的 Serial 压根不碰）。连接与否是 connSend
     // 的裁决（它判空 + 喊话 + 给结果），本口只当二传，不抢它的活。
     bool send(const QByteArray &payload) const
     {
@@ -261,7 +262,7 @@ protected:
     // （AutoConnection 对主线程接收方自动 queued）。重连成功/断开都如实上报；首连失败
     // **不发**（用户裁"不是很有用"——状态栏消息足矣）。bool-only：参数不随信号走
     // （政策取材于 conn，UI 装饰取自家表单现值）。消费者 = UI 装饰（Dock 直连具体
-    // 类 PMF）+ 属地联动（Pcap 自连种子初始化槽；Serial/Sleep 零联动零接线）。
+    // 类 PMF）；属地联动现全族无（Pcap 种子已改 connOpen 拷入 [2026-07-18]，Serial 从来零接线）。
     virtual void connectionChanged(bool connected) = 0;
 
     // **连接参数 = 休眠种子，只有 run() / start() 被允许碰它**（2026-07-18 用户裁：
@@ -355,9 +356,9 @@ private:
     // （给必非空的东西加判空 = 把 bug 藏进 else 支）。**sink 收 (conn, bytes)**（2026-07-18：本口
     // 有 conn，回调时直接把它交 sink——worker 全程有可靠句柄，dispatch 遂免掉 conn_ promote）。C
     // 回调族（pcap_loop / SerialConn::loop 只吃字节-only 回调）在实现里绑一个 **feed 桥**：feed 捕获
-    // conn、把 (conn,bytes) 补齐后转 sink（Sleep 无 C 桥、直接 sink(conn,·)）。**sink 返 true = 本帧裁
+    // conn、把 (conn,bytes) 补齐后转 sink。**sink 返 true = 本帧裁
     // 定断连（exit）→ 本口须自断**（2026-07-18：feed 见 true 即触发各自的断循环机件——pcap_breakloop
-    // / SerialConn::breakLoop / Sleep 直接 break，令本口收 clean）。本口返回 true = 促断退出（clean，
+    // / SerialConn::breakLoop，令本口收 clean）。本口返回 true = 促断退出（clean，
     // 不重连——connBreak 外断 或 exit 自断皆归此）、false = I/O 错（断线，走重连）。[worker]
     [[nodiscard]] virtual bool connLoop(std::shared_ptr<ConnT> conn, Sink sink) = 0;
     // 打断 connLoop（判空归此——空 = 未连接 no-op；打给未跑的句柄须安全）。[任意线程]
@@ -375,7 +376,7 @@ private:
     //     因果必非空、非要求）；官邸收原物、解自己的 `conn->`，同样不判——非空是因果必然，判它即死兜底。
     //   · **onTX**——send 任意时刻可调，conn 语义上真能为空；send 不判空（"不要帮忙判断能不能发"
     //     [用户]），把原物交下来，**谁用谁判空**：用 conn 组包的 onTX 自己判（Pcap），不用的压根
-    //     不碰（Serial/Sleep）。与 connSend 同则。**两口形同、判空不同**：onRX 因果必非空故不判、
+    //     不碰（Serial）。与 connSend 同则。**两口形同、判空不同**：onRX 因果必非空故不判、
     //     onTX 真能空故判——nullability 定判空、"谁用谁解"定解引用归属，两条正交。
     //   取材（本机 MAC/IP、对端 IP、端口）与运行态（学到的对端 MAC、挂起报文）全在 conn 里，
     //   policy 不再读 params_。学习活值 worker 直接读写 conn 的原子槽——原 invokeMethod/
@@ -392,8 +393,8 @@ private:
     //   任务"、答真问题非防错）：
     //   · Decode：产物同步上抛（视图安全——寿命 = 本递交链，下游落账即深拷）；
     //   · Reject：回发帧 **worker 当场直发**（2026-07-18 十六裁删 invokeMethod：connSend 是
-    //     [任意线程] 原语且不碰 Handle 可变成员 [Pcap sendpacket 与 loop 并发安全 / Serial 全双工 /
-    //     Sleep 的 sink 在锁外被喂、connSend 自取锁不重入]，绕主线程纯付延迟；conn 就在手、同步调
+    //     [任意线程] 原语且不碰 Handle 可变成员 [Pcap sendpacket 与 loop 并发安全 / Serial
+    //     全双工]，绕主线程纯付延迟；conn 就在手、同步调
     //     完即毕——载荷寿命 = 本递交链，与 Decode 同）。回发尽力而为：结果无人可报，弃值即申告；
     //   · Drop：无动作；
     //   · exit：**本帧裁定断连 → 返 true**（2026-07-18 用户裁"现在就改"）。**返回值驱动、connLoop

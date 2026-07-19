@@ -4,7 +4,8 @@
 #include "Algorithm/SO3.h"   // Actuation（零位标定 / 云台测试角与速度入参）
 #include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号，驱动只经族基 SerialDevice&；族根栈随其 include 而来）
 #include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（同上，族基 PcapDevice&）
-#include "Device/Sleep/stdSleep/StdSleepDevice.h"   // std 睡眠官邸（可取消的定时等待；族根栈在 Device/Sleep/SleepDevice.h）
+// （原第三 include StdSleepDevice.h 已随 Sleep 伪设备整族退役 [二十四裁]——沉降等待改
+//   SleepAwaiter，随 DeviceCoro.h 而来。）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock。statusBar 作为"消息口"由上层注入。
 // 对处理器与投帧一并零认知：判齐当场官邸 onRX 就地投自家处理管线——本层不 include
 // HfnlProcessor，协程只判成败。
@@ -19,7 +20,7 @@
 // 处理器零认知。
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
-// GMB + DAQ + sleep 三台。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
+// GMB + DAQ 两台（沉降等待已非设备——SleepAwaiter 无锁参与）。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
 // 测试），标定指向在 RUNDock：各持有者自持 DeviceCoro 槽 + Locker 拿锁（DeviceCoro 已出栈
 // 为设备栈调用面），跨持有者互斥由设备锁天然保证（占用即对方 start 失败弹消息），隔离仍是
 // 编译期事实（协程槽物理分居各持有者）。设备实体归本层拥有，经非 const ptz()/daq() 出借引用。
@@ -27,17 +28,18 @@
 // ============================================================
 // "运行模块" = start + stop + 协程体（锁是协程内 per-run，不再是成员）
 // ============================================================
-//   · start  函数：只判协程槽空闲，启协程（new 锁 / 拿锁 / 报错 / 收尾全在协程内）
-//   · stop   函数：调本模块协程的 DeviceCoro::cancel()——直接 poke promise.cancel
+//   · start  函数：只判协程槽空闲，启协程（拿锁 / 报错 / 收尾全在协程内——锁由 promise
+//                  出生自造 [二十六裁]）
+//   · stop   函数：调本模块协程的 DeviceCoro::cancel()——直接调 promise 的取消闭包 cancel_，
 //                  唤醒当前挂起的等待器取消（空闲 / 已结束协程自动 no-op）
-//   · 协程体：     acquire 阶段 Locker 现场 new 锁 + 逐台 tryLock；出口 ~Locker
-//                  releaseLock 并销毁锁
+//   · 协程体：     acquire 阶段 Locker 收 promise 自造锁（SelfLock 取）+ 逐台 tryLock；出口
+//                  ~Locker 逐台 releaseLock
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发）：
-//   · 手动 stop → 本模块 Coro_.cancel() → promise.cancel → 等待器挂起前填好的收尾闭包
-//     {dev.finishRun(lock)} → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
-//   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁自带的回调 → promise.cancel（同上收场）
+//   · 手动 stop → 本模块 Coro_.cancel() → promise 取消闭包 cancel_ → 等待器挂起前填好的收尾槽
+//     finishAwait_ = {dev.finishRun(lock)} → 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁 weak promote → cancel_（同上收场）
 //     ——**哪怕在跑的是别的设备**（取消桥的新形态，见 DeviceBase 的 DeviceLock 注）。
 //   **看门狗不再是中断源**（2026-07-17）：到点 = **同 meta 重发命令 + 重新起表**，run 不收
 //   ——重试权从本协程体回到了设备层。推论：**设备一直不回话，协程就一直等**（用户有意：
@@ -61,11 +63,11 @@ public:
         : QObject(parent),
           ptz_(statusBar, this),
           daq_(statusBar, this),
-          sleep_(statusBar, this),
           appStatus_(statusBar)
     {
-        // 取消两条路殊途同归到 promise.cancel：手动 stop 经 DeviceCoro::cancel 直接 poke；
-        // **设备主动断开时自己扔锁** → 锁回调（Locker 构造时装的 lambdaA）→ promise.cancel。
+        // 取消两条路殊途同归到 promise 的 cancel_ 闭包：手动 stop 经 DeviceCoro::cancel 直接调；
+        // **设备主动断开时自己扔锁** → 锁 weak promote → cancel_（锁由 promise 出生自造、回调
+        // 焊死 [二十六裁]）。
         // 本 ctor 不 connect 任何按钮——UI 接线全在 AppWindow（上层经 open/close/startAcq 调）。
     }
 
@@ -130,7 +132,7 @@ public:
 
     void stopAcq()
     {
-        // 不碰设备：直接 poke 本模块协程的 promise.cancel，唤醒当前挂起的等待器，
+        // 不碰设备：直接调本模块协程 promise 的取消闭包 cancel_，唤醒当前挂起的等待器，
         // 由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → Locker 释放锁。
         acqCoro_.cancel();
         appStatus_.showMessage("采集已停止");
@@ -155,10 +157,10 @@ private:
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
     DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
-        Locker locker(co_await LockCallback{}, ptz_, daq_, sleep_);
+        Locker locker(co_await SelfLock{}, ptz_, daq_);
         if (!locker)
         {
-            appStatus_.showMessage("云台 / 采集卡 / 等待器 已被占用或 设备 未连接");
+            appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
 
@@ -181,15 +183,14 @@ private:
                     co_return false;
                 }
 
-                // ② 沉降等待（可取消；meta 即毫秒数）
+                // ② 沉降等待（可取消——二十四裁：Sleep 伪设备退役，SleepAwaiter [QTimer 双
+                //    lambda] 继任；打断路径仍与 RunAwaiter 同槽——promise 的 cancel_ 殊途同归）
                 if (gapSec > 0)
                 {
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
-                    auto gapResult = co_await RunAwaiter<SleepDevice>(
-                        sleep_, locker.lock(), gapSec * 1000);
-                    if (!gapResult)
+                    if (!co_await SleepAwaiter(gapSec * 1000))
                     {
-                        appStatus_.showMessage("沉降等待 任务失败 / 采集取消");
+                        appStatus_.showMessage("沉降等待被取消");
                         co_return false;
                     }
                 }
@@ -218,14 +219,12 @@ private:
         }
     }
 
-    // ── 三台设备（各自 Device<H,T> 子类，自带锁骨架）─────
+    // ── 两台设备（各自 Device<H,T> 子类，自带锁骨架）─────
     // 值成员 + parent=this：QObject 析构时各自先从父链摘除，无双删。
-    // sleep_ 只需一个：当前占用模式下只有单轴/多轴扫描用得到它，而它们同一
-    // 时刻最多跑一种（DAQ/GMB 测试可与扫描并发，但都不碰 sleep_）。日后若要
-    // 多扫描并发各自等待，再多申请几个 SleepDevice 即可——彼此完全独立。
+    // （原第三台 StdSleepDevice sleep_ 已随 Sleep 伪设备整族退役 [二十四裁]——沉降等待改
+    //   SleepAwaiter：QTimer 双 lambda 就地伺候本协程，无设备无锁参与，天然 per-协程并发。）
     SqafDevice ptz_;       // sqaf 云台（成员类型 = 具体型号：本层即装配根；对外出借族基引用）
     HfnlDevice daq_;       // 国实卡（同上）
-    StdSleepDevice sleep_; // 伪设备：单轴里"云台沉降"的可取消等待（统一 statusBar 构造；唯一造点在本层，工厂非虚直接点名）
 
     const AppStatusBar &appStatus_;
 
@@ -233,8 +232,8 @@ private:
     // 按值持有 DeviceCoro——start 重赋值（移动赋值）时，DeviceCoro 自己整套停掉旧帧
     // （teardown：cancel → destroy）再接管新帧；默认空槽（h_ 为 null，isReady 真）。锁不是
     // 成员——每次 run 由协程内 Locker 现场 new 一把 per-run 锁，随协程出口而亡（与 Task 对称）。
-    // 取消：stop 直接 poke promise.cancel（DeviceCoro::cancel）；断联连坐经设备的 releaseLock →
-    // 锁自带的回调（lambdaA）→ promise.cancel。设备自测试的槽已随协程迁各型号
+    // 取消：stop 直接调 promise 的 cancel_（DeviceCoro::cancel）；断联连坐经设备的 releaseLock →
+    // 锁 weak promote → cancel_。设备自测试的槽已随协程迁各型号
     // 模块 / RUNDock——跨持有者互斥由设备锁保证，不需要槽住在同一处。
     DeviceCoro acqCoro_;
 };

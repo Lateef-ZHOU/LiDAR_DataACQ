@@ -9,8 +9,9 @@
 // 原"读取权收紧到 AppWindow、经 Dock::Config 契约填发"解散——Dock 是本应用的面板，与本
 // 宪法同域；形参结构体只立在真正的通用边界上，Params 控件层照旧经构造实参收数值）。
 //
-// 本文件**不再为设备型号内的参数负责**：型号常量全部住各型号夹宪法（HfnlConfig / SqafConfig /
-// StdSleepConfig，均已独立成文件），夹内居民与 UI 型号页直读——本文件对型号零依赖。
+// 本文件**不再为设备型号内的参数负责**：型号常量全部住各型号夹宪法（HfnlConfig / SqafConfig，
+// 均已独立成文件——原 StdSleepConfig 随 Sleep 伪设备整族退役 [二十四裁]），夹内居民与 UI
+// 型号页直读——本文件对型号零依赖。
 //
 // 【未来去向（用户 2026-07-06 预留，暂维持，等 UI 革新）】剩余两类的归宿已有方向：
 //   · RUN 编排/标定默认（RUNFixedAxis / RUNFourAxis / SiteCalib）→ 可搬进 RUNManager（编排域）；

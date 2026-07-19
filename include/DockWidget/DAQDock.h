@@ -183,7 +183,7 @@ private:
     // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        Locker locker(co_await LockCallback{}, runManager_.daq());
+        Locker locker(co_await SelfLock{}, runManager_.daq());
         if (!locker)
         {
             showMsg_("采集卡 已被占用或 设备 未连接");

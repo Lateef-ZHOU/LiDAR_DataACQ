@@ -253,7 +253,7 @@ private:
     // 角度测试协程（仅占 GMB 锁；规格经 sqaf() 官邸工厂来，本 Dock 不名收集器类）
     DeviceCoro runAngleTestCoro(Actuation target)
     {
-        Locker locker(co_await LockCallback{}, runManager_.ptz());
+        Locker locker(co_await SelfLock{}, runManager_.ptz());
         if (!locker)
         {
             showMsg_("云台 已被占用或 设备 未连接");
@@ -277,7 +277,7 @@ private:
     // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.cancel → null。
     DeviceCoro runDirecTestCoro(Actuation velocity)
     {
-        Locker locker(co_await LockCallback{}, runManager_.ptz());
+        Locker locker(co_await SelfLock{}, runManager_.ptz());
         if (!locker)
         {
             showMsg_("云台 已被占用或 设备 未连接");

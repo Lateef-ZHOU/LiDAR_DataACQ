@@ -20,7 +20,7 @@
 // 断联取消）；信封（FF/地址/校验和——成帧 sink + 信封 send）归政策宿主 SerialHandle
 // （2026-07-14 政策入驻，原 SerialProtocol 处决）——**中间 4 字节的高层协议整本归本官邸**。
 // 本类直接继承，补四件型号事：
-//   ① 主动知识公开口 buildCommands / expectedDurationMs / buildStopCommand：命令从本典按
+//   ① 主动知识公开口 buildStartCommands / expectedDurationMs / buildStopCommand：命令从本典按
 //      mode 现场成词、**重发节拍**取宪法常量（看门狗到点即重发指令，不是取消）、停机命令
 //      让云台真正停转。消费者 = Device 的 onPreStart（发命令 + 起表）/ onPostStop（停表 +
 //      发停机命令）。+ RX 政策 onRX（语义解析 + 判到位一站：Angle 判到位带 target/angleTol /
@@ -68,7 +68,7 @@ public:
     //    收集器子类，无 if 复写）──
     // 命令按 mode 现场成词（定位双包 / 移动单包；4B payload，词不是帧——信封归响应器 TX 裁决）。
     // Direc 的 Actuation→整数速度是此处的速率解释（符号即方向、绝对值即速度，全零=停止）。
-    [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const SerialMoveMeta> meta) const override
+    [[nodiscard]] QList<QByteArray> buildStartCommands(std::shared_ptr<const SerialMoveMeta> meta) const override
     {
         // 用者自解 meta->（全栈裁补：onPreStart 透传指针，本口用字段故自解、不代解）
         if (meta->mode == SerialMoveMeta::Mode::Angle)

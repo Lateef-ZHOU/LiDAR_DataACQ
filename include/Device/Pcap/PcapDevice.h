@@ -159,7 +159,7 @@ class PcapHandle final : public Handle<PcapParams, PcapConn>
 public:
     // 构造零职责（2026-07-18：原"属地联动自连"[ARP 种子初始化槽 onConnectionChanged] 已删——
     // 种子改由 connOpen 从 params 拷入 PcapConn、断连清活值靠新 conn 湮灭，联动无事可做）：
-    // (statusBar, onData) 直达基类，与 Serial/Sleep 同形零联动零自连。
+    // (statusBar, onData) 直达基类，与 Serial 同形零联动零自连。
     using Handle::Handle;
 
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
@@ -410,7 +410,7 @@ struct PcapAcqMeta
 // 2026-07-07 用户裁"完全空的继承级删掉"：族根即 `Device<PcapHandle, PcapAcqMeta>`
 // （只实例化一次，全部卡共用状态机 / 锁骨架 / 提交口），别名只为调用面留个族名（daq()
 // 出借、RunAwaiter<PcapDevice>）。每张卡一个 final 设备子类直接继承，补四件：主动知识
-// 公开口 buildCommands / expectedDurationMs（Device 的 onPreStart 消费：发命令 + 起重发表）+ RX 政策 onRX（语义/收集/
+// 公开口 buildStartCommands / expectedDurationMs（Device 的 onPreStart 消费：发命令 + 起重发表）+ RX 政策 onRX（语义/收集/
 // 判齐一站——收集器家族已随删减令处决，缓冲做官邸成员；**判齐当场就地投帧**：盖帧时刻 +
 // 直投自家处理管线，协程零投帧动作。原数据链路钩子 consumeData 已随之处决）。
 // 两卡同连 = 两个子类实例并存（各自独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；

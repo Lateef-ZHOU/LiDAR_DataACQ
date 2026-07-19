@@ -18,7 +18,7 @@
 // 族根即模板实例（别名 PcapDevice = Device<PcapHandle, PcapAcqMeta>，原族根
 // 类已随"空继承级不留"裁决消亡），携带全部机制（锁骨架 / 状态机 / 运行提交 / 超时兜底），
 // 本类直接继承，补四件型号事：
-//   ① 主动知识公开口 buildCommands / expectedDurationMs：p0/p1 命令（与 meta 无关，固定
+//   ① 主动知识公开口 buildStartCommands / expectedDurationMs：p0/p1 命令（与 meta 无关，固定
 //      双包）、**重发节拍**（采集时长 + 2s 余量——看门狗到点即重发 p0/p1，不是取消）。
 //      消费者 = Device 的 onPreStart（发命令 + 起表）/ onPostStop（停表 + 发停机命令）。
 //      + RX 政策 onRX（裸累积 + 判齐 = 攒够宪法 allSpecByte——原 HfnlCollector 职责收编；
@@ -69,7 +69,7 @@ public:
     // ── 主动知识公开口的国实实现（Hook 已死——唯一消费者 Device::start 就地衍生
     //    [四十续回迁]，随基类声明域公开；纯函数纪律不变）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
-    [[nodiscard]] QList<QByteArray> buildCommands(std::shared_ptr<const PcapAcqMeta>) const override { return acqCommands(); }
+    [[nodiscard]] QList<QByteArray> buildStartCommands(std::shared_ptr<const PcapAcqMeta>) const override { return acqCommands(); }
     // 重发节拍 = 采集时长 + 2s 余量（Device::onPreStart 上表）：到点即**重发 p0/p1 + 换新
     // RunState 顶替（新斗天生空，从头收）**——不是取消，重试权在设备层 [十六裁改换载体]。
     [[nodiscard]] int expectedDurationMs(std::shared_ptr<const PcapAcqMeta> meta) const override
