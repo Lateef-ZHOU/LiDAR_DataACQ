@@ -21,7 +21,6 @@
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
 #include "Device/Pcap/PcapDevice.h" // ProfilePhase / PcapAcqMeta（采集参数词汇——协程自持随帧交官邸下发；二十三裁并入数采族根文件）
-#include "Device/HandleBase.h" // FramePtr（帧词汇——设备栈底座）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -52,18 +51,19 @@ public:
         : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
-    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    void process(FramePtr frame, PcapAcqMeta meta);
+    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。帧收 const QByteArray 裸值
+    // （三十五裁：COW 份额即持有，const 封 detach——队列连接投来的本就是自己那份拷贝）。
+    void process(const QByteArray frame, PcapAcqMeta meta);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractHOM(const FramePtr &frame, const int &n, const int &offset);
+    extractHOM(const QByteArray &frame, const int &n, const int &offset);
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
-    extractCDL(const FramePtr &frame, const int &n, const int &offset);
+    extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
-    using WindCNR = std::pair<std::shared_ptr<const QVector<double>>,
-                              std::shared_ptr<const QVector<double>>>;
+    // 裸值对（三十五裁·三补：WindVecPtr 全管线裸值化——"QVector 同是 COW"[用户]，指针壳一层不留）
+    using WindCNR = std::pair<QVector<double>, QVector<double>>;
 
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
                                   const int &rows, const int &cols,
@@ -90,7 +90,7 @@ private:
 // [worker 线程] 真正的处理逻辑。
 //
 // 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 本地也存一份
-// —— shared_ptr 的 refcount / meta 值语义让 lambda 与本函数互不干扰。
+// —— 帧/meta 皆值语义 COW 浅拷（三十五裁帧裸值化），lambda 与本函数互不干扰。
 //
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec
@@ -101,10 +101,10 @@ private:
 //   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
-inline void HfnlWorker::process(FramePtr frame, PcapAcqMeta meta)
+inline void HfnlWorker::process(const QByteArray frame, PcapAcqMeta meta)
 {
-    if (!frame)
-        return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不再靠 nullptr 标记）
+    if (frame.isEmpty())
+        return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不靠空帧标记）
 
     // 0. 落盘原始帧
     HfnlSaver::saveRawFrame(frame, meta);
@@ -168,7 +168,7 @@ inline void HfnlWorker::process(FramePtr frame, PcapAcqMeta meta)
                                       [&w = homBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                HfnlSaver::saveWindProfile(std::move(result), meta.sessionDir(), QStringLiteral("HOM"));
+                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传（·再补）
         }
         if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
         {
@@ -176,16 +176,16 @@ inline void HfnlWorker::process(FramePtr frame, PcapAcqMeta meta)
                                       [&w = cdlBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save)
-                HfnlSaver::saveWindProfile(std::move(result), meta.sessionDir(), QStringLiteral("CDL"));
+                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("CDL"));
         }
         break;
     }
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-HfnlWorker::extractHOM(const FramePtr &frame, const int &n, const int &offset)
+HfnlWorker::extractHOM(const QByteArray &frame, const int &n, const int &offset)
 {
-    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
+    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     arr->SetNumberOfComponents(1);
     arr->SetNumberOfTuples(n);
@@ -204,9 +204,9 @@ HfnlWorker::extractHOM(const FramePtr &frame, const int &n, const int &offset)
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
-HfnlWorker::extractCDL(const FramePtr &frame, const int &n, const int &offset)
+HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
 {
-    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame->constData()) + offset;
+    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
     auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     arr->SetNumberOfComponents(1);
     arr->SetNumberOfTuples(n);
@@ -227,8 +227,10 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 {
     constexpr double kPi = 3.14159265358979323846; // 原 M_PI，换 constexpr 避免宏污染
     const quint64 *buf = spec->GetPointer(0);
-    auto ws = std::make_shared<QVector<double>>(rows);
-    auto cnr = std::make_shared<QVector<double>>(rows);
+    QVector<double> ws(rows);  // 裸值造斗（·三补：make_shared 壳删）
+    QVector<double> cnr(rows);
+    double *const wsOut = ws.data();   // 循环前取写指针：detach 检查一次在此，omp 体内零 COW 判
+    double *const cnrOut = cnr.data(); // （对仗 extract* 的 GetPointer(0) 范式）
 #pragma omp parallel for
     for (int row = 0; row < rows; ++row)
     {
@@ -236,10 +238,10 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
         const GaussFit::Params p = GaussFit(rowBuf, cols).params; // 构造即拟合，取参数
         const double signal = std::sqrt(2.0 * kPi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * cols;
-        (*ws)[row] = p.x0 * slope + intercept;
-        (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
+        wsOut[row] = p.x0 * slope + intercept;
+        cnrOut[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
-    return {ws, cnr}; // 隐式 shared<QVector> → shared<const QVector>
+    return {std::move(ws), std::move(cnr)}; // 拥有型交付：move 归对（非 const 局部，move 合法）
 }
 
 // ============================================================
@@ -300,8 +302,8 @@ public:
           hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
-        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。
-        qRegisterMetaType<FramePtr>();
+        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。帧词汇 QByteArray
+        // 是 Qt 内建 metatype——那行注册随 FramePtr 处决一并免（三十五裁）。
         qRegisterMetaType<PcapAcqMeta>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
@@ -324,14 +326,14 @@ public:
 
 signals:
     // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(frame, meta)
-    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (FramePtr, PcapAcqMeta)
-    // 二元组（原载体类与 meta 字段重复，已删）。风廓线触发不靠 nullptr 标记：meta 自带
+    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (QByteArray, PcapAcqMeta)
+    // 二元组（三十五裁帧裸值化；原载体类与 meta 字段重复，已删）。风廓线触发不靠空帧标记：meta 自带
     // ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
     //
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
     // 线程的 process；receiver=worker → ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即
     // no-op。纯信号与槽，无 invokeMethod / lambda / weak.lock。
-    void submit(FramePtr frame, PcapAcqMeta meta);
+    void submit(const QByteArray frame, PcapAcqMeta meta);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的

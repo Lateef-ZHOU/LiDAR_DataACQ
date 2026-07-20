@@ -67,7 +67,10 @@ protected:
 template<typename T> class ListForComboBox : public ListForComboBoxBase {
 public:
     using OptionList = QList<T>;
-    using OptionListPtr = std::shared_ptr<const OptionList>;
+    // （原指针别名 "OptionListPtr" 与其 shared_ptr<const OptionList> 共享形**双双处决**
+    //   [三十七裁指针别名清零 + ·补共享表裸值化——"OptionList 的 static 共享表也一并裸值化"
+    //   [用户]]：QList 同是 COW——static 表改裸值 kList、sharedOptions 返 const&（借用形，
+    //   静态寿命恒活），实例 options_ 值自持 COW 份额、成员 const 接任原指向物 const。）
 
     ListForComboBox(const ListForComboBox &) = delete;
 
@@ -77,7 +80,7 @@ public:
 
     ListForComboBox &operator=(ListForComboBox &&) = delete;
 
-    explicit ListForComboBox(const QString &text, OptionListPtr options, const T &defaultValue,
+    explicit ListForComboBox(const QString &text, OptionList options, const T &defaultValue,
                              std::function<void(const T &, const QString &)> callback,
                              std::function<void(const QString &)> messageCallback = {},
                              QObject *parent = nullptr)
@@ -92,9 +95,9 @@ public:
     virtual ~ListForComboBox() = default;
 
     [[nodiscard]] T value() const {
-        if (!options_ || options_->isEmpty()) { return T{}; }
+        if (options_.isEmpty()) { return T{}; } // 值必在——判空死（·补裸值化），空表即无选项
         if (!combo_) { return T{}; }
-        return options_->at(combo_->currentIndex());
+        return options_.at(combo_->currentIndex());
     }
 
     bool setValue(const T &v) {
@@ -123,7 +126,7 @@ protected:
     void populateCombo(const T &defaultValue) {
         const int index = indexOfOption(defaultValue);
         if (index == -1) return;
-        for (const auto &opt: *options_) {
+        for (const auto &opt: options_) {
             combo_->addItem(T2String(opt));
             const QString tip = T2Tip(opt);
             if (!tip.isEmpty()) { combo_->setItemData(combo_->count() - 1, tip, Qt::ToolTipRole); }
@@ -143,12 +146,12 @@ private:
     void refreshTip() { if (combo_) combo_->setToolTip(T2Tip(value())); }
 
     [[nodiscard]] int indexOfOption(const T &v) const {
-        if (!options_ || options_->isEmpty()) { return -1; }
-        for (int i = 0; i < options_->size(); ++i) { if (options_->at(i) == v) { return i; } }
+        if (options_.isEmpty()) { return -1; }
+        for (int i = 0; i < options_.size(); ++i) { if (options_.at(i) == v) { return i; } }
         return -2;
     }
 
-    OptionListPtr options_;
+    const OptionList options_; // 只读选项表——COW 份额值自持（·补裸值化；成员 const 接任原指向物 const，赋值门本已显式删）
     std::function<void(const T &, const QString &)> callback_;
 };
 
@@ -168,9 +171,9 @@ class BaudRateListForComboBox final : public ListForComboBox<BaudRate> {
     }
 
 private:
-    static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(availableBaudRates());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availableBaudRates(); // 裸值 static（·补：共享 = 各实例 COW 份额，同一数据块）
+        return kList;
     }
     [[nodiscard]] QString T2String(const BaudRate &v) const override { return QString::number(qToUnderlying(v)); }
 };
@@ -190,9 +193,9 @@ class DataBitsListForComboBox final : public ListForComboBox<DataBits> {
     }
 
 private:
-    static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(availableDataBits());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availableDataBits();
+        return kList;
     }
     [[nodiscard]] QString T2String(const DataBits &v) const override { return QString::number(qToUnderlying(v)); }
 };
@@ -213,9 +216,9 @@ class StopBitsListForComboBox final : public ListForComboBox<StopBits> {
     }
 
 private:
-    static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(availableStopBits());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availableStopBits();
+        return kList;
     }
     [[nodiscard]] QString T2String(const StopBits &v) const override { return QString::number(qToUnderlying(v)); }
 };
@@ -235,9 +238,9 @@ class ParityListForComboBox final : public ListForComboBox<sp_parity> {
     }
 
 private:
-    static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(availableParities());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availableParities();
+        return kList;
     }
     [[nodiscard]] QString T2String(const sp_parity &v) const override {
         switch (v) {
@@ -256,10 +259,9 @@ private:
 // ------------------------------------------------------------
 class SerialPortListForComboBox final : public ListForComboBox<SerialPortInfo> {
     Q_OBJECT
-    static OptionListPtr sharedOptions() {
-        static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(availablePorts());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availablePorts(); // 首用枚举一次、静态缓存——语义不变
+        return kList;
     }
 
 public:
@@ -276,7 +278,7 @@ private:
     [[nodiscard]] QString T2Tip(const SerialPortInfo &v) const override { return v.description; }
 
     static SerialPortInfo firstAvailable() {
-        const auto &opts = *sharedOptions();
+        const auto &opts = sharedOptions(); // 借用 static 原件（·补：*解引用死）
         return opts.isEmpty() ? SerialPortInfo{} : opts.first();
     }
 };
@@ -286,10 +288,9 @@ private:
 // ------------------------------------------------------------
 class NetworkInterfaceListForComboBox final : public ListForComboBox<NetworkInterfaceInfo> {
     Q_OBJECT
-    static OptionListPtr sharedOptions() {
-        static const OptionListPtr kPtr =
-            std::make_shared<const OptionList>(availableInterfaces());
-        return kPtr;
+    static const OptionList &sharedOptions() {
+        static const OptionList kList = availableInterfaces();
+        return kList;
     }
 
 public:
@@ -307,7 +308,7 @@ private:
     [[nodiscard]] QString T2Tip(const NetworkInterfaceInfo &v) const override { return v.description; }
 
     static NetworkInterfaceInfo firstAvailable() {
-        const auto &opts = *sharedOptions();
+        const auto &opts = sharedOptions();
         return opts.isEmpty() ? NetworkInterfaceInfo{} : opts.first();
     }
 };
@@ -332,12 +333,12 @@ class ColorMapListForComboBox final : public ListForComboBox<ColorMap> {
     Q_OBJECT
     using LutMap = std::map<ColorMap, vtkSmartPointer<vtkLookupTable> >;
 
-    static OptionListPtr sharedOptions() {
-        static const auto kPtr = std::make_shared<const OptionList>(OptionList{
+    static const OptionList &sharedOptions() {
+        static const OptionList kList{
             ColorMap::Turbo, ColorMap::Viridis, ColorMap::Plasma,
             ColorMap::Inferno, ColorMap::Hot, ColorMap::Jet, ColorMap::Gray,
-        });
-        return kPtr;
+        };
+        return kList;
     }
 
 public:
@@ -453,7 +454,7 @@ private:
 
     static LutMap buildAllLuts() {
         LutMap luts;
-        for (const auto &cmap: *sharedOptions()) { luts[cmap] = buildLut(cmap); }
+        for (const auto &cmap: sharedOptions()) { luts[cmap] = buildLut(cmap); }
         return luts;
     }
 };

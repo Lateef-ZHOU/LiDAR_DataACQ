@@ -669,9 +669,12 @@ public:
     //   · body：常规版，mid 即深拷贝语义——独立寿命，随处安全；
     //   · bodyView：视图版，fromRawData 零拷贝——寿命随源帧字节，仅同步消费场景（feed 递交
     //     链内收集器落账即深拷）；收藏原样字节者须自深拷。
-    [[nodiscard]] QByteArray body() const { return mid(kBodyOffset, bodyLen()); }
+    //   两口返回皆 const（三十五裁·补"全部加 const 传出，反正也不会修改值"[用户]——读口产物
+    //   禁写申告：对返回临时量的非 const 访问 [detach 隐藏拷贝] 编译期封死；prvalue 直构返回槽
+    //   保证省略照旧，COW 下弃 move 只费一次引用计数）。
+    [[nodiscard]] const QByteArray body() const { return mid(kBodyOffset, bodyLen()); }
 
-    [[nodiscard]] QByteArray bodyView() const
+    [[nodiscard]] const QByteArray bodyView() const
     {
         return QByteArray::fromRawData(constData() + kBodyOffset, bodyLen());
     }

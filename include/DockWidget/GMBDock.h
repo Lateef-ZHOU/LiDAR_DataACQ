@@ -265,7 +265,7 @@ private:
                      .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
-        if (!result) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
+        if (result.isEmpty()) // 空帧 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");
             co_return false;
@@ -388,7 +388,7 @@ private:
     QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）
     // （modelIdx_ 已随型号页显隐处决——页常驻可见，无需再留 index。）
 
-    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经设备
-    // finishRun 闪 null），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经 rs 交付口
+    // 收空帧 [三十八裁]），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
     std::unique_ptr<DeviceCoro> testCoro_;
 };

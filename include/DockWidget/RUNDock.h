@@ -339,7 +339,7 @@ private:
                                 .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
             runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
-        if (!result) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
+        if (result.isEmpty()) // 空帧 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
         {
             status_.showMessage("云台 指向失败 / 设备断开 / 已取消");
             co_return false;

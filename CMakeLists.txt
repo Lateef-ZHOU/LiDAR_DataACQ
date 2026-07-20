@@ -90,7 +90,7 @@ set(INCLUDE_FILES
         # Device 栈：基类两部曲（协议栈 HandleBase.h + 设备 DeviceBase.h，文件名对仗
         #   ——四十六修三单模板根：Handle<ParamT,ConnT> [QThread 直系] ← 具体 XxxHandle
         #   [Q_OBJECT，connectionChanged 虚派发信号 moc 兑现]；非模板基类死）
-        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h        # Handle<>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback / FramePtr 底座词汇
+        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h        # Handle<>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback 底座词汇
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：主动知识宿主——命令衍生 + 自持看门狗）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
@@ -108,7 +108,7 @@ set(INCLUDE_FILES
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读、夹外不可及）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
-        # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (FramePtr, PcapAcqMeta) 二元组）
+        # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (QByteArray, PcapAcqMeta) 二元组）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（主动知识公开口 + onRX 累积/判齐/就地投帧 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）

@@ -37,10 +37,11 @@
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发）：
-//   · 手动 stop → 本模块 Coro_.reset()（~DeviceCoro）→ promise 取消闭包 cancel_ → 收尾槽
-//     finishAwait_（等待器族根启动成功后登记，打回等待器 onCanceled——单设备版 =
-//     dev.finishRun(p.locker_.lock())）→ 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → final_suspend 放锁。
-//   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁 weak promote → cancel_（同上收场）
+//   · 手动 stop → 本模块 Coro_.reset()（~DeviceCoro）→ promise 取消闭包 cancel_ → 排空登记
+//     值槽 finishAwait_（等待器族根启动成功后装入，打回等待器 onCanceled——单设备版 =
+//     (*rs)({}) 空帧即取消 [三十八裁：设备零参与]）→ 协程恢复 → co_return → final_suspend
+//     放锁（放锁钩子顺发停机命令）；等待器亡 → rs 亡 → 设备弱桩过期即 idle。
+//   · **设备主动断开** → 该设备扔锁（收 run 已随"取消 = 析构"免）→ 锁 weak promote → cancel_（同上收场）
 //     ——**哪怕在跑的是别的设备**（取消桥的新形态，见 DeviceBase 的 DeviceLock 注）。
 //   **看门狗不再是中断源**（2026-07-17）：到点 = **同 meta 重发命令 + 重新起表**，run 不收
 //   ——重试权从本协程体回到了设备层。推论：**设备一直不回话，协程就一直等**（用户有意：
@@ -179,9 +180,9 @@ private:
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await RunAwaiter<SerialDevice>(
                     ptz_, SerialMoveMeta{.value = g});
-                // 空 = 取消 / 设备断开 / 命令根本没发出去（onPreStart 返 false ⇒ start 不上架）。
+                // 空帧 = 取消 / 设备断开 / 命令根本没发出去（onPreStart 返 false ⇒ start 不上架）。
                 // **不含"超时"**——看门狗改作重发后，超时不再产出空成果（见类注中断信号路径）。
-                if (!ptzResult)
+                if (ptzResult.isEmpty())
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                     co_return false;
@@ -213,7 +214,7 @@ private:
                     PcapAcqMeta{.durationSec = durationSec, .save = save,
                                 .sessionTime = sessionTime, .tag = tag,
                                 .world = beam.world, .phase = beam.phase});
-                if (!daqResult)
+                if (daqResult.isEmpty())
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                     co_return false;

@@ -21,9 +21,10 @@
 // ============================================================
 using DataCallback = std::function<void(const QByteArray &data)>;
 
-// FramePtr — 交付帧词汇（协程成果 / 管线 (FramePtr, AcqMeta) 二元组的帧半边）。
-// 判齐成品由官邸 onRX 返回、机制层 hop 时上抬 shared<const>。
-using FramePtr = std::shared_ptr<const QByteArray>;
+// （原交付帧词汇 FramePtr = shared_ptr<const QByteArray> 已处决 [三十五裁，用户重大决定：
+//   "QByteArray 我们不再套用指针，但是加 const 修饰，避免写时复制操作"]——QByteArray 本身即
+//   隐式共享 [COW]，暂认作安全可拷贝值类：管线/协程词汇直接裸拼 QByteArray，const 封 detach，
+//   空帧 [isEmpty] 顶替 null 表"未齐/取消"。指针壳一层不留 [两态持有面：值类禁套]。）
 
 // ============================================================
 // RXRuling — RX 裁决结果（四十一续裁决器复活：**没有新增类层次**——裁决函数写在基类、
@@ -104,7 +105,7 @@ struct TXRuling
 //   · **协议决策层（RX/TX）**：onRX / onTX——收发两向的裁决口，与 RXRuling / TXRuling
 //     词汇对仗（原 onSink/onSend：Sink/Send 方向感弱、Send 与公共 send 撞词）。
 //     （2026-07-17：**RXRuling/TXRuling 现在只剩本层用**——Device 官邸层曾同采，后经用户裁
-//      退回：那层的裁决其实只有"齐/未齐"一问，onRX 改返 FramePtr、onTX 整个删。本层不同——
+//      退回：那层的裁决其实只有"齐/未齐"一问，onRX 改返成品帧 [今 QByteArray 裸值——三十五裁]、onTX 整个删。本层不同——
 //      ARP 要 Reject、断连要 exit，四值裁决在这里是真需要的。同名不再对称，但本就分属两条链。）
 //   分层判据：句柄层是**机制**（与 C 库句柄打交道，不懂协议）、决策层是**政策**（懂
 //   协议，不碰句柄）——两族名字分开，一眼可辨某口属于哪一层。

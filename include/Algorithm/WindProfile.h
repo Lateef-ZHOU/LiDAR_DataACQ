@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 #include <limits>
-#include <memory>
+#include <optional>
 #include <QVector>
 
 #include "Algorithm/SO3.h"
@@ -12,15 +12,16 @@
 // 一轮 ≥4 个不同方位的波束（各自世界系方位角/高度角 + 一列径向风速），最小二乘解出
 // 每个高度门的 (u,v,w)，给出水平风速/风向/垂直速度/高度。
 //
-// Input.ws 自持 shared_ptr：调用方（HfnlWorker）按帧累积 QVector<Input>，
-// 各 ws 寿命随 vector 元素延续，Last 帧整体 move 进 Calc——无需平行数组兜寿命、无手搓 zip。
+// Input.ws 裸值自持（三十五裁·三补：WindVecPtr 全管线裸值化——"QVector 同是 COW"[用户]，
+// 原 shared_ptr 壳删）：调用方（HfnlWorker）按帧累积 QVector<Input>，各 ws 是 COW 份额、
+// 寿命随元素，Last 帧整体 move 进 Calc——无平行数组、无指针壳、无手搓 zip。
 // ============================================================
 namespace WindProfile
 {
     struct Input
     {
-        Actuation dir; ///< 该波束世界朝向作动量（[0]=方位角 / [1]=高度角，°）
-        std::shared_ptr<const QVector<double>> ws; ///< 该波束径向风速（每门一个）
+        Actuation dir;      ///< 该波束世界朝向作动量（[0]=方位角 / [1]=高度角，°）
+        QVector<double> ws; ///< 该波束径向风速（每门一个；COW 份额裸值自持——三十五裁·三补）
     };
 
     struct Result
@@ -31,14 +32,16 @@ namespace WindProfile
         QVector<double> high;   ///< 高度 (m)
     };
 
-    // 反演：beams 按值收（move 入）。N<4 / 伪逆奇异 / ws 空或长度不一 → 返回 nullptr。
+    // 反演：beams 按值收（move 入）。N<4 / 伪逆奇异 / ws 空或长度不一 → 返回空 optional。
+    //   （三十五裁·再补裸值化 [用户："QVector 同是 COW"]：原 unique_ptr<const Result> 壳删——
+    //   Result 四列皆 COW 值类，optional 即"有无"信号，消费端 result. 拼写不变。）
     //   gateSpacingMeters 必须与 ws 所属通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
-    [[nodiscard]] inline std::unique_ptr<const Result>
+    [[nodiscard]] inline std::optional<Result>
     Calc(const QVector<Input> beams, const double gateSpacingMeters)
     {
         constexpr double kPi = SO3::kPi;
         const int N = beams.size();
-        if (N < 4) return nullptr;
+        if (N < 4) return std::nullopt;
 
         constexpr double DEG_TO_RAD = kPi / 180.0;
 
@@ -61,7 +64,7 @@ namespace WindProfile
                     AtA(r, c) += A[i * 3 + r] * A[i * 3 + c];
 
         const LinAlg::Mat3 AtA_inv = AtA.inverse();
-        if (!AtA_inv) return nullptr; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
+        if (!AtA_inv) return std::nullopt; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         QVector<double> Pinv(3 * N, 0.0);
         for (int r = 0; r < 3; ++r)
@@ -73,18 +76,18 @@ namespace WindProfile
                 Pinv[r * N + i] = val;
             }
 
-        const int nGates = beams[0].ws ? beams[0].ws->size() : 0;
-        if (nGates == 0) return nullptr;
+        const int nGates = beams[0].ws.size(); // 值必在——判空死（·三补），空列即 0 门
+        if (nGates == 0) return std::nullopt;
         for (int i = 1; i < N; ++i)
         {
-            if (!beams[i].ws || beams[i].ws->size() != nGates) return nullptr;
+            if (beams[i].ws.size() != nGates) return std::nullopt;
         }
 
-        auto result = std::make_unique<Result>();
-        result->hSpeed.resize(nGates);
-        result->hDir.resize(nGates);
-        result->vSpeed.resize(nGates);
-        result->high.resize(nGates);
+        Result result; // 栈上直构（裸值化：unique_ptr 壳删；return 处隐式 move 交 optional）
+        result.hSpeed.resize(nGates);
+        result.hDir.resize(nGates);
+        result.vSpeed.resize(nGates);
+        result.high.resize(nGates);
 
         double meanEl = 0.0;
         for (int i = 0; i < N; ++i) meanEl += beams[i].dir[1] * DEG_TO_RAD;
@@ -97,12 +100,12 @@ namespace WindProfile
 #pragma omp parallel for
         for (int k = 0; k < nGates; ++k)
         {
-            result->high[k] = (k + 1) * gateSpacingMeters * cosEl;
+            result.high[k] = (k + 1) * gateSpacingMeters * cosEl;
             double uk = 0.0, vk = 0.0, wk = 0.0;
             bool valid = true;
             for (int i = 0; i < N; ++i)
             {
-                const double vr = (*beams[i].ws)[k];
+                const double vr = beams[i].ws[k]; // const 元素直读（裸值——原 (*ws)[k] 解引用死）
                 if (std::isnan(vr)) { valid = false; break; }
                 uk += pinvU[i] * vr;
                 vk += pinvV[i] * vr;
@@ -110,16 +113,16 @@ namespace WindProfile
             }
             if (valid)
             {
-                result->hSpeed[k] = std::sqrt(uk * uk + vk * vk);
+                result.hSpeed[k] = std::sqrt(uk * uk + vk * vk);
                 const double dir = std::atan2(-uk, -vk) * (180.0 / kPi);
-                result->hDir[k] = dir < 0.0 ? dir + 360.0 : dir;
-                result->vSpeed[k] = wk;
+                result.hDir[k] = dir < 0.0 ? dir + 360.0 : dir;
+                result.vSpeed[k] = wk;
             }
             else
             {
-                result->hSpeed[k] = std::numeric_limits<double>::quiet_NaN();
-                result->hDir[k]   = std::numeric_limits<double>::quiet_NaN();
-                result->vSpeed[k] = std::numeric_limits<double>::quiet_NaN();
+                result.hSpeed[k] = std::numeric_limits<double>::quiet_NaN();
+                result.hDir[k]   = std::numeric_limits<double>::quiet_NaN();
+                result.vSpeed[k] = std::numeric_limits<double>::quiet_NaN();
             }
         }
         return result;

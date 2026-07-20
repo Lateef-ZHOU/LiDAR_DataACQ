@@ -234,7 +234,10 @@ private:
     // 门面 loop 壳内消化，本口仅于 n > 0 被调）。
     static void onChunk(void *user, const char *data, const int len)
     {
-        (*static_cast<DataCallback *>(user))(QByteArray::fromRawData(data, len));
+        // 生而 const（三十五裁·补："从 Handle 层传上来的 fromRawData 也是，全部加 const 传出，
+        // 反正也不会修改值"[用户]）：视图自出生即封写——非 const 访问 = detach 隐藏拷贝，编译期封死。
+        const QByteArray view = QByteArray::fromRawData(data, len);
+        (*static_cast<DataCallback *>(user))(view);
     }
 
     static constexpr unsigned kSendTimeoutMs = 500; // 写超时（7B@9600 约 7ms，宽裕）
@@ -267,9 +270,9 @@ private:
             buf.remove(0, 1); // 首窗不过关：左移一字节即 Drop，下次进料再审
             return {};
         }
-        QByteArray frame = buf.first(PelcoFrame::Size); // 摘首帧：拷前 7（"咽下"——不如拷 double 吃力）
-        buf.remove(0, PelcoFrame::Size);                // 左移 7：余料留缓冲随后续进料消化
-        return {RXRuling::Decode, false, std::move(frame)};
+        const QByteArray frame = buf.first(PelcoFrame::Size); // 摘首帧：拷前 7（"咽下"——不如拷 double 吃力）；生而 const（三十五裁·补）
+        buf.remove(0, PelcoFrame::Size);                      // 左移 7：余料留缓冲随后续进料消化
+        return {RXRuling::Decode, false, frame}; // const 后 move 无益——COW 份额拷出即交
     }
 
     // [主] TX 裁决（基类纯虚的本族实现——真信封政策 [修正案二]）：4B 词上 Pelco-D 信封

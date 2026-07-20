@@ -243,8 +243,10 @@ private:
     {
         if (pkthdr->caplen != pkthdr->len)
             return;
-        (*reinterpret_cast<DataCallback *>(user))(QByteArray::fromRawData(
-            reinterpret_cast<const char *>(packet), static_cast<int>(pkthdr->caplen)));
+        // 生而 const（三十五裁·补："全部加 const 传出，反正也不会修改值"[用户]）：视图自出生即封写。
+        const QByteArray view = QByteArray::fromRawData(
+            reinterpret_cast<const char *>(packet), static_cast<int>(pkthdr->caplen));
+        (*reinterpret_cast<DataCallback *>(user))(view);
     }
 
     // ══ 协议决策层（RX/TX 两口 [Handle<> 声明]——政策面：懂协议，不碰句柄）+ ARP 学习 ══
@@ -363,7 +365,7 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 // ProfilePhase / PcapAcqMeta — 数采族级词汇：采集出处元数据（2026-07-19 二十三裁自
 // PcapAcqMeta.h 迁入——"和 serial 那边一样放进 PcapDevice"[用户]：与 SerialMoveMeta 住
 // SerialDevice.h 同格，50 行不足以单独成文件；原文件曾名 PcapCollector.h / PcapTask.h，
-// 2026-07-14 删减令后只剩 meta 词汇。管线词汇 = (FramePtr, PcapAcqMeta) 二元组）。
+// 2026-07-14 删减令后只剩 meta 词汇。管线词汇 = (QByteArray, PcapAcqMeta) 二元组 [三十五裁裸值化]）。
 // ============================================================
 
 // ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：
@@ -416,7 +418,7 @@ struct PcapAcqMeta
 // 两卡同连 = 两个子类实例并存（各自独立 BPF 过滤；端口/设备 IP 配得不同即互不干涉）；
 // 多卡的选卡发生在协程造 meta / 挑设备处。
 // RunT 走默认 QByteArray（2026-07-19 十九裁运行期参数模板化——Hfnl 值语义字节斗；国耀常发流
-// 采集卡到站若需**双缓存**，自带 RunT 实例化即可，基类零消费不设限——**上交仍恒 FramePtr**
-// [二十裁]：双缓存只是收集内政，判齐成品照旧 QByteArray 上抬）。
+// 采集卡到站若需**双缓存**，自带 RunT 实例化即可，基类零消费不设限——**上交仍恒 QByteArray**
+// [二十裁词汇恒定；三十五裁裸值化]：双缓存只是收集内政，判齐成品照旧 QByteArray 交付）。
 // ============================================================
 using PcapDevice = Device<PcapHandle, PcapAcqMeta>;

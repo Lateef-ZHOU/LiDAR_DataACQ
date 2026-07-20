@@ -99,27 +99,27 @@ private:
     // 到首帧，不构成误判）+ Angle 模式再判贴近目标（target/angleTol 从 meta/宪法取）。
     // 到位即交付滑窗快照（深拷——angle_ 是本官邸长寿成员，跨 run 持续跟踪不清零：新 run
     // 首包前"云台停在上次目标"本就是物理事实，判据以当前 meta 为参照天然正确）。
-    // 返回 FramePtr：null=未到位（继续等）/ 非null=到位（快照即成品）。**本官邸不用 rs.collector**
+    // 返回 QByteArray（三十五裁裸值）：空=未到位（继续等）/ 非空=到位（快照即成品）。**本官邸不用 rs.collector**
     // （那是跨包累积的料斗，供 Hfnl 那种攒半截的设备用）：angle_ 是**物理状态**不是半截结果，
     // 跨 run 持续跟踪本就该留——"该重来了"这件事对它没有意义。
-    [[nodiscard]] FramePtr onRX(const QByteArray &frames, std::shared_ptr<RunState> rs) override
+    [[nodiscard]] QByteArray onRX(const QByteArray &frames, std::shared_ptr<RunState> rs) override
     {
         const SerialMoveMeta &meta = *rs->meta; // 官邸解自己收的 rs->（非空 = RunState 构造期不变量，门卫判过）
         bool got = false;
         for (qsizetype i = 0; i + PelcoFrame::Size <= frames.size(); i += PelcoFrame::Size)
             got |= fold(frames.constData() + i);
         if (!got)
-            return nullptr; // 无经纬度应答：未齐，继续等
+            return {}; // 无经纬度应答：未齐，继续等
         statusBar_.setGMBReceiveStatus({angle_[0], angle_[1]}); // Actuation{[0]=水平角, [1]=俯仰角}
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
-            return nullptr; // 速度未归零：仍在转
+            return {}; // 速度未归零：仍在转
         if (meta.mode == SerialMoveMeta::Mode::Angle &&
             (std::abs(angle_[0] - meta.value[0]) >= SqafConfig::angleTol ||
              std::abs(angle_[1] - meta.value[1]) >= SqafConfig::angleTol))
-            return nullptr; // 停着但不在目标上（未启动/半途）：继续等
-        // 到位：返回滑窗快照即成品（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零）
-        return std::make_shared<const QByteArray>(
-            reinterpret_cast<const char *>(angle_), sizeof angle_);
+            return {}; // 停着但不在目标上（未启动/半途）：继续等
+        // 到位：返回滑窗快照即成品（深拷——angle_ 是长寿成员，跨 run 持续跟踪不清零；
+        // 三十五裁裸值：QByteArray(data, size) 深拷构造顶替原 make_shared 壳）
+        return QByteArray(reinterpret_cast<const char *>(angle_), sizeof angle_);
     }
 
     // 应答帧型词汇（帧内第 3 字节；与下方 TX 词汇同典团圆——那边"说"，这边"听"）。
