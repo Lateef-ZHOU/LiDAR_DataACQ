@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 #include <QObject>
 #include <QTimer>
 #include "Device/DeviceBase.h" // DeviceBase / DeviceLock / DeviceLockPtr + 设备类型
@@ -25,12 +26,14 @@
 //     挂起存活期**，闭包捕等待器 this 类型安全 [二十九裁]）；单设备版把 shared<const MetaT>
 //     （唯一事实源）与装进独苗 Resumer 的恢复器（捕 this 打 take：提交数据 + 恢复协程）
 //     交给 Device::start，恢复时从交付槽取结果。
-//   · promise（定制句柄，frame 寿命）—— **不持设备句柄**（2026-07-17 用户裁："我不想让协程
-//     对象也参与到设备操作"）：持三件（二十六裁定形）——**可变槽 finishAwait_**（族根启动
-//     成功后登记"怎么收掉当前等待"、take 注销）、**取消入口独苗闭包 cancel_**（内容 = 摘槽
-//     调之；原
-//     promise::cancel() 薄转发已合并入闭包，锁收其 weak 份额 [十八裁]）、**per-run 锁 lock_**
-//     （promise 出生自造、回调焊死——协程体经 SelfLock 取锁交 Locker 上锁）。**这与
+//   · promise（定制句柄，frame 寿命）—— run 域零参与（打断经盲调用闭包，不持 run 句柄
+//     [2026-07-17]；**锁域收归** [三十裁用户改判："把注册的设备递交给 Coro，Coro 尝试加锁"]）：
+//     持三件——**可变槽 finishAwait_**（族根启动成功后登记"怎么收掉当前等待"、take 注销）、
+//     **取消入口独苗闭包 cancel_**（内容 = 摘槽调之；原 promise::cancel() 薄转发已合并入
+//     闭包，锁收其 weak 份额 [十八裁]）、**锁务幕僚 locker_**（三十一裁复活、·修不识主公：
+//     内持 per-run 锁 [NSDMI 出生自造、回调焊死] + 名单，acquire 试锁 / release 幂等放锁
+//     ——final_suspend 早放防僵尸帧占设备、~Locker RAII 兜底猝死路径；引信归主公
+//     ~promise 析构体先拆，放锁通知恒打空）。**这与
 //     dispatch_ + run_ 同一套路**：const 闭包一次注册永不换手，只换它读的可变槽。打断两源
 //     殊途同归 cancel_：手动 stop（持有者槽 reset() → ~DeviceCoro）+ **设备扔锁**
 //     （锁 weak promote → cancel_——取消桥，见 DeviceBase 的 DeviceLock 注）。打断的 resume 由设备 finishRun 摘出
@@ -42,6 +45,56 @@
 class DeviceCoro
 {
 public:
+    // ─────────────────────────────────────────────────────────
+    // Locker — promise 的**私人幕僚**（三十一裁复活；·修 [用户]："Locker 不需要知道
+    // promise——完全受 promise_type 管理的类"）：**不识主公**——内持 per-run 锁与名单，
+    // acquire/release 自足，方法体遂全在类内（无 promise 依赖，前置声明与类外落座一并免）。
+    //   · acquire：登记名单（append——分批合法，release 放并集）+ 逐台 tryLock 短路；
+    //   · release：逐台 releaseLock + 清名单（幂等——二次进来空名单零循环；**纯锁务**——
+    //     引信是主公自己的东西，由 ~promise 析构体先拆 [见 promise 析构注]）。
+    // 双释放点：final_suspend 手动 release（**早放**——逻辑块执行完即放，"不然僵尸协程占
+    // 设备"[用户：done 帧滞留槽中期间零锁]）+ ~Locker RAII（**兜底**——"协程死时总能
+    // Release"[用户]，含挂起中猝死路径，令牌 weak 过期的野蛮释放降为三线极限保底）。
+    // 两态封门态①：手写析构 + 拷贝双删（lock_ const 另焊赋值门）。
+    // ─────────────────────────────────────────────────────────
+    class Locker
+    {
+    public:
+        explicit Locker(DeviceLockPtr lock) noexcept : lock_(std::move(lock)) {}
+        Locker(const Locker &) = delete;
+        Locker &operator=(const Locker &) = delete;
+        ~Locker() { release(); }
+
+        // per-run 锁份额出借口（RunAwaiter 两钩的鉴权凭据——只读引用，不转所有权）。
+        [[nodiscard]] const DeviceLockPtr &lock() const noexcept { return lock_; }
+
+        // 试锁：登记全体（append）+ 逐台 tryLock（短路：先败即返 false，已锁部分留登记内
+        // 待统一释放）。vector 而非变参（用户问核）：pack 过不了 onStart 虚关卡（虚函数不能
+        // 是模板）、**成员化即单型化**（promise 全程序单具体型，装任意组合只能类型擦除——
+        // DeviceBase* 即现成零开销擦除）、且锁务对静态类型零消费；变参只活在 TryLock 构造
+        // 隐转那一瞬（静态类型最后的消费点）。附赠：运行期 N（MultiRun 配置项）+ 分批 append。
+        bool acquire(const std::vector<DeviceBase *> &devs)
+        {
+            devs_.insert(devs_.end(), devs.begin(), devs.end());
+            for (auto *d : devs)
+                if (!d->tryLock(lock_))
+                    return false;
+            return true;
+        }
+
+        // 放锁（幂等）：releaseLock 谓词保未获/他占/断联全 no-op。
+        void release() noexcept
+        {
+            for (auto *d : devs_)
+                d->releaseLock(lock_);
+            devs_.clear();
+        }
+
+    private:
+        const DeviceLockPtr lock_;       // per-run 锁本体（promise NSDMI 出生自造、幕僚持有）
+        std::vector<DeviceBase *> devs_; // 锁下名单 [仅主]（acquire 登记、release 清空）
+    };
+
     struct promise_type
     {
         // finishAwait_：**可变槽**（原名 cancelFn_——二十六裁随撞名清理正名："收掉当前挂起的
@@ -59,7 +112,7 @@ public:
         // ——"直接把 cancel 写成 lambda，其余调用者直接调 lambda 版本"[用户]；原名
         // onLockReleased_ 随之退休——它早已不只伺候锁：手动 stop 与设备扔锁殊途同归打这里）。
         // 内容 = 摘 finishAwait_ 槽调之。**exchange 即"检测 + 摘取"一体**（返回旧值，空即不调
-        // ——空槽二次触发打空 no-op，结构不重入 [~Locker 出口那次通知正是打空的那一发]）；本
+        // ——空槽二次触发打空 no-op，结构不重入 [final_suspend 释放锁那次通知正是打空的那一发]）；本
         // 槽 [仅主] 单线程，原子/CAS 无需也无从（compare_exchange 是 std::atomic 专属、
         // std::function 进不了 atomic——普通变量的"检测+换值"等价物就是这行 std::exchange
         // [用户问核账，二十六裁]）。**独苗 + 份额递交**（十八裁）：promise 唯一强持有，锁只收
@@ -72,13 +125,14 @@ public:
                     fn();
             });
 
-        // lock_：**本协程的 per-run 锁——promise 出生即自造、回调焊死**（二十六裁："为何不直接
-        // 让 DeviceCoro 自己创建 Lock？创建时就写好回调，然后拿出 Lock 尝试加锁设备"[用户]——
-        // 原"lockCallback() 取回调 → Locker 造锁装回调"的取出-安装-放回三步消亡，出借口与
-        // Locker 的造锁职责一并删）。协程体经 SelfLock 等待器取本锁交 Locker 上锁；强引用 =
-        // promise（生）+ Locker（用）双持，寿命 = 协程帧——**一帧一锁即 per-run**（一次协程
-        // 调用一次 run，不复用持久锁的语义不变）。
-        const DeviceLockPtr lock_ = std::make_shared<DeviceLock>(cancel_);
+        // locker_：锁务幕僚（三十一裁；·修——幕僚不识主公，**锁本体随之入幕**）：per-run 锁
+        // 在此 NSDMI **出生自造、回调焊死**（创建权仍在 promise——表达式住本类定义内，幕僚
+        // 只是持有人；二十六裁"为何不直接让 DeviceCoro 自己创建 Lock"谱系延续，原 lock_ 成员
+        // 并入）。锁不出借（三十裁）：等待器经 p.locker_.lock() 取凭据、TryLock 经
+        // p.locker_.acquire() 递名单；强引用 = 幕僚单持，寿命 = 协程帧——**一帧一锁即
+        // per-run**。**声明必须末位**：析构最先——放锁通知经锁的 weak 打 cancel_ 时其须
+        // 存活（引信已由 ~promise 析构体先拆）。
+        Locker locker_{std::make_shared<DeviceLock>(cancel_)};
 
         // 返回类型即 DeviceCoro 本身（协程惯用法）：编译器在此自动找到 promise_type，无需
         // coroutine_traits 特化（那东西只能写在命名空间作用域，搬不进类，是段“魔法”）。
@@ -92,10 +146,31 @@ public:
         {
             return DeviceCoro{std::coroutine_handle<promise_type>::from_promise(*this)};
         }
-        std::suspend_never initial_suspend() noexcept { return {}; } // eager：调用即跑 acquire
-        std::suspend_always final_suspend() noexcept { return {}; }  // 留住帧，DeviceCoro 负责 destroy
-        void return_value(bool) noexcept {}                          // 锁是 per-run 的，无需手动撤监听
-        void unhandled_exception() noexcept {}                       // 协程体不抛；兜底吞掉
+        std::suspend_never initial_suspend() noexcept { return {}; } // eager：调用即跑试锁
+
+        // final_suspend = **一切完成路径的必经点**（正常 co_return / 取消恢复后 co_return /
+        // 异常吞掉 / 试锁失败早退），且晚于体内局部量析构、早于帧滞留——**锁的文明释放钩子**
+        // （三十裁：用户问"能否从 promise_type 找到释放锁的钩子"——就是本口，原 ~Locker 的
+        // 时点由此接任；releaseLock 谓词保证未获/他占/已断联全 no-op；释放触发的锁通知摘到
+        // 空登记即静默 [登记期不变量：此刻必无挂起]）。
+        // **必经性核账（三十裁·补 [用户质询"运行期间直接 h_.destroy() 呢"]）**：语言只保证
+        // 完成路径走到本口——挂起中 destroy 帧会绕过（只析构在场局部量与 promise）。三十一裁
+        // 后该路径由析构链接管：~promise 析构体拆引信 → ~locker_ RAII 放锁——**猝死路径亦
+        // 文明释放**；令牌 weak 过期的野蛮释放（lockMatches 把 expired 当空闲）降为三线
+        // 极限保底。真正禁"挂起中 destroy"的仍是设备槽恢复器悬垂（run 机器的账，见
+        // ~DeviceCoro 顺序铁律）——本框架无此门：h_ 私有 const、全栈唯一 destroy 站点前置
+        // cancel，**destroy 只发生在 done 帧上**是机制事实而非纪律。suspend_always 留住帧，
+        // DeviceCoro 负责 destroy。
+        std::suspend_always final_suspend() noexcept
+        {
+            locker_.release(); // 早放（幂等——~locker_ 兜底那次摘到空名单零动作）
+            return {};
+        }
+        void return_value(bool) noexcept {}    // 锁的释放不在此——final_suspend 全路径覆盖
+        void unhandled_exception() noexcept {} // 协程体不抛；兜底吞掉（出口仍经 final_suspend）
+
+        // （试锁/放锁全权在幕僚 locker_——TryLock 递名单打 p.locker_.acquire()，协程侧无
+        //   手动释放口：早放在 final_suspend、兜底在 ~promise 的幕僚 RAII。）
 
         // 记/销"当前挂起的收尾动作"对称口（原 enterAwait(DeviceBase*) 的继任：句柄换成盲调用
         // 闭包，promise 遂对设备零认知；exitAwait 随二十九裁新增——AwaiterBase::take 摘续体时
@@ -103,8 +178,15 @@ public:
         void enterAwait(std::function<void()> fn) noexcept { finishAwait_ = std::move(fn); }
         void exitAwait() noexcept { finishAwait_ = nullptr; }
 
+        // 拆引信（三十一裁·修——引信是主公自己的东西，幕僚不摸）：析构体先于成员析构运行，
+        // 赶在 ~locker_ 放锁（→ 通知链 → cancel_ → 摘本槽）之前掐掉登记闭包。唯一非空场景 =
+        // 挂起中帧毁（本框架无门的路径——登记闭包捕的等待器已亡，打响即 UB）；完成路径上
+        // 登记本空，no-op。
+        ~promise_type() { exitAwait(); }
+
         // （原 promise::cancel() 已随二十六裁合并进 cancel_ 闭包——薄转发不留；原
-        //   lockCallback() 出借口随锁创建权移交 promise 消亡——SelfLock 直取 lock_。）
+        //   lockCallback() 出借口随锁创建权移交 promise 消亡——先由 SelfLock 直取 lock_，
+        //   后随三十裁锁不再出借，SelfLock 亦亡于 TryLock。）
     };
 
     // 句柄持有者：**不可拷贝、不可移动——五件特殊成员只手写一件（析构）**（二十八裁"避免
@@ -128,12 +210,17 @@ public:
     DeviceCoro &operator=(const DeviceCoro &) = delete;
 
     // 析构 = 全类唯一手写逻辑，两拍：① 未结束先打 promise 取消入口 cancel_，让协程优雅退出
-    //   到 co_return（finishRun 给设备发停机命令、摘出恢复器用掉、~Locker 在干净栈上放锁）；
+    //   到 co_return（finishRun 给设备发停机命令、摘出恢复器用掉，final_suspend 在干净栈上放锁）；
     //   ② destroy 释放帧。
     // 顺序铁律：cancel 必须在 destroy 之前——挂起协程直接 destroy 会把设备单槽里遗留的
     //   恢复器（捕获本续体）晾成悬垂：稍后看门狗超时/新 run 顶替触发 finishRun 时 resume
     //   已毁句柄 = UB。先 cancel 让 finishRun 当场摘出恢复器并用掉（one-shot），设备侧不再
-    //   残留对本帧的引用。
+    //   残留对本帧的引用。本口是全栈**唯一 destroy 站点**（h_ 私有 const）——"destroy 只
+    //   发生在 done 帧"遂为机制事实：final_suspend 对完成路径全覆盖，绕过路径（挂起中
+    //   destroy）本框架无门可走（锁侧另有幕僚 RAII 文明释放 + 令牌 weak 过期三线保底，见
+    //   promise::final_suspend 注）。**句柄的笼子**（三十一裁 [用户："让 h_ 不要跑出 Coro
+    //   和 Awaiter 构造的笼子"]）：h_ 唯二住址 = 本类（私有 const）与 AwaiterBase 续体槽
+    //   （私有，take 出借仅为 resume 一瞬）——族外无人持 handle。
     // （二十六裁·补的 exchange 幂等与二十七裁的 swap 赋值整体退役：h_ 终身不换手，幂等由
     //   "语言对一个对象只调一次析构"结构性给出——无具名拆帧口可二连。）
     ~DeviceCoro()
@@ -151,39 +238,16 @@ private:
 };
 
 // ============================================================
-// SelfLock — 取本协程自带的 per-run 锁（**不挂起**的小等待器；原名 LockCallback——二十六裁
-// 锁创建权移进 promise 后，取的东西从"回调"变成"锁本体"，名随实改）
-//
-// 为何要它：锁是 promise 的成员（出生自造、回调焊死），而**协程体够不到自己的 promise**，
-// 偏偏 Locker 的构造就要它。故借 await_suspend 拿到句柄、取出锁份额、`return false` 不挂起
-// ——`co_await` 在这儿只是**通道**，没有等待语义。（原"取回调 → Locker 造锁装回调"的
-// 取出-安装-放回三步消亡——"看着像把回调取出来、安装上、再放回去"[用户]。）
-//
-// 协程体一行：`Locker locker(co_await SelfLock{}, ptz_, daq_);`
-// （不入 AwaiterBase 族——无挂起、无打断、无续体，纯通道。）
-// ============================================================
-struct SelfLock
-{
-    DeviceLockPtr lock;
-
-    bool await_ready() const noexcept { return false; }
-    bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
-    {
-        lock = h.promise().lock_; // 拷的是份额（强引用 = promise + 即将入住的 Locker 双持）
-        return false;             // 不挂起，径直落 await_resume
-    }
-    DeviceLockPtr await_resume() noexcept { return std::move(lock); }
-};
-
-// ============================================================
 // AwaiterBase — 等待器族根（二十九裁：核心行为定死，具体等待器只填两个私有虚）
 //
 // 共享正文 = await_suspend 三拍定序（本族的"机制"）：
 //   ① 存续体（私有槽 h_，one-shot）；
-//   ② 启动等待（私有虚 onStart——Sleep 起表 / Run 递 meta+恢复器给设备；返 false = 启动
-//     失败**不挂起**，续体槽清空、promise 零残留，协程径直落 await_resume 取空/默认）；
-//   ③ 启动成功才登记打断路径（enterAwait([this]{ onCanceled(); })——promise 的 cancel_
-//     摘槽调之即打到派生类的私有虚）。
+//   ② 启动等待（私有虚 onStart，**收 promise 引用**——数据参数传递 [NVI 纪律]：Sleep 起表
+//     / Run 递 meta+恢复器给设备 / TryLock 试锁即走；返 false = **不挂起**（启动失败，或
+//     本就无等待），续体槽清空、promise 零残留，协程径直落 await_resume 取空/默认）；
+//   ③ 启动成功才登记打断路径（enterAwait([this, h]{ onCanceled(h.promise()); })——promise
+//     的 cancel_ 摘槽调之即打到派生类的私有虚，promise 引用随手递到 [两钩同权：打断路径
+//     的凭据（如 RunAwaiter 的 finishRun(p.locker_.lock())）也现取现用，等待器零锁存]）。
 // **登记期 = 挂起存活期**（本裁新立不变量，取代两条结构性辩护）：
 //   · 登记在启动成功之后——启动失败的等待器不留登记（原先"先登记后启动"给 promise 留过
 //     一枚捕获将亡等待器的闭包，靠"值捕设备指针+锁"续命辩护）；
@@ -196,8 +260,9 @@ struct SelfLock
 // NVI 纪律：h_ 私有、take() protected 原语、可变点全私有虚；await_ready / await_resume
 // 归派生类（就绪条件与成果类型本就是政策）。两态封门：拷贝双删（态①），析构 =default 且
 // protected 非虚（等待器是 co_await 全表达式临时量，永不经基类指针删除）。
-// 族谱：SleepAwaiter（定时）/ RunAwaiter（单设备）/ 多设备扇出-join 等待器（未来，随多卡
-// 编排大轮：N 恢复器各自销账、末位打 take——本槽形状已备）。SelfLock 不入族（纯通道）。
+// 族谱：TryLock（试锁，恒走 false 不挂起支）/ SleepAwaiter（定时）/ RunAwaiter（单设备）/
+// 多设备扇出-join 等待器（未来，随多卡编排大轮：N 恢复器各自销账、末位打 take——本槽形状
+// 已备）。**不存在例外**[用户，二十九裁·补]。
 // ============================================================
 class AwaiterBase
 {
@@ -206,12 +271,12 @@ public:
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h)
     {
         h_ = h;
-        if (!onStart())
+        if (!onStart(h.promise()))
         {
             h_ = {};      // 未挂起，续体不留
             return false; // 径直落 await_resume（未登记，promise 零残留）
         }
-        h.promise().enterAwait([this] { onCanceled(); }); // 登记打断路径（此刻起 = 挂起存活期）
+        h.promise().enterAwait([this, h] { onCanceled(h.promise()); }); // 登记打断路径（此刻起 = 挂起存活期）
         return true;
     }
 
@@ -233,10 +298,46 @@ protected:
     }
 
 private:
-    virtual bool onStart() = 0;    // 启动等待；false = 启动失败不挂起
-    virtual void onCanceled() = 0; // 打断路径（cancel_ → finishAwait_ → 此；等待器必存活）
+    virtual bool onStart(DeviceCoro::promise_type &promise) = 0;    // 启动等待；false = 不挂起（启动失败 / 本就无等待）
+    virtual void onCanceled(DeviceCoro::promise_type &promise) = 0; // 打断路径（cancel_ → finishAwait_ → 此；等待器必存活）
 
     std::coroutine_handle<DeviceCoro::promise_type> h_{}; // one-shot 续体槽
+};
+
+// ============================================================
+// TryLock — 递交设备名单、promise 试锁（三十裁：语义三连收紧的终点——LockCallback 返取消
+// 回调 → SelfLock 返锁 → 本件返 bool。锁本体不再出借，加锁/释放整体收进 promise：幕僚
+// acquire 试锁、final_suspend 早放 + ~promise RAII 兜底；原独立 RAII 模板 Locker 与 SelfLock
+// 皆消亡（Locker 以幕僚形态复活 [三十一裁]）。谱系前身：二十六裁
+// 创建权移交 promise、二十九裁·补归族"不存在例外"）
+//
+// 用法（协程体首行）：`if (!co_await TryLock{ptz_, daq_}) co_return false;`——败了自觉退出
+// （已锁部分由 final_suspend 释放，releaseLock 谓词保证未获者 no-op）；成了继续，锁段 =
+// 剩余整条协程，无手动释放口（早放在 final_suspend、兜底在 ~promise 幕僚 RAII [三十一裁]）。
+// 设备以 DeviceBase* 收口（锁口的公共非模板面），变参构造隐转，名单经 onStart 递给锁务
+// 幕僚 p.locker_.acquire()。
+// 族内形态：onStart 试锁取果、**恒返 false 不挂起**（试锁是同步动作——族根"本就无等待"
+// 支的合法住户）；onCanceled 结构不可达（永不挂起 ⇒ 永无登记），空实现如实申告。
+// ============================================================
+class TryLock final : public AwaiterBase
+{
+public:
+    template <typename... Devs>
+    explicit TryLock(Devs &...devs) : devs_{&devs...} {} // 设备族引用收口成 DeviceBase* 名单
+
+    bool await_ready() const noexcept { return false; } // 必经 await_suspend——够 promise 的唯一通道
+    [[nodiscard]] bool await_resume() const noexcept { return ok_; }
+
+private:
+    bool onStart(DeviceCoro::promise_type &p) override
+    {
+        ok_ = p.locker_.acquire(devs_); // 名单递交锁务幕僚（三十一裁）
+        return false;                   // 恒不挂起：试锁是同步动作，取果即走
+    }
+    void onCanceled(DeviceCoro::promise_type &) override {} // 结构不可达：永不挂起 ⇒ 永无登记
+
+    const std::vector<DeviceBase *> devs_;
+    bool ok_ = false;
 };
 
 // ============================================================
@@ -266,7 +367,7 @@ public:
 private:
     // 到点路径：单发表，触发即摘续体唤醒（timeout 只在事件循环转动时派发——await_suspend
     // 返回、协程真挂起之后，无"未挂起先唤醒"竞态）。定时等待必挂起，恒真。
-    bool onStart() override
+    bool onStart(DeviceCoro::promise_type &) override
     {
         timer_.setSingleShot(true);
         QObject::connect(&timer_, &QTimer::timeout, &timer_, [this]
@@ -279,7 +380,7 @@ private:
     }
 
     // 打断路径：停表 + 摘续体唤醒——canceled 申告。
-    void onCanceled() override
+    void onCanceled(DeviceCoro::promise_type &) override
     {
         timer_.stop(); // 同线程先停表：此后必无迟到 timeout
         if (const auto once = take())
@@ -305,8 +406,9 @@ private:
 // **纯桥接（四十续瘦身：主动知识与看门狗回迁设备层——启动/停机命令由 Device::start
 // 从 build 口就地衍生、看门狗 QTimer 常驻 Device 成员）**：onStart 只做三件事——持股 meta、
 // 就地成形恢复器、把三样递给 Device::start；onCanceled 打**带锁校验的公开口
-// finishRun(lock)**，与 start(…, lock) 对称：持锁者开 run、持锁者收 run（设备收 run 摘出
-// 恢复器闪 null，经同一条交付路恢复协程——本类不自我 resume）。
+// finishRun(p.locker_.lock())**，与 start 对称：持锁者开 run、持锁者收 run（设备收 run
+// 摘出恢复器闪 null，经同一条交付路恢复协程——本类不自我 resume）。**鉴权凭据两处都现取
+// promise 幕僚**（三十裁锁不出借：本类零锁存，ctor 的 lock 形参随 SelfLock 消亡）。
 //
 // 恢复器仍装**独苗 Resumer、以 shared_ptr 递交**（2026-07-18 十七裁"罪在回调"：禁拷贝 +
 // 份额递交，设备侧换 RunState 载体拷的是份额；另案"h 作静态"被否 [用户]：同类型等待器全局
@@ -321,14 +423,14 @@ public:
     using MetaT = typename DeviceT::MetaType;
 
     // 主构造：meta 以 shared<const> 入（协程要留原件到投帧处时用——同一对象零拷贝共享）。
-    RunAwaiter(DeviceT &dev, DeviceLockPtr lock, std::shared_ptr<const MetaT> meta)
-        : dev_(dev), lock_(std::move(lock)), meta_(std::move(meta))
+    RunAwaiter(DeviceT &dev, std::shared_ptr<const MetaT> meta)
+        : dev_(dev), meta_(std::move(meta))
     {
     }
 
-    // 便捷构造：值语义 meta 就地上抬（协程不留原件的场合——Serial 指向 / 沉降等待）。
-    RunAwaiter(DeviceT &dev, DeviceLockPtr lock, MetaT meta)
-        : RunAwaiter(dev, std::move(lock), std::make_shared<const MetaT>(std::move(meta))) {}
+    // 便捷构造：值语义 meta 就地上抬（协程不留原件的场合——Serial 指向）。
+    RunAwaiter(DeviceT &dev, MetaT meta)
+        : RunAwaiter(dev, std::make_shared<const MetaT>(std::move(meta))) {}
 
     bool await_ready() noexcept { return false; }
 
@@ -339,7 +441,7 @@ public:
 private:
     // 启动等待：start 失败 → false 不挂起，协程径直进 await_resume 取空（交付槽为空；族根
     // 不留登记，promise 零残留）。主动知识衍生与看门狗上表都在设备层 start 体内（四十续回迁）。
-    bool onStart() override
+    bool onStart(DeviceCoro::promise_type &p) override
     {
         return dev_.start(
             meta_, // 拷 shared 给设备（两家共持同一个 const 原件——唯一事实源，零拷贝）
@@ -351,15 +453,14 @@ private:
                     once.resume();              // 向句柄恢复协程
                 }
             }), // 独苗闭包 + 份额递交（十七裁）——设备侧换 RunState 载体拷的是份额，不裂 one-shot
-            lock_);
+            p.locker_.lock()); // 鉴权凭据现取幕僚（三十/三十一裁：锁不出借）
     }
 
     // 打断路径：收设备的 run（摘出恢复器闪 null → 上面同一条交付路恢复协程）。**不再上溯
     // DeviceBase***——本类手里 DeviceT 是现成的具体类型直接打，原公开纯虚 stop() 即因此消亡。
-    void onCanceled() override { dev_.finishRun(lock_); }
+    void onCanceled(DeviceCoro::promise_type &p) override { dev_.finishRun(p.locker_.lock()); }
 
     DeviceT &dev_;
-    const DeviceLockPtr lock_;                // 开 run 与收 run 的同一张凭据（start / finishRun 各用一次）
     const std::shared_ptr<const MetaT> meta_; // 唯一事实源（设备共持同一原件）
     FramePtr result_;                         // 交付槽（恢复器写、await_resume 取走）
 };

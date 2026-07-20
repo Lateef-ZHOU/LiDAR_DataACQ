@@ -17,7 +17,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持云台测试协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；任务经 sqaf() 官邸工厂来，本 Dock 不名任务类）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz()
@@ -254,8 +254,7 @@ private:
     // 角度测试协程（仅占 GMB 锁；规格经 sqaf() 官邸工厂来，本 Dock 不名收集器类）
     DeviceCoro runAngleTestCoro(Actuation target)
     {
-        Locker locker(co_await SelfLock{}, runManager_.ptz());
-        if (!locker)
+        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;
@@ -265,7 +264,7 @@ private:
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
+            runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
         if (!result) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");
@@ -278,8 +277,7 @@ private:
     // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.reset() → cancel_ 闪 null。
     DeviceCoro runDirecTestCoro(Actuation velocity)
     {
-        Locker locker(co_await SelfLock{}, runManager_.ptz());
-        if (!locker)
+        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;
@@ -289,7 +287,7 @@ private:
                      .arg(velocity[0], 0, 'f', 0)
                      .arg(velocity[1], 0, 'f', 0));
         auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(),
+            runManager_.ptz(),
             SerialMoveMeta{.value = std::move(velocity), .mode = SerialMoveMeta::Mode::Direc});
         // **长转已不再被看门狗掐断**（看门狗改作"到点重发同一条命令"后，转到限位之前永远
         // 不会超时收场）——本协程只在"到限位速度归零 [官邸 onRX 判到位]"或"松开按键

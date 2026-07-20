@@ -47,10 +47,11 @@ private:
 // ============================================================
 // DeviceLock — 模块级排他令牌（纯 identity 令牌，非 QObject）
 //
-// 没有任何按设备区分的状态——单一类型即可。每次 run 由协程内的 Locker 现场 new 一把
-// （非持久复用），名下多台设备的弱引用都指向同一把（单轴 = GMB + DAQ 共享）。
-// 锁的唯一强引用在 Locker：协程出口 ~Locker 释放，锁随之死，所有 weak 过期。
-// 禁拷贝，object identity 即权限。
+// 没有任何按设备区分的状态——单一类型即可。每把由协程 promise 出生自造（一帧一锁 per-run），
+// 名下多台设备的弱引用都指向同一把（单轴 = GMB + DAQ 共享——TryLock 递名单、promise 锁务
+// 幕僚 locker_.acquire 逐台试锁 [三十/三十一裁]）。锁的唯一强引用在幕僚 locker_ 内（promise
+// NSDMI 造、幕僚持）：release 逐台 releaseLock（final_suspend 早放 / ~Locker RAII 兜底）、
+// 帧亡锁亡，所有 weak 过期。禁拷贝，object identity 即权限。
 //
 // **取消桥复活，但改由锁自己带回调**（2026-07-17 用户裁；原桥于 2026-07-14 三层分离时
 // 随断联连坐一并处决 [registerSuspend / requestCancel / onCancel_ 死代码化删除]，因当时
@@ -141,7 +142,8 @@ public:
     // 加锁（严格口径：lockMatches + 设备已连）。实现见类外。
     [[nodiscard]] bool tryLock(const DeviceLockPtr &lock);
 
-    // 归还锁（**验证版**，唯一调用方 = ~Locker：协程出口）。实现见类外。
+    // 归还锁（**验证版**，唯一调用方 = 协程 promise 的锁务幕僚 Locker::release——
+    // final_suspend 早放 / ~promise RAII 兜底两点共用）。实现见类外。
     void releaseLock(const DeviceLockPtr &lock) noexcept;
 
     // （原公开纯虚 stop() 已删——协程改握类型擦除闭包，共同基类的虚口失去存在理由；
@@ -173,6 +175,8 @@ private:
     [[nodiscard]] virtual bool onPreLock() const noexcept = 0;
 
     // 锁谓词：自身未加锁（空闲）或锁匹配。releaseLock / finishRun(lock) 直接用。
+    // expired 即空闲——持有者猝死的**野蛮释放保底**（三十裁·补立、三十一裁降为三线：猝死
+    // 路径已由 ~promise 幕僚 RAII 文明释放接管，本兜底仅防"帧都没毁"的极限想定）。
     [[nodiscard]] bool lockMatches(const DeviceLockPtr &p) const noexcept
     {
         return lock_.expired() || lock_.lock() == p;
@@ -201,8 +205,9 @@ inline bool DeviceBase::tryLock(const DeviceLockPtr &lock)
 }
 
 // 归还锁（验证版）── ① 宽松口径 lockMatches 校验（不查就绪——收尾清理也要能跑）；
-// ② 委托无验证版。唯一调用方 = ~Locker（协程出口，此刻协程已被唤醒/取消——回调打进去
-// 是 no-op：cancel_ 内的 finishAwait_ 槽一次性、finishRun 也一次性，双双打空）。
+// ② 委托无验证版。唯一调用方 = 协程 promise 的锁务幕僚 Locker::release（final_suspend
+// 早放 / ~promise RAII 兜底——release 先拆引信 [exitAwait]，释放触发的锁回调恒摘到空槽
+// no-op）。
 inline void DeviceBase::releaseLock(const DeviceLockPtr &lock) noexcept
 {
     if (!lockMatches(lock))
@@ -832,55 +837,8 @@ private:
 // 具体设备（SerialDevice / PcapDevice）连同各自的 Session / Handle
 // 定义在各自的 <XxxDevice.h> 里——Session 形态不对齐，经 Device 二次封装才对齐。
 
-// ============================================================
-// Locker — per-run 锁的所有者 + 一组设备的 RAII 加锁/释放（层级在 Device/DeviceLock 之上）
-//
-// 协程顶部 `Locker locker(co_await SelfLock{}, ptz_, daq_);`：收 **promise 出生自造的 per-run
-// 锁**（回调焊死——二十六裁创建权移交，本类不再造锁），逐台 tryLock（&& 折叠，任一失败
-// 短路）；operator bool 报是否全部加锁成功，协程一行 `if (!locker) co_return` 即可。锁的
-// 强引用 = promise（生）+ 本对象（用）双持，设备以 weak 观测。
-// （锁为何要 `co_await` 取：lock_ 是 promise 的成员，而**协程体够不到自己的 promise**
-//  ——SelfLock 是个不挂起的小等待器，只为把它取出来，见 DeviceCoro.h。）
-//
-// 析构逐台 releaseLock(lock)——设备端弱引用当场摘清（未获 / 他占的设备谓词不匹配，不会误伤
-// 别的模块，部分加锁失败时也能安全收尾）；锁对象随协程帧亡（promise 持股到帧毁——设备侧
-// 已零引用，晚亡无害）。任何出口（早退 / 失败 / 取消 / 协程帧销毁）都自动释放。
-//
-// 取锁句柄：协程把 locker.lock() 传给 RunAwaiter——它既是 start 的鉴权凭据，也是收 run 的
-// 凭据（等待器的取消闭包即 {dev.finishRun(lock)}，与 start(…, lock) 对称：**持锁者开 run、
-// 持锁者收**）。锁不外泄给 RUNManager——手动 stop 走协程槽 reset（~DeviceCoro 打 cancel_）；设备扔锁走锁自带
-// 的回调（见 DeviceLock 注）。
-// ============================================================
-template <typename... Devs>
-class Locker
-{
-public:
-    // lock = 本协程自带的 per-run 锁（promise 出生自造、回调焊死——经 SelfLock 取来 [二十六
-    // 裁：本类不再造锁，创建权移交 promise]；裸调用方自造 make_shared<DeviceLock>({}) 传入）。
-    explicit Locker(DeviceLockPtr lock, Devs &...devs)
-        : lock_(std::move(lock)), devs_(devs...)
-    {
-        ok_ = std::apply([this](Devs &...d)
-                         { return (d.tryLock(lock_) && ...); }, devs_);
-    }
-
-    ~Locker()
-    {
-        std::apply([this](Devs &...d)
-                   { (d.releaseLock(lock_), ...); }, devs_);
-    }
-
-    // 全部设备加锁成功才为 true；任一失败即 false（已加的那几台由析构释放）。
-    explicit operator bool() const noexcept { return ok_; }
-
-    // 传给 RunAwaiter 的锁句柄（Device::start 鉴权）。
-    [[nodiscard]] const DeviceLockPtr &lock() const noexcept { return lock_; }
-
-    Locker(const Locker &) = delete;
-    Locker &operator=(const Locker &) = delete;
-
-private:
-    DeviceLockPtr lock_; // per-run 锁份额（promise 同持强引用；设备 weak 观测）
-    std::tuple<Devs &...> devs_;
-    bool ok_ = false;
-};
+// （原独立 RAII 模板 Locker 已随三十裁消亡——"返取消句柄→返锁→返 bool"三连语义收紧：加锁/
+//   释放整体收进协程 promise，锁本体不出借，SelfLock 一并亡。三十一裁 Locker 以 **promise
+//   私人幕僚**形态复活于 DeviceCoro.h（非模板、promise 成员）：TryLock 递名单 →
+//   locker_.acquire 逐台试锁；释放双点 = final_suspend 早放（防僵尸帧占设备）+ ~promise
+//   幕僚 RAII 兜底（含挂起中猝死路径——release 先拆引信再放锁）。）

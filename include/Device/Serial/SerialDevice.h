@@ -322,7 +322,7 @@ struct SerialMoveMeta
 // 族根即 `Device<SerialHandle, SerialMoveMeta>`。命令 / 看门狗由 Device::start 经官邸公开
 // build 口从唯一事实源 SerialMoveMeta 就地衍生 [四十续回迁]；语义解析 + 判到位在官邸
 // onRX（收集器家族已随删减令处决——种类分派 Angle/Direc 收在官邸实现里）。
-// 族名只为调用面留（ptz() 出借、RunAwaiter<SerialDevice>、Locker）。
+// 族名只为调用面留（ptz() 出借、RunAwaiter<SerialDevice>、TryLock）。
 // 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close、装饰接线连 const handle() 的转发信号。
 // ============================================================
 using SerialDevice = Device<SerialHandle, SerialMoveMeta>;

@@ -15,7 +15,7 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持采集测试协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；官邸 HfnlDevice 经 RUNManager.h 而来）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
@@ -184,8 +184,7 @@ private:
     // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        Locker locker(co_await SelfLock{}, runManager_.daq());
-        if (!locker)
+        if (!co_await TryLock{runManager_.daq()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
             co_return false;
@@ -201,7 +200,7 @@ private:
             // onPreStart / onPostStop 从官邸公开 build 口就地衍生并下发；帧的处理/保存由官邸
             // onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
-                runManager_.daq(), locker.lock(),
+                runManager_.daq(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,
                             .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")});
             if (!daqResult) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）

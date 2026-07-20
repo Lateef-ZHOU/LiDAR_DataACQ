@@ -14,7 +14,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / RunAwaiter（自持标定指向协程）；Locker 随 DeviceBase.h 来
+#include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持标定指向协程）
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；SqafDevice::kModel 经此可达
 #include "Widgets/AppStatusBar.h"
@@ -328,8 +328,7 @@ private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
     DeviceCoro runPointingCoro(Actuation target)
     {
-        Locker locker(co_await SelfLock{}, runManager_.ptz());
-        if (!locker)
+        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
         {
             status_.showMessage("云台 已被占用或 设备 未连接");
             co_return false;
@@ -339,7 +338,7 @@ private:
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
         auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(), locker.lock(), SerialMoveMeta{.value = std::move(target)});
+            runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
         if (!result) // 空 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
         {
             status_.showMessage("云台 指向失败 / 设备断开 / 已取消");

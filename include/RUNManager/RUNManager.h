@@ -21,7 +21,7 @@
 //
 // 一模块一锁（占用的设备由模块决定，锁只有一把）：本层只剩**采集 RUN**——一把锁授权
 // GMB + DAQ 两台（沉降等待已非设备——SleepAwaiter 无锁参与）。设备自测试协程已迁出（DAQDock 采集测试 / GMBDock 云台
-// 测试），标定指向在 RUNDock：各持有者自持 DeviceCoro 槽 + Locker 拿锁（DeviceCoro 已出栈
+// 测试），标定指向在 RUNDock：各持有者自持 DeviceCoro 槽 + TryLock 试锁（DeviceCoro 已出栈
 // 为设备栈调用面），跨持有者互斥由设备锁天然保证（占用即对方 start 失败弹消息），隔离仍是
 // 编译期事实（协程槽物理分居各持有者）。设备实体归本层拥有，经非 const ptz()/daq() 出借引用。
 //
@@ -32,14 +32,14 @@
 //                  出生自造 [二十六裁]）
 //   · stop   函数：协程槽 reset()——~DeviceCoro 经 promise 的取消闭包 cancel_ 唤醒当前
 //                  挂起的等待器再拆帧（空槽 no-op、已结束帧 cancel 打空只拆帧）
-//   · 协程体：     acquire 阶段 Locker 收 promise 自造锁（SelfLock 取）+ 逐台 tryLock；出口
-//                  ~Locker 逐台 releaseLock
+//   · 协程体：     首行 TryLock 递设备名单给 promise 锁务幕僚试锁（败即 co_return）；释放
+//                  双点 = final_suspend 早放 + ~promise 幕僚 RAII 兜底 [三十/三十一裁]
 //   此模式同样适用于模块 / Dock 的自持协程（它们照抄这三件套）。
 //
 // 中断信号路径（两种触发）：
 //   · 手动 stop → 本模块 Coro_.reset()（~DeviceCoro）→ promise 取消闭包 cancel_ → 收尾槽
 //     finishAwait_（等待器族根启动成功后登记，打回等待器 onCanceled——单设备版 =
-//     dev.finishRun(lock)）→ 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → ~Locker。
+//     dev.finishRun(p.locker_.lock())）→ 恢复器闪 null 给 Awaiter → 协程恢复 → co_return → final_suspend 放锁。
 //   · **设备主动断开** → 该设备级联收 run + 扔锁 → 锁 weak promote → cancel_（同上收场）
 //     ——**哪怕在跑的是别的设备**（取消桥的新形态，见 DeviceBase 的 DeviceLock 注）。
 //   **看门狗不再是中断源**（2026-07-17）：到点 = **同 meta 重发命令 + 重新起表**，run 不收
@@ -77,7 +77,7 @@ public:
     // ── 设备访问 ──────────────────────────────────────────────
     // const 版：AppWindow / Dock 连断（open/close 代理）+ 发指令（官邸 const 直发口）+ 接
     // handle() 的 connectionChanged 装饰信号——全是 const API。
-    // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（Locker::tryLock / Device::start
+    // 非 const 版：型号模块 / RUNDock 的自持协程要驱动设备（TryLock 试锁 / Device::start
     // 是真突变）。设备实体仍归本层拥有——出借引用，不出借所有权。
     // GMB/DAQ 出借的都是**族基**（SerialDevice& / PcapDevice&——皆 Device<H,C> 别名，族根类
     // 已随"空继承级不留"消亡）：锁 / 等待 / 发送走族基；造规格与投帧一律经官邸
@@ -136,7 +136,7 @@ public:
     void stopAcq()
     {
         // 不碰设备：槽 reset——~DeviceCoro 经 promise 取消闭包 cancel_ 唤醒当前挂起的等待
-        // 器，由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → Locker 释放锁；
+        // 器，由它给在跑的那台设备下 stop → 协程恢复拿 null → co_return → final_suspend 释放锁；
         // 随即帧毁 promise 亡（停止协程即释放 promise；空槽自动 no-op [二十八裁]）。
         acqCoro_.reset();
         appStatus_.showMessage("采集已停止");
@@ -157,12 +157,12 @@ private:
     // 采集（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台指令）/ world
     // （真实世界朝向，随 PcapAcqMeta 上任务）/ phase（风廓线角色）；coro 只迭代 plan：逐束 GMB→沉降→数采，
     // 一轮共用 sessionTime。plan 按值入参（startAcq move 入），活过整条协程；标定对象已在 startAcq
-    // 用完即弃，coro 不持有它。per-run 锁由 promise 出生自造（SelfLock 取），任何出口 RAII 释放。
+    // 用完即弃，coro 不持有它。per-run 锁由 promise 出生自造，TryLock 试锁；释放双点 =
+    // final_suspend 早放 + ~promise 幕僚 RAII 兜底。
     // 风廓线累积靠每束 phase（First 清旧+起组 / Middle 续 / Last 反演），目标数 <4（单轴）则全 None。
     DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
     {
-        Locker locker(co_await SelfLock{}, ptz_, daq_);
-        if (!locker)
+        if (!co_await TryLock{ptz_, daq_}) // 败了自觉退出；锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
         {
             appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
@@ -178,7 +178,7 @@ private:
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
                 auto ptzResult = co_await RunAwaiter<SerialDevice>(
-                    ptz_, locker.lock(), SerialMoveMeta{.value = g});
+                    ptz_, SerialMoveMeta{.value = g});
                 // 空 = 取消 / 设备断开 / 命令根本没发出去（onPreStart 返 false ⇒ start 不上架）。
                 // **不含"超时"**——看门狗改作重发后，超时不再产出空成果（见类注中断信号路径）。
                 if (!ptzResult)
@@ -209,7 +209,7 @@ private:
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
                 auto daqResult = co_await RunAwaiter<PcapDevice>(
-                    daq_, locker.lock(),
+                    daq_,
                     PcapAcqMeta{.durationSec = durationSec, .save = save,
                                 .sessionTime = sessionTime, .tag = tag,
                                 .world = beam.world, .phase = beam.phase});
