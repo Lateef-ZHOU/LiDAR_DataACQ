@@ -10,34 +10,25 @@
 #include <QVector>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
-#include "Device/Pcap/PcapDevice.h" // PcapAcqMeta（采集参数词汇——路径辅助在 meta 身上；二十三裁并入数采族根文件）
+#include "Device/Pcap/PcapDevice.h" // PcapAcqMeta（采集参数词汇——路径辅助在 meta 身上）
 #include "Algorithm/WindProfile.h"
 
 // ============================================================
-// HfnlSaver — 落盘服务（全静态 + 异步，无状态）
-//
-// 没有任何状态可言 → 不需要实例、不继承 QObject，所有接口都是静态函数。
-// 两层命名规范：public `save* ` 是入口（算路径标识 + 起 detached 线程，立即返回）；
-// private `doSave*` 是真正在线程里跑的 IO 体。save() 把一帧的三类产物（原始帧 / 功率谱 /
-// 径向风）各起一条线程并行落盘——三类互相独立、无依赖，并行最省墙钟。
-//
-// 数据交付方式：帧/meta/风廓线 Result 都**按值传给各 doSave***（值语义 COW 浅拷 [三十五裁
-// 裸值化，·再补收编 Result——"QVector 同是 COW"[用户]]；vtkSmartPointer 转 refcount），与来源完全解耦——
-// 来源可在入口函数返回后即亡，每条线程各自持有自己那份数据到 IO 结束。不取裸指针、不靠
-// const& 延寿。
-//
-// 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。
-// 代价：detached 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
+// HfnlSaver — 落盘服务（全静态 + 异步，无状态）：不需要实例、不继承 QObject。
+// 两层命名规范：public save* 是入口（判开关 + 起 detached 线程，立即返回）；private
+// doSave* 是真正在线程里跑的 IO 体。一帧的三类产物（原始帧 / 功率谱 / 径向风）各起一条
+// 线程并行落盘——三类互相独立，并行最省墙钟。
+// 数据交付：全部按值传给各 doSave*（值语义 COW 浅拷；vtkSmartPointer 转 refcount），与
+// 来源完全解耦——来源可在入口返回后即亡，每条线程各自持有自己那份数据到 IO 结束；
+// 不取裸指针、不靠 const& 延寿。
+// 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。代价：detached
+// 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
 // ============================================================
 class HfnlSaver
 {
 public:
-    // 处理产物词汇（谱/风速列是 HOM/CDL 管线自己的词汇，随本类走；帧词汇即 QByteArray 裸值
-    // [三十五裁]、出处与路径辅助 PcapAcqMeta 住数采族根 PcapDevice.h——直接消费二元组。
-    // 原 WindVecPtr = shared_ptr<const QVector<double>> 已随·三补裸值化处决——风速/CNR 列
-    // 直接 const QVector<double> 按值流通；原 SpecPtr = vtkSmartPointer<…> 别名随三十七裁
-    // 指针别名清零处决——vtk 侵入式引用计数句柄照旧 vtkSmartPointer 流通 [实体类恰一层]，
-    // 只是拼写就地、包装层数不藏别名）
+    // 处理产物词汇：帧 = QByteArray 裸值、风速/CNR 列 = const QVector<double> 按值流通、
+    // 谱 = vtkSmartPointer（侵入式引用计数句柄，拼写就地不藏别名）；出处 = PcapAcqMeta。
 
     static void saveRawFrame(const QByteArray frame, PcapAcqMeta meta);
     static void saveSpec(PcapAcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
@@ -47,7 +38,7 @@ public:
     static void saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
 
 private:
-    // 各 doSave* 收 meta（自算路径）+ 数据智能指针；各自独立线程执行。
+    // 各 doSave* 收 meta（自算路径）+ 数据；各自独立线程执行。
     static void doSaveRawFrame(const QByteArray frame, PcapAcqMeta meta);
     static void doSaveSpec(PcapAcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void doSaveRadialWind(PcapAcqMeta meta,
@@ -88,8 +79,8 @@ inline void HfnlSaver::saveRadialWind(PcapAcqMeta meta,
     std::thread(&HfnlSaver::doSaveRadialWind, std::move(meta), homWS, homCNR, cdlWS, cdlCNR).detach(); // 四列 COW 份额拷入线程存储
 }
 
-// 一轮一份风廓线：Result 值份额拷进线程（三十五裁·再补裸值化——unique_ptr 壳删，四列 QVector
-// COW 浅拷；"有无"归 Calc 的 optional、主人判过才进得来）。tag（HOM/CDL）分通道存（同 saveSpec 形态）。
+// 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional、主人判过才进得来）。
+// tag（HOM/CDL）分通道存（同 saveSpec 形态）。
 inline void HfnlSaver::saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag)
 {
     if (result.hSpeed.isEmpty())
@@ -125,7 +116,7 @@ inline void HfnlSaver::doSaveRadialWind(PcapAcqMeta meta,
                                          const QVector<double> homWS, const QVector<double> homCNR,
                                          const QVector<double> cdlWS, const QVector<double> cdlCNR)
 {
-    // （原四联判空随裸值化死——值必在，四列由 computeWindCNR 构造性产出 [·三补]。）
+    // 四列不判空：值必在（computeWindCNR 构造性产出）。
     const QString dir = "Radialwind/" + meta.sessionDir();
     ensureDir(dir);
     QFile f(dir + "/" + meta.fileStem() + ".txt");

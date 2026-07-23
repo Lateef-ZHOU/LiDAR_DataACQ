@@ -10,7 +10,7 @@
 #include <functional>
 #include "Algorithm/SO3.h"        // Wrap360（四轴等距）
 #include "Algorithm/SiteCalibration.h" // 站点标定估计（estimateFromSamples）
-#include "AppConfig.h" // 应用宪法（RUN 编排/标定默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
+#include "AppConfig.h" // 应用宪法（RUN 编排/标定默认值直读——同域直读，不走结构体摆渡）
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -36,22 +36,18 @@ inline void addCalibSection(QFormLayout *form, const DoubleParamForLineEdit &zer
 }
 
 // ============================================================
-// RUNDock — 采集运行面板（QDockWidget 子类，纯头实现，自包含）
-//
-// 原 AppParamUIStore::RUNModule 的成员（定轴 / 四轴 / 站点标定 三 sub-struct）直接并入
-// 本 Dock。两类接线全部 **PMF 具名槽**（receiver=this，~RUNDock 自动断连）：
-//   · 跨层：开始/停止采集 → runManager_.startAcq / stopAcq。
+// RUNDock — 采集运行面板（QDockWidget 子类，纯头实现，自包含）：定轴 / 四轴 / 站点标定
+// 三页。两类接线全部 PMF 具名槽（receiver=this，~RUNDock 自动断连）：
+//   · 跨层：开始/停止采集 → runManager_.startAcq / stopAcq；
 //   · 纯 UI 内部联动：四轴等距 +90°、从工具页导入标定、四点计算标定。
 // 计算输出只读（setEnabled(false)）是纯控件配置，留在 buildSiteCalibTab。
-// 小工程方法全部 inline 在头里，不再拆 .cpp。
 // ============================================================
 class RUNDock : public QDockWidget {
     Q_OBJECT
 
 public:
-    // 参数直读宪法（2026-07-06 修正案：原 25 字段 Config 契约与 AppWindow 的位置实参填发解散——
-    // 本 Dock 与 AppConfig 同域直读）。世界系方位/高度角输入范围直取 kWorld（世界模型关节）、
-    // 累积时长直读 HfnlConfig::duration*——均非 AppConfig 参数。
+    // 参数直读宪法（本 Dock 与 AppConfig 同域直读）。世界系方位/高度角输入范围直取 kWorld
+    // （世界模型关节）、累积时长直读 HfnlConfig::duration*——均非 AppConfig 参数。
     // TODO(多卡)：采集页时长范围暂取国实卡常量；两卡同连后应随"采集用哪张卡"的选择走（选卡 UI 未建）。
 
 private:
@@ -246,7 +242,7 @@ private slots:
             status_.showMessage("云台 指向正在进行中");
             return;
         }
-        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略（二十八裁）。
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         pointingCoro_.reset(new DeviceCoro(runPointingCoro({pan, tilt})));
     }
 
@@ -328,7 +324,7 @@ private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
     DeviceCoro runPointingCoro(Actuation target)
     {
-        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
+        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             status_.showMessage("云台 已被占用或 设备 未连接");
             co_return false;

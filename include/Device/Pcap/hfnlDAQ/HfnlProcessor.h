@@ -20,30 +20,25 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/PcapDevice.h" // ProfilePhase / PcapAcqMeta（采集参数词汇——协程自持随帧交官邸下发；二十三裁并入数采族根文件）
+#include "Device/Pcap/PcapDevice.h"         // ProfilePhase / PcapAcqMeta（采集参数词汇）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
-#include "VTKTab.h" // 3D 上壳（随 HfnlDAQ 模块裁撤迁入：算 + 汇 + 图 + 上壳一体）
+#include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
 #include "Widgets/AppStatusBar.h" // showMessage（const 信号，跨线程安全）——本类直收状态栏
 #include "WindBarbChart.h"
 
 // ============================================================
-// HfnlWorker — worker 线程承载者：状态 + 处理逻辑（对齐 Session 模式）
-//
-// 在 worker 线程内创建（HfnlProcessor::run() 体内 new），亲和性天然是 worker
-// 线程，**无 moveToThread**。以自身为 invokeMethod 锚点投递事件——「run() 体内建的
-// 对象天然 worker 亲和」与 Handle 层 Session 由 run() 建同构。
-//
-// 持 widget 引用（主线程对象，worker 通过引用读指针调 invokeMethod 投事件到 GUI，
-// 合法——只读指针、不访问 widget 内部状态）。风廓线累积器是 worker 私有状态，无锁。
+// HfnlWorker — worker 线程承载者：状态 + 处理逻辑。
+// 在 worker 线程内创建（HfnlProcessor::run() 体内），亲和性天然是 worker 线程，无
+// moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到
+// GUI，不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
 // ============================================================
 class HfnlWorker : public QObject
 {
     Q_OBJECT
 public:
-    // 算法常量（抽谱偏移 / 谱维度 / 物理换算）直读宪法 HfnlConfig——本类是型号夹居民
-    // （2026-07-06 修正案：原 14 字段 Config 摆渡消亡，形参结构体只立在通用边界）。
+    // 算法常量（抽谱偏移 / 谱维度 / 物理换算）直读宪法 HfnlConfig——本类是型号夹居民。
     explicit HfnlWorker(VTK3DController &hom3D, VTK3DController &cdl3D,
                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
                         WindBarbChart &homBarb, WindBarbChart &cdlBarb,
@@ -52,7 +47,7 @@ public:
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。帧收 const QByteArray 裸值
-    // （三十五裁：COW 份额即持有，const 封 detach——队列连接投来的本就是自己那份拷贝）。
+    // （COW 份额即持有，const 封 detach——队列连接投来的本就是自己那份拷贝）。
     void process(const QByteArray frame, PcapAcqMeta meta);
 
 private:
@@ -62,7 +57,7 @@ private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
-    // 裸值对（三十五裁·三补：WindVecPtr 全管线裸值化——"QVector 同是 COW"[用户]，指针壳一层不留）
+    // 裸值对（QVector 是 COW 值类，指针壳一层不留）。
     using WindCNR = std::pair<QVector<double>, QVector<double>>;
 
     static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
@@ -89,8 +84,8 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 本地也存一份
-// —— 帧/meta 皆值语义 COW 浅拷（三十五裁帧裸值化），lambda 与本函数互不干扰。
+// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 本地也存一份——帧/meta 皆值
+// 语义 COW 浅拷，lambda 与本函数互不干扰。
 //
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec
@@ -104,7 +99,7 @@ private:
 inline void HfnlWorker::process(const QByteArray frame, PcapAcqMeta meta)
 {
     if (frame.isEmpty())
-        return; // 防御：空帧丢弃（风廓线改由 Last 帧的 phase 触发，不靠空帧标记）
+        return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
 
     // 0. 落盘原始帧
     HfnlSaver::saveRawFrame(frame, meta);
@@ -168,7 +163,7 @@ inline void HfnlWorker::process(const QByteArray frame, PcapAcqMeta meta)
                                       [&w = homBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传（·再补）
+                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
         }
         if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
         {
@@ -227,7 +222,7 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 {
     constexpr double kPi = 3.14159265358979323846; // 原 M_PI，换 constexpr 避免宏污染
     const quint64 *buf = spec->GetPointer(0);
-    QVector<double> ws(rows);  // 裸值造斗（·三补：make_shared 壳删）
+    QVector<double> ws(rows);
     QVector<double> cnr(rows);
     double *const wsOut = ws.data();   // 循环前取写指针：detach 检查一次在此，omp 体内零 COW 判
     double *const cnrOut = cnr.data(); // （对仗 extract* 的 GetPointer(0) 范式）
@@ -245,41 +240,32 @@ HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec
 }
 
 // ============================================================
-// HfnlProcessor — 频谱处理 + 风廓线累积 + 数据汇（六图）拥有者（header-only）
+// HfnlProcessor — 频谱处理 + 风廓线累积 + 数据汇（六图）拥有者（header-only）。
 //
-// 线程模型（对齐 Session 模式，零 moveToThread）：
-//   · HfnlProcessor 继承 QThread 并**重写 run()**：worker 在 run() 体内（即 worker
-//     线程内）由局部 shared_ptr 持有 → 亲和性天然正确，零 moveToThread、零裸 new/delete；
-//     随后 exec() 起事件循环；析构 quit() 令 exec() 返回，run() 退出时局部 shared_ptr
-//     RAII 析构 worker（在 worker 线程内）。生与灭都在同一个 run() 栈帧，干净对称。
-//   · 投递走**纯信号与槽**：HfnlProcessor 的 submit 直接就是信号（不再有转发方法），run()
-//     建好 worker 后用 **PMF + QueuedConnection** 把它接到 HfnlWorker::process（receiver=
-//     worker）。外部 processor_.submit(task) 即触发发射；跨线程派发由连接负责，寿命由
-//     "receiver 析构即自动断连"兜底——既无 invokeMethod/lambda、也无 worker_ 观测成员，更不必
-//     操心捕获引用悬空。worker 未建 / 已亡时发射即 no-op。能这么写的前提：receiver 现在是真正
-//     的 QObject 槽载体（HfnlWorker），不再是当初"锚点是裸 QObject、必须 lambda 包一层"的局面。
+// 线程模型（零 moveToThread）：
+//   · 继承 QThread 重写 run()：worker 在 run() 体内由局部 shared_ptr 持有 → 亲和性天然
+//     正确；随后 exec() 起事件循环；析构 quit() 令 exec() 返回，run() 退出时局部
+//     shared_ptr 在 worker 线程内 RAII 析构 worker——生与灭都在同一个 run() 栈帧；
+//   · 投递走纯信号与槽：submit 直接就是信号，run() 建好 worker 后 PMF + QueuedConnection
+//     接到 HfnlWorker::process（receiver=worker）——跨线程派发由连接负责，寿命由"receiver
+//     析构即自动断连"兜底，worker 未建 / 已亡时发射即 no-op；
 //   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
 //
 // 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
-// shared_ptr）→ HfnlWorker。量程/算法常量各自直读宪法 HfnlConfig；挂载归上层（AppWindow 经
-// runManager_.hfnl().processor() 取六个 widget addTab）；投帧从官邸 onRX 判齐当场进来
-// （帧 + 盖了时刻的 meta 直投本类——submit 是 [任意线程入口] 信号，官邸在 [worker] 直发；
-// 采集/测试协程对本类零认知；原 consumeData 钩子与 installProcessor 观测口皆已消亡）。本类随卡走，是型号知识，
-// 故住 hfnlDAQ/。
+// shared_ptr）→ HfnlWorker。挂载归上层（AppWindow 经 processor() 取六个 widget addTab）；
+// 投帧从官邸 onRX 判齐当场进来（submit 是 [任意线程入口] 信号，官邸在 [worker] 直发）。
+// 本类随卡走，是型号知识，故住 hfnlDAQ/。
 // ============================================================
 class HfnlProcessor : public QThread
 {
     Q_OBJECT
 public:
     // 拥有全部六路数据汇（谱的消费端一体：算 + 汇 + 图）：3D 控制器 ×2 + 2D 风速|CNR ×2 +
-    // 风羽图 ×2。量程/维度**自读宪法 HfnlConfig 装配**（2026-07-06 修正案：本类是型号夹居民，
-    // 原 24 字段 Config 与官邸 processorConfig() 摆渡消亡）；跨通用边界处照旧结构体——
-    // VTK3DConfig 等由本类现填，ChartWidget 层对型号零认知、只见数值。上层（AppWindow）
-    // 只经访问器把 widget 挂上宿主 Tab，不拥有图。本类 GUI 线程构造 → 图表天然 GUI 亲和；
-    // worker 只经引用 invokeMethod 喂。
-    // 状态栏**直收**（本类是型号件，有资格依赖应用件；showMessage 是 const 信号，跨线程安全）：
-    // std::function 的类型消除不发生在官邸→本类这道型号内边界，下沉到 ChartWidget 那道
-    // 真正通用的边界（见 showMsgOf）。
+    // 风羽图 ×2。量程/维度自读宪法 HfnlConfig 装配；跨通用边界处照旧结构体（VTK3DConfig 等
+    // 由本类现填，ChartWidget 层对型号零认知、只见数值）。本类 GUI 线程构造 → 图表天然 GUI
+    // 亲和；worker 只经引用 invokeMethod 喂。
+    // 状态栏直收（本类是型号件，有资格依赖应用件）：std::function 的类型消除不发生在官邸→
+    // 本类这道型号内边界，下沉到 ChartWidget 那道真正通用的边界（见 showMsgOf）。
     explicit HfnlProcessor(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QThread(parent),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
@@ -302,8 +288,8 @@ public:
           hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
     {
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
-        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。帧词汇 QByteArray
-        // 是 Qt 内建 metatype——那行注册随 FramePtr 处决一并免（三十五裁）。
+        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。QByteArray 是
+        // Qt 内建 metatype，免注册。
         qRegisterMetaType<PcapAcqMeta>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
@@ -314,8 +300,8 @@ public:
         wait();
     }
 
-    // 数据汇访问器：六个**可挂载 widget**（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借
-    // 给上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
+    // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
+    // 上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
     // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
     [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
     [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
@@ -325,21 +311,17 @@ public:
     [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
-    // [任意线程入口] 投递信号即对外 API——信号是 public，外部 processor_.submit(frame, meta)
-    // 直接触发发射，无需再包一层转发方法。不阻塞调用方。管线词汇即机制层 (QByteArray, PcapAcqMeta)
-    // 二元组（三十五裁帧裸值化；原载体类与 meta 字段重复，已删）。风廓线触发不靠空帧标记：meta 自带
-    // ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
-    //
-    // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：本信号经它派发到 worker
-    // 线程的 process；receiver=worker → ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即
-    // no-op。纯信号与槽，无 invokeMethod / lambda / weak.lock。
+    // [任意线程入口] 投递信号即对外 API——外部 processor_.submit(frame, meta) 直接触发发射，
+    // 不阻塞调用方。管线词汇即 (QByteArray, PcapAcqMeta) 二元组；风廓线触发不靠空帧标记：
+    // meta 自带 ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
+    // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
+    // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
     void submit(const QByteArray frame, PcapAcqMeta meta);
 
 protected:
-    // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把本对象的
-    //   submit 信号用 **PMF + QueuedConnection** 接到 HfnlWorker::process（receiver=
-    //   worker → 跨线程投递，且 ~worker 自动断连）。exec() 退出后局部 shared_ptr 在本 worker
-    //   线程内 RAII 析构 worker。全程无裸 new/delete、无 lambda、无悬空捕获之忧。
+    // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把 submit
+    // 信号 PMF + QueuedConnection 接到 HfnlWorker::process。exec() 退出后局部 shared_ptr
+    // 在本 worker 线程内 RAII 析构 worker。全程无裸 new/delete、无悬空捕获之忧。
     void run() override
     {
         const auto worker = std::make_shared<HfnlWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_,
@@ -350,18 +332,18 @@ protected:
     }
 
 private:
-    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（设计
-    // 约束——通用件不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。
-    // 捕获的是 statusBar 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
+    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用
+    // 件不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是
+    // statusBar 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
     [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
     {
         return [&s = statusBar](const QString &m) { s.showMessage(m); };
     }
 
     // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
-    // 六路数据汇全部**本类拥有**（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
+    // 六路数据汇全部本类拥有（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
     // 投事件）。析构序：~HfnlProcessor 先 quit+wait 停 worker，成员图表随后才亡——喂图引用
-    // 与图同主，寿命结构性成立，不再依赖外部持有者的声明序契约。
+    // 与图同主，寿命结构性成立。
     VTK3DController hom3D_;
     VTK3DController cdl3D_;
     QCP2DBase hom2D_;
@@ -369,8 +351,7 @@ private:
     WindBarbChart homBarb_;
     WindBarbChart cdlBarb_;
 
-    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。原 HfnlDAQ 模块的成员，随模块
-    // 裁撤迁入——上层拿到的六路出借全是可挂载 widget，不再自己拼 VTKTab。
+    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
     VTKTab hom3DTab_;
     VTKTab cdl3DTab_;
 };

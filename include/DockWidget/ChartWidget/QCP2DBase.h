@@ -30,7 +30,7 @@ class QCP2DPanel : public QCustomPlot {
     explicit QCP2DPanel(const int &rowCount, const double &distPerBin, const QColor &curveColor, const bool &yOnLeft,
                         QWidget *parent = nullptr);
 
-    void setData(const QVector<double> &data); // 只换曲线数据，不重绘（借用形——曲线自拷入账；三十五裁·三补裸值化）
+    void setData(const QVector<double> &data); // 只换曲线数据，不重绘（借用形——曲线自拷入账）
     void render(int distLo, int distHi, int valLo, int valHi);        // 施加范围 + 重绘（范围由上层传入，本类不存）
     void applyCrosshair(const int &row);
 
@@ -123,7 +123,7 @@ inline void QCP2DPanel::setupCrosshair() {
 }
 
 inline void QCP2DPanel::setData(const QVector<double> &data) {
-    curve_->setData(curveIdx_, data, heightIdx_, true); // 只更新曲线，重绘留给 render（裸值——原 *data 解引用死）
+    curve_->setData(curveIdx_, data, heightIdx_, true); // 只更新曲线，重绘留给 render
 }
 
 // 纯渲染：范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。
@@ -223,7 +223,7 @@ class QCP2DBase : public QWidget {
 public slots:
     // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
     // 数据到达 = 换 data + 立即按当前参数重渲染（数据与范围合并下发，唯一入口在此上层）。
-    void updateWS(const QVector<double> data) const { wsPanel_->setData(data); renderWS(); }   // 递交形：COW 份额按值（三十五裁·三补）
+    void updateWS(const QVector<double> data) const { wsPanel_->setData(data); renderWS(); }   // 递交形：COW 份额按值
     void updateCNR(const QVector<double> data) const { cnrPanel_->setData(data); renderCNR(); }
 
 private:

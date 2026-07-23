@@ -11,32 +11,24 @@
 #include <QTabWidget>
 #include <QtGlobal>
 #include <QWidget>
-#include "AppConfig.h" // 应用宪法（网络连接默认值直读——2026-07-06 修正案：Dock::Config 契约解散，同域直读）
+#include "AppConfig.h" // 应用宪法（网络连接默认值直读——同域直读，不走结构体摆渡）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读——UI 直读者；官邸 HfnlDevice 经 RUNManager.h 而来）
+#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
-// DAQDock — 数采（DAQ）面板（QDockWidget 子类，纯头实现，自包含）
-//
-// 参数直读两部宪法（2026-07-06 修正案：形参结构体只立在通用边界——本 Dock 是本应用的面板，
-// 与 AppConfig 同域，原 Config 契约与 AppWindow 的填发摆渡解散）：网络连接默认值读
-// AppConfig::DAQNetwork（IPv4/MAC 就地 parse 成原生值）、型号页旋钮范围读 HfnlConfig；
-// 真通用的 Params 控件层照旧经构造实参收数值。
-//
-// 三页：网络配置（机制层：连/断是 Pcap 链路的事，与卡型号无关）+ 采集参数 / 采集测试
-// （型号页：原 HfnlDAQ 模块所有，随模块裁撤迁回本 Dock——旋钮范围直读常量店 HfnlConfig、
-// 参数下发经官邸直发口 HfnlDevice::sendParams，数值不经 AppConfig）。型号页构造期就挂上但**隐藏**，
-// 本 Dock 自听 connectionChanged 随连接态显隐（连接前用户面前只有网络配置页）。
-//
-// 采集测试协程**自持**（对仗 RUNDock 的标定指向协程）：锁 / 等待与 co_await（meta 拉模式）
-// 走族基 daq()——投帧由官邸 onRX 判齐当场就地打通，本 Dock 对处理器
-// 与投帧一并零认知；hfnl() 只剩参数下发（sendParams）。与采集 RUN 的互斥由设备锁
-// 天然保证。
+// DAQDock — 数采（DAQ）面板（QDockWidget 子类，纯头实现，自包含）。
+// 参数直读两部宪法：网络连接默认值读 AppConfig::DAQNetwork（IPv4/MAC 就地 parse 成原生
+// 值）、型号页旋钮范围读 HfnlConfig；通用 Params 控件层经构造实参收数值。
+// 三页：网络配置（机制层：连/断与卡型号无关）+ 采集参数 / 采集测试（型号页，常驻可见）。
+// 本 Dock 对连接态零接线——连接成败的反馈只剩状态栏消息（多设备 UI 重做之前的正确形态：
+// 不猜、不装饰、不门控）。
+// 采集测试协程自持（对仗 RUNDock 的标定指向协程）：锁/等待走族基 daq()，投帧由官邸 onRX
+// 判齐当场就地打通，本 Dock 对处理器零认知；与采集 RUN 的互斥由设备锁天然保证。
 // ============================================================
 class DAQDock : public QDockWidget {
     Q_OBJECT
@@ -57,9 +49,7 @@ public:
         tabs_->setUsesScrollButtons(false);
         tabs_->setElideMode(Qt::ElideNone);
         tabs_->addTab(buildNetworkTab(), "网络配置");
-        // 型号页：构造期挂上即**常驻可见**（原"连接前隐藏、自听 connectionChanged 显隐"已随
-        // 下方接线一并处决）。输入值常驻，断线重连都在。
-        tabs_->addTab(buildParamsTab(), "采集参数");
+        tabs_->addTab(buildParamsTab(), "采集参数"); // 型号页常驻可见：输入值常驻，断线重连都在
         tabs_->addTab(buildTestTab(), "采集测试");
         setWidget(tabs_);
 
@@ -69,13 +59,6 @@ public:
         connect(params.btnSend, &QPushButton::clicked, this, &DAQDock::onSendParams);
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
-
-        // （原"连接状态自听"接线与 onConnectionChanged 槽已删——2026-07-17 用户裁"整个槽 +
-        //   connect 全删"：这版要做**多云台多采集卡 + 云台采集卡绑定**，"**那**台 DAQ 的连接态"
-        //   这个单数概念届时不成立，本 Dock 的型号页与状态栏那条网络配置栏一样跟着谁都不对；
-        //   且型号页显隐本就撞了"UI 不做交互门控"的既有判例。**本 Dock 遂对连接态零接线**——
-        //   连接成败的反馈只剩状态栏消息（Handle 的 run 里发的那几条），这也是多设备 UI 重做
-        //   之前的正确形态：不猜、不装饰、不门控。）
     }
 
     // ── 网络（连接默认值直读应用宪法 AppConfig::DAQNetwork）────
@@ -101,7 +84,7 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
-    // ── 采集参数（默认值/范围直读常量店 HfnlConfig——面板不是 Device 创建的子类，不走结构体分发）──
+    // ── 采集参数（默认值/范围直读常量店 HfnlConfig）──
     struct Params {
         explicit Params(const std::function<void(const QString &)> &m)
             : gain("增益", HfnlConfig::gainDefault, HfnlConfig::gainMin, HfnlConfig::gainMax, m),
@@ -125,9 +108,7 @@ public:
     } test;
 
 private slots:
-    // 按钮 → 联合启动（联动内迁：激活即连接；四十续经 Device 连断代理 open/close——非
-    // const handle() 出借已删）：连接参数 UI 一层聚合（四十二续扁平合一——两半边重复填写
-    // 随双参数类退役，本机 MAC 从网卡框取 [原 ifaceInfo 的收编去向]）。直投不留快照。
+    // 按钮 → 经 Device 连断代理 open/close；连接参数 UI 一层聚合，直投不留快照。
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
@@ -141,13 +122,8 @@ private slots:
 
     void onDisconnect() { runManager_.daq().close(); }
 
-    // （原 [主] 连接态装饰槽 onConnectionChanged 已删——见构造期接线处的处决注。它做的两件事
-    //   各自的死因不同：**型号页显隐**撞"UI 不做交互门控"判例；**状态栏网络配置装饰**则是
-    //   多设备下的单数概念（"网络配置：…"只写得下一台卡）。两者都等多设备 UI 重做时按新形制
-    //   重立，不留半截。）
-
-    // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams 成帧 + 直发）——
-    // 参数词汇同处理器一样是型号资产，族基给不了，经具体型号出借口 hfnl() 到达。返 bool 就地反馈。
+    // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams）——参数词汇是
+    // 型号资产，族基给不了，经具体型号出借口 hfnl() 到达。返 bool 就地反馈。
     void onSendParams()
     {
         const bool sent = runManager_.hfnl().sendParams(static_cast<quint16>(params.gain.value()),
@@ -169,22 +145,22 @@ private:
             showMsg_("采集卡 测试正在进行中");
             return false;
         }
-        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略（二十八裁）。
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         testCoro_.reset(new DeviceCoro(runTestCoro(durationSec, save)));
         return true;
     }
 
     void stopTest()
     {
-        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op，二十八裁）
+        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由官邸 onRX 判齐当场就地
-    // 打通（world/phase 留默认即"不参与风廓线"）。
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由官邸 onRX 判齐当场就地打通
+    // （world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        if (!co_await TryLock{runManager_.daq()}) // 锁段 = 剩余整条协程，final_suspend 早放 + ~promise 幕僚兜底（三十/三十一裁）
+        if (!co_await TryLock{runManager_.daq()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
             co_return false;
@@ -196,9 +172,8 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：启动/停机命令与看门狗节拍由设备层的两钩子
-            // onPreStart / onPostStop 从官邸公开 build 口就地衍生并下发；帧的处理/保存由官邸
-            // onRX 判齐当场就地投出，本协程对处理器与投帧一并零认知，只判成败。
+            // meta 是一次采集的唯一事实源：启动/停机命令与看门狗节拍由 RunAwaiter 从官邸
+            // build 口就地衍生并经办；本协程对处理器与投帧零认知，只判成败。
             auto daqResult = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,
@@ -251,9 +226,8 @@ private:
     }
 
     QPointer<QTabWidget> tabs_; // 页容器（child，setWidget 归本 Dock 拥有）
-    // （modelIdx_ 已随型号页显隐处决——页常驻可见，无需再留 index。）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return（经 rs 交付口
-    // 收空帧 [三十八裁]），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
+    // 收空帧），此时本 Dock 其余成员都还活着，收尾路径不踩尸体。
     std::unique_ptr<DeviceCoro> testCoro_;
 };
