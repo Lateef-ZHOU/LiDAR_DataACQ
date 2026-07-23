@@ -99,7 +99,7 @@ struct RunOf
     QByteArray buf;                          // [仅 worker] 料斗（跨包累积官邸用；一次成形官邸闲置）
 };
 
-template <typename HandleT, typename MetaT, typename RunT = RunOf<MetaT>>
+template <HandleLike HandleT, typename MetaT, typename RunT = RunOf<MetaT>>
 class Device : public DeviceBase
 {
 public:

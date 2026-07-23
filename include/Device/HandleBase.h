@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <concepts>
 #include <functional>
 #include <memory>
 #include <QByteArray>
@@ -270,3 +271,9 @@ private:
     // 本身；强引用唯一在 run 栈）。
     std::atomic<std::weak_ptr<ConnT>> conn_;
 };
+
+// ── 契约钉扣（通用模式：契约基类 + 模板值持有 + derived_from 约束）：HandleT 必须公开
+//    继承自其申告的 Handle<ParamType, ConnType>——基类是给开发者看的契约，钉扣把声明
+//    意图钉在模板口（消费者 = Device<HandleT, ...>）。
+template <typename H>
+concept HandleLike = std::derived_from<H, Handle<typename H::ParamType, typename H::ConnType>>;
