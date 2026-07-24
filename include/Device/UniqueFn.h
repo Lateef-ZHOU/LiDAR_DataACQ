@@ -1,7 +1,7 @@
 #pragma once
 #include <concepts>
 #include <coroutine>
-#include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <QByteArray>
@@ -9,42 +9,62 @@
 
 // ============================================================
 // UniqueFn.h — 设备栈自制"加强版 lambda"+ 运行词汇新底座。
-// （接线进行中：Device 层已迁入 [DeviceBase.h 双钉扣模板口 + DeviceCoro 锁侧造牌]；
+// （接线进行中：Device 层已迁入 [DeviceBase.h 双钉扣模板口 + DeviceCoro 锁侧]；
 //   等待器改写与官邸 Spec 族随后——见各处迁移注。）
 //
 // 两条支柱：
 // ① 加强版 lambda（不是给现成 lambda 套皮）：lambda = 捕获 + 函数体——自制版的捕获是
-//    **真捕获对象**（数据，不必可调用：协程句柄、槽指针……），函数体是**派生类的
-//    invoke 实现**（取材于 capture_），派生类即 lambda 本体。根管两件：拷贝门一次焊死、
-//    one-shot 门（耗散性是出生属性，operator() 非虚有肉）。
+//    **真捕获对象**（数据，不必可调用：协程句柄、弱句柄……），函数体是**派生类的
+//    invoke 实现**（取材于 capture_），派生类即 lambda 本体。一个名字两张脸：
+//    **UniqueFn<void, ...> = 签名面**（无捕获纯调用面——跨层弱持/促调的锚点），
+//    **主模板 = 捕获层**（拷贝门一次焊死 + one-shot 门，operator() 在此 final 定死）。
 // ② 组合拳（通用模式，对仗 Device 持 HandleT）：**钉扣**（模板口 assert——必须传本家族）
 //    + **纯虚**（类内强约束——写不全接口连子类都成不了型，override 钉死签名）+ **模板值
 //    持有**（消费端持具体类型：调用全程去虚化、SpecT 富接口留给等待器、rebuild 返 Self
 //    值 [虚无值协变，这一口的强约束归钉扣]）。**基类指针退位收官**：加强版 lambda 的捕获
-//    来自外部具名值，"函数体内出生的无名闭包"在本家族整个消失——全族具体类 final、
-//    全站点具名持有，虚口仅存契约执法（调用全程去虚化）。
+//    来自外部具名值，"函数体内出生的无名闭包"**全栈出清**（promise 登记槽的 std::function
+//    亦死——登记槽住进锁令牌捕获，弱持等待器侧具名取消函数）；热路全 final 去虚，唯一
+//    虚派发余冷路取消 drain（经签名面促调）。
 // ============================================================
 
-// ── UniqueFn<CaptureT, Params...>：加强版 lambda 的根——capture_ 真捕获对象（私有，
-//    optional 存储：**空 = 已耗，存量即状态**，独立 spent_ 位免）+ one-shot 门。函数体经
-//    形参收捕获（invoke(optional<CaptureT>&, Params...) 原物递交——派生不碰成员）：
-//    one-shot 路物理摘出先于调用（摘到局部再递入，执行期零成员触碰），两路皆引用直递
-//    零拷贝零移动（按最严消费者假设：不可拷贝捕获亦通行）。不可拷贝（全族封印在此
-//    一次）。析构非虚 + protected：本族恒经 shared_ptr 流通，控制块创建期焊死具体删除器。
-//    TODO: 现有实例（锁令牌 / 交付口）皆无参——考虑把参数包固定死为不带参（届时
-//    ParamsT... 退役）。
+// 前置声明（主模板 = 捕获层；void 特化 = 签名面）。
 template <typename CaptureT, typename... ParamsT>
-class UniqueFn
+class UniqueFn;
+
+// ── 签名面（UniqueFn<void, Params...>）：无捕获纯调用面——跨层弱持/促调的锚点
+//    （"UniqueFn<void>"即家族的 void() 面：取消句柄词汇 weak_ptr<UniqueFn<void>>）。
+//    不可拷贝（全族封印在此一次）。析构非虚 + protected：本族恒经 shared_ptr 流通，
+//    控制块创建期焊死具体删除器，经基类裸指针销毁无门可走。
+template <typename... ParamsT>
+class UniqueFn<void, ParamsT...>
 {
 public:
     UniqueFn(const UniqueFn &) = delete;
     UniqueFn &operator=(const UniqueFn &) = delete;
 
-    // [仅主] 促调门（非虚，有肉）：空捕获恒静默（已耗）；one-shot 者摘出先于调用（摘到
+    virtual void operator()(ParamsT... params) = 0; // 促调面（门形由捕获层 final 定死）
+
+protected:
+    UniqueFn() = default;
+    ~UniqueFn() = default;
+};
+
+// ── 捕获层（主模板）：加强版 lambda 的根——capture_ 真捕获对象（私有，optional 存储：
+//    **空 = 已耗，存量即状态**）+ one-shot 门（operator() **final**：一族一门，派生只写
+//    函数体）。函数体经形参收捕获（invoke(optional<CaptureT>&, Params...) 原物递交——
+//    派生不碰成员）：one-shot 路物理摘出先于调用（摘到局部再递入，执行期零成员触碰），
+//    两路皆引用直递零拷贝零移动（按最严消费者假设：不可拷贝捕获亦通行）。
+//    TODO: 现有实例（锁令牌 / 交付口 / 取消函数）皆无参——考虑把参数包固定死为不带参
+//    （届时 ParamsT... 退役）。
+template <typename CaptureT, typename... ParamsT>
+class UniqueFn : public UniqueFn<void, ParamsT...>
+{
+public:
+    // [仅主] 促调门（final，有肉）：空捕获恒静默（已耗）；one-shot 者摘出先于调用（摘到
     // 局部再执行——执行中再促调、this 亡皆零成员触碰）；可重复者借用成员直执行（促调
     // 站点铁律 promote-then-call [份额持过整个调用] 担保执行期 this 恒活）。
     // 门零解引用：optional 原物递交，剥皮归取材的函数体。
-    void operator()(ParamsT... params)
+    void operator()(ParamsT... params) final
     {
         if (!capture_)
             return;
@@ -61,6 +81,10 @@ protected:
     UniqueFn(CaptureT capture, const bool oneShot) : capture_(std::move(capture)), oneShot_(oneShot) {}
     ~UniqueFn() = default;
 
+    // [仅主] 换弹：重装捕获——可重复调形的登记口（one-shot 形禁用：已耗即终态，纪律
+    // 申告）。protected 原语：换弹权是派生政策（DeviceLock 公开再曝；RunState 不曝 = 封死）。
+    void rearm(CaptureT capture) { capture_ = std::move(capture); }
+
 private:
     // 函数体（唯一虚口——纯虚即强约束：派生类必须写体；类皆 final，调用全程去虚化）。
     // 捕获以 optional 原物递入（**恒满入场**——判空归门，体零判空；剥皮归取材处）：
@@ -72,22 +96,25 @@ private:
     const bool oneShot_;              // 出生属性：true = 首调即耗，false = 可重复调（锁令牌形）
 };
 
-// ── DeviceLock：锁令牌（"Lock 继承 uniqueFn、不带任何子类对象"——函数体一口，零新
-//    成员）。捕获 = 协程登记槽的地址；函数体 = 排空登记槽（exchange 摘出先于调用——
-//    执行中闭包不被自清）。可重复调：断联级联每次促调都要能收当前等待，多发不得自耗。
-//    解引用安全：令牌 = promise 的 cancel_ 成员，令牌活 ⟺ promise 活 ⟺ 槽在。
-//    （已接任 DeviceBase.h 原 std::function 别名——lock_ = weak_ptr<DeviceLock> 具名持有，
-//      锁侧擦除亡；promise 造牌 = make_shared<DeviceLock>(&finishAwait_)。）
-class DeviceLock final : public UniqueFn<std::function<void()> *>
+// ── DeviceLock：锁令牌——**登记槽即捕获**：弱持"当前挂起等待的取消函数"（具体取消函数
+//    住等待器侧 [AwaiterBase::Cancel]，强份额唯一在等待器——亡即弱过期，**注销是寿命
+//    事实**）。函数体 = 弱促升 + 促调（等待器亡则静默；取消函数自带 one-shot 门）。
+//    可重复调（断联级联每次促调都要能收当前等待，多发不得自耗）；换弹口 rearm 公开
+//    （promise 的 enterAwait/exitAwait 消费——未持锁协程的 await 天然不可打断：登记槽
+//    住令牌里，无锁即无 drain 路径，本位如此）。
+//    原 promise 登记槽 std::function 成员死——全栈最后一个类型擦除闭包出清。
+class DeviceLock final : public UniqueFn<std::weak_ptr<UniqueFn<void>>>
 {
 public:
-    explicit DeviceLock(std::function<void()> *slot) : UniqueFn(slot, /*oneShot=*/false) {}
+    DeviceLock() : UniqueFn({}, /*oneShot=*/false) {} // 出生空槽（尚无等待）
+
+    using UniqueFn::rearm; // 换弹权公开（锁的政策）
 
 private:
-    void invoke(std::optional<std::function<void()> *> &capture) override
+    void invoke(std::optional<std::weak_ptr<UniqueFn<void>>> &slot) override
     {
-        if (const auto fn = std::exchange(**capture, nullptr)) // 双星：外层剥 optional、内层剥槽指针
-            fn();
+        if (const auto fn = slot->lock()) // 恒满入场剥 optional；弱促升——等待器亡则静默
+            (*fn)();
     }
 };
 
@@ -177,7 +204,7 @@ private:
 };
 
 // ── 钉扣（Device 模板口用，对仗 HandleLike/RunSpecLike）：必须是 uniqueFn 家族的运行态
-//    形（捕获 = 协程句柄，交付口经根促调）+ 判齐口形（feed 非虚，其契约由此钉住——
+//    形（捕获 = 协程句柄，交付口经门促调）+ 判齐口形（feed 非虚，其契约由此钉住——
 //    虚管不住的归钉扣）。
 template <typename R>
 concept RunStateLike = std::derived_from<R, UniqueFn<std::coroutine_handle<>>> &&

@@ -14,8 +14,10 @@
 // （驱动一台设备），对编排零认知——RUNManager 只是第一个消费者。
 //
 // 三方分工（关键：谁触发 resume 的对象必须活得比 resume 久）：
-//   · 等待器（AwaiterBase 族，co_await 临时量）——挂起骨架在族根定死；
-//   · promise——持登记值槽 finishAwait_ + 取消入口兼锁令牌 cancel_，锁务收归自身；
+//   · 等待器（AwaiterBase 族，co_await 临时量）——挂起骨架在族根定死；取消函数（加强版
+//     lambda）强份额唯一住等待器，亡即注销（寿命事实）；
+//   · promise——持取消入口兼锁令牌 cancel_（登记槽住其捕获：弱持当前等待的取消函数），
+//     锁务收归自身；
 //   · DeviceCoro——纯协程寿命持有者（eager 启动 + 析构唯一拆帧 + done）。
 // ============================================================
 class DeviceCoro
@@ -23,17 +25,12 @@ class DeviceCoro
 public:
     struct promise_type
     {
-        // 登记值槽："怎么收掉当前挂起的等待"。族根启动成功后 enterAwait 装入、take 时
-        // exitAwait 清空；排空恒**摘出先于调用**（exchange 打空——执行中闭包不被自清）。
-        // 登记期 = 挂起存活期：登记闭包捕等待器 this，挂起期恒活。[仅主]
-        std::function<void()> finishAwait_;
-
         // 取消入口，兼锁令牌（shared 壳 = 身份 + 寿命：控制块即 identity，设备
         // lockMatches 比对、weak 观测的就是它；壳亡即全设备 weak 同时过期 = 放锁）。
         // 持锁二态：空 = 未持锁，非空 = 持锁中——唯一赋值点 = acquire 全员成功路，
-        // 唯一 reset 点 = final_suspend。内容 = DeviceLock（加强版 lambda：捕获 =
-        // finishAwait_ 的地址，函数体 = exchange 排空调之——槽指针有效性 ⟺ 本 promise
-        // 活 ⟺ 令牌活）。[仅主]
+        // 唯一 reset 点 = final_suspend。内容 = DeviceLock（**登记槽即其捕获**：弱持
+        // 当前等待的取消函数——原 std::function 登记槽成员死，全栈最后一个类型擦除
+        // 闭包出清；促调 = 弱促升取消函数，等待器亡则静默）。[仅主]
         std::shared_ptr<DeviceLock> cancel_;
 
         // 试锁：局部造令牌、逐台试锁——失败路 return 即局部令牌析构，已锁部分 weak 当场
@@ -42,7 +39,7 @@ public:
         // DeviceBase* 现成零开销擦除。设备终存 weak，凭据隐转弱形流通。[仅主]
         bool acquire(const std::vector<DeviceBase *> &devs)
         {
-            auto token = std::make_shared<DeviceLock>(&finishAwait_); // 捕获 = 登记槽地址（排空体在 DeviceLock 类内）
+            auto token = std::make_shared<DeviceLock>(); // 出生空槽（尚无等待；登记经 enterAwait 换弹）
             for (auto *d : devs)
                 if (!d->tryLock(token))
                     return false; // 局部令牌出作用域即亡：已锁部分自动过期释放
@@ -70,9 +67,19 @@ public:
         void return_value(bool) noexcept {}    // 锁的释放不在此——final_suspend 全路径覆盖
         void unhandled_exception() noexcept {} // 协程体不抛；兜底吞掉（出口仍经 final_suspend）
 
-        // 记/销"当前挂起的收尾动作"对称口（族根 await_suspend / take 专用）。
-        void enterAwait(std::function<void()> fn) noexcept { finishAwait_ = std::move(fn); }
-        void exitAwait() noexcept { finishAwait_ = nullptr; }
+        // 记/销"当前挂起的收尾动作"对称口（族根 await_suspend / take 专用）：**令牌换弹**
+        // ——登记 = 弱持取消函数（强份额唯一住等待器，亡即弱过期：注销亦是寿命事实）；
+        // 未持锁（cancel_ 空）即不可打断——登记槽住令牌里，无锁本就无 drain 路径，如实静默。
+        void enterAwait(std::weak_ptr<UniqueFn<void>> fn) noexcept
+        {
+            if (cancel_)
+                cancel_->rearm(std::move(fn));
+        }
+        void exitAwait() noexcept
+        {
+            if (cancel_)
+                cancel_->rearm({});
+        }
     };
 
     // 句柄持有者：不可拷不可动，五件特殊成员只手写析构。构造即持活帧（h_ const、无空态）
@@ -126,7 +133,8 @@ public:
             h_ = {};      // 未挂起，续体不留
             return false; // 径直落 await_resume（未登记，promise 零残留）
         }
-        h.promise().enterAwait([this, h] { onCanceled(h.promise()); }); // 此刻起 = 挂起存活期
+        cancelFn_ = std::make_shared<Cancel>(this); // 取消函数：强份额唯一住等待器——登记期 = 挂起存活期升格寿命事实
+        h.promise().enterAwait(cancelFn_);          // 令牌换弹（shared→weak 隐转，递弱不保活）
         return true;
     }
 
@@ -137,20 +145,39 @@ protected:
     AwaiterBase() = default;
     ~AwaiterBase() = default;
 
-    // one-shot 摘取（两路唤醒共用）：摘到续体即注销打断登记，空 = 已被另一路用掉。
+    // one-shot 摘取（两路唤醒共用）：摘到续体即注销打断登记（弃强 = 取消函数死，令牌里
+    // 的弱当场过期），空 = 已被另一路用掉。
     [[nodiscard]] std::coroutine_handle<DeviceCoro::promise_type> take() noexcept
     {
         const auto once = std::exchange(h_, {});
         if (once)
-            once.promise().exitAwait(); // 注销：此后 cancel_ 摘到空槽即 no-op
+        {
+            cancelFn_.reset();          // 注销即寿命事实（弱过期）
+            once.promise().exitAwait(); // 令牌卸弹（弱已亡，卸掉留干净槽）
+        }
         return once;
     }
 
 private:
     virtual bool onStart(DeviceCoro::promise_type &promise) = 0;    // 启动等待；false = 不挂起（启动失败 / 本就无等待）
-    virtual void onCanceled(DeviceCoro::promise_type &promise) = 0; // 打断路径（cancel_ → finishAwait_ → 此；等待器必存活）
+    virtual void onCanceled(DeviceCoro::promise_type &promise) = 0; // 打断路径（cancel_ 令牌 → 弱促升取消函数 → 此；等待器必存活）
+
+    // 取消函数（加强版 lambda；嵌套即成员——族根私有虚 onCanceled 可达）：捕获 = 等待器
+    // 指针，函数体 = 打进 onCanceled；one-shot（打断至多一发，晚到促调摘空静默）。
+    class Cancel final : public UniqueFn<AwaiterBase *>
+    {
+    public:
+        explicit Cancel(AwaiterBase *awaiter) : UniqueFn(awaiter, /*oneShot=*/true) {}
+
+    private:
+        void invoke(std::optional<AwaiterBase *> &awaiter) override
+        {
+            (*awaiter)->onCanceled((*awaiter)->h_.promise());
+        }
+    };
 
     std::coroutine_handle<DeviceCoro::promise_type> h_{}; // one-shot 续体槽
+    std::shared_ptr<Cancel> cancelFn_; // 取消函数强份额（唯一住这——promise 令牌只持弱）
 };
 
 // ============================================================
