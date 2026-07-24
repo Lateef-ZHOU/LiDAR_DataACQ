@@ -93,7 +93,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h        # Handle<>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback 底座词汇
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：主动知识宿主——命令衍生 + 自持看门狗）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        ${CMAKE_SOURCE_DIR}/include/Device/UniqueFn.h          # 自制不可拷贝 lambda（签名根/捕获层）+ RunSpec/RunState 新底座（未接线）
+        ${CMAKE_SOURCE_DIR}/include/Device/UniqueFn.h          # 自制加强版 lambda（捕获 + 门 + 虚函数体）+ DeviceLock/RunSpec/RunState 新底座（Device 层已接线）
         # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
         # 协议政策（成帧/信封/甄别/组包）归各族 Handle（协议处理器家族已随通路重划处决）；
         # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Device 依赖。

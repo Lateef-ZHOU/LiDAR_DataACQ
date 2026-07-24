@@ -28,12 +28,13 @@ public:
         // 登记期 = 挂起存活期：登记闭包捕等待器 this，挂起期恒活。[仅主]
         std::function<void()> finishAwait_;
 
-        // 取消入口闭包，兼锁令牌（shared 壳 = 身份 + 寿命：控制块即 identity，设备
+        // 取消入口，兼锁令牌（shared 壳 = 身份 + 寿命：控制块即 identity，设备
         // lockMatches 比对、weak 观测的就是它；壳亡即全设备 weak 同时过期 = 放锁）。
         // 持锁二态：空 = 未持锁，非空 = 持锁中——唯一赋值点 = acquire 全员成功路，
-        // 唯一 reset 点 = final_suspend。内容 = exchange 摘登记槽调之（空槽即静默）。
-        // 捕 this 安全：强引用唯一在本帧，闭包寿命 ≤ 帧寿命。[仅主]
-        std::shared_ptr<std::function<void()>> cancel_;
+        // 唯一 reset 点 = final_suspend。内容 = DeviceLock（加强版 lambda：捕获 =
+        // finishAwait_ 的地址，函数体 = exchange 排空调之——槽指针有效性 ⟺ 本 promise
+        // 活 ⟺ 令牌活）。[仅主]
+        std::shared_ptr<DeviceLock> cancel_;
 
         // 试锁：局部造令牌、逐台试锁——失败路 return 即局部令牌析构，已锁部分 weak 当场
         // 过期自动结清（lockMatches "过期 ≡ 空"，零通知）；全员成功才 move 入住 cancel_。
@@ -41,11 +42,7 @@ public:
         // DeviceBase* 现成零开销擦除。设备终存 weak，凭据隐转弱形流通。[仅主]
         bool acquire(const std::vector<DeviceBase *> &devs)
         {
-            auto token = std::make_shared<std::function<void()>>([this]
-            {
-                if (const auto fn = std::exchange(finishAwait_, nullptr))
-                    fn();
-            });
+            auto token = std::make_shared<DeviceLock>(&finishAwait_); // 捕获 = 登记槽地址（排空体在 DeviceLock 类内）
             for (auto *d : devs)
                 if (!d->tryLock(token))
                     return false; // 局部令牌出作用域即亡：已锁部分自动过期释放
@@ -229,6 +226,12 @@ private:
     bool canceled_ = false;
 };
 
+// TODO(迁移中)：本等待器仍是旧词汇形（meta_ / dev_.buildStartCommands / DeviceT::RunState
+// 值槽 / 带帧交付）——Device 层已迁新词汇（RunStateT / feed / 无参促调），本类随官邸
+// Spec 族落地后改写：SpecT 入参；onStart 四拍（造 rs [捕获 = 协程句柄，from_promise 取]
+// → 上桩 → send(spec().buildStart()) → 起表）；onTimeout 重建换桩（spec().rebuild() +
+// 同句柄，零拆引信）；onCanceled 同门（canceled_ 置位 + (*rs_)()）；await_resume 编舞
+// （take() 注销登记 → disengage → canceled_ 判形 → spec().takeFrame()）。
 // ============================================================
 // RunAwaiter<DeviceT> — 单设备等待器 = run 的全权经办人（meta 进、成果出）：启动命令
 // 下发 + 看门狗重发 + 外围撤除全住本类。
