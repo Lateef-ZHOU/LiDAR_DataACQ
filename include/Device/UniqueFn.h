@@ -1,6 +1,7 @@
 #pragma once
 #include <concepts>
 #include <coroutine>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -9,32 +10,34 @@
 
 // ============================================================
 // UniqueFn.h — 设备栈自制"加强版 lambda"+ 运行词汇新底座。
-// （接线进行中：Device 层已迁入 [DeviceBase.h 双钉扣模板口 + DeviceCoro 锁侧]；
-//   等待器改写与官邸 Spec 族随后——见各处迁移注。）
+// （接线进行中：Device 层与等待器族已迁入；官邸 Spec 族随后——见各处迁移注。）
 //
 // 两条支柱：
 // ① 加强版 lambda（不是给现成 lambda 套皮）：lambda = 捕获 + 函数体——自制版的捕获是
 //    **真捕获对象**（数据，不必可调用：协程句柄、弱句柄……），函数体是**派生类的
 //    invoke 实现**（取材于 capture_），派生类即 lambda 本体。一个名字两张脸：
-//    **UniqueFn<void, ...> = 签名面**（无捕获纯调用面——跨层弱持/促调的锚点），
-//    **主模板 = 捕获层**（拷贝门一次焊死 + one-shot 门，operator() 在此 final 定死）。
+//    **UniqueFn<void, ...> = 签名面**（无捕获纯调用面 = DeviceLock/RunState 的可调用基，
+//    operator() 虚锚），**主模板 = 捕获层**（拷贝门一次焊死 + one-shot 门，operator() 在此
+//    final 定死）。
 // ② 组合拳（通用模式，对仗 Device 持 HandleT）：**钉扣**（模板口 assert——必须传本家族）
 //    + **纯虚**（类内强约束——写不全接口连子类都成不了型，override 钉死签名）+ **模板值
-//    持有**（消费端持具体类型：调用全程去虚化、SpecT 富接口留给等待器、rebuild 返 Self
-//    值 [虚无值协变，这一口的强约束归钉扣]）。**基类指针退位收官**：加强版 lambda 的捕获
-//    来自外部具名值，"函数体内出生的无名闭包"**全栈出清**（promise 登记槽的 std::function
-//    亦死——登记槽住进锁令牌捕获，弱持等待器侧具名取消函数）；热路全 final 去虚，唯一
-//    虚派发余冷路取消 drain（经签名面促调）。
+//    持有**（消费端持具体类型：调用全程去虚化，SpecT 的富接口原样留给等待器）。
+//    虚管不住的（返 Self 值之类）才归钉扣的 requires 子句。捕获来自外部具名值：热交付路
+//    （RunState 促调）全 final 去虚、零类型擦除。唯一的类型擦除落在冷取消路——取消函数用
+//    std::function<void()>（weak 要跨所有等待器持同一种类型，裸 lambda 类型各异指不了，只有
+//    std::function 这个"统一可指类型"担得起），冷路一处认了。
 // ============================================================
 
 // 前置声明（主模板 = 捕获层；void 特化 = 签名面）。
 template <typename CaptureT, typename... ParamsT>
 class UniqueFn;
 
-// ── 签名面（UniqueFn<void, Params...>）：无捕获纯调用面——跨层弱持/促调的锚点
-//    （"UniqueFn<void>"即家族的 void() 面：取消句柄词汇 weak_ptr<UniqueFn<void>>）。
-//    不可拷贝（全族封印在此一次）。析构非虚 + protected：本族恒经 shared_ptr 流通，
-//    控制块创建期焊死具体删除器，经基类裸指针销毁无门可走。
+// ── 签名面（UniqueFn<void, Params...>）：无捕获纯调用面 = DeviceLock/RunState 的可调用基
+//    （operator() 虚锚，两级拆分让派生只填函数体）。不可拷贝（全族封印在此一次）。析构非虚
+//    + protected：本族恒经 shared_ptr 流通，控制块创建期焊死具体删除器，经基类裸指针销毁
+//    无门可走。
+//    TODO(重抽)：无人再持 weak_ptr<UniqueFn<void>>（取消句柄改走 std::function），两级 void
+//    特化可评估是否收拢成单层。
 template <typename... ParamsT>
 class UniqueFn<void, ParamsT...>
 {
@@ -96,14 +99,15 @@ private:
     const bool oneShot_;              // 出生属性：true = 首调即耗，false = 可重复调（锁令牌形）
 };
 
-// ── DeviceLock：锁令牌——**登记槽即捕获**：弱持"当前挂起等待的取消函数"（具体取消函数
-//    住等待器侧 [AwaiterBase::Cancel]，强份额唯一在等待器——亡即弱过期，**注销是寿命
-//    事实**）。函数体 = 弱促升 + 促调（等待器亡则静默；取消函数自带 one-shot 门）。
+// ── DeviceLock：锁令牌——**登记槽即捕获**：弱持"当前挂起等待的取消函数"（强份额唯一住
+//    等待器，亡即弱过期，**注销是寿命事实**）。函数体 = 弱促升 + 促调（等待器亡则静默）。
+//    取消函数用 std::function<void()>：weak 要跨所有等待器持同一种类型，裸 lambda 类型各异
+//    不可命名指不了，std::function 是那个"能被 weak 指的统一类型"。仅此冷取消路一处类型
+//    擦除，与热交付路（RunState 促调）无关。
 //    可重复调（断联级联每次促调都要能收当前等待，多发不得自耗）；换弹口 rearm 公开
 //    （promise 的 enterAwait/exitAwait 消费——未持锁协程的 await 天然不可打断：登记槽
 //    住令牌里，无锁即无 drain 路径，本位如此）。
-//    原 promise 登记槽 std::function 成员死——全栈最后一个类型擦除闭包出清。
-class DeviceLock final : public UniqueFn<std::weak_ptr<UniqueFn<void>>>
+class DeviceLock final : public UniqueFn<std::weak_ptr<std::function<void()>>>
 {
 public:
     DeviceLock() : UniqueFn({}, /*oneShot=*/false) {} // 出生空槽（尚无等待）
@@ -111,7 +115,7 @@ public:
     using UniqueFn::rearm; // 换弹权公开（锁的政策）
 
 private:
-    void invoke(std::optional<std::weak_ptr<UniqueFn<void>>> &slot) override
+    void invoke(std::optional<std::weak_ptr<std::function<void()>>> &slot) override
     {
         if (const auto fn = slot->lock()) // 恒满入场剥 optional；弱促升——等待器亡则静默
             (*fn)();
@@ -122,7 +126,7 @@ private:
 //    纯虚即强约束。Device 模板参数 MetaT/RunT 与官邸虚 onRX 判齐口的接任者：型号知识
 //    全住具体规格（可拷贝值类，随运行态走；建议 final——值持有下传派生即切片）。
 //    并发墙即字段纪律：参数字段 const [主读]、收集字段 [worker]（判齐摘桩后随队列投递
-//    移交 [主] 取件）——看门狗重发期 buildStart 与 feed 并发靠它。
+//    移交 [主] 取件）——超时/取消路的 buildStop 与在飞 feed 并发靠它。
 class RunSpec
 {
 public:
@@ -130,48 +134,49 @@ public:
     [[nodiscard]] virtual QList<QByteArray> buildStart() const = 0;
     // 空表 = 无停机协议，结构性不上线（连发口对空表零次循环）。
     [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
-    // 重发节拍 ms（看门狗表长）。
-    [[nodiscard]] virtual int expectedDurationMs() const = 0;
+    // 本次等待的超时时限 ms（含裕量）：到点仍未齐即判超时，等待器如实上报——重试与否归
+    // 协程（局部死循环重来一轮）。不是"重发节拍"：本口不产生任何重发。
+    [[nodiscard]] virtual int timeoutMs() const = 0;
 
     // ── 收集三口（feed / completed [仅 worker]；takeFrame 交付后 [主]）──
     // 进料；false = 本料无推进，跳过判齐（短路门）。
+    // 重试轮次之间不共享斗（新一轮新规格，斗天生干净）——但上轮的残包若仍在路上会喂进
+    // 新斗，判齐对此的鲁棒性归实现（首建/接机观察点）。
     virtual bool feed(const QByteArray &raw) = 0;
     // 判齐。
     [[nodiscard]] virtual bool completed() const = 0;
     // 摘成品——交付后 [主]：worker 判齐摘桩后收集面随队列投递移交主线程，等待器恢复后
-    // 自取（await_resume 编舞）；取消路不得调用（worker 可能仍在喂）。摘后斗清归实现；
-    // 型号侧副作用 [盖帧时刻/投帧] 落此或落 feed 判齐当场，归规格内政。
+    // 自取（await_resume 编舞）；非交付路（超时 / 取消）不得调用——桩未摘，worker 可能
+    // 仍在喂。摘后斗清归实现；型号侧副作用 [盖帧时刻/投帧] 落此或落 feed 判齐当场，归
+    // 规格内政。
     [[nodiscard]] virtual const QByteArray takeFrame() = 0;
-
-    // （契约还有一口虚函数表达不了的：`SpecT rebuild() const` [主]——值语义重建，参数
-    //   照抄 + 收集态清空，只许读 const 参数字段 [与在飞 worker feed 并发]。虚无值协变，
-    //   这一口的强约束由 RunSpecLike 钉在模板口。）
 
 protected:
     RunSpec() = default;  // 契约基类不单独成活
     ~RunSpec() = default; // 值持有恒具体型、无经基类销毁——非虚 + protected 封死裸删门
 };
 
-// ── 钉扣（组合拳之"assert"半边，对仗 HandleLike）：必须是 RunSpec 及其后续，且兑现
-//    值语义重建（rebuild 返 Self 值——虚口管不住的归此）。
+// ── 钉扣（组合拳之"assert"半边，对仗 HandleLike）：必须是 RunSpec 及其后续。规格无需自
+//    重建——重来一轮 = 调用点现造新规格（新斗天生干净），故此扣只钉血脉、不钉值语义重建口。
 template <typename S>
-concept RunSpecLike = std::derived_from<S, RunSpec> &&
-                      requires(const S s) { { s.rebuild() } -> std::same_as<S>; };
+concept RunSpecLike = std::derived_from<S, RunSpec>;
 
 // ── RunState<SpecT>：运行态 = 规格 + 续体，一体可调用（加强版 lambda 具体形：捕获 =
 //    类型擦除协程句柄 std::coroutine_handle<>，函数体 = 唤醒协程）。**交付口不携帧**：
-//    促调即"到货 + 唤醒"，取件编舞归等待器 await_resume（disengage → canceled_ 判形 →
-//    spec().takeFrame()——resume 与 await_resume 同步同栈、无事件循环插缝，撤除仍先于
-//    恢复的后续逻辑）。取件权由次序担保：worker 判齐后先摘桩再投递，此后永不再碰本 rs
-//    收集面，队列投递把收集面移交主线程。**取消亦经此门**（同门仲裁：onCanceled 置
-//    canceled_ 后 (*rs)()——与队列中交付谁先进门谁算，await_resume 的 canceled_ 判形
-//    挡住取件、收集面零触碰）。
+//    促调即"到货 + 唤醒"，取件编舞归等待器 await_resume（撤除 → 判形 → spec().takeFrame()
+//    ——resume 与 await_resume 同步同栈、无事件循环插缝，撤除仍先于恢复的后续逻辑）。
+//    取件权由次序担保：worker 判齐后先摘桩再投递，此后永不再碰本 rs 收集面，队列投递把
+//    收集面移交主线程。
+//    **本门是等待器三路唤醒的唯一仲裁**（one-shot）：交付 [worker 投弱促调] / 超时
+//    [等待器自带表] / 取消 [锁令牌] 谁先进门谁算，后到者打到空捕获静默。"是哪一路"的
+//    记号由等待器在进门前写好——交付路不碰等待器，故默认形即它的记号（见 DeviceCoro.h
+//    RunAwaiter）；非交付路一律不得取件（桩未摘，worker 可能仍在喂）。
 //    **worker 投递纪律：先销强后投递**（弱桩一取两用 [促升源 + CAS expected] → 强份额
 //    囚于块内、块尾即销 → CAS 摘桩 [返回值当门：失败 = 桩已易主，不投递——CAS 失败还会
 //    把 expected 改写成新桩，绝不可再用它投递] → 投弱 [成功路 expected 原样]）——投递
 //    可见时 worker 份额必已归零，旧 rs 的死期与等待器份额严格同步：交付先进主线程 =
 //    同步停表杀等待器（超时不再来）；超时先跑 = 重建放份额旧 rs 当场亡（晚到促调
-//    promote 必败）。重建弃桩零仪式——拆引信随之无雇主（disarm 已删）。
+//    promote 必败）。
 //    Device 以模板持有本具体型（RunStateLike 钉扣）：判齐口 feed 非虚、类 final 全程
 //    去虚化，异型 rs 上桩编译期即死。SpecT 对下层不可名状——重建权随材料走。
 template <RunSpecLike SpecT>
@@ -180,7 +185,7 @@ class RunState final : public UniqueFn<std::coroutine_handle<>>
 public:
     using SpecType = SpecT; // 反查口（等待器经 DeviceT::RunStateType::SpecType 达规格型）
 
-    // 等待器创建（挂起期造，句柄现成）；重建 = RunState(spec().rebuild(), 同一句柄)。
+    // 等待器创建（挂起期造，句柄现成）：规格 move 入，随本对象同生同灭。
     RunState(SpecT spec, const std::coroutine_handle<> h)
         : UniqueFn(h, /*oneShot=*/true), spec_(std::move(spec)) {}
 

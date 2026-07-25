@@ -22,9 +22,9 @@
 // Dock 的自持协程照抄这三件套。
 //
 // 中断两路殊途同归 cancel_：手动 stop（槽 reset）+ 设备主动断开（扔锁 → 锁 weak promote
-// → cancel_——哪怕在跑的是别的设备 [取消桥]）。看门狗不是中断源：到点 = 同 meta 重发 +
-// 重新起表，run 不收——设备一直不回话，协程就一直等；真要放弃只有 stop 或断开两条路。
-// 瞬时掉线对上透明（Handle 内部静默重连），重连期的数据断流由重发节拍顶着。
+// → cancel_——哪怕在跑的是别的设备 [取消桥]）。超时不是中断源：等待器只如实上报，重来
+// 一轮归协程体的局部死循环——设备一直不回话，协程就一直重来；真要放弃只有 stop 或断开
+// 两条路。瞬时掉线对上透明（Handle 内部静默重连），重连期的数据断流由这个重来环顶着。
 //
 // 全部 header-only（协程已极简，差异收进 RunPlan，不单开 .cpp）。
 // ============================================================
@@ -119,46 +119,62 @@ private:
             for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
             {
                 const Actuation g = beam.target; // {[0]=水平角, [1]=俯仰角}
-                // ① 云台到位
+                // ① 云台到位（局部死循环即原来的看门狗：超时 = 原样重来一轮）
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
-                auto ptzResult = co_await RunAwaiter<SerialDevice>(
-                    ptz_, SerialMoveMeta{.value = g});
-                // 空帧 = 取消 / 设备断开 / 命令没发出去。不含"超时"——看门狗改作重发后，
-                // 超时不再产出空成果（见类注中断路径）。
-                if (ptzResult.isEmpty())
+                while (true)
                 {
-                    appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
-                    co_return false;
+                    const RunResult r = co_await RunAwaiter<SerialDevice>(
+                        ptz_, SerialMoveMeta{.value = g}); // g 不可 move：重来一轮要原样再发
+                    if (r.status == WaitStatus::Timeout)
+                    {
+                        appStatus_.showMessage("云台 未在预期内到位，重发指向命令...");
+                        continue;
+                    }
+                    if (r.status != WaitStatus::Ready)
+                    {
+                        appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
+                        co_return false;
+                    }
+                    break;
                 }
 
-                // ② 沉降等待（可取消——打断路径与 RunAwaiter 同槽，cancel_ 殊途同归）
+                // ② 沉降等待（可取消——打断路径与 RunAwaiter 同源，cancel_ 殊途同归）：
+                //    睡满即 SleepAwaiter 的表到点 = Timeout，唯 Aborted 是被打断。
                 if (gapSec > 0)
                 {
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
-                    if (!co_await SleepAwaiter(gapSec * 1000))
+                    if (co_await SleepAwaiter(gapSec * 1000) == WaitStatus::Aborted)
                     {
                         appStatus_.showMessage("沉降等待被取消");
                         co_return false;
                     }
                 }
 
-                // ③ 数采：meta 是一次采集的唯一事实源——命令/停机/看门狗由 RunAwaiter 从
-                //    官邸 build 口就地衍生并经办；帧的处理/保存由官邸 onRX 判齐当场直投，
-                //    本层零认知只判成败。beam.world 现取 plan 预算的真实世界朝向；接机后可
-                //    改喂云台实测回传角经标定换算——实测滑窗在官邸 SqafDevice::angle_
-                //    （GMB 到位交付的帧即滑窗快照，届时开口消费）。
+                // ③ 数采：规格是一次采集的唯一事实源——命令/停机/超时时限都从它现场衍生；
+                //    帧的处理/保存在判齐当场就地直投，本层零认知只判成败。beam.world 现取
+                //    plan 预算的真实世界朝向；接机后可改喂云台实测回传角经标定换算——实测
+                //    滑窗在官邸 SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                auto daqResult = co_await RunAwaiter<PcapDevice>(
-                    daq_,
-                    PcapAcqMeta{.durationSec = durationSec, .save = save,
-                                .sessionTime = sessionTime, .tag = tag,
-                                .world = beam.world, .phase = beam.phase});
-                if (daqResult.isEmpty())
+                while (true)
                 {
-                    appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
-                    co_return false;
+                    const RunResult r = co_await RunAwaiter<PcapDevice>(
+                        daq_,
+                        PcapAcqMeta{.durationSec = durationSec, .save = save,
+                                    .sessionTime = sessionTime, .tag = tag,
+                                    .world = beam.world, .phase = beam.phase});
+                    if (r.status == WaitStatus::Timeout)
+                    {
+                        appStatus_.showMessage("采集卡 未在预期内收齐，重新采集...");
+                        continue;
+                    }
+                    if (r.status != WaitStatus::Ready)
+                    {
+                        appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
+                        co_return false;
+                    }
+                    break;
                 }
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。

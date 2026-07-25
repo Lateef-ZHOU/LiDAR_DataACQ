@@ -294,12 +294,12 @@ enum class ProfilePhase
 };
 
 // PcapAcqMeta — 一次采集的运行参数 + 出处元数据（唯一事实源：协程创建期填齐、经
-// RunAwaiter 上抬 shared<const>；命令/看门狗由官邸 build 口就地衍生，判齐由官邸 onRX 以它
+// RunAwaiter 上抬 shared<const>；命令/超时时限由官邸 build 口就地衍生，判齐由官邸 onRX 以它
 // 为参照）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；world 现取计划
 // 预算值。frameTime 创建期留空，由官邸在 onRX 判齐处盖章（帧完成时刻，落盘文件名用）。
 struct PcapAcqMeta
 {
-    int durationSec = 0;              // 采集时长（s）——看门狗时长是它的衍生物（官邸 expectedDurationMs 算）
+    int durationSec = 0;              // 采集时长（s）——超时时限是它的衍生物（官邸 expectedDurationMs 算）
     bool save = false;                // 落盘开关
     QDateTime sessionTime;            // 本轮会话时间键（落盘目录 / 图表时间轴分组）
     QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）

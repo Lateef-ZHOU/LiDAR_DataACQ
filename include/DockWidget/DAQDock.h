@@ -172,13 +172,19 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // meta 是一次采集的唯一事实源：启动/停机命令与看门狗节拍由 RunAwaiter 从官邸
-            // build 口就地衍生并经办；本协程对处理器与投帧零认知，只判成败。
-            auto daqResult = co_await RunAwaiter<PcapDevice>(
+            // 规格是一次采集的唯一事实源：启动/停机命令与超时时限都从它现场衍生；本协程
+            // 对处理器与投帧零认知，只判成败。超时无需另设重试环——本就是循环采集，continue
+            // 即重来一轮。
+            const RunResult r = co_await RunAwaiter<PcapDevice>(
                 runManager_.daq(),
                 PcapAcqMeta{.durationSec = durationSec, .save = save,
                             .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")});
-            if (daqResult.isEmpty()) // 空帧 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
+            if (r.status == WaitStatus::Timeout)
+            {
+                showMsg_("采集卡 未在预期内收齐，重新采集...");
+                continue;
+            }
+            if (r.status != WaitStatus::Ready)
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;

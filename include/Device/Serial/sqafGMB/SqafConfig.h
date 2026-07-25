@@ -24,5 +24,5 @@ namespace SqafConfig {
 
     // ── 任务期常量（官邸工厂实参填发）──────────────────────────
     static constexpr double angleTol = 0.05;        // 角度到位判差阈值（°）。TODO: 待调（接机）
-    static constexpr int expectedDurationMs = 5000; // 完成看门狗：单次云台动作预期时长上限
+    static constexpr int expectedDurationMs = 5000; // 超时时限：单次云台动作预期时长上限
 } // namespace SqafConfig

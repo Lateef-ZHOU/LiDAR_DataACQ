@@ -13,7 +13,7 @@
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。
 // 信封（FF/地址/校验和）归 SerialHandle，中间 4 字节的高层协议整本归本官邸。补四件型号事：
 //   ① 主动知识口 buildStartCommands / expectedDurationMs / buildStopCommand（命令按 mode
-//      现场成词；重发节拍取宪法常量——看门狗到点即重发，不是取消；停机命令让云台真停转）；
+//      现场成词；超时时限取宪法常量；停机命令让云台真停转）；
 //   ② RX 政策 onRX：语义解析 + 判到位一站（Angle 判到位带 target/angleTol、Direc 判速度
 //      归零，种类分派与判据全在此）；
 //   ③ 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
@@ -62,14 +62,14 @@ public:
                           static_cast<int>(std::lround(meta->value[1])))};
     }
 
-    // 重发节拍：本云台统一（取宪法常量，与 meta 无关）——到点即在同一个 run 内重发本条
-    // 指令，不是取消。
+    // 超时时限：本云台统一（取宪法常量，与 meta 无关）——到点仍未到位即上报超时，
+    // 重来一轮归协程（本口不产生重发）。
     [[nodiscard]] int expectedDurationMs(std::shared_ptr<const SerialMoveMeta>) const override
     {
         return SqafConfig::expectedDurationMs;
     }
 
-    // ── 设备级中止命令（消费者 = RunAwaiter::disengage）：让云台真正停转 ──
+    // ── 设备级中止命令（消费者 = RunAwaiter 的撤除口）：让云台真正停转 ──
     [[nodiscard]] QList<QByteArray> buildStopCommand() const override { return {buildStop()}; }
 
 private:

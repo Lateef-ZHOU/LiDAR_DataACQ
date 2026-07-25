@@ -101,7 +101,7 @@ public:
         : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)
     {
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、
-        // 不发 false；数据断流卡在重连由看门狗重发兜底）。AutoConnection：worker → 主自动 queued。
+        // 不发 false；数据断流卡在重连由等待器超时 + 协程重来一轮兜底）。AutoConnection：worker → 主自动 queued。
         QObject::connect(&handle_, &HandleT::connectionChanged, this, &Device::onConnectionChanged);
     }
 

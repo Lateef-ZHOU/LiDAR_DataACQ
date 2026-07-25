@@ -246,12 +246,21 @@ private:
         showMsg_(QString("云台 前往角度 (%1°, %2°)...")
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
-        auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
-        if (result.isEmpty()) // 空帧 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
+        while (true) // 局部死循环即原来的看门狗：超时 = 原样重来一轮
         {
-            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
-            co_return false;
+            const RunResult r = co_await RunAwaiter<SerialDevice>(
+                runManager_.ptz(), SerialMoveMeta{.value = target}); // 不可 move：重来一轮要原样再发
+            if (r.status == WaitStatus::Timeout)
+            {
+                showMsg_("云台 未在预期内到位，重发角度命令...");
+                continue;
+            }
+            if (r.status != WaitStatus::Ready)
+            {
+                showMsg_("云台 任务失败 / 设备断开 / 测试取消");
+                co_return false;
+            }
+            break;
         }
         showMsg_("云台 角度测试到位");
         co_return true;
@@ -269,18 +278,27 @@ private:
         showMsg_(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
                      .arg(velocity[0], 0, 'f', 0)
                      .arg(velocity[1], 0, 'f', 0));
-        auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(),
-            SerialMoveMeta{.value = std::move(velocity), .mode = SerialMoveMeta::Mode::Direc});
-        // 长转不会被看门狗掐断（看门狗 = 到点重发同一条命令，不是超时失败）——本协程只在
-        // "到限位速度归零 [官邸 onRX 判到位]"或"松开按键 [onTestStop → cancel]"两处终止。
-        // 代价（首次接机重点看）：设备若始终不回话，本协程就一直挂着、云台按重发节拍反复
-        // 收到同一条移动命令——真机若发现重发扰动运动，官邸 expectedDurationMs 按 mode 放宽
-        // 即可（Direc 给一个远大于限位行程的节拍）。
-        if (result.isEmpty())
+        // 长转不因超时而失败：超时只是"本轮没等到"，本协程原样重来一轮——终止只在
+        // "到限位速度归零 [判齐]"或"松开按键 [onTestStop → cancel]"两处。
+        // 代价（首次接机重点看）：重来一轮 = 停转 + 重发方向命令，设备若始终不回话就会看到
+        // 周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大于限位
+        // 行程的时限，使超时基本不发生）。
+        while (true)
         {
-            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
-            co_return false;
+            const RunResult r = co_await RunAwaiter<SerialDevice>(
+                runManager_.ptz(),
+                SerialMoveMeta{.value = velocity, .mode = SerialMoveMeta::Mode::Direc});
+            if (r.status == WaitStatus::Timeout)
+            {
+                showMsg_("云台 方向运动无回话，重发方向命令...");
+                continue;
+            }
+            if (r.status != WaitStatus::Ready)
+            {
+                showMsg_("云台 任务失败 / 设备断开 / 测试取消");
+                co_return false;
+            }
+            break;
         }
         showMsg_("云台 到限位停止");
         co_return true;

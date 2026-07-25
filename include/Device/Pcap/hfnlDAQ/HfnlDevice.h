@@ -9,8 +9,8 @@
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。族根别名携带全部机制，本类补四件型号事：
-//   ① 主动知识口 buildStartCommands / expectedDurationMs（p0/p1 固定双包；重发节拍 =
-//      采集时长 + 2s 余量——看门狗到点即重发，不是取消）；
+//   ① 主动知识口 buildStartCommands / expectedDurationMs（p0/p1 固定双包；超时时限 =
+//      采集时长 + 2s 余量）；
 //   ② RX 政策 onRX：裸累积 + 判齐（攒够宪法 allSpecByte）+ 判齐当场就地投帧；
 //   ③ 值持有 HfnlProcessor（算 + 汇 + 六图 + 3D 一体）：图表与累积数据同设备共寿命，
 //      断线重连都在；挂载归 AppWindow（经 processor() 出借 widget）；
@@ -47,7 +47,7 @@ public:
     // ── 主动知识口（消费者 = RunAwaiter；纯函数纪律：同 meta 同输出）──
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。
     [[nodiscard]] QList<QByteArray> buildStartCommands(std::shared_ptr<const PcapAcqMeta>) const override { return acqCommands(); }
-    // 重发节拍 = 采集时长 + 2s 余量：看门狗到点即重发 p0/p1，不是取消。
+    // 超时时限 = 采集时长 + 2s 余量：到点仍未收齐即上报超时，重来一轮归协程。
     [[nodiscard]] int expectedDurationMs(std::shared_ptr<const PcapAcqMeta> meta) const override
     {
         return (meta->durationSec + 2) * 1000; // 用者自解 meta->
@@ -59,8 +59,8 @@ private:
     // 料斗住在 rs 里，本官邸无跨包状态成员：
     //   · 空斗 = 该从头收（新 run 天生空斗）；首包 reserve 即"已初始化"——写数据与置位是
     //     同一个动作；斗随 rs 走，换 run 即换斗，旧残留脏不到下一个 run；
-    //   · 看门狗重发不清斗——重发流按偏移覆写旧位，判齐对重发的鲁棒性系本官邸内政
-    //     [首建观察点]；
+    //   · 重来一轮 = 新 run 新斗（天生干净）——但上轮残包若仍在路上会喂进新斗，判齐对
+    //     此的鲁棒性系本官邸内政 [首建观察点；根治见下方停机命令 TODO]；
     //   · 斗是值语义 QByteArray（[仅 worker] 独占故免 shared 壳），判齐时 move 掏斗直接
     //     就是成品。
     [[nodiscard]] QByteArray onRX(const QByteArray &raw, std::shared_ptr<RunState> rs) override
@@ -90,7 +90,7 @@ private:
     // ── 采集启动命令（p0/p1 双包）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义
     // 未逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——全信封由
-    // PcapHandle::onTX 组包。看门狗到点即同 meta 重发本双包（对齐 V6 RestartReceive 语义）。
+    // PcapHandle::onTX 组包。超时重来一轮即再发本双包（对齐 V6 RestartReceive 语义）。
     [[nodiscard]] static QList<QByteArray> acqCommands()
     {
         static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,

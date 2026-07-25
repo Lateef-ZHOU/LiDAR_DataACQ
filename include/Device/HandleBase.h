@@ -72,8 +72,8 @@ struct TXRuling
 // shared_ptr，拆解知识唯一住删除器；atomic<weak_ptr> 观测，强引用唯一住 run 栈（连接
 // 寿命 = 栈变量作用域）；连接真值 = 句柄在架（isOpen = weak 非过期）。
 //
-// 两层连接分离：断线重连是本层内政、对上透明（Device 状态不动，数据断流由设备层看门狗
-// 兜底）。
+// 两层连接分离：断线重连是本层内政、对上透明（Device 状态不动，数据断流由上层等待器
+// 超时 + 协程重来一轮兜底）。
 //
 // 析构纪律：具体类析构必须 stop()（对象完整期 join——dispatch 调纯虚 onRX，join 前对象
 // 必须完整否则 purecall；join 后残余 queued 信号随 QObject 析构自清）。

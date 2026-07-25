@@ -333,12 +333,21 @@ private:
         status_.showMessage(QString("云台 前往标定位 (%1°, %2°)...")
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
-        auto result = co_await RunAwaiter<SerialDevice>(
-            runManager_.ptz(), SerialMoveMeta{.value = std::move(target)});
-        if (result.isEmpty()) // 空帧 = 取消 / 设备断开 / 命令没发出去（看门狗改重发后，超时不再产出空）
+        while (true) // 局部死循环即原来的看门狗：超时 = 原样重来一轮
         {
-            status_.showMessage("云台 指向失败 / 设备断开 / 已取消");
-            co_return false;
+            const RunResult r = co_await RunAwaiter<SerialDevice>(
+                runManager_.ptz(), SerialMoveMeta{.value = target}); // 不可 move：重来一轮要原样再发
+            if (r.status == WaitStatus::Timeout)
+            {
+                status_.showMessage("云台 未在预期内到位，重发指向命令...");
+                continue;
+            }
+            if (r.status != WaitStatus::Ready)
+            {
+                status_.showMessage("云台 指向失败 / 设备断开 / 已取消");
+                co_return false;
+            }
+            break;
         }
         status_.showMessage("云台 已到标定位");
         co_return true;
