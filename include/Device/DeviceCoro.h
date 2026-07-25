@@ -74,18 +74,14 @@ public:
         void return_value(bool) noexcept {}    // 锁的释放不在此——final_suspend 全路径覆盖
         void unhandled_exception() noexcept {} // 协程体不抛；兜底吞掉（出口仍经 final_suspend）
 
-        // 记/销"当前挂起的收尾动作"对称口（等待器 await_suspend / take 调用）：**令牌换弹**
-        // ——登记 = 弱持取消函数（强份额唯一住等待器，亡即弱过期：注销亦是寿命事实）；
-        // 未持锁（cancel_ 空）即不可打断——登记槽住令牌里，无锁本就无 drain 路径，如实静默。
-        void enterAwait(std::weak_ptr<std::function<void()>> fn) noexcept
+        // 登记"当前挂起的取消 lambda"（等待器 await_suspend 调用）：**令牌换弹**——按值收下
+        // 自弱持哨兵的取消 lambda（安全在 lambda 内，见 DeviceLock）；换 await 即覆写、旧的自然
+        // 失效（哨兵已亡则促调静默），无需显式注销。未持锁（cancel_ 空）即不可打断——登记槽住
+        // 令牌里，无锁本就无 drain 路径，如实静默。
+        void enterAwait(std::function<void()> fn) noexcept
         {
             if (cancel_)
                 cancel_->rearm(std::move(fn));
-        }
-        void exitAwait() noexcept
-        {
-            if (cancel_)
-                cancel_->rearm({});
         }
     };
 
@@ -134,16 +130,17 @@ enum class WaitStatus
 };
 
 // ── 等待器三家（TryLock / SleepAwaiter / RunAwaiter）此刻各自独立、不共享基类：先把两个
-//    真身（睡等 + 任务等）写实，重复自然浮现后再重抽公共骨架。共同形状暂靠约定、尚无类型
-//    强制（下一步就抽它）：
+//    真身（睡等 + 任务等）写实，重复自然浮现后再重抽公共骨架。SleepAwaiter 与 RunAwaiter 的
+//    唤醒机制已收敛同构（见各自类注），共同形状暂靠约定、尚无类型强制（下一步就抽它）：
 //    · await_ready 恒 false——完成通道唯一，"本就无等待"走 await_suspend 返 false 支；
 //    · 挂起必带表——不设无限期等待，到点必唤醒（TryLock 同步取果、从不挂起，是例外）；
-//    · 取消函数（shared_ptr<std::function<void()>> = fire(Aborted)）强份额唯一住等待器、
-//      弱交 promise 令牌：登记期 = 挂起存活期（等待器亡 → 弱过期 → 注销，寿命事实）；
+//    · 通用唤醒 wake_（shared<function<void(WaitStatus)>>，兼寿命哨兵，随等待器亡）+ 两条弱持
+//      它、绑不同结局参数的子版本 lambda（打断版交令牌按值、到点版交定时器）：安全（promote-
+//      or-silence）在 lambda 内——等待器亡 → wake_ 亡 → 两路促调皆静默；
 //    · 结局三态编码：status_ 出生 Aborted（没等成）→ 挂起成功改写 Ready（**"外部唤醒"是
-//      无记号之记号**：唯交付路不经等待器）→ fire 写 Timeout / Aborted；
+//      无记号之记号**：唯交付路不经等待器）→ wake_ 写 Timeout / Aborted；
 //    · 促调即出栈：唤醒后不得再碰任何成员（协程可能同步恢复并把等待器一并带走），故先按值
-//      promote 再促调。
+//      promote 再促调（wake_ 的 f、rs_ 的 rs、DeviceLock 的局部拷贝，皆此意）；
 //    · 拷贝 / 赋值 delete（co_await 全表达式临时量，不可搬运）。
 
 // ============================================================
@@ -176,28 +173,18 @@ private:
 };
 
 // ============================================================
-// SleepAwaiter — 协程定时等待（可打断）：单发 QTimer 成员即表（帧亡表亡）。两条唤醒——
-// 到点睡满 / 中途打断——汇进 fire（停表 → 摘续体 → 记结局 → 恢复），one-shot 仲裁在 take
-// （谁先摘到续体谁恢复，后到摘空静默）。睡满 = Timeout（本等待器的"成功"就是超时）；被打断
-// = Aborted；Ready 结构不可达（无人交付）。ms ≤ 0 照样挂起（起 0 表，下一轮事件循环即到点
-// = 让一轮）。
+// SleepAwaiter — 协程定时等待（可打断）：单发 QTimer 成员即表（帧亡表亡）。
+// 唤醒机制（与 RunAwaiter 同构）：通用唤醒 wake_（shared<function<void(WaitStatus)>>，兼作
+// 寿命哨兵）+ 两条弱持它的子版本 lambda——打断版交令牌（按值）、到点版交定时器，各绑不同
+// 结局参数促调。安全在 lambda 内（promote-or-silence）：等待器亡 → wake_ 亡 → 两路促调皆静默；
+// one-shot 仲裁在 wake_ 内的 h_ exchange（谁先摘到续体谁恢复，后到摘空静默）。
+// 睡满 = Timeout（本等待器的"成功"就是超时）；被打断 = Aborted；Ready 结构不可达（无人交付）。
+// ms ≤ 0 照样挂起（起 0 表，下一轮事件循环即到点 = 让一轮）。
 // ============================================================
 class SleepAwaiter final
 {
 public:
-    // 取消函数随本类同生同灭：构造即造，与"析构即销"对称——await_suspend 只做登记。
-    // 打断路：停表 → 摘续体 → 记 Aborted → 恢复。std::function 非 one-shot 无妨——take() 的
-    // one-shot 兜底幂等（第二次摘空即静默）。恢复即出栈，其后不碰任何成员。（本类恒挂起，
-    // 故取消函数恒有用，init 期造零浪费——对仗 RunAwaiter 那家可拒收、故延到挂起成功再造。）
-    explicit SleepAwaiter(const int ms)
-        : ms_(ms),
-          cancelFn_(std::make_shared<std::function<void()>>([this]
-          {
-              timer_.stop();
-              if (const auto once = take()) { status_ = WaitStatus::Aborted; once.resume(); }
-          }))
-    {
-    }
+    explicit SleepAwaiter(const int ms) : ms_(ms) {}
     SleepAwaiter(const SleepAwaiter &) = delete;
     SleepAwaiter &operator=(const SleepAwaiter &) = delete;
 
@@ -206,39 +193,30 @@ public:
     bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h)
     {
         h_ = h;
-        h.promise().enterAwait(cancelFn_); // 登记（每次挂起；令牌持弱）
-        // 到点睡满：单发表已自灭无需停 → 摘续体 → 记 Timeout → 恢复。context 默认为表自身
-        // （帧亡表亡、无迟到回调）。
-        timer_.setSingleShot(true);
-        timer_.callOnTimeout([this]
+        // 通用唤醒（take 内联）：one-shot 摘续体（exchange 仲裁）→ 记结局 → 恢复。恢复即出栈，
+        // 其后不碰成员。不停表：resume 同步把本类连表一并析构、绝无迟到 timeout。
+        wake_ = std::make_shared<std::function<void(WaitStatus)>>([this](const WaitStatus s)
         {
-            if (const auto once = take()) { status_ = WaitStatus::Timeout; once.resume(); }
+            if (const auto once = std::exchange(h_, {})) { status_ = s; once.resume(); }
         });
+        // 两个子版本：各弱持 wake_、绑不同结局参数（安全 = promote-or-silence 在 lambda 内）。
+        h.promise().enterAwait([w = std::weak_ptr(wake_)]
+                               { if (const auto f = w.lock()) (*f)(WaitStatus::Aborted); }); // 交令牌（按值）
+        timer_.setSingleShot(true);
+        timer_.callOnTimeout([w = std::weak_ptr(wake_)]
+                             { if (const auto f = w.lock()) (*f)(WaitStatus::Timeout); }); // 交定时器（Qt 自持）
         timer_.start(ms_ > 0 ? ms_ : 0);
         return true;
     }
 
-    [[nodiscard]] WaitStatus await_resume() const noexcept { return status_; } // 结局已由唤醒 lambda 记好
+    [[nodiscard]] WaitStatus await_resume() const noexcept { return status_; } // 结局由 wake_ 记好
 
 private:
-    // one-shot 摘取 + 注销取消登记（弃强 = 取消函数死，令牌里的弱当场过期）：两条唤醒
-    // （到点 / 打断）共用它做一次性仲裁——谁先摘到续体谁恢复，后到摘空静默。
-    [[nodiscard]] std::coroutine_handle<DeviceCoro::promise_type> take() noexcept
-    {
-        const auto once = std::exchange(h_, {});
-        if (once)
-        {
-            cancelFn_.reset();
-            once.promise().exitAwait();
-        }
-        return once;
-    }
-
     const int ms_;
-    QTimer timer_;                                        // [仅主] 成员即表：帧亡表亡（挂起期恒活）
-    std::coroutine_handle<DeviceCoro::promise_type> h_{}; // one-shot 续体槽
-    std::shared_ptr<std::function<void()>> cancelFn_;     // 取消函数强份额（唯一住这——令牌只持弱）
-    WaitStatus status_ = WaitStatus::Aborted;             // 出生态 = 没等成；唤醒 lambda 改写（Ready 不可达）
+    QTimer timer_;                                          // [仅主] 成员即表：帧亡表亡（挂起期恒活）
+    std::coroutine_handle<DeviceCoro::promise_type> h_{};   // one-shot 续体槽（wake_ 内 exchange 仲裁）
+    std::shared_ptr<std::function<void(WaitStatus)>> wake_; // 通用唤醒 + 寿命哨兵（两条子版本弱持）
+    WaitStatus status_ = WaitStatus::Aborted;               // 出生态 = 没等成；wake_ 改写（Ready 不可达）
 };
 
 // RunAwaiter 的结果 = 结局 + 成品。
@@ -260,11 +238,12 @@ struct RunResult
 //   }
 // run 本体强引用唯一住 rs_（创建权亦在此），设备只存弱桩——等待器亡 → rs 亡 → 桩过期 →
 // worker 下一包即 idle：取消 = 析构，设备零参与。
-// **三路唤醒同门**：门 = rs 的 one-shot 捕获（区别于 SleepAwaiter——那家的仲裁在自家续体
-// 槽 h_，本家在 rs）。交付路 [worker 投弱促调] 直接进门恢复协程、不碰本类——"无记号即
-// Ready"正是它的记号；表到点与打断两路经 fire 记好结局后进同一道门。谁先进门谁算，后到
-// 打空静默。本类不留续体槽：resume 恒由 rs 的句柄发起；取消登记随等待器析构自然过期
-// （唯挂起中可被取消，那时本类必在架，无需显式注销）。
+// 唤醒机制（与 SleepAwaiter 同构，仅仲裁点不同）：通用唤醒 wake_（shared，兼寿命哨兵、仅
+// 本类强持）+ 两条弱持它的子版本 lambda（打断版交令牌、到点版交定时器，各绑结局参数）。
+// **三路唤醒同门**：门 = rs 的 one-shot 捕获（SleepAwaiter 那家的仲裁在 h_，本家在 rs——
+// 因交付路也从 rs 门进）。交付路 [worker 投弱促调] 直接进门恢复协程、不碰本类——"无记号即
+// Ready"正是它的记号；表到点与打断两路经 wake_ 记结局后进同一道门。谁先进门谁算，后到打空
+// 静默。安全在 lambda 内（promote-or-silence）：等待器亡 → wake_ 亡 → 两路弱持皆静默。
 // 撤除（停机命令）恰一次，落在 await_resume——"一次等待结束 ⇒ 设备回到静止"：协程无论
 // break / continue / co_return 都不会漏下一台还在跑的设备。
 // TODO(官邸 Spec 族落地)：调用点第二实参换 Spec 拼写。
@@ -299,13 +278,23 @@ public:
         if (!dev_.send(rs_->spec().buildStart())) // 发败 ≈ 设备没连接
             return false;                          // rs_ 仍在：await_resume 照发停机（也发不出去，无害）
         status_ = WaitStatus::Ready; // 无记号即交付（唯交付路不经本类）
-        // 取消函数：非 one-shot 无妨——fire 的幂等由 rs 门兜底（第二次促调打空静默）。
-        cancelFn_ = std::make_shared<std::function<void()>>([this] { fire(WaitStatus::Aborted); });
-        p.enterAwait(cancelFn_);
-        const int ms = rs_->spec().timeoutMs();
+        // 通用唤醒（记结局 → 走 rs 门恢复）：rs 门 one-shot 兜底幂等；先按值 promote rs，份额
+        // 须持过整调（协程可能同步恢复并把本类连 rs_ 一并析构，成员访问即 UAF）。不停表：resume
+        // 同步把本类连表一并析构、绝无迟到 timeout。
+        wake_ = std::make_shared<std::function<void(WaitStatus)>>([this](const WaitStatus s)
+        {
+            status_ = s;
+            const auto rs = rs_;
+            (*rs)();
+        });
+        // 两个子版本：各弱持 wake_、绑不同结局参数（安全 = promote-or-silence 在 lambda 内；
+        // wake_ 仅本类强持、不与 worker 共享 rs_，故是干净的存活哨兵）。
+        p.enterAwait([w = std::weak_ptr(wake_)]
+                     { if (const auto f = w.lock()) (*f)(WaitStatus::Aborted); }); // 交令牌（按值）
         timer_.setSingleShot(true);
-        timer_.callOnTimeout([this] { fire(WaitStatus::Timeout); }); // context 默认为表自身：帧亡表亡、无迟到回调
-        timer_.start(ms > 0 ? ms : 0);
+        timer_.callOnTimeout([w = std::weak_ptr(wake_)]
+                             { if (const auto f = w.lock()) (*f)(WaitStatus::Timeout); }); // 交定时器（Qt 自持）
+        timer_.start(rs_->spec().timeoutMs());
         return true;
     }
 
@@ -323,21 +312,10 @@ public:
     }
 
 private:
-    // 表到点 / 打断共用：停表 → 记结局 → 促恢复。促恢复走 rs 那道门（交付路也从那儿进——
-    // 三路同门唯一仲裁，one-shot 在 rs 捕获上）。促调即出栈——先按值 promote，份额须持过整个
-    // 调用（协程可能同步恢复并把本对象一并带走，成员 rs_ 在自己体内被析构即 UAF）。
-    void fire(const WaitStatus s)
-    {
-        timer_.stop();
-        status_ = s;
-        const auto rs = rs_;
-        (*rs)();
-    }
-
     DeviceT &dev_;
-    SpecT spec_;                                      // 待交给 rs 的规格：await_suspend move 出后即空壳，此后经 rs_->spec() 取用
-    std::shared_ptr<RunStateT> rs_;                   // run 本体强引用（唯一）——设备弱桩观测
-    QTimer timer_;                                    // [仅主] 超时表：成员即表，帧亡表亡（挂起期恒活）
-    std::shared_ptr<std::function<void()>> cancelFn_; // 取消函数强份额（唯一住这——令牌只持弱）
-    WaitStatus status_ = WaitStatus::Aborted;         // 出生态 = 没等成；挂起成功改写 Ready，fire 写 Timeout/Aborted
+    SpecT spec_;                                           // 待交给 rs 的规格：await_suspend move 出后即空壳，此后经 rs_->spec() 取用
+    std::shared_ptr<RunStateT> rs_;                        // run 本体强引用（唯一）——设备弱桩观测
+    QTimer timer_;                                         // [仅主] 超时表：成员即表，帧亡表亡（挂起期恒活）
+    std::shared_ptr<std::function<void(WaitStatus)>> wake_; // 通用唤醒 + 寿命哨兵（两条子版本弱持）
+    WaitStatus status_ = WaitStatus::Aborted;              // 出生态 = 没等成；挂起成功改写 Ready，wake_ 写 Timeout/Aborted
 };

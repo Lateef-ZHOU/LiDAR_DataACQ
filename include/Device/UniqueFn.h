@@ -99,26 +99,27 @@ private:
     const bool oneShot_;              // 出生属性：true = 首调即耗，false = 可重复调（锁令牌形）
 };
 
-// ── DeviceLock：锁令牌——**登记槽即捕获**：弱持"当前挂起等待的取消函数"（强份额唯一住
-//    等待器，亡即弱过期，**注销是寿命事实**）。函数体 = 弱促升 + 促调（等待器亡则静默）。
-//    取消函数用 std::function<void()>：weak 要跨所有等待器持同一种类型，裸 lambda 类型各异
-//    不可命名指不了，std::function 是那个"能被 weak 指的统一类型"。仅此冷取消路一处类型
-//    擦除，与热交付路（RunState 促调）无关。
+// ── DeviceLock：锁令牌——**登记槽即捕获**：**按值**持"当前挂起等待的取消 lambda"
+//    （std::function<void()>）。取消 lambda 自弱持等待器侧的 wake_ 哨兵、内含 promote-or-silence
+//    ——**安全在 lambda 内**：等待器亡 → 哨兵亡 → 促调即静默。故令牌无需弱观测（按值存下即可，
+//    非 weak）；空 std::function = 未登记。
 //    可重复调（断联级联每次促调都要能收当前等待，多发不得自耗）；换弹口 rearm 公开
-//    （promise 的 enterAwait/exitAwait 消费——未持锁协程的 await 天然不可打断：登记槽
-//    住令牌里，无锁即无 drain 路径，本位如此）。
-class DeviceLock final : public UniqueFn<std::weak_ptr<std::function<void()>>>
+//    （promise 的 enterAwait 消费——未持锁协程的 await 天然不可打断：登记槽住令牌里，无锁即无
+//    drain 路径，本位如此）。
+class DeviceLock final : public UniqueFn<std::function<void()>>
 {
 public:
-    DeviceLock() : UniqueFn({}, /*oneShot=*/false) {} // 出生空槽（尚无等待）
+    DeviceLock() : UniqueFn({}, /*oneShot=*/false) {} // 出生空槽（空 std::function）
 
     using UniqueFn::rearm; // 换弹权公开（锁的政策）
 
 private:
-    void invoke(std::optional<std::weak_ptr<std::function<void()>>> &slot) override
+    void invoke(std::optional<std::function<void()>> &fn) override
     {
-        if (const auto fn = slot->lock()) // 恒满入场剥 optional；弱促升——等待器亡则静默
-            (*fn)();
+        // 拷至局部再调（by-value 版的 promote-then-call）：护住"取消恢复途中协程再挂起、
+        // enterAwait 重写 capture_"这一 re-entrant 改写——局部副本不受影响。冷路一拷（SSO 无堆）。
+        if (const auto local = *fn) // 恒满入场剥 optional；空 = 未登记
+            local();
     }
 };
 
