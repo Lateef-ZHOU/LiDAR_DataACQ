@@ -30,3 +30,6 @@ Makefile
 # logs
 *.log
 *.pptx
+
+# Claude Code private working memory
+memory/
