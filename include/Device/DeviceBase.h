@@ -30,11 +30,20 @@ public:
     explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : QObject(parent), statusBar_(statusBar) {}
 
-    // 锁兜底（零虚调用）。此时协程必已先亡（RUNManager 声明序）→ promote 空 → 静默。
+    // 锁兜底。此时协程必已先亡（RUNManager 声明序）→ promote 空 → 静默（促调链上现挂着
+    // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
     ~DeviceBase() override { releaseLock(); }
 
     // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
     [[nodiscard]] bool tryLock(std::weak_ptr<DeviceLock> lock);
+
+    // [主] 停止 = 打断口（验锁进门，促发 Aborted）——**签名不依赖 SpecT，故可在锁层立虚**：
+    // 在跑件（RunGuard）遂能只认 DeviceBase& 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
+    // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
+    // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
+    // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"
+    // （同 runChanged 当年定案）。代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
+    virtual void stop(const std::weak_ptr<DeviceLock> &) {}
 
 protected:
     // 归还锁（无验证）：设备自己扔锁时走它（断开级联 / ~DeviceBase 兜底）。
@@ -146,10 +155,11 @@ public:
         return true;
     }
 
-    // [主] 停止 = 打断口（验锁进门，促发 Aborted）。撤除口径：唯打断路下发停机命令——交付是
+    // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
-    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）。
-    void stop(const std::weak_ptr<DeviceLock> &lock)
+    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunGuard 的"析构即撤单"
+    // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
+    void stop(const std::weak_ptr<DeviceLock> &lock) override
     {
         if (!lockMatches(lock)) // 验锁：锁不对不拆机
             return;
