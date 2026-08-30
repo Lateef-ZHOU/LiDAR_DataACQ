@@ -47,7 +47,6 @@ set(CMAKE_PREFIX_PATH
         "C:/CPPLibrary/NPCap"
         "C:/CPPLibrary/VTK"
         "C:/CPPLibrary/QCustomPlot"
-        "C:/CPPLibrary/QCoro"
         "C:/CPPLibrary/libserialport"
 )
 
@@ -58,7 +57,6 @@ find_package(Qt6 REQUIRED COMPONENTS
 
 # libserialport（同步阻塞串口 I/O，取代 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头/库/配置映射）
 find_package(libserialport REQUIRED)
-find_package(QCoro6 REQUIRED COMPONENTS Core)
 find_package(NPCap REQUIRED)
 set(VTK_COMPONENTS
         CommonCore
@@ -216,7 +214,6 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 
 target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Widgets
-        QCoro6::Core
         QCustomPlot::qcustomplot
         NPCap::wpcap
         NPCap::Packet
