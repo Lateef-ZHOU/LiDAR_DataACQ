@@ -43,9 +43,9 @@ else()
 endif()
 
 set(CMAKE_PREFIX_PATH
-        "C:/CPPLibrary/Qt/6.11.1/${QT_COMPILER_SUFFIX}"
+        "C:/CPPLibrary/Qt/6.11.2/${QT_COMPILER_SUFFIX}"
         "C:/CPPLibrary/NPCap"
-        "C:/CPPLibrary/VisualizationToolkit"
+        "C:/CPPLibrary/VTK"
         "C:/CPPLibrary/QCustomPlot"
         "C:/CPPLibrary/QCoro"
         "C:/CPPLibrary/libserialport"
