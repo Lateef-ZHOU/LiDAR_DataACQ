@@ -11,7 +11,7 @@
 #include <QObject>
 #include <QTimer>
 #include "Device/HandleBase.h" // Handle<> / DataCallback / HandleLike
-#include "Device/UniqueFn.h"   // 运行词汇底座：WaitStatus / DoneFn / DeviceLock / RunSpec / Collector / RunState
+#include "Device/UniqueFn.h"   // 运行词汇底座：DoneFn / DeviceLock / RunSpec / Collector / RunState
 
 // 锁令牌 DeviceLock（小类住 UniqueFn.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
@@ -37,9 +37,13 @@ public:
     // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
     [[nodiscard]] bool tryLock(std::weak_ptr<DeviceLock> lock);
 
-    // [主] 停止 = 打断口（验锁进门，促发 Aborted）——**签名不依赖 SpecT，故可在锁层立虚**：
-    // 在跑件（RunGuard）遂能只认 DeviceBase& 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
+    // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 SpecT，故可在锁层立虚**：
+    // 绑定件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
     // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
+    // start 侧的对称手段是**构造期模板擦除**（RunItem，住 DeviceCoro.h：模板 ctor 把
+    // (DeviceT &, SpecT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除分居两层是有意的：
+    // 虚口是**设备自己的能力**（谁都能停我），闭包擦除只为"非模板容器要单一元素型"而生
+    // ——那是名单持有方的需求，设备层不该认识"一单"这个概念。
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
     // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"
     // （同 runChanged 当年定案）。代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
@@ -95,14 +99,15 @@ inline void DeviceBase::releaseLock() noexcept
 //     促发即交付，无独立注销仪式、无两份账；
 //   · collector_ 桩：主装（start/restart 换斗、stop 清桩）、worker 喂 + **判齐 CAS 摘桩**（只
 //     清"桩里还是我"，失败 = 已易主不投递——顶替 / 停止的旧斗死在 worker 侧；摘桩止喂，主线
-//     程取件零竞态；CAS 一次性 ⇒ 同斗恒至多一次投递）；
+//     程只读零竞态；CAS 一次性 ⇒ 同斗恒至多一次投递）；
 //   · watchdog_ [主]：到点 = 本次尝试作废，换新斗 + 重发 + 再起表（restart）。
-// 型号知识全在具体 RunSpec / Collector（命令 / 时限归规格、判齐 / 取件归收集器）——设备零型号
-// 知识（见 UniqueFn.h）。
+// 型号知识全在具体 RunSpec / Collector（命令 / 时限归规格、判齐 / 攒料归收集器）——设备零型号
+// 知识（见 UniqueFn.h）；**成品形制亦然**：交付递的是斗份额本身，成品什么形制、怎么取，归具
+// 体收集器自定读口与使用端，机制层不认识任何成品类型。
 //
 // 线程纪律：[主] 仅主线程；[worker] 仅 worker 线程（pcap_loop / 阻塞 read，无事件循环）。
 // 斗的交接：判齐前 worker 独写（喂料），判齐即 CAS 摘桩——worker 此后不触斗，判齐前的写经
-// invokeMethod 队列 happens-before 移交主线程只读取件，斗上全程单写者。表（QTimer）是 [主]
+// invokeMethod 队列 happens-before 移交主线程只读，斗上全程单写者。表（QTimer）是 [主]
 // 资产：worker 判齐后必须投递回主线程停表 + 促发，这一跳无法省。
 // ============================================================
 template <HandleLike HandleT, RunSpecLike SpecT>
@@ -148,16 +153,14 @@ public:
     {
         if (!canEngage(lock) || run_) // 拒收：被占 / 未连 / 正忙
             return false;
-        run_.emplace(std::move(run));                                          // ① 存 run
-        collector_.store(std::make_shared<CollectorT>(run_->makeCollector())); // ② 装斗
-        send(run_->buildStart());                                              // ③ 发启动
-        watchdog_.start(run_->timeoutMs());                                    // ④ 起表
+        run_.emplace(std::move(run)); // ① 存 run
+        restart();                    // ②③④ 装斗 + 发启动 + 起表（与看门狗到点同一套动作）
         return true;
     }
 
     // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
-    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunGuard 的"析构即撤单"
+    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunItem 的"撤单"
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
     void stop(const std::weak_ptr<DeviceLock> &lock) override
     {
@@ -177,7 +180,7 @@ private:
             send(run_->buildStop());                  //    已拆完 = 无词可发）
         collector_.store({});                         // ③ 去斗     ← start ②
         if (const auto run = std::exchange(run_, {})) // ④ 去 run   ← start ①（摘出即注销）
-            (*run)(WaitStatus::Aborted, {});          // 促发（局部 run 持过整调）
+            (*run)({});                               // 促发：**空斗 = 没成**（局部 run 持过整调）
     }
 
     // [主·看门狗到点] 检查状态在岗（run 已结 → 静默，残留自清、表单发不再走）→ 换新斗（顶替：
@@ -216,7 +219,7 @@ private:
             return;
         // [worker] CAS 摘桩止喂：只清"桩里还是我"——失败 = 桩已易主（停止清桩 / 顶替换斗），本
         // 斗已废、不投递（失败路 expected 已被改写成现桩，绝不可再用）。成功即交付权独占：此后
-        // worker 不再触斗（下一包见空桩即 idle），主线程取件零竞态由此奠基。
+        // worker 不再触斗（下一包见空桩即 idle），份额上行后使用端只读零竞态由此奠基。
         if (!collector_.compare_exchange_strong(coll, {}))
             return;
         QMetaObject::invokeMethod(
@@ -228,9 +231,8 @@ private:
                 // 至此 run_ 必已空，交换门即全部仲裁。（若未来编排引入同栈 stop→start，需在此重
                 // 立对账。）
                 watchdog_.stop();                             // 停表（迟到路表本闲，幂等）
-                const QByteArray frame = c->takeFrame();      // 拿出成品（只读取件）
                 if (const auto run = std::exchange(run_, {})) // 交换出来，然后发送——迟到投递静默作废
-                    (*run)(WaitStatus::Ready, frame);         // 促发：成品按值参数递交
+                    (*run)(c);                                // 促发：**斗份额**原物递交（零解引用）
             },
             Qt::QueuedConnection);
     };

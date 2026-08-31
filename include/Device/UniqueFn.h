@@ -1,42 +1,25 @@
 #pragma once
 #include <concepts>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <QByteArray>
 #include <QList>
 
 // ============================================================
-// UniqueFn.h — 设备栈的运行词汇底座（WaitStatus / DoneFn / DeviceLock / RunSpec / Collector）。
+// UniqueFn.h — 设备栈的运行词汇底座（DoneFn / DeviceLock / RunSpec / Collector / RunState）。
 // TODO(改名)：文件名已名不副实（现无 UniqueFn），待改名。
 //
 // 两条支柱：
 // ① **参数 / 收集分家**：RunSpec = 采集参数类（buildStart/buildStop/timeoutMs + makeCollector），
 //    纯参数、[主] const、随 run 长持（Device 存着，看门狗重发 / 换斗全取材于它）；Collector =
-//    收集器（feed/takeFrame），makeCollector 现场造，一斗 = 一次尝试（换斗即重试）。
+//    收集器（feed 一口），makeCollector 现场造，一斗 = 一次尝试（换斗即重试）。
 //    run 的身份在参数，不在斗。
 // ② **run 状态住 Device**：run_ = optional<RunState>（状态本身 = 完成回调 DoneFn 基类，
 //    附着规格 = 状态携带的信息）+ collector_ 桩 + 看门狗表全是 Device 成员（见 DeviceBase.h）；
 //    状态在岗 ⟺ run 进行中，摘出（exchange）即注销——回调与规格一件摘净、促发即交付，
 //    one-shot 与注销是同一个动作，无独立注销仪式、无两份账。
 // ============================================================
-
-// 一次等待的结局（等待器与 Device 共用词汇）：
-//   Ready    — 交付（数据收齐，成品帧随行）
-//   Timeout  — 表到点。Sleep 的"成功"就是它；run 的超时不出协程——看门狗换斗重发内部消化
-//   Aborted  — 挂起中被打断（取消 / 断联）：Device::stop 促发，携停机撤除
-//   Rejected — 压根没挂起成（拒收：被占 / 未连 / 正忙）
-// 协程照结局决定 break / continue / co_return。
-enum class WaitStatus
-{
-    Ready,
-    Timeout,
-    Aborted,
-    Rejected,
-};
-
-// ── DoneFn：run 完成回调——(结局, 成品帧)。RunState 的基类脸（状态本身即回调）：交付路促发
-//    (Ready, frame)、停止路促发 (Aborted, {})。
-using DoneFn = std::function<void(WaitStatus, QByteArray)>;
 
 // ── DeviceLock：锁令牌——身份（shared 壳控制块 = identity，设备 lockMatches 比对、weak 观测
 //    的就是它）+ 取消派发。持一支**等待器现造的取消 lambda**：调锁即打断当前挂起的等待（Run 路
@@ -59,28 +42,46 @@ private:
     std::function<void()> cancel_; // 等待器给的取消派发；空 = 未持锁 / 无当前等待
 };
 
-// ── Collector：收集器契约（feed [仅 worker]；takeFrame [主·摘桩后]）——一次尝试的数据侧，
-//    由 RunSpec::makeCollector 现场造、Device 桩持有（建议 final：值持有下传派生即切片）。
+// ── Collector：收集器契约（**只有 feed 一口** [仅 worker]）——一次尝试的数据侧，由
+//    RunSpec::makeCollector 现场造、Device 桩持有（建议 final：值持有下传派生即切片）。
 //    线程交接：worker 判齐即 CAS 摘桩、此后不再触斗，判齐前的写经 invokeMethod 队列
-//    happens-before 移交主线程取件——先摘后交，斗上全程单写者。
+//    happens-before 移交主线程只读——先摘后交，斗上全程单写者。
+//
+// **取件口不在契约里**（原 takeFrame 已删）：成品的形制是型号知识——帧型收集器攒出
+// QByteArray，到位型收集器攒出的是实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"
+// 是有损硬凑（旧 SqafDevice 曾 reinterpret_cast 一个 double[4] 出来交差），且逼使用端
+// 重解析。故：**契约只管判齐，取材归具体收集器自定读口**——Device 交付的是收集器份额
+// 本身（见 DoneFn），判空 / 下行转型 / 取材全归使用端（代客解引用禁令）。
 class Collector
 {
 public:
-    // 进料 + 判齐一口 [worker]：true = 本料吃下后收齐（Device 随即 CAS 摘桩、投递取件）；
+    // 进料 + 判齐一口 [worker]：true = 本料吃下后收齐（Device 随即 CAS 摘桩、投递交付）；
     // false = 未齐继续收。型号侧副作用 [盖帧时刻 / 投帧] 落判齐当场（返 true 的那次）。
     virtual bool feed(const QByteArray &raw) = 0;
-    // 只读取件 [主·摘桩后]：const 即表意——不清斗、不写状态，斗随本对象亡；COW 之下拷出即
-    // 免费（本对象随即亡，份额独归成品）。
-    [[nodiscard]] virtual const QByteArray takeFrame() const = 0;
 
 protected:
-    Collector() = default;  // 契约基类不单独成活
-    ~Collector() = default; // 值持有恒具体型、无经基类销毁——非虚 + protected 封死裸删门
+    Collector() = default; // 契约基类不单独成活
+    // 基类份额（shared_ptr<const Collector>）确会上行，但销毁恒经控制块记下的**具体删除器**
+    // （make_shared<CollectorT> 时定死），从不经基类指针 delete——故非虚仍安全；protected
+    // 继续封死裸删门（`delete (Collector *)p` 编不过）。
+    ~Collector() = default;
 };
 
 // ── 钉扣：收集器必须是 Collector 及其后续。
 template <typename C>
 concept CollectorLike = std::derived_from<C, Collector>;
+
+// ── DoneFn：run 完成回调——**唯一实参 = 收齐的那只斗**。RunState 的基类脸（状态本身即回调）：
+//    交付路促发 (斗份额)、停止路促发 ({})。
+//    **结局即载荷，不设两份账**：份额非空 ⟺ 这次 run 成了。二者恒完全相关（交付路的斗必非空
+//    ——CAS 成功时 expected 不被改写；停止路必空），故再挂一枚结局枚举就是第二份账，两账一旦
+//    打架谁也说不清以哪份为准。原 WaitStatus 遂退出 run 路（余 Sleep 专用，住 DeviceCoro.h）：
+//    Timeout 对 run 本就不可达（看门狗内政化重试）、Rejected 压根不经本口（是等待器账本的出
+//    生态，且拒收在 RunItem::start 返 nullptr 的当场信息最全）。
+//    递的是份额不是成品：Device 摘桩后对斗**零解引用**（型号成品什么形制、要不要取，全归
+//    使用端 —— 下行转型到具体收集器自取），机制层遂不认识任何成品类型。
+//    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
+using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 
 // ── RunSpec：采集参数类（命令 + 时限 + 造收集器）——纯参数侧、[主] const，与 Collector 分家：
 //    Device 长持它（发 buildStart/buildStop、取 timeoutMs、经 makeCollector 换斗），一份参数喂
