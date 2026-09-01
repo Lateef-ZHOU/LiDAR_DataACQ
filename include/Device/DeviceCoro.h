@@ -35,6 +35,13 @@ public:
         // DeviceLock（持等待器现造的取消 lambda；调锁 = 打断当前挂起的等待）。[仅主]
         std::shared_ptr<DeviceLock> lock_;
 
+        // 变量取消槽：**每次挂起前由等待器写入槽里的铃**（换弹处只此一个——令牌那边是常量份额）。
+        // 独立寿命的小格而非帧内成员：令牌与本协程各持一份，令牌遂**不必碰帧**，悬空结构性不成立
+        // （详见 DeviceLock 类注）。份额终身不换手（const），换的是里面那支铃：
+        //   · 唯一写者 = AwaiterBase::await_suspend 交出的槽引用（钩子就地赋值 / 覆写默认）；
+        //   · 空 = 当前无等待可打断；清理与 lock_ 同在 final_suspend。[仅主]
+        const std::shared_ptr<std::function<void()>> cancel_ = std::make_shared<std::function<void()>>();
+
         // 试锁：局部造令牌、逐台试锁——失败路 return 即局部令牌析构，已锁部分 weak 当场
         // 过期自动结清（lockMatches "过期 ≡ 空"，零通知）；全员成功才 move 入住 lock_。
         // 名单收 vector 而非变参：TryLock 是具体非模板类，构造期即把设备族收成 DeviceBase&
@@ -42,9 +49,11 @@ public:
         // 已是现成 vector。设备终存 weak，凭据隐转弱形流通。[仅主]
         bool acquire(const std::vector<std::reference_wrapper<DeviceBase>> &devs)
         {
-            auto token = std::make_shared<DeviceLock>(); // 出生空槽（尚无等待；登记经 enterAwait 换弹）
+            // 令牌 = 身份 + 本协程取消槽的一份常量份额（转发即读槽，无 lambda、不碰帧）。
+            auto token = std::make_shared<DeviceLock>(cancel_);
+            const std::weak_ptr<DeviceLock> id = token; // 传递即弱：递出去的自始至终不保活
             for (DeviceBase &d : devs)
-                if (!d.tryLock(token))
+                if (!d.tryLock(id))
                     return false; // 局部令牌出作用域即亡：已锁部分自动过期释放
             lock_ = std::move(token);
             return true;
@@ -64,20 +73,13 @@ public:
         // 绕过路径（挂起中 destroy）殊途同归：帧亡 → lock_ 亡 → weak 过期。
         std::suspend_always final_suspend() noexcept
         {
-            lock_.reset(); // 令牌自杀：放锁与取消入口同灭（全设备 weak 过期即空闲）
+            lock_.reset();    // 令牌自杀：放锁与取消入口同灭（全设备 weak 过期即空闲）
+            *cancel_ = nullptr; // 槽内清空（对称收尾；此后即便有人持令牌也调不到东西）
             return {};
         }
         void return_value(bool) noexcept {}    // 锁的释放不在此——final_suspend 全路径覆盖
         void unhandled_exception() noexcept {} // 协程体不抛；兜底吞掉（出口仍经 final_suspend）
 
-        // 登记当前挂起等待的取消 lambda（等待器 await_suspend 现造：Sleep 直促醒、Run 停机促发
-        // ——见各自类注）：**令牌换弹**——每 await 覆写。未持锁（lock_ 空）即不可打断——无锁
-        // 本就无 drain 路径，如实静默。
-        void enterAwait(std::function<void()> cancel)
-        {
-            if (lock_)
-                lock_->rearm(std::move(cancel));
-        }
     };
 
     // 句柄持有者：不可拷不可动，五件特殊成员只手写析构。构造即持活帧（h_ const、无空态）
@@ -123,7 +125,7 @@ enum class WaitStatus
     Aborted,
 };
 
-// ── 等待器三家（TryLock / SleepAwaiter / RunAwaiter）各自独立、不共享基类。共同形状（约定）：
+// ── 等待器三家（TryLock / SleepAwaiter / RunAwaiter）。共同形状（约定）：
 //    · await_ready 恒 false——完成通道唯一，"本就无等待"走 await_suspend 返 false 支；
 //    · one-shot 门住格内（AwaitCell::fire = exchange 仲裁）：谁先夺到续体谁恢复，后到打空静默；
 //    · 到点路必存在、挂起不永眠：Sleep 成员表；Run 靠 Device 看门狗（周期重试，不促醒）+
@@ -133,81 +135,119 @@ enum class WaitStatus
 //    · 小灶只认格的弱份额（不认等待器）：promote 成即证格活、promote 空即静默作废；促发后
 //      本格由该强份额续命，故"resume 之后碰成员"不再是 UAF；Device 侧迟到投递另有交换门作废；
 //    · 拷贝 / 赋值 delete（co_await 全表达式临时量，不可搬运；const 强份额成员自动焊死赋值门）。
-// **共享肉在格不在器**：机制（续体门 / 促发）抽进 AwaitCell，等待器三家仍各自独立写实——
-// TryLock 从不挂起、三家协议本就不齐，抽等待器基类无肉可分（四十五裁"等待器继承体系全删"仍立）。
+// **只写格，不写器**：机制（续体门 / 促发 / 造铃）抽进 AwaitCell、挂起定式（持格 + co_await
+// 三口 + arm 时机）收进唯一的泛型 Awaiter——新增一种等待 = 写一个格 + 一行 using 别名。四十五裁
+// "等待器继承体系全删、待重抽基类"的后半句至此兑现，且抽出来的是模板不是继承体系。TryLock 不
+// 入伙：它从不挂起、无格无续体，形制本就不齐（同 Handle 四原语判例：能否具名由语义定，不由整
+// 齐定）。
 
 // ============================================================
-// AwaitCell<Derived> — 一次等待的**独立寿命状态格**（等待器的子对象，shared 持有）。
+// AwaiterBase<DataT> — **等待器唯一的基类**（契约面向派生方）：把"安全提交 + 安全恢复"
+// 一次做对，派生类只写一个钩子。
 // 解的是长期两难：
 //   ① 恢复协程绝不能依赖等待器活着——resume 同步跑协程，可能连等待器一并带走（踩踏）；
 //   ② 又不能与等待器全然脱钩——续体是哪个等待器交出来的，就得在"它仍在挂起"的语境里促发。
-// 解法 = 把**挂起期的全部可变状态**（续体 / 结局 / 账 / 名单 / 在飞计数）搬出等待器、独立寿命化：
-//   · 等待器持**唯一强份额**（const shared），一切外挂可调物只持 weak。等待器一死本格即亡 ⇒
-//     迟到者 promote 到空、静默作废——**碰不到死等待器，更不可能误促发**（②由 promote 成败如实
-//     回答，不再靠"促调只可能发生在挂起期间"那类结构论证）；
-//   · promote 到的强份额持过整调 ⇒ 促发之后本格**仍然活着**：①那条"resume 之后不得再碰任何
-//     成员"的铁律，就此降格为"碰到的一定是活对象"。
-//
-// **拉铃（Ringer）= 交付给外界的唯一形态**：makeRinger 把"promote + 干活"包成可调物，样板只此
-// 一份——交出去的东西天生认死本格寿命，写不出裸 this 的小灶。三类去处：设备的完成回调、令牌的
-// 取消回调、表的到点回调。
-// **促发权不随铃走**：fire 是 protected，只有格自己在"该结束了"的那一刻按（多任务格尤其如此
-// ——单支拉铃响不等于该恢复协程，得等全名单收齐；促发与提交的先后由各格的收口方法焊死，见
-// SleepCell::finish / RunCell::settle）。续体因此不外泄：等待器不再持 h_，**fire 是全文件唯一
-// resume 站点**。
-// CRTP + enable_shared_from_this：拉铃取的是**具体格**的弱份额（fn 直接收 Derived&），格遂无须
-// 由外人把自己的弱份额递回来。注意 weak_from_this 在构造期不可用——本类诸口均在构造之后调。
+// 解法 = **组合**（Cell：必须活过等待器的两样东西 = 采集数据 + 续体），由本类 make_shared 建、
+// 以唯一强份额持有；交到外界的一律是 Resumer——**只弱观测组合**：
+//   · 等待器一死，强份额随之亡 ⇒ 迟到的 Resumer promote 到空、直接返回：**碰不到死等待器，更
+//     不可能误促发**（②由 promote 成败如实回答，不再靠"促调只发生在挂起期间"那类结构论证）；
+//   · promote 到的强份额持过整调 ⇒ 促发之后组合仍在，"resume 后不得碰任何成员"的铁律降格为
+//     "碰到的一定是活对象"（①）。
+// 组合是**私有嵌套类型**：外人无从名之、无从建之，"必须被 shared 拥有"遂无从违反（不必另设钥
+// 匙门，也不必 enable_shared_from_this——弱份额由本类现取）。
+// **arm 的时机**：钩子先跑（递交 / 起表 / 登记回调），**返回 true 才置续体**。顺序不可颠倒——
+// Run 的递交若中途拒收会就地撤单并同步交数据，此刻门若已开就会 resume 一个尚未挂起的协程（UB）；
+// 派生类不参与这个顺序，也就写不错。此期间 Resumer 照常**收下数据**（await_resume 紧接着就取，
+// 不挂起路径的结果因此照样如实），只是门空、不促发。
 // ============================================================
-template <typename Derived>
-class AwaitCell : public std::enable_shared_from_this<Derived>
+template <typename DataT>
+class AwaiterBase
 {
-public:
-    // 登记续体 [主]：挂起成立时由等待器交入（拒收 / 不挂起路径压根不登记 ⇒ fire 恒打空）。
-    void arm(const std::coroutine_handle<DeviceCoro::promise_type> h) noexcept { h_ = h; }
-
-protected:
-    AwaitCell() = default;  // 机制基类不单独成活
-    ~AwaitCell() = default; // shared 持具体格、销毁经控制块删除器——非虚 + protected 封死裸删门
-    // 态①：格是身份物（shared 拥有 / weak 观测），拷贝出来的副本天生无主——enable_shared_from_this
-    // 的拷贝按设计让副本 weak 留空，那正是钥匙门要挡的破对象，故连拷贝这条旁路一并焊死。
-    AwaitCell(const AwaitCell &) = delete;
-    AwaitCell &operator=(const AwaitCell &) = delete;
-
-    // 造格钥匙：具体格的 ctor 收它当首参——ctor 虽公开（make_shared 要得着），**钥匙型只有格族
-    // 能名**，故外人调不动，格必经各自的 create 建、必被 shared 拥有。这条是拉铃的生死线：
-    // weak_from_this 只在被 shared 接管后才有值，栈上摆一个格会让所有拉铃**静默空转**且不报错
-    // ——遂把"别这么写"钉成"写不出来"。（收 private ctor + 裸 new 亦可，但要赔上两次分配与
-    // 一个裸 new，故取钥匙。）
-    struct Key
+    // 组合：只装"回调最终要提交的东西"与续体。派生类的在飞账本 / 表 / 参数都不在这里——各自
+    // 按需自理（见 RunAwaiter 的账本：由它自封的拉铃强持）。
+    struct Cell
     {
-        explicit Key() = default;
+        explicit Cell(DataT d) : data(std::move(d)) {}
+        DataT data;
+        std::coroutine_handle<DeviceCoro::promise_type> h{}; // one-shot 续体槽（全栈唯一住所）
     };
 
-    // 造一支拉铃 [主]：promote 成即以具体格调 fn（额外实参原样转交，故一支模板通吃无参小灶与
-    // 携数据的完成回调）；promote 空即静默作废。**唯一的"把手伸出去"的方式**。
-    template <typename Fn>
-    [[nodiscard]] auto makeRinger(Fn fn)
+public:
+    // ── Resumer：交给外界的唯一形态——**就是一支 lambda**（擦除成 std::function，不另立类型）。
+    //    语义极简：**观测还在就提交数据并恢复协程**，观测没了就返回。它不问"该不该恢复"：那是
+    //    调用方的事（多任务等待器自封拉铃攒账，攒齐了才打包调它一次；见 RunAwaiter）。
+    //    擦除是刻意的：下游模块（设备的完成回调、令牌的取消回调、表的到点回调）**不必认识等待
+    //    器、也不必认识本类**——收一个 std::function<void(DataT)> 就够，组合的类型全程不外露。
+    using Resumer = std::function<void(DataT)>;
+
+    AwaiterBase(const AwaiterBase &) = delete;
+
+    // 完成通道唯一："本就无等待"走 await_suspend 返 false 支，不设 ready 捷径。
+    bool await_ready() const noexcept { return false; }
+
+    bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h)
     {
-        return [w = this->weak_from_this(), fn = std::move(fn)](auto &&...args)
+        auto &p = h.promise();
+
+        // 现造一支 Resumer：只弱观测组合——提交在前、促发在后，交换门保证一次性。
+        // "尚未挂起"（递交期回滚）时门本就是空的：此时数据照收，只是无人可促。
+        const Resumer resume = [cell = std::weak_ptr(cell_)](DataT data)
         {
-            if (const auto cell = w.lock())
-                fn(*cell, static_cast<decltype(args)>(args)...);
+            const auto alive = cell.lock();
+            if (!alive)
+                return; // 等待器已亡：迟到促调静默作废
+            alive->data = std::move(data);                    // 提交在前
+            if (const auto once = std::exchange(alive->h, {})) // 交换门：一次性，后到打空静默
+                once.resume();                                // 促发在后；其后不碰任何成员
         };
+        // 钩子只拿两样：Resumer 与令牌的**弱形**（只作身份：下单 / 撤单用，既调不动也改不了）。
+        // promise 不外递；取消槽亦不外递——登记是基类的事，见下。
+        if (!onSuspend(resume, p.lock_))
+            return false; // 不挂起（拒收 / 空名单）：门未开、槽已空，钩子里的同步提交只落数据
+
+        cell_->h = h; // 置续体：派生类的钩子签名里没有 coroutine_handle，遂无从外泄
+        // **挂起成立之后**才登记取消铃，而铃的全部内容就是**唤醒**：数据不必交（组合里存的就是
+        // 当下那份——出生态即"没成"），收尾也不必管——**谁发出去的东西谁在自己析构里收**（见
+        // ~RunAwaiter：协程一恢复就走出 co_await 全表达式，而临时量的析构必早于下一条语句，
+        // 故设备停机必先于协程的下一步）。铃自足：只捕组合的弱份额，不碰等待器、不碰协程帧。
+        // 开门那几行与上面 Resumer 同形——两处促发点相邻可对照，不再抽原语。
+        *p.cancel_ = [cell = std::weak_ptr(cell_)]
+        {
+            const auto alive = cell.lock();
+            if (!alive)
+                return; // 等待器已亡：迟到促调静默作废
+            if (const auto once = std::exchange(alive->h, {})) // 交换门（打空即已有人恢复过）
+                once.resume();
+        };
+        return true;
     }
 
-    // 门是否还在：结局仲裁的谓词（谁先看见门谁记账）。
-    [[nodiscard]] bool armed() const noexcept { return static_cast<bool>(h_); }
-
-    // 一次性促发 [主]：交换门仲裁——谁先夺到续体谁恢复，后到打空静默。**只在收口方法的最后
-    // 一句按**（其后本格虽活，账已翻篇；违约不再是 UAF，只是逻辑走味）。
-    void fire()
+    // 出生态即"没成"的那份数据（派生类在 ctor 里定），故不挂起路径与被打断路径都如实有果。
+    // 取出 → 清门 → 交出，与 Resumer 对称：**两条出路都把门关上**。
+    //   · 取出用 move：组合随本器即亡，没必要给 RunResults 里那 N 个份额各做一次原子递增；
+    //     此后落到组合上的迟到写入（写进 moved-from 的数据）无害，且下一拍随组合一起亡。
+    //   · 清门是**保险不是补漏**：促发路已由 Resumer 的 exchange 关过、不挂起路压根没开过门
+    //     ——今日不可达。留它是为了将来谁在"开门"与"挂起"之间插进新路径时仍有兜底。
+    [[nodiscard]] DataT await_resume() const
     {
-        if (const auto once = std::exchange(h_, {}))
-            once.resume();
+        DataT out = std::move(cell_->data);
+        cell_->h = {};
+        return out;
     }
+
+protected:
+    explicit AwaiterBase(DataT data) : cell_(std::make_shared<Cell>(std::move(data))) {}
+    ~AwaiterBase() = default; // 从不经基类销毁（等待器恒以具体型析构）——非虚 + protected 封死裸删门
 
 private:
-    std::coroutine_handle<DeviceCoro::promise_type> h_{}; // one-shot 续体槽（全栈唯一住所）
+    // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）。给 Resumer 与令牌
+    // ——钩子要的只有这两样，故不递 promise（那会把 lock_ / final_suspend / 帧本身一并交出去，
+    // 最小权限不成立）。返 false = 不挂起。
+    // 挂起钩子（NVI 可变点）：递交 / 起表 / 挂自家的铃；返 false = 不挂起。
+    virtual bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) = 0;
+
+
+    const std::shared_ptr<Cell> cell_; // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期
 };
 
 // ============================================================
@@ -240,75 +280,38 @@ private:
 };
 
 // ============================================================
-// SleepCell — Sleep 的状态格：结局一枚。两支拉铃（到点 / 打断）同构唯结局异，由 finish 收口。
-// ============================================================
-class SleepCell final : public AwaitCell<SleepCell>
-{
-public:
-    // 唯一建造口（见基类 Key）。
-    [[nodiscard]] static std::shared_ptr<SleepCell> create() { return std::make_shared<SleepCell>(Key{}); }
-
-    explicit SleepCell(Key) {} // 钥匙在手才建得成——外人无从名之
-
-    // 造一支报结局的拉铃 [主]：交表 / 交令牌各一支，结局在造铃时定死。
-    // 返回型钉死 std::function<void()> 而非 auto：泛型可变参可调物在 Qt 眼里"元数不可推导"，
-    // connect 会把信号的全部实参塞进来——QTimer::timeout 是 private signal，尾巴上还挂着
-    // QPrivateSignal 标签，于是拉铃会被以 2 个参数调用。定型即定元数（0），标签无处可塞。
-    [[nodiscard]] std::function<void()> makeFinisher(const WaitStatus s)
-    {
-        return makeRinger([s](SleepCell &c) { c.finish(s); });
-    }
-
-    [[nodiscard]] WaitStatus status() const noexcept { return status_; }
-
-private:
-    // 收口 [主]：**提交在前、促发在后**，且门还在才记（后到者不覆写已定的结局）。
-    void finish(const WaitStatus s)
-    {
-        if (!armed())
-            return;
-        status_ = s;
-        fire(); // 最后一句
-    }
-
-    WaitStatus status_ = WaitStatus::Aborted; // 出生态 = 没等成（恒挂起成，实际必被拉铃改写）
-};
-
-// ============================================================
-// SleepAwaiter — 协程定时等待（可打断）：单发 QTimer 成员即表（帧亡表亡）。
-// 两支拉铃（**到点**投 Timeout 交 QTimer、**打断**投 Aborted 交令牌 rearm）都只认格的弱份额：
-// 本器一亡格即亡，迟到的促调 promote 打空——表小灶本随成员表同灭（Qt 连接同灭），令牌小灶则
-// 由此不再倚赖"促调只发生在挂起期间"的论证。
-// 睡满 = Timeout（本等待器的"成功"就是超时）；被打断 = Aborted——二值即全集（无人交付、恒挂起成）。
+// SleepAwaiter — 协程定时等待（可打断）：单发 QTimer 成员即表（器亡表亡，绝无迟到 fire）。
+// 采集数据 = 结局一枚（DataT = WaitStatus），无账可攒：到点铃只是"调一次 Resumer"投 Timeout；
+// **打断路一行不写**——出生态就是 Aborted，基类的默认取消槽（Resumer 绑出生态）恰是正解。
+// 两条路谁先夺到门谁恢复。
+// 睡满 = Timeout（本等待的"成功"就是超时）；被打断 = Aborted——二值即全集（无人交付、恒挂起成）。
 // ms ≤ 0 照样挂起（起 0 表，下一轮事件循环即到点 = 让一轮）。
+// 后到的那支铃仍会写一次结局，但那发生在协程已恢复之后（await_resume 在 resume 内同步取完值），
+// 观察不到——故不为它另设仲裁位。
 // ============================================================
-class SleepAwaiter final
+class SleepAwaiter final : public AwaiterBase<WaitStatus>
 {
 public:
-    // 表配置在 ctor 定死（cell_ 声明在前，此刻已在，weak_from_this 可用）。
-    explicit SleepAwaiter(const int ms) : ms_(ms)
+    explicit SleepAwaiter(const int ms) : AwaiterBase(WaitStatus::Aborted), ms_(ms) // 出生态 = 没等成
     {
         timer_.setSingleShot(true);
-        timer_.callOnTimeout(cell_->makeFinisher(WaitStatus::Timeout));
     }
-    SleepAwaiter(const SleepAwaiter &) = delete;
 
-    bool await_ready() const noexcept { return false; }
-
-    bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h)
+private:
+    // 挂起钩子（基类 NVI 调用）：挂两支铃 + 起表。恒挂起成。
+    bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &) override
     {
-        cell_->arm(h);                                                   // 续体只进格内
-        h.promise().enterAwait(cell_->makeFinisher(WaitStatus::Aborted)); // 打断铃，同构唯结局异
+        // 只挂到点铃；**取消路一行不写**——出生态就是 Aborted，基类被打断时直接开门恢复即正解。
+        // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
+        // 在 Qt 眼里"元数不可推导"，connect 会把信号的全部实参塞进来——QTimer::timeout 是 private
+        // signal，尾巴上还挂着 QPrivateSignal 标签，铃遂会被以 2 个参数调用。
+        timer_.callOnTimeout([resume] { resume(WaitStatus::Timeout); }); // 到点铃
         timer_.start(ms_ > 0 ? ms_ : 0);                                 // 起表
         return true;
     }
 
-    [[nodiscard]] WaitStatus await_resume() const noexcept { return cell_->status(); } // 结局由拉铃记好
-
-private:
     const int ms_;
-    const std::shared_ptr<SleepCell> cell_ = SleepCell::create(); // 唯一强份额（亡即销诸铃）
-    QTimer timer_;                                                          // [仅主] 成员即表：帧亡表亡
+    QTimer timer_; // [仅主] 成员即表：器亡表亡（挂起期恒活）
 };
 
 // ── RunAwaiter 的单台结果 = **收齐的那只斗**，仅此（名单结果 = 与递交同序的 vector）。
@@ -393,124 +396,102 @@ private:
     std::shared_ptr<const Collector> result_; // [仅主] 本单账：出生态空 = 压根没挂起成
 };
 
-// ============================================================
-// RunCell — Run 的状态格：名单（一单 = 下单方式 + 在跑态 + 本单账）+ 在飞计数 + 令牌。
-// **递交 / 撤单 / 合账三条机制全在格内**，等待器只剩 co_await 三口的转发。
-// 与 Sleep 的差别正在促发权：**单支拉铃响不等于该恢复协程**——一单交付只记账，齐了才由 settle
-// 按 fire。故拉铃里没有促发（下发给设备的东西不该带着恢复协程的权力），促发权留在格自己手里。
-// ============================================================
-class RunCell final : public AwaitCell<RunCell>
+// RunLedger — 一批 run 的**在飞账本**（不是采集数据）：名单 + 在飞计数。
+// 由 RunAwaiter 自封的拉铃**强持**（诸铃活它就活）：故等待器先死不影响记账与撤单，末单促发后
+// 撤单循环仍在跑也无碍——账本的寿命与恢复一事彻底无关，谁也不会经它误促发。
+// 名单一单 = 下单方式 + 在跑态 + 本单账；建成后不再增删，故铃捕本单地址恒稳。
+struct RunLedger
 {
-public:
-    // 唯一建造口（见基类 Key）。
-    [[nodiscard]] static std::shared_ptr<RunCell> create(std::vector<RunItem> items)
-    {
-        return std::make_shared<RunCell>(Key{}, std::move(items));
-    }
-
-    RunCell(Key, std::vector<RunItem> items) : items_(std::move(items)) {} // 钥匙在手才建得成
-
-    // ① 逐单递交 [主]：**全有全无**。true = 全员在跑、可挂起；false = 拒收（已撤已启动者）或
-    // 空名单（无单可等）——两路都不挂起，未成之单留出生态空份额。
-    [[nodiscard]] bool startAll(std::weak_ptr<DeviceLock> lock)
-    {
-        lock_ = std::move(lock); // 一帧一令牌：全名单共用一把（TryLock 本就如此），弱持不成环
-        for (RunItem &item : items_)
-        {
-            // 本单的拉铃：促发权不随铃走——铃只把成品交回本格记账（末单归零由 settle 按 fire）。
-            // 捕本单地址：promote 成即证名单还在（items_ 建成后不再增删，元素地址恒稳）。
-            if (item.start(makeRinger([it = &item](RunCell &c, std::shared_ptr<const Collector> data)
-                                      { c.settle(*it, std::move(data)); }),
-                           lock_))
-            {
-                ++pending_;
-                continue;
-            }
-            revokeAll(); // 拒收：撤已启动者（未启动者天然 no-op，无部分区间、无逆序下标）
-            return false;
-        }
-        return pending_ > 0;
-    }
-
-    // 造取消拉铃 [主]：交令牌 rearm。取消 = 撤单；末单撤下时由 settle 促发（本铃不碰促发权）。
-    // 返回型钉死（同 SleepCell::makeFinisher 的理由：定型即定元数）。
-    [[nodiscard]] std::function<void()> makeCanceller()
-    {
-        return makeRinger([](RunCell &c) { c.revokeAll(); });
-    }
-
-    // 汇总各单自记的结果（递交序 = 结果序）。恢复路必经此口，各单账此刻皆已定。
-    [[nodiscard]] RunResults results() const
-    {
-        RunResults out;
-        out.reserve(items_.size());
-        for (const RunItem &item : items_)
-            out.push_back(item.result());
-        return out;
-    }
-
-private:
-    // 收口 [主]：**提交在前、促发在后**——记本单账 + 销账，末单归零才按门。回调全在 [主]
-    // （Device 交付 / 停止皆主线程），计数免原子。
-    void settle(RunItem &item, std::shared_ptr<const Collector> data)
-    {
-        item.settle(std::move(data));
-        if (--pending_ == 0)
-            fire(); // 最后一句
-    }
-
-    // 撤单 [主]：逐单摘出在跑权 + 停机——取消拉铃与拒收回滚共用一口。
-    // **对中途促发免疫**：末单撤下即结账促发（协程可能当场恢复、甚至再起新 run），而已结之单的
-    // revoke 恒 no-op（结账即销单），循环后半程碰不到任何活 run；本格由拉铃的强份额续命。
-    void revokeAll()
-    {
-        for (RunItem &item : items_)
-            item.revoke(lock_);
-    }
-
-    std::vector<RunItem> items_;     // 名单（全程存活；地址稳定是拉铃捕本单地址的前提）
-    std::weak_ptr<DeviceLock> lock_; // [仅主] 全名单共用的令牌（弱持——强持即自持环）
-    int pending_ = 0;                // [仅主] 在飞计数：末单归零促发
+    std::vector<RunItem> items;
+    int pending = 0; // [仅主] 在飞计数：末单归零 = 采齐，可打包
 };
 
 // ============================================================
-// RunAwaiter — "一批 run"的协程面（名单进、结果单出）：任意型号、任意数量，单台即一单名单
-// （糖构造保留旧拼写）。真身全在各 Device（start 安置状态 / 看门狗换斗重试 / stop 撤除促发）
-// 与状态格 RunCell（递交 / 撤单 / 合账），本器只是 co_await 协议壳 + 一支强份额：
+// RunAwaiter — "一批 run"的协程面（名单进、结果单出）：任意型号、任意数量，单台即一单名单。
+// 真身全在 Device（start 安置状态 / 看门狗换斗重试 / stop 撤除促发），本器只做分发与合账：
+//   · 递交：逐单 start，**全有全无**——收下即落座在跑态；任一拒收即当场撤已启动者（未启动者
+//     revoke 天然 no-op，故整表一扫，无部分区间、无逆序下标），返 false 不挂起；
+//   · 合账：每单一支**自封的拉铃**（不是 Resumer）——结账 + 销账，**末单归零才打包 + 调 Resumer**。
+//     促发权因此从不下发给设备：铃只会记账，恢复协程这件事只发生在打包那一刻；
+//   · 取消：铃只管唤醒，**撤单归本器的析构**（协程一恢复就走出 co_await 全表达式，临时量析构
+//     必早于下一条语句 ⇒ 设备停机必先于协程的下一步）。撤单期中途促发无碍：账本由铃强持，循环
+//     不受等待器生死影响；已结之单的 revoke 恒 no-op（结账即销单），循环后半程碰不到任何活 run。
 //   const auto rs = co_await RunAwaiter(dev, XxxSpec{...});            // 单台
 //   const auto rs = co_await RunAwaiter({{daq1, s1}, {gmb, s2}});      // 混编名单（结果与名单同序）
 //   if (!allReady(rs)) co_return false;
-// 锁：协程唯一令牌通用全名单（TryLock 本就把全员锁在同一令牌名下——一帧一令牌）。
-// TODO(官邸 Spec 族落地)：调用点现造具体 XxxSpec；本类已就位。
+// 出生态 = N 个空份额（全没成）：一单未启动的拒收路径不挂起、直接取果，结果照样是 N 个"没成"，
+// 绝不会退化成"空名单 vacuous 成功"。
+// 锁：协程唯一令牌通用全名单（TryLock 本就把全员锁在同一令牌名下——一帧一令牌），弱持不成环。
+// TODO(官邸 Spec 族落地)：调用点现造具体 XxxSpec；本器已就位。
 // ============================================================
-class RunAwaiter final
+class RunAwaiter final : public AwaiterBase<RunResults>
 {
 public:
-    explicit RunAwaiter(std::vector<RunItem> items) : cell_(RunCell::create(std::move(items))) {}
+    explicit RunAwaiter(std::vector<RunItem> items)
+        : AwaiterBase(RunResults(items.size())), // 出生态：N 个空份额 = 全没成
+          ledger_(std::make_shared<RunLedger>(std::move(items), 0))
+    {
+    }
 
     // 单台糖：旧拼写 RunAwaiter(dev, XxxSpec{...}) 原样可用（一单名单）。
     template <typename DeviceT>
     RunAwaiter(DeviceT &dev, typename DeviceT::SpecType spec)
         : RunAwaiter(std::vector<RunItem>{RunItem(dev, std::move(spec))}) {}
 
-    RunAwaiter(const RunAwaiter &) = delete;
+    // **撤单归析构**：谁发出去的单谁自己收。被打断时协程先恢复、随即走出 co_await 全表达式而
+    // 析构本器——**临时量的析构必早于下一条语句**，故设备停机必先于协程的下一步（它若紧接着
+    // 又对同一台设备下单，也绝不会被这次撤单误伤）。交付路 / 拒收路的单早已结账，revoke 恒
+    // no-op（结账即销单），故三条出路一视同仁、无须分辨死法。
+    // 撤单触发的结账走各单自己的铃：账本由铃强持，此刻等待器虽在析构，账本与组合都还活着。
+    ~RunAwaiter() { revokeAll(*ledger_, lock_); }
 
-    bool await_ready() const noexcept { return false; }
-
-    // 全员就位才挂起：① 递交（全有全无）→ ② 记续体（只进格内，此后至挂起完成无促发路）→
-    // ③ 登记取消小灶（只认格的弱份额）。递交失败即不挂起，账已由各单自记。
-    bool await_suspend(std::coroutine_handle<DeviceCoro::promise_type> h)
+private:
+    // 挂起钩子（基类 NVI 调用）：① 逐单递交（全有全无）→ ② 登记取消铃。
+    // 返 false = 拒收 / 空名单：基类据此不置续体、不挂起——递交期末单的打包照常提交数据（门空
+    // 不促发），await_resume 紧接着取果，故拒收路径的结果如实。
+    bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) override
     {
-        auto &p = h.promise();
-        if (!cell_->startAll(p.lock_)) // ①
+        lock_ = lock; // 存起来给析构撤单用（一帧一令牌，弱持不成环）
+        RunLedger &led = *ledger_;
+        for (RunItem &item : led.items)
+        {
+            // 本单的拉铃：**强持账本**、只记账；末单归零才打包 + 促发（Resumer 只在那一刻现身）。
+            if (item.start([resume, book = ledger_, it = &item](std::shared_ptr<const Collector> c)
+                           {
+                               it->settle(std::move(c));
+                               if (--book->pending == 0)
+                                   resume(package(*book)); // 采齐 → 打包 → 提交 + 恢复
+                           },
+                           lock))
+            {
+                ++led.pending;
+                continue;
+            }
+            revokeAll(led, lock); // 拒收：撤已启动者
             return false;
-        cell_->arm(h);                        // ②
-        p.enterAwait(cell_->makeCanceller()); // ③ 取消 = 撤单；末单撤下即促发
+        }
+        if (led.pending == 0) // 空名单：无单可等
+            return false;
         return true;
     }
 
-    [[nodiscard]] RunResults await_resume() const { return cell_->results(); }
+    // 打包：各单自记的结果按递交序成表（结果序 = 名单序）。
+    [[nodiscard]] static RunResults package(const RunLedger &book)
+    {
+        RunResults out;
+        out.reserve(book.items.size());
+        for (const RunItem &item : book.items)
+            out.push_back(item.result());
+        return out;
+    }
 
-private:
-    const std::shared_ptr<RunCell> cell_; // 唯一强份额：本器一死本格即亡，外挂 weak 当场过期
+    // 撤单：逐单摘出在跑权 + 停机（未启动 / 已撤 / 已交付皆 no-op，见 RunItem::revoke）。
+    static void revokeAll(RunLedger &book, const std::weak_ptr<DeviceLock> &lock)
+    {
+        for (RunItem &item : book.items)
+            item.revoke(lock);
+    }
+
+    std::weak_ptr<DeviceLock> lock_;          // [仅主] 本帧令牌的弱形（挂起时存下，析构撤单用）
+    const std::shared_ptr<RunLedger> ledger_; // 在飞账本（诸铃亦强持，寿命与恢复无关）
 };

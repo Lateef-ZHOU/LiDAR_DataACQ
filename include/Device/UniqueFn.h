@@ -22,24 +22,30 @@
 // ============================================================
 
 // ── DeviceLock：锁令牌——身份（shared 壳控制块 = identity，设备 lockMatches 比对、weak 观测
-//    的就是它）+ 取消派发。持一支**等待器现造的取消 lambda**：调锁即打断当前挂起的等待（Run 路
-//    = dev.stop() 促发 Aborted；Sleep 路 = 直接促醒）。局部 f 持过整调 = promote-then-call（护
-//    re-entrant rearm——促醒的协程可能同步开始下一个 await）。每 await 一次 rearm 换弹
-//    （promise::enterAwait 消费）；未持锁协程的 await 天然不可打断（cancel_ 空 → 调锁静默）。
+//    的就是它）+ 一支**常量持有的取消槽份额**（出生即认领，终身不换手：本类无任何可变状态、
+//    无 rearm）。槽由协程建造并写入（每次挂起前换弹的是**槽里的内容**，不是本令牌）；令牌之于
+//    设备只是一枚可调的身份牌——槽是私有的，外人既改不了也拿不到。
+//    调锁 = 打断当前挂起的等待（Run 路 = 先撤单，末单促发；Sleep 路 = 直接交出生态并促醒）；
+//    令牌可被多发促调，故不自耗。未持锁协程的 await 天然不可打断（无令牌 ⇒ 无人可调）。
+//    **不碰协程帧**：槽是独立寿命的小格（令牌与协程各持一份），故令牌万一活过帧也只是读到一支
+//    过期的铃——铃只弱观测等待器，调之即静默作废。悬空在此结构性不成立，不倚赖"谁先死"的论证。
 class DeviceLock
 {
 public:
-    // 断联级联 / 停止 → 打断当前挂起的等待（令牌可被多发促调，故不自耗）。
+    // 槽由协程提供，恒非空（唯一建造点 = promise::acquire）。
+    explicit DeviceLock(std::shared_ptr<std::function<void()>> slot) : slot_(std::move(slot)) {}
+
+    // 断联级联 / 停止 → 打断当前挂起的等待。
+    // 拷局部再调：促醒的协程可能同步开下一个 await 并当场改写槽——被调的那支铃必须持过整调。
     void operator()() const
     {
-        if (const auto f = cancel_) // 拷局部再调：护 re-entrant rearm
-            f();
+        if (const auto bell = *slot_)
+            bell();
     }
-    // 换弹：登记当前 await 的取消 lambda（等待器现造）。
-    void rearm(std::function<void()> cancel) { cancel_ = std::move(cancel); }
 
 private:
-    std::function<void()> cancel_; // 等待器给的取消派发；空 = 未持锁 / 无当前等待
+    // 常量成员：两扇赋值门自动焊死（态①）。份额不换手，槽的内容归协程写。
+    const std::shared_ptr<std::function<void()>> slot_;
 };
 
 // ── Collector：收集器契约（**只有 feed 一口** [仅 worker]）——一次尝试的数据侧，由
