@@ -331,7 +331,8 @@ public:
     template <std::same_as<RunItem>... Items>
     explicit RunAwaiter(Items &...items)
         : AwaiterBase(false), // 出生态 = 没成
-          roster_(std::make_shared<const Roster>(std::initializer_list<RunItem *>{&items...}))
+          roster_(std::make_shared<const Roster>(
+              std::initializer_list<std::reference_wrapper<RunItem>>{items...}))
     {
     }
 
@@ -339,15 +340,15 @@ public:
     // 各单本体照旧活在协程帧上——铃即便此刻射出也读得到它们。
     ~RunAwaiter()
     {
-        for (RunItem *const item : *roster_)
-            item->revoke();
+        for (RunItem &item : *roster_)
+            item.revoke();
     }
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 拒收，不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) override
     {
-        for (RunItem *const item : *roster_)
+        for (RunItem &item : *roster_)
             // 本单的拉铃：**设备交付 → 本单自己保存 → 遍历合账**；齐了才调 Resumer。
             // **不设在飞计数**：计数器要与"下单 / 结账"两处保持同步，而同步压力是白付的
             // ——名单是个位数（同时采集 2 台，10 台以内都该遍历），且计数器还会引入时序坑
@@ -358,22 +359,25 @@ private:
             // 不再需要"所有铃都死在 ~RunAwaiter 体内"这类论证，promote 得到就是活的。
             // 名单里装的是协程帧上具名局部量的地址：地址恒稳（局部量不搬家），本体的寿命也盖过
             // 一切铃（撤单最迟发生在这些局部量析构之时）。
-            if (!item->start([resume, roster = roster_, self = item](std::shared_ptr<const Collector> c)
-                             {
-                                 self->settle(std::move(c)); // ① 本单保存
-                                 for (const RunItem *p : *roster)
-                                     if (!p->result())
-                                         return;  // ② 还有空单：只记账不促发
-                                 resume(true);    // ③ 齐了：提交 + 恢复
-                             },
-                             lock))
+            if (!item.start([resume, roster = roster_, &self = item](std::shared_ptr<const Collector> c)
+                            {
+                                self.settle(std::move(c)); // ① 本单保存
+                                for (const RunItem &p : *roster)
+                                    if (!p.result())
+                                        return;  // ② 还有空单：只记账不促发
+                                resume(true);    // ③ 齐了：提交 + 恢复
+                            },
+                            lock))
                 return false; // 拒收：已启动者随本器析构撤单
         return true;          // 全员收下即挂起
     }
 
-    // 名单（借来的地址表，不持有诸单本体）：**本器与诸铃共持同一份**——一次分配，此后只动
-    // 引用计数。const 份额成员，两扇赋值门自动焊死（态①）。
-    using Roster = std::vector<RunItem *>;
+    // 名单（借来的引用表，不持有诸单本体——本体是协程帧上的具名局部量）：**本器与诸铃共持
+    // 同一份**，一次分配、此后只动引用计数。const 份额成员，两扇赋值门自动焊死（态①）。
+    // 元素是 reference_wrapper 而非裸指针（同 TryLock 的 devs_：读作引用、底下是指针，声明与
+    // 使用点皆无裸 * 与 ->）；值持有做不到也不该要——诸单归协程体所有（await 之后还要按名
+    // 取材），且 RunItem 四门全焊，本就搬不进容器。
+    using Roster = std::vector<std::reference_wrapper<RunItem>>;
     const std::shared_ptr<const Roster> roster_;
 };
 
