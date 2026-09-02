@@ -286,17 +286,26 @@ private:
 //     "本器正在析构"的 detached_ 防护随之无的放矢（析构的是等待器，不是诸单）；
 //   · 结果按名取，不再靠"下单序 = 结果序"对号入座。
 // **独占一次设备运行期**：四扇门（拷贝 / 移动 × 构造 / 赋值）全 delete——具名局部量本就不搬家。
-// 撤单幂等：未启动 / 已撤 / 已交付（**结账即销单**）三态皆 no-op——交付 / 取消 / 拒收三条出路
-// 一视同仁，无须分辨死法、无须"已启动"标志位。
+// 撤单不设标志位：**判据是账**——有 result 必已收场，无 result 就再停一次（Device 幂等 + 验锁
+// + 防重入兜着）。热路径一个 if，冷路径多一次无害的停机调用；交付 / 取消 / 拒收 / 未启动四条
+// 出路一视同仁，无须分辨死法。
 // ============================================================
 class RunItem final
 {
 public:
-    // 装订：规格 move 入闭包暂存；完成回调与令牌此刻皆未知，故延迟到 start 才合铸 RunState。
+
+    // 装订：设备与规格同在此刻收进两支闭包，出口只剩非模板词汇。两支**同形**——都捕设备、都在
+    // 调用期收令牌，差别只在 start_ 另捕了规格（它的型只有此处认得，故只能捕获、不能当形参：
+    // 形参表必须是非模板词汇）并多收一个完成回调。完成回调与令牌此刻皆未知，故延迟到 start
+    // 才合铸 RunState。
+    // 注：stop 本是 DeviceBase 的虚口（不吃 SpecT，无须擦除），故 stop_ 严格说是层转发皮，
+    // 存个 DeviceBase& 直调亦可；留着是为两口读起来是一对。捕的是构造期就有的设备引用，单指针
+    // 捕获走 std::function 的小对象缓冲，不额外分配。
     template <typename DeviceT>
     RunItem(DeviceT &dev, typename DeviceT::SpecType spec)
         : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<DeviceLock> &lock) mutable
-                 { return dev.start({std::move(spec), std::move(done)}, lock) ? &dev : nullptr; })
+                 { return dev.start({std::move(spec), std::move(done)}, lock); }),
+          stop_([&dev](const std::weak_ptr<DeviceLock> &lock) { dev.stop(lock); })
     {
     }
 
@@ -310,10 +319,29 @@ public:
     //   · ~RunAwaiter —— **正路**："谁发出去的谁收"（启动是它调的）。且它是 co_await 全表达式
     //     的临时量、析构必早于协程的下一条语句 ⇒ 保住"设备停机先于协程下一步"这条时序；
     //   · ~RunItem —— **兜底**：本件从未被 await（或 await 完仍留在作用域里）时的最终收口。
+    // **兜底路上恒无活铃**，故析构顺序无须操心：诸单是协程帧上的具名局部量，逆序析构，若它们
+    // 在作用域退出时"还在跑"，先亡者的铃会去遍历名单读后亡者的账——而后亡者尚在，**但先亡者
+    // 稍后就成了别人的悬空读**。这条路走不到，因为 ~RunAwaiter 在 co_await 全表达式结束时就
+    // 把全员撤了，**而那一刻诸单个个健在**（它们不归等待器所有）；等作用域退出，各单 dev_ 早
+    // 已为空、revoke 全是 no-op，一支铃都不会响。撤单归等待器这条安排遂不只是"谁发出去的谁
+    // 收"的对称美学，它同时是这条不变量的守卫——别把它挪进 ~RunItem。
+    // 撤单：**判据是账，不是标志位**——有 result 必已收场（设备交付即自行拆机），无 result 则
+    // "可能还在跑、也可能早停了"，一律再停一次。这是一笔自觉的取舍：**热路径**（正常交付）一个
+    // if 就走完；**冷路径**多停一次的代价只是 Device 再做一遍判断，而它本就幂等、验锁、防重入。
+    // 用降低冷路径判断精度，换掉一个需要处处同步的在跑标志位。
+    //   · 未启动 / 已被拒 → lock_ 是空 → 设备侧"活槽对空来者恒拒"，no-op；
+    //   · 在跑 → 真令牌 → 验锁通过 → 拆机；
+    //   · 设备被别人锁着 → owner 不等 → 拒收（跨模块 kill 天然失效）；
+    //   · 已停但没数据（打断 / 断联）→ 再停一次，各拍自幂等。
+    // **不拿 lock_ 当判据**：令牌可以是空的——无锁启动（设备空闲时 lockMatches 靠 expired 短路
+    // 放行）是测试场景要保留的能力，而空令牌区分不出"没启动"与"启动了但没锁"。
+    // exchange 掉令牌是**唯一**的额外动作，且不是判据：它保证同一枚令牌不被出示第二次。否则
+    // 一个被打断（result 恒空）的单会反复出示真令牌，万一它比同设备上的下一单晚死，就会把
+    // 那单**停错**——逆序析构使之在正常写法下不可达，但一个 exchange 就能让它结构性不成立。
     void revoke()
     {
-        if (DeviceBase *const dev = std::exchange(dev_, nullptr))
-            dev->stop(lock_);
+        if (!result_)
+            stop_(std::exchange(lock_, {}));
     }
 
     ~RunItem() { revoke(); }
@@ -326,28 +354,30 @@ public:
     [[nodiscard]] bool start(DoneFn done, std::weak_ptr<DeviceLock> lock)
     {
         const auto fn = std::exchange(start_, nullptr);
-        if (!fn)
-            return false; // 已递交过：本件的启动权是一次性的
-        lock_ = std::move(lock);
-        dev_ = fn(std::move(done), lock_);
-        return dev_ != nullptr;
+        if (!fn || !fn(std::move(done), lock))
+            return false;        // 已递交过（启动权一次性）/ 拒收
+        lock_ = std::move(lock); // 停机时要出示的那枚（可以是空令牌：无锁启动照样支持）
+        return true;
     }
 
-    // 结账 [主]：收的就是结局本身（空份额 = 没成），无枚举可记。**结账即销单**（在跑态一并清）：
+    // 结账 [主]：收的就是结局本身（空份额 = 没成），无枚举可记。**结账即销单**（令牌一并交还）：
     // 已结之单再撤恒 no-op——这条使"撤单链"对中途促发天然免疫，否则末单结账促发后协程可能当场
     // 在同一台设备上再起新 run，而后续的撤单会把那个新 run 停掉。
     void settle(std::shared_ptr<const Collector> c)
     {
-        dev_ = nullptr;
-        result_ = std::move(c);
+        result_ = std::move(c); // 记账即销单：非空的账本身就是"不必再停"的判据
     }
 
     // 递份额原物（判空 / 下行转型 / 取材归使用端）。
     [[nodiscard]] const std::shared_ptr<const Collector> &result() const noexcept { return result_; }
 
 private:
-    std::function<DeviceBase *(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
-    std::weak_ptr<DeviceLock> lock_;          // [仅主] 本帧令牌（弱持——强持即自持环）
-    DeviceBase *dev_ = nullptr;               // [仅主] 在跑态：非空 = 已启动未撤（擦净型的那台）
+    // 启动闭包（一次性，用后 exchange 成空）：**唯一**能把"具体设备型 + 具体规格型"运到非模板
+    // 签名后面的载体。Device::start 吃 RunState<SpecT>，做不成 DeviceBase 虚口；而 RunSpec 自
+    // 今日模板化（吃收集器型）后连共同基类都没有，"虚口收 RunSpecBase& 再下行转型"那条路也断了。
+    std::function<bool(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
+    std::function<void(const std::weak_ptr<DeviceLock> &)> stop_; // 与 start_ 对称的一支
+    // 停机时要出示的令牌（弱持——强持即自持环）：**只是凭据，不是标识**（可以是空的）。
+    std::weak_ptr<DeviceLock> lock_;
     std::shared_ptr<const Collector> result_; // [仅主] 本单账：出生态空 = 没成
 };
