@@ -176,11 +176,10 @@ private:
             // makeSpec 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
             // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = runManager_.daq();
-            const RunResults rs = co_await RunAwaiter(
-                daq, daq.makeSpec(PcapAcqMeta{.durationSec = durationSec, .save = save,
-                                              .sessionTime = sessionTime,
-                                              .tag = QStringLiteral("DAQTest")}));
-            if (!rs.allReady())
+            RunItem run{daq, daq.makeSpec(PcapAcqMeta{.durationSec = durationSec, .save = save,
+                                                      .sessionTime = sessionTime,
+                                                      .tag = QStringLiteral("DAQTest")})};
+            if (!co_await RunAwaiter(run))
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;

@@ -38,9 +38,11 @@ public:
     // 槽由协程提供，恒非空（唯一建造点 = promise 的成员初始化：令牌与槽同生）。
     explicit DeviceLock(std::shared_ptr<std::function<void()>> slot) : slot_(std::move(slot)) {}
 
-    // 断联级联 / 停止 → 打断当前挂起的等待。
+    // 断联级联 / 停止 → 打断当前挂起的等待。**具名而非 operator()**：本类恒经 shared_ptr 触及
+    // （设备持 weak、协程持强），`(*p)()` 那种拼写既难读又是一次裸解引用，`p->ring()` 直陈其事。
     // 拷局部再调：促醒的协程可能同步开下一个 await 并当场改写槽——被调的那支铃必须持过整调。
-    void operator()() const
+    // 此处的 `*slot_` 是本类对**自家资源**的实现细节（且拷贝是必需的），不是代客解引用。
+    void ring() const
     {
         if (const auto bell = *slot_)
             bell();

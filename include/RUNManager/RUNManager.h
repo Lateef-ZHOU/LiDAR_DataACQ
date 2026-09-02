@@ -119,7 +119,8 @@ private:
                 // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
                 // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
                 // g 不可 move：看门狗重发要原样再取。
-                if (!(co_await RunAwaiter(ptz_, ptz_.makeSpec(SerialMoveMeta{.value = g}))).allReady())
+                RunItem move{ptz_, ptz_.makeSpec(SerialMoveMeta{.value = g})};
+                if (!co_await RunAwaiter(move))
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                     co_return false;
@@ -144,11 +145,11 @@ private:
                 //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                if (!(co_await RunAwaiter(daq_, daq_.makeSpec(PcapAcqMeta{
-                                                     .durationSec = durationSec, .save = save,
-                                                     .sessionTime = sessionTime, .tag = tag,
-                                                     .world = beam.world, .phase = beam.phase})))
-                         .allReady())
+                RunItem acq{daq_, daq_.makeSpec(PcapAcqMeta{
+                                      .durationSec = durationSec, .save = save,
+                                      .sessionTime = sessionTime, .tag = tag,
+                                      .world = beam.world, .phase = beam.phase})};
+                if (!co_await RunAwaiter(acq))
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                     co_return false;
