@@ -38,12 +38,11 @@ public:
     [[nodiscard]] bool tryLock(std::weak_ptr<DeviceLock> lock);
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 SpecT，故可在锁层立虚**：
-    // 绑定件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
+    // 在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
     // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
-    // start 侧的对称手段是**构造期模板擦除**（RunItem，住 DeviceCoro.h：模板 ctor 把
-    // (DeviceT &, SpecT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除分居两层是有意的：
-    // 虚口是**设备自己的能力**（谁都能停我），闭包擦除只为"非模板容器要单一元素型"而生
-    // ——那是名单持有方的需求，设备层不该认识"一单"这个概念。
+    // start 侧的对称手段是**构造期模板擦除**（RunOrder，见本文件尾：模板 ctor 把 (DeviceT &,
+    // SpecT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除手段不同源是语义使然：虚口是**设备
+    // 自己的能力**（谁都能停我），闭包擦除是**下单件的建造术**（把型号收进一次性的启动闭包）。
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
     // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"
     // （同 runChanged 当年定案）。代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
@@ -113,11 +112,11 @@ inline void DeviceBase::releaseLock() noexcept
 template <HandleLike HandleT, RunSpecLike SpecT>
 class Device : public DeviceBase
 {
-    // 收集器型由规格现场衍生（makeCollector 返回型）——CollectorLike 已在 RunSpecLike 门上
-    // 钉过，此处纯衍生、不复检；持具体型而非基类 Collector：造斗只能在认识具体规格处发生
-    // （makeCollector 非虚——虚无值协变），且 feed 热路径靠 final 去虚化直调。remove_cvref
-    // 容规格按"读口 const 返回"惯用法写返回型。
-    using CollectorT = std::remove_cvref_t<decltype(std::declval<const SpecT &>().makeCollector())>;
+    // 收集器型直接取自规格公布的别名（规格继承 RunSpec<收集器型> 时即钉死，见 UniqueFn.h）——
+    // 无需 decltype 反推，也无需在此复检"是不是 Collector 后续"：那是 RunSpec 模板头的事。
+    // 持具体型而非基类 Collector：造斗只能在认识具体规格处发生，且 feed 热路径靠 final 去虚化
+    // 直调（makeCollector 虽是虚口，此处经 SpecT 值对象直调，非多态派发）。
+    using CollectorT = typename SpecT::CollectorType;
 
 public:
     using ParamType = typename HandleT::ParamType;
@@ -177,10 +176,10 @@ private:
     {
         watchdog_.stop();                             // ① 停表     ← start ④
         if (run_)                                     // ② 停机命令 ← start ③（材料判非需否判：
-            send(run_->buildStop());                  //    已拆完 = 无词可发）
+            send(run_->spec.buildStop());             //    已拆完 = 无词可发）
         collector_.store({});                         // ③ 去斗     ← start ②
         if (const auto run = std::exchange(run_, {})) // ④ 去 run   ← start ①（摘出即注销）
-            (*run)({});                               // 促发：**空斗 = 没成**（局部 run 持过整调）
+            run->done({});                            // 促发：**空斗 = 没成**（局部 run 持过整调）
     }
 
     // [主·看门狗到点] 检查状态在岗（run 已结 → 静默，残留自清、表单发不再走）→ 换新斗（顶替：
@@ -190,9 +189,9 @@ private:
     {
         if (!run_)
             return;
-        collector_.store(std::make_shared<CollectorT>(run_->makeCollector())); // 换斗
-        send(run_->buildStart());
-        watchdog_.start(run_->timeoutMs());
+        collector_.store(std::make_shared<CollectorT>(run_->spec.makeCollector())); // 换斗
+        send(run_->spec.buildStart());
+        watchdog_.start(run_->spec.timeoutMs());
     }
 
     // 层级不变量：加锁的前提是 Handle 已激活。
@@ -232,7 +231,7 @@ private:
                 // 立对账。）
                 watchdog_.stop();                             // 停表（迟到路表本闲，幂等）
                 if (const auto run = std::exchange(run_, {})) // 交换出来，然后发送——迟到投递静默作废
-                    (*run)(c);                                // 促发：**斗份额**原物递交（零解引用）
+                    run->done(c);                             // 促发：**斗份额**原物递交（零解引用）
             },
             Qt::QueuedConnection);
     };
@@ -251,3 +250,70 @@ private:
 
 // 具体设备别名（SerialDevice / PcapDevice）连同各自的 Handle 定义在各自的 <XxxDevice.h> 里。
 // （迁移中：别名第二实参改具体 XxxSpec，随官邸 Spec 族落地。）
+
+// ============================================================
+// RunItem — 一次 run 的**句柄**：装订 → 启动 → 在跑 → **析构即停机**。
+//   · **启动的类型擦除**：模板 ctor 把 (DeviceT &, SpecT) 收进无名闭包，出口只剩非模板词汇
+//     （DeviceBase * / DoneFn）——对仗 stop 侧的虚口擦除（见 DeviceBase::stop 注）；
+//   · **运行期的 RAII**：启动成功即持在跑态，析构即撤单——谁发出去的谁收，start / stop 两端
+//     对称落在同一件上；
+//   · **本单的账**：设备交付时由本件保存（settle），取材归使用端。
+// 为什么装订与启动分两拍：启动要两样东西，而它们**在两个时刻才齐**——型号只有构造期的调用点
+// 有，令牌只有挂起期的 promise 有。本件的闭包就是把型号从前一刻搬到后一刻的载体。
+// **独占一次设备运行期**：四扇门（拷贝 / 移动 × 构造 / 赋值）全 delete——它连搬运都不需要，
+// 因为名单是定长 vector<optional<RunItem>> 一次建好、只就地 emplace，元素永不搬运（"定长容器
+// 是带析构语义的类进容器的通行证"）。
+// 撤单幂等：未启动 / 已撤 / 已交付（**结账即销单**）三态皆 no-op——交付 / 取消 / 拒收三条出路
+// 一视同仁，析构里无须分辨死法、无须"已启动"标志位。
+// ============================================================
+class RunItem final
+{
+public:
+    // 装订：规格 move 入闭包暂存；完成回调与令牌此刻皆未知，故延迟到 start 才合铸 RunState。
+    template <typename DeviceT>
+    RunItem(DeviceT &dev, typename DeviceT::SpecType spec)
+        : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<DeviceLock> &lock) mutable
+                 { return dev.start({std::move(spec), std::move(done)}, lock) ? &dev : nullptr; })
+    {
+    }
+
+    RunItem(const RunItem &) = delete;
+    RunItem(RunItem &&) = delete;
+    RunItem &operator=(const RunItem &) = delete;
+    RunItem &operator=(RunItem &&) = delete;
+
+    // 撤单 [主]（一次性，由析构唯一触发）：摘出在跑权 + 停机。**幂等由 exchange 结构化**，
+    // 不倚赖 Device::stop 自身的幂等（虽然它也幂等）。
+    ~RunItem()
+    {
+        if (DeviceBase *const dev = std::exchange(dev_, nullptr))
+            dev->stop(lock_);
+    }
+
+    // 递交（一次性：规格 move 交割——消费者恰调一次）：收下即就地落座在跑态——擦净型的设备与
+    // 本帧令牌都留在本件身上，不外流。返回是否收下（false = 拒收：被占 / 未连 / 正忙）。
+    [[nodiscard]] bool start(DoneFn done, std::weak_ptr<DeviceLock> lock)
+    {
+        lock_ = std::move(lock);
+        dev_ = start_(std::move(done), lock_);
+        return dev_ != nullptr;
+    }
+
+    // 结账 [主]：收的就是结局本身（空份额 = 没成），无枚举可记。**结账即销单**（在跑态一并清）：
+    // 已结之单再撤恒 no-op——这条使"析构链"对中途促发天然免疫，否则末单结账促发后协程可能当场
+    // 在同一台设备上再起新 run，而后续的撤单会把那个新 run 停掉。
+    void settle(std::shared_ptr<const Collector> c)
+    {
+        dev_ = nullptr;
+        result_ = std::move(c);
+    }
+
+    // 递份额原物（判空 / 下行转型 / 取材归使用端）。
+    [[nodiscard]] const std::shared_ptr<const Collector> &result() const noexcept { return result_; }
+
+private:
+    std::function<DeviceBase *(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
+    std::weak_ptr<DeviceLock> lock_;          // [仅主] 本帧令牌（弱持——强持即自持环）
+    DeviceBase *dev_ = nullptr;               // [仅主] 在跑态：非空 = 已启动未撤（擦净型的那台）
+    std::shared_ptr<const Collector> result_; // [仅主] 本单账：出生态空 = 没成
+};
