@@ -222,7 +222,7 @@ private:
         if (cmd.size() != PelcoFrame::CommandSize)
             return {};
         const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
-        return {TXRuling::Encode, true, PelcoFrame(p[0], p[1], p[2], p[3])};
+        return {TXRuling::Encode, PelcoFrame(p[0], p[1], p[2], p[3])};
     }
 };
 
@@ -244,8 +244,11 @@ struct SerialMoveMeta
 };
 
 // ============================================================
-// SerialDevice — 串口/云台族根 = 模板实例本身（别名声明，不设类；对齐 Pcap）。族名只为
-// 调用面留（ptz() 出借、RunAwaiter<SerialDevice>、TryLock）；官邸 SqafDevice 直接继承，
-// 补 build 口 + onRX（语义解析 + 判到位，Angle/Direc 种类分派在官邸实现里）。
+// 本文件到此为止 = **串口族的机制与词汇**（SerialHandle 连接原语 + PelcoFrame 帧契约 +
+// SerialMoveMeta 运动意图），不再有族根设备别名。
+// 原 `using SerialDevice = Device<SerialHandle, SerialMoveMeta>` 已退役：模板层改按**型号
+// 规格**参数化（Device<HandleT, SpecT>）后，族级别名的 SpecType 只能是族级的，而规格是值
+// 持有（下传派生即切片）——run 遂不可能经族基启动。故族基名对调用面已无用武之地：官邸
+// SqafDevice 直接继承 Device<SerialHandle, SqafSpec>，调用面持具体官邸引用。
+// 型号知识仍不外泄（UI 只说意图）：走官邸的 makeSpec / send* 打包，见 sqafGMB/SqafDevice.h。
 // ============================================================
-using SerialDevice = Device<SerialHandle, SerialMoveMeta>;

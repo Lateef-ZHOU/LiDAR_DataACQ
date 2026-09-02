@@ -7,8 +7,11 @@
 #include <QList>
 
 // ============================================================
-// UniqueFn.h — 设备栈的运行词汇底座（DoneFn / DeviceLock / RunSpec / Collector / RunState）。
-// TODO(改名)：文件名已名不副实（现无 UniqueFn），待改名。
+// RunBase.h — 一次 run 的词汇底座：两个契约基类（Collector 判齐 / RunSpec 参数）+ 配套
+// 机制词（DoneFn 完成回调 / DeviceLock 锁令牌 / RunState 状态单槽 / RunSpecLike 钉扣）。
+// 与邻居分层：HandleBase.h = 连接层契约，本文件 = 运行层契约，DeviceBase.h = 设备层实现，
+// DeviceCoro.h = 协程编排层。
+// （旧名 UniqueFn.h：那时装的是自制不可拷贝回调族，早已整族退役，仅文件名滞留至今。）
 //
 // 两条支柱：
 // ① **参数 / 收集分家**：RunSpec = 采集参数类（buildStart/buildStop/timeoutMs + makeCollector），
@@ -17,7 +20,7 @@
 //    run 的身份在参数，不在斗。
 // ② **run 状态住 Device**：run_ = optional<RunState>（**规格 + 完成回调**两员一体的聚合）
 //    + collector_ 桩 + 看门狗表全是 Device 成员（见 DeviceBase.h）；状态在岗 ⟺ run 进行中，
-//    摘出（exchange）即注销——两员一件摘净、促发即交付，one-shot 与注销是同一个动作，无独立
+//    摘出（Device::takeRun）即注销——两员一件摘净、促发即交付，one-shot 与注销是同一个动作，无独立
 //    注销仪式、无两份账。
 // ============================================================
 

@@ -24,7 +24,10 @@ using DataCallback = std::function<void(const QByteArray &data)>;
 //     （对位 netfilter 的 REJECT：ARP 被问作答、学习毕补发挂起报文皆此口出线）；
 //   · Drop：静默丢弃（不认识的种类 / 纯副作用支 / 半帧未齐 / 垫底）。
 //   · exit（正交附带）：本帧裁定断开连接——dispatch_ 把它作返回值交 connLoop，见 true
-//     即自断收 clean。现三族无产出点，预留形制。
+//     即自断收 clean。**管线已通、只缺生产者**：Sink 的 bool 返回型、两个 connLoop 的
+//     `if (sink(...)) 自断` 都在位，至今无任何 onRX 产出过 exit=true（2026-09-02 全栈复核）。
+//     刻意留任：它是真协议概念（对位 netfilter 的连接级裁决），且删了要动 Sink 签名与两个
+//     connLoop，将来加回来成本高于留着。
 struct RXRuling
 {
     enum Act
@@ -41,19 +44,22 @@ struct RXRuling
 
 // TXRuling — TX 裁决结果（发送端对称裁决）：
 //   · Encode：payload = 组好信封的完整帧——基类经 connSend 下行，send 返回值 = 实发结果；
-//   · Drop：拒发（组不出合法帧，如词长非法；未连接不归裁决口判——判空与喊话在 connSend）
-//     ——send 返回值 = ok 位（false = 报败；true = 申告性吞帧不算错，预留）。
-//   默认 {Drop, false} = 拒发报败（安全缺省）。
+//   · Drop：拒发（组不出合法帧，如词长非法；未连接不归裁决口判——判空与喊话在 connSend），
+//     send 一律报败。
+//   默认 {Drop} = 拒发报败（安全缺省，`return {}` 即此）。
+// **不设 ok 位**：曾有一枚 `bool ok` 想表达"申告性吞帧不算错"，但全栈四个产出点清一色
+// `{Encode, true}`、拒发路清一色默认 `{Drop, false}`——ok 完全由 act 决定，是同一份账的第二
+// 本。二者一旦打架谁也说不清以哪本为准（同 WaitStatus 被处决的理由）。真需要"吞了但算成功"
+// 那天再加，且那时它必须有自己的 Act 名字（如 Swallow），而不是给 Drop 挂一枚修饰位。
 struct TXRuling
 {
     enum Act
     {
         Encode, // 编码下行（payload = 信封成品帧）
-        Drop    // 拒发
+        Drop    // 拒发（send 报败）
     };
 
     Act act = Drop;
-    bool ok = false;
     QByteArray payload;
 };
 
@@ -135,16 +141,20 @@ public:
         switch (r.act)
         {
         case TXRuling::Drop:
-            return r.ok;
+            return false;
         case TXRuling::Encode:
-            return r.ok && connSend(conn, r.payload); // connSend 判空 + 喊话 + 给结果
+            return connSend(conn, r.payload); // connSend 判空 + 喊话 + 给结果
         }
         return false;
     }
 
 protected:
-    // QThread 析构前必须 join，但基类析构期虚函数已退化——stop() 由具体类的析构调
-    // （对象完整期）；此处 wait 只是兜底（已停则瞬回）。
+    // QThread 析构前必须 join。**join 归具体类的析构**（对象完整期调 stop()——那时四原语还
+    // 在，promote 得到句柄、connBreak 打得断阻塞循环）。
+    // 本口的 wait() **不是兜底**，别当它是网：走到这里派生部分已亡，connBreak 是纯虚、按不
+    // 到，停机门铃 release 也打不断阻塞中的 connLoop——具体类真漏写 stop()，这里做什么都无
+    // 济于事，只会从 purecall 崩变成**永久挂死**。留 wait() 仅为"已 stop 则瞬回"这一正常路
+    // 提供形式完整性（QThread 析构前未 join 是 UB）。纪律靠具体类，不靠此处。
     ~Handle() override { wait(); }
 
     // [worker 发射语境] 连接态虚信号：本层纯虚声明发射点，具体类 `signals: void
@@ -159,12 +169,13 @@ protected:
     //   · 读者 = run [worker]（connOpen(params_) 一次，配置拷进 ConnT——此后活状态全在 conn）；
     //   · 比较键 = start（params_ != params 判要不要重连）——必须是不漂移的原件：学习类
     //     活值（如 ARP 学到的对端 MAC）绝不写回，否则重连判据被污染。
-    // policy（onRX/onTX）不碰 params_——它们取材于 conn。
-    ParamT params_;
+    // policy（onRX/onTX）不碰 params_——它们取材于 conn。故本成员**私有**（读写者恒是本层
+    // 的 start / run 二人，派生类一次都不碰；protected 只放 const 数据）。
 
-    const AppStatusBar &statusBar_; // 连接过程消息出口
+    const AppStatusBar &statusBar_; // 连接过程消息出口（子类实时反馈的合法出口：const 数据）
 
 private:
+    ParamT params_;
     // [worker] 连接的建/毁全在本函数（L 门 = 栈上强引用 h，连接寿命即变量作用域）。
     // 首连是序幕折不进环（失败出口无"断开"尾、不发信号）；上架先于发射（装饰槽激活时
     // isOpen 必真）；放强引用即下架（conn_ 弱引用自然失效，不显式清）。

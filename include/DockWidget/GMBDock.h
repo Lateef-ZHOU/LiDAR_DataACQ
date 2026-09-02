@@ -20,7 +20,7 @@
 #include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——同域直读，不走结构体摆渡）
 #include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基出借口 ptz() + 官邸出借口 sqaf()
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 ptz()（锁/连断/词汇直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 
 // 九宫格大字方向键工厂（云台测试用）。
@@ -47,7 +47,7 @@ inline QToolButton *makeGridBtn(const QString &text) {
 // 三页：串口配置（机制层，与云台型号无关）+ 云台参数 / 云台测试（型号页，常驻可见）。
 // 本 Dock 对连接态零接线——串口配置反馈只剩状态栏消息。
 // 云台测试协程自持（对仗 DAQDock 采集测试 / RUNDock 标定指向）：角度/方向共享一槽，
-// 锁/等待走族基 ptz()，电机指令经官邸 sqaf().send*；与采集 RUN / 标定指向的互斥由设备锁
+// 锁/等待/电机指令统一经官邸出借口 ptz()（send* 词汇归官邸）；与采集 RUN / 标定指向的互斥由设备锁
 // 天然保证。云台暂无绘图——未来若加（如轨迹图），照 DAQ 侧形制挂官邸值持有、AppWindow 挂载。
 // ============================================================
 class GMBDock : public QDockWidget {
@@ -171,16 +171,16 @@ private slots:
     }
     void onSerialDisconnect() { runManager_.ptz().close(); }
 
-    // 电机指令：意图经官邸词汇直发口（sqaf().send*——词与魔法码归官邸，本 Dock 只说意图与
+    // 电机指令：意图经官邸词汇直发口（ptz().send*——词与魔法码归官邸，本 Dock 只说意图与
     // 数值；未连接时发送链 [connSend 原语] 已弹状态栏消息）。
-    void onSetPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
-    void onRecallPreset() { runManager_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
-    void onSelfCheckOn() { runManager_.sqaf().sendSelfCheck(true); }
-    void onSelfCheckOff() { runManager_.sqaf().sendSelfCheck(false); }
-    void onAngleRealtime() { runManager_.sqaf().sendAngleRealtime(true); }
-    void onAngleQuery() { runManager_.sqaf().sendAngleRealtime(false); }
-    void onQueryH() { runManager_.sqaf().sendQueryLongitude(); }
-    void onQueryV() { runManager_.sqaf().sendQueryLatitude(); }
+    void onSetPreset() { runManager_.ptz().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
+    void onRecallPreset() { runManager_.ptz().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
+    void onSelfCheckOn() { runManager_.ptz().sendSelfCheck(true); }
+    void onSelfCheckOff() { runManager_.ptz().sendSelfCheck(false); }
+    void onAngleRealtime() { runManager_.ptz().sendAngleRealtime(true); }
+    void onAngleQuery() { runManager_.ptz().sendAngleRealtime(false); }
+    void onQueryH() { runManager_.ptz().sendQueryLongitude(); }
+    void onQueryV() { runManager_.ptz().sendQueryLatitude(); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   btnTestStop 始终可用——停止对空闲协程是 no-op，UI 不做"启动后才可停"的门控。
@@ -246,21 +246,12 @@ private:
         showMsg_(QString("云台 前往角度 (%1°, %2°)...")
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
-        while (true) // 局部死循环即原来的看门狗：超时 = 原样重来一轮
+        // 超时不出协程：看门狗在 Device 内换斗重发角度命令（重试是设备内政），故无重试环。
+        auto &ptz = runManager_.ptz();
+        if (!(co_await RunAwaiter(ptz, ptz.makeSpec(SerialMoveMeta{.value = target}))).allReady())
         {
-            const RunResult r = co_await RunAwaiter<SerialDevice>(
-                runManager_.ptz(), SerialMoveMeta{.value = target}); // 不可 move：重来一轮要原样再发
-            if (r.status == WaitStatus::Timeout)
-            {
-                showMsg_("云台 未在预期内到位，重发角度命令...");
-                continue;
-            }
-            if (r.status != WaitStatus::Ready)
-            {
-                showMsg_("云台 任务失败 / 设备断开 / 测试取消");
-                co_return false;
-            }
-            break;
+            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
+            co_return false;
         }
         showMsg_("云台 角度测试到位");
         co_return true;
@@ -278,27 +269,19 @@ private:
         showMsg_(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
                      .arg(velocity[0], 0, 'f', 0)
                      .arg(velocity[1], 0, 'f', 0));
-        // 长转不因超时而失败：超时只是"本轮没等到"，本协程原样重来一轮——终止只在
-        // "到限位速度归零 [判齐]"或"松开按键 [onTestStop → cancel]"两处。
-        // 代价（首次接机重点看）：重来一轮 = 停转 + 重发方向命令，设备若始终不回话就会看到
-        // 周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大于限位
-        // 行程的时限，使超时基本不发生）。
-        while (true)
+        // 长转不因超时而失败：超时是设备内政（看门狗换斗重发方向命令），不出协程——本协程
+        // 的终止只在"到限位速度归零 [判齐]"或"松开按键 [onTestStop → cancel]"两处。
+        // 代价（首次接机重点看）：看门狗每重发一次 = 停转 + 重发方向命令，设备若始终不回话
+        // 就会看到周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大
+        // 于限位行程的时限，使超时基本不发生）。
+        auto &ptz = runManager_.ptz();
+        if (!(co_await RunAwaiter(ptz, ptz.makeSpec(SerialMoveMeta{
+                                           .value = velocity,
+                                           .mode = SerialMoveMeta::Mode::Direc})))
+                 .allReady())
         {
-            const RunResult r = co_await RunAwaiter<SerialDevice>(
-                runManager_.ptz(),
-                SerialMoveMeta{.value = velocity, .mode = SerialMoveMeta::Mode::Direc});
-            if (r.status == WaitStatus::Timeout)
-            {
-                showMsg_("云台 方向运动无回话，重发方向命令...");
-                continue;
-            }
-            if (r.status != WaitStatus::Ready)
-            {
-                showMsg_("云台 任务失败 / 设备断开 / 测试取消");
-                co_return false;
-            }
-            break;
+            showMsg_("云台 任务失败 / 设备断开 / 测试取消");
+            co_return false;
         }
         showMsg_("云台 到限位停止");
         co_return true;

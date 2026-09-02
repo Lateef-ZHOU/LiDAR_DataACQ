@@ -11,9 +11,9 @@
 #include <QObject>
 #include <QTimer>
 #include "Device/HandleBase.h" // Handle<> / DataCallback / HandleLike
-#include "Device/UniqueFn.h"   // 运行词汇底座：DoneFn / DeviceLock / RunSpec / Collector / RunState
+#include "Device/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / RunSpec / Collector / RunState
 
-// 锁令牌 DeviceLock（小类住 UniqueFn.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
+// 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
 // 持锁）。放锁 = 令牌自杀：final_suspend lock_.reset() → 全设备 weak 同时过期即空闲。
 // 设备主动扔锁（断联级联 / 析构兜底）经 releaseLock promote 促调令牌，收协程当前的等待。
@@ -40,7 +40,7 @@ public:
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 SpecT，故可在锁层立虚**：
     // 在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
     // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
-    // start 侧的对称手段是**构造期模板擦除**（RunOrder，见本文件尾：模板 ctor 把 (DeviceT &,
+    // start 侧的对称手段是**构造期模板擦除**（RunItem，见本文件尾：模板 ctor 把 (DeviceT &,
     // SpecT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除手段不同源是语义使然：虚口是**设备
     // 自己的能力**（谁都能停我），闭包擦除是**下单件的建造术**（把型号收进一次性的启动闭包）。
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
@@ -101,7 +101,7 @@ inline void DeviceBase::releaseLock() noexcept
 //     程只读零竞态；CAS 一次性 ⇒ 同斗恒至多一次投递）；
 //   · watchdog_ [主]：到点 = 本次尝试作废，换新斗 + 重发 + 再起表（restart）。
 // 型号知识全在具体 RunSpec / Collector（命令 / 时限归规格、判齐 / 攒料归收集器）——设备零型号
-// 知识（见 UniqueFn.h）；**成品形制亦然**：交付递的是斗份额本身，成品什么形制、怎么取，归具
+// 知识（见 RunBase.h）；**成品形制亦然**：交付递的是斗份额本身，成品什么形制、怎么取，归具
 // 体收集器自定读口与使用端，机制层不认识任何成品类型。
 //
 // 线程纪律：[主] 仅主线程；[worker] 仅 worker 线程（pcap_loop / 阻塞 read，无事件循环）。
@@ -112,7 +112,7 @@ inline void DeviceBase::releaseLock() noexcept
 template <HandleLike HandleT, RunSpecLike SpecT>
 class Device : public DeviceBase
 {
-    // 收集器型直接取自规格公布的别名（规格继承 RunSpec<收集器型> 时即钉死，见 UniqueFn.h）——
+    // 收集器型直接取自规格公布的别名（规格继承 RunSpec<收集器型> 时即钉死，见 RunBase.h）——
     // 无需 decltype 反推，也无需在此复检"是不是 Collector 后续"：那是 RunSpec 模板头的事。
     // 持具体型而非基类 Collector：造斗只能在认识具体规格处发生，且 feed 热路径靠 final 去虚化
     // 直调（makeCollector 虽是虚口，此处经 SpecT 值对象直调，非多态派发）。
@@ -178,8 +178,23 @@ private:
         if (run_)                                     // ② 停机命令 ← start ③（材料判非需否判：
             send(run_->spec.buildStop());             //    已拆完 = 无词可发）
         collector_.store({});                         // ③ 去斗     ← start ②
-        if (const auto run = std::exchange(run_, {})) // ④ 去 run   ← start ①（摘出即注销）
-            run->done({});                            // 促发：**空斗 = 没成**（局部 run 持过整调）
+        if (const auto run = takeRun())   // ④ 去 run   ← start ①（摘出即注销）
+            run->done({});                // 促发：**空斗 = 没成**（局部 run 持过整调）
+    }
+
+    // [主] 摘 run = 注销（两员一件摘净）：在岗则交出，不在岗则交空。
+    // **不用 std::exchange**：那要求 optional 可赋值，而规格按两态封门纪律常是态①（const /
+    // 引用成员把两扇赋值门自动焊死——HfnlSpec 持 const meta + 处理器引用即是），机制层不该
+    // 反过来逼型号侧开赋值门。移动构造 + reset 只要求"可移动构造"，态① 恰恰满足。
+    // 陷阱：**被移走的 optional 仍是 engaged 的**（移动的是里面的值，不是在岗位），故 reset()
+    // 不可省——它才是"注销"这一拍。
+    [[nodiscard]] std::optional<RunState<SpecT>> takeRun()
+    {
+        if (!run_)
+            return {};
+        std::optional<RunState<SpecT>> out(std::move(*run_));
+        run_.reset();
+        return out;
     }
 
     // [主·看门狗到点] 检查状态在岗（run 已结 → 静默，残留自清、表单发不再走）→ 换新斗（顶替：
@@ -230,13 +245,13 @@ private:
                 // 至此 run_ 必已空，交换门即全部仲裁。（若未来编排引入同栈 stop→start，需在此重
                 // 立对账。）
                 watchdog_.stop();                             // 停表（迟到路表本闲，幂等）
-                if (const auto run = std::exchange(run_, {})) // 交换出来，然后发送——迟到投递静默作废
-                    run->done(c);                             // 促发：**斗份额**原物递交（零解引用）
+                if (const auto run = takeRun()) // 摘出来，然后发送——迟到投递静默作废
+                    run->done(c);               // 促发：**斗份额**原物递交（零解引用）
             },
             Qt::QueuedConnection);
     };
 
-    std::optional<RunState<SpecT>> run_; // [主] 当前 run 的状态单槽：在岗 ⟺ run 进行中；exchange 摘出即注销
+    std::optional<RunState<SpecT>> run_; // [主] 当前 run 的状态单槽：在岗 ⟺ run 进行中；takeRun 摘出即注销
     std::atomic<std::shared_ptr<CollectorT>> collector_; // 桩：主装 worker 喂、判齐 CAS 摘
 
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
@@ -248,8 +263,8 @@ private:
     HandleT handle_;
 };
 
-// 具体设备别名（SerialDevice / PcapDevice）连同各自的 Handle 定义在各自的 <XxxDevice.h> 里。
-// （迁移中：别名第二实参改具体 XxxSpec，随官邸 Spec 族落地。）
+// 具体设备（官邸 final 子类 HfnlDevice / SqafDevice）连同各自的 Handle / 族级词汇定义在
+// 各自的 <XxxDevice.h> 里；族根别名已退役（模板层按型号规格参数化，族基不可用于启动 run）。
 
 // ============================================================
 // RunItem — 一次 run 的**句柄**：装订 → 启动 → 在跑 → **析构即停机**。
@@ -290,12 +305,18 @@ public:
             dev->stop(lock_);
     }
 
-    // 递交（一次性：规格 move 交割——消费者恰调一次）：收下即就地落座在跑态——擦净型的设备与
-    // 本帧令牌都留在本件身上，不外流。返回是否收下（false = 拒收：被占 / 未连 / 正忙）。
+    // 递交：收下即就地落座在跑态——擦净型的设备与本帧令牌都留在本件身上，不外流。返回是否
+    // 收下（false = 拒收：被占 / 未连 / 正忙，或本件已递交过）。
+    // **一次性由 exchange 结构化**（不倚赖"消费者恰调一次"的约定）：闭包里的规格是 move 交割
+    // 的，二次调用只会把一个 moved-from 的规格递进设备而悄悄跑坏。摘出即失效，顺带让规格在
+    // 启动那一刻就释放，而不是陪本件活到析构。
     [[nodiscard]] bool start(DoneFn done, std::weak_ptr<DeviceLock> lock)
     {
+        const auto fn = std::exchange(start_, nullptr);
+        if (!fn)
+            return false; // 已递交过：本件的启动权是一次性的
         lock_ = std::move(lock);
-        dev_ = start_(std::move(done), lock_);
+        dev_ = fn(std::move(done), lock_);
         return dev_ != nullptr;
     }
 

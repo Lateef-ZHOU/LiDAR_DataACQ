@@ -8,7 +8,7 @@
 #include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 hfnl().processor() 取 widget 挂载）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 daq().processor() 取 widget 挂载）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -42,7 +42,7 @@ public:
         chartTab_->setElideMode(Qt::ElideNone);
         setCentralWidget(chartTab_);
         {
-            auto &proc = runManager_.hfnl().processor();
+            auto &proc = runManager_.daq().processor();
             chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D");
             chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D");
             chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR");

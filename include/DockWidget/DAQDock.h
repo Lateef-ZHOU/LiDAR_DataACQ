@@ -17,7 +17,7 @@
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：设备族基 daq() + 具体型号出借口 hfnl()
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 daq()（锁/连断/参数直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -123,10 +123,10 @@ private slots:
     void onDisconnect() { runManager_.daq().close(); }
 
     // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams）——参数词汇是
-    // 型号资产，族基给不了，经具体型号出借口 hfnl() 到达。返 bool 就地反馈。
+    // 型号资产，经官邸出借口 daq() 到达。返 bool 就地反馈。
     void onSendParams()
     {
-        const bool sent = runManager_.hfnl().sendParams(static_cast<quint16>(params.gain.value()),
+        const bool sent = runManager_.daq().sendParams(static_cast<quint16>(params.gain.value()),
                                                         static_cast<quint16>(params.maxValue.value()),
                                                         static_cast<quint16>(params.duration.value()));
         showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
@@ -156,8 +156,8 @@ private:
         showMsg_("采集卡 测试已停止");
     }
 
-    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由官邸 onRX 判齐当场就地打通
-    // （world/phase 留默认即"不参与风廓线"）。
+    // 采集测试协程（仅占 DAQ 锁）：循环采集，帧的处理/保存由 HfnlCollector 判齐当场就地
+    // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
         if (!co_await TryLock{runManager_.daq()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
@@ -172,19 +172,15 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // 规格是一次采集的唯一事实源：启动/停机命令与超时时限都从它现场衍生；本协程
-            // 对处理器与投帧零认知，只判成败。超时无需另设重试环——本就是循环采集，continue
-            // 即重来一轮。
-            const RunResult r = co_await RunAwaiter<PcapDevice>(
-                runManager_.daq(),
-                PcapAcqMeta{.durationSec = durationSec, .save = save,
-                            .sessionTime = sessionTime, .tag = QStringLiteral("DAQTest")});
-            if (r.status == WaitStatus::Timeout)
-            {
-                showMsg_("采集卡 未在预期内收齐，重新采集...");
-                continue;
-            }
-            if (r.status != WaitStatus::Ready)
+            // 规格是一次采集的唯一事实源：启动/停机命令与超时时限都从它现场衍生，由官邸
+            // makeSpec 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
+            // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
+            auto &daq = runManager_.daq();
+            const RunResults rs = co_await RunAwaiter(
+                daq, daq.makeSpec(PcapAcqMeta{.durationSec = durationSec, .save = save,
+                                              .sessionTime = sessionTime,
+                                              .tag = QStringLiteral("DAQTest")}));
+            if (!rs.allReady())
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;

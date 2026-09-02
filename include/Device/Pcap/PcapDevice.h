@@ -232,7 +232,7 @@ private:
         }
         auto s = conn->arp.load();
         if (s && !s->deviceMAC.isNull()) // 对端 MAC 已知：直接组 UDP
-            return {TXRuling::Encode, true,
+            return {TXRuling::Encode,
                     UDPDatagram(s->deviceMAC, conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4,
                                 conn->params.hostPort, conn->params.devicePort, payload)};
         // 未知：CAS 把 payload 暂存进 arp（换入 {未知, payload}）+ 发 ARP 探测。
@@ -240,10 +240,10 @@ private:
         if (conn->arp.compare_exchange_strong(s, stash))
         {
             statusBar_.showMessage("对端 MAC 未知，报文已暂存——已发 ARP 探测");
-            return {TXRuling::Encode, true, ARPRequest(conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4)};
+            return {TXRuling::Encode, ARPRequest(conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4)};
         }
         // CAS 失败：期间 onRX 学到 MAC（s 已被改写成 {learnedMAC, _}）——直接组 UDP，payload 不丢。
-        return {TXRuling::Encode, true,
+        return {TXRuling::Encode,
                 UDPDatagram(s->deviceMAC, conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4,
                             conn->params.hostPort, conn->params.devicePort, payload)};
     }
@@ -314,11 +314,11 @@ struct PcapAcqMeta
 };
 
 // ============================================================
-// PcapDevice — 数采族根 = 模板实例本身（别名声明，不设类——空继承级不留，族名只为调用面：
-// daq() 出借、RunAwaiter<PcapDevice>）。全部卡共用状态机/锁骨架/提交口；每张卡一个 final
-// 官邸子类直接继承，补：主动知识 build 口 + RX 政策 onRX（收集/判齐一站，判齐当场盖帧
-// 时刻 + 就地投自家处理管线）。两卡同连 = 两个子类实例并存（各自独立 BPF 过滤）。
-// RunT 走默认 RunOf：国耀常发流采集卡若需双缓存，自带 RunT 实例化即可——基类零消费不
-// 设限，上交词汇仍恒 QByteArray。
+// 本文件到此为止 = **数采族的机制与词汇**（PcapHandle 连接原语 + PcapAcqMeta 采集意图 +
+// ProfilePhase 风廓线相位），不再有族根设备别名。
+// 原 `using PcapDevice = Device<PcapHandle, PcapAcqMeta>` 已退役，理由同 SerialDevice.h：
+// 模板层按型号规格参数化后，族基 SpecType 只能是族级的，值持有即切片，run 不可能经族基启动。
+// 每张卡一个型号夹（收集器 + 规格 + 官邸三件套），官邸 final 直接继承 Device<PcapHandle,
+// 自家 Spec>：判齐 / 攒料 / 投帧归收集器，命令 / 时限 / 造斗归规格。两卡同连 = 两个官邸实例
+// 并存（各自独立 BPF 过滤）。范本见 hfnlDAQ/HfnlDevice.h。
 // ============================================================
-using PcapDevice = Device<PcapHandle, PcapAcqMeta>;

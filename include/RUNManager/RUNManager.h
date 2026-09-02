@@ -2,8 +2,8 @@
 #include "Device/DeviceCoro.h"
 #include "RUNManager/RunPlan.h" // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"      // Actuation（零位标定 / 云台测试角与速度入参）
-#include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号，驱动只经族基 SerialDevice&）
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h"   // 国实卡官邸（同上，族基 PcapDevice&）
+#include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号并出借之——族根别名已退役）
+#include "Device/Pcap/hfnlDAQ/HfnlDevice.h"   // 国实卡官邸（同上）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock，statusBar 作为"消息口"由上层注入；
 // 对处理器与投帧零认知：判齐当场官邸 onRX 就地投自家处理管线，协程只判成败。
 
@@ -46,21 +46,15 @@ public:
 
     // ── 设备访问 ──────────────────────────────────────────────
     // const 版：连断代理 open/close + 官邸 const 直发口。非 const 版：自持协程驱动设备
-    // （TryLock / Device::start 是真突变）。出借的都是族基（SerialDevice& / PcapDevice&）：
-    // 锁/等待/发送走族基；造规格与投帧一律经官邸。
-    [[nodiscard]] const SerialDevice &ptz() const { return ptz_; }
-    [[nodiscard]] const PcapDevice &daq() const { return daq_; }
-    [[nodiscard]] SerialDevice &ptz() { return ptz_; }
-    [[nodiscard]] PcapDevice &daq() { return daq_; }
-
-    // ── 具体型号出借口（装配根特权）──────────────────────────
-    // 处理器/参数词汇是型号资产，族基给不了：AppWindow 挂六图（processor() 取 widget）、
-    // DAQDock 参数下发（sendParams）经此到达。加国耀 = 平行加一台成员 + 出借口。
-    [[nodiscard]] HfnlDevice &hfnl() { return daq_; }
-
-    // sqaf 云台官邸（对仗 hfnl()）：词汇直发口 send*（预置位/自检/角度回传/查询）是型号
-    // 资产——GMBDock 电机指令经此到达。
-    [[nodiscard]] SqafDevice &sqaf() { return ptz_; }
+    // （TryLock / Device::start 是真突变）。
+    // **出借的是具体官邸**（原族基 SerialDevice& / PcapDevice& 已随族根别名退役）：模板层按
+    // 型号规格参数化后，run 不可能经族基启动（族基 SpecType 只能是族级的，值持有即切片）。
+    // 型号知识仍不外泄——调用面只说意图，经官邸的 makeSpec / send* / processor() 打包。
+    // 原 hfnl() / sqaf() 遂与本对撞名，已并入：加国耀 = 平行加一台成员 + 一对出借口。
+    [[nodiscard]] const SqafDevice &ptz() const { return ptz_; }
+    [[nodiscard]] const HfnlDevice &daq() const { return daq_; }
+    [[nodiscard]] SqafDevice &ptz() { return ptz_; }
+    [[nodiscard]] HfnlDevice &daq() { return daq_; }
 
     // ╔══ 模块一：采集 RUN（单轴 / 四轴统一）════════════════╗
     // 单轴与四轴只差"几个世界目标"，差异整个收进 RunPlan：借零位标定把 1 或 4 个世界目标
@@ -122,29 +116,21 @@ private:
                 // ① 云台到位（局部死循环即原来的看门狗：超时 = 原样重来一轮）
                 appStatus_.showMessage(QString("云台 前往目标 (%1°, %2°)...")
                                            .arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
-                while (true)
+                // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
+                // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
+                // g 不可 move：看门狗重发要原样再取。
+                if (!(co_await RunAwaiter(ptz_, ptz_.makeSpec(SerialMoveMeta{.value = g}))).allReady())
                 {
-                    const RunResult r = co_await RunAwaiter<SerialDevice>(
-                        ptz_, SerialMoveMeta{.value = g}); // g 不可 move：重来一轮要原样再发
-                    if (r.status == WaitStatus::Timeout)
-                    {
-                        appStatus_.showMessage("云台 未在预期内到位，重发指向命令...");
-                        continue;
-                    }
-                    if (r.status != WaitStatus::Ready)
-                    {
-                        appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
-                        co_return false;
-                    }
-                    break;
+                    appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
+                    co_return false;
                 }
 
                 // ② 沉降等待（可取消——打断路径与 RunAwaiter 同源，cancel_ 殊途同归）：
-                //    睡满即 SleepAwaiter 的表到点 = Timeout，唯 Aborted 是被打断。
+                //    睡满 = true，被打断 = false（出生态即 false）。
                 if (gapSec > 0)
                 {
                     appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
-                    if (co_await SleepAwaiter(gapSec * 1000) == WaitStatus::Aborted)
+                    if (!co_await SleepAwaiter(gapSec * 1000)) // falsy = 没睡满 = 被打断
                     {
                         appStatus_.showMessage("沉降等待被取消");
                         co_return false;
@@ -154,27 +140,18 @@ private:
                 // ③ 数采：规格是一次采集的唯一事实源——命令/停机/超时时限都从它现场衍生；
                 //    帧的处理/保存在判齐当场就地直投，本层零认知只判成败。beam.world 现取
                 //    plan 预算的真实世界朝向；接机后可改喂云台实测回传角经标定换算——实测
-                //    滑窗在官邸 SqafDevice::angle_（GMB 到位交付的帧即滑窗快照，届时开口消费）。
+                //    滑窗在 SqafCollector（GMB 交付的斗自带 measured() 实测作动量读口，届时
+                //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                while (true)
+                if (!(co_await RunAwaiter(daq_, daq_.makeSpec(PcapAcqMeta{
+                                                     .durationSec = durationSec, .save = save,
+                                                     .sessionTime = sessionTime, .tag = tag,
+                                                     .world = beam.world, .phase = beam.phase})))
+                         .allReady())
                 {
-                    const RunResult r = co_await RunAwaiter<PcapDevice>(
-                        daq_,
-                        PcapAcqMeta{.durationSec = durationSec, .save = save,
-                                    .sessionTime = sessionTime, .tag = tag,
-                                    .world = beam.world, .phase = beam.phase});
-                    if (r.status == WaitStatus::Timeout)
-                    {
-                        appStatus_.showMessage("采集卡 未在预期内收齐，重新采集...");
-                        continue;
-                    }
-                    if (r.status != WaitStatus::Ready)
-                    {
-                        appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
-                        co_return false;
-                    }
-                    break;
+                    appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
+                    co_return false;
                 }
             }
             // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
@@ -182,7 +159,7 @@ private:
     }
 
     // ── 两台设备（值成员 + parent=this：QObject 析构时各自先从父链摘除，无双删）─────
-    SqafDevice ptz_; // sqaf 云台（成员类型 = 具体型号：本层即装配根；对外出借族基引用）
+    SqafDevice ptz_; // sqaf 云台（成员类型 = 具体型号：本层即装配根，出借的也是它）
     HfnlDevice daq_; // 国实卡（同上）
 
     const AppStatusBar &appStatus_;
