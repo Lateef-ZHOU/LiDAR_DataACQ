@@ -31,45 +31,35 @@ class DeviceCoro
 public:
     struct promise_type
     {
-    private:
-        // 变量取消槽：**每次挂起前由等待器换进槽里的那支铃**。独立寿命的小格而非帧内成员：令牌
-        // 与本协程各持一份，令牌遂**不必碰帧**，悬空结构性不成立（详见 DeviceLock 类注）。
-        // 份额终身不换手（const），换的是里面那支铃。**私有**：外界一律经下面 arm / disarm 两个
-        // 具名口，槽本身既拿不到也解不了引用——这也使"唯一写者是 await_suspend"从约定变成事实。
-        // 空 = 当前无等待可打断。[仅主]
-        const std::shared_ptr<std::function<void()>> cancel_ = std::make_shared<std::function<void()>>();
-
-    public:
-        // 换弹 [仅主]：装进"唤醒本次等待"的铃（AwaiterBase 在挂起成立之后调，每次挂起一发）。
-        // const：换的是槽里的内容，不是份额本身。
-        void arm(std::function<void()> bell) const { *cancel_ = std::move(bell); }
-        // 卸弹 [仅主]：收尾清空——此后即便有人还攥着令牌，摇它也调不到东西。
-        void disarm() const noexcept { *cancel_ = nullptr; }
-
-        // 锁令牌：**出生即备**（身份 + 上面那支取消槽的一份常量份额），收尾即自杀。
+        // 锁令牌：**出生即备**（身份 + 取消槽两件一体，见 DeviceLock），收尾即自杀。
         //   · 身份：控制块即 identity——设备 lockMatches 比对、weak 观测的就是它；
-        //   · 取消入口：调它 = 读槽 = 打断当前挂起的那次等待；
+        //   · 取消入口：调它 = 摇槽里那支铃 = 打断当前挂起的那次等待；
+        //   · **换弹权**：本处是全栈唯一的**非 const** 份额，故只有 await_suspend（经 p.lock_）
+        //     换得了弹——设备一侧持的是 weak_ptr<const DeviceLock>，promote 出来也只调得动 ring。
         //   · 唯一 reset 点 = final_suspend（"放锁 = 令牌自杀"：全设备 weak 同刻过期即空闲，
         //     done 帧滞留不占设备）。
         // 出生即备而非试锁时才造：**试锁遂不必碰 promise**，TryLock 拿钩子给的弱形去发牌即可
         // （见其类注）；副作用是裸跑协程（从不试锁）也有令牌，于是 ~DeviceCoro 也能体面打断
         // 它的等待——从前那种"无令牌 ⇒ 直接拆帧"的粗暴路径随之消失。[仅主]
         //
-        // ── 否决案：把锁挪给协程体持有（2026-09-02 评估，不做）──────────────────────
-        // 提案：锁由协程体创建并强持、promise 弱持或不持、取消槽搬进锁内、锁再分强/弱两种
-        // （lockMatches 虚化）。主张的两条收益是"promise 不必再 reset 锁"与"promise 的 this
-        // 不再被捕获"。读码核实后否决，三条理由：
-        //   · **第二条收益已经在手**——全栈没有任何地方捕 promise 的 this，设备侧打断也早已
-        //     不经协程帧（实测路径见 DeviceLock 类注）。提案描述的是四十七裁之前的旧形状；
-        //   · **无锁挂起将不可打断**（功能性回归）：await_suspend 每次挂起靠 arm 换弹，那是
-        //     打断的唯一通道。槽若随锁走、而协程可能没锁，就会出现"挂起成立却无人能打断"
-        //     ——SleepAwaiter 首当其冲；
-        //   · **裸跑协程的可打断性会从结构保证降级为调用点纪律**（每条协程体首行都得记着造锁），
-        //     恰是本层一路在消灭的东西。
-        // 强/弱锁二分亦不必要：`lockMatches` 的 expired() 短路已经给了"未被锁 ⇒ 任意匹配"
-        // （无锁启动正是靠它）。该二分只在"promise 不持锁 ⇒ 锁可能为空"之后才需要，而那是
-        // 提案自己制造的问题。**留此记录以免同一条推演再走一遍。**
-        std::shared_ptr<DeviceLock> lock_ = std::make_shared<DeviceLock>(cancel_);
+        // ── 否决案：把锁的**所有权**挪给协程体（2026-09-02 评估，不做）─────────────
+        // 原提案含两件事，**一件已采纳、一件否决**，勿混：
+        //   · **已采纳**：取消槽并入令牌（原先是与本 promise 共持的一份独立寿命 shared 小格）。
+        //     换弹权改由 const 把守，见 DeviceLock 类注——比原先的"槽私有"更硬；
+        //   · **否决**：锁由协程体创建并强持、promise 弱持或不持、锁再分强/弱两种
+        //     （lockMatches 虚化）。理由三条：
+        //       · 提案主张的收益"promise 的 this 不再被捕获"**本就不存在**——全栈无一处捕它，
+        //         设备侧打断也早已不经协程帧（实测路径见 DeviceLock 类注）。提案描述的是
+        //         四十七裁之前的旧形状；
+        //       · **无锁挂起将不可打断**（功能性回归）：每次挂起靠 arm 换弹，那是打断的唯一
+        //         通道；协程若可能没锁，就会出现"挂起成立却无人能打断"——Sleep 首当其冲；
+        //       · **裸跑协程的可打断性会从结构保证降级为调用点纪律**（每条协程体首行都得记着
+        //         造锁），恰是本层一路在消灭的东西。
+        //     强/弱锁二分亦不必要：lockMatches 的 expired() 短路已经给了"未被锁 ⇒ 任意匹配"
+        //     （无锁启动正是靠它）。该二分只在"promise 不持锁 ⇒ 锁可能为空"之后才需要，而那是
+        //     提案自己制造的问题。
+        // **留此记录以免同一条推演再走一遍**；也记着别把两件事重新捆回一起。
+        std::shared_ptr<DeviceLock> lock_ = std::make_shared<DeviceLock>();
 
         // 仅协程机器调用（标准保证至多一次，序于 initial_suspend 之前）；铸出的是唯一
         // 拥有者（~DeviceCoro 拆帧）。body 是 complete-class 上下文，可直接按值返回。
@@ -85,8 +75,9 @@ public:
         // 绕过路径（挂起中 destroy）殊途同归：帧亡 → lock_ 亡 → weak 过期。
         std::suspend_always final_suspend() noexcept
         {
-            lock_.reset(); // 令牌自杀：放锁与取消入口同灭（全设备 weak 过期即空闲）
-            disarm();      // 槽内清空（对称收尾）
+            // 令牌自杀：放锁与取消入口**同灭**（全设备 weak 过期即空闲）。槽住在令牌里，故
+            // 无须另行清空——从前那句 disarm() 随槽并入而消失。
+            lock_.reset();
             return {};
         }
         void return_value(bool) noexcept {}    // 锁的释放不在此——final_suspend 全路径覆盖
@@ -209,14 +200,14 @@ public:
         // ~RunAwaiter：协程一恢复就走出 co_await 全表达式，而临时量的析构必早于下一条语句，
         // 故设备停机必先于协程的下一步）。铃自足：只捕组合的弱份额，不碰等待器、不碰协程帧。
         // 开门那几行与上面 Resumer 同形——两处促发点相邻可对照，不再抽原语。
-        p.arm([cell = std::weak_ptr(cell_)]
-              {
-                  const auto alive = cell.lock();
-                  if (!alive)
-                      return; // 等待器已亡：迟到促调静默作废
-                  if (const auto once = std::exchange(alive->h, {})) // 交换门（打空即已有人恢复过）
-                      once.resume();
-              });
+        p.lock_->arm([cell = std::weak_ptr(cell_)]
+                     {
+                         const auto alive = cell.lock();
+                         if (!alive)
+                             return; // 等待器已亡：迟到促调静默作废
+                         if (const auto once = std::exchange(alive->h, {})) // 交换门（打空即已有人恢复过）
+                             once.resume();
+                     });
         return true;
     }
 
@@ -241,7 +232,7 @@ private:
     // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）：递交 / 起表 /
     // 挂自家的铃；返 false = 不挂起。只给 Resumer 与令牌弱形——钩子要的只有这两样，故不递
     // promise（那会把 lock_ / final_suspend / 帧本身一并交出去，最小权限不成立）。
-    virtual bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) = 0;
+    virtual bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) = 0;
 
     const std::shared_ptr<Cell> cell_; // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期
 };
@@ -268,7 +259,7 @@ public:
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐台发牌，全员成功才交 true；恒返 false 不挂起。
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
         for (DeviceBase &d : devs_)
             if (!d.tryLock(lock))
@@ -299,7 +290,7 @@ public:
     }
 
 private:
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &) override
+    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &) override
     {
         // 只挂到点铃；**取消路一行不写**——出生态就是 false，基类被打断时直接开门恢复即正解。
         // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
@@ -366,7 +357,7 @@ public:
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 拒收，不挂起。
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
         lock_ = lock; // 记下本帧令牌：撤单时要出示（诸单不留存它）
         for (RunItem &item : *roster_)
@@ -404,6 +395,6 @@ private:
     const std::shared_ptr<const Roster> roster_;
     // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**，
     // 不下发给诸单各存一份。未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
-    std::weak_ptr<DeviceLock> lock_;
+    std::weak_ptr<const DeviceLock> lock_;
 };
 

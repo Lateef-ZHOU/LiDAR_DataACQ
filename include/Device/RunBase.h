@@ -24,40 +24,43 @@
 //    注销仪式、无两份账。
 // ============================================================
 
-// ── DeviceLock：锁令牌——身份（shared 壳控制块 = identity，设备 lockMatches 比对、weak 观测
-//    的就是它）+ 一支**常量持有的取消槽份额**（出生即认领，终身不换手：本类无任何可变状态、
-//    无 rearm）。
-//    **槽只有一个，不是"常量槽 + 变量槽"两件东西**：本类的 slot_ 与 promise_type::cancel_ 是
-//    **同一个 std::function 对象的两份 shared 份额**。"常量"说的是份额不换手，"变量"说的是槽
-//    里那支铃每次挂起被换弹（唯一写者 = AwaiterBase::await_suspend，经 promise 的 arm 口）。
-//    本类**不暴露任何写槽的口**，故"外人既改不了也拿不到"是结构事实，不是约定。
+// ── DeviceLock：锁令牌 = **身份 + 取消槽**两件一体。
+//    · 身份：shared 壳的控制块即 identity——设备 lockMatches 比对、weak 观测的就是它；
+//    · 取消槽：槽**就是本类的成员**（一支可换弹的铃）。协程出生即造一枚令牌，从不试锁的裸跑
+//      协程也有——只是没有设备认识它，无人可调而已。
 //    调锁 = 打断当前挂起的等待（谁调都行：断联级联 / 用户停 / ~DeviceCoro）；令牌可被多发促调，
-//    故不自耗。协程出生即备一枚，从不试锁的裸跑协程也有——只是没有设备认识它，无人可调而已。
-//    **打断路径全程不碰协程帧**（2026-09-02 读码复核）：
-//        weak_ptr<DeviceLock> → promote → ring() → *slot_ → 铃 → Cell → resume
+//    故不自耗。
+//    **换弹权由 const 结构性把守**：`arm` 非 const、`ring` const，而**全栈只有 promise_type 持
+//    非 const 份额**（`shared_ptr<DeviceLock>`），设备一侧一律 `weak_ptr<const DeviceLock>`
+//    ——promote 出来也只调得动 ring，编译期就换不了弹。于是"唯一写者是 await_suspend"不再是
+//    注释里的约定，而是每个调用点都被编译器拦着的事实。
+//    （历史：槽曾是一支与 promise 共持的独立寿命小格 `shared_ptr<function<void()>>`，为的是
+//    "令牌不必碰协程帧"。而铃本就只弱观测等待器的 Cell，把它直接放进堆上的令牌同样不碰帧
+//    ——那层份额遂是多余的一跳与一次分配，2026-09-02 并入。）
+//    **打断路径全程不碰协程帧**：
+//        weak_ptr<const DeviceLock> → promote → ring() → 铃 → Cell → resume
 //    铃捕的是 weak_ptr<Cell>（在 await_suspend 里现造），**全栈无一处捕 promise 的 this**。
-//    帧那一跳在四十七裁（槽改独立寿命）已消，直写在去解引用化（*p.cancel_ → p.arm()）已收。
-//    槽是独立寿命的小格（令牌与协程各持一份），故令牌万一活过帧也只是读到一支过期的铃——铃只
-//    弱观测等待器，调之即静默作废。悬空在此结构性不成立，不倚赖"谁先死"的论证。
+//    令牌万一活过帧（有人正握着 promote 出的份额），读到的也只是一支过期的铃——铃 promote 不到
+//    已亡的 Cell，调之即静默作废。悬空在此结构性不成立，不倚赖"谁先死"的论证。
 class DeviceLock
 {
 public:
-    // 槽由协程提供，恒非空（唯一建造点 = promise 的成员初始化：令牌与槽同生）。
-    explicit DeviceLock(std::shared_ptr<std::function<void()>> slot) : slot_(std::move(slot)) {}
+    // 换弹 [仅主]：装进"唤醒本次等待"的铃（AwaiterBase 挂起成立之后调，每次挂起一发）。
+    // **非 const 是设计**：见类注——它把"谁能换弹"变成编译期的事。
+    void arm(std::function<void()> bell) { bell_ = std::move(bell); }
 
     // 断联级联 / 停止 → 打断当前挂起的等待。**具名而非 operator()**：本类恒经 shared_ptr 触及
     // （设备持 weak、协程持强），`(*p)()` 那种拼写既难读又是一次裸解引用，`p->ring()` 直陈其事。
-    // 拷局部再调：促醒的协程可能同步开下一个 await 并当场改写槽——被调的那支铃必须持过整调。
-    // 此处的 `*slot_` 是本类对**自家资源**的实现细节（且拷贝是必需的），不是代客解引用。
+    // 拷局部再调：促醒的协程可能同步开下一个 await 并当场换弹——被调的那支铃必须持过整调。
     void ring() const
     {
-        if (const auto bell = *slot_)
+        if (const auto bell = bell_)
             bell();
     }
 
 private:
-    // 常量成员：两扇赋值门自动焊死（态①）。份额不换手，槽的内容归协程写。
-    const std::shared_ptr<std::function<void()>> slot_;
+    // 变量槽：空 = 当前无等待可打断（出生态即此；收尾时令牌自杀，铃随之亡，无须另行清空）。
+    std::function<void()> bell_;
 };
 
 // ── Collector：收集器契约（**只有 feed 一口** [仅 worker]）——一次尝试的数据侧，由

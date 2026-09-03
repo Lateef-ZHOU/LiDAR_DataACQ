@@ -35,7 +35,7 @@ public:
     ~DeviceBase() override { releaseLock(); }
 
     // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
-    [[nodiscard]] bool tryLock(std::weak_ptr<DeviceLock> lock);
+    [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock);
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 SpecT，故可在锁层立虚**：
     // 在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState<SpecT> 做不到，
@@ -46,7 +46,7 @@ public:
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
     // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"
     // （同 runChanged 当年定案）。代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
-    virtual void stop(const std::weak_ptr<DeviceLock> &) {}
+    virtual void stop(const std::weak_ptr<const DeviceLock> &) {}
 
 protected:
     // 归还锁（无验证）：设备自己扔锁时走它（断开级联 / ~DeviceBase 兜底）。
@@ -58,12 +58,12 @@ protected:
     // 锁谓词：空闲（expired 即空闲——持有者猝死的兜底）或 owner 恒等。
     // C++20 无 owner_equal，双 owner_before 否定即标准拼写；空 weak 无控制块：
     // 空闲槽对任何来者恒过（expired 短路），活槽对空来者恒拒（owner 必不等）。
-    [[nodiscard]] bool lockMatches(const std::weak_ptr<DeviceLock> &p) const noexcept
+    [[nodiscard]] bool lockMatches(const std::weak_ptr<const DeviceLock> &p) const noexcept
     {
         return lock_.expired() || (!lock_.owner_before(p) && !p.owner_before(lock_));
     }
     // 严格谓词：锁验证 + 下级就绪。tryLock 与 Device::start 用。
-    [[nodiscard]] bool canEngage(const std::weak_ptr<DeviceLock> &p) const noexcept
+    [[nodiscard]] bool canEngage(const std::weak_ptr<const DeviceLock> &p) const noexcept
     {
         return lockMatches(p) && isOpen();
     }
@@ -72,10 +72,12 @@ private:
     // 下级就绪谓词，模板层实现（→ handle_.isOpen）。层级不变量：上级加锁的前提是下级已激活。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
-    std::weak_ptr<DeviceLock> lock_; // 弱锁（identity 鉴权；绝不对外泄露）
+    // 弱锁（identity 鉴权；绝不对外泄露）。**const 指向物是设计**：本层只需比对身份与摇铃，
+    // 换弹权归协程（唯一持非 const 份额者），故这里 promote 出来也换不了弹——见 DeviceLock 类注。
+    std::weak_ptr<const DeviceLock> lock_;
 };
 
-inline bool DeviceBase::tryLock(std::weak_ptr<DeviceLock> lock)
+inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock)
 {
     if (!canEngage(lock))
         return false;
@@ -148,7 +150,7 @@ public:
 
     // [主] 启动一次 run：锁 + 闲双门 → ① 存 run → ② 装斗 → ③ 发启动 → ④ 起表。
     // 发败不拒（发不出 ≈ 掉线瞬间）：看门狗到点 restart 重发自愈，断联级联 stop 收场。
-    [[nodiscard]] bool start(RunState<SpecT> run, const std::weak_ptr<DeviceLock> &lock)
+    [[nodiscard]] bool start(RunState<SpecT> run, const std::weak_ptr<const DeviceLock> &lock)
     {
         if (!canEngage(lock) || run_) // 拒收：被占 / 未连 / 正忙
             return false;
@@ -161,7 +163,7 @@ public:
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
     // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunItem 的"撤单"
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
-    void stop(const std::weak_ptr<DeviceLock> &lock) override
+    void stop(const std::weak_ptr<const DeviceLock> &lock) override
     {
         if (!lockMatches(lock)) // 验锁：锁不对不拆机
             return;
@@ -308,9 +310,9 @@ public:
     // 捕获走 std::function 的小对象缓冲，不额外分配。
     template <typename DeviceT>
     RunItem(DeviceT &dev, typename DeviceT::SpecType spec)
-        : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<DeviceLock> &lock)
+        : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
                  { return dev.start({spec, std::move(done)}, lock); }), // 规格**拷贝**下发：闭包可重入
-          stop_([&dev](const std::weak_ptr<DeviceLock> &lock) { dev.stop(lock); })
+          stop_([&dev](const std::weak_ptr<const DeviceLock> &lock) { dev.stop(lock); })
     {
     }
 
@@ -348,7 +350,7 @@ public:
     // 令牌由**叫停者出示**（本件不留存：一帧一枚的东西归收到它的等待器持，每单各存一份既
     // 冗余、又逼 start 去写一次成员）。未启动 / 已被拒时照样安全——设备侧验锁自会拒收或空转
     // （Device::stop 幂等 + 防重入）。
-    void stop(const std::weak_ptr<DeviceLock> &lock) const { stop_(lock); }
+    void stop(const std::weak_ptr<const DeviceLock> &lock) const { stop_(lock); }
 
     // 启动 [主]：**与 stop 对称——一句转发，零判断、零记账**。返回是否收下（false = 拒收：
     // 被占 / 未连 / 正忙），收不收由设备定，本件不预判也不留痕。
@@ -358,7 +360,7 @@ public:
     // 回调**原样透传**，本件不包装、不加料：它连份额都不碰一下。曾给它套过一层"顺手把份额
     // 投进寄存槽"的皮，那是把槽当成了本件的账——槽是编排层的（见下），**账主自己写自己的账**
     // 才对，本件插手反倒多此一举。
-    [[nodiscard]] bool start(DoneFn done, const std::weak_ptr<DeviceLock> &lock)
+    [[nodiscard]] bool start(DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
     {
         return start_(std::move(done), lock);
     }
@@ -379,8 +381,8 @@ private:
     // 基类都没有，"虚口收 RunSpecBase& 再下行转型"那条路也断了。stop_ 则是对称的一支。
     // **不存令牌**：那是一帧一枚的东西，归收到它的等待器持（每单各存一份既冗余，又逼 start
     // 去写一次成员，本件也就不再是"构造后不变"了）。叫停时由叫停者出示。
-    const std::function<bool(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
-    const std::function<void(const std::weak_ptr<DeviceLock> &)> stop_;
+    const std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock> &)> start_;
+    const std::function<void(const std::weak_ptr<const DeviceLock> &)> stop_;
     // [仅主] **编排层的账，寄存于此**（语义上不属本件；挂这儿只为免掉一份平行结果表）。
     // 写者 = 等待器的铃经 store（设备交付 / 打断两路同形）；出生态空 = 没成。
     std::shared_ptr<const Collector> result_;
