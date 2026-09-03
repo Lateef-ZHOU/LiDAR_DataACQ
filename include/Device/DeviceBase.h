@@ -271,11 +271,15 @@ private:
 //   RunItem run{daq, daq.makeSpec(meta)};            // ① 装订：型号在此，就地擦除
 //   if (!co_await RunAwaiter(run)) co_return false;  // ② 启动 + 等待（令牌在此）
 //   if (auto c = std::dynamic_pointer_cast<const XxxCollector>(run.result())) ... // ③ 按名取材
-// 三件职责：
-//   · **启动的类型擦除**：模板 ctor 把 (DeviceT &, SpecT) 收进无名闭包，出口只剩非模板词汇
-//     （DeviceBase * / DoneFn）——对仗 stop 侧的虚口擦除（见 DeviceBase::stop 注）；
-//   · **运行期的 RAII**：启动成功即持在跑态，撤单归 revoke（等待器析构调，本件析构兜底）；
-//   · **本单的账**：设备交付时由本件保存（settle），取材归使用端、**按名而非按下标**。
+// **本件是一枚纯粹的类型擦除件**——没有政策、没有状态机、没有标志位，两个公开动作都是转发：
+//   · **start**：模板 ctor 把 (DeviceT &, SpecT) 收进无名闭包，出口只剩非模板词汇
+//     （DoneFn / weak lock）。收不收由设备定，本件不预判、不记录；
+//   · **stop**：无条件照办。**"该不该停"不归本件**，那是编排层的政策（见 ~RunAwaiter：
+//     无账者才叫停）。
+// 外加**一个寄存槽**（result_）：它**语义上不属于本件**，是编排层的账——挂在这儿的唯一理由
+// 是不想再开一份与名单平行的结果表（那正是四十九裁刚删掉的形状）。本件对它只做一件事：把
+// 设备交来的份额**放进去**（start 内那层包装干的），此后既不读、也不判、更不据以行事。
+// 读它、判它、按它决定停不停，全在协程面（等待器判齐 / 使用端按名取材）。
 // 为什么装订与启动分两拍：启动要两样东西，而它们**在两个时刻才齐**——型号只有构造期的调用点
 // 有，令牌只有挂起期的 promise 有。本件的闭包就是把型号从前一刻搬到后一刻的载体。
 // **住协程帧带来的三件好处**（原先住 vector<optional<RunItem>> 时都不成立）：
@@ -286,9 +290,10 @@ private:
 //     "本器正在析构"的 detached_ 防护随之无的放矢（析构的是等待器，不是诸单）；
 //   · 结果按名取，不再靠"下单序 = 结果序"对号入座。
 // **独占一次设备运行期**：四扇门（拷贝 / 移动 × 构造 / 赋值）全 delete——具名局部量本就不搬家。
-// 撤单不设标志位：**判据是账**——有 result 必已收场，无 result 就再停一次（Device 幂等 + 验锁
-// + 防重入兜着）。热路径一个 if，冷路径多一次无害的停机调用；交付 / 取消 / 拒收 / 未启动四条
-// 出路一视同仁，无须分辨死法。
+// **不自带 RAII**：启动权只在 RunAwaiter 手上（start 仅由其 onSuspend 调），而它的析构必定逐单
+// 过一遍（它是 co_await 全表达式的临时量，析构必早于协程的下一条语句）——每一单都有人管。再加
+// 一层析构兜底反而有害：已交付的单会在作用域退出时被再停一次，那一停若撞上协程刚起的新 run
+// 就是**停错对象**。
 // ============================================================
 class RunItem final
 {
@@ -303,8 +308,8 @@ public:
     // 捕获走 std::function 的小对象缓冲，不额外分配。
     template <typename DeviceT>
     RunItem(DeviceT &dev, typename DeviceT::SpecType spec)
-        : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<DeviceLock> &lock) mutable
-                 { return dev.start({std::move(spec), std::move(done)}, lock); }),
+        : start_([&dev, spec = std::move(spec)](DoneFn done, const std::weak_ptr<DeviceLock> &lock)
+                 { return dev.start({spec, std::move(done)}, lock); }), // 规格**拷贝**下发：闭包可重入
           stop_([&dev](const std::weak_ptr<DeviceLock> &lock) { dev.stop(lock); })
     {
     }
@@ -338,46 +343,47 @@ public:
     // exchange 掉令牌是**唯一**的额外动作，且不是判据：它保证同一枚令牌不被出示第二次。否则
     // 一个被打断（result 恒空）的单会反复出示真令牌，万一它比同设备上的下一单晚死，就会把
     // 那单**停错**——逆序析构使之在正常写法下不可达，但一个 exchange 就能让它结构性不成立。
-    void revoke()
-    {
-        if (!result_)
-            stop_(std::exchange(lock_, {}));
-    }
+    // 停机 [主]：**无条件、听令即办**——"该不该停"是编排层的政策，不归本件（见 ~RunAwaiter：
+    // 无账者才叫停）。本件只保证两件事：真停得了，且各拍自幂等（Device::stop 验锁 + 防重入）。
+    // 令牌由**叫停者出示**（本件不留存：一帧一枚的东西归收到它的等待器持，每单各存一份既
+    // 冗余、又逼 start 去写一次成员）。未启动 / 已被拒时照样安全——设备侧验锁自会拒收或空转
+    // （Device::stop 幂等 + 防重入）。
+    void stop(const std::weak_ptr<DeviceLock> &lock) const { stop_(lock); }
 
-    ~RunItem() { revoke(); }
-
-    // 递交：收下即就地落座在跑态——擦净型的设备与本帧令牌都留在本件身上，不外流。返回是否
-    // 收下（false = 拒收：被占 / 未连 / 正忙，或本件已递交过）。
-    // **一次性由 exchange 结构化**（不倚赖"消费者恰调一次"的约定）：闭包里的规格是 move 交割
-    // 的，二次调用只会把一个 moved-from 的规格递进设备而悄悄跑坏。摘出即失效，顺带让规格在
-    // 启动那一刻就释放，而不是陪本件活到析构。
-    [[nodiscard]] bool start(DoneFn done, std::weak_ptr<DeviceLock> lock)
+    // 启动 [主]：**与 stop 对称——一句转发，零判断、零记账**。返回是否收下（false = 拒收：
+    // 被占 / 未连 / 正忙），收不收由设备定，本件不预判也不留痕。
+    // **无"一次性"门**：那本是为防"二次调用递进一个 moved-from 的规格"，而规格现已改为**拷贝**
+    // 下发（见 ctor），闭包遂可重入——重复 await 同一单只是再启一次，成不成照旧归设备的闲忙门
+    // 裁决。代价是规格陪本件活到析构、每次启动多一次拷贝，皆可忽略（小值类，COW 字段浅拷）。
+    // 唯一不是纯转发的地方是给 notify 套的那层皮：**它把设备递来的份额投进寄存槽**，好让上层
+    // 的铃退化成无参无返的一声"完事了"——既不必认识本件、也不必认识收集器。投递不是记账：份额
+    // 放进去就完了，本件既不读也不判（判在 ~RunAwaiter）。反过来让铃自己伸手写本件的成员，那
+    // 才是反向操作。
+    [[nodiscard]] bool start(std::function<void()> notify, const std::weak_ptr<DeviceLock> &lock)
     {
-        const auto fn = std::exchange(start_, nullptr);
-        if (!fn || !fn(std::move(done), lock))
-            return false;        // 已递交过（启动权一次性）/ 拒收
-        lock_ = std::move(lock); // 停机时要出示的那枚（可以是空令牌：无锁启动照样支持）
-        return true;
-    }
-
-    // 结账 [主]：收的就是结局本身（空份额 = 没成），无枚举可记。**结账即销单**（令牌一并交还）：
-    // 已结之单再撤恒 no-op——这条使"撤单链"对中途促发天然免疫，否则末单结账促发后协程可能当场
-    // 在同一台设备上再起新 run，而后续的撤单会把那个新 run 停掉。
-    void settle(std::shared_ptr<const Collector> c)
-    {
-        result_ = std::move(c); // 记账即销单：非空的账本身就是"不必再停"的判据
+        return start_([this, notify = std::move(notify)](std::shared_ptr<const Collector> c)
+                      {
+                          result_ = std::move(c); // ① 投进寄存槽（不读不判，空份额 = 没成）
+                          notify();               // ② 只报一声完事，判齐归上面
+                      },
+                      lock);
     }
 
     // 递份额原物（判空 / 下行转型 / 取材归使用端）。
+    // 寄存槽的读口：出借给协程面——等待器据以判齐、决定停不停，使用端据以按名取材（下行转型
+    // 到具体收集器自取）。本件自己从不调它。
     [[nodiscard]] const std::shared_ptr<const Collector> &result() const noexcept { return result_; }
 
 private:
-    // 启动闭包（一次性，用后 exchange 成空）：**唯一**能把"具体设备型 + 具体规格型"运到非模板
-    // 签名后面的载体。Device::start 吃 RunState<SpecT>，做不成 DeviceBase 虚口；而 RunSpec 自
-    // 今日模板化（吃收集器型）后连共同基类都没有，"虚口收 RunSpecBase& 再下行转型"那条路也断了。
-    std::function<bool(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
-    std::function<void(const std::weak_ptr<DeviceLock> &)> stop_; // 与 start_ 对称的一支
-    // 停机时要出示的令牌（弱持——强持即自持环）：**只是凭据，不是标识**（可以是空的）。
-    std::weak_ptr<DeviceLock> lock_;
-    std::shared_ptr<const Collector> result_; // [仅主] 本单账：出生态空 = 没成
+    // 两支擦除闭包，**构造期定死、终身不换手**（const 再钉一道；四扇门本已 delete）。
+    // start_ 是**唯一**能把"具体设备型 + 具体规格型"运到非模板签名后面的载体：Device::start 吃
+    // RunState<SpecT>，做不成 DeviceBase 虚口；而 RunSpec 自今日模板化（吃收集器型）后连共同
+    // 基类都没有，"虚口收 RunSpecBase& 再下行转型"那条路也断了。stop_ 则是对称的一支。
+    // **不存令牌**：那是一帧一枚的东西，归收到它的等待器持（每单各存一份既冗余，又逼 start
+    // 去写一次成员，本件也就不再是"构造后不变"了）。叫停时由叫停者出示。
+    const std::function<bool(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
+    const std::function<void(const std::weak_ptr<DeviceLock> &)> stop_;
+    // [仅主] **编排层的账，寄存于此**（语义上不属本件；挂这儿只为免掉一份平行结果表）。
+    // 唯一写者 = start 里那层包装（设备交付 / 打断两路同形）；出生态空 = 没成。
+    std::shared_ptr<const Collector> result_;
 };

@@ -336,20 +336,28 @@ public:
     {
     }
 
-    // 撤单：谁发出去的谁收（启动是本器调的）。诸单不归本器所有，故这里只是"退还在跑权"，
-    // 各单本体照旧活在协程帧上——铃即便此刻射出也读得到它们。
+    // 撤单 = **本器的政策所在**：诸单只管听令停机，"该不该停"由这里判——**判据是账**。
+    // 有账必已收场（设备交付即自行拆机），无账则"可能还在跑、也可能早停了"，一律停一次。
+    // 这是自觉的取舍：**热路径**（正常交付）一个 if 走完；**冷路径**多停一次的代价只是 Device
+    // 再判一遍，而它幂等、验锁、防重入。用降低冷路径判断精度，换掉一个要处处同步的在跑标志位。
+    // 诸单不归本器所有，故这里只是"退还在跑权"，各单本体照旧活在协程帧上——铃即便此刻射出
+    // 也读得到它们。
     ~RunAwaiter()
     {
-        for (RunItem &item : *roster_)
-            item.revoke();
+        for (const RunItem &item : *roster_)
+            if (!item.result())   // 无账 = 没收场
+                item.stop(lock_); // 令牌由本器出示（一帧一枚，收在这儿，不必每单存一份）
     }
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 拒收，不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<DeviceLock> &lock) override
     {
+        lock_ = lock; // 记下本帧令牌：撤单时要出示（诸单不留存它）
         for (RunItem &item : *roster_)
-            // 本单的拉铃：**设备交付 → 本单自己保存 → 遍历合账**；齐了才调 Resumer。
+            // 本单的拉铃：**只判齐 + 促发**，别的一概不干。记账归本单自己（RunItem::start 内
+            // 包一层），故铃**既不认识本单、也不认识收集器**——签名是无参无返的一声"完事了"。
+            // 从前它捕本单、代写本单的账，那是设备侧回调反向伸手改别人成员，已纠正。
             // **不设在飞计数**：计数器要与"下单 / 结账"两处保持同步，而同步压力是白付的
             // ——名单是个位数（同时采集 2 台，10 台以内都该遍历），且计数器还会引入时序坑
             // （若哪天设备在 start 内同步回铃，`--` 就跑在 `++` 前，计数变负、永远判不齐 =
@@ -359,13 +367,12 @@ private:
             // 不再需要"所有铃都死在 ~RunAwaiter 体内"这类论证，promote 得到就是活的。
             // 名单里装的是协程帧上具名局部量的地址：地址恒稳（局部量不搬家），本体的寿命也盖过
             // 一切铃（撤单最迟发生在这些局部量析构之时）。
-            if (!item.start([resume, roster = roster_, &self = item](std::shared_ptr<const Collector> c)
+            if (!item.start([resume, roster = roster_]
                             {
-                                self.settle(std::move(c)); // ① 本单保存
                                 for (const RunItem &p : *roster)
                                     if (!p.result())
-                                        return;  // ② 还有空单：只记账不促发
-                                resume(true);    // ③ 齐了：提交 + 恢复
+                                        return; // 还有空单：不促发
+                                resume(true);   // 齐了：提交 + 恢复
                             },
                             lock))
                 return false; // 拒收：已启动者随本器析构撤单
@@ -379,5 +386,8 @@ private:
     // 取材），且 RunItem 四门全焊，本就搬不进容器。
     using Roster = std::vector<std::reference_wrapper<RunItem>>;
     const std::shared_ptr<const Roster> roster_;
+    // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**，
+    // 不下发给诸单各存一份。未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
+    std::weak_ptr<DeviceLock> lock_;
 };
 
