@@ -277,9 +277,9 @@ private:
 //   · **stop**：无条件照办。**"该不该停"不归本件**，那是编排层的政策（见 ~RunAwaiter：
 //     无账者才叫停）。
 // 外加**一个寄存槽**（result_）：它**语义上不属于本件**，是编排层的账——挂在这儿的唯一理由
-// 是不想再开一份与名单平行的结果表（那正是四十九裁刚删掉的形状）。本件对它只做一件事：把
-// 设备交来的份额**放进去**（start 内那层包装干的），此后既不读、也不判、更不据以行事。
-// 读它、判它、按它决定停不停，全在协程面（等待器判齐 / 使用端按名取材）。
+// 是不想再开一份与名单平行的结果表（那正是四十九裁刚删掉的形状）。本件只提供**存放处与
+// 出入口**（store / result），对槽里的东西零读、零判、零依赖，连存都不是它主动干的：
+// 存的是账主（等待器的铃），读的、判的、按它决定停不停的也都是账主。
 // 为什么装订与启动分两拍：启动要两样东西，而它们**在两个时刻才齐**——型号只有构造期的调用点
 // 有，令牌只有挂起期的 promise 有。本件的闭包就是把型号从前一刻搬到后一刻的载体。
 // **住协程帧带来的三件好处**（原先住 vector<optional<RunItem>> 时都不成立）：
@@ -355,23 +355,21 @@ public:
     // **无"一次性"门**：那本是为防"二次调用递进一个 moved-from 的规格"，而规格现已改为**拷贝**
     // 下发（见 ctor），闭包遂可重入——重复 await 同一单只是再启一次，成不成照旧归设备的闲忙门
     // 裁决。代价是规格陪本件活到析构、每次启动多一次拷贝，皆可忽略（小值类，COW 字段浅拷）。
-    // 唯一不是纯转发的地方是给 notify 套的那层皮：**它把设备递来的份额投进寄存槽**，好让上层
-    // 的铃退化成无参无返的一声"完事了"——既不必认识本件、也不必认识收集器。投递不是记账：份额
-    // 放进去就完了，本件既不读也不判（判在 ~RunAwaiter）。反过来让铃自己伸手写本件的成员，那
-    // 才是反向操作。
-    [[nodiscard]] bool start(std::function<void()> notify, const std::weak_ptr<DeviceLock> &lock)
+    // 回调**原样透传**，本件不包装、不加料：它连份额都不碰一下。曾给它套过一层"顺手把份额
+    // 投进寄存槽"的皮，那是把槽当成了本件的账——槽是编排层的（见下），**账主自己写自己的账**
+    // 才对，本件插手反倒多此一举。
+    [[nodiscard]] bool start(DoneFn done, const std::weak_ptr<DeviceLock> &lock)
     {
-        return start_([this, notify = std::move(notify)](std::shared_ptr<const Collector> c)
-                      {
-                          result_ = std::move(c); // ① 投进寄存槽（不读不判，空份额 = 没成）
-                          notify();               // ② 只报一声完事，判齐归上面
-                      },
-                      lock);
+        return start_(std::move(done), lock);
     }
 
     // 递份额原物（判空 / 下行转型 / 取材归使用端）。
-    // 寄存槽的读口：出借给协程面——等待器据以判齐、决定停不停，使用端据以按名取材（下行转型
-    // 到具体收集器自取）。本件自己从不调它。
+    // 寄存槽的存 / 取两口。**槽里的东西不属于本件**：那是编排层的账，挂这儿只为免掉一份与名单
+    // 平行的结果表。本件对它零读、零判、零依赖——只提供存放处与出入口：
+    //   · store [主]：账主（等待器的铃）把设备交来的份额存进来；
+    //   · result [主]：出借给协程面——等待器据以判齐与决定停不停，使用端据以按名取材（下行
+    //     转型到具体收集器自取）。本件自己两口都不调。
+    void store(std::shared_ptr<const Collector> c) { result_ = std::move(c); }
     [[nodiscard]] const std::shared_ptr<const Collector> &result() const noexcept { return result_; }
 
 private:
@@ -384,6 +382,6 @@ private:
     const std::function<bool(DoneFn, const std::weak_ptr<DeviceLock> &)> start_;
     const std::function<void(const std::weak_ptr<DeviceLock> &)> stop_;
     // [仅主] **编排层的账，寄存于此**（语义上不属本件；挂这儿只为免掉一份平行结果表）。
-    // 唯一写者 = start 里那层包装（设备交付 / 打断两路同形）；出生态空 = 没成。
+    // 写者 = 等待器的铃经 store（设备交付 / 打断两路同形）；出生态空 = 没成。
     std::shared_ptr<const Collector> result_;
 };
