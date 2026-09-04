@@ -120,7 +120,7 @@ enum Direction : quint8
 // 两种互不相交形态用 mode 标注——种类分派收在规格 / 收集器实现里。
 // 原名 SqafMoveMeta、住 SerialDevice.h 自称族级；族根别名退役后"传什么参数"归型号自己
 // 定，而本族只有 sqaf 一台设备在用它，遂归位型号夹。（数采族那笔同源却走到了另一头：
-// PcapAcqMeta 下放 hfnlDAQ 后，第二张卡 LidarQ 也要用，遂升作族级 Device/Pcap/AcqMeta.h
+// PcapAcqMeta 下放 hfnlDAQ 后，第二张卡 LidarQ 也要用，遂升作族级 Device/Acq/AcqMeta.h
 // ——判据始终是"数数族里第二个成员用不用它"，本族数出来是 1，故停在型号夹。）
 // 不单开文件：本夹只有官邸文件用它，就地即可。
 // ============================================================

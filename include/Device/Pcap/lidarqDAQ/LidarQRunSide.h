@@ -6,7 +6,7 @@
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
-#include "Device/Pcap/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
+#include "Device/Acq/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
 #include "Device/RunBase.h"      // Collector / RunSpec 两契约基类
 
 // ============================================================

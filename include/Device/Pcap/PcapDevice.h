@@ -12,7 +12,7 @@
 // ============================================================
 // PcapDevice.h — 数采的完整设备栈（Params + Conn + Handle + Meta + Device 别名，一文件）：
 //   PcapParams → PcapHandle（Handle<PcapParams, PcapConn> 具体类：conn 四口 + RX/TX 两裁决
-//   + ARP 学习）。采集上下文不在本文件——见邻居 AcqMeta.h（连接层不兼职词汇店）。
+//   + ARP 学习）。采集上下文不在本文件、也不在本目录——见 Device/Acq/AcqMeta.h。
 // 通用行为在 Handle<> / Device<H,M,R>，本文件具体类很薄故合并一文件。
 // NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（UI 组合框轻量入口，不拖设备栈重依赖）。
 // 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close。
@@ -274,10 +274,12 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 // ============================================================
 // 本文件到此为止 = **数采族的连接机制**（PcapHandle 四原语 + RX/TX 裁决 + ARP 学习），
 // 既无族根设备别名，**也无族级 run 参数**。
-// 原先住在此处的 PcapAcqMeta / ProfilePhase 已于 2026-09-04 迁出：先下放 hfnlDAQ（判据是
-// "同族第二张卡 LidarQ 压根没用它"），当日 LidarQ 要做同一件事后又归位族根的**独立文件**
-// Device/Pcap/AcqMeta.h（判据同一条，数出来的数变了）。两次搬动都不是搬回本文件——
-// **族级词汇有资格存在，不等于该由连接层保管**。至于当初它为何是病：族根别名一在，族里
+// 原先住在此处的 PcapAcqMeta / ProfilePhase 已于 2026-09-04 迁出，走了三步：先下放 hfnlDAQ
+// （判据"同族第二张卡 LidarQ 压根没用它"），当日 LidarQ 要做同一件事后升回族级独立文件，
+// 最后落到 **Device/Acq/AcqMeta.h**——因为本目录分的是**连接机制**，而"采集卡"是另一根轴：
+// 紧随其后的 mcztGMB 是走同一套 pcap/UDP 的**云台**，采集词汇若挂在本族根上，等于要求一台
+// 云台认识落盘会话标签与风廓线相位。三步都没有搬回本文件：**族级词汇有资格存在，不等于该
+// 由连接层保管**；而"族"本身也得先问清是按什么分的族。至于当初它为何是病：族根别名一在，族里
 // 每台设备的 run 参数被迫同型，"族级"是别名强加的身份；现在 AcqMeta 里每个字段各卡都真填，
 // 而各卡独有的运行参数（如国实卡 durationSec）留在自家 Spec，不上族级。
 // 原 `using PcapDevice = Device<PcapHandle, PcapAcqMeta>` 已退役，理由同 SerialDevice.h：

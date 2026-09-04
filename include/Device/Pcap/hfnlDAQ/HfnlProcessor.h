@@ -20,7 +20,7 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
-#include "Device/Pcap/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
+#include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）

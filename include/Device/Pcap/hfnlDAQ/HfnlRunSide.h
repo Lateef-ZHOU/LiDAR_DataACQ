@@ -4,7 +4,7 @@
 #include <QDateTime>       // 判齐那一拍盖 frameTime
 #include <QList>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Device/Pcap/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
+#include "Device/Acq/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
 #include "Device/RunBase.h"      // Collector / RunSpec 两契约基类
 
 // ============================================================
@@ -17,13 +17,13 @@
 //
 // **为什么这三样在一起**：HfnlSpec 造 HfnlCollector，两者又都持一份 AcqMeta，本就咬合成
 // 一簇；而常量（判齐阈值 / 谱维度）正是这一簇的取材处。**采集上下文 AcqMeta 已不在此处**
-// ——2026-09-04 归位族根 Device/Pcap/AcqMeta.h（LidarQ 也要同一份上下文了，见该文件头注）；
-// 本卡独有的运行参数 durationSec 未跟去族根，下沉成 HfnlSpec 自己的构造参数。
+// ——2026-09-04 归位采集卡共同语言层 Device/Acq/AcqMeta.h（LidarQ 也要同一份上下文了，见该
+// 文件头注）；本卡独有的运行参数 durationSec 未跟去，下沉成 HfnlSpec 自己的构造参数。
 // **为什么官邸不在这儿**：HfnlDevice 值持有 HfnlProcessor（重依赖：图表 + 3D + 落盘），而
 // HfnlProcessor 与 HfnlSaver 反过来要运行侧的完整定义——若运行侧几件跟官邸同住，
 // 就成了 官邸↔处理器 互相 include 的环（`#pragma once` 下先进者的后半段被跳过，正好是对方
 // 要的那半）。整簇与官邸分家，处理器那条重依赖遂只挂在官邸一侧，环自然不成立。
-// 本文件对下只依赖 RunBase.h / AcqMeta.h / Qt，是型号夹里的叶子。
+// 本文件对下只依赖 RunBase.h / Acq/AcqMeta.h / Qt，是型号夹里的叶子。
 // ============================================================
 namespace HfnlConfig {
     // ── 谱矩阵维度 + 帧内偏移（以 quint64 元素计）────────────────

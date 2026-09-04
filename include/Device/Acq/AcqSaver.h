@@ -11,10 +11,11 @@
 #include <vtkUnsignedLongLongArray.h>
 #include "Algorithm/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
 #include "Algorithm/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
-#include "Device/Pcap/AcqMeta.h"   // AcqMeta（路径辅助 sessionDir/fileStem/timeStem 在它身上）
+#include "Device/Acq/AcqMeta.h"   // AcqMeta（路径辅助 sessionDir/fileStem/timeStem 在它身上）
 
 // ============================================================
-// AcqSaver.h — 数采族的**族级落盘**：三类与型号无关的产物各一条例程。
+// AcqSaver.h — **采集卡共同语言**里的落盘：三类与型号无关的产物各一条例程。
+// 住 Device/Acq/ 的理由同邻居 AcqMeta.h（目录按连接机制分、词汇按用途分——见该文件头注）。
 //
 // 抽取判据同 AcqMeta（"数数族里第二个成员用不用它"）：
 //   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（VTK3DController
