@@ -187,21 +187,28 @@ private slots:
     void onAngleTestStart() { startAngleTest({test.hAngle.value(), test.vAngle.value()}); }
     void onTestStop() { stopTest(); }
     // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
-    void onDirLeftUp() { startDirec(-1, +1); }
-    void onDirUp() { startDirec(0, +1); }
-    void onDirRightUp() { startDirec(+1, +1); }
-    void onDirLeft() { startDirec(-1, 0); }
-    void onDirRight() { startDirec(+1, 0); }
-    void onDirLeftDown() { startDirec(-1, -1); }
-    void onDirDown() { startDirec(0, -1); }
-    void onDirRightDown() { startDirec(+1, -1); }
+    // 八个方向键：**方向枚举直发**，外加该方向真正用到的那一/两轴速度（用不到的轴给 0——
+    // 与改造前"符号 × 滑块速度"下 mag(0)==0 的下发字节完全一致）。逐键写明而不再由符号推导：
+    // 每一行自证发的是哪个方向位、哪两个速度字节，没有中间编码。
+    void onDirLeftUp() { startDirec(SqafVocab::LeftUp, speedH(), speedV()); }
+    void onDirUp() { startDirec(SqafVocab::Up, 0, speedV()); }
+    void onDirRightUp() { startDirec(SqafVocab::RightUp, speedH(), speedV()); }
+    void onDirLeft() { startDirec(SqafVocab::Left, speedH(), 0); }
+    void onDirRight() { startDirec(SqafVocab::Right, speedH(), 0); }
+    void onDirLeftDown() { startDirec(SqafVocab::LeftDown, speedH(), speedV()); }
+    void onDirDown() { startDirec(SqafVocab::Down, 0, speedV()); }
+    void onDirRightDown() { startDirec(SqafVocab::RightDown, speedH(), speedV()); }
 
 private:
-    // 八个方向槽共用：符号 × 滑块速度 → 带符号速度向量。
-    void startDirec(const int signH, const int signV)
+    // 两轴滑块取值（量程 SqafConfig::speedMin..speedMax = 1..63，即 Pelco-D 速度字节上限
+    // 0x3F，故转 quint8 无截断之虞）。
+    [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(test.hSpeed.value()); }
+    [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(test.vSpeed.value()); }
+
+    // 八个方向槽共用：原样转交，不做编码。
+    void startDirec(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
-        startDirecTest({static_cast<double>(signH * test.hSpeed.value()),
-                        static_cast<double>(signV * test.vSpeed.value())});
+        startDirecTest(dir, hSpeed, vSpeed);
     }
 
     // ── 自持云台测试（start/stop/协程体三件套；角度/方向共享一槽——同一时刻只能一种）──
@@ -217,14 +224,14 @@ private:
         return true;
     }
 
-    bool startDirecTest(Actuation velocity)
+    bool startDirecTest(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
         if (testCoro_ && !testCoro_->done())
         {
             showMsg_("云台 方向测试正在进行中");
             return false;
         }
-        testCoro_.reset(new DeviceCoro(runDirecTestCoro(std::move(velocity))));
+        testCoro_.reset(new DeviceCoro(runDirecTestCoro(dir, hSpeed, vSpeed)));
         return true;
     }
 
@@ -248,7 +255,7 @@ private:
                      .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发角度命令（重试是设备内政），故无重试环。
         auto &ptz = runManager_.ptz();
-        RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{.value = target})};
+        RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{.target = target})};
         if (!co_await RunAwaiter(run))
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");
@@ -259,7 +266,7 @@ private:
     }
 
     // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.reset() 即取消。
-    DeviceCoro runDirecTestCoro(Actuation velocity)
+    DeviceCoro runDirecTestCoro(SqafVocab::Direction dir, quint8 hSpeed, quint8 vSpeed)
     {
         if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
@@ -267,17 +274,15 @@ private:
             co_return false;
         }
 
-        showMsg_(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2")
-                     .arg(velocity[0], 0, 'f', 0)
-                     .arg(velocity[1], 0, 'f', 0));
+        showMsg_(QString("云台 方向运动：方位速度 %1\t俯仰速度 %2").arg(hSpeed).arg(vSpeed));
         // 长转不因超时而失败：超时是设备内政（看门狗换斗重发方向命令），不出协程——本协程
         // 的终止只在"到限位速度归零 [判齐]"或"松开按键 [onTestStop → cancel]"两处。
         // 代价（首次接机重点看）：看门狗每重发一次 = 停转 + 重发方向命令，设备若始终不回话
         // 就会看到周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大
         // 于限位行程的时限，使超时基本不发生）。
         auto &ptz = runManager_.ptz();
-        RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{.value = velocity,
-                                                     .mode = SqafMoveMeta::Mode::Direc})};
+        RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc,
+                                                   .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed})};
         if (!co_await RunAwaiter(run))
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");

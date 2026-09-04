@@ -95,16 +95,16 @@ enum Direction : quint8
     return makeCommand(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
 }
 
-// 方向连续运动：带符号速度分量 (vh,vv) → 方向位（Right/Left/Up/Down）+ 速度大小；全零即停止。
-[[nodiscard]] inline QByteArray buildMove(const int vh, const int vv)
+// 方向连续运动：方向位 + 两轴速度（Pelco-D 速度字节上限 0x3F，见 SqafConfig::speedMax）。
+// **直收枚举，不再由带符号速度反推方向**（2026-09-04 复原）：从前形参是 (vh, vv) 两个带符号
+// 整数，图的是"九种方向用两个数统一表达"；实际两头都是枚举形态——UI 是八个离散方向键、协议
+// 是四个方向位，中间那段"符号编码 → lround → 解回方向位"纯属过路，没换来简洁只换来转换。
+// 用不到的那一轴速度由调用方给 0（各方向键就地写明，见 GMBDock）。
+[[nodiscard]] inline QByteArray buildMove(const Direction dir, const quint8 hSpeed, const quint8 vSpeed)
 {
-    if (vh == 0 && vv == 0)
-        return buildStop();
-    quint8 dir = 0;
-    if (vh > 0) dir |= Right; else if (vh < 0) dir |= Left;
-    if (vv > 0) dir |= Up;    else if (vv < 0) dir |= Down;
-    const auto mag = [](const int x) { return static_cast<quint8>(x < 0 ? -x : x); };
-    return makeCommand(0x00, dir, mag(vh), mag(vv));
+    if (dir == Stop)
+        return buildStop(); // 九宫格中心键：速度多少都不动，退回标准停机词
+    return makeCommand(0x00, dir, hSpeed, vSpeed);
 }
 
 // 预置位 set/clear（也复用于自检 0xd3 / 角度实时回传 0xc8 等设置型扩展命令：code 传对应功能字）
@@ -128,12 +128,22 @@ struct SqafMoveMeta
 {
     enum class Mode
     {
-        Angle, // 按角度定位：value = 目标作动量（[0]=水平角 [1]=俯仰角）
-        Direc, // 按方向连续运动：value = 带符号速度（符号即方向、绝对值即速度，全零=停止）
+        Angle, // 按角度定位：用 target
+        Direc, // 按方向连续运动：用 dir + hSpeed/vSpeed
     };
 
-    Actuation value;
-    Mode mode = Mode::Angle;
+    Mode mode = Mode::Angle; // 标签在前：Angle 那一支可只写 `{.target = g}`
+
+    // ── Mode::Angle ──
+    Actuation target{}; // 目标作动量（[0]=水平角 [1]=俯仰角）
+
+    // ── Mode::Direc ──
+    // **方向是枚举、速度是两个无符号数**——协议本就是这三样（见 SqafVocab::buildMove），
+    // UI 那头也本就是八个离散方向键。从前这里存的是"带符号速度 Actuation"，两头的枚举形态
+    // 被压进 double 的符号再解回来，白过两道转换；2026-09-04 复原。
+    SqafVocab::Direction dir = SqafVocab::Stop;
+    quint8 hSpeed = 0; // 水平轴速度（该方向用不到此轴时给 0）
+    quint8 vSpeed = 0; // 俯仰轴速度（同上）
 };
 
 // ── SqafCollector：一次尝试的收集器（语义解析 + 判到位一站）────────────────────────
@@ -163,8 +173,8 @@ public:
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
             return false; // 速度未归零：仍在转
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(angle_[0] - meta_.value[0]) >= SqafConfig::angleTol ||
-             std::abs(angle_[1] - meta_.value[1]) >= SqafConfig::angleTol))
+            (std::abs(angle_[0] - meta_.target[0]) >= SqafConfig::angleTol ||
+             std::abs(angle_[1] - meta_.target[1]) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
@@ -207,15 +217,15 @@ class SqafSpec final : public RunSpec<SqafCollector>
 public:
     explicit SqafSpec(SqafMoveMeta meta) : meta_(std::move(meta)) {}
 
-    // 命令按 mode 现场成词（定位双包 / 移动单包）。Direc 的 Actuation→整数速度是此处的速率
-    // 解释（符号即方向、绝对值即速度，全零 = 停止）。看门狗换斗重发即原样再发本表。
+    // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
+    // 两支都是**直取 meta 字段下发**：Direc 那支从前要 lround + 符号反推方向，现在 meta 里
+    // 存的就是方向枚举与两轴速度，此处零转换。
     [[nodiscard]] QList<QByteArray> buildStart() const override
     {
         if (meta_.mode == SqafMoveMeta::Mode::Angle)
-            return {SqafVocab::buildLongitude(meta_.value[0]),
-                    SqafVocab::buildLatitude(meta_.value[1])};
-        return {SqafVocab::buildMove(static_cast<int>(std::lround(meta_.value[0])),
-                                     static_cast<int>(std::lround(meta_.value[1])))};
+            return {SqafVocab::buildLongitude(meta_.target[0]),
+                    SqafVocab::buildLatitude(meta_.target[1])};
+        return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
     }
 
     // 停机命令：让云台真正停转（打断 / 交付后拆机都发它）。

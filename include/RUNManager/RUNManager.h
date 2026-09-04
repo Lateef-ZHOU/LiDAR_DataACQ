@@ -119,7 +119,7 @@ private:
                 // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
                 // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
                 // g 不可 move：看门狗重发要原样再取。
-                RunItem move{ptz_, ptz_.makeSpec(SqafMoveMeta{.value = g})};
+                RunItem move{ptz_, ptz_.makeSpec(SqafMoveMeta{.target = g})};
                 if (!co_await RunAwaiter(move))
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
