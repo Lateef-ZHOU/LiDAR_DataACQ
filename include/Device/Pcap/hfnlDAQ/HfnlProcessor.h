@@ -20,7 +20,7 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
-#include "Device/Pcap/AcqSaver.h"        // 族级落盘：原始帧 / 功率谱 / 风廓线
+#include "Device/Pcap/AcqSaver.h"        // 族级落盘：功率谱 / 风廓线（rawData 那条已处决）
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h" // 本卡落盘：径向风（HOM/CDL 四列硬编 JSON 键）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -84,11 +84,11 @@ private:
 // 语义 COW 浅拷，lambda 与本函数互不干扰。
 //
 // 顺序：
-//   1. extractHOM   → 3D HOM     → homSpec
+//   1. extractHOM   → 3D HOM     → homSpec（原始帧不再落盘，见 AcqSaver 类注）
 //   2. extractCDL   → 3D CDL     → cdlSpec
 //   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
-//   5. 落盘原始帧 + 径向风
+//   5. 落盘径向风
 //   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
@@ -100,9 +100,6 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
     const AcqMeta &meta = collector->meta(); // 斗活着即 meta 活着（份额保着）
     if (frame.isEmpty())
         return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
-
-    // 0. 落盘原始帧
-    AcqSaver::saveRawFrame(frame, meta);
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);

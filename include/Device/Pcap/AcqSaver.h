@@ -1,6 +1,5 @@
 #pragma once
 #include <thread>
-#include <QByteArray>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -14,20 +13,23 @@
 #include "Device/Pcap/AcqMeta.h"   // AcqMeta（路径辅助 sessionDir/fileStem/timeStem 在它身上）
 
 // ============================================================
-// AcqSaver.h — 数采族的**族级落盘**：三类与型号无关的产物各一条例程。
+// AcqSaver.h — 数采族的**族级落盘**：两类与型号无关的产物各一条例程。
 //
 // 抽取判据同 AcqMeta（"数数族里第二个成员用不用它"），但这次证据强得多——不是预判第二张卡
-// 将来要用，而是**这三条例程本来就一个型号字节都没碰**：
-//   · saveRawFrame    —— 帧是 QByteArray 裸值，路径全从 meta 现算；
+// 将来要用，而是**这两条例程本来就一个型号字节都没碰**：
 //   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（VTK3DController
 //                        硬绑 vtkUnsignedLongLongArray），故任何卡的谱进图之前都已加宽到它；
 //   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物。
+//
+// **原始帧落盘（saveRawFrame → Rawdata/）已于 2026-09-04 处决**：现场用户反映该数据用途不大，
+// 而它与 rawSpec 是同一份信息的两个阶段——rawData 要解包 + 运算一次才成 rawSpec，留后者即可。
+// 代价是**不能再从原始字节重算谱**（抽谱若有 bug 无从回溯），这是用户权衡后的取舍，非疏漏。
 // 留在型号夹的只有 HfnlSaver::saveRadialWind：那条把 HOM/CDL 四列硬编进 JSON 键名，是国实卡
 // 双通道的形制，换张卡就不是这几个键。
 //
 // **不与 HfnlSaver 建继承关系**：两者都是"静态函数的容器"，没有状态、没有可变点、没有
 // is-a——绑成基类只会为了共享一个 mkpath 而制造类型通路。调用面遂自带分层读感：
-// `AcqSaver::saveRawFrame(...)` 是族级落盘、`HfnlSaver::saveRadialWind(...)` 是本卡落盘。
+// `AcqSaver::saveSpec(...)` 是族级落盘、`HfnlSaver::saveRadialWind(...)` 是本卡落盘。
 //
 // 形制（承自 HfnlSaver，未改）：public save* 是入口（判开关 + 起 detached 线程，立即返回）；
 // private doSave* 是真正在线程里跑的 IO 体。数据全部按值进线程（COW 浅拷 / vtkSmartPointer
@@ -41,12 +43,10 @@ public:
     // （见 HfnlSaver::doSaveRadialWind）。挡起来只会逼出一条纯为借实现的继承。
     static void ensureDir(const QString &path);
 
-    static void saveRawFrame(const QByteArray frame, AcqMeta meta);
     static void saveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
 
 private:
-    static void doSaveRawFrame(const QByteArray frame, AcqMeta meta);
     static void doSaveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void doSaveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
 };
@@ -58,13 +58,6 @@ private:
 inline void AcqSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
 
 // ── 入口：判 save 标志 + 起线程；doSave* 自算路径 ──────
-
-inline void AcqSaver::saveRawFrame(const QByteArray frame, AcqMeta meta)
-{
-    if (!meta.save || frame.isEmpty())
-        return;
-    std::thread(&AcqSaver::doSaveRawFrame, frame, std::move(meta)).detach(); // 帧 COW 份额拷入线程存储（const 形参 move 无益，径直拷）
-}
 
 inline void AcqSaver::saveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
 {
@@ -80,16 +73,6 @@ inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QString 
     if (result.hSpeed.isEmpty())
         return;
     std::thread(&AcqSaver::doSaveWindProfile, result, std::move(sessionDir), std::move(tag)).detach();
-}
-
-// [独立线程] 原始帧 → Rawdata/<sessionDir>/<fileStem>.bin
-inline void AcqSaver::doSaveRawFrame(const QByteArray frame, AcqMeta meta)
-{
-    const QString dir = "Rawdata/" + meta.sessionDir();
-    ensureDir(dir);
-    QFile f(dir + "/" + meta.fileStem() + ".bin");
-    if (f.open(QIODevice::WriteOnly))
-        f.write(frame.constData(), frame.size());
 }
 
 // [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin

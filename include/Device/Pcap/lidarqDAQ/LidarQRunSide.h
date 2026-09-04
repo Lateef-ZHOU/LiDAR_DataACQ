@@ -118,20 +118,25 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 // 只留一个缓冲。也不设逐包命中位图：**用计数代替**，收满 packetsPerFrame() 个包即齐；
 // 重复包（同一 idx 到达两次）会让计数虚高，但 UDP 同包重发概率不存在，真要防就得引回位图，
 // 那份开销正是要避免的（2026-09-03 用户裁定：接受）。
+// **换帧不清缓冲**（2026-09-04）：正常通路上"计数收满"即"每个分片位置都被本帧写过"，那一趟
+// fill 白跑。代价是把无位图这一注**押得更实**：从前重复包凑满计数时，没收到的那片读到确定的
+// 0（一眼可辨的空带）；现在读到的是上一帧同位置的字节——像真数据的陈旧数据。两者都是错的，
+// 后者更难当场看出。缓冲仍在构造期整帧零填一次，故首帧之前不存在未初始化内存。
 class LidarQCollector final : public Collector
 {
 public:
     // geo 定形状、meta 定出处（本斗的盖章底稿）。缓冲整帧一次备齐并清零：本卡按包序**直接
     // 落位**（不是尾附），故必须先有位置可写——这与 HfnlCollector 的 reserve 是两种形制，
-    // 同因"斗即 per-attempt，构造本身就是这轮从头收"。
+    // 同因"斗即 per-attempt，构造本身就是这轮从头收"。**本处的清零是唯一一次**（换帧只清
+    // 计数，见 feed），它保证首帧之前没有未初始化内存。
     LidarQCollector(const LidarQGeometry &geo, AcqMeta meta)
         : geo_(geo), meta_(std::move(meta)), buf_(geo.bytesPerFFT(), '\0')
     {
     }
 
     // [worker] 进料 + 判齐一口：长度 / 魔数 / 包序任一不合规即丢弃继续收（false）。
-    // 帧号变了（含首包：frameId_ 出生态为空，天然判"变了"）即**弃旧启新**：清空缓冲 + 计数
-    // 归零，上一次没收完的残留不会带进新帧。
+    // 帧号变了（含首包：frameId_ 出生态为空，天然判"变了"）即**弃旧启新**：计数归零，本帧
+    // 从头收起。缓冲不清——理由与代价见类注。
     bool feed(const QByteArray &raw) override
     {
         if (raw.size() != geo_.packetSize)
@@ -147,8 +152,8 @@ public:
         if (!frameId_ || frameId != *frameId_) // 新帧（含首包）：弃旧启新
         {
             frameId_ = frameId;
-            buf_.fill('\0'); // 先清空——本帧未收到的分片保持"确定的空"，不留上一帧的字节
-            count_ = 0;
+            count_ = 0; // **只清计数，不清缓冲**：交付的前提是计数收满，收满即每个分片位置都被
+                        // 本帧写过，旧字节无一幸存——那一趟 fill 在正常通路上是纯浪费。
         }
         const int base = (packetIndex - 1) * geo_.bytesPerPacket();
         std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());

@@ -13,7 +13,7 @@
 
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/WindProfile.h" // 多波束 → 风廓线（同上）
-#include "Device/Pcap/AcqSaver.h"  // 族级落盘：原始帧 / 功率谱 / 风廓线
+#include "Device/Pcap/AcqSaver.h"  // 族级落盘：功率谱 / 风廓线（rawData 那条已处决）
 #include "Device/Pcap/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -83,12 +83,16 @@ private:
 // ============================================================
 
 // [worker 线程] 顺序：
-//   1. 落盘原始帧
-//   2. 抽谱（加宽）→ 3D → 异步落盘
-//   3. RadialWind → 2D 风速 + CNR
-//   4. 按 meta.phase 累积风廓线：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并就地反演（move 出 batch → 喂风羽图 + 按 meta.save 落盘）。前 1-3 步与
+//   1. 抽谱（加宽）→ 3D → 异步落盘（rawSpec）
+//   2. RadialWind → 2D 风速 + CNR
+//   3. 按 meta.phase 累积风廓线：None 不入组 / First 清空后入 / Middle 续入 /
+//      Last 入组并就地反演（move 出 batch → 喂风羽图 + 按 meta.save 落盘）。前 1-2 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
+// **原始帧不落盘**：本卡的帧本就是谱本身（抽谱只做加宽），与 rawSpec 是同一份信息；族级
+// rawData 那条已整体处决（见 AcqSaver 类注）。
+// **落盘标签 "rawSpec"**：国实卡那两个标签（"HOM"/"CDL"）是它两个光学通道的名字，本卡单通道
+// 无通道名可用，遂取产物名——`Rawspec/rawSpec_<ts>.bin` 与 `Windprofile/rawSpec_<session>.txt`。
+// （风廓线那份带 "rawSpec" 读着别扭，它毕竟不是谱；若日后本卡的通道有了正式名字，两处一并换。）
 // **本卡不落径向风 txt**：那条（HfnlSaver::saveRadialWind）把 HOM/CDL 四列硬编进 JSON 键名，
 // 是国实卡双通道的形制；本卡单通道的键名尚未定，等格式定了再在自家 LidarQSaver 里写。
 inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> collector)
@@ -103,14 +107,11 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     if (frame.isEmpty())
         return;
 
-    // 0. 落盘原始帧
-    AcqSaver::saveRawFrame(frame, meta);
-
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto spec = extractSpectrum(frame, geo_.row * geo_.col);
     QMetaObject::invokeMethod(&spec3D_, [&w = spec3D_, spec]
                               { w.updateSpectrum(spec); }, Qt::QueuedConnection);
-    AcqSaver::saveSpec(meta, spec, QStringLiteral("FFT"));
+    AcqSaver::saveSpec(meta, spec, QStringLiteral("rawSpec"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
     const auto [ws, cnr] = RadialWind::Calc(spec, geo_.row, geo_.col,
@@ -142,7 +143,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
                                        s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("FFT"));
+                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("rawSpec"));
         }
         break;
     }
