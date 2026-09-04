@@ -1,11 +1,11 @@
 #pragma once
-#include <cmath> // lround（角→码 / 速度分量 → 整数速度字节）
+#include <cmath> // lround（角→码）+ abs（判贴近目标）
 #include <utility>
 #include <QByteArray>
 #include <QList>
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::value——角度目标 / 带符号速度的作动量词汇）
+#include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::target——角度目标的作动量词汇）
 #include "Device/Serial/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/Serial/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
 #include "Device/RunBase.h" // Collector / RunSpec 两契约基类
@@ -147,10 +147,16 @@ struct SqafMoveMeta
 };
 
 // ── SqafCollector：一次尝试的收集器（语义解析 + 判到位一站）────────────────────────
-// Handle 成帧后上抛恰一完整已过关帧（PelcoFrame::Size 步长切帧循环对单帧退化兼容，防御性
-// 保留）：折进滑窗 [cur_h, cur_v, prev_h, prev_v]，本批出现过经纬度应答才判到位，顺手刷状态
-// 栏实时角度。判到位 = 速度归零（cur == prev——设备同源同精度，严格 ==）+ Angle 模式再判贴近
-// 目标（target/angleTol 从 meta/宪法取）。
+// **进料恰一帧**：SerialHandle::onRX 摘首帧后 Decode 上抛，契约写死"恒为恰一完整已过关帧，
+// 不裹尾"，故本口按单帧解析——与同官邸的 SqafDevice::onStream 读法一致（同一份上抛，两灶
+// 本就该同形）。
+// [2026-09-04 删] 此处曾有一个"按 PelcoFrame::Size 步长切帧"的循环，名为对多帧退化兼容。它
+// 恒只跑一次（死码），且**防错了方向**：真来一批多帧时逐帧折窗会让 cur/prev 变成同一批内相邻
+// 两帧的比较，两个几乎同时刻的采样几乎必然相等 → 当场误判到位。那道"防御"制造的正是它要防的
+// 故障。
+// 折进滑窗 [cur_h, cur_v, prev_h, prev_v]：先滑窗、再写新值。判到位 = 速度归零
+// （cur == prev——设备同源同精度，严格 ==）+ Angle 模式再判贴近目标（target/angleTol 从
+// meta/宪法取）。
 //
 // **滑窗随斗走（一次尝试一只新的，零初始化）**，不再是官邸的跨 run 长寿成员。旧注曾主张
 // 「跨 run 持续跟踪不清零」更正确，实则相反：长寿滑窗在新 run 首帧到达时 prev 仍是**上一轮
@@ -162,14 +168,29 @@ class SqafCollector final : public Collector
 public:
     explicit SqafCollector(SqafMoveMeta meta) : meta_(std::move(meta)) {}
 
-    // [worker] 进料 + 判齐一口：true = 到位。
-    bool feed(const QByteArray &frames) override
+    // [worker] 进料 + 判齐一口：true = 到位。**收恰一帧**——SerialHandle::onRX 摘首帧后
+    // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
+    // SqafDevice::onStream 同形（同一份上抛，两灶的读法本就该一致）。
+    // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
+    bool feed(const QByteArray &frame) override
     {
-        bool got = false;
-        for (qsizetype i = 0; i + PelcoFrame::Size <= frames.size(); i += PelcoFrame::Size)
-            got |= fold(frames.constData() + i);
-        if (!got)
-            return false; // 无经纬度应答：继续等
+        if (frame.size() < PelcoFrame::Size)
+            return false; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
+        const auto *p = reinterpret_cast<const quint8 *>(frame.constData());
+        const quint16 code = qFromBigEndian<quint16>(p + 4);
+        switch (static_cast<SqafVocab::RxFrame>(p[3]))
+        {
+        case SqafVocab::RxFrame::Longitude:
+            angle_[2] = angle_[0]; // 先滑窗
+            angle_[0] = SqafVocab::Code2Longitude(code); // 再写新值
+            break;
+        case SqafVocab::RxFrame::Latitude:
+            angle_[3] = angle_[1];
+            angle_[1] = SqafVocab::Code2Latitude(code);
+            break;
+        default:
+            return false; // 非经纬度应答：不折窗、不判到位
+        }
         if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
             return false; // 速度未归零：仍在转
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
@@ -185,26 +206,6 @@ public:
     [[nodiscard]] Actuation measured() const { return {angle_[0], angle_[1]}; }
 
 private:
-    // 单帧折入滑窗：经度 / 纬度各维护 cur/prev；返回是否为经纬度应答帧（未知帧型不折）。
-    bool fold(const char *frame)
-    {
-        const auto *p = reinterpret_cast<const unsigned char *>(frame);
-        const quint16 code = qFromBigEndian<quint16>(p + 4);
-        switch (static_cast<SqafVocab::RxFrame>(p[3]))
-        {
-        case SqafVocab::RxFrame::Longitude:
-            angle_[2] = angle_[0];
-            angle_[0] = SqafVocab::Code2Longitude(code);
-            return true;
-        case SqafVocab::RxFrame::Latitude:
-            angle_[3] = angle_[1];
-            angle_[1] = SqafVocab::Code2Latitude(code);
-            return true;
-        default:
-            return false;
-        }
-    }
-
     const SqafMoveMeta meta_; // 本次运动的意图（判到位以它为参照）
     // [仅 worker] 判到位专用滑窗 [cur_h, cur_v, prev_h, prev_v]——**四长**是因为判"速度归零"
     // 要拿当前值跟上一次比。实时回显那一灶只需两长（见 SqafDevice::onStream），两灶各持各的。
