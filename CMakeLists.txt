@@ -122,7 +122,9 @@ set(INCLUDE_FILES
         # Pcap 型号层（MCZT46 电机云台 mcztGMB）：走同族 pcap/UDP 的**云台**——正因为它，
         # 采集词汇不能挂 Pcap 族根（见 Device/Acq/AcqMeta.h 头注）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztVocab.h      # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztRunSide.h    # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame（收集器/规格待建）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztConfig.h     # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab，不开第二本账）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztRunSide.h    # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame + McztCollector + McztSpec
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztDevice.h     # 型号官邸（make* 规格出口族直接返 Spec + 告警复位/标零直发口 + 常态灶实时角度 + kModel）
         # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 
         # 全局配置

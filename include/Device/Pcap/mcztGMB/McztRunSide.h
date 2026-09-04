@@ -1,14 +1,17 @@
 #pragma once
+#include <cmath>   // std::abs（判贴近目标）
+#include <utility> // std::move
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Device/Pcap/mcztGMB/McztVocab.h" // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
+#include "Algorithm/SO3.h" // Actuation（实测作动量读口）
+#include "Device/Pcap/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
+#include "Device/Pcap/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
+#include "Device/RunBase.h"                 // Collector / RunSpec 两契约基类
 
 // ============================================================
-// McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**。
-// 现有：运动参数 McztMoveMeta + 成帧 buildFrame。
-// 待建：McztCollector（200Hz 回传流的判到位）与 McztSpec（收 meta，buildStart 即成帧）——
-//       两者一并落地，因为 RunSpec 是按收集器型参数化的，Spec 立不起来除非 Collector 先在。
+// McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：运动参数 + 成帧 + 收集器 + 规格。
+// 官邸单独住 McztDevice.h（分家理由同族内三家：重依赖只挂官邸一侧）。
 //
 // **为什么 meta 恰是 8 个字段**：线上那一帧的可变部分正好是 8 个槽位——两个命令字节 + 两组
 // {速度, 定位角/扇扫起始角, 扇扫终止角}。meta 用工程量（度、度/秒）表达同样的 8 样，
@@ -75,3 +78,118 @@ struct McztMoveMeta
     p[DownTailOff + 1] = TailLo;
     return frame;
 }
+
+// ============================================================
+// McztCollector — 一次尝试的收集器：上行帧校验 + 语义解析 + 判到位一站。
+//
+// **进料是裸 UDP 载荷**：PcapHandle::onRX 只拆 UDP 信封（`UDPDatagram(raw).bodyView()`），
+// MCZT 自己的帧头/累加和/帧尾没人替本斗查，故校验在此（同族 LidarQCollector 自查魔数的形制）。
+//
+// **判到位比 sqaf 简单一档**：本协议的上行帧**直接报速度**，不必像 SqafCollector 那样靠相邻
+// 两帧的角度差反推——那边"长寿滑窗在新 run 首帧误判到位"的坑，在这里结构性不存在。
+//
+// 逐轴判据（两轴都满足才算齐）：
+//   · Position           —— 速度码归零 **且** 角度贴近目标（McztConfig::angleTol）；
+//   · Stop               —— 速度码归零；
+//   · Rotate / Scan      —— **恒不满足**：没有停止条件，只能被取消（用户裁定；协议也报不出
+//                           "异常退出"，不做过度设计）；
+//   · Hold / 告警复位 / 标零 —— **空真**：本帧没要求这一轴动，它不该挡住另一轴收工。
+//     （空真这一条是"只动一个轴"能成立的前提——另一轴默认 Hold。）
+// ============================================================
+class McztCollector final : public Collector
+{
+public:
+    explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
+
+    // [worker] 进料 + 判齐一口：true = 两轴皆达成本次意图。
+    bool feed(const QByteArray &raw) override
+    {
+        using namespace McztVocab;
+        if (raw.size() != UpSize)
+            return false; // 长度不对：不认
+        const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
+        if (p[0] != HeadHi || p[1] != HeadLo)
+            return false; // 帧头不对：不认
+        if (p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
+            return false; // 帧尾不对：不认
+        if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
+            return false; // 累加和不符：不认（[2,17)——不含帧头帧尾、不含自身）
+
+        status_ = qFromBigEndian<quint16>(p + UpStatusOff);
+        panSpeedCode_ = qFromBigEndian<quint16>(p + UpPanSpeedOff);
+        tiltSpeedCode_ = qFromBigEndian<quint16>(p + UpTiltSpeedOff);
+        angle_[0] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
+        angle_[1] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
+
+        return satisfied(meta_.panMode, meta_.panStart, angle_[0], panSpeedCode_) &&
+               satisfied(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart, angle_[1], tiltSpeedCode_);
+    }
+
+    // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
+    [[nodiscard]] Actuation measured() const { return {angle_[0], angle_[1]}; }
+    // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。
+    [[nodiscard]] quint16 status() const noexcept { return status_; }
+
+private:
+    // 单轴判据。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只
+    // 有 Position 这一支真读它。
+    [[nodiscard]] static bool satisfied(const McztVocab::AxisCmd mode, const double target,
+                                        const double measured, const quint16 speedCode) noexcept
+    {
+        using McztVocab::AxisCmd;
+        switch (mode)
+        {
+        case AxisCmd::Hold:
+        case AxisCmd::ClearAlarm:
+        case AxisCmd::SetZero:
+            return true; // 空真：本轴没被要求动，不挡另一轴
+        case AxisCmd::Stop:
+            return speedCode == 0;
+        case AxisCmd::Position:
+            return speedCode == 0 && std::abs(measured - target) < McztConfig::angleTol;
+        case AxisCmd::Rotate:
+        case AxisCmd::Scan:
+            return false; // 无停止条件，只能被取消
+        }
+        return false; // 穷尽之外：不认（枚举被扩时宁可不判齐，也不误判）
+    }
+
+    const McztMoveMeta meta_; // 本次运动的意图（判到位以它为参照）
+    // [仅 worker] 最近一帧的实测量。**不设滑窗**：速度是设备直报的，不必反推。
+    double angle_[2] = {};        // [0]=方位角 [1]=俯仰角（°）
+    quint16 panSpeedCode_ = 0;    // 设备码，判"停没停"只看是不是 0，不必转工程量
+    quint16 tiltSpeedCode_ = 0;
+    quint16 status_ = 0;
+};
+
+// ── McztSpec：一次 run 的运动参数（[主] const、随 run 长持）──────────────────────
+class McztSpec final : public RunSpec<McztCollector>
+{
+public:
+    explicit McztSpec(McztMoveMeta meta) : meta_(std::move(meta)) {}
+
+    // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
+    // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(meta_)}; }
+
+    // 停机命令：两轴都停（打断 / 交付后拆机都发它）。停一个本就没动的轴无害。
+    [[nodiscard]] QList<QByteArray> buildStop() const override
+    {
+        return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
+    }
+
+    // 单次尝试时限。**按模式两档**：连续运动（扇扫/循环）没有停止条件，看门狗对它无事可做，
+    // 而它一触发就是"停机 + 重发启动命令"——对连续运动就是周期性顿挫，故给个远超会话的时限
+    // 等价关掉它。其余走常规时限（注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
+    [[nodiscard]] int timeoutMs() const override
+    {
+        return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
+                   ? McztConfig::endlessTimeoutMs
+                   : McztConfig::expectedDurationMs;
+    }
+
+    [[nodiscard]] McztCollector makeCollector() const override { return McztCollector{meta_}; }
+
+private:
+    const McztMoveMeta meta_;
+};

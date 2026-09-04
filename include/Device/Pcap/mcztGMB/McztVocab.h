@@ -106,6 +106,14 @@ enum class AxisCmd : quint8
 }
 [[nodiscard]] inline bool usesEnd(const AxisCmd c) noexcept { return c == AxisCmd::Scan; }
 
+// 本命令是否**没有自然终点**：扇扫在两个角度之间来回、循环一直转圈，两者都不会自己停下
+// （协议也报不出"异常退出"）。规格据此关掉看门狗、收集器据此恒不判到位——这类 run 只能被
+// 取消（用户裁定 2026-09-04：不做过度设计）。
+[[nodiscard]] inline bool isContinuous(const AxisCmd c) noexcept
+{
+    return c == AxisCmd::Rotate || c == AxisCmd::Scan;
+}
+
 // ── 物理量程（协议表写死；两轴各不相同，不共用常量）──────────────────────────
 inline constexpr double PanSpeedMax = 40.0;  // °/s（码 0~400，分辨率 0.1°/s）
 inline constexpr double PanAngleMin = 0.0;   // °（码 0~36000，分辨率 0.01°）
