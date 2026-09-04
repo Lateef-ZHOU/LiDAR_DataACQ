@@ -208,7 +208,11 @@ private:
             return;
         collector_.store(std::make_shared<CollectorT>(run_->spec.makeCollector())); // 换斗
         send(run_->spec.buildStart());
-        watchdog_.start(run_->spec.timeoutMs());
+        // 起表——**非正时限即不设表**（NoWatchdogMs，见 RunBase.h）：结构上没有终点的 run
+        // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ restart 不再被触发，
+        // 本次 run 的唯一出路是取消 / 断联级联，正是那类 run 的语义。
+        if (const int ms = run_->spec.timeoutMs(); ms > 0)
+            watchdog_.start(ms);
     }
 
     // 层级不变量：加锁的前提是 Handle 已激活。

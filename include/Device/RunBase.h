@@ -100,6 +100,14 @@ protected:
 //    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
 using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 
+// ── NoWatchdogMs：RunSpec::timeoutMs 的哨兵——**本次 run 不设看门狗**。
+// 看门狗管的是"一次尝试卡住了"，前提是这次尝试**本该结束**。有的 run 结构上就没有终点
+// （MCZT46 云台的扇扫在两角之间来回、循环一直转圈，只能被取消），对它没有"卡住"可言：表一到
+// 点就是停机 + 重发启动命令，对连续运动即周期性顿挫——那是看门狗在制造故障，不是发现故障。
+// **判据是非正而不只是负**：0 同样无意义（QTimer::start(0) 下一轮事件循环即触发，会退化成
+// 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
+inline constexpr int NoWatchdogMs = -1;
+
 // ── RunSpec：采集参数类（命令 + 时限 + 造收集器）——纯参数侧、[主] const，与 Collector 分家：
 //    Device 长持它（发 buildStart/buildStop、取 timeoutMs、经 makeCollector 换斗），一份参数喂
 //    整个 run 的所有尝试。纯虚即强约束（组合拳之"类逼实现"半边）；型号知识全住具体规格（可拷
@@ -118,6 +126,7 @@ public:
     [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
     // 看门狗周期 = 单次尝试时限 ms（含裕量）：到点未齐即换新斗重发——重试是 Device 内政，
     // 不出协程；重试环的出口 = 交付 / 用户停 / 断联级联。本口不是"重发节拍"以外的任何东西。
+    // **返非正值（约定用 NoWatchdogMs）= 本次 run 不设看门狗**：见该常量注。
     [[nodiscard]] virtual int timeoutMs() const = 0;
 
     // ── 造斗 [主]：现场造一次尝试的收集器（换斗即重试）──

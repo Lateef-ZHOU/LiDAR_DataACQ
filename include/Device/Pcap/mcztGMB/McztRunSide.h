@@ -93,8 +93,11 @@ struct McztMoveMeta
 //   · Stop               —— 速度码归零；
 //   · Rotate / Scan      —— **恒不满足**：没有停止条件，只能被取消（用户裁定；协议也报不出
 //                           "异常退出"，不做过度设计）；
-//   · Hold / 告警复位 / 标零 —— **空真**：本帧没要求这一轴动，它不该挡住另一轴收工。
-//     （空真这一条是"只动一个轴"能成立的前提——另一轴默认 Hold。）
+//   · Hold / 告警复位 / 标零 —— **给自己判真**：本帧没要求这一轴动，它这一半就算交差了。
+//     （这一条是"只动一个轴"能成立的前提——另一轴默认 Hold，自判真、不拖累本轴。）
+//
+// **判据规范（本云台）**：两轴是两个独立维度，**各判各的，最后与真才算到位**。逐轴判据只对
+// 本轴那份要求负责，谁也不替整帧下结论；判齐 = panDone && tiltDone。
 // ============================================================
 class McztCollector final : public Collector
 {
@@ -121,8 +124,15 @@ public:
         angle_[0] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
         angle_[1] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
 
-        return satisfied(meta_.panMode, meta_.panStart, angle_[0], panSpeedCode_) &&
-               satisfied(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart, angle_[1], tiltSpeedCode_);
+        // **两轴是两个独立维度，各判各的，与真才算到位**（本云台的判据规范）。
+        // 逐轴判据只对"本次 run 对这一轴的要求"负责：Hold / 告警复位 / 标零 那几档给**自己**
+        // 判真——它判的仍只是自己那一半，不代表整帧齐了。两个半边合取才是本斗的结论。
+        // 不写成 `a && b` 直接返：短路会让另一轴的判据在某些帧上根本不执行，读代码的人容易
+        // 误以为"另一轴不参与"。两个具名结果摆出来，两个维度就在字面上。
+        const bool panDone = axisDone(meta_.panMode, meta_.panStart, angle_[0], panSpeedCode_);
+        const bool tiltDone =
+            axisDone(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart, angle_[1], tiltSpeedCode_);
+        return panDone && tiltDone;
     }
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
@@ -131,10 +141,11 @@ public:
     [[nodiscard]] quint16 status() const noexcept { return status_; }
 
 private:
-    // 单轴判据。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只
-    // 有 Position 这一支真读它。
-    [[nodiscard]] static bool satisfied(const McztVocab::AxisCmd mode, const double target,
-                                        const double measured, const quint16 speedCode) noexcept
+    // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在
+    // feed 里。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只有
+    // Position 这一支真读它。
+    [[nodiscard]] static bool axisDone(const McztVocab::AxisCmd mode, const double target,
+                                       const double measured, const quint16 speedCode) noexcept
     {
         using McztVocab::AxisCmd;
         switch (mode)
@@ -178,13 +189,13 @@ public:
         return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
     }
 
-    // 单次尝试时限。**按模式两档**：连续运动（扇扫/循环）没有停止条件，看门狗对它无事可做，
-    // 而它一触发就是"停机 + 重发启动命令"——对连续运动就是周期性顿挫，故给个远超会话的时限
-    // 等价关掉它。其余走常规时限（注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
+    // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
+    // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
+    // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
     [[nodiscard]] int timeoutMs() const override
     {
         return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
-                   ? McztConfig::endlessTimeoutMs
+                   ? NoWatchdogMs
                    : McztConfig::expectedDurationMs;
     }
 
