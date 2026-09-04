@@ -106,15 +106,18 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # 数采族连接层：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）；采集参数已归型号夹
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlAcqMeta/ProfilePhase + HfnlCollector + HfnlSpec（三者互咬，与官邸分家断环）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/AcqMeta.h                # 族级采集上下文（save/session/tag/world/phase/frameTime + 路径辅助）+ ProfilePhase
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/AcqSaver.h               # 族级落盘：原始帧 / 功率谱 / 风廓线（三条零型号知识）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlCollector + HfnlSpec（互咬一簇，与官邸分家断环；AcqMeta 已上族根）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
         # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (QByteArray, HfnlAcqMeta) 二元组）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（makeSpec + onCollected 投帧 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 落盘服务（全静态 + 异步；原 FrameSaver——存 HOM/CDL 径向风，实为型号知识）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 本卡落盘：只剩径向风（HOM/CDL 四列硬编 JSON 键名，实为型号知识；族级三条已上迁 AcqSaver）
         # Pcap 型号层（国耀卡 lidarqDAQ）：常发流采集卡——无启动命令，靠帧号 + 包序重组整帧
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQRunSide.h # 运行侧：协议常量 + LidarQGeometry（两卡预设） + LidarQCollector + LidarQSpec
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQDevice.h  # 型号官邸（makeSpec + 累积时间直发口；消费者未定，onCollected 未覆写）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQDevice.h  # 型号官邸（makeSpec + onCollected 投帧 + 累积时间直发口 + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 风廓线 + 三路数据汇（物理常量占位待实测）
         # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 
         # 全局配置
@@ -143,6 +146,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/SO3.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/RadialWind.h    # 谱 → 逐门径向风速/CNR（原 HfnlWorker 私有静态，零型号知识故归位算法层，两卡共用）
         ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalibration.h
         # （原 include/FrameProcessor/ 夹已解散：ProcessTask/FrameSaver 前缀化迁 hfnlDAQ，见上）

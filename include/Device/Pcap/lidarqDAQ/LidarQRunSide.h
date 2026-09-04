@@ -39,6 +39,24 @@ inline constexpr int PacketIndexOffset = 6;
 // 帧率未知，此数是安全起见给的宽松占位（远大于预期一帧的到达耗时），**接机测出实际帧率
 // 后必须回填**，同 HfnlConfig::gainMax 等"范围待确认"标记同类性质。
 inline constexpr int WatchdogMs = 2000; // 范围待确认——占位，接机校准
+
+// ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
+// **两条都是占位**（2026-09-04 用户裁定：先按 1 写，把代码打通，实测/问到再回填）。参考工程
+// 一个物理常量都没有——它的 VTKWSCNR2DPlot 是空壳，压根不算风速，故无值可抄。对照国实卡的
+// 真值形态：HfnlConfig::homFreq2WsSlope = 500./1024.*1.55/2.（采样率 / FFT 点数 × 波长 / 2），
+// homDBinDist = 150.——本卡的对应两数需要采样率、FFT 点数、激光波长、门宽才能算出。
+inline constexpr double Freq2WsSlope = 1.0; // **占位**：bin → m/s 的斜率，待实测常量回填
+inline constexpr double DBinDist = 1.0;     // **占位**：米/距离门，待实测回填（2D 距离轴 + 风廓线高度都用它）
+
+// ── 绘图显示范围 ────────────────────────────────────────────────────────────
+// 3D 功率谱值域：本卡谱元素是 quint16，物理上界就是 65535——**这一条不是占位**，是确定值。
+inline constexpr qint64 Plt3dValMin = 0;
+inline constexpr qint64 Plt3dValMax = 65535;
+// CNR ±25 dB 是物理范围，与型号无关（同 HfnlConfig::plt2dCnr*）。
+inline constexpr int Plt2dCnrMin = -25;
+inline constexpr int Plt2dCnrMax = 25;
+// 风羽图时间窗容量（≈24h @ 10s/列，同国实卡）。
+inline constexpr int BarbMaxColumns = 8640;
 } // namespace LidarQConfig
 
 // ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，
@@ -56,6 +74,23 @@ struct LidarQGeometry
     [[nodiscard]] constexpr int bytesPerPacket() const noexcept { return packetSize - LidarQConfig::HeaderSize; }
     // 现算不存：派生量只有一份账，改行/列/包长不会有第二处忘记同步。
     [[nodiscard]] constexpr int packetsPerFrame() const noexcept { return bytesPerFFT() / bytesPerPacket(); }
+
+    // ── 物理/显示派生量（现算不存，同上：换 Freq2WsSlope / DBinDist 只改常量店一处）──
+    // 零多普勒落在**中心 bin**——这是任何 FFT 多普勒谱的结构事实，不是待测常数，故截距由
+    // 斜率推出（形制承自 HfnlConfig::homFreq2WsIntercept = -homSpecFreq*slope/2）。遂占位期
+    // 只有斜率一个数是假的，真斜率一到，截距与量程自动跟对。
+    [[nodiscard]] constexpr double freq2WsIntercept() const noexcept
+    {
+        return -col * LidarQConfig::Freq2WsSlope / 2.0;
+    }
+    // 风速显示量程：谱只有 col 个 bin，风速必落在 ±(col/2·slope) 内——量程随斜率自适应，
+    // 不硬编 ±60（国实卡那两个数是真斜率下的物理范围，占位期照抄会把整条曲线画到框外）。
+    [[nodiscard]] constexpr double wsAbsMax() const noexcept
+    {
+        return col * LidarQConfig::Freq2WsSlope / 2.0;
+    }
+    // 距离轴上界 = 门数 × 门距。
+    [[nodiscard]] constexpr double distMax() const noexcept { return row * LidarQConfig::DBinDist; }
 
     // ── 两张卡的预设：**本型的值，故做本型的静态成员**（用法 LidarQGeometry::Geo450x200）。
     //    数值来自各自部署工程的 GlobalParams.h 实测，均整除：

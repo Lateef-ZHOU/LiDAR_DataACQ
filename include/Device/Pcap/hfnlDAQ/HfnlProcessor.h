@@ -17,7 +17,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Algorithm/GaussFit.h"
+#include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
 #include "Device/Pcap/AcqSaver.h"        // 族级落盘：原始帧 / 功率谱 / 风廓线
@@ -59,12 +59,6 @@ private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
-    // 裸值对（QVector 是 COW 值类，指针壳一层不留）。
-    using WindCNR = std::pair<QVector<double>, QVector<double>>;
-
-    static WindCNR computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
-                                  const int &rows, const int &cols,
-                                  const double &slope, const double &intercept);
 
     // ── 下游（主线程对象，worker 经引用读指针投事件）──
     VTK3DController &hom3D_;
@@ -92,8 +86,8 @@ private:
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec
 //   2. extractCDL   → 3D CDL     → cdlSpec
-//   3. WindCNR(HOM) → 2D HOM ×2  → homWS / homCNR
-//   4. WindCNR(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
+//   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
+//   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘原始帧 + 径向风
 //   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
@@ -123,16 +117,16 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
     AcqSaver::saveSpec(meta, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
-    const auto [homWS, homCNR] = computeWindCNR(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
-                                                HfnlConfig::homFreq2WsSlope, HfnlConfig::homFreq2WsIntercept);
+    const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
+                                                 HfnlConfig::homFreq2WsSlope, HfnlConfig::homFreq2WsIntercept);
     QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homWS]
                               { w.updateWS(homWS); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homCNR]
                               { w.updateCNR(homCNR); }, Qt::QueuedConnection);
 
     // 4. CDL 2D 风速 + CNR
-    const auto [cdlWS, cdlCNR] = computeWindCNR(cdlSpec, HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq,
-                                                HfnlConfig::cdlFreq2WsSlope, HfnlConfig::cdlFreq2WsIntercept);
+    const auto [cdlWS, cdlCNR] = RadialWind::Calc(cdlSpec, HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq,
+                                                 HfnlConfig::cdlFreq2WsSlope, HfnlConfig::cdlFreq2WsIntercept);
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlWS]
                               { w.updateWS(cdlWS); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
@@ -220,30 +214,6 @@ HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
     return arr;
 }
 
-// 信号功率 = sqrt(2π)·|A·w|；噪声 = |d|·cols；CNR = 10·log10(signal/noise)。
-inline HfnlWorker::WindCNR
-HfnlWorker::computeWindCNR(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
-                               const int &rows, const int &cols,
-                               const double &slope, const double &intercept)
-{
-    constexpr double kPi = 3.14159265358979323846; // 原 M_PI，换 constexpr 避免宏污染
-    const quint64 *buf = spec->GetPointer(0);
-    QVector<double> ws(rows);
-    QVector<double> cnr(rows);
-    double *const wsOut = ws.data();   // 循环前取写指针：detach 检查一次在此，omp 体内零 COW 判
-    double *const cnrOut = cnr.data(); // （对仗 extract* 的 GetPointer(0) 范式）
-#pragma omp parallel for
-    for (int row = 0; row < rows; ++row)
-    {
-        const quint64 *rowBuf = buf + row * cols;
-        const GaussFit::Params p = GaussFit(rowBuf, cols).params; // 构造即拟合，取参数
-        const double signal = std::sqrt(2.0 * kPi) * std::abs(p.A * p.w);
-        const double noise = std::abs(p.d) * cols;
-        wsOut[row] = p.x0 * slope + intercept;
-        cnrOut[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
-    }
-    return {std::move(ws), std::move(cnr)}; // 拥有型交付：move 归对（非 const 局部，move 合法）
-}
 
 // ============================================================
 // HfnlProcessor — 频谱处理 + 风廓线累积 + 数据汇（六图）拥有者（header-only）。

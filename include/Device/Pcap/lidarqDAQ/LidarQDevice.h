@@ -1,22 +1,19 @@
 #pragma once
 #include <memory>
 #include <QByteArray>
-#include "Device/Pcap/AcqSaver.h"                // 族级落盘：原始帧（本卡现阶段的唯一消费者）
-#include "Device/Pcap/PcapDevice.h"              // 族级连接机制 PcapHandle
-#include "Device/Pcap/lidarqDAQ/LidarQRunSide.h" // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
+#include "Device/Pcap/PcapDevice.h"               // 族级连接机制 PcapHandle
+#include "Device/Pcap/lidarqDAQ/LidarQProcessor.h" // 本卡处理器（值成员，含三路数据汇）
+#include "Device/Pcap/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
 
 // ============================================================
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，
 // 分家理由同 hfnlDAQ：重依赖只挂官邸一侧，运行侧那一簇不背它）。
 //
-// **本卡现阶段还没有处理器**（对仗 hfnlDAQ 的 HfnlProcessor）：谱怎么算风速、CNR 与风廓线
-// 尚未定形，而参考工程给不了范本——其 VTKWSCNR2DPlot.h/.cpp 是**空壳**（14/27 字节，只有
-// 一行 include），全工程实际只做 3D 谱面 + 原始帧落盘；GlobalParams.h 里一个物理常量都没有
-// （采样率 / 波长 / 门距 / 频率→风速的斜率截距全缺）。算法层遂留白，等实测常量。
-//
-// **但落盘不必等**：原始帧落盘一个型号字节都不碰，族级 AcqSaver::saveRawFrame 现成——这已是
-// 参考工程 DAQManager::SaveData() 的全部持久化行为。故 onCollected 就地落盘；处理器落地后
-// 此处改投 processor_，落盘随之迁进 worker（同国实卡形制）。
+// 处理器 LidarQProcessor 已落地（2026-09-04）：管线与国实卡同形（谱 → 3D / 径向风 → 2D /
+// 风廓线 → 风羽图 + 三类落盘），**但两个物理常量是占位**（LidarQConfig::Freq2WsSlope /
+// DBinDist = 1，待实测回填）——参考工程给不了值：其 VTKWSCNR2DPlot.h/.cpp 是**空壳**
+// （14/27 字节，只有一行 include），压根不算风速，两份 GlobalParams.h 里一个物理常量都没有。
+// 占位期风速数值无物理意义，**但管线是真的**：真常量一到只改常量店一处。
 // ============================================================
 
 // ============================================================
@@ -34,9 +31,13 @@ class LidarQDevice final : public Device<PcapHandle, LidarQSpec>
 
 public:
     LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : Device(statusBar, parent), geo_(geo)
+        : Device(statusBar, parent), geo_(geo), processor_(geo, statusBar)
     {
     }
+
+    // 帧处理器出借（挂载口）：处理器是型号类型，模板层给不了。投帧走本官邸的 onCollected，
+    // 不经此口——此口只为上层取 widget 挂载。
+    [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
     // 规格出口：UI/编排层只给族级采集上下文 meta（这一帧从哪来），本卡规格 geo 是官邸自带的
     // 出生属性，不经调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(meta)};`。
@@ -46,14 +47,11 @@ public:
     bool sendAccumulationTime(const quint16 seconds) const { return send({buildAccumulationTime(seconds)}); }
 
 private:
-    // [worker 线程] 判齐当场：本卡暂无处理器，就地按 meta.save 落原始帧（saveRawFrame 自判
-    // 开关、拷一份 COW 份额起 detached 线程即返回，不在采集线程上做 IO）。**份额原样收下、
-    // 就地自解**——取材归消费端。处理器落地后此处改成 processor_.submit(collector)。
+    // [worker 线程] 判齐当场：**份额原样转交处理器，不拆包**（帧与 meta 本就都在斗里，拆了
+    // 再拼是白过一道手——代客解引用禁令，取材归消费端）。submit 是队列连接，本线程不阻塞。
     void onCollected(const std::shared_ptr<const LidarQCollector> &collector) override
     {
-        if (!collector)
-            return;
-        AcqSaver::saveRawFrame(collector->frame(), collector->meta());
+        processor_.submit(collector);
     }
 
     // 0xAA 参数帧 payload 成帧（词汇内核，同 Hfnl 的 buildParams 形制）：AA + 命令字 +
@@ -66,4 +64,5 @@ private:
     }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
+    LidarQProcessor processor_; // 帧处理器（值成员，与设备同生；geo_ 声明在前 → 构造时已可用）
 };
