@@ -1,124 +1,58 @@
 #pragma once
 #include <cmath>
 #include <thread>
-#include <QByteArray>
-#include <QDateTime>
-#include <QDir>
 #include <QFile>
+#include <QIODevice>
 #include <QString>
 #include <QTextStream>
 #include <QVector>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // AcqMeta（本卡采集参数——路径辅助在 meta 身上）
-#include "Algorithm/WindProfile.h"
+#include "Device/Pcap/AcqSaver.h" // 族级落盘（原始帧 / 功率谱 / 风廓线）+ ensureDir
 
 // ============================================================
-// HfnlSaver — 落盘服务（全静态 + 异步，无状态）：不需要实例、不继承 QObject。
-// 两层命名规范：public save* 是入口（判开关 + 起 detached 线程，立即返回）；private
-// doSave* 是真正在线程里跑的 IO 体。一帧的三类产物（原始帧 / 功率谱 / 径向风）各起一条
-// 线程并行落盘——三类互相独立，并行最省墙钟。
-// 数据交付：全部按值传给各 doSave*（值语义 COW 浅拷；vtkSmartPointer 转 refcount），与
-// 来源完全解耦——来源可在入口返回后即亡，每条线程各自持有自己那份数据到 IO 结束；
-// 不取裸指针、不靠 const& 延寿。
-// 低帧率 LiDAR：起线程开销可忽略；异步换来 worker 永不卡在磁盘 IO 上。代价：detached
-// 线程不 join，进程退出时若仍在写，文件可能截断——可接受。
+// HfnlSaver — 国实卡**本卡专属**的落盘：只剩径向风一条。
+// 族级三条（saveRawFrame / saveSpec / saveWindProfile）已于 2026-09-04 上迁 AcqSaver——
+// 它们一个型号字节都没碰。留下这条的理由是实打实的型号知识：**HOM/CDL 四列硬编进 JSON
+// 键名**（"Vrhom"/"CNRhom"/"Vrcdl"/"CNRcdl"），那是国实卡双通道的形制，换张卡就不是这几个键。
+// 与 AcqSaver 无继承关系（两者都只是静态函数的容器，没有 is-a）：本类需要 mkpath 时直接
+// 调 AcqSaver::ensureDir。调用面遂自带分层读感——族级落盘写 AcqSaver::，本卡落盘写 HfnlSaver::。
+// 形制承自族级基准（public save* 判开关 + 起 detached 线程；private doSave* 是 IO 体；
+// 数据按值进线程，与来源解耦）。
 // ============================================================
 class HfnlSaver
 {
 public:
-    // 处理产物词汇：帧 = QByteArray 裸值、风速/CNR 列 = const QVector<double> 按值流通、
-    // 谱 = vtkSmartPointer（侵入式引用计数句柄，拼写就地不藏别名）；出处 = AcqMeta。
-
-    static void saveRawFrame(const QByteArray frame, AcqMeta meta);
-    static void saveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
+    // 处理产物词汇：风速/CNR 列 = const QVector<double> 按值流通；出处 = AcqMeta。
     static void saveRadialWind(AcqMeta meta,
                                const QVector<double> homWS, const QVector<double> homCNR,
                                const QVector<double> cdlWS, const QVector<double> cdlCNR);
-    static void saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
 
 private:
-    // 各 doSave* 收 meta（自算路径）+ 数据；各自独立线程执行。
-    static void doSaveRawFrame(const QByteArray frame, AcqMeta meta);
-    static void doSaveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void doSaveRadialWind(AcqMeta meta,
                                  const QVector<double> homWS, const QVector<double> homCNR,
                                  const QVector<double> cdlWS, const QVector<double> cdlCNR);
-    static void doSaveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
-    static void ensureDir(const QString &path);
 };
 
 // ============================================================
 // HfnlSaver — inline 实现
 // ============================================================
 
-inline void HfnlSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
-
-// ── 入口：判 save 标志 + 起线程；doSave* 自算路径 ──────
-
-inline void HfnlSaver::saveRawFrame(const QByteArray frame, AcqMeta meta)
-{
-    if (!meta.save || frame.isEmpty())
-        return;
-    std::thread(&HfnlSaver::doSaveRawFrame, frame, std::move(meta)).detach(); // 帧 COW 份额拷入线程存储（const 形参 move 无益，径直拷）
-}
-
-inline void HfnlSaver::saveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
-{
-    if (!meta.save)
-        return;
-    std::thread(&HfnlSaver::doSaveSpec, std::move(meta), spec, std::move(tag)).detach();
-}
-
 inline void HfnlSaver::saveRadialWind(AcqMeta meta,
-                                       const QVector<double> homWS, const QVector<double> homCNR,
-                                       const QVector<double> cdlWS, const QVector<double> cdlCNR)
+                                      const QVector<double> homWS, const QVector<double> homCNR,
+                                      const QVector<double> cdlWS, const QVector<double> cdlCNR)
 {
     if (!meta.save)
         return;
     std::thread(&HfnlSaver::doSaveRadialWind, std::move(meta), homWS, homCNR, cdlWS, cdlCNR).detach(); // 四列 COW 份额拷入线程存储
 }
 
-// 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional、主人判过才进得来）。
-// tag（HOM/CDL）分通道存（同 saveSpec 形态）。
-inline void HfnlSaver::saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag)
-{
-    if (result.hSpeed.isEmpty())
-        return;
-    std::thread(&HfnlSaver::doSaveWindProfile, result, std::move(sessionDir), std::move(tag)).detach();
-}
-
-// [独立线程] 原始帧 → Rawdata/<sessionDir>/<fileStem>.bin
-inline void HfnlSaver::doSaveRawFrame(const QByteArray frame, AcqMeta meta)
-{
-    const QString dir = "Rawdata/" + meta.sessionDir();
-    ensureDir(dir);
-    QFile f(dir + "/" + meta.fileStem() + ".bin");
-    if (f.open(QIODevice::WriteOnly))
-        f.write(frame.constData(), frame.size());
-}
-
-// [独立线程] 功率谱 → Rawspec/<sessionDir>/<tag>_<fileStem>.bin
-inline void HfnlSaver::doSaveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
-{
-    if (!spec)
-        return;
-    const QString dir = "Rawspec/" + meta.sessionDir();
-    ensureDir(dir);
-    QFile f(dir + "/" + tag + "_" + meta.fileStem() + ".bin");
-    if (f.open(QIODevice::WriteOnly))
-        f.write(reinterpret_cast<const char *>(spec->GetPointer(0)),
-                static_cast<qint64>(spec->GetNumberOfTuples()) * sizeof(quint64));
-}
-
 // [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
 inline void HfnlSaver::doSaveRadialWind(AcqMeta meta,
-                                         const QVector<double> homWS, const QVector<double> homCNR,
-                                         const QVector<double> cdlWS, const QVector<double> cdlCNR)
+                                        const QVector<double> homWS, const QVector<double> homCNR,
+                                        const QVector<double> cdlWS, const QVector<double> cdlCNR)
 {
     // 四列不判空：值必在（computeWindCNR 构造性产出）。
     const QString dir = "Radialwind/" + meta.sessionDir();
-    ensureDir(dir);
+    AcqSaver::ensureDir(dir);
     QFile f(dir + "/" + meta.fileStem() + ".txt");
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
@@ -140,38 +74,4 @@ inline void HfnlSaver::doSaveRadialWind(AcqMeta meta,
     ts << "  \"CNRhom\":"; writeArray(homCNR); ts << ",\n";
     ts << "  \"date\":\"" << meta.timeStem() << "\"\n";
     ts << "}\n";
-}
-
-// [独立线程] 风廓线快照 → Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void HfnlSaver::doSaveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag)
-{
-    ensureDir("Windprofile");
-    QFile file("Windprofile/" + tag + "_" + sessionDir + ".txt");
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
-        return;
-    QTextStream ts(&file);
-    auto writeArray = [&](const QVector<double> &vec)
-    {
-        ts << "[";
-        for (int i = 0; i < vec.size(); ++i)
-        {
-            if (i > 0)
-                ts << ",";
-            ts << (std::isnan(vec[i]) ? "NaN" : QString::number(vec[i], 'f', 4));
-        }
-        ts << "]";
-    };
-    ts << "{\"HSpeed\":";
-    writeArray(result.hSpeed);
-    ts << ",\n";
-    ts << "\"HDir\":";
-    writeArray(result.hDir);
-    ts << ",\n";
-    ts << "\"VSpeed\":";
-    writeArray(result.vSpeed);
-    ts << ",\n";
-    ts << "\"High\":";
-    writeArray(result.high);
-    ts << ",\n";
-    ts << "\"Date\":\"" << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
 }

@@ -20,7 +20,8 @@
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
-#include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
+#include "Device/Pcap/AcqSaver.h"        // 族级落盘：原始帧 / 功率谱 / 风廓线
+#include "Device/Pcap/hfnlDAQ/HfnlSaver.h" // 本卡落盘：径向风（HOM/CDL 四列硬编 JSON 键）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
@@ -107,19 +108,19 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
         return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
 
     // 0. 落盘原始帧
-    HfnlSaver::saveRawFrame(frame, meta);
+    AcqSaver::saveRawFrame(frame, meta);
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
                               { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
-    HfnlSaver::saveSpec(meta, homSpec, QStringLiteral("HOM"));
+    AcqSaver::saveSpec(meta, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
                               { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
-    HfnlSaver::saveSpec(meta, cdlSpec, QStringLiteral("CDL"));
+    AcqSaver::saveSpec(meta, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = computeWindCNR(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
@@ -168,7 +169,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
                                       [&w = homBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
+                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
         }
         if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
         {
@@ -176,7 +177,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
                                       [&w = cdlBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save)
-                HfnlSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("CDL"));
+                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("CDL"));
         }
         break;
     }
