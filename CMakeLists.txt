@@ -121,7 +121,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 风廓线 + 三路数据汇（物理常量占位待实测）
         # Pcap 型号层（MCZT46 电机云台 mcztGMB）：走同族 pcap/UDP 的**云台**——正因为它，
         # 采集词汇不能挂 Pcap 族根（见 Device/Acq/AcqMeta.h 头注）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztVocab.h      # 协议实现层：EB90/146F 帧 + 方位/俯仰命令类 + 成帧口（收集器/规格/官邸待建）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztVocab.h      # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztRunSide.h    # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame（收集器/规格待建）
         # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 
         # 全局配置

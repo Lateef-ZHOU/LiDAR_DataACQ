@@ -10,25 +10,15 @@
 // 依据：《MCZT46通讯协议》v1.0（2025-12-15，李鹏）。以太网 UDP：
 //   伺服 192.168.6.6:2000 ← 控制主机 192.168.6.10:1000。
 //
-// **本文件只管"字节长什么样"**，不碰设备栈、不碰 run 语义——收集器 / 规格 / 官邸后续各自
-// 落地（对仗 sqafGMB 的 SqafVocab，只是本协议份量更足，遂自成一文件而非并进 RunSide）。
+// **本文件只管"字节长什么样"**：帧常量 / 命令位 / 量程 / 角速度↔设备码 / 累加和。
+// 成帧（8 个槽位怎么填）在邻居 McztRunSide.h——那一步要认识 McztMoveMeta，是 run 侧的事。
 //
-// **为什么方位与俯仰分成两个类**：协议里它们是两台独立电机、两个独立命令字节、各自一套
-// 速度与角度槽位；且**能力不对等**——方位有"连续转动"（循环）而俯仰没有。分成两个类，
-// "给俯仰下循环命令"这件事就在类型层面写不出来，不必靠运行期判断或注释约束。
-//
-// **为什么是具名静态工厂而不是构造函数重载**（原设想）。两条，第一条是硬的：
-//   ① **四个零参命令签名必然相同**：hold / stop / clearAlarm / setZero 都不带数据，写不成四个
-//      构造函数。（带数据的三个倒是不撞——rotate 一参、position 两参、scan **三参**，参数个数
-//      各不相同。）
-//   ② 绕开①的办法是把模式枚举当第一个参数，四个构造函数靠参数个数区分——能编译，但**丢掉
-//      了"模式↔参数个数"的配对约束**，代价具体到一行：`PanCommand(PanCmd::Position, 123.45)`
-//      忘了给速度，会静默落到"两参"那个重载上，变成"以 123.45°/s 转圈、角度槽为 0"——发出去
-//      的是另一条命令。具名工厂那边 `position(123.45)` 是编译错误。
-// 具名工厂另合"每个命令只收它真正需要的参数"这一意图，调用点也自证语义
-// （`PanCommand::scan(0, 90, 10)` 一眼看得出是扇扫）；形制同族里本就有——SqafVocab 的
-// buildLongitude / buildMove 就是命令的具名构造口，只是写成了自由函数。
-// 构造函数私有：造一条命令的唯一入口就是这七个（俯仰六个）具名口。
+// **方位与俯仰共用一个命令枚举 AxisCmd**（2026-09-04 由 PanCmd/TiltCmd 两个枚举合并）：
+// 协议表里两轴的位号完全对齐，唯一差别是俯仰的 00 位留空（没有"连续转动"）。为这一个差别
+// 立两个类型，代价是 McztMoveMeta 的两半无法同形——而那 8 个字段本就该是对称的两组
+// {模式, 起始角, 终止角, 速度}，正对着线上那 8 个槽位。
+// **代价如实记**：合并后"给俯仰下 Rotate"从**编译不过**降级为**运行期降格**（tiltCmdOf 把它
+// 折成 Hold）。降格必须显式做——照发 0x01 是往协议未定义的位上写字节，那比"不干预"危险。
 // ============================================================
 namespace McztVocab
 {
@@ -81,28 +71,40 @@ enum Status : quint16
 };
 
 // ── 命令位（方位 / 俯仰各一字节，恰一位置 1）─────────────────────────────────
-// 协议表按位列举；两侧位号对齐，只是俯仰没有 00 位（连续转动）。
-// 04 位在表里留空 —— **即"什么都不做、维持现状"**，是本协议的空操作，故作两个命令类的
-// 默认值：只想动一个轴时，另一个轴给 Hold，它就不会被这一帧影响。
-enum class PanCmd : quint8
+// 协议表按位列举，两轴位号对齐，故合成一个枚举（差异只在俯仰无 00 位，见 tiltCmdOf）。
+// 04 位在表里留空 —— **即"什么都不做、维持现状"**，是本协议的空操作，故作 McztMoveMeta
+// 两轴模式的默认值：只想动一个轴时，另一个轴保持 Hold，它就不会被这一帧影响。
+enum class AxisCmd : quint8
 {
-    Rotate = 1u << 0,     // 方位连续转动（循环）——**俯仰没有这一档**
-    Position = 1u << 1,   // 方位定位
-    ClearAlarm = 1u << 2, // 方位告警复位
-    SetZero = 1u << 3,    // 方位标零
-    Hold = 1u << 4,       // （表内留空）维持现状：本帧不干预本轴
-    Scan = 1u << 5,       // 方位扇扫
-    Stop = 1u << 6,       // 方位停止
+    Rotate = 1u << 0,     // 连续转动（循环）——**协议表里只有方位有**，俯仰见 tiltCmdOf
+    Position = 1u << 1,   // 定位
+    ClearAlarm = 1u << 2, // 告警复位
+    SetZero = 1u << 3,    // 标零
+    Hold = 1u << 4,       // （表内留空）维持现状：本帧不干预本轴——本协议的空操作
+    Scan = 1u << 5,       // 扇扫
+    Stop = 1u << 6,       // 停止
 };
-enum class TiltCmd : quint8
+
+// 俯仰命令字节的最后一道过滤：协议表的俯仰 00 位**留空**（本轴无连续转动档，物理上也讲得通
+// ——俯仰只有 -2°~+92° 一段行程）。给了 Rotate 就折成 Hold（本帧不干预俯仰），**不照发 0x01**
+// ——那是往一个协议没定义的位上写字节，比"什么都不做"危险得多。
+[[nodiscard]] inline AxisCmd tiltCmdOf(const AxisCmd cmd) noexcept
 {
-    Position = 1u << 1,   // 俯仰定位
-    ClearAlarm = 1u << 2, // 俯仰告警复位
-    SetZero = 1u << 3,    // 俯仰标零
-    Hold = 1u << 4,       // （表内留空）维持现状：本帧不干预本轴
-    Scan = 1u << 5,       // 俯仰扇扫
-    Stop = 1u << 6,       // 俯仰停止
-};
+    return cmd == AxisCmd::Rotate ? AxisCmd::Hold : cmd;
+}
+
+// ── 各命令用得到哪几个槽位（协议表；四个不带数据的命令三槽全不用）────────────────
+// 成帧时据此把用不上的槽位写零：**同一个模式恒出同一串字节**，meta 里那些与本模式无关的
+// 残留值不会漏到线上。
+[[nodiscard]] inline bool usesSpeed(const AxisCmd c) noexcept
+{
+    return c == AxisCmd::Rotate || c == AxisCmd::Position || c == AxisCmd::Scan;
+}
+[[nodiscard]] inline bool usesStart(const AxisCmd c) noexcept
+{
+    return c == AxisCmd::Position || c == AxisCmd::Scan; // 定位角与扇扫起始角共用 angle1 槽
+}
+[[nodiscard]] inline bool usesEnd(const AxisCmd c) noexcept { return c == AxisCmd::Scan; }
 
 // ── 物理量程（协议表写死；两轴各不相同，不共用常量）──────────────────────────
 inline constexpr double PanSpeedMax = 40.0;  // °/s（码 0~400，分辨率 0.1°/s）
@@ -137,160 +139,13 @@ inline constexpr double TiltAngleMax = 92.0;
 [[nodiscard]] inline double Code2TiltSpeed(const quint16 code) { return code / 10.0; }
 [[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return code / 100.0; }
 
-// ============================================================
-// PanCommand — 一帧里"方位轴那一半"的意图（命令位 + 它自己那三个槽位的已编码值）。
-// 值类，六件特殊成员全编译器生成（成员皆非 const 值 → 两态封门纪律的态②）。
-// 槽位复用如协议：定位角与扇扫起始角共用 angle1 槽，扇扫终止角独占 angle2 槽；用不到的
-// 槽位恒零（Hold / Stop / 告警复位 / 标零三类都不带数据）。
-// ============================================================
-class PanCommand
-{
-public:
-    // ── 七个具名口（对应协议表的七个位）──
-    // 不带数据的四个：
-    [[nodiscard]] static PanCommand hold() { return PanCommand(PanCmd::Hold); }             // 默认：维持现状
-    [[nodiscard]] static PanCommand stop() { return PanCommand(PanCmd::Stop); }
-    [[nodiscard]] static PanCommand clearAlarm() { return PanCommand(PanCmd::ClearAlarm); }
-    [[nodiscard]] static PanCommand setZero() { return PanCommand(PanCmd::SetZero); }
-    // 只要速度的一个（连续转动 = 一直转圈，无终点故无角度）：
-    [[nodiscard]] static PanCommand rotate(const double speedDps)
-    {
-        return PanCommand(PanCmd::Rotate, PanSpeed2Code(speedDps));
-    }
-    // 要目标 + 速度的一个：
-    [[nodiscard]] static PanCommand position(const double targetDeg, const double speedDps)
-    {
-        return PanCommand(PanCmd::Position, PanSpeed2Code(speedDps), PanAngle2Code(targetDeg));
-    }
-    // 要起止 + 速度的一个（扇扫 = 在一段角度范围内来回）：
-    [[nodiscard]] static PanCommand scan(const double startDeg, const double endDeg, const double speedDps)
-    {
-        return PanCommand(PanCmd::Scan, PanSpeed2Code(speedDps), PanAngle2Code(startDeg), PanAngle2Code(endDeg));
-    }
-
-    // ── 供 buildFrame 取材：已编码值，直接进槽位 ──
-    [[nodiscard]] quint8 cmd() const noexcept { return static_cast<quint8>(cmd_); }
-    [[nodiscard]] quint16 speed() const noexcept { return speed_; }
-    [[nodiscard]] quint32 angle1() const noexcept { return angle1_; } // 定位角 / 扇扫起始
-    [[nodiscard]] quint32 angle2() const noexcept { return angle2_; } // 扇扫终止
-
-private:
-    // 私有：造一条方位命令的唯一入口是上面七个具名口——用不到的槽位在此默认为零，
-    // 各具名口只填自己那几个，"扇扫忘了给终止角"之类写不出来。
-    explicit PanCommand(const PanCmd cmd, const quint16 speed = 0,
-                        const quint32 angle1 = 0, const quint32 angle2 = 0)
-        : cmd_(cmd), speed_(speed), angle1_(angle1), angle2_(angle2) {}
-
-    PanCmd cmd_;
-    quint16 speed_;
-    quint32 angle1_, angle2_;
-};
-
-// ============================================================
-// TiltCommand — 一帧里"俯仰轴那一半"。与 PanCommand 逐条对仗，**少一个 rotate**：协议表
-// 的俯仰 00 位是空的，本轴没有连续转动这档（物理上也讲得通——俯仰只有 -2°~+92° 一段行程）。
-// 角度用有符号域（协议：负数采用补码形式）。
-// ============================================================
-class TiltCommand
-{
-public:
-    [[nodiscard]] static TiltCommand hold() { return TiltCommand(TiltCmd::Hold); } // 默认：维持现状
-    [[nodiscard]] static TiltCommand stop() { return TiltCommand(TiltCmd::Stop); }
-    [[nodiscard]] static TiltCommand clearAlarm() { return TiltCommand(TiltCmd::ClearAlarm); }
-    [[nodiscard]] static TiltCommand setZero() { return TiltCommand(TiltCmd::SetZero); }
-    [[nodiscard]] static TiltCommand position(const double targetDeg, const double speedDps)
-    {
-        return TiltCommand(TiltCmd::Position, TiltSpeed2Code(speedDps), TiltAngle2Code(targetDeg));
-    }
-    [[nodiscard]] static TiltCommand scan(const double startDeg, const double endDeg, const double speedDps)
-    {
-        return TiltCommand(TiltCmd::Scan, TiltSpeed2Code(speedDps), TiltAngle2Code(startDeg), TiltAngle2Code(endDeg));
-    }
-
-    [[nodiscard]] quint8 cmd() const noexcept { return static_cast<quint8>(cmd_); }
-    [[nodiscard]] quint16 speed() const noexcept { return speed_; }
-    [[nodiscard]] qint32 angle1() const noexcept { return angle1_; } // 定位角 / 扇扫起始
-    [[nodiscard]] qint32 angle2() const noexcept { return angle2_; } // 扇扫终止
-
-private:
-    explicit TiltCommand(const TiltCmd cmd, const quint16 speed = 0,
-                         const qint32 angle1 = 0, const qint32 angle2 = 0)
-        : cmd_(cmd), speed_(speed), angle1_(angle1), angle2_(angle2) {}
-
-    TiltCmd cmd_;
-    quint16 speed_;
-    qint32 angle1_, angle2_;
-};
-
-// ── 累加和：不含帧头帧尾自身，取低 8 位（下行/上行同法，故收 [begin, end) 半开区间）──
+// ── 累加和：不含帧头帧尾自身、也不含自己，取低 8 位（上下行同法，故收 [first, last) 半开
+//    区间——下行是 [2,27)，上行是 [2,17)）。
 [[nodiscard]] inline quint8 checksum(const quint8 *first, const quint8 *last)
 {
     quint32 sum = 0;
     for (const quint8 *p = first; p != last; ++p)
         sum += *p;
     return static_cast<quint8>(sum & 0xFF);
-}
-
-// ============================================================
-// buildFrame — 一个方位命令 + 一个俯仰命令 → 30 字节 UDP 载荷。
-// **两轴各给各的，默认都是 Hold（维持现状）**：只想动一个轴就只写那一个实参，另一个轴不受
-// 本帧影响。载荷即整帧（帧头/校验/帧尾都是 MCZT 自己的成帧，不是 UDP 的）——以太/IP/UDP
-// 那层信封归 PcapHandle::onTX，两层信封各司其层。
-// ============================================================
-[[nodiscard]] inline QByteArray buildFrame(const PanCommand &pan = PanCommand::hold(),
-                                           const TiltCommand &tilt = TiltCommand::hold())
-{
-    QByteArray frame(DownSize, '\0'); // 预留三字节靠这一次零填到位，下面不再碰
-    auto *p = reinterpret_cast<quint8 *>(frame.data());
-    p[0] = HeadHi;
-    p[1] = HeadLo;
-    p[DownPanCmdOff] = pan.cmd();
-    p[DownTiltCmdOff] = tilt.cmd();
-    qToBigEndian<quint16>(pan.speed(), p + DownPanSpeedOff);
-    qToBigEndian<quint32>(pan.angle1(), p + DownPanAngle1Off);
-    qToBigEndian<quint32>(pan.angle2(), p + DownPanAngle2Off);
-    qToBigEndian<quint16>(tilt.speed(), p + DownTiltSpeedOff);
-    qToBigEndian<qint32>(tilt.angle1(), p + DownTiltAngle1Off);  // 有符号大端写出即补码
-    qToBigEndian<qint32>(tilt.angle2(), p + DownTiltAngle2Off);
-    p[DownChecksumOff] = checksum(p + DownPanCmdOff, p + DownChecksumOff); // [2, 27)：不含帧头、不含自身
-    p[DownTailOff] = TailHi;
-    p[DownTailOff + 1] = TailLo;
-    return frame;
-}
-
-// ── 常用成帧（都是 buildFrame 的调用者，不另开通路）────────────────────────────
-// 两轴同时定位：最常用的一条（对仗 sqafGMB 的"角度到位"）。
-[[nodiscard]] inline QByteArray buildPosition(const double panDeg, const double panSpeedDps,
-                                              const double tiltDeg, const double tiltSpeedDps)
-{
-    return buildFrame(PanCommand::position(panDeg, panSpeedDps),
-                      TiltCommand::position(tiltDeg, tiltSpeedDps));
-}
-
-// 两轴同时停止（打断 / 拆机都发它）。
-[[nodiscard]] inline QByteArray buildStop()
-{
-    return buildFrame(PanCommand::stop(), TiltCommand::stop());
-}
-
-// 两轴同时扇扫（各自的起止与速度互不相干，故六个参数都要给）。
-[[nodiscard]] inline QByteArray buildScan(const double panStartDeg, const double panEndDeg,
-                                          const double panSpeedDps, const double tiltStartDeg,
-                                          const double tiltEndDeg, const double tiltSpeedDps)
-{
-    return buildFrame(PanCommand::scan(panStartDeg, panEndDeg, panSpeedDps),
-                      TiltCommand::scan(tiltStartDeg, tiltEndDeg, tiltSpeedDps));
-}
-
-// 方位循环（一直转圈）；俯仰无此档，故另一轴只能 Hold 或由调用方另给。
-[[nodiscard]] inline QByteArray buildPanRotate(const double panSpeedDps)
-{
-    return buildFrame(PanCommand::rotate(panSpeedDps));
-}
-
-// 两轴告警复位。
-[[nodiscard]] inline QByteArray buildClearAlarm()
-{
-    return buildFrame(PanCommand::clearAlarm(), TiltCommand::clearAlarm());
 }
 } // namespace McztVocab
