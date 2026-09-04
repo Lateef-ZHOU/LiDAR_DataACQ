@@ -9,27 +9,29 @@
 #include <cmath>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
+#include "Algorithm/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
 #include "Algorithm/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
 #include "Device/Pcap/AcqMeta.h"   // AcqMeta（路径辅助 sessionDir/fileStem/timeStem 在它身上）
 
 // ============================================================
-// AcqSaver.h — 数采族的**族级落盘**：两类与型号无关的产物各一条例程。
+// AcqSaver.h — 数采族的**族级落盘**：三类与型号无关的产物各一条例程。
 //
-// 抽取判据同 AcqMeta（"数数族里第二个成员用不用它"），但这次证据强得多——不是预判第二张卡
-// 将来要用，而是**这两条例程本来就一个型号字节都没碰**：
+// 抽取判据同 AcqMeta（"数数族里第二个成员用不用它"）：
 //   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（VTK3DController
 //                        硬绑 vtkUnsignedLongLongArray），故任何卡的谱进图之前都已加宽到它；
-//   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物。
+//   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物；
+//   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。
+//
+// **saveRadialWind 是 2026-09-04 后补上来的一笔更正**：它原住 HfnlSaver，理由是"HOM/CDL 四列
+// 硬编进 JSON 键名，是国实卡双通道的形制"。那个判断错在**把参考工程的缺失当成了国耀卡的
+// 属性**——参考工程是早期版本，还没写风速/CNR/风廓线的图，不代表那张卡没有这些量（用户
+// 更正）。真正的型号知识只有**通道名**，而通道名本就是调用点给的参数。改成收名单后，两卡
+// 各按自己的通道数传：国实卡两路（CDL/HOM），国耀卡一路（CDL）。
+// 副产品：HfnlSaver 就此空掉，整个文件删除——型号夹不再有落盘。
 //
 // **原始帧落盘（saveRawFrame → Rawdata/）已于 2026-09-04 处决**：现场用户反映该数据用途不大，
 // 而它与 rawSpec 是同一份信息的两个阶段——rawData 要解包 + 运算一次才成 rawSpec，留后者即可。
 // 代价是**不能再从原始字节重算谱**（抽谱若有 bug 无从回溯），这是用户权衡后的取舍，非疏漏。
-// 留在型号夹的只有 HfnlSaver::saveRadialWind：那条把 HOM/CDL 四列硬编进 JSON 键名，是国实卡
-// 双通道的形制，换张卡就不是这几个键。
-//
-// **不与 HfnlSaver 建继承关系**：两者都是"静态函数的容器"，没有状态、没有可变点、没有
-// is-a——绑成基类只会为了共享一个 mkpath 而制造类型通路。调用面遂自带分层读感：
-// `AcqSaver::saveSpec(...)` 是族级落盘、`HfnlSaver::saveRadialWind(...)` 是本卡落盘。
 //
 // 形制（承自 HfnlSaver，未改）：public save* 是入口（判开关 + 起 detached 线程，立即返回）；
 // private doSave* 是真正在线程里跑的 IO 体。数据全部按值进线程（COW 浅拷 / vtkSmartPointer
@@ -43,12 +45,22 @@ public:
     // （见 HfnlSaver::doSaveRadialWind）。挡起来只会逼出一条纯为借实现的继承。
     static void ensureDir(const QString &path);
 
+    // 一路通道的径向风产物：通道名 + 该路的 ws/cnr 两列。data 直接复用 RadialWind::Result
+    // ——它恰是这两列，另立一个平行结构只会多一个要同步的类型。
+    struct RadialChannel
+    {
+        QString tag;             // 通道名（"HOM" / "CDL"）——JSON 键由它现拼，见 doSaveRadialWind
+        RadialWind::Result data; // 该路径向风速 + CNR
+    };
+
     static void saveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void saveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
+    static void saveRadialWind(AcqMeta meta, const QVector<RadialChannel> channels);
 
 private:
     static void doSaveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
     static void doSaveWindProfile(const WindProfile::Result result, QString sessionDir, QString tag);
+    static void doSaveRadialWind(AcqMeta meta, const QVector<RadialChannel> channels);
 };
 
 // ============================================================
@@ -86,6 +98,47 @@ inline void AcqSaver::doSaveSpec(AcqMeta meta, vtkSmartPointer<vtkUnsignedLongLo
     if (f.open(QIODevice::WriteOnly))
         f.write(reinterpret_cast<const char *>(spec->GetPointer(0)),
                 static_cast<qint64>(spec->GetNumberOfTuples()) * sizeof(quint64));
+}
+
+// 一帧一份径向风：各路通道按值拷进线程（QVector 与其中的 QVector<double> 皆 COW，递计数）。
+inline void AcqSaver::saveRadialWind(AcqMeta meta, const QVector<RadialChannel> channels)
+{
+    if (!meta.save || channels.isEmpty())
+        return;
+    std::thread(&AcqSaver::doSaveRadialWind, std::move(meta), channels).detach();
+}
+
+// [独立线程] 径向风速 / CNR → Radialwind/<sessionDir>/<fileStem>.txt
+// **一帧一个文件，各路并列在同一份 JSON 里**。键名由通道名现拼：`Vr<小写tag>` / `CNR<小写tag>`
+// ——国实卡两路遂得 Vrcdl/CNRcdl/Vrhom/CNRhom（**与改造前逐字节一致**，含顺序与 6 位小数），
+// 国耀卡一路得 Vrcdl/CNRcdl。下游解析脚本不必改。
+inline void AcqSaver::doSaveRadialWind(AcqMeta meta, const QVector<RadialChannel> channels)
+{
+    const QString dir = "Radialwind/" + meta.sessionDir();
+    ensureDir(dir);
+    QFile f(dir + "/" + meta.fileStem() + ".txt");
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+        return;
+    QTextStream ts(&f);
+    const auto writeArray = [&](const QVector<double> &vec) {
+        ts << "[";
+        for (int i = 0; i < vec.size(); ++i)
+        {
+            if (i > 0)
+                ts << ",";
+            ts << (std::isnan(vec[i]) ? "NaN" : QString::number(vec[i], 'f', 6));
+        }
+        ts << "]";
+    };
+    ts << "{\n";
+    for (const RadialChannel &ch : channels)
+    {
+        const QString key = ch.tag.toLower();
+        ts << "  \"Vr"  << key << "\":"; writeArray(ch.data.ws);  ts << ",\n";
+        ts << "  \"CNR" << key << "\":"; writeArray(ch.data.cnr); ts << ",\n";
+    }
+    ts << "  \"date\":\"" << meta.timeStem() << "\"\n";
+    ts << "}\n";
 }
 
 // [独立线程] 风廓线快照 → Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。

@@ -20,8 +20,7 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
-#include "Device/Pcap/AcqSaver.h"        // 族级落盘：功率谱 / 风廓线（rawData 那条已处决）
-#include "Device/Pcap/hfnlDAQ/HfnlSaver.h" // 本卡落盘：径向风（HOM/CDL 四列硬编 JSON 键）
+#include "Device/Pcap/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
@@ -130,7 +129,9 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
                               { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
 
     // 5. 落盘径向风
-    HfnlSaver::saveRadialWind(meta, homWS, homCNR, cdlWS, cdlCNR);
+    // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
+    AcqSaver::saveRadialWind(meta, {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
+                                    {QStringLiteral("HOM"), {homWS, homCNR}}});
 
     // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
     //    profile 相位下 meta.world 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。

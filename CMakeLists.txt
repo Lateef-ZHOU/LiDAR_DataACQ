@@ -107,13 +107,13 @@ set(INCLUDE_FILES
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/AcqMeta.h                # 族级采集上下文（save/session/tag/world/phase/frameTime + 路径辅助）+ ProfilePhase
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/AcqSaver.h               # 族级落盘：原始帧 / 功率谱 / 风廓线（三条零型号知识）
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/AcqSaver.h               # 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlCollector + HfnlSpec（互咬一簇，与官邸分家断环；AcqMeta 已上族根）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
         # （HfnlProcessTask.h 已处决：载体与采集参数重复，管线直接消费 (QByteArray, HfnlAcqMeta) 二元组）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（makeSpec + onCollected 投帧 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlSaver.h      # 本卡落盘：只剩径向风（HOM/CDL 四列硬编 JSON 键名，实为型号知识；族级三条已上迁 AcqSaver）
+        # （HfnlSaver.h 已删：saveRadialWind 查明只有"通道名"是型号知识，而通道名本就是参数——整条上迁 AcqSaver，型号夹不再有落盘）
         # Pcap 型号层（国耀卡 lidarqDAQ）：常发流采集卡——无启动命令，靠帧号 + 包序重组整帧
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQRunSide.h # 运行侧：协议常量 + LidarQGeometry（两卡预设） + LidarQCollector + LidarQSpec
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQDevice.h  # 型号官邸（makeSpec + onCollected 投帧 + 累积时间直发口 + 值持有处理器）

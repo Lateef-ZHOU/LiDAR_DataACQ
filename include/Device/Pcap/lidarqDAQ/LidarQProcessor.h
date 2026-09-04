@@ -13,7 +13,7 @@
 
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/WindProfile.h" // 多波束 → 风廓线（同上）
-#include "Device/Pcap/AcqSaver.h"  // 族级落盘：功率谱 / 风廓线（rawData 那条已处决）
+#include "Device/Pcap/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
 #include "Device/Pcap/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -84,7 +84,7 @@ private:
 
 // [worker 线程] 顺序：
 //   1. 抽谱（加宽）→ 3D → 异步落盘（rawSpec）
-//   2. RadialWind → 2D 风速 + CNR
+//   2. RadialWind → 2D 风速 + CNR → 落盘径向风
 //   3. 按 meta.phase 累积风廓线：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演（move 出 batch → 喂风羽图 + 按 meta.save 落盘）。前 1-2 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
@@ -97,8 +97,9 @@ private:
 //   frameTime**（`Windprofile/CDL_<sessionDir>.txt`），会**互相覆盖**。当前无害——LidarQ 还没接
 //   进 RUNManager，两卡不会同时跑；多设备 UI 重做时必须解决（给 tag 加设备标识，或让 sessionDir
 //   带上型号）。
-// **本卡不落径向风 txt**：那条（HfnlSaver::saveRadialWind）把 HOM/CDL 四列硬编进 JSON 键名，
-// 是国实卡双通道的形制；本卡单通道的键名尚未定，等格式定了再在自家 LidarQSaver 里写。
+// **径向风照落**（2026-09-04 更正）：从前以为那条是国实卡专属（HOM/CDL 四列硬编 JSON 键），
+// 实为把参考工程的缺失当成了本卡的属性——参考是早期版本没写这些图，不代表卡没有这些量。
+// 族级 AcqSaver::saveRadialWind 现收通道名单，本卡传一路即可。
 inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> collector)
 {
     if (!collector)
@@ -122,6 +123,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
                                             LidarQConfig::Freq2WsSlope, geo_.freq2WsIntercept());
     QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, ws] { w.updateWS(ws); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, cnr] { w.updateCNR(cnr); }, Qt::QueuedConnection);
+    AcqSaver::saveRadialWind(meta, {{QStringLiteral("CDL"), {ws, cnr}}});
 
     // 3. 风廓线累积（按 phase）。None 帧（单轴 / 测试）到此为止，不入组、不反演。
     //    profile 相位下 meta.world 必有值（None 才无方向，已被编排层隔离），故直接解引用。
