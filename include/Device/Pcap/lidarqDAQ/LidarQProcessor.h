@@ -95,8 +95,11 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
-    const QByteArray frame = collector->frame(); // COW 份额，零深拷
-    const AcqMeta &meta = collector->meta();     // 斗活着即 meta 活着（份额保着）
+    // 两样都取 const& 而非拷值：本卡 frame() 与 meta() 都返成员的 const 引用，而斗的份额活
+    // 过整个本函数（形参按值持有），引用遂全程有效。QByteArray 拷贝本不是深拷（隐式共享，
+    // 只递原子引用计数），但本处连那一次计数都不必——**没有写需求就不必成为第二个所有者**。
+    const QByteArray &frame = collector->frame();
+    const AcqMeta &meta = collector->meta();
     if (frame.isEmpty())
         return;
 

@@ -43,8 +43,12 @@ public:
     // 出生属性，不经调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(meta)};`。
     [[nodiscard]] LidarQSpec makeSpec(AcqMeta meta) const { return LidarQSpec(geo_, std::move(meta)); }
 
-    // 累积时间配置：协程体在采集循环前调一次（不进 buildStart，见类注）。
-    bool sendAccumulationTime(const quint16 seconds) const { return send({buildAccumulationTime(seconds)}); }
+    // ── 参数直发口（0xAA 词汇；三件各自独立配置，都不进 buildStart，见类注）───────────
+    // 累积时间：协程体在采集循环前调一次即可（该硬件无"开始"动作可挂靠，也不是每帧的参数）。
+    bool sendAccumulationTime(const quint16 seconds) const { return send({buildParams(0x01, seconds)}); }
+    // 增益 / 最大值：**命令字未经证实**，见 buildParams 注——接机第一件事是核这两个码。
+    bool sendGain(const quint16 gain) const { return send({buildParams(0x02, gain)}); }
+    bool sendMaxValue(const quint16 maxValue) const { return send({buildParams(0x03, maxValue)}); }
 
 private:
     // [worker 线程] 判齐当场：**份额原样转交处理器，不拆包**（帧与 meta 本就都在斗里，拆了
@@ -55,11 +59,19 @@ private:
     }
 
     // 0xAA 参数帧 payload 成帧（词汇内核，同 Hfnl 的 buildParams 形制）：AA + 命令字 +
-    // 大端 quint16 值。0x01 = 累积时间（秒）——旧参考实现 SendDAQParamsConfig 的字节格式。
-    [[nodiscard]] static QByteArray buildAccumulationTime(const quint16 seconds)
+    // 大端 quint16 值。
+    //
+    // **命令字只有 0x01 是证实过的**（参考工程 DAQManager::SendDAQParamsConfig 的字节格式，
+    // 且那是**全工程唯一的下行报文**——增益 / 最大值在参考实现里根本不存在，两份部署工程
+    // 逐字节相同地都只发这一个包）。0x02 增益 / 0x03 最大值是**借国实卡那张表**填的
+    // （HfnlDevice::sendParams），而两张表在唯一能对照的那一项上**已经不一致**：国实卡的
+    // 累积时长是 0x04，本卡是 0x01。故这两个码是待证实的假设，不是抄来的事实。
+    // TODO[接机]: 用真机核这两个码。核实前别把这两个口接上 UI 旋钮——发错命令字未必是
+    //             "无反应"那么客气，可能落到别的寄存器上。
+    [[nodiscard]] static QByteArray buildParams(const quint8 cmd, const quint16 value)
     {
-        const char p[] = {'\xAA', '\x01', static_cast<char>(seconds >> 8 & 0xFF),
-                          static_cast<char>(seconds & 0xFF)};
+        const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
+                          static_cast<char>(value & 0xFF)};
         return {p, sizeof p};
     }
 
