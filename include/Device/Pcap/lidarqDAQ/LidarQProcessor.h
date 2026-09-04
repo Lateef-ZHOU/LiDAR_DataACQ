@@ -90,9 +90,13 @@ private:
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
 // **原始帧不落盘**：本卡的帧本就是谱本身（抽谱只做加宽），与 rawSpec 是同一份信息；族级
 // rawData 那条已整体处决（见 AcqSaver 类注）。
-// **落盘标签 "rawSpec"**：国实卡那两个标签（"HOM"/"CDL"）是它两个光学通道的名字，本卡单通道
-// 无通道名可用，遂取产物名——`Rawspec/rawSpec_<ts>.bin` 与 `Windprofile/rawSpec_<session>.txt`。
-// （风廓线那份带 "rawSpec" 读着别扭，它毕竟不是谱；若日后本卡的通道有了正式名字，两处一并换。）
+// **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户 2026-09-04
+// 定名）——遂与国实卡的通道名对齐：`Rawspec/CDL_<ts>.bin` 与 `Windprofile/CDL_<session>.txt`。
+// ⚠ **与国实卡同名，落盘目录相同则会撞车**：sessionDir 由 sessionTime + tag 现算，两卡若被同一
+//   次 RUN 以同一 tag 驱动，谱文件靠 frameTime 毫秒尚能错开，但**风廓线那份文件名里没有
+//   frameTime**（`Windprofile/CDL_<sessionDir>.txt`），会**互相覆盖**。当前无害——LidarQ 还没接
+//   进 RUNManager，两卡不会同时跑；多设备 UI 重做时必须解决（给 tag 加设备标识，或让 sessionDir
+//   带上型号）。
 // **本卡不落径向风 txt**：那条（HfnlSaver::saveRadialWind）把 HOM/CDL 四列硬编进 JSON 键名，
 // 是国实卡双通道的形制；本卡单通道的键名尚未定，等格式定了再在自家 LidarQSaver 里写。
 inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> collector)
@@ -111,7 +115,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     const auto spec = extractSpectrum(frame, geo_.row * geo_.col);
     QMetaObject::invokeMethod(&spec3D_, [&w = spec3D_, spec]
                               { w.updateSpectrum(spec); }, Qt::QueuedConnection);
-    AcqSaver::saveSpec(meta, spec, QStringLiteral("rawSpec"));
+    AcqSaver::saveSpec(meta, spec, QStringLiteral("CDL"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
     const auto [ws, cnr] = RadialWind::Calc(spec, geo_.row, geo_.col,
@@ -143,7 +147,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
                                        s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
             if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("rawSpec"));
+                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("CDL"));
         }
         break;
     }
