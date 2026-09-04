@@ -5,7 +5,9 @@
 #include <QList>
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
-#include "Device/RunBase.h" // Collector / RunSpec 两契约基类
+#include <QDateTime>          // 判齐那一拍盖 frameTime
+#include "Device/Pcap/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
+#include "Device/RunBase.h"      // Collector / RunSpec 两契约基类
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 规格值类 + 收集器 + 规格。
@@ -77,8 +79,11 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 class LidarQCollector final : public Collector
 {
 public:
-    explicit LidarQCollector(const LidarQGeometry &geo)
-        : geo_(geo), buf_(geo.bytesPerFFT(), '\0')
+    // geo 定形状、meta 定出处（本斗的盖章底稿）。缓冲整帧一次备齐并清零：本卡按包序**直接
+    // 落位**（不是尾附），故必须先有位置可写——这与 HfnlCollector 的 reserve 是两种形制，
+    // 同因"斗即 per-attempt，构造本身就是这轮从头收"。
+    LidarQCollector(const LidarQGeometry &geo, AcqMeta meta)
+        : geo_(geo), meta_(std::move(meta)), buf_(geo.bytesPerFFT(), '\0')
     {
     }
 
@@ -106,15 +111,21 @@ public:
         const int base = (packetIndex - 1) * geo_.bytesPerPacket();
         std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());
         ++count_;
-        return count_ == geo_.packetsPerFrame(); // 齐了
+        if (count_ != geo_.packetsPerFrame())
+            return false; // 未收满：继续收
+        meta_.frameTime = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
+        return true; // 齐了
     }
 
     // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层
     //    自行按 geo 解释形状）。──
     [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
+    // 已盖章的采集上下文（frameTime 在判齐那一拍写定）——落盘文件名 / 图表时间轴取它。
+    [[nodiscard]] const AcqMeta &meta() const noexcept { return meta_; }
 
 private:
     const LidarQGeometry geo_;       // 本次尝试的规格（随斗走，随收集器构造期定）
+    AcqMeta meta_;                   // 盖章底稿（[主] 造斗时定，[worker] 判齐时补 frameTime，此后只读）
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
     QByteArray buf_;                 // 分片直接落位的整帧缓冲（单缓冲）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
@@ -127,7 +138,9 @@ private:
 class LidarQSpec final : public RunSpec<LidarQCollector>
 {
 public:
-    explicit LidarQSpec(const LidarQGeometry &geo) : geo_(geo) {}
+    // geo 来自官邸（本卡出生即定的规格），meta 来自调用点（这一帧从哪来）。本卡不像国实卡
+    // 那样另有"采集时长"——常发流的时限是常量，故规格上没有第三件。
+    LidarQSpec(const LidarQGeometry &geo, AcqMeta meta) : geo_(geo), meta_(std::move(meta)) {}
 
     [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; } // 常发流：无命令
     // buildStop 不覆写（基类默认空表）：本卡无中止协议，同 Hfnl。
@@ -136,8 +149,9 @@ public:
     // 测出实际帧率后回填）。到点未收满即换斗重收——重试是 Device 内政，不出协程。
     [[nodiscard]] int timeoutMs() const override { return LidarQConfig::WatchdogMs; }
 
-    [[nodiscard]] LidarQCollector makeCollector() const override { return LidarQCollector(geo_); }
+    [[nodiscard]] LidarQCollector makeCollector() const override { return LidarQCollector(geo_, meta_); }
 
 private:
     const LidarQGeometry geo_;
+    const AcqMeta meta_; // 本 run 的采集上下文（UI/编排层给，造斗时值拷一份给斗）
 };
