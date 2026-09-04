@@ -40,6 +40,13 @@ inline constexpr int PacketIndexOffset = 6;
 // 后必须回填**，同 HfnlConfig::gainMax 等"范围待确认"标记同类性质。
 inline constexpr int WatchdogMs = 2000; // 范围待确认——占位，接机校准
 
+// ── 参数配置命令字（0xAA 报文的第二字节）────────────────────────────────────
+// **只有这一个是证实过的**：参考工程 DAQManager::SendDAQParamsConfig 发的
+// `0xAA 0x01 <大端 quint16 秒>`，而那是**全工程唯一的下行报文**（450×200 与 640×128 两份
+// 部署工程逐字节相同）。增益 / 最大值之类在参考实现里根本不存在，故本店不为它们编码——
+// 真码接机问到了再往这儿加，在此之前调用方走 LidarQDevice::sendParams 现给命令字。
+inline constexpr quint8 CmdAccumulationTime = 0x01;
+
 // ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
 // **两条都是占位**（2026-09-04 用户裁定：先按 1 写，把代码打通，实测/问到再回填）。参考工程
 // 一个物理常量都没有——它的 VTKWSCNR2DPlot 是空壳，压根不算风速，故无值可抄。对照国实卡的
