@@ -5,7 +5,7 @@
 #include <QList>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
 #include "Device/Pcap/PcapDevice.h"        // 族级连接机制 PcapHandle
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + HfnlAcqMeta + 收集器 + 规格
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格（AcqMeta 在族根）
 #include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
 
 // ============================================================
@@ -42,10 +42,14 @@ public:
     // 不经此口——此口只为 AppWindow 取 widget 挂载。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
-    // 规格出口：UI 只给意图（meta），规格里再没有别的东西——处理器不进规格、不进斗，它是
-    // 本官邸自己的消费者，只在 onCollected 里被喂。
-    // 调用面拼写：`RunItem run{daq, daq.makeSpec(meta)};`。
-    [[nodiscard]] HfnlSpec makeSpec(HfnlAcqMeta meta) const { return HfnlSpec{std::move(meta)}; }
+    // 规格出口：UI 只给意图——族级采集上下文 meta（这一帧从哪来）+ 本卡运行参数 durationSec
+    // （时限的唯一来源）。规格里再没有别的东西——处理器不进规格、不进斗，它是本官邸自己的
+    // 消费者，只在 onCollected 里被喂。
+    // 调用面拼写：`RunItem run{daq, daq.makeSpec(meta, durationSec)};`。
+    [[nodiscard]] HfnlSpec makeSpec(AcqMeta meta, const int durationSec) const
+    {
+        return HfnlSpec{std::move(meta), durationSec};
+    }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 模板层 send
     // 下发（本层 onTX 默认直通，以太/IP/UDP 全信封由 PcapHandle::onTX 组包——两层信封各司

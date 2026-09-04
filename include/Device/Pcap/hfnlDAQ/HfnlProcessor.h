@@ -19,7 +19,7 @@
 
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / HfnlAcqMeta
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -102,7 +102,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
     if (!collector)
         return; // 防御：空份额（判空归消费端）
     const QByteArray frame = collector->frame(); // COW 份额，零深拷
-    const HfnlAcqMeta &meta = collector->meta(); // 斗活着即 meta 活着（份额保着）
+    const AcqMeta &meta = collector->meta(); // 斗活着即 meta 活着（份额保着）
     if (frame.isEmpty())
         return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
 

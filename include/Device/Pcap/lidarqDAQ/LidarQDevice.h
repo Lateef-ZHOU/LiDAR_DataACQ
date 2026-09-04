@@ -7,7 +7,7 @@
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQConfig.h，
 // 分家理由同 hfnlDAQ：重依赖只挂官邸一侧，运行侧那一簇不背它）。本卡现阶段还没有处理器
 // （对仗 hfnlDAQ 的 HfnlProcessor）——帧收齐后交给谁消费尚未设计，故 onCollected 未覆写、
-// makeSpec 也无 per-run 元信息（tag/save/world/phase 之类，对仗国实卡的 HfnlAcqMeta）可传。
+// makeSpec 也还没收族级采集上下文 AcqMeta（tag/save/world/phase——本卡处理管线定下来即接）。
 // 处理管线定下来之前不预先猜一套元信息形状。
 // ============================================================
 

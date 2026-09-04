@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <QVector>
 #include "Algorithm/SO3.h"          // Actuation / SO3 / WorldModel（世界↔云台换算就地写：toOrientation/inverse/toAngles）
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // ProfilePhase（每束在风廓线波束组里的角色——风廓线是国实卡的产物，词汇随产物走）
+#include "Device/Pcap/AcqMeta.h" // ProfilePhase（每束在风廓线波束组里的角色——族级词汇，不再反向 include 进型号夹）
 
 // ============================================================
 // RunPlan — 一次采集运行的"计划"：世界目标 → 已排序 / 已校验的云台波束序列（可迭代）
@@ -24,7 +24,7 @@ class RunPlan
 {
 public:
     // 一束：云台指令 target（{horizontal=水平角, vertical=俯仰角}）+ 对应真实世界朝向 world
-    // （{[0]=方位角, [1]=高度角}，构造期 world.toAngles(Rpose·R_gimbal) 预算，调用点造 meta 时喂 HfnlAcqMeta）+ 它在
+    // （{[0]=方位角, [1]=高度角}，构造期 world.toAngles(Rpose·R_gimbal) 预算，调用点造 meta 时喂 AcqMeta）+ 它在
     // 风廓线波束组里的角色 phase（None=不反演 / First / Middle / Last）。
     struct Beam
     {
