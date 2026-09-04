@@ -4,103 +4,16 @@
 #include <QDateTime>
 #include <QList>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
-#include "Device/Pcap/PcapDevice.h" // 族级词汇 PcapHandle / PcapAcqMeta / ProfilePhase
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（判齐阈值 allSpecByte 直读）
+#include "Device/Pcap/PcapDevice.h"        // 族级连接机制 PcapHandle
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + HfnlAcqMeta + 收集器 + 规格
 #include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
 
 // ============================================================
-// 国实采集卡型号夹的三件套（收集器 / 规格 / 官邸）——分工按 RunBase.h 的"参数 / 收集分家"：
-//   · HfnlCollector = **一次尝试**的数据侧：裸累积 + 判齐 + 判齐当场投帧，成品自定读口；
-//   · HfnlSpec      = **一次 run** 的参数侧：启动命令 + 时限 + 造斗（长持，看门狗换斗取材于它）；
-//   · HfnlDevice    = 子夹最高长官：值持有处理器、出规格（makeSpec）、参数直发口。
-// 加国耀 = 平行新增 LidarQ 三件套（常发流无命令 + 帧重组判齐），两实例可同连（各自独立 BPF）。
+// HfnlDevice.h — 国实采集卡型号夹的**官邸**（型号夹三件套的另外两件——收集器与规格——连同
+// 采集参数一并住 HfnlConfig.h，分家理由见那边文件头注）。
+// 本文件独担重依赖：官邸值持有 HfnlProcessor（算 + 汇 + 六图 + 3D + 落盘），运行侧那一簇
+// 遂不必背这份重量。
 // ============================================================
-
-// ── HfnlCollector：一次尝试的收集器（一斗 = 一次尝试，超时换斗即天生干净）──────────
-// 料斗住在斗里（本型号无跨包状态成员，也无需要跨尝试存活的物理量——对照 SqafCollector 的
-// 滑窗注记）：
-//   · 空斗 = 该从头收（新尝试天生空斗），首包 reserve 即"已初始化"——写数据与置位是同一
-//     个动作；换斗即换料斗，上一轮残留脏不到下一轮；
-//   · 上轮残包若仍在路上会喂进新斗，判齐对此的鲁棒性系本官邸内政 [首建观察点；根治见
-//     HfnlSpec::buildStop 的 TODO]；
-//   · 斗是值语义 QByteArray（[仅 worker] 独占故免 shared 壳），判齐时 move 掏斗即成品。
-class HfnlCollector final : public Collector
-{
-public:
-    // meta 值拷一份（本斗的盖章底稿）、处理器按引用（官邸值成员，寿命盖过整个 run）。
-    HfnlCollector(PcapAcqMeta meta, HfnlProcessor &processor)
-        : meta_(std::move(meta)), processor_(processor) {}
-
-    // [worker] 进料 + 判齐一口：攒够宪法 allSpecByte 即齐。
-    // **判齐当场就地投**（型号侧副作用落"返 true 的那次"，见 RunBase.h Collector 契约）：
-    // 值拷 meta 盖帧时刻（此刻 = 帧完成时刻，落盘文件名用）直投自家处理器。submit 是
-    // [任意线程入口] 信号（QueuedConnection 派发到处理器 worker），本函数虽在 [worker] 亦可
-    // 直发。move 掏斗即成品（偷指针零深拷）；处理器与使用端各持 COW 份额共享同一块成品。
-    bool feed(const QByteArray &raw) override
-    {
-        if (buf_.isEmpty())                       // 空斗 = 本次尝试该从头收
-            buf_.reserve(HfnlConfig::allSpecByte); // 首包预留即"已初始化"
-        buf_.append(raw);
-        if (buf_.size() < HfnlConfig::allSpecByte)
-            return false; // 未攒够：继续收
-
-        PcapAcqMeta stamped = meta_;
-        stamped.frameTime = QDateTime::currentDateTime();
-        frame_ = std::move(buf_); // 掏斗成品（掏空的料斗回空，本斗此后不再收）
-        processor_.submit(frame_, std::move(stamped));
-        return true; // 齐了：Device 随即 CAS 摘桩、投递交付
-    }
-
-    // ── 型号自定读口（契约里没有取件口：成品形制是型号知识）──
-    // 摘桩后本斗只读，使用端 dynamic_pointer_cast 到本型再取。
-    [[nodiscard]] const QByteArray &frame() const noexcept { return frame_; }
-
-private:
-    const PcapAcqMeta meta_;      // 盖章底稿（[主] 造斗时定，worker 只读）
-    HfnlProcessor &processor_;    // 投帧落点（官邸值成员的引用，非空是构造期不变量）
-    QByteArray buf_;              // [仅 worker] 跨包料斗
-    QByteArray frame_;            // 成品（判齐那一拍写定，此后只读）
-};
-
-// ── HfnlSpec：一次 run 的采集参数（[主] const、随 run 长持）────────────────────────
-class HfnlSpec final : public RunSpec<HfnlCollector>
-{
-public:
-    HfnlSpec(PcapAcqMeta meta, HfnlProcessor &processor)
-        : meta_(std::move(meta)), processor_(processor) {}
-
-    // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。看门狗换斗重发即再发本双包
-    // （对齐 V6 RestartReceive 语义）。
-    [[nodiscard]] QList<QByteArray> buildStart() const override { return acqCommands(); }
-
-    // 停机命令不覆写（基类默认空表 = 无停机协议，连发口零次循环 no-op）：数采硬件暂无 abort
-    // 字节协议。
-    // TODO: 硬件支持后 override buildStop——解决"上次采集尾巴混进下次"的重入。
-
-    // 单次尝试时限 = 采集时长 + 2s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
-    [[nodiscard]] int timeoutMs() const override { return (meta_.durationSec + 2) * 1000; }
-
-    // 造斗：每次尝试一只新的（料斗天生干净）。
-    [[nodiscard]] HfnlCollector makeCollector() const override { return {meta_, processor_}; }
-
-private:
-    // ── 采集启动命令（p0/p1 双包）──
-    // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义
-    // 未逆向；两包仅第 12/13 字节不同：{32,6} vs {54,0}）。此处只出 payload——全信封由
-    // PcapHandle::onTX 组包。
-    [[nodiscard]] static QList<QByteArray> acqCommands()
-    {
-        static constexpr quint8 p0[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 32, 6, 0,
-                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
-        static constexpr quint8 p1[] = {0, 16, 103, 0, 177, 134, 170, 0, 204, 221, 238, 170, 54, 0, 0,
-                                        0, 0,  0,   0, 0,   0,   0,   0, 0,   0,   0,   0,   0,  0};
-        return {QByteArray::fromRawData(reinterpret_cast<const char *>(p0), sizeof p0),
-                QByteArray::fromRawData(reinterpret_cast<const char *>(p1), sizeof p1)}; // 静态存储期，零拷贝视图安全
-    }
-
-    const PcapAcqMeta meta_;   // 本 run 的采集意图（UI 给）
-    HfnlProcessor &processor_; // 转交给斗的投帧落点
-};
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。模板层携带全部机制，本类补三件型号事：
@@ -125,13 +38,14 @@ public:
     {
     }
 
-    // 帧处理器出借（挂载口）：处理器是型号类型，模板层给不了。投帧走 HfnlCollector 判齐处
-    // （斗就地投），不经此口。
+    // 帧处理器出借（挂载口）：处理器是型号类型，模板层给不了。投帧走本官邸的 onCollected，
+    // 不经此口——此口只为 AppWindow 取 widget 挂载。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
-    // 规格出口：把 UI 的意图（meta）与型号侧的引线（processor_）合成一份 run 参数。
-    // 调用面拼写：`co_await RunAwaiter(daq, daq.makeSpec(meta))`。
-    [[nodiscard]] HfnlSpec makeSpec(PcapAcqMeta meta) { return {std::move(meta), processor_}; }
+    // 规格出口：UI 只给意图（meta），规格里再没有别的东西——处理器不进规格、不进斗，它是
+    // 本官邸自己的消费者，只在 onCollected 里被喂。
+    // 调用面拼写：`RunItem run{daq, daq.makeSpec(meta)};`。
+    [[nodiscard]] HfnlSpec makeSpec(HfnlAcqMeta meta) const { return HfnlSpec{std::move(meta)}; }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 模板层 send
     // 下发（本层 onTX 默认直通，以太/IP/UDP 全信封由 PcapHandle::onTX 组包——两层信封各司
@@ -144,6 +58,17 @@ public:
     }
 
 private:
+    // [worker] 判齐当场的消费落点（模板层虚口的本型号落地）：斗收齐了，本官邸把成品喂给
+    // 自己的处理器。**方向是"官邸喂处理器"**——斗不认识处理器，处理器也不认识斗的攒料过程。
+    // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker），本函数虽在
+    // [worker] 亦可直发；帧是 COW 份额，处理器与使用端共享同一块成品，零深拷。
+    // **原样转交，不拆包**：帧与 meta 都在斗里，官邸拆开再拼是白过一道手；判空与取材归
+    // 消费端（代客解引用禁令）。协程那一侧收的也正是同一份斗——两侧对称。
+    void onCollected(const std::shared_ptr<const HfnlCollector> &collector) override
+    {
+        processor_.submit(collector);
+    }
+
     // 0xAA 参数帧 payload 成帧（词汇内核）：AA + 命令字 + 大端 quint16 值。
     [[nodiscard]] static QByteArray buildParams(const quint8 cmd, const quint16 value)
     {

@@ -8,13 +8,11 @@
 #include "Device/DeviceBase.h"            // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h"            // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Serial/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
-#include "Algorithm/SO3.h"                // Actuation（SerialMoveMeta::value——角度目标 / 带符号速度的作动量词汇）
 
 // ============================================================
-// SerialDevice.h — 串口/云台的完整设备栈（Params + Conn + Handle + Meta + Device 别名，
-// 一文件，对仗 PcapDevice.h）：SerialParams + SerialConn → SerialHandle（conn 四口 +
-// onRX 成帧 + onTX 信封）→ SerialMoveMeta + SerialDevice = Device<SerialHandle,
-// SerialMoveMeta>（别名族根，官邸直接继承）。
+// SerialDevice.h — 串口/云台族的连接层（Params + Conn + Handle，一文件，对仗 PcapDevice.h）：
+// SerialParams + SerialConn → SerialHandle（conn 四口 + onRX 成帧 + onTX 信封）。
+// 运动参数不在本文件——那是型号的事，见 sqafGMB/SqafDevice.h 的 SqafMoveMeta。
 // SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（UI/协议词汇不拖设备栈
 // 重依赖）。
 // ============================================================
@@ -227,25 +225,11 @@ private:
 };
 
 // ============================================================
-// SerialMoveMeta — 一次云台运动的运行参数（唯一事实源，对仗 PcapAcqMeta）：协程只表达
-// 意图（哪种运动、什么量值），命令由官邸 build 口就地衍生、判到位由官邸 onRX 以它为参照。
-// 两种互不相交形态用 mode 标注——种类分派收在官邸实现里。
-// ============================================================
-struct SerialMoveMeta
-{
-    enum class Mode
-    {
-        Angle, // 按角度定位：value = 目标作动量（[0]=水平角 [1]=俯仰角）
-        Direc, // 按方向连续运动：value = 带符号速度（符号即方向、绝对值即速度，全零=停止）
-    };
-
-    Actuation value;
-    Mode mode = Mode::Angle;
-};
-
-// ============================================================
-// 本文件到此为止 = **串口族的机制与词汇**（SerialHandle 连接原语 + PelcoFrame 帧契约 +
-// SerialMoveMeta 运动意图），不再有族根设备别名。
+// 本文件到此为止 = **串口族的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX
+// 信封），既无族根设备别名，**也无族级运动参数**。
+// 原先住在此处的 SerialMoveMeta 已迁 sqafGMB/SqafDevice.h 并更名 SqafMoveMeta——理由同
+// PcapAcqMeta 那笔（见 PcapDevice.h 尾注）：族根别名一退役，"传什么参数"就归各型号自己定，
+// 族级身份是别名强加的。本族目前只有 sqaf 一台设备，那份参数从来就只有它在用。
 // 原 `using SerialDevice = Device<SerialHandle, SerialMoveMeta>` 已退役：模板层改按**型号
 // 规格**参数化（Device<HandleT, SpecT>）后，族级别名的 SpecType 只能是族级的，而规格是值
 // 持有（下传派生即切片）——run 遂不可能经族基启动。故族基名对调用面已无用武之地：官邸

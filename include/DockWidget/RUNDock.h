@@ -15,7 +15,7 @@
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持标定指向协程）
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；SqafDevice::kModel 经此可达
 #include "Widgets/AppStatusBar.h"
 
@@ -335,7 +335,7 @@ private:
                                 .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发指向命令（重试是设备内政），故无重试环。
         auto &ptz = runManager_.ptz();
-        RunItem run{ptz, ptz.makeSpec(SerialMoveMeta{.value = target})};
+        RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{.value = target})};
         if (!co_await RunAwaiter(run))
         {
             status_.showMessage("云台 指向失败 / 设备断开 / 已取消");

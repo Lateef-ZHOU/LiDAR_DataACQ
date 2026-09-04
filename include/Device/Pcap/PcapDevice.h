@@ -1,14 +1,10 @@
 #pragma once
 #include <atomic>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <pcap.h>
 #include <QByteArray>
-#include <QDateTime>
 #include <QList>
-#include <QString>
-#include "Algorithm/SO3.h"            // Actuation（PcapAcqMeta::world——本帧世界朝向作动量）
 #include "Device/DeviceBase.h"        // DeviceBase / Device / DeviceLock
 #include "Device/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Pcap/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
@@ -16,7 +12,7 @@
 // ============================================================
 // PcapDevice.h — 数采的完整设备栈（Params + Conn + Handle + Meta + Device 别名，一文件）：
 //   PcapParams → PcapHandle（Handle<PcapParams, PcapConn> 具体类：conn 四口 + RX/TX 两裁决
-//   + ARP 学习）→ PcapAcqMeta + PcapDevice = Device<PcapHandle, PcapAcqMeta>（别名族根）。
+//   + ARP 学习）。采集参数不在本文件——那是型号的事，见 hfnlDAQ/HfnlAcqMeta.h。
 // 通用行为在 Handle<> / Device<H,M,R>，本文件具体类很薄故合并一文件。
 // NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（UI 组合框轻量入口，不拖设备栈重依赖）。
 // 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close。
@@ -276,46 +272,11 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 }
 
 // ============================================================
-// ProfilePhase / PcapAcqMeta — 数采族级运行词汇（与 SerialMoveMeta 住 SerialDevice.h 同格）。
-// 管线词汇 = (QByteArray, PcapAcqMeta) 二元组。
-// ============================================================
-
-// ProfilePhase — 本帧在「一组风廓线波束」里的位置（决定处理管线的风廓线累积行为）：
-//   None   —— 不参与风廓线（单轴采集 / DAQ 测试）：既不入组、也不反演。
-//   First  —— 一组的首束：先清空旧累积，再存本帧（开新组）。
-//   Middle —— 中间束：直接存。
-//   Last   —— 末束：存本帧，随即反演 + 落盘 + 喂风羽图。
-enum class ProfilePhase
-{
-    None,
-    First,
-    Middle,
-    Last
-};
-
-// PcapAcqMeta — 一次采集的运行参数 + 出处元数据（唯一事实源：协程创建期填齐、经
-// RunAwaiter 上抬 shared<const>；命令/超时时限由官邸 build 口就地衍生，判齐由官邸 onRX 以它
-// 为参照）。测试采集只填时长与前三项，world/phase 留空即"不参与风廓线"；world 现取计划
-// 预算值。frameTime 创建期留空，由官邸在 onRX 判齐处盖章（帧完成时刻，落盘文件名用）。
-struct PcapAcqMeta
-{
-    int durationSec = 0;              // 采集时长（s）——超时时限是它的衍生物（官邸 expectedDurationMs 算）
-    bool save = false;                // 落盘开关
-    QDateTime sessionTime;            // 本轮会话时间键（落盘目录 / 图表时间轴分组）
-    QString tag;                      // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
-    std::optional<Actuation> world{}; // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
-    ProfilePhase phase = ProfilePhase::None; // 风廓线组相位
-    QDateTime frameTime;              // 帧时刻（创建期空；官邸 onRX 判齐处盖章）
-
-    // ── 落盘路径辅助（HfnlSaver 各 doSave* 共用）──
-    [[nodiscard]] QString sessionDir() const { return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag; }
-    [[nodiscard]] QString fileStem()   const { return frameTime.toString("yyyyMMdd_HHmmss_zzz"); }
-    [[nodiscard]] QString timeStem()   const { return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz"); }
-};
-
-// ============================================================
-// 本文件到此为止 = **数采族的机制与词汇**（PcapHandle 连接原语 + PcapAcqMeta 采集意图 +
-// ProfilePhase 风廓线相位），不再有族根设备别名。
+// 本文件到此为止 = **数采族的连接机制**（PcapHandle 四原语 + RX/TX 裁决 + ARP 学习），
+// 既无族根设备别名，**也无族级采集参数**。
+// 原先住在此处的 PcapAcqMeta / ProfilePhase 已迁 hfnlDAQ/HfnlAcqMeta.h 并更名 HfnlAcqMeta：
+// 它们是族根别名时代的遗物——别名一在，族里每台设备的 run 参数被迫同型，"族级"是别名强加
+// 的身份。别名退役后"传什么参数"归各型号自己定，**同族第二张卡 LidarQ 压根没用它**即为实证。
 // 原 `using PcapDevice = Device<PcapHandle, PcapAcqMeta>` 已退役，理由同 SerialDevice.h：
 // 模板层按型号规格参数化后，族基 SpecType 只能是族级的，值持有即切片，run 不可能经族基启动。
 // 每张卡一个型号夹（收集器 + 规格 + 官邸三件套），官邸 final 直接继承 Device<PcapHandle,

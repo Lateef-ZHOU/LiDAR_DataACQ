@@ -16,7 +16,7 @@
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（型号页旋钮范围直读）
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（型号页旋钮范围直读）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 daq()（锁/连断/参数直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 
@@ -176,7 +176,7 @@ private:
             // makeSpec 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
             // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = runManager_.daq();
-            RunItem run{daq, daq.makeSpec(PcapAcqMeta{.durationSec = durationSec, .save = save,
+            RunItem run{daq, daq.makeSpec(HfnlAcqMeta{.durationSec = durationSec, .save = save,
                                                       .sessionTime = sessionTime,
                                                       .tag = QStringLiteral("DAQTest")})};
             if (!co_await RunAwaiter(run))

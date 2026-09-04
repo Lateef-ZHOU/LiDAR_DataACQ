@@ -96,7 +96,7 @@ private:
     static constexpr int kSettleSec = 2;
 
     // 采集协程（单轴 / 四轴统一）：RunPlan 已把 1 或 4 束算好排好，每束自带 target（云台
-    // 指令）/ world（真实世界朝向，随 PcapAcqMeta 上任务）/ phase（风廓线角色——First 清旧
+    // 指令）/ world（真实世界朝向，随 HfnlAcqMeta 上任务）/ phase（风廓线角色——First 清旧
     // + 起组 / Middle 续 / Last 反演；目标数 <4 则全 None）。plan 按值入参（startAcq move
     // 入），活过整条协程。
     DeviceCoro runAcqCoro(RunPlan plan, int durationSec, int gapSec, bool save, QString tag)
@@ -119,7 +119,7 @@ private:
                 // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
                 // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
                 // g 不可 move：看门狗重发要原样再取。
-                RunItem move{ptz_, ptz_.makeSpec(SerialMoveMeta{.value = g})};
+                RunItem move{ptz_, ptz_.makeSpec(SqafMoveMeta{.value = g})};
                 if (!co_await RunAwaiter(move))
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
@@ -145,7 +145,7 @@ private:
                 //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                RunItem acq{daq_, daq_.makeSpec(PcapAcqMeta{
+                RunItem acq{daq_, daq_.makeSpec(HfnlAcqMeta{
                                       .durationSec = durationSec, .save = save,
                                       .sessionTime = sessionTime, .tag = tag,
                                       .world = beam.world, .phase = beam.phase})};

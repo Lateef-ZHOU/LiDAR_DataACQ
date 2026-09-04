@@ -1,0 +1,143 @@
+#pragma once
+#include <cstring>  // std::memcmp/std::memcpy（帧头核验 + 分片拷贝）
+#include <optional>
+#include <QByteArray>
+#include <QList>
+#include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
+#include <QtGlobal> // quint8/quint16（帧头字段）
+#include "Device/RunBase.h" // Collector / RunSpec 两契约基类
+
+// ============================================================
+// LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 规格值类 + 收集器 + 规格。
+// 文件名不叫 Config：Config 该是纯常量店，而本文件还装着两个有行为的类；名随其实。
+// 内部的 `namespace LidarQConfig` 保持原名——那一段确实只是常量店。
+// 官邸单独住 LidarQDevice.h（分家理由同 hfnlDAQ：重依赖只挂官邸一侧）。
+//
+// 本卡与 hfnlDAQ 的分歧：**有两种物理规格**（450×200 / 640×128 探测阵列），行×列×包长三数
+// 互相牵制（包长要让 行×列×2 整除，两卡各配了不同的 UDP 包长），故装不进裸常量表——用
+// LidarQGeometry 值类装一份规格，两枚预设是它的静态成员（构造期传给设备，不走模板参数：
+// 数字不改变任何函数签名或成员布局，模板化只换来两份几乎相同的目标码）。
+//
+// 帧头 8 字节布局是协议级不变量（两卡共用，与规格无关）：
+//   [0..3] 魔数 {0x47,0x59,0x4c,0x5a}
+//   [4..5] 帧号 FrameID（大端 quint16）
+//   [6..7] 包序 PacketIndex（大端 quint16，1-based，[1, packetsPerFrame()]）
+// ============================================================
+// 协议常量（编译期；两卡共用，与规格无关）。**只开这一次**：预设不在此处——它们是
+// LidarQGeometry 的值，做成该类的静态成员，遂不必为了"常量在结构体前、预设在结构体后"
+// 把本 namespace 劈成两半。
+namespace LidarQConfig
+{
+inline constexpr quint8 HeaderSign[4] = {0x47, 0x59, 0x4c, 0x5a};
+inline constexpr int HeaderSize = 8; // 4 魔数 + 2 帧号 + 2 包序
+inline constexpr int FrameIdOffset = 4;
+inline constexpr int PacketIndexOffset = 6;
+
+// 单次尝试看门狗周期：本卡常发流、无"启动"可等，收满一帧全靠 UDP 自然到达节奏——真实
+// 帧率未知，此数是安全起见给的宽松占位（远大于预期一帧的到达耗时），**接机测出实际帧率
+// 后必须回填**，同 HfnlConfig::gainMax 等"范围待确认"标记同类性质。
+inline constexpr int WatchdogMs = 2000; // 范围待确认——占位，接机校准
+} // namespace LidarQConfig
+
+// ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，
+//    不随 run 而变，故不挂在 Spec 上，挂在 Device 构造期）。──
+struct LidarQGeometry
+{
+    int row = 0;        // 探测阵列行数
+    int col = 0;        // 探测阵列列数
+    int packetSize = 0; // 本卡的 UDP 包总长（含帧头；两卡各配了能整除的值，非共用常数）
+
+    [[nodiscard]] constexpr int bytesPerFFT() const noexcept
+    {
+        return row * col * static_cast<int>(sizeof(quint16));
+    }
+    [[nodiscard]] constexpr int bytesPerPacket() const noexcept { return packetSize - LidarQConfig::HeaderSize; }
+    // 现算不存：派生量只有一份账，改行/列/包长不会有第二处忘记同步。
+    [[nodiscard]] constexpr int packetsPerFrame() const noexcept { return bytesPerFFT() / bytesPerPacket(); }
+
+    // ── 两张卡的预设：**本型的值，故做本型的静态成员**（用法 LidarQGeometry::Geo450x200）。
+    //    数值来自各自部署工程的 GlobalParams.h 实测，均整除：
+    //      450×200 → 180000B/帧，1200B/包（1208−8），150 包/帧；
+    //      640×128 → 163840B/帧，1280B/包（1288−8），128 包/帧。
+    //    类内声明 + 类外定义：自身类型在类内尚不完整，定不了值（同 SqafDevice::kModel 先例）。
+    static const LidarQGeometry Geo450x200;
+    static const LidarQGeometry Geo640x128;
+};
+
+inline constexpr LidarQGeometry LidarQGeometry::Geo450x200{.row = 450, .col = 200, .packetSize = 1208};
+inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 128, .packetSize = 1288};
+
+// ── LidarQCollector：一次尝试的收集器（单缓冲，帧号匹配判"是不是我在收的那帧"）────────
+// 对仗旧参考实现（Head/Middle/Tail 状态机 + 双缓冲 + 收完一帧后滞后一帧确认）：那一套是为
+// "设备连续吐流、host 不能错过任何一帧"而设计的容错，本官邸的消费模型是"一次 run 收一帧"
+// （外层协程 while(true) 循环即"再收下一帧"），双缓冲买的容错用不上，只留分配代价——遂
+// 只留一个缓冲。也不设逐包命中位图：**用计数代替**，收满 packetsPerFrame() 个包即齐；
+// 重复包（同一 idx 到达两次）会让计数虚高，但 UDP 同包重发概率不存在，真要防就得引回位图，
+// 那份开销正是要避免的（2026-09-03 用户裁定：接受）。
+class LidarQCollector final : public Collector
+{
+public:
+    explicit LidarQCollector(const LidarQGeometry &geo)
+        : geo_(geo), buf_(geo.bytesPerFFT(), '\0')
+    {
+    }
+
+    // [worker] 进料 + 判齐一口：长度 / 魔数 / 包序任一不合规即丢弃继续收（false）。
+    // 帧号变了（含首包：frameId_ 出生态为空，天然判"变了"）即**弃旧启新**：清空缓冲 + 计数
+    // 归零，上一次没收完的残留不会带进新帧。
+    bool feed(const QByteArray &raw) override
+    {
+        if (raw.size() != geo_.packetSize)
+            return false; // 长度不对：不认
+        if (std::memcmp(raw.constData(), LidarQConfig::HeaderSign, sizeof(LidarQConfig::HeaderSign)) != 0)
+            return false; // 魔数不对：不认
+        const auto *bytes = reinterpret_cast<const uchar *>(raw.constData());
+        const quint16 frameId = qFromBigEndian<quint16>(bytes + LidarQConfig::FrameIdOffset);
+        const quint16 packetIndex = qFromBigEndian<quint16>(bytes + LidarQConfig::PacketIndexOffset);
+        if (packetIndex < 1 || packetIndex > geo_.packetsPerFrame())
+            return false; // 包序越界：不认
+
+        if (!frameId_ || frameId != *frameId_) // 新帧（含首包）：弃旧启新
+        {
+            frameId_ = frameId;
+            buf_.fill('\0'); // 先清空——本帧未收到的分片保持"确定的空"，不留上一帧的字节
+            count_ = 0;
+        }
+        const int base = (packetIndex - 1) * geo_.bytesPerPacket();
+        std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());
+        ++count_;
+        return count_ == geo_.packetsPerFrame(); // 齐了
+    }
+
+    // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层
+    //    自行按 geo 解释形状）。──
+    [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
+
+private:
+    const LidarQGeometry geo_;       // 本次尝试的规格（随斗走，随收集器构造期定）
+    std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
+    QByteArray buf_;                 // 分片直接落位的整帧缓冲（单缓冲）
+    int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
+};
+
+// ── LidarQSpec：一次 run 的采集参数（[主] const、随 run 长持）───────────────────────
+// 本卡常发流、无"开始采集"协议：设备到手即持续吐数据，run 要做的只是"去收一帧"，不是
+// "去触发一次采集"——buildStart 恒空表。累积时间是独立的直发口（见 LidarQDevice::
+// sendAccumulationTime），不属于本 run 的启动流程，故不进 buildStart。
+class LidarQSpec final : public RunSpec<LidarQCollector>
+{
+public:
+    explicit LidarQSpec(const LidarQGeometry &geo) : geo_(geo) {}
+
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; } // 常发流：无命令
+    // buildStop 不覆写（基类默认空表）：本卡无中止协议，同 Hfnl。
+
+    // 单次尝试时限：本卡真实帧率未知，占位取 LidarQConfig::WatchdogMs（范围待确认，接机
+    // 测出实际帧率后回填）。到点未收满即换斗重收——重试是 Device 内政，不出协程。
+    [[nodiscard]] int timeoutMs() const override { return LidarQConfig::WatchdogMs; }
+
+    [[nodiscard]] LidarQCollector makeCollector() const override { return LidarQCollector(geo_); }
+
+private:
+    const LidarQGeometry geo_;
+};

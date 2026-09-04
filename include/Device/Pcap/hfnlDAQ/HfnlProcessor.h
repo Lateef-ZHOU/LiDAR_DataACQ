@@ -19,8 +19,7 @@
 
 #include "Algorithm/GaussFit.h"
 #include "Algorithm/WindProfile.h"
-#include "Device/Pcap/hfnlDAQ/HfnlConfig.h" // 型号夹宪法（谱维度/换算/量程直读——夹内居民不经摆渡）
-#include "Device/Pcap/PcapDevice.h"         // ProfilePhase / PcapAcqMeta（采集参数词汇）
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / HfnlAcqMeta
 #include "Device/Pcap/hfnlDAQ/HfnlSaver.h"
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -46,9 +45,11 @@ public:
         : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
-    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。帧收 const QByteArray 裸值
-    // （COW 份额即持有，const 封 detach——队列连接投来的本就是自己那份拷贝）。
-    void process(const QByteArray frame, PcapAcqMeta meta);
+    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
+    // **收整只斗的份额**，不收拆开的零件：帧与 meta 本就都在斗里，拆了再拼是白过一道手
+    // （代客解引用禁令——取材归消费端，本槽自解）。份额跨线程保活，队列连接投来的是自己
+    // 那份 shared_ptr 拷贝，斗上此时已无写者（判齐后 Handle worker 不再触斗）。
+    void process(std::shared_ptr<const HfnlCollector> collector);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -84,7 +85,7 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 本地也存一份——帧/meta 皆值
+// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 从斗里就地取出——帧/meta 皆值
 // 语义 COW 浅拷，lambda 与本函数互不干扰。
 //
 // 顺序：
@@ -96,8 +97,12 @@ private:
 //   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
 //      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
-inline void HfnlWorker::process(const QByteArray frame, PcapAcqMeta meta)
+inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector)
 {
+    if (!collector)
+        return; // 防御：空份额（判空归消费端）
+    const QByteArray frame = collector->frame(); // COW 份额，零深拷
+    const HfnlAcqMeta &meta = collector->meta(); // 斗活着即 meta 活着（份额保着）
     if (frame.isEmpty())
         return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
 
@@ -290,7 +295,7 @@ public:
         // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。QByteArray 是
         // Qt 内建 metatype，免注册。
-        qRegisterMetaType<PcapAcqMeta>();
+        qRegisterMetaType<std::shared_ptr<const HfnlCollector>>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -311,12 +316,13 @@ public:
     [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
-    // [任意线程入口] 投递信号即对外 API——外部 processor_.submit(frame, meta) 直接触发发射，
-    // 不阻塞调用方。管线词汇即 (QByteArray, PcapAcqMeta) 二元组；风廓线触发不靠空帧标记：
-    // meta 自带 ProfilePhase，worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
+    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
+    // 调用方。**管线词汇即一只斗的份额**：帧与 meta 都在斗里，官邸不必拆开再拼（协程那一侧
+    // 收的也正是同一份斗，两侧遂对称）。风廓线触发不靠空帧标记：meta 自带 ProfilePhase，
+    // worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
     // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
-    void submit(const QByteArray frame, PcapAcqMeta meta);
+    void submit(std::shared_ptr<const HfnlCollector> collector);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把 submit
