@@ -7,10 +7,11 @@
 #include "Algorithm/SO3.h" // Actuation（实测作动量读口）
 #include "Device/Pcap/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
 #include "Device/Pcap/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
-#include "Device/RunBase.h"                 // Collector / RunSpec 两契约基类
+#include "Device/RunBase.h"                 // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
-// McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：运动参数 + 成帧 + 收集器 + 规格。
+// McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：运动参数 + 成帧 + 收集器
+// （2026-09-05 起规格并入收集器，见 RunBase.h 的 Collector 类注）。
 // 官邸单独住 McztDevice.h（分家理由同族内三家：重依赖只挂官邸一侧）。
 //
 // **为什么 meta 恰是 8 个字段**：线上那一帧的可变部分正好是 8 个槽位——两个命令字节 + 两组
@@ -49,8 +50,8 @@ struct McztMoveMeta
 // 载荷即整帧：帧头 / 累加和 / 帧尾都是 MCZT 自己的成帧，不是 UDP 的——以太/IP/UDP 那层信封
 // 归 PcapHandle::onTX，两层信封各司其层。
 // 量程钳位在 McztVocab 的各 *2Code 里（发给电机的最后一道闸），此处只管把码放进槽位。
-// **本函数即将来 McztSpec::buildStart 的全部内容**；此刻留作具名自由函数，是为了在 Collector
-// 落地前也能被字节级探针直接验（Spec 立不起来就测不了成帧，那代价不必付）。
+// **本函数即 McztCollector::buildStart 的全部内容**；留作具名自由函数是为了能被字节级探针
+// 直接验（不必先立一个斗才测得了成帧）。
 [[nodiscard]] inline QByteArray buildFrame(const McztMoveMeta &m)
 {
     using namespace McztVocab;
@@ -140,6 +141,27 @@ public:
     // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。
     [[nodiscard]] quint16 status() const noexcept { return status_; }
 
+    // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
+    // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
+    // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
+    [[nodiscard]] QList<QByteArray> buildStart() const { return {buildFrame(meta_)}; }
+    // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。遮蔽基类的空表默认。
+    [[nodiscard]] QList<QByteArray> buildStop() const
+    {
+        return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
+    }
+    // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
+    // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
+    // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
+    [[nodiscard]] int timeoutMs() const
+    {
+        return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
+                   ? NoWatchdogMs
+                   : McztConfig::expectedDurationMs;
+    }
+    // 造下一只：同意图、空实测量。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
+    [[nodiscard]] McztCollector makeSelf() const { return McztCollector{meta_}; }
+
 private:
     // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在
     // feed 里。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只有
@@ -171,36 +193,4 @@ private:
     quint16 panSpeedCode_ = 0;    // 设备码，判"停没停"只看是不是 0，不必转工程量
     quint16 tiltSpeedCode_ = 0;
     quint16 status_ = 0;
-};
-
-// ── McztSpec：一次 run 的运动参数（[主] const、随 run 长持）──────────────────────
-class McztSpec final : public RunSpec<McztCollector>
-{
-public:
-    explicit McztSpec(McztMoveMeta meta) : meta_(std::move(meta)) {}
-
-    // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
-    // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
-    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(meta_)}; }
-
-    // 停机命令：两轴都停（打断 / 交付后拆机都发它）。停一个本就没动的轴无害。
-    [[nodiscard]] QList<QByteArray> buildStop() const override
-    {
-        return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
-    }
-
-    // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
-    // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
-    // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
-    [[nodiscard]] int timeoutMs() const override
-    {
-        return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
-                   ? NoWatchdogMs
-                   : McztConfig::expectedDurationMs;
-    }
-
-    [[nodiscard]] McztCollector makeCollector() const override { return McztCollector{meta_}; }
-
-private:
-    const McztMoveMeta meta_;
 };

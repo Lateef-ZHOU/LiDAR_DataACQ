@@ -173,11 +173,11 @@ private:
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
             // 规格是一次采集的唯一事实源：启动/停机命令与超时时限都从它现场衍生，由官邸
-            // makeSpec 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
+            // makeCollector 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
             // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = runManager_.daq();
             // 测试采集不定向：world / phase 走默认（不参与风廓线），故只给前四个实参。
-            RunItem run{daq, daq.makeSpec(durationSec, save, sessionTime, QStringLiteral("DAQTest"))};
+            RunItem run{daq, daq.makeCollector(durationSec, save, sessionTime, QStringLiteral("DAQTest"))};
             if (!co_await RunAwaiter(run))
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");

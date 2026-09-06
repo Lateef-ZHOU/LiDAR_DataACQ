@@ -22,13 +22,13 @@
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补四件：
 //   ① **规格出口族 make***：创建权归官邸（官邸模式）。**直接返回 Spec** ——协程与 RunItem
 //      收的恰是它，调用面遂不必先造 meta 再转一道手：`RunItem run{gmb, gmb.makePosition(...)}`。
-//      通用口 makeSpec(meta) 留着，供编排层拼非常规组合（比如一轴定位一轴扇扫）。
+//      通用口 makeCollector(meta) 留着，供编排层拼非常规组合（比如一轴定位一轴扇扫）。
 //   ② 词汇直发口 send*（告警复位 / 标零）——这两条不是"运动"，没有到位可判，不该走 run；
 //      对仗 SqafDevice::sendPresetting 那一族。
 //   ③ 常态灶 onStream：200Hz 自动上报**不因有没有 run 而中断**，实时角度直刷状态栏。
 //   ④ 装配模型 kModel（作动范围取协议量程——本协议自己写死了行程，不另立常量）。
 // ============================================================
-class McztDevice final : public Device<PcapHandle, McztSpec>
+class McztDevice final : public Device<PcapHandle, McztCollector>
 {
     Q_OBJECT
 
@@ -40,40 +40,43 @@ public:
     // 自己就写死了行程上下限，不像 Pelco-D 要另立常量。
     static const PanTiltModel kModel;
 
-    // ── 规格出口族（都是 makeSpec 的调用者，不另开通路）────────────────────────
+    // ── 规格出口族（都是 makeCollector 的调用者，不另开通路）────────────────────────
     // 通用口：编排层要拼非常规组合（一轴定位、另一轴扇扫）时用它。
-    [[nodiscard]] McztSpec makeSpec(McztMoveMeta meta) const { return McztSpec{std::move(meta)}; }
+    [[nodiscard]] McztCollector makeCollector(McztMoveMeta meta) const
+    {
+        return McztCollector{std::move(meta)};
+    }
 
     // 两轴同时定位——最常用的一条（对仗 sqaf 的"角度到位"）。
-    [[nodiscard]] McztSpec makePosition(const double panDeg, const double panSpeed,
+    [[nodiscard]] McztCollector makePosition(const double panDeg, const double panSpeed,
                                         const double tiltDeg, const double tiltSpeed) const
     {
-        return makeSpec({.panMode = McztVocab::AxisCmd::Position, .panStart = panDeg, .panSpeed = panSpeed,
+        return makeCollector({.panMode = McztVocab::AxisCmd::Position, .panStart = panDeg, .panSpeed = panSpeed,
                          .tiltMode = McztVocab::AxisCmd::Position, .tiltStart = tiltDeg,
                          .tiltSpeed = tiltSpeed});
     }
 
     // 两轴同时扇扫：**没有停止条件**，只能被取消（协程体自行决定何时撤单）。
-    [[nodiscard]] McztSpec makeScan(const double panStart, const double panEnd, const double panSpeed,
+    [[nodiscard]] McztCollector makeScan(const double panStart, const double panEnd, const double panSpeed,
                                     const double tiltStart, const double tiltEnd,
                                     const double tiltSpeed) const
     {
-        return makeSpec({.panMode = McztVocab::AxisCmd::Scan, .panStart = panStart, .panEnd = panEnd,
+        return makeCollector({.panMode = McztVocab::AxisCmd::Scan, .panStart = panStart, .panEnd = panEnd,
                          .panSpeed = panSpeed, .tiltMode = McztVocab::AxisCmd::Scan,
                          .tiltStart = tiltStart, .tiltEnd = tiltEnd, .tiltSpeed = tiltSpeed});
     }
 
     // 方位循环（一直转圈）：俯仰不写 → 保持 Hold，不被本帧干预。同样**没有停止条件**。
     // 俯仰轴没有这一档（协议 00 位留空），故本口只有方位版。
-    [[nodiscard]] McztSpec makePanRotate(const double panSpeed) const
+    [[nodiscard]] McztCollector makePanRotate(const double panSpeed) const
     {
-        return makeSpec({.panMode = McztVocab::AxisCmd::Rotate, .panSpeed = panSpeed});
+        return makeCollector({.panMode = McztVocab::AxisCmd::Rotate, .panSpeed = panSpeed});
     }
 
     // 两轴同时停止。作为一次 run：收满"两轴速度归零"即判到位。
-    [[nodiscard]] McztSpec makeStop() const
+    [[nodiscard]] McztCollector makeStop() const
     {
-        return makeSpec({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop});
+        return makeCollector({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop});
     }
 
     // ── 词汇直发口（不进 run：这两条不是运动，没有"到位"可判）──────────────────

@@ -304,8 +304,8 @@ private:
 
 // ============================================================
 // RunAwaiter — "一批 run"的协程面：**协程体自己造好 RunItem，本器只收名单引用**。
-//   RunItem gmb{ptz, ptz.makeSpec(m1)};
-//   RunItem daq{d,   d.makeSpec(m2)};
+//   RunItem gmb{ptz, ptz.makeCollector(m1)};
+//   RunItem daq{d,   d.makeCollector(m2)};
 //   if (!co_await RunAwaiter(gmb, daq)) co_return false; // 结果按名取：gmb.result()
 // 收同质引用名单（对仗 TryLock 的设备名单），故**无变参配对可言**：从前把 (设备, 规格) 拍平
 // 成一条包，就得自己算对数（sizeof.../2）、自己保证偶数位交替、自己做完美转发——三个毛病同源，

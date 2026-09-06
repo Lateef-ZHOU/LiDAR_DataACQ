@@ -46,11 +46,10 @@ public:
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    // **收两件份额**：斗（本次尝试的产物——帧字节 + 帧时刻）与规格（本次 run 的参数——落盘
-    // 开关 / 会话键 / 世界朝向 / 风廓线相位）。两件都按份额收、都由本槽自解自判（代客解引用
-    // 禁令——取材归消费端）。份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触
-    // 斗），规格自出生即 const。
-    void process(std::shared_ptr<const HfnlCollector> collector, std::shared_ptr<const HfnlSpec> spec);
+    // **收整只斗的份额**：参数（指示区）与产物（收集区）如今同住一只斗，一份份额两样都到。
+    // 判空与取材归本槽自解（代客解引用禁令）。份额跨线程保活；斗上此时已无写者（判齐后
+    // Handle worker 不再触斗），指示区自出生即 const。
+    void process(std::shared_ptr<const HfnlCollector> collector);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -86,10 +85,9 @@ private:
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘径向风
 //   （第 6 步"风廓线累积"已于 2026-09-05 随 ProfilePhase 摘除，见函数尾注。）
-inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector,
-                               const std::shared_ptr<const HfnlSpec> spec)
+inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector)
 {
-    if (!collector || !spec)
+    if (!collector)
         return; // 防御：空份额（判空归消费端）
     const QByteArray frame = collector->frame(); // COW 份额，零深拷
     if (frame.isEmpty())
@@ -97,21 +95,21 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
 
     // 路径串在此算一次：**两半来自两个不同的东西**——目录名来自 run 的参数（规格），文件名
     // 来自这一帧的产物（斗）。本处是唯一同时握着两者的地方，故路径算在这儿，Saver 只管 IO。
-    const QString sessionDir = AcqSaver::sessionDir(spec->sessionTime(), spec->tag());
+    const QString sessionDir = AcqSaver::sessionDir(collector->sessionTime(), collector->tag());
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
                               { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
-    if (spec->save())
+    if (collector->save())
         AcqSaver::saveSpec(sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
                               { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
-    if (spec->save())
+    if (collector->save())
         AcqSaver::saveSpec(sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
@@ -132,7 +130,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
 
     // 5. 落盘径向风
     // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
-    if (spec->save())
+    if (collector->save())
         AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
                                   {QStringLiteral("HOM"), {homWS, homCNR}}});
@@ -238,7 +236,6 @@ public:
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。QByteArray 是
         // Qt 内建 metatype，免注册。
         qRegisterMetaType<std::shared_ptr<const HfnlCollector>>();
-        qRegisterMetaType<std::shared_ptr<const HfnlSpec>>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -259,13 +256,12 @@ public:
     [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
-    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(两件份额)，不阻塞
-    // 调用方。**管线词汇是一斗一规格**：斗装本次尝试的产物（帧字节 + 帧时刻），规格装本次
-    // run 的参数（落盘开关 / 会话键 / 世界朝向 / 相位）；官邸两件都不拆包，取材归本层。
-    // （协程那一侧收的正是同一份斗——那一侧不需要规格，它本来就是规格的创建者。）
+    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
+    // 调用方。**管线词汇即一只斗的份额**：参数与产物同住其中，官邸不拆包，取材归本层。
+    // （协程那一侧收的正是同一份斗，两侧遂对称。）
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
     // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
-    void submit(std::shared_ptr<const HfnlCollector> collector, std::shared_ptr<const HfnlSpec> spec);
+    void submit(std::shared_ptr<const HfnlCollector> collector);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把 submit

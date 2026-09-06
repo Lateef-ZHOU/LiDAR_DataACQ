@@ -8,10 +8,11 @@
 #include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::target——角度目标的作动量词汇）
 #include "Device/Serial/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/Serial/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
-#include "Device/RunBase.h" // Collector / RunSpec 两契约基类
+#include "Device/RunBase.h" // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
-// SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器 + 规格。
+// SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器
+// （2026-09-05 起规格并入收集器，见 RunBase.h 的 Collector 类注）。
 // 官邸单独住 SqafDevice.h——分家理由同 hfnlDAQ / lidarqDAQ：官邸那侧要拖设备栈与状态栏的
 // 重依赖（PcapDevice/SerialDevice、AppStatusBar），运行侧这一簇不必背它，本文件对下只依赖
 // 帧契约（SerialProtocol）、宪法、RunBase 与 SO3。
@@ -21,8 +22,8 @@
 // 分工按 RunBase.h 的「参数 / 收集分家」：
 //   · SqafVocab     = 收发词汇典：角↔码 + 4B payload 成词（TX 说与 RX 听在此对望）；
 //   · SqafMoveMeta  = 一次运动的意图（UI 只说意图，命令由规格现场成词）；
-//   · SqafCollector = **一次尝试**的数据侧：语义解析 + 判到位一站（滑窗住斗里）；
-//   · SqafSpec      = **一次 run** 的参数侧：按 mode 现场成词 + 停机命令 + 时限 + 造斗。
+//   · SqafCollector = **一次 run 的全部**：按 mode 现场成词 + 停机命令 + 时限 + 造下一只
+//                     （指示区）+ 语义解析 + 判到位（收集区，滑窗住斗里）。
 // ============================================================
 
 // ── SqafVocab：本卡收发词汇典 ────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ enum Direction : quint8
 
 // ============================================================
 // SqafMoveMeta — 一次云台运动的运行参数（唯一事实源）：协程只表达意图（哪种运动、什么
-// 量值），命令由 SqafSpec::buildStart 就地衍生、判到位由 SqafCollector 以它为参照。
+// 量值），命令由 SqafCollector::buildStart 就地衍生、判到位也由它以此为参照。
 // 两种互不相交形态用 mode 标注——种类分派收在规格 / 收集器实现里。
 // 原名 SqafMoveMeta、住 SerialDevice.h 自称族级；族根别名退役后"传什么参数"归型号自己
 // 定，而本族只有 sqaf 一台设备在用它，遂归位型号夹。（数采族那笔同源却走到了另一头：
@@ -205,38 +206,29 @@ public:
     // 时代的形制之债），今直接出作动量。实测角回喂标定时由使用端 dynamic_pointer_cast 取用。
     [[nodiscard]] Actuation measured() const { return {angle_[0], angle_[1]}; }
 
-private:
-    const SqafMoveMeta meta_; // 本次运动的意图（判到位以它为参照）
-    // [仅 worker] 判到位专用滑窗 [cur_h, cur_v, prev_h, prev_v]——**四长**是因为判"速度归零"
-    // 要拿当前值跟上一次比。实时回显那一灶只需两长（见 SqafDevice::onStream），两灶各持各的。
-    double angle_[4] = {};
-};
-
-// ── SqafSpec：一次 run 的运动参数（[主] const、随 run 长持）──────────────────────
-class SqafSpec final : public RunSpec<SqafCollector>
-{
-public:
-    explicit SqafSpec(SqafMoveMeta meta) : meta_(std::move(meta)) {}
-
+    // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
     // 两支都是**直取 meta 字段下发**：Direc 那支从前要 lround + 符号反推方向，现在 meta 里
     // 存的就是方向枚举与两轴速度，此处零转换。
-    [[nodiscard]] QList<QByteArray> buildStart() const override
+    [[nodiscard]] QList<QByteArray> buildStart() const
     {
         if (meta_.mode == SqafMoveMeta::Mode::Angle)
             return {SqafVocab::buildLongitude(meta_.target[0]),
                     SqafVocab::buildLatitude(meta_.target[1])};
         return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
     }
-
-    // 停机命令：让云台真正停转（打断 / 交付后拆机都发它）。
-    [[nodiscard]] QList<QByteArray> buildStop() const override { return {SqafVocab::buildStop()}; }
-
+    // 停机命令：让云台真正停转（打断路发它；遮蔽基类的空表默认）。
+    [[nodiscard]] QList<QByteArray> buildStop() const { return {SqafVocab::buildStop()}; }
     // 单次尝试时限：本云台统一取宪法常量——到点未到位即换新斗重发（重试是 Device 内政）。
-    [[nodiscard]] int timeoutMs() const override { return SqafConfig::expectedDurationMs; }
-
-    [[nodiscard]] SqafCollector makeCollector() const override { return SqafCollector{meta_}; }
+    [[nodiscard]] int timeoutMs() const { return SqafConfig::expectedDurationMs; }
+    // 造下一只：同意图、空滑窗。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
+    [[nodiscard]] SqafCollector makeSelf() const { return SqafCollector{meta_}; }
 
 private:
-    const SqafMoveMeta meta_;
+    // ── 指示区（const：出生即定，多线程只读）──
+    const SqafMoveMeta meta_; // 本次运动的意图（成命令 / 判到位都以它为参照）
+    // ── 收集区（[仅 worker] 可写）──
+    // [仅 worker] 判到位专用滑窗 [cur_h, cur_v, prev_h, prev_v]——**四长**是因为判"速度归零"
+    // 要拿当前值跟上一次比。实时回显那一灶只需两长（见 SqafDevice::onStream），两灶各持各的。
+    double angle_[4] = {};
 };

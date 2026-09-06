@@ -5,7 +5,7 @@
 #include "Algorithm/SO3.h" // PanTiltModel（装配模型 kModel）
 #include "Device/Serial/SerialDevice.h"        // 族级连接机制 SerialHandle
 #include "Device/Serial/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
-#include "Device/Serial/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器 + 规格
+#include "Device/Serial/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================
@@ -16,14 +16,14 @@
 
 // ============================================================
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。补三件：
-//   ① **规格出口 makeSpec**：创建权归官邸（官邸模式），UI 只说意图（meta），型号侧引线
+//   ① **斗出口 makeCollector**：创建权归官邸（官邸模式），UI 只说意图（meta），型号侧引线
 //      （此处是状态栏回显口）由本口就地绑上；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
 //   ③ 装配模型 kModel（作动范围取宪法）。
 // 注：族根别名 SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h）。
 // ============================================================
-class SqafDevice final : public Device<SerialHandle, SqafSpec>
+class SqafDevice final : public Device<SerialHandle, SqafCollector>
 {
     Q_OBJECT
 
@@ -35,10 +35,13 @@ public:
     // -ẑ、tilt 绕 x̂，ENU），作动范围取常量店。
     static const PanTiltModel kModel;
 
-    // 规格出口：UI 只给意图（meta），规格里再没有别的东西——状态栏不进规格、不进斗，实时
+    // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
     // 回显是本官邸常态灶的事（见 onStream）。
-    // 调用面拼写：`RunItem run{ptz, ptz.makeSpec(SqafMoveMeta{...})};`。
-    [[nodiscard]] SqafSpec makeSpec(SqafMoveMeta meta) const { return SqafSpec{std::move(meta)}; }
+    // 调用面拼写：`RunItem run{ptz, ptz.makeCollector(SqafMoveMeta{...})};`。
+    [[nodiscard]] SqafCollector makeCollector(SqafMoveMeta meta) const
+    {
+        return SqafCollector{std::move(meta)};
+    }
 
     // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）──
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切——哪天本官邸覆写 onTX

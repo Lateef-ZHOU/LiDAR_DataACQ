@@ -7,21 +7,19 @@
 #include <QList>
 
 // ============================================================
-// RunBase.h — 一次 run 的词汇底座：两个契约基类（Collector 判齐 / RunSpec 参数）+ 配套
-// 机制词（DoneFn 完成回调 / DeviceLock 锁令牌 / RunState 状态单槽 / RunSpecLike 钉扣）。
+// RunBase.h — 一次 run 的词汇底座：一个契约基类（Collector）+ 配套机制词
+// （DoneFn 完成回调 / DeviceLock 锁令牌 / RunState 状态单槽 / CollectorLike 钉扣 / NoWatchdogMs）。
 // 与邻居分层：HandleBase.h = 连接层契约，本文件 = 运行层契约，DeviceBase.h = 设备层实现，
 // DeviceCoro.h = 协程编排层。
 // （旧名 UniqueFn.h：那时装的是自制不可拷贝回调族，早已整族退役，仅文件名滞留至今。）
 //
 // 两条支柱：
-// ① **参数 / 收集分家**：RunSpec = 采集参数类（buildStart/buildStop/timeoutMs + makeCollector），
-//    纯参数、[主] const、随 run 长持（Device 存着，看门狗重发 / 换斗全取材于它）；Collector =
-//    收集器（feed 一口），makeCollector 现场造，一斗 = 一次尝试（换斗即重试）。
-//    run 的身份在参数，不在斗。
-// ② **run 状态住 Device**：run_ = optional<RunState>（**规格 + 完成回调**两员一体的聚合）
-//    + collector_ 桩 + 看门狗表全是 Device 成员（见 DeviceBase.h）；状态在岗 ⟺ run 进行中，
-//    摘出（Device::takeRun）即注销——两员一件摘净、促发即交付，one-shot 与注销是同一个动作，无独立
-//    注销仪式、无两份账。
+// ① **一次 run 的一切都在 Collector 上**（2026-09-05 合并，前身是 Collector + RunSpec 两类）：
+//    命令（buildStart/buildStop）、时限（timeoutMs）、攒料判齐（feed）、自造下一只（makeSelf）。
+//    一斗 = 一次尝试；换斗即重试，新斗由旧斗照自己的**指示区**现造，参数遂不必另立一个类来存。
+// ② **run 状态住 Device 的单槽**：`atomic<shared_ptr<const RunState>>`（**斗 + 完成回调**两员
+//    一体的裸聚合）+ 看门狗表，都是 Device 成员（见 DeviceBase.h）。状态在岗 ⟺ run 进行中，
+//    CAS 摘出即注销——摘状态这一个动作同时取得投递权与结果所有权，**一道闸**，无两份账。
 // ============================================================
 
 // ── DeviceLock：锁令牌 = **身份 + 取消槽**两件一体。
@@ -63,22 +61,51 @@ private:
     std::function<void()> bell_;
 };
 
-// ── Collector：收集器契约（**只有 feed 一口** [仅 worker]）——一次尝试的数据侧，由
-//    RunSpec::makeCollector 现场造、Device 桩持有（建议 final：值持有下传派生即切片）。
-//    线程交接：worker 判齐即 CAS 摘桩、此后不再触斗，判齐前的写经 invokeMethod 队列
-//    happens-before 移交主线程只读——先摘后交，斗上全程单写者。
+// ── Collector：**一次 run 的全部**——命令 / 时限 / 攒料判齐 / 自造下一只。
+//    （2026-09-05 由原 Collector + RunSpec 两类合并；合并史与代价见本文件尾的 RunState 注。）
 //
-// **取件口不在契约里**（原 takeFrame 已删）：成品的形制是型号知识——帧型收集器攒出
-// QByteArray，到位型收集器攒出的是实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"
-// 是有损硬凑（旧 SqafDevice 曾 reinterpret_cast 一个 double[4] 出来交差），且逼使用端
-// 重解析。故：**契约只管判齐，取材归具体收集器自定读口**——Device 交付的是收集器份额
-// 本身（见 DoneFn），判空 / 下行转型 / 取材全归使用端（代客解引用禁令）。
+// **本基类只留 feed 一个虚口，另外四口走 duck typing**（`CollectorLike` 以 requires 块钉扣）。
+// 不是偷懒，是**擦除与具体型在此打架**：
+//   · `DoneFn` 与 `RunItem::result()` 递的是 `shared_ptr<const Collector>`——**类型擦除全靠本
+//     类是非模板基类**，协程侧的异构名单（RunAwaiter）站在这上面；
+//   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。放非模板基类只能返
+//     基类份额，Device 就得下行转型——那正是"杀 RunItem"方案被否掉的理由的小号版；想保住具体
+//     返回型就得再分出一层模板基类，等于把 RunSpec 换个名字请回来。
+//   两难的出路是**别让它虚**：`Device<HandleT, CollectorT>` 本就持有具体型，直接调即得具体
+//   返回值，零转型、零虚派发。契约遂由 concept 承担。
+//   [挂账] 这是"先 duck typing 跑通"的过渡形态（用户 2026-09-05 裁定）；形制稳定后再看哪几口
+//   能抽成真契约基类。眼下的代价：漏实现报在**使用点**（Device 实例化处）而非官邸自己的文件里。
+//
+// **feed 留虚的理由不是派发，是多态性**：Device 拿的是具体型、调用早已去虚化；但消费端要对
+// `shared_ptr<const Collector>` 做 `dynamic_pointer_cast`（成品形制是型号知识，取材归使用端），
+// 那要求本类是多态类型——留一个纯虚口即可，顺带把"核心职责是判齐"写在脸上。
+//
+// **取件口不在契约里**：成品的形制是型号知识——帧型收集器攒出 QByteArray，到位型收集器攒出
+// 实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"是有损硬凑（旧 SqafDevice 曾 reinterpret_cast
+// 一个 double[4] 出来交差）。故契约只管判齐，取材归具体收集器自定读口。
+//
+// **线程分区（合并后最要紧的一条纪律）**：
+//   · **const 成员 = 指示区**——本次 run 的参数（命令怎么成、时限多少、判到位拿什么当参照、
+//     后处理要哪些出处），出生即定，多线程只读；
+//   · **非 const 成员 = 收集区**——[仅 worker] 攒料与产物。
+//   `makeSelf() const` 遂**证明性地**只读指示区，与 worker 正在写的收集区不同内存，主线程换斗
+//   与 worker 进料可以并发。**这条隔离由 const 兑现，不靠自觉**——加成员时先问它属哪一区。
 class Collector
 {
 public:
-    // 进料 + 判齐一口 [worker]：true = 本料吃下后收齐（Device 随即 CAS 摘桩、投递交付）；
-    // false = 未齐继续收。型号侧副作用 [盖帧时刻 / 投帧] 落判齐当场（返 true 的那次）。
+    // 进料 + 判齐一口 [worker]：true = 本料吃下后收齐（Device 随即 CAS 摘状态、投递交付）；
+    // false = 未齐继续收。型号侧副作用（盖帧时刻）落判齐当场（返 true 的那次）。
     virtual bool feed(const QByteArray &raw) = 0;
+
+    // 停机命令表的**默认**：空表 = 无停机协议，结构性不上线（连发口对空表零次循环）。
+    // 非虚——本口由 Device 拿具体型直调，派生只需**同名遮蔽**即可覆写（duck typing 下"遮蔽"
+    // 就是覆写）。放在基类只为省掉"多数型号都要写一遍 return {}"那份样板。
+    [[nodiscard]] QList<QByteArray> buildStop() const { return {}; }
+
+    // ── 另外三口不在本类声明，由具体收集器直接提供（见 CollectorLike）──
+    //   QList<QByteArray> buildStart() const;  启动命令表（空表 = 无启动协议）
+    //   int               timeoutMs()  const;  单次尝试时限；非正 = 不设表（NoWatchdogMs）
+    //   Self              makeSelf()   const;  造一只同参数的新斗（换斗即重试；**只读指示区**）
 
 protected:
     Collector() = default; // 契约基类不单独成活
@@ -100,7 +127,7 @@ protected:
 //    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
 using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 
-// ── NoWatchdogMs：RunSpec::timeoutMs 的哨兵——**本次 run 不设看门狗**。
+// ── NoWatchdogMs：Collector::timeoutMs 的哨兵——**本次 run 不设看门狗**。
 // 看门狗管的是"一次尝试卡住了"，前提是这次尝试**本该结束**。有的 run 结构上就没有终点
 // （MCZT46 云台的扇扫在两角之间来回、循环一直转圈，只能被取消），对它没有"卡住"可言：表一到
 // 点就是停机 + 重发启动命令，对连续运动即周期性顿挫——那是看门狗在制造故障，不是发现故障。
@@ -108,58 +135,39 @@ using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 // 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
 inline constexpr int NoWatchdogMs = -1;
 
-// ── RunSpec：采集参数类（命令 + 时限 + 造收集器）——纯参数侧、[主] const，与 Collector 分家：
-//    Device 长持它（发 buildStart/buildStop、取 timeoutMs、经 makeCollector 换斗），一份参数喂
-//    整个 run 的所有尝试。纯虚即强约束（组合拳之"类逼实现"半边）；型号知识全住具体规格（可拷
-//    贝值类；建议 final——值持有下传派生即切片）。
-template <std::derived_from<Collector> CollectorT>
-class RunSpec
-{
-public:
-    // 收集器型：由具体规格在继承时钉死（RunSpec<HfnlCollector>），派生自动继承本别名——
-    // 钉扣 RunSpecLike 即靠它反查基类（对仗 Handle::ParamType / ConnType）。
-    using CollectorType = CollectorT;
-
-    // ── 命令 / 时限 [主]（纯函数纪律：同规格同输出）──
-    [[nodiscard]] virtual QList<QByteArray> buildStart() const = 0;
-    // 空表 = 无停机协议，结构性不上线（连发口对空表零次循环）。
-    [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
-    // 看门狗周期 = 单次尝试时限 ms（含裕量）：到点未齐即换新斗重发——重试是 Device 内政，
-    // 不出协程；重试环的出口 = 交付 / 用户停 / 断联级联。本口不是"重发节拍"以外的任何东西。
-    // **返非正值（约定用 NoWatchdogMs）= 本次 run 不设看门狗**：见该常量注。
-    [[nodiscard]] virtual int timeoutMs() const = 0;
-
-    // ── 造斗 [主]：现场造一次尝试的收集器（换斗即重试）──
-    // **本口能是纯虚，全靠基类被 CollectorT 参数化**："虚不能值协变"禁的是派生窄化返回型，
-    // 而这里基类返回的就是具体收集器型本身，派生原样返回，协变从不发生。曾以为它只能靠使用
-    // 端 duck-typing 逼出来（旧 RunSpecLike 的 requires 块 / 后来 Device 里的 static_assert），
-    // 那是把契约的一口漏在注释里——官邸作者打开本类应当看见全部四口。
-    // 返值不是引用：一斗 = 一次尝试，每次必造新的（返 const& 会让多次尝试共用一斗）。
-    // 建议具体收集器 final：值持有下传派生即切片，且 feed 热路径靠 final 去虚化直调。
-    [[nodiscard]] virtual CollectorT makeCollector() const = 0;
-
-protected:
-    RunSpec() = default;  // 契约基类不单独成活
-    ~RunSpec() = default; // 值持有恒具体型、无经基类销毁——非虚 + protected 封死裸删门
+// ── CollectorLike：收集器钉扣（组合拳的"assert"半边，对仗 HandleLike）。
+//    继承 Collector 拿到 feed 与擦除资格，其余四口以 requires 块钉——**过渡形态**，理由见
+//    Collector 类注（擦除要非模板基类、makeSelf 要具体返回型，两者在一个类上不可兼得）。
+//    `makeSelf` 那一行是关键约束：返回型必须是**自身**，从而 Device 换斗时全程不丢型。
+template <typename C>
+concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
+    { c.buildStart() } -> std::same_as<QList<QByteArray>>;
+    { c.buildStop() } -> std::same_as<QList<QByteArray>>;
+    { c.timeoutMs() } -> std::same_as<int>;
+    { c.makeSelf() } -> std::same_as<C>;
 };
 
-// ── RunState<SpecT>：一次 run 的状态 = **规格 + 完成回调**，两员一体的聚合。
-//    Device 以 optional 值持有：**在岗 ⟺ run 进行中**，exchange 摘出即注销——两员一件摘净，
-//    单账；无独立注销仪式。
-//    刻意是**裸聚合**而非带方法的类：它先前继承 DoneFn 又转发四口规格方法（buildStart /
-//    buildStop / timeoutMs / makeCollector），那层皮纯属过手——按"纯转发皮不留"，直接把两员
-//    摊开给 Device 取材（run_->spec.buildStart() / run_->done(斗)）。
-//    也不与 RunSpec 合并：那是**型号契约基类**，官邸派生它只为实现四个虚口；把机制字段（回调）
-//    塞进契约会让实现者面对一个自己既不填也不该填的成员。
-// ── 钉扣（组合拳之"assert"半边，对仗 HandleLike）：规格必须是 RunSpec 及其后续，且那份
-//    继承已把收集器型钉死。别名由基类公布、派生自动继承，故此处一行反查即全部约束：漏写
-//    makeCollector = 抽象类立不住（报在官邸自己的文件里），造错型 = 别名与基类对不上。
-template <typename S>
-concept RunSpecLike = std::derived_from<S, RunSpec<typename S::CollectorType>>;
-
-template <RunSpecLike SpecT>
+// ── RunState<C>：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
+//    Device 以 `atomic<shared_ptr<const RunState>>` **单槽**持有：在岗 ⟺ run 进行中；
+//    摘出即注销，无独立注销仪式。
+//
+// **不可变快照 + 整块换指针**（形制同 PcapConn::arp）：主线程从不原地改 RunState，只把新造好
+// 的整份换上去；worker 只 load 与 CAS。指向物 const 即"读者拿到的那份不会在脚下变"。
+// （注意 const 只到 RunState 本身：里面那只斗的**指向物非 const**——收集区正是 worker 要写的。）
+//
+// **为什么是一个槽而不是两个**（2026-09-05 合并，前身是 [主]optional<RunState{spec,done}> +
+// atomic<shared_ptr<Collector>> 两员）：
+//   · 旧形制里"run 进行中"这件事**有两份账**，dispatch_ 遂需两道闸（CAS 摘桩 + 主线程 takeRun），
+//     两道闸之间的语句顺序极其讲究、且顺序的理由一年后没人记得。合并成一槽后**只剩一道闸**：
+//     CAS 摘走状态即同时取得"投递权"与"结果所有权"。
+//   · 代价本以为是"teardown 再也插不进那个窗口（发不出 buildStop）"——复核后发现**那不是代价**：
+//     收场的 run 本就不发 buildStop（`~RunAwaiter` 只对 `!result()` 的单撤单、teardown 的
+//     `if (run_)` 在交付后也已是假），旧形制在那个窗口里的行为其实是**掷硬币**（teardown 先到
+//     = Aborted+buildStop，交付先到 = Ready+不发）。合并把它变成确定的"交付恒赢"——**删掉的是
+//     一个竞态相关的分支，不是丢掉一项保护**。
+template <CollectorLike C>
 struct RunState
 {
-    SpecT spec;  // 型号知识：命令 / 时限 / 造斗（[主] 只读，随 run 长持）
-    DoneFn done; // 完成回调：促发即交付（斗份额非空 = 成了，空 = 没成）
+    std::shared_ptr<C> collector; // 当前在跑的那只斗（指示区 const、收集区 [仅 worker] 可写）
+    DoneFn done;                  // 完成回调：促发即交付（斗份额非空 = 成了，空 = 没成）
 };

@@ -49,7 +49,7 @@ public:
     // （TryLock / Device::start 是真突变）。
     // **出借的是具体官邸**（原族基 SerialDevice& / PcapDevice& 已随族根别名退役）：模板层按
     // 型号规格参数化后，run 不可能经族基启动（族基 SpecType 只能是族级的，值持有即切片）。
-    // 型号知识仍不外泄——调用面只说意图，经官邸的 makeSpec / send* / processor() 打包。
+    // 型号知识仍不外泄——调用面只说意图，经官邸的 makeCollector / send* / processor() 打包。
     // 原 hfnl() / sqaf() 遂与本对撞名，已并入：加国耀 = 平行加一台成员 + 一对出借口。
     [[nodiscard]] const SqafDevice &ptz() const { return ptz_; }
     [[nodiscard]] const HfnlDevice &daq() const { return daq_; }
@@ -119,7 +119,7 @@ private:
                 // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
                 // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
                 // g 不可 move：看门狗重发要原样再取。
-                RunItem move{ptz_, ptz_.makeSpec(SqafMoveMeta{.target = g})};
+                RunItem move{ptz_, ptz_.makeCollector(SqafMoveMeta{.target = g})};
                 if (!co_await RunAwaiter(move))
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
@@ -145,7 +145,7 @@ private:
                 //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                RunItem acq{daq_, daq_.makeSpec(durationSec, save, sessionTime, tag)};
+                RunItem acq{daq_, daq_.makeCollector(durationSec, save, sessionTime, tag)};
                 if (!co_await RunAwaiter(acq))
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
