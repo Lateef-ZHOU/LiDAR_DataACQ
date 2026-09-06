@@ -107,10 +107,10 @@ set(INCLUDE_FILES
         # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
         # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
         # 采集卡的共同语言（**不在 Pcap/ 下**：那一层分的是连接机制，而"采集卡"是另一根轴
-        # ——mcztGMB 就是走同一套 pcap/UDP 的云台，见 AcqMeta.h 头注）
-        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqMeta.h                 # 采集上下文（save/session/tag/world/phase/frameTime + 路径辅助）+ ProfilePhase
-        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h                # 落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlCollector + HfnlSpec（互咬一簇，与官邸分家断环；AcqMeta 已迁 Device/Acq/）
+        # ——mcztGMB 就是走同一套 pcap/UDP 的云台，见 ProfilePhase.h 头注）
+        ${CMAKE_SOURCE_DIR}/include/Device/Acq/ProfilePhase.h            # 风廓线相位（编排层定相 / 各卡规格与处理器消费；对下零依赖的叶子）
+        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h                # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
+        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlCollector（只产出）+ HfnlSpec（一次 run 的全部参数）
         # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（makeSpec + onCollected 投帧 + sendParams + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
@@ -120,7 +120,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQDevice.h  # 型号官邸（makeSpec + onCollected 投帧 + 累积时间直发口 + 值持有处理器）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 风廓线 + 三路数据汇（物理常量占位待实测）
         # Pcap 型号层（MCZT46 电机云台 mcztGMB）：走同族 pcap/UDP 的**云台**——正因为它，
-        # 采集词汇不能挂 Pcap 族根（见 Device/Acq/AcqMeta.h 头注）
+        # 采集词汇不能挂 Pcap 族根（见 Device/Acq/ProfilePhase.h 头注）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztVocab.h      # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztConfig.h     # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab，不开第二本账）
         ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztRunSide.h    # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame + McztCollector + McztSpec

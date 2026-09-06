@@ -1,6 +1,10 @@
 #pragma once
 #include <memory>
+#include <optional>
+#include <utility>
 #include <QByteArray>
+#include <QDateTime>
+#include <QString>
 #include "Device/Pcap/PcapDevice.h"               // 族级连接机制 PcapHandle
 #include "Device/Pcap/lidarqDAQ/LidarQProcessor.h" // 本卡处理器（值成员，含三路数据汇）
 #include "Device/Pcap/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
@@ -20,7 +24,7 @@
 // LidarQDevice — 国耀采集卡设备子类：子夹最高长官。规格构造期一次性传入本卡规格
 // （LidarQGeometry），终身不变——两张卡是两个 LidarQDevice 实例，靠构造期传入的预设区分
 // （LidarQGeometry::Geo450x200 / Geo640x128），不是两个类型。补两件型号事：
-//   ① 规格出口 makeSpec：收族级采集上下文 AcqMeta（本卡规格 geo 是官邸出生属性，不经调用面）；
+//   ① 规格出口 makeSpec：收一次 run 的全部参数（本卡形状 geo 是官邸出生属性，不经调用面）；
 //   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程——协程体在进入采集
 //      循环前调一次即可，不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是
 //      "每帧"的参数）。**收裸命令字而非一串具名口**，理由见该函数注。
@@ -39,9 +43,15 @@ public:
     // 不经此口——此口只为上层取 widget 挂载。
     [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
-    // 规格出口：UI/编排层只给族级采集上下文 meta（这一帧从哪来），本卡规格 geo 是官邸自带的
-    // 出生属性，不经调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(meta)};`。
-    [[nodiscard]] LidarQSpec makeSpec(AcqMeta meta) const { return LidarQSpec(geo_, std::move(meta)); }
+    // 规格出口：**一次 run 的全部参数**就地成规格；本卡形状 geo 是官邸自带的出生属性，不经
+    // 调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(save, sessionTime, tag)};`（定向采集
+    // 再补 world / phase 两个实参）。参数序与默认值见 LidarQSpec 的 ctor 注。
+    [[nodiscard]] LidarQSpec makeSpec(const bool save, QDateTime sessionTime, QString tag,
+                                      std::optional<Actuation> world = {},
+                                      const ProfilePhase phase = ProfilePhase::None) const
+    {
+        return LidarQSpec(geo_, save, std::move(sessionTime), std::move(tag), std::move(world), phase);
+    }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
@@ -61,11 +71,14 @@ public:
     }
 
 private:
-    // [worker 线程] 判齐当场：**份额原样转交处理器，不拆包**（帧与 meta 本就都在斗里，拆了
-    // 再拼是白过一道手——代客解引用禁令，取材归消费端）。submit 是队列连接，本线程不阻塞。
-    void onCollected(const std::shared_ptr<const LidarQCollector> &collector) override
+    // [主] 交付当场：**两件份额原样转交处理器，不拆包**（判空与取材归消费端——代客解引用
+    // 禁令）。斗是本次尝试的产物、规格是本次 run 的参数，两者在此会合。
+    // **规格必须拷一份**：模板层递来的是 [主] 局部 run 里的引用，本函数返回后即散；而处理器
+    // 在自己的线程上稍后才读它（理由与形制同 HfnlDevice::onCollected）。
+    void onCollected(const std::shared_ptr<const LidarQCollector> &collector,
+                     const LidarQSpec &spec) override
     {
-        processor_.submit(collector);
+        processor_.submit(collector, std::make_shared<const LidarQSpec>(spec));
     }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变

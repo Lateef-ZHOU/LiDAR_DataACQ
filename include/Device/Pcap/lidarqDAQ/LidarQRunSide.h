@@ -6,8 +6,10 @@
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
-#include "Device/Acq/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
-#include "Device/RunBase.h"      // Collector / RunSpec 两契约基类
+#include <QString>
+#include "Algorithm/SO3.h"           // Actuation（本帧世界朝向作动量）
+#include "Device/Acq/ProfilePhase.h" // ProfilePhase（风廓线组相位）
+#include "Device/RunBase.h"          // Collector / RunSpec 两契约基类
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 规格值类 + 收集器 + 规格。
@@ -125,12 +127,15 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 class LidarQCollector final : public Collector
 {
 public:
-    // geo 定形状、meta 定出处（本斗的盖章底稿）。缓冲整帧一次备齐并清零：本卡按包序**直接
-    // 落位**（不是尾附），故必须先有位置可写——这与 HfnlCollector 的 reserve 是两种形制，
+    // **只吃 geo 一件**：那是攒料真正要用的东西（包长 / 包数 / 落位偏移全从它现算）。从前还
+    // 值拷一份 AcqMeta 带在身上，那份 meta 在 feed 里一个字段都不被读，纯粹是替处理器捎带的
+    // 乘客；参数归规格之后，这只斗身上只剩形状与自己产出的两样：料斗与帧时刻。
+    // 缓冲整帧一次备齐并清零：本卡按包序**直接落位**（不是尾附），故必须先有位置可写
+    // ——这与 HfnlCollector 的 reserve 是两种形制，
     // 同因"斗即 per-attempt，构造本身就是这轮从头收"。**本处的清零是唯一一次**（换帧只清
     // 计数，见 feed），它保证首帧之前没有未初始化内存。
-    LidarQCollector(const LidarQGeometry &geo, AcqMeta meta)
-        : geo_(geo), meta_(std::move(meta)), buf_(geo.bytesPerFFT(), '\0')
+    explicit LidarQCollector(const LidarQGeometry &geo)
+        : geo_(geo), buf_(geo.bytesPerFFT(), '\0')
     {
     }
 
@@ -160,19 +165,19 @@ public:
         ++count_;
         if (count_ != geo_.packetsPerFrame())
             return false; // 未收满：继续收
-        meta_.frameTime = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
+        frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
         return true; // 齐了
     }
 
     // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层
     //    自行按 geo 解释形状）。──
     [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
-    // 已盖章的采集上下文（frameTime 在判齐那一拍写定）——落盘文件名 / 图表时间轴取它。
-    [[nodiscard]] const AcqMeta &meta() const noexcept { return meta_; }
+    // 帧时刻——**本斗的产物，不是谁给的参数**：判齐那一拍由本斗盖章。落盘文件名取它。
+    [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
 
 private:
-    const LidarQGeometry geo_;       // 本次尝试的规格（随斗走，随收集器构造期定）
-    AcqMeta meta_;                   // 盖章底稿（[主] 造斗时定，[worker] 判齐时补 frameTime，此后只读）
+    const LidarQGeometry geo_;       // 本次尝试的形状（随斗走，随收集器构造期定）
+    QDateTime frameTime_;            // [worker 判齐时写，此后只读] 帧完成时刻
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
     QByteArray buf_;                 // 分片直接落位的整帧缓冲（单缓冲）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
@@ -185,9 +190,21 @@ private:
 class LidarQSpec final : public RunSpec<LidarQCollector>
 {
 public:
-    // geo 来自官邸（本卡出生即定的规格），meta 来自调用点（这一帧从哪来）。本卡不像国实卡
-    // 那样另有"采集时长"——常发流的时限是常量，故规格上没有第三件。
-    LidarQSpec(const LidarQGeometry &geo, AcqMeta meta) : geo_(geo), meta_(std::move(meta)) {}
+    // **一次 run 的全部参数都在这儿**（2026-09-05：原先后四项打包成一个 AcqMeta 由本类持有、
+    // 再值拷进每一只斗；处决理由见 HfnlSpec 的同位注）。geo 来自官邸（本卡出生即定的形状，
+    // 不经调用面），其余来自调用点。本卡不像国实卡那样另有"采集时长"——常发流的时限是常量。
+    // 参数序与默认值同 HfnlSpec：world/phase 有默认，测试采集只写前三个。
+    LidarQSpec(const LidarQGeometry &geo, const bool save, QDateTime sessionTime, QString tag,
+               std::optional<Actuation> world = {}, const ProfilePhase phase = ProfilePhase::None)
+        : geo_(geo), save_(save), sessionTime_(std::move(sessionTime)), tag_(std::move(tag)),
+          world_(std::move(world)), phase_(phase) {}
+
+    // ── 后处理参数只读口（消费端经 Device::onCollected 拿到本规格后取材）──
+    [[nodiscard]] bool save() const noexcept { return save_; }
+    [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
+    [[nodiscard]] const QString &tag() const noexcept { return tag_; }
+    [[nodiscard]] const std::optional<Actuation> &world() const noexcept { return world_; }
+    [[nodiscard]] ProfilePhase phase() const noexcept { return phase_; }
 
     [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; } // 常发流：无命令
     // buildStop 不覆写（基类默认空表）：本卡无中止协议，同 Hfnl。
@@ -196,9 +213,15 @@ public:
     // 测出实际帧率后回填）。到点未收满即换斗重收——重试是 Device 内政，不出协程。
     [[nodiscard]] int timeoutMs() const override { return LidarQConfig::WatchdogMs; }
 
-    [[nodiscard]] LidarQCollector makeCollector() const override { return LidarQCollector(geo_, meta_); }
+    // 造斗：**只递形状**——斗不吃 run 参数，它只产出（见其类注）。
+    [[nodiscard]] LidarQCollector makeCollector() const override { return LidarQCollector(geo_); }
 
 private:
-    const LidarQGeometry geo_;
-    const AcqMeta meta_; // 本 run 的采集上下文（UI/编排层给，造斗时值拷一份给斗）
+    // 全部 const：一次 run 的参数出生即定（本类是态①，两扇赋值门随 const 成员自动焊死）。
+    const LidarQGeometry geo_;             // 本卡形状：官邸出生即定，不经调用面
+    const bool save_;                      // 落盘开关
+    const QDateTime sessionTime_;          // 本轮会话时间键（落盘目录 / 图表时间轴分组）
+    const QString tag_;                    // 会话标签（落盘目录后缀）
+    const std::optional<Actuation> world_; // 本帧世界朝向作动量；非定向帧为空
+    const ProfilePhase phase_;             // 风廓线组相位
 };

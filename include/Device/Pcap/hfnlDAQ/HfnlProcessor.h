@@ -19,7 +19,7 @@
 
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + ProfilePhase / AcqMeta
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + 收集器 + 规格
 #include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -46,10 +46,11 @@ public:
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
-    // **收整只斗的份额**，不收拆开的零件：帧与 meta 本就都在斗里，拆了再拼是白过一道手
-    // （代客解引用禁令——取材归消费端，本槽自解）。份额跨线程保活，队列连接投来的是自己
-    // 那份 shared_ptr 拷贝，斗上此时已无写者（判齐后 Handle worker 不再触斗）。
-    void process(std::shared_ptr<const HfnlCollector> collector);
+    // **收两件份额**：斗（本次尝试的产物——帧字节 + 帧时刻）与规格（本次 run 的参数——落盘
+    // 开关 / 会话键 / 世界朝向 / 风廓线相位）。两件都按份额收、都由本槽自解自判（代客解引用
+    // 禁令——取材归消费端）。份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触
+    // 斗），规格自出生即 const。
+    void process(std::shared_ptr<const HfnlCollector> collector, std::shared_ptr<const HfnlSpec> spec);
 
 private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -88,29 +89,36 @@ private:
 //   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘径向风
-//   6. 按 meta.phase 累积：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 meta.save 落盘）。前 1-5 步与
+//   6. 按 spec->phase() 累积：None 不入组 / First 清空后入 / Middle 续入 /
+//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 spec->save() 落盘）。前 1-5 步与
 //      phase 无关，所有帧都做（实时显示 + 落盘）。
-inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector)
+inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector,
+                               const std::shared_ptr<const HfnlSpec> spec)
 {
-    if (!collector)
+    if (!collector || !spec)
         return; // 防御：空份额（判空归消费端）
     const QByteArray frame = collector->frame(); // COW 份额，零深拷
-    const AcqMeta &meta = collector->meta(); // 斗活着即 meta 活着（份额保着）
     if (frame.isEmpty())
         return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
+
+    // 路径串在此算一次：**两半来自两个不同的东西**——目录名来自 run 的参数（规格），文件名
+    // 来自这一帧的产物（斗）。本处是唯一同时握着两者的地方，故路径算在这儿，Saver 只管 IO。
+    const QString sessionDir = AcqSaver::sessionDir(spec->sessionTime(), spec->tag());
+    const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
                               { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
-    AcqSaver::saveSpec(meta, homSpec, QStringLiteral("HOM"));
+    if (spec->save())
+        AcqSaver::saveSpec(sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
                               { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
-    AcqSaver::saveSpec(meta, cdlSpec, QStringLiteral("CDL"));
+    if (spec->save())
+        AcqSaver::saveSpec(sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
@@ -130,46 +138,48 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
 
     // 5. 落盘径向风
     // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
-    AcqSaver::saveRadialWind(meta, {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
-                                    {QStringLiteral("HOM"), {homWS, homCNR}}});
+    if (spec->save())
+        AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
+                                 {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
+                                  {QStringLiteral("HOM"), {homWS, homCNR}}});
 
     // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
-    //    profile 相位下 meta.world 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
-    switch (meta.phase)
+    //    profile 相位下 world 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
+    switch (spec->phase())
     {
     case ProfilePhase::None:
         break;
     case ProfilePhase::First:
         homBeams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
         cdlBeams_.clear();
-        homBeams_.push_back({*meta.world, homWS});
-        cdlBeams_.push_back({*meta.world, cdlWS});
+        homBeams_.push_back({*spec->world(), homWS});
+        cdlBeams_.push_back({*spec->world(), cdlWS});
         break;
     case ProfilePhase::Middle:
-        homBeams_.push_back({*meta.world, homWS});
-        cdlBeams_.push_back({*meta.world, cdlWS});
+        homBeams_.push_back({*spec->world(), homWS});
+        cdlBeams_.push_back({*spec->world(), cdlWS});
         break;
     case ProfilePhase::Last:
-        homBeams_.push_back({*meta.world, homWS});
-        cdlBeams_.push_back({*meta.world, cdlWS});
+        homBeams_.push_back({*spec->world(), homWS});
+        cdlBeams_.push_back({*spec->world(), cdlWS});
 
         // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
         // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
         if (auto result = WindProfile::Calc(std::move(homBeams_), HfnlConfig::homDBinDist))
         {
             QMetaObject::invokeMethod(&homBarb_,
-                                      [&w = homBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      [&w = homBarb_, t = spec->sessionTime(), h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (meta.save) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
+            if (spec->save()) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
+                AcqSaver::saveWindProfile(*result, sessionDir, QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
         }
         if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
         {
             QMetaObject::invokeMethod(&cdlBarb_,
-                                      [&w = cdlBarb_, t = meta.sessionTime, h = result->high, s = result->hSpeed, d = result->hDir]
+                                      [&w = cdlBarb_, t = spec->sessionTime(), h = result->high, s = result->hSpeed, d = result->hDir]
                                       { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (meta.save)
-                AcqSaver::saveWindProfile(*result, meta.sessionDir(), QStringLiteral("CDL"));
+            if (spec->save())
+                AcqSaver::saveWindProfile(*result, sessionDir, QStringLiteral("CDL"));
         }
         break;
     }
@@ -265,6 +275,7 @@ public:
         // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。QByteArray 是
         // Qt 内建 metatype，免注册。
         qRegisterMetaType<std::shared_ptr<const HfnlCollector>>();
+        qRegisterMetaType<std::shared_ptr<const HfnlSpec>>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -285,13 +296,15 @@ public:
     [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
 signals:
-    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
-    // 调用方。**管线词汇即一只斗的份额**：帧与 meta 都在斗里，官邸不必拆开再拼（协程那一侧
-    // 收的也正是同一份斗，两侧遂对称）。风廓线触发不靠空帧标记：meta 自带 ProfilePhase，
-    // worker 在 Last 帧就地 move 出本组累积反演两通道（见 process()）。
+    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(两件份额)，不阻塞
+    // 调用方。**管线词汇是一斗一规格**：斗装本次尝试的产物（帧字节 + 帧时刻），规格装本次
+    // run 的参数（落盘开关 / 会话键 / 世界朝向 / 相位）；官邸两件都不拆包，取材归本层。
+    // （协程那一侧收的正是同一份斗——那一侧不需要规格，它本来就是规格的创建者。）
+    // 风廓线触发不靠空帧标记：规格自带 ProfilePhase，worker 在 Last 帧就地 move 出本组累积
+    // 反演两通道（见 process()）。
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
     // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
-    void submit(std::shared_ptr<const HfnlCollector> collector);
+    void submit(std::shared_ptr<const HfnlCollector> collector, std::shared_ptr<const HfnlSpec> spec);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把 submit

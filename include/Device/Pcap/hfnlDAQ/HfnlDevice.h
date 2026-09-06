@@ -1,11 +1,14 @@
 #pragma once
+#include <memory>
+#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>
 #include <QList>
+#include <QString>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
-#include "Device/Pcap/PcapDevice.h"        // 族级连接机制 PcapHandle
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格（AcqMeta 在族根）
+#include "Device/Pcap/PcapDevice.h"          // 族级连接机制 PcapHandle
+#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
 #include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
 
 // ============================================================
@@ -42,13 +45,16 @@ public:
     // 不经此口——此口只为 AppWindow 取 widget 挂载。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
-    // 规格出口：UI 只给意图——族级采集上下文 meta（这一帧从哪来）+ 本卡运行参数 durationSec
-    // （时限的唯一来源）。规格里再没有别的东西——处理器不进规格、不进斗，它是本官邸自己的
-    // 消费者，只在 onCollected 里被喂。
-    // 调用面拼写：`RunItem run{daq, daq.makeSpec(meta, durationSec)};`。
-    [[nodiscard]] HfnlSpec makeSpec(AcqMeta meta, const int durationSec) const
+    // 规格出口：**一次 run 的全部参数**（本卡的 durationSec + 落盘/风廓线那几项后处理参数）
+    // 就地成规格。处理器不进规格、不进斗——它是本官邸自己的消费者，只在 onCollected 里被喂。
+    // 调用面拼写：`RunItem run{daq, daq.makeSpec(durationSec, save, sessionTime, tag)};`
+    // （定向采集再补 world / phase 两个实参）。参数序与默认值见 HfnlSpec 的 ctor 注。
+    [[nodiscard]] HfnlSpec makeSpec(const int durationSec, const bool save, QDateTime sessionTime,
+                                    QString tag, std::optional<Actuation> world = {},
+                                    const ProfilePhase phase = ProfilePhase::None) const
     {
-        return HfnlSpec{std::move(meta), durationSec};
+        return HfnlSpec{durationSec, save, std::move(sessionTime), std::move(tag), std::move(world),
+                        phase};
     }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 模板层 send
@@ -62,15 +68,18 @@ public:
     }
 
 private:
-    // [worker] 判齐当场的消费落点（模板层虚口的本型号落地）：斗收齐了，本官邸把成品喂给
-    // 自己的处理器。**方向是"官邸喂处理器"**——斗不认识处理器，处理器也不认识斗的攒料过程。
-    // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker），本函数虽在
-    // [worker] 亦可直发；帧是 COW 份额，处理器与使用端共享同一块成品，零深拷。
-    // **原样转交，不拆包**：帧与 meta 都在斗里，官邸拆开再拼是白过一道手；判空与取材归
-    // 消费端（代客解引用禁令）。协程那一侧收的也正是同一份斗——两侧对称。
-    void onCollected(const std::shared_ptr<const HfnlCollector> &collector) override
+    // [主] 交付当场的消费落点（模板层虚口的本型号落地）：斗收齐了，本官邸把**产物 + 参数**
+    // 一并喂给自己的处理器。**方向是"官邸喂处理器"**——斗不认识处理器，处理器也不认识斗的
+    // 攒料过程。submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker）。
+    // **原样转交，不拆包**：判空与取材归消费端（代客解引用禁令）。协程那一侧收的也正是同一
+    // 份斗——两侧对称。
+    // **规格必须拷一份**：模板层递来的是 [主] 局部 run 里的引用，本函数返回后即散；而处理器
+    // 在自己的线程上稍后才读它。拷进 shared_ptr 而非按值进队列，一是与"斗走 share"同形，
+    // 二是绕开 QMetaType 对队列连接载荷的构造性要求（规格是态①，赋值门焊死）。
+    void onCollected(const std::shared_ptr<const HfnlCollector> &collector,
+                     const HfnlSpec &spec) override
     {
-        processor_.submit(collector);
+        processor_.submit(collector, std::make_shared<const HfnlSpec>(spec));
     }
 
     // 0xAA 参数帧 payload 成帧（词汇内核）：AA + 命令字 + 大端 quint16 值。

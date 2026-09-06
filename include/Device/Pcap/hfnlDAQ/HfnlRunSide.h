@@ -1,11 +1,14 @@
 #pragma once
+#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>       // 判齐那一拍盖 frameTime
 #include <QList>
+#include <QString>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Device/Acq/AcqMeta.h" // AcqMeta（族级采集上下文——斗与规格各持一份值）
-#include "Device/RunBase.h"      // Collector / RunSpec 两契约基类
+#include "Algorithm/SO3.h"           // Actuation（本帧世界朝向作动量）
+#include "Device/Acq/ProfilePhase.h" // ProfilePhase（风廓线组相位）
+#include "Device/RunBase.h"          // Collector / RunSpec 两契约基类
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器 + 规格。
@@ -15,15 +18,14 @@
 // 名字带型号前缀而非裸"DeviceConfig"：装配根同 TU 包含多家设备头，裸名 namespace 会静默
 // 合并撞名。
 //
-// **为什么这三样在一起**：HfnlSpec 造 HfnlCollector，两者又都持一份 AcqMeta，本就咬合成
-// 一簇；而常量（判齐阈值 / 谱维度）正是这一簇的取材处。**采集上下文 AcqMeta 已不在此处**
-// ——2026-09-04 归位采集卡共同语言层 Device/Acq/AcqMeta.h（LidarQ 也要同一份上下文了，见该
-// 文件头注）；本卡独有的运行参数 durationSec 未跟去，下沉成 HfnlSpec 自己的构造参数。
+// **为什么这三样在一起**：HfnlSpec 造 HfnlCollector，常量（判齐阈值 / 谱维度）又正是这一簇的
+// 取材处。**2026-09-05 起规格与收集器不再共持一份 meta**：参数（per-run）全归规格、产物
+// （per-attempt）全归收集器，两者在 Device 的交付口会合（见 HfnlSpec 类注）。
 // **为什么官邸不在这儿**：HfnlDevice 值持有 HfnlProcessor（重依赖：图表 + 3D + 落盘），而
 // HfnlProcessor 与 HfnlSaver 反过来要运行侧的完整定义——若运行侧几件跟官邸同住，
 // 就成了 官邸↔处理器 互相 include 的环（`#pragma once` 下先进者的后半段被跳过，正好是对方
 // 要的那半）。整簇与官邸分家，处理器那条重依赖遂只挂在官邸一侧，环自然不成立。
-// 本文件对下只依赖 RunBase.h / Acq/AcqMeta.h / Qt，是型号夹里的叶子。
+// 本文件对下只依赖 RunBase.h / SO3.h / Acq/ProfilePhase.h / Qt，是型号夹里的叶子。
 // ============================================================
 namespace HfnlConfig {
     // ── 谱矩阵维度 + 帧内偏移（以 quint64 元素计）────────────────
@@ -97,14 +99,13 @@ namespace HfnlConfig {
 class HfnlCollector final : public Collector
 {
 public:
-    // meta 值拷一份（本斗的盖章底稿）。**本斗不认识任何消费者**——投帧归官邸，见
-    // HfnlDevice::onCollected。
+    // **无构造参数**：本卡的收集器只产出、不消费参数——攒料所需的一切都是编译期常量
+    // （HfnlConfig::allSpecByte），判到位也不看任何 run 参数。从前它值拷一份 AcqMeta 带在
+    // 身上，那份 meta 在 feed 里**一个字段都不被读**，纯粹是替处理器捎带的乘客；参数归规格
+    // 之后，这只斗身上只剩自己产出的两样：料斗与帧时刻。
     // 料斗容量构造期一次备齐：斗是 per-attempt 的，**构造本身就是"这轮从头收"**，故不必再
     // 用"斗空不空"去问一遍（那是收集器还长寿时的残留判断，每包白跑一次）。
-    explicit HfnlCollector(AcqMeta meta) : meta_(std::move(meta))
-    {
-        buf_.reserve(HfnlConfig::allSpecByte);
-    }
+    HfnlCollector() { buf_.reserve(HfnlConfig::allSpecByte); }
 
     // [worker] 进料 + 判齐一口：攒够宪法 allSpecByte 即齐。判齐那一拍只做一件事——**盖帧
     // 时刻**（此刻 = 帧完成时刻，落盘文件名用；本处是观察到"齐"的第一现场，故章由本斗盖，
@@ -112,15 +113,15 @@ public:
     // **不掏斗**：从前判齐时 move 出一份 frame_，图的是"掏空即此后不再收"——可那件事结构上
     // 发生不了：判齐即 Device CAS 摘桩，worker 此后再不会喂这只斗（见 dispatch_ 注："CAS
     // 一次性 ⇒ 同斗恒至多一次投递"）。既然如此，成品就是料斗本身，不必再存第二份账。
-    // 消费（投处理器）**不在此处**：本斗只管攒料判齐，收齐了由 Device 在 worker 上虚派发给
-    // 官邸（onCollected），官邸再去喂自己的处理器——层序是"官邸喂处理器"。
+    // 消费（投处理器）**不在此处**：本斗只管攒料判齐，收齐了由 Device 在主线程虚派发给
+    // 官邸（onCollected，连同本 run 的规格一并递），官邸再去喂自己的处理器。
     bool feed(const QByteArray &raw) override
     {
         buf_.append(raw);
         if (buf_.size() < HfnlConfig::allSpecByte)
             return false; // 未攒够：继续收
-        meta_.frameTime = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻
-        return true; // 齐了：Device 随即虚派发 onCollected、CAS 摘桩、投递交付
+        frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻
+        return true; // 齐了：Device 随即 CAS 摘桩、投递主线程交付
     }
 
     // ── 型号自定读口（契约里没有取件口：成品形制是型号知识）──
@@ -132,24 +133,37 @@ public:
     {
         return buf_.size() >= HfnlConfig::allSpecByte ? buf_ : QByteArray{};
     }
-    // 已盖章的采集意图（frameTime 在判齐那一拍写定）——落盘文件名 / 图表时间轴取它。
-    [[nodiscard]] const AcqMeta &meta() const noexcept { return meta_; }
+    // 帧时刻——**本斗的产物，不是谁给的参数**：判齐那一拍由本斗盖章（此处是观察到"齐"的
+    // 第一现场，故章由本斗盖，不留给下游"别忘了盖"的坑）。落盘文件名 / 图表时间轴取它。
+    [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
 
 private:
-    AcqMeta meta_; // 盖章底稿（[主] 造斗时定，[worker] 判齐时补 frameTime，此后只读）
-    QByteArray buf_;   // [仅 worker] 料斗即成品（攒齐那一刻它就是帧，见 frame()）
+    QByteArray buf_;      // [仅 worker] 料斗即成品（攒齐那一刻它就是帧，见 frame()）
+    QDateTime frameTime_; // [worker 判齐时写，此后只读] 帧完成时刻
 };
 
 // ── HfnlSpec：一次 run 的采集参数（[主] const、随 run 长持）────────────────────────
 class HfnlSpec final : public RunSpec<HfnlCollector>
 {
 public:
-    // 两件分开收：meta 是**族级采集上下文**（这一帧从哪来，原样传给斗去盖章），durationSec 是
-    // **本卡独有的运行参数**（时限的唯一来源）。从前 durationSec 混住 meta 里，随 AcqMeta 归位
-    // 族根时下沉至此——同族的国耀卡是常发流、时限取常量，没有"采集时长"这回事，它若留在族级
-    // 结构里就是一个某张卡永远填不出的字段（"族级身份被强加"的老病，见 AcqMeta.h 头注）。
-    HfnlSpec(AcqMeta meta, const int durationSec)
-        : meta_(std::move(meta)), durationSec_(durationSec) {}
+    // **一次 run 的全部参数都在这儿**（2026-09-05：原先后五项打包成一个 AcqMeta 由本类持有、
+    // 再值拷进每一只斗）。摊开的理由：那个结构体在采集期间一个字段都不被读，是穿过收集器的
+    // 乘客；而它还得为 frameTime 留一个可写字段，逼得"参数对象"不能是 const。摊开后本类的
+    // 每个成员都名副其实——**per-run、const、只被判齐后的消费端读**。
+    // 参数序：本卡自有参数在前，后处理参数在后；world/phase 有默认值，测试采集只写前四个。
+    // 类型互不相同（int / bool / QDateTime / QString）使误序不易发生——这是舍弃具名初始化
+    // 后唯一的护栏，改动本 ctor 时须保持这个性质。
+    HfnlSpec(const int durationSec, const bool save, QDateTime sessionTime, QString tag,
+             std::optional<Actuation> world = {}, const ProfilePhase phase = ProfilePhase::None)
+        : durationSec_(durationSec), save_(save), sessionTime_(std::move(sessionTime)),
+          tag_(std::move(tag)), world_(std::move(world)), phase_(phase) {}
+
+    // ── 后处理参数只读口（消费端经 Device::onCollected 拿到本规格后取材）──
+    [[nodiscard]] bool save() const noexcept { return save_; }
+    [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
+    [[nodiscard]] const QString &tag() const noexcept { return tag_; }
+    [[nodiscard]] const std::optional<Actuation> &world() const noexcept { return world_; }
+    [[nodiscard]] ProfilePhase phase() const noexcept { return phase_; }
 
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。看门狗换斗重发即再发本双包
     // （对齐 V6 RestartReceive 语义）。
@@ -162,8 +176,8 @@ public:
     // 单次尝试时限 = 采集时长 + 2s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
     [[nodiscard]] int timeoutMs() const override { return (durationSec_ + 2) * 1000; }
 
-    // 造斗：每次尝试一只新的（料斗天生干净）。斗不吃处理器——消费落点在官邸。
-    [[nodiscard]] HfnlCollector makeCollector() const override { return HfnlCollector{meta_}; }
+    // 造斗：每次尝试一只新的（料斗天生干净）。**斗不吃任何参数**——它只产出，见其类注。
+    [[nodiscard]] HfnlCollector makeCollector() const override { return HfnlCollector{}; }
 
 private:
     // ── 采集启动命令（p0/p1 双包）──
@@ -180,6 +194,11 @@ private:
                 QByteArray::fromRawData(reinterpret_cast<const char *>(p1), sizeof p1)}; // 静态存储期，零拷贝视图安全
     }
 
-    const AcqMeta meta_;   // 本 run 的采集上下文（族级形制，UI/编排层给）
-    const int durationSec_; // 本卡独有的运行参数：采集时长（s）——时限是它的衍生物
+    // 全部 const：一次 run 的参数出生即定（本类是态①，两扇赋值门随 const 成员自动焊死）。
+    const int durationSec_;                 // 本卡自有：采集时长（s）——时限是它的衍生物
+    const bool save_;                       // 落盘开关
+    const QDateTime sessionTime_;           // 本轮会话时间键（落盘目录 / 图表时间轴分组）
+    const QString tag_;                     // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
+    const std::optional<Actuation> world_;  // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
+    const ProfilePhase phase_;              // 风廓线组相位
 };
