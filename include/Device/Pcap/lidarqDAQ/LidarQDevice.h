@@ -1,6 +1,5 @@
 #pragma once
 #include <memory>
-#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>
@@ -44,13 +43,11 @@ public:
     [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
     // 规格出口：**一次 run 的全部参数**就地成规格；本卡形状 geo 是官邸自带的出生属性，不经
-    // 调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(save, sessionTime, tag)};`（定向采集
-    // 再补 world / phase 两个实参）。参数序与默认值见 LidarQSpec 的 ctor 注。
-    [[nodiscard]] LidarQSpec makeSpec(const bool save, QDateTime sessionTime, QString tag,
-                                      std::optional<Actuation> world = {},
-                                      const ProfilePhase phase = ProfilePhase::None) const
+    // 调用面。调用面拼写 `RunItem run{daq, daq.makeSpec(save, sessionTime, tag)};`
+    // 参数序见 LidarQSpec 的 ctor 注（含 world/phase 两个尾参的摘除记录）。
+    [[nodiscard]] LidarQSpec makeSpec(const bool save, QDateTime sessionTime, QString tag) const
     {
-        return LidarQSpec(geo_, save, std::move(sessionTime), std::move(tag), std::move(world), phase);
+        return LidarQSpec(geo_, save, std::move(sessionTime), std::move(tag));
     }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────

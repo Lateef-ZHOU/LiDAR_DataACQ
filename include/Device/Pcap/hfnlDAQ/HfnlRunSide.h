@@ -1,13 +1,10 @@
 #pragma once
-#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>       // 判齐那一拍盖 frameTime
 #include <QList>
 #include <QString>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Algorithm/SO3.h"           // Actuation（本帧世界朝向作动量）
-#include "Device/Acq/ProfilePhase.h" // ProfilePhase（风廓线组相位）
 #include "Device/RunBase.h"          // Collector / RunSpec 两契约基类
 
 // ============================================================
@@ -25,7 +22,7 @@
 // HfnlProcessor 与 HfnlSaver 反过来要运行侧的完整定义——若运行侧几件跟官邸同住，
 // 就成了 官邸↔处理器 互相 include 的环（`#pragma once` 下先进者的后半段被跳过，正好是对方
 // 要的那半）。整簇与官邸分家，处理器那条重依赖遂只挂在官邸一侧，环自然不成立。
-// 本文件对下只依赖 RunBase.h / SO3.h / Acq/ProfilePhase.h / Qt，是型号夹里的叶子。
+// 本文件对下只依赖 RunBase.h / Qt，是型号夹里的叶子。
 // ============================================================
 namespace HfnlConfig {
     // ── 谱矩阵维度 + 帧内偏移（以 quint64 元素计）────────────────
@@ -150,20 +147,20 @@ public:
     // 再值拷进每一只斗）。摊开的理由：那个结构体在采集期间一个字段都不被读，是穿过收集器的
     // 乘客；而它还得为 frameTime 留一个可写字段，逼得"参数对象"不能是 const。摊开后本类的
     // 每个成员都名副其实——**per-run、const、只被判齐后的消费端读**。
-    // 参数序：本卡自有参数在前，后处理参数在后；world/phase 有默认值，测试采集只写前四个。
-    // 类型互不相同（int / bool / QDateTime / QString）使误序不易发生——这是舍弃具名初始化
-    // 后唯一的护栏，改动本 ctor 时须保持这个性质。
-    HfnlSpec(const int durationSec, const bool save, QDateTime sessionTime, QString tag,
-             std::optional<Actuation> world = {}, const ProfilePhase phase = ProfilePhase::None)
+    // 参数序：本卡自有参数在前，后处理参数在后。类型互不相同（int / bool / QDateTime /
+    // QString）使误序不易发生——这是舍弃具名初始化后唯一的护栏，改动本 ctor 时须保持它。
+    // **[2026-09-05 摘除] 曾有 world / phase 两个尾参**（本帧世界朝向 + 风廓线相位），随
+    // ProfilePhase 一并摘除：它们是编排层的实时数据，靠"UI 就地造规格再塞进构造函数"传进来，
+    // 而那套拼法在设备类型一多就散架。等跨传机制定下来再接回，眼下不留半截接线。
+    HfnlSpec(const int durationSec, const bool save, QDateTime sessionTime, QString tag)
         : durationSec_(durationSec), save_(save), sessionTime_(std::move(sessionTime)),
-          tag_(std::move(tag)), world_(std::move(world)), phase_(phase) {}
+          tag_(std::move(tag)) {}
 
     // ── 后处理参数只读口（消费端经 Device::onCollected 拿到本规格后取材）──
     [[nodiscard]] bool save() const noexcept { return save_; }
     [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
     [[nodiscard]] const QString &tag() const noexcept { return tag_; }
-    [[nodiscard]] const std::optional<Actuation> &world() const noexcept { return world_; }
-    [[nodiscard]] ProfilePhase phase() const noexcept { return phase_; }
+
 
     // 启动命令：p0/p1 固定双包，与 meta 无关（国耀常发流则返空表）。看门狗换斗重发即再发本双包
     // （对齐 V6 RestartReceive 语义）。
@@ -199,6 +196,5 @@ private:
     const bool save_;                       // 落盘开关
     const QDateTime sessionTime_;           // 本轮会话时间键（落盘目录 / 图表时间轴分组）
     const QString tag_;                     // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
-    const std::optional<Actuation> world_;  // 本帧世界朝向作动量（[0]=方位角 [1]=高度角，°）；非定向帧为空
-    const ProfilePhase phase_;              // 风廓线组相位
+
 };

@@ -145,8 +145,7 @@ private:
                 //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                RunItem acq{daq_, daq_.makeSpec(durationSec, save, sessionTime, tag, beam.world,
-                                                beam.phase)};
+                RunItem acq{daq_, daq_.makeSpec(durationSec, save, sessionTime, tag)};
                 if (!co_await RunAwaiter(acq))
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");

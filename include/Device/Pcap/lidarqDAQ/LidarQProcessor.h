@@ -74,9 +74,6 @@ private:
     QCP2DBase &wind2D_;
     WindBarbChart &barb_;
 
-    // ── 风廓线累积器（仅 worker 线程访问，无锁；按 ProfilePhase 累积：First 清+起 /
-    //    Middle 续 / Last 反演后整体 move 空）。Input 自持 ws → 无需平行数组兜寿命。
-    QVector<WindProfile::Input> beams_;
 };
 
 // ============================================================
@@ -86,9 +83,7 @@ private:
 // [worker 线程] 顺序：
 //   1. 抽谱（加宽）→ 3D → 异步落盘（rawSpec）
 //   2. RadialWind → 2D 风速 + CNR → 落盘径向风
-//   3. 按 spec->phase() 累积风廓线：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并就地反演（move 出 batch → 喂风羽图 + 按 spec->save() 落盘）。前 1-2 步与
-//      phase 无关，所有帧都做（实时显示 + 落盘）。
+//   （第 3 步"风廓线累积"已于 2026-09-05 随 ProfilePhase 摘除，见函数尾注。）
 // **原始帧不落盘**：本卡的帧本就是谱本身（抽谱只做加宽），与 rawSpec 是同一份信息；族级
 // rawData 那条已整体处决（见 AcqSaver 类注）。
 // **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户 2026-09-04
@@ -135,34 +130,9 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
         AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {ws, cnr}}});
 
-    // 3. 风廓线累积（按 phase）。None 帧（单轴 / 测试）到此为止，不入组、不反演。
-    //    profile 相位下 world 必有值（None 才无方向，已被编排层隔离），故直接解引用。
-    switch (spec->phase())
-    {
-    case ProfilePhase::None:
-        break;
-    case ProfilePhase::First:
-        beams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
-        beams_.push_back({*spec->world(), ws});
-        break;
-    case ProfilePhase::Middle:
-        beams_.push_back({*spec->world(), ws});
-        break;
-    case ProfilePhase::Last:
-        beams_.push_back({*spec->world(), ws});
-        // 一组齐 → beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传 sessionTime 整个
-        // 对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
-        if (auto result = WindProfile::Calc(std::move(beams_), LidarQConfig::DBinDist))
-        {
-            QMetaObject::invokeMethod(&barb_,
-                                      [&w = barb_, t = spec->sessionTime(), h = result->high,
-                                       s = result->hSpeed, d = result->hDir]
-                                      { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (spec->save()) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                AcqSaver::saveWindProfile(*result, sessionDir, QStringLiteral("CDL"));
-        }
-        break;
-    }
+    // [2026-09-05 摘除] 此处曾是**风廓线累积**（形制同国实卡）：按 spec->phase() 攒 beams_、
+    // 末束 WindProfile::Calc 反演 → 喂风羽图 + 落盘。随 ProfilePhase 一并摘除——理由与"待重接
+    // 的两处"见 HfnlWorker::process 的同位注。
 }
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷

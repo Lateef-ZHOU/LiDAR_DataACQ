@@ -1,6 +1,5 @@
 #pragma once
 #include <memory>
-#include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QDateTime>
@@ -48,13 +47,11 @@ public:
     // 规格出口：**一次 run 的全部参数**（本卡的 durationSec + 落盘/风廓线那几项后处理参数）
     // 就地成规格。处理器不进规格、不进斗——它是本官邸自己的消费者，只在 onCollected 里被喂。
     // 调用面拼写：`RunItem run{daq, daq.makeSpec(durationSec, save, sessionTime, tag)};`
-    // （定向采集再补 world / phase 两个实参）。参数序与默认值见 HfnlSpec 的 ctor 注。
+    // 参数序见 HfnlSpec 的 ctor 注（含 world/phase 两个尾参的摘除记录）。
     [[nodiscard]] HfnlSpec makeSpec(const int durationSec, const bool save, QDateTime sessionTime,
-                                    QString tag, std::optional<Actuation> world = {},
-                                    const ProfilePhase phase = ProfilePhase::None) const
+                                    QString tag) const
     {
-        return HfnlSpec{durationSec, save, std::move(sessionTime), std::move(tag), std::move(world),
-                        phase};
+        return HfnlSpec{durationSec, save, std::move(sessionTime), std::move(tag)};
     }
 
     // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 模板层 send

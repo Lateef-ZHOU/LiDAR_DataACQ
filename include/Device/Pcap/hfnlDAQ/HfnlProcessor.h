@@ -68,10 +68,6 @@ private:
     WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
     WindBarbChart &cdlBarb_; // CDL 风羽图（400 档 @60m）
 
-    // ── 风廓线累积器（仅 worker 线程访问，无锁；每路一个 beam 列，按 ProfilePhase 累积：
-    //    First 清+起 / Middle 续 / Last 反演后整体 move 空）。Input 自持 ws → 无需平行数组兜寿命。
-    QVector<WindProfile::Input> homBeams_; // HOM 各波束（方位/高度/径向风速）
-    QVector<WindProfile::Input> cdlBeams_; // CDL 各波束
 };
 
 // ============================================================
@@ -89,9 +85,7 @@ private:
 //   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘径向风
-//   6. 按 spec->phase() 累积：None 不入组 / First 清空后入 / Middle 续入 /
-//      Last 入组并就地反演两通道（move 出 batch → 喂图 + 按 spec->save() 落盘）。前 1-5 步与
-//      phase 无关，所有帧都做（实时显示 + 落盘）。
+//   （第 6 步"风廓线累积"已于 2026-09-05 随 ProfilePhase 摘除，见函数尾注。）
 inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector,
                                const std::shared_ptr<const HfnlSpec> spec)
 {
@@ -143,46 +137,15 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
                                  {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
                                   {QStringLiteral("HOM"), {homWS, homCNR}}});
 
-    // 6. 风廓线累积（按 phase）。None 帧（单轴 / DAQ 测试）到此为止，不入组、不反演。
-    //    profile 相位下 world 必有值（None 才无方向，已被 RUNManager 隔离），故直接解引用。
-    switch (spec->phase())
-    {
-    case ProfilePhase::None:
-        break;
-    case ProfilePhase::First:
-        homBeams_.clear(); // 开新组：先清旧累积（含上一轮被取消遗留的半组）
-        cdlBeams_.clear();
-        homBeams_.push_back({*spec->world(), homWS});
-        cdlBeams_.push_back({*spec->world(), cdlWS});
-        break;
-    case ProfilePhase::Middle:
-        homBeams_.push_back({*spec->world(), homWS});
-        cdlBeams_.push_back({*spec->world(), cdlWS});
-        break;
-    case ProfilePhase::Last:
-        homBeams_.push_back({*spec->world(), homWS});
-        cdlBeams_.push_back({*spec->world(), cdlWS});
-
-        // 一组齐 → 两通道各自把自己的 beam 列 move 进 WindProfile::Calc（用完即弃）。时间键传
-        // sessionTime 整个对象（本轮共用，与落盘 sessionDir 一致），由 chart 自己转 secs。
-        if (auto result = WindProfile::Calc(std::move(homBeams_), HfnlConfig::homDBinDist))
-        {
-            QMetaObject::invokeMethod(&homBarb_,
-                                      [&w = homBarb_, t = spec->sessionTime(), h = result->high, s = result->hSpeed, d = result->hDir]
-                                      { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (spec->save()) // 落盘仅在采集落盘开启时；测试 / 不落盘采集只看不存
-                AcqSaver::saveWindProfile(*result, sessionDir, QStringLiteral("HOM")); // 主人自解 optional，值份额裸传
-        }
-        if (auto result = WindProfile::Calc(std::move(cdlBeams_), HfnlConfig::cdlDBinDist))
-        {
-            QMetaObject::invokeMethod(&cdlBarb_,
-                                      [&w = cdlBarb_, t = spec->sessionTime(), h = result->high, s = result->hSpeed, d = result->hDir]
-                                      { w.appendColumn(t, h, s, d); }, Qt::QueuedConnection);
-            if (spec->save())
-                AcqSaver::saveWindProfile(*result, sessionDir, QStringLiteral("CDL"));
-        }
-        break;
-    }
+    // [2026-09-05 摘除] 此处曾是**风廓线累积**：按 spec->phase() 的 First/Middle/Last 把每束的
+    // 径向风攒进 homBeams_/cdlBeams_，末束就地 WindProfile::Calc 反演 → 喂风羽图 + 落盘。
+    // 随 ProfilePhase 一并摘除——**不是因为它错，是因为它的输入没有正当来源**：相位与世界
+    // 朝向是编排层的实时数据，眼下靠"UI 就地造规格、把 world/phase 塞进构造函数"传进来，而
+    // 那套拼法在设备类型一多就散架（见档案：协程编排缺一个规范的跨传机制）。机制定下来之前
+    // 先摘掉，不留半截接线。
+    // **两处仍在原地待重接**：风羽图（homBarb_/cdlBarb_ 仍挂在界面上，只是暂无人喂）与算法
+    // （Algorithm/WindProfile.h + AcqSaver::saveWindProfile 暂无调用者）——那两样是完整可用的
+    // 成品，删掉是毁工作量，重接只是这一段的事。
 }
 
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -300,8 +263,6 @@ signals:
     // 调用方。**管线词汇是一斗一规格**：斗装本次尝试的产物（帧字节 + 帧时刻），规格装本次
     // run 的参数（落盘开关 / 会话键 / 世界朝向 / 相位）；官邸两件都不拆包，取材归本层。
     // （协程那一侧收的正是同一份斗——那一侧不需要规格，它本来就是规格的创建者。）
-    // 风廓线触发不靠空帧标记：规格自带 ProfilePhase，worker 在 Last 帧就地 move 出本组累积
-    // 反演两通道（见 process()）。
     // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
     // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
     void submit(std::shared_ptr<const HfnlCollector> collector, std::shared_ptr<const HfnlSpec> spec);

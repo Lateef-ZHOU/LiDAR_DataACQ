@@ -7,8 +7,6 @@
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
 #include <QString>
-#include "Algorithm/SO3.h"           // Actuation（本帧世界朝向作动量）
-#include "Device/Acq/ProfilePhase.h" // ProfilePhase（风廓线组相位）
 #include "Device/RunBase.h"          // Collector / RunSpec 两契约基类
 
 // ============================================================
@@ -193,18 +191,16 @@ public:
     // **一次 run 的全部参数都在这儿**（2026-09-05：原先后四项打包成一个 AcqMeta 由本类持有、
     // 再值拷进每一只斗；处决理由见 HfnlSpec 的同位注）。geo 来自官邸（本卡出生即定的形状，
     // 不经调用面），其余来自调用点。本卡不像国实卡那样另有"采集时长"——常发流的时限是常量。
-    // 参数序与默认值同 HfnlSpec：world/phase 有默认，测试采集只写前三个。
-    LidarQSpec(const LidarQGeometry &geo, const bool save, QDateTime sessionTime, QString tag,
-               std::optional<Actuation> world = {}, const ProfilePhase phase = ProfilePhase::None)
-        : geo_(geo), save_(save), sessionTime_(std::move(sessionTime)), tag_(std::move(tag)),
-          world_(std::move(world)), phase_(phase) {}
+    // 参数序同 HfnlSpec。**[2026-09-05 摘除] 曾有 world / phase 两个尾参**，理由见 HfnlSpec
+    // 的同位注（编排层实时数据缺一个规范的跨传机制，先摘不留半截接线）。
+    LidarQSpec(const LidarQGeometry &geo, const bool save, QDateTime sessionTime, QString tag)
+        : geo_(geo), save_(save), sessionTime_(std::move(sessionTime)), tag_(std::move(tag)) {}
 
     // ── 后处理参数只读口（消费端经 Device::onCollected 拿到本规格后取材）──
     [[nodiscard]] bool save() const noexcept { return save_; }
     [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
     [[nodiscard]] const QString &tag() const noexcept { return tag_; }
-    [[nodiscard]] const std::optional<Actuation> &world() const noexcept { return world_; }
-    [[nodiscard]] ProfilePhase phase() const noexcept { return phase_; }
+
 
     [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; } // 常发流：无命令
     // buildStop 不覆写（基类默认空表）：本卡无中止协议，同 Hfnl。
@@ -222,6 +218,5 @@ private:
     const bool save_;                      // 落盘开关
     const QDateTime sessionTime_;          // 本轮会话时间键（落盘目录 / 图表时间轴分组）
     const QString tag_;                    // 会话标签（落盘目录后缀）
-    const std::optional<Actuation> world_; // 本帧世界朝向作动量；非定向帧为空
-    const ProfilePhase phase_;             // 风廓线组相位
+
 };
