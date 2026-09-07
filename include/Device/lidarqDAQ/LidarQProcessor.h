@@ -14,7 +14,7 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/WindProfile.h" // 多波束 → 风廓线（同上）
 #include "Device/Acq/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
-#include "Device/Pcap/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
+#include "Device/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h"                // 3D 上壳（算 + 汇 + 图 + 上壳一体）

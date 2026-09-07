@@ -5,7 +5,7 @@
 #include <QList>
 #include <QString>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Device/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/DeviceBase/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器（2026-09-05 起规格并入其中）。

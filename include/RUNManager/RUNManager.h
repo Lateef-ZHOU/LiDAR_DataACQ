@@ -1,9 +1,9 @@
 #pragma once
-#include "Device/DeviceCoro.h"
+#include "Device/DeviceBase/DeviceCoro.h"
 #include "RUNManager/RunPlan.h" // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"      // Actuation（零位标定 / 云台测试角与速度入参）
-#include "Device/Serial/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号并出借之——族根别名已退役）
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h"   // 国实卡官邸（同上）
+#include "Device/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号并出借之——族根别名已退役）
+#include "Device/hfnlDAQ/HfnlDevice.h"   // 国实卡官邸（同上）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock，statusBar 作为"消息口"由上层注入；
 // 对处理器与投帧零认知：判齐当场官邸 onRX 就地投自家处理管线，协程只判成败。
 

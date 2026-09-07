@@ -85,45 +85,43 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
-        # Device 栈：基类两部曲（协议栈 HandleBase.h + 设备 DeviceBase.h，文件名对仗
-        #   ——四十六修三单模板根：Handle<ParamT,ConnT> [QThread 直系] ← 具体 XxxHandle
-        #   [Q_OBJECT，connectionChanged 虚派发信号 moc 兑现]；非模板基类死）
-        ${CMAKE_SOURCE_DIR}/include/Device/HandleBase.h        # Handle<>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback 底座词汇
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceCoro.h        # 协程调用面（DeviceCoro + RunAwaiter：主动知识宿主——命令衍生 + 自持看门狗）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase.h
-        ${CMAKE_SOURCE_DIR}/include/Device/RunBase.h           # 运行层契约：Collector/RunSpec 两基类 + DoneFn/DeviceLock/RunState/RunSpecLike
-        # Device 栈：具体三件套（Session/Handle/Device 均已很薄）按设备切片各合一文件收子夹；
-        # 协议政策（成帧/信封/甄别/组包）归各族 Handle（协议处理器家族已随通路重划处决）；
-        # UI 组合框需要的 Info 结构 + 枚举函数单独拆轻量文件，不随主文件拖进 Device 依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts（原 SerialInfo.h，二十一裁改名）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/SerialDevice.h # 串口族连接层：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封——帧词汇取 SerialProtocol）；运动参数已归型号夹
-        # Serial 型号层（sqaf 云台）：中间 4 字节的高层协议（词汇/角↔码/应答语义）随官邸走
-        # （型号 UI 模块 SqafGMB 已裁撤：页 + 测试协程并回 GMBDock；云台暂无图，无处理器可归官邸）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafConfig.h     # 型号夹宪法（常量店独立成文件——夹内皆可读）
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafRunSide.h  # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + SqafCollector + SqafSpec
-        ${CMAKE_SOURCE_DIR}/include/Device/Serial/sqafGMB/SqafDevice.h     # 型号官邸（kModel + 主动知识公开口 + onRX 语义/判到位 + 词汇表/直发口 send*）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo + availableInterfaces（原 PcapInfo.h，二十一裁改名）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/PcapDevice.h     # 数采族连接层：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）；采集参数已归型号夹
-        # Pcap 型号层（国实卡 hfnlDAQ）：型号知识收子夹——官邸 + 任务/帧定义 + 帧处理器
-        # （型号 UI 模块 HfnlDAQ 已裁撤：页归 DAQDock、六图挂载归 AppWindow、处理器归官邸值持有）
-        # 采集卡的共同语言（**不在 Pcap/ 下**：那一层分的是连接机制，而"采集卡"是另一根轴
-        # ——mcztGMB 就是走同一套 pcap/UDP 的云台）
-        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h                # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlRunSide.h    # 运行侧：常量店 + HfnlCollector（只产出）+ HfnlSpec（一次 run 的全部参数）
-        # （HfnlTask.h 已裁撤：makeResult 虚派发点上移设备后任务收敛为族级具体 PcapTask，HfnlResult 迁官邸文件）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlDevice.h     # 型号官邸（makeSpec + onCollected 投帧 + sendParams + 值持有处理器）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/hfnlDAQ/HfnlProcessor.h  # 处理器（原 FrameProcessor）：频谱 + 风廓线累积 + 六路数据汇 + 3D 上壳（随卡走）
-        # （HfnlSaver.h 已删：saveRadialWind 查明只有"通道名"是型号知识，而通道名本就是参数——整条上迁 AcqSaver，型号夹不再有落盘）
-        # Pcap 型号层（国耀卡 lidarqDAQ）：常发流采集卡——无启动命令，靠帧号 + 包序重组整帧
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQRunSide.h # 运行侧：协议常量 + LidarQGeometry（两卡预设） + LidarQCollector + LidarQSpec
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQDevice.h  # 型号官邸（makeSpec + onCollected 投帧 + 累积时间直发口 + 值持有处理器）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 风廓线 + 三路数据汇（物理常量占位待实测）
-        # Pcap 型号层（MCZT46 电机云台 mcztGMB）：走同族 pcap/UDP 的**云台**——正因为它，
-        # 采集词汇不能挂 Pcap 族根（见 Device/Acq/AcqSaver.h 头注）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztVocab.h      # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztConfig.h     # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab，不开第二本账）
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztRunSide.h    # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame + McztCollector + McztSpec
-        ${CMAKE_SOURCE_DIR}/include/Device/Pcap/mcztGMB/McztDevice.h     # 型号官邸（make* 规格出口族直接返 Spec + 告警复位/标零直发口 + 常态灶实时角度 + kModel）
+        # ── Device 栈 ─────────────────────────────────────────────────────────
+        # 目录这一层按**活跃度**分（2026-09-06 重排）：已成型的机制收进 DeviceBase/ 封仓，
+        # 还在改的型号夹直属 Device/ 摆在跟前。**设备族不占目录层**——族名由 xxxDAQ / xxxGMB
+        # 后缀自带；**连接方式也不占**——它如今只是 Device<> 的一个模板实参，mcztGMB 这台云台
+        # 与两张采集卡共用 pcap 就是明证（旧的 Pcap/ 与 Serial/ 两层遂撤销）。
+        # 机制四件（分层：连接契约 → 运行契约 → 设备实现 → 协程编排）：
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/HandleBase.h    # Handle<ParamT,ConnT>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/RunBase.h       # 运行层契约：Collector 基类 + CollectorLike 钉扣 + DoneFn / DeviceLock / NoWatchdogMs
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceBase.h    # DeviceBase 锁层 + Device<HandleT,CollectorT>（run 状态单槽 State + 看门狗）+ RunItem
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter 名单化 + SleepAwaiter + TryLock）
+        # 两套连接机制（协议词汇 + Handle 各一对）：协议政策（成帧/信封/甄别/组包）归各自 Handle；
+        # UI 组合框要的 Info 结构 + 枚举函数随协议文件走，不拖进设备依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialDevice.h   # 串口连接层：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapDevice.h     # 网络连接层：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）
+        # 采集卡族的共同语言（不进任一型号夹：两张卡都用它）
+        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
+        # ── 型号夹（每夹三件套：词汇典 / 运行侧[常量 + 运动或采集参数 + 收集器] / 官邸；
+        #    处理器随卡走，云台暂无图故无处理器）──────────────────────────────────────
+        # sqafGMB：Pelco-D 串口云台。中间 4 字节的高层协议（词汇 / 角↔码 / 应答语义）随官邸走。
+        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafConfig.h        # 型号夹宪法（常量店独立成文件——夹内皆可读）
+        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafRunSide.h       # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + SqafCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafDevice.h        # 官邸（kModel + 规格出口 + 常态灶实时角度 + 直发口 send*）
+        # hfnlDAQ：国实卡。一次 run 收满一张谱（durationSec 是卡自己的积分时长，兼算看门狗）。
+        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlRunSide.h       # 运行侧：常量店 + HfnlCollector（命令 / 时限 / 攒料判齐 / 造下一只）
+        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlDevice.h        # 官邸（makeCollector + onCollected 投帧 + sendParams + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlProcessor.h     # 处理器：频谱 + 六路数据汇 + 3D 上壳（随卡走）
+        # lidarqDAQ：国耀卡。常发流——无启动命令，靠帧号 + 包序重组整帧，故**不设看门狗**。
+        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQRunSide.h   # 运行侧：协议常量 + LidarQGeometry（两规格预设）+ LidarQCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQDevice.h    # 官邸（makeCollector + onCollected 投帧 + 累积时间直发口 + 值持有处理器）
+        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 三路数据汇（物理常量占位待实测）
+        # mcztGMB：走 pcap/UDP 的**云台**——正因为它，采集词汇不能挂连接层（见 AcqSaver.h 头注）。
+        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztVocab.h         # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
+        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztConfig.h        # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab）
+        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztRunSide.h       # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame + McztCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztDevice.h        # 官邸（make* 规格出口族 + 告警复位/标零直发口 + 常态灶实时角度 + kModel）
         # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 
         # 全局配置

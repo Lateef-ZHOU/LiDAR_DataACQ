@@ -5,9 +5,9 @@
 #include <QtEndian>
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // Actuation（实测作动量读口）
-#include "Device/Pcap/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
-#include "Device/Pcap/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
-#include "Device/RunBase.h"                 // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
+#include "Device/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
+#include "Device/DeviceBase/RunBase.h"                 // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：运动参数 + 成帧 + 收集器

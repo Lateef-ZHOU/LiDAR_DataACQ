@@ -10,8 +10,8 @@
 // 设备枚举从轻量协议词汇文件取（UI→下层，方向正确）：Info 结构 + 枚举函数是设备域知识，但拆成
 // 独立文件而非随 Handle/Device 主文件——UI 层不该为了一个数据结构被迫拖进 Device 重依赖。
 // （二十一裁：两文件改名 XxxInfo.h → XxxProtocol.h、namespace 删除——枚举函数落全局。）
-#include "Device/Serial/SerialProtocol.h" // SerialPortInfo / availablePorts
-#include "Device/Pcap/PcapProtocol.h"     // NetworkInterfaceInfo / availableInterfaces
+#include "Device/DeviceBase/SerialProtocol.h" // SerialPortInfo / availablePorts
+#include "Device/DeviceBase/PcapProtocol.h"     // NetworkInterfaceInfo / availableInterfaces
 
 // VTK
 #include <vtkColorTransferFunction.h>

@@ -10,8 +10,8 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
-#include "Device/HandleBase.h" // Handle<> / DataCallback / HandleLike
-#include "Device/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
+#include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
+#include "Device/DeviceBase/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未

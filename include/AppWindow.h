@@ -8,7 +8,7 @@
 #include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
-#include "Device/Pcap/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 daq().processor() 取 widget 挂载）
+#include "Device/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 daq().processor() 取 widget 挂载）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================

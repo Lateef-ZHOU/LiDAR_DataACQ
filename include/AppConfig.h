@@ -1,5 +1,5 @@
 #pragma once
-#include "Device/Serial/SerialProtocol.h" // BaudRate/DataBits/StopBits 三枚举 + sp_parity（GMBSerial 默认值的串口词汇——二十三裁枚举化）
+#include "Device/DeviceBase/SerialProtocol.h" // BaudRate/DataBits/StopBits 三枚举 + sp_parity（GMBSerial 默认值的串口词汇——二十三裁枚举化）
 #include <QtGlobal>
 
 // ============================================================

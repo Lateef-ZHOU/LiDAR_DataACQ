@@ -15,8 +15,8 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（型号页旋钮范围直读）
+#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
+#include "Device/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（型号页旋钮范围直读）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 daq()（锁/连断/参数直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 

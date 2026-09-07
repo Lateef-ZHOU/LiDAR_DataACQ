@@ -3,9 +3,9 @@
 #include <QtEndian>
 #include <QtGlobal>
 #include "Algorithm/SO3.h"                   // PanTiltModel（装配模型 kModel）
-#include "Device/Pcap/PcapDevice.h"          // 族级连接机制 PcapHandle
-#include "Device/Pcap/mcztGMB/McztConfig.h"  // 型号夹宪法
-#include "Device/Pcap/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
+#include "Device/DeviceBase/PcapDevice.h"          // 族级连接机制 PcapHandle
+#include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
+#include "Device/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（const 信号，跨线程安全）
 
 // ============================================================
@@ -13,9 +13,9 @@
 // McztVocab.h）。以太/IP/UDP 信封归 PcapHandle，MCZT 自己那层帧（EB90 / 累加和 / 146F）
 // 整本归本夹。
 //
-// **本族的第二种设备**：hfnlDAQ / lidarqDAQ 是采集卡，本夹是云台，三者共用 PcapHandle。
-// 正因为它，采集卡的共同语言（ProfilePhase / AcqSaver）不能挂在 Pcap 族根上——见
-// Device/Acq/ProfilePhase.h 头注。
+// **同一套连接机制上的第二类设备**：hfnlDAQ / lidarqDAQ 是采集卡，本夹是云台，三者共用
+// PcapHandle。正因为它，采集卡的共同语言（AcqSaver）不能挂在连接层上——**连接方式与设备族
+// 是两根轴**（详见 Device/DeviceBase/PcapDevice.h 文件尾注）。
 // ============================================================
 
 // ============================================================

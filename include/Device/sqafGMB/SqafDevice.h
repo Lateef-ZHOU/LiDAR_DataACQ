@@ -3,9 +3,9 @@
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel（装配模型 kModel）
-#include "Device/Serial/SerialDevice.h"        // 族级连接机制 SerialHandle
-#include "Device/Serial/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
-#include "Device/Serial/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
+#include "Device/DeviceBase/SerialDevice.h"        // 族级连接机制 SerialHandle
+#include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
+#include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================

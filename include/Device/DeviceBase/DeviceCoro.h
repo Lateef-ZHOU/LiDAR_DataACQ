@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 #include <QTimer>
-#include "Device/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
+#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
 
 // ============================================================
 // DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器三家。

@@ -6,9 +6,9 @@
 #include <QList>
 #include <QString>
 #include <QtGlobal> // quint8、quint16（命令词汇字节）
-#include "Device/Pcap/PcapDevice.h"          // 族级连接机制 PcapHandle
-#include "Device/Pcap/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
-#include "Device/Pcap/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
+#include "Device/DeviceBase/PcapDevice.h"          // 族级连接机制 PcapHandle
+#include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
+#include "Device/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（型号夹三件套的另外两件——收集器与规格——连同

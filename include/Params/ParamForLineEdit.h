@@ -10,7 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <QValidator>
-#include "Device/Pcap/PcapProtocol.h" // MAC / IPv4 值对象（网络字面量词汇的唯一实现点——本文件两个网络控件全转委托）
+#include "Device/DeviceBase/PcapProtocol.h" // MAC / IPv4 值对象（网络字面量词汇的唯一实现点——本文件两个网络控件全转委托）
 #include "Params/LenientValidator.h"
 
 // ============================================================

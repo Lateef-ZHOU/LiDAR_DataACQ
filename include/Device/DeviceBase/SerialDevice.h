@@ -5,9 +5,9 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
-#include "Device/DeviceBase.h"            // DeviceBase / Device / DeviceLock
-#include "Device/HandleBase.h"            // Handle<> / RXRuling / TXRuling / DataCallback
-#include "Device/Serial/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
+#include "Device/DeviceBase/DeviceBase.h"            // DeviceBase / Device / DeviceLock
+#include "Device/DeviceBase/HandleBase.h"            // Handle<> / RXRuling / TXRuling / DataCallback
+#include "Device/DeviceBase/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
 
 // ============================================================
 // SerialDevice.h — 串口/云台族的连接层（Params + Conn + Handle，一文件，对仗 PcapDevice.h）：

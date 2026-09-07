@@ -17,9 +17,9 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Device/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
+#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——同域直读，不走结构体摆渡）
-#include "Device/Serial/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读）
+#include "Device/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 ptz()（锁/连断/词汇直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 

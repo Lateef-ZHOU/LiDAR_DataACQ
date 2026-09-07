@@ -6,9 +6,9 @@
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::target——角度目标的作动量词汇）
-#include "Device/Serial/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
-#include "Device/Serial/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
-#include "Device/RunBase.h" // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/DeviceBase/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
+#include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
+#include "Device/DeviceBase/RunBase.h" // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器

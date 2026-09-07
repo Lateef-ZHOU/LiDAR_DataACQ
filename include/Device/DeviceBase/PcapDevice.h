@@ -5,9 +5,9 @@
 #include <pcap.h>
 #include <QByteArray>
 #include <QList>
-#include "Device/DeviceBase.h"        // DeviceBase / Device / DeviceLock
-#include "Device/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
-#include "Device/Pcap/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
+#include "Device/DeviceBase/DeviceBase.h"        // DeviceBase / Device / DeviceLock
+#include "Device/DeviceBase/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
+#include "Device/DeviceBase/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
 
 // ============================================================
 // PcapDevice.h — 数采的完整设备栈（Params + Conn + Handle + Meta + Device 别名，一文件）：
@@ -276,9 +276,10 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 // 既无族根设备别名，**也无族级 run 参数**。
 // 原先住在此处的 PcapAcqMeta / ProfilePhase 已于 2026-09-04 迁出，走了三步：先下放 hfnlDAQ
 // （判据"同族第二张卡 LidarQ 压根没用它"），当日 LidarQ 要做同一件事后升回族级独立文件，
-// 最后落到 **Device/Acq/**——因为本目录分的是**连接机制**，而"采集卡"是另一根轴：
-// 紧随其后的 mcztGMB 是走同一套 pcap/UDP 的**云台**，采集词汇若挂在本族根上，等于要求一台
-// 云台认识落盘会话标签与风廓线相位。三步都没有搬回本文件：**族级词汇有资格存在，不等于该
+// 最后落到 **Device/Acq/**——因为**连接机制与设备族是两根不同的轴**：紧随其后的 mcztGMB
+// 是走同一套 pcap/UDP 的**云台**，采集词汇若挂在连接层上，等于要求一台云台认识落盘会话
+// 标签与风廓线相位。（这两根轴谁都没能拿到目录层：2026-09-06 重排后目录按活跃度分，见
+// CMakeLists 的 Device 栈头注。）三步都没有搬回本文件：**族级词汇有资格存在，不等于该
 // 由连接层保管**；而"族"本身也得先问清是按什么分的族。至于当初它为何是病：族根别名一在，族里
 // 每台设备的 run 参数被迫同型，"族级"是别名强加的身份；（那个 AcqMeta 结构体本身已于
 // 2026-09-05 处决——参数归各卡规格、产物归收集器，详见各卡 Spec 类注。）

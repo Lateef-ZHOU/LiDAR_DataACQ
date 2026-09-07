@@ -7,7 +7,7 @@
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
 #include <QString>
-#include "Device/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/DeviceBase/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 形状值类 + 收集器
