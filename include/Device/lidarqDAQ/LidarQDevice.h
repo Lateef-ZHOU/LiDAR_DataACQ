@@ -4,7 +4,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
-#include "Device/DeviceBase/PcapDevice.h"               // 族级连接机制 PcapHandle
+#include "Device/DeviceBase/PcapHandle.h"               // 族级连接机制 PcapHandle
 #include "Device/lidarqDAQ/LidarQProcessor.h" // 本卡处理器（值成员，含三路数据汇）
 #include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
 

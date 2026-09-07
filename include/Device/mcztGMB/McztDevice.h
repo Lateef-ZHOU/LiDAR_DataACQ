@@ -3,7 +3,7 @@
 #include <QtEndian>
 #include <QtGlobal>
 #include "Algorithm/SO3.h"                   // PanTiltModel（装配模型 kModel）
-#include "Device/DeviceBase/PcapDevice.h"          // 族级连接机制 PcapHandle
+#include "Device/DeviceBase/PcapHandle.h"          // 族级连接机制 PcapHandle
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
 #include "Device/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（const 信号，跨线程安全）
@@ -15,7 +15,7 @@
 //
 // **同一套连接机制上的第二类设备**：hfnlDAQ / lidarqDAQ 是采集卡，本夹是云台，三者共用
 // PcapHandle。正因为它，采集卡的共同语言（AcqSaver）不能挂在连接层上——**连接方式与设备族
-// 是两根轴**（详见 Device/DeviceBase/PcapDevice.h 文件尾注）。
+// 是两根轴**（详见 Device/DeviceBase/PcapHandle.h 文件尾注）。
 // ============================================================
 
 // ============================================================

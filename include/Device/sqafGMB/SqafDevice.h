@@ -3,7 +3,7 @@
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel（装配模型 kModel）
-#include "Device/DeviceBase/SerialDevice.h"        // 族级连接机制 SerialHandle
+#include "Device/DeviceBase/SerialHandle.h"        // 族级连接机制 SerialHandle
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
 #include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
@@ -21,7 +21,8 @@
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
 //   ③ 装配模型 kModel（作动范围取宪法）。
-// 注：族根别名 SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h）。
+// 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
+// 文件后来改名 SerialHandle.h 是两件事）。
 // ============================================================
 class SqafDevice final : public Device<SerialHandle, SqafCollector>
 {

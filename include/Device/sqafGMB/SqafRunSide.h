@@ -14,7 +14,7 @@
 // SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器
 // （2026-09-05 起规格并入收集器，见 RunBase.h 的 Collector 类注）。
 // 官邸单独住 SqafDevice.h——分家理由同 hfnlDAQ / lidarqDAQ：官邸那侧要拖设备栈与状态栏的
-// 重依赖（PcapDevice/SerialDevice、AppStatusBar），运行侧这一簇不必背它，本文件对下只依赖
+// 重依赖（PcapHandle/SerialHandle、AppStatusBar），运行侧这一簇不必背它，本文件对下只依赖
 // 帧契约（SerialProtocol）、宪法、RunBase 与 SO3。
 // 文件名不叫 Config：SqafConfig.h 才是纯常量店（角度容差 / 作动范围 / 时限），本文件装的是
 // 会动的东西——词汇典、参数类、收集器、规格。
@@ -119,7 +119,7 @@ enum Direction : quint8
 // SqafMoveMeta — 一次云台运动的运行参数（唯一事实源）：协程只表达意图（哪种运动、什么
 // 量值），命令由 SqafCollector::buildStart 就地衍生、判到位也由它以此为参照。
 // 两种互不相交形态用 mode 标注——种类分派收在规格 / 收集器实现里。
-// 原名 SqafMoveMeta、住 SerialDevice.h 自称族级；族根别名退役后"传什么参数"归型号自己
+// 原名 SqafMoveMeta、住当年的连接层文件（今 SerialHandle.h）自称族级；族根别名退役后"传什么参数"归型号自己
 // 定，而本族只有 sqaf 一台设备在用它，遂归位型号夹。（数采族那笔同源却走到了另一头：
 // PcapAcqMeta 下放 hfnlDAQ 后，第二张卡 LidarQ 也要用，遂升作族级（后于 2026-09-05 整个处决）
 // ——判据始终是"数数族里第二个成员用不用它"，本族数出来是 1，故停在型号夹。）

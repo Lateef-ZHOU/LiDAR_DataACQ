@@ -10,8 +10,10 @@
 #include "Device/DeviceBase/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
 
 // ============================================================
-// SerialDevice.h — 串口/云台族的连接层（Params + Conn + Handle，一文件，对仗 PcapDevice.h）：
+// SerialHandle.h — 串口这条**连接机制**（Params + Conn + Handle 一文件，对仗 PcapHandle.h）：
 // SerialParams + SerialConn → SerialHandle（conn 四口 + onRX 成帧 + onTX 信封）。
+// **文件名 2026-09-06 由 SerialDevice.h 改来**，理由同 PcapHandle.h：本文件无一个 Device，
+// 而"Device"接下来专指设备族（GmbDevice / DaqDevice）。
 // 运动参数不在本文件——那是型号的事，见 sqafGMB/SqafDevice.h 的 SqafMoveMeta。
 // SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（UI/协议词汇不拖设备栈
 // 重依赖）。
@@ -228,7 +230,7 @@ private:
 // 本文件到此为止 = **串口族的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX
 // 信封），既无族根设备别名，**也无族级运动参数**。
 // 原先住在此处的 SerialMoveMeta 已迁 sqafGMB/SqafDevice.h 并更名 SqafMoveMeta——理由同
-// PcapAcqMeta 那笔（见 PcapDevice.h 尾注）：族根别名一退役，"传什么参数"就归各型号自己定，
+// PcapAcqMeta 那笔（见 PcapHandle.h 尾注）：族根别名一退役，"传什么参数"就归各型号自己定，
 // 族级身份是别名强加的。本族目前只有 sqaf 一台设备，那份参数从来就只有它在用。
 // 原 `using SerialDevice = Device<SerialHandle, SerialMoveMeta>` 已退役：模板层改按**型号
 // 规格**参数化（Device<HandleT, SpecT>）后，族级别名的 SpecType 只能是族级的，而规格是值
