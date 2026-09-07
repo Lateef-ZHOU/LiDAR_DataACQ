@@ -180,6 +180,21 @@ public:
         return true;
     }
 
+    // [主] **下单**：把一只斗装订成一支启动闭包（型号在此擦除，出口只剩非模板词汇）。
+    // 全栈**唯一**造 StartFn 的地方——族口 moveTo / acquire 各是"造斗 + 转本口"的一行转发，
+    // 型号专有的下单（方向键连动 / 扇扫 / 循环，族口装不下）也走本口，拼写
+    //     RunItem scan{d, d.order(d.makeScan(...))};
+    // 叫 order 不叫 run：此刻**什么都没跑**，只是把单据备好；真正启动由等待器在挂起成立后
+    // 调这支闭包（RunItem 只负责携带）。
+    // 斗按值收、闭包按值留：闭包留着的是**原型**，设备侧 start 再照它现造本次那只（见 start
+    // 注）——故同一支闭包可被反复启动，每次都是一只干净的新斗。
+    [[nodiscard]] StartFn order(CollectorT proto)
+    {
+        return [this, proto = std::move(proto)](DoneFn done,
+                                                const std::weak_ptr<const DeviceLock> &lock)
+        { return this->start(proto, std::move(done), lock); };
+    }
+
     // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
     // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunItem 的"撤单"
@@ -385,33 +400,16 @@ class RunItem final
 {
 public:
 
-    // 装订：设备与**斗的原型**同在此刻收进两支闭包，出口只剩非模板词汇。两支**同形**——都捕
-    // 设备、都在调用期收令牌，差别只在 start_ 另捕了那只原型（它的型只有此处认得，故只能捕
-    // 获、不能当形参：形参表必须是非模板词汇）并多收一个完成回调。完成回调与令牌此刻皆未知，
-    // 故延迟到调用期才与原型一并交给设备。
-    // 注：stop 本是 DeviceBase 的虚口（不吃 CollectorT，无须擦除），故 stop_ 严格说是层转发皮，
-    // 存个 DeviceBase& 直调亦可；留着是为两口读起来是一对。捕的是构造期就有的设备引用，单指针
-    // 捕获走 std::function 的小对象缓冲，不额外分配。
-    template <typename DeviceT>
-    RunItem(DeviceT &dev, typename DeviceT::CollectorType collector)
-        : start_([&dev, proto = std::move(collector)](DoneFn done,
-                                                      const std::weak_ptr<const DeviceLock> &lock) {
-              // 交出去的是**原型的只读视图**：本次 run 那只斗由设备自己现造（拷贝落在设备
-              // 内），闭包这份原型终身不出门。**下发的与在跑的从不是同一只**——本件遂可重入
-              //（同一单被 start 多次即多次照原型开新斗），也不存在与 worker 共读同一只之虞。
-              return dev.start(proto, std::move(done), lock);
-          }),
-          stop_([&dev](const std::weak_ptr<const DeviceLock> &lock) { dev.stop(lock); })
-    {
-    }
-
-    // 装订之二：**闭包由别人造好递进来**——用于**族口下单**，型号在族模板层就已擦除：
-    //     RunItem move{gmb, gmb.moveTo(target)};   // gmb 是 GMBDeviceBase &
-    // 设备只按 DeviceBase & 收（stop 是它的虚口，够用），启动闭包直接落槽。上面那支模板 ctor
-    // 是"我认识型号，替你装订"，本支是"型号已经装好了，你只管收着"——两支的产物一模一样，
-    // 差别只在**谁完成了擦除**。
-    // 与上支不冲突：那支要求 `DeviceT::CollectorType` 存在，族基上没有这个类型名，替换失败
-    // 即出局（SFINAE），编译期就分得开。
+    // 装订：**设备 + 一支已备好的启动闭包**。本件因此是个**纯非模板件**——擦除不在这儿做，
+    // 在造闭包那一刻就做完了（`Device::order`，全栈唯一的造闭包处）。三种下单一个拼写：
+    //     RunItem move{gmb, gmb.moveTo(target)};        // 族口：型号在族层擦除
+    //     RunItem acq {daq, daq.acquire(save, t, tag)}; // 同上
+    //     RunItem scan{d,   d.order(d.makeScan(...))};  // 型号专有：族口装不下的动作
+    // 设备只按 DeviceBase & 收：本件对设备的唯一需求是 stop，而那是 DeviceBase 的虚口。
+    // （2026-09-06 之前这儿还有一支模板 ctor `RunItem(DeviceT &, DeviceT::CollectorType)`
+    // 自己造闭包。分族之后造闭包的骨架同时存在于此、GMBDevice、DAQDevice 三处，遂一并收进
+    // Device::order；本件的职责随之只剩"携带 + 撤单 + 寄存结果"。）
+    // 捕的是构造期就有的设备引用，单指针捕获走 std::function 的小对象缓冲，不额外分配。
     RunItem(DeviceBase &dev, StartFn start)
         : start_(std::move(start)),
           stop_([&dev](const std::weak_ptr<const DeviceLock> &lock) { dev.stop(lock); })

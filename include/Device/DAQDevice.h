@@ -51,9 +51,7 @@ protected:
 private:
     [[nodiscard]] StartFn acquire(bool save, QDateTime sessionTime, QString tag) final
     {
-        return [this, save, sessionTime = std::move(sessionTime), tag = std::move(tag)](
-                   DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
-        { return this->start(this->makeAcqCollector(save, sessionTime, tag), std::move(done), lock); };
+        return this->order(this->makeAcqCollector(save, sessionTime, tag));
     }
 
     // **型号唯一要填的一口**：照这三样 + 自家出生属性（国实卡的 durationSec、国耀卡的 geo）

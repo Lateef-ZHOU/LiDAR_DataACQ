@@ -255,7 +255,7 @@ private:
                      .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发角度命令（重试是设备内政），故无重试环。
         auto &ptz = runManager_.ptz();
-        RunItem run{ptz, ptz.makeCollector(SqafMoveMeta{.target = target})};
+        RunItem run{ptz, ptz.order(ptz.makeCollector(SqafMoveMeta{.target = target}))};
         if (!co_await RunAwaiter(run))
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");
@@ -281,8 +281,9 @@ private:
         // 就会看到周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大
         // 于限位行程的时限，使超时基本不发生）。
         auto &ptz = runManager_.ptz();
-        RunItem run{ptz, ptz.makeCollector(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc,
-                                                   .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed})};
+        RunItem run{ptz, ptz.order(ptz.makeCollector(SqafMoveMeta{
+                             .mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed,
+                             .vSpeed = vSpeed}))};
         if (!co_await RunAwaiter(run))
         {
             showMsg_("云台 任务失败 / 设备断开 / 测试取消");

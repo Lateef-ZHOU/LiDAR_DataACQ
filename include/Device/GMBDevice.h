@@ -62,12 +62,11 @@ protected:
     using Base::Base; // 构造实参一路转发到 DeviceBase（statusBar + parent）
 
 private:
-    // 族口落地（final：管线是族级不变量，型号无权改）。捕 this 与目标按值：闭包由 RunItem
-    // 持有，而 RunItem 住协程帧、寿命短于设备，故捕 this 安全（同模板 ctor 那支捕 &dev）。
+    // 族口落地（final：管线是族级不变量，型号无权改）。造闭包那一下不在这儿手写——转
+    // Device::order（全栈唯一的造闭包处），本口遂只剩"造哪只斗"这一个决定。
     [[nodiscard]] StartFn moveTo(const Actuation &target) final
     {
-        return [this, target](DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
-        { return this->start(this->makeMoveCollector(target), std::move(done), lock); };
+        return this->order(this->makeMoveCollector(target));
     }
 
     // **型号唯一要填的一口**：照本次目标造一只斗（速度等型号侧默认值就地取自家宪法）。
