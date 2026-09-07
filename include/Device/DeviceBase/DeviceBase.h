@@ -110,8 +110,16 @@ inline void DeviceBase::releaseLock() noexcept
 // 主线程只读，斗上全程单写者。斗的**指示区是 const**，主线程 makeSelf 与 worker 进料遂可并发。
 // 表（QTimer）是 [主] 资产：worker 判齐后必须投递回主线程停表 + 促发，这一跳无法省。
 // ============================================================
-template <HandleLike HandleT, CollectorLike CollectorT>
-class Device : public DeviceBase
+// **第三个模板口 BaseT = 往哪儿挂**（2026-09-06 加）：默认 DeviceBase，即"直接挂锁层"；
+// 传一个**设备族基**（GMBDeviceBase / DAQDeviceBase，它们自己派生自 DeviceBase）即把本层
+// 插到族基之下，链成 `DeviceBase → 族基 → Device<H,C,族基> → 官邸` 一条单链。
+// 这条链的顺序是被三件事卡死的，不是随手排的：**族基必须非模板**（编排层要一个能同时指向
+// 各型号的指针，那就是擦除）、**本层必须是模板**（handle_ 是 HandleT 的值成员，start 收
+// const CollectorT&，换斗要 makeSelf() 的具体返回型）、**官邸必须继承本层**（onCollected /
+// onStream 是本层私有虚口，不继承就覆写不了）。三者一叠，非模板族基只能在模板机制之上。
+// 本层仍**零族知识**：它不认识 BaseT 是什么，只把构造实参转发过去。
+template <HandleLike HandleT, CollectorLike CollectorT, typename BaseT = DeviceBase>
+class Device : public BaseT
 {
 public:
     using ParamType = typename HandleT::ParamType;
@@ -122,7 +130,7 @@ public:
     // 返自身型的原因（见 RunBase.h::Collector 类注）。feed 热路径亦靠 final 去虚化直调。
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)
+        : BaseT(statusBar, parent), handle_(statusBar, dispatch_)
     {
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
         // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
@@ -161,7 +169,7 @@ public:
     [[nodiscard]] bool start(const CollectorT &proto, DoneFn done,
                              const std::weak_ptr<const DeviceLock> &lock)
     {
-        if (!canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
+        if (!this->canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
             return false;
         const auto st = std::make_shared<const State>(std::make_shared<CollectorT>(proto),
                                                       std::move(done));
@@ -178,7 +186,7 @@ public:
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
     void stop(const std::weak_ptr<const DeviceLock> &lock) override
     {
-        if (!lockMatches(lock)) // 验锁：锁不对不拆机
+        if (!this->lockMatches(lock)) // 验锁：锁不对不拆机
             return;
         teardown();
     }
@@ -397,6 +405,19 @@ public:
     {
     }
 
+    // 装订之二：**闭包由别人造好递进来**——用于**族口下单**，型号在族模板层就已擦除：
+    //     RunItem move{gmb, gmb.moveTo(target)};   // gmb 是 GMBDeviceBase &
+    // 设备只按 DeviceBase & 收（stop 是它的虚口，够用），启动闭包直接落槽。上面那支模板 ctor
+    // 是"我认识型号，替你装订"，本支是"型号已经装好了，你只管收着"——两支的产物一模一样，
+    // 差别只在**谁完成了擦除**。
+    // 与上支不冲突：那支要求 `DeviceT::CollectorType` 存在，族基上没有这个类型名，替换失败
+    // 即出局（SFINAE），编译期就分得开。
+    RunItem(DeviceBase &dev, StartFn start)
+        : start_(std::move(start)),
+          stop_([&dev](const std::weak_ptr<const DeviceLock> &lock) { dev.stop(lock); })
+    {
+    }
+
     RunItem(const RunItem &) = delete;
     RunItem(RunItem &&) = delete;
     RunItem &operator=(const RunItem &) = delete;
@@ -463,7 +484,7 @@ private:
     // 同样断了。stop_ 则是对称的一支。
     // **不存令牌**：那是一帧一枚的东西，归收到它的等待器持（每单各存一份既冗余，又逼 start
     // 去写一次成员，本件也就不再是"构造后不变"了）。叫停时由叫停者出示。
-    const std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock> &)> start_;
+    const StartFn start_;
     const std::function<void(const std::weak_ptr<const DeviceLock> &)> stop_;
     // [仅主] **编排层的账，寄存于此**（语义上不属本件；挂这儿只为免掉一份平行结果表）。
     // 写者 = 等待器的铃经 store（设备交付 / 打断两路同形）；出生态空 = 没成。

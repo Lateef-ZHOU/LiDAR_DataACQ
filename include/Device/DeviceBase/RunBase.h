@@ -128,6 +128,13 @@ protected:
 //    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
 using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 
+// ── StartFn：**启动一次 run 的擦除闭包**——收（完成回调，锁令牌），返"设备收不收"。
+//    型号那两件（设备型 + 收集器型）在造闭包的那一刻被收进去，出口只剩本行这个非模板签名。
+//    造它的地方有两处，都在"型号还认得出来"的位置上：RunItem 的模板 ctor（协程体就地装订
+//    具体官邸），以及族级模板层的 moveTo / acquire（族基对外只认本类型，型号在那一层收进）。
+//    与 DoneFn 的分工：本类型是**下单**，DoneFn 是**结账**；一次 run 的两端各一个非模板词汇。
+using StartFn = std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock> &)>;
+
 // ── NoWatchdogMs：Collector::timeoutMs 的哨兵——**本次 run 不设看门狗**。
 // 看门狗管的是"一次尝试卡住了"，前提是这次尝试**本该结束**。有的 run 结构上就没有终点
 // （MCZT46 云台的扇扫在两角之间来回、循环一直转圈，只能被取消），对它没有"卡住"可言：表一到

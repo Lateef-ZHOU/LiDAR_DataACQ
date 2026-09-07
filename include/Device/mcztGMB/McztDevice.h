@@ -3,7 +3,8 @@
 #include <QtEndian>
 #include <QtGlobal>
 #include "Algorithm/SO3.h"                   // PanTiltModel（装配模型 kModel）
-#include "Device/DeviceBase/PcapHandle.h"          // 族级连接机制 PcapHandle
+#include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
+#include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
 #include "Device/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（const 信号，跨线程安全）
@@ -28,12 +29,15 @@
 //   ③ 常态灶 onStream：200Hz 自动上报**不因有没有 run 而中断**，实时角度直刷状态栏。
 //   ④ 装配模型 kModel（作动范围取协议量程——本协议自己写死了行程，不另立常量）。
 // ============================================================
-class McztDevice final : public Device<PcapHandle, McztCollector>
+class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 {
     Q_OBJECT
 
 public:
-    using Device::Device;
+    using GMBDevice::GMBDevice;
+
+    // 云台族口之一（另一口 makeMoveCollector 在私有段）：装配模型，编排层算逆运动学要它。
+    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
     // 云台装配模型（「用哪个约定」的唯一落点，同 SqafDevice::kModel）：轴向/符号由
     // PanTiltModel 固定（pan 绕 -ẑ、tilt 绕 x̂，ENU），作动范围取**协议量程**——MCZT 的协议
@@ -93,6 +97,15 @@ public:
     }
 
 private:
+    // 云台族口之二（NVI 可变点）：照目标造一只斗。**速度取本夹宪法默认值**——族口只给目标，
+    // 因为 sqaf 的角度定位压根没有速度字段，带上它就有一族成员填不出（族级验收条件）。
+    // 要指定速度，走本官邸的具名口 makePosition，那条路认型号，是正当的。
+    [[nodiscard]] McztCollector makeMoveCollector(const Actuation &target) const override
+    {
+        return makePosition(target[0], McztConfig::panSpeedDefault, target[1],
+                            McztConfig::tiltSpeedDefault);
+    }
+
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。
     // 本云台 200Hz 自动上报，**不因有没有 run 而中断**——实时刷新的需求是实打实的，不该只在
     // 采集期间才有（这条纪律由 sqafGMB 那轮立下：SqafCollector 并不总是存在，回显不能挂在它

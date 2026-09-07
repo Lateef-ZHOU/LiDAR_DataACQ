@@ -4,7 +4,8 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
-#include "Device/DeviceBase/PcapHandle.h"               // 族级连接机制 PcapHandle
+#include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
+#include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/lidarqDAQ/LidarQProcessor.h" // 本卡处理器（值成员，含三路数据汇）
 #include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
 
@@ -28,13 +29,13 @@
 //      循环前调一次即可，不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是
 //      "每帧"的参数）。**收裸命令字而非一串具名口**，理由见该函数注。
 // ============================================================
-class LidarQDevice final : public Device<PcapHandle, LidarQCollector>
+class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
 
 public:
     LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : Device(statusBar, parent), geo_(geo), processor_(geo, statusBar)
+        : DAQDevice(statusBar, parent), geo_(geo), processor_(geo, statusBar)
     {
     }
 
@@ -69,6 +70,14 @@ public:
     }
 
 private:
+    // 采集卡族口（NVI 可变点）：照族级三样造一只斗。本卡的形状 geo 是官邸的出生属性，
+    // 不经调用面；积分时长走 sendParams 直发口，不属于本次 run。故族级三样恰好够用。
+    [[nodiscard]] LidarQCollector makeAcqCollector(const bool save, const QDateTime &sessionTime,
+                                                   const QString &tag) const override
+    {
+        return makeCollector(save, sessionTime, tag);
+    }
+
     // [主] 交付当场：**份额原样转交处理器，不拆包**（判空与取材归消费端——代客解引用禁令）。
     // 参数与产物如今同住一只斗，递一份即两样都到。
     void onCollected(const std::shared_ptr<const LidarQCollector> &collector) override

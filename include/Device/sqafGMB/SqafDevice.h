@@ -3,7 +3,8 @@
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel（装配模型 kModel）
-#include "Device/DeviceBase/SerialHandle.h"        // 族级连接机制 SerialHandle
+#include "Device/DeviceBase/SerialHandle.h" // 连接机制 SerialHandle
+#include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
 #include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
@@ -24,12 +25,12 @@
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
 // 文件后来改名 SerialHandle.h 是两件事）。
 // ============================================================
-class SqafDevice final : public Device<SerialHandle, SqafCollector>
+class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
 {
     Q_OBJECT
 
 public:
-    using Device::Device;
+    using GMBDevice::GMBDevice;
 
     // 云台装配模型（「用哪个约定」的唯一落点）：三个欧拉角不足以定朝向，还需「轴序/内外旋/
     // 符号」——本质是一个轴矩阵（GimbalModel）。轴向/符号由 PanTiltModel 类型固定（pan 绕
@@ -43,6 +44,10 @@ public:
     {
         return SqafCollector{std::move(meta)};
     }
+
+    // ── 云台族口的本型号落地（两口都是族契约 GMBDeviceBase 的兑现）────────────────
+    // 装配模型：族级常识，编排层算逆运动学要它。
+    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
     // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）──
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切——哪天本官邸覆写 onTX
@@ -61,6 +66,13 @@ public:
     bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
 
 private:
+    // 云台族口之二（NVI 可变点）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在
+    // 方向连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
+    [[nodiscard]] SqafCollector makeMoveCollector(const Actuation &target) const override
+    {
+        return makeCollector(SqafMoveMeta{.target = target});
+    }
+
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。
     // 与收集器那一灶**各处理一遍同一份数据**，互不借道——分灶的理由是两者寿命与需求都不同：
     //   · 本灶：**常态**（有没有 run 都要显示当前朝向），只需当前值，故 live_ 两长；

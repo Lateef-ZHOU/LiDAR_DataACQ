@@ -101,6 +101,10 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialHandle.h   # 串口连接机制：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapHandle.h     # 网络连接机制：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）
+        # 设备族两层（各一文件：非模板族基供编排层擦除 + 模板族层写一次族级样板）——
+        # 链 DeviceBase → 族基 → Device<H,C,族基> → 官邸；顺序的三条约束见 GMBDevice.h 头注。
+        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（moveTo / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire）+ DAQDevice<H,C>（可变点 makeAcqCollector）
         # 采集卡族的共同语言（不进任一型号夹：两张卡都用它）
         ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
         # ── 型号夹（每夹三件套：词汇典 / 运行侧[常量 + 运动或采集参数 + 收集器] / 官邸；
