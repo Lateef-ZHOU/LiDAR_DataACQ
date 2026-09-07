@@ -36,11 +36,6 @@ inline constexpr int HeaderSize = 8; // 4 魔数 + 2 帧号 + 2 包序
 inline constexpr int FrameIdOffset = 4;
 inline constexpr int PacketIndexOffset = 6;
 
-// 单次尝试看门狗周期：本卡常发流、无"启动"可等，收满一帧全靠 UDP 自然到达节奏——真实
-// 帧率未知，此数是安全起见给的宽松占位（远大于预期一帧的到达耗时），**接机测出实际帧率
-// 后必须回填**，同 HfnlConfig::gainMax 等"范围待确认"标记同类性质。
-inline constexpr int WatchdogMs = 2000; // 范围待确认——占位，接机校准
-
 // ── 参数配置命令字（0xAA 报文的第二字节）────────────────────────────────────
 // **只有这一个是证实过的**：参考工程 DAQManager::SendDAQParamsConfig 发的
 // `0xAA 0x01 <大端 quint16 秒>`，而那是**全工程唯一的下行报文**（450×200 与 640×128 两份
@@ -183,9 +178,13 @@ public:
     // sendParams），不属于本 run 的启动流程。
     [[nodiscard]] QList<QByteArray> buildStart() const { return {}; }
     // buildStop 不遮蔽（用基类默认的空表）：本卡无中止协议，同 Hfnl。
-    // 单次尝试时限：本卡真实帧率未知，占位取 LidarQConfig::WatchdogMs（范围待确认，接机测出
-    // 实际帧率后回填）。到点未收满即换斗重收——重试是 Device 内政，不出协程。
-    [[nodiscard]] int timeoutMs() const { return LidarQConfig::WatchdogMs; }
+    // 单次尝试时限：**本卡不设表**（NoWatchdogMs）。理由与 MCZT 连续运动那一支不同——本卡的
+    // run 是有终点的（一帧收满），但**看门狗到点能做的两件事对它都是空动作**：无停机协议
+    // （buildStop 空表）、无启动命令（buildStart 空表），换斗重发即换一只空斗再什么都不发。
+    // 而时限只能靠猜（本卡常发流，收满一帧全看 UDP 自然到达节奏，真实帧率接机才知道）：猜小了
+    // 看门狗就周期性丢掉**正在收的**那一帧，run 永远收不满。占位常量在此不是白搭一笔，是活的
+    // 隐患，故直接不设表。本卡 run 的出路遂只有三条：收满 / 取消 / 断联级联。
+    [[nodiscard]] int timeoutMs() const { return NoWatchdogMs; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] LidarQCollector makeSelf() const
     {
