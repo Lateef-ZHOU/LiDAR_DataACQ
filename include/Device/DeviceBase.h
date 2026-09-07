@@ -11,7 +11,7 @@
 #include <QObject>
 #include <QTimer>
 #include "Device/HandleBase.h" // Handle<> / DataCallback / HandleLike
-#include "Device/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / RunState / CollectorLike
+#include "Device/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
@@ -38,7 +38,7 @@ public:
     [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock);
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 CollectorT，故可在锁层
-    // 立虚**：在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 RunState 做不到，
+    // 立虚**：在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 CollectorT 做不到，
     // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
     // start 侧的对称手段是**构造期模板擦除**（RunItem，见本文件尾：模板 ctor 把 (DeviceT &,
     // CollectorT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除手段不同源是语义使然：虚口是**设备
@@ -95,17 +95,17 @@ inline void DeviceBase::releaseLock() noexcept
 // ============================================================
 // Device<HandleT, CollectorT> — 设备模板层（双钉扣模板口 HandleLike + CollectorLike）：锁骨架
 // 之上住着**一次 run 的全部状态**（看门狗回迁——可靠性是设备内政，不出协程）：
-//   · run_ **单槽**：`atomic<shared_ptr<const RunState>>`（斗 + 完成回调两员一体）——
-//     **在岗 ⟺ run 进行中**（闲忙谓词即它）。主线程装（start）/ 换（restart CAS）/ 清
-//     （teardown exchange），worker 只 load 与**判齐 CAS 摘走**。摘走 = 注销 = 独占交付权，
-//     一个动作办三件事，无独立注销仪式、无两份账。
+//   · run_ **单槽**：`atomic<shared_ptr<const State>>`——State 是**私有嵌套聚合**（斗 + 完成
+//     回调两员一体，**本层之外无人认识它**），**在岗 ⟺ run 进行中**（闲忙谓词即它）。主线程
+//     装（start）/ 换（restart CAS）/ 清（teardown exchange），worker 只 load 与**判齐 CAS
+//     摘走**。摘走 = 注销 = 独占交付权，一个动作办三件事，无独立注销仪式、无两份账。
 //   · watchdog_ [主]：到点 = 本次尝试作废，造新斗 + CAS 换状态 + 重发 + 再起表（restart）。
 // 型号知识全在具体 Collector（命令 / 时限 / 判齐 / 攒料 / 造下一只，见 RunBase.h）——设备零型号
 // 知识；**成品形制亦然**：交付递的是斗份额本身，成品什么形制、怎么取，归具体收集器自定读口与
 // 使用端，机制层不认识任何成品类型。
 //
 // 线程纪律：[主] 仅主线程；[worker] 仅 worker 线程（pcap_loop / 阻塞 read，无事件循环）。
-// 状态的交接：**指向物不可变、整块换指针**（RunState 那份 const）；斗的收集区判齐前 worker 独
+// 状态的交接：**指向物不可变、整块换指针**（State 那份 const）；斗的收集区判齐前 worker 独
 // 写，判齐即 CAS 摘状态——worker 此后不触斗，判齐前的写经 invokeMethod 队列 happens-before 移交
 // 主线程只读，斗上全程单写者。斗的**指示区是 const**，主线程 makeSelf 与 worker 进料遂可并发。
 // 表（QTimer）是 [主] 资产：worker 判齐后必须投递回主线程停表 + 促发，这一跳无法省。
@@ -115,8 +115,7 @@ class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
-    using CollectorType = CollectorT; // 给 RunItem 定形参型
-    using StateT = RunState<CollectorT>;
+    using CollectorType = CollectorT; // 给 RunItem 定形参型（下单件唯一需认识的本层类型）
 
     // **本层持具体收集器型而非基类 Collector**：那四口（buildStart/buildStop/timeoutMs/
     // makeSelf）是 duck-typed 的，只有拿着具体型才调得动——而这也正是它们能不虚、makeSelf 能
@@ -146,15 +145,26 @@ public:
         return true;
     }
 
-    // [主] 启动一次 run：锁 + 闲双门 → ① 装状态 → ② 发启动 → ③ 起表。
+    // [主] 启动一次 run：锁 + 闲双门 → ① 现造本次的斗并装状态 → ② 发启动 → ③ 起表。
     // 发败不拒（发不出 ≈ 掉线瞬间）：看门狗到点 restart 重发自愈，断联级联 stop 收场。
     // **check-then-store 而非 CAS**：转成非空的唯一写者就是本口（[主] 单线程），worker 与
     // teardown 只会把它写成空——故"读到空即可放心装"不存在竞态。
-    [[nodiscard]] bool start(StateT run, const std::weak_ptr<const DeviceLock> &lock)
+    //
+    // **形参是两件词汇，不是一份组装好的状态**（2026-09-06）：收**斗的原型只读视图** + 完成
+    // 回调，状态怎么装是本层内政（State 私有嵌套）。三条收益：
+    //   · 下单件（RunItem）不再认识 State，也不必碰 shared_ptr——它只管交出两件词汇；
+    //   · **拷贝落在唯一需要它的地方**：本次 run 的那只斗由本口现造，`proto` 是别人的东西，
+    //     本口自始至终只读它。于是"设备在跑的斗"与"下单件留着的原型"**结构性地不是同一只**
+    //     ——worker 写的那份没有第二个持有者，无从被外面看见、更无从被外面改；
+    //   · 完成回调按值收 + move 入槽（不是 const&）：它是**转交**不是照原型复制，多一次
+    //     std::function 拷贝就可能多一次堆分配。
+    [[nodiscard]] bool start(const CollectorT &proto, DoneFn done,
+                             const std::weak_ptr<const DeviceLock> &lock)
     {
         if (!canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
             return false;
-        const auto st = std::make_shared<const StateT>(std::move(run));
+        const auto st = std::make_shared<const State>(std::make_shared<CollectorT>(proto),
+                                                      std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
         send(st->collector->buildStart());          // ② 发启动
         if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
@@ -174,6 +184,35 @@ public:
     }
 
 private:
+    // ── State：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
+    //    **私有嵌套是设计**：run 状态怎么装是设备内政——运行层契约（RunBase.h）与下单件
+    //    （RunItem）的词汇里只有"一只斗 + 一个完成回调"两件，谁都不需要认识这个类型。
+    //    （2026-09-06 由 RunBase.h 的公开 `RunState<C>` 内迁；那时它出现在 start 的形参表里，
+    //    等于把内政写进了对外契约。）
+    //
+    // **不可变快照 + 整块换指针**（形制同 PcapConn::arp）：主线程从不原地改，只把新造好的整份
+    // 换上去；worker 只 load 与 CAS。指向物 const 即"读者拿到的那份不会在脚下变"。
+    // **注意 const 只到 State 本身**：里面那只斗的**指向物非 const**——收集区正是 worker 要写
+    // 的。斗**必须经指针**在此落座，值持有会把这两层 const 叠到同一根轴上（State 的 const 会
+    // 顺势把整只斗冻住，连收集区一起），而斗内部"const = 指示区 / 非 const = 收集区"那道分区
+    // 更值钱。这一跳指针正是隔开两套 const 的绝缘层。
+    //
+    // **为什么是一个槽而不是两个**（2026-09-05 合并，前身是 [主]optional<RunState{spec,done}> +
+    // atomic<shared_ptr<Collector>> 两员）：
+    //   · 旧形制里"run 进行中"这件事**有两份账**，dispatch_ 遂需两道闸（CAS 摘桩 + 主线程
+    //     takeRun），两道闸之间的语句顺序极其讲究、且顺序的理由一年后没人记得。合并成一槽后
+    //     **只剩一道闸**：CAS 摘走状态即同时取得"投递权"与"结果所有权"。
+    //   · 代价本以为是"teardown 再也插不进那个窗口（发不出 buildStop）"——复核后发现**那不是
+    //     代价**：收场的 run 本就不发 buildStop（`~RunAwaiter` 只对 `!result()` 的单撤单、
+    //     teardown 的 `if (run_)` 在交付后也已是假），旧形制在那个窗口里的行为其实是**掷硬币**
+    //     （teardown 先到 = Aborted+buildStop，交付先到 = Ready+不发）。合并把它变成确定的
+    //     "交付恒赢"——**删掉的是一个竞态相关的分支，不是丢掉一项保护**。
+    struct State
+    {
+        std::shared_ptr<CollectorT> collector; // 指示区 const、收集区 [仅 worker] 可写
+        DoneFn done;                           // 促发即交付（斗份额非空 = 成了，空 = 没成）
+    };
+
     // [主] 拆机核心（验证归公有 stop，本口直通——断联级联自断亦走此）。可反复调用：
     // exchange 只有第一拍拿得到状态，此后恒空即恒 no-op。
     // **摘状态在发停机之前**：摘出即注销，此后 worker 的交付 CAS 必失败（桩已空），不会有第二
@@ -198,7 +237,7 @@ private:
             return; // run 已结（交付 / 拆机）→ 静默，表不再起
         // ② 造新斗 + 拷回调 → 组一份**全新的不可变状态**（原地改 old 是不行的：worker 正读着它）。
         //    makeSelf() const 只读旧斗的指示区，与 worker 正在写的收集区不同内存，故可并发。
-        auto next = std::make_shared<const StateT>(
+        auto next = std::make_shared<const State>(
             std::make_shared<CollectorT>(old->collector->makeSelf()), old->done);
         // ③ 比较并交换：**必须 CAS 不能 store**——若这中间 worker 已把状态摘走（交付）或
         //    teardown 已清空，store 会把一个已了结的 run **复活成僵尸**（无人再促发、无人再拆）。
@@ -289,9 +328,9 @@ private:
     };
 
     // [主写 / worker 读+摘] 当前 run 的状态**单槽**：在岗 ⟺ run 进行中；CAS 摘出即注销。
-    // **不可变快照 + 整块换指针**：谁都不原地改指向物，主线程换新的、worker 摘空的（见 RunBase.h
-    // 的 RunState 注）。这一个槽取代了旧形制的 [主]optional<RunState> + atomic<斗> 两份账。
-    std::atomic<std::shared_ptr<const StateT>> run_;
+    // **不可变快照 + 整块换指针**：谁都不原地改指向物，主线程换新的、worker 摘空的（见上面的
+    // State 注）。这一个槽取代了旧形制的 [主]optional<状态> + atomic<斗> 两份账。
+    std::atomic<std::shared_ptr<const State>> run_;
 
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
@@ -338,10 +377,10 @@ class RunItem final
 {
 public:
 
-    // 装订：设备与规格同在此刻收进两支闭包，出口只剩非模板词汇。两支**同形**——都捕设备、都在
-    // 调用期收令牌，差别只在 start_ 另捕了规格（它的型只有此处认得，故只能捕获、不能当形参：
-    // 形参表必须是非模板词汇）并多收一个完成回调。完成回调与令牌此刻皆未知，故延迟到 start
-    // 才合铸 RunState。
+    // 装订：设备与**斗的原型**同在此刻收进两支闭包，出口只剩非模板词汇。两支**同形**——都捕
+    // 设备、都在调用期收令牌，差别只在 start_ 另捕了那只原型（它的型只有此处认得，故只能捕
+    // 获、不能当形参：形参表必须是非模板词汇）并多收一个完成回调。完成回调与令牌此刻皆未知，
+    // 故延迟到调用期才与原型一并交给设备。
     // 注：stop 本是 DeviceBase 的虚口（不吃 CollectorT，无须擦除），故 stop_ 严格说是层转发皮，
     // 存个 DeviceBase& 直调亦可；留着是为两口读起来是一对。捕的是构造期就有的设备引用，单指针
     // 捕获走 std::function 的小对象缓冲，不额外分配。
@@ -349,10 +388,10 @@ public:
     RunItem(DeviceT &dev, typename DeviceT::CollectorType collector)
         : start_([&dev, proto = std::move(collector)](DoneFn done,
                                                       const std::weak_ptr<const DeviceLock> &lock) {
-              // 斗**拷贝**下发：闭包留着原型，可重入（同一单被 start 多次即多次照原型开新斗）。
-              return dev.start({std::make_shared<typename DeviceT::CollectorType>(proto),
-                                std::move(done)},
-                               lock);
+              // 交出去的是**原型的只读视图**：本次 run 那只斗由设备自己现造（拷贝落在设备
+              // 内），闭包这份原型终身不出门。**下发的与在跑的从不是同一只**——本件遂可重入
+              //（同一单被 start 多次即多次照原型开新斗），也不存在与 worker 共读同一只之虞。
+              return dev.start(proto, std::move(done), lock);
           }),
           stop_([&dev](const std::weak_ptr<const DeviceLock> &lock) { dev.stop(lock); })
     {
@@ -418,8 +457,8 @@ public:
 
 private:
     // 两支擦除闭包，**构造期定死、终身不换手**（const 再钉一道；四扇门本已 delete）。
-    // start_ 是**唯一**能把"具体设备型 + 具体规格型"运到非模板签名后面的载体：Device::start 吃
-    // RunState<CollectorT>，做不成 DeviceBase 虚口——收集器虽有共同基类 Collector，但那四口
+    // start_ 是**唯一**能把"具体设备型 + 具体收集器型"运到非模板签名后面的载体：Device::start
+    // 吃 CollectorT，做不成 DeviceBase 虚口——收集器虽有共同基类 Collector，但那四口
     // （命令 / 时限 / 造斗）是 duck-typed 的、不在基类上，"虚口收 Collector& 再下行转型"那条路
     // 同样断了。stop_ 则是对称的一支。
     // **不存令牌**：那是一帧一枚的东西，归收到它的等待器持（每单各存一份既冗余，又逼 start

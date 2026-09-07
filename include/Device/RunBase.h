@@ -8,7 +8,7 @@
 
 // ============================================================
 // RunBase.h — 一次 run 的词汇底座：一个契约基类（Collector）+ 配套机制词
-// （DoneFn 完成回调 / DeviceLock 锁令牌 / RunState 状态单槽 / CollectorLike 钉扣 / NoWatchdogMs）。
+// （DoneFn 完成回调 / DeviceLock 锁令牌 / CollectorLike 钉扣 / NoWatchdogMs）。
 // 与邻居分层：HandleBase.h = 连接层契约，本文件 = 运行层契约，DeviceBase.h = 设备层实现，
 // DeviceCoro.h = 协程编排层。
 // （旧名 UniqueFn.h：那时装的是自制不可拷贝回调族，早已整族退役，仅文件名滞留至今。）
@@ -17,9 +17,10 @@
 // ① **一次 run 的一切都在 Collector 上**（2026-09-05 合并，前身是 Collector + RunSpec 两类）：
 //    命令（buildStart/buildStop）、时限（timeoutMs）、攒料判齐（feed）、自造下一只（makeSelf）。
 //    一斗 = 一次尝试；换斗即重试，新斗由旧斗照自己的**指示区**现造，参数遂不必另立一个类来存。
-// ② **run 状态住 Device 的单槽**：`atomic<shared_ptr<const RunState>>`（**斗 + 完成回调**两员
-//    一体的裸聚合）+ 看门狗表，都是 Device 成员（见 DeviceBase.h）。状态在岗 ⟺ run 进行中，
-//    CAS 摘出即注销——摘状态这一个动作同时取得投递权与结果所有权，**一道闸**，无两份账。
+// ② **run 状态住 Device 的单槽，而本文件不认识那个状态**：斗与完成回调怎么装在一起、装在哪，
+//    是设备内政（私有嵌套聚合 `Device::State` + 看门狗表，见 DeviceBase.h）。运行层契约对外
+//    只有两件词汇——**一只斗**与**一个完成回调**，下单件（RunItem）交出这两件即止。状态在岗
+//    ⟺ run 进行中，CAS 摘出即注销——摘状态一个动作同时取得投递权与结果所有权，**一道闸**。
 // ============================================================
 
 // ── DeviceLock：锁令牌 = **身份 + 取消槽**两件一体。
@@ -62,7 +63,7 @@ private:
 };
 
 // ── Collector：**一次 run 的全部**——命令 / 时限 / 攒料判齐 / 自造下一只。
-//    （2026-09-05 由原 Collector + RunSpec 两类合并；合并史与代价见本文件尾的 RunState 注。）
+//    （2026-09-05 由原 Collector + RunSpec 两类合并；合并史与代价见 DeviceBase.h::Device::State。）
 //
 // **本基类只留 feed 一个虚口，另外四口走 duck typing**（`CollectorLike` 以 requires 块钉扣）。
 // 不是偷懒，是**擦除与具体型在此打架**：
@@ -115,7 +116,7 @@ protected:
     ~Collector() = default;
 };
 
-// ── DoneFn：run 完成回调——**唯一实参 = 收齐的那只斗**（RunState 的一员）：交付路促发
+// ── DoneFn：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发
 //    (斗份额)、停止路促发 ({})。
 //    **结局即载荷，不设两份账**：份额非空 ⟺ 这次 run 成了。二者恒完全相关（交付路的斗必非空
 //    ——CAS 成功时 expected 不被改写；停止路必空），故再挂一枚结局枚举就是第二份账，两账一旦
@@ -145,29 +146,4 @@ concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
     { c.buildStop() } -> std::same_as<QList<QByteArray>>;
     { c.timeoutMs() } -> std::same_as<int>;
     { c.makeSelf() } -> std::same_as<C>;
-};
-
-// ── RunState<C>：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
-//    Device 以 `atomic<shared_ptr<const RunState>>` **单槽**持有：在岗 ⟺ run 进行中；
-//    摘出即注销，无独立注销仪式。
-//
-// **不可变快照 + 整块换指针**（形制同 PcapConn::arp）：主线程从不原地改 RunState，只把新造好
-// 的整份换上去；worker 只 load 与 CAS。指向物 const 即"读者拿到的那份不会在脚下变"。
-// （注意 const 只到 RunState 本身：里面那只斗的**指向物非 const**——收集区正是 worker 要写的。）
-//
-// **为什么是一个槽而不是两个**（2026-09-05 合并，前身是 [主]optional<RunState{spec,done}> +
-// atomic<shared_ptr<Collector>> 两员）：
-//   · 旧形制里"run 进行中"这件事**有两份账**，dispatch_ 遂需两道闸（CAS 摘桩 + 主线程 takeRun），
-//     两道闸之间的语句顺序极其讲究、且顺序的理由一年后没人记得。合并成一槽后**只剩一道闸**：
-//     CAS 摘走状态即同时取得"投递权"与"结果所有权"。
-//   · 代价本以为是"teardown 再也插不进那个窗口（发不出 buildStop）"——复核后发现**那不是代价**：
-//     收场的 run 本就不发 buildStop（`~RunAwaiter` 只对 `!result()` 的单撤单、teardown 的
-//     `if (run_)` 在交付后也已是假），旧形制在那个窗口里的行为其实是**掷硬币**（teardown 先到
-//     = Aborted+buildStop，交付先到 = Ready+不发）。合并把它变成确定的"交付恒赢"——**删掉的是
-//     一个竞态相关的分支，不是丢掉一项保护**。
-template <CollectorLike C>
-struct RunState
-{
-    std::shared_ptr<C> collector; // 当前在跑的那只斗（指示区 const、收集区 [仅 worker] 可写）
-    DoneFn done;                  // 完成回调：促发即交付（斗份额非空 = 成了，空 = 没成）
 };
