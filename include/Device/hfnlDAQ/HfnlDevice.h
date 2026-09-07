@@ -48,7 +48,8 @@ public:
     // 斗出口（原 makeSpec）：**一次 run 的全部参数**就地成一只斗——2026-09-05 规格并入收集器后，
     // "描述这次 run"与"执行这次 run"是同一个对象。处理器不进斗——它是本官邸自己的消费者，
     // 只在 onCollected 里被喂。
-    // 调用面拼写：`RunItem run{daq, daq.makeCollector(durationSec, save, sessionTime, tag)};`
+    // 调用面拼写：`co_await RunAwaiter{daq, daq.order(daq.makeCollector(durationSec, …))}`
+    // ——或走族口 daq.acquire(save, sessionTime, tag)，它自己取 durationSec_。
     // 参数序见 HfnlCollector 的 ctor 注。
     [[nodiscard]] HfnlCollector makeCollector(const int durationSec, const bool save,
                                               QDateTime sessionTime, QString tag) const

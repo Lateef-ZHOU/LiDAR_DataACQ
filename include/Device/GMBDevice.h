@@ -2,7 +2,7 @@
 #include <memory>
 #include <utility>
 #include "Algorithm/SO3.h"                  // Actuation（作动量）/ GimbalModel（装配模型）
-#include "Device/DeviceBase/DeviceBase.h"   // DeviceBase / Device<H,C,BaseT> / RunItem
+#include "Device/DeviceBase/DeviceBase.h"   // DeviceBase / Device<H,C,BaseT>
 #include "Device/DeviceBase/RunBase.h"      // StartFn / DoneFn / DeviceLock / CollectorLike
 
 // ============================================================
@@ -29,8 +29,8 @@
 
 // ── GMBDeviceBase：云台族的**契约**（非模板 = 编排层的擦除口）。
 //    两口都不碰 HandleT，故本类不必是模板：
-//      · moveTo —— 下单口。返 StartFn 而非 RunItem：RunItem 四门焊死、住协程帧，返不出来；
-//        它恰恰只需要一支启动闭包 + 一个 DeviceBase &，两样本类都给得出。
+//      · moveTo —— 下单口，返一支启动闭包（StartFn）。编排层拿它连同本设备凑成一份下单
+//        单据（RunOrder）交给等待器——两样本类都给得出，故族基不必认识别的。
 //      · model  —— 装配模型。RunPlan 的逆运动学要它（哪几根轴、什么轴序、作动范围多少），
 //        那是**官邸的静态知识**，收集器一个字都答不上来——这也正是"分族只分 Collector"不够
 //        的地方：族切在两处，产物形制归收集器，建造术与族级常识归官邸这一侧。
@@ -41,7 +41,7 @@ class GMBDeviceBase : public DeviceBase
 public:
     using DeviceBase::DeviceBase;
 
-    // 下单：把"去这个作动量"装订成一支启动闭包。调用面 `RunItem move{gmb, gmb.moveTo(t)}`。
+    // 下单：把"去这个作动量"装订成一支启动闭包。调用面 `co_await RunAwaiter{gmb, gmb.moveTo(t)}`。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     [[nodiscard]] virtual StartFn moveTo(const Actuation &target) = 0;
 
@@ -61,14 +61,18 @@ protected:
     using Base = Device<HandleT, CollectorT, GMBDeviceBase>;
     using Base::Base; // 构造实参一路转发到 DeviceBase（statusBar + parent）
 
-private:
+public:
     // 族口落地（final：管线是族级不变量，型号无权改）。造闭包那一下不在这儿手写——转
     // Device::order（全栈唯一的造闭包处），本口遂只剩"造哪只斗"这一个决定。
+    // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
+    // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
+    // 点**留的，不是给族口留的。
     [[nodiscard]] StartFn moveTo(const Actuation &target) final
     {
         return this->order(this->makeMoveCollector(target));
     }
 
+private:
     // **型号唯一要填的一口**：照本次目标造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     [[nodiscard]] virtual CollectorT makeMoveCollector(const Actuation &target) const = 0;

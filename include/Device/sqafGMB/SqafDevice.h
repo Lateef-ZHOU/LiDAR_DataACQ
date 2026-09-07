@@ -39,7 +39,8 @@ public:
 
     // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
     // 回显是本官邸常态灶的事（见 onStream）。
-    // 调用面拼写：`RunItem run{ptz, ptz.makeCollector(SqafMoveMeta{...})};`。
+    // 调用面拼写：`co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(SqafMoveMeta{...}))}`
+    // ——角度定位另有族口 moveTo(target)，方向连动是型号专有，只能走这条。
     [[nodiscard]] SqafCollector makeCollector(SqafMoveMeta meta) const
     {
         return SqafCollector{std::move(meta)};

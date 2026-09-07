@@ -177,9 +177,9 @@ private:
             // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = runManager_.daq();
             // 测试采集不定向：world / phase 走默认（不参与风廓线），故只给前四个实参。
-            RunItem run{daq, daq.order(daq.makeCollector(durationSec, save, sessionTime,
-                                                       QStringLiteral("DAQTest")))};
-            if (!co_await RunAwaiter(run))
+            if (!co_await RunAwaiter{daq, daq.order(daq.makeCollector(
+                                              durationSec, save, sessionTime,
+                                              QStringLiteral("DAQTest")))})
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;

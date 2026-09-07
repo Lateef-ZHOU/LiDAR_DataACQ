@@ -303,38 +303,72 @@ private:
 };
 
 // ============================================================
-// RunAwaiter — "一批 run"的协程面：**协程体自己造好 RunItem，本器只收名单引用**。
-//   RunItem gmb{ptz, ptz.makeCollector(m1)};
-//   RunItem daq{d,   d.makeCollector(m2)};
-//   if (!co_await RunAwaiter(gmb, daq)) co_return false; // 结果按名取：gmb.result()
-// 收同质引用名单（对仗 TryLock 的设备名单），故**无变参配对可言**：从前把 (设备, 规格) 拍平
-// 成一条包，就得自己算对数（sizeof.../2）、自己保证偶数位交替、自己做完美转发——三个毛病同源，
-// 随 RunItem 移居协程帧一并消失。
-// 真身全在 Device（start 安置状态 / 看门狗换斗重试 / stop 撤除促发），本器只做分发与合账：
-//   · 递交：逐单 start，**全有全无**——任一拒收即返 false 不挂起（已启动者随本器析构撤单，
-//     未启动者 revoke 天然 no-op，故整表一扫，无部分区间、无逆序下标）；
-//   · 合账：每单一支**自封的拉铃**（不是 Resumer）——结账 + 遍历判齐，**齐了才调 Resumer**。
-//     促发权因此从不下发给设备：铃只会记账，恢复协程这件事只发生在判齐通过那一刻。
-//     铃**不捕本器**：名单（地址表）以 shared 份额与本器共持、诸铃各持一份额就地遍历——
-//     既不认识等待器，也不必各拷一份名单；
-//   · 撤单：铃只管唤醒，撤单归本器的析构（协程一恢复就走出 co_await 全表达式，临时量析构
-//     必早于下一条语句 ⇒ 设备停机必先于协程的下一步）。撤单期中途促发无碍：诸单不归本器所有、
-//     不随本器亡；已结之单的 revoke 恒 no-op（结账即销单）。
-// 结局是一枚 bool（**全员交付了没有**），与两位同门同调："co_await 得到的 falsy 就是没成"。
-// 出生态 = false：一单未启动的拒收路径不挂起、直接取果，照样如实报"没成"。
-// 载荷不经本器：各单自记份额，使用端按名 result() + 下行转型取材（代客解引用禁令）——成品
-// 形制是型号知识（帧型攒 QByteArray、到位型攒实测角），压进统一的"字节成品"是有损硬凑。
-// 锁：协程唯一令牌通用全名单（TryLock 本就把全员锁在同一令牌名下——一帧一令牌），弱持不成环。
+// RunOrder — 一份**下单单据**：交给哪台设备 + 一支已备好的启动闭包。
+// 就这两样，是个纯聚合，没有方法、没有状态、没有政策。
+// （2026-09-06 由 RunItem 瘦身而来：那个类还带一个结果寄存槽，而槽从来不属于它——是编排层
+// 的账寄存在那儿，只为免掉一份平行结果表。槽既已改由等待器自持并经 await_resume 带回，剩下
+// 的两样就不必再是一个类，更不必是协程帧上的具名局部量。）
+// 造闭包一律走 Device::order（全栈唯一处），故本单据的三种写法是：
+//     RunAwaiter{gmb, gmb.moveTo(t)}                  // 族口
+//     RunAwaiter{daq, daq.acquire(save, t, tag)}      // 族口
+//     RunAwaiter{d,   d.order(d.makeScan(...))}       // 型号专有：族口装不下的动作
+struct RunOrder
+{
+    DeviceBase &dev; // 只需 DeviceBase：本层对设备的唯一需求是 stop，那是它的虚口
+    StartFn start;   // 型号已在造闭包那一刻擦除干净
+};
+
+// ── RunResults：一批 run 的结果（await_resume 的产物，**编排层的账住这儿**）。
+//    **结局即载荷，不设两份账**（同 DoneFn）：每格非空 ⟺ 那单成了；`operator bool` = 全格皆满。
+//    拒收路 / 取消路都留空格，遂一律为假，无须另挂枚举。
+//    取材：`r[0]`，或多台时结构化绑定当场命名。份额按值给出，判空与下行转型全归使用端。
+class RunResults
+{
+public:
+    explicit RunResults(std::vector<std::shared_ptr<const Collector>> items)
+        : items_(std::move(items)) {}
+
+    // 全有全无：空名单亦为假（没下单就谈不上成）。
+    explicit operator bool() const noexcept
+    {
+        if (items_.empty())
+            return false;
+        for (const auto &c : items_)
+            if (!c)
+                return false;
+        return true;
+    }
+    [[nodiscard]] const std::shared_ptr<const Collector> &operator[](const std::size_t i) const
+    {
+        return items_[i];
+    }
+    [[nodiscard]] std::size_t size() const noexcept { return items_.size(); }
+    [[nodiscard]] auto begin() const noexcept { return items_.cbegin(); }
+    [[nodiscard]] auto end() const noexcept { return items_.cend(); }
+
+private:
+    std::vector<std::shared_ptr<const Collector>> items_;
+};
+
+// ============================================================
+// RunAwaiter — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
+//   if (!co_await RunAwaiter{ptz, ptz.moveTo(g)}) co_return false;          // 单台，不取材
+//   const auto r = co_await RunAwaiter{{a, fa}, {b, fb}};                   // 多台 join
+//   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 按位取材
+// **单据与结果都归本器所有**（2026-09-06：RunItem 退役后本器不再借协程帧的地方存账）：
+//   · 单据 orders_ 值持有——它们只在本器活着的期间被用到（下单在 onSuspend、撤单在析构）；
+//   · 结果 results_ 是**本器与诸铃共持的份额**，故迟到的铃写进去也安全，而 await_resume 在本器
+//     析构前把它拷出来交给协程体。诸铃遂**不再捕协程帧上的任何东西**，寿命是形式属性而非论证。
 // ============================================================
 class RunAwaiter final : public AwaiterBase
 {
 public:
-    // 名单收 RunItem 引用（同 TryLock 收设备引用）。**约束到 RunItem 是载荷性的**：它同时挡住
-    // "变参 ctor 劫持非 const 左值拷贝构造"（RunAwaiter& 不是 RunItem&），封门纪律的一部分。
-    template <std::same_as<RunItem>... Items>
-    explicit RunAwaiter(Items &...items)
-        : roster_(std::make_shared<const Roster>(
-              std::initializer_list<std::reference_wrapper<RunItem>>{items...}))
+    // 单台（最常见）：括号形，与 TryLock 收设备引用同形。
+    RunAwaiter(DeviceBase &dev, StartFn start) : RunAwaiter({RunOrder{dev, std::move(start)}}) {}
+
+    // 多台 join：花括号名单形，任意型号任意台数（族口把型号擦干净了，名单天然同质）。
+    RunAwaiter(std::initializer_list<RunOrder> orders)
+        : orders_(orders), results_(std::make_shared<Results>(orders.size()))
     {
     }
 
@@ -342,64 +376,64 @@ public:
     // 有账必已收场（设备交付即自行拆机），无账则"可能还在跑、也可能早停了"，一律停一次。
     // 这是自觉的取舍：**热路径**（正常交付）一个 if 走完；**冷路径**多停一次的代价只是 Device
     // 再判一遍，而它幂等、验锁、防重入。用降低冷路径判断精度，换掉一个要处处同步的在跑标志位。
-    // 诸单不归本器所有，故这里只是"退还在跑权"，各单本体照旧活在协程帧上——铃即便此刻射出
-    // 也读得到它们。
     ~RunAwaiter()
     {
-        for (const RunItem &item : *roster_)
-            if (!item.result())   // 无账 = 没收场
-                item.stop(lock_); // 令牌由本器出示（一帧一枚，收在这儿，不必每单存一份）
+        for (std::size_t i = 0; i < orders_.size(); ++i)
+            if (!(*results_)[i])              // 无账 = 没收场
+                orders_[i].dev.stop(lock_);   // 令牌由本器出示（一帧一枚，收在这儿）
     }
 
+    // **遮蔽基类的 await_resume**：本器的 co_await 值是那批结果，不是一个裸 bool——结局即载荷。
+    // 基类那份仍在（试锁 / 定时两家用），此处不是覆写而是同名遮蔽：co_await 按具体型静态解析。
+    [[nodiscard]] RunResults await_resume() const { return RunResults(*results_); }
+
 private:
-    // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 拒收，不挂起。
+    using Results = std::vector<std::shared_ptr<const Collector>>;
+
+    // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
-        lock_ = lock; // 记下本帧令牌：撤单时要出示（诸单不留存它）
-        for (RunItem &item : *roster_)
-            // 本单的拉铃 = **判败 + 记账 + 判齐 + 促发**，四件都是编排层自己的事：账是本器的
-            // （寄存在诸单的槽里，只为免掉一份平行结果表），故**账主自己写**——经 store 存进本单
-            // 的槽，再遍历诸槽判齐，齐了才促发。RunItem 对此全程无感：它只把本铃原样转交给设备。
+        lock_ = lock; // 记下本帧令牌：撤单时要出示
+        if (orders_.empty())
+            return false; // 空名单不挂起——否则无人可促，协程永挂（本行是结构性兜底）
+        for (std::size_t i = 0; i < orders_.size(); ++i)
+            // 本单的拉铃 = **判败 + 记账 + 判齐 + 促发**，四件都是编排层自己的事。
             // **空份额即当场判败**（全有全无）：一单没成，整批就没成，等齐余下诸单毫无意义。
-            // 这条从前是隐性成立的——空份额只来自设备的 teardown，而 teardown 多半伴着 releaseLock
-            // 摇取消铃，于是协程照样被唤醒。但那是**倚赖别处顺手补一刀**：若哪天有一条 teardown
-            // 路径不摇铃，协程就会挂在那儿等一个永不到来的齐。写成显式判败即与之无关。
-            // **不设在飞计数**：计数器要与"下单 / 结账"两处保持同步，而同步压力是白付的
-            // ——名单是个位数（同时采集 2 台，10 台以内都该遍历），且计数器还会引入时序坑
-            // （若哪天设备在 start 内同步回铃，`--` 就跑在 `++` 前，计数变负、永远判不齐 =
-            // 协程永挂）。遍历对下单顺序、同步与否一概免疫。
-            // 名单**按份额共持**（诸铃与本器同持一份，拷的只是引用计数）：从前铃各带一份拷贝，
-            // N 支铃就是 N+1 次分配，纯属白付。份额还顺带把寿命做成**形式属性**——铃能否读名单
-            // 不再需要"所有铃都死在 ~RunAwaiter 体内"这类论证，promote 得到就是活的。
-            // 名单里装的是协程帧上具名局部量的地址：地址恒稳（局部量不搬家），本体的寿命也盖过
-            // 一切铃（撤单最迟发生在这些局部量析构之时）。
-            if (!item.start([resume, roster = roster_, &self = item](std::shared_ptr<const Collector> c)
-                            {
-                                if (!c)
-                                {
-                                    resume(false); // ① 空份额 = 本单没成 ⇒ 整批没成，不必等齐
-                                    return;
-                                }
-                                self.store(std::move(c)); // ② 存进本单的槽
-                                for (const RunItem &p : *roster)
-                                    if (!p.result())
-                                        return; // ③ 还有空槽：不促发
-                                resume(true);   // ④ 齐了：提交 + 恢复
-                            },
-                            lock))
+            // 这条从前是隐性成立的——空份额只来自设备的 teardown，而 teardown 多半伴着
+            // releaseLock 摇取消铃，于是协程照样被唤醒。但那是**倚赖别处顺手补一刀**：若哪天有
+            // 一条 teardown 路径不摇铃，协程就会挂在那儿等一个永不到来的齐。写成显式判败即无关。
+            // **不设在飞计数**：计数器要与"下单 / 结账"两处同步，而同步压力是白付的——名单是
+            // 个位数（同时采集 2 台，10 台以内都该遍历），且计数器还会引入时序坑（若哪天设备在
+            // start 内同步回铃，`--` 就跑在 `++` 前，计数变负、永远判不齐 = 协程永挂）。
+            // 遍历对下单顺序、同步与否一概免疫。
+            // 账本**按份额共持**（诸铃与本器同持一份，拷的只是引用计数）：铃能否写账不再需要
+            // "所有铃都死在 ~RunAwaiter 体内"这类论证，promote 得到就是活的。
+            if (!orders_[i].start(
+                    [resume, results = results_, i](std::shared_ptr<const Collector> c)
+                    {
+                        if (!c)
+                        {
+                            resume(false); // ① 空份额 = 本单没成 ⇒ 整批没成，不必等齐
+                            return;
+                        }
+                        (*results)[i] = std::move(c); // ② 记账
+                        for (const auto &p : *results)
+                            if (!p)
+                                return; // ③ 还有空格：不促发
+                        resume(true);   // ④ 齐了：提交 + 恢复
+                    },
+                    lock))
                 return false; // 拒收：已启动者随本器析构撤单
         return true;          // 全员收下即挂起
     }
 
-    // 名单（借来的引用表，不持有诸单本体——本体是协程帧上的具名局部量）：**本器与诸铃共持
-    // 同一份**，一次分配、此后只动引用计数。const 份额成员，两扇赋值门自动焊死（态①）。
-    // 元素是 reference_wrapper 而非裸指针（同 TryLock 的 devs_：读作引用、底下是指针，声明与
-    // 使用点皆无裸 * 与 ->）；值持有做不到也不该要——诸单归协程体所有（await 之后还要按名
-    // 取材），且 RunItem 四门全焊，本就搬不进容器。
-    using Roster = std::vector<std::reference_wrapper<RunItem>>;
-    const std::shared_ptr<const Roster> roster_;
-    // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**，
-    // 不下发给诸单各存一份。未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
+    // 诸单（值持有：只在本器活着的期间用到）。RunOrder 有引用成员故不可赋值——本容器只构造、
+    // 只遍历，不 assign 不 erase，够用。
+    const std::vector<RunOrder> orders_;
+    // 账本：**本器与诸铃共持同一份**，一次分配、此后只动引用计数。出生态全空 = 全没成。
+    const std::shared_ptr<Results> results_;
+    // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
+    // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
     std::weak_ptr<const DeviceLock> lock_;
 };
 

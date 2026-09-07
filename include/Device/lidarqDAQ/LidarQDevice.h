@@ -44,7 +44,8 @@ public:
     [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
     // 斗出口：**一次 run 的全部参数**就地成一只斗；本卡形状 geo 是官邸自带的出生属性，不经
-    // 调用面。拼写 `RunItem run{daq, daq.makeCollector(save, sessionTime, tag)};`
+    // 调用面。拼写 `co_await RunAwaiter{daq, daq.order(daq.makeCollector(save, …))}`，
+    // 或直接走族口 daq.acquire(save, sessionTime, tag)。
     // 参数序见 LidarQCollector 的 ctor 注。
     [[nodiscard]] LidarQCollector makeCollector(const bool save, QDateTime sessionTime,
                                                 QString tag) const

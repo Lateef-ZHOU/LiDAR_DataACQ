@@ -2,7 +2,7 @@
 #include <utility>
 #include <QDateTime>
 #include <QString>
-#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C,BaseT> / RunItem
+#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C,BaseT>
 #include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
 
 // ============================================================
@@ -33,7 +33,7 @@ class DAQDeviceBase : public DeviceBase
 public:
     using DeviceBase::DeviceBase;
 
-    // 下单：把"采一帧"装订成一支启动闭包。调用面 `RunItem acq{daq, daq.acquire(...)}`。
+    // 下单：把"采一帧"装订成一支启动闭包。调用面 `co_await RunAwaiter{daq, daq.acquire(...)}`。
     // 三个参数都是**后处理的出处**（要不要落盘 / 这一轮的会话时刻 / 落盘指纹），采集本身的
     // 参数（积分时长、增益、卡的形状）是型号自己的事，不经本口。
     [[nodiscard]] virtual StartFn acquire(bool save, QDateTime sessionTime, QString tag) = 0;
@@ -48,12 +48,15 @@ protected:
     using Base = Device<HandleT, CollectorT, DAQDeviceBase>;
     using Base::Base;
 
-private:
+public:
+    // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
+    // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
     [[nodiscard]] StartFn acquire(bool save, QDateTime sessionTime, QString tag) final
     {
         return this->order(this->makeAcqCollector(save, sessionTime, tag));
     }
 
+private:
     // **型号唯一要填的一口**：照这三样 + 自家出生属性（国实卡的 durationSec、国耀卡的 geo）
     // 造一只斗。私有虚 = NVI 可变点；返具体收集器型，故必须住在模板层。
     [[nodiscard]] virtual CollectorT makeAcqCollector(bool save, const QDateTime &sessionTime,

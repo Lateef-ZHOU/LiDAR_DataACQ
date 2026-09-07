@@ -21,8 +21,9 @@
 
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补四件：
-//   ① **规格出口族 make***：创建权归官邸（官邸模式）。**直接返回 Spec** ——协程与 RunItem
-//      收的恰是它，调用面遂不必先造 meta 再转一道手：`RunItem run{gmb, gmb.makePosition(...)}`。
+//   ① **斗出口族 make***：创建权归官邸（官邸模式）。直接返回收集器，调用面遂不必先造 meta
+//      再转一道手：`co_await RunAwaiter{gmb, gmb.order(gmb.makePosition(...))}`。这些是**型号
+//      专有下单**（扇扫 / 循环族口装不下），认型号是正当的；两轴定位另有族口 moveTo。
 //      通用口 makeCollector(meta) 留着，供编排层拼非常规组合（比如一轴定位一轴扇扫）。
 //   ② 词汇直发口 send*（告警复位 / 标零）——这两条不是"运动"，没有到位可判，不该走 run；
 //      对仗 SqafDevice::sendPresetting 那一族。
