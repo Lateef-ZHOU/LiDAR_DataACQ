@@ -110,16 +110,15 @@ inline void DeviceBase::releaseLock() noexcept
 // 主线程只读，斗上全程单写者。斗的**指示区是 const**，主线程 makeSelf 与 worker 进料遂可并发。
 // 表（QTimer）是 [主] 资产：worker 判齐后必须投递回主线程停表 + 促发，这一跳无法省。
 // ============================================================
-// **第三个模板口 BaseT = 往哪儿挂**（2026-09-06 加）：默认 DeviceBase，即"直接挂锁层"；
-// 传一个**设备族基**（GMBDeviceBase / DAQDeviceBase，它们自己派生自 DeviceBase）即把本层
-// 插到族基之下，链成 `DeviceBase → 族基 → Device<H,C,族基> → 官邸` 一条单链。
-// 这条链的顺序是被三件事卡死的，不是随手排的：**族基必须非模板**（编排层要一个能同时指向
-// 各型号的指针，那就是擦除）、**本层必须是模板**（handle_ 是 HandleT 的值成员，start 收
-// const CollectorT&，换斗要 makeSelf() 的具体返回型）、**官邸必须继承本层**（onCollected /
-// onStream 是本层私有虚口，不继承就覆写不了）。三者一叠，非模板族基只能在模板机制之上。
-// 本层仍**零族知识**：它不认识 BaseT 是什么，只把构造实参转发过去。
-template <HandleLike HandleT, CollectorLike CollectorT, typename BaseT = DeviceBase>
-class Device : public BaseT
+// **本层的基类写死 DeviceBase，不可配置**（2026-09-06 定案）：设备族不从这条链上插进来，
+// 而是**旁挂**——族基（GMBDeviceBase / DAQDeviceBase）是不继承任何东西的纯接口，由族模板层
+// 多重继承 `Device<H,C>` + 族接口，再以一口 `device()` 交出自己的 DeviceBase 面。
+// 那样机制层一个字不动，"地基"不是模板参数、读代码时一眼可见。
+// （曾短暂做成 `Device<H,C,BaseT=DeviceBase>` 把族基串进链里，单链、族基指针免费上行、族基还
+// 能带 Q_OBJECT。用户裁定不走那条：机制层的基类可配置这件事本身不可接受，且那套形制在本仓库
+// 无先例、扩展性未知。代价记在 GMBDevice.h 头注。）
+template <HandleLike HandleT, CollectorLike CollectorT>
+class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
@@ -130,7 +129,7 @@ public:
     // 返自身型的原因（见 RunBase.h::Collector 类注）。feed 热路径亦靠 final 去虚化直调。
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : BaseT(statusBar, parent), handle_(statusBar, dispatch_)
+        : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)
     {
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
         // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
@@ -169,7 +168,7 @@ public:
     [[nodiscard]] bool start(const CollectorT &proto, DoneFn done,
                              const std::weak_ptr<const DeviceLock> &lock)
     {
-        if (!this->canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
+        if (!canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
             return false;
         const auto st = std::make_shared<const State>(std::make_shared<CollectorT>(proto),
                                                       std::move(done));
@@ -201,7 +200,7 @@ public:
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
     void stop(const std::weak_ptr<const DeviceLock> &lock) override
     {
-        if (!this->lockMatches(lock)) // 验锁：锁不对不拆机
+        if (!lockMatches(lock)) // 验锁：锁不对不拆机
             return;
         teardown();
     }

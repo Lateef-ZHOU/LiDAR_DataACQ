@@ -1,14 +1,13 @@
 #pragma once
-#include <utility>
 #include <QDateTime>
 #include <QString>
-#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C,BaseT>
+#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
 
 // ============================================================
-// DAQDevice.h — **采集卡族**的两层，形制与 GMBDevice.h 逐条对仗（族基非模板供擦除、族层模板
-// 写一次样板、官邸继承族层）。链的顺序为何只能这么排，见 GMBDevice.h 与 DeviceBase.h 的
-// BaseT 注，不重复。
+// DAQDevice.h — **采集卡族**的两层，形制与 GMBDevice.h 逐条对仗（纯接口族基供擦除、模板族层
+// 写一次样板、官邸继承族层）。族为何是**旁挂**而不串在设备链上、这么排付了哪两笔代价，见
+// GMBDevice.h 头注，不重复。
 //
 // **本族的族口只有一条 acquire，而且收集器那侧没有族口**——这不是没写完，是两族的消费拓扑
 // 本就不同：
@@ -23,32 +22,41 @@
 // 由型号专属 UI 设定，不上族级。这条正是"族口只装交集"的一个实例。
 // ============================================================
 
-// ── DAQDeviceBase：采集卡族的**契约**（非模板 = 编排层的擦除口）。
-//    目前只一口。它比 GMBDeviceBase 单薄，但仍要立：编排层的任务形状是"一台云台配一台卡"，
-//    那两个槽位的**静态类型**就是两族的族基——族由槽位给出，不必在运行期问"你是哪族"（要是
-//    塞进一个异构名单再靠标签或 dynamic_cast 反问，就是把编译期已知的事推到了运行期，还得
-//    多写"问错了怎么办"）。锁与停机同样直接来自 DeviceBase。
-class DAQDeviceBase : public DeviceBase
+// ── DAQDeviceBase：采集卡族的**契约**（纯接口，不继承任何东西 = 编排层的擦除口）。
+//    只两口。它比 GMBDeviceBase 单薄，但仍要立：编排层的任务形状是"一台云台配一台卡"，那两个
+//    槽位的**静态类型**就是两族的族基——族由槽位给出，不必在运行期问"你是哪族"（要是塞进一个
+//    异构名单再靠标签或 dynamic_cast 反问，就是把编译期已知的事推到了运行期，还得多写"问错了
+//    怎么办"）。
+class DAQDeviceBase
 {
 public:
-    using DeviceBase::DeviceBase;
+    // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
+    [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单：把"采一帧"装订成一支启动闭包。调用面 `co_await RunAwaiter{daq, daq.acquire(...)}`。
+    // 下单：把"采一帧"装订成一支启动闭包。
+    // 调用面 `co_await RunAwaiter{daq.device(), daq.acquire(...)}`。
     // 三个参数都是**后处理的出处**（要不要落盘 / 这一轮的会话时刻 / 落盘指纹），采集本身的
     // 参数（积分时长、增益、卡的形状）是型号自己的事，不经本口。
     [[nodiscard]] virtual StartFn acquire(bool save, QDateTime sessionTime, QString tag) = 0;
+
+protected:
+    DAQDeviceBase() = default;
+    ~DAQDeviceBase() = default; // 非虚 + protected：本类从不拥有对象，理由同 GMBDeviceBase
 };
 
 // ── DAQDevice<HandleT, CollectorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
-//    与 GMBDevice 同形：族口 acquire 在此 final 收管线，可变点 makeAcqCollector 私有虚下放型号。
+//    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，族口
+//    acquire 在此 final 收管线，可变点 makeAcqCollector 私有虚下放型号。
 template <HandleLike HandleT, CollectorLike CollectorT>
-class DAQDevice : public Device<HandleT, CollectorT, DAQDeviceBase>
+class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
 {
 protected:
-    using Base = Device<HandleT, CollectorT, DAQDeviceBase>;
+    using Base = Device<HandleT, CollectorT>;
     using Base::Base;
 
 public:
+    [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
+
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
     [[nodiscard]] StartFn acquire(bool save, QDateTime sessionTime, QString tag) final
