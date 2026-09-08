@@ -45,16 +45,12 @@ public:
     // 不经此口——此口只为 AppWindow 取 widget 挂载。
     [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
-    // 斗出口（原 makeSpec）：**一次 run 的全部参数**就地成一只斗——2026-09-05 规格并入收集器后，
-    // "描述这次 run"与"执行这次 run"是同一个对象。处理器不进斗——它是本官邸自己的消费者，
-    // 只在 onCollected 里被喂。
-    // 调用面拼写：`co_await RunAwaiter{daq, daq.order(daq.makeCollector(durationSec, …))}`
-    // ——或走族口 daq.acquire(save, sessionTime, tag)，它自己取 durationSec_。
-    // 参数序见 HfnlCollector 的 ctor 注。
-    [[nodiscard]] HfnlCollector makeCollector(const int durationSec, const bool save,
-                                              QDateTime sessionTime, QString tag) const
+    // 斗出口：一次尝试的采集参数就地成一只斗。**只剩积分时长**——落盘那三样（save /
+    // sessionTime / tag）已随 consume 搬到消费侧，不再进斗。
+    // 调用面通常走族口 `daq.acquire()`（它自己取 durationSec_）；要指定别的时长才用本口。
+    [[nodiscard]] HfnlCollector makeCollector(const int durationSec) const
     {
-        return HfnlCollector{durationSec, save, std::move(sessionTime), std::move(tag)};
+        return HfnlCollector{durationSec};
     }
 
     // 积分时长设定口：族口 acquire 不带它（见 makeAcqCollector 注），故由型号专属 UI 直接设。
@@ -73,25 +69,25 @@ public:
     }
 
 private:
-    // 采集卡族口（NVI 可变点）：照族级三样 + **本卡自有的积分时长**造一只斗。
-    // durationSec 不在族口里：它是本卡的概念（编进启动命令、并据以算看门狗），国耀卡是常发流
-    // 没有它——族口带上它就有一族成员填不出。它遂是本官邸的出生属性，由型号专属 UI 设定。
-    [[nodiscard]] HfnlCollector makeAcqCollector(const bool save, const QDateTime &sessionTime,
-                                                 const QString &tag) const override
+    // 采集卡族口之一（NVI 可变点）：照**本卡自有的积分时长**造一只斗。durationSec 不在族口
+    // 里：它是本卡的概念（编进启动命令、并据以算看门狗），国耀卡是常发流没有它——族口带上它
+    // 就有一族成员填不出。它遂是本官邸的出生属性，由型号专属 UI 经 setDurationSec 设定。
+    [[nodiscard]] HfnlCollector makeAcqCollector() const override { return makeCollector(durationSec_); }
+
+    // 采集卡族口之二（NVI 可变点）：成品到手，喂自家处理器。族层已验锁 + 转型到本卡的斗型，
+    // 本口只管转投——**方向是"官邸喂处理器"**，斗不认识处理器，处理器也不认识斗的攒料过程。
+    // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker）。
+    void onConsume(std::shared_ptr<const HfnlCollector> self,
+                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                   const QString &sessionDir, const bool sync) override
     {
-        return makeCollector(durationSec_, save, sessionTime, tag);
+        processor_.submit(std::move(self), pose, save, sessionDir, sync);
     }
 
-    // [主] 交付当场的消费落点（模板层虚口的本型号落地）：斗收齐了，本官邸把**产物 + 参数**
-    // 一并喂给自己的处理器。**方向是"官邸喂处理器"**——斗不认识处理器，处理器也不认识斗的
-    // 攒料过程。submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker）。
+
     // **原样转交，不拆包**：判空与取材归消费端（代客解引用禁令）。协程那一侧收的也正是同一
     // 份斗——两侧对称。
     // **单参**：参数与产物如今同住一只斗，递一份份额即两样都到（合并前是斗 + 规格两件）。
-    void onCollected(const std::shared_ptr<const HfnlCollector> &collector) override
-    {
-        processor_.submit(collector);
-    }
 
     // 0xAA 参数帧 payload 成帧（词汇内核）：AA + 命令字 + 大端 quint16 值。
     [[nodiscard]] static QByteArray buildParams(const quint8 cmd, const quint16 value)

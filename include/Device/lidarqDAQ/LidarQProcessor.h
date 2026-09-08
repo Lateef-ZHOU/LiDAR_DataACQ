@@ -6,6 +6,7 @@
 #include <QMetaObject>
 #include <QString>
 #include <QThread>
+#include <array>
 #include <QVector>
 #include <Qt>
 #include <vtkSmartPointer.h>
@@ -13,7 +14,8 @@
 
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/WindProfile.h" // 多波束 → 风廓线（同上）
-#include "Device/Acq/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
+#include "Device/Acq/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线
+#include "Device/GMBCollector.h" // 云台族收集器（本束的实测朝向）
 #include "Device/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -60,9 +62,15 @@ public:
     // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
     // **收整只斗的份额**：参数（指示区）与产物（收集区）同住其中，一份份额两样都到。
     // 判空与取材归本槽自解（代客解引用禁令）。形制同国实卡的 HfnlWorker::process。
-    void process(std::shared_ptr<const LidarQCollector> collector);
+    void process(std::shared_ptr<const LidarQCollector> collector,
+                 std::shared_ptr<const GMBCollector> pose, bool save, QString sessionDir, bool sync);
 
 private:
+    // [仅 worker] 风廓线环：本卡单通道，一份"最近 4 束"。定长回绕，不必清空——不变量见
+    // HfnlWorker::process 上方的环注。
+    std::array<WindProfile::Input, 4> ring_{};
+    int ringW_ = 0;
+
     // 帧字节（行主序 quint16，**主机序，不 swap**）→ 显示口径 quint64 数组。
     [[nodiscard]] static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractSpectrum(const QByteArray &frame, int n);
@@ -96,7 +104,9 @@ private:
 // **径向风照落**（2026-09-04 更正）：从前以为那条是国实卡专属（HOM/CDL 四列硬编 JSON 键），
 // 实为把参考工程的缺失当成了本卡的属性——参考是早期版本没写这些图，不代表卡没有这些量。
 // 族级 AcqSaver::saveRadialWind 现收通道名单，本卡传一路即可。
-inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> collector)
+inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> collector,
+                                  const std::shared_ptr<const GMBCollector> pose, const bool save,
+                                  const QString sessionDir, const bool sync)
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
@@ -107,9 +117,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     if (frame.isEmpty())
         return;
 
-    // 路径串在此算一次：**两半来自两个不同的东西**——目录名来自 run 的参数（规格），文件名
-    // 来自这一帧的产物（斗）。本处是唯一同时握着两者的地方，故路径算在这儿，Saver 只管 IO。
-    const QString sessionDir = AcqSaver::sessionDir(collector->sessionTime(), collector->tag());
+    // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
@@ -117,7 +125,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
     QMetaObject::invokeMethod(&spec3D_, [&w = spec3D_, specArray]
                               { w.updateSpectrum(specArray); }, Qt::QueuedConnection);
-    if (collector->save())
+    if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, specArray, QStringLiteral("CDL"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
@@ -125,13 +133,26 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
                                             LidarQConfig::Freq2WsSlope, geo_.freq2WsIntercept());
     QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, ws] { w.updateWS(ws); }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, cnr] { w.updateCNR(cnr); }, Qt::QueuedConnection);
-    if (collector->save())
+    if (save)
         AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {ws, cnr}}});
 
-    // [2026-09-05 摘除] 此处曾是**风廓线累积**（形制同国实卡）：按 spec->phase() 攒 beams_、
-    // 末束 WindProfile::Calc 反演 → 喂风羽图 + 落盘。随 ProfilePhase 一并摘除——理由与"待重接
-    // 的两处"见 HfnlWorker::process 的同位注。
+    // 3. 风廓线：本束进环 → 同步位为真就反演一次。形制与国实卡逐条相同（环长 / 不必清空的
+    //    不变量 / 无云台时的两道防火墙），详注只写在 HfnlWorker::process 上方，此处不重复。
+    //    本卡单通道，故只有一份环。
+    ring_[ringW_] = {pose ? pose->measured() : Actuation{}, ws};
+    ringW_ = (ringW_ + 1) % static_cast<int>(ring_.size());
+    if (!sync)
+        return;
+    const auto profile = WindProfile::Calc(QVector<WindProfile::Input>(ring_.cbegin(), ring_.cend()),
+                                           LidarQConfig::DBinDist);
+    if (!profile)
+        return; // 几何退化（含"环里有无效朝向"那一支）
+    const QDateTime now = collector->frameTime();
+    QMetaObject::invokeMethod(&barb_, [&w = barb_, now, r = *profile]
+                              { w.appendColumn(now, r.high, r.hSpeed, r.hDir); }, Qt::QueuedConnection);
+    if (save)
+        AcqSaver::saveWindProfile(*profile, sessionDir, QStringLiteral("CDL"));
 }
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
@@ -187,6 +208,7 @@ public:
         // 队列连接要 marshal 自定义参数类型——注册一次（显式兜底，避免"Cannot queue
         // arguments of type"运行期告警）。
         qRegisterMetaType<std::shared_ptr<const LidarQCollector>>();
+        qRegisterMetaType<std::shared_ptr<const GMBCollector>>();
         start(); // → run()：worker 线程内建 worker 并 exec()
     }
 
@@ -207,7 +229,8 @@ public:
 signals:
     // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
     // 调用方。**管线词汇即一只斗的份额**（形制同国实卡，见 HfnlProcessor::submit 的注）。
-    void submit(std::shared_ptr<const LidarQCollector> collector);
+    void submit(std::shared_ptr<const LidarQCollector> collector,
+                std::shared_ptr<const GMBCollector> pose, bool save, QString sessionDir, bool sync);
 
 protected:
     // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()。

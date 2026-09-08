@@ -75,6 +75,7 @@ public:
     [[nodiscard]] auto begin() const noexcept { return beams_.cbegin(); }
     [[nodiscard]] auto end() const noexcept { return beams_.cend(); }
     [[nodiscard]] bool empty() const noexcept { return beams_.isEmpty(); }
+    [[nodiscard]] int size() const noexcept { return static_cast<int>(beams_.size()); }
 
 private:
     QVector<Beam> beams_; // 构造期固化：已按 pan 升序、已定相位的波束序列

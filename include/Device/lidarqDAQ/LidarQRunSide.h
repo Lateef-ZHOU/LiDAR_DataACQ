@@ -126,9 +126,8 @@ public:
     // 缓冲整帧一次备齐并清零：本卡按包序**直接落位**（不是尾附），故必须先有位置可写——这与
     // HfnlCollector 的 reserve 是两种形制，同因"斗即 per-attempt，构造本身就是这轮从头收"。
     // **本处的清零是唯一一次**（换帧只清计数，见 feed），它保证首帧之前没有未初始化内存。
-    LidarQCollector(const LidarQGeometry &geo, const bool save, QDateTime sessionTime, QString tag)
-        : geo_(geo), save_(save), sessionTime_(std::move(sessionTime)), tag_(std::move(tag)),
-          buf_(geo.bytesPerFFT(), '\0')
+    explicit LidarQCollector(const LidarQGeometry &geo)
+        : geo_(geo), buf_(geo.bytesPerFFT(), 0)
     {
     }
 
@@ -167,10 +166,6 @@ public:
     [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
     // 帧时刻——**本斗的产物，不是谁给的参数**：判齐那一拍由本斗盖章。落盘文件名取它。
     [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
-    // 后处理参数（指示区）：消费端经 Device::onCollected 拿到本斗后取材。
-    [[nodiscard]] bool save() const noexcept { return save_; }
-    [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
-    [[nodiscard]] const QString &tag() const noexcept { return tag_; }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 本卡常发流、无"开始采集"协议：设备到手即持续吐数据，run 要做的只是"去收一帧"，不是
@@ -188,15 +183,14 @@ public:
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] LidarQCollector makeSelf() const
     {
-        return LidarQCollector{geo_, save_, sessionTime_, tag_};
+        return LidarQCollector{geo_};
     }
 
 private:
     // ── 指示区（全 const：出生即定，多线程只读）──
-    const LidarQGeometry geo_;    // 本卡形状：官邸出生即定，不经调用面
-    const bool save_;             // 落盘开关
-    const QDateTime sessionTime_; // 本轮会话时间键（落盘目录 / 图表时间轴分组）
-    const QString tag_;           // 会话标签（落盘目录后缀）
+    // **只剩本卡自有的这一件**（2026-09-06）：save / sessionTime / tag 三样是**落盘参数**，
+    // 那是消费侧的事不是采集侧的事，已随 consume 搬到编排层给。
+    const LidarQGeometry geo_; // 本卡形状：官邸出生即定，不经调用面
 
     // ── 收集区（[仅 worker] 可写）──
     QDateTime frameTime_;            // 判齐时写，此后只读

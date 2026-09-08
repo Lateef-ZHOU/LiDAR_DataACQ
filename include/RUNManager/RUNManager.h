@@ -2,6 +2,8 @@
 #include "Device/DeviceBase/DeviceCoro.h"
 #include "RUNManager/RunPlan.h" // 世界目标 → 已排序/校验的云台波束序列
 #include "Algorithm/SO3.h"      // Actuation（零位标定 / 云台测试角与速度入参）
+#include "Device/Acq/AcqSaver.h" // sessionDir（落盘目录由本层算好交 consume）
+#include "Device/GMBCollector.h" // 云台族收集器（取实测朝向喂风廓线）
 #include "Device/sqafGMB/SqafDevice.h" // sqaf 云台官邸（本层是装配根：实例化具体型号并出借之——族根别名已退役）
 #include "Device/hfnlDAQ/HfnlDevice.h"   // 国实卡官邸（同上）
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock，statusBar 作为"消息口"由上层注入；
@@ -107,10 +109,14 @@ private:
             co_return false;
         }
 
+        const auto lock = co_await CurrentLock{}; // consume 是直呼，要出示本帧令牌
+        // 一组风廓线要 4 束：目标数不足就整轮不发同步位（反演本就要 N≥4）。
+        const bool profiles = plan.size() >= 4;
         while (true)
         {
-            const QDateTime sessionTime = QDateTime::currentDateTime(); // 一轮所有目标共用
-            for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target, world, phase}
+            const QDateTime sessionTime = QDateTime::currentDateTime(); // 一组共用一个会话目录
+            int i = 0;
+            for (const RunPlan::Beam &beam : plan) // plan 自迭代：每束自带 {target}
             {
                 const Actuation g = beam.target; // {[0]=水平角, [1]=俯仰角}
                 // ① 云台到位（局部死循环即原来的看门狗：超时 = 原样重来一轮）
@@ -119,8 +125,8 @@ private:
                 // 超时不出协程：看门狗在 Device 内换斗重发（重试是设备内政），故此处无重试
                 // 环——co_await 回来只有两种结局：到位，或被打断（用户停 / 断联）。
                 // g 不可 move：看门狗重发要原样再取。
-                if (!co_await RunAwaiter{ptz_, ptz_.order(ptz_.makeCollector(
-                                                   SqafMoveMeta{.target = g}))})
+                const auto moved = co_await RunAwaiter{ptz_, ptz_.moveTo(g)};
+                if (!moved)
                 {
                     appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                     co_return false;
@@ -138,21 +144,26 @@ private:
                     }
                 }
 
-                // ③ 数采：规格是一次采集的唯一事实源——命令/停机/超时时限都从它现场衍生；
-                //    帧的处理/保存在判齐当场就地直投，本层零认知只判成败。beam.world 现取
-                //    plan 预算的真实世界朝向；接机后可改喂云台实测回传角经标定换算——实测
-                //    滑窗在 SqafCollector（GMB 交付的斗自带 measured() 实测作动量读口，届时
-                //    dynamic_pointer_cast 到 SqafCollector 取用即可）。
+                // ③ 数采 + 消费：**两只斗在本层会合**——本帧指向世界的哪个方向，答案在云台的
+                //    斗里（moved[0] 的 measured()），不在采集卡的斗里。从前它经采集卡的 meta
+                //    传，是错层，也正是 ProfilePhase 一族被摘掉的病根。
                 appStatus_.showMessage(QString("开始采集 (%1 秒)%2...")
                                            .arg(durationSec).arg(save ? "（落盘）" : "（不落盘）"));
-                if (!co_await RunAwaiter{daq_, daq_.order(daq_.makeCollector(
-                                                   durationSec, save, sessionTime, tag))})
+                daq_.setDurationSec(durationSec);
+                const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
+                if (!framed)
                 {
                     appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                     co_return false;
                 }
+                // 同步位打在**本轮末束**上：一轮 = 一组，环长 4 恰好被本轮 4 束填满（首个同步
+                // 位落在第 4 次写入，故环里不可能残留上一轮的束——不变量见处理器的环注）。
+                const bool sync = profiles && (++i == plan.size());
+                daq_.consume(lock, framed[0],
+                             std::dynamic_pointer_cast<const GMBCollector>(moved[0]), save,
+                             AcqSaver::sessionDir(sessionTime, tag), sync);
             }
-            // 轮末不再投 nullptr：风廓线由本轮 Last 帧触发，下轮 First 帧清理残留。
+            // 轮末无需收尾：同步位已随末束发出，环靠定长回绕自覆盖，不必清空。
         }
     }
 

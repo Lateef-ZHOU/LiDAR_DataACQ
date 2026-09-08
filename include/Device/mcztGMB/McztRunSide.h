@@ -7,7 +7,7 @@
 #include "Algorithm/SO3.h" // Actuation（实测作动量读口）
 #include "Device/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
 #include "Device/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
-#include "Device/DeviceBase/RunBase.h"                 // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/GMBCollector.h"                 // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：运动参数 + 成帧 + 收集器
@@ -100,7 +100,7 @@ struct McztMoveMeta
 // **判据规范（本云台）**：两轴是两个独立维度，**各判各的，最后与真才算到位**。逐轴判据只对
 // 本轴那份要求负责，谁也不替整帧下结论；判齐 = panDone && tiltDone。
 // ============================================================
-class McztCollector final : public Collector
+class McztCollector final : public GMBCollector
 {
 public:
     explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
@@ -137,7 +137,7 @@ public:
     }
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
-    [[nodiscard]] Actuation measured() const { return {angle_[0], angle_[1]}; }
+    [[nodiscard]] Actuation measured() const override { return {angle_[0], angle_[1]}; }
     // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。
     [[nodiscard]] quint16 status() const noexcept { return status_; }
 

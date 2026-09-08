@@ -1,7 +1,9 @@
 #pragma once
 #include <QDateTime>
 #include <QString>
+#include <memory>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
 #include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
 
 // ============================================================
@@ -9,17 +11,17 @@
 // 写一次样板、官邸继承族层）。族为何是**旁挂**而不串在设备链上、这么排付了哪两笔代价，见
 // GMBDevice.h 头注，不重复。
 //
-// **本族的族口只有一条 acquire，而且收集器那侧没有族口**——这不是没写完，是两族的消费拓扑
-// 本就不同：
-//   · 云台的产物（实测作动量）**编排层要读**，故收集器那侧得有族级读口供下行转型；
-//   · 采集卡的产物（一帧谱）**官邸自己消费**（onCollected 就地喂处理器 / 落盘 / 图表），编排
-//     层只关心成没成。递到编排层的斗份额它根本不取材，自然也就没有族级读口可立。
-// 故本文件只有官邸这一侧的族，收集器那一侧留空。
+// **族口两条：acquire 下单、consume 消费**（2026-09-06）。收集器那一侧**没有**族基，与云台族
+// 不对称——那不是漏写，是两族的消费拓扑本就不同：
+//   · 云台的产物（实测作动量）**编排层要读**，故有 GMBCollector 供下行转型；
+//   · 采集卡的产物（一帧谱）**官邸自己消费**，编排层只判成败、不取材。递到它手里的斗份额它
+//     原样递回来（consume 的 self），一个字都不解，自然也就没有族级读口可立。
 //
-// **acquire 的参数集过了族级验收**（"无一字段是某成员填不出的"）：save / sessionTime / tag
-// 两张卡都填得出。国实卡的 durationSec **不在此列**——它是那张卡自己的积分时长（编进它的启动
-// 命令、并据以算看门狗），国耀卡是常发流，压根没有这个概念。它遂留在 HfnlDevice 自己身上，
-// 由型号专属 UI 设定，不上族级。这条正是"族口只装交集"的一个实例。
+// **acquire 零参 / 落盘参数改走 consume**：下单只说"采一帧"。采集参数（积分时长、增益、卡的
+// 形状）是型号自己的事（国实卡的 durationSec 编进启动命令并据以算看门狗，国耀卡是常发流压根
+// 没这概念，故它落在 HfnlDevice 的出生属性上，不上族级——"族口只装交集"的一个实例）；而
+// **落盘是消费侧的事，不是采集侧的事**，save / sessionDir 遂从斗里搬到 consume 的形参上，两卡
+// 的收集器指示区随之只剩自家那一件。
 // ============================================================
 
 // ── DAQDeviceBase：采集卡族的**契约**（纯接口，不继承任何东西 = 编排层的擦除口）。
@@ -33,11 +35,27 @@ public:
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单：把"采一帧"装订成一支启动闭包。
-    // 调用面 `co_await RunAwaiter{daq.device(), daq.acquire(...)}`。
-    // 三个参数都是**后处理的出处**（要不要落盘 / 这一轮的会话时刻 / 落盘指纹），采集本身的
-    // 参数（积分时长、增益、卡的形状）是型号自己的事，不经本口。
-    [[nodiscard]] virtual StartFn acquire(bool save, QDateTime sessionTime, QString tag) = 0;
+    // 下单：把"采一帧"装订成一支启动闭包。**零参**——采集本身的参数（积分时长、增益、卡的
+    // 形状）是型号自己的事，落盘的参数是**消费侧**的事（见 consume），下单只说"采一帧"。
+    // 调用面 `co_await RunAwaiter{daq.device(), daq.acquire()}`。
+    [[nodiscard]] virtual StartFn acquire() = 0;
+
+    // 消费一帧：**编排层把两只斗一起交回来**（2026-09-06 取代原先 Device::onCollected 的自动
+    // 投帧）。为什么非这么不可：一帧指向世界的哪个方向，是**云台的产物**，从前经采集卡的
+    // AcqMeta 传是错层；而协程是全栈唯一同时握着两只斗的地方。
+    //   · lock —— 本帧令牌，本口验锁后才受理（下单走 start 有闲忙门把关，本口是直呼，
+    //     不验就等于给别的模块开了一条绕过锁往处理器塞数据的路）；
+    //   · self —— 本卡这次收齐的斗（族层下行转型到自家具体型，官邸不必再判）；
+    //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知：照常抽谱 /
+    //     画图 / 落盘，只是这一束参与不了风廓线反演；
+    //   · save / sessionDir —— 落盘开关与本组的会话目录（编排层算好，斗里不再背这两样）；
+    //   · sync —— **风廓线同步位**：一位 bool，"攒够一组了，就用环里现有的 N 束反演一次"。
+    //     取代原先 ProfilePhase 的 First/Middle/Last 三值——环形数组自覆盖，起组不必清空，
+    //     于是只剩"末束"这一件事要说。
+    virtual void consume(const std::weak_ptr<const DeviceLock> &lock,
+                         const std::shared_ptr<const Collector> &self,
+                         const std::shared_ptr<const GMBCollector> &pose, bool save,
+                         const QString &sessionDir, bool sync) = 0;
 
 protected:
     DAQDeviceBase() = default;
@@ -59,14 +77,31 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] StartFn acquire(bool save, QDateTime sessionTime, QString tag) final
+    [[nodiscard]] StartFn acquire() final { return this->order(this->makeAcqCollector()); }
+
+    // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是
+    // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上
+    // （热路径是 feed，每包一次，那里是虚派发零转型）。
+    void consume(const std::weak_ptr<const DeviceLock> &lock,
+                 const std::shared_ptr<const Collector> &self,
+                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                 const QString &sessionDir, const bool sync) final
     {
-        return this->order(this->makeAcqCollector(save, sessionTime, tag));
+        if (!this->lockMatches(lock))
+            return; // 锁不对：不受理（本口是直呼，没有 start 的闲忙门替它把关）
+        auto c = std::dynamic_pointer_cast<const CollectorT>(self);
+        if (!c)
+            return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
+        onConsume(std::move(c), pose, save, sessionDir, sync);
     }
 
 private:
-    // **型号唯一要填的一口**：照这三样 + 自家出生属性（国实卡的 durationSec、国耀卡的 geo）
-    // 造一只斗。私有虚 = NVI 可变点；返具体收集器型，故必须住在模板层。
-    [[nodiscard]] virtual CollectorT makeAcqCollector(bool save, const QDateTime &sessionTime,
-                                                      const QString &tag) const = 0;
+    // **型号要填的两口**（私有虚 = NVI 可变点）：
+    //   · makeAcqCollector —— 照自家出生属性（国实卡的 durationSec、国耀卡的 geo）造一只斗。
+    //     返具体收集器型，故必须住在模板层。
+    //   · onConsume —— 把成品喂给自己的处理器 / 图表 / 落盘。
+    [[nodiscard]] virtual CollectorT makeAcqCollector() const = 0;
+    virtual void onConsume(std::shared_ptr<const CollectorT> self,
+                           const std::shared_ptr<const GMBCollector> &pose, bool save,
+                           const QString &sessionDir, bool sync) = 0;
 };

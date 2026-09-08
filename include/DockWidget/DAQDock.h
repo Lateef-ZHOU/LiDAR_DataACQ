@@ -17,6 +17,7 @@
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（型号页旋钮范围直读）
+#include "Device/Acq/AcqSaver.h" // sessionDir（落盘目录由编排侧算好交 consume）
 #include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 daq()（锁/连断/参数直发/造规格全经它）
 #include "Widgets/AppStatusBar.h"
 
@@ -167,23 +168,27 @@ private:
         }
 
         const QDateTime sessionTime = QDateTime::currentDateTime();
+        const auto lock = co_await CurrentLock{}; // consume 是直呼，要出示本帧令牌
         while (true)
         {
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // 规格是一次采集的唯一事实源：启动/停机命令与超时时限都从它现场衍生，由官邸
-            // makeCollector 就地绑上型号引线（处理器）——本协程对处理器与投帧零认知，只判成败。
-            // 超时不出协程（看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
+            // 采集参数在斗里（本卡的积分时长），落盘参数在 consume 上——超时不出协程（看门狗
+            // 在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = runManager_.daq();
-            // 测试采集不定向：world / phase 走默认（不参与风廓线），故只给前四个实参。
-            if (!co_await RunAwaiter{daq, daq.order(daq.makeCollector(
-                                              durationSec, save, sessionTime,
-                                              QStringLiteral("DAQTest")))})
+            daq.setDurationSec(durationSec);
+            const auto framed = co_await RunAwaiter{daq, daq.acquire()};
+            if (!framed)
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;
             }
+            // **测试采集没有云台**：pose 传空 = 朝向未知，该束照常出图落盘，只是进环时记一个
+            // 无效朝向；同步位恒假，故它自己触发不了风廓线反演（第一道防火墙）。
+            daq.consume(lock, framed[0], nullptr, save,
+                        AcqSaver::sessionDir(sessionTime, QStringLiteral("DAQTest")),
+                        /*sync=*/false);
         }
     }
 

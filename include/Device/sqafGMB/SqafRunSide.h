@@ -8,7 +8,7 @@
 #include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::target——角度目标的作动量词汇）
 #include "Device/DeviceBase/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
-#include "Device/DeviceBase/RunBase.h" // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/GMBCollector.h" // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器
@@ -164,7 +164,7 @@ struct SqafMoveMeta
 // 停稳的值**，若云台尚未起转，cur == prev 当场成立 → **误判到位**（旧码仅在 Angle 模式靠
 // 目标判据兜住，Direc 模式裸奔）。零初始化后 prev = 0，首帧后除非真值恰为 0 才可能撞上，
 // 严格更安全。[首建观察点：真值恰 0.00 的边界；根治是「首帧不判」，本次不改行为]
-class SqafCollector final : public Collector
+class SqafCollector final : public GMBCollector
 {
 public:
     explicit SqafCollector(SqafMoveMeta meta) : meta_(std::move(meta)) {}
@@ -204,7 +204,7 @@ public:
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame
     // 时代的形制之债），今直接出作动量。实测角回喂标定时由使用端 dynamic_pointer_cast 取用。
-    [[nodiscard]] Actuation measured() const { return {angle_[0], angle_[1]}; }
+    [[nodiscard]] Actuation measured() const override { return {angle_[0], angle_[1]}; }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。

@@ -102,9 +102,7 @@ class HfnlCollector final : public Collector
 public:
     // 参数序：本卡自有参数在前，后处理参数在后。类型互不相同（int / bool / QDateTime /
     // QString）使误序不易发生——这是舍弃具名初始化后唯一的护栏，改动本 ctor 时须保持它。
-    HfnlCollector(const int durationSec, const bool save, QDateTime sessionTime, QString tag)
-        : durationSec_(durationSec), save_(save), sessionTime_(std::move(sessionTime)),
-          tag_(std::move(tag))
+    explicit HfnlCollector(const int durationSec) : durationSec_(durationSec)
     {
         // 料斗容量构造期一次备齐：斗是 per-attempt 的，**构造本身就是"这轮从头收"**，故不必再
         // 用"斗空不空"去问一遍（那是收集器还长寿时的残留判断，每包白跑一次）。
@@ -122,7 +120,7 @@ public:
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] HfnlCollector makeSelf() const
     {
-        return HfnlCollector{durationSec_, save_, sessionTime_, tag_};
+        return HfnlCollector{durationSec_};
     }
 
     // ── 收集区：[worker] 进料 + 判齐一口 ──
@@ -148,10 +146,6 @@ public:
     }
     // 帧时刻——**本斗的产物**：判齐那一拍由本斗盖章。落盘文件名 / 图表时间轴取它。
     [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
-    // 后处理参数（指示区）：消费端经 Device::onCollected 拿到本斗后取材。
-    [[nodiscard]] bool save() const noexcept { return save_; }
-    [[nodiscard]] const QDateTime &sessionTime() const noexcept { return sessionTime_; }
-    [[nodiscard]] const QString &tag() const noexcept { return tag_; }
 
 private:
     // ── 采集启动命令（p0/p1 双包）──
@@ -169,10 +163,9 @@ private:
     }
 
     // ── 指示区（全 const：出生即定，多线程只读）──
-    const int durationSec_;       // 本卡自有：采集时长（s）——时限是它的衍生物
-    const bool save_;             // 落盘开关
-    const QDateTime sessionTime_; // 本轮会话时间键（落盘目录 / 图表时间轴分组）
-    const QString tag_;           // 会话标签（落盘目录后缀："DAQTest" / 采集页指纹…）
+    // **只剩本卡自有的这一件**（2026-09-06）：save / sessionTime / tag 三样是**落盘参数**，
+    // 那是消费侧的事不是采集侧的事，已随 consume 搬到编排层给。
+    const int durationSec_; // 本卡自有：采集时长（s）——启动命令与时限都是它的衍生物
 
     // ── 收集区（[仅 worker] 可写）──
     QByteArray buf_;      // 料斗即成品（攒齐那一刻它就是帧，见 frame()）

@@ -303,6 +303,29 @@ private:
 };
 
 // ============================================================
+// CurrentLock — **取本帧令牌**：`const auto lock = co_await CurrentLock{};`
+// 恒不挂起（同 TryLock），只是把 promise 里那枚令牌的弱形抄一份给协程体。
+// 立它的理由：族口 consume 是**直呼**（不经 start 的闲忙门），故要验锁，而锁只有 promise 有
+// ——协程体从前没有任何途径拿到自己的令牌。给的是 weak 且指向 const：既保不了活，也换不了弹
+// （换弹权由 DeviceLock 的 const 结构性把守，见 RunBase.h）。
+// 不继承 AwaiterBase：本器无结局、无取消、无续体，蹭那套 Cell 机制只是白搭一层。
+// ============================================================
+class CurrentLock final
+{
+public:
+    bool await_ready() const noexcept { return false; }
+    bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h)
+    {
+        lock_ = h.promise().lock_;
+        return false; // 恒不挂起：抄一份就走
+    }
+    [[nodiscard]] std::weak_ptr<const DeviceLock> await_resume() const noexcept { return lock_; }
+
+private:
+    std::weak_ptr<const DeviceLock> lock_;
+};
+
+// ============================================================
 // RunOrder — 一份**下单单据**：交给哪台设备 + 一支已备好的启动闭包。
 // 就这两样，是个纯聚合，没有方法、没有状态、没有政策。
 // （2026-09-06 由 RunItem 瘦身而来：那个类还带一个结果寄存槽，而槽从来不属于它——是编排层

@@ -43,15 +43,9 @@ public:
     // 不经此口——此口只为上层取 widget 挂载。
     [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
-    // 斗出口：**一次 run 的全部参数**就地成一只斗；本卡形状 geo 是官邸自带的出生属性，不经
-    // 调用面。拼写 `co_await RunAwaiter{daq, daq.order(daq.makeCollector(save, …))}`，
-    // 或直接走族口 daq.acquire(save, sessionTime, tag)。
-    // 参数序见 LidarQCollector 的 ctor 注。
-    [[nodiscard]] LidarQCollector makeCollector(const bool save, QDateTime sessionTime,
-                                                QString tag) const
-    {
-        return LidarQCollector{geo_, save, std::move(sessionTime), std::move(tag)};
-    }
+    // 斗出口：本卡形状 geo 是官邸自带的出生属性，落盘参数已随 consume 搬到消费侧，故零参。
+    // 调用面通常走族口 `daq.acquire()`。
+    [[nodiscard]] LidarQCollector makeCollector() const { return LidarQCollector{geo_}; }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
@@ -71,20 +65,19 @@ public:
     }
 
 private:
-    // 采集卡族口（NVI 可变点）：照族级三样造一只斗。本卡的形状 geo 是官邸的出生属性，
-    // 不经调用面；积分时长走 sendParams 直发口，不属于本次 run。故族级三样恰好够用。
-    [[nodiscard]] LidarQCollector makeAcqCollector(const bool save, const QDateTime &sessionTime,
-                                                   const QString &tag) const override
+    // 采集卡族口之一（NVI 可变点）：本卡的形状 geo 是官邸出生属性，积分时长走 sendParams
+    // 直发口不属于本次 run，故造斗零参。
+    [[nodiscard]] LidarQCollector makeAcqCollector() const override { return makeCollector(); }
+
+    // 采集卡族口之二（NVI 可变点）：成品到手，**份额原样转交处理器，不拆包**（判空与取材归
+    // 消费端——代客解引用禁令）。族层已验锁 + 转型到本卡的斗型。
+    void onConsume(std::shared_ptr<const LidarQCollector> self,
+                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                   const QString &sessionDir, const bool sync) override
     {
-        return makeCollector(save, sessionTime, tag);
+        processor_.submit(std::move(self), pose, save, sessionDir, sync);
     }
 
-    // [主] 交付当场：**份额原样转交处理器，不拆包**（判空与取材归消费端——代客解引用禁令）。
-    // 参数与产物如今同住一只斗，递一份即两样都到。
-    void onCollected(const std::shared_ptr<const LidarQCollector> &collector) override
-    {
-        processor_.submit(collector);
-    }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
     LidarQProcessor processor_; // 帧处理器（值成员，与设备同生；geo_ 声明在前 → 构造时已可用）
