@@ -103,6 +103,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapHandle.h     # 网络连接机制：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）
         # 设备族两层（各一文件：非模板族基供编排层擦除 + 模板族层写一次族级样板）——
         # 链 DeviceBase → 族基 → Device<H,C,族基> → 官邸；顺序的三条约束见 GMBDevice.h 头注。
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceHub.h    # 装配根：值持有全部具体官邸，两级出借（型号级给 UI / 族级给编排层）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBCollector.h  # 云台族收集器契约：measured() 实测作动量（叶子，只拉 RunBase+SO3）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（moveTo / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）
         ${CMAKE_SOURCE_DIR}/include/Device/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire）+ DAQDevice<H,C>（可变点 makeAcqCollector）

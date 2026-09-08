@@ -8,7 +8,7 @@
 #include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
-#include "Device/hfnlDAQ/HfnlDevice.h" // 国实卡官邸（值持有处理器与六图：本类经 daq().processor() 取 widget 挂载）
+#include "Device/DeviceHub.h" // 装配根：全工程唯一造具体官邸的地方（六图经 hfnl().processor() 取）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -42,7 +42,7 @@ public:
         chartTab_->setElideMode(Qt::ElideNone);
         setCentralWidget(chartTab_);
         {
-            auto &proc = runManager_.daq().processor();
+            auto &proc = hub_.hfnl().processor();
             chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D");
             chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D");
             chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR");
@@ -95,14 +95,16 @@ private:
     // （showMsg 回调不再由本类持有：原本转发给型号模块，模块裁撤后各 Dock / 设备栈
     //   自己从 statusBar 成形。）
 
-    RUNManager runManager_{statusBar_, this};
+    // 装配根在前、编排层在后：RUNManager 收的是族基引用，本体归 hub_（声明序即构造序）。
+    DeviceHub hub_{statusBar_, this};
+    RUNManager runManager_{hub_.gmb(), hub_.daq(), statusBar_, this};
 
     // 各 Dock 直读宪法（AppConfig / 型号店）——Config 契约与本类的填发摆渡已解散
     // （2026-07-06 修正案：形参结构体只立在通用边界；Dock 与 AppConfig 同域直读。
     //   原 RUNDock::Config 的 25 个位置实参是全工程最脆的一处，随之消亡）。
-    DAQDock daqDock_{statusBar_, runManager_};
-    GMBDock ptzDock_{statusBar_, runManager_};
-    RUNDock runDock_{statusBar_, runManager_};
+    DAQDock daqDock_{statusBar_, hub_};
+    GMBDock ptzDock_{statusBar_, hub_};
+    RUNDock runDock_{statusBar_, runManager_, hub_};
 
     QPointer<QTabWidget> chartTab_; // 中央图表宿主（child，setCentralWidget 归本窗口拥有）
     // （原 chartIdx_ 已随六图显隐消亡：挂载不再需要留 index——addTab 的返回值无人再问。）

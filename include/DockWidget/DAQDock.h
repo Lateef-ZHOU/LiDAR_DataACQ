@@ -18,7 +18,7 @@
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（型号页旋钮范围直读）
 #include "Device/Acq/AcqSaver.h" // sessionDir（落盘目录由编排侧算好交 consume）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 daq()（锁/连断/参数直发/造规格全经它）
+#include "Device/DeviceHub.h" // 装配根：型号级出借口 hfnl()（连断 / 参数直发 / 造斗全经它）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
@@ -35,15 +35,15 @@ class DAQDock : public QDockWidget {
     Q_OBJECT
 
 private:
-    // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
+    // status_ / hub_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
-    RUNManager &runManager_;
+    DeviceHub &hub_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    explicit DAQDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
-        : QDockWidget("数采配置面板", parent), status_(status), runManager_(runManager),
+    explicit DAQDock(AppStatusBar &status, DeviceHub &hub, QWidget *parent = nullptr)
+        : QDockWidget("数采配置面板", parent), status_(status), hub_(hub),
           network(showMsg_), params(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
@@ -113,7 +113,7 @@ private slots:
     void onConnect()
     {
         const NetworkInterfaceInfo iface = network.networkInterface.value();
-        runManager_.daq().open(PcapParams{iface, // host 一体（pcapDeviceName + macAddress，网卡框直接给出）
+        hub_.hfnl().open(PcapParams{iface, // host 一体（pcapDeviceName + macAddress，网卡框直接给出）
                                           network.hostIPv4.value(),
                                           network.deviceIPv4.value(),
                                           network.deviceMAC.value(),
@@ -121,13 +121,13 @@ private slots:
                                           static_cast<quint16>(network.devicePort.value())});
     }
 
-    void onDisconnect() { runManager_.daq().close(); }
+    void onDisconnect() { hub_.hfnl().close(); }
 
     // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams）——参数词汇是
     // 型号资产，经官邸出借口 daq() 到达。返 bool 就地反馈。
     void onSendParams()
     {
-        const bool sent = runManager_.daq().sendParams(static_cast<quint16>(params.gain.value()),
+        const bool sent = hub_.hfnl().sendParams(static_cast<quint16>(params.gain.value()),
                                                         static_cast<quint16>(params.maxValue.value()),
                                                         static_cast<quint16>(params.duration.value()));
         showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
@@ -161,7 +161,7 @@ private:
     // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        if (!co_await TryLock{runManager_.daq()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        if (!co_await TryLock{hub_.hfnl()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
             co_return false;
@@ -176,7 +176,7 @@ private:
                          .arg(save ? "（落盘）" : "（不落盘）"));
             // 采集参数在斗里（本卡的积分时长），落盘参数在 consume 上——超时不出协程（看门狗
             // 在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
-            auto &daq = runManager_.daq();
+            auto &daq = hub_.hfnl();
             daq.setDurationSec(durationSec);
             const auto framed = co_await RunAwaiter{daq, daq.acquire()};
             if (!framed)

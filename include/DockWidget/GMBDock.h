@@ -20,7 +20,7 @@
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
 #include "AppConfig.h" // 应用宪法（串口连接默认值直读——同域直读，不走结构体摆渡）
 #include "Device/sqafGMB/SqafConfig.h" // 型号夹宪法（型号页旋钮范围直读）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：官邸出借口 ptz()（锁/连断/词汇直发/造规格全经它）
+#include "Device/DeviceHub.h" // 装配根：型号级出借口 sqaf()（连断 / 词汇直发 / 造斗全经它）
 #include "Widgets/AppStatusBar.h"
 
 // 九宫格大字方向键工厂（云台测试用）。
@@ -54,15 +54,15 @@ class GMBDock : public QDockWidget {
     Q_OBJECT
 
 private:
-    // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
+    // status_ / hub_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
-    RUNManager &runManager_;
+    DeviceHub &hub_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
 public:
-    explicit GMBDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
-        : QDockWidget("云台控制面板", parent), status_(status), runManager_(runManager),
+    explicit GMBDock(AppStatusBar &status, DeviceHub &hub, QWidget *parent = nullptr)
+        : QDockWidget("云台控制面板", parent), status_(status), hub_(hub),
           serial(showMsg_), motor(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
@@ -165,22 +165,22 @@ private slots:
     // 串口连/断：经 Device 连断代理 open/close，连接参数一层聚合直投不留快照。
     void onSerialConnect()
     {
-        runManager_.ptz().open(SerialParams{
+        hub_.sqaf().open(SerialParams{
             serial.serialPort.value(), serial.baudRate.value(), serial.dataBits.value(),
             serial.stopBits.value(), serial.parity.value()});
     }
-    void onSerialDisconnect() { runManager_.ptz().close(); }
+    void onSerialDisconnect() { hub_.sqaf().close(); }
 
     // 电机指令：意图经官邸词汇直发口（ptz().send*——词与魔法码归官邸，本 Dock 只说意图与
     // 数值；未连接时发送链 [connSend 原语] 已弹状态栏消息）。
-    void onSetPreset() { runManager_.ptz().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
-    void onRecallPreset() { runManager_.ptz().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
-    void onSelfCheckOn() { runManager_.ptz().sendSelfCheck(true); }
-    void onSelfCheckOff() { runManager_.ptz().sendSelfCheck(false); }
-    void onAngleRealtime() { runManager_.ptz().sendAngleRealtime(true); }
-    void onAngleQuery() { runManager_.ptz().sendAngleRealtime(false); }
-    void onQueryH() { runManager_.ptz().sendQueryLongitude(); }
-    void onQueryV() { runManager_.ptz().sendQueryLatitude(); }
+    void onSetPreset() { hub_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
+    void onRecallPreset() { hub_.sqaf().sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
+    void onSelfCheckOn() { hub_.sqaf().sendSelfCheck(true); }
+    void onSelfCheckOff() { hub_.sqaf().sendSelfCheck(false); }
+    void onAngleRealtime() { hub_.sqaf().sendAngleRealtime(true); }
+    void onAngleQuery() { hub_.sqaf().sendAngleRealtime(false); }
+    void onQueryH() { hub_.sqaf().sendQueryLongitude(); }
+    void onQueryV() { hub_.sqaf().sendQueryLatitude(); }
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   btnTestStop 始终可用——停止对空闲协程是 no-op，UI 不做"启动后才可停"的门控。
@@ -244,7 +244,7 @@ private:
     // 角度测试协程（仅占 GMB 锁）。
     DeviceCoro runAngleTestCoro(Actuation target)
     {
-        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;
@@ -254,7 +254,7 @@ private:
                      .arg(target[0], 0, 'f', 2)
                      .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发角度命令（重试是设备内政），故无重试环。
-        auto &ptz = runManager_.ptz();
+        auto &ptz = hub_.sqaf();
         if (!co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(
                                           SqafMoveMeta{.target = target}))})
         {
@@ -268,7 +268,7 @@ private:
     // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.reset() 即取消。
     DeviceCoro runDirecTestCoro(SqafVocab::Direction dir, quint8 hSpeed, quint8 vSpeed)
     {
-        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;
@@ -280,7 +280,7 @@ private:
         // 代价（首次接机重点看）：看门狗每重发一次 = 停转 + 重发方向命令，设备若始终不回话
         // 就会看到周期性顿挫——真机上把规格的 timeoutMs 按 mode 放宽即可（Direc 给一个远大
         // 于限位行程的时限，使超时基本不发生）。
-        auto &ptz = runManager_.ptz();
+        auto &ptz = hub_.sqaf();
         if (!co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(SqafMoveMeta{
                                           .mode = SqafMoveMeta::Mode::Direc, .dir = dir,
                                           .hSpeed = hSpeed, .vSpeed = vSpeed}))})

@@ -16,7 +16,8 @@
 #include "Params/ParamForLineEdit.h"
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持标定指向协程）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 型号夹宪法（采集时长范围直读——UI 直读者）
-#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：startAcq / stopAcq + 设备引用出借口 ptz()；SqafDevice::kModel 经此可达
+#include "Device/DeviceHub.h"      // 装配根：型号级 sqaf()（标定指向协程 / 采集时长）
+#include "RUNManager/RUNManager.h" // 上层依赖下层（允许）：三个 startXxxAcq + stopAcq
 #include "Widgets/AppStatusBar.h"
 
 // 采集页顶部"站点标定参数"区段（定轴/四轴共用；header-only 故 inline）。
@@ -54,6 +55,7 @@ private:
     // status_ / runManager_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     AppStatusBar &status_;
     RUNManager &runManager_;
+    DeviceHub &hub_;
     const std::function<void(const QString &)> showMsg_ =
         [&s = status_](const QString &msg) { s.showMessage(msg); };
 
@@ -63,8 +65,9 @@ private:
     static inline const WorldModel kWorld{};
 
 public:
-    explicit RUNDock(AppStatusBar &status, RUNManager &runManager, QWidget *parent = nullptr)
-        : QDockWidget("采集运行面板", parent), status_(status), runManager_(runManager),
+    explicit RUNDock(AppStatusBar &status, RUNManager &runManager, DeviceHub &hub,
+                     QWidget *parent = nullptr)
+        : QDockWidget("采集运行面板", parent), status_(status), runManager_(runManager), hub_(hub),
           fixed(showMsg_), four(showMsg_), siteCalib(showMsg_)
     {
         auto *tab = new QTabWidget(this);
@@ -125,6 +128,7 @@ public:
               zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
               zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
               equidistant("等距约束", AppConfig::RUNFourAxis::equidistant, m),
+              snake("蛇形扫描（往复，免轮末跨零绕回）", true, m),
               h1("方位角① （°）", AppConfig::RUNFourAxis::h1, kWorld[0].min(), kWorld[0].max(), m),
               h2("方位角② （°）", AppConfig::RUNFourAxis::h2, kWorld[0].min(), kWorld[0].max(), m),
               h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, kWorld[0].min(), kWorld[0].max(), m),
@@ -135,6 +139,7 @@ public:
         DoubleParamForLineEdit zeroElevation;
         DoubleParamForLineEdit zeroRoll;
         BoolForCheckBox equidistant;
+        BoolForCheckBox snake;
         DoubleParamForLineEdit h1;
         DoubleParamForLineEdit h2;
         DoubleParamForLineEdit h3;
@@ -198,17 +203,31 @@ private slots:
     // 跨层：开始采集（停止直接 PMF 到 &RUNManager::stopAcq，无需槽）。
     void onFixedStart()
     {
-        // 定轴 = 单世界目标：零位姿态 Actuation{方位/高度/翻滚} + {方位角} + 高度角（计划对象由 startAcq 构造）。
-        runManager_.startAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(), fixed.zeroRoll.value()},
-                             {fixed.hAngle.value()}, fixed.vAngle.value(),
-                             fixed.duration.value(), QStringLiteral("FixedAxis"));
+        // 采集时长是**型号自己的**参数（国实卡编进启动命令并据以算看门狗），故直接设在那台卡
+        // 上，不经编排层——本 Dock 是 UI，认识型号是正当的（型号知识的两个合法落脚点之一）。
+        hub_.hfnl().setDurationSec(fixed.duration.value());
+        // 定轴 = 单世界目标：零位姿态 Actuation{方位/高度/翻滚} + 方位角 + 高度角。
+        runManager_.startFixedAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(),
+                                   fixed.zeroRoll.value()},
+                                  fixed.hAngle.value(), fixed.vAngle.value(), /*save=*/true,
+                                  QStringLiteral("FixedAxis"));
     }
     void onFourStart()
     {
-        // 四轴 = 4 个世界方位角共用一个高度角：零位姿态 Actuation{方位/高度/翻滚} + {方位角×4} + 高度角。
-        runManager_.startAcq({four.zeroAzimuth.value(), four.zeroElevation.value(), four.zeroRoll.value()},
-                             {four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()}, four.vAngle.value(),
-                             four.duration.value(), QStringLiteral("FourAxis"));
+        hub_.hfnl().setDurationSec(four.duration.value()); // 型号参数，理由同定轴页
+        // 四轴 = 4 个世界方位角共用一个高度角。**扫描方式两选一**：
+        //   · 蛇形（默认）—— 0,1,2,3,2,1,0,… 往复，省掉轮末跨零绕回近一圈那一跳（本云台无
+        //     滑环）。用户反映循环式效率太低，正是被那一跳拖的。
+        //   · 循环 —— 0,1,2,3 循环，保留作对照。
+        const Actuation zero{four.zeroAzimuth.value(), four.zeroElevation.value(),
+                             four.zeroRoll.value()};
+        const QVector<double> az{four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()};
+        if (four.snake.value())
+            runManager_.startSnakeAcq(zero, az, four.vAngle.value(), /*save=*/true,
+                                      QStringLiteral("FourAxis"));
+        else
+            runManager_.startCycleAcq(zero, az, four.vAngle.value(), /*save=*/true,
+                                      QStringLiteral("FourAxis"));
     }
 
     // 纯 UI：从工具页导入标定（把 siteCalib 只读输出拷进采集页零位三元组）
@@ -324,7 +343,7 @@ private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
     DeviceCoro runPointingCoro(Actuation target)
     {
-        if (!co_await TryLock{runManager_.ptz()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
         {
             status_.showMessage("云台 已被占用或 设备 未连接");
             co_return false;
@@ -334,7 +353,7 @@ private:
                                 .arg(target[0], 0, 'f', 2)
                                 .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发指向命令（重试是设备内政），故无重试环。
-        auto &ptz = runManager_.ptz();
+        auto &ptz = hub_.sqaf();
         if (!co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(
                                           SqafMoveMeta{.target = target}))})
         {
@@ -370,6 +389,7 @@ private:
         form->addRow(four.h4.label(), four.h4.edit());
         form->addRow(four.vAngle.label(), four.vAngle.edit());
         form->addRow(four.duration.label(), four.duration.edit());
+        form->addRow(four.snake.checkBox());
         form->addRow(four.btnStart);
         form->addRow(four.btnStop);
         return item;
