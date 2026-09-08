@@ -7,6 +7,7 @@
 #include "Device/Acq/AcqSaver.h"           // sessionDir（落盘目录由本层算好交 consume）
 #include "Device/DAQDevice.h"              // DAQDeviceBase（族级设备口）
 #include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / CurrentLock / RunAwaiter / SleepAwaiter
+#include "Device/DAQCollector.h"           // 采集卡族收集器标签（consume 的成品那一半）
 #include "Device/GMBCollector.h"           // 云台族收集器（取实测朝向喂风廓线）
 #include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
 #include "RUNManager/RunPlan.h"            // FixedAxisPlan / FourAxisPlan
@@ -121,7 +122,7 @@ private:
                  const RunResults &moved, const bool save, const QDateTime &sessionTime,
                  const QString &tag, const bool sync)
     {
-        daq_.consume(lock, framed[0], std::dynamic_pointer_cast<const GMBCollector>(moved[0]), save,
+        daq_.consume(lock, framed.as<DAQCollector>(0), moved.as<GMBCollector>(0), save,
                      AcqSaver::sessionDir(sessionTime, tag), sync);
     }
 

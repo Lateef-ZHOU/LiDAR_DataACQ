@@ -7,7 +7,7 @@
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
 #include <QString>
-#include "Device/DeviceBase/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 形状值类 + 收集器
@@ -118,7 +118,7 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 // fill 白跑。代价是把无位图这一注**押得更实**：从前重复包凑满计数时，没收到的那片读到确定的
 // 0（一眼可辨的空带）；现在读到的是上一帧同位置的字节——像真数据的陈旧数据。两者都是错的，
 // 后者更难当场看出。缓冲仍在构造期整帧零填一次，故首帧之前不存在未初始化内存。
-class LidarQCollector final : public Collector
+class LidarQCollector final : public DAQCollector
 {
 public:
     // geo 是形状（包长 / 包数 / 落位偏移全从它现算，官邸出生即定），其余是后处理参数。

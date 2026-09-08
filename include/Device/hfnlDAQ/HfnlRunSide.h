@@ -5,7 +5,7 @@
 #include <QList>
 #include <QString>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Device/DeviceBase/RunBase.h"          // Collector 契约基类 + CollectorLike 钉扣
+#include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器（2026-09-05 起规格并入其中）。
@@ -97,7 +97,7 @@ namespace HfnlConfig {
 // 料斗住在斗里（本型号无跨包状态成员）：空斗 = 该从头收（新尝试天生空斗），构造期 reserve 一次
 // 备齐；换斗即换料斗，上一轮残留脏不到下一轮。上轮残包若仍在路上会喂进新斗，判齐对此的鲁棒性
 // 系本官邸内政 [首建观察点；根治见 buildStop 的 TODO]。
-class HfnlCollector final : public Collector
+class HfnlCollector final : public DAQCollector
 {
 public:
     // 参数序：本卡自有参数在前，后处理参数在后。类型互不相同（int / bool / QDateTime /

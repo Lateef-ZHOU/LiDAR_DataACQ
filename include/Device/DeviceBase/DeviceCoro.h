@@ -365,6 +365,13 @@ public:
     {
         return items_[i];
     }
+    // 取材糖：`r.as<GMBCollector>(0)`。取材归使用端（判空 / 下行转型都在这一端，代客解引用
+    // 禁令），本口只是把那一句 dynamic_pointer_cast 写短，不替谁判空——转不动就返空份额。
+    template <typename C>
+    [[nodiscard]] std::shared_ptr<const C> as(const std::size_t i) const
+    {
+        return std::dynamic_pointer_cast<const C>(items_[i]);
+    }
     [[nodiscard]] std::size_t size() const noexcept { return items_.size(); }
     [[nodiscard]] auto begin() const noexcept { return items_.cbegin(); }
     [[nodiscard]] auto end() const noexcept { return items_.cend(); }

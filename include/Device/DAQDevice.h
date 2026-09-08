@@ -3,6 +3,7 @@
 #include <QString>
 #include <memory>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
 #include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
 
@@ -45,7 +46,8 @@ public:
     // AcqMeta 传是错层；而协程是全栈唯一同时握着两只斗的地方。
     //   · lock —— 本帧令牌，本口验锁后才受理（下单走 start 有闲忙门把关，本口是直呼，
     //     不验就等于给别的模块开了一条绕过锁往处理器塞数据的路）；
-    //   · self —— 本卡这次收齐的斗（族层下行转型到自家具体型，官邸不必再判）；
+    //   · self —— 本卡这次收齐的斗。**收族标签而不是 Collector**：pose 那一半也是斗，两个
+    //     形参若同型，传反了编译器一声不吭。族层再下行转型到自家具体型，官邸不必自己判；
     //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知：照常抽谱 /
     //     画图 / 落盘，只是这一束参与不了风廓线反演；
     //   · save / sessionDir —— 落盘开关与本组的会话目录（编排层算好，斗里不再背这两样）；
@@ -53,7 +55,7 @@ public:
     //     取代原先 ProfilePhase 的 First/Middle/Last 三值——环形数组自覆盖，起组不必清空，
     //     于是只剩"末束"这一件事要说。
     virtual void consume(const std::weak_ptr<const DeviceLock> &lock,
-                         const std::shared_ptr<const Collector> &self,
+                         const std::shared_ptr<const DAQCollector> &self,
                          const std::shared_ptr<const GMBCollector> &pose, bool save,
                          const QString &sessionDir, bool sync) = 0;
 
@@ -83,12 +85,14 @@ public:
     // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上
     // （热路径是 feed，每包一次，那里是虚派发零转型）。
     void consume(const std::weak_ptr<const DeviceLock> &lock,
-                 const std::shared_ptr<const Collector> &self,
+                 const std::shared_ptr<const DAQCollector> &self,
                  const std::shared_ptr<const GMBCollector> &pose, const bool save,
                  const QString &sessionDir, const bool sync) final
     {
         if (!this->lockMatches(lock))
             return; // 锁不对：不受理（本口是直呼，没有 start 的闲忙门替它把关）
+        // **本关只管"哪一张卡"**（"云台还是采集卡"已由形参类型 DAQCollector 在编译期挡下）。
+        // 单卡时它恒成功；多卡时"A 卡的斗递给 B 卡"是真会发生的，故留着——代价一个分支/run。
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
