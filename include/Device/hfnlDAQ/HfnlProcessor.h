@@ -61,8 +61,8 @@ public:
 private:
     // [仅 worker] 风廓线环：两通道各一份"最近 N 束"，共用一个写指针（两路同束同时写）。
     // 定长数组不是 vector：长度是常量，且"不必清空"那条不变量正建立在定长回绕上。
-    std::array<WindProfile::Input, 4> homRing_{};
-    std::array<WindProfile::Input, 4> cdlRing_{};
+    std::array<WindProfile::Input, WindProfile::kBeams> homRing_{};
+    std::array<WindProfile::Input, WindProfile::kBeams> cdlRing_{};
     int ringW_ = 0;
 
     static vtkSmartPointer<vtkUnsignedLongLongArray>
@@ -111,11 +111,6 @@ private:
 // **无云台的采集照写不误**（单卡测试）：pose 空 → 记一个无效朝向进环。两道防火墙兜着——其一
 // 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc 的伪逆奇异检查会挡下几何
 // 退化的组。**第二道只挡退化、不挡"这格是不是真数据"**，主力是第一道加上面那条覆盖不变量。
-namespace
-{
-inline constexpr int kProfileBeams = 4; // 一组风廓线要几束（= 环长）
-} // namespace
-
 inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector,
                                 const std::shared_ptr<const GMBCollector> pose, const bool save,
                                 const QString sessionDir, const bool sync)
@@ -171,7 +166,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
     const Actuation dir = pose ? pose->measured() : Actuation{};
     homRing_[ringW_] = {dir, homWS};
     cdlRing_[ringW_] = {dir, cdlWS};
-    ringW_ = (ringW_ + 1) % kProfileBeams;
+    ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
     // 环是"最近 N 束"的裸快照，Calc 按值收（move 入）——各 ws 是 COW 份额，拷的是引用计数。

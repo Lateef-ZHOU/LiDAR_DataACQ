@@ -68,7 +68,7 @@ public:
 private:
     // [仅 worker] 风廓线环：本卡单通道，一份"最近 4 束"。定长回绕，不必清空——不变量见
     // HfnlWorker::process 上方的环注。
-    std::array<WindProfile::Input, 4> ring_{};
+    std::array<WindProfile::Input, WindProfile::kBeams> ring_{};
     int ringW_ = 0;
 
     // 帧字节（行主序 quint16，**主机序，不 swap**）→ 显示口径 quint64 数组。
@@ -141,7 +141,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     //    不变量 / 无云台时的两道防火墙），详注只写在 HfnlWorker::process 上方，此处不重复。
     //    本卡单通道，故只有一份环。
     ring_[ringW_] = {pose ? pose->measured() : Actuation{}, ws};
-    ringW_ = (ringW_ + 1) % static_cast<int>(ring_.size());
+    ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
     const auto profile = WindProfile::Calc(QVector<WindProfile::Input>(ring_.cbegin(), ring_.cend()),

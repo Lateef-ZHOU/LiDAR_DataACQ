@@ -185,13 +185,15 @@ public:
     //     RunItem scan{d, d.order(d.makeScan(...))};
     // 叫 order 不叫 run：此刻**什么都没跑**，只是把单据备好；真正启动由等待器在挂起成立后
     // 调这支闭包（RunItem 只负责携带）。
-    // 斗按值收、闭包按值留：闭包留着的是**原型**，设备侧 start 再照它现造本次那只（见 start
-    // 注）——故同一支闭包可被反复启动，每次都是一只干净的新斗。
+    // 斗按值收，**原型入堆一次、闭包只捕一个份额**：同一支闭包可被反复启动，每次由 start 照
+    // 原型现造一只干净的新斗（见 start 注）。
+    // 捕份额而不是捕斗的值，图的是闭包本身能装进 std::function 的小对象缓冲——斗里有
+    // QByteArray、QDateTime 这些，按值捕必然撑爆缓冲、逼出一次堆分配，而原型本来就要进堆。
     [[nodiscard]] StartFn order(CollectorT proto)
     {
-        return [this, proto = std::move(proto)](DoneFn done,
-                                                const std::weak_ptr<const DeviceLock> &lock)
-        { return this->start(proto, std::move(done), lock); };
+        return [this, proto = std::make_shared<const CollectorT>(std::move(proto))](
+                   DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
+        { return this->start(*proto, std::move(done), lock); };
     }
 
     // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是

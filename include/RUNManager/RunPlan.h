@@ -2,7 +2,8 @@
 #include <algorithm>
 #include <optional>
 #include <QVector>
-#include "Algorithm/SO3.h" // Actuation / SO3 / WorldModel / GimbalModel
+#include "Algorithm/SO3.h"          // Actuation / SO3 / WorldModel / GimbalModel
+#include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 
 // ============================================================
 // RunPlan.h — 一次采集运行的**计划**：世界目标 → 已校验、已排序的云台作动量。
@@ -77,12 +78,14 @@ private:
 };
 
 // ── FourAxisPlan：四轴计划——四个世界方位共用一个高度角，已按水平角升序固化。
-//    **束数与处理器的风廓线环长必须一致**：环长 N、同步位落在第 N 次写入，那条"不必清空"的
-//    不变量正建立在两者相等上（见 HfnlWorker::process 上方的环注）。改这里就要一起改那里。
+//    束数不在本类硬编，直取 WindProfile::kBeams（见下）。
 class FourAxisPlan final
 {
 public:
-    static constexpr int kBeams = 4; // = 风廓线一组的束数 = 处理器环长
+    // 束数直取算法层的唯一事实源：它同时是 Calc 的下限与处理器的环长，三处必须一致
+    // （见 WindProfile::kBeams 的注）。**这不是巧合，是同一个数**：协程的同步位间隔正建立在
+    // "计划束数 == 环长"上——首个同步位落在第 N 次写入，N 格环遂必被本轮写满。
+    static constexpr int kBeams = WindProfile::kBeams;
 
     FourAxisPlan(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
                  const double worldElevation, const GimbalModel &model)
