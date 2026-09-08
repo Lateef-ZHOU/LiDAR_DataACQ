@@ -29,21 +29,19 @@
 // 值持有即切片，故 run 不可能经族基启动。调用面改持具体官邸引用（型号知识仍不外泄：走
 // makeCollector / sendParams 打包）。
 // ============================================================
-class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
+class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector, HfnlProcessor>
 {
     Q_OBJECT
 
 public:
     // 处理器与设备同生（GUI 线程构造）——statusBar 原样递给处理器：处理器是型号件，自己
     // 有资格持状态栏（statusBar 是 AppWindow 首成员，寿命盖过本设备）。
+    // 处理器由族层就地直构（本卡无前置参数，故只递 statusBar+parent 给族层）；出借口
+    // processor() 也在族层，返具体型，AppWindow 照取六图不误。
     explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent), processor_(statusBar)
+        : DAQDevice(statusBar, parent)
     {
     }
-
-    // 帧处理器出借（挂载口）：处理器是型号类型，模板层给不了。投帧走本官邸的 onCollected，
-    // 不经此口——此口只为 AppWindow 取 widget 挂载。
-    [[nodiscard]] HfnlProcessor &processor() { return processor_; }
 
     // 斗出口：一次尝试的采集参数就地成一只斗。**只剩积分时长**——落盘那三样（save /
     // sessionTime / tag）已随 consume 搬到消费侧，不再进斗。
@@ -74,15 +72,6 @@ private:
     // 就有一族成员填不出。它遂是本官邸的出生属性，由型号专属 UI 经 setDurationSec 设定。
     [[nodiscard]] HfnlCollector makeAcqCollector() const override { return makeCollector(durationSec_); }
 
-    // 采集卡族口之二（NVI 可变点）：成品到手，喂自家处理器。族层已验锁 + 转型到本卡的斗型，
-    // 本口只管转投——**方向是"官邸喂处理器"**，斗不认识处理器，处理器也不认识斗的攒料过程。
-    // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker）。
-    void onConsume(std::shared_ptr<const HfnlCollector> self,
-                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
-                   const QString &sessionDir, const bool sync) override
-    {
-        processor_.submit(std::move(self), pose, save, sessionDir, sync);
-    }
 
 
     // **原样转交，不拆包**：判空与取材归消费端（代客解引用禁令）。协程那一侧收的也正是同一
@@ -102,5 +91,4 @@ private:
     // 出生取宪法默认值，由型号专属 UI（DAQDock）经 setDurationSec 改——那一层本就认识型号。
     int durationSec_ = HfnlConfig::durationDefault;
 
-    HfnlProcessor processor_; // 值成员（声明即所有权）：析构先 quit+wait 停 worker 再亡图
 };

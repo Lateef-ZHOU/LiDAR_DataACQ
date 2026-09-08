@@ -29,19 +29,17 @@
 //      循环前调一次即可，不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是
 //      "每帧"的参数）。**收裸命令字而非一串具名口**，理由见该函数注。
 // ============================================================
-class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
+class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector, LidarQProcessor>
 {
     Q_OBJECT
 
 public:
+    // 本卡的形状 geo 是处理器的前置参数（图表按行列建），故递给族层由它就地直构；出借口
+    // processor() 也在族层，返具体型。
     LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent), geo_(geo), processor_(geo, statusBar)
+        : DAQDevice(statusBar, parent, geo), geo_(geo)
     {
     }
-
-    // 帧处理器出借（挂载口）：处理器是型号类型，模板层给不了。投帧走本官邸的 onCollected，
-    // 不经此口——此口只为上层取 widget 挂载。
-    [[nodiscard]] LidarQProcessor &processor() { return processor_; }
 
     // 斗出口：本卡形状 geo 是官邸自带的出生属性，落盘参数已随 consume 搬到消费侧，故零参。
     // 调用面通常走族口 `daq.acquire()`。
@@ -69,16 +67,8 @@ private:
     // 直发口不属于本次 run，故造斗零参。
     [[nodiscard]] LidarQCollector makeAcqCollector() const override { return makeCollector(); }
 
-    // 采集卡族口之二（NVI 可变点）：成品到手，**份额原样转交处理器，不拆包**（判空与取材归
-    // 消费端——代客解引用禁令）。族层已验锁 + 转型到本卡的斗型。
-    void onConsume(std::shared_ptr<const LidarQCollector> self,
-                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
-                   const QString &sessionDir, const bool sync) override
-    {
-        processor_.submit(std::move(self), pose, save, sessionDir, sync);
-    }
 
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
-    LidarQProcessor processor_; // 帧处理器（值成员，与设备同生；geo_ 声明在前 → 构造时已可用）
+
 };

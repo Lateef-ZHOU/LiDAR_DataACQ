@@ -2,6 +2,7 @@
 #include <QDateTime>
 #include <QString>
 #include <memory>
+#include <utility>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
@@ -11,6 +12,14 @@
 // DAQDevice.h — **采集卡族**的两层，形制与 GMBDevice.h 逐条对仗（纯接口族基供擦除、模板族层
 // 写一次样板、官邸继承族层）。族为何是**旁挂**而不串在设备链上、这么排付了哪两笔代价，见
 // GMBDevice.h 头注，不重复。
+//
+// **族层值持有处理器**（2026-09-06 第二轮）：`ProcessorT` 是第三个模板口。两个官邸的
+// onConsume 从前一字不差（都是 `processor_.submit(self, pose, save, dir, sync)`），那就是族级
+// 样板该住的地方——同 moveTo / acquire 的判例。本层因此**持具体处理器型却零处理器知识**：
+// 只知道它有个 submit（以 requires 子句钉住），至于它算什么、画什么、往哪儿落盘一概不问。
+// 形制上与 `Device<>` 值持有 `HandleT handle_` 完全同构：模板层持具体型，知识归型号夹。
+// **处理器 ctor 的形状是族级约定**：`(型号自有参数…, statusBar)`。本层把 statusBar 补在末位
+// 自动传入（"处理器直收状态栏"是官邸模式早就立下的一条），型号只需交出自己那几个前置参数。
 //
 // **族口两条：acquire 下单、consume 消费**（2026-09-06）。收集器那一侧**没有**族基，与云台族
 // 不对称——那不是漏写，是两族的消费拓扑本就不同：
@@ -64,18 +73,35 @@ protected:
     ~DAQDeviceBase() = default; // 非虚 + protected：本类从不拥有对象，理由同 GMBDeviceBase
 };
 
-// ── DAQDevice<HandleT, CollectorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
-//    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，族口
-//    acquire 在此 final 收管线，可变点 makeAcqCollector 私有虚下放型号。
-template <HandleLike HandleT, CollectorLike CollectorT>
+// ── DAQDevice<HandleT, CollectorT, ProcessorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
+//    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，两条族口
+//    在此 final 收管线，唯一的可变点 makeAcqCollector 私有虚下放型号。
+//    requires 子句把"处理器得有个能收本族六件套的 submit"钉在编译期——漏了或签名不符即在
+//    实例化处报错，不必等到调用行。
+template <HandleLike HandleT, CollectorLike CollectorT, typename ProcessorT>
+    requires requires(ProcessorT &p, std::shared_ptr<const CollectorT> c,
+                      std::shared_ptr<const GMBCollector> g, QString s) {
+        p.submit(std::move(c), std::move(g), true, std::move(s), true);
+    }
 class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
 {
 protected:
     using Base = Device<HandleT, CollectorT>;
-    using Base::Base;
+
+    // 处理器就地直构：型号只交自己那几个前置参数，statusBar 由本层补在末位（族级约定）。
+    // parent 走处理器自己的默认值——它是值成员，所有权由声明给出，不需要父链。
+    template <typename... Extra>
+    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent, Extra &&...extra)
+        : Base(statusBar, parent), processor_(std::forward<Extra>(extra)..., statusBar)
+    {
+    }
 
 public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
+
+    // 处理器出借（挂载口）：**返具体型**，故 AppWindow 经 `hub.hfnl().processor()` 拿到的仍是
+    // HfnlProcessor，六个图表照取不误。投帧不经此口——那是 consume 的事。
+    [[nodiscard]] ProcessorT &processor() noexcept { return processor_; }
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
@@ -96,16 +122,18 @@ public:
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
-        onConsume(std::move(c), pose, save, sessionDir, sync);
+        // **投帧本身是族级不变量**：判齐即投自家处理器，两张卡一字不差，故无可变点可留。
+        // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker），不阻塞本层。
+        processor_.submit(std::move(c), pose, save, sessionDir, sync);
     }
 
 private:
-    // **型号要填的两口**（私有虚 = NVI 可变点）：
-    //   · makeAcqCollector —— 照自家出生属性（国实卡的 durationSec、国耀卡的 geo）造一只斗。
-    //     返具体收集器型，故必须住在模板层。
-    //   · onConsume —— 把成品喂给自己的处理器 / 图表 / 落盘。
+    // **型号唯一要填的一口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
+    // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
     [[nodiscard]] virtual CollectorT makeAcqCollector() const = 0;
-    virtual void onConsume(std::shared_ptr<const CollectorT> self,
-                           const std::shared_ptr<const GMBCollector> &pose, bool save,
-                           const QString &sessionDir, bool sync) = 0;
+
+    // 处理器（值成员：声明即所有权，与设备同生同死；断线重连期间图表与累积数据都在）。
+    // 声明在派生类而非 Device<> 里，故销毁序是"处理器先亡、Handle 后亡"——与改造前一致
+    // （从前它是官邸的成员），且本就无交互：worker 从不碰处理器，投帧只从主线程的 consume 来。
+    ProcessorT processor_;
 };
