@@ -44,20 +44,18 @@ private:
 public:
     explicit DAQDock(AppStatusBar &status, DeviceHub &hub, QWidget *parent = nullptr)
         : QDockWidget("数采配置面板", parent), status_(status), hub_(hub),
-          network(showMsg_), params(showMsg_), test(showMsg_)
+          network(showMsg_), test(showMsg_)
     {
         tabs_ = new QTabWidget(this);
         tabs_->setUsesScrollButtons(false);
         tabs_->setElideMode(Qt::ElideNone);
         tabs_->addTab(buildNetworkTab(), "网络配置");
-        tabs_->addTab(buildParamsTab(), "采集参数"); // 型号页常驻可见：输入值常驻，断线重连都在
         tabs_->addTab(buildTestTab(), "采集测试");
         setWidget(tabs_);
 
         // PMF：receiver=this(QObject) → 连接寿命挂在 this 上，~DAQDock 自动断连。
         connect(network.btnConnect, &QPushButton::clicked, this, &DAQDock::onConnect);
         connect(network.btnDisconnect, &QPushButton::clicked, this, &DAQDock::onDisconnect);
-        connect(params.btnSend, &QPushButton::clicked, this, &DAQDock::onSendParams);
         connect(test.btnStart, &QPushButton::clicked, this, &DAQDock::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &DAQDock::onTestStop);
     }
@@ -85,17 +83,9 @@ public:
         QPointer<QPushButton> btnDisconnect = new QPushButton("断开连接");
     } network;
 
-    // ── 采集参数（默认值/范围直读常量店 HfnlConfig）──
-    struct Params {
-        explicit Params(const std::function<void(const QString &)> &m)
-            : gain("增益", HfnlConfig::gainDefault, HfnlConfig::gainMin, HfnlConfig::gainMax, m),
-              maxValue("最大值", HfnlConfig::maxValueDefault, HfnlConfig::maxValueMin, HfnlConfig::maxValueMax, m),
-              duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
-        IntParamForLineEdit gain;
-        IntParamForLineEdit maxValue;
-        IntParamForLineEdit duration;
-        QPointer<QPushButton> btnSend = new QPushButton("发送参数");
-    } params;
+    // **[2026-09-06] "采集参数"页整页删除**（增益 / 最大值 / 累积时长 + 发送按钮）：本卡的参数
+    // 下行走的那套 0xAA 报文经查是**国耀卡的**格式，误抄进国实卡，从来没通过（详见 HfnlDevice
+    // 里 sendParams 的删除注）。真协议逆向出来之前不留半截接线。
 
     // ── 采集测试 ──────────────────────────────────────────────
     struct Test {
@@ -123,15 +113,6 @@ private slots:
 
     void onDisconnect() { hub_.hfnl().close(); }
 
-    // 参数下发：意图与数值在 UI，词汇与发送收口官邸（HfnlDevice::sendParams）——参数词汇是
-    // 型号资产，经官邸出借口 daq() 到达。返 bool 就地反馈。
-    void onSendParams()
-    {
-        const bool sent = hub_.hfnl().sendParams(static_cast<quint16>(params.gain.value()),
-                                                        static_cast<quint16>(params.maxValue.value()),
-                                                        static_cast<quint16>(params.duration.value()));
-        showMsg_(sent ? "采集卡 参数已下发" : "采集卡 参数下发失败");
-    }
 
     // 采集测试：开始/停止 → 自持测试协程（仅占 DAQ 锁；投帧由官邸 onRX 就地打通）
     void onTestStart() { startTest(test.duration.value(), test.save.value()); }
@@ -206,17 +187,6 @@ private:
         form->addRow(network.devicePort.label(), network.devicePort.edit());
         form->addRow(network.btnConnect);
         form->addRow(network.btnDisconnect);
-        return item;
-    }
-
-    QWidget *buildParamsTab()
-    {
-        auto *item = new QWidget;
-        auto *form = new QFormLayout(item);
-        form->addRow(params.gain.label(), params.gain.edit());
-        form->addRow(params.maxValue.label(), params.maxValue.edit());
-        form->addRow(params.duration.label(), params.duration.edit());
-        form->addRow(params.btnSend);
         return item;
     }
 

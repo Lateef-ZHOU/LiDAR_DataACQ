@@ -24,10 +24,11 @@
 //      重连都在；挂载归 AppWindow（经 processor() 出借 widget）；
 //   ② **规格出口 makeCollector**：创建权归官邸（官邸模式），UI 只说意图（meta），型号侧的引线
 //      （此处是处理器）由本口就地绑上——调用面遂无须认识 HfnlProcessor；
-//   ③ 参数下发口 sendParams：0xAA 参数词汇归本官邸，UI 只说意图与数值。
+//   ③ 积分时长设定口 setDurationSec：纯主机侧的量（只算看门狗时限）。**本卡的参数下行口
+//      已于 2026-09-06 整对删除**，理由见其原址的删除注。
 // 注：族根别名 PcapDevice 已退役——模板层按**型号收集器**参数化后，族基的收集器型是族级的，
 // 值持有即切片，故 run 不可能经族基启动。调用面改持具体官邸引用（型号知识仍不外泄：走
-// makeCollector / sendParams 打包）。
+// makeCollector 打包）。
 // ============================================================
 class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector, HfnlProcessor>
 {
@@ -52,24 +53,23 @@ public:
     }
 
     // 积分时长设定口：族口 acquire 不带它（见 makeAcqCollector 注），故由型号专属 UI 直接设。
-    // **只改本官邸自己的账**——真正下发给卡是 sendParams 那条（0x04 命令字），两件事分开：
-    // 一次 run 该等多久是本层的知识，卡怎么知道积多久是协议的事。
+    // **纯主机侧**：它只决定"一次采集等多久算超时"（HfnlCollector::timeoutMs 的唯一输入）。
+    // 卡自己积多久不由这里决定——那本该由参数下行协议告诉它，而本卡那条协议现已判定未知。
     void setDurationSec(const int sec) { durationSec_ = sec; }
 
-    // 参数下发（UI 一钮三帧：增益 / 最大值 / FFT 累积时长）：0xAA 词汇就地成帧 + 模板层 send
-    // 下发（本层 onTX 默认直通，以太/IP/UDP 全信封由 PcapHandle::onTX 组包——两层信封各司
-    // 其层），任一帧失败即 false。对仗 GMB 侧 SqafDevice::send* 直发口。
-    bool sendParams(const quint16 gain, const quint16 maxValue, const quint16 durationSec) const
-    {
-        return send({buildParams(0x02, gain),          // 0x02 = 增益
-                     buildParams(0x03, maxValue),      // 0x03 = 最大值
-                     buildParams(0x04, durationSec)}); // 0x04 = FFT 累积时长（秒）
-    }
+    // **[2026-09-06] 参数下发口 sendParams / buildParams 整对删除**：那套 `0xAA + 命令字 +
+    // 大端 quint16` 是**国耀卡的**报文格式，误抄进本卡是错误的遗留（用户裁定）。
+    // 佐证就在本夹里：本卡的 durationSec **从没进过 buildStart**（那是 p0/p1 两串现场标定的
+    // 固定魔法字节），它唯一的去处是 timeoutMs——也就是说，卡能得知积分时长的唯一通路正是那条
+    // 假 0xAA，而它是假的 ⇒ 那条通路从来就没通过。
+    // **本卡的参数下行协议目前未知**：真码逆向出来之前不重开这口，也不留半截接线（增益 / 最大
+    // 值 / 累积时长的 UI 参数页随之删除）。durationSec 现在纯是**主机侧**的量：只用来算看门狗
+    // 时限，不下发。
 
 private:
     // 采集卡族口之一（NVI 可变点）：照**本卡自有的积分时长**造一只斗。durationSec 不在族口
-    // 里：它是本卡的概念（编进启动命令、并据以算看门狗），国耀卡是常发流没有它——族口带上它
-    // 就有一族成员填不出。它遂是本官邸的出生属性，由型号专属 UI 经 setDurationSec 设定。
+    // 里：它是本卡的概念（据以算看门狗时限），国耀卡是常发流没有它——族口带上它就有一族成员
+    // 填不出。它遂是本官邸的出生属性，由型号专属 UI 经 setDurationSec 设定。
     [[nodiscard]] HfnlCollector makeAcqCollector() const override { return makeCollector(durationSec_); }
 
 
@@ -78,17 +78,10 @@ private:
     // 份斗——两侧对称。
     // **单参**：参数与产物如今同住一只斗，递一份份额即两样都到（合并前是斗 + 规格两件）。
 
-    // 0xAA 参数帧 payload 成帧（词汇内核）：AA + 命令字 + 大端 quint16 值。
-    [[nodiscard]] static QByteArray buildParams(const quint8 cmd, const quint16 value)
-    {
-        const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
-                          static_cast<char>(value & 0xFF)};
-        return {p, sizeof p};
-    }
-
-    // **本卡自有的积分时长**（秒）：卡按它累积后吐一帧，故它同时决定启动命令与看门狗时限。
-    // 住官邸而非族口，理由见 makeAcqCollector 注（国耀卡没有这个概念，进族口就有人填不出）。
-    // 出生取宪法默认值，由型号专属 UI（DAQDock）经 setDurationSec 改——那一层本就认识型号。
+    // **本卡自有的积分时长**（秒）：卡按它累积后吐一帧。**但本值只决定看门狗时限，不下发**
+    // ——告诉卡积多久本该是参数下行协议的事，而本卡那条协议现已判定未知（见上方 sendParams
+    // 的删除注）。住官邸而非族口：国耀卡没有这个概念，进族口就有人填不出。
+    // 出生取宪法默认值，由型号专属 UI（DAQDock / RUNDock）经 setDurationSec 改。
     int durationSec_ = HfnlConfig::durationDefault;
 
 };
