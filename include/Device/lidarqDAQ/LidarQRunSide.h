@@ -36,6 +36,19 @@ inline constexpr int HeaderSize = 8; // 4 魔数 + 2 帧号 + 2 包序
 inline constexpr int FrameIdOffset = 4;
 inline constexpr int PacketIndexOffset = 6;
 
+// ── 采集参数默认值/范围（**2026-09-06 自 HfnlConfig 迁入**）──────────────────────
+// 这六个常量早年误记在国实卡名下，与那条 0xAA 参数报文是同一笔错误（0xAA 那套报文格式本就
+// 是本卡的，被抄进了国实卡）。现归位。
+// **⚠ 命令字仍未证实**：参考工程全工程只发过 0x01（累积时间），增益 / 最大值的码没有出处。
+// 真码接机核出来后往下面的命令字区加具名常量，UI 才好经 sendParams 下发；在那之前这几个
+// 只是"这台卡有这两个量、大致这个范围"的记录，没有下发通路。
+inline constexpr int gainDefault = 35;
+inline constexpr int gainMin = 0;
+inline constexpr int gainMax = 100; // 范围待确认
+inline constexpr int maxValueDefault = 65535;
+inline constexpr int maxValueMin = 0;
+inline constexpr int maxValueMax = 65535;
+
 // ── 参数配置命令字（0xAA 报文的第二字节）────────────────────────────────────
 // **只有这一个是证实过的**：参考工程 DAQManager::SendDAQParamsConfig 发的
 // `0xAA 0x01 <大端 quint16 秒>`，而那是**全工程唯一的下行报文**（450×200 与 640×128 两份

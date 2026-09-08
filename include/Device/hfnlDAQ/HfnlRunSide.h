@@ -56,15 +56,10 @@ namespace HfnlConfig {
     static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketByte;
     static constexpr int allSpecPacket = homSpecPacket + cdlSpecPacket;
 
-    // ── 采集参数默认值/范围（高层协议随卡走——原 AppConfig::DAQAcqer 解散后一路
-    //    HfnlTask::k* 暂住，现随官邸模式归店）──
-    static constexpr int gainDefault = 35;
-    static constexpr int gainMin = 0;
-    static constexpr int gainMax = 100; // 范围待确认
-    static constexpr int maxValueDefault = 65535;
-    static constexpr int maxValueMin = 0;
-    static constexpr int maxValueMax = 65535;
-    static constexpr int durationDefault = 1; // FFT 累计时间（秒）
+    // ── 采集参数默认值/范围 ─────────────────────────────────────────────────
+    // **[2026-09-06] 增益 / 最大值六个常量已迁走**：它们是**国耀卡的**参数，早年误记在本卡
+    // 名下（与那条 0xAA 参数报文是同一笔错误，且比本轮对话早得多）。现住 LidarQConfig。
+    static constexpr int durationDefault = 1; // 曝光时长（秒）——语义见 durationSec_ 注
     static constexpr int durationMin = 1;
     static constexpr int durationMax = 3600; // 范围待确认
 
