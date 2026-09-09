@@ -123,6 +123,22 @@ protected:
     // （make_shared<CollectorT> 时定死），从不经基类指针 delete——故非虚仍安全；protected
     // 继续封死裸删门（`delete (Collector *)p` 编不过）。
     ~Collector() = default;
+
+    // ── 拷贝门封死、移动门留着（2026-09-09）──────────────────────────────────────
+    // **拷一只斗 = 连收集区一起拷**，而收集区正是 worker 在写的那块内存：拷到半截的攒料、
+    // 拷到一半的帧、以及一次货真价实的数据竞争。斗里还往往压着大件（QByteArray 的帧、
+    // 点阵缓冲），白拷一份也不便宜。
+    // **"造一只同参数的新斗"全栈只此一途：`makeSelf`**——它 const，故**证明性地**只读指示区，
+    // 造出来的收集区必然是干净的。从前 `Device::start` 走的是拷贝构造（`make_shared<C>(proto)`），
+    // 不出事只因为传进来的恰好是没喂过的原型——那是**调用点的事实，不是结构**。门一封，
+    // start 与 restart 就共用同一扇门，"新斗必然干净"从注释变成编译器管的事。
+    // **移动门必须留**：`makeSelf` 按值返（返回型须是自身具体型，见 CollectorLike），
+    // `make_shared<CollectorT>(x.makeSelf())` 那一步要的就是移动构造。
+    // 两扇赋值门一并 delete：斗是**一次尝试的全部**，原地换值毫无意义（换斗即换对象）。
+    Collector(const Collector &) = delete;
+    Collector &operator=(const Collector &) = delete;
+    Collector(Collector &&) = default;
+    Collector &operator=(Collector &&) = delete;
 };
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发

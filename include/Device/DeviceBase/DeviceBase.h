@@ -161,9 +161,10 @@ public:
     // **形参是两件词汇，不是一份组装好的状态**（2026-09-06）：收**斗的原型只读视图** + 完成
     // 回调，状态怎么装是本层内政（State 私有嵌套）。三条收益：
     //   · 下单方（族口 begin）不必认识 State，也不必碰 shared_ptr——它只管交出两件词汇；
-    //   · **拷贝落在唯一需要它的地方**：本次 run 的那只斗由本口现造，`proto` 是别人的东西，
-    //     本口自始至终只读它。于是"设备在跑的斗"与"下单件留着的原型"**结构性地不是同一只**
-    //     ——worker 写的那份没有第二个持有者，无从被外面看见、更无从被外面改；
+    //   · **现造落在唯一需要它的地方**：本次 run 的那只斗由本口照 `proto` 的指示区现造
+    //     （`makeSelf`），`proto` 是别人的东西，本口自始至终只读它。于是"设备在跑的斗"与
+    //     "下单方留着的原型"**结构性地不是同一只**——worker 写的那份没有第二个持有者，
+    //     无从被外面看见、更无从被外面改；
     //   · 完成回调按值收 + move 入槽（不是 const&）：它是**转交**不是照原型复制，多一次
     //     std::function 拷贝就可能多一次堆分配。
     [[nodiscard]] bool start(const CollectorT &proto, DoneFn<CollectorT> done,
@@ -171,8 +172,11 @@ public:
     {
         if (!canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
             return false;
-        const auto st = std::make_shared<const State>(std::make_shared<CollectorT>(proto),
-                                                      std::move(done));
+        // **照原型的指示区现造一只干净的斗**——走 makeSelf 而不是拷贝构造：拷贝会把收集区
+        // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
+        // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
+        const auto st = std::make_shared<const State>(
+            std::make_shared<CollectorT>(proto.makeSelf()), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
         send(st->collector->buildStart());          // ② 发启动
         if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
