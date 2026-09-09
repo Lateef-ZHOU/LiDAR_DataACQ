@@ -142,6 +142,18 @@ using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
 //    造它的地方**全栈只有一处**：`Device::order(斗)`。族口 moveTo / acquire 是"造斗 + 转
 //    order"的一行转发，型号专有下单则由调用面自己调 order——两条路殊途同归那一处。
 //    与 DoneFn 的分工：本类型是**下单**，DoneFn 是**结账**；一次 run 的两端各一个非模板词汇。
+//
+//    **它真正扛的那件事（2026-09-09 补记，从前没写出来，遂显得可删）**：它是一张
+//    **"设备⇄收集器的配对已被编译器验过"的凭证**。`order` 按值收 `CollectorT`，故把国实卡的
+//    斗递给 sqaf 云台在**调用点**就编不过；闭包此后携带的是一个已证的配对，而且**伪造不出来**
+//    ——全栈唯一的厂是 order。擦除的是型号，**不是那道检查**。
+//    对照被否掉的替代形：若把单据改回数据（`DeviceBase::begin(shared_ptr<const Collector>,
+//    DoneFn, lock)` + `RunOrder{设备, 斗份额}`），`Device::begin` 就只能在体内
+//    dynamic_pointer_cast 回 CollectorT——`RunOrder{sqaf, 国实卡的斗}` 编译照过，运行期一次空
+//    转型、静默丢帧。那正是六十八裁刚堵上的那一类洞，故此路不通。
+//    **删除的唯一正路是按族模板化**（`RunOrder<族>` / `RunAwaiter<族>`），那样配对由静态类型
+//    直接给出，本类型才真能消失。代价是异质名单不再可能 + 两个类模板 + `RunResults::as<>` 分家
+//    ——即通则②那笔"同质名单的代价总得有人付"。距离非零且明确，暂留。
 using StartFn = std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock> &)>;
 
 // ── NoWatchdogMs：Collector::timeoutMs 的哨兵——**本次 run 不设看门狗**。
