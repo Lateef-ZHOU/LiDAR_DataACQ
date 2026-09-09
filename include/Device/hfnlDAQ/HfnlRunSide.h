@@ -116,9 +116,9 @@ public:
     // 单次尝试时限 = 采集时长 + 2s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
     [[nodiscard]] int timeoutMs() const override { return (durationSec_ + 2) * 1000; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] HfnlCollector makeSelf() const
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeSelf() const
     {
-        return HfnlCollector{durationSec_};
+        return std::make_shared<HfnlCollector>(durationSec_);
     }
 
     // ── 收集区：[worker] 进料 + 判齐一口 ──

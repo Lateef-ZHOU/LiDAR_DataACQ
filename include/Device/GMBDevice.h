@@ -104,18 +104,12 @@ public:
     // 点**留的，不是给族口留的。
     [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) final
     {
-        return this->order(this->makeMoveCollector(target));
+        return this->makeMoveCollector(target); // 具体份额隐式上行成族份额
     }
 
-    // **型号专有下单的入口**（族口装不下的动作：方向键连动 / 扇扫 / 循环）——把一只具体斗入堆
-    // 成族份额。名字与语义都留自 2026-09-06 的 `Device::order`，只是那时它返一支 `StartFn`
-    // 闭包，如今返数据：`co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(meta))}`。
-    // 住在族模板层而非 Device：份额要按**族基**交出（等待器的账本是族级有型的），而 Device
-    // 不认识族。
-    [[nodiscard]] std::shared_ptr<const GMBCollector> order(CollectorT proto) const
-    {
-        return std::make_shared<const CollectorT>(std::move(proto));
-    }
+    // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
+    //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
+    //  `co_await RunAwaiter{ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
 
     // 启动：族基份额下行转回本型号，再转机制层的 start。
     // **这次转型恒真**：斗只可能来自本族口（moveTo）或本官邸的具名造斗口，两者都产本型号的斗。
@@ -131,5 +125,5 @@ public:
 private:
     // **型号唯一要填的一口**：照本次目标造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
-    [[nodiscard]] virtual CollectorT makeMoveCollector(const Actuation &target) const = 0;
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const Actuation &target) const = 0;
 };

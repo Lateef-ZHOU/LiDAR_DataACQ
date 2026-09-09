@@ -43,7 +43,10 @@ public:
 
     // 斗出口：本卡形状 geo 是官邸自带的出生属性，落盘参数已随 consume 搬到消费侧，故零参。
     // 调用面通常走族口 `daq.acquire()`。
-    [[nodiscard]] LidarQCollector makeCollector() const { return LidarQCollector{geo_}; }
+    [[nodiscard]] std::shared_ptr<LidarQCollector> makeCollector() const
+    {
+        return std::make_shared<LidarQCollector>(geo_);
+    }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
@@ -65,7 +68,10 @@ public:
 private:
     // 采集卡族口之一（NVI 可变点）：本卡的形状 geo 是官邸出生属性，积分时长走 sendParams
     // 直发口不属于本次 run，故造斗零参。
-    [[nodiscard]] LidarQCollector makeAcqCollector() const override { return makeCollector(); }
+    [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector() const override
+    {
+        return makeCollector();
+    }
 
 
 

@@ -160,7 +160,10 @@ public:
                    : McztConfig::expectedDurationMs;
     }
     // 造下一只：同意图、空实测量。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] McztCollector makeSelf() const { return McztCollector{meta_}; }
+    [[nodiscard]] std::shared_ptr<McztCollector> makeSelf() const
+    {
+        return std::make_shared<McztCollector>(meta_);
+    }
 
 private:
     // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在

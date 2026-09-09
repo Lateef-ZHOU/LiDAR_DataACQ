@@ -23,12 +23,11 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 
-    // 门随 Collector（拷贝封死、移动留着）。**必须在本层显式写一遍**：本类有用户声明的析构，
-    // 隐式移动构造遂不生成，而基类的拷贝门已封——两头一夹，派生的 `makeSelf` 入堆那一步就会
-    // 回退到已删的拷贝构造，当场编不过。理由与全文见 RunBase.h::Collector 的封门注。
+    // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector
+    // 的封门注）。本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
     DAQCollector(const DAQCollector &) = delete;
     DAQCollector &operator=(const DAQCollector &) = delete;
-    DAQCollector(DAQCollector &&) = default;
+    DAQCollector(DAQCollector &&) = delete;
     DAQCollector &operator=(DAQCollector &&) = delete;
 };
 

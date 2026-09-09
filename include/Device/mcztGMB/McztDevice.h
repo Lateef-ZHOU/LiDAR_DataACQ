@@ -47,13 +47,13 @@ public:
 
     // ── 规格出口族（都是 makeCollector 的调用者，不另开通路）────────────────────────
     // 通用口：编排层要拼非常规组合（一轴定位、另一轴扇扫）时用它。
-    [[nodiscard]] McztCollector makeCollector(McztMoveMeta meta) const
+    [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(McztMoveMeta meta) const
     {
-        return McztCollector{std::move(meta)};
+        return std::make_shared<McztCollector>(std::move(meta));
     }
 
     // 两轴同时定位——最常用的一条（对仗 sqaf 的"角度到位"）。
-    [[nodiscard]] McztCollector makePosition(const double panDeg, const double panSpeed,
+    [[nodiscard]] std::shared_ptr<McztCollector> makePosition(const double panDeg, const double panSpeed,
                                         const double tiltDeg, const double tiltSpeed) const
     {
         return makeCollector({.panMode = McztVocab::AxisCmd::Position, .panStart = panDeg, .panSpeed = panSpeed,
@@ -62,7 +62,7 @@ public:
     }
 
     // 两轴同时扇扫：**没有停止条件**，只能被取消（协程体自行决定何时撤单）。
-    [[nodiscard]] McztCollector makeScan(const double panStart, const double panEnd, const double panSpeed,
+    [[nodiscard]] std::shared_ptr<McztCollector> makeScan(const double panStart, const double panEnd, const double panSpeed,
                                     const double tiltStart, const double tiltEnd,
                                     const double tiltSpeed) const
     {
@@ -73,13 +73,13 @@ public:
 
     // 方位循环（一直转圈）：俯仰不写 → 保持 Hold，不被本帧干预。同样**没有停止条件**。
     // 俯仰轴没有这一档（协议 00 位留空），故本口只有方位版。
-    [[nodiscard]] McztCollector makePanRotate(const double panSpeed) const
+    [[nodiscard]] std::shared_ptr<McztCollector> makePanRotate(const double panSpeed) const
     {
         return makeCollector({.panMode = McztVocab::AxisCmd::Rotate, .panSpeed = panSpeed});
     }
 
     // 两轴同时停止。作为一次 run：收满"两轴速度归零"即判到位。
-    [[nodiscard]] McztCollector makeStop() const
+    [[nodiscard]] std::shared_ptr<McztCollector> makeStop() const
     {
         return makeCollector({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop});
     }
@@ -101,7 +101,7 @@ private:
     // 云台族口之二（NVI 可变点）：照目标造一只斗。**速度取本夹宪法默认值**——族口只给目标，
     // 因为 sqaf 的角度定位压根没有速度字段，带上它就有一族成员填不出（族级验收条件）。
     // 要指定速度，走本官邸的具名口 makePosition，那条路认型号，是正当的。
-    [[nodiscard]] McztCollector makeMoveCollector(const Actuation &target) const override
+    [[nodiscard]] std::shared_ptr<McztCollector> makeMoveCollector(const Actuation &target) const override
     {
         return makePosition(target[0], McztConfig::panSpeedDefault, target[1],
                             McztConfig::tiltSpeedDefault);

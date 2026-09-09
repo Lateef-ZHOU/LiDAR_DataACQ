@@ -48,9 +48,9 @@ public:
     // 斗出口：一次尝试的采集参数就地成一只斗。**只剩积分时长**——落盘那三样（save /
     // sessionTime / tag）已随 consume 搬到消费侧，不再进斗。
     // 调用面通常走族口 `daq.acquire()`（它自己取 durationSec_）；要指定别的时长才用本口。
-    [[nodiscard]] HfnlCollector makeCollector(const int durationSec) const
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeCollector(const int durationSec) const
     {
-        return HfnlCollector{durationSec};
+        return std::make_shared<HfnlCollector>(durationSec);
     }
 
     // 积分时长设定口：族口 acquire 不带它（见 makeAcqCollector 注），故由型号专属 UI 直接设。
@@ -71,7 +71,10 @@ private:
     // 采集卡族口之一（NVI 可变点）：照**本卡自有的积分时长**造一只斗。durationSec 不在族口
     // 里：它是本卡的概念（据以算看门狗时限），国耀卡是常发流没有它——族口带上它就有一族成员
     // 填不出。它遂是本官邸的出生属性，由型号专属 UI 经 setDurationSec 设定。
-    [[nodiscard]] HfnlCollector makeAcqCollector() const override { return makeCollector(durationSec_); }
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector() const override
+    {
+        return makeCollector(durationSec_);
+    }
 
 
 

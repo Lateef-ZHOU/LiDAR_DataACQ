@@ -175,8 +175,7 @@ public:
         // **照原型的指示区现造一只干净的斗**——走 makeSelf 而不是拷贝构造：拷贝会把收集区
         // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
         // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
-        const auto st = std::make_shared<const State>(
-            std::make_shared<CollectorT>(proto.makeSelf()), std::move(done));
+        const auto st = std::make_shared<const State>(proto.makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
         send(st->collector->buildStart());          // ② 发启动
         if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
@@ -254,7 +253,7 @@ private:
         // ② 造新斗 + 拷回调 → 组一份**全新的不可变状态**（原地改 old 是不行的：worker 正读着它）。
         //    makeSelf() const 只读旧斗的指示区，与 worker 正在写的收集区不同内存，故可并发。
         auto next = std::make_shared<const State>(
-            std::make_shared<CollectorT>(old->collector->makeSelf()), old->done);
+            old->collector->makeSelf(), old->done);
         // ③ 比较并交换：**必须 CAS 不能 store**——若这中间 worker 已把状态摘走（交付）或
         //    teardown 已清空，store 会把一个已了结的 run **复活成僵尸**（无人再促发、无人再拆）。
         //    CAS 失败即那两件事之一已发生，本次重发作废，且**不再起表**。

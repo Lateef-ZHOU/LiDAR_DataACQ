@@ -222,7 +222,10 @@ public:
     // 单次尝试时限：本云台统一取宪法常量——到点未到位即换新斗重发（重试是 Device 内政）。
     [[nodiscard]] int timeoutMs() const override { return SqafConfig::expectedDurationMs; }
     // 造下一只：同意图、空滑窗。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] SqafCollector makeSelf() const { return SqafCollector{meta_}; }
+    [[nodiscard]] std::shared_ptr<SqafCollector> makeSelf() const
+    {
+        return std::make_shared<SqafCollector>(meta_);
+    }
 
 private:
     // ── 指示区（const：出生即定，多线程只读）──

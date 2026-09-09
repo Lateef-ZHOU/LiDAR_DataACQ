@@ -120,14 +120,10 @@ public:
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
     [[nodiscard]] std::shared_ptr<const DAQCollector> acquire() final
     {
-        return this->order(this->makeAcqCollector());
+        return this->makeAcqCollector(); // 具体份额隐式上行成族份额
     }
 
-    // 型号专有下单的入口（形制与用意见 GMBDevice::order）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> order(CollectorT proto) const
-    {
-        return std::make_shared<const CollectorT>(std::move(proto));
-    }
+    // （`order` 已随 GMBDevice::order 一并退役，理由见那边。）
 
     // 启动：族基份额下行转回本型号，再转机制层的 start。**这次转型恒真**（斗只来自本族口或
     // 本官邸的具名造斗口）；转不中返 false = 拒收，是响的。理由与代价见 GMBDevice::begin。
@@ -162,7 +158,7 @@ public:
 private:
     // **型号唯一要填的一口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
     // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
-    [[nodiscard]] virtual CollectorT makeAcqCollector() const = 0;
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector() const = 0;
 
     // 处理器（值成员：声明即所有权，与设备同生同死；断线重连期间图表与累积数据都在）。
     // 声明在派生类而非 Device<> 里，故销毁序是"处理器先亡、Handle 后亡"——与改造前一致

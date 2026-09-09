@@ -114,8 +114,9 @@ public:
     [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
 
     // ── 第五口不在本类声明，由具体收集器直接提供（见 CollectorLike）──
-    //   Self makeSelf() const;  造一只同参数的新斗（换斗即重试；**只读指示区**）
-    //   返回型须是自身具体型，而协变返回不适用于值类型——这是它进不了本类的全部理由。
+    //   std::shared_ptr<Self> makeSelf() const;  造一只同参数的新斗（换斗即重试；只读指示区）
+    //   返回型须带自身具体型，而协变返回只认裸指针与引用、不认 shared_ptr——这是它进不了本类
+    //   的全部理由（写成虚口就只能返基类份额，Device 遂要下行转型）。
 
 protected:
     Collector() = default; // 契约基类不单独成活
@@ -124,20 +125,20 @@ protected:
     // 继续封死裸删门（`delete (Collector *)p` 编不过）。
     ~Collector() = default;
 
-    // ── 拷贝门封死、移动门留着（2026-09-09）──────────────────────────────────────
+    // ── 四扇门全封：**斗从出生就住堆上，只以份额示人**（2026-09-09）────────────────
     // **拷一只斗 = 连收集区一起拷**，而收集区正是 worker 在写的那块内存：拷到半截的攒料、
-    // 拷到一半的帧、以及一次货真价实的数据竞争。斗里还往往压着大件（QByteArray 的帧、
-    // 点阵缓冲），白拷一份也不便宜。
-    // **"造一只同参数的新斗"全栈只此一途：`makeSelf`**——它 const，故**证明性地**只读指示区，
-    // 造出来的收集区必然是干净的。从前 `Device::start` 走的是拷贝构造（`make_shared<C>(proto)`），
-    // 不出事只因为传进来的恰好是没喂过的原型——那是**调用点的事实，不是结构**。门一封，
-    // start 与 restart 就共用同一扇门，"新斗必然干净"从注释变成编译器管的事。
-    // **移动门必须留**：`makeSelf` 按值返（返回型须是自身具体型，见 CollectorLike），
-    // `make_shared<CollectorT>(x.makeSelf())` 那一步要的就是移动构造。
-    // 两扇赋值门一并 delete：斗是**一次尝试的全部**，原地换值毫无意义（换斗即换对象）。
+    // 拷到一半的帧、以及一次货真价实的数据竞争。**移动同理且更险**——搬走一只在跑的斗，留下的
+    // 是个僵尸，而 worker 手里那根指针还指着原地。斗是"一次尝试"本身，它没有搬家的语义。
+    // **造一只同参数的新斗全栈只此一途：`makeSelf`**——它 const，故**证明性地**只读指示区，
+    // 造出来的收集区必然干净；而且它**直接返份额**（`shared_ptr<C>`），就地 make_shared 一次
+    // 成型，中间不经任何拷贝或移动。
+    // （演进两步：原先 `Device::start` 走拷贝构造 `make_shared<C>(proto)`，不出事只因传进来的
+    //  恰好是没喂过的原型——**调用点的事实，不是结构**；改走 `makeSelf` 之后仍要 `make_shared`
+    //  再移动一次，那一步既多余又把移动门逼着留下。让 makeSelf 自己返份额，两件事一起解决。）
+    // 两扇赋值门一并 delete：原地换值毫无意义——换斗即换对象。
     Collector(const Collector &) = delete;
     Collector &operator=(const Collector &) = delete;
-    Collector(Collector &&) = default;
+    Collector(Collector &&) = delete;
     Collector &operator=(Collector &&) = delete;
 };
 
@@ -198,5 +199,5 @@ inline constexpr int NoWatchdogMs = -1;
 //    钉的是"这只斗属不属于本族"——那件事编译器该查，见 GMBCollector.h / DAQCollector.h。
 template <typename C>
 concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
-    { c.makeSelf() } -> std::same_as<C>;
+    { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;
 };

@@ -39,11 +39,11 @@ public:
 
     // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
     // 回显是本官邸常态灶的事（见 onStream）。
-    // 调用面拼写：`co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(SqafMoveMeta{...}))}`
+    // 调用面拼写：`co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{...})}`
     // ——角度定位另有族口 moveTo(target)，方向连动是型号专有，只能走这条。
-    [[nodiscard]] SqafCollector makeCollector(SqafMoveMeta meta) const
+    [[nodiscard]] std::shared_ptr<SqafCollector> makeCollector(SqafMoveMeta meta) const
     {
-        return SqafCollector{std::move(meta)};
+        return std::make_shared<SqafCollector>(std::move(meta));
     }
 
     // ── 云台族口的本型号落地（两口都是族契约 GMBDeviceBase 的兑现）────────────────
@@ -69,7 +69,7 @@ public:
 private:
     // 云台族口之二（NVI 可变点）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在
     // 方向连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
-    [[nodiscard]] SqafCollector makeMoveCollector(const Actuation &target) const override
+    [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const Actuation &target) const override
     {
         return makeCollector(SqafMoveMeta{.target = target});
     }
