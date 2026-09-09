@@ -142,14 +142,15 @@ private:
     // 打通（world/phase 留默认即"不参与风廓线"）。
     DeviceCoro runTestCoro(int durationSec, bool save)
     {
-        if (!co_await TryLock{hub_.hfnl()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀；令牌当场交回（consume 要出示）
+        const auto lock = co_await TryLock{hub_.hfnl()};
+        if (lock.expired())
         {
             showMsg_("采集卡 已被占用或 设备 未连接");
             co_return false;
         }
 
         const QDateTime sessionTime = QDateTime::currentDateTime();
-        const auto lock = co_await CurrentLock{}; // consume 是直呼，要出示本帧令牌
         while (true)
         {
             showMsg_(QString("开始采集 (%1 秒)%2...")

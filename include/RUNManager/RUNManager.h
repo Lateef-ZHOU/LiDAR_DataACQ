@@ -6,7 +6,7 @@
 #include "Algorithm/SO3.h"                 // Actuation（零位标定 / 目标作动量）
 #include "Device/Acq/AcqSaver.h"           // sessionDir（落盘目录由本层算好交 consume）
 #include "Device/DAQDevice.h"              // DAQDeviceBase（族级设备口）
-#include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / CurrentLock / RunAwaiter / SleepAwaiter
+#include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
 #include "Device/DAQCollector.h"           // 采集卡族收集器标签（consume 的成品那一半）
 #include "Device/GMBCollector.h"           // 云台族收集器（取实测朝向喂风廓线）
 #include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
@@ -135,12 +135,12 @@ private:
     // 永不发同步位 ⇒ 环里的束攒得再多也不反演，整条 run 共用一个 sessionTime。
     DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag)
     {
-        if (!co_await TryLock{gmb_.device(), daq_.device()})
+        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
-        const auto lock = co_await CurrentLock{}; // consume 是直呼，要出示本帧令牌
 
         const Actuation &g = plan.target();
         appStatus_.showMessage(
@@ -179,12 +179,12 @@ private:
     // 轮末从 3 回到 0 要跨零（本云台无滑环），那一跳落在测量窗口之外。
     DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag)
     {
-        if (!co_await TryLock{gmb_.device(), daq_.device()})
+        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
-        const auto lock = co_await CurrentLock{};
 
         QDateTime sessionTime = QDateTime::currentDateTime();
         for (int i = 0;; i = (i + 1) % FourAxisPlan::kBeams)
@@ -224,12 +224,12 @@ private:
     // 端点 ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
     DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag)
     {
-        if (!co_await TryLock{gmb_.device(), daq_.device()})
+        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
-        const auto lock = co_await CurrentLock{};
 
         QDateTime sessionTime = QDateTime::currentDateTime();
         int i = 0, step = 1;

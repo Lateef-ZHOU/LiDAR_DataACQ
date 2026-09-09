@@ -244,7 +244,9 @@ private:
     // 角度测试协程（仅占 GMB 锁）。
     DeviceCoro runAngleTestCoro(Actuation target)
     {
-        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀。本协程体内无直呼口，故不留
+        // 令牌局部量，就地判空即可（空令牌 = 没锁上）。
+        if ((co_await TryLock{hub_.sqaf()}).expired())
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;
@@ -267,7 +269,9 @@ private:
     // 方向运动靠"硬限位"自然终止；中途松开按键 → onTestStop → testCoro_.reset() 即取消。
     DeviceCoro runDirecTestCoro(SqafVocab::Direction dir, quint8 hSpeed, quint8 vSpeed)
     {
-        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀。本协程体内无直呼口，故不留
+        // 令牌局部量，就地判空即可（空令牌 = 没锁上）。
+        if ((co_await TryLock{hub_.sqaf()}).expired())
         {
             showMsg_("云台 已被占用或 设备 未连接");
             co_return false;

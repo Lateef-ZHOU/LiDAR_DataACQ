@@ -343,7 +343,9 @@ private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
     DeviceCoro runPointingCoro(Actuation target)
     {
-        if (!co_await TryLock{hub_.sqaf()}) // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀
+        // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀。本协程体内无直呼口，故不留
+        // 令牌局部量，就地判空即可（空令牌 = 没锁上）。
+        if ((co_await TryLock{hub_.sqaf()}).expired())
         {
             status_.showMessage("云台 已被占用或 设备 未连接");
             co_return false;
