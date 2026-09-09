@@ -161,7 +161,7 @@ private:
             auto &daq = hub_.hfnl();
             daq.setDurationSec(durationSec);
             const auto framed = co_await RunAwaiter{daq, daq.acquire()};
-            if (!framed)
+            if (framed.empty())
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
                 co_return false;

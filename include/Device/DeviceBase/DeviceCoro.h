@@ -315,58 +315,23 @@ private:
     QTimer timer_; // [仅主] 成员即表：器亡表亡（挂起期恒活）
 };
 
-// ============================================================
-// RunResults<ColT> — 一批 run 的结果（await_resume 的产物，**编排层的账住这儿**）。
-// **族级有型**（2026-09-09）：元素就是族斗份额（`shared_ptr<const DAQCollector>`），编排层
-// 直接 `r[0]` 即可交给 consume——从前那两句 `as<族基>(i)` 的运行期下行转型随之消失（槽位与族
-// 的对应从人的约定变成静态类型的事实）。
-// **结局即载荷，不设两份账**（同 DoneFn）：每格非空 ⟺ 那单成了；`operator bool` = 全格皆满。
-// 拒收路 / 取消路都留空格，遂一律为假，无须另挂枚举。
-// `as<型号斗>(i)` 仍在：从族基再往下到型号是**使用端的取材**（型号专属 Dock 要读自家读口），
-// 那一层转型该由使用端自己判空，代客解引用禁令照旧。
-// ============================================================
-template <CollectorFamily ColT>
-class RunResults
-{
-public:
-    using Item = std::shared_ptr<const ColT>;
-
-    // 默认 = 空名单 = **没成**（基类对 DataT 的唯一约定：出生态与取消路都是它）。
-    RunResults() = default;
-    explicit RunResults(std::vector<Item> items) : items_(std::move(items)) {}
-
-    // 全有全无：空名单亦为假（没下单就谈不上成）。
-    explicit operator bool() const noexcept
-    {
-        if (items_.empty())
-            return false;
-        for (const auto &c : items_)
-            if (!c)
-                return false;
-        return true;
-    }
-    [[nodiscard]] const Item &operator[](const std::size_t i) const { return items_[i]; }
-    // 取材糖：`r.as<SqafCollector>(0)`。只替使用端把那句 dynamic_pointer_cast 写短，不替谁判空
-    // ——转不动就返空份额。
-    template <typename C>
-    [[nodiscard]] std::shared_ptr<const C> as(const std::size_t i) const
-    {
-        return std::dynamic_pointer_cast<const C>(items_[i]);
-    }
-    [[nodiscard]] std::size_t size() const noexcept { return items_.size(); }
-    [[nodiscard]] auto begin() const noexcept { return items_.cbegin(); }
-    [[nodiscard]] auto end() const noexcept { return items_.cend(); }
-
-private:
-    std::vector<Item> items_;
-};
+// ── 一批 run 的账本就是一支 `std::vector<std::shared_ptr<const 族斗>>`，**不另立类型**
+//    （2026-09-09：原 `RunResults<ColT>` 退役）。它曾是一层薄封装，全部身价在 `operator bool`
+//    ——"全格皆满才算成"。而**那一判等待器在促发之前必然已经做过**（铃逐格记账后要遍历一遍才
+//    决定促不促发），封装里那份只是把同一件事在使用端重算一遍。
+//    **省掉它不必另带一个 bool 位**：铃只在全满时把账本交出去，其余每条路（本单空份额 / 拒收 /
+//    取消 / 空名单）交的都是 `{}`。于是 **空 ⟺ 没成** 结构性成立，判断只发生一次、且发生在它
+//    本来就发生的地方。调用面遂是 `if (r.empty()) co_return false;`——与 TryLock 的
+//    `lock.expired()` 同形：**结局即载荷，用载荷自己的空态表达没成，不另设一份账**。
+//    取材归使用端不变：`std::dynamic_pointer_cast<const SqafCollector>(r[0])` 直写
+//    （原 `as<C>(i)` 那点糖随类一并消失——全栈只有三处用它，而同文件里更多处本就直写）。
 
 // ============================================================
 // RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
-//   if (!co_await RunAwaiter{gmb, gmb.moveTo(g)}) co_return false;      // 单台，不取材
-//   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire()}, // 多卡同采 join
+//   if ((co_await RunAwaiter{gmb, gmb.moveTo(g)}).empty()) co_return false;   // 单台，不取材
+//   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire()},       // 多卡同采 join
 //                                                    {b, b.acquire()}};
-//   if (const auto c = r.as<SqafCollector>(0)) ...                      // 再往型号取材
+//   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 再往型号取材
 //
 // **按族模板化（2026-09-09）**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型
 // 由 `FamilyT::CollectorBase` 给出。这一步换掉了旧形制的 `RunOrder{DeviceBase&, StartFn}`
@@ -382,13 +347,15 @@ private:
 //     析构前把它拷出来交给协程体。诸铃遂**不再捕协程帧上的任何东西**，寿命是形式属性而非论证。
 // ============================================================
 template <typename FamilyT>
-class RunAwaiter final : public AwaiterBase<RunResults<typename FamilyT::CollectorBase>>
+class RunAwaiter final
+    : public AwaiterBase<std::vector<std::shared_ptr<const typename FamilyT::CollectorBase>>>
 {
 public:
     using ColT = typename FamilyT::CollectorBase;
     // 基类是**依赖名**（随 FamilyT 变），故它的成员名不进本类的非受限查找——`Resumer` 要显式
     // 引进来才写得出 onSuspend 的签名。两位同门的基类不带依赖参数，无此手续。
-    using Base = AwaiterBase<RunResults<ColT>>;
+    using Results = std::vector<std::shared_ptr<const ColT>>; // 账本 = co_await 的产物
+    using Base = AwaiterBase<Results>;
     using typename Base::Resumer;
 
     // 一份下单单据：交给哪台设备 + 一只已造好的斗。纯聚合，无方法、无状态、无政策。
@@ -423,16 +390,15 @@ public:
     }
 
     // **await_resume 直接继承**（2026-09-09 基类复活 DataT 之后不再遮蔽）：本器的 co_await 值
-    // 就是那批结果。**这就是"斗怎么传上来"的答案**：下行的是原型，上行的是 `start` 照原型现造、
-    // worker 喂满的**另一只**（两只结构性地不是同一个，见 DeviceBase.h::start）。整条链——
+    // 就是那批结果——**一支要么全满、要么空的名单**。**这就是"斗怎么传上来"的答案**：下行的是
+    // 原型，上行的是 `start` 照原型现造、worker 喂满的**另一只**（两只结构性地不是同一个，见
+    // DeviceBase.h::start）。整条链——
     //   worker CAS 摘状态 → `st->done(st->collector)` → 本器的铃写第 i 格（**逐格增量**攒）
-    //   → 攒齐了打包一次交进基类的 Cell → 协程恢复 → await_resume 取出。
+    //   → 攒齐了整本交进基类的 Cell → 协程恢复 → await_resume 取出。
     // `results_` 与 Cell 各司其职：前者是**攒**的地方（诸铃共持，可乱序写），后者是**交**的
     // 地方（一次性，随协程恢复取走）。二者不是两份账——攒的那份攒完即定，交的那份只被读一次。
 
 private:
-    using Results = std::vector<std::shared_ptr<const ColT>>;
-
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
@@ -464,7 +430,7 @@ private:
                         for (const auto &p : *results)
                             if (!p)
                                 return; // ③ 还有空格：不促发
-                        resume(RunResults<ColT>(*results)); // ④ 齐了：打包提交 + 恢复
+                        resume(*results); // ④ 齐了：整本提交 + 恢复（此后它必是满的）
                     },
                     lock))
                 return false; // 拒收：已启动者随本器析构撤单

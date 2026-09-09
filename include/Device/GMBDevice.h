@@ -61,7 +61,7 @@ public:
     // 下单：把"去这个作动量"造成一只斗交出来。调用面 `co_await RunAwaiter{gmb, gmb.moveTo(t)}`。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
-    // 账本遂族级有型（`RunResults` 直接交回 `shared_ptr<const GMBCollector>`）。
+    // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（被占 / 未连 / 正忙 /

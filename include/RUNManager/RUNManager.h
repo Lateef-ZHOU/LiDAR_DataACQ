@@ -122,7 +122,8 @@ private:
     // 取用即可——从前那两句 `as<族基>(i)` 的运行期下行转型不再需要（槽位与族的对应从人的约定
     // 变成静态类型的事实）。
     void deliver(const std::weak_ptr<const DeviceLock> &lock,
-                 const RunResults<DAQCollector> &framed, const RunResults<GMBCollector> &moved,
+                 const std::vector<std::shared_ptr<const DAQCollector>> &framed,
+                 const std::vector<std::shared_ptr<const GMBCollector>> &moved,
                  const bool save, const QDateTime &sessionTime, const QString &tag,
                  const bool sync)
     {
@@ -146,7 +147,7 @@ private:
         appStatus_.showMessage(
             QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
         const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
-        if (!moved)
+        if (moved.empty())
         {
             appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
             co_return false;
@@ -166,7 +167,7 @@ private:
         {
             appStatus_.showMessage(QString("定轴采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
-            if (!framed)
+            if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;
@@ -194,7 +195,7 @@ private:
             appStatus_.showMessage(
                 QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
-            if (!moved)
+            if (moved.empty())
             {
                 appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                 co_return false;
@@ -206,7 +207,7 @@ private:
             }
             appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
-            if (!framed)
+            if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;
@@ -241,7 +242,7 @@ private:
             appStatus_.showMessage(
                 QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
-            if (!moved)
+            if (moved.empty())
             {
                 appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
                 co_return false;
@@ -253,7 +254,7 @@ private:
             }
             appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
-            if (!framed)
+            if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;

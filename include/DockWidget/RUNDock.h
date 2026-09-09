@@ -356,7 +356,8 @@ private:
                                 .arg(target[1], 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发指向命令（重试是设备内政），故无重试环。
         auto &ptz = hub_.sqaf();
-        if (!co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{.target = target})})
+        if ((co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{.target = target})})
+                .empty()) // 空名单 = 没成
         {
             status_.showMessage("云台 指向失败 / 设备断开 / 已取消");
             co_return false;

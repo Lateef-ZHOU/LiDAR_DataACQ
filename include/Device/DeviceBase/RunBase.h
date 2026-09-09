@@ -146,7 +146,7 @@ protected:
 //    （空份额）。
 //    **参数化的是"这一层认得多细"**（2026-09-09）：机制层用 `DoneFn<CollectorT>`（它握着具体
 //    型），族口用 `DoneFn<GMBCollector>` / `DoneFn<DAQCollector>`，编排层的账本遂**族级有型**
-//    ——`RunResults` 交回来的直接就是族斗，从前那两句 `as<族基>(i)` 的运行期转型一并消失。
+//    ——等待器交回来的名单里直接就是族斗，从前那两句 `as<族基>(i)` 的运行期转型一并消失。
 //    族口把自己那支回调交进 `Device::start` 时会隐式换一层壳（`shared_ptr<const CollectorT>`
 //    → `shared_ptr<const 族基>` 是**上行**、恒安全），代价是每次 run 一次 std::function 包装
 //    ——run 是 Hz 级动作，用它换掉编排层一处下行转型是划算的。
