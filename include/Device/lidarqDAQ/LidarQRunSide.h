@@ -183,15 +183,15 @@ public:
     // 本卡常发流、无"开始采集"协议：设备到手即持续吐数据，run 要做的只是"去收一帧"，不是
     // "去触发一次采集"——buildStart 恒空表。累积时间是独立的直发口（见 LidarQDevice::
     // sendParams），不属于本 run 的启动流程。
-    [[nodiscard]] QList<QByteArray> buildStart() const { return {}; }
-    // buildStop 不遮蔽（用基类默认的空表）：本卡无中止协议，同 Hfnl。
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; }
+    // buildStop 不覆写（走基类默认的空表）：本卡无中止协议，同 Hfnl。
     // 单次尝试时限：**本卡不设表**（NoWatchdogMs）。理由与 MCZT 连续运动那一支不同——本卡的
     // run 是有终点的（一帧收满），但**看门狗到点能做的两件事对它都是空动作**：无停机协议
     // （buildStop 空表）、无启动命令（buildStart 空表），换斗重发即换一只空斗再什么都不发。
     // 而时限只能靠猜（本卡常发流，收满一帧全看 UDP 自然到达节奏，真实帧率接机才知道）：猜小了
     // 看门狗就周期性丢掉**正在收的**那一帧，run 永远收不满。占位常量在此不是白搭一笔，是活的
     // 隐患，故直接不设表。本卡 run 的出路遂只有三条：收满 / 取消 / 断联级联。
-    [[nodiscard]] int timeoutMs() const { return NoWatchdogMs; }
+    [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] LidarQCollector makeSelf() const
     {

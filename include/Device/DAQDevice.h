@@ -79,7 +79,7 @@ protected:
 //    在此 final 收管线，唯一的可变点 makeAcqCollector 私有虚下放型号。
 //    requires 子句把"处理器得有个能收本族六件套的 submit"钉在编译期——漏了或签名不符即在
 //    实例化处报错，不必等到调用行。
-template <HandleLike HandleT, CollectorLike CollectorT, typename ProcessorT>
+template <HandleLike HandleT, DAQCollectorLike CollectorT, typename ProcessorT>
     requires requires(ProcessorT &p, std::shared_ptr<const CollectorT> c,
                       std::shared_ptr<const GMBCollector> g, QString s) {
         p.submit(std::move(c), std::move(g), true, std::move(s), true);

@@ -110,11 +110,11 @@ public:
     // **[预留] 曝光时长本该编在这里**：durationSec_ 的语义是"卡累积这么久再吐一张谱"，那是
     // 启动这次采集的参数。目前卡没实现这个功能（是采集卡落后于我们），故本口暂时不吃它，
     // 它眼下只兑现了 timeoutMs 那一半用途。卡跟上之后改的是 acqCommands，本口签名不变。
-    [[nodiscard]] QList<QByteArray> buildStart() const { return acqCommands(); }
-    // buildStop 不遮蔽（用基类默认的空表 = 无停机协议）：数采硬件暂无 abort 字节协议。
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return acqCommands(); }
+    // buildStop 不覆写（走基类默认的空表 = 无停机协议）：数采硬件暂无 abort 字节协议。
     // TODO: 硬件支持后就地补一个同名口——解决"上次采集尾巴混进下次"的重入。
     // 单次尝试时限 = 采集时长 + 2s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
-    [[nodiscard]] int timeoutMs() const { return (durationSec_ + 2) * 1000; }
+    [[nodiscard]] int timeoutMs() const override { return (durationSec_ + 2) * 1000; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] HfnlCollector makeSelf() const
     {

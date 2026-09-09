@@ -65,21 +65,25 @@ private:
 // ── Collector：**一次 run 的全部**——命令 / 时限 / 攒料判齐 / 自造下一只。
 //    （2026-09-05 由原 Collector + RunSpec 两类合并；合并史与代价见 DeviceBase.h::Device::State。）
 //
-// **本基类只留 feed 一个虚口，另外四口走 duck typing**（`CollectorLike` 以 requires 块钉扣）。
-// 不是偷懒，是**擦除与具体型在此打架**：
+// **五口里四口是真虚口，只有 makeSelf 留在 duck typing**（`CollectorLike` 以一行 requires 钉）。
+// 这条界线不是风格，是**协变返回的边界**：
 //   · `DoneFn` 与 `RunResults` 递的是 `shared_ptr<const Collector>`——**类型擦除全靠本
 //     类是非模板基类**，协程侧的异构名单（RunAwaiter）站在这上面；
-//   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。放非模板基类只能返
-//     基类份额，Device 就得下行转型；想保住具体
+//   · feed / buildStart / buildStop / timeoutMs 的返回型都与"谁在实现"无关（bool / 命令表 /
+//     毫秒数），放虚口一字不损；
+//   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。**协变返回只对指针与
+//     引用成立，对值类型不成立**——写成虚口就只能返基类份额，Device 遂要下行转型；想保住具体
 //     返回型就得再分出一层模板基类，等于把 RunSpec 换个名字请回来。
-//   两难的出路是**别让它虚**：`Device<HandleT, CollectorT>` 本就持有具体型，直接调即得具体
-//   返回值，零转型、零虚派发。契约遂由 concept 承担。
-//   [挂账] 这是"先 duck typing 跑通"的过渡形态（用户 2026-09-05 裁定）；形制稳定后再看哪几口
-//   能抽成真契约基类。眼下的代价：漏实现报在**使用点**（Device 实例化处）而非官邸自己的文件里。
+//   它的出路是**别让它虚**：`Device<HandleT, CollectorT>` 本就持有具体型，直接调即得具体返回
+//   值，零转型、零虚派发。这一口的契约遂由 concept 承担，且**只剩这一口**。
+//   （2026-09-09 销账：四口原本一并挂在 concept 上，是 2026-09-05 规格并入收集器时"先 duck
+//   typing 跑通"的过渡形态。形制既已稳定，能进基类的就进——收益是漏实现改报在**官邸自己的
+//   文件里**（抽象类不可实例化，缺谁点谁），而非 Device 实例化处一段读不懂的 concept 诊断；
+//   顺带堵死拼错名字那条静默路：从前 `buildstop()` 会安静地退回基类的空表，如今 `override`
+//   当场编不过。四只收集器全是 final，去虚化照旧，虚调用那笔顾虑是空的。）
 //
-// **feed 留虚的理由不是派发，是多态性**：Device 拿的是具体型、调用早已去虚化；但消费端要对
-// `shared_ptr<const Collector>` 做 `dynamic_pointer_cast`（成品形制是型号知识，取材归使用端），
-// 那要求本类是多态类型——留一个纯虚口即可，顺带把"核心职责是判齐"写在脸上。
+// **feed 留虚的第二重理由是多态性**：消费端要对 `shared_ptr<const Collector>` 做
+// `dynamic_pointer_cast`（成品形制是型号知识，取材归使用端），那要求本类是多态类型。
 //
 // **取件口不在契约里**：成品的形制是型号知识——帧型收集器攒出 QByteArray，到位型收集器攒出
 // 实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"是有损硬凑（旧 SqafDevice 曾 reinterpret_cast
@@ -98,15 +102,20 @@ public:
     // false = 未齐继续收。型号侧副作用（盖帧时刻）落判齐当场（返 true 的那次）。
     virtual bool feed(const QByteArray &raw) = 0;
 
-    // 停机命令表的**默认**：空表 = 无停机协议，结构性不上线（连发口对空表零次循环）。
-    // 非虚——本口由 Device 拿具体型直调，派生只需**同名遮蔽**即可覆写（duck typing 下"遮蔽"
-    // 就是覆写）。放在基类只为省掉"多数型号都要写一遍 return {}"那份样板。
-    [[nodiscard]] QList<QByteArray> buildStop() const { return {}; }
+    // 启动命令表 [主]：空表 = 无启动协议（常发流的采集卡即如此），连发口对空表零次循环。
+    [[nodiscard]] virtual QList<QByteArray> buildStart() const = 0;
 
-    // ── 另外三口不在本类声明，由具体收集器直接提供（见 CollectorLike）──
-    //   QList<QByteArray> buildStart() const;  启动命令表（空表 = 无启动协议）
-    //   int               timeoutMs()  const;  单次尝试时限；非正 = 不设表（NoWatchdogMs）
-    //   Self              makeSelf()   const;  造一只同参数的新斗（换斗即重试；**只读指示区**）
+    // 本次尝试的时限 [主]：非正 = 不设表（见 NoWatchdogMs）。
+    [[nodiscard]] virtual int timeoutMs() const = 0;
+
+    // 停机命令表 [主]，**带默认**：空表 = 无停机协议，结构性不上线（连发口对空表零次循环）。
+    // 给默认体而非纯虚，是为省掉"多数型号都要写一遍 return {}"那份样板。覆写方写 `override`，
+    // 拼错名字遂当场编不过——从前的同名遮蔽会安静地退回本默认，那是一条静默路。
+    [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
+
+    // ── 第五口不在本类声明，由具体收集器直接提供（见 CollectorLike）──
+    //   Self makeSelf() const;  造一只同参数的新斗（换斗即重试；**只读指示区**）
+    //   返回型须是自身具体型，而协变返回不适用于值类型——这是它进不了本类的全部理由。
 
 protected:
     Collector() = default; // 契约基类不单独成活
@@ -148,13 +157,13 @@ using StartFn = std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock>
 inline constexpr int NoWatchdogMs = -1;
 
 // ── CollectorLike：收集器钉扣（组合拳的"assert"半边，对仗 HandleLike）。
-//    继承 Collector 拿到 feed 与擦除资格，其余四口以 requires 块钉——**过渡形态**，理由见
-//    Collector 类注（擦除要非模板基类、makeSelf 要具体返回型，两者在一个类上不可兼得）。
-//    `makeSelf` 那一行是关键约束：返回型必须是**自身**，从而 Device 换斗时全程不丢型。
+//    **两句，各管各的**：继承 Collector 拿到擦除资格与那四个虚口（漏实现由抽象类拦在官邸自己
+//    的文件里）；requires 只剩 makeSelf 一行——它是唯一进不了基类的口（返回型须是自身具体型，
+//    而协变返回不适用于值类型，见 Collector 类注）。这一行同时是关键约束：返回**自身**，从而
+//    Device 换斗时全程不丢型。
+//    **本钉扣只到通用层为止**：族层各有自己的钉扣（GMBCollectorLike / DAQCollectorLike），
+//    钉的是"这只斗属不属于本族"——那件事编译器该查，见 GMBCollector.h / DAQCollector.h。
 template <typename C>
 concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
-    { c.buildStart() } -> std::same_as<QList<QByteArray>>;
-    { c.buildStop() } -> std::same_as<QList<QByteArray>>;
-    { c.timeoutMs() } -> std::same_as<int>;
     { c.makeSelf() } -> std::same_as<C>;
 };

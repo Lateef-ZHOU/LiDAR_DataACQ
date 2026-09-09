@@ -1,6 +1,7 @@
 #pragma once
 #include "Algorithm/SO3.h"                // Actuation（作动量）/ GimbalModel（装配模型）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
 
 // ============================================================
@@ -70,7 +71,7 @@ protected:
 //    一遍。骨架里除了"造哪只斗"以外全是通用管线（完成回调怎么接、锁令牌怎么传、设备收不收），
 //    而那些是**机制层的词汇，官邸本不该认识**。于是官邸的义务降成一句"给我一只斗"。
 //    形制即 NVI：族口 moveTo 在此 final，可变点 makeMoveCollector 私有虚下放型号。
-template <HandleLike HandleT, CollectorLike CollectorT>
+template <HandleLike HandleT, GMBCollectorLike CollectorT>
 class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
 {
 protected:

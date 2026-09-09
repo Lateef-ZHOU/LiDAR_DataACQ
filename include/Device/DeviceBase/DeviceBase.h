@@ -122,11 +122,11 @@ class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
-    using CollectorType = CollectorT; // 给 RunItem 定形参型（下单件唯一需认识的本层类型）
+    using CollectorType = CollectorT; // 本层的收集器型，供族层与官邸回指
 
-    // **本层持具体收集器型而非基类 Collector**：那四口（buildStart/buildStop/timeoutMs/
-    // makeSelf）是 duck-typed 的，只有拿着具体型才调得动——而这也正是它们能不虚、makeSelf 能
-    // 返自身型的原因（见 RunBase.h::Collector 类注）。feed 热路径亦靠 final 去虚化直调。
+    // **本层持具体收集器型而非基类 Collector**：`makeSelf` 要返自身具体型，而协变返回不适用于
+    // 值类型，故它进不了契约基类、只能 duck-typed——拿着具体型才调得动（见 RunBase.h::Collector
+    // 类注）。另外四口已是真虚口，持具体型于是顺带把它们连同 feed 一并靠 final 去虚化直调。
 
     explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)

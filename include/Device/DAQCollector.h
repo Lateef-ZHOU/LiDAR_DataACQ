@@ -23,3 +23,10 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 };
+
+// ── DAQCollectorLike：**采集卡族的收集器钉扣**，DAQDevice 的模板口用它而非通用 CollectorLike。
+//    与 GMBCollectorLike 对仗，理由同（见那边的注）。本族这一钉尤其要紧：`consume` 里那次到具体
+//    收集器型的下行转型，源头是 `shared_ptr<const DAQCollector>`——若 CollectorT 压根不在本族，
+//    那句 dynamic_pointer_cast 就退化成一次**恒空的跨转型**，编译照过、每帧静默丢弃。
+template <typename C>
+concept DAQCollectorLike = CollectorLike<C> && std::derived_from<C, DAQCollector>;

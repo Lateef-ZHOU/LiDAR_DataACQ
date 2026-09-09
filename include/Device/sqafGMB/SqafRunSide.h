@@ -210,7 +210,7 @@ public:
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
     // 两支都是**直取 meta 字段下发**：Direc 那支从前要 lround + 符号反推方向，现在 meta 里
     // 存的就是方向枚举与两轴速度，此处零转换。
-    [[nodiscard]] QList<QByteArray> buildStart() const
+    [[nodiscard]] QList<QByteArray> buildStart() const override
     {
         if (meta_.mode == SqafMoveMeta::Mode::Angle)
             return {SqafVocab::buildLongitude(meta_.target[0]),
@@ -218,9 +218,9 @@ public:
         return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
     }
     // 停机命令：让云台真正停转（打断路发它；遮蔽基类的空表默认）。
-    [[nodiscard]] QList<QByteArray> buildStop() const { return {SqafVocab::buildStop()}; }
+    [[nodiscard]] QList<QByteArray> buildStop() const override { return {SqafVocab::buildStop()}; }
     // 单次尝试时限：本云台统一取宪法常量——到点未到位即换新斗重发（重试是 Device 内政）。
-    [[nodiscard]] int timeoutMs() const { return SqafConfig::expectedDurationMs; }
+    [[nodiscard]] int timeoutMs() const override { return SqafConfig::expectedDurationMs; }
     // 造下一只：同意图、空滑窗。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
     [[nodiscard]] SqafCollector makeSelf() const { return SqafCollector{meta_}; }
 

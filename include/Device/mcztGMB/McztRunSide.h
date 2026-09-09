@@ -144,16 +144,16 @@ public:
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
     // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
-    [[nodiscard]] QList<QByteArray> buildStart() const { return {buildFrame(meta_)}; }
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(meta_)}; }
     // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。遮蔽基类的空表默认。
-    [[nodiscard]] QList<QByteArray> buildStop() const
+    [[nodiscard]] QList<QByteArray> buildStop() const override
     {
         return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
     }
     // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
     // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
     // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
-    [[nodiscard]] int timeoutMs() const
+    [[nodiscard]] int timeoutMs() const override
     {
         return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
                    ? NoWatchdogMs
