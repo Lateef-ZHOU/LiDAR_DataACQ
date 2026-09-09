@@ -145,7 +145,7 @@ public:
     // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
     // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
     [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(meta_)}; }
-    // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。遮蔽基类的空表默认。
+    // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。覆写基类的空表默认。
     [[nodiscard]] QList<QByteArray> buildStop() const override
     {
         return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};

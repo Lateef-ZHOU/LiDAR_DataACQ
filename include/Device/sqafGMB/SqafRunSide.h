@@ -217,7 +217,7 @@ public:
                     SqafVocab::buildLatitude(meta_.target[1])};
         return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
     }
-    // 停机命令：让云台真正停转（打断路发它；遮蔽基类的空表默认）。
+    // 停机命令：让云台真正停转（打断路发它；覆写基类的空表默认）。
     [[nodiscard]] QList<QByteArray> buildStop() const override { return {SqafVocab::buildStop()}; }
     // 单次尝试时限：本云台统一取宪法常量——到点未到位即换新斗重发（重试是 Device 内政）。
     [[nodiscard]] int timeoutMs() const override { return SqafConfig::expectedDurationMs; }
