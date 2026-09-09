@@ -1,8 +1,9 @@
 #pragma once
 #include "Algorithm/SO3.h"                // Actuation（作动量）/ GimbalModel（装配模型）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include <memory>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
-#include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
+#include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -37,23 +38,37 @@
 // ── GMBDeviceBase：云台族的**契约**（纯接口，不继承任何东西 = 编排层的擦除口）。
 //    三口都不碰 HandleT，故本类不必是模板：
 //      · device —— 交出自己的 DeviceBase 面。**旁挂形制的必需口**：编排层拿族基指针要下单
-//        （RunOrder 收 DeviceBase&）、要加锁（TryLock 收 DeviceBase&）、要停机（DeviceBase 的
-//        虚口），而族基不在那条链上，只能由实现方把 this 交出来。
-//      · moveTo —— 下单口，返一支启动闭包（StartFn）。编排层拿它连同 device() 凑成一份下单
-//        单据（RunOrder）交给等待器。
+//        要加锁（TryLock 收 DeviceBase&）、要停机（等待器撤单调 DeviceBase 的虚口），而族基
+//        不在那条链上，只能由实现方把 this 交出来。
+//      · moveTo —— **下单 = 交出一只斗**（数据，不是行为）。编排层把它连同本族基一起交给
+//        `RunAwaiter<GMBDeviceBase>`。
+//      · begin  —— 启动那只斗。等待器在挂起成立后调它一次；返"设备收不收"。
+//        （2026-09-09：这两口从前是一口 `moveTo -> StartFn`，返的是一支擦除闭包。等待器改按族
+//        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
 //      · model  —— 装配模型。RunPlan 的逆运动学要它（哪几根轴、什么轴序、作动范围多少），
 //        那是**官邸的静态知识**，收集器一个字都答不上来——这也正是"分族只分 Collector"不够
 //        的地方：族切在两处，产物形制归收集器，建造术与族级常识归官邸这一侧。
 class GMBDeviceBase
 {
 public:
+    // 本族的收集器基（`RunAwaiter<GMBDeviceBase>` 由此取账本的元素型——族基是非模板类，
+    // 故这条别名就是等待器"存得下"的全部依据）。
+    using CollectorBase = GMBCollector;
+
     // 交出 DeviceBase 面（族模板层一行实现：`return *this;` 走隐式上行）。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单：把"去这个作动量"装订成一支启动闭包。
-    // 调用面 `co_await RunAwaiter{gmb.device(), gmb.moveTo(t)}`。
+    // 下单：把"去这个作动量"造成一只斗交出来。调用面 `co_await RunAwaiter{gmb, gmb.moveTo(t)}`。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
-    [[nodiscard]] virtual StartFn moveTo(const Actuation &target) = 0;
+    // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
+    // 账本遂族级有型（`RunResults` 直接交回 `shared_ptr<const GMBCollector>`）。
+    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) = 0;
+
+    // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（被占 / 未连 / 正忙 /
+    // 斗不是本型号的）。回调按族级形参收，交进机制层时隐式换壳（上行，恒安全）。
+    [[nodiscard]] virtual bool begin(const std::shared_ptr<const GMBCollector> &proto,
+                                     DoneFn<GMBCollector> done,
+                                     const std::weak_ptr<const DeviceLock> &lock) = 0;
 
     // 本台云台的装配模型（轴序 / 符号 / 作动范围）。const：纯查询。
     [[nodiscard]] virtual const GimbalModel &model() const = 0;
@@ -82,14 +97,35 @@ public:
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
-    // 族口落地（final：管线是族级不变量，型号无权改）。造闭包那一下不在这儿手写——转
-    // Device::order（全栈唯一的造闭包处），本口遂只剩"造哪只斗"这一个决定。
+    // 族口落地（final：管线是族级不变量，型号无权改）。本口只剩"造哪只斗"这一个决定，
+    // 造完即入堆交出——份额一路只读上行，等待器与设备各持一份。
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
-    [[nodiscard]] StartFn moveTo(const Actuation &target) final
+    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) final
     {
         return this->order(this->makeMoveCollector(target));
+    }
+
+    // **型号专有下单的入口**（族口装不下的动作：方向键连动 / 扇扫 / 循环）——把一只具体斗入堆
+    // 成族份额。名字与语义都留自 2026-09-06 的 `Device::order`，只是那时它返一支 `StartFn`
+    // 闭包，如今返数据：`co_await RunAwaiter{ptz, ptz.order(ptz.makeCollector(meta))}`。
+    // 住在族模板层而非 Device：份额要按**族基**交出（等待器的账本是族级有型的），而 Device
+    // 不认识族。
+    [[nodiscard]] std::shared_ptr<const GMBCollector> order(CollectorT proto) const
+    {
+        return std::make_shared<const CollectorT>(std::move(proto));
+    }
+
+    // 启动：族基份额下行转回本型号，再转机制层的 start。
+    // **这次转型恒真**：斗只可能来自本族口（moveTo）或本官邸的具名造斗口，两者都产本型号的斗。
+    // 转不中就返 false = 拒收 = 等待器整批判败 = 协程报失败——**是响的**，不是静默丢帧。
+    [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
+                             DoneFn<GMBCollector> done,
+                             const std::weak_ptr<const DeviceLock> &lock) final
+    {
+        const auto p = std::dynamic_pointer_cast<const CollectorT>(proto);
+        return p && this->start(*p, std::move(done), lock);
     }
 
 private:

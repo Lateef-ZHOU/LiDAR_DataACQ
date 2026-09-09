@@ -38,9 +38,10 @@ public:
     [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock);
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 CollectorT，故可在锁层
-    // 立虚**：在跑件（RunItem）遂能只认 DeviceBase * 收尾，零类型擦除。start 吃 CollectorT 做不到，
+    // 立虚**：撤单方（等待器）遂能只认 DeviceBase & 收尾，零类型擦除。start 吃 CollectorT 做不到，
     // 两口形制不齐恰是语义诚实（同 Handle 四原语判例：能否具名由语义定，不由整齐定）。
-    // start 侧的对称手段是**构造期模板擦除**（RunItem，见本文件尾：模板 ctor 把 (DeviceT &,
+    // start 侧的对称手段曾是构造期模板擦除（RunItem / StartFn，两者均已退役；见本文件尾）——
+    // 那条路的现状是：等待器按族模板化，start 由族口 begin 静态转发。（旧注留形如下：模板 ctor 把 (DeviceT &,
     // CollectorT) 收进无名闭包，出口只剩 DeviceBase *）。两种擦除手段不同源是语义使然：虚口是**设备
     // 自己的能力**（谁都能停我），闭包擦除是**下单件的建造术**（把型号收进一次性的启动闭包）。
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 releaseLock 促令牌，促调链上
@@ -159,13 +160,13 @@ public:
     //
     // **形参是两件词汇，不是一份组装好的状态**（2026-09-06）：收**斗的原型只读视图** + 完成
     // 回调，状态怎么装是本层内政（State 私有嵌套）。三条收益：
-    //   · 下单件（RunItem）不再认识 State，也不必碰 shared_ptr——它只管交出两件词汇；
+    //   · 下单方（族口 begin）不必认识 State，也不必碰 shared_ptr——它只管交出两件词汇；
     //   · **拷贝落在唯一需要它的地方**：本次 run 的那只斗由本口现造，`proto` 是别人的东西，
     //     本口自始至终只读它。于是"设备在跑的斗"与"下单件留着的原型"**结构性地不是同一只**
     //     ——worker 写的那份没有第二个持有者，无从被外面看见、更无从被外面改；
     //   · 完成回调按值收 + move 入槽（不是 const&）：它是**转交**不是照原型复制，多一次
     //     std::function 拷贝就可能多一次堆分配。
-    [[nodiscard]] bool start(const CollectorT &proto, DoneFn done,
+    [[nodiscard]] bool start(const CollectorT &proto, DoneFn<CollectorT> done,
                              const std::weak_ptr<const DeviceLock> &lock)
     {
         if (!canEngage(lock) || run_.load()) // 拒收：被占 / 未连 / 正忙
@@ -179,29 +180,13 @@ public:
         return true;
     }
 
-    // [主] **下单**：把一只斗装订成一支启动闭包（型号在此擦除，出口只剩非模板词汇）。
-    // 全栈**唯一**造 StartFn 的地方——族口 moveTo / acquire 各是"造斗 + 转本口"的一行转发，
-    // 型号专有的下单（方向键连动 / 扇扫 / 循环，族口装不下）也走本口，拼写
-    //     co_await RunAwaiter{d, d.order(d.makeScan(...))};
-    // 叫 order 不叫 run：此刻**什么都没跑**，只是把单据备好；真正启动由等待器在挂起成立后
-    // 调这支闭包。
-    // 斗按值收，故型号不匹配的斗在**调用点**编不过。**但别拿这当 StartFn 不可删的理由**：
-    // 每个真实调用点的斗都是收它的那台设备自己造的，这道检查从没机会触发（见 RunBase.h::
-    // StartFn 复议）。本口真正的价值只是"造闭包只此一处"。
-    // **原型入堆一次、闭包只捕一个份额**：同一支闭包可被反复启动，每次由 start 照原型现造一只
-    // 干净的新斗（见 start 注）。
-    // 捕份额而不是捕斗的值，图的是闭包本身能装进 std::function 的小对象缓冲——斗里有
-    // QByteArray、QDateTime 这些，按值捕必然撑爆缓冲、逼出一次堆分配，而原型本来就要进堆。
-    [[nodiscard]] StartFn order(CollectorT proto)
-    {
-        return [this, proto = std::make_shared<const CollectorT>(std::move(proto))](
-                   DoneFn done, const std::weak_ptr<const DeviceLock> &lock)
-        { return this->start(*proto, std::move(done), lock); };
-    }
+    // （**`order` 已删除，2026-09-09**：它曾把一只斗装订成 `StartFn` 闭包供非模板等待器持有。
+    //  等待器改按族模板化之后，单据由行为变回数据——族口 `begin(斗份额, DoneFn, lock)` 直接转本
+    //  层的 `start`，中间那支闭包与它的唯一工厂遂一并消失。详见 RunBase.h 文末的删除记录。）
 
     // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
-    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——RunItem 的"撤单"
+    // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——等待器的"撤单"
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
     void stop(const std::weak_ptr<const DeviceLock> &lock) override
     {
@@ -213,7 +198,7 @@ public:
 private:
     // ── State：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
     //    **私有嵌套是设计**：run 状态怎么装是设备内政——运行层契约（RunBase.h）与下单件
-    //    （RunItem）的词汇里只有"一只斗 + 一个完成回调"两件，谁都不需要认识这个类型。
+    //    （族口 begin）的词汇里只有"一只斗 + 一个完成回调"两件，谁都不需要认识这个类型。
     //    （2026-09-06 由 RunBase.h 的公开 `RunState<C>` 内迁；那时它出现在 start 的形参表里，
     //    等于把内政写进了对外契约。）
     //
@@ -237,7 +222,7 @@ private:
     struct State
     {
         std::shared_ptr<CollectorT> collector; // 指示区 const、收集区 [仅 worker] 可写
-        DoneFn done;                           // 促发即交付（斗份额非空 = 成了，空 = 没成）
+        DoneFn<CollectorT> done;               // 促发即交付（斗份额非空 = 成了，空 = 没成）
     };
 
     // [主] 拆机核心（验证归公有 stop，本口直通——断联级联自断亦走此）。可反复调用：
@@ -374,6 +359,9 @@ private:
 //                 寄存在此只为免掉一份平行结果表。那份扭曲正是本件最后还活着的理由。
 // 三样一散，剩下的就是一对 (设备, 启动闭包)——那已不是"件"，是一份**下单单据**，遂并进编排层
 // 成 RunOrder（见 DeviceCoro.h），结果改由 await_resume 带回。
+// **RunOrder 与 StartFn 又于 2026-09-09 一并退役**：等待器改按族模板化（`RunAwaiter<族基>`），
+// 族基本身就是可存的类型，单据遂由"设备 + 一支擦除闭包"变回"设备 + 一只族斗份额"——纯数据，
+// 内嵌成 `RunAwaiter<F>::Order`，连独立类型都不必是。删除记录见 RunBase.h 文末。
 // 顺带一处收益：诸铃从前捕的是协程帧上具名局部量的地址（`&self`），其安全性要靠"地址恒稳 +
 // 本体寿命盖过一切铃"两段论证；如今结果住在等待器与诸铃共持的份额里，寿命成了形式属性。
 // ============================================================

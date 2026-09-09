@@ -8,7 +8,7 @@
 
 // ============================================================
 // RunBase.h — 一次 run 的词汇底座：一个契约基类（Collector）+ 配套机制词
-// （DoneFn 完成回调 / DeviceLock 锁令牌 / CollectorLike 钉扣 / NoWatchdogMs）。
+// （DoneFn<C> 完成回调 / DeviceLock 锁令牌 / CollectorLike 钉扣 / NoWatchdogMs）。
 // 与邻居分层：HandleBase.h = 连接层契约，本文件 = 运行层契约，DeviceBase.h = 设备层实现，
 // DeviceCoro.h = 协程编排层。
 // （旧名 UniqueFn.h：那时装的是自制不可拷贝回调族，早已整族退役，仅文件名滞留至今。）
@@ -67,8 +67,8 @@ private:
 //
 // **五口里四口是真虚口，只有 makeSelf 留在 duck typing**（`CollectorLike` 以一行 requires 钉）。
 // 这条界线不是风格，是**协变返回的边界**：
-//   · `DoneFn` 与 `RunResults` 递的是 `shared_ptr<const Collector>`——**类型擦除全靠本
-//     类是非模板基类**，协程侧的异构名单（RunAwaiter）站在这上面；
+//   · 交付路递的是 `shared_ptr<const 某收集器>`——**份额能一路上行全靠本类是非模板基类**，
+//     族基（GMBCollector / DAQCollector）与协程侧的账本都站在这条链上；
 //   · feed / buildStart / buildStop / timeoutMs 的返回型都与"谁在实现"无关（bool / 命令表 /
 //     毫秒数），放虚口一字不损；
 //   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。**协变返回只对指针与
@@ -125,44 +125,41 @@ protected:
     ~Collector() = default;
 };
 
-// ── DoneFn：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发
-//    (斗份额)、停止路促发 ({})。
+// ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发
+//    （空份额）。
+//    **参数化的是"这一层认得多细"**（2026-09-09）：机制层用 `DoneFn<CollectorT>`（它握着具体
+//    型），族口用 `DoneFn<GMBCollector>` / `DoneFn<DAQCollector>`，编排层的账本遂**族级有型**
+//    ——`RunResults` 交回来的直接就是族斗，从前那两句 `as<族基>(i)` 的运行期转型一并消失。
+//    族口把自己那支回调交进 `Device::start` 时会隐式换一层壳（`shared_ptr<const CollectorT>`
+//    → `shared_ptr<const 族基>` 是**上行**、恒安全），代价是每次 run 一次 std::function 包装
+//    ——run 是 Hz 级动作，用它换掉编排层一处下行转型是划算的。
+//    **约束是 `derived_from<C, Collector>` 而非 `CollectorLike`**：后者要 `makeSelf`，那是**每片
+//    叶子自己造自己**，族基根本写不出（`static_assert(!CollectorLike<GMBCollector>)` 已验）
+//    ——拿它当约束恰好禁掉本别名最要紧的那两个实参。
 //    **结局即载荷，不设两份账**：份额非空 ⟺ 这次 run 成了。二者恒完全相关（交付路的斗必非空
 //    ——CAS 成功时 expected 不被改写；停止路必空），故再挂一枚结局枚举就是第二份账，两账一旦
 //    打架谁也说不清以哪份为准。原 WaitStatus 四值遂整族消亡：Timeout 对 run 本就不可达（看门狗
-//    内政化重试）、Rejected 压根不经本口（是等待器账本的出生态，且拒收在 StartFn 返 false
+//    内政化重试）、Rejected 压根不经本口（是等待器账本的出生态，且拒收在 begin 返 false
 //    的当场信息最全）、Ready / Aborted 即"份额非空与否"。
 //    递的是份额不是成品：Device 摘桩后对斗**零解引用**（型号成品什么形制、要不要取，全归
-//    使用端 —— 下行转型到具体收集器自取），机制层遂不认识任何成品类型。
+//    使用端），机制层遂不认识任何成品类型。
 //    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
-using DoneFn = std::function<void(std::shared_ptr<const Collector>)>;
+template <typename C>
+concept CollectorFamily = std::derived_from<C, Collector>;
 
-// ── StartFn：**启动一次 run 的擦除闭包**——收（完成回调，锁令牌），返"设备收不收"。
-//    型号那两件（设备型 + 收集器型）在造闭包的那一刻被收进去，出口只剩本行这个非模板签名。
-//    造它的地方**全栈只有一处**：`Device::order(斗)`。族口 moveTo / acquire 是"造斗 + 转
-//    order"的一行转发，型号专有下单则由调用面自己调 order——两条路殊途同归那一处。
-//    与 DoneFn 的分工：本类型是**下单**，DoneFn 是**结账**；一次 run 的两端各一个非模板词汇。
-//
-//    **它凭什么还在（2026-09-09 复议，理由已改写一次——见文末两条已排除的错误论证）**：
-//    因为 **`RunAwaiter` 是个非模板类**。"启动一次 run"这件事要同时知道**设备型与收集器型**
-//    （`Device::start` 收 `const CollectorT&`），而非模板类存不下类型相关的东西——只能擦除。
-//    本类型就是那个擦除词，`RunOrder` 靠它才能进同一个 `vector`。
-//    **删除条件因此不是"换个签名"，是拆等待器**：按族 / 按动作各成一个（或让它变模板），使
-//    "启动"由静态类型直接给出。账本 + 判齐 + 撤单那套逻辑随之要么复制三份，要么退成等待器自己
-//    的一个虚口——那是把同一次擦除从 `std::function` 挪进 vtable，不是消掉它。这笔交易未做。
-//
-//    **两条已排除的论证，记下来免得后人重走**：
-//    ① "它是一张编译器验过的配对凭证"——`order` 按值收 `CollectorT` 确实让配错型当场编不过，
-//       但**查遍九个真实调用点，每一只斗都是收它的那台设备自己造的**（`ptz.order(ptz.make…)`、
-//       `daq.acquire()`、`gmb.moveTo()`），工厂与消费者同体，那道检查从没机会触发。真的，但不
-//       承重，不能当留它的理由。
-//    ② "族口改收族基斗（`start(const 族Collector&, DoneFn, lock)`）会静默丢帧"——**错**。族层
-//       落地确实得 `dynamic_cast` 回具体型，但转不动就返 false = 拒收 = 整批判败 = 协程报失败，
-//       是响的。（静默那条性质属于 `consume`，两条路不同，当时张冠李戴了。）那条路真正的代价只
-//       是把一道静态检查降成运行期，且如上①所述那道检查眼下空转——所以它也不是拦路的理由。
-//    **同批异质名单亦非理由**：九个真实调用点全是单台，`{{a,fa},{b,fb}}` 只活在探针里；计划中的
-//    多卡同采是族内同质，用族口 `beginAcq(DoneFn, lock)` 那种"族层自造斗"的形状即可，零转型。
-using StartFn = std::function<bool(DoneFn, const std::weak_ptr<const DeviceLock> &)>;
+template <CollectorFamily C>
+using DoneFn = std::function<void(std::shared_ptr<const C>)>;
+
+// **StartFn 已删除（2026-09-09）**。它曾是"启动一次 run"的擦除闭包，由 `Device::order` 唯一
+// 生产、装进非模板的 `RunOrder` 供等待器持有。删它的理由是**前提消失了**：等待器不必是非模板
+// 类——批量天然族内同质（一台云台带多张卡同时开采），于是族基本身就是可存的类型，
+// `RunAwaiter<族基>` 直接持 `{族基&, shared_ptr<const 族斗>}`，"启动"退化成族口 `begin` 的一次
+// 虚调用。单据遂由**行为**变回**数据**，`StartFn` / `Device::order` / `RunOrder` 三个词一起消失。
+// （曾以三条理由主张保留，三条都不成立：①"order 按值收具体斗 = 编译器验过的配对"——查遍九个
+// 真实调用点，每只斗都是收它的那台设备自己造的，工厂与消费者同体，那道检查从没机会触发；
+// ②"改收族基斗会静默丢帧"——错，`begin` 返 bool，转型不中就是拒收、整批判败、协程报失败，是响
+// 的，静默那条性质属于 `consume`；③"同批异质名单"——零客户，只活在探针里。留下的
+// `dynamic_pointer_cast` 在 `begin` 体内，同样因"斗由本设备自造"而恒真。）
 
 // ── NoWatchdogMs：Collector::timeoutMs 的哨兵——**本次 run 不设看门狗**。
 // 看门狗管的是"一次尝试卡住了"，前提是这次尝试**本该结束**。有的 run 结构上就没有终点

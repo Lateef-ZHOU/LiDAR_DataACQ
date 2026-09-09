@@ -6,7 +6,7 @@
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
-#include "Device/DeviceBase/RunBase.h"    // StartFn / DoneFn / DeviceLock / CollectorLike
+#include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
 // ============================================================
 // DAQDevice.h — **采集卡族**的两层，形制与 GMBDevice.h 逐条对仗（纯接口族基供擦除、模板族层
@@ -43,13 +43,25 @@
 class DAQDeviceBase
 {
 public:
+    // 本族的收集器基（`RunAwaiter<DAQDeviceBase>` 由此取账本的元素型——族基是非模板类，
+    // 故这条别名就是等待器"存得下"的全部依据）。
+    using CollectorBase = DAQCollector;
+
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单：把"采一帧"装订成一支启动闭包。**零参**——采集本身的参数（积分时长、增益、卡的
-    // 形状）是型号自己的事，落盘的参数是**消费侧**的事（见 consume），下单只说"采一帧"。
-    // 调用面 `co_await RunAwaiter{daq.device(), daq.acquire()}`。
-    [[nodiscard]] virtual StartFn acquire() = 0;
+    // 下单 = **交出一只斗**（数据，不是行为）。**零参**——采集本身的参数（积分时长、增益、
+    // 卡的形状）是型号自己的事，落盘的参数是**消费侧**的事（见 consume），下单只说"采一帧"。
+    // 调用面 `co_await RunAwaiter{daq, daq.acquire()}`。
+    // （2026-09-09：本口从前返 `StartFn` 一支擦除闭包，与 begin 是同一口；等待器改按族模板化
+    //  之后族基本身就是可存的类型，闭包无处可用，遂拆成"造斗 + 启动"两口。）
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire() = 0;
+
+    // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
+    // 逐条对仗，理由见那边。
+    [[nodiscard]] virtual bool begin(const std::shared_ptr<const DAQCollector> &proto,
+                                     DoneFn<DAQCollector> done,
+                                     const std::weak_ptr<const DeviceLock> &lock) = 0;
 
     // 消费一帧：**编排层把两只斗一起交回来**（2026-09-06 取代原先 Device::onCollected 的自动
     // 投帧）。为什么非这么不可：一帧指向世界的哪个方向，是**云台的产物**，从前经采集卡的
@@ -106,7 +118,26 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] StartFn acquire() final { return this->order(this->makeAcqCollector()); }
+    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire() final
+    {
+        return this->order(this->makeAcqCollector());
+    }
+
+    // 型号专有下单的入口（形制与用意见 GMBDevice::order）。
+    [[nodiscard]] std::shared_ptr<const DAQCollector> order(CollectorT proto) const
+    {
+        return std::make_shared<const CollectorT>(std::move(proto));
+    }
+
+    // 启动：族基份额下行转回本型号，再转机制层的 start。**这次转型恒真**（斗只来自本族口或
+    // 本官邸的具名造斗口）；转不中返 false = 拒收，是响的。理由与代价见 GMBDevice::begin。
+    [[nodiscard]] bool begin(const std::shared_ptr<const DAQCollector> &proto,
+                             DoneFn<DAQCollector> done,
+                             const std::weak_ptr<const DeviceLock> &lock) final
+    {
+        const auto p = std::dynamic_pointer_cast<const CollectorT>(proto);
+        return p && this->start(*p, std::move(done), lock);
+    }
 
     // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是
     // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上

@@ -10,7 +10,7 @@
 
 // ============================================================
 // DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器三家。
-// 把设备栈的寿命形状 API 翻译成 `co_await RunAwaiter{...}` 一行（单台或任意型号名单）；面向
+// 把设备栈的寿命形状 API 翻译成 `co_await RunAwaiter{...}` 一行（单台，或同族任意型号名单）；面向
 // 调用方，对编排零认知——RUNManager 只是第一个消费者。
 // 等待器只管**一次**等待，交出的果一律"出生态即没成"：TryLock / Sleep 交 bool，Run 交回收齐的
 // 斗（空份额 = 没成）。run 的可靠性是 Device 内政（看门狗换斗重发，超时不出协程）——协程循环
@@ -326,30 +326,22 @@ private:
 };
 
 // ============================================================
-// RunOrder — 一份**下单单据**：交给哪台设备 + 一支已备好的启动闭包。
-// 就这两样，是个纯聚合，没有方法、没有状态、没有政策。
-// （2026-09-06 由 RunItem 瘦身而来：那个类还带一个结果寄存槽，而槽从来不属于它——是编排层
-// 的账寄存在那儿，只为免掉一份平行结果表。槽既已改由等待器自持并经 await_resume 带回，剩下
-// 的两样就不必再是一个类，更不必是协程帧上的具名局部量。）
-// 造闭包一律走 Device::order（全栈唯一处），故本单据的三种写法是：
-//     RunAwaiter{gmb, gmb.moveTo(t)}                  // 族口
-//     RunAwaiter{daq, daq.acquire(save, t, tag)}      // 族口
-//     RunAwaiter{d,   d.order(d.makeScan(...))}       // 型号专有：族口装不下的动作
-struct RunOrder
-{
-    DeviceBase &dev; // 只需 DeviceBase：本层对设备的唯一需求是 stop，那是它的虚口
-    StartFn start;   // 型号已在造闭包那一刻擦除干净
-};
-
-// ── RunResults：一批 run 的结果（await_resume 的产物，**编排层的账住这儿**）。
-//    **结局即载荷，不设两份账**（同 DoneFn）：每格非空 ⟺ 那单成了；`operator bool` = 全格皆满。
-//    拒收路 / 取消路都留空格，遂一律为假，无须另挂枚举。
-//    取材：`r[0]`，或多台时结构化绑定当场命名。份额按值给出，判空与下行转型全归使用端。
+// RunResults<ColT> — 一批 run 的结果（await_resume 的产物，**编排层的账住这儿**）。
+// **族级有型**（2026-09-09）：元素就是族斗份额（`shared_ptr<const DAQCollector>`），编排层
+// 直接 `r[0]` 即可交给 consume——从前那两句 `as<族基>(i)` 的运行期下行转型随之消失（槽位与族
+// 的对应从人的约定变成静态类型的事实）。
+// **结局即载荷，不设两份账**（同 DoneFn）：每格非空 ⟺ 那单成了；`operator bool` = 全格皆满。
+// 拒收路 / 取消路都留空格，遂一律为假，无须另挂枚举。
+// `as<型号斗>(i)` 仍在：从族基再往下到型号是**使用端的取材**（型号专属 Dock 要读自家读口），
+// 那一层转型该由使用端自己判空，代客解引用禁令照旧。
+// ============================================================
+template <CollectorFamily ColT>
 class RunResults
 {
 public:
-    explicit RunResults(std::vector<std::shared_ptr<const Collector>> items)
-        : items_(std::move(items)) {}
+    using Item = std::shared_ptr<const ColT>;
+
+    explicit RunResults(std::vector<Item> items) : items_(std::move(items)) {}
 
     // 全有全无：空名单亦为假（没下单就谈不上成）。
     explicit operator bool() const noexcept
@@ -361,12 +353,9 @@ public:
                 return false;
         return true;
     }
-    [[nodiscard]] const std::shared_ptr<const Collector> &operator[](const std::size_t i) const
-    {
-        return items_[i];
-    }
-    // 取材糖：`r.as<GMBCollector>(0)`。取材归使用端（判空 / 下行转型都在这一端，代客解引用
-    // 禁令），本口只是把那一句 dynamic_pointer_cast 写短，不替谁判空——转不动就返空份额。
+    [[nodiscard]] const Item &operator[](const std::size_t i) const { return items_[i]; }
+    // 取材糖：`r.as<SqafCollector>(0)`。只替使用端把那句 dynamic_pointer_cast 写短，不替谁判空
+    // ——转不动就返空份额。
     template <typename C>
     [[nodiscard]] std::shared_ptr<const C> as(const std::size_t i) const
     {
@@ -377,27 +366,50 @@ public:
     [[nodiscard]] auto end() const noexcept { return items_.cend(); }
 
 private:
-    std::vector<std::shared_ptr<const Collector>> items_;
+    std::vector<Item> items_;
 };
 
 // ============================================================
-// RunAwaiter — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
-//   if (!co_await RunAwaiter{ptz, ptz.moveTo(g)}) co_return false;          // 单台，不取材
-//   const auto r = co_await RunAwaiter{{a, fa}, {b, fb}};                   // 多台 join
-//   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 按位取材
-// **单据与结果都归本器所有**（2026-09-06：RunItem 退役后本器不再借协程帧的地方存账）：
+// RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
+//   if (!co_await RunAwaiter{gmb, gmb.moveTo(g)}) co_return false;      // 单台，不取材
+//   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire()}, // 多卡同采 join
+//                                                    {b, b.acquire()}};
+//   if (const auto c = r.as<SqafCollector>(0)) ...                      // 再往型号取材
+//
+// **按族模板化（2026-09-09）**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型
+// 由 `FamilyT::CollectorBase` 给出。这一步换掉了旧形制的 `RunOrder{DeviceBase&, StartFn}`
+// ——那时本器是非模板类，"启动一次 run"要同时知道设备型与收集器型，非模板类存不下，只能擦成
+// 一支闭包（`StartFn`，由 `Device::order` 唯一生产）。而**批量天然族内同质**（一台云台带多张
+// 卡同时开采），族基本身就是可存的类型，闭包遂无处可用：单据由**行为**变回**数据**，
+// `StartFn` / `Device::order` / `RunOrder` 三个词一起消失，"启动"退化成族口 `begin` 的一次虚调用。
+// 混族同批因此不再可能——**那正是这笔交易付出去的东西**，而它零客户（曾只活在探针里）。
+//
+// **单据与结果都归本器所有**：
 //   · 单据 orders_ 值持有——它们只在本器活着的期间被用到（下单在 onSuspend、撤单在析构）；
 //   · 结果 results_ 是**本器与诸铃共持的份额**，故迟到的铃写进去也安全，而 await_resume 在本器
 //     析构前把它拷出来交给协程体。诸铃遂**不再捕协程帧上的任何东西**，寿命是形式属性而非论证。
 // ============================================================
+template <typename FamilyT>
 class RunAwaiter final : public AwaiterBase
 {
 public:
-    // 单台（最常见）：括号形，与 TryLock 收设备引用同形。
-    RunAwaiter(DeviceBase &dev, StartFn start) : RunAwaiter({RunOrder{dev, std::move(start)}}) {}
+    using ColT = typename FamilyT::CollectorBase;
 
-    // 多台 join：花括号名单形，任意型号任意台数（族口把型号擦干净了，名单天然同质）。
-    RunAwaiter(std::initializer_list<RunOrder> orders)
+    // 一份下单单据：交给哪台设备 + 一只已造好的斗。纯聚合，无方法、无状态、无政策。
+    struct Order
+    {
+        FamilyT &dev;
+        std::shared_ptr<const ColT> proto;
+    };
+
+    // 单台（最常见）：括号形，与 TryLock 收设备引用同形。
+    RunAwaiter(FamilyT &dev, std::shared_ptr<const ColT> proto)
+        : RunAwaiter({Order{dev, std::move(proto)}})
+    {
+    }
+
+    // 多台 join：花括号名单形，同族任意型号任意台数（型号已擦到族基，名单天然同质）。
+    RunAwaiter(std::initializer_list<Order> orders)
         : orders_(orders), results_(std::make_shared<Results>(orders.size()))
     {
     }
@@ -406,19 +418,20 @@ public:
     // 有账必已收场（设备交付即自行拆机），无账则"可能还在跑、也可能早停了"，一律停一次。
     // 这是自觉的取舍：**热路径**（正常交付）一个 if 走完；**冷路径**多停一次的代价只是 Device
     // 再判一遍，而它幂等、验锁、防重入。用降低冷路径判断精度，换掉一个要处处同步的在跑标志位。
+    // 停机走 `dev.device()`——族基不在 DeviceBase 那条链上（旁挂形制），故经它交出的面来调。
     ~RunAwaiter()
     {
         for (std::size_t i = 0; i < orders_.size(); ++i)
-            if (!(*results_)[i])              // 无账 = 没收场
-                orders_[i].dev.stop(lock_);   // 令牌由本器出示（一帧一枚，收在这儿）
+            if (!(*results_)[i])                     // 无账 = 没收场
+                orders_[i].dev.device().stop(lock_); // 令牌由本器出示（一帧一枚，收在这儿）
     }
 
     // **遮蔽基类的 await_resume**：本器的 co_await 值是那批结果，不是一个裸 bool——结局即载荷。
     // 基类那份仍在（试锁 / 定时两家用），此处不是覆写而是同名遮蔽：co_await 按具体型静态解析。
-    [[nodiscard]] RunResults await_resume() const { return RunResults(*results_); }
+    [[nodiscard]] RunResults<ColT> await_resume() const { return RunResults<ColT>(*results_); }
 
 private:
-    using Results = std::vector<std::shared_ptr<const Collector>>;
+    using Results = std::vector<std::shared_ptr<const ColT>>;
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
@@ -438,8 +451,9 @@ private:
             // 遍历对下单顺序、同步与否一概免疫。
             // 账本**按份额共持**（诸铃与本器同持一份，拷的只是引用计数）：铃能否写账不再需要
             // "所有铃都死在 ~RunAwaiter 体内"这类论证，promote 得到就是活的。
-            if (!orders_[i].start(
-                    [resume, results = results_, i](std::shared_ptr<const Collector> c)
+            if (!orders_[i].dev.begin(
+                    orders_[i].proto,
+                    [resume, results = results_, i](std::shared_ptr<const ColT> c)
                     {
                         if (!c)
                         {
@@ -457,13 +471,19 @@ private:
         return true;          // 全员收下即挂起
     }
 
-    // 诸单（值持有：只在本器活着的期间用到）。RunOrder 有引用成员故不可赋值——本容器只构造、
+    // 诸单（值持有：只在本器活着的期间用到）。Order 有引用成员故不可赋值——本容器只构造、
     // 只遍历，不 assign 不 erase，够用。
-    const std::vector<RunOrder> orders_;
+    const std::vector<Order> orders_;
     // 账本：**本器与诸铃共持同一份**，一次分配、此后只动引用计数。出生态全空 = 全没成。
     const std::shared_ptr<Results> results_;
     // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
     // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
     std::weak_ptr<const DeviceLock> lock_;
 };
+
+// CTAD：`RunAwaiter{gmb, gmb.moveTo(t)}` 由第一实参定族（第二实参是非推导语境）。
+// 名单形（`RunAwaiter<DAQDeviceBase>{{a, ...}, {b, ...}}`）须显式写族——花括号里是 Order 的
+// 聚合初始化，推不出来。
+template <typename FamilyT>
+RunAwaiter(FamilyT &, std::shared_ptr<const typename FamilyT::CollectorBase>) -> RunAwaiter<FamilyT>;
 
