@@ -247,7 +247,7 @@ private:
     // 启动命令 → 再起表。超时重试全程不出协程。
     void restart()
     {
-        const auto old = run_.load(); // ① 读现状
+        auto old = run_.load(); // ① 读现状（CAS 要可写 expected，故非 const——同 dispatch_ 那处）
         if (!old)
             return; // run 已结（交付 / 拆机）→ 静默，表不再起
         // ② 造新斗 + 拷回调 → 组一份**全新的不可变状态**（原地改 old 是不行的：worker 正读着它）。
@@ -257,8 +257,11 @@ private:
         // ③ 比较并交换：**必须 CAS 不能 store**——若这中间 worker 已把状态摘走（交付）或
         //    teardown 已清空，store 会把一个已了结的 run **复活成僵尸**（无人再促发、无人再拆）。
         //    CAS 失败即那两件事之一已发生，本次重发作废，且**不再起表**。
-        auto expected = old;
-        if (!run_.compare_exchange_strong(expected, next))
+        //    **首参是出参不是入参**：`compare_exchange_strong(T &expected, T desired)` 按非 const
+        //    引用收它，**失败时把当时的实际值写回去**（那正是"失败即告诉你现在是什么"）。故
+        //    `old` 不能是 const，且失败路的 `old` 已被改写成现值、绝不可再用——本口失败即返回，
+        //    此后只读 next，故直接把 old 交出去即可，不必另立一个只为过一遍类型的局部量。
+        if (!run_.compare_exchange_strong(old, next))
             return;
         send(next->collector->buildStart()); // ④ 重发启动命令
         // ⑤ 起表——**非正时限即不设表**（NoWatchdogMs，见 RunBase.h）：结构上没有终点的 run
