@@ -166,8 +166,15 @@ public:
     //    擦除是刻意的：下游模块（设备的完成回调、令牌的取消回调、表的到点回调）**不必认识等待
     //    器、也不必认识本类**——收一个 std::function<void(bool)> 就够，组合的类型全程不外露。
     //    **结局钉死成 bool，基类遂非模板**：三家等待器（试锁 / 定时 / 一批 run）的结局都只有
-    //    "成没成"一件事，载荷各自另走（Run 的份额寄存在诸单的槽里）。曾以 DataT 参数化，
-    //    但三个实参清一色是 bool——那是形制不是预留，收掉后取消铃也才好复用 Resumer。
+    //    "成没成"一件事。曾以 DataT 参数化，但三个实参清一色是 bool——那是形制不是预留，收掉后
+    //    取消铃也才好复用 Resumer。
+    //    **载荷不走本通道，也不该走**（2026-09-09 复核）：一批 run 的成品要**逐格增量**攒
+    //    （诸铃各写各的格，攒齐才促发一次），而本类的 Cell 只在促发那一拍写一次——载荷塞进
+    //    Resumer 只会让同一份东西存两处。故 Run 的账本由**等待器自持并与诸铃共持**
+    //    （`RunAwaiter::results_`），本通道对它只是一记门铃：`cell_->ok` 那个值 RunAwaiter
+    //    压根不读（它遮蔽了下面的 await_resume，交回 `RunResults<ColT>`）。**不读的那份不是
+    //    第二本账**——两账相争的前提是两账都被查。
+    //    （旧注写"份额寄存在诸单的槽里"，那是 RunItem 时期；该类 2026-09-06 已退役。）
     using Resumer = std::function<void(bool)>;
 
     AwaiterBase(const AwaiterBase &) = delete;
@@ -428,6 +435,11 @@ public:
 
     // **遮蔽基类的 await_resume**：本器的 co_await 值是那批结果，不是一个裸 bool——结局即载荷。
     // 基类那份仍在（试锁 / 定时两家用），此处不是覆写而是同名遮蔽：co_await 按具体型静态解析。
+    // **这就是"斗怎么传上来"的答案**：下行的是原型，上行的是 `start` 照原型现造、worker 喂满
+    // 的**另一只**（两只结构性地不是同一个，见 DeviceBase.h::start）。整条链——
+    //   worker CAS 摘状态 → `st->done(st->collector)` → 本器的铃写第 i 格 → 攒齐促发一次
+    //   → 本口把账本拷出来交给协程体。
+    // 基类那个 bool 在这条链上只是门铃，`cell_->ok` 本口一眼都不看。
     [[nodiscard]] RunResults<ColT> await_resume() const { return RunResults<ColT>(*results_); }
 
 private:
