@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm> // ranges::all_of（判齐谓词）
 #include <coroutine>
 #include <functional>
 #include <memory>
@@ -399,6 +400,20 @@ public:
     // 地方（一次性，随协程恢复取走）。二者不是两份账——攒的那份攒完即定，交的那份只被读一次。
 
 private:
+    // 判齐：**全格皆满才算这批成了**。提成具名静态的三个理由：
+    // ① 铃里原本内嵌一个三行循环，把"判败 / 记账 / 判齐 / 促发"四件事的界限糊住了；具名之后
+    //    铃恰好是四行，一行一件；
+    // ② 它是**纯谓词**——不碰任何成员。`static` 把这一点变成编译器管的事，于是铃仍然一个成员
+    //    都不捕（"铃不捕等待器"是本器寿命安全的根据，见类注）；
+    // ③ 账本"满 ⟺ 这批成了"从此有唯一落点：`await_resume` 交出去的那支名单是空是满，与本口
+    //    是同一条尺子。
+    // **空名单在此不可达**（`onSuspend` 先挡了空名单 ⇒ 压根没有铃），故不为 `all_of` 的"空集
+    //    恒真"另写特例；"没下单就谈不上成"那一判由账本恒空、调用面 `r.empty()` 承担。
+    [[nodiscard]] static bool allSettled(const Results &results) noexcept
+    {
+        return std::ranges::all_of(results, [](const auto &c) { return c != nullptr; });
+    }
+
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
@@ -427,10 +442,8 @@ private:
                             return;
                         }
                         (*results)[i] = std::move(c); // ② 记账
-                        for (const auto &p : *results)
-                            if (!p)
-                                return; // ③ 还有空格：不促发
-                        resume(*results); // ④ 齐了：整本提交 + 恢复（此后它必是满的）
+                        if (allSettled(*results))     // ③ 判齐
+                            resume(*results); // ④ 齐了：整本提交 + 恢复（此后它必是满的）
                     },
                     lock))
                 return false; // 拒收：已启动者随本器析构撤单
