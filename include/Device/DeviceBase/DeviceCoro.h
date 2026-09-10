@@ -318,28 +318,32 @@ private:
 };
 
 // ============================================================
-// RunOrder<FamilyT> — **一份单据，三格**：交给哪台设备、下发的是哪只斗、收回来的是哪只斗。
-// 它既是**入参**（构造等待器时填前两格）也是**返回对象**（`await_resume` 交回整本，第三格已填）。
+// RunOrder<FamilyT> — **一份单据，两格**：交给哪台设备、那一格斗。
+// 它既是**入参**（构造等待器时填原型）也是**返回对象**（`await_resume` 交回整本，斗已换成成品）。
 //
-// **第三格（结果）住在单据里是 2026-09-10 的定案，此前被我否过一次**，理由是"迟到的铃会往已释放
-// 内存写"。那条反对针对的是"单据是等待器的普通成员"，而本轮 `orders_` 自套 `shared_ptr`、诸铃
-// 弱观测——寿命故事与从前那本独立账本一模一样，反对遂不成立。**换来的是一件真东西**：设备与它
-// 的结果在返回值里**成对**，多卡同采时 `for (auto &o : r) o.dev.consume(lock, o.result, …)`，
-// 不必靠"下标与下单顺序对应"这种人的约定。
+// **斗那一格只有一个（2026-09-10 二并一）**：下单时装原型，判齐后被成品顶替。从前是
+// `{proto, result}` 两格同型，而**两个同型字段用位置编码一个状态**，正是本轮一路在删的东西
+// （同 `RunResults::operator bool` 之于空态）。"我是原型还是成品"改由**斗自己答**——
+// `Collector::settled()`，一只斗既是参数又是结果，那个区分本就该长在它身上。
+// **原型的信息不会丢**：`makeSelf` 把 const 指示区照抄进新斗，故成品里本就带着"我下的什么单"
+// （云台的指令角在自家 `meta_` 里）。我 09-09 说"留着第二格好比对指令角与实测角"，那条不成立。
 //
-// **三格都得是值/份额，不能是引用**：`RunAwaiter{daq, daq.acquire()}` 里那支份额是**临时量**，
-// 若第二格写成 `const 族斗 &`，全表达式一结束就悬空。设备那格是引用则安全——设备由装配根值持有，
+// **两格都得是值/份额，不能是引用**：`RunAwaiter{daq, daq.acquire()}` 里那支份额是**临时量**，
+// 若斗那格写成 `const 族斗 &`，全表达式一结束就悬空。设备那格是引用则安全——设备由装配根值持有，
 // 活得比任何一次 run 长。
-// **第二格留着不删**：它是"我下的什么单"，与第三格"我收到什么"配成一对（云台可比对指令角与
-// 实测角）。它在 run 启动之后对机制层已无用，但对读结果的人有用。
+//
+// **结果住在单据里是 2026-09-10 的定案，此前被我否过一次**，理由是"迟到的铃会往已释放内存写"。
+// 那条反对针对的是"单据是等待器的普通成员"，而本轮 `orders_` 自套 `shared_ptr`、诸铃弱观测
+// ——寿命故事与从前那本独立账本一模一样，反对遂不成立。**换来的是一件真东西**：设备与它的结果
+// 在返回值里**成对**，多卡同采时 `for (auto &o : r) o.dev.consume(lock, o.collector, …)`，
+// 不必靠"下标与下单顺序对应"这种人的约定。
 template <typename FamilyT>
 struct RunOrder
 {
     using ColT = typename FamilyT::CollectorBase;
 
     FamilyT &dev;                          // 交给哪台（族基引用；装配根值持有，寿命必长于本次 run）
-    std::shared_ptr<const ColT> proto;     // 下发的斗（下单时填）
-    std::shared_ptr<const ColT> result;    // 收回的斗（判齐时由铃填；空 = 这一单还没成）
+    std::shared_ptr<const ColT> collector; // 下单时是原型，判齐后是成品（`settled()` 分辨两者）
 };
 
 // ── 一批 run 的账本就是**那本单据**，**不另立第二个类型**
@@ -351,7 +355,7 @@ struct RunOrder
 //    取消 / 空名单）交的都是 `{}`。于是 **空 ⟺ 没成** 结构性成立，判断只发生一次、且发生在它
 //    本来就发生的地方。调用面遂是 `if (r.empty()) co_return false;`——与 TryLock 的
 //    `lock.expired()` 同形：**结局即载荷，用载荷自己的空态表达没成，不另设一份账**。
-//    取材归使用端不变：`std::dynamic_pointer_cast<const SqafCollector>(r[0].result)` 直写
+//    取材归使用端不变：`std::dynamic_pointer_cast<const SqafCollector>(r[0].collector)` 直写
 //    （原 `as<C>(i)` 那点糖随类一并消失——全栈只有三处用它，而同文件里更多处本就直写）。
 //    **两本账并作一本**（2026-09-10）：从前单据与账本是两个 shared 对象，各有一条寿命、各被弱
 //    观测一次；如今**单据就是账本**——铃弱观测的、写的、扫的、交的是同一个对象。少一个概念、
@@ -392,7 +396,7 @@ public:
 
     // 单台（最常见）：括号形，与 TryLock 收设备引用同形。
     RunAwaiter(FamilyT &dev, std::shared_ptr<const ColT> proto)
-        : RunAwaiter({Order{dev, std::move(proto), nullptr}})
+        : RunAwaiter({Order{dev, std::move(proto)}})
     {
     }
 
@@ -411,8 +415,8 @@ public:
     ~RunAwaiter()
     {
         for (const Order &o : *orders_)
-            if (!o.result)                    // 无账 = 没收场
-                o.dev.device().stop(lock_);   // 令牌由本器出示（一帧一枚，收在这儿）
+            if (!o.collector->settled())    // 斗还没收齐 = 这一单没收场
+                o.dev.device().stop(lock_); // 令牌由本器出示（一帧一枚，收在这儿）
     }
 
     // **await_resume 直接继承**（2026-09-09 基类复活 DataT 之后不再遮蔽）：本器的 co_await 值
@@ -442,8 +446,13 @@ private:
     //    特例；"没下单就谈不上成"那一判由账本恒空、调用面 `r.empty()` 承担。
     [[nodiscard]] static bool allSettled(const Orders &orders) noexcept
     {
-        // 第三个实参是**投影**：先取出每单的 result，再拿它跟 nullptr 比。仍然零闭包。
-        return std::ranges::find(orders, nullptr, &Order::result) == orders.end();
+        // 闭包在此回来了：谓词要**两跳**（解份额、再问斗），投影给不出这个形状。上一版靠
+        // `find(orders, nullptr, &Order::result)` 免掉闭包，那是"空指针即未成"时的便宜；
+        // 如今"成没成"由斗自己答，多一跳就多一支 lambda——换来的是单据少一格，划算。
+        // 判空是防御：族口造的斗恒非空，而空原型会在 `begin` 处被拒收（转型不中 ⇒ 返 false），
+        // 那条路压根挂不起来，故此处到不了空。
+        return std::ranges::all_of(orders, [](const Order &o)
+                                   { return o.collector && o.collector->settled(); });
     }
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
@@ -472,7 +481,7 @@ private:
             //  令牌的取消铃、表的到点铃都只拿得到一支 Resumer，它们无从判断等待器死没死。
             //  本铃这一跳与它并非重复论证：本铃问的是账本，它问的是续体，只是二者同生共死。）
             if (!(*orders_)[i].dev.begin(
-                    (*orders_)[i].proto,
+                    (*orders_)[i].collector, // 此刻它还是原型
                     [resume, ledger = std::weak_ptr(orders_), i](std::shared_ptr<const ColT> c)
                     {
                         const auto orders = ledger.lock();
@@ -483,7 +492,7 @@ private:
                             resume({}); // ① 空份额 = 本单没成 ⇒ 整批没成，不必等齐
                             return;
                         }
-                        (*orders)[i].result = std::move(c); // ② 记账（填本单第三格）
+                        (*orders)[i].collector = std::move(c); // ② 记账：成品顶替原型
                         if (allSettled(*orders))            // ③ 判齐
                             resume(*orders); // ④ 齐了：整本提交 + 恢复（此后每单三格皆满）
                     },

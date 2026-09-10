@@ -106,7 +106,8 @@ public:
     explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
 
     // [worker] 进料 + 判齐一口：true = 两轴皆达成本次意图。
-    bool feed(const QByteArray &raw) override
+    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
+    bool onFeed(const QByteArray &raw) override // 可变点：基类的 feed 记标记后转本口
     {
         using namespace McztVocab;
         if (raw.size() != UpSize)
@@ -135,6 +136,8 @@ public:
             axisDone(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart, angle_[1], tiltSpeedCode_);
         return panDone && tiltDone;
     }
+
+    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
     [[nodiscard]] Actuation measured() const override { return {angle_[0], angle_[1]}; }

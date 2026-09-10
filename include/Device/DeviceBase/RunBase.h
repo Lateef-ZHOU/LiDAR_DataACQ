@@ -69,7 +69,7 @@ private:
 // 这条界线不是风格，是**协变返回的边界**：
 //   · 交付路递的是 `shared_ptr<const 某收集器>`——**份额能一路上行全靠本类是非模板基类**，
 //     族基（GMBCollector / DAQCollector）与协程侧的账本都站在这条链上；
-//   · feed / buildStart / buildStop / timeoutMs 的返回型都与"谁在实现"无关（bool / 命令表 /
+//   · onFeed / buildStart / buildStop / timeoutMs 的返回型都与"谁在实现"无关（bool / 命令表 /
 //     毫秒数），放虚口一字不损；
 //   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。**协变返回只对指针与
 //     引用成立，对值类型不成立**——写成虚口就只能返基类份额，Device 遂要下行转型；想保住具体
@@ -82,8 +82,9 @@ private:
 //   顺带堵死拼错名字那条静默路：从前 `buildstop()` 会安静地退回基类的空表，如今 `override`
 //   当场编不过。四只收集器全是 final，去虚化照旧，虚调用那笔顾虑是空的。）
 //
-// **feed 留虚的第二重理由是多态性**：消费端要对 `shared_ptr<const Collector>` 做
-// `dynamic_pointer_cast`（成品形制是型号知识，取材归使用端），那要求本类是多态类型。
+// **留虚的第二重理由是多态性**：消费端要对 `shared_ptr<const Collector>` 做
+// `dynamic_pointer_cast`（成品形制是型号知识，取材归使用端），那要求本类是多态类型——
+// `onFeed` 一口即足。
 //
 // **取件口不在契约里**：成品的形制是型号知识——帧型收集器攒出 QByteArray，到位型收集器攒出
 // 实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"是有损硬凑（旧 SqafDevice 曾 reinterpret_cast
@@ -98,9 +99,26 @@ private:
 class Collector
 {
 public:
-    // 进料 + 判齐一口 [worker]：true = 本料吃下后收齐（Device 随即 CAS 摘状态、投递交付）；
-    // false = 未齐继续收。型号侧副作用（盖帧时刻）落判齐当场（返 true 的那次）。
-    virtual bool feed(const QByteArray &raw) = 0;
+    // 进料 + 判齐一口 [worker]：true = 已收齐（Device 随即 CAS 摘状态、投递交付）；false = 未齐
+    // 继续收。**非虚，是 NVI 的皮**：皮下只做一件事——把"收齐了"记在斗自己身上。
+    // **为什么斗要自己记（2026-09-10）**：一只斗**既是参数又是结果**——下单时它是原型，交付时它
+    // 是成品。既然同一个类型担两个角色，"我是哪一个"就该由它自己答，而不是靠调用方另立一个字段
+    // 用位置去编码（编排层的单据原先正是 `{proto, result}` 两格同型，本裁并作一格）。
+    // **一份账**：标记只由本口在 `onFeed` 返 true 的那一刻写，与"触发交付"是同一个事件同一次判断
+    // ——不是让各型号再从自己的状态里独立算一遍（那会是四份互相要对得上的账）。
+    // 收齐之后不再进料：`onFeed` 不会被二次调用。今日它本就到不了（判齐当场 CAS 摘桩，此后
+    // worker 见空槽即 idle），本行是把"到不了"变成"调不着"。
+    bool feed(const QByteArray &raw)
+    {
+        if (!settled_)
+            settled_ = onFeed(raw);
+        return settled_;
+    }
+
+    // 这只斗是**成品**（收齐过）还是**原型**（从未进料）[判齐后跨线程只读]。
+    // 跨线程安全性与 `frame()` 之类的取件口同源：worker 写在前、CAS 摘桩 + 队列投递给出
+    // happens-before，此后只在主线程读。
+    [[nodiscard]] bool settled() const noexcept { return settled_; }
 
     // 启动命令表 [主]：空表 = 无启动协议（常发流的采集卡即如此），连发口对空表零次循环。
     [[nodiscard]] virtual QList<QByteArray> buildStart() const = 0;
@@ -117,6 +135,15 @@ public:
     //   std::shared_ptr<Self> makeSelf() const;  造一只同参数的新斗（换斗即重试；只读指示区）
     //   返回型须带自身具体型，而协变返回只认裸指针与引用、不认 shared_ptr——这是它进不了本类
     //   的全部理由（写成虚口就只能返基类份额，Device 遂要下行转型）。
+
+private:
+    // 可变点：吃一口料，返"吃下这口之后收齐了没"。**私有虚**（NVI：派生只实现、不调用）。
+    // 型号侧副作用（盖帧时刻）仍落判齐当场——返 true 的那一次。
+    virtual bool onFeed(const QByteArray &raw) = 0;
+
+    // 收齐标记 [worker 写一次 / 主线程读]。**住基类私有**：派生够不着，遂无从与 onFeed 的
+    // 返回值不一致——"一份账"由访问控制兑现，不靠自觉。
+    bool settled_ = false;
 
 protected:
     Collector() = default; // 契约基类不单独成活

@@ -173,7 +173,8 @@ public:
     // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
     // SqafDevice::onStream 同形（同一份上抛，两灶的读法本就该一致）。
     // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
-    bool feed(const QByteArray &frame) override
+    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
+    bool onFeed(const QByteArray &frame) override // 可变点：基类的 feed 记标记后转本口
     {
         if (frame.size() < PelcoFrame::Size)
             return false; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
@@ -200,6 +201,8 @@ public:
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
+
+    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame

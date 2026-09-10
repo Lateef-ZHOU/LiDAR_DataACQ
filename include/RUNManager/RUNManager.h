@@ -127,7 +127,7 @@ private:
                  const bool save, const QDateTime &sessionTime, const QString &tag,
                  const bool sync)
     {
-        daq_.consume(lock, framed[0].result, moved[0].result, save,
+        daq_.consume(lock, framed[0].collector, moved[0].collector, save,
                      AcqSaver::sessionDir(sessionTime, tag),
                      sync);
     }
