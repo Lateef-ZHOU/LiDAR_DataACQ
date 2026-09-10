@@ -126,8 +126,10 @@ public:
     // 文件名用；本处是观察到"齐"的第一现场，故章由本斗盖，不留给下游"别忘了盖"的坑）。
     // **不掏斗**：判齐即 Device CAS 摘状态，worker 此后再不会喂这只斗，成品就是料斗本身。
     // 消费（投处理器）**不在此处**：收齐了由 Device 在主线程虚派发给官邸（onCollected）。
-    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
-    bool onFeed(const QByteArray &raw) override // 可变点：基类的 feed 记标记后转本口
+    // 成品 ⟺ 盖过章。`frameTime_` 正是"收齐"那一刻的唯一记录，故本口与 feed 的返回值同源。
+    [[nodiscard]] bool settled() const override { return frameTime_.isValid(); }
+
+    bool feed(const QByteArray &raw) override
     {
         buf_.append(raw);
         if (buf_.size() < HfnlConfig::allSpecByte)
@@ -136,7 +138,6 @@ public:
         return true; // 齐了：Device 随即 CAS 摘状态、投递主线程交付
     }
 
-    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口（契约里没有取件口：成品形制是型号知识）──
     // **凑齐与否由料斗自答**：齐了给成品，没齐给空——不设第二个成员记"齐没齐"。返值而非

@@ -146,8 +146,10 @@ public:
     // [worker] 进料 + 判齐一口：长度 / 魔数 / 包序任一不合规即丢弃继续收（false）。
     // 帧号变了（含首包：frameId_ 出生态为空，天然判"变了"）即**弃旧启新**：计数归零，本帧
     // 从头收起。缓冲不清——理由与代价见类注。
-    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
-    bool onFeed(const QByteArray &raw) override // 可变点：基类的 feed 记标记后转本口
+    // 成品 ⟺ 盖过章（同 HfnlCollector）：`frameTime_` 是"收齐"那一刻的唯一记录。
+    [[nodiscard]] bool settled() const override { return frameTime_.isValid(); }
+
+    bool feed(const QByteArray &raw) override
     {
         if (raw.size() != geo_.packetSize)
             return false; // 长度不对：不认
@@ -174,7 +176,6 @@ public:
         return true; // 齐了
     }
 
-    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层
     //    自行按 geo 解释形状）。──

@@ -1,5 +1,6 @@
 #pragma once
-#include <cmath> // lround（角→码）+ abs（判贴近目标）
+#include <cmath>    // lround（角→码）+ abs（判贴近目标）
+#include <optional> // 滑窗两格各自可空——"还没收到过"不得冒充"收到过 0"
 #include <utility>
 #include <QByteArray>
 #include <QList>
@@ -173,8 +174,7 @@ public:
     // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
     // SqafDevice::onStream 同形（同一份上抛，两灶的读法本就该一致）。
     // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
-    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
-    bool onFeed(const QByteArray &frame) override // 可变点：基类的 feed 记标记后转本口
+    bool feed(const QByteArray &frame) override
     {
         if (frame.size() < PelcoFrame::Size)
             return false; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
@@ -183,31 +183,46 @@ public:
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
         case SqafVocab::RxFrame::Longitude:
-            angle_[2] = angle_[0]; // 先滑窗
-            angle_[0] = SqafVocab::Code2Longitude(code); // 再写新值
+            hPrev_ = h_;                              // 先滑窗（首帧时它接到的是"空"）
+            h_ = SqafVocab::Code2Longitude(code);     // 再写新值
             break;
         case SqafVocab::RxFrame::Latitude:
-            angle_[3] = angle_[1];
-            angle_[1] = SqafVocab::Code2Latitude(code);
+            vPrev_ = v_;
+            v_ = SqafVocab::Code2Latitude(code);
             break;
         default:
             return false; // 非经纬度应答：不折窗、不判到位
         }
-        if (angle_[0] != angle_[2] || angle_[1] != angle_[3])
-            return false; // 速度未归零：仍在转
+        return settled();
+    }
+
+    // 判到位的**全部条件**，写成一处——`feed` 末尾直接返它，`settled()` 也就是它。
+    // 于是"收齐了没"全程只有**一个谓词**：feed 的返回值与本口读的是同一份状态。
+    // **"上一次"必须真的存在**（2026-09-10 修真 bug）：从前滑窗是 `double angle_[4] = {}`，
+    // 于是"没收到过"与"收到过 0.0"长得一模一样——第一条经度应答若恰好解出 0.0，
+    // `angle_[0] == angle_[2]` 当场成立，而纬度那半从未收到、`angle_[1] == angle_[3]` 也成立，
+    // 判到位遂在**第一帧**就返真。方向键连动（Direc 跳过角度容差那一支）首当其冲，角度定位到
+    // (0°, 0°) 同理。改 optional 之后，"没有上一次"结构性地不等于"上一次是 0"。
+    [[nodiscard]] bool settled() const override
+    {
+        if (!h_ || !hPrev_ || *h_ != *hPrev_)
+            return false; // 方位：没收够两次 / 两次不等 ⇒ 仍在转
+        if (!v_ || !vPrev_ || *v_ != *vPrev_)
+            return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(angle_[0] - meta_.target[0]) >= SqafConfig::angleTol ||
-             std::abs(angle_[1] - meta_.target[1]) >= SqafConfig::angleTol))
+            (std::abs(*h_ - meta_.target[0]) >= SqafConfig::angleTol ||
+             std::abs(*v_ - meta_.target[1]) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
 
-    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame
     // 时代的形制之债），今直接出作动量。实测角回喂标定时由使用端 dynamic_pointer_cast 取用。
-    [[nodiscard]] Actuation measured() const override { return {angle_[0], angle_[1]}; }
+    // **只在 settled() 之后有意义**：没收到过就交 0，那是占位不是读数（判到位从不看本口，
+    // 它读的是上面那两格 optional）。
+    [[nodiscard]] Actuation measured() const override { return {h_.value_or(0.0), v_.value_or(0.0)}; }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
@@ -234,7 +249,9 @@ private:
     // ── 指示区（const：出生即定，多线程只读）──
     const SqafMoveMeta meta_; // 本次运动的意图（成命令 / 判到位都以它为参照）
     // ── 收集区（[仅 worker] 可写）──
-    // [仅 worker] 判到位专用滑窗 [cur_h, cur_v, prev_h, prev_v]——**四长**是因为判"速度归零"
-    // 要拿当前值跟上一次比。实时回显那一灶只需两长（见 SqafDevice::onStream），两灶各持各的。
-    double angle_[4] = {};
+    // 判到位专用滑窗：每轴两格（当前 / 上一次），**四格各自可空**——判"速度归零"要拿当前值跟
+    // 上一次比，而"还没收到过"必须与"收到过 0.0"分得开（见 arrived() 的修 bug 注）。
+    // 实时回显那一灶只需当前值（见 SqafDevice::onStream），两灶各持各的。
+    std::optional<double> h_, hPrev_; // 方位：当前 / 上一次
+    std::optional<double> v_, vPrev_; // 俯仰：当前 / 上一次
 };

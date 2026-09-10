@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>   // std::abs（判贴近目标）
-#include <utility> // std::move
+#include <optional> // 最近一帧可空——"还没收到过"不得冒充"收到过全零"
+#include <utility>  // std::move
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
@@ -106,8 +107,7 @@ public:
     explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
 
     // [worker] 进料 + 判齐一口：true = 两轴皆达成本次意图。
-    private: // 可变点降私有（NVI：派生只实现、不调用）——公开的是基类那张非虚的皮 feed
-    bool onFeed(const QByteArray &raw) override // 可变点：基类的 feed 记标记后转本口
+    bool feed(const QByteArray &raw) override
     {
         using namespace McztVocab;
         if (raw.size() != UpSize)
@@ -120,29 +120,45 @@ public:
         if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
             return false; // 累加和不符：不认（[2,17)——不含帧头帧尾、不含自身）
 
-        status_ = qFromBigEndian<quint16>(p + UpStatusOff);
-        panSpeedCode_ = qFromBigEndian<quint16>(p + UpPanSpeedOff);
-        tiltSpeedCode_ = qFromBigEndian<quint16>(p + UpTiltSpeedOff);
-        angle_[0] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
-        angle_[1] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
+        last_ = Report{.status = qFromBigEndian<quint16>(p + UpStatusOff),
+                       .panSpeedCode = qFromBigEndian<quint16>(p + UpPanSpeedOff),
+                       .tiltSpeedCode = qFromBigEndian<quint16>(p + UpTiltSpeedOff),
+                       .pan = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
+                       .tilt = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff))};
+        return settled();
+    }
 
-        // **两轴是两个独立维度，各判各的，与真才算到位**（本云台的判据规范）。
-        // 逐轴判据只对"本次 run 对这一轴的要求"负责：Hold / 告警复位 / 标零 那几档给**自己**
-        // 判真——它判的仍只是自己那一半，不代表整帧齐了。两个半边合取才是本斗的结论。
-        // 不写成 `a && b` 直接返：短路会让另一轴的判据在某些帧上根本不执行，读代码的人容易
-        // 误以为"另一轴不参与"。两个具名结果摆出来，两个维度就在字面上。
-        const bool panDone = axisDone(meta_.panMode, meta_.panStart, angle_[0], panSpeedCode_);
-        const bool tiltDone =
-            axisDone(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart, angle_[1], tiltSpeedCode_);
+    // 判到位的**全部条件**，写成一处——`feed` 末尾直接返它，`settled()` 也就是它。
+    // 于是"收齐了没"全程只有**一个谓词**：feed 的返回值与本口读的是同一份状态。
+    // **必须先有一帧**（2026-09-10 修真 bug）：从前实测量是 `double angle_[2] = {}` + 两个
+    // 零初始化的速度码，于是"没收到过"与"收到过全零"分不开——而 `Stop` 档判的正是
+    // `speedCode == 0`，`Position` 档在目标为 (0°, 0°) 时同样零差。一只**从未进料**的新斗因此
+    // 会当场自称到位。收进一格 optional 之后，那一类误判结构性不成立。
+    // **两轴是两个独立维度，各判各的，与真才算到位**（本云台的判据规范）。逐轴判据只对
+    // "本次 run 对这一轴的要求"负责：Hold / 告警复位 / 标零 那几档给**自己**判真——它判的仍只是
+    // 自己那一半，不代表整帧齐了。两个半边合取才是本斗的结论。
+    // 不写成 `a && b` 直接返：短路会让另一轴的判据在某些帧上根本不执行，读代码的人容易
+    // 误以为"另一轴不参与"。两个具名结果摆出来，两个维度就在字面上。
+    [[nodiscard]] bool settled() const noexcept override
+    {
+        if (!last_)
+            return false; // 还没收到过任何有效帧：谈不上到位
+        const bool panDone = axisDone(meta_.panMode, meta_.panStart, last_->pan, last_->panSpeedCode);
+        const bool tiltDone = axisDone(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart,
+                                       last_->tilt, last_->tiltSpeedCode);
         return panDone && tiltDone;
     }
 
-    public: // 恢复：本口之后仍是收集器的公开面（取件口 / 指示区读口）
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
-    [[nodiscard]] Actuation measured() const override { return {angle_[0], angle_[1]}; }
-    // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。
-    [[nodiscard]] quint16 status() const noexcept { return status_; }
+    // **只在 settled() 之后有意义**：没收到过就交 0，那是占位不是读数（判到位从不看本口，
+    // 它读的是下面那格 optional）。
+    [[nodiscard]] Actuation measured() const override
+    {
+        return last_ ? Actuation{last_->pan, last_->tilt} : Actuation{0.0, 0.0};
+    }
+    // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。没收到过即 0。
+    [[nodiscard]] quint16 status() const noexcept { return last_ ? last_->status : quint16{0}; }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
@@ -193,10 +209,19 @@ private:
         return false; // 穷尽之外：不认（枚举被扩时宁可不判齐，也不误判）
     }
 
+    // 一帧上报的全部内容。**五个字段同生同灭**（同一帧解出来的），故收成一格而不是五个平行
+    // 成员——"这一帧存不存在"于是只有一个答案，不必让五个零值各自去装"我还没被写过"。
+    struct Report
+    {
+        quint16 status = 0;        // BIT 状态字
+        quint16 panSpeedCode = 0;  // 设备码，判"停没停"只看是不是 0，不必转工程量
+        quint16 tiltSpeedCode = 0;
+        double pan = 0.0;          // 方位角（°）
+        double tilt = 0.0;         // 俯仰角（°）
+    };
+
     const McztMoveMeta meta_; // 本次运动的意图（判到位以它为参照）
-    // [仅 worker] 最近一帧的实测量。**不设滑窗**：速度是设备直报的，不必反推。
-    double angle_[2] = {};        // [0]=方位角 [1]=俯仰角（°）
-    quint16 panSpeedCode_ = 0;    // 设备码，判"停没停"只看是不是 0，不必转工程量
-    quint16 tiltSpeedCode_ = 0;
-    quint16 status_ = 0;
+    // [仅 worker] 最近一帧的上报；**空 = 还没收到过任何有效帧**。**不设滑窗**：速度是设备直报
+    // 的，不必反推。
+    std::optional<Report> last_;
 };
