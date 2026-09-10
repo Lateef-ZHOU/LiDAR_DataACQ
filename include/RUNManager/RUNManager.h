@@ -122,12 +122,13 @@ private:
     // 取用即可——从前那两句 `as<族基>(i)` 的运行期下行转型不再需要（槽位与族的对应从人的约定
     // 变成静态类型的事实）。
     void deliver(const std::weak_ptr<const DeviceLock> &lock,
-                 const std::vector<std::shared_ptr<const DAQCollector>> &framed,
-                 const std::vector<std::shared_ptr<const GMBCollector>> &moved,
+                 const std::vector<RunOrder<DAQDeviceBase>> &framed,
+                 const std::vector<RunOrder<GMBDeviceBase>> &moved,
                  const bool save, const QDateTime &sessionTime, const QString &tag,
                  const bool sync)
     {
-        daq_.consume(lock, framed[0], moved[0], save, AcqSaver::sessionDir(sessionTime, tag),
+        daq_.consume(lock, framed[0].result, moved[0].result, save,
+                     AcqSaver::sessionDir(sessionTime, tag),
                      sync);
     }
 
