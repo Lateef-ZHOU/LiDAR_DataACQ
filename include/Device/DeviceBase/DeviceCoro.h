@@ -407,11 +407,16 @@ private:
     //    都不捕（"铃不捕等待器"是本器寿命安全的根据，见类注）；
     // ③ 账本"满 ⟺ 这批成了"从此有唯一落点：`await_resume` 交出去的那支名单是空是满，与本口
     //    是同一条尺子。
-    // **空名单在此不可达**（`onSuspend` 先挡了空名单 ⇒ 压根没有铃），故不为 `all_of` 的"空集
-    //    恒真"另写特例；"没下单就谈不上成"那一判由账本恒空、调用面 `r.empty()` 承担。
+    // **写成 find 而不是 all_of + 谓词**：`all_of` 收的是可调物，那就得现造一支 lambda 才有地方
+    //    给元素起名；而**要找的东西本来就是"一个空格"**，`find` 收值，值就是 `nullptr`。于是
+    //    正面语义（找不到空格 = 齐了）与算法选型对上，也不必为一个谓词开一个闭包。
+    //    （`std::identity` 之类的现成谓词在此不可用：`shared_ptr::operator bool` 是 explicit，
+    //    过不了 `boolean-testable` 那道约束。C++23 的 `ranges::contains` 更贴，但本工程是 C++20。）
+    // **空名单在此不可达**（`onSuspend` 先挡了空名单 ⇒ 压根没有铃），故不为"空集恒真"另写
+    //    特例；"没下单就谈不上成"那一判由账本恒空、调用面 `r.empty()` 承担。
     [[nodiscard]] static bool allSettled(const Results &results) noexcept
     {
-        return std::ranges::all_of(results, [](const auto &c) { return c != nullptr; });
+        return std::ranges::find(results, nullptr) == results.end(); // 找不到空格 = 齐了
     }
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
