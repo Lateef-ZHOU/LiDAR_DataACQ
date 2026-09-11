@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <memory>
 #include <utility>
 #include <QByteArray>
@@ -41,13 +42,6 @@ public:
     {
     }
 
-    // 斗出口：本卡形状 geo 是官邸自带的出生属性，落盘参数已随 consume 搬到消费侧，故零参。
-    // 调用面通常走族口 `daq.acquire()`。
-    [[nodiscard]] std::shared_ptr<LidarQCollector> makeCollector() const
-    {
-        return std::make_shared<LidarQCollector>(geo_);
-    }
-
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
     //
@@ -66,15 +60,28 @@ public:
     }
 
 private:
-    // 采集卡族口之一（NVI 可变点）：本卡的形状 geo 是官邸出生属性，积分时长走 sendParams
-    // 直发口不属于本次 run，故造斗零参。
-    [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector() const override
+    // 采集卡族口之一（NVI 可变点）。造斗本身零参（形状 geo 是官邸出生属性），但本口还要
+    // 落实族口带下来的**累积时间**——本卡把它当**卡上的常设值**（`sendParams` 一条命令），
+    // 不进斗、不属于任何一次 run，故不能像国实卡那样交给收集器。
+    // **只在变化时发**：族口每采一帧就调一次，而这是个常设值；不设这道闸就会按帧率往卡上重发
+    // 同一个值。`sentAccum_` 记的是"已经告诉过卡的那个数"，与卡上的实际值一一对应。
+    // （原先还有一个公开的零参 `makeCollector()`，与本口逐字相同且**零外部调用者**，
+    //  2026-09-11 折叠进来。）
+    [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector(std::optional<int> accumSec) override
     {
-        return makeCollector();
+        if (accumSec && accumSec != sentAccum_)
+        {
+            sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(*accumSec));
+            sentAccum_ = accumSec;
+        }
+        return std::make_shared<LidarQCollector>(geo_);
     }
 
 
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
+    // [主] 已经告诉过卡的那个累积时间；空 = 从没设过。**它是卡上那个值的镜像**，不是本次 run
+    // 的参数——故住官邸而不进斗（与国实卡恰好相反，两卡对同一个概念的落地形式本就不同）。
+    std::optional<int> sentAccum_;
 
 };

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <memory>
 #include <QDateTime>
 #include <QObject>
@@ -56,32 +57,32 @@ public:
     // 采集时长不经本层：它是**型号自己的**参数（国实卡编进启动命令并据以算看门狗，国耀卡是
     // 常发流压根没有这概念），由型号专属 UI 直接设在那台卡上。本层只说"采一帧"。
     bool startFixedAcq(const Actuation &zeroPose, const double worldAzimuth,
-                       const double worldElevation, const bool save, QString tag)
+                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         FixedAxisPlan plan(zeroPose, worldAzimuth, worldElevation, gmb_.model());
         if (!ready(plan.valid()))
             return false;
-        acqCoro_.reset(new DeviceCoro(runFixedCoro(plan, kSettleSec, save, std::move(tag))));
+        acqCoro_.reset(new DeviceCoro(runFixedCoro(plan, kSettleSec, save, std::move(tag), accumSec)));
         return true;
     }
 
     bool startCycleAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
-                       const double worldElevation, const bool save, QString tag)
+                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         FourAxisPlan plan(zeroPose, worldAzimuths, worldElevation, gmb_.model());
         if (!ready(plan.valid()))
             return false;
-        acqCoro_.reset(new DeviceCoro(runCycleCoro(plan, kSettleSec, save, std::move(tag))));
+        acqCoro_.reset(new DeviceCoro(runCycleCoro(plan, kSettleSec, save, std::move(tag), accumSec)));
         return true;
     }
 
     bool startSnakeAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
-                       const double worldElevation, const bool save, QString tag)
+                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         FourAxisPlan plan(zeroPose, worldAzimuths, worldElevation, gmb_.model());
         if (!ready(plan.valid()))
             return false;
-        acqCoro_.reset(new DeviceCoro(runSnakeCoro(plan, kSettleSec, save, std::move(tag))));
+        acqCoro_.reset(new DeviceCoro(runSnakeCoro(plan, kSettleSec, save, std::move(tag), accumSec)));
         return true;
     }
 
@@ -135,7 +136,7 @@ private:
     // ╔══ 定轴：到位一次，原地死循环采集 ════════════════════════════════════╗
     // 云台不再动，故那只到位斗**一直复用**——朝向恒定，重新问一次也是同一个答案。
     // 永不发同步位 ⇒ 环里的束攒得再多也不反演，整条 run 共用一个 sessionTime。
-    DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag)
+    DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
@@ -167,7 +168,7 @@ private:
         while (true)
         {
             appStatus_.showMessage(QString("定轴采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
-            const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
+            const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
@@ -179,7 +180,7 @@ private:
 
     // ╔══ 循环四轴：0,1,2,3 循环，同步位打在末束 ═════════════════════════════╗
     // 轮末从 3 回到 0 要跨零（本云台无滑环），那一跳落在测量窗口之外。
-    DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag)
+    DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
@@ -207,7 +208,7 @@ private:
                 co_return false;
             }
             appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
-            const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
+            const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
@@ -224,7 +225,7 @@ private:
     // 0,1,2,3,2,1,0,1,2,3,… —— 首束（那个 0）不发同步位，此后每到端点发一次。
     // **两次同步之间恰好 kBeams−1 束**，而处理器的环有 kBeams 格，活下来的那一格正好是另一个
     // 端点 ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
-    DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag)
+    DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
@@ -254,7 +255,7 @@ private:
                 co_return false;
             }
             appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
-            const auto framed = co_await RunAwaiter{daq_, daq_.acquire()};
+            const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
                 appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");

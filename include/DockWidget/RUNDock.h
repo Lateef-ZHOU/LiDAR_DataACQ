@@ -203,18 +203,14 @@ private slots:
     // 跨层：开始采集（停止直接 PMF 到 &RUNManager::stopAcq，无需槽）。
     void onFixedStart()
     {
-        // 采集时长是**型号自己的**参数（国实卡编进启动命令并据以算看门狗），故直接设在那台卡
-        // 上，不经编排层——本 Dock 是 UI，认识型号是正当的（型号知识的两个合法落脚点之一）。
-        hub_.hfnl().setDurationSec(fixed.duration.value());
         // 定轴 = 单世界目标：零位姿态 Actuation{方位/高度/翻滚} + 方位角 + 高度角。
         runManager_.startFixedAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(),
                                    fixed.zeroRoll.value()},
                                   fixed.hAngle.value(), fixed.vAngle.value(), /*save=*/true,
-                                  QStringLiteral("FixedAxis"));
+                                  QStringLiteral("FixedAxis"), fixed.duration.value());
     }
     void onFourStart()
     {
-        hub_.hfnl().setDurationSec(four.duration.value()); // 型号参数，理由同定轴页
         // 四轴 = 4 个世界方位角共用一个高度角。**扫描方式两选一**：
         //   · 蛇形（默认）—— 0,1,2,3,2,1,0,… 往复，省掉轮末跨零绕回近一圈那一跳（本云台无
         //     滑环）。用户反映循环式效率太低，正是被那一跳拖的。
@@ -224,10 +220,10 @@ private slots:
         const QVector<double> az{four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()};
         if (four.snake.value())
             runManager_.startSnakeAcq(zero, az, four.vAngle.value(), /*save=*/true,
-                                      QStringLiteral("FourAxis"));
+                                      QStringLiteral("FourAxis"), four.duration.value());
         else
             runManager_.startCycleAcq(zero, az, four.vAngle.value(), /*save=*/true,
-                                      QStringLiteral("FourAxis"));
+                                      QStringLiteral("FourAxis"), four.duration.value());
     }
 
     // 纯 UI：从工具页导入标定（把 siteCalib 只读输出拷进采集页零位三元组）

@@ -1,5 +1,6 @@
 #pragma once
 #include <QDateTime>
+#include <optional>
 #include <QString>
 #include <memory>
 #include <utility>
@@ -50,12 +51,23 @@ public:
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单 = **交出一只斗**（数据，不是行为）。**零参**——采集本身的参数（积分时长、增益、
-    // 卡的形状）是型号自己的事，落盘的参数是**消费侧**的事（见 consume），下单只说"采一帧"。
-    // 调用面 `co_await RunAwaiter{daq, daq.acquire()}`。
-    // （2026-09-09：本口从前返 `StartFn` 一支擦除闭包，与 begin 是同一口；等待器改按族模板化
-    //  之后族基本身就是可存的类型，闭包无处可用，遂拆成"造斗 + 启动"两口。）
-    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire() = 0;
+    // 下单 = **交出一只斗**（数据，不是行为）。落盘那几样是**消费侧**的事（见 consume），
+    // 不进本口；卡的形状是官邸出生属性，也不进。本口只带**累积时间**。
+    // 调用面 `co_await RunAwaiter{daq, daq.acquire(sec)}`。
+    //
+    // **累积时间为什么够格进族口**（2026-09-11 复议，推翻 2026-09-06 的"有一族成员填不出"）：
+    // 两张卡都有这个概念，而且是同一件物理事——卡累积这么久再吐一张谱。当初判它填不出，是只
+    // 看了国实卡把它编进 run、没看见国耀卡有 `CmdAccumulationTime = 0x01` 这条直发命令。
+    // **落地形式两家不同，故收 optional 而不是收 int**：
+    //   · 国实卡 —— per-run 参数，进斗（喂 timeoutMs，并预留给 buildStart）；
+    //   · 国耀卡 —— 卡上的常设值，`sendParams` 发一条，不属于任何一次 run。
+    //   给了就按各自的方式落实，不给就沿用各自当下的值。**"不给"不等于"不发启动命令"**——
+    //   启动命令是触发这次采集的东西，累积时间将来是编**进**那条命令的一个字段，两者不互为条件。
+    //
+    // **不设默认实参**：默认实参按**静态类型**解析，而本口既经族基调（编排层）又经官邸调
+    // （型号专属 UI）——基类给了默认、覆写方没给，拿官邸调就会"实参太少"。与其两处各写一遍再
+    // 指望它们不漂移，不如让"我不指定"显式写成 `acquire({})`。
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(std::optional<int> accumSec) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
@@ -118,9 +130,9 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire() final
+    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(std::optional<int> accumSec) final
     {
-        return this->makeAcqCollector(); // 具体份额隐式上行成族份额
+        return this->makeAcqCollector(accumSec); // 具体份额隐式上行成族份额
     }
 
     // （`order` 已随 GMBDevice::order 一并退役，理由见那边。）
@@ -158,7 +170,9 @@ public:
 private:
     // **型号唯一要填的一口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
     // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector() const = 0;
+    // **非 const**：型号在此不止是造斗——国耀卡要把累积时间作为常设值发下去（族口 acquire
+    // 本就注明"下单不是只读动作"）。
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(std::optional<int> accumSec) = 0;
 
     // 处理器（值成员：声明即所有权，与设备同生同死；断线重连期间图表与累积数据都在）。
     // 声明在派生类而非 Device<> 里，故销毁序是"处理器先亡、Handle 后亡"——与改造前一致

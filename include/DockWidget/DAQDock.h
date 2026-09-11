@@ -156,11 +156,10 @@ private:
             showMsg_(QString("开始采集 (%1 秒)%2...")
                          .arg(durationSec)
                          .arg(save ? "（落盘）" : "（不落盘）"));
-            // 采集参数在斗里（本卡的积分时长），落盘参数在 consume 上——超时不出协程（看门狗
-            // 在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
+            // 采集参数**随下单走**（累积时间进族口），落盘参数在 consume 上——超时不出协程
+            // （看门狗在 Device 内换斗重发），故本层的 while 纯粹是"循环采集"。
             auto &daq = hub_.hfnl();
-            daq.setDurationSec(durationSec);
-            const auto framed = co_await RunAwaiter{daq, daq.acquire()};
+            const auto framed = co_await RunAwaiter{daq, daq.acquire(durationSec)};
             if (framed.empty())
             {
                 showMsg_("采集卡 任务失败 / 设备断开 / 测试取消");
