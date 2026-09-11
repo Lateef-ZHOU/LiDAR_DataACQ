@@ -174,10 +174,12 @@ public:
     // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
     // SqafDevice::onStream 同形（同一份上抛，两灶的读法本就该一致）。
     // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
-    bool feed(const QByteArray &frame) override
+    // 可变点：吃一口应答。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
+private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    void onFeed(const QByteArray &frame) override
     {
         if (frame.size() < PelcoFrame::Size)
-            return false; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
+            return; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
         const auto *p = reinterpret_cast<const quint8 *>(frame.constData());
         const quint16 code = qFromBigEndian<quint16>(p + 4);
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
@@ -191,10 +193,11 @@ public:
             v_ = SqafVocab::Code2Latitude(code);
             break;
         default:
-            return false; // 非经纬度应答：不折窗、不判到位
+            return; // 非经纬度应答：不折窗、不判到位
         }
-        return settled();
     }
+
+public: // 恢复：本口之后仍是收集器的公开面
 
     // 判到位的**全部条件**，写成一处——`feed` 末尾直接返它，`settled()` 也就是它。
     // 于是"收齐了没"全程只有**一个谓词**：feed 的返回值与本口读的是同一份状态。

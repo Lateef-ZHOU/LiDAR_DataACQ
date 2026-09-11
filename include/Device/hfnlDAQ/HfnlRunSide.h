@@ -139,14 +139,16 @@ public:
     // 上面画）。五十四裁把它搬进收集器用的就是这条理由，别搬回去。
     [[nodiscard]] bool settled() const override { return buf_.size() >= HfnlConfig::allSpecByte; }
 
-    bool feed(const QByteArray &raw) override
+    // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
+private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    void onFeed(const QByteArray &raw) override
     {
         buf_.append(raw);
-        if (buf_.size() < HfnlConfig::allSpecByte)
-            return false; // 未攒够：继续收
-        frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻
-        return true; // 齐了：Device 随即 CAS 摘状态、投递主线程交付
+        if (settled())
+            frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻
     }
+
+public: // 恢复：本口之后仍是收集器的公开面
 
 
     // ── 型号自定读口（契约里没有取件口：成品形制是型号知识）──

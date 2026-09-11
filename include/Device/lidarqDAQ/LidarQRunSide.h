@@ -157,17 +157,19 @@ public:
     //  兜着，而按状态判连这条都不必倚赖。）
     [[nodiscard]] bool settled() const override { return count_ == geo_.packetsPerFrame(); }
 
-    bool feed(const QByteArray &raw) override
+    // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
+private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    void onFeed(const QByteArray &raw) override
     {
         if (raw.size() != geo_.packetSize)
-            return false; // 长度不对：不认
+            return; // 长度不对：不认
         if (std::memcmp(raw.constData(), LidarQConfig::HeaderSign, sizeof(LidarQConfig::HeaderSign)) != 0)
-            return false; // 魔数不对：不认
+            return; // 魔数不对：不认
         const auto *bytes = reinterpret_cast<const uchar *>(raw.constData());
         const quint16 frameId = qFromBigEndian<quint16>(bytes + LidarQConfig::FrameIdOffset);
         const quint16 packetIndex = qFromBigEndian<quint16>(bytes + LidarQConfig::PacketIndexOffset);
         if (packetIndex < 1 || packetIndex > geo_.packetsPerFrame())
-            return false; // 包序越界：不认
+            return; // 包序越界：不认
 
         if (!frameId_ || frameId != *frameId_) // 新帧（含首包）：弃旧启新
         {
@@ -178,11 +180,11 @@ public:
         const int base = (packetIndex - 1) * geo_.bytesPerPacket();
         std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());
         ++count_;
-        if (count_ != geo_.packetsPerFrame())
-            return false; // 未收满：继续收
-        frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
-        return true; // 齐了
+        if (settled())
+            frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
     }
+
+public: // 恢复：本口之后仍是收集器的公开面
 
 
     // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层

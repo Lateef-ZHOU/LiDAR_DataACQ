@@ -106,27 +106,29 @@ class McztCollector final : public GMBCollector
 public:
     explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
 
-    // [worker] 进料 + 判齐一口：true = 两轴皆达成本次意图。
-    bool feed(const QByteArray &raw) override
+    // [worker] 可变点：吃一口上报。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
+private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    void onFeed(const QByteArray &raw) override
     {
         using namespace McztVocab;
         if (raw.size() != UpSize)
-            return false; // 长度不对：不认
+            return; // 长度不对：不认
         const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
         if (p[0] != HeadHi || p[1] != HeadLo)
-            return false; // 帧头不对：不认
+            return; // 帧头不对：不认
         if (p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
-            return false; // 帧尾不对：不认
+            return; // 帧尾不对：不认
         if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
-            return false; // 累加和不符：不认（[2,17)——不含帧头帧尾、不含自身）
+            return; // 累加和不符：不认（[2,17)——不含帧头帧尾、不含自身）
 
         last_ = Report{.status = qFromBigEndian<quint16>(p + UpStatusOff),
                        .panSpeedCode = qFromBigEndian<quint16>(p + UpPanSpeedOff),
                        .tiltSpeedCode = qFromBigEndian<quint16>(p + UpTiltSpeedOff),
                        .pan = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
                        .tilt = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff))};
-        return settled();
     }
+
+public: // 恢复：本口之后仍是收集器的公开面
 
     // 判到位的**全部条件**，写成一处——`feed` 末尾直接返它，`settled()` 也就是它。
     // 于是"收齐了没"全程只有**一个谓词**：feed 的返回值与本口读的是同一份状态。
