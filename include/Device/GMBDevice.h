@@ -2,6 +2,7 @@
 #include "Algorithm/SO3.h"                // Actuation（作动量）/ GimbalModel（装配模型）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <memory>
+#include <optional>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
@@ -58,11 +59,29 @@ public:
     // 交出 DeviceBase 面（族模板层一行实现：`return *this;` 走隐式上行）。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单：把"去这个作动量"造成一只斗交出来。调用面 `co_await RunAwaiter{gmb, gmb.moveTo(t)}`。
+    // ── 安装标定：这台云台架在什么斜面上 ───────────────────────────────────────────
+    // **它是设备的属性，不是任务的参数**（2026-09-11 从编排层搬来）：云台架好就不动，直到重新
+    // 架设；而从前它每次采集都由 UI 经 RunPlan 递一遍，是"per-device 的事实当 per-run 参数传"。
+    // 形参是**世界系作动量**（三正交轴虚拟云台的 {方位, 高度, 翻滚}），即基座零位的朝向。
+    // 出生态是水平正北架设（全零），故没标定过也跑得动——只是世界系与云台系重合。
+    virtual void setMounting(const Actuation &zeroPose) = 0;
+
+    // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
+    // 空 = **够不着**（关节作动范围是 GimbalModel 的职责，如为保持世界水平需负俯仰）。
+    // 本口是给**建表方**的：它要先把一批世界角逐个算出来才谈得上校验与排序（本云台无滑环，
+    // 排序键必须是云台水平角——世界方位角升序 ≠ 云台水平角升序，安装一旋转圆序就被转了相位）。
+    [[nodiscard]] virtual std::optional<Actuation> solve(const Actuation &worldTarget) const = 0;
+
+    // 下单：把"指向世界的这个方向"造成一只斗交出来。
+    // 调用面 `co_await RunAwaiter{gmb, gmb.moveTo(world)}`。
+    // **收的是世界角，不是作动量**（2026-09-11 改）：换算连同安装标定一并归本族，调用方遂不必
+    // 认识 GimbalModel，也不必知道这台云台架得正不正。
+    // **够不着就返空份额**：`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。建表方
+    // 若想早知道，先用 `solve` 问一遍即可（那正是它排序时顺手要算的）。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) = 0;
+    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const Actuation &worldTarget) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（被占 / 未连 / 正忙 /
     // 斗不是本型号的）。回调按族级形参收，交进机制层时隐式换壳（上行，恒安全）。
@@ -70,8 +89,9 @@ public:
                                      DoneFn<GMBCollector> done,
                                      const std::weak_ptr<const DeviceLock> &lock) = 0;
 
-    // 本台云台的装配模型（轴序 / 符号 / 作动范围）。const：纯查询。
-    [[nodiscard]] virtual const GimbalModel &model() const = 0;
+    // （**`model()` 已退出族口，2026-09-11**：它唯一的族级消费者是 RunPlan，而换算既已归族层
+    //  实现，编排层就完全不必认识 GimbalModel 了。装配模型降为**私有可变点**，仍由官邸提供，
+    //  只是不再对外。真要用时再放出来，眼下不留零客户的口。）
 
 protected:
     GMBDeviceBase() = default;
@@ -102,9 +122,25 @@ public:
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
-    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &target) final
+    void setMounting(const Actuation &zeroPose) final { mounting_ = zeroPose; }
+
+    // 换算一次写定，两家云台共用：世界目标 → 基座系 → 本台作动量。
+    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
+    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
+    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
+    [[nodiscard]] std::optional<Actuation> solve(const Actuation &worldTarget) const final
     {
-        return this->makeMoveCollector(target); // 具体份额隐式上行成族份额
+        static const WorldModel kWorld; // 无状态、无参数，一份够全栈用
+        return this->model().toAngles(kWorld.toOrientation(mounting_).inverse()
+                                      * kWorld.toOrientation(worldTarget));
+    }
+
+    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &worldTarget) final
+    {
+        const auto act = solve(worldTarget);
+        if (!act)
+            return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
+        return this->makeMoveCollector(*act); // 具体份额隐式上行成族份额
     }
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
@@ -123,7 +159,16 @@ public:
     }
 
 private:
-    // **型号唯一要填的一口**：照本次目标造一只斗（速度等型号侧默认值就地取自家宪法）。
+    // 可变点之一：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
+    // 注意形参是**云台作动量**不是世界角——世界换作动量那一步已由本层的 solve 做完。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const Actuation &target) const = 0;
+
+    // 可变点之二：本台云台的装配模型（轴序 / 符号 / 作动范围）。
+    // **私有**：它是本层算 solve 用的料，不是对外契约（2026-09-11 从族口降下来）。
+    [[nodiscard]] virtual const GimbalModel &model() const = 0;
+
+    // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
+    // **住族模板层而非官邸**：两家云台对"我架在哪"的处理一模一样，没有型号差异可言。
+    Actuation mounting_{0.0, 0.0, 0.0};
 };

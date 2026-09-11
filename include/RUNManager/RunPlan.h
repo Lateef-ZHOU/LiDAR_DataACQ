@@ -2,7 +2,8 @@
 #include <algorithm>
 #include <optional>
 #include <QVector>
-#include "Algorithm/SO3.h"          // Actuation / SO3 / WorldModel / GimbalModel
+#include "Algorithm/SO3.h"          // Actuation（世界系 / 云台系的作动量词汇）
+#include "Device/GMBDevice.h"       // GMBDeviceBase::solve（安装标定 + 逆运动学归设备）
 #include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 
 // ============================================================
@@ -13,9 +14,14 @@
 // ——单轴 / 循环四轴 / 蛇形四轴三条各有各的控制流，而计划的类型正好把"这条协程只收得下这种
 // 计划"钉在编译期，误配不必等到运行期才发现。
 //
-// **职责只有两件半**：反解（世界目标经零位标定换算成云台作动量）、校验（够不着即整计划无效）、
-// 排序（四轴按水平角升序）。**遍历顺序与同步位不在这儿**——那是任务的形状，归协程体：循环四轴
-// 走 0,1,2,3 循环，蛇形四轴走 0,1,2,3,2,1,0,… 往复。
+// **职责只有两件半**：校验（够不着即整计划无效）、排序（四轴按云台水平角升序）、以及把结果
+// 摆成协程收得下的形状。**反解本身已不在这儿**（2026-09-11）——安装标定连同逆运动学都归了设备
+// （`GMBDeviceBase::solve`），本类只是**建表方**：拿设备的换算当校验器与排序键。
+// **存的是世界角，排的是云台角**：协程拿到什么就 `moveTo(什么)`，而 `moveTo` 收世界角；但排序
+// 键必须是云台水平角——本云台无滑环跨不过 360°，而**世界方位角升序 ≠ 云台水平角升序**（安装一
+// 旋转，圆序只是被转了个相位）。两者不同源，故一个当键、一个入库。
+// **遍历顺序与同步位不在这儿**——那是任务的形状，归协程体：循环四轴走 0,1,2,3 循环，蛇形四轴
+// 走 0,1,2,3,2,1,0,… 往复。
 //
 // **蛇形的由来**：本云台无滑环，跨不过 360°。升序排列保证一轮里每步都是小幅正向移动，代价是
 // 轮末要逆时针绕回近一圈（用户反映效率太低）。蛇形连那一跳也省掉——走到端点就掉头往回采。
@@ -26,29 +32,31 @@
 
 namespace RunPlanDetail
 {
-    // 两版计划共用的一步：世界目标 → 云台作动量，按水平角升序。
-    // **范围校验在 model.toAngles 内**（关节作动范围是 GimbalModel 的职责，越界——如为保持世界
-    // 水平需负俯仰——返 nullopt），任一 nullopt 即整计划无效。
-    // 世界系 = 三正交轴虚拟云台；zeroPose 与世界目标皆其作动量。基座零位朝向 Rpose 一次算好复用。
+    // 两版计划共用的一步：**校验 + 排序**，产出一批可直接交给 `moveTo` 的世界目标。
+    // **校验**：`gmb.solve` 返空即够不着（关节作动范围是装配模型的职责，如为保持世界水平需负
+    // 俯仰），任一空即整计划作废——**在任何东西动起来之前**就报，这是本类存在的主要理由。
+    // **排序**：键取云台水平角（`(*act)[0]`），入库的却是世界角——两者不同源，见类注。
     [[nodiscard]] inline std::optional<QVector<Actuation>>
-    solve(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
-          const double worldElevation, const GimbalModel &model)
+    solve(const QVector<double> &worldAzimuths, const double worldElevation,
+          const GMBDeviceBase &gmb)
     {
-        const WorldModel world;
-        const SO3 Rpose = world.toOrientation(zeroPose);
-        const SO3 RposeInv = Rpose.inverse();
+        QVector<QPair<double, Actuation>> keyed; // {云台水平角（排序键）, 世界目标（入库）}
+        keyed.reserve(worldAzimuths.size());
+        for (const double az : worldAzimuths)
+        {
+            Actuation world{az, worldElevation};
+            const auto act = gmb.solve(world);
+            if (!act)
+                return std::nullopt; // 云台够不着 → 整计划作废
+            keyed.push_back({(*act)[0], std::move(world)});
+        }
+        std::sort(keyed.begin(), keyed.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
 
         QVector<Actuation> targets;
-        targets.reserve(worldAzimuths.size());
-        for (const double az : worldAzimuths) // R_gimbal = R_pose⁻¹·R_world，再反解到云台作动量
-        {
-            auto t = model.toAngles(RposeInv * world.toOrientation({az, worldElevation}));
-            if (!t)
-                return std::nullopt; // 云台够不着 → 整计划作废
-            targets.push_back(std::move(*t));
-        }
-        std::sort(targets.begin(), targets.end(),
-                  [](const Actuation &a, const Actuation &b) { return a[0] < b[0]; });
+        targets.reserve(keyed.size());
+        for (auto &k : keyed)
+            targets.push_back(std::move(k.second));
         return targets;
     }
 } // namespace RunPlanDetail
@@ -59,10 +67,9 @@ namespace RunPlanDetail
 class FixedAxisPlan final
 {
 public:
-    FixedAxisPlan(const Actuation &zeroPose, const double worldAzimuth, const double worldElevation,
-                  const GimbalModel &model)
+    FixedAxisPlan(const double worldAzimuth, const double worldElevation, const GMBDeviceBase &gmb)
     {
-        if (auto t = RunPlanDetail::solve(zeroPose, {worldAzimuth}, worldElevation, model))
+        if (auto t = RunPlanDetail::solve({worldAzimuth}, worldElevation, gmb))
         {
             target_ = std::move((*t)[0]);
             valid_ = true;
@@ -70,6 +77,7 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
+    // **世界目标**（交给 `moveTo`，由设备连同安装标定一并换算）。
     [[nodiscard]] const Actuation &target() const noexcept { return target_; }
 
 private:
@@ -87,12 +95,12 @@ public:
     // "计划束数 == 环长"上——首个同步位落在第 N 次写入，N 格环遂必被本轮写满。
     static constexpr int kBeams = WindProfile::kBeams;
 
-    FourAxisPlan(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
-                 const double worldElevation, const GimbalModel &model)
+    FourAxisPlan(const QVector<double> &worldAzimuths, const double worldElevation,
+                 const GMBDeviceBase &gmb)
     {
         if (worldAzimuths.size() != kBeams)
             return; // 目标数不对 → 无效（本类只受理恰好四个）
-        if (auto t = RunPlanDetail::solve(zeroPose, worldAzimuths, worldElevation, model))
+        if (auto t = RunPlanDetail::solve(worldAzimuths, worldElevation, gmb))
         {
             targets_ = std::move(*t);
             valid_ = true;
@@ -100,7 +108,7 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
-    // 第 i 束的云台作动量（i ∈ [0, kBeams)，已按水平角升序）。遍历顺序归协程体。
+    // 第 i 束的**世界目标**（i ∈ [0, kBeams)，已按**云台水平角**升序）。遍历顺序归协程体。
     [[nodiscard]] const Actuation &operator[](const int i) const { return targets_[i]; }
 
 private:

@@ -59,7 +59,11 @@ public:
     bool startFixedAcq(const Actuation &zeroPose, const double worldAzimuth,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
-        FixedAxisPlan plan(zeroPose, worldAzimuth, worldElevation, gmb_.model());
+        // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
+        // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
+        // 都写（现状是忠实照搬旧行为）。
+        gmb_.setMounting(zeroPose);
+        FixedAxisPlan plan(worldAzimuth, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
         acqCoro_.reset(new DeviceCoro(runFixedCoro(plan, kSettleSec, save, std::move(tag), accumSec)));
@@ -69,7 +73,11 @@ public:
     bool startCycleAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
-        FourAxisPlan plan(zeroPose, worldAzimuths, worldElevation, gmb_.model());
+        // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
+        // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
+        // 都写（现状是忠实照搬旧行为）。
+        gmb_.setMounting(zeroPose);
+        FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
         acqCoro_.reset(new DeviceCoro(runCycleCoro(plan, kSettleSec, save, std::move(tag), accumSec)));
@@ -79,7 +87,11 @@ public:
     bool startSnakeAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
-        FourAxisPlan plan(zeroPose, worldAzimuths, worldElevation, gmb_.model());
+        // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
+        // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
+        // 都写（现状是忠实照搬旧行为）。
+        gmb_.setMounting(zeroPose);
+        FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
         acqCoro_.reset(new DeviceCoro(runSnakeCoro(plan, kSettleSec, save, std::move(tag), accumSec)));

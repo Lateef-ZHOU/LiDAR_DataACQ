@@ -36,9 +36,12 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 
 public:
     using GMBDevice::GMBDevice;
+    // 装配模型（族层算 solve 用；2026-09-11 随族口收缩降为私有可变点）。
+    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
+
 
     // 云台族口之一（另一口 makeMoveCollector 在私有段）：装配模型，编排层算逆运动学要它。
-    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
+
 
     // 云台装配模型（「用哪个约定」的唯一落点，同 SqafDevice::kModel）：轴向/符号由
     // PanTiltModel 固定（pan 绕 -ẑ、tilt 绕 x̂，ENU），作动范围取**协议量程**——MCZT 的协议
