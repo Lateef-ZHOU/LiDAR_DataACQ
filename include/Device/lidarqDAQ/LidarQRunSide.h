@@ -147,6 +147,12 @@ public:
     // 帧号变了（含首包：frameId_ 出生态为空，天然判"变了"）即**弃旧启新**：计数归零，本帧
     // 从头收起。缓冲不清——理由与代价见类注。
     // 成品 ⟺ 盖过章（同 HfnlCollector）：`frameTime_` 是"收齐"那一刻的唯一记录。
+    // 成品 ⟺ 盖过章（同 HfnlCollector）：`frameTime_` 是"收齐"那一刻的唯一记录。
+    // **为什么不用 `count_ == geo_.packetsPerFrame()`**（看着更直接，但错）：`count_` 是**状态**
+    // 且**会回退**——`feed` 见到新帧号就把它清零。而本口问的是"这只斗曾经收齐过没有"，那是
+    // **跃迁**，只能单调。今天回退不了（判齐当场 CAS 摘桩，此后不再进料），但那是靠外部不变量
+    // 兜着；2026-09-10 两台云台的 settled 出事，病根正是拿可回退的状态冒充跃迁。
+    // 盖章是单调的，而且它就是那次跃迁的记录——判齐当场写，写完再没人碰。
     [[nodiscard]] bool settled() const override { return frameTime_.isValid(); }
 
     bool feed(const QByteArray &raw) override
