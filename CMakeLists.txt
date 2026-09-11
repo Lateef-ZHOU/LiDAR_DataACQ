@@ -92,6 +92,7 @@ set(INCLUDE_FILES
         # 与两张采集卡共用 pcap 就是明证（旧的 Pcap/ 与 Serial/ 两层遂撤销）。
         # 机制四件（分层：连接契约 → 运行契约 → 设备实现 → 协程编排）：
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/HandleBase.h    # Handle<ParamT,ConnT>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SoleOwner.h     # 独持强份额、只交弱观测（等待器的组合与账本共用）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/RunBase.h       # 运行层契约：Collector 基类 + CollectorLike 钉扣 + DoneFn / DeviceLock / NoWatchdogMs
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceBase.h    # DeviceBase 锁层 + Device<HandleT,CollectorT>（run 状态单槽 State + 看门狗 + start）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter 名单化 + SleepAwaiter + TryLock）

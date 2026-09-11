@@ -8,6 +8,7 @@
 #include <vector>
 #include <QTimer>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
+#include "Device/DeviceBase/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
 
 // ============================================================
 // DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器三家。
@@ -189,7 +190,7 @@ public:
 
         // 现造一支 Resumer：只弱观测组合——提交在前、促发在后，交换门保证一次性。
         // "尚未挂起"（递交期回滚）时门本就是空的：此时数据照收，只是无人可促。
-        const Resumer resume = [cell = std::weak_ptr(cell_)](DataT data)
+        const Resumer resume = [cell = cell_.weak()](DataT data)
         {
             const auto alive = cell.lock();
             if (!alive)
@@ -240,7 +241,11 @@ private:
     // promise（那会把 lock_ / final_suspend / 帧本身一并交出去，最小权限不成立）。
     virtual bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) = 0;
 
-    const std::shared_ptr<Cell> cell_ = std::make_shared<Cell>(); // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期
+    // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期。
+    // **`SoleOwner` 而非裸 `shared_ptr`**：那句"唯一"从前只靠 `const` + 注释撑着，而 `const`
+    // 只焊死改指向、拦不住 `auto keep = cell_;`。如今拷贝/赋值/搬家四门皆封，对外只出 weak
+    // ——"组合活不过本器"遂是类型说了算（见 SoleOwner.h）。
+    const SoleOwner<Cell> cell_;
 };
 
 // ============================================================
@@ -402,8 +407,7 @@ public:
 
     // 多台 join：花括号名单形，同族任意型号任意台数（型号已擦到族基，名单天然同质）。
     // **本器独持强份额、诸铃只弱观测**——那一跳 promote 同时答"等待器还在吗"与"账本在哪"。
-    RunAwaiter(std::initializer_list<Order> orders)
-        : orders_(std::make_shared<Orders>(orders))
+    RunAwaiter(std::initializer_list<Order> orders) : orders_(orders)
     {
     }
 
@@ -482,7 +486,7 @@ private:
             //  本铃这一跳与它并非重复论证：本铃问的是账本，它问的是续体，只是二者同生共死。）
             if (!(*orders_)[i].dev.begin(
                     (*orders_)[i].collector, // 此刻它还是原型
-                    [resume, ledger = std::weak_ptr(orders_), i](std::shared_ptr<const ColT> c)
+                    [resume, ledger = orders_.weak(), i](std::shared_ptr<const ColT> c)
                     {
                         const auto orders = ledger.lock();
                         if (!orders)
@@ -502,11 +506,12 @@ private:
     }
 
     // 诸单**即账本**（2026-09-10 两员并作一员）：**本器独持强份额，诸铃只弱观测**（与基类的
-    // Cell 同一形制）。一次分配；出生态第三格全空 = 全没成。**强持在本器**是刻意的——账本的寿命
-    // 遂恰是等待器的寿命，"迟到的铃写进一本没人读的账"这个状态结构性不存在（见 onSuspend 那一跳
-    // promote 的注）。`Order` 有引用成员故不可赋值——本容器只构造、只遍历、只改第三格，
+    // Cell 同一形制，同一个 `SoleOwner`）。一次分配；出生态那一格斗全是原型 = 全没成。
+    // **强持只在本器**是刻意的——账本的寿命遂恰是等待器的寿命，"迟到的铃写进一本没人读的账"
+    // 这个状态结构性不存在（见 onSuspend 那一跳 promote 的注）。从前这条只靠 `const` 加注释，
+    // 如今由类型兜底。`Order` 有引用成员故不可赋值——本容器只构造、只遍历、只改斗那一格，
     // 不 assign 不 erase，够用。
-    const std::shared_ptr<Orders> orders_;
+    const SoleOwner<Orders> orders_;
     // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
     // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
     std::weak_ptr<const DeviceLock> lock_;
