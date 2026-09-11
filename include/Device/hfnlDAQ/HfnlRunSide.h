@@ -127,15 +127,17 @@ public:
     // **不掏斗**：判齐即 Device CAS 摘状态，worker 此后再不会喂这只斗，成品就是料斗本身。
     // 消费（投处理器）**不在此处**：收齐了由 Device 在主线程虚派发给官邸（onCollected）。
     // 成品 ⟺ 盖过章。`frameTime_` 正是"收齐"那一刻的唯一记录，故本口与 feed 的返回值同源。
-    // 成品 ⟺ 盖过章。`frameTime_` 正是"收齐"那一刻的唯一记录，故本口与 feed 的返回值同源。
-    // （本卡的 `buf_.size() >= allSpecByte` 也单调、也能用；两卡统一取盖章，理由见
-    //  LidarQCollector::settled——那边的替代谓词会回退，不统一就得各记各的判据。）
+    // 本斗的数据**此刻齐不齐**。问的是状态不是履历——因为消费端要读的正是数据本身，
+    // "曾经齐过"对它没有意义（见 LidarQCollector::settled 的那条反例）。
+    // 取件口 `frame()` 用的是同一个谓词：**一个条件，两处用**，谓词与取件不可能各说各话。
+    // （不取 `frameTime_.isValid()`：那是"盖没盖过章"，与数据齐不齐是两件事——本卡两者恰好
+    //  一致[buf_ 只增不减]，但统一按数据判，不给"章在数据不在"留缝。）
     // **frameTime 不能交给协程生成**（对照 sessionTime 想过一次）：sessionTime 是编排层的
     // **决定**（"这轮会话从此刻算起"），任何线程任何时刻定都对；frameTime 是**测量**（"这一帧
     // 在 T 收满"），有唯一正确值，只有 worker 在判齐那一拍知道。协程恢复在跨线程队列投递之后，
     // 那时读表量到的是"主线程什么时候腾出手"——而主线程正是最忙的那个（六图 + VTK 3D 都在它
     // 上面画）。五十四裁把它搬进收集器用的就是这条理由，别搬回去。
-    [[nodiscard]] bool settled() const override { return frameTime_.isValid(); }
+    [[nodiscard]] bool settled() const override { return buf_.size() >= HfnlConfig::allSpecByte; }
 
     bool feed(const QByteArray &raw) override
     {
@@ -152,7 +154,7 @@ public:
     // const&：没齐那支是空的临时量；QByteArray 隐式共享，齐的那支只递引用计数、零深拷。
     [[nodiscard]] QByteArray frame() const
     {
-        return buf_.size() >= HfnlConfig::allSpecByte ? buf_ : QByteArray{};
+        return settled() ? buf_ : QByteArray{}; // 与判齐同一个谓词，不设第二份判据
     }
     // 帧时刻——**本斗的产物**：判齐那一拍由本斗盖章。落盘文件名 / 图表时间轴取它。
     [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
