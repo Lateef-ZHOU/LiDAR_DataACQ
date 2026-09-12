@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -158,8 +159,7 @@ private:
 // GimbalModel — 装配模型（关节列表）：作动量 ↔ 朝向
 //
 // 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节的（带符号）单位轴向按复合顺序排成一串。
-// 关节列表**就是模型的核心数据**，故 GimbalModel **IS-A** `std::vector<Joint>`（继承而非持有，轴数即
-// size()，不写死；每个 Joint 自带作动范围）。指数积(PoE)/旋量：
+// 关节列表**就是模型的核心数据**，轴数即表长、不写死；每个 Joint 自带作动范围。指数积(PoE)/旋量：
 //     R(θ₁,…,θ_N) = ∏ exp(θ_i[û_i]×)   （内旋=动轴=正序连乘）
 //
 // 正向 toOrientation 通用且简单，收在基类。**反向 toAngles = 真逆运动学**，通用解复杂度极高、可能
@@ -167,13 +167,30 @@ private:
 // 简单闭式**：正交轴子类(WorldModel/PanTiltModel)复用 protected intrinsicXYZ 提取；将来非正交轴子类
 // 另写 Paden–Kahan。**无 fromJoints**——一袋任意关节没有已知反解，不能是可实例化模型。
 //
+// **关节表由继承 `std::vector<Joint>` 改为私有持有**（2026-09-12）。原判是"关节列表就是模型的核心
+// 数据，故 IS-A"，改它的不是审美是一条编译错误：设备自本日起**继承**自己的装配模型（见
+// GMBDevice），于是 `SqafDevice` 也就 IS-A 一个 vector——而 Qt 的 `QMetaType::fromType<SqafDevice>`
+// 会探测"此型别可否相等比较"，它顺着基类找到了 `std::vector::operator==`、认定可行、再实例化，
+// 然后在 `std::equal` 里硬错：`Joint` 没有 `operator==`。**这是典型的 SFINAE 逃逸**——探测看得见
+// 声明、看不见体，一旦承诺就无从退回。
+// 顺带关掉的还有那扇更显眼的门：设备一旦 IS-A vector，任何拿着 `GMBDeviceBase&` 的人都能对一台
+// **正在跑**的云台 `clear()` / `push_back()` / `resize()`，而清空关节表会让 `orthoBasis()` 去读空表
+// 的第 0 个元素。私有继承本可封门，但本仓库判过私有继承禁用；改私有持有一举两清。
+// 代价：要自己开两扇**只读**门（axisCount / axis）——UI 的角度输入框确实要拿世界系那两根
+// 轴的作动范围当上下限。但**写入面全没了**，而这次要堵的恰恰就是写入面与那个惹事的 operator==。
+//
 // 「两个模型间换算」（世界↔云台）**不做成成员**——它是两台 model + 一个基座位姿的关系，不属于任一模型；
 // 就是几行 SO3 复合（`frame.toOrientation` / `inverse` / `toAngles`），在唯一用它的 RunPlan 里就地写。
 // ============================================================
-class GimbalModel : public std::vector<Joint>
+class GimbalModel
 {
 public:
     virtual ~GimbalModel() = default;
+
+    // 轴数 / 第 i 根关节（**只读**）：关节表改私有持有后留的两扇读口。外部真有客户——UI 的角度
+    // 输入框拿世界系那两根轴的作动范围当上下限（见 RUNDock）。写入口一概不开：关节表是构造期就定下的事实。
+    [[nodiscard]] std::size_t axisCount() const noexcept { return joints_.size(); }
+    [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
 
     // 作动量 → 朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
     [[nodiscard]] SO3 toOrientation(const Actuation &act) const;
@@ -183,13 +200,13 @@ public:
     [[nodiscard]] virtual std::optional<Actuation> toAngles(const SO3 &R) const = 0;
 
 protected:
-    explicit GimbalModel(std::vector<Joint> joints) : std::vector<Joint>(std::move(joints)) {}
+    explicit GimbalModel(std::vector<Joint> joints) : joints_(std::move(joints)) {}
 
     // 范围收口（供各子类 toAngles 末行收尾）：逐轴过 Joint::contains，任一越界即 nullopt。
     [[nodiscard]] std::optional<Actuation> checkRange(Actuation act) const
     {
-        for (std::size_t i = 0; i < size() && i < act.size(); ++i)
-            if (!(*this)[i].contains(act[i]))
+        for (std::size_t i = 0; i < joints_.size() && i < act.size(); ++i)
+            if (!joints_[i].contains(act[i]))
                 return std::nullopt;
         return act;
     }
@@ -201,6 +218,9 @@ protected:
 private:
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
     [[nodiscard]] LinAlg::Mat3 orthoBasis() const;
+
+    // 关节表 [主]：轴向 + 作动范围，按复合顺序排列。**私有持有**（见类注：从前是公开继承）。
+    std::vector<Joint> joints_;
 };
 
 // ── GimbalModel inline 实现（类外，header-only）─────────────────
@@ -208,8 +228,8 @@ inline SO3 GimbalModel::toOrientation(const Actuation &act) const
 {
     constexpr double D2R = SO3::kPi / 180.0;
     SO3 R; // 单位
-    for (std::size_t i = 0; i < size() && i < act.size(); ++i)
-        R = R * SO3::exp(act[i] * D2R * (*this)[i]); // 逐轴轴角指数(各保证正交)再复合
+    for (std::size_t i = 0; i < joints_.size() && i < act.size(); ++i)
+        R = R * SO3::exp(act[i] * D2R * joints_[i]); // 逐轴轴角指数(各保证正交)再复合
     return R;
 }
 
@@ -226,13 +246,20 @@ inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 
 inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 {
-    const LinAlg::Vec3 a0 = (*this)[0];
-    const LinAlg::Vec3 a1 = (*this)[1];
-    const LinAlg::Vec3 a2 = size() > 2 ? LinAlg::Vec3((*this)[2]) : LinAlg::Vec3::cross(a0, a1);
+    const LinAlg::Vec3 a0 = joints_[0];
+    const LinAlg::Vec3 a1 = joints_[1];
+    const LinAlg::Vec3 a2 = joints_.size() > 2 ? LinAlg::Vec3(joints_[2]) : LinAlg::Vec3::cross(a0, a1);
     return {a0.x(), a1.x(), a2.x(),
             a0.y(), a1.y(), a2.y(),
             a0.z(), a1.z(), a2.z()};
 }
+
+// ── GimbalModelLike：**装配模型的钉扣**（与契约同住，形制同 HandleLike / GMBCollectorLike）。
+// 两条要求：是 GimbalModel 的后代（PoE 正向 + 自写闭式反解都在那条链上），且**无参可造**——
+// 范围自 2026-09-12 起是图册的基本域而非设备行程，模型遂不带任何 per-device 参数，这才使得
+// "设备继承自己的装配模型"成立（继承来的基类子对象由默认构造就位，无从传参）。
+template <typename M>
+concept GimbalModelLike = std::derived_from<M, GimbalModel> && std::default_initializable<M>;
 
 // ============================================================
 // WorldModel — 世界系 ENU，本质是一台「三正交轴、内旋」的虚拟云台

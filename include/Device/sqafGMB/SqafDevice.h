@@ -21,21 +21,19 @@
 //      （此处是状态栏回显口）由本口就地绑上；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
-//   ③ 装配模型 kModel（作动范围取宪法）。
+//   ③ **在基类子句里声明自己是一台 pan-tilt 云台**（第三个模板实参 PanTiltModel）——
+//      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，理由同 Mczt：
+//      模型已不带参数，静态持有只剩"说自己是哪种"这一个作用。本卡的角度输入范围仍取宪法，
+//      消费者是 UI 校验器。
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
 // 文件后来改名 SerialHandle.h 是两件事）。
 // ============================================================
-class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
+class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector, PanTiltModel>
 {
     Q_OBJECT
 
 public:
     using GMBDevice::GMBDevice;
-
-    // 云台装配模型（「用哪个约定」的唯一落点）：三个欧拉角不足以定朝向，还需「轴序/内外旋/
-    // 符号」——本质是一个轴矩阵（GimbalModel）。轴向/符号由 PanTiltModel 类型固定（pan 绕
-    // -ẑ、tilt 绕 x̂，ENU），作动范围取常量店。
-    static const PanTiltModel kModel;
 
     // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
     // 回显是本官邸常态灶的事（见 onStream）。
@@ -63,10 +61,6 @@ public:
     bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
 
 private:
-    // 云台族的**几何可变点**（住族基 GMBDeviceBase）：交出本台的装配模型，世界↔云台的
-    // 换算由族基就地做完，真逆运动学则在模型自己的 toAngles 里。
-    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
-
     // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
     // 连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
     [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const Actuation &target) const override
@@ -105,7 +99,3 @@ private:
     double live_[2] = {}; // [仅 worker] 回显用当前朝向 [h, v]——只此一处读写，无竞态
 };
 
-// **无参**（2026-09-12）：PanTiltModel 的范围已改为图册的基本域，不再是设备行程。本云台的
-// 宪法（SqafConfig 的 0/360/0/90）与之逐字相同，故这一改对 sqaf 零影响；那四个常量仍在用，
-// 消费者换成了 UI 的角度输入校验器。
-inline const PanTiltModel SqafDevice::kModel{};

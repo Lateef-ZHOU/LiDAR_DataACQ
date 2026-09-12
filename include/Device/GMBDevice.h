@@ -8,7 +8,7 @@
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
-// GMBDevice<HandleT, CollectorT>（族级实现写一次）。
+// GMBDevice<HandleT, CollectorT, ModelT>（族级实现写一次）。
 //
 // **为什么要有族，以及族分在哪**：编排层要能对"任意型号、任意台数"的云台下单，那就得有一个
 // 能同时指向 SqafDevice 与 McztDevice 的指针 —— 即类型擦除，即非模板基类。而"是云台还是采集
@@ -18,7 +18,7 @@
 // **族是旁挂的，不串在设备链上**（2026-09-06 用户定案）：
 //     GMBDeviceBase（不继承任何东西）
 //     Device<HandleT, CollectorT> : DeviceBase : QObject      ← 机制链，一个字不动
-//     GMBDevice<HandleT, CollectorT> : Device<H,C>, GMBDeviceBase   ← 在此汇合
+//     GMBDevice<HandleT, CollectorT, ModelT> : Device<H,C>, GMBDeviceBase, ModelT  ← 在此汇合
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
@@ -121,9 +121,14 @@ public:
 
 private:
     // **本族唯一的几何可变点**（NVI：私有虚，派生只实现、不调用）：本台云台的装配模型——
-    // 轴序、符号、作动范围。官邸交出自己那份 static const 模型即可，换算由上面的 solve 做完。
+    // 轴序、符号、作动范围。换算由上面的 solve 做完。
     // （2026-09-11 从族口降为私有：它唯一的族级消费者是 RunPlan，而换算既已在族内做完，
     //  编排层就完全不必认识 GimbalModel 了。2026-09-12 随 solve 一同下沉到本类。）
+    //
+    // **它今天是一层转发皮，而且只写一遍**（族模板层 `return *this;`）：设备自 2026-09-12
+    // 起**继承**自己的装配模型，本口只是把那个基类子对象交出来。留着它是因为族基是
+    // **非模板**的，接不住 ModelT——除非族基自己也继承 GimbalModel，而那会与官邸那条继承
+    // 路径撞成菱形（得上虚拟继承，本仓无先例、且为一层皮不值）。擦除要一道虚派发，这就是那一道。
     [[nodiscard]] virtual const GimbalModel &model() const = 0;
 
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
@@ -144,8 +149,8 @@ protected:
 //    一遍。骨架里除了"造哪只斗"以外全是通用管线（完成回调怎么接、锁令牌怎么传、设备收不收），
 //    而那些是**机制层的词汇，官邸本不该认识**。于是官邸的义务降成一句"给我一只斗"。
 //    形制即 NVI：族口 moveTo 在此 final，可变点 makeMoveCollector 私有虚下放型号。
-template <HandleLike HandleT, GMBCollectorLike CollectorT>
-class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
+template <HandleLike HandleT, GMBCollectorLike CollectorT, GimbalModelLike ModelT>
+class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase, public ModelT
 {
 protected:
     using Base = Device<HandleT, CollectorT>;
@@ -190,6 +195,11 @@ private:
     // 可变点：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     // 注意形参是**云台作动量**不是世界角——世界换作动量那一步已由本层的 solve 做完。
-    // 本层唯一的可变点。（几何那个可变点 `model()` 住族基，见其注。）
+    // 本层唯一的可变点。（几何那个可变点 `model()` 住族基，由下面一行就地兑现。）
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const Actuation &target) const = 0;
+
+    // 几何可变点的兑现：**本类就是一台装配模型**，交出自己即可。
+    // 写在族层而非官邸：这一行对每个型号逐字相同，官邸的义务遂降成"在基类子句里说自己是哪种
+    // 云台"——`GMBDevice<PcapHandle, McztCollector, PanTiltModel>`，声明即绑定。
+    [[nodiscard]] const GimbalModel &model() const final { return *this; }
 };

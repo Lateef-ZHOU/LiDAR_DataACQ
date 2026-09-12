@@ -107,8 +107,8 @@ public:
             : zeroAzimuth("零位方位角（°）", AppConfig::SiteCalib::zeroAzimuth, AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax, m),
               zeroElevation("零位高度角（°）", AppConfig::SiteCalib::zeroElevation, AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax, m),
               zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
-              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, kWorld[0].min(), kWorld[0].max(), m),
-              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, kWorld[1].min(), kWorld[1].max(), m),
+              hAngle("方位角", AppConfig::RUNFixedAxis::hAngle, kWorld.axis(0).min(), kWorld.axis(0).max(), m),
+              vAngle("高度角", AppConfig::RUNFixedAxis::vAngle, kWorld.axis(1).min(), kWorld.axis(1).max(), m),
               duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
@@ -129,11 +129,11 @@ public:
               zeroRoll("零位翻滚角（°）", AppConfig::SiteCalib::zeroRoll, AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax, m),
               equidistant("等距约束", AppConfig::RUNFourAxis::equidistant, m),
               snake("蛇形扫描（往复，免轮末跨零绕回）", true, m),
-              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, kWorld[0].min(), kWorld[0].max(), m),
-              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, kWorld[0].min(), kWorld[0].max(), m),
-              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, kWorld[0].min(), kWorld[0].max(), m),
-              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, kWorld[0].min(), kWorld[0].max(), m),
-              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, kWorld[1].min(), kWorld[1].max(), m),
+              h1("方位角① （°）", AppConfig::RUNFourAxis::h1, kWorld.axis(0).min(), kWorld.axis(0).max(), m),
+              h2("方位角② （°）", AppConfig::RUNFourAxis::h2, kWorld.axis(0).min(), kWorld.axis(0).max(), m),
+              h3("方位角③ （°）", AppConfig::RUNFourAxis::h3, kWorld.axis(0).min(), kWorld.axis(0).max(), m),
+              h4("方位角④ （°）", AppConfig::RUNFourAxis::h4, kWorld.axis(0).min(), kWorld.axis(0).max(), m),
+              vAngle("高度角（°）", AppConfig::RUNFourAxis::vAngle, kWorld.axis(1).min(), kWorld.axis(1).max(), m),
               duration("累积时长（s）", HfnlConfig::durationDefault, HfnlConfig::durationMin, HfnlConfig::durationMax, m) {}
         DoubleParamForLineEdit zeroAzimuth;
         DoubleParamForLineEdit zeroElevation;
@@ -267,7 +267,9 @@ private slots:
         // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
         // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
         // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
-        const PanTiltModel &M = SqafDevice::kModel; // 物理云台模型住型号官邸（标定本就是对这台云台）
+        // **设备就是它自己的装配模型**（2026-09-12 改继承），故直接绑一个引用即可，
+        // 不必再经一个 static 成员——标定本就是对**这台**云台，拿到设备本体比拿到一张型号级的表更切题。
+        const PanTiltModel &M = hub_.sqaf(); // 隐式上行：SqafDevice IS-A PanTiltModel
         const WorldModel W;
         const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
         const QList<SiteCalibration::Sample> samples = {

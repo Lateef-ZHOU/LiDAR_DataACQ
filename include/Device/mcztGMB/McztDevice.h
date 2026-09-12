@@ -24,7 +24,10 @@
 //   ① 族口落地 makeMoveCollector：照作动量造一只两轴定位斗，速度取本夹宪法默认值。
 //      **这是本官邸目前唯一的下单口**。
 //   ② 常态灶 onStream：200Hz 自动上报**不因有没有 run 而中断**，实时角度直刷状态栏。
-//   ③ 装配模型 kModel（作动范围取协议量程——本协议自己写死了行程，不另立常量）。
+//   ③ **在基类子句里声明自己是一台 pan-tilt 云台**（第三个模板实参 PanTiltModel）——
+//      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承：模型自那天起
+//      不带任何参数（范围是图册的基本域，不是设备行程），静态持有遂只剩"说自己是哪种"这一个
+//      作用，而那件事继承说得更直白。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
 //
 // **2026-09-12 整批删除：五个 make*（通用 / 定位 / 扇扫 / 方位循环 / 停止）+ 两个 send*
 // （告警复位 / 标零）。** 七口零外部调用者，唯一使用者是 makeMoveCollector 调 makePosition，
@@ -34,17 +37,12 @@
 // 协议的。真需求（单轴复位、一轴定位另一轴扇扫、按 BIT 位分轴处置）一个都表达不了。
 // 重建等 UI 轮：那时才知道调用面真正要什么形状，现在补一批新的仍是猜。
 // ============================================================
-class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
+class McztDevice final : public GMBDevice<PcapHandle, McztCollector, PanTiltModel>
 {
     Q_OBJECT
 
 public:
     using GMBDevice::GMBDevice;
-
-    // 云台装配模型（「用哪个约定」的唯一落点，同 SqafDevice::kModel）：轴向/符号由
-    // PanTiltModel 固定（pan 绕 -ẑ、tilt 绕 x̂，ENU），作动范围取**协议量程**——MCZT 的协议
-    // 自己就写死了行程上下限，不像 Pelco-D 要另立常量。
-    static const PanTiltModel kModel;
 
 private:
     // 云台族可变点之一：照目标造一只**两轴同时定位**的斗。**速度取本夹宪法默认值**——族口只
@@ -57,10 +55,6 @@ private:
             McztPanMeta::position(target[0], McztConfig::panSpeedDefault),
             McztTiltMeta::position(target[1], McztConfig::tiltSpeedDefault));
     }
-
-    // 云台族的**几何可变点**（住族基 GMBDeviceBase）：交出本台的装配模型，世界↔云台的
-    // 换算由族基就地做完，真逆运动学则在模型自己的 toAngles 里。
-    [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。
     // 本云台 200Hz 自动上报，**不因有没有 run 而中断**——实时刷新的需求是实打实的，不该只在
@@ -86,7 +80,3 @@ private:
     double live_[2] = {};
 };
 
-// **无参**（2026-09-12）：PanTiltModel 的范围已改为图册的基本域，不再是设备行程，故这里也没有
-// 协议量程可填了。本协议的真实行程（方位 0~360°、俯仰 -2~+92°）仍住 McztVocab，并在
-// `PanAngle2Code` / `TiltAngle2Code` 的钳位处真正执行——那才是发给电机的最后一道闸。
-inline const PanTiltModel McztDevice::kModel{};
