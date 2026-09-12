@@ -105,5 +105,7 @@ private:
     double live_[2] = {}; // [仅 worker] 回显用当前朝向 [h, v]——只此一处读写，无竞态
 };
 
-inline const PanTiltModel SqafDevice::kModel{SqafConfig::panMin, SqafConfig::panMax,
-                                             SqafConfig::tiltMin, SqafConfig::tiltMax};
+// **无参**（2026-09-12）：PanTiltModel 的范围已改为图册的基本域，不再是设备行程。本云台的
+// 宪法（SqafConfig 的 0/360/0/90）与之逐字相同，故这一改对 sqaf 零影响；那四个常量仍在用，
+// 消费者换成了 UI 的角度输入校验器。
+inline const PanTiltModel SqafDevice::kModel{};

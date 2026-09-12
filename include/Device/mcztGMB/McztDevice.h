@@ -86,7 +86,7 @@ private:
     double live_[2] = {};
 };
 
-// 作动范围直取协议量程：MCZT 的协议写死了行程（方位 0~360°、俯仰 -2~+92°），那既是协议
-// 事实也是这台云台的物理事实，不另开第二本账（对照 SqafConfig 要单列，因 Pelco-D 不编码行程）。
-inline const PanTiltModel McztDevice::kModel{McztVocab::PanAngleMin, McztVocab::PanAngleMax,
-                                            McztVocab::TiltAngleMin, McztVocab::TiltAngleMax};
+// **无参**（2026-09-12）：PanTiltModel 的范围已改为图册的基本域，不再是设备行程，故这里也没有
+// 协议量程可填了。本协议的真实行程（方位 0~360°、俯仰 -2~+92°）仍住 McztVocab，并在
+// `PanAngle2Code` / `TiltAngle2Code` 的钳位处真正执行——那才是发给电机的最后一道闸。
+inline const PanTiltModel McztDevice::kModel{};

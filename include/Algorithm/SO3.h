@@ -258,24 +258,46 @@ public:
 };
 
 // ============================================================
-// PanTiltModel — 我们这台物理云台：双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
+// PanTiltModel — 双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
 //
-// 轴向/符号是「pan-tilt」的定义，固定写死；作动范围随设备，由 ctor 传入（换同构云台改范围即可）。
-// 反解 = 良定的 2-DOF 指向：正交双轴走 intrinsicXYZ，取前两分量 {pan, tilt}（第三分量 roll 双轴产生不出，
-// 丢弃即投到可达指向；基座真倾斜时这一丢是已知近似，见 [[project_gimbal_inverse_kinematics]]）。
+// 轴向/符号是「pan-tilt」的定义，固定写死。**作动范围也固定写死**（2026-09-12 用户裁定，从
+// ctor 参数改为常量）——因为这两对数在这里**不是设备行程，是图册的基本域**：
+//
+//   · 若容许 tilt 越过 ±90°，则 `(pan, tilt)` → 指向是 **2 对 1** 的：
+//     `(pan, tilt)` 与 `(pan+180°, 180°−tilt)` 指向完全相同，只差 180° 的翻滚。
+//     实测：(30°,30°) 与 (210°,150°) 都给出 az=30° el=30°，翻滚分别是 0° 与 −180°。
+//   · 而**本模型不表达翻滚**。注意是"不关心"而非"固定为某值"——两者不是一回事：前者说任意值
+//     皆可，后者说只能是那个值。既然不关心，模型手里就没有任何东西能把那两个作动量分开。
+//   · 于是容许 tilt>90° 等于往定义域里塞一对模型自己分不清的点。把 tilt 收进 [0°,90°]
+//     （上半球）之后，`(pan,tilt)` 与指向一一对应，图册才是图册。
+//
+// **反解本来就是规范单值的**，这一改不是为了修它：`intrinsicXYZ` 的 θ₂ 出自 asin ⇒ 恒在
+// [−90°,90°]，θ₁ 出自 atan2+Wrap360 ⇒ 恒在 [0°,360°)。喂 (210°,150°) 正解再反解，拿回来的是
+// (30°,30°)——**单值,且已经是规范代表元**。二义性只在**正解**那一侧，即有人直接拿越界作动量
+// 去驱动。收窄定义域就是把那条路堵上。
+//
+// **设备的真实行程不在这儿了**（代价明码）：它住在真正执行钳位的地方——MCZT 是
+// `McztVocab::TiltAngle2Code` 的 [−2°,+92°]（发给电机的最后一道闸），sqaf 是 UI 校验器读的
+// `SqafConfig`。sqaf 的宪法本就写着 0/360/0/90，逐字相同；MCZT 那 ±2° 的余量从此对**建表**
+// 不可见——规划够不到 el<0°，而测风从不向下看，没有损失。
+//
+// 反解 = 良定的 2-DOF 指向：正交双轴走 intrinsicXYZ，取前两分量 {pan, tilt}（第三分量 roll 双轴
+// 产生不出，丢弃即投到可达指向；基座真倾斜时这一丢是已知近似，见
+// [[project_gimbal_inverse_kinematics]]）。
 // ============================================================
 class PanTiltModel : public GimbalModel
 {
 public:
-    PanTiltModel(const double panMin, const double panMax, const double tiltMin, const double tiltMax)
-        : GimbalModel({{{0.0, 0.0, -1.0}, panMin, panMax},   // pan
-                       {{1.0, 0.0, 0.0}, tiltMin, tiltMax}}) // tilt
+    // 无参：见类注——这两对数是图册的基本域，不是哪台设备的行程，故没有可填的余地。
+    PanTiltModel()
+        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0}, // pan：环形一周
+                       {{1.0, 0.0, 0.0}, 0.0, 90.0}})  // tilt：上半球，收在 ±90 内保住单值
     {
     }
 
     [[nodiscard]] std::optional<Actuation> toAngles(const SO3 &R) const override
     {
         const auto e = intrinsicXYZ(R);
-        return checkRange({e[0], e[1]}); // pan, tilt（tilt 越出 [tiltMin,tiltMax]——如负俯仰——即 nullopt）
+        return checkRange({e[0], e[1]}); // pan, tilt（落到上半球之外——如负俯仰——即 nullopt）
     }
 };
