@@ -24,7 +24,7 @@
 #include "WindBarbChart.h"
 
 // ============================================================
-// LidarQProcessor.h — 国耀采集卡的帧处理器（对仗 hfnlDAQ/HfnlProcessor.h）。
+// LidarQWorker.h — 国耀采集卡的 [工作线程] 帧处理（对仗 hfnlDAQ/HfnlWorker.h）。
 //
 // **与国实卡的三处实质差异**（不是抄一遍改名）：
 //   ① **单通道**：本卡一帧就是一张 row×col 的谱（row=距离门 / col=频率 bin），没有 HOM/CDL
@@ -37,7 +37,7 @@
 //   ③ **物理常量是占位**：斜率与门距见 LidarQConfig::Freq2WsSlope / DBinDist（=1 的占位，
 //      待实测回填）。占位期风速数值无物理意义，但**管线是真的**——真常量一到只改常量店。
 //
-// 本文件不从 HfnlProcessor 抽公共基类（2026-09-04 用户裁定暂缓，且五十二裁已查明两条 Qt 硬
+// 本文件不从 HfnlWorker 抽公共基类（2026-09-04 用户裁定暂缓，且五十二裁已查明两条 Qt 硬
 // 约束：moc 不支持类模板里的信号；quit()/wait() 搬不进基类析构——基类析构跑在派生类成员
 // 图表已亡之后，worker 可能仍持着它们的引用）。真正可共享的那部分是**算法**，已归位
 // Algorithm/RadialWind.h 与 WindProfile.h，两卡直接共用，没有复制的数值代码。
@@ -45,21 +45,22 @@
 
 // ============================================================
 // LidarQWorker — worker 线程承载者：状态 + 处理逻辑。
-// 在 worker 线程内创建（LidarQProcessor::run() 体内），亲和性天然是 worker 线程，无
+// 由官邸值持有，只被它的 `onFrame` 碰；而 `onFrame` 只在族层那条工作线程上跑，无
 // moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到 GUI，
 // 不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
 // ============================================================
-class LidarQWorker : public QObject
+class LidarQWorker
 {
-    Q_OBJECT
 public:
     // geo 值拷一份：抽谱的元素数、拟合的行列数、风廓线的门距都从它现算——本卡两种规格靠
     // 它区分（不是两个类型，见 LidarQRunSide.h）。
     LidarQWorker(const LidarQGeometry &geo, VTK3DController &spec3D, QCP2DBase &wind2D,
-                 WindBarbChart &barb, QObject *parent = nullptr)
-        : QObject(parent), geo_(geo), spec3D_(spec3D), wind2D_(wind2D), barb_(barb) {}
+                 WindBarbChart &barb)
+        : geo_(geo), spec3D_(spec3D), wind2D_(wind2D), barb_(barb) {}
 
-    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
+    // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
+    // **本类不再是 QObject**（2026-09-12，形制同 HfnlWorker）：收活改由族层那条工作线程上的
+    // `LidarQDevice::onFrame` 直呼，不再经信号槽。
     // **收整只斗的份额**：参数（指示区）与产物（收集区）同住其中，一份份额两样都到。
     // 判空与取材归本槽自解（代客解引用禁令）。形制同国实卡的 HfnlWorker::process。
     void process(std::shared_ptr<const LidarQCollector> collector,
@@ -171,95 +172,3 @@ LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
         out[i] = rawPtr[i];
     return arr;
 }
-
-// ============================================================
-// LidarQProcessor — 频谱处理 + 风廓线累积 + 数据汇（三图）拥有者（header-only）。
-//
-// 线程形制与国实卡逐字相同（未抽基类，理由见文件头注）：
-//   · 本类是 QThread 子类，GUI 线程构造 → 三路图表天然 GUI 亲和；
-//   · run() 在 worker 线程内建 worker，把 submit 信号 PMF + QueuedConnection 接到
-//     LidarQWorker::process（receiver=worker）——跨线程派发由连接负责，寿命由"receiver 析构
-//     即自动断连"兜底，worker 未建 / 已亡时发射即 no-op；
-//   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
-//
-// 所有权树：官邸 LidarQDevice（值持有本类，与设备同生）→ LidarQProcessor →（run() 局部
-// shared_ptr）→ LidarQWorker。挂载归上层（取 widget addTab）；投帧从官邸 onCollected 交付
-// 当场进来（submit 是 [任意线程入口] 信号，官邸在 [主] 直发）。
-// ============================================================
-class LidarQProcessor : public QThread
-{
-    Q_OBJECT
-public:
-    // 三路数据汇（谱的消费端一体：算 + 汇 + 图）：3D 控制器 + 2D 风速|CNR + 风羽图。
-    // 量程/维度自 geo 与常量店现算——**两张卡的量程不同，故不能是编译期常量表**，这正是
-    // LidarQGeometry 走构造期参数的兑现处。
-    LidarQProcessor(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QThread(parent), geo_(geo),
-          spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
-                              LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, showMsgOf(statusBar)),
-          wind2D_{{geo.row, LidarQConfig::DBinDist},
-                  0, static_cast<int>(geo.distMax()),
-                  -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
-                  LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, showMsgOf(statusBar)},
-          barb_{{geo.row, LidarQConfig::BarbMaxColumns},
-                static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)},
-          spec3DTab_(spec3D_)
-    {
-        // 队列连接要 marshal 自定义参数类型——注册一次（显式兜底，避免"Cannot queue
-        // arguments of type"运行期告警）。
-        qRegisterMetaType<std::shared_ptr<const LidarQCollector>>();
-        qRegisterMetaType<std::shared_ptr<const GMBCollector>>();
-        start(); // → run()：worker 线程内建 worker 并 exec()
-    }
-
-    // quit+wait 必须写在**本类**（不能上提基类）：基类析构跑在本类成员图表已亡之后，那时
-    // worker 可能仍在跑并持着它们的引用——五十二裁查明的两条 Qt 硬约束之一。
-    ~LidarQProcessor() override
-    {
-        quit(); // 令 run() 的 exec() 返回 → 局部 shared_ptr 析构 worker（连带自动断连）
-        wait();
-    }
-
-    // 数据汇访问器：三个可挂载 widget 按引用出借给上层 addTab——图归本类拥有（与 worker
-    // 喂图引用同源，寿命由本类声明序统一保证；addTab reparent 不夺所有权）。
-    [[nodiscard]] VTKTab &spec3DTab() { return spec3DTab_; }
-    [[nodiscard]] QCP2DBase &wind2D() { return wind2D_; }
-    [[nodiscard]] WindBarbChart &barb() { return barb_; }
-
-signals:
-    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
-    // 调用方。**管线词汇即一只斗的份额**（形制同国实卡，见 HfnlProcessor::submit 的注）。
-    void submit(std::shared_ptr<const LidarQCollector> collector,
-                std::shared_ptr<const GMBCollector> pose, bool save, QString sessionDir, bool sync);
-
-protected:
-    // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()。
-    void run() override
-    {
-        const auto worker = std::make_shared<LidarQWorker>(geo_, spec3D_, wind2D_, barb_);
-        const auto connection = connect(this, &LidarQProcessor::submit, worker.get(),
-                                        &LidarQWorker::process, Qt::QueuedConnection);
-        exec();
-    }
-
-private:
-    // 状态栏 → 通用图表层回调的成形点：ChartWidget 层对 AppStatusBar 零认知（通用件不许反向
-    // 依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是 statusBar 引用的
-    // 对象（AppWindow 首成员），寿命盖过本类连同全部图表。
-    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
-    {
-        return [&s = statusBar](const QString &m) { s.showMessage(m); };
-    }
-
-    // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
-    // 三路数据汇全部本类拥有（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
-    // 投事件）。析构序：~LidarQProcessor 先 quit+wait 停 worker，成员图表随后才亡——喂图引用
-    // 与图同主，寿命结构性成立。
-    const LidarQGeometry geo_;
-    VTK3DController spec3D_;
-    QCP2DBase wind2D_;
-    WindBarbChart barb_;
-
-    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
-    VTKTab spec3DTab_;
-};

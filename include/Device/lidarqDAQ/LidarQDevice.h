@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <optional>
 #include <memory>
 #include <utility>
@@ -7,14 +8,14 @@
 #include <QString>
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/lidarqDAQ/LidarQProcessor.h" // 本卡处理器（值成员，含三路数据汇）
+#include "Device/lidarqDAQ/LidarQWorker.h" // 本卡处理器（值成员，含三路数据汇）
 #include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
 
 // ============================================================
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，
 // 分家理由同 hfnlDAQ：重依赖只挂官邸一侧，运行侧那一簇不背它）。
 //
-// 处理器 LidarQProcessor 已落地（2026-09-04）：管线与国实卡同形（谱 → 3D / 径向风 → 2D /
+// 帧处理 LidarQWorker 已落地（2026-09-04）：管线与国实卡同形（谱 → 3D / 径向风 → 2D /
 // 风廓线 → 风羽图 + 三类落盘），**但两个物理常量是占位**（LidarQConfig::Freq2WsSlope /
 // DBinDist = 1，待实测回填）——参考工程给不了值：其 VTKWSCNR2DPlot.h/.cpp 是**空壳**
 // （14/27 字节，只有一行 include），压根不算风速，两份 GlobalParams.h 里一个物理常量都没有。
@@ -30,17 +31,35 @@
 //      循环前调一次即可，不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是
 //      "每帧"的参数）。**收裸命令字而非一串具名口**，理由见该函数注。
 // ============================================================
-class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector, LidarQProcessor>
+class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
 
 public:
-    // 本卡的形状 geo 是处理器的前置参数（图表按行列建），故递给族层由它就地直构；出借口
-    // processor() 也在族层，返具体型。
+    // 图表与设备同生（**GUI 线程构造** ⇒ 天然 GUI 亲和）。量程 / 维度自 geo 与常量店现算
+    // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
     LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent, geo), geo_(geo)
+        : DAQDevice(statusBar, parent), geo_(geo),
+          spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
+                              LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, showMsgOf(statusBar)),
+          wind2D_{{geo.row, LidarQConfig::DBinDist},
+                  0, static_cast<int>(geo.distMax()),
+                  -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
+                  LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, showMsgOf(statusBar)},
+          barb_{{geo.row, LidarQConfig::BarbMaxColumns},
+                static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)},
+          spec3DTab_(spec3D_), worker_(geo, spec3D_, wind2D_, barb_)
     {
     }
+
+    // **第一句必须是停机**（理由全文见 DAQDevice::stopWorker）：本类的图表与 worker 马上要亡，
+    // 而工作线程此刻仍可能有一拍投递在路上，那一拍会派发到本类的 `onFrame`。
+    ~LidarQDevice() override { stopWorker(); }
+
+    // 数据汇访问器：三个可挂载 widget 按引用出借给上层 addTab（图归本类拥有）。
+    [[nodiscard]] VTKTab &spec3DTab() { return spec3DTab_; }
+    [[nodiscard]] QCP2DBase &wind2D() { return wind2D_; }
+    [[nodiscard]] WindBarbChart &barb() { return barb_; }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
@@ -77,11 +96,33 @@ private:
         return std::make_shared<LidarQCollector>(geo_);
     }
 
+    // 采集卡族口之二（NVI 可变点）：[工作线程] 处理一帧。本口就在族层那条线程上执行，
+    // **原样转交给 worker，不拆包**：判空与取材归消费端（代客解引用禁令）。
+    void onFrame(const std::shared_ptr<const LidarQCollector> &self,
+                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                 const QString &sessionDir, const bool sync) override
+    {
+        worker_.process(self, pose, save, sessionDir, sync);
+    }
 
+    // 状态栏 → 通用图表层回调的成形点（通用件不许反向依赖应用件，类型消除只发生在这道边界）。
+    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
+    {
+        return [&s = statusBar](const QString &m) { s.showMessage(m); };
+    }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
     // [主] 已经告诉过卡的那个累积时间；空 = 从没设过。**它是卡上那个值的镜像**，不是本次 run
     // 的参数——故住官邸而不进斗（与国实卡恰好相反，两卡对同一个概念的落地形式本就不同）。
     std::optional<int> sentAccum_;
 
+    // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod 投事件）──
+    VTK3DController spec3D_;
+    QCP2DBase wind2D_;
+    WindBarbChart barb_;
+    VTKTab spec3DTab_; // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）
+
+    // [仅工作线程] 本卡的帧处理逻辑（含风廓线累积环）。声明在图表**之后**：喂图引用与图同主，
+    // 析构时它先亡、图后亡。它只被 `onFrame` 碰，而 `onFrame` 只在族层那条线程上跑。
+    LidarQWorker worker_;
 };

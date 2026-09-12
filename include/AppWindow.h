@@ -8,14 +8,14 @@
 #include "GMBDock.h"
 #include "RUNDock.h"
 #include "RUNManager/RUNManager.h"
-#include "Device/DeviceHub.h" // 装配根：全工程唯一造具体官邸的地方（六图经 hfnl().processor() 取）
+#include "Device/DeviceHub.h" // 装配根：全工程唯一造具体官邸的地方（六图经 hfnl() 直取）
 #include "Widgets/AppStatusBar.h"
 
 // ============================================================
 // AppWindow — 主窗口（纯头实现：中央图表宿主 + 把三个 Dock 摆好 + 状态栏）
 //
 // 型号 UI 模块已全数裁撤（HfnlDAQ / SqafGMB）：型号页归各 Dock 自理（DAQDock 采集参数/测试、
-// GMBDock 云台参数/测试），六图归官邸 HfnlDevice 值持有的 HfnlProcessor（算 + 汇 + 图一体，
+// GMBDock 云台参数/测试），六图归官邸 HfnlDevice 值持有（算 + 汇 + 图一体，
 // 与设备同生）。本类只做一件型号事：构造期把六图 widget 挂进中央 Tab（addTab reparent 不夺
 // 所有权）——**挂上即常驻可见**，不随任何连接态显隐（见下方接线处的处决注）。云台暂无图；
 // 未来若加（如轨迹图），照 DAQ 形制：官邸 SqafDevice 值持有 + 此处平行挂载。
@@ -42,13 +42,13 @@ public:
         chartTab_->setElideMode(Qt::ElideNone);
         setCentralWidget(chartTab_);
         {
-            auto &proc = hub_.hfnl().processor();
-            chartTab_->addTab(&proc.hom3DTab(), "HOM 功率谱 3D");
-            chartTab_->addTab(&proc.cdl3DTab(), "CDL 功率谱 3D");
-            chartTab_->addTab(&proc.hom2D(), "HOM 风速 | CNR");
-            chartTab_->addTab(&proc.cdl2D(), "CDL 风速 | CNR");
-            chartTab_->addTab(&proc.homBarb(), "HOM 风羽图");
-            chartTab_->addTab(&proc.cdlBarb(), "CDL 风羽图");
+            auto &card = hub_.hfnl(); // 图表自 2026-09-12 直接归官邸（处理器那个类已退场）
+            chartTab_->addTab(&card.hom3DTab(), "HOM 功率谱 3D");
+            chartTab_->addTab(&card.cdl3DTab(), "CDL 功率谱 3D");
+            chartTab_->addTab(&card.hom2D(), "HOM 风速 | CNR");
+            chartTab_->addTab(&card.cdl2D(), "CDL 风速 | CNR");
+            chartTab_->addTab(&card.homBarb(), "HOM 风羽图");
+            chartTab_->addTab(&card.cdlBarb(), "CDL 风羽图");
         }
 
         // ── 左侧：DAQ（上）/ GMB（下）──────────────────────────────

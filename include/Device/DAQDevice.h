@@ -1,5 +1,8 @@
 #pragma once
 #include <QDateTime>
+#include <QMetaObject>
+#include <QObject>
+#include <QThread>
 #include <optional>
 #include <QString>
 #include <memory>
@@ -14,10 +17,10 @@
 // 写一次样板、官邸继承族层）。族为何是**旁挂**而不串在设备链上、这么排付了哪两笔代价，见
 // GMBDevice.h 头注，不重复。
 //
-// **族层值持有处理器**（2026-09-06 第二轮）：`ProcessorT` 是第三个模板口。两个官邸的
-// onConsume 从前一字不差（都是 `processor_.submit(self, pose, save, dir, sync)`），那就是族级
-// 样板该住的地方——同 moveTo / acquire 的判例。本层因此**持具体处理器型却零处理器知识**：
-// 只知道它有个 submit（以 requires 子句钉住），至于它算什么、画什么、往哪儿落盘一概不问。
+// **族层自带处理线程**（2026-09-12 第三轮，用户裁定）：`ProcessorT` 那个模板口与两个
+// `XxxProcessor` 类一并退场。从前族层持一个具体处理器型、只知道它有个 submit；如今族层持的是
+// **一条线程**，型号只填一个在那条线程上跑的虚口 `onFrame`。那个处理器类本就只有三件事——
+// 一条线程、一组图表、一段型号算法——后两件是型号的，剩下一件是族级的，拆开即各归各位。
 // 形制上与 `Device<>` 值持有 `HandleT handle_` 完全同构：模板层持具体型，知识归型号夹。
 // **处理器 ctor 的形状是族级约定**：`(型号自有参数…, statusBar)`。本层把 statusBar 补在末位
 // 自动传入（"处理器直收状态栏"是官邸模式早就立下的一条），型号只需交出自己那几个前置参数。
@@ -101,34 +104,10 @@ protected:
     ~DAQDeviceBase() = default; // 非虚 + protected：本类从不拥有对象，理由同 GMBDeviceBase
 };
 
-// ── DAQProcessorLike：**处理器的钉扣**（对仗 HandleLike / DAQCollectorLike）。
-//    钉的是一句话：**它收得下本族那五件套**。
-//
-//    **为什么只能是 concept**：本族没有处理器基类可钉——`submit` 必须是信号（跨线程队列派发
-//    到处理器 worker），而 moc 不支持模板信号，两家处理器遂无共同基类。契约无处可挂，只好由
-//    钉扣承担（同当年 makeSelf 的处境，只是那一口后来找到了族基、这一口没有）。
-//
-//    **实参的值类别照抄调用点**（2026-09-12 更正）：`consume` 里递的是
-//        submit(std::move(c), pose, save, sessionDir, sync)
-//    ——只有第一件是右值（本层最后一次用它），`pose` 与 `sessionDir` 是 const 引用形参，递进去
-//    是左值。从前这里四件全写成右值，两边今天都过得去只因信号按值收；一旦签名改成右值引用，
-//    **钉扣照过、调用点编不过**。钉扣与它守的那句话必须是同一句，否则它守的是别的东西。
-//
-//    **它并不提前报错**（老注说"不必等到调用行"，那句不成立）：`consume` 是类模板的虚成员，
-//    实例化本类时连体检查，与本钉扣同一处触发。它换来的是**诊断干净**与**契约写在明处**——
-//    那两样本身值这几行。
-template <typename P, typename C>
-concept DAQProcessorLike =
-    requires(P &p, std::shared_ptr<const C> self, const std::shared_ptr<const GMBCollector> &pose,
-             const bool save, const QString &sessionDir, const bool sync) {
-        p.submit(std::move(self), pose, save, sessionDir, sync);
-    };
-
-// ── DAQDevice<HandleT, CollectorT, ProcessorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
+// ── DAQDevice<HandleT, CollectorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
 //    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，两条族口
 //    在此 final 收管线，唯一的可变点 makeAcqCollector 私有虚下放型号。
-//    处理器那一口由具名钉扣 DAQProcessorLike 管（见下）。
-template <HandleLike HandleT, DAQCollectorLike CollectorT, DAQProcessorLike<CollectorT> ProcessorT>
+template <HandleLike HandleT, DAQCollectorLike CollectorT>
 // **机制层只认族基**（2026-09-12，形制与理由逐条同 GMBDevice，见那边的长注）。
 // 注意：`consume` 里那次到具体斗型的转型**不受影响也不该消失**——它的源头是编排层递进来的
 // 形参，而处理器要的就是自家型号的斗；且它真在拦事（多卡时"A 卡的斗递给 B 卡"是真会发生的）。
@@ -137,20 +116,32 @@ class DAQDevice : public Device<HandleT, DAQCollector>, public DAQDeviceBase
 protected:
     using Base = Device<HandleT, DAQCollector>;
 
-    // 处理器就地直构：型号只交自己那几个前置参数，statusBar 由本层补在末位（族级约定）。
-    // parent 走处理器自己的默认值——它是值成员，所有权由声明给出，不需要父链。
-    template <typename... Extra>
-    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent, Extra &&...extra)
-        : Base(statusBar, parent), processor_(std::forward<Extra>(extra)..., statusBar)
+    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent) : Base(statusBar, parent)
     {
+        // 收件人搬到工作线程上去，此后 invokeMethod 投给它的活都在那条线程上跑。
+        sink_.moveToThread(&worker_);
+        worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
+    }
+
+    // 兜底停机（真正该停的地方在官邸的析构里，见 stopWorker；本口只接住漏网的那一拍）。
+    ~DAQDevice() override { stopWorker(); }
+
+    // 停下工作线程；可反复调用（线程已停时 quit / wait 都是空动作）。
+    //
+    // **官邸的析构必须把它当第一句调**，理由是析构序：`~官邸` 的函数体与它自己的成员销毁都发生
+    // 在本层析构之前，而那期间对象的动态类型**仍是官邸**——此刻若有一拍投递到点，`onFrame` 会
+    // 派发到官邸那一版，去碰它已经半死的成员（图表、累积环）。本层的析构再停就晚了。
+    // 本层仍留一次兜底：执行到 `~DAQDevice` 时动态类型已退回本层，`onFrame` 派发到**本层那个空
+    // 默认体**（已实测：基类析构期间虚调用派发到基类那一版），故那一段窗口本身是安全的——
+    // 空默认不是省样板，是承重的（同 `Device::onStream` 的判例）。
+    void stopWorker() noexcept
+    {
+        worker_.quit();
+        worker_.wait();
     }
 
 public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
-
-    // 处理器出借（挂载口）：**返具体型**，故 AppWindow 经 `hub.hfnl().processor()` 拿到的仍是
-    // HfnlProcessor，六个图表照取不误。投帧不经此口——那是 consume 的事。
-    [[nodiscard]] ProcessorT &processor() noexcept { return processor_; }
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
@@ -187,9 +178,13 @@ public:
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
-        // **投帧本身是族级不变量**：判齐即投自家处理器，两张卡一字不差，故无可变点可留。
-        // submit 是 [任意线程入口] 信号（QueuedConnection 派发到处理器 worker），不阻塞本层。
-        processor_.submit(std::move(c), pose, save, sessionDir, sync);
+        // **投帧本身是族级不变量**：判齐即投自家线程，两张卡一字不差，故无可变点可留。
+        // 队列投递（收件人住工作线程）⇒ 本口不阻塞；份额按值进闭包，跨线程保活。
+        QMetaObject::invokeMethod(
+            &sink_,
+            [this, c = std::move(c), pose, save, sessionDir, sync]
+            { this->onFrame(c, pose, save, sessionDir, sync); },
+            Qt::QueuedConnection);
     }
 
 private:
@@ -199,8 +194,24 @@ private:
     // 本就注明"下单不是只读动作"）。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(std::optional<int> accumSec) = 0;
 
-    // 处理器（值成员：声明即所有权，与设备同生同死；断线重连期间图表与累积数据都在）。
-    // 声明在派生类而非 Device<> 里，故销毁序是"处理器先亡、Handle 后亡"——与改造前一致
-    // （从前它是官邸的成员），且本就无交互：worker 从不碰处理器，投帧只从主线程的 consume 来。
-    ProcessorT processor_;
+    // **型号的处理口**：[工作线程] 收齐一帧之后该算什么、画什么、往哪儿落盘。
+    // 形参五件与 consume 逐条对仗（斗 / 同束云台斗 / 落盘开关 / 会话目录 / 同步位）。
+    //
+    // **非纯虚，空默认体——这一条是承重的**：本层的线程在官邸那部分之后才停，那个窗口里投递
+    // 到点就会派发到本层这一版。纯虚在此是 purecall 崩溃，空默认是一次安静的空动作。
+    // （同 `Device::onStream` 的判例。另一半窗口——官邸自己析构那一段——由官邸调 `stopWorker`
+    //  兜住，见那边。）
+    virtual void onFrame(const std::shared_ptr<const CollectorT> & /*self*/,
+                         const std::shared_ptr<const GMBCollector> & /*pose*/, bool /*save*/,
+                         const QString & /*sessionDir*/, bool /*sync*/)
+    {
+    }
+
+    // ── 工作线程与它的收件人 ──────────────────────────────────────────────────
+    // `sink_` 只是个投递靶子（无子对象、无定时器），构造后即搬到 `worker_` 上；线程停妥之后再
+    // 析构它是安全的。
+    // **两员的声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_`
+    // 的形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
+    QObject sink_;
+    QThread worker_;
 };

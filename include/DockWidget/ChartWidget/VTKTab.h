@@ -28,7 +28,7 @@
 // 3D 功率谱图 = 三层，分层与 app 层对齐（不再交叉）：
 //   VTKTab（上层，QWidget）──── AppWindow 摆它（视觉 + 排列）
 //     └─ VTK3DPanel（GL 渲染，back）
-//   VTK3DController（下层，QObject）──── HfnlProcessor 持有 + 喂它（数据引擎 + 唯一读 AppConfig，见
+//   VTK3DController（下层，QObject）──── 官邸 HfnlDevice 持有 + 工作线程喂它（数据引擎 + 唯一读 AppConfig，见
 //   VTK3DController.h）。VTKTab 与 Panel 构造时都按引用拿这个下层控制器：
 //     · Panel 监听 controller.processed() → 自己 redraw（数据驱动、无状态、不碰 cmap）
 //     · VTKTab 摆控件条 + 连 cmap.changed → panel.applyColorMap（cmap 每次传入，Panel 不存）
@@ -153,7 +153,7 @@ inline void VTK3DPanel::ApplyThemeToVtk() const {
 
 // ============================================================
 // VTKTab — 视觉包壳（上层，QWidget），与其他 *Dock 齐名的中央 Tab 页
-// 构造收下层 controller 引用（HfnlProcessor 拥有那个控制器）：装配 Panel（new，接同一 controller）+
+// 构造收下层 controller 引用（官邸 HfnlDevice 拥有那个控制器）：装配 Panel（new，接同一 controller）+
 // 自排 [Panel + 底部控件条]。AppWindow 只 addTab(本类)、零布局代码。
 // UI 操控靠连接信号：row/col/val 是控制器自持自连（拖动→重裁→processed→Panel 重画），VTKTab 只摆其控件；
 // cmap 是纯渲染控件，归本类持有并连 cmap.changed → Panel.applyColorMap（cmap 无 config、不进控制器）。

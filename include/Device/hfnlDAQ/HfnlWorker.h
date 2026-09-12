@@ -31,23 +31,24 @@
 
 // ============================================================
 // HfnlWorker — worker 线程承载者：状态 + 处理逻辑。
-// 在 worker 线程内创建（HfnlProcessor::run() 体内），亲和性天然是 worker 线程，无
+// 由官邸值持有，只被它的 `onFrame` 碰；而 `onFrame` 只在族层那条工作线程上跑，无
 // moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到
 // GUI，不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
 // ============================================================
-class HfnlWorker : public QObject
+class HfnlWorker
 {
-    Q_OBJECT
 public:
     // 算法常量（抽谱偏移 / 谱维度 / 物理换算）直读宪法 HfnlConfig——本类是型号夹居民。
     explicit HfnlWorker(VTK3DController &hom3D, VTK3DController &cdl3D,
                         QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                        WindBarbChart &homBarb, WindBarbChart &cdlBarb,
-                        QObject *parent = nullptr)
-        : QObject(parent), hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
+                        WindBarbChart &homBarb, WindBarbChart &cdlBarb)
+        : hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
           homBarb_(homBarb), cdlBarb_(cdlBarb) {}
 
-    // [worker 线程] 真正的处理逻辑（边算边推）。实现见类外。
+    // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
+    // **本类不再是 QObject**（2026-09-12）：从前它靠信号槽收活，故得有 Q_OBJECT 与线程亲和；
+    // 如今族层 `DAQDevice` 自带工作线程，官邸的 `onFrame` 在那条线程上直呼本口，收活这件事
+    // 不再需要 Qt 的机制。喂图仍走 invokeMethod（图是主线程对象），那是另一回事。
     // **收本卡的斗 + 同一束的云台斗 + 三样消费侧参数**（2026-09-06 起，取代原先"一只斗走天下"）：
     //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
     //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知，该束照常出图
@@ -227,123 +228,3 @@ HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
     }
     return arr;
 }
-
-
-// ============================================================
-// HfnlProcessor — 频谱处理 + 风廓线累积 + 数据汇（六图）拥有者（header-only）。
-//
-// 线程模型（零 moveToThread）：
-//   · 继承 QThread 重写 run()：worker 在 run() 体内由局部 shared_ptr 持有 → 亲和性天然
-//     正确；随后 exec() 起事件循环；析构 quit() 令 exec() 返回，run() 退出时局部
-//     shared_ptr 在 worker 线程内 RAII 析构 worker——生与灭都在同一个 run() 栈帧；
-//   · 投递走纯信号与槽：submit 直接就是信号，run() 建好 worker 后 PMF + QueuedConnection
-//     接到 HfnlWorker::process（receiver=worker）——跨线程派发由连接负责，寿命由"receiver
-//     析构即自动断连"兜底，worker 未建 / 已亡时发射即 no-op；
-//   · process 串行执行，风廓线累积器是 worker 私有状态，无锁。
-//
-// 所有权树：官邸 HfnlDevice（值持有本类，与设备同生）→ HfnlProcessor →（run() 局部
-// shared_ptr）→ HfnlWorker。挂载归上层（AppWindow 经 processor() 取六个 widget addTab）；
-// 投帧从官邸 onRX 判齐当场进来（submit 是 [任意线程入口] 信号，官邸在 [worker] 直发）。
-// 本类随卡走，是型号知识，故住 hfnlDAQ/。
-// ============================================================
-class HfnlProcessor : public QThread
-{
-    Q_OBJECT
-public:
-    // 拥有全部六路数据汇（谱的消费端一体：算 + 汇 + 图）：3D 控制器 ×2 + 2D 风速|CNR ×2 +
-    // 风羽图 ×2。量程/维度自读宪法 HfnlConfig 装配；跨通用边界处照旧结构体（VTK3DConfig 等
-    // 由本类现填，ChartWidget 层对型号零认知、只见数值）。本类 GUI 线程构造 → 图表天然 GUI
-    // 亲和；worker 只经引用 invokeMethod 喂。
-    // 状态栏直收（本类是型号件，有资格依赖应用件）：std::function 的类型消除不发生在官邸→
-    // 本类这道型号内边界，下沉到 ChartWidget 那道真正通用的边界（见 showMsgOf）。
-    explicit HfnlProcessor(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QThread(parent),
-          hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
-          cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
-          hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist},
-                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dHomDistMax,
-                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
-          cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist},
-                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
-                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
-          homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dHomDistMax, HfnlConfig::homSpecDbin,
-                   HfnlConfig::homSpecDbin, showMsgOf(statusBar)},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)},
-          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
-    {
-        // 队列连接要 marshal 自定义参数类型——注册一次（Qt6 PMF connect 多半已自动注册，
-        // 这里显式兜底，避免"Cannot queue arguments of type"运行期告警）。QByteArray 是
-        // Qt 内建 metatype，免注册。
-        qRegisterMetaType<std::shared_ptr<const HfnlCollector>>();
-        qRegisterMetaType<std::shared_ptr<const GMBCollector>>();
-        start(); // → run()：worker 线程内建 worker 并 exec()
-    }
-
-    ~HfnlProcessor() override
-    {
-        quit(); // 令 run() 的 exec() 返回 → 局部 shared_ptr 析构 worker（连带自动断连）、线程收尾
-        wait();
-    }
-
-    // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
-    // 上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
-    // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
-    [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
-    [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
-    [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
-    [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
-    [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
-    [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
-
-signals:
-    // [任意线程入口] 投递信号即对外 API——官邸的 onCollected 直接 submit(斗份额)，不阻塞
-    // 调用方。**管线词汇即一只斗的份额**：参数与产物同住其中，官邸不拆包，取材归本层。
-    // （协程那一侧收的正是同一份斗，两侧遂对称。）
-    // 跨线程路由 + 寿命兜底全交给 run() 里那条 QueuedConnection：receiver=worker →
-    // ~HfnlWorker 自动断连，worker 已亡 / 未建时发射即 no-op。
-    void submit(std::shared_ptr<const HfnlCollector> collector,
-                std::shared_ptr<const GMBCollector> pose, bool save, QString sessionDir, bool sync);
-
-protected:
-    // [worker 线程] worker 由局部 shared_ptr 唯一持有，活过整个 exec()；建好即把 submit
-    // 信号 PMF + QueuedConnection 接到 HfnlWorker::process。exec() 退出后局部 shared_ptr
-    // 在本 worker 线程内 RAII 析构 worker。全程无裸 new/delete、无悬空捕获之忧。
-    void run() override
-    {
-        const auto worker = std::make_shared<HfnlWorker>(hom3D_, cdl3D_, hom2D_, cdl2D_,
-                                                         homBarb_, cdlBarb_);
-        const auto connection = connect(this, &HfnlProcessor::submit, worker.get(), &HfnlWorker::process,
-                Qt::QueuedConnection);
-        exec();
-    }
-
-private:
-    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用
-    // 件不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是
-    // statusBar 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
-    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
-    {
-        return [&s = statusBar](const QString &m) { s.showMessage(m); };
-    }
-
-    // run() 在 ctor 之后异步执行，故下游要存成员供 worker 取用。
-    // 六路数据汇全部本类拥有（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod
-    // 投事件）。析构序：~HfnlProcessor 先 quit+wait 停 worker，成员图表随后才亡——喂图引用
-    // 与图同主，寿命结构性成立。
-    VTK3DController hom3D_;
-    VTK3DController cdl3D_;
-    QCP2DBase hom2D_;
-    QCP2DBase cdl2D_;
-    WindBarbChart homBarb_;
-    WindBarbChart cdlBarb_;
-
-    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
-    VTKTab hom3DTab_;
-    VTKTab cdl3DTab_;
-};

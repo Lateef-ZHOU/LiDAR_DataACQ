@@ -120,11 +120,11 @@ set(INCLUDE_FILES
         # hfnlDAQ：国实卡。一次 run 收满一张谱（durationSec 是卡自己的积分时长，兼算看门狗）。
         ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlRunSide.h       # 运行侧：常量店 + HfnlCollector（命令 / 时限 / 攒料判齐 / 造下一只）
         ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlDevice.h        # 官邸（makeCollector + onCollected 投帧 + sendParams + 值持有处理器）
-        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlProcessor.h     # 处理器：频谱 + 六路数据汇 + 3D 上壳（随卡走）
+        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlWorker.h        # [工作线程] 帧处理：频谱 + 风廓线累积 + 喂图（随卡走）
         # lidarqDAQ：国耀卡。常发流——无启动命令，靠帧号 + 包序重组整帧，故**不设看门狗**。
         ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQRunSide.h   # 运行侧：协议常量 + LidarQGeometry（两规格预设）+ LidarQCollector
         ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQDevice.h    # 官邸（makeCollector + onCollected 投帧 + 累积时间直发口 + 值持有处理器）
-        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQProcessor.h # 处理器：抽谱（quint16 加宽，不 swap）+ 径向风 + 三路数据汇（物理常量占位待实测）
+        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQWorker.h    # [工作线程] 帧处理：抽谱（quint16 加宽，不 swap）+ 径向风（物理常量占位待实测）
         # mcztGMB：走 pcap/UDP 的**云台**——正因为它，采集词汇不能挂连接层（见 AcqSaver.h 头注）。
         ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztVocab.h         # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
         ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztConfig.h        # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab）
@@ -175,7 +175,7 @@ set(SRC_FILES
 
         # RUN（RUNManager 现为 header-only，无 .cpp）
 
-        # hfnlDAQ 处理层 / Algorithm（HfnlProcessor / HfnlSaver / 五个算法头现为 header-only，无 .cpp）
+        # hfnlDAQ 处理层 / Algorithm（HfnlWorker / HfnlSaver / 五个算法头现为 header-only，无 .cpp）
 
         # Status
 

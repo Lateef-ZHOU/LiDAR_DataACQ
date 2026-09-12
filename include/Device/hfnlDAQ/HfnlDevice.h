@@ -10,21 +10,22 @@
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
-#include "Device/hfnlDAQ/HfnlProcessor.h" // 本卡帧处理器（创建与所有权归本官邸——值成员）
+#include <functional>
+#include "Device/hfnlDAQ/HfnlWorker.h" // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（型号夹三件套的另外两件——收集器与规格——连同
 // 采集参数一并住 HfnlConfig.h，分家理由见那边文件头注）。
-// 本文件独担重依赖：官邸值持有 HfnlProcessor（算 + 汇 + 六图 + 3D + 落盘），运行侧那一簇
-// 遂不必背这份重量。
+// 本文件独担重依赖：官邸值持有六路数据汇（3D ×2 / 2D ×2 / 风羽 ×2）与本卡的帧处理逻辑，
+// 运行侧那一簇遂不必背这份重量。
 // ============================================================
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类如今只剩两件事**（一路上迁的结果，
 // 官邸越薄越好）：
-//   ① 把 `HfnlProcessor` 作为**模板实参**交给族层——处理器由 `DAQDevice` 值持有（六十五裁
-//      上迁），图表与累积数据同设备共寿命、断线重连都在；挂载归 AppWindow（经族层的
-//      `processor()` 出借 widget）。官邸自己不再持有它，也不再替谁绑引线；
+//   ① **拥有六路数据汇与本卡的帧处理逻辑**（2026-09-12 由退场的 HfnlProcessor 接手）：图表与累积
+//      数据同设备共寿命、断线重连都在；挂载归 AppWindow（经本类出借 widget）。**线程不在这儿**
+//      ——族层 `DAQDevice` 自带一条工作线程，本类只填那个在它上面跑的虚口 `onFrame`；
 //   ② 填族口唯一的可变点 `makeAcqCollector`：照累积时间造一只斗。**累积时间随族口
 //      `acquire(sec)` 下单走**（2026-09-11 起官邸不再存它）——卡累积这么久再吐一张谱；
 //      **功能预留**，它本该编进启动命令，目前卡未实现，故眼下只用来算看门狗时限。
@@ -32,19 +33,52 @@
 // 注：族根别名 PcapDevice 已退役——模板层按**型号收集器**参数化后，族基的收集器型是族级的，
 // 值持有即切片，故 run 不可能经族基启动。编排层改持**族基**引用，型号知识不外泄。
 // ============================================================
-class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector, HfnlProcessor>
+class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 {
     Q_OBJECT
 
 public:
-    // 处理器与设备同生（GUI 线程构造）——statusBar 原样递给处理器：处理器是型号件，自己
-    // 有资格持状态栏（statusBar 是 AppWindow 首成员，寿命盖过本设备）。
-    // 处理器由族层就地直构（本卡无前置参数，故只递 statusBar+parent 给族层）；出借口
-    // processor() 也在族层，返具体型，AppWindow 照取六图不误。
+    // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程只经引用 invokeMethod
+    // 喂）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
+    // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent)
+        : DAQDevice(statusBar, parent),
+          hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
+          cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
+          hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist},
+                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dHomDistMax,
+                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
+          cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist},
+                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
+                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
+          homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns},
+                   HfnlConfig::plt2dHomDistMax, HfnlConfig::homSpecDbin,
+                   HfnlConfig::homSpecDbin, showMsgOf(statusBar)},
+          cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
+                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)},
+          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_),
+          worker_(hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_)
     {
     }
+
+    // **第一句必须是停机**（族层 `stopWorker` 的注写明了为什么）：本类的成员——图表与 worker
+    // ——马上就要亡，而工作线程此刻仍可能有一拍投递在路上，那一拍会派发到本类的 `onFrame`。
+    // 族层析构里还有一次兜底，但那时已经晚了一层：它只救得了"动态类型已退回族层"之后的窗口。
+    ~HfnlDevice() override { stopWorker(); }
+
+    // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
+    // 上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
+    // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
+    [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
+    [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
+    [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
+    [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
+    [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
+    [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
 
     // （**`setDurationSec` 与 `durationSec_` 于 2026-09-11 一并退役**：累积时间是 per-run 参数，
     //  从前却存在 per-device 的官邸上，三处 UI 都得"先设后启"——没有任何东西强制那个顺序，谁漏
@@ -72,8 +106,37 @@ private:
 
 
 
-    // **原样转交，不拆包**：判空与取材归消费端（代客解引用禁令）。协程那一侧收的也正是同一
-    // 份斗——两侧对称。
-    // **单参**：参数与产物如今同住一只斗，递一份份额即两样都到（合并前是斗 + 规格两件）。
+    // 采集卡族口之二（NVI 可变点）：[工作线程] 处理一帧。本口就在族层那条线程上执行，
+    // **原样转交给 worker，不拆包**：判空与取材归消费端（代客解引用禁令）。
+    void onFrame(const std::shared_ptr<const HfnlCollector> &self,
+                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                 const QString &sessionDir, const bool sync) override
+    {
+        worker_.process(self, pose, save, sessionDir, sync);
+    }
 
+    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用件
+    // 不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是 statusBar
+    // 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
+    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
+    {
+        return [&s = statusBar](const QString &m) { s.showMessage(m); };
+    }
+
+    // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod 投事件）──
+    VTK3DController hom3D_;
+    VTK3DController cdl3D_;
+    QCP2DBase hom2D_;
+    QCP2DBase cdl2D_;
+    WindBarbChart homBarb_;
+    WindBarbChart cdlBarb_;
+
+    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
+    VTKTab hom3DTab_;
+    VTKTab cdl3DTab_;
+
+    // [仅工作线程] 本卡的帧处理逻辑（含风廓线累积环）。声明在图表**之后**：喂图引用与图同主，
+    // 析构时它先亡、图后亡。它只被 `onFrame` 碰，而 `onFrame` 只在族层那条线程上跑——"串行
+    // 执行、无锁"这条与从前 worker 私有时一字不差，只是持有者换了。
+    HfnlWorker worker_;
 };
