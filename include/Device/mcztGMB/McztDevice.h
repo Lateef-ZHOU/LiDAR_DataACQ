@@ -1,8 +1,9 @@
 #pragma once
+#include <optional>
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Algorithm/SO3.h"                   // PanTiltModel（装配模型 kModel）
+#include "Algorithm/SO3.h"                // PanTiltModel（本台的装配模型，由基类子句继承）
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
@@ -49,11 +50,14 @@ private:
     // 给目标，因为 sqaf 的角度定位压根没有速度字段，带上它就有一族成员填不出（族级验收条件）。
     // 要指定速度、要单轴、要扇扫循环，都得由认识型号的那层下单——而那批具名口已整批删除
     // （见类注），重建等 UI 轮定了调用面的形状再说。
-    [[nodiscard]] std::shared_ptr<McztCollector> makeMoveCollector(const PanTiltModel &target) const override
+    [[nodiscard]] std::shared_ptr<McztCollector>
+    makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
+        if (!target)
+            return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
         return std::make_shared<McztCollector>(
-            McztPanMeta::position(target.pan(), McztConfig::panSpeedDefault),
-            McztTiltMeta::position(target.tilt(), McztConfig::tiltSpeedDefault));
+            McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
+            McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
     }
 
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。

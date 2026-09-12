@@ -1,11 +1,12 @@
 #pragma once
+#include <optional>
 #include <QByteArray>
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // PanTiltModel（装配模型 kModel）
+#include "Algorithm/SO3.h" // PanTiltModel（本台的装配模型，由基类子句继承）
 #include "Device/DeviceBase/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
-#include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（kModel 作动范围直读）
+#include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法
 #include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
 #include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
@@ -63,9 +64,12 @@ public:
 private:
     // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
     // 连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
-    [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const PanTiltModel &target) const override
+    [[nodiscard]] std::shared_ptr<SqafCollector>
+    makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
-        return makeCollector(SqafMoveMeta{.target = target});
+        if (!target)
+            return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
+        return makeCollector(SqafMoveMeta{.target = *target});
     }
 
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。

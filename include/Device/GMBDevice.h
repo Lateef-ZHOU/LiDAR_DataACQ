@@ -211,11 +211,11 @@ public:
     //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。）
     [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
     {
-        const auto t = ModelT::fromOrientation(this->mounting().toOrientation().inverse()
-                                               * worldTarget.toOrientation());
-        if (!t)
-            return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
-        return this->makeMoveCollector(*t);
+        // **原物递交，不代客解引用**（本仓铁律）：算出来的是一格 optional，就把那一格整个交
+        // 下去。判空是**造斗方**的事——空位形只有一种造法（造不出来），那句话该由它自己说。
+        return this->makeMoveCollector(
+            ModelT::fromOrientation(this->mounting().toOrientation().inverse()
+                                    * worldTarget.toOrientation()));
     }
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
@@ -243,5 +243,11 @@ private:
     // 本层唯一的可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     // 注意形参是**云台位形**不是世界朝向——换算那一步已在 moveTo 里做完。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const ModelT &target) const = 0;
+    //
+    // **形参带着 optional 那一格**（2026-09-12，本仓铁律"代客解引用害人害己"）：空 = 够不着，
+    // 此时**返空份额**——而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
+    // 代价如实记：这一句守卫每台官邸各写一遍，而它表达的是**族级**不变量。换来的是调用点没有
+    // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。
+    [[nodiscard]] virtual std::shared_ptr<CollectorT>
+    makeMoveCollector(const std::optional<ModelT> &target) const = 0;
 };
