@@ -13,7 +13,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // Actuation（角度目标的作动量）
+#include "Algorithm/SO3.h" // PanTiltModel（角度目标即一台摆好的云台位形）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
@@ -184,7 +184,11 @@ private slots:
 
     // 云台测试：角度模式（btnTestStart）/ 方向模式（九宫格 8 向点动）/ 停止（btnTestStop + 中心■）
     //   btnTestStop 始终可用——停止对空闲协程是 no-op，UI 不做"启动后才可停"的门控。
-    void onAngleTestStart() { startAngleTest({test.hAngle.value(), test.vAngle.value()}); }
+    // 校验器已把两个输入框钉在本云台的作动范围内，故 `at` 恒有值。
+    void onAngleTestStart()
+    {
+        startAngleTest(*PanTiltModel::at(test.hAngle.value(), test.vAngle.value()));
+    }
     void onTestStop() { stopTest(); }
     // 九宫格 8 向：各槽给出方位/俯仰的符号（±1/0），速度大小由滑块定。
     // 八个方向键：**方向枚举直发**，外加该方向真正用到的那一/两轴速度（用不到的轴给 0——
@@ -212,7 +216,7 @@ private:
     }
 
     // ── 自持云台测试（start/stop/协程体三件套；角度/方向共享一槽——同一时刻只能一种）──
-    bool startAngleTest(Actuation target)
+    bool startAngleTest(PanTiltModel target)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -242,7 +246,7 @@ private:
     }
 
     // 角度测试协程（仅占 GMB 锁）。
-    DeviceCoro runAngleTestCoro(Actuation target)
+    DeviceCoro runAngleTestCoro(PanTiltModel target)
     {
         // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀。本协程体内无直呼口，故不留
         // 令牌局部量，就地判空即可（空令牌 = 没锁上）。
@@ -253,8 +257,8 @@ private:
         }
 
         showMsg_(QString("云台 前往角度 (%1°, %2°)...")
-                     .arg(target[0], 0, 'f', 2)
-                     .arg(target[1], 0, 'f', 2));
+                     .arg(target.pan(), 0, 'f', 2)
+                     .arg(target.tilt(), 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发角度命令（重试是设备内政），故无重试环。
         auto &ptz = hub_.sqaf();
         if ((co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{.target = target})})

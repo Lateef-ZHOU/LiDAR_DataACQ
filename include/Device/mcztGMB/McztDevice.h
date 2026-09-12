@@ -49,11 +49,11 @@ private:
     // 给目标，因为 sqaf 的角度定位压根没有速度字段，带上它就有一族成员填不出（族级验收条件）。
     // 要指定速度、要单轴、要扇扫循环，都得由认识型号的那层下单——而那批具名口已整批删除
     // （见类注），重建等 UI 轮定了调用面的形状再说。
-    [[nodiscard]] std::shared_ptr<McztCollector> makeMoveCollector(const Actuation &target) const override
+    [[nodiscard]] std::shared_ptr<McztCollector> makeMoveCollector(const PanTiltModel &target) const override
     {
         return std::make_shared<McztCollector>(
-            McztPanMeta::position(target[0], McztConfig::panSpeedDefault),
-            McztTiltMeta::position(target[1], McztConfig::tiltSpeedDefault));
+            McztPanMeta::position(target.pan(), McztConfig::panSpeedDefault),
+            McztTiltMeta::position(target.tilt(), McztConfig::tiltSpeedDefault));
     }
 
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。

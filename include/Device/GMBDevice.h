@@ -74,7 +74,7 @@ public:
     // **这三个数都当真**：基座的翻滚是实打实的物理，歪着架就会让同一组 pan/tilt 指到别处去。
     // 出生态是水平正北架设（全零），故没标定过也跑得动——只是世界系与云台系重合。
     // **非虚**：存一个数而已，没有按型号分岔的余地。
-    void setMounting(const Actuation &zeroPose) { mounting_ = zeroPose; }
+    void setMounting(const WorldModel &zeroPose) { mounting_ = zeroPose; }
 
     // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
     //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
@@ -95,11 +95,10 @@ public:
     //
     // 本口是给**建表方**的：它要先把一批世界角逐个算出来才谈得上校验与排序（本云台无滑环，
     // 排序键必须是云台水平角——世界方位角升序 ≠ 云台水平角升序，安装一旋转圆序就被转了相位）。
-    [[nodiscard]] std::optional<Actuation> solve(const Actuation &worldTarget) const
+    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
     {
-        static const WorldModel kWorld; // 无状态、无参数，一份够全栈用
-        return model().toAngles(kWorld.toOrientation(mounting_).inverse()
-                                * kWorld.toOrientation(worldTarget));
+        return model().solvedFrom(mounting_.toOrientation().inverse()
+                                  * worldTarget.toOrientation());
     }
 
     // 下单：把"指向世界的这个方向"造成一只斗交出来。
@@ -111,7 +110,7 @@ public:
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const Actuation &worldTarget) = 0;
+    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（被占 / 未连 / 正忙 /
     // 斗不是本型号的）。回调按族级形参收，交进机制层时隐式换壳（上行，恒安全）。
@@ -134,7 +133,7 @@ private:
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
     // **住族基而非模板层**：它不依赖 HandleT / CollectorT，而 solve 要用它——数据留在模板层
     // 正是从前那两道虚派发的唯一起因。
-    Actuation mounting_{0.0, 0.0, 0.0};
+    WorldModel mounting_; // 裸构造 = 归零位 = 水平正北架设
 
 protected:
     GMBDeviceBase() = default;
@@ -168,12 +167,13 @@ public:
     // （`setMounting` / `solve` 从前也在本层 final，**2026-09-12 一并下沉族基**：它们不依赖
     //  HandleT / CollectorT，唯一留在这儿的理由是 `mounting_` 住在这儿——把数据搬下去，那两个
     //  虚口就整对消失了。本层遂只剩"启动一只斗"这一件与模板参数真有关的事。）
-    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &worldTarget) final
+    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
     {
-        const auto act = solve(worldTarget);
-        if (!act)
+        const auto t = solve(worldTarget);
+        if (!t)
             return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
-        return this->makeMoveCollector(*act); // 具体份额隐式上行成族份额
+        // 下行转型**恒真**：solve 调的是 `model()`，而本类就是那台模型，它返的必是同型号。
+        return this->makeMoveCollector(static_cast<const ModelT &>(*t));
     }
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
@@ -196,7 +196,7 @@ private:
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     // 注意形参是**云台作动量**不是世界角——世界换作动量那一步已由本层的 solve 做完。
     // 本层唯一的可变点。（几何那个可变点 `model()` 住族基，由下面一行就地兑现。）
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const Actuation &target) const = 0;
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const ModelT &target) const = 0;
 
     // 几何可变点的兑现：**本类就是一台装配模型**，交出自己即可。
     // 写在族层而非官邸：这一行对每个型号逐字相同，官邸的义务遂降成"在基类子句里说自己是哪种

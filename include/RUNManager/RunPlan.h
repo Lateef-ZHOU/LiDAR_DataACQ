@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <optional>
 #include <QVector>
-#include "Algorithm/SO3.h"          // Actuation（世界系 / 云台系的作动量词汇）
+#include "Algorithm/SO3.h"          // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
 #include "Device/GMBDevice.h"       // GMBDeviceBase::solve（安装标定 + 逆运动学归设备）
 #include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 
@@ -35,25 +35,29 @@ namespace RunPlanDetail
     // 两版计划共用的一步：**校验 + 排序**，产出一批可直接交给 `moveTo` 的世界目标。
     // **校验**：`gmb.solve` 返空即够不着（关节作动范围是装配模型的职责，如为保持世界水平需负
     // 俯仰），任一空即整计划作废——**在任何东西动起来之前**就报，这是本类存在的主要理由。
-    // **排序**：键取云台水平角（`(*act)[0]`），入库的却是世界角——两者不同源，见类注。
-    [[nodiscard]] inline std::optional<QVector<Actuation>>
+    // **排序**：键取云台的**第一根轴**（pan-tilt 上即水平角），入库的却是世界朝向——两者不同
+    // 源，见类注。本层拿到的是擦除过的 `GimbalModel`（族基不知道型号），故只能按轴序读；
+    // "第一根轴就是转圈那根"对任何云台都成立（PoE 的轴序即装配顺序）。
+    [[nodiscard]] inline std::optional<QVector<WorldModel>>
     solve(const QVector<double> &worldAzimuths, const double worldElevation,
           const GMBDeviceBase &gmb)
     {
-        QVector<QPair<double, Actuation>> keyed; // {云台水平角（排序键）, 世界目标（入库）}
+        QVector<QPair<double, WorldModel>> keyed; // {云台第一轴（排序键）, 世界朝向（入库）}
         keyed.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
         {
-            Actuation world{az, worldElevation};
-            const auto act = gmb.solve(world);
+            const auto world = WorldModel::at(az, worldElevation);
+            if (!world)
+                return std::nullopt; // 输入角自己就越界（校验器本该拦下，此处是结构性兜底）
+            const auto act = gmb.solve(*world);
             if (!act)
                 return std::nullopt; // 云台够不着 → 整计划作废
-            keyed.push_back({(*act)[0], std::move(world)});
+            keyed.push_back({act->axis(0).value(), *world});
         }
         std::sort(keyed.begin(), keyed.end(),
                   [](const auto &a, const auto &b) { return a.first < b.first; });
 
-        QVector<Actuation> targets;
+        QVector<WorldModel> targets;
         targets.reserve(keyed.size());
         for (auto &k : keyed)
             targets.push_back(std::move(k.second));
@@ -78,10 +82,10 @@ public:
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
     // **世界目标**（交给 `moveTo`，由设备连同安装标定一并换算）。
-    [[nodiscard]] const Actuation &target() const noexcept { return target_; }
+    [[nodiscard]] const WorldModel &target() const noexcept { return target_; }
 
 private:
-    Actuation target_{};
+    WorldModel target_{};
     bool valid_ = false;
 };
 
@@ -108,10 +112,10 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
-    // 第 i 束的**世界目标**（i ∈ [0, kBeams)，已按**云台水平角**升序）。遍历顺序归协程体。
-    [[nodiscard]] const Actuation &operator[](const int i) const { return targets_[i]; }
+    // 第 i 束的**世界朝向**（i ∈ [0, kBeams)，已按**云台第一轴**升序）。遍历顺序归协程体。
+    [[nodiscard]] const WorldModel &operator[](const int i) const { return targets_[i]; }
 
 private:
-    QVector<Actuation> targets_;
+    QVector<WorldModel> targets_;
     bool valid_ = false;
 };

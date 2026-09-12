@@ -137,7 +137,9 @@ struct SqafMoveMeta
     Mode mode = Mode::Angle; // 标签在前：Angle 那一支可只写 `{.target = g}`
 
     // ── Mode::Angle ──
-    Actuation target{}; // 目标作动量（[0]=水平角 [1]=俯仰角）
+    // 目标位形。**类型即参考系**（2026-09-12）：从前是一只裸 `Actuation`，世界角与云台角
+    // 同型、传反也编得过；现在它就是一台摆好的 PanTiltModel，两个分量各有具名读口。
+    PanTiltModel target{};
 
     // ── Mode::Direc ──
     // **方向是枚举、速度是两个无符号数**——协议本就是这三样（见 SqafVocab::buildMove），
@@ -213,8 +215,8 @@ public: // 恢复：本口之后仍是收集器的公开面
         if (!v_ || !vPrev_ || *v_ != *vPrev_)
             return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(*h_ - meta_.target[0]) >= SqafConfig::angleTol ||
-             std::abs(*v_ - meta_.target[1]) >= SqafConfig::angleTol))
+            (std::abs(*h_ - meta_.target.pan()) >= SqafConfig::angleTol ||
+             std::abs(*v_ - meta_.target.tilt()) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
@@ -234,8 +236,8 @@ public: // 恢复：本口之后仍是收集器的公开面
     [[nodiscard]] QList<QByteArray> buildStart() const override
     {
         if (meta_.mode == SqafMoveMeta::Mode::Angle)
-            return {SqafVocab::buildLongitude(meta_.target[0]),
-                    SqafVocab::buildLatitude(meta_.target[1])};
+            return {SqafVocab::buildLongitude(meta_.target.pan()),
+                    SqafVocab::buildLatitude(meta_.target.tilt())};
         return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
     }
     // 停机命令：让云台真正停转（打断路发它；覆写基类的空表默认）。

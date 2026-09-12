@@ -203,9 +203,12 @@ private slots:
     // 跨层：开始采集（停止直接 PMF 到 &RUNManager::stopAcq，无需槽）。
     void onFixedStart()
     {
-        // 定轴 = 单世界目标：零位姿态 Actuation{方位/高度/翻滚} + 方位角 + 高度角。
-        runManager_.startFixedAcq({fixed.zeroAzimuth.value(), fixed.zeroElevation.value(),
-                                   fixed.zeroRoll.value()},
+        // 定轴 = 单世界目标：零位姿态（世界系 {方位/高度/翻滚}）+ 方位角 + 高度角。
+        // **零位的翻滚要当真**：基座歪着架就会让同一组 pan/tilt 指到别处，故三个数都显式给。
+        // 校验器已把三个输入框钉在世界系各轴的定义域内，故 `at` 恒有值，直接解引用。
+        runManager_.startFixedAcq(*WorldModel::at(fixed.zeroAzimuth.value(),
+                                                 fixed.zeroElevation.value(),
+                                                 fixed.zeroRoll.value()),
                                   fixed.hAngle.value(), fixed.vAngle.value(), /*save=*/true,
                                   QStringLiteral("FixedAxis"), fixed.duration.value());
     }
@@ -215,8 +218,9 @@ private slots:
         //   · 蛇形（默认）—— 0,1,2,3,2,1,0,… 往复，省掉轮末跨零绕回近一圈那一跳（本云台无
         //     滑环）。用户反映循环式效率太低，正是被那一跳拖的。
         //   · 循环 —— 0,1,2,3 循环，保留作对照。
-        const Actuation zero{four.zeroAzimuth.value(), four.zeroElevation.value(),
-                             four.zeroRoll.value()};
+        const WorldModel zero = *WorldModel::at(four.zeroAzimuth.value(),
+                                                four.zeroElevation.value(),
+                                                four.zeroRoll.value());
         const QVector<double> az{four.h1.value(), four.h2.value(), four.h3.value(), four.h4.value()};
         if (four.snake.value())
             runManager_.startSnakeAcq(zero, az, four.vAngle.value(), /*save=*/true,
@@ -258,7 +262,7 @@ private slots:
             return;
         }
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        pointingCoro_.reset(new DeviceCoro(runPointingCoro({pan, tilt})));
+        pointingCoro_.reset(new DeviceCoro(runPointingCoro(*PanTiltModel::at(pan, tilt))));
     }
 
     // 纯 UI：四点 → EstimateSiteCalib → 写只读输出
@@ -267,28 +271,32 @@ private slots:
         // 云台姿态(pan 0/90/180/270，隔点抬 tilt 激励) 经物理模型 kModel(PanTiltModel) 建；手机实测**世界系
         // 全朝向**(方位/高度/翻滚) 经 WorldModel 建。tilt 激励(gimbalTiltExcite)令相邻相对转轴不共线 →
         // 手眼可解出 COMPASS(R_offset)，手机放歪(roll≠0)也被正确标定（全 tilt=0 会退化成只解 R_base）。
-        // **设备就是它自己的装配模型**（2026-09-12 改继承），故直接绑一个引用即可，
-        // 不必再经一个 static 成员——标定本就是对**这台**云台，拿到设备本体比拿到一张型号级的表更切题。
-        const PanTiltModel &M = hub_.sqaf(); // 隐式上行：SqafDevice IS-A PanTiltModel
-        const WorldModel W;
+        // **一个位姿一个对象**（2026-09-12）：从前是同一台模型被求值于八个作动量，如今八个位姿
+        // 就是八次具名构造。云台那四个位形与手机那四个朝向都由校验器钉在各自定义域内，故
+        // `at` 恒有值，直接解引用。
         const double T = siteCalib.tiltExcite.value(); // 用户选的俯仰激励角（点②④）
+        const auto gmbAt = [](const double pan, const double tilt)
+        { return PanTiltModel::at(pan, tilt)->toOrientation(); };
+        const auto worldAt = [](const auto &pt, const auto &roll)
+        { return WorldModel::at(pt.first(), pt.second(), roll.value())->toOrientation(); };
         const QList<SiteCalibration::Sample> samples = {
-            {M.toOrientation({0.0, 0.0}),   W.toOrientation({siteCalib.point1.first(), siteCalib.point1.second(), siteCalib.roll1.value()})},
-            {M.toOrientation({90.0, T}),    W.toOrientation({siteCalib.point2.first(), siteCalib.point2.second(), siteCalib.roll2.value()})},
-            {M.toOrientation({180.0, 0.0}), W.toOrientation({siteCalib.point3.first(), siteCalib.point3.second(), siteCalib.roll3.value()})},
-            {M.toOrientation({270.0, T}),   W.toOrientation({siteCalib.point4.first(), siteCalib.point4.second(), siteCalib.roll4.value()})},
+            {gmbAt(0.0, 0.0),   worldAt(siteCalib.point1, siteCalib.roll1)},
+            {gmbAt(90.0, T),    worldAt(siteCalib.point2, siteCalib.roll2)},
+            {gmbAt(180.0, 0.0), worldAt(siteCalib.point3, siteCalib.roll3)},
+            {gmbAt(270.0, T),   worldAt(siteCalib.point4, siteCalib.roll4)},
         };
         const auto r = SiteCalibration::estimateFromSamples(samples);
         if (!r.ok) {
             status_.showMessage("站点标定失败：朝向数据自相矛盾或样本不足");
             return;
         }
-        // r.base 是基座零位的世界系朝向 → 用世界系模型(三正交轴)解出 az/el/roll 三作动量显示。
-        // WorldModel 三轴范围覆盖 intrinsicXYZ 值域，反解恒有值，直接解引用。
-        const Actuation base = *WorldModel{}.toAngles(r.base);
-        siteCalib.outZeroAzimuth.setValue(base[0]);
-        siteCalib.outZeroElevation.setValue(base[1]);
-        siteCalib.outZeroRoll.setValue(base[2]);
+        // r.base 是基座零位的世界系朝向 → 反解成一台摆好的世界系模型，三个读口直接显示。
+        // WorldModel 三轴范围覆盖 intrinsicXYZ 值域，反解恒摆得成，直接解引用。
+        const auto base = WorldModel{}.solvedFrom(r.base);
+        const auto &b = static_cast<const WorldModel &>(*base);
+        siteCalib.outZeroAzimuth.setValue(b.azimuth());
+        siteCalib.outZeroElevation.setValue(b.elevation());
+        siteCalib.outZeroRoll.setValue(b.roll());
         siteCalib.outResidual.setValue(r.residualDeg);
         status_.showMessage(r.residualDeg > 1.0
                                 ? QString("站点标定完成，但残差偏大 (%1°)，请检查各点测量").arg(r.residualDeg, 0, 'f', 2)
@@ -339,7 +347,7 @@ private slots:
 
 private:
     // 标定指向协程（仅占 GMB 锁；无独立停止按钮——重复点前往即"停旧启新"，采集/测试占用时失败弹消息）
-    DeviceCoro runPointingCoro(Actuation target)
+    DeviceCoro runPointingCoro(PanTiltModel target)
     {
         // 锁段 = 剩余整条协程，放锁 = final_suspend 令牌自杀。本协程体内无直呼口，故不留
         // 令牌局部量，就地判空即可（空令牌 = 没锁上）。
@@ -350,8 +358,8 @@ private:
         }
 
         status_.showMessage(QString("云台 前往标定位 (%1°, %2°)...")
-                                .arg(target[0], 0, 'f', 2)
-                                .arg(target[1], 0, 'f', 2));
+                                .arg(target.pan(), 0, 'f', 2)
+                                .arg(target.tilt(), 0, 'f', 2));
         // 超时不出协程：看门狗在 Device 内换斗重发指向命令（重试是设备内政），故无重试环。
         auto &ptz = hub_.sqaf();
         if ((co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{.target = target})})

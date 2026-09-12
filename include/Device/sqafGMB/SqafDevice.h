@@ -63,7 +63,7 @@ public:
 private:
     // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
     // 连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
-    [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const Actuation &target) const override
+    [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const PanTiltModel &target) const override
     {
         return makeCollector(SqafMoveMeta{.target = target});
     }

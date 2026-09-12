@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <concepts>
+#include <memory>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -127,11 +128,16 @@ inline LinAlg::Vec3 SO3::logRotation(const LinAlg::Mat3 &R)
 }
 
 // ============================================================
-// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max]（°）
+// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max] + **当前作动值**（°）
 //
-// 把"轴向"和"这根轴能转多少"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，正向不变），
-// 额外持作动限位 min_/max_。角度命令的环形归一（wrap → [0,360)）与范围判定（contains，含浮点
-// 容差）都在此收口——"这根轴够不够得着"是关节自己的知识，上层不得另设硬编码限位。
+// 把"轴向"、"这根轴能转多少"、"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，
+// 正向不变）。范围判定（contains，含浮点容差）在此收口——"这根轴够不够得着"是关节自己的知识，
+// 上层不得另设硬编码限位。
+//
+// **当前值 value_ 是 2026-09-12 加的**，那一步把 `Actuation`（一只裸 `vector<double>`）的存在
+// 理由抽掉了：从前一台模型是一张只读的描述表，作动量另装在一只袋子里满世界传，于是"这袋数是
+// 谁的、长度对不对"无人知晓。如今**模型实例就是一个位姿**——`WorldModel` 的实例是一个世界朝向，
+// `PanTiltModel` 的实例是这台云台的一个位形——参考系由类型说，长度由构造口保证。
 // ============================================================
 class Joint : public LinAlg::Vec3
 {
@@ -142,6 +148,8 @@ public:
 
     [[nodiscard]] double min() const { return min_; }
     [[nodiscard]] double max() const { return max_; }
+    // 本轴此刻的作动值（°）。出生态 = 0，即"归零位"，是一个**真实且合法**的位形，不是哨兵。
+    [[nodiscard]] double value() const { return value_; }
 
     // 命令角环形归一到 [0,360)。
     [[nodiscard]] double wrap(const double deg) const { return SO3::Wrap360(deg); }
@@ -149,14 +157,27 @@ public:
     // 作动值落在 [min,max] 内（带极小容差吸收反解链路的浮点噪声）。
     [[nodiscard]] bool contains(const double deg) const { return deg >= min_ - kEps && deg <= max_ + kEps; }
 
+    // 摆到这个值；越界即拒（返 false，本轴不动）。
+    // **外人实际上调不到它**：拿到关节的唯一途径是 `GimbalModel::axis()`，而那口返 const&，
+    // 非 const 成员无从调起。靠 const 而不靠 friend（本仓 friend 已全栈归零）——位形的合法性
+    // 是**整台**模型的不变量，逐轴乱写会摆出半只位姿，故对外只开整台那一口。
+    bool moveTo(const double deg)
+    {
+        if (!contains(deg))
+            return false;
+        value_ = deg;
+        return true;
+    }
+
 private:
     static constexpr double kEps = 1e-6; // 浮点噪声容差（trig/矩阵链路的舍入）
     double min_ = 0.0;
     double max_ = 360.0;
+    double value_ = 0.0;
 };
 
 // ============================================================
-// GimbalModel — 装配模型（关节列表）：作动量 ↔ 朝向
+// GimbalModel — 一台云台的**一个位姿**（关节列表，每根关节自带当前值）：位形 ↔ 朝向
 //
 // 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节的（带符号）单位轴向按复合顺序排成一串。
 // 关节列表**就是模型的核心数据**，轴数即表长、不写死；每个 Joint 自带作动范围。指数积(PoE)/旋量：
@@ -192,23 +213,39 @@ public:
     [[nodiscard]] std::size_t axisCount() const noexcept { return joints_.size(); }
     [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
 
-    // 作动量 → 朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i = act 前 N 分量（act 短于轴数则余轴不作动）。
-    [[nodiscard]] SO3 toOrientation(const Actuation &act) const;
-    // 朝向 → 作动量（反向 = 逆运动学）：**纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
-    // 反解落在关节作动范围外（如 pan-tilt 够不着的负俯仰）→ nullopt——"够不够得着"是模型职责，
-    // 上层拿到 nullopt 即拒绝，不得自设硬编码限位复查。
-    [[nodiscard]] virtual std::optional<Actuation> toAngles(const SO3 &R) const = 0;
+    // **本位姿**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
+    // **无参**（2026-09-12）：从前要递一只 `Actuation`，现在位形就在自己身上。于是"同一台模型
+    // 求值于两个作动量"这种写法自然消失——两个位姿就是两个对象：
+    //     mounting.toOrientation().inverse() * worldTarget.toOrientation()
+    [[nodiscard]] SO3 toOrientation() const;
+
+    // 朝向 → **一台摆到那个位形的同型号模型**（反向 = 逆运动学）。
+    // **纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
+    // **空指针 = 够不着**（如 pan-tilt 够不着的负俯仰）——"够不够得着"是模型职责，上层拿到空
+    // 即拒绝，不得自设硬编码限位复查。（结局即载荷：不另设一份 bool。）
+    //
+    // **返指针而非按值**：本口是虚的，而**协变返回只认指针与引用、不认值**（本仓旧判，`makeSelf`
+    // 当初被迫走 duck typing 同源）。指针遂是"虚 + 各返各的具体型"唯一写得出来的形状；调用方
+    // 若在模板层、静态知道自己是哪型，`static_cast` 下行即可——那次转型恒真，因为返的就是
+    // `*this` 的同型号。
+    [[nodiscard]] virtual std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const = 0;
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : joints_(std::move(joints)) {}
 
-    // 范围收口（供各子类 toAngles 末行收尾）：逐轴过 Joint::contains，任一越界即 nullopt。
-    [[nodiscard]] std::optional<Actuation> checkRange(Actuation act) const
+    // 摆到这组作动量（供各子类的具名构造口与 solvedFrom 末行收尾）。
+    // **要么整台摆成，要么一根不动**：先逐轴验范围，全过了才写——半摆成的位姿是一个谎。
+    // 长度必须恰好等于轴数：短一截就是"没说那根轴去哪"，那不是位姿。
+    [[nodiscard]] bool moveTo(const Actuation &act)
     {
-        for (std::size_t i = 0; i < joints_.size() && i < act.size(); ++i)
+        if (act.size() != joints_.size())
+            return false;
+        for (std::size_t i = 0; i < joints_.size(); ++i)
             if (!joints_[i].contains(act[i]))
-                return std::nullopt;
-        return act;
+                return false; // 任一越界 → 整台不动
+        for (std::size_t i = 0; i < joints_.size(); ++i)
+            joints_[i].moveTo(act[i]);
+        return true;
     }
 
     // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
@@ -224,12 +261,12 @@ private:
 };
 
 // ── GimbalModel inline 实现（类外，header-only）─────────────────
-inline SO3 GimbalModel::toOrientation(const Actuation &act) const
+inline SO3 GimbalModel::toOrientation() const
 {
     constexpr double D2R = SO3::kPi / 180.0;
     SO3 R; // 单位
-    for (std::size_t i = 0; i < joints_.size() && i < act.size(); ++i)
-        R = R * SO3::exp(act[i] * D2R * joints_[i]); // 逐轴轴角指数(各保证正交)再复合
+    for (const Joint &j : joints_)
+        R = R * SO3::exp(j.value() * D2R * j); // 逐轴轴角指数(各保证正交)再复合
     return R;
 }
 
@@ -266,7 +303,13 @@ concept GimbalModelLike = std::derived_from<M, GimbalModel> && std::default_init
 //
 // 关键洞见：世界系不是独立概念，它就是个 GimbalModel——az/el/roll 即这台三轴虚拟云台的作动量。
 // 三轴取 û₁=-ẑ(方位,真北顺时针)、û₂=x̂(高度,抬头为正)、û₃=û₁×û₂=-ŷ(翻滚)，正是 orthoBasis 补出的正交基。
-// 反解：三正交轴直接 XYZ 提取，返回 {az, el, roll} 三作动量。
+// 反解：三正交轴直接 XYZ 提取。
+//
+// **一个实例就是一个世界朝向**：安装标定是一个，本次目标是另一个，两者同类不同值。
+// `at()` 是唯一的具名构造口（裸构造只给出归零位，即水平正北）；越界返空。
+// **翻滚有默认值 0**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，同一指向的全部朝向构成陪集
+// R·SO(2)，翻滚是那根纤维的坐标。对"我要指哪"而言它不关心，给个代表元即可；对"基座架成什么样"
+// 而言它是实打实的物理，那一处必须显式给。
 // ============================================================
 class WorldModel : public GimbalModel
 {
@@ -277,10 +320,25 @@ public:
     {
     }
 
-    [[nodiscard]] std::optional<Actuation> toAngles(const SO3 &R) const override
+    // 具名构造口：摆到这个世界朝向。空 = 三个数里有越界的。
+    [[nodiscard]] static std::optional<WorldModel> at(const double azimuth, const double elevation,
+                                                     const double roll = 0.0)
     {
-        const auto e = intrinsicXYZ(R);
-        return checkRange({e[0], e[1], e[2]}); // az, el, roll（三轴范围覆盖 intrinsicXYZ 值域，实际恒有值）
+        WorldModel w;
+        if (!w.moveTo({azimuth, elevation, roll}))
+            return std::nullopt;
+        return w;
+    }
+
+    [[nodiscard]] double azimuth() const { return axis(0).value(); }
+    [[nodiscard]] double elevation() const { return axis(1).value(); }
+    [[nodiscard]] double roll() const { return axis(2).value(); }
+
+    [[nodiscard]] std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const override
+    {
+        const auto e = intrinsicXYZ(R); // 三轴范围覆盖 intrinsicXYZ 值域，实际恒摆得成
+        auto w = std::make_unique<WorldModel>();
+        return w->moveTo({e[0], e[1], e[2]}) ? std::move(w) : nullptr;
     }
 };
 
@@ -316,15 +374,30 @@ class PanTiltModel : public GimbalModel
 {
 public:
     // 无参：见类注——这两对数是图册的基本域，不是哪台设备的行程，故没有可填的余地。
+    // 裸构造给出的是**归零位**（pan=0, tilt=0），一个真实合法的位形。
     PanTiltModel()
         : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0}, // pan：环形一周
                        {{1.0, 0.0, 0.0}, 0.0, 90.0}})  // tilt：上半球，收在 ±90 内保住单值
     {
     }
 
-    [[nodiscard]] std::optional<Actuation> toAngles(const SO3 &R) const override
+    // 具名构造口：摆到这个位形。空 = 够不着（负俯仰 / 超出一周）。
+    [[nodiscard]] static std::optional<PanTiltModel> at(const double pan, const double tilt)
+    {
+        PanTiltModel m;
+        if (!m.moveTo({pan, tilt}))
+            return std::nullopt;
+        return m;
+    }
+
+    [[nodiscard]] double pan() const { return axis(0).value(); }
+    [[nodiscard]] double tilt() const { return axis(1).value(); }
+
+    [[nodiscard]] std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const override
     {
         const auto e = intrinsicXYZ(R);
-        return checkRange({e[0], e[1]}); // pan, tilt（落到上半球之外——如负俯仰——即 nullopt）
+        auto m = std::make_unique<PanTiltModel>();
+        // 落到上半球之外（如负俯仰）→ moveTo 拒 → 空指针 = 够不着
+        return m->moveTo({e[0], e[1]}) ? std::move(m) : nullptr;
     }
 };

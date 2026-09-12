@@ -4,7 +4,7 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
-#include "Algorithm/SO3.h"                 // Actuation（零位标定 / 目标作动量）
+#include "Algorithm/SO3.h"                 // WorldModel（零位标定 / 世界目标，同类不同值）
 #include "Device/Acq/AcqSaver.h"           // sessionDir（落盘目录由本层算好交 consume）
 #include "Device/DAQDevice.h"              // DAQDeviceBase（族级设备口）
 #include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
@@ -56,7 +56,7 @@ public:
     // ── 三个入口：形状不同，前置检查同形（协程槽空闲 + 计划有效）──────────────
     // 采集时长不经本层：它是**型号自己的**参数（国实卡编进启动命令并据以算看门狗，国耀卡是
     // 常发流压根没有这概念），由型号专属 UI 直接设在那台卡上。本层只说"采一帧"。
-    bool startFixedAcq(const Actuation &zeroPose, const double worldAzimuth,
+    bool startFixedAcq(const WorldModel &zeroPose, const double worldAzimuth,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
@@ -70,7 +70,7 @@ public:
         return true;
     }
 
-    bool startCycleAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
+    bool startCycleAcq(const WorldModel &zeroPose, const QVector<double> &worldAzimuths,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
@@ -84,7 +84,7 @@ public:
         return true;
     }
 
-    bool startSnakeAcq(const Actuation &zeroPose, const QVector<double> &worldAzimuths,
+    bool startSnakeAcq(const WorldModel &zeroPose, const QVector<double> &worldAzimuths,
                        const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
@@ -157,9 +157,9 @@ private:
             co_return false;
         }
 
-        const Actuation &g = plan.target();
+        const WorldModel &g = plan.target();
         appStatus_.showMessage(
-            QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
+            QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
         const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
         if (moved.empty())
         {
@@ -205,9 +205,9 @@ private:
         for (int i = 0;; i = (i + 1) % FourAxisPlan::kBeams)
         {
             const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
-            const Actuation &g = plan[i];
+            const WorldModel &g = plan[i];
             appStatus_.showMessage(
-                QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
+                QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
             if (moved.empty())
             {
@@ -252,9 +252,9 @@ private:
         {
             // 首束不发同步位：环这时还没写满 kBeams 格，发了就是拿半组去反演。
             const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
-            const Actuation &g = plan[i];
+            const WorldModel &g = plan[i];
             appStatus_.showMessage(
-                QString("云台 前往目标 (%1°, %2°)...").arg(g[0], 0, 'f', 2).arg(g[1], 0, 'f', 2));
+                QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
             if (moved.empty())
             {
