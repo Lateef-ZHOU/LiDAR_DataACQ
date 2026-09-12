@@ -1,5 +1,6 @@
 #pragma once
 #include <QDateTime>
+#include <QMetaObject>
 #include <QThread>
 #include <optional>
 #include <QString>
@@ -192,8 +193,17 @@ public:
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
         // **投帧本身是族级不变量**：判齐即投自家 worker，两张卡一字不差，故无可变点可留。
         // 空 = 官邸漏了 `adoptWorker`（结构上拦不住，故在此判一次而不是解引用空指针）。
-        if (sink_)
-            sink_->post(std::move(c), pose, save, sessionDir, sync); // 队列投递，本口不阻塞
+        if (!sink_)
+            return;
+        // **这一句 lambda 是硬的**：队列投递带参数就必须有一个把参数拎着走的可调用体，
+        // 这是 Qt 的机制不是选择；能选的只是写在哪儿。写在这儿，因为本口是地道的 [主] 口，
+        // 而 worker 整个住在工作线程上（把投递写成它的成员会把线程标注弄脏）；包成一个单用户
+        // 的私有函数则是本仓判过的薄封装。份额与字符串按值进闭包，跨线程保活。
+        QMetaObject::invokeMethod(
+            sink_,
+            [w = sink_, c = std::move(c), pose, save, sessionDir, sync]
+            { (*w)(c, pose, save, sessionDir, sync); },
+            Qt::QueuedConnection);
     }
 
 private:

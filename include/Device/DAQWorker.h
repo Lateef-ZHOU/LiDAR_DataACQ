@@ -1,7 +1,5 @@
 #pragma once
 #include <memory>
-#include <utility>
-#include <QMetaObject>
 #include <QObject>
 #include <QString>
 #include "Device/DAQCollector.h" // 本族收集器标签（斗的那一半）
@@ -13,11 +11,11 @@
 // 一个类担三件事，而这三件本就是同一件事的三个面：
 //   · **契约**：型号填 `operator()`——收齐一帧之后该算什么、画什么、往哪儿落盘；
 //   · **锚点**：Qt 的队列投递必须有一个"住在目标线程上的 QObject 收件人"，而那个收件人理应
-//     就是干活的人本身。从前另立一个空 QObject 当靶子，是把一个东西拆成了两个；
-//   · **投递口**：`post` 把一帧交给自己所在的那条线程。
+//     就是干活的人本身。从前另立一个空 QObject 当靶子，是把一个东西拆成了两个。
 //
-// **lambda 全族只此一处**：队列投递带参数就必须有一个把参数拎着走的可调用体，这是 Qt 的机制
-// 不是选择；能选的只是写在哪儿——写在这里，`DAQDevice::consume` 那一侧遂是一行。
+// **本类没有投递口**（2026-09-12 删了一个 `post`）：本类的成员全部标 [工作线程]，而投递是一件
+// **主线程**的事——把它写成本类的成员，等于在一个整体住在工作线程的类上开一个反向的口，
+// 线程标注就不干净了（用户裁定）。投递留在 `DAQDevice::consume`——那是一个地道的主线程口。
 //
 // **拆机安全由 Qt 兜**：`~QObject` 会把投给自己的待处理事件一并摘掉（removePostedEvents），
 // 故 worker 一亡，路上那几拍自动作废——不像"投给设备、再虚派发给官邸"那条路，得靠一个空默认
@@ -36,19 +34,6 @@ template <DAQCollectorLike C>
 class DAQWorker : public QObject
 {
 public:
-    // [主] 投一帧给自己所在的那条线程。到点时已在工作线程上，回调下面的 `operator()`。
-    // 份额与字符串**按值进闭包**，跨线程保活；本口不阻塞调用方。
-    void post(std::shared_ptr<const C> self, std::shared_ptr<const GMBCollector> pose,
-              const bool save, QString sessionDir, const bool sync)
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, self = std::move(self), pose = std::move(pose), save,
-             sessionDir = std::move(sessionDir), sync]
-            { (*this)(self, pose, save, sessionDir, sync); },
-            Qt::QueuedConnection);
-    }
-
     // [工作线程] **型号唯一要填的一口**：真正的处理逻辑（边算边推）。
     //   · self       —— 本卡这一帧（判空与取材归本口自解，代客解引用禁令）；
     //   · pose       —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知：该束照常
@@ -56,8 +41,8 @@ public:
     //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
     //   · sync       —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     //
-    // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，`post` 里那一句
-    // `(*this)(…)` 读起来正是它的全部语义。
+    // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，投递那一句
+    // `(*w)(…)` 读起来正是它的全部语义。
     virtual void operator()(const std::shared_ptr<const C> &self,
                             const std::shared_ptr<const GMBCollector> &pose, bool save,
                             const QString &sessionDir, bool sync) = 0;
