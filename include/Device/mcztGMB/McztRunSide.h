@@ -272,7 +272,7 @@ public: // 恢复：本口之后仍是收集器的公开面
                    : McztConfig::expectedDurationMs;
     }
     // 造下一只：同意图、空实测量。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] std::shared_ptr<McztCollector> makeSelf() const
+    [[nodiscard]] std::shared_ptr<GMBCollector> makeSelf() const override
     {
         return std::make_shared<McztCollector>(pan_, tilt_);
     }

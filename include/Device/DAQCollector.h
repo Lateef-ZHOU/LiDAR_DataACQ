@@ -17,6 +17,10 @@
 // ============================================================
 class DAQCollector : public Collector
 {
+public:
+    // 造一只同参数的新斗（换斗即重试）。形制与理由逐条同 GMBCollector::makeSelf。
+    [[nodiscard]] virtual std::shared_ptr<DAQCollector> makeSelf() const = 0;
+
 protected:
     DAQCollector() = default;
     // 非虚 + protected：与 Collector / GMBCollector 同判例——销毁恒经控制块记下的具体删除器，
@@ -35,5 +39,6 @@ protected:
 //    与 GMBCollectorLike 对仗，理由同（见那边的注）。本族这一钉尤其要紧：`consume` 里那次到具体
 //    收集器型的下行转型，源头是 `shared_ptr<const DAQCollector>`——若 CollectorT 压根不在本族，
 //    那句 dynamic_pointer_cast 就退化成一次**恒空的跨转型**，编译照过、每帧静默丢弃。
+//    **不再合取 CollectorLike**（2026-09-12，理由全文见 GMBCollector.h 的同位注）。
 template <typename C>
-concept DAQCollectorLike = CollectorLike<C> && std::derived_from<C, DAQCollector>;
+concept DAQCollectorLike = std::derived_from<C, DAQCollector>;

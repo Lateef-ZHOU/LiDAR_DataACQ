@@ -28,6 +28,11 @@ public:
     // 而那是设备的属性，斗不知道（见 WindProfile::Sample::dir 上的错配告示）。
     [[nodiscard]] virtual std::vector<double> measured() const = 0;
 
+    // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然
+    // 干净；直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。
+    // **返族基份额**：机制层 `Device<HandleT, GMBCollector>` 只认到族为止，不必知道型号。
+    [[nodiscard]] virtual std::shared_ptr<GMBCollector> makeSelf() const = 0;
+
 protected:
     GMBCollector() = default;
     // 非虚 + protected：与 Collector 同判例——销毁恒经控制块记下的具体删除器，从不经本类指针
@@ -49,5 +54,8 @@ protected:
 //    （同 DAQCollector.h 头注说的"传反当场编不过"），而钉扣是它在模板口那一侧的落实。
 //    （2026-09-09 补：从前两个族层都只钉 CollectorLike，今天四只收集器写得对，靠的是写对，
 //    不是靠拦住。）
+//    **不再合取 CollectorLike**（2026-09-12）：那一条钉的是"makeSelf 返自身型"，而 makeSelf 已
+//    升为族基虚口、统一返族基份额，具体收集器遂天然不满足它。两个钉扣的适用面本就不同——
+//    CollectorLike 钉的是 `Device` 的模板实参（如今是族基），本钉扣钉的是型号侧那只斗。
 template <typename C>
-concept GMBCollectorLike = CollectorLike<C> && std::derived_from<C, GMBCollector>;
+concept GMBCollectorLike = std::derived_from<C, GMBCollector>;

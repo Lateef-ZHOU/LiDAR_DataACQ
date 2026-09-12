@@ -112,11 +112,17 @@ public:
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
 
-    // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（被占 / 未连 / 正忙 /
-    // 斗不是本型号的）。回调按族级形参收，交进机制层时隐式换壳（上行，恒安全）。
+    // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（空斗 / 被占 / 未连 / 正忙）。
+    // **本口是协议转换，不是薄转发**：机制层的启动口按 `Device` 的模板实参说话，而编排层只认
+    // 族基——两套词汇之间要有一道翻译，翻译落在族层。这是"擦到族基为止"这条选择的账面成本。
     [[nodiscard]] virtual bool begin(const std::shared_ptr<const GMBCollector> &proto,
                                      DoneFn<GMBCollector> done,
                                      const std::weak_ptr<const DeviceLock> &lock) = 0;
+
+    // 停机 / 撤单（等待器析构时对未结的单调）。**与 begin 同一笔账**：编排层只认族基，而停机
+    // 口住 DeviceBase——族基不在那条链上（旁挂形制），故也要一道族级的口，不必再经 `device()`。
+    // 可反复调用（幂等）：对交付 / 取消 / 拒收回滚三条出路一视同仁。
+    virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
 
 private:
     // **本族唯一的几何可变点**（NVI：私有虚，派生只实现、不调用）：本台云台的装配模型——
@@ -148,11 +154,20 @@ protected:
 //    一遍。骨架里除了"造哪只斗"以外全是通用管线（完成回调怎么接、锁令牌怎么传、设备收不收），
 //    而那些是**机制层的词汇，官邸本不该认识**。于是官邸的义务降成一句"给我一只斗"。
 //    形制即 NVI：族口 moveTo 在此 final，可变点 makeMoveCollector 私有虚下放型号。
+// **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
+// 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
+// 不再有被去虚化的可能。这笔账划算，理由有二：
+//   · **去虚化本来就未必发生**——`Collector::feed` 是非虚皮，它体内对 `settled()` / `onFeed()`
+//     的调用以 `Collector*` 为静态型，除非整只皮被内联进调用点，否则编译器看不到 final。
+//     Debug 构建下必然不内联，Release 下看内联器脸色。**那是个可能的收益，不是既有的收益。**
+//   · 量级本就小：云台上行 200Hz、采集卡每帧百余包，每包两次虚派发，每秒数千次——与同一条路上
+//     的 pcap 拷贝、协议解析、大端读、角度换算相比排不上号（同累加和那笔账的算法）。
+// 而换来的层次是实的：**DeviceBase / Device 这一级不再认识任何官邸知识，最多认到族**。
 template <HandleLike HandleT, GMBCollectorLike CollectorT, GimbalModelLike ModelT>
-class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase, public ModelT
+class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase, public ModelT
 {
 protected:
-    using Base = Device<HandleT, CollectorT>;
+    using Base = Device<HandleT, GMBCollector>;
     using Base::Base; // 构造实参一路转发到 DeviceBase（statusBar + parent）
 
 public:
@@ -180,16 +195,20 @@ public:
     //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
     //  `co_await RunAwaiter{ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
 
-    // 启动：族基份额下行转回本型号，再转机制层的 start。
-    // **这次转型恒真**：斗只可能来自本族口（moveTo）或本官邸的具名造斗口，两者都产本型号的斗。
-    // 转不中就返 false = 拒收 = 等待器整批判败 = 协程报失败——**是响的**，不是静默丢帧。
+    // 启动：直转机制层的 start。**转型没了**（2026-09-12：机制层已只认族基）。
+    // **判空必须留着**：从前那句 `dynamic_pointer_cast` 是一身兼二职——既查型又顺手挡住空份额
+    // （`moveTo` 够不着时返的正是空）。如今只剩判空这一职，但它一步都不能省：解引用空份额是
+    // 未定义行为，而"够不着 → 拒收 → 整批判败 → 协程报失败"这条响亮的失败路正架在它上面。
     [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
                              DoneFn<GMBCollector> done,
                              const std::weak_ptr<const DeviceLock> &lock) final
     {
-        const auto p = std::dynamic_pointer_cast<const CollectorT>(proto);
-        return p && this->start(*p, std::move(done), lock);
+        return proto && this->start(*proto, std::move(done), lock);
     }
+
+    // 停机：族口直转机制层。两个基类各有一个同签名的 `stop` 虚口（族基一个、DeviceBase 一个），
+    // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
+    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
 private:
     // 可变点：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。

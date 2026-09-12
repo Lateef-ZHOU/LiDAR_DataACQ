@@ -207,7 +207,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 隐患，故直接不设表。本卡 run 的出路遂只有三条：收满 / 取消 / 断联级联。
     [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] std::shared_ptr<LidarQCollector> makeSelf() const
+    [[nodiscard]] std::shared_ptr<DAQCollector> makeSelf() const override
     {
         return std::make_shared<LidarQCollector>(geo_);
     }

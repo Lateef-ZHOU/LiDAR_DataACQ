@@ -145,10 +145,15 @@ public:
     // 拼错名字遂当场编不过——从前的同名遮蔽会安静地退回本默认，那是一条静默路。
     [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
 
-    // ── 第五口不在本类声明，由具体收集器直接提供（见 CollectorLike）──
-    //   std::shared_ptr<Self> makeSelf() const;  造一只同参数的新斗（换斗即重试；只读指示区）
-    //   返回型须带自身具体型，而协变返回只认裸指针与引用、不认 shared_ptr——这是它进不了本类
-    //   的全部理由（写成虚口就只能返基类份额，Device 遂要下行转型）。
+    // ── 第五口不在本类声明，**由各族基声明为虚口**（2026-09-12 由 duck typing 改）──
+    //   std::shared_ptr<族基> makeSelf() const;  造一只同参数的新斗（换斗即重试；只读指示区）
+    //
+    // **为什么不在这一层**：返回型必须是 `Device` 那个模板口的实参型，而那个实参如今是**族基**
+    // （`Device<HandleT, GMBCollector>`），不是根基类。写在根上只能返 `shared_ptr<Collector>`，
+    // Device 就得再下行转型一次——正是本轮要删掉的那次转型。
+    // **为什么现在能当虚口了**：从前 Device 吃的是**具体收集器型**，makeSelf 就得返自身具体型，
+    // 而协变返回只认裸指针与引用、不认 shared_ptr，遂只能 duck typing。机制层改只认族基之后，
+    // "返自身具体型"这条要求本身消失了——返族基份额即可，虚口写得出来。
 
 private:
     // 可变点：**吃一口料**，就这一件事——校验不过就直接返回，吃下了就把状态更新掉。
@@ -229,13 +234,19 @@ using DoneFn = std::function<void(std::shared_ptr<const C>)>;
 // 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
 inline constexpr int NoWatchdogMs = -1;
 
-// ── CollectorLike：收集器钉扣（组合拳的"assert"半边，对仗 HandleLike）。
-//    **两句，各管各的**：继承 Collector 拿到擦除资格与那四个虚口（漏实现由抽象类拦在官邸自己
-//    的文件里）；requires 只剩 makeSelf 一行——它是唯一进不了基类的口（返回型须是自身具体型，
-//    而协变返回不适用于值类型，见 Collector 类注）。这一行同时是关键约束：返回**自身**，从而
-//    Device 换斗时全程不丢型。
-//    **本钉扣只到通用层为止**：族层各有自己的钉扣（GMBCollectorLike / DAQCollectorLike），
-//    钉的是"这只斗属不属于本族"——那件事编译器该查，见 GMBCollector.h / DAQCollector.h。
+// ── CollectorLike：**"能不能做 `Device` 的模板实参"** 的钉扣（对仗 HandleLike）。
+//    两句各管各的：继承 Collector 拿到擦除资格与那四个虚口（漏实现由抽象类拦在官邸自己的
+//    文件里）；requires 那行钉的是**换斗时不丢型**——`Device::start` / `restart` 要照手里这只
+//    造下一只，造出来的必须还能装回同一个槽。
+//
+//    **满足它的如今是族基，不是具体收集器**（2026-09-12 随"机制层只认族基"翻转）：
+//    `GMBCollector::makeSelf()` 返 `shared_ptr<GMBCollector>`，恰是自身；而
+//    `McztCollector::makeSelf()` 返的是族基份额（虚口的返回型由声明处定），故
+//    `CollectorLike<McztCollector>` **为假**——这不是退化，是本钉扣的适用面本就该落在
+//    `Device` 的那个模板口上，而那个口现在吃族基。
+//
+//    **族层另有自己的钉扣**（GMBCollectorLike / DAQCollectorLike），钉的是"这只斗属不属于
+//    本族"——两件事从此彻底分开：本钉扣管"装得进机制层的槽"，族钉扣管"是不是本族的斗"。
 template <typename C>
 concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
     { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;

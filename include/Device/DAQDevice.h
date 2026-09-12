@@ -75,6 +75,9 @@ public:
                                      DoneFn<DAQCollector> done,
                                      const std::weak_ptr<const DeviceLock> &lock) = 0;
 
+    // 停机 / 撤单：与 begin 同一笔账，形制逐条对仗 GMBDeviceBase::stop（见那边）。
+    virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
+
     // 消费一帧：**编排层把两只斗一起交回来**（2026-09-06 取代原先 Device::onCollected 的自动
     // 投帧）。为什么非这么不可：一帧指向世界的哪个方向，是**云台的产物**，从前经采集卡的
     // AcqMeta 传是错层；而协程是全栈唯一同时握着两只斗的地方。
@@ -108,10 +111,13 @@ template <HandleLike HandleT, DAQCollectorLike CollectorT, typename ProcessorT>
                       std::shared_ptr<const GMBCollector> g, QString s) {
         p.submit(std::move(c), std::move(g), true, std::move(s), true);
     }
-class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
+// **机制层只认族基**（2026-09-12，形制与理由逐条同 GMBDevice，见那边的长注）。
+// 注意：`consume` 里那次到具体斗型的转型**不受影响也不该消失**——它的源头是编排层递进来的
+// 形参，而处理器要的就是自家型号的斗；且它真在拦事（多卡时"A 卡的斗递给 B 卡"是真会发生的）。
+class DAQDevice : public Device<HandleT, DAQCollector>, public DAQDeviceBase
 {
 protected:
-    using Base = Device<HandleT, CollectorT>;
+    using Base = Device<HandleT, DAQCollector>;
 
     // 处理器就地直构：型号只交自己那几个前置参数，statusBar 由本层补在末位（族级约定）。
     // parent 走处理器自己的默认值——它是值成员，所有权由声明给出，不需要父链。
@@ -137,15 +143,17 @@ public:
 
     // （`order` 已随 GMBDevice::order 一并退役，理由见那边。）
 
-    // 启动：族基份额下行转回本型号，再转机制层的 start。**这次转型恒真**（斗只来自本族口或
-    // 本官邸的具名造斗口）；转不中返 false = 拒收，是响的。理由与代价见 GMBDevice::begin。
+    // 启动：直转机制层的 start，**转型已随机制层只认族基而消失**；判空必须留着
+    // （理由全文见 GMBDevice::begin）。
     [[nodiscard]] bool begin(const std::shared_ptr<const DAQCollector> &proto,
                              DoneFn<DAQCollector> done,
                              const std::weak_ptr<const DeviceLock> &lock) final
     {
-        const auto p = std::dynamic_pointer_cast<const CollectorT>(proto);
-        return p && this->start(*p, std::move(done), lock);
+        return proto && this->start(*proto, std::move(done), lock);
     }
+
+    // 停机：族口直转机制层（同时覆写族基与 DeviceBase 两个同签名虚口，见 GMBDevice::stop）。
+    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是
     // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上
