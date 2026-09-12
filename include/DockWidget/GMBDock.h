@@ -13,7 +13,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // Actuation（角度目标 / 带符号速度向量，按轴对位的作动量）
+#include "Algorithm/SO3.h" // Actuation（角度目标的作动量）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
