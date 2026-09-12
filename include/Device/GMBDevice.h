@@ -49,17 +49,18 @@
 //      · begin  —— 启动那只斗。等待器在挂起成立后调它一次；返"设备收不收"。
 //        （2026-09-09：这两口从前是一口 `moveTo -> StartFn`，返的是一支擦除闭包。等待器改按族
 //        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
-//      · setMounting / solve —— 安装标定与世界↔云台换算。**非虚，就地实现**（2026-09-12）：
-//        每台云台对"我架在哪"的处理一模一样，逆运动学本身又早已归了 GimbalModel 的子类，
-//        中间这一层没有任何按型号分岔的余地。唯一的变量是"用哪台 model"，那才是可变点。
-//      · model（私有虚）—— 本族**唯一的几何可变点**：官邸交出自己的装配模型，换算由本类
-//        就地做完。它是官邸的静态知识，收集器一个字都答不上来——这也正是"分族只分
-//        Collector"不够的地方：族切在两处，产物形制归收集器，族级常识归官邸这一侧。
+//      · setMounting —— 安装标定。**非虚，就地实现**：存一个数而已，没有按型号分岔的余地。
+//      · sortTargets —— 把一批已下好单的斗排成行进顺序。**静态**：排序依据全在斗身上
+//        （`commanded()`），本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
 //
-// **本类因此不再是纯接口**（代价明码）：它多了一个 `mounting_` 数据成员与两个带实现的非虚
-// 公开口。换来的是三个虚口收成一个——从前 setMounting / solve / model 各一道虚派发，而前两
-// 者**没有一个官邸覆写过**，那两道虚纯是为了让非模板的族基够得着住在模板层的数据。数据搬
-// 下来，虚就不必存在了。
+// **本类因此不再是纯接口**（代价明码）：它多了一个 `mounting_` 数据成员与两个带实现的非虚口。
+//
+// **几何已整个离开本类**（2026-09-12，三步走完）：`solve` 先从公开族口降到私有、再下沉到族
+// 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
+// 每一步的推手都一样——**它的客户一个个找到了更直的路**：建表方改拿斗自报的 `commanded()`，
+// 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，那一层**自己就是装配
+// 模型**（继承 ModelT），够得着 `solvedFrom`，也就不需要谁替它转发。
+// 本类如今只保管"这台架在哪"这一件事实。
 class GMBDeviceBase
 {
 public:
@@ -124,8 +125,8 @@ public:
     // 调用面 `co_await RunAwaiter{gmb, gmb.moveTo(world)}`。
     // **收的是世界角，不是作动量**（2026-09-11 改）：换算连同安装标定一并归本族，调用方遂不必
     // 认识 GimbalModel，也不必知道这台云台架得正不正。
-    // **够不着就返空份额**：`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。建表方
-    // 若想早知道，先用 `solve` 问一遍即可（那正是它排序时顺手要算的）。
+    // **够不着就返空份额**：`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。
+    // 建表方要**在东西动起来之前**就知道，把这批份额交给 `sortTargets`——空份额在那里当场作废。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
@@ -144,17 +145,11 @@ public:
     virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
 
 protected:
-    // 安装标定的**只读口**：族模板层的 `solve` 要用它。
+    // 安装标定的**只读口**：族模板层的 `moveTo` 要用它做换算。
     // （合乎 NVI 纪律的修正案——protected 容得下只读原语，容不下可变点。）
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
 private:
-    // （**`solve` 与 `model()` 已于 2026-09-12 一并离开本类**：
-    //  · `solve` 下沉族模板层——那一层**自己就是装配模型**（继承 ModelT），`solvedFrom` 直呼；
-    //  · `model()` 因此整口删除。它本是一层转发皮，存在的唯一理由是"非模板的族基够不着
-    //    ModelT"；solve 一走，族基就不再需要模型，那道虚派发遂零客户。
-    //  本类如今对几何一无所知，只保管"这台架在哪"这一件事实。）
-
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
     WorldModel mounting_; // 裸构造 = 归零位 = 水平正北架设
 
@@ -196,47 +191,6 @@ public:
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
-    // （`setMounting` / `solve` 从前也在本层 final，**2026-09-12 一并下沉族基**：它们不依赖
-    //  HandleT / CollectorT，唯一留在这儿的理由是 `mounting_` 住在这儿——把数据搬下去，那两个
-    //  虚口就整对消失了。本层遂只剩"启动一只斗"这一件与模板参数真有关的事。）
-    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
-    {
-        const auto t = solve(worldTarget);
-        if (!t)
-            return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
-        // 下行转型**恒真**：solve 调的是本类自己的 `solvedFrom`，它返的必是同型号。
-        return this->makeMoveCollector(static_cast<const ModelT &>(*t));
-    }
-
-    // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
-    //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
-    //  `co_await RunAwaiter{ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
-
-    // 启动：直转机制层的 start。**转型没了**（2026-09-12：机制层已只认族基）。
-    // **判空必须留着**：从前那句 `dynamic_pointer_cast` 是一身兼二职——既查型又顺手挡住空份额
-    // （`moveTo` 够不着时返的正是空）。如今只剩判空这一职，但它一步都不能省：解引用空份额是
-    // 未定义行为，而"够不着 → 拒收 → 整批判败 → 协程报失败"这条响亮的失败路正架在它上面。
-    [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
-                             DoneFn<GMBCollector> done,
-                             const std::weak_ptr<const DeviceLock> &lock) final
-    {
-        return proto && this->start(*proto, std::move(done), lock);
-    }
-
-    // 停机：族口直转机制层。两个基类各有一个同签名的 `stop` 虚口（族基一个、DeviceBase 一个），
-    // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
-    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
-
-private:
-    // 世界目标 → 本台云台的位形：**安装标定 + 逆运动学一口算完**。
-    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
-    // 空 = **够不着**（关节作动范围是装配模型的职责，如为保持世界水平需负俯仰）。
-    //
-    // **算法不在这儿**：真逆运动学住各模型自己的 `solvedFrom`；本口只做"减去安装姿态"那一次
-    // 矩阵乘。而**本类就是那台模型**（继承 ModelT），故 `this->solvedFrom(...)` 直呼——从前要
-    // 经族基一道 `model()` 转发皮，那道皮已随本口下沉一并删除。
-    // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
-    // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
     //
     // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一
     // 点，同一指向的全部朝向构成陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
@@ -245,14 +199,49 @@ private:
     // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
     // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
     // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
-    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
+    // ── 换算就在本口里，不另设一层 ───────────────────────────────────────────────
+    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
+    // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
+    // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
+    // **真逆运动学不在这儿**：它住各模型自己的 `solvedFrom`，本口只做"减去安装姿态"那一步。
+    // 而**本类就是那台模型**（继承 ModelT），故 `this->solvedFrom(...)` 直呼。
+    // （这三行一度是一个具名的 `solve`，2026-09-12 连同它一并删掉：唯一的用户就是本口，
+    //  而一层只有一个用户的薄转发不如摊开——两轮之前它还是公开族口，两轮之内降到私有、
+    //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。）
+    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
     {
-        return this->solvedFrom(this->mounting().toOrientation().inverse()
-                                * worldTarget.toOrientation());
+        const auto t = this->solvedFrom(this->mounting().toOrientation().inverse()
+                                        * worldTarget.toOrientation());
+        if (!t)
+            return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
+        // 下行转型**恒真**：`solvedFrom` 是本类自己的，它返的必是同型号。
+        return this->makeMoveCollector(static_cast<const ModelT &>(*t));
     }
+
+    // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
+    //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
+    //  `co_await RunAwaiter{ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
+
+    // 启动：份额原物直转机制层的 start。本口如今**一个字的活都没干**，只把族级词汇原样递进去
+    // ——转型随"机制层只认族基"消失，判空随"start 收份额"回到了原语体内（本仓铁律：传递端零
+    // 代劳，判空 / 解引用全归使用端）。留着它是因为它是**协议转换的落点**：机制层的启动口按
+    // `Device` 的模板实参说话，编排层只认族基，两套词汇之间要有一道翻译——哪天两边再分岔，
+    // 翻译还得写在这儿。
+    [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
+                             DoneFn<GMBCollector> done,
+                             const std::weak_ptr<const DeviceLock> &lock) final
+    {
+        return this->start(proto, std::move(done), lock);
+    }
+
+    // 停机：族口直转机制层。两个基类各有一个同签名的 `stop` 虚口（族基一个、DeviceBase 一个），
+    // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
+    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
+
+private:
 
     // 本层唯一的可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
-    // 注意形参是**云台位形**不是世界朝向——换算那一步已由上面的 solve 做完。
+    // 注意形参是**云台位形**不是世界朝向——换算那一步已在 moveTo 里做完。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const ModelT &target) const = 0;
 };

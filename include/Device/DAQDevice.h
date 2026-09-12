@@ -143,13 +143,12 @@ public:
 
     // （`order` 已随 GMBDevice::order 一并退役，理由见那边。）
 
-    // 启动：直转机制层的 start，**转型已随机制层只认族基而消失**；判空必须留着
-    // （理由全文见 GMBDevice::begin）。
+    // 启动：份额原物直转机制层的 start（转型与判空都已不在本口，理由全文见 GMBDevice::begin）。
     [[nodiscard]] bool begin(const std::shared_ptr<const DAQCollector> &proto,
                              DoneFn<DAQCollector> done,
                              const std::weak_ptr<const DeviceLock> &lock) final
     {
-        return proto && this->start(*proto, std::move(done), lock);
+        return this->start(proto, std::move(done), lock);
     }
 
     // 停机：族口直转机制层（同时覆写族基与 DeviceBase 两个同签名虚口，见 GMBDevice::stop）。
