@@ -101,16 +101,34 @@ protected:
     ~DAQDeviceBase() = default; // 非虚 + protected：本类从不拥有对象，理由同 GMBDeviceBase
 };
 
+// ── DAQProcessorLike：**处理器的钉扣**（对仗 HandleLike / DAQCollectorLike）。
+//    钉的是一句话：**它收得下本族那五件套**。
+//
+//    **为什么只能是 concept**：本族没有处理器基类可钉——`submit` 必须是信号（跨线程队列派发
+//    到处理器 worker），而 moc 不支持模板信号，两家处理器遂无共同基类。契约无处可挂，只好由
+//    钉扣承担（同当年 makeSelf 的处境，只是那一口后来找到了族基、这一口没有）。
+//
+//    **实参的值类别照抄调用点**（2026-09-12 更正）：`consume` 里递的是
+//        submit(std::move(c), pose, save, sessionDir, sync)
+//    ——只有第一件是右值（本层最后一次用它），`pose` 与 `sessionDir` 是 const 引用形参，递进去
+//    是左值。从前这里四件全写成右值，两边今天都过得去只因信号按值收；一旦签名改成右值引用，
+//    **钉扣照过、调用点编不过**。钉扣与它守的那句话必须是同一句，否则它守的是别的东西。
+//
+//    **它并不提前报错**（老注说"不必等到调用行"，那句不成立）：`consume` 是类模板的虚成员，
+//    实例化本类时连体检查，与本钉扣同一处触发。它换来的是**诊断干净**与**契约写在明处**——
+//    那两样本身值这几行。
+template <typename P, typename C>
+concept DAQProcessorLike =
+    requires(P &p, std::shared_ptr<const C> self, const std::shared_ptr<const GMBCollector> &pose,
+             const bool save, const QString &sessionDir, const bool sync) {
+        p.submit(std::move(self), pose, save, sessionDir, sync);
+    };
+
 // ── DAQDevice<HandleT, CollectorT, ProcessorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
 //    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，两条族口
 //    在此 final 收管线，唯一的可变点 makeAcqCollector 私有虚下放型号。
-//    requires 子句把"处理器得有个能收本族六件套的 submit"钉在编译期——漏了或签名不符即在
-//    实例化处报错，不必等到调用行。
-template <HandleLike HandleT, DAQCollectorLike CollectorT, typename ProcessorT>
-    requires requires(ProcessorT &p, std::shared_ptr<const CollectorT> c,
-                      std::shared_ptr<const GMBCollector> g, QString s) {
-        p.submit(std::move(c), std::move(g), true, std::move(s), true);
-    }
+//    处理器那一口由具名钉扣 DAQProcessorLike 管（见下）。
+template <HandleLike HandleT, DAQCollectorLike CollectorT, DAQProcessorLike<CollectorT> ProcessorT>
 // **机制层只认族基**（2026-09-12，形制与理由逐条同 GMBDevice，见那边的长注）。
 // 注意：`consume` 里那次到具体斗型的转型**不受影响也不该消失**——它的源头是编排层递进来的
 // 形参，而处理器要的就是自家型号的斗；且它真在拦事（多卡时"A 卡的斗递给 B 卡"是真会发生的）。
