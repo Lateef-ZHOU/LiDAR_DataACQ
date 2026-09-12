@@ -50,18 +50,17 @@ public:
 
     // ── 规格出口族（都是 makeCollector 的调用者，不另开通路）────────────────────────
     // 通用口：编排层要拼非常规组合（一轴定位、另一轴扇扫）时用它。
-    [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(McztMoveMeta meta) const
+    [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(McztPanMeta pan, McztTiltMeta tilt) const
     {
-        return std::make_shared<McztCollector>(std::move(meta));
+        return std::make_shared<McztCollector>(pan, tilt);
     }
 
     // 两轴同时定位——最常用的一条（对仗 sqaf 的"角度到位"）。
     [[nodiscard]] std::shared_ptr<McztCollector> makePosition(const double panDeg, const double panSpeed,
                                         const double tiltDeg, const double tiltSpeed) const
     {
-        return makeCollector({.panMode = McztVocab::AxisCmd::Position, .panStart = panDeg, .panSpeed = panSpeed,
-                         .tiltMode = McztVocab::AxisCmd::Position, .tiltStart = tiltDeg,
-                         .tiltSpeed = tiltSpeed});
+        return makeCollector(McztPanMeta::position(panDeg, panSpeed),
+                             McztTiltMeta::position(tiltDeg, tiltSpeed));
     }
 
     // 两轴同时扇扫：**没有停止条件**，只能被取消（协程体自行决定何时撤单）。
@@ -69,35 +68,32 @@ public:
                                     const double tiltStart, const double tiltEnd,
                                     const double tiltSpeed) const
     {
-        return makeCollector({.panMode = McztVocab::AxisCmd::Scan, .panStart = panStart, .panEnd = panEnd,
-                         .panSpeed = panSpeed, .tiltMode = McztVocab::AxisCmd::Scan,
-                         .tiltStart = tiltStart, .tiltEnd = tiltEnd, .tiltSpeed = tiltSpeed});
+        return makeCollector(McztPanMeta::scan(panStart, panEnd, panSpeed),
+                             McztTiltMeta::scan(tiltStart, tiltEnd, tiltSpeed));
     }
 
     // 方位循环（一直转圈）：俯仰不写 → 保持 Hold，不被本帧干预。同样**没有停止条件**。
     // 俯仰轴没有这一档（协议 00 位留空），故本口只有方位版。
     [[nodiscard]] std::shared_ptr<McztCollector> makePanRotate(const double panSpeed) const
     {
-        return makeCollector({.panMode = McztVocab::AxisCmd::Rotate, .panSpeed = panSpeed});
+        return makeCollector(McztPanMeta::rotate(panSpeed), McztTiltMeta::hold());
     }
 
     // 两轴同时停止。作为一次 run：收满"两轴速度归零"即判到位。
     [[nodiscard]] std::shared_ptr<McztCollector> makeStop() const
     {
-        return makeCollector({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop});
+        return makeCollector(McztPanMeta::stop(), McztTiltMeta::stop());
     }
 
     // ── 词汇直发口（不进 run：这两条不是运动，没有"到位"可判）──────────────────
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切（同 SqafDevice 的理由）。
     bool sendClearAlarm() const
     {
-        return send({buildFrame({.panMode = McztVocab::AxisCmd::ClearAlarm,
-                                 .tiltMode = McztVocab::AxisCmd::ClearAlarm})});
+        return send({buildFrame(McztPanMeta::clearAlarm(), McztTiltMeta::clearAlarm())});
     }
     bool sendSetZero() const
     {
-        return send({buildFrame({.panMode = McztVocab::AxisCmd::SetZero,
-                                 .tiltMode = McztVocab::AxisCmd::SetZero})});
+        return send({buildFrame(McztPanMeta::setZero(), McztTiltMeta::setZero())});
     }
 
 private:

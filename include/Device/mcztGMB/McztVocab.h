@@ -82,7 +82,7 @@ enum Status : quint16
 enum class AxisCmd : quint8
 {
     Hold = 0,             // 维持现状 = 整字节全零：本帧不干预本轴（本协议的空操作）
-    Rotate = 1u << 0,     // 连续转动（循环）——**协议表里只有方位有**，俯仰见 tiltCmdOf
+    Rotate = 1u << 0,     // 连续转动（循环）——**协议表里只有方位有**，故只有 McztPanMeta 有这一口
     Position = 1u << 1,   // 定位
     ClearAlarm = 1u << 2, // 告警复位
     SetZero = 1u << 3,    // 标零
@@ -91,13 +91,9 @@ enum class AxisCmd : quint8
     Stop = 1u << 6,       // 停止
 };
 
-// 俯仰命令字节的最后一道过滤：协议表的俯仰 00 位**留空**（本轴无连续转动档，物理上也讲得通
-// ——俯仰只有 -2°~+92° 一段行程）。给了 Rotate 就折成 Hold（本帧不干预俯仰），**不照发 0x01**
-// ——那是往一个协议没定义的位上写字节，比"什么都不做"危险得多。
-[[nodiscard]] inline AxisCmd tiltCmdOf(const AxisCmd cmd) noexcept
-{
-    return cmd == AxisCmd::Rotate ? AxisCmd::Hold : cmd;
-}
+// （**`tiltCmdOf` 已退役，2026-09-11**：它曾把误下给俯仰的 Rotate 折成 Hold——"你可以写错，
+//  我替你改对"。俯仰无循环档这件事如今由 `McztTiltMeta` 没有 `rotate()` 在**编译期**挡下，
+//  运行期的降格遂无从发生，也就不必再留一口去降。）
 
 // ── 各命令用得到哪几个槽位（协议表；四个不带数据的命令三槽全不用）────────────────
 // 成帧时据此把用不上的槽位写零：**同一个模式恒出同一串字节**，meta 里那些与本模式无关的

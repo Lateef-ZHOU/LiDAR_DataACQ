@@ -32,20 +32,75 @@
 // 哪几个槽位真写、其余写零。故"Stop 模式却留着上一轮的角度值"这类残留漏不到线上，同一个
 // 模式恒出同一串字节。（这一条是 PanCommand/TiltCommand 两个类被裁撤时留下的不变量——那两
 // 个类除了"只填该填的槽位"没有别的内容，把这件事下沉进成帧后它们就是纯转发皮了。）
-struct McztMoveMeta
+// ── McztAxis / AxisMeta<A>：**一轴的意图**，两轴各一份（2026-09-11 由平铺 8 字段拆分）──────
+// 拆的收益有三，前两条是结构性的：
+//   ① **俯仰没有循环档这件事，从运行期降格变成编译期禁止**。从前 `tiltCmdOf` 在成帧时把
+//      Rotate 折成 Hold——那是"你可以写错，我替你改对"；如今 `TiltMeta` 压根没有 `rotate()`
+//      这一口，写错当场编不过。`tiltCmdOf` 及其一整套降格逻辑随之退役。
+//   ② **两个轴是两个类型**，`McztCollector(pan, tilt)` 传反了编译器一声不吭这件事不复存在
+//      （同 GMBCollector / DAQCollector 那一对族标签的判例）。
+//   ③ 平铺 8 字段靠 `pan*` / `tilt*` 前缀表达的对称，成了类型本身的对称。
+//
+// **裸构造私有、公开只具名口**（house pattern：MAC / SO3 / ARPPacket 同判）。这里不是偏好，
+// 是**被迫**：Hold / Stop / 告警复位 / 标零 四口全是零参，重载构造根本区分不了它们；而
+// `AxisMeta{5.0}` 这种拼写也说不出"这是循环还是定位"。具名口遂是唯一写得出来的形状。
+// 附带好处：**"只填该填的槽"成了构造期的事实**——造出来的对象里，与本模式无关的字段恒是 0，
+// 不可能留着上一轮的残值。
+//
+// **槽位谓词仍然保留**（`usesSpeed/usesStart/usesEnd`）：成帧写零的依据是**协议表**，不是
+// "0.0 恰好编成 0"。两者今天结论一致（各 *2Code 都是无偏移线性），但前者是规范、后者是巧合。
+enum class McztAxis
 {
-    // ── 方位轴 ──
-    McztVocab::AxisCmd panMode = McztVocab::AxisCmd::Hold;
-    double panStart = 0.0; // 定位角 / 扇扫起始角（°，0~360）
-    double panEnd = 0.0;   // 扇扫终止角（°，0~360）
-    double panSpeed = 0.0; // °/s（0~40）
-
-    // ── 俯仰轴 ──（无 Rotate 档：给了会被 McztVocab::tiltCmdOf 折成 Hold）
-    McztVocab::AxisCmd tiltMode = McztVocab::AxisCmd::Hold;
-    double tiltStart = 0.0; // 定位角 / 扇扫起始角（°，-2~+92）
-    double tiltEnd = 0.0;   // 扇扫终止角（°，-2~+92）
-    double tiltSpeed = 0.0; // °/s（0~2）
+    Pan,
+    Tilt,
 };
+
+template <McztAxis A>
+class AxisMeta
+{
+public:
+    // ── 具名口：一口一个协议档，只收该档真正带的数据 ──
+    [[nodiscard]] static AxisMeta hold() { return {}; }                       // 本帧不干预本轴
+    [[nodiscard]] static AxisMeta stop() { return AxisMeta{McztVocab::AxisCmd::Stop}; }
+    [[nodiscard]] static AxisMeta clearAlarm() { return AxisMeta{McztVocab::AxisCmd::ClearAlarm}; }
+    [[nodiscard]] static AxisMeta setZero() { return AxisMeta{McztVocab::AxisCmd::SetZero}; }
+    [[nodiscard]] static AxisMeta position(const double deg, const double dps)
+    {
+        return AxisMeta{McztVocab::AxisCmd::Position, deg, 0.0, dps};
+    }
+    [[nodiscard]] static AxisMeta scan(const double from, const double to, const double dps)
+    {
+        return AxisMeta{McztVocab::AxisCmd::Scan, from, to, dps};
+    }
+    // **只有方位轴有**：协议表的俯仰 00 位留空，物理上也讲得通（俯仰只有 -2°~+92° 一段行程）。
+    // 约束写在这儿，`TiltMeta::rotate(...)` 遂是一句编译错误，而不是一次运行期降格。
+    [[nodiscard]] static AxisMeta rotate(const double dps)
+        requires(A == McztAxis::Pan)
+    {
+        return AxisMeta{McztVocab::AxisCmd::Rotate, 0.0, 0.0, dps};
+    }
+
+    [[nodiscard]] McztVocab::AxisCmd mode() const noexcept { return mode_; }
+    [[nodiscard]] double start() const noexcept { return start_; } // 定位角 / 扇扫起始角
+    [[nodiscard]] double end() const noexcept { return end_; }     // 扇扫终止角
+    [[nodiscard]] double speed() const noexcept { return speed_; } // °/s
+
+private:
+    AxisMeta() = default;
+    explicit AxisMeta(const McztVocab::AxisCmd m, const double s = 0.0, const double e = 0.0,
+                      const double v = 0.0)
+        : mode_(m), start_(s), end_(e), speed_(v)
+    {
+    }
+
+    McztVocab::AxisCmd mode_ = McztVocab::AxisCmd::Hold;
+    double start_ = 0.0;
+    double end_ = 0.0;
+    double speed_ = 0.0;
+};
+
+using McztPanMeta = AxisMeta<McztAxis::Pan>;
+using McztTiltMeta = AxisMeta<McztAxis::Tilt>;
 
 // ── buildFrame：McztMoveMeta → 30 字节 UDP 载荷 ────────────────────────────────
 // 载荷即整帧：帧头 / 累加和 / 帧尾都是 MCZT 自己的成帧，不是 UDP 的——以太/IP/UDP 那层信封
@@ -53,7 +108,7 @@ struct McztMoveMeta
 // 量程钳位在 McztVocab 的各 *2Code 里（发给电机的最后一道闸），此处只管把码放进槽位。
 // **本函数即 McztCollector::buildStart 的全部内容**；留作具名自由函数是为了能被字节级探针
 // 直接验（不必先立一个斗才测得了成帧）。
-[[nodiscard]] inline QByteArray buildFrame(const McztMoveMeta &m)
+[[nodiscard]] inline QByteArray buildFrame(const McztPanMeta &pm, const McztTiltMeta &tm)
 {
     using namespace McztVocab;
     QByteArray frame(DownSize, '\0'); // 三字节预留区靠这一次零填到位，下面不再碰
@@ -62,18 +117,21 @@ struct McztMoveMeta
     p[0] = HeadHi;
     p[1] = HeadLo;
 
-    const AxisCmd pan = m.panMode;
-    const AxisCmd tilt = tiltCmdOf(m.tiltMode); // 俯仰无 Rotate，折成 Hold（见该函数注）
+    // **不再有降格**：俯仰无 Rotate 这件事已由 `McztTiltMeta` 没有 `rotate()` 在编译期挡下
+    // （从前此处调 tiltCmdOf 把 Rotate 折成 Hold，那口已随之退役）。
+    const AxisCmd pan = pm.mode();
+    const AxisCmd tilt = tm.mode();
     p[DownPanCmdOff] = static_cast<quint8>(pan);
     p[DownTiltCmdOff] = static_cast<quint8>(tilt);
 
-    // 用不到的槽位写零：判据来自协议表（哪个命令带哪几个数据），不看 meta 里存了什么。
-    qToBigEndian<quint16>(usesSpeed(pan) ? PanSpeed2Code(m.panSpeed) : quint16{0}, p + DownPanSpeedOff);
-    qToBigEndian<quint32>(usesStart(pan) ? PanAngle2Code(m.panStart) : quint32{0}, p + DownPanAngle1Off);
-    qToBigEndian<quint32>(usesEnd(pan) ? PanAngle2Code(m.panEnd) : quint32{0}, p + DownPanAngle2Off);
-    qToBigEndian<quint16>(usesSpeed(tilt) ? TiltSpeed2Code(m.tiltSpeed) : quint16{0}, p + DownTiltSpeedOff);
-    qToBigEndian<qint32>(usesStart(tilt) ? TiltAngle2Code(m.tiltStart) : qint32{0}, p + DownTiltAngle1Off);
-    qToBigEndian<qint32>(usesEnd(tilt) ? TiltAngle2Code(m.tiltEnd) : qint32{0}, p + DownTiltAngle2Off);
+    // 用不到的槽位写零：判据来自**协议表**（哪个命令带哪几个数据），不看 meta 里存了什么。
+    // 具名口已保证残值不存在，但担保写零的仍是协议表——规范优先于巧合。
+    qToBigEndian<quint16>(usesSpeed(pan) ? PanSpeed2Code(pm.speed()) : quint16{0}, p + DownPanSpeedOff);
+    qToBigEndian<quint32>(usesStart(pan) ? PanAngle2Code(pm.start()) : quint32{0}, p + DownPanAngle1Off);
+    qToBigEndian<quint32>(usesEnd(pan) ? PanAngle2Code(pm.end()) : quint32{0}, p + DownPanAngle2Off);
+    qToBigEndian<quint16>(usesSpeed(tilt) ? TiltSpeed2Code(tm.speed()) : quint16{0}, p + DownTiltSpeedOff);
+    qToBigEndian<qint32>(usesStart(tilt) ? TiltAngle2Code(tm.start()) : qint32{0}, p + DownTiltAngle1Off);
+    qToBigEndian<qint32>(usesEnd(tilt) ? TiltAngle2Code(tm.end()) : qint32{0}, p + DownTiltAngle2Off);
 
     p[DownChecksumOff] = checksum(p + DownPanCmdOff, p + DownChecksumOff); // [2,27)：不含帧头、不含自身
     p[DownTailOff] = TailHi;
@@ -104,7 +162,7 @@ struct McztMoveMeta
 class McztCollector final : public GMBCollector
 {
 public:
-    explicit McztCollector(McztMoveMeta meta) : meta_(std::move(meta)) {}
+    McztCollector(McztPanMeta pan, McztTiltMeta tilt) : pan_(pan), tilt_(tilt) {}
 
     // [worker] 可变点：吃一口上报。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
@@ -145,9 +203,8 @@ public: // 恢复：本口之后仍是收集器的公开面
     {
         if (!last_)
             return false; // 还没收到过任何有效帧：谈不上到位
-        const bool panDone = axisDone(meta_.panMode, meta_.panStart, last_->pan, last_->panSpeedCode);
-        const bool tiltDone = axisDone(McztVocab::tiltCmdOf(meta_.tiltMode), meta_.tiltStart,
-                                       last_->tilt, last_->tiltSpeedCode);
+        const bool panDone = axisDone(pan_, last_->pan, last_->panSpeedCode);
+        const bool tiltDone = axisDone(tilt_, last_->tilt, last_->tiltSpeedCode);
         return panDone && tiltDone;
     }
 
@@ -165,34 +222,37 @@ public: // 恢复：本口之后仍是收集器的公开面
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 启动命令 = 一帧。**buildFrame 即本口的全部内容**（成帧留作具名函数是为了能被字节级
     // 探针直接验，见其注）。看门狗换斗重发即原样再发本帧。
-    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(meta_)}; }
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(pan_, tilt_)}; }
     // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。覆写基类的空表默认。
     [[nodiscard]] QList<QByteArray> buildStop() const override
     {
-        return {buildFrame({.panMode = McztVocab::AxisCmd::Stop, .tiltMode = McztVocab::AxisCmd::Stop})};
+        return {buildFrame(McztPanMeta::stop(), McztTiltMeta::stop())};
     }
     // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
     // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
     // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。
     [[nodiscard]] int timeoutMs() const override
     {
-        return McztVocab::isContinuous(meta_.panMode) || McztVocab::isContinuous(meta_.tiltMode)
+        return McztVocab::isContinuous(pan_.mode()) || McztVocab::isContinuous(tilt_.mode())
                    ? NoWatchdogMs
                    : McztConfig::expectedDurationMs;
     }
     // 造下一只：同意图、空实测量。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。
     [[nodiscard]] std::shared_ptr<McztCollector> makeSelf() const
     {
-        return std::make_shared<McztCollector>(meta_);
+        return std::make_shared<McztCollector>(pan_, tilt_);
     }
 
 private:
     // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在
     // feed 里。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只有
     // Position 这一支真读它。
-    [[nodiscard]] static bool axisDone(const McztVocab::AxisCmd mode, const double target,
-                                       const double measured, const quint16 speedCode) noexcept
+    template <McztAxis A>
+    [[nodiscard]] static bool axisDone(const AxisMeta<A> &m, const double measured,
+                                       const quint16 speedCode) noexcept
     {
+        const McztVocab::AxisCmd mode = m.mode();
+        const double target = m.start();
         using McztVocab::AxisCmd;
         switch (mode)
         {
@@ -222,7 +282,9 @@ private:
         double tilt = 0.0;         // 俯仰角（°）
     };
 
-    const McztMoveMeta meta_; // 本次运动的意图（判到位以它为参照）
+    // 本次运动的意图，**按轴分家**（判到位以它们为参照）。两个类型不同，传反了编译不过。
+    const McztPanMeta pan_;
+    const McztTiltMeta tilt_;
     // [仅 worker] 最近一帧的上报；**空 = 还没收到过任何有效帧**。**不设滑窗**：速度是设备直报
     // 的，不必反推。
     std::optional<Report> last_;
