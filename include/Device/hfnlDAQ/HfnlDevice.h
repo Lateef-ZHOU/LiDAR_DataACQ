@@ -42,7 +42,7 @@ public:
     // 喂）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
     // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent, std::make_unique<HfnlWorker>()),
+        : DAQDevice(statusBar, parent, std::make_shared<HfnlWorker>()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
@@ -65,7 +65,7 @@ public:
         // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
         // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（那正是改信号的顺带好处）。
-        auto &w = static_cast<HfnlWorker &>(worker());
+        auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
         connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DController::updateSpectrum);
         connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DController::updateSpectrum);
         connect(&w, &HfnlWorker::homWSReady, &hom2D_, &QCP2DBase::updateWS);
@@ -80,7 +80,7 @@ public:
     // 不再是"防悬垂"——worker 已经不持任何图表引用，而信号连接在接收者析构时由 Qt 自动
     // 断开（connect / disconnect / emit 都走同一把锁）。它买的是**确定性**：线程先停，图表死的
     // 时候就一拍发射都不会有，于是不必把拆机的正确性厕在 Qt 的连接锁上。
-    // （worker 本身的寿命不归本类管——族层以 unique_ptr 持有它，在停线程之后才析构。）
+    // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
     ~HfnlDevice() override { stopWorker(); }
 
     // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给

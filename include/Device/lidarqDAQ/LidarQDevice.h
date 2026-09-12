@@ -39,7 +39,7 @@ public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 天然 GUI 亲和）。量程 / 维度自 geo 与常量店现算
     // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
     LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent, std::make_unique<LidarQWorker>(geo)), geo_(geo),
+        : DAQDevice(statusBar, parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, showMsgOf(statusBar)),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
@@ -51,7 +51,7 @@ public:
           spec3DTab_(spec3D_)
     {
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
-        auto &w = static_cast<LidarQWorker &>(worker());
+        auto &w = static_cast<LidarQWorker &>(*worker());
         connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DController::updateSpectrum);
         connect(&w, &LidarQWorker::wsReady, &wind2D_, &QCP2DBase::updateWS);
         connect(&w, &LidarQWorker::cnrReady, &wind2D_, &QCP2DBase::updateCNR);
@@ -62,7 +62,7 @@ public:
     // 不再是"防悬垂"——worker 已经不持任何图表引用，而信号连接在接收者析构时由 Qt 自动
     // 断开（connect / disconnect / emit 都走同一把锁）。它买的是**确定性**：线程先停，图表死的
     // 时候就一拍发射都不会有，于是不必把拆机的正确性厕在 Qt 的连接锁上。
-    // （worker 本身的寿命不归本类管——族层以 unique_ptr 持有它，在停线程之后才析构。）
+    // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
     ~LidarQDevice() override { stopWorker(); }
 
     // 数据汇访问器：三个可挂载 widget 按引用出借给上层 addTab（图归本类拥有）。

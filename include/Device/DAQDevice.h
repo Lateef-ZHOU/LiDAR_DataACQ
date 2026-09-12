@@ -122,8 +122,15 @@ protected:
     // （`~DAQDevice` 的函数体停线程，随后成员销毁才轮到 worker）。
     // **官邸能这么传，前提是 worker 零图表依赖**：它改发信号、不再持控件引用，故在官邸自己的
     // 成员还没出生时就造得出来。接线是官邸构造体里的事（那时图表已经就位）。
+    //
+    // **是 shared_ptr 而不是 unique_ptr**（2026-09-12 用户裁定，改自同日的第一版）：定这件事的
+    // 不是"官邸摸不摸得到"——那件事一个 protected 只读口就够了——而是**投递**。`consume` 的
+    // 闭包要拎着 worker 跨线程走一趟，独占持有下它只能拎一根裸指针，于是那一拍的安全变成一条
+    // 需要每次重证的推理链（线程已停 ⇒ 无事件在跑；`~QObject` 摘掉待处理事件 ⇒ 路上的作废）。
+    // 换成份额，闭包自己保活，安全成了闭包的**形式属性**——与本仓一贯的"寿命安全不逐站点证明"
+    // 同一条线。**独占语义本就没丢**：本层是唯一的长期持有者，闭包那几份是过路的。
     explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent,
-                       std::unique_ptr<DAQWorker<CollectorT>> worker)
+                       std::shared_ptr<DAQWorker<CollectorT>> worker)
         : Base(statusBar, parent), sink_(std::move(worker))
     {
         sink_->moveToThread(&worker_);
@@ -131,8 +138,13 @@ protected:
     }
 
 protected:
-    // 出借给官邸接线用（官邸下行转型到自家 worker 型——那次转型恒真，斗是它自己造的）。
-    [[nodiscard]] DAQWorker<CollectorT> &worker() noexcept { return *sink_; }
+    // 出借给官邸接线用：**递原物，不代客解引用**（铁律）——判空、`.get()`、下行转型全归使用端。
+    // 官邸那次下行转型恒真：这只 worker 就是它自己造出来交上来的。
+    // 官邸**不必再存一份**：它只在构造体里用一次（接线），存下来就是个之后没人读的成员。
+    [[nodiscard]] const std::shared_ptr<DAQWorker<CollectorT>> &worker() const noexcept
+    {
+        return sink_;
+    }
 
 public:
 
@@ -202,10 +214,15 @@ public:
         // **这一句 lambda 是硬的**：队列投递带参数就必须有一个把参数拎着走的可调用体，
         // 这是 Qt 的机制不是选择；能选的只是写在哪儿。写在这儿，因为本口是地道的 [主] 口，
         // 而 worker 整个住在工作线程上（把投递写成它的成员会把线程标注弄脏）；包成一个单用户
-        // 的私有函数则是本仓判过的薄封装。份额与字符串按值进闭包，跨线程保活。
+        // 的私有函数则是本仓判过的薄封装。
+        //
+        // **闭包携的是 worker 的份额**（不是裸指针）：三只斗与字符串同理，全部按值进闭包，
+        // 跨线程保活——这一拍活着的证据就在闭包自己身上，不必去外面找。
+        // 第一个实参那次 `.get()` 是 Qt 的签名要的（收件人只收 `QObject *`），且就在本行、
+        // 本线程、拿本层自己的成员取，与闭包里那份不是一回事。
         QMetaObject::invokeMethod(
             sink_.get(),
-            [w = sink_.get(), c = std::move(c), pose, save, sessionDir, sync]
+            [w = sink_, c = std::move(c), pose, save, sessionDir, sync]
             { (*w)(c, pose, save, sessionDir, sync); },
             Qt::QueuedConnection);
     }
@@ -220,6 +237,7 @@ private:
     // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
     // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层
     // 自己的事——`~DAQDevice` 的函数体先 `stopWorker()`，随后成员销毁才轮到它。
+    // 份额而非独占的理由见 ctor；`const` 钉住"一台设备一只 worker，终身不换"。
     //
     // **拆机安全不再靠空默认体**（对照上一版）：从前投递的落点是本层的虚口 `onFrame`，而官邸
     // 析构那一段里它会派发到官邸那一版、去碰半死的成员，只能靠"本层那一版是空的"接住。如今
@@ -228,6 +246,6 @@ private:
     //
     // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
     // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
-    const std::unique_ptr<DAQWorker<CollectorT>> sink_;
+    const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 };
