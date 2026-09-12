@@ -47,10 +47,12 @@ public:
                             const std::shared_ptr<const GMBCollector> &pose, bool save,
                             const QString &sessionDir, bool sync) = 0;
 
+    // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类指针删除的**——族层
+    // `DAQDevice` 以 `unique_ptr<DAQWorker<C>>` 持有它（2026-09-12 改所有权）。
+    // **封门的判据随删除路径翻**：所有权在官邸、值成员的那一版里它是 protected 非虚
+    // （同 Collector / GMBDeviceBase 的判例）；所有权一搬到族层，那一判就不再成立。
+    ~DAQWorker() override = default;
+
 protected:
     DAQWorker() = default;
-    // **非虚 + protected**：本类从不经基类指针 delete（worker 是官邸的值成员，同生同死），
-    // protected 顺带把裸删门封死——同 Collector / GMBDeviceBase 的判例。
-    // （QObject 的析构本就是虚的，这里 protected 管的是"谁删得着"。）
-    ~DAQWorker() = default;
 };

@@ -38,18 +38,32 @@
 // ============================================================
 class HfnlWorker final : public DAQWorker<HfnlCollector>
 {
+    Q_OBJECT
 public:
-    // 算法常量（抽谱偏移 / 谱维度 / 物理换算）直读宪法 HfnlConfig——本类是型号夹居民。
-    explicit HfnlWorker(VTK3DController &hom3D, VTK3DController &cdl3D,
-                        QCP2DBase &hom2D, QCP2DBase &cdl2D,
-                        WindBarbChart &homBarb, WindBarbChart &cdlBarb)
-        : hom3D_(hom3D), cdl3D_(cdl3D), hom2D_(hom2D), cdl2D_(cdl2D),
-          homBarb_(homBarb), cdlBarb_(cdlBarb) {}
+    // **零构造参数**（2026-09-12）：算法常量直读宪法 HfnlConfig，图表改由信号联系。
+    HfnlWorker() = default;
+
+signals:
+    // ── 算完就喊一声，谁接谁的事 ────────────────────────────────────────────────
+    // **从"持图表引用 + invokeMethod"改成信号**（用户裁定 2026-09-12）。换来的不是安全
+    // （那一侧本就由 Qt 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不再需要
+    // 图表**——于是它零构造参数，官邸遂能在自己的成员还没出生时就把它整只造好交给族层持有。
+    // 顺带也把"喂图"这件事变成了单向广播：本类不认识任何一个控件，接线全在官邸的构造里。
+    void homSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void cdlSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void homWSReady(QVector<double> ws);
+    void homCNRReady(QVector<double> cnr);
+    void cdlWSReady(QVector<double> ws);
+    void cdlCNRReady(QVector<double> cnr);
+    // 风羽图一列：时刻 + 高度 / 水平风速 / 水平风向三支等长向量（形参与 appendColumn 对位）。
+    void homProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                         QVector<double> hDir);
+    void cdlProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                         QVector<double> hDir);
+
+public:
 
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
-    // **本类不再是 QObject**（2026-09-12）：从前它靠信号槽收活，故得有 Q_OBJECT 与线程亲和；
-    // 如今族层 `DAQDevice` 自带工作线程，官邸的 `onFrame` 在那条线程上直呼本口，收活这件事
-    // 不再需要 Qt 的机制。喂图仍走 invokeMethod（图是主线程对象），那是另一回事。
     // **收本卡的斗 + 同一束的云台斗 + 三样消费侧参数**（2026-09-06 起，取代原先"一只斗走天下"）：
     //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
     //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知，该束照常出图
@@ -74,14 +88,6 @@ private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
-
-    // ── 下游（主线程对象，worker 经引用读指针投事件）──
-    VTK3DController &hom3D_;
-    VTK3DController &cdl3D_;
-    QCP2DBase &hom2D_;
-    QCP2DBase &cdl2D_;
-    WindBarbChart &homBarb_; // HOM 风羽图（80 档 @150m）
-    WindBarbChart &cdlBarb_; // CDL 风羽图（400 档 @60m）
 
 };
 
@@ -129,33 +135,27 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
-    QMetaObject::invokeMethod(&hom3D_, [&w = hom3D_, homSpec]
-                              { w.updateSpectrum(homSpec); }, Qt::QueuedConnection);
+    emit homSpecReady(homSpec);
     if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
-    QMetaObject::invokeMethod(&cdl3D_, [&w = cdl3D_, cdlSpec]
-                              { w.updateSpectrum(cdlSpec); }, Qt::QueuedConnection);
+    emit cdlSpecReady(cdlSpec);
     if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
                                                  HfnlConfig::homFreq2WsSlope, HfnlConfig::homFreq2WsIntercept);
-    QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homWS]
-                              { w.updateWS(homWS); }, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(&hom2D_, [&w = hom2D_, homCNR]
-                              { w.updateCNR(homCNR); }, Qt::QueuedConnection);
+    emit homWSReady(homWS);
+    emit homCNRReady(homCNR);
 
     // 4. CDL 2D 风速 + CNR
     const auto [cdlWS, cdlCNR] = RadialWind::Calc(cdlSpec, HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq,
                                                  HfnlConfig::cdlFreq2WsSlope, HfnlConfig::cdlFreq2WsIntercept);
-    QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlWS]
-                              { w.updateWS(cdlWS); }, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(&cdl2D_, [&w = cdl2D_, cdlCNR]
-                              { w.updateCNR(cdlCNR); }, Qt::QueuedConnection);
+    emit cdlWSReady(cdlWS);
+    emit cdlCNRReady(cdlCNR);
 
     // 5. 落盘径向风
     // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
@@ -180,15 +180,13 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准
     if (homProfile)
     {
-        QMetaObject::invokeMethod(&homBarb_, [&w = homBarb_, now, r = *homProfile]
-                                  { w.appendColumn(now, r.high, r.hSpeed, r.hDir); }, Qt::QueuedConnection);
+        emit homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
         if (save)
             AcqSaver::saveWindProfile(*homProfile, sessionDir, QStringLiteral("HOM"));
     }
     if (cdlProfile)
     {
-        QMetaObject::invokeMethod(&cdlBarb_, [&w = cdlBarb_, now, r = *cdlProfile]
-                                  { w.appendColumn(now, r.high, r.hSpeed, r.hDir); }, Qt::QueuedConnection);
+        emit cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
         if (save)
             AcqSaver::saveWindProfile(*cdlProfile, sessionDir, QStringLiteral("CDL"));
     }

@@ -117,21 +117,28 @@ class DAQDevice : public Device<HandleT, DAQCollector>, public DAQDeviceBase
 protected:
     using Base = Device<HandleT, DAQCollector>;
 
-    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent) : Base(statusBar, parent)
+    // **worker 构造期就交进来，由本层持有**（2026-09-12 用户裁定）：它的寿命该受本层管
+    // ——本层的线程必须在它之前停下，而"先停线程、再销毁 worker"这个顺序只有本层给得出
+    // （`~DAQDevice` 的函数体停线程，随后成员销毁才轮到 worker）。
+    // **官邸能这么传，前提是 worker 零图表依赖**：它改发信号、不再持控件引用，故在官邸自己的
+    // 成员还没出生时就造得出来。接线是官邸构造体里的事（那时图表已经就位）。
+    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent,
+                       std::unique_ptr<DAQWorker<CollectorT>> worker)
+        : Base(statusBar, parent), sink_(std::move(worker))
     {
+        sink_->moveToThread(&worker_);
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
     }
 
-    // **官邸构造末尾必须调一次**：把自家的 worker 挂到本层这条线程上。
-    // 不能由本层的构造代劳——那时官邸的 worker 还没出生。与 `stopWorker()` 是对称的一对：
-    // 一个在官邸构造的末尾，一个在官邸析构的开头。
-    void adoptWorker(DAQWorker<CollectorT> &w) noexcept
-    {
-        w.moveToThread(&worker_);
-        sink_ = &w;
-    }
+protected:
+    // 出借给官邸接线用（官邸下行转型到自家 worker 型——那次转型恒真，斗是它自己造的）。
+    [[nodiscard]] DAQWorker<CollectorT> &worker() noexcept { return *sink_; }
 
-    // 兜底停机（真正该停的地方在官邸的析构里，见 stopWorker；本口只接住漏网的那一拍）。
+public:
+
+    // 停线程。**必须先于成员销毁**（函数体先于成员析构跑）：`sink_` 是一个 QObject，
+    // 不能在它的亲和线程还在跑时被别的线程销毁。官邸那边还会先调一次（见它们的析构注），
+    // 两次都幂等。
     ~DAQDevice() override { stopWorker(); }
 
     // 停下工作线程；可反复调用（线程已停时 quit / wait 都是空动作）。
@@ -192,16 +199,13 @@ public:
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
         // **投帧本身是族级不变量**：判齐即投自家 worker，两张卡一字不差，故无可变点可留。
-        // 空 = 官邸漏了 `adoptWorker`（结构上拦不住，故在此判一次而不是解引用空指针）。
-        if (!sink_)
-            return;
         // **这一句 lambda 是硬的**：队列投递带参数就必须有一个把参数拎着走的可调用体，
         // 这是 Qt 的机制不是选择；能选的只是写在哪儿。写在这儿，因为本口是地道的 [主] 口，
         // 而 worker 整个住在工作线程上（把投递写成它的成员会把线程标注弄脏）；包成一个单用户
         // 的私有函数则是本仓判过的薄封装。份额与字符串按值进闭包，跨线程保活。
         QMetaObject::invokeMethod(
-            sink_,
-            [w = sink_, c = std::move(c), pose, save, sessionDir, sync]
+            sink_.get(),
+            [w = sink_.get(), c = std::move(c), pose, save, sessionDir, sync]
             { (*w)(c, pose, save, sessionDir, sync); },
             Qt::QueuedConnection);
     }
@@ -214,8 +218,8 @@ private:
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(std::optional<int> accumSec) = 0;
 
     // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
-    // `sink_` 指向**官邸的 worker**（由 `adoptWorker` 挂上）。本层不拥有它——worker 是官邸的值
-    // 成员，与图表同生共死；本层只借一根指针把帧投过去。
+    // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层
+    // 自己的事——`~DAQDevice` 的函数体先 `stopWorker()`，随后成员销毁才轮到它。
     //
     // **拆机安全不再靠空默认体**（对照上一版）：从前投递的落点是本层的虚口 `onFrame`，而官邸
     // 析构那一段里它会派发到官邸那一版、去碰半死的成员，只能靠"本层那一版是空的"接住。如今
@@ -224,6 +228,6 @@ private:
     //
     // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
     // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
-    DAQWorker<CollectorT> *sink_ = nullptr;
+    const std::unique_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 };

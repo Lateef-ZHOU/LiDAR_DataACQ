@@ -52,16 +52,23 @@
 // ============================================================
 class LidarQWorker final : public DAQWorker<LidarQCollector>
 {
+    Q_OBJECT
 public:
     // geo 值拷一份：抽谱的元素数、拟合的行列数、风廓线的门距都从它现算——本卡两种规格靠
-    // 它区分（不是两个类型，见 LidarQRunSide.h）。
-    LidarQWorker(const LidarQGeometry &geo, VTK3DController &spec3D, QCP2DBase &wind2D,
-                 WindBarbChart &barb)
-        : geo_(geo), spec3D_(spec3D), wind2D_(wind2D), barb_(barb) {}
+    // 它区分（不是两个类型，见 LidarQRunSide.h）。**图表不再是构造参数**，改由信号联系
+    // （2026-09-12，形制与理由全文见 HfnlWorker 的信号段）。
+    explicit LidarQWorker(const LidarQGeometry &geo) : geo_(geo) {}
+
+signals:
+    void specReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void wsReady(QVector<double> ws);
+    void cnrReady(QVector<double> cnr);
+    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                      QVector<double> hDir);
+
+public:
 
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
-    // **本类不再是 QObject**（2026-09-12，形制同 HfnlWorker）：收活改由族层那条工作线程上的
-    // `LidarQDevice::onFrame` 直呼，不再经信号槽。
     // **收整只斗的份额**：参数（指示区）与产物（收集区）同住其中，一份份额两样都到。
     // 判空与取材归本槽自解（代客解引用禁令）。形制同国实卡的 HfnlWorker::process。
     void operator()(const std::shared_ptr<const LidarQCollector> &collector,
@@ -81,9 +88,6 @@ private:
     const LidarQGeometry geo_; // 本卡规格（随 worker 长持，与设备同）
 
     // ── 下游（主线程对象，worker 经引用读指针投事件）──
-    VTK3DController &spec3D_;
-    QCP2DBase &wind2D_;
-    WindBarbChart &barb_;
 
 };
 
@@ -126,16 +130,15 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     // 局部名 specArray：谱数组与"规格"无关，只是本卡的谱恰好也叫 spec，故加后缀避歧义。
     const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
-    QMetaObject::invokeMethod(&spec3D_, [&w = spec3D_, specArray]
-                              { w.updateSpectrum(specArray); }, Qt::QueuedConnection);
+    emit specReady(specArray);
     if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, specArray, QStringLiteral("CDL"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
     const auto [ws, cnr] = RadialWind::Calc(specArray, geo_.row, geo_.col,
                                             LidarQConfig::Freq2WsSlope, geo_.freq2WsIntercept());
-    QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, ws] { w.updateWS(ws); }, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(&wind2D_, [&w = wind2D_, cnr] { w.updateCNR(cnr); }, Qt::QueuedConnection);
+    emit wsReady(ws);
+    emit cnrReady(cnr);
     if (save)
         AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {ws, cnr}}});
@@ -152,8 +155,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     if (!profile)
         return; // 几何退化（含"环里有无效朝向"那一支）
     const QDateTime now = collector->frameTime();
-    QMetaObject::invokeMethod(&barb_, [&w = barb_, now, r = *profile]
-                              { w.appendColumn(now, r.high, r.hSpeed, r.hDir); }, Qt::QueuedConnection);
+    emit profileReady(now, profile->high, profile->hSpeed, profile->hDir);
     if (save)
         AcqSaver::saveWindProfile(*profile, sessionDir, QStringLiteral("CDL"));
 }

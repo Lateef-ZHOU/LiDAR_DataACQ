@@ -42,7 +42,7 @@ public:
     // 喂）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
     // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent),
+        : DAQDevice(statusBar, parent, std::make_unique<HfnlWorker>()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
@@ -60,15 +60,27 @@ public:
                    HfnlConfig::homSpecDbin, showMsgOf(statusBar)},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
                    HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)},
-          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_),
-          worker_(hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_)
+          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
     {
-        adoptWorker(worker_); // 挂到族层那条工作线程上（与析构里的 stopWorker 对称）
+        // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
+        // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
+        // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（那正是改信号的顺带好处）。
+        auto &w = static_cast<HfnlWorker &>(worker());
+        connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DController::updateSpectrum);
+        connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DController::updateSpectrum);
+        connect(&w, &HfnlWorker::homWSReady, &hom2D_, &QCP2DBase::updateWS);
+        connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &QCP2DBase::updateCNR);
+        connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &QCP2DBase::updateWS);
+        connect(&w, &HfnlWorker::cdlCNRReady, &cdl2D_, &QCP2DBase::updateCNR);
+        connect(&w, &HfnlWorker::homProfileReady, &homBarb_, &WindBarbChart::appendColumn);
+        connect(&w, &HfnlWorker::cdlProfileReady, &cdlBarb_, &WindBarbChart::appendColumn);
     }
 
-    // **第一句必须是停机**（族层 `stopWorker` 的注写明了为什么）：本类的成员——图表与 worker
-    // ——马上就要亡，而工作线程此刻仍可能有一拍投递在路上，那一拍会派发到本类的 `onFrame`。
-    // 族层析构里还有一次兜底，但那时已经晚了一层：它只救得了"动态类型已退回族层"之后的窗口。
+    // **第一句停机**。注意它买的东西已经变了（2026-09-12 worker 改发信号之后）：
+    // 不再是"防悬垂"——worker 已经不持任何图表引用，而信号连接在接收者析构时由 Qt 自动
+    // 断开（connect / disconnect / emit 都走同一把锁）。它买的是**确定性**：线程先停，图表死的
+    // 时候就一拍发射都不会有，于是不必把拆机的正确性厕在 Qt 的连接锁上。
+    // （worker 本身的寿命不归本类管——族层以 unique_ptr 持有它，在停线程之后才析构。）
     ~HfnlDevice() override { stopWorker(); }
 
     // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
@@ -126,9 +138,4 @@ private:
     // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
     VTKTab hom3DTab_;
     VTKTab cdl3DTab_;
-
-    // [仅工作线程] 本卡的帧处理逻辑（含风廓线累积环）。声明在图表**之后**：喂图引用与图同主，
-    // 析构时它先亡、图后亡。它只被 `onFrame` 碰，而 `onFrame` 只在族层那条线程上跑——"串行
-    // 执行、无锁"这条与从前 worker 私有时一字不差，只是持有者换了。
-    HfnlWorker worker_;
 };
