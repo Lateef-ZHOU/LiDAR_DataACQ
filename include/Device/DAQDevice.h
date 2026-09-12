@@ -1,7 +1,6 @@
 #pragma once
 #include <QDateTime>
 #include <QMetaObject>
-#include <QObject>
 #include <QThread>
 #include <optional>
 #include <QString>
@@ -118,8 +117,10 @@ protected:
 
     explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent) : Base(statusBar, parent)
     {
-        // 收件人搬到工作线程上去，此后 invokeMethod 投给它的活都在那条线程上跑。
-        sink_.moveToThread(&worker_);
+        // **让线程自己当投递靶子**：Qt 的队列投递要一个"住在目标线程上"的 QObject 收件人，而
+        // QThread 本身就是 QObject——把它的亲和性搬到它自己所管的那条线程上，`invokeMethod`
+        // 投给它的活就落在那条线程的事件循环里。（从前另立了一个空 QObject 当锚，那一员多余。）
+        worker_.moveToThread(&worker_);
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
     }
 
@@ -127,6 +128,11 @@ protected:
     ~DAQDevice() override { stopWorker(); }
 
     // 停下工作线程；可反复调用（线程已停时 quit / wait 都是空动作）。
+    //
+    // **为什么留这一口而不是把 `worker_` 开成 protected**：它有三个调用者（本层兜底 + 两台官邸
+    // 各一次），而更要紧的是——基类的 protected 只放 const 数据与只读原语，一个可变的线程成员
+    // 摆在那儿就是把内政交给了派生（NVI 纪律）。本口另外还钉住一条顺序：`quit` 之后**必须**
+    // `wait`，否则函数返回了线程还在跑。
     //
     // **官邸的析构必须把它当第一句调**，理由是析构序：`~官邸` 的函数体与它自己的成员销毁都发生
     // 在本层析构之前，而那期间对象的动态类型**仍是官邸**——此刻若有一拍投递到点，`onFrame` 会
@@ -181,7 +187,7 @@ public:
         // **投帧本身是族级不变量**：判齐即投自家线程，两张卡一字不差，故无可变点可留。
         // 队列投递（收件人住工作线程）⇒ 本口不阻塞；份额按值进闭包，跨线程保活。
         QMetaObject::invokeMethod(
-            &sink_,
+            &worker_,
             [this, c = std::move(c), pose, save, sessionDir, sync]
             { this->onFrame(c, pose, save, sessionDir, sync); },
             Qt::QueuedConnection);
@@ -207,11 +213,10 @@ private:
     {
     }
 
-    // ── 工作线程与它的收件人 ──────────────────────────────────────────────────
-    // `sink_` 只是个投递靶子（无子对象、无定时器），构造后即搬到 `worker_` 上；线程停妥之后再
-    // 析构它是安全的。
-    // **两员的声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_`
-    // 的形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
-    QObject sink_;
+    // ── 工作线程（兼投递靶子，见 ctor）────────────────────────────────────────────
+    // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
+    // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
+    // **一处要当心**：亲和性搬走之后，QThread 自己的 `started()` / `finished()` 也改在被管理的
+    // 那条线程上发。本层不接这两个信号，故无影响；哪天要接，记得这一条。
     QThread worker_;
 };
