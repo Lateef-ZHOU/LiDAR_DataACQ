@@ -46,10 +46,6 @@ public:
         return std::make_shared<SqafCollector>(std::move(meta));
     }
 
-    // ── 云台族口的本型号落地（两口都是族契约 GMBDeviceBase 的兑现）────────────────
-    // 装配模型：族级常识，编排层算逆运动学要它。
-
-
     // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）──
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切——哪天本官邸覆写 onTX
     // （限流/序号/补字段），这些自发报文本就该一并受管。
@@ -67,11 +63,11 @@ public:
     bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
 
 private:
-    // 云台族口之二（NVI 可变点）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在
-    // 装配模型（族层算 solve 用；2026-09-11 随族口收缩降为私有可变点）。
+    // 云台族可变点之二：装配模型（族层算 solve 用；2026-09-11 随族口收缩降为私有）。
     [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
-    // 方向连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
+    // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
+    // 连动那一支用），故除目标外无可填——族口 moveTo(target) 在此正好一一对应。
     [[nodiscard]] std::shared_ptr<SqafCollector> makeMoveCollector(const Actuation &target) const override
     {
         return makeCollector(SqafMoveMeta{.target = target});
