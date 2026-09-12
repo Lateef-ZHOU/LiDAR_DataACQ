@@ -59,7 +59,7 @@
 // 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
 // 每一步的推手都一样——**它的客户一个个找到了更直的路**：建表方改拿斗自报的 `commanded()`，
 // 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，那一层**自己就是装配
-// 模型**（继承 ModelT），够得着 `solvedFrom`，也就不需要谁替它转发。
+// 模型**（继承 ModelT），够得着 `ModelT::fromOrientation`，也就不需要谁替它转发。
 // 本类如今只保管"这台架在哪"这一件事实。
 class GMBDeviceBase
 {
@@ -203,19 +203,19 @@ public:
     //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
     // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
     // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    // **真逆运动学不在这儿**：它住各模型自己的 `solvedFrom`，本口只做"减去安装姿态"那一步。
-    // 而**本类就是那台模型**（继承 ModelT），故 `this->solvedFrom(...)` 直呼。
+    // **真逆运动学不在这儿**：它住各模型自己的静态 `fromOrientation`，本口只做"减去安装
+    // 姿态"那一步。而**本类就是那台模型**（继承 ModelT），故 `ModelT::fromOrientation(...)`
+    // 直呼即得一台**具体型**的位姿——没有下行转型，也没有一次堆分配。
     // （这三行一度是一个具名的 `solve`，2026-09-12 连同它一并删掉：唯一的用户就是本口，
     //  而一层只有一个用户的薄转发不如摊开——两轮之前它还是公开族口，两轮之内降到私有、
     //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。）
     [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
     {
-        const auto t = this->solvedFrom(this->mounting().toOrientation().inverse()
-                                        * worldTarget.toOrientation());
+        const auto t = ModelT::fromOrientation(this->mounting().toOrientation().inverse()
+                                               * worldTarget.toOrientation());
         if (!t)
             return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
-        // 下行转型**恒真**：`solvedFrom` 是本类自己的，它返的必是同型号。
-        return this->makeMoveCollector(static_cast<const ModelT &>(*t));
+        return this->makeMoveCollector(*t);
     }
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返

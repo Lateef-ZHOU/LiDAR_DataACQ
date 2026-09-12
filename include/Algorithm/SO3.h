@@ -207,7 +207,6 @@ private:
 class GimbalModel
 {
 public:
-    virtual ~GimbalModel() = default;
 
     // 轴数 / 第 i 根关节（**只读**）：关节表改私有持有后留的两扇读口。外部真有客户——UI 的角度
     // 输入框拿世界系那两根轴的作动范围当上下限（见 RUNDock）。写入口一概不开：关节表是构造期就定下的事实。
@@ -220,19 +219,23 @@ public:
     //     mounting.toOrientation().inverse() * worldTarget.toOrientation()
     [[nodiscard]] SO3 toOrientation() const;
 
-    // 朝向 → **一台摆到那个位形的同型号模型**（反向 = 逆运动学）。
-    // **纯虚，各具体模型自写简单闭式**（正交轴走 intrinsicXYZ）。
-    // **空指针 = 够不着**（如 pan-tilt 够不着的负俯仰）——"够不够得着"是模型职责，上层拿到空
-    // 即拒绝，不得自设硬编码限位复查。（结局即载荷：不另设一份 bool。）
+    // ── 反解（朝向 → 一台摆到那个位形的模型）**不在本类声明**，由各具体模型提供一个静态
+    //    具名口：`static std::optional<Self> fromOrientation(const SO3 &R)`，空 = 够不着。
+    //    契约由 `GimbalModelLike` 钉（见其注）。
     //
-    // **返指针而非按值**：本口是虚的，而**协变返回只认指针与引用、不认值**（本仓旧判，`makeSelf`
-    // 当初被迫走 duck typing 同源）。指针遂是"虚 + 各返各的具体型"唯一写得出来的形状；调用方
-    // 若在模板层、静态知道自己是哪型，`static_cast` 下行即可——那次转型恒真，因为返的就是
-    // `*this` 的同型号。
-    [[nodiscard]] virtual std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const = 0;
+    // **为什么是静态而不是虚**（2026-09-12 由虚口改）：它要**返自身的具体型**，而协变返回不认
+    // 值、也不认 optional；做成虚口就只能返基类指针，调用方再 `static_cast` 下行一次——那次转型
+    // 恒真却写在每个调用点上，还白搭一次堆分配。而**三个调用点全都静态知道自己是哪型**
+    // （族模板层的 moveTo、标定页、几何核对脚本），没有一个真走擦除。一道零客户的虚派发，
+    // 换回来的是每次反解一次 make_unique 加一次下行转型——不划算，遂整口改静态。
+    // 副作用是好的：本类没有虚函数了，位姿是被到处按值造的东西，省下的是每个实例一个 vptr。
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : joints_(std::move(joints)) {}
+    // **非虚 + protected**：反解改静态之后本类一个虚函数都没有了，而位姿从不经基类指针删除
+    // （它们是被按值造、按值传的东西）。protected 顺带封死 `delete (GimbalModel *)p`——同
+    // Collector / GMBDeviceBase 的判例。
+    ~GimbalModel() = default;
 
     // 摆到这组作动量（供各子类的具名构造口与 solvedFrom 末行收尾）。
     // **要么整台摆成，要么一根不动**：先逐轴验范围，全过了才写——半摆成的位姿是一个谎。
@@ -293,11 +296,20 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 }
 
 // ── GimbalModelLike：**装配模型的钉扣**（与契约同住，形制同 HandleLike / GMBCollectorLike）。
-// 两条要求：是 GimbalModel 的后代（PoE 正向 + 自写闭式反解都在那条链上），且**无参可造**——
-// 范围自 2026-09-12 起是图册的基本域而非设备行程，模型遂不带任何 per-device 参数，这才使得
-// "设备继承自己的装配模型"成立（继承来的基类子对象由默认构造就位，无从传参）。
+// 三条要求：
+//   · 是 GimbalModel 的后代——PoE 正向与关节表都在那条链上；
+//   · **无参可造**：范围自 2026-09-12 起是图册的基本域而非设备行程，模型遂不带任何 per-device
+//     参数，这才使得"设备继承自己的装配模型"成立（继承来的基类子对象由默认构造就位，无从传参）；
+//   · 有**静态**具名反解口 `fromOrientation(R) -> optional<Self>`，空 = 够不着。它是各模型
+//     自写的简单闭式（正交轴走 intrinsicXYZ）。**这一条为什么由 concept 钉而不是虚口钉**：
+//     它要返自身的具体型，而协变返回不认值；做成虚口就只能返基类指针、逼每个调用点下行转型
+//     （见 GimbalModel 里那段删除记录）。静态口没有协变问题，契约遂落在钉扣上——形制同当年
+//     `CollectorLike` 钉 `makeSelf` 的那一行。
 template <typename M>
-concept GimbalModelLike = std::derived_from<M, GimbalModel> && std::default_initializable<M>;
+concept GimbalModelLike = std::derived_from<M, GimbalModel> && std::default_initializable<M>
+                          && requires(const SO3 &R) {
+                                 { M::fromOrientation(R) } -> std::same_as<std::optional<M>>;
+                             };
 
 // ============================================================
 // WorldModel — 世界系 ENU，本质是一台「三正交轴、内旋」的虚拟云台
@@ -335,11 +347,14 @@ public:
     [[nodiscard]] double elevation() const { return axis(1).value(); }
     [[nodiscard]] double roll() const { return axis(2).value(); }
 
-    [[nodiscard]] std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const override
+    // 朝向 → 世界三角。三轴范围覆盖 intrinsicXYZ 的值域，故实际恒摆得成。
+    [[nodiscard]] static std::optional<WorldModel> fromOrientation(const SO3 &R)
     {
-        const auto e = intrinsicXYZ(R); // 三轴范围覆盖 intrinsicXYZ 值域，实际恒摆得成
-        auto w = std::make_unique<WorldModel>();
-        return w->moveTo({e[0], e[1], e[2]}) ? std::move(w) : nullptr;
+        WorldModel w;
+        const auto e = w.intrinsicXYZ(R);
+        if (!w.moveTo({e[0], e[1], e[2]}))
+            return std::nullopt;
+        return w;
     }
 };
 
@@ -394,11 +409,13 @@ public:
     [[nodiscard]] double pan() const { return axis(0).value(); }
     [[nodiscard]] double tilt() const { return axis(1).value(); }
 
-    [[nodiscard]] std::unique_ptr<GimbalModel> solvedFrom(const SO3 &R) const override
+    // 朝向 → 本台位形。空 = 够不着（落到上半球之外，如负俯仰）。
+    [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
-        const auto e = intrinsicXYZ(R);
-        auto m = std::make_unique<PanTiltModel>();
-        // 落到上半球之外（如负俯仰）→ moveTo 拒 → 空指针 = 够不着
-        return m->moveTo({e[0], e[1]}) ? std::move(m) : nullptr;
+        PanTiltModel m;
+        const auto e = m.intrinsicXYZ(R);
+        if (!m.moveTo({e[0], e[1]}))
+            return std::nullopt;
+        return m;
     }
 };

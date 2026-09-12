@@ -292,8 +292,7 @@ private slots:
         }
         // r.base 是基座零位的世界系朝向 → 反解成一台摆好的世界系模型，三个读口直接显示。
         // WorldModel 三轴范围覆盖 intrinsicXYZ 值域，反解恒摆得成，直接解引用。
-        const auto base = WorldModel{}.solvedFrom(r.base);
-        const auto &b = static_cast<const WorldModel &>(*base);
+        const auto b = *WorldModel::fromOrientation(r.base);
         siteCalib.outZeroAzimuth.setValue(b.azimuth());
         siteCalib.outZeroElevation.setValue(b.elevation());
         siteCalib.outZeroRoll.setValue(b.roll());
