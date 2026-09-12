@@ -1,6 +1,7 @@
 #pragma once
 #include <QDateTime>
 #include <QMetaObject>
+#include <QObject>
 #include <QThread>
 #include <optional>
 #include <QString>
@@ -117,10 +118,7 @@ protected:
 
     explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent) : Base(statusBar, parent)
     {
-        // **让线程自己当投递靶子**：Qt 的队列投递要一个"住在目标线程上"的 QObject 收件人，而
-        // QThread 本身就是 QObject——把它的亲和性搬到它自己所管的那条线程上，`invokeMethod`
-        // 投给它的活就落在那条线程的事件循环里。（从前另立了一个空 QObject 当锚，那一员多余。）
-        worker_.moveToThread(&worker_);
+        pump_.moveToThread(&worker_); // 投递靶子搬到工作线程上去
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
     }
 
@@ -185,12 +183,7 @@ public:
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
         // **投帧本身是族级不变量**：判齐即投自家线程，两张卡一字不差，故无可变点可留。
-        // 队列投递（收件人住工作线程）⇒ 本口不阻塞；份额按值进闭包，跨线程保活。
-        QMetaObject::invokeMethod(
-            &worker_,
-            [this, c = std::move(c), pose, save, sessionDir, sync]
-            { this->onFrame(c, pose, save, sessionDir, sync); },
-            Qt::QueuedConnection);
+        pump_.post(std::move(c), pose, save, sessionDir, sync); // 队列投递，本口不阻塞
     }
 
 private:
@@ -213,10 +206,45 @@ private:
     {
     }
 
-    // ── 工作线程（兼投递靶子，见 ctor）────────────────────────────────────────────
+    // ── FramePump：住在工作线程上的**投递口** ───────────────────────────────────
+    // 它是队列投递绕不开的那个"住在目标线程上的 QObject 收件人"。
+    //
+    // **为什么不让 QThread 自己当锚**（`moveToThread(this)`，2026-09-12 试过又撤回）：那句实测
+    // 能跑、也不死锁——遥控器的"亲和性"只是一个字段，说的是"我的排队事件由哪个循环投递"，里面
+    // 没有环也没有锁。但它在概念上是反的：**QThread 对象是线程的控制器，不可能住在它自己控制
+    // 的那条线程里**（用户裁定）。框架就是要一个独立的 QObject，那就给它一个。
+    // 附带也躲开了那条真暗礁：亲和性一搬，`finished()` 的队列连接会被投进一个已经结束的事件
+    // 循环、永不执行，`connect(&thr, &QThread::finished, &thr, &QObject::deleteLater)` 这类惯用
+    // 法就此失效。
+    //
+    // **它不是薄封装**：投递这件事本来就得有人做，而"做这件事"正是本类存在的全部理由——
+    // 锚点与投递口是同一个东西，拆成"一个空 QObject + 一个单用户的 post 函数"才是薄封装。
+    class FramePump final : public QObject
+    {
+    public:
+        explicit FramePump(DAQDevice &owner) : owner_(owner) {}
+
+        // [主] 投一帧给工作线程。**lambda 全工程只此一处**：队列投递带参数就必须有一个把参数
+        // 拎着走的可调用体，这是 Qt 的机制，不是选择；能选的只是把它写在哪儿——写在这里，
+        // `consume` 那一侧遂是一行。
+        // 份额与字符串按值进闭包，跨线程保活；到点时已在工作线程上。
+        void post(std::shared_ptr<const CollectorT> self, std::shared_ptr<const GMBCollector> pose,
+                  const bool save, QString sessionDir, const bool sync)
+        {
+            QMetaObject::invokeMethod(
+                this,
+                [this, self = std::move(self), pose = std::move(pose), save,
+                 sessionDir = std::move(sessionDir), sync]
+                { owner_.onFrame(self, pose, save, sessionDir, sync); },
+                Qt::QueuedConnection);
+        }
+
+    private:
+        DAQDevice &owner_; // 嵌套类够得着外围类的私有口（onFrame）
+    };
+
     // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
     // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
-    // **一处要当心**：亲和性搬走之后，QThread 自己的 `started()` / `finished()` 也改在被管理的
-    // 那条线程上发。本层不接这两个信号，故无影响；哪天要接，记得这一条。
+    FramePump pump_{*this};
     QThread worker_;
 };
