@@ -1,9 +1,9 @@
 #pragma once
-#include <algorithm>
 #include <optional>
+#include <utility>
 #include <QVector>
 #include "Algorithm/SO3.h"          // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
-#include "Device/GMBDevice.h"       // GMBDeviceBase::solve（安装标定 + 逆运动学归设备）
+#include "Device/GMBDevice.h"       // GMBDeviceBase::sortTargets（校验 + 排序都归设备）
 #include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 
 // ============================================================
@@ -14,9 +14,10 @@
 // ——单轴 / 循环四轴 / 蛇形四轴三条各有各的控制流，而计划的类型正好把"这条协程只收得下这种
 // 计划"钉在编译期，误配不必等到运行期才发现。
 //
-// **职责只有两件半**：校验（够不着即整计划无效）、排序（四轴按云台水平角升序）、以及把结果
-// 摆成协程收得下的形状。**反解本身已不在这儿**（2026-09-11）——安装标定连同逆运动学都归了设备
-// （`GMBDeviceBase::solve`），本类只是**建表方**：拿设备的换算当校验器与排序键。
+// **职责只剩一件半**：把 UI 给的角度摆成一批世界朝向，交设备校验加排序，再摆成协程收得下的
+// 形状。**反解与排序都已不在这儿**——安装标定连同逆运动学归设备（2026-09-11），校验与排序也
+// 归设备（2026-09-12 `GMBDeviceBase::sortTargets`）。理由同一条：排序键是**云台系**的，而世界
+// 角换云台角要安装标定，那是设备的私有属性；本类若自己排，就得先把标定与装配模型都要出来。
 // **存的是世界角，排的是云台角**：协程拿到什么就 `moveTo(什么)`，而 `moveTo` 收世界角；但排序
 // 键必须是云台水平角——本云台无滑环跨不过 360°，而**世界方位角升序 ≠ 云台水平角升序**（安装一
 // 旋转，圆序只是被转了个相位）。两者不同源，故一个当键、一个入库。
@@ -32,36 +33,23 @@
 
 namespace RunPlanDetail
 {
-    // 两版计划共用的一步：**校验 + 排序**，产出一批可直接交给 `moveTo` 的世界目标。
-    // **校验**：`gmb.solve` 返空即够不着（关节作动范围是装配模型的职责，如为保持世界水平需负
-    // 俯仰），任一空即整计划作废——**在任何东西动起来之前**就报，这是本类存在的主要理由。
-    // **排序**：键取云台的**第一根轴**（pan-tilt 上即水平角），入库的却是世界朝向——两者不同
-    // 源，见类注。本层拿到的是擦除过的 `GimbalModel`（族基不知道型号），故只能按轴序读；
-    // "第一根轴就是转圈那根"对任何云台都成立（PoE 的轴序即装配顺序）。
-    [[nodiscard]] inline std::optional<QVector<WorldModel>>
-    solve(const QVector<double> &worldAzimuths, const double worldElevation,
-          const GMBDeviceBase &gmb)
+    // 两版计划共用的一步：把"一批方位角 + 一个共用高度角"摆成一批世界朝向，交给设备排。
+    // **本函数自己不做任何几何**——它只是把 UI 的输入形状翻译成设备口收得下的形状。
+    // 空 = 输入角越界（校验器本该拦下，此处是结构性兜底）或云台够不着其中某一个。
+    [[nodiscard]] inline std::optional<QList<WorldModel>>
+    layout(const QVector<double> &worldAzimuths, const double worldElevation,
+           const GMBDeviceBase &gmb)
     {
-        QVector<QPair<double, WorldModel>> keyed; // {云台第一轴（排序键）, 世界朝向（入库）}
-        keyed.reserve(worldAzimuths.size());
+        QList<WorldModel> targets;
+        targets.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
         {
             const auto world = WorldModel::at(az, worldElevation);
             if (!world)
-                return std::nullopt; // 输入角自己就越界（校验器本该拦下，此处是结构性兜底）
-            const auto act = gmb.solve(*world);
-            if (!act)
-                return std::nullopt; // 云台够不着 → 整计划作废
-            keyed.push_back({act->axis(0).value(), *world});
+                return std::nullopt;
+            targets.push_back(*world);
         }
-        std::sort(keyed.begin(), keyed.end(),
-                  [](const auto &a, const auto &b) { return a.first < b.first; });
-
-        QVector<WorldModel> targets;
-        targets.reserve(keyed.size());
-        for (auto &k : keyed)
-            targets.push_back(std::move(k.second));
-        return targets;
+        return gmb.sortTargets(std::move(targets)); // 校验 + 排序一并归设备
     }
 } // namespace RunPlanDetail
 
@@ -73,7 +61,7 @@ class FixedAxisPlan final
 public:
     FixedAxisPlan(const double worldAzimuth, const double worldElevation, const GMBDeviceBase &gmb)
     {
-        if (auto t = RunPlanDetail::solve({worldAzimuth}, worldElevation, gmb))
+        if (auto t = RunPlanDetail::layout({worldAzimuth}, worldElevation, gmb))
         {
             target_ = std::move((*t)[0]);
             valid_ = true;
@@ -104,7 +92,7 @@ public:
     {
         if (worldAzimuths.size() != kBeams)
             return; // 目标数不对 → 无效（本类只受理恰好四个）
-        if (auto t = RunPlanDetail::solve(worldAzimuths, worldElevation, gmb))
+        if (auto t = RunPlanDetail::layout(worldAzimuths, worldElevation, gmb))
         {
             targets_ = std::move(*t);
             valid_ = true;

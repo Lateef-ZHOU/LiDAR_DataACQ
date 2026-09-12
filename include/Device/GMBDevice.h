@@ -1,8 +1,11 @@
 #pragma once
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include <algorithm>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <QList>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
@@ -76,31 +79,45 @@ public:
     // **非虚**：存一个数而已，没有按型号分岔的余地。
     void setMounting(const WorldModel &zeroPose) { mounting_ = zeroPose; }
 
-    // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
-    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
-    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
-    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    // 空 = **够不着**（关节作动范围是 GimbalModel 的职责，如为保持世界水平需负俯仰）。
+    // ── 排一批世界目标的**行进顺序**（顺带校验）────────────────────────────────────
+    // 空 = 其中有够不着的 ⇒ **整批作废**，而且是在任何东西动起来之前就报的——这正是建表这
+    // 一步存在的主要理由（关节作动范围是装配模型的职责，如为保持世界水平需负俯仰）。
     //
-    // **非虚，且算法不在这儿**：真逆运动学住 `GimbalModel::toAngles`，各装配模型自写闭式；
-    // 本口只做"减去安装姿态"这一次矩阵乘，然后把活交给 model。中间这一层没有型号差异。
+    // **为什么排序归设备**（2026-09-12 用户裁定）：排序键是**云台系**的第一根轴，而世界角换
+    // 云台角要安装标定——那是本设备的私有属性。建表方若自己排，就得先把标定与装配模型都要
+    // 出去，两样都是设备内政。让设备自己排，它一样都不必交。
+    // （代价明码：本口于是既校验又排序，两件事挤在一个返回值里。分成两口的话建表方要把同一
+    //  批目标算两遍——反解不便宜，且"校验过的"与"排好的"是同一批东西，拆开反而要它自己对账。）
     //
-    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，
-    // 同一指向的全部朝向构成一个陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
-    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
-    // 故本口算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
-    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
-    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
-    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
-    //
-    // 本口是给**建表方**的：它要先把一批世界角逐个算出来才谈得上校验与排序（本云台无滑环，
-    // 排序键必须是云台水平角——世界方位角升序 ≠ 云台水平角升序，安装一旋转圆序就被转了相位）。
-    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
+    // **为什么不按世界方位角排**：本云台无滑环，要紧的是那道**切口**落在哪。安装只要绕方位
+    // 转一下，世界角与云台角的环序虽同、相位却被挪走了；安装再带上俯仰或翻滚，那个映射连单调
+    // 都不是。故排序键必须是云台系的。
+    // **入库的仍是世界朝向**：协程拿到什么就 `moveTo(什么)`，而 `moveTo` 收世界角。排的是一套、
+    // 存的是另一套，两者不同源——这是本口最容易读错的一点。
+    [[nodiscard]] std::optional<QList<WorldModel>> sortTargets(QList<WorldModel> targets) const
     {
-        return model().solvedFrom(mounting_.toOrientation().inverse()
-                                  * worldTarget.toOrientation());
+        QList<std::pair<double, WorldModel>> keyed; // {云台第一轴（排序键）, 世界朝向（入库）}
+        keyed.reserve(targets.size());
+        for (auto &t : targets)
+        {
+            const auto act = solve(t);
+            if (!act)
+                return std::nullopt; // 够不着 → 整批作废
+            // 按**轴序**读：本层拿到的是擦除过的 GimbalModel，不知道型号，故不能问"pan"。
+            // "第一根轴就是转圈那根"对任何云台都成立（PoE 的轴序即装配顺序）。
+            keyed.emplace_back(act->axis(0).value(), std::move(t));
+        }
+        std::sort(keyed.begin(), keyed.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+
+        QList<WorldModel> sorted;
+        sorted.reserve(keyed.size());
+        for (auto &k : keyed)
+            sorted.push_back(std::move(k.second));
+        return sorted;
     }
 
+    // 下单：把"指向世界的这个方向"造成一只斗交出来。
     // 下单：把"指向世界的这个方向"造成一只斗交出来。
     // 调用面 `co_await RunAwaiter{gmb, gmb.moveTo(world)}`。
     // **收的是世界角，不是作动量**（2026-09-11 改）：换算连同安装标定一并归本族，调用方遂不必
@@ -123,6 +140,33 @@ public:
     // 口住 DeviceBase——族基不在那条链上（旁挂形制），故也要一道族级的口，不必再经 `device()`。
     // 可反复调用（幂等）：对交付 / 取消 / 拒收回滚三条出路一视同仁。
     virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
+
+protected:
+    // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
+    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
+    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
+    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
+    // 空 = **够不着**（关节作动范围是 GimbalModel 的职责，如为保持世界水平需负俯仰）。
+    //
+    // **非虚，且算法不在这儿**：真逆运动学住 `GimbalModel::toAngles`，各装配模型自写闭式；
+    // 本口只做"减去安装姿态"这一次矩阵乘，然后把活交给 model。中间这一层没有型号差异。
+    //
+    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，
+    // 同一指向的全部朝向构成一个陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
+    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
+    // 故本口算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
+    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
+    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
+    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
+    //
+    // **私有**（2026-09-12）：它一度是公开族口，供建表方当校验器与排序键用；而那两件事如今
+    // 由 `sortTargets` 一口给全，本口遂零外部客户。UI 侧压根不需要它——UI 只调 `moveTo`，
+    // 拿一只斗或一个空，它要一台 GimbalModel 干什么呢。
+    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
+    {
+        return model().solvedFrom(mounting_.toOrientation().inverse()
+                                  * worldTarget.toOrientation());
+    }
 
 private:
     // **本族唯一的几何可变点**（NVI：私有虚，派生只实现、不调用）：本台云台的装配模型——
