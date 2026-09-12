@@ -89,11 +89,12 @@ public:
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切（同 SqafDevice 的理由）。
     bool sendClearAlarm() const
     {
-        return send({buildFrame(McztPanMeta::clearAlarm(), McztTiltMeta::clearAlarm())});
+        return send({McztCollector::buildFrame(McztPanMeta::clearAlarm(),
+                                               McztTiltMeta::clearAlarm())});
     }
     bool sendSetZero() const
     {
-        return send({buildFrame(McztPanMeta::setZero(), McztTiltMeta::setZero())});
+        return send({McztCollector::buildFrame(McztPanMeta::setZero(), McztTiltMeta::setZero())});
     }
 
 private:
