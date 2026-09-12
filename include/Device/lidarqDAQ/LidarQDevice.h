@@ -50,6 +50,7 @@ public:
                 static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)},
           spec3DTab_(spec3D_), worker_(geo, spec3D_, wind2D_, barb_)
     {
+        adoptWorker(worker_); // 挂到族层那条工作线程上（与析构里的 stopWorker 对称）
     }
 
     // **第一句必须是停机**（理由全文见 DAQDevice::stopWorker）：本类的图表与 worker 马上要亡，
@@ -94,15 +95,6 @@ private:
             sentAccum_ = accumSec;
         }
         return std::make_shared<LidarQCollector>(geo_);
-    }
-
-    // 采集卡族口之二（NVI 可变点）：[工作线程] 处理一帧。本口就在族层那条线程上执行，
-    // **原样转交给 worker，不拆包**：判空与取材归消费端（代客解引用禁令）。
-    void onFrame(const std::shared_ptr<const LidarQCollector> &self,
-                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
-                 const QString &sessionDir, const bool sync) override
-    {
-        worker_.process(self, pose, save, sessionDir, sync);
     }
 
     // 状态栏 → 通用图表层回调的成形点（通用件不许反向依赖应用件，类型消除只发生在这道边界）。

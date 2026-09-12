@@ -18,6 +18,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
+#include "Device/DAQWorker.h" // 族级帧处理契约（兼投递锚点）
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + 收集器 + 规格
@@ -35,7 +36,7 @@
 // moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到
 // GUI，不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
 // ============================================================
-class HfnlWorker
+class HfnlWorker final : public DAQWorker<HfnlCollector>
 {
 public:
     // 算法常量（抽谱偏移 / 谱维度 / 物理换算）直读宪法 HfnlConfig——本类是型号夹居民。
@@ -56,8 +57,9 @@ public:
     //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
     //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
-    void process(std::shared_ptr<const HfnlCollector> collector,
-                 std::shared_ptr<const GMBCollector> pose, bool save, QString sessionDir, bool sync);
+    void operator()(const std::shared_ptr<const HfnlCollector> &collector,
+                    const std::shared_ptr<const GMBCollector> &pose, bool save,
+                    const QString &sessionDir, bool sync) override;
 
 private:
     // [仅 worker] 风廓线环：两通道各一份"最近 N 束"，共用一个写指针（两路同束同时写）。
@@ -112,9 +114,9 @@ private:
 // **无云台的采集照写不误**（单卡测试）：pose 空 → 记一个无效朝向进环。两道防火墙兜着——其一
 // 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc 的伪逆奇异检查会挡下几何
 // 退化的组。**第二道只挡退化、不挡"这格是不是真数据"**，主力是第一道加上面那条覆盖不变量。
-inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> collector,
-                                const std::shared_ptr<const GMBCollector> pose, const bool save,
-                                const QString sessionDir, const bool sync)
+inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
+                                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                                   const QString &sessionDir, const bool sync)
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）

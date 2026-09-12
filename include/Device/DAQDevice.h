@@ -1,7 +1,5 @@
 #pragma once
 #include <QDateTime>
-#include <QMetaObject>
-#include <QObject>
 #include <QThread>
 #include <optional>
 #include <QString>
@@ -9,6 +7,7 @@
 #include <utility>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
+#include "Device/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
 #include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
@@ -18,9 +17,10 @@
 // GMBDevice.h 头注，不重复。
 //
 // **族层自带处理线程**（2026-09-12 第三轮，用户裁定）：`ProcessorT` 那个模板口与两个
-// `XxxProcessor` 类一并退场。从前族层持一个具体处理器型、只知道它有个 submit；如今族层持的是
-// **一条线程**，型号只填一个在那条线程上跑的虚口 `onFrame`。那个处理器类本就只有三件事——
-// 一条线程、一组图表、一段型号算法——后两件是型号的，剩下一件是族级的，拆开即各归各位。
+// `XxxProcessor` 类一并退场。那个处理器类本就只有三件事——一条线程、一组图表、一段型号算法
+// ——后两件是型号的，剩下一件是族级的，拆开即各归各位。
+// 本层于是只剩**一条线程**，外加"把官邸的 worker 挂上去"与"停下它"两句握手。干活的契约在
+// `DAQWorker`，它同时就是投递锚点（理由见那边的类注）。
 // 形制上与 `Device<>` 值持有 `HandleT handle_` 完全同构：模板层持具体型，知识归型号夹。
 // **处理器 ctor 的形状是族级约定**：`(型号自有参数…, statusBar)`。本层把 statusBar 补在末位
 // 自动传入（"处理器直收状态栏"是官邸模式早就立下的一条），型号只需交出自己那几个前置参数。
@@ -118,8 +118,16 @@ protected:
 
     explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent) : Base(statusBar, parent)
     {
-        pump_.moveToThread(&worker_); // 投递靶子搬到工作线程上去
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
+    }
+
+    // **官邸构造末尾必须调一次**：把自家的 worker 挂到本层这条线程上。
+    // 不能由本层的构造代劳——那时官邸的 worker 还没出生。与 `stopWorker()` 是对称的一对：
+    // 一个在官邸构造的末尾，一个在官邸析构的开头。
+    void adoptWorker(DAQWorker<CollectorT> &w) noexcept
+    {
+        w.moveToThread(&worker_);
+        sink_ = &w;
     }
 
     // 兜底停机（真正该停的地方在官邸的析构里，见 stopWorker；本口只接住漏网的那一拍）。
@@ -182,8 +190,10 @@ public:
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
         if (!c)
             return; // 不是自家的斗：静默丢（编排层递错了，本层不猜）
-        // **投帧本身是族级不变量**：判齐即投自家线程，两张卡一字不差，故无可变点可留。
-        pump_.post(std::move(c), pose, save, sessionDir, sync); // 队列投递，本口不阻塞
+        // **投帧本身是族级不变量**：判齐即投自家 worker，两张卡一字不差，故无可变点可留。
+        // 空 = 官邸漏了 `adoptWorker`（结构上拦不住，故在此判一次而不是解引用空指针）。
+        if (sink_)
+            sink_->post(std::move(c), pose, save, sessionDir, sync); // 队列投递，本口不阻塞
     }
 
 private:
@@ -193,58 +203,17 @@ private:
     // 本就注明"下单不是只读动作"）。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(std::optional<int> accumSec) = 0;
 
-    // **型号的处理口**：[工作线程] 收齐一帧之后该算什么、画什么、往哪儿落盘。
-    // 形参五件与 consume 逐条对仗（斗 / 同束云台斗 / 落盘开关 / 会话目录 / 同步位）。
+    // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
+    // `sink_` 指向**官邸的 worker**（由 `adoptWorker` 挂上）。本层不拥有它——worker 是官邸的值
+    // 成员，与图表同生共死；本层只借一根指针把帧投过去。
     //
-    // **非纯虚，空默认体——这一条是承重的**：本层的线程在官邸那部分之后才停，那个窗口里投递
-    // 到点就会派发到本层这一版。纯虚在此是 purecall 崩溃，空默认是一次安静的空动作。
-    // （同 `Device::onStream` 的判例。另一半窗口——官邸自己析构那一段——由官邸调 `stopWorker`
-    //  兜住，见那边。）
-    virtual void onFrame(const std::shared_ptr<const CollectorT> & /*self*/,
-                         const std::shared_ptr<const GMBCollector> & /*pose*/, bool /*save*/,
-                         const QString & /*sessionDir*/, bool /*sync*/)
-    {
-    }
-
-    // ── FramePump：住在工作线程上的**投递口** ───────────────────────────────────
-    // 它是队列投递绕不开的那个"住在目标线程上的 QObject 收件人"。
+    // **拆机安全不再靠空默认体**（对照上一版）：从前投递的落点是本层的虚口 `onFrame`，而官邸
+    // 析构那一段里它会派发到官邸那一版、去碰半死的成员，只能靠"本层那一版是空的"接住。如今
+    // 落点就是 worker 自己，`~QObject` 会把投给它的待处理事件一并摘掉，那个窗口结构性不存在。
+    // 前提仍是**先停线程**（`stopWorker`），否则是在亲和线程还活着时从别的线程销毁 QObject。
     //
-    // **为什么不让 QThread 自己当锚**（`moveToThread(this)`，2026-09-12 试过又撤回）：那句实测
-    // 能跑、也不死锁——遥控器的"亲和性"只是一个字段，说的是"我的排队事件由哪个循环投递"，里面
-    // 没有环也没有锁。但它在概念上是反的：**QThread 对象是线程的控制器，不可能住在它自己控制
-    // 的那条线程里**（用户裁定）。框架就是要一个独立的 QObject，那就给它一个。
-    // 附带也躲开了那条真暗礁：亲和性一搬，`finished()` 的队列连接会被投进一个已经结束的事件
-    // 循环、永不执行，`connect(&thr, &QThread::finished, &thr, &QObject::deleteLater)` 这类惯用
-    // 法就此失效。
-    //
-    // **它不是薄封装**：投递这件事本来就得有人做，而"做这件事"正是本类存在的全部理由——
-    // 锚点与投递口是同一个东西，拆成"一个空 QObject + 一个单用户的 post 函数"才是薄封装。
-    class FramePump final : public QObject
-    {
-    public:
-        explicit FramePump(DAQDevice &owner) : owner_(owner) {}
-
-        // [主] 投一帧给工作线程。**lambda 全工程只此一处**：队列投递带参数就必须有一个把参数
-        // 拎着走的可调用体，这是 Qt 的机制，不是选择；能选的只是把它写在哪儿——写在这里，
-        // `consume` 那一侧遂是一行。
-        // 份额与字符串按值进闭包，跨线程保活；到点时已在工作线程上。
-        void post(std::shared_ptr<const CollectorT> self, std::shared_ptr<const GMBCollector> pose,
-                  const bool save, QString sessionDir, const bool sync)
-        {
-            QMetaObject::invokeMethod(
-                this,
-                [this, self = std::move(self), pose = std::move(pose), save,
-                 sessionDir = std::move(sessionDir), sync]
-                { owner_.onFrame(self, pose, save, sessionDir, sync); },
-                Qt::QueuedConnection);
-        }
-
-    private:
-        DAQDevice &owner_; // 嵌套类够得着外围类的私有口（onFrame）
-    };
-
     // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
     // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
-    FramePump pump_{*this};
+    DAQWorker<CollectorT> *sink_ = nullptr;
     QThread worker_;
 };

@@ -105,6 +105,7 @@ set(INCLUDE_FILES
         # 设备族两层（各一文件：非模板族基供编排层擦除 + 模板族层写一次族级样板）——
         # 链 DeviceBase → 族基 → Device<H,C,族基> → 官邸；顺序的三条约束见 GMBDevice.h 头注。
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceHub.h    # 装配根：值持有全部具体官邸，两级出借（型号级给 UI / 族级给编排层）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQWorker.h
         ${CMAKE_SOURCE_DIR}/include/Device/DAQCollector.h  # 采集卡族收集器标签：无成员无读口，纯类型（挡住 consume 两只斗传反）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBCollector.h  # 云台族收集器契约：measured() 实测作动量（叶子，只拉 RunBase+SO3）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（moveTo / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）

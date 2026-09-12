@@ -63,6 +63,7 @@ public:
           hom3DTab_(hom3D_), cdl3DTab_(cdl3D_),
           worker_(hom3D_, cdl3D_, hom2D_, cdl2D_, homBarb_, cdlBarb_)
     {
+        adoptWorker(worker_); // 挂到族层那条工作线程上（与析构里的 stopWorker 对称）
     }
 
     // **第一句必须是停机**（族层 `stopWorker` 的注写明了为什么）：本类的成员——图表与 worker
@@ -105,15 +106,6 @@ private:
     }
 
 
-
-    // 采集卡族口之二（NVI 可变点）：[工作线程] 处理一帧。本口就在族层那条线程上执行，
-    // **原样转交给 worker，不拆包**：判空与取材归消费端（代客解引用禁令）。
-    void onFrame(const std::shared_ptr<const HfnlCollector> &self,
-                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
-                 const QString &sessionDir, const bool sync) override
-    {
-        worker_.process(self, pose, save, sessionDir, sync);
-    }
 
     // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用件
     // 不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是 statusBar
