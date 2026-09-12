@@ -46,9 +46,17 @@
 //      · begin  —— 启动那只斗。等待器在挂起成立后调它一次；返"设备收不收"。
 //        （2026-09-09：这两口从前是一口 `moveTo -> StartFn`，返的是一支擦除闭包。等待器改按族
 //        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
-//      · model  —— 装配模型。RunPlan 的逆运动学要它（哪几根轴、什么轴序、作动范围多少），
-//        那是**官邸的静态知识**，收集器一个字都答不上来——这也正是"分族只分 Collector"不够
-//        的地方：族切在两处，产物形制归收集器，建造术与族级常识归官邸这一侧。
+//      · setMounting / solve —— 安装标定与世界↔云台换算。**非虚，就地实现**（2026-09-12）：
+//        每台云台对"我架在哪"的处理一模一样，逆运动学本身又早已归了 GimbalModel 的子类，
+//        中间这一层没有任何按型号分岔的余地。唯一的变量是"用哪台 model"，那才是可变点。
+//      · model（私有虚）—— 本族**唯一的几何可变点**：官邸交出自己的装配模型，换算由本类
+//        就地做完。它是官邸的静态知识，收集器一个字都答不上来——这也正是"分族只分
+//        Collector"不够的地方：族切在两处，产物形制归收集器，族级常识归官邸这一侧。
+//
+// **本类因此不再是纯接口**（代价明码）：它多了一个 `mounting_` 数据成员与两个带实现的非虚
+// 公开口。换来的是三个虚口收成一个——从前 setMounting / solve / model 各一道虚派发，而前两
+// 者**没有一个官邸覆写过**，那两道虚纯是为了让非模板的族基够得着住在模板层的数据。数据搬
+// 下来，虚就不必存在了。
 class GMBDeviceBase
 {
 public:
@@ -63,14 +71,36 @@ public:
     // **它是设备的属性，不是任务的参数**（2026-09-11 从编排层搬来）：云台架好就不动，直到重新
     // 架设；而从前它每次采集都由 UI 经 RunPlan 递一遍，是"per-device 的事实当 per-run 参数传"。
     // 形参是**世界系作动量**（三正交轴虚拟云台的 {方位, 高度, 翻滚}），即基座零位的朝向。
+    // **这三个数都当真**：基座的翻滚是实打实的物理，歪着架就会让同一组 pan/tilt 指到别处去。
     // 出生态是水平正北架设（全零），故没标定过也跑得动——只是世界系与云台系重合。
-    virtual void setMounting(const Actuation &zeroPose) = 0;
+    // **非虚**：存一个数而已，没有按型号分岔的余地。
+    void setMounting(const Actuation &zeroPose) { mounting_ = zeroPose; }
 
     // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
+    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
+    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
+    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
     // 空 = **够不着**（关节作动范围是 GimbalModel 的职责，如为保持世界水平需负俯仰）。
+    //
+    // **非虚，且算法不在这儿**：真逆运动学住 `GimbalModel::toAngles`，各装配模型自写闭式；
+    // 本口只做"减去安装姿态"这一次矩阵乘，然后把活交给 model。中间这一层没有型号差异。
+    //
+    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，
+    // 同一指向的全部朝向构成一个陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
+    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
+    // 故本口算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
+    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
+    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
+    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
+    //
     // 本口是给**建表方**的：它要先把一批世界角逐个算出来才谈得上校验与排序（本云台无滑环，
     // 排序键必须是云台水平角——世界方位角升序 ≠ 云台水平角升序，安装一旋转圆序就被转了相位）。
-    [[nodiscard]] virtual std::optional<Actuation> solve(const Actuation &worldTarget) const = 0;
+    [[nodiscard]] std::optional<Actuation> solve(const Actuation &worldTarget) const
+    {
+        static const WorldModel kWorld; // 无状态、无参数，一份够全栈用
+        return model().toAngles(kWorld.toOrientation(mounting_).inverse()
+                                * kWorld.toOrientation(worldTarget));
+    }
 
     // 下单：把"指向世界的这个方向"造成一只斗交出来。
     // 调用面 `co_await RunAwaiter{gmb, gmb.moveTo(world)}`。
@@ -89,9 +119,17 @@ public:
                                      DoneFn<GMBCollector> done,
                                      const std::weak_ptr<const DeviceLock> &lock) = 0;
 
-    // （**`model()` 已退出族口，2026-09-11**：它唯一的族级消费者是 RunPlan，而换算既已归族层
-    //  实现，编排层就完全不必认识 GimbalModel 了。装配模型降为**私有可变点**，仍由官邸提供，
-    //  只是不再对外。真要用时再放出来，眼下不留零客户的口。）
+private:
+    // **本族唯一的几何可变点**（NVI：私有虚，派生只实现、不调用）：本台云台的装配模型——
+    // 轴序、符号、作动范围。官邸交出自己那份 static const 模型即可，换算由上面的 solve 做完。
+    // （2026-09-11 从族口降为私有：它唯一的族级消费者是 RunPlan，而换算既已在族内做完，
+    //  编排层就完全不必认识 GimbalModel 了。2026-09-12 随 solve 一同下沉到本类。）
+    [[nodiscard]] virtual const GimbalModel &model() const = 0;
+
+    // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
+    // **住族基而非模板层**：它不依赖 HandleT / CollectorT，而 solve 要用它——数据留在模板层
+    // 正是从前那两道虚派发的唯一起因。
+    Actuation mounting_{0.0, 0.0, 0.0};
 
 protected:
     GMBDeviceBase() = default;
@@ -122,19 +160,9 @@ public:
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
-    void setMounting(const Actuation &zeroPose) final { mounting_ = zeroPose; }
-
-    // 换算一次写定，两家云台共用：世界目标 → 基座系 → 本台作动量。
-    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
-    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
-    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    [[nodiscard]] std::optional<Actuation> solve(const Actuation &worldTarget) const final
-    {
-        static const WorldModel kWorld; // 无状态、无参数，一份够全栈用
-        return this->model().toAngles(kWorld.toOrientation(mounting_).inverse()
-                                      * kWorld.toOrientation(worldTarget));
-    }
-
+    // （`setMounting` / `solve` 从前也在本层 final，**2026-09-12 一并下沉族基**：它们不依赖
+    //  HandleT / CollectorT，唯一留在这儿的理由是 `mounting_` 住在这儿——把数据搬下去，那两个
+    //  虚口就整对消失了。本层遂只剩"启动一只斗"这一件与模板参数真有关的事。）
     [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const Actuation &worldTarget) final
     {
         const auto act = solve(worldTarget);
@@ -159,16 +187,9 @@ public:
     }
 
 private:
-    // 可变点之一：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。
+    // 可变点：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     // 注意形参是**云台作动量**不是世界角——世界换作动量那一步已由本层的 solve 做完。
+    // 本层唯一的可变点。（几何那个可变点 `model()` 住族基，见其注。）
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const Actuation &target) const = 0;
-
-    // 可变点之二：本台云台的装配模型（轴序 / 符号 / 作动范围）。
-    // **私有**：它是本层算 solve 用的料，不是对外契约（2026-09-11 从族口降下来）。
-    [[nodiscard]] virtual const GimbalModel &model() const = 0;
-
-    // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
-    // **住族模板层而非官邸**：两家云台对"我架在哪"的处理一模一样，没有型号差异可言。
-    Actuation mounting_{0.0, 0.0, 0.0};
 };

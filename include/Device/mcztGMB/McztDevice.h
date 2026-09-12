@@ -58,7 +58,8 @@ private:
             McztTiltMeta::position(target[1], McztConfig::tiltSpeedDefault));
     }
 
-    // 云台族可变点之二：装配模型（族层算 solve 用；2026-09-11 随族口收缩降为私有）。
+    // 云台族的**几何可变点**（住族基 GMBDeviceBase）：交出本台的装配模型，世界↔云台的
+    // 换算由族基就地做完，真逆运动学则在模型自己的 toAngles 里。
     [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
     // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。

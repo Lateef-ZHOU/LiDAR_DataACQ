@@ -63,7 +63,8 @@ public:
     bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
 
 private:
-    // 云台族可变点之二：装配模型（族层算 solve 用；2026-09-11 随族口收缩降为私有）。
+    // 云台族的**几何可变点**（住族基 GMBDeviceBase）：交出本台的装配模型，世界↔云台的
+    // 换算由族基就地做完，真逆运动学则在模型自己的 toAngles 里。
     [[nodiscard]] const GimbalModel &model() const override { return kModel; }
 
     // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
