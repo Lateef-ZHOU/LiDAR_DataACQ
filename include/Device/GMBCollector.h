@@ -28,6 +28,13 @@ public:
     // 而那是设备的属性，斗不知道（见 WindProfile::Sample::dir 上的错配告示）。
     [[nodiscard]] virtual std::vector<double> measured() const = 0;
 
+    // 本次 run **被命令去的**位形（°，云台系，按关节位置对位）。与 measured 成对：一个是
+    // 要去哪，一个是此刻在哪，同一套坐标、同一种形状。
+    // **空 = 本次 run 没有单一目标**——扇扫在两角之间来回、循环一直转圈、方向键连动只给速度，
+    // 这三档谈不上"目标位形"。用载荷自己的空态表达，不另设一份 bool（结局即载荷）。
+    // **建表方靠它排序**：经 `moveTo` 造出来的斗恒是定位档，故那一路拿到的必然非空。
+    [[nodiscard]] virtual std::vector<double> commanded() const = 0;
+
     // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然
     // 干净；直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。
     // **返族基份额**：机制层 `Device<HandleT, GMBCollector>` 只认到族为止，不必知道型号。

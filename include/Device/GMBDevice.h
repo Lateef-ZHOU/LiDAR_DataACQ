@@ -79,38 +79,40 @@ public:
     // **非虚**：存一个数而已，没有按型号分岔的余地。
     void setMounting(const WorldModel &zeroPose) { mounting_ = zeroPose; }
 
-    // ── 排一批世界目标的**行进顺序**（顺带校验）────────────────────────────────────
-    // 空 = 其中有够不着的 ⇒ **整批作废**，而且是在任何东西动起来之前就报的——这正是建表这
-    // 一步存在的主要理由（关节作动范围是装配模型的职责，如为保持世界水平需负俯仰）。
+    // ── 把一批已下好单的斗排成**行进顺序** ──────────────────────────────────────
+    // **静态**：它一个字都不读 `this`——排序依据全在斗身上。写在本类里是因为这条规矩是**族级**
+    // 的（"云台该按什么顺序走"），不是某一台设备的属性。
     //
-    // **为什么排序归设备**（2026-09-12 用户裁定）：排序键是**云台系**的第一根轴，而世界角换
-    // 云台角要安装标定——那是本设备的私有属性。建表方若自己排，就得先把标定与装配模型都要
-    // 出去，两样都是设备内政。让设备自己排，它一样都不必交。
-    // （代价明码：本口于是既校验又排序，两件事挤在一个返回值里。分成两口的话建表方要把同一
-    //  批目标算两遍——反解不便宜，且"校验过的"与"排好的"是同一批东西，拆开反而要它自己对账。）
-    //
+    // **排序键取斗的 `commanded()` 第一轴**，即云台系里转圈那根轴。
     // **为什么不按世界方位角排**：本云台无滑环，要紧的是那道**切口**落在哪。安装只要绕方位
     // 转一下，世界角与云台角的环序虽同、相位却被挪走了；安装再带上俯仰或翻滚，那个映射连单调
-    // 都不是。故排序键必须是云台系的。
-    // **入库的仍是世界朝向**：协程拿到什么就 `moveTo(什么)`，而 `moveTo` 收世界角。排的是一套、
-    // 存的是另一套，两者不同源——这是本口最容易读错的一点。
-    [[nodiscard]] std::optional<QList<WorldModel>> sortTargets(QList<WorldModel> targets) const
+    // 都不是。故排序键必须是云台系的——而**斗自己就说得出**，不必再向设备要一次换算（本口因此
+    // 既不需要安装标定也不需要装配模型，那两样正是 2026-09-12 得以把 `solve` 赶下模板层、把
+    // `model()` 整口删掉的原因）。
+    // 按轴序读而不问"pan"：本层拿到的是族基份额，不知道型号；"第一根轴就是转圈那根"对任何
+    // 云台都成立（PoE 的轴序即装配顺序）。
+    //
+    // **空 = 名单里有排不了的**：空份额（`moveTo` 够不着时返的正是空），或斗没有单一目标
+    // （扇扫 / 循环 / 方向键连动——那几档谈不上"先去哪后去哪"）。整批作废，**而且是在任何
+    // 东西动起来之前**：这正是建表这一步存在的主要理由。
+    [[nodiscard]] static std::optional<QList<std::shared_ptr<const GMBCollector>>>
+    sortTargets(QList<std::shared_ptr<const GMBCollector>> collectors)
     {
-        QList<std::pair<double, WorldModel>> keyed; // {云台第一轴（排序键）, 世界朝向（入库）}
-        keyed.reserve(targets.size());
-        for (auto &t : targets)
+        QList<std::pair<double, std::shared_ptr<const GMBCollector>>> keyed;
+        keyed.reserve(collectors.size());
+        for (auto &c : collectors)
         {
-            const auto act = solve(t);
-            if (!act)
-                return std::nullopt; // 够不着 → 整批作废
-            // 按**轴序**读：本层拿到的是擦除过的 GimbalModel，不知道型号，故不能问"pan"。
-            // "第一根轴就是转圈那根"对任何云台都成立（PoE 的轴序即装配顺序）。
-            keyed.emplace_back(act->axis(0).value(), std::move(t));
+            if (!c)
+                return std::nullopt; // 空份额 = 那一束够不着
+            const auto target = c->commanded();
+            if (target.empty())
+                return std::nullopt; // 没有单一目标：排不了
+            keyed.emplace_back(target[0], std::move(c));
         }
         std::sort(keyed.begin(), keyed.end(),
                   [](const auto &a, const auto &b) { return a.first < b.first; });
 
-        QList<WorldModel> sorted;
+        QList<std::shared_ptr<const GMBCollector>> sorted;
         sorted.reserve(keyed.size());
         for (auto &k : keyed)
             sorted.push_back(std::move(k.second));
@@ -142,47 +144,18 @@ public:
     virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
 
 protected:
-    // 世界目标 → 本台云台的作动量：**安装标定 + 逆运动学一口算完**。
-    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本型号的装配模型反解。
-    // **世界系本身也是一台云台**（三正交轴虚拟云台，见 WorldModel）：安装标定与世界目标都是
-    // 它的作动量，故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    // 空 = **够不着**（关节作动范围是 GimbalModel 的职责，如为保持世界水平需负俯仰）。
-    //
-    // **非虚，且算法不在这儿**：真逆运动学住 `GimbalModel::toAngles`，各装配模型自写闭式；
-    // 本口只做"减去安装姿态"这一次矩阵乘，然后把活交给 model。中间这一层没有型号差异。
-    //
-    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，
-    // 同一指向的全部朝向构成一个陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
-    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
-    // 故本口算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
-    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
-    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
-    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
-    //
-    // **私有**（2026-09-12）：它一度是公开族口，供建表方当校验器与排序键用；而那两件事如今
-    // 由 `sortTargets` 一口给全，本口遂零外部客户。UI 侧压根不需要它——UI 只调 `moveTo`，
-    // 拿一只斗或一个空，它要一台 GimbalModel 干什么呢。
-    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
-    {
-        return model().solvedFrom(mounting_.toOrientation().inverse()
-                                  * worldTarget.toOrientation());
-    }
+    // 安装标定的**只读口**：族模板层的 `solve` 要用它。
+    // （合乎 NVI 纪律的修正案——protected 容得下只读原语，容不下可变点。）
+    [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
 private:
-    // **本族唯一的几何可变点**（NVI：私有虚，派生只实现、不调用）：本台云台的装配模型——
-    // 轴序、符号、作动范围。换算由上面的 solve 做完。
-    // （2026-09-11 从族口降为私有：它唯一的族级消费者是 RunPlan，而换算既已在族内做完，
-    //  编排层就完全不必认识 GimbalModel 了。2026-09-12 随 solve 一同下沉到本类。）
-    //
-    // **它今天是一层转发皮，而且只写一遍**（族模板层 `return *this;`）：设备自 2026-09-12
-    // 起**继承**自己的装配模型，本口只是把那个基类子对象交出来。留着它是因为族基是
-    // **非模板**的，接不住 ModelT——除非族基自己也继承 GimbalModel，而那会与官邸那条继承
-    // 路径撞成菱形（得上虚拟继承，本仓无先例、且为一层皮不值）。擦除要一道虚派发，这就是那一道。
-    [[nodiscard]] virtual const GimbalModel &model() const = 0;
+    // （**`solve` 与 `model()` 已于 2026-09-12 一并离开本类**：
+    //  · `solve` 下沉族模板层——那一层**自己就是装配模型**（继承 ModelT），`solvedFrom` 直呼；
+    //  · `model()` 因此整口删除。它本是一层转发皮，存在的唯一理由是"非模板的族基够不着
+    //    ModelT"；solve 一走，族基就不再需要模型，那道虚派发遂零客户。
+    //  本类如今对几何一无所知，只保管"这台架在哪"这一件事实。）
 
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
-    // **住族基而非模板层**：它不依赖 HandleT / CollectorT，而 solve 要用它——数据留在模板层
-    // 正是从前那两道虚派发的唯一起因。
     WorldModel mounting_; // 裸构造 = 归零位 = 水平正北架设
 
 protected:
@@ -231,7 +204,7 @@ public:
         const auto t = solve(worldTarget);
         if (!t)
             return nullptr; // 够不着：空份额 → begin 拒收 → 整批判败（响的，不是静默）
-        // 下行转型**恒真**：solve 调的是 `model()`，而本类就是那台模型，它返的必是同型号。
+        // 下行转型**恒真**：solve 调的是本类自己的 `solvedFrom`，它返的必是同型号。
         return this->makeMoveCollector(static_cast<const ModelT &>(*t));
     }
 
@@ -255,14 +228,31 @@ public:
     void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
 private:
-    // 可变点：照本次**作动量**造一只斗（速度等型号侧默认值就地取自家宪法）。
-    // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
-    // 注意形参是**云台作动量**不是世界角——世界换作动量那一步已由本层的 solve 做完。
-    // 本层唯一的可变点。（几何那个可变点 `model()` 住族基，由下面一行就地兑现。）
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const ModelT &target) const = 0;
+    // 世界目标 → 本台云台的位形：**安装标定 + 逆运动学一口算完**。
+    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
+    // 空 = **够不着**（关节作动范围是装配模型的职责，如为保持世界水平需负俯仰）。
+    //
+    // **算法不在这儿**：真逆运动学住各模型自己的 `solvedFrom`；本口只做"减去安装姿态"那一次
+    // 矩阵乘。而**本类就是那台模型**（继承 ModelT），故 `this->solvedFrom(...)` 直呼——从前要
+    // 经族基一道 `model()` 转发皮，那道皮已随本口下沉一并删除。
+    // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
+    // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
+    //
+    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一
+    // 点，同一指向的全部朝向构成陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
+    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
+    // 故算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
+    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
+    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
+    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
+    [[nodiscard]] std::unique_ptr<GimbalModel> solve(const WorldModel &worldTarget) const
+    {
+        return this->solvedFrom(this->mounting().toOrientation().inverse()
+                                * worldTarget.toOrientation());
+    }
 
-    // 几何可变点的兑现：**本类就是一台装配模型**，交出自己即可。
-    // 写在族层而非官邸：这一行对每个型号逐字相同，官邸的义务遂降成"在基类子句里说自己是哪种
-    // 云台"——`GMBDevice<PcapHandle, McztCollector, PanTiltModel>`，声明即绑定。
-    [[nodiscard]] const GimbalModel &model() const final { return *this; }
+    // 本层唯一的可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
+    // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
+    // 注意形参是**云台位形**不是世界朝向——换算那一步已由上面的 solve 做完。
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const ModelT &target) const = 0;
 };

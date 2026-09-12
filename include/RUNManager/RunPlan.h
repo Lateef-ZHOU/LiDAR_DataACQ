@@ -3,7 +3,9 @@
 #include <utility>
 #include <QVector>
 #include "Algorithm/SO3.h"          // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
-#include "Device/GMBDevice.h"       // GMBDeviceBase::sortTargets（校验 + 排序都归设备）
+#include <memory>
+#include <QList>
+#include "Device/GMBDevice.h"       // GMBDeviceBase::moveTo / sortTargets（下单与排序都归设备）
 #include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 
 // ============================================================
@@ -14,10 +16,16 @@
 // ——单轴 / 循环四轴 / 蛇形四轴三条各有各的控制流，而计划的类型正好把"这条协程只收得下这种
 // 计划"钉在编译期，误配不必等到运行期才发现。
 //
-// **职责只剩一件半**：把 UI 给的角度摆成一批世界朝向，交设备校验加排序，再摆成协程收得下的
-// 形状。**反解与排序都已不在这儿**——安装标定连同逆运动学归设备（2026-09-11），校验与排序也
-// 归设备（2026-09-12 `GMBDeviceBase::sortTargets`）。理由同一条：排序键是**云台系**的，而世界
-// 角换云台角要安装标定，那是设备的私有属性；本类若自己排，就得先把标定与装配模型都要出来。
+// **职责只剩一件半**：把 UI 给的角度逐个交设备下单，把拿到的斗交设备排序，再摆成协程收得下
+// 的形状。**几何一点都不在这儿**——反解与安装标定归设备（2026-09-11），排序也归设备
+// （2026-09-12 `GMBDeviceBase::sortTargets`）。
+//
+// **计划持的是斗，不是角度**（2026-09-12）：下单这件事在建表那一刻就做完了，协程按序取用即可。
+// 三条收益：① "够不着"在**任何东西动起来之前**就报——空份额即无效计划；② 排序键取斗自己的
+// `commanded()`，不必再向设备要一次换算，`solve` 遂能退回模板层私有；③ 协程体不再认识世界角，
+// 它只管"把这只斗交给等待器"。
+// **斗是原型不是一次性的**：`Device::start` 照 `makeSelf()` 现造本次那只，故同一只原型可以被
+// 反复下单（四轴循环每轮都用同一批）。
 // **存的是世界角，排的是云台角**：协程拿到什么就 `moveTo(什么)`，而 `moveTo` 收世界角；但排序
 // 键必须是云台水平角——本云台无滑环跨不过 360°，而**世界方位角升序 ≠ 云台水平角升序**（安装一
 // 旋转，圆序只是被转了个相位）。两者不同源，故一个当键、一个入库。
@@ -33,23 +41,24 @@
 
 namespace RunPlanDetail
 {
-    // 两版计划共用的一步：把"一批方位角 + 一个共用高度角"摆成一批世界朝向，交给设备排。
-    // **本函数自己不做任何几何**——它只是把 UI 的输入形状翻译成设备口收得下的形状。
-    // 空 = 输入角越界（校验器本该拦下，此处是结构性兜底）或云台够不着其中某一个。
-    [[nodiscard]] inline std::optional<QList<WorldModel>>
-    layout(const QVector<double> &worldAzimuths, const double worldElevation,
-           const GMBDeviceBase &gmb)
+    // 两版计划共用的一步：逐个下单 → 交设备排序。
+    // **本函数自己不做任何几何**：它只把 UI 的输入形状（一批方位角 + 一个共用高度角）翻译成
+    // 设备口收得下的形状，剩下的全是设备的事。
+    // 空 = 输入角越界（校验器本该拦下，此处是结构性兜底）／云台够不着其中某一个／斗排不了序。
+    // **收非 const 引用**：下单不是只读动作（族口 `moveTo` 要读官邸的可变出生属性）。
+    [[nodiscard]] inline std::optional<QList<std::shared_ptr<const GMBCollector>>>
+    layout(const QVector<double> &worldAzimuths, const double worldElevation, GMBDeviceBase &gmb)
     {
-        QList<WorldModel> targets;
-        targets.reserve(worldAzimuths.size());
+        QList<std::shared_ptr<const GMBCollector>> ordered;
+        ordered.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
         {
             const auto world = WorldModel::at(az, worldElevation);
             if (!world)
                 return std::nullopt;
-            targets.push_back(*world);
+            ordered.push_back(gmb.moveTo(*world)); // 空份额 = 够不着，交给 sortTargets 判
         }
-        return gmb.sortTargets(std::move(targets)); // 校验 + 排序一并归设备
+        return GMBDeviceBase::sortTargets(std::move(ordered));
     }
 } // namespace RunPlanDetail
 
@@ -59,7 +68,7 @@ namespace RunPlanDetail
 class FixedAxisPlan final
 {
 public:
-    FixedAxisPlan(const double worldAzimuth, const double worldElevation, const GMBDeviceBase &gmb)
+    FixedAxisPlan(const double worldAzimuth, const double worldElevation, GMBDeviceBase &gmb)
     {
         if (auto t = RunPlanDetail::layout({worldAzimuth}, worldElevation, gmb))
         {
@@ -69,11 +78,14 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
-    // **世界目标**（交给 `moveTo`，由设备连同安装标定一并换算）。
-    [[nodiscard]] const WorldModel &target() const noexcept { return target_; }
+    // 本计划唯一那只斗（下好单的原型，直接交等待器）。
+    [[nodiscard]] const std::shared_ptr<const GMBCollector> &target() const noexcept
+    {
+        return target_;
+    }
 
 private:
-    WorldModel target_{};
+    std::shared_ptr<const GMBCollector> target_;
     bool valid_ = false;
 };
 
@@ -88,7 +100,7 @@ public:
     static constexpr int kBeams = WindProfile::kBeams;
 
     FourAxisPlan(const QVector<double> &worldAzimuths, const double worldElevation,
-                 const GMBDeviceBase &gmb)
+                 GMBDeviceBase &gmb)
     {
         if (worldAzimuths.size() != kBeams)
             return; // 目标数不对 → 无效（本类只受理恰好四个）
@@ -100,10 +112,13 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
-    // 第 i 束的**世界朝向**（i ∈ [0, kBeams)，已按**云台第一轴**升序）。遍历顺序归协程体。
-    [[nodiscard]] const WorldModel &operator[](const int i) const { return targets_[i]; }
+    // 第 i 束那只斗（i ∈ [0, kBeams)，已按**云台第一轴**升序）。遍历顺序归协程体。
+    [[nodiscard]] const std::shared_ptr<const GMBCollector> &operator[](const int i) const
+    {
+        return targets_[i];
+    }
 
 private:
-    QVector<WorldModel> targets_;
+    QList<std::shared_ptr<const GMBCollector>> targets_;
     bool valid_ = false;
 };

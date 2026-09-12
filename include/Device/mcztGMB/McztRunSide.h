@@ -206,6 +206,16 @@ public: // 恢复：本口之后仍是收集器的公开面
         return last_ ? std::vector<double>{last_->pan, last_->tilt}
                      : std::vector<double>{0.0, 0.0};
     }
+    // 本次被命令去的位形。**两轴都在定位档才算数**：任一轴在扇扫 / 循环 / 停止 / 空操作，
+    // 这一帧就没有单一目标可言，返空。（定位角与扇扫起始角共用 start 槽，故必须先看档位。）
+    [[nodiscard]] std::vector<double> commanded() const override
+    {
+        using McztVocab::AxisCmd;
+        if (pan_.mode() != AxisCmd::Position || tilt_.mode() != AxisCmd::Position)
+            return {};
+        return {pan_.start(), tilt_.start()};
+    }
+
     // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。没收到过即 0。
     [[nodiscard]] quint16 status() const noexcept { return last_ ? last_->status : quint16{0}; }
 

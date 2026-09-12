@@ -157,10 +157,14 @@ private:
             co_return false;
         }
 
-        const WorldModel &g = plan.target();
-        appStatus_.showMessage(
-            QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
-        const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
+        // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是**云台系**的目标角——
+        // 斗说得出的就是它自己被命令去的位形。
+        const auto &c = plan.target();
+        const auto g = c->commanded();
+        appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+                                   .arg(g[0], 0, 'f', 2)
+                                   .arg(g[1], 0, 'f', 2));
+        const auto moved = co_await RunAwaiter{gmb_, c};
         if (moved.empty())
         {
             appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
@@ -205,10 +209,12 @@ private:
         for (int i = 0;; i = (i + 1) % FourAxisPlan::kBeams)
         {
             const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
-            const WorldModel &g = plan[i];
-            appStatus_.showMessage(
-                QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
-            const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
+            const auto &c = plan[i];
+            const auto g = c->commanded(); // 云台系目标角（斗自报）
+            appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+                                       .arg(g[0], 0, 'f', 2)
+                                       .arg(g[1], 0, 'f', 2));
+            const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {
                 appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
@@ -252,10 +258,12 @@ private:
         {
             // 首束不发同步位：环这时还没写满 kBeams 格，发了就是拿半组去反演。
             const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
-            const WorldModel &g = plan[i];
-            appStatus_.showMessage(
-                QString("云台 前往目标 (%1°, %2°)...").arg(g.azimuth(), 0, 'f', 2).arg(g.elevation(), 0, 'f', 2));
-            const auto moved = co_await RunAwaiter{gmb_, gmb_.moveTo(g)};
+            const auto &c = plan[i];
+            const auto g = c->commanded(); // 云台系目标角（斗自报）
+            appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+                                       .arg(g[0], 0, 'f', 2)
+                                       .arg(g[1], 0, 'f', 2));
+            const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {
                 appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");

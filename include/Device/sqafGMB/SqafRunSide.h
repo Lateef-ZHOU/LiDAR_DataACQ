@@ -232,6 +232,15 @@ public: // 恢复：本口之后仍是收集器的公开面
         return {h_.value_or(0.0), v_.value_or(0.0)};
     }
 
+    // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
+    // 没有目标可言，返空。
+    [[nodiscard]] std::vector<double> commanded() const override
+    {
+        if (meta_.mode != SqafMoveMeta::Mode::Angle)
+            return {};
+        return {meta_.target.pan(), meta_.target.tilt()};
+    }
+
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
     // 两支都是**直取 meta 字段下发**：Direc 那支从前要 lround + 符号反推方向，现在 meta 里
