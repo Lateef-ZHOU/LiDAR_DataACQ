@@ -1,5 +1,5 @@
 #pragma once
-#include "Algorithm/SO3.h"                // Actuation（作动量）/ GimbalModel（装配模型）
+#include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <memory>
 #include <optional>

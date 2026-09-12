@@ -163,7 +163,7 @@ inline void HfnlWorker::process(const std::shared_ptr<const HfnlCollector> colle
 
     // 6. 风廓线：本束进环 → 同步位为真就反演一次（2026-09-06 重接，来路见本函数上方的环注）。
     //    朝向取**云台斗的实测作动量**——那是云台的产物，从前经采集卡的 meta 传是错层。
-    const Actuation dir = pose ? pose->measured() : Actuation{};
+    const std::vector<double> dir = pose ? pose->measured() : std::vector<double>{};
     homRing_[ringW_] = {dir, homWS};
     cdlRing_[ringW_] = {dir, cdlWS};
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;

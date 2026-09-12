@@ -140,7 +140,7 @@ inline void LidarQWorker::process(const std::shared_ptr<const LidarQCollector> c
     // 3. 风廓线：本束进环 → 同步位为真就反演一次。形制与国实卡逐条相同（环长 / 不必清空的
     //    不变量 / 无云台时的两道防火墙），详注只写在 HfnlWorker::process 上方，此处不重复。
     //    本卡单通道，故只有一份环。
-    ring_[ringW_] = {pose ? pose->measured() : Actuation{}, ws};
+    ring_[ringW_] = {pose ? pose->measured() : std::vector<double>{}, ws};
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;

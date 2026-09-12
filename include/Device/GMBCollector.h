@@ -1,5 +1,5 @@
 #pragma once
-#include "Algorithm/SO3.h"             // Actuation（作动量）
+#include <vector>
 #include "Device/DeviceBase/RunBase.h" // Collector 契约基类
 
 // ============================================================
@@ -24,7 +24,9 @@ public:
     // 经站点标定换算成世界朝向，喂给风廓线反演。
     // 交付上行的是 `shared_ptr<const Collector>`，使用端 `dynamic_pointer_cast<const GMBCollector>`
     // 一次即得——**转型降到族级**，加多少个云台型号都不必再改编排层。
-    [[nodiscard]] virtual Actuation measured() const = 0;
+    // 实测角：**云台系**的各轴当前值（°，按关节位置对位）。**不是世界角**——换算要安装标定，
+    // 而那是设备的属性，斗不知道（见 WindProfile::Sample::dir 上的错配告示）。
+    [[nodiscard]] virtual std::vector<double> measured() const = 0;
 
 protected:
     GMBCollector() = default;

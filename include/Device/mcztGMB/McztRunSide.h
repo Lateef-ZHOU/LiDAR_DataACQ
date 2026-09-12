@@ -5,7 +5,7 @@
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // Actuation（实测作动量读口）
+#include <vector>
 #include "Device/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
 #include "Device/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
 #include "Device/GMBCollector.h"                 // Collector 契约基类 + CollectorLike 钉扣
@@ -201,9 +201,10 @@ public: // 恢复：本口之后仍是收集器的公开面
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
     // **只在 settled() 之后有意义**：没收到过就交 0，那是占位不是读数（判到位从不看本口，
     // 它读的是下面那格 optional）。
-    [[nodiscard]] Actuation measured() const override
+    [[nodiscard]] std::vector<double> measured() const override
     {
-        return last_ ? Actuation{last_->pan, last_->tilt} : Actuation{0.0, 0.0};
+        return last_ ? std::vector<double>{last_->pan, last_->tilt}
+                     : std::vector<double>{0.0, 0.0};
     }
     // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。没收到过即 0。
     [[nodiscard]] quint16 status() const noexcept { return last_ ? last_->status : quint16{0}; }

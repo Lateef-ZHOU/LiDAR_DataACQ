@@ -6,7 +6,7 @@
 #include <QList>
 #include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // Actuation（SqafMoveMeta::target——角度目标的作动量词汇）
+#include "Algorithm/SO3.h" // PanTiltModel（SqafMoveMeta::target——目标位形）
 #include "Device/DeviceBase/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法（角度容差 / 任务期时限直读）
 #include "Device/GMBCollector.h" // Collector 契约基类 + CollectorLike 钉扣
@@ -137,13 +137,13 @@ struct SqafMoveMeta
     Mode mode = Mode::Angle; // 标签在前：Angle 那一支可只写 `{.target = g}`
 
     // ── Mode::Angle ──
-    // 目标位形。**类型即参考系**（2026-09-12）：从前是一只裸 `Actuation`，世界角与云台角
+    // 目标位形。**类型即参考系**（2026-09-12）：从前是一只裸 `vector<double>`，世界角与云台角
     // 同型、传反也编得过；现在它就是一台摆好的 PanTiltModel，两个分量各有具名读口。
     PanTiltModel target{};
 
     // ── Mode::Direc ──
     // **方向是枚举、速度是两个无符号数**——协议本就是这三样（见 SqafVocab::buildMove），
-    // UI 那头也本就是八个离散方向键。从前这里存的是"带符号速度 Actuation"，两头的枚举形态
+    // UI 那头也本就是八个离散方向键。从前这里存的是"带符号速度向量"，两头的枚举形态
     // 被压进 double 的符号再解回来，白过两道转换；2026-09-04 复原。
     SqafVocab::Direction dir = SqafVocab::Stop;
     quint8 hSpeed = 0; // 水平轴速度（该方向用不到此轴时给 0）
@@ -227,7 +227,10 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 时代的形制之债），今直接出作动量。实测角回喂标定时由使用端 dynamic_pointer_cast 取用。
     // **只在 settled() 之后有意义**：没收到过就交 0，那是占位不是读数（判到位从不看本口，
     // 它读的是上面那两格 optional）。
-    [[nodiscard]] Actuation measured() const override { return {h_.value_or(0.0), v_.value_or(0.0)}; }
+    [[nodiscard]] std::vector<double> measured() const override
+    {
+        return {h_.value_or(0.0), v_.value_or(0.0)};
+    }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
