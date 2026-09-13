@@ -6,8 +6,11 @@
 #include <optional>
 #include <utility>
 #include <QList>
+#include <QByteArray>
+#include <vector>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
+#include "Widgets/AppStatusBar.h"          // 常态灶回显（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -291,7 +294,37 @@ public:
 
 private:
 
-    // 本层唯一的可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
+    // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
+    // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
+    // 做两件事：① 把解出的实测角**写进本台自己的 PanTiltModel 子对象**——设备继承来的那台模型
+    // 从此就是它的**实时位形**，不再是一台永远停在归零位、没人读的摆设；② 刷状态栏回显。
+    // 型号只剩一件事：`decodeStream` 把字节变成角度。从前两台官邸各自解析、各自持回显缓冲、
+    // 各自刷状态栏，后两件本是族级的，收上来。
+    //
+    // **越出图册的实测不写**（`moveTo` 整台拒收），模型停在上一个图册内的位形；**回显照刷**
+    // ——状态栏显示的是收到了什么，不是模型接受了什么。
+    // **⚠ 线程**：写在 Handle 的 worker 线程上，而 `pan()` / `tilt()` 经继承公开在设备上。目前
+    // **没有任何读者**；第一个主线程读者出现时（新 UI 的单设备窗口），这里就是一处数据竞争，
+    // 须先定同步方式（原子快照，或经队列信号把位形送回主线程）。
+    // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字若也要经这条路上报，得另开一个
+    // 型号可变点，不能再塞进 onStream。
+    void onStream(const QByteArray &raw) final
+    {
+        const auto act = decodeStream(raw);
+        if (act.empty())
+            return; // 这一口不是角度上报，或型号还凑不齐两轴
+        (void)PanTiltModel::moveTo(act);           // 越出图册即整台不动（见上）
+        this->statusBar_.setGMBReceiveStatus(act); // const 信号，跨线程队列派发
+    }
+
+    // [worker] **型号必填**：一口上行 → 本台实测角 `{pan, tilt}`（°，云台系）。
+    // **空 = 这一口没有可交的角度**：不是角度上报、校验不过，或型号还没凑齐两轴。
+    // **非 const**：有的型号一帧只报一根轴（sqaf 的 Pelco 应答分经、纬两帧），得在官邸里攒着
+    // 另一根，每次交回完整一对——那是型号自己的状态，只在 worker 线程上碰。
+    // **收一袋 double 而不交 PanTiltModel**：越出图册的实测照样要回显，摆成模型那一步归本层。
+    [[nodiscard]] virtual std::vector<double> decodeStream(const QByteArray &raw) = 0;
+
+    // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
     // 注意形参是**云台位形**不是世界朝向——换算那一步已在 moveTo 里做完。
     //

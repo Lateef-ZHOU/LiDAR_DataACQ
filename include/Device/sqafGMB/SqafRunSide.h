@@ -152,7 +152,7 @@ struct SqafMoveMeta
 
 // ── SqafCollector：一次尝试的收集器（语义解析 + 判到位一站）────────────────────────
 // **进料恰一帧**：SerialHandle::onRX 摘首帧后 Decode 上抛，契约写死"恒为恰一完整已过关帧，
-// 不裹尾"，故本口按单帧解析——与同官邸的 SqafDevice::onStream 读法一致（同一份上抛，两灶
+// 不裹尾"，故本口按单帧解析——与同官邸的 SqafDevice::decodeStream 读法一致（同一份上抛，两灶
 // 本就该同形）。
 // [2026-09-04 删] 此处曾有一个"按 PelcoFrame::Size 步长切帧"的循环，名为对多帧退化兼容。它
 // 恒只跑一次（死码），且**防错了方向**：真来一批多帧时逐帧折窗会让 cur/prev 变成同一批内相邻
@@ -174,7 +174,7 @@ public:
 
     // [worker] 进料 + 判齐一口：true = 到位。**收恰一帧**——SerialHandle::onRX 摘首帧后
     // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
-    // SqafDevice::onStream 同形（同一份上抛，两灶的读法本就该一致）。
+    // SqafDevice::decodeStream 同形（同一份上抛，两灶的读法本就该一致）。
     // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
     // 可变点：吃一口应答。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
@@ -269,7 +269,7 @@ private:
     // ── 收集区（[仅 worker] 可写）──
     // 判到位专用滑窗：每轴两格（当前 / 上一次），**四格各自可空**——判"速度归零"要拿当前值跟
     // 上一次比，而"还没收到过"必须与"收到过 0.0"分得开（见 arrived() 的修 bug 注）。
-    // 实时回显那一灶只需当前值（见 SqafDevice::onStream），两灶各持各的。
+    // 实时回显那一灶另有自己的四格（见 SqafDevice::decodeStream），两灶各持各的。
     std::optional<double> h_, hPrev_; // 方位：当前 / 上一次
     std::optional<double> v_, vPrev_; // 俯仰：当前 / 上一次
 };

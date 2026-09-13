@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <vector>
 #include <QByteArray>
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
@@ -8,7 +9,6 @@
 #include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法
 #include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
-#include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================
 // SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动参数 / 收集器 / 规格住
@@ -22,7 +22,7 @@
 //      （此处是状态栏回显口）由本口就地绑上；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
-//   ③ **在基类子句里声明自己是一台 pan-tilt 云台**（第三个模板实参 PanTiltModel）——
+//   ③ **是一台 pan-tilt 云台**（族层 GMBDevice 继承 PanTiltModel；模型模板口 2026-09-13 已删）——
 //      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，理由同 Mczt：
 //      模型已不带参数，静态持有只剩"说自己是哪种"这一个作用。本卡的角度输入范围仍取宪法，
 //      消费者是 UI 校验器。
@@ -37,7 +37,7 @@ public:
     using GMBDevice::GMBDevice;
 
     // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
-    // 回显是本官邸常态灶的事（见 onStream）。
+    // 回显是族层常态灶的事（本官邸只填解析口 decodeStream）。
     // 调用面拼写：`co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{...})}`
     // ——角度定位另有族口 moveTo(target)，方向连动是型号专有，只能走这条。
     [[nodiscard]] std::shared_ptr<SqafCollector> makeCollector(SqafMoveMeta meta) const
@@ -72,34 +72,44 @@ private:
         return makeCollector(SqafMoveMeta{.target = *target});
     }
 
-    // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。
-    // 与收集器那一灶**各处理一遍同一份数据**，互不借道——分灶的理由是两者寿命与需求都不同：
-    //   · 本灶：**常态**（有没有 run 都要显示当前朝向），只需当前值，故 live_ 两长；
-    //   · 斗那灶：**run 期**（判到位），要拿当前跟上一次比才能判速度归零，故 angle_ 四长。
-    // 从前实时回显寄生在斗里，等于"只有采集期间才看得见角度"——那是把常态需求绑在了 run 的
-    // 寿命上。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → {h, v}。
+    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对，形状与
+    // SqafCollector 的判到位滑窗同构。每来一帧只更新其中一根，**交回的仍是完整一对当前值**，
+    // 族层那条链路遂与一帧同报两轴的型号一字不差（用户 2026-09-13 定的形制）。
+    // **两根都收到过才交**：只见过一根时交空——另一根拿 0 补位就是占位冒充读数（同 measured()
+    // 改 optional 那一裁）。
+    // 上一次那两格**目前无人读**，照用户定的四格形状留着，给将来要问"动没动"的读者。
+    // 与收集器那一灶**各处理一遍同一份数据**，互不借道：本灶常态（有没有 run 都要回显），斗那灶
+    // run 期（判到位）。
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab，跟斗那灶同典。
-    void onStream(const QByteArray &raw) override
+    [[nodiscard]] std::vector<double> decodeStream(const QByteArray &raw) override
     {
         if (raw.size() < PelcoFrame::Size)
-            return; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
+            return {}; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
         const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
         const quint16 code = qFromBigEndian<quint16>(p + 4);
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
         case SqafVocab::RxFrame::Longitude:
-            live_[0] = SqafVocab::Code2Longitude(code);
+            hPrev_ = h_; // 先滑窗再写新值（同斗那灶）
+            h_ = SqafVocab::Code2Longitude(code);
             break;
         case SqafVocab::RxFrame::Latitude:
-            live_[1] = SqafVocab::Code2Latitude(code);
+            vPrev_ = v_;
+            v_ = SqafVocab::Code2Latitude(code);
             break;
         default:
-            return; // 非经纬度应答：不刷
+            return {}; // 非经纬度应答
         }
-        statusBar_.setGMBReceiveStatus({live_[0], live_[1]}); // const 信号，跨线程队列派发
+        if (!h_ || !v_)
+            return {}; // 两根里还有没收到过的：不交半对
+        return {*h_, *v_};
     }
 
-    double live_[2] = {}; // [仅 worker] 回显用当前朝向 [h, v]——只此一处读写，无竞态
+    // [仅 worker] 解析口自己的四格（当前 / 上一次 × 水平 / 俯仰），各自可空。
+    // 与斗里那四格同形不同主：斗只活一次 run，这四格随设备常驻。
+    std::optional<double> h_, hPrev_;
+    std::optional<double> v_, vPrev_;
 };
 

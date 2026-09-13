@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <vector>
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
@@ -8,7 +9,6 @@
 #include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
 #include "Device/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
-#include "Widgets/AppStatusBar.h" // 常态灶直刷实时角度（const 信号，跨线程安全）
 
 // ============================================================
 // McztDevice.h — MCZT46 电机云台型号夹的**官邸**（运行侧住 McztRunSide.h，词典住
@@ -24,8 +24,9 @@
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补三件：
 //   ① 族口落地 makeMoveCollector：照作动量造一只两轴定位斗，速度取本夹宪法默认值。
 //      **这是本官邸目前唯一的下单口**。
-//   ② 常态灶 onStream：200Hz 自动上报**不因有没有 run 而中断**，实时角度直刷状态栏。
-//   ③ **在基类子句里声明自己是一台 pan-tilt 云台**（第三个模板实参 PanTiltModel）——
+//   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
+//      直接交一对。写模型与刷状态栏归族层 GMBDevice::onStream（2026-09-13 上收）。
+//   ③ **是一台 pan-tilt 云台**（族层 GMBDevice 继承 PanTiltModel；模型模板口 2026-09-13 已删）——
 //      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承：模型自那天起
 //      不带任何参数（范围是图册的基本域，不是设备行程），静态持有遂只剩"说自己是哪种"这一个
 //      作用，而那件事继承说得更直白。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
@@ -60,27 +61,22 @@ private:
             McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
     }
 
-    // [worker] 常态灶（模板层 onStream 虚口的本型号落地）：**实时角度回显**。
-    // 本云台 200Hz 自动上报，**不因有没有 run 而中断**——实时刷新的需求是实打实的，不该只在
-    // 采集期间才有（这条纪律由 sqafGMB 那轮立下：SqafCollector 并不总是存在，回显不能挂在它
-    // 身上）。故与收集器**开双灶**：本灶只取角度刷状态栏，判到位那灶在 McztCollector 里。
+    // [worker] 族层常态灶的解析口：一帧上行 → {pan, tilt}。本云台 200Hz 自动上报，**不因有没有
+    // run 而中断**，且一帧同报两轴，故本口无状态，每帧直接交一对。
     // 校验重做一遍而不复用收集器：两灶各自独立，本灶在无 run 时也要工作。
-    void onStream(const QByteArray &raw) override
+    // **BIT 状态字仍不读**：去向是新 UI 的单设备窗口（用户 2026-09-13），而本口只交角度。
+    [[nodiscard]] std::vector<double> decodeStream(const QByteArray &raw) override
     {
         using namespace McztVocab;
         if (raw.size() != UpSize)
-            return; // 长度不对：不刷
+            return {}; // 长度不对
         const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
         if (p[0] != HeadHi || p[1] != HeadLo || p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
-            return; // 帧头/帧尾不对：不刷
+            return {}; // 帧头/帧尾不对
         if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
-            return; // 累加和不符：不刷
-        live_[0] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
-        live_[1] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
-        statusBar_.setGMBReceiveStatus({live_[0], live_[1]}); // const 信号，跨线程队列派发
+            return {}; // 累加和不符
+        return {Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
+                Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff))};
     }
-
-    // [仅 worker] 常态灶自己的两长缓冲（判到位那灶的实测量在斗里，两灶各持各的）。
-    double live_[2] = {};
 };
 
