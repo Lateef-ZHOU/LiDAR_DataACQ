@@ -27,9 +27,10 @@
 // （LidarQGeometry），终身不变——两张卡是两个 LidarQDevice 实例，靠构造期传入的预设区分
 // （LidarQGeometry::Geo450x200 / Geo640x128），不是两个类型。补两件型号事：
 //   ① 斗出口 makeCollector：收一次 run 的全部参数（本卡形状 geo 是官邸出生属性，不经调用面）；
-//   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程——协程体在进入采集
-//      循环前调一次即可，不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是
-//      "每帧"的参数）。**收裸命令字而非一串具名口**，理由见该函数注。
+//   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程——**拿到锁之后、进入
+//      采集循环之前调一次**（2026-09-13 用户裁定；累积时间也改由这里下发，族口 acquire 带下来的
+//      值本卡忽略）。不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是"每帧"的
+//      参数）。**验锁**，理由见该函数注。**收裸命令字而非一串具名口**，理由亦见该函数注。
 // ============================================================
 class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
@@ -71,7 +72,7 @@ public:
     [[nodiscard]] WindBarbChart &barb() { return barb_; }
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
-    // 用法：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds);`
+    // 用法（拿到锁之后、进入采集循环之前）：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds, lock);`
     //
     // **本口收裸命令字，而不是按参数名开一串具名口**——因为本卡的命令字表只证实了一个
     // （0x01 累积时间，见 LidarQConfig::CmdAccumulationTime）。参考工程全工程只发那一个包，
@@ -80,28 +81,29 @@ public:
     // 就已经不一致。
     // 官邸在此提供的是**已证实的报文格式**（0xAA + 命令字 + 大端 quint16），不是编造的命令字
     // 语义。真码接机核出来后，往 LidarQConfig 里加具名常量即可，本口无需改动。
-    bool sendParams(const quint8 cmd, const quint16 value) const
+    //
+    // **验锁**（2026-09-13）：发出去的是卡上的**常设值**——一旦被别处改掉，正在跑的 run 就在错的设置
+    // 下采集，而且不响。形制同 GMBDeviceBase::setMounting：`lockMatches`（空闲，或出示的正是持有者的
+    // 令牌）。返 false = 被别人锁着没发，或没连上发不出。
+    [[nodiscard]] bool sendParams(const quint8 cmd, const quint16 value,
+                                  const std::weak_ptr<const DeviceLock> &lock) const
     {
+        if (!this->lockMatches(lock))
+            return false; // 有人持锁、且不是出示者：此刻有 run 依赖卡上的设置
         const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
                           static_cast<char>(value & 0xFF)};
         return send({QByteArray(p, sizeof p)});
     }
 
 private:
-    // 采集卡族口之一（NVI 可变点）。造斗本身零参（形状 geo 是官邸出生属性），但本口还要
-    // 落实族口带下来的**累积时间**——本卡把它当**卡上的常设值**（`sendParams` 一条命令），
-    // 不进斗、不属于任何一次 run，故不能像国实卡那样交给收集器。
-    // **只在变化时发**：族口每采一帧就调一次，而这是个常设值；不设这道闸就会按帧率往卡上重发
-    // 同一个值。`sentAccum_` 记的是"已经告诉过卡的那个数"，与卡上的实际值一一对应。
-    // （原先还有一个公开的零参 `makeCollector()`，与本口逐字相同且**零外部调用者**，
-    //  2026-09-11 折叠进来。）
-    [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector(std::optional<int> accumSec) override
+    // 采集卡族口之一（NVI 可变点）：造斗零参（形状 geo 是官邸出生属性）。
+    // **族口带下来的累积时间本口忽略**（2026-09-13 用户指出原实现严重错误）：从前本口在造斗时
+    // `sendParams` 发累积时间，再用 `sentAccum_` 记"发过的值"免得按帧率重发。那条路**不验锁**
+    // ——造斗口谁都能调，发出去的却是卡上的常设值；参数直发口又是公开的，别处一发，缓存即与卡上
+    // 实际值脱钩，此后同值不再重发。发参与缓存一并撤掉；累积时间改由直发口 `sendParams` 在拿到锁之后、进入采集循环之前
+    // 单独发一次（用户同日定）。
+    [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector(int /*accumSec*/) override
     {
-        if (accumSec && accumSec != sentAccum_)
-        {
-            sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(*accumSec));
-            sentAccum_ = accumSec;
-        }
         return std::make_shared<LidarQCollector>(geo_);
     }
 
@@ -112,9 +114,6 @@ private:
     }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
-    // [主] 已经告诉过卡的那个累积时间；空 = 从没设过。**它是卡上那个值的镜像**，不是本次 run
-    // 的参数——故住官邸而不进斗（与国实卡恰好相反，两卡对同一个概念的落地形式本就不同）。
-    std::optional<int> sentAccum_;
 
     // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod 投事件）──
     VTK3DController spec3D_;

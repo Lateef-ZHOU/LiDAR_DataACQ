@@ -333,7 +333,7 @@ private:
 // **原型的信息不会丢**：`makeSelf` 把 const 指示区照抄进新斗，故成品里本就带着"我下的什么单"
 // （云台的指令角在自家 `meta_` 里）。我 09-09 说"留着第二格好比对指令角与实测角"，那条不成立。
 //
-// **两格都得是值/份额，不能是引用**：`RunAwaiter{daq, daq.acquire()}` 里那支份额是**临时量**，
+// **两格都得是值/份额，不能是引用**：`RunAwaiter{daq, daq.acquire(sec)}` 里那支份额是**临时量**，
 // 若斗那格写成 `const 族斗 &`，全表达式一结束就悬空。设备那格是引用则安全——设备由装配根值持有，
 // 活得比任何一次 run 长。
 //
@@ -369,8 +369,8 @@ struct RunOrder
 // ============================================================
 // RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
 //   if ((co_await RunAwaiter{gmb, gmb.moveTo(g)}).empty()) co_return false;   // 单台，不取材
-//   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire()},       // 多卡同采 join
-//                                                    {b, b.acquire()}};
+//   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire(sec)},       // 多卡同采 join
+//                                                    {b, b.acquire(sec)}};
 //   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 再往型号取材
 //
 // **按族模板化（2026-09-09）**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型

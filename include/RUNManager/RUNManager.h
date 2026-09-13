@@ -57,7 +57,7 @@ public:
     // 采集时长不经本层：它是**型号自己的**参数（国实卡编进启动命令并据以算看门狗，国耀卡是
     // 常发流压根没有这概念），由型号专属 UI 直接设在那台卡上。本层只说"采一帧"。
     bool startFixedAcq(const WorldModel &zeroPose, const double worldAzimuth,
-                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
+                       const double worldElevation, const bool save, QString tag, int accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
@@ -76,7 +76,7 @@ public:
     }
 
     bool startCycleAcq(const WorldModel &zeroPose, const QVector<double> &worldAzimuths,
-                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
+                       const double worldElevation, const bool save, QString tag, int accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
@@ -95,7 +95,7 @@ public:
     }
 
     bool startSnakeAcq(const WorldModel &zeroPose, const QVector<double> &worldAzimuths,
-                       const double worldElevation, const bool save, QString tag, std::optional<int> accumSec)
+                       const double worldElevation, const bool save, QString tag, int accumSec)
     {
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
@@ -165,7 +165,7 @@ private:
     // ╔══ 定轴：到位一次，原地死循环采集 ════════════════════════════════════╗
     // 云台不再动，故那只到位斗**一直复用**——朝向恒定，重新问一次也是同一个答案。
     // 永不发同步位 ⇒ 环里的束攒得再多也不反演，整条 run 共用一个 sessionTime。
-    DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
+    DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
@@ -213,7 +213,7 @@ private:
 
     // ╔══ 循环四轴：0,1,2,3 循环，同步位打在末束 ═════════════════════════════╗
     // 轮末从 3 回到 0 要跨零（本云台无滑环），那一跳落在测量窗口之外。
-    DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
+    DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
@@ -260,7 +260,7 @@ private:
     // 0,1,2,3,2,1,0,1,2,3,… —— 首束（那个 0）不发同步位，此后每到端点发一次。
     // **两次同步之间恰好 kBeams−1 束**，而处理器的环有 kBeams 格，活下来的那一格正好是另一个
     // 端点 ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
-    DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, std::optional<int> accumSec)
+    DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）

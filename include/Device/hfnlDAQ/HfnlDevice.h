@@ -107,14 +107,14 @@ public:
     // durationSec_ 注）。删掉的是那条假的参数通路，不是曝光这个功能。
 
 private:
-    // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。**不给就用宪法默认值**——本卡的
-    // `timeoutMs` 要拿它算时限，总得有个数，而"没人指定"的正解是默认值，不是不发命令。
+    // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定（2026-09-13 起族口收
+    // int，"没人指定就用宪法默认值"那一支随 optional 一并删除——全部真实调用点本就给值）。
     // （原先还有一个公开的 `makeCollector(int)`，与本口只差一层转发且**零外部调用者**，
     //  2026-09-11 折叠进来——同国耀卡那处的判例。将来写多卡 UI 时若真有型号专属路径要直呼，
     //  再加回来即可，眼下不留半截接线。）
-    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(std::optional<int> accumSec) override
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(int accumSec) override
     {
-        return std::make_shared<HfnlCollector>(accumSec.value_or(HfnlConfig::durationDefault));
+        return std::make_shared<HfnlCollector>(accumSec);
     }
 
 

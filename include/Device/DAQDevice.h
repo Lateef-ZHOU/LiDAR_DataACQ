@@ -62,16 +62,19 @@ public:
     // **累积时间为什么够格进族口**（2026-09-11 复议，推翻 2026-09-06 的"有一族成员填不出"）：
     // 两张卡都有这个概念，而且是同一件物理事——卡累积这么久再吐一张谱。当初判它填不出，是只
     // 看了国实卡把它编进 run、没看见国耀卡有 `CmdAccumulationTime = 0x01` 这条直发命令。
-    // **落地形式两家不同，故收 optional 而不是收 int**：
+    // **收 int，不再收 optional**（2026-09-13 用户裁定）：optional 的"不给 = 沿用卡上当下的值"那一支
+    // 只为国耀卡而立，而国耀卡在造斗时发参是错的——造斗口不验锁，发出去的是卡上的常设值，参数
+    // 直发口又是公开的，别处一发，官邸那份"已发过的值"缓存就与卡上实际值脱钩。那条发参已从造斗口
+    // 撤掉；全部真实调用点本就给值。
     //   · 国实卡 —— per-run 参数，进斗（喂 timeoutMs，并预留给 buildStart）；
-    //   · 国耀卡 —— 卡上的常设值，`sendParams` 发一条，不属于任何一次 run。
-    //   给了就按各自的方式落实，不给就沿用各自当下的值。**"不给"不等于"不发启动命令"**——
-    //   启动命令是触发这次采集的东西，累积时间将来是编**进**那条命令的一个字段，两者不互为条件。
+    //   · 国耀卡 —— **忽略本值**：累积时间是卡上的常设值，改由官邸直发口 `sendParams` 在拿到锁之后、
+    //     进入采集循环之前单独发一次（用户同日定）。**接线时当心**：编排层若只把 UI 的累积时间递进
+    //     acquire，对国耀卡就是静默无效——认识型号的那一层得另调一次直发口。
     //
     // **不设默认实参**：默认实参按**静态类型**解析，而本口既经族基调（编排层）又经官邸调
     // （型号专属 UI）——基类给了默认、覆写方没给，拿官邸调就会"实参太少"。与其两处各写一遍再
-    // 指望它们不漂移，不如让"我不指定"显式写成 `acquire({})`。
-    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(std::optional<int> accumSec) = 0;
+    // 指望它们不漂移，不如让调用点一律显式给值（全部真实调用点本就如此）。
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(int accumSec) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
@@ -179,7 +182,7 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(std::optional<int> accumSec) final
+    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(int accumSec) final
     {
         return this->makeAcqCollector(accumSec); // 具体份额隐式上行成族份额
     }
@@ -234,7 +237,7 @@ private:
     // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
     // **非 const**：型号在此不止是造斗——国耀卡要把累积时间作为常设值发下去（族口 acquire
     // 本就注明"下单不是只读动作"）。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(std::optional<int> accumSec) = 0;
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec) = 0;
 
     // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
     // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层
