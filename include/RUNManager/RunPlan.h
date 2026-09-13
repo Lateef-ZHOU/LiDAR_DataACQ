@@ -41,7 +41,7 @@
 
 namespace RunPlanDetail
 {
-    // 两版计划共用的一步：逐个下单 → 交设备排序。
+    // 两版计划共用的一步：逐个下单 → 问设备要行进顺序 → 照顺序摆好。
     // **本函数自己不做任何几何**：它只把 UI 的输入形状（一批方位角 + 一个共用高度角）翻译成
     // 设备口收得下的形状，剩下的全是设备的事。
     // 空 = 输入角越界（校验器本该拦下，此处是结构性兜底）／云台够不着其中某一个／斗排不了序。
@@ -49,16 +49,25 @@ namespace RunPlanDetail
     [[nodiscard]] inline std::optional<QList<std::shared_ptr<const GMBCollector>>>
     layout(const QVector<double> &worldAzimuths, const double worldElevation, GMBDeviceBase &gmb)
     {
-        QList<std::shared_ptr<const GMBCollector>> ordered;
-        ordered.reserve(worldAzimuths.size());
+        QList<std::shared_ptr<const GMBCollector>> made; // 按 UI 输入的先后
+        made.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
         {
             const auto world = WorldModel::at(az, worldElevation);
             if (!world)
                 return std::nullopt;
-            ordered.push_back(gmb.moveTo(*world)); // 空份额 = 够不着，交给 sortTargets 判
+            made.push_back(gmb.moveTo(*world)); // 空份额 = 够不着，交给 sortTargets 判
         }
-        return GMBDeviceBase::sortTargets(std::move(ordered));
+        const auto order = GMBDeviceBase::sortTargets(made);
+        if (!order)
+            return std::nullopt;
+        // 设备只给顺序、不动名单（2026-09-13）：照顺序取一遍即是行进顺序。将来与每束关联的
+        // 采集卡斗若也要同序，照同一个 order 再取一遍即可。
+        QList<std::shared_ptr<const GMBCollector>> ordered;
+        ordered.reserve(made.size());
+        for (const qsizetype i : *order)
+            ordered.push_back(made[i]);
+        return ordered;
     }
 } // namespace RunPlanDetail
 

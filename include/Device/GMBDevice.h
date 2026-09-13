@@ -54,7 +54,7 @@
 //        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
 //      · setMounting —— 安装标定。**验锁**，故是虚口（锁谓词住 DeviceBase，族基够不着）。
 //      · worldOf —— moveTo 的**逆**：到位斗 → 它实际指向的世界朝向。
-//      · sortTargets —— 把一批已下好单的斗排成行进顺序。**静态**：排序依据全在斗身上
+//      · sortTargets —— 给一批已下好单的斗算出行进顺序（交回下标，不动名单）。**静态**：排序依据全在斗身上
 //        （`commanded()`），本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
 //
 // **本类重回纯接口**（2026-09-13；静态的 sortTargets 不算状态）：`mounting_` 连同它的只读口
@@ -104,7 +104,15 @@ public:
     [[nodiscard]] virtual std::optional<WorldModel>
     worldOf(const std::shared_ptr<const GMBCollector> &settled) const = 0;
 
-    // ── 把一批已下好单的斗排成**行进顺序** ──────────────────────────────────────
+    // ── 给一批已下好单的斗算出**行进顺序** ──────────────────────────────────────
+    // **交回下标顺序，不交回排好的名单**（2026-09-13 用户裁定）：`order[k]` = 行进顺序里第 k 站是原名单的
+    // 第几只（例：水平角 [25, 170, 47, 66] → 顺序 [0, 2, 3, 1]）。本口不动名单——建表方可能还有别的东西
+    // 要按同一顺序走（比如与每束关联的采集卡斗），顺序交出去，谁要用谁照着取：`排好的[k] = 原[order[k]]`，
+    // 或者干脆不重排，直接 `for (i : order)` 遍历。
+    // **为什么交顺序而不交名次**（名次 = "原第 i 只排第几"，同例是 [0, 3, 1, 2]）：顺序是排序直接产出的，
+    // 不必再求一次逆；使用端按它取值，几只关联名单都一样地 push_back，也能不重排直接遍历。名次要按
+    // 名次写回，得先把目标名单撑到全长。两者互为逆排列，UI 无感。
+    // 并列时按原先后（稳定排序），顺序恒是 0..n−1 的一个排列。
     // **静态**：它一个字都不读 `this`——排序依据全在斗身上。写在本类里是因为这条规矩是**族级**
     // 的（"云台该按什么顺序走"），不是某一台设备的属性。
     //
@@ -120,28 +128,29 @@ public:
     // **空 = 名单里有排不了的**：空份额（`moveTo` 够不着时返的正是空），或斗没有单一目标
     // （扇扫 / 循环 / 方向键连动——那几档谈不上"先去哪后去哪"）。整批作废，**而且是在任何
     // 东西动起来之前**：这正是建表这一步存在的主要理由。
-    [[nodiscard]] static std::optional<QList<std::shared_ptr<const GMBCollector>>>
-    sortTargets(QList<std::shared_ptr<const GMBCollector>> collectors)
+    [[nodiscard]] static std::optional<QList<qsizetype>>
+    sortTargets(const QList<std::shared_ptr<const GMBCollector>> &collectors)
     {
-        QList<std::pair<double, std::shared_ptr<const GMBCollector>>> keyed;
+        QList<std::pair<double, qsizetype>> keyed; // (排序键, 原下标)
         keyed.reserve(collectors.size());
-        for (auto &c : collectors)
+        for (qsizetype i = 0; i < collectors.size(); ++i)
         {
+            const auto &c = collectors[i];
             if (!c)
                 return std::nullopt; // 空份额 = 那一束够不着
             const auto target = c->commanded();
             if (!target)
                 return std::nullopt; // 没有单一目标：排不了
-            keyed.emplace_back(target->pan(), std::move(c));
+            keyed.emplace_back(target->pan(), i);
         }
-        std::sort(keyed.begin(), keyed.end(),
-                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        std::stable_sort(keyed.begin(), keyed.end(),
+                         [](const auto &a, const auto &b) { return a.first < b.first; });
 
-        QList<std::shared_ptr<const GMBCollector>> sorted;
-        sorted.reserve(keyed.size());
-        for (auto &k : keyed)
-            sorted.push_back(std::move(k.second));
-        return sorted;
+        QList<qsizetype> order;
+        order.reserve(keyed.size());
+        for (const auto &k : keyed)
+            order.push_back(k.second);
+        return order;
     }
 
     // 下单：把"指向世界的这个方向"造成一只斗交出来。
