@@ -74,16 +74,15 @@ private:
         return makeCollector(SqafMoveMeta{.target = *target});
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用 {h, v}，喂斗的一格滑窗 }。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用 {h, v}，喂斗的四格滑窗 }。
     // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对。每来一帧
-    // 只更新其中一根，**交回的仍是完整一对当前值**，族层链路遂与一帧同报两轴的型号一字不差
+    // 只更新其中一根，**回显交回的仍是完整一对当前值**，族层链路遂与一帧同报两轴的型号一字不差
     // （用户 2026-09-13 定的形制）。
-    // **两样的就绪时机不同**：
-    //   · 回显角：两根都收到过就交（另一根拿 0 补位就是占位冒充读数）；
-    //   · 喂斗窗：四格都收到过才交——判到位比的是"当前 vs 上一次"，而"上一次必须真的存在"
-    //     （2026-09-10 修的真 bug）由这里保证，斗那边遂是平凡的 double。
-    // **喂斗的字节指向本官邸的 `window_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
-    // 斗，斗 memcpy 取走；下一帧才覆写。
+    // **四格就是 `std::optional<double>`，原样按字节交给斗**（同日用户裁定）：每格自带"收到过没有"，
+    // 故每帧都喂、不必攒齐——哪格还空由斗自己判。回显角仍要两根当前值都在才交（另一根拿 0 补位
+    // 就是占位冒充读数）。
+    // **喂斗的字节指向本官邸的 `win_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给斗，
+    // 斗深拷取走；下一帧才覆写。**四格即唯一一本账**，不另存快照。
     // **滑窗跨 run 长寿**：新 run 头几格窗可能全是起转前的采样，Direc 模式由斗那边的保险门槛兜着
     // （见 SqafCollector 类注）。
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
@@ -97,35 +96,27 @@ private:
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
         case SqafVocab::RxFrame::Longitude:
-            hPrev_ = h_; // 先滑窗再写新值
-            h_ = SqafVocab::Code2Longitude(code);
+            win_[SqafCollector::SlotHPrev] = win_[SqafCollector::SlotH]; // 先滑窗再写新值
+            win_[SqafCollector::SlotH] = SqafVocab::Code2Longitude(code);
             break;
         case SqafVocab::RxFrame::Latitude:
-            vPrev_ = v_;
-            v_ = SqafVocab::Code2Latitude(code);
+            win_[SqafCollector::SlotVPrev] = win_[SqafCollector::SlotV];
+            win_[SqafCollector::SlotV] = SqafVocab::Code2Latitude(code);
             break;
         default:
             return {}; // 非经纬度应答：不回显、不喂斗
         }
-        if (!h_ || !v_)
-            return {}; // 两根里还有没收到过的：不交半对
-        std::vector<double> act{*h_, *v_};
-        if (!hPrev_ || !vPrev_)
-            return {std::move(act), QByteArray{}}; // 回显得出，窗还没满：不喂斗
-        window_[SqafCollector::SlotH] = *h_;
-        window_[SqafCollector::SlotV] = *v_;
-        window_[SqafCollector::SlotHPrev] = *hPrev_;
-        window_[SqafCollector::SlotVPrev] = *vPrev_;
-        return {std::move(act),
-                QByteArray::fromRawData(reinterpret_cast<const char *>(window_.data()),
-                                        sizeof(double) * window_.size())};
+        const QByteArray fed = QByteArray::fromRawData(reinterpret_cast<const char *>(win_.data()),
+                                                       sizeof(std::optional<double>) * win_.size());
+        const auto &h = win_[SqafCollector::SlotH];
+        const auto &v = win_[SqafCollector::SlotV];
+        if (!h || !v)
+            return {std::vector<double>{}, fed}; // 回显凑不齐一对：不交半对；斗照喂
+        return {std::vector<double>{*h, *v}, fed};
     }
 
-    // [仅 worker] 四格滑窗（当前 / 上一次 × 水平 / 俯仰），各自可空——"没收到过"不得冒充"收到过 0"。
-    std::optional<double> h_, hPrev_;
-    std::optional<double> v_, vPrev_;
-    // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。它是上面四格"都在"
-    // 时的平凡快照，不是第二本账——四格才是源。
-    std::array<double, 4> window_{}; // 下标见 SqafCollector::Slot*
+    // [仅 worker] 四格滑窗（下标见 SqafCollector::Slot*），各自可空——"没收到过"不得冒充"收到过 0"。
+    // 同时是喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。
+    std::array<std::optional<double>, 4> win_{};
 };
 
