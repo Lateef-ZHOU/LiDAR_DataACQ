@@ -83,8 +83,8 @@ private:
     //     （2026-09-10 修的真 bug）由这里保证，斗那边遂是平凡的 double。
     // **喂斗的字节指向本官邸的 `window_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
     // 斗，斗 memcpy 取走；下一帧才覆写。
-    // **滑窗跨 run 长寿**：窗里另带两轴更新序号，斗凭它"首窗不判"，免得上一轮的旧值让新 run 误判
-    // 到位（见 SqafCollector 类注）。
+    // **滑窗跨 run 长寿**：新 run 头几格窗可能全是起转前的采样，Direc 模式由斗那边的保险门槛兜着
+    // （见 SqafCollector 类注）。
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
     [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
@@ -98,12 +98,10 @@ private:
         case SqafVocab::RxFrame::Longitude:
             hPrev_ = h_; // 先滑窗再写新值
             h_ = SqafVocab::Code2Longitude(code);
-            ++hSeq_;
             break;
         case SqafVocab::RxFrame::Latitude:
             vPrev_ = v_;
             v_ = SqafVocab::Code2Latitude(code);
-            ++vSeq_;
             break;
         default:
             return {}; // 非经纬度应答：不回显、不喂斗
@@ -113,7 +111,7 @@ private:
         std::vector<double> act{*h_, *v_};
         if (!hPrev_ || !vPrev_)
             return {std::move(act), QByteArray{}}; // 回显得出，窗还没满：不喂斗
-        window_ = {.h = *h_, .v = *v_, .hPrev = *hPrev_, .vPrev = *vPrev_, .hSeq = hSeq_, .vSeq = vSeq_};
+        window_ = {.h = *h_, .v = *v_, .hPrev = *hPrev_, .vPrev = *vPrev_};
         return {std::move(act),
                 QByteArray::fromRawData(reinterpret_cast<const char *>(&window_), sizeof window_)};
     }
@@ -121,7 +119,6 @@ private:
     // [仅 worker] 四格滑窗（当前 / 上一次 × 水平 / 俯仰），各自可空——"没收到过"不得冒充"收到过 0"。
     std::optional<double> h_, hPrev_;
     std::optional<double> v_, vPrev_;
-    quint64 hSeq_ = 0, vSeq_ = 0; // [仅 worker] 两轴各自收到过几次应答（只增不减，斗据此分辨新旧采样）
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。它是上面四格"都在"
     // 时的平凡快照，不是第二本账——四格才是源。
     SqafCollector::Window window_;
