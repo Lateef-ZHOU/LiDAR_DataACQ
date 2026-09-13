@@ -6,7 +6,7 @@
 #include <QByteArray>
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // PanTiltModel（本台的装配模型，由基类子句继承）
+#include "Algorithm/SO3.h" // PanTiltModel（造斗收的目标位形）
 #include "Device/DeviceBase/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法
@@ -24,10 +24,8 @@
 //      归族层常态灶（本官邸只填解析口 decodeStream）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
-//   ③ **是一台 pan-tilt 云台**（族层 GMBDevice 继承 PanTiltModel；模型模板口 2026-09-13 已删）——
-//      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，理由同 Mczt：
-//      模型已不带参数，静态持有只剩"说自己是哪种"这一个作用。本卡的角度输入范围仍取宪法，
-//      消费者是 UI 校验器。
+//   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进同 Mczt：
+//      kModel 静态持有 → 继承 → 连继承也删（零读者）。本卡的角度输入范围仍取宪法，消费者是 UI 校验器。
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
 // 文件后来改名 SerialHandle.h 是两件事）。
 // ============================================================

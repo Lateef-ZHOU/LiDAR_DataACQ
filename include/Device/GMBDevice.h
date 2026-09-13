@@ -24,7 +24,7 @@
 // **族是旁挂的，不串在设备链上**（2026-09-06 用户定案）：
 //     GMBDeviceBase（不继承任何东西）
 //     Device<HandleT, CollectorT> : DeviceBase : QObject      ← 机制链，一个字不动
-//     GMBDevice<HandleT, CollectorT> : Device<H,族斗>, GMBDeviceBase, PanTiltModel  ← 在此汇合
+//     GMBDevice<HandleT, CollectorT> : Device<H,族斗>, GMBDeviceBase  ← 在此汇合
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
@@ -64,8 +64,8 @@
 // **几何已整个离开本类**（2026-09-12，三步走完）：`solve` 先从公开族口降到私有、再下沉到族
 // 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
 // 每一步的推手都一样——**它的客户一个个找到了更直的路**：建表方改拿斗自报的 `commanded()`，
-// 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，那一层**自己就是装配
-// 模型**（继承 PanTiltModel），`PanTiltModel::fromOrientation` 直呼即得，也就不需要谁替它转发。
+// 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，直呼静态的
+// `PanTiltModel::fromOrientation` 即得，也就不需要谁替它转发。
 // 本类如今只保管"这台架在哪"这一件事实。
 class GMBDeviceBase
 {
@@ -187,7 +187,7 @@ protected:
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
 //    族口在此一律 final：`device` / `moveTo` / `worldOf` / `setMounting` / `begin` / `stop`，以及常态灶
-//    `onStream`（写实时位形、刷回显、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
+//    `onStream`（刷回显、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
 //    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）。
 // **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
 // 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
@@ -208,8 +208,11 @@ protected:
 // 一袋 double"（`measured()` / `commanded()` 改交 `optional<PanTiltModel>`）。
 // **`GimbalModel` 基类不在此列**：它有两个真实的具体子类（世界系三轴、云台双轴），轴数不同，
 // PoE 通用正向与关节表是被这两个现有客户用着的共享实现，不是预留。
+// **也不再继承 `PanTiltModel`**（同日稍后，用户指出）：写死之后，继承来的那台模型只剩一个写者
+// （常态灶把实测角摆进去）、零读者——回显要的是那一对数，反解用静态口，回程用斗交回的位形。
+// 一台没人读的位姿，还带着"工作线程写、读口公开挂在设备上"的同步隐患，遂随继承一并删除。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
-class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase, public PanTiltModel
+class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase
 {
 protected:
     using Base = Device<HandleT, GMBCollector>;
@@ -305,23 +308,18 @@ private:
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
     // 型号只做一件事：`decodeStream` 把字节解一遍，交回**两样**——
-    //   · 标准实测角 `{pan, tilt}`：本层写进继承来的 PanTiltModel（设备的实时位形）并刷状态栏；
+    //   · 标准实测角 `{pan, tilt}`：本层拿去刷状态栏回显；
     //   · 喂斗的**个性化数据**（字节）：本层原样上交机制层，由它喂给当前的斗。
     // **一帧只解一次**（同日第二版）：从前常态灶与斗各解同一帧；如今斗收到的是型号自己打好的
     // 中间形态，只做简单解析。
     //
-    // **越出图册的实测不写**（`moveTo` 整台拒收），模型停在上一个图册内的位形；**回显照刷**。
-    // **⚠ 线程**：写在 Handle 的工作线程上，而 `pan()` / `tilt()` 经继承公开在设备上。目前**没有
-    // 任何读者**；第一个主线程读者（新 UI 的单设备窗口）出现前须先定同步方式。
+    // （同日曾把实测角写进继承来的 PanTiltModel 当"实时位形"；零读者，随继承一并删除。）
     // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字要上报，得另开型号可变点。
     [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
     {
         auto [act, fed] = decodeStream(raw);
         if (!act.empty())
-        {
-            (void)PanTiltModel::moveTo(act);                      // 越出图册即整台不动（见上）
             this->statusBar_.setGMBReceiveStatus(std::move(act)); // const 信号，跨线程队列派发
-        }
         return std::move(fed); // 视图原样上交：移动不碰字节
     }
 

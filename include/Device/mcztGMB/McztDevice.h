@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 #include <QByteArray>
-#include "Algorithm/SO3.h"                // PanTiltModel（本台的装配模型，由基类子句继承）
+#include "Algorithm/SO3.h"                // PanTiltModel（造斗收的目标位形）
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
@@ -27,10 +27,9 @@
 //      **这是本官邸目前唯一的下单口**。
 //   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
 //      解一次同时交出回显角与喂斗的四个量。写模型、刷状态栏、喂斗归族层与机制层（2026-09-13）。
-//   ③ **是一台 pan-tilt 云台**（族层 GMBDevice 继承 PanTiltModel；模型模板口 2026-09-13 已删）——
-//      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承：模型自那天起
-//      不带任何参数（范围是图册的基本域，不是设备行程），静态持有遂只剩"说自己是哪种"这一个
-//      作用，而那件事继承说得更直白。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
+//   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进两步：
+//      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，2026-09-13 连继承也删了
+//      ——继承来的那台模型零读者。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
 //
 // **2026-09-12 整批删除：五个 make*（通用 / 定位 / 扇扫 / 方位循环 / 停止）+ 两个 send*
 // （告警复位 / 标零）。** 七口零外部调用者，唯一使用者是 makeMoveCollector 调 makePosition，
