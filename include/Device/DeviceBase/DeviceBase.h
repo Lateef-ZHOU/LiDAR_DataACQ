@@ -292,7 +292,7 @@ private:
         }
     }
 
-    // [worker] **常态化进料挂钩**（NVI 可变点：私有虚，默认空体）——与 run 无关，流上每一口
+    // [worker] **常态化进料挂钩**（NVI 可变点：私有虚，默认原样交回）——与 run 无关，流上每一口
     // 都过，**有没有斗都照跑**。设立理由：斗只在 run 期间存在（状态槽空则下面一行就
     // 返回），而某些型号侧需求是常态的——云台的实时角度回显就是：它不该只在采集期间才有。
     // 那类需求从前寄生在收集器里（SqafCollector 曾持状态栏、在 feed 里刷），既是层序倒置，
@@ -302,7 +302,18 @@ private:
     // 住模板层而非 DeviceBase：签名虽不吃 CollectorT，但 dispatch_ 在本层，而**私有虚不可被派生
     // 类调用**（NVI 的可变点全私有虚，见纪律）——放 DeviceBase 就得开成 protected 虚，那既
     // 破 NVI 也破"protected 只放 const 数据"。同层声明同层调用，两条纪律都不必让步。
-    virtual void onStream(const QByteArray &) {}
+    //
+    // **返回喂斗的那一口**（2026-09-13 用户裁定）：常态灶先解一遍，把斗要的东西打成字节交回，
+    // 斗只做简单解析——从前常态灶与斗各解一遍同一帧。**返 QByteArray 就是类型擦除**：本层不认识
+    // 型号的中间形态，只负责把它递给斗。**空 = 这一口没有给斗的东西**，派发闭包遂不喂。
+    // 交回的若是 `fromRawData` 视图（指向型号的成员缓冲，或 Handle 的收包缓冲），只在本次同步
+    // 派发期间有效——斗必须当场取值，不得存下这只 QByteArray。
+    // **默认原样交回，且不可纯虚**：派发在 Handle 工作线程上跑，而 Handle 是本层最后一个成员、
+    // 派生层析构期间仍在跑——动态类型退回哪一层就派发到哪一层，纯虚即 purecall（判例"析构兜底
+    // 路径上的虚函数不得纯虚"）。原样交回也正是采集卡族要的（它不做变换），故 DAQDevice 不必
+    // 再写一遍同样的一行。
+    // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节。
+    [[nodiscard]] virtual QByteArray onStream(const QByteArray &raw) { return raw; }
 
     // **[2026-09-06] 原先此处有一口 `onCollected(shared_ptr<const CollectorT>)`**：交付当场
     // （主线程）把收齐的斗递给官邸，官邸就地投自家处理器。它整口退役，改由**编排层显式消费**
@@ -320,9 +331,12 @@ private:
     // 型号侧消费 + 促发全在主线程：表是 [主] 资产）。
     const DataCallback dispatch_ = [this](const QByteArray &raw)
     {
-        onStream(raw);              // ① 常态旁路：先于闲忙门，没在跑也照跑
+        // ① 常态旁路：先于闲忙门，没在跑也照跑；交回的是**喂斗的那一口**（空 = 没有给斗的）
+        const QByteArray fed = onStream(raw);
+        if (fed.isEmpty())
+            return;
         auto st = run_.load();      // ② 状态促取：空 = idle 丢（CAS 要可写 expected，故非 const）
-        if (!st || !st->collector->feed(raw)) // ③ 喂 + 判齐一口：false = 未齐继续收
+        if (!st || !st->collector->feed(fed)) // ③ 喂 + 判齐一口：false = 未齐继续收
             return;
         // ④ **一道闸**：CAS 摘状态 = 同时取得"投递权"与"这次 run 的结果所有权"。
         //    失败 = 状态已易主（看门狗换斗顶替 / teardown 清空），本斗已废、不投递（失败路

@@ -1,5 +1,7 @@
 #pragma once
 #include <cmath>    // lround（角→码）+ abs（判贴近目标）
+#include <cstring>  // memcpy（取回官邸交来的滑窗字节）
+#include <type_traits> // Window 须平凡可拷贝（以字节交来）
 #include <optional> // 滑窗两格各自可空——"还没收到过"不得冒充"收到过 0"
 #include <utility>
 #include <QByteArray>
@@ -150,53 +152,44 @@ struct SqafMoveMeta
     quint8 vSpeed = 0; // 俯仰轴速度（同上）
 };
 
-// ── SqafCollector：一次尝试的收集器（语义解析 + 判到位一站）────────────────────────
-// **进料恰一帧**：SerialHandle::onRX 摘首帧后 Decode 上抛，契约写死"恒为恰一完整已过关帧，
-// 不裹尾"，故本口按单帧解析——与同官邸的 SqafDevice::decodeStream 读法一致（同一份上抛，两灶
-// 本就该同形）。
-// [2026-09-04 删] 此处曾有一个"按 PelcoFrame::Size 步长切帧"的循环，名为对多帧退化兼容。它
-// 恒只跑一次（死码），且**防错了方向**：真来一批多帧时逐帧折窗会让 cur/prev 变成同一批内相邻
-// 两帧的比较，两个几乎同时刻的采样几乎必然相等 → 当场误判到位。那道"防御"制造的正是它要防的
-// 故障。
-// 折进滑窗 [cur_h, cur_v, prev_h, prev_v]：先滑窗、再写新值。判到位 = 速度归零
-// （cur == prev——设备同源同精度，严格 ==）+ Angle 模式再判贴近目标（target/angleTol 从
-// meta/宪法取）。
+// ── SqafCollector：一次尝试的收集器（判到位）──────────────────────────────────────
+// **解帧与折窗已上移到官邸的常态灶**（2026-09-13 用户裁定）：`SqafDevice::decodeStream` 解一次
+// Pelco 应答、攒两轴滑窗 [h, v, hPrev, vPrev]，以字节交来一格 `Window`；本类只取回来判。
+// 判到位 = 两轴都静止（当前 == 上一次——设备同源同精度，严格 ==）+ Angle 模式再判贴近目标
+// （target/angleTol 从 meta/宪法取）。
+// [2026-09-04 删] 曾有"按 PelcoFrame::Size 步长切帧"的循环（死码且防错了方向：逐帧折窗会让同批
+// 相邻两帧比较、几乎必然相等而误判到位）。解帧如今在官邸，那条教训照样适用于那边。
 //
-// **滑窗随斗走（一次尝试一只新的，零初始化）**，不再是官邸的跨 run 长寿成员。旧注曾主张
-// 「跨 run 持续跟踪不清零」更正确，实则相反：长寿滑窗在新 run 首帧到达时 prev 仍是**上一轮
-// 停稳的值**，若云台尚未起转，cur == prev 当场成立 → **误判到位**（旧码仅在 Angle 模式靠
-// 目标判据兜住，Direc 模式裸奔）。零初始化后 prev = 0，首帧后除非真值恰为 0 才可能撞上，
-// 严格更安全。[首建观察点：真值恰 0.00 的边界；根治是「首帧不判」，本次不改行为]
+// **⚠ 已知回退（2026-09-13，随滑窗搬家带回）**：滑窗从"随斗走、每次尝试从空开始"变回**官邸的
+// 跨 run 长寿成员**，而旧注的判例正是反对这一形：新 run 的第一格窗里，"上一次"仍是**上一轮停稳
+// 的值**，云台若还没起转，当前 == 上一次当场成立 → **误判到位**。Angle 模式有目标判据兜着（不在
+// 目标上就不算），**Direc（方向键连动）模式没有兜底**。随斗走的旧形也只是把窗口缩到"每轴再等
+// 一个采样"；根治是「新斗首窗不判」一类的机制，待定。
 class SqafCollector final : public GMBCollector
 {
 public:
     explicit SqafCollector(SqafMoveMeta meta) : meta_(std::move(meta)) {}
 
-    // [worker] 进料 + 判齐一口：true = 到位。**收恰一帧**——SerialHandle::onRX 摘首帧后
-    // Decode 上抛，契约是"恒为恰一完整已过关帧，不裹尾"，故本口按单帧解析，与同官邸的
-    // SqafDevice::decodeStream 同形（同一份上抛，两灶的读法本就该一致）。
-    // 取材顺序：解析 → **先滑窗再写新值** → 判速度归零 → Angle 模式再判贴近目标。
-    // 可变点：吃一口应答。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
-private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
-    void onFeed(const QByteArray &frame) override
+    // **斗吃的是这一格**（2026-09-13）：官邸在常态灶里攒好的两轴滑窗，当前 / 上一次各一对，以字节
+    // 交来（`fromRawData`，指向官邸成员）。四个量**都真实收到过才会交**——"上一次必须真的存在"
+    // 那条（2026-09-10 修的真 bug）由官邸保证，本格遂可以是平凡的 double。
+    struct Window
     {
-        if (frame.size() < PelcoFrame::Size)
-            return; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
-        const auto *p = reinterpret_cast<const quint8 *>(frame.constData());
-        const quint16 code = qFromBigEndian<quint16>(p + 4);
-        switch (static_cast<SqafVocab::RxFrame>(p[3]))
-        {
-        case SqafVocab::RxFrame::Longitude:
-            hPrev_ = h_;                              // 先滑窗（首帧时它接到的是"空"）
-            h_ = SqafVocab::Code2Longitude(code);     // 再写新值
-            break;
-        case SqafVocab::RxFrame::Latitude:
-            vPrev_ = v_;
-            v_ = SqafVocab::Code2Latitude(code);
-            break;
-        default:
-            return; // 非经纬度应答：不折窗、不判到位
-        }
+        double h = 0.0, v = 0.0;         // 当前：水平 / 俯仰（°）
+        double hPrev = 0.0, vPrev = 0.0; // 上一次
+    };
+    static_assert(std::is_trivially_copyable_v<Window>);
+
+    // [worker] 可变点：吃官邸交来的一格滑窗（解帧与折窗都已在官邸的常态灶里做完）。
+    // **到位没有由 settled() 答，本口不答**（皮会再问一次）。
+private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    void onFeed(const QByteArray &raw) override
+    {
+        Window w;
+        if (raw.size() != sizeof w)
+            return; // 长度不对：不是官邸打的那一格
+        std::memcpy(&w, raw.constData(), sizeof w); // 视图只在本次派发期间有效：当场取值
+        win_ = w;
     }
 
 public: // 恢复：本口之后仍是收集器的公开面
@@ -210,13 +203,15 @@ public: // 恢复：本口之后仍是收集器的公开面
     // (0°, 0°) 同理。改 optional 之后，"没有上一次"结构性地不等于"上一次是 0"。
     [[nodiscard]] bool settled() const override
     {
-        if (!h_ || !hPrev_ || *h_ != *hPrev_)
-            return false; // 方位：没收够两次 / 两次不等 ⇒ 仍在转
-        if (!v_ || !vPrev_ || *v_ != *vPrev_)
+        if (!win_)
+            return false; // 本次尝试还没收到过官邸交来的窗
+        if (win_->h != win_->hPrev)
+            return false; // 方位：两次不等 ⇒ 仍在转
+        if (win_->v != win_->vPrev)
             return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(*h_ - meta_.target.pan()) >= SqafConfig::angleTol ||
-             std::abs(*v_ - meta_.target.tilt()) >= SqafConfig::angleTol))
+            (std::abs(win_->h - meta_.target.pan()) >= SqafConfig::angleTol ||
+             std::abs(win_->v - meta_.target.tilt()) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
@@ -225,12 +220,12 @@ public: // 恢复：本口之后仍是收集器的公开面
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame
     // 时代的形制之债），今直接出位形。
-    // **空 = 两轴里有没收到过的，或实测出了图册**（判到位从不看本口，它读的是上面那两格 optional）。
+    // **空 = 本次尝试还没收到过官邸交来的窗，或实测出了图册**。
     [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
-        if (!h_ || !v_)
+        if (!win_)
             return std::nullopt;
-        return PanTiltModel::at(*h_, *v_);
+        return PanTiltModel::at(win_->h, win_->v);
     }
 
     // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
@@ -267,9 +262,6 @@ private:
     // ── 指示区（const：出生即定，多线程只读）──
     const SqafMoveMeta meta_; // 本次运动的意图（成命令 / 判到位都以它为参照）
     // ── 收集区（[仅 worker] 可写）──
-    // 判到位专用滑窗：每轴两格（当前 / 上一次），**四格各自可空**——判"速度归零"要拿当前值跟
-    // 上一次比，而"还没收到过"必须与"收到过 0.0"分得开（见 arrived() 的修 bug 注）。
-    // 实时回显那一灶另有自己的四格（见 SqafDevice::decodeStream），两灶各持各的。
-    std::optional<double> h_, hPrev_; // 方位：当前 / 上一次
-    std::optional<double> v_, vPrev_; // 俯仰：当前 / 上一次
+    // 最近一格滑窗（官邸交来的）。**空 = 本次尝试还没收到过**——"没收到过"与"收到过 0.0"由此分开。
+    std::optional<Window> win_;
 };

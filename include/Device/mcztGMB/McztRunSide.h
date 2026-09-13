@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>   // std::abs（判贴近目标）
+#include <cstring> // std::memcpy（取回官邸交来的 Uplink 字节）
 #include <optional> // 最近一帧可空——"还没收到过"不得冒充"收到过全零"
 #include <utility>  // std::move
 #include <QByteArray>
@@ -138,8 +139,8 @@ protected:
 // 两帧的角度差反推——那边"长寿滑窗在新 run 首帧误判到位"的坑，在这里结构性不存在。
 //
 // 逐轴判据（两轴都满足才算齐）：
-//   · Position           —— 速度码归零 **且** 角度贴近目标（McztConfig::angleTol）；
-//   · Stop               —— 速度码归零；
+//   · Position           —— 速度归零 **且** 角度贴近目标（McztConfig::angleTol）；
+//   · Stop               —— 速度归零；
 //   · Rotate / Scan      —— **恒不满足**：没有停止条件，只能被取消（用户裁定；协议也报不出
 //                           "异常退出"，不做过度设计）；
 //   · Hold / 告警复位 / 标零 —— **给自己判真**：本帧没要求这一轴动，它这一半就算交差了。
@@ -155,24 +156,16 @@ public:
 
     // [worker] 可变点：吃一口上报。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    // **收的不是上行帧**（2026-09-13）：官邸在常态灶里已解过一遍（`McztVocab::decodeUplink`），
+    // 交来的是那格 `Uplink` 的字节——本口只把它取回来，长度不对即不认。
+    // 字节是官邸成员缓冲的视图，只在本次派发期间有效：memcpy 当场取值，不存这只 QByteArray。
     void onFeed(const QByteArray &raw) override
     {
-        using namespace McztVocab;
-        if (raw.size() != UpSize)
-            return; // 长度不对：不认
-        const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
-        if (p[0] != HeadHi || p[1] != HeadLo)
-            return; // 帧头不对：不认
-        if (p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
-            return; // 帧尾不对：不认
-        if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
-            return; // 累加和不符：不认（[2,17)——不含帧头帧尾、不含自身）
-
-        last_ = Report{.status = qFromBigEndian<quint16>(p + UpStatusOff),
-                       .panSpeedCode = qFromBigEndian<quint16>(p + UpPanSpeedOff),
-                       .tiltSpeedCode = qFromBigEndian<quint16>(p + UpTiltSpeedOff),
-                       .pan = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
-                       .tilt = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff))};
+        McztVocab::Uplink u;
+        if (raw.size() != sizeof u)
+            return; // 长度不对：不是官邸打的那一格
+        std::memcpy(&u, raw.constData(), sizeof u);
+        last_ = u;
     }
 
 public: // 恢复：本口之后仍是收集器的公开面
@@ -192,8 +185,8 @@ public: // 恢复：本口之后仍是收集器的公开面
     {
         if (!last_)
             return false; // 还没收到过任何有效帧：谈不上到位
-        const bool panDone = axisDone(pan_, last_->pan, last_->panSpeedCode);
-        const bool tiltDone = axisDone(tilt_, last_->tilt, last_->tiltSpeedCode);
+        const bool panDone = axisDone(pan_, last_->pan, last_->panSpeed);
+        const bool tiltDone = axisDone(tilt_, last_->tilt, last_->tiltSpeed);
         return panDone && tiltDone;
     }
 
@@ -217,8 +210,8 @@ public: // 恢复：本口之后仍是收集器的公开面
         return PanTiltModel::at(pan_.start(), tilt_.start());
     }
 
-    // 最近一帧的 BIT 状态字（故障/限位/告警；位义见 McztVocab::Status）。没收到过即 0。
-    [[nodiscard]] quint16 status() const noexcept { return last_ ? last_->status : quint16{0}; }
+    // （BIT 状态字读口 `status()` 于 2026-09-13 删除：零调用者，且斗收到的字节里已不带状态字
+    //  ——它的去向是单设备窗口，由官邸从原始帧取。）
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 启动命令 = 一帧。**buildFrame 即本口的全部内容**。看门狗换斗重发即原样再发本帧。
@@ -294,7 +287,7 @@ private:
     // Position 这一支真读它。
     // 形参取**基类引用**：本口只读 mode/start，两轴同法，没有按轴分岔的一行。
     [[nodiscard]] static bool axisDone(const AxisMeta &m, const double measured,
-                                       const quint16 speedCode) noexcept
+                                       const double speed) noexcept
     {
         const McztVocab::AxisCmd mode = m.mode();
         const double target = m.start();
@@ -306,9 +299,9 @@ private:
         case AxisCmd::SetZero:
             return true; // 空真：本轴没被要求动，不挡另一轴
         case AxisCmd::Stop:
-            return speedCode == 0;
+            return speed == 0.0;
         case AxisCmd::Position:
-            return speedCode == 0 && std::abs(measured - target) < McztConfig::angleTol;
+            return speed == 0.0 && std::abs(measured - target) < McztConfig::angleTol;
         case AxisCmd::Rotate:
         case AxisCmd::Scan:
             return false; // 无停止条件，只能被取消
@@ -316,21 +309,11 @@ private:
         return false; // 穷尽之外：不认（枚举被扩时宁可不判齐，也不误判）
     }
 
-    // 一帧上报的全部内容。**五个字段同生同灭**（同一帧解出来的），故收成一格而不是五个平行
-    // 成员——"这一帧存不存在"于是只有一个答案，不必让五个零值各自去装"我还没被写过"。
-    struct Report
-    {
-        quint16 status = 0;        // BIT 状态字
-        quint16 panSpeedCode = 0;  // 设备码，判"停没停"只看是不是 0，不必转工程量
-        quint16 tiltSpeedCode = 0;
-        double pan = 0.0;          // 方位角（°）
-        double tilt = 0.0;         // 俯仰角（°）
-    };
-
     // 本次运动的意图，**按轴分家**（判到位以它们为参照）。两个类型不同，传反了编译不过。
     const McztPanMeta pan_;
     const McztTiltMeta tilt_;
     // [仅 worker] 最近一帧的上报；**空 = 还没收到过任何有效帧**。**不设滑窗**：速度是设备直报
     // 的，不必反推。
-    std::optional<Report> last_;
+    // 四个量同生同灭（同一帧解出来的），收成一格：只有一个"存不存在"。
+    std::optional<McztVocab::Uplink> last_;
 };

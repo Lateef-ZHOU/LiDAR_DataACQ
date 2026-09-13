@@ -296,33 +296,41 @@ private:
 
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
-    // 做两件事：① 把解出的实测角**写进本台自己的 PanTiltModel 子对象**——设备继承来的那台模型
-    // 从此就是它的**实时位形**，不再是一台永远停在归零位、没人读的摆设；② 刷状态栏回显。
-    // 型号只剩一件事：`decodeStream` 把字节变成角度。从前两台官邸各自解析、各自持回显缓冲、
-    // 各自刷状态栏，后两件本是族级的，收上来。
+    // 型号只做一件事：`decodeStream` 把字节解一遍，交回**两样**——
+    //   · 标准实测角 `{pan, tilt}`：本层写进继承来的 PanTiltModel（设备的实时位形）并刷状态栏；
+    //   · 喂斗的**个性化数据**（字节）：本层原样上交机制层，由它喂给当前的斗。
+    // **一帧只解一次**（同日第二版）：从前常态灶与斗各解同一帧；如今斗收到的是型号自己打好的
+    // 中间形态，只做简单解析。
     //
-    // **越出图册的实测不写**（`moveTo` 整台拒收），模型停在上一个图册内的位形；**回显照刷**
-    // ——状态栏显示的是收到了什么，不是模型接受了什么。
-    // **⚠ 线程**：写在 Handle 的 worker 线程上，而 `pan()` / `tilt()` 经继承公开在设备上。目前
-    // **没有任何读者**；第一个主线程读者出现时（新 UI 的单设备窗口），这里就是一处数据竞争，
-    // 须先定同步方式（原子快照，或经队列信号把位形送回主线程）。
-    // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字若也要经这条路上报，得另开一个
-    // 型号可变点，不能再塞进 onStream。
-    void onStream(const QByteArray &raw) final
+    // **越出图册的实测不写**（`moveTo` 整台拒收），模型停在上一个图册内的位形；**回显照刷**。
+    // **⚠ 线程**：写在 Handle 的工作线程上，而 `pan()` / `tilt()` 经继承公开在设备上。目前**没有
+    // 任何读者**；第一个主线程读者（新 UI 的单设备窗口）出现前须先定同步方式。
+    // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字要上报，得另开型号可变点。
+    [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
     {
-        const auto act = decodeStream(raw);
-        if (act.empty())
-            return; // 这一口不是角度上报，或型号还凑不齐两轴
-        (void)PanTiltModel::moveTo(act);           // 越出图册即整台不动（见上）
-        this->statusBar_.setGMBReceiveStatus(act); // const 信号，跨线程队列派发
+        auto [act, fed] = decodeStream(raw);
+        if (!act.empty())
+        {
+            (void)PanTiltModel::moveTo(act);                      // 越出图册即整台不动（见上）
+            this->statusBar_.setGMBReceiveStatus(std::move(act)); // const 信号，跨线程队列派发
+        }
+        return std::move(fed); // 视图原样上交：移动不碰字节
     }
 
-    // [worker] **型号必填**：一口上行 → 本台实测角 `{pan, tilt}`（°，云台系）。
-    // **空 = 这一口没有可交的角度**：不是角度上报、校验不过，或型号还没凑齐两轴。
-    // **非 const**：有的型号一帧只报一根轴（sqaf 的 Pelco 应答分经、纬两帧），得在官邸里攒着
-    // 另一根，每次交回完整一对——那是型号自己的状态，只在 worker 线程上碰。
-    // **收一袋 double 而不交 PanTiltModel**：越出图册的实测照样要回显，摆成模型那一步归本层。
-    [[nodiscard]] virtual std::vector<double> decodeStream(const QByteArray &raw) = 0;
+    // [worker] **型号该填**：一口上行 → { 实测角 `{pan, tilt}`（°，云台系），喂斗的字节 }。
+    //   · 实测角**空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐）；
+    //   · 字节**空** = 这一口没有给斗的东西。两样的就绪时机可以不同（sqaf 要攒够"上一次"才喂斗）。
+    // **字节用 `QByteArray::fromRawData` 指向官邸自己的成员缓冲**，不拷：机制层在同一次同步派发
+    // 里就喂给斗，斗当场取值、不存这只 QByteArray；下一口才覆写缓冲。字节布局是官邸与自家斗之间
+    // 的约定，住型号夹，本层不认识。
+    // **非 const**：型号要写自己的缓冲，有的还要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧）。
+    // **不是纯虚**（更正同日上一版的纯虚）：本口在工作线程上被 onStream 调用，而 Handle 最后才停
+    // ——本层析构期间动态类型已退回本层，纯虚即 purecall（判例"析构兜底路径上的虚函数不得纯虚"）。
+    // 默认交空：不写、不喂。代价明码：官邸漏写不再编不过，只会静默无回显、斗永不判齐。
+    [[nodiscard]] virtual std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &)
+    {
+        return {};
+    }
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。

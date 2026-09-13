@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <utility>
 #include <vector>
 #include <QByteArray>
 #include <QtEndian>
@@ -25,7 +26,7 @@
 //   ① 族口落地 makeMoveCollector：照作动量造一只两轴定位斗，速度取本夹宪法默认值。
 //      **这是本官邸目前唯一的下单口**。
 //   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
-//      直接交一对。写模型与刷状态栏归族层 GMBDevice::onStream（2026-09-13 上收）。
+//      解一次同时交出回显角与喂斗的四个量。写模型、刷状态栏、喂斗归族层与机制层（2026-09-13）。
 //   ③ **是一台 pan-tilt 云台**（族层 GMBDevice 继承 PanTiltModel；模型模板口 2026-09-13 已删）——
 //      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承：模型自那天起
 //      不带任何参数（范围是图册的基本域，不是设备行程），静态持有遂只剩"说自己是哪种"这一个
@@ -61,22 +62,22 @@ private:
             McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
     }
 
-    // [worker] 族层常态灶的解析口：一帧上行 → {pan, tilt}。本云台 200Hz 自动上报，**不因有没有
-    // run 而中断**，且一帧同报两轴，故本口无状态，每帧直接交一对。
-    // 校验重做一遍而不复用收集器：两灶各自独立，本灶在无 run 时也要工作。
-    // **BIT 状态字仍不读**：去向是新 UI 的单设备窗口（用户 2026-09-13），而本口只交角度。
-    [[nodiscard]] std::vector<double> decodeStream(const QByteArray &raw) override
+    // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报
+    // 两轴：解一次（`McztVocab::decodeUplink`），同时交出回显用的 {pan, tilt} 与喂斗的四个量。
+    // **喂斗的字节指向本官邸的 `uplink_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
+    // 斗，斗 memcpy 取走；下一帧才覆写。
+    // **BIT 状态字仍不读**：去向是新 UI 的单设备窗口（用户 2026-09-13），届时从 raw 取。
+    [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
     {
-        using namespace McztVocab;
-        if (raw.size() != UpSize)
-            return {}; // 长度不对
-        const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
-        if (p[0] != HeadHi || p[1] != HeadLo || p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
-            return {}; // 帧头/帧尾不对
-        if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
-            return {}; // 累加和不符
-        return {Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
-                Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff))};
+        const auto u = McztVocab::decodeUplink(raw);
+        if (!u)
+            return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
+        uplink_ = *u;
+        return {std::vector<double>{uplink_.pan, uplink_.tilt},
+                QByteArray::fromRawData(reinterpret_cast<const char *>(&uplink_), sizeof uplink_)};
     }
+
+    // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
+    McztVocab::Uplink uplink_;
 };
 

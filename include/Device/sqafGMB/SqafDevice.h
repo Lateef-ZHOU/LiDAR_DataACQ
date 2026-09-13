@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <utility>
 #include <vector>
 #include <QByteArray>
 #include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
@@ -72,18 +73,20 @@ private:
         return makeCollector(SqafMoveMeta{.target = *target});
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → {h, v}。
-    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对，形状与
-    // SqafCollector 的判到位滑窗同构。每来一帧只更新其中一根，**交回的仍是完整一对当前值**，
-    // 族层那条链路遂与一帧同报两轴的型号一字不差（用户 2026-09-13 定的形制）。
-    // **两根都收到过才交**：只见过一根时交空——另一根拿 0 补位就是占位冒充读数（同 measured()
-    // 改 optional 那一裁）。
-    // 上一次那两格**目前无人读**，照用户定的四格形状留着，给将来要问"动没动"的读者。
-    // 与收集器那一灶**各处理一遍同一份数据**，互不借道：本灶常态（有没有 run 都要回显），斗那灶
-    // run 期（判到位）。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用 {h, v}，喂斗的一格滑窗 }。
+    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对。每来一帧
+    // 只更新其中一根，**交回的仍是完整一对当前值**，族层链路遂与一帧同报两轴的型号一字不差
+    // （用户 2026-09-13 定的形制）。
+    // **两样的就绪时机不同**：
+    //   · 回显角：两根都收到过就交（另一根拿 0 补位就是占位冒充读数）；
+    //   · 喂斗窗：四格都收到过才交——判到位比的是"当前 vs 上一次"，而"上一次必须真的存在"
+    //     （2026-09-10 修的真 bug）由这里保证，斗那边遂是平凡的 double。
+    // **喂斗的字节指向本官邸的 `window_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
+    // 斗，斗 memcpy 取走；下一帧才覆写。
+    // **⚠ 滑窗跨 run 长寿**，新 run 首窗可能误判到位（Direc 模式无兜底）——见 SqafCollector 类注。
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
-    // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab，跟斗那灶同典。
-    [[nodiscard]] std::vector<double> decodeStream(const QByteArray &raw) override
+    // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
+    [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
     {
         if (raw.size() < PelcoFrame::Size)
             return {}; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
@@ -92,7 +95,7 @@ private:
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
         case SqafVocab::RxFrame::Longitude:
-            hPrev_ = h_; // 先滑窗再写新值（同斗那灶）
+            hPrev_ = h_; // 先滑窗再写新值
             h_ = SqafVocab::Code2Longitude(code);
             break;
         case SqafVocab::RxFrame::Latitude:
@@ -100,16 +103,23 @@ private:
             v_ = SqafVocab::Code2Latitude(code);
             break;
         default:
-            return {}; // 非经纬度应答
+            return {}; // 非经纬度应答：不回显、不喂斗
         }
         if (!h_ || !v_)
             return {}; // 两根里还有没收到过的：不交半对
-        return {*h_, *v_};
+        std::vector<double> act{*h_, *v_};
+        if (!hPrev_ || !vPrev_)
+            return {std::move(act), QByteArray{}}; // 回显得出，窗还没满：不喂斗
+        window_ = {.h = *h_, .v = *v_, .hPrev = *hPrev_, .vPrev = *vPrev_};
+        return {std::move(act),
+                QByteArray::fromRawData(reinterpret_cast<const char *>(&window_), sizeof window_)};
     }
 
-    // [仅 worker] 解析口自己的四格（当前 / 上一次 × 水平 / 俯仰），各自可空。
-    // 与斗里那四格同形不同主：斗只活一次 run，这四格随设备常驻。
+    // [仅 worker] 四格滑窗（当前 / 上一次 × 水平 / 俯仰），各自可空——"没收到过"不得冒充"收到过 0"。
     std::optional<double> h_, hPrev_;
     std::optional<double> v_, vPrev_;
+    // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。它是上面四格"都在"
+    // 时的平凡快照，不是第二本账——四格才是源。
+    SqafCollector::Window window_;
 };
 
