@@ -179,8 +179,8 @@ private:
         const auto &c = plan.target();
         const auto g = c->commanded();
         appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
-                                   .arg(g[0], 0, 'f', 2)
-                                   .arg(g[1], 0, 'f', 2));
+                                   .arg(g->pan(), 0, 'f', 2)
+                                   .arg(g->tilt(), 0, 'f', 2));
         const auto moved = co_await RunAwaiter{gmb_, c};
         if (moved.empty())
         {
@@ -229,8 +229,8 @@ private:
             const auto &c = plan[i];
             const auto g = c->commanded(); // 云台系目标角（斗自报）
             appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
-                                       .arg(g[0], 0, 'f', 2)
-                                       .arg(g[1], 0, 'f', 2));
+                                       .arg(g->pan(), 0, 'f', 2)
+                                       .arg(g->tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {
@@ -278,8 +278,8 @@ private:
             const auto &c = plan[i];
             const auto g = c->commanded(); // 云台系目标角（斗自报）
             appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
-                                       .arg(g[0], 0, 'f', 2)
-                                       .arg(g[1], 0, 'f', 2));
+                                       .arg(g->pan(), 0, 'f', 2)
+                                       .arg(g->tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {

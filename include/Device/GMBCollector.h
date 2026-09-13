@@ -1,5 +1,6 @@
 #pragma once
-#include <vector>
+#include <optional>
+#include "Algorithm/SO3.h"             // PanTiltModel（实测 / 命令位形）
 #include "Device/DeviceBase/RunBase.h" // Collector 契约基类
 
 // ============================================================
@@ -20,20 +21,22 @@
 class GMBCollector : public Collector
 {
 public:
-    // 本次尝试的**实测作动量**（[0]=水平角 [1]=俯仰角）。判齐之后由编排层取，
-    // 经站点标定换算成世界朝向，喂给风廓线反演。
-    // 交付上行的是 `shared_ptr<const Collector>`，使用端 `dynamic_pointer_cast<const GMBCollector>`
-    // 一次即得——**转型降到族级**，加多少个云台型号都不必再改编排层。
-    // 实测角：**云台系**的各轴当前值（°，按关节位置对位）。**不是世界角**——换算要安装标定，
-    // 而那是设备的属性，斗不知道——换算归云台族口 `GMBDeviceBase::worldOf`。
-    [[nodiscard]] virtual std::vector<double> measured() const = 0;
+    // 本次尝试的**实测位形**：一台摆到实测角的 `PanTiltModel`。判齐之后由编排层交给云台族口
+    // `worldOf` 换成世界朝向，喂给风廓线反演。**它是云台系，不是世界角**——换算要安装标定，
+    // 而那是设备的属性，斗不知道。
+    // **空 = 没有可信的实测**：还没收到过有效上报，或实测落在图册之外（如俯仰抖到负值）。
+    // 从前没收到过就交一对 0，那是占位冒充读数；改成 optional 后这层谎话没了。
+    //
+    // **交 `PanTiltModel` 而不是按轴序对位的一袋 double**（2026-09-13 用户裁定）：本族只有双轴
+    // pan-tilt 云台，"任意轴数"是一个还没遇到的假设——理由全文见 GMBDevice 的类注。
+    [[nodiscard]] virtual std::optional<PanTiltModel> measured() const = 0;
 
-    // 本次 run **被命令去的**位形（°，云台系，按关节位置对位）。与 measured 成对：一个是
-    // 要去哪，一个是此刻在哪，同一套坐标、同一种形状。
+    // 本次 run **被命令去的**位形（云台系）。与 measured 成对：一个是要去哪，一个是此刻在哪，
+    // 同一个类型。
     // **空 = 本次 run 没有单一目标**——扇扫在两角之间来回、循环一直转圈、方向键连动只给速度，
     // 这三档谈不上"目标位形"。用载荷自己的空态表达，不另设一份 bool（结局即载荷）。
     // **建表方靠它排序**：经 `moveTo` 造出来的斗恒是定位档，故那一路拿到的必然非空。
-    [[nodiscard]] virtual std::vector<double> commanded() const = 0;
+    [[nodiscard]] virtual std::optional<PanTiltModel> commanded() const = 0;
 
     // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然
     // 干净；直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。

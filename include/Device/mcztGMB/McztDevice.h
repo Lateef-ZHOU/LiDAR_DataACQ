@@ -38,7 +38,7 @@
 // 协议的。真需求（单轴复位、一轴定位另一轴扇扫、按 BIT 位分轴处置）一个都表达不了。
 // 重建等 UI 轮：那时才知道调用面真正要什么形状，现在补一批新的仍是猜。
 // ============================================================
-class McztDevice final : public GMBDevice<PcapHandle, McztCollector, PanTiltModel>
+class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 {
     Q_OBJECT
 

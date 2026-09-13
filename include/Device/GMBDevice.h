@@ -11,7 +11,7 @@
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
-// GMBDevice<HandleT, CollectorT, ModelT>（族级实现写一次）。
+// GMBDevice<HandleT, CollectorT>（族级实现写一次）。
 //
 // **为什么要有族，以及族分在哪**：编排层要能对"任意型号、任意台数"的云台下单，那就得有一个
 // 能同时指向 SqafDevice 与 McztDevice 的指针 —— 即类型擦除，即非模板基类。而"是云台还是采集
@@ -21,7 +21,7 @@
 // **族是旁挂的，不串在设备链上**（2026-09-06 用户定案）：
 //     GMBDeviceBase（不继承任何东西）
 //     Device<HandleT, CollectorT> : DeviceBase : QObject      ← 机制链，一个字不动
-//     GMBDevice<HandleT, CollectorT, ModelT> : Device<H,C>, GMBDeviceBase, ModelT  ← 在此汇合
+//     GMBDevice<HandleT, CollectorT> : Device<H,族斗>, GMBDeviceBase, PanTiltModel  ← 在此汇合
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
@@ -62,7 +62,7 @@
 // 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
 // 每一步的推手都一样——**它的客户一个个找到了更直的路**：建表方改拿斗自报的 `commanded()`，
 // 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，那一层**自己就是装配
-// 模型**（继承 ModelT），够得着 `ModelT::fromOrientation`，也就不需要谁替它转发。
+// 模型**（继承 PanTiltModel），`PanTiltModel::fromOrientation` 直呼即得，也就不需要谁替它转发。
 // 本类如今只保管"这台架在哪"这一件事实。
 class GMBDeviceBase
 {
@@ -94,7 +94,7 @@ public:
     // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
     // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
     // 到位判定容许的那点偏差也算进去。
-    // **空 = 答不出**：空份额，或实测落在本台图册之外（例如俯仰目标 0°、实测抖到 −0.02°）。
+    // **空 = 答不出**：空份额、斗还没收到过上报，或实测落在图册之外（例如俯仰目标 0°、实测抖到 −0.02°）。
     // 后者只在目标贴着图册边缘时发生，而那种几何（俯仰≈0 即近水平、≈90 即近天顶，四束同高）
     // 本来就反演不出三维风——`WindProfile::Calc` 见到空朝向也会整组拒绝，是响的。
     // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
@@ -105,14 +105,14 @@ public:
     // **静态**：它一个字都不读 `this`——排序依据全在斗身上。写在本类里是因为这条规矩是**族级**
     // 的（"云台该按什么顺序走"），不是某一台设备的属性。
     //
-    // **排序键取斗的 `commanded()` 第一轴**，即云台系里转圈那根轴。
+    // **排序键取斗的 `commanded()` 水平角**，即云台系里转圈那根轴。
     // **为什么不按世界方位角排**：本云台无滑环，要紧的是那道**切口**落在哪。安装只要绕方位
     // 转一下，世界角与云台角的环序虽同、相位却被挪走了；安装再带上俯仰或翻滚，那个映射连单调
     // 都不是。故排序键必须是云台系的——而**斗自己就说得出**，不必再向设备要一次换算（本口因此
     // 既不需要安装标定也不需要装配模型，那两样正是 2026-09-12 得以把 `solve` 赶下模板层、把
     // `model()` 整口删掉的原因）。
-    // 按轴序读而不问"pan"：本层拿到的是族基份额，不知道型号；"第一根轴就是转圈那根"对任何
-    // 云台都成立（PoE 的轴序即装配顺序）。
+    // 直接读 `pan()`：本族只有双轴 pan-tilt 云台（2026-09-13 写死，理由见 GMBDevice 类注），
+    // 从前绕"第一根轴就是转圈那根"去泛指任意云台，是在替一台还没遇到的设备说话。
     //
     // **空 = 名单里有排不了的**：空份额（`moveTo` 够不着时返的正是空），或斗没有单一目标
     // （扇扫 / 循环 / 方向键连动——那几档谈不上"先去哪后去哪"）。整批作废，**而且是在任何
@@ -127,9 +127,9 @@ public:
             if (!c)
                 return std::nullopt; // 空份额 = 那一束够不着
             const auto target = c->commanded();
-            if (target.empty())
+            if (!target)
                 return std::nullopt; // 没有单一目标：排不了
-            keyed.emplace_back(target[0], std::move(c));
+            keyed.emplace_back(target->pan(), std::move(c));
         }
         std::sort(keyed.begin(), keyed.end(),
                   [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -187,8 +187,18 @@ protected:
 //   · 量级本就小：云台上行 200Hz、采集卡每帧百余包，每包两次虚派发，每秒数千次——与同一条路上
 //     的 pcap 拷贝、协议解析、大端读、角度换算相比排不上号（同累加和那笔账的算法）。
 // 而换来的层次是实的：**DeviceBase / Device 这一级不再认识任何官邸知识，最多认到族**。
-template <HandleLike HandleT, GMBCollectorLike CollectorT, GimbalModelLike ModelT>
-class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase, public ModelT
+//
+// **装配模型写死 `PanTiltModel`**（2026-09-13 用户裁定，删掉 `ModelT` 模板口与它的钉扣）：
+// 那个口是在为"下一台可能不是 pan-tilt"的云台预留，而下一台还没遇到。**没遇到就不知道抽象里
+// 哪些是缺的、哪些是多余的**——MCZT 就是前车之鉴：协议分层自以为干净，接上网口云台才发现要
+// 另立族与换耦层才真正解开。拿一台虚拟设备去试这个抽象也不划算：试完删掉，留下的抽象反而
+// 没人看得懂。所以现在不猜：功能不留多余，缺的等真遇到了再加。
+// 连带退场的残余：`GimbalModelLike`、`GimbalModel::fromActuation`，以及斗上"按轴序对位的
+// 一袋 double"（`measured()` / `commanded()` 改交 `optional<PanTiltModel>`）。
+// **`GimbalModel` 基类不在此列**：它有两个真实的具体子类（世界系三轴、云台双轴），轴数不同，
+// PoE 通用正向与关节表是被这两个现有客户用着的共享实现，不是预留。
+template <HandleLike HandleT, GMBCollectorLike CollectorT>
+class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase, public PanTiltModel
 {
 protected:
     using Base = Device<HandleT, GMBCollector>;
@@ -216,8 +226,8 @@ public:
     // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
     // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
     // **真逆运动学不在这儿**：它住各模型自己的静态 `fromOrientation`，本口只做"减去安装
-    // 姿态"那一步。而**本类就是那台模型**（继承 ModelT），故 `ModelT::fromOrientation(...)`
-    // 直呼即得一台**具体型**的位姿——没有下行转型，也没有一次堆分配。
+    // 姿态"那一步。反解直呼 `PanTiltModel::fromOrientation(...)`，得到的就是**具体型**的位姿
+    // ——没有下行转型，也没有一次堆分配。
     // （这三行一度是一个具名的 `solve`，2026-09-12 连同它一并删掉：唯一的用户就是本口，
     //  而一层只有一个用户的薄转发不如摊开——两轮之前它还是公开族口，两轮之内降到私有、
     //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。）
@@ -226,8 +236,8 @@ public:
         // **原物递交，不代客解引用**（本仓铁律）：算出来的是一格 optional，就把那一格整个交
         // 下去。判空是**造斗方**的事——空位形只有一种造法（造不出来），那句话该由它自己说。
         return this->makeMoveCollector(
-            ModelT::fromOrientation(mounting_.toOrientation().inverse()
-                                    * worldTarget.toOrientation()));
+            PanTiltModel::fromOrientation(mounting_.toOrientation().inverse()
+                                          * worldTarget.toOrientation()));
     }
 
     // 安装标定落地：验锁 → 写。锁谓词是机制层的 protected，本层是它的派生，够得着。
@@ -243,8 +253,8 @@ public:
     // moveTo 的逆，与它逐步对仗：
     //     去程  R_云台 = R_安装⁻¹ · R_世界      （moveTo）
     //     回程  R_世界 = R_安装   · R_云台(实测)（本口）
-    // 实测那一袋数先摆成一台**本型号**的位姿（`fromActuation`，protected，本层是它的派生），
-    // 再走同一个 PoE 正向——换算知识仍只有 moveTo 那一处的镜像，不另起一套。
+    // 斗交回的实测已经是一台 `PanTiltModel` 位姿，直接走同一个 PoE 正向——换算知识仍只有
+    // moveTo 那一处的镜像，不另起一套。
     // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
     // 回程的翻滚是**被钉死的那个值**（双轴没有第三个自由度，见 moveTo 的纤维注），WorldModel
     // 如实带着它；风廓线只读方位与高度，不受影响。
@@ -253,9 +263,9 @@ public:
     {
         if (!settled)
             return std::nullopt;
-        const auto pose = ModelT::template fromActuation<ModelT>(settled->measured());
+        const auto pose = settled->measured();
         if (!pose)
-            return std::nullopt; // 实测出了本台图册
+            return std::nullopt; // 还没收到过上报，或实测出了图册
         return WorldModel::fromOrientation(mounting_.toOrientation() * pose->toOrientation());
     }
 
@@ -290,7 +300,7 @@ private:
     // 代价如实记：这一句守卫每台官邸各写一遍，而它表达的是**族级**不变量。换来的是调用点没有
     // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。
     [[nodiscard]] virtual std::shared_ptr<CollectorT>
-    makeMoveCollector(const std::optional<ModelT> &target) const = 0;
+    makeMoveCollector(const std::optional<PanTiltModel> &target) const = 0;
 
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态 = 水平正北架设（裸构造即归零位）。
     // **住本层而非族基**（2026-09-13）：写口要验锁，锁谓词只有机制链上的派生够得着。

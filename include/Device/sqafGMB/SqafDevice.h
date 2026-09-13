@@ -29,7 +29,7 @@
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
 // 文件后来改名 SerialHandle.h 是两件事）。
 // ============================================================
-class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector, PanTiltModel>
+class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
 {
     Q_OBJECT
 

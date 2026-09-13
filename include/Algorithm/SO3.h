@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <concepts>
 #include <memory>
 #include <cmath>
 #include <optional>
@@ -28,7 +27,8 @@
 //  "哪台 model"恰恰不在它身上——世界角、云台角、角速度同是一只 `vector<double>`，传反了编译器
 //  一声不吭。如今**模型实例自己就是位姿**，参考系由类型说（`WorldModel` / `PanTiltModel`），
 //  这个别名遂只剩"一袋 double"这一层意思，而那层意思 `std::vector<double>` 自己说得更清楚。
-//  仍收一袋 double 的只剩两处内部口：`GimbalModel::moveTo` 与族级的 `measured()`。）
+//  仍收一袋 double 的只剩一处内部口 `GimbalModel::moveTo`——云台斗的 `measured()` /
+//  `commanded()` 于 2026-09-13 改交 `PanTiltModel`。）
 
 // ============================================================
 // SO3 — 朝向对象（继承 LinAlg::Mat3，本体即 SO(3) 群元素 = 旋转矩阵）+ 通用几何工具门面
@@ -221,7 +221,8 @@ public:
 
     // ── 反解（朝向 → 一台摆到那个位形的模型）**不在本类声明**，由各具体模型提供一个静态
     //    具名口：`static std::optional<Self> fromOrientation(const SO3 &R)`，空 = 够不着。
-    //    契约由 `GimbalModelLike` 钉（见其注）。
+    //    （曾有一个 `GimbalModelLike` 钉扣去钉它，2026-09-13 随云台族的模型模板口一并删除——
+    //     钉扣唯一的客户就是那个模板口，而那个口在为一台还没遇到的非 pan-tilt 云台预留。）
     //
     // **为什么是静态而不是虚**（2026-09-12 由虚口改）：它要**返自身的具体型**，而协变返回不认
     // 值、也不认 optional；做成虚口就只能返基类指针，调用方再 `static_cast` 下行一次——那次转型
@@ -250,20 +251,6 @@ protected:
         for (std::size_t i = 0; i < joints_.size(); ++i)
             joints_[i].moveTo(act[i]);
         return true;
-    }
-
-    // 摆到一组**实测**作动量，交回一台**具体型**位姿（空 = 长度不对或出了本台图册）。
-    // 给**族模板层**用：它继承 ModelT、手里只有斗报回来的一袋数，而各模型的具名口 `at` 元数
-    // 各不相同，写不成一句通用调用。**protected**：公开面仍只有各模型自己的具名口——一袋裸数
-    // 只在"刚测回来"这一处有正当身份，不该变成人人可走的后门。
-    // 模板实参就是要造的那一型（静态成员里没有 this 可推）。
-    template <typename Self>
-    [[nodiscard]] static std::optional<Self> fromActuation(const std::vector<double> &act)
-    {
-        Self m;
-        if (!m.moveTo(act))
-            return std::nullopt;
-        return m;
     }
 
     // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
@@ -308,22 +295,6 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
             a0.y(), a1.y(), a2.y(),
             a0.z(), a1.z(), a2.z()};
 }
-
-// ── GimbalModelLike：**装配模型的钉扣**（与契约同住，形制同 HandleLike / GMBCollectorLike）。
-// 三条要求：
-//   · 是 GimbalModel 的后代——PoE 正向与关节表都在那条链上；
-//   · **无参可造**：范围自 2026-09-12 起是图册的基本域而非设备行程，模型遂不带任何 per-device
-//     参数，这才使得"设备继承自己的装配模型"成立（继承来的基类子对象由默认构造就位，无从传参）；
-//   · 有**静态**具名反解口 `fromOrientation(R) -> optional<Self>`，空 = 够不着。它是各模型
-//     自写的简单闭式（正交轴走 intrinsicXYZ）。**这一条为什么由 concept 钉而不是虚口钉**：
-//     它要返自身的具体型，而协变返回不认值；做成虚口就只能返基类指针、逼每个调用点下行转型
-//     （见 GimbalModel 里那段删除记录）。静态口没有协变问题，契约遂落在钉扣上——形制同当年
-//     `CollectorLike` 钉 `makeSelf` 的那一行。
-template <typename M>
-concept GimbalModelLike = std::derived_from<M, GimbalModel> && std::default_initializable<M>
-                          && requires(const SO3 &R) {
-                                 { M::fromOrientation(R) } -> std::same_as<std::optional<M>>;
-                             };
 
 // ============================================================
 // WorldModel — 世界系 ENU，本质是一台「三正交轴、内旋」的虚拟云台

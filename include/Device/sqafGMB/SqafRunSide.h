@@ -224,21 +224,22 @@ public: // 恢复：本口之后仍是收集器的公开面
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame
-    // 时代的形制之债），今直接出作动量。实测角回喂标定时由使用端 dynamic_pointer_cast 取用。
-    // **只在 settled() 之后有意义**：没收到过就交 0，那是占位不是读数（判到位从不看本口，
-    // 它读的是上面那两格 optional）。
-    [[nodiscard]] std::vector<double> measured() const override
+    // 时代的形制之债），今直接出位形。
+    // **空 = 两轴里有没收到过的，或实测出了图册**（判到位从不看本口，它读的是上面那两格 optional）。
+    [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
-        return {h_.value_or(0.0), v_.value_or(0.0)};
+        if (!h_ || !v_)
+            return std::nullopt;
+        return PanTiltModel::at(*h_, *v_);
     }
 
     // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
     // 没有目标可言，返空。
-    [[nodiscard]] std::vector<double> commanded() const override
+    [[nodiscard]] std::optional<PanTiltModel> commanded() const override
     {
         if (meta_.mode != SqafMoveMeta::Mode::Angle)
-            return {};
-        return {meta_.target.pan(), meta_.target.tilt()};
+            return std::nullopt;
+        return meta_.target;
     }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
