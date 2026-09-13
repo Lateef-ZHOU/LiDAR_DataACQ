@@ -6,7 +6,6 @@
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
 #include <QDateTime>          // 判齐那一拍盖 frameTime
-#include <QString>
 #include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
@@ -75,7 +74,7 @@ inline constexpr int BarbMaxColumns = 8640;
 } // namespace LidarQConfig
 
 // ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，
-//    不随 run 而变，故不挂在 Spec 上，挂在 Device 构造期）。──
+//    不随 run 而变，故不进斗，挂在 Device 构造期）。──
 struct LidarQGeometry
 {
     int row = 0;        // 探测阵列行数
@@ -111,7 +110,7 @@ struct LidarQGeometry
     //    数值来自各自部署工程的 GlobalParams.h 实测，均整除：
     //      450×200 → 180000B/帧，1200B/包（1208−8），150 包/帧；
     //      640×128 → 163840B/帧，1280B/包（1288−8），128 包/帧。
-    //    类内声明 + 类外定义：自身类型在类内尚不完整，定不了值（同 SqafDevice::kModel 先例）。
+    //    类内声明 + 类外定义：自身类型在类内尚不完整，定不了值。
     static const LidarQGeometry Geo450x200;
     static const LidarQGeometry Geo640x128;
 };

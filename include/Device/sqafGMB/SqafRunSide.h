@@ -7,7 +7,6 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include <QtEndian> // qFromBigEndian（RX 应答帧码字段解析）
 #include <QtGlobal>
 #include "Algorithm/SO3.h" // PanTiltModel（SqafMoveMeta::target——目标位形）
 #include "Device/DeviceBase/SerialProtocol.h"      // PelcoFrame（帧定长 / 命令词长契约）

@@ -5,8 +5,6 @@
 #include <utility>
 #include <vector>
 #include <QByteArray>
-#include <QtEndian>
-#include <QtGlobal>
 #include "Algorithm/SO3.h"                // PanTiltModel（本台的装配模型，由基类子句继承）
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
@@ -25,7 +23,7 @@
 
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补三件：
-//   ① 族口落地 makeMoveCollector：照作动量造一只两轴定位斗，速度取本夹宪法默认值。
+//   ① 族口落地 makeMoveCollector：照目标位形造一只两轴定位斗，速度取本夹宪法默认值。
 //      **这是本官邸目前唯一的下单口**。
 //   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
 //      解一次同时交出回显角与喂斗的四个量。写模型、刷状态栏、喂斗归族层与机制层（2026-09-13）。

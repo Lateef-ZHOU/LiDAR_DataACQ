@@ -1,14 +1,10 @@
 #pragma once
-#include <functional>
 #include <memory>
 #include <QByteArray>
 #include <QDateTime>
-#include <QMetaObject>
 #include <QString>
-#include <QThread>
 #include <array>
 #include <QVector>
-#include <Qt>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
@@ -21,7 +17,6 @@
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h"                // 3D 上壳（算 + 汇 + 图 + 上壳一体）
-#include "Widgets/AppStatusBar.h"  // showMessage（const 信号，跨线程安全）
 #include "WindBarbChart.h"
 
 // ============================================================
@@ -38,17 +33,17 @@
 //   ③ **物理常量是占位**：斜率与门距见 LidarQConfig::Freq2WsSlope / DBinDist（=1 的占位，
 //      待实测回填）。占位期风速数值无物理意义，但**管线是真的**——真常量一到只改常量店。
 //
-// 本文件不从 HfnlWorker 抽公共基类（2026-09-04 用户裁定暂缓，且五十二裁已查明两条 Qt 硬
-// 约束：moc 不支持类模板里的信号；quit()/wait() 搬不进基类析构——基类析构跑在派生类成员
-// 图表已亡之后，worker 可能仍持着它们的引用）。真正可共享的那部分是**算法**，已归位
-// Algorithm/RadialWind.h 与 WindProfile.h，两卡直接共用，没有复制的数值代码。
+// 本文件与 HfnlWorker **只共享契约、不共享实现**：两者都继承族级 `DAQWorker`（2026-09-12 立，
+// 只有一个 `operator()` 纯虚口）。当年挡住公共基类的两条 Qt 约束已各有解法——信号写在具体类上
+// （moc 吃"具体 Q_OBJECT 类 + 模板 QObject 基类"），停线程归族层、worker 不再持图表引用。
+// 真正可共享的**算法**已归位 Algorithm/RadialWind.h 与 WindProfile.h，两卡直接共用，没有复制的数值代码。
 // ============================================================
 
 // ============================================================
 // LidarQWorker — worker 线程承载者：状态 + 处理逻辑。
-// 由官邸值持有，只被它的 `onFrame` 碰；而 `onFrame` 只在族层那条工作线程上跑，无
-// moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到 GUI，
-// 不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
+// 官邸构造期 `make_shared` 交给族层 `DAQDevice` 持有，族层把它挂到自带的工作线程上；`consume`
+// 判齐即经队列投递调本类的 `operator()`，故本类的一切都只在那条线程上跑。不持任何控件：算完
+// 发信号，图表由官邸接线。风廓线累积器是本类私有状态，只有那条线程碰，无锁。
 // ============================================================
 class LidarQWorker final : public DAQWorker<LidarQCollector>
 {

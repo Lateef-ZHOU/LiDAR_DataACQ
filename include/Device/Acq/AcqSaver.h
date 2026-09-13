@@ -44,7 +44,8 @@
 //   ① **收算好的路径串，不再收一个 meta**。路径的两半本来就来自两个不同的东西——sessionDir
 //      来自 run 的参数（Spec 的 sessionTime + tag）、fileStem/timeStem 来自这一帧的产物
 //      （Collector 的 frameTime）。从前 AcqMeta 把两半焊在一起，本层遂看似只收一件；两半
-//      分家后，路径**在同时握有两者的地方**（处理器 worker）算，本层只管 IO。
+//      分家后路径分两处算，本层只管 IO——如今 sessionDir 由编排层算好经 consume 递下，fileStem /
+//      timeStem 由 worker 从斗的 frameTime 现算。
 //      格式串仍只有一份——搬进本类的三个静态口 sessionDir/fileStem/timeStem。
 //   ② **save 开关判断上移到调用方**。从前 saveWindProfile 由 worker 判、另两条由本层判，
 //      本就不一致；统一由 worker 判，本层遂"被调用即落盘"，签名也各少一个参数。
@@ -57,8 +58,8 @@ public:
 
     // ── 路径格式化（三个格式串的唯一住处；原 AcqMeta 的三个成员辅助搬来）────────────
     // 分成两组不是随意切的：sessionDir 只吃 **run 级**参数（一轮采集共用一个目录），
-    // 另两个只吃 **帧级**产物（一帧一个文件名）。调用方在同时握有 Spec 与 Collector 的地方
-    // 各算各的，本层不必认识那两个类型。
+    // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 consume 递下，
+    // 另两个由 worker 从斗的 frameTime 现算，本层不必认识会话或斗。
     [[nodiscard]] static QString sessionDir(const QDateTime &sessionTime, const QString &tag);
     [[nodiscard]] static QString fileStem(const QDateTime &frameTime);
     [[nodiscard]] static QString timeStem(const QDateTime &frameTime);

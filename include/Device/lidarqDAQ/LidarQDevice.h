@@ -1,15 +1,12 @@
 #pragma once
 #include <functional>
-#include <optional>
 #include <memory>
-#include <utility>
 #include <QByteArray>
-#include <QDateTime>
 #include <QString>
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/lidarqDAQ/LidarQWorker.h" // 本卡处理器（值成员，含三路数据汇）
-#include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器 + 规格
+#include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器
 
 // ============================================================
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，
@@ -26,7 +23,7 @@
 // LidarQDevice — 国耀采集卡设备子类：子夹最高长官。规格构造期一次性传入本卡规格
 // （LidarQGeometry），终身不变——两张卡是两个 LidarQDevice 实例，靠构造期传入的预设区分
 // （LidarQGeometry::Geo450x200 / Geo640x128），不是两个类型。补两件型号事：
-//   ① 斗出口 makeCollector：收一次 run 的全部参数（本卡形状 geo 是官邸出生属性，不经调用面）；
+//   ① 族口可变点 makeAcqCollector：照出生属性 geo 造斗（族口带下来的累积时间本卡忽略，见 ②）；
 //   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程——**拿到锁之后、进入
 //      采集循环之前调一次**（2026-09-13 用户裁定；累积时间也改由这里下发，族口 acquire 带下来的
 //      值本卡忽略）。不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是"每帧"的
@@ -115,7 +112,7 @@ private:
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
 
-    // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod 投事件）──
+    // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
     VTK3DController spec3D_;
     QCP2DBase wind2D_;
     WindBarbChart barb_;

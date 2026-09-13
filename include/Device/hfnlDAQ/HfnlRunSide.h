@@ -1,9 +1,7 @@
 #pragma once
-#include <utility>
 #include <QByteArray>
 #include <QDateTime>       // 判齐那一拍盖 frameTime
 #include <QList>
-#include <QString>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
 #include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
 
@@ -125,7 +123,7 @@ public:
     // 攒够宪法 allSpecByte 即齐。判齐那一拍只做一件事——**盖帧时刻**（此刻 = 帧完成时刻，落盘
     // 文件名用；本处是观察到"齐"的第一现场，故章由本斗盖，不留给下游"别忘了盖"的坑）。
     // **不掏斗**：判齐即 Device CAS 摘状态，worker 此后再不会喂这只斗，成品就是料斗本身。
-    // 消费（投处理器）**不在此处**：收齐了由 Device 在主线程虚派发给官邸（onCollected）。
+    // 消费**不在此处**：收齐了由 Device 交付，编排层再经族口 `consume` 交回族层、投给 worker。
     // 成品 ⟺ 盖过章。`frameTime_` 正是"收齐"那一刻的唯一记录，故本口与 feed 的返回值同源。
     // 本斗的数据**此刻齐不齐**。问的是状态不是履历——因为消费端要读的正是数据本身，
     // "曾经齐过"对它没有意义（见 LidarQCollector::settled 的那条反例）。

@@ -4,11 +4,9 @@
 #include <cstring> // std::memcpy（从基类缓冲里取回四格）
 #include <type_traits> // 按字节搬运 optional 的前提：平凡可拷贝
 #include <optional> // 最近一帧可空——"还没收到过"不得冒充"收到过全零"
-#include <utility>  // std::move
 #include <QByteArray>
 #include <QtEndian>
 #include <QtGlobal>
-#include <vector>
 #include "Device/mcztGMB/McztConfig.h" // 型号夹宪法（判到位阈值 / 时限）
 #include "Device/mcztGMB/McztVocab.h"  // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
 #include "Device/GMBCollector.h"                 // Collector 契约基类 + CollectorLike 钉扣

@@ -1,12 +1,6 @@
 #pragma once
-#include <optional>
 #include <memory>
-#include <utility>
-#include <QByteArray>
-#include <QDateTime>
-#include <QList>
 #include <QString>
-#include <QtGlobal> // quint8、quint16（命令词汇字节）
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
@@ -14,18 +8,18 @@
 #include "Device/hfnlDAQ/HfnlWorker.h" // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
 
 // ============================================================
-// HfnlDevice.h — 国实采集卡型号夹的**官邸**（型号夹三件套的另外两件——收集器与规格——连同
-// 采集参数一并住 HfnlConfig.h，分家理由见那边文件头注）。
-// 本文件独担重依赖：官邸值持有六路数据汇（3D ×2 / 2D ×2 / 风羽 ×2）与本卡的帧处理逻辑，
-// 运行侧那一簇遂不必背这份重量。
+// HfnlDevice.h — 国实采集卡型号夹的**官邸**（收集器连同采集参数住 HfnlRunSide.h，帧处理住
+// HfnlWorker.h，分家理由见那边文件头注）。
+// 本文件独担重依赖：官邸值持有六路数据汇（3D ×2 / 2D ×2 / 风羽 ×2），运行侧那一簇遂不必背这份重量。
 // ============================================================
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类如今只剩两件事**（一路上迁的结果，
 // 官邸越薄越好）：
-//   ① **拥有六路数据汇与本卡的帧处理逻辑**（2026-09-12 由退场的 HfnlProcessor 接手）：图表与累积
-//      数据同设备共寿命、断线重连都在；挂载归 AppWindow（经本类出借 widget）。**线程不在这儿**
-//      ——族层 `DAQDevice` 自带一条工作线程，本类只填那个在它上面跑的虚口 `onFrame`；
+//   ① **拥有六路数据汇，并把本卡的 worker 接上它们**（2026-09-12 由退场的 HfnlProcessor 拆出）：
+//      图表同设备共寿命、断线重连都在；挂载归 AppWindow（经本类出借 widget）。**线程与 worker 都不归
+//      这儿管**——worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上，本类只在构造体里把
+//      worker 的信号接到自家图表；
 //   ② 填族口唯一的可变点 `makeAcqCollector`：照累积时间造一只斗。**累积时间随族口
 //      `acquire(sec)` 下单走**（2026-09-11 起官邸不再存它）——卡累积这么久再吐一张谱；
 //      **功能预留**，它本该编进启动命令，目前卡未实现，故眼下只用来算看门狗时限。
@@ -38,8 +32,8 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     Q_OBJECT
 
 public:
-    // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程只经引用 invokeMethod
-    // 喂）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
+    // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
+    // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
     // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
         : DAQDevice(statusBar, parent, std::make_shared<HfnlWorker>()),
@@ -84,7 +78,7 @@ public:
     ~HfnlDevice() override { stopWorker(); }
 
     // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
-    // 上层（AppWindow）addTab——图归本类拥有（与 worker 喂图引用同源，寿命由本类声明序统一
+    // 上层（AppWindow）addTab——图归本类拥有（寿命由本类声明序统一
     // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
     [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
     [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
@@ -117,8 +111,6 @@ private:
         return std::make_shared<HfnlCollector>(accumSec);
     }
 
-
-
     // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用件
     // 不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是 statusBar
     // 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
@@ -127,7 +119,7 @@ private:
         return [&s = statusBar](const QString &m) { s.showMessage(m); };
     }
 
-    // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 经引用 invokeMethod 投事件）──
+    // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
     VTK3DController hom3D_;
     VTK3DController cdl3D_;
     QCP2DBase hom2D_;

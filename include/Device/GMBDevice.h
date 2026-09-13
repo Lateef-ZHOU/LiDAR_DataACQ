@@ -186,10 +186,9 @@ protected:
 
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
-//    干的活两件：把 `device()` 一行兑现；把 moveTo 那支闭包的骨架收在这里，四家官邸不必各抄
-//    一遍。骨架里除了"造哪只斗"以外全是通用管线（完成回调怎么接、锁令牌怎么传、设备收不收），
-//    而那些是**机制层的词汇，官邸本不该认识**。于是官邸的义务降成一句"给我一只斗"。
-//    形制即 NVI：族口 moveTo 在此 final，可变点 makeMoveCollector 私有虚下放型号。
+//    族口在此一律 final：`device` / `moveTo` / `worldOf` / `setMounting` / `begin` / `stop`，以及常态灶
+//    `onStream`（写实时位形、刷回显、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
+//    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）。
 // **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
 // 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
 // 不再有被去虚化的可能。这笔账划算，理由有二：

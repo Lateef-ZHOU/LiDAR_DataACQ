@@ -15,8 +15,8 @@
 // 一个型号，编排层就要改一次。设备分族之后编排层只认族基，装配根就该独立成一处。
 //
 // **两级出借，各有各的正当消费者**：
-//   · 型号级（sqaf / hfnl）—— 给**型号专属 UI**：连断参数、0xAA 参数下发、预置位等词汇直发口、
-//     处理器的六个图表挂载。这些天然是型号知识，Dock 认识型号是正当的。
+//   · 型号级（sqaf / hfnl）—— 给**型号专属 UI**：连断参数、预置位等词汇直发口、官邸的六个图表
+//     挂载。这些天然是型号知识，Dock 认识型号是正当的。
 //   · 族级（gmb / daq）—— 给**编排层**：它只该知道"这是云台还是采集卡"，不该知道是哪个型号，
 //     否则加一个型号就要改编排代码。
 // 型号知识合法的落脚点从此只剩两处：本类，与型号专属 UI。
@@ -39,7 +39,7 @@ public:
     [[nodiscard]] HfnlDevice &hfnl() noexcept { return hfnl_; }
 
     // ── 族级出借（编排层用：零型号名）────────────────────────────────────────
-    // 返族基引用而非具体官邸：编排层拿到它就够得着 moveTo / model / acquire / consume，
+    // 返族基引用而非具体官邸：编排层拿到它就够得着 moveTo / worldOf / acquire / consume，
     // 以及经 device() 的锁与停机——**再多的型号也不必改编排层一个字**。
     [[nodiscard]] GMBDeviceBase &gmb() noexcept { return sqaf_; }
     [[nodiscard]] DAQDeviceBase &daq() noexcept { return hfnl_; }

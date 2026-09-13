@@ -2,19 +2,12 @@
 #ifdef _MSC_VER
 #define _USE_MATH_DEFINES
 #endif
-#include <algorithm>
-#include <cmath>
-#include <functional>
 #include <memory>
-#include <utility>
 #include <QByteArray>
 #include <QDateTime>
-#include <QMetaObject>
 #include <QString>
-#include <QThread>
 #include <array>
 #include <QVector>
-#include <Qt>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
@@ -27,14 +20,13 @@
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
-#include "Widgets/AppStatusBar.h" // showMessage（const 信号，跨线程安全）——本类直收状态栏
 #include "WindBarbChart.h"
 
 // ============================================================
 // HfnlWorker — worker 线程承载者：状态 + 处理逻辑。
-// 由官邸值持有，只被它的 `onFrame` 碰；而 `onFrame` 只在族层那条工作线程上跑，无
-// moveToThread。持 widget 引用（主线程对象）：worker 只读指针调 invokeMethod 投事件到
-// GUI，不访问 widget 内部状态。风廓线累积器是 worker 私有状态，无锁。
+// 官邸构造期 `make_shared` 交给族层 `DAQDevice` 持有，族层把它挂到自带的工作线程上；`consume`
+// 判齐即经队列投递调本类的 `operator()`，故本类的一切都只在那条线程上跑。不持任何控件：算完
+// 发信号，图表由官邸接线。风廓线累积器是本类私有状态，只有那条线程碰，无锁。
 // ============================================================
 class HfnlWorker final : public DAQWorker<HfnlCollector>
 {
