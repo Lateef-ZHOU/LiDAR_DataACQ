@@ -1,8 +1,8 @@
 #pragma once
 #include <algorithm> // std::clamp（量程钳位——发给电机的最后一道闸）
 #include <cmath>     // std::lround（角/速度 → 设备码）
+#include <array>     // decodeUplink：四个量
 #include <optional>  // decodeUplink：空 = 帧不对
-#include <type_traits> // Uplink 须平凡可拷贝（以字节交给斗）
 #include <QByteArray>
 #include <QtEndian> // qToBigEndian / qFromBigEndian（本协议全字段大端）
 #include <QtGlobal>
@@ -162,20 +162,17 @@ inline constexpr double TiltAngleMax = 92.0;
 }
 
 // ── 上行解帧（2026-09-13）：常态灶与斗不再各解一遍——官邸调本口解一次，把结果按字节交给斗。
-// **只留斗与回显真要的四个量**：BIT 状态字不在此（它的去向是单设备窗口，届时由官邸从原始帧取）。
+// **只留斗与回显真要的四个量**，按下标排：[SlotPan] 方位角（°）/ [SlotTilt] 俯仰角（°）/
+// [SlotPanSpeed] 方位速度（°/s）/ [SlotTiltSpeed] 俯仰速度（°/s）。BIT 状态字不在此（去向是单设备窗口）。
+// **不立结构体**（用户裁定）：四个同型定长的量就是一只数组，布局靠这四个下标说话，官邸写、斗读都用它们。
 // 速度转成工程量：判"停没停"看是否恰为 0.0——码为 0 时 code/10.0 恰是 0.0，严格相等可靠。
-// **平凡可拷贝**：官邸以 `fromRawData` 把它的字节交给斗，斗 memcpy 取回。
-struct Uplink
-{
-    double pan = 0.0;       // 方位角（°）
-    double tilt = 0.0;      // 俯仰角（°）
-    double panSpeed = 0.0;  // 方位速度（°/s）
-    double tiltSpeed = 0.0; // 俯仰速度（°/s）
-};
-static_assert(std::is_trivially_copyable_v<Uplink>);
+inline constexpr int SlotPan = 0;
+inline constexpr int SlotTilt = 1;
+inline constexpr int SlotPanSpeed = 2;
+inline constexpr int SlotTiltSpeed = 3;
 
 // 一帧 20 字节上行 → 四个量。空 = 长度 / 帧头 / 帧尾 / 累加和任一不对。
-[[nodiscard]] inline std::optional<Uplink> decodeUplink(const QByteArray &raw)
+[[nodiscard]] inline std::optional<std::array<double, 4>> decodeUplink(const QByteArray &raw)
 {
     if (raw.size() != UpSize)
         return std::nullopt; // 长度不对
@@ -186,9 +183,11 @@ static_assert(std::is_trivially_copyable_v<Uplink>);
         return std::nullopt; // 帧尾不对
     if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
         return std::nullopt; // 累加和不符（[2,17)——不含帧头帧尾、不含自身）
-    return Uplink{.pan = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff)),
-                  .tilt = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff)),
-                  .panSpeed = Code2PanSpeed(qFromBigEndian<quint16>(p + UpPanSpeedOff)),
-                  .tiltSpeed = Code2TiltSpeed(qFromBigEndian<quint16>(p + UpTiltSpeedOff))};
+    std::array<double, 4> u{};
+    u[SlotPan] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
+    u[SlotTilt] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
+    u[SlotPanSpeed] = Code2PanSpeed(qFromBigEndian<quint16>(p + UpPanSpeedOff));
+    u[SlotTiltSpeed] = Code2TiltSpeed(qFromBigEndian<quint16>(p + UpTiltSpeedOff));
+    return u;
 }
 } // namespace McztVocab

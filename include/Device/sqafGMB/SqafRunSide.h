@@ -1,7 +1,7 @@
 #pragma once
+#include <array>
 #include <cmath>    // lround（角→码）+ abs（判贴近目标）
 #include <cstring>  // memcpy（取回官邸交来的滑窗字节）
-#include <type_traits> // Window 须平凡可拷贝（以字节交来）
 #include <optional> // 滑窗两格各自可空——"还没收到过"不得冒充"收到过 0"
 #include <utility>
 #include <QByteArray>
@@ -154,7 +154,7 @@ struct SqafMoveMeta
 
 // ── SqafCollector：一次尝试的收集器（判到位）──────────────────────────────────────
 // **解帧与折窗已上移到官邸的常态灶**（2026-09-13 用户裁定）：`SqafDevice::decodeStream` 解一次
-// Pelco 应答、攒两轴滑窗 [h, v, hPrev, vPrev]，以字节交来一格 `Window`；本类只取回来判。
+// Pelco 应答、攒两轴滑窗，以字节交来四个 double；本类深拷进基类缓冲，按下标取回来判。
 // 判到位 = 两轴都静止（当前 == 上一次——设备同源同精度，严格 ==）+ Angle 模式再判贴近目标
 // （target/angleTol 从 meta/宪法取）。
 // [2026-09-04 删] 曾有"按 PelcoFrame::Size 步长切帧"的循环（死码且防错了方向：逐帧折窗会让同批
@@ -173,26 +173,22 @@ class SqafCollector final : public GMBCollector
 public:
     explicit SqafCollector(SqafMoveMeta meta) : meta_(std::move(meta)) {}
 
-    // **斗吃的是这一格**（2026-09-13）：官邸在常态灶里攒好的两轴滑窗，当前 / 上一次各一对，以字节
-    // 交来（`fromRawData`，指向官邸成员）。四个量**都真实收到过才会交**——"上一次必须真的存在"
-    // 那条（2026-09-10 修的真 bug）由官邸保证，本格遂可以是平凡的 double。
-    struct Window
-    {
-        double h = 0.0, v = 0.0;         // 当前：水平 / 俯仰（°）
-        double hPrev = 0.0, vPrev = 0.0; // 上一次
-    };
-    static_assert(std::is_trivially_copyable_v<Window>);
+    // **斗吃的是四个 double**（2026-09-13）：官邸在常态灶里攒好的两轴滑窗，按下标排
+    // [SlotH] 当前水平 / [SlotV] 当前俯仰 / [SlotHPrev] 上一次水平 / [SlotVPrev] 上一次俯仰（°）。
+    // 四个量**都真实收到过才会交**（"上一次必须真的存在"由官邸保证）。**不立结构体**（用户裁定）：
+    // 同型定长就是一只数组，布局靠这四个下标说话，官邸写、斗读都用它们。
+    static constexpr int SlotH = 0, SlotV = 1, SlotHPrev = 2, SlotVPrev = 3;
 
     // [worker] 可变点：吃官邸交来的一格滑窗（解帧与折窗都已在官邸的常态灶里做完）。
     // **到位没有由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
     void onFeed(const QByteArray &raw) override
     {
-        Window w;
-        if (raw.size() != sizeof w)
-            return; // 长度不对：不是官邸打的那一格
-        std::memcpy(&w, raw.constData(), sizeof w); // 视图只在本次派发期间有效：当场取值
-        win_ = w;
+        if (raw.size() != sizeof(double) * 4)
+            return; // 长度不对：不是官邸打的那四个量
+        // **必须深拷**：交来的是官邸成员缓冲的 `fromRawData` 视图，工作线程每帧覆写它；判齐之后
+        // 主线程还要读本斗的实测（`worldOf`），存视图就是跨线程读一块正在被写的内存。
+        buf_ = QByteArray(raw.constData(), raw.size());
         ++windows_; // 只数长度对的窗：畸形字节不算保险里的一格
     }
 
@@ -207,17 +203,18 @@ public: // 恢复：本口之后仍是收集器的公开面
     // (0°, 0°) 同理。改 optional 之后，"没有上一次"结构性地不等于"上一次是 0"。
     [[nodiscard]] bool settled() const override
     {
-        if (!win_)
+        if (buf_.isEmpty())
             return false; // 本次尝试还没收到过官邸交来的窗
         if (meta_.mode == SqafMoveMeta::Mode::Direc && windows_ < SqafConfig::direcMinWindows)
             return false; // Direc 的保险：静止可能只是还没起转，先攒够几格再判（见类注）
-        if (win_->h != win_->hPrev)
+        const auto w = readings();
+        if (w[SlotH] != w[SlotHPrev])
             return false; // 方位：两次不等 ⇒ 仍在转
-        if (win_->v != win_->vPrev)
+        if (w[SlotV] != w[SlotVPrev])
             return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(win_->h - meta_.target.pan()) >= SqafConfig::angleTol ||
-             std::abs(win_->v - meta_.target.tilt()) >= SqafConfig::angleTol))
+            (std::abs(w[SlotH] - meta_.target.pan()) >= SqafConfig::angleTol ||
+             std::abs(w[SlotV] - meta_.target.tilt()) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
@@ -229,9 +226,10 @@ public: // 恢复：本口之后仍是收集器的公开面
     // **空 = 本次尝试还没收到过官邸交来的窗，或实测出了图册**。
     [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
-        if (!win_)
+        if (buf_.isEmpty())
             return std::nullopt;
-        return PanTiltModel::at(win_->h, win_->v);
+        const auto w = readings();
+        return PanTiltModel::at(w[SlotH], w[SlotV]);
     }
 
     // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
@@ -265,11 +263,20 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
 
 private:
+    // 从基类缓冲取回四个量（memcpy：字节缓冲不保证 double 对齐，也不能直接当 double 对象读）。
+    // 只在 `buf_` 非空时调——onFeed 只收恰好四个 double 长的字节。
+    [[nodiscard]] std::array<double, 4> readings() const
+    {
+        std::array<double, 4> w{};
+        std::memcpy(w.data(), buf_.constData(), sizeof(double) * w.size());
+        return w;
+    }
+
     // ── 指示区（const：出生即定，多线程只读）──
     const SqafMoveMeta meta_; // 本次运动的意图（成命令 / 判到位都以它为参照）
     // ── 收集区（[仅 worker] 可写）──
-    // 最近一格滑窗（官邸交来的）。**空 = 本次尝试还没收到过**——"没收到过"与"收到过 0.0"由此分开。
-    std::optional<Window> win_;
+    // （最近一格滑窗住基类 Collector::buf_：官邸交来后深拷，下标见 Slot*。**空 = 本次尝试还没
+    //  收到过**——载荷自己的空态，"没收到过"与"收到过 0.0"由此分开。）
     // 本次尝试收到过几格窗（Direc 保险用）。随斗出生为 0，换斗即重来。
     int windows_ = 0;
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <array>
 #include <utility>
 #include <vector>
 #include <QByteArray>
@@ -111,9 +112,13 @@ private:
         std::vector<double> act{*h_, *v_};
         if (!hPrev_ || !vPrev_)
             return {std::move(act), QByteArray{}}; // 回显得出，窗还没满：不喂斗
-        window_ = {.h = *h_, .v = *v_, .hPrev = *hPrev_, .vPrev = *vPrev_};
+        window_[SqafCollector::SlotH] = *h_;
+        window_[SqafCollector::SlotV] = *v_;
+        window_[SqafCollector::SlotHPrev] = *hPrev_;
+        window_[SqafCollector::SlotVPrev] = *vPrev_;
         return {std::move(act),
-                QByteArray::fromRawData(reinterpret_cast<const char *>(&window_), sizeof window_)};
+                QByteArray::fromRawData(reinterpret_cast<const char *>(window_.data()),
+                                        sizeof(double) * window_.size())};
     }
 
     // [仅 worker] 四格滑窗（当前 / 上一次 × 水平 / 俯仰），各自可空——"没收到过"不得冒充"收到过 0"。
@@ -121,6 +126,6 @@ private:
     std::optional<double> v_, vPrev_;
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。它是上面四格"都在"
     // 时的平凡快照，不是第二本账——四格才是源。
-    SqafCollector::Window window_;
+    std::array<double, 4> window_{}; // 下标见 SqafCollector::Slot*
 };
 

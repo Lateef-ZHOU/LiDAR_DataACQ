@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <array>
 #include <utility>
 #include <vector>
 #include <QByteArray>
@@ -73,11 +74,12 @@ private:
         if (!u)
             return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
         uplink_ = *u;
-        return {std::vector<double>{uplink_.pan, uplink_.tilt},
-                QByteArray::fromRawData(reinterpret_cast<const char *>(&uplink_), sizeof uplink_)};
+        return {std::vector<double>{uplink_[McztVocab::SlotPan], uplink_[McztVocab::SlotTilt]},
+                QByteArray::fromRawData(reinterpret_cast<const char *>(uplink_.data()),
+                                        sizeof(double) * uplink_.size())};
     }
 
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
-    McztVocab::Uplink uplink_;
+    std::array<double, 4> uplink_{}; // 下标见 McztVocab::Slot*
 };
 

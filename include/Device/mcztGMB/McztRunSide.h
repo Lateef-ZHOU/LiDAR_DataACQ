@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>   // std::abs（判贴近目标）
-#include <cstring> // std::memcpy（取回官邸交来的 Uplink 字节）
+#include <array>
+#include <cstring> // std::memcpy（从基类缓冲里取回四个量）
 #include <optional> // 最近一帧可空——"还没收到过"不得冒充"收到过全零"
 #include <utility>  // std::move
 #include <QByteArray>
@@ -157,15 +158,14 @@ public:
     // [worker] 可变点：吃一口上报。**到位没有由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
     // **收的不是上行帧**（2026-09-13）：官邸在常态灶里已解过一遍（`McztVocab::decodeUplink`），
-    // 交来的是那格 `Uplink` 的字节——本口只把它取回来，长度不对即不认。
-    // 字节是官邸成员缓冲的视图，只在本次派发期间有效：memcpy 当场取值，不存这只 QByteArray。
+    // 交来的是那四个量的字节——本口判长度、深拷进基类缓冲。长度不对即不认。
     void onFeed(const QByteArray &raw) override
     {
-        McztVocab::Uplink u;
-        if (raw.size() != sizeof u)
-            return; // 长度不对：不是官邸打的那一格
-        std::memcpy(&u, raw.constData(), sizeof u);
-        last_ = u;
+        if (raw.size() != sizeof(double) * 4)
+            return; // 长度不对：不是官邸打的那四个量
+        // **必须深拷**：交来的是官邸成员缓冲的 `fromRawData` 视图，工作线程每帧覆写它；判齐之后
+        // 主线程还要读本斗的实测（`worldOf`），存视图就是跨线程读一块正在被写的内存。
+        buf_ = QByteArray(raw.constData(), raw.size());
     }
 
 public: // 恢复：本口之后仍是收集器的公开面
@@ -183,10 +183,11 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 误以为"另一轴不参与"。两个具名结果摆出来，两个维度就在字面上。
     [[nodiscard]] bool settled() const noexcept override
     {
-        if (!last_)
+        if (buf_.isEmpty())
             return false; // 还没收到过任何有效帧：谈不上到位
-        const bool panDone = axisDone(pan_, last_->pan, last_->panSpeed);
-        const bool tiltDone = axisDone(tilt_, last_->tilt, last_->tiltSpeed);
+        const auto u = readings();
+        const bool panDone = axisDone(pan_, u[McztVocab::SlotPan], u[McztVocab::SlotPanSpeed]);
+        const bool tiltDone = axisDone(tilt_, u[McztVocab::SlotTilt], u[McztVocab::SlotTiltSpeed]);
         return panDone && tiltDone;
     }
 
@@ -195,9 +196,10 @@ public: // 恢复：本口之后仍是收集器的公开面
     // **空 = 还没收到过有效帧，或实测出了图册**（判到位从不看本口，它读的是下面那格 optional）。
     [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
-        if (!last_)
+        if (buf_.isEmpty())
             return std::nullopt;
-        return PanTiltModel::at(last_->pan, last_->tilt);
+        const auto u = readings();
+        return PanTiltModel::at(u[McztVocab::SlotPan], u[McztVocab::SlotTilt]);
     }
     // 本次被命令去的位形。**两轴都在定位档才算数**：任一轴在扇扫 / 循环 / 停止 / 空操作，
     // 这一帧就没有单一目标可言，返空。（定位角与扇扫起始角共用 start 槽，故必须先看档位。）
@@ -282,6 +284,15 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
 
 private:
+    // 从基类缓冲取回四个量（memcpy：字节缓冲不保证 double 对齐，也不能直接当 double 对象读）。
+    // 只在 `buf_` 非空时调——onFeed 只收恰好四个 double 长的字节。
+    [[nodiscard]] std::array<double, 4> readings() const
+    {
+        std::array<double, 4> u{};
+        std::memcpy(u.data(), buf_.constData(), sizeof(double) * u.size());
+        return u;
+    }
+
     // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在
     // feed 里。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只有
     // Position 这一支真读它。
@@ -312,8 +323,7 @@ private:
     // 本次运动的意图，**按轴分家**（判到位以它们为参照）。两个类型不同，传反了编译不过。
     const McztPanMeta pan_;
     const McztTiltMeta tilt_;
-    // [仅 worker] 最近一帧的上报；**空 = 还没收到过任何有效帧**。**不设滑窗**：速度是设备直报
-    // 的，不必反推。
-    // 四个量同生同灭（同一帧解出来的），收成一格：只有一个"存不存在"。
-    std::optional<McztVocab::Uplink> last_;
+    // （最近一帧的四个量住基类 Collector::buf_：官邸交来后深拷，下标见 McztVocab::Slot*。
+    //  **空 = 还没收到过任何有效帧**——载荷自己的空态，不另设 optional。**不设滑窗**：速度是
+    //  设备直报的，不必反推。）
 };

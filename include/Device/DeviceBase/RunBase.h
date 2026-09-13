@@ -184,6 +184,15 @@ protected:
     Collector &operator=(const Collector &) = delete;
     Collector(Collector &&) = delete;
     Collector &operator=(Collector &&) = delete;
+
+    // ── 收集区的缓冲：**基类持有，protected 开放给型号**（2026-09-13 用户裁定）────────────
+    // [worker 写；判齐后 worker 不再触斗，主线程只读] 四只斗恰好都是单缓冲：国实卡追加、国耀卡
+    // 按偏移落位、两台云台整格替换。用法各异，**共有的只是这一块字节**，故只把存放上提，不上提
+    // 任何读写行为——本层自己一个字节都不读。
+    // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确修订**：这块缓冲本就是收集区，
+    // 而收集区的写者只有型号自己（onFeed）。封门照旧——四扇门全封，它不会被拷走或搬走。
+    // **是持有，不是继承 QByteArray**：斗不是一串字节，它有一串字节（借实现用组合）。
+    QByteArray buf_;
 };
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发

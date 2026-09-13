@@ -139,8 +139,10 @@ public:
     // HfnlCollector 的 reserve 是两种形制，同因"斗即 per-attempt，构造本身就是这轮从头收"。
     // **本处的清零是唯一一次**（换帧只清计数，见 feed），它保证首帧之前没有未初始化内存。
     explicit LidarQCollector(const LidarQGeometry &geo)
-        : geo_(geo), buf_(geo.bytesPerFFT(), 0)
+        : geo_(geo)
     {
+        // 缓冲住基类（Collector::buf_）：派生的初始化列表够不着基类成员，故在构造体里备齐。
+        buf_ = QByteArray(geo.bytesPerFFT(), 0);
     }
 
     // [worker] 进料 + 判齐一口：长度 / 魔数 / 包序任一不合规即丢弃继续收（false）。
@@ -221,6 +223,6 @@ private:
     // ── 收集区（[仅 worker] 可写）──
     QDateTime frameTime_;            // 判齐时写，此后只读
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
-    QByteArray buf_;                 // 分片直接落位的整帧缓冲（单缓冲）
+    // （分片直接落位的整帧缓冲住基类 Collector::buf_，见构造体。）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
 };
