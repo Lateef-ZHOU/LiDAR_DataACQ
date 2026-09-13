@@ -28,12 +28,10 @@ namespace WindProfile
 
     struct Input
     {
-        /// 该波束的**世界朝向** {[0]=方位角, [1]=高度角}（°）。
-        /// **⚠ 与喂料方存在参考系错配（2026-09-12 发现，未修）**：两个处理器填的是
-        /// `GMBCollector::measured()`，那交回的是**云台角**。安装标定为单位阵时两者相等，
-        /// 基座一歪就错——而换算需要安装标定，斗并不知道它。修法待定：或由设备在交付那一刻
-        /// 换算好再投，或把换算搬进消费口。
-        std::vector<double> dir;
+        /// 该波束的**世界朝向**（只读方位与高度；翻滚与光束无关）。**空 = 朝向未知**。
+        /// **参考系由类型钉住**（2026-09-13）：从前是一袋裸数，喂进来的其实是云台角，基座一歪
+        /// 就指错且不响；如今只收 `WorldModel`，由编排层经云台族口 `worldOf` 换好再交。
+        std::optional<WorldModel> dir;
         QVector<double> ws; ///< 该波束径向风速（每门一个；COW 份额裸值自持——三十五裁·三补）
     };
 
@@ -55,6 +53,8 @@ namespace WindProfile
         constexpr double kPi = SO3::kPi;
         const int N = beams.size();
         if (N < kBeams) return std::nullopt;
+        for (const auto &b : beams)
+            if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 实测出了图册）→ 整组不反演
 
         constexpr double DEG_TO_RAD = kPi / 180.0;
 
@@ -62,8 +62,8 @@ namespace WindProfile
         QVector<double> A(N * 3);
         for (int i = 0; i < N; ++i)
         {
-            const double h = beams[i].dir[0] * DEG_TO_RAD;
-            const double v = beams[i].dir[1] * DEG_TO_RAD;
+            const double h = beams[i].dir->azimuth() * DEG_TO_RAD;
+            const double v = beams[i].dir->elevation() * DEG_TO_RAD;
             const double cv = std::cos(v);
             A[i * 3 + 0] = std::sin(h) * cv;
             A[i * 3 + 1] = std::cos(h) * cv;
@@ -103,7 +103,7 @@ namespace WindProfile
         result.high.resize(nGates);
 
         double meanEl = 0.0;
-        for (int i = 0; i < N; ++i) meanEl += beams[i].dir[1] * DEG_TO_RAD;
+        for (int i = 0; i < N; ++i) meanEl += beams[i].dir->elevation() * DEG_TO_RAD;
         meanEl /= N;
         const double cosEl = std::cos(meanEl);
         const double *pinvU = Pinv.constData() + 0 * N;

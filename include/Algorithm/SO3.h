@@ -252,6 +252,20 @@ protected:
         return true;
     }
 
+    // 摆到一组**实测**作动量，交回一台**具体型**位姿（空 = 长度不对或出了本台图册）。
+    // 给**族模板层**用：它继承 ModelT、手里只有斗报回来的一袋数，而各模型的具名口 `at` 元数
+    // 各不相同，写不成一句通用调用。**protected**：公开面仍只有各模型自己的具名口——一袋裸数
+    // 只在"刚测回来"这一处有正当身份，不该变成人人可走的后门。
+    // 模板实参就是要造的那一型（静态成员里没有 this 可推）。
+    template <typename Self>
+    [[nodiscard]] static std::optional<Self> fromActuation(const std::vector<double> &act)
+    {
+        Self m;
+        if (!m.moveTo(act))
+            return std::nullopt;
+        return m;
+    }
+
     // 正交轴通用提取（供各正交轴子类 toAngles 复用，非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)
     //（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。子类按自身轴数截断即作动量。
     [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;

@@ -16,7 +16,7 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/WindProfile.h" // 多波束 → 风廓线（同上）
 #include "Device/Acq/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线
-#include "Device/GMBCollector.h" // 云台族收集器（本束的实测朝向）
+#include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
 #include "Device/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
@@ -72,7 +72,7 @@ public:
     // **收整只斗的份额**：参数（指示区）与产物（收集区）同住其中，一份份额两样都到。
     // 判空与取材归本槽自解（代客解引用禁令）。形制同国实卡的 HfnlWorker::process。
     void operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                    const std::shared_ptr<const GMBCollector> &pose, bool save,
+                    const std::optional<WorldModel> &pose, bool save,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -112,7 +112,7 @@ private:
 // 实为把参考工程的缺失当成了本卡的属性——参考是早期版本没写这些图，不代表卡没有这些量。
 // 族级 AcqSaver::saveRadialWind 现收通道名单，本卡传一路即可。
 inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                                     const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                                     const std::optional<WorldModel> &pose, const bool save,
                                      const QString &sessionDir, const bool sync)
 {
     if (!collector)
@@ -146,7 +146,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     // 3. 风廓线：本束进环 → 同步位为真就反演一次。形制与国实卡逐条相同（环长 / 不必清空的
     //    不变量 / 无云台时的两道防火墙），详注只写在 HfnlWorker::process 上方，此处不重复。
     //    本卡单通道，故只有一份环。
-    ring_[ringW_] = {pose ? pose->measured() : std::vector<double>{}, ws};
+    ring_[ringW_] = {pose, ws};
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;

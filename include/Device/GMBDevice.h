@@ -49,11 +49,14 @@
 //      · begin  —— 启动那只斗。等待器在挂起成立后调它一次；返"设备收不收"。
 //        （2026-09-09：这两口从前是一口 `moveTo -> StartFn`，返的是一支擦除闭包。等待器改按族
 //        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
-//      · setMounting —— 安装标定。**非虚，就地实现**：存一个数而已，没有按型号分岔的余地。
+//      · setMounting —— 安装标定。**验锁**，故是虚口（锁谓词住 DeviceBase，族基够不着）。
+//      · worldOf —— moveTo 的**逆**：到位斗 → 它实际指向的世界朝向。
 //      · sortTargets —— 把一批已下好单的斗排成行进顺序。**静态**：排序依据全在斗身上
 //        （`commanded()`），本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
 //
-// **本类因此不再是纯接口**（代价明码）：它多了一个 `mounting_` 数据成员与两个带实现的非虚口。
+// **本类重回纯接口**（2026-09-13；静态的 sortTargets 不算状态）：`mounting_` 连同它的只读口
+// 下沉到族模板层。推手是 setMounting 要验锁——锁谓词 `lockMatches` 是 DeviceBase 的
+// protected，而旁挂的族基不在那条链上，写口遂只能由模板层兑现，数据也就跟着它走。
 //
 // **几何已整个离开本类**（2026-09-12，三步走完）：`solve` 先从公开族口降到私有、再下沉到族
 // 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
@@ -77,8 +80,26 @@ public:
     // 形参是**世界系作动量**（三正交轴虚拟云台的 {方位, 高度, 翻滚}），即基座零位的朝向。
     // **这三个数都当真**：基座的翻滚是实打实的物理，歪着架就会让同一组 pan/tilt 指到别处去。
     // 出生态是水平正北架设（全零），故没标定过也跑得动——只是世界系与云台系重合。
-    // **非虚**：存一个数而已，没有按型号分岔的余地。
-    void setMounting(const WorldModel &zeroPose) { mounting_ = zeroPose; }
+    //
+    // **验锁（lockMatches：空闲，或出示的正是持有者的令牌）**，返"写没写进去"（2026-09-13）。
+    // **从前不验是因为不必**：安装标定只在 moveTo 造斗那一刻读一次，斗里记的已是云台角，事后
+    // 改它伤不到已经造好的斗。**worldOf 一立，同一束要读它两次**——去程（造斗）与回程（交付
+    // 时换回世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系
+    // 的数据，而且不响。
+    // 空令牌 = "我不持锁"：云台空闲时照样写得进（没有 run 依赖它），有人持锁时一律拒。
+    [[nodiscard]] virtual bool setMounting(const WorldModel &zeroPose,
+                                           const std::weak_ptr<const DeviceLock> &lock) = 0;
+
+    // ── moveTo 的逆：到位斗 → 它**实际**指向的世界朝向 ───────────────────────────
+    // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
+    // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
+    // 到位判定容许的那点偏差也算进去。
+    // **空 = 答不出**：空份额，或实测落在本台图册之外（例如俯仰目标 0°、实测抖到 −0.02°）。
+    // 后者只在目标贴着图册边缘时发生，而那种几何（俯仰≈0 即近水平、≈90 即近天顶，四束同高）
+    // 本来就反演不出三维风——`WindProfile::Calc` 见到空朝向也会整组拒绝，是响的。
+    // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
+    [[nodiscard]] virtual std::optional<WorldModel>
+    worldOf(const std::shared_ptr<const GMBCollector> &settled) const = 0;
 
     // ── 把一批已下好单的斗排成**行进顺序** ──────────────────────────────────────
     // **静态**：它一个字都不读 `this`——排序依据全在斗身上。写在本类里是因为这条规矩是**族级**
@@ -145,15 +166,6 @@ public:
     virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
 
 protected:
-    // 安装标定的**只读口**：族模板层的 `moveTo` 要用它做换算。
-    // （合乎 NVI 纪律的修正案——protected 容得下只读原语，容不下可变点。）
-    [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
-
-private:
-    // 安装标定 [主]：基座零位在世界系中的朝向。出生态全零 = 水平正北架设。
-    WorldModel mounting_; // 裸构造 = 归零位 = 水平正北架设
-
-protected:
     GMBDeviceBase() = default;
     // **非虚 + protected**：本类从不拥有对象，编排层只借指针（设备本体归装配根值持有）。
     // protected 封死 `delete (GMBDeviceBase *)p`，非虚遂安全——同 Collector 的判例。
@@ -214,8 +226,37 @@ public:
         // **原物递交，不代客解引用**（本仓铁律）：算出来的是一格 optional，就把那一格整个交
         // 下去。判空是**造斗方**的事——空位形只有一种造法（造不出来），那句话该由它自己说。
         return this->makeMoveCollector(
-            ModelT::fromOrientation(this->mounting().toOrientation().inverse()
+            ModelT::fromOrientation(mounting_.toOrientation().inverse()
                                     * worldTarget.toOrientation()));
+    }
+
+    // 安装标定落地：验锁 → 写。锁谓词是机制层的 protected，本层是它的派生，够得着。
+    [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
+                                   const std::weak_ptr<const DeviceLock> &lock) final
+    {
+        if (!this->lockMatches(lock))
+            return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
+        mounting_ = zeroPose;
+        return true;
+    }
+
+    // moveTo 的逆，与它逐步对仗：
+    //     去程  R_云台 = R_安装⁻¹ · R_世界      （moveTo）
+    //     回程  R_世界 = R_安装   · R_云台(实测)（本口）
+    // 实测那一袋数先摆成一台**本型号**的位姿（`fromActuation`，protected，本层是它的派生），
+    // 再走同一个 PoE 正向——换算知识仍只有 moveTo 那一处的镜像，不另起一套。
+    // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
+    // 回程的翻滚是**被钉死的那个值**（双轴没有第三个自由度，见 moveTo 的纤维注），WorldModel
+    // 如实带着它；风廓线只读方位与高度，不受影响。
+    [[nodiscard]] std::optional<WorldModel>
+    worldOf(const std::shared_ptr<const GMBCollector> &settled) const final
+    {
+        if (!settled)
+            return std::nullopt;
+        const auto pose = ModelT::template fromActuation<ModelT>(settled->measured());
+        if (!pose)
+            return std::nullopt; // 实测出了本台图册
+        return WorldModel::fromOrientation(mounting_.toOrientation() * pose->toOrientation());
     }
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
@@ -250,4 +291,9 @@ private:
     // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。
     [[nodiscard]] virtual std::shared_ptr<CollectorT>
     makeMoveCollector(const std::optional<ModelT> &target) const = 0;
+
+    // 安装标定 [主]：基座零位在世界系中的朝向。出生态 = 水平正北架设（裸构造即归零位）。
+    // **住本层而非族基**（2026-09-13）：写口要验锁，锁谓词只有机制链上的派生够得着。
+    // 读写全在主线程（setMounting / moveTo / worldOf），故无需同步。
+    WorldModel mounting_;
 };

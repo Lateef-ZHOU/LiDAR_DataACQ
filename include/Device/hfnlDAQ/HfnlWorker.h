@@ -22,8 +22,8 @@
 #include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
 #include "Algorithm/WindProfile.h"
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + 收集器 + 规格
-#include "Device/Acq/AcqSaver.h"
-#include "Device/GMBCollector.h" // 云台族收集器（本束的实测朝向） // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
+#include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
+#include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
 #include "QCP2DBase.h"
 #include "VTK3DController.h"
 #include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
@@ -66,13 +66,13 @@ public:
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
     // **收本卡的斗 + 同一束的云台斗 + 三样消费侧参数**（2026-09-06 起，取代原先"一只斗走天下"）：
     //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
-    //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知，该束照常出图
-    //     落盘，只是进环时记一个无效朝向，反演那步自会因几何退化而拒绝；
+    //   · pose —— 同一束的**世界朝向**（编排层经云台族口 worldOf 换好）。**空 = 朝向未知**，
+    //     该束照常出图落盘，进环时记空，反演那步见空即整组拒绝；
     //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
     //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
     void operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                    const std::shared_ptr<const GMBCollector> &pose, bool save,
+                    const std::optional<WorldModel> &pose, bool save,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -117,11 +117,12 @@ private:
 // **为什么两次同步之间的 N 格恒是 N 个互异方位**：蛇形序列 1,(2,3,4,3,2,1)* 在两个端点同步，
 // 两次同步之间恰好写 N−1 束，环有 N 格，活下来的那一格正好是另一个端点。循环四轴更直白：
 // 每轮 N 束填满全环。
-// **无云台的采集照写不误**（单卡测试）：pose 空 → 记一个无效朝向进环。两道防火墙兜着——其一
-// 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc 的伪逆奇异检查会挡下几何
-// 退化的组。**第二道只挡退化、不挡"这格是不是真数据"**，主力是第一道加上面那条覆盖不变量。
+// **无云台的采集照写不误**（单卡测试）：pose 空 → 进环的这一格朝向为空。两道防火墙兜着——其一
+// 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**
+// （2026-09-13 起；从前那一格是一袋空数，Calc 会越界读它，第二道实际只挡得住几何退化）。
+// **第二道仍不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
 inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                                   const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                                   const std::optional<WorldModel> &pose, const bool save,
                                    const QString &sessionDir, const bool sync)
 {
     if (!collector)
@@ -165,10 +166,9 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
                                   {QStringLiteral("HOM"), {homWS, homCNR}}});
 
     // 6. 风廓线：本束进环 → 同步位为真就反演一次（2026-09-06 重接，来路见本函数上方的环注）。
-    //    朝向取**云台斗的实测作动量**——那是云台的产物，从前经采集卡的 meta 传是错层。
-    const std::vector<double> dir = pose ? pose->measured() : std::vector<double>{};
-    homRing_[ringW_] = {dir, homWS};
-    cdlRing_[ringW_] = {dir, cdlWS};
+    //    朝向是编排层经云台族口 `worldOf` 换好的**世界朝向**（安装标定已计入）；空 = 未知。
+    homRing_[ringW_] = {pose, homWS};
+    cdlRing_[ringW_] = {pose, cdlWS};
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;

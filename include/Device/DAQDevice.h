@@ -9,7 +9,7 @@
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
-#include "Device/GMBCollector.h"          // 云台族收集器（consume 的朝向那一半）
+#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
 // ============================================================
@@ -85,19 +85,21 @@ public:
     // 消费一帧：**编排层把两只斗一起交回来**（2026-09-06 取代原先 Device::onCollected 的自动
     // 投帧）。为什么非这么不可：一帧指向世界的哪个方向，是**云台的产物**，从前经采集卡的
     // AcqMeta 传是错层；而协程是全栈唯一同时握着两只斗的地方。
+    // **2026-09-13 起云台那一半换成世界朝向**：协程先经云台族口 `worldOf` 把到位斗换好再交——
+    // 换算要安装标定，而那只有云台知道；本族遂不再认识云台斗。
     //   · lock —— 本帧令牌，本口验锁后才受理（下单走 start 有闲忙门把关，本口是直呼，
     //     不验就等于给别的模块开了一条绕过锁往处理器塞数据的路）；
-    //   · self —— 本卡这次收齐的斗。**收族标签而不是 Collector**：pose 那一半也是斗，两个
-    //     形参若同型，传反了编译器一声不吭。族层再下行转型到自家具体型，官邸不必自己判；
-    //   · pose —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知：照常抽谱 /
-    //     画图 / 落盘，只是这一束参与不了风廓线反演；
+    //   · self —— 本卡这次收齐的斗。**收族标签而不是 Collector**：编排层手里另有一族斗（云台
+    //     的），标签让"递错族"当场编不过。族层再下行转型到自家具体型，官邸不必自己判；
+    //   · pose —— 同一束的**世界朝向**。**空 = 朝向未知**（单卡测试没有云台，或实测出了图册）：
+    //     照常抽谱 / 画图 / 落盘，只是这一束参与不了风廓线反演；
     //   · save / sessionDir —— 落盘开关与本组的会话目录（编排层算好，斗里不再背这两样）；
     //   · sync —— **风廓线同步位**：一位 bool，"攒够一组了，就用环里现有的 N 束反演一次"。
     //     取代原先 ProfilePhase 的 First/Middle/Last 三值——环形数组自覆盖，起组不必清空，
     //     于是只剩"末束"这一件事要说。
     virtual void consume(const std::weak_ptr<const DeviceLock> &lock,
                          const std::shared_ptr<const DAQCollector> &self,
-                         const std::shared_ptr<const GMBCollector> &pose, bool save,
+                         const std::optional<WorldModel> &pose, bool save,
                          const QString &sessionDir, bool sync) = 0;
 
 protected:
@@ -200,7 +202,7 @@ public:
     // （热路径是 feed，每包一次，那里是虚派发零转型）。
     void consume(const std::weak_ptr<const DeviceLock> &lock,
                  const std::shared_ptr<const DAQCollector> &self,
-                 const std::shared_ptr<const GMBCollector> &pose, const bool save,
+                 const std::optional<WorldModel> &pose, const bool save,
                  const QString &sessionDir, const bool sync) final
     {
         if (!this->lockMatches(lock))

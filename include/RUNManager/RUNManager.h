@@ -9,7 +9,7 @@
 #include "Device/DAQDevice.h"              // DAQDeviceBase（族级设备口）
 #include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
 #include "Device/DAQCollector.h"           // 采集卡族收集器标签（consume 的成品那一半）
-#include "Device/GMBCollector.h"           // 云台族收集器（取实测朝向喂风廓线）
+#include "Device/GMBCollector.h"           // 云台族收集器（到位斗，交 worldOf 换世界朝向）
 #include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
 #include "RUNManager/RunPlan.h"            // FixedAxisPlan / FourAxisPlan
 #include "Widgets/AppStatusBar.h"
@@ -62,7 +62,12 @@ public:
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
         // 都写（现状是忠实照搬旧行为）。
-        gmb_.setMounting(zeroPose);
+        // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
+        if (!gmb_.setMounting(zeroPose, {}))
+        {
+            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            return false;
+        }
         FixedAxisPlan plan(worldAzimuth, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
@@ -76,7 +81,12 @@ public:
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
         // 都写（现状是忠实照搬旧行为）。
-        gmb_.setMounting(zeroPose);
+        // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
+        if (!gmb_.setMounting(zeroPose, {}))
+        {
+            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            return false;
+        }
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
@@ -90,7 +100,12 @@ public:
         // 安装标定是**设备的属性**：写进去，此后由它连同逆运动学一并换算。
         // TODO(UI 轮)：本行该搬到标定页——算出标定那一刻写一次即可，不必每次开始采集
         // 都写（现状是忠实照搬旧行为）。
-        gmb_.setMounting(zeroPose);
+        // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
+        if (!gmb_.setMounting(zeroPose, {}))
+        {
+            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            return false;
+        }
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
         if (!ready(plan.valid()))
             return false;
@@ -130,6 +145,8 @@ private:
     // 三条协程共用的**非挂起**一步：把两只斗交给采集卡族口。
     // **两只斗在本层会合**——本帧指向世界的哪个方向，答案在云台的斗里，不在采集卡的斗里；
     // 从前它经采集卡的 meta 传是错层，也正是 ProfilePhase 一族被摘掉的病根。
+    // **云台斗先经族口 `worldOf` 换成世界朝向再交**（2026-09-13）：换算要安装标定，而那只有
+    // 云台知道。从前交的是斗本身，采集卡拿云台角当世界角用，基座一歪就指错且不响。
     // 验锁在 consume 内（本口是直呼，没有 start 的闲忙门替它把关）。
     // **两只斗都已族级有型**（2026-09-09 等待器按族模板化）：账本元素就是族斗份额，直接下标
     // 取用即可——从前那两句 `as<族基>(i)` 的运行期下行转型不再需要（槽位与族的对应从人的约定
@@ -140,7 +157,7 @@ private:
                  const bool save, const QDateTime &sessionTime, const QString &tag,
                  const bool sync)
     {
-        daq_.consume(lock, framed[0].collector, moved[0].collector, save,
+        daq_.consume(lock, framed[0].collector, gmb_.worldOf(moved[0].collector), save,
                      AcqSaver::sessionDir(sessionTime, tag),
                      sync);
     }

@@ -3,7 +3,8 @@
 #include <QObject>
 #include <QString>
 #include "Device/DAQCollector.h" // 本族收集器标签（斗的那一半）
-#include "Device/GMBCollector.h" // 云台族收集器（朝向的那一半）
+#include <optional>
+#include "Algorithm/SO3.h"        // WorldModel（朝向的那一半）
 
 // ============================================================
 // DAQWorker.h — **采集卡族的帧处理契约，兼投递锚点**（2026-09-12 立）。
@@ -36,15 +37,16 @@ class DAQWorker : public QObject
 public:
     // [工作线程] **型号唯一要填的一口**：真正的处理逻辑（边算边推）。
     //   · self       —— 本卡这一帧（判空与取材归本口自解，代客解引用禁令）；
-    //   · pose       —— 同一束的云台斗，**可空**（单卡测试没有云台）。空 = 朝向未知：该束照常
-    //                   出图落盘，只是进环时记一个无效朝向，反演那步自会因几何退化而拒绝；
+    //   · pose       —— 同一束的**世界朝向**，编排层经云台族口 `worldOf` 换好（2026-09-13 起
+    //                   不再收云台斗）。**空 = 朝向未知**（单卡测试没有云台，或实测出了图册）：
+    //                   该束照常出图落盘，进环时记空，`WindProfile::Calc` 见空即整组拒绝；
     //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
     //   · sync       —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     //
     // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，投递那一句
     // `(*w)(…)` 读起来正是它的全部语义。
     virtual void operator()(const std::shared_ptr<const C> &self,
-                            const std::shared_ptr<const GMBCollector> &pose, bool save,
+                            const std::optional<WorldModel> &pose, bool save,
                             const QString &sessionDir, bool sync) = 0;
 
     // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类的份额删除的**——族层

@@ -167,7 +167,7 @@ private:
             }
             // **测试采集没有云台**：pose 传空 = 朝向未知，该束照常出图落盘，只是进环时记一个
             // 无效朝向；同步位恒假，故它自己触发不了风廓线反演（第一道防火墙）。
-            daq.consume(lock, framed[0].collector, nullptr, save,
+            daq.consume(lock, framed[0].collector, std::nullopt, save,
                         AcqSaver::sessionDir(sessionTime, QStringLiteral("DAQTest")),
                         /*sync=*/false);
         }

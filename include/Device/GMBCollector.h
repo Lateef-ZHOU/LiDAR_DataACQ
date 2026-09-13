@@ -25,7 +25,7 @@ public:
     // 交付上行的是 `shared_ptr<const Collector>`，使用端 `dynamic_pointer_cast<const GMBCollector>`
     // 一次即得——**转型降到族级**，加多少个云台型号都不必再改编排层。
     // 实测角：**云台系**的各轴当前值（°，按关节位置对位）。**不是世界角**——换算要安装标定，
-    // 而那是设备的属性，斗不知道（见 WindProfile::Sample::dir 上的错配告示）。
+    // 而那是设备的属性，斗不知道——换算归云台族口 `GMBDeviceBase::worldOf`。
     [[nodiscard]] virtual std::vector<double> measured() const = 0;
 
     // 本次 run **被命令去的**位形（°，云台系，按关节位置对位）。与 measured 成对：一个是
