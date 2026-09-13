@@ -165,6 +165,8 @@ inline constexpr double TiltAngleMax = 92.0;
 // **只留斗与回显真要的四个量**，按下标排：[SlotPan] 方位角（°）/ [SlotTilt] 俯仰角（°）/
 // [SlotPanSpeed] 方位速度（°/s）/ [SlotTiltSpeed] 俯仰速度（°/s）。BIT 状态字不在此（去向是单设备窗口）。
 // **不立结构体**（用户裁定）：四个同型定长的量就是一只数组，布局靠这四个下标说话，官邸写、斗读都用它们。
+// 本口交回的是一帧解出的四个 double；官邸再按 `std::optional<double>` 四格存放、按字节交给斗
+// （2026-09-13 与 Sqaf 统一形制）。
 // 速度转成工程量：判"停没停"看是否恰为 0.0——码为 0 时 code/10.0 恰是 0.0，严格相等可靠。
 inline constexpr int SlotPan = 0;
 inline constexpr int SlotTilt = 1;

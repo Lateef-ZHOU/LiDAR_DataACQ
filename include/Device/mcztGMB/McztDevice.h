@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <algorithm> // std::copy（四个量写进四格 optional）
 #include <array>
 #include <utility>
 #include <vector>
@@ -66,20 +67,21 @@ private:
     // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报
     // 两轴：解一次（`McztVocab::decodeUplink`），同时交出回显用的 {pan, tilt} 与喂斗的四个量。
     // **喂斗的字节指向本官邸的 `uplink_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
-    // 斗，斗 memcpy 取走；下一帧才覆写。
+    // 斗，斗深拷取走；下一帧才覆写。**四格是 `std::optional<double>`**（2026-09-13 与 Sqaf 统一形制）；
+    // 本卡一帧四量齐全，写进去的四格恒全有值。
     // **BIT 状态字仍不读**：去向是新 UI 的单设备窗口（用户 2026-09-13），届时从 raw 取。
     [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
     {
         const auto u = McztVocab::decodeUplink(raw);
         if (!u)
             return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
-        uplink_ = *u;
-        return {std::vector<double>{uplink_[McztVocab::SlotPan], uplink_[McztVocab::SlotTilt]},
+        std::copy(u->begin(), u->end(), uplink_.begin());
+        return {std::vector<double>{(*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]},
                 QByteArray::fromRawData(reinterpret_cast<const char *>(uplink_.data()),
-                                        sizeof(double) * uplink_.size())};
+                                        sizeof(std::optional<double>) * uplink_.size())};
     }
 
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
-    std::array<double, 4> uplink_{}; // 下标见 McztVocab::Slot*
+    std::array<std::optional<double>, 4> uplink_{}; // 下标见 McztVocab::Slot*
 };
 
