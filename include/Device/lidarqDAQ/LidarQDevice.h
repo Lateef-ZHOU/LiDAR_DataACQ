@@ -185,7 +185,7 @@ private:
         form->addRow(accumSec_.label(), accumRow);
         form->addRow(save_.checkBox());
         saveDir_ = new DirectoryPicker(QDir::currentPath());
-        form->addRow(QStringLiteral("保存目录"), saveDir_);
+        form->addRow(saveDir_); // 不带标签：路径吃长度，整行给输入框（2026-09-14 用户）
         auto *start = new QPushButton(QStringLiteral("开始采集"));
         auto *stop = new QPushButton(QStringLiteral("停止采集"));
         auto *buttons = new QHBoxLayout;

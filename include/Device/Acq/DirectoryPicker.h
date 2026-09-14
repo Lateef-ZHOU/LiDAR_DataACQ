@@ -20,6 +20,9 @@ public:
     explicit DirectoryPicker(const QString &initial, QWidget *parent = nullptr)
         : QWidget(parent), edit_(new QLineEdit(QDir::toNativeSeparators(initial)))
     {
+        // 没有行标签（让出宽度给路径），靠占位字与悬停提示说明这是什么。
+        edit_->setPlaceholderText(QStringLiteral("保存目录"));
+        edit_->setToolTip(QStringLiteral("保存目录"));
         auto *browse = new QPushButton(QStringLiteral("浏览…"));
         auto *h = new QHBoxLayout(this);
         h->setContentsMargins(0, 0, 0, 0);
