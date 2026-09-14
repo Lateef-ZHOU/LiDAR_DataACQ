@@ -14,8 +14,8 @@
 // 四条曲线共用一组时间戳：云台系水平(pan)、俯仰(tilt)，世界系方位(azimuth)、高度(elevation)。
 // 纵轴固定 0～360°，横轴固定最近 10 分钟、跟最新一点滑动；**无控件条**，故不分 Base / Panel。
 //
-// 投喂：append(时刻秒, 四个角)。**距上一次写入 < 0.5 s 整点不收**（2026-09-14 用户裁定：MCZT 回显 200Hz，
-//   抽稀只在绘图做，喂斗仍全量）。上一次写入时刻直接读曲线最后一点，不另存一份；时间倒退同样不收。
+// 投喂：append(时刻秒, 四个角)，来一点收一点、每点重绘一次。**抽稀由投喂方在跨线程投递之前做**
+//   （2026-09-14 用户裁定：GMBDevice 常态灶每 0.5 s 至多投一次；从前在本类里丢点，200Hz 的投递与换算白做）。
 //   世界角缺席（反解够不着）传 NaN，曲线在该处断开。四条曲线同进同删，下标始终对齐。
 // 悬停：吸附到最近的采样点，竖线 + 标签同时显示该时刻的四个值。
 // ============================================================
@@ -25,7 +25,7 @@ class GMBAngleChart : public QCustomPlot
 public:
     explicit GMBAngleChart(QWidget *parent = nullptr);
 
-    // [GUI] 写入一个采样（°）。tSec = 秒（DateTime 轴口径）。距上一次写入 < kMinIntervalSec 则整点不收。
+    // [GUI] 写入一个采样（°）。tSec = 秒（DateTime 轴口径）。不限频——频率由投喂方控制。
     void append(double tSec, double pan, double tilt, double azimuth, double elevation);
 
 protected:
@@ -44,8 +44,7 @@ private:
     static constexpr int kElevation = 3;
     static constexpr int kCurveCount = 4;
 
-    static constexpr double kWindowSec = 600.0;    // 时间窗 10 分钟
-    static constexpr double kMinIntervalSec = 0.5; // 两次写入的最小间隔
+    static constexpr double kWindowSec = 600.0; // 时间窗 10 分钟
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
 
@@ -113,10 +112,6 @@ inline GMBAngleChart::GMBAngleChart(QWidget *parent) : QCustomPlot(parent)
 inline void GMBAngleChart::append(const double tSec, const double pan, const double tilt, const double azimuth,
                                   const double elevation)
 {
-    const auto samples = graphs_[kPan]->data();
-    if (!samples->isEmpty() && tSec - (samples->constEnd() - 1)->key < kMinIntervalSec)
-        return; // 间隔不足（含时间倒退）：整点不收
-
     const std::array<double, kCurveCount> values{pan, tilt, azimuth, elevation};
     for (int i = 0; i < kCurveCount; ++i)
     {
@@ -124,7 +119,7 @@ inline void GMBAngleChart::append(const double tSec, const double pan, const dou
         graphs_[i]->data()->removeBefore(tSec - kWindowSec); // 滑出窗口的旧点（容器头部删除有预留，不整体搬移）
     }
     xAxis->setRange(tSec - kWindowSec, tSec);
-    replot(rpQueuedReplot); // 受 0.5 s 间隔所限，每秒至多重绘两次
+    replot(rpQueuedReplot);
 }
 
 inline void GMBAngleChart::onMouseMove(QMouseEvent *event)

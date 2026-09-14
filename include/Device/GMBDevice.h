@@ -2,6 +2,7 @@
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -325,15 +326,22 @@ private:
     [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
     {
         auto [act, fed] = decodeStream(raw);
+        // **绘图抽稀在投递之前**（2026-09-14 用户裁定）：距上次投递不足 kPlotInterval 的一口不投——MCZT 回显 200Hz，
+        // 从前每口都投回主线程换算世界角、再由图丢掉绝大部分。喂斗与状态栏回显不受影响。
+        // 间隔用单调时钟判（系统时间回拨不会让图停更），时间戳仍取墙钟（DateTime 轴口径）。
         if (act.size() >= 2)
         {
-            // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
-            // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
-            // 每口都投（MCZT 200Hz）；抽稀在图里做（间隔 < 0.5 s 不收），喂斗不受影响。
-            const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-            QMetaObject::invokeMethod(
-                this, [this, tSec, pan = act[0], tilt = act[1]] { plotAngles(tSec, pan, tilt); },
-                Qt::QueuedConnection);
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastPlotAt_ >= kPlotInterval)
+            {
+                lastPlotAt_ = now;
+                // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
+                // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
+                const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+                QMetaObject::invokeMethod(
+                    this, [this, tSec, pan = act[0], tilt = act[1]] { plotAngles(tSec, pan, tilt); },
+                    Qt::QueuedConnection);
+            }
         }
         if (!act.empty())
             this->statusBar_.setGMBReceiveStatus(std::move(act)); // const 信号，跨线程队列派发
@@ -371,7 +379,7 @@ private:
     // 读写全在主线程（setMounting / moveTo / worldOf / plotAngles），故无需同步。
     WorldModel mounting_;
 
-    // [主] 一个回显采样 → 换算世界角 → 交图（收不收由图的 0.5 s 间隔判断决定）。
+    // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
     // 世界角 = 安装标定 ∘ 实测位形，与 worldOf 同一个式子；实测角不在模型范围（at 不收）或反解够不着则记 NaN，曲线断开。
     void plotAngles(const double tSec, const double pan, const double tilt)
     {
@@ -383,4 +391,8 @@ private:
     }
 
     GMBAngleChart angleChart_; // [主] 角度时间窗图（值持有，无 parent；由 UI 摆位时 reparent）
+
+    // [worker] 绘图抽稀：上一次投递的单调时刻（仅常态灶读写；出生为时钟纪元，首口必过）。
+    static constexpr std::chrono::milliseconds kPlotInterval{500};
+    std::chrono::steady_clock::time_point lastPlotAt_{};
 };
