@@ -1,0 +1,137 @@
+#pragma once
+#include <QAbstractButton>
+#include <QButtonGroup>
+#include <QColor>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPen>
+#include <QRectF>
+#include <QSize>
+#include <QString>
+#include <QWidget>
+
+// ============================================================
+// CollectionTab — 合集栏上的一个标签：状态点 + 名称 + 副标题（链路），可选中
+// ============================================================
+class CollectionTab final : public QAbstractButton
+{
+    Q_OBJECT
+public:
+    CollectionTab(const QString &name, const QString &sub, QWidget *parent = nullptr)
+        : QAbstractButton(parent), name_(name), sub_(sub)
+    {
+        setCheckable(true);
+        setAttribute(Qt::WA_Hover);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::TabFocus);
+        setToolTip(name + QStringLiteral(" · 未连接"));
+    }
+
+    [[nodiscard]] QSize sizeHint() const override
+    {
+        const QFontMetrics fm(font());
+        return {qMax(160, 36 + qMax(fm.horizontalAdvance(name_), fm.horizontalAdvance(sub_))), 2 * fm.height() + 12};
+    }
+
+public slots:
+    void setConnected(const bool on)
+    {
+        connected_ = on;
+        setToolTip(name_ + (on ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接")));
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPalette &pal = palette();
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (isChecked())
+        {
+            p.setPen(pal.color(QPalette::Mid));
+            p.setBrush(pal.color(QPalette::Base));
+            p.drawRoundedRect(r, 6, 6);
+        }
+        else if (underMouse())
+        {
+            p.setPen(Qt::NoPen);
+            p.setBrush(pal.color(QPalette::Midlight));
+            p.drawRoundedRect(r, 6, 6);
+        }
+        if (hasFocus())
+        {
+            p.setPen(QPen(pal.color(QPalette::Highlight), 1, Qt::DashLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 5, 5);
+        }
+
+        // 状态点：已连接绿、未连接灰
+        p.setPen(Qt::NoPen);
+        p.setBrush(connected_ ? QColor(43, 134, 83) : pal.color(QPalette::Mid));
+        p.drawEllipse(QPointF(16, height() / 2.0), 4, 4);
+
+        const int x = 30, w = width() - x - 8, half = height() / 2;
+        QFont nameFont = font();
+        nameFont.setBold(isChecked());
+        p.setFont(nameFont);
+        p.setPen(pal.color(QPalette::WindowText));
+        p.drawText(QRect(x, 4, w, half - 4), Qt::AlignLeft | Qt::AlignBottom, name_);
+        p.setFont(font());
+        p.setPen(pal.color(QPalette::PlaceholderText));
+        p.drawText(QRect(x, half + 1, w, half - 5), Qt::AlignLeft | Qt::AlignTop, sub_);
+    }
+
+private:
+    QString name_;
+    QString sub_;
+    bool connected_ = false;
+};
+
+// ============================================================
+// CollectionBar — 顶部合集栏（2026-09-14，新工作台）
+//
+// 现在只有"设备"一组：每台设备一个标签，点哪个就切到哪一页（pageRequested 带页码）。
+// 任务组、新增设备 / 任务的入口等任务页与装配根名单做出来再加——不留点了没反应的按钮。
+// ============================================================
+class CollectionBar final : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit CollectionBar(QWidget *parent = nullptr) : QWidget(parent), devices_(new QHBoxLayout)
+    {
+        auto *label = new QLabel(QStringLiteral("设备"));
+        label->setForegroundRole(QPalette::PlaceholderText);
+
+        devices_->setSpacing(4);
+        auto *h = new QHBoxLayout(this);
+        h->setContentsMargins(10, 6, 10, 6);
+        h->setSpacing(8);
+        h->addWidget(label);
+        h->addLayout(devices_);
+        h->addStretch();
+
+        group_.setExclusive(true);
+        connect(&group_, &QButtonGroup::idClicked, this, &CollectionBar::pageRequested);
+    }
+
+    // 加一台设备的标签，pageIndex = 它在页面栈里的下标。第一个加进来的默认选中。
+    CollectionTab *addDevice(const QString &name, const QString &sub, const int pageIndex)
+    {
+        auto *tab = new CollectionTab(name, sub);
+        group_.addButton(tab, pageIndex);
+        devices_->addWidget(tab);
+        if (group_.buttons().size() == 1)
+            tab->setChecked(true);
+        return tab;
+    }
+
+signals:
+    void pageRequested(int pageIndex);
+
+private:
+    QHBoxLayout *devices_; // 布局接管所有权
+    QButtonGroup group_;   // 只管互斥与页码；标签归布局
+};

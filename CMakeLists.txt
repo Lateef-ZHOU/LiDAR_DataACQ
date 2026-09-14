@@ -138,6 +138,13 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
+        # 新工作台（2026-09-14）：合集栏 + 设备页框架 + 型号页（含 Q_OBJECT，须经 AUTOMOC）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/SqafPage.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/HfnlPage.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h

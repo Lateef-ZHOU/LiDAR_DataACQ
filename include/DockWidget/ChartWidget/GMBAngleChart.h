@@ -28,6 +28,10 @@ public:
     // [GUI] 写入一个采样（°）。tSec = 秒（DateTime 轴口径）。不限频——频率由投喂方控制。
     void append(double tSec, double pan, double tilt, double azimuth, double elevation);
 
+signals:
+    // [GUI] 一个采样已写入（参数同 append）。设备页的实时角度读数接它——实时信息与角度图同一条通路。
+    void appended(double tSec, double pan, double tilt, double azimuth, double elevation);
+
 protected:
     void changeEvent(QEvent *event) override;
     void leaveEvent(QEvent *event) override;
@@ -120,6 +124,7 @@ inline void GMBAngleChart::append(const double tSec, const double pan, const dou
     }
     xAxis->setRange(tSec - kWindowSec, tSec);
     replot(rpQueuedReplot);
+    emit appended(tSec, pan, tilt, azimuth, elevation);
 }
 
 inline void GMBAngleChart::onMouseMove(QMouseEvent *event)
