@@ -35,10 +35,15 @@ public:
     }
 
 public slots:
-    void setConnected(const bool on)
+    // 连接与占用状态（切标签页时由窗口扫一遍喂进来，见 WorkbenchWindow::refreshStates）。
+    void setState(const bool connected, const bool locked, const QString &holder)
     {
-        connected_ = on;
-        setToolTip(name_ + (on ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接")));
+        connected_ = connected;
+        locked_ = locked;
+        QString tip = name_ + (connected ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接"));
+        if (locked)
+            tip += holder.isEmpty() ? QStringLiteral(" · 被占用") : QStringLiteral(" · 被「%1」占用").arg(holder);
+        setToolTip(tip);
         update();
     }
 
@@ -68,9 +73,9 @@ protected:
             p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 5, 5);
         }
 
-        // 状态点：已连接绿、未连接灰
+        // 状态点：被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）
         p.setPen(Qt::NoPen);
-        p.setBrush(connected_ ? QColor(43, 134, 83) : pal.color(QPalette::Mid));
+        p.setBrush(locked_ ? QColor(11, 122, 131) : connected_ ? QColor(43, 134, 83) : pal.color(QPalette::Mid));
         p.drawEllipse(QPointF(16, height() / 2.0), 4, 4);
 
         const int x = 30, w = width() - x - 8, half = height() / 2;
@@ -88,6 +93,7 @@ private:
     QString name_;
     QString sub_;
     bool connected_ = false;
+    bool locked_ = false;
 };
 
 // ============================================================

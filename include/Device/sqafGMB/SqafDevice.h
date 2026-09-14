@@ -305,7 +305,7 @@ private:
 
     DeviceCoro runGoAngle(const PanTiltModel target)
     {
-        if ((co_await TryLock{*this}).expired())
+        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;
@@ -324,7 +324,7 @@ private:
     // 方向运动靠硬限位自然终止；中途松开按键 → onTestStop → 取消。
     DeviceCoro runDirec(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
-        if ((co_await TryLock{*this}).expired())
+        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;

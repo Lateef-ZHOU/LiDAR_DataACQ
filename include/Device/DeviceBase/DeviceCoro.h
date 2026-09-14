@@ -6,6 +6,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include <QString>
 #include <QTimer>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
 #include "Device/DeviceBase/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
@@ -250,7 +251,7 @@ private:
 
 // ============================================================
 // TryLock — 递交设备名单、逐台试锁，**并把本帧令牌交回协程体**。协程体首行：
-//   `const auto lock = co_await TryLock{ptz_, daq_};`
+//   `const auto lock = co_await TryLock{QStringLiteral("任务 A"), ptz_, daq_};`
 //   `if (lock.expired()) co_return false;`   ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
 // **令牌为什么由本口交**（2026-09-09，`CurrentLock` 由此退役）：协程体确有直呼设备的口
 // （族口 consume 不经 start 的闲忙门，要验锁），而令牌只有 promise 有。从前为此另立一个
@@ -271,20 +272,23 @@ private:
 class TryLock final : public AwaiterBase<std::weak_ptr<const DeviceLock>>
 {
 public:
+    // holder = 占用者名字（发起协程的一方给：设备页交"设备控制"，任务交任务名），逐台透传给 tryLock，只作显示
+    // （2026-09-14 用户提议：谁占着写在锁上，界面现问即得，无状态维护负担）。
     template <typename... Devs>
-    explicit TryLock(Devs &...devs) : devs_{devs...} {}
+    explicit TryLock(QString holder, Devs &...devs) : holder_(std::move(holder)), devs_{devs...} {}
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐台发牌，全员成功才交 true；恒返 false 不挂起。
     bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
     {
         for (DeviceBase &d : devs_)
-            if (!d.tryLock(lock))
+            if (!d.tryLock(lock, holder_))
                 return false; // 半途失败：出生态即空令牌，无须提交
         resume(lock);         // **成了就把本帧令牌交出去**——结局即载荷，不另设一个 bool
         return false;
     }
 
+    const QString holder_;
     const std::vector<std::reference_wrapper<DeviceBase>> devs_;
 };
 

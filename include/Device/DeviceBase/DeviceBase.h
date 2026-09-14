@@ -9,6 +9,7 @@
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
+#include <QString>
 #include <QTimer>
 #include "Device/DeviceBase/DeviceLog.h"  // 本台日志（全局状态栏退役后的消息出口）
 #include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
@@ -56,7 +57,16 @@ public:
     ~DeviceBase() override { releaseLock(); }
 
     // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
-    [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock);
+    // holder = 占用者名字（经 TryLock 透传，只作显示）。
+    [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock, QString holder);
+
+    // ── 锁的只读面（2026-09-14 用户裁定）：给界面显示"占没占、谁占着"。[主]
+    // **只作显示，裁判仍是 tryLock**：界面在切标签页时现问一次，点开始那一刻才真正抢锁，显示滞后不会出错。
+    // 放锁没有事件（令牌收尾即过期，设备只持弱观测），故不推送、不维护状态——要看就现问。
+    [[nodiscard]] bool isLocked() const noexcept { return !lock_.expired(); }
+    // 占用者名字：试锁时经 TryLock 透传（设备页的控制协程交"设备控制"，任务交任务名）。空闲时交空串
+    // ——名字与锁同进同出，锁一过期它就不再被读到，不必另行清空。
+    [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 CollectorT，故可在锁层
     // 立虚**：撤单方（等待器）遂能只认 DeviceBase & 收尾，零类型擦除。start 吃 CollectorT 做不到，
@@ -93,13 +103,19 @@ private:
     // 弱锁（identity 鉴权；绝不对外泄露）。**const 指向物是设计**：本层只需比对身份与摇铃，
     // 换弹权归协程（唯一持非 const 份额者），故这里 promote 出来也换不了弹——见 DeviceLock 类注。
     std::weak_ptr<const DeviceLock> lock_;
+
+    // 占用者名字（与 lock_ 同时写入；**只经 holder() 读，读前先判 lock_ 未过期**）。
+    // 住设备的锁槽旁而不住令牌里：令牌出生于协程 promise，试锁钩子只拿到它的 const 弱形（换弹权由 const
+    // 把守）——往令牌里写名字就得给 TryLock 开写权限。写在这里效果相同，锁机制一字不动。
+    QString holder_;
 };
 
-inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock)
+inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString holder)
 {
     if (!canEngage(lock))
         return false;
     lock_ = std::move(lock);
+    holder_ = std::move(holder);
     return true;
 }
 

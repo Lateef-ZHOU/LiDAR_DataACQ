@@ -172,7 +172,7 @@ private:
     // 永不发同步位 ⇒ 环里的束攒得再多也不反演，整条 run 共用一个 sessionTime。
     DeviceCoro runFixedCoro(FixedAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
-        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        const auto lock = co_await TryLock{QStringLiteral("采集任务"), gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
@@ -225,7 +225,7 @@ private:
     // 轮末从 3 回到 0 要跨零（本云台无滑环），那一跳落在测量窗口之外。
     DeviceCoro runCycleCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
-        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        const auto lock = co_await TryLock{QStringLiteral("采集任务"), gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
@@ -277,7 +277,7 @@ private:
     // 端点 ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
     DeviceCoro runSnakeCoro(FourAxisPlan plan, int gapSec, bool save, QString tag, int accumSec)
     {
-        const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
+        const auto lock = co_await TryLock{QStringLiteral("采集任务"), gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");

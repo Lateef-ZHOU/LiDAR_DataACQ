@@ -210,7 +210,7 @@ private:
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
     DeviceCoro runTestCoro(const int accumSec, const std::optional<QString> saveRoot)
     {
-        const auto lock = co_await TryLock{*this}; // sendParams 与 consume 都要出示令牌，故留住
+        const auto lock = co_await TryLock{QStringLiteral("设备控制"), *this}; // sendParams 与 consume 都要出示令牌，故留住
         if (lock.expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));

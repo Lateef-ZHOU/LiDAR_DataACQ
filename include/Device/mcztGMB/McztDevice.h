@@ -239,7 +239,7 @@ private:
     // 两轴意图下单：settles = 这个动作会不会自己到位（扇扫 / 循环不会，只能停止）。
     DeviceCoro runAxes(std::shared_ptr<McztCollector> collector, const QString what, const bool settles)
     {
-        if ((co_await TryLock{*this}).expired())
+        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;
@@ -256,7 +256,7 @@ private:
 
     DeviceCoro runGoWorld(const double azimuth, const double elevation)
     {
-        if ((co_await TryLock{*this}).expired())
+        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;
