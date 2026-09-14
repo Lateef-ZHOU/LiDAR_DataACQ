@@ -147,6 +147,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/GMBAngleChart.h
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h

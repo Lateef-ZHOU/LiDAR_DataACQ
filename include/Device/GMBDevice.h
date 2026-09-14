@@ -2,14 +2,17 @@
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <QList>
 #include <QByteArray>
+#include <QDateTime>
 #include <vector>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
+#include "GMBAngleChart.h"                 // 角度时间窗图（族层持有）
 #include "Widgets/AppStatusBar.h"          // 常态灶回显（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================
@@ -303,6 +306,10 @@ public:
     // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
     void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
+    // 角度时间窗图 [主]（2026-09-14）：**住族层**——两台云台交出的回显形状一样（{pan, tilt}），放这里都自动有图。
+    // 给 UI 摆位用；数据由常态灶喂，外部不写。
+    [[nodiscard]] GMBAngleChart &angleChart() noexcept { return angleChart_; }
+
 private:
 
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
@@ -318,6 +325,16 @@ private:
     [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
     {
         auto [act, fed] = decodeStream(raw);
+        if (act.size() >= 2)
+        {
+            // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
+            // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
+            // 每口都投（MCZT 200Hz）；抽稀在图里做（间隔 < 0.5 s 不收），喂斗不受影响。
+            const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+            QMetaObject::invokeMethod(
+                this, [this, tSec, pan = act[0], tilt = act[1]] { plotAngles(tSec, pan, tilt); },
+                Qt::QueuedConnection);
+        }
         if (!act.empty())
             this->statusBar_.setGMBReceiveStatus(std::move(act)); // const 信号，跨线程队列派发
         return std::move(fed); // 视图原样上交：移动不碰字节
@@ -351,6 +368,19 @@ private:
 
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态 = 水平正北架设（裸构造即归零位）。
     // **住本层而非族基**（2026-09-13）：写口要验锁，锁谓词只有机制链上的派生够得着。
-    // 读写全在主线程（setMounting / moveTo / worldOf），故无需同步。
+    // 读写全在主线程（setMounting / moveTo / worldOf / plotAngles），故无需同步。
     WorldModel mounting_;
+
+    // [主] 一个回显采样 → 换算世界角 → 交图（收不收由图的 0.5 s 间隔判断决定）。
+    // 世界角 = 安装标定 ∘ 实测位形，与 worldOf 同一个式子；实测角不在模型范围（at 不收）或反解够不着则记 NaN，曲线断开。
+    void plotAngles(const double tSec, const double pan, const double tilt)
+    {
+        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+        const auto pose = PanTiltModel::at(pan, tilt);
+        const auto world = pose ? WorldModel::fromOrientation(mounting_.toOrientation() * pose->toOrientation())
+                                : std::optional<WorldModel>{};
+        angleChart_.append(tSec, pan, tilt, world ? world->azimuth() : nan, world ? world->elevation() : nan);
+    }
+
+    GMBAngleChart angleChart_; // [主] 角度时间窗图（值持有，无 parent；由 UI 摆位时 reparent）
 };
