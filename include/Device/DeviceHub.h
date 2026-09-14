@@ -32,7 +32,7 @@ class DeviceHub final : public QObject
 public:
     explicit DeviceHub(QObject *parent = nullptr)
         : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
-          lidarq_(LidarQGeometry::Geo450x200, this) // TODO[接机]：规格待按实物确认（450×200 / 640×128）
+          lidarq450_(LidarQGeometry::Geo450x200, this), lidarq640_(LidarQGeometry::Geo640x128, this)
     {
     }
 
@@ -40,7 +40,9 @@ public:
     [[nodiscard]] SqafDevice &sqaf() noexcept { return sqaf_; }
     [[nodiscard]] McztDevice &mczt() noexcept { return mczt_; }
     [[nodiscard]] HfnlDevice &hfnl() noexcept { return hfnl_; }
-    [[nodiscard]] LidarQDevice &lidarq() noexcept { return lidarq_; }
+    // 国耀卡两种规格暂按两台设备挂（2026-09-14 用户定）：规格是构造期属性，图表尺寸随之定死。
+    [[nodiscard]] LidarQDevice &lidarq450() noexcept { return lidarq450_; }
+    [[nodiscard]] LidarQDevice &lidarq640() noexcept { return lidarq640_; }
 
     // ── 族级出借（编排层用：零型号名）────────────────────────────────────────
     // 返族基引用而非具体官邸：编排层拿到它就够得着 moveTo / worldOf / acquire / consume，
@@ -52,5 +54,6 @@ private:
     SqafDevice sqaf_;     // 视强云台
     McztDevice mczt_;     // 铭辰云台
     HfnlDevice hfnl_;     // 国实采集卡
-    LidarQDevice lidarq_; // 国耀采集卡
+    LidarQDevice lidarq450_; // 国耀采集卡 450×200
+    LidarQDevice lidarq640_; // 国耀采集卡 640×128
 };
