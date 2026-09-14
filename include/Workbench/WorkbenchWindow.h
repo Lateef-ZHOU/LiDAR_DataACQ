@@ -9,13 +9,15 @@
 #include "Workbench/CollectionBar.h"
 #include "Workbench/DevicePage.h"
 #include "Workbench/HfnlPage.h"
+#include "Workbench/LidarQPage.h"
+#include "Workbench/McztPage.h"
 #include "Workbench/SqafPage.h"
 
 // ============================================================
 // WorkbenchWindow — 主窗口（2026-09-14 新工作台，取代 AppWindow + 三个 Dock + 全局状态栏）
 //
 // 顶部合集栏 + 页面栈：每台设备一页，点合集栏的标签切页；标签的状态点接页面的 connectedChanged。
-// 第一版只挂装配根里现有的两台（Sqaf 云台、国实卡）；任务页、新增设备 / 任务、编排控件都还没有。
+// 挂装配根里的四台（视强云台、铭辰云台、国实卡、国耀卡）；任务页、新增设备 / 任务、编排控件都还没有。
 //
 // **成员声明序 = 构造序，析构逆序**：
 //   hub_   先出生、后死——设备与它们的图表活得比页面长；
@@ -47,8 +49,10 @@ public:
         v->addWidget(stack, 1);
         setCentralWidget(central);
 
-        addPage(*bar, *stack, sqafPage_, QStringLiteral("Sqaf 云台"), QStringLiteral("串口 · Pelco-D"));
-        addPage(*bar, *stack, hfnlPage_, QStringLiteral("国实采集卡"), QStringLiteral("网卡 · PCAP"));
+        addPage(*bar, *stack, sqafPage_, QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"));
+        addPage(*bar, *stack, mcztPage_, QStringLiteral("铭辰云台"), QStringLiteral("网口 · 200 Hz 回显"));
+        addPage(*bar, *stack, hfnlPage_, QStringLiteral("国实采集卡"), QStringLiteral("网口 · HOM / CDL"));
+        addPage(*bar, *stack, lidarqPage_, QStringLiteral("国耀采集卡"), QStringLiteral("网口 · 450×200"));
         connect(bar, &CollectionBar::pageRequested, stack, &QStackedWidget::setCurrentIndex);
     }
 
@@ -63,5 +67,7 @@ private:
 
     DeviceHub hub_{this};
     SqafPage sqafPage_{hub_.sqaf()};
+    McztPage mcztPage_{hub_.mczt()};
     HfnlPage hfnlPage_{hub_.hfnl()};
+    LidarQPage lidarqPage_{hub_.lidarq()};
 };

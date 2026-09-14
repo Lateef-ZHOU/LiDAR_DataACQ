@@ -1,8 +1,6 @@
 #pragma once
-#include <cmath>
 #include <functional>
 #include <memory>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -22,13 +20,14 @@
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
+#include "Workbench/AngleReadoutCard.h"
 #include "Workbench/DevicePage.h"
 
 // ============================================================
-// SqafPage — Sqaf 云台的设备页（2026-09-14，由旧 GMBDock 搬来）
+// SqafPage — 视强云台（视强安防 Sqaf）的设备页（2026-09-14，由旧 GMBDock 搬来）
 //
 // 图表：族层的角度时间窗（官邸出借）。右栏四张卡：串口、实时角度、云台指令、云台测试。
-// 实时角度走角度图那条通路（每 0.5 s 一点，主线程），不另开信道。
+// 实时角度卡两台云台共用（AngleReadoutCard）。
 // 消息（含参数控件的校验提示）一律记进本台设备的日志。
 // 测试协程自持；与编排的互斥由设备锁天然保证，UI 不做门控。
 // ============================================================
@@ -42,7 +41,7 @@ public:
     {
         addChart(dev_.angleChart(), QStringLiteral("角度时间窗"));
         addRailCard(QStringLiteral("串口"), buildSerialCard());
-        addRailCard(QStringLiteral("实时角度"), buildAngleCard());
+        addRailCard(QStringLiteral("实时角度"), new AngleReadoutCard(dev_.angleChart()));
         addRailCard(QStringLiteral("云台指令"), buildMotorCard());
         addRailCard(QStringLiteral("云台测试"), buildTestCard());
 
@@ -74,8 +73,6 @@ public:
         for (auto *b : {test.btnLeftUp.data(), test.btnUp.data(), test.btnRightUp.data(), test.btnLeft.data(),
                         test.btnRight.data(), test.btnLeftDown.data(), test.btnDown.data(), test.btnRightDown.data()})
             connect(b, &QToolButton::released, this, &SqafPage::onTestStop);
-
-        connect(&dev_.angleChart(), &GMBAngleChart::appended, this, &SqafPage::showAngles);
     }
 
 private:
@@ -154,12 +151,6 @@ private:
         QPointer<QPushButton> btnTestStop = new QPushButton("立即停止");
     } test;
 
-    // 实时角度读数（布局接管所有权）
-    QLabel *pan_ = nullptr;
-    QLabel *tilt_ = nullptr;
-    QLabel *azimuth_ = nullptr;
-    QLabel *elevation_ = nullptr;
-
 private slots:
     void onSerialConnect()
     {
@@ -189,18 +180,6 @@ private slots:
     void onDirLeftDown() { startDirecTest(SqafVocab::LeftDown, speedH(), speedV()); }
     void onDirDown() { startDirecTest(SqafVocab::Down, 0, speedV()); }
     void onDirRightDown() { startDirecTest(SqafVocab::RightDown, speedH(), speedV()); }
-
-    // 角度图每写入一点就刷一次读数（NaN = 世界角够不着）。
-    void showAngles(double, const double pan, const double tilt, const double azimuth, const double elevation)
-    {
-        const auto fmt = [](const double v) {
-            return std::isnan(v) ? QStringLiteral("—") : QString::number(v, 'f', 2) + QStringLiteral("°");
-        };
-        pan_->setText(fmt(pan));
-        tilt_->setText(fmt(tilt));
-        azimuth_->setText(fmt(azimuth));
-        elevation_->setText(fmt(elevation));
-    }
 
 private:
     // 两轴滑块取值（量程 1..63 = Pelco-D 速度字节上限 0x3F，转 quint8 无截断）。
@@ -290,33 +269,6 @@ private:
         buttons->addWidget(serial.btnConnect);
         buttons->addWidget(serial.btnDisconnect);
         form->addRow(buttons);
-        return item;
-    }
-
-    QWidget *buildAngleCard()
-    {
-        auto *item = new QWidget;
-        auto *grid = new QGridLayout(item);
-        grid->setContentsMargins(0, 0, 0, 0);
-        QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        mono.setPointSizeF(mono.pointSizeF() * 1.3);
-        const auto value = [&mono] {
-            auto *l = new QLabel(QStringLiteral("—"));
-            l->setFont(mono);
-            return l;
-        };
-        pan_ = value();
-        tilt_ = value();
-        azimuth_ = value();
-        elevation_ = value();
-        grid->addWidget(new QLabel(QStringLiteral("云台水平")), 0, 0);
-        grid->addWidget(new QLabel(QStringLiteral("云台俯仰")), 0, 1);
-        grid->addWidget(pan_, 1, 0);
-        grid->addWidget(tilt_, 1, 1);
-        grid->addWidget(new QLabel(QStringLiteral("世界方位")), 2, 0);
-        grid->addWidget(new QLabel(QStringLiteral("世界高度")), 2, 1);
-        grid->addWidget(azimuth_, 3, 0);
-        grid->addWidget(elevation_, 3, 1);
         return item;
     }
 

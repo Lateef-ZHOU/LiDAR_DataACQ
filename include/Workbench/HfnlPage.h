@@ -14,10 +14,10 @@
 #include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由调用侧算好交 consume）
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/hfnlDAQ/HfnlDevice.h"    // 官邸（连同本夹宪法 HfnlConfig）
-#include "Params/ListForComboBox.h"
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Workbench/DevicePage.h"
+#include "Workbench/PcapNetworkCard.h"
 
 // ============================================================
 // HfnlPage — 国实采集卡的设备页（2026-09-14，由旧 DAQDock 搬来）
@@ -32,7 +32,7 @@ class HfnlPage final : public DevicePage
 
 public:
     explicit HfnlPage(HfnlDevice &dev, QWidget *parent = nullptr)
-        : DevicePage(dev, parent), dev_(dev), network(showMsg_), test(showMsg_)
+        : DevicePage(dev, parent), dev_(dev), test(showMsg_)
     {
         addChart(dev_.hom3D(), QStringLiteral("HOM 功率谱 3D"));
         addChart(dev_.cdl3D(), QStringLiteral("CDL 功率谱 3D"));
@@ -40,12 +40,16 @@ public:
         addChart(dev_.cdl2D(), QStringLiteral("CDL 风速 | CNR"));
         addChart(dev_.homBarb(), QStringLiteral("HOM 风羽图"));
         addChart(dev_.cdlBarb(), QStringLiteral("CDL 风羽图"));
-        addRailCard(QStringLiteral("网络"), buildNetworkCard());
+        network_ = new PcapNetworkCard(
+            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
+            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
+            MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), showMsg_);
+        addRailCard(QStringLiteral("网络"), network_);
         addRailCard(QStringLiteral("采集测试"), buildTestCard());
 
         // PMF：receiver = this → 本页析构自动断连。
-        connect(network.btnConnect, &QPushButton::clicked, this, &HfnlPage::onConnect);
-        connect(network.btnDisconnect, &QPushButton::clicked, this, &HfnlPage::onDisconnect);
+        connect(network_, &PcapNetworkCard::connectRequested, this, &HfnlPage::onConnect);
+        connect(network_, &PcapNetworkCard::disconnectRequested, this, &HfnlPage::onDisconnect);
         connect(test.btnStart, &QPushButton::clicked, this, &HfnlPage::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &HfnlPage::onTestStop);
     }
@@ -54,28 +58,7 @@ private:
     // dev_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     HfnlDevice &dev_;
     const std::function<void(const QString &)> showMsg_ = [&l = dev_.log()](const QString &m) { l.post(m); };
-
-    // IPv4 / MAC：AppConfig 存可读书写形式，就地用 Param 静态 parse 转成原生值。
-    struct Network
-    {
-        explicit Network(const std::function<void(const QString &)> &m)
-            : networkInterface("网卡", {}, m),
-              hostIPv4("本机 IPv4", m, IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4)),
-              hostPort("本机端口", AppConfig::DAQNetwork::hostPort, AppConfig::DAQNetwork::hostPortMin,
-                       AppConfig::DAQNetwork::hostPortMax, m),
-              deviceMAC("设备 MAC", m, MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC)),
-              deviceIPv4("设备 IPv4", m, IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4)),
-              devicePort("设备端口", AppConfig::DAQNetwork::devicePort, AppConfig::DAQNetwork::devicePortMin,
-                         AppConfig::DAQNetwork::devicePortMax, m) {}
-        NetworkInterfaceListForComboBox networkInterface;
-        IPv4ParamForLineEdit hostIPv4;
-        IntParamForLineEdit hostPort;
-        MACParamForLineEdit deviceMAC;
-        IPv4ParamForLineEdit deviceIPv4;
-        IntParamForLineEdit devicePort;
-        QPointer<QPushButton> btnConnect = new QPushButton("连接");
-        QPointer<QPushButton> btnDisconnect = new QPushButton("断开");
-    } network;
+    PcapNetworkCard *network_ = nullptr; // 右栏卡片（归本页所有）
 
     struct Test
     {
@@ -89,13 +72,7 @@ private:
     } test;
 
 private slots:
-    void onConnect()
-    {
-        dev_.open(PcapParams{network.networkInterface.value(), network.hostIPv4.value(),
-                             network.deviceIPv4.value(), network.deviceMAC.value(),
-                             static_cast<quint16>(network.hostPort.value()),
-                             static_cast<quint16>(network.devicePort.value())});
-    }
+    void onConnect() { dev_.open(network_->params()); }
     void onDisconnect() { dev_.close(); }
     void onTestStart() { startTest(test.duration.value(), test.save.value()); }
     void onTestStop() { stopTest(); }
@@ -142,24 +119,6 @@ private:
             dev_.consume(lock, framed[0].collector, std::nullopt, save,
                          AcqSaver::sessionDir(sessionTime, QStringLiteral("DAQTest")), /*sync=*/false);
         }
-    }
-
-    QWidget *buildNetworkCard()
-    {
-        auto *item = new QWidget;
-        auto *form = new QFormLayout(item);
-        form->setContentsMargins(0, 0, 0, 0);
-        form->addRow(network.networkInterface.label(), network.networkInterface.combo());
-        form->addRow(network.hostIPv4.label(), network.hostIPv4.edit());
-        form->addRow(network.hostPort.label(), network.hostPort.edit());
-        form->addRow(network.deviceMAC.label(), network.deviceMAC.edit());
-        form->addRow(network.deviceIPv4.label(), network.deviceIPv4.edit());
-        form->addRow(network.devicePort.label(), network.devicePort.edit());
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(network.btnConnect);
-        buttons->addWidget(network.btnDisconnect);
-        form->addRow(buttons);
-        return item;
     }
 
     QWidget *buildTestCard()

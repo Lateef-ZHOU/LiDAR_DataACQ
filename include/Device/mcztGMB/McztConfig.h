@@ -33,4 +33,12 @@ static constexpr double tiltSpeedDefault = 1.0; // °/s
 static constexpr double speedStep = 0.1;        // 协议分辨率即最小步距
 static constexpr double angleDefault = 0.0;     // 角度输入框默认值（°，两轴共用）
 static constexpr double angleStep = 0.01;       // 协议分辨率即最小步距
+
+// ── 网口默认值（型号页直读）──────────────────────────────────────────────────
+// 出处：协议文档"伺服 192.168.6.6:2000 ← 控制主机 192.168.6.10:1000"（见 McztVocab 头注）。
+// 伺服 MAC 协议未给，型号页传全零，连上后由 ARP 学到。
+static constexpr auto deviceIPv4 = "192.168.6.6";
+static constexpr int devicePort = 2000;
+static constexpr auto hostIPv4 = "192.168.6.10";
+static constexpr int hostPort = 1000;
 } // namespace McztConfig

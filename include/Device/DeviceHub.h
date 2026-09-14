@@ -3,7 +3,9 @@
 #include "Device/DAQDevice.h"                // DAQDeviceBase（族级出借口）
 #include "Device/GMBDevice.h"                // GMBDeviceBase（同上）
 #include "Device/hfnlDAQ/HfnlDevice.h"       // 国实卡官邸（具体型号：本层是装配根）
-#include "Device/sqafGMB/SqafDevice.h"       // sqaf 云台官邸（同上）
+#include "Device/lidarqDAQ/LidarQDevice.h"   // 国耀卡官邸（同上）
+#include "Device/mcztGMB/McztDevice.h"       // 铭辰云台官邸（同上）
+#include "Device/sqafGMB/SqafDevice.h"       // 视强云台官邸（同上）
 
 // ============================================================
 // DeviceHub — **装配根**：全工程唯一 new 出具体官邸的地方，也是唯一认识"现在挂着哪些型号"
@@ -20,7 +22,7 @@
 //     否则加一个型号就要改编排代码。
 // 型号知识合法的落脚点从此只剩两处：本类，与型号专属 UI。
 //
-// **多设备的形状**（尚未做，见 [[multi-device-ui-rework]]）：现在两台一对一写死，将来这里会变
+// **多设备的形状**（尚未做，见 [[multi-device-ui-rework]]）：现在四台写死挂载、编排层仍只绑视强云台 + 国实卡一对，将来这里会变
 // 成两份名单 + 一份绑定表，出借口随之改成按槽位取。族基那一层不必动——它本来就为此而立。
 //
 // 值持有 + parent=this：QObject 析构时各自先从父链摘除，无双删。
@@ -29,13 +31,16 @@ class DeviceHub final : public QObject
 {
 public:
     explicit DeviceHub(QObject *parent = nullptr)
-        : QObject(parent), sqaf_(this), hfnl_(this)
+        : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
+          lidarq_(LidarQGeometry::Geo450x200, this) // TODO[接机]：规格待按实物确认（450×200 / 640×128）
     {
     }
 
     // ── 型号级出借（型号专属 UI 用）────────────────────────────────────────────
     [[nodiscard]] SqafDevice &sqaf() noexcept { return sqaf_; }
+    [[nodiscard]] McztDevice &mczt() noexcept { return mczt_; }
     [[nodiscard]] HfnlDevice &hfnl() noexcept { return hfnl_; }
+    [[nodiscard]] LidarQDevice &lidarq() noexcept { return lidarq_; }
 
     // ── 族级出借（编排层用：零型号名）────────────────────────────────────────
     // 返族基引用而非具体官邸：编排层拿到它就够得着 moveTo / worldOf / acquire / consume，
@@ -44,6 +49,8 @@ public:
     [[nodiscard]] DAQDeviceBase &daq() noexcept { return hfnl_; }
 
 private:
-    SqafDevice sqaf_;
-    HfnlDevice hfnl_;
+    SqafDevice sqaf_;     // 视强云台
+    McztDevice mczt_;     // 铭辰云台
+    HfnlDevice hfnl_;     // 国实采集卡
+    LidarQDevice lidarq_; // 国耀采集卡
 };

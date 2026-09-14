@@ -145,6 +145,10 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/SqafPage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/HfnlPage.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/McztPage.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/LidarQPage.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/PcapNetworkCard.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/AngleReadoutCard.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
