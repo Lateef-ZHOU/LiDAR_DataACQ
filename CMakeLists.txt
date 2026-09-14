@@ -138,20 +138,15 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
-        # 新工作台（2026-09-14）：合集栏 + 设备页框架 + 型号页（含 Q_OBJECT，须经 AUTOMOC）
+        # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/SqafPage.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/HfnlPage.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/McztPage.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/LidarQPage.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/PcapNetworkCard.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/AngleReadoutCard.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/CollapsibleSection.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/MountingCard.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/DirectoryPicker.h
+        # 设备页右栏的自造件住设备栈（2026-09-14：分区由设备自己做，设备页只摆）
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/CollapsibleSection.h
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapNetworkCard.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Acq/DirectoryPicker.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h

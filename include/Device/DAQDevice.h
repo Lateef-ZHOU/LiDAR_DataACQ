@@ -107,7 +107,7 @@ protected:
 
 // ── DAQDevice<HandleT, CollectorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
 //    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，两条族口
-//    在此 final 收管线，唯一的可变点 makeAcqCollector 私有虚下放型号。
+//    在此 final 收管线，采集的可变点 makeAcqCollector 私有虚下放型号；设备页另有两个分区可变点（2026-09-14）。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
 // **机制层只认族基**（2026-09-12，形制与理由逐条同 GMBDevice，见那边的长注）。
 // 注意：`consume` 里那次到具体斗型的转型**不受影响也不该消失**——它的源头是编排层递进来的
@@ -225,12 +225,24 @@ public:
             Qt::QueuedConnection);
     }
 
+    // ── 设备页：DeviceBase 的分区口在本族落地（final）──────────────────────────────
+    // **本族两块**：设备连接、设备控制，都由官邸做。**没有状态展示**（2026-09-14 用户裁定）：采集卡的状态
+    // 就是它的图表与日志，连没连上看合集栏的状态点。图表归官邸，charts() 由官邸兑现。
+    [[nodiscard]] QList<CollapsibleSection *> makeSections() final
+    {
+        return {makeConnectionSection(), makeControlSection()};
+    }
+
 private:
-    // **型号唯一要填的一口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
+    // **型号要填的采集口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
     // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
     // **非 const**：型号在此不止是造斗——国耀卡要把累积时间作为常设值发下去（族口 acquire
     // 本就注明"下单不是只读动作"）。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec) = 0;
+
+    // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：**现做现交**，交出即归设备页。
+    [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
+    [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
 
     // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
     // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层

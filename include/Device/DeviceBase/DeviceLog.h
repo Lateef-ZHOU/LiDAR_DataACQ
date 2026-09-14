@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <QDateTime>
 #include <QList>
 #include <QObject>
@@ -38,6 +39,14 @@ public:
 
     // [任意线程] 记一条。
     void post(const QString &text) const { emit posted(QDateTime::currentDateTime(), text); }
+
+    // [任意线程] post 的回调形态：交给通用件（参数控件、图表）——它们对 DeviceLog 零认知，std::function 的类型
+    // 消除只在这道边界发生。捕获的是本对象：拿去用的都是同一台设备的零件，寿命不长于它。
+    // （2026-09-14 收拢：从前两台采集卡官邸各有一个静态 postTo、四个设备页各有一个 showMsg_，一模一样。）
+    [[nodiscard]] std::function<void(const QString &)> poster() const
+    {
+        return [this](const QString &text) { post(text); };
+    }
 
     // [主] 当前全部条目，最旧在前（日志栏初次铺开时用；此后逐条接 appended）。
     [[nodiscard]] QList<Entry> entries() const

@@ -11,12 +11,12 @@
 #include "Params/ParamForLineEdit.h"
 
 // ============================================================
-// PcapNetworkCard — 网口设备的连接卡（右栏卡片内容）
+// PcapNetworkCard — 网口设备的连接表单（设备连接分区的内容）
 //
-// 三台网口设备共用（国实卡、国耀卡、铭辰云台）：网卡 + 本机 IPv4 / 端口 + 设备 MAC / IPv4 / 端口 +
-// 连接 / 断开。默认值随型号不同，由型号页按原生值传入（书写形式的常量由调用方 parse，坏常量在那一侧断言）。
-// 设备 MAC 可以给全零（MAC{} = 未知），连上后由 ARP 学到。
-// 本卡不认识设备：按钮只发信号，型号页接到后自己调 open(params()) / close()。
+// **住 PcapHandle 旁**（2026-09-14 随分区下沉到设备栈）：三台网口设备的官邸共用（国实卡、国耀卡、铭辰云台）。
+// 网卡 + 本机 IPv4 / 端口 + 设备 MAC / IPv4 / 端口 + 连接 / 断开。默认值随型号不同，由官邸按原生值传入
+// （书写形式的常量由调用方 parse，坏常量在那一侧断言）。设备 MAC 可以给全零（MAC{} = 未知），连上后由 ARP 学到。
+// 本卡不认识设备：点"连接"发 connectRequested(当前参数)，官邸直接接到自己的 open；"断开"接 close。
 // ============================================================
 class PcapNetworkCard final : public QWidget
 {
@@ -45,20 +45,22 @@ public:
         buttons->addWidget(btnDisconnect);
         form->addRow(buttons);
 
-        connect(btnConnect, &QPushButton::clicked, this, &PcapNetworkCard::connectRequested);
+        connect(btnConnect, &QPushButton::clicked, this, &PcapNetworkCard::requestConnect);
         connect(btnDisconnect, &QPushButton::clicked, this, &PcapNetworkCard::disconnectRequested);
     }
 
-    // 当前填写的连接参数（点"连接"时由型号页取走直投 open，不留快照）。
-    [[nodiscard]] PcapParams params() const
-    {
-        return PcapParams{networkInterface_.value(), hostIPv4_.value(), deviceIPv4_.value(), deviceMAC_.value(),
-                          static_cast<quint16>(hostPort_.value()), static_cast<quint16>(devicePort_.value())};
-    }
-
 signals:
-    void connectRequested();
+    // 点"连接"时带着当前填写的参数发出（不留快照）。
+    void connectRequested(const PcapParams &params);
     void disconnectRequested();
+
+private slots:
+    void requestConnect()
+    {
+        emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_.value(), deviceIPv4_.value(),
+                                         deviceMAC_.value(), static_cast<quint16>(hostPort_.value()),
+                                         static_cast<quint16>(devicePort_.value())});
+    }
 
 private:
     NetworkInterfaceListForComboBox networkInterface_;

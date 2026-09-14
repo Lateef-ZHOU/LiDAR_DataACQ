@@ -14,6 +14,9 @@
 #include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/DeviceBase/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
+class CollapsibleSection; // 设备页右栏分区（Widgets 件；本头只前置声明，机制层不必带 Widgets 头）
+class QWidget;
+
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
 // 持锁）。放锁 = 令牌自杀：final_suspend lock_.reset() → 全设备 weak 同时过期即空闲。
@@ -37,6 +40,16 @@ public:
     // 下级就绪谓词，模板层实现（→ handle_.isOpen）。层级不变量：上级加锁的前提是下级已激活。
     // **公开**（2026-09-14）：设备页据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
+
+    // ── 设备页（2026-09-14 用户裁定：展示组件已标准化，页面不再按型号各写一份）────────────────
+    // 设备页只认这两口加上 log() / isOpen()。两口**纯虚**：每台设备都得说清自己在界面上长什么样。
+    //   · charts —— 图表**借出**：归设备值持有，设备页挂上时换了 parent、析构时摘还。多张时标签页标题取 windowTitle。
+    //   · makeSections —— 右栏分区**现做现交**：交出即归设备页（Qt 对象树），设备不管寿命。**族层定套数**
+    //     （云台：连接 / 状态 / 控制；采集卡：连接 / 控制），官邸填内容。分区里的按钮接本设备的槽
+    //     （receiver = 设备），输入值由设备自持的参数对象保管——那些参数对象的控件只有一份，故**每台设备只做一次**。
+    // 日志不在其列：它就是本层的 log()，设备页自己摆。
+    [[nodiscard]] virtual QList<QWidget *> charts() = 0;
+    [[nodiscard]] virtual QList<CollapsibleSection *> makeSections() = 0;
 
     // 锁兜底。此时协程必已先亡（RUNManager 声明序）→ promote 空 → 静默（促调链上现挂着
     // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。

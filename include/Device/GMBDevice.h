@@ -13,7 +13,12 @@
 #include <vector>
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
-#include "GMBAngleChart.h"                 // 角度时间窗图（族层持有）
+#include "GMBAngleChart.h"                 // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
+#include <QFormLayout>
+#include <QPushButton>
+#include "AppConfig.h"                     // 安装标定输入框的默认值与范围
+#include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
+#include "Params/ParamForLineEdit.h"        // 安装标定输入框
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -191,7 +196,8 @@ protected:
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
 //    族口在此一律 final：`device` / `moveTo` / `worldOf` / `setMounting` / `begin` / `stop`，以及常态灶
 //    `onStream`（画角度图、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
-//    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）。
+//    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）；
+//    设备页另有两个：`makeConnectionSection` / `makeControlSection`（2026-09-14）。
 // **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
 // 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
 // 不再有被去虚化的可能。这笔账划算，理由有二：
@@ -306,9 +312,33 @@ public:
     // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
     void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // 角度时间窗图 [主]（2026-09-14）：**住族层**——两台云台交出的回显形状一样（{pan, tilt}），放这里都自动有图。
-    // 给 UI 摆位用；数据由常态灶喂，外部不写。
-    [[nodiscard]] GMBAngleChart &angleChart() noexcept { return angleChart_; }
+    // ── 设备页：DeviceBase 的两口在本族落地（final）────────────────────────────────
+    // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。
+    [[nodiscard]] QList<QWidget *> charts() final { return {&angleChart_}; }
+
+    // 分区：**本族三块**——设备连接（官邸做）、状态展示（本层做：实时角度，取自角度图那条通路）、
+    // 设备控制（官邸做，本层在末尾补"安装标定"——setMounting 是族口，两台云台一字不差）。
+    [[nodiscard]] QList<CollapsibleSection *> makeSections() final
+    {
+        auto *connection = makeConnectionSection();
+
+        auto *status = new CollapsibleSection(QStringLiteral("状态展示"));
+        status->addWidget(new AngleReadoutCard(angleChart_));
+
+        auto *control = makeControlSection();
+        control->addSubtitle(QStringLiteral("安装标定"));
+        auto *form = new QFormLayout;
+        form->addRow(mountAzimuth_.label(), mountAzimuth_.edit());
+        form->addRow(mountElevation_.label(), mountElevation_.edit());
+        form->addRow(mountRoll_.label(), mountRoll_.edit());
+        auto *apply = new QPushButton(QStringLiteral("设定标定"));
+        form->addRow(apply);
+        control->addLayout(form);
+        // PMF，receiver = 本设备：按钮先亡（设备页先析构）则连接随之断开。
+        QObject::connect(apply, &QPushButton::clicked, this, &GMBDevice::applyMounting);
+
+        return {connection, status, control};
+    }
 
 private:
 
@@ -371,6 +401,31 @@ private:
     [[nodiscard]] virtual std::shared_ptr<CollectorT>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const = 0;
 
+    // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，**现做现交**（交出即归设备页）。
+    // 状态展示与安装标定是族级的，本层自己做（见 makeSections）。
+    [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
+    [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
+
+    // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
+    void applyMounting()
+    {
+        const auto pose = WorldModel::at(mountAzimuth_.value(), mountElevation_.value(), mountRoll_.value());
+        if (!pose)
+        {
+            this->log().post(QStringLiteral("标定角不在世界系定义域内，未写入"));
+            return;
+        }
+        if (!setMounting(*pose, {}))
+        {
+            this->log().post(QStringLiteral("设备正被占用，安装标定未写入"));
+            return;
+        }
+        this->log().post(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
+                             .arg(mountAzimuth_.value(), 0, 'f', 2)
+                             .arg(mountElevation_.value(), 0, 'f', 2)
+                             .arg(mountRoll_.value(), 0, 'f', 2));
+    }
+
     // 安装标定 [主]：基座零位在世界系中的朝向。出生态 = 水平正北架设（裸构造即归零位）。
     // **住本层而非族基**（2026-09-13）：写口要验锁，锁谓词只有机制链上的派生够得着。
     // 读写全在主线程（setMounting / moveTo / worldOf / plotAngles），故无需同步。
@@ -387,7 +442,19 @@ private:
         angleChart_.append(tSec, pan, tilt, world ? world->azimuth() : nan, world ? world->elevation() : nan);
     }
 
-    GMBAngleChart angleChart_; // [主] 角度时间窗图（值持有，无 parent；由 UI 摆位时 reparent）
+    GMBAngleChart angleChart_; // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）
+
+    // [主] 安装标定的三个输入框（原 MountingCard 类，2026-09-14 并入本层：两台云台共用、只接族口）。
+    // 值由本层保管；控件做进分区后归设备页（参数对象里是 QPointer，控件先亡自动变空）。
+    DoubleParamForLineEdit mountAzimuth_{QStringLiteral("零位方位角（°）"), AppConfig::SiteCalib::zeroAzimuth,
+                                         AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
+                                         this->log().poster()};
+    DoubleParamForLineEdit mountElevation_{QStringLiteral("零位高度角（°）"), AppConfig::SiteCalib::zeroElevation,
+                                           AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
+                                           this->log().poster()};
+    DoubleParamForLineEdit mountRoll_{QStringLiteral("零位横滚角（°）"), AppConfig::SiteCalib::zeroRoll,
+                                      AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
+                                      this->log().poster()};
 
     // [worker] 绘图抽稀：上一次投递的单调时刻（仅常态灶读写；出生为时钟纪元，首口必过）。
     static constexpr std::chrono::milliseconds kPlotInterval{500};

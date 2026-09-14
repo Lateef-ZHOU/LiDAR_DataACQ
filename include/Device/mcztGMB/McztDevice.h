@@ -1,4 +1,16 @@
 #pragma once
+#include <memory>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QString>
+#include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
+#include "Device/DeviceBase/DeviceCoro.h"         // DeviceCoro / TryLock / RunAwaiter（自持运动协程）
+#include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
+#include "Params/DualParamForLineEdit.h"
+#include "Params/ParamForLineEdit.h"
+#include "Params/RangeForLineEdit.h"
 #include <optional>
 #include <algorithm> // std::copy（四个量写进四格 optional）
 #include <array>
@@ -22,7 +34,7 @@
 // ============================================================
 
 // ============================================================
-// McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补三件：
+// McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补四件（④ 见文末）：
 //   ① 族口落地 makeMoveCollector：照目标位形造一只两轴定位斗，速度取本夹宪法默认值。
 //      另有型号专有下单口 makeCollector(水平意图, 俯仰意图)（2026-09-14 UI 轮重建，逐轴独立）。
 //   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
@@ -40,6 +52,7 @@
 // 重建等 UI 轮：那时才知道调用面真正要什么形状，现在补一批新的仍是猜。
 // **2026-09-14 UI 轮已重建**：只立一个 makeCollector(McztPanMeta, McztTiltMeta)，两轴意图各给各的；
 // 设备页据此下"前往水平 / 前往垂直 / 水平扇扫 / 水平循环 / 垂直扇扫"。告警复位、标零等仍待需要时再加。
+//   ④ **设备页分区**（2026-09-14 用户裁定，由退场的 McztPage 搬来）：设备连接、设备控制两块现做现交，见类尾。
 // ============================================================
 class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 {
@@ -89,5 +102,207 @@ private:
 
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
     std::array<std::optional<double>, 4> uplink_{}; // 下标见 McztVocab::Slot*
+
+    // ════════════════════════════════════════════════════════════════════════════
+    // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
+    //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
+    //   · 设备控制 —— 速度、前往世界角（族口 moveTo）、前往水平 / 前往垂直、水平扇扫 / 水平循环 / 垂直扇扫、停止；
+    //     族层在末尾补安装标定。
+    // **两轴动作走型号专有下单口 makeCollector(水平意图, 俯仰意图)**，逐轴独立：动一根轴时另一根给 Hold。
+    // **水平扇扫用起点 / 终点两个独立输入，不用区间输入**：10→50 与 50→10 扫的是互补的两段（经过 0° 那段
+    // 与不经过的那段），区间输入会把它们当成同一段（用户 2026-09-14）。垂直扇扫没有绕回问题，用区间输入。
+    // 扇扫 / 循环恒不判齐，只能点停止结束。同一时刻只跑一个动作（一槽）。BIT 状态字尚未解读，暂不显示。
+    // ════════════════════════════════════════════════════════════════════════════
+private slots:
+    void onGoWorld()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runGoWorld(worldAzimuth_.value(), worldElevation_.value())));
+    }
+    void onGoPan()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runAxes(
+                makeCollector(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold()),
+                QString("前往水平 %1°").arg(pan_.value(), 0, 'f', 2), true)));
+    }
+    void onGoTilt()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runAxes(
+                makeCollector(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value())),
+                QString("前往垂直 %1°").arg(tilt_.value(), 0, 'f', 2), true)));
+    }
+    void onPanScan()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runAxes(
+                makeCollector(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()),
+                              McztTiltMeta::hold()),
+                QString("水平扇扫 %1° → %2°").arg(panScan_.first(), 0, 'f', 2).arg(panScan_.second(), 0, 'f', 2),
+                false)));
+    }
+    void onPanRotate()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runAxes(makeCollector(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold()),
+                                              QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1), false)));
+    }
+    void onTiltScan()
+    {
+        if (ready())
+            run_.reset(new DeviceCoro(runAxes(
+                makeCollector(McztPanMeta::hold(),
+                              McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value())),
+                QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2),
+                false)));
+    }
+    void onStopMotion()
+    {
+        run_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
+        log().post(QStringLiteral("已停止"));
+    }
+
+private:
+    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
+    {
+        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
+        auto *card = new PcapNetworkCard(IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
+                                         IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
+                                         MAC{}, log().poster()); // 伺服 MAC 未知：连上后由 ARP 学到
+        section->addWidget(card);
+        connect(card, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
+        connect(card, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
+        return section;
+    }
+
+    [[nodiscard]] CollapsibleSection *makeControlSection() override
+    {
+        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
+        const auto button = [&](const QString &text, void (McztDevice::*onClick)())
+        {
+            auto *btn = new QPushButton(text);
+            connect(btn, &QPushButton::clicked, this, onClick);
+            return btn;
+        };
+
+        section->addSubtitle(QStringLiteral("速度"));
+        auto *speedForm = new QFormLayout;
+        speedForm->addRow(panSpeed_.label(), panSpeed_.edit());
+        speedForm->addRow(tiltSpeed_.label(), tiltSpeed_.edit());
+        section->addLayout(speedForm);
+
+        section->addSubtitle(QStringLiteral("前往"));
+        auto *goForm = new QFormLayout;
+        goForm->addRow(worldAzimuth_.label(), worldAzimuth_.edit());
+        goForm->addRow(worldElevation_.label(), worldElevation_.edit());
+        goForm->addRow(button(QStringLiteral("前往世界角"), &McztDevice::onGoWorld));
+        goForm->addRow(pan_.label(), pan_.edit());
+        goForm->addRow(tilt_.label(), tilt_.edit());
+        auto *axisButtons = new QHBoxLayout;
+        axisButtons->addWidget(button(QStringLiteral("前往水平"), &McztDevice::onGoPan));
+        axisButtons->addWidget(button(QStringLiteral("前往垂直"), &McztDevice::onGoTilt));
+        goForm->addRow(axisButtons);
+        section->addLayout(goForm);
+
+        section->addSubtitle(QStringLiteral("扇扫与循环"));
+        auto *scanForm = new QFormLayout;
+        auto *panScanEdits = new QHBoxLayout;
+        panScanEdits->addWidget(panScan_.firstEdit());
+        panScanEdits->addWidget(panScan_.secondEdit());
+        scanForm->addRow(panScan_.label(), panScanEdits);
+        auto *tiltScanEdits = new QHBoxLayout;
+        tiltScanEdits->addWidget(tiltScan_.lowerEdit());
+        tiltScanEdits->addWidget(tiltScan_.upperEdit());
+        scanForm->addRow(tiltScan_.label(), tiltScanEdits);
+        section->addLayout(scanForm);
+        auto *scanButtons = new QGridLayout;
+        scanButtons->addWidget(button(QStringLiteral("水平扇扫"), &McztDevice::onPanScan), 0, 0);
+        scanButtons->addWidget(button(QStringLiteral("水平循环"), &McztDevice::onPanRotate), 0, 1);
+        scanButtons->addWidget(button(QStringLiteral("垂直扇扫"), &McztDevice::onTiltScan), 1, 0);
+        scanButtons->addWidget(button(QStringLiteral("停止"), &McztDevice::onStopMotion), 1, 1);
+        section->addLayout(scanButtons);
+        return section;
+    }
+
+    // 一槽：上一个动作没结束就先点停止（运行期守卫，不是控件门控）。
+    [[nodiscard]] bool ready()
+    {
+        if (run_ && !run_->done())
+        {
+            log().post(QStringLiteral("上一个动作还在进行，先点停止"));
+            return false;
+        }
+        return true;
+    }
+
+    // 两轴意图下单：settles = 这个动作会不会自己到位（扇扫 / 循环不会，只能停止）。
+    DeviceCoro runAxes(std::shared_ptr<McztCollector> collector, const QString what, const bool settles)
+    {
+        if ((co_await TryLock{*this}).expired())
+        {
+            log().post(QStringLiteral("设备已被占用或未连接"));
+            co_return false;
+        }
+        log().post(settles ? what + QStringLiteral("…") : what + QStringLiteral("（持续运动，点停止结束）"));
+        if ((co_await RunAwaiter{*this, std::move(collector)}).empty())
+        {
+            log().post(what + QStringLiteral("：失败 / 设备断开 / 已停止"));
+            co_return false;
+        }
+        log().post(what + QStringLiteral("：到位"));
+        co_return true;
+    }
+
+    DeviceCoro runGoWorld(const double azimuth, const double elevation)
+    {
+        if ((co_await TryLock{*this}).expired())
+        {
+            log().post(QStringLiteral("设备已被占用或未连接"));
+            co_return false;
+        }
+        const auto target = WorldModel::at(azimuth, elevation);
+        if (!target)
+        {
+            log().post(QStringLiteral("目标角度不在世界系定义域内"));
+            co_return false;
+        }
+        log().post(QString("前往世界角（方位 %1°，高度 %2°）…").arg(azimuth, 0, 'f', 2).arg(elevation, 0, 'f', 2));
+        if ((co_await RunAwaiter{*this, moveTo(*target)}).empty())
+        {
+            log().post(QStringLiteral("前往失败：云台够不着 / 设备断开 / 已停止"));
+            co_return false;
+        }
+        log().post(QStringLiteral("到位"));
+        co_return true;
+    }
+
+    // 世界系角度输入范围的事实源：世界模型（三正交轴虚拟云台）的关节作动范围。"云台够不够得着"由族口
+    // moveTo 的逆运动学把关（够不着交空斗，前往即判败），输入框只管世界系自身的定义域。
+    static inline const WorldModel kWorld{};
+
+    // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
+    // 量程直读协议词典 McztVocab（方位 0~360°、俯仰 -2~+92°、速度 0~40 / 0~2 °/s），默认值读本夹宪法。
+    DoubleParamForLineEdit panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
+                                     McztConfig::speedStep, McztVocab::PanSpeedMax, log().poster()};
+    DoubleParamForLineEdit tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
+                                      McztConfig::speedStep, McztVocab::TiltSpeedMax, log().poster()};
+    DoubleParamForLineEdit worldAzimuth_{QStringLiteral("世界方位（°）"), McztConfig::angleDefault,
+                                         kWorld.axis(0).min(), kWorld.axis(0).max(), log().poster()};
+    DoubleParamForLineEdit worldElevation_{QStringLiteral("世界高度（°）"), McztConfig::angleDefault,
+                                           kWorld.axis(1).min(), kWorld.axis(1).max(), log().poster()};
+    DoubleParamForLineEdit pan_{QStringLiteral("水平角（°）"), McztConfig::angleDefault, McztVocab::PanAngleMin,
+                                McztVocab::PanAngleMax, log().poster()};
+    DoubleParamForLineEdit tilt_{QStringLiteral("俯仰角（°）"), McztConfig::angleDefault, McztVocab::TiltAngleMin,
+                                 McztVocab::TiltAngleMax, log().poster()};
+    DualDoubleParamForLineEdit panScan_{QStringLiteral("水平扇扫（°）"),
+                                        QStringLiteral("起点"), 30.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
+                                        QStringLiteral("终点"), 150.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
+                                        log().poster()};
+    DoubleRangeForLineEdit tiltScan_{QStringLiteral("垂直扇扫（°）"), 10.0, 60.0, McztVocab::TiltAngleMin,
+                                     McztVocab::TiltAngleMax, log().poster()};
+
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
+    std::unique_ptr<DeviceCoro> run_;
 };
 

@@ -1,6 +1,8 @@
 #pragma once
 #include <QFont>
 #include <QFrame>
+#include <QLabel>
+#include <QLayout>
 #include <QSignalBlocker>
 #include <QString>
 #include <QToolButton>
@@ -8,10 +10,12 @@
 #include <QWidget>
 
 // ============================================================
-// CollapsibleSection — 右栏的一个可展开 / 收起的分区（标题行 + 内容）
+// CollapsibleSection — 设备页右栏的一个可展开 / 收起的分区（标题行 + 内容）
 //
-// 设备页右栏的四块（设备连接、状态展示、设备控制、日志）统一用它：点标题行收起或展开内容，
-// 收起时标题行留着——看得见"这里有东西"。
+// **住设备栈基层**（2026-09-14 用户裁定：Qt 没有现成的可折叠分区，自造件放基层）。分区由设备自己做：
+// DeviceBase 立 makeSections，族层定有哪几块，官邸填内容；**做好交出去即归设备页**（Qt 对象树接管），
+// 设备不再管它的寿命。设备页只管摆。
+// 点标题行收起或展开内容；收起时标题行留着——看得见"这里有东西"。
 // ============================================================
 class CollapsibleSection final : public QFrame
 {
@@ -45,8 +49,19 @@ public:
         connect(header_, &QToolButton::toggled, this, &CollapsibleSection::setExpanded);
     }
 
-    // 往内容区追加一个控件（归本分区所有），自上而下排。
+    // 往内容区追加（归本分区所有），自上而下排。
     void addWidget(QWidget *widget) { bodyLayout_->addWidget(widget); }
+    void addLayout(QLayout *layout) { bodyLayout_->addLayout(layout); }
+
+    // 分区里的小标题（加粗一行），把一块分区再分几段。
+    void addSubtitle(const QString &text)
+    {
+        auto *label = new QLabel(text);
+        QFont bold = label->font();
+        bold.setBold(true);
+        label->setFont(bold);
+        bodyLayout_->addWidget(label);
+    }
 
 public slots:
     void setExpanded(const bool expanded)

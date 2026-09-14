@@ -1,4 +1,19 @@
 #pragma once
+#include <optional>
+#include <QDateTime>
+#include <QDir>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QPointer>
+#include <QPushButton>
+#include "AppConfig.h"                             // 网络连接默认值
+#include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
+#include "Device/Acq/DirectoryPicker.h"            // 保存目录
+#include "Device/DeviceBase/CollapsibleSection.h"  // 设备页右栏分区
+#include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
+#include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
+#include "Params/ParamForCheckBox.h"
+#include "Params/ParamForLineEdit.h"
 #include <memory>
 #include <QString>
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
@@ -17,8 +32,8 @@
 // ============================================================
 
 // ============================================================
-// HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类如今只剩两件事**（一路上迁的结果，
-// 官邸越薄越好）：
+// HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类做三件事**（前两件是一路上迁剩下的，
+// 第三件 2026-09-14 从设备页搬来）：
 //   ① **拥有六路数据汇，并把本卡的 worker 接上它们**（2026-09-12 由退场的 HfnlProcessor 拆出）：
 //      图表同设备共寿命、断线重连都在；挂载归设备页（经本类出借 widget）。**线程与 worker 都不归
 //      这儿管**——worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上，本类只在构造体里把
@@ -27,6 +42,10 @@
 //      `acquire(sec)` 下单走**（2026-09-11 起官邸不再存它）——卡累积这么久再吐一张谱；
 //      **功能预留**，它本该编进启动命令，目前卡未实现，故眼下只用来算看门狗时限。
 //      （本卡的**参数下行**口已于 2026-09-06 整对删除，那是另一件事，理由见其原址的删除注。）
+//   ③ **设备页**（2026-09-14 用户裁定，由退场的 HfnlPage 搬来）：`charts()` 借出六张图；族层要的两块分区
+//      （设备连接、设备控制）现做现交，交出即归设备页。采集测试协程与它的参数随之住这里，按钮接本类的槽。
+//      **没有参数下发按钮**：本卡的累积时长按设计编进启动命令（buildStart），不走单独下发；卡目前还没实现
+//      这项功能（见 HfnlCollector 注），届时改启动命令即可，界面不变。
 // 注：族根别名 PcapDevice 已退役——模板层按**型号收集器**参数化后，族基的收集器型是族级的，
 // 值持有即切片，故 run 不可能经族基启动。编排层改持**族基**引用，型号知识不外泄。
 // ============================================================
@@ -41,22 +60,22 @@ public:
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, postTo(log())),
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, postTo(log())),
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist},
                  HfnlConfig::plt2dDistMin, HfnlConfig::plt2dHomDistMax,
                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, postTo(log())},
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, log().poster()},
           cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist},
                  HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, postTo(log())},
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, log().poster()},
           homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns},
                    HfnlConfig::plt2dHomDistMax, HfnlConfig::homSpecDbin,
-                   HfnlConfig::homSpecDbin, postTo(log())},
+                   HfnlConfig::homSpecDbin, log().poster()},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, postTo(log())}
+                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, log().poster()}
     {
         // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
@@ -70,6 +89,14 @@ public:
         connect(&w, &HfnlWorker::cdlCNRReady, &cdl2D_, &QCP2DBase::updateCNR);
         connect(&w, &HfnlWorker::homProfileReady, &homBarb_, &WindBarbChart::appendColumn);
         connect(&w, &HfnlWorker::cdlProfileReady, &cdlBarb_, &WindBarbChart::appendColumn);
+
+        // 设备页标签页的标题（设备页取 windowTitle）。
+        hom3D_.setWindowTitle(QStringLiteral("HOM 功率谱 3D"));
+        cdl3D_.setWindowTitle(QStringLiteral("CDL 功率谱 3D"));
+        hom2D_.setWindowTitle(QStringLiteral("HOM 风速 | CNR"));
+        cdl2D_.setWindowTitle(QStringLiteral("CDL 风速 | CNR"));
+        homBarb_.setWindowTitle(QStringLiteral("HOM 风羽图"));
+        cdlBarb_.setWindowTitle(QStringLiteral("CDL 风羽图"));
     }
 
     // **第一句停机**。注意它买的东西已经变了（2026-09-12 worker 改发信号之后）：
@@ -79,15 +106,11 @@ public:
     // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
     ~HfnlDevice() override { stopWorker(); }
 
-    // 数据汇访问器：六个可挂载 widget（3D ×2 + 2D ×2 + 风羽 ×2）按引用出借给
-    // 上层（设备页）addTab——图归本类拥有（寿命由本类声明序统一
-    // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
-    [[nodiscard]] VTK3DBase &hom3D() { return hom3D_; }
-    [[nodiscard]] VTK3DBase &cdl3D() { return cdl3D_; }
-    [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
-    [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
-    [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
-    [[nodiscard]] WindBarbChart &cdlBarb() { return cdlBarb_; }
+    // 设备页的图表：六张全借出（归本类值持有，寿命由本类声明序保证；设备页析构时摘还，无双删）。
+    [[nodiscard]] QList<QWidget *> charts() override
+    {
+        return {&hom3D_, &cdl3D_, &hom2D_, &cdl2D_, &homBarb_, &cdlBarb_};
+    }
 
     // （**`setDurationSec` 与 `durationSec_` 于 2026-09-11 一并退役**：累积时间是 per-run 参数，
     //  从前却存在 per-device 的官邸上，三处 UI 都得"先设后启"——没有任何东西强制那个顺序，谁漏
@@ -113,12 +136,87 @@ private:
         return std::make_shared<HfnlCollector>(accumSec);
     }
 
-    // 本台日志 → 通用图表层回调的成形点：ChartWidget / Params 层对 DeviceLog 零认知（通用件不许
-    // 反向依赖设备件），std::function 的类型消除只发生在这道通用边界。捕获的是基类里的日志——基类
-    // 先于本类全部图表成员出生、晚于它们死去。
-    [[nodiscard]] static std::function<void(const QString &)> postTo(const DeviceLog &log)
+private slots:
+    // 采集测试的两个按钮。同一时刻只跑一个测试；与编排的互斥由设备锁天然保证，UI 不做门控。
+    void onTestStart()
     {
-        return [&l = log](const QString &m) { l.post(m); };
+        if (testCoro_ && !testCoro_->done())
+        {
+            log().post(QStringLiteral("测试正在进行中"));
+            return;
+        }
+        std::optional<QString> saveRoot; // 空 = 不落盘
+        if (save_.value())
+            saveRoot = saveDir_->path();
+        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
+        testCoro_.reset(new DeviceCoro(runTestCoro(duration_.value(), std::move(saveRoot))));
+    }
+    void onTestStop()
+    {
+        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
+        log().post(QStringLiteral("测试已停止"));
+    }
+
+private:
+    // 设备页分区（族层 makeSections 取用）：现做现交，交出即归设备页。
+    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
+    {
+        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
+        auto *card = new PcapNetworkCard(
+            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
+            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
+            MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster());
+        section->addWidget(card);
+        connect(card, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
+        connect(card, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
+        return section;
+    }
+
+    [[nodiscard]] CollapsibleSection *makeControlSection() override
+    {
+        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
+        auto *form = new QFormLayout;
+        form->addRow(duration_.label(), duration_.edit());
+        form->addRow(save_.checkBox());
+        saveDir_ = new DirectoryPicker(QDir::currentPath());
+        form->addRow(QStringLiteral("保存目录"), saveDir_);
+        auto *start = new QPushButton(QStringLiteral("开始采集"));
+        auto *stop = new QPushButton(QStringLiteral("停止采集"));
+        auto *buttons = new QHBoxLayout;
+        buttons->addWidget(start);
+        buttons->addWidget(stop);
+        form->addRow(buttons);
+        section->addLayout(form);
+        connect(start, &QPushButton::clicked, this, &HfnlDevice::onTestStart);
+        connect(stop, &QPushButton::clicked, this, &HfnlDevice::onTestStop);
+        return section;
+    }
+
+    // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
+    DeviceCoro runTestCoro(const int durationSec, const std::optional<QString> saveRoot)
+    {
+        const auto lock = co_await TryLock{*this}; // consume 要出示令牌，故留住
+        if (lock.expired())
+        {
+            log().post(QStringLiteral("设备已被占用或未连接"));
+            co_return false;
+        }
+        const QDateTime sessionTime = QDateTime::currentDateTime();
+        while (true)
+        {
+            log().post(QString("开始采集（%1 秒）%2")
+                           .arg(durationSec)
+                           .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(*saveRoot)
+                                         : QStringLiteral("，不落盘")));
+            const auto framed = co_await RunAwaiter{*this, acquire(durationSec)};
+            if (framed.empty())
+            {
+                log().post(QStringLiteral("采集失败 / 设备断开 / 已取消"));
+                co_return false;
+            }
+            consume(lock, framed[0].collector, std::nullopt, saveRoot,
+                    AcqSaver::sessionDir(sessionTime, QStringLiteral("HfnlTest")), /*sync=*/false);
+        }
     }
 
     // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
@@ -128,4 +226,13 @@ private:
     QCP2DBase cdl2D_;
     WindBarbChart homBarb_;
     WindBarbChart cdlBarb_;
+
+    // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
+    IntParamForLineEdit duration_{QStringLiteral("累积时长（s）"), HfnlConfig::durationDefault, HfnlConfig::durationMin,
+                                  HfnlConfig::durationMax, log().poster()};
+    BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
+    QPointer<DirectoryPicker> saveDir_; // 归设备页；只由同一分区里的"开始采集"读
+
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
+    std::unique_ptr<DeviceCoro> testCoro_;
 };
