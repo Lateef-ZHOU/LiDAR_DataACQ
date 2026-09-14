@@ -85,8 +85,7 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就 invokeMethod 排到 GUI，frame/meta 从斗里就地取出——帧/meta 皆值
-// 语义 COW 浅拷，lambda 与本函数互不干扰。
+// 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 vtk 数组，发出后只读。
 //
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec（原始帧不再落盘，见 AcqSaver 类注）
@@ -124,6 +123,8 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
+    // **发出后本数组只读**：GUI 的 VTK3DBase 直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
+    // 与落盘都只许读它。
     emit homSpecReady(homSpec);
     if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
@@ -160,11 +161,9 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
-    // 环是"最近 N 束"的裸快照，Calc 按值收（move 入）——各 ws 是 COW 份额，拷的是引用计数。
-    const auto homProfile = WindProfile::Calc(QVector<WindProfile::Input>(homRing_.cbegin(), homRing_.cend()),
-                                              HfnlConfig::homDBinDist);
-    const auto cdlProfile = WindProfile::Calc(QVector<WindProfile::Input>(cdlRing_.cbegin(), cdlRing_.cend()),
-                                              HfnlConfig::cdlDBinDist);
+    // 环直接以 span 交给 Calc，只看不拷（2026-09-14）。
+    const auto homProfile = WindProfile::Calc(homRing_, HfnlConfig::homDBinDist);
+    const auto cdlProfile = WindProfile::Calc(cdlRing_, HfnlConfig::cdlDBinDist);
     const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准
     if (homProfile)
     {

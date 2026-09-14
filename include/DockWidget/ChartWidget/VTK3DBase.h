@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <functional>
 #include <initializer_list>
+#include <utility>
 #include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -156,11 +157,15 @@ inline void VTK3DPanel::applyTheme() const {
 }
 
 // ============================================================
-// VTK3DBase — 3D 功率谱：GL 面板 + 底部控件条（自包含绘图模块，形制同 QCP2DBase）
+// VTK3DBase — 3D 功率谱：GL 面板 + 底部控件条（自包含绘图模块）
 //
 // IS-A QWidget：竖直排列 [ VTK3DPanel 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
 // **自持参数与数据**：row_ / col_ / val_ / cmap_ 与原始谱都在本类，ctor 内自连。上层只造出来摆进中央区、
 // 把 worker 的谱信号接到 updateSpectrum，零布局代码。
+//
+// **外壳与 QCP2DBase 同形，范围控制的分层不同**（用户 2026-09-14 指出）：2D 的范围只是坐标轴，面板收到
+// 范围自己设轴，Base 只做简单封装；3D 的范围要**改数据**（clamp 值域、VOI 裁剪），故由本类做，面板只拿
+// 做好的数据算包围盒、画图。
 //
 // **2026-09-14 由 VTK3DController + VTKTab 合并而来**（用户裁定，对齐 QCP2DBase）。从前拆成两类，是为控制器
 // "日后移到 worker 线程"留路：控制器产出脱钩快照、经 processed(Image) 信号交给面板，还专门登记了
@@ -168,8 +173,11 @@ inline void VTK3DPanel::applyTheme() const {
 // 为一次没发生的线程迁移付两个类、一条快照信号、一次元类型登记，不划算（"不为没遇到的情况做抽象"），
 // 遂合并：裁剪完直接交面板重画。
 //
-// 数据路径：updateSpectrum 把谱 DeepCopy 进自持缓冲 → applyAndRefresh 做 clamp 值域抹平 + VOI 空间裁剪 →
-// 产出一份快照交 panel_->redraw。clamp 恒从自持原始谱重钳（无漂移）；VOI 塌缩轴 = 全幅（直拷，VOI 不执行）。
+// 数据路径（**每帧只有必要的变换，没有搬运**，2026-09-14 去掉三次隐性拷贝）：
+//   worker 抽谱（QByteArray → vtk 数组，唯一一次搬运）→ 信号递份额 → updateSpectrum **接住份额不拷** →
+//   applyAndRefresh：[设了值域] clamp 写进复用缓冲 → [设了裁剪] VOI 裁出子块 → **浅拷**成快照交面板 →
+//   面板几何过滤 + warp（渲染本身的变换）。
+// clamp 恒从原始谱重钳（无漂移）；VOI 塌缩轴 = 全幅（不执行 VOI）。
 // ============================================================
 class VTK3DBase : public QWidget {
     Q_OBJECT
@@ -178,8 +186,10 @@ public:
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
-    // DeepCopy 进自持缓冲：不 alias 上游易变缓冲；每帧一次归属拷贝（微秒级），换数据稳定 + 调范围时可从原始谱重钳。
-    void updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec);
+    // **接住份额，不深拷**（2026-09-14）：worker 每帧 New 一块新数组，发出后只剩径向风计算与落盘在**读**，
+    // 没有写者——从前那次 DeepCopy 防的是"上游复用缓冲"，而上游从不复用。契约写在两只 worker 的 emit 处。
+    // 形参与信号同型（非 const 指向物）：VTK 的 SetScalars 不收 const。
+    void updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
 
 private:
     // 读当前参数 → clamp + 裁剪 → 交面板重画。范围真源只此一份（参数对象），面板不留副本。
@@ -187,7 +197,8 @@ private:
     void applyAndRefresh();
 
     VTK3DConfig cfg_;
-    vtkSmartPointer<vtkUnsignedLongLongArray> rawScalars_; // 自持原始谱（ctor 起恒非空；val 范围变时从它重钳）
+    vtkSmartPointer<vtkUnsignedLongLongArray> rawScalars_; // 当前原始谱（worker 的份额，只读；ctor 起恒非空）
+    vtkNew<vtkUnsignedLongLongArray> clamped_;             // clamp 结果的复用缓冲（每次 refresh 原地重写，不再逐次分配）
     vtkNew<vtkImageData> vtkImage;                         // 全幅数据源（clamp 后塞入）
     vtkNew<vtkExtractVOI> vtkVOI;                          // 空间裁剪（输入恒 = vtkImage）
 
@@ -216,6 +227,8 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     vtkImage->SetDimensions(cfg_.colMax, cfg_.rowMax, 1); // X=频率(colMax) × Y=距离门(rowMax)
     vtkImage->GetPointData()->SetScalars(initArr);
     rawScalars_ = initArr;
+    clamped_->SetNumberOfComponents(1);
+    clamped_->SetNumberOfTuples(cfg_.colMax * cfg_.rowMax);
     vtkVOI->SetInputData(vtkImage);
 
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::applyAndRefresh);
@@ -266,47 +279,50 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     panel_->applyColorMap(cmap_.value()); // 初始颜色图
 }
 
-inline void VTK3DBase::updateSpectrum(const vtkSmartPointer<const vtkUnsignedLongLongArray> &spec) {
+inline void VTK3DBase::updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray> spec) {
     if (!spec) return; // 空份额：不喂（判空归使用端）
-    rawScalars_->DeepCopy(const_cast<vtkUnsignedLongLongArray *>(spec.GetPointer()));
+    if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(cfg_.colMax) * cfg_.rowMax)
+        return; // 长度对不上本图的维度：不收（从前 DeepCopy 会把错尺寸拷进来，再与图像维度打架）
+    rawScalars_ = std::move(spec);
     applyAndRefresh();
 }
 
 inline void VTK3DBase::applyAndRefresh() {
-    // clamp：写进 vtkImage 的 scalars（自持原始 → 无漂移）。lower==upper 不钳，直接用原始（曲面不留洞）。
+    // clamp：原始谱只读，钳后的值写进复用缓冲 clamped_。lower==upper 不钳，直接用原始（曲面不留洞）。
     const qint64 valLo = val_.lower(), valHi = val_.upper();
     vtkUnsignedLongLongArray *display = rawScalars_;
-    vtkSmartPointer<vtkUnsignedLongLongArray> clamped;
     if (valLo != valHi) {
         const vtkIdType n = rawScalars_->GetNumberOfTuples();
-        clamped = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-        clamped->SetNumberOfComponents(1);
-        clamped->SetNumberOfTuples(n);
-        clamped->SetName(rawScalars_->GetName());
+        if (clamped_->GetNumberOfTuples() != n)
+            clamped_->SetNumberOfTuples(n); // 尺寸恒定时不重分配
         const unsigned long long *in = rawScalars_->GetPointer(0);
-        unsigned long long *out = clamped->GetPointer(0);
+        unsigned long long *out = clamped_->GetPointer(0);
         const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
         const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
         for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
-        display = clamped;
+        clamped_->Modified();
+        display = clamped_;
     }
     vtkImage->GetPointData()->SetScalars(display);
     vtkImage->Modified();
 
-    // 裁剪 → 快照交面板。col/row 塌缩(lower==upper)=该轴全幅：全幅直拷 vtkImage（VOI 不执行），否则跑 VOI 再拷。
+    // 裁剪 → 快照交面板。col/row 塌缩(lower==upper)=该轴全幅：不执行 VOI，直接取 vtkImage。
+    // **快照是浅拷**（2026-09-14，从前是 DeepCopy）：ShallowCopy 只共享数组、一个字节数据都不拷，但给面板一个
+    // 独立的 vtkImageData 外壳——不让两条 VTK 管线共用同一个数据对象。DeepCopy 是跨线程快照设计的遗留，
+    // 同线程用不着。
     const bool colFull = col_.lower() == col_.upper();
     const bool rowFull = row_.lower() == row_.upper();
     const auto image = vtkSmartPointer<vtkImageData>::New();
     if (colFull && rowFull) {
-        image->DeepCopy(vtkImage);
+        image->ShallowCopy(vtkImage);
     } else {
         const int cLo = colFull ? 0 : std::max(0, col_.lower());
         const int cHi = colFull ? cfg_.colMax : std::min(cfg_.colMax, col_.upper());
         const int rLo = rowFull ? 0 : std::max(0, row_.lower());
         const int rHi = rowFull ? cfg_.rowMax : std::min(cfg_.rowMax, row_.upper());
         vtkVOI->SetVOI(cLo, cHi, rLo, rHi, 0, 0);
-        vtkVOI->Update();
-        image->DeepCopy(vtkVOI->GetOutput());
+        vtkVOI->Update();                      // 裁出子块：裁剪本身的变换
+        image->ShallowCopy(vtkVOI->GetOutput());
     }
     panel_->redraw(image);
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "qcustomplot.h"
 
+#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <numeric>
@@ -30,7 +31,7 @@ class QCP2DPanel : public QCustomPlot {
     explicit QCP2DPanel(const int &rowCount, const double &distPerBin, const QColor &curveColor, const bool &yOnLeft,
                         QWidget *parent = nullptr);
 
-    void setData(const QVector<double> &data); // 只换曲线数据，不重绘（借用形——曲线自拷入账）
+    void setData(const QVector<double> &data); // 原地只写变化的那一列，不重绘
     void render(int distLo, int distHi, int valLo, int valHi);        // 施加范围 + 重绘（范围由上层传入，本类不存）
     void applyCrosshair(const int &row);
 
@@ -50,7 +51,6 @@ private:
     int rowCount_;
     double distPerBin_;
     QCPCurve *curve_ = nullptr;
-    QVector<double> curveIdx_, heightIdx_;
     QCPItemStraightLine *hLine_ = nullptr;
     QCPItemEllipse *marker_ = nullptr;
     QCPItemText *label_ = nullptr;
@@ -65,10 +65,10 @@ inline QCP2DPanel::QCP2DPanel(const int &rowCount, const double &distPerBin, con
                                           rowCount_(rowCount),
                                           distPerBin_(distPerBin) {
     curve_ = new QCPCurve(xAxis, yAxis);
-    curveIdx_.resize(rowCount_);
-    std::iota(curveIdx_.begin(), curveIdx_.end(), 0.0);
-    heightIdx_.resize(rowCount_);
-    for (int k = 0; k < rowCount_; ++k) { heightIdx_[k] = k * distPerBin_; }
+    // 序号 t（排序键）与高度 value 出生即定，只在此建一次；此后每帧只改 key（见 setData）。
+    QVector<double> t(rowCount_), heights(rowCount_);
+    std::iota(t.begin(), t.end(), 0.0);
+    for (int k = 0; k < rowCount_; ++k) { heights[k] = k * distPerBin_; }
 
     axisRect()->setupFullAxesBox(true);
     curve_->setPen(QPen(curveColor, 1.5));
@@ -83,7 +83,7 @@ inline QCP2DPanel::QCP2DPanel(const int &rowCount, const double &distPerBin, con
         yAxis2->setLabel("Height (m)");
     }
     setupCrosshair();
-    curve_->setData(curveIdx_, QVector<double>(rowCount_, 0.0), heightIdx_, true);
+    curve_->setData(t, QVector<double>(rowCount_, 0.0), heights, true);
     applyTheme();
 
     connect(this, &QCustomPlot::mouseMove, this, &QCP2DPanel::onMouseMove);
@@ -122,8 +122,13 @@ inline void QCP2DPanel::setupCrosshair() {
     label_->setFont(QFont("Consolas", 9));
 }
 
+// **原地只写 key 一列**（2026-09-14）：从前每帧 setData(t, keys, values) 整容器重建——不变的序号与高度两列
+// 连同风速一起重拷，外加一次容器重分配。QCP 的排序键是 t，改 key 不动顺序，故直接写；QCP 持自己的一份数据
+// 是库的形制，这一列的写入是唯一省不掉的。重绘留给 render。
 inline void QCP2DPanel::setData(const QVector<double> &data) {
-    curve_->setData(curveIdx_, data, heightIdx_, true); // 只更新曲线，重绘留给 render
+    const qsizetype n = std::min<qsizetype>(data.size(), rowCount_);
+    auto it = curve_->data()->begin();
+    for (qsizetype i = 0; i < n; ++i, ++it) it->key = data[i];
 }
 
 // 纯渲染：范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。

@@ -121,6 +121,8 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     // 局部名 specArray：谱数组与"规格"无关，只是本卡的谱恰好也叫 spec，故加后缀避歧义。
     const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
+    // **发出后本数组只读**：GUI 的 VTK3DBase 直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
+    // 与落盘都只许读它。
     emit specReady(specArray);
     if (save)
         AcqSaver::saveSpec(sessionDir, fileStem, specArray, QStringLiteral("CDL"));
@@ -141,8 +143,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
-    const auto profile = WindProfile::Calc(QVector<WindProfile::Input>(ring_.cbegin(), ring_.cend()),
-                                           LidarQConfig::DBinDist);
+    const auto profile = WindProfile::Calc(ring_, LidarQConfig::DBinDist); // 环以 span 交出，只看不拷
     if (!profile)
         return; // 几何退化（含"环里有无效朝向"那一支）
     const QDateTime now = collector->frameTime();

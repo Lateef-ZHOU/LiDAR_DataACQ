@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <QVector>
 
 #include "Algorithm/SO3.h"
@@ -13,8 +14,8 @@
 // 每个高度门的 (u,v,w)，给出水平风速/风向/垂直速度/高度。
 //
 // Input.ws 裸值自持（三十五裁·三补：WindVecPtr 全管线裸值化——"QVector 同是 COW"[用户]，
-// 原 shared_ptr 壳删）：调用方（HfnlWorker）按帧累积 QVector<Input>，各 ws 是 COW 份额、
-// 寿命随元素，Last 帧整体 move 进 Calc——无平行数组、无指针壳、无手搓 zip。
+// 原 shared_ptr 壳删）：调用方（两只 worker）把最近 N 束存在定长环里，Calc 以 span **只看不拷**
+// （2026-09-14；从前要先从环构造一份 QVector<Input>，每束连 optional<WorldModel> 的堆向量一起拷）。
 // ============================================================
 namespace WindProfile
 {
@@ -43,15 +44,15 @@ namespace WindProfile
         QVector<double> high;   ///< 高度 (m)
     };
 
-    // 反演：beams 按值收（move 入）。N<4 / 伪逆奇异 / ws 空或长度不一 → 返回空 optional。
+    // 反演：beams 以 span 只读借看（调用方的环，零拷贝）。N<4 / 伪逆奇异 / ws 空或长度不一 → 返回空 optional。
     //   （三十五裁·再补裸值化 [用户："QVector 同是 COW"]：原 unique_ptr<const Result> 壳删——
     //   Result 四列皆 COW 值类，optional 即"有无"信号，消费端 result. 拼写不变。）
     //   gateSpacingMeters 必须与 ws 所属通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
     [[nodiscard]] inline std::optional<Result>
-    Calc(const QVector<Input> beams, const double gateSpacingMeters)
+    Calc(const std::span<const Input> beams, const double gateSpacingMeters)
     {
         constexpr double kPi = SO3::kPi;
-        const int N = beams.size();
+        const int N = static_cast<int>(beams.size());
         if (N < kBeams) return std::nullopt;
         for (const auto &b : beams)
             if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 实测出了图册）→ 整组不反演
