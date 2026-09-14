@@ -203,13 +203,14 @@ inline void VTK3DPanel::setData(vtkSmartPointer<vtkUnsignedLongLongArray> spec) 
 inline void VTK3DPanel::render(const int rowLo, const int rowHi, const int colLo, const int colHi,
                                const qint64 valLo, const qint64 valHi) {
     // ── 值域：两端相等不钳，直接用原始（曲面不留洞）；否则钳进复用缓冲，原始谱只读 ──
+    const bool valFixed = valLo != valHi;
+    const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
+    const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
     vtkUnsignedLongLongArray *display = raw_;
-    if (valLo != valHi) {
+    if (valFixed) {
         const vtkIdType n = raw_->GetNumberOfTuples();
         const unsigned long long *in = raw_->GetPointer(0);
         unsigned long long *out = clamped_->GetPointer(0);
-        const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
-        const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
         for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
         clamped_->Modified();
         display = clamped_;
@@ -228,18 +229,27 @@ inline void VTK3DPanel::render(const int rowLo, const int rowHi, const int colLo
 
     // ── 抬曲面 + 归一定标 + 重画 ──
     vtkSurfWarp->Update();
-    const double *bounds = vtkSurfWarp->GetOutput()->GetBounds(); // 大小从数据（曲面包围盒）推理
+    const double *bounds = vtkSurfWarp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
+    // **z 刻度**（2026-09-14 用户裁定）：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，
+    // 帧间强弱直接看曲面高度和颜色；两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
+    const double zLo = valFixed ? static_cast<double>(lo) : bounds[4];
+    const double zHi = valFixed ? static_cast<double>(hi) : bounds[5];
     const double colFactor = bounds[1] == bounds[0] ? kAbsColSize : kAbsColSize / (bounds[1] - bounds[0]);
     const double rowFactor = bounds[3] == bounds[2] ? kAbsRowSize : kAbsRowSize / (bounds[3] - bounds[2]);
-    const double valFactor = bounds[5] == bounds[4] ? kAbsValSize : kAbsValSize / (bounds[5] - bounds[4]);
-    vtkSurfMapper->SetScalarRange(bounds[4], bounds[5]);
+    const double valFactor = zHi == zLo ? kAbsValSize : kAbsValSize / (zHi - zLo);
+    const double posX = -(bounds[0] + bounds[1]) / 2.0 * colFactor;
+    const double posY = -(bounds[2] + bounds[3]) / 2.0 * rowFactor;
+    const double posZ = -(zLo + zHi) / 2.0 * valFactor;
+    vtkSurfMapper->SetScalarRange(zLo, zHi);
     vtkSurfActor->SetScale(colFactor, rowFactor, valFactor);
-    vtkSurfActor->SetPosition(-(bounds[0] + bounds[1]) / 2.0 * colFactor, -(bounds[2] + bounds[3]) / 2.0 * rowFactor,
-                              -(bounds[4] + bounds[5]) / 2.0 * valFactor);
-    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
-    vtkCubeAxes->SetXAxisRange(bounds + 0);
-    vtkCubeAxes->SetYAxisRange(bounds + 2);
-    vtkCubeAxes->SetZAxisRange(bounds + 4);
+    vtkSurfActor->SetPosition(posX, posY, posZ);
+    // 坐标盒按刻度范围算（不取 actor 包围盒：锁刻度时数据可能只占盒子的一部分）
+    vtkCubeAxes->SetBounds(bounds[0] * colFactor + posX, bounds[1] * colFactor + posX,
+                           bounds[2] * rowFactor + posY, bounds[3] * rowFactor + posY,
+                           zLo * valFactor + posZ, zHi * valFactor + posZ);
+    vtkCubeAxes->SetXAxisRange(bounds[0], bounds[1]);
+    vtkCubeAxes->SetYAxisRange(bounds[2], bounds[3]);
+    vtkCubeAxes->SetZAxisRange(zLo, zHi);
     vtkRender->ResetCameraClippingRange();
     renderWindow()->Render();
 }
