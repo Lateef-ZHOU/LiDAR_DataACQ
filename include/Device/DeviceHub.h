@@ -34,6 +34,13 @@ public:
         : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
           lidarq450_(LidarQGeometry::Geo450x200, this), lidarq640_(LidarQGeometry::Geo640x128, this)
     {
+        // 设备标识（ASCII，2026-09-14）：落盘会话目录名带上它，同一任务两台同型号卡不撞名。
+        // 界面显示名（视强云台 / 国耀采集卡 450×200 …）另在窗口里，不混用——显示名带空格与 ×，不宜进路径。
+        sqaf_.setObjectName(QStringLiteral("Sqaf"));
+        mczt_.setObjectName(QStringLiteral("Mczt"));
+        hfnl_.setObjectName(QStringLiteral("Hfnl"));
+        lidarq450_.setObjectName(QStringLiteral("LidarQ450"));
+        lidarq640_.setObjectName(QStringLiteral("LidarQ640"));
     }
 
     // ── 型号级出借（型号专属 UI 用）────────────────────────────────────────────

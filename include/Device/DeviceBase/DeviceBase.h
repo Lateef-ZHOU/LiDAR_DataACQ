@@ -52,7 +52,7 @@ public:
     [[nodiscard]] virtual QList<QWidget *> charts() = 0;
     [[nodiscard]] virtual QList<CollapsibleSection *> makeSections() = 0;
 
-    // 锁兜底。此时协程必已先亡（RUNManager 声明序）→ promote 空 → 静默（促调链上现挂着
+    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构）→ promote 空 → 静默（促调链上现挂着
     // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
     ~DeviceBase() override { releaseLock(); }
 

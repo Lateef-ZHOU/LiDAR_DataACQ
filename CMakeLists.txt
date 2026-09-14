@@ -155,7 +155,7 @@ set(INCLUDE_FILES
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/RUNManager.h
+        ${CMAKE_SOURCE_DIR}/include/RUNManager/AcqTask.h
 
         # Algorithm（按服务拆分的静态算法集，原 LidarToolkit）
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
@@ -176,7 +176,7 @@ set(SRC_FILES
         # Dock 面板：纯头实现（DAQ/GMB/RUN/PLTDock.h，无 .cpp）
         # 图表 widget（DockWidget/ChartWidget 子目录，纯头实现，无 .cpp）
 
-        # RUN（RUNManager 现为 header-only，无 .cpp）
+        # RUN（AcqTask 为 header-only，无 .cpp）
 
         # hfnlDAQ 处理层 / Algorithm（HfnlWorker / HfnlSaver / 五个算法头现为 header-only，无 .cpp）
 

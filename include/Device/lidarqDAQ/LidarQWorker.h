@@ -94,11 +94,9 @@ private:
 // rawData 那条已整体处决（见 AcqSaver 类注）。
 // **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户 2026-09-04
 // 定名）——遂与国实卡的通道名对齐：`Rawspec/CDL_<ts>.bin` 与 `Windprofile/CDL_<session>.txt`。
-// ⚠ **与国实卡同名，落盘目录相同则会撞车**：sessionDir 由 sessionTime + tag 现算，两卡若被同一
-//   次 RUN 以同一 tag 驱动，谱文件靠 frameTime 毫秒尚能错开，但**风廓线那份文件名里没有
-//   frameTime**（`Windprofile/CDL_<sessionDir>.txt`），会**互相覆盖**。当前无害——LidarQ 还没接
-//   进 RUNManager，两卡不会同时跑；多设备 UI 重做时必须解决（给 tag 加设备标识，或让 sessionDir
-//   带上型号）。
+// **与国实卡同名不再撞车**（2026-09-14 解决）：风廓线文件名里没有 frameTime（`Windprofile/CDL_<sessionDir>.txt`），
+//   从前两卡同 tag 同刻会互相覆盖；如今任务（AcqTask）与采集测试的 sessionDir 都带**该卡的 objectName**
+//   （装配根起的 ASCII 标识，如 LidarQ450 / LidarQ640），一卡一目录。
 // **径向风照落**（2026-09-04 更正）：从前以为那条是国实卡专属（HOM/CDL 四列硬编 JSON 键），
 // 实为把参考工程的缺失当成了本卡的属性——参考是早期版本没写这些图，不代表卡没有这些量。
 // 族级 AcqSaver::saveRadialWind 现收通道名单，本卡传一路即可。

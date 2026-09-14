@@ -226,7 +226,7 @@ private:
                 co_return false;
             }
             consume(lock, framed[0].collector, std::nullopt, saveRoot,
-                    AcqSaver::sessionDir(sessionTime, QStringLiteral("HfnlTest")), /*sync=*/false);
+                    AcqSaver::sessionDir(sessionTime, objectName() + QStringLiteral("Test")), /*sync=*/false);
         }
     }
 

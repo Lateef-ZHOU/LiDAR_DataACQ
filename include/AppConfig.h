@@ -14,7 +14,7 @@
 // 型号页直读——本文件对型号零依赖。
 //
 // 【未来去向（用户 2026-07-06 预留，暂维持，等 UI 革新）】剩余两类的归宿已有方向：
-//   · RUN 编排/标定默认（RUNFixedAxis / RUNFourAxis / SiteCalib）→ 可搬进 RUNManager（编排域）；
+//   · RUN 编排/标定默认（RUNFixedAxis / RUNFourAxis / SiteCalib）→ 可搬进 AcqTask（编排域）；
 //   · 连接默认（DAQNetwork / GMBSerial）→ 可继续搬进各 Device（连接 Dock 目前跨型号公用，
 //     能维持多久未定）。届时本文件消亡，"应用级宪法"这一层退位给域内宪法。
 //
@@ -53,7 +53,7 @@ namespace AppConfig {
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
-        // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
+        // settleSec（沉降等待）：2026-09-14 起为任务开始时的参数（AcqTask::start* 的 settleSec，任务页右栏给）。
         // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFixedAxis
 

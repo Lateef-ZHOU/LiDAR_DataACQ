@@ -1,0 +1,351 @@
+#pragma once
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+#include <QDateTime>
+#include <QObject>
+#include <QString>
+#include <QVector>
+#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
+#include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由本层算好交 consume）
+#include "Device/DAQCollector.h"          // 采集卡族收集器标签（consume 的成品那一半）
+#include "Device/DAQDevice.h"             // DAQDeviceBase（族级设备口）
+#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
+#include "Device/GMBCollector.h"          // 云台族收集器（到位斗，交 worldOf 换世界朝向）
+#include "Device/GMBDevice.h"             // GMBDeviceBase
+#include "RUNManager/RunPlan.h"           // FixedAxisPlan / FourAxisPlan
+
+// ============================================================
+// AcqTask — **一个采集任务**：一台云台 + 多张采集卡 + 一个协程槽（2026-09-14 由 RUNManager 拆来）。
+//
+// **为什么是"任务对象"而不是"管理器"**：软件要支持多个任务同时跑（例：铭辰配国实、视强配两台国耀）。
+// 从前的 RUNManager 构造时绑死一台云台一张卡、只有一个协程槽，形状就是"全局唯一的编排器"。如今一个任务
+// 一个对象，任务页只是它的界面；日后"＋ 新任务"就是多造几个，本类一个字不改。任务之间的互斥全交设备锁。
+//
+// **设备不在构造时绑定，每次开始时交进来**：任务页右栏选的云台与采集卡是运行参数，与方位角、累积时间同属
+// 一次开始的快照——开始时生成斗集合，参数就定了，运行中改右栏不影响本次（用户 2026-09-14）。
+// 只认设备族，不认型号（2026-09-06 起未变）。
+//
+// **三条协程，三种任务形状**（遍历顺序与同步位不同，内循环同形）：
+//   · 定轴  runFixed —— 到位一次，此后原地连续采集。永不发同步位（一个方位解不出风廓线），整条 run 一个会话；
+//   · 循环四轴 runCycle —— 0,1,2,3 循环，同步位打在末束。轮末跨零绕回近一圈；
+//   · 蛇形四轴 runSnake —— 0,1,2,3,2,1,0,… 往复，同步位打在两个端点（首束除外），省掉轮末那一跳。
+// 内循环：云台前往 → 沉降 → **全部采集卡同时开采、全部到齐**（RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
+// 三条各自成篇是自觉的取舍：子协程形当年被否过（一帧一令牌，子 promise 的令牌过不了 lockMatches）。
+//
+// **拿锁一次锁全体**：TryLock(任务名, {云台, 卡…})，占用者名字就是任务名（合集栏据此显示谁在用）。
+// 拿锁后每张卡 prepare 一次（国耀卡在此下发累积时间），任一张失败整任务放弃。
+//
+// **停止只有一种：立即停止**（2026-09-14 用户裁定：删掉"本轮采完后停止"——价值不高、状态维护成本高、易出 bug）。
+// 协程槽 reset → ~DeviceCoro 经令牌唤醒当前挂起的等待器 → 等待器析构撤单 → co_return → 放锁。
+// **不向界面推送结束**：任务页在点开始 / 停止时自己问 running() 刷新（用户定）；协程因失败自行结束时，
+// 界面要到下次点击才看得到，原因在日志里。
+//
+// **落盘**：saveRoot 空 = 不落盘。会话目录名 = 该组开始时刻 + **该卡的 objectName**（装配根起的 ASCII 标识，
+// 如 LidarQ450）——同一任务两台同型号卡从此不撞名。
+//
+// **安装标定不再由本类写**：从前每次开始采集都先 setMounting（旧 UI 的忠实照搬，注里挂着 TODO）；
+// 如今标定在设备页"安装标定"里设，本类只读（经 moveTo / worldOf）。
+//
+// **寿命**：协程持设备引用，本对象必须先于设备析构（窗口成员序：装配根在前、任务在后）。
+// ============================================================
+class AcqTask final : public QObject
+{
+public:
+    using Cards = std::vector<std::reference_wrapper<DAQDeviceBase>>;
+
+    // name = 任务名（拿锁时作占用者名字）；showMsg = 任务日志出口（任务页给）。
+    AcqTask(QString name, std::function<void(const QString &)> showMsg, QObject *parent = nullptr)
+        : QObject(parent), name_(std::move(name)), showMsg_(std::move(showMsg))
+    {
+    }
+
+    // 协程在跑吗（任务页点开始 / 停止时刷新用；协程自行结束不推送，见类注）。
+    [[nodiscard]] bool running() const { return coro_ && !coro_->done(); }
+
+    // ── 三个入口：先查槽空闲与卡数，再就地建计划（下单即快照），计划无效就不开 ──────────────
+    // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
+    bool startFixed(GMBDeviceBase &gmb, Cards cards, const double worldAzimuth, const double worldElevation,
+                    const int settleSec, const int accumSec, std::optional<QString> saveRoot)
+    {
+        if (!ready(cards))
+            return false;
+        FixedAxisPlan plan(worldAzimuth, worldElevation, gmb);
+        if (!planValid(plan.valid()))
+            return false;
+        coro_.reset(new DeviceCoro(
+            runFixed(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
+        return true;
+    }
+
+    bool startCycle(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
+                    const double worldElevation, const int settleSec, const int accumSec,
+                    std::optional<QString> saveRoot)
+    {
+        if (!ready(cards))
+            return false;
+        FourAxisPlan plan(worldAzimuths, worldElevation, gmb);
+        if (!planValid(plan.valid()))
+            return false;
+        coro_.reset(new DeviceCoro(
+            runCycle(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
+        return true;
+    }
+
+    bool startSnake(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
+                    const double worldElevation, const int settleSec, const int accumSec,
+                    std::optional<QString> saveRoot)
+    {
+        if (!ready(cards))
+            return false;
+        FourAxisPlan plan(worldAzimuths, worldElevation, gmb);
+        if (!planValid(plan.valid()))
+            return false;
+        coro_.reset(new DeviceCoro(
+            runSnake(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
+        return true;
+    }
+
+    // 立即停止（唯一的停止方式，见类注）。槽空时 reset 是空动作。
+    void stop()
+    {
+        coro_.reset();
+        showMsg_("任务已停止");
+    }
+
+private:
+    using DaqOrders = RunAwaiter<DAQDeviceBase>::Orders;
+    using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
+
+    // ── 前置检查 ────────────────────────────────────────────────────────────
+    [[nodiscard]] bool ready(const Cards &cards)
+    {
+        if (running())
+        {
+            showMsg_("任务正在进行中");
+            return false;
+        }
+        if (cards.empty())
+        {
+            showMsg_("至少选一张采集卡");
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool planValid(const bool valid)
+    {
+        if (!valid)
+            showMsg_("计划无效：目标角越界，或经安装标定换算后云台够不着，已拒绝开始");
+        return valid;
+    }
+
+    // ── 三条协程共用的非挂起片段 ─────────────────────────────────────────────
+    // 拿锁名单：云台 + 全部卡（卡数开始时才知道，故走 TryLock 的运行期名单形）。
+    [[nodiscard]] static std::vector<std::reference_wrapper<DeviceBase>> lockList(GMBDeviceBase &gmb,
+                                                                                   const Cards &cards)
+    {
+        std::vector<std::reference_wrapper<DeviceBase>> devs{gmb.device()};
+        devs.reserve(cards.size() + 1);
+        for (DAQDeviceBase &card : cards)
+            devs.emplace_back(card.device());
+        return devs;
+    }
+
+    // 拿锁后逐卡准备（国耀卡在此下发累积时间）；任一张失败即整任务放弃。
+    [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::weak_ptr<const DeviceLock> &lock)
+    {
+        for (DAQDeviceBase &card : cards)
+            if (!card.prepare(accumSec, lock))
+            {
+                showMsg_(QString("采集卡 %1 准备失败（参数未下发 / 设备未连接）").arg(card.device().objectName()));
+                return false;
+            }
+        return true;
+    }
+
+    // 全部卡同时下单的名单（交 RunAwaiter，全部到齐才恢复）。
+    [[nodiscard]] static DaqOrders acquireAll(const Cards &cards, const int accumSec)
+    {
+        DaqOrders orders;
+        orders.reserve(cards.size());
+        for (DAQDeviceBase &card : cards)
+            orders.push_back({card, card.acquire(accumSec)});
+        return orders;
+    }
+
+    // 逐卡交付：云台斗先经族口 worldOf 换成世界朝向（算一次，全卡共用——同一束同一个指向）。
+    // 设备与它的成品在名单里成对，不靠下标对号。验锁在 consume 内。
+    static void deliver(const std::weak_ptr<const DeviceLock> &lock, const DaqOrders &framed,
+                        const GmbOrders &moved, const GMBDeviceBase &gmb,
+                        const std::optional<QString> &saveRoot, const QDateTime &sessionTime, const bool sync)
+    {
+        const auto pose = gmb.worldOf(moved[0].collector);
+        for (const auto &o : framed)
+            o.dev.consume(lock, o.collector, pose, saveRoot,
+                          AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);
+    }
+
+    [[nodiscard]] static QString saveHint(const std::optional<QString> &saveRoot)
+    {
+        return saveRoot ? QStringLiteral("（落盘）") : QStringLiteral("（不落盘）");
+    }
+
+    // ╔══ 定轴：到位一次，原地死循环采集 ════════════════════════════════════╗
+    // 云台不再动，故那只到位斗**一直复用**——朝向恒定。永不发同步位，整条 run 共用一个会话时刻。
+    DeviceCoro runFixed(GMBDeviceBase &gmb, Cards cards, FixedAxisPlan plan, int settleSec, int accumSec,
+                        std::optional<QString> saveRoot)
+    {
+        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
+        if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
+        {
+            showMsg_("云台 / 采集卡 已被占用或未连接");
+            co_return false;
+        }
+        if (!prepareAll(cards, accumSec, lock))
+            co_return false;
+
+        // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是云台系目标角——斗自报。
+        const auto &c = plan.target();
+        const auto g = c->commanded();
+        showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+        const auto moved = co_await RunAwaiter{gmb, c};
+        if (moved.empty())
+        {
+            showMsg_("云台 失败 / 设备断开 / 任务停止");
+            co_return false;
+        }
+        if (settleSec > 0)
+        {
+            showMsg_(QString("沉降等待 (%1 秒)...").arg(settleSec));
+            if (!co_await SleepAwaiter(settleSec * 1000)) // falsy = 没睡满 = 被打断
+            {
+                showMsg_("沉降等待被取消");
+                co_return false;
+            }
+        }
+
+        const QDateTime sessionTime = QDateTime::currentDateTime(); // 一次凝视 = 一个会话
+        while (true)
+        {
+            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            if (framed.empty())
+            {
+                showMsg_("采集卡 失败 / 设备断开 / 任务停止");
+                co_return false;
+            }
+            deliver(lock, framed, moved, gmb, saveRoot, sessionTime, /*sync=*/false);
+        }
+    }
+
+    // ╔══ 循环四轴：0,1,2,3 循环，同步位打在末束 ═════════════════════════════╗
+    // 轮末从 3 回到 0 要跨零（本云台无滑环），那一跳落在测量窗口之外。
+    DeviceCoro runCycle(GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
+                        std::optional<QString> saveRoot)
+    {
+        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
+        if (lock.expired())
+        {
+            showMsg_("云台 / 采集卡 已被占用或未连接");
+            co_return false;
+        }
+        if (!prepareAll(cards, accumSec, lock))
+            co_return false;
+
+        QDateTime sessionTime = QDateTime::currentDateTime();
+        for (int i = 0;; i = (i + 1) % FourAxisPlan::kBeams)
+        {
+            const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
+            const auto &c = plan[i];
+            const auto g = c->commanded(); // 云台系目标角（斗自报）
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+            const auto moved = co_await RunAwaiter{gmb, c};
+            if (moved.empty())
+            {
+                showMsg_("云台 失败 / 设备断开 / 任务停止");
+                co_return false;
+            }
+            if (settleSec > 0 && !co_await SleepAwaiter(settleSec * 1000))
+            {
+                showMsg_("沉降等待被取消");
+                co_return false;
+            }
+            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            if (framed.empty())
+            {
+                showMsg_("采集卡 失败 / 设备断开 / 任务停止");
+                co_return false;
+            }
+            deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
+            if (sync)
+                sessionTime = QDateTime::currentDateTime(); // 一组一个会话目录
+        }
+    }
+
+    // ╔══ 蛇形四轴：0,1,2,3,2,1,0,… 往复，同步位打在两个端点 ══════════════════╗
+    // 序列即 0,1,2,3,2,1,0,1,2,3,… —— 首束（那个 0）不发同步位，此后每到端点发一次。
+    // **两次同步之间恰好 kBeams−1 束**，而处理器的环有 kBeams 格，活下来的那一格正好是另一个端点
+    // ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
+    DeviceCoro runSnake(GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
+                        std::optional<QString> saveRoot)
+    {
+        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
+        if (lock.expired())
+        {
+            showMsg_("云台 / 采集卡 已被占用或未连接");
+            co_return false;
+        }
+        if (!prepareAll(cards, accumSec, lock))
+            co_return false;
+
+        QDateTime sessionTime = QDateTime::currentDateTime();
+        int i = 0, step = 1;
+        for (bool first = true;; first = false)
+        {
+            // 首束不发同步位：环这时还没写满 kBeams 格，发了就是拿半组去反演。
+            const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
+            const auto &c = plan[i];
+            const auto g = c->commanded(); // 云台系目标角（斗自报）
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+            const auto moved = co_await RunAwaiter{gmb, c};
+            if (moved.empty())
+            {
+                showMsg_("云台 失败 / 设备断开 / 任务停止");
+                co_return false;
+            }
+            if (settleSec > 0 && !co_await SleepAwaiter(settleSec * 1000))
+            {
+                showMsg_("沉降等待被取消");
+                co_return false;
+            }
+            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            if (framed.empty())
+            {
+                showMsg_("采集卡 失败 / 设备断开 / 任务停止");
+                co_return false;
+            }
+            deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
+            if (sync)
+                sessionTime = QDateTime::currentDateTime();
+            // 端点掉头：末束 → 往下，0 → 往上。
+            if (i == FourAxisPlan::kBeams - 1)
+                step = -1;
+            else if (i == 0)
+                step = 1;
+            i += step;
+        }
+    }
+
+    // （内循环"前往 → 沉降 → 全卡同采 → 交付"在三条协程里各写一遍，**不抽成子协程**：取消铃登记在
+    //  当前挂起那一帧的令牌上，子协程帧的令牌不是外层拿锁的那一枚——一帧一令牌，同 RUNManager 时代的否决案。）
+
+    const QString name_; // 任务名：拿锁时作占用者名字
+    const std::function<void(const QString &)> showMsg_;
+    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。
+    std::unique_ptr<DeviceCoro> coro_;
+};

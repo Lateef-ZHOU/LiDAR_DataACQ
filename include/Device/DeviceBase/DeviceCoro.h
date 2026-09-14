@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm> // ranges::all_of（判齐谓词）
+#include <concepts>  // derived_from（TryLock 变参形的钉扣）
 #include <coroutine>
 #include <functional>
 #include <memory>
@@ -14,7 +15,7 @@
 // ============================================================
 // DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器三家。
 // 把设备栈的寿命形状 API 翻译成 `co_await RunAwaiter{...}` 一行（单台，或同族任意型号名单）；面向
-// 调用方，对编排零认知——RUNManager 只是第一个消费者。
+// 调用方，对编排零认知——任务对象 AcqTask 与设备页的控制协程都是它的消费者。
 // 等待器只管**一次**等待，交出的果一律"出生态即没成"（`AwaiterBase<DataT>` 对 DataT 的唯一
 // 约定）：TryLock 交**本帧令牌**（空 = 没锁上）、Sleep 交 bool、Run 交回收齐的那批斗（有空格
 // = 没成）。run 的可靠性是 Device 内政（看门狗换斗重发，超时不出协程）——协程循环只为多帧 /
@@ -275,7 +276,14 @@ public:
     // holder = 占用者名字（发起协程的一方给：设备页交"设备控制"，任务交任务名），逐台透传给 tryLock，只作显示
     // （2026-09-14 用户提议：谁占着写在锁上，界面现问即得，无状态维护负担）。
     template <typename... Devs>
+        requires(std::derived_from<Devs, DeviceBase> && ...)
     explicit TryLock(QString holder, Devs &...devs) : holder_(std::move(holder)), devs_{devs...} {}
+
+    // 运行期名单形（2026-09-14 多卡任务：卡数开始时才知道）。调用面用圆括号：`TryLock(名字, 名单)`。
+    TryLock(QString holder, std::vector<std::reference_wrapper<DeviceBase>> devs)
+        : holder_(std::move(holder)), devs_(std::move(devs))
+    {
+    }
 
 private:
     // 挂起钩子（基类 NVI 调用）：逐台发牌，全员成功才交 true；恒返 false 不挂起。
@@ -412,6 +420,12 @@ public:
     // 多台 join：花括号名单形，同族任意型号任意台数（型号已擦到族基，名单天然同质）。
     // **本器独持强份额、诸铃只弱观测**——那一跳 promote 同时答"等待器还在吗"与"账本在哪"。
     RunAwaiter(std::initializer_list<Order> orders) : orders_(orders)
+    {
+    }
+
+    // 运行期名单形（2026-09-14 多卡任务：卡数开始时才知道）。调用面用圆括号：
+    // `co_await RunAwaiter<DAQDeviceBase>(orders)`——花括号会先试 initializer_list 那一口。
+    explicit RunAwaiter(Orders orders) : orders_(std::move(orders))
     {
     }
 
