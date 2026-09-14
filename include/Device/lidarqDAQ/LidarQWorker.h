@@ -121,7 +121,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     // 局部名 specArray：谱数组与"规格"无关，只是本卡的谱恰好也叫 spec，故加后缀避歧义。
     const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
-    // **发出后本数组只读**：GUI 的 3D 面板（VTK3DPanel::setData）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
+    // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
     // 与落盘都只许读它。
     emit specReady(specArray);
     if (save)

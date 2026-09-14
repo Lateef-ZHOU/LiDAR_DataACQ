@@ -96,16 +96,16 @@ private:
 };
 
 // ============================================================
-// VTK3DPanel — 3D 功率谱面板（VTK：数据源 → 钳值 → 按下标转网格 → warp → mapper → actor → GL）
+// VTK3DPanel — 3D 功率谱面板（VTK：数据源 → [钳值] → 按下标转网格 → warp → mapper → actor → GL）
 //
-// **范围的执行全在本类**（2026-09-14 用户裁定，与 QCP2DPanel 同形）：setData(谱) 只换数据源、不重绘；
-// render(距离门范围, 频率范围, 值域) 施加范围并重绘。值域钳进复用缓冲，距离门 / 频率范围交几何过滤器按下标只转
-// 那一块格点。范围不存——每次 render 由上层读参数传入，真源只在上层参数对象。
-// "范围两端相等 = 该轴全幅 / 值域不钳"与"夹到数据维度内"也归本类：那是怎么执行范围，不是要什么范围。
-// applyColorMap(cmap) 只换 LUT + 重画（不存）。
-//
-// **每帧没有搬运，只有必要的变换**：setData 接住 worker 的份额（不拷；worker 发出后只读，契约写在 emit 处）→
-// [设了值域] 钳进复用缓冲 → 几何过滤器只转范围内格点（下标不平移，坐标轴读数即原始下标）→ warp 抬成曲面。
+// **两个更新口**（2026-09-14 用户裁定）：
+//   · setRange(距离门, 频率)：设几何过滤器 extent → 重建坐标 → 重画。
+//   · setData(原始谱, 值域)：数据到了、值域变了都走这里 → 重算钳值（不钳则直接接原始谱）→ 重建坐标 → 重画。
+//     两种触发签名本就相同；砍掉"是否全范围才重建坐标"的判断、无条件重建，换来合并成一口。
+//     原始谱由上层持有、每次带来（钳值须从原始数据生成，本类不另存）；值域本类记下，setRange 重建坐标时要用它锁 z 刻度。
+// 两件工具：applyClamp 从原始谱**生成**钳后数据并替换图像数据源（绝不改原始谱）；rebuildAxes 抬曲面、定标、立坐标盒。
+// "两端相等 = 该轴全幅 / 值域不钳"与"夹到数据维度内"归本类：那是怎么执行范围，不是要什么范围。
+// z 刻度：设了值域锁在 [valLo, valHi]；两端相等按钳后数据实际两端自适应。applyColorMap(cmap) 只换 LUT + 重画。
 // ============================================================
 class VTK3DPanel : public QVTKOpenGLNativeWidget {
     Q_OBJECT
@@ -113,14 +113,17 @@ public:
     // colCount = 频率点数（图像 X 维），rowCount = 距离门数（图像 Y 维）。
     VTK3DPanel(int colCount, int rowCount, QWidget *parent = nullptr);
 
-    // 只换数据源，不重绘（重绘留给 render）。**接住份额不拷**；空份额或尺寸对不上本图维度则不收。
-    // 形参与 worker 信号同型（非 const 指向物）：VTK 的 SetScalars 不收 const。
-    void setData(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
-    // 施加范围 + 重绘（范围由上层传入，本类不存）。各范围两端含端点。
-    void render(int rowLo, int rowHi, int colLo, int colHi, qint64 valLo, qint64 valHi);
+    // 距离门 / 频率范围变了：设 extent → 重建坐标 → 重画。各范围两端含端点。
+    void setRange(int rowLo, int rowHi, int colLo, int colHi);
+    // 数据到了或值域变了：钳值 → 重建坐标 → 重画。原始谱**不拷、只读**；空份额或尺寸对不上本图维度则整次不收（值域也不记）。
+    // 指向物非 const：VTK 的 SetScalars 不收 const。
+    void setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, qint64 valLo, qint64 valHi);
     void applyColorMap(const ColorMap &cmap) const; // 颜色图变了 → 换 LUT + 重画（cmap 每次传入，面板不存）
 
 private:
+    // 两端相等：图像直接接原始谱；否则钳进复用缓冲、图像改接缓冲。原始谱只读。
+    void applyClamp(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, qint64 valLo, qint64 valHi);
+    void rebuildAxes(); // warp → 包围盒 → 缩放 / 中心 / 上色范围 / 坐标盒（z 刻度读 valLo_ / valHi_）
     void applyTheme() const;
 
     // 曲面各轴归一后拉满到的目标视觉尺寸（编译期常量，非成员状态）。
@@ -129,10 +132,10 @@ private:
     static constexpr double kAbsValSize = 0.75;
 
     const int colCount_, rowCount_;
+    qint64 valLo_ = 0, valHi_ = 0; // 当前值域（两端相等 = 不钳、z 自适应）；只由 setData 写，rebuildAxes 读
 
-    vtkSmartPointer<vtkUnsignedLongLongArray> raw_; // 当前数据源（worker 的份额，只读；ctor 起恒非空）
-    vtkNew<vtkUnsignedLongLongArray> clamped_;      // 钳值结果的复用缓冲（每次 render 原地重写，不逐次分配）
-    vtkNew<vtkImageData> image_;                    // 全幅图像：scalars 指向 raw_ 或 clamped_
+    vtkNew<vtkUnsignedLongLongArray> clamped_; // 钳值结果的复用缓冲（出生零谱，兼任首帧前的显示数据）
+    vtkNew<vtkImageData> image_;               // 全幅图像：scalars 指向原始谱或 clamped_
 
     vtkNew<vtkImageDataGeometryFilter> vtkImageGeom; // image_ 的范围内格点 → 网格 polydata（兼任裁剪）
     vtkNew<vtkWarpScalar> vtkSurfWarp;               // 按标量位移成 3D 曲面
@@ -148,16 +151,12 @@ private:
 
 inline VTK3DPanel::VTK3DPanel(const int colCount, const int rowCount, QWidget *parent)
     : QVTKOpenGLNativeWidget(parent), colCount_(colCount), rowCount_(rowCount) {
-    // 数据源零谱起步；图像维度与复用缓冲出生即定。
-    const vtkIdType n = static_cast<vtkIdType>(colCount_) * rowCount_;
-    raw_ = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    raw_->SetNumberOfComponents(1);
-    raw_->SetNumberOfTuples(n);
-    raw_->Fill(0);
+    // 图像维度与复用缓冲出生即定；首帧数据到来前显示零谱。
     clamped_->SetNumberOfComponents(1);
-    clamped_->SetNumberOfTuples(n);
+    clamped_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
+    clamped_->Fill(0);
     image_->SetDimensions(colCount_, rowCount_, 1); // X=频率(colCount) × Y=距离门(rowCount)
-    image_->GetPointData()->SetScalars(raw_);
+    image_->GetPointData()->SetScalars(clamped_);
 
     // 管线一次接好：image_ 原地改 + Modified()，几何过滤器凭修改时间戳重算，不必逐帧 SetInputData。
     vtkImageGeom->SetInputData(image_);
@@ -193,32 +192,8 @@ inline VTK3DPanel::VTK3DPanel(const int colCount, const int rowCount, QWidget *p
     applyTheme();
 }
 
-inline void VTK3DPanel::setData(vtkSmartPointer<vtkUnsignedLongLongArray> spec) {
-    if (!spec) return; // 空份额：不收（判空归使用端）
-    if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(colCount_) * rowCount_)
-        return; // 尺寸对不上本图维度：不收
-    raw_ = std::move(spec);
-}
-
-inline void VTK3DPanel::render(const int rowLo, const int rowHi, const int colLo, const int colHi,
-                               const qint64 valLo, const qint64 valHi) {
-    // ── 值域：两端相等不钳，直接用原始（曲面不留洞）；否则钳进复用缓冲，原始谱只读 ──
-    const bool valFixed = valLo != valHi;
-    const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
-    const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
-    vtkUnsignedLongLongArray *display = raw_;
-    if (valFixed) {
-        const vtkIdType n = raw_->GetNumberOfTuples();
-        const unsigned long long *in = raw_->GetPointer(0);
-        unsigned long long *out = clamped_->GetPointer(0);
-        for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
-        clamped_->Modified();
-        display = clamped_;
-    }
-    image_->GetPointData()->SetScalars(display);
-    image_->Modified();
-
-    // ── 距离门 / 频率范围：两端相等 = 该轴全幅；否则夹到 [0, 维度−1]。几何过滤器只转这一块格点 ──
+inline void VTK3DPanel::setRange(const int rowLo, const int rowHi, const int colLo, const int colHi) {
+    // 两端相等 = 该轴全幅；否则夹到 [0, 维度−1]。几何过滤器只转这一块格点。
     const bool colFull = colLo == colHi;
     const bool rowFull = rowLo == rowHi;
     const int cLo = colFull ? 0 : std::max(0, colLo);
@@ -226,14 +201,47 @@ inline void VTK3DPanel::render(const int rowLo, const int rowHi, const int colLo
     const int rLo = rowFull ? 0 : std::max(0, rowLo);
     const int rHi = rowFull ? rowCount_ - 1 : std::min(rowCount_ - 1, rowHi);
     vtkImageGeom->SetExtent(cLo, cHi, rLo, rHi, 0, 0);
+    rebuildAxes();
+    renderWindow()->Render();
+}
 
-    // ── 抬曲面 + 归一定标 + 重画 ──
+inline void VTK3DPanel::setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo,
+                                const qint64 valHi) {
+    if (!spec) return; // 空份额：不收（判空归使用端）
+    if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(colCount_) * rowCount_)
+        return; // 尺寸对不上本图维度：不收
+    valLo_ = valLo;
+    valHi_ = valHi;
+    applyClamp(spec, valLo, valHi);
+    rebuildAxes();
+    renderWindow()->Render();
+}
+
+inline void VTK3DPanel::applyClamp(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo,
+                                   const qint64 valHi) {
+    if (valLo == valHi) {
+        image_->GetPointData()->SetScalars(spec); // 不钳：直接接原始谱（曲面不留洞）
+    } else {
+        const vtkIdType n = spec->GetNumberOfTuples();
+        const unsigned long long *in = spec->GetPointer(0);
+        unsigned long long *out = clamped_->GetPointer(0);
+        const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
+        const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
+        for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
+        clamped_->Modified();
+        image_->GetPointData()->SetScalars(clamped_);
+    }
+    image_->Modified(); // 几何过滤器凭修改时间戳重算
+}
+
+inline void VTK3DPanel::rebuildAxes() {
     vtkSurfWarp->Update();
     const double *bounds = vtkSurfWarp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
-    // **z 刻度**（2026-09-14 用户裁定）：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，
-    // 帧间强弱直接看曲面高度和颜色；两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
-    const double zLo = valFixed ? static_cast<double>(lo) : bounds[4];
-    const double zHi = valFixed ? static_cast<double>(hi) : bounds[5];
+    // **z 刻度**：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，帧间强弱直接看曲面高度和颜色；
+    // 两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
+    const bool valFixed = valLo_ != valHi_;
+    const double zLo = valFixed ? static_cast<double>(std::max<qint64>(0, valLo_)) : bounds[4];
+    const double zHi = valFixed ? static_cast<double>(std::max<qint64>(0, valHi_)) : bounds[5];
     const double colFactor = bounds[1] == bounds[0] ? kAbsColSize : kAbsColSize / (bounds[1] - bounds[0]);
     const double rowFactor = bounds[3] == bounds[2] ? kAbsRowSize : kAbsRowSize / (bounds[3] - bounds[2]);
     const double valFactor = zHi == zLo ? kAbsValSize : kAbsValSize / (zHi - zLo);
@@ -251,7 +259,6 @@ inline void VTK3DPanel::render(const int rowLo, const int rowHi, const int colLo
     vtkCubeAxes->SetYAxisRange(bounds[2], bounds[3]);
     vtkCubeAxes->SetZAxisRange(zLo, zHi);
     vtkRender->ResetCameraClippingRange();
-    renderWindow()->Render();
 }
 
 inline void VTK3DPanel::applyColorMap(const ColorMap &cmap) const {
@@ -284,13 +291,14 @@ inline void VTK3DPanel::applyTheme() const {
 // VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 QCP2DBase / WindBarbChart）
 //
 // IS-A QWidget：竖直排列 [ VTK3DPanel 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
-// **简单封装**：自持参数、摆控件、把数据源和范围推给面板；范围怎么执行（钳值、按下标转网格）全在面板。
-// 上层只造出来摆进中央区、把 worker 的谱信号接到 updateSpectrum，零布局代码。
+// **简单封装**：自持参数与最近一帧原始谱份额、摆控件；距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData。
+// 范围怎么执行（钳值、按下标转网格、z 刻度）全在面板。上层只造出来摆进中央区、把 worker 的谱信号接到 updateSpectrum。
 //
 // 演进（均 2026-09-14）：由 VTK3DController + VTKTab 合并而来——原控制器为"日后移到 worker 线程"留路，
 // 快照经 processed(Image) 信号交面板、还登记了 vtkImageData 元类型，那一步从未发生，遂合并；同日去掉三次隐性
 // 拷贝（接住份额、钳值复用缓冲、快照不拷），裁剪由 vtkExtractVOI 改为几何过滤器 SetExtent（VOI 能抽稀、能给
-// 第二个消费者一张裁好的图，几何过滤器都不能——真要时再请回）；最后把钳值与裁剪一并下放面板，与 2D 分层统一。
+// 第二个消费者一张裁好的图，几何过滤器都不能——真要时再请回）；最后把钳值与裁剪一并下放面板，与 2D 分层统一；再拆成
+// setRange / setData 两口（数据与值域共用一口），原始谱份额改由本类持有、每次带给面板。
 // ============================================================
 class VTK3DBase : public QWidget {
     Q_OBJECT
@@ -299,22 +307,22 @@ public:
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
-    // 数据到达 = 换数据源 + 立即按当前参数重渲染（同 QCP2DBase::updateWS）。份额原样递交，判空与尺寸归面板。
+    // 数据到达 = 记下原始谱份额 + 按当前值域交面板。份额原样递交，判空与尺寸归面板。
     void updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray> spec) {
-        panel_->setData(std::move(spec));
-        pushToPanel();
+        spec_ = std::move(spec);
+        pushData();
     }
 
 private:
-    // 读当前参数 → 下发面板重绘。范围真源只此一份（参数对象），面板不留副本、不回报。
+    // 读当前参数 → 下发面板。范围真源只此一份（参数对象），面板不回报。
     // rangeEdited(...) → 无参槽（Qt 允许信号实参多于槽）；receiver = this → 析构自动断连。
-    void pushToPanel() const {
-        panel_->render(row_.lower(), row_.upper(), col_.lower(), col_.upper(), val_.lower(), val_.upper());
-    }
+    void pushRange() const { panel_->setRange(row_.lower(), row_.upper(), col_.lower(), col_.upper()); }
+    void pushData() const { panel_->setData(spec_, val_.lower(), val_.upper()); }
 
     IntRangeForSlider row_, col_;  // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
+    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前为空）
     VTK3DPanel *panel_;            // 布局接管所有权（同 QCP2DBase 的两块面板）
 };
 
@@ -329,9 +337,9 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
       val_("功率谱范围", cfg.valMin, cfg.valMax, m),
       cmap_("颜色图"),
       panel_(new VTK3DPanel(cfg.colMax, cfg.rowMax)) {
-    connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushToPanel);
-    connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushToPanel);
-    connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::pushToPanel);
+    connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
+    connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
+    connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::pushData);
     // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::applyColorMap);
 
@@ -373,6 +381,6 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     v->addWidget(panel_, 1); // GL 面板撑满上方
     v->addWidget(ctrl);
 
-    pushToPanel();                        // 首帧零谱几何（按初始参数立好范围）
+    pushRange();                          // 按初始参数立好距离门 / 频率范围（首帧前零谱；值域随首帧数据带来）
     panel_->applyColorMap(cmap_.value()); // 初始颜色图
 }
