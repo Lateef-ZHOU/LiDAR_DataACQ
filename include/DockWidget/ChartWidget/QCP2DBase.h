@@ -29,8 +29,9 @@ class QCP2DPanel : public QCustomPlot {
     explicit QCP2DPanel(const int &rowCount, const double &distPerBin, const QColor &curveColor, const bool &yOnLeft,
                         QWidget *parent = nullptr);
 
-    void setData(const QVector<double> &data); // 原地只写变化的那一列，不重绘
-    void render(int distLo, int distHi, int valLo, int valHi);        // 施加范围 + 重绘（范围由上层传入，本类不存）
+    // 数据、范围、重绘三件事分开，由 QCP2DBase 自由组合（2026-09-14）。重绘直接用继承来的 QCustomPlot::replot，不另包一层。
+    void setData(const QVector<double> &data);                   // 原地只写变化的那一列，不重绘
+    void setRange(int distLo, int distHi, int valLo, int valHi); // 只设两轴范围，不重绘（范围由上层传入，本类不存）
     void applyCrosshair(const int &row);
 
 signals:
@@ -123,7 +124,7 @@ inline void QCP2DPanel::setupCrosshair() {
 
 // **原地只写 value 一列**（2026-09-14）：每帧 setData(keys, values) 会整容器重建——不变的高度连同数据一起重拷，
 // 外加一次容器重分配。QCPGraph 的排序键是 key（高度），改 value 不动顺序，故直接写；QCP 持自己的一份数据
-// 是库的形制，这一列的写入是唯一省不掉的。重绘留给 render。
+// 是库的形制，这一列的写入是唯一省不掉的。重绘由上层调 replot。
 // **尺寸不对整帧不收**（与 VTK3DPanel::setData 统一）：从前按短者截断，短帧会留下上一帧的尾巴、拼出一条新旧混杂的曲线。
 inline void QCP2DPanel::setData(const QVector<double> &data) {
     if (data.size() != rowCount_) return;
@@ -131,11 +132,10 @@ inline void QCP2DPanel::setData(const QVector<double> &data) {
     for (const double v : data) (it++)->value = v;
 }
 
-// 纯渲染：范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。
-inline void QCP2DPanel::render(const int distLo, const int distHi, const int valLo, const int valHi) {
+// 范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。重绘由上层调 replot。
+inline void QCP2DPanel::setRange(const int distLo, const int distHi, const int valLo, const int valHi) {
     xAxis->setRange(valLo, valHi);   // 值轴（WS / CNR）
     yAxis->setRange(distLo, distHi); // 距离 / 高度轴
-    replot(rpQueuedReplot);
 }
 
 inline void QCP2DPanel::applyCrosshair(const int &row) {
@@ -144,7 +144,7 @@ inline void QCP2DPanel::applyCrosshair(const int &row) {
         return;
     }
     const double curveX = graph_->data()->at(row)->value;
-    const double curveY = (row + 1) * distPerBin_;
+    const double curveY = row * distPerBin_; // 第 k 门从 0 起，高度 k × distPerBin，与曲线构造同一口径
 
     hLine_->point1->setCoords(0, curveY);
     hLine_->point2->setCoords(1, curveY);
@@ -207,7 +207,7 @@ inline void QCP2DPanel::applyTheme() {
 }
 
 inline void QCP2DPanel::onMouseMove(QMouseEvent *event) {
-    const int row = qBound(0, qRound(yAxis->pixelToCoord(event->pos().y()) / distPerBin_) - 1, rowCount_ - 1);
+    const int row = qBound(0, qRound(yAxis->pixelToCoord(event->pos().y()) / distPerBin_), rowCount_ - 1);
     applyCrosshair(row);
     emit rowHovered(row);
 }
@@ -227,17 +227,29 @@ class QCP2DBase : public QWidget {
 
 public slots:
     // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
-    // 数据到达 = 换 data + 立即按当前参数重渲染（数据与范围合并下发，唯一入口在此上层）。
-    void updateWS(const QVector<double> data) const { wsPanel_->setData(data); renderWS(); }   // 递交形：COW 份额按值
-    void updateCNR(const QVector<double> data) const { cnrPanel_->setData(data); renderCNR(); }
+    // 数据到达 = 换 data + 重绘；范围没变，不必重设（递交形：COW 份额按值）。
+    void updateWS(const QVector<double> data) const {
+        wsPanel_->setData(data);
+        wsPanel_->replot(QCustomPlot::rpQueuedReplot);
+    }
+    void updateCNR(const QVector<double> data) const {
+        cnrPanel_->setData(data);
+        cnrPanel_->replot(QCustomPlot::rpQueuedReplot);
+    }
 
 private:
-    // pushToPanel：读当前参数 → 下发给面板重绘。范围真源只此一份（参数对象），面板不留副本、
+    // 范围变了：读当前参数 → 设面板范围 → 重绘。范围真源只此一份（参数对象），面板不留副本、
     // 不回报 → 结构上无 panel→控制 的反向边，杜绝「数据改范围→范围触发重绘→再改范围」的环。
     // rangeEdited(int,int) → 无参槽（Qt 允许信号实参多于槽）；receiver=this → 析构自动断连。
-    void renderWS() const { wsPanel_->render(dist_.lower(), dist_.upper(), ws_.lower(), ws_.upper()); }
-    void renderCNR() const { cnrPanel_->render(dist_.lower(), dist_.upper(), cnr_.lower(), cnr_.upper()); }
-    void renderBoth() const { renderWS(); renderCNR(); } // 距离范围两图共用，改动同刷
+    void applyWSRange() const {
+        wsPanel_->setRange(dist_.lower(), dist_.upper(), ws_.lower(), ws_.upper());
+        wsPanel_->replot(QCustomPlot::rpQueuedReplot);
+    }
+    void applyCNRRange() const {
+        cnrPanel_->setRange(dist_.lower(), dist_.upper(), cnr_.lower(), cnr_.upper());
+        cnrPanel_->replot(QCustomPlot::rpQueuedReplot);
+    }
+    void applyDistRange() const { applyWSRange(); applyCNRRange(); } // 距离范围两图共用，改动同刷
 
     IntRangeForSlider dist_, ws_, cnr_; // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     QCP2DPanel *wsPanel_;
@@ -258,13 +270,12 @@ inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int
     wsPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(30, 144, 255), true);
     cnrPanel_ = new QCP2DPanel(cfg.rowCount, cfg.distPerBin, QColor(255, 100, 50), false);
 
-    connect(&dist_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::renderBoth);
-    connect(&ws_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::renderWS);
-    connect(&cnr_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::renderCNR);
+    connect(&dist_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::applyDistRange);
+    connect(&ws_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::applyWSRange);
+    connect(&cnr_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::applyCNRRange);
     connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
     connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
-    renderWS();  // 初始按当前参数立好轴（暂无数据，曲线为 ctor 里的零值占位）
-    renderCNR();
+    applyDistRange(); // 初始按当前参数立好两图的轴（暂无数据，曲线为 ctor 里的零值占位）
 
     // 两图并排（撑满上方）
     auto *plotRow = new QWidget;
