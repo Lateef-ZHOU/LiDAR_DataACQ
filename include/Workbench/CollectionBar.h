@@ -2,6 +2,7 @@
 #include <QAbstractButton>
 #include <QButtonGroup>
 #include <QColor>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -47,6 +48,14 @@ public slots:
         update();
     }
 
+    // 任务标签的状态（运行中 / 空闲）：点开始 / 停止与切标签页时由窗口喂进来。
+    void setRunning(const bool running)
+    {
+        running_ = running;
+        setToolTip(name_ + (running ? QStringLiteral(" · 运行中") : QStringLiteral(" · 空闲")));
+        update();
+    }
+
 protected:
     void paintEvent(QPaintEvent *) override
     {
@@ -73,9 +82,12 @@ protected:
             p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 5, 5);
         }
 
-        // 状态点：被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）
+        // 状态点：任务运行中琥珀；设备被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）
         p.setPen(Qt::NoPen);
-        p.setBrush(locked_ ? QColor(11, 122, 131) : connected_ ? QColor(43, 134, 83) : pal.color(QPalette::Mid));
+        p.setBrush(running_   ? QColor(154, 91, 19)
+                   : locked_  ? QColor(11, 122, 131)
+                   : connected_ ? QColor(43, 134, 83)
+                                : pal.color(QPalette::Mid));
         p.drawEllipse(QPointF(16, height() / 2.0), 4, 4);
 
         const int x = 30, w = width() - x - 8, half = height() / 2;
@@ -94,29 +106,40 @@ private:
     QString sub_;
     bool connected_ = false;
     bool locked_ = false;
+    bool running_ = false;
 };
 
 // ============================================================
 // CollectionBar — 顶部合集栏（2026-09-14，新工作台）
 //
-// 现在只有"设备"一组：每台设备一个标签，点哪个就切到哪一页（pageRequested 带页码）。
-// 任务组、新增设备 / 任务的入口等任务页与装配根名单做出来再加——不留点了没反应的按钮。
+// 两组：设备（每台一个标签）与任务（第一版固定一个）。点哪个就切到哪一页（pageRequested 带页码）。
+// 新增设备 / 任务的入口还没有——不留点了没反应的按钮。
 // ============================================================
 class CollectionBar final : public QWidget
 {
     Q_OBJECT
 public:
-    explicit CollectionBar(QWidget *parent = nullptr) : QWidget(parent), devices_(new QHBoxLayout)
+    explicit CollectionBar(QWidget *parent = nullptr)
+        : QWidget(parent), devices_(new QHBoxLayout), tasks_(new QHBoxLayout)
     {
         auto *label = new QLabel(QStringLiteral("设备"));
         label->setForegroundRole(QPalette::PlaceholderText);
+        auto *separator = new QFrame;
+        separator->setFrameShape(QFrame::VLine);
+        separator->setFrameShadow(QFrame::Sunken);
+        auto *taskLabel = new QLabel(QStringLiteral("任务"));
+        taskLabel->setForegroundRole(QPalette::PlaceholderText);
 
         devices_->setSpacing(4);
+        tasks_->setSpacing(4);
         auto *h = new QHBoxLayout(this);
         h->setContentsMargins(10, 6, 10, 6);
         h->setSpacing(8);
         h->addWidget(label);
         h->addLayout(devices_);
+        h->addWidget(separator);
+        h->addWidget(taskLabel);
+        h->addLayout(tasks_);
         h->addStretch();
 
         group_.setExclusive(true);
@@ -134,10 +157,21 @@ public:
         return tab;
     }
 
+    // 加一个任务的标签（与设备标签同一互斥组）。
+    CollectionTab *addTask(const QString &name, const QString &sub, const int pageIndex)
+    {
+        auto *tab = new CollectionTab(name, sub);
+        tab->setRunning(false);
+        group_.addButton(tab, pageIndex);
+        tasks_->addWidget(tab);
+        return tab;
+    }
+
 signals:
     void pageRequested(int pageIndex);
 
 private:
     QHBoxLayout *devices_; // 布局接管所有权
+    QHBoxLayout *tasks_;
     QButtonGroup group_;   // 只管互斥与页码；标签归布局
 };
