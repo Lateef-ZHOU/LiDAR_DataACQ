@@ -39,6 +39,7 @@
 // **"运行模块" = start + stop + 协程体**（锁是协程内 per-run，不是成员）：
 //   · start：只判协程槽空闲 + 计划有效，启协程（拿锁 / 报错 / 收尾全在协程内）；
 //   · stop：协程槽 reset()——~DeviceCoro 经令牌唤醒当前挂起的等待器再拆帧；
+//   · 本轮后停：只置标志，协程在一轮末束交付后自己 co_return（2026-09-14；不设"本束后停"）；
 //   · 协程体：首行 TryLock 试锁（败即 co_return）；放锁 = final_suspend 令牌自杀。
 // 中断两路殊途同归：手动 stop（槽 reset）+ 设备主动断开（扔锁 → 令牌 → 收当前等待）。超时不是
 // 中断源（看门狗在 Device 内换斗重发，重试是设备内政）。
@@ -124,9 +125,27 @@ public:
         showMsg_("采集已停止");
     }
 
+    // 本轮采完后停止（2026-09-14 用户定：停止只留"本轮采完后"与"立即"两种，不设"本束"）。
+    // **不需要协程句柄**：协程体是本类成员函数，读本类的标志即可。它在一轮的末束（发同步位那一束）交付之后
+    // 自己 co_return——停下时刚好反演完一组完整风廓线，收尾与立即停止同一出口（final_suspend 放锁）。
+    // 定轴没有"轮"，按一帧算：当前这帧交付后停。协程与按钮都在主线程，普通 bool 即可。
+    void stopAcqAfterRound()
+    {
+        if (!acqCoro_ || acqCoro_->done())
+        {
+            showMsg_("没有正在进行的采集");
+            return;
+        }
+        stopAfterRound_ = true;
+        showMsg_("将在本轮采完后停止");
+    }
+
 private:
     // 云台沉降等待默认（秒）：本模块自持默认值（谁用谁定）。
     static constexpr int kSettleSec = 2;
+
+    // [主] "本轮采完后停止"请求（见 stopAcqAfterRound）；每次开始时清零。
+    bool stopAfterRound_ = false;
 
     // 三个入口共用的前置检查（裸 new 刻意：make_unique 走转发必索 move，而 DeviceCoro 不可动；
     // prvalue 直构保证省略——故 reset(new …) 留在各入口，本口只判能不能开）。
@@ -142,6 +161,7 @@ private:
             showMsg_("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
             return false;
         }
+        stopAfterRound_ = false; // 新一次运行：清掉上一次留下的停止请求
         return true;
     }
 
@@ -218,6 +238,11 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, /*sync=*/false);
+            if (stopAfterRound_) // 定轴没有轮：本帧即一轮
+            {
+                showMsg_("本帧已采完，采集停止");
+                co_return true;
+            }
         }
     }
 
@@ -265,6 +290,11 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, sync);
+            if (sync && stopAfterRound_) // 末束交付即一轮完整（风廓线已反演）
+            {
+                showMsg_("本轮已采完，采集停止");
+                co_return true;
+            }
             if (sync)
                 sessionTime = QDateTime::currentDateTime(); // 一组一个会话目录
         }
@@ -319,6 +349,11 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, sync);
+            if (sync && stopAfterRound_) // 末束交付即一轮完整（风廓线已反演）
+            {
+                showMsg_("本轮已采完，采集停止");
+                co_return true;
+            }
             if (sync)
                 sessionTime = QDateTime::currentDateTime();
             // 端点掉头：0 → 往上，末束 → 往下。
