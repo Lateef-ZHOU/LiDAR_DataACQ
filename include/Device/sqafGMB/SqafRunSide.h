@@ -17,7 +17,7 @@
 // SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动参数 + 收集器
 // （2026-09-05 起规格并入收集器，见 RunBase.h 的 Collector 类注）。
 // 官邸单独住 SqafDevice.h——分家理由同 hfnlDAQ / lidarqDAQ：官邸那侧要拖设备栈与状态栏的
-// 重依赖（PcapHandle/SerialHandle、AppStatusBar），运行侧这一簇不必背它，本文件对下只依赖
+// 重依赖（PcapHandle/SerialHandle、图表），运行侧这一簇不必背它，本文件对下只依赖
 // 帧契约（SerialProtocol）、宪法、RunBase 与 SO3。
 // 文件名不叫 Config：SqafConfig.h 才是纯常量店（角度容差 / 作动范围 / 时限），本文件装的是
 // 会动的东西——词汇典、参数类、收集器、规格。
@@ -103,7 +103,7 @@ enum Direction : quint8
 // **直收枚举，不再由带符号速度反推方向**（2026-09-04 复原）：从前形参是 (vh, vv) 两个带符号
 // 整数，图的是"九种方向用两个数统一表达"；实际两头都是枚举形态——UI 是八个离散方向键、协议
 // 是四个方向位，中间那段"符号编码 → lround → 解回方向位"纯属过路，没换来简洁只换来转换。
-// 用不到的那一轴速度由调用方给 0（各方向键就地写明，见 GMBDock）。
+// 用不到的那一轴速度由调用方给 0（各方向键就地写明，见 Sqaf 设备页）。
 [[nodiscard]] inline QByteArray buildMove(const Direction dir, const quint8 hSpeed, const quint8 vSpeed)
 {
     if (dir == Stop)

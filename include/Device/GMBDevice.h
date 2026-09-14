@@ -14,7 +14,6 @@
 #include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "GMBAngleChart.h"                 // 角度时间窗图（族层持有）
-#include "Widgets/AppStatusBar.h"          // 常态灶回显（setGMBReceiveStatus 是 const 信号，跨线程安全）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -191,7 +190,7 @@ protected:
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
 //    族口在此一律 final：`device` / `moveTo` / `worldOf` / `setMounting` / `begin` / `stop`，以及常态灶
-//    `onStream`（刷回显、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
+//    `onStream`（画角度图、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
 //    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）。
 // **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
 // 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
@@ -220,7 +219,7 @@ class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase
 {
 protected:
     using Base = Device<HandleT, GMBCollector>;
-    using Base::Base; // 构造实参一路转发到 DeviceBase（statusBar + parent）
+    using Base::Base; // 构造实参一路转发到 DeviceBase（parent）
 
 public:
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
@@ -316,7 +315,7 @@ private:
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
     // 型号只做一件事：`decodeStream` 把字节解一遍，交回**两样**——
-    //   · 标准实测角 `{pan, tilt}`：本层拿去刷状态栏回显；
+    //   · 标准实测角 `{pan, tilt}`：本层拿去画角度图（设备页的实时角度也取自那条通路）；
     //   · 喂斗的**个性化数据**（字节）：本层原样上交机制层，由它喂给当前的斗。
     // **一帧只解一次**（同日第二版）：从前常态灶与斗各解同一帧；如今斗收到的是型号自己打好的
     // 中间形态，只做简单解析。
@@ -327,7 +326,7 @@ private:
     {
         auto [act, fed] = decodeStream(raw);
         // **绘图抽稀在投递之前**（2026-09-14 用户裁定）：距上次投递不足 kPlotInterval 的一口不投——MCZT 回显 200Hz，
-        // 从前每口都投回主线程换算世界角、再由图丢掉绝大部分。喂斗与状态栏回显不受影响。
+        // 从前每口都投回主线程换算世界角、再由图丢掉绝大部分。喂斗不受影响。
         // 间隔用单调时钟判（系统时间回拨不会让图停更），时间戳仍取墙钟（DateTime 轴口径）。
         if (act.size() >= 2)
         {
@@ -343,8 +342,6 @@ private:
                     Qt::QueuedConnection);
             }
         }
-        if (!act.empty())
-            this->statusBar_.setGMBReceiveStatus(std::move(act)); // const 信号，跨线程队列派发
         return std::move(fed); // 视图原样上交：移动不碰字节
     }
 

@@ -98,6 +98,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter 名单化 + SleepAwaiter + TryLock）
         # 两套连接机制（协议词汇 + Handle 各一对）：协议政策（成帧/信封/甄别/组包）归各自 Handle；
         # UI 组合框要的 Info 结构 + 枚举函数随协议文件走，不拖进设备依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceLog.h      # 本台设备日志（50 条环形数组；post 跨线程安全，含 Q_OBJECT）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialHandle.h   # 串口连接机制：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo
@@ -135,14 +136,8 @@ set(INCLUDE_FILES
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
-        ${CMAKE_SOURCE_DIR}/include/AppWindow.h
-        ${CMAKE_SOURCE_DIR}/include/Widgets/AppStatusBar.h
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
-        # Dock 面板（DockWidget 下统一收纳；各自自包含：build tab + PMF 接线；含 Q_OBJECT，须经 AUTOMOC）
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/DAQDock.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/GMBDock.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/RUNDock.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h

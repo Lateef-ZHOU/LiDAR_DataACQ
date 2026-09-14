@@ -1,16 +1,13 @@
 #include <QApplication>
 #include <QIcon>
-#include <QScreen>
-#include "AppWindow.h"
+#include <QMainWindow>
 
+// 旧 UI（AppWindow + 三个 Dock + 全局状态栏）已删除（2026-09-14）；新工作台接上之前暂挂空窗口。
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     app.setWindowIcon(QIcon("resources/icon/MainWidget.ico"));
-    AppWindow w;
+    QMainWindow w;
+    w.resize(1280, 800);
     w.show();
-    const QRect screenGeometry = QGuiApplication::primaryScreen()->geometry();
-    const int x = (screenGeometry.width() - w.width()) / 2;
-    const int y = (screenGeometry.height() - w.height()) / 2 - 30;
-    w.move(x, y);
     return QApplication::exec();
 }

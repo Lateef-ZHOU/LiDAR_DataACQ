@@ -54,7 +54,7 @@ namespace AppConfig {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
         // settleSec（沉降等待）非 UI 参数，已迁至 RUNManager::kSettleSec（谁用谁定）。
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlConfig::duration*（直读常量店）。
+        // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -65,7 +65,7 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围 = 世界模型关节（RUNDock::kWorld 直取）；时间范围 = HfnlConfig::duration*（直读常量店）。
+        // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────

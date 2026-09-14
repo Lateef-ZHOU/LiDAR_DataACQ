@@ -1,0 +1,77 @@
+#pragma once
+#include <array>
+#include <QDateTime>
+#include <QList>
+#include <QObject>
+#include <QString>
+
+// ============================================================
+// DeviceLog — 一台设备自己的日志（2026-09-14 用户裁定：全局 AppStatusBar 退役）
+//
+// 从前的状态栏一身三职：连接状态、实时信息、实时消息。前两职各有接班人（设备页的连接指示查
+// isOpen，实时角度走角度图那条主线程通路），剩下的只有消息——而消息是**设备知识**：连接成败、
+// 断线重连、发送失败都该记在出事的那台设备名下，设备页的日志栏直接接它。任务不设这一份：任务
+// 页本身就是宏观日志。
+//
+// 只存最近 kCapacity 条，环形数组：满了新条目覆盖最旧的（head_ 指最旧，O(1) 移位）。
+//
+// 线程纪律：
+//   · post [任意线程]：只发一个 const 信号（时间戳在调用那一刻盖），经队列连接回到本对象所在的主线程；
+//   · 环形数组与 entries() [主]：写只在 append 槽里、读只在主线程——单写者，无锁。
+// 队列连接连的是自己，故主线程上的 post 同样排队，全体消息按投递先后入环。
+// ============================================================
+class DeviceLog : public QObject
+{
+    Q_OBJECT
+public:
+    struct Entry
+    {
+        QDateTime at;
+        QString text;
+    };
+    static constexpr int kCapacity = 50;
+
+    explicit DeviceLog(QObject *parent = nullptr) : QObject(parent)
+    {
+        connect(this, &DeviceLog::posted, this, &DeviceLog::append, Qt::QueuedConnection);
+    }
+
+    // [任意线程] 记一条。
+    void post(const QString &text) const { emit posted(QDateTime::currentDateTime(), text); }
+
+    // [主] 当前全部条目，最旧在前（日志栏初次铺开时用；此后逐条接 appended）。
+    [[nodiscard]] QList<Entry> entries() const
+    {
+        QList<Entry> out;
+        out.reserve(count_);
+        for (int i = 0; i < count_; ++i)
+            out.append(ring_[(head_ + i) % kCapacity]);
+        return out;
+    }
+
+signals:
+    // [任意线程发射] post 的载体，只连本对象的 append；外部请接 appended。
+    void posted(QDateTime at, QString text) const;
+    // [主] 一条新消息已入环。
+    void appended(QDateTime at, QString text) const;
+
+private slots:
+    void append(const QDateTime &at, const QString &text)
+    {
+        int slot;
+        if (count_ < kCapacity)
+            slot = (head_ + count_++) % kCapacity; // 未满：尾部追加
+        else
+        {
+            slot = head_;                       // 满：覆盖最旧
+            head_ = (head_ + 1) % kCapacity;
+        }
+        ring_[slot] = {at, text};
+        emit appended(at, text);
+    }
+
+private:
+    std::array<Entry, kCapacity> ring_{};
+    int head_ = 0;
+    int count_ = 0;
+};

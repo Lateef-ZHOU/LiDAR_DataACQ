@@ -20,7 +20,7 @@
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类如今只剩两件事**（一路上迁的结果，
 // 官邸越薄越好）：
 //   ① **拥有六路数据汇，并把本卡的 worker 接上它们**（2026-09-12 由退场的 HfnlProcessor 拆出）：
-//      图表同设备共寿命、断线重连都在；挂载归 AppWindow（经本类出借 widget）。**线程与 worker 都不归
+//      图表同设备共寿命、断线重连都在；挂载归设备页（经本类出借 widget）。**线程与 worker 都不归
 //      这儿管**——worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上，本类只在构造体里把
 //      worker 的信号接到自家图表；
 //   ② 填族口唯一的可变点 `makeAcqCollector`：照累积时间造一只斗。**累积时间随族口
@@ -38,25 +38,25 @@ public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
     // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
     // 现填，ChartWidget 层对型号零认知、只见数值）。
-    explicit HfnlDevice(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent, std::make_shared<HfnlWorker>()),
+    explicit HfnlDevice(QObject *parent = nullptr)
+        : DAQDevice(parent, std::make_shared<HfnlWorker>()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, postTo(log())),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
-                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, showMsgOf(statusBar)),
+                             HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, postTo(log())),
           hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist},
                  HfnlConfig::plt2dDistMin, HfnlConfig::plt2dHomDistMax,
                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, postTo(log())},
           cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist},
                  HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, showMsgOf(statusBar)},
+                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, postTo(log())},
           homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns},
                    HfnlConfig::plt2dHomDistMax, HfnlConfig::homSpecDbin,
-                   HfnlConfig::homSpecDbin, showMsgOf(statusBar)},
+                   HfnlConfig::homSpecDbin, postTo(log())},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)}
+                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, postTo(log())}
     {
         // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
@@ -80,7 +80,7 @@ public:
     ~HfnlDevice() override { stopWorker(); }
 
     // 数据汇访问器：六个可挂载 widget（3D ×2 + 2D ×2 + 风羽 ×2）按引用出借给
-    // 上层（AppWindow）addTab——图归本类拥有（寿命由本类声明序统一
+    // 上层（设备页）addTab——图归本类拥有（寿命由本类声明序统一
     // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
     [[nodiscard]] VTK3DBase &hom3D() { return hom3D_; }
     [[nodiscard]] VTK3DBase &cdl3D() { return cdl3D_; }
@@ -113,12 +113,12 @@ private:
         return std::make_shared<HfnlCollector>(accumSec);
     }
 
-    // 状态栏 → 通用图表层回调的成形点：ChartWidget / Params 层对 AppStatusBar 零认知（通用件
-    // 不许反向依赖应用件），std::function 的类型消除只发生在这道通用边界。捕获的是 statusBar
-    // 引用的对象（AppWindow 首成员），寿命盖过本类连同全部图表。
-    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
+    // 本台日志 → 通用图表层回调的成形点：ChartWidget / Params 层对 DeviceLog 零认知（通用件不许
+    // 反向依赖设备件），std::function 的类型消除只发生在这道通用边界。捕获的是基类里的日志——基类
+    // 先于本类全部图表成员出生、晚于它们死去。
+    [[nodiscard]] static std::function<void(const QString &)> postTo(const DeviceLog &log)
     {
-        return [&s = statusBar](const QString &m) { s.showMessage(m); };
+        return [&l = log](const QString &m) { l.post(m); };
     }
 
     // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──

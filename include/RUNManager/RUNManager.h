@@ -12,7 +12,8 @@
 #include "Device/GMBCollector.h"           // 云台族收集器（到位斗，交 worldOf 换世界朝向）
 #include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
 #include "RUNManager/RunPlan.h"            // FixedAxisPlan / FourAxisPlan
-#include "Widgets/AppStatusBar.h"
+#include <functional>
+#include <utility>
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock，statusBar 作为"消息口"由上层注入。
 // 对处理器与图表亦零认知：成品经族口 consume 交回采集卡官邸，本层只判成败 + 决定同步位。
 
@@ -45,9 +46,9 @@ class RUNManager : public QObject
     Q_OBJECT
 public:
     // 设备按**族基引用**注入（本层不拥有设备，也不认识型号）。
-    RUNManager(GMBDeviceBase &gmb, DAQDeviceBase &daq, const AppStatusBar &statusBar,
+    RUNManager(GMBDeviceBase &gmb, DAQDeviceBase &daq, std::function<void(const QString &)> showMsg,
                QObject *parent = nullptr)
-        : QObject(parent), gmb_(gmb), daq_(daq), appStatus_(statusBar)
+        : QObject(parent), gmb_(gmb), daq_(daq), showMsg_(std::move(showMsg))
     {
     }
 
@@ -65,7 +66,7 @@ public:
         // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
         if (!gmb_.setMounting(zeroPose, {}))
         {
-            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            showMsg_("云台 正被占用，安装标定未写入，已拒绝采集");
             return false;
         }
         FixedAxisPlan plan(worldAzimuth, worldElevation, gmb_);
@@ -84,7 +85,7 @@ public:
         // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
         if (!gmb_.setMounting(zeroPose, {}))
         {
-            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            showMsg_("云台 正被占用，安装标定未写入，已拒绝采集");
             return false;
         }
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
@@ -103,7 +104,7 @@ public:
         // 验锁（2026-09-13）：空令牌 = "我不持锁"，只在云台空闲时写得进（理由见族口注）。
         if (!gmb_.setMounting(zeroPose, {}))
         {
-            appStatus_.showMessage("云台 正被占用，安装标定未写入，已拒绝采集");
+            showMsg_("云台 正被占用，安装标定未写入，已拒绝采集");
             return false;
         }
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb_);
@@ -118,7 +119,7 @@ public:
         // 不碰设备：槽 reset——~DeviceCoro 经令牌唤醒当前挂起的等待器，由它给在跑的那台设备
         // 下 stop → 协程恢复拿空结果 → co_return → final_suspend 放锁。
         acqCoro_.reset();
-        appStatus_.showMessage("采集已停止");
+        showMsg_("采集已停止");
     }
 
 private:
@@ -131,12 +132,12 @@ private:
     {
         if (acqCoro_ && !acqCoro_->done())
         {
-            appStatus_.showMessage("采集正在进行中");
+            showMsg_("采集正在进行中");
             return false;
         }
         if (!planValid)
         {
-            appStatus_.showMessage("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
+            showMsg_("目标经站点标定换算后超出云台关节作动范围，已拒绝采集");
             return false;
         }
         return true;
@@ -170,7 +171,7 @@ private:
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
-            appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
+            showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
 
@@ -178,21 +179,21 @@ private:
         // 斗说得出的就是它自己被命令去的位形。
         const auto &c = plan.target();
         const auto g = c->commanded();
-        appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+        showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
                                    .arg(g->pan(), 0, 'f', 2)
                                    .arg(g->tilt(), 0, 'f', 2));
         const auto moved = co_await RunAwaiter{gmb_, c};
         if (moved.empty())
         {
-            appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
+            showMsg_("云台 任务失败 / 设备断开 / 采集取消");
             co_return false;
         }
         if (gapSec > 0)
         {
-            appStatus_.showMessage(QString("沉降等待 (%1 秒)...").arg(gapSec));
+            showMsg_(QString("沉降等待 (%1 秒)...").arg(gapSec));
             if (!co_await SleepAwaiter(gapSec * 1000)) // falsy = 没睡满 = 被打断
             {
-                appStatus_.showMessage("沉降等待被取消");
+                showMsg_("沉降等待被取消");
                 co_return false;
             }
         }
@@ -200,11 +201,11 @@ private:
         const QDateTime sessionTime = QDateTime::currentDateTime(); // 一次凝视 = 一个会话
         while (true)
         {
-            appStatus_.showMessage(QString("定轴采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
+            showMsg_(QString("定轴采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
-                appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
+                showMsg_("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, /*sync=*/false);
@@ -218,7 +219,7 @@ private:
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
-            appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
+            showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
 
@@ -228,25 +229,25 @@ private:
             const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
             const auto &c = plan[i];
             const auto g = c->commanded(); // 云台系目标角（斗自报）
-            appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
                                        .arg(g->pan(), 0, 'f', 2)
                                        .arg(g->tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {
-                appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
+                showMsg_("云台 任务失败 / 设备断开 / 采集取消");
                 co_return false;
             }
             if (gapSec > 0 && !co_await SleepAwaiter(gapSec * 1000))
             {
-                appStatus_.showMessage("沉降等待被取消");
+                showMsg_("沉降等待被取消");
                 co_return false;
             }
-            appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
+            showMsg_(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
-                appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
+                showMsg_("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, sync);
@@ -265,7 +266,7 @@ private:
         const auto lock = co_await TryLock{gmb_.device(), daq_.device()};
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
-            appStatus_.showMessage("云台 / 采集卡 已被占用或 设备 未连接");
+            showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
 
@@ -277,25 +278,25 @@ private:
             const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
             const auto &c = plan[i];
             const auto g = c->commanded(); // 云台系目标角（斗自报）
-            appStatus_.showMessage(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...")
                                        .arg(g->pan(), 0, 'f', 2)
                                        .arg(g->tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb_, c};
             if (moved.empty())
             {
-                appStatus_.showMessage("云台 任务失败 / 设备断开 / 采集取消");
+                showMsg_("云台 任务失败 / 设备断开 / 采集取消");
                 co_return false;
             }
             if (gapSec > 0 && !co_await SleepAwaiter(gapSec * 1000))
             {
-                appStatus_.showMessage("沉降等待被取消");
+                showMsg_("沉降等待被取消");
                 co_return false;
             }
-            appStatus_.showMessage(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
+            showMsg_(QString("采集中%1...").arg(save ? "（落盘）" : "（不落盘）"));
             const auto framed = co_await RunAwaiter{daq_, daq_.acquire(accumSec)};
             if (framed.empty())
             {
-                appStatus_.showMessage("采集卡 任务失败 / 设备断开 / 采集取消");
+                showMsg_("采集卡 任务失败 / 设备断开 / 采集取消");
                 co_return false;
             }
             deliver(lock, framed, moved, save, sessionTime, tag, sync);
@@ -314,7 +315,9 @@ private:
     GMBDeviceBase &gmb_;
     DAQDeviceBase &daq_;
 
-    const AppStatusBar &appStatus_;
+    // 消息出口（2026-09-14 全局状态栏退役后改收回调）。任务页做出来时再定它接到哪——任务窗口
+    // 自己就是宏观日志。
+    const std::function<void(const QString &)> showMsg_;
 
     // ── 协程槽（unique_ptr 包装：start reset(new …) / 停车 reset() / 空闲 = !槽 || done）。
     //    锁不是成员——per-run 锁由 promise 出生自造，随协程帧亡。

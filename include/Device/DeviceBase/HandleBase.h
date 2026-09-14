@@ -8,7 +8,7 @@
 #include <QSemaphore>
 #include <QString>
 #include <QThread>
-#include "Widgets/AppStatusBar.h"
+#include "Device/DeviceBase/DeviceLog.h"
 
 // DataCallback — 字节出口词汇（lambda 类型擦除，字节-only）。两岗：
 //   · onData_——Device 注入的上抛出口（Decode 动作的唯一消费点）；
@@ -99,8 +99,8 @@ public:
 
     // 构造公开（抽象性由纯虚担保，不靠域拦——继承构造函数的可访问性取决于基类中的访问
     // 级，具体类 using 继承本签名）。onData = 上层（Device）传入的上抛出口。
-    Handle(const AppStatusBar &statusBar, DataCallback onData)
-        : statusBar_(statusBar), onData_(std::move(onData))
+    Handle(const DeviceLog &log, DataCallback onData)
+        : log_(log), onData_(std::move(onData))
     {
     }
 
@@ -172,7 +172,7 @@ protected:
     // policy（onRX/onTX）不碰 params_——它们取材于 conn。故本成员**私有**（读写者恒是本层
     // 的 start / run 二人，派生类一次都不碰；protected 只放 const 数据）。
 
-    const AppStatusBar &statusBar_; // 连接过程消息出口（子类实时反馈的合法出口：const 数据）
+    const DeviceLog &log_; // 连接过程消息出口 = 本台设备的日志（子类实时反馈的合法出口：const 数据；post 跨线程安全）
 
 private:
     ParamT params_;
@@ -187,11 +187,11 @@ private:
         auto h = connOpen(params_); // 强引用唯一持有者（拆解知识在删除器里，随 connOpen 而来）
         if (!h)
         {
-            statusBar_.showMessage("设备连接失败");
+            log_.post("设备连接失败");
             return;
         }
         connectionChanged(true); // 只此一次、只在循环外（首连告知，重连不发）
-        statusBar_.showMessage("设备连接成功");
+        log_.post("设备连接成功");
 
         for (int i = 1;; ++i)
         {
@@ -207,12 +207,12 @@ private:
                 if (clean)
                     break;
             }
-            statusBar_.showMessage(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
+            log_.post(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
             if (stopGate_.tryAcquire(1, 1000)) // 可叫醒的重连间隙：被提前叫醒 = 停机票 → 收尾
                 break;
             h = connOpen(params_); // 环尾重建：失败不弃——下轮 L 门跳过，再等再试
         }
-        statusBar_.showMessage("设备连接断开");
+        log_.post("设备连接断开");
         connectionChanged(false);
         h.reset(); // 收口：验票 break 路径句柄仍在，在此放（其余路径已 reset，幂等）
     }

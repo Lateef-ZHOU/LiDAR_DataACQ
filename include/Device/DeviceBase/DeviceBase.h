@@ -10,6 +10,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QTimer>
+#include "Device/DeviceBase/DeviceLog.h"  // 本台日志（全局状态栏退役后的消息出口）
 #include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/DeviceBase/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
@@ -27,8 +28,15 @@
 class DeviceBase : public QObject
 {
 public:
-    explicit DeviceBase(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QObject(parent), statusBar_(statusBar) {}
+    explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {}
+
+    // 本台设备的日志 [任意线程写、主线程读]。**设备知识**：连接过程、发送失败等消息记在自己名下，
+    // 设备页的日志栏直接接它（2026-09-14 用户裁定：全局 AppStatusBar 退役，每台设备各一份）。
+    [[nodiscard]] const DeviceLog &log() const noexcept { return log_; }
+
+    // 下级就绪谓词，模板层实现（→ handle_.isOpen）。层级不变量：上级加锁的前提是下级已激活。
+    // **公开**（2026-09-14）：设备页据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
+    [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // 锁兜底。此时协程必已先亡（RUNManager 声明序）→ promote 空 → 静默（促调链上现挂着
     // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
@@ -53,9 +61,6 @@ protected:
     // 归还锁（无验证）：设备自己扔锁时走它（断开级联 / ~DeviceBase 兜底）。
     void releaseLock() noexcept;
 
-    // 唯一 protected 数据成员：const 引用（子类实时反馈的合法出口）。
-    const AppStatusBar &statusBar_;
-
     // 锁谓词：空闲（expired 即空闲——持有者猝死的兜底）或 owner 恒等。
     // C++20 无 owner_equal，双 owner_before 否定即标准拼写；空 weak 无控制块：
     // 空闲槽对任何来者恒过（expired 短路），活槽对空来者恒拒（owner 必不等）。
@@ -70,8 +75,7 @@ protected:
     }
 
 private:
-    // 下级就绪谓词，模板层实现（→ handle_.isOpen）。层级不变量：上级加锁的前提是下级已激活。
-    [[nodiscard]] virtual bool isOpen() const noexcept = 0;
+    DeviceLog log_; // 本台日志（值持有；派生层与 Handle 经 log() 取 const 引用，post 是 const）
 
     // 弱锁（identity 鉴权；绝不对外泄露）。**const 指向物是设计**：本层只需比对身份与摇铃，
     // 换弹权归协程（唯一持非 const 份额者），故这里 promote 出来也换不了弹——见 DeviceLock 类注。
@@ -129,8 +133,8 @@ public:
     // 值类型，故它进不了契约基类、只能 duck-typed——拿着具体型才调得动（见 RunBase.h::Collector
     // 类注）。另外四口已是真虚口，持具体型于是顺带把它们连同 feed 一并靠 final 去虚化直调。
 
-    explicit Device(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DeviceBase(statusBar, parent), handle_(statusBar, dispatch_)
+    explicit Device(QObject *parent = nullptr)
+        : DeviceBase(parent), handle_(this->log(), dispatch_)
     {
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
         // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
@@ -142,6 +146,9 @@ public:
     // Handle 连断代理：UI 连接按钮 → open、断开按钮 → close（与谓词 isOpen 同族词汇）。
     bool open(const ParamType &params) { return handle_.start(params); }
     void close() { handle_.stop(); }
+
+    // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
+    [[nodiscard]] bool isOpen() const noexcept override { return handle_.isOpen(); }
 
     // [主] 命令组连发口：逐帧直转 handle_.send、短路失败。空表恒真、零发送（"无命令"
     // 结构性不产生下行）；表内空词由 Handle::onTX 词长裁决，不归本口。
@@ -277,8 +284,6 @@ private:
             watchdog_.start(ms);
     }
 
-    // 层级不变量：加锁的前提是 Handle 已激活。
-    [[nodiscard]] bool isOpen() const noexcept override { return handle_.isOpen(); }
 
     // [主] 断开级联槽：**先打断后解锁**——teardown 直通收本机 run（促发 Aborted，不借道令牌），
     // releaseLock 促令牌收协程当前等待（正等在别处时生效；已随促发收场则令牌亡、静默）。

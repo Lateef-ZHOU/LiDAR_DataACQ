@@ -128,9 +128,8 @@ protected:
     // 需要每次重证的推理链（线程已停 ⇒ 无事件在跑；`~QObject` 摘掉待处理事件 ⇒ 路上的作废）。
     // 换成份额，闭包自己保活，安全成了闭包的**形式属性**——与本仓一贯的"寿命安全不逐站点证明"
     // 同一条线。**独占语义本就没丢**：本层是唯一的长期持有者，闭包那几份是过路的。
-    explicit DAQDevice(const AppStatusBar &statusBar, QObject *parent,
-                       std::shared_ptr<DAQWorker<CollectorT>> worker)
-        : Base(statusBar, parent), sink_(std::move(worker))
+    explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker)
+        : Base(parent), sink_(std::move(worker))
     {
         sink_->moveToThread(&worker_);
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环

@@ -4,7 +4,6 @@
 #include "Device/GMBDevice.h"                // GMBDeviceBase（同上）
 #include "Device/hfnlDAQ/HfnlDevice.h"       // 国实卡官邸（具体型号：本层是装配根）
 #include "Device/sqafGMB/SqafDevice.h"       // sqaf 云台官邸（同上）
-#include "Widgets/AppStatusBar.h"
 
 // ============================================================
 // DeviceHub — **装配根**：全工程唯一 new 出具体官邸的地方，也是唯一认识"现在挂着哪些型号"
@@ -29,8 +28,8 @@
 class DeviceHub final : public QObject
 {
 public:
-    explicit DeviceHub(const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : QObject(parent), sqaf_(statusBar, this), hfnl_(statusBar, this)
+    explicit DeviceHub(QObject *parent = nullptr)
+        : QObject(parent), sqaf_(this), hfnl_(this)
     {
     }
 

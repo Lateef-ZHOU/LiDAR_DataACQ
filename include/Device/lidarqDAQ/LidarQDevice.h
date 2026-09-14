@@ -39,16 +39,16 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 天然 GUI 亲和）。量程 / 维度自 geo 与常量店现算
     // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
-    LidarQDevice(const LidarQGeometry &geo, const AppStatusBar &statusBar, QObject *parent = nullptr)
-        : DAQDevice(statusBar, parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
+    LidarQDevice(const LidarQGeometry &geo, QObject *parent = nullptr)
+        : DAQDevice(parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
-                              LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, showMsgOf(statusBar)),
+                              LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, postTo(log())),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
                   0, static_cast<int>(geo.distMax()),
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
-                  LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, showMsgOf(statusBar)},
+                  LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, postTo(log())},
           barb_{{geo.row, LidarQConfig::BarbMaxColumns},
-                static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)}
+                static_cast<int>(geo.distMax()), geo.row, geo.row, postTo(log())}
     {
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
@@ -106,10 +106,12 @@ private:
         return std::make_shared<LidarQCollector>(geo_);
     }
 
-    // 状态栏 → 通用图表层回调的成形点（通用件不许反向依赖应用件，类型消除只发生在这道边界）。
-    [[nodiscard]] static std::function<void(const QString &)> showMsgOf(const AppStatusBar &statusBar)
+    // 本台日志 → 通用图表层回调的成形点：ChartWidget / Params 层对 DeviceLog 零认知（通用件不许
+    // 反向依赖设备件），std::function 的类型消除只发生在这道通用边界。捕获的是基类里的日志——基类
+    // 先于本类全部图表成员出生、晚于它们死去。
+    [[nodiscard]] static std::function<void(const QString &)> postTo(const DeviceLog &log)
     {
-        return [&s = statusBar](const QString &m) { s.showMessage(m); };
+        return [&l = log](const QString &m) { l.post(m); };
     }
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变

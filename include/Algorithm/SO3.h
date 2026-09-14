@@ -209,7 +209,7 @@ class GimbalModel
 public:
 
     // 轴数 / 第 i 根关节（**只读**）：关节表改私有持有后留的两扇读口。外部真有客户——UI 的角度
-    // 输入框拿世界系那两根轴的作动范围当上下限（见 RUNDock）。写入口一概不开：关节表是构造期就定下的事实。
+    // 输入框拿世界系那两根轴的作动范围当上下限（原 RUNDock；编排 UI 已删，任务页重建时再接）。写入口一概不开：关节表是构造期就定下的事实。
     [[nodiscard]] std::size_t axisCount() const noexcept { return joints_.size(); }
     [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
 
