@@ -9,6 +9,7 @@
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
+#include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
@@ -47,11 +48,12 @@ struct VTK3DConfig {
 // ============================================================
 // NoRollInteractorStyle — 3D 面板的交互样式：旋转 / 平移后把相机翻滚归零（只服务 VTK3DPanel，故同居本文件）
 // ============================================================
+// VTK 引用计数对象：只经 New() 造、Delete() 放（用 vtkNew 持有）。vtkStandardNewMacro 展开成类外非 inline 定义，
+// 本工程纯头文件、多 TU 包含会重定义，故 New() 手写成 inline，函数体仍用 VTK 同一个宏。
 class NoRollInteractorStyle : public vtkInteractorStyleTrackballCamera {
 public:
-    NoRollInteractorStyle() = default;
-
-    void SetWorldUp(const LinAlg::Vec3 &up) { worldUp_ = up; }
+    vtkTypeMacro(NoRollInteractorStyle, vtkInteractorStyleTrackballCamera);
+    static NoRollInteractorStyle *New() { VTK_STANDARD_NEW_BODY(NoRollInteractorStyle); }
 
     void Rotate() override {
         vtkInteractorStyleTrackballCamera::Rotate();
@@ -63,8 +65,12 @@ public:
         FixRoll();
     }
 
+protected:
+    NoRollInteractorStyle() = default;
+    ~NoRollInteractorStyle() override = default;
+
 private:
-    LinAlg::Vec3 worldUp_{0.0, 0.0, 1.0};
+    inline static const LinAlg::Vec3 kWorldUp{0.0, 0.0, 1.0}; // 世界上向（固定 +Z）
 
     // 去 roll = 两次叉积：up' = (forward×up)×forward。**不归一**（相机 SetViewUp 自会归一），仅在结果
     // 过小（forward∥up 或视线≈0）时返 Empty。判退化用模方、免 sqrt——本函数每帧高频调用，越简越好。
@@ -83,7 +89,7 @@ private:
         camera->GetFocalPoint(focal);
 
         const LinAlg::Vec3 viewDir{focal[0] - pos[0], focal[1] - pos[1], focal[2] - pos[2]};
-        const LinAlg::Vec3 up = noRollUp(viewDir, worldUp_);
+        const LinAlg::Vec3 up = noRollUp(viewDir, kWorldUp);
         if (up) // 视线∥上向→Empty()，退化不修
             camera->SetViewUp(up.x(), up.y(), up.z());
     }
@@ -163,7 +169,8 @@ inline VTK3DPanel::VTK3DPanel(const int colCount, const int rowCount, QWidget *p
     vtkRender->AddActor(vtkSurfActor);
     vtkRender->AddActor(vtkCubeAxes);
     renderWindow()->AddRenderer(vtkRender);
-    renderWindow()->GetInteractor()->SetInteractorStyle(new NoRollInteractorStyle);
+    const vtkNew<NoRollInteractorStyle> style; // 交互器 SetInteractorStyle 自加一份引用，本地这份出作用域即放
+    renderWindow()->GetInteractor()->SetInteractorStyle(style);
 
     vtkSurfActor->GetProperty()->LightingOff();
     vtkCubeAxes->SetFlyModeToOuterEdges();
