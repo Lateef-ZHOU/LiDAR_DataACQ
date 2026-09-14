@@ -45,7 +45,7 @@ struct VTK3DConfig {
 // ============================================================
 // VTK3DPanel — GL 渲染面板（VTK 管线后段：imageGeom → warp → mapper → actor → GL，绑本 widget 的 GL 上下文）
 //
-// 对范围 / 颜色 / 数据完全无状态：redraw(image, 下标范围) 把快照连同范围灌给自己的 imageGeom（只转范围内的格点），
+// 对范围 / 颜色 / 数据完全无状态：redraw(image, 下标范围) 把图像连同范围灌给自己的 imageGeom（只转范围内的格点），
 // 再位移 + 归一定标 + 重画；applyColorMap(cmap) 只换 LUT + 重画（不存）。
 // 范围由上层 VTK3DBase 读参数算好传入，本类只执行、不存、不判全幅——同 QCP2DPanel 收到范围自己设轴。
 // ============================================================
@@ -54,7 +54,7 @@ class VTK3DPanel : public QVTKOpenGLNativeWidget {
 public:
     explicit VTK3DPanel(QWidget *parent = nullptr);
 
-    // 快照 + 格点下标范围（含两端）→ 只转范围内的格点 + warp + 归一定标 + 重画。
+    // 图像 + 格点下标范围（含两端）→ 只转范围内的格点 + warp + 归一定标 + 重画。
     void redraw(const vtkSmartPointer<vtkImageData> &image, int colLo, int colHi, int rowLo, int rowHi);
     void applyColorMap(const ColorMap &cmap) const;          // 颜色图变了 → 换 LUT + 重画（cmap 每次传入，面板不存）
 
@@ -66,7 +66,7 @@ private:
     static constexpr double kAbsRowSize = 1.00;
     static constexpr double kAbsValSize = 0.75;
 
-    vtkNew<vtkImageDataGeometryFilter> vtkImageGeom; // 快照 Image 的范围内格点 → 网格 polydata（兼任裁剪）
+    vtkNew<vtkImageDataGeometryFilter> vtkImageGeom; // 图像的范围内格点 → 网格 polydata（兼任裁剪）
     vtkNew<vtkWarpScalar> vtkSurfWarp;               // 按标量位移成 3D 曲面
     vtkNew<vtkPolyDataMapper> vtkSurfMapper;
     vtkNew<vtkActor> vtkSurfActor;
@@ -113,7 +113,7 @@ inline VTK3DPanel::VTK3DPanel(QWidget *parent) : QVTKOpenGLNativeWidget(parent) 
 
 inline void VTK3DPanel::redraw(const vtkSmartPointer<vtkImageData> &image, const int colLo, const int colHi,
                                const int rowLo, const int rowHi) {
-    if (!image) return; // 空快照 → 跳过（判空归使用端）
+    if (!image) return; // 空图像 → 跳过（判空归使用端）
     vtkImageGeom->SetInputData(image);
     // **裁剪在转网格时一并完成**（2026-09-14 取代 vtkExtractVOI）：只取范围内的格点，范围外的根本不转。
     // 下标保持原值不平移，故曲面坐标与坐标轴读数和从前 VOI 裁出的子图一致。X = 频率列，Y = 距离门行。
@@ -180,7 +180,7 @@ inline void VTK3DPanel::applyTheme() const {
 //
 // 数据路径（**每帧只有必要的变换，没有搬运**，2026-09-14 去掉三次隐性拷贝）：
 //   worker 抽谱（QByteArray → vtk 数组，唯一一次搬运）→ 信号递份额 → updateSpectrum **接住份额不拷** →
-//   applyAndRefresh：[设了值域] clamp 写进复用缓冲 → 算下标范围 → **浅拷**成快照连同范围交面板 →
+//   applyAndRefresh：[设了值域] clamp 写进复用缓冲 → 算下标范围 → **vtkImage 本身**连同范围交面板 →
 //   面板几何过滤只转范围内格点 + warp（渲染本身的变换）。
 // clamp 恒从原始谱重钳（无漂移）；范围滑块塌缩（lower==upper）= 该轴全幅。
 // （从前裁剪由 vtkExtractVOI 先拷出一张子图、几何过滤再转一遍；2026-09-14 改由几何过滤器的 SetExtent 在转网格时
@@ -321,9 +321,8 @@ inline void VTK3DBase::applyAndRefresh() {
     const int rLo = rowFull ? 0 : std::max(0, row_.lower());
     const int rHi = rowFull ? cfg_.rowMax - 1 : std::min(cfg_.rowMax - 1, row_.upper());
 
-    // **快照是浅拷**：ShallowCopy 只共享数组、一个字节数据都不拷，但给面板一个独立的 vtkImageData 外壳——
-    // 不让两条 VTK 管线共用同一个数据对象。
-    const auto image = vtkSmartPointer<vtkImageData>::New();
-    image->ShallowCopy(vtkImage);
-    panel_->redraw(image, cLo, cHi, rLo, rHi);
+    // **直接交 vtkImage，不拷**（2026-09-14 用户指出）：它是本类独有的数据对象，不是任何算法的输出——面板以
+    // SetInputData 接上是 VTK 的标准用法；本类改了它就 Modified()，面板重画时管线凭修改时间戳重算。
+    // 同日曾浅拷一层外壳，防的是"两条管线共用 VOI 的输出对象"；VOI 删掉后那层顾虑不复存在。
+    panel_->redraw(vtkImage, cLo, cHi, rLo, rHi);
 }
