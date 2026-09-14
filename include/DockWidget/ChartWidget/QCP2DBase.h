@@ -275,7 +275,12 @@ inline QCP2DBase::QCP2DBase(const QCP2DConfig &cfg, const int distMin, const int
     connect(&cnr_, &IntRangeForSlider::rangeEdited, this, &QCP2DBase::applyCNRRange);
     connect(wsPanel_, &QCP2DPanel::rowHovered, cnrPanel_, &QCP2DPanel::applyCrosshair);
     connect(cnrPanel_, &QCP2DPanel::rowHovered, wsPanel_, &QCP2DPanel::applyCrosshair);
-    applyDistRange(); // 初始按当前参数立好两图的轴（暂无数据，曲线为 ctor 里的零值占位）
+    // **初始化两边各做一次**（2026-09-14 用户裁定，与 VTK3DBase 同形）：面板构造体已自己立好零值曲线；
+    // 本类作为调整方，再按初始参数推一次数据（零值）与范围，并重绘。
+    const QVector<double> zeros(cfg.rowCount, 0.0);
+    wsPanel_->setData(zeros);
+    cnrPanel_->setData(zeros);
+    applyDistRange();
 
     // 两图并排（撑满上方）
     auto *plotRow = new QWidget;
