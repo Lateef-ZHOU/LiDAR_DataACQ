@@ -1,7 +1,6 @@
 #pragma once
 #include "qcustomplot.h"
 
-#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <numeric>
@@ -125,10 +124,11 @@ inline void QCP2DPanel::setupCrosshair() {
 // **原地只写 key 一列**（2026-09-14）：从前每帧 setData(t, keys, values) 整容器重建——不变的序号与高度两列
 // 连同风速一起重拷，外加一次容器重分配。QCP 的排序键是 t，改 key 不动顺序，故直接写；QCP 持自己的一份数据
 // 是库的形制，这一列的写入是唯一省不掉的。重绘留给 render。
+// **尺寸不对整帧不收**（与 VTK3DPanel::setData 统一）：从前按短者截断，短帧会留下上一帧的尾巴、拼出一条新旧混杂的曲线。
 inline void QCP2DPanel::setData(const QVector<double> &data) {
-    const qsizetype n = std::min<qsizetype>(data.size(), rowCount_);
+    if (data.size() != rowCount_) return;
     auto it = curve_->data()->begin();
-    for (qsizetype i = 0; i < n; ++i, ++it) it->key = data[i];
+    for (const double v : data) (it++)->key = v;
 }
 
 // 纯渲染：范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。
