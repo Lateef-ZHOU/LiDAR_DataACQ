@@ -101,5 +101,5 @@ namespace AppConfig {
 
     // 绘图显示范围（原 PLT3D*/PLT2D* + plt3d 装配函数）已随卡迁常量店 HfnlConfig（plt3d*/plt2d*）——
     // 谱维度/门距是型号事实，推导出的显示范围自然也随型号走；VTK3DConfig 结构随消费方向
-    // 迁 VTK3DController.h（图表基类自己的词汇），Chart3D 枚举随 plt3d 一并消亡。
+    // 迁 VTK3DBase.h（图表基类自己的词汇），Chart3D 枚举随 plt3d 一并消亡。
 } // namespace AppConfig

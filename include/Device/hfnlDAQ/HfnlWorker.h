@@ -17,10 +17,6 @@
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + 收集器 + 规格
 #include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
 #include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
-#include "QCP2DBase.h"
-#include "VTK3DController.h"
-#include "VTKTab.h" // 3D 上壳（算 + 汇 + 图 + 上壳一体）
-#include "WindBarbChart.h"
 
 // ============================================================
 // HfnlWorker — worker 线程承载者：状态 + 处理逻辑。

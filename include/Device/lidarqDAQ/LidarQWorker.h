@@ -14,10 +14,6 @@
 #include "Device/Acq/AcqSaver.h"  // 族级落盘：功率谱 / 径向风 / 风廓线
 #include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
 #include "Device/lidarqDAQ/LidarQRunSide.h" // 运行侧：常量 + 规格 + 收集器
-#include "QCP2DBase.h"
-#include "VTK3DController.h"
-#include "VTKTab.h"                // 3D 上壳（算 + 汇 + 图 + 上壳一体）
-#include "WindBarbChart.h"
 
 // ============================================================
 // LidarQWorker.h — 国耀采集卡的 [工作线程] 帧处理（对仗 hfnlDAQ/HfnlWorker.h）。
@@ -29,7 +25,7 @@
 //   ② **元素是 quint16 且不做字节序转换**：参考工程只对帧头（帧号/包序）`qFromBigEndian`，
 //      载荷一路 `memcpy` 后直接按 quint16 解释。国实卡那边 `extractHOM/CDL` 的 `qbswap` +
 //      位域拆解是它自家的 21bit I/Q 打包格式，**照抄到本卡会算出垃圾**。本卡的抽谱只做
-//      一件事：加宽到显示口径 quint64（VTK3DController 硬绑该类型）。
+//      一件事：加宽到显示口径 quint64（VTK3DBase 硬绑该类型）。
 //   ③ **物理常量是占位**：斜率与门距见 LidarQConfig::Freq2WsSlope / DBinDist（=1 的占位，
 //      待实测回填）。占位期风速数值无物理意义，但**管线是真的**——真常量一到只改常量店。
 //
@@ -157,7 +153,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
 // memcpy 后直接当 quint16 用），无位域打包、无字节序转换可做。加宽的唯一理由是显示口径——
-// VTK3DController 硬绑 vtkUnsignedLongLongArray；450×200 一帧多占 720KB，无所谓。
+// VTK3DBase 硬绑 vtkUnsignedLongLongArray；450×200 一帧多占 720KB，无所谓。
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
 LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
 {

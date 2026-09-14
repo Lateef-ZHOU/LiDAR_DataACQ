@@ -5,7 +5,10 @@
 #include <QString>
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/lidarqDAQ/LidarQWorker.h" // 本卡处理器（值成员，含三路数据汇）
+#include "Device/lidarqDAQ/LidarQWorker.h" // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
+#include "QCP2DBase.h"     // 2D 风速 | CNR
+#include "VTK3DBase.h"     // 3D 功率谱
+#include "WindBarbChart.h" // 风羽图
 #include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器
 
 // ============================================================
@@ -45,12 +48,11 @@ public:
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
                   LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, showMsgOf(statusBar)},
           barb_{{geo.row, LidarQConfig::BarbMaxColumns},
-                static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)},
-          spec3DTab_(spec3D_)
+                static_cast<int>(geo.distMax()), geo.row, geo.row, showMsgOf(statusBar)}
     {
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
-        connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DController::updateSpectrum);
+        connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DBase::updateSpectrum);
         connect(&w, &LidarQWorker::wsReady, &wind2D_, &QCP2DBase::updateWS);
         connect(&w, &LidarQWorker::cnrReady, &wind2D_, &QCP2DBase::updateCNR);
         connect(&w, &LidarQWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
@@ -64,7 +66,7 @@ public:
     ~LidarQDevice() override { stopWorker(); }
 
     // 数据汇访问器：三个可挂载 widget 按引用出借给上层 addTab（图归本类拥有）。
-    [[nodiscard]] VTKTab &spec3DTab() { return spec3DTab_; }
+    [[nodiscard]] VTK3DBase &spec3D() { return spec3D_; }
     [[nodiscard]] QCP2DBase &wind2D() { return wind2D_; }
     [[nodiscard]] WindBarbChart &barb() { return barb_; }
 
@@ -113,8 +115,7 @@ private:
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
 
     // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
-    VTK3DController spec3D_;
+    VTK3DBase spec3D_;
     QCP2DBase wind2D_;
     WindBarbChart barb_;
-    VTKTab spec3DTab_; // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）
 };

@@ -22,7 +22,7 @@
 // 数值代码到第二个型号夹。**这不是"抽处理器基类"**（那件事被 moc 不支持模板信号、
 // quit/wait 搬不进基类析构两条挡下了，见五十二裁）——这只是算法归算法层。
 //
-// 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——VTK3DController 硬
+// 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——VTK3DBase 硬
 // 绑此类型，故各卡的谱在进图之前都已加宽到它，本例程遂与它同型，免去第二次转换。
 // ============================================================
 namespace RadialWind

@@ -36,15 +36,15 @@ public:
     {
         setWindowTitle("LiDAR 数据采集系统 V7.00");
 
-        // ── 中央图表宿主 + 六图挂载（图归官邸的处理器拥有，本类只挂载；连接前隐藏）──
+        // ── 中央图表宿主 + 六图挂载（图归官邸拥有，本类只挂载；连接前隐藏）──
         chartTab_ = new QTabWidget();
         chartTab_->setUsesScrollButtons(false);
         chartTab_->setElideMode(Qt::ElideNone);
         setCentralWidget(chartTab_);
         {
             auto &card = hub_.hfnl(); // 图表自 2026-09-12 直接归官邸（处理器那个类已退场）
-            chartTab_->addTab(&card.hom3DTab(), "HOM 功率谱 3D");
-            chartTab_->addTab(&card.cdl3DTab(), "CDL 功率谱 3D");
+            chartTab_->addTab(&card.hom3D(), "HOM 功率谱 3D");
+            chartTab_->addTab(&card.cdl3D(), "CDL 功率谱 3D");
             chartTab_->addTab(&card.hom2D(), "HOM 风速 | CNR");
             chartTab_->addTab(&card.cdl2D(), "CDL 风速 | CNR");
             chartTab_->addTab(&card.homBarb(), "HOM 风羽图");

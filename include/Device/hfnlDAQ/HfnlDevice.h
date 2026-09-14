@@ -6,6 +6,9 @@
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
 #include <functional>
 #include "Device/hfnlDAQ/HfnlWorker.h" // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
+#include "QCP2DBase.h"     // 2D 风速 | CNR
+#include "VTK3DBase.h"     // 3D 功率谱
+#include "WindBarbChart.h" // 风羽图
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（收集器连同采集参数住 HfnlRunSide.h，帧处理住
@@ -53,15 +56,14 @@ public:
                    HfnlConfig::plt2dHomDistMax, HfnlConfig::homSpecDbin,
                    HfnlConfig::homSpecDbin, showMsgOf(statusBar)},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)},
-          hom3DTab_(hom3D_), cdl3DTab_(cdl3D_)
+                   HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, showMsgOf(statusBar)}
     {
         // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
         // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（那正是改信号的顺带好处）。
         auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
-        connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DController::updateSpectrum);
-        connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DController::updateSpectrum);
+        connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DBase::updateSpectrum);
+        connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DBase::updateSpectrum);
         connect(&w, &HfnlWorker::homWSReady, &hom2D_, &QCP2DBase::updateWS);
         connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &QCP2DBase::updateCNR);
         connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &QCP2DBase::updateWS);
@@ -77,11 +79,11 @@ public:
     // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
     ~HfnlDevice() override { stopWorker(); }
 
-    // 数据汇访问器：六个可挂载 widget（3D 上壳 VTKTab ×2 + 2D ×2 + 风羽 ×2）按引用出借给
+    // 数据汇访问器：六个可挂载 widget（3D ×2 + 2D ×2 + 风羽 ×2）按引用出借给
     // 上层（AppWindow）addTab——图归本类拥有（寿命由本类声明序统一
     // 保证；addTab reparent 不夺所有权，析构时自动从宿主摘除，无双删）。
-    [[nodiscard]] VTKTab &hom3DTab() { return hom3DTab_; }
-    [[nodiscard]] VTKTab &cdl3DTab() { return cdl3DTab_; }
+    [[nodiscard]] VTK3DBase &hom3D() { return hom3D_; }
+    [[nodiscard]] VTK3DBase &cdl3D() { return cdl3D_; }
     [[nodiscard]] QCP2DBase &hom2D() { return hom2D_; }
     [[nodiscard]] QCP2DBase &cdl2D() { return cdl2D_; }
     [[nodiscard]] WindBarbChart &homBarb() { return homBarb_; }
@@ -120,14 +122,10 @@ private:
     }
 
     // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
-    VTK3DController hom3D_;
-    VTK3DController cdl3D_;
+    VTK3DBase hom3D_;
+    VTK3DBase cdl3D_;
     QCP2DBase hom2D_;
     QCP2DBase cdl2D_;
     WindBarbChart homBarb_;
     WindBarbChart cdlBarb_;
-
-    // 3D 上壳（按引用装配上面的控制器，声明在后 → 析构先亡）。
-    VTKTab hom3DTab_;
-    VTKTab cdl3DTab_;
 };
