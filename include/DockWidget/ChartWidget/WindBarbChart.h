@@ -32,8 +32,12 @@
 //   dir_    [W*H]    风向（度，气象“来向”，真北顺时针；占位 draw 里转屏幕角）
 //   head_/count_     环形：head 指最旧列，满则新列覆盖最旧、head 前移（O(1) 移位）
 //
-// 投喂：worker 算完一轮 → invokeMethod hop 到 GUI 线程 appendColumn（与 updateWS 同套路），
+// 投喂：worker 发风廓线信号 → 官邸接到 WindBarbChart::appendColumn（GUI 线程）→ 面板 → 本类，
 //   环形矩阵全程只 GUI 线程碰。
+//
+// **分工**（2026-09-14 与 2D 对齐）：本类地位同 QCPGraph——画布里的一个图元，只管数据与 draw()，
+//   **不调重绘**（何时重绘由面板 / 模块决定）。抽稀上限 maxHoriz_ / maxVert_ 必须存成员：QCustomPlot 重绘时
+//   才回调 draw()，那一刻无从传参。
 //
 // 抽稀 + 定大小（每帧现算，见 draw）：时间窗/高度窗 = 两轴 range，铺满图床；按 maxHoriz/
 //   maxVert 双向抽稀敲定显示数量，横/纵格距各 = 图床宽高 / 显示数量。
@@ -56,19 +60,15 @@ struct WindBarbConfig
 
 class WindBarbPlottable : public QCPAbstractPlottable
 {
-    Q_OBJECT
 public:
     WindBarbPlottable(QCPAxis *keyAxis, QCPAxis *valueAxis, const WindBarbConfig &cfg);
 
-public slots:
-    // [GUI] 追加一列（worker 算完一轮风廓线 → invokeMethod 到此）。height/speed/dir 长度须 ≥ H；
-    //   首列设定共享高度网格。满则覆盖最旧列。timeKey = 秒（dt.toSecsSinceEpoch()）。
+    // [GUI] 追加一列（面板转来）。height/speed/dir 长度须 ≥ H；首列设定共享高度网格。满则覆盖最旧列。
+    //   timeKey = 秒（DateTime 轴口径）。不重绘。
     void appendColumn(double timeKey, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir);
-    void clearData();
-    void setMaxBarbs(int maxHoriz, int maxVert); // 密度上限旋钮
+    void setMaxBarbs(int maxHoriz, int maxVert); // 密度上限（draw 时读），不重绘
 
-public:
     // ── QCPAbstractPlottable 接口 ──
     double selectTest(const QPointF &pos, bool onlySelectPlottable,
                       QVariant *details = nullptr) const override;
@@ -153,26 +153,12 @@ inline void WindBarbPlottable::appendColumn(double timeKey, const QVector<double
         speed_[base + h] = static_cast<float>(speed[h]);
         dir_[base + h] = static_cast<float>(dir[h]);
     }
-
-    if (parentPlot())
-        parentPlot()->replot(QCustomPlot::rpQueuedReplot);
-}
-
-inline void WindBarbPlottable::clearData()
-{
-    head_ = 0;
-    count_ = 0;
-    heightSet_ = false;
-    if (parentPlot())
-        parentPlot()->replot(QCustomPlot::rpQueuedReplot);
 }
 
 inline void WindBarbPlottable::setMaxBarbs(int maxHoriz, int maxVert)
 {
     maxHoriz_ = std::max(1, maxHoriz);
     maxVert_ = std::max(1, maxVert);
-    if (parentPlot())
-        parentPlot()->replot(QCustomPlot::rpQueuedReplot);
 }
 
 inline double WindBarbPlottable::selectTest(const QPointF &, bool, QVariant *) const
@@ -332,16 +318,14 @@ inline void WindBarbPlottable::drawLegendIcon(QCPPainter *painter, const QRectF 
 // ============================================================
 // WindBarbPanel — 风羽图容器（QCustomPlot，X=时间 / Y=高度）
 //
-// 一张图一个 WindBarbPlottable（自持环形矩阵）。本容器只管：建轴（时间轴用
-// DateTime ticker、高度轴米）、把一列数据喂给 plottable、并暴露 appendColumn 槽供
-// worker invokeMethod。环形数组的维护与抽稀绘制都在 plottable 内。
-//
-// 窗口控制（refreshView 每次刷新现算）：
-//   · 时间窗：当前用「最近 N 分钟」——xRange = [max(数据起, 数据末 - N·60), 数据末]。
-//     默认 N=1440(24h)≈全显。后续要绝对 from/to 框选，换 DateTimeRangeForLineEdit 即可。
-//   · 高度窗：yRange = [heightLo_, heightHi_]（米）。
-//   · 横/纵最多风羽数：转发给 plottable.setMaxBarbs，draw() 据此抽稀。
-// 旋钮变 → 对应 setter → refreshView/setMaxBarbs → 重绘；draw() 内 ROI + 步长自动重算。
+// 一张图一个 WindBarbPlottable（自持环形矩阵）。本类是画布：建轴（时间轴 DateTime ticker、高度轴米）、主题。
+// **数据 / 窗口 / 重绘三件分开**（2026-09-14 与 QCP2DPanel 对齐），由 WindBarbChart 自由组合：
+//   · appendColumn(时刻, 列)：QDateTime 转秒后交图元追加一列，不重绘。
+//   · setWindow(...)：只设窗口，不重绘——
+//       时间窗「最近 N 分钟」：xRange = [max(数据起, 数据末 − N·60), 数据末]（跟着最新一列走，故数据到了也要重设）；
+//       高度窗 yRange = [heightLo, heightHi]（米）；横 / 纵最多风羽数交图元，draw() 据此抽稀。
+//   · 重绘：直接用继承来的 QCustomPlot::replot，不另包一层。
+// 后续要绝对 from/to 框选时间，换 DateTimeRangeForLineEdit 即可。
 // ============================================================
 class WindBarbPanel : public QCustomPlot
 {
@@ -362,18 +346,17 @@ public:
     }
 
 public:
-    // [GUI] 追加一列（worker 算完一轮风廓线 → 经 Base 转发到此）。入参是本轮完成时刻的 QDateTime；
-    // DateTime 轴以「秒数」为键，转换在此一处完成。重绘的窗口施加留给 render（由 Base 紧随调用）。
+    // [GUI] 追加一列（经 WindBarbChart 转到此）。入参是本轮完成时刻的 QDateTime；
+    // DateTime 轴以「秒数」为键，转换在此一处完成。不重绘。
     void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
     {
         barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
     }
-    void clearData() { barb_->clearData(); }
 
-    // 纯渲染：窗口参数全由上层（WindBarbChart 读参数）传入，本类不缓存、不回报。
+    // 只设窗口，不重绘。参数全由上层（WindBarbChart 读参数）传入，本类不缓存、不回报。
     // 时间窗 = 最近 timeWinMin 分钟；高度窗 = [heightLo, heightHi]（hi<=lo 则不设、保持现状）。
-    void render(int timeWinMin, int heightLo, int heightHi, int maxHoriz, int maxVert)
+    void setWindow(int timeWinMin, int heightLo, int heightHi, int maxHoriz, int maxVert)
     {
         barb_->setMaxBarbs(maxHoriz, maxVert);
         bool found = false;
@@ -386,7 +369,6 @@ public:
         }
         if (heightHi > heightLo)
             yAxis->setRange(heightLo, heightHi);
-        replot(rpQueuedReplot);
     }
 
 protected:
@@ -425,15 +407,16 @@ private:
         replot();
     }
 
-    WindBarbPlottable *barb_ = nullptr; // 由本 QCustomPlot 拥有；范围/窗口状态一律不留（真源在 Base 参数）
+    WindBarbPlottable *barb_ = nullptr; // 由本 QCustomPlot 拥有；窗口真源在 WindBarbChart 参数（抽稀上限图元须存，见其注释）
 };
 
 // ============================================================
 // WindBarbChart — 风羽绘图模块 = WindBarbPanel（图）+ 底部控件条
 //
 // 与 3D 对齐：QCustomPlot 是绘图画布、不宜内嵌控件，故图单拆成 WindBarbPanel，本类 IS-A QWidget，竖直
-// 排列 [面板撑满 + 底部控件条(时间窗/高度/横纵最多风羽)]。**自持参数**，ctor 内自连到面板 setter 并推初值。
-// 上层只 new + 摆位 + appendColumn 喂数据（转发给面板）。
+// 排列 [面板撑满 + 底部控件条(时间窗/高度/横纵最多风羽)]。**自持参数**，ctor 内自连并推一次初始窗口。
+// 上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
+// 组合面板三件：数据到了 = appendColumn + setWindow（时间窗跟最新一列走）+ replot；窗口参数变了 = setWindow + replot。
 // ============================================================
 class WindBarbChart : public QWidget
 {
@@ -447,11 +430,11 @@ public:
           maxBarbs_("最多风羽", "横向", 200, 10, 2000, "纵向", maxVDefault, 10, maxVMax, m),
           panel_(new WindBarbPanel(cfg))
     {
-        connect(&timeMin_, &IntParamForLineEdit::valueEdited, this, &WindBarbChart::pushToPanel);
-        connect(&height_, &IntRangeForSlider::rangeEdited, this, &WindBarbChart::pushToPanel);
-        connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, this, &WindBarbChart::pushToPanel);
-        connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::pushToPanel);
-        pushToPanel(); // 初始按当前参数立好窗口
+        connect(&timeMin_, &IntParamForLineEdit::valueEdited, this, &WindBarbChart::applyWindow);
+        connect(&height_, &IntRangeForSlider::rangeEdited, this, &WindBarbChart::applyWindow);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, this, &WindBarbChart::applyWindow);
+        connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::applyWindow);
+        applyWindow(); // 初始按当前参数立好窗口
 
         // 底部控件条：时间窗 | 高度范围 | 最多风羽(横向|纵向)，各为一列「上 label + 下编辑框」，竖线分隔，一行。
         const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
@@ -490,24 +473,23 @@ public:
         v->addWidget(ctrl);
     }
 
-    // 供工作线程喂一轮风廓线（invokeMethod 目标为本模块）。数据到达 = 追加列 + 按当前
-    // 参数重渲染（数据与窗口参数合并下发，唯一入口在此上层）。
+    // [GUI] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 按当前参数重设窗口（时间窗跟最新一列走）+ 重绘。
     void appendColumn(const QDateTime &time, const QVector<double> &height,
                       const QVector<double> &speed, const QVector<double> &dir)
     {
         panel_->appendColumn(time, height, speed, dir);
-        pushToPanel();
+        applyWindow();
     }
-    void clearData() { panel_->clearData(); }
 
 private:
-    // pushToPanel：读当前参数下发面板重绘。窗口/范围真源只参数一份，面板不留副本、不回报 →
+    // 读当前参数 → 设面板窗口 → 重绘。窗口真源只参数一份，面板不留副本、不回报 →
     // 结构上无 panel→控制 反向边，杜绝「数据改范围→触发重绘→再改范围」的环。
     // 各控件信号（valueEdited/rangeEdited/firstEdited/secondEdited）→ 无参槽；receiver=this → 析构自动断连。
-    void pushToPanel()
+    void applyWindow()
     {
-        panel_->render(timeMin_.value(), height_.lower(), height_.upper(),
-                       maxBarbs_.first(), maxBarbs_.second());
+        panel_->setWindow(timeMin_.value(), height_.lower(), height_.upper(),
+                          maxBarbs_.first(), maxBarbs_.second());
+        panel_->replot(QCustomPlot::rpQueuedReplot);
     }
 
     IntParamForLineEdit timeMin_;
