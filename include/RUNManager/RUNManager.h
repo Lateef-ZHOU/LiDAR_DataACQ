@@ -178,6 +178,11 @@ private:
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
+        if (!daq_.prepare(accumSec, lock)) // 拿锁后、开采前一次（族口：国耀卡在此下发累积时间）
+        {
+            showMsg_("采集卡 准备失败（参数未下发 / 设备未连接）");
+            co_return false;
+        }
 
         // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是**云台系**的目标角——
         // 斗说得出的就是它自己被命令去的位形。
@@ -226,6 +231,11 @@ private:
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
             co_return false;
         }
+        if (!daq_.prepare(accumSec, lock)) // 拿锁后、开采前一次（族口：国耀卡在此下发累积时间）
+        {
+            showMsg_("采集卡 准备失败（参数未下发 / 设备未连接）");
+            co_return false;
+        }
 
         QDateTime sessionTime = QDateTime::currentDateTime();
         for (int i = 0;; i = (i + 1) % FourAxisPlan::kBeams)
@@ -271,6 +281,11 @@ private:
         if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
         {
             showMsg_("云台 / 采集卡 已被占用或 设备 未连接");
+            co_return false;
+        }
+        if (!daq_.prepare(accumSec, lock)) // 拿锁后、开采前一次（族口：国耀卡在此下发累积时间）
+        {
+            showMsg_("采集卡 准备失败（参数未下发 / 设备未连接）");
             co_return false;
         }
 

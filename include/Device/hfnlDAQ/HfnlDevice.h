@@ -117,6 +117,12 @@ public:
     //  设一次就静默沿用上一轮的值。如今它随族口 `acquire(sec)` 下单走，一步到位，顺序无从错。
     //  这是五十四裁"参数归斗、产物归斗、别存在设备上"那条线在本字段上的收尾。）
 
+    // 族口 prepare：本卡无事可做——累积时长随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
+    [[nodiscard]] bool prepare(int /*accumSec*/, const std::weak_ptr<const DeviceLock> & /*lock*/) override
+    {
+        return true;
+    }
+
     // **[2026-09-06] 参数下发口 sendParams / buildParams 整对删除**：那套 `0xAA + 命令字 +
     // 大端 quint16` 是**国耀卡的**报文格式，误抄进本卡是错误的遗留（用户裁定）。
     // **本卡的参数下行协议目前未知**：真码逆向出来之前不重开这口，也不留半截接线（增益 / 最大
@@ -199,6 +205,11 @@ private:
         if (lock.expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
+            co_return false;
+        }
+        if (!prepare(durationSec, lock)) // 族口：本卡无事可做，照调——测试与编排走同一条路
+        {
+            log().post(QStringLiteral("采集卡准备失败"));
             co_return false;
         }
         const QDateTime sessionTime = QDateTime::currentDateTime();

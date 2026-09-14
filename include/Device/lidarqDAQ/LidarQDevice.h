@@ -115,6 +115,14 @@ public:
         return send({QByteArray(p, sizeof p)});
     }
 
+    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。
+    [[nodiscard]] bool prepare(const int accumSec, const std::weak_ptr<const DeviceLock> &lock) override
+    {
+        if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)
+            return false;
+        return sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(accumSec), lock);
+    }
+
 private:
     // 采集卡族口之一（NVI 可变点）：造斗零参（形状 geo 是官邸出生属性）。
     // **族口带下来的累积时间本口忽略**（2026-09-13 用户指出原实现严重错误）：从前本口在造斗时
@@ -208,8 +216,8 @@ private:
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;
         }
-        // 拿到锁之后、进入采集循环之前下发一次累积时间（本卡忽略 acquire 带下来的值）。
-        if (!sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(accumSec), lock))
+        // 拿到锁之后、进入采集循环之前准备一次（族口 prepare：本卡在此下发累积时间）。
+        if (!prepare(accumSec, lock))
         {
             log().post(QStringLiteral("累积时间下发失败（未连接？）"));
             co_return false;
