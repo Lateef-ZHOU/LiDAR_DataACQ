@@ -1,10 +1,12 @@
 #pragma once
 #include <QVTKOpenGLNativeWidget.h>
 #include <vtkActor.h>
+#include <vtkCamera.h>
 #include <vtkCubeAxesActor.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkImageData.h>
 #include <vtkImageDataGeometryFilter.h>
+#include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
@@ -26,7 +28,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
-#include "NoRollInteractorStyle.h"
+#include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "Params/ListForComboBox.h"
 #include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
@@ -40,6 +42,51 @@ struct VTK3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
     int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
     qint64 valMin, valMax; // 功率谱范围量程
+};
+
+// ============================================================
+// NoRollInteractorStyle — 3D 面板的交互样式：旋转 / 平移后把相机翻滚归零（只服务 VTK3DPanel，故同居本文件）
+// ============================================================
+class NoRollInteractorStyle : public vtkInteractorStyleTrackballCamera {
+public:
+    NoRollInteractorStyle() = default;
+
+    void SetWorldUp(const LinAlg::Vec3 &up) { worldUp_ = up; }
+
+    void Rotate() override {
+        vtkInteractorStyleTrackballCamera::Rotate();
+        FixRoll();
+    }
+
+    void Pan() override {
+        vtkInteractorStyleTrackballCamera::Pan();
+        FixRoll();
+    }
+
+private:
+    LinAlg::Vec3 worldUp_{0.0, 0.0, 1.0};
+
+    // 去 roll = 两次叉积：up' = (forward×up)×forward。**不归一**（相机 SetViewUp 自会归一），仅在结果
+    // 过小（forward∥up 或视线≈0）时返 Empty。判退化用模方、免 sqrt——本函数每帧高频调用，越简越好。
+    [[nodiscard]] static LinAlg::Vec3 noRollUp(const LinAlg::Vec3 &forward, const LinAlg::Vec3 &up) {
+        const LinAlg::Vec3 up2 = LinAlg::Vec3::cross(LinAlg::Vec3::cross(forward, up), forward);
+        return up2.norm2() < 1e-12 ? LinAlg::Vec3::Empty() : up2;
+    }
+
+    // 旋转/平移后把相机翻滚归零：视线 + 世界上向 → 无滚转上向，写回 ViewUp。
+    void FixRoll() {
+        if (!this->CurrentRenderer) { return; }
+        vtkCamera *camera = this->CurrentRenderer->GetActiveCamera();
+        if (!camera) { return; }
+        double pos[3], focal[3];
+        camera->GetPosition(pos);
+        camera->GetFocalPoint(focal);
+
+        const LinAlg::Vec3 viewDir{focal[0] - pos[0], focal[1] - pos[1], focal[2] - pos[2]};
+        const LinAlg::Vec3 up = noRollUp(viewDir, worldUp_);
+        if (up) // 视线∥上向→Empty()，退化不修
+            camera->SetViewUp(up.x(), up.y(), up.z());
+    }
 };
 
 // ============================================================
