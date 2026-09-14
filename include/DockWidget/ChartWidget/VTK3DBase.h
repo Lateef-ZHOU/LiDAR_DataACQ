@@ -114,6 +114,7 @@ public:
     VTK3DPanel(int colCount, int rowCount, QWidget *parent = nullptr);
 
     // 距离门 / 频率范围变了：设 extent → 重建坐标 → 重画。各范围两端含端点。
+    // 重建坐标要有数据：首次调用须在首次 setData 之后（初始化次序由上层负责，见 VTK3DBase 构造体）。
     void setRange(int rowLo, int rowHi, int colLo, int colHi);
     // 数据到了或值域变了：钳值 → 重建坐标 → 重画。原始谱**不拷、只读**；空份额或尺寸对不上本图维度则整次不收（值域也不记）。
     // 指向物非 const：VTK 的 SetScalars 不收 const。
@@ -135,7 +136,7 @@ private:
     const int colCount_, rowCount_;
     qint64 valLo_ = 0, valHi_ = 0; // 当前值域（两端相等 = 不钳、z 自适应）；只由 setData 写，rebuildAxes 读
 
-    vtkNew<vtkUnsignedLongLongArray> clamped_; // 钳值结果的复用缓冲（出生零谱，兼任首帧前的显示数据）
+    vtkNew<vtkUnsignedLongLongArray> clamped_; // 钳值结果的复用缓冲（出生即定尺寸；初始数据由上层推来，本类不自带占位）
     vtkNew<vtkImageData> image_;               // 全幅图像：scalars 指向原始谱或 clamped_
 
     vtkNew<vtkImageDataGeometryFilter> vtkImageGeom; // image_ 的范围内格点 → 网格 polydata（兼任裁剪）
@@ -152,12 +153,10 @@ private:
 
 inline VTK3DPanel::VTK3DPanel(const int colCount, const int rowCount, QWidget *parent)
     : QVTKOpenGLNativeWidget(parent), colCount_(colCount), rowCount_(rowCount) {
-    // 图像维度与复用缓冲出生即定；首帧数据到来前显示零谱。
+    // 图像维度与复用缓冲出生即定；数据源由上层首次 setData 接上。
     clamped_->SetNumberOfComponents(1);
     clamped_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
-    clamped_->Fill(0);
     image_->SetDimensions(colCount_, rowCount_, 1); // X=频率(colCount) × Y=距离门(rowCount)
-    image_->GetPointData()->SetScalars(clamped_);
 
     // 管线一次接好：image_ 原地改 + Modified()，几何过滤器凭修改时间戳重算，不必逐帧 SetInputData。
     vtkImageGeom->SetInputData(image_);
@@ -331,7 +330,7 @@ private:
     IntRangeForSlider row_, col_;  // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
-    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前为空）
+    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
     VTK3DPanel *panel_;            // 布局接管所有权（同 QCP2DBase 的两块面板）
 };
 
@@ -345,6 +344,7 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
       col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
       val_("功率谱范围", cfg.valMin, cfg.valMax, m),
       cmap_("颜色图"),
+      spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new VTK3DPanel(cfg.colMax, cfg.rowMax)) {
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
@@ -390,6 +390,12 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     v->addWidget(panel_, 1); // GL 面板撑满上方
     v->addWidget(ctrl);
 
-    pushRange();                          // 按初始参数立好距离门 / 频率范围（首帧前零谱；值域随首帧数据带来）
+    // **初始化由本类负责**（2026-09-14 用户提出）：生成一帧零谱，按初始参数推一次数据、再推范围（面板重建坐标要先有数据）。
+    // 于是首帧前改值域也照常生效——spec_ 从不为空，面板也不必自带占位数据。
+    spec_->SetNumberOfComponents(1);
+    spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
+    spec_->Fill(0);
+    pushData();
+    pushRange();
     panel_->applyColorMap(cmap_.value()); // 初始颜色图
 }
