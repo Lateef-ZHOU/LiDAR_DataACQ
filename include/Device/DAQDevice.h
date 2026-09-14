@@ -90,13 +90,14 @@ public:
     //     的），标签让"递错族"当场编不过。族层再下行转型到自家具体型，官邸不必自己判；
     //   · pose —— 同一束的**世界朝向**。**空 = 朝向未知**（单卡测试没有云台，或实测出了图册）：
     //     照常抽谱 / 画图 / 落盘，只是这一束参与不了风廓线反演；
-    //   · save / sessionDir —— 落盘开关与本组的会话目录（编排层算好，斗里不再背这两样）；
+    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**；2026-09-14 由 bool save 改来，设备页可选目录）
+    //     与本组的会话目录名（编排层算好，斗里不再背这两样）；
     //   · sync —— **风廓线同步位**：一位 bool，"攒够一组了，就用环里现有的 N 束反演一次"。
     //     取代原先 ProfilePhase 的 First/Middle/Last 三值——环形数组自覆盖，起组不必清空，
     //     于是只剩"末束"这一件事要说。
     virtual void consume(const std::weak_ptr<const DeviceLock> &lock,
                          const std::shared_ptr<const DAQCollector> &self,
-                         const std::optional<WorldModel> &pose, bool save,
+                         const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                          const QString &sessionDir, bool sync) = 0;
 
 protected:
@@ -197,7 +198,7 @@ public:
     // （热路径是 feed，每包一次，那里是虚派发零转型）。
     void consume(const std::weak_ptr<const DeviceLock> &lock,
                  const std::shared_ptr<const DAQCollector> &self,
-                 const std::optional<WorldModel> &pose, const bool save,
+                 const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                  const QString &sessionDir, const bool sync) final
     {
         if (!this->lockMatches(lock))
@@ -219,8 +220,8 @@ public:
         // 本线程、拿本层自己的成员取，与闭包里那份不是一回事。
         QMetaObject::invokeMethod(
             sink_.get(),
-            [w = sink_, c = std::move(c), pose, save, sessionDir, sync]
-            { (*w)(c, pose, save, sessionDir, sync); },
+            [w = sink_, c = std::move(c), pose, saveRoot, sessionDir, sync]
+            { (*w)(c, pose, saveRoot, sessionDir, sync); },
             Qt::QueuedConnection);
     }
 

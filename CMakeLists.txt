@@ -149,6 +149,9 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/LidarQPage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/PcapNetworkCard.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/AngleReadoutCard.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/CollapsibleSection.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/MountingCard.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/DirectoryPicker.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h

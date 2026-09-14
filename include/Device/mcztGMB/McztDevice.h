@@ -24,7 +24,7 @@
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补三件：
 //   ① 族口落地 makeMoveCollector：照目标位形造一只两轴定位斗，速度取本夹宪法默认值。
-//      **这是本官邸目前唯一的下单口**。
+//      另有型号专有下单口 makeCollector(水平意图, 俯仰意图)（2026-09-14 UI 轮重建，逐轴独立）。
 //   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
 //      解一次同时交出回显角与喂斗的四个量。写模型、刷状态栏、喂斗归族层与机制层（2026-09-13）。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进两步：
@@ -38,6 +38,8 @@
 // BIT 状态字也分方位告警(10 位)与俯仰告警(11 位)。"两轴一起"是这批口自己加的限制，不是
 // 协议的。真需求（单轴复位、一轴定位另一轴扇扫、按 BIT 位分轴处置）一个都表达不了。
 // 重建等 UI 轮：那时才知道调用面真正要什么形状，现在补一批新的仍是猜。
+// **2026-09-14 UI 轮已重建**：只立一个 makeCollector(McztPanMeta, McztTiltMeta)，两轴意图各给各的；
+// 设备页据此下"前往水平 / 前往垂直 / 水平扇扫 / 水平循环 / 垂直扇扫"。告警复位、标零等仍待需要时再加。
 // ============================================================
 class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 {
@@ -45,6 +47,14 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 
 public:
     using GMBDevice::GMBDevice;
+
+    // **型号专有下单口**（2026-09-14 UI 轮重建）：两轴各给一份意图，**逐轴独立**——协议的七档本就是
+    // 逐轴的（前往水平 = 水平定位 + 俯仰保持；水平扇扫 / 循环、垂直扇扫同理）。族口 moveTo 只会
+    // "两轴同时定位"，这些它表达不了。扇扫 / 循环恒不判齐，只能取消。
+    [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
+    {
+        return std::make_shared<McztCollector>(pan, tilt);
+    }
 
 private:
     // 云台族可变点之一：照目标造一只**两轴同时定位**的斗。**速度取本夹宪法默认值**——族口只
@@ -56,9 +66,8 @@ private:
     {
         if (!target)
             return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
-        return std::make_shared<McztCollector>(
-            McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
-            McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
+        return makeCollector(McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
+                             McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
     }
 
     // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报

@@ -56,11 +56,12 @@ public:
     //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
     //   · pose —— 同一束的**世界朝向**（编排层经云台族口 worldOf 换好）。**空 = 朝向未知**，
     //     该束照常出图落盘，进环时记空，反演那步见空即整组拒绝；
-    //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
+    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**；2026-09-14 由 bool save 改来，设备页可选目录）
+    //                与本组会话目录名（编排层算好，斗里不再背）；
     //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
     void operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                    const std::optional<WorldModel> &pose, bool save,
+                    const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -109,7 +110,7 @@ private:
 // （2026-09-13 起；从前那一格是一袋空数，Calc 会越界读它，第二道实际只挡得住几何退化）。
 // **第二道仍不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
 inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                                   const std::optional<WorldModel> &pose, const bool save,
+                                   const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                                    const QString &sessionDir, const bool sync)
 {
     if (!collector)
@@ -126,14 +127,14 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
     // 与落盘都只许读它。
     emit homSpecReady(homSpec);
-    if (save)
-        AcqSaver::saveSpec(sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
+    if (saveRoot)
+        AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     emit cdlSpecReady(cdlSpec);
-    if (save)
-        AcqSaver::saveSpec(sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
+    if (saveRoot)
+        AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
@@ -149,8 +150,8 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
 
     // 5. 落盘径向风
     // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
-    if (save)
-        AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
+    if (saveRoot)
+        AcqSaver::saveRadialWind(*saveRoot, sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
                                   {QStringLiteral("HOM"), {homWS, homCNR}}});
 
@@ -168,14 +169,14 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     if (homProfile)
     {
         emit homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
-        if (save)
-            AcqSaver::saveWindProfile(*homProfile, sessionDir, QStringLiteral("HOM"));
+        if (saveRoot)
+            AcqSaver::saveWindProfile(*homProfile, *saveRoot, sessionDir, QStringLiteral("HOM"));
     }
     if (cdlProfile)
     {
         emit cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
-        if (save)
-            AcqSaver::saveWindProfile(*cdlProfile, sessionDir, QStringLiteral("CDL"));
+        if (saveRoot)
+            AcqSaver::saveWindProfile(*cdlProfile, *saveRoot, sessionDir, QStringLiteral("CDL"));
     }
 }
 

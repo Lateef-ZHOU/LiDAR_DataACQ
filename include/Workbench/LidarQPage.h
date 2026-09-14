@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <QDateTime>
+#include <QDir>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPointer>
@@ -10,21 +11,25 @@
 #include <QString>
 #include <QWidget>
 #include <QtGlobal>
-#include "AppConfig.h"                    // 网络连接默认值（本卡暂无自家默认值，先借采集卡通用那一份）
-#include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由调用侧算好交 consume）
-#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
+#include "AppConfig.h"                     // 网络连接默认值（本卡暂无自家默认值，先借采集卡通用那一份）
+#include "Device/Acq/AcqSaver.h"           // sessionDir（会话目录名由调用侧算好交 consume）
+#include "Device/DeviceBase/DeviceCoro.h"  // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/lidarqDAQ/LidarQDevice.h" // 官邸（连同本夹宪法 LidarQConfig）
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Workbench/DevicePage.h"
+#include "Workbench/DirectoryPicker.h"
 #include "Workbench/PcapNetworkCard.h"
 
 // ============================================================
-// LidarQPage — 国耀采集卡的设备页（2026-09-14）
+// LidarQPage — 国耀采集卡的设备页（2026-09-14；两种规格各一台，共用本页）
 //
-// 图表：官邸出借的三张（功率谱 3D、风速 / CNR、风羽图）。右栏两张卡：网络、采集测试。
-// **累积时间**：本卡是常发流，族口 acquire(sec) 带下来的值它忽略；测试协程拿到锁之后、进入采集循环之前，
-// 经验锁的直发口 sendParams 单独下发一次——漏了这句，界面上的累积时间对本卡静默无效。
+// 图表：官邸出借的三张（功率谱 3D、风速 / CNR、风羽图）。右栏：设备连接（网口）、状态展示（连接状态）、
+// 设备控制（累积时间 + 下发 / 保存数据 / 保存目录 / 开始 · 停止采集）。
+// **累积时间**：本卡是常发流，族口 acquire(sec) 带下来的值它忽略，只认参数下发报文。两处会发：
+//   · "下发累积时间"按钮——空闲时单独发一次（验锁：有任务锁着就不发）；
+//   · 测试协程拿到锁之后、进入采集循环之前，经验锁的 sendParams 再发一次——漏了这句，界面上的累积时间
+//     对本卡静默无效。
 // 测试没有云台：朝向传空、同步位恒假，故触发不了风廓线反演。消息一律记进本台设备的日志。
 // ============================================================
 class LidarQPage final : public DevicePage
@@ -43,12 +48,13 @@ public:
             IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
             IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
             MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), showMsg_);
-        addRailCard(QStringLiteral("网络"), network);
-        addRailCard(QStringLiteral("采集测试"), buildTestCard());
+        addConnectionWidget(network);
+        addControlWidget(buildControl());
 
         // PMF：receiver = this → 本页析构自动断连。
         connect(network, &PcapNetworkCard::connectRequested, this, [this, network] { dev_.open(network->params()); });
         connect(network, &PcapNetworkCard::disconnectRequested, this, &LidarQPage::onDisconnect);
+        connect(test.btnSendParams, &QPushButton::clicked, this, &LidarQPage::onSendParams);
         connect(test.btnStart, &QPushButton::clicked, this, &LidarQPage::onTestStart);
         connect(test.btnStop, &QPushButton::clicked, this, &LidarQPage::onTestStop);
     }
@@ -57,6 +63,7 @@ private:
     // dev_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     LidarQDevice &dev_;
     const std::function<void(const QString &)> showMsg_ = [&l = dev_.log()](const QString &m) { l.post(m); };
+    DirectoryPicker *saveDir_ = nullptr; // 右栏控件（归本页所有）
 
     struct Test
     {
@@ -66,13 +73,28 @@ private:
                        LidarQConfig::AccumSecMax, m) {}
         BoolForCheckBox save;
         IntParamForLineEdit accumSec;
+        QPointer<QPushButton> btnSendParams = new QPushButton("下发累积时间");
         QPointer<QPushButton> btnStart = new QPushButton("开始采集");
         QPointer<QPushButton> btnStop = new QPushButton("停止采集");
     } test;
 
 private slots:
     void onDisconnect() { dev_.close(); }
-    void onTestStart() { startTest(test.accumSec.value(), test.save.value()); }
+
+    // 空闲时单独下发（空令牌：空闲时过，被任务锁着则拒绝）。
+    void onSendParams()
+    {
+        const int sec = test.accumSec.value();
+        if (dev_.sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
+            showMsg_(QString("已下发累积时间 %1 秒").arg(sec));
+        else
+            showMsg_("累积时间未下发：设备正被占用或未连接");
+    }
+
+    void onTestStart()
+    {
+        startTest(test.accumSec.value(), test.save.value() ? std::optional<QString>(saveDir_->path()) : std::nullopt);
+    }
     void onTestStop()
     {
         testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
@@ -80,7 +102,7 @@ private slots:
     }
 
 private:
-    bool startTest(const int accumSec, const bool save)
+    bool startTest(const int accumSec, std::optional<QString> saveRoot)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -88,11 +110,12 @@ private:
             return false;
         }
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        testCoro_.reset(new DeviceCoro(runTestCoro(accumSec, save)));
+        testCoro_.reset(new DeviceCoro(runTestCoro(accumSec, std::move(saveRoot))));
         return true;
     }
 
-    DeviceCoro runTestCoro(int accumSec, bool save)
+    // saveRoot 空 = 不落盘。
+    DeviceCoro runTestCoro(int accumSec, std::optional<QString> saveRoot)
     {
         const auto lock = co_await TryLock{dev_}; // sendParams 与 consume 都要出示令牌，故留住
         if (lock.expired())
@@ -109,25 +132,33 @@ private:
         const QDateTime sessionTime = QDateTime::currentDateTime();
         while (true)
         {
-            showMsg_(QString("开始采集（累积 %1 秒）%2").arg(accumSec).arg(save ? "，落盘" : "，不落盘"));
+            showMsg_(QString("开始采集（累积 %1 秒）%2")
+                         .arg(accumSec)
+                         .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(*saveRoot)
+                                       : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter{dev_, dev_.acquire(accumSec)};
             if (framed.empty())
             {
                 showMsg_("采集失败 / 设备断开 / 已取消");
                 co_return false;
             }
-            dev_.consume(lock, framed[0].collector, std::nullopt, save,
-                         AcqSaver::sessionDir(sessionTime, QStringLiteral("DAQTest")), /*sync=*/false);
+            dev_.consume(lock, framed[0].collector, std::nullopt, saveRoot,
+                         AcqSaver::sessionDir(sessionTime, QStringLiteral("LidarQTest")), /*sync=*/false);
         }
     }
 
-    QWidget *buildTestCard()
+    QWidget *buildControl()
     {
         auto *item = new QWidget;
         auto *form = new QFormLayout(item);
         form->setContentsMargins(0, 0, 0, 0);
-        form->addRow(test.accumSec.label(), test.accumSec.edit());
+        auto *accumRow = new QHBoxLayout;
+        accumRow->addWidget(test.accumSec.edit(), 1);
+        accumRow->addWidget(test.btnSendParams);
+        form->addRow(test.accumSec.label(), accumRow);
         form->addRow(test.save.checkBox());
+        saveDir_ = new DirectoryPicker(QDir::currentPath());
+        form->addRow(QStringLiteral("保存目录"), saveDir_);
         auto *buttons = new QHBoxLayout;
         buttons->addWidget(test.btnStart);
         buttons->addWidget(test.btnStop);

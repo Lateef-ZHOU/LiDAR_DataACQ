@@ -40,13 +40,14 @@ public:
     //   · pose       —— 同一束的**世界朝向**，编排层经云台族口 `worldOf` 换好（2026-09-13 起
     //                   不再收云台斗）。**空 = 朝向未知**（单卡测试没有云台，或实测出了图册）：
     //                   该束照常出图落盘，进环时记空，`WindProfile::Calc` 见空即整组拒绝；
-    //   · save / sessionDir —— 落盘开关与本组会话目录（编排层算好，斗里不再背）；
+    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**；2026-09-14 由 bool save 改来，设备页可选目录）
+    //                与本组会话目录名（编排层算好，斗里不再背）；
     //   · sync       —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     //
     // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，投递那一句
     // `(*w)(…)` 读起来正是它的全部语义。
     virtual void operator()(const std::shared_ptr<const C> &self,
-                            const std::optional<WorldModel> &pose, bool save,
+                            const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                             const QString &sessionDir, bool sync) = 0;
 
     // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类的份额删除的**——族层

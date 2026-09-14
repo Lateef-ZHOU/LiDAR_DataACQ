@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <QDateTime>
+#include <QDir>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPointer>
@@ -11,19 +12,22 @@
 #include <QWidget>
 #include <QtGlobal>
 #include "AppConfig.h"                    // 网络连接默认值
-#include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由调用侧算好交 consume）
+#include "Device/Acq/AcqSaver.h"          // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/hfnlDAQ/HfnlDevice.h"    // 官邸（连同本夹宪法 HfnlConfig）
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Workbench/DevicePage.h"
+#include "Workbench/DirectoryPicker.h"
 #include "Workbench/PcapNetworkCard.h"
 
 // ============================================================
 // HfnlPage — 国实采集卡的设备页（2026-09-14，由旧 DAQDock 搬来）
 //
-// 图表：官邸出借的六张（3D ×2、风速 / CNR ×2、风羽 ×2）。右栏两张卡：网络、采集测试。
-// 消息（含参数控件的校验提示）一律记进本台设备的日志。
+// 图表：官邸出借的六张（3D ×2、风速 / CNR ×2、风羽 ×2）。右栏：设备连接（网口）、状态展示（连接状态）、
+// 设备控制（累积时长 / 保存数据 / 保存目录 / 开始 · 停止采集）。
+// **没有参数下发按钮**：本卡的累积时长按设计编进启动命令（buildStart），不走单独下发；卡目前还没实现
+// 这项功能（见 HfnlCollector 注），届时改 acqCommands 即可，界面不变。
 // 测试协程自持：只占本卡的锁；测试没有云台，朝向传空、同步位恒假，故触发不了风廓线反演。
 // ============================================================
 class HfnlPage final : public DevicePage
@@ -44,8 +48,8 @@ public:
             IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
             IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
             MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), showMsg_);
-        addRailCard(QStringLiteral("网络"), network_);
-        addRailCard(QStringLiteral("采集测试"), buildTestCard());
+        addConnectionWidget(network_);
+        addControlWidget(buildControl());
 
         // PMF：receiver = this → 本页析构自动断连。
         connect(network_, &PcapNetworkCard::connectRequested, this, &HfnlPage::onConnect);
@@ -58,7 +62,8 @@ private:
     // dev_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
     HfnlDevice &dev_;
     const std::function<void(const QString &)> showMsg_ = [&l = dev_.log()](const QString &m) { l.post(m); };
-    PcapNetworkCard *network_ = nullptr; // 右栏卡片（归本页所有）
+    PcapNetworkCard *network_ = nullptr; // 右栏控件（归本页所有）
+    DirectoryPicker *saveDir_ = nullptr;
 
     struct Test
     {
@@ -74,11 +79,14 @@ private:
 private slots:
     void onConnect() { dev_.open(network_->params()); }
     void onDisconnect() { dev_.close(); }
-    void onTestStart() { startTest(test.duration.value(), test.save.value()); }
+    void onTestStart()
+    {
+        startTest(test.duration.value(), test.save.value() ? std::optional<QString>(saveDir_->path()) : std::nullopt);
+    }
     void onTestStop() { stopTest(); }
 
 private:
-    bool startTest(const int durationSec, const bool save)
+    bool startTest(const int durationSec, std::optional<QString> saveRoot)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -86,7 +94,7 @@ private:
             return false;
         }
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        testCoro_.reset(new DeviceCoro(runTestCoro(durationSec, save)));
+        testCoro_.reset(new DeviceCoro(runTestCoro(durationSec, std::move(saveRoot))));
         return true;
     }
 
@@ -96,8 +104,8 @@ private:
         showMsg_("测试已停止");
     }
 
-    // 采集测试协程（只占本卡的锁）：循环采集直到停止。
-    DeviceCoro runTestCoro(int durationSec, bool save)
+    // 采集测试协程（只占本卡的锁）：循环采集直到停止。saveRoot 空 = 不落盘。
+    DeviceCoro runTestCoro(int durationSec, std::optional<QString> saveRoot)
     {
         const auto lock = co_await TryLock{dev_}; // consume 要出示令牌，故留住
         if (lock.expired())
@@ -108,7 +116,10 @@ private:
         const QDateTime sessionTime = QDateTime::currentDateTime();
         while (true)
         {
-            showMsg_(QString("开始采集（%1 秒）%2").arg(durationSec).arg(save ? "，落盘" : "，不落盘"));
+            showMsg_(QString("开始采集（%1 秒）%2")
+                         .arg(durationSec)
+                         .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(*saveRoot)
+                                       : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter{dev_, dev_.acquire(durationSec)};
             if (framed.empty())
             {
@@ -116,18 +127,20 @@ private:
                 co_return false;
             }
             // 测试采集没有云台：pose 传空 = 朝向未知；同步位恒假，自己触发不了风廓线反演。
-            dev_.consume(lock, framed[0].collector, std::nullopt, save,
-                         AcqSaver::sessionDir(sessionTime, QStringLiteral("DAQTest")), /*sync=*/false);
+            dev_.consume(lock, framed[0].collector, std::nullopt, saveRoot,
+                         AcqSaver::sessionDir(sessionTime, QStringLiteral("HfnlTest")), /*sync=*/false);
         }
     }
 
-    QWidget *buildTestCard()
+    QWidget *buildControl()
     {
         auto *item = new QWidget;
         auto *form = new QFormLayout(item);
         form->setContentsMargins(0, 0, 0, 0);
         form->addRow(test.duration.label(), test.duration.edit());
         form->addRow(test.save.checkBox());
+        saveDir_ = new DirectoryPicker(QDir::currentPath());
+        form->addRow(QStringLiteral("保存目录"), saveDir_);
         auto *buttons = new QHBoxLayout;
         buttons->addWidget(test.btnStart);
         buttons->addWidget(test.btnStop);

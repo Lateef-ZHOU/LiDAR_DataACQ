@@ -1,74 +1,38 @@
 #pragma once
 #include <QDateTime>
-#include <QFont>
 #include <QFontDatabase>
-#include <QHBoxLayout>
-#include <QLabel>
 #include <QPlainTextEdit>
 #include <QString>
-#include <QToolButton>
-#include <QVBoxLayout>
 #include <QWidget>
 #include "Device/DeviceBase/DeviceLog.h"
 
 // ============================================================
-// LogPanel — 设备页底部的日志通栏（只读、可折叠）
+// LogPanel — 设备页右下角的日志框（只读）
 //
-// 接一台设备的 DeviceLog：出生时铺开环里已有的条目，此后逐条接 appended。编辑框的最大行数与环同长，
-// 多出来的由编辑框自己丢掉最旧的一行——显示与存储是同一个"最近几十条"。
-// 一行一条放底部通栏而不是右栏：日志一句常有四五十个字，窄栏会折成两三行（界面草图时定的）。
+// 接一台设备的 DeviceLog：出生时铺开环里已有的条目，此后逐条接 appended。最大行数与环同长，多出来的
+// 由编辑框自己丢掉最旧的一行——显示与存储是同一个"最近几十条"。
+// 放右下角而不是底部通栏（2026-09-14 用户调整）：日志每行字不多，不该占整个页面的宽度。
+// 展开 / 收起交给外面的 CollapsibleSection。
 // ============================================================
-class LogPanel final : public QWidget
+class LogPanel final : public QPlainTextEdit
 {
     Q_OBJECT
 public:
-    explicit LogPanel(const DeviceLog &log, QWidget *parent = nullptr)
-        : QWidget(parent), text_(new QPlainTextEdit), toggle_(new QToolButton)
+    explicit LogPanel(const DeviceLog &log, QWidget *parent = nullptr) : QPlainTextEdit(parent)
     {
-        auto *title = new QLabel(QStringLiteral("日志"));
-        QFont bold = title->font();
-        bold.setBold(true);
-        title->setFont(bold);
-        toggle_->setAutoRaise(true);
-        toggle_->setText(QStringLiteral("收起"));
-
-        auto *head = new QHBoxLayout;
-        head->setContentsMargins(8, 2, 8, 2);
-        head->addWidget(title);
-        head->addStretch();
-        head->addWidget(toggle_);
-
-        text_->setReadOnly(true);
-        text_->setMaximumBlockCount(DeviceLog::kCapacity);
-        text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-        text_->setFixedHeight(150);
-
-        auto *v = new QVBoxLayout(this);
-        v->setContentsMargins(0, 0, 0, 0);
-        v->setSpacing(0);
-        v->addLayout(head);
-        v->addWidget(text_);
+        setReadOnly(true);
+        setMaximumBlockCount(DeviceLog::kCapacity);
+        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        setFixedHeight(220);
 
         for (const auto &e : log.entries())
             appendLine(e.at, e.text);
         connect(&log, &DeviceLog::appended, this, &LogPanel::appendLine);
-        connect(toggle_, &QToolButton::clicked, this, &LogPanel::toggle);
     }
 
 private slots:
     void appendLine(const QDateTime &at, const QString &text)
     {
-        text_->appendPlainText(at.toString(QStringLiteral("HH:mm:ss  ")) + text);
+        appendPlainText(at.toString(QStringLiteral("HH:mm:ss  ")) + text);
     }
-
-    // 折叠只藏编辑框，标题行留着——折起来也看得见"这里有日志"。
-    void toggle()
-    {
-        text_->setVisible(!text_->isVisible());
-        toggle_->setText(text_->isVisible() ? QStringLiteral("收起") : QStringLiteral("展开"));
-    }
-
-private:
-    QPlainTextEdit *text_; // 布局接管所有权
-    QToolButton *toggle_;
 };

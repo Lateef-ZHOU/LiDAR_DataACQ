@@ -13,6 +13,8 @@
 #include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
 #include "RUNManager/RunPlan.h"            // FixedAxisPlan / FourAxisPlan
 #include <functional>
+#include <optional>
+#include <QDir>
 #include <utility>
 // 本层（采集编排）对 UI 零认知：不 include 任何 Dock，statusBar 作为"消息口"由上层注入。
 // 对处理器与图表亦零认知：成品经族口 consume 交回采集卡官邸，本层只判成败 + 决定同步位。
@@ -158,7 +160,9 @@ private:
                  const bool save, const QDateTime &sessionTime, const QString &tag,
                  const bool sync)
     {
-        daq_.consume(lock, framed[0].collector, gmb_.worldOf(moved[0].collector), save,
+        // 落盘根目录暂取当前工作目录（与改造前"相对当前目录"一致）；任务页重建时再给选择。
+        daq_.consume(lock, framed[0].collector, gmb_.worldOf(moved[0].collector),
+                     save ? std::optional<QString>(QDir::currentPath()) : std::nullopt,
                      AcqSaver::sessionDir(sessionTime, tag),
                      sync);
     }

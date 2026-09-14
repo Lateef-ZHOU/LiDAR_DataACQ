@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <memory>
+#include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -22,14 +23,17 @@
 #include "Params/ParamForSlider.h"
 #include "Workbench/AngleReadoutCard.h"
 #include "Workbench/DevicePage.h"
+#include "Workbench/MountingCard.h"
 
 // ============================================================
 // SqafPage — 视强云台（视强安防 Sqaf）的设备页（2026-09-14，由旧 GMBDock 搬来）
 //
-// 图表：族层的角度时间窗（官邸出借）。右栏四张卡：串口、实时角度、云台指令、云台测试。
-// 实时角度卡两台云台共用（AngleReadoutCard）。
-// 消息（含参数控件的校验提示）一律记进本台设备的日志。
-// 测试协程自持；与编排的互斥由设备锁天然保证，UI 不做门控。
+// 图表：族层的角度时间窗（官邸出借）。右栏：
+//   · 设备连接 —— 串口参数 + 连接 / 断开；
+//   · 状态展示 —— 连接状态 + 实时角度（AngleReadoutCard，两台云台共用）；
+//   · 设备控制 —— 方向与角度（九宫格点动 / 前往角度）、云台指令（预置位 / 自检 / 回传 / 查询）、
+//                 安装标定（MountingCard，两台云台共用）。原"云台指令""云台测试"两块合并于此（用户 2026-09-14）。
+// 消息（含参数控件的校验提示）一律记进本台设备的日志。测试协程自持；与编排的互斥由设备锁天然保证，UI 不做门控。
 // ============================================================
 class SqafPage final : public DevicePage
 {
@@ -40,10 +44,9 @@ public:
         : DevicePage(dev, parent), dev_(dev), serial(showMsg_), motor(showMsg_), test(showMsg_)
     {
         addChart(dev_.angleChart(), QStringLiteral("角度时间窗"));
-        addRailCard(QStringLiteral("串口"), buildSerialCard());
-        addRailCard(QStringLiteral("实时角度"), new AngleReadoutCard(dev_.angleChart()));
-        addRailCard(QStringLiteral("云台指令"), buildMotorCard());
-        addRailCard(QStringLiteral("云台测试"), buildTestCard());
+        addConnectionWidget(buildSerial());
+        addStatusWidget(new AngleReadoutCard(dev_.angleChart()));
+        addControlWidget(buildControl());
 
         // PMF：receiver = this → 本页析构自动断连。
         connect(serial.btnConnect, &QPushButton::clicked, this, &SqafPage::onSerialConnect);
@@ -58,7 +61,7 @@ public:
         connect(motor.btnQueryH, &QPushButton::clicked, this, &SqafPage::onQueryH);
         connect(motor.btnQueryV, &QPushButton::clicked, this, &SqafPage::onQueryV);
 
-        // 云台测试：角度（btnTestStart）/ 方向（九宫格 8 向点动：按下发、松开停）/ 停止（btnTestStop + 中心 ■）
+        // 方向与角度：前往角度（btnTestStart）/ 九宫格 8 向点动（按下发、松开停）/ 停止（btnTestStop + 中心 ■）
         connect(test.btnTestStart, &QPushButton::clicked, this, &SqafPage::onAngleTestStart);
         connect(test.btnTestStop, &QPushButton::clicked, this, &SqafPage::onTestStop);
         connect(test.btnStop, &QToolButton::clicked, this, &SqafPage::onTestStop);
@@ -90,6 +93,16 @@ private:
         btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
         btn->setMinimumSize(48, 48);
         return btn;
+    }
+
+    // 设备控制分区里的小标题。
+    [[nodiscard]] static QLabel *subTitle(const QString &text)
+    {
+        auto *label = new QLabel(text);
+        QFont bold = label->font();
+        bold.setBold(true);
+        label->setFont(bold);
+        return label;
     }
 
     // dev_ / showMsg_ 须声明在分组成员之前（成员初始化按声明序）。
@@ -159,7 +172,7 @@ private slots:
     }
     void onSerialDisconnect() { dev_.close(); }
 
-    // 电机指令：意图经官邸词汇直发口（魔法码归官邸；未连接时发送链自己记日志）。
+    // 云台指令：意图经官邸词汇直发口（魔法码归官邸；未连接时发送链自己记日志）。
     void onSetPreset() { dev_.sendPresetting(static_cast<quint8>(motor.preset.value()), true); }
     void onRecallPreset() { dev_.sendPresetting(static_cast<quint8>(motor.preset.value()), false); }
     void onSelfCheckOn() { dev_.sendSelfCheck(true); }
@@ -255,7 +268,7 @@ private:
         co_return true;
     }
 
-    QWidget *buildSerialCard()
+    QWidget *buildSerial()
     {
         auto *item = new QWidget;
         auto *form = new QFormLayout(item);
@@ -272,33 +285,15 @@ private:
         return item;
     }
 
-    QWidget *buildMotorCard()
+    QWidget *buildControl()
     {
         auto *item = new QWidget;
         auto *v = new QVBoxLayout(item);
         v->setContentsMargins(0, 0, 0, 0);
-        auto *form = new QFormLayout;
-        form->addRow(motor.preset.label(), motor.preset.edit());
-        v->addLayout(form);
-        auto *grid = new QGridLayout;
-        grid->addWidget(motor.btnSetPreset, 0, 0);
-        grid->addWidget(motor.btnRecallPreset, 0, 1);
-        grid->addWidget(motor.btnSelfCheckOn, 1, 0);
-        grid->addWidget(motor.btnSelfCheckOff, 1, 1);
-        grid->addWidget(motor.btnAngleRealtime, 2, 0);
-        grid->addWidget(motor.btnAngleQuery, 2, 1);
-        grid->addWidget(motor.btnQueryH, 3, 0);
-        grid->addWidget(motor.btnQueryV, 3, 1);
-        v->addLayout(grid);
-        return item;
-    }
+        v->setSpacing(6);
 
-    QWidget *buildTestCard()
-    {
-        auto *item = new QWidget;
-        auto *v = new QVBoxLayout(item);
-        v->setContentsMargins(0, 0, 0, 0);
-
+        // ── 方向与角度 ──
+        v->addWidget(subTitle(QStringLiteral("方向与角度")));
         auto *grid = new QGridLayout;
         grid->setSpacing(4);
         grid->addWidget(test.btnLeftUp, 0, 0);
@@ -311,18 +306,36 @@ private:
         grid->addWidget(test.btnDown, 2, 1);
         grid->addWidget(test.btnRightDown, 2, 2);
         v->addLayout(grid);
-
         auto *form = new QFormLayout;
         form->addRow(test.hSpeed.label(), test.hSpeed.slider());
         form->addRow(test.vSpeed.label(), test.vSpeed.slider());
         form->addRow(test.hAngle.label(), test.hAngle.edit());
         form->addRow(test.vAngle.label(), test.vAngle.edit());
         v->addLayout(form);
+        auto *testButtons = new QHBoxLayout;
+        testButtons->addWidget(test.btnTestStart);
+        testButtons->addWidget(test.btnTestStop);
+        v->addLayout(testButtons);
 
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(test.btnTestStart);
-        buttons->addWidget(test.btnTestStop);
-        v->addLayout(buttons);
+        // ── 云台指令 ──
+        v->addWidget(subTitle(QStringLiteral("云台指令")));
+        auto *presetForm = new QFormLayout;
+        presetForm->addRow(motor.preset.label(), motor.preset.edit());
+        v->addLayout(presetForm);
+        auto *motorGrid = new QGridLayout;
+        motorGrid->addWidget(motor.btnSetPreset, 0, 0);
+        motorGrid->addWidget(motor.btnRecallPreset, 0, 1);
+        motorGrid->addWidget(motor.btnSelfCheckOn, 1, 0);
+        motorGrid->addWidget(motor.btnSelfCheckOff, 1, 1);
+        motorGrid->addWidget(motor.btnAngleRealtime, 2, 0);
+        motorGrid->addWidget(motor.btnAngleQuery, 2, 1);
+        motorGrid->addWidget(motor.btnQueryH, 3, 0);
+        motorGrid->addWidget(motor.btnQueryV, 3, 1);
+        v->addLayout(motorGrid);
+
+        // ── 安装标定 ──
+        v->addWidget(subTitle(QStringLiteral("安装标定")));
+        v->addWidget(new MountingCard(dev_, showMsg_));
         return item;
     }
 

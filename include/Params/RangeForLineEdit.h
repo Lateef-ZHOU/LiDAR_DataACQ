@@ -68,8 +68,9 @@ protected:
 // RangeForLineEdit<T> — 模板基类：范围值存储 + 提交逻辑 + T 相关算法
 // ============================================================
 template<typename T> class RangeForLineEdit : public RangeForLineEditBase {
-    static_assert(std::is_same_v<T, int> || std::is_same_v<T, qint64> || std::is_same_v<T, QDateTime>,
-                  "RangeForLineEdit<T>: T must be int, qint64 or QDateTime");
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, qint64> || std::is_same_v<T, double> ||
+                      std::is_same_v<T, QDateTime>,
+                  "RangeForLineEdit<T>: T must be int, qint64, double or QDateTime");
 
 public:
     explicit RangeForLineEdit(const QString &text, const T &defaultLower, const T &defaultUpper, const T &min,
@@ -201,6 +202,32 @@ signals:
 private:
     int fromString(const QString &str, bool &ok) const override { return str.toInt(&ok); }
     [[nodiscard]] QString toString(const int &v) const override { return QString::number(v); }
+};
+
+
+// ------------------------------------------------------------
+// DoubleRangeForLineEdit —— double 具体化（两位小数；如云台垂直扇扫的上下界）
+// ------------------------------------------------------------
+class DoubleRangeForLineEdit final : public RangeForLineEdit<double> {
+    Q_OBJECT
+public:
+    explicit DoubleRangeForLineEdit(const QString &text, const double defaultLower, const double defaultUpper,
+                                    const double min, const double max,
+                                    std::function<void(const QString &)> messageCallback = {},
+                                    QObject *parent = nullptr) : RangeForLineEdit<double>(
+        text, defaultLower, defaultUpper, min, max,
+        QRegularExpression(min < 0 ? QStringLiteral("^-?\\d{0,6}(\\.\\d{0,4})?$") : QStringLiteral("^\\d{0,6}(\\.\\d{0,4})?$")),
+        format(min), format(max), format(defaultLower), format(defaultUpper),
+        [this](const bool &ok, const double &l, const double &u) { if (ok) emit rangeEdited(l, u); },
+        std::move(messageCallback), parent) { syncEditsToValues(); }
+
+signals:
+    void rangeEdited(const double &lower, const double &upper);
+
+private:
+    [[nodiscard]] static QString format(const double v) { return QString::number(v, 'f', 2); }
+    double fromString(const QString &str, bool &ok) const override { return str.toDouble(&ok); }
+    [[nodiscard]] QString toString(const double &v) const override { return format(v); }
 };
 
 

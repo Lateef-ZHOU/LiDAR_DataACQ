@@ -63,7 +63,7 @@ public:
     // **收整只斗的份额**：参数（指示区）与产物（收集区）同住其中，一份份额两样都到。
     // 判空与取材归本槽自解（代客解引用禁令）。形制同国实卡的 HfnlWorker::process。
     void operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                    const std::optional<WorldModel> &pose, bool save,
+                    const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -103,7 +103,7 @@ private:
 // 实为把参考工程的缺失当成了本卡的属性——参考是早期版本没写这些图，不代表卡没有这些量。
 // 族级 AcqSaver::saveRadialWind 现收通道名单，本卡传一路即可。
 inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                                     const std::optional<WorldModel> &pose, const bool save,
+                                     const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                                      const QString &sessionDir, const bool sync)
 {
     if (!collector)
@@ -124,16 +124,16 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
     // 与落盘都只许读它。
     emit specReady(specArray);
-    if (save)
-        AcqSaver::saveSpec(sessionDir, fileStem, specArray, QStringLiteral("CDL"));
+    if (saveRoot)
+        AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, specArray, QStringLiteral("CDL"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
     const auto [ws, cnr] = RadialWind::Calc(specArray, geo_.row, geo_.col,
                                             LidarQConfig::Freq2WsSlope, geo_.freq2WsIntercept());
     emit wsReady(ws);
     emit cnrReady(cnr);
-    if (save)
-        AcqSaver::saveRadialWind(sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
+    if (saveRoot)
+        AcqSaver::saveRadialWind(*saveRoot, sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {ws, cnr}}});
 
     // 3. 风廓线：本束进环 → 同步位为真就反演一次。形制与国实卡逐条相同（环长 / 不必清空的
@@ -148,8 +148,8 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
         return; // 几何退化（含"环里有无效朝向"那一支）
     const QDateTime now = collector->frameTime();
     emit profileReady(now, profile->high, profile->hSpeed, profile->hDir);
-    if (save)
-        AcqSaver::saveWindProfile(*profile, sessionDir, QStringLiteral("CDL"));
+    if (saveRoot)
+        AcqSaver::saveWindProfile(*profile, *saveRoot, sessionDir, QStringLiteral("CDL"));
 }
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
