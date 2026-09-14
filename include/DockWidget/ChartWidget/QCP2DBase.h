@@ -3,7 +3,6 @@
 
 #include <functional>
 #include <initializer_list>
-#include <numeric>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -21,7 +20,7 @@ struct QCP2DConfig {
 // ============================================================
 // QCP2DPanel — 单通道 QCP 面板
 //
-// 封装一条 QCPCurve + crosshair + 主题。
+// 封装一条 QCPGraph（竖轴写法：key = 高度走 yAxis、value = 数据走 xAxis）+ crosshair + 主题。
 // yOnLeft=true 时 y 轴标签在左（WS），false 在右（CNR）。
 // 鼠标悬停通过信号 rowHovered 上报，供母布局联动。
 // ============================================================
@@ -49,7 +48,7 @@ private:
 
     int rowCount_;
     double distPerBin_;
-    QCPCurve *curve_ = nullptr;
+    QCPGraph *graph_ = nullptr;
     QCPItemStraightLine *hLine_ = nullptr;
     QCPItemEllipse *marker_ = nullptr;
     QCPItemText *label_ = nullptr;
@@ -63,15 +62,16 @@ inline QCP2DPanel::QCP2DPanel(const int &rowCount, const double &distPerBin, con
                        QWidget *parent) : QCustomPlot(parent),
                                           rowCount_(rowCount),
                                           distPerBin_(distPerBin) {
-    curve_ = new QCPCurve(xAxis, yAxis);
-    // 序号 t（排序键）与高度 value 出生即定，只在此建一次；此后每帧只改 key（见 setData）。
-    QVector<double> t(rowCount_), heights(rowCount_);
-    std::iota(t.begin(), t.end(), 0.0);
+    // **竖轴写法**（2026-09-14）：QCPGraph 的 key 轴可以是竖轴——key = 高度（天然升序、即排序键）走 yAxis，
+    // value = 本帧数据走 xAxis，控件不必旋转。从前用 QCPCurve 每点多存一列序号 t 只为排序。
+    graph_ = new QCPGraph(yAxis, xAxis);
+    // 高度出生即定，只在此建一次；此后每帧只改 value（见 setData）。
+    QVector<double> heights(rowCount_);
     for (int k = 0; k < rowCount_; ++k) { heights[k] = k * distPerBin_; }
 
     axisRect()->setupFullAxesBox(true);
-    curve_->setPen(QPen(curveColor, 1.5));
-    curve_->setScatterStyle(QCPScatterStyle::ssNone);
+    graph_->setPen(QPen(curveColor, 1.5));
+    graph_->setScatterStyle(QCPScatterStyle::ssNone);
     if (yOnLeft) {
         yAxis2->setTickLabels(false);
         yAxis->setTickLabels(true);
@@ -82,7 +82,7 @@ inline QCP2DPanel::QCP2DPanel(const int &rowCount, const double &distPerBin, con
         yAxis2->setLabel("Height (m)");
     }
     setupCrosshair();
-    curve_->setData(t, QVector<double>(rowCount_, 0.0), heights, true);
+    graph_->setData(heights, QVector<double>(rowCount_, 0.0), true);
     applyTheme();
 
     connect(this, &QCustomPlot::mouseMove, this, &QCP2DPanel::onMouseMove);
@@ -121,14 +121,14 @@ inline void QCP2DPanel::setupCrosshair() {
     label_->setFont(QFont("Consolas", 9));
 }
 
-// **原地只写 key 一列**（2026-09-14）：从前每帧 setData(t, keys, values) 整容器重建——不变的序号与高度两列
-// 连同风速一起重拷，外加一次容器重分配。QCP 的排序键是 t，改 key 不动顺序，故直接写；QCP 持自己的一份数据
+// **原地只写 value 一列**（2026-09-14）：每帧 setData(keys, values) 会整容器重建——不变的高度连同数据一起重拷，
+// 外加一次容器重分配。QCPGraph 的排序键是 key（高度），改 value 不动顺序，故直接写；QCP 持自己的一份数据
 // 是库的形制，这一列的写入是唯一省不掉的。重绘留给 render。
 // **尺寸不对整帧不收**（与 VTK3DPanel::setData 统一）：从前按短者截断，短帧会留下上一帧的尾巴、拼出一条新旧混杂的曲线。
 inline void QCP2DPanel::setData(const QVector<double> &data) {
     if (data.size() != rowCount_) return;
-    auto it = curve_->data()->begin();
-    for (const double v : data) (it++)->key = v;
+    auto it = graph_->data()->begin();
+    for (const double v : data) (it++)->value = v;
 }
 
 // 纯渲染：范围全由上层（QCP2DBase 读参数）传入，本类不缓存 range、不做自适应、不向上回报。
@@ -143,7 +143,7 @@ inline void QCP2DPanel::applyCrosshair(const int &row) {
         hideCrosshair();
         return;
     }
-    const double curveX = curve_->data()->at(row)->key;
+    const double curveX = graph_->data()->at(row)->value;
     const double curveY = (row + 1) * distPerBin_;
 
     hLine_->point1->setCoords(0, curveY);
