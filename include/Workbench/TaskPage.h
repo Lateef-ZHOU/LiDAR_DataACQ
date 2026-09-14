@@ -36,7 +36,7 @@
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "RUNManager/AcqTask.h"                   // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
-#include "Workbench/LogPanel.h"
+#include "Workbench/SideRail.h"
 
 // 任务形状（与右栏"类型"下拉框的下标一一对应）。
 enum class TaskShape
@@ -295,33 +295,8 @@ public:
         ch->addLayout(compassColumn, 3);
         ch->addLayout(sideColumn, 2);
 
-        // ── 骨架（同设备页）：右栏上部分区可滚动，日志在右下 ──
-        auto *railBody = new QWidget;
-        auto *rail = new QVBoxLayout(railBody);
-        rail->setContentsMargins(8, 8, 8, 8);
-        rail->setSpacing(8);
-        rail->addWidget(setup);
-        rail->addWidget(plan);
-        rail->addWidget(save);
-        rail->addWidget(run);
-        rail->addStretch();
-
-        auto *scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        scroll->setWidget(railBody);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
-        auto *logSection = new CollapsibleSection(QStringLiteral("日志"));
-        logSection->addWidget(new LogPanel(log_));
-
-        auto *right = new QWidget;
-        right->setFixedWidth(400);
-        auto *rv = new QVBoxLayout(right);
-        rv->setContentsMargins(0, 0, 8, 8);
-        rv->setSpacing(0);
-        rv->addWidget(scroll, 1);
-        rv->addWidget(logSection);
+        // ── 右栏：四块分区 + 右下日志（与设备页共用搭法，见 SideRail.h）──
+        auto *right = makeSideRail({setup, plan, save, run}, log_);
 
         auto *separator = new QFrame;
         separator->setFrameShape(QFrame::VLine);

@@ -10,7 +10,7 @@
 #include <QWidget>
 #include "Device/DeviceBase/CollapsibleSection.h"
 #include "Device/DeviceBase/DeviceBase.h"
-#include "Workbench/LogPanel.h"
+#include "Workbench/SideRail.h"
 
 // ============================================================
 // DevicePage — 一台设备的页面（2026-09-14 新工作台；同日收紧为通用框架，四个型号页整批删除）
@@ -50,32 +50,8 @@ public:
         for (auto *chart : charts)
             borrowed_.append(chart);
 
-        // 右栏上部：设备交出来的分区，内容多了就滚动
-        auto *railBody = new QWidget;
-        auto *rail = new QVBoxLayout(railBody);
-        rail->setContentsMargins(8, 8, 8, 8);
-        rail->setSpacing(8);
-        for (auto *section : device.makeSections())
-            rail->addWidget(section);
-        rail->addStretch();
-
-        auto *scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        scroll->setWidget(railBody);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
-        // 右栏下部：日志
-        auto *log = new CollapsibleSection(QStringLiteral("日志"));
-        log->addWidget(new LogPanel(device.log()));
-
-        auto *right = new QWidget;
-        right->setFixedWidth(400);
-        auto *rv = new QVBoxLayout(right);
-        rv->setContentsMargins(0, 0, 8, 8);
-        rv->setSpacing(0);
-        rv->addWidget(scroll, 1);
-        rv->addWidget(log);
+        // 右栏：设备交出来的分区 + 右下日志（与任务页共用搭法，见 SideRail.h）
+        auto *right = makeSideRail(device.makeSections(), device.log());
 
         auto *separator = new QFrame;
         separator->setFrameShape(QFrame::VLine);

@@ -144,6 +144,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/SideRail.h
         # 设备页右栏的自造件住设备栈（2026-09-14：分区由设备自己做，设备页只摆）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/CollapsibleSection.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapNetworkCard.h
