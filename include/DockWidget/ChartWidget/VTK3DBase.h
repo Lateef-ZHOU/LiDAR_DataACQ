@@ -130,6 +130,7 @@ private:
     static constexpr double kAbsColSize = 1.00;
     static constexpr double kAbsRowSize = 1.00;
     static constexpr double kAbsValSize = 0.75;
+    static constexpr double kMinSpan = 1.0; // 各轴刻度区间的最小跨度（防退化，见 rebuildAxes）
 
     const int colCount_, rowCount_;
     qint64 valLo_ = 0, valHi_ = 0; // 当前值域（两端相等 = 不钳、z 自适应）；只由 setData 写，rebuildAxes 读
@@ -239,24 +240,32 @@ inline void VTK3DPanel::rebuildAxes() {
     const double *bounds = vtkSurfWarp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
     // **z 刻度**：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，帧间强弱直接看曲面高度和颜色；
     // 两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
+    // **跨度下限**（2026-09-14 用户裁定）：两端相等或过近时把上端抬到下端 + kMinSpan，从根上杜绝退化区间——缩放不除零，
+    // 坐标盒、上色范围、轴读数也不会是零长度。会退化的情形：首帧前全零谱、钳值两端都 ≤ 0（夹成 0,0）、裁剪只剩一列格点。
+    // 谱是计数、格点是下标，可区分的两个值至少差 1，故余量取 1；超过 2^53 的计数转 double 后可能并成同值，也归此处兜住。
+    const auto spanned = [](const double lo, const double hi) {
+        return std::pair{lo, hi - lo < kMinSpan ? lo + kMinSpan : hi};
+    };
     const bool valFixed = valLo_ != valHi_;
-    const double zLo = valFixed ? static_cast<double>(std::max<qint64>(0, valLo_)) : bounds[4];
-    const double zHi = valFixed ? static_cast<double>(std::max<qint64>(0, valHi_)) : bounds[5];
-    const double colFactor = bounds[1] == bounds[0] ? kAbsColSize : kAbsColSize / (bounds[1] - bounds[0]);
-    const double rowFactor = bounds[3] == bounds[2] ? kAbsRowSize : kAbsRowSize / (bounds[3] - bounds[2]);
-    const double valFactor = zHi == zLo ? kAbsValSize : kAbsValSize / (zHi - zLo);
-    const double posX = -(bounds[0] + bounds[1]) / 2.0 * colFactor;
-    const double posY = -(bounds[2] + bounds[3]) / 2.0 * rowFactor;
+    const auto [xLo, xHi] = spanned(bounds[0], bounds[1]);
+    const auto [yLo, yHi] = spanned(bounds[2], bounds[3]);
+    const auto [zLo, zHi] = valFixed ? spanned(static_cast<double>(std::max<qint64>(0, valLo_)),
+                                               static_cast<double>(std::max<qint64>(0, valHi_)))
+                                     : spanned(bounds[4], bounds[5]);
+    const double colFactor = kAbsColSize / (xHi - xLo);
+    const double rowFactor = kAbsRowSize / (yHi - yLo);
+    const double valFactor = kAbsValSize / (zHi - zLo);
+    const double posX = -(xLo + xHi) / 2.0 * colFactor;
+    const double posY = -(yLo + yHi) / 2.0 * rowFactor;
     const double posZ = -(zLo + zHi) / 2.0 * valFactor;
     vtkSurfMapper->SetScalarRange(zLo, zHi);
     vtkSurfActor->SetScale(colFactor, rowFactor, valFactor);
     vtkSurfActor->SetPosition(posX, posY, posZ);
     // 坐标盒按刻度范围算（不取 actor 包围盒：锁刻度时数据可能只占盒子的一部分）
-    vtkCubeAxes->SetBounds(bounds[0] * colFactor + posX, bounds[1] * colFactor + posX,
-                           bounds[2] * rowFactor + posY, bounds[3] * rowFactor + posY,
-                           zLo * valFactor + posZ, zHi * valFactor + posZ);
-    vtkCubeAxes->SetXAxisRange(bounds[0], bounds[1]);
-    vtkCubeAxes->SetYAxisRange(bounds[2], bounds[3]);
+    vtkCubeAxes->SetBounds(xLo * colFactor + posX, xHi * colFactor + posX, yLo * rowFactor + posY,
+                           yHi * rowFactor + posY, zLo * valFactor + posZ, zHi * valFactor + posZ);
+    vtkCubeAxes->SetXAxisRange(xLo, xHi);
+    vtkCubeAxes->SetYAxisRange(yLo, yHi);
     vtkCubeAxes->SetZAxisRange(zLo, zHi);
     vtkRender->ResetCameraClippingRange();
 }
