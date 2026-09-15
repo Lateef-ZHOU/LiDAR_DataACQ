@@ -14,6 +14,7 @@
 #include <optional>
 #include <algorithm> // std::copy（四个量写进四格 optional）
 #include <array>
+#include <chrono>
 #include <utility>
 #include <vector>
 #include <QByteArray>
@@ -93,7 +94,15 @@ private:
     {
         const auto u = McztVocab::decodeUplink(raw);
         if (!u)
-            return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
+        {
+            reportBadFrame(raw); // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗，限流记一条带原始字节的日志
+            return {};
+        }
+        if (!sawFrame_)
+        {
+            sawFrame_ = true;
+            log().post(QStringLiteral("收到首帧上报，解帧正常"));
+        }
         std::copy(u->begin(), u->end(), uplink_.begin());
         return {std::vector<double>{(*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]},
                 QByteArray::fromRawData(reinterpret_cast<const char *>(uplink_.data()),
@@ -102,6 +111,31 @@ private:
 
     // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
     std::array<std::optional<double>, 4> uplink_{}; // 下标见 McztVocab::Slot*
+
+    // [worker] 解不开的上行帧：限流记日志（每 2 s 至多一条），带原始字节与按协议算出的累加和——实机接入时对照协议定位
+    // （2026-09-15 实机首测：Wireshark 见上报持续到达，界面角度却不动，需分清"没进来"还是"解不开"）。
+    void reportBadFrame(const QByteArray &raw)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastBadFrameLog_ < std::chrono::seconds(2))
+            return;
+        lastBadFrameLog_ = now;
+        QString msg = QStringLiteral("上行帧解不开（%1 字节）：%2")
+                          .arg(raw.size())
+                          .arg(QString::fromLatin1(raw.toHex(' ').toUpper()));
+        if (raw.size() == McztVocab::UpSize)
+        {
+            const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
+            const quint8 expected = McztVocab::checksum(p + McztVocab::UpStatusOff, p + McztVocab::UpChecksumOff);
+            msg += QStringLiteral("；按协议算的累加和 %1，帧里是 %2")
+                       .arg(expected, 2, 16, QLatin1Char('0'))
+                       .arg(p[McztVocab::UpChecksumOff], 2, 16, QLatin1Char('0'));
+        }
+        log().post(msg);
+    }
+
+    bool sawFrame_ = false;                                   // [仅 worker] 首帧解开过没有（只为记一次日志）
+    std::chrono::steady_clock::time_point lastBadFrameLog_{}; // [仅 worker] 上次记"解不开"的时刻（限流）
 
     // ════════════════════════════════════════════════════════════════════════════
     // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
