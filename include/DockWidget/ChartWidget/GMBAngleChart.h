@@ -1,7 +1,10 @@
 #pragma once
 #include "qcustomplot.h"
 
+#include <algorithm>
 #include <array>
+#include <functional>
+#include <QElapsedTimer>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -23,12 +26,15 @@
 //   （2026-09-14 用户裁定：GMBDevice 常态灶每 0.5 s 至多投一次；从前在本类里丢点，200Hz 的投递与换算白做）。
 //   世界角缺席（反解够不着）传 NaN，曲线在该处断开。四条曲线同进同删，下标始终对齐。
 // 悬停：吸附到最近的采样点，竖线 + 标签同时显示该时刻的四个值。
+// **重画耗时统计**（2026-09-15 实机卡顿排查）：接 beforeReplot / afterReplot 自己计时，每 kStatWindowMs 汇总一行
+//   （次数 / 平均 / 最长 / 每线点数）交回调记日志——本层对设备日志零认知，回调由持有方（云台族层）给。
 // ============================================================
 class GMBAngleChart : public QCustomPlot
 {
     Q_OBJECT
 public:
-    explicit GMBAngleChart(QWidget *parent = nullptr);
+    // showMsg = 消息回调（重画耗时统计写这里；空 = 不记）。
+    explicit GMBAngleChart(std::function<void(const QString &)> showMsg, QWidget *parent = nullptr);
 
     // [GUI] 写入一个采样（°）。tSec = 秒（DateTime 轴口径）。不限频——频率由投喂方控制。
     void append(double tSec, double pan, double tilt, double azimuth, double elevation);
@@ -46,6 +52,8 @@ private:
     void applyTheme();
     void onMouseMove(QMouseEvent *event);
     void hideHover();
+    void onBeforeReplot();
+    void onAfterReplot();
 
     // 曲线下标
     static constexpr int kPan = 0;
@@ -57,34 +65,43 @@ private:
     static constexpr double kWindowSec = 600.0; // 时间窗 10 分钟
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
+    static constexpr qint64 kStatWindowMs = 10000; // 重画耗时每 10 s 汇总一次
 
     std::array<QCPGraph *, kCurveCount> graphs_{}; // 由本 QCustomPlot 拥有；四条同 key
     QCPItemStraightLine *vLine_ = nullptr;
     QCPItemText *label_ = nullptr;
     bool stale_ = false; // 隐藏期间来过新点、还没重画（切回可见时补画一次）
+
+    // 重画耗时统计（[主]；见类注）
+    const std::function<void(const QString &)> showMsg_;
+    QElapsedTimer replotClock_; // 本次重画起点
+    QElapsedTimer statWindow_;  // 本统计窗起点
+    int replotCount_ = 0;
+    double replotTotalMs_ = 0.0;
+    double replotMaxMs_ = 0.0;
 };
 
 // ============================================================
 // GMBAngleChart — inline 实现（header-only）
 // ============================================================
 
-inline GMBAngleChart::GMBAngleChart(QWidget *parent) : QCustomPlot(parent)
+inline GMBAngleChart::GMBAngleChart(std::function<void(const QString &)> showMsg, QWidget *parent)
+    : QCustomPlot(parent), showMsg_(std::move(showMsg))
 {
-    // 四条各取一色，**一律 1 px 实线、不抗锯齿**（2026-09-15 实机卡顿）：QCustomPlot 画宽于 1 px 的笔与虚线极慢——虚线要沿
-    // 整条折线逐段算点划，还用不上快速折线；从前世界系两条是 1.5 px 虚线，点数随时间涨满 10 分钟窗后每次重画都拖。
-    // 四色本就互不相同，图例足以区分，不再靠线型。
+    // 四条各取一色，**1.5 px 实线、抗锯齿**（2026-09-15：1 px 不抗锯齿观感太差，用户要求恢复线宽）。
+    // **虚线不恢复**：QCustomPlot 画虚线要沿整条折线逐段算点划、用不上快速折线，是几种画法里最慢的；四色互异，图例足以区分。
+    // 卡不卡以重画耗时统计（见类注）为准。
     const std::array<std::pair<QString, QPen>, kCurveCount> styles{{
-        {QStringLiteral("云台水平"), QPen(QColor(30, 144, 255), 1)},
-        {QStringLiteral("云台俯仰"), QPen(QColor(255, 100, 50), 1)},
-        {QStringLiteral("世界方位"), QPen(QColor(46, 160, 67), 1)},
-        {QStringLiteral("世界高度"), QPen(QColor(148, 103, 189), 1)},
+        {QStringLiteral("云台水平"), QPen(QColor(30, 144, 255), 1.5)},
+        {QStringLiteral("云台俯仰"), QPen(QColor(255, 100, 50), 1.5)},
+        {QStringLiteral("世界方位"), QPen(QColor(46, 160, 67), 1.5)},
+        {QStringLiteral("世界高度"), QPen(QColor(148, 103, 189), 1.5)},
     }};
     for (int i = 0; i < kCurveCount; ++i)
     {
         graphs_[i] = addGraph(xAxis, yAxis);
         graphs_[i]->setName(styles[i].first);
         graphs_[i]->setPen(styles[i].second);
-        graphs_[i]->setAntialiased(false);
     }
     setPlottingHint(QCP::phFastPolylines, true);
 
@@ -122,6 +139,33 @@ inline GMBAngleChart::GMBAngleChart(QWidget *parent) : QCustomPlot(parent)
 
     applyTheme();
     connect(this, &QCustomPlot::mouseMove, this, &GMBAngleChart::onMouseMove);
+    connect(this, &QCustomPlot::beforeReplot, this, &GMBAngleChart::onBeforeReplot);
+    connect(this, &QCustomPlot::afterReplot, this, &GMBAngleChart::onAfterReplot);
+    statWindow_.start();
+}
+
+inline void GMBAngleChart::onBeforeReplot() { replotClock_.start(); }
+
+// 一次重画结束：记账；统计窗满了就汇总一行交回调、重开一窗。隐藏时不重画，也就不记。
+inline void GMBAngleChart::onAfterReplot()
+{
+    const double ms = replotClock_.nsecsElapsed() / 1.0e6;
+    ++replotCount_;
+    replotTotalMs_ += ms;
+    replotMaxMs_ = std::max(replotMaxMs_, ms);
+    if (statWindow_.elapsed() < kStatWindowMs)
+        return;
+    if (showMsg_)
+        showMsg_(QStringLiteral("角度图重画（最近 %1 s）：%2 次，平均 %3 ms，最长 %4 ms，每线 %5 点")
+                     .arg(statWindow_.elapsed() / 1000.0, 0, 'f', 0)
+                     .arg(replotCount_)
+                     .arg(replotTotalMs_ / replotCount_, 0, 'f', 2)
+                     .arg(replotMaxMs_, 0, 'f', 2)
+                     .arg(graphs_[kPan]->dataCount()));
+    replotCount_ = 0;
+    replotTotalMs_ = 0.0;
+    replotMaxMs_ = 0.0;
+    statWindow_.restart();
 }
 
 inline void GMBAngleChart::append(const double tSec, const double pan, const double tilt, const double azimuth,

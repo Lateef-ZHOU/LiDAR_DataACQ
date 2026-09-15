@@ -442,7 +442,8 @@ private:
         angleChart_.append(tSec, pan, tilt, world ? world->azimuth() : nan, world ? world->elevation() : nan);
     }
 
-    GMBAngleChart angleChart_; // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）
+    // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
+    GMBAngleChart angleChart_{this->log().poster()};
 
     // [主] 安装标定的三个输入框（原 MountingCard 类，2026-09-14 并入本层：两台云台共用、只接族口）。
     // 值由本层保管；控件做进分区后归设备页（参数对象里是 QPointer，控件先亡自动变空）。
