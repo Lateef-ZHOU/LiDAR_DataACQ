@@ -111,9 +111,8 @@ public:
     // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
     // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
     // 到位判定容许的那点偏差也算进去。
-    // **空 = 答不出**：空份额、斗还没收到过上报，或实测落在族级范围之外（俯仰越过 ±90°，如 MCZT 协议上沿 92°）。
-    // 后者只在目标贴着天顶时发生（2026-09-15 图册放宽到全球后，俯仰抖到负值不再出图册），而那种几何（俯仰≈90 即近天顶，四束同向）
-    // 本来就反演不出三维风——`WindProfile::Calc` 见到空朝向也会整组拒绝，是响的。
+    // **空 = 答不出**：空份额、斗还没收到过上报，或实测出了位形范围（俯仰越过 ±180°，实机不会发生）。
+    // 实测俯仰越过 90°（如 MCZT 协议上沿 92°）照样换得出——那是位形环面的另一半（2026-09-15 PanTiltModel 按位形重定）。
     // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
     // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
     [[nodiscard]] std::optional<WorldModel> worldOf(const std::shared_ptr<const GMBCollector> &settled) const
@@ -122,7 +121,7 @@ public:
             return std::nullopt;
         const auto pose = settled->measured();
         if (!pose)
-            return std::nullopt; // 还没收到过上报，或实测出了族级范围
+            return std::nullopt; // 还没收到过上报，或实测出了位形范围
         return worldOf(*pose);
     }
 
@@ -195,9 +194,8 @@ public:
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation` 解出。
-    // `worldOf` 的去程，只是**不造斗**。结果恒在反解值域内（水平 [0,360)、俯仰 [−90°,90°]）。
-    // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个结果在不在自己的范围内。
-    // 范围上的"小解耦"（2026-09-15 用户）：本口只承诺族级范围 0~360 / ±90；官邸的范围按协议自定，两边不互抄数。
+    // `worldOf` 的去程，只是**不造斗**。交出的是位形（水平 [0,360)、俯仰 (−180°,180°]），按剩余翻滚选支。
+    // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个位形在不在自己的范围内（"小解耦"：两边不互抄数）。
     // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可），同日**下放到族基**（用户：层次更准
     // ——它不碰 HandleT / CollectorT，只读安装标定，而标定是族级事实）。
     [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const
@@ -279,8 +277,8 @@ public:
     //
     // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一
     // 点，同一指向的全部朝向构成陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
-    // `intrinsicXYZ` 提取的前两个角只读 E 的第三列，而内旋 XYZ 乘积的第三列与第三个角无关，
-    // 故算出来的 {pan, tilt} 对目标翻滚恒不敏感（零安装与三组倾斜安装均已数值核过）。
+    // 反解（`PanTiltModel::fromOrientation`）的两支第三轴方向都与目标一致，目标翻滚**只决定选哪支**：常规架设剩余翻滚
+    // 远小于 90°，恒取 |俯仰| ≤ 90° 那支，{pan, tilt} 对目标翻滚不敏感；剩余翻滚越过 ±90°（如倒装）才换到另一支（2026-09-15）。
     // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
     // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
     // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
@@ -446,7 +444,7 @@ private:
     }
 
     // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
-    // 世界角走族基 worldOf（正向）；实测角出了族级范围（at 不收，如 MCZT 俯仰 92°）则记 NaN，曲线断开。
+    // 世界角走族基 worldOf（正向）；实测角出了位形范围（at 不收）则记 NaN，曲线断开。
     void plotAngles(const double tSec, const double pan, const double tilt)
     {
         constexpr double nan = std::numeric_limits<double>::quiet_NaN();

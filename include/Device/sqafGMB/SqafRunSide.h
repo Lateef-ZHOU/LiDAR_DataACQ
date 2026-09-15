@@ -227,7 +227,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     // ── 型号自定读口：成品是**结构化状态**，不是字节 ──
     // 旧架构曾把 double[4] 经 reinterpret_cast 硬塞成 QByteArray 字节成品交差（takeFrame
     // 时代的形制之债），今直接出位形。
-    // **空 = 两轴当前值里还有本次尝试没收到过的，或实测出了图册**（不拿 0 补位）。
+    // **空 = 两轴当前值里还有本次尝试没收到过的，或实测出了位形范围**（不拿 0 补位）。
     [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
         const auto w = readings();

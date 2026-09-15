@@ -186,7 +186,7 @@ private:
 //
 // 正向 toOrientation 通用且简单，收在基类。**反向 toAngles = 真逆运动学**，通用解复杂度极高、可能
 // 多解/无解（见 [[project_gimbal_inverse_kinematics]]），故**做成纯虚 → 基类抽象，每个具体模型自写
-// 简单闭式**：正交轴子类(WorldModel/PanTiltModel)复用 protected intrinsicXYZ 提取；将来非正交轴子类
+// 简单闭式**：WorldModel 复用 protected intrinsicXYZ 提取，PanTiltModel 在 protected jointBasis 上自写双支闭式；将来非正交轴子类
 // 另写 Paden–Kahan。**无 fromJoints**——一袋任意关节没有已知反解，不能是可实例化模型。
 //
 // **关节表由继承 `std::vector<Joint>` 改为私有持有**（2026-09-12）。原判是"关节列表就是模型的核心
@@ -257,6 +257,10 @@ protected:
     //（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。子类按自身轴数截断即作动量。
     [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;
 
+    // 关节基下的朝向 E = UᵀRU（U = orthoBasis）：在 E 里第 i 根关节就是第 i 根坐标轴，双轴位形即 E = Rx(θ₁)·Ry(θ₂)。
+    // 供正交轴子类写自己的闭式反解（intrinsicXYZ 也建在它上面）。
+    [[nodiscard]] LinAlg::Mat3 jointBasis(const SO3 &R) const;
+
 private:
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
     [[nodiscard]] LinAlg::Mat3 orthoBasis() const;
@@ -275,10 +279,15 @@ inline SO3 GimbalModel::toOrientation() const
     return R;
 }
 
-inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
+inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 {
     const LinAlg::Mat3 U = orthoBasis();
-    const LinAlg::Mat3 E = U.transpose() * R * U;
+    return U.transpose() * R * U;
+}
+
+inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
+{
+    const LinAlg::Mat3 E = jointBasis(R);
     constexpr double R2D = 180.0 / SO3::kPi;
     const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
     return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁
@@ -346,51 +355,35 @@ public:
 // ============================================================
 // PanTiltModel — 双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
 //
-// 轴向/符号是「pan-tilt」的定义，固定写死。**作动范围也固定写死**（2026-09-12 用户裁定，从
-// ctor 参数改为常量）——因为这两对数在这里**不是设备行程，是图册的基本域**：
+// **本类是位形，不是指向**（2026-09-15 用户定案；算法层只谈位形，拒绝拿"指向"混淆概念）：
+//   · **位形空间** = 两根转轴各一圈 = 环面 T²：水平 [0°,360°) × 俯仰 (−180°,180°]。关节范围写死成这一对（2026-09-12 起
+//     不由 ctor 填）：它是双轴云台这一数学对象的全部位形，不是哪台设备的行程。
+//   · **正解是单射**：Rz(−p)·Rx(t) = Rz(−p')·Rx(t') ⇒ Rz(p'−p) = Rx(t'−t) ⇒ 两边都是单位阵。环面上每个位形各得一个
+//     SO(3) 朝向，**两极也不例外**——"两极处水平角任意"说的是指向，不是位形。
+//   · **像是 SO(3) 里的二维子集**：双轴表达不了一般姿态。它恰是世界模型（前两轴相同）把第三轴（翻滚，−ŷ）钉在 0 的那部分。
 //
-//   · 若容许 tilt 越过 ±90°，则 `(pan, tilt)` → 指向是 **2 对 1** 的：
-//     `(pan, tilt)` 与 `(pan+180°, 180°−tilt)` 指向完全相同，只差 180° 的翻滚。
-//     实测：(30°,30°) 与 (210°,150°) 都给出 az=30° el=30°，翻滚分别是 0° 与 −180°。
-//   · 而**本模型不表达翻滚**。注意是"不关心"而非"固定为某值"——两者不是一回事：前者说任意值
-//     皆可，后者说只能是那个值。既然不关心，模型手里就没有任何东西能把那两个作动量分开。
-//   · 于是 tilt 收在 **[−90°, 90°]（全球）**：水平转一周、俯仰从天底到天顶，每个指向恰被覆盖一次（天顶 / 天底
-//     两极处水平角任意，是球坐标固有的奇点），`(pan,tilt)` 与指向一一对应，图册才是图册。
-//     **2026-09-15 由 [0°,90°]（上半球）放宽**（用户指出）：二义只来自越过 ±90°，负俯仰不引入第二个代表元；
-//     从前收到上半球是多砍了一刀，连实测俯仰抖到 −0.02° 这类合法读数也挡在了图册之外。
+// **历史（勿复活）**：2026-09-12 ~ 09-15 俯仰曾收在 [0°,90°] 再 [−90°,90°]，理由是"(p,t) 与 (p+180°,180°−t) 指向相同、
+// 二义"——那是把指向当成了位形：两者**朝向不同**（翻滚差 180°），在位形空间里本就是两个点。收窄的后果是半个环面装不进来
+// （实测俯仰 92° 换不出世界角）。同日还否过两个补丁：另开"正向定义域 ±180"、把翻滚压成 bool 隐藏轴（两极出现两种表示）。
 //
-// **反解本来就是规范单值的**：`intrinsicXYZ` 的 θ₂ 出自 asin ⇒ 恒在 [−90°,90°]，θ₁ 出自 atan2+Wrap360 ⇒
-// 恒在 [0°,360°)。喂 (210°,150°) 正解再反解，拿回来的是 (30°,30°)——**单值,且已经是规范代表元**。二义性只在
-// **正解**那一侧，即有人直接拿越界作动量去驱动；定义域卡在 ±90° 就是把那条路堵上。放宽到全球之后，反解的值域
-// 与定义域重合，反解再无被拒的情形。
+// **设备行程不在这儿**：某台云台够不够得着由**官邸**按协议定、造斗 / 组包时查（MCZT 俯仰 −2°~+92°、sqaf 0°~90°），
+// 与本类的范围互不抄数（2026-09-15 用户："小解耦"）。发给电机的最后一道闸仍是 `McztVocab::*2Code` 里的钳位。
 //
-// **范围上的"小解耦"（2026-09-15 用户裁定）**：水平 [0°,360°]、俯仰 [−90°,90°] 是**族级反解模型的明确约定**——本类与
-// 族基 `gimbalOf` 交出的恒在其内，不随设备变。**设备那侧的范围不归这里管**：UI 输入框与协议组包都是官邸提供的，
-// 给多少由官邸按协议定（sqaf 0°~90°、MCZT −2°~+92°），造斗时官邸验反解结果在不在自己的范围内。两边不互抄数、
-// 不立交集常量——"反解结果在族级范围内"与"官邸验本台范围"两道检查叠起来，交集自然成立。
-// 已知代价：实测越出族级范围（如 MCZT 俯仰 92°）摆不进本模型，那一刻换不出世界角（worldOf 空、角度图记 NaN）。
-//
-// **设备的真实行程不在这儿**：模型只管"位形与指向一一对应"，某台云台够不够得着由**组包方**把关——官邸造斗
-// （`makeCollector`，族口 moveTo 经 `makeMoveCollector` 也走它）时查本型号行程，超出即不造斗、交空份额
-// （2026-09-15 用户：组包程序有义务检查数据是否超限）。MCZT 查协议量程 `McztVocab`（俯仰 −2°~+92°），
-// sqaf 查宪法 `SqafConfig`（俯仰 0°~90°）。发给电机的最后一道闸仍是 `McztVocab::*2Code` 里的钳位。
-//
-// 反解 = 良定的 2-DOF 指向：正交双轴走 intrinsicXYZ，取前两分量 {pan, tilt}（第三分量 roll 双轴
-// 产生不出，丢弃即投到可达指向；基座真倾斜时这一丢是已知近似，见
-// [[project_gimbal_inverse_kinematics]]）。
+// **反解 `fromOrientation`：朝向 → 位形**（闭式，见函数注）。像集内精确（含两极）；像集外（如带安装标定的目标）保第三轴
+// 方向不变、按剩余翻滚就近选支，见 [[project_gimbal_inverse_kinematics]]。
 // ============================================================
 class PanTiltModel : public GimbalModel
 {
 public:
-    // 无参：见类注——这两对数是族级模型的范围约定，不是哪台设备的行程（那归官邸），故没有可填的余地。
+    // 无参：见类注——这两对数是双轴云台的全部位形，不是哪台设备的行程（那归官邸），故没有可填的余地。
     // 裸构造给出的是**归零位**（pan=0, tilt=0），一个真实合法的位形。
     PanTiltModel()
-        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0}, // pan：环形一周
-                       {{1.0, 0.0, 0.0}, -90.0, 90.0}}) // tilt：天底到天顶（全球），不越过 ±90 保住单值
+        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0},   // pan：环形一周
+                       {{1.0, 0.0, 0.0}, -180.0, 180.0}}) // tilt：环形一周（位形环面的另一个圆）
     {
     }
 
-    // 具名构造口：摆到这个位形。空 = 出了族级范围（俯仰超出 ±90° / 水平超出一周）；设备范围不在此判（归官邸）。
+    // 具名构造口：摆到这个位形。空 = 出了位形范围（水平超出一周 / 俯仰超出 ±180°）；设备范围不在此判（归官邸）。
     [[nodiscard]] static std::optional<PanTiltModel> at(const double pan, const double tilt)
     {
         PanTiltModel m;
@@ -412,12 +405,34 @@ public:
         return d > 180.0 ? 360.0 - d : d;
     }
 
-    // 朝向 → 位形。反解值域恰与族级范围重合（俯仰 ±90°、水平 [0,360)），实际恒摆得成；设备范围由官邸造斗时查。
+    // 朝向 → 位形（闭式，2026-09-15 按位形重写）。记 E = jointBasis(R)，位形 (p, t) 满足 E = Rx(p)·Ry(t)。
+    //   · 第三列 E·e₃ = (sin t, −sin p·cos t, cos p·cos t)。(p, t) 与 (p+180°, 180°−t) 给出同一列、朝向差绕第三轴 180°，
+    //     故第三列定出两支，**由剩余翻滚 θ₃ = atan2(−E₀₁, E₀₀) 选支**：|θ₃| ≤ 90° 取 |t| ≤ 90° 那支，否则取另一支。
+    //     像集内 θ₃ 恰为 0 或 ±180°，选支精确；像集外两支第三列都与目标一致，取翻滚更近的那支。
+    //   · 两极（cos t = 0）第三列不含 p，改读第二行：E₁₀ = sin p·sin t、E₁₁ = cos p（按剩余翻滚为 0 取）。
+    // 值域恰是位形范围，实际恒摆得成；设备范围由官邸造斗时查。
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
+        constexpr double R2D = 180.0 / SO3::kPi;
+        constexpr double kPoleCos = 1e-9; // |cos t| 低于它按两极处理（浮点下的 90° 算出来约 6e-17）
         PanTiltModel m;
-        const auto e = m.intrinsicXYZ(R);
-        if (!m.moveTo({e[0], e[1]}))
+        const LinAlg::Mat3 E = m.jointBasis(R);
+        const double s = E(0, 2);                      // sin t
+        const double c = std::hypot(E(0, 0), E(0, 1)); // |cos t|
+        double tilt = std::atan2(s, c) * R2D;           // 先取 |t| ≤ 90° 那支
+        double pan = 0.0;
+        if (c > kPoleCos)
+        {
+            pan = std::atan2(-E(1, 2), E(2, 2)) * R2D;
+            if (std::abs(std::atan2(-E(0, 1), E(0, 0)) * R2D) > 90.0) // 剩余翻滚越过 ±90°：另一支
+            {
+                pan += 180.0;
+                tilt = (tilt >= 0.0 ? 180.0 : -180.0) - tilt;
+            }
+        }
+        else
+            pan = std::atan2(s * E(1, 0), E(1, 1)) * R2D; // 两极
+        if (!m.moveTo({SO3::Wrap360(pan), tilt}))
             return std::nullopt;
         return m;
     }

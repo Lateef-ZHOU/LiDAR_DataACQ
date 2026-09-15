@@ -197,7 +197,7 @@ public: // 恢复：本口之后仍是收集器的公开面
 
 
     // ── 型号自定读口：成品是**结构化状态**，不是字节（同 SqafCollector）──
-    // **空 = 还没收到过有效帧，或实测出了图册**（判到位从不看本口，它读的是下面那格 optional）。
+    // **空 = 还没收到过有效帧，或实测出了位形范围**（判到位从不看本口，它读的是下面那格 optional）。
     [[nodiscard]] std::optional<PanTiltModel> measured() const override
     {
         const auto u = readings();
@@ -207,7 +207,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
     // 本次被命令去的位形。**两轴都在定位档才算数**：任一轴在扇扫 / 循环 / 停止 / 空操作，
     // 这一帧就没有单一目标可言，返空。（定位角与扇扫起始角共用 start 槽，故必须先看档位。）
-    // 手工造的定位意图若落在图册之外，同样返空——经族口 moveTo 造的恒在图册内。
+    // 手工造的定位意图若出了位形范围，同样返空——经族口 moveTo 造的恒在范围内。
     [[nodiscard]] std::optional<PanTiltModel> commanded() const override
     {
         using McztVocab::AxisCmd;
