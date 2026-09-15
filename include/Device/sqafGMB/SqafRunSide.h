@@ -246,18 +246,32 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
-    // 命令按 mode 现场成词（定位双包 / 移动单包）。看门狗换斗重发即原样再发本表。
+    // ── 意图 → 指令（静态；2026-09-16 用户：协程与设备页直发共用一份，不另立类型，意图就是 SqafMoveMeta）──
+    // 意图在不在本云台行程内：定位档目标在宪法作动范围内（水平 0~360°、俯仰 0°~90°），方向连动两轴速度不超
+    // Pelco-D 上限。造斗（SqafDevice::makeCollector）与设备页直发都先过这一道——组包程序有义务检查数据是否超限。
+    [[nodiscard]] static bool withinTravel(const SqafMoveMeta &m)
+    {
+        if (m.mode == SqafMoveMeta::Mode::Angle)
+            return m.target.pan() >= SqafConfig::panMin && m.target.pan() <= SqafConfig::panMax &&
+                   m.target.tilt() >= SqafConfig::tiltMin && m.target.tilt() <= SqafConfig::tiltMax;
+        return m.hSpeed <= SqafConfig::speedMax && m.vSpeed <= SqafConfig::speedMax;
+    }
+    // 意图 → 启动指令：按 mode 现场成词（定位双包 / 移动单包）。**不造斗**：设备页直发只要这一份字节。
     // 两支都是**直取 meta 字段下发**：Direc 那支从前要 lround + 符号反推方向，现在 meta 里
     // 存的就是方向枚举与两轴速度，此处零转换。
-    [[nodiscard]] QList<QByteArray> buildStart() const override
+    [[nodiscard]] static QList<QByteArray> startOf(const SqafMoveMeta &m)
     {
-        if (meta_.mode == SqafMoveMeta::Mode::Angle)
-            return {SqafVocab::buildLongitude(meta_.target.pan()),
-                    SqafVocab::buildLatitude(meta_.target.tilt())};
-        return {SqafVocab::buildMove(meta_.dir, meta_.hSpeed, meta_.vSpeed)};
+        if (m.mode == SqafMoveMeta::Mode::Angle)
+            return {SqafVocab::buildLongitude(m.target.pan()), SqafVocab::buildLatitude(m.target.tilt())};
+        return {SqafVocab::buildMove(m.dir, m.hSpeed, m.vSpeed)};
     }
-    // 停机命令：让云台真正停转（打断路发它；覆写基类的空表默认）。
-    [[nodiscard]] QList<QByteArray> buildStop() const override { return {SqafVocab::buildStop()}; }
+    // 停机指令：让云台真正停转。
+    [[nodiscard]] static QList<QByteArray> stopOf() { return {SqafVocab::buildStop()}; }
+
+    // 启动命令转调 startOf。看门狗换斗重发即原样再发本表。
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return startOf(meta_); }
+    // 停机命令（打断路发它；覆写基类的空表默认）。
+    [[nodiscard]] QList<QByteArray> buildStop() const override { return stopOf(); }
     // 单次尝试时限：本云台统一取宪法常量——到点未到位即换新斗重发（重试是 Device 内政）。
     [[nodiscard]] int timeoutMs() const override { return SqafConfig::expectedDurationMs; }
     // 造下一只：同意图、空滑窗。**只读 const 的 meta_**，故与 worker 的 feed 并发安全。

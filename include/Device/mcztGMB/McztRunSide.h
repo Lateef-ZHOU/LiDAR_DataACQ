@@ -266,12 +266,33 @@ public: // 恢复：本口之后仍是收集器的公开面
         return frame;
     }
 
-    [[nodiscard]] QList<QByteArray> buildStart() const override { return {buildFrame(pan_, tilt_)}; }
-    // 停机命令：两轴都停（打断路发它）。停一个本就没动的轴无害。覆写基类的空表默认。
-    [[nodiscard]] QList<QByteArray> buildStop() const override
+    // ── 意图 → 指令（静态；2026-09-16 用户：协程与设备页直发共用一份，不另立类型，意图就是两轴 meta）──
+    // 两轴意图在不在本云台行程内（协议量程；只查本档用得到的槽位，依据协议表 usesStart / usesEnd / usesSpeed）。
+    // 造斗（McztDevice::makeCollector）与设备页直发都先过这一道——组包程序有义务检查数据是否超限。
+    // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
+    [[nodiscard]] static bool withinTravel(const McztPanMeta &pan, const McztTiltMeta &tilt)
     {
-        return {buildFrame(McztPanMeta::stop(), McztTiltMeta::stop())};
+        using namespace McztVocab;
+        const auto axisOk = [](const AxisMeta &m, const double angleMin, const double angleMax, const double speedMax)
+        {
+            const auto angleOk = [&](const double v) { return v >= angleMin && v <= angleMax; };
+            return (!usesStart(m.mode()) || angleOk(m.start())) && (!usesEnd(m.mode()) || angleOk(m.end())) &&
+                   (!usesSpeed(m.mode()) || (m.speed() >= 0.0 && m.speed() <= speedMax));
+        };
+        return axisOk(pan, PanAngleMin, PanAngleMax, PanSpeedMax) &&
+               axisOk(tilt, TiltAngleMin, TiltAngleMax, TiltSpeedMax);
     }
+    // 意图 → 启动指令 / 停机指令。**不造斗**：设备页直发只要这一份字节；本类的 buildStart / buildStop 也只转调它们。
+    [[nodiscard]] static QList<QByteArray> startOf(const McztPanMeta &pan, const McztTiltMeta &tilt)
+    {
+        return {buildFrame(pan, tilt)};
+    }
+    // 两轴都停（打断路发它）。停一个本就没动的轴无害。
+    [[nodiscard]] static QList<QByteArray> stopOf() { return startOf(McztPanMeta::stop(), McztTiltMeta::stop()); }
+
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return startOf(pan_, tilt_); }
+    // 停机命令：覆写基类的空表默认。
+    [[nodiscard]] QList<QByteArray> buildStop() const override { return stopOf(); }
     // 单次尝试时限。**连续运动直接不设表**（NoWatchdogMs）：扇扫/循环没有停止条件，"卡住"
     // 这件事对它们不成立，起表只会周期性停机重发——是看门狗在制造故障。其余走常规时限
     // （注意那个数按**俯仰 2°/s 的慢轴**定，见 McztConfig）。

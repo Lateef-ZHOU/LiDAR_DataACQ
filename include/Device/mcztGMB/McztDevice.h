@@ -69,7 +69,7 @@ public:
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
     {
-        if (!withinTravel(pan, tilt))
+        if (!McztCollector::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
         return std::make_shared<McztCollector>(pan, tilt);
     }
@@ -86,27 +86,6 @@ private:
             return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
         return makeCollector(McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
                              McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
-    }
-
-    // 两轴意图都在本云台行程内（造斗与设备页直发共用这一道，组包前查）。
-    [[nodiscard]] static bool withinTravel(const McztPanMeta &pan, const McztTiltMeta &tilt) noexcept
-    {
-        return withinLimits(pan, McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::PanSpeedMax) &&
-               withinLimits(tilt, McztVocab::TiltAngleMin, McztVocab::TiltAngleMax, McztVocab::TiltSpeedMax);
-    }
-
-    // 一轴意图在不在本云台行程内：只查本档用得到的槽位（依据协议表 usesStart / usesEnd / usesSpeed）。
-    [[nodiscard]] static bool withinLimits(const AxisMeta &m, const double angleMin, const double angleMax,
-                                           const double speedMax) noexcept
-    {
-        const auto angleOk = [angleMin, angleMax](const double v) { return v >= angleMin && v <= angleMax; };
-        if (McztVocab::usesStart(m.mode()) && !angleOk(m.start()))
-            return false;
-        if (McztVocab::usesEnd(m.mode()) && !angleOk(m.end()))
-            return false;
-        if (McztVocab::usesSpeed(m.mode()) && (m.speed() < 0.0 || m.speed() > speedMax))
-            return false;
-        return true;
     }
 
     // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报
@@ -292,12 +271,12 @@ private:
     // 越界不发、记一条。发不出去时发送链自己记"未连接"。
     void issue(const McztPanMeta &pan, const McztTiltMeta &tilt, const QString &what)
     {
-        if (!withinTravel(pan, tilt))
+        if (!McztCollector::withinTravel(pan, tilt))
         {
             log().post(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
-        if (send({McztCollector::buildFrame(pan, tilt)}))
+        if (send(McztCollector::startOf(pan, tilt))) // 与收集器 buildStart 同一份成帧
             log().post(QStringLiteral("已下发：") + what);
     }
 

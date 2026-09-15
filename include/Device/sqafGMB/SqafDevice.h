@@ -57,12 +57,7 @@ public:
     // （水平 0~360°、俯仰 0°~90°），方向连动的两轴速度不超 Pelco-D 上限；越界即不造斗、交空份额。
     [[nodiscard]] std::shared_ptr<SqafCollector> makeCollector(SqafMoveMeta meta) const
     {
-        const bool outOfRange =
-            meta.mode == SqafMoveMeta::Mode::Angle
-                ? (meta.target.pan() < SqafConfig::panMin || meta.target.pan() > SqafConfig::panMax ||
-                   meta.target.tilt() < SqafConfig::tiltMin || meta.target.tilt() > SqafConfig::tiltMax)
-                : (meta.hSpeed > SqafConfig::speedMax || meta.vSpeed > SqafConfig::speedMax);
-        if (outOfRange)
+        if (!SqafCollector::withinTravel(meta)) // 与设备页直发同一道检查
             return nullptr;
         return std::make_shared<SqafCollector>(std::move(meta));
     }
@@ -165,11 +160,17 @@ private slots:
     void onQueryH() { sendQueryLongitude(); }
     void onQueryV() { sendQueryLatitude(); }
 
-    // 校验器已把两个输入框钉在本云台的作动范围内。
+    // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafCollector::withinTravel / startOf）。
     void onGoAngle()
     {
-        issue({SqafVocab::buildLongitude(hAngle_.value()), SqafVocab::buildLatitude(vAngle_.value())},
-              QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2));
+        const QString what = QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2);
+        const auto target = PanTiltModel::at(hAngle_.value(), vAngle_.value()); // 意图里存的是位形（SqafMoveMeta::target）
+        if (!target)
+        {
+            log().post(what + QStringLiteral("：角度出了位形范围，未下发"));
+            return;
+        }
+        issue(SqafMoveMeta{.target = *target}, what);
     }
     void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
     void onDirUp() { issueMove(SqafVocab::Up, 0, speedV()); }
@@ -179,7 +180,11 @@ private slots:
     void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
     void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
     void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
-    void onStop() { issue({SqafVocab::buildStop()}, QStringLiteral("停止")); }
+    void onStop()
+    {
+        if (send(SqafCollector::stopOf())) // 与收集器 buildStop 同一份指令
+            log().post(QStringLiteral("已下发：停止"));
+    }
 
 private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
@@ -290,16 +295,23 @@ private:
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
 
-    // 直发一组命令（不起 run、不拿锁，见上方分区注）。发不出去时发送链自己记"未连接"。
-    void issue(const QList<QByteArray> &commands, const QString &what)
+    // 直发一份意图（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与 makeCollector 同一道
+    // SqafCollector::withinTravel；成帧走 SqafCollector::startOf，与收集器 buildStart 同一份。
+    // 越界不发、记一条；发不出去时发送链自己记"未连接"。
+    void issue(const SqafMoveMeta &meta, const QString &what)
     {
-        if (send(commands))
+        if (!SqafCollector::withinTravel(meta))
+        {
+            log().post(what + QStringLiteral("：超出本云台行程（水平 0~360°、俯仰 0°~90°、速度 ≤ 63），未下发"));
+            return;
+        }
+        if (send(SqafCollector::startOf(meta)))
             log().post(QStringLiteral("已下发：") + what);
     }
 
     void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
-        issue({SqafVocab::buildMove(dir, hSpeed, vSpeed)},
+        issue(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed},
               QString("方向运动（水平速度 %1，垂直速度 %2）").arg(hSpeed).arg(vSpeed));
     }
 
