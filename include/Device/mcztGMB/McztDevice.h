@@ -64,8 +64,14 @@ public:
     // **型号专有下单口**（2026-09-14 UI 轮重建）：两轴各给一份意图，**逐轴独立**——协议的七档本就是
     // 逐轴的（前往水平 = 水平定位 + 俯仰保持；水平扇扫 / 循环、垂直扇扫同理）。族口 moveTo 只会
     // "两轴同时定位"，这些它表达不了。扇扫 / 循环恒不判齐，只能取消。
+    // **组包前查行程**（2026-09-15 用户：组包程序有义务检查数据是否超限）：本档用得到的定位角 / 扇扫两端要在协议量程内
+    // （方位 0~360°、俯仰 −2°~+92°），速度在 0~上限内；任一越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
+    // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
     {
+        if (!withinLimits(pan, McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::PanSpeedMax) ||
+            !withinLimits(tilt, McztVocab::TiltAngleMin, McztVocab::TiltAngleMax, McztVocab::TiltSpeedMax))
+            return nullptr;
         return std::make_shared<McztCollector>(pan, tilt);
     }
 
@@ -81,6 +87,20 @@ private:
             return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
         return makeCollector(McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
                              McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
+    }
+
+    // 一轴意图在不在本云台行程内：只查本档用得到的槽位（依据协议表 usesStart / usesEnd / usesSpeed）。
+    [[nodiscard]] static bool withinLimits(const AxisMeta &m, const double angleMin, const double angleMax,
+                                           const double speedMax) noexcept
+    {
+        const auto angleOk = [angleMin, angleMax](const double v) { return v >= angleMin && v <= angleMax; };
+        if (McztVocab::usesStart(m.mode()) && !angleOk(m.start()))
+            return false;
+        if (McztVocab::usesEnd(m.mode()) && !angleOk(m.end()))
+            return false;
+        if (McztVocab::usesSpeed(m.mode()) && (m.speed() < 0.0 || m.speed() > speedMax))
+            return false;
+        return true;
     }
 
     // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报

@@ -16,9 +16,9 @@ namespace SqafConfig {
     static constexpr int speedStep = 1;
 
     // ── 轴作动范围（°）：限位真身在电机，此处是"这台云台"的数值事实──
-    // （**消费者已换**：2026-09-12 起 kModel 不再读它们——PanTiltModel 的范围改成了图册的
-    //  基本域、不再冒充设备行程（见其类注）。这四个数今天的去处是 UI 的角度输入校验器，
-    //  数值与那个基本域恰好逐字相同——巧合，不是同一回事。）
+    // （**消费者**：PanTiltModel 的范围是图册的基本域、不冒充设备行程（见其类注）。这四个数今天的去处是
+    //  UI 的角度输入校验器，与官邸 makeCollector 的行程检查（2026-09-15 起：超出即不造斗）。基本域已放宽到
+    //  俯仰 ±90°，本卡俯仰只到 0°~90°——两者本就不是一回事。）
     static constexpr double panMin = 0.0;   // 水平轴——UI 角度输入框的上下限
     static constexpr double panMax = 360.0;
     static constexpr double tiltMin = 0.0;  // 俯仰轴

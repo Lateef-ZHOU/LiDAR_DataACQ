@@ -53,8 +53,17 @@ public:
     // 回显是族层常态灶的事（本官邸只填解析口 decodeStream）。
     // 调用面拼写：`co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{...})}`
     // ——角度定位另有族口 moveTo(target)，方向连动是型号专有，只能走这条。
+    // **组包前查行程**（2026-09-15 用户：组包程序有义务检查数据是否超限）：定位目标要在本卡宪法的作动范围内
+    // （水平 0~360°、俯仰 0°~90°），方向连动的两轴速度不超 Pelco-D 上限；越界即不造斗、交空份额。
     [[nodiscard]] std::shared_ptr<SqafCollector> makeCollector(SqafMoveMeta meta) const
     {
+        const bool outOfRange =
+            meta.mode == SqafMoveMeta::Mode::Angle
+                ? (meta.target.pan() < SqafConfig::panMin || meta.target.pan() > SqafConfig::panMax ||
+                   meta.target.tilt() < SqafConfig::tiltMin || meta.target.tilt() > SqafConfig::tiltMax)
+                : (meta.hSpeed > SqafConfig::speedMax || meta.vSpeed > SqafConfig::speedMax);
+        if (outOfRange)
+            return nullptr;
         return std::make_shared<SqafCollector>(std::move(meta));
     }
 
