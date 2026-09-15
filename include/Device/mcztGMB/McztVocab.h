@@ -3,6 +3,7 @@
 #include <cmath>     // std::lround（角/速度 → 设备码）
 #include <array>     // decodeUplink：四个量
 #include <optional>  // decodeUplink：空 = 帧不对
+#include <utility>   // StatusNames：位 → 名称
 #include <QByteArray>
 #include <QtEndian> // qToBigEndian / qFromBigEndian（本协议全字段大端）
 #include <QtGlobal>
@@ -171,7 +172,7 @@ inline constexpr double TiltAngleMax = 92.0;
 
 // ── 上行解帧（2026-09-13）：常态灶与斗不再各解一遍——官邸调本口解一次，把结果按字节交给斗。
 // **只留斗与回显真要的四个量**，按下标排：[SlotPan] 方位角（°）/ [SlotTilt] 俯仰角（°）/
-// [SlotPanSpeed] 方位速度（°/s）/ [SlotTiltSpeed] 俯仰速度（°/s）。BIT 状态字不在此（去向是单设备窗口）。
+// [SlotPanSpeed] 方位速度（°/s）/ [SlotTiltSpeed] 俯仰速度（°/s）。BIT 状态字不在此，由 `uplinkStatus` 另读（官邸记报警日志）。
 // **不立结构体**（用户裁定）：四个同型定长的量就是一只数组，布局靠这四个下标说话，官邸写、斗读都用它们。
 // 本口交回的是一帧解出的四个 double；官邸再按 `std::optional<double>` 四格存放、按字节交给斗
 // （2026-09-13 与 Sqaf 统一形制）。
@@ -200,4 +201,22 @@ inline constexpr int SlotTiltSpeed = 3;
     u[SlotTiltSpeed] = Code2TiltSpeed(qFromBigEndian<quint16>(p + UpTiltSpeedOff));
     return u;
 }
+
+// 上行 BIT 状态字（大端 quint16，位定义见 Status）。**只在 decodeUplink 验过帧之后调**——本口不再验长度。
+[[nodiscard]] inline quint16 uplinkStatus(const QByteArray &raw)
+{
+    return qFromBigEndian<quint16>(reinterpret_cast<const quint8 *>(raw.constData()) + UpStatusOff);
+}
+
+// 状态位 → 协议表名称（按位号升序；表里留空的位不列）。官邸记报警日志用。
+inline constexpr std::array<std::pair<Status, const char *>, 8> StatusNames{{
+    {PanFault, "方位故障"},
+    {TiltFault, "俯仰故障"},
+    {TiltLimit0, "俯仰 0° 限位"},
+    {TiltLimit90, "俯仰 90° 限位"},
+    {PanDriverFault, "方位驱动器故障"},
+    {TiltDriverFault, "俯仰驱动故障"},
+    {PanAlarm, "方位告警"},
+    {TiltAlarm, "俯仰告警"},
+}};
 } // namespace McztVocab
