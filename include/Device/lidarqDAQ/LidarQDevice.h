@@ -103,16 +103,14 @@ public:
     // 语义。真码接机核出来后，往 LidarQConfig 里加具名常量即可，本口无需改动。
     //
     // **验锁**（2026-09-13）：发出去的是卡上的**常设值**——一旦被别处改掉，正在跑的 run 就在错的设置
-    // 下采集，而且不响。形制同 GMBDeviceBase::setMounting：`lockMatches`（空闲，或出示的正是持有者的
-    // 令牌）。返 false = 被别人锁着没发，或没连上发不出。
+    // 下采集，而且不响。令牌原样交给 `Device::send`，由它验 canEngage（空闲或出示的正是持有者的令牌，且已连接；
+    // 2026-09-16 起验锁统一归 send）。返 false = 被别人锁着没发，或没连上发不出（send 已记日志）。
     [[nodiscard]] bool sendParams(const quint8 cmd, const quint16 value,
                                   const std::weak_ptr<const DeviceLock> &lock) const
     {
-        if (!this->lockMatches(lock))
-            return false; // 有人持锁、且不是出示者：此刻有 run 依赖卡上的设置
         const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
                           static_cast<char>(value & 0xFF)};
-        return send({QByteArray(p, sizeof p)});
+        return send({QByteArray(p, sizeof p)}, lock);
     }
 
     // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。

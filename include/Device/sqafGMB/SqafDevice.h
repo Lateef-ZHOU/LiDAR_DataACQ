@@ -35,7 +35,7 @@
 //   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（2026-09-16 型号收集器与型号专有造斗口删除，
 //      方向键连动只直发）；实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
 //   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码住本类常量，
-//      不外泄 UI；直发一律先验锁（见 issueCommands）；
+//      不外泄 UI；直发验锁统一在 Device::send（canEngage）；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进同 Mczt：
 //      kModel 静态持有 → 继承 → 连继承也删（零读者）。本卡的角度输入范围仍取宪法，消费者是 UI 校验器。
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
@@ -108,8 +108,8 @@ private:
     // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。
     // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
     // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制仍走协程与锁。
-    // **但验锁**（2026-09-16 用户）：直发前 `lockMatches({})`——空令牌 = "我不持锁"，设备空闲放行、被任务占着一律拒
-    // （连停止也拒：任务的停止走任务页）。形制同 LidarQDevice::sendParams / GMBDeviceBase::setMounting。
+    // **但验锁**（2026-09-16 用户）：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
+    // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
     // ════════════════════════════════════════════════════════════════════════════
 private slots:
     void onSerialConnect()
@@ -266,17 +266,11 @@ private:
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
 
-    // 设备页直发的**唯一出口**（不造斗、不起 run、不拿锁，见上方分区注）。**先验锁**：设备被任务占着就不发、记一条
-    // （空令牌 = "我不持锁"：空闲放行、有人持锁即拒）。走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切。
-    // 发不出去时发送链自己记"未连接"。
+    // 设备页直发的出口（不造斗、不起 run、不拿锁，见上方分区注）：发成了记"已下发"。走模板层 send 不直连 handle——
+    // 验锁与连接由 send（canEngage）判，拒发时它自己记日志；本层 TX 政策也管本层发出的一切。空令牌 = 我不持锁。
     void issueCommands(const QList<QByteArray> &commands, const QString &what)
     {
-        if (!lockMatches({}))
-        {
-            log().post(what + QStringLiteral("：设备正被「%1」占用，未下发").arg(holder()));
-            return;
-        }
-        if (send(commands))
+        if (send(commands, {}))
             log().post(QStringLiteral("已下发：") + what);
     }
 

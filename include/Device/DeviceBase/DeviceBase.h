@@ -189,14 +189,20 @@ public:
     // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
     [[nodiscard]] bool isOpen() const noexcept override { return handle_.isOpen(); }
 
-    // [主] 命令组连发口：逐帧直转 handle_.send、短路失败。空表恒真、零发送（"无命令"
-    // 结构性不产生下行）；表内空词由 Handle::onTX 词长裁决，不归本口。
-    bool send(const QList<QByteArray> &commands) const
+    // [主] 命令组连发口（**对外唯一的发送入口**）：先验 `canEngage(lock)`——锁对（空闲，或出示的正是持有者的令牌）
+    // 且设备已连接，才逐帧发出（2026-09-16 用户：直发不走收集器，但验锁照验；设备连上了才能发数据）。
+    // 设备页不持锁，传空令牌 `{}` = "我不持锁"：空闲放行，被任务占着即拒（停止也拒——任务的停止走任务页）；
+    // 协程持锁时出示本帧令牌。**拒发由本口记一条日志**（谁占着 / 没连上）并返 false，调用方不必各判各的。
+    // run 自己的启动 / 看门狗重发 / 拆机停机不走本口，走私有小灶 rawSend——那几拍的锁 start 已验过，拆机则须在断联时照走。
+    bool send(const QList<QByteArray> &commands, const std::weak_ptr<const DeviceLock> &lock) const
     {
-        for (const auto &cmd : commands)
-            if (!handle_.send(cmd))
-                return false;
-        return true;
+        if (!canEngage(lock))
+        {
+            this->log().post(isOpen() ? QStringLiteral("设备正被「%1」占用，指令未下发").arg(holder())
+                                      : QStringLiteral("设备未连接，指令未下发"));
+            return false;
+        }
+        return rawSend(commands);
     }
 
     // [主] 启动一次 run：锁 + 闲双门 → ① 现造本次的斗并装状态 → ② 发启动 → ③ 起表。
@@ -229,7 +235,7 @@ public:
         // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
         const auto st = std::make_shared<const State>(proto->makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
-        send(st->collector->buildStart());          // ② 发启动
+        rawSend(st->collector->buildStart());       // ② 发启动（锁上面刚验过，走小灶）
         if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
             watchdog_.start(ms);
         return true;
@@ -280,6 +286,17 @@ private:
         DoneFn<CollectorT> done;               // 促发即交付（斗份额非空 = 成了，空 = 没成）
     };
 
+    // [主] **私有小灶**：不验锁的连发，只给本层 run 自己用（启动 / 看门狗重发 / 拆机停机）——对外的 send 先验 canEngage
+    // 再转到这里（2026-09-16）。逐帧直转 handle_.send、短路失败。空表恒真、零发送（"无命令"结构性不产生下行）；
+    // 表内空词由 Handle::onTX 词长裁决，不归本口；未连接时 handle_.send 自己判空喊话、返 false。
+    bool rawSend(const QList<QByteArray> &commands) const
+    {
+        for (const auto &cmd : commands)
+            if (!handle_.send(cmd))
+                return false;
+        return true;
+    }
+
     // [主] 拆机核心（验证归公有 stop，本口直通——断联级联自断亦走此）。可反复调用：
     // exchange 只有第一拍拿得到状态，此后恒空即恒 no-op。
     // **摘状态在发停机之前**：摘出即注销，此后 worker 的交付 CAS 必失败（桩已空），不会有第二
@@ -290,7 +307,7 @@ private:
         const auto st = run_.exchange({});   // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
-        send(st->collector->buildStop());    // 停机命令（空表 = 无停机协议，零次循环）
+        rawSend(st->collector->buildStop()); // 停机命令（空表 = 无停机协议，零次循环；拆机不验锁，断联时照走）
         st->done({});                        // 促发：**空斗 = 没成**（局部份额持过整调）
     }
 
@@ -315,7 +332,7 @@ private:
         //    此后只读 next，故直接把 old 交出去即可，不必另立一个只为过一遍类型的局部量。
         if (!run_.compare_exchange_strong(old, next))
             return;
-        send(next->collector->buildStart()); // ④ 重发启动命令
+        rawSend(next->collector->buildStart()); // ④ 重发启动命令（同一个 run，锁在 start 时已验）
         // ⑤ 起表——**非正时限即不设表**（NoWatchdogMs，见 RunBase.h）：结构上没有终点的 run
         // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ 本口不再被触发，
         // 该 run 的唯一出路是取消 / 断联级联，正是那类 run 的语义。

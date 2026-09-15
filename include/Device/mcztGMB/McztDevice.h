@@ -129,8 +129,8 @@ private:
     // 与不经过的那段），区间输入会把它们当成同一段（用户 2026-09-14）。垂直扇扫没有绕回问题，用区间输入。
     // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
     // 命令（包括停止）打断，测试阶段要的正是这个。任务里的自动控制仍走协程与锁。
-    // **但验锁**（2026-09-16 用户）：直发前 `lockMatches({})`——空令牌 = "我不持锁"，设备空闲放行、被任务占着一律拒
-    // （连停止也拒：任务的停止走任务页）。形制同 LidarQDevice::sendParams / GMBDeviceBase::setMounting。
+    // **但验锁**（2026-09-16 用户）：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
+    // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
     // BIT 状态字：报警 / 解除写进本台日志（decodeStream 里按变化记），暂不单独显示。
     // ════════════════════════════════════════════════════════════════════════════
 private slots:
@@ -246,21 +246,16 @@ private:
         return section;
     }
 
-    // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。**先验锁**：设备被任务占着就不发、记一条（空令牌 =
-    // "我不持锁"）。再查行程，与造斗同一道 McztVocab::withinTravel：越界不发、记一条。发不出去时发送链自己记"未连接"。
+    // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：
+    // 越界不发、记一条。验锁与连接由 `send`（canEngage）判，拒发时它自己记日志。
     void issue(const McztPanMeta &pan, const McztTiltMeta &tilt, const QString &what)
     {
-        if (!lockMatches({}))
-        {
-            log().post(what + QStringLiteral("：设备正被「%1」占用，未下发").arg(holder()));
-            return;
-        }
         if (!McztVocab::withinTravel(pan, tilt))
         {
             log().post(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
-        if (send(McztVocab::startOf(pan, tilt))) // 与造斗交给族级收集器的启动指令同一份成帧
+        if (send(McztVocab::startOf(pan, tilt), {})) // 空令牌 = 我不持锁；成帧与造斗交给族级收集器的启动指令同一份
             log().post(QStringLiteral("已下发：") + what);
     }
 
