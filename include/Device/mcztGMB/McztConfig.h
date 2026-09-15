@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include "Algorithm/SO3.h"            // PanTiltModel 反解值域（俯仰下单范围取交集）
 #include "Device/mcztGMB/McztVocab.h" // 速度上限（默认值直取它，不另抄数）
 
 // ============================================================
@@ -9,9 +11,17 @@
 // 与 SqafConfig 的一处差别：**本店不列轴作动范围**。sqaf 要列，是因为 Pelco-D 不编码行程
 // 上下限；MCZT 的协议自己就写死了（方位 0~360°、俯仰 -2~+92°），那是协议事实，住
 // McztVocab::PanAngleMin/Max、TiltAngleMin/Max。抄一份到这里就是给同一个数开第二本账。
+// 本店只列一对**算出来的**俯仰下单范围（协议量程 ∩ 反解值域），不是抄数。
 // ============================================================
 namespace McztConfig
 {
+// ── 俯仰下单范围（°）────────────────────────────────────────────────────────
+// 协议量程 −2°~+92° 与 PanTiltModel 反解值域 [−90°, 90°] 的交集 = **−2°~+90°**（2026-09-15 用户裁定：越过 90° 只用于
+// 正向——实测上报能到 92°、照样换世界角，但下单不越过 90°，否则 (pan, 92°) 与 (pan+180°, 88°) 指向相同、二义）。
+// 消费者：造斗 / 直发的行程检查（McztDevice::withinTravel）与设备页俯仰输入框。
+static constexpr double tiltCommandMin = std::max(McztVocab::TiltAngleMin, PanTiltModel::InverseTiltMin);
+static constexpr double tiltCommandMax = std::min(McztVocab::TiltAngleMax, PanTiltModel::InverseTiltMax);
+
 // ── 判到位阈值 ──────────────────────────────────────────────────────────────
 // 上行帧直报速度（不像 sqaf 要靠相邻两帧角度差反推），故"到位"= 速度码归零 + 角度贴近目标；
 // 本常量只管后半条。协议分辨率是 0.01°，取 0.05° 留四个最小刻度的余量。

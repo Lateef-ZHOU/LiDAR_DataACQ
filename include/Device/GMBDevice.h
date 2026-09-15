@@ -65,9 +65,10 @@
 //      · sortTargets —— 给一批已下好单的斗算出行进顺序（交回下标，不动名单）。**静态**：排序依据全在斗身上
 //        （`commanded()`），本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
 //
-// **本类重回纯接口**（2026-09-13；静态的 sortTargets 不算状态）：`mounting_` 连同它的只读口
-// 下沉到族模板层。推手是 setMounting 要验锁——锁谓词 `lockMatches` 是 DeviceBase 的
-// protected，而旁挂的族基不在那条链上，写口遂只能由模板层兑现，数据也就跟着它走。
+// **几何换算住本类**（2026-09-15 用户：下放到族基，层次更准）：`mounting_` 私有持有，`gimbalOf`（反解）/
+// `worldOf`（正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT / CollectorT。setMounting 要验锁，
+// 而锁谓词是 DeviceBase 的 protected、旁挂的族基够不着，故只留一个私有纯虚 `canWriteMounting` 交模板层兑现。
+// （2026-09-13 曾反过来把数据下沉到模板层、本类回纯接口，理由正是验锁；NVI 一问即解，数据回到族级。）
 //
 // **几何已整个离开本类**（2026-09-12，三步走完）：`solve` 先从公开族口降到私有、再下沉到族
 // 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
@@ -98,19 +99,40 @@ public:
     // 时换回世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系
     // 的数据，而且不响。
     // 空令牌 = "我不持锁"：云台空闲时照样写得进（没有 run 依赖它），有人持锁时一律拒。
-    [[nodiscard]] virtual bool setMounting(const WorldModel &zeroPose,
-                                           const std::weak_ptr<const DeviceLock> &lock) = 0;
+    [[nodiscard]] bool setMounting(const WorldModel &zeroPose, const std::weak_ptr<const DeviceLock> &lock)
+    {
+        if (!canWriteMounting(lock))
+            return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
+        mounting_ = zeroPose;
+        return true;
+    }
 
     // ── moveTo 的逆：到位斗 → 它**实际**指向的世界朝向 ───────────────────────────
     // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
     // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
     // 到位判定容许的那点偏差也算进去。
-    // **空 = 答不出**：空份额、斗还没收到过上报，或实测落在图册之外（俯仰越过 ±90°，如 MCZT 行程上沿 92°）。
+    // **空 = 答不出**：空份额、斗还没收到过上报，或实测出了正向定义域（俯仰越过 ±180°，实机不会发生）。
+    // 实测俯仰越过 90°（MCZT 协议上沿 92°）**照样换得出**：越过 ±90° 只用于正向，这里正是正向（2026-09-15 用户裁定）。
     // 后者只在目标贴着天顶时发生（2026-09-15 图册放宽到全球后，俯仰抖到负值不再出图册），而那种几何（俯仰≈90 即近天顶，四束同向）
     // 本来就反演不出三维风——`WindProfile::Calc` 见到空朝向也会整组拒绝，是响的。
     // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
-    [[nodiscard]] virtual std::optional<WorldModel>
-    worldOf(const std::shared_ptr<const GMBCollector> &settled) const = 0;
+    // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
+    [[nodiscard]] std::optional<WorldModel> worldOf(const std::shared_ptr<const GMBCollector> &settled) const
+    {
+        if (!settled)
+            return std::nullopt;
+        const auto pose = settled->measured();
+        if (!pose)
+            return std::nullopt; // 还没收到过上报，或实测出了正向定义域
+        return worldOf(*pose);
+    }
+
+    // 正向本体：云台位形 → 世界朝向，R_世界 = R_安装 · R_云台。回程的翻滚是**被钉死的那个值**（双轴没有第三个
+    // 自由度），WorldModel 如实带着它；风廓线只读方位与高度，不受影响。角度图的实时世界角也走这里。
+    [[nodiscard]] std::optional<WorldModel> worldOf(const PanTiltModel &pose) const
+    {
+        return WorldModel::fromOrientation(mounting_.toOrientation() * pose.toOrientation());
+    }
 
     // ── 给一批已下好单的斗算出**行进顺序** ──────────────────────────────────────
     // **交回下标顺序，不交回排好的名单**（2026-09-13 用户裁定）：`order[k]` = 行进顺序里第 k 站是原名单的
@@ -173,11 +195,15 @@ public:
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
 
-    // 世界角 → 云台位形：减去安装标定，再由装配模型反解——`worldOf` 的去程，只是**不造斗**。
-    // 空 = 不在图册内。**不查本台行程**：行程是型号的事，归官邸造斗 / 组包那一层。
-    // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可）——设备页"前往世界角"
-    // 只要一帧命令，不要斗、不走 start。
-    [[nodiscard]] virtual std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const = 0;
+    // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation` 解出。
+    // `worldOf` 的去程，只是**不造斗**。结果恒在反解值域内（水平 [0,360)、俯仰 [−90°,90°]）。
+    // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个结果在不在自己的范围内。
+    // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可），同日**下放到族基**（用户：层次更准
+    // ——它不碰 HandleT / CollectorT，只读安装标定，而标定是族级事实）。
+    [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const
+    {
+        return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
+    }
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（空斗 / 被占 / 未连 / 正忙）。
     // **本口是协议转换，不是薄转发**：机制层的启动口按 `Device` 的模板实参说话，而编排层只认
@@ -196,6 +222,14 @@ protected:
     // **非虚 + protected**：本类从不拥有对象，编排层只借指针（设备本体归装配根值持有）。
     // protected 封死 `delete (GMBDeviceBase *)p`，非虚遂安全——同 Collector 的判例。
     ~GMBDeviceBase() = default;
+
+private:
+    // 安装标定写口的验锁（NVI 可变点，族模板层一行兑现）：锁谓词 `lockMatches` 是 DeviceBase 的 protected，
+    // 族基旁挂在链外够不着——数据住本类，只把"锁对不对"这一问交给链上的派生。
+    [[nodiscard]] virtual bool canWriteMounting(const std::weak_ptr<const DeviceLock> &lock) const = 0;
+
+    // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
+    WorldModel mounting_;
 };
 
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
@@ -268,39 +302,14 @@ public:
         return this->makeMoveCollector(gimbalOf(worldTarget));
     }
 
-    [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const final
+private:
+    // 安装标定写口的验锁：锁谓词是机制层的 protected，本层是它的派生，够得着（数据与写口在族基）。
+    [[nodiscard]] bool canWriteMounting(const std::weak_ptr<const DeviceLock> &lock) const final
     {
-        return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
+        return this->lockMatches(lock);
     }
 
-    // 安装标定落地：验锁 → 写。锁谓词是机制层的 protected，本层是它的派生，够得着。
-    [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
-                                   const std::weak_ptr<const DeviceLock> &lock) final
-    {
-        if (!this->lockMatches(lock))
-            return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
-        mounting_ = zeroPose;
-        return true;
-    }
-
-    // moveTo 的逆，与它逐步对仗：
-    //     去程  R_云台 = R_安装⁻¹ · R_世界      （moveTo）
-    //     回程  R_世界 = R_安装   · R_云台(实测)（本口）
-    // 斗交回的实测已经是一台 `PanTiltModel` 位姿，直接走同一个 PoE 正向——换算知识仍只有
-    // moveTo 那一处的镜像，不另起一套。
-    // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
-    // 回程的翻滚是**被钉死的那个值**（双轴没有第三个自由度，见 moveTo 的纤维注），WorldModel
-    // 如实带着它；风廓线只读方位与高度，不受影响。
-    [[nodiscard]] std::optional<WorldModel>
-    worldOf(const std::shared_ptr<const GMBCollector> &settled) const final
-    {
-        if (!settled)
-            return std::nullopt;
-        const auto pose = settled->measured();
-        if (!pose)
-            return std::nullopt; // 还没收到过上报，或实测出了图册
-        return WorldModel::fromOrientation(mounting_.toOrientation() * pose->toOrientation());
-    }
+public:
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
     //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
@@ -436,19 +445,13 @@ private:
                              .arg(mountRoll_.value(), 0, 'f', 2));
     }
 
-    // 安装标定 [主]：基座零位在世界系中的朝向。出生态 = 水平正北架设（裸构造即归零位）。
-    // **住本层而非族基**（2026-09-13）：写口要验锁，锁谓词只有机制链上的派生够得着。
-    // 读写全在主线程（setMounting / moveTo / worldOf / plotAngles），故无需同步。
-    WorldModel mounting_;
-
     // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
-    // 世界角 = 安装标定 ∘ 实测位形，与 worldOf 同一个式子；实测角不在模型范围（at 不收）或反解够不着则记 NaN，曲线断开。
+    // 世界角走族基 worldOf（正向）；实测角出了正向定义域（at 不收）则记 NaN，曲线断开。俯仰越过 90° 照常换算。
     void plotAngles(const double tSec, const double pan, const double tilt)
     {
         constexpr double nan = std::numeric_limits<double>::quiet_NaN();
         const auto pose = PanTiltModel::at(pan, tilt);
-        const auto world = pose ? WorldModel::fromOrientation(mounting_.toOrientation() * pose->toOrientation())
-                                : std::optional<WorldModel>{};
+        const auto world = pose ? this->worldOf(*pose) : std::optional<WorldModel>{};
         angleChart_.append(tSec, pan, tilt, world ? world->azimuth() : nan, world ? world->elevation() : nan);
     }
 
