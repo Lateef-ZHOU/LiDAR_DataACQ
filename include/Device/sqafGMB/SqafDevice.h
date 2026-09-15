@@ -34,8 +34,8 @@
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。补四件：
 //   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（2026-09-16 型号收集器与型号专有造斗口删除，
 //      方向键连动只直发）；实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
-//   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
-//      词汇，不外泄 UI；
+//   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码住本类常量，
+//      不外泄 UI；直发一律先验锁（见 issueCommands）；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进同 Mczt：
 //      kModel 静态持有 → 继承 → 连继承也删（零读者）。本卡的角度输入范围仍取宪法，消费者是 UI 校验器。
 // 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
@@ -49,21 +49,8 @@ class SqafDevice final : public GMBDevice<SerialHandle>
 public:
     using GMBDevice::GMBDevice;
 
-    // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）──
-    // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切——哪天本官邸覆写 onTX
-    // （限流/序号/补字段），这些自发报文本就该一并受管。
-    // 预置位 set/recall（code = 预置位号，UI 旋钮给）。
-    bool sendPresetting(const quint8 code, const bool setFlag) const
-    {
-        return send({SqafVocab::buildPresetting(code, setFlag)});
-    }
-    // 自检开关（0xd3 是这台云台的功能码——魔法码归官邸，UI 不背字节）。
-    bool sendSelfCheck(const bool on) const { return sendPresetting(0xd3, on); }
-    // 角度实时回传开关（0xc8；开 = 持续上报，关 = 停止）。
-    bool sendAngleRealtime(const bool on) const { return sendPresetting(0xc8, on); }
-    // 单次角度查询（设备回 0x59/0x5b 应答帧，收集器折滑窗——收发词汇在本夹团圆）。
-    bool sendQueryLongitude() const { return send({SqafVocab::makeCommand(0x00, 0x51)}); }
-    bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
+    // （公开的词汇直发口 sendPresetting / sendSelfCheck / sendAngleRealtime / sendQueryLongitude / sendQueryLatitude
+    //  于 2026-09-16 删除：零外部调用者，唯一使用者是本类设备页的槽；而直发要验锁并记日志，槽改走私有 issueCommands。）
 
 private:
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。本卡的角度定位
@@ -120,7 +107,9 @@ private:
     //   · 设备控制 —— 方向与角度（九宫格点动 / 前往角度）、云台指令（预置位 / 自检 / 回传 / 查询）；族层在末尾补安装标定。
     // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。
     // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
-    // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个；与在跑的任务也不互斥。任务里的自动控制仍走协程与锁。
+    // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制仍走协程与锁。
+    // **但验锁**（2026-09-16 用户）：直发前 `lockMatches({})`——空令牌 = "我不持锁"，设备空闲放行、被任务占着一律拒
+    // （连停止也拒：任务的停止走任务页）。形制同 LidarQDevice::sendParams / GMBDeviceBase::setMounting。
     // ════════════════════════════════════════════════════════════════════════════
 private slots:
     void onSerialConnect()
@@ -130,15 +119,27 @@ private slots:
     }
     void onSerialDisconnect() { close(); }
 
-    // 云台指令：词汇直发口（魔法码归本类；未连接时发送链自己记日志）。
-    void onSetPreset() { sendPresetting(static_cast<quint8>(preset_.value()), true); }
-    void onRecallPreset() { sendPresetting(static_cast<quint8>(preset_.value()), false); }
-    void onSelfCheckOn() { sendSelfCheck(true); }
-    void onSelfCheckOff() { sendSelfCheck(false); }
-    void onAngleRealtime() { sendAngleRealtime(true); }
-    void onAngleQuery() { sendAngleRealtime(false); }
-    void onQueryH() { sendQueryLongitude(); }
-    void onQueryV() { sendQueryLatitude(); }
+    // 云台指令：直发（魔法码归本类常量；先验锁，见 issueCommands）。
+    void onSetPreset()
+    {
+        issueCommands({SqafVocab::buildPresetting(presetCode(), true)}, QString("设置预置位 %1").arg(presetCode()));
+    }
+    void onRecallPreset()
+    {
+        issueCommands({SqafVocab::buildPresetting(presetCode(), false)}, QString("取消预置位 %1").arg(presetCode()));
+    }
+    void onSelfCheckOn() { issueCommands({SqafVocab::buildPresetting(kSelfCheck, true)}, QStringLiteral("开启自检")); }
+    void onSelfCheckOff() { issueCommands({SqafVocab::buildPresetting(kSelfCheck, false)}, QStringLiteral("关闭自检")); }
+    void onAngleRealtime()
+    {
+        issueCommands({SqafVocab::buildPresetting(kAngleRealtime, true)}, QStringLiteral("开启角度实时回传"));
+    }
+    void onAngleQuery()
+    {
+        issueCommands({SqafVocab::buildPresetting(kAngleRealtime, false)}, QStringLiteral("角度改为手动查询"));
+    }
+    void onQueryH() { issueCommands({SqafVocab::makeCommand(0x00, 0x51)}, QStringLiteral("查询水平角")); }
+    void onQueryV() { issueCommands({SqafVocab::makeCommand(0x00, 0x53)}, QStringLiteral("查询俯仰角")); }
 
     // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafVocab::withinTravel / startOf）。
     void onGoAngle()
@@ -154,11 +155,7 @@ private slots:
     void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
     void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
     void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
-    void onStop()
-    {
-        if (send(SqafVocab::stopOf())) // 与族级收集器的停机指令同一份
-            log().post(QStringLiteral("已下发：停止"));
-    }
+    void onStop() { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); } // 与族级收集器的停机指令同一份
 
 private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
@@ -269,9 +266,22 @@ private:
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
 
-    // 直发一份意图（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道
-    // SqafVocab::withinTravel；成帧走 SqafVocab::startOf，与造斗交给族级收集器的启动指令同一份。
-    // 越界不发、记一条；发不出去时发送链自己记"未连接"。
+    // 设备页直发的**唯一出口**（不造斗、不起 run、不拿锁，见上方分区注）。**先验锁**：设备被任务占着就不发、记一条
+    // （空令牌 = "我不持锁"：空闲放行、有人持锁即拒）。走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切。
+    // 发不出去时发送链自己记"未连接"。
+    void issueCommands(const QList<QByteArray> &commands, const QString &what)
+    {
+        if (!lockMatches({}))
+        {
+            log().post(what + QStringLiteral("：设备正被「%1」占用，未下发").arg(holder()));
+            return;
+        }
+        if (send(commands))
+            log().post(QStringLiteral("已下发：") + what);
+    }
+
+    // 直发一份意图：组包前查行程，与造斗同一道 SqafVocab::withinTravel（越界不发、记一条）；成帧走
+    // SqafVocab::startOf，与造斗交给族级收集器的启动指令同一份；出口仍是 issueCommands（验锁）。
     void issue(const SqafMoveMeta &meta, const QString &what)
     {
         if (!SqafVocab::withinTravel(meta))
@@ -279,9 +289,14 @@ private:
             log().post(what + QStringLiteral("：超出本云台行程（水平 0~360°、俯仰 0°~90°、速度 ≤ 63），未下发"));
             return;
         }
-        if (send(SqafVocab::startOf(meta)))
-            log().post(QStringLiteral("已下发：") + what);
+        issueCommands(SqafVocab::startOf(meta), what);
     }
+
+    // 设置型扩展命令的功能码（本卡词汇，魔法码归官邸、UI 不背字节）：复用预置位 set / clear 报文。
+    static constexpr quint8 kSelfCheck = 0xd3;     // 自检开关
+    static constexpr quint8 kAngleRealtime = 0xc8; // 角度实时回传开关（开 = 持续上报，关 = 改为手动查询）
+    // 预置位号（输入框范围 1~255 = 数据字节上限，转 quint8 无截断）。
+    [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_.value()); }
 
     void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
