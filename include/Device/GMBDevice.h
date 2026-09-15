@@ -173,6 +173,12 @@ public:
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
 
+    // 世界角 → 云台位形：减去安装标定，再由装配模型反解——`worldOf` 的去程，只是**不造斗**。
+    // 空 = 不在图册内。**不查本台行程**：行程是型号的事，归官邸造斗 / 组包那一层。
+    // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可）——设备页"前往世界角"
+    // 只要一帧命令，不要斗、不走 start。
+    [[nodiscard]] virtual std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const = 0;
+
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收（空斗 / 被占 / 未连 / 正忙）。
     // **本口是协议转换，不是薄转发**：机制层的启动口按 `Device` 的模板实参说话，而编排层只认
     // 族基——两套词汇之间要有一道翻译，翻译落在族层。这是"擦到族基为止"这条选择的账面成本。
@@ -244,23 +250,27 @@ public:
     // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
     // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
     // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
-    // ── 换算就在本口里，不另设一层 ───────────────────────────────────────────────
+    // ── 换算在 gimbalOf 里（下方紧邻），本口只把结果交给造斗 ─────────────────────
     //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
     // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
     // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    // **真逆运动学不在这儿**：它住各模型自己的静态 `fromOrientation`，本口只做"减去安装
+    // **真逆运动学不在这儿**：它住各模型自己的静态 `fromOrientation`，gimbalOf 只做"减去安装
     // 姿态"那一步。反解直呼 `PanTiltModel::fromOrientation(...)`，得到的就是**具体型**的位姿
     // ——没有下行转型，也没有一次堆分配。
     // （这三行一度是一个具名的 `solve`，2026-09-12 连同它一并删掉：唯一的用户就是本口，
     //  而一层只有一个用户的薄转发不如摊开——两轮之前它还是公开族口，两轮之内降到私有、
-    //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。）
+    //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。
+    //  2026-09-15 又拆回一口 `gimbalOf`：第二个用户出现了——设备页的"前往世界角"只要一帧命令、不要斗。）
     [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
     {
         // **原物递交，不代客解引用**（本仓铁律）：算出来的是一格 optional，就把那一格整个交
         // 下去。判空是**造斗方**的事——空位形只有一种造法（造不出来），那句话该由它自己说。
-        return this->makeMoveCollector(
-            PanTiltModel::fromOrientation(mounting_.toOrientation().inverse()
-                                          * worldTarget.toOrientation()));
+        return this->makeMoveCollector(gimbalOf(worldTarget));
+    }
+
+    [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const final
+    {
+        return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
     }
 
     // 安装标定落地：验锁 → 写。锁谓词是机制层的 protected，本层是它的派生，够得着。

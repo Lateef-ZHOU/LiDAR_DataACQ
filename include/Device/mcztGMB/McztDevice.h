@@ -69,8 +69,7 @@ public:
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
     {
-        if (!withinLimits(pan, McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::PanSpeedMax) ||
-            !withinLimits(tilt, McztVocab::TiltAngleMin, McztVocab::TiltAngleMax, McztVocab::TiltSpeedMax))
+        if (!withinTravel(pan, tilt))
             return nullptr;
         return std::make_shared<McztCollector>(pan, tilt);
     }
@@ -87,6 +86,13 @@ private:
             return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
         return makeCollector(McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
                              McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
+    }
+
+    // 两轴意图都在本云台行程内（造斗与设备页直发共用这一道，组包前查）。
+    [[nodiscard]] static bool withinTravel(const McztPanMeta &pan, const McztTiltMeta &tilt) noexcept
+    {
+        return withinLimits(pan, McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::PanSpeedMax) &&
+               withinLimits(tilt, McztVocab::TiltAngleMin, McztVocab::TiltAngleMax, McztVocab::TiltSpeedMax);
     }
 
     // 一轴意图在不在本云台行程内：只查本档用得到的槽位（依据协议表 usesStart / usesEnd / usesSpeed）。
@@ -161,7 +167,8 @@ private:
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
     //   · 设备控制 —— 速度、前往世界角（族口 moveTo）、前往水平 / 前往垂直、水平扇扫 / 水平循环 / 垂直扇扫、停止；
     //     族层在末尾补安装标定。
-    // **两轴动作按逐轴意图直接成帧**（McztCollector::buildFrame），逐轴独立：动一根轴时另一根给 Hold。
+    // **两轴动作按逐轴意图直接成帧**（McztCollector::buildFrame 是静态口，不造斗），逐轴独立：动一根轴时另一根给 Hold。
+    // 前往世界角经族口 gimbalOf 换成云台角再成帧；成帧前一律查行程（withinTravel，与造斗同一道）。
     // **水平扇扫用起点 / 终点两个独立输入，不用区间输入**：10→50 与 50→10 扫的是互补的两段（经过 0° 那段
     // 与不经过的那段），区间输入会把它们当成同一段（用户 2026-09-14）。垂直扇扫没有绕回问题，用区间输入。
     // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
@@ -177,48 +184,47 @@ private slots:
             log().post(QStringLiteral("目标角度不在世界系定义域内"));
             return;
         }
-        // 世界角 → 云台角（减安装标定 + 逆运动学）借族口 moveTo 造一只斗，只取它的启动命令直发。
-        const auto collector = moveTo(*target);
-        if (!collector)
+        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗；速度取本页输入。
+        const auto pose = gimbalOf(*target);
+        if (!pose)
         {
-            log().post(QStringLiteral("前往失败：云台够不着这个世界角"));
+            log().post(QStringLiteral("前往失败：这个世界角解不出云台位形"));
             return;
         }
-        issue(collector->buildStart(), QString("前往世界角（方位 %1°，高度 %2°）")
-                                           .arg(worldAzimuth_.value(), 0, 'f', 2)
-                                           .arg(worldElevation_.value(), 0, 'f', 2));
+        issue(McztPanMeta::position(pose->pan(), panSpeed_.value()),
+              McztTiltMeta::position(pose->tilt(), tiltSpeed_.value()),
+              QString("前往世界角（方位 %1°，高度 %2°）→ 云台（水平 %3°，俯仰 %4°）")
+                  .arg(worldAzimuth_.value(), 0, 'f', 2)
+                  .arg(worldElevation_.value(), 0, 'f', 2)
+                  .arg(pose->pan(), 0, 'f', 2)
+                  .arg(pose->tilt(), 0, 'f', 2));
     }
     void onGoPan()
     {
-        issue({McztCollector::buildFrame(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold())},
+        issue(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold(),
               QString("前往水平 %1°").arg(pan_.value(), 0, 'f', 2));
     }
     void onGoTilt()
     {
-        issue({McztCollector::buildFrame(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value()))},
+        issue(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value()),
               QString("前往垂直 %1°").arg(tilt_.value(), 0, 'f', 2));
     }
     void onPanScan()
     {
-        issue({McztCollector::buildFrame(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()),
-                                         McztTiltMeta::hold())},
+        issue(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()), McztTiltMeta::hold(),
               QString("水平扇扫 %1° → %2°").arg(panScan_.first(), 0, 'f', 2).arg(panScan_.second(), 0, 'f', 2));
     }
     void onPanRotate()
     {
-        issue({McztCollector::buildFrame(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold())},
+        issue(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold(),
               QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1));
     }
     void onTiltScan()
     {
-        issue({McztCollector::buildFrame(McztPanMeta::hold(),
-                                         McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value()))},
+        issue(McztPanMeta::hold(), McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value()),
               QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2));
     }
-    void onStopMotion()
-    {
-        issue({McztCollector::buildFrame(McztPanMeta::stop(), McztTiltMeta::stop())}, QStringLiteral("停止"));
-    }
+    void onStopMotion() { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 
 private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
@@ -282,10 +288,16 @@ private:
         return section;
     }
 
-    // 直发一组命令（不起 run、不拿锁，见上方分区注）。发不出去时发送链自己记"未连接"。
-    void issue(const QList<QByteArray> &commands, const QString &what)
+    // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与 makeCollector 同一道 withinTravel：
+    // 越界不发、记一条。发不出去时发送链自己记"未连接"。
+    void issue(const McztPanMeta &pan, const McztTiltMeta &tilt, const QString &what)
     {
-        if (send(commands))
+        if (!withinTravel(pan, tilt))
+        {
+            log().post(what + QStringLiteral("：超出本云台行程（方位 0~360°、俯仰 −2°~+92°），未下发"));
+            return;
+        }
+        if (send({McztCollector::buildFrame(pan, tilt)}))
             log().post(QStringLiteral("已下发：") + what);
     }
 
