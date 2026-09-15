@@ -144,7 +144,7 @@ public:
     explicit LidarQCollector(const LidarQGeometry &geo)
         : geo_(geo)
     {
-        // 缓冲住基类（Collector::buf_）：派生的初始化列表够不着基类成员，故在构造体里备齐。
+        // 缓冲住族基（DAQCollector::buf_）：派生的初始化列表够不着基类成员，故在构造体里备齐。
         buf_ = QByteArray(geo.bytesPerFFT(), 0);
     }
 
@@ -226,6 +226,6 @@ private:
     // ── 收集区（[仅 worker] 可写）──
     QDateTime frameTime_;            // 判齐时写，此后只读
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
-    // （分片直接落位的整帧缓冲住基类 Collector::buf_，见构造体。）
+    // （分片直接落位的整帧缓冲住族基 DAQCollector::buf_，见构造体。）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
 };

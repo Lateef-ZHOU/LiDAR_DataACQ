@@ -67,8 +67,8 @@ private:
 //
 // **五口里四口是真虚口，只有 makeSelf 留在 duck typing**（`CollectorLike` 以一行 requires 钉）。
 // 这条界线不是风格，是**协变返回的边界**：
-//   · 交付路递的是 `shared_ptr<const 某收集器>`——**份额能一路上行全靠本类是非模板基类**，
-//     族基（GMBCollector / DAQCollector）与协程侧的账本都站在这条链上；
+//   · 交付路递的是 `shared_ptr<const 族收集器>`——份额上行到**族**为止（GMBCollector / DAQCollector 是非模板类，
+//     协程侧的账本站在它们上面）；本类 2026-09-16 起按喂料类型做成模板，跨族的根不再被任何人引用；
 //   · onFeed / settled / buildStart / buildStop / timeoutMs 的返回型都与"谁在实现"无关（bool / 命令表 /
 //     毫秒数），放虚口一字不损；
 //   · 而 `makeSelf` 必须返**自身的具体型**（Device 要拿它造下一只尝试）。**协变返回只对指针与
@@ -89,15 +89,23 @@ private:
 // 实测角 / 时刻 / 统计量。把二者压进同一个"字节成品"是有损硬凑（旧 SqafDevice 曾 reinterpret_cast
 // 一个 double[4] 出来交差）。故契约只管判齐，取材归具体收集器自定读口。
 //
+// **喂料类型是模板参数**（2026-09-16 用户："onStream 写死 QByteArray 了，能加模板解决吗"）：`Collector<FeedT>`。
+// 采集卡族吃字节（`Collector<QByteArray>`，分片 / 包原样喂），云台族吃位形（`Collector<PanTiltModel>`，族层解帧后
+// 直接喂一台位形）。机制层 `Device<HandleT, CollectorT>` 从 `CollectorT::Feed` 取喂料类型，`onStream` 按它返回——
+// 从前"云台把角度打成字节、斗里再拆回来"那一趟运输随之消失。线上收包（Handle 回调）仍是字节，只有喂斗这一跳带类型。
+//
 // **线程分区（合并后最要紧的一条纪律）**：
 //   · **const 成员 = 指示区**——本次 run 的参数（命令怎么成、时限多少、判到位拿什么当参照、
 //     后处理要哪些出处），出生即定，多线程只读；
 //   · **非 const 成员 = 收集区**——[仅 worker] 攒料与产物。
 //   `makeSelf() const` 遂**证明性地**只读指示区，与 worker 正在写的收集区不同内存，主线程换斗
 //   与 worker 进料可以并发。**这条隔离由 const 兑现，不靠自觉**——加成员时先问它属哪一区。
+template <typename FeedT>
 class Collector
 {
 public:
+    using Feed = FeedT; // 本族喂给斗的那一口是什么（Device 据此定 onStream 的返回型）
+
     // 进料 + 判齐一口 [worker]：true = 已收齐（Device 随即 CAS 摘状态、投递交付）；false = 未齐
     // 继续收。**非虚，是 NVI 的皮**：形状恒为「双防夹一口」——
     //     已齐 → 不再吃料，直接说齐；否则吃一口，再问一次齐没齐。
@@ -110,11 +118,11 @@ public:
     // 到不了这道闸；但"到不了"与"调不着"是两回事，这里要的是后者。
     // **代价明码**：每口料多算一次 `settled()`。四家的判据都是几条比较（缓冲长度 / 计数 / 两轴
     // 到位谓词），而进料是 Hz~200Hz 量级，这笔换"型号不必自己收尾"是划算的。
-    bool feed(const QByteArray &raw)
+    bool feed(const FeedT &item)
     {
         if (settled())
-            return true; // 已是成品：不再吃料（收齐的斗不可被后来的字节改写）
-        onFeed(raw);
+            return true; // 已是成品：不再吃料（收齐的斗不可被后来的料改写）
+        onFeed(item);
         return settled();
     }
 
@@ -160,7 +168,7 @@ private:
     // **返 void 是刻意的**：齐没齐由 `settled()` 一处回答，不在此处再答一遍（两处答同一个问题
     // 就是两份账，而那正是本轮一路在删的东西）。型号侧的副作用（盖帧时刻）落"吃完恰好齐了"
     // 那一拍——因为皮保证了已齐之后本口不再被调，那一拍每斗至多发生一次。
-    virtual void onFeed(const QByteArray &raw) = 0;
+    virtual void onFeed(const FeedT &item) = 0;
 
 protected:
     Collector() = default; // 契约基类不单独成活
@@ -185,14 +193,7 @@ protected:
     Collector(Collector &&) = delete;
     Collector &operator=(Collector &&) = delete;
 
-    // ── 收集区的缓冲：**基类持有，protected 开放给型号**（2026-09-13 用户裁定）────────────
-    // [worker 写；判齐后 worker 不再触斗，主线程只读] 四只斗恰好都是单缓冲：国实卡追加、国耀卡
-    // 按偏移落位、两台云台整格替换。用法各异，**共有的只是这一块字节**，故只把存放上提，不上提
-    // 任何读写行为——本层自己一个字节都不读。
-    // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确修订**：这块缓冲本就是收集区，
-    // 而收集区的写者只有型号自己（onFeed）。封门照旧——四扇门全封，它不会被拷走或搬走。
-    // **是持有，不是继承 QByteArray**：斗不是一串字节，它有一串字节（借实现用组合）。
-    QByteArray buf_;
+    // （收集区缓冲 `buf_` 2026-09-16 下沉到 DAQCollector：云台族改吃位形之后，只剩两张采集卡用字节缓冲。）
 };
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发
@@ -215,7 +216,7 @@ protected:
 //    使用端），机制层遂不认识任何成品类型。
 //    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
 template <typename C>
-concept CollectorFamily = std::derived_from<C, Collector>;
+concept CollectorFamily = requires { typename C::Feed; } && std::derived_from<C, Collector<typename C::Feed>>;
 
 template <CollectorFamily C>
 using DoneFn = std::function<void(std::shared_ptr<const C>)>;
@@ -248,15 +249,12 @@ inline constexpr int NoWatchdogMs = -1;
 //    文件里）；requires 那行钉的是**换斗时不丢型**——`Device::start` / `restart` 要照手里这只
 //    造下一只，造出来的必须还能装回同一个槽。
 //
-//    **满足它的如今是族基，不是具体收集器**（2026-09-12 随"机制层只认族基"翻转）：
-//    `GMBCollector::makeSelf()` 返 `shared_ptr<GMBCollector>`，恰是自身；而
-//    `McztCollector::makeSelf()` 返的是族基份额（虚口的返回型由声明处定），故
-//    `CollectorLike<McztCollector>` **为假**——这不是退化，是本钉扣的适用面本就该落在
-//    `Device` 的那个模板口上，而那个口现在吃族基。
+//    **满足它的是族收集器**（2026-09-12 随"机制层只认族基"翻转）：`DAQCollector::makeSelf()` 返
+//    `shared_ptr<DAQCollector>`，恰是自身；云台族 2026-09-16 起只剩族级具体类 `GMBCollector`，同理。
 //
-//    **族层另有自己的钉扣**（GMBCollectorLike / DAQCollectorLike），钉的是"这只斗属不属于
-//    本族"——两件事从此彻底分开：本钉扣管"装得进机制层的槽"，族钉扣管"是不是本族的斗"。
+//    **采集卡族另有自己的钉扣**（DAQCollectorLike），钉的是"这只斗属不属于本族"；云台族没有型号收集器了，
+//    族钉扣 GMBCollectorLike 随之删除。
 template <typename C>
-concept CollectorLike = std::derived_from<C, Collector> && requires(const C c) {
+concept CollectorLike = CollectorFamily<C> && requires(const C c) {
     { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;
 };

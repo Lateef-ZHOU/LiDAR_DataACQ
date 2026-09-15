@@ -11,7 +11,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <vector>
-#include "Device/GMBCollector.h"          // 本族收集器契约 + GMBCollectorLike 钉扣
+#include "Device/GMBCollector.h"          // 族级具体收集器（喂位形、判静止且到位）
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "GMBAngleChart.h"                 // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
 #include <QFormLayout>
@@ -22,7 +22,7 @@
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
-// GMBDevice<HandleT, CollectorT>（族级实现写一次）。
+// GMBDevice<HandleT>（族级实现写一次）。
 //
 // **为什么要有族，以及族分在哪**：编排层要能对"任意型号、任意台数"的云台下单，那就得有一个
 // 能同时指向 SqafDevice 与 McztDevice 的指针 —— 即类型擦除，即非模板基类。而"是云台还是采集
@@ -31,8 +31,8 @@
 //
 // **族是旁挂的，不串在设备链上**（2026-09-06 用户定案）：
 //     GMBDeviceBase（不继承任何东西）
-//     Device<HandleT, CollectorT> : DeviceBase : QObject      ← 机制链，一个字不动
-//     GMBDevice<HandleT, CollectorT> : Device<H,族斗>, GMBDeviceBase  ← 在此汇合
+//     Device<HandleT, GMBCollector> : DeviceBase : QObject      ← 机制链，一个字不动
+//     GMBDevice<HandleT> : Device<H, GMBCollector>, GMBDeviceBase  ← 在此汇合
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
@@ -66,7 +66,7 @@
 //       行进顺序改由人工在任务页排；将来要自动排，归官邸。）
 //
 // **几何换算住本类**（2026-09-15 用户：下放到族基，层次更准）：`mounting_` 私有持有，`gimbalOf`（反解）/
-// `worldOf`（正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT / CollectorT。setMounting 要验锁，
+// `worldOf`（正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT。setMounting 要验锁，
 // 而锁谓词是 DeviceBase 的 protected、旁挂的族基够不着，故只留一个私有纯虚 `canWriteMounting` 交模板层兑现。
 // （2026-09-13 曾反过来把数据下沉到模板层、本类回纯接口，理由正是验锁；NVI 一问即解，数据回到族级。）
 //
@@ -132,7 +132,7 @@ public:
     // `worldOf` 的去程，只是**不造斗**。交出的是位形（水平 [0,360)、俯仰 (−180°,180°]），按剩余翻滚选支。
     // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个位形在不在自己的范围内（"小解耦"：两边不互抄数）。
     // 2026-09-15 从 collectorFor 里拆出（用户：云台控制不需要结果，直接发指令即可），同日**下放到族基**（用户：层次更准
-    // ——它不碰 HandleT / CollectorT，只读安装标定，而标定是族级事实）。
+    // ——它不碰 HandleT，只读安装标定，而标定是族级事实）。
     // **世界目标的翻滚只决定选哪支**：反解两支第三轴方向都与目标一致，常规架设剩余翻滚远小于 90°，恒取 |俯仰| ≤ 90°
     // 那支；越过 ±90°（如倒装）才换支。**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度——对一束激光
     // 无所谓（光没有翻滚），换成有朝向的载荷（相机像旋、偏振轴）就要命。
@@ -168,13 +168,14 @@ private:
     WorldModel mounting_;
 };
 
-// ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
+// ── GMBDevice<HandleT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
 //    族口在此一律 final：`device` / `collectorFor` / `begin` / `stop`（`gimbalOf` / `worldOf` / `setMounting` 住族基、非虚），以及常态灶
 //    `onStream`（画角度图、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
 //    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）；
 //    设备页另有两个：`makeConnectionSection` / `makeControlSection`（2026-09-14）。
-// **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。
+// **机制层只认族基**（2026-09-12）：`Device<HandleT, GMBCollector>`，不再是具体收集器型。2026-09-16 起
+// GMBCollector 本身就是族级具体类（型号收集器删除），族层遂不再有收集器模板参数。
 // 换来的是 `begin` 里那次 `dynamic_pointer_cast` 整口消失；付出的是热路径（`feed`）上的虚派发
 // 不再有被去虚化的可能。这笔账划算，理由有二：
 //   · **去虚化本来就未必发生**——`Collector::feed` 是非虚皮，它体内对 `settled()` / `onFeed()`
@@ -196,7 +197,7 @@ private:
 // **也不再继承 `PanTiltModel`**（同日稍后，用户指出）：写死之后，继承来的那台模型只剩一个写者
 // （常态灶把实测角摆进去）、零读者——回显要的是那一对数，反解用静态口，回程用斗交回的位形。
 // 一台没人读的位姿，还带着"工作线程写、读口公开挂在设备上"的同步隐患，遂随继承一并删除。
-template <HandleLike HandleT, GMBCollectorLike CollectorT>
+template <HandleLike HandleT>
 class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase
 {
 protected:
@@ -209,7 +210,7 @@ public:
 
     // 族口落地（final：管线是族级不变量，型号无权改）。本口只剩"造哪只斗"这一个决定——交给官邸的
     // makeMoveCollector（它查本台行程），造完即入堆、擦到族基份额交出。
-    // **不是薄转发**：makeMoveCollector 返具体收集器型（只能住模板层），族基要的是族份额——擦除落在这里。
+    // **皮与可变点分开**：makeMoveCollector 是型号的私有可变点（NVI），本口是族基上的公开契约，在此把份额转成只读交出。
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
@@ -281,63 +282,54 @@ private:
 
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
-    // 型号只做一件事：`decodeStream` 把字节解一遍，交回**两样**——
-    //   · 实测**位形**（`optional<PanTiltModel>`，2026-09-16 由 `vector<double>{pan, tilt}` 改）：本层换世界角、画角度图
-    //     （设备页的实时角度也取自那条通路）。官邸直接交位形，本层不再从一袋 double 里现摆；
-    //   · 喂斗的**个性化数据**（字节）：本层原样上交机制层，由它喂给当前的斗。
-    // **一帧只解一次**（同日第二版）：从前常态灶与斗各解同一帧；如今斗收到的是型号自己打好的
-    // 中间形态，只做简单解析。
-    //
+    // 型号只做一件事：`decodeStream` 把字节解成**实测位形**（2026-09-16：官邸直接交位形）。本层拿它做两件事，
+    // **共用一个 0.5 s 采样节拍**（kSampleInterval）：
+    //   · 投回主线程换世界角、画角度图（设备页的实时角度也取自那条通路）；
+    //   · 返回给机制层喂斗（喂料类型 = GMBCollector::Feed = PanTiltModel）。族级收集器比较相邻两次采样判静止，
+    //     节拍必须够长：俯仰 2°/s 时相邻 10 ms 两帧只差 0.02°，比 0.05° 的容差还小，运动中会被误判成静止；0.5 s 则差 1°。
+    // 不到节拍的口一律返空：不画、不喂。
     // （同日曾把实测角写进继承来的 PanTiltModel 当"实时位形"；零读者，随继承一并删除。）
-    // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字要上报，得另开型号可变点。
-    [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
+    // **final 的代价**：官邸不再能覆写常态灶；型号的额外解析（如 MCZT 的 BIT 报警日志）在 decodeStream 里做。
+    [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw) final
     {
-        auto [pose, fed] = decodeStream(raw);
-        // **绘图抽稀在投递之前**（2026-09-14 用户裁定）：距上次投递不足 kPlotInterval 的一口不投——MCZT 回显 200Hz，
-        // 从前每口都投回主线程换算世界角、再由图丢掉绝大部分。喂斗不受影响。
-        // 间隔用单调时钟判（系统时间回拨不会让图停更），时间戳仍取墙钟（DateTime 轴口径）。
-        if (pose)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            if (now - lastPlotAt_ >= kPlotInterval)
-            {
-                lastPlotAt_ = now;
-                // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
-                // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
-                const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-                QMetaObject::invokeMethod(
-                    this, [this, tSec, p = *pose] { plotAngles(tSec, p); },
-                    Qt::QueuedConnection);
-            }
-        }
-        return std::move(fed); // 视图原样上交：移动不碰字节
+        auto pose = decodeStream(raw);
+        if (!pose)
+            return std::nullopt;
+        // 间隔用单调时钟判（系统时间回拨不会让采样停），时间戳仍取墙钟（DateTime 轴口径）。
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastSampleAt_ < kSampleInterval)
+            return std::nullopt; // 不到节拍：不画、不喂
+        lastSampleAt_ = now;
+        // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
+        // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
+        const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+        QMetaObject::invokeMethod(
+            this, [this, tSec, p = *pose] { plotAngles(tSec, p); }, Qt::QueuedConnection);
+        return pose; // 同一格位形喂斗
     }
 
-    // [worker] **型号该填**：一口上行 → { 实测位形（云台系），喂斗的字节 }。
-    //   · 位形**空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐 / 出了位形范围）；
-    //     本口是族层接口，官邸在此摆位形合乎"位形只在接口处出现"（同 `measured()` / `target()`）；
-    //   · 字节**空** = 这一口没有给斗的东西。两样的就绪时机可以不同（sqaf 要攒够"上一次"才喂斗）。
-    // **字节用 `QByteArray::fromRawData` 指向官邸自己的成员缓冲**，不拷：机制层在同一次同步派发
-    // 里就喂给斗，斗当场取值、不存这只 QByteArray；下一口才覆写缓冲。字节布局是官邸与自家斗之间
-    // 的约定，住型号夹，本层不认识。
-    // **非 const**：型号要写自己的缓冲，有的还要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧）。
-    // **不是纯虚**（更正同日上一版的纯虚）：本口在工作线程上被 onStream 调用，而 Handle 最后才停
-    // ——本层析构期间动态类型已退回本层，纯虚即 purecall（判例"析构兜底路径上的虚函数不得纯虚"）。
-    // 默认交空：不写、不喂。代价明码：官邸漏写不再编不过，只会静默无回显、斗永不判齐。
-    [[nodiscard]] virtual std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &)
+    // [worker] **型号该填**：一口上行 → 实测位形（云台系）。
+    //   · **空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐 / 出了位形范围）；
+    //     本口是族层接口，官邸在此摆位形合乎"位形只在接口处出现"。
+    // **非 const**：型号要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧），MCZT 还要记报警状态。
+    // **不是纯虚**：本口在工作线程上被 onStream 调用，而 Handle 最后才停——本层析构期间动态类型已退回本层，
+    // 纯虚即 purecall（判例"析构兜底路径上的虚函数不得纯虚"）。
+    // 默认交空：不回显、不喂。代价明码：官邸漏写不再编不过，只会静默无回显、斗永不判齐。
+    [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(const QByteArray &)
     {
-        return {};
+        return std::nullopt;
     }
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
-    // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
+    // 私有虚 = NVI 可变点（派生只实现、不调用）。返族级收集器份额（2026-09-16 起型号不再有收集器类：
+    // 官邸只把启动 / 停机指令、容差、时限交给 GMBCollector）。
     // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程同样返空份额。
     //
     // **形参带着 optional 那一格**（2026-09-12，本仓铁律"代客解引用害人害己"）：空 = 解不出位形，
     // 此时**返空份额**——而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
     // 代价如实记：这一句守卫每台官邸各写一遍，而它表达的是**族级**不变量。换来的是调用点没有
     // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT>
+    [[nodiscard]] virtual std::shared_ptr<GMBCollector>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const = 0;
 
     // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，**现做现交**（交出即归设备页）。
@@ -390,7 +382,8 @@ private:
                                       AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
                                       this->log().poster()};
 
-    // [worker] 绘图抽稀：上一次投递的单调时刻（仅常态灶读写；出生为时钟纪元，首口必过）。
-    static constexpr std::chrono::milliseconds kPlotInterval{500};
-    std::chrono::steady_clock::time_point lastPlotAt_{};
+    // [worker] 采样节拍：画图与喂斗共用（仅常态灶读写；出生为时钟纪元，首口必过）。0.5 s 的下限理由见 onStream 注；
+    // 画图抽稀本身是 2026-09-14 用户裁定（MCZT 回显 100~200Hz，从前每口都投回主线程再由图丢掉绝大部分）。
+    static constexpr std::chrono::milliseconds kSampleInterval{500};
+    std::chrono::steady_clock::time_point lastSampleAt_{};
 };

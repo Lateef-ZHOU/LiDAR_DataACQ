@@ -395,14 +395,21 @@ public:
     [[nodiscard]] double pan() const { return axis(0).value(); }
     [[nodiscard]] double tilt() const { return axis(1).value(); }
 
-    // 两个水平角之间的**真实角距离**（°，恒在 [0, 180]）。水平轴是环形一周，0° 与 360° 是同一处，直接相减在
-    // 跨零时会得出近 360° 的假距离——实机（2026-09-15）：命令 0°、停在 359.97°，差 359.97 实为 0.03。
-    // 算法（用户提出）：两角差的绝对值超过半周，就取 360 − |差|。先对 360 取模，入参带整圈也照样对。
-    // **俯仰不是环形**（行程一段），不走本口。静态：它不读位形，只是水平轴这一环形维度的度量。
-    [[nodiscard]] static double panDistance(const double a, const double b)
+    // 两个位形之间的**距离**（°）：两轴各取圆周差，取较大者（2026-09-16 由 panDistance 扩展，用户提出）。
+    //   · **圆周差**：位形环面上两根轴都是一圈，0° 与 360°（俯仰 −180° 与 180°）是同一处，直接相减在跨零时会得出近
+    //     一整圈的假距离——实机（2026-09-15）：命令 0°、停在 359.97°，差 359.97 实为 0.03。算法（用户提出）：两角差的
+    //     绝对值超过半周，就取 360 − |差|；先对 360 取模，入参带整圈也照样对。
+    //   · **取较大者**：保持"每轴都在容差内"的含义，族级收集器的容差照旧按单轴度数给。**不用两个方向之间的球面夹角**
+    //     ——那是"指向"的度量，本类是位形。
+    // 住本类而非算法层：算法层没有"水平 / 俯仰"的前置概念，"两根轴都是一圈"正是本模型陈述的事实（用户 2026-09-16）。
+    [[nodiscard]] static double distance(const PanTiltModel &a, const PanTiltModel &b)
     {
-        const double d = std::fmod(std::abs(a - b), 360.0);
-        return d > 180.0 ? 360.0 - d : d;
+        const auto circular = [](const double x, const double y)
+        {
+            const double d = std::fmod(std::abs(x - y), 360.0);
+            return d > 180.0 ? 360.0 - d : d;
+        };
+        return std::max(circular(a.pan(), b.pan()), circular(a.tilt(), b.tilt()));
     }
 
     // 朝向 → 位形（闭式，2026-09-15 按位形重写）。记 E = jointBasis(R)，位形 (p, t) 满足 E = Rx(p)·Ry(t)。

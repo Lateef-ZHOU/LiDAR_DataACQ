@@ -2,8 +2,8 @@
 #include "Device/DeviceBase/RunBase.h" // Collector 契约基类
 
 // ============================================================
-// DAQCollector.h — **采集卡族的收集器标签**。与 GMBCollector.h 对仗，但**一个成员、一个读口
-// 都没有**——这不是没写完，是两族的消费拓扑本就不同：云台的产物（实测作动量）编排层要读，
+// DAQCollector.h — **采集卡族的收集器标签**。与 GMBCollector.h 对仗，但**一个读口
+// 都没有**（成员只有 2026-09-16 从根基类下沉来的收集区缓冲 buf_）——这不是没写完，是两族的消费拓扑本就不同：云台的产物（实测作动量）编排层要读，
 // 采集卡的产物（一帧谱）由官邸自己消费，编排层原样递回来、一个字都不解。
 //
 // **那它凭什么存在？** 凭它是个**类型**。族口 consume 同时收两只斗：本卡这一帧与同一束的云台
@@ -15,7 +15,7 @@
 // 过得了本关。那一层由族模板层里到具体收集器型的下行转型兜着（见 DAQDevice::consume）——
 // 族级标签管"云台还是采集卡"，具体转型管"哪一张卡"，两道各管各的。
 // ============================================================
-class DAQCollector : public Collector
+class DAQCollector : public Collector<QByteArray> // 喂料是字节：分片 / 包原样喂（2026-09-16 Collector 按喂料类型模板化）
 {
 public:
     // 造一只同参数的新斗（换斗即重试）。形制与理由逐条同 GMBCollector::makeSelf。
@@ -33,10 +33,18 @@ protected:
     DAQCollector &operator=(const DAQCollector &) = delete;
     DAQCollector(DAQCollector &&) = delete;
     DAQCollector &operator=(DAQCollector &&) = delete;
+
+    // ── 收集区的缓冲（2026-09-16 由 Collector 基类下沉到本族）──────────────────────────
+    // [worker 写；判齐后 worker 不再触斗，主线程只读] 两张卡恰好都是单缓冲：国实卡追加、国耀卡按偏移落位。
+    // 用法各异，**共有的只是这一块字节**，故只把存放上提到族，不上提任何读写行为——本层自己一个字节都不读。
+    // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确修订**（2026-09-13 用户裁定，原住根基类）：
+    // 这块缓冲本就是收集区，写者只有型号自己（onFeed）。云台族改吃位形之后不再用它，遂从根下沉到本族。
+    // **是持有，不是继承 QByteArray**：斗不是一串字节，它有一串字节（借实现用组合）。
+    QByteArray buf_;
 };
 
 // ── DAQCollectorLike：**采集卡族的收集器钉扣**，DAQDevice 的模板口用它而非通用 CollectorLike。
-//    与 GMBCollectorLike 对仗，理由同（见那边的注）。本族这一钉尤其要紧：`consume` 里那次到具体
+//    （云台族 2026-09-16 起只剩族级具体收集器，原先对仗的 GMBCollectorLike 已删。）本族这一钉尤其要紧：`consume` 里那次到具体
 //    收集器型的下行转型，源头是 `shared_ptr<const DAQCollector>`——若 CollectorT 压根不在本族，
 //    那句 dynamic_pointer_cast 就退化成一次**恒空的跨转型**，编译照过、每帧静默丢弃。
 //    **不再合取 CollectorLike**（2026-09-12，理由全文见 GMBCollector.h 的同位注）。

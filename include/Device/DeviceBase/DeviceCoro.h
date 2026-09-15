@@ -372,7 +372,7 @@ struct RunOrder
 //    取消 / 空名单）交的都是 `{}`。于是 **空 ⟺ 没成** 结构性成立，判断只发生一次、且发生在它
 //    本来就发生的地方。调用面遂是 `if (r.empty()) co_return false;`——与 TryLock 的
 //    `lock.expired()` 同形：**结局即载荷，用载荷自己的空态表达没成，不另设一份账**。
-//    取材归使用端不变：`std::dynamic_pointer_cast<const SqafCollector>(r[0].collector)` 直写
+//    取材归使用端不变：`std::dynamic_pointer_cast<const HfnlCollector>(r[0].collector)` 直写
 //    （原 `as<C>(i)` 那点糖随类一并消失——全栈只有三处用它，而同文件里更多处本就直写）。
 //    **两本账并作一本**（2026-09-10）：从前单据与账本是两个 shared 对象，各有一条寿命、各被弱
 //    观测一次；如今**单据就是账本**——铃弱观测的、写的、扫的、交的是同一个对象。少一个概念、
@@ -383,7 +383,7 @@ struct RunOrder
 //   if ((co_await RunAwaiter{gmb, gmb.collectorFor(g)}).empty()) co_return false;   // 单台，不取材
 //   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire(sec)},       // 多卡同采 join
 //                                                    {b, b.acquire(sec)}};
-//   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 再往型号取材
+//   if (const auto c = std::dynamic_pointer_cast<const HfnlCollector>(r[0])) ... // 再往型号取材
 //
 // **按族模板化（2026-09-09）**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型
 // 由 `FamilyT::CollectorBase` 给出。这一步换掉了旧形制的 `RunOrder{DeviceBase&, StartFn}`

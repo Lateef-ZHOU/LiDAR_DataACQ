@@ -12,7 +12,6 @@
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForLineEdit.h"
 #include <optional>
-#include <algorithm> // std::copy（四个量写进四格 optional）
 #include <array>
 #include <utility>
 #include <vector>
@@ -21,7 +20,7 @@
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
-#include "Device/mcztGMB/McztRunSide.h" // 运行侧：运动参数 + 成帧 + 收集器 + 规格
+#include "Device/mcztGMB/McztRunSide.h" // 运行侧：两轴意图 + 意图 → 指令
 
 // ============================================================
 // McztDevice.h — MCZT46 电机云台型号夹的**官邸**（运行侧住 McztRunSide.h，词典住
@@ -35,10 +34,10 @@
 
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。补四件（④ 见文末）：
-//   ① 族口落地 makeMoveCollector：照目标位形造一只两轴定位斗，速度取本夹宪法默认值。
-//      另有型号专有下单口 makeCollector(水平意图, 俯仰意图)（2026-09-14 UI 轮重建，逐轴独立）。
-//   ② 常态灶的解析口 decodeStream：200Hz 自动上报**不因有没有 run 而中断**；一帧同报两轴，
-//      解一次同时交出回显角与喂斗的四个量。写模型、刷状态栏、喂斗归族层与机制层（2026-09-13）。
+//   ① 族口落地 makeMoveCollector：照目标位形造一只**族级收集器**（两轴定位帧，速度取本夹宪法默认值）。
+//      逐轴动作（前往水平 / 扇扫 / 循环 / 停止）只走设备页直发，不造斗（2026-09-16 型号收集器删除）。
+//   ② 常态灶的解析口 decodeStream：上报**不因有没有 run 而中断**；一帧同报两轴，解一次交出实测位形
+//      （回显与喂斗共用）。换世界角、画图、按 0.5 s 采样喂斗归族层与机制层（2026-09-13 / 09-16）。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进两步：
 //      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，2026-09-13 连继承也删了
 //      ——继承来的那台模型零读者。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
@@ -50,65 +49,50 @@
 // BIT 状态字也分方位告警(10 位)与俯仰告警(11 位)。"两轴一起"是这批口自己加的限制，不是
 // 协议的。真需求（单轴复位、一轴定位另一轴扇扫、按 BIT 位分轴处置）一个都表达不了。
 // 重建等 UI 轮：那时才知道调用面真正要什么形状，现在补一批新的仍是猜。
-// **2026-09-14 UI 轮已重建**：只立一个 makeCollector(McztPanMeta, McztTiltMeta)，两轴意图各给各的；
-// 设备页据此下"前往水平 / 前往垂直 / 水平扇扫 / 水平循环 / 垂直扇扫"。告警复位、标零等仍待需要时再加。
+// **2026-09-14 UI 轮曾重建型号专有造斗口** makeCollector(McztPanMeta, McztTiltMeta)；2026-09-16 随型号收集器一并删除
+// ——设备页的"前往水平 / 前往垂直 / 水平扇扫 / 水平循环 / 垂直扇扫"只直发。告警复位、标零等仍待需要时再加。
 //   ④ **设备页分区**（2026-09-14 用户裁定，由退场的 McztPage 搬来）：设备连接、设备控制两块现做现交，见类尾。
 // ============================================================
-class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
+class McztDevice final : public GMBDevice<PcapHandle>
 {
     Q_OBJECT
 
 public:
     using GMBDevice::GMBDevice;
 
-    // **型号专有下单口**（2026-09-14 UI 轮重建）：两轴各给一份意图，**逐轴独立**——协议的七档本就是
-    // 逐轴的（前往水平 = 水平定位 + 俯仰保持；水平扇扫 / 循环、垂直扇扫同理）。族口 collectorFor 只会
-    // "两轴同时定位"，这些它表达不了。扇扫 / 循环恒不判齐，只能取消。
-    // **组包前查行程**（2026-09-15 用户：组包程序有义务检查数据是否超限）：本档用得到的定位角 / 扇扫两端要在协议量程内
-    // （方位 0~360°、俯仰 −2°~+92°，官邸按协议定；族口 collectorFor 交来的位形照样过这一道），速度在 0~上限内；任一越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
-    // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
-    [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
-    {
-        if (!McztCollector::withinTravel(pan, tilt)) // 与设备页直发同一道检查
-            return nullptr;
-        return std::make_shared<McztCollector>(pan, tilt);
-    }
-
 private:
-    // 云台族可变点之一：照目标造一只**两轴同时定位**的斗。**速度取本夹宪法默认值**——族口只
-    // 给目标，因为 sqaf 的角度定位压根没有速度字段，带上它就有一族成员填不出（族级验收条件）。
-    // 要指定速度、要单轴、要扇扫循环，都得由认识型号的那层下单——而那批具名口已整批删除
-    // （见类注），重建等 UI 轮定了调用面的形状再说。
-    [[nodiscard]] std::shared_ptr<McztCollector>
+    // 云台族可变点之一：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。两轴同时定位，
+    // **速度取本夹宪法默认值**——族口只给位形，因为 sqaf 的角度定位压根没有速度字段（族级验收条件）。
+    // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、时限。
+    // **组包前查行程**（2026-09-15 用户）：位形变成的两轴意图要过 McztVocab::withinTravel（协议量程：方位 0~360°、
+    // 俯仰 −2°~+92°、速度 0~上限），越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
+    // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
+    [[nodiscard]] std::shared_ptr<GMBCollector>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
         if (!target)
-            return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
-        return makeCollector(McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault),
-                             McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault));
+            return nullptr; // 解不出位形：空份额往上走，失败路是响的（见族口那侧的注）
+        const auto pan = McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault);
+        const auto tilt = McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault);
+        if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
+            return nullptr;
+        return std::make_shared<GMBCollector>(*target, McztConfig::angleTol, McztVocab::startOf(pan, tilt),
+                                              McztVocab::stopOf(), McztConfig::expectedDurationMs);
     }
 
-    // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报
-    // 两轴：解一次（`McztVocab::decodeUplink`），同时交出回显用的实测位形与喂斗的四个量。
-    // **喂斗的字节指向本官邸的 `uplink_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
-    // 斗，斗深拷取走；下一帧才覆写。**四格是 `std::optional<double>`**（2026-09-13 与 Sqaf 统一形制）；
-    // 本卡一帧四量齐全，写进去的四格恒全有值。
+    // [worker] 族层常态灶的解析口。本云台 100~200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报两轴：
+    // 解一次（`McztVocab::decodeUplink`）交出实测位形——回显与喂斗共用，族层按 0.5 s 采样（2026-09-16）。
+    // 上行帧里的两个速度量不再用：判到位改由族级收集器比较相邻两次采样的位形（用户：丢掉速度无伤）。
     // **BIT 状态字按协议记报警日志**（2026-09-16 用户）：帧验过之后读状态字，变化时记"报警 / 解除"（见 logStatusChange）。
-    // 解不开的帧直接丢弃（不回显、不喂斗）；为实机首测加的诊断日志（reportBadFrame / 首帧提示）已删。
-    [[nodiscard]] std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &raw) override
+    // 解不开的帧直接丢弃（不回显、不喂斗）。
+    [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override
     {
         const auto u = McztVocab::decodeUplink(raw);
         if (!u)
-            return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
+            return std::nullopt; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
         logStatusChange(McztVocab::uplinkStatus(raw));
-        std::copy(u->begin(), u->end(), uplink_.begin());
-        return {PanTiltModel::at((*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]),
-                QByteArray::fromRawData(reinterpret_cast<const char *>(uplink_.data()),
-                                        sizeof(std::optional<double>) * uplink_.size())};
+        return PanTiltModel::at((*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]);
     }
-
-    // [仅 worker] 喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员（局部量出了本口即亡）。
-    std::array<std::optional<double>, 4> uplink_{}; // 下标见 McztVocab::Slot*
 
     // [worker] BIT 状态字 → 报警日志（协议：故障 / 限位 / 告警各占一位）。**只在变化时记**——上报 100~200Hz，逐帧记会
     // 淹没日志：新置位的记"云台报警"，清除的记"报警解除"。出生态全零 = 无报警，故上电即带着的报警在首帧就记。
@@ -139,7 +123,7 @@ private:
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
     //   · 设备控制 —— 速度、前往世界角（族基 gimbalOf + 直发）、前往水平 / 前往垂直、水平扇扫 / 水平循环 / 垂直扇扫、停止；
     //     族层在末尾补安装标定。
-    // **两轴动作按逐轴意图直接成帧**（McztCollector::buildFrame 是静态口，不造斗），逐轴独立：动一根轴时另一根给 Hold。
+    // **两轴动作按逐轴意图直接成帧**（McztVocab::buildFrame 是自由函数，不造斗），逐轴独立：动一根轴时另一根给 Hold。
     // 前往世界角经族口 gimbalOf 换成云台角再成帧；成帧前一律查行程（withinTravel，与造斗同一道）。
     // **水平扇扫用起点 / 终点两个独立输入，不用区间输入**：10→50 与 50→10 扫的是互补的两段（经过 0° 那段
     // 与不经过的那段），区间输入会把它们当成同一段（用户 2026-09-14）。垂直扇扫没有绕回问题，用区间输入。
@@ -260,16 +244,16 @@ private:
         return section;
     }
 
-    // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与 makeCollector 同一道 withinTravel：
+    // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：
     // 越界不发、记一条。发不出去时发送链自己记"未连接"。
     void issue(const McztPanMeta &pan, const McztTiltMeta &tilt, const QString &what)
     {
-        if (!McztCollector::withinTravel(pan, tilt))
+        if (!McztVocab::withinTravel(pan, tilt))
         {
             log().post(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
-        if (send(McztCollector::startOf(pan, tilt))) // 与收集器 buildStart 同一份成帧
+        if (send(McztVocab::startOf(pan, tilt))) // 与造斗交给族级收集器的启动指令同一份成帧
             log().post(QStringLiteral("已下发：") + what);
     }
 

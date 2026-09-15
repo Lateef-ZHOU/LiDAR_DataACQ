@@ -212,7 +212,7 @@ private:
         // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是云台系目标角——斗自报。
         const auto &c = plan.target();
         const auto g = c->target();
-        showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+        showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
         const auto moved = co_await RunAwaiter{gmb, c};
         if (moved.empty())
         {
@@ -263,7 +263,7 @@ private:
             const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
-            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb, c};
             if (moved.empty())
             {
@@ -312,7 +312,7 @@ private:
             const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
-            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g->pan(), 0, 'f', 2).arg(g->tilt(), 0, 'f', 2));
+            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{gmb, c};
             if (moved.empty())
             {

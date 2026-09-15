@@ -109,7 +109,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DAQWorker.h
         ${CMAKE_SOURCE_DIR}/include/Device/DAQCollector.h  # 采集卡族收集器标签：无成员无读口，纯类型（挡住 consume 两只斗传反）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBCollector.h  # 云台族收集器契约：measured() 实测作动量（叶子，只拉 RunBase+SO3）
-        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（collectorFor / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（collectorFor / model）+ GMBDevice<H>（可变点 makeMoveCollector）
         ${CMAKE_SOURCE_DIR}/include/Device/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire）+ DAQDevice<H,C>（可变点 makeAcqCollector）
         # 采集卡族的共同语言（不进任一型号夹：两张卡都用它）
         ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
@@ -117,7 +117,7 @@ set(INCLUDE_FILES
         #    处理器随卡走，云台暂无图故无处理器）──────────────────────────────────────
         # sqafGMB：Pelco-D 串口云台。中间 4 字节的高层协议（词汇 / 角↔码 / 应答语义）随官邸走。
         ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafConfig.h        # 型号夹宪法（常量店独立成文件——夹内皆可读）
-        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafRunSide.h       # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + SqafCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafRunSide.h       # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + 意图 → 指令
         ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafDevice.h        # 官邸（kModel + 规格出口 + 常态灶实时角度 + 直发口 send*）
         # hfnlDAQ：国实卡。一次 run 收满一张谱（durationSec 是卡自己的积分时长，兼算看门狗）。
         ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlRunSide.h       # 运行侧：常量店 + HfnlCollector（命令 / 时限 / 攒料判齐 / 造下一只）
@@ -130,7 +130,7 @@ set(INCLUDE_FILES
         # mcztGMB：走 pcap/UDP 的**云台**——正因为它，采集词汇不能挂连接层（见 AcqSaver.h 头注）。
         ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztVocab.h         # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
         ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztConfig.h        # 型号夹宪法（判到位阈值 / 两档时限 / UI 默认值——量程直读 McztVocab）
-        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztRunSide.h       # 运行侧：McztMoveMeta（8 字段对着线上 8 槽）+ buildFrame + McztCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztRunSide.h       # 运行侧：两轴 meta + 意图 → 指令（buildFrame / withinTravel / startOf / stopOf）
         ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztDevice.h        # 官邸（make* 规格出口族 + 告警复位/标零直发口 + 常态灶实时角度 + kModel）
         # （Sleep 伪设备整族已退役 [二十四裁]——沉降等待改 SleepAwaiter，住 DeviceCoro.h。）
 

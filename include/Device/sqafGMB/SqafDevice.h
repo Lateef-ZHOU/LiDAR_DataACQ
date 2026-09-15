@@ -22,7 +22,7 @@
 #include "Device/DeviceBase/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法
-#include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动参数 + 收集器
+#include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动意图 + 意图 → 指令
 
 // ============================================================
 // SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动参数 / 收集器 / 规格住
@@ -32,8 +32,8 @@
 
 // ============================================================
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。补四件：
-//   ① **斗出口 makeCollector**：创建权归官邸（官邸模式），UI 只说意图（meta）；实时回显不进斗，
-//      归族层常态灶（本官邸只填解析口 decodeStream）；
+//   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（2026-09-16 型号收集器与型号专有造斗口删除，
+//      方向键连动只直发）；实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
 //   ② 词汇直发口 send*（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码是本卡
 //      词汇，不外泄 UI；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进同 Mczt：
@@ -42,25 +42,12 @@
 // 文件后来改名 SerialHandle.h 是两件事）。
 //   ④ **设备页分区**（2026-09-14 用户裁定，由退场的 SqafPage 搬来）：设备连接、设备控制两块现做现交，见类尾。
 // ============================================================
-class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
+class SqafDevice final : public GMBDevice<SerialHandle>
 {
     Q_OBJECT
 
 public:
     using GMBDevice::GMBDevice;
-
-    // 斗出口（原 makeSpec）：UI 只给意图（meta），斗里再没有别的东西——状态栏不进斗，实时
-    // 回显是族层常态灶的事（本官邸只填解析口 decodeStream）。
-    // 调用面拼写：`co_await RunAwaiter{ptz, ptz.makeCollector(SqafMoveMeta{...})}`
-    // ——角度定位另有族口 collectorFor(target)，方向连动是型号专有，只能走这条。
-    // **组包前查行程**（2026-09-15 用户：组包程序有义务检查数据是否超限）：定位目标要在本卡宪法的作动范围内
-    // （水平 0~360°、俯仰 0°~90°），方向连动的两轴速度不超 Pelco-D 上限；越界即不造斗、交空份额。
-    [[nodiscard]] std::shared_ptr<SqafCollector> makeCollector(SqafMoveMeta meta) const
-    {
-        if (!SqafCollector::withinTravel(meta)) // 与设备页直发同一道检查
-            return nullptr;
-        return std::make_shared<SqafCollector>(std::move(meta));
-    }
 
     // ── 词汇直发口（UI 只说意图，返 bool；未连接时发送链 [connSend 原语] 已弹状态栏消息）──
     // 走模板层 send 不直连 handle：本层 TX 政策管本层发出的一切——哪天本官邸覆写 onTX
@@ -79,60 +66,53 @@ public:
     bool sendQueryLatitude() const { return send({SqafVocab::makeCommand(0x00, 0x53)}); }
 
 private:
-    // 云台族可变点之一（NVI）：照目标造一只斗。本卡的角度定位不带速度字段（速度只在方向
-    // 连动那一支用），故除目标外无可填——族口 collectorFor(target) 在此正好一一对应。
-    [[nodiscard]] std::shared_ptr<SqafCollector>
+    // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。本卡的角度定位
+    // 不带速度字段，故除位形外无可填——族口 collectorFor 在此正好一一对应。任务接口处把位形拆成意图两数，
+    // 过行程检查（SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、时限。
+    [[nodiscard]] std::shared_ptr<GMBCollector>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
         if (!target)
-            return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
-        return makeCollector(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}); // 任务接口：位形 → 意图两数
+            return nullptr; // 解不出位形：空份额往上走，失败路是响的（见族口那侧的注）
+        const SqafMoveMeta meta{.pan = target->pan(), .tilt = target->tilt()};
+        if (!SqafVocab::withinTravel(meta))
+            return nullptr;
+        return std::make_shared<GMBCollector>(*target, SqafConfig::angleTol, SqafVocab::startOf(meta),
+                                              SqafVocab::stopOf(), SqafConfig::expectedDurationMs);
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用的实测位形，喂斗的四格滑窗 }。
-    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对。每来一帧
-    // 只更新其中一根，**回显交回的仍是完整一对当前值摆成的位形**，族层链路遂与一帧同报两轴的型号一字不差
-    // （用户 2026-09-13 定的形制）。
-    // **四格就是 `std::optional<double>`，原样按字节交给斗**（同日用户裁定）：每格自带"收到过没有"，
-    // 故每帧都喂、不必攒齐——哪格还空由斗自己判。回显角仍要两根当前值都在才交（另一根拿 0 补位
-    // 就是占位冒充读数）。
-    // **喂斗的字节指向本官邸的 `win_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给斗，
-    // 斗深拷取走；下一帧才覆写。**四格即唯一一本账**，不另存快照。
-    // **滑窗跨 run 长寿**：新 run 头几格窗可能全是起转前的采样，Direc 模式由斗那边的保险门槛兜着
-    // （见 SqafCollector 类注）。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → 实测位形（回显与喂斗共用，族层按 0.5 s 采样，2026-09-16）。
+    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸暂存两轴各自最近一次的值，每来一帧更新其中一根；
+    // 两根都收到过才摆位形交出（另一根拿 0 补位就是占位冒充读数）。族层链路遂与一帧同报两轴的型号一字不差。
+    // （2026-09-16 前这里攒"当前 / 上一次"四格滑窗、按字节喂型号收集器判静止；判到位改由族级收集器比较相邻两次
+    //  采样的位形之后，滑窗与方向键保险一并删除。）
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
-    [[nodiscard]] std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &raw) override
+    [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override
     {
         if (raw.size() < PelcoFrame::Size)
-            return {}; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
+            return std::nullopt; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
         const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
         const quint16 code = qFromBigEndian<quint16>(p + 4);
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
         case SqafVocab::RxFrame::Longitude:
-            win_[SqafCollector::SlotHPrev] = win_[SqafCollector::SlotH]; // 先滑窗再写新值
-            win_[SqafCollector::SlotH] = SqafVocab::Code2Longitude(code);
+            echoPan_ = SqafVocab::Code2Longitude(code);
             break;
         case SqafVocab::RxFrame::Latitude:
-            win_[SqafCollector::SlotVPrev] = win_[SqafCollector::SlotV];
-            win_[SqafCollector::SlotV] = SqafVocab::Code2Latitude(code);
+            echoTilt_ = SqafVocab::Code2Latitude(code);
             break;
         default:
-            return {}; // 非经纬度应答：不回显、不喂斗
+            return std::nullopt; // 非经纬度应答：不回显、不喂斗
         }
-        const QByteArray fed = QByteArray::fromRawData(reinterpret_cast<const char *>(win_.data()),
-                                                       sizeof(std::optional<double>) * win_.size());
-        const auto &h = win_[SqafCollector::SlotH];
-        const auto &v = win_[SqafCollector::SlotV];
-        if (!h || !v)
-            return {std::nullopt, fed}; // 回显凑不齐一对：不交半对；斗照喂
-        return {PanTiltModel::at(*h, *v), fed};
+        if (!echoPan_ || !echoTilt_)
+            return std::nullopt; // 两轴还没凑齐一对：不交半对
+        return PanTiltModel::at(*echoPan_, *echoTilt_);
     }
 
-    // [仅 worker] 四格滑窗（下标见 SqafCollector::Slot*），各自可空——"没收到过"不得冒充"收到过 0"。
-    // 同时是喂斗字节的落脚处：`fromRawData` 视图指向它，故必须是成员。
-    std::array<std::optional<double>, 4> win_{};
+    // [仅 worker] 两轴各自最近一次的应答值，各自可空——"没收到过"不得冒充"收到过 0"。
+    std::optional<double> echoPan_;
+    std::optional<double> echoTilt_;
 
     // ════════════════════════════════════════════════════════════════════════════
     // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
@@ -160,7 +140,7 @@ private slots:
     void onQueryH() { sendQueryLongitude(); }
     void onQueryV() { sendQueryLatitude(); }
 
-    // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafCollector::withinTravel / startOf）。
+    // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafVocab::withinTravel / startOf）。
     void onGoAngle()
     {
         issue(SqafMoveMeta{.pan = hAngle_.value(), .tilt = vAngle_.value()},
@@ -176,7 +156,7 @@ private slots:
     void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
     void onStop()
     {
-        if (send(SqafCollector::stopOf())) // 与收集器 buildStop 同一份指令
+        if (send(SqafVocab::stopOf())) // 与族级收集器的停机指令同一份
             log().post(QStringLiteral("已下发：停止"));
     }
 
@@ -289,17 +269,17 @@ private:
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
 
-    // 直发一份意图（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与 makeCollector 同一道
-    // SqafCollector::withinTravel；成帧走 SqafCollector::startOf，与收集器 buildStart 同一份。
+    // 直发一份意图（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道
+    // SqafVocab::withinTravel；成帧走 SqafVocab::startOf，与造斗交给族级收集器的启动指令同一份。
     // 越界不发、记一条；发不出去时发送链自己记"未连接"。
     void issue(const SqafMoveMeta &meta, const QString &what)
     {
-        if (!SqafCollector::withinTravel(meta))
+        if (!SqafVocab::withinTravel(meta))
         {
             log().post(what + QStringLiteral("：超出本云台行程（水平 0~360°、俯仰 0°~90°、速度 ≤ 63），未下发"));
             return;
         }
-        if (send(SqafCollector::startOf(meta)))
+        if (send(SqafVocab::startOf(meta)))
             log().post(QStringLiteral("已下发：") + what);
     }
 

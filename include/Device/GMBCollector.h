@@ -1,72 +1,96 @@
 #pragma once
+#include <memory>
 #include <optional>
-#include "Algorithm/SO3.h"             // PanTiltModel（实测 / 命令位形）
-#include "Device/DeviceBase/RunBase.h" // Collector 契约基类
+#include <utility>
+#include <QByteArray>
+#include <QList>
+#include "Algorithm/SO3.h"             // PanTiltModel（目标 / 实测位形；distance）
+#include "Device/DeviceBase/RunBase.h" // Collector<FeedT> 契约基类
 
 // ============================================================
-// GMBCollector.h — **云台族的收集器契约**：族里每只斗都答得出"这一刻实测到哪儿了"。
+// GMBCollector.h — **云台族的收集器**：族级具体类，不分型号（2026-09-16 用户裁定）。
 //
-// **族切在两处，这是收集器那一侧**（另一侧是 GMBDevice.h 的官邸族）：建造术与族级常识归官邸，
-// **产物形制归收集器**。编排层对云台唯一要取的材就是实测作动量——采完一帧之后，那一帧究竟指
-// 向世界的哪个方向，答案在云台的斗里，不在采集卡的斗里。从前那份朝向经采集卡的 AcqMeta 传，
-// 是错层（也正是 ProfilePhase 一族被摘掉的病根）；如今协程握着两只斗，各取各的。
+// **一只斗 = 一次"前往某个位形并停稳"**。云台的扇扫 / 循环 / 方向键连动都只直发、不造斗（它们没有"到位"
+// 可判），协程里只剩定位这一种 run——判法两台云台完全一样，于是型号收集器（McztCollector / SqafCollector）
+// 删除，判到位写在这里一处。型号知识只在造斗那一刻由官邸交进来：启动 / 停机指令（字节）、容差、时限。
 //
-// **为什么单独一个文件而不是并进 GMBDevice.h**：两个 *RunSide.h 要继承本类，而它们是**叶子**
-// （对下只依赖 RunBase / SO3 / Qt，这是五十一裁立的分家纪律）。GMBDevice.h 拖着 DeviceBase.h
-// 与整条设备栈，并进去就把叶子压塌了。本文件只拉 RunBase + SO3，两边都轻。
+// **喂料是位形**（`Collector<PanTiltModel>`）：族层常态灶每 0.5 s 采一格实测位形喂进来（节拍理由见
+// GMBDevice::onStream）。本类不认识 double，也不认识任何字节布局。
 //
-// **采集卡族没有对称的一份**：那侧的产物（一帧谱）由官邸自己消费，编排层只判成败、不取材，
-// 立一个空基类没有意义。两族形制不对称是消费拓扑使然，不是漏写（见 DAQDevice.h 头注）。
+// **判到位 = 静止 且 到位**（两条都是位形之间的距离，`PanTiltModel::distance`：两轴圆周差取较大者）：
+//   · 静止：相邻两次采样距离 < 容差（onFeed 比较并替换：上一次让位给这一次）；
+//   · 到位：最近一次采样离目标 < 容差。
+// 只判静止分不清"停下了"与"还没起转"（指令发出去 0.5 s 内云台还没动，读数也是静止），会在错的位置判齐、
+// 而且不响；加上到位这一条，那个坑结构性不存在（从前 Sqaf 方向键模式"攒够几格才判"的保险随之退役）。
+// MCZT 上行直报的速度量不再参与判据（用户：丢掉无伤，按 0.5 s 间隔判位形反而更好）。
+//
+// **为什么单独一个文件而不是并进 GMBDevice.h**：编排层（AcqTask / RunPlan）与探针只要收集器，不必拖进
+// GMBDevice.h 的设备栈与 Widgets；本文件只拉 RunBase + SO3。
 // ============================================================
-class GMBCollector : public Collector
+class GMBCollector final : public Collector<PanTiltModel>
 {
 public:
-    // 本次尝试的**实测位形**：一台摆到实测角的 `PanTiltModel`。判齐之后由编排层读出，交给族基
-    // `worldOf(位形)` 换成世界朝向，喂给风廓线反演。**它是云台系，不是世界角**——换算要安装标定，
-    // 而那是设备的属性，斗不知道。
-    // **空 = 没有可信的实测**：还没收到过有效上报，或实测出了位形范围（俯仰越过 ±180°）。
-    // 从前没收到过就交一对 0，那是占位冒充读数；改成 optional 后这层谎话没了。
-    //
-    // **交 `PanTiltModel` 而不是按轴序对位的一袋 double**（2026-09-13 用户裁定）：本族只有双轴
-    // pan-tilt 云台，"任意轴数"是一个还没遇到的假设——理由全文见 GMBDevice 的类注。
-    [[nodiscard]] virtual std::optional<PanTiltModel> measured() const = 0;
-
-    // 本次 run **被命令去的**位形（云台系）。与 measured 成对：一个是要去哪，一个是此刻在哪，
-    // 同一个类型。
-    // **空 = 本次 run 没有单一目标**——扇扫在两角之间来回、循环一直转圈、方向键连动只给速度，
-    // 这三档谈不上"目标位形"。用载荷自己的空态表达，不另设一份 bool（结局即载荷）。
-    // 编排层报"云台前往哪"时读它：经 `collectorFor` 造出来的斗恒是定位档，故那一路拿到的必然非空。
-    // **collectorFor 的反方向**（收集器 → 命令位形；2026-09-16 由 commanded 改名）：造斗在设备上，读回在斗上。
-    [[nodiscard]] virtual std::optional<PanTiltModel> target() const = 0;
-
-    // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然
-    // 干净；直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。
-    // **返族基份额**：机制层 `Device<HandleT, GMBCollector>` 只认到族为止，不必知道型号。
-    [[nodiscard]] virtual std::shared_ptr<GMBCollector> makeSelf() const = 0;
-
-protected:
-    GMBCollector() = default;
-    // 非虚 + protected：与 Collector 同判例——销毁恒经控制块记下的具体删除器，从不经本类指针
-    // delete；protected 顺带把裸删门封死。
+    // 官邸造斗（族可变点 makeMoveCollector）时交齐一次 run 的全部指示区：目标位形、判到位容差（°）、
+    // 启动 / 停机指令（与设备页直发同一份）、单次尝试时限（ms，非正 = 不设看门狗）。
+    GMBCollector(PanTiltModel target, const double tolerance, QList<QByteArray> start, QList<QByteArray> stop,
+                 const int timeoutMs)
+        : target_(std::move(target)), tolerance_(tolerance), start_(std::move(start)), stop_(std::move(stop)),
+          timeoutMs_(timeoutMs)
+    {
+    }
+    // 公开析构：本类是族级具体类，斗由 make_shared 造、控制块销毁（从前是抽象族基，析构 protected）。
     ~GMBCollector() = default;
 
-    // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector
-    // 的封门注）。本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
+    // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector 的封门注）。
+    // 本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
     GMBCollector(const GMBCollector &) = delete;
     GMBCollector &operator=(const GMBCollector &) = delete;
     GMBCollector(GMBCollector &&) = delete;
     GMBCollector &operator=(GMBCollector &&) = delete;
-};
 
-// ── GMBCollectorLike：**云台族的收集器钉扣**，GMBDevice 的模板口用它而非通用 CollectorLike。
-//    钉的是一件编译器本来就该查、却一直没查的事：**这只斗得是云台族的斗**。
-//    漏钉的后果全在运行期：装错族的斗到不了它该去的地方，风廓线少一束朝向。族基这个标签的
-//    意义正在于让这类错当场编不过
-//    （同 DAQCollector.h 头注说的"传反当场编不过"），而钉扣是它在模板口那一侧的落实。
-//    （2026-09-09 补：从前两个族层都只钉 CollectorLike，今天四只收集器写得对，靠的是写对，
-//    不是靠拦住。）
-//    **不再合取 CollectorLike**（2026-09-12）：那一条钉的是"makeSelf 返自身型"，而 makeSelf 已
-//    升为族基虚口、统一返族基份额，具体收集器遂天然不满足它。两个钉扣的适用面本就不同——
-//    CollectorLike 钉的是 `Device` 的模板实参（如今是族基），本钉扣钉的是型号侧那只斗。
-template <typename C>
-concept GMBCollectorLike = std::derived_from<C, GMBCollector>;
+    // 判到位的**全部条件**，写成一处——`feed` 末尾直接返它，`settled()` 也就是它。
+    // **先判收到过两次采样**：出生态两格都空，新斗不得自称到位（2026-09-10 那条真 bug 的教训：
+    // "没收到过"不得冒充"收到过"——从前 `~RunAwaiter` 会因此把单子判成已收场、漏发停机命令）。
+    [[nodiscard]] bool settled() const override
+    {
+        return prev_ && last_ && PanTiltModel::distance(*prev_, *last_) < tolerance_ &&
+               PanTiltModel::distance(*last_, target_) < tolerance_;
+    }
+
+    // 本次尝试的**实测位形**：最近一次采样。判齐之后由编排层读出，交给族基 `worldOf(位形)` 换成世界朝向。
+    // **空 = 还没收到过采样**。
+    [[nodiscard]] std::optional<PanTiltModel> measured() const { return last_; }
+
+    // 本次 run **被命令去的**位形——`collectorFor` 的反方向（收集器 → 位形）。每只斗都有目标，故不再是 optional
+    // （2026-09-16：扇扫 / 循环 / 方向键不再造斗，"没有单一目标"的斗不存在了）。
+    [[nodiscard]] PanTiltModel target() const { return target_; }
+
+    [[nodiscard]] QList<QByteArray> buildStart() const override { return start_; }
+    [[nodiscard]] QList<QByteArray> buildStop() const override { return stop_; }
+    [[nodiscard]] int timeoutMs() const override { return timeoutMs_; }
+
+    // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然干净；
+    // 直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。
+    [[nodiscard]] std::shared_ptr<GMBCollector> makeSelf() const
+    {
+        return std::make_shared<GMBCollector>(target_, tolerance_, start_, stop_, timeoutMs_);
+    }
+
+private:
+    // [worker] 吃一格采样：比较并替换——上一次让位给这一次。判不判齐由 settled 一处答，本口不答。
+    void onFeed(const PanTiltModel &sample) override
+    {
+        prev_ = std::move(last_);
+        last_ = sample;
+    }
+
+    // ── 指示区（const：出生即定，多线程只读）──
+    const PanTiltModel target_;
+    const double tolerance_;
+    const QList<QByteArray> start_;
+    const QList<QByteArray> stop_;
+    const int timeoutMs_;
+    // ── 收集区（[仅 worker] 可写；判齐后 worker 不再触斗，主线程只读）──
+    std::optional<PanTiltModel> prev_; // 上一次采样
+    std::optional<PanTiltModel> last_; // 最近一次采样
+};

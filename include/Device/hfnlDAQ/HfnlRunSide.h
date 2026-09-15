@@ -185,6 +185,6 @@ private:
     const int durationSec_;
 
     // ── 收集区（[仅 worker] 可写）──
-    // （料斗即成品：缓冲住基类 Collector::buf_，攒齐那一刻它就是帧，见 frame()。）
+    // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 frame()。）
     QDateTime frameTime_; // 判齐时写，此后只读
 };

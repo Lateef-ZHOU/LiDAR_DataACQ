@@ -27,10 +27,8 @@ namespace SqafConfig {
     static constexpr double angleDefault = 0.0; // 云台角输入框默认值（°，两轴共用）
 
     // ── 任务期常量（官邸工厂实参填发）──────────────────────────
-    static constexpr double angleTol = 0.05;        // 角度到位判差阈值（°）。TODO: 待调（接机）
-    // Direc（方向键连动）判到位前至少要收到几格窗（2026-09-13 用户裁定）。判静止分不清"停下了"
-    // 与"还没起转"，两者读数一样，只能加保险：新斗先攒够这几格再判。经、纬应答交替到达时，
-    // 4 格恰好让两轴各有两个出生后的采样。Angle 模式不设门槛（有目标判据兜着）。TODO: 待调（接机）
-    static constexpr int direcMinWindows = 4;
+    // 角度判差阈值（°）：造斗时交给族级收集器，判"静止"（相邻两次采样）与"到位"（离目标）共用。TODO: 待调（接机）
+    // （Direc 模式"攒够几格才判"的保险 direcMinWindows 于 2026-09-16 删除：方向键连动不再造斗，族级收集器有到位判据兜底。）
+    static constexpr double angleTol = 0.05;
     static constexpr int expectedDurationMs = 5000; // 超时时限：单次云台动作预期时长上限
 } // namespace SqafConfig

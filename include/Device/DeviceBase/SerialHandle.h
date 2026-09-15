@@ -235,6 +235,6 @@ private:
 // 原 `using SerialDevice = Device<SerialHandle, SerialMoveMeta>` 已退役：模板层改按**型号
 // 规格**参数化（Device<HandleT, SpecT>）后，族级别名的 SpecType 只能是族级的，而规格是值
 // 持有（下传派生即切片）——run 遂不可能经族基启动。故族基名对调用面已无用武之地：官邸
-// SqafDevice 直接继承 Device<SerialHandle, SqafCollector>，调用面持具体官邸引用。
-// 型号知识仍不外泄（UI 只说意图）：走官邸的 makeCollector / send* 打包，见 sqafGMB/SqafDevice.h。
+// SqafDevice 继承 GMBDevice<SerialHandle>（机制层实参为族级 GMBCollector，2026-09-16），调用面持具体官邸引用。
+// 型号知识仍不外泄（UI 只说意图）：走官邸的 send* 直发与族口 collectorFor 造斗，见 sqafGMB/SqafDevice.h。
 // ============================================================

@@ -166,6 +166,7 @@ class Device : public DeviceBase
 public:
     using ParamType = typename HandleT::ParamType;
     using CollectorType = CollectorT; // 本层的收集器型，供族层与官邸回指
+    using FeedType = typename CollectorT::Feed; // 喂斗的那一口是什么（2026-09-16：采集卡族字节、云台族位形）
 
     // **本层持具体收集器型而非基类 Collector**：`makeSelf` 要返自身具体型，而协变返回不适用于
     // 值类型，故它进不了契约基类、只能 duck-typed——拿着具体型才调得动（见 RunBase.h::Collector
@@ -347,17 +348,24 @@ private:
     // 类调用**（NVI 的可变点全私有虚，见纪律）——放 DeviceBase 就得开成 protected 虚，那既
     // 破 NVI 也破"protected 只放 const 数据"。同层声明同层调用，两条纪律都不必让步。
     //
-    // **返回喂斗的那一口**（2026-09-13 用户裁定）：常态灶先解一遍，把斗要的东西打成字节交回，
-    // 斗只做简单解析——从前常态灶与斗各解一遍同一帧。**返 QByteArray 就是类型擦除**：本层不认识
-    // 型号的中间形态，只负责把它递给斗。**空 = 这一口没有给斗的东西**，派发闭包遂不喂。
-    // 交回的若是 `fromRawData` 视图（指向型号的成员缓冲，或 Handle 的收包缓冲），只在本次同步
-    // 派发期间有效——斗必须当场取值，不得存下这只 QByteArray。
-    // **默认原样交回，且不可纯虚**：派发在 Handle 工作线程上跑，而 Handle 是本层最后一个成员、
+    // **返回喂斗的那一口**（2026-09-13 用户裁定）：常态灶先解一遍，把斗要的东西交回，斗只做简单处理——
+    // 从前常态灶与斗各解一遍同一帧。**类型随族**（2026-09-16）：返 `optional<FeedType>`，FeedType 取自
+    // `CollectorT::Feed`——采集卡族是字节、云台族是位形。**空 = 这一口没有给斗的东西**，派发闭包遂不喂。
+    // 交回的字节若是 `fromRawData` 视图（指向 Handle 的收包缓冲），只在本次同步派发期间有效——斗必须当场取值。
+    // **默认实现，且不可纯虚**：派发在 Handle 工作线程上跑，而 Handle 是本层最后一个成员、
     // 派生层析构期间仍在跑——动态类型退回哪一层就派发到哪一层，纯虚即 purecall（判例"析构兜底
-    // 路径上的虚函数不得纯虚"）。原样交回也正是采集卡族要的（它不做变换），故 DAQDevice 不必
-    // 再写一遍同样的一行。
-    // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节。
-    [[nodiscard]] virtual QByteArray onStream(const QByteArray &raw) { return raw; }
+    // 路径上的虚函数不得纯虚"）。喂料是字节的族**默认原样交回**（采集卡族不做变换，DAQDevice 不必再写）；
+    // 其余族默认不喂——云台族层以 final 覆写接管。
+    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw)
+    {
+        if constexpr (std::is_same_v<FeedType, QByteArray>)
+            return raw; // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节
+        else
+        {
+            (void)raw;
+            return std::nullopt;
+        }
+    }
 
     // **[2026-09-06] 原先此处有一口 `onCollected(shared_ptr<const CollectorT>)`**：交付当场
     // （主线程）把收齐的斗递给官邸，官邸就地投自家处理器。它整口退役，改由**编排层显式消费**
@@ -376,11 +384,11 @@ private:
     const DataCallback dispatch_ = [this](const QByteArray &raw)
     {
         // ① 常态旁路：先于闲忙门，没在跑也照跑；交回的是**喂斗的那一口**（空 = 没有给斗的）
-        const QByteArray fed = onStream(raw);
-        if (fed.isEmpty())
+        const auto fed = onStream(raw);
+        if (!fed)
             return;
         auto st = run_.load();      // ② 状态促取：空 = idle 丢（CAS 要可写 expected，故非 const）
-        if (!st || !st->collector->feed(fed)) // ③ 喂 + 判齐一口：false = 未齐继续收
+        if (!st || !st->collector->feed(*fed)) // ③ 喂 + 判齐一口：false = 未齐继续收（本闭包是喂料的使用端，解引用归这里）
             return;
         // ④ **一道闸**：CAS 摘状态 = 同时取得"投递权"与"这次 run 的结果所有权"。
         //    失败 = 状态已易主（看门狗换斗顶替 / teardown 清空），本斗已废、不投递（失败路
