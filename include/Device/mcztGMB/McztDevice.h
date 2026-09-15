@@ -89,20 +89,20 @@ private:
     }
 
     // [worker] 族层常态灶的解析口。本云台 200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报
-    // 两轴：解一次（`McztVocab::decodeUplink`），同时交出回显用的 {pan, tilt} 与喂斗的四个量。
+    // 两轴：解一次（`McztVocab::decodeUplink`），同时交出回显用的实测位形与喂斗的四个量。
     // **喂斗的字节指向本官邸的 `uplink_`**（`fromRawData`，不拷）：机制层在同一次同步派发里就喂给
     // 斗，斗深拷取走；下一帧才覆写。**四格是 `std::optional<double>`**（2026-09-13 与 Sqaf 统一形制）；
     // 本卡一帧四量齐全，写进去的四格恒全有值。
     // **BIT 状态字按协议记报警日志**（2026-09-16 用户）：帧验过之后读状态字，变化时记"报警 / 解除"（见 logStatusChange）。
     // 解不开的帧直接丢弃（不回显、不喂斗）；为实机首测加的诊断日志（reportBadFrame / 首帧提示）已删。
-    [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
+    [[nodiscard]] std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &raw) override
     {
         const auto u = McztVocab::decodeUplink(raw);
         if (!u)
             return {}; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
         logStatusChange(McztVocab::uplinkStatus(raw));
         std::copy(u->begin(), u->end(), uplink_.begin());
-        return {std::vector<double>{(*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]},
+        return {PanTiltModel::at((*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]),
                 QByteArray::fromRawData(reinterpret_cast<const char *>(uplink_.data()),
                                         sizeof(std::optional<double>) * uplink_.size())};
     }

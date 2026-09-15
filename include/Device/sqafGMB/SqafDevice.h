@@ -89,9 +89,9 @@ private:
         return makeCollector(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}); // 任务接口：位形 → 意图两数
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用 {h, v}，喂斗的四格滑窗 }。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用的实测位形，喂斗的四格滑窗 }。
     // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸攒四格——当前 / 上一次各一对。每来一帧
-    // 只更新其中一根，**回显交回的仍是完整一对当前值**，族层链路遂与一帧同报两轴的型号一字不差
+    // 只更新其中一根，**回显交回的仍是完整一对当前值摆成的位形**，族层链路遂与一帧同报两轴的型号一字不差
     // （用户 2026-09-13 定的形制）。
     // **四格就是 `std::optional<double>`，原样按字节交给斗**（同日用户裁定）：每格自带"收到过没有"，
     // 故每帧都喂、不必攒齐——哪格还空由斗自己判。回显角仍要两根当前值都在才交（另一根拿 0 补位
@@ -102,7 +102,7 @@ private:
     // （见 SqafCollector 类注）。
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
-    [[nodiscard]] std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &raw) override
+    [[nodiscard]] std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &raw) override
     {
         if (raw.size() < PelcoFrame::Size)
             return {}; // 短于一帧：不认（正常路径上抛恒是整帧，此判为防御）
@@ -126,8 +126,8 @@ private:
         const auto &h = win_[SqafCollector::SlotH];
         const auto &v = win_[SqafCollector::SlotV];
         if (!h || !v)
-            return {std::vector<double>{}, fed}; // 回显凑不齐一对：不交半对；斗照喂
-        return {std::vector<double>{*h, *v}, fed};
+            return {std::nullopt, fed}; // 回显凑不齐一对：不交半对；斗照喂
+        return {PanTiltModel::at(*h, *v), fed};
     }
 
     // [仅 worker] 四格滑窗（下标见 SqafCollector::Slot*），各自可空——"没收到过"不得冒充"收到过 0"。

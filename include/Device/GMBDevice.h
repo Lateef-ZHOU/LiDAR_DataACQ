@@ -282,7 +282,8 @@ private:
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
     // 型号只做一件事：`decodeStream` 把字节解一遍，交回**两样**——
-    //   · 标准实测角 `{pan, tilt}`：本层拿去画角度图（设备页的实时角度也取自那条通路）；
+    //   · 实测**位形**（`optional<PanTiltModel>`，2026-09-16 由 `vector<double>{pan, tilt}` 改）：本层换世界角、画角度图
+    //     （设备页的实时角度也取自那条通路）。官邸直接交位形，本层不再从一袋 double 里现摆；
     //   · 喂斗的**个性化数据**（字节）：本层原样上交机制层，由它喂给当前的斗。
     // **一帧只解一次**（同日第二版）：从前常态灶与斗各解同一帧；如今斗收到的是型号自己打好的
     // 中间形态，只做简单解析。
@@ -291,11 +292,11 @@ private:
     // **final 的代价**：官邸不再能覆写常态灶。MCZT 的 BIT 状态字要上报，得另开型号可变点。
     [[nodiscard]] QByteArray onStream(const QByteArray &raw) final
     {
-        auto [act, fed] = decodeStream(raw);
+        auto [pose, fed] = decodeStream(raw);
         // **绘图抽稀在投递之前**（2026-09-14 用户裁定）：距上次投递不足 kPlotInterval 的一口不投——MCZT 回显 200Hz，
         // 从前每口都投回主线程换算世界角、再由图丢掉绝大部分。喂斗不受影响。
         // 间隔用单调时钟判（系统时间回拨不会让图停更），时间戳仍取墙钟（DateTime 轴口径）。
-        if (act.size() >= 2)
+        if (pose)
         {
             const auto now = std::chrono::steady_clock::now();
             if (now - lastPlotAt_ >= kPlotInterval)
@@ -305,15 +306,16 @@ private:
                 // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
                 const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
                 QMetaObject::invokeMethod(
-                    this, [this, tSec, pan = act[0], tilt = act[1]] { plotAngles(tSec, pan, tilt); },
+                    this, [this, tSec, p = *pose] { plotAngles(tSec, p); },
                     Qt::QueuedConnection);
             }
         }
         return std::move(fed); // 视图原样上交：移动不碰字节
     }
 
-    // [worker] **型号该填**：一口上行 → { 实测角 `{pan, tilt}`（°，云台系），喂斗的字节 }。
-    //   · 实测角**空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐）；
+    // [worker] **型号该填**：一口上行 → { 实测位形（云台系），喂斗的字节 }。
+    //   · 位形**空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐 / 出了位形范围）；
+    //     本口是族层接口，官邸在此摆位形合乎"位形只在接口处出现"（同 `measured()` / `target()`）；
     //   · 字节**空** = 这一口没有给斗的东西。两样的就绪时机可以不同（sqaf 要攒够"上一次"才喂斗）。
     // **字节用 `QByteArray::fromRawData` 指向官邸自己的成员缓冲**，不拷：机制层在同一次同步派发
     // 里就喂给斗，斗当场取值、不存这只 QByteArray；下一口才覆写缓冲。字节布局是官邸与自家斗之间
@@ -322,7 +324,7 @@ private:
     // **不是纯虚**（更正同日上一版的纯虚）：本口在工作线程上被 onStream 调用，而 Handle 最后才停
     // ——本层析构期间动态类型已退回本层，纯虚即 purecall（判例"析构兜底路径上的虚函数不得纯虚"）。
     // 默认交空：不写、不喂。代价明码：官邸漏写不再编不过，只会静默无回显、斗永不判齐。
-    [[nodiscard]] virtual std::pair<std::vector<double>, QByteArray> decodeStream(const QByteArray &)
+    [[nodiscard]] virtual std::pair<std::optional<PanTiltModel>, QByteArray> decodeStream(const QByteArray &)
     {
         return {};
     }
@@ -364,13 +366,13 @@ private:
     }
 
     // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
-    // 世界角走族基 worldOf（正向）；实测角出了位形范围（at 不收）则记 NaN，曲线断开。
-    void plotAngles(const double tSec, const double pan, const double tilt)
+    // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）；换不出则记 NaN，曲线断开。
+    void plotAngles(const double tSec, const PanTiltModel &pose)
     {
         constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-        const auto pose = PanTiltModel::at(pan, tilt);
-        const auto world = pose ? this->worldOf(*pose) : std::optional<WorldModel>{};
-        angleChart_.append(tSec, pan, tilt, world ? world->azimuth() : nan, world ? world->elevation() : nan);
+        const auto world = this->worldOf(pose);
+        angleChart_.append(tSec, pose.pan(), pose.tilt(), world ? world->azimuth() : nan,
+                           world ? world->elevation() : nan);
     }
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
