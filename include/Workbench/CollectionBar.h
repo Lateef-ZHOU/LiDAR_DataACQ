@@ -36,15 +36,20 @@ public:
     }
 
 public slots:
-    // 连接与占用状态（切标签页时由窗口扫一遍喂进来，见 WorkbenchWindow::refreshStates）。
-    void setState(const bool connected, const bool locked, const QString &holder)
+    // 连接态：直接接设备的 connectionChanged（事件驱动，2026-09-15）。
+    void setConnected(const bool connected)
     {
         connected_ = connected;
+        refreshTip();
+        update();
+    }
+
+    // 占用态：锁没有事件，点标签时由窗口现问喂进来（见 WorkbenchWindow::refreshStates）。
+    void setLock(const bool locked, const QString &holder)
+    {
         locked_ = locked;
-        QString tip = name_ + (connected ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接"));
-        if (locked)
-            tip += holder.isEmpty() ? QStringLiteral(" · 被占用") : QStringLiteral(" · 被「%1」占用").arg(holder);
-        setToolTip(tip);
+        holder_ = holder;
+        refreshTip();
         update();
     }
 
@@ -102,10 +107,19 @@ protected:
     }
 
 private:
+    void refreshTip()
+    {
+        QString tip = name_ + (connected_ ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接"));
+        if (locked_)
+            tip += holder_.isEmpty() ? QStringLiteral(" · 被占用") : QStringLiteral(" · 被「%1」占用").arg(holder_);
+        setToolTip(tip);
+    }
+
     QString name_;
     QString sub_;
     bool connected_ = false;
     bool locked_ = false;
+    QString holder_; // 占用者名字（仅 locked_ 时有意义，悬停提示用）
     bool running_ = false;
 };
 

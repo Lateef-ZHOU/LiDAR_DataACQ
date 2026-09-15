@@ -26,11 +26,12 @@ class QWidget;
 
 // DeviceBase — 设备非模板基类：锁层骨架 + identity 鉴权。
 // 模板无关的锁职责收在这；"下级是否就绪"以私有虚 isOpen 下放模板层。
-// 承载 QObject（invokeMethod / connect 靠它），无自有信号故不需 Q_OBJECT。
+// 承载 QObject（invokeMethod / connect 靠它）；2026-09-15 起有一个自有信号 connectionChanged，故带 Q_OBJECT。
 // 鉴权口径：lockMatches(p) = 空闲 OR 锁匹配，叠加 isOpen = canEngage——
 // 空闲时任何锁（含 null）都过；被 A 占用时 B（或 null）过不了，跨模块 kill 天然失效。
 class DeviceBase : public QObject
 {
+    Q_OBJECT
 public:
     explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {}
 
@@ -51,6 +52,14 @@ public:
     // 日志不在其列：它就是本层的 log()，设备页自己摆。
     [[nodiscard]] virtual QList<QWidget *> charts() = 0;
     [[nodiscard]] virtual QList<CollapsibleSection *> makeSections() = 0;
+
+signals:
+    // [主] 连接态变了（2026-09-15 用户裁定：界面不再切页扫描连接态——合集栏状态点、任务页的可用采集卡都接它）。
+    // 语义随 Handle：true = 首次连上（瞬时掉线静默重连，不发）；false = 主动断开 / 析构。
+    // 由 Device::onConnectionChanged 转发：先收拾好 run 与锁，再告知界面。
+    void connectionChanged(bool connected);
+
+public:
 
     // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构）→ promote 空 → 静默（促调链上现挂着
     // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
@@ -324,6 +333,7 @@ private:
             teardown();          // 先打断
             this->releaseLock(); // 后解锁
         }
+        emit this->connectionChanged(connected); // 最后告知界面（此时 run 与锁已收拾好）
     }
 
     // [worker] **常态化进料挂钩**（NVI 可变点：私有虚，默认原样交回）——与 run 无关，流上每一口

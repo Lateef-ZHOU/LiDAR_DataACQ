@@ -204,7 +204,7 @@ private:
 // 右栏：任务设置（类型 / 云台 / 采集卡多选及其占用状态）、波束计划、落盘、运行控制（开始 / 停止）。
 //
 // **任务是一台云台 + 多张采集卡**，全部交 AcqTask；设备在点"开始"时才交进去（开始即快照），运行中改右栏不影响本次。
-// **状态不推送、不轮询**（用户 2026-09-14）：运行状态在点开始 / 停止时刷新；设备占用与计划预览在切到本页（窗口扫状态）
+// **采集卡连断事件驱动**（2026-09-15：接窗口的 daqAvailableChanged，信号带已连接名单）；**其余状态不推送、不轮询**（用户 2026-09-14）：运行状态在点开始 / 停止时刷新；设备占用与计划预览在切到本页（窗口扫状态）
 // 时刷新——安装标定可能刚在设备页改过，预览要跟着重算。协程因失败自行结束时，要到下次点击 / 切页才显示，原因在日志。
 // **计划预览就是真下单**：每束经云台族口 moveTo 造一只斗（算上安装标定与逆运动学），够不着即空份额，再交 sortTargets
 // 排行进顺序——与开始时 AcqTask 建计划走的是同一条路，预览说够得着，开始时就够得着（标定没改的前提下）。
@@ -342,11 +342,20 @@ public:
 
     [[nodiscard]] bool running() const { return task_.running(); }
 
+public slots:
+    // 接窗口的 daqAvailableChanged：信号带着已连接的采集卡名单，本页记下、刷一遍（2026-09-15，事件驱动）。
+    void setAvailableCards(const QList<DAQDeviceBase *> &available)
+    {
+        availableCards_ = available;
+        refreshCards();
+    }
+
+public:
+
     // 现问一遍：设备占用、计划预览、运行状态（窗口切标签页时调）。只作显示——裁判是开始时拿锁。
     void refreshStates()
     {
-        for (const auto &row : cards_)
-            row.state->setText(stateText(row.card.get().device()));
+        refreshCards();
         const int gi = gimbal_->currentIndex();
         gimbalState_->setText(gi >= 0 && gi < static_cast<int>(gimbals_.size())
                                   ? stateText(gimbals_[gi].first.get().device())
@@ -499,6 +508,21 @@ private:
 
     [[nodiscard]] static QString degrees(const double v) { return QString::number(v, 'f', 2) + QStringLiteral("°"); }
 
+    // 刷可选采集卡的状态：连接态取信号带来的名单；占用态没有事件，就地问锁。
+    void refreshCards()
+    {
+        for (const auto &row : cards_)
+        {
+            DeviceBase &device = row.card.get().device();
+            if (!availableCards_.contains(&row.card.get()))
+                row.state->setText(QStringLiteral("未连接"));
+            else if (device.isLocked())
+                row.state->setText(QStringLiteral("被「%1」占用").arg(device.holder()));
+            else
+                row.state->setText(QStringLiteral("空闲"));
+        }
+    }
+
     [[nodiscard]] static QString stateText(DeviceBase &device)
     {
         if (device.isLocked())
@@ -551,6 +575,7 @@ private:
 
     std::vector<std::pair<std::reference_wrapper<GMBDeviceBase>, QString>> gimbals_;
     std::vector<CardRow> cards_;
+    QList<DAQDeviceBase *> availableCards_; // 已连接的采集卡（最近一次 daqAvailableChanged 带来的；出生为空 = 都未连接）
 
     // 任务日志须声明在参数与任务之前（它们的消息回调捕获它；任务协程也往里写）。
     DeviceLog log_;

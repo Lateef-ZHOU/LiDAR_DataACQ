@@ -3,6 +3,7 @@
 #include <utility>
 #include <vector>
 #include <QFrame>
+#include <QList>
 #include <QMainWindow>
 #include <QStackedWidget>
 #include <QString>
@@ -17,7 +18,8 @@
 // WorkbenchWindow — 主窗口（2026-09-14 新工作台，取代 AppWindow + 三个 Dock + 全局状态栏）
 //
 // 顶部合集栏 + 页面栈：每台设备一页（同一个通用 DevicePage，内容由设备自己给），点合集栏的标签切页；
-// 每次点标签（含点当前这一个）都扫一遍全部设备的连接与占用状态，刷合集栏的状态点——不轮询（2026-09-14 用户定）。
+// 合集栏状态点：连接态接设备的 connectionChanged（事件驱动，2026-09-15）；占用态没有事件，点标签时现问。
+// 任一采集卡连上 / 断开，窗口汇总发 daqAvailableChanged（携带已连接的采集卡名单）给任务页。
 // 挂装配根里的五台（视强云台、铭辰云台、国实卡、国耀卡两种规格各一台）与一个采集任务页（第一版固定一个）；新增设备 / 任务的入口还没有。
 //
 // **成员声明序 = 构造序，析构逆序**：
@@ -60,6 +62,8 @@ public:
         {
             addPage(*bar, *stack, page, dev.device(), name, sub);
             taskPage_.addCard(dev, name);
+            daqs_.push_back(&dev);
+            connect(&dev.device(), &DeviceBase::connectionChanged, this, &WorkbenchWindow::publishDaqAvailable);
         };
         gimbal(sqafPage_, hub_.sqaf(), QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"));
         gimbal(mcztPage_, hub_.mczt(), QStringLiteral("铭辰云台"), QStringLiteral("网口 · 200 Hz 回显"));
@@ -68,25 +72,43 @@ public:
         card(lidarq640Page_, hub_.lidarq640(), QStringLiteral("国耀采集卡 640×128"), QStringLiteral("网口 · 常发流"));
         taskTab_ = bar->addTask(QStringLiteral("采集任务"), QStringLiteral("一台云台 + 多张采集卡"), stack->addWidget(&taskPage_));
         connect(&taskPage_, &TaskPage::runStateChanged, this, &WorkbenchWindow::refreshStates);
+        connect(this, &WorkbenchWindow::daqAvailableChanged, &taskPage_, &TaskPage::setAvailableCards);
         connect(bar, &CollectionBar::pageRequested, stack, &QStackedWidget::setCurrentIndex);
         connect(bar, &CollectionBar::pageRequested, this, &WorkbenchWindow::refreshStates);
         refreshStates();
     }
+
+signals:
+    // 任一采集卡连上 / 断开时发，**携带当前已连接的全部采集卡**（2026-09-15 用户定：接收方不必再逐台回头问）。
+    // 任务页据此刷可选采集卡的状态；将来多个任务页都接这一个信号。
+    void daqAvailableChanged(const QList<DAQDeviceBase *> &available);
 
 private:
     void addPage(CollectionBar &bar, QStackedWidget &stack, DevicePage &page, DeviceBase &device,
                  const QString &name, const QString &sub)
     {
         const int index = stack.addWidget(&page);
-        tabs_.emplace_back(device, bar.addDevice(name, sub, index));
+        auto *tab = bar.addDevice(name, sub, index);
+        tabs_.emplace_back(device, tab);
+        connect(&device, &DeviceBase::connectionChanged, tab, &CollectionTab::setConnected); // 连接态事件驱动
     }
 
-    // 扫一遍全部设备：连没连上、锁没锁住、谁占着。**只作显示**——真正的判定在点开始时拿锁，
+    // 汇总已连接的采集卡并发出（由任一采集卡的 connectionChanged 触发）。连接真值现问 isOpen——事件只决定何时问。
+    void publishDaqAvailable()
+    {
+        QList<DAQDeviceBase *> available;
+        for (auto *daq : daqs_)
+            if (daq->device().isOpen())
+                available.append(daq);
+        emit daqAvailableChanged(available);
+    }
+
+    // 现问全部设备的占用：锁没锁住、谁占着（连接态走信号，不在此）。**只作显示**——真正的判定在点开始时拿锁，
     // 所以在一个页面上停着不切时，状态点不会自己变（用户定的取舍）。
     void refreshStates()
     {
         for (const auto &[device, tab] : tabs_)
-            tab->setState(device.get().isOpen(), device.get().isLocked(), device.get().holder());
+            tab->setLock(device.get().isLocked(), device.get().holder());
         taskTab_->setRunning(taskPage_.running());
         taskPage_.refreshStates(); // 占用状态与计划预览（安装标定可能刚在设备页改过）
     }
@@ -99,6 +121,7 @@ private:
     DevicePage lidarq640Page_{hub_.lidarq640()};
     TaskPage taskPage_; // 任务协程持设备引用：同样声明在 hub_ 之后、先于设备析构
     CollectionTab *taskTab_ = nullptr; // 归合集栏布局
+    std::vector<DAQDeviceBase *> daqs_; // 采集卡名单（汇总 daqAvailableChanged 用；设备归 hub_）
 
     // 合集栏标签与它对应的设备（刷状态用；标签归布局，设备归 hub_）。
     std::vector<std::pair<std::reference_wrapper<DeviceBase>, CollectionTab *>> tabs_;
