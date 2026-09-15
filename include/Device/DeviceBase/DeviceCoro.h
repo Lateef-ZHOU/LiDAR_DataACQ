@@ -380,7 +380,7 @@ struct RunOrder
 
 // ============================================================
 // RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
-//   if ((co_await RunAwaiter{gmb, gmb.moveTo(g)}).empty()) co_return false;   // 单台，不取材
+//   if ((co_await RunAwaiter{gmb, gmb.collectorFor(g)}).empty()) co_return false;   // 单台，不取材
 //   const auto r = co_await RunAwaiter<DAQDeviceBase>{{a, a.acquire(sec)},       // 多卡同采 join
 //                                                    {b, b.acquire(sec)}};
 //   if (const auto c = std::dynamic_pointer_cast<const SqafCollector>(r[0])) ... // 再往型号取材
@@ -546,7 +546,7 @@ private:
     std::weak_ptr<const DeviceLock> lock_;
 };
 
-// CTAD：`RunAwaiter{gmb, gmb.moveTo(t)}` 由第一实参定族（第二实参是非推导语境）。
+// CTAD：`RunAwaiter{gmb, gmb.collectorFor(t)}` 由第一实参定族（第二实参是非推导语境）。
 // 名单形（`RunAwaiter<DAQDeviceBase>{{a, ...}, {b, ...}}`）须显式写族——花括号里是 Order 的
 // 聚合初始化，推不出来。
 template <typename FamilyT>

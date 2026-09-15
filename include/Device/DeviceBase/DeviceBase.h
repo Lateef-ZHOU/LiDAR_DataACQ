@@ -216,7 +216,7 @@ public:
     // **收份额原物，不收解引用后的视图**（2026-09-12 改，本仓铁律"代客解引用害人害己"）：
     // 从前形参是 `const CollectorT &`，于是族口 `begin` 得写 `proto && this->start(*proto, …)`
     // ——**判空与解引用被推给了传递端**，而那正是禁令要挡的形状。空份额是"这单没下成"的正当
-    // 回答（`moveTo` 够不着时返的就是它），对它的响应理应写在**原语体内**：本口判空、返 false。
+    // 回答（`collectorFor` 够不着时返的就是它），对它的响应理应写在**原语体内**：本口判空、返 false。
     [[nodiscard]] bool start(const std::shared_ptr<const CollectorT> &proto, DoneFn<CollectorT> done,
                              const std::weak_ptr<const DeviceLock> &lock)
     {

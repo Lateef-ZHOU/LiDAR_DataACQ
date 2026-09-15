@@ -52,7 +52,7 @@ public:
     [[nodiscard]] LidarQDevice &lidarq640() noexcept { return lidarq640_; }
 
     // ── 族级出借（编排层用：零型号名）────────────────────────────────────────
-    // 返族基引用而非具体官邸：编排层拿到它就够得着 moveTo / worldOf / acquire / consume，
+    // 返族基引用而非具体官邸：编排层拿到它就够得着 collectorFor / worldOf / acquire / consume，
     // 以及经 device() 的锁与停机——**再多的型号也不必改编排层一个字**。
     [[nodiscard]] GMBDeviceBase &gmb() noexcept { return sqaf_; }
     [[nodiscard]] DAQDeviceBase &daq() noexcept { return hfnl_; }

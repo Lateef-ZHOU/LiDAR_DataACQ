@@ -109,7 +109,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DAQWorker.h
         ${CMAKE_SOURCE_DIR}/include/Device/DAQCollector.h  # 采集卡族收集器标签：无成员无读口，纯类型（挡住 consume 两只斗传反）
         ${CMAKE_SOURCE_DIR}/include/Device/GMBCollector.h  # 云台族收集器契约：measured() 实测作动量（叶子，只拉 RunBase+SO3）
-        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（moveTo / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（collectorFor / model）+ GMBDevice<H,C>（可变点 makeMoveCollector）
         ${CMAKE_SOURCE_DIR}/include/Device/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire）+ DAQDevice<H,C>（可变点 makeAcqCollector）
         # 采集卡族的共同语言（不进任一型号夹：两张卡都用它）
         ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口

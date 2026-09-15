@@ -28,7 +28,7 @@
 //  一声不吭。如今**模型实例自己就是位姿**，参考系由类型说（`WorldModel` / `PanTiltModel`），
 //  这个别名遂只剩"一袋 double"这一层意思，而那层意思 `std::vector<double>` 自己说得更清楚。
 //  仍收一袋 double 的只剩一处内部口 `GimbalModel::moveTo`——云台斗的 `measured()` /
-//  `commanded()` 于 2026-09-13 改交 `PanTiltModel`。）
+//  `target()` 于 2026-09-13 改交 `PanTiltModel`。）
 
 // ============================================================
 // SO3 — 朝向对象（继承 LinAlg::Mat3，本体即 SO(3) 群元素 = 旋转矩阵）+ 通用几何工具门面

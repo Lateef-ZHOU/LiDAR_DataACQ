@@ -181,7 +181,7 @@ public:
 public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
-    // 族口落地（final + **公开**，理由同 GMBDevice::moveTo：族基上它就是公开契约，覆写降级成
+    // 族口落地（final + **公开**，理由同 GMBDevice::collectorFor：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
     [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(int accumSec) final
     {

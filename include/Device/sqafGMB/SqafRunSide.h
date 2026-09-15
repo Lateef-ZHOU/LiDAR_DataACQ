@@ -238,7 +238,7 @@ public: // 恢复：本口之后仍是收集器的公开面
 
     // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
     // 没有目标可言，返空。
-    [[nodiscard]] std::optional<PanTiltModel> commanded() const override
+    [[nodiscard]] std::optional<PanTiltModel> target() const override
     {
         if (meta_.mode != SqafMoveMeta::Mode::Angle)
             return std::nullopt;

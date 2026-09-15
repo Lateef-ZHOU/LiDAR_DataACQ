@@ -35,9 +35,9 @@ public:
     // 同一个类型。
     // **空 = 本次 run 没有单一目标**——扇扫在两角之间来回、循环一直转圈、方向键连动只给速度，
     // 这三档谈不上"目标位形"。用载荷自己的空态表达，不另设一份 bool（结局即载荷）。
-    // 编排层报"云台前往哪"时读它：经 `moveTo` 造出来的斗恒是定位档，故那一路拿到的必然非空。
-    // （排序 2026-09-15 起改收位形，不再从斗里读。）
-    [[nodiscard]] virtual std::optional<PanTiltModel> commanded() const = 0;
+    // 编排层报"云台前往哪"时读它：经 `collectorFor` 造出来的斗恒是定位档，故那一路拿到的必然非空。
+    // **collectorFor 的反方向**（收集器 → 命令位形；2026-09-16 由 commanded 改名）：造斗在设备上，读回在斗上。
+    [[nodiscard]] virtual std::optional<PanTiltModel> target() const = 0;
 
     // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然
     // 干净；直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。

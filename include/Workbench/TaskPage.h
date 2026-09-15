@@ -62,7 +62,7 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
-    // azimuths / reachable 按输入顺序；order = 行进顺序（order[k] = 第 k 站是第几束），空 = 排不了（有够不着的）。
+    // azimuths / reachable 按输入顺序；order = 行进顺序（order[k] = 第 k 站是第几束），空 = 计划无效（有够不着的）。
     void setPlan(QVector<double> azimuths, const double elevation, QVector<bool> reachable, QList<qsizetype> order,
                  const TaskShape shape)
     {
@@ -143,7 +143,7 @@ protected:
         { p.drawArc(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), qRound((90.0 - fromAz) * 16), qRound(-span * 16)); };
         const auto cw = [](const double a, const double b) { return std::fmod(b - a + 360.0, 360.0); };
 
-        // 路径：按行进顺序顺时针连（云台水平角升序，本云台无滑环）
+        // 路径：按行进顺序顺时针连（行进顺序 = 输入顺序，人工排；本云台无滑环）
         if (ordered && n > 1)
         {
             p.setPen(QPen(col, 2));
@@ -207,7 +207,8 @@ private:
 // **采集卡连断事件驱动**（2026-09-15：接窗口的 daqAvailableChanged，信号带已连接名单）；**其余状态不推送、不轮询**（用户 2026-09-14）：运行状态在点开始 / 停止时刷新；设备占用与计划预览在切到本页（窗口扫状态）
 // 时刷新——安装标定可能刚在设备页改过，预览要跟着重算。协程因失败自行结束时，要到下次点击 / 切页才显示，原因在日志。
 // **计划预览与开始时建计划走同一条路**（2026-09-15 用户）：每束经族基 gimbalOf 换成云台位形（算上安装标定与逆运动学），
-// 交 sortTargets 排行进顺序，再逐束 moveTo 试造斗——官邸查行程，拒收即超行程。预览说够得着，开始时就够得着（标定没改的前提下）。
+// 再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。预览说够得着，开始时就够得着（标定没改的前提下）。
+// **行进顺序 = 输入顺序，人工排**（2026-09-16 用户删 sortTargets）：计划表列出每束换算后的云台角作参考。
 // 设备由窗口经 addGimbal / addCard 登记（显示名只在窗口写一处）。
 // ============================================================
 class TaskPage final : public QWidget
@@ -379,7 +380,7 @@ private slots:
         refreshPlan();
     }
 
-    // 预览：逐束换位形 → 排行进顺序 → 逐束试造斗（官邸拒收 = 超行程）。与开始时建计划走同一条路。
+    // 预览：逐束换位形 → 逐束试造斗（官邸拒收 = 超行程）；行进顺序 = 输入顺序。与开始时建计划走同一条路。
     void refreshPlan()
     {
         planTable_->setRowCount(0);
@@ -403,19 +404,22 @@ private slots:
             azimuthValues.push_back(az[i]->value());
             const auto world = WorldModel::at(azimuthValues.back(), el);
             configs.push_back(world ? gmb.gimbalOf(*world) : std::optional<PanTiltModel>{});
-            reachable.push_back(gmb.moveTo(configs.back()) != nullptr);
+            reachable.push_back(gmb.collectorFor(configs.back()) != nullptr);
         }
-        const auto order = GMBDeviceBase::sortTargets(configs);
-        const bool valid = order && !reachable.contains(false);
-        compass_->setPlan(azimuthValues, el, reachable, valid ? *order : QList<qsizetype>{}, shape());
-        planHint_->setText(valid ? QStringLiteral("数字 = 行进顺序（按云台水平角升序，已计入该云台的安装标定）。")
+        const bool valid = !reachable.contains(false);
+        QList<qsizetype> order; // 行进顺序 = 输入顺序（人工排）
+        if (valid)
+            for (qsizetype i = 0; i < n; ++i)
+                order.push_back(i);
+        compass_->setPlan(azimuthValues, el, reachable, order, shape());
+        planHint_->setText(valid ? QStringLiteral("数字 = 行进顺序（即输入顺序；请参照表中云台水平角人工排成单调，本云台无滑环）。")
                                  : QStringLiteral("有束够不着（×）：计划无效，开始会被拒绝。"));
 
-        // 计划表：计划有效按行进顺序列，无效按输入顺序列；云台角直接列位形，超行程的照列并标出
+        // 计划表：按输入顺序（即行进顺序）列；云台角直接列位形，超行程的照列并标出
         planTable_->setRowCount(n);
         for (int row = 0; row < n; ++row)
         {
-            const qsizetype i = valid ? (*order)[row] : row;
+            const qsizetype i = row;
             const auto &config = configs[i];
             setCell(row, 0, valid ? QString::number(row + 1) : QStringLiteral("—"));
             setCell(row, 1, degrees(azimuthValues[i]));

@@ -207,8 +207,8 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
     // 本次被命令去的位形。**两轴都在定位档才算数**：任一轴在扇扫 / 循环 / 停止 / 空操作，
     // 这一帧就没有单一目标可言，返空。（定位角与扇扫起始角共用 start 槽，故必须先看档位。）
-    // 手工造的定位意图若出了位形范围，同样返空——经族口 moveTo 造的恒在范围内。
-    [[nodiscard]] std::optional<PanTiltModel> commanded() const override
+    // 手工造的定位意图若出了位形范围，同样返空——经族口 collectorFor 造的恒在范围内。
+    [[nodiscard]] std::optional<PanTiltModel> target() const override
     {
         using McztVocab::AxisCmd;
         if (pan_.mode() != AxisCmd::Position || tilt_.mode() != AxisCmd::Position)
