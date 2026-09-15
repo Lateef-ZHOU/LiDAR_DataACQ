@@ -65,7 +65,7 @@ public:
     // 逐轴的（前往水平 = 水平定位 + 俯仰保持；水平扇扫 / 循环、垂直扇扫同理）。族口 moveTo 只会
     // "两轴同时定位"，这些它表达不了。扇扫 / 循环恒不判齐，只能取消。
     // **组包前查行程**（2026-09-15 用户：组包程序有义务检查数据是否超限）：本档用得到的定位角 / 扇扫两端要在协议量程内
-    // （方位 0~360°；俯仰取协议与反解值域的交集 −2°~+90°，越过 90° 只用于正向），速度在 0~上限内；任一越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
+    // （方位 0~360°、俯仰 −2°~+92°，官邸按协议定；族口 moveTo 交来的反解结果本在族级范围 ±90° 内，照样过这一道），速度在 0~上限内；任一越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<McztCollector> makeCollector(const McztPanMeta &pan, const McztTiltMeta &tilt) const
     {
@@ -92,7 +92,7 @@ private:
     [[nodiscard]] static bool withinTravel(const McztPanMeta &pan, const McztTiltMeta &tilt) noexcept
     {
         return withinLimits(pan, McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::PanSpeedMax) &&
-               withinLimits(tilt, McztConfig::tiltCommandMin, McztConfig::tiltCommandMax, McztVocab::TiltSpeedMax);
+               withinLimits(tilt, McztVocab::TiltAngleMin, McztVocab::TiltAngleMax, McztVocab::TiltSpeedMax);
     }
 
     // 一轴意图在不在本云台行程内：只查本档用得到的槽位（依据协议表 usesStart / usesEnd / usesSpeed）。
@@ -294,7 +294,7 @@ private:
     {
         if (!withinTravel(pan, tilt))
         {
-            log().post(what + QStringLiteral("：超出下单范围（方位 0~360°、俯仰 −2°~+90°），未下发"));
+            log().post(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
         if (send({McztCollector::buildFrame(pan, tilt)}))
@@ -306,7 +306,8 @@ private:
     static inline const WorldModel kWorld{};
 
     // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
-    // 量程直读协议词典 McztVocab（方位 0~360°、速度 0~40 / 0~2 °/s）；俯仰取本夹宪法的下单范围 −2~+90°；默认值读本夹宪法。
+    // 量程直读协议词典 McztVocab（方位 0~360°、俯仰 -2~+92°、速度 0~40 / 0~2 °/s），默认值读本夹宪法。
+    // 范围由官邸按协议定，不与族级模型的 ±90° 取交集（2026-09-15 用户："小解耦"）。
     DoubleParamForLineEdit panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
                                      McztConfig::speedStep, McztVocab::PanSpeedMax, log().poster()};
     DoubleParamForLineEdit tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
@@ -317,13 +318,13 @@ private:
                                            kWorld.axis(1).min(), kWorld.axis(1).max(), log().poster()};
     DoubleParamForLineEdit pan_{QStringLiteral("水平角（°）"), McztConfig::angleDefault, McztVocab::PanAngleMin,
                                 McztVocab::PanAngleMax, log().poster()};
-    DoubleParamForLineEdit tilt_{QStringLiteral("俯仰角（°）"), McztConfig::angleDefault, McztConfig::tiltCommandMin,
-                                 McztConfig::tiltCommandMax, log().poster()};
+    DoubleParamForLineEdit tilt_{QStringLiteral("俯仰角（°）"), McztConfig::angleDefault, McztVocab::TiltAngleMin,
+                                 McztVocab::TiltAngleMax, log().poster()};
     DualDoubleParamForLineEdit panScan_{QStringLiteral("水平扇扫（°）"),
                                         QStringLiteral("起点"), 30.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
                                         QStringLiteral("终点"), 150.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
                                         log().poster()};
-    DoubleRangeForLineEdit tiltScan_{QStringLiteral("垂直扇扫（°）"), 10.0, 60.0, McztConfig::tiltCommandMin,
-                                     McztConfig::tiltCommandMax, log().poster()};
+    DoubleRangeForLineEdit tiltScan_{QStringLiteral("垂直扇扫（°）"), 10.0, 60.0, McztVocab::TiltAngleMin,
+                                     McztVocab::TiltAngleMax, log().poster()};
 };
 

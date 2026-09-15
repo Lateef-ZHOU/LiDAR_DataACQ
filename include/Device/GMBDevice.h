@@ -111,8 +111,7 @@ public:
     // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
     // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
     // 到位判定容许的那点偏差也算进去。
-    // **空 = 答不出**：空份额、斗还没收到过上报，或实测出了正向定义域（俯仰越过 ±180°，实机不会发生）。
-    // 实测俯仰越过 90°（MCZT 协议上沿 92°）**照样换得出**：越过 ±90° 只用于正向，这里正是正向（2026-09-15 用户裁定）。
+    // **空 = 答不出**：空份额、斗还没收到过上报，或实测落在族级范围之外（俯仰越过 ±90°，如 MCZT 协议上沿 92°）。
     // 后者只在目标贴着天顶时发生（2026-09-15 图册放宽到全球后，俯仰抖到负值不再出图册），而那种几何（俯仰≈90 即近天顶，四束同向）
     // 本来就反演不出三维风——`WindProfile::Calc` 见到空朝向也会整组拒绝，是响的。
     // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
@@ -123,7 +122,7 @@ public:
             return std::nullopt;
         const auto pose = settled->measured();
         if (!pose)
-            return std::nullopt; // 还没收到过上报，或实测出了正向定义域
+            return std::nullopt; // 还没收到过上报，或实测出了族级范围
         return worldOf(*pose);
     }
 
@@ -198,6 +197,7 @@ public:
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation` 解出。
     // `worldOf` 的去程，只是**不造斗**。结果恒在反解值域内（水平 [0,360)、俯仰 [−90°,90°]）。
     // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个结果在不在自己的范围内。
+    // 范围上的"小解耦"（2026-09-15 用户）：本口只承诺族级范围 0~360 / ±90；官邸的范围按协议自定，两边不互抄数。
     // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可），同日**下放到族基**（用户：层次更准
     // ——它不碰 HandleT / CollectorT，只读安装标定，而标定是族级事实）。
     [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const
@@ -446,7 +446,7 @@ private:
     }
 
     // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
-    // 世界角走族基 worldOf（正向）；实测角出了正向定义域（at 不收）则记 NaN，曲线断开。俯仰越过 90° 照常换算。
+    // 世界角走族基 worldOf（正向）；实测角出了族级范围（at 不收，如 MCZT 俯仰 92°）则记 NaN，曲线断开。
     void plotAngles(const double tSec, const double pan, const double tilt)
     {
         constexpr double nan = std::numeric_limits<double>::quiet_NaN();
