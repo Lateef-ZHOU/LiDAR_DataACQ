@@ -132,16 +132,18 @@ struct SqafMoveMeta
 {
     enum class Mode
     {
-        Angle, // 按角度定位：用 target
+        Angle, // 按角度定位：用 pan / tilt
         Direc, // 按方向连续运动：用 dir + hSpeed/vSpeed
     };
 
-    Mode mode = Mode::Angle; // 标签在前：Angle 那一支可只写 `{.target = g}`
+    Mode mode = Mode::Angle; // 标签在前：Angle 那一支可只写 `{.pan = h, .tilt = v}`
 
     // ── Mode::Angle ──
-    // 目标位形。**类型即参考系**（2026-09-12）：从前是一只裸 `vector<double>`，世界角与云台角
-    // 同型、传反也编得过；现在它就是一台摆好的 PanTiltModel，两个分量各有具名读口。
-    PanTiltModel target{};
+    // 目标两轴角（云台系，°）。**2026-09-16 由 `PanTiltModel target` 改回两个具名 double**（用户：位形模型是给任务编排的
+    // 通用接口，官邸内部不必用它——设备页"前往角度"从前只为发两个数也得先摆一台位形再判空）。位形只在任务接口
+    // `target()` / `measured()` 那里现摆。参考系靠字段名说话：本 meta 只在云台系里用，世界角进不来。
+    double pan = 0.0;
+    double tilt = 0.0;
 
     // ── Mode::Direc ──
     // **方向是枚举、速度是两个无符号数**——协议本就是这三样（见 SqafVocab::buildMove），
@@ -156,7 +158,7 @@ struct SqafMoveMeta
 // **解帧与折窗已上移到官邸的常态灶**（2026-09-13 用户裁定）：`SqafDevice::decodeStream` 解一次
 // Pelco 应答、攒两轴滑窗，以字节交来四格 std::optional<double>；本类深拷进基类缓冲，按下标取回来判。
 // 判到位 = 两轴都静止（当前 == 上一次——设备同源同精度，严格 ==）+ Angle 模式再判贴近目标
-// （target/angleTol 从 meta/宪法取）。
+// （pan/tilt/angleTol 从 meta/宪法取）。
 // [2026-09-04 删] 曾有"按 PelcoFrame::Size 步长切帧"的循环（死码且防错了方向：逐帧折窗会让同批
 // 相邻两帧比较、几乎必然相等而误判到位）。解帧如今在官邸，那条教训照样适用于那边。
 //
@@ -217,8 +219,8 @@ public: // 恢复：本口之后仍是收集器的公开面
         if (!w[SlotV] || !w[SlotVPrev] || *w[SlotV] != *w[SlotVPrev])
             return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (PanTiltModel::panDistance(*w[SlotH], meta_.target.pan()) >= SqafConfig::angleTol || // 水平环形：跨零取圆周距离
-             std::abs(*w[SlotV] - meta_.target.tilt()) >= SqafConfig::angleTol))
+            (PanTiltModel::panDistance(*w[SlotH], meta_.pan) >= SqafConfig::angleTol || // 水平环形：跨零取圆周距离
+             std::abs(*w[SlotV] - meta_.tilt) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位
     }
@@ -237,12 +239,12 @@ public: // 恢复：本口之后仍是收集器的公开面
     }
 
     // 本次被命令去的位形。**只有角度定位档有**：方向键连动给的是方向枚举加两轴速度，
-    // 没有目标可言，返空。
+    // 没有目标可言，返空。位形在此现摆（任务接口）；两数出了位形范围同样返空。
     [[nodiscard]] std::optional<PanTiltModel> target() const override
     {
         if (meta_.mode != SqafMoveMeta::Mode::Angle)
             return std::nullopt;
-        return meta_.target;
+        return PanTiltModel::at(meta_.pan, meta_.tilt);
     }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
@@ -252,8 +254,8 @@ public: // 恢复：本口之后仍是收集器的公开面
     [[nodiscard]] static bool withinTravel(const SqafMoveMeta &m)
     {
         if (m.mode == SqafMoveMeta::Mode::Angle)
-            return m.target.pan() >= SqafConfig::panMin && m.target.pan() <= SqafConfig::panMax &&
-                   m.target.tilt() >= SqafConfig::tiltMin && m.target.tilt() <= SqafConfig::tiltMax;
+            return m.pan >= SqafConfig::panMin && m.pan <= SqafConfig::panMax &&
+                   m.tilt >= SqafConfig::tiltMin && m.tilt <= SqafConfig::tiltMax;
         return m.hSpeed <= SqafConfig::speedMax && m.vSpeed <= SqafConfig::speedMax;
     }
     // 意图 → 启动指令：按 mode 现场成词（定位双包 / 移动单包）。**不造斗**：设备页直发只要这一份字节。
@@ -262,7 +264,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     [[nodiscard]] static QList<QByteArray> startOf(const SqafMoveMeta &m)
     {
         if (m.mode == SqafMoveMeta::Mode::Angle)
-            return {SqafVocab::buildLongitude(m.target.pan()), SqafVocab::buildLatitude(m.target.tilt())};
+            return {SqafVocab::buildLongitude(m.pan), SqafVocab::buildLatitude(m.tilt)};
         return {SqafVocab::buildMove(m.dir, m.hSpeed, m.vSpeed)};
     }
     // 停机指令：让云台真正停转。

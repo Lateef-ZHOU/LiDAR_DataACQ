@@ -86,7 +86,7 @@ private:
     {
         if (!target)
             return nullptr; // 够不着：空份额往上走，失败路是响的（见族口那侧的注）
-        return makeCollector(SqafMoveMeta{.target = *target});
+        return makeCollector(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}); // 任务接口：位形 → 意图两数
     }
 
     // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → { 回显用 {h, v}，喂斗的四格滑窗 }。
@@ -163,14 +163,8 @@ private slots:
     // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafCollector::withinTravel / startOf）。
     void onGoAngle()
     {
-        const QString what = QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2);
-        const auto target = PanTiltModel::at(hAngle_.value(), vAngle_.value()); // 意图里存的是位形（SqafMoveMeta::target）
-        if (!target)
-        {
-            log().post(what + QStringLiteral("：角度出了位形范围，未下发"));
-            return;
-        }
-        issue(SqafMoveMeta{.target = *target}, what);
+        issue(SqafMoveMeta{.pan = hAngle_.value(), .tilt = vAngle_.value()},
+              QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2));
     }
     void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
     void onDirUp() { issueMove(SqafVocab::Up, 0, speedV()); }
