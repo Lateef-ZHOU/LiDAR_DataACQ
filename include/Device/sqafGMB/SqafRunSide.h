@@ -217,7 +217,7 @@ public: // 恢复：本口之后仍是收集器的公开面
         if (!w[SlotV] || !w[SlotVPrev] || *w[SlotV] != *w[SlotVPrev])
             return false; // 俯仰：同上
         if (meta_.mode == SqafMoveMeta::Mode::Angle &&
-            (std::abs(*w[SlotH] - meta_.target.pan()) >= SqafConfig::angleTol ||
+            (PanTiltModel::panDistance(*w[SlotH], meta_.target.pan()) >= SqafConfig::angleTol || // 水平环形：跨零取圆周距离
              std::abs(*w[SlotV] - meta_.target.tilt()) >= SqafConfig::angleTol))
             return false; // 停着但不在目标上（未启动/半途）：继续等
         return true;      // 到位

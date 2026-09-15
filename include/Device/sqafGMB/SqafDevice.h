@@ -8,7 +8,6 @@
 #include <QToolButton>
 #include "AppConfig.h"                            // 串口连接默认值
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
-#include "Device/DeviceBase/DeviceCoro.h"         // DeviceCoro / TryLock / RunAwaiter（自持云台测试协程）
 #include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
@@ -135,8 +134,9 @@ private:
     // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
     //   · 设备连接 —— 串口参数 + 连接 / 断开；
     //   · 设备控制 —— 方向与角度（九宫格点动 / 前往角度）、云台指令（预置位 / 自检 / 回传 / 查询）；族层在末尾补安装标定。
-    // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。测试协程自持一槽（角度 / 方向共用，
-    // 同一时刻只能一种）；与编排的互斥由设备锁天然保证，UI 不做门控。
+    // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。
+    // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
+    // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个；与在跑的任务也不互斥。任务里的自动控制仍走协程与锁。
     // ════════════════════════════════════════════════════════════════════════════
 private slots:
     void onSerialConnect()
@@ -156,25 +156,21 @@ private slots:
     void onQueryH() { sendQueryLongitude(); }
     void onQueryV() { sendQueryLatitude(); }
 
-    // 校验器已把两个输入框钉在本云台的作动范围内，故 `at` 恒有值。
+    // 校验器已把两个输入框钉在本云台的作动范围内。
     void onGoAngle()
     {
-        if (ready())
-            test_.reset(new DeviceCoro(runGoAngle(*PanTiltModel::at(hAngle_.value(), vAngle_.value()))));
+        issue({SqafVocab::buildLongitude(hAngle_.value()), SqafVocab::buildLatitude(vAngle_.value())},
+              QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2));
     }
-    void onDirLeftUp() { startDirec(SqafVocab::LeftUp, speedH(), speedV()); }
-    void onDirUp() { startDirec(SqafVocab::Up, 0, speedV()); }
-    void onDirRightUp() { startDirec(SqafVocab::RightUp, speedH(), speedV()); }
-    void onDirLeft() { startDirec(SqafVocab::Left, speedH(), 0); }
-    void onDirRight() { startDirec(SqafVocab::Right, speedH(), 0); }
-    void onDirLeftDown() { startDirec(SqafVocab::LeftDown, speedH(), speedV()); }
-    void onDirDown() { startDirec(SqafVocab::Down, 0, speedV()); }
-    void onDirRightDown() { startDirec(SqafVocab::RightDown, speedH(), speedV()); }
-    void onTestStop()
-    {
-        test_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
-        log().post(QStringLiteral("测试已停止"));
-    }
+    void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
+    void onDirUp() { issueMove(SqafVocab::Up, 0, speedV()); }
+    void onDirRightUp() { issueMove(SqafVocab::RightUp, speedH(), speedV()); }
+    void onDirLeft() { issueMove(SqafVocab::Left, speedH(), 0); }
+    void onDirRight() { issueMove(SqafVocab::Right, speedH(), 0); }
+    void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
+    void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
+    void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
+    void onStop() { issue({SqafVocab::buildStop()}, QStringLiteral("停止")); }
 
 private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
@@ -211,7 +207,7 @@ private:
             auto *btn = makeGridBtn(glyph);
             grid->addWidget(btn, row, col);
             connect(btn, &QToolButton::pressed, this, onPress);
-            connect(btn, &QToolButton::released, this, &SqafDevice::onTestStop);
+            connect(btn, &QToolButton::released, this, &SqafDevice::onStop);
         };
         addDir(QStringLiteral("↖"), 0, 0, &SqafDevice::onDirLeftUp);
         addDir(QStringLiteral("↑"), 0, 1, &SqafDevice::onDirUp);
@@ -223,7 +219,7 @@ private:
         addDir(QStringLiteral("↘"), 2, 2, &SqafDevice::onDirRightDown);
         auto *center = makeGridBtn(QStringLiteral("■"));
         grid->addWidget(center, 1, 1);
-        connect(center, &QToolButton::clicked, this, &SqafDevice::onTestStop);
+        connect(center, &QToolButton::clicked, this, &SqafDevice::onStop);
         section->addLayout(grid);
 
         auto *form = new QFormLayout;
@@ -239,7 +235,7 @@ private:
         testButtons->addWidget(stopNow);
         section->addLayout(testButtons);
         connect(goAngle, &QPushButton::clicked, this, &SqafDevice::onGoAngle);
-        connect(stopNow, &QPushButton::clicked, this, &SqafDevice::onTestStop);
+        connect(stopNow, &QPushButton::clicked, this, &SqafDevice::onStop);
 
         // ── 云台指令 ──
         section->addSubtitle(QStringLiteral("云台指令"));
@@ -285,60 +281,17 @@ private:
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
 
-    // 一槽：上一个测试没结束就不开新的（运行期守卫，不是控件门控）。
-    [[nodiscard]] bool ready()
+    // 直发一组命令（不起 run、不拿锁，见上方分区注）。发不出去时发送链自己记"未连接"。
+    void issue(const QList<QByteArray> &commands, const QString &what)
     {
-        if (test_ && !test_->done())
-        {
-            log().post(QStringLiteral("测试正在进行中"));
-            return false;
-        }
-        return true;
+        if (send(commands))
+            log().post(QStringLiteral("已下发：") + what);
     }
 
-    void startDirec(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
+    void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
-        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        if (ready())
-            test_.reset(new DeviceCoro(runDirec(dir, hSpeed, vSpeed)));
-    }
-
-    DeviceCoro runGoAngle(const PanTiltModel target)
-    {
-        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
-        {
-            log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
-        }
-        log().post(QString("前往角度 (%1°, %2°)…").arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
-        // 超时不出协程：看门狗在 Device 内换斗重发角度命令，故无重试环。
-        if ((co_await RunAwaiter{*this, makeCollector(SqafMoveMeta{.target = target})}).empty())
-        {
-            log().post(QStringLiteral("测试失败 / 设备断开 / 已取消"));
-            co_return false;
-        }
-        log().post(QStringLiteral("角度测试到位"));
-        co_return true;
-    }
-
-    // 方向运动靠硬限位自然终止；中途松开按键 → onTestStop → 取消。
-    DeviceCoro runDirec(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
-    {
-        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
-        {
-            log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
-        }
-        log().post(QString("方向运动：水平速度 %1，垂直速度 %2").arg(hSpeed).arg(vSpeed));
-        if ((co_await RunAwaiter{*this, makeCollector(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir,
-                                                                    .hSpeed = hSpeed, .vSpeed = vSpeed})})
-                .empty())
-        {
-            log().post(QStringLiteral("测试失败 / 设备断开 / 已取消"));
-            co_return false;
-        }
-        log().post(QStringLiteral("到限位停止"));
-        co_return true;
+        issue({SqafVocab::buildMove(dir, hSpeed, vSpeed)},
+              QString("方向运动（水平速度 %1，垂直速度 %2）").arg(hSpeed).arg(vSpeed));
     }
 
     // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
@@ -357,8 +310,5 @@ private:
                                    SqafConfig::tiltMax, log().poster()};
     IntParamForLineEdit preset_{QStringLiteral("预置位"), SqafConfig::presetDefault, SqafConfig::presetMin,
                                 SqafConfig::presetMax, log().poster()};
-
-    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
-    std::unique_ptr<DeviceCoro> test_;
 };
 

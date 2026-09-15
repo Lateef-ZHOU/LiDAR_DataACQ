@@ -190,8 +190,8 @@ public: // 恢复：本口之后仍是收集器的公开面
         if (!u[McztVocab::SlotPan] || !u[McztVocab::SlotTilt] || !u[McztVocab::SlotPanSpeed] ||
             !u[McztVocab::SlotTiltSpeed])
             return false; // 还没收到过任何有效帧：谈不上到位
-        const bool panDone = axisDone(pan_, *u[McztVocab::SlotPan], *u[McztVocab::SlotPanSpeed]);
-        const bool tiltDone = axisDone(tilt_, *u[McztVocab::SlotTilt], *u[McztVocab::SlotTiltSpeed]);
+        const bool panDone = axisDone(pan_, *u[McztVocab::SlotPan], *u[McztVocab::SlotPanSpeed], /*circular=*/true);
+        const bool tiltDone = axisDone(tilt_, *u[McztVocab::SlotTilt], *u[McztVocab::SlotTiltSpeed], /*circular=*/false);
         return panDone && tiltDone;
     }
 
@@ -304,9 +304,10 @@ private:
     // **单轴判据：只回答"这一轴对它自己那份要求交差了没"**，不越权替整帧下结论——合取在
     // feed 里。**目标取 start 槽**：定位角与扇扫起始角共用它，而扇扫恒不判到位，故此处只有
     // Position 这一支真读它。
-    // 形参取**基类引用**：本口只读 mode/start，两轴同法，没有按轴分岔的一行。
-    [[nodiscard]] static bool axisDone(const AxisMeta &m, const double measured,
-                                       const double speed) noexcept
+    // 形参取**基类引用**：本口只读 mode/start，两轴同法；唯一的分岔是 circular——水平轴是环形一周，
+    // 贴近目标要按圆周距离量（2026-09-15 实机：命令 0°、停在 359.97°）。
+    [[nodiscard]] static bool axisDone(const AxisMeta &m, const double measured, const double speed,
+                                       const bool circular) noexcept
     {
         const McztVocab::AxisCmd mode = m.mode();
         const double target = m.start();
@@ -320,7 +321,9 @@ private:
         case AxisCmd::Stop:
             return speed == 0.0;
         case AxisCmd::Position:
-            return speed == 0.0 && std::abs(measured - target) < McztConfig::angleTol;
+            return speed == 0.0 &&
+                   (circular ? PanTiltModel::panDistance(measured, target) : std::abs(measured - target)) <
+                       McztConfig::angleTol;
         case AxisCmd::Rotate:
         case AxisCmd::Scan:
             return false; // 无停止条件，只能被取消

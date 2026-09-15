@@ -6,7 +6,6 @@
 #include <QPushButton>
 #include <QString>
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
-#include "Device/DeviceBase/DeviceCoro.h"         // DeviceCoro / TryLock / RunAwaiter（自持运动协程）
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
@@ -142,59 +141,63 @@ private:
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
     //   · 设备控制 —— 速度、前往世界角（族口 moveTo）、前往水平 / 前往垂直、水平扇扫 / 水平循环 / 垂直扇扫、停止；
     //     族层在末尾补安装标定。
-    // **两轴动作走型号专有下单口 makeCollector(水平意图, 俯仰意图)**，逐轴独立：动一根轴时另一根给 Hold。
+    // **两轴动作按逐轴意图直接成帧**（McztCollector::buildFrame），逐轴独立：动一根轴时另一根给 Hold。
     // **水平扇扫用起点 / 终点两个独立输入，不用区间输入**：10→50 与 50→10 扫的是互补的两段（经过 0° 那段
     // 与不经过的那段），区间输入会把它们当成同一段（用户 2026-09-14）。垂直扇扫没有绕回问题，用区间输入。
-    // 扇扫 / 循环恒不判齐，只能点停止结束。同一时刻只跑一个动作（一槽）。BIT 状态字尚未解读，暂不显示。
+    // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
+    // 命令（包括停止）打断，测试阶段要的正是这个；与在跑的任务也不互斥。任务里的自动控制仍走协程与锁。
+    // BIT 状态字尚未解读，暂不显示。
     // ════════════════════════════════════════════════════════════════════════════
 private slots:
     void onGoWorld()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runGoWorld(worldAzimuth_.value(), worldElevation_.value())));
+        const auto target = WorldModel::at(worldAzimuth_.value(), worldElevation_.value());
+        if (!target)
+        {
+            log().post(QStringLiteral("目标角度不在世界系定义域内"));
+            return;
+        }
+        // 世界角 → 云台角（减安装标定 + 逆运动学）借族口 moveTo 造一只斗，只取它的启动命令直发。
+        const auto collector = moveTo(*target);
+        if (!collector)
+        {
+            log().post(QStringLiteral("前往失败：云台够不着这个世界角"));
+            return;
+        }
+        issue(collector->buildStart(), QString("前往世界角（方位 %1°，高度 %2°）")
+                                           .arg(worldAzimuth_.value(), 0, 'f', 2)
+                                           .arg(worldElevation_.value(), 0, 'f', 2));
     }
     void onGoPan()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runAxes(
-                makeCollector(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold()),
-                QString("前往水平 %1°").arg(pan_.value(), 0, 'f', 2), true)));
+        issue({McztCollector::buildFrame(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold())},
+              QString("前往水平 %1°").arg(pan_.value(), 0, 'f', 2));
     }
     void onGoTilt()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runAxes(
-                makeCollector(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value())),
-                QString("前往垂直 %1°").arg(tilt_.value(), 0, 'f', 2), true)));
+        issue({McztCollector::buildFrame(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value()))},
+              QString("前往垂直 %1°").arg(tilt_.value(), 0, 'f', 2));
     }
     void onPanScan()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runAxes(
-                makeCollector(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()),
-                              McztTiltMeta::hold()),
-                QString("水平扇扫 %1° → %2°").arg(panScan_.first(), 0, 'f', 2).arg(panScan_.second(), 0, 'f', 2),
-                false)));
+        issue({McztCollector::buildFrame(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()),
+                                         McztTiltMeta::hold())},
+              QString("水平扇扫 %1° → %2°").arg(panScan_.first(), 0, 'f', 2).arg(panScan_.second(), 0, 'f', 2));
     }
     void onPanRotate()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runAxes(makeCollector(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold()),
-                                              QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1), false)));
+        issue({McztCollector::buildFrame(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold())},
+              QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1));
     }
     void onTiltScan()
     {
-        if (ready())
-            run_.reset(new DeviceCoro(runAxes(
-                makeCollector(McztPanMeta::hold(),
-                              McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value())),
-                QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2),
-                false)));
+        issue({McztCollector::buildFrame(McztPanMeta::hold(),
+                                         McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value()))},
+              QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2));
     }
     void onStopMotion()
     {
-        run_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
-        log().post(QStringLiteral("已停止"));
+        issue({McztCollector::buildFrame(McztPanMeta::stop(), McztTiltMeta::stop())}, QStringLiteral("停止"));
     }
 
 private:
@@ -259,56 +262,11 @@ private:
         return section;
     }
 
-    // 一槽：上一个动作没结束就先点停止（运行期守卫，不是控件门控）。
-    [[nodiscard]] bool ready()
+    // 直发一组命令（不起 run、不拿锁，见上方分区注）。发不出去时发送链自己记"未连接"。
+    void issue(const QList<QByteArray> &commands, const QString &what)
     {
-        if (run_ && !run_->done())
-        {
-            log().post(QStringLiteral("上一个动作还在进行，先点停止"));
-            return false;
-        }
-        return true;
-    }
-
-    // 两轴意图下单：settles = 这个动作会不会自己到位（扇扫 / 循环不会，只能停止）。
-    DeviceCoro runAxes(std::shared_ptr<McztCollector> collector, const QString what, const bool settles)
-    {
-        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
-        {
-            log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
-        }
-        log().post(settles ? what + QStringLiteral("…") : what + QStringLiteral("（持续运动，点停止结束）"));
-        if ((co_await RunAwaiter{*this, std::move(collector)}).empty())
-        {
-            log().post(what + QStringLiteral("：失败 / 设备断开 / 已停止"));
-            co_return false;
-        }
-        log().post(what + QStringLiteral("：到位"));
-        co_return true;
-    }
-
-    DeviceCoro runGoWorld(const double azimuth, const double elevation)
-    {
-        if ((co_await TryLock{QStringLiteral("设备控制"), *this}).expired())
-        {
-            log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
-        }
-        const auto target = WorldModel::at(azimuth, elevation);
-        if (!target)
-        {
-            log().post(QStringLiteral("目标角度不在世界系定义域内"));
-            co_return false;
-        }
-        log().post(QString("前往世界角（方位 %1°，高度 %2°）…").arg(azimuth, 0, 'f', 2).arg(elevation, 0, 'f', 2));
-        if ((co_await RunAwaiter{*this, moveTo(*target)}).empty())
-        {
-            log().post(QStringLiteral("前往失败：云台够不着 / 设备断开 / 已停止"));
-            co_return false;
-        }
-        log().post(QStringLiteral("到位"));
-        co_return true;
+        if (send(commands))
+            log().post(QStringLiteral("已下发：") + what);
     }
 
     // 世界系角度输入范围的事实源：世界模型（三正交轴虚拟云台）的关节作动范围。"云台够不够得着"由族口
@@ -335,8 +293,5 @@ private:
                                         log().poster()};
     DoubleRangeForLineEdit tiltScan_{QStringLiteral("垂直扇扫（°）"), 10.0, 60.0, McztVocab::TiltAngleMin,
                                      McztVocab::TiltAngleMax, log().poster()};
-
-    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
-    std::unique_ptr<DeviceCoro> run_;
 };
 

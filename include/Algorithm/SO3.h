@@ -394,6 +394,16 @@ public:
     [[nodiscard]] double pan() const { return axis(0).value(); }
     [[nodiscard]] double tilt() const { return axis(1).value(); }
 
+    // 两个水平角之间的**真实角距离**（°，恒在 [0, 180]）。水平轴是环形一周，0° 与 360° 是同一处，直接相减在
+    // 跨零时会得出近 360° 的假距离——实机（2026-09-15）：命令 0°、停在 359.97°，差 359.97 实为 0.03。
+    // 算法（用户提出）：两角差的绝对值超过半周，就取 360 − |差|。先对 360 取模，入参带整圈也照样对。
+    // **俯仰不是环形**（行程一段），不走本口。静态：它不读位形，只是水平轴这一环形维度的度量。
+    [[nodiscard]] static double panDistance(const double a, const double b)
+    {
+        const double d = std::fmod(std::abs(a - b), 360.0);
+        return d > 180.0 ? 360.0 - d : d;
+    }
+
     // 朝向 → 本台位形。空 = 够不着（落到上半球之外，如负俯仰）。
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {

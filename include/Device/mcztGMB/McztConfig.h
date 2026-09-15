@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/mcztGMB/McztVocab.h" // 速度上限（默认值直取它，不另抄数）
 
 // ============================================================
 // McztConfig — MCZT46 云台常量店（编译期常量；型号夹宪法，对齐 SqafConfig / HfnlConfig）：
@@ -28,8 +29,9 @@ static constexpr int expectedDurationMs = 60000; // TODO[接机]: 按实测行�
 
 // ── UI 旋钮默认值 / 步距（型号页直读）────────────────────────────────────────
 // 范围直读 McztVocab 的量程常量，此处只补"默认停在哪"与"一格多大"。
-static constexpr double panSpeedDefault = 10.0; // °/s
-static constexpr double tiltSpeedDefault = 1.0; // °/s
+// 速度默认取协议上限（2026-09-15 用户定：水平 40°/s、俯仰 2°/s）。族口 moveTo（任务里的前往）也用这两个数。
+static constexpr double panSpeedDefault = McztVocab::PanSpeedMax;   // °/s
+static constexpr double tiltSpeedDefault = McztVocab::TiltSpeedMax; // °/s
 static constexpr double speedStep = 0.1;        // 协议分辨率即最小步距
 static constexpr double angleDefault = 0.0;     // 角度输入框默认值（°，两轴共用）
 static constexpr double angleStep = 0.01;       // 协议分辨率即最小步距
