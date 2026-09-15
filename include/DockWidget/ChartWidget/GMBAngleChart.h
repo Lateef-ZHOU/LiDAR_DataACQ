@@ -40,6 +40,7 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     void applyTheme();
@@ -60,6 +61,7 @@ private:
     std::array<QCPGraph *, kCurveCount> graphs_{}; // 由本 QCustomPlot 拥有；四条同 key
     QCPItemStraightLine *vLine_ = nullptr;
     QCPItemText *label_ = nullptr;
+    bool stale_ = false; // 隐藏期间来过新点、还没重画（切回可见时补画一次）
 };
 
 // ============================================================
@@ -68,19 +70,23 @@ private:
 
 inline GMBAngleChart::GMBAngleChart(QWidget *parent) : QCustomPlot(parent)
 {
-    // 四条各取一色；云台系实线、世界系虚线。
+    // 四条各取一色，**一律 1 px 实线、不抗锯齿**（2026-09-15 实机卡顿）：QCustomPlot 画宽于 1 px 的笔与虚线极慢——虚线要沿
+    // 整条折线逐段算点划，还用不上快速折线；从前世界系两条是 1.5 px 虚线，点数随时间涨满 10 分钟窗后每次重画都拖。
+    // 四色本就互不相同，图例足以区分，不再靠线型。
     const std::array<std::pair<QString, QPen>, kCurveCount> styles{{
-        {QStringLiteral("云台水平"), QPen(QColor(30, 144, 255), 1.5)},
-        {QStringLiteral("云台俯仰"), QPen(QColor(255, 100, 50), 1.5)},
-        {QStringLiteral("世界方位"), QPen(QColor(46, 160, 67), 1.5, Qt::DashLine)},
-        {QStringLiteral("世界高度"), QPen(QColor(148, 103, 189), 1.5, Qt::DashLine)},
+        {QStringLiteral("云台水平"), QPen(QColor(30, 144, 255), 1)},
+        {QStringLiteral("云台俯仰"), QPen(QColor(255, 100, 50), 1)},
+        {QStringLiteral("世界方位"), QPen(QColor(46, 160, 67), 1)},
+        {QStringLiteral("世界高度"), QPen(QColor(148, 103, 189), 1)},
     }};
     for (int i = 0; i < kCurveCount; ++i)
     {
         graphs_[i] = addGraph(xAxis, yAxis);
         graphs_[i]->setName(styles[i].first);
         graphs_[i]->setPen(styles[i].second);
+        graphs_[i]->setAntialiased(false);
     }
+    setPlottingHint(QCP::phFastPolylines, true);
 
     auto ticker = QSharedPointer<QCPAxisTickerDateTime>::create();
     ticker->setDateTimeFormat("HH:mm:ss");
@@ -128,7 +134,11 @@ inline void GMBAngleChart::append(const double tSec, const double pan, const dou
         graphs_[i]->data()->removeBefore(tSec - kWindowSec); // 滑出窗口的旧点（容器头部删除有预留，不整体搬移）
     }
     xAxis->setRange(tSec - kWindowSec, tSec);
-    replot(rpQueuedReplot);
+    // **不可见就只收数据、不重画**：两台云台各有一张图，切到别的页时它们照样每 0.5 s 重画一次，纯属白算。切回来时补画（showEvent）。
+    if (isVisible())
+        replot(rpQueuedReplot);
+    else
+        stale_ = true;
     emit appended(tSec, pan, tilt, azimuth, elevation);
 }
 
@@ -183,6 +193,16 @@ inline void GMBAngleChart::leaveEvent(QEvent *event)
 {
     QCustomPlot::leaveEvent(event);
     hideHover();
+}
+
+inline void GMBAngleChart::showEvent(QShowEvent *event)
+{
+    QCustomPlot::showEvent(event);
+    if (stale_)
+    {
+        stale_ = false;
+        replot(rpQueuedReplot); // 隐藏期间攒下的点，切回可见时补画一次
+    }
 }
 
 // 背景 / 轴 / 网格 / 图例随调色板（Base=底色、WindowText=前景），box + 虚线网格风格与其他 2D 图一致。
