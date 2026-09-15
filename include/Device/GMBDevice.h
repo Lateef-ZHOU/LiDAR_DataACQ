@@ -55,27 +55,24 @@
 //      · device —— 交出自己的 DeviceBase 面。**旁挂形制的必需口**：编排层拿族基指针要下单
 //        要加锁（TryLock 收 DeviceBase&）、要停机（等待器撤单调 DeviceBase 的虚口），而族基
 //        不在那条链上，只能由实现方把 this 交出来。
-//      · moveTo —— **下单 = 交出一只斗**（数据，不是行为）。编排层把它连同本族基一起交给
+//      · moveTo —— **下单 = 照一个云台位形交出一只斗**（数据，不是行为）；越出本台行程由官邸拒收（空份额）。编排层把它连同本族基一起交给
 //        `RunAwaiter<GMBDeviceBase>`。
 //      · begin  —— 启动那只斗。等待器在挂起成立后调它一次；返"设备收不收"。
 //        （2026-09-09：这两口从前是一口 `moveTo -> StartFn`，返的是一支擦除闭包。等待器改按族
 //        模板化后族基本身就是可存的类型，闭包遂无处可用，单据由行为变回数据。）
 //      · setMounting —— 安装标定。**验锁**，故是虚口（锁谓词住 DeviceBase，族基够不着）。
-//      · worldOf —— moveTo 的**逆**：到位斗 → 它实际指向的世界朝向。
-//      · sortTargets —— 给一批已下好单的斗算出行进顺序（交回下标，不动名单）。**静态**：排序依据全在斗身上
-//        （`commanded()`），本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
+//      · gimbalOf / worldOf —— 世界朝向 ⇄ 云台位形（含安装标定），一去一回，**两边都只认位形**。
+//      · sortTargets —— 给一批云台位形算出行进顺序（交回下标，不动名单）。**静态**：排序依据全在位形上，
+//        本口一个字都不读 this；写在这儿是因为这条规矩是族级的。
 //
 // **几何换算住本类**（2026-09-15 用户：下放到族基，层次更准）：`mounting_` 私有持有，`gimbalOf`（反解）/
 // `worldOf`（正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT / CollectorT。setMounting 要验锁，
 // 而锁谓词是 DeviceBase 的 protected、旁挂的族基够不着，故只留一个私有纯虚 `canWriteMounting` 交模板层兑现。
 // （2026-09-13 曾反过来把数据下沉到模板层、本类回纯接口，理由正是验锁；NVI 一问即解，数据回到族级。）
 //
-// **几何已整个离开本类**（2026-09-12，三步走完）：`solve` 先从公开族口降到私有、再下沉到族
-// 模板层、最后连名字都没了（内联进 `moveTo`）；`model()` 那道转发皮随之零客户，一并删除。
-// 每一步的推手都一样——**它的客户一个个找到了更直的路**：建表方改拿斗自报的 `commanded()`，
-// 于是排序不再需要换算；而换算的唯一剩余用户 `moveTo` 住在族模板层，直呼静态的
-// `PanTiltModel::fromOrientation` 即得，也就不需要谁替它转发。
-// 本类如今只保管"这台架在哪"这一件事实。
+// **收集器是收集器，位形是位形**（2026-09-15 用户）：族口里不再有"收斗、在里面取位形"的混合口——原先的
+// `worldOf(到位斗)` 已删、`sortTargets` 改收位形、`moveTo` 改收位形。从斗取位形（`measured()` / `commanded()`）
+// 是调用方的事；世界角 → 位形（gimbalOf）→ 排序（sortTargets）→ 造斗（moveTo，官邸查行程）各是一步。
 class GMBDeviceBase
 {
 public:
@@ -107,32 +104,18 @@ public:
         return true;
     }
 
-    // ── moveTo 的逆：到位斗 → 它**实际**指向的世界朝向 ───────────────────────────
-    // 调用面：编排层拿到位斗，换成世界朝向再交给采集卡的 consume——采集卡从此不认识云台斗。
-    // **读实测不读命令**（`measured()` 而非 `commanded()`）：风廓线要的是这一束真实指向哪儿，
-    // 到位判定容许的那点偏差也算进去。
-    // **空 = 答不出**：空份额、斗还没收到过上报，或实测出了位形范围（俯仰越过 ±180°，实机不会发生）。
-    // 实测俯仰越过 90°（如 MCZT 协议上沿 92°）照样换得出——那是位形环面的另一半（2026-09-15 PanTiltModel 按位形重定）。
-    // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。
-    // **本口是份额的使用端**：判空归这里（代客解引用禁令）。
-    [[nodiscard]] std::optional<WorldModel> worldOf(const std::shared_ptr<const GMBCollector> &settled) const
-    {
-        if (!settled)
-            return std::nullopt;
-        const auto pose = settled->measured();
-        if (!pose)
-            return std::nullopt; // 还没收到过上报，或实测出了位形范围
-        return worldOf(*pose);
-    }
-
-    // 正向本体：云台位形 → 世界朝向，R_世界 = R_安装 · R_云台。回程的翻滚是**被钉死的那个值**（双轴没有第三个
-    // 自由度），WorldModel 如实带着它；风廓线只读方位与高度，不受影响。角度图的实时世界角也走这里。
+    // ── 正向：云台位形 → 世界朝向，R_世界 = R_安装 · R_云台 ─────────────────────────
+    // 与 gimbalOf 一去一回，**两边都只认位形**。原先另有一个 `worldOf(到位斗)`，把"从斗取实测位形"与"位形换世界"
+    // 揉成一口（2026-09-15 用户：收集器与位形是两样东西），已删——编排层先 `measured()` 取实测位形，再调本口。
+    // 回程的翻滚是**被钉死的那个值**（双轴没有第三个自由度），WorldModel 如实带着它；风廓线只读方位与高度。
+    // 实测俯仰越过 90°（如 MCZT 协议上沿 92°）照样换得出——那是位形环面的另一半。
+    // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。角度图的实时世界角也走这里。
     [[nodiscard]] std::optional<WorldModel> worldOf(const PanTiltModel &pose) const
     {
         return WorldModel::fromOrientation(mounting_.toOrientation() * pose.toOrientation());
     }
 
-    // ── 给一批已下好单的斗算出**行进顺序** ──────────────────────────────────────
+    // ── 给一批云台位形算出**行进顺序** ──────────────────────────────────────────
     // **交回下标顺序，不交回排好的名单**（2026-09-13 用户裁定）：`order[k]` = 行进顺序里第 k 站是原名单的
     // 第几只（例：水平角 [25, 170, 47, 66] → 顺序 [0, 2, 3, 1]）。本口不动名单——建表方可能还有别的东西
     // 要按同一顺序走（比如与每束关联的采集卡斗），顺序交出去，谁要用谁照着取：`排好的[k] = 原[order[k]]`，
@@ -141,35 +124,29 @@ public:
     // 不必再求一次逆；使用端按它取值，几只关联名单都一样地 push_back，也能不重排直接遍历。名次要按
     // 名次写回，得先把目标名单撑到全长。两者互为逆排列，UI 无感。
     // 并列时按原先后（稳定排序），顺序恒是 0..n−1 的一个排列。
-    // **静态**：它一个字都不读 `this`——排序依据全在斗身上。写在本类里是因为这条规矩是**族级**
+    // **静态**：它一个字都不读 `this`——排序依据全在位形上。写在本类里是因为这条规矩是**族级**
     // 的（"云台该按什么顺序走"），不是某一台设备的属性。
     //
-    // **排序键取斗的 `commanded()` 水平角**，即云台系里转圈那根轴。
+    // **收位形，不收斗、也不收世界角**（2026-09-15 用户）：建表方（任务页 / 计划）先经 gimbalOf 把世界角换成位形，
+    // 本口排好序，再逐个 moveTo 造斗——超出行程由官邸在造斗时拒收。收斗是把"斗"与"位形"混成一件事（从前取
+    // `commanded()` 排序）；收世界角又会把换算糅进排序。
+    // **排序键取位形的水平角**，即云台系里转圈那根轴。
     // **为什么不按世界方位角排**：本云台无滑环，要紧的是那道**切口**落在哪。安装只要绕方位
     // 转一下，世界角与云台角的环序虽同、相位却被挪走了；安装再带上俯仰或翻滚，那个映射连单调
-    // 都不是。故排序键必须是云台系的——而**斗自己就说得出**，不必再向设备要一次换算（本口因此
-    // 既不需要安装标定也不需要装配模型，那两样正是 2026-09-12 得以把 `solve` 赶下模板层、把
-    // `model()` 整口删掉的原因）。
-    // 直接读 `pan()`：本族只有双轴 pan-tilt 云台（2026-09-13 写死，理由见 GMBDevice 类注），
-    // 从前绕"第一根轴就是转圈那根"去泛指任意云台，是在替一台还没遇到的设备说话。
+    // 都不是。故排序键必须是云台系的。
+    // 排序算法在位形概念下可能还要再议（俯仰越过 90° 那一支水平角差 180°；用户：此刻当黑盒），现行 = 水平角升序、稳定。
     //
-    // **空 = 名单里有排不了的**：空份额（`moveTo` 够不着时返的正是空），或斗没有单一目标
-    // （扇扫 / 循环 / 方向键连动——那几档谈不上"先去哪后去哪"）。整批作废，**而且是在任何
-    // 东西动起来之前**：这正是建表这一步存在的主要理由。
+    // **空 = 名单里有空位形**（解不出），整批作废，**而且是在任何东西动起来之前**。
     [[nodiscard]] static std::optional<QList<qsizetype>>
-    sortTargets(const QList<std::shared_ptr<const GMBCollector>> &collectors)
+    sortTargets(const QList<std::optional<PanTiltModel>> &configs)
     {
         QList<std::pair<double, qsizetype>> keyed; // (排序键, 原下标)
-        keyed.reserve(collectors.size());
-        for (qsizetype i = 0; i < collectors.size(); ++i)
+        keyed.reserve(configs.size());
+        for (qsizetype i = 0; i < configs.size(); ++i)
         {
-            const auto &c = collectors[i];
-            if (!c)
-                return std::nullopt; // 空份额 = 那一束够不着
-            const auto target = c->commanded();
-            if (!target)
-                return std::nullopt; // 没有单一目标：排不了
-            keyed.emplace_back(target->pan(), i);
+            if (!configs[i])
+                return std::nullopt; // 空位形 = 那一束解不出
+            keyed.emplace_back(configs[i]->pan(), i);
         }
         std::stable_sort(keyed.begin(), keyed.end(),
                          [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -181,23 +158,24 @@ public:
         return order;
     }
 
-    // 下单：把"指向世界的这个方向"造成一只斗交出来。
-    // 下单：把"指向世界的这个方向"造成一只斗交出来。
-    // 调用面 `co_await RunAwaiter{gmb, gmb.moveTo(world)}`。
-    // **收的是世界角，不是作动量**（2026-09-11 改）：换算连同安装标定一并归本族，调用方遂不必
-    // 认识 GimbalModel，也不必知道这台云台架得正不正。
-    // **够不着就返空份额**：`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。
-    // 建表方要**在东西动起来之前**就知道，把这批份额交给 `sortTargets`——空份额在那里当场作废。
+    // 下单：照一个**云台位形**造一只斗交出来。调用面 `co_await RunAwaiter{gmb, gmb.moveTo(位形)}`。
+    // **收位形**（2026-09-15 由收世界角改）：世界角 → 位形归族基 gimbalOf，调用方先换、先排序，再下单。
+    // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。
+    // 建表方要**在东西动起来之前**就知道：排好序后逐个造斗，任一为空即计划无效。
+    // **形参带着 optional 那一格**（本仓铁律"代客解引用"）：gimbalOf 交出的就是一格 optional，原样递下去，空 = 解不出。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) = 0;
+    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> moveTo(const std::optional<PanTiltModel> &target) = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation` 解出。
     // `worldOf` 的去程，只是**不造斗**。交出的是位形（水平 [0,360)、俯仰 (−180°,180°]），按剩余翻滚选支。
     // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个位形在不在自己的范围内（"小解耦"：两边不互抄数）。
     // 2026-09-15 从 moveTo 里拆出（用户：云台控制不需要结果，直接发指令即可），同日**下放到族基**（用户：层次更准
     // ——它不碰 HandleT / CollectorT，只读安装标定，而标定是族级事实）。
+    // **世界目标的翻滚只决定选哪支**：反解两支第三轴方向都与目标一致，常规架设剩余翻滚远小于 90°，恒取 |俯仰| ≤ 90°
+    // 那支；越过 ±90°（如倒装）才换支。**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度——对一束激光
+    // 无所谓（光没有翻滚），换成有朝向的载荷（相机像旋、偏振轴）就要命。
     [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const
     {
         return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
@@ -232,7 +210,7 @@ private:
 
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
-//    族口在此一律 final：`device` / `moveTo` / `worldOf` / `setMounting` / `begin` / `stop`，以及常态灶
+//    族口在此一律 final：`device` / `moveTo` / `begin` / `stop`（`gimbalOf` / `worldOf` / `setMounting` 住族基、非虚），以及常态灶
 //    `onStream`（画角度图、交回喂斗字节）。这些是**族级管线与机制层词汇，官邸本不该认识**。
 //    官邸只剩两个可变点：`makeMoveCollector`（给我一只斗）与 `decodeStream`（把一口上行解开）；
 //    设备页另有两个：`makeConnectionSection` / `makeControlSection`（2026-09-14）。
@@ -269,35 +247,17 @@ public:
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
-    // 族口落地（final：管线是族级不变量，型号无权改）。本口只剩"造哪只斗"这一个决定，
-    // 造完即入堆交出——份额一路只读上行，等待器与设备各持一份。
+    // 族口落地（final：管线是族级不变量，型号无权改）。本口只剩"造哪只斗"这一个决定——交给官邸的
+    // makeMoveCollector（它查本台行程），造完即入堆、擦到族基份额交出。
+    // **不是薄转发**：makeMoveCollector 返具体收集器型（只能住模板层），族基要的是族份额——擦除落在这里。
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点（型号专属 Dock）同样
     // 有资格调——覆写降级成私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变
     // 点**留的，不是给族口留的。
-    //
-    // **世界目标的第三个分量（翻滚）给多少都一样**：指向是 S² 上的一点、朝向是 SO(3) 上的一
-    // 点，同一指向的全部朝向构成陪集 R·SO(2)，而 SO(3)/SO(2) ≅ S²——翻滚正是那根纤维的坐标。
-    // 反解（`PanTiltModel::fromOrientation`）的两支第三轴方向都与目标一致，目标翻滚**只决定选哪支**：常规架设剩余翻滚
-    // 远小于 90°，恒取 |俯仰| ≤ 90° 那支，{pan, tilt} 对目标翻滚不敏感；剩余翻滚越过 ±90°（如倒装）才换到另一支（2026-09-15）。
-    // 反过来**云台自己的翻滚不是自由量而是被钉死的**：双轴只有两个自由度，指向用掉两个就没得
-    // 剩——基座水平时它恒为 0，基座一歪它就成了 pan/tilt 的一个确定函数，且无法选择。
-    // 对一束激光无所谓（光没有翻滚）；换成有朝向的载荷（相机像旋、偏振轴）这一条就要命。
-    // ── 换算在 gimbalOf 里（下方紧邻），本口只把结果交给造斗 ─────────────────────
-    //     R_云台 = R_安装⁻¹ · R_世界(目标)，再由本台的装配模型反解。
-    // **世界系本身也是一台云台**（三正交轴虚拟云台）：安装标定与世界目标都是它的作动量，
-    // 故两者都经同一个 `toOrientation` 变成朝向，减法就是一次矩阵乘。
-    // **真逆运动学不在这儿**：它住各模型自己的静态 `fromOrientation`，gimbalOf 只做"减去安装
-    // 姿态"那一步。反解直呼 `PanTiltModel::fromOrientation(...)`，得到的就是**具体型**的位姿
-    // ——没有下行转型，也没有一次堆分配。
-    // （这三行一度是一个具名的 `solve`，2026-09-12 连同它一并删掉：唯一的用户就是本口，
-    //  而一层只有一个用户的薄转发不如摊开——两轮之前它还是公开族口，两轮之内降到私有、
-    //  再降到不存在，每一步都是因为它的客户一个个找到了更直的路。
-    //  2026-09-15 又拆回一口 `gimbalOf`：第二个用户出现了——设备页的"前往世界角"只要一帧命令、不要斗。）
-    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const WorldModel &worldTarget) final
+    // （2026-09-15 起收位形：世界角 → 位形的换算与安装标定整个留在族基 gimbalOf，本口不再碰几何。）
+    [[nodiscard]] std::shared_ptr<const GMBCollector> moveTo(const std::optional<PanTiltModel> &target) final
     {
-        // **原物递交，不代客解引用**（本仓铁律）：算出来的是一格 optional，就把那一格整个交
-        // 下去。判空是**造斗方**的事——空位形只有一种造法（造不出来），那句话该由它自己说。
-        return this->makeMoveCollector(gimbalOf(worldTarget));
+        // **原物递交，不代客解引用**（本仓铁律）：判空是**造斗方**的事——空位形只有一种造法（造不出来）。
+        return this->makeMoveCollector(target);
     }
 
 private:
@@ -409,9 +369,9 @@ private:
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返具体收集器型，故必须住在模板层。
-    // 注意形参是**云台位形**不是世界朝向——换算那一步已在 moveTo 里做完。
+    // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程同样返空份额。
     //
-    // **形参带着 optional 那一格**（2026-09-12，本仓铁律"代客解引用害人害己"）：空 = 够不着，
+    // **形参带着 optional 那一格**（2026-09-12，本仓铁律"代客解引用害人害己"）：空 = 解不出位形，
     // 此时**返空份额**——而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
     // 代价如实记：这一句守卫每台官邸各写一遍，而它表达的是**族级**不变量。换来的是调用点没有
     // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。

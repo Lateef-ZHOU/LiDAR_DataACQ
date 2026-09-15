@@ -13,7 +13,7 @@
 #include "Device/DAQCollector.h"          // 采集卡族收集器标签（consume 的成品那一半）
 #include "Device/DAQDevice.h"             // DAQDeviceBase（族级设备口）
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
-#include "Device/GMBCollector.h"          // 云台族收集器（到位斗，交 worldOf 换世界朝向）
+#include "Device/GMBCollector.h"          // 云台族收集器（到位斗：读 measured() 实测位形）
 #include "Device/GMBDevice.h"             // GMBDeviceBase
 #include "RUNManager/RunPlan.h"           // FixedAxisPlan / FourAxisPlan
 
@@ -47,7 +47,7 @@
 // 如 LidarQ450）——同一任务两台同型号卡从此不撞名。
 //
 // **安装标定不再由本类写**：从前每次开始采集都先 setMounting（旧 UI 的忠实照搬，注里挂着 TODO）；
-// 如今标定在设备页"安装标定"里设，本类只读（经 moveTo / worldOf）。
+// 如今标定在设备页"安装标定"里设，本类只读（经 gimbalOf / worldOf）。
 //
 // **寿命**：协程持设备引用，本对象必须先于设备析构（窗口成员序：装配根在前、任务在后）。
 // ============================================================
@@ -138,7 +138,7 @@ private:
     [[nodiscard]] bool planValid(const bool valid)
     {
         if (!valid)
-            showMsg_("计划无效：目标角越界，或经安装标定换算后云台够不着，已拒绝开始");
+            showMsg_("计划无效：目标角越界、解不出云台位形，或位形超出云台行程，已拒绝开始");
         return valid;
     }
 
@@ -176,13 +176,15 @@ private:
         return orders;
     }
 
-    // 逐卡交付：云台斗先经族口 worldOf 换成世界朝向（算一次，全卡共用——同一束同一个指向）。
+    // 逐卡交付：先从到位斗读出实测位形，再经族基 worldOf 换成世界朝向（算一次，全卡共用——同一束同一个朝向）。
+    // 两步分开写：收集器是收集器、位形是位形（2026-09-15 用户）。等待器交回的名单非空时斗必有值，判空只判位形。
     // 设备与它的成品在名单里成对，不靠下标对号。验锁在 consume 内。
     static void deliver(const std::weak_ptr<const DeviceLock> &lock, const DaqOrders &framed,
                         const GmbOrders &moved, const GMBDeviceBase &gmb,
                         const std::optional<QString> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
-        const auto pose = gmb.worldOf(moved[0].collector);
+        const auto measured = moved[0].collector->measured();                               // 斗 → 实测位形
+        const auto pose = measured ? gmb.worldOf(*measured) : std::optional<WorldModel>{}; // 位形 → 世界朝向
         for (const auto &o : framed)
             o.dev.consume(lock, o.collector, pose, saveRoot,
                           AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);
