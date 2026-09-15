@@ -46,7 +46,7 @@ inline constexpr int DownReservedOff = 24; // 3 字节预留，恒零
 inline constexpr int DownChecksumOff = 27;
 inline constexpr int DownTailOff = 28;
 
-// 上行（伺服 → 主机）20 字节，**200Hz 自动上报**：
+// 上行（伺服 → 主机）20 字节，协议写 **200Hz 自动上报**（2026-09-15 实机抓包间隔约 10 ms，≈100 Hz）：
 //   [0..1] 帧头 | [2..3] BIT 状态 | [4..5] 方位速度 | [6..9] 方位角度
 //   [10..11] 俯仰速度 | [12..15] 俯仰角度 | [16] 预留 | [17] 累加和 | [18..19] 帧尾
 // （解析归后续的收集器，此处只把布局钉下来——协议数字唯一住协议层。）
@@ -57,6 +57,13 @@ inline constexpr int UpPanAngleOff = 6;
 inline constexpr int UpTiltSpeedOff = 10;
 inline constexpr int UpTiltAngleOff = 12;
 inline constexpr int UpChecksumOff = 17;
+// **上行累加和的实测区间是 [2, 15)，不是协议写的 [2, 17)**（2026-09-15 实机两帧反推，用户抓包）：
+//   EB90 0000 0000 000062B9 0000 00000009 00 [1B] 146F —— 62+B9 = 0x11B → 1B（协议算法得 24）
+//   EB90 0000 0000 00002EE0 0000 00001770 00 [25] 146F —— 2E+E0+17 = 0x125 → 25（协议算法得 95；再去掉 17 得 0E，不符）
+// 即伺服**没把字节 15（俯仰角最低字节）算进去**；字节 16 是预留位，两帧都为 0，算不算进去无从分辨——取 [2,15)，
+// 恰是"校验字节前两个字节不算"。**残余风险**：若伺服哪天在预留位填了非零值、而它其实参与求和，这里会误拒；
+// 届时解帧诊断日志会带出原始字节。协议文档（v1.0）的"不含帧头帧尾自身"一句与实机不符，待厂家确认。
+inline constexpr int UpChecksumEnd = 15;
 inline constexpr int UpTailOff = 18;
 
 // 上行 BIT 状态位（大端 quint16，位号即协议表的"NN 位"；表里留空的位不列）。
@@ -151,8 +158,9 @@ inline constexpr double TiltAngleMax = 92.0;
 [[nodiscard]] inline double Code2TiltSpeed(const quint16 code) { return code / 10.0; }
 [[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return code / 100.0; }
 
-// ── 累加和：不含帧头帧尾自身、也不含自己，取低 8 位（上下行同法，故收 [first, last) 半开
-//    区间——下行是 [2,27)，上行是 [2,17)）。
+// ── 累加和：逐字节求和取低 8 位，收 [first, last) 半开区间。
+//    下行按协议取 [2,27)；**上行按实机取 [2,15)**（见 UpChecksumEnd 的注）。下行未改：若伺服校验下行也是
+//    "校验字节前两个字节不算"，那两个字节（25、26）是恒零的预留位，结果与协议一致——但伺服是否真这么校验，要发命令实测。
 [[nodiscard]] inline quint8 checksum(const quint8 *first, const quint8 *last)
 {
     quint32 sum = 0;
@@ -183,8 +191,8 @@ inline constexpr int SlotTiltSpeed = 3;
         return std::nullopt; // 帧头不对
     if (p[UpTailOff] != TailHi || p[UpTailOff + 1] != TailLo)
         return std::nullopt; // 帧尾不对
-    if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumOff))
-        return std::nullopt; // 累加和不符（[2,17)——不含帧头帧尾、不含自身）
+    if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumEnd))
+        return std::nullopt; // 累加和不符（实测区间 [2,15)，见 UpChecksumEnd）
     std::array<double, 4> u{};
     u[SlotPan] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
     u[SlotTilt] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));

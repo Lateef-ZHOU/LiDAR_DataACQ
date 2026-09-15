@@ -126,8 +126,8 @@ private:
         if (raw.size() == McztVocab::UpSize)
         {
             const auto *p = reinterpret_cast<const quint8 *>(raw.constData());
-            const quint8 expected = McztVocab::checksum(p + McztVocab::UpStatusOff, p + McztVocab::UpChecksumOff);
-            msg += QStringLiteral("；按协议算的累加和 %1，帧里是 %2")
+            const quint8 expected = McztVocab::checksum(p + McztVocab::UpStatusOff, p + McztVocab::UpChecksumEnd);
+            msg += QStringLiteral("；按实测规则算的累加和 %1，帧里是 %2")
                        .arg(expected, 2, 16, QLatin1Char('0'))
                        .arg(p[McztVocab::UpChecksumOff], 2, 16, QLatin1Char('0'));
         }
