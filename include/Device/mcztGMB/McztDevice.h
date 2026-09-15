@@ -169,7 +169,7 @@ private:
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
         auto *card = new PcapNetworkCard(IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
                                          IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
-                                         MAC{}, log().poster()); // 伺服 MAC 未知：连上后由 ARP 学到
+                                         std::nullopt, log().poster()); // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上
         section->addWidget(card);
         connect(card, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
         connect(card, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
