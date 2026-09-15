@@ -19,6 +19,8 @@ namespace SqafConfig {
     // （**消费者**：PanTiltModel 的范围是图册的基本域、不冒充设备行程（见其类注）。这四个数今天的去处是
     //  UI 的角度输入校验器，与官邸 makeCollector 的行程检查（2026-09-15 起：超出即不造斗）。基本域已放宽到
     //  俯仰 ±90°，本卡俯仰只到 0°~90°——两者本就不是一回事。）
+    // 俯仰 0°~90° **有实测依据**（2026-09-15 用户用方向键连动试过）：转到 0° 与 90° 都会自己停下，像是硬限位。
+    // 本卡没有协议文档，编码能表示整圈，行程以这次实测为准。
     static constexpr double panMin = 0.0;   // 水平轴——UI 角度输入框的上下限
     static constexpr double panMax = 360.0;
     static constexpr double tiltMin = 0.0;  // 俯仰轴
