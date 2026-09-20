@@ -285,6 +285,15 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
     return U.transpose() * R * U;
 }
 
+// ── 退化（奇异）的完整分类：**奇异 ⟺ 第一根轴与第三根轴共线** ──────────────────
+// 三轴链 E = R₁(θ₁)·R₂(θ₂)·R₃(θ₃)，中间那根轴把首尾两根拧到共线时，首尾就只剩一个自由度：
+//   · **Tait–Bryan（三轴互异，本模型 x-y-z）**：θ₂ = ±90° 时首尾共线。+90° 只定 θ₁+θ₃，−90° 只定 θ₃−θ₁。
+//   · **Euler（首尾同轴，如 z-x-z）**：θ₂ = 0° 或 180° 时首尾共线。0° 定 θ₁+θ₃，180° 定 θ₁−θ₃。
+//   本仓两个模型都是 Tait–Bryan，故**只有中间轴 ±90° 这一族**；将来真加了 Euler 型子类，
+//   按同一条规矩办即可：**把第三轴的量折进与它共线的那根（三轴链里就是第一根），第三轴取 0**，
+//   同向相加、反向相减。（双轴的 PanTiltModel 不在此列：位形环面 → SO(3) 是单射，位形本身从不含糊；
+//   它的极点分支治的是"剩余翻滚判支"在那里失效，不是位形多解。）
+//
 // **两极是多解不是无解**（2026-09-20 用户裁定）：θ₂ = ±90° 时 cos θ₂ = 0，常规两式用到的
 // E(1,2)/E(2,2)/E(0,1)/E(0,0) 同时趋零，atan2 退化成 atan2(0,0)——数值上是噪声，而数学上是
 // **一族解**：θ₂ = +90° 只定 θ₁+θ₃，θ₂ = −90° 只定 θ₃−θ₁。既然是多解，就该在算法层收成**一个
@@ -296,7 +305,11 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 {
     constexpr double R2D = 180.0 / SO3::kPi;
-    constexpr double kPoleCos = 1e-9; // |cos θ₂| 到此即认作两极（与 PanTiltModel 同一道门槛）
+    // **带宽取 ±0.2°，不是"正好 90°"**（2026-09-20 用户裁定）：严格的 90° 谁也到不了——浮点会丢精度，
+    // 设备更有误差。落在带内就按极点收，换来的是读数**稳定**：带外 0.05° 处俯仰动一点方位就甩几十度。
+    // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(0.2°)，
+    // 实测见探针；指向误差不超过 2·sin(0.2°) ≈ 0.4°，且只发生在"光已经指着天顶"的时候）。
+    constexpr double kPoleCos = 3.4906585e-3; // = sin(0.2°) = cos(89.8°)
     const LinAlg::Mat3 E = jointBasis(R);
     const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2)); // sin θ₂
     const double c2 = std::hypot(E(0, 0), E(0, 1));                             // |cos θ₂|
@@ -435,7 +448,8 @@ public:
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
         constexpr double R2D = 180.0 / SO3::kPi;
-        constexpr double kPoleCos = 1e-9; // |cos t| 低于它按两极处理（浮点下的 90° 算出来约 6e-17）
+        // 带宽同 intrinsicXYZ（±0.2°，见那里的长注）：命令路径上同样不该让 pan 在天顶附近乱甩。
+        constexpr double kPoleCos = 3.4906585e-3; // = sin(0.2°)：|cos t| 低于它按两极处理
         PanTiltModel m;
         const LinAlg::Mat3 E = m.jointBasis(R);
         const double s = E(0, 2);                      // sin t

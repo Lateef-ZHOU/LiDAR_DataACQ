@@ -15,10 +15,10 @@
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "GMBAngleChart.h"                 // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
 #include <QFormLayout>
-#include <QPushButton>
 #include "AppConfig.h"                     // 安装标定输入框的默认值与范围
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
-#include "Params/ParamForLineEdit.h"        // 安装标定输入框
+#include "Params/ParamForLineEdit.h"
+#include "Params/ParamLayout.h"        // 安装标定输入框
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -264,16 +264,18 @@ public:
         status->addWidget(new AngleReadoutCard(angleChart_));
 
         auto *control = makeControlSection();
+        // **改动即设定，没有"设定"按钮**（2026-09-20 用户：实际用起来老是忘了按）。三个输入框任一提交
+        // 即写标定；写不进（被占用 / 越界）由 applyMounting 记日志——与"UI 不做交互门控"一致：不禁控件，只拒并出声。
         control->addSubtitle(QStringLiteral("安装标定"));
         auto *form = new QFormLayout;
-        form->addRow(mountAzimuth_.label(), mountAzimuth_.edit());
-        form->addRow(mountElevation_.label(), mountElevation_.edit());
-        form->addRow(mountRoll_.label(), mountRoll_.edit());
-        auto *apply = new QPushButton(QStringLiteral("设定标定"));
-        form->addRow(apply);
+        addParamRow(form, mountAzimuth_);
+        addParamRow(form, mountElevation_);
+        addParamRow(form, mountRoll_);
         control->addLayout(form);
-        // PMF，receiver = 本设备：按钮先亡（设备页先析构）则连接随之断开。
-        QObject::connect(apply, &QPushButton::clicked, this, &GMBDevice::applyMounting);
+        // PMF，receiver = 本设备：设备页先析构则连接随之断开。valueEdited(double) → 无参槽。
+        QObject::connect(&mountAzimuth_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+        QObject::connect(&mountElevation_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+        QObject::connect(&mountRoll_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
 
         return {connection, status, control};
     }
