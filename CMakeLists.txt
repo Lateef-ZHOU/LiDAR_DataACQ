@@ -46,7 +46,6 @@ set(CMAKE_PREFIX_PATH
         "C:/CPPLibrary/Qt/6.11.2/${QT_COMPILER_SUFFIX}"
         "C:/CPPLibrary/NPCap"
         "C:/CPPLibrary/VTK"
-        "C:/CPPLibrary/QCustomPlot"
         "C:/CPPLibrary/libserialport"
 )
 
@@ -72,7 +71,6 @@ set(VTK_COMPONENTS
         InteractionStyle
 )
 find_package(VTK REQUIRED COMPONENTS ${VTK_COMPONENTS})
-find_package(QCustomPlot REQUIRED)
 
 # ============================================================
 # 头文件
@@ -247,7 +245,6 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickWidgets
-        QCustomPlot::qcustomplot
         NPCap::wpcap
         NPCap::Packet
         libserialport::libserialport

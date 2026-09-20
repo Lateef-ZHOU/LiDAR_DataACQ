@@ -225,6 +225,11 @@ protected:
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 
+    // 子类在裁剪区内追加自己的图元（网格 / 边框 / 曲线 / 悬停线之外的东西，如风羽）。
+    // firstIndex = 头一个可用的子节点下标；**返回追加了几个节点**，基类据此知道从哪儿开始清理多余的。
+    // 曲线走 series_ 就够的图表不必理它。
+    virtual int drawExtra(QSGNode *, int, const QRectF &) { return 0; }
+
     void hoverMoveEvent(QHoverEvent *event) override
     {
         const QRectF r = plotRect();
@@ -459,8 +464,11 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
         }
         node->markDirty(QSGNode::DirtyGeometry);
     }
-    // 上一帧可能留下更多曲线节点（系列数变少了），多余的收成 0 顶点
-    for (int i = static_cast<int>(series_.size()) + 1; i < clip->childCount(); ++i)
+    // 子类的额外图元接在悬停线之后
+    const int firstExtra = static_cast<int>(series_.size()) + 1;
+    const int used = firstExtra + drawExtra(clip, firstExtra, r);
+    // 上一帧可能留下更多节点（系列数变少、额外图元变少），多余的收成空
+    for (int i = used; i < clip->childCount(); ++i)
         lineNode(clip, i, fg_, 0, QSGGeometry::DrawLines);
 
     return root;
