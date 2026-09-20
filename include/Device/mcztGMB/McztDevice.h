@@ -96,15 +96,22 @@ private:
 
     // [worker] BIT 状态字 → 报警日志（协议：故障 / 限位 / 告警各占一位）。**只在变化时记**——上报 100~200Hz，逐帧记会
     // 淹没日志：新置位的记"云台报警"，清除的记"报警解除"。出生态全零 = 无报警，故上电即带着的报警在首帧就记。
-    // 协议表里留空的位不认（不在 StatusNames 里），它们变了也不记。
+    // **协议表没列的位也记**（2026-09-20 实机反查：俯仰压到限位却一条报警都没有，而当时"没列的位不认"，
+    // 于是分不清是伺服没置位、还是置了我们不认的位——这种"看不见"本身就是缺陷）。没名字的按原始值记一条
+    // 「未列位 0xNNNN」，至少让设备的异常状态是**响的**。
     void logStatusChange(const quint16 status)
     {
         const auto names = [](const quint16 bits)
         {
+            quint16 named = 0;
+            for (const auto &[bit, name] : McztVocab::StatusNames)
+                named |= bit;
             QStringList list;
             for (const auto &[bit, name] : McztVocab::StatusNames)
                 if (bits & bit)
                     list << QString::fromUtf8(name);
+            if (const auto rest = static_cast<quint16>(bits & ~named); rest != 0)
+                list << QStringLiteral("未列位 0x%1").arg(rest, 4, 16, QLatin1Char('0'));
             return list.join(QStringLiteral("、"));
         };
         const QString raised = names(static_cast<quint16>(status & ~status_));
