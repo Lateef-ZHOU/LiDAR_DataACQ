@@ -4,6 +4,8 @@
 #include <memory>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
+#include <QWidget>
 #include <QObject>
 #include <QPointer>
 #include <QRegularExpression>
@@ -51,6 +53,9 @@ public:
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QLineEdit *firstEdit() const { return firstEdit_; }
     [[nodiscard]] QLineEdit *secondEdit() const { return secondEdit_; }
+    // 控件出借口的统一形状（2026-09-20）：摆放归 Params/ParamLayout.h 的工厂，调用点因此从全仓 47 处
+    // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
+    [[nodiscard]] QList<QWidget *> editors() const { return {firstEdit_, secondEdit_}; }
 
 protected:
     virtual void onFirstCommit() = 0;

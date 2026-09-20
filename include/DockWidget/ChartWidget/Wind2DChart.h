@@ -1,11 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <functional>
-#include <initializer_list>
 #include <utility>
 #include <QColor>
-#include <QFont>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QList>
 #include <QPointF>
@@ -15,6 +12,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include "Params/ParamLayout.h"
 #include "Params/RangeForSlider.h"
 #include "QuickChartHost.h"
 #include "QuickChartItem.h"
@@ -190,40 +188,9 @@ inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, cons
     connect(cnrPanel_, &QuickChartItem::hoverEnded, wsPanel_, &QuickChartItem::clearHover);
     applyDistRange(); // 按初始参数立好两块面板的范围（面板出生即是可画的完整状态）
 
-    // 底部控件条：每组「上 label + 下并排编辑框」为一列，组间竖线分隔，整体一行。
-    // 列宽随 label / 编辑框较宽者自适应 → label 可写得更详细。
-    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
-        QFont lf = label->font();
-        lf.setBold(true);
-        label->setFont(lf); // 提示词加粗
-        auto *w = new QWidget;
-        auto *gv = new QVBoxLayout(w);
-        gv->setContentsMargins(0, 0, 0, 0);
-        gv->setSpacing(2);
-        gv->addWidget(label);
-        auto *ge = new QHBoxLayout;
-        ge->setContentsMargins(0, 0, 0, 0);
-        for (QWidget *e : editors) ge->addWidget(e);
-        gv->addLayout(ge);
-        return w;
-    };
-    const auto sep = [] {
-        auto *line = new QFrame;
-        line->setFrameShape(QFrame::VLine);
-        line->setFrameShadow(QFrame::Sunken);
-        return line;
-    };
-    auto *ctrl = new QWidget;
-    auto *hc = new QHBoxLayout(ctrl);
-    hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(dist_.label(), {dist_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(ws_.label(), {ws_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(cnr_.label(), {cnr_.slider()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(new QuickChartHost(root_), 1); // 两块图撑满上方
-    v->addWidget(ctrl);
+    v->addWidget(controlStrip(dist_, ws_, cnr_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 }

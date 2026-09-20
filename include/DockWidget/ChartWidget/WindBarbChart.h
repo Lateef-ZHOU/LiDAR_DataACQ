@@ -2,13 +2,10 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <initializer_list>
 #include <limits>
 #include <vector>
 #include <QColor>
 #include <QDateTime>
-#include <QFont>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QQuickItem>
 #include <QSGGeometryNode>
@@ -19,6 +16,7 @@
 
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
+#include "Params/ParamLayout.h"
 #include "Params/RangeForSlider.h"
 #include "QuickChartHost.h"
 #include "QuickChartItem.h"
@@ -441,39 +439,9 @@ inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightM
     connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::applyWindow);
     applyWindow(); // 初始按当前参数立好窗口
 
-    // 底部控件条：时间窗 | 高度范围 | 最多风羽(横向|纵向)，各为一列「上 label + 下编辑框」，竖线分隔，一行。
-    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
-        QFont lf = label->font();
-        lf.setBold(true);
-        label->setFont(lf); // 提示词加粗
-        auto *w = new QWidget;
-        auto *gv = new QVBoxLayout(w);
-        gv->setContentsMargins(0, 0, 0, 0);
-        gv->setSpacing(2);
-        gv->addWidget(label);
-        auto *ge = new QHBoxLayout;
-        ge->setContentsMargins(0, 0, 0, 0);
-        for (QWidget *e : editors) ge->addWidget(e);
-        gv->addLayout(ge);
-        return w;
-    };
-    const auto sep = [] {
-        auto *line = new QFrame;
-        line->setFrameShape(QFrame::VLine);
-        line->setFrameShadow(QFrame::Sunken);
-        return line;
-    };
-    auto *ctrl = new QWidget;
-    auto *hc = new QHBoxLayout(ctrl);
-    hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(timeMin_.label(), {timeMin_.edit()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(height_.label(), {height_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(maxBarbs_.label(), {maxBarbs_.firstEdit(), maxBarbs_.secondEdit()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(new QuickChartHost(barb_), 1);
-    v->addWidget(ctrl);
+    v->addWidget(controlStrip(timeMin_, height_, maxBarbs_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 }

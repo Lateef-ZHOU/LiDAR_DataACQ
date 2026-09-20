@@ -20,10 +20,7 @@
 #include <vtkWarpScalar.h>
 #include <algorithm>
 #include <functional>
-#include <initializer_list>
 #include <utility>
-#include <QFont>
-#include <QFrame>
 #include <QShowEvent>
 #include <QHBoxLayout>
 #include <QString>
@@ -33,6 +30,7 @@
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "Params/ListForComboBox.h"
 #include "Params/RangeForLineEdit.h"
+#include "Params/ParamLayout.h"
 #include "Params/RangeForSlider.h"
 
 // ============================================================
@@ -379,43 +377,11 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::applyColorMap);
 
-    // 底部控件条：距离门 | 频率值 | 功率谱 | 颜色图，各为一列「上 label + 下编辑框」，竖线分隔，一行。
-    const auto column = [](QWidget *label, std::initializer_list<QWidget *> editors) {
-        QFont lf = label->font();
-        lf.setBold(true);
-        label->setFont(lf); // 提示词加粗
-        auto *w = new QWidget;
-        auto *gv = new QVBoxLayout(w);
-        gv->setContentsMargins(0, 0, 0, 0);
-        gv->setSpacing(2);
-        gv->addWidget(label);
-        auto *ge = new QHBoxLayout;
-        ge->setContentsMargins(0, 0, 0, 0);
-        for (QWidget *e : editors) ge->addWidget(e);
-        gv->addLayout(ge);
-        return w;
-    };
-    const auto sep = [] {
-        auto *line = new QFrame;
-        line->setFrameShape(QFrame::VLine);
-        line->setFrameShadow(QFrame::Sunken);
-        return line;
-    };
-    auto *ctrl = new QWidget;
-    auto *hc = new QHBoxLayout(ctrl);
-    hc->setContentsMargins(8, 4, 8, 4);
-    hc->addWidget(column(row_.label(), {row_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(col_.label(), {col_.slider()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(val_.label(), {val_.lowerEdit(), val_.upperEdit()}), 1);
-    hc->addWidget(sep());
-    hc->addWidget(column(cmap_.label(), {cmap_.combo()}), 1);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(panel_, 1); // GL 面板撑满上方
-    v->addWidget(ctrl);
+    v->addWidget(controlStrip(row_, col_, val_, cmap_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 
     // **初始化两边各做一次**（2026-09-14 用户裁定）：面板构造体已自己立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。

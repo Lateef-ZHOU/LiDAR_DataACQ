@@ -2,6 +2,8 @@
 #include <functional>
 #include <type_traits>
 #include <QLabel>
+#include <QList>
+#include <QWidget>
 #include <QObject>
 #include <QPointer>
 
@@ -39,6 +41,9 @@ public:
 
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] RangeSlider *slider() const { return slider_; }
+    // 控件出借口的统一形状（2026-09-20）：摆放归 Params/ParamLayout.h 的工厂，调用点因此从全仓 47 处
+    // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
+    [[nodiscard]] QList<QWidget *> editors() const { return {slider_}; }
 
 protected:
     // rangeChanged 的虚槽：TBase<T> override 里做 T 化 + 发具体信号 + 消息（详见 RangeForSlider<T>）。
