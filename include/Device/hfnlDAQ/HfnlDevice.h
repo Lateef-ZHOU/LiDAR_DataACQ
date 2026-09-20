@@ -21,7 +21,7 @@
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器 + 规格
 #include <functional>
 #include "Device/hfnlDAQ/HfnlWorker.h" // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
-#include "QCP2DBase.h"     // 2D 风速 | CNR
+#include "Wind2DChart.h"   // 2D 风速 | CNR
 #include "VTK3DBase.h"     // 3D 功率谱
 #include "WindBarbChart.h" // 风羽图
 
@@ -83,10 +83,10 @@ public:
         auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
         connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DBase::updateSpectrum);
         connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DBase::updateSpectrum);
-        connect(&w, &HfnlWorker::homWSReady, &hom2D_, &QCP2DBase::updateWS);
-        connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &QCP2DBase::updateCNR);
-        connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &QCP2DBase::updateWS);
-        connect(&w, &HfnlWorker::cdlCNRReady, &cdl2D_, &QCP2DBase::updateCNR);
+        connect(&w, &HfnlWorker::homWSReady, &hom2D_, &Wind2DChart::updateWS);
+        connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &Wind2DChart::updateCNR);
+        connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &Wind2DChart::updateWS);
+        connect(&w, &HfnlWorker::cdlCNRReady, &cdl2D_, &Wind2DChart::updateCNR);
         connect(&w, &HfnlWorker::homProfileReady, &homBarb_, &WindBarbChart::appendColumn);
         connect(&w, &HfnlWorker::cdlProfileReady, &cdlBarb_, &WindBarbChart::appendColumn);
 
@@ -233,8 +233,8 @@ private:
     // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
     VTK3DBase hom3D_;
     VTK3DBase cdl3D_;
-    QCP2DBase hom2D_;
-    QCP2DBase cdl2D_;
+    Wind2DChart hom2D_;
+    Wind2DChart cdl2D_;
     WindBarbChart homBarb_;
     WindBarbChart cdlBarb_;
 

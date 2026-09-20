@@ -300,7 +300,7 @@ inline void VTK3DPanel::applyTheme() const {
 }
 
 // ============================================================
-// VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 QCP2DBase / WindBarbChart）
+// VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
 // IS-A QWidget：竖直排列 [ VTK3DPanel 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
 // **简单封装**：自持参数与最近一帧原始谱份额、摆控件；距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData。
@@ -355,7 +355,7 @@ private:
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
-    VTK3DPanel *panel_;            // 布局接管所有权（同 QCP2DBase 的两块面板）
+    VTK3DPanel *panel_;            // 布局接管所有权（同 Wind2DChart 的两块面板）
     bool stale_ = false;           // 隐藏期间来过新谱 / 新范围，切回可见时补推
 };
 

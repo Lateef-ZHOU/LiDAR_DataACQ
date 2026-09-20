@@ -137,10 +137,10 @@ public:
         QList<QPointF> points;
     };
 
-    // 悬停读数：吸附到的数据 x + 要显示的多行文字
+    // 悬停读数：吸附到的数据坐标（落在哪根轴上由 hoverOnY_ 定）+ 要显示的多行文字
     struct HoverInfo
     {
-        double x = 0.0;
+        double at = 0.0;
         QString text;
     };
 
@@ -163,6 +163,21 @@ public:
         refresh();
     }
 
+    // ── 悬停联动（并排两块图共用一根轴时用；PMF 直连，receiver = 对方 → 析构自动断连）──
+    // 外部推来的坐标只显示、不回发，免得两边互推成环。
+    void applyHover(const double coord)
+    {
+        hover_ = hoverProbe(coord);
+        refresh();
+    }
+    void clearHover()
+    {
+        if (!hover_)
+            return;
+        hover_.reset();
+        refresh();
+    }
+
     // ── 文字层要读的只读口（不开 friend——本仓库 friend 已全栈归零）──
     [[nodiscard]] const ChartAxis &xAxis() const { return xAxis_; }
     [[nodiscard]] const ChartAxis &yAxis() const { return yAxis_; }
@@ -170,18 +185,25 @@ public:
     [[nodiscard]] const std::optional<HoverInfo> &hover() const { return hover_; }
     [[nodiscard]] QColor foreground() const { return fg_; }
     [[nodiscard]] QColor background() const { return bg_; }
+    [[nodiscard]] bool yOnRight() const { return yOnRight_; }
 
-    // 绘图区（去掉给刻度文字与标题留的边距）
+    // 绘图区（去掉给刻度文字与标题留的边距）。纵轴文字靠右时两侧边距对调。
     [[nodiscard]] QRectF plotRect() const
     {
-        const QRectF r(kMarginLeft, kMarginTop, width() - kMarginLeft - kMarginRight,
-                       height() - kMarginTop - kMarginBottom);
+        const double left = yOnRight_ ? kMarginNarrow : kMarginWide;
+        const double right = yOnRight_ ? kMarginWide : kMarginNarrow;
+        const QRectF r(left, kMarginTop, width() - left - right, height() - kMarginTop - kMarginBottom);
         return r.isValid() ? r : QRectF();
     }
 
+signals:
+    // 鼠标在本图上移动 / 离开（坐标在吸附轴上）。并排联动时接到对方的 applyHover / clearHover。
+    void hoverMoved(double coord);
+    void hoverEnded();
+
 protected:
-    static constexpr double kMarginLeft = 64.0;
-    static constexpr double kMarginRight = 12.0;
+    static constexpr double kMarginWide = 64.0;   // 有刻度文字与轴标题的那一侧
+    static constexpr double kMarginNarrow = 12.0; // 另一侧
     static constexpr double kMarginTop = 12.0;
     static constexpr double kMarginBottom = 46.0;
 
@@ -189,6 +211,8 @@ protected:
     ChartAxis yAxis_;
     QList<Series> series_;
     double lineWidth_ = 1.5;
+    bool hoverOnY_ = false;  // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
+    bool yOnRight_ = false;  // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
 
     // 数据 / 范围变了：几何与文字都要重来。
     void refresh()
@@ -198,7 +222,7 @@ protected:
             labels_->update();
     }
 
-    // 子类给悬停读数：把鼠标处的数据 x 吸附到一个采样点并给出文字；空 = 不显示
+    // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 
     void hoverMoveEvent(QHoverEvent *event) override
@@ -207,13 +231,20 @@ protected:
         if (r.isEmpty() || !r.contains(event->position()))
         {
             clearHover();
+            emit hoverEnded();
             return;
         }
-        hover_ = hoverProbe(xAxis_.fromPixel(event->position().x(), r.left(), r.right()));
-        refresh();
+        const double coord = hoverOnY_ ? yAxis_.fromPixel(event->position().y(), r.bottom(), r.top())
+                                       : xAxis_.fromPixel(event->position().x(), r.left(), r.right());
+        applyHover(coord);
+        emit hoverMoved(coord);
     }
 
-    void hoverLeaveEvent(QHoverEvent *) override { clearHover(); }
+    void hoverLeaveEvent(QHoverEvent *) override
+    {
+        clearHover();
+        emit hoverEnded();
+    }
 
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override
     {
@@ -226,14 +257,6 @@ protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
 
 private:
-    void clearHover()
-    {
-        if (!hover_)
-            return;
-        hover_.reset();
-        refresh();
-    }
-
     // 取（必要时新建）parent 下第 index 个几何节点，并设好颜色与顶点数。
     // **按下标取而不是记成员指针**：场景图随时可能销毁整棵节点树，记指针就要处理悬空。
     static QSGGeometryNode *lineNode(QSGNode *parent, int index, const QColor &color, int vertexCount,
@@ -421,9 +444,18 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
         if (hover_)
         {
             QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
-            const auto x = static_cast<float>(xAxis_.toPixel(hover_->x, r.left(), r.right()));
-            v[0].set(x, static_cast<float>(r.top()));
-            v[1].set(x, static_cast<float>(r.bottom()));
+            if (hoverOnY_) // 吸附在纵轴上 → 画一条横线
+            {
+                const auto y = static_cast<float>(yAxis_.toPixel(hover_->at, r.bottom(), r.top()));
+                v[0].set(static_cast<float>(r.left()), y);
+                v[1].set(static_cast<float>(r.right()), y);
+            }
+            else
+            {
+                const auto x = static_cast<float>(xAxis_.toPixel(hover_->at, r.left(), r.right()));
+                v[0].set(x, static_cast<float>(r.top()));
+                v[1].set(x, static_cast<float>(r.bottom()));
+            }
         }
         node->markDirty(QSGNode::DirtyGeometry);
     }
@@ -457,19 +489,26 @@ inline void ChartLabelLayer::paint(QPainter *painter)
     painter->setFont(font);
     const QFontMetricsF metrics(font);
 
-    // 纵轴刻度（右对齐贴着绘图区左沿）
+    // 纵轴刻度（默认右对齐贴着绘图区左沿；靠右摆时改成左对齐贴着右沿）
+    const bool yRight = owner_->yOnRight();
     for (const double t : owner_->yAxis().ticks(QuickChartItem::kYTickTarget))
     {
         const double y = owner_->yAxis().toPixel(t, r.bottom(), r.top());
-        painter->drawText(QRectF(0.0, y - 8.0, r.left() - 6.0, 16.0), Qt::AlignRight | Qt::AlignVCenter,
+        const QRectF box = yRight ? QRectF(r.right() + 6.0, y - 8.0, width() - r.right() - 6.0, 16.0)
+                                  : QRectF(0.0, y - 8.0, r.left() - 6.0, 16.0);
+        painter->drawText(box, (yRight ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter,
                           owner_->yAxis().label(t));
     }
-    // 横轴刻度（居中挂在绘图区下沿）
+    // 横轴刻度（居中挂在绘图区下沿）。两端那个往里收，免得被控件边界切半或跟邻座的图挤在一起。
     for (const double t : owner_->xAxis().ticks(QuickChartItem::kXTickTarget))
     {
         const double x = owner_->xAxis().toPixel(t, r.left(), r.right());
-        painter->drawText(QRectF(x - 40.0, r.bottom() + 4.0, 80.0, 16.0), Qt::AlignHCenter | Qt::AlignTop,
-                          owner_->xAxis().label(t));
+        QRectF box(x - 40.0, r.bottom() + 4.0, 80.0, 16.0);
+        if (box.left() < 0.0)
+            box.moveLeft(0.0);
+        if (box.right() > width())
+            box.moveRight(width());
+        painter->drawText(box, Qt::AlignHCenter | Qt::AlignTop, owner_->xAxis().label(t));
     }
     // 轴标题
     if (!owner_->xAxis().title.isEmpty())
@@ -478,15 +517,15 @@ inline void ChartLabelLayer::paint(QPainter *painter)
     if (!owner_->yAxis().title.isEmpty())
     {
         painter->save();
-        painter->translate(14.0, r.center().y());
+        painter->translate(yRight ? width() - 14.0 : 14.0, r.center().y());
         painter->rotate(-90.0);
         painter->drawText(QRectF(-r.height() / 2.0, -9.0, r.height(), 18.0), Qt::AlignCenter, owner_->yAxis().title);
         painter->restore();
     }
 
-    // 图例（绘图区右上角）
+    // 图例（绘图区右上角）。只有一条曲线时不画——轴标题已经说清是什么了。
     const QList<QuickChartItem::Series> &series = owner_->series();
-    if (!series.isEmpty())
+    if (series.size() > 1)
     {
         double legendWidth = 0.0;
         for (const auto &s : series)

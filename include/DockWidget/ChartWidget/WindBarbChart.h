@@ -319,7 +319,7 @@ inline void WindBarbPlottable::drawLegendIcon(QCPPainter *painter, const QRectF 
 // WindBarbPanel — 风羽图容器（QCustomPlot，X=时间 / Y=高度）
 //
 // 一张图一个 WindBarbPlottable（自持环形矩阵）。本类是画布：建轴（时间轴 DateTime ticker、高度轴米）、主题。
-// **数据 / 窗口 / 重绘三件分开**（2026-09-14 与 QCP2DPanel 对齐），由 WindBarbChart 自由组合：
+// **数据 / 窗口 / 重绘三件分开**（2026-09-14 与当时的 QCP2DPanel 对齐），由 WindBarbChart 自由组合：
 //   · appendColumn(时刻, 列)：QDateTime 转秒后交图元追加一列，不重绘。
 //   · setWindow(...)：只设窗口，不重绘——
 //       时间窗「最近 N 分钟」：xRange = [max(数据起, 数据末 − N·60), 数据末]（跟着最新一列走，故数据到了也要重设）；
@@ -342,7 +342,7 @@ public:
         xAxis->setLabel("时间");
         yAxis->setLabel("高度 (m)");
         axisRect()->setupFullAxesBox(true); // 四边 Box，与 2D 风速/CNR 图一致
-        applyTheme();                       // 暗/浅主题随调色板（同 QCP2DPanel）
+        applyTheme();                       // 暗/浅主题随调色板
     }
 
 public:
@@ -372,7 +372,7 @@ public:
     }
 
 protected:
-    // 主题切换（暗/浅）→ 重新上色，同 QCP2DPanel。
+    // 主题切换（暗/浅）→ 重新上色。
     void changeEvent(QEvent *event) override
     {
         QCustomPlot::changeEvent(event);

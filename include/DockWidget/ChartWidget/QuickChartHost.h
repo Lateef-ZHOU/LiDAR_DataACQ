@@ -36,8 +36,8 @@ public:
     // 代价：放弃 D3D11。只要 VTK 还在，这个开关就钉死。
     static void prepareApplication() { QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL); }
 
-    // item 交出即归本宿主（QQuickWidget 接管根对象的寿命）。
-    explicit QuickChartHost(QuickChartItem *item, QWidget *parent = nullptr) : QQuickWidget(parent), item_(item)
+    // item 交出即归本宿主（QQuickWidget 接管根对象的寿命）。根可以是一张图，也可以是装着几张图的容器。
+    explicit QuickChartHost(QQuickItem *item, QWidget *parent = nullptr) : QQuickWidget(parent), item_(item)
     {
         QSurfaceFormat surface = format();
         surface.setSamples(4); // 多重采样：粗曲线是自己摊的三角形，抗锯齿只能靠它
@@ -58,7 +58,7 @@ protected:
             applyTheme();
     }
 
-    [[nodiscard]] QuickChartItem *item() const { return item_; }
+    [[nodiscard]] QQuickItem *item() const { return item_; }
 
 private:
     void applyTheme()
@@ -69,9 +69,19 @@ private:
         const QColor grid(qRound(bg.red() * 0.72 + fg.red() * 0.28), qRound(bg.green() * 0.72 + fg.green() * 0.28),
                           qRound(bg.blue() * 0.72 + fg.blue() * 0.28));
         setClearColor(bg);
-        if (item_)
-            item_->setColors(bg, fg, grid);
+        themeTree(item_, bg, fg, grid);
     }
 
-    QuickChartItem *item_; // 根对象，归 QQuickWidget
+    // 根底下可能不止一张图（并排的两块），逐个推——不是 QuickChartItem 的节点跳过，继续往下找。
+    static void themeTree(QQuickItem *node, const QColor &bg, const QColor &fg, const QColor &grid)
+    {
+        if (!node)
+            return;
+        if (auto *chart = qobject_cast<QuickChartItem *>(node))
+            chart->setColors(bg, fg, grid);
+        for (auto *child : node->childItems())
+            themeTree(child, bg, fg, grid);
+    }
+
+    QQuickItem *item_; // 根对象，归 QQuickWidget
 };

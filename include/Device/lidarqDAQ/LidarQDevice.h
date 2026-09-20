@@ -21,7 +21,7 @@
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
 #include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/lidarqDAQ/LidarQWorker.h" // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
-#include "QCP2DBase.h"     // 2D 风速 | CNR
+#include "Wind2DChart.h"   // 2D 风速 | CNR
 #include "VTK3DBase.h"     // 3D 功率谱
 #include "WindBarbChart.h" // 风羽图
 #include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器
@@ -71,8 +71,8 @@ public:
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
         connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DBase::updateSpectrum);
-        connect(&w, &LidarQWorker::wsReady, &wind2D_, &QCP2DBase::updateWS);
-        connect(&w, &LidarQWorker::cnrReady, &wind2D_, &QCP2DBase::updateCNR);
+        connect(&w, &LidarQWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
+        connect(&w, &LidarQWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
         connect(&w, &LidarQWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
 
         // 设备页标签页的标题（设备页取 windowTitle）。
@@ -242,7 +242,7 @@ private:
 
     // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
     VTK3DBase spec3D_;
-    QCP2DBase wind2D_;
+    Wind2DChart wind2D_;
     WindBarbChart barb_;
 
     // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──

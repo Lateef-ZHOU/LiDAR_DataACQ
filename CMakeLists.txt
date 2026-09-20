@@ -154,7 +154,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/Acq/DirectoryPicker.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/Wind2DChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/GMBAngleChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartItem.h
