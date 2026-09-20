@@ -285,11 +285,25 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
     return U.transpose() * R * U;
 }
 
+// **两极是多解不是无解**（2026-09-20 用户裁定）：θ₂ = ±90° 时 cos θ₂ = 0，常规两式用到的
+// E(1,2)/E(2,2)/E(0,1)/E(0,0) 同时趋零，atan2 退化成 atan2(0,0)——数值上是噪声，而数学上是
+// **一族解**：θ₂ = +90° 只定 θ₁+θ₃，θ₂ = −90° 只定 θ₃−θ₁。既然是多解，就该在算法层收成**一个
+// 确定的代表**，而不是把烂摊子丢给显示层去判"解不出"：取 **θ₃ = 0，把它折进 θ₁**，
+// 两支合成一式 θ₁ = atan2(sinθ₂·E(1,0), E(1,1))——与 PanTiltModel::fromOrientation 的极点分支同源。
+// 于是同一个朝向恒得同一组三角，正反解在两极也闭合。
+// **注意它治的是"正好在极点"**：离极点还有零点零几度时公式并不退化、解是唯一的，但方位角对指向的
+// 条件数会炸（高度 89.95° 时俯仰动 0.05°、方位甩 44°）。那是这套参数化的固有性质，不是缺陷。
 inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 {
-    const LinAlg::Mat3 E = jointBasis(R);
     constexpr double R2D = 180.0 / SO3::kPi;
-    const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2));
+    constexpr double kPoleCos = 1e-9; // |cos θ₂| 到此即认作两极（与 PanTiltModel 同一道门槛）
+    const LinAlg::Mat3 E = jointBasis(R);
+    const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2)); // sin θ₂
+    const double c2 = std::hypot(E(0, 0), E(0, 1));                             // |cos θ₂|
+    if (c2 <= kPoleCos)
+        return {SO3::Wrap360(std::atan2(e02 * E(1, 0), E(1, 1)) * R2D), // θ₁（θ₃ 已折进来）
+                std::asin(e02) * R2D,                                   // θ₂ = ±90°
+                0.0};                                                   // θ₃ 取 0 作代表
     return {SO3::Wrap360(std::atan2(-E(1, 2), E(2, 2)) * R2D), // θ₁
             std::asin(e02) * R2D,                              // θ₂
             std::atan2(-E(0, 1), E(0, 0)) * R2D};              // θ₃
