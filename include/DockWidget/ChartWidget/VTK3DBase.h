@@ -328,6 +328,8 @@ public slots:
 protected:
     // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧钳值 + Render 纯属白算，设备一多就是几倍的浪费。
     // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
+    // **Quick 那三张图不需要这套**（Qt 自己会在重新可见时补画，实测见 QuickChartItem.h 的头注）；
+    // 本图要，因为 Render() 是我们自己调的。前提"showEvent 里 isVisible() 已是 true"同日实测成立。
     void showEvent(QShowEvent *event) override
     {
         QWidget::showEvent(event);
