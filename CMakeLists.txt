@@ -53,6 +53,9 @@ set(CMAKE_PREFIX_PATH
 # 寻找依赖
 find_package(Qt6 REQUIRED COMPONENTS
         Widgets
+        Qml
+        Quick
+        QuickWidgets
 )
 
 # libserialport（同步阻塞串口 I/O，取代 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头/库/配置映射）
@@ -154,6 +157,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QCP2DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/GMBAngleChart.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartItem.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartHost.h
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
@@ -239,6 +244,9 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 
 target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Widgets
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickWidgets
         QCustomPlot::qcustomplot
         NPCap::wpcap
         NPCap::Packet

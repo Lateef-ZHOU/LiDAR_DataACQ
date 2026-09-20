@@ -1,0 +1,522 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <QColor>
+#include <QDateTime>
+#include <QFont>
+#include <QFontMetricsF>
+#include <QList>
+#include <QPainter>
+#include <QPointF>
+#include <QQuickItem>
+#include <QQuickPaintedItem>
+#include <QRectF>
+#include <QSGFlatColorMaterial>
+#include <QSGGeometryNode>
+#include <QSGNode>
+#include <QString>
+#include <QStringList>
+
+// ============================================================
+// QuickChartItem.h —— 2D 图表的共用底座（Qt Quick 场景图自绘，取代 QCustomPlot）
+//
+// **为什么自绘**（2026-09-20 定案，见记忆 project-qml-migration）：QCP 只有 QWidget、没有 QQuickItem，
+// 外壳一旦 QML 化它就只能当 widget 岛。而风羽图那种自定义图元 QtGraphs 也装不下 ⇒ 轴 / 刻度 / 网格 / 映射
+// 这套反正要写一遍 ⇒ 写完给三张 2D 图共用，QtGraphs 一处也用不上。
+//
+// 本文件三件：
+//   · ChartAxis       —— 值↔像素映射 + nice-number 取刻度 + 刻度文字（线性轴 / 时间轴两种）。纯数据。
+//   · ChartLabelLayer —— 文字层（QQuickPaintedItem）：刻度文字、轴标题、图例、悬停读数。
+//                        **只在范围 / 数据 / 悬停变化时重画**，不随帧刷——文字用 QPainter 最省事，
+//                        密集曲线才值得走几何节点。
+//   · QuickChartItem  —— 几何层（QQuickItem）：网格、边框、各条曲线、悬停竖线，全在 QSGGeometryNode 里。
+//
+// **线宽**：RHI 下 glLineWidth 一律按 1 处理，粗线必须自己摊成三角形。故曲线走 DrawTriangles，
+// 每段两个三角形；**不做接头**——采样密、线又细，缺角看不见。网格 / 边框这类 1 px 线仍走 DrawLines。
+// 抗锯齿由宿主给 QQuickWidget 开多重采样（见 QuickChartHost.h）。
+//
+// **主题**：QQuickItem 没有调色板，颜色由宿主按 QPalette 推进来（setColors）。
+//
+// **不必设 stale 标志**：控件不可见时 Qt 根本不来画（从前 QCP 版要自己判 isVisible + showEvent 补画）。
+// ============================================================
+
+// ------------------------------------------------------------
+// ChartAxis —— 一根轴：范围 + 标题 + 是不是时间轴
+// ------------------------------------------------------------
+struct ChartAxis
+{
+    double lo = 0.0;
+    double hi = 1.0;
+    QString title;
+    bool timeAxis = false; // true: lo/hi 是 epoch 秒，刻度按时间阶梯取、文字是 HH:mm:ss
+
+    [[nodiscard]] double span() const { return hi - lo; }
+
+    // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
+    [[nodiscard]] double toPixel(const double v, const double pxLo, const double pxHi) const
+    {
+        const double s = span();
+        return s == 0.0 ? pxLo : pxLo + (v - lo) / s * (pxHi - pxLo);
+    }
+
+    [[nodiscard]] double fromPixel(const double px, const double pxLo, const double pxHi) const
+    {
+        return pxHi == pxLo ? lo : lo + (px - pxLo) / (pxHi - pxLo) * span();
+    }
+
+    // 取刻度：线性轴按 1/2/5×10^k，时间轴按秒 / 分 / 时的常用阶梯（免得出现"每 37 秒"这种刻度）。
+    [[nodiscard]] QList<double> ticks(const int maxCount) const
+    {
+        QList<double> out;
+        if (!(span() > 0.0) || maxCount < 2)
+            return out;
+        const double rough = span() / maxCount;
+        double step;
+        if (timeAxis)
+        {
+            static constexpr double kLadder[] = {1,   2,   5,    10,   15,   30,    60,    120,   300,
+                                                 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400};
+            step = kLadder[std::size(kLadder) - 1];
+            for (const double s : kLadder)
+                if (s >= rough)
+                {
+                    step = s;
+                    break;
+                }
+        }
+        else
+        {
+            const double mag = std::pow(10.0, std::floor(std::log10(rough)));
+            const double norm = rough / mag;
+            step = (norm <= 1.0 ? 1.0 : norm <= 2.0 ? 2.0 : norm <= 5.0 ? 5.0 : 10.0) * mag;
+        }
+        for (double t = std::ceil(lo / step) * step; t <= hi + step * 1e-6; t += step)
+            out.append(t);
+        return out;
+    }
+
+    [[nodiscard]] QString label(const double v) const
+    {
+        if (timeAxis)
+            return QDateTime::fromMSecsSinceEpoch(qRound64(v * 1000.0)).toString(QStringLiteral("HH:mm:ss"));
+        const double s = span();
+        return QString::number(v, 'f', s >= 100.0 ? 0 : s >= 10.0 ? 1 : 2);
+    }
+};
+
+class QuickChartItem;
+
+// ------------------------------------------------------------
+// ChartLabelLayer —— 文字层：铺在几何层之上，只画字
+// ------------------------------------------------------------
+class ChartLabelLayer final : public QQuickPaintedItem
+{
+    Q_OBJECT
+public:
+    explicit ChartLabelLayer(QuickChartItem *owner);
+
+    void paint(QPainter *painter) override;
+
+private:
+    QuickChartItem *owner_; // 父图表（本层是它的子 item，寿命短于它）
+};
+
+// ------------------------------------------------------------
+// QuickChartItem —— 几何层 + 数据 + 悬停；具体图表继承它
+// ------------------------------------------------------------
+class QuickChartItem : public QQuickItem
+{
+    Q_OBJECT
+public:
+    // 一条曲线：名字（图例用）、颜色、数据坐标下的点列。NaN 值的点自动断开。
+    struct Series
+    {
+        QString name;
+        QColor color;
+        QList<QPointF> points;
+    };
+
+    // 悬停读数：吸附到的数据 x + 要显示的多行文字
+    struct HoverInfo
+    {
+        double x = 0.0;
+        QString text;
+    };
+
+    static constexpr int kXTickTarget = 6; // 目标刻度条数（按 nice step 取整后略有出入）
+    static constexpr int kYTickTarget = 8;
+
+    explicit QuickChartItem(QQuickItem *parent = nullptr) : QQuickItem(parent)
+    {
+        setFlag(ItemHasContents, true);
+        setAcceptHoverEvents(true);
+        labels_ = new ChartLabelLayer(this);
+    }
+
+    // [主] 主题由宿主推进来（QQuickItem 没有 QPalette）
+    void setColors(const QColor &background, const QColor &foreground, const QColor &grid)
+    {
+        bg_ = background;
+        fg_ = foreground;
+        grid_ = grid;
+        refresh();
+    }
+
+    // ── 文字层要读的只读口（不开 friend——本仓库 friend 已全栈归零）──
+    [[nodiscard]] const ChartAxis &xAxis() const { return xAxis_; }
+    [[nodiscard]] const ChartAxis &yAxis() const { return yAxis_; }
+    [[nodiscard]] const QList<Series> &series() const { return series_; }
+    [[nodiscard]] const std::optional<HoverInfo> &hover() const { return hover_; }
+    [[nodiscard]] QColor foreground() const { return fg_; }
+    [[nodiscard]] QColor background() const { return bg_; }
+
+    // 绘图区（去掉给刻度文字与标题留的边距）
+    [[nodiscard]] QRectF plotRect() const
+    {
+        const QRectF r(kMarginLeft, kMarginTop, width() - kMarginLeft - kMarginRight,
+                       height() - kMarginTop - kMarginBottom);
+        return r.isValid() ? r : QRectF();
+    }
+
+protected:
+    static constexpr double kMarginLeft = 64.0;
+    static constexpr double kMarginRight = 12.0;
+    static constexpr double kMarginTop = 12.0;
+    static constexpr double kMarginBottom = 46.0;
+
+    ChartAxis xAxis_;
+    ChartAxis yAxis_;
+    QList<Series> series_;
+    double lineWidth_ = 1.5;
+
+    // 数据 / 范围变了：几何与文字都要重来。
+    void refresh()
+    {
+        update();
+        if (labels_)
+            labels_->update();
+    }
+
+    // 子类给悬停读数：把鼠标处的数据 x 吸附到一个采样点并给出文字；空 = 不显示
+    [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
+
+    void hoverMoveEvent(QHoverEvent *event) override
+    {
+        const QRectF r = plotRect();
+        if (r.isEmpty() || !r.contains(event->position()))
+        {
+            clearHover();
+            return;
+        }
+        hover_ = hoverProbe(xAxis_.fromPixel(event->position().x(), r.left(), r.right()));
+        refresh();
+    }
+
+    void hoverLeaveEvent(QHoverEvent *) override { clearHover(); }
+
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override
+    {
+        QQuickItem::geometryChange(newGeometry, oldGeometry);
+        if (labels_)
+            labels_->setSize(newGeometry.size());
+        refresh();
+    }
+
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
+
+private:
+    void clearHover()
+    {
+        if (!hover_)
+            return;
+        hover_.reset();
+        refresh();
+    }
+
+    // 取（必要时新建）parent 下第 index 个几何节点，并设好颜色与顶点数。
+    // **按下标取而不是记成员指针**：场景图随时可能销毁整棵节点树，记指针就要处理悬空。
+    static QSGGeometryNode *lineNode(QSGNode *parent, int index, const QColor &color, int vertexCount,
+                                     QSGGeometry::DrawingMode mode);
+
+    // 一段粗线摊成两个三角形（6 顶点）。返回写入的顶点数（退化段返 0）。
+    static int writeSegment(QSGGeometry::Point2D *v, const QPointF &a, const QPointF &b, float half);
+
+    QColor bg_{20, 22, 26};
+    QColor fg_{200, 205, 210};
+    QColor grid_{60, 66, 74};
+    std::optional<HoverInfo> hover_;
+    ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
+};
+
+// ============================================================
+// inline 实现
+// ============================================================
+
+inline QSGGeometryNode *QuickChartItem::lineNode(QSGNode *parent, const int index, const QColor &color,
+                                                 const int vertexCount, const QSGGeometry::DrawingMode mode)
+{
+    while (parent->childCount() <= index)
+    {
+        auto *fresh = new QSGGeometryNode;
+        auto *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        fresh->setGeometry(geometry);
+        fresh->setFlag(QSGNode::OwnsGeometry);
+        fresh->setMaterial(new QSGFlatColorMaterial);
+        fresh->setFlag(QSGNode::OwnsMaterial);
+        parent->appendChildNode(fresh);
+    }
+    auto *node = static_cast<QSGGeometryNode *>(parent->childAtIndex(index));
+    auto *material = static_cast<QSGFlatColorMaterial *>(node->material());
+    if (material->color() != color)
+    {
+        material->setColor(color);
+        node->markDirty(QSGNode::DirtyMaterial);
+    }
+    // **绝不让一个节点的顶点数为 0**（2026-09-20 实测，整条路上最坑的一步）：
+    // 批渲染器把"出生时 0 顶点"的节点当成空的记下了，此后 allocate 再多顶点、再 markDirty 也不画。
+    // 现象极具迷惑性——网格与边框（出生就有顶点）一切正常，曲线（头几帧还没数据）永远不出现，
+    // 而调试打印里顶点数、坐标、颜色全是对的。
+    // 修法只能是"别变空"：要 0 个顶点时摆两个重合顶点到画布外（零长度线，画不出东西）。
+    // **不要改成"换一块新几何再 delete 旧的"**——渲染器本帧还引着旧几何，当场堆损坏（也试过了）。
+    const bool empty = vertexCount <= 0;
+    const int count = empty ? 2 : vertexCount;
+    QSGGeometry *geometry = node->geometry();
+    if (geometry->vertexCount() != count)
+        geometry->allocate(count);
+    geometry->setDrawingMode(empty ? QSGGeometry::DrawLines : mode);
+    if (empty)
+    {
+        QSGGeometry::Point2D *v = geometry->vertexDataAsPoint2D();
+        v[0].set(-1.0f, -1.0f);
+        v[1].set(-1.0f, -1.0f);
+    }
+    return node;
+}
+
+inline int QuickChartItem::writeSegment(QSGGeometry::Point2D *v, const QPointF &a, const QPointF &b, const float half)
+{
+    const auto ax = static_cast<float>(a.x());
+    const auto ay = static_cast<float>(a.y());
+    const auto bx = static_cast<float>(b.x());
+    const auto by = static_cast<float>(b.y());
+    const float dx = bx - ax;
+    const float dy = by - ay;
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-6f)
+        return 0;
+    const float nx = -dy / len * half;
+    const float ny = dx / len * half;
+    v[0].set(ax + nx, ay + ny);
+    v[1].set(ax - nx, ay - ny);
+    v[2].set(bx + nx, by + ny);
+    v[3].set(bx + nx, by + ny);
+    v[4].set(ax - nx, ay - ny);
+    v[5].set(bx - nx, by - ny);
+    return 6;
+}
+
+// 节点结构（固定顺序，按下标取）：0 = 网格，1 = 边框，2 = 裁剪节点（其下：各条曲线 + 悬停竖线）
+inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+{
+    const QRectF r = plotRect();
+    QSGNode *root = oldNode;
+    if (!root)
+        root = new QSGNode;
+    if (r.isEmpty())
+        return root;
+
+    // ── 网格：刻度位置的细线 ──
+    const QList<double> xTicks = xAxis_.ticks(kXTickTarget);
+    const QList<double> yTicks = yAxis_.ticks(kYTickTarget);
+    {
+        auto *node = lineNode(root, 0, grid_, static_cast<int>(xTicks.size() + yTicks.size()) * 2,
+                              QSGGeometry::DrawLines);
+        QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
+        int n = 0;
+        for (const double t : xTicks)
+        {
+            const auto x = static_cast<float>(xAxis_.toPixel(t, r.left(), r.right()));
+            v[n++].set(x, static_cast<float>(r.top()));
+            v[n++].set(x, static_cast<float>(r.bottom()));
+        }
+        for (const double t : yTicks)
+        {
+            const auto y = static_cast<float>(yAxis_.toPixel(t, r.bottom(), r.top()));
+            v[n++].set(static_cast<float>(r.left()), y);
+            v[n++].set(static_cast<float>(r.right()), y);
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+    }
+
+    // ── 边框：四边 box（与从前 QCP 的 setupFullAxesBox 一致）──
+    {
+        auto *node = lineNode(root, 1, fg_, 8, QSGGeometry::DrawLines);
+        QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
+        const auto l = static_cast<float>(r.left());
+        const auto t = static_cast<float>(r.top());
+        const auto rr = static_cast<float>(r.right());
+        const auto b = static_cast<float>(r.bottom());
+        v[0].set(l, t);
+        v[1].set(rr, t);
+        v[2].set(rr, t);
+        v[3].set(rr, b);
+        v[4].set(rr, b);
+        v[5].set(l, b);
+        v[6].set(l, b);
+        v[7].set(l, t);
+        node->markDirty(QSGNode::DirtyGeometry);
+    }
+
+    // ── 裁剪节点：曲线与悬停线都关在绘图区内 ──
+    // 裁剪节点自己也要有几何（只设 setClipRect 不给几何是不够的）。
+    while (root->childCount() <= 2)
+    {
+        auto *fresh = new QSGClipNode;
+        fresh->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4));
+        fresh->setFlag(QSGNode::OwnsGeometry);
+        fresh->setIsRectangular(true);
+        root->appendChildNode(fresh);
+    }
+    auto *clip = static_cast<QSGClipNode *>(root->childAtIndex(2));
+    QSGGeometry::updateRectGeometry(clip->geometry(), r);
+    clip->setClipRect(r);
+    clip->markDirty(QSGNode::DirtyGeometry);
+
+    // ── 各条曲线：每段两个三角形；NaN 或出了纵轴范围的点直接断开 ──
+    const auto half = static_cast<float>(lineWidth_ / 2.0);
+    const auto usable = [this](const QPointF &p)
+    { return !std::isnan(p.x()) && !std::isnan(p.y()) && p.y() >= yAxis_.lo && p.y() <= yAxis_.hi; };
+    for (int s = 0; s < series_.size(); ++s)
+    {
+        const QList<QPointF> &pts = series_[s].points;
+        int segments = 0;
+        for (int i = 1; i < pts.size(); ++i)
+            if (usable(pts[i - 1]) && usable(pts[i]))
+                ++segments;
+        auto *node = lineNode(clip, s, series_[s].color, segments * 6, QSGGeometry::DrawTriangles);
+        if (segments > 0)
+        {
+            QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
+            int n = 0;
+            for (int i = 1; i < pts.size(); ++i)
+            {
+                if (!usable(pts[i - 1]) || !usable(pts[i]))
+                    continue;
+                const QPointF a(xAxis_.toPixel(pts[i - 1].x(), r.left(), r.right()),
+                                yAxis_.toPixel(pts[i - 1].y(), r.bottom(), r.top()));
+                const QPointF b(xAxis_.toPixel(pts[i].x(), r.left(), r.right()),
+                                yAxis_.toPixel(pts[i].y(), r.bottom(), r.top()));
+                n += writeSegment(v + n, a, b, half);
+            }
+            if (n != segments * 6)
+                node->geometry()->allocate(n); // 有退化段没写，收到实际顶点数
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+    }
+
+    // ── 悬停竖线 ──
+    {
+        auto *node = lineNode(clip, static_cast<int>(series_.size()), fg_, hover_ ? 2 : 0, QSGGeometry::DrawLines);
+        if (hover_)
+        {
+            QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
+            const auto x = static_cast<float>(xAxis_.toPixel(hover_->x, r.left(), r.right()));
+            v[0].set(x, static_cast<float>(r.top()));
+            v[1].set(x, static_cast<float>(r.bottom()));
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+    }
+    // 上一帧可能留下更多曲线节点（系列数变少了），多余的收成 0 顶点
+    for (int i = static_cast<int>(series_.size()) + 1; i < clip->childCount(); ++i)
+        lineNode(clip, i, fg_, 0, QSGGeometry::DrawLines);
+
+    return root;
+}
+
+// ------------------------------------------------------------
+// ChartLabelLayer —— 刻度文字 / 轴标题 / 图例 / 悬停读数
+// ------------------------------------------------------------
+inline ChartLabelLayer::ChartLabelLayer(QuickChartItem *owner) : QQuickPaintedItem(owner), owner_(owner)
+{
+    setAcceptedMouseButtons(Qt::NoButton); // 只显示，不吃事件——悬停归几何层
+    setAntialiasing(true);
+    setZ(1.0);
+}
+
+inline void ChartLabelLayer::paint(QPainter *painter)
+{
+    const QRectF r = owner_->plotRect();
+    if (r.isEmpty())
+        return;
+    painter->setRenderHint(QPainter::TextAntialiasing, true);
+    const QColor fg = owner_->foreground();
+    painter->setPen(fg);
+    QFont font = painter->font();
+    font.setPointSizeF(9.0);
+    painter->setFont(font);
+    const QFontMetricsF metrics(font);
+
+    // 纵轴刻度（右对齐贴着绘图区左沿）
+    for (const double t : owner_->yAxis().ticks(QuickChartItem::kYTickTarget))
+    {
+        const double y = owner_->yAxis().toPixel(t, r.bottom(), r.top());
+        painter->drawText(QRectF(0.0, y - 8.0, r.left() - 6.0, 16.0), Qt::AlignRight | Qt::AlignVCenter,
+                          owner_->yAxis().label(t));
+    }
+    // 横轴刻度（居中挂在绘图区下沿）
+    for (const double t : owner_->xAxis().ticks(QuickChartItem::kXTickTarget))
+    {
+        const double x = owner_->xAxis().toPixel(t, r.left(), r.right());
+        painter->drawText(QRectF(x - 40.0, r.bottom() + 4.0, 80.0, 16.0), Qt::AlignHCenter | Qt::AlignTop,
+                          owner_->xAxis().label(t));
+    }
+    // 轴标题
+    if (!owner_->xAxis().title.isEmpty())
+        painter->drawText(QRectF(r.left(), r.bottom() + 22.0, r.width(), 18.0), Qt::AlignHCenter | Qt::AlignTop,
+                          owner_->xAxis().title);
+    if (!owner_->yAxis().title.isEmpty())
+    {
+        painter->save();
+        painter->translate(14.0, r.center().y());
+        painter->rotate(-90.0);
+        painter->drawText(QRectF(-r.height() / 2.0, -9.0, r.height(), 18.0), Qt::AlignCenter, owner_->yAxis().title);
+        painter->restore();
+    }
+
+    // 图例（绘图区右上角）
+    const QList<QuickChartItem::Series> &series = owner_->series();
+    if (!series.isEmpty())
+    {
+        double legendWidth = 0.0;
+        for (const auto &s : series)
+            legendWidth = std::max(legendWidth, metrics.horizontalAdvance(s.name));
+        const QColor bg = owner_->background();
+        const QRectF box(r.right() - legendWidth - 34.0, r.top() + 6.0, legendWidth + 28.0,
+                         series.size() * 16.0 + 8.0);
+        painter->fillRect(box, QColor(bg.red(), bg.green(), bg.blue(), 200));
+        painter->setPen(QPen(fg, 1));
+        painter->drawRect(box);
+        for (int i = 0; i < series.size(); ++i)
+        {
+            const double y = box.top() + 4.0 + i * 16.0;
+            painter->fillRect(QRectF(box.left() + 5.0, y + 6.0, 14.0, 3.0), series[i].color);
+            painter->setPen(fg);
+            painter->drawText(QRectF(box.left() + 23.0, y, legendWidth + 2.0, 16.0), Qt::AlignLeft | Qt::AlignVCenter,
+                              series[i].name);
+        }
+    }
+
+    // 悬停读数（绘图区左上角；位置与配色同从前的 QCP 版）
+    if (const auto &hover = owner_->hover())
+    {
+        const QStringList lines = hover->text.split(QLatin1Char('\n'));
+        double textWidth = 0.0;
+        for (const QString &line : lines)
+            textWidth = std::max(textWidth, metrics.horizontalAdvance(line));
+        const QRectF box(r.left() + 6.0, r.top() + 6.0, textWidth + 12.0, lines.size() * 15.0 + 8.0);
+        painter->fillRect(box, QColor(30, 30, 30, 200));
+        painter->setPen(Qt::white);
+        painter->drawText(box.adjusted(6.0, 4.0, -6.0, -4.0), Qt::AlignLeft | Qt::AlignTop, hover->text);
+    }
+}

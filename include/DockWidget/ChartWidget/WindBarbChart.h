@@ -481,6 +481,17 @@ public:
         applyWindow();
     }
 
+protected:
+    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧重画纯属白算，设备一多就是几倍的浪费。
+    // 隐藏期间只记一个脏标志，切回来补画一次。（角度图早有这条，另外三张图一直漏着。）
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        if (!stale_) return;
+        stale_ = false;
+        panel_->replot(QCustomPlot::rpQueuedReplot);
+    }
+
 private:
     // 读当前参数 → 设面板窗口 → 重绘。窗口真源只参数一份，面板不留副本、不回报 →
     // 结构上无 panel→控制 反向边，杜绝「数据改范围→触发重绘→再改范围」的环。
@@ -489,11 +500,13 @@ private:
     {
         panel_->setWindow(timeMin_.value(), height_.lower(), height_.upper(),
                           maxBarbs_.first(), maxBarbs_.second());
-        panel_->replot(QCustomPlot::rpQueuedReplot);
+        if (isVisible()) panel_->replot(QCustomPlot::rpQueuedReplot);
+        else stale_ = true;
     }
 
     IntParamForLineEdit timeMin_;
     IntRangeForSlider height_;
     DualIntParamForLineEdit maxBarbs_; // 横向|纵向最多风羽（合成一个双值控件）
     QPointer<WindBarbPanel> panel_;
+    bool stale_ = false; // 隐藏期间来过新列 / 新窗口，切回可见时补画
 };

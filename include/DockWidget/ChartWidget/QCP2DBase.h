@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QShowEvent>
 #include <QVBoxLayout>
 
 #include "Params/RangeForSlider.h"
@@ -228,12 +229,23 @@ class QCP2DBase : public QWidget {
 public slots:
     // 同步方法：必须在 GUI 线程调用。跨线程 hop 由调用方负责。
     // 数据到达 = 换 data + 重绘；范围没变，不必重设（递交形：COW 份额按值）。
-    void updateWS(const QVector<double> data) const {
+    void updateWS(const QVector<double> data) {
         wsPanel_->setData(data);
-        wsPanel_->replot(QCustomPlot::rpQueuedReplot);
+        redraw(wsPanel_);
     }
-    void updateCNR(const QVector<double> data) const {
+    void updateCNR(const QVector<double> data) {
         cnrPanel_->setData(data);
+        redraw(cnrPanel_);
+    }
+
+protected:
+    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧重画纯属白算，设备一多就是几倍的浪费。
+    // 隐藏期间只记一个脏标志，切回来补画一次。（角度图早有这条，另外三张图一直漏着。）
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        if (!stale_) return;
+        stale_ = false;
+        wsPanel_->replot(QCustomPlot::rpQueuedReplot);
         cnrPanel_->replot(QCustomPlot::rpQueuedReplot);
     }
 
@@ -241,19 +253,26 @@ private:
     // 范围变了：读当前参数 → 设面板范围 → 重绘。范围真源只此一份（参数对象），面板不留副本、
     // 不回报 → 结构上无 panel→控制 的反向边，杜绝「数据改范围→范围触发重绘→再改范围」的环。
     // rangeEdited(int,int) → 无参槽（Qt 允许信号实参多于槽）；receiver=this → 析构自动断连。
-    void applyWSRange() const {
+    void applyWSRange() {
         wsPanel_->setRange(dist_.lower(), dist_.upper(), ws_.lower(), ws_.upper());
-        wsPanel_->replot(QCustomPlot::rpQueuedReplot);
+        redraw(wsPanel_);
     }
-    void applyCNRRange() const {
+    void applyCNRRange() {
         cnrPanel_->setRange(dist_.lower(), dist_.upper(), cnr_.lower(), cnr_.upper());
-        cnrPanel_->replot(QCustomPlot::rpQueuedReplot);
+        redraw(cnrPanel_);
     }
-    void applyDistRange() const { applyWSRange(); applyCNRRange(); } // 距离范围两图共用，改动同刷
+    void applyDistRange() { applyWSRange(); applyCNRRange(); } // 距离范围两图共用，改动同刷
+
+    // 见 showEvent 的注
+    void redraw(QCP2DPanel *panel) {
+        if (isVisible()) panel->replot(QCustomPlot::rpQueuedReplot);
+        else stale_ = true;
+    }
 
     IntRangeForSlider dist_, ws_, cnr_; // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     QCP2DPanel *wsPanel_;
     QCP2DPanel *cnrPanel_;
+    bool stale_ = false; // 隐藏期间来过新数据 / 新范围，切回可见时补画
 };
 
 // ============================================================

@@ -24,6 +24,7 @@
 #include <utility>
 #include <QFont>
 #include <QFrame>
+#include <QShowEvent>
 #include <QHBoxLayout>
 #include <QString>
 #include <QVBoxLayout>
@@ -324,17 +325,38 @@ public slots:
         pushData();
     }
 
+protected:
+    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧钳值 + Render 纯属白算，设备一多就是几倍的浪费。
+    // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        if (!stale_) return;
+        stale_ = false;
+        pushData();
+        pushRange();
+    }
+
 private:
     // 读当前参数 → 下发面板。范围真源只此一份（参数对象），面板不回报。
     // rangeEdited(...) → 无参槽（Qt 允许信号实参多于槽）；receiver = this → 析构自动断连。
-    void pushRange() const { panel_->setRange(row_.lower(), row_.upper(), col_.lower(), col_.upper()); }
-    void pushData() const { panel_->setData(spec_, val_.lower(), val_.upper()); }
+    void pushRange()
+    {
+        if (!isVisible()) { stale_ = true; return; }
+        panel_->setRange(row_.lower(), row_.upper(), col_.lower(), col_.upper());
+    }
+    void pushData()
+    {
+        if (!isVisible()) { stale_ = true; return; }
+        panel_->setData(spec_, val_.lower(), val_.upper());
+    }
 
     IntRangeForSlider row_, col_;  // 自持区间参数（声明在面板指针之前，ctor 体内先用）
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
     VTK3DPanel *panel_;            // 布局接管所有权（同 QCP2DBase 的两块面板）
+    bool stale_ = false;           // 隐藏期间来过新谱 / 新范围，切回可见时补推
 };
 
 // ============================================================
