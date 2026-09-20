@@ -305,11 +305,14 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 {
     constexpr double R2D = 180.0 / SO3::kPi;
-    // **带宽取 ±0.2°，不是"正好 90°"**（2026-09-20 用户裁定）：严格的 90° 谁也到不了——浮点会丢精度，
+    // **带宽取 ±0.1°，不是"正好 90°"**（2026-09-20 用户裁定：0.2° → 0.05° → 0.1°，见下）：严格的 90° 谁也到不了——浮点会丢精度，
     // 设备更有误差。落在带内就按极点收，换来的是读数**稳定**：带外 0.05° 处俯仰动一点方位就甩几十度。
-    // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(0.2°)，
-    // 实测见探针；指向误差不超过 2·sin(0.2°) ≈ 0.4°，且只发生在"光已经指着天顶"的时候）。
-    constexpr double kPoleCos = 3.4906585e-3; // = sin(0.2°) = cos(89.8°)
+    // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(带宽)，
+    // 实测见探针；指向误差不超过 2·sin(带宽) ≈ 0.2°，且只发生在"光已经指着天顶"的时候）。
+    // **带宽该盖住"水平电机误差投到光束上的那个量"**（2026-09-20 实机定标）：铭辰下单天顶时水平差 0.11°，
+    // 光束离云台自身极点 28°，投影后 0.11°·sin(28°) ≈ 0.05° —— 光就停在距天顶 0.05° 处。带宽 0.05° 恰好卡在
+    // 边界上时灵时不灵，故取 0.1° 留一倍余量。换设备（水平精度不同）就该重算这个数。
+    constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°) = cos(89.9°)
     const LinAlg::Mat3 E = jointBasis(R);
     const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2)); // sin θ₂
     const double c2 = std::hypot(E(0, 0), E(0, 1));                             // |cos θ₂|
@@ -448,8 +451,8 @@ public:
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
         constexpr double R2D = 180.0 / SO3::kPi;
-        // 带宽同 intrinsicXYZ（±0.2°，见那里的长注）：命令路径上同样不该让 pan 在天顶附近乱甩。
-        constexpr double kPoleCos = 3.4906585e-3; // = sin(0.2°)：|cos t| 低于它按两极处理
+        // 带宽同 intrinsicXYZ（±0.1°，见那里的长注）：命令路径上同样不该让 pan 在天顶附近乱甩。
+        constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°)：|cos t| 低于它按两极处理
         PanTiltModel m;
         const LinAlg::Mat3 E = m.jointBasis(R);
         const double s = E(0, 2);                      // sin t
