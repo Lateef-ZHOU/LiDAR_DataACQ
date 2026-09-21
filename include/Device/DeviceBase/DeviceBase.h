@@ -19,18 +19,18 @@
 class QQuickItem; // 同理：机制层不为 QML 面拖进 QtQuick 头
 
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，ring() = 打断当前挂起的等待）：
-// 每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未持锁）。
-// 放锁 = **协程的后处理模块逐台归还**（`DeviceCoro::promise_type` 的析构 / final_suspend，见
-// DeviceCoro.h）——各设备就地清槽 + 喊一声，于是"放锁"对界面是个事件。设备主动扔锁
-// （断联级联 / 析构兜底）经 dropLock promote 促调令牌，收协程当前的等待。
+// 每帧至多一把，名下多台设备持同一把；换弹权那份非 const 份额唯一住 promise::lock_。
+// **加锁 / 放锁都是显式的**：协程的**准备模块**逐台 tryLock、**后处理模块**逐台 releaseLock
+// （`DeviceCoro::promise_type` 的构造 / 析构 + final_suspend，见 DeviceCoro.h）——各设备就地清槽 + 喊
+// 一声，于是“放锁”对界面是个事件。设备主动扔锁（断联级联 / 析构兜底）经 dropLock 摇令牌。
 //
-// **锁的存活已不再与协程的存活挂钩**（2026-09-21 用户更正，前一版注把它说成"承重"是错的）：
-// 弱观测当初承的那份重是"设备能知道协程还在不在"——那个上层用户**已经没有了**：打断走铃
-// （铃只弱观测等待器的 Cell，不碰协程帧）、放锁走回执，两条都不问协程死活。设备这一头持 weak
-// 今天只剩两个纯机械用处：**owner 比身份** 与 **promote 摇铃**。
-// **保证放锁的是 `~DeviceCoro` 那两拍**（先 ring 让协程体面收尾、再 destroy，而 destroy 连
-// promise 的令牌一并带走 ⇒ 回执必开火），**不是 weak 的过期**。`lockMatches` 里 expired 那一支
-// 今日无可达客户，留着是零成本的保险，不是在用的语义（判据见该处注）。
+// **锁的存活已不再与协程的存活挂钩**（2026-09-21 用户更正，前一版注把它说成“承重”是错的）：
+// 设备一头曾持 `weak_ptr`，那份弱观测承的重是“设备能知道协程还在不在”——而那个上层用户
+// **已经没有了**：打断走铃（铃只弱观测等待器的 Cell，不碰协程帧）、放锁走后处理模块，
+// 两条都不问协程死活。**令牌遂于同日改成 `shared_ptr` 全链传递**（用户：否则总要有人回头
+// 追问“这里为什么要 weak、有什么专门的用途”）；比对遂是一次指针比较，摘锁不必 promote。
+// **保证放锁的是 `~DeviceCoro` 那两拍**（先 ring 让协程体面收尾、再 destroy，而 destroy 会跑 promise
+// 的析构函数 ⇒ 后处理模块必跑）。**代价明码**：再无“持有者猝死即自动空闲”那层兜底。
 
 // DeviceBase — 设备非模板基类：锁层骨架 + identity 鉴权。
 // 模板无关的锁职责收在这；"下级是否就绪"以私有虚 isOpen 下放模板层。
@@ -89,7 +89,7 @@ public:
         return isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
     }
 
-    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构）→ promote 空 → 静默（促调链上现挂着
+    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构）→ 槽已空 → 静默（促调链上现挂着
     // stop 虚口，本不变量遂比先前吃紧——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
     // **同一条不变量也担保了放锁那头**：协程的后处理模块持设备引用，协程先亡 ⇒ 它早已跑过。
     // **走 dropLock 而不是 releaseLock：半毁对象上不许喊**——status() 要问 isOpen，而那是纯虚，
@@ -100,13 +100,13 @@ public:
     // holder = 占用者名字（经 LockRequest 透传给协程的准备模块，只作显示）。
     // **空令牌是空动作**（返 true、不落槽、不喊话——见定义处），故本口幂等；
     // 返 false 只有一个意思：**此刻这台设备用不了**（别人占着 / 没连接）。
-    [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock, QString holder);
+    [[nodiscard]] bool tryLock(std::shared_ptr<const DeviceLock> lock, QString holder);
 
     // ── 锁的只读面（2026-09-14 用户裁定）：给界面显示"占没占、谁占着"。[主]
     // **只作显示，裁判仍是 tryLock**：界面收到 statusChanged 时现问一遍，点开始那一刻才真正抢锁。
     // （2026-09-21：放锁如今**是**事件了——协程收尾时由后处理模块主动放，见 releaseLock。
     // 本口遂不再是"唯一能知道占用态的办法"，只是那一问的答案。）
-    [[nodiscard]] bool isLocked() const noexcept { return !lock_.expired(); }
+    [[nodiscard]] bool isLocked() const noexcept { return bool(lock_); }
     // 占用者名字：试锁时经 LockRequest 透传（设备页的控制协程交"设备控制"，任务交任务名）。空闲时交空串
     // ——名字与锁同进同出：tryLock 写、dropLock 清；本口读前先判锁在不在（同上，保险而非在用语义）。
     [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
@@ -121,7 +121,7 @@ public:
     // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 dropLock 促令牌，促调链上
     // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"
     // （同 runChanged 当年定案）。代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
-    virtual void stop(const std::weak_ptr<const DeviceLock> &) {}
+    virtual void stop(const std::shared_ptr<const DeviceLock> &) {}
 
     // [主] 归还锁 + **喊一声**：**验锁进门**（lockMatches：空闲，或出示的正是持有者的令牌），
     // 槽本来就空则是空动作、不喊（与 tryLock 的空判对称：重复释放不重复喊）。
@@ -132,53 +132,48 @@ public:
     // 调用方遂不必自带核对——后处理模块“整张名单照放”正是靠这一条。
     // 断开级联与析构兜底都**不走本口**：它们要无条件收锁、且要喊的不是「空闲」
     // （见 Device::onConnectionChanged 与 ~DeviceBase），走静默的 dropLock。
-    void releaseLock(const std::weak_ptr<const DeviceLock> &lock);
+    void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
 protected:
 
     // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
     void dropLock() noexcept;
 
-    // 锁谓词：空闲（槽空，或 expired）或 owner 恒等。
-    // **expired 那一支今日无可达客户**（2026-09-21）：令牌一死回执必跑、槽是被**显式**清掉的，
-    // 读到"槽里放着一枚死令牌"那一瞬只存在于回执逐枚开火的间隙，而那期间没有第二个读者。
-    // 留着是零成本的保险（weak 本就这么比），别把它当成在用的语义——真正保证放锁的是 ~DeviceCoro。
-    // C++20 无 owner_equal，双 owner_before 否定即标准拼写；空 weak 无控制块：
-    // 空闲槽对任何来者恒过（expired 短路），活槽对空来者恒拒（owner 必不等）。
-    [[nodiscard]] bool lockMatches(const std::weak_ptr<const DeviceLock> &p) const noexcept
+    // 锁谓词：**空闲，或出示的正是槽里那一枚**。
+    // 空来者（"我不持锁"）对空闲槽恒过、对被占的槽恒拒——两条都由这一行直接给出。
+    // （2026-09-21 令牌改 shared 之后，这里就是一次指针比较；从前那两行 owner_before 的绕法
+    //  是 weak 没有 operator== 逼出来的，随之消失。连带消失的还有一个 `lockSlotEmpty`：
+    //  "槽空不空"如今就是 `!lock_`。）
+    [[nodiscard]] bool lockMatches(const std::shared_ptr<const DeviceLock> &p) const noexcept
     {
-        return lock_.expired() || (!lock_.owner_before(p) && !p.owner_before(lock_));
+        return !lock_ || lock_ == p;
     }
     // 严格谓词：锁验证 + 下级就绪。tryLock 与 Device::start 用。
-    [[nodiscard]] bool canEngage(const std::weak_ptr<const DeviceLock> &p) const noexcept
+    [[nodiscard]] bool canEngage(const std::shared_ptr<const DeviceLock> &p) const noexcept
     {
         return lockMatches(p) && isOpen();
     }
 
 private:
-    // 槽里**有没有东西**——注意问的不是死活。
-    // **不能用 isLocked() 代替**：后处理模块在帧亡那一拍放锁，令牌正在死、槽里明明还放着它，
-    // 而 `expired()` 已为真；拿 isLocked() 判会把**唯一一次真放锁**当成空动作、一声不吭。
-    // 空 weak 无控制块，与另一个空 weak owner 恒等——这就是判据。
-    [[nodiscard]] bool lockSlotEmpty() const noexcept
-    {
-        const std::weak_ptr<const DeviceLock> none;
-        return !lock_.owner_before(none) && !none.owner_before(lock_);
-    }
 
     DeviceLog log_; // 本台日志（值持有；派生层与 Handle 经 log() 取 const 引用，post 是 const）
 
-    // 弱锁（identity 鉴权；绝不对外泄露）。**const 指向物是设计**：本层只需比对身份与摇铃，
-    // 换弹权归协程（唯一持非 const 份额者），故这里 promote 出来也换不了弹——见 DeviceLock 类注。
-    std::weak_ptr<const DeviceLock> lock_;
+    // 锁槽（identity 鉴权；绝不对外泄露）。**空 ⟺ 本台空闲**，一个事实一处。
+    // **const 指向物是设计**：本层只需比对身份与摇铃，换弹权归协程（唯一持非 const 份额者），
+    // 故这里也换不了弹——见 DeviceLock 类注。
+    // **2026-09-21 由 weak 改 shared**（用户）：弱观测当初是为了"知道协程还在不在"，那个用户早已
+    // 没有；留着只会让人反复追问"这里为什么要 weak、有什么专门的用途"。改 shared 之后比对是一次
+    // 指针比较、摘锁不必 promote，**代价明码**：放锁彻底是显式的（协程的后处理模块逐台归还），
+    // 没有"持有者猝死即自动空闲"那层兜底了。
+    std::shared_ptr<const DeviceLock> lock_;
 
     // 占用者名字（与 lock_ 同进同出：tryLock 写、dropLock 清；**只经 holder() / status() 读**）。
-    // 住设备的锁槽旁而不住令牌里：令牌出生于协程 promise，试锁钩子只拿到它的 const 弱形（换弹权由 const
+    // 住设备的锁槽旁而不住令牌里：令牌由协程的准备模块创造，设备拿到的是 const 份额（换弹权由 const
     // 把守）——往令牌里写名字就得开写权限。写在这里效果相同，锁机制一字不动。
     QString holder_;
 };
 
-inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString holder)
+inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString holder)
 {
     if (!canEngage(lock))
         return false; // 别人占着 / 没连接：这台设备此刻用不了
@@ -191,7 +186,7 @@ inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString ho
     // 这条对等关系只在令牌非空时成立，换来的是幂等性，用户裁定后者更值钱。
     // **空判必须排在 canEngage 之后**：别人占着 / 没连接时仍要如实返 false（那是真的用不了），
     // 而不是被"反正你也没锁"一句糊弄过去。
-    if (lock.expired())
+    if (!lock)
         return true;
     lock_ = std::move(lock);
     holder_ = std::move(holder);
@@ -199,14 +194,14 @@ inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString ho
     return true;
 }
 
-inline void DeviceBase::releaseLock(const std::weak_ptr<const DeviceLock> &lock)
+inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &lock)
 {
     if (!lockMatches(lock))
         return; // 不是持有者出示的令牌：不动别人的锁（"期间已易主"在此当场挡下）
     // **放一把本来就不存在的锁 = 空动作，不喊**（与 tryLock 的空判对称）：喊话是"锁态变了"的
     // 通知，不是"有人调过放锁"的回音。**出示空令牌恒落入本支**——空令牌只在空闲设备上过得了
     // lockMatches，而空闲设备的槽本就是空的，故"放一把空锁"与"重复释放"是同一件事，同一条路。
-    if (lockSlotEmpty())
+    if (!lock_) // 槽本来就空：重复释放 / 出示空令牌，空动作
         return;
     dropLock();
     emit statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
@@ -214,10 +209,10 @@ inline void DeviceBase::releaseLock(const std::weak_ptr<const DeviceLock> &lock)
 
 inline void DeviceBase::dropLock() noexcept
 {
-    const auto lock = std::exchange(lock_, {}); // 摘出即防重入
-    holder_.clear();                            // 名字与锁同进同出
-    if (const auto fn = lock.lock())
-        fn->ring(); // 摇令牌即取消：收协程当前的等待；令牌已亡则静默（帧亡放锁时正是此情形）
+    const auto token = std::exchange(lock_, {}); // 摘出即防重入
+    holder_.clear();                             // 名字与锁同进同出
+    if (token)
+        token->ring(); // 摇令牌即取消：收协程当前的等待
 }
 
 // ============================================================
@@ -279,7 +274,7 @@ public:
     // 设备页不持锁，传空令牌 `{}` = "我不持锁"：空闲放行，被任务占着即拒（停止也拒——任务的停止走任务页）；
     // 协程持锁时出示本帧令牌。**拒发由本口记一条日志**（谁占着 / 没连上）并返 false，调用方不必各判各的。
     // run 自己的启动 / 看门狗重发 / 拆机停机不走本口，走私有小灶 rawSend——那几拍的锁 start 已验过，拆机则须在断联时照走。
-    bool send(const QList<QByteArray> &commands, const std::weak_ptr<const DeviceLock> &lock) const
+    bool send(const QList<QByteArray> &commands, const std::shared_ptr<const DeviceLock> &lock) const
     {
         if (!canEngage(lock))
         {
@@ -310,7 +305,7 @@ public:
     // ——**判空与解引用被推给了传递端**，而那正是禁令要挡的形状。空份额是"这单没下成"的正当
     // 回答（`collectorFor` 够不着时返的就是它），对它的响应理应写在**原语体内**：本口判空、返 false。
     [[nodiscard]] bool start(const std::shared_ptr<const CollectorT> &proto, DoneFn<CollectorT> done,
-                             const std::weak_ptr<const DeviceLock> &lock)
+                             const std::shared_ptr<const DeviceLock> &lock)
     {
         // 空份额 = 压根没下成单（够不着 / 造斗失败）。与"被占 / 未连 / 正忙"同归一条拒收路。
         if (!proto || !canEngage(lock) || run_.load())
@@ -334,7 +329,7 @@ public:
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
     // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——等待器的"撤单"
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
-    void stop(const std::weak_ptr<const DeviceLock> &lock) override
+    void stop(const std::shared_ptr<const DeviceLock> &lock) override
     {
         if (!lockMatches(lock)) // 验锁：锁不对不拆机
             return;

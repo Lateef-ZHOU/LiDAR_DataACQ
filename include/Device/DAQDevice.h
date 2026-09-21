@@ -77,16 +77,16 @@ public:
     //   · 国实卡 —— 无事可做，交 true（累积时长随 acquire 进斗，按设计编进启动命令）；
     //   · 国耀卡 —— 验锁下发参数报文；发不出去（被别人锁着 / 未连接 / 值超出报文范围）交 false。
     // 返 false = 没准备好，调用方放弃本次采集。
-    [[nodiscard]] virtual bool prepare(int accumSec, const std::weak_ptr<const DeviceLock> &lock) = 0;
+    [[nodiscard]] virtual bool prepare(int accumSec, const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
     [[nodiscard]] virtual bool begin(const std::shared_ptr<const DAQCollector> &proto,
                                      DoneFn<DAQCollector> done,
-                                     const std::weak_ptr<const DeviceLock> &lock) = 0;
+                                     const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 停机 / 撤单：与 begin 同一笔账，形制逐条对仗 GMBDeviceBase::stop（见那边）。
-    virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
+    virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 消费一帧：**编排层把两只斗一起交回来**（2026-09-06 取代原先 Device::onCollected 的自动
     // 投帧）。为什么非这么不可：一帧指向世界的哪个方向，是**云台的产物**，从前经采集卡的
@@ -104,7 +104,7 @@ public:
     //   · sync —— **风廓线同步位**：一位 bool，"攒够一组了，就用环里现有的 N 束反演一次"。
     //     取代原先 ProfilePhase 的 First/Middle/Last 三值——环形数组自覆盖，起组不必清空，
     //     于是只剩"末束"这一件事要说。
-    virtual void consume(const std::weak_ptr<const DeviceLock> &lock,
+    virtual void consume(const std::shared_ptr<const DeviceLock> &lock,
                          const std::shared_ptr<const DAQCollector> &self,
                          const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                          const QString &sessionDir, bool sync) = 0;
@@ -194,18 +194,18 @@ public:
     // 启动：份额原物直转机制层的 start（转型与判空都已不在本口，理由全文见 GMBDevice::begin）。
     [[nodiscard]] bool begin(const std::shared_ptr<const DAQCollector> &proto,
                              DoneFn<DAQCollector> done,
-                             const std::weak_ptr<const DeviceLock> &lock) final
+                             const std::shared_ptr<const DeviceLock> &lock) final
     {
         return this->start(proto, std::move(done), lock);
     }
 
     // 停机：族口直转机制层（同时覆写族基与 DeviceBase 两个同签名虚口，见 GMBDevice::stop）。
-    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
+    void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是
     // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上
     // （热路径是 feed，每包一次，那里是虚派发零转型）。
-    void consume(const std::weak_ptr<const DeviceLock> &lock,
+    void consume(const std::shared_ptr<const DeviceLock> &lock,
                  const std::shared_ptr<const DAQCollector> &self,
                  const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                  const QString &sessionDir, const bool sync) final

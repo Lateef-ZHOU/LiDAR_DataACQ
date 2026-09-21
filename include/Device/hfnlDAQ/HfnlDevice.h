@@ -153,7 +153,7 @@ public:
     //  这是五十四裁"参数归斗、产物归斗、别存在设备上"那条线在本字段上的收尾。）
 
     // 族口 prepare：本卡无事可做——累积时长随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
-    [[nodiscard]] bool prepare(int /*accumSec*/, const std::weak_ptr<const DeviceLock> & /*lock*/) override
+    [[nodiscard]] bool prepare(int /*accumSec*/, const std::shared_ptr<const DeviceLock> & /*lock*/) override
     {
         return true;
     }
@@ -220,7 +220,7 @@ private:
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——
         // consume 要出示令牌，故留住
         const auto lock = co_await HeldLock{};
-        if (lock.expired())
+        if (!lock)
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;

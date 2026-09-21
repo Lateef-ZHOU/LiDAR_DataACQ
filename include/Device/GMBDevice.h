@@ -105,7 +105,7 @@ public:
     // 时换回世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系
     // 的数据，而且不响。
     // 空令牌 = "我不持锁"：云台空闲时照样写得进（没有 run 依赖它），有人持锁时一律拒。
-    [[nodiscard]] bool setMounting(const WorldModel &zeroPose, const std::weak_ptr<const DeviceLock> &lock)
+    [[nodiscard]] bool setMounting(const WorldModel &zeroPose, const std::shared_ptr<const DeviceLock> &lock)
     {
         if (!canWriteMounting(lock))
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
@@ -154,12 +154,12 @@ public:
     // 族基——两套词汇之间要有一道翻译，翻译落在族层。这是"擦到族基为止"这条选择的账面成本。
     [[nodiscard]] virtual bool begin(const std::shared_ptr<const GMBCollector> &proto,
                                      DoneFn<GMBCollector> done,
-                                     const std::weak_ptr<const DeviceLock> &lock) = 0;
+                                     const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 停机 / 撤单（等待器析构时对未结的单调）。**与 begin 同一笔账**：编排层只认族基，而停机
     // 口住 DeviceBase——族基不在那条链上（旁挂形制），故也要一道族级的口，不必再经 `device()`。
     // 可反复调用（幂等）：对交付 / 取消 / 拒收回滚三条出路一视同仁。
-    virtual void stop(const std::weak_ptr<const DeviceLock> &lock) = 0;
+    virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
 
 protected:
     GMBDeviceBase() = default;
@@ -170,7 +170,7 @@ protected:
 private:
     // 安装标定写口的验锁（NVI 可变点，族模板层一行兑现）：锁谓词 `lockMatches` 是 DeviceBase 的 protected，
     // 族基旁挂在链外够不着——数据住本类，只把"锁对不对"这一问交给链上的派生。
-    [[nodiscard]] virtual bool canWriteMounting(const std::weak_ptr<const DeviceLock> &lock) const = 0;
+    [[nodiscard]] virtual bool canWriteMounting(const std::shared_ptr<const DeviceLock> &lock) const = 0;
 
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
@@ -247,7 +247,7 @@ public:
 
 private:
     // 安装标定写口的验锁：锁谓词是机制层的 protected，本层是它的派生，够得着（数据与写口在族基）。
-    [[nodiscard]] bool canWriteMounting(const std::weak_ptr<const DeviceLock> &lock) const final
+    [[nodiscard]] bool canWriteMounting(const std::shared_ptr<const DeviceLock> &lock) const final
     {
         return this->lockMatches(lock);
     }
@@ -265,14 +265,14 @@ public:
     // 翻译还得写在这儿。
     [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
                              DoneFn<GMBCollector> done,
-                             const std::weak_ptr<const DeviceLock> &lock) final
+                             const std::shared_ptr<const DeviceLock> &lock) final
     {
         return this->start(proto, std::move(done), lock);
     }
 
     // 停机：族口直转机制层。两个基类各有一个同签名的 `stop` 虚口（族基一个、DeviceBase 一个），
     // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
-    void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
+    void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // ── 设备页：DeviceBase 的三口在本族落地（final）──────────────────────────────
     // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。

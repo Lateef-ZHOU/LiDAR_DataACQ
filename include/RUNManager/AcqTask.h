@@ -171,7 +171,7 @@ private:
     }
 
     // 拿锁后逐卡准备（国耀卡在此下发累积时间）；任一张失败即整任务放弃。
-    [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::weak_ptr<const DeviceLock> &lock)
+    [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::shared_ptr<const DeviceLock> &lock)
     {
         for (DAQDeviceBase &card : cards)
             if (!card.prepare(accumSec, lock))
@@ -195,7 +195,7 @@ private:
     // 逐卡交付：先从到位斗读出实测位形，再经族基 worldOf 换成世界朝向（算一次，全卡共用——同一束同一个朝向）。
     // 两步分开写：收集器是收集器、位形是位形（2026-09-15 用户）。等待器交回的名单非空时斗必有值，判空只判位形。
     // 设备与它的成品在名单里成对，不靠下标对号。验锁在 consume 内。
-    static void deliver(const std::weak_ptr<const DeviceLock> &lock, const DaqOrders &framed,
+    static void deliver(const std::shared_ptr<const DeviceLock> &lock, const DaqOrders &framed,
                         const GmbOrders &moved, const GMBDeviceBase &gmb,
                         const std::optional<QString> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
@@ -219,7 +219,7 @@ private:
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只把那枚令牌取过来
         // ——consume / prepare 是直呼，此后要出示它验锁。空令牌 = 没锁上。
         const auto lock = co_await HeldLock{};
-        if (lock.expired())
+        if (!lock)
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
             co_return false;
@@ -268,7 +268,7 @@ private:
                         std::optional<QString> saveRoot)
     {
         const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
-        if (lock.expired())
+        if (!lock)
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
             co_return false;
@@ -315,7 +315,7 @@ private:
                         std::optional<QString> saveRoot)
     {
         const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
-        if (lock.expired())
+        if (!lock)
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
             co_return false;

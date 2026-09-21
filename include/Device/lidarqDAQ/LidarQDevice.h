@@ -140,7 +140,7 @@ public:
     // 下采集，而且不响。令牌原样交给 `Device::send`，由它验 canEngage（空闲或出示的正是持有者的令牌，且已连接；
     // 2026-09-16 起验锁统一归 send）。返 false = 被别人锁着没发，或没连上发不出（send 已记日志）。
     [[nodiscard]] bool sendParams(const quint8 cmd, const quint16 value,
-                                  const std::weak_ptr<const DeviceLock> &lock) const
+                                  const std::shared_ptr<const DeviceLock> &lock) const
     {
         const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
                           static_cast<char>(value & 0xFF)};
@@ -148,7 +148,7 @@ public:
     }
 
     // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。
-    [[nodiscard]] bool prepare(const int accumSec, const std::weak_ptr<const DeviceLock> &lock) override
+    [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &lock) override
     {
         if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)
             return false;
@@ -220,7 +220,7 @@ private:
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——
         // sendParams 与 consume 都要出示令牌，故留住
         const auto lock = co_await HeldLock{};
-        if (lock.expired())
+        if (!lock)
         {
             log().post(QStringLiteral("设备已被占用或未连接"));
             co_return false;

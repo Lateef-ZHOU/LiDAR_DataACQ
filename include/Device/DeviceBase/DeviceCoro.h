@@ -75,96 +75,72 @@ public:
         promise_type &operator=(promise_type &&) = delete;
 
         // **本帧持有的锁**（空 = 没锁上）：交给等待器钩子，协程体经 `co_await HeldLock{}` 取用。
-        // 与 lock_ 的区别正在这个"空"上——lock_ 恒非空（它还担着取消入口）。
-        [[nodiscard]] std::weak_ptr<const DeviceLock> held() const noexcept
-        {
-            return locked_ ? std::weak_ptr<const DeviceLock>{lock_} : std::weak_ptr<const DeviceLock>{};
-        }
+        // **它就是 `lock_` 本尊**（2026-09-21）：锁在不在不再另设一个 bool——令牌自己就是那个事实。
+        // **按值返回**：`lock_` 是 `shared_ptr<DeviceLock>`，交出去的是 `shared_ptr<const DeviceLock>`
+        // ——两者不同型，返引用就是返一个转换出来的临时量的引用（MSVC C4172 当场抓到）。
+        [[nodiscard]] std::shared_ptr<const DeviceLock> held() const noexcept { return lock_; }
 
         // 锁请求成没成（持有者在 `new DeviceCoro(...)` 之后立刻问得到，不必等协程体）。
-        [[nodiscard]] bool locked() const noexcept { return locked_; }
+        [[nodiscard]] bool locked() const noexcept { return bool(lock_); }
 
     private:
-        // 准备模块的身子：逐台试锁。**半途失败不回滚**——已锁上的那几台由后处理模块统一放
-        // （放锁对没锁上的那台是空动作，见 DeviceBase::releaseLock 的 lockSlotEmpty 那一支）。
+        // 准备模块的身子：**造令牌 → 逐台试锁 → 成了才落槽**。
+        // **没锁上就不落槽**，于是“`lock_` 非空 ⟺ 本帧持锁”是个结构事实，不靠第二本账。
+        // 半途失败当场收干净（已锁上的那几台），而不是拖到后处理模块——因为那时 `lock_` 已空、
+        // 出示不出凭据了。这一变动是“锁本身即账本”的必然代价，明码记在这儿。
         void engage(const LockRequest &request)
         {
             devs_ = request.devs;
+            auto token = std::make_shared<DeviceLock>();
             for (DeviceBase &d : devs_)
-                if (!d.tryLock(lock_, request.holder))
+                if (!d.tryLock(token, request.holder))
                 {
-                    locked_ = false;
-                    return;
+                    for (DeviceBase &done : devs_)
+                        done.releaseLock(token); // 收干净：没锁上的那台是空动作
+                    return;                      // 不落槽 ⇒ locked() 为假
                 }
+            lock_ = std::move(token); // 全员锁上了才置位
         }
 
-        // 后处理模块的身子：整张名单照放。**幂等 + 验锁**是这里的承重——
-        //   · 没锁上的那台：槽是空的 ⇒ 空动作；
-        //   · 期间已被别人锁上的那台：owner 不等 ⇒ 被 lockMatches 挡下（不动别人的锁）；
-        //   · final_suspend 放过一次之后本口再放一次：同上，空动作。
+        // 后处理模块的身子：**先复位再解锁**。
+        //   · 先复位：摘出即防重入，且“放过了没有”这件事也由 `lock_` 自己记着（空 = 放过了）；
+        //   · 再解锁：整张名单照放。**幂等 + 验锁**是这里的承重——期间已被别人锁上的那台
+        //     凭据不符，被 lockMatches 当场挡下（不动别人的锁）。
         void releaseAll() noexcept
         {
+            const auto token = std::exchange(lock_, {});
+            if (!token)
+                return;
             for (DeviceBase &d : devs_)
-                d.releaseLock(lock_);
+                d.releaseLock(token);
         }
 
-        std::vector<std::reference_wrapper<DeviceBase>> devs_; // 本帧锁了哪几台（准备模块填）
-        bool locked_ = true;                                   // 全员锁上了吗（空名单视为成）
+        std::vector<std::reference_wrapper<DeviceBase>> devs_; // 本帧请求锁哪几台（准备模块填）
 
     public:
-        // 锁令牌：**出生即备**（身份 + 取消槽两件一体，见 DeviceLock），收尾即自杀。
-        //   · 身份：控制块即 identity——设备 lockMatches 比对、weak 观测的就是它；
+        // 锁令牌：**与锁同生同灭**（身份 + 取消槽两件一体，见 DeviceLock）。
+        //   · 身份：指针本身即 identity——设备 lockMatches 比对的就是它；
         //   · 取消入口：调它 = 摇槽里那支铃 = 打断当前挂起的那次等待；
         //   · **换弹权**：本处是全栈唯一的**非 const** 份额，故只有 await_suspend（经 p.lock_）
-        //     换得了弹——设备一侧持的是 weak_ptr<const DeviceLock>，promote 出来也只调得动 ring。
-        //   · 唯一 reset 点 = final_suspend（取消入口随放锁同灭；done 帧滞留不占设备）。
-        // 出生即备：**令牌先于试锁存在**——准备模块（本类的构造函数）拿它去逐台发牌，
-        // 故连"锁请求都没带"的协程也有一枚，~DeviceCoro 遂总能体面打断它的等待
-        // ——从前那种"无令牌 ⇒ 直接拆帧"的粗暴路径不会回来。[仅主]
+        //     换得了弹——交出去的一律是 `shared_ptr<const DeviceLock>`，只调得动 ring。
+        //   · 唯一置位点 = 准备模块（全员锁上才落槽）；唯一复位点 = 后处理模块。[仅主]
         //
-        // ── 否决案：把锁的**所有权**挪给协程体（2026-09-02 评估，不做）─────────────
-        // 原提案含两件事，**一件已采纳、一件否决**，勿混：
-        //   · **已采纳**：取消槽并入令牌（原先是与本 promise 共持的一份独立寿命 shared 小格）。
-        //     换弹权改由 const 把守，见 DeviceLock 类注——比原先的"槽私有"更硬；
-        //   · **否决**：锁由协程体创建并强持、promise 弱持或不持、锁再分强/弱两种
-        //     （lockMatches 虚化）。理由三条：
-        //       · 提案主张的收益"promise 的 this 不再被捕获"**本就不存在**——全栈无一处捕它，
-        //         设备侧打断也早已不经协程帧（实测路径见 DeviceLock 类注）。提案描述的是
-        //         四十七裁之前的旧形状；
-        //       · **无锁挂起将不可打断**（功能性回归）：每次挂起靠 arm 换弹，那是打断的唯一
-        //         通道；协程若可能没锁，就会出现"挂起成立却无人能打断"——Sleep 首当其冲；
-        //       · **裸跑协程的可打断性会从结构保证降级为调用点纪律**（每条协程体首行都得记着
-        //         造锁），恰是本层一路在消灭的东西。
-        //     强/弱锁二分亦不必要：lockMatches 的 expired() 短路已经给了"未被锁 ⇒ 任意匹配"
-        //     （无锁启动正是靠它）。该二分只在"promise 不持锁 ⇒ 锁可能为空"之后才需要，而那是
-        //     提案自己制造的问题。
-        // **留此记录以免同一条推演再走一遍**；也记着别把两件事重新捆回一起。
+        // ── 历史：“出生即备”与那条否决案，到 2026-09-21 已一并结案──────────
+        // 令牌曾经**出生即备**（promise 的成员初始化器就 make_shared），为的是连“不加锁的协程”
+        // 也有一枚铃可摇。同期还有一条 2026-09-02 的否决案：“锁由协程体创建并强持、promise 弱持或
+        // 不持、锁再分强/弱两种”，否决理由是“无锁挂起将不可打断”与“裸跑协程的可打断性降级为纪律”。
+        // **两条的前提都已不在**（用户裁定）：要协程参与的任务**一律加锁并占用设备**，
+        // “裸跑协程”零客户；强/弱锁二分从未实现、也不必再找。
+        // 于是令牌改成**锁上了才造**：“`lock_` 非空 ⟺ 本帧持锁”成为结构事实，`locked_` 那个 bool
+        // 随之删除（**一个事实一处**）。**代价明码**：没锁上的协程若竟然挂起，那一次等待没人打断得了
+        // （`await_suspend` 的 arm 处已判空，不会崩）——而按约定那种协程第一件事就是 co_return。
         //
-        // ── 2026-09-21 复核（用户问"上层建筑改了这么多轮，出生即备还需要吗"）：**保留，但理由变窄了** ──
-        // **用户裁定："现在不需要弱锁了"**——当年需要它是因为有**不加锁的协程**（设备测试那一类）；
-        // 后来需求改了：要协程参与的任务一律加锁并占用设备，**所有的锁都是强锁**。故"裸跑协程也能
-        // 体面打断"这条收益**今天零客户**（五条协程都带锁请求、锁不上即 co_return，此后不再挂起）。
-        //
-        // **同日用户再更正一条语义**：从前说"锁的寿命绑在协程帧上"是承重不变量——**现在不是了**。
-        // 那份重原本承的是"设备能知道协程还在不在"，而那个上层用户已经没有了（打断走铃、放锁走回执，
-        // 两条都不问协程死活）。今天的规矩是反过来的：**协程自己负责——它死的时候必须把自己停掉**，
-        // 而那一句就写在下面的 ~DeviceCoro 里（先 ring 后 destroy）。设备侧的 weak 只剩比身份与摇铃。
-        // 这个保证一眼看下去并不牢靠：它要**锁、等待器、协程帧、协程体**四者配合（协程体必须在
-        // 等待器交回"没成"时 co_return）。用户的判断是**这层耦合消不掉**——从前试过给四者划清界限，
-        // 结果是踩踏；C++ 协程这套基础设施本身就没给出更好的形状。故**不补**（补法见文末"待评估"）。
-        //
-        // 仍然保留，理由只剩结构性的两条：
-        //   · `AwaiterBase::await_suspend` 对**每一次**挂起都 `p.lock_->arm(...)`——不只 HeldLock，
-        //     Sleep 与 Run 也是。令牌若可能为空，这行就得判空，而判空之后那条协程就不可打断了；
-        //   · 改成"试锁时才造"必须让钩子够得着 promise，而钩子的签名 `(Resumer, weak 令牌)` 正是
-        //     最小权限的兑现形式——为省一次 make_shared 把 promise 递出去，买卖不划算。
-        // **已作废的第三条**：它曾是 `DeviceBase::tryLock` 见不到空令牌的唯一原因。同日用户裁定
-        // 改由原语自保——`tryLock` / `releaseLock` 各加一个空判，**空令牌 = 没加锁 = 空动作**
-        // （返 true、不落槽、不喊话），两口遂幂等。那条不变量从此不挂在本处。
-        // 代价 = 每条协程一次 make_shared；协程按"每次开始任务 / 每次设备测试"起，不在任何热路径上。
-        // **令牌的职责反而收窄了**：放锁改由本类的准备 / 后处理模块显式做，回执簿整块退役，
-        // 令牌回到"身份 + 铃"两件。
-        std::shared_ptr<DeviceLock> lock_ = std::make_shared<DeviceLock>();
+        // 另一条已经改口的语义（同日）：从前说“锁的寿命绑在协程帧上”是承重不变量——**现在不是了**。
+        // 那份重原本承的是“设备能知道协程还在不在”，而那个上层用户已经没有了。今天的规矩是：
+        // **协程自己负责——它死的时候必须把自己停掉**，那一句就写在下面的 ~DeviceCoro 里。
+        // 这个保证要**锁、等待器、协程帧、协程体**四者配合（协程体必须在等待器交回“没成”时
+        // co_return）；用户的判断是**这层耦合消不掉**——从前试过给四者划清界限，结果是踩踏。故不补。
+        std::shared_ptr<DeviceLock> lock_; // 空 ⟺ 本帧没持锁
 
         // 仅协程机器调用（标准保证至多一次，序于 initial_suspend 之前）；铸出的是唯一
         // 拥有者（~DeviceCoro 拆帧）。body 是 complete-class 上下文，可直接按值返回。
@@ -182,8 +158,8 @@ public:
         {
             // **后处理模块**：done 帧会滞留在持有者的槽里（AcqTask 的 coro_ 到下次开始才换），
             // 锁不能跟着滞留——故放锁不能只写在析构里。
+            // 复位由 releaseAll 自己先做（取消入口随之同灭），这里不再另写一句 reset。
             releaseAll();
-            lock_.reset(); // 取消入口同灭；槽住在令牌里，无须另行清空
             return {};
         }
         void return_value(bool) noexcept {}    // 锁的释放不在此——后处理模块全路径覆盖
@@ -208,7 +184,8 @@ public:
         if (!h_.done())
             // 按值 promote（不可取引用）：本次促调会把协程一路跑到 final_suspend，那里
             // lock_.reset() 正是本对象——份额持过整个调用才不会在自己体内被析构。
-            if (const auto lock = h_.promise().lock_) // 空 = 已收尾（令牌出生即备，故未收尾必非空）
+            // 空 = 已收尾（后处理模块复位过）或本帧压根没锁上——两种都无铃可摇，静默即正解。
+            if (const auto lock = h_.promise().lock_)
                 lock->ring(); // ① 优雅退出（收掉当前挂起的等待）
         h_.destroy();      // ② 释放帧
     }
@@ -321,7 +298,10 @@ public:
         // 收尾也不必管——**谁发出去的东西谁在自己析构里收**（见 ~RunAwaiter：协程一恢复就走出
         // co_await 全表达式，而临时量的析构必早于下一条语句，故设备停机必先于协程的下一步）。
         // 铃自足：只捕一份 Resumer（其内只弱观测组合），不碰等待器、不碰协程帧。
-        p.lock_->arm([resume] { resume(DataT{}); });
+        // `lock_` 空 = 本帧没锁上（令牌与锁同生，见 promise_type）。按约定那种协程第一件事就是
+        // co_return，到不了这里；真到了也只是这一次等待没人打断得了，而不是空指针解引用。
+        if (p.lock_)
+            p.lock_->arm([resume] { resume(DataT{}); });
         return true;
     }
 
@@ -346,7 +326,7 @@ private:
     // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）：递交 / 起表 /
     // 挂自家的铃；返 false = 不挂起。只给 Resumer 与令牌弱形——钩子要的只有这两样，故不递
     // promise（那会把 lock_ / final_suspend / 帧本身一并交出去，最小权限不成立）。
-    virtual bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) = 0;
+    virtual bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期。
     // **`SoleOwner` 而非裸 `shared_ptr`**：那句"唯一"从前只靠 `const` + 注释撑着，而 `const`
@@ -358,7 +338,7 @@ private:
 // ============================================================
 // HeldLock —— 把**本帧持有的锁**交回协程体。协程体首行：
 //   `const auto lock = co_await HeldLock{};`
-//   `if (lock.expired()) co_return false;`   ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
+//   `if (!lock) co_return false;`             ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
 //
 // **它不试锁**（这是它与已退役的 `TryLock` 的全部区别）：试锁已由 **promise 的构造函数**
 // （准备模块）在协程体第一条语句之前做完，放锁由析构函数 / final_suspend（后处理模块）做。
@@ -367,11 +347,11 @@ private:
 // 与两位同门同形（继承 AwaiterBase，只写一个 onSuspend）：**恒不挂起**——钩子当场把果交进组合、
 // 返 false，`await_resume` 紧接着取果。钩子收到的那一枚就是 `promise::held()`（空 = 没锁上）。
 // ============================================================
-class HeldLock final : public AwaiterBase<std::weak_ptr<const DeviceLock>>
+class HeldLock final : public AwaiterBase<std::shared_ptr<const DeviceLock>>
 {
 private:
     // 挂起钩子（基类 NVI 调用）：原样交回本帧持有的锁，恒返 false 不挂起。
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) override
     {
         resume(lock);
         return false;
@@ -397,7 +377,7 @@ public:
     }
 
 private:
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &) override
     {
         // 只挂到点铃；**取消路一行不写**——出生态就是 false，基类被打断时直接开门恢复即正解。
         // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
@@ -449,7 +429,7 @@ struct RunOrder
 //    **省掉它不必另带一个 bool 位**：铃只在全满时把账本交出去，其余每条路（本单空份额 / 拒收 /
 //    取消 / 空名单）交的都是 `{}`。于是 **空 ⟺ 没成** 结构性成立，判断只发生一次、且发生在它
 //    本来就发生的地方。调用面遂是 `if (r.empty()) co_return false;`——与 HeldLock 的
-//    `lock.expired()` 同形：**结局即载荷，用载荷自己的空态表达没成，不另设一份账**。
+//    `!lock` 同形：**结局即载荷，用载荷自己的空态表达没成，不另设一份账**。
 //    取材归使用端不变：`std::dynamic_pointer_cast<const HfnlCollector>(r[0].collector)` 直写
 //    （原 `as<C>(i)` 那点糖随类一并消失——全栈只有三处用它，而同文件里更多处本就直写）。
 //    **两本账并作一本**（2026-09-10）：从前单据与账本是两个 shared 对象，各有一条寿命、各被弱
@@ -557,7 +537,7 @@ private:
     }
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
-    bool onSuspend(const Resumer &resume, const std::weak_ptr<const DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) override
     {
         lock_ = lock; // 记下本帧令牌：撤单时要出示
         if (orders_->empty())
@@ -619,9 +599,10 @@ private:
     // 如今由类型兜底。`Order` 有引用成员故不可赋值——本容器只构造、只遍历、只改斗那一格，
     // 不 assign 不 erase，够用。
     const SoleOwner<Orders> orders_;
-    // 本帧令牌（弱持——强持即自持环）：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
+    // 本帧令牌：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
+    // （强持不成环：令牌只经一支铃弱观测本器的组合，铃不认得本器。）
     // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
-    std::weak_ptr<const DeviceLock> lock_;
+    std::shared_ptr<const DeviceLock> lock_;
 };
 
 // CTAD：`RunAwaiter{gmb, gmb.collectorFor(t)}` 由第一实参定族（第二实参是非推导语境）。
