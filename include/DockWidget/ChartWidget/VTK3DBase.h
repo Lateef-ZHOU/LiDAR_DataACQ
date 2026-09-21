@@ -267,6 +267,16 @@ protected:
         p->axes->GetYAxesGridlinesProperty()->SetLineWidth(2);
         p->axes->GetZAxesGridlinesProperty()->SetLineWidth(2);
 
+        // **抗锯齿**（2026-09-21 用户：换成 QQuickItem 之后边缘毛了）：从前那个 QVTKOpenGLNativeWidget
+        // 吃的是**窗口 surface 的多重采样**（VTK 的 defaultFormat 默认开到硬件上限），而 QQuickVTKItem
+        // 把 VTK 画进自己那块 FBO，那块没有采样数可继承——于是一换就毛。
+        //
+        // **用 FXAA，不要碰 SetMultiSamples**（探针 scratchpad/v3 实测）：在 QQuickVTKItem 上调
+        // `renderWindow->SetMultiSamples(8)`，整块**什么都不画**——抓下来整帧 alpha 全 0，
+        // 不崩、不报错、无任何警告；改回 0 立刻正常。它那块 FBO 走的不是带多重采样的路。
+        // FXAA 是渲染器自己的后处理，不挑 FBO，代价是一个全屏 pass。
+        p->renderer->UseFXAAOn();
+
         p->renderer->AddActor(p->actor);
         p->renderer->AddActor(p->axes);
         renderWindow->AddRenderer(p->renderer);
