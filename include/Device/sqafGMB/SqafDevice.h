@@ -46,6 +46,36 @@
 class SqafDevice final : public GMBDevice<SerialHandle>
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：本官邸的参数对象交给自己那两份 .qml（见 qml/Sqaf*.qml）──
+    // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
+    // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
+    Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
+    Q_PROPERTY(QObject *serialPort READ serialPortParam CONSTANT)
+    Q_PROPERTY(QObject *baudRate READ baudRateParam CONSTANT)
+    Q_PROPERTY(QObject *dataBits READ dataBitsParam CONSTANT)
+    Q_PROPERTY(QObject *stopBits READ stopBitsParam CONSTANT)
+    Q_PROPERTY(QObject *parity READ parityParam CONSTANT)
+    Q_PROPERTY(QObject *hSpeed READ hSpeedParam CONSTANT)
+    Q_PROPERTY(QObject *vSpeed READ vSpeedParam CONSTANT)
+    Q_PROPERTY(QObject *hAngle READ hAngleParam CONSTANT)
+    Q_PROPERTY(QObject *vAngle READ vAngleParam CONSTANT)
+    Q_PROPERTY(QObject *preset READ presetParam CONSTANT)
+    Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
+    Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
+    Q_PROPERTY(QObject *mountRoll READ mountRollParam CONSTANT)
+
+public:
+    [[nodiscard]] QObject *serialPortParam() { return &serialPort_; }
+    [[nodiscard]] QObject *baudRateParam() { return &baudRate_; }
+    [[nodiscard]] QObject *dataBitsParam() { return &dataBits_; }
+    [[nodiscard]] QObject *stopBitsParam() { return &stopBits_; }
+    [[nodiscard]] QObject *parityParam() { return &parity_; }
+    [[nodiscard]] QObject *hSpeedParam() { return &hSpeed_; }
+    [[nodiscard]] QObject *vSpeedParam() { return &vSpeed_; }
+    [[nodiscard]] QObject *hAngleParam() { return &hAngle_; }
+    [[nodiscard]] QObject *vAngleParam() { return &vAngle_; }
+    [[nodiscard]] QObject *presetParam() { return &preset_; }
+
 
 public:
     using GMBDevice::GMBDevice;
@@ -111,8 +141,11 @@ private:
     // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制仍走协程与锁。
     // **但验锁**（2026-09-16 用户）：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
     // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
-    // ════════════════════════════════════════════════════════════════════════════
-private slots:
+    // **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
+// （qml/SqafConnection.qml / qml/SqafControl.qml；按名绑定的耦合关在型号夹内部——
+// QML 与官邸同作者、同目录、一起改）。
+// ════════════════════════════════════════════════════════════════════════════
+public slots:
     void onSerialConnect()
     {
         open(SerialParams{serialPort_.value(), baudRate_.value(), dataBits_.value(), stopBits_.value(),
@@ -159,6 +192,17 @@ private slots:
     void onStop() { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); } // 与族级收集器的停机指令同一份
 
 private:
+    // ── 本官邸那两份 .qml（2026-09-21：视强是第一台迁过来的）────────────────────────
+    // 布局个性化下放到 QML；C++ 这头只交身份，顶层 Repeater + Loader 摆，仍然不认识型号。
+    [[nodiscard]] QUrl connectionQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/SqafConnection.qml"));
+    }
+    [[nodiscard]] QUrl controlQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/SqafControl.qml"));
+    }
+
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
     {
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));

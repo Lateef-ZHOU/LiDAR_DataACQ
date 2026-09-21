@@ -5,6 +5,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 // ============================================================
 // DeviceLog — 一台设备自己的日志（2026-09-14 用户裁定：全局 AppStatusBar 退役）
@@ -24,6 +25,8 @@
 class DeviceLog : public QObject
 {
     Q_OBJECT
+    // QML 皮：整条环的文本快照。环只有 50 条，每来一条重取一次比维护一个增量模型便宜得多。
+    Q_PROPERTY(QStringList lines READ lines NOTIFY appended)
 public:
     struct Entry
     {
@@ -55,6 +58,19 @@ public:
         out.reserve(count_);
         for (int i = 0; i < count_; ++i)
             out.append(ring_[(head_ + i) % kCapacity]);
+        return out;
+    }
+
+    // [主] QML 日志栏读这一份（"HH:mm:ss  正文"，最旧在前）。
+    [[nodiscard]] QStringList lines() const
+    {
+        QStringList out;
+        out.reserve(count_);
+        for (int i = 0; i < count_; ++i)
+        {
+            const Entry &e = ring_[(head_ + i) % kCapacity];
+            out << e.at.toString(QStringLiteral("HH:mm:ss  ")) + e.text;
+        }
         return out;
     }
 

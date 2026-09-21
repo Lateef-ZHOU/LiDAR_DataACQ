@@ -7,6 +7,7 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
+#include <QUrl>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
@@ -17,6 +18,7 @@
 
 class CollapsibleSection; // 设备页右栏分区（Widgets 件；本头只前置声明，机制层不必带 Widgets 头）
 class QWidget;
+class QQuickItem; // 同理：机制层不为 QML 面拖进 QtQuick 头
 
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
 // 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
@@ -52,6 +54,15 @@ public:
     // 日志不在其列：它就是本层的 log()，设备页自己摆。
     [[nodiscard]] virtual QList<QWidget *> charts() = 0;
     [[nodiscard]] virtual QList<CollapsibleSection *> makeSections() = 0;
+
+    // ── 设备页的 QML 面（2026-09-21，迁 QML 中；两套并存是**过渡态**，迁完删上面那两口）───────
+    // 同一件事的另一种交法，仍是"族层定套数、官邸填内容"：
+    //   · sectionUrls —— 右栏分区改交**身份**而非控件：每块一个 .qml 的 URL，顶层 Repeater + Loader 摆，
+    //     仍然不认识型号。标题长在那份 QML 自己身上（它的根就是 Section）。
+    //   · chartItems  —— 图表同样是**借出**，只是类型从 QWidget* 变成 QQuickItem*。
+    // **两口都不是纯虚**：默认交空 = 这台设备还没迁，设备页据此走老路。全迁完之后它们升纯虚、老的两口退场。
+    [[nodiscard]] virtual QList<QUrl> sectionUrls() { return {}; }
+    [[nodiscard]] virtual QList<QQuickItem *> chartItems() { return {}; }
 
 signals:
     // [主] 连接态变了（2026-09-15 用户裁定：界面不再切页扫描连接态——合集栏状态点、任务页的可用采集卡都接它）。

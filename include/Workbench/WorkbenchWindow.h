@@ -5,6 +5,7 @@
 #include <QFrame>
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QStackedWidget>
 #include <QString>
 #include <QVBoxLayout>
@@ -12,6 +13,7 @@
 #include "Device/DeviceHub.h"
 #include "Workbench/CollectionBar.h"
 #include "Workbench/DevicePage.h"
+#include "Workbench/QmlDevicePage.h"
 #include "Workbench/TaskPage.h"
 
 // ============================================================
@@ -24,9 +26,12 @@
 //
 // **成员声明序 = 构造序，析构逆序**：
 //   hub_   先出生、后死——设备与它们的图表活得比页面长；
-//   页面   后出生、先死——页面析构时先把借来的图表摘出去（见 DevicePage 类注），再从页面栈里摘掉自己；
+//   页面   后出生、先死——页面析构时先把借来的图表摘出去（见 DevicePage / QmlDevicePage 类注），
 //          设备随后删自己的图表，无双删。测试协程如今住设备里，由设备自己在析构时收场。
-// 页面栈与合集栏是窗口的子控件，由 ~QMainWindow 基类收尾，那时页面已经不在栈里了。
+//
+// **设备页由本窗口的析构体手动删**（2026-09-21）：页面归页面栈（QMainWindow 的孙辈）所有，
+// 那一层要到 ~QMainWindow 才收尾——而基类析构在成员之后，设备那时已经没了，摘还图表就摘了个空。
+// 所以析构体第一件事是逐个删页面（删了自会从栈里摘掉自己），此后才轮到 hub_。
 // ============================================================
 class WorkbenchWindow final : public QMainWindow
 {
@@ -53,23 +58,23 @@ public:
         setCentralWidget(central);
 
         // 设备页 + 任务页的可选设备：显示名只写这一处（合集栏标签与任务页右栏共用）。
-        const auto gimbal = [&](DevicePage &page, GMBDeviceBase &dev, const QString &name, const QString &sub)
+        const auto gimbal = [&](GMBDeviceBase &dev, const QString &name, const QString &sub)
         {
-            addPage(*bar, *stack, page, dev.device(), name, sub);
+            addPage(*bar, *stack, dev.device(), name, sub);
             taskPage_.addGimbal(dev, name);
         };
-        const auto card = [&](DevicePage &page, DAQDeviceBase &dev, const QString &name, const QString &sub)
+        const auto card = [&](DAQDeviceBase &dev, const QString &name, const QString &sub)
         {
-            addPage(*bar, *stack, page, dev.device(), name, sub);
+            addPage(*bar, *stack, dev.device(), name, sub);
             taskPage_.addCard(dev, name);
             daqs_.push_back(&dev);
             connect(&dev.device(), &DeviceBase::connectionChanged, this, &WorkbenchWindow::publishDaqAvailable);
         };
-        gimbal(sqafPage_, hub_.sqaf(), QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"));
-        gimbal(mcztPage_, hub_.mczt(), QStringLiteral("铭辰云台"), QStringLiteral("网口 · 200 Hz 回显"));
-        card(hfnlPage_, hub_.hfnl(), QStringLiteral("国实采集卡"), QStringLiteral("网口 · HOM / CDL"));
-        card(lidarq450Page_, hub_.lidarq450(), QStringLiteral("国耀采集卡 450×200"), QStringLiteral("网口 · 常发流"));
-        card(lidarq640Page_, hub_.lidarq640(), QStringLiteral("国耀采集卡 640×128"), QStringLiteral("网口 · 常发流"));
+        gimbal(hub_.sqaf(), QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"));
+        gimbal(hub_.mczt(), QStringLiteral("铭辰云台"), QStringLiteral("网口 · 200 Hz 回显"));
+        card(hub_.hfnl(), QStringLiteral("国实采集卡"), QStringLiteral("网口 · HOM / CDL"));
+        card(hub_.lidarq450(), QStringLiteral("国耀采集卡 450×200"), QStringLiteral("网口 · 常发流"));
+        card(hub_.lidarq640(), QStringLiteral("国耀采集卡 640×128"), QStringLiteral("网口 · 常发流"));
         taskTab_ = bar->addTask(QStringLiteral("采集任务"), QStringLiteral("一台云台 + 多张采集卡"), stack->addWidget(&taskPage_));
         connect(&taskPage_, &TaskPage::runStateChanged, this, &WorkbenchWindow::refreshStates);
         connect(this, &WorkbenchWindow::daqAvailableChanged, &taskPage_, &TaskPage::setAvailableCards);
@@ -78,16 +83,28 @@ public:
         refreshStates();
     }
 
+    ~WorkbenchWindow() override
+    {
+        for (const auto &page : pages_) // 先于 hub_，理由见类注
+            delete page.data();
+    }
+
 signals:
     // 任一采集卡连上 / 断开时发，**携带当前已连接的全部采集卡**（2026-09-15 用户定：接收方不必再逐台回头问）。
     // 任务页据此刷可选采集卡的状态；将来多个任务页都接这一个信号。
     void daqAvailableChanged(const QList<DAQDeviceBase *> &available);
 
 private:
-    void addPage(CollectionBar &bar, QStackedWidget &stack, DevicePage &page, DeviceBase &device,
-                 const QString &name, const QString &sub)
+    // **一台一台地迁 QML**（2026-09-21）：设备交得出分区 URL 就走 QML 页，交不出还走老的 DevicePage。
+    // 两种页面都是 QWidget，同一个页面栈装得下，于是迁移可以按台推进、随时能跑。
+    // QML 页由本窗口现造、归页面栈删（老那批是窗口的值成员，见下面的声明序注）。
+    void addPage(CollectionBar &bar, QStackedWidget &stack, DeviceBase &device, const QString &name,
+                 const QString &sub)
     {
-        const int index = stack.addWidget(&page);
+        QWidget *body = device.sectionUrls().isEmpty() ? static_cast<QWidget *>(new DevicePage(device))
+                                                       : static_cast<QWidget *>(new QmlDevicePage(device));
+        pages_.emplace_back(body);
+        const int index = stack.addWidget(body);
         auto *tab = bar.addDevice(name, sub, index);
         tabs_.emplace_back(device, tab);
         connect(&device, &DeviceBase::connectionChanged, tab, &CollectionTab::setConnected); // 连接态事件驱动
@@ -114,11 +131,7 @@ private:
     }
 
     DeviceHub hub_{this};
-    DevicePage sqafPage_{hub_.sqaf()};
-    DevicePage mcztPage_{hub_.mczt()};
-    DevicePage hfnlPage_{hub_.hfnl()};
-    DevicePage lidarq450Page_{hub_.lidarq450()};
-    DevicePage lidarq640Page_{hub_.lidarq640()};
+    std::vector<QPointer<QWidget>> pages_; // 五个设备页（归页面栈删，但由本类析构体提前删——见类注）
     TaskPage taskPage_; // 任务协程持设备引用：同样声明在 hub_ 之后、先于设备析构
     CollectionTab *taskTab_ = nullptr; // 归合集栏布局
     std::vector<DAQDeviceBase *> daqs_; // 采集卡名单（汇总 daqAvailableChanged 用；设备归 hub_）

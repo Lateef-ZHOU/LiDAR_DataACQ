@@ -54,6 +54,7 @@ find_package(Qt6 REQUIRED COMPONENTS
         Widgets
         Qml
         Quick
+        QuickControls2
         QuickWidgets
 )
 
@@ -140,6 +141,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
         # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/QmlDevicePage.h  # 内容整页 QML 的设备页（迁 QML 中，与 DevicePage 并存）
         ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
@@ -203,6 +205,35 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         ${RES_FILES}
 )
 
+# ============================================================
+# QML 模块（2026-09-21，迁 QML 中）
+#
+# **一个扁平模块 `Lidar`，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名
+# 是全局的，子目录里的同名文件（两台云台各一份 ConnectionSection.qml）会撞车；用前缀换取
+# 「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
+# 官邸那几份由 Loader 按 URL 加载（qrc:/qt/qml/Lidar/qml/XxxYyy.qml），公共件按类型名直接用。
+# ============================================================
+qt_add_qml_module(LiDAR_DataACQ
+        URI Lidar
+        VERSION 1.0
+        # **前缀写死**：本机 Qt 6.11 的默认前缀是 "/"（文档说的是 /qt/qml），资源会落在
+        # :/Lidar/… —— 而引擎默认的 QML 导入路径只含 :/qt/qml，于是 import Lidar 找不到、
+        # 按 URL 加载也对不上。别赌默认值，钉死。
+        RESOURCE_PREFIX "/qt/qml"
+        QML_FILES
+        # 公共件
+        qml/Section.qml       # 可折叠分区（CollapsibleSection 的对应物）
+        qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
+        qml/LogSection.qml    # 右栏最后一块：本台设备的日志
+        qml/DevicePage.qml    # 一页：左图右栏（DevicePage.h 的对应物）
+        # 云台族（两台云台共用）
+        qml/GimbalStatus.qml      # 状态展示：四个实时角度
+        qml/GimbalCalibration.qml # 安装标定一段（官邸在自己那块控制分区末尾组合它）
+        # 视强云台（第一台迁过来的官邸）
+        qml/SqafConnection.qml
+        qml/SqafControl.qml
+)
+
 # ── 生成启动脚本（自动收集 CMAKE_PREFIX_PATH 下所有 bin 目录）─
 set(DLL_PATHS "")
 foreach(prefix ${CMAKE_PREFIX_PATH})
@@ -244,6 +275,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Widgets
         Qt6::Qml
         Qt6::Quick
+        Qt6::QuickControls2
         Qt6::QuickWidgets
         NPCap::wpcap
         NPCap::Packet

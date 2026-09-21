@@ -17,6 +17,8 @@
 #include <QFormLayout>
 #include "AppConfig.h"                     // 安装标定输入框的默认值与范围
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
+#include <QQuickItem>                                // 图表 item 的 QML 面（chartItems）
+#include <QUrl>
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamLayout.h"        // 安装标定输入框
 
@@ -202,9 +204,18 @@ class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase
 {
 protected:
     using Base = Device<HandleT, GMBCollector>;
-    using Base::Base; // 构造实参一路转发到 DeviceBase（parent）
 
 public:
+    // **「改动即设定」的接线在这里，不在 makeSections 里**（2026-09-21）：那是界面的事，而
+    // 「改了标定就写进去」是设备自己的规矩，两张皮（Widgets / QML）都得有——放构造体才两边都不漏。
+    // PMF，receiver = 本设备；valueEdited(double) → 无参槽（信号实参多于槽，Qt 允许）。
+    explicit GMBDevice(QObject *parent = nullptr) : Base(parent)
+    {
+        QObject::connect(&mountAzimuth_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+        QObject::connect(&mountElevation_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+        QObject::connect(&mountRoll_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+    }
+
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
@@ -254,6 +265,30 @@ public:
     // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。
     [[nodiscard]] QList<QWidget *> charts() final { return {&angleChart_}; }
 
+    // ── QML 面（2026-09-21，迁 QML 中；与上面那口同义，只是交 item 不交 widget）────────────
+    [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.chartItem()}; }
+
+    // 分区仍是**族三块**：连接（官邸给 URL）、状态（族层自己那份，两台云台一模一样）、控制（官邸给 URL）。
+    // 安装标定不另占一块——官邸那份 QML 在末尾组合族层的 GimbalCalibration（见该文件头注）。
+    // 官邸没给 URL = 这台还没迁，整口交空，设备页据此走老的 makeSections 路。
+    [[nodiscard]] QList<QUrl> sectionUrls() final
+    {
+        const QUrl connection = connectionQml();
+        const QUrl control = controlQml();
+        if (connection.isEmpty() || control.isEmpty())
+            return {};
+        return {connection, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalStatus.qml")), control};
+    }
+
+    // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，
+    // 不另开信道）。Q_OBJECT 不能模板化，故 Q_PROPERTY 那一行落在各官邸，读口在这儿写一次。
+    [[nodiscard]] QObject *angleChartObj() { return &angleChart_; }
+
+    // 安装标定三个参数的 QObject 面（族层那份 GimbalCalibration.qml 读它们）。
+    [[nodiscard]] QObject *mountAzimuthParam() { return &mountAzimuth_; }
+    [[nodiscard]] QObject *mountElevationParam() { return &mountElevation_; }
+    [[nodiscard]] QObject *mountRollParam() { return &mountRoll_; }
+
     // 分区：**本族三块**——设备连接（官邸做）、状态展示（本层做：实时角度，取自角度图那条通路）、
     // 设备控制（官邸做，本层在末尾补"安装标定"——setMounting 是族口，两台云台一字不差）。
     [[nodiscard]] QList<CollapsibleSection *> makeSections() final
@@ -272,10 +307,7 @@ public:
         addParamRow(form, mountElevation_);
         addParamRow(form, mountRoll_);
         control->addLayout(form);
-        // PMF，receiver = 本设备：设备页先析构则连接随之断开。valueEdited(double) → 无参槽。
-        QObject::connect(&mountAzimuth_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
-        QObject::connect(&mountElevation_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
-        QObject::connect(&mountRoll_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
+        // 「改动即设定」的接线在本类构造体里（两张皮共用），此处只摆控件。
 
         return {connection, status, control};
     }
@@ -338,6 +370,9 @@ private:
     // 状态展示与安装标定是族级的，本层自己做（见 makeSections）。
     [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
     [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
+    // 同两块的 QML 版：官邸交自己那份 .qml 的 URL。**默认空 = 这台还没迁**（过渡期，迁完升纯虚）。
+    [[nodiscard]] virtual QUrl connectionQml() const { return {}; }
+    [[nodiscard]] virtual QUrl controlQml() const { return {}; }
 
     // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
     void applyMounting()

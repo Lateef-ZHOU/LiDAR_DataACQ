@@ -50,6 +50,21 @@ public:
         applyTheme();
     }
 
+    // [主] **借出图表 item**（2026-09-21，迁 QML 中）：QML 页把它挂进自己的场景，本宿主随之空着不显示。
+    // 只是换了 parent——item 仍归本宿主删，QML 页析构前要摘还（见 QmlDevicePage）。
+    [[nodiscard]] QQuickItem *chartItem() const { return item_; }
+
+    // [主] 按一份调色板给整棵图表子树推主题。QQuickItem 没有 QPalette，QML 页也没有 QWidget 的
+    // changeEvent，故开成静态口，两种宿主共用同一套配色算法。
+    static void applyTheme(QQuickItem *item, const QPalette &pal)
+    {
+        const QColor bg = pal.color(QPalette::Base);
+        const QColor fg = pal.color(QPalette::WindowText);
+        const QColor grid(qRound(bg.red() * 0.72 + fg.red() * 0.28), qRound(bg.green() * 0.72 + fg.green() * 0.28),
+                          qRound(bg.blue() * 0.72 + fg.blue() * 0.28));
+        themeTree(item, bg, fg, grid);
+    }
+
 protected:
     void changeEvent(QEvent *event) override
     {
@@ -63,13 +78,8 @@ protected:
 private:
     void applyTheme()
     {
-        const QPalette pal = palette();
-        const QColor bg = pal.color(QPalette::Base);
-        const QColor fg = pal.color(QPalette::WindowText);
-        const QColor grid(qRound(bg.red() * 0.72 + fg.red() * 0.28), qRound(bg.green() * 0.72 + fg.green() * 0.28),
-                          qRound(bg.blue() * 0.72 + fg.blue() * 0.28));
-        setClearColor(bg);
-        themeTree(item_, bg, fg, grid);
+        setClearColor(palette().color(QPalette::Base));
+        applyTheme(item_, palette());
     }
 
     // 根底下可能不止一张图（并排的两块），逐个推——不是 QuickChartItem 的节点跳过，继续往下找。
