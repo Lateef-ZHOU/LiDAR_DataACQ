@@ -13,7 +13,7 @@
 #include "Device/DeviceBase/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
 
 // ============================================================
-// DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器三家。
+// DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器两家 + 一口 HeldLock。
 // 把设备栈的寿命形状 API 翻译成 `co_await RunAwaiter{...}` 一行（单台，或同族任意型号名单）；面向
 // 调用方，对编排零认知——任务对象 AcqTask 与设备页的控制协程都是它的消费者。
 // 等待器只管**一次**等待，交出的果一律"出生态即没成"（`AwaiterBase<DataT>` 对 DataT 的唯一
@@ -205,21 +205,22 @@ private:
     const std::coroutine_handle<promise_type> h_; // 构造即持活帧，终身不换手
 };
 
-// ── 等待器三家（HeldLock / SleepAwaiter / RunAwaiter）**同出一门**（AwaiterBase），各写一个
+// ── **真等待器两家**（SleepAwaiter / RunAwaiter）同出一门（AwaiterBase），各写一个
 //    onSuspend 钩子即成。共同形状（约定）：
 //    · await_ready 恒 false——完成通道唯一，"本就无等待"走 await_suspend 返 false 支；
 //    · one-shot 门 = 组合里的续体槽（exchange 仲裁）：谁先夺到谁恢复，后到打空静默；
 //    · 到点路必存在、挂起不永眠：Sleep 成员表；Run 靠 Device 看门狗（周期重试，不促醒）+
 //      三出口（交付 / 用户停 / 断联级联），不冻结；
-//    · 结局编码：出生态 = 没成（HeldLock 出生空令牌、Sleep 出生 false；Run 全单空份额——拒收即此），恢复
+//    · 结局编码：出生态 = 没成（Sleep 出生 false；Run 全单空份额——拒收即此），恢复
 //      路写终值；被打断时交的正是组合里当下那份；
 //    · 交出去的可调物只弱观测组合（不认等待器）：promote 成即证组合活、promote 空即静默作废；
 //      促发后组合由该强份额续命，故"resume 之后碰它"不再是 UAF；Device 侧迟到投递另有交换门；
 //    · 拷贝 / 赋值 delete（co_await 全表达式临时量，不可搬运；const 强份额成员自动焊死赋值门）。
 // **只写钩子**：挂起定式（持组合 + co_await 三口 + 置续体时机 + 登记取消铃）全收进 AwaiterBase
-// ——新增一种等待 = 写一个类、一个 onSuspend。四十五裁"等待器继承体系全删、待重抽基类"的后半
-// 句至此兑现，三家无一例外：连"从不挂起"的 HeldLock 也同门，因为**不挂起本就是钩子返 false 的
-// 正常分支**，且它交的果照样经组合上行（见其类注）。
+// ——新增一种等待 = 写一个类、一个 onSuspend。四十五裁"等待器继承体系全删、待重抽基类"的后半句至此兑现。
+// **`HeldLock` 不在其列**（2026-09-21）：它**从来不等**——不需要组合、不需要 Resumer、也没有取消铃
+// 要登记，只有"从帧里读一个值"这一件事。从前让它同门，是因为前身 `TryLock` 同门；那个理由随
+// `TryLock` 一起没了。独立之后它只剩五行，且每次 co_await 少一次组合分配。
 
 // ============================================================
 // AwaiterBase — **等待器唯一的基类**（契约面向派生方）：把"安全提交 + 安全恢复"
@@ -274,8 +275,6 @@ public:
 
     bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h)
     {
-        auto &p = h.promise();
-
         // 现造一支 Resumer：只弱观测组合——提交在前、促发在后，交换门保证一次性。
         // "尚未挂起"（递交期回滚）时门本就是空的：此时数据照收，只是无人可促。
         const Resumer resume = [cell = cell_.weak()](DataT data)
@@ -287,11 +286,9 @@ public:
             if (const auto once = std::exchange(alive->h, {})) // 交换门：一次性，后到打空静默
                 once.resume();                                // 促发在后；其后不碰任何成员
         };
-        // 钩子只拿两样：Resumer 与令牌的**弱形**（只作身份：下单 / 撤单用，既调不动也改不了）。
-        // promise 不外递；取消槽亦不外递——登记是基类的事，见下。
-        // 本帧令牌取一次：钩子用它（交设备验身份）、下面 arm 也用它（登记取消铃），同一份。
-        const auto &lock = p.held();
-        if (!onSuspend(resume, lock))
+        // 钩子只拿一样：Resumer。**令牌不再经钩子下发**（2026-09-21 用户）——它由派生类在
+        // **自己的构造函数**里收下、存进基类的 `lock_`，本口与派生类共用那一份。
+        if (!onSuspend(resume))
             return false; // 不挂起（拒收 / 空名单）：门未开、槽已空，钩子里的同步提交只落数据
 
         cell_->h = h; // 置续体：派生类的钩子签名里没有 coroutine_handle，遂无从外泄
@@ -306,8 +303,8 @@ public:
         // 铃自足：只捕一份 Resumer（其内只弱观测组合），不碰等待器、不碰协程帧。
         // `lock_` 空 = 本帧没锁上（令牌与锁同生，见 promise_type）。按约定那种协程第一件事就是
         // co_return，到不了这里；真到了也只是这一次等待没人打断得了，而不是空指针解引用。
-        if (lock)
-            lock->arm([resume] { resume(DataT{}); });
+        if (lock_)
+            lock_->arm([resume] { resume(DataT{}); });
         return true;
     }
 
@@ -325,14 +322,24 @@ public:
     }
 
 protected:
-    AwaiterBase() = default; // 出生态 = 没成（由 Cell 的成员初值给，派生类无须逐个交代）
+    // **令牌从构造函数进来**（2026-09-21 用户定案），不从 promise 里捞：协程体先
+    // `co_await HeldLock{}` 拿到本帧的锁，再原样交给每个等待器。出生态 = 没成（由 Cell 的成员初值给）。
+    // 收益是**依赖显式**：一个等待器出示的是哪一枚锁，写在它的构造点上，不再是"从所在的帧里
+    // 隐式捞一枚"。连带：本类 `await_suspend` 从此**一次都不碰 promise_type**，只用它收下的 handle
+    // 去置续体——而"问本帧锁上了没"那唯一一件要 promise 的事，收在 HeldLock 一处（见其类注）。
+    // **代价明码**：每个 co_await 站点多一个实参，漏传即那一次等待不可打断（且不报错）。
+    explicit AwaiterBase(std::shared_ptr<DeviceLock> lock) noexcept : lock_(std::move(lock)) {}
     ~AwaiterBase() = default; // 从不经基类销毁（等待器恒以具体型析构）——非虚 + protected 封死裸删门
+
+    // 本帧令牌：派生类出示给设备验身份（下单 / 撤单），本类拿它登记取消铃。
+    // **protected + const**，合"protected 只放 const 数据"；const 成员顺带焊死两扇赋值门。
+    const std::shared_ptr<DeviceLock> lock_;
 
 private:
     // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）：递交 / 起表 /
-    // 挂自家的铃；返 false = 不挂起。只给 Resumer 与令牌弱形——钩子要的只有这两样，故不递
-    // promise（那会把 lock_ / final_suspend / 帧本身一并交出去，最小权限不成立）。
-    virtual bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) = 0;
+    // 挂自家的铃；返 false = 不挂起。只给 Resumer——令牌派生类自己就有（基类的 `lock_`），
+    // promise 更不外递（那会把 final_suspend / 帧本身一并交出去，最小权限不成立）。
+    virtual bool onSuspend(const Resumer &resume) = 0;
 
     // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期。
     // **`SoleOwner` 而非裸 `shared_ptr`**：那句"唯一"从前只靠 `const` + 注释撑着，而 `const`
@@ -345,23 +352,36 @@ private:
 // HeldLock —— 把**本帧持有的锁**交回协程体。协程体首行：
 //   `const auto lock = co_await HeldLock{};`
 //   `if (!lock) co_return false;`             ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
+// 拿到的那一枚此后要**逐个交给其它等待器的构造函数**（见 AwaiterBase），并出示给直呼口
+// （`prepare` / `consume` / `sendParams` / `setMounting`）验锁。
 //
 // **它不试锁**（这是它与已退役的 `TryLock` 的全部区别）：试锁已由 **promise 的构造函数**
 // （准备模块）在协程体第一条语句之前做完，放锁由析构函数 / final_suspend（后处理模块）做。
-// 本器只是把那枚令牌递给协程体——因为后续的直呼口（`prepare` / `consume` / `sendParams` /
-// `setMounting`）要出示它验锁。
-// 与两位同门同形（继承 AwaiterBase，只写一个 onSuspend）：**恒不挂起**——钩子当场把果交进组合、
-// 返 false，`await_resume` 紧接着取果。钩子收到的那一枚就是 `promise::held()`（空 = 没锁上）。
+//
+// **它不是 AwaiterBase 的子类**（2026-09-21 随"令牌从构造函数进"一同分家出去）：
+// 它**从来不等**——既不需要组合（Cell）、不需要 Resumer、也没有取消铃要登记，
+// 只有"从帧里读一个值"这一件事。从前让它同门，是因为 `TryLock` 当年同门；那个理由随
+// `TryLock` 一起没了。独立之后它只剩五行，而且每次 co_await 少一次组合分配。
+//
+// **全栈只有它碰 promise_type**："本帧锁上了没有"这件事只有帧自己知道，
+// 而 `await_suspend` 收的就是 handle——那是协程给等待器的标准通道。收在一处即可。
 // ============================================================
-class HeldLock final : public AwaiterBase<std::shared_ptr<DeviceLock>>
+class HeldLock final
 {
-private:
-    // 挂起钩子（基类 NVI 调用）：原样交回本帧持有的锁，恒返 false 不挂起。
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) override
+public:
+    // 完成通道唯一：恒 false + await_suspend 返 false（= 不挂起，紧接着取果），与同门三家同形。
+    [[nodiscard]] bool await_ready() const noexcept { return false; }
+
+    bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
     {
-        resume(lock);
-        return false;
+        lock_ = h.promise().held();
+        return false; // 不挂起
     }
+
+    [[nodiscard]] std::shared_ptr<DeviceLock> await_resume() const noexcept { return lock_; }
+
+private:
+    std::shared_ptr<DeviceLock> lock_; // 出生态空 = 没锁上（与同门的"出生态即没成"同调）
 };
 
 // ============================================================
@@ -377,13 +397,14 @@ private:
 class SleepAwaiter final : public AwaiterBase<bool>
 {
 public:
-    explicit SleepAwaiter(const int ms) : ms_(ms)
+    // 令牌交给基类（登记取消铃用）；本器自己用不着它——睡觉不找设备。
+    SleepAwaiter(std::shared_ptr<DeviceLock> lock, const int ms) : AwaiterBase(std::move(lock)), ms_(ms)
     {
         timer_.setSingleShot(true);
     }
 
 private:
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &) override
+    bool onSuspend(const Resumer &resume) override
     {
         // 只挂到点铃；**取消路一行不写**——出生态就是 false，基类被打断时直接开门恢复即正解。
         // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
@@ -471,25 +492,27 @@ public:
     using Order = RunOrder<FamilyT>;
     using Orders = std::vector<Order>; // 单据即账本即 co_await 的产物（三位一体）
     // 基类是**依赖名**（随 FamilyT 变），故它的成员名不进本类的非受限查找——`Resumer` 要显式
-    // 引进来才写得出 onSuspend 的签名。两位同门的基类不带依赖参数，无此手续。
+    // 引进来才写得出 onSuspend 的签名。同门的 SleepAwaiter 基类不带依赖参数，无此手续。
     using Base = AwaiterBase<Orders>;
     using typename Base::Resumer;
 
     // 单台（最常见）：括号形，收设备引用 + 一只斗。
-    RunAwaiter(FamilyT &dev, std::shared_ptr<const ColT> proto)
-        : RunAwaiter({Order{dev, std::move(proto)}})
+    RunAwaiter(std::shared_ptr<DeviceLock> lock, FamilyT &dev, std::shared_ptr<const ColT> proto)
+        : RunAwaiter(std::move(lock), {Order{dev, std::move(proto)}})
     {
     }
 
     // 多台 join：花括号名单形，同族任意型号任意台数（型号已擦到族基，名单天然同质）。
     // **本器独持强份额、诸铃只弱观测**——那一跳 promote 同时答"等待器还在吗"与"账本在哪"。
-    RunAwaiter(std::initializer_list<Order> orders) : orders_(orders)
+    RunAwaiter(std::shared_ptr<DeviceLock> lock, std::initializer_list<Order> orders)
+        : AwaiterBase<Orders>(std::move(lock)), orders_(orders)
     {
     }
 
     // 运行期名单形（2026-09-14 多卡任务：卡数开始时才知道）。调用面用圆括号：
     // `co_await RunAwaiter<DAQDeviceBase>(orders)`——花括号会先试 initializer_list 那一口。
-    explicit RunAwaiter(Orders orders) : orders_(std::move(orders))
+    RunAwaiter(std::shared_ptr<DeviceLock> lock, Orders orders)
+        : AwaiterBase<Orders>(std::move(lock)), orders_(std::move(orders))
     {
     }
 
@@ -503,7 +526,8 @@ public:
     {
         for (const Order &o : *orders_)
             if (!o.collector->settled())    // 斗还没收齐 = 这一单没收场
-                o.dev.stop(lock_); // 令牌由本器出示（一帧一枚，收在这儿）
+                // `this->` 是必须的：本类是模板，非依赖名查不到依赖基类 AwaiterBase 的成员。
+                o.dev.stop(this->lock_); // 令牌由本器出示（构造时收下，见 AwaiterBase）
     }
 
     // **await_resume 直接继承**（2026-09-09 基类复活 DataT 之后不再遮蔽）：本器的 co_await 值
@@ -543,9 +567,9 @@ private:
     }
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume) override
     {
-        lock_ = lock; // 记下本帧令牌：撤单时要出示
+        // 令牌是构造时交进来的（住基类的 `lock_`），本口与析构都直接用，不必再抄一份。
         if (orders_->empty())
             return false; // 空名单不挂起——否则无人可促，协程永挂（本行是结构性兜底）
         for (std::size_t i = 0; i < orders_->size(); ++i)
@@ -593,7 +617,7 @@ private:
                         //     东西**，两者合并即失守（同 `shared_ptr<Order[]>` 那一问的形状）。
                         // 铁律留下的唯一边界是"调用端自身的业务判断"，第 ⓪ 行那一跳 promote 正是它。
                     },
-                    lock))
+                    this->lock_))
                 return false; // 拒收：已启动者随本器析构撤单
         return true;          // 全员收下即挂起
     }
@@ -605,17 +629,14 @@ private:
     // 如今由类型兜底。`Order` 有引用成员故不可赋值——本容器只构造、只遍历、只改斗那一格，
     // 不 assign 不 erase，够用。
     const SoleOwner<Orders> orders_;
-    // 本帧令牌：onSuspend 收下、析构时出示（交设备的口子收 const 份额，此处隐式转换）。
-    // **一帧一枚故收在这儿**；强持不成环：令牌只经一支铃弱观测本器的组合，铃不认得本器。
-    // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
-    std::shared_ptr<DeviceLock> lock_;
 };
 
-// CTAD：`RunAwaiter{gmb, gmb.collectorFor(t)}` 由第一实参定族（第二实参是非推导语境）。
-// 名单形（`RunAwaiter<DAQDeviceBase>{{a, ...}, {b, ...}}`）须显式写族——花括号里是 Order 的
+// CTAD：`RunAwaiter{lock, gmb, gmb.collectorFor(t)}` 由第**二**实参定族（第三实参是非推导语境）。
+// 名单形（`RunAwaiter<DAQDeviceBase>{lock, {{a, ...}, {b, ...}}}`）须显式写族——花括号里是 Order 的
 // 聚合初始化，推不出来。
 template <typename FamilyT>
-RunAwaiter(FamilyT &, std::shared_ptr<const typename FamilyT::CollectorBase>) -> RunAwaiter<FamilyT>;
+RunAwaiter(std::shared_ptr<DeviceLock>, FamilyT &,
+           std::shared_ptr<const typename FamilyT::CollectorBase>) -> RunAwaiter<FamilyT>;
 
 
 // ============================================================

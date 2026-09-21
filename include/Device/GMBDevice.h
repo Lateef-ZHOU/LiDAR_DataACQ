@@ -125,7 +125,7 @@ public:
     }
 
     // 造斗：照一个**云台位形**造一只斗交出来——位形 → 收集器（2026-09-16 由 collectorFor 改名：它不让云台动，只造斗）。
-    // 调用面 `co_await RunAwaiter{gmb, gmb.collectorFor(位形)}`。反方向（收集器 → 位形）是收集器自己的读口
+    // 调用面 `co_await RunAwaiter{lock, gmb, gmb.collectorFor(位形)}`。反方向（收集器 → 位形）是收集器自己的读口
     // `target()`（命令位形）/ `measured()`（实测位形）——转换所需的信息全在斗里，不在设备上另开一口。
     // **收位形**（2026-09-15 由收世界角改）：世界角 → 位形归族基 gimbalOf，调用方先换，再造斗。
     // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批判败 → 协程报失败，是响的。
@@ -256,7 +256,7 @@ public:
 
     // （**`order` 已退役，2026-09-09**：它曾把一只按值传来的斗入堆成族份额。造斗口一律改返
     //  份额之后，那一步就地已经做完了——型号专有下单直接把官邸的具名造斗口交给等待器：
-    //  `co_await RunAwaiter{ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
+    //  `co_await RunAwaiter{lock, ptz, ptz.makeCollector(meta)}`，隐式上行，中间不经任何转手。）
 
     // 启动：份额原物直转机制层的 start。本口如今**一个字的活都没干**，只把族级词汇原样递进去
     // ——转型随"机制层只认族基"消失，判空随"start 收份额"回到了原语体内（本仓铁律：传递端零

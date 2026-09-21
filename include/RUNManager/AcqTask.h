@@ -231,7 +231,7 @@ private:
         const auto &c = plan.target();
         const auto g = c->target();
         showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
-        const auto moved = co_await RunAwaiter{gmb, c};
+        const auto moved = co_await RunAwaiter{lock, gmb, c};
         if (moved.empty())
         {
             showMsg_("云台 失败 / 设备断开 / 任务停止");
@@ -240,7 +240,7 @@ private:
         if (settleSec > 0)
         {
             showMsg_(QString("沉降等待 (%1 秒)...").arg(settleSec));
-            if (!co_await SleepAwaiter(settleSec * 1000)) // falsy = 没睡满 = 被打断
+            if (!co_await SleepAwaiter(lock, settleSec * 1000)) // falsy = 没睡满 = 被打断
             {
                 showMsg_("沉降等待被取消");
                 co_return false;
@@ -251,7 +251,7 @@ private:
         while (true)
         {
             showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
                 showMsg_("采集卡 失败 / 设备断开 / 任务停止");
@@ -283,19 +283,19 @@ private:
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
             showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
-            const auto moved = co_await RunAwaiter{gmb, c};
+            const auto moved = co_await RunAwaiter{lock, gmb, c};
             if (moved.empty())
             {
                 showMsg_("云台 失败 / 设备断开 / 任务停止");
                 co_return false;
             }
-            if (settleSec > 0 && !co_await SleepAwaiter(settleSec * 1000))
+            if (settleSec > 0 && !co_await SleepAwaiter(lock, settleSec * 1000))
             {
                 showMsg_("沉降等待被取消");
                 co_return false;
             }
             showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
                 showMsg_("采集卡 失败 / 设备断开 / 任务停止");
@@ -332,19 +332,19 @@ private:
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
             showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
-            const auto moved = co_await RunAwaiter{gmb, c};
+            const auto moved = co_await RunAwaiter{lock, gmb, c};
             if (moved.empty())
             {
                 showMsg_("云台 失败 / 设备断开 / 任务停止");
                 co_return false;
             }
-            if (settleSec > 0 && !co_await SleepAwaiter(settleSec * 1000))
+            if (settleSec > 0 && !co_await SleepAwaiter(lock, settleSec * 1000))
             {
                 showMsg_("沉降等待被取消");
                 co_return false;
             }
             showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>(acquireAll(cards, accumSec));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
                 showMsg_("采集卡 失败 / 设备断开 / 任务停止");

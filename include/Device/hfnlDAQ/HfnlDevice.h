@@ -237,7 +237,7 @@ private:
                            .arg(durationSec)
                            .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(*saveRoot)
                                          : QStringLiteral("，不落盘")));
-            const auto framed = co_await RunAwaiter{*this, acquire(durationSec)};
+            const auto framed = co_await RunAwaiter{lock, *this, acquire(durationSec)};
             if (framed.empty())
             {
                 log().post(QStringLiteral("采集失败 / 设备断开 / 已取消"));
