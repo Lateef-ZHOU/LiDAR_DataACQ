@@ -22,6 +22,8 @@ Section {
         columnSpacing: 16
         rowSpacing: 2
 
+        // 读数用等宽（数位对齐）。**只在纯数字处用**：Consolas 没有中文字形，一掺中文 Qt 就去
+        // 回退表里捞，捞上来的往往正是宋体——日志那块因此不指定等宽（见 LogSection.qml）。
         Label { text: qsTr("云台水平"); color: palette.placeholderText }
         Label { text: qsTr("云台俯仰"); color: palette.placeholderText }
         Label { id: pan;  text: "—"; font.family: "Consolas"; font.pointSize: 13 }

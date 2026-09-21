@@ -32,7 +32,8 @@ Section {
                 required property string modelData
                 width: list.width
                 text: modelData
-                font.family: "Consolas"
+                // **不指定等宽**：日志正文是中文，而 Consolas 没有中文字形，一掺中文 Qt 就去
+                // 回退表里捞，捞上来的往往正是宋体。这里用界面默认字体（见 qtquickcontrols2.conf）。
                 font.pointSize: 9
                 color: palette.windowText
                 wrapMode: Text.Wrap

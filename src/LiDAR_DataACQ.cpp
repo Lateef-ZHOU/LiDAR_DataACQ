@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QFont>
 #include <QIcon>
 #include <QQuickStyle>
 #include <QScreen>
@@ -13,6 +14,13 @@ int main(int argc, char *argv[]) {
     // 必须在造出第一个 QML 引擎之前定，故与上一行同处——两条都是"QApplication 之前"的前置条件。
     QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
     QApplication app(argc, argv);
+    // **中文一律黑体族，别落到宋体去**（2026-09-21 用户）。这一份管 Widgets 与 QML 里的素 Text；
+    // Quick Controls 的控件字体另由 qml/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
+    // 写成家族表而非单个家族：前面的没装就往后找，最后兜到 Qt 的无衬线默认。
+    QFont ui;
+    ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"),
+                    QStringLiteral("SimHei"), QStringLiteral("sans-serif")});
+    QApplication::setFont(ui);
     app.setWindowIcon(QIcon("resources/icon/MainWidget.ico"));
     WorkbenchWindow w;
     w.resize(1440, 900);

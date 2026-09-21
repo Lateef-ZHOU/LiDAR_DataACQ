@@ -57,9 +57,40 @@
 class McztDevice final : public GMBDevice<PcapHandle>
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：本官邸的参数对象交给自己那两份 .qml（见 qml/Mczt*.qml）──
+    // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership，
+    // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
+    Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
+    Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
+    Q_PROPERTY(QObject *panSpeed READ panSpeedParam CONSTANT)
+    Q_PROPERTY(QObject *tiltSpeed READ tiltSpeedParam CONSTANT)
+    Q_PROPERTY(QObject *worldAzimuth READ worldAzimuthParam CONSTANT)
+    Q_PROPERTY(QObject *worldElevation READ worldElevationParam CONSTANT)
+    Q_PROPERTY(QObject *pan READ panParam CONSTANT)
+    Q_PROPERTY(QObject *tilt READ tiltParam CONSTANT)
+    Q_PROPERTY(QObject *panScan READ panScanParam CONSTANT)
+    Q_PROPERTY(QObject *tiltScan READ tiltScanParam CONSTANT)
+    Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
+    Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
+    Q_PROPERTY(QObject *mountRoll READ mountRollParam CONSTANT)
 
 public:
-    using GMBDevice::GMBDevice;
+    explicit McztDevice(QObject *parent = nullptr) : GMBDevice(parent)
+    {
+        // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
+        connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
+        connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
+    }
+
+    [[nodiscard]] QObject *netCard() { return &net_; }
+    [[nodiscard]] QObject *panSpeedParam() { return &panSpeed_; }
+    [[nodiscard]] QObject *tiltSpeedParam() { return &tiltSpeed_; }
+    [[nodiscard]] QObject *worldAzimuthParam() { return &worldAzimuth_; }
+    [[nodiscard]] QObject *worldElevationParam() { return &worldElevation_; }
+    [[nodiscard]] QObject *panParam() { return &pan_; }
+    [[nodiscard]] QObject *tiltParam() { return &tilt_; }
+    [[nodiscard]] QObject *panScanParam() { return &panScan_; }
+    [[nodiscard]] QObject *tiltScanParam() { return &tiltScan_; }
 
 private:
     // 云台族可变点之一：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。两轴同时定位，
@@ -141,7 +172,10 @@ private:
     // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
     // BIT 状态字：报警 / 解除写进本台日志（decodeStream 里按变化记），暂不单独显示。
     // ════════════════════════════════════════════════════════════════════════════
-private slots:
+// **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
+// （qml/McztConnection.qml / qml/McztControl.qml；按名绑定的耦合关在型号夹内部——
+// QML 与官邸同作者、同目录、一起改）。
+public slots:
     void onGoWorld()
     {
         const auto target = WorldModel::at(worldAzimuth_.value(), worldElevation_.value());
@@ -193,15 +227,20 @@ private slots:
     void onStopMotion() { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 
 private:
+    // ── 本官邸那两份 .qml（2026-09-21：铭辰是第二台迁过来的）────────────────────────
+    [[nodiscard]] QUrl connectionQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/McztConnection.qml"));
+    }
+    [[nodiscard]] QUrl controlQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/McztControl.qml"));
+    }
+
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
     {
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        auto *card = new PcapNetworkCard(IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
-                                         IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
-                                         std::nullopt, log().poster()); // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上
-        section->addWidget(card);
-        connect(card, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
-        connect(card, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
+        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
         return section;
     }
 
@@ -268,6 +307,11 @@ private:
     // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
     // 量程直读协议词典 McztVocab（方位 0~360°、俯仰 -2~+92°、速度 0~40 / 0~2 °/s），默认值读本夹宪法。
     // 范围由官邸按协议定，与 PanTiltModel 的位形范围互不抄数（2026-09-15 用户："小解耦"）。
+    // 连接参数：**归设备不归页面**（设备页可以重建，填好的 IP 不该跟着没）。
+    // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
+    PcapNetworkCard net_{IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
+                         IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
+                         std::nullopt, log().poster()};
     DoubleParamForLineEdit panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
                                      McztConfig::speedStep, McztVocab::PanSpeedMax, log().poster()};
     DoubleParamForLineEdit tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,

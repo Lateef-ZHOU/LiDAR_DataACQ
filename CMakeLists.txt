@@ -142,6 +142,7 @@ set(INCLUDE_FILES
 
         # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/Workbench/QmlDevicePage.h  # 内容整页 QML 的设备页（迁 QML 中，与 DevicePage 并存）
+        ${CMAKE_SOURCE_DIR}/qml/qtquickcontrols2.conf          # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
@@ -229,10 +230,20 @@ qt_add_qml_module(LiDAR_DataACQ
         # 云台族（两台云台共用）
         qml/GimbalStatus.qml      # 状态展示：四个实时角度
         qml/GimbalCalibration.qml # 安装标定一段（官邸在自己那块控制分区末尾组合它）
+        # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台）
+        qml/PcapCard.qml
         # 视强云台（第一台迁过来的官邸）
         qml/SqafConnection.qml
         qml/SqafControl.qml
+        # 铭辰云台（第二台）
+        qml/McztConnection.qml
+        qml/McztControl.qml
 )
+
+# Quick Controls 的样式与字体：Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
+# **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
+set_source_files_properties(qml/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
+qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES qml/qtquickcontrols2.conf)
 
 # ── 生成启动脚本（自动收集 CMAKE_PREFIX_PATH 下所有 bin 目录）─
 set(DLL_PATHS "")

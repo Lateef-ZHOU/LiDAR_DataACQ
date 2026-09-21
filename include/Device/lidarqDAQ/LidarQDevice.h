@@ -60,6 +60,10 @@ public:
     // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
     LidarQDevice(const LidarQGeometry &geo, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
+          // TODO[接机]：本卡的网口默认值尚未核实，暂借 AppConfig::DAQNetwork（国实卡那一份）。
+          net_(IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
+               IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
+               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster()),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
@@ -69,6 +73,10 @@ public:
           barb_{{geo.row, LidarQConfig::BarbMaxColumns},
                 static_cast<int>(geo.distMax()), geo.row, geo.row, log().poster()}
     {
+        // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
+        connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
+        connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
+
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
         connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DBase::updateSpectrum);
@@ -170,14 +178,7 @@ private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
     {
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        // TODO[接机]：本卡的网口默认值尚未核实，暂借 AppConfig::DAQNetwork（国实卡那一份）。
-        auto *card = new PcapNetworkCard(
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
-            MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster());
-        section->addWidget(card);
-        connect(card, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
-        connect(card, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
+        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
         return section;
     }
 
@@ -244,6 +245,8 @@ private:
     WindBarbChart barb_;
 
     // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
+    // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
+    PcapNetworkCard net_;
     IntParamForLineEdit accumSec_{QStringLiteral("累积时间（s）"), LidarQConfig::AccumSecDefault,
                                   LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax, log().poster()};
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};

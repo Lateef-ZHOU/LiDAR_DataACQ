@@ -60,6 +60,9 @@ public:
     // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
+          net_(IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
+               IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
+               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
@@ -78,6 +81,10 @@ public:
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
                    HfnlConfig::plt2dCdlDistMax, 100, HfnlConfig::cdlSpecDbin, log().poster()}
     {
+        // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
+        connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
+        connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
+
         // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
         // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（那正是改信号的顺带好处）。
@@ -169,13 +176,7 @@ private:
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
     {
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        auto *card = new PcapNetworkCard(
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
-            IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
-            MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster());
-        section->addWidget(card);
-        connect(card, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
-        connect(card, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
+        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
         return section;
     }
 
@@ -242,6 +243,8 @@ private:
     // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
     IntParamForLineEdit duration_{QStringLiteral("累积时长（s）"), HfnlConfig::durationDefault, HfnlConfig::durationMin,
                                   HfnlConfig::durationMax, log().poster()};
+    // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
+    PcapNetworkCard net_;
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
     QPointer<DirectoryPicker> saveDir_; // 归设备页；只由同一分区里的"开始采集"读
 
