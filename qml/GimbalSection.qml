@@ -54,9 +54,7 @@ Section {
     // ── 安装标定：**改动即设定，没有「设定」按钮**（2026-09-20 用户：实际用起来老是忘了按）。
     // 写不进（被占用 / 越界）由 applyMounting 记日志——不禁控件，只拒并出声。
     Label { text: qsTr("安装标定"); font.bold: true; Layout.topMargin: 8 }
-    ParamRow { param: root.device.mountAzimuth }
-    ParamRow { param: root.device.mountElevation }
-    ParamRow { param: root.device.mountRoll }
+    ParamStrip { params: [root.device.mountAzimuth, root.device.mountElevation, root.device.mountRoll] }
     Label {
         text: qsTr("改动即生效，不必另按设定。")
         color: palette.placeholderText
@@ -67,8 +65,7 @@ Section {
 
     // ── 前往云台系：两轴一起（单轴是型号特有的，在官邸那块）──
     Label { text: qsTr("前往云台系"); font.bold: true; Layout.topMargin: 8 }
-    ParamRow { param: root.device.targetPan }
-    ParamRow { param: root.device.targetTilt }
+    ParamStrip { params: [root.device.targetPan, root.device.targetTilt] }
     Button {
         Layout.fillWidth: true
         text: qsTr("前往云台角")
@@ -77,8 +74,7 @@ Section {
 
     // ── 前往世界系：经族口 gimbalOf 减安装标定 + 逆运动学，解不出会记一条 ──
     Label { text: qsTr("前往世界系"); font.bold: true; Layout.topMargin: 8 }
-    ParamRow { param: root.device.targetAzimuth }
-    ParamRow { param: root.device.targetElevation }
+    ParamStrip { params: [root.device.targetAzimuth, root.device.targetElevation] }
     Button {
         Layout.fillWidth: true
         text: qsTr("前往世界角")

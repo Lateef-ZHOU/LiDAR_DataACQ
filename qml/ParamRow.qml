@@ -34,137 +34,152 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Lidar
 
-RowLayout {
+GridLayout {
     id: root
     required property var param
-    spacing: 8
+    // **一行还是两行由调用方定**：提示词在左（默认，表单形）或在上（并排挤两三个参数时，
+    // 见 ParamStrip.qml）。两种摆法共用下面**同一套 kind 分支**——分支只写一遍。
+    property bool labelAbove: false
+    property int labelWidth: 120
+
+    columns: labelAbove ? 1 : 2
+    columnSpacing: 8
+    rowSpacing: 2
     Layout.fillWidth: true
 
-    // 左栏提示词（勾选框没有——文字长在它自己身上）
+    // 左栏 / 上方的提示词（勾选框没有——文字长在它自己身上）
     Label {
         visible: root.param.kind !== "bool"
         text: root.param.label ?? ""
-        Layout.preferredWidth: 120
-        Layout.alignment: Qt.AlignVCenter
+        // 不加粗：并排摆时分组小标题才是粗的，提示词再粗一层级就分不出来了
+        Layout.preferredWidth: root.labelAbove ? -1 : root.labelWidth
+        Layout.fillWidth: root.labelAbove
+        Layout.alignment: root.labelAbove ? Qt.AlignLeft : Qt.AlignVCenter
         elide: Text.ElideRight
         ToolTip.visible: hovered.hovered && truncated
         ToolTip.text: text
         HoverHandler { id: hovered }
     }
 
-    // ── 文本族：一到两个输入框并排 ──
-    Repeater {
-        model: root.param.kind === "text" ? root.param.texts.length : 0
-        delegate: TextField {
-            required property int index
-            Layout.fillWidth: true
-            Layout.preferredWidth: 10 // 平分右半边，不让内容撑宽
-            text: root.param.texts[index]
-            placeholderText: root.param.hints[index] ?? ""
-            ToolTip.visible: hovered && (root.param.names[index] ?? "") !== ""
-            ToolTip.text: root.param.names[index] ?? ""
-            onEditingFinished: root.param.commit(index, text)
-        }
-    }
-
-    // ── 选择族 ──
-    ComboBox {
-        visible: root.param.kind === "choice"
-        Layout.fillWidth: true
-        model: visible ? root.param.options : []
-        currentIndex: visible ? root.param.index : -1
-        onActivated: (i) => root.param.select(i)
-        ToolTip.visible: hovered && (root.param.tip ?? "") !== ""
-        ToolTip.text: root.param.tip ?? ""
-    }
-
-    // ── 布尔族：文字就是 label ──
-    CheckBox {
-        visible: root.param.kind === "bool"
-        Layout.fillWidth: true
-        text: visible ? root.param.label : ""
-        checked: visible ? root.param.checked : false
-        onToggled: root.param.toggle(checked)
-    }
-
-    // ── 单值滑块（整数档与实数档同一形）──
-    //
-    // **不给 stepSize**（2026-09-21 用户：两个云台的滑块长得不一样）：FluentWinUI3 只要 stepSize
-    // 非零就在轨道上下各画一排刻度（`__isDiscrete = stepSize >= EPSILON`，画 floor(steps)+1 个）——
-    // 视强 62 格画得密密麻麻，铭辰 400 格糊成两条实线，观感对不上。
-    // **对齐改由参数对象做**（它本来就按步长取整），拖动时把吸附后的值写回滑块，视觉上照样一格一格走。
-    //
-    // 另：滑块的 value **不能用声明式绑定**——用户一拖，Qt 就把 value 当成赋值、绑定当场断掉，
-    // 此后程序改值界面再也不跟。故出生时赋一次、此后接 skinChanged 手动同步（按住时不同步，免得跟手抖）。
+    // 编辑区：底下那几支只有一支可见，RowLayout 会跳过不可见的，故它们共用这一格
     RowLayout {
-        visible: root.param.kind === "slider"
         Layout.fillWidth: true
         spacing: 6
-        Slider {
-            id: single
-            Layout.fillWidth: true
-            from: root.param.kind === "slider" ? root.param.minimum : 0
-            to: root.param.kind === "slider" ? root.param.maximum : 1
-            onMoved: {
-                root.param.slide(value)
-                value = root.param.value // 吸附回格点
-            }
-            Component.onCompleted: if (root.param.kind === "slider") value = root.param.value
-            Connections {
-                target: root.param
-                function onSkinChanged() {
-                    if (!single.pressed && root.param.kind === "slider")
-                        single.value = root.param.value
-                }
-            }
-        }
-        Label {
-            // 读数由参数对象格式化（整数档不留小数、0.1 步长留一位）——界面不猜
-            text: root.param.kind === "slider" ? root.param.valueText : ""
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 46
-            font.family: "Consolas"
-        }
-    }
 
-    // ── 双头滑块（Widgets 时代要自己手搓 RangeSlider，Quick Controls 自带）──
-    // 不给 stepSize 的理由同上；两头各自吸附回格点。
-    RowLayout {
-        visible: root.param.kind === "range-slider"
-        Layout.fillWidth: true
-        spacing: 6
-        RangeSlider {
-            id: pair
-            Layout.fillWidth: true
-            from: root.param.kind === "range-slider" ? root.param.minimum : 0
-            to: root.param.kind === "range-slider" ? root.param.maximum : 1
-            first.onMoved: {
-                root.param.slide(Math.round(first.value), Math.round(second.value))
-                pair.sync()
-            }
-            second.onMoved: {
-                root.param.slide(Math.round(first.value), Math.round(second.value))
-                pair.sync()
-            }
-            function sync() {
-                first.value = root.param.lowerValue
-                second.value = root.param.upperValue
-            }
-            Component.onCompleted: if (root.param.kind === "range-slider") sync()
-            Connections {
-                target: root.param
-                function onSkinChanged() {
-                    if (!pair.first.pressed && !pair.second.pressed && root.param.kind === "range-slider")
-                        pair.sync()
-                }
+        // ── 文本族：一到两个输入框并排 ──
+        Repeater {
+            model: root.param.kind === "text" ? root.param.texts.length : 0
+            delegate: TextField {
+                required property int index
+                Layout.fillWidth: true
+                Layout.preferredWidth: 10 // 平分右半边，不让内容撑宽
+                text: root.param.texts[index]
+                placeholderText: root.param.hints[index] ?? ""
+                ToolTip.visible: hovered && (root.param.names[index] ?? "") !== ""
+                ToolTip.text: root.param.names[index] ?? ""
+                onEditingFinished: root.param.commit(index, text)
             }
         }
-        Label {
-            text: root.param.kind === "range-slider"
-                  ? root.param.lowerValue + "~" + root.param.upperValue : ""
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 80
-            font.family: "Consolas"
+
+        // ── 选择族 ──
+        ComboBox {
+            visible: root.param.kind === "choice"
+            Layout.fillWidth: true
+            model: visible ? root.param.options : []
+            currentIndex: visible ? root.param.index : -1
+            onActivated: (i) => root.param.select(i)
+            ToolTip.visible: hovered && (root.param.tip ?? "") !== ""
+            ToolTip.text: root.param.tip ?? ""
+        }
+
+        // ── 布尔族：文字就是 label ──
+        CheckBox {
+            visible: root.param.kind === "bool"
+            Layout.fillWidth: true
+            text: visible ? root.param.label : ""
+            checked: visible ? root.param.checked : false
+            onToggled: root.param.toggle(checked)
+        }
+
+        // ── 单值滑块（整数档与实数档同一形）──
+        //
+        // **不给 stepSize**（2026-09-21 用户：两个云台的滑块长得不一样）：FluentWinUI3 只要 stepSize
+        // 非零就在轨道上下各画一排刻度（`__isDiscrete = stepSize >= EPSILON`，画 floor(steps)+1 个）——
+        // 视强 62 格画得密密麻麻，铭辰 400 格糊成两条实线，观感对不上。
+        // **对齐改由参数对象做**（它本来就按步长取整），拖动时把吸附后的值写回滑块，视觉上照样一格一格走。
+        //
+        // 另：滑块的 value **不能用声明式绑定**——用户一拖，Qt 就把 value 当成赋值、绑定当场断掉，
+        // 此后程序改值界面再也不跟。故出生时赋一次、此后接 skinChanged 手动同步（按住时不同步，免得跟手抖）。
+        RowLayout {
+            visible: root.param.kind === "slider"
+            Layout.fillWidth: true
+            spacing: 6
+            Slider {
+                id: single
+                Layout.fillWidth: true
+                from: root.param.kind === "slider" ? root.param.minimum : 0
+                to: root.param.kind === "slider" ? root.param.maximum : 1
+                onMoved: {
+                    root.param.slide(value)
+                    value = root.param.value // 吸附回格点
+                }
+                Component.onCompleted: if (root.param.kind === "slider") value = root.param.value
+                Connections {
+                    target: root.param
+                    function onSkinChanged() {
+                        if (!single.pressed && root.param.kind === "slider")
+                            single.value = root.param.value
+                    }
+                }
+            }
+            Label {
+                // 读数由参数对象格式化（整数档不留小数、0.1 步长留一位）——界面不猜
+                text: root.param.kind === "slider" ? root.param.valueText : ""
+                horizontalAlignment: Text.AlignRight
+                Layout.preferredWidth: 46
+                font.family: "Consolas"
+            }
+        }
+
+        // ── 双头滑块（Widgets 时代要自己手搓 RangeSlider，Quick Controls 自带）──
+        // 不给 stepSize 的理由同上；两头各自吸附回格点。
+        RowLayout {
+            visible: root.param.kind === "range-slider"
+            Layout.fillWidth: true
+            spacing: 6
+            RangeSlider {
+                id: pair
+                Layout.fillWidth: true
+                from: root.param.kind === "range-slider" ? root.param.minimum : 0
+                to: root.param.kind === "range-slider" ? root.param.maximum : 1
+                first.onMoved: {
+                    root.param.slide(Math.round(first.value), Math.round(second.value))
+                    pair.sync()
+                }
+                second.onMoved: {
+                    root.param.slide(Math.round(first.value), Math.round(second.value))
+                    pair.sync()
+                }
+                function sync() {
+                    first.value = root.param.lowerValue
+                    second.value = root.param.upperValue
+                }
+                Component.onCompleted: if (root.param.kind === "range-slider") sync()
+                Connections {
+                    target: root.param
+                    function onSkinChanged() {
+                        if (!pair.first.pressed && !pair.second.pressed && root.param.kind === "range-slider")
+                            pair.sync()
+                    }
+                }
+            }
+            Label {
+                text: root.param.kind === "range-slider"
+                      ? root.param.lowerValue + "~" + root.param.upperValue : ""
+                horizontalAlignment: Text.AlignRight
+                Layout.preferredWidth: 80
+                font.family: "Consolas"
+            }
         }
     }
 }

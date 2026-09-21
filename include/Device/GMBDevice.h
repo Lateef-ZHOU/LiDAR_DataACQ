@@ -305,9 +305,13 @@ public:
     [[nodiscard]] QObject *targetAzimuthParam() { return &targetAzimuth_; }
     [[nodiscard]] QObject *targetElevationParam() { return &targetElevation_; }
 
-    // 型号那块 QML 也可能要读这两个（铭辰的单轴前往就直接用族里这一对，不另立一份）。
-    [[nodiscard]] double targetPan() const { return targetPan_.value(); }
-    [[nodiscard]] double targetTilt() const { return targetTilt_.value(); }
+    // 两个输入框合起来就是**一个目标位形**——族层交出去的是位形对象，不是两个角度数值
+    // （"族层不拿角度数值当接口"，同 collectorFor / gimbalOf / worldOf 的口径）。
+    // 空 = 这对角不构成合法位形。铭辰的单轴前往从这只位形里取它要的那根轴。
+    [[nodiscard]] std::optional<PanTiltModel> targetPose() const
+    {
+        return PanTiltModel::at(targetPan_.value(), targetTilt_.value());
+    }
 
     // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
     // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。
@@ -315,7 +319,7 @@ public:
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
     void goGimbal()
     {
-        const auto target = PanTiltModel::at(targetPan_.value(), targetTilt_.value());
+        const auto target = targetPose();
         if (!target)
         {
             this->log().post(QStringLiteral("前往云台角失败：这对角不是一个合法位形"));

@@ -226,6 +226,7 @@ qt_add_qml_module(LiDAR_DataACQ
         # 公共件
         qml/Section.qml       # 可折叠分区（CollapsibleSection 的对应物）
         qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
+        qml/ParamStrip.qml    # 几个参数并排一行（controlStrip 的对应物）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左图右栏（DevicePage.h 的对应物）
         # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）

@@ -182,17 +182,29 @@ public slots:
     void onGoWorld() { goWorld(); }
     void onStopMotion() { stopMotion(); }
 
-    // **单轴前往是本卡特有的**（视强的角度定位只能两轴一起），故留在本官邸那块分区；
-    // 目标角直接用族里那一对，不另立一份输入框。
+    // **单轴前往是本卡特有的**（视强的角度定位只能两轴一起），故留在本官邸那块分区。
+    // 目标从族层那只**位形**里取自己要的那根轴——族层交的是位形对象，拆成角度数值是型号这一侧的事。
     void onGoPan()
     {
-        issue(McztPanMeta::position(targetPan(), panSpeed_.value()), McztTiltMeta::hold(),
-              QString("只走水平 %1°").arg(targetPan(), 0, 'f', 2));
+        const auto target = targetPose();
+        if (!target)
+        {
+            log().post(QStringLiteral("只走水平失败：目标那对角不是一个合法位形"));
+            return;
+        }
+        issue(McztPanMeta::position(target->pan(), panSpeed_.value()), McztTiltMeta::hold(),
+              QString("只走水平 %1°").arg(target->pan(), 0, 'f', 2));
     }
     void onGoTilt()
     {
-        issue(McztPanMeta::hold(), McztTiltMeta::position(targetTilt(), tiltSpeed_.value()),
-              QString("只走垂直 %1°").arg(targetTilt(), 0, 'f', 2));
+        const auto target = targetPose();
+        if (!target)
+        {
+            log().post(QStringLiteral("只走垂直失败：目标那对角不是一个合法位形"));
+            return;
+        }
+        issue(McztPanMeta::hold(), McztTiltMeta::position(target->tilt(), tiltSpeed_.value()),
+              QString("只走垂直 %1°").arg(target->tilt(), 0, 'f', 2));
     }
     void onPanScan()
     {

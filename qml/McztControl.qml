@@ -35,8 +35,7 @@ Section {
     }
 
     Label { text: qsTr("扇扫与循环"); font.bold: true; Layout.topMargin: 6 }
-    ParamRow { param: root.device.panScan }
-    ParamRow { param: root.device.tiltScan }
+    ParamStrip { params: [root.device.panScan, root.device.tiltScan] }
     GridLayout {
         Layout.fillWidth: true
         columns: 2
