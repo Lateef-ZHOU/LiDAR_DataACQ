@@ -18,13 +18,19 @@
 
 class QQuickItem; // 同理：机制层不为 QML 面拖进 QtQuick 头
 
-// 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
-// 挂起的等待）：每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未
-// 持锁）。放锁 = 令牌自杀：final_suspend lock_.reset() → 全设备 weak 同时过期即空闲，
-// **且令牌临死前逐枚促调归还回执**（2026-09-21，见 DeviceLock::enroll）——各设备就地清槽 + 喊一声，
-// 于是"放锁"对界面是个事件，不再是一次没人看得见的过期。
-// 设备主动扔锁（断联级联 / 析构兜底）经 releaseLock / dropLock promote 促调令牌，收协程当前的等待。
-// 凭据以 weak_ptr<DeviceLock> 流通：存储是弱观测、比对是 owner 恒等，传递本身不保活。
+// 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，ring() = 打断当前挂起的等待）：
+// 每帧至多一把，名下多台设备 weak 观测同一把；强份额唯一住 promise::lock_（空 = 未持锁）。
+// 放锁 = **令牌临死前逐枚促调归还回执**（2026-09-21，见 DeviceLock::enroll）——各设备就地清槽 +
+// 喊一声，于是"放锁"对界面是个事件。设备主动扔锁（断联级联 / 析构兜底）经 releaseLock /
+// dropLock promote 促调令牌，收协程当前的等待。
+//
+// **锁的存活已不再与协程的存活挂钩**（2026-09-21 用户更正，前一版注把它说成"承重"是错的）：
+// 弱观测当初承的那份重是"设备能知道协程还在不在"——那个上层用户**已经没有了**：打断走铃
+// （铃只弱观测等待器的 Cell，不碰协程帧）、放锁走回执，两条都不问协程死活。设备这一头持 weak
+// 今天只剩两个纯机械用处：**owner 比身份** 与 **promote 摇铃**。
+// **保证放锁的是 `~DeviceCoro` 那两拍**（先 ring 让协程体面收尾、再 destroy，而 destroy 连
+// promise 的令牌一并带走 ⇒ 回执必开火），**不是 weak 的过期**。`lockMatches` 里 expired 那一支
+// 今日无可达客户，留着是零成本的保险，不是在用的语义（判据见该处注）。
 
 // DeviceBase — 设备非模板基类：锁层骨架 + identity 鉴权。
 // 模板无关的锁职责收在这；"下级是否就绪"以私有虚 isOpen 下放模板层。
@@ -102,7 +108,7 @@ public:
     // DeviceLock::enroll。本口遂不再是"唯一能知道占用态的办法"，只是那一问的答案。）
     [[nodiscard]] bool isLocked() const noexcept { return !lock_.expired(); }
     // 占用者名字：试锁时经 TryLock 透传（设备页的控制协程交"设备控制"，任务交任务名）。空闲时交空串
-    // ——名字与锁同进同出：tryLock 写、dropLock 清，且本口读前先判锁在不在（持有者猝死的兜底）。
+    // ——名字与锁同进同出：tryLock 写、dropLock 清；本口读前先判锁在不在（同上，保险而非在用语义）。
     [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
 
     // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 CollectorT，故可在锁层
@@ -129,7 +135,10 @@ protected:
     // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
     void dropLock() noexcept;
 
-    // 锁谓词：空闲（expired 即空闲——持有者猝死的兜底）或 owner 恒等。
+    // 锁谓词：空闲（槽空，或 expired）或 owner 恒等。
+    // **expired 那一支今日无可达客户**（2026-09-21）：令牌一死回执必跑、槽是被**显式**清掉的，
+    // 读到"槽里放着一枚死令牌"那一瞬只存在于回执逐枚开火的间隙，而那期间没有第二个读者。
+    // 留着是零成本的保险（weak 本就这么比），别把它当成在用的语义——真正保证放锁的是 ~DeviceCoro。
     // C++20 无 owner_equal，双 owner_before 否定即标准拼写；空 weak 无控制块：
     // 空闲槽对任何来者恒过（expired 短路），活槽对空来者恒拒（owner 必不等）。
     [[nodiscard]] bool lockMatches(const std::weak_ptr<const DeviceLock> &p) const noexcept
