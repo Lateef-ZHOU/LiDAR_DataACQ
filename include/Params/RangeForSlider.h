@@ -6,6 +6,7 @@
 #include <QWidget>
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include "Widgets/RangeSlider.h"
 
@@ -44,8 +45,13 @@ public:
           slider_(new RangeSlider(min, max, lower, upper)),
           messageCallback_(std::move(messageCallback))
     {
+        settle_.setSingleShot(true);
+        settle_.setInterval(kSettleMs);
         connect(slider_, &RangeSlider::rangeChanged, this, &RangeForSliderBase::onSliderRange);
+        connect(&settle_, &QTimer::timeout, this, &RangeForSliderBase::onSettled);
     }
+
+    static constexpr int kSettleMs = 250; // 多久没动算"滑完了"
 
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] RangeSlider *slider() const { return slider_; }
@@ -79,14 +85,27 @@ protected:
     QString labelText_;
     QPointer<QLabel> label_;
     QPointer<RangeSlider> slider_;
+    QTimer settle_; // 滑停判据（见 onSliderRange）
     std::function<void(const QString &)> messageCallback_;
 
 private:
     // 控件那头两端变了：先走原来的提交流程，再告诉 QML 皮（次序要紧——QML 读到的必须是落定后的状态）。
+    //
+    // **信号跟手、日志等滑停**（2026-09-21）：与 IntParamForSlider 不同，本族的 rangeEdited 一路发——
+    // 图表要的正是拖着看的实时预览，一帧也不欠；扰人的只是每一格刷一条日志，故只把**那一条**
+    // 压到静置之后再报（判据同 ParamForSlider：滚轮 / 键盘 / QML 拖动通吃）。
     void onSliderRange(const qint64 lower, const qint64 upper)
     {
         onRangeChanged(lower, upper);
         emit skinChanged();
+        settle_.start();
+    }
+
+    void onSettled()
+    {
+        if (messageCallback_ && slider_)
+            messageCallback_(labelText_ +
+                             QStringLiteral("：[%1, %2]").arg(slider_->lower()).arg(slider_->upper()));
     }
 };
 
@@ -139,8 +158,7 @@ protected:
     {
         if (callback_)
             callback_(static_cast<T>(lower), static_cast<T>(upper));
-        if (messageCallback_)
-            messageCallback_(labelText_ + QStringLiteral("：[%1, %2]").arg(lower).arg(upper));
+        // 日志不在这里报——挪到 Base 的 onSettled（滑停才报一条，见那里的注）
     }
 
 private:

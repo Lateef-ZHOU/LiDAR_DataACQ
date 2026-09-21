@@ -11,12 +11,13 @@ Section {
     title: qsTr("设备控制")
 
     // 一个方向键。按住持续走，松手停。
+    // **格子要方的**（2026-09-21 用户）：宽高都由 pad.cell 定死，不交给布局去拉——
+    // GridLayout 里 fillWidth 会把格子按右栏宽度摊平，高度却只有 minimumHeight，于是成了扁矩形。
     component DirButton: Button {
         property var press: null
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.minimumHeight: 48
-        flat: true
+        width: pad.cell
+        height: pad.cell
+        // 不 flat：方格看得见才叫方方正正（Widgets 版那个 autoRaise 是悬停才显形，这里不学）
         font.pointSize: 20
         font.bold: true
         onPressed: if (press) press()
@@ -25,29 +26,29 @@ Section {
 
     Label { text: qsTr("方向与角度"); font.bold: true }
 
-    GridLayout {
+    // Grid（不是 GridLayout）：格子尺寸自己说了算，整块居中摆
+    Item {
         Layout.fillWidth: true
-        columns: 3
-        columnSpacing: 4
-        rowSpacing: 4
+        implicitHeight: pad.implicitHeight
 
-        DirButton { text: "↖"; press: () => root.device.onDirLeftUp() }
-        DirButton { text: "↑"; press: () => root.device.onDirUp() }
-        DirButton { text: "↗"; press: () => root.device.onDirRightUp() }
-        DirButton { text: "←"; press: () => root.device.onDirLeft() }
-        Button {
-            text: "■"
-            flat: true
-            font.pointSize: 20
-            font.bold: true
-            Layout.fillWidth: true
-            Layout.minimumHeight: 48
-            onClicked: root.device.onStop()
+        Grid {
+            id: pad
+            anchors.horizontalCenter: parent.horizontalCenter
+            columns: 3
+            spacing: 6
+            // 按右栏宽度均分，但封顶——右栏一宽就把按钮撑成大方块不好看
+            property real cell: Math.min(64, (parent.width - 2 * spacing) / 3)
+
+            DirButton { text: "↖"; press: () => root.device.onDirLeftUp() }
+            DirButton { text: "↑"; press: () => root.device.onDirUp() }
+            DirButton { text: "↗"; press: () => root.device.onDirRightUp() }
+            DirButton { text: "←"; press: () => root.device.onDirLeft() }
+            DirButton { text: "■" } // 中心：停。不给 press——松手那一下本来就发停止，按下再发一次是多余的
+            DirButton { text: "→"; press: () => root.device.onDirRight() }
+            DirButton { text: "↙"; press: () => root.device.onDirLeftDown() }
+            DirButton { text: "↓"; press: () => root.device.onDirDown() }
+            DirButton { text: "↘"; press: () => root.device.onDirRightDown() }
         }
-        DirButton { text: "→"; press: () => root.device.onDirRight() }
-        DirButton { text: "↙"; press: () => root.device.onDirLeftDown() }
-        DirButton { text: "↓"; press: () => root.device.onDirDown() }
-        DirButton { text: "↘"; press: () => root.device.onDirRightDown() }
     }
 
     ParamRow { param: root.device.hSpeed }
