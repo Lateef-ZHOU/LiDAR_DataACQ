@@ -31,6 +31,12 @@
 class RangeForLineEditBase : public QObject
 {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：两个字段 = 下限 / 上限 ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(QStringList names READ names CONSTANT)
+    Q_PROPERTY(QStringList texts READ texts NOTIFY skinChanged)
+    Q_PROPERTY(QStringList hints READ hints CONSTANT)
 public:
     explicit RangeForLineEditBase(const QString &text, const QRegularExpression &pattern,
                                   const QString &placeholder,
@@ -39,6 +45,7 @@ public:
                                   QObject *parent = nullptr)
         : QObject(parent),
           validator_(pattern),
+          labelText_(text), hint_(placeholder),
           label_(new QLabel(text)),
           lowerEdit_(new QLineEdit), upperEdit_(new QLineEdit),
           messageCallback_(std::move(messageCallback)) {
@@ -59,11 +66,25 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {lowerEdit_, upperEdit_}; }
 
+    // ── QML 皮的读口 ──
+    [[nodiscard]] QString kind() const { return QStringLiteral("text"); }
+    [[nodiscard]] QString labelText() const { return labelText_; }
+    [[nodiscard]] QStringList names() const { return {QStringLiteral("下限"), QStringLiteral("上限")}; }
+    [[nodiscard]] QStringList hints() const { return {hint_, hint_}; }
+    [[nodiscard]] virtual QStringList texts() const = 0;
+    // field = 0 下限 / 1 上限。无论成败都会回一个 skinChanged（理由见 ParamForLineEdit.h）。
+    Q_INVOKABLE virtual void commit(int field, const QString &input) = 0;
+
+signals:
+    void skinChanged();
+
 protected:
     virtual void onLowerCommit() = 0;
     virtual void onUpperCommit() = 0;
 
     QRegularExpressionValidator validator_;
+    QString labelText_;
+    QString hint_;
     QPointer<QLabel> label_;
     QPointer<QLineEdit> lowerEdit_, upperEdit_;
     std::function<void(const QString &)> messageCallback_;
@@ -126,53 +147,68 @@ protected:
         refreshUpperEdit();
     }
 
-    // editingFinished 的槽体（依赖 T，故在 TBase）。
-    void commitLower() {
-        const QString input = lowerEdit_->text();
-        if (input == toString(lower_)) { return; }
-        bool ok;
-        const T v = fromString(input, ok);
-        ok = ok && setLower(v);
-        if (!ok) { refreshLowerEdit(); }
-        if (callback_) { callback_(ok, lower_, upper_); }
-        if (label_ && messageCallback_) {
-            messageCallback_(ok ? label_->text() + " 下限：" + toString(lower_)
-                                : label_->text() + " 下限 无效设置");
+    // 提交一次输入（依赖 T，故在 TBase）。输入从形参来、不从控件读——两张皮共用同一个值内核。
+    void commitLower(const QString &input) {
+        if (input != toString(lower_))
+        {
+            bool ok;
+            const T v = fromString(input, ok);
+            ok = ok && setLower(v);
+            if (!ok) { refreshLowerEdit(); }
+            if (callback_) { callback_(ok, lower_, upper_); }
+            if (messageCallback_) {
+                messageCallback_(ok ? labelText_ + " 下限：" + toString(lower_)
+                                    : labelText_ + " 下限 无效设置");
+            }
         }
+        emit skinChanged();
     }
 
-    void commitUpper() {
-        const QString input = upperEdit_->text();
-        if (input == toString(upper_)) { return; }
-        bool ok;
-        const T v = fromString(input, ok);
-        ok = ok && setUpper(v);
-        if (!ok) { refreshUpperEdit(); }
-        if (callback_) { callback_(ok, lower_, upper_); }
-        if (label_ && messageCallback_) {
-            messageCallback_(ok ? label_->text() + " 上限：" + toString(upper_)
-                                : label_->text() + " 上限 无效设置");
+    void commitUpper(const QString &input) {
+        if (input != toString(upper_))
+        {
+            bool ok;
+            const T v = fromString(input, ok);
+            ok = ok && setUpper(v);
+            if (!ok) { refreshUpperEdit(); }
+            if (callback_) { callback_(ok, lower_, upper_); }
+            if (messageCallback_) {
+                messageCallback_(ok ? labelText_ + " 上限：" + toString(upper_)
+                                    : labelText_ + " 上限 无效设置");
+            }
         }
+        emit skinChanged();
+    }
+
+public:
+    [[nodiscard]] QStringList texts() const override { return {toString(lower_), toString(upper_)}; }
+    void commit(const int field, const QString &input) override
+    {
+        if (field == 0) commitLower(input); else commitUpper(input);
     }
 
 private:
-    void onLowerCommit() override { commitLower(); }
-    void onUpperCommit() override { commitUpper(); }
+    void onLowerCommit() override { commitLower(lowerEdit_ ? lowerEdit_->text() : QString()); }
+    void onUpperCommit() override { commitUpper(upperEdit_ ? upperEdit_->text() : QString()); }
 
     virtual T fromString(const QString &str, bool &ok) const = 0;
 
     [[nodiscard]] virtual QString toString(const T &v) const = 0;
 
-    void refreshLowerEdit() const {
-        if (!lowerEdit_) { return; }
-        QSignalBlocker b(lowerEdit_);
-        lowerEdit_->setText(toString(lower_));
+    void refreshLowerEdit() {
+        if (lowerEdit_) {
+            QSignalBlocker b(lowerEdit_);
+            lowerEdit_->setText(toString(lower_));
+        }
+        emit skinChanged();
     }
 
-    void refreshUpperEdit() const {
-        if (!upperEdit_) { return; }
-        QSignalBlocker b(upperEdit_);
-        upperEdit_->setText(toString(upper_));
+    void refreshUpperEdit() {
+        if (upperEdit_) {
+            QSignalBlocker b(upperEdit_);
+            upperEdit_->setText(toString(upper_));
+        }
+        emit skinChanged();
     }
 
     T min_, max_, lower_, upper_; // 声明序即初始化序：min_/max_ 先定，lower_/upper_ 的夹取才能引用之

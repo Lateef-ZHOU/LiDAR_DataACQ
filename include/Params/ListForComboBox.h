@@ -40,15 +40,22 @@
 class ListForComboBoxBase : public QObject
 {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：选择型，options + index ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(QStringList options READ options NOTIFY skinChanged)
+    Q_PROPERTY(int index READ index NOTIFY skinChanged)
+    Q_PROPERTY(QString tip READ tip NOTIFY skinChanged)
 public:
     explicit ListForComboBoxBase(const QString &text,
                                  std::function<void(const QString &)> messageCallback,
                                  QObject *parent = nullptr)
         : QObject(parent),
+          labelText_(text),
           label_(new QLabel(text)),
           combo_(new QComboBox),
           messageCallback_(std::move(messageCallback)) {
-        connect(combo_, &QComboBox::currentIndexChanged, this, &ListForComboBoxBase::onSelectionChanged);
+        connect(combo_, &QComboBox::currentIndexChanged, this, &ListForComboBoxBase::onComboIndexChanged);
     }
 
     [[nodiscard]] QLabel *label() const { return label_; }
@@ -57,12 +64,46 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {combo_}; }
 
+    // ── QML 皮的读口 ──
+    // **当前选中项仍存在 QComboBox 里**（这一族参数的值就是"第几项"，真源没搬家）：
+    // 两张皮读同一份，不会各记一本账。控件出借口死掉的那天，index_ 搬进本类即可。
+    [[nodiscard]] QString kind() const { return QStringLiteral("choice"); }
+    [[nodiscard]] QString labelText() const { return labelText_; }
+    [[nodiscard]] QStringList options() const
+    {
+        QStringList list;
+        if (combo_)
+            for (int i = 0; i < combo_->count(); ++i)
+                list << combo_->itemText(i);
+        return list;
+    }
+    [[nodiscard]] int index() const { return combo_ ? combo_->currentIndex() : -1; }
+    [[nodiscard]] QString tip() const { return combo_ ? combo_->toolTip() : QString(); }
+    // QML 选了第 i 项：走的还是控件那条路（setCurrentIndex → currentIndexChanged → 同一个提交流程）。
+    Q_INVOKABLE void select(const int i)
+    {
+        if (combo_ && i >= 0 && i < combo_->count())
+            combo_->setCurrentIndex(i);
+    }
+
+signals:
+    void skinChanged();
+
 protected:
     virtual void onSelectionChanged() = 0;
 
+    QString labelText_;
     QPointer<QLabel> label_;
     QPointer<QComboBox> combo_;
     std::function<void(const QString &)> messageCallback_;
+
+private:
+    // 控件那头选中项变了：先走原来的提交流程，再告诉 QML 皮（次序要紧——QML 读到的必须是落定后的状态）。
+    void onComboIndexChanged()
+    {
+        onSelectionChanged();
+        emit skinChanged();
+    }
 };
 
 // ============================================================
@@ -111,7 +152,8 @@ public:
         if (!combo_) { return true; }
         QSignalBlocker blocker(combo_);
         combo_->setCurrentIndex(index);
-        refreshTip(); // blocker 压住了信号槽——闭合框 tip 手动跟上
+        refreshTip();       // blocker 压住了信号槽——闭合框 tip 手动跟上
+        emit skinChanged(); // 同理，QML 皮也得手动跟上
         return true;
     }
 
@@ -119,8 +161,8 @@ protected:
     void commitSelection() {
         refreshTip(); // 用户改选：闭合框 tip 跟随当前项（先刷后报，与回调次序无关）
         if (callback_) { callback_(value(), combo_->currentText()); }
-        if (label_ && messageCallback_) {
-            messageCallback_(label_->text() + "：" + combo_->currentText());
+        if (messageCallback_) {
+            messageCallback_(labelText_ + "：" + combo_->currentText());
         }
     }
 
@@ -136,7 +178,8 @@ protected:
             if (!tip.isEmpty()) { combo_->setItemData(combo_->count() - 1, tip, Qt::ToolTipRole); }
         }
         combo_->setCurrentIndex(index == -2 ? 0 : index);
-        refreshTip(); // 初值：setCurrentIndex 未必发信号（addItem 已自动选中 0 位即 no-op），手动兜
+        refreshTip();       // 初值：setCurrentIndex 未必发信号（addItem 已自动选中 0 位即 no-op），手动兜
+        emit skinChanged(); // 同理
     }
 
 private:

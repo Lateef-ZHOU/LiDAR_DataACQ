@@ -35,13 +35,19 @@
 class DualParamForLineEditBase : public QObject
 {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：两个字段，names 给两个小名 ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(QStringList names READ names CONSTANT)
+    Q_PROPERTY(QStringList texts READ texts NOTIFY skinChanged)
+    Q_PROPERTY(QStringList hints READ hints CONSTANT)
 public:
     explicit DualParamForLineEditBase(const QString &text,
                                       const QString &firstText, const QString &secondText,
                                       std::function<void(const QString &)> messageCallback,
                                       QObject *parent = nullptr)
         : QObject(parent),
-          firstText_(firstText), secondText_(secondText),
+          labelText_(text), firstText_(firstText), secondText_(secondText),
           label_(new QLabel(text)), firstEdit_(new QLineEdit), secondEdit_(new QLineEdit),
           messageCallback_(std::move(messageCallback)) {
         firstEdit_->setSizePolicy(QSizePolicy::Ignored, firstEdit_->sizePolicy().verticalPolicy());
@@ -57,11 +63,25 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {firstEdit_, secondEdit_}; }
 
+    // ── QML 皮的读口 ──
+    [[nodiscard]] QString kind() const { return QStringLiteral("text"); }
+    [[nodiscard]] QString labelText() const { return labelText_; }
+    [[nodiscard]] QStringList names() const { return {firstText_, secondText_}; }
+    [[nodiscard]] QStringList hints() const { return {firstHint_, secondHint_}; }
+    [[nodiscard]] virtual QStringList texts() const = 0;
+    // field = 0 首值 / 1 次值。无论成败都会回一个 skinChanged（理由见 ParamForLineEdit.h）。
+    Q_INVOKABLE virtual void commit(int field, const QString &input) = 0;
+
+signals:
+    void skinChanged();
+
 protected:
     virtual void onFirstCommit() = 0;
     virtual void onSecondCommit() = 0;
 
+    QString labelText_;
     QString firstText_, secondText_;
+    QString firstHint_, secondHint_; // 占位提示（TBase 的 ctor 体里填）
     QPointer<QLabel> label_;
     QPointer<QLineEdit> firstEdit_, secondEdit_;
     std::function<void(const QString &)> messageCallback_;
@@ -85,6 +105,8 @@ public:
           firstValidator_(firstValidator), secondValidator_(secondValidator),
           first_(std::move(firstDefault)), second_(std::move(secondDefault)),
           firstCallback_(std::move(firstCallback)), secondCallback_(std::move(secondCallback)) {
+        firstHint_ = firstPlaceholder; // QML 皮读这一份
+        secondHint_ = secondPlaceholder;
         firstEdit_->setValidator(firstValidator_.get()); // unique_ptr 持有（setValidator 不接管）
         firstEdit_->setPlaceholderText(firstPlaceholder);
         firstEdit_->setText(firstInitial);
@@ -111,37 +133,47 @@ public:
         return true;
     }
 
-protected:
-    // editingFinished 的槽体（依赖 T，故在 TBase）。详见 ParamForLineEdit 同构注释。
-    void commitFirst() {
-        const QString input = firstEdit_->text();
-        if (input == toString(first_)) { return; }
-        bool ok;
-        const T result = fromString(input, ok);
-        ok = ok && setFirst(result);
-        if (!ok) { refreshFirst(); }
-        if (firstCallback_) { firstCallback_(ok, first_); }
-        if (messageCallback_) {
-            messageCallback_(ok ? firstText_ + "：" + toString(first_) : firstText_ + " 无效设置");
-        }
+    [[nodiscard]] QStringList texts() const override { return {toString(first_), toString(second_)}; }
+    void commit(const int field, const QString &input) override
+    {
+        if (field == 0) commitFirst(input); else commitSecond(input);
     }
 
-    void commitSecond() {
-        const QString input = secondEdit_->text();
-        if (input == toString(second_)) { return; }
-        bool ok;
-        const T result = fromString(input, ok);
-        ok = ok && setSecond(result);
-        if (!ok) { refreshSecond(); }
-        if (secondCallback_) { secondCallback_(ok, second_); }
-        if (messageCallback_) {
-            messageCallback_(ok ? secondText_ + "：" + toString(second_) : secondText_ + " 无效设置");
+protected:
+    // 提交一次输入（依赖 T，故在 TBase）。输入从形参来、不从控件读——两张皮共用同一个值内核。
+    void commitFirst(const QString &input) {
+        if (input != toString(first_))
+        {
+            bool ok;
+            const T result = fromString(input, ok);
+            ok = ok && setFirst(result);
+            if (!ok) { refreshFirst(); }
+            if (firstCallback_) { firstCallback_(ok, first_); }
+            if (messageCallback_) {
+                messageCallback_(ok ? firstText_ + "：" + toString(first_) : firstText_ + " 无效设置");
+            }
         }
+        emit skinChanged();
+    }
+
+    void commitSecond(const QString &input) {
+        if (input != toString(second_))
+        {
+            bool ok;
+            const T result = fromString(input, ok);
+            ok = ok && setSecond(result);
+            if (!ok) { refreshSecond(); }
+            if (secondCallback_) { secondCallback_(ok, second_); }
+            if (messageCallback_) {
+                messageCallback_(ok ? secondText_ + "：" + toString(second_) : secondText_ + " 无效设置");
+            }
+        }
+        emit skinChanged();
     }
 
 private:
-    void onFirstCommit() override { commitFirst(); }
-    void onSecondCommit() override { commitSecond(); }
+    void onFirstCommit() override { commitFirst(firstEdit_ ? firstEdit_->text() : QString()); }
+    void onSecondCommit() override { commitSecond(secondEdit_ ? secondEdit_->text() : QString()); }
 
     [[nodiscard]] virtual bool isValidFirst(const T &t) const = 0;
     [[nodiscard]] virtual bool isValidSecond(const T &t) const = 0;
@@ -150,15 +182,19 @@ private:
 
     [[nodiscard]] virtual QString toString(const T &t) const = 0;
 
-    void refreshFirst() const {
-        if (!firstEdit_) { return; }
-        QSignalBlocker b(firstEdit_);
-        firstEdit_->setText(toString(first_));
+    void refreshFirst() {
+        if (firstEdit_) {
+            QSignalBlocker b(firstEdit_);
+            firstEdit_->setText(toString(first_));
+        }
+        emit skinChanged();
     }
-    void refreshSecond() const {
-        if (!secondEdit_) { return; }
-        QSignalBlocker b(secondEdit_);
-        secondEdit_->setText(toString(second_));
+    void refreshSecond() {
+        if (secondEdit_) {
+            QSignalBlocker b(secondEdit_);
+            secondEdit_->setText(toString(second_));
+        }
+        emit skinChanged();
     }
 
     std::unique_ptr<QValidator> firstValidator_, secondValidator_; // 拥有 validator（消除原 makeValidator(this) 的构造期 UB + 泄漏）

@@ -18,6 +18,10 @@
 
 class BoolForCheckBox final : public QObject {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：布尔型，文字长在勾选框自己身上 ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(bool checked READ value NOTIFY skinChanged)
 public:
     explicit BoolForCheckBox(const QString &text, const bool defaultValue,
                              std::function<void(const QString &)> messageCallback = {},
@@ -45,15 +49,22 @@ public:
     [[nodiscard]] QLabel *label() const { return nullptr; }
     [[nodiscard]] QList<QWidget *> editors() const { return {checkBox_}; }
 
-    void setValue(const bool &v) const { checkBox_->setChecked(v); }
+    // ── QML 皮的读口（勾选态仍存在 QCheckBox 里，两张皮读同一份）──
+    [[nodiscard]] QString kind() const { return QStringLiteral("bool"); }
+    [[nodiscard]] QString labelText() const { return checkBox_ ? checkBox_->text() : QString(); }
+    Q_INVOKABLE void toggle(const bool v) { if (checkBox_) checkBox_->setChecked(v); }
+
+    void setValue(const bool &v) const { checkBox_->setChecked(v); } // toggled → onToggled → skinChanged
 
 signals:
     void toggled(const bool &checked);
+    void skinChanged();
 
 private:
     // toggled 槽体（PMF 接入，接收方=本对象 → ~QObject 自动断连，零捕获、无手动 disconnect）
     void onToggled(const bool checked) {
         emit toggled(checked);
+        emit skinChanged();
         if (messageCallback_) {
             messageCallback_(checkBox_->text() + "：" + (checked ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
         }

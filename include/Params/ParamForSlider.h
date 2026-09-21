@@ -17,6 +17,12 @@
 
 class IntParamForSlider final : public QObject {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：整数滑块 ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(int value READ value NOTIFY skinChanged)
+    Q_PROPERTY(int minimum READ rangeMin CONSTANT)
+    Q_PROPERTY(int maximum READ rangeMax CONSTANT)
 public:
     explicit IntParamForSlider(const QString &text, const int defaultValue, const int min, const int max,
                                std::function<void(const QString &)> messageCallback = {},
@@ -50,18 +56,26 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {slider_}; }
 
-    void setValue(const int v) const {
+    // ── QML 皮的读口（值仍存在 QSlider 里，两张皮读同一份）──
+    [[nodiscard]] QString kind() const { return QStringLiteral("int-slider"); }
+    [[nodiscard]] QString labelText() const { return label_ ? label_->text() : QString(); }
+    Q_INVOKABLE void slide(const int v) { if (slider_) slider_->setValue(v); }
+
+    void setValue(const int v) {
         QSignalBlocker blocker(slider_);
         slider_->setValue(v);
+        emit skinChanged(); // blocker 压住了控件那条路，QML 皮手动跟上
     }
 
 signals:
     void valueChanged(const int &value);
+    void skinChanged();
 
 private:
     // valueChanged 槽体（PMF 接入，接收方=本对象 → ~QObject 自动断连，零捕获、无手动 disconnect）
     void onSliderChanged(const int v) {
         emit valueChanged(v);
+        emit skinChanged();
         if (label_ && messageCallback_) { messageCallback_(label_->text() + "：" + QString::number(v)); }
     }
 

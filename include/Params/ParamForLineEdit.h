@@ -50,11 +50,18 @@
 class ParamForLineEditBase : public QObject
 {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注：kind / label / names / texts / hints + commit）──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(QStringList names READ names CONSTANT)
+    Q_PROPERTY(QStringList texts READ texts NOTIFY skinChanged)
+    Q_PROPERTY(QStringList hints READ hints CONSTANT)
 public:
     explicit ParamForLineEditBase(const QString &text,
                                   std::function<void(const QString &)> messageCallback,
                                   QObject *parent = nullptr)
         : QObject(parent),
+          labelText_(text),
           label_(new QLabel(text)),
           edit_(new QLineEdit),
           messageCallback_(std::move(messageCallback))
@@ -71,10 +78,25 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {edit_}; }
 
+    // ── QML 皮的读口（单值文本参数：一个字段，故 names 空、texts / hints 各一项）──
+    [[nodiscard]] QString kind() const { return QStringLiteral("text"); }
+    [[nodiscard]] QString labelText() const { return labelText_; }
+    [[nodiscard]] QStringList names() const { return {}; }
+    [[nodiscard]] QStringList hints() const { return {hint_}; }
+    [[nodiscard]] virtual QStringList texts() const = 0;
+    // QML 的输入框编辑完一次就调这个（field 恒 0）。**无论成败都会回一个 skinChanged**——
+    // 值没变就不通知的话，界面上那串坏输入会赖着不走。绑定的世界里，"没变"也得说出来。
+    Q_INVOKABLE virtual void commit(int field, const QString &input) = 0;
+
+signals:
+    void skinChanged(); // 皮上该显示的东西变了（QML 侧全部可变属性的 NOTIFY）
+
 protected:
     // editingFinished 的虚槽：TBase<T> override 调 commitEdit()。
     virtual void onEditCommit() = 0;
 
+    QString labelText_;
+    QString hint_; // 占位提示（TBase 的 ctor 体里填——它才知道 placeholder）
     QPointer<QLabel> label_;
     QPointer<QLineEdit> edit_;
     std::function<void(const QString &)> messageCallback_;
@@ -96,6 +118,7 @@ public:
           validator_(validator),
           value_(std::move(defaultValue)),
           callback_(std::move(callback)) {
+        hint_ = placeholder; // QML 皮读这一份（Base 不知道 placeholder，只能由此处回填）
         edit_->setValidator(validator_.get()); // unique_ptr 持有（QLineEdit::setValidator 不接管所有权）
         edit_->setPlaceholderText(placeholder);
         edit_->setText(initialText);
@@ -113,25 +136,30 @@ public:
         return true;
     }
 
+    [[nodiscard]] QStringList texts() const override { return {toString(value_)}; }
+    void commit(const int, const QString &input) override { commitFrom(input); }
+
 protected:
-    // editingFinished 的槽体：读输入 → 校验 → 通知。
-    // 依赖 T（fromString→T / isValid(T) / callback_(T)），故留在 TBase 而非 Base。
-    void commitEdit() {
-        const QString input = edit_->text();
-        if (input == toString()) { return; }
-        bool ok;
-        const T result = fromString(input, ok);
-        ok = ok && setValue(result);
-        if (!ok) { refreshEdit(); }
-        if (callback_) { callback_(ok, value_); }
-        if (label_ && messageCallback_) {
-            messageCallback_(
-                ok ? label_->text() + "：" + toString() : label_->text() + " 无效设置");
+    // 提交一次输入：校验 → 通知。依赖 T（fromString→T / isValid(T) / callback_(T)），故留在 TBase 而非 Base。
+    // **输入从形参来，不从控件读**——这样 QWidget 与 QML 两张皮共用同一个值内核。
+    void commitFrom(const QString &input) {
+        if (input != toString())
+        {
+            bool ok;
+            const T result = fromString(input, ok);
+            ok = ok && setValue(result);
+            if (!ok) { refreshEdit(); }
+            if (callback_) { callback_(ok, value_); }
+            if (messageCallback_) {
+                messageCallback_(
+                    ok ? labelText_ + "：" + toString() : labelText_ + " 无效设置");
+            }
         }
+        emit skinChanged(); // 一律发（理由见 Base 的 commit 注）
     }
 
 private:
-    void onEditCommit() override { commitEdit(); }
+    void onEditCommit() override { commitFrom(edit_ ? edit_->text() : QString()); }
 
     [[nodiscard]] virtual bool isValid(const T &t) const = 0;
 
@@ -139,10 +167,12 @@ private:
 
     [[nodiscard]] virtual QString toString(const T &t) const = 0;
 
-    void refreshEdit() const {
-        if (!edit_) { return; }
-        QSignalBlocker b(edit_);
-        edit_->setText(toString(value_));
+    void refreshEdit() {
+        if (edit_) {
+            QSignalBlocker b(edit_);
+            edit_->setText(toString(value_));
+        }
+        emit skinChanged();
     }
 
     std::unique_ptr<QValidator> validator_; // 拥有 validator（消除原裸 new 泄漏；与 Range 的成员持有同构）

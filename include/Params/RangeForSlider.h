@@ -28,15 +28,23 @@
 class RangeForSliderBase : public QObject
 {
     Q_OBJECT
+    // ── QML 皮（契约见 qml/common/ParamRow.qml 头注）：双头滑块，量程可动 ──
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(QString label READ labelText CONSTANT)
+    Q_PROPERTY(qint64 lowerValue READ lowerRaw NOTIFY skinChanged)
+    Q_PROPERTY(qint64 upperValue READ upperRaw NOTIFY skinChanged)
+    Q_PROPERTY(qint64 minimum READ minRaw NOTIFY skinChanged)
+    Q_PROPERTY(qint64 maximum READ maxRaw NOTIFY skinChanged)
 public:
     explicit RangeForSliderBase(const QString &text, qint64 min, qint64 max, qint64 lower, qint64 upper,
                                 std::function<void(const QString &)> messageCallback, QObject *parent = nullptr)
         : QObject(parent),
+          labelText_(text),
           label_(new QLabel(text)),
           slider_(new RangeSlider(min, max, lower, upper)),
           messageCallback_(std::move(messageCallback))
     {
-        connect(slider_, &RangeSlider::rangeChanged, this, &RangeForSliderBase::onRangeChanged);
+        connect(slider_, &RangeSlider::rangeChanged, this, &RangeForSliderBase::onSliderRange);
     }
 
     [[nodiscard]] QLabel *label() const { return label_; }
@@ -45,13 +53,41 @@ public:
     // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
     [[nodiscard]] QList<QWidget *> editors() const { return {slider_}; }
 
+    // ── QML 皮的读口（两端与量程仍存在 RangeSlider 里，两张皮读同一份；qint64 内核，类型语义归 TBase）──
+    [[nodiscard]] QString kind() const { return QStringLiteral("range-slider"); }
+    [[nodiscard]] QString labelText() const { return labelText_; }
+    [[nodiscard]] qint64 lowerRaw() const { return slider_ ? slider_->lower() : 0; }
+    [[nodiscard]] qint64 upperRaw() const { return slider_ ? slider_->upper() : 0; }
+    [[nodiscard]] qint64 minRaw() const { return slider_ ? slider_->minimum() : 0; }
+    [[nodiscard]] qint64 maxRaw() const { return slider_ ? slider_->maximum() : 0; }
+    // QML 拖完一次：走的还是控件那条路（setLower/setUpper → rangeChanged → 同一个提交流程）。
+    Q_INVOKABLE void slide(const qint64 lower, const qint64 upper)
+    {
+        if (!slider_)
+            return;
+        slider_->setLower(lower);
+        slider_->setUpper(upper);
+    }
+
+signals:
+    void skinChanged();
+
 protected:
     // rangeChanged 的虚槽：TBase<T> override 里做 T 化 + 发具体信号 + 消息（详见 RangeForSlider<T>）。
     virtual void onRangeChanged(qint64 lower, qint64 upper) = 0;
 
+    QString labelText_;
     QPointer<QLabel> label_;
     QPointer<RangeSlider> slider_;
     std::function<void(const QString &)> messageCallback_;
+
+private:
+    // 控件那头两端变了：先走原来的提交流程，再告诉 QML 皮（次序要紧——QML 读到的必须是落定后的状态）。
+    void onSliderRange(const qint64 lower, const qint64 upper)
+    {
+        onRangeChanged(lower, upper);
+        emit skinChanged();
+    }
 };
 
 // ============================================================
@@ -77,19 +113,25 @@ public:
     [[nodiscard]] T rangeMin() const { return static_cast<T>(slider_->minimum()); }
     [[nodiscard]] T rangeMax() const { return static_cast<T>(slider_->maximum()); }
 
-    void setLower(const T v) const
+    void setLower(const T v)
     {
         QSignalBlocker blocker(slider_);
         slider_->setLower(v);
+        emit skinChanged(); // blocker 压住了控件那条路，QML 皮手动跟上
     }
-    void setUpper(const T v) const
+    void setUpper(const T v)
     {
         QSignalBlocker blocker(slider_);
         slider_->setUpper(v);
+        emit skinChanged();
     }
     // 动态量程：重夹 lower/upper，若被动变动则 slider 发 rangeChanged → onRangeChanged → 具体信号。
     // （功率谱自适应、时间窗滚动的入口；此处不屏蔽信号，正是要让视图跟上变动。）
-    void setRangeLimits(const T min, const T max) const { slider_->setRangeLimits(min, max); }
+    void setRangeLimits(const T min, const T max)
+    {
+        slider_->setRangeLimits(min, max);
+        emit skinChanged(); // 量程本身也是皮上要显示的东西
+    }
 
 protected:
     // 虚槽体（依赖 T：qint64→T 化 + 发具体信号）。callback_ 由具体类注入，emit 其类型化信号。
@@ -97,8 +139,8 @@ protected:
     {
         if (callback_)
             callback_(static_cast<T>(lower), static_cast<T>(upper));
-        if (label_ && messageCallback_)
-            messageCallback_(label_->text() + QStringLiteral("：[%1, %2]").arg(lower).arg(upper));
+        if (messageCallback_)
+            messageCallback_(labelText_ + QStringLiteral("：[%1, %2]").arg(lower).arg(upper));
     }
 
 private:
