@@ -21,24 +21,38 @@ Section {
         return (v === undefined || isNaN(v)) ? "—" : v.toFixed(2) + "°"
     }
 
-    // ── 实时角度 ──
+    // ── 实时角度：**四个读数并排一行**（2026-09-21 用户：右栏够宽，别占两行）──
+    // 四列等宽，每列「上名目 + 下读数」。
+    // 读数用等宽字体（数位对齐）。**只在纯数字处用**：Consolas 没有中文字形，一掺中文 Qt 就去
+    // 回退表里捞，捞上来的往往正是宋体——日志那块因此不指定等宽（见 LogSection.qml）。
+    component Readout: Label {
+        color: palette.placeholderText
+        Layout.fillWidth: true
+        Layout.preferredWidth: 10 // 四列等宽平分，不让内容撑宽
+        elide: Text.ElideRight
+    }
+    component ReadoutValue: Label {
+        text: "—"
+        font.family: "Consolas"
+        font.pointSize: 13
+        Layout.fillWidth: true
+        Layout.preferredWidth: 10
+    }
+
     GridLayout {
         Layout.fillWidth: true
-        columns: 2
-        columnSpacing: 16
+        columns: 4
+        columnSpacing: 10
         rowSpacing: 2
 
-        // 读数用等宽（数位对齐）。**只在纯数字处用**：Consolas 没有中文字形，一掺中文 Qt 就去
-        // 回退表里捞，捞上来的往往正是宋体——日志那块因此不指定等宽（见 LogSection.qml）。
-        Label { text: qsTr("云台水平"); color: palette.placeholderText }
-        Label { text: qsTr("云台俯仰"); color: palette.placeholderText }
-        Label { id: pan;  text: "—"; font.family: "Consolas"; font.pointSize: 13 }
-        Label { id: tilt; text: "—"; font.family: "Consolas"; font.pointSize: 13 }
-
-        Label { text: qsTr("世界方位"); color: palette.placeholderText; Layout.topMargin: 6 }
-        Label { text: qsTr("世界高度"); color: palette.placeholderText; Layout.topMargin: 6 }
-        Label { id: azimuth;   text: "—"; font.family: "Consolas"; font.pointSize: 13 }
-        Label { id: elevation; text: "—"; font.family: "Consolas"; font.pointSize: 13 }
+        Readout { text: qsTr("云台水平") }
+        Readout { text: qsTr("云台俯仰") }
+        Readout { text: qsTr("世界方位") }
+        Readout { text: qsTr("世界高度") }
+        ReadoutValue { id: pan }
+        ReadoutValue { id: tilt }
+        ReadoutValue { id: azimuth }
+        ReadoutValue { id: elevation }
     }
 
     Connections {
