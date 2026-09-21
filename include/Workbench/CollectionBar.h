@@ -36,20 +36,14 @@ public:
     }
 
 public slots:
-    // 连接态：直接接设备的 connectionChanged（事件驱动，2026-09-15）。
-    void setConnected(const bool connected)
+    // 设备状态：**一次给全**（2026-09-21）。窗口收到设备的 statusChanged 就现问一遍全部设备，
+    // 把答案喂进来：两个 bool 决定状态点的颜色，status 那行字原样进悬停提示——
+    // 那行字的事实源只有一个（DeviceBase::status），本类不自己拼。
+    void setDeviceStatus(const bool connected, const bool locked, const QString &status)
     {
         connected_ = connected;
-        refreshTip();
-        update();
-    }
-
-    // 占用态：锁没有事件，点标签时由窗口现问喂进来（见 WorkbenchWindow::refreshStates）。
-    void setLock(const bool locked, const QString &holder)
-    {
         locked_ = locked;
-        holder_ = holder;
-        refreshTip();
+        setToolTip(name_ + QStringLiteral(" · ") + status);
         update();
     }
 
@@ -107,19 +101,10 @@ protected:
     }
 
 private:
-    void refreshTip()
-    {
-        QString tip = name_ + (connected_ ? QStringLiteral(" · 已连接") : QStringLiteral(" · 未连接"));
-        if (locked_)
-            tip += holder_.isEmpty() ? QStringLiteral(" · 被占用") : QStringLiteral(" · 被「%1」占用").arg(holder_);
-        setToolTip(tip);
-    }
-
     QString name_;
     QString sub_;
     bool connected_ = false;
     bool locked_ = false;
-    QString holder_; // 占用者名字（仅 locked_ 时有意义，悬停提示用）
     bool running_ = false;
 };
 

@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 #include <QByteArray>
 #include <QList>
 
@@ -57,9 +58,38 @@ public:
             bell();
     }
 
+    // ── 归还回执 [仅主]（2026-09-21 用户定案）─────────────────────────────────────
+    // 试锁成功的设备把"我被放了"挂上来，**令牌一死就逐枚促调**：协程收尾（final_suspend 的
+    // `lock_.reset()`）与帧亡（~DeviceCoro 的 destroy）都经这里，故覆盖全部出路。
+    // **为什么要有这一口**：从前放锁唯一的形式是**弱指针过期**，而过期不是事件——谁也收不到，
+    // 界面只好在点击 / 切页时现问，占用状态遂总慢一拍（用户原话："消锁没有状态触发器……
+    // 那就让协程结束时以主动 Release 的方式结束占用"）。挂上回执，放锁就成了一个事件。
+    // **写口 const，与换弹权那道 const 把守不冲突**：把守的是 `arm`（非 const，全栈只有
+    // promise 持非 const 份额）；挂回执既不换铃也不改身份，唯一的效果是"我死时被调一次"。
+    // 设备持的正是 const 弱形，这一口遂必须 const，`releases_` 随之 mutable。
+    // **回执捕的是设备**（设备活得比协程长，见 ~DeviceBase 注），且自带"槽里还是不是我"的核对
+    // ——见 DeviceBase::tryLock。
+    void enroll(std::function<void()> release) const { releases_.push_back(std::move(release)); }
+
+    DeviceLock() = default;
+    // 态①（两扇赋值门 delete ⇒ 允许特需析构）：令牌恒经 shared_ptr 触及，从不拷贝、从不搬家。
+    DeviceLock(const DeviceLock &) = delete;
+    DeviceLock &operator=(const DeviceLock &) = delete;
+    DeviceLock &operator=(DeviceLock &&) = delete;
+
+    // 放锁即在此兑现：逐枚促调回执（设备遂能喊出"空闲"）。
+    ~DeviceLock()
+    {
+        for (const auto &release : releases_)
+            release();
+    }
+
 private:
     // 变量槽：空 = 当前无等待可打断（出生态即此；收尾时令牌自杀，铃随之亡，无须另行清空）。
     std::function<void()> bell_;
+
+    // 归还回执簿（每台试锁成功的设备一枚）。mutable 的理由见 enroll。
+    mutable std::vector<std::function<void()>> releases_;
 };
 
 // ── Collector：**一次 run 的全部**——命令 / 时限 / 攒料判齐 / 自造下一只。

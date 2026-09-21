@@ -50,7 +50,8 @@ enum class TaskShape
 // ============================================================
 // BeamCompass — 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。
 //
-// 只画一份**计划预览**：各束位置、行进顺序（数字）、够不着的束（红 ×）、路径（循环四轴画轮末回程，蛇形标"往复"）。
+// 只画一份**计划预览**：各束位置、行进顺序（数字）、够不着的束（红 ×）、路径
+// （循环四轴按有无滑环画轮末续转 / 轮末回程，蛇形标"往复"）。
 // **不画运行进度**：任务不推送进度（用户 2026-09-14 定：状态靠点击时现问），故这里不存在"当前束"之类会过时的显示。
 // 数据由任务页算好喂进来，本类不认识设备。
 // ============================================================
@@ -64,14 +65,16 @@ public:
     }
 
     // azimuths / reachable 按输入顺序；order = 行进顺序（order[k] = 第 k 站是第几束），空 = 计划无效（有够不着的）。
+    // slipRing = 这台云台有没有滑环（族基 GMBDeviceBase::hasSlipRing）——只影响**轮末怎么回去**那一笔。
     void setPlan(QVector<double> azimuths, const double elevation, QVector<bool> reachable, QList<qsizetype> order,
-                 const TaskShape shape)
+                 const TaskShape shape, const bool slipRing)
     {
         azimuths_ = std::move(azimuths);
         elevation_ = elevation;
         reachable_ = std::move(reachable);
         order_ = std::move(order);
         shape_ = shape;
+        slipRing_ = slipRing;
         update();
     }
 
@@ -144,22 +147,35 @@ protected:
         { p.drawArc(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), qRound((90.0 - fromAz) * 16), qRound(-span * 16)); };
         const auto cw = [](const double a, const double b) { return std::fmod(b - a + 360.0, 360.0); };
 
-        // 路径：按行进顺序顺时针连（行进顺序 = 输入顺序，人工排；本云台无滑环）
+        // 路径：按行进顺序顺时针连（行进顺序 = 输入顺序，人工排）
         if (ordered && n > 1)
         {
             p.setPen(QPen(col, 2));
             for (qsizetype k = 0; k + 1 < n; ++k)
                 arc(rp, azimuths_[order_[k]], cw(azimuths_[order_[k]], azimuths_[order_[k + 1]]));
             const double first = azimuths_[order_.front()];
-            const double span = cw(first, azimuths_[order_.back()]);
+            const double last = azimuths_[order_.back()];
+            const double span = cw(first, last);
             const double mid = first + span / 2.0;
             if (shape_ == TaskShape::Cycle)
             {
-                // 轮末回程：跨不过 360°，只能沿原路退回，画在外侧一圈虚线。
-                p.setPen(QPen(col, 1.5, Qt::DashLine));
-                arc(rp + 14, first, span);
-                p.setPen(dim);
-                textAt(at(mid, rp + 30), 40, QStringLiteral("轮末回程"));
+                // 轮末怎么回到首束，**取决于这台云台有没有滑环**（2026-09-21 用户：铭辰有、视强没有）：
+                //   · 有滑环 —— 继续同向转过去，跨零即可，路径把圆合上，画成实线的一段续转；
+                //   · 没有滑环 —— 跨不过 360°，只能沿原路退回，画在外侧一圈虚线。
+                if (slipRing_)
+                {
+                    p.setPen(QPen(col, 2));
+                    arc(rp, last, cw(last, first));
+                    p.setPen(dim);
+                    textAt(at(last + cw(last, first) / 2.0, rp + 20), 40, QStringLiteral("轮末续转"));
+                }
+                else
+                {
+                    p.setPen(QPen(col, 1.5, Qt::DashLine));
+                    arc(rp + 14, first, span);
+                    p.setPen(dim);
+                    textAt(at(mid, rp + 30), 40, QStringLiteral("轮末回程"));
+                }
             }
             else if (shape_ == TaskShape::Snake)
             {
@@ -195,6 +211,7 @@ private:
     QVector<bool> reachable_;
     QList<qsizetype> order_;
     TaskShape shape_ = TaskShape::Cycle;
+    bool slipRing_ = false; // 这台云台有没有滑环（只影响轮末那一笔怎么画）
 };
 
 // ============================================================
@@ -205,8 +222,11 @@ private:
 // 右栏：任务设置（类型 / 云台 / 采集卡多选及其占用状态）、波束计划、落盘、运行控制（开始 / 停止）。
 //
 // **任务是一台云台 + 多张采集卡**，全部交 AcqTask；设备在点"开始"时才交进去（开始即快照），运行中改右栏不影响本次。
-// **采集卡连断事件驱动**（2026-09-15：接窗口的 daqAvailableChanged，信号带已连接名单）；**其余状态不推送、不轮询**（用户 2026-09-14）：运行状态在点开始 / 停止时刷新；设备占用与计划预览在切到本页（窗口扫状态）
-// 时刷新——安装标定可能刚在设备页改过，预览要跟着重算。协程因失败自行结束时，要到下次点击 / 切页才显示，原因在日志。
+// **设备状态全由事件驱动**（2026-09-21 用户定案）：每台设备的 `DeviceBase::statusChanged`（连上 /
+// 加锁 / 放锁 / 断开四个触发点）接到窗口的 refreshStates，那一口再调本页的同名口——本页遂**现问**
+// 每台设备的 status()，不自己维护一份状态、也不再收窗口汇总的"可用采集卡名单"。
+// 计划预览跟着一起重算（安装标定可能刚在设备页改过）。任务自己的运行状态仍不推送（用户 2026-09-14）：
+// 在点开始 / 停止与切页时刷新；不过协程收尾时会放锁，那一下的 statusChanged 顺带把本页也刷到。
 // **计划预览与开始时建计划走同一条路**（2026-09-15 用户）：每束经族基 gimbalOf 换成云台位形（算上安装标定与逆运动学），
 // 再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。预览说够得着，开始时就够得着（标定没改的前提下）。
 // **行进顺序 = 输入顺序，人工排**（2026-09-16 用户删 sortTargets）：计划表列出每束换算后的云台角作参考。
@@ -344,23 +364,15 @@ public:
 
     [[nodiscard]] bool running() const { return task_.running(); }
 
-public slots:
-    // 接窗口的 daqAvailableChanged：信号带着已连接的采集卡名单，本页记下、刷一遍（2026-09-15，事件驱动）。
-    void setAvailableCards(const QList<DAQDeviceBase *> &available)
-    {
-        availableCards_ = available;
-        refreshCards();
-    }
-
-public:
-
-    // 现问一遍：设备占用、计划预览、运行状态（窗口切标签页时调）。只作显示——裁判是开始时拿锁。
+    // 现问一遍：设备状态、计划预览、运行状态。窗口在**任一设备喊 statusChanged**、切标签页、
+    // 点开始 / 停止时调（2026-09-21：从前连接态靠窗口推名单、占用态只在点击时现问，两条路
+    // 各漏一半，云台那一栏遂长期停在"未连接"）。只作显示——裁判仍是开始时拿锁。
     void refreshStates()
     {
         refreshCards();
         const int gi = gimbal_->currentIndex();
         gimbalState_->setText(gi >= 0 && gi < static_cast<int>(gimbals_.size())
-                                  ? stateText(gimbals_[gi].first.get().device())
+                                  ? gimbals_[gi].first.get().device().status()
                                   : QString());
         refreshPlan();
         refreshRunState();
@@ -390,7 +402,7 @@ private slots:
         const int gi = gimbal_->currentIndex();
         if (gi < 0 || gi >= static_cast<int>(gimbals_.size()))
         {
-            compass_->setPlan({}, 0.0, {}, {}, shape());
+            compass_->setPlan({}, 0.0, {}, {}, shape(), false);
             planHint_->setText(QStringLiteral("没有可选的云台"));
             return;
         }
@@ -414,9 +426,14 @@ private slots:
         if (valid)
             for (qsizetype i = 0; i < n; ++i)
                 order.push_back(i);
-        compass_->setPlan(azimuthValues, el, reachable, order, shape());
-        planHint_->setText(valid ? QStringLiteral("数字 = 行进顺序（即输入顺序；请参照表中云台水平角人工排成单调，本云台无滑环）。")
-                                 : QStringLiteral("有束够不着（×）：计划无效，开始会被拒绝。"));
+        // **滑环是这台云台的特性，问族基**（2026-09-21 用户：铭辰有、视强没有）：有滑环可以一直同向转，
+        // 行进顺序怎么排都行；没有滑环则要人工把云台水平角排成单调，否则轮末得沿原路退回来。
+        const bool slipRing = gmb.hasSlipRing();
+        compass_->setPlan(azimuthValues, el, reachable, order, shape(), slipRing);
+        planHint_->setText(!valid ? QStringLiteral("有束够不着（×）：计划无效，开始会被拒绝。")
+                           : slipRing
+                               ? QStringLiteral("数字 = 行进顺序（即输入顺序）。本云台有滑环，可一直同向转，轮末跨零续转即可。")
+                               : QStringLiteral("数字 = 行进顺序（即输入顺序）。本云台无滑环，请参照表中云台水平角人工排成单调。"));
 
         // 计划表：按输入顺序（即行进顺序）列；云台角直接列位形，超行程的照列并标出
         planTable_->setRowCount(n);
@@ -515,26 +532,11 @@ private:
 
     [[nodiscard]] static QString degrees(const double v) { return QString::number(v, 'f', 2) + QStringLiteral("°"); }
 
-    // 刷可选采集卡的状态：连接态取信号带来的名单；占用态没有事件，就地问锁。
+    // 刷可选采集卡的状态：**直接问设备那一行字**（事实源只有 DeviceBase::status 一处）。
     void refreshCards()
     {
         for (const auto &row : cards_)
-        {
-            DeviceBase &device = row.card.get().device();
-            if (!availableCards_.contains(&row.card.get()))
-                row.state->setText(QStringLiteral("未连接"));
-            else if (device.isLocked())
-                row.state->setText(QStringLiteral("被「%1」占用").arg(device.holder()));
-            else
-                row.state->setText(QStringLiteral("空闲"));
-        }
-    }
-
-    [[nodiscard]] static QString stateText(DeviceBase &device)
-    {
-        if (device.isLocked())
-            return QStringLiteral("被「%1」占用").arg(device.holder());
-        return device.isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
+            row.state->setText(row.card.get().device().status());
     }
 
     [[nodiscard]] static QLabel *heading(const QString &text)
@@ -582,7 +584,6 @@ private:
 
     std::vector<std::pair<std::reference_wrapper<GMBDeviceBase>, QString>> gimbals_;
     std::vector<CardRow> cards_;
-    QList<DAQDeviceBase *> availableCards_; // 已连接的采集卡（最近一次 daqAvailableChanged 带来的；出生为空 = 都未连接）
 
     // 任务日志须声明在参数与任务之前（它们的消息回调捕获它；任务协程也往里写）。
     DeviceLog log_;

@@ -67,6 +67,9 @@ public:
     {
     }
 
+    // 族口：**本台没有滑环**——越过零点会绞线，轮末只能沿原路退回（任务页的轮末那一笔据此画）。
+    [[nodiscard]] bool hasSlipRing() const noexcept final { return false; }
+
     [[nodiscard]] QObject *serialPortParam() { return &serialPort_; }
     [[nodiscard]] QObject *baudRateParam() { return &baudRate_; }
     [[nodiscard]] QObject *dataBitsParam() { return &dataBits_; }

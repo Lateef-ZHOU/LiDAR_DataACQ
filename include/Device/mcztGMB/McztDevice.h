@@ -81,6 +81,9 @@ public:
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
     }
 
+    // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
+    [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
+
     [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] QObject *panSpeedParam() { return &panSpeed_; }
     [[nodiscard]] QObject *tiltSpeedParam() { return &tiltSpeed_; }
