@@ -11,6 +11,7 @@
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
+#include "Params/ParamForSlider.h"
 #include "Params/RangeForLineEdit.h"
 #include <optional>
 #include <array>
@@ -312,10 +313,14 @@ private:
     PcapNetworkCard net_{IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
                          IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
                          std::nullopt, log().poster()};
-    DoubleParamForLineEdit panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
-                                     McztConfig::speedStep, McztVocab::PanSpeedMax, log().poster()};
-    DoubleParamForLineEdit tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
-                                      McztConfig::speedStep, McztVocab::TiltSpeedMax, log().poster()};
+    // 速度用滑块（2026-09-21 用户）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，
+    // 拿输入框敲一个连协议都表达不了的小数没有意义，一格一格拖反而快。步长即协议分辨率。
+    DoubleParamForSlider panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
+                                   McztConfig::speedStep, McztVocab::PanSpeedMax, McztConfig::speedStep,
+                                   log().poster()};
+    DoubleParamForSlider tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
+                                    McztConfig::speedStep, McztVocab::TiltSpeedMax, McztConfig::speedStep,
+                                    log().poster()};
     DoubleParamForLineEdit worldAzimuth_{QStringLiteral("世界方位（°）"), McztConfig::angleDefault,
                                          kWorld.axis(0).min(), kWorld.axis(0).max(), log().poster()};
     DoubleParamForLineEdit worldElevation_{QStringLiteral("世界高度（°）"), McztConfig::angleDefault,

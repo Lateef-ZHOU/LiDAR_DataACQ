@@ -3,7 +3,7 @@
 // ============================================================
 // 参数对象的 QML 契约（C++ 侧见 include/Params/*.h 的「QML 皮」一节，**这里是唯一事实源**）
 //
-//   kind     "text" | "choice" | "bool" | "int-slider" | "range-slider"
+//   kind     "text" | "choice" | "bool" | "slider" | "range-slider"
 //   label    提示词（恒定）
 //
 //   kind = "text"（单值 / 双值 / 范围三族共用这一形）
@@ -14,7 +14,9 @@
 //
 //   kind = "choice"      options / index / tip   + select(i)
 //   kind = "bool"        checked                 + toggle(b)      （文字就是 label）
-//   kind = "int-slider"  value / minimum / maximum + slide(v)
+//   kind = "slider"      value / minimum / maximum / stepSize / valueText + slide(v)
+//                        （整数档与实数档共用这一形，一律按实数交；读数文字由参数对象自己格式化，
+//                         界面不猜小数位）
 //   kind = "range-slider" lowerValue / upperValue / minimum / maximum + slide(lo, hi)
 //
 //   信号 skinChanged()：上面凡是会变的属性都拿它当 NOTIFY。
@@ -85,24 +87,25 @@ RowLayout {
         onToggled: root.param.toggle(checked)
     }
 
-    // ── 整数滑块 ──
+    // ── 单值滑块（整数档与实数档同一形）──
     RowLayout {
-        visible: root.param.kind === "int-slider"
+        visible: root.param.kind === "slider"
         Layout.fillWidth: true
         spacing: 6
         Slider {
             Layout.fillWidth: true
-            from: root.param.kind === "int-slider" ? root.param.minimum : 0
-            to: root.param.kind === "int-slider" ? root.param.maximum : 1
-            stepSize: 1
+            from: root.param.kind === "slider" ? root.param.minimum : 0
+            to: root.param.kind === "slider" ? root.param.maximum : 1
+            stepSize: root.param.kind === "slider" ? root.param.stepSize : 1
             snapMode: Slider.SnapAlways
-            value: root.param.kind === "int-slider" ? root.param.value : 0
-            onMoved: root.param.slide(Math.round(value))
+            value: root.param.kind === "slider" ? root.param.value : 0
+            onMoved: root.param.slide(value)
         }
         Label {
-            text: root.param.kind === "int-slider" ? root.param.value : ""
+            // 读数由参数对象格式化（整数档不留小数、0.1 步长留一位）——界面不猜
+            text: root.param.kind === "slider" ? root.param.valueText : ""
             horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 40
+            Layout.preferredWidth: 46
             font.family: "Consolas"
         }
     }
