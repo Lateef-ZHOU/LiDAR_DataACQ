@@ -76,9 +76,11 @@ public:
 
         // **本帧持有的锁**（空 = 没锁上）：交给等待器钩子，协程体经 `co_await HeldLock{}` 取用。
         // **它就是 `lock_` 本尊**（2026-09-21）：锁在不在不再另设一个 bool——令牌自己就是那个事实。
-        // **按值返回**：`lock_` 是 `shared_ptr<DeviceLock>`，交出去的是 `shared_ptr<const DeviceLock>`
-        // ——两者不同型，返引用就是返一个转换出来的临时量的引用（MSVC C4172 当场抓到）。
-        [[nodiscard]] std::shared_ptr<const DeviceLock> held() const noexcept { return lock_; }
+        // **交非 const 份额**（2026-09-21 用户）：等待器要 arm 得了那支铃——`arm` 非 const，
+        // 交 const 就换不了弹。**const 那道守卫改画在帧的边界上**：帧内（promise / 等待器 /
+        // 协程体）持 `shared_ptr<DeviceLock>`，**设备侧一律 `shared_ptr<const DeviceLock>`**
+        // （口子签名不变，调用点隐式转换）——「换弹权止于协程帧」，设备仍劫持不了取消铃。
+        [[nodiscard]] const std::shared_ptr<DeviceLock> &held() const noexcept { return lock_; }
 
         // 锁请求成没成（持有者在 `new DeviceCoro(...)` 之后立刻问得到，不必等协程体）。
         [[nodiscard]] bool locked() const noexcept { return bool(lock_); }
@@ -121,8 +123,10 @@ public:
         // 锁令牌：**与锁同生同灭**（身份 + 取消槽两件一体，见 DeviceLock）。
         //   · 身份：指针本身即 identity——设备 lockMatches 比对的就是它；
         //   · 取消入口：调它 = 摇槽里那支铃 = 打断当前挂起的那次等待；
-        //   · **换弹权**：本处是全栈唯一的**非 const** 份额，故只有 await_suspend（经 p.lock_）
-        //     换得了弹——交出去的一律是 `shared_ptr<const DeviceLock>`，只调得动 ring。
+        //   · **换弹权止于协程帧**：帧内（本 promise / 等待器 / 协程体）持非 const 份额，
+        //     **设备侧一律 `shared_ptr<const DeviceLock>`**——设备 promote 出来也只调得动 ring，
+        //     劫持不了取消铃。（2026-09-21 由"全栈唯一非 const 在 promise"放宽到这条线：
+        //     等待器要 arm 得了，而那道守卫真正要挡的从来是设备。）
         //   · 唯一置位点 = 准备模块（全员锁上才落槽）；唯一复位点 = 后处理模块。[仅主]
         //
         // ── 历史：“出生即备”与那条否决案，到 2026-09-21 已一并结案──────────
@@ -285,7 +289,9 @@ public:
         };
         // 钩子只拿两样：Resumer 与令牌的**弱形**（只作身份：下单 / 撤单用，既调不动也改不了）。
         // promise 不外递；取消槽亦不外递——登记是基类的事，见下。
-        if (!onSuspend(resume, p.held()))
+        // 本帧令牌取一次：钩子用它（交设备验身份）、下面 arm 也用它（登记取消铃），同一份。
+        const auto &lock = p.held();
+        if (!onSuspend(resume, lock))
             return false; // 不挂起（拒收 / 空名单）：门未开、槽已空，钩子里的同步提交只落数据
 
         cell_->h = h; // 置续体：派生类的钩子签名里没有 coroutine_handle，遂无从外泄
@@ -300,8 +306,8 @@ public:
         // 铃自足：只捕一份 Resumer（其内只弱观测组合），不碰等待器、不碰协程帧。
         // `lock_` 空 = 本帧没锁上（令牌与锁同生，见 promise_type）。按约定那种协程第一件事就是
         // co_return，到不了这里；真到了也只是这一次等待没人打断得了，而不是空指针解引用。
-        if (p.lock_)
-            p.lock_->arm([resume] { resume(DataT{}); });
+        if (lock)
+            lock->arm([resume] { resume(DataT{}); });
         return true;
     }
 
@@ -326,7 +332,7 @@ private:
     // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）：递交 / 起表 /
     // 挂自家的铃；返 false = 不挂起。只给 Resumer 与令牌弱形——钩子要的只有这两样，故不递
     // promise（那会把 lock_ / final_suspend / 帧本身一并交出去，最小权限不成立）。
-    virtual bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) = 0;
+    virtual bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) = 0;
 
     // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期。
     // **`SoleOwner` 而非裸 `shared_ptr`**：那句"唯一"从前只靠 `const` + 注释撑着，而 `const`
@@ -347,11 +353,11 @@ private:
 // 与两位同门同形（继承 AwaiterBase，只写一个 onSuspend）：**恒不挂起**——钩子当场把果交进组合、
 // 返 false，`await_resume` 紧接着取果。钩子收到的那一枚就是 `promise::held()`（空 = 没锁上）。
 // ============================================================
-class HeldLock final : public AwaiterBase<std::shared_ptr<const DeviceLock>>
+class HeldLock final : public AwaiterBase<std::shared_ptr<DeviceLock>>
 {
 private:
     // 挂起钩子（基类 NVI 调用）：原样交回本帧持有的锁，恒返 false 不挂起。
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) override
     {
         resume(lock);
         return false;
@@ -377,7 +383,7 @@ public:
     }
 
 private:
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &) override
     {
         // 只挂到点铃；**取消路一行不写**——出生态就是 false，基类被打断时直接开门恢复即正解。
         // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
@@ -537,7 +543,7 @@ private:
     }
 
     // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
-    bool onSuspend(const Resumer &resume, const std::shared_ptr<const DeviceLock> &lock) override
+    bool onSuspend(const Resumer &resume, const std::shared_ptr<DeviceLock> &lock) override
     {
         lock_ = lock; // 记下本帧令牌：撤单时要出示
         if (orders_->empty())
@@ -599,10 +605,10 @@ private:
     // 如今由类型兜底。`Order` 有引用成员故不可赋值——本容器只构造、只遍历、只改斗那一格，
     // 不 assign 不 erase，够用。
     const SoleOwner<Orders> orders_;
-    // 本帧令牌：onSuspend 收下、析构时出示。**一帧一枚故收在这儿**。
-    // （强持不成环：令牌只经一支铃弱观测本器的组合，铃不认得本器。）
+    // 本帧令牌：onSuspend 收下、析构时出示（交设备的口子收 const 份额，此处隐式转换）。
+    // **一帧一枚故收在这儿**；强持不成环：令牌只经一支铃弱观测本器的组合，铃不认得本器。
     // 未挂起过则为空，出示空令牌照样安全（设备侧验锁自会拒收或空转）。
-    std::shared_ptr<const DeviceLock> lock_;
+    std::shared_ptr<DeviceLock> lock_;
 };
 
 // CTAD：`RunAwaiter{gmb, gmb.collectorFor(t)}` 由第一实参定族（第二实参是非推导语境）。

@@ -34,10 +34,11 @@
 //    显式做的一件事**（逐台 releaseLock），回执簿遂整块退役——少一层间接、少一个 mutable。
 //    调锁 = 打断当前挂起的等待（谁调都行：断联级联 / 用户停 / ~DeviceCoro）；令牌可被多发促调，
 //    故不自耗。
-//    **换弹权由 const 结构性把守**：`arm` 非 const、`ring` const，而**全栈只有 promise_type 持
-//    非 const 份额**（`shared_ptr<DeviceLock>`），设备一侧一律 `shared_ptr<const DeviceLock>`
-//    ——promote 出来也只调得动 ring，编译期就换不了弹。于是"唯一写者是 await_suspend"不再是
-//    注释里的约定，而是每个调用点都被编译器拦着的事实。
+//    **换弹权由 const 结构性把守，界线画在协程帧上**：`arm` 非 const、`ring` const；
+//    **帧内**（promise / 等待器 / 协程体）持 `shared_ptr<DeviceLock>`，**设备一侧一律
+//    `shared_ptr<const DeviceLock>`**——设备只调得动 ring，编译期就换不了弹。
+//    （2026-09-21 由"全栈唯一非 const 在 promise"放宽到这条线：等待器要 arm 得了，
+//     而那道守卫真正要挡的从来是设备。）
 //    （历史：槽曾是一支与 promise 共持的独立寿命小格 `shared_ptr<function<void()>>`，为的是
 //    "令牌不必碰协程帧"。而铃本就只弱观测等待器的 Cell，把它直接放进堆上的令牌同样不碰帧
 //    ——那层份额遂是多余的一跳与一次分配，2026-09-02 并入。）
