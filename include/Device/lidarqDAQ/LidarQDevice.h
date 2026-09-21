@@ -5,7 +5,7 @@
 #include <QPointer>
 #include "AppConfig.h"                             // 网络连接默认值
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
-#include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
+#include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
 #include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
@@ -192,7 +192,9 @@ public slots:
         if (save_.value())
             saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        testCoro_.reset(new DeviceCoro(runTestCoro(accumSec_.value(), std::move(saveRoot))));
+        // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
+        testCoro_.reset(new DeviceCoro(
+            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec_.value(), std::move(saveRoot))));
     }
     void onTestStop()
     {
@@ -213,9 +215,11 @@ private:
 
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
-    DeviceCoro runTestCoro(const int accumSec, const std::optional<QString> saveRoot)
+    DeviceCoro runTestCoro(LockRequest, const int accumSec, const std::optional<QString> saveRoot)
     {
-        const auto lock = co_await TryLock{QStringLiteral("设备控制"), *this}; // sendParams 与 consume 都要出示令牌，故留住
+        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——
+        // sendParams 与 consume 都要出示令牌，故留住
+        const auto lock = co_await HeldLock{};
         if (lock.expired())
         {
             log().post(QStringLiteral("设备已被占用或未连接"));

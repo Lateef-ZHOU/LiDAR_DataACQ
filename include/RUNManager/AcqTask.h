@@ -12,7 +12,7 @@
 #include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由本层算好交 consume）
 #include "Device/DAQCollector.h"          // 采集卡族收集器标签（consume 的成品那一半）
 #include "Device/DAQDevice.h"             // DAQDeviceBase（族级设备口）
-#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / TryLock / RunAwaiter / SleepAwaiter
+#include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / LockRequest / HeldLock / RunAwaiter / SleepAwaiter
 #include "Device/GMBCollector.h"          // 云台族收集器（到位斗：读 measured() 实测位形）
 #include "Device/GMBDevice.h"             // GMBDeviceBase
 #include "RUNManager/RunPlan.h"           // FixedAxisPlan / FourAxisPlan
@@ -35,13 +35,15 @@
 // 内循环：云台前往 → 沉降 → **全部采集卡同时开采、全部到齐**（RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
 // 三条各自成篇是自觉的取舍：子协程形当年被否过（一帧一令牌，子 promise 的令牌过不了 lockMatches）。
 //
-// **拿锁一次锁全体**：TryLock(任务名, {云台, 卡…})，占用者名字就是任务名（合集栏据此显示谁在用）。
+// **拿锁一次锁全体**：`LockRequest{任务名, {云台, 卡…}}` 交给协程的**准备模块**（promise 的构造函数），
+// 占用者名字就是任务名（合集栏据此显示谁在用）；放锁由**后处理模块**（promise 的析构 / final_suspend）做，
+// 协程体里既无序幕也无收尾。
 // 拿锁后每张卡 prepare 一次（国耀卡在此下发累积时间），任一张失败整任务放弃。
 //
 // **停止只有一种：立即停止**（2026-09-14 用户裁定：删掉"本轮采完后停止"——价值不高、状态维护成本高、易出 bug）。
 // 协程槽 reset → ~DeviceCoro 经令牌唤醒当前挂起的等待器 → 等待器析构撤单 → co_return → 放锁。
 // **本类仍不向界面推送结束**（没有"任务结束"信号，用户 2026-09-14 定）——但**界面已不会因此停在旧状态**：
-// 协程无论怎么收尾都会放锁，而放锁如今是事件（DeviceBase::statusChanged，见 DeviceLock::enroll），
+// 协程无论怎么收尾都会放锁（后处理模块），而放锁如今是事件（DeviceBase::statusChanged），
 // 窗口收到就重扫一遍，顺带把任务页的运行状态也刷到。**没拿到锁就失败**的那条路除外：那一路压根没锁上、
 // 没人喊话，要到下次点击才看得到，原因在日志里。
 //
@@ -67,6 +69,9 @@ public:
     // 协程在跑吗（任务页点开始 / 停止时刷新用；协程自行结束不推送，见类注）。
     [[nodiscard]] bool running() const { return coro_ && !coro_->done(); }
 
+    // 上一次开始有没有真拿到锁（**准备模块**在协程体第一条语句之前就试完了，故 startXxx 当场答得出）。
+    [[nodiscard]] bool locked() const { return coro_ && coro_->locked(); }
+
     // ── 三个入口：先查槽空闲与卡数，再就地建计划（下单即快照），计划无效就不开 ──────────────
     // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
     bool startFixed(GMBDeviceBase &gmb, Cards cards, const double worldAzimuth, const double worldElevation,
@@ -77,9 +82,12 @@ public:
         FixedAxisPlan plan(worldAzimuth, worldElevation, gmb);
         if (!planValid(plan.valid()))
             return false;
-        coro_.reset(new DeviceCoro(
-            runFixed(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
-        return true;
+        // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
+        // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
+        LockRequest request{name_, lockList(gmb, cards)};
+        coro_.reset(new DeviceCoro(runFixed(std::move(request), gmb, std::move(cards), std::move(plan),
+                                      settleSec, accumSec, std::move(saveRoot))));
+        return locked(); // 准备模块当场试完锁，此处即知成败
     }
 
     bool startCycle(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
@@ -91,9 +99,12 @@ public:
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb);
         if (!planValid(plan.valid()))
             return false;
-        coro_.reset(new DeviceCoro(
-            runCycle(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
-        return true;
+        // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
+        // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
+        LockRequest request{name_, lockList(gmb, cards)};
+        coro_.reset(new DeviceCoro(runCycle(std::move(request), gmb, std::move(cards), std::move(plan),
+                                      settleSec, accumSec, std::move(saveRoot))));
+        return locked(); // 准备模块当场试完锁，此处即知成败
     }
 
     bool startSnake(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
@@ -105,9 +116,12 @@ public:
         FourAxisPlan plan(worldAzimuths, worldElevation, gmb);
         if (!planValid(plan.valid()))
             return false;
-        coro_.reset(new DeviceCoro(
-            runSnake(gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot))));
-        return true;
+        // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
+        // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
+        LockRequest request{name_, lockList(gmb, cards)};
+        coro_.reset(new DeviceCoro(runSnake(std::move(request), gmb, std::move(cards), std::move(plan),
+                                      settleSec, accumSec, std::move(saveRoot))));
+        return locked(); // 准备模块当场试完锁，此处即知成败
     }
 
     // 立即停止（唯一的停止方式，见类注）。槽空时 reset 是空动作。
@@ -145,7 +159,7 @@ private:
     }
 
     // ── 三条协程共用的非挂起片段 ─────────────────────────────────────────────
-    // 拿锁名单：云台 + 全部卡（卡数开始时才知道，故走 TryLock 的运行期名单形）。
+    // 拿锁名单：云台 + 全部卡（卡数开始时才知道，故是运行期名单）。
     [[nodiscard]] static std::vector<std::reference_wrapper<DeviceBase>> lockList(GMBDeviceBase &gmb,
                                                                                    const Cards &cards)
     {
@@ -199,11 +213,13 @@ private:
 
     // ╔══ 定轴：到位一次，原地死循环采集 ════════════════════════════════════╗
     // 云台不再动，故那只到位斗**一直复用**——朝向恒定。永不发同步位，整条 run 共用一个会话时刻。
-    DeviceCoro runFixed(GMBDeviceBase &gmb, Cards cards, FixedAxisPlan plan, int settleSec, int accumSec,
+    DeviceCoro runFixed(LockRequest, GMBDeviceBase &gmb, Cards cards, FixedAxisPlan plan, int settleSec, int accumSec,
                         std::optional<QString> saveRoot)
     {
-        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
-        if (lock.expired()) // 空令牌 = 没锁上（consume 是直呼，此后要出示它）
+        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只把那枚令牌取过来
+        // ——consume / prepare 是直呼，此后要出示它验锁。空令牌 = 没锁上。
+        const auto lock = co_await HeldLock{};
+        if (lock.expired())
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
             co_return false;
@@ -248,10 +264,10 @@ private:
     // ╔══ 循环四轴：0,1,2,3 循环，同步位打在末束 ═════════════════════════════╗
     // 轮末从 3 回到 0 要跨零：**有没有滑环决定那一跳怎么走**（族口 hasSlipRing——铭辰有、视强没有），
     // 但无论哪种走法都落在测量窗口之外，故本条协程一字不差，只是任务页的预览画法不同。
-    DeviceCoro runCycle(GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
+    DeviceCoro runCycle(LockRequest, GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
                         std::optional<QString> saveRoot)
     {
-        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
+        const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
         if (lock.expired())
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
@@ -295,10 +311,10 @@ private:
     // 序列即 0,1,2,3,2,1,0,1,2,3,… —— 首束（那个 0）不发同步位，此后每到端点发一次。
     // **两次同步之间恰好 kBeams−1 束**，而处理器的环有 kBeams 格，活下来的那一格正好是另一个端点
     // ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::process 上方）。
-    DeviceCoro runSnake(GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
+    DeviceCoro runSnake(LockRequest, GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
                         std::optional<QString> saveRoot)
     {
-        const auto lock = co_await TryLock(name_, lockList(gmb, cards));
+        const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
         if (lock.expired())
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");

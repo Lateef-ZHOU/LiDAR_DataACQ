@@ -53,7 +53,7 @@
 // ── GMBDeviceBase：云台族的**契约**（纯接口，不继承任何东西 = 编排层的擦除口）。
 //    三口都不碰 HandleT，故本类不必是模板：
 //      · device —— 交出自己的 DeviceBase 面。**旁挂形制的必需口**：编排层拿族基指针要下单
-//        要加锁（TryLock 收 DeviceBase&）、要停机（等待器撤单调 DeviceBase 的虚口），而族基
+//        要加锁（锁请求收 DeviceBase&）、要停机（等待器撤单调 DeviceBase 的虚口），而族基
 //        不在那条链上，只能由实现方把 this 交出来。
 //      · collectorFor —— **下单 = 照一个云台位形交出一只斗**（数据，不是行为）；越出本台行程由官邸拒收（空份额）。编排层把它连同本族基一起交给
 //        `RunAwaiter<GMBDeviceBase>`。
