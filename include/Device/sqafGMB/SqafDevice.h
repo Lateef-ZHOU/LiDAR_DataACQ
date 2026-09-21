@@ -210,9 +210,14 @@ private:
 
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 本卡的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
-    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) override
     {
-        issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()}, what);
+        if (!target)
+        {
+            log().post(what + QStringLiteral("：解不出云台位形，未下发"));
+            return;
+        }
+        issue(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}, what);
     }
     void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
 

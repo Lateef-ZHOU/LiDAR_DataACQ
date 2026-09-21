@@ -226,10 +226,15 @@ public slots:
 private:
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 两轴同时定位，速度取本页那两个滑块。组包前查行程与造斗同一道 McztVocab::withinTravel。
-    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) override
     {
-        issue(McztPanMeta::position(target.pan(), panSpeed_.value()),
-              McztTiltMeta::position(target.tilt(), tiltSpeed_.value()), what);
+        if (!target)
+        {
+            log().post(what + QStringLiteral("：解不出云台位形，未下发"));
+            return;
+        }
+        issue(McztPanMeta::position(target->pan(), panSpeed_.value()),
+              McztTiltMeta::position(target->tilt(), tiltSpeed_.value()), what);
     }
     void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 

@@ -319,15 +319,11 @@ public:
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
     void goGimbal()
     {
-        const auto target = targetPose();
-        if (!target)
-        {
-            this->log().post(QStringLiteral("前往云台角失败：这对角不是一个合法位形"));
-            return;
-        }
-        issueGoTo(*target, QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
-                               .arg(targetPan_.value(), 0, 'f', 2)
-                               .arg(targetTilt_.value(), 0, 'f', 2));
+        // **空的 optional 原样往下走**：判空归使用端（口径同 makeMoveCollector / collectorFor），
+        // 解不出位形由官邸的 issueGoTo 拒发并记一条——本层不代客解引用。
+        issueGoTo(targetPose(), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
+                                    .arg(targetPan_.value(), 0, 'f', 2)
+                                    .arg(targetTilt_.value(), 0, 'f', 2));
     }
 
     void goWorld()
@@ -335,21 +331,23 @@ public:
         const auto aim = WorldModel::at(targetAzimuth_.value(), targetElevation_.value());
         if (!aim)
         {
+            // 这一条判的是**本层自己的输入**（两个数构不构成一个世界朝向），不是替谁判空。
             this->log().post(QStringLiteral("目标角度不在世界系定义域内"));
             return;
         }
         // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。
+        // 解不出位形**不在这儿拦**：空的 optional 原样交下去，由官邸拒发并记一条。
         const auto pose = this->gimbalOf(*aim);
-        if (!pose)
-        {
-            this->log().post(QStringLiteral("前往失败：这个世界角解不出云台位形"));
-            return;
-        }
-        issueGoTo(*pose, QStringLiteral("前往世界角（方位 %1°，高度 %2°）→ 云台（水平 %3°，俯仰 %4°）")
-                             .arg(targetAzimuth_.value(), 0, 'f', 2)
-                             .arg(targetElevation_.value(), 0, 'f', 2)
-                             .arg(pose->pan(), 0, 'f', 2)
-                             .arg(pose->tilt(), 0, 'f', 2));
+        QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°）")
+                           .arg(targetAzimuth_.value(), 0, 'f', 2)
+                           .arg(targetElevation_.value(), 0, 'f', 2);
+        // 读这只 optional 是为了**本层自己那句话**（实机复盘时"换算成了多少"最要紧），
+        // 不是替官邸做发不发的决定——后者仍在官邸手里。
+        if (pose)
+            what += QStringLiteral(" → 云台（水平 %1°，俯仰 %2°）")
+                        .arg(pose->pan(), 0, 'f', 2)
+                        .arg(pose->tilt(), 0, 'f', 2);
+        issueGoTo(pose, what);
     }
 
     void stopMotion() { issueStop(); }
@@ -436,7 +434,11 @@ private:
     // ── 型号可变点：族级那三个动作"怎么发"（NVI，私有）──────────────────────────────
     // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
     // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
-    virtual void issueGoTo(const PanTiltModel &target, const QString &what) = 0;
+    //
+    // **收 optional**（2026-09-21 用户）：上游那几处拿到的本来就是 optional（targetPose / gimbalOf），
+    // 族层不替官邸解引用——**判空归使用端**（见记忆 feedback_no_courtesy_deref），
+    // 口径与同族的 makeMoveCollector / collectorFor 一致：空份额原样往下走，失败路是响的。
+    virtual void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) = 0;
     virtual void issueStop() = 0;
 
     [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
