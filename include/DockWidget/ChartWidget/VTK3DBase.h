@@ -1,18 +1,20 @@
 #pragma once
-#include <QVTKOpenGLNativeWidget.h>
+#include <QQuickVTKItem.h>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCubeAxesActor.h>
-#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkImageData.h>
 #include <vtkImageDataGeometryFilter.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
+#include <vtkObject.h>
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 #include <vtkTextProperty.h>
@@ -21,16 +23,21 @@
 #include <algorithm>
 #include <functional>
 #include <utility>
+#include <QColor>
+#include <QEvent>
+#include <QPalette>
+#include <QQuickItem>
 #include <QShowEvent>
-#include <QHBoxLayout>
 #include <QString>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
+#include "DockWidget/ChartWidget/QuickChartHost.h" // 过渡期宿主（把 Quick item 塞进 QWidget 页面）
 #include "Params/ListForComboBox.h"
-#include "Params/RangeForLineEdit.h"
 #include "Params/ParamLayout.h"
+#include "Params/ParamForLineEdit.h"
+#include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
 
 // ============================================================
@@ -45,7 +52,7 @@ struct VTK3DConfig {
 };
 
 // ============================================================
-// NoRollInteractorStyle — 3D 面板的交互样式：旋转 / 平移后把相机翻滚归零（只服务 VTK3DPanel，故同居本文件）
+// NoRollInteractorStyle — 3D 面板的交互样式：旋转 / 平移后把相机翻滚归零（只服务本面板，故同居本文件）
 // ============================================================
 // VTK 引用计数对象：只经 New() 造、Delete() 放（用 vtkNew 持有）。vtkStandardNewMacro 展开成类外非 inline 定义，
 // 本工程纯头文件、多 TU 包含会重定义，故 New() 手写成 inline，函数体仍用 VTK 同一个宏。
@@ -95,225 +102,337 @@ private:
 };
 
 // ============================================================
-// VTK3DPanel — 3D 功率谱面板（VTK：数据源 → [钳值] → 按下标转网格 → warp → mapper → actor → GL）
+// Spec3DPipeline — **全部 VTK 对象装在一个 vtkObject 里**（QQuickVTKItem 的硬约束，2026-09-21）
 //
-// **两个更新口**（2026-09-14 用户裁定）：
-//   · setRange(距离门, 频率)：设几何过滤器 extent → 重建坐标 → 重画。
-//   · setData(原始谱, 值域)：数据到了、值域变了都走这里 → 重算钳值（不钳则直接接原始谱）→ 重建坐标 → 重画。
-//     两种触发签名本就相同；砍掉"是否全范围才重建坐标"的判断、无条件重建，换来合并成一口。
-//     原始谱由上层持有、每次带来（钳值须从原始数据生成，本类不另存）；值域本类记下，setRange 重建坐标时要用它锁 z 刻度。
-// 两件工具：applyClamp 从原始谱**生成**钳后数据并替换图像数据源（绝不改原始谱）；rebuildAxes 抬曲面、定标、立坐标盒。
-// "两端相等 = 该轴全幅 / 值域不钳"与"夹到数据维度内"归本类：那是怎么执行范围，不是要什么范围。
-// z 刻度：设了值域锁在 [valLo, valHi]；两端相等按钳后数据实际两端自适应。applyColorMap(cmap) 只换 LUT + 重画。
+// 它们归 QML 渲染线程所有，随 QSGNode 一起生一起死，**只能在 Spec3DItem 的 initializeVTK /
+// destroyingVTK / dispatch_async 的函数体里碰**。管线本身与从前那版逐字相同：
+// 数据源 → [钳值] → 按下标转网格 → warp → mapper → actor（+ 坐标盒）。
 // ============================================================
-class VTK3DPanel : public QVTKOpenGLNativeWidget {
+class Spec3DPipeline : public vtkObject
+{
+public:
+    static Spec3DPipeline *New() { VTK_STANDARD_NEW_BODY(Spec3DPipeline); }
+    vtkTypeMacro(Spec3DPipeline, vtkObject);
+
+    vtkNew<vtkUnsignedLongLongArray> clamped; // 钳值结果的复用缓冲（出生零谱）
+    vtkNew<vtkImageData> image;               // 全幅图像：scalars 指向原始谱或 clamped
+    vtkNew<vtkImageDataGeometryFilter> geom;  // image 的范围内格点 → 网格 polydata（兼任裁剪）
+    vtkNew<vtkWarpScalar> warp;               // 按标量位移成 3D 曲面
+    vtkNew<vtkPolyDataMapper> mapper;
+    vtkNew<vtkActor> actor;
+    vtkNew<vtkCubeAxesActor> axes;
+    vtkNew<vtkRenderer> renderer;
+
+protected:
+    Spec3DPipeline() = default;
+    ~Spec3DPipeline() override = default;
+};
+
+// ============================================================
+// Spec3DItem — 3D 功率谱面板，**一个 QQuickItem**（2026-09-21：由 QVTKOpenGLNativeWidget 版改来）
+//
+// 为什么非改不可：外壳迁 QML 之后，QWidget 进不了 QML 场景。判据先用探针 scratchpad/qv 验过
+// （纯 QML 窗口与 QQuickWidget 里都出图、管线可重建、640×128 推帧 188 fps），再动这里。
+//
+// **两个更新口照旧**（2026-09-14 用户裁定，语义一字未改）：
+//   · setRange(距离门, 频率)：设几何过滤器 extent → 重建坐标 → 重画。
+//   · setData(原始谱, 值域)：数据到了、值域变了都走这里 → 重算钳值 → 重建坐标 → 重画。
+// 变的只是**怎么送达**：每一口不再直接改 VTK，而是记下状态 + 排一条 dispatch_async，
+// 由渲染线程在下一次渲染前执行。
+//
+// **状态留在本类（GUI 侧），initializeVTK 时回放**：场景图随时可能销毁 QSGNode 并重新初始化，
+// 那时 VTK 对象全是新的，得把最近一帧谱、范围、值域、颜色图重新喂一遍。
+// **相机也要接**：destroyingVTK 是唯一能读 VTK 状态的地方，在那儿把相机抄回本类，
+// initializeVTK 再写回去——不然重建一次视角就归位了。
+//
+// **背景要连 alpha 一起设**（2026-09-21 实测）：QQuickVTKItem 默认把自己那块清成**全透明**
+// （alpha = 0），于是 SetBackground 光设颜色看着像"空转"——其实是被 alpha 0 抹掉了。
+// 本 item 铺满整块画布，那一清就是整张 FBO，宿主的 clearColor 也留不下。
+// 配上 SetBackgroundAlpha(1) 才真填色。故 applyTheme 同时收前景与背景两个颜色。
+// ============================================================
+class Spec3DItem final : public QQuickVTKItem
+{
     Q_OBJECT
 public:
     // colCount = 频率点数（图像 X 维），rowCount = 距离门数（图像 Y 维）。
-    VTK3DPanel(int colCount, int rowCount, QWidget *parent = nullptr);
+    Spec3DItem(const int colCount, const int rowCount, QQuickItem *parent = nullptr)
+        : QQuickVTKItem(parent), colCount_(colCount), rowCount_(rowCount),
+          spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New())
+    {
+        setAcceptedMouseButtons(Qt::AllButtons); // 轨迹球要收鼠标
+        spec_->SetNumberOfComponents(1);
+        spec_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
+        spec_->Fill(0); // 首帧前是一张零谱，于是出生即可画
+    }
 
     // 距离门 / 频率范围变了：设 extent → 重建坐标 → 重画。各范围两端含端点。
-    void setRange(int rowLo, int rowHi, int colLo, int colHi);
-    // 数据到了或值域变了：钳值 → 重建坐标 → 重画。原始谱**不拷、只读**；空份额或尺寸对不上本图维度则整次不收（值域也不记）。
-    // 指向物非 const：VTK 的 SetScalars 不收 const。
-    void setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, qint64 valLo, qint64 valHi);
-    void applyColorMap(const ColorMap &cmap) const; // 颜色图变了 → 换 LUT + 重画（cmap 每次传入，面板不存）
+    void setRange(const int rowLo, const int rowHi, const int colLo, const int colHi)
+    {
+        // 两端相等 = 该轴全幅；否则夹到 [0, 维度−1]。这一步是**纯算**，留在 GUI 侧算好再送。
+        const bool colFull = colLo == colHi;
+        const bool rowFull = rowLo == rowHi;
+        cLo_ = colFull ? 0 : std::max(0, colLo);
+        cHi_ = colFull ? colCount_ - 1 : std::min(colCount_ - 1, colHi);
+        rLo_ = rowFull ? 0 : std::max(0, rowLo);
+        rHi_ = rowFull ? rowCount_ - 1 : std::min(rowCount_ - 1, rowHi);
+        dispatch_async([lo = cLo_, hi = cHi_, rlo = rLo_, rhi = rHi_, valLo = valLo_, valHi = valHi_](
+                           vtkRenderWindow *, vtkUserData ud)
+                       {
+                           auto *p = Spec3DPipeline::SafeDownCast(ud);
+                           if (!p)
+                               return;
+                           p->geom->SetExtent(lo, hi, rlo, rhi, 0, 0);
+                           rebuildAxes(p, valLo, valHi);
+                       });
+        scheduleRender();
+    }
+
+    // 数据到了或值域变了：钳值 → 重建坐标 → 重画。原始谱**不拷、只读**；
+    // 空份额或尺寸对不上本图维度则整次不收（值域也不记）。
+    void setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo, const qint64 valHi)
+    {
+        if (!spec) // 空份额：不收（判空归使用端）
+            return;
+        if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(colCount_) * rowCount_)
+            return; // 尺寸对不上本图维度：不收
+        spec_ = spec;
+        valLo_ = valLo;
+        valHi_ = valHi;
+        dispatch_async([spec, valLo, valHi](vtkRenderWindow *, vtkUserData ud)
+                       {
+                           auto *p = Spec3DPipeline::SafeDownCast(ud);
+                           if (!p)
+                               return;
+                           applyClamp(p, spec, valLo, valHi);
+                           rebuildAxes(p, valLo, valHi);
+                       });
+        scheduleRender();
+    }
+
+    // 颜色图变了 → 换 LUT + 重画（cmap 记一份，重建时要回放）
+    void applyColorMap(const ColorMap &cmap)
+    {
+        cmap_ = cmap;
+        dispatch_async([cmap](vtkRenderWindow *, vtkUserData ud)
+                       {
+                           if (auto *p = Spec3DPipeline::SafeDownCast(ud))
+                               p->mapper->SetLookupTable(
+                                   const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap)));
+                       });
+        scheduleRender();
+    }
+
+    // 主题：坐标盒的线与字跟前景色走，底色跟背景色走（连 alpha 一起，理由见类注）。
+    void applyTheme(const QColor &foreground, const QColor &background)
+    {
+        fg_ = foreground;
+        bg_ = background;
+        dispatch_async([fg = foreground, bg = background](vtkRenderWindow *, vtkUserData ud)
+                       {
+                           if (auto *p = Spec3DPipeline::SafeDownCast(ud))
+                               paintTheme(p, fg, bg);
+                       });
+        scheduleRender();
+    }
+
+protected:
+    // [渲染线程，GUI 已阻塞] 造管线 + 回放全部状态。场景图销毁重建时会再来一次。
+    vtkUserData initializeVTK(vtkRenderWindow *renderWindow) override
+    {
+        vtkNew<Spec3DPipeline> p;
+
+        p->clamped->SetNumberOfComponents(1);
+        p->clamped->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
+        p->clamped->Fill(0);
+        p->image->SetDimensions(colCount_, rowCount_, 1); // X=频率(colCount) × Y=距离门(rowCount)
+        p->image->GetPointData()->SetScalars(p->clamped);
+
+        // 管线一次接好：image 原地改 + Modified()，几何过滤器凭修改时间戳重算，不必逐帧 SetInputData。
+        p->geom->SetInputData(p->image);
+        p->warp->SetInputConnection(p->geom->GetOutputPort());
+        p->mapper->SetInputConnection(p->warp->GetOutputPort());
+        p->actor->SetMapper(p->mapper);
+        p->actor->GetProperty()->LightingOff();
+        p->axes->SetCamera(p->renderer->GetActiveCamera());
+        p->axes->SetFlyModeToOuterEdges();
+        p->axes->SetUseTextActor3D(false);
+        p->axes->SetScreenSize(14);
+        p->axes->SetXTitle("Frequency");
+        p->axes->SetYTitle("Distance");
+        p->axes->SetZTitle("Intensity");
+        p->axes->DrawXGridlinesOn();
+        p->axes->DrawYGridlinesOn();
+        p->axes->DrawZGridlinesOn();
+        p->axes->SetXAxisMinorTickVisibility(false);
+        p->axes->SetYAxisMinorTickVisibility(false);
+        p->axes->SetZAxisMinorTickVisibility(false);
+        p->axes->SetGridLineLocation(vtkCubeAxesActor::VTK_GRID_LINES_FURTHEST);
+        p->axes->GetXAxesGridlinesProperty()->SetLineWidth(2);
+        p->axes->GetYAxesGridlinesProperty()->SetLineWidth(2);
+        p->axes->GetZAxesGridlinesProperty()->SetLineWidth(2);
+
+        p->renderer->AddActor(p->actor);
+        p->renderer->AddActor(p->axes);
+        renderWindow->AddRenderer(p->renderer);
+        if (auto *interactor = renderWindow->GetInteractor())
+        {
+            const vtkNew<NoRollInteractorStyle> style; // SetInteractorStyle 自加一份引用，本地这份出作用域即放
+            interactor->SetInteractorStyle(style);
+        }
+
+        // ── 回放：谱 / 裁剪范围 / 值域 / 颜色图 / 主题 ──
+        applyClamp(p, spec_, valLo_, valHi_);
+        p->geom->SetExtent(cLo_ < 0 ? 0 : cLo_, cHi_ < 0 ? colCount_ - 1 : cHi_, rLo_ < 0 ? 0 : rLo_,
+                           rHi_ < 0 ? rowCount_ - 1 : rHi_, 0, 0);
+        rebuildAxes(p, valLo_, valHi_);
+        p->mapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap_)));
+        paintTheme(p, fg_, bg_);
+
+        // ── 回放相机：destroyingVTK 里抄回来的那一份（没有就 ResetCamera 给个初值）──
+        if (haveCamera_)
+        {
+            vtkCamera *camera = p->renderer->GetActiveCamera();
+            camera->SetPosition(camPos_);
+            camera->SetFocalPoint(camFocal_);
+            camera->SetViewUp(camUp_);
+            camera->SetParallelScale(camScale_);
+            p->renderer->ResetCameraClippingRange();
+        }
+        else
+            p->renderer->ResetCamera();
+        return p;
+    }
+
+    // [渲染线程，GUI 已阻塞] **唯一能读 VTK 状态的地方**：把相机抄回 GUI 侧，供下次 initializeVTK 回放。
+    void destroyingVTK(vtkRenderWindow *, vtkUserData ud) override
+    {
+        auto *p = Spec3DPipeline::SafeDownCast(ud);
+        if (!p)
+            return;
+        vtkCamera *camera = p->renderer->GetActiveCamera();
+        camera->GetPosition(camPos_);
+        camera->GetFocalPoint(camFocal_);
+        camera->GetViewUp(camUp_);
+        camScale_ = camera->GetParallelScale();
+        haveCamera_ = true;
+    }
 
 private:
-    // 两端相等：图像直接接原始谱；否则钳进复用缓冲、图像改接缓冲。原始谱只读。
-    void applyClamp(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, qint64 valLo, qint64 valHi);
-    void rebuildAxes(); // warp → 包围盒 → 缩放 / 中心 / 上色范围 / 坐标盒（z 刻度读 valLo_ / valHi_）
-    void applyTheme() const;
-
     // 曲面各轴归一后拉满到的目标视觉尺寸（编译期常量，非成员状态）。
     static constexpr double kAbsColSize = 1.00;
     static constexpr double kAbsRowSize = 1.00;
     static constexpr double kAbsValSize = 0.75;
     static constexpr double kMinSpan = 1.0; // 各轴刻度区间的最小跨度（防退化，见 rebuildAxes）
 
-    const int colCount_, rowCount_;
-    qint64 valLo_ = 0, valHi_ = 0; // 当前值域（两端相等 = 不钳、z 自适应）；只由 setData 写，rebuildAxes 读
-
-    vtkNew<vtkUnsignedLongLongArray> clamped_; // 钳值结果的复用缓冲（出生零谱，兼任上层首次 setData 前的显示数据）
-    vtkNew<vtkImageData> image_;               // 全幅图像：scalars 指向原始谱或 clamped_
-
-    vtkNew<vtkImageDataGeometryFilter> vtkImageGeom; // image_ 的范围内格点 → 网格 polydata（兼任裁剪）
-    vtkNew<vtkWarpScalar> vtkSurfWarp;               // 按标量位移成 3D 曲面
-    vtkNew<vtkPolyDataMapper> vtkSurfMapper;
-    vtkNew<vtkActor> vtkSurfActor;
-    vtkNew<vtkCubeAxesActor> vtkCubeAxes;
-    vtkNew<vtkRenderer> vtkRender;
-};
-
-// ============================================================
-// VTK3DPanel — inline 实现（header-only）
-// ============================================================
-
-inline VTK3DPanel::VTK3DPanel(const int colCount, const int rowCount, QWidget *parent)
-    : QVTKOpenGLNativeWidget(parent), colCount_(colCount), rowCount_(rowCount) {
-    // **本类自己初始化好**（2026-09-14 用户裁定：面板出生即是可画的完整状态，上层作为调整方另推一次）：
-    // 图像维度与复用缓冲出生即定，数据源先接零谱；构造末尾重建一次坐标（全幅、值域不钳）。
-    clamped_->SetNumberOfComponents(1);
-    clamped_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
-    clamped_->Fill(0);
-    image_->SetDimensions(colCount_, rowCount_, 1); // X=频率(colCount) × Y=距离门(rowCount)
-    image_->GetPointData()->SetScalars(clamped_);
-
-    // 管线一次接好：image_ 原地改 + Modified()，几何过滤器凭修改时间戳重算，不必逐帧 SetInputData。
-    vtkImageGeom->SetInputData(image_);
-    vtkSurfWarp->SetInputConnection(vtkImageGeom->GetOutputPort());
-    vtkSurfMapper->SetInputConnection(vtkSurfWarp->GetOutputPort());
-    vtkSurfActor->SetMapper(vtkSurfMapper);
-    vtkCubeAxes->SetBounds(vtkSurfActor->GetBounds());
-    vtkCubeAxes->SetCamera(vtkRender->GetActiveCamera());
-    vtkRender->AddActor(vtkSurfActor);
-    vtkRender->AddActor(vtkCubeAxes);
-    renderWindow()->AddRenderer(vtkRender);
-    const vtkNew<NoRollInteractorStyle> style; // 交互器 SetInteractorStyle 自加一份引用，本地这份出作用域即放
-    renderWindow()->GetInteractor()->SetInteractorStyle(style);
-
-    vtkSurfActor->GetProperty()->LightingOff();
-    vtkCubeAxes->SetFlyModeToOuterEdges();
-    vtkCubeAxes->SetUseTextActor3D(false);
-    vtkCubeAxes->SetScreenSize(14);
-    vtkCubeAxes->SetXTitle("Frequency");
-    vtkCubeAxes->SetYTitle("Distance");
-    vtkCubeAxes->SetZTitle("Intensity");
-    vtkCubeAxes->DrawXGridlinesOn();
-    vtkCubeAxes->DrawYGridlinesOn();
-    vtkCubeAxes->DrawZGridlinesOn();
-    vtkCubeAxes->SetXAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetYAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetZAxisMinorTickVisibility(false);
-    vtkCubeAxes->SetGridLineLocation(vtkCubeAxesActor::VTK_GRID_LINES_FURTHEST);
-    vtkCubeAxes->GetXAxesGridlinesProperty()->SetLineWidth(2);
-    vtkCubeAxes->GetYAxesGridlinesProperty()->SetLineWidth(2);
-    vtkCubeAxes->GetZAxesGridlinesProperty()->SetLineWidth(2);
-
-    rebuildAxes();
-    applyTheme();
-}
-
-inline void VTK3DPanel::setRange(const int rowLo, const int rowHi, const int colLo, const int colHi) {
-    // 两端相等 = 该轴全幅；否则夹到 [0, 维度−1]。几何过滤器只转这一块格点。
-    const bool colFull = colLo == colHi;
-    const bool rowFull = rowLo == rowHi;
-    const int cLo = colFull ? 0 : std::max(0, colLo);
-    const int cHi = colFull ? colCount_ - 1 : std::min(colCount_ - 1, colHi);
-    const int rLo = rowFull ? 0 : std::max(0, rowLo);
-    const int rHi = rowFull ? rowCount_ - 1 : std::min(rowCount_ - 1, rowHi);
-    vtkImageGeom->SetExtent(cLo, cHi, rLo, rHi, 0, 0);
-    rebuildAxes();
-    renderWindow()->Render();
-}
-
-inline void VTK3DPanel::setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo,
-                                const qint64 valHi) {
-    if (!spec) return; // 空份额：不收（判空归使用端）
-    if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(colCount_) * rowCount_)
-        return; // 尺寸对不上本图维度：不收
-    valLo_ = valLo;
-    valHi_ = valHi;
-    applyClamp(spec, valLo, valHi);
-    rebuildAxes();
-    renderWindow()->Render();
-}
-
-inline void VTK3DPanel::applyClamp(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo,
-                                   const qint64 valHi) {
-    if (valLo == valHi) {
-        image_->GetPointData()->SetScalars(spec); // 不钳：直接接原始谱（曲面不留洞）
-    } else {
-        const vtkIdType n = spec->GetNumberOfTuples();
-        const unsigned long long *in = spec->GetPointer(0);
-        unsigned long long *out = clamped_->GetPointer(0);
-        const unsigned long long lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
-        const unsigned long long hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
-        for (vtkIdType i = 0; i < n; ++i) out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
-        clamped_->Modified();
-        image_->GetPointData()->SetScalars(clamped_);
+    // [渲染线程] 两端相等：图像直接接原始谱；否则钳进复用缓冲、图像改接缓冲。原始谱只读。
+    static void applyClamp(Spec3DPipeline *p, const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
+                           const qint64 valLo, const qint64 valHi)
+    {
+        if (!spec)
+            return;
+        if (valLo == valHi)
+            p->image->GetPointData()->SetScalars(spec); // 不钳：直接接原始谱（曲面不留洞）
+        else
+        {
+            const vtkIdType n = spec->GetNumberOfTuples();
+            const unsigned long long *in = spec->GetPointer(0);
+            unsigned long long *out = p->clamped->GetPointer(0);
+            const auto lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
+            const auto hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
+            for (vtkIdType i = 0; i < n; ++i)
+                out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
+            p->clamped->Modified();
+            p->image->GetPointData()->SetScalars(p->clamped);
+        }
+        p->image->Modified(); // 几何过滤器凭修改时间戳重算
     }
-    image_->Modified(); // 几何过滤器凭修改时间戳重算
-}
 
-inline void VTK3DPanel::rebuildAxes() {
-    vtkSurfWarp->Update();
-    const double *bounds = vtkSurfWarp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
+    // [渲染线程] warp → 包围盒 → 缩放 / 中心 / 上色范围 / 坐标盒。
     // **z 刻度**：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，帧间强弱直接看曲面高度和颜色；
     // 两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
     // **跨度下限**（2026-09-14 用户裁定）：两端相等或过近时把上端抬到下端 + kMinSpan，从根上杜绝退化区间——缩放不除零，
     // 坐标盒、上色范围、轴读数也不会是零长度。会退化的情形：首帧前全零谱、钳值两端都 ≤ 0（夹成 0,0）、裁剪只剩一列格点。
     // 谱是计数、格点是下标，可区分的两个值至少差 1，故余量取 1；超过 2^53 的计数转 double 后可能并成同值，也归此处兜住。
-    const auto spanned = [](const double lo, const double hi) {
-        return std::pair{lo, hi - lo < kMinSpan ? lo + kMinSpan : hi};
-    };
-    const bool valFixed = valLo_ != valHi_;
-    const auto [xLo, xHi] = spanned(bounds[0], bounds[1]);
-    const auto [yLo, yHi] = spanned(bounds[2], bounds[3]);
-    const auto [zLo, zHi] = valFixed ? spanned(static_cast<double>(std::max<qint64>(0, valLo_)),
-                                               static_cast<double>(std::max<qint64>(0, valHi_)))
-                                     : spanned(bounds[4], bounds[5]);
-    const double colFactor = kAbsColSize / (xHi - xLo);
-    const double rowFactor = kAbsRowSize / (yHi - yLo);
-    const double valFactor = kAbsValSize / (zHi - zLo);
-    const double posX = -(xLo + xHi) / 2.0 * colFactor;
-    const double posY = -(yLo + yHi) / 2.0 * rowFactor;
-    const double posZ = -(zLo + zHi) / 2.0 * valFactor;
-    vtkSurfMapper->SetScalarRange(zLo, zHi);
-    vtkSurfActor->SetScale(colFactor, rowFactor, valFactor);
-    vtkSurfActor->SetPosition(posX, posY, posZ);
-    // 坐标盒按刻度范围算（不取 actor 包围盒：锁刻度时数据可能只占盒子的一部分）
-    vtkCubeAxes->SetBounds(xLo * colFactor + posX, xHi * colFactor + posX, yLo * rowFactor + posY,
+    static void rebuildAxes(Spec3DPipeline *p, const qint64 valLo, const qint64 valHi)
+    {
+        p->warp->Update();
+        const double *bounds = p->warp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
+        const auto spanned = [](const double lo, const double hi)
+        { return std::pair{lo, hi - lo < kMinSpan ? lo + kMinSpan : hi}; };
+        const bool valFixed = valLo != valHi;
+        const auto [xLo, xHi] = spanned(bounds[0], bounds[1]);
+        const auto [yLo, yHi] = spanned(bounds[2], bounds[3]);
+        const auto [zLo, zHi] = valFixed ? spanned(static_cast<double>(std::max<qint64>(0, valLo)),
+                                                   static_cast<double>(std::max<qint64>(0, valHi)))
+                                         : spanned(bounds[4], bounds[5]);
+        const double colFactor = kAbsColSize / (xHi - xLo);
+        const double rowFactor = kAbsRowSize / (yHi - yLo);
+        const double valFactor = kAbsValSize / (zHi - zLo);
+        const double posX = -(xLo + xHi) / 2.0 * colFactor;
+        const double posY = -(yLo + yHi) / 2.0 * rowFactor;
+        const double posZ = -(zLo + zHi) / 2.0 * valFactor;
+        p->mapper->SetScalarRange(zLo, zHi);
+        p->actor->SetScale(colFactor, rowFactor, valFactor);
+        p->actor->SetPosition(posX, posY, posZ);
+        // 坐标盒按刻度范围算（不取 actor 包围盒：锁刻度时数据可能只占盒子的一部分）
+        p->axes->SetBounds(xLo * colFactor + posX, xHi * colFactor + posX, yLo * rowFactor + posY,
                            yHi * rowFactor + posY, zLo * valFactor + posZ, zHi * valFactor + posZ);
-    vtkCubeAxes->SetXAxisRange(xLo, xHi);
-    vtkCubeAxes->SetYAxisRange(yLo, yHi);
-    vtkCubeAxes->SetZAxisRange(zLo, zHi);
-    vtkRender->ResetCameraClippingRange();
-}
+        p->axes->SetXAxisRange(xLo, xHi);
+        p->axes->SetYAxisRange(yLo, yHi);
+        p->axes->SetZAxisRange(zLo, zHi);
+        p->renderer->ResetCameraClippingRange();
+    }
 
-inline void VTK3DPanel::applyColorMap(const ColorMap &cmap) const {
-    vtkSurfMapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap)));
-    renderWindow()->Render();
-}
+    // [渲染线程] 底色 + 坐标盒的线与字上色。
+    static void paintTheme(Spec3DPipeline *p, const QColor &fg, const QColor &bg)
+    {
+        if (bg.isValid())
+        {
+            p->renderer->SetBackground(bg.redF(), bg.greenF(), bg.blueF());
+            p->renderer->SetBackgroundAlpha(1.0); // 少这一行就等于没设（见类注）
+        }
+        if (!fg.isValid())
+            return;
+        for (vtkProperty *prop : {p->axes->GetXAxesGridlinesProperty(), p->axes->GetYAxesGridlinesProperty(),
+                                  p->axes->GetZAxesGridlinesProperty(), p->axes->GetXAxesLinesProperty(),
+                                  p->axes->GetYAxesLinesProperty(), p->axes->GetZAxesLinesProperty()})
+            prop->SetColor(fg.redF(), fg.greenF(), fg.blueF());
+        for (vtkTextProperty *prop : {p->axes->GetXAxesLabelProperty(), p->axes->GetYAxesLabelProperty(),
+                                      p->axes->GetZAxesLabelProperty(), p->axes->GetXAxesTitleProperty(),
+                                      p->axes->GetYAxesTitleProperty(), p->axes->GetZAxesTitleProperty()})
+            prop->SetColor(fg.redF(), fg.greenF(), fg.blueF());
+    }
 
-inline void VTK3DPanel::applyTheme() const {
-    const QPalette pal = this->palette();
-    const QColor bg = pal.color(QPalette::Base);
-    const QColor fg = pal.color(QPalette::WindowText);
-
-    vtkRender->SetBackground(bg.redF(), bg.greenF(), bg.blueF());
-
-    for (auto *prop: {
-             vtkCubeAxes->GetXAxesGridlinesProperty(), vtkCubeAxes->GetYAxesGridlinesProperty(),
-             vtkCubeAxes->GetZAxesGridlinesProperty(), vtkCubeAxes->GetXAxesLinesProperty(),
-             vtkCubeAxes->GetYAxesLinesProperty(), vtkCubeAxes->GetZAxesLinesProperty()
-         }) { prop->SetColor(fg.redF(), fg.greenF(), fg.blueF()); }
-
-    for (auto *prop: {
-             vtkCubeAxes->GetXAxesLabelProperty(), vtkCubeAxes->GetYAxesLabelProperty(),
-             vtkCubeAxes->GetZAxesLabelProperty(), vtkCubeAxes->GetXAxesTitleProperty(),
-             vtkCubeAxes->GetYAxesTitleProperty(), vtkCubeAxes->GetZAxesTitleProperty()
-         }) { prop->SetColor(fg.redF(), fg.greenF(), fg.blueF()); }
-    renderWindow()->Render();
-}
+    const int colCount_, rowCount_;
+    // ── GUI 侧的状态：initializeVTK 要照这一份把管线重新喂一遍 ──
+    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（只读份额；首帧前是本类生成的零谱）
+    qint64 valLo_ = 0, valHi_ = 0;                   // 当前值域（两端相等 = 不钳、z 自适应）
+    int cLo_ = -1, cHi_ = -1, rLo_ = -1, rHi_ = -1;  // 当前裁剪范围（−1 = 还没设过，回放时取全幅）
+    ColorMap cmap_ = ColorMap::Turbo;
+    QColor fg_, bg_;
+    // ── 相机：destroyingVTK 抄下来、initializeVTK 写回去 ──
+    double camPos_[3]{}, camFocal_[3]{}, camUp_[3]{};
+    double camScale_ = 1.0;
+    bool haveCamera_ = false;
+};
 
 // ============================================================
 // VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
-// IS-A QWidget：竖直排列 [ VTK3DPanel 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
+// IS-A QWidget：竖直排列 [ Spec3DItem 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
 // **简单封装**：自持参数与最近一帧原始谱份额、摆控件；距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData。
 // 范围怎么执行（钳值、按下标转网格、z 刻度）全在面板。上层只造出来摆进中央区、把 worker 的谱信号接到 updateSpectrum。
 //
-// 演进（均 2026-09-14）：由 VTK3DController + VTKTab 合并而来——原控制器为"日后移到 worker 线程"留路，
-// 快照经 processed(Image) 信号交面板、还登记了 vtkImageData 元类型，那一步从未发生，遂合并；同日去掉三次隐性
-// 拷贝（接住份额、钳值复用缓冲、快照不拷），裁剪由 vtkExtractVOI 改为几何过滤器 SetExtent（VOI 能抽稀、能给
-// 第二个消费者一张裁好的图，几何过滤器都不能——真要时再请回）；最后把钳值与裁剪一并下放面板，与 2D 分层统一；再拆成
-// setRange / setData 两口（数据与值域共用一口），原始谱份额改由本类持有、每次带给面板。
+// **2026-09-21 面板改成了 QQuickItem**（见 Spec3DItem 头注）：本类因此变成 QQuickWidget 宿主 + 控件条，
+// 对外 API 一字未改。外壳全迁 QML 之后本类也随 Widgets 一起改成 QObject 皮，那时控件条归 QML。
 // ============================================================
 class VTK3DBase : public QWidget {
     Q_OBJECT
 public:
     VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
+
+    // [主] 借出绘图 item（外壳迁 QML 时由 QML 页挂进自己的场景；只是换 parent，仍归本类删）。
+    [[nodiscard]] Spec3DItem *chartItem() const { return panel_; }
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
@@ -324,10 +443,10 @@ public slots:
     }
 
 protected:
-    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧钳值 + Render 纯属白算，设备一多就是几倍的浪费。
+    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧钳值 + 渲染纯属白算，设备一多就是几倍的浪费。
     // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
-    // **Quick 那三张图不需要这套**（Qt 自己会在重新可见时补画，实测见 QuickChartItem.h 的头注）；
-    // 本图要，因为 Render() 是我们自己调的。前提"showEvent 里 isVisible() 已是 true"同日实测成立。
+    // **门控留在本层而不是面板**（2026-09-21）：QQuickItem 的 isVisible 说的是它在场景里可不可见，
+    // 而宿主控件没显示时整个场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
     void showEvent(QShowEvent *event) override
     {
         QWidget::showEvent(event);
@@ -335,6 +454,13 @@ protected:
         stale_ = false;
         pushData();
         pushRange();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QWidget::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange)
+            panel_->applyTheme(palette().color(QPalette::WindowText), palette().color(QPalette::Base));
     }
 
 private:
@@ -355,7 +481,8 @@ private:
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
-    VTK3DPanel *panel_;            // 布局接管所有权（同 Wind2DChart 的两块面板）
+    Spec3DItem *panel_;            // 绘图 item，归下面那个宿主删
+    QuickChartHost *host_;         // 布局接管所有权
     bool stale_ = false;           // 隐藏期间来过新谱 / 新范围，切回可见时补推
 };
 
@@ -370,25 +497,27 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
       val_("功率谱范围", cfg.valMin, cfg.valMax, m),
       cmap_("颜色图"),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
-      panel_(new VTK3DPanel(cfg.colMax, cfg.rowMax)) {
+      panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)),
+      host_(new QuickChartHost(panel_)) {
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::pushData);
     // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
-    connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &VTK3DPanel::applyColorMap);
-
+    connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &Spec3DItem::applyColorMap);
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(panel_, 1); // GL 面板撑满上方
+    v->addWidget(host_, 1); // 面板撑满上方
     v->addWidget(controlStrip(row_, col_, val_, cmap_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 
-    // **初始化两边各做一次**（2026-09-14 用户裁定）：面板构造体已自己立好零谱；本类作为调整方，生成一帧零谱按初始参数
+    // **初始化两边各做一次**（2026-09-14 用户裁定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。
     spec_->SetNumberOfComponents(1);
     spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
     spec_->Fill(0);
+    stale_ = true; // 出生即脏：showEvent 头一回就把下面这两样按当前参数推下去
     pushData();
     pushRange();
     panel_->applyColorMap(cmap_.value()); // 初始颜色图
+    panel_->applyTheme(palette().color(QPalette::WindowText), palette().color(QPalette::Base));
 }

@@ -69,6 +69,7 @@ set(VTK_COMPONENTS
         RenderingOpenGL2
         RenderingAnnotation
         GUISupportQt
+        GUISupportQtQuick   # QQuickVTKItem：3D 面板改成 QQuickItem（2026-09-21 迁 QML）
         InteractionStyle
 )
 find_package(VTK REQUIRED COMPONENTS ${VTK_COMPONENTS})
