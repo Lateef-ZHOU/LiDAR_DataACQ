@@ -90,9 +90,10 @@ public:
     // 动态类型此刻已退回本层，喊一声就是 purecall（同 stop 非纯虚那条判例）。
     ~DeviceBase() override { dropLock(); }
 
-    // 加锁：**令牌非空** 且 canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
+    // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
     // holder = 占用者名字（经 TryLock 透传，只作显示）。
-    // 返 true ⟺ 真锁上了 ⟺ 此后 isLocked() 为真 ⟺ 已喊过一声占用者名字（见定义处的空令牌那一判）。
+    // **空令牌是空动作**（返 true、不落槽、不喊话——见定义处），故本口幂等；
+    // 返 false 只有一个意思：**此刻这台设备用不了**（别人占着 / 没连接）。
     [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock, QString holder);
 
     // ── 锁的只读面（2026-09-14 用户裁定）：给界面显示"占没占、谁占着"。[主]
@@ -117,9 +118,13 @@ public:
     virtual void stop(const std::weak_ptr<const DeviceLock> &) {}
 
 protected:
-    // [主] 归还锁（无验证）+ **喊一声**：设备自己扔锁时走它（断开级联），协程收尾的归还回执也促它。
-    // 析构兜底不走这口（半毁对象上不许喊，见 ~DeviceBase），走静默的 dropLock。
+    // [主] 归还锁 + **喊一声**（槽空时是空动作，不喊）：协程收尾的归还回执促的就是它。
+    // 断开级联与析构兜底都**不走本口**，走静默的 dropLock——那两处要喊的不是「空闲」
+    // （见 Device::onConnectionChanged 与 ~DeviceBase）。
     void releaseLock();
+
+    // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
+    void dropLock() noexcept;
 
     // 锁谓词：空闲（expired 即空闲——持有者猝死的兜底）或 owner 恒等。
     // C++20 无 owner_equal，双 owner_before 否定即标准拼写；空 weak 无控制块：
@@ -135,10 +140,7 @@ protected:
     }
 
 private:
-    // [主] 摘锁 + 摇铃，**不喊**。releaseLock 与 ~DeviceBase 共用的身子。
-    void dropLock() noexcept;
-
-    // 槽里放的**就是这一枚令牌吗**（owner 恒等，不看死活）。
+    // 槽里放的**就是这一枚令牌吗**（owner 恒等，不看死活）。`holdsLock({})` 即"槽是空的"。
     // **与 lockMatches 的区别正在"空闲也算过"那一条**：归还回执被促调时令牌正在死，`lock_`
     // 早已 expired，lockMatches 会对**任何**来者点头——包括"槽已空"和"期间已被别人锁上"。
     // 本口只问身份：空槽无控制块，与任何非空来者 owner 必不等，遂如实答否。
@@ -161,15 +163,20 @@ private:
 
 inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString holder)
 {
-    // **空令牌加不了锁**（2026-09-21 补，用户复核"弱锁"时问出来的）：空 = "我不持锁"，那是
-    // `send` / `setMounting` 那几口的口径（空闲就放行），**不是一个能持有的身份**。
-    // 少了这一句，`tryLock({}, 名字)` 会返 true 却什么都没锁上——`lock_` 存进一个空 weak、
-    // `isLocked()` 仍是假，而底下那句喊话会喊出一句莫名其妙的「空闲」。
-    // 今天到不了（唯一调用者 TryLock 手里的令牌因"出生即备"永远非空），但那是**调用点事实**；
-    // 有了这一句，「返 true ⟺ 真锁上了 ⟺ isLocked() 真」才是本口自己保的。
+    if (!canEngage(lock))
+        return false; // 别人占着 / 没连接：这台设备此刻用不了
+    // ── **空令牌 = 没加锁：空动作，返 true、不落槽、不喊话**（2026-09-21 用户定案）──────────
+    // 空 `{}` 是"我不持锁"的口径（`send` / `setMounting` 那几口用它：空闲就放行），
+    // **不是一个能持有的身份**。加一把空锁什么也没发生，那就该什么也不说。
+    // **为什么返 true 而不是 false**：本口问的是**此刻这台设备能不能给我用**，而空令牌在空闲
+    // 设备上当然能用（`canEngage` 刚点过头）；返 false 会让调用方误以为被谁占了。返 true 则
+    // 本口是**幂等**的——加空锁 / 放空锁都是可重复的空动作。代价明码：`返 true ⟺ isLocked()`
+    // 这条对等关系只在令牌非空时成立，换来的是幂等性，用户裁定后者更值钱。
+    // **空判必须排在 canEngage 之后**：别人占着 / 没连接时仍要如实返 false（那是真的用不了），
+    // 而不是被"反正你也没锁"一句糊弄过去。
     const auto token = lock.lock();
-    if (!token || !canEngage(lock))
-        return false;
+    if (!token)
+        return true;
     // **挂一枚归还回执**：令牌一死（协程 co_return 的 final_suspend / 帧亡）就促调它，
     // 于是"放锁"从一次悄无声息的弱指针过期变成一个**事件**——界面不必再靠点击时现问。
     // 回执自带核对：促调那一拍 `lock_` 已 expired，故只能问身份（holdsLock），
@@ -188,8 +195,15 @@ inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString ho
 
 inline void DeviceBase::releaseLock()
 {
+    // **放一把本来就不存在的锁 = 空动作，不喊**（2026-09-21 用户定案，与 tryLock 的空判对称）：
+    // 喊话是"锁态变了"的通知，不是"有人调过放锁"的回音。
+    // **判据是"槽里有没有东西"，不能用 isLocked()**：归还回执促调那一拍令牌正在死、`lock_` 已
+    // expired，`isLocked()` 是假——拿它判会把**唯一一次真放锁**当成空动作，一声不吭。
+    // `holdsLock({})` 问的是身份不是死活：空槽无控制块，恰与空来者 owner 相等。
+    if (holdsLock({}))
+        return;
     dropLock();
-    emit statusChanged(status()); // 放了 → 「空闲」；断联级联走到这儿时 isOpen 已假 → 「未连接」
+    emit statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
 }
 
 inline void DeviceBase::dropLock() noexcept
@@ -409,18 +423,20 @@ private:
     // [主] 断开级联槽：**先打断后解锁**——teardown 直通收本机 run（促发 Aborted，不借道令牌），
     // releaseLock 促令牌收协程当前等待（正等在别处时生效；已随促发收场则令牌亡、静默）。
     // 幂等；connected==true 只报一声（Device 不自启 run）。
-    // **喊话夹在正确的位置上**：断开路由 releaseLock 顺手喊——它跑在 run 与锁都收拾干净之后，
-    // 且此刻 isOpen 已假，status() 自然是「未连接」（用户原话："connectionLost 时先处理锁和任务，
-    // 然后发送信号携带未连接"）。连上路没有锁可动，直接喊「空闲」。
+    // **喊话统一在末尾一句**（2026-09-21 用户定 releaseLock 空判之后改成这样）：断开要喊的是
+    // 「未连接」而不是「空闲」，那不是"锁态变了"的通知，故断开路走**静默的 dropLock**、
+    // 由本口自己喊——一次，且喊在 run 与锁都收拾干净之后（用户原话："connectionLost 时先处理锁
+    // 和任务，然后发送信号携带未连接"）。此刻 isOpen 已假（Handle 下架先于告知），status() 自然对。
+    // **本台的锁不经 releaseLock 遂不会重复喊**；而同一枚令牌名下的**其它**设备，会在这里摇铃
+    // 促成的协程收尾时各自经归还回执喊自己的「空闲」——那几声是它们自己的锁真放了。
     void onConnectionChanged(bool connected)
     {
         if (!connected)
         {
-            teardown();          // 先打断
-            this->releaseLock(); // 后解锁——它自己喊那一声
-            return;
+            teardown();       // 先打断本机 run（促发 Aborted，不借道令牌）
+            this->dropLock(); // 后解锁：静默摘锁 + 摇铃（收协程当前的等待）
         }
-        emit this->statusChanged(this->status()); // 连上了：「空闲」
+        emit this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
     }
 
     // [worker] **常态化进料挂钩**（NVI 可变点：私有虚，默认原样交回）——与 run 无关，流上每一口
