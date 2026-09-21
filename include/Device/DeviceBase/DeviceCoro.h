@@ -587,8 +587,34 @@ RunAwaiter(FamilyT &, std::shared_ptr<const typename FamilyT::CollectorBase>) ->
 // 而收尾（放锁）今天是隐式的（令牌随帧亡 → 回执）。用户设想的形状是把两头都收进模板：
 //   帧创建 → **模板的序幕**（试锁 + 初始化）→ 业务块 → **模板的收尾**（归还）→ 帧亡。
 //
-// **形状是「模板方法」，不是 C++ 模板**（用户澄清）：一个基类——构造函数试锁、一个虚函数装业务、
-// 析构函数收尾；业务协程体由子类覆写那个虚函数来写。骨架：
+// ══ 定稿形（2026-09-21 第三轮，用户把需求讲到了本质）══════════════════════════════
+// **需求的本质不是"基类 + 虚函数"，是两件通用模块**：一个**能启动协程的准备模块**、一个
+// **协程结束时调用的后处理模块**。顺序执行下它天然成立（准备 → 多态 → 后处理三次顺序调用）；
+// 协程下被击穿，因为**协程函数返回不代表协程结束**，后处理没有落点。
+// **落点就是 `promise_type` 自己**：
+//     构造函数 / initial_suspend = 准备模块   （序于协程体第一条语句之前）
+//     析构函数 / final_suspend   = 后处理模块 （**析构比 final_suspend 还全**：挂起中 destroy 也跑）
+//
+// **"没办法给 promise_type 传参"是误解**（用户一度以此判死刑，**已证伪**）：标准 [dcl.fct.def.coroutine]
+// 明写——若 `promise_type` 有一个能接收**协程形参列表**的构造函数，编译器就用它，否则才退回默认构造；
+// 成员协程还会把**隐式对象实参**排在最前。故东西从**签名**进去即可（用户说对的那半：协程帧确实
+// 够不着函数体里的局部变量，所以只能从签名进、不能从体内捞）。
+// 探针 `scratchpad/coroshape` 的 C / D 两节用**真的锁类型**跑通了整条路，形如：
+//     struct promise_type {
+//         promise_type(const QString &holder, const std::vector<std::reference_wrapper<DeviceBase>> &devs)
+//             : devs_(devs) { for (DeviceBase &d : devs_) (void)d.tryLock(token_, holder); }  // 准备模块
+//         ~promise_type() { for (DeviceBase &d : devs_) d.releaseLock(token_); }              // 后处理模块
+//         std::shared_ptr<DeviceLock> token_ = std::make_shared<DeviceLock>();
+//         std::vector<std::reference_wrapper<DeviceBase>> devs_; };
+//     DeviceCoro 业务体(QString holder, 名单, ...) { /* 只有业务，没有序幕也没有收尾 */ }
+// **半途试锁失败不必记账**：放锁对没锁上的那台是空动作（lockSlotEmpty 那一支），整张名单照放即可（D 节实证）。
+//
+// **"靠纪律在三条协程结尾放锁"这条路走不通**（同轮提过，记下以免再想）：runFixed / runCycle /
+// runSnake **全是死循环**（`while (true)` / `for (;;)`），函数结尾是**不可达代码**；真正的出口是
+// 散在各分支里的六七处 `co_return`。要靠纪律就得在每一处 co_return 之前各写一遍。
+//
+// ── 早前那一版形状（基类 + 虚函数，用户后来指出"按普通函数理解是错的"）─────────────────
+// 一个基类——构造函数试锁、一个虚函数装业务、析构函数收尾；业务协程体由子类覆写那个虚函数来写。骨架：
 //     class LockedRun {
 //     public:  LockedRun(QString holder, 名单);      // 造令牌 + 逐台 tryLock
 //              ~LockedRun();                        // **两拍铁律**：先 coro_.reset() 停协程，再逐台 releaseLock
