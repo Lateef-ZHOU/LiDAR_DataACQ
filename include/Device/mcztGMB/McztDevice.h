@@ -9,6 +9,7 @@
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
 #include "Params/DualParamForLineEdit.h"
+#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForLineEdit.h"
 #include <optional>
@@ -216,17 +217,17 @@ private:
 
         section->addSubtitle(QStringLiteral("速度"));
         auto *speedForm = new QFormLayout;
-        speedForm->addRow(panSpeed_.label(), panSpeed_.edit());
-        speedForm->addRow(tiltSpeed_.label(), tiltSpeed_.edit());
+        addParamRow(speedForm, panSpeed_);
+        addParamRow(speedForm, tiltSpeed_);
         section->addLayout(speedForm);
 
         section->addSubtitle(QStringLiteral("前往"));
         auto *goForm = new QFormLayout;
-        goForm->addRow(worldAzimuth_.label(), worldAzimuth_.edit());
-        goForm->addRow(worldElevation_.label(), worldElevation_.edit());
+        addParamRow(goForm, worldAzimuth_);
+        addParamRow(goForm, worldElevation_);
         goForm->addRow(button(QStringLiteral("前往世界角"), &McztDevice::onGoWorld));
-        goForm->addRow(pan_.label(), pan_.edit());
-        goForm->addRow(tilt_.label(), tilt_.edit());
+        addParamRow(goForm, pan_);
+        addParamRow(goForm, tilt_);
         auto *axisButtons = new QHBoxLayout;
         axisButtons->addWidget(button(QStringLiteral("前往水平"), &McztDevice::onGoPan));
         axisButtons->addWidget(button(QStringLiteral("前往垂直"), &McztDevice::onGoTilt));
@@ -235,14 +236,8 @@ private:
 
         section->addSubtitle(QStringLiteral("扇扫与循环"));
         auto *scanForm = new QFormLayout;
-        auto *panScanEdits = new QHBoxLayout;
-        panScanEdits->addWidget(panScan_.firstEdit());
-        panScanEdits->addWidget(panScan_.secondEdit());
-        scanForm->addRow(panScan_.label(), panScanEdits);
-        auto *tiltScanEdits = new QHBoxLayout;
-        tiltScanEdits->addWidget(tiltScan_.lowerEdit());
-        tiltScanEdits->addWidget(tiltScan_.upperEdit());
-        scanForm->addRow(tiltScan_.label(), tiltScanEdits);
+        addParamRow(scanForm, panScan_);
+        addParamRow(scanForm, tiltScan_);
         section->addLayout(scanForm);
         auto *scanButtons = new QGridLayout;
         scanButtons->addWidget(button(QStringLiteral("水平扇扫"), &McztDevice::onPanScan), 0, 0);

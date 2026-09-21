@@ -9,6 +9,7 @@
 #include <QtGlobal>
 #include "Device/DeviceBase/PcapHandle.h" // PcapParams / IPv4 / MAC / NetworkInterfaceInfo
 #include "Params/ListForComboBox.h"
+#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 
 // ============================================================
@@ -34,16 +35,16 @@ public:
     {
         auto *form = new QFormLayout(this);
         form->setContentsMargins(0, 0, 0, 0);
-        form->addRow(networkInterface_.label(), networkInterface_.combo());
-        form->addRow(hostIPv4_.label(), hostIPv4_.edit());
-        form->addRow(hostPort_.label(), hostPort_.edit());
+        addParamRow(form, networkInterface_);
+        addParamRow(form, hostIPv4_);
+        addParamRow(form, hostPort_);
         if (deviceMAC)
         {
             deviceMAC_.emplace(QStringLiteral("设备 MAC"), showMsg, *deviceMAC);
-            form->addRow(deviceMAC_->label(), deviceMAC_->edit());
+            addParamRow(form, *deviceMAC_);
         }
-        form->addRow(deviceIPv4_.label(), deviceIPv4_.edit());
-        form->addRow(devicePort_.label(), devicePort_.edit());
+        addParamRow(form, deviceIPv4_);
+        addParamRow(form, devicePort_);
 
         auto *btnConnect = new QPushButton(QStringLiteral("连接"));
         auto *btnDisconnect = new QPushButton(QStringLiteral("断开"));

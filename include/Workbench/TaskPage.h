@@ -34,6 +34,7 @@
 #include "Device/DeviceBase/CollapsibleSection.h" // 右栏分区
 #include "Device/DeviceBase/DeviceLog.h"          // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
 #include "Params/ParamForCheckBox.h"
+#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "RUNManager/AcqTask.h"                   // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
 #include "Workbench/SideRail.h"
@@ -233,11 +234,11 @@ public:
 
         // ── 右栏：波束计划 ──
         auto *plan = new CollapsibleSection(QStringLiteral("波束计划"));
-        planForm_->addRow(elevation_.label(), elevation_.edit());
+        addParamRow(planForm_, elevation_);
         for (auto *az : azimuths())
-            planForm_->addRow(az->label(), az->edit());
-        planForm_->addRow(settle_.label(), settle_.edit());
-        planForm_->addRow(accum_.label(), accum_.edit());
+            addParamRow(planForm_, *az);
+        addParamRow(planForm_, settle_);
+        addParamRow(planForm_, accum_);
         plan->addLayout(planForm_);
         plan->addWidget(note(QStringLiteral("点开始时生成斗集合，参数就定了；运行中改这里不影响本次，重新开始后生效。")));
 
@@ -373,6 +374,8 @@ private slots:
     void onTypeChanged()
     {
         const bool four = shape() != TaskShape::Fixed;
+        // 这里仍直接拿控件，是因为它要的不是「摆放」而是「行为」（藏行 + 改提示词），工厂不管这一层。
+        // 迁 QML 时这两句各自变成一个绑定（visible / text），不会跟着工厂一起删。
         const auto az = azimuths();
         for (std::size_t i = 1; i < az.size(); ++i)
             planForm_->setRowVisible(az[i]->edit(), four);

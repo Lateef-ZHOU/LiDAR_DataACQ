@@ -13,6 +13,7 @@
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
 #include "Params/ParamForCheckBox.h"
+#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include <functional>
 #include <memory>
@@ -185,11 +186,8 @@ private:
         auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
         auto *form = new QFormLayout;
         auto *send = new QPushButton(QStringLiteral("下发累积时间"));
-        auto *accumRow = new QHBoxLayout;
-        accumRow->addWidget(accumSec_.edit(), 1);
-        accumRow->addWidget(send);
-        form->addRow(accumSec_.label(), accumRow);
-        form->addRow(save_.checkBox());
+        addParamRow(form, accumSec_, send);
+        addParamRow(form, save_);
         saveDir_ = new DirectoryPicker(QDir::currentPath());
         form->addRow(saveDir_); // 不带标签：路径吃长度，整行给输入框（2026-09-14 用户）
         auto *start = new QPushButton(QStringLiteral("开始采集"));

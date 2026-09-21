@@ -15,6 +15,8 @@
 // **为什么单独立一层**（2026-09-20，迁 QML 的第一刀）：到了 QML，参数对象要删掉全部控件出借口
 // （`label()` / `edit()` / `slider()` / `combo()` / `editors()` …），改成 `Q_PROPERTY`。
 // 那一刀的代价与调用点数量成正比——从前散在各官邸与图表里 40 多处，现在收敛到本文件几处。
+// **2026-09-21 收官**：设备页那批也切完了，全仓只剩 3 处直接拿控件——TaskPage 的
+// `save_.checkBox()`（不在表单里，没有摆放可言）与 onTypeChanged 的两句（要的是行为不是摆放）。
 // **值内核（取值、校验、免疫、信号）一个字不动**，将来删的只有"皮"这一层。
 //
 // **工厂是模板不是虚接口**：各参数类之间没有共享实现，只共享形状（`label()` + `editors()`），
@@ -86,18 +88,30 @@ template <ParamWithWidgets... Ps>
 }
 
 // 表单一行：label 在左、编辑框在右（多个编辑框并排占右半边）。
+// 两处退化：
+//   · `label()` 为空（如勾选框，文字长在控件自己身上）→ 整行铺满，不占左栏；
+//   · `trailing` 给一个跟在编辑框后面的按钮（如「累积时间 [__] [下发]」），编辑框吃伸展、按钮取本宽。
 template <ParamWithWidgets P>
-inline void addParamRow(QFormLayout *form, const P &param)
+inline void addParamRow(QFormLayout *form, const P &param, QWidget *trailing = nullptr)
 {
     const QList<QWidget *> editors = param.editors();
-    if (editors.size() == 1)
+    QLabel *label = param.label();
+    if (editors.size() == 1 && !trailing)
     {
-        form->addRow(param.label(), editors.front());
+        if (label)
+            form->addRow(label, editors.front());
+        else
+            form->addRow(editors.front());
         return;
     }
     auto *row = new QHBoxLayout;
     row->setContentsMargins(0, 0, 0, 0);
     for (QWidget *editor : editors)
-        row->addWidget(editor);
-    form->addRow(param.label(), row);
+        row->addWidget(editor, 1);
+    if (trailing)
+        row->addWidget(trailing);
+    if (label)
+        form->addRow(label, row);
+    else
+        form->addRow(row);
 }

@@ -1,8 +1,11 @@
 #pragma once
 #include <functional>
 #include <QCheckBox>
+#include <QLabel>
+#include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QWidget>
 
 // ============================================================
 // BoolForCheckBox —— 布尔勾选框参数
@@ -36,6 +39,11 @@ public:
 
     [[nodiscard]] bool value() const { return checkBox_->isChecked(); }
     [[nodiscard]] QCheckBox *checkBox() const { return checkBox_; }
+    // 控件出借口的统一形状（2026-09-20）：摆放归 Params/ParamLayout.h 的工厂，调用点因此从全仓 47 处
+    // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
+    // **本参数没有独立提示词**——文字长在勾选框自己身上，故 label() 恒为空，工厂见空即整行铺满。
+    [[nodiscard]] QLabel *label() const { return nullptr; }
+    [[nodiscard]] QList<QWidget *> editors() const { return {checkBox_}; }
 
     void setValue(const bool &v) const { checkBox_->setChecked(v); }
 

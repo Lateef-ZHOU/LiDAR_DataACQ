@@ -9,6 +9,7 @@
 #include "AppConfig.h"                            // 串口连接默认值
 #include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
 #include "Params/ListForComboBox.h"
+#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include <optional>
@@ -162,11 +163,11 @@ private:
     {
         auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
         auto *form = new QFormLayout;
-        form->addRow(serialPort_.label(), serialPort_.combo());
-        form->addRow(baudRate_.label(), baudRate_.combo());
-        form->addRow(dataBits_.label(), dataBits_.combo());
-        form->addRow(stopBits_.label(), stopBits_.combo());
-        form->addRow(parity_.label(), parity_.combo());
+        addParamRow(form, serialPort_);
+        addParamRow(form, baudRate_);
+        addParamRow(form, dataBits_);
+        addParamRow(form, stopBits_);
+        addParamRow(form, parity_);
         auto *btnConnect = new QPushButton(QStringLiteral("连接"));
         auto *btnDisconnect = new QPushButton(QStringLiteral("断开"));
         auto *buttons = new QHBoxLayout;
@@ -208,10 +209,10 @@ private:
         section->addLayout(grid);
 
         auto *form = new QFormLayout;
-        form->addRow(hSpeed_.label(), hSpeed_.slider());
-        form->addRow(vSpeed_.label(), vSpeed_.slider());
-        form->addRow(hAngle_.label(), hAngle_.edit());
-        form->addRow(vAngle_.label(), vAngle_.edit());
+        addParamRow(form, hSpeed_);
+        addParamRow(form, vSpeed_);
+        addParamRow(form, hAngle_);
+        addParamRow(form, vAngle_);
         section->addLayout(form);
         auto *goAngle = new QPushButton(QStringLiteral("前往角度"));
         auto *stopNow = new QPushButton(QStringLiteral("立即停止"));
@@ -225,7 +226,7 @@ private:
         // ── 云台指令 ──
         section->addSubtitle(QStringLiteral("云台指令"));
         auto *presetForm = new QFormLayout;
-        presetForm->addRow(preset_.label(), preset_.edit());
+        addParamRow(presetForm, preset_);
         section->addLayout(presetForm);
         auto *cmdGrid = new QGridLayout;
         const auto addCmd = [&](const QString &text, const int row, const int col, void (SqafDevice::*onClick)())
