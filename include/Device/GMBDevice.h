@@ -14,9 +14,7 @@
 #include "Device/GMBCollector.h"          // 族级具体收集器（喂位形、判静止且到位）
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "GMBAngleChart.h"                 // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
-#include <QFormLayout>
 #include "AppConfig.h"                     // 安装标定输入框的默认值与范围
-#include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
 #include <QQuickItem>                                // 图表 item 的 QML 面（chartItems）
 #include <QUrl>
 #include "Params/ParamForLineEdit.h"
@@ -209,7 +207,7 @@ public:
     // **官邸把自己的行程交进来**（2026-09-21）：云台系目标角的输入框上下限用它。
     // 行程由官邸按协议定、族基不抄数（见 SO3.h 的「范围小解耦」），所以只能从这儿递进来。
     //
-    // **「改动即设定」的接线在这里，不在 makeSections 里**：那是界面的事，而「改了标定就写进去」
+    // **「改动即设定」的接线在这里，不在界面代码里**：那是界面的事，而「改了标定就写进去」
     // 是设备自己的规矩，两张皮（Widgets / QML）都得有——放构造体才两边都不漏。
     // PMF，receiver = 本设备；valueEdited(double) → 无参槽（信号实参多于槽，Qt 允许）。
     explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
@@ -268,28 +266,21 @@ public:
     // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
     void stop(const std::weak_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // ── 设备页：DeviceBase 的两口在本族落地（final）────────────────────────────────
+    // ── 设备页：DeviceBase 的三口在本族落地（final）──────────────────────────────
     // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。
-    [[nodiscard]] QList<QWidget *> charts() final { return {&angleChart_}; }
-
-    // ── QML 面（2026-09-21，迁 QML 中；与上面那口同义，只是交 item 不交 widget）────────────
-    [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.chartItem()}; }
+    // 怎么摆那一份 QML 也住族层：就一张图，铺满即可。
+    [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.item()}; }
+    [[nodiscard]] QUrl chartsQml() final { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalCharts.qml")); }
 
     // 分区仍是**族三块**，但中间那块 2026-09-21 扩权了（用户提的）：
     //   · 设备连接   —— 官邸给 URL（串口 / 网口，形制各异）
     //   · **状态与定位** —— 族层那一份，两台云台一字不差：实时角度 + 安装标定 + 前往云台系 +
     //     前往世界系 + 立即停止。**凡是每台云台都有的，都收在这里**，于是视强也自动有了"前往世界角"
     //     （从前只有铭辰有，纯属两边各写各的）。
-    //   · 设备控制   —— 官邸给 URL，只剩**这台特有的**动作（视强的九宫格点动 / 预置位 / 自检，
-    //     铭辰的单轴前往 / 扇扫 / 循环）。
-    // 官邸没给 URL = 这台还没迁，整口交空，设备页据此走老的 makeSections 路。
+    //   · 设备控制   —— 官邸给 URL，只剩**这台特有的**动作。
     [[nodiscard]] QList<QUrl> sectionUrls() final
     {
-        const QUrl connection = connectionQml();
-        const QUrl control = controlQml();
-        if (connection.isEmpty() || control.isEmpty())
-            return {};
-        return {connection, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalSection.qml")), control};
+        return {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalSection.qml")), controlQml()};
     }
 
     // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，
@@ -352,29 +343,6 @@ public:
 
     void stopMotion() { issueStop(); }
 
-    // 分区：**本族三块**——设备连接（官邸做）、状态展示（本层做：实时角度，取自角度图那条通路）、
-    // 设备控制（官邸做，本层在末尾补"安装标定"——setMounting 是族口，两台云台一字不差）。
-    [[nodiscard]] QList<CollapsibleSection *> makeSections() final
-    {
-        auto *connection = makeConnectionSection();
-
-        auto *status = new CollapsibleSection(QStringLiteral("状态展示"));
-        status->addWidget(new AngleReadoutCard(angleChart_));
-
-        auto *control = makeControlSection();
-        // **改动即设定，没有"设定"按钮**（2026-09-20 用户：实际用起来老是忘了按）。三个输入框任一提交
-        // 即写标定；写不进（被占用 / 越界）由 applyMounting 记日志——与"UI 不做交互门控"一致：不禁控件，只拒并出声。
-        control->addSubtitle(QStringLiteral("安装标定"));
-        auto *form = new QFormLayout;
-        addParamRow(form, mountAzimuth_);
-        addParamRow(form, mountElevation_);
-        addParamRow(form, mountRoll_);
-        control->addLayout(form);
-        // 「改动即设定」的接线在本类构造体里（两张皮共用），此处只摆控件。
-
-        return {connection, status, control};
-    }
-
 private:
 
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
@@ -430,7 +398,7 @@ private:
     makeMoveCollector(const std::optional<PanTiltModel> &target) const = 0;
 
     // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，**现做现交**（交出即归设备页）。
-    // 状态展示与安装标定是族级的，本层自己做（见 makeSections）。
+    // 状态展示、安装标定、两组前往、停止都是族级的，本层自己做（见 sectionUrls 交出的 GimbalSection.qml）。
     // ── 型号可变点：族级那三个动作"怎么发"（NVI，私有）──────────────────────────────
     // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
     // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
@@ -441,11 +409,9 @@ private:
     virtual void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) = 0;
     virtual void issueStop() = 0;
 
-    [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
-    [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
-    // 同两块的 QML 版：官邸交自己那份 .qml 的 URL。**默认空 = 这台还没迁**（过渡期，迁完升纯虚）。
-    [[nodiscard]] virtual QUrl connectionQml() const { return {}; }
-    [[nodiscard]] virtual QUrl controlQml() const { return {}; }
+    // 设备连接 / 设备控制两块：官邸交自己那份 .qml 的 URL。
+    [[nodiscard]] virtual QUrl connectionQml() const = 0;
+    [[nodiscard]] virtual QUrl controlQml() const = 0;
 
     // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
     void applyMounting()

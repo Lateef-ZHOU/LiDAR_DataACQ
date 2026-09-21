@@ -1,0 +1,30 @@
+// LidarQControl —— 国耀采集卡的「设备控制」分区：累积时间（本卡要单独下发）+ 落盘 + 起停。
+//
+// **累积时间为什么另有一个「下发」按钮**：本卡的累积时间不进启动命令，是拿到锁之后单独发一包
+// （见 LidarQDevice::sendParams）；设备页这颗按钮走的是同一条直发路。
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Lidar
+
+Section {
+    id: root
+    title: qsTr("设备控制")
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        ParamRow { param: root.device.accumSec; Layout.fillWidth: true }
+        Button { text: qsTr("下发"); onClicked: root.device.onSendParams() }
+    }
+    ParamRow { param: root.device.save }
+    DirPicker { device: root.device }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        spacing: 8
+        Button { Layout.fillWidth: true; text: qsTr("开始采集"); onClicked: root.device.onTestStart() }
+        Button { Layout.fillWidth: true; text: qsTr("停止采集"); onClicked: root.device.onTestStop() }
+    }
+}

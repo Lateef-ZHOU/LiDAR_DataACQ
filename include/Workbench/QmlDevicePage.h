@@ -9,7 +9,7 @@
 #include <QVariant>
 #include <QVariantList>
 #include "Device/DeviceBase/DeviceBase.h"
-#include "DockWidget/ChartWidget/QuickChartHost.h" // 借来的图表要按本页调色板推一次主题
+#include "DockWidget/ChartWidget/QuickChartItem.h" // 借来的图表要按本页调色板推一次主题
 
 // ============================================================
 // QmlDevicePage — 一台设备的页面，**内容整页是 QML**（2026-09-21，迁 QML 中）
@@ -19,7 +19,7 @@
 // 已迁的设备（sectionUrls 非空）走本页，没迁的还走 DevicePage。
 // 外壳（合集栏 + 页面栈）本身迁 QML 是最后一步，那时本类连同 QQuickWidget 一起退场。
 //
-// **注入四样**：device（分区的 QML 按名读它的属性、调它的槽）、log、sectionUrls、chartItems。
+// **注入四样**：device（分区与绘图区的 QML 按名读它的属性、调它的槽）、log、sectionUrls、chartsQml。
 // 用 createWithInitialProperties——QML 那头是 required property，少一样都起不来，
 // 拼错名字当场报错而不是静默空白。
 //
@@ -43,12 +43,10 @@ public:
         QVariantList urls;
         for (const QUrl &url : device.sectionUrls())
             urls << url;
-        QVariantList charts;
         for (QQuickItem *item : device.chartItems())
         {
-            charts << QVariant::fromValue(item);
             borrowed_.append(item);
-            QuickChartHost::applyTheme(item, palette()); // QQuickItem 没有 QPalette，主题由宿主推
+            applyChartTheme(item, palette()); // QQuickItem 没有 QPalette，主题由宿主推
         }
 
         auto *root = qobject_cast<QQuickItem *>(component_.createWithInitialProperties(
@@ -56,7 +54,7 @@ public:
              {QStringLiteral("log"), QVariant::fromValue(const_cast<QObject *>(
                                          static_cast<const QObject *>(&device.log())))},
              {QStringLiteral("sectionUrls"), urls},
-             {QStringLiteral("chartItems"), charts}}));
+             {QStringLiteral("chartsQml"), device.chartsQml()}}));
         if (!root)
         {
             qWarning("QmlDevicePage: DevicePage.qml 起不来：%s", qPrintable(component_.errorString()));
@@ -85,7 +83,7 @@ protected:
         setClearColor(palette().color(QPalette::Window));
         for (const auto &chart : borrowed_)
             if (chart)
-                QuickChartHost::applyTheme(chart, palette());
+                applyChartTheme(chart, palette());
     }
 
 private:

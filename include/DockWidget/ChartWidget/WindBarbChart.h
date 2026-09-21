@@ -6,19 +6,15 @@
 #include <vector>
 #include <QColor>
 #include <QDateTime>
-#include <QHBoxLayout>
+#include <QObject>
 #include <QQuickItem>
 #include <QSGGeometryNode>
 #include <QSGVertexColorMaterial>
-#include <QVBoxLayout>
 #include <QVector>
-#include <QWidget>
 
 #include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
-#include "Params/ParamLayout.h"
 #include "Params/RangeForSlider.h"
-#include "QuickChartHost.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -389,12 +385,24 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
 // IS-A QWidget：竖直排列 [图撑满 + 底部控件条(时间窗 / 高度 / 横纵最多风羽)]。**自持参数**，
 // ctor 内自连并推一次初始窗口。上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
 // ============================================================
-class WindBarbChart final : public QWidget
+class WindBarbChart final : public QObject
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：绘图区 + 三个窗口参数交出去，怎么摆归 qml/BarbView.qml ──
+    Q_PROPERTY(QQuickItem *item READ item CONSTANT)
+    Q_PROPERTY(QObject *timeWindow READ timeWindowParam CONSTANT)
+    Q_PROPERTY(QObject *height READ heightParam CONSTANT)
+    Q_PROPERTY(QObject *maxBarbs READ maxBarbsParam CONSTANT)
 public:
     WindBarbChart(const WindBarbConfig &cfg, int heightMax, int maxVDefault, int maxVMax,
-                  const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
+                  const std::function<void(const QString &)> &m, QObject *parent = nullptr);
+
+    ~WindBarbChart() override { delete barb_; } // item 无 parent，本类独持
+
+    [[nodiscard]] QQuickItem *item() const { return barb_; }
+    [[nodiscard]] QObject *timeWindowParam() { return &timeMin_; }
+    [[nodiscard]] QObject *heightParam() { return &height_; }
+    [[nodiscard]] QObject *maxBarbsParam() { return &maxBarbs_; }
 
     // [主] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 按当前参数重设窗口（时间窗跟最新一列走）。
     // 入参是本轮完成时刻的 QDateTime；时间轴以「秒数」为键，转换在此一处完成。
@@ -426,8 +434,8 @@ private:
 
 inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightMax, const int maxVDefault,
                                     const int maxVMax, const std::function<void(const QString &)> &m,
-                                    QWidget *parent)
-    : QWidget(parent),
+                                    QObject *parent)
+    : QObject(parent),
       timeMin_("时间窗（最近分钟）", 1440, 1, 1440, m),
       height_("高度范围（米）", 0, heightMax, 0, heightMax, m),
       maxBarbs_("最多风羽", "横向", 200, 10, 2000, "纵向", maxVDefault, 10, maxVMax, m),
@@ -438,10 +446,4 @@ inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightM
     connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, this, &WindBarbChart::applyWindow);
     connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::applyWindow);
     applyWindow(); // 初始按当前参数立好窗口
-
-
-    auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(new QuickChartHost(barb_), 1);
-    v->addWidget(controlStrip(timeMin_, height_, maxBarbs_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 }

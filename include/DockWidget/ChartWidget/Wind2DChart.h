@@ -3,18 +3,14 @@
 #include <functional>
 #include <utility>
 #include <QColor>
-#include <QHBoxLayout>
 #include <QList>
 #include <QPointF>
 #include <QQuickItem>
+#include <QObject>
 #include <QString>
-#include <QVBoxLayout>
 #include <QVector>
-#include <QWidget>
 
-#include "Params/ParamLayout.h"
 #include "Params/RangeForSlider.h"
-#include "QuickChartHost.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -22,7 +18,8 @@
 //
 // **原名 QCP2DBase / QCP2DPanel / QCP2DConfig**：QCustomPlot 退场后那个名字只剩误导，随本次改写更名。
 //
-// 形制与从前一致：一块 QWidget，上面并排两块剖面面板（风速 | CNR），下面一条控件条（距离 / 风速 / CNR 区间）。
+// 形制与从前一致：并排两块剖面面板（风速 | CNR）+ 一条控件条（距离 / 风速 / CNR 区间）——
+// **2026-09-21 起怎么摆归 qml/Wind2DView.qml**，本类只持零件与值。
 // 两块面板共用高度轴，悬停十字线联动。
 //
 // **剖面图的轴是横着的**：横轴 = 本帧数据值，纵轴 = 高度（天然升序）。于是
@@ -117,12 +114,24 @@ private:
 // **自持区间参数**（距离 / 风速 / CNR），ctor 内自连到两块面板。上层只 new 出来摆进设备页、
 // 拿 updateWS / updateCNR 喂数据。
 // ============================================================
-class Wind2DChart final : public QWidget
+class Wind2DChart final : public QObject
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：绘图区 + 三个范围参数交出去，怎么摆归 qml/Wind2DView.qml ──
+    Q_PROPERTY(QQuickItem *item READ item CONSTANT)
+    Q_PROPERTY(QObject *dist READ distParam CONSTANT)
+    Q_PROPERTY(QObject *ws READ wsParam CONSTANT)
+    Q_PROPERTY(QObject *cnr READ cnrParam CONSTANT)
 public:
     Wind2DChart(const Wind2DConfig &cfg, int distMin, int distMax, int wsMin, int wsMax, int cnrMin, int cnrMax,
-                const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
+                const std::function<void(const QString &)> &m, QObject *parent = nullptr);
+
+    ~Wind2DChart() override { delete root_; } // 两块面板是它的子 item，随它一起走
+
+    [[nodiscard]] QQuickItem *item() const { return root_; }
+    [[nodiscard]] QObject *distParam() { return &dist_; }
+    [[nodiscard]] QObject *wsParam() { return &ws_; }
+    [[nodiscard]] QObject *cnrParam() { return &cnr_; }
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的信号经队列连接到这里）。递交形：COW 份额按值。
@@ -162,8 +171,8 @@ private:
 
 inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, const int distMax, const int wsMin,
                                 const int wsMax, const int cnrMin, const int cnrMax,
-                                const std::function<void(const QString &)> &m, QWidget *parent)
-    : QWidget(parent),
+                                const std::function<void(const QString &)> &m, QObject *parent)
+    : QObject(parent),
       dist_("距离范围", distMin, distMax, m),
       ws_("风速范围", wsMin, wsMax, wsMin, wsMax, m),
       cnr_("CNR 范围", cnrMin, cnrMax, cnrMin, cnrMax, m),
@@ -187,10 +196,4 @@ inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, cons
     connect(cnrPanel_, &QuickChartItem::hoverMoved, wsPanel_, &QuickChartItem::applyHover);
     connect(cnrPanel_, &QuickChartItem::hoverEnded, wsPanel_, &QuickChartItem::clearHover);
     applyDistRange(); // 按初始参数立好两块面板的范围（面板出生即是可画的完整状态）
-
-
-    auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(new QuickChartHost(root_), 1); // 两块图撑满上方
-    v->addWidget(controlStrip(dist_, ws_, cnr_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
 }

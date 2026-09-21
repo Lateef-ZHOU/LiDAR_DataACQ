@@ -56,6 +56,8 @@ find_package(Qt6 REQUIRED COMPONENTS
         Quick
         QuickControls2
         QuickWidgets
+        # QtQuick.Dialogs（DirPicker 的选文件夹对话框）——只为拖上它那个 QML 插件
+        QuickDialogs2
 )
 
 # libserialport（同步阻塞串口 I/O，取代 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头/库/配置映射）
@@ -142,11 +144,10 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
         # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
-        ${CMAKE_SOURCE_DIR}/include/Workbench/QmlDevicePage.h  # 内容整页 QML 的设备页（迁 QML 中，与 DevicePage 并存）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/QmlDevicePage.h  # 设备页宿主（内容整页 QML）
         ${CMAKE_SOURCE_DIR}/qml/qtquickcontrols2.conf          # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/DevicePage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/SideRail.h
@@ -160,7 +161,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/GMBAngleChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartItem.h
-        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartHost.h
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
@@ -228,7 +228,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
         qml/ParamStrip.qml    # 几个参数并排一行（controlStrip 的对应物）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
-        qml/DevicePage.qml    # 一页：左图右栏（DevicePage.h 的对应物）
+        qml/DevicePage.qml    # 一页：左绘图区、右分区栏
         # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）
         qml/GimbalSection.qml
         # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台）
@@ -239,6 +239,22 @@ qt_add_qml_module(LiDAR_DataACQ
         # 铭辰云台（第二台）
         qml/McztConnection.qml
         qml/McztControl.qml
+        # ── 绘图区（2026-09-21）：每张图自己怎么摆归各自的 View，官邸只负责摆标签页 ──
+        qml/ChartHolder.qml    # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
+        qml/ChartTabs.qml      # 几张图进标签页（标题在这儿给——图表不再是控件，没有 windowTitle 了）
+        qml/AngleChartView.qml # 云台角度时间窗（无控件条）
+        qml/Spec3DView.qml     # 3D 功率谱（VTK 画布 + 控件条；主题与可见性也由它推给 C++）
+        qml/Wind2DView.qml     # 风速 | CNR 剖面
+        qml/BarbView.qml       # 风羽图
+        qml/GimbalCharts.qml   # 云台族的绘图区（就一张）
+        # 两张采集卡
+        qml/DirPicker.qml      # 保存目录（DirectoryPicker.h 的对应物）
+        qml/HfnlConnection.qml
+        qml/HfnlControl.qml
+        qml/HfnlCharts.qml
+        qml/LidarQConnection.qml
+        qml/LidarQControl.qml
+        qml/LidarQCharts.qml
 )
 
 # Quick Controls 的样式与字体：Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
@@ -288,6 +304,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2
+        Qt6::QuickDialogs2
         Qt6::QuickWidgets
         NPCap::wpcap
         NPCap::Packet

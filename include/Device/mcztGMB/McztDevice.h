@@ -1,15 +1,9 @@
 #pragma once
 #include <memory>
-#include <QFormLayout>
-#include <QGridLayout>
-#include <QHBoxLayout>
-#include <QPushButton>
 #include <QString>
 #include <QStringList>
-#include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
 #include "Params/DualParamForLineEdit.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include "Params/RangeForLineEdit.h"
@@ -159,7 +153,7 @@ private:
     quint16 status_ = 0; // [仅 worker] 上一帧的 BIT 状态字（只为判变化）
 
     // ════════════════════════════════════════════════════════════════════════════
-    // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
+    // 设备页（2026-09-14 立、2026-09-21 整页 QML）：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
     //   · 设备控制 —— 速度、前往世界角（族基 gimbalOf + 直发）、前往水平 / 前往垂直、水平扇扫 / 水平循环 / 垂直扇扫、停止；
     //     族层在末尾补安装标定。
@@ -222,46 +216,6 @@ private:
     [[nodiscard]] QUrl controlQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/McztControl.qml"));
-    }
-
-    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
-        return section;
-    }
-
-    [[nodiscard]] CollapsibleSection *makeControlSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
-        const auto button = [&](const QString &text, void (McztDevice::*onClick)())
-        {
-            auto *btn = new QPushButton(text);
-            connect(btn, &QPushButton::clicked, this, onClick);
-            return btn;
-        };
-
-        section->addSubtitle(QStringLiteral("速度"));
-        auto *speedForm = new QFormLayout;
-        addParamRow(speedForm, panSpeed_);
-        addParamRow(speedForm, tiltSpeed_);
-        section->addLayout(speedForm);
-
-        // 两组目标角与「前往 / 停止」2026-09-21 上收到族层那块「状态与定位」；
-        // 单轴前往同日删除（用户：用不上，两轴一起前往就够）。本分区只剩速度与扇扫循环。
-
-        section->addSubtitle(QStringLiteral("扇扫与循环"));
-        auto *scanForm = new QFormLayout;
-        addParamRow(scanForm, panScan_);
-        addParamRow(scanForm, tiltScan_);
-        section->addLayout(scanForm);
-        auto *scanButtons = new QGridLayout;
-        scanButtons->addWidget(button(QStringLiteral("水平扇扫"), &McztDevice::onPanScan), 0, 0);
-        scanButtons->addWidget(button(QStringLiteral("水平循环"), &McztDevice::onPanRotate), 0, 1);
-        scanButtons->addWidget(button(QStringLiteral("垂直扇扫"), &McztDevice::onTiltScan), 1, 0);
-        scanButtons->addWidget(button(QStringLiteral("停止"), &McztDevice::onStopMotion), 1, 1);
-        section->addLayout(scanButtons);
-        return section;
     }
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：

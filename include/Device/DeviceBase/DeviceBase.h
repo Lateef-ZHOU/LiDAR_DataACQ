@@ -16,8 +16,6 @@
 #include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/DeviceBase/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
-class CollapsibleSection; // 设备页右栏分区（Widgets 件；本头只前置声明，机制层不必带 Widgets 头）
-class QWidget;
 class QQuickItem; // 同理：机制层不为 QML 面拖进 QtQuick 头
 
 // 锁令牌 DeviceLock（小类住 RunBase.h：持等待器现造的取消 lambda，operator() = 调它 = 打断当前
@@ -45,24 +43,20 @@ public:
     // **公开**（2026-09-14）：设备页据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
-    // ── 设备页（2026-09-14 用户裁定：展示组件已标准化，页面不再按型号各写一份）────────────────
-    // 设备页只认这两口加上 log() / isOpen()。两口**纯虚**：每台设备都得说清自己在界面上长什么样。
-    //   · charts —— 图表**借出**：归设备值持有，设备页挂上时换了 parent、析构时摘还。多张时标签页标题取 windowTitle。
-    //   · makeSections —— 右栏分区**现做现交**：交出即归设备页（Qt 对象树），设备不管寿命。**族层定套数**
-    //     （云台：连接 / 状态 / 控制；采集卡：连接 / 控制），官邸填内容。分区里的按钮接本设备的槽
-    //     （receiver = 设备），输入值由设备自持的参数对象保管——那些参数对象的控件只有一份，故**每台设备只做一次**。
+    // ── 设备页（2026-09-14 立、2026-09-21 全面 QML 化）────────────────────────────────
+    // 设备页只认这三口加上 log() / isOpen()。三口**纯虚**：每台设备都得说清自己在界面上长什么样。
+    //   · sectionUrls —— 右栏分区交**身份**：每块一个 .qml 的 URL。**族层定套数、官邸填内容**
+    //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
+    //   · chartsQml   —— 绘图区怎么摆，同样是一个 .qml 的 URL：**一张就铺满、多张进标签页**
+    //     这件事归官邸自己说（它才知道有几张、各叫什么名）。
+    //   · chartItems  —— 图表**借出清单**，只管寿命不管摆放：设备页把它们挂进 QML 场景时只是
+    //     换了 parent，析构前必须摘还，否则 QML 的父子链会把设备的成员删掉。
+    // 分区与图表里的按钮接本设备的槽、输入值由设备自持的参数对象保管——那些零件只有一份，
+    // 故**每台设备只做一次**，QML 那边反复加载卸载都不影响。
     // 日志不在其列：它就是本层的 log()，设备页自己摆。
-    [[nodiscard]] virtual QList<QWidget *> charts() = 0;
-    [[nodiscard]] virtual QList<CollapsibleSection *> makeSections() = 0;
-
-    // ── 设备页的 QML 面（2026-09-21，迁 QML 中；两套并存是**过渡态**，迁完删上面那两口）───────
-    // 同一件事的另一种交法，仍是"族层定套数、官邸填内容"：
-    //   · sectionUrls —— 右栏分区改交**身份**而非控件：每块一个 .qml 的 URL，顶层 Repeater + Loader 摆，
-    //     仍然不认识型号。标题长在那份 QML 自己身上（它的根就是 Section）。
-    //   · chartItems  —— 图表同样是**借出**，只是类型从 QWidget* 变成 QQuickItem*。
-    // **两口都不是纯虚**：默认交空 = 这台设备还没迁，设备页据此走老路。全迁完之后它们升纯虚、老的两口退场。
-    [[nodiscard]] virtual QList<QUrl> sectionUrls() { return {}; }
-    [[nodiscard]] virtual QList<QQuickItem *> chartItems() { return {}; }
+    [[nodiscard]] virtual QList<QUrl> sectionUrls() = 0;
+    [[nodiscard]] virtual QUrl chartsQml() = 0;
+    [[nodiscard]] virtual QList<QQuickItem *> chartItems() = 0;
 
 signals:
     // [主] 连接态变了（2026-09-15 用户裁定：界面不再切页扫描连接态——合集栏状态点、任务页的可用采集卡都接它）。

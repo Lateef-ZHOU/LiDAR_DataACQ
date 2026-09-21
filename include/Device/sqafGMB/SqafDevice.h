@@ -1,15 +1,8 @@
 #pragma once
 #include <memory>
-#include <QGridLayout>
-#include <QFormLayout>
-#include <QHBoxLayout>
-#include <QPushButton>
 #include <QString>
-#include <QToolButton>
 #include "AppConfig.h"                            // 串口连接默认值
-#include "Device/DeviceBase/CollapsibleSection.h" // 设备页右栏分区
 #include "Params/ListForComboBox.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include <optional>
@@ -139,7 +132,7 @@ private:
     std::optional<double> echoTilt_;
 
     // ════════════════════════════════════════════════════════════════════════════
-    // 设备页（2026-09-14）：族层 makeSections 要两块分区，本类现做现交——交出即归设备页，本类不管寿命。
+    // 设备页（2026-09-14 立、2026-09-21 整页 QML）：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
     //   · 设备连接 —— 串口参数 + 连接 / 断开；
     //   · 设备控制 —— 方向与角度（九宫格点动 / 前往角度）、云台指令（预置位 / 自检 / 回传 / 查询）；族层在末尾补安装标定。
     // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。
@@ -220,101 +213,6 @@ private:
         issue(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}, what);
     }
     void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
-
-    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        auto *form = new QFormLayout;
-        addParamRow(form, serialPort_);
-        addParamRow(form, baudRate_);
-        addParamRow(form, dataBits_);
-        addParamRow(form, stopBits_);
-        addParamRow(form, parity_);
-        auto *btnConnect = new QPushButton(QStringLiteral("连接"));
-        auto *btnDisconnect = new QPushButton(QStringLiteral("断开"));
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(btnConnect);
-        buttons->addWidget(btnDisconnect);
-        form->addRow(buttons);
-        section->addLayout(form);
-        connect(btnConnect, &QPushButton::clicked, this, &SqafDevice::onSerialConnect);
-        connect(btnDisconnect, &QPushButton::clicked, this, &SqafDevice::onSerialDisconnect);
-        return section;
-    }
-
-    [[nodiscard]] CollapsibleSection *makeControlSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
-
-        // ── 方向与角度：九宫格 8 向点动（按下发、松开停）+ 中心 ■ 停止 ──
-        section->addSubtitle(QStringLiteral("方向与角度"));
-        auto *grid = new QGridLayout;
-        grid->setSpacing(4);
-        const auto addDir = [&](const QString &glyph, const int row, const int col, void (SqafDevice::*onPress)())
-        {
-            auto *btn = makeGridBtn(glyph);
-            grid->addWidget(btn, row, col);
-            connect(btn, &QToolButton::pressed, this, onPress);
-            connect(btn, &QToolButton::released, this, &SqafDevice::onStop);
-        };
-        addDir(QStringLiteral("↖"), 0, 0, &SqafDevice::onDirLeftUp);
-        addDir(QStringLiteral("↑"), 0, 1, &SqafDevice::onDirUp);
-        addDir(QStringLiteral("↗"), 0, 2, &SqafDevice::onDirRightUp);
-        addDir(QStringLiteral("←"), 1, 0, &SqafDevice::onDirLeft);
-        addDir(QStringLiteral("→"), 1, 2, &SqafDevice::onDirRight);
-        addDir(QStringLiteral("↙"), 2, 0, &SqafDevice::onDirLeftDown);
-        addDir(QStringLiteral("↓"), 2, 1, &SqafDevice::onDirDown);
-        addDir(QStringLiteral("↘"), 2, 2, &SqafDevice::onDirRightDown);
-        auto *center = makeGridBtn(QStringLiteral("■"));
-        grid->addWidget(center, 1, 1);
-        connect(center, &QToolButton::clicked, this, &SqafDevice::onStop);
-        section->addLayout(grid);
-
-        // 角度目标与「前往 / 停止」2026-09-21 上收到族层那块「状态与定位」，本分区只剩本卡特有的。
-        auto *form = new QFormLayout;
-        addParamRow(form, hSpeed_);
-        addParamRow(form, vSpeed_);
-        section->addLayout(form);
-
-        // ── 云台指令 ──
-        section->addSubtitle(QStringLiteral("云台指令"));
-        auto *presetForm = new QFormLayout;
-        addParamRow(presetForm, preset_);
-        section->addLayout(presetForm);
-        auto *cmdGrid = new QGridLayout;
-        const auto addCmd = [&](const QString &text, const int row, const int col, void (SqafDevice::*onClick)())
-        {
-            auto *btn = new QPushButton(text);
-            cmdGrid->addWidget(btn, row, col);
-            connect(btn, &QPushButton::clicked, this, onClick);
-        };
-        addCmd(QStringLiteral("设置预置位"), 0, 0, &SqafDevice::onSetPreset);
-        addCmd(QStringLiteral("取消预置位"), 0, 1, &SqafDevice::onRecallPreset);
-        addCmd(QStringLiteral("开启自检"), 1, 0, &SqafDevice::onSelfCheckOn);
-        addCmd(QStringLiteral("关闭自检"), 1, 1, &SqafDevice::onSelfCheckOff);
-        addCmd(QStringLiteral("角度实时回传"), 2, 0, &SqafDevice::onAngleRealtime);
-        addCmd(QStringLiteral("角度手动查询"), 2, 1, &SqafDevice::onAngleQuery);
-        addCmd(QStringLiteral("查询水平角"), 3, 0, &SqafDevice::onQueryH);
-        addCmd(QStringLiteral("查询俯仰角"), 3, 1, &SqafDevice::onQueryV);
-        section->addLayout(cmdGrid);
-        return section;
-    }
-
-    // 九宫格大字方向键。
-    [[nodiscard]] static QToolButton *makeGridBtn(const QString &text)
-    {
-        auto *btn = new QToolButton;
-        btn->setText(text);
-        btn->setAutoRaise(true);
-        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        auto f = btn->font();
-        f.setPointSize(20);
-        f.setBold(true);
-        btn->setFont(f);
-        btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
-        btn->setMinimumSize(48, 48);
-        return btn;
-    }
 
     // 两轴滑块取值（量程 1..63 = Pelco-D 速度字节上限 0x3F，转 quint8 无截断）。
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }

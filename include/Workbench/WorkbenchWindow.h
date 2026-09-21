@@ -12,7 +12,6 @@
 #include <QWidget>
 #include "Device/DeviceHub.h"
 #include "Workbench/CollectionBar.h"
-#include "Workbench/DevicePage.h"
 #include "Workbench/QmlDevicePage.h"
 #include "Workbench/TaskPage.h"
 
@@ -95,14 +94,12 @@ signals:
     void daqAvailableChanged(const QList<DAQDeviceBase *> &available);
 
 private:
-    // **一台一台地迁 QML**（2026-09-21）：设备交得出分区 URL 就走 QML 页，交不出还走老的 DevicePage。
-    // 两种页面都是 QWidget，同一个页面栈装得下，于是迁移可以按台推进、随时能跑。
-    // QML 页由本窗口现造、归页面栈删（老那批是窗口的值成员，见下面的声明序注）。
+    // **五台设备的页面内容如今全是 QML**（2026-09-21 迁完）：QmlDevicePage 只是个宿主，
+    // 它仍是 QWidget，于是还能原样塞进现在这个页面栈——外壳自己迁 QML 是最后一步。
     void addPage(CollectionBar &bar, QStackedWidget &stack, DeviceBase &device, const QString &name,
                  const QString &sub)
     {
-        QWidget *body = device.sectionUrls().isEmpty() ? static_cast<QWidget *>(new DevicePage(device))
-                                                       : static_cast<QWidget *>(new QmlDevicePage(device));
+        auto *body = new QmlDevicePage(device);
         pages_.emplace_back(body);
         const int index = stack.addWidget(body);
         auto *tab = bar.addDevice(name, sub, index);

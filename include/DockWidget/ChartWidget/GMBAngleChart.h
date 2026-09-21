@@ -6,14 +6,10 @@
 #include <utility>
 #include <QDateTime>
 #include <QElapsedTimer>
-#include <QFont>
-#include <QFontDatabase>
-#include <QGridLayout>
-#include <QLabel>
+#include <QObject>
+#include <QQuickItem>
 #include <QString>
-#include <QWidget>
 
-#include "QuickChartHost.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -28,8 +24,8 @@
 // 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
 //
 // **2026-09-20 从 QCustomPlot 换成 Qt Quick 场景图自绘**（见记忆 project-qml-migration）：
-//   · 对外 API 一字未改（ctor / append / appended），故 `GMBDevice` 与 `AngleReadoutCard` 都不用动；
-//   · `GMBAngleChart` 现在 IS-A `QuickChartHost`（仍是 QWidget），`charts()` 交 QWidget* 那条口照旧；
+//   · 对外 API 一字未改（ctor / append / appended），故 `GMBDevice` 不用动；
+//   · 2026-09-21 起 `GMBAngleChart` 不再是控件，只持绘图 item（摆放归 qml/AngleChartView.qml）；
 //   · 曲线 / 网格 / 边框 / 悬停线全在 QSGGeometryNode 里走 GPU，文字在 QQuickPaintedItem 图层；
 //   · **不可见不重画**不用自己写了——控件隐藏时 Qt 根本不来画（从前要 stale_ + showEvent 补画）；
 //   · **虚线的禁令随 QCP 一起作废**（那是 QCP 画虚线慢），但四色 + 图例已经够分，暂不恢复虚线。
@@ -154,83 +150,37 @@ private:
 };
 
 // ------------------------------------------------------------
-// GMBAngleChart —— 对外这一层（宿主 QWidget），API 与从前的 QCP 版一致
+// GMBAngleChart —— 对外这一层。**不再是控件**（2026-09-21）：只持绘图 item，
+// 摆放归 qml/AngleChartView.qml（本图没有控件条，那份 QML 就只有一块画布）。
+// 形制与 PcapNetworkCard 那次一样：C++ 持"值与零件"，QML 管"怎么摆"。
+// 对外 API（ctor 实参、append、appended）与从前的 QCP 版一字不差。
 // ------------------------------------------------------------
-class GMBAngleChart final : public QuickChartHost
+class GMBAngleChart final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QQuickItem *item READ item CONSTANT) // 绘图区：QML 那份把它挂进自己的场景
 public:
     // showMsg = 消息回调（几何重建耗时统计写这里；空 = 不记）。
-    explicit GMBAngleChart(std::function<void(const QString &)> showMsg, QWidget *parent = nullptr)
-        : QuickChartHost(new AngleChartItem(std::move(showMsg)), parent)
+    explicit GMBAngleChart(std::function<void(const QString &)> showMsg, QObject *parent = nullptr)
+        : QObject(parent), item_(new AngleChartItem(std::move(showMsg)))
     {
     }
+
+    ~GMBAngleChart() override { delete item_; } // item 无 parent，本类独持
+
+    [[nodiscard]] QQuickItem *item() const { return item_; }
 
     // [主] 写入一个采样（°）。
     void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
     {
-        static_cast<AngleChartItem *>(item())->append(tSec, pan, tilt, azimuth, elevation);
+        item_->append(tSec, pan, tilt, azimuth, elevation);
         emit appended(tSec, pan, tilt, azimuth, elevation);
     }
 
 signals:
     // [主] 一个采样已写入（参数同 append）。设备页的实时角度读数接它——实时信息与角度图同一条通路。
     void appended(double tSec, double pan, double tilt, double azimuth, double elevation);
-};
-
-// ============================================================
-// AngleReadoutCard — 云台的实时角度读数（状态展示分区的内容）
-//
-// 云台系水平 / 俯仰 + 世界系方位 / 高度。数据接本图的 appended 信号——实时信息与角度图同一条通路（每 0.5 s
-// 一点、主线程），不另开信道。NaN = 世界角够不着，显示"—"。
-// ============================================================
-class AngleReadoutCard final : public QWidget
-{
-    Q_OBJECT
-public:
-    explicit AngleReadoutCard(const GMBAngleChart &chart, QWidget *parent = nullptr)
-        : QWidget(parent), pan_(makeValue()), tilt_(makeValue()), azimuth_(makeValue()), elevation_(makeValue())
-    {
-        auto *grid = new QGridLayout(this);
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->addWidget(new QLabel(QStringLiteral("云台水平")), 0, 0);
-        grid->addWidget(new QLabel(QStringLiteral("云台俯仰")), 0, 1);
-        grid->addWidget(pan_, 1, 0);
-        grid->addWidget(tilt_, 1, 1);
-        grid->addWidget(new QLabel(QStringLiteral("世界方位")), 2, 0);
-        grid->addWidget(new QLabel(QStringLiteral("世界高度")), 2, 1);
-        grid->addWidget(azimuth_, 3, 0);
-        grid->addWidget(elevation_, 3, 1);
-
-        connect(&chart, &GMBAngleChart::appended, this, &AngleReadoutCard::display);
-    }
-
-private slots:
-    void display(double, const double pan, const double tilt, const double azimuth, const double elevation)
-    {
-        pan_->setText(format(pan));
-        tilt_->setText(format(tilt));
-        azimuth_->setText(format(azimuth));
-        elevation_->setText(format(elevation));
-    }
 
 private:
-    [[nodiscard]] static QLabel *makeValue()
-    {
-        auto *label = new QLabel(QStringLiteral("—"));
-        QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        mono.setPointSizeF(mono.pointSizeF() * 1.3);
-        label->setFont(mono);
-        return label;
-    }
-
-    [[nodiscard]] static QString format(const double v)
-    {
-        return std::isnan(v) ? QStringLiteral("—") : QString::number(v, 'f', 2) + QStringLiteral("°");
-    }
-
-    QLabel *pan_; // 布局接管所有权
-    QLabel *tilt_;
-    QLabel *azimuth_;
-    QLabel *elevation_;
+    AngleChartItem *item_; // 本类独持（无 parent）；QML 挂它只是换 parent，摘还见 QmlDevicePage
 };

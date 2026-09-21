@@ -5,6 +5,7 @@
 #include <QString>
 #include <memory>
 #include <utility>
+#include <QUrl>
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
@@ -234,12 +235,11 @@ public:
     }
 
     // ── 设备页：DeviceBase 的分区口在本族落地（final）──────────────────────────────
-    // **本族两块**：设备连接、设备控制，都由官邸做。**没有状态展示**（2026-09-14 用户裁定）：采集卡的状态
-    // 就是它的图表与日志，连没连上看合集栏的状态点。图表归官邸，charts() 由官邸兑现。
-    [[nodiscard]] QList<CollapsibleSection *> makeSections() final
-    {
-        return {makeConnectionSection(), makeControlSection()};
-    }
+    // **本族两块**：设备连接、设备控制，都由官邸给 URL。**没有状态展示**（2026-09-14 用户裁定）：
+    // 采集卡的状态就是它的图表与日志，连没连上看合集栏的状态点。
+    // （云台族那边还有第三块"状态与定位"，是因为两台云台的前往 / 标定一模一样；本族没有这种共性。）
+    // 绘图区与借出清单归官邸：每张卡几张图、各叫什么名，只有它知道。
+    [[nodiscard]] QList<QUrl> sectionUrls() final { return {connectionQml(), controlQml()}; }
 
 private:
     // **型号要填的采集口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的 durationSec、
@@ -248,9 +248,9 @@ private:
     // 本就注明"下单不是只读动作"）。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec) = 0;
 
-    // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：**现做现交**，交出即归设备页。
-    [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
-    [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
+    // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：各交自己那份 .qml 的 URL。
+    [[nodiscard]] virtual QUrl connectionQml() const = 0;
+    [[nodiscard]] virtual QUrl controlQml() const = 0;
 
     // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
     // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层

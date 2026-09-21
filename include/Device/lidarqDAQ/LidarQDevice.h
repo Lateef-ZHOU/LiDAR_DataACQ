@@ -2,18 +2,12 @@
 #include <optional>
 #include <QDateTime>
 #include <QDir>
-#include <QFormLayout>
-#include <QHBoxLayout>
 #include <QPointer>
-#include <QPushButton>
 #include "AppConfig.h"                             // 网络连接默认值
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
-#include "Device/Acq/DirectoryPicker.h"            // 保存目录
-#include "Device/DeviceBase/CollapsibleSection.h"  // 设备页右栏分区
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
 #include "Params/ParamForCheckBox.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include <functional>
 #include <memory>
@@ -47,13 +41,21 @@
 //      采集循环之前调一次**（2026-09-13 用户裁定；累积时间也改由这里下发，族口 acquire 带下来的
 //      值本卡忽略）。不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是"每帧"的
 //      参数）。**验锁**，理由见该函数注。**收裸命令字而非一串具名口**，理由亦见该函数注。
-//   ③ **设备页**（2026-09-14 用户裁定，由退场的 LidarQPage 搬来）：`charts()` 借出三张图；族层要的两块分区
+//   ③ **设备页**（2026-09-14 立、2026-09-21 整页 QML）：`chartItems()` 借出三张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
 //      （设备连接、设备控制）现做现交，交出即归设备页。采集测试协程与它的参数随之住这里。累积时间两处会发：
 //      "下发累积时间"按钮（空闲时单独发一次，验锁）；测试协程拿到锁之后、进入采集循环之前再发一次。
 // ============================================================
 class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 三张图交给自己那三份 .qml ──
+    Q_PROPERTY(QObject *net READ netCard CONSTANT)
+    Q_PROPERTY(QObject *accumSec READ accumSecParam CONSTANT)
+    Q_PROPERTY(QObject *save READ saveParam CONSTANT)
+    Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
+    Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
+    Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
+    Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
 
 public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 天然 GUI 亲和）。量程 / 维度自 geo 与常量店现算
@@ -84,10 +86,6 @@ public:
         connect(&w, &LidarQWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
         connect(&w, &LidarQWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
 
-        // 设备页标签页的标题（设备页取 windowTitle）。
-        spec3D_.setWindowTitle(QStringLiteral("功率谱 3D"));
-        wind2D_.setWindowTitle(QStringLiteral("风速 | CNR"));
-        barb_.setWindowTitle(QStringLiteral("风羽图"));
     }
 
     // **第一句停机**。注意它买的东西已经变了（2026-09-12 worker 改发信号之后）：
@@ -98,7 +96,34 @@ public:
     ~LidarQDevice() override { stopWorker(); }
 
     // 设备页的图表：三张全借出（归本类值持有；设备页析构时摘还，无双删）。
-    [[nodiscard]] QList<QWidget *> charts() override { return {&spec3D_, &wind2D_, &barb_}; }
+    [[nodiscard]] QList<QQuickItem *> chartItems() override
+    {
+        return {spec3D_.item(), wind2D_.item(), barb_.item()};
+    }
+    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQCharts.qml")); }
+
+    // ── QML 的读口 ──
+    [[nodiscard]] QObject *netCard() { return &net_; }
+    [[nodiscard]] QObject *accumSecParam() { return &accumSec_; }
+    [[nodiscard]] QObject *saveParam() { return &save_; }
+    [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
+    [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
+    [[nodiscard]] QObject *barbChart() { return &barb_; }
+
+    // 落盘根目录：归官邸（页面可以重建一百次，选好的目录不该跟着没）。
+    [[nodiscard]] QString saveDir() const { return saveDir_; }
+    void setSaveDir(const QString &dir)
+    {
+        if (saveDir_ == dir)
+            return;
+        saveDir_ = dir;
+        emit saveDirChanged();
+    }
+
+signals:
+    void saveDirChanged();
+
+public:
 
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
     // 用法（拿到锁之后、进入采集循环之前）：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds, lock);`
@@ -142,7 +167,9 @@ private:
         return std::make_shared<LidarQCollector>(geo_);
     }
 
-private slots:
+// **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
+// （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
+public slots:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
     void onSendParams()
     {
@@ -163,7 +190,7 @@ private slots:
         }
         std::optional<QString> saveRoot; // 空 = 不落盘
         if (save_.value())
-            saveRoot = saveDir_->path();
+            saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         testCoro_.reset(new DeviceCoro(runTestCoro(accumSec_.value(), std::move(saveRoot))));
     }
@@ -174,35 +201,16 @@ private slots:
     }
 
 private:
-    // 设备页分区（族层 makeSections 取用）：现做现交，交出即归设备页。
-    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
+    // ── 本官邸那三份 .qml（2026-09-21 迁 QML）──────────────────────────────────────
+    [[nodiscard]] QUrl connectionQml() const override
     {
-        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
-        return section;
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQConnection.qml"));
+    }
+    [[nodiscard]] QUrl controlQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQControl.qml"));
     }
 
-    [[nodiscard]] CollapsibleSection *makeControlSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
-        auto *form = new QFormLayout;
-        auto *send = new QPushButton(QStringLiteral("下发累积时间"));
-        addParamRow(form, accumSec_, send);
-        addParamRow(form, save_);
-        saveDir_ = new DirectoryPicker(QDir::currentPath());
-        form->addRow(saveDir_); // 不带标签：路径吃长度，整行给输入框（2026-09-14 用户）
-        auto *start = new QPushButton(QStringLiteral("开始采集"));
-        auto *stop = new QPushButton(QStringLiteral("停止采集"));
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(start);
-        buttons->addWidget(stop);
-        form->addRow(buttons);
-        section->addLayout(form);
-        connect(send, &QPushButton::clicked, this, &LidarQDevice::onSendParams);
-        connect(start, &QPushButton::clicked, this, &LidarQDevice::onTestStart);
-        connect(stop, &QPushButton::clicked, this, &LidarQDevice::onTestStop);
-        return section;
-    }
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
     DeviceCoro runTestCoro(const int accumSec, const std::optional<QString> saveRoot)
@@ -250,7 +258,7 @@ private:
     IntParamForLineEdit accumSec_{QStringLiteral("累积时间（s）"), LidarQConfig::AccumSecDefault,
                                   LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax, log().poster()};
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
-    QPointer<DirectoryPicker> saveDir_; // 归设备页；只由同一分区里的"开始采集"读
+    QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
     std::unique_ptr<DeviceCoro> testCoro_;

@@ -1,16 +1,11 @@
 #pragma once
 #include <functional>
 #include <optional>
-#include <QFormLayout>
-#include <QHBoxLayout>
 #include <QObject>
-#include <QPushButton>
 #include <QString>
-#include <QWidget>
 #include <QtGlobal>
 #include "Device/DeviceBase/PcapHandle.h" // PcapParams / IPv4 / MAC / NetworkInterfaceInfo
 #include "Params/ListForComboBox.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 
 // ============================================================
@@ -23,9 +18,8 @@
 // 两张采集卡仍填 MAC（是否支持 ARP 未确认）。
 //
 // **2026-09-21 从 QWidget 改成 QObject**（迁 QML）：连接参数是**设备的属性**，不是设备页的零件——
-// 设备页可以重建一百次，网卡选了哪块、填的是哪个 IP 不该跟着没。于是它由官邸值持有，两张皮各取所需：
-// Widgets 那头调 `makeForm()` 现做一个表单（交出即归调用方），QML 那头按名读下面那几个 Q_PROPERTY。
-// **值只有一份。**
+// 设备页可以重建一百次，网卡选了哪块、填的是哪个 IP 不该跟着没。于是它由官邸值持有、只交参数对象，
+// 怎么摆归 qml/PcapCard.qml（三台网口设备共用那一份）。
 // 本类不认识设备：点"连接"发 connectRequested(当前参数)，官邸在自己的构造体里接到 open；"断开"接 close。
 // ============================================================
 class PcapNetworkCard final : public QObject
@@ -49,32 +43,6 @@ public:
     {
         if (deviceMAC)
             deviceMAC_.emplace(QStringLiteral("设备 MAC"), showMsg, *deviceMAC);
-    }
-
-    // [Widgets 皮] 现做一个连接表单，交出即归调用方（Qt 对象树接管）。迁完 QML 后本口随 Widgets 一起删。
-    [[nodiscard]] QWidget *makeForm()
-    {
-        auto *body = new QWidget;
-        auto *form = new QFormLayout(body);
-        form->setContentsMargins(0, 0, 0, 0);
-        addParamRow(form, networkInterface_);
-        addParamRow(form, hostIPv4_);
-        addParamRow(form, hostPort_);
-        if (deviceMAC_)
-            addParamRow(form, *deviceMAC_);
-        addParamRow(form, deviceIPv4_);
-        addParamRow(form, devicePort_);
-
-        auto *btnConnect = new QPushButton(QStringLiteral("连接"));
-        auto *btnDisconnect = new QPushButton(QStringLiteral("断开"));
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(btnConnect);
-        buttons->addWidget(btnDisconnect);
-        form->addRow(buttons);
-
-        connect(btnConnect, &QPushButton::clicked, this, &PcapNetworkCard::requestConnect);
-        connect(btnDisconnect, &QPushButton::clicked, this, &PcapNetworkCard::requestDisconnect);
-        return body;
     }
 
     [[nodiscard]] QObject *networkInterfaceParam() { return &networkInterface_; }

@@ -27,15 +27,11 @@
 #include <QEvent>
 #include <QPalette>
 #include <QQuickItem>
-#include <QShowEvent>
 #include <QString>
-#include <QVBoxLayout>
-#include <QWidget>
+#include <QObject>
 #include <QtGlobal>
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
-#include "DockWidget/ChartWidget/QuickChartHost.h" // 过渡期宿主（把 Quick item 塞进 QWidget 页面）
 #include "Params/ListForComboBox.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
@@ -426,13 +422,30 @@ private:
 // **2026-09-21 面板改成了 QQuickItem**（见 Spec3DItem 头注）：本类因此变成 QQuickWidget 宿主 + 控件条，
 // 对外 API 一字未改。外壳全迁 QML 之后本类也随 Widgets 一起改成 QObject 皮，那时控件条归 QML。
 // ============================================================
-class VTK3DBase : public QWidget {
+class VTK3DBase : public QObject {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：绘图区 + 四个参数交出去，怎么摆归 qml/Spec3DView.qml ──
+    Q_PROPERTY(QQuickItem *item READ item CONSTANT)
+    Q_PROPERTY(QObject *row READ rowParam CONSTANT)
+    Q_PROPERTY(QObject *col READ colParam CONSTANT)
+    Q_PROPERTY(QObject *val READ valParam CONSTANT)
+    Q_PROPERTY(QObject *colorMap READ colorMapParam CONSTANT)
 public:
-    VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QWidget *parent = nullptr);
+    VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent = nullptr);
 
-    // [主] 借出绘图 item（外壳迁 QML 时由 QML 页挂进自己的场景；只是换 parent，仍归本类删）。
-    [[nodiscard]] Spec3DItem *chartItem() const { return panel_; }
+    ~VTK3DBase() override { delete panel_; } // item 无 parent，本类独持
+
+    [[nodiscard]] QQuickItem *item() const { return panel_; }
+    [[nodiscard]] QObject *rowParam() { return &row_; }
+    [[nodiscard]] QObject *colParam() { return &col_; }
+    [[nodiscard]] QObject *valParam() { return &val_; }
+    [[nodiscard]] QObject *colorMapParam() { return &cmap_; }
+
+    // [主] 主题：QQuickItem 没有 QPalette，底色与前景由 QML 那层推进来。
+    Q_INVOKABLE void applyTheme(const QColor &foreground, const QColor &background)
+    {
+        panel_->applyTheme(foreground, background);
+    }
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
@@ -442,25 +455,20 @@ public slots:
         pushData();
     }
 
-protected:
-    // **不可见就不重画**（2026-09-20）：设备页没显示时照样每帧钳值 + 渲染纯属白算，设备一多就是几倍的浪费。
+    // [主] **不可见就不重画**（2026-09-20）：页面没显示时照样每帧钳值 + 渲染纯属白算，设备一多就是几倍的浪费。
     // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
-    // **门控留在本层而不是面板**（2026-09-21）：QQuickItem 的 isVisible 说的是它在场景里可不可见，
-    // 而宿主控件没显示时整个场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
-    void showEvent(QShowEvent *event) override
+    // **门控在本层而不是面板**：`QQuickItem::isVisible` 说的是它在场景里可不可见，
+    // 而整页没显示时场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
+    // 从前这一口是 QWidget 的 showEvent；本类不再是控件，改由 QML 那层把可见性告诉它
+    // （qml/Spec3DView.qml 接 Item::visibleChanged）。
+    Q_INVOKABLE void setVisibleToUser(const bool visible)
     {
-        QWidget::showEvent(event);
-        if (!stale_) return;
+        visible_ = visible;
+        if (!visible || !stale_)
+            return;
         stale_ = false;
         pushData();
         pushRange();
-    }
-
-    void changeEvent(QEvent *event) override
-    {
-        QWidget::changeEvent(event);
-        if (event->type() == QEvent::PaletteChange)
-            panel_->applyTheme(palette().color(QPalette::WindowText), palette().color(QPalette::Base));
     }
 
 private:
@@ -468,12 +476,12 @@ private:
     // rangeEdited(...) → 无参槽（Qt 允许信号实参多于槽）；receiver = this → 析构自动断连。
     void pushRange()
     {
-        if (!isVisible()) { stale_ = true; return; }
+        if (!visible_) { stale_ = true; return; }
         panel_->setRange(row_.lower(), row_.upper(), col_.lower(), col_.upper());
     }
     void pushData()
     {
-        if (!isVisible()) { stale_ = true; return; }
+        if (!visible_) { stale_ = true; return; }
         panel_->setData(spec_, val_.lower(), val_.upper());
     }
 
@@ -481,8 +489,8 @@ private:
     Int64RangeForLineEdit val_;
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
-    Spec3DItem *panel_;            // 绘图 item，归下面那个宿主删
-    QuickChartHost *host_;         // 布局接管所有权
+    Spec3DItem *panel_;            // 绘图 item（无 parent，本类独持；QML 挂它只是换 parent）
+    bool visible_ = false;         // QML 那层告知（出生按不可见算，首次显示时补推）
     bool stale_ = false;           // 隐藏期间来过新谱 / 新范围，切回可见时补推
 };
 
@@ -490,34 +498,27 @@ private:
 // VTK3DBase — inline 实现（header-only）
 // ============================================================
 
-inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QWidget *parent)
-    : QWidget(parent),
+inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
+    : QObject(parent),
       row_("距离门范围", cfg.rowMin, cfg.rowMax, cfg.rowMin, cfg.rowMax, m),
       col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
       val_("功率谱范围", cfg.valMin, cfg.valMax, m),
       cmap_("颜色图"),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
-      panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)),
-      host_(new QuickChartHost(panel_)) {
+      panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::pushData);
     // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &Spec3DItem::applyColorMap);
 
-    auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(host_, 1); // 面板撑满上方
-    v->addWidget(controlStrip(row_, col_, val_, cmap_)); // 底部控件条（摆法归 Params/ParamLayout.h 的工厂）
-
     // **初始化两边各做一次**（2026-09-14 用户裁定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。
     spec_->SetNumberOfComponents(1);
     spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
     spec_->Fill(0);
-    stale_ = true; // 出生即脏：showEvent 头一回就把下面这两样按当前参数推下去
+    stale_ = true; // 出生即脏：QML 头一回说"我看得见了"就把这两样按当前参数推下去
     pushData();
     pushRange();
     panel_->applyColorMap(cmap_.value()); // 初始颜色图
-    panel_->applyTheme(palette().color(QPalette::WindowText), palette().color(QPalette::Base));
 }

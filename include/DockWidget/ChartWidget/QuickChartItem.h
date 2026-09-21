@@ -8,6 +8,7 @@
 #include <QFontMetricsF>
 #include <QList>
 #include <QPainter>
+#include <QPalette>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickPaintedItem>
@@ -34,7 +35,7 @@
 //
 // **线宽**：RHI 下 glLineWidth 一律按 1 处理，粗线必须自己摊成三角形。故曲线走 DrawTriangles，
 // 每段两个三角形；**不做接头**——采样密、线又细，缺角看不见。网格 / 边框这类 1 px 线仍走 DrawLines。
-// 抗锯齿由宿主给 QQuickWidget 开多重采样（见 QuickChartHost.h）。
+// 抗锯齿由宿主给 QQuickWidget 开多重采样（见 Workbench/QmlDevicePage.h）。
 //
 // **主题**：QQuickItem 没有调色板，颜色由宿主按 QPalette 推进来（setColors）。
 //
@@ -570,4 +571,32 @@ inline void ChartLabelLayer::paint(QPainter *painter)
         painter->setPen(Qt::white);
         painter->drawText(box.adjusted(6.0, 4.0, -6.0, -4.0), Qt::AlignLeft | Qt::AlignTop, hover->text);
     }
+}
+
+// ============================================================
+// applyChartTheme —— 按一份调色板给整棵图表子树推主题（2026-09-21 由退场的 QuickChartHost 搬来）
+//
+// QQuickItem 没有 QPalette，QML 那层也没有 QWidget 的 changeEvent，故开成自由函数：
+// 谁摆这棵树谁来推。根底下可能不止一张图（并排的两块），逐个找——不是 QuickChartItem 的节点跳过、
+// 继续往下走（比如 VTK 那块画布，它的主题另有一口）。
+// ============================================================
+inline void applyChartTheme(QQuickItem *node, const QColor &background, const QColor &foreground,
+                            const QColor &grid)
+{
+    if (!node)
+        return;
+    if (auto *chart = qobject_cast<QuickChartItem *>(node))
+        chart->setColors(background, foreground, grid);
+    for (auto *child : node->childItems())
+        applyChartTheme(child, background, foreground, grid);
+}
+
+// 网格色 = 底色与前景色按 0.72 / 0.28 调出来的一档灰（两种主题下都不抢眼）。
+inline void applyChartTheme(QQuickItem *node, const QPalette &palette)
+{
+    const QColor bg = palette.color(QPalette::Base);
+    const QColor fg = palette.color(QPalette::WindowText);
+    const QColor grid(qRound(bg.red() * 0.72 + fg.red() * 0.28), qRound(bg.green() * 0.72 + fg.green() * 0.28),
+                      qRound(bg.blue() * 0.72 + fg.blue() * 0.28));
+    applyChartTheme(node, bg, fg, grid);
 }

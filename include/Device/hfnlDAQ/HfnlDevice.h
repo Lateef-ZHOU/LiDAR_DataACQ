@@ -2,18 +2,12 @@
 #include <optional>
 #include <QDateTime>
 #include <QDir>
-#include <QFormLayout>
-#include <QHBoxLayout>
 #include <QPointer>
-#include <QPushButton>
 #include "AppConfig.h"                             // 网络连接默认值
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
-#include "Device/Acq/DirectoryPicker.h"            // 保存目录
-#include "Device/DeviceBase/CollapsibleSection.h"  // 设备页右栏分区
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / TryLock / RunAwaiter（自持采集测试协程）
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
 #include "Params/ParamForCheckBox.h"
-#include "Params/ParamLayout.h"
 #include "Params/ParamForLineEdit.h"
 #include <memory>
 #include <QString>
@@ -43,7 +37,7 @@
 //      `acquire(sec)` 下单走**（2026-09-11 起官邸不再存它）——卡累积这么久再吐一张谱；
 //      **功能预留**，它本该编进启动命令，目前卡未实现，故眼下只用来算看门狗时限。
 //      （本卡的**参数下行**口已于 2026-09-06 整对删除，那是另一件事，理由见其原址的删除注。）
-//   ③ **设备页**（2026-09-14 用户裁定，由退场的 HfnlPage 搬来）：`charts()` 借出六张图；族层要的两块分区
+//   ③ **设备页**（2026-09-14 立、2026-09-21 整页 QML）：`chartItems()` 借出六张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
 //      （设备连接、设备控制）现做现交，交出即归设备页。采集测试协程与它的参数随之住这里，按钮接本类的槽。
 //      **没有参数下发按钮**：本卡的累积时长按设计编进启动命令（buildStart），不走单独下发；卡目前还没实现
 //      这项功能（见 HfnlCollector 注），届时改启动命令即可，界面不变。
@@ -53,6 +47,18 @@
 class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 {
     Q_OBJECT
+    // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 六张图交给自己那三份 .qml ──
+    // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
+    Q_PROPERTY(QObject *net READ netCard CONSTANT)
+    Q_PROPERTY(QObject *duration READ durationParam CONSTANT)
+    Q_PROPERTY(QObject *save READ saveParam CONSTANT)
+    Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
+    Q_PROPERTY(QObject *hom3D READ hom3DChart CONSTANT)
+    Q_PROPERTY(QObject *cdl3D READ cdl3DChart CONSTANT)
+    Q_PROPERTY(QObject *hom2D READ hom2DChart CONSTANT)
+    Q_PROPERTY(QObject *cdl2D READ cdl2DChart CONSTANT)
+    Q_PROPERTY(QObject *homBarb READ homBarbChart CONSTANT)
+    Q_PROPERTY(QObject *cdlBarb READ cdlBarbChart CONSTANT)
 
 public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
@@ -98,13 +104,6 @@ public:
         connect(&w, &HfnlWorker::homProfileReady, &homBarb_, &WindBarbChart::appendColumn);
         connect(&w, &HfnlWorker::cdlProfileReady, &cdlBarb_, &WindBarbChart::appendColumn);
 
-        // 设备页标签页的标题（设备页取 windowTitle）。
-        hom3D_.setWindowTitle(QStringLiteral("HOM 功率谱 3D"));
-        cdl3D_.setWindowTitle(QStringLiteral("CDL 功率谱 3D"));
-        hom2D_.setWindowTitle(QStringLiteral("HOM 风速 | CNR"));
-        cdl2D_.setWindowTitle(QStringLiteral("CDL 风速 | CNR"));
-        homBarb_.setWindowTitle(QStringLiteral("HOM 风羽图"));
-        cdlBarb_.setWindowTitle(QStringLiteral("CDL 风羽图"));
     }
 
     // **第一句停机**。注意它买的东西已经变了（2026-09-12 worker 改发信号之后）：
@@ -115,10 +114,38 @@ public:
     ~HfnlDevice() override { stopWorker(); }
 
     // 设备页的图表：六张全借出（归本类值持有，寿命由本类声明序保证；设备页析构时摘还，无双删）。
-    [[nodiscard]] QList<QWidget *> charts() override
+    [[nodiscard]] QList<QQuickItem *> chartItems() override
     {
-        return {&hom3D_, &cdl3D_, &hom2D_, &cdl2D_, &homBarb_, &cdlBarb_};
+        return {hom3D_.item(), cdl3D_.item(), hom2D_.item(), cdl2D_.item(), homBarb_.item(), cdlBarb_.item()};
     }
+    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/HfnlCharts.qml")); }
+
+    // ── QML 的读口 ──
+    [[nodiscard]] QObject *netCard() { return &net_; }
+    [[nodiscard]] QObject *durationParam() { return &duration_; }
+    [[nodiscard]] QObject *saveParam() { return &save_; }
+    [[nodiscard]] QObject *hom3DChart() { return &hom3D_; }
+    [[nodiscard]] QObject *cdl3DChart() { return &cdl3D_; }
+    [[nodiscard]] QObject *hom2DChart() { return &hom2D_; }
+    [[nodiscard]] QObject *cdl2DChart() { return &cdl2D_; }
+    [[nodiscard]] QObject *homBarbChart() { return &homBarb_; }
+    [[nodiscard]] QObject *cdlBarbChart() { return &cdlBarb_; }
+
+    // 落盘根目录：从前是 DirectoryPicker 那个控件自己存着，如今存在官邸身上（同连接参数的理由：
+    // 页面可以重建一百次，选好的目录不该跟着没）。
+    [[nodiscard]] QString saveDir() const { return saveDir_; }
+    void setSaveDir(const QString &dir)
+    {
+        if (saveDir_ == dir)
+            return;
+        saveDir_ = dir;
+        emit saveDirChanged();
+    }
+
+signals:
+    void saveDirChanged();
+
+public:
 
     // （**`setDurationSec` 与 `durationSec_` 于 2026-09-11 一并退役**：累积时间是 per-run 参数，
     //  从前却存在 per-device 的官邸上，三处 UI 都得"先设后启"——没有任何东西强制那个顺序，谁漏
@@ -150,7 +177,9 @@ private:
         return std::make_shared<HfnlCollector>(accumSec);
     }
 
-private slots:
+// **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
+// （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
+public slots:
     // 采集测试的两个按钮。同一时刻只跑一个测试；与编排的互斥由设备锁天然保证，UI 不做门控。
     void onTestStart()
     {
@@ -161,7 +190,7 @@ private slots:
         }
         std::optional<QString> saveRoot; // 空 = 不落盘
         if (save_.value())
-            saveRoot = saveDir_->path();
+            saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         testCoro_.reset(new DeviceCoro(runTestCoro(duration_.value(), std::move(saveRoot))));
     }
@@ -172,33 +201,16 @@ private slots:
     }
 
 private:
-    // 设备页分区（族层 makeSections 取用）：现做现交，交出即归设备页。
-    [[nodiscard]] CollapsibleSection *makeConnectionSection() override
+    // ── 本官邸那三份 .qml（2026-09-21 迁 QML）──────────────────────────────────────
+    [[nodiscard]] QUrl connectionQml() const override
     {
-        auto *section = new CollapsibleSection(QStringLiteral("设备连接"));
-        section->addWidget(net_.makeForm()); // 连接参数归本设备值持有，这里只现做一个表单（接线在构造体）
-        return section;
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/HfnlConnection.qml"));
+    }
+    [[nodiscard]] QUrl controlQml() const override
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/HfnlControl.qml"));
     }
 
-    [[nodiscard]] CollapsibleSection *makeControlSection() override
-    {
-        auto *section = new CollapsibleSection(QStringLiteral("设备控制"));
-        auto *form = new QFormLayout;
-        addParamRow(form, duration_);
-        addParamRow(form, save_);
-        saveDir_ = new DirectoryPicker(QDir::currentPath());
-        form->addRow(saveDir_); // 不带标签：路径吃长度，整行给输入框（2026-09-14 用户）
-        auto *start = new QPushButton(QStringLiteral("开始采集"));
-        auto *stop = new QPushButton(QStringLiteral("停止采集"));
-        auto *buttons = new QHBoxLayout;
-        buttons->addWidget(start);
-        buttons->addWidget(stop);
-        form->addRow(buttons);
-        section->addLayout(form);
-        connect(start, &QPushButton::clicked, this, &HfnlDevice::onTestStart);
-        connect(stop, &QPushButton::clicked, this, &HfnlDevice::onTestStop);
-        return section;
-    }
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
     DeviceCoro runTestCoro(const int durationSec, const std::optional<QString> saveRoot)
@@ -246,7 +258,7 @@ private:
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
-    QPointer<DirectoryPicker> saveDir_; // 归设备页；只由同一分区里的"开始采集"读
+    QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面——见 setSaveDir 旁注）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
     std::unique_ptr<DeviceCoro> testCoro_;

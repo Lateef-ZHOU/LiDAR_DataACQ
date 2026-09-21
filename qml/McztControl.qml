@@ -43,10 +43,12 @@ Section {
         Layout.fillWidth: true
     }
 
+    // 与「状态与定位」那颗**是同一个动作**（onStopMotion），故名字也一样——
+    // 两处叫法不同会让人以为是两种停法（用户 2026-09-21）。摆两处是因为两处都用得着。
     Button {
         Layout.fillWidth: true
         Layout.topMargin: 4
-        text: qsTr("停止")
+        text: qsTr("立即停止")
         onClicked: root.device.onStopMotion()
     }
 }
