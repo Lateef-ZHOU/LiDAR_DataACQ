@@ -90,8 +90,9 @@ public:
     // 动态类型此刻已退回本层，喊一声就是 purecall（同 stop 非纯虚那条判例）。
     ~DeviceBase() override { dropLock(); }
 
-    // 加锁：canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
+    // 加锁：**令牌非空** 且 canEngage 通过则持有。按值收弱 + move 入槽，全程不保活。
     // holder = 占用者名字（经 TryLock 透传，只作显示）。
+    // 返 true ⟺ 真锁上了 ⟺ 此后 isLocked() 为真 ⟺ 已喊过一声占用者名字（见定义处的空令牌那一判）。
     [[nodiscard]] bool tryLock(std::weak_ptr<const DeviceLock> lock, QString holder);
 
     // ── 锁的只读面（2026-09-14 用户裁定）：给界面显示"占没占、谁占着"。[主]
@@ -160,20 +161,25 @@ private:
 
 inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString holder)
 {
-    if (!canEngage(lock))
+    // **空令牌加不了锁**（2026-09-21 补，用户复核"弱锁"时问出来的）：空 = "我不持锁"，那是
+    // `send` / `setMounting` 那几口的口径（空闲就放行），**不是一个能持有的身份**。
+    // 少了这一句，`tryLock({}, 名字)` 会返 true 却什么都没锁上——`lock_` 存进一个空 weak、
+    // `isLocked()` 仍是假，而底下那句喊话会喊出一句莫名其妙的「空闲」。
+    // 今天到不了（唯一调用者 TryLock 手里的令牌因"出生即备"永远非空），但那是**调用点事实**；
+    // 有了这一句，「返 true ⟺ 真锁上了 ⟺ isLocked() 真」才是本口自己保的。
+    const auto token = lock.lock();
+    if (!token || !canEngage(lock))
         return false;
-    // **挂一枚归还回执**（2026-09-21）：令牌一死（协程 co_return 的 final_suspend / 帧亡）就促调它，
+    // **挂一枚归还回执**：令牌一死（协程 co_return 的 final_suspend / 帧亡）就促调它，
     // 于是"放锁"从一次悄无声息的弱指针过期变成一个**事件**——界面不必再靠点击时现问。
     // 回执自带核对：促调那一拍 `lock_` 已 expired，故只能问身份（holdsLock），
     // 否则"槽已空"与"期间已被别人锁上"两种情形都会被误放。
-    // 空令牌（"我不持锁"，设备页直发即此）不挂：它没有收尾可言。
-    if (const auto token = lock.lock())
-        token->enroll(
-            [this, lock]
-            {
-                if (holdsLock(lock))
-                    releaseLock();
-            });
+    token->enroll(
+        [this, lock]
+        {
+            if (holdsLock(lock))
+                releaseLock();
+        });
     lock_ = std::move(lock);
     holder_ = std::move(holder);
     emit statusChanged(status()); // 占用者名字（status 读的就是刚写下的 holder_）
