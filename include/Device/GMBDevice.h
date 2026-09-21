@@ -206,10 +206,17 @@ protected:
     using Base = Device<HandleT, GMBCollector>;
 
 public:
-    // **「改动即设定」的接线在这里，不在 makeSections 里**（2026-09-21）：那是界面的事，而
-    // 「改了标定就写进去」是设备自己的规矩，两张皮（Widgets / QML）都得有——放构造体才两边都不漏。
+    // **官邸把自己的行程交进来**（2026-09-21）：云台系目标角的输入框上下限用它。
+    // 行程由官邸按协议定、族基不抄数（见 SO3.h 的「范围小解耦」），所以只能从这儿递进来。
+    //
+    // **「改动即设定」的接线在这里，不在 makeSections 里**：那是界面的事，而「改了标定就写进去」
+    // 是设备自己的规矩，两张皮（Widgets / QML）都得有——放构造体才两边都不漏。
     // PMF，receiver = 本设备；valueEdited(double) → 无参槽（信号实参多于槽，Qt 允许）。
-    explicit GMBDevice(QObject *parent = nullptr) : Base(parent)
+    explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
+                       QObject *parent = nullptr)
+        : Base(parent),
+          targetPan_(QStringLiteral("水平角（°）"), 0.0, panMin, panMax, this->log().poster()),
+          targetTilt_(QStringLiteral("俯仰角（°）"), 0.0, tiltMin, tiltMax, this->log().poster())
     {
         QObject::connect(&mountAzimuth_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
         QObject::connect(&mountElevation_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
@@ -268,8 +275,13 @@ public:
     // ── QML 面（2026-09-21，迁 QML 中；与上面那口同义，只是交 item 不交 widget）────────────
     [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.chartItem()}; }
 
-    // 分区仍是**族三块**：连接（官邸给 URL）、状态（族层自己那份，两台云台一模一样）、控制（官邸给 URL）。
-    // 安装标定不另占一块——官邸那份 QML 在末尾组合族层的 GimbalCalibration（见该文件头注）。
+    // 分区仍是**族三块**，但中间那块 2026-09-21 扩权了（用户提的）：
+    //   · 设备连接   —— 官邸给 URL（串口 / 网口，形制各异）
+    //   · **状态与定位** —— 族层那一份，两台云台一字不差：实时角度 + 安装标定 + 前往云台系 +
+    //     前往世界系 + 立即停止。**凡是每台云台都有的，都收在这里**，于是视强也自动有了"前往世界角"
+    //     （从前只有铭辰有，纯属两边各写各的）。
+    //   · 设备控制   —— 官邸给 URL，只剩**这台特有的**动作（视强的九宫格点动 / 预置位 / 自检，
+    //     铭辰的单轴前往 / 扇扫 / 循环）。
     // 官邸没给 URL = 这台还没迁，整口交空，设备页据此走老的 makeSections 路。
     [[nodiscard]] QList<QUrl> sectionUrls() final
     {
@@ -277,17 +289,66 @@ public:
         const QUrl control = controlQml();
         if (connection.isEmpty() || control.isEmpty())
             return {};
-        return {connection, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalStatus.qml")), control};
+        return {connection, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalSection.qml")), control};
     }
 
     // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，
     // 不另开信道）。Q_OBJECT 不能模板化，故 Q_PROPERTY 那一行落在各官邸，读口在这儿写一次。
     [[nodiscard]] QObject *angleChartObj() { return &angleChart_; }
 
-    // 安装标定三个参数的 QObject 面（族层那份 GimbalCalibration.qml 读它们）。
+    // 族级参数的 QObject 面（GimbalSection.qml 读它们；Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化）。
     [[nodiscard]] QObject *mountAzimuthParam() { return &mountAzimuth_; }
     [[nodiscard]] QObject *mountElevationParam() { return &mountElevation_; }
     [[nodiscard]] QObject *mountRollParam() { return &mountRoll_; }
+    [[nodiscard]] QObject *targetPanParam() { return &targetPan_; }
+    [[nodiscard]] QObject *targetTiltParam() { return &targetTilt_; }
+    [[nodiscard]] QObject *targetAzimuthParam() { return &targetAzimuth_; }
+    [[nodiscard]] QObject *targetElevationParam() { return &targetElevation_; }
+
+    // 型号那块 QML 也可能要读这两个（铭辰的单轴前往就直接用族里这一对，不另立一份）。
+    [[nodiscard]] double targetPan() const { return targetPan_.value(); }
+    [[nodiscard]] double targetTilt() const { return targetTilt_.value(); }
+
+    // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
+    // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。
+    // 三口都是**非虚**的族级实现；**型号只填「怎么发」两个私有可变点**（NVI）。
+    // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
+    void goGimbal()
+    {
+        const auto target = PanTiltModel::at(targetPan_.value(), targetTilt_.value());
+        if (!target)
+        {
+            this->log().post(QStringLiteral("前往云台角失败：这对角不是一个合法位形"));
+            return;
+        }
+        issueGoTo(*target, QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
+                               .arg(targetPan_.value(), 0, 'f', 2)
+                               .arg(targetTilt_.value(), 0, 'f', 2));
+    }
+
+    void goWorld()
+    {
+        const auto aim = WorldModel::at(targetAzimuth_.value(), targetElevation_.value());
+        if (!aim)
+        {
+            this->log().post(QStringLiteral("目标角度不在世界系定义域内"));
+            return;
+        }
+        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。
+        const auto pose = this->gimbalOf(*aim);
+        if (!pose)
+        {
+            this->log().post(QStringLiteral("前往失败：这个世界角解不出云台位形"));
+            return;
+        }
+        issueGoTo(*pose, QStringLiteral("前往世界角（方位 %1°，高度 %2°）→ 云台（水平 %3°，俯仰 %4°）")
+                             .arg(targetAzimuth_.value(), 0, 'f', 2)
+                             .arg(targetElevation_.value(), 0, 'f', 2)
+                             .arg(pose->pan(), 0, 'f', 2)
+                             .arg(pose->tilt(), 0, 'f', 2));
+    }
+
+    void stopMotion() { issueStop(); }
 
     // 分区：**本族三块**——设备连接（官邸做）、状态展示（本层做：实时角度，取自角度图那条通路）、
     // 设备控制（官邸做，本层在末尾补"安装标定"——setMounting 是族口，两台云台一字不差）。
@@ -368,6 +429,12 @@ private:
 
     // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，**现做现交**（交出即归设备页）。
     // 状态展示与安装标定是族级的，本层自己做（见 makeSections）。
+    // ── 型号可变点：族级那三个动作"怎么发"（NVI，私有）──────────────────────────────
+    // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
+    // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
+    virtual void issueGoTo(const PanTiltModel &target, const QString &what) = 0;
+    virtual void issueStop() = 0;
+
     [[nodiscard]] virtual CollapsibleSection *makeConnectionSection() = 0;
     [[nodiscard]] virtual CollapsibleSection *makeControlSection() = 0;
     // 同两块的 QML 版：官邸交自己那份 .qml 的 URL。**默认空 = 这台还没迁**（过渡期，迁完升纯虚）。
@@ -418,6 +485,17 @@ private:
     DoubleParamForLineEdit mountRoll_{QStringLiteral("零位横滚角（°）"), AppConfig::SiteCalib::zeroRoll,
                                       AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
                                       this->log().poster()};
+
+    // [主] 「前往」的两组目标角（2026-09-21 从两台官邸各自的那份上收到族层——每台云台都有）。
+    // 云台系那对的上下限是**本台行程**，由官邸经构造实参递进来（见 ctor）；世界系那对是模型本身的
+    // 定义域，两台一样，故直接读 WorldModel 的关节。
+    inline static const WorldModel kWorld{};
+    DoubleParamForLineEdit targetPan_;  // 在 ctor 的初始化列表里造（上下限来自实参）
+    DoubleParamForLineEdit targetTilt_;
+    DoubleParamForLineEdit targetAzimuth_{QStringLiteral("世界方位（°）"), 0.0, kWorld.axis(0).min(),
+                                          kWorld.axis(0).max(), this->log().poster()};
+    DoubleParamForLineEdit targetElevation_{QStringLiteral("世界高度（°）"), 0.0, kWorld.axis(1).min(),
+                                            kWorld.axis(1).max(), this->log().poster()};
 
     // [worker] 采样节拍：画图与喂斗共用（仅常态灶读写；出生为时钟纪元，首口必过）。0.5 s 的下限理由见 onStream 注；
     // 画图抽稀本身是 2026-09-14 用户裁定（MCZT 回显 100~200Hz，从前每口都投回主线程再由图丢掉绝大部分）。

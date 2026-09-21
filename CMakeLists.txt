@@ -228,9 +228,8 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左图右栏（DevicePage.h 的对应物）
-        # 云台族（两台云台共用）
-        qml/GimbalStatus.qml      # 状态展示：四个实时角度
-        qml/GimbalCalibration.qml # 安装标定一段（官邸在自己那块控制分区末尾组合它）
+        # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）
+        qml/GimbalSection.qml
         # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台）
         qml/PcapCard.qml
         # 视强云台（第一台迁过来的官邸）

@@ -57,14 +57,23 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(QObject *parity READ parityParam CONSTANT)
     Q_PROPERTY(QObject *hSpeed READ hSpeedParam CONSTANT)
     Q_PROPERTY(QObject *vSpeed READ vSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *hAngle READ hAngleParam CONSTANT)
-    Q_PROPERTY(QObject *vAngle READ vAngleParam CONSTANT)
     Q_PROPERTY(QObject *preset READ presetParam CONSTANT)
+    // 族级那几个（安装标定 / 两组目标角）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化
     Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
     Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
     Q_PROPERTY(QObject *mountRoll READ mountRollParam CONSTANT)
+    Q_PROPERTY(QObject *targetPan READ targetPanParam CONSTANT)
+    Q_PROPERTY(QObject *targetTilt READ targetTiltParam CONSTANT)
+    Q_PROPERTY(QObject *targetAzimuth READ targetAzimuthParam CONSTANT)
+    Q_PROPERTY(QObject *targetElevation READ targetElevationParam CONSTANT)
 
 public:
+    // 行程交给族层（云台系目标角的输入框上下限用它）。
+    explicit SqafDevice(QObject *parent = nullptr)
+        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, parent)
+    {
+    }
+
     [[nodiscard]] QObject *serialPortParam() { return &serialPort_; }
     [[nodiscard]] QObject *baudRateParam() { return &baudRate_; }
     [[nodiscard]] QObject *dataBitsParam() { return &dataBits_; }
@@ -72,13 +81,10 @@ public:
     [[nodiscard]] QObject *parityParam() { return &parity_; }
     [[nodiscard]] QObject *hSpeedParam() { return &hSpeed_; }
     [[nodiscard]] QObject *vSpeedParam() { return &vSpeed_; }
-    [[nodiscard]] QObject *hAngleParam() { return &hAngle_; }
-    [[nodiscard]] QObject *vAngleParam() { return &vAngle_; }
     [[nodiscard]] QObject *presetParam() { return &preset_; }
 
 
 public:
-    using GMBDevice::GMBDevice;
 
     // （公开的词汇直发口 sendPresetting / sendSelfCheck / sendAngleRealtime / sendQueryLongitude / sendQueryLatitude
     //  于 2026-09-16 删除：零外部调用者，唯一使用者是本类设备页的槽；而直发要验锁并记日志，槽改走私有 issueCommands。）
@@ -176,11 +182,10 @@ public slots:
     void onQueryV() { issueCommands({SqafVocab::makeCommand(0x00, 0x53)}, QStringLiteral("查询俯仰角")); }
 
     // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafVocab::withinTravel / startOf）。
-    void onGoAngle()
-    {
-        issue(SqafMoveMeta{.pan = hAngle_.value(), .tilt = vAngle_.value()},
-              QString("前往角度 (%1°, %2°)").arg(hAngle_.value(), 0, 'f', 2).arg(vAngle_.value(), 0, 'f', 2));
-    }
+    // 族级那三个动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
+    void onGoGimbal() { goGimbal(); }
+    void onGoWorld() { goWorld(); }
+    void onStopMotion() { stopMotion(); }
     void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
     void onDirUp() { issueMove(SqafVocab::Up, 0, speedV()); }
     void onDirRightUp() { issueMove(SqafVocab::RightUp, speedH(), speedV()); }
@@ -189,7 +194,7 @@ public slots:
     void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
     void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
     void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
-    void onStop() { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); } // 与族级收集器的停机指令同一份
+    void onStop() { issueStop(); } // 九宫格松手即停；与族级收集器的停机指令同一份
 
 private:
     // ── 本官邸那两份 .qml（2026-09-21：视强是第一台迁过来的）────────────────────────
@@ -202,6 +207,14 @@ private:
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/SqafControl.qml"));
     }
+
+    // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
+    // 本卡的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
+    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    {
+        issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()}, what);
+    }
+    void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
 
     [[nodiscard]] CollapsibleSection *makeConnectionSection() override
     {
@@ -252,20 +265,11 @@ private:
         connect(center, &QToolButton::clicked, this, &SqafDevice::onStop);
         section->addLayout(grid);
 
+        // 角度目标与「前往 / 停止」2026-09-21 上收到族层那块「状态与定位」，本分区只剩本卡特有的。
         auto *form = new QFormLayout;
         addParamRow(form, hSpeed_);
         addParamRow(form, vSpeed_);
-        addParamRow(form, hAngle_);
-        addParamRow(form, vAngle_);
         section->addLayout(form);
-        auto *goAngle = new QPushButton(QStringLiteral("前往角度"));
-        auto *stopNow = new QPushButton(QStringLiteral("立即停止"));
-        auto *testButtons = new QHBoxLayout;
-        testButtons->addWidget(goAngle);
-        testButtons->addWidget(stopNow);
-        section->addLayout(testButtons);
-        connect(goAngle, &QPushButton::clicked, this, &SqafDevice::onGoAngle);
-        connect(stopNow, &QPushButton::clicked, this, &SqafDevice::onStop);
 
         // ── 云台指令 ──
         section->addSubtitle(QStringLiteral("云台指令"));
@@ -353,11 +357,7 @@ private:
                               SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
     IntParamForSlider vSpeed_{QStringLiteral("垂直速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
                               SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
-    DoubleParamForLineEdit hAngle_{QStringLiteral("水平角"), SqafConfig::angleDefault, SqafConfig::panMin,
-                                   SqafConfig::panMax, log().poster()};
-    DoubleParamForLineEdit vAngle_{QStringLiteral("俯仰角"), SqafConfig::angleDefault, SqafConfig::tiltMin,
-                                   SqafConfig::tiltMax, log().poster()};
-    IntParamForLineEdit preset_{QStringLiteral("预置位"), SqafConfig::presetDefault, SqafConfig::presetMin,
+IntParamForLineEdit preset_{QStringLiteral("预置位"), SqafConfig::presetDefault, SqafConfig::presetMin,
                                 SqafConfig::presetMax, log().poster()};
 };
 

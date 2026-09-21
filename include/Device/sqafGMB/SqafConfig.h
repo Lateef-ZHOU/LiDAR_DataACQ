@@ -24,7 +24,6 @@ namespace SqafConfig {
     static constexpr double panMax = 360.0;
     static constexpr double tiltMin = 0.0;  // 俯仰轴
     static constexpr double tiltMax = 90.0;
-    static constexpr double angleDefault = 0.0; // 云台角输入框默认值（°，两轴共用）
 
     // ── 任务期常量（官邸工厂实参填发）──────────────────────────
     // 角度判差阈值（°）：造斗时交给族级收集器，判"静止"（相邻两次采样）与"到位"（离目标）共用。TODO: 待调（接机）

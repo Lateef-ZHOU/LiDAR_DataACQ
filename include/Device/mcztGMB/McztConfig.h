@@ -33,7 +33,6 @@ static constexpr int expectedDurationMs = 60000; // TODO[接机]: 按实测行�
 static constexpr double panSpeedDefault = McztVocab::PanSpeedMax;   // °/s
 static constexpr double tiltSpeedDefault = McztVocab::TiltSpeedMax; // °/s
 static constexpr double speedStep = 0.1;        // 协议分辨率即最小步距
-static constexpr double angleDefault = 0.0;     // 角度输入框默认值（°，两轴共用）
 static constexpr double angleStep = 0.01;       // 协议分辨率即最小步距
 
 // ── 网口默认值（型号页直读）──────────────────────────────────────────────────

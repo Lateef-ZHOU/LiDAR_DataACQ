@@ -88,18 +88,35 @@ RowLayout {
     }
 
     // ── 单值滑块（整数档与实数档同一形）──
+    //
+    // **不给 stepSize**（2026-09-21 用户：两个云台的滑块长得不一样）：FluentWinUI3 只要 stepSize
+    // 非零就在轨道上下各画一排刻度（`__isDiscrete = stepSize >= EPSILON`，画 floor(steps)+1 个）——
+    // 视强 62 格画得密密麻麻，铭辰 400 格糊成两条实线，观感对不上。
+    // **对齐改由参数对象做**（它本来就按步长取整），拖动时把吸附后的值写回滑块，视觉上照样一格一格走。
+    //
+    // 另：滑块的 value **不能用声明式绑定**——用户一拖，Qt 就把 value 当成赋值、绑定当场断掉，
+    // 此后程序改值界面再也不跟。故出生时赋一次、此后接 skinChanged 手动同步（按住时不同步，免得跟手抖）。
     RowLayout {
         visible: root.param.kind === "slider"
         Layout.fillWidth: true
         spacing: 6
         Slider {
+            id: single
             Layout.fillWidth: true
             from: root.param.kind === "slider" ? root.param.minimum : 0
             to: root.param.kind === "slider" ? root.param.maximum : 1
-            stepSize: root.param.kind === "slider" ? root.param.stepSize : 1
-            snapMode: Slider.SnapAlways
-            value: root.param.kind === "slider" ? root.param.value : 0
-            onMoved: root.param.slide(value)
+            onMoved: {
+                root.param.slide(value)
+                value = root.param.value // 吸附回格点
+            }
+            Component.onCompleted: if (root.param.kind === "slider") value = root.param.value
+            Connections {
+                target: root.param
+                function onSkinChanged() {
+                    if (!single.pressed && root.param.kind === "slider")
+                        single.value = root.param.value
+                }
+            }
         }
         Label {
             // 读数由参数对象格式化（整数档不留小数、0.1 步长留一位）——界面不猜
@@ -111,20 +128,36 @@ RowLayout {
     }
 
     // ── 双头滑块（Widgets 时代要自己手搓 RangeSlider，Quick Controls 自带）──
+    // 不给 stepSize 的理由同上；两头各自吸附回格点。
     RowLayout {
         visible: root.param.kind === "range-slider"
         Layout.fillWidth: true
         spacing: 6
         RangeSlider {
+            id: pair
             Layout.fillWidth: true
             from: root.param.kind === "range-slider" ? root.param.minimum : 0
             to: root.param.kind === "range-slider" ? root.param.maximum : 1
-            stepSize: 1
-            snapMode: RangeSlider.SnapAlways
-            first.value: root.param.kind === "range-slider" ? root.param.lowerValue : 0
-            second.value: root.param.kind === "range-slider" ? root.param.upperValue : 1
-            first.onMoved: root.param.slide(Math.round(first.value), Math.round(second.value))
-            second.onMoved: root.param.slide(Math.round(first.value), Math.round(second.value))
+            first.onMoved: {
+                root.param.slide(Math.round(first.value), Math.round(second.value))
+                pair.sync()
+            }
+            second.onMoved: {
+                root.param.slide(Math.round(first.value), Math.round(second.value))
+                pair.sync()
+            }
+            function sync() {
+                first.value = root.param.lowerValue
+                second.value = root.param.upperValue
+            }
+            Component.onCompleted: if (root.param.kind === "range-slider") sync()
+            Connections {
+                target: root.param
+                function onSkinChanged() {
+                    if (!pair.first.pressed && !pair.second.pressed && root.param.kind === "range-slider")
+                        pair.sync()
+                }
+            }
         }
         Label {
             text: root.param.kind === "range-slider"

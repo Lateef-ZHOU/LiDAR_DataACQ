@@ -1,5 +1,7 @@
-// SqafControl —— 视强云台的「设备控制」分区：九宫格点动 + 角度 + 云台指令 + 族级的安装标定。
+// SqafControl —— 视强云台的「设备控制」分区：**只剩本卡特有的**——九宫格点动 + 速度 + 云台指令。
 //
+// 角度目标、前往云台系 / 世界系、立即停止、安装标定 2026-09-21 全部上收到族层那块「状态与定位」
+// （GimbalSection.qml）——每台云台都有的东西不该两边各写一份。
 // 九宫格：按下发、松开停（与 Widgets 版 QToolButton 的 pressed / released 同语义）。
 import QtQuick
 import QtQuick.Controls
@@ -24,7 +26,7 @@ Section {
         onReleased: root.device.onStop()
     }
 
-    Label { text: qsTr("方向与角度"); font.bold: true }
+    Label { text: qsTr("方向点动"); font.bold: true }
 
     // Grid（不是 GridLayout）：格子尺寸自己说了算，整块居中摆
     Item {
@@ -53,15 +55,6 @@ Section {
 
     ParamRow { param: root.device.hSpeed }
     ParamRow { param: root.device.vSpeed }
-    ParamRow { param: root.device.hAngle }
-    ParamRow { param: root.device.vAngle }
-
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-        Button { Layout.fillWidth: true; text: qsTr("前往角度"); onClicked: root.device.onGoAngle() }
-        Button { Layout.fillWidth: true; text: qsTr("立即停止"); onClicked: root.device.onStop() }
-    }
 
     Label { text: qsTr("云台指令"); font.bold: true; Layout.topMargin: 6 }
 
@@ -82,7 +75,4 @@ Section {
         Button { Layout.fillWidth: true; text: qsTr("查询水平角");   onClicked: root.device.onQueryH() }
         Button { Layout.fillWidth: true; text: qsTr("查询俯仰角");   onClicked: root.device.onQueryV() }
     }
-
-    // 族层那一段：官邸把它组合进自己这块分区的末尾（见 GimbalCalibration.qml 头注）
-    GimbalCalibration { device: root.device }
 }

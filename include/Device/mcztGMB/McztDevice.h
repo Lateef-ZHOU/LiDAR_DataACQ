@@ -65,18 +65,22 @@ class McztDevice final : public GMBDevice<PcapHandle>
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
     Q_PROPERTY(QObject *panSpeed READ panSpeedParam CONSTANT)
     Q_PROPERTY(QObject *tiltSpeed READ tiltSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *worldAzimuth READ worldAzimuthParam CONSTANT)
-    Q_PROPERTY(QObject *worldElevation READ worldElevationParam CONSTANT)
-    Q_PROPERTY(QObject *pan READ panParam CONSTANT)
-    Q_PROPERTY(QObject *tilt READ tiltParam CONSTANT)
     Q_PROPERTY(QObject *panScan READ panScanParam CONSTANT)
     Q_PROPERTY(QObject *tiltScan READ tiltScanParam CONSTANT)
+    // 族级那几个（安装标定 / 两组目标角）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化
     Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
     Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
     Q_PROPERTY(QObject *mountRoll READ mountRollParam CONSTANT)
+    Q_PROPERTY(QObject *targetPan READ targetPanParam CONSTANT)
+    Q_PROPERTY(QObject *targetTilt READ targetTiltParam CONSTANT)
+    Q_PROPERTY(QObject *targetAzimuth READ targetAzimuthParam CONSTANT)
+    Q_PROPERTY(QObject *targetElevation READ targetElevationParam CONSTANT)
 
 public:
-    explicit McztDevice(QObject *parent = nullptr) : GMBDevice(parent)
+    // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
+    explicit McztDevice(QObject *parent = nullptr)
+        : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
+                    McztVocab::TiltAngleMax, parent)
     {
         // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
@@ -86,10 +90,6 @@ public:
     [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] QObject *panSpeedParam() { return &panSpeed_; }
     [[nodiscard]] QObject *tiltSpeedParam() { return &tiltSpeed_; }
-    [[nodiscard]] QObject *worldAzimuthParam() { return &worldAzimuth_; }
-    [[nodiscard]] QObject *worldElevationParam() { return &worldElevation_; }
-    [[nodiscard]] QObject *panParam() { return &pan_; }
-    [[nodiscard]] QObject *tiltParam() { return &tilt_; }
     [[nodiscard]] QObject *panScanParam() { return &panScan_; }
     [[nodiscard]] QObject *tiltScanParam() { return &tiltScan_; }
 
@@ -177,38 +177,22 @@ private:
 // （qml/McztConnection.qml / qml/McztControl.qml；按名绑定的耦合关在型号夹内部——
 // QML 与官邸同作者、同目录、一起改）。
 public slots:
-    void onGoWorld()
-    {
-        const auto target = WorldModel::at(worldAzimuth_.value(), worldElevation_.value());
-        if (!target)
-        {
-            log().post(QStringLiteral("目标角度不在世界系定义域内"));
-            return;
-        }
-        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗；速度取本页输入。
-        const auto pose = gimbalOf(*target);
-        if (!pose)
-        {
-            log().post(QStringLiteral("前往失败：这个世界角解不出云台位形"));
-            return;
-        }
-        issue(McztPanMeta::position(pose->pan(), panSpeed_.value()),
-              McztTiltMeta::position(pose->tilt(), tiltSpeed_.value()),
-              QString("前往世界角（方位 %1°，高度 %2°）→ 云台（水平 %3°，俯仰 %4°）")
-                  .arg(worldAzimuth_.value(), 0, 'f', 2)
-                  .arg(worldElevation_.value(), 0, 'f', 2)
-                  .arg(pose->pan(), 0, 'f', 2)
-                  .arg(pose->tilt(), 0, 'f', 2));
-    }
+    // 族级那三个动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
+    void onGoGimbal() { goGimbal(); }
+    void onGoWorld() { goWorld(); }
+    void onStopMotion() { stopMotion(); }
+
+    // **单轴前往是本卡特有的**（视强的角度定位只能两轴一起），故留在本官邸那块分区；
+    // 目标角直接用族里那一对，不另立一份输入框。
     void onGoPan()
     {
-        issue(McztPanMeta::position(pan_.value(), panSpeed_.value()), McztTiltMeta::hold(),
-              QString("前往水平 %1°").arg(pan_.value(), 0, 'f', 2));
+        issue(McztPanMeta::position(targetPan(), panSpeed_.value()), McztTiltMeta::hold(),
+              QString("只走水平 %1°").arg(targetPan(), 0, 'f', 2));
     }
     void onGoTilt()
     {
-        issue(McztPanMeta::hold(), McztTiltMeta::position(tilt_.value(), tiltSpeed_.value()),
-              QString("前往垂直 %1°").arg(tilt_.value(), 0, 'f', 2));
+        issue(McztPanMeta::hold(), McztTiltMeta::position(targetTilt(), tiltSpeed_.value()),
+              QString("只走垂直 %1°").arg(targetTilt(), 0, 'f', 2));
     }
     void onPanScan()
     {
@@ -225,9 +209,18 @@ public slots:
         issue(McztPanMeta::hold(), McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value()),
               QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2));
     }
-    void onStopMotion() { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
+
 
 private:
+    // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
+    // 两轴同时定位，速度取本页那两个滑块。组包前查行程与造斗同一道 McztVocab::withinTravel。
+    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    {
+        issue(McztPanMeta::position(target.pan(), panSpeed_.value()),
+              McztTiltMeta::position(target.tilt(), tiltSpeed_.value()), what);
+    }
+    void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
+
     // ── 本官邸那两份 .qml（2026-09-21：铭辰是第二台迁过来的）────────────────────────
     [[nodiscard]] QUrl connectionQml() const override
     {
@@ -261,18 +254,13 @@ private:
         addParamRow(speedForm, tiltSpeed_);
         section->addLayout(speedForm);
 
-        section->addSubtitle(QStringLiteral("前往"));
-        auto *goForm = new QFormLayout;
-        addParamRow(goForm, worldAzimuth_);
-        addParamRow(goForm, worldElevation_);
-        goForm->addRow(button(QStringLiteral("前往世界角"), &McztDevice::onGoWorld));
-        addParamRow(goForm, pan_);
-        addParamRow(goForm, tilt_);
+        // 两组目标角与「前往世界角」2026-09-21 上收到族层那块「状态与定位」；本分区只留**本卡特有的**
+        // 单轴前往（视强的角度定位只能两轴一起），目标角读族里那一对。
+        section->addSubtitle(QStringLiteral("单轴前往"));
         auto *axisButtons = new QHBoxLayout;
-        axisButtons->addWidget(button(QStringLiteral("前往水平"), &McztDevice::onGoPan));
-        axisButtons->addWidget(button(QStringLiteral("前往垂直"), &McztDevice::onGoTilt));
-        goForm->addRow(axisButtons);
-        section->addLayout(goForm);
+        axisButtons->addWidget(button(QStringLiteral("只走水平"), &McztDevice::onGoPan));
+        axisButtons->addWidget(button(QStringLiteral("只走垂直"), &McztDevice::onGoTilt));
+        section->addLayout(axisButtons);
 
         section->addSubtitle(QStringLiteral("扇扫与循环"));
         auto *scanForm = new QFormLayout;
@@ -301,10 +289,6 @@ private:
             log().post(QStringLiteral("已下发：") + what);
     }
 
-    // 世界系角度输入范围的事实源：世界模型（三正交轴虚拟云台）的关节作动范围。"云台够不够得着"由族基
-    // gimbalOf 换位形、再由直发前的 withinTravel 把关（超行程不发），输入框只管世界系自身的定义域。
-    static inline const WorldModel kWorld{};
-
     // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
     // 量程直读协议词典 McztVocab（方位 0~360°、俯仰 -2~+92°、速度 0~40 / 0~2 °/s），默认值读本夹宪法。
     // 范围由官邸按协议定，与 PanTiltModel 的位形范围互不抄数（2026-09-15 用户："小解耦"）。
@@ -321,14 +305,6 @@ private:
     DoubleParamForSlider tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
                                     McztConfig::speedStep, McztVocab::TiltSpeedMax, McztConfig::speedStep,
                                     log().poster()};
-    DoubleParamForLineEdit worldAzimuth_{QStringLiteral("世界方位（°）"), McztConfig::angleDefault,
-                                         kWorld.axis(0).min(), kWorld.axis(0).max(), log().poster()};
-    DoubleParamForLineEdit worldElevation_{QStringLiteral("世界高度（°）"), McztConfig::angleDefault,
-                                           kWorld.axis(1).min(), kWorld.axis(1).max(), log().poster()};
-    DoubleParamForLineEdit pan_{QStringLiteral("水平角（°）"), McztConfig::angleDefault, McztVocab::PanAngleMin,
-                                McztVocab::PanAngleMax, log().poster()};
-    DoubleParamForLineEdit tilt_{QStringLiteral("俯仰角（°）"), McztConfig::angleDefault, McztVocab::TiltAngleMin,
-                                 McztVocab::TiltAngleMax, log().poster()};
     DualDoubleParamForLineEdit panScan_{QStringLiteral("水平扇扫（°）"),
                                         QStringLiteral("起点"), 30.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
                                         QStringLiteral("终点"), 150.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
