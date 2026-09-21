@@ -118,10 +118,13 @@ public:
     virtual void stop(const std::weak_ptr<const DeviceLock> &) {}
 
 protected:
-    // [主] 归还锁 + **喊一声**（槽空时是空动作，不喊）：协程收尾的归还回执促的就是它。
-    // 断开级联与析构兜底都**不走本口**，走静默的 dropLock——那两处要喊的不是「空闲」
-    // （见 Device::onConnectionChanged 与 ~DeviceBase）。
-    void releaseLock();
+    // [主] 归还锁 + **喊一声**：**验锁进门**（lockMatches：空闲，或出示的正是持有者的令牌），
+    // 槽本来就空则是空动作、不喊（与 tryLock 的空判对称：重复释放不重复喊）。
+    // 协程收尾的归还回执促的就是它，回执把自己那枚令牌原样出示回来——**期间已易主由
+    // lockMatches 当场挡下**（槽里换成了别人的活令牌，owner 不等），回执遂不必自带核对。
+    // 断开级联与析构兜底都**不走本口**：它们要无条件收锁、且要喊的不是「空闲」
+    // （见 Device::onConnectionChanged 与 ~DeviceBase），走静默的 dropLock。
+    void releaseLock(const std::weak_ptr<const DeviceLock> &lock);
 
     // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
     void dropLock() noexcept;
@@ -140,13 +143,14 @@ protected:
     }
 
 private:
-    // 槽里放的**就是这一枚令牌吗**（owner 恒等，不看死活）。`holdsLock({})` 即"槽是空的"。
-    // **与 lockMatches 的区别正在"空闲也算过"那一条**：归还回执被促调时令牌正在死，`lock_`
-    // 早已 expired，lockMatches 会对**任何**来者点头——包括"槽已空"和"期间已被别人锁上"。
-    // 本口只问身份：空槽无控制块，与任何非空来者 owner 必不等，遂如实答否。
-    [[nodiscard]] bool holdsLock(const std::weak_ptr<const DeviceLock> &p) const noexcept
+    // 槽里**有没有东西**——注意问的不是死活。
+    // **不能用 isLocked() 代替**：归还回执被促调那一拍令牌正在死，槽里明明还放着那枚令牌，
+    // 而 `expired()` 已为真；拿 isLocked() 判会把**唯一一次真放锁**当成空动作、一声不吭。
+    // 空 weak 无控制块，与另一个空 weak owner 恒等——这就是判据。
+    [[nodiscard]] bool lockSlotEmpty() const noexcept
     {
-        return !lock_.owner_before(p) && !p.owner_before(lock_);
+        const std::weak_ptr<const DeviceLock> none;
+        return !lock_.owner_before(none) && !none.owner_before(lock_);
     }
 
     DeviceLog log_; // 本台日志（值持有；派生层与 Handle 经 log() 取 const 引用，post 是 const）
@@ -179,28 +183,23 @@ inline bool DeviceBase::tryLock(std::weak_ptr<const DeviceLock> lock, QString ho
         return true;
     // **挂一枚归还回执**：令牌一死（协程 co_return 的 final_suspend / 帧亡）就促调它，
     // 于是"放锁"从一次悄无声息的弱指针过期变成一个**事件**——界面不必再靠点击时现问。
-    // 回执自带核对：促调那一拍 `lock_` 已 expired，故只能问身份（holdsLock），
-    // 否则"槽已空"与"期间已被别人锁上"两种情形都会被误放。
-    token->enroll(
-        [this, lock]
-        {
-            if (holdsLock(lock))
-                releaseLock();
-        });
+    // 回执把自己这枚令牌原样出示回来，核对由 releaseLock 的 lockMatches 统一做——
+    // "期间已被别人锁上"时槽里是别人的**活**令牌，owner 不等，当场挡下。
+    token->enroll([this, lock] { releaseLock(lock); });
     lock_ = std::move(lock);
     holder_ = std::move(holder);
     emit statusChanged(status()); // 占用者名字（status 读的就是刚写下的 holder_）
     return true;
 }
 
-inline void DeviceBase::releaseLock()
+inline void DeviceBase::releaseLock(const std::weak_ptr<const DeviceLock> &lock)
 {
-    // **放一把本来就不存在的锁 = 空动作，不喊**（2026-09-21 用户定案，与 tryLock 的空判对称）：
-    // 喊话是"锁态变了"的通知，不是"有人调过放锁"的回音。
-    // **判据是"槽里有没有东西"，不能用 isLocked()**：归还回执促调那一拍令牌正在死、`lock_` 已
-    // expired，`isLocked()` 是假——拿它判会把**唯一一次真放锁**当成空动作，一声不吭。
-    // `holdsLock({})` 问的是身份不是死活：空槽无控制块，恰与空来者 owner 相等。
-    if (holdsLock({}))
+    if (!lockMatches(lock))
+        return; // 不是持有者出示的令牌：不动别人的锁（"期间已易主"在此当场挡下）
+    // **放一把本来就不存在的锁 = 空动作，不喊**（与 tryLock 的空判对称）：喊话是"锁态变了"的
+    // 通知，不是"有人调过放锁"的回音。**出示空令牌恒落入本支**——空令牌只在空闲设备上过得了
+    // lockMatches，而空闲设备的槽本就是空的，故"放一把空锁"与"重复释放"是同一件事，同一条路。
+    if (lockSlotEmpty())
         return;
     dropLock();
     emit statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
