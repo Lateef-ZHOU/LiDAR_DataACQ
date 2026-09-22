@@ -50,10 +50,13 @@ enum class TaskShape
 // ============================================================
 // BeamCompass — 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。
 //
-// 只画一份**计划预览**：各束位置、行进顺序（数字）、够不着的束（红 ×）、路径
-// （循环四轴按有无滑环画轮末续转 / 轮末回程，蛇形标"往复"）。
-// **不画运行进度**：任务不推送进度（用户 2026-09-14 定：状态靠点击时现问），故这里不存在"当前束"之类会过时的显示。
-// 数据由任务页算好喂进来，本类不认识设备。
+// 画两样东西：
+//   · **计划预览** —— 各束位置、行进顺序（数字）、够不着的束（红 ×）、路径
+//     （循环四轴按有无滑环画轮末续转 / 轮末回程，蛇形标"往复"）；
+//   · **运行进度**（2026-09-21 起）—— 当前正在走的那一束画成实心 + 光晕。
+//     从前不画，是因为任务不推进度、只能靠点击时现问，那样的显示必然过时；如今协程逐节点推
+//     `AcqTask::progressed`，这个显示才立得住（"会过时"是当初不画的**唯一**理由，理由没了就画）。
+// 两样都由任务页算好喂进来，本类不认识设备，也不认识任务。
 // ============================================================
 class BeamCompass final : public QWidget
 {
@@ -75,6 +78,16 @@ public:
         order_ = std::move(order);
         shape_ = shape;
         slipRing_ = slipRing;
+        update();
+    }
+
+    // 运行进度：现在走到第几束了（计划下标；−1 = 没在跑）。与 setPlan 分开传是因为两者节拍完全
+    // 不同——计划改一次管一整轮任务，当前束每一束都要动。
+    void setCurrent(const int beam)
+    {
+        if (current_ == beam)
+            return;
+        current_ = beam;
         update();
     }
 
@@ -188,13 +201,20 @@ protected:
         for (qsizetype i = 0; i < n; ++i)
         {
             const bool reach = i < reachable_.size() && reachable_[i];
+            const bool now = (i == current_); // 正在走的那一束
             const QColor bc = reach ? col : bad;
             const QPointF q = at(azimuths_[i], rp);
+            if (now) // 光晕 + 实心：**不另起一支颜色**，免得与"够不着"的红抢语义
+            {
+                p.setPen(QPen(bc, 1.5));
+                p.setBrush(Qt::NoBrush);
+                p.drawEllipse(q, 17, 17);
+            }
             p.setPen(QPen(bc, 2));
-            p.setBrush(base);
+            p.setBrush(now ? QBrush(bc) : QBrush(base));
             p.drawEllipse(q, 12, 12);
             p.setFont(bold);
-            p.setPen(bc);
+            p.setPen(now ? base : bc); // 实心底上反白
             const QString label = !reach    ? QStringLiteral("×")
                                   : ordered ? QString::number(order_.indexOf(i) + 1)
                                             : QString::number(i + 1);
@@ -210,6 +230,7 @@ private:
     double elevation_ = 0.0;
     QVector<bool> reachable_;
     QList<qsizetype> order_;
+    int current_ = -1; // 当前束的计划下标（−1 = 没在跑）
     TaskShape shape_ = TaskShape::Cycle;
     bool slipRing_ = false; // 这台云台有没有滑环（只影响轮末那一笔怎么画）
 };
@@ -225,8 +246,14 @@ private:
 // **设备状态全由事件驱动**（2026-09-21 用户定案）：每台设备的 `DeviceBase::statusChanged`（连上 /
 // 加锁 / 放锁 / 断开四个触发点）接到窗口的 refreshStates，那一口再调本页的同名口——本页遂**现问**
 // 每台设备的 status()，不自己维护一份状态、也不再收窗口汇总的"可用采集卡名单"。
-// 计划预览跟着一起重算（安装标定可能刚在设备页改过）。任务自己的运行状态仍不推送（用户 2026-09-14）：
-// 在点开始 / 停止与切页时刷新；不过协程收尾时会放锁，那一下的 statusChanged 顺带把本页也刷到。
+// 计划预览跟着一起重算（安装标定可能刚在设备页改过）。
+// **可选云台的状态写在下拉框的条目里**（2026-09-21 用户）：一拉开就把每台的空闲 / 被谁占 / 未连接
+// 一次看全，不必先点中一条再去下面找小字——那行小字换选时没人重写、显示的是上一台的状态，这个 bug
+// 随之结构性消失（"选中哪台"与"它什么状态"从此是同一控件的同一条文字）。
+// **运行进度**（2026-09-21 用户）：协程每走到一个节点推一发 `AcqTask::progressed`，本页存下来再落笔
+// ——状态行写"第几束 · 在做什么"、罗盘把当前束画成实心、计划表点亮那一行、"已采集"报次数。
+// 任务仍不推"结束"（理由见 AcqTask::progressed）：收尾必放锁，放锁的 statusChanged 会绕回本页，
+// 那时 running() 已为假，进度自会归零。
 // **计划预览与开始时建计划走同一条路**（2026-09-15 用户）：每束经族基 gimbalOf 换成云台位形（算上安装标定与逆运动学），
 // 再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。预览说够得着，开始时就够得着（标定没改的前提下）。
 // **行进顺序 = 输入顺序，人工排**（2026-09-16 用户删 sortTargets）：计划表列出每束换算后的云台角作参考。
@@ -243,11 +270,9 @@ public:
         auto *setup = new CollapsibleSection(QStringLiteral("任务设置"));
         type_->addItems({QStringLiteral("单轴"), QStringLiteral("循环四轴"), QStringLiteral("蛇形四轴")});
         type_->setCurrentIndex(static_cast<int>(TaskShape::Cycle));
-        gimbalState_->setForegroundRole(QPalette::PlaceholderText);
         auto *setupForm = new QFormLayout;
         setupForm->addRow(QStringLiteral("类型"), type_);
         setupForm->addRow(QStringLiteral("云台"), gimbal_);
-        setupForm->addRow(QString(), gimbalState_);
         setup->addLayout(setupForm);
         setup->addSubtitle(QStringLiteral("采集卡（可多选）"));
         setup->addLayout(cardList_);
@@ -297,6 +322,7 @@ public:
 
         auto *runForm = new QFormLayout;
         runForm->addRow(QStringLiteral("状态"), runState_);
+        runForm->addRow(QStringLiteral("已采集"), runDone_);
         runForm->addRow(QStringLiteral("拿锁范围"), runScope_);
         runForm->addRow(QStringLiteral("开始于"), runSince_);
         runScope_->setWordWrap(true);
@@ -338,6 +364,7 @@ public:
             connect(az, &DoubleParamForLineEdit::valueEdited, this, &TaskPage::refreshPlan);
         connect(start, &QPushButton::clicked, this, &TaskPage::onStart);
         connect(stop, &QPushButton::clicked, this, &TaskPage::onStop);
+        connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
 
         onTypeChanged();
         refreshRunState();
@@ -348,6 +375,7 @@ public:
     {
         gimbals_.emplace_back(gmb, name);
         gimbal_->addItem(name); // 第一台加进来时下拉框选中它，顺带触发一次预览
+        refreshGimbals();       // 条目文字里带状态，新条目也得先写上
     }
 
     void addCard(DAQDeviceBase &card, const QString &name)
@@ -370,10 +398,7 @@ public:
     void refreshStates()
     {
         refreshCards();
-        const int gi = gimbal_->currentIndex();
-        gimbalState_->setText(gi >= 0 && gi < static_cast<int>(gimbals_.size())
-                                  ? gimbals_[gi].first.get().device().status()
-                                  : QString());
+        refreshGimbals();
         refreshPlan();
         refreshRunState();
     }
@@ -450,6 +475,7 @@ private slots:
                 setCell(row, 3, reachable[i] ? degrees(config->pan()) : degrees(config->pan()) + QStringLiteral("（超行程）"));
             setCell(row, 4, config ? degrees(config->tilt()) : QStringLiteral("—"));
         }
+        highlightPlanRow(); // 表刚重建，当前束那一行的底色得再点一次
     }
 
     void onStart()
@@ -475,6 +501,7 @@ private slots:
 
         const auto az = azimuths();
         const double el = elevation_.value();
+        runBeams_ = beamCount(); // 束数随"开始"一起快照：右栏的类型运行中还能改，分母不能跟着跑
         switch (shape())
         {
         case TaskShape::Fixed:
@@ -504,6 +531,16 @@ private slots:
         emit runStateChanged();
     }
 
+    // 协程报到（AcqTask::progressed）：**先存再画**。存是必须的——设备一喊话窗口就重扫一遍本页，
+    // 那一路得按这份记录重画，否则每次重扫都把进度抹平。
+    void onProgressed(const int beam, const AcqTask::Phase phase, const int delivered)
+    {
+        beam_ = beam;
+        phase_ = phase;
+        delivered_ = delivered;
+        paintRun(true); // 有进度可推 ⟺ 它在跑；此刻不能现问 running()，理由见 paintRun
+    }
+
 private:
     [[nodiscard]] TaskShape shape() const { return static_cast<TaskShape>(type_->currentIndex()); }
     [[nodiscard]] int beamCount() const { return shape() == TaskShape::Fixed ? 1 : FourAxisPlan::kBeams; }
@@ -517,10 +554,70 @@ private:
         return list;
     }
 
+    // 现问一遍在不在跑（点开始 / 停止、切页、设备喊话都走这条）。没在跑就把进度记录清零——
+    // **任务不推"结束"那一发**：收尾必放锁，而放锁是事件，窗口重扫到这儿时 running() 已为假
+    // （详见 AcqTask::progressed 上方那段）。
     void refreshRunState()
     {
-        runState_->setText(task_.running() ? QStringLiteral("<span style='color:#9A5B13'>●</span> 运行中")
-                                           : QStringLiteral("<span style='color:#8A969C'>●</span> 空闲"));
+        if (!task_.running())
+        {
+            beam_ = -1;
+            phase_ = AcqTask::Phase::Idle;
+            delivered_ = 0;
+        }
+        paintRun(task_.running());
+    }
+
+    // 运行那一小块的**唯一落笔处**：状态行、已采集、罗盘当前束、计划表当前行。
+    // running 由调用方传而不在体内现问，是因为**协程体推的第一发进度发生在 `startXxx` 内部**
+    // ——协程是 eager 的，body 在 `coro_.reset(...)` 接手之前就跑到了第一个 step()，
+    // 那一拍 `task_.running()` 读到的还是上一个（空的）协程槽。有进度可推本身就是"在跑"的证据。
+    void paintRun(const bool running)
+    {
+        runState_->setText(running ? QStringLiteral("<span style='color:#9A5B13'>●</span> 运行中 · %1%2")
+                                         .arg(beamText(), phaseText(phase_))
+                                   : QStringLiteral("<span style='color:#8A969C'>●</span> 空闲"));
+        runDone_->setText(delivered_ > 0 ? QStringLiteral("%1 次").arg(delivered_) : QStringLiteral("—"));
+        compass_->setCurrent(beam_);
+        highlightPlanRow();
+    }
+
+    // 分母用**开始时快照下来的**束数，不用右栏当下的——类型下拉框运行中照样能改（UI 不做交互门控），
+    // 现问就会读到跟本次任务无关的数。单轴只有一束，"第 1/1 束"是废话，那种形状不写。
+    //
+    // **残余（明码记下）**：罗盘与计划表画的仍是**当下右栏**的预览，运行中改方位角 / 类型，
+    // 高亮就落在一张与在跑的任务不同的图上。这不是本次引入的——"预览即按当下参数真下单"是既有语义
+    // （右栏那行提示已写明"运行中改这里不影响本次"）。真要对齐，得让预览在运行期整个冻结，那是另一件事。
+    [[nodiscard]] QString beamText() const
+    {
+        return beam_ >= 0 && runBeams_ > 1 ? QStringLiteral("第 %1/%2 束 · ").arg(beam_ + 1).arg(runBeams_)
+                                           : QString();
+    }
+
+    [[nodiscard]] static QString phaseText(const AcqTask::Phase phase)
+    {
+        switch (phase)
+        {
+        case AcqTask::Phase::Moving:
+            return QStringLiteral("云台前往");
+        case AcqTask::Phase::Settling:
+            return QStringLiteral("沉降等待");
+        case AcqTask::Phase::Acquiring:
+            return QStringLiteral("采集中");
+        case AcqTask::Phase::Idle:
+            break;
+        }
+        return QStringLiteral("准备中"); // 在跑但还没进内循环：拿锁与逐卡 prepare 那一小段
+    }
+
+    // 把当前束那一行的底色点出来（只改底色、不动内容）。计划表一重建就得再调一次。
+    void highlightPlanRow()
+    {
+        const QBrush on(QColor(154, 91, 19, 40)); // 任务色的淡底，与罗盘同一支色
+        for (int row = 0; row < planTable_->rowCount(); ++row)
+            for (int col = 0; col < planTable_->columnCount(); ++col)
+                if (auto *item = planTable_->item(row, col))
+                    item->setBackground(row == beam_ ? on : QBrush());
     }
 
     void setCell(const int row, const int column, const QString &text)
@@ -537,6 +634,16 @@ private:
     {
         for (const auto &row : cards_)
             row.state->setText(row.card.get().device().status());
+    }
+
+    // 刷可选云台：**状态就写在条目文字里**（2026-09-21 用户）——下拉框一拉开，哪台空闲、哪台被谁
+    // 占着、哪台没连接一次看全，不必先点中一条再去别处找。事实源同样只有 DeviceBase::status 一处。
+    // `setItemText` 不动 currentIndex、也不发选择信号，故这一口随便刷，不会把用户的选择搅了。
+    void refreshGimbals()
+    {
+        for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
+            gimbal_->setItemText(i, QStringLiteral("%1 — %2").arg(gimbals_[i].second,
+                                                                  gimbals_[i].first.get().device().status()));
     }
 
     [[nodiscard]] static QLabel *heading(const QString &text)
@@ -570,8 +677,7 @@ private:
 
     // ── 控件（布局接管所有权）──
     QComboBox *type_ = new QComboBox;
-    QComboBox *gimbal_ = new QComboBox;
-    QLabel *gimbalState_ = new QLabel;
+    QComboBox *gimbal_ = new QComboBox; // 条目文字 = 显示名 + 状态（见 refreshGimbals）
     QVBoxLayout *cardList_ = new QVBoxLayout;
     QFormLayout *planForm_ = new QFormLayout;
     DirectoryPicker *saveDir_ = nullptr;
@@ -579,8 +685,16 @@ private:
     QTableWidget *planTable_ = new QTableWidget(0, 5);
     QLabel *planHint_ = new QLabel;
     QLabel *runState_ = new QLabel;
+    QLabel *runDone_ = new QLabel;
     QLabel *runScope_ = new QLabel;
     QLabel *runSince_ = new QLabel;
+
+    // 进度的这份记录 = AcqTask 推来的最近一发（没在跑时是出生态）。存着是为了让"设备喊话 → 窗口
+    // 重扫本页"那条路也能按原样重画，而不是把进度抹平。
+    int beam_ = -1;                               // 当前束的计划下标，−1 = 没在跑
+    AcqTask::Phase phase_ = AcqTask::Phase::Idle; // 在做什么
+    int delivered_ = 0;                           // 本次开始以来交付了几次
+    int runBeams_ = 0;                            // 开始那一刻的束数（"第 n/N 束"的分母，见 beamText）
 
     std::vector<std::pair<std::reference_wrapper<GMBDeviceBase>, QString>> gimbals_;
     std::vector<CardRow> cards_;

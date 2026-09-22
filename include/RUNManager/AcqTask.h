@@ -42,10 +42,12 @@
 //
 // **停止只有一种：立即停止**（2026-09-14 用户裁定：删掉"本轮采完后停止"——价值不高、状态维护成本高、易出 bug）。
 // 协程槽 reset → ~DeviceCoro 经令牌唤醒当前挂起的等待器 → 等待器析构撤单 → co_return → 放锁。
-// **本类仍不向界面推送结束**（没有"任务结束"信号，用户 2026-09-14 定）——但**界面已不会因此停在旧状态**：
+// **进度推、结束不推**（2026-09-21 用户要"任务运行进度显示"）：协程体每走到一个节点就 `step()` 一次，
+// 界面据 `progressed` 画当前束与阶段（详见该信号上方）。**结束仍不推**，理由是结构性的：
 // 协程无论怎么收尾都会放锁（后处理模块），而放锁如今是事件（DeviceBase::statusChanged），
-// 窗口收到就重扫一遍，顺带把任务页的运行状态也刷到。**没拿到锁就失败**的那条路除外：那一路压根没锁上、
-// 没人喊话，要到下次点击才看得到，原因在日志里。
+// 窗口收到就重扫一遍，那时 `running()` 已为假，进度自会归零——收尾落在**必经点**上，
+// 而不是在协程体的十来个 co_return 各补一发。**没拿到锁就失败**的那条路也补齐了：
+// 那一路压根没推过进度，且 `startXxx` 返回后任务页当场就刷一次，原因同时在日志里。
 //
 // **落盘**：saveRoot 空 = 不落盘。会话目录名 = 该组开始时刻 + **该卡的 objectName**（装配根起的 ASCII 标识，
 // 如 LidarQ450）——同一任务两台同型号卡从此不撞名。
@@ -57,8 +59,20 @@
 // ============================================================
 class AcqTask final : public QObject
 {
+    Q_OBJECT
+
 public:
     using Cards = std::vector<std::reference_wrapper<DAQDeviceBase>>;
+
+    // 内循环走到哪一步了（界面画进度用）——枚举顺序就是一束的走法。
+    enum class Phase
+    {
+        Idle,      // 没在跑；或刚开始、还没进内循环（拿锁与逐卡 prepare 那一小段）
+        Moving,    // 云台前往
+        Settling,  // 沉降等待
+        Acquiring, // 全部卡同采 → 交付
+    };
+    Q_ENUM(Phase)
 
     // name = 任务名（拿锁时作占用者名字）；showMsg = 任务日志出口（任务页给）。
     AcqTask(QString name, std::function<void(const QString &)> showMsg, QObject *parent = nullptr)
@@ -131,6 +145,22 @@ public:
         showMsg_("任务已停止");
     }
 
+signals:
+    // ── 运行进度（2026-09-21 用户：任务运行进度显示）──────────────────────────
+    // beam = 计划下标（定轴恒 0）、phase = 正在做什么、delivered = 本次开始以来交付了几次。
+    // **协程体是全栈唯一知道"走到哪了"的地方**，故由它在每个节点推一次；日志那条线本就写在同样的
+    // 位置，两者遂并进同一个出口 `step()`——不会一处改了另一处忘。
+    //
+    // **没有"任务结束"那一发**，这是刻意的：收尾要落在**必经点**上，而协程体里有十来个 co_return，
+    // 逐个补 emit 正是"协程函数返回 ≠ 协程结束"那条教训要避开的写法。真正的必经点已经有事件了——
+    // 协程无论怎么收尾都会放锁（promise 的后处理模块），而放锁即 `DeviceBase::statusChanged`，
+    // 窗口收到就重扫一遍，那时 `running()` 已为假，界面自会把进度归零（含"没拿到锁"那条路：
+    // 那一路压根没推过进度，且 startXxx 返回后任务页当场就刷）。
+    //
+    // **`delivered` 是定轴任务唯一会动的那个量**：它的 beam 恒 0、phase 恒在采集上打转，
+    // 没有这个计数，界面看上去就是死的。
+    void progressed(int beam, AcqTask::Phase phase, int delivered);
+
 private:
     using DaqOrders = RunAwaiter<DAQDeviceBase>::Orders;
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
@@ -148,7 +178,17 @@ private:
             showMsg_("至少选一张采集卡");
             return false;
         }
+        delivered_ = 0; // 计数随每次开始清零——本口是三个入口的必经处
         return true;
+    }
+
+    // 报一次进度：推 (束, 阶段, 已交付)，msg 非空时顺带写一条日志。
+    // **进度与日志同出一口**：它们说的本就是同一件事，分两处写迟早要分家。
+    void step(const int beam, const Phase phase, const QString &msg = {})
+    {
+        if (!msg.isEmpty())
+            showMsg_(msg);
+        emit progressed(beam, phase, delivered_);
     }
 
     [[nodiscard]] bool planValid(const bool valid)
@@ -230,7 +270,8 @@ private:
         // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是云台系目标角——斗自报。
         const auto &c = plan.target();
         const auto g = c->target();
-        showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
+        step(0, Phase::Moving,
+             QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
         const auto moved = co_await RunAwaiter{lock, gmb, c};
         if (moved.empty())
         {
@@ -239,7 +280,7 @@ private:
         }
         if (settleSec > 0)
         {
-            showMsg_(QString("沉降等待 (%1 秒)...").arg(settleSec));
+            step(0, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
             if (!co_await SleepAwaiter(lock, settleSec * 1000)) // falsy = 没睡满 = 被打断
             {
                 showMsg_("沉降等待被取消");
@@ -250,7 +291,8 @@ private:
         const QDateTime sessionTime = QDateTime::currentDateTime(); // 一次凝视 = 一个会话
         while (true)
         {
-            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            step(0, Phase::Acquiring,
+                 QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
@@ -258,6 +300,7 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, gmb, saveRoot, sessionTime, /*sync=*/false);
+            ++delivered_; // 计数只在交付处加；下一次 step() 顺带把新值推出去
         }
     }
 
@@ -282,19 +325,25 @@ private:
             const bool sync = (i == FourAxisPlan::kBeams - 1); // 末束成组
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
-            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
+            step(i, Phase::Moving,
+                 QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{lock, gmb, c};
             if (moved.empty())
             {
                 showMsg_("云台 失败 / 设备断开 / 任务停止");
                 co_return false;
             }
-            if (settleSec > 0 && !co_await SleepAwaiter(lock, settleSec * 1000))
+            if (settleSec > 0)
             {
-                showMsg_("沉降等待被取消");
-                co_return false;
+                step(i, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
+                if (!co_await SleepAwaiter(lock, settleSec * 1000))
+                {
+                    showMsg_("沉降等待被取消");
+                    co_return false;
+                }
             }
-            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            step(i, Phase::Acquiring,
+                 QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
@@ -302,6 +351,7 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
+            ++delivered_; // 计数只在交付处加；下一次 step() 顺带把新值推出去
             if (sync)
                 sessionTime = QDateTime::currentDateTime(); // 一组一个会话目录
         }
@@ -324,26 +374,32 @@ private:
             co_return false;
 
         QDateTime sessionTime = QDateTime::currentDateTime();
-        int i = 0, step = 1;
+        int i = 0, stride = 1; // stride 不叫 step：那个名字归上面报进度的那口成员函数
         for (bool first = true;; first = false)
         {
             // 首束不发同步位：环这时还没写满 kBeams 格，发了就是拿半组去反演。
             const bool sync = !first && (i == 0 || i == FourAxisPlan::kBeams - 1);
             const auto &c = plan[i];
             const auto g = c->target(); // 云台系目标角（斗自报）
-            showMsg_(QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
+            step(i, Phase::Moving,
+                 QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
             const auto moved = co_await RunAwaiter{lock, gmb, c};
             if (moved.empty())
             {
                 showMsg_("云台 失败 / 设备断开 / 任务停止");
                 co_return false;
             }
-            if (settleSec > 0 && !co_await SleepAwaiter(lock, settleSec * 1000))
+            if (settleSec > 0)
             {
-                showMsg_("沉降等待被取消");
-                co_return false;
+                step(i, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
+                if (!co_await SleepAwaiter(lock, settleSec * 1000))
+                {
+                    showMsg_("沉降等待被取消");
+                    co_return false;
+                }
             }
-            showMsg_(QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+            step(i, Phase::Acquiring,
+                 QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
@@ -351,14 +407,15 @@ private:
                 co_return false;
             }
             deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
+            ++delivered_; // 计数只在交付处加；下一次 step() 顺带把新值推出去
             if (sync)
                 sessionTime = QDateTime::currentDateTime();
             // 端点掉头：末束 → 往下，0 → 往上。
             if (i == FourAxisPlan::kBeams - 1)
-                step = -1;
+                stride = -1;
             else if (i == 0)
-                step = 1;
-            i += step;
+                stride = 1;
+            i += stride;
         }
     }
 
@@ -367,6 +424,7 @@ private:
 
     const QString name_; // 任务名：拿锁时作占用者名字
     const std::function<void(const QString &)> showMsg_;
+    int delivered_ = 0; // 本次开始以来交付了几次（ready() 清零、deliver 后加一）[仅主]
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。
     std::unique_ptr<DeviceCoro> coro_;
 };
