@@ -27,11 +27,25 @@ ApplicationWindow {
     required property var workbench
 
     visible: true
-    width: 1440
-    height: 900
-    x: Screen.width / 2 - width / 2
-    y: Screen.height / 2 - height / 2
     title: qsTr("LiDAR 数据采集系统 V7.00")
+
+    // 默认大小：高度按**可用桌面区**夹一下（减掉任务栏），写死 900 会让窗口有一截压在任务栏
+    // 底下。留 60 的余量，居中后上下各空 30。
+    //
+    // **`desktopAvailableWidth` 与 `desktopAvailableHeight` 不是一个尺度的东西**（本机实测：
+    // 单屏 1707×960，avail 报 4267×912）：`desktopAvailable*` 是**整个虚拟桌面**可用区的并集
+    // ——两块屏并排，宽跨了两块，高却因为等高而恰好等于单屏。所以**横向要用 `Screen.width`**，
+    // 拿 avail 的宽去算居中会把窗口推到第二块屏上。
+    width: Math.min(1440, Screen.width - 60)
+    height: Math.min(900, Screen.desktopAvailableHeight - 60)
+
+    // **摆位只做一次，不能写成绑定**：x / y 若绑在 width / height 上，用户一最大化，
+    // height 变了就把 y 重算一遍 —— 于是最大化之后顶上空出一条。看着像布局 bug，
+    // 其实是那条绑定还活着，在跟窗口管理器抢位置。
+    Component.onCompleted: {
+        x = Screen.virtualX + (Screen.width - width) / 2
+        y = Screen.virtualY + (Screen.desktopAvailableHeight - height) / 2
+    }
 
     ColumnLayout {
         id: col

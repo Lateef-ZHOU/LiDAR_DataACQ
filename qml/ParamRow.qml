@@ -60,7 +60,11 @@ GridLayout {
         Layout.fillWidth: root.labelAbove
         Layout.alignment: root.labelAbove ? Qt.AlignLeft : Qt.AlignVCenter
         elide: Text.ElideRight
-        ToolTip.visible: hovered.hovered && truncated
+        // **`visible &&` 那一项非加不可**（2026-09-22）：页面栈里非当前的那几页是藏起来的，
+        // 而它们里头的控件若在藏起来之前恰好被鼠标扫过，`hovered` 就**再也收不到离开事件**
+        // ——气泡挂在窗口的 overlay 上，于是一直赖在屏幕上不走（实测：启动后一个「以太网 6」
+        // 的提示悬在别的页面上方）。`Item.visible` 是**实效可见性**，祖先藏了它就是假，正好用来收口。
+        ToolTip.visible: visible && hovered.hovered && truncated
         ToolTip.text: text
         HoverHandler { id: hovered }
     }
@@ -79,7 +83,7 @@ GridLayout {
                 Layout.preferredWidth: 10 // 平分右半边，不让内容撑宽
                 text: root.param.texts[index]
                 placeholderText: root.param.hints[index] ?? ""
-                ToolTip.visible: hovered && (root.param.names[index] ?? "") !== ""
+                ToolTip.visible: visible && hovered && (root.param.names[index] ?? "") !== ""
                 ToolTip.text: root.param.names[index] ?? ""
                 onEditingFinished: root.param.commit(index, text)
             }
@@ -92,7 +96,7 @@ GridLayout {
             model: visible ? root.param.options : []
             currentIndex: visible ? root.param.index : -1
             onActivated: (i) => root.param.select(i)
-            ToolTip.visible: hovered && (root.param.tip ?? "") !== ""
+            ToolTip.visible: visible && hovered && (root.param.tip ?? "") !== ""
             ToolTip.text: root.param.tip ?? ""
         }
 
