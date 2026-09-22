@@ -50,7 +50,11 @@ ApplicationWindow {
     ColumnLayout {
         id: col
         anchors.fill: parent
-        spacing: 0
+        // **四周留白**（2026-09-22 用户）：控件不许贴着窗口边，上下左右各留一圈。
+        // **只在这一处给**：页面那头（设备页 / 任务页）因此不必各自重复，将来新加的页也自动有；
+        // 分隔线跟着一起缩进，看着才像是有意为之，而不是没画到头。
+        anchors.margins: 10
+        spacing: 6
 
         // ══ 合集栏：两组（设备 / 任务），点哪个切到哪一页 ═══════════════════════
         // 新增设备 / 任务的入口还没有——不留点了没反应的按钮。
@@ -62,10 +66,6 @@ ApplicationWindow {
             id: bar
             Layout.fillWidth: true
             Layout.fillHeight: false
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.topMargin: 6
-            Layout.bottomMargin: 6
             spacing: 8
 
             // 一组标签。**两个 Repeater 跑同一份 pages、各自按 kind 过滤**：
