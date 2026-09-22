@@ -288,7 +288,7 @@ Item {
                     // "摆放与行为是两回事"）：Widgets 版靠改 label 文字 + 藏行，这里各是一个绑定。
                     PlanRow {
                         param: page.task.azimuth1
-                        labelText: page.fourAxis ? qsTr("方位角 1（°）") : qsTr("方位角（°）")
+                        labelText: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
                     }
                     PlanRow { param: page.task.azimuth2; visible: page.fourAxis }
                     PlanRow { param: page.task.azimuth3; visible: page.fourAxis }

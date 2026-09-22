@@ -92,7 +92,7 @@ public:
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
         // 参数一改就重算预览（与 Widgets 版接 valueEdited 等价）。**只接进计划的那五个**
-        // ——高度角与四个方位角；沉降 / 累积 / 落盘不改变"往哪指"，不必重算。
+        // ——世界高度角与四个世界方位角；停稳等待 / 累积 / 落盘不改变"往哪指"，不必重算。
         connect(&elevation_, &DoubleParamForLineEdit::valueEdited, this, &TaskPage::refreshPlan);
         for (auto *az : planParams())
             connect(az, &DoubleParamForLineEdit::valueEdited, this, &TaskPage::refreshPlan);
@@ -380,7 +380,7 @@ private:
         case AcqTask::Phase::Moving:
             return QStringLiteral("云台前往");
         case AcqTask::Phase::Settling:
-            return QStringLiteral("沉降等待");
+            return QStringLiteral("等待停稳");
         case AcqTask::Phase::Acquiring:
             return QStringLiteral("采集中");
         case AcqTask::Phase::Idle:
@@ -448,17 +448,17 @@ private:
     DeviceLog log_;
 
     // ── 参数（值由本类保管）──
-    DoubleParamForLineEdit elevation_{QStringLiteral("高度角（°）"), 60.0, kWorld.axis(1).min(), kWorld.axis(1).max(),
+    DoubleParamForLineEdit elevation_{QStringLiteral("世界高度角（°）"), 60.0, kWorld.axis(1).min(), kWorld.axis(1).max(),
                                       log_.poster()};
-    DoubleParamForLineEdit az0_{QStringLiteral("方位角 1（°）"), 0.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
+    DoubleParamForLineEdit az0_{QStringLiteral("世界方位角 1（°）"), 0.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
                                 log_.poster()};
-    DoubleParamForLineEdit az1_{QStringLiteral("方位角 2（°）"), 90.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
+    DoubleParamForLineEdit az1_{QStringLiteral("世界方位角 2（°）"), 90.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
                                 log_.poster()};
-    DoubleParamForLineEdit az2_{QStringLiteral("方位角 3（°）"), 180.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
+    DoubleParamForLineEdit az2_{QStringLiteral("世界方位角 3（°）"), 180.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
                                 log_.poster()};
-    DoubleParamForLineEdit az3_{QStringLiteral("方位角 4（°）"), 270.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
+    DoubleParamForLineEdit az3_{QStringLiteral("世界方位角 4（°）"), 270.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
                                 log_.poster()};
-    IntParamForLineEdit settle_{QStringLiteral("沉降（s）"), 2, 0, 600, log_.poster()};
+    IntParamForLineEdit settle_{QStringLiteral("停稳等待（s）"), 2, 0, 600, log_.poster()};
     IntParamForLineEdit accum_{QStringLiteral("累积时间（s，各卡）"), 10, 1, 3600, log_.poster()};
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log_.poster()};
 

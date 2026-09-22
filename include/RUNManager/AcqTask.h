@@ -32,7 +32,7 @@
 //   · 定轴  runFixed —— 到位一次，此后原地连续采集。永不发同步位（一个方位解不出风廓线），整条 run 一个会话；
 //   · 循环四轴 runCycle —— 0,1,2,3 循环，同步位打在末束。轮末跨零绕回近一圈；
 //   · 蛇形四轴 runSnake —— 0,1,2,3,2,1,0,… 往复，同步位打在两个端点（首束除外），省掉轮末那一跳。
-// 内循环：云台前往 → 沉降 → **全部采集卡同时开采、全部到齐**（RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
+// 内循环：云台前往 → 等停稳 → **全部采集卡同时开采、全部到齐**（RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
 // 三条各自成篇是自觉的取舍：子协程形当年被否过（一帧一令牌，子 promise 的令牌过不了 lockMatches）。
 //
 // **拿锁一次锁全体**：`LockRequest{任务名, {云台, 卡…}}` 交给协程的**准备模块**（promise 的构造函数），
@@ -69,7 +69,7 @@ public:
     {
         Idle,      // 没在跑；或刚开始、还没进内循环（拿锁与逐卡 prepare 那一小段）
         Moving,    // 云台前往
-        Settling,  // 沉降等待
+        Settling,  // 等云台停稳（**不叫「沉降」**：那是土力学的词，这里只是给云台一点缓冲把自己停住）
         Acquiring, // 全部卡同采 → 交付
     };
     Q_ENUM(Phase)
@@ -280,10 +280,10 @@ private:
         }
         if (settleSec > 0)
         {
-            step(0, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
+            step(0, Phase::Settling, QString("等待云台停稳 (%1 秒)...").arg(settleSec));
             if (!co_await SleepAwaiter(lock, settleSec * 1000)) // falsy = 没睡满 = 被打断
             {
-                showMsg_("沉降等待被取消");
+                showMsg_("等待停稳被取消");
                 co_return false;
             }
         }
@@ -335,10 +335,10 @@ private:
             }
             if (settleSec > 0)
             {
-                step(i, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
+                step(i, Phase::Settling, QString("等待云台停稳 (%1 秒)...").arg(settleSec));
                 if (!co_await SleepAwaiter(lock, settleSec * 1000))
                 {
-                    showMsg_("沉降等待被取消");
+                    showMsg_("等待停稳被取消");
                     co_return false;
                 }
             }
@@ -391,10 +391,10 @@ private:
             }
             if (settleSec > 0)
             {
-                step(i, Phase::Settling, QString("沉降等待 (%1 秒)...").arg(settleSec));
+                step(i, Phase::Settling, QString("等待云台停稳 (%1 秒)...").arg(settleSec));
                 if (!co_await SleepAwaiter(lock, settleSec * 1000))
                 {
-                    showMsg_("沉降等待被取消");
+                    showMsg_("等待停稳被取消");
                     co_return false;
                 }
             }
@@ -419,7 +419,7 @@ private:
         }
     }
 
-    // （内循环"前往 → 沉降 → 全卡同采 → 交付"在三条协程里各写一遍，**不抽成子协程**：取消铃登记在
+    // （内循环"前往 → 等停稳 → 全卡同采 → 交付"在三条协程里各写一遍，**不抽成子协程**：取消铃登记在
     //  当前挂起那一帧的令牌上，子协程帧的令牌不是外层拿锁的那一枚——一帧一令牌，同 RUNManager 时代的否决案。）
 
     const QString name_; // 任务名：拿锁时作占用者名字

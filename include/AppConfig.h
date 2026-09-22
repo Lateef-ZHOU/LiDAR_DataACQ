@@ -53,7 +53,7 @@ namespace AppConfig {
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
-        // settleSec（沉降等待）：2026-09-14 起为任务开始时的参数（AcqTask::start* 的 settleSec，任务页右栏给）。
+        // settleSec（等待云台停稳）：2026-09-14 起为任务开始时的参数（AcqTask::start* 的 settleSec，任务页右栏给）。
         // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFixedAxis
 
