@@ -94,6 +94,11 @@ ApplicationWindow {
             Label { text: qsTr("任务"); color: palette.placeholderText }
             Group { kind: "task" }
 
+            Rectangle { implicitWidth: 1; Layout.fillHeight: true; Layout.topMargin: 4; Layout.bottomMargin: 4; color: palette.mid }
+
+            Label { text: qsTr("存储"); color: palette.placeholderText }
+            Group { kind: "storage" }
+
             Item { Layout.fillWidth: true } // 把标签顶到左边
         }
 
