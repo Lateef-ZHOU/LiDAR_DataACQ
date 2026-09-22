@@ -11,7 +11,7 @@
 #include <QWidget>
 #include "Device/DeviceHub.h"
 #include "Workbench/CollectionBar.h"
-#include "Workbench/QmlDevicePage.h"
+#include "Workbench/QmlHost.h"
 #include "Workbench/TaskPage.h"
 
 // ============================================================
@@ -33,7 +33,7 @@
 //
 // **成员声明序 = 构造序，析构逆序**：
 //   hub_   先出生、后死——设备与它们的图表活得比页面长；
-//   页面   后出生、先死——页面析构时先把借来的图表摘出去（见 DevicePage / QmlDevicePage 类注），
+//   页面   后出生、先死——页面析构时先把借来的图表摘出去（见 DevicePage / QmlHost 类注），
 //          设备随后删自己的图表，无双删。测试协程如今住设备里，由设备自己在析构时收场。
 //
 // **设备页由本窗口的析构体手动删**（2026-09-21）：页面归页面栈（QMainWindow 的孙辈）所有，
@@ -80,7 +80,13 @@ public:
         card(hub_.hfnl(), QStringLiteral("国实采集卡"), QStringLiteral("网口 · HOM / CDL"));
         card(hub_.lidarq450(), QStringLiteral("国耀采集卡 450×200"), QStringLiteral("网口 · 常发流"));
         card(hub_.lidarq640(), QStringLiteral("国耀采集卡 640×128"), QStringLiteral("网口 · 常发流"));
-        taskTab_ = bar->addTask(QStringLiteral("采集任务"), QStringLiteral("一台云台 + 多张采集卡"), stack->addWidget(&taskPage_));
+        // 任务页也整页是 QML 了（2026-09-22）：本类只把那个 QObject 注进去，摆放全在 TaskPage.qml。
+        auto *taskBody = new QmlHost(
+            QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/TaskPage.qml")),
+            {{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&taskPage_))}});
+        pages_.emplace_back(taskBody); // 与设备页同列：由本类析构体提前删，见类注
+        taskTab_ = bar->addTask(QStringLiteral("采集任务"), QStringLiteral("一台云台 + 多张采集卡"),
+                                stack->addWidget(taskBody));
         connect(&taskPage_, &TaskPage::runStateChanged, this, &WorkbenchWindow::refreshStates);
         connect(bar, &CollectionBar::pageRequested, stack, &QStackedWidget::setCurrentIndex);
         connect(bar, &CollectionBar::pageRequested, this, &WorkbenchWindow::refreshStates);
@@ -89,17 +95,17 @@ public:
 
     ~WorkbenchWindow() override
     {
-        for (const auto &page : pages_) // 先于 hub_，理由见类注
+        for (const auto &page : pages_) // 先于 hub_ 与 taskPage_，理由见类注
             delete page.data();
     }
 
 private:
-    // **五台设备的页面内容如今全是 QML**（2026-09-21 迁完）：QmlDevicePage 只是个宿主，
+    // **五台设备的页面内容如今全是 QML**（2026-09-21 迁完）：QmlHost 只是个宿主，
     // 它仍是 QWidget，于是还能原样塞进现在这个页面栈——外壳自己迁 QML 是最后一步。
     void addPage(CollectionBar &bar, QStackedWidget &stack, DeviceBase &device, const QString &name,
                  const QString &sub)
     {
-        auto *body = new QmlDevicePage(device);
+        auto *body = new QmlHost(device);
         pages_.emplace_back(body);
         const int index = stack.addWidget(body);
         auto *tab = bar.addDevice(name, sub, index);
@@ -119,8 +125,8 @@ private:
     }
 
     DeviceHub hub_{this};
-    std::vector<QPointer<QWidget>> pages_; // 五个设备页（归页面栈删，但由本类析构体提前删——见类注）
-    TaskPage taskPage_; // 任务协程持设备引用：同样声明在 hub_ 之后、先于设备析构
+    std::vector<QPointer<QWidget>> pages_; // 五个设备页 + 任务页（归页面栈删，但由本类析构体提前删——见类注）
+    TaskPage taskPage_; // 任务协程持设备引用：同样声明在 hub_ 之后、先于设备析构（如今是 QObject，皮在 QML）
     CollectionTab *taskTab_ = nullptr; // 归合集栏布局
 
     // 合集栏标签与它对应的设备（刷状态用；标签归布局，设备归 hub_）。

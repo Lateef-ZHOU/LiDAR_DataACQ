@@ -18,7 +18,6 @@
 #include <QQuickItem>                                // 图表 item 的 QML 面（chartItems）
 #include <QUrl>
 #include "Params/ParamForLineEdit.h"
-#include "Params/ParamLayout.h"        // 安装标定输入框
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层

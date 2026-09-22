@@ -144,17 +144,14 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
         # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
-        ${CMAKE_SOURCE_DIR}/include/Workbench/QmlDevicePage.h  # 设备页宿主（内容整页 QML）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/QmlHost.h        # 一页 QML 的宿主（设备页 / 任务页共用）
         ${CMAKE_SOURCE_DIR}/qml/qtquickcontrols2.conf          # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/WorkbenchWindow.h
         ${CMAKE_SOURCE_DIR}/include/Workbench/CollectionBar.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/LogPanel.h
-        ${CMAKE_SOURCE_DIR}/include/Workbench/SideRail.h
+        ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 设备页右栏的自造件住设备栈（2026-09-14：分区由设备自己做，设备页只摆）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/CollapsibleSection.h
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapNetworkCard.h
-        ${CMAKE_SOURCE_DIR}/include/Device/Acq/DirectoryPicker.h
         # 图表 widget（DockWidget/ChartWidget 子目录）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/Wind2DChart.h
@@ -229,6 +226,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/ParamStrip.qml    # 几个参数并排一行（controlStrip 的对应物）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左绘图区、右分区栏
+        qml/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
         # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）
         qml/GimbalSection.qml
         # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台）
@@ -297,6 +295,10 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
         ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/RUNManager
+        # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>`
+        # 找声明类型的那个头（见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行
+        # 的 __has_include 假分支、编译期报"未声明的标识符"。BeamCompassItem.h 住这儿。
+        ${CMAKE_SOURCE_DIR}/include/Workbench
 )
 
 target_link_libraries(LiDAR_DataACQ PRIVATE

@@ -41,6 +41,10 @@ GridLayout {
     // 见 ParamStrip.qml）。两种摆法共用下面**同一套 kind 分支**——分支只写一遍。
     property bool labelAbove: false
     property int labelWidth: 120
+    // 提示词默认就是参数自报的那个。**只在"同一个参数在不同形状下叫法不同"时才覆写**
+    // （任务页单轴时第一个方位角不叫"方位角 1"）——那是行为不是摆放，故开在皮这一层，
+    // 而不是去改参数对象身上那份恒定的 label。
+    property string labelText: root.param.label ?? ""
 
     columns: labelAbove ? 1 : 2
     columnSpacing: 8
@@ -50,7 +54,7 @@ GridLayout {
     // 左栏 / 上方的提示词（勾选框没有——文字长在它自己身上）
     Label {
         visible: root.param.kind !== "bool"
-        text: root.param.label ?? ""
+        text: root.labelText
         // 不加粗：并排摆时分组小标题才是粗的，提示词再粗一层级就分不出来了
         Layout.preferredWidth: root.labelAbove ? -1 : root.labelWidth
         Layout.fillWidth: root.labelAbove
