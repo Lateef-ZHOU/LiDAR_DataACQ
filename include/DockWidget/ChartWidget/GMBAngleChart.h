@@ -182,5 +182,5 @@ signals:
     void appended(double tSec, double pan, double tilt, double azimuth, double elevation);
 
 private:
-    AngleChartItem *item_; // 本类独持（无 parent）；QML 挂它只是换 parent，摘还见 QmlDevicePage
+    AngleChartItem *item_; // 本类独持（无 parent）；QML 挂它只是换 parent，摘还见 Workbench 的析构
 };

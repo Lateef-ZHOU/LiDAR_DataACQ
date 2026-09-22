@@ -425,12 +425,12 @@ private:
 // ============================================================
 // VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
-// IS-A QWidget：竖直排列 [ Spec3DItem 撑满 + 底部控件条(距离门 / 频率值 / 功率谱范围 / 颜色图) ]。
+// **IS-A QObject**：只持绘图 item 与四个参数；[ 画布 + 控件条 ] 怎么摆在 qml/Spec3DView.qml 里。
 // **简单封装**：自持参数与最近一帧原始谱份额、摆控件；距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData。
 // 范围怎么执行（钳值、按下标转网格、z 刻度）全在面板。上层只造出来摆进中央区、把 worker 的谱信号接到 updateSpectrum。
 //
-// **2026-09-21 面板改成了 QQuickItem**（见 Spec3DItem 头注）：本类因此变成 QQuickWidget 宿主 + 控件条，
-// 对外 API 一字未改。外壳全迁 QML 之后本类也随 Widgets 一起改成 QObject 皮，那时控件条归 QML。
+// **2026-09-21 面板改成了 QQuickItem**（见 Spec3DItem 头注），同日本类也从 QWidget 改成 QObject：
+// 对外 API 一字未改，变的只是「谁来摆」。2026-09-22 外壳迁完 QML，这条路上再没有 QWidget。
 // ============================================================
 class VTK3DBase : public QObject {
     Q_OBJECT

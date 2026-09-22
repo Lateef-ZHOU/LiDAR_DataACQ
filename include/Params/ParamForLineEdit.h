@@ -75,7 +75,8 @@ public:
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QLineEdit *edit() const { return edit_; }
     // 控件出借口的统一形状（2026-09-20）：摆放归 Params/ParamLayout.h 的工厂，调用点因此从全仓 47 处
-    // 收敛到一处。**迁 QML 时这一族口连同工厂一起删**，值内核不动。
+    // 收敛到一处。**2026-09-22 工厂已随迁 QML 删除**（摆放归 qml/ParamRow.qml），这一族口遂全仓无人调用；
+    // **控件本身还不能删**——下拉 / 勾选 / 滑块三族的值就存在控件里，那是改造不是清理。
     [[nodiscard]] QList<QWidget *> editors() const { return {edit_}; }
 
     // ── QML 皮的读口（单值文本参数：一个字段，故 names 空、texts / hints 各一项）──

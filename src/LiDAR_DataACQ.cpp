@@ -2,9 +2,9 @@
 #include <QFont>
 #include <QIcon>
 #include <QQuickStyle>
-#include <QScreen>
+#include <QSurfaceFormat>
 #include <QQuickVTKItem.h>
-#include "Workbench/WorkbenchWindow.h"
+#include "Workbench/Workbench.h"
 
 int main(int argc, char *argv[]) {
     // **必须在 QApplication 之前**（2026-09-20 实测）：图表走 Qt Quick 场景图，而 VTK 的渲染器是
@@ -13,11 +13,23 @@ int main(int argc, char *argv[]) {
     // 并调好 surface format（从前我们手写过一行只切后端的，2026-09-21 起 3D 面板本身就是
     // QQuickVTKItem，直接用它自带的这口，少一份要维护的等价物）。
     QQuickVTKItem::setGraphicsApi();
-    // Qt Quick Controls 的样式（迁 QML 用）：FluentWinUI3 贴 Win11 观感，Qt 6.8 起自带。
+    // **自绘曲线的抗锯齿**：那几条粗线是摊成三角形画的（RHI 下 glLineWidth 一律按 1 处理），
+    // 只能靠窗口 surface 的多重采样。Widgets 时代这一笔写在 QQuickWidget 的 format 上；
+    // 2026-09-22 外壳迁完 QML、没有那个宿主了，改成给**默认** surface format 添一项
+    // ——**必须在上一行之后**：setGraphicsApi 已把默认格式调成 VTK 要的样子，这里只加不覆盖。
+    //（注意别跟 VTK 的 `renderWindow->SetMultiSamples` 搞混：那一口在 QQuickVTKItem 上会让它整块
+    // 什么都不画，3D 图的抗锯齿走的是 vtkRenderer::UseFXAAOn，见 2a91a3b。）
+    QSurfaceFormat surface = QSurfaceFormat::defaultFormat();
+    surface.setSamples(4);
+    QSurfaceFormat::setDefaultFormat(surface);
+    // Qt Quick Controls 的样式：FluentWinUI3 贴 Win11 观感，Qt 6.8 起自带。
     // 必须在造出第一个 QML 引擎之前定，故与上一行同处——两条都是"QApplication 之前"的前置条件。
     QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
+    // **界面整个是 QML 了（2026-09-22），这里却仍是 QApplication 而非 QGuiApplication**：
+    // 参数对象里还揣着 QWidget（下拉 / 勾选 / 滑块三族的**值就存在控件里**），造 QWidget 非得
+    // 有 QApplication 不可。那几族改完，这一行才能降级——不是随手能改的一笔，明码记在这儿。
     QApplication app(argc, argv);
-    // **中文一律黑体族，别落到宋体去**（2026-09-21 用户）。这一份管 Widgets 与 QML 里的素 Text；
+    // **中文一律黑体族，别落到宋体去**（2026-09-21 用户）。这一份管 QML 里的素 Text；
     // Quick Controls 的控件字体另由 qml/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
     // 写成家族表而非单个家族：前面的没装就往后找，最后兜到 Qt 的无衬线默认。
     QFont ui;
@@ -25,10 +37,9 @@ int main(int argc, char *argv[]) {
                     QStringLiteral("SimHei"), QStringLiteral("sans-serif")});
     QApplication::setFont(ui);
     app.setWindowIcon(QIcon("resources/icon/MainWidget.ico"));
-    WorkbenchWindow w;
-    w.resize(1440, 900);
-    w.show();
-    const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
-    w.move(screen.center() - w.rect().center());
+    // 窗口如今是 QML 那头的 ApplicationWindow（位置 / 大小 / 标题都在 Workbench.qml 里）。
+    Workbench workbench;
+    if (!workbench.ready()) // 根窗口没起来（QML 报错已经打在 stderr 上），没什么可跑的
+        return -1;
     return QApplication::exec();
 }

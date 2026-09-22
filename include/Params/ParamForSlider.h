@@ -74,7 +74,8 @@ public:
     [[nodiscard]] QLabel *label() const { return label_; }
     [[nodiscard]] QSlider *slider() const { return slider_; }
     // 控件出借口的统一形状（2026-09-20）：摆放归 Params/ParamLayout.h 的工厂。
-    // **迁 QML 时这一族口连同工厂一起删**，值内核不动。
+    // **2026-09-22 工厂已随迁 QML 删除**（摆放归 qml/ParamRow.qml），这一族口遂全仓无人调用；
+    // **控件本身还不能删**——滑块的值就存在控件里，那是改造不是清理。
     [[nodiscard]] QList<QWidget *> editors() const { return {slider_}; }
 
     // ── QML 皮的读口（当前值仍存在 QSlider 里，两张皮读同一份）──
