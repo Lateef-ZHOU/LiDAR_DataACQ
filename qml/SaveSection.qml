@@ -37,8 +37,9 @@ Section {
         Layout.fillWidth: true
         spacing: 8
 
-        // 右栏只有 400 宽：标签列再宽，输入框就只剩一小条、看不见自己填了什么
-        Label { id: name; Layout.preferredWidth: 118; elide: Text.ElideRight }
+        // 右栏只有 400 宽，**标签能短就短**：三个标签都是三个字（服务器 / 用户名 / 私钥），
+        // 省下的宽度全给输入框——"该填什么"由占位字说，不必挤在标签里（用户 2026-09-22）。
+        Label { id: name; Layout.preferredWidth: 70; elide: Text.ElideRight }
         TextField {
             id: input
             Layout.fillWidth: true
@@ -72,7 +73,7 @@ Section {
     }
 
     Field {
-        label: qsTr("远程地址 / 域名")
+        label: qsTr("服务器")
         placeholder: qsTr("192.168.1.20 或 data.example.com")
         text: root.task.host
         onEdited: (value) => root.task.host = value
