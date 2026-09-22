@@ -304,20 +304,8 @@ Item {
                     }
                 }
 
-                // ── 落盘 ──
-                Section {
-                    title: qsTr("落盘")
-
-                    ParamRow { param: page.task.save }
-                    DirPicker { device: page.task } // 目录归本页（saveDir 属性），形制同各官邸
-
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("会话目录带各卡的设备标识，同一任务两台同型号卡不撞名。")
-                        wrapMode: Text.Wrap
-                        color: palette.placeholderText
-                    }
-                }
+                // ── 落盘：本地 + 预上传（单独成文件只因为它长，见 SaveSection.qml）──
+                SaveSection { task: page.task }
 
                 // ── 运行控制 ──
                 Section {

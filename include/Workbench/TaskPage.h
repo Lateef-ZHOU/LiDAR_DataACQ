@@ -44,6 +44,31 @@
 // 界面按这份记录画。任务不推"结束"（理由见 AcqTask::progressed）。
 //
 // 设备由窗口经 addGimbal / addCard 登记（显示名只在窗口写一处）。
+//
+// ── 落盘有两个去向，彼此独立（用户 2026-09-22）────────────────────────────────
+//   · **本地**   —— 存到本机某个目录（save 开关 + saveDir）；
+//   · **预上传** —— 存到一个按远端布局映射的目录，由上传器分批经 SFTP 送走。
+// **不另起一页**：产出文件的是任务，决定它去哪儿的也该是任务——分成两页逻辑就对不上了
+//（用户原话）。界面见 `qml/SaveSection.qml`。
+//
+// **预上传那一半本期只有界面**，下面四个动作各往日志写一行实话。这与「不留点了没反应的按钮」
+// 不冲突：按钮有反应，只是反应是一句实话。
+//
+// 下一轮要接的业务，以及已经定下的几条：
+//   · 协议 SFTP，**用户名 + 无口令私钥**，不要密码（用户定）；
+//   · 实现先借 `sftp.exe`：**自带优先、系统兜底**（Win32-OpenSSH 的免安装包放程序旁边，
+//     找不到再用 PATH 上的系统版）——移植到没装 OpenSSH 可选功能的机器上也不瘸；
+//   · **间歇建连**而非保活 TCP：每轮全新连接、失败即整轮重来，没有"半死会话"这个中间态；
+//     触发用「定时」与「积压」两个，取先到者；
+//   · `AcqSaver` 要改成收**两个目录 + 两个开关**，且落盘路径要多一层**设备目录**
+//     （hfnlDAQ / LidarQ450 / LidarQ640…），多设备采集才不撞（用户 2026-09-22 更正）；
+//   · 半截文件：**以写的方式打开当锁用**——正在写的文件打不开，上传者顺势跳过（用户定的办法）。
+//     **落地时先核实**：Qt 的 QFile 默认允许共享，"打开即独占"在 Windows 上得自己给
+//     CreateFile 传 dwShareMode=0，不然这道锁是空的。
+//   · **多任务那天要重判**：SSH 凭据是机器级的、任务却会有好几个。届时把这几项上提到装配根、
+//     任务只引用即可——值搬家，界面不必动。
+//
+// **私钥只存路径、绝不进日志**：这一条从现在起就守着。
 // ============================================================
 class TaskPage final : public QObject
 {
@@ -60,6 +85,13 @@ class TaskPage final : public QObject
     Q_PROPERTY(QObject *save READ saveParam CONSTANT)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
+
+    // ── 预上传（SFTP）：本期只有界面 ──
+    Q_PROPERTY(bool savePreUpload READ savePreUpload WRITE setSavePreUpload NOTIFY uploadChanged)
+    Q_PROPERTY(QString host READ host WRITE setHost NOTIFY uploadChanged)
+    Q_PROPERTY(QString userName READ userName WRITE setUserName NOTIFY uploadChanged)
+    Q_PROPERTY(QString keyPath READ keyPath WRITE setKeyPath NOTIFY uploadChanged)
+    Q_PROPERTY(bool periodic READ periodic NOTIFY uploadChanged) // 定期同步在不在跑
 
     // ── 可选设备 ──
     Q_PROPERTY(QStringList gimbalLabels READ gimbalLabels NOTIFY devicesChanged)
@@ -182,6 +214,36 @@ public slots:
         emit runStateChanged();
     }
 
+    // ── 预上传的四个动作：**本期一律只记一行实话**（业务层下一轮，见类注）──────────
+    void testConnection()
+    {
+        if (uploadReady())
+            log_.post(QStringLiteral("测试连接：%1@%2 —— 上传的业务层还没接，本期只有界面")
+                          .arg(userName_, host_));
+    }
+
+    void syncNow()
+    {
+        if (uploadReady())
+            log_.post(QStringLiteral("立即同步 —— 上传的业务层还没接，本期只有界面"));
+    }
+
+    void startPeriodic()
+    {
+        if (!uploadReady())
+            return;
+        periodic_ = true;
+        emit uploadChanged();
+        log_.post(QStringLiteral("启动定期同步 —— 上传的业务层还没接，本期只有界面"));
+    }
+
+    void stopPeriodic()
+    {
+        periodic_ = false;
+        emit uploadChanged();
+        log_.post(QStringLiteral("关闭定期同步"));
+    }
+
     // 勾 / 取消勾一张采集卡。**勾选状态归本类不归控件**：QML 页可以重建一百次，选了哪几张不该跟着没
     //（与连接参数、落盘目录同一条规矩）。
     void setCardPicked(const int index, const bool picked)
@@ -199,6 +261,7 @@ signals:
     void planChanged();
     void runChanged();
     void saveDirChanged();
+    void uploadChanged();
 
 private slots:
     // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话窗口就重扫一遍本页，
@@ -294,6 +357,38 @@ private:
             return;
         saveDir_ = dir;
         emit saveDirChanged();
+    }
+
+    // ── 预上传（SFTP）────────────────────────────────────────────────────────
+    [[nodiscard]] bool savePreUpload() const { return savePreUpload_; }
+    [[nodiscard]] QString host() const { return host_; }
+    [[nodiscard]] QString userName() const { return userName_; }
+    [[nodiscard]] QString keyPath() const { return keyPath_; }
+    [[nodiscard]] bool periodic() const { return periodic_; }
+
+    void setSavePreUpload(const bool on) { assignUpload(savePreUpload_, on); }
+    void setHost(const QString &host) { assignUpload(host_, host); }
+    void setUserName(const QString &name) { assignUpload(userName_, name); }
+    void setKeyPath(const QString &path) { assignUpload(keyPath_, path); }
+
+    template <typename T>
+    void assignUpload(T &slot, const T &value)
+    {
+        if (slot == value)
+            return;
+        slot = value;
+        emit uploadChanged();
+    }
+
+    // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（见记忆 feedback_no_ui_gating）。
+    [[nodiscard]] bool uploadReady()
+    {
+        if (host_.isEmpty() || userName_.isEmpty() || keyPath_.isEmpty())
+        {
+            log_.post(QStringLiteral("远程地址 / 用户名 / 私钥 还没填全"));
+            return false;
+        }
+        return true;
     }
 
     // ── 可选设备 ────────────────────────────────────────────────────────────
@@ -431,6 +526,11 @@ private:
     int shapeIndex_ = static_cast<int>(TaskShape::Cycle);
     QString saveDir_ = QDir::currentPath();
 
+    // 预上传（本期只有界面）。**keyPath_ 只存路径**：私钥内容不读进来、更不进日志。
+    bool savePreUpload_ = false;
+    QString host_, userName_, keyPath_;
+    bool periodic_ = false;
+
     // 计划预览的几份成品（refreshPlan 算，属性只读它们）
     QVariantList azimuthValues_, reachable_, order_, planRows_;
     bool slipRing_ = false;
@@ -460,7 +560,7 @@ private:
                                 log_.poster()};
     IntParamForLineEdit settle_{QStringLiteral("停稳等待（s）"), 2, 0, 600, log_.poster()};
     IntParamForLineEdit accum_{QStringLiteral("累积时间（s，各卡）"), 10, 1, 3600, log_.poster()};
-    BoolForCheckBox save_{QStringLiteral("保存数据"), false, log_.poster()};
+    BoolForCheckBox save_{QStringLiteral("保存数据到本地"), false, log_.poster()};
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。
     // 协程持设备引用，本对象必须先于设备析构（窗口成员序：装配根在前）。

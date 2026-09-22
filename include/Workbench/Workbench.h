@@ -11,7 +11,6 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include "Device/DeviceHub.h"
-#include "Workbench/StoragePage.h"
 #include "Workbench/TaskPage.h"
 
 // ============================================================
@@ -75,17 +74,7 @@ public:
             {QStringLiteral("props"),
              QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&taskPage_))}}}};
 
-        // 落盘与上传：**本期只有界面**，业务层下一轮（见 StoragePage 的头注）。
-        pages_ << QVariantMap{
-            {QStringLiteral("kind"), QStringLiteral("storage")},
-            {QStringLiteral("name"), QStringLiteral("落盘与上传")},
-            {QStringLiteral("sub"), QStringLiteral("本地 · 预上传（SFTP）")},
-            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/StoragePage.qml"))},
-            {QStringLiteral("props"), QVariantMap{{QStringLiteral("storage"),
-                                                   QVariant::fromValue(static_cast<QObject *>(&storagePage_))}}}};
-
         connect(&taskPage_, &TaskPage::runStateChanged, this, &Workbench::refresh);
-        connect(&storagePage_, &StoragePage::remoteChanged, this, &Workbench::refresh);
 
         engine_.setInitialProperties({{QStringLiteral("workbench"), QVariant::fromValue(this)}});
         engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/Workbench.qml")));
@@ -139,16 +128,11 @@ private slots:
                                                          : QStringLiteral("off")},
                 {QStringLiteral("tip"), row.second + QStringLiteral(" · ") + dev.status()}};
         }
-        // **statuses_ 与 pages_ 逐项对位**：下面两条的次序必须与构造体里入列的次序一致。
+        // **statuses_ 与 pages_ 逐项对位**：下面这条的次序必须与构造体里入列的次序一致。
         statuses_ << QVariantMap{
             {QStringLiteral("state"), taskPage_.running() ? QStringLiteral("running") : QStringLiteral("off")},
             {QStringLiteral("tip"), QStringLiteral("采集任务 · ") +
                                         (taskPage_.running() ? QStringLiteral("运行中") : QStringLiteral("空闲"))}};
-        statuses_ << QVariantMap{
-            {QStringLiteral("state"), storagePage_.periodic() ? QStringLiteral("running") : QStringLiteral("off")},
-            {QStringLiteral("tip"), QStringLiteral("落盘与上传 · ") +
-                                        (storagePage_.periodic() ? QStringLiteral("定期同步运行中")
-                                                                 : QStringLiteral("定期同步未启动"))}};
         emit statusesChanged();
         taskPage_.refreshStates();
     }
@@ -183,7 +167,6 @@ private:
     //             否则页面里那些按名读设备属性的绑定会去碰已经没了的对象。
     DeviceHub hub_{this};
     TaskPage taskPage_;
-    StoragePage storagePage_; // 不持设备引用，次序上不挑；摆在任务之后只为与入列次序一致
 
     QVariantList pages_;    // 一次建好、此后恒定（见类注）
     QVariantList statuses_; // 每次重扫换一份

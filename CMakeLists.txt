@@ -147,7 +147,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳也 QML 了）
         ${CMAKE_SOURCE_DIR}/qml/qtquickcontrols2.conf          # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
-        ${CMAKE_SOURCE_DIR}/include/Workbench/StoragePage.h    # 落盘与上传那一页（本期只有 UI）
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 设备页右栏的自造件住设备栈（2026-09-14：分区由设备自己做，设备页只摆）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapNetworkCard.h
@@ -226,7 +225,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左绘图区、右分区栏
         qml/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
-        qml/StoragePage.qml   # 落盘与上传（设置页：居中一栏）
+        qml/SaveSection.qml   # 任务页的「落盘」分区：本地 + 预上传（SFTP）
         qml/Workbench.qml     # 外壳：合集栏 + 页面栈（**外壳契约的唯一事实源**写在它的头注）
         qml/CollectionTab.qml # 合集栏上的一个标签
         # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）
