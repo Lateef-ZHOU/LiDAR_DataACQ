@@ -51,8 +51,25 @@ GridLayout {
     rowSpacing: 2
     Layout.fillWidth: true
 
+    // ── 提示气泡：**各自一个实例，不走附加属性那一套** ────────────────────────────
+    // `ToolTip.visible: hovered` 是 Qt 文档给的写法，但附加属性背后那个 ToolTip 是**全局共享**的
+    // ——别处一显示就往这边的 visible 上写一笔，**声明式绑定当场断掉**；断了之后鼠标移开再没人来收，
+    // 气泡就赖在屏幕上不走，只有点一下别处才关（ToolTip 是 Popup，press-outside 才是它自己的关法）。
+    // 用户 2026-09-22 报的正是这个：「Hover 期间没响应鼠标进入和离开，必须在外部点一下才消失」。
+    //
+    // 各自一个实例就没人来抢，绑定终身有效；`timeout: -1` 让它只听绑定的、不自己定时关
+    //（定时关那一下同样是往 visible 上写，一样会打断绑定）。
+    //
+    // **同一条教训的第四次**：滑块 value / ComboBox currentIndex / 窗口 x·y / 这里——
+    // **凡是 Qt 自己也会写的量，都不能用声明式绑定**。
+    component Hint: ToolTip {
+        delay: 400
+        timeout: -1
+    }
+
     // 左栏 / 上方的提示词（勾选框没有——文字长在它自己身上）
     Label {
+        id: nameLabel
         visible: root.param.kind !== "bool"
         text: root.labelText
         // 不加粗：并排摆时分组小标题才是粗的，提示词再粗一层级就分不出来了
@@ -60,13 +77,14 @@ GridLayout {
         Layout.fillWidth: root.labelAbove
         Layout.alignment: root.labelAbove ? Qt.AlignLeft : Qt.AlignVCenter
         elide: Text.ElideRight
-        // **`visible &&` 那一项非加不可**（2026-09-22）：页面栈里非当前的那几页是藏起来的，
-        // 而它们里头的控件若在藏起来之前恰好被鼠标扫过，`hovered` 就**再也收不到离开事件**
-        // ——气泡挂在窗口的 overlay 上，于是一直赖在屏幕上不走（实测：启动后一个「以太网 6」
-        // 的提示悬在别的页面上方）。`Item.visible` 是**实效可见性**，祖先藏了它就是假，正好用来收口。
-        ToolTip.visible: visible && hovered.hovered && truncated
-        ToolTip.text: text
         HoverHandler { id: hovered }
+        // **`nameLabel.visible &&` 那一项非加不可**：页面栈里非当前的那几页是藏起来的，而它们
+        // 里头的控件若在藏起来之前恰好被鼠标扫过，hover 就**再也收不到离开事件**——气泡挂在窗口的
+        // overlay 上，于是一直赖着不走。`Item.visible` 是**实效可见性**，祖先藏了它就是假，正好收口。
+        Hint {
+            visible: nameLabel.visible && hovered.hovered && nameLabel.truncated
+            text: nameLabel.text
+        }
     }
 
     // 编辑区：底下那几支只有一支可见，RowLayout 会跳过不可见的，故它们共用这一格
@@ -78,26 +96,32 @@ GridLayout {
         Repeater {
             model: root.param.kind === "text" ? root.param.texts.length : 0
             delegate: TextField {
+                id: field
                 required property int index
                 Layout.fillWidth: true
                 Layout.preferredWidth: 10 // 平分右半边，不让内容撑宽
                 text: root.param.texts[index]
                 placeholderText: root.param.hints[index] ?? ""
-                ToolTip.visible: visible && hovered && (root.param.names[index] ?? "") !== ""
-                ToolTip.text: root.param.names[index] ?? ""
                 onEditingFinished: root.param.commit(index, text)
+                Hint {
+                    visible: field.visible && field.hovered && text !== ""
+                    text: root.param.names[field.index] ?? ""
+                }
             }
         }
 
         // ── 选择族 ──
         ComboBox {
+            id: choiceBox
             visible: root.param.kind === "choice"
             Layout.fillWidth: true
             model: visible ? root.param.options : []
             currentIndex: visible ? root.param.index : -1
             onActivated: (i) => root.param.select(i)
-            ToolTip.visible: visible && hovered && (root.param.tip ?? "") !== ""
-            ToolTip.text: root.param.tip ?? ""
+            Hint {
+                visible: choiceBox.visible && choiceBox.hovered && text !== ""
+                text: root.param.tip ?? ""
+            }
         }
 
         // ── 布尔族：文字就是 label ──

@@ -59,7 +59,13 @@ Rectangle {
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: tab.clicked() }
 
-    ToolTip.visible: hover.hovered
-    ToolTip.text: tab.status.tip ?? ""
-    ToolTip.delay: 400
+    // **自家一个 ToolTip 实例，不走附加属性**：理由与 ParamRow.qml 里那段同源——
+    // 附加属性背后那个 ToolTip 是全局共享的，别处一显示就把这边的绑定打断，
+    // 断了之后鼠标移开没人来收，气泡会赖在屏幕上。
+    ToolTip {
+        delay: 400
+        timeout: -1
+        visible: tab.visible && hover.hovered && text !== ""
+        text: tab.status.tip ?? ""
+    }
 }
