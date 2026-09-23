@@ -42,16 +42,32 @@
 // **抽稀零参数**（2026-09-23 改，用户裁定）：从前由「最多风羽」旋钮定显示数量——那是个随分辨率漂
 //   的量，用户没法判断该填多少（默认 200×200 在 1000×600 的绘图区上给出 3 px 的风羽，就是个点）。
 //   现在反过来：**先定一根风羽最少要占多少像素，再由绘图区尺寸反推能画几根**。
-//   于是 `setWindow` 只剩窗口、旋钮只剩两个，且下面那条「独占空间」从愿望变成可证的不变量。
+//
+// **横轴不等距，所以抽稀必须分桶**（2026-09-23 用户指出）。这是本图与 GMBAngleChart 的分水岭：
+//   列是「一次风廓线反演」，周期随云台行程 / 停稳 / 累积而变，任务停停开开还会留下大洞
+//   ⇒ **下标等距 ≠ 时间等距**。此前按列下标 `c += stride` 跳、却按各列真时刻画，
+//   两列相隔两秒而都活过 stride 就画在同一处 —— 那时注释里那条「格距恒 ≥ kBarbCellPx」
+//   **只对平均格距成立、逐对是假的**（采集周期大致周期时看不出来，一停机或一缩放就现形）。
+//   四步（用户定）：① 按时间分桶 ② 桶内取**首值**（不平均——风向的算术平均是错的，
+//   350° 与 10° 会平均出 180°；真要平均得走向量平均，那是气象惯例问题，等问过再说）
+//   ③ 风羽用**桶的时刻**而非自己的时刻 ⇒ 横坐标规范化 ④ 绘图。
+//   桶宽 = kBarbCellPx / 绘图区宽 × 当前时间跨度（实现里等价写成 跨度 / 桶数，桶数向下取整）。
+//   **空桶不画**：没数据就没风羽，别让插值冒充实测。
+//   纵轴是首列设定的等差高度网格，**按下标跳是对的**——不规则的只有横轴，别两头一起改。
 //
 // 独占空间模型：数据点 = 杆中点（旋转原点），风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
 //   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉。
 //   格距 = 独占正方形 + 空隙 = kBarbFootprintPx + kBarbGapPx = kBarbCellPx；
-//   抽稀按 `可画几根 = 绘图区边长 / kBarbCellPx` 定 stride ⇒ **实际格距恒 ≥ kBarbCellPx**
-//   （两轴各自 ≥，取 min 仍 ≥）⇒ 独占正方形恒能给足、空隙恒 ≥ kBarbGapPx。**两条都是算得出来的。**
+//   规范化之后横向格距 = 宽 / 桶数 ≥ kBarbCellPx（桶数向下取整保证），纵向同理
+//   ⇒ **相邻风羽的像素间距逐对 ≥ kBarbCellPx**（空桶只会让间距更大）
+//   ⇒ 独占正方形恒能给足、空隙恒 ≥ kBarbGapPx。**两条都是算得出来的，不是但愿如此。**
 //   杆长 = 独占正方形 / (2·kBarbReach)（各向同性、与风向无关）。
 //   **风羽尺寸因此是个常数**，不随缩放变——放大只会画得更密，不会画得更大（一根 60 px 的风羽
 //   已经完全可读，涨到 200 px 只是丑）。
+//
+// **桶边界锚在视口上**（从 xAxis_.lo 起算）：将来上了平移，桶会跟着视口滑、选中的列会换，
+//   看着像风羽在抖。真碍眼再升级成「锚在绝对时刻」——档位直接复用 ChartAxis::ticks 的 kLadder，
+//   取像素宽 ≥ kBarbCellPx 的最小一档，风羽就与时间网格线对齐了。**本块整体可换，无沉没成本。**
 //
 // 渲染：风速 → 羽毛分解（满羽 kFullFeatherSpeed=4m/s、半羽 kHalfFeatherSpeed=2m/s，
 //   ≥kMaxSpeed=24 即满羽 6 根并封顶）；颜色蓝→红随风速升高、≥kMaxSpeed 恒红。三个阈值是常量，
@@ -183,6 +199,10 @@ private:
     int head_ = 0;
     int count_ = 0;
     bool heightSet_ = false;
+
+    // 本帧选中的列（每桶首值）。只在 drawExtra 里用，clear() 复用容量、帧内不分配。
+    // 渲染线程碰，但 updatePaintNode 期间 GUI 线程是阻塞的，与 time_/speed_ 同一口径。
+    std::vector<int> binPick_;
 };
 
 // ============================================================
@@ -331,7 +351,6 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
         --c1;
     if (c0 > c1)
         return nothingToDraw();
-    const int horizVisible = c1 - c0 + 1;
 
     // ── 可见高度档 [v0, v1]（高度窗 = 纵轴 range；height_ 升序）──
     int v0 = 0;
@@ -344,24 +363,47 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
         return nothingToDraw();
     const int vertVisible = v1 - v0 + 1;
 
-    // ── 双向抽稀：由**像素预算**反推能画几根（零参数，见类注与 kBarbFootprintPx 的推导）──
-    const int maxHoriz = std::max(1, static_cast<int>(plot.width() / kBarbCellPx));
+    // ── 横向抽稀 = 按**时间**分桶取首值，并把横坐标规范化到桶心（2026-09-23，用户定）────────
+    // 桶宽由像素预算定：桶数 = 绘图区宽 / kBarbCellPx **向下取整** ⇒ 每桶像素宽恒 ≥ kBarbCellPx。
+    const double span = xAxis_.span();
+    if (!(span > 0.0))
+        return nothingToDraw();
+    const int binCount = std::max(1, static_cast<int>(plot.width() / kBarbCellPx));
+    const double binSec = span / binCount; // 桶的量纲是时间
+    const auto binOf = [&](const double t) {
+        return std::clamp(static_cast<int>((t - xAxis_.lo) / binSec), 0, binCount - 1);
+    };
+
+    // 列按时间升序追加 ⇒ 桶号单调不减 ⇒ 一趟扫描、桶号一变就收，收到的正是该桶首值。
+    // **空桶不画**：没数据就没风羽，别让插值冒充实测。
+    // 收进缓冲而不是两趟各筛一次：数顶点与写顶点必须选中同一批列，分两处写就是缓冲区溢出的引信。
+    binPick_.clear();
+    for (int c = c0, lastBin = -1; c <= c1; ++c)
+    {
+        const int b = binOf(time_[slotAt(c)]);
+        if (b == lastBin)
+            continue;
+        lastBin = b;
+        binPick_.push_back(c);
+    }
+    if (binPick_.empty())
+        return nothingToDraw();
+
+    // 纵轴是**等差**网格（首列设定的高度档），所以这一头按下标跳是对的——不规则的只有横轴。
     const int maxVert = std::max(1, static_cast<int>(plot.height() / kBarbCellPx));
-    const int strideT = std::max(1, (horizVisible + maxHoriz - 1) / maxHoriz);
     const int strideH = std::max(1, (vertVisible + maxVert - 1) / maxVert);
-    const int shownH = (horizVisible + strideT - 1) / strideT;
     const int shownV = (vertVisible + strideH - 1) / strideH;
 
-    // 上面两行保证 shownH ≤ 宽/kBarbCellPx、shownV ≤ 高/kBarbCellPx ⇒ **实际格距恒 ≥ kBarbCellPx**，
-    // 故独占正方形恒能给足 kBarbFootprintPx、空隙恒 ≥ kBarbGapPx。min() 只为**绘图区小到放不下
-    // 一整格**的退化情形兜底（此时 maxHoriz/maxVert 已被钳到 1，宁可画小也不画出格）。
-    const double cell = std::min(plot.width() / std::max(1, shownH), plot.height() / std::max(1, shownV));
+    // 横向格距 = 宽/桶数 ≥ kBarbCellPx（桶数向下取整保证），纵向同理 ⇒ **相邻风羽的像素间距逐对
+    // ≥ kBarbCellPx**，不再只是平均意义上成立（横坐标不规范化时那条是假的，见类注）。
+    // min() 只为**绘图区小到放不下一整格**的退化情形兜底：宁可画小也不画出格。
+    const double cell = std::min(plot.width() / binCount, plot.height() / std::max(1, shownV));
     const double footprint = std::max(1.0, std::min(cell - kBarbGapPx, kBarbFootprintPx));
     const double barbSize = footprint / (2.0 * kBarbReach);
 
     // ── 第一趟：数顶点 ──
     int vertices = 0;
-    for (int c = c0; c <= c1; c += strideT)
+    for (const int c : binPick_)
     {
         const size_t base = static_cast<size_t>(slotAt(c)) * H;
         for (int h = v0; h <= v1; h += strideH)
@@ -377,10 +419,13 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
     geometry->setDrawingMode(QSGGeometry::DrawTriangles);
     QSGGeometry::ColoredPoint2D *v = geometry->vertexDataAsColoredPoint2D();
     int n = 0;
-    for (int c = c0; c <= c1; c += strideT)
+    for (const int c : binPick_)
     {
         const int slot = slotAt(c);
-        const double x = xAxis_.toPixel(time_[slot], plot.left(), plot.right());
+        // **横坐标规范化**：画在**桶心时刻**，不是这一列自己的时刻——否则同桶落在两端的两列
+        // 会挨在一起画，独占空间就破了（横轴不等距，下标等距 ≠ 时间等距）。
+        const double binMid = xAxis_.lo + (binOf(time_[slot]) + 0.5) * binSec;
+        const double x = xAxis_.toPixel(binMid, plot.left(), plot.right());
         const size_t base = static_cast<size_t>(slot) * H;
         for (int h = v0; h <= v1; h += strideH)
         {
