@@ -48,26 +48,37 @@
 //   ⇒ **下标等距 ≠ 时间等距**。此前按列下标 `c += stride` 跳、却按各列真时刻画，
 //   两列相隔两秒而都活过 stride 就画在同一处 —— 那时注释里那条「格距恒 ≥ kBarbCellPx」
 //   **只对平均格距成立、逐对是假的**（采集周期大致周期时看不出来，一停机或一缩放就现形）。
-//   四步（用户定）：① 按时间分桶 ② 桶内取**首值**（不平均——风向的算术平均是错的，
-//   350° 与 10° 会平均出 180°；真要平均得走向量平均，那是气象惯例问题，等问过再说）
-//   ③ 风羽用**桶的时刻**而非自己的时刻 ⇒ 横坐标规范化 ④ 绘图。
-//   桶宽 = kBarbCellPx / 绘图区宽 × 当前时间跨度（实现里等价写成 跨度 / 桶数，桶数向下取整）。
-//   **空桶不画**：没数据就没风羽，别让插值冒充实测。
-//   纵轴是首列设定的等差高度网格，**按下标跳是对的**——不规则的只有横轴，别两头一起改。
+//   四步（用户定）：① 分桶 ② 桶内取**首值**（不平均——风向的算术平均是错的，350° 与 10°
+//   会平均出 180°；真要平均得走向量平均，且向量平均风速与标量平均风速物理含义不同，属气象
+//   惯例，等问过师兄再说。首值是唯一不必先回答这个问题的选法）③ 风羽用**桶的坐标**而非自己的
+//   坐标 ⇒ 坐标规范化 ④ 绘图。**空桶不画**：没数据就没风羽，别让插值冒充实测。
+//
+// **桶长是 2 的幂，且锚在绝对零点**（2026-09-23 用户定）。两条各买一样东西：
+//   · **2 的幂 ⇒ 桶嵌套**：跨一档，每桶精确裂成两桶 / 两桶精确并成一桶，新显示的是旧显示的
+//     细化，不重新洗牌 ⇒ 缩放丝滑。（注意是**每轴 2 合 1**，横纵各自缩放；两轴同时跨档才是 4 合 1。）
+//   · **锚在绝对零点 ⇒ 平移不抖**：桶边界不随视口走，故选中哪几列与视口位置无关。
+//   取「像素宽 ≥ kBarbCellMinPx 的最小 2 的幂」⇒ 桶宽恒落在 [kBarbCellMinPx, 2×) 这个**两倍带**里
+//   ⇒ 风羽尺寸随之在 [60, 120) 连续变化。**「缩小到阈值就合并、放大到阈值就解体」不必单独写，
+//   它是这个式子的结果。**
+//   代价：两端必然切到半个桶 ⇒ **桶心出界就整桶不画**，否则边上永远挂半根风羽。
+//
+// **横向桶长的量纲是「秒」，不是「列下标」**（这是本图与 GMBAngleChart 的分水岭）：
+//   列是「一次风廓线反演」，周期随云台行程 / 停稳 / 累积而变，任务停停开开还会留下大洞
+//   ⇒ **下标等距 ≠ 时间等距**。2^k 列会让 10 小时停机与 1 分钟间隔占一样宽；2^k 秒锚在 epoch
+//   同样完美嵌套，时间轴还是诚实的。（此前按列下标 `c += stride` 跳、却按各列真时刻画，
+//   两列相隔两秒而都活过 stride 就画在同一处——那时写的「格距恒 ≥ 格距下限」**只对平均格距
+//   成立、逐对是假的**，采集周期大致周期时看不出来，一停机或一缩放就现形。）
+// **纵向桶长的量纲是「门」**：height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限
+//   （HOM 150 m / CDL 60 m，再放大也没有更多信息）。纵向「下标」与「距离」本来就是一回事，
+//   没有横向那个矛盾。
 //
 // 独占空间模型：数据点 = 杆中点（旋转原点），风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
 //   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉。
-//   格距 = 独占正方形 + 空隙 = kBarbFootprintPx + kBarbGapPx = kBarbCellPx；
-//   规范化之后横向格距 = 宽 / 桶数 ≥ kBarbCellPx（桶数向下取整保证），纵向同理
-//   ⇒ **相邻风羽的像素间距逐对 ≥ kBarbCellPx**（空桶只会让间距更大）
-//   ⇒ 独占正方形恒能给足、空隙恒 ≥ kBarbGapPx。**两条都是算得出来的，不是但愿如此。**
+//   两轴各算各的桶长 ⇒ 格子大概率不是正方（如 70×90）；**取较小的那条边**当正方形边长，
+//   风羽各向同性，短边放不下就是放不下。
+//   **留缝按比例不按绝对像素**（kBarbFill）：缩放时缝跟着一起放大，观感才稳。
+//   **而且留缝归绘制器、分桶只管切格子**——「独占空间」与「不重叠」不是两个约束，是一个。
 //   杆长 = 独占正方形 / (2·kBarbReach)（各向同性、与风向无关）。
-//   **风羽尺寸因此是个常数**，不随缩放变——放大只会画得更密，不会画得更大（一根 60 px 的风羽
-//   已经完全可读，涨到 200 px 只是丑）。
-//
-// **桶边界锚在视口上**（从 xAxis_.lo 起算）：将来上了平移，桶会跟着视口滑、选中的列会换，
-//   看着像风羽在抖。真碍眼再升级成「锚在绝对时刻」——档位直接复用 ChartAxis::ticks 的 kLadder，
-//   取像素宽 ≥ kBarbCellPx 的最小一档，风羽就与时间网格线对齐了。**本块整体可换，无沉没成本。**
 //
 // 渲染：风速 → 羽毛分解（满羽 kFullFeatherSpeed=4m/s、半羽 kHalfFeatherSpeed=2m/s，
 //   ≥kMaxSpeed=24 即满羽 6 根并封顶）；颜色蓝→红随风速升高、≥kMaxSpeed 恒红。三个阈值是常量，
@@ -179,16 +190,24 @@ private:
     static constexpr double kBarbReach = 0.8;
     static constexpr double kBarbLineWidth = 1.4; // 风羽线宽（像素）
 
-    // ── 可读性判据：一根风羽该占多大（2026-09-23 定，用户裁定「独占空间 + 不重叠」两条都要）──
+    // ── 可读性判据：一根风羽该占多大（2026-09-23 定）──────────────────────────────────
     // 约束不是"整体看得见"，是**相邻两根羽毛要能分开**——那是最先糊掉的地方。推导：
     //   羽毛与杆的夹角 = atan(featherLen / skew) = atan(0.42 / 0.15) ≈ 70°，沿杆间距 0.15·杆长
     //   ⇒ 相邻羽毛的**垂直**间隔 d = 0.15·sin70°·杆长 ≈ 0.141·杆长。
     //   判据取「一眼数清六根」而非「勉强能分辨两根」：1.4 px 的线要留出舒服的空隙 ⇒ d ≥ 5 px
     //   ⇒ 杆长 ≥ 35.5 px ⇒ 独占正方形 = 2·kBarbReach·杆长 ≥ 56.7 ⇒ 取 60。
     // **写死的是结论，推导留在这儿：嫌稀就调那个 5 px，别直接改 60**（同 4/2/24 三阈值的办法）。
-    static constexpr double kBarbFootprintPx = 60.0;                     // 一根风羽独占的正方形边长
-    static constexpr double kBarbGapPx = 5.0;                            // 相邻两个正方形之间必留的空隙
-    static constexpr double kBarbCellPx = kBarbFootprintPx + kBarbGapPx; // 格距 = 65
+    static constexpr double kBarbFootprintMinPx = 60.0;
+
+    // 留缝**按比例**不按绝对像素（用户 2026-09-23）：缩放时缝跟着一起放大，观感才稳；
+    // 给绝对值的话放大后风羽涨、缝不涨，看着就挤。格子里 kBarbFill 归风羽，余下均分到四周。
+    // **这不是「独占空间 + 间距」两个约束，是一个**：分桶只管切格子，格子里怎么留白归绘制器。
+    static constexpr double kBarbFill = 0.85;
+
+    // 桶的像素边长下限 = 独占正方形下限 / 占比。桶宽取「≥ 此值的最小 2 的幂」⇒ 实际恒落在
+    // [kBarbCellMinPx, 2·kBarbCellMinPx) 这个**两倍带**里 ⇒ 风羽尺寸随之在 [60, 120) 连续变化。
+    // 「缩小到阈值就合并、放大到阈值就解体」不必单独写，它是这个式子的结果。
+    static constexpr double kBarbCellMinPx = kBarbFootprintMinPx / kBarbFill; // ≈ 70.6
 
     WindBarbConfig cfg_;
 
@@ -363,52 +382,79 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
         return nothingToDraw();
     const int vertVisible = v1 - v0 + 1;
 
-    // ── 横向抽稀 = 按**时间**分桶取首值，并把横坐标规范化到桶心（2026-09-23，用户定）────────
-    // 桶宽由像素预算定：桶数 = 绘图区宽 / kBarbCellPx **向下取整** ⇒ 每桶像素宽恒 ≥ kBarbCellPx。
+    // ── 分桶：两轴各算各的，桶长都是「2 的幂」且**锚在绝对零点**（2026-09-23 用户定）──────────
+    // 为什么是 2 的幂（而不是像素预算直接除出来的任意值）：桶因此**嵌套**——跨一档，每桶精确
+    // 裂成两桶 / 两桶精确并成一桶，显示的那批数据是上一档的细化，不重新洗牌 ⇒ 缩放丝滑。
+    // 为什么锚在绝对零点（时间锚 epoch、高度锚 0 号门）：桶边界不随视口走 ⇒ **平移不抖**。
+    // 取「像素宽 ≥ kBarbCellMinPx 的最小 2 的幂」⇒ 桶宽恒落在两倍带内（见 kBarbCellMinPx）。
     const double span = xAxis_.span();
-    if (!(span > 0.0))
+    const double ySpan = yAxis_.span();
+    if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
-    const int binCount = std::max(1, static_cast<int>(plot.width() / kBarbCellPx));
-    const double binSec = span / binCount; // 桶的量纲是时间
-    const auto binOf = [&](const double t) {
-        return std::clamp(static_cast<int>((t - xAxis_.lo) / binSec), 0, binCount - 1);
+
+    // 「≥ need 的最小 2 的幂」。need 非正或非有限时交 1（退化窗口，下面的钳位会兜住）。
+    const auto pow2AtLeast = [](const double need) {
+        return (std::isfinite(need) && need > 1.0) ? std::exp2(std::ceil(std::log2(need))) : 1.0;
     };
+
+    // 横向：桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
+    // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。
+    const double binSec = pow2AtLeast(kBarbCellMinPx * span / plot.width());
+    const auto binOf = [&](const double t) { return std::floor(t / binSec); };
+
+    // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
+    const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
+    const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
+    const int gatesPerBin = static_cast<int>(pow2AtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
 
     // 列按时间升序追加 ⇒ 桶号单调不减 ⇒ 一趟扫描、桶号一变就收，收到的正是该桶首值。
     // **空桶不画**：没数据就没风羽，别让插值冒充实测。
+    // **桶心出界就整桶不画**：桶锚在绝对零点，两端必然切到半个桶；画了就是边上永远挂半根风羽。
     // 收进缓冲而不是两趟各筛一次：数顶点与写顶点必须选中同一批列，分两处写就是缓冲区溢出的引信。
+    // 桶号用 long long：桶长缩到 1 秒时它就是 epoch 秒，int 在 2038 年溢出。
     binPick_.clear();
-    for (int c = c0, lastBin = -1; c <= c1; ++c)
+    long long lastBin = std::numeric_limits<long long>::min();
+    for (int c = c0; c <= c1; ++c)
     {
-        const int b = binOf(time_[slotAt(c)]);
-        if (b == lastBin)
+        const double b = binOf(time_[slotAt(c)]);
+        if (static_cast<long long>(b) == lastBin)
             continue;
-        lastBin = b;
-        binPick_.push_back(c);
+        lastBin = static_cast<long long>(b);
+        const double mid = (b + 0.5) * binSec;
+        if (mid >= xAxis_.lo && mid <= xAxis_.hi)
+            binPick_.push_back(c);
     }
     if (binPick_.empty())
         return nothingToDraw();
 
-    // 纵轴是**等差**网格（首列设定的高度档），所以这一头按下标跳是对的——不规则的只有横轴。
-    const int maxVert = std::max(1, static_cast<int>(plot.height() / kBarbCellPx));
-    const int strideH = std::max(1, (vertVisible + maxVert - 1) / maxVert);
-    const int shownV = (vertVisible + strideH - 1) / strideH;
-
-    // 横向格距 = 宽/桶数 ≥ kBarbCellPx（桶数向下取整保证），纵向同理 ⇒ **相邻风羽的像素间距逐对
-    // ≥ kBarbCellPx**，不再只是平均意义上成立（横坐标不规范化时那条是假的，见类注）。
-    // min() 只为**绘图区小到放不下一整格**的退化情形兜底：宁可画小也不画出格。
-    const double cell = std::min(plot.width() / binCount, plot.height() / std::max(1, shownV));
-    const double footprint = std::max(1.0, std::min(cell - kBarbGapPx, kBarbFootprintPx));
+    // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
+    // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
+    // 格子里 kBarbFill 归风羽、余下留白：**留缝归绘制器，分桶只管切格子。**
+    // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
+    const double cell = std::min(binSec * plot.width() / span, gatesPerBin * pxPerGate);
+    const double footprint = std::max(1.0, cell * kBarbFill);
     const double barbSize = footprint / (2.0 * kBarbReach);
+
+    // 纵向的桶也锚在 0 号门：第 j 桶覆盖门 [j·gatesPerBin, …)，**取首门的值、画在桶心高度**
+    // ——与横向同一套办法（首值 + 规范化到桶心 + 桶心出界不画）。
+    const int hStart = (v0 / gatesPerBin) * gatesPerBin;
+    const auto midHeightOf = [&](const int binFirstGate) {
+        return static_cast<double>(height_[0]) + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM;
+    };
 
     // ── 第一趟：数顶点 ──
     int vertices = 0;
     for (const int c : binPick_)
     {
         const size_t base = static_cast<size_t>(slotAt(c)) * H;
-        for (int h = v0; h <= v1; h += strideH)
-            if (!std::isnan(speed_[base + h]))
-                vertices += barbUnits(speed_[base + h]) * 6;
+        for (int hb = hStart; hb <= v1; hb += gatesPerBin)
+        {
+            const double midH = midHeightOf(hb);
+            if (hb < 0 || midH < yAxis_.lo || midH > yAxis_.hi)
+                continue;
+            if (!std::isnan(speed_[base + hb]))
+                vertices += barbUnits(speed_[base + hb]) * 6;
+        }
     }
     if (vertices == 0)
         return nothingToDraw();
@@ -424,16 +470,18 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
         const int slot = slotAt(c);
         // **横坐标规范化**：画在**桶心时刻**，不是这一列自己的时刻——否则同桶落在两端的两列
         // 会挨在一起画，独占空间就破了（横轴不等距，下标等距 ≠ 时间等距）。
-        const double binMid = xAxis_.lo + (binOf(time_[slot]) + 0.5) * binSec;
-        const double x = xAxis_.toPixel(binMid, plot.left(), plot.right());
+        const double x = xAxis_.toPixel((binOf(time_[slot]) + 0.5) * binSec, plot.left(), plot.right());
         const size_t base = static_cast<size_t>(slot) * H;
-        for (int h = v0; h <= v1; h += strideH)
+        for (int hb = hStart; hb <= v1; hb += gatesPerBin)
         {
-            const float s = speed_[base + h];
+            const double midH = midHeightOf(hb);
+            if (hb < 0 || midH < yAxis_.lo || midH > yAxis_.hi)
+                continue;
+            const float s = speed_[base + hb];
             if (std::isnan(s))
                 continue;
-            const double y = yAxis_.toPixel(height_[h], plot.bottom(), plot.top());
-            n += writeBarb(v + n, x, y, s, dir_[base + h], barbSize);
+            const double y = yAxis_.toPixel(midH, plot.bottom(), plot.top());
+            n += writeBarb(v + n, x, y, s, dir_[base + hb], barbSize);
         }
     }
     if (n != vertices) // 有退化段没写（杆长算出来近乎 0 之类），收到实际顶点数
