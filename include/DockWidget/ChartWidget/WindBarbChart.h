@@ -12,8 +12,6 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "Params/ParamForLineEdit.h"
-#include "Params/RangeForSlider.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -28,7 +26,7 @@
 // 所以用不了底座那种单色节点。粗线照样自己摊成三角形（RHI 下线宽恒按 1）。
 //
 // **抽稀的理由变了**：从前逐根 QPainter 画，抽稀是性能刚需；现在几万根也就是一次 draw call，
-// 只剩"别糊成一团"这一个理由——所以判据也跟着换成了**纯可读性的**（见下 kBarbFootprintPx）。
+// 只剩"别糊成一团"这一个理由——所以判据也跟着换成了**纯可读性的**（见下 kBarbFootprintMinPx）。
 //
 // 数据模型：扁平环形矩阵。一次风廓线反演 = 一列（一个时刻 × 一列高度档上的 speed/dir）。
 //   time_   [W]      每列时间（秒）
@@ -43,11 +41,7 @@
 //   的量，用户没法判断该填多少（默认 200×200 在 1000×600 的绘图区上给出 3 px 的风羽，就是个点）。
 //   现在反过来：**先定一根风羽最少要占多少像素，再由绘图区尺寸反推能画几根**。
 //
-// **横轴不等距，所以抽稀必须分桶**（2026-09-23 用户指出）。这是本图与 GMBAngleChart 的分水岭：
-//   列是「一次风廓线反演」，周期随云台行程 / 停稳 / 累积而变，任务停停开开还会留下大洞
-//   ⇒ **下标等距 ≠ 时间等距**。此前按列下标 `c += stride` 跳、却按各列真时刻画，
-//   两列相隔两秒而都活过 stride 就画在同一处 —— 那时注释里那条「格距恒 ≥ kBarbCellPx」
-//   **只对平均格距成立、逐对是假的**（采集周期大致周期时看不出来，一停机或一缩放就现形）。
+// **横轴不等距，所以抽稀必须分桶**（2026-09-23 用户指出）：
 //   四步（用户定）：① 分桶 ② 桶内取**首值**（不平均——风向的算术平均是错的，350° 与 10°
 //   会平均出 180°；真要平均得走向量平均，且向量平均风速与标量平均风速物理含义不同，属气象
 //   惯例，等问过师兄再说。首值是唯一不必先回答这个问题的选法）③ 风羽用**桶的坐标**而非自己的
@@ -112,7 +106,7 @@ public:
     }
 
     // [主] 追加一列。height/speed/dir 长度须 ≥ H；首列设定共享高度网格。满则覆盖最旧列。
-    // timeKey = 秒。不重画——窗口随后由 setWindow 一并推下来。
+    // timeKey = 秒。不重画——全幅随后由 updateExtent 一并推下来。
     void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
@@ -148,20 +142,21 @@ public:
         }
     }
 
-    // [主] 设窗口 + 重画。参数全由上层（WindBarbChart 读参数）传入，本类不缓存、不回报。
-    // 时间窗 = 最近 timeWinMin 分钟，跟最新一列走（故数据到了也要重设）；高度窗 = [heightLo, heightHi]。
+    // [主] 报数据全幅 + 重画。**全幅 = 环形缓冲里真有的东西**，不再被旋钮掐窄
+    // （2026-09-24 删「时间窗 / 高度范围」两个旋钮：它们与滚轮缩放 / 拖动在抢同一份活，
+    //  而且留着会让人拖两下就以为到头了——其实是旋钮在挡，缓冲里还有 24 小时的数据）。
+    // 报的是全幅不是视口：用户缩放 / 拖动中时 setExtentX/Y 只挪界、不动视口。
     // **抽稀不在这儿**：它由绘图区像素现推（见 drawExtra），不是参数。
-    void setWindow(const int timeWinMin, const int heightLo, const int heightHi)
+    void updateExtent()
     {
-        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setExtentX/Y 只挪界、不动视口。
         if (count_ > 0)
         {
             const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
-            const double lo = std::max(time_[slotAt(0)], hi - static_cast<double>(std::max(1, timeWinMin)) * 60.0);
-            setExtentX(lo, hi > lo ? hi : lo + 1.0); // 只有一列时给个非零跨度，免得轴退化
+            const double lo = time_[slotAt(0)];          // 环里最老的一列
+            setExtentX(lo, hi > lo ? hi : lo + 1.0);     // 只有一列时给个非零跨度，免得轴退化
         }
-        if (heightHi > heightLo)
-            setExtentY(heightLo, heightHi);
+        if (heightSet_ && cfg_.heightBins > 1)
+            setExtentY(height_[0], height_[cfg_.heightBins - 1]);
         refresh();
     }
 
@@ -492,63 +487,40 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
 }
 
 // ============================================================
-// WindBarbChart —— 图 + 底部控件条（自包含绘图模块，形同 Wind2DChart / VTK3DBase）
+// WindBarbChart —— 图的 QObject 面（给 QML 用），**没有控件条了**
 //
-// 图 + 两个窗口参数。**自持参数**，ctor 内自连并推一次初始窗口。
 // 上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
 //
-// **「最多风羽」旋钮已于 2026-09-23 删除**：密度不再是人填的量，由绘图区像素现推
-//（见 WindBarbItem 的 kBarbFootprintPx）。剩下这两个是纯视图窗口，将来上了滚轮缩放还会再删。
+// **三个旋钮已全部删除**：
+//   ·「最多风羽」2026-09-23 —— 密度不再是人填的量，由绘图区像素现推（见 kBarbFootprintMinPx）；
+//   ·「时间窗」「高度范围」2026-09-24 —— 它们与滚轮缩放 / 拖动在抢同一份活。留着更糟：
+//     时间窗把全幅掐成「最近 N 分钟」，于是环里明明存着 24 小时，用户拖两下就以为到头了。
+// 视图怎么看归手势（滚轮缩放 / 拖动平移 / 双击复位），数据全幅归数据。**各归各的，没有第三方。**
 // ============================================================
 class WindBarbChart final : public QObject
 {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：绘图区 + 两个窗口参数交出去，怎么摆归 qml/BarbView.qml ──
+    // ── QML 面：只剩绘图区一件，怎么摆归 qml/BarbView.qml ──
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-    Q_PROPERTY(QObject *timeWindow READ timeWindowParam CONSTANT)
-    Q_PROPERTY(QObject *height READ heightParam CONSTANT)
 public:
-    WindBarbChart(const WindBarbConfig &cfg, int heightMax, const std::function<void(const QString &)> &m,
-                  QObject *parent = nullptr);
+    explicit WindBarbChart(const WindBarbConfig &cfg, QObject *parent = nullptr)
+        : QObject(parent), barb_(new WindBarbItem(cfg))
+    {
+    }
 
     ~WindBarbChart() override { delete barb_; } // item 无 parent，本类独持
 
     [[nodiscard]] QQuickItem *item() const { return barb_; }
-    [[nodiscard]] QObject *timeWindowParam() { return &timeMin_; }
-    [[nodiscard]] QObject *heightParam() { return &height_; }
 
-    // [主] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 按当前参数重设窗口（时间窗跟最新一列走）。
+    // [主] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 重报数据全幅。
     // 入参是本轮完成时刻的 QDateTime；时间轴以「秒数」为键，转换在此一处完成。
     void appendColumn(const QDateTime &time, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
         barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
-        applyWindow();
+        barb_->updateExtent();
     }
 
 private:
-    // 读当前参数 → 设图的窗口。窗口真源只参数一份，图不留副本、不回报 →
-    // 结构上无 图→控制 的反向边，杜绝「数据改范围→触发重绘→再改范围」的环。
-    // 各控件信号（valueEdited / rangeEdited）→ 无参槽；receiver=this → 析构自动断连。
-    void applyWindow() { barb_->setWindow(timeMin_.value(), height_.lower(), height_.upper()); }
-
-    IntParamForLineEdit timeMin_;
-    IntRangeForSlider height_;
     WindBarbItem *barb_; // 交出即归宿主
 };
-
-// ============================================================
-// WindBarbChart —— inline 实现（header-only）
-// ============================================================
-
-inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightMax,
-                                    const std::function<void(const QString &)> &m, QObject *parent)
-    : QObject(parent),
-      timeMin_("时间窗（最近分钟）", 1440, 1, 1440, m),
-      height_("高度范围（米）", 0, heightMax, 0, heightMax, m),
-      barb_(new WindBarbItem(cfg))
-{
-    connect(&timeMin_, &IntParamForLineEdit::valueEdited, this, &WindBarbChart::applyWindow);
-    connect(&height_, &IntRangeForSlider::rangeEdited, this, &WindBarbChart::applyWindow);
-    applyWindow(); // 初始按当前参数立好窗口
-}

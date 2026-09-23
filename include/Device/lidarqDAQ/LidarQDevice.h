@@ -72,8 +72,7 @@ public:
                   0, static_cast<int>(geo.distMax()),
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
                   LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax, log().poster()},
-          barb_{{geo.row, LidarQConfig::BarbMaxColumns},
-                static_cast<int>(geo.distMax()), log().poster()}
+          barb_{{geo.row, LidarQConfig::BarbMaxColumns}}
     {
         // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);

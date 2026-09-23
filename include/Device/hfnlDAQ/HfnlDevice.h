@@ -81,10 +81,8 @@ public:
                  HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
                  HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, log().poster()},
-          homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dHomDistMax, log().poster()},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns},
-                   HfnlConfig::plt2dCdlDistMax, log().poster()}
+          homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns}},
+          cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns}}
     {
         // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
