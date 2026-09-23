@@ -81,10 +81,8 @@ public:
     // [主] 范围全由上层（Wind2DChart 读参数）传入，本类不缓存、不自适应、不向上回报。
     void setRanges(const int distLo, const int distHi, const int valLo, const int valHi)
     {
-        yAxis_.lo = distLo;
-        yAxis_.hi = distHi;
-        xAxis_.lo = valLo;
-        xAxis_.hi = valHi;
+        setExtentY(distLo, distHi);
+        setExtentX(valLo, valHi);
         refresh();
     }
 
@@ -195,5 +193,9 @@ inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, cons
     connect(wsPanel_, &QuickChartItem::hoverEnded, cnrPanel_, &QuickChartItem::clearHover);
     connect(cnrPanel_, &QuickChartItem::hoverMoved, wsPanel_, &QuickChartItem::applyHover);
     connect(cnrPanel_, &QuickChartItem::hoverEnded, wsPanel_, &QuickChartItem::clearHover);
+    // **纵向缩放必须联动**：两块面板共用高度轴，各缩各的就对不上行了（横向各管各的——
+    // 一边是风速、一边是 CNR，本来就是两个量）。形制同上面的悬停联动：只吃不回发，不成环。
+    connect(wsPanel_, &QuickChartItem::yViewChanged, cnrPanel_, &QuickChartItem::applyYView);
+    connect(cnrPanel_, &QuickChartItem::yViewChanged, wsPanel_, &QuickChartItem::applyYView);
     applyDistRange(); // 按初始参数立好两块面板的范围（面板出生即是可画的完整状态）
 }

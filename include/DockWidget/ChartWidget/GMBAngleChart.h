@@ -54,11 +54,11 @@ public:
         const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
-        xAxis_.lo = now - kWindowSec; // 首点到来前也显示一个完整的窗
-        xAxis_.hi = now;
+        setExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗
         yAxis_.title = QStringLiteral("角度 (°)");
-        yAxis_.lo = kAngleLo;
-        yAxis_.hi = kAngleHi;
+        setExtentY(kAngleLo, kAngleHi);
+        xAxis_.minSpan = kMinTimeSpan;
+        yAxis_.minSpan = kMinAngleSpan;
         statWindow_.start();
     }
 
@@ -76,8 +76,8 @@ public:
         if (drop > 0)
             for (int i = 0; i < kCurveCount; ++i)
                 series_[i].points.remove(0, drop);
-        xAxis_.lo = cut;
-        xAxis_.hi = tSec;
+        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setExtentX 只挪界、不动视口。
+        setExtentX(cut, tSec);
         refresh();
     }
 
@@ -140,6 +140,9 @@ private:
     static constexpr double kWindowSec = 600.0; // 时间窗 10 分钟
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
+    // 缩放下限：再放大也没有更多信息——上行 0.5 s 采样一次，纵向 1° 已远细于云台精度。
+    static constexpr double kMinAngleSpan = 1.0;
+    static constexpr double kMinTimeSpan = 5.0;
     static constexpr qint64 kStatWindowMs = 10000;
 
     const std::function<void(const QString &)> showMsg_;

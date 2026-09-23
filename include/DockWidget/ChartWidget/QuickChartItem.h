@@ -9,10 +9,12 @@
 #include <QList>
 #include <QPainter>
 #include <QPalette>
+#include <QMouseEvent>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickPaintedItem>
 #include <QRectF>
+#include <QWheelEvent>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
 #include <QSGNode>
@@ -67,12 +69,78 @@
 // ------------------------------------------------------------
 struct ChartAxis
 {
-    double lo = 0.0;
+    double lo = 0.0; // 当前**显示**的范围（视口）
     double hi = 1.0;
+
+    // ── 缩放的两道界（2026-09-23）──────────────────────────────────────────────
+    // loLimit/hiLimit = **数据全幅**，缩不出去（用户说的"每张图都有个最大的矩形窗口"）；
+    // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
+    // 全幅由子类经 QuickChartItem::setExtentX/Y 报上来，**不要直写 lo/hi**——那会把用户
+    // 缩放的结果冲掉（「一个量两个写者」，见 setExtentX 处的长注）。
+    double loLimit = 0.0;
+    double hiLimit = 1.0;
+    double minSpan = 0.0;
+
     QString title;
     bool timeAxis = false; // true: lo/hi 是 epoch 秒，刻度按时间阶梯取、文字是 HH:mm:ss
 
     [[nodiscard]] double span() const { return hi - lo; }
+    [[nodiscard]] double limitSpan() const { return hiLimit - loLimit; }
+
+    // 只平移、不改跨度地推回界内。前提：跨度已 ≤ 全幅。
+    void slideIntoLimits()
+    {
+        const double s = span();
+        if (lo < loLimit)
+        {
+            lo = loLimit;
+            hi = lo + s;
+        }
+        if (hi > hiLimit)
+        {
+            hi = hiLimit;
+            lo = hi - s;
+        }
+    }
+
+    // 以 anchor（**数据坐标**）为锚缩放：factor < 1 放大（跨度变小）。锚点在视口里的相对位置不变，
+    // 所以"鼠标指着哪儿就以哪儿为中心缩放"是这一行 `t` 的结果，不用另写。
+    void zoomAt(const double anchor, const double factor)
+    {
+        const double full = limitSpan();
+        const double cur = span();
+        if (!(full > 0.0) || !(cur > 0.0) || !std::isfinite(factor))
+            return;
+        double s = cur * factor;
+        if (minSpan > 0.0)
+            s = std::max(s, std::min(minSpan, full));
+        s = std::min(s, full);
+        s = std::max(s, full * 1e-6); // 数值保险：不是设计选择，只为挡住跨度塌成 0
+        const double t = (anchor - lo) / cur;
+        lo = anchor - t * s;
+        hi = lo + s;
+        slideIntoLimits();
+    }
+
+    // 数据全幅变了。跟随中就把视口一并拉到全幅；否则只挪界，视口留在用户看的地方。
+    void setExtent(const double newLo, const double newHi, const bool follow)
+    {
+        loLimit = newLo;
+        hiLimit = newHi;
+        if (follow || !(span() > 0.0) || !(limitSpan() > 0.0))
+        {
+            lo = newLo;
+            hi = newHi;
+            return;
+        }
+        if (span() >= limitSpan()) // 全幅缩了，视口装不下了
+        {
+            lo = loLimit;
+            hi = hiLimit;
+            return;
+        }
+        slideIntoLimits();
+    }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
     [[nodiscard]] double toPixel(const double v, const double pxLo, const double pxHi) const
@@ -172,6 +240,7 @@ public:
     {
         setFlag(ItemHasContents, true);
         setAcceptHoverEvents(true);
+        setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
         labels_ = new ChartLabelLayer(this);
     }
 
@@ -199,6 +268,29 @@ public:
         refresh();
     }
 
+    // ── 纵轴联动（并排两块图共用高度轴时用）──────────────────────────────────
+    // 形制同 applyHover：**外部推来的只吃不回发**，免得两边互推成环。follow 一起带过来，
+    // 所以复位（follow=true）与缩放（follow=false）走同一条线，不必另加信号、不必加防环旗。
+    void applyYView(const double lo, const double hi, const bool follow)
+    {
+        followY_ = follow;
+        yAxis_.lo = lo;
+        yAxis_.hi = hi;
+        refresh();
+    }
+
+    // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
+    Q_INVOKABLE void resetView()
+    {
+        followX_ = followY_ = true;
+        xAxis_.lo = xAxis_.loLimit;
+        xAxis_.hi = xAxis_.hiLimit;
+        yAxis_.lo = yAxis_.loLimit;
+        yAxis_.hi = yAxis_.hiLimit;
+        emit yViewChanged(yAxis_.lo, yAxis_.hi, true);
+        refresh();
+    }
+
     // ── 文字层要读的只读口（不开 friend——本仓库 friend 已全栈归零）──
     [[nodiscard]] const ChartAxis &xAxis() const { return xAxis_; }
     [[nodiscard]] const ChartAxis &yAxis() const { return yAxis_; }
@@ -221,6 +313,8 @@ signals:
     // 鼠标在本图上移动 / 离开（坐标在吸附轴上）。并排联动时接到对方的 applyHover / clearHover。
     void hoverMoved(double coord);
     void hoverEnded();
+    // 本图的纵轴视口变了（缩放或复位）。并排共用高度轴时接到对方的 applyYView。
+    void yViewChanged(double lo, double hi, bool follow);
 
 protected:
     static constexpr double kMarginWide = 64.0;   // 有刻度文字与轴标题的那一侧
@@ -235,6 +329,9 @@ protected:
     bool hoverOnY_ = false;  // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
     bool yOnRight_ = false;  // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
 
+    bool followX_ = true; // 横轴还在跟随数据全幅吗（用户一缩放即假，双击复位转回真）
+    bool followY_ = true;
+
     // 数据 / 范围变了：几何与文字都要重来。
     void refresh()
     {
@@ -243,6 +340,15 @@ protected:
             labels_->update();
     }
 
+    // ── 子类报「数据全幅变了」——**取代直写 xAxis_.lo/hi**（2026-09-23）─────────────────
+    // 缩放上了之后，范围这个量有了**两个写者**：数据（窗口跟着最新一点滑）与用户（滚轮）。
+    // 两个写者一个量，就必须定谁赢，否则新数据一到就把用户缩放的结果冲掉。
+    // 这里定的是：**用户一动手就赢，直到他双击交还**（followX_/followY_ 就是那面旗）。
+    // 本仓库已经第五次栽在「一个量两个写者」上（滑块 value / ComboBox currentIndex /
+    // 窗口 x·y / ToolTip.visible），所以这回把旗子摆在明面上，而不是靠调用次序碰运气。
+    void setExtentX(const double lo, const double hi) { xAxis_.setExtent(lo, hi, followX_); }
+    void setExtentY(const double lo, const double hi) { yAxis_.setExtent(lo, hi, followY_); }
+
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 
@@ -250,6 +356,47 @@ protected:
     // firstIndex = 头一个可用的子节点下标；**返回追加了几个节点**，基类据此知道从哪儿开始清理多余的。
     // 曲线走 series_ 就够的图表不必理它。
     virtual int drawExtra(QSGNode *, int, const QRectF &) { return 0; }
+
+    // ── 滚轮缩放（2026-09-23）────────────────────────────────────────────────
+    // 裸滚轮 = 两轴同缩；**Ctrl = 只横向、Shift = 只纵向**。
+    // 按**屏幕方向**绑而不是按语义绑：剖面图的横轴是风速、风羽图的横轴是时间，
+    // 让用户记每张图的轴语义是不讲理的，"Ctrl 管左右"到哪张图都成立。
+    // 锚点是鼠标位置（见 ChartAxis::zoomAt），不是绘图区中心。
+    void wheelEvent(QWheelEvent *event) override
+    {
+        const double steps = event->angleDelta().y() / 120.0;
+        const QRectF r = plotRect();
+        if (steps == 0.0 || r.isEmpty())
+        {
+            event->ignore();
+            return;
+        }
+        const double factor = std::pow(0.8, steps); // 上滚 = 放大 = 跨度变小
+        const Qt::KeyboardModifiers mods = event->modifiers();
+        const QPointF p = event->position();
+
+        if (!(mods & Qt::ShiftModifier))
+        {
+            xAxis_.zoomAt(xAxis_.fromPixel(p.x(), r.left(), r.right()), factor);
+            followX_ = false;
+        }
+        if (!(mods & Qt::ControlModifier))
+        {
+            // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
+            yAxis_.zoomAt(yAxis_.fromPixel(p.y(), r.bottom(), r.top()), factor);
+            followY_ = false;
+            emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
+        }
+        refresh();
+        event->accept();
+    }
+
+    // 双击 = 复位（两轴交还给数据）。没做成按钮：图上本来就没地方摆，双击是图表的通用手势。
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        resetView();
+        event->accept();
+    }
 
     void hoverMoveEvent(QHoverEvent *event) override
     {

@@ -125,6 +125,10 @@ public:
             for (int h = 0; h < H; ++h)
                 height_[h] = static_cast<float>(height[h]);
             heightSet_ = true;
+            // **纵向缩放下限 = 一个门**（HOM 150 m / CDL 60 m）：原生分辨率，再放大没有更多信息。
+            // 纵向的「下标」与「距离」本来就是一回事，所以这个下限两种说法同一个数。
+            if (H > 1)
+                yAxis_.minSpan = std::abs(static_cast<double>(height_[1] - height_[0]));
         }
 
         int slot;
@@ -149,18 +153,15 @@ public:
     // **抽稀不在这儿**：它由绘图区像素现推（见 drawExtra），不是参数。
     void setWindow(const int timeWinMin, const int heightLo, const int heightHi)
     {
+        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setExtentX/Y 只挪界、不动视口。
         if (count_ > 0)
         {
             const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
             const double lo = std::max(time_[slotAt(0)], hi - static_cast<double>(std::max(1, timeWinMin)) * 60.0);
-            xAxis_.lo = lo;
-            xAxis_.hi = hi > lo ? hi : lo + 1.0; // 只有一列时给个非零跨度，免得轴退化
+            setExtentX(lo, hi > lo ? hi : lo + 1.0); // 只有一列时给个非零跨度，免得轴退化
         }
         if (heightHi > heightLo)
-        {
-            yAxis_.lo = heightLo;
-            yAxis_.hi = heightHi;
-        }
+            setExtentY(heightLo, heightHi);
         refresh();
     }
 
