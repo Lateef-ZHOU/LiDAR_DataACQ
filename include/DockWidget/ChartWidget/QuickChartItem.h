@@ -122,7 +122,24 @@ struct ChartAxis
         slideIntoLimits();
     }
 
-    // 数据全幅变了。跟随中就把视口一并拉到全幅；否则只挪界，视口留在用户看的地方。
+    // 平移视口（跨度不变）。用户动作，所以推回界内。
+    void panBy(const double delta)
+    {
+        if (!std::isfinite(delta) || delta == 0.0)
+            return;
+        lo += delta;
+        hi += delta;
+        slideIntoLimits();
+    }
+
+    // 数据全幅变了。跟随中就把视口一并拉到全幅；**否则只挪界，一个字都不碰视口**。
+    //
+    // 这里**不调 slideIntoLimits()**，是 2026-09-24 修掉的一个 bug：原来调了，于是
+    // 数据一更新（时间窗往前爬、老数据掉出环形缓冲）就把用户的视口推着走，用户想盯住
+    // 一段过去的数据都盯不住，拖动更是被顶回来。那等于**范围的值守住了、钳位没守住**——
+    // 「用户一动手就赢」这条规矩只贯彻了一半。
+    // 现在的语义：数据从视口底下流走就让它流走，显示成空白。诚实，而且视口不会自己漂。
+    // 越界的视口由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
     void setExtent(const double newLo, const double newHi, const bool follow)
     {
         loLimit = newLo;
@@ -131,15 +148,7 @@ struct ChartAxis
         {
             lo = newLo;
             hi = newHi;
-            return;
         }
-        if (span() >= limitSpan()) // 全幅缩了，视口装不下了
-        {
-            lo = loLimit;
-            hi = hiLimit;
-            return;
-        }
-        slideIntoLimits();
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -391,9 +400,58 @@ protected:
         event->accept();
     }
 
+    // ── 拖动平移（2026-09-24 用户定）────────────────────────────────────────
+    // **不做框选,改拖动**：与 3D 那张图的「按住拖 = 转」手势一致，一套肌肉记忆走遍全窗。
+    // 抓住图往哪儿拖，数据就往哪儿走 ⇒ 视口朝反方向移。两轴同时跟手，不挂修饰键——
+    // 修饰键在滚轮那儿已经是"限制到一轴"的意思，拖动再借一次会打架。
+    //
+    // 桶心锚在绝对零点，拖动时跨度不变 ⇒ 桶长与桶边界都不动，是视口在它们上面滑，
+    // 所以风羽平滑跟手、只在桶心越过视口边缘时进出。
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        dragFrom_ = event->position();
+        dragging_ = true;
+        event->accept();
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        const QRectF r = plotRect();
+        if (!dragging_ || r.isEmpty())
+        {
+            event->ignore();
+            return;
+        }
+        const QPointF now = event->position();
+        const QPointF d = now - dragFrom_;
+        dragFrom_ = now;
+
+        if (d.x() != 0.0)
+        {
+            xAxis_.panBy(-d.x() * xAxis_.span() / r.width());
+            followX_ = false;
+        }
+        if (d.y() != 0.0)
+        {
+            // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
+            yAxis_.panBy(d.y() * yAxis_.span() / r.height());
+            followY_ = false;
+            emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
+        }
+        refresh();
+        event->accept();
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        dragging_ = false;
+        event->accept();
+    }
+
     // 双击 = 复位（两轴交还给数据）。没做成按钮：图上本来就没地方摆，双击是图表的通用手势。
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
+        dragging_ = false; // 双击前那一下 press 已经把 dragging_ 打开了，别让它留着
         resetView();
         event->accept();
     }
@@ -442,6 +500,8 @@ private:
     QColor fg_{200, 205, 210};
     QColor grid_{60, 66, 74};
     std::optional<HoverInfo> hover_;
+    QPointF dragFrom_;      // 上一次鼠标位置（拖动平移用逐帧增量，不用按下点，免得累积误差）
+    bool dragging_ = false;
     ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
 };
 
