@@ -22,9 +22,23 @@
 // ============================================================
 // QuickChartItem.h —— 2D 图表的共用底座（Qt Quick 场景图自绘，取代 QCustomPlot）
 //
-// **为什么自绘**（2026-09-20 定案，见记忆 project-qml-migration）：QCP 只有 QWidget、没有 QQuickItem，
-// 外壳一旦 QML 化它就只能当 widget 岛。而风羽图那种自定义图元 QtGraphs 也装不下 ⇒ 轴 / 刻度 / 网格 / 映射
-// 这套反正要写一遍 ⇒ 写完给三张 2D 图共用，QtGraphs 一处也用不上。
+// **为什么自绘**（2026-09-20 定案，2026-09-23 重核并重排理由；见记忆 project-qml-migration）。
+// 三条，按硬度排：
+//
+// ① **许可证**（最硬的一条，之前漏写了）：本机文档 Docs/Qt-6.11.2/qtgraphs/graphs-2d.html 原话是
+//   「Qt Graphs | **Commercial or GPLv3**」——**没有 LGPL 这一档**。QtQuick 本体是 LGPLv3、动态链接可闭源；
+//   QtGraphs 不行——一旦对外分发（conveying），就要按 GPLv3 交出**整个程序**的对应源码，并附带专利授权。
+//   而 QCustomPlot **同样是 GPLv3**：我们刚把那颗雷拆出去，不要立马装回来。
+// ② **QCP 进不了 QML**：只有 QWidget、没有 QQuickItem，外壳一 QML 化它就只能当 widget 岛。
+//   （QtCharts 的 QML `ChartView` 同病：它是 `QQuickPaintedItem` 派生，CPU 画完再传纹理。）
+// ③ **风羽图那种自定义图元**：此条 6.11 后已不能再写成「装不下」——QtGraphs 6.11 新增了
+//   `CustomSeries`，装得下；但它的 `delegate` 是 `QQmlComponent`，**一个数据点一个 QQuickItem 实例**，
+//   风羽图满库 345 万根的量级撑不住（`QXYSeries.pointDelegate` 同理）。
+//
+// ① 就足以否决；②③ 只是说明即便买了商业授权也还得自己写。结论不变：轴 / 刻度 / 网格 / 映射
+// 这套反正要写一遍 ⇒ 写完给三张 2D 图共用。
+// **GraphsView 确实有一样我们没有**：内置缩放 / 平移 / 框选（zoomStyle / panStyle / zoomAreaEnabled）——
+// 那是真缺口，得自己补，不是「不需要」。
 //
 // 本文件三件：
 //   · ChartAxis       —— 值↔像素映射 + nice-number 取刻度 + 刻度文字（线性轴 / 时间轴两种）。纯数据。

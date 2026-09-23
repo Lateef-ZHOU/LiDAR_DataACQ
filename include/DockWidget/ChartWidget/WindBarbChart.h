@@ -12,7 +12,6 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/RangeForSlider.h"
 #include "QuickChartItem.h"
@@ -29,7 +28,7 @@
 // 所以用不了底座那种单色节点。粗线照样自己摊成三角形（RHI 下线宽恒按 1）。
 //
 // **抽稀的理由变了**：从前逐根 QPainter 画，抽稀是性能刚需；现在几万根也就是一次 draw call，
-// 只剩"别糊成一团"这一个理由。故留着，但不再是性能措施——将来加密度旋钮时按可读性调即可。
+// 只剩"别糊成一团"这一个理由——所以判据也跟着换成了**纯可读性的**（见下 kBarbFootprintPx）。
 //
 // 数据模型：扁平环形矩阵。一次风廓线反演 = 一列（一个时刻 × 一列高度档上的 speed/dir）。
 //   time_   [W]      每列时间（秒）
@@ -40,11 +39,19 @@
 // 投喂：worker 发风廓线信号 → 官邸接到 WindBarbChart::appendColumn（GUI 线程）→ 本类，
 //   环形矩阵全程只 GUI 线程碰。
 //
-// 抽稀 + 定大小（每帧现算）：时间窗 / 高度窗 = 两轴 range，铺满绘图区；按 maxHoriz / maxVert 双向抽稀
-//   敲定显示数量，横 / 纵格距各 = 绘图区宽高 / 显示数量。
+// **抽稀零参数**（2026-09-23 改，用户裁定）：从前由「最多风羽」旋钮定显示数量——那是个随分辨率漂
+//   的量，用户没法判断该填多少（默认 200×200 在 1000×600 的绘图区上给出 3 px 的风羽，就是个点）。
+//   现在反过来：**先定一根风羽最少要占多少像素，再由绘图区尺寸反推能画几根**。
+//   于是 `setWindow` 只剩窗口、旋钮只剩两个，且下面那条「独占空间」从愿望变成可证的不变量。
+//
 // 独占空间模型：数据点 = 杆中点（旋转原点），风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
-//   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉 → 边长 ≤ min(横格距, 纵格距)。
-//   于是 杆长 = min(横格距, 纵格距) / (2·kBarbReach) × fillFactor（各向同性、与风向无关）。
+//   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉。
+//   格距 = 独占正方形 + 空隙 = kBarbFootprintPx + kBarbGapPx = kBarbCellPx；
+//   抽稀按 `可画几根 = 绘图区边长 / kBarbCellPx` 定 stride ⇒ **实际格距恒 ≥ kBarbCellPx**
+//   （两轴各自 ≥，取 min 仍 ≥）⇒ 独占正方形恒能给足、空隙恒 ≥ kBarbGapPx。**两条都是算得出来的。**
+//   杆长 = 独占正方形 / (2·kBarbReach)（各向同性、与风向无关）。
+//   **风羽尺寸因此是个常数**，不随缩放变——放大只会画得更密，不会画得更大（一根 60 px 的风羽
+//   已经完全可读，涨到 200 px 只是丑）。
 //
 // 渲染：风速 → 羽毛分解（满羽 kFullFeatherSpeed=4m/s、半羽 kHalfFeatherSpeed=2m/s，
 //   ≥kMaxSpeed=24 即满羽 6 根并封顶）；颜色蓝→红随风速升高、≥kMaxSpeed 恒红。三个阈值是常量，
@@ -54,9 +61,8 @@
 
 struct WindBarbConfig
 {
-    int heightBins;          // H：高度档数（固定网格，来自门数）
-    int maxColumns;          // W：最大列数（时间窗容量），满则环形覆盖最旧
-    double fillFactor = 0.8; // 独占正方形占格距的比例，留缝防相切
+    int heightBins; // H：高度档数（固定网格，来自门数）
+    int maxColumns; // W：最大列数（时间窗容量），满则环形覆盖最旧
 };
 
 // ============================================================
@@ -113,11 +119,9 @@ public:
 
     // [主] 设窗口 + 重画。参数全由上层（WindBarbChart 读参数）传入，本类不缓存、不回报。
     // 时间窗 = 最近 timeWinMin 分钟，跟最新一列走（故数据到了也要重设）；高度窗 = [heightLo, heightHi]。
-    void setWindow(const int timeWinMin, const int heightLo, const int heightHi, const int maxHoriz,
-                   const int maxVert)
+    // **抽稀不在这儿**：它由绘图区像素现推（见 drawExtra），不是参数。
+    void setWindow(const int timeWinMin, const int heightLo, const int heightHi)
     {
-        maxHoriz_ = std::max(1, maxHoriz);
-        maxVert_ = std::max(1, maxVert);
         if (count_ > 0)
         {
             const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
@@ -159,9 +163,18 @@ private:
     static constexpr double kBarbReach = 0.8;
     static constexpr double kBarbLineWidth = 1.4; // 风羽线宽（像素）
 
+    // ── 可读性判据：一根风羽该占多大（2026-09-23 定，用户裁定「独占空间 + 不重叠」两条都要）──
+    // 约束不是"整体看得见"，是**相邻两根羽毛要能分开**——那是最先糊掉的地方。推导：
+    //   羽毛与杆的夹角 = atan(featherLen / skew) = atan(0.42 / 0.15) ≈ 70°，沿杆间距 0.15·杆长
+    //   ⇒ 相邻羽毛的**垂直**间隔 d = 0.15·sin70°·杆长 ≈ 0.141·杆长。
+    //   判据取「一眼数清六根」而非「勉强能分辨两根」：1.4 px 的线要留出舒服的空隙 ⇒ d ≥ 5 px
+    //   ⇒ 杆长 ≥ 35.5 px ⇒ 独占正方形 = 2·kBarbReach·杆长 ≥ 56.7 ⇒ 取 60。
+    // **写死的是结论，推导留在这儿：嫌稀就调那个 5 px，别直接改 60**（同 4/2/24 三阈值的办法）。
+    static constexpr double kBarbFootprintPx = 60.0;                     // 一根风羽独占的正方形边长
+    static constexpr double kBarbGapPx = 5.0;                            // 相邻两个正方形之间必留的空隙
+    static constexpr double kBarbCellPx = kBarbFootprintPx + kBarbGapPx; // 格距 = 65
+
     WindBarbConfig cfg_;
-    int maxHoriz_ = 200;
-    int maxVert_ = 200;
 
     std::vector<double> time_;  // W
     std::vector<float> height_; // H
@@ -331,15 +344,20 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
         return nothingToDraw();
     const int vertVisible = v1 - v0 + 1;
 
-    // ── 双向抽稀 + 定大小 ──
-    const int strideT = std::max(1, (horizVisible + maxHoriz_ - 1) / maxHoriz_);
-    const int strideH = std::max(1, (vertVisible + maxVert_ - 1) / maxVert_);
+    // ── 双向抽稀：由**像素预算**反推能画几根（零参数，见类注与 kBarbFootprintPx 的推导）──
+    const int maxHoriz = std::max(1, static_cast<int>(plot.width() / kBarbCellPx));
+    const int maxVert = std::max(1, static_cast<int>(plot.height() / kBarbCellPx));
+    const int strideT = std::max(1, (horizVisible + maxHoriz - 1) / maxHoriz);
+    const int strideH = std::max(1, (vertVisible + maxVert - 1) / maxVert);
     const int shownH = (horizVisible + strideT - 1) / strideT;
     const int shownV = (vertVisible + strideH - 1) / strideH;
 
-    // 独占正方形边长 = min(横格距, 纵格距) × fillFactor；由「正方形 = 风羽外接圆」反推杆长。
+    // 上面两行保证 shownH ≤ 宽/kBarbCellPx、shownV ≤ 高/kBarbCellPx ⇒ **实际格距恒 ≥ kBarbCellPx**，
+    // 故独占正方形恒能给足 kBarbFootprintPx、空隙恒 ≥ kBarbGapPx。min() 只为**绘图区小到放不下
+    // 一整格**的退化情形兜底（此时 maxHoriz/maxVert 已被钳到 1，宁可画小也不画出格）。
     const double cell = std::min(plot.width() / std::max(1, shownH), plot.height() / std::max(1, shownV));
-    const double barbSize = cell * cfg_.fillFactor / (2.0 * kBarbReach);
+    const double footprint = std::max(1.0, std::min(cell - kBarbGapPx, kBarbFootprintPx));
+    const double barbSize = footprint / (2.0 * kBarbReach);
 
     // ── 第一趟：数顶点 ──
     int vertices = 0;
@@ -382,27 +400,28 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
 // ============================================================
 // WindBarbChart —— 图 + 底部控件条（自包含绘图模块，形同 Wind2DChart / VTK3DBase）
 //
-// IS-A QWidget：竖直排列 [图撑满 + 底部控件条(时间窗 / 高度 / 横纵最多风羽)]。**自持参数**，
-// ctor 内自连并推一次初始窗口。上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
+// 图 + 两个窗口参数。**自持参数**，ctor 内自连并推一次初始窗口。
+// 上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
+//
+// **「最多风羽」旋钮已于 2026-09-23 删除**：密度不再是人填的量，由绘图区像素现推
+//（见 WindBarbItem 的 kBarbFootprintPx）。剩下这两个是纯视图窗口，将来上了滚轮缩放还会再删。
 // ============================================================
 class WindBarbChart final : public QObject
 {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：绘图区 + 三个窗口参数交出去，怎么摆归 qml/BarbView.qml ──
+    // ── QML 面（2026-09-21）：绘图区 + 两个窗口参数交出去，怎么摆归 qml/BarbView.qml ──
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
     Q_PROPERTY(QObject *timeWindow READ timeWindowParam CONSTANT)
     Q_PROPERTY(QObject *height READ heightParam CONSTANT)
-    Q_PROPERTY(QObject *maxBarbs READ maxBarbsParam CONSTANT)
 public:
-    WindBarbChart(const WindBarbConfig &cfg, int heightMax, int maxVDefault, int maxVMax,
-                  const std::function<void(const QString &)> &m, QObject *parent = nullptr);
+    WindBarbChart(const WindBarbConfig &cfg, int heightMax, const std::function<void(const QString &)> &m,
+                  QObject *parent = nullptr);
 
     ~WindBarbChart() override { delete barb_; } // item 无 parent，本类独持
 
     [[nodiscard]] QQuickItem *item() const { return barb_; }
     [[nodiscard]] QObject *timeWindowParam() { return &timeMin_; }
     [[nodiscard]] QObject *heightParam() { return &height_; }
-    [[nodiscard]] QObject *maxBarbsParam() { return &maxBarbs_; }
 
     // [主] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 按当前参数重设窗口（时间窗跟最新一列走）。
     // 入参是本轮完成时刻的 QDateTime；时间轴以「秒数」为键，转换在此一处完成。
@@ -416,34 +435,26 @@ public:
 private:
     // 读当前参数 → 设图的窗口。窗口真源只参数一份，图不留副本、不回报 →
     // 结构上无 图→控制 的反向边，杜绝「数据改范围→触发重绘→再改范围」的环。
-    // 各控件信号（valueEdited/rangeEdited/firstEdited/secondEdited）→ 无参槽；receiver=this → 析构自动断连。
-    void applyWindow()
-    {
-        barb_->setWindow(timeMin_.value(), height_.lower(), height_.upper(), maxBarbs_.first(), maxBarbs_.second());
-    }
+    // 各控件信号（valueEdited / rangeEdited）→ 无参槽；receiver=this → 析构自动断连。
+    void applyWindow() { barb_->setWindow(timeMin_.value(), height_.lower(), height_.upper()); }
 
     IntParamForLineEdit timeMin_;
     IntRangeForSlider height_;
-    DualIntParamForLineEdit maxBarbs_; // 横向|纵向最多风羽（合成一个双值控件）
-    WindBarbItem *barb_;               // 交出即归宿主
+    WindBarbItem *barb_; // 交出即归宿主
 };
 
 // ============================================================
 // WindBarbChart —— inline 实现（header-only）
 // ============================================================
 
-inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightMax, const int maxVDefault,
-                                    const int maxVMax, const std::function<void(const QString &)> &m,
-                                    QObject *parent)
+inline WindBarbChart::WindBarbChart(const WindBarbConfig &cfg, const int heightMax,
+                                    const std::function<void(const QString &)> &m, QObject *parent)
     : QObject(parent),
       timeMin_("时间窗（最近分钟）", 1440, 1, 1440, m),
       height_("高度范围（米）", 0, heightMax, 0, heightMax, m),
-      maxBarbs_("最多风羽", "横向", 200, 10, 2000, "纵向", maxVDefault, 10, maxVMax, m),
       barb_(new WindBarbItem(cfg))
 {
     connect(&timeMin_, &IntParamForLineEdit::valueEdited, this, &WindBarbChart::applyWindow);
     connect(&height_, &IntRangeForSlider::rangeEdited, this, &WindBarbChart::applyWindow);
-    connect(&maxBarbs_, &DualIntParamForLineEdit::firstEdited, this, &WindBarbChart::applyWindow);
-    connect(&maxBarbs_, &DualIntParamForLineEdit::secondEdited, this, &WindBarbChart::applyWindow);
     applyWindow(); // 初始按当前参数立好窗口
 }
