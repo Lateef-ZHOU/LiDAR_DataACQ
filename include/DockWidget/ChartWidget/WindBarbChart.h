@@ -168,42 +168,6 @@ protected:
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
-    // ── 向基类声明自己的网格（2026-09-25）──────────────────────────────────────
-    // 基类据此在**跟随时**把视口两端外扩到整桶。不扩的话两端那半个桶的桶心落在视口外、
-    // 整桶不画 ⇒ **最新一列有可能一小时不显示**（24 h 跨度下桶长 ≈ 2.3 h，桶心在
-    // (j+0.5)·binSec，最新一列落在桶的前半段时桶心就大于视口右界）。
-    //
-    // 在此之前这件事是本类自己做的（`snapFollowingToBins` 直接去读基类的 followX_/followY_）——
-    // **子类伸手进交互状态做布局决策**。现在反过来：基类问「你的格子在哪」，本类只答格子，
-    // 跟不跟随是基类自己的事。
-    //
-    // step 是**本帧算出来的**（桶长随跨度变），不是常量——基类的口允许这样。
-    // 形参是**假设的跨度**：缩放要问"落到目标跨度之后桶有多大"（见基类 gridX 的说明）。
-    [[nodiscard]] std::optional<AxisGrid> gridX(const double span) const override
-    {
-        const QRectF r = plotRect();
-        if (r.isEmpty() || !(span > 0.0))
-            return std::nullopt;
-        const auto [lo, hi] = cellBand(r.width());
-        return AxisGrid{0.0, binSecFor(span, r.width()), lo, hi}; // 桶锚 epoch ⇒ 原点 0
-    }
-
-    [[nodiscard]] std::optional<AxisGrid> gridY(const double span) const override
-    {
-        const QRectF r = plotRect();
-        if (r.isEmpty() || !heightSet_ || cfg_.heightBins < 2 || !(span > 0.0))
-            return std::nullopt;
-        const double gateM = static_cast<double>(height_[1] - height_[0]);
-        if (gateM == 0.0)
-            return std::nullopt;
-        const double pxPerGate = std::abs(gateM) * r.height() / span;
-        // 原点要落在**格子的外沿**上。桶 j 的中心是 height_[0] + (j·gatesPerBin + gatesPerBin/2 − 0.5)·gateM，
-        // 故它的下沿在 height_[0] − gateM/2 处起算——差的这半个门不改的话，界会整体偏半个门，
-        // 最底下那根就贴着边。
-        const auto [loN, hiN] = cellBand(r.height());
-        return AxisGrid{height_[0] - gateM * 0.5, gatesPerBinFor(pxPerGate) * gateM, loN, hiN};
-    }
-
 private:
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
 
@@ -215,7 +179,6 @@ private:
     // 代价：带宽越大，风羽尺寸在带内的摆幅越大（1:4 时 30~120 px），两轴独立取档时
     // 格子长宽比最坏也差这么多。
     static constexpr int kBandExp = 2;
-    static constexpr double kBandRatio = 1 << kBandExp;
 
     // 「≥ need 的最小 2^(kBandExp·k)」。need 非正或非有限时交 1。
     [[nodiscard]] static double stepAtLeast(const double need)
@@ -225,20 +188,7 @@ private:
         return std::exp2(kBandExp * std::ceil(std::log2(need) / kBandExp));
     }
 
-    // **视口允许的格子数区间**，交给基类量化时钳用（见 QuickChartItem::AxisGrid::minCells）。
-    // 由「格子像素边长 ∈ [cellMin, kBandRatio·cellMin)」直接反解：
-    //   n ∈ ( 像素/(kBandRatio·cellMin), 像素/cellMin ]
-    // **只跟绘图区尺寸有关、与跨度无关**——正因如此，把 n 钳进这个区间就断掉了
-    // 「算 q → 量化改跨度 → q 换档」那个反馈环。
-    [[nodiscard]] static std::pair<int, int> cellBand(const double px)
-    {
-        const int hi = std::max(1, static_cast<int>(std::floor(px / kBarbCellMinPx)));
-        const int lo = std::max(1, static_cast<int>(std::floor(px / (kBandRatio * kBarbCellMinPx))) + 1);
-        return {std::min(lo, hi), hi};
-    }
-
-    // 桶长：横向按秒、纵向按门。两处调用（drawMarks 与 gridX/gridY）必须同一个式子，
-    // 否则对齐对到别的格子上去，反而更糟。
+    // 桶长：横向按秒、纵向按门。只有 drawMarks 用，按当前视口现算。
     [[nodiscard]] double binSecFor(const double span, const double plotWidth) const
     {
         return (span > 0.0 && plotWidth > 0.0) ? stepAtLeast(kBarbCellMinPx * span / plotWidth) : 1.0;
@@ -450,15 +400,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
 
-    // **桶长自己调 α 算，不从参数收**（2026-09-25 用户定：函数只收原始量，派生量各自算，
-    // 免得传进来的是陈的）。安全的前提是 fitAxisToGrid 已迭代到不动点——静止时 α(跨度)
-    // 必然等于视口对齐的那个桶长。**务必调 gridX/gridY 而不是另写一遍 binSecFor**：
-    // 「两处各算一遍会飘」那个洞，现在靠"公式只有一处"来堵。
-    const auto gx = gridX(span);
-    const auto gy = gridY(ySpan);
-    if (!gx || !gy || !(gx->step > 0.0) || !(gy->step > 0.0))
-        return nothingToDraw();
-    const double binSec = gx->step;
+    // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
+    // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
+    const double binSec = binSecFor(span, plot.width());
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
@@ -503,10 +447,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。binSec 已在上面算好。
 
     // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
-    // 同样由基类传进来：gy->step 是"一个桶多少米"，除以门距就是"一个桶多少门"。
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
-    const int gatesPerBin = std::max(1, static_cast<int>(std::lround(gy->step / gateM)));
+    const int gatesPerBin = gatesPerBinFor(pxPerGate);
 
     // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
     // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
@@ -532,9 +475,8 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // ——看着是"消失到一半后突然没了"。改成判交叠之后，越界的那根照画，由 QSGClipNode
     // 把露在外面的部分裁掉，于是**滑出去是连续的**。多画的那一两根全在裁剪区外，不占像素。
     //
-    // 这条与 gridX()/snapOutward **互补、不重复**：那个管「跟随时最新一列必须看得见」
-    //（把视口外扩到整桶，让桶心进来）；这条管「用户已经缩放 / 拖动过时边缘怎么消失」
-    //（那种状态下我们故意不对齐视口）。删掉任何一个都会各自回归各自的毛病。
+    // **视口从不对齐格子**（2026-09-25 用户定：那个约束没必要，因为这里本来就支持画半截）。
+    // 于是两端那格被裁掉一部分是常态——它换来的是缩放严格跟鼠标、平移严格跟手。
     binPick_.clear();
     long long lastBin = std::numeric_limits<long long>::min();
     for (int c = c0; c <= c1; ++c)

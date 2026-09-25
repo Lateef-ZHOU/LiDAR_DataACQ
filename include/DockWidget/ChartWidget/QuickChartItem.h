@@ -79,15 +79,6 @@ struct ChartAxis
     // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
     // 全幅由子类经 QuickChartItem::setDataExtentX/Y（或 setUserRangeX/Y）报上来，**不要直写 lo/hi**——那会把用户
     // 缩放的结果冲掉（「一个量两个写者」，见 setDataExtentX 处的长注）。
-    // **三层，层层派生**（2026-09-25 理清）：
-    //   dataLo/dataHi   数据（或用户旋钮）报上来的**原值**，唯一的输入
-    //   loLimit/hiLimit 由原值外扩到网格 + 一格得来，是**图元能占到哪儿**
-    //   lo/hi           视口；跟随时 = 界，否则归用户
-    // 为什么界不能直接等于原值：图元画在**格心**、自己还有宽度，格心可以晚于最后一个
-    // 时间戳——界只到最后那个时间戳的话，**拖到最右也露不全最后一根**（2026-09-25 实机撞到）。
-    // 把原值单独留一份是为了让外扩**幂等**：每次都从原值重推，而不是在上次结果上再扩一格。
-    double dataLo = 0.0;
-    double dataHi = 1.0;
     double loLimit = 0.0;
     double hiLimit = 1.0;
     double minSpan = 0.0;
@@ -205,9 +196,7 @@ struct ChartAxis
     // 越界的区间由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
     void setDataExtent(const double newLo, const double newHi)
     {
-        dataLo = newLo;
-        dataHi = newHi;
-        loLimit = newLo; // 无网格时界就等于原值；有网格的由 applyGrid 重推
+        loLimit = newLo;
         hiLimit = newHi;
         if (follow || !(span() > 0.0) || !(limitSpan() > 0.0))
         {
@@ -220,41 +209,11 @@ struct ChartAxis
     // 他刚把旋钮拧到这儿，就是要看这段——这跟"数据在背后悄悄长"是两回事，不该被 follow 拦住。
     void setUserRange(const double newLo, const double newHi)
     {
-        dataLo = newLo;
-        dataHi = newHi;
         loLimit = newLo;
         hiLimit = newHi;
         lo = newLo;
         hi = newHi;
         follow = true;
-    }
-
-    // 按网格重推界与视口（见 QuickChartItem::gridX 的长注）。**从 dataLo/dataHi 重推，所以幂等**
-    //——反复调不会一格一格越扩越大。
-    //
-    // 界 = 原值外扩到格点**再各多留一整格**。多那一格的理由（2026-09-25 用户实看后定）：
-    // 只对齐到格点的话，两端那根图元的中心恰好距边界半格，而它自己就有将近半格宽——擦着边，
-    // 稍有出入就被裁掉一半。多留一格之后两端各有一整格空白当边距，最新 / 最旧那根完整可见。
-    //
-    // **界要不要跟随都得重推**：用户缩放过之后视口归他，但"能拖到哪儿"仍然由界说了算——
-    // 界不外扩的话，他拖到最右也够不着最后那根的格心。视口则只在跟随时才跟着走。
-    void applyGrid(const double origin, const double step)
-    {
-        const double q = std::abs(step);
-        if (!(q > 0.0) || !std::isfinite(origin))
-            return;
-        // **正好取整格的外沿，不再多留一格**（2026-09-25 用户定）：那一格边距原本是在补偿
-        // 「视口与格线错位」，而现在缩放本身就落在格线上、错位没了，边距也就没有理由存在——
-        // 留着反而是越往细里缩放显得越大的那块空白。
-        loLimit = origin + std::floor((dataLo - origin) / q) * q;
-        hiLimit = origin + std::ceil((dataHi - origin) / q) * q;
-        if (follow)
-        {
-            lo = loLimit;
-            hi = hiLimit;
-        }
-        // **不跟随时一个字都不碰视口**，连钳位都不做——同 setDataExtent 处那条长注：
-        // 数据更新不许推走用户看的那段。越界交给用户的下一个动作收拾。
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -488,97 +447,14 @@ protected:
     // **基类不知道自己画的是折线还是风羽**，它只管画布（轴 / 网格 / 边框 / 悬停线）与导航。
     // 折线不是基类的内置图元——它住 SeriesChart（见 SeriesChart.h），与风羽图平级。
     //
-    // 一根轴的网格：图元落在 origin + k·step 的格子上。**要在 drawMarks 之前声明**——
-    // 嵌套类型得先于用到它的成员函数出现。
-    struct AxisGrid
-    {
-        double origin = 0.0;
-        double step = 0.0;
-
-        // **视口允许的格子数区间**。这是打破反馈环的关键，别删。
-        //
-        // 格宽 q 是由跨度算出来的（q = f(跨度)，阶跃函数），而量化又要改跨度——
-        // 量化一旦把跨度推过一条档位线，下一次算 q 就换档，于是「算 q → 量化 → 算 q」来回弹。
-        // 2026-09-25 纵向缩放完全失效就是这么来的：迭代在 960 与 3840 两档之间弹，
-        // 第二轮把跨度撑回满幅，看着就是纹丝不动。
-        // **这个环与 1:2 还是 1:4 无关**——1:2 只是档位线密、每次扰动占比小，踩中的概率低，
-        // 一直躲着而已（用户 2026-09-25 指出，我先前误判成"1:4 的锅"）。
-        //
-        // 断环的办法：q 的选法本来就等价于「格子数落在某个固定区间内」，而**那个区间只跟
-        // 绘图区尺寸有关、跟跨度无关**。量化时把格子数钳进去，n·q 必然仍在带内 ⇒ f(n·q) == q
-        // ⇒ **q 一步到位就是不动点**，迭代和振荡都不可能存在。
-        int minCells = 1;
-        int maxCells = 1 << 20;
-    };
-
     // drawMarks（**β**）：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
     //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
-    //   **只收原始量**（裁剪节点、起始下标、绘图区）：格子要用就自己调 gridX/gridY 算
-    //   （2026-09-25 用户定，函数参数坚持收原始参数，派生量各自算，免得传进来的是陈的）。
-    //   重算安全的前提是 **格子数被钳在带内、q 因此是不动点**（见 AxisGrid::minCells）——静止时 α(跨度) 必然等于视口
-    //   对齐的那个格宽。但**务必调 α 而不是另写一遍公式**，否则两处会飘。
+    //   **只收原始量**（裁剪节点、起始下标、绘图区）：要分桶就自己按当前视口去算
+    //   （2026-09-25 用户定：函数参数坚持收原始参数，派生量各自算）。
+    //   **基类完全不知道"网格"这回事**——视口不对齐格子，画半截图元由裁剪节点收拾。
     // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
     //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
     virtual int drawMarks(QSGNode *, int, const QRectF &) { return 0; }
-
-    // ── 子类声明自己的网格（2026-09-25）────────────────────────────────────────────
-    // 交空 = 这条轴是连续的，基类什么都不做。交了就是说「我的图元落在 origin + k·step 的格子上」，
-    // 基类**跟随时**把视口两端外扩到整格——不扩的话两端那半格的格心落在视口外、整格不画，
-    // 最新一列会长时间不显示（风羽图上最坏要等一小时，见 gridX 的实现）。
-    //
-    // **这个口存在的理由是边界，不是复用**：在此之前风羽图伸手去读 followX_/followY_ 自己对齐，
-    // 那是子类拿交互状态做布局决策。现在反过来问它「你的格子在哪」，交互状态留在基类。
-    //
-    // step 可以是**当前帧算出来的**（风羽图的桶长随跨度变），不必是常量。
-    // **残余**：外扩会让跨度变大，偶尔把 step 顶到下一档，那一帧会再扩一次；
-    // 因为风羽图的档是 2 的幂、边界嵌套，**最多再长一次就稳**，不发散。
-    // 形参是**假设的跨度**，不是当前跨度：缩放要先问"落到目标跨度之后格子有多大"，才能把
-    // 目标量化到那个格子上。传当前跨度就得到当前的格子——snapToGrid 就是这么用的。
-    [[nodiscard]] virtual std::optional<AxisGrid> gridX(double) const { return std::nullopt; }
-    [[nodiscard]] virtual std::optional<AxisGrid> gridY(double) const { return std::nullopt; }
-
-    // 把区间量化成**整数个格子，且两端正好落在格子的外沿**。
-    //
-    // 这是 2026-09-25 用户定的口径：**边界由抽稀结果决定，不是先定边界再去对齐它**——
-    // 左边界 = 最左那个格子的起点，右边界 = 最右那个格子的终点。于是每个画出来的图元
-    // 天然整个在内（图元宽 = 格距 × kBarbFill < 格距，居中放，两侧各余一点），
-    // **原先那「界再多留一格」的边距因此不需要存在**：它本来就只是在补偿错位。
-    //
-    // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
-    // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
-    // 现在量化发生在动画开始**之前**，全程只有一次运动。
-    // ── 一次缩放：**锚点严格不动** ──────────────────────────────────────────────
-    //   量化目标跨度 → 折成实际倍率 → zoomAt（它本来就保锚点）→ 母矩形 → 钳回界内
-    //
-    // 关键是**量化发生在 zoomAt 之前**。先前是反过来的：先 zoomAt、再把 lo 对齐到格线，
-    // 于是位置被事后挪动最多半格——纵向满幅时 q = 3840 m，半格就是视野的 7%，
-    // 每滚一格画面就从鼠标底下溜走一截（用户 2026-09-25 实看指出）。
-    // 两张曲线图没有网格、这条路直接返回，所以只有风羽图现形。
-    //
-    // **代价是有意付的**：视口两端不再落在格线上，缩放过之后两端那格会被裁掉一部分。
-    // 跟随态不受影响（那时视口 = 界，而界本来就是格点）。选它的理由：鼠标定心是强预期，
-    // 破坏它比边缘裁切显眼得多；而且**平移本来就不对齐位置**，缩放若对齐，两者自相矛盾。
-    //
-    // 格子数仍然钳在带内（见 AxisGrid::minCells），所以 q 依旧是不动点，反馈环依旧是断的。
-    template <typename GridFn>
-    static void zoomAxis(ChartAxis &a, GridFn grid, const double anchor, const double factor)
-    {
-        double f = factor;
-        const double cur = a.span();
-        if (const auto g = grid(cur * factor); g && std::abs(g->step) > 0.0 && cur > 0.0)
-        {
-            const double q = std::abs(g->step);
-            const double nMax = std::max(1, g->maxCells);
-            const double nMin = std::clamp(static_cast<double>(std::max(1, g->minCells)), 1.0, nMax);
-            const double n = std::clamp(std::round(cur * factor / q), nMin, nMax);
-            f = n * q / cur; // 折成实际倍率：跨度落在整数个格上，锚点交给 zoomAt 去守
-        }
-        a.zoomAt(anchor, f);
-        a.follow = false;
-        if (const auto g = grid(a.span())) // 母矩形跟着**缩放后**的格宽走
-            a.applyGrid(g->origin, g->step);
-        a.slideIntoLimits();
-    }
 
     // ── **操作核心**（2026-09-25 用户定的形制）────────────────────────────────────
     // 缩放 / 平移 / 数据更新三条链，各自只管改"声明"——改视口，或改数据——改完**一律落到
@@ -594,12 +470,6 @@ protected:
     {
         if (!plotRect().isEmpty())
         {
-            // 界跟着当前格宽走。**跟不跟随都要重推**：界是「图元能占到哪儿」，是拖动的边界，
-            // 与视口归谁管无关；视口它自己只在跟随时才被 applyGrid 带着动。
-            if (const auto g = gridX(xAxis_.span()))
-                xAxis_.applyGrid(g->origin, g->step);
-            if (const auto g = gridY(yAxis_.span()))
-                yAxis_.applyGrid(g->origin, g->step);
             xAxis_.slideIntoLimits(); // 越界检查 + 调整（纯平移，不会回头再触发检查）
             yAxis_.slideIntoLimits();
         }
@@ -652,12 +522,16 @@ protected:
                 f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
         }
         if (doX)
-            zoomAxis(tx, [this](const double sp) { return gridX(sp); },
-                     tx.fromPixel(p.x(), r.left(), r.right()), f);
+        {
+            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), f);
+            tx.follow = false;
+        }
         if (doY)
+        {
             // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
-            zoomAxis(ty, [this](const double sp) { return gridY(sp); },
-                     ty.fromPixel(p.y(), r.bottom(), r.top()), f);
+            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), f);
+            ty.follow = false;
+        }
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }
@@ -713,7 +587,6 @@ protected:
             ticker_.stop();
             // 跨度定了，按**新**跨度重推界——边距那一格才会跟着缩放一起变，
             // 不然它会冻在上一次的粗粒度上，越往细里缩显得越大（用户 2026-09-25 指出）。
-            // 只动界不动视口（applyGrid 在不跟随时不碰视口），所以不会有二次缩放。
             reconcile();
         }
     }
