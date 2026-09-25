@@ -174,14 +174,19 @@ struct ChartAxis
         follow = true;
     }
 
-    // 把本轴区间的两端外扩到 origin + k·step 的格点上（见 QuickChartItem::gridX 的长注）。
+    // 把本轴区间的两端外扩到 origin + k·step 的格点上，**并各再多留一整格**
+    //（见 QuickChartItem::gridX 的长注）。
+    //
+    // 为什么要多留那一格（2026-09-25 用户实看后定）：只对齐到格点的话，两端那根图元的
+    // 中心恰好距边界半格，而它自己就有将近半格宽——擦着边，稍有出入就被裁掉一半。
+    // 多留一格之后两端各有一整格空白当边距，最新 / 最旧那根**完整可见**，看着也像是有意留白。
     void snapOutward(const double origin, const double step)
     {
         const double q = std::abs(step);
         if (!(q > 0.0) || !std::isfinite(origin))
             return;
-        lo = origin + std::floor((lo - origin) / q) * q;
-        hi = origin + std::ceil((hi - origin) / q) * q;
+        lo = origin + (std::floor((lo - origin) / q) - 1.0) * q;
+        hi = origin + (std::ceil((hi - origin) / q) + 1.0) * q;
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -622,6 +627,12 @@ protected:
         QQuickItem::geometryChange(newGeometry, oldGeometry);
         if (labels_)
             labels_->setSize(newGeometry.size());
+        // **尺寸变了也要重新对齐网格**（2026-09-25 修）。两个理由：
+        //   · 网格步长依赖绘图区像素（风羽图的桶长按像素预算取 2 的幂），窗口一缩放就该重算；
+        //   · 更要紧的是**时序**——数据可能在布局之前就灌进来了（演示数据就是在 Workbench
+        //     构造体里填的），那时 plotRect() 还是空的、snapToGrid 直接返回，此后若无新数据
+        //     就再也没人对齐过。表现是**两端的风羽被切掉一半**，看着像渲染 bug。
+        snapToGrid();
         refresh();
     }
 

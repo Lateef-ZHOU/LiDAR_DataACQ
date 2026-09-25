@@ -56,8 +56,12 @@ protected:
     int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r) override
     {
         const auto half = static_cast<float>(lineWidth_ / 2.0);
-        const auto usable = [this](const QPointF &p)
-        { return !std::isnan(p.x()) && !std::isnan(p.y()) && p.y() >= yAxis_.lo && p.y() <= yAxis_.hi; };
+        // **只判数据有效性，不判在不在视口内**（2026-09-25 修）。
+        // 原来还要求 p.y() 落在 [yAxis_.lo, yAxis_.hi] 内，于是只要线段**有一端**出了纵轴范围，
+        // 整段就不画——曲线在出界和回界处各断一次，看着是莫名其妙的断点，而不是被边界切断。
+        // 正确做法是照画，让 QSGClipNode 把露在外面的部分裁掉（风羽图那边同日也改成了判交叠）。
+        // NaN 仍然要判：那是"这一拍没有值"，与"值在视野外"是两回事，前者必须断开。
+        const auto usable = [](const QPointF &p) { return !std::isnan(p.x()) && !std::isnan(p.y()); };
 
         for (int s = 0; s < series_.size(); ++s)
         {
