@@ -515,7 +515,7 @@ protected:
     //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
     //   **只收原始量**（裁剪节点、起始下标、绘图区）：格子要用就自己调 gridX/gridY 算
     //   （2026-09-25 用户定，函数参数坚持收原始参数，派生量各自算，免得传进来的是陈的）。
-    //   重算安全的前提是 **fitAxisToGrid 把格子数钳在带内、q 因此是不动点**——静止时 α(跨度) 必然等于视口
+    //   重算安全的前提是 **格子数被钳在带内、q 因此是不动点**（见 AxisGrid::minCells）——静止时 α(跨度) 必然等于视口
     //   对齐的那个格宽。但**务必调 α 而不是另写一遍公式**，否则两处会飘。
     // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
     //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
@@ -547,27 +547,37 @@ protected:
     // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
     // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
     // 现在量化发生在动画开始**之前**，全程只有一次运动。
-    // ── 把一根轴落到网格上：**一步到位，不迭代** ────────────────────────────────
-    //   母矩形跟着同一个格宽走 → 起点对齐格线 → 格子数钳进带内 → 检查边界并平移
+    // ── 一次缩放：**锚点严格不动** ──────────────────────────────────────────────
+    //   量化目标跨度 → 折成实际倍率 → zoomAt（它本来就保锚点）→ 母矩形 → 钳回界内
     //
-    // 不需要迭代，因为格子数被钳在带内之后 q 就是不动点（见 AxisGrid::minCells 的长注）。
-    // 先前那版有个三次循环，正是在补"q 会换档"这个漏——补丁而非解法，已删。
-    static void fitAxisToGrid(ChartAxis &a, const std::optional<AxisGrid> &g)
+    // 关键是**量化发生在 zoomAt 之前**。先前是反过来的：先 zoomAt、再把 lo 对齐到格线，
+    // 于是位置被事后挪动最多半格——纵向满幅时 q = 3840 m，半格就是视野的 7%，
+    // 每滚一格画面就从鼠标底下溜走一截（用户 2026-09-25 实看指出）。
+    // 两张曲线图没有网格、这条路直接返回，所以只有风羽图现形。
+    //
+    // **代价是有意付的**：视口两端不再落在格线上，缩放过之后两端那格会被裁掉一部分。
+    // 跟随态不受影响（那时视口 = 界，而界本来就是格点）。选它的理由：鼠标定心是强预期，
+    // 破坏它比边缘裁切显眼得多；而且**平移本来就不对齐位置**，缩放若对齐，两者自相矛盾。
+    //
+    // 格子数仍然钳在带内（见 AxisGrid::minCells），所以 q 依旧是不动点，反馈环依旧是断的。
+    template <typename GridFn>
+    static void zoomAxis(ChartAxis &a, GridFn grid, const double anchor, const double factor)
     {
-        if (!g)
-            return;
-        const double q = std::abs(g->step);
-        if (!(q > 0.0) || !(a.span() > 0.0))
-            return;
-        a.applyGrid(g->origin, q); // 母矩形跟着**同一个**格宽走
-        const double nMax = std::max(1, g->maxCells);
-        const double nMin = std::clamp(static_cast<double>(std::max(1, g->minCells)), 1.0, nMax);
-        const double n = std::clamp(std::round(a.span() / q), nMin, nMax);
-        // 起点落到**最近**的格线、跨度取整数个格。只要 lo 与 hi 都在格线上，视口里就全是整格
-        //——格子是由网格定义的，不是由视口定义的。
-        a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
-        a.hi = a.lo + n * q;
-        a.slideIntoLimits(); // 检查边界并平移
+        double f = factor;
+        const double cur = a.span();
+        if (const auto g = grid(cur * factor); g && std::abs(g->step) > 0.0 && cur > 0.0)
+        {
+            const double q = std::abs(g->step);
+            const double nMax = std::max(1, g->maxCells);
+            const double nMin = std::clamp(static_cast<double>(std::max(1, g->minCells)), 1.0, nMax);
+            const double n = std::clamp(std::round(cur * factor / q), nMin, nMax);
+            f = n * q / cur; // 折成实际倍率：跨度落在整数个格上，锚点交给 zoomAt 去守
+        }
+        a.zoomAt(anchor, f);
+        a.follow = false;
+        if (const auto g = grid(a.span())) // 母矩形跟着**缩放后**的格宽走
+            a.applyGrid(g->origin, g->step);
+        a.slideIntoLimits();
     }
 
     // ── **操作核心**（2026-09-25 用户定的形制）────────────────────────────────────
@@ -642,25 +652,12 @@ protected:
                 f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
         }
         if (doX)
-        {
-            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), f);
-            tx.follow = false;
-        }
+            zoomAxis(tx, [this](const double sp) { return gridX(sp); },
+                     tx.fromPixel(p.x(), r.left(), r.right()), f);
         if (doY)
-        {
             // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
-            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), f);
-            ty.follow = false;
-        }
-        // ── 次序要紧（2026-09-25 用户给的规格）：**定 Bin 宽 → 母矩形跟着 Bin 宽走 →
-        // 量化视口 → 检查边界并平移**。三点缺一不可：
-        //   · 量化用**目标跨度**下的格子（见 gridX 的形参说明），拿当前跨度问会对到旧格线上；
-        //   · 母矩形必须用**同一个** Bin 宽重推——两者格子不同档时，"平移到界"会把视口
-        //     挪到非格点上，收敛性就断了；
-        //   · 量化是 floor/ceil、**往外扩**的，扩完必须再钳一次，否则放大到数据边缘时会越界。
-        // 这三步做完就收敛：界是格点、视口是整数个格、平移只是贴到界上——仍然落在格线上。
-        fitAxisToGrid(tx, gridX(tx.span()));
-        fitAxisToGrid(ty, gridY(ty.span()));
+            zoomAxis(ty, [this](const double sp) { return gridY(sp); },
+                     ty.fromPixel(p.y(), r.bottom(), r.top()), f);
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }
