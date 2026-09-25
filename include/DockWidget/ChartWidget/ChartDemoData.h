@@ -64,8 +64,14 @@ inline void fillBarb(QObject *obj, const int heightBins, const double gateM)
             const double turn = rnd(0.0, 360.0);
             for (int h = 0; h < heightBins; ++h)
             {
-                // 风速随高度略增 + 噪声；每 7 个门插一个 NaN，试"空值不画"
-                speed[h] = (h % 7 == 3) ? std::nan("") : std::clamp(base + h * 0.02 + rnd(-1.5, 1.5), 0.0, 26.0);
+                // 风速随高度略增 + 噪声。**失效点必须随机、且偏远端**：
+                // 原来写的是 `h % 7 == 3`（每 7 个门一个 NaN），周期性的空值撞上纵向那个
+                // 2 的幂的桶长就会**共振**——选中的门恒满足 8k ≡ 3 (mod 7)，于是 1500 / 4860 /
+                // 8220 / 11580 / 14940 m 这些高度上整行空白，看着像渲染 bug（2026-09-25 实机撞到）。
+                // 真实的失效是远端 CNR 低导致的随机丢点，所以照这个来：概率随高度线性升到 20%。
+                const double lossP = 0.02 + 0.18 * (static_cast<double>(h) / heightBins);
+                const bool lost = QRandomGenerator::global()->generateDouble() < lossP;
+                speed[h] = lost ? std::nan("") : std::clamp(base + h * 0.02 + rnd(-1.5, 1.5), 0.0, 26.0);
                 dir[h] = std::fmod(turn + h * 0.6 + rnd(-8.0, 8.0) + 360.0, 360.0);
             }
             chart.appendColumn(now.addSecs(static_cast<qint64>(-back)), height, speed, dir);

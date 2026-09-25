@@ -98,9 +98,9 @@ public:
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
-        // **本图关掉缩放动画**：桶长是 2 的幂，动画中途跨档时风羽成对并起来——那一下是硬切，
-        // 动画只会把这个突变拖长、更显眼。曲线图没有档位所以开着（见 QuickChartItem::animateZoom_）。
-        animateZoom_ = false;
+        // 缩放动画**开着**（基类默认即开）。2026-09-25 曾因"跨档时风羽成对并起来是硬切"
+        // 一度关掉，实看之后改回来：坐标轴本身是连续滑的，绝大部分视觉变化因此是渐变的，
+        // 跨档那一下只是其中一瞬——比"整个画面一步跳过去"好得多。
         time_.assign(cfg_.maxColumns, 0.0);
         height_.assign(cfg_.heightBins, 0.0f);
         speed_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins,
