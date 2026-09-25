@@ -79,6 +79,15 @@ struct ChartAxis
     // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
     // 全幅由子类经 QuickChartItem::setDataExtentX/Y（或 setUserRangeX/Y）报上来，**不要直写 lo/hi**——那会把用户
     // 缩放的结果冲掉（「一个量两个写者」，见 setDataExtentX 处的长注）。
+    // **三层，层层派生**（2026-09-25 理清）：
+    //   dataLo/dataHi   数据（或用户旋钮）报上来的**原值**，唯一的输入
+    //   loLimit/hiLimit 由原值外扩到网格 + 一格得来，是**图元能占到哪儿**
+    //   lo/hi           视口；跟随时 = 界，否则归用户
+    // 为什么界不能直接等于原值：图元画在**格心**、自己还有宽度，格心可以晚于最后一个
+    // 时间戳——界只到最后那个时间戳的话，**拖到最右也露不全最后一根**（2026-09-25 实机撞到）。
+    // 把原值单独留一份是为了让外扩**幂等**：每次都从原值重推，而不是在上次结果上再扩一格。
+    double dataLo = 0.0;
+    double dataHi = 1.0;
     double loLimit = 0.0;
     double hiLimit = 1.0;
     double minSpan = 0.0;
@@ -154,7 +163,9 @@ struct ChartAxis
     // 越界的区间由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
     void setDataExtent(const double newLo, const double newHi)
     {
-        loLimit = newLo;
+        dataLo = newLo;
+        dataHi = newHi;
+        loLimit = newLo; // 无网格时界就等于原值；有网格的由 applyGrid 重推
         hiLimit = newHi;
         if (follow || !(span() > 0.0) || !(limitSpan() > 0.0))
         {
@@ -167,6 +178,8 @@ struct ChartAxis
     // 他刚把旋钮拧到这儿，就是要看这段——这跟"数据在背后悄悄长"是两回事，不该被 follow 拦住。
     void setUserRange(const double newLo, const double newHi)
     {
+        dataLo = newLo;
+        dataHi = newHi;
         loLimit = newLo;
         hiLimit = newHi;
         lo = newLo;
@@ -174,19 +187,29 @@ struct ChartAxis
         follow = true;
     }
 
-    // 把本轴区间的两端外扩到 origin + k·step 的格点上，**并各再多留一整格**
-    //（见 QuickChartItem::gridX 的长注）。
+    // 按网格重推界与视口（见 QuickChartItem::gridX 的长注）。**从 dataLo/dataHi 重推，所以幂等**
+    //——反复调不会一格一格越扩越大。
     //
-    // 为什么要多留那一格（2026-09-25 用户实看后定）：只对齐到格点的话，两端那根图元的
-    // 中心恰好距边界半格，而它自己就有将近半格宽——擦着边，稍有出入就被裁掉一半。
-    // 多留一格之后两端各有一整格空白当边距，最新 / 最旧那根**完整可见**，看着也像是有意留白。
-    void snapOutward(const double origin, const double step)
+    // 界 = 原值外扩到格点**再各多留一整格**。多那一格的理由（2026-09-25 用户实看后定）：
+    // 只对齐到格点的话，两端那根图元的中心恰好距边界半格，而它自己就有将近半格宽——擦着边，
+    // 稍有出入就被裁掉一半。多留一格之后两端各有一整格空白当边距，最新 / 最旧那根完整可见。
+    //
+    // **界要不要跟随都得重推**：用户缩放过之后视口归他，但"能拖到哪儿"仍然由界说了算——
+    // 界不外扩的话，他拖到最右也够不着最后那根的格心。视口则只在跟随时才跟着走。
+    void applyGrid(const double origin, const double step)
     {
         const double q = std::abs(step);
         if (!(q > 0.0) || !std::isfinite(origin))
             return;
-        lo = origin + (std::floor((lo - origin) / q) - 1.0) * q;
-        hi = origin + (std::ceil((hi - origin) / q) + 1.0) * q;
+        loLimit = origin + (std::floor((dataLo - origin) / q) - 1.0) * q;
+        hiLimit = origin + (std::ceil((dataHi - origin) / q) + 1.0) * q;
+        if (follow)
+        {
+            lo = loLimit;
+            hi = hiLimit;
+        }
+        // **不跟随时一个字都不碰视口**，连钳位都不做——同 setDataExtent 处那条长注：
+        // 数据更新不许推走用户看的那段。越界交给用户的下一个动作收拾。
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -449,12 +472,12 @@ protected:
     {
         if (plotRect().isEmpty())
             return;
-        if (xAxis_.follow)
-            if (const auto g = gridX())
-                xAxis_.snapOutward(g->origin, g->step);
-        if (yAxis_.follow)
-            if (const auto g = gridY())
-                yAxis_.snapOutward(g->origin, g->step);
+        // **跟不跟随都要调**：applyGrid 重推的是「界」（图元能占到哪儿），那是拖动的边界，
+        // 与视口归谁管无关；视口它自己只在跟随时才动。
+        if (const auto g = gridX())
+            xAxis_.applyGrid(g->origin, g->step);
+        if (const auto g = gridY())
+            yAxis_.applyGrid(g->origin, g->step);
     }
 
     // ── 滚轮缩放（2026-09-23）────────────────────────────────────────────────
