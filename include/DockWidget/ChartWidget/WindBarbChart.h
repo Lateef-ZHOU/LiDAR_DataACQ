@@ -238,15 +238,21 @@ private:
     // 约束不是"整体看得见"，是**相邻两根羽毛要能分开**——那是最先糊掉的地方。推导：
     //   羽毛与杆的夹角 = atan(featherLen / skew) = atan(0.42 / 0.15) ≈ 70°，沿杆间距 0.15·杆长
     //   ⇒ 相邻羽毛的**垂直**间隔 d = 0.15·sin70°·杆长 ≈ 0.141·杆长。
-    //   判据取「一眼数清六根」而非「勉强能分辨两根」：1.4 px 的线要留出舒服的空隙 ⇒ d ≥ 5 px
-    //   ⇒ 杆长 ≥ 35.5 px ⇒ 独占正方形 = 2·kBarbReach·杆长 ≥ 56.7 ⇒ 取 60。
-    // **写死的是结论，推导留在这儿：嫌稀就调那个 5 px，别直接改 60**（同 4/2/24 三阈值的办法）。
-    static constexpr double kBarbFootprintMinPx = 60.0;
+    //   d ≥ 5 px 能「一眼数清六根」，d ≥ 3 px 才只是「勉强分辨两根」。
+    //
+    // **2026-09-25 实看之后下调到 30**（用户看实机画面定的：60 太稀、间距太大，预感减半仍可读）。
+    // 我看不到画面，这是**视觉判断，以看得见的人为准**。代价明码：
+    //   · 独占正方形在两倍带内是 30~60 px ⇒ 杆长 18.75~37.5 ⇒ **d 在 2.6~5.3 px 之间**；
+    //   · 也就是说**带的下端已经低于「数清六根」那条线**，落在「分辨得出两根」这一档。
+    //   · 换来的是风羽密度 ×4（两个方向各 ×2）。
+    // **嫌糊就调大这个数，嫌稀就调小**，60 是原来的值、40 是折中。别去动 kBarbReach 或羽毛几何。
+    static constexpr double kBarbFootprintMinPx = 30.0;
 
     // 留缝**按比例**不按绝对像素（用户 2026-09-23）：缩放时缝跟着一起放大，观感才稳；
     // 给绝对值的话放大后风羽涨、缝不涨，看着就挤。格子里 kBarbFill 归风羽，余下均分到四周。
     // **这不是「独占空间 + 间距」两个约束，是一个**：分桶只管切格子，格子里怎么留白归绘制器。
-    static constexpr double kBarbFill = 0.85;
+    // 2026-09-25 由 0.85 提到 0.92（用户："提高占比，间距减小一些"）：留白从 15% 收到 8%。
+    static constexpr double kBarbFill = 0.92;
 
     // 桶的像素边长下限 = 独占正方形下限 / 占比。桶宽取「≥ 此值的最小 2 的幂」⇒ 实际恒落在
     // [kBarbCellMinPx, 2·kBarbCellMinPx) 这个**两倍带**里 ⇒ 风羽尺寸随之在 [60, 120) 连续变化。
@@ -405,12 +411,33 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         return nothingToDraw();
     const int H = cfg_.heightBins;
 
-    // ── 可见列 [c0, c1]（时间窗 = 横轴 range）──
+    const double span = xAxis_.span();
+    const double ySpan = yAxis_.span();
+    if (!(span > 0.0) || !(ySpan > 0.0))
+        return nothingToDraw();
+
+    // 桶长要先算出来：下面找扫描起止列得按**桶边界**切，不能按视口边界切（见紧接着那段）。
+    // **式子与 gridX() 共用同一个函数**：两处各写一遍，基类就会把视口对齐到别的格子上。
+    const double binSec = binSecFor(span, plot.width());
+    const auto binOf = [&](const double t) { return std::floor(t / binSec); };
+
+    // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
+    // 原来是「第一个 time ≥ xAxis_.lo 的列」。那样一来，最左那个**半截露出来的桶**，
+    // 它的"首值"是由视口边界切出来的那个列，而不是这个桶真正的第一列——
+    // 于是**向右拖动时，左边新露出来的风羽会一直变**：xAxis_.lo 一动，c0 就换人，
+    // 那个桶的首值跟着换。右边没这个毛病纯属巧合（向前扫描，末桶的首值本来就是它的真首列）。
+    //（用户 2026-09-25 实测发现并正确定位；修 bug 要修全，所以两头一起按桶切。）
+    //
+    // 扩到整桶之后，选中的是哪几列就**只由数据与桶长决定、与视口位置无关**——
+    // 这正是当初选「桶锚绝对零点」要的那个性质，只是选列那头当时漏掉了。
+    // 桶心出界的仍然不画（下面那道 mid 判断），所以扩大扫描不会多画东西。
+    const double scanLo = std::floor(xAxis_.lo / binSec) * binSec;
+    const double scanHi = (std::floor(xAxis_.hi / binSec) + 1.0) * binSec;
     int c0 = 0;
-    while (c0 < count_ && time_[slotAt(c0)] < xAxis_.lo)
+    while (c0 < count_ && time_[slotAt(c0)] < scanLo)
         ++c0;
     int c1 = count_ - 1;
-    while (c1 >= 0 && time_[slotAt(c1)] > xAxis_.hi)
+    while (c1 >= 0 && time_[slotAt(c1)] > scanHi)
         --c1;
     if (c0 > c1)
         return nothingToDraw();
@@ -431,16 +458,8 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 裂成两桶 / 两桶精确并成一桶，显示的那批数据是上一档的细化，不重新洗牌 ⇒ 缩放丝滑。
     // 为什么锚在绝对零点（时间锚 epoch、高度锚 0 号门）：桶边界不随视口走 ⇒ **平移不抖**。
     // 取「像素宽 ≥ kBarbCellMinPx 的最小 2 的幂」⇒ 桶宽恒落在两倍带内（见 kBarbCellMinPx）。
-    const double span = xAxis_.span();
-    const double ySpan = yAxis_.span();
-    if (!(span > 0.0) || !(ySpan > 0.0))
-        return nothingToDraw();
-
-    // 横向：桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
-    // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。
-    // **式子与 gridX() 共用同一个函数**：两处各写一遍，基类就会把视口对齐到别的格子上。
-    const double binSec = binSecFor(span, plot.width());
-    const auto binOf = [&](const double t) { return std::floor(t / binSec); };
+    // 横向桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
+    // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。binSec 已在上面算好。
 
     // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
