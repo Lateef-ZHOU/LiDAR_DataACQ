@@ -18,8 +18,11 @@
 // 四条曲线共用一组时间戳：云台系水平(pan)、俯仰(tilt)，世界系方位(azimuth)、高度(elevation)。
 // 纵轴固定 0～360°，横轴固定最近 10 分钟、跟最新一点滑动；无控件条。
 //
-// 投喂：append(时刻秒, 四个角)，来一点收一点。**抽稀由投喂方在跨线程投递之前做**
-//   （GMBDevice 常态灶每 0.5 s 至多投一次）。世界角缺席（反解够不着）传 NaN，曲线在该处断开。
+// 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**。
+//   ⚠ 2026-09-25 起投喂方也不限频了（GMBDevice 常态灶的 0.5 s 节拍随判到位判据换模型一并删除），
+//   于是 MCZT 的 100~200 Hz 回显会原样灌进来：10 分钟窗 × 4 条曲线 ≈ 48 万点，而 SeriesChart 每帧
+//   重建全部顶点。**抽稀是挂账的下一件事**（风羽图 09-23 那套按桶取首值的做法大概率能直接搬过来）。
+//   世界角缺席（反解够不着）传 NaN，曲线在该处断开。
 //   四条曲线同进同删，下标始终对齐。
 // 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
 //
@@ -140,7 +143,7 @@ private:
     static constexpr double kWindowSec = 600.0; // 时间窗 10 分钟
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
-    // 缩放下限：再放大也没有更多信息——上行 0.5 s 采样一次，纵向 1° 已远细于云台精度。
+    // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
     static constexpr qint64 kStatWindowMs = 10000;

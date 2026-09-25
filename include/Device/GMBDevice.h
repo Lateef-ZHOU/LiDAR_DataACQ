@@ -2,7 +2,6 @@
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <algorithm>
-#include <chrono>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -354,24 +353,25 @@ private:
 
     // ── 常态灶：本层接管（2026-09-13 用户裁定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
-    // 型号只做一件事：`decodeStream` 把字节解成**实测位形**（2026-09-16：官邸直接交位形）。本层拿它做两件事，
-    // **共用一个 0.5 s 采样节拍**（kSampleInterval）：
+    // 型号只做一件事：`decodeStream` 把字节解成**实测位形**（2026-09-16：官邸直接交位形）。本层拿它做两件事：
     //   · 投回主线程换世界角、画角度图（设备页的实时角度也取自那条通路）；
-    //   · 返回给机制层喂斗（喂料类型 = GMBCollector::Feed = PanTiltModel）。族级收集器比较相邻两次采样判静止，
-    //     节拍必须够长：俯仰 2°/s 时相邻 10 ms 两帧只差 0.02°，比 0.05° 的容差还小，运动中会被误判成静止；0.5 s 则差 1°。
-    // 不到节拍的口一律返空：不画、不喂。
-    // （同日曾把实测角写进继承来的 PanTiltModel 当"实时位形"；零读者，随继承一并删除。）
+    //   · 返回给机制层喂斗（喂料类型 = GMBCollector::Feed = PanTiltModel）。
+    //
+    // **2026-09-25：0.5 s 采样节拍删除，每一口都画、都喂。**
+    // 那个节拍不是为了省事，是旧判据的**承重件**：从前判到位要看"相邻两次采样彼此够近"，而俯仰 2°/s 时
+    // 相邻 10 ms 两帧只差 0.02°、比 0.05° 的容差还小 —— 运动中的云台看起来也是静止的，于是必须把相邻两次
+    // 拉开到 0.5 s（差 1°）才分得出来。判据一换成"进容差圈后稳住多久"（GMBCollector），采样密度就与结论
+    // 无关了，承重件随之作废，本口遂回到"解出来就交出去"。
+    // **代价明码**：MCZT 回显 100~200 Hz，角度图的投喂频率因此涨了两个数量级（10 分钟窗 × 4 条曲线 ≈ 48 万点，
+    // 且 SeriesChart 目前每帧重建全部顶点、自身无抽稀）。用户已知情并接受——抽稀要么进图、要么另立节拍，
+    // 那是下一件事，不在本口打补丁。
+    // （2026-09-16 曾把实测角写进继承来的 PanTiltModel 当"实时位形"；零读者，随继承一并删除。）
     // **final 的代价**：官邸不再能覆写常态灶；型号的额外解析（如 MCZT 的 BIT 报警日志）在 decodeStream 里做。
     [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw) final
     {
         auto pose = decodeStream(raw);
         if (!pose)
             return std::nullopt;
-        // 间隔用单调时钟判（系统时间回拨不会让采样停），时间戳仍取墙钟（DateTime 轴口径）。
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastSampleAt_ < kSampleInterval)
-            return std::nullopt; // 不到节拍：不画、不喂
-        lastSampleAt_ = now;
         // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
         // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
         const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
@@ -476,8 +476,4 @@ private:
     DoubleParamForLineEdit targetElevation_{QStringLiteral("世界高度（°）"), 0.0, kWorld.axis(1).min(),
                                             kWorld.axis(1).max(), this->log().poster()};
 
-    // [worker] 采样节拍：画图与喂斗共用（仅常态灶读写；出生为时钟纪元，首口必过）。0.5 s 的下限理由见 onStream 注；
-    // 画图抽稀本身是 2026-09-14 用户裁定（MCZT 回显 100~200Hz，从前每口都投回主线程再由图丢掉绝大部分）。
-    static constexpr std::chrono::milliseconds kSampleInterval{500};
-    std::chrono::steady_clock::time_point lastSampleAt_{};
 };

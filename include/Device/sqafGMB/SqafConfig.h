@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 
 // ============================================================
 // SqafConfig — sqaf 云台常量店（编译期常量；型号夹宪法，对齐 HfnlConfig）：夹内皆可读、
@@ -26,8 +27,11 @@ namespace SqafConfig {
     static constexpr double tiltMax = 90.0;
 
     // ── 任务期常量（官邸工厂实参填发）──────────────────────────
-    // 角度判差阈值（°）：造斗时交给族级收集器，判"静止"（相邻两次采样）与"到位"（离目标）共用。TODO: 待调（接机）
+    // 角度判差阈值（°）：造斗时交给族级收集器，"多近算进了容差圈"。TODO: 待调（接机）
     // （Direc 模式"攒够几格才判"的保险 direcMinWindows 于 2026-09-16 删除：方向键连动不再造斗，族级收集器有到位判据兜底。）
     static constexpr double angleTol = 0.05;
+    // 进圈后要稳住多久才算到位（2026-09-25 随时间判据一起进来；理由与形制见 GMBCollector 类注）。
+    // 本台没有铭辰那种抖动，取与之相同的 500 ms 作起点。TODO: 待调（接机）
+    static constexpr std::chrono::milliseconds settleHold{500};
     static constexpr int expectedDurationMs = 5000; // 超时时限：单次云台动作预期时长上限
 } // namespace SqafConfig

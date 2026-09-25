@@ -88,7 +88,7 @@ public:
 private:
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。本卡的角度定位
     // 不带速度字段，故除位形外无可填——族口 collectorFor 在此正好一一对应。任务接口处把位形拆成意图两数，
-    // 过行程检查（SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、时限。
+    // 过行程检查（SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
     [[nodiscard]] std::shared_ptr<GMBCollector>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
@@ -97,15 +97,16 @@ private:
         const SqafMoveMeta meta{.pan = target->pan(), .tilt = target->tilt()};
         if (!SqafVocab::withinTravel(meta))
             return nullptr;
-        return std::make_shared<GMBCollector>(*target, SqafConfig::angleTol, SqafVocab::startOf(meta),
-                                              SqafVocab::stopOf(), SqafConfig::expectedDurationMs);
+        return std::make_shared<GMBCollector>(*target, SqafConfig::angleTol, SqafConfig::settleHold,
+                                              SqafVocab::startOf(meta), SqafVocab::stopOf(),
+                                              SqafConfig::expectedDurationMs);
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → 实测位形（回显与喂斗共用，族层按 0.5 s 采样，2026-09-16）。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → 实测位形（回显与喂斗共用，**每一口都交**，2026-09-25）。
     // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸暂存两轴各自最近一次的值，每来一帧更新其中一根；
     // 两根都收到过才摆位形交出（另一根拿 0 补位就是占位冒充读数）。族层链路遂与一帧同报两轴的型号一字不差。
-    // （2026-09-16 前这里攒"当前 / 上一次"四格滑窗、按字节喂型号收集器判静止；判到位改由族级收集器比较相邻两次
-    //  采样的位形之后，滑窗与方向键保险一并删除。）
+    // （2026-09-16 前这里攒"当前 / 上一次"四格滑窗、按字节喂型号收集器判静止；判到位上收族级之后，
+    //  滑窗与方向键保险一并删除。）
     // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
     [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override

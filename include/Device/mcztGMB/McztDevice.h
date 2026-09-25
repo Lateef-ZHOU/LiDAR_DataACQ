@@ -33,7 +33,7 @@
 //   ① 族口落地 makeMoveCollector：照目标位形造一只**族级收集器**（两轴定位帧，速度取本夹宪法默认值）。
 //      逐轴动作（前往水平 / 扇扫 / 循环 / 停止）只走设备页直发，不造斗（2026-09-16 型号收集器删除）。
 //   ② 常态灶的解析口 decodeStream：上报**不因有没有 run 而中断**；一帧同报两轴，解一次交出实测位形
-//      （回显与喂斗共用）。换世界角、画图、按 0.5 s 采样喂斗归族层与机制层（2026-09-13 / 09-16）。
+//      （回显与喂斗共用）。换世界角、画图、喂斗归族层与机制层（2026-09-13 / 09-16；节拍已于 09-25 删除，每口都喂）。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进两步：
 //      2026-09-12 由 `static const PanTiltModel kModel` + `model()` 改为继承，2026-09-13 连继承也删了
 //      ——继承来的那台模型零读者。设备的真实行程住 McztVocab 两个 *2Code 的钳位里。
@@ -93,7 +93,7 @@ public:
 private:
     // 云台族可变点之一：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。两轴同时定位，
     // **速度取本夹宪法默认值**——族口只给位形，因为 sqaf 的角度定位压根没有速度字段（族级验收条件）。
-    // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、时限。
+    // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、驻留时长、时限。
     // **组包前查行程**（2026-09-15 用户）：位形变成的两轴意图要过 McztVocab::withinTravel（协议量程：方位 0~360°、
     // 俯仰 −2°~+92°、速度 0~上限），越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
@@ -106,13 +106,14 @@ private:
         const auto tilt = McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<GMBCollector>(*target, McztConfig::angleTol, McztVocab::startOf(pan, tilt),
-                                              McztVocab::stopOf(), McztConfig::expectedDurationMs);
+        return std::make_shared<GMBCollector>(*target, McztConfig::angleTol, McztConfig::settleHold,
+                                              McztVocab::startOf(pan, tilt), McztVocab::stopOf(),
+                                              McztConfig::expectedDurationMs);
     }
 
     // [worker] 族层常态灶的解析口。本云台 100~200Hz 自动上报，**不因有没有 run 而中断**，且一帧同报两轴：
-    // 解一次（`McztVocab::decodeUplink`）交出实测位形——回显与喂斗共用，族层按 0.5 s 采样（2026-09-16）。
-    // 上行帧里的两个速度量不再用：判到位改由族级收集器比较相邻两次采样的位形（用户：丢掉速度无伤）。
+    // 解一次（`McztVocab::decodeUplink`）交出实测位形——回显与喂斗共用，**每一口都交**（2026-09-25 族层节拍删除）。
+    // 上行帧里的两个速度量不再用：判到位由族级收集器按"进容差圈后稳住多久"判（用户：丢掉速度无伤）。
     // **BIT 状态字按协议记报警日志**（2026-09-16 用户）：帧验过之后读状态字，变化时记"报警 / 解除"（见 logStatusChange）。
     // 解不开的帧直接丢弃（不回显、不喂斗）。
     [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override
