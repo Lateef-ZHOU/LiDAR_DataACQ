@@ -196,25 +196,6 @@ struct ChartAxis
     //
     // **界要不要跟随都得重推**：用户缩放过之后视口归他，但"能拖到哪儿"仍然由界说了算——
     // 界不外扩的话，他拖到最右也够不着最后那根的格心。视口则只在跟随时才跟着走。
-    // 只把**视口**两端外扩到格点（界不碰）。用于"用户动作结束后落到格线上"，见
-    // QuickChartItem::settleToGrid。外扩会让跨度变大，故随后要钳回界内——界本身已经
-    // 是格点 + 一格，所以钳得住。
-    void snapViewOutward(const double origin, const double step)
-    {
-        const double q = std::abs(step);
-        if (!(q > 0.0) || !std::isfinite(origin))
-            return;
-        lo = origin + std::floor((lo - origin) / q) * q;
-        hi = origin + std::ceil((hi - origin) / q) * q;
-        if (span() > limitSpan())
-        {
-            lo = loLimit;
-            hi = hiLimit;
-            return;
-        }
-        slideIntoLimits();
-    }
-
     void applyGrid(const double origin, const double step)
     {
         const double q = std::abs(step);
@@ -484,36 +465,25 @@ protected:
         double origin = 0.0;
         double step = 0.0;
     };
-    [[nodiscard]] virtual std::optional<AxisGrid> gridX() const { return std::nullopt; }
-    [[nodiscard]] virtual std::optional<AxisGrid> gridY() const { return std::nullopt; }
+    // 形参是**假设的跨度**，不是当前跨度：缩放要先问"落到目标跨度之后格子有多大"，才能把
+    // 目标量化到那个格子上。传当前跨度就得到当前的格子——snapToGrid 就是这么用的。
+    [[nodiscard]] virtual std::optional<AxisGrid> gridX(double) const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<AxisGrid> gridY(double) const { return std::nullopt; }
 
-    // ── 用户动作结束后，把视口落到网格上（2026-09-25 用户实看后加）────────────────────
-    // 图元是**格子**，停下来的时候该显示整格；而视口是用户随手停的，两者对不齐，边上那格
-    // 就被裁掉一半。三条路里选的是这条——另两条分别是"让网格跟着视口走"（抖动回来了）和
-    // "不画不完整的格子"（又变回"消失到一半突然蒸发"）。
-    //
-    // **只在动作结束时做**：拖动过程中要跟手，中途归位就成了跟用户抢鼠标。
-    // 归位走的是缩放那套动画，所以是滑过去不是跳过去。
-    // 没声明网格的图（两张曲线图）这里是空操作，不必特判。
-    void settleToGrid()
+    // 把目标区间量化到网格：起点对齐格点、跨度取整数个格。
+    // **用 round 不用 floor/ceil**：后者最多让跨度涨两格（约 15%），看着就是"停下来图又缩了一下"
+    // ——那正是 2026-09-25 那版 settleToGrid 被用户指出的「二次缩放」。round 的偏差不超过半格
+    //（约 4%），而且有涨有缩、不单向漂。
+    static void quantizeToGrid(ChartAxis &a, const std::optional<AxisGrid> &g)
     {
-        if (plotRect().isEmpty())
+        if (!g)
             return;
-        ChartAxis tx = xAxis_;
-        ChartAxis ty = yAxis_;
-        if (const auto g = gridX())
-            tx.snapViewOutward(g->origin, g->step);
-        if (const auto g = gridY())
-            ty.snapViewOutward(g->origin, g->step);
-        // **已经对齐就别起动画**：否则动画一结束又调回这里，起一段零长度动画，无限循环。
-        // 阈值取半像素——比这更小的偏差看不见，不值得再动一次。
-        const QRectF r = plotRect();
-        const double tolX = xAxis_.span() / std::max(1.0, r.width()) * 0.5;
-        const double tolY = yAxis_.span() / std::max(1.0, r.height()) * 0.5;
-        if (std::abs(tx.lo - xAxis_.lo) < tolX && std::abs(tx.hi - xAxis_.hi) < tolX &&
-            std::abs(ty.lo - yAxis_.lo) < tolY && std::abs(ty.hi - yAxis_.hi) < tolY)
+        const double q = std::abs(g->step);
+        if (!(q > 0.0) || !(a.span() > 0.0))
             return;
-        applyView(tx.lo, tx.hi, ty.lo, ty.hi, xAxis_.follow, yAxis_.follow);
+        const double n = std::max(1.0, std::round(a.span() / q));
+        a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
+        a.hi = a.lo + n * q;
     }
 
     void snapToGrid()
@@ -522,9 +492,9 @@ protected:
             return;
         // **跟不跟随都要调**：applyGrid 重推的是「界」（图元能占到哪儿），那是拖动的边界，
         // 与视口归谁管无关；视口它自己只在跟随时才动。
-        if (const auto g = gridX())
+        if (const auto g = gridX(xAxis_.span()))
             xAxis_.applyGrid(g->origin, g->step);
-        if (const auto g = gridY())
+        if (const auto g = gridY(yAxis_.span()))
             yAxis_.applyGrid(g->origin, g->step);
     }
 
@@ -562,6 +532,10 @@ protected:
             ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), factor);
             ty.follow = false;
         }
+        // **缩放直接落在网格上**，而不是缩完再"归位"：后者会在动画结束后再起一段动画，
+        // 就是用户看到的「二次缩放」。量化用目标跨度下的格子（见 gridX 的形参说明）。
+        quantizeToGrid(tx, gridX(tx.span()));
+        quantizeToGrid(ty, gridY(ty.span()));
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }
@@ -615,7 +589,10 @@ protected:
         if (t >= 1.0)
         {
             ticker_.stop();
-            settleToGrid(); // 缩放落定之后再对齐一次（上面那道容差保证不会来回起动画）
+            // 跨度定了，按**新**跨度重推界——边距那一格才会跟着缩放一起变，
+            // 不然它会冻在上一次的粗粒度上，越往细里缩显得越大（用户 2026-09-25 指出）。
+            // 只动界不动视口（applyGrid 在不跟随时不碰视口），所以不会有二次缩放。
+            snapToGrid();
         }
     }
 
@@ -664,7 +641,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         dragging_ = false;
-        settleToGrid(); // 松手才归位：拖动过程中要跟手
+        snapToGrid(); // 只重推界（不跟随时不碰视口），让边距跟上当前粒度
         event->accept();
     }
 

@@ -177,23 +177,24 @@ protected:
     // 跟不跟随是基类自己的事。
     //
     // step 是**本帧算出来的**（桶长随跨度变），不是常量——基类的口允许这样。
-    [[nodiscard]] std::optional<AxisGrid> gridX() const override
+    // 形参是**假设的跨度**：缩放要问"落到目标跨度之后桶有多大"（见基类 gridX 的说明）。
+    [[nodiscard]] std::optional<AxisGrid> gridX(const double span) const override
     {
         const QRectF r = plotRect();
-        if (r.isEmpty() || !(xAxis_.span() > 0.0))
+        if (r.isEmpty() || !(span > 0.0))
             return std::nullopt;
-        return AxisGrid{0.0, binSecFor(xAxis_.span(), r.width())}; // 桶锚 epoch ⇒ 原点 0
+        return AxisGrid{0.0, binSecFor(span, r.width())}; // 桶锚 epoch ⇒ 原点 0
     }
 
-    [[nodiscard]] std::optional<AxisGrid> gridY() const override
+    [[nodiscard]] std::optional<AxisGrid> gridY(const double span) const override
     {
         const QRectF r = plotRect();
-        if (r.isEmpty() || !heightSet_ || cfg_.heightBins < 2 || !(yAxis_.span() > 0.0))
+        if (r.isEmpty() || !heightSet_ || cfg_.heightBins < 2 || !(span > 0.0))
             return std::nullopt;
         const double gateM = static_cast<double>(height_[1] - height_[0]);
         if (gateM == 0.0)
             return std::nullopt;
-        const double pxPerGate = std::abs(gateM) * r.height() / yAxis_.span();
+        const double pxPerGate = std::abs(gateM) * r.height() / span;
         return AxisGrid{height_[0], gatesPerBinFor(pxPerGate) * gateM}; // 纵向桶锚 0 号门
     }
 
