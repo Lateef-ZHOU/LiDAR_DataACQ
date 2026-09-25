@@ -11,6 +11,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include "Device/DeviceHub.h"
+#include "DockWidget/ChartWidget/ChartDemoData.h" // ⚠ 测试脚手架，验完连同两个 Q_INVOKABLE 一起删
 #include "Workbench/TaskPage.h"
 
 // ============================================================
@@ -76,6 +77,9 @@ public:
 
         connect(&taskPage_, &TaskPage::runStateChanged, this, &Workbench::refresh);
 
+        // ⚠ 测试脚手架：启动就把图灌满，否则空白图上试不出缩放 / 拖动（验完删）。
+        fillDemoData();
+
         engine_.setInitialProperties({{QStringLiteral("workbench"), QVariant::fromValue(this)}});
         engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/Workbench.qml")));
         refresh();
@@ -107,6 +111,32 @@ public:
         currentPage_ = index;
         emit currentPageChanged();
         refresh(); // 切页时顺带重扫一遍（安装标定可能刚在别的设备页改过）
+    }
+
+    // ── ⚠ 测试脚手架：给图表灌假数据（2026-09-25 加，**验完就删**）────────────────────
+    // 缩放 / 拖动 / 分桶对齐 / 「数据更新不推视口」这一整套，三天改了五轮、一次都没在有数据
+    // 的情况下跑过——手上只有云台能连，采集卡不在，空白图上什么也试不出来。
+    // 删除办法：删这两个函数 + ChartDemoData.h + Workbench.qml 里那两个按钮 + CMakeLists 一行。
+    // 全仓 grep "Demo" 一次找齐。
+    Q_INVOKABLE void fillDemoData()
+    {
+        ChartDemo::fillAngle(hub_.sqaf().angleChartObj());
+        ChartDemo::fillAngle(hub_.mczt().angleChartObj());
+        ChartDemo::fill2D(hub_.hfnl().hom2DChart(), HfnlConfig::homSpecDbin);
+        ChartDemo::fill2D(hub_.hfnl().cdl2DChart(), HfnlConfig::cdlSpecDbin);
+        ChartDemo::fillBarb(hub_.hfnl().homBarbChart(), HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist);
+        ChartDemo::fillBarb(hub_.hfnl().cdlBarbChart(), HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist);
+    }
+
+    // 追加"最新一拍"——专门试**数据更新会不会把用户缩放 / 拖动后的视口推走**。
+    Q_INVOKABLE void pushDemoData()
+    {
+        ChartDemo::pushAngle(hub_.sqaf().angleChartObj());
+        ChartDemo::pushAngle(hub_.mczt().angleChartObj());
+        ChartDemo::fill2D(hub_.hfnl().hom2DChart(), HfnlConfig::homSpecDbin); // 剖面图本来就是整帧换
+        ChartDemo::fill2D(hub_.hfnl().cdl2DChart(), HfnlConfig::cdlSpecDbin);
+        ChartDemo::pushBarb(hub_.hfnl().homBarbChart(), HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist);
+        ChartDemo::pushBarb(hub_.hfnl().cdlBarbChart(), HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist);
     }
 
 signals:

@@ -96,6 +96,26 @@ ApplicationWindow {
 
 
             Item { Layout.fillWidth: true } // 把标签顶到左边
+
+            // ══ ⚠ 测试脚手架（2026-09-25 加，**验完就删**）═══════════════════════
+            // 缩放 / 拖动 / 分桶对齐 / 「数据更新不推视口」这一整套，改了五轮、一次都没在
+            // 有数据的情况下跑过——手上只有云台能连，采集卡不在，空白图上试不出任何东西。
+            // 删除办法：删这一块 + Workbench.h 的两个 Q_INVOKABLE + ChartDemoData.h + CMakeLists 一行。
+            Label { text: qsTr("演示数据"); color: palette.placeholderText }
+            Button {
+                text: qsTr("重新填满")
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("整批换一遍假数据（时间轴会整体前移）。试缩放 / 拖动用。")
+                onClicked: win.workbench.fillDemoData()
+            }
+            Button {
+                text: qsTr("推一拍新数据")
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("只追加最新一列 / 一个采样。**先缩放或拖动，再点这个**——\n视口要是被推走了，就说明「用户一动手就赢」没守住。")
+                onClicked: win.workbench.pushDemoData()
+            }
         }
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: palette.mid }
