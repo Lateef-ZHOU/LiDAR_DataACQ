@@ -156,6 +156,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/WindBarbChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/GMBAngleChart.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartItem.h
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/SeriesChart.h   # 折线族（画布之上的一层）
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
@@ -326,9 +327,18 @@ qt_finalize_executable(LiDAR_DataACQ)
 # 循环包含检测（自定义目标，不参与默认构建）
 # 用法: cmake --build build --target check_cycles
 # ============================================================
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_custom_target(check_cycles
-    COMMAND ${Python3_EXECUTABLE} C:/CPPLibrary/check_cycles.py ${CMAKE_SOURCE_DIR}/include
-    COMMENT "检查头文件循环包含..."
-    VERBATIM
-)
+# **不要写 REQUIRED**：这个目标与默认构建无关，只是个诊断工具，却因 REQUIRED 而能让
+# **整个 configure 失败**、主程序跟着编不了。
+# 2026-09-25 实际踩到一次：Python 被 IObit 误卸载，缓存里成了 _Python3_EXECUTABLE-NOTFOUND，
+# 只因 CMake 一直没重跑才没暴露；一改 CMakeLists 触发重配置就炸。Python 后来装回来了，
+# 但这行仍按 QUIET 留着——**附属工具不该对主程序有否决权**，下次再被误卸也不该是这个后果。
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_custom_target(check_cycles
+        COMMAND ${Python3_EXECUTABLE} C:/CPPLibrary/check_cycles.py ${CMAKE_SOURCE_DIR}/include
+        COMMENT "检查头文件循环包含..."
+        VERBATIM
+    )
+else()
+    message(STATUS "未找到 Python3，跳过 check_cycles 目标（不影响主程序构建）")
+endif()

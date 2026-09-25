@@ -10,7 +10,7 @@
 #include <QQuickItem>
 #include <QString>
 
-#include "QuickChartItem.h"
+#include "SeriesChart.h"
 
 // ============================================================
 // GMBAngleChart — 云台角度时间窗滑动图（X=时间 / Y=角度）
@@ -35,7 +35,7 @@
 // ------------------------------------------------------------
 // AngleChartItem —— 图本体（自绘 item）
 // ------------------------------------------------------------
-class AngleChartItem final : public QuickChartItem
+class AngleChartItem final : public SeriesChart
 {
     Q_OBJECT
 public:
@@ -54,9 +54,9 @@ public:
         const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
-        setExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗
+        setDataExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗
         yAxis_.title = QStringLiteral("角度 (°)");
-        setExtentY(kAngleLo, kAngleHi);
+        setDataExtentY(kAngleLo, kAngleHi);
         xAxis_.minSpan = kMinTimeSpan;
         yAxis_.minSpan = kMinAngleSpan;
         statWindow_.start();
@@ -76,8 +76,8 @@ public:
         if (drop > 0)
             for (int i = 0; i < kCurveCount; ++i)
                 series_[i].points.remove(0, drop);
-        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setExtentX 只挪界、不动视口。
-        setExtentX(cut, tSec);
+        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setDataExtentX 只挪界、不动视口。
+        setDataExtentX(cut, tSec);
         refresh();
     }
 

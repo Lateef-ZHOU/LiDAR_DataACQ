@@ -145,25 +145,54 @@ public:
     // [主] 报数据全幅 + 重画。**全幅 = 环形缓冲里真有的东西**，不再被旋钮掐窄
     // （2026-09-24 删「时间窗 / 高度范围」两个旋钮：它们与滚轮缩放 / 拖动在抢同一份活，
     //  而且留着会让人拖两下就以为到头了——其实是旋钮在挡，缓冲里还有 24 小时的数据）。
-    // 报的是全幅不是视口：用户缩放 / 拖动中时 setExtentX/Y 只挪界、不动视口。
-    // **抽稀不在这儿**：它由绘图区像素现推（见 drawExtra），不是参数。
+    // 报的是全幅不是视口：用户缩放 / 拖动中时 setDataExtentX/Y 只挪界、不动视口。
+    // **抽稀不在这儿**：它由绘图区像素现推（见 drawMarks），不是参数。
     void updateExtent()
     {
         if (count_ > 0)
         {
             const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
             const double lo = time_[slotAt(0)];          // 环里最老的一列
-            setExtentX(lo, hi > lo ? hi : lo + 1.0);     // 只有一列时给个非零跨度，免得轴退化
+            setDataExtentX(lo, hi > lo ? hi : lo + 1.0);     // 只有一列时给个非零跨度，免得轴退化
         }
         if (heightSet_ && cfg_.heightBins > 1)
-            setExtentY(height_[0], height_[cfg_.heightBins - 1]);
-        snapFollowingToBins();
+            setDataExtentY(height_[0], height_[cfg_.heightBins - 1]);
         refresh();
     }
 
 protected:
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
-    int drawExtra(QSGNode *clip, int firstIndex, const QRectF &plot) override;
+    int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
+
+    // ── 向基类声明自己的网格（2026-09-25）──────────────────────────────────────
+    // 基类据此在**跟随时**把视口两端外扩到整桶。不扩的话两端那半个桶的桶心落在视口外、
+    // 整桶不画 ⇒ **最新一列有可能一小时不显示**（24 h 跨度下桶长 ≈ 2.3 h，桶心在
+    // (j+0.5)·binSec，最新一列落在桶的前半段时桶心就大于视口右界）。
+    //
+    // 在此之前这件事是本类自己做的（`snapFollowingToBins` 直接去读基类的 followX_/followY_）——
+    // **子类伸手进交互状态做布局决策**。现在反过来：基类问「你的格子在哪」，本类只答格子，
+    // 跟不跟随是基类自己的事。
+    //
+    // step 是**本帧算出来的**（桶长随跨度变），不是常量——基类的口允许这样。
+    [[nodiscard]] std::optional<AxisGrid> gridX() const override
+    {
+        const QRectF r = plotRect();
+        if (r.isEmpty() || !(xAxis_.span() > 0.0))
+            return std::nullopt;
+        return AxisGrid{0.0, binSecFor(xAxis_.span(), r.width())}; // 桶锚 epoch ⇒ 原点 0
+    }
+
+    [[nodiscard]] std::optional<AxisGrid> gridY() const override
+    {
+        const QRectF r = plotRect();
+        if (r.isEmpty() || !heightSet_ || cfg_.heightBins < 2 || !(yAxis_.span() > 0.0))
+            return std::nullopt;
+        const double gateM = static_cast<double>(height_[1] - height_[0]);
+        if (gateM == 0.0)
+            return std::nullopt;
+        const double pxPerGate = std::abs(gateM) * r.height() / yAxis_.span();
+        return AxisGrid{height_[0], gatesPerBinFor(pxPerGate) * gateM}; // 纵向桶锚 0 号门
+    }
 
 private:
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
@@ -174,7 +203,7 @@ private:
         return (std::isfinite(need) && need > 1.0) ? std::exp2(std::ceil(std::log2(need))) : 1.0;
     }
 
-    // 桶长：横向按秒、纵向按门。两处调用（本文件的 drawExtra 与下面的对齐）必须同一个式子，
+    // 桶长：横向按秒、纵向按门。两处调用（drawMarks 与 gridX/gridY）必须同一个式子，
     // 否则对齐对到别的格子上去，反而更糟。
     [[nodiscard]] double binSecFor(const double span, const double plotWidth) const
     {
@@ -185,48 +214,6 @@ private:
         return static_cast<int>(pow2AtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
     }
 
-    // **跟随时把视口向外扩到整桶边界**（2026-09-25 修）。
-    // 不扩的话两端那半个桶的桶心落在视口外 ⇒ 整桶不画 ⇒ **最新一列有可能长时间不显示**：
-    // 桶心在 (j+0.5)·binSec，最新一列若落在所在桶的前半段，桶心就大于视口右界。
-    // 24 小时跨度下桶长 ≈ 2.3 小时，最坏要等 **1.1 小时**新数据才冒出来——实时显示不能接受。
-    // 病根是「桶锚在绝对零点」与「视口边界是任意时刻」对不齐，那是绝对锚定的**代价**，
-    // 不是它的错（换成视口锚定，抖动就回来了）。所以不动锚，动视口。
-    //
-    // **只在跟随时做**：用户自己缩放 / 拖动时视口是他挑的，不去动（同「一个量两个写者」那条）。
-    // **残余**：扩完跨度长了 < 2 桶（≈15%），偶尔会把 binSec 顶过一个 2 的幂的坎，
-    // 那一帧会按更粗的桶再扩一次。因为 2^k 的边界嵌套在 2^(k+1) 里，**最多再长一次就稳**，不会发散。
-    void snapFollowingToBins()
-    {
-        const QRectF r = plotRect();
-        if (r.isEmpty())
-            return;
-        if (followX_)
-        {
-            const double binSec = binSecFor(xAxis_.span(), r.width());
-            xAxis_.lo = std::floor(xAxis_.lo / binSec) * binSec; // 桶锚 epoch ⇒ 原点取 0
-            xAxis_.hi = std::ceil(xAxis_.hi / binSec) * binSec;
-        }
-        if (followY_ && heightSet_ && cfg_.heightBins > 1)
-        {
-            const double gateM = static_cast<double>(height_[1] - height_[0]);
-            const double ySpan = yAxis_.span();
-            if (!(ySpan > 0.0) || gateM == 0.0)
-                return;
-            const double quantum = gatesPerBinFor(std::abs(gateM) * r.height() / ySpan) * gateM;
-            const double origin = height_[0]; // 纵向桶锚 0 号门
-            snapOutward(yAxis_, quantum, origin);
-        }
-    }
-
-    // 把视口两端外扩到 origin + k·quantum 的格点上。
-    static void snapOutward(ChartAxis &a, const double quantum, const double origin)
-    {
-        if (!(std::abs(quantum) > 0.0))
-            return;
-        const double q = std::abs(quantum);
-        a.lo = origin + std::floor((a.lo - origin) / q) * q;
-        a.hi = origin + std::ceil((a.hi - origin) / q) * q;
-    }
 
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
@@ -276,7 +263,7 @@ private:
     int count_ = 0;
     bool heightSet_ = false;
 
-    // 本帧选中的列（每桶首值）。只在 drawExtra 里用，clear() 复用容量、帧内不分配。
+    // 本帧选中的列（每桶首值）。只在 drawMarks 里用，clear() 复用容量、帧内不分配。
     // 渲染线程碰，但 updatePaintNode 期间 GUI 线程是阻塞的，与 time_/speed_ 同一口径。
     std::vector<int> binPick_;
 };
@@ -386,7 +373,7 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
     return n;
 }
 
-inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QRectF &plot)
+inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot)
 {
     // ── 取（必要时新建）逐顶点着色的几何节点 ──
     while (clip->childCount() <= firstIndex)
@@ -451,7 +438,7 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
 
     // 横向：桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。
-    // **式子与 snapFollowingToBins 共用同一个函数**，两处各写一遍就会对齐到别的格子上。
+    // **式子与 gridX() 共用同一个函数**：两处各写一遍，基类就会把视口对齐到别的格子上。
     const double binSec = binSecFor(span, plot.width());
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 

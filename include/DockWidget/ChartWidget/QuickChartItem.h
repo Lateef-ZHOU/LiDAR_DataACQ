@@ -75,11 +75,17 @@ struct ChartAxis
     // ── 缩放的两道界（2026-09-23）──────────────────────────────────────────────
     // loLimit/hiLimit = **数据全幅**，缩不出去（用户说的"每张图都有个最大的矩形窗口"）；
     // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
-    // 全幅由子类经 QuickChartItem::setExtentX/Y 报上来，**不要直写 lo/hi**——那会把用户
-    // 缩放的结果冲掉（「一个量两个写者」，见 setExtentX 处的长注）。
+    // 全幅由子类经 QuickChartItem::setDataExtentX/Y（或 setUserRangeX/Y）报上来，**不要直写 lo/hi**——那会把用户
+    // 缩放的结果冲掉（「一个量两个写者」，见 setDataExtentX 处的长注）。
     double loLimit = 0.0;
     double hiLimit = 1.0;
     double minSpan = 0.0;
+
+    // 视口现在归谁管：真 = 跟着数据走，假 = 用户自己缩放 / 拖动过，他说了算。
+    // **和上面那两道界是同一个概念的两半**，所以住同一个结构体——2026-09-25 从 QuickChartItem
+    // 搬过来的：那时界在这儿、旗在那儿，setExtent 得从外面接一个 follow 形参才能干活，
+    // 那个形参就是概念被劈开的证据。
+    bool follow = true;
 
     QString title;
     bool timeAxis = false; // true: lo/hi 是 epoch 秒，刻度按时间阶梯取、文字是 HH:mm:ss
@@ -140,7 +146,7 @@ struct ChartAxis
     // 「用户一动手就赢」这条规矩只贯彻了一半。
     // 现在的语义：数据从视口底下流走就让它流走，显示成空白。诚实，而且视口不会自己漂。
     // 越界的视口由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
-    void setExtent(const double newLo, const double newHi, const bool follow)
+    void setDataExtent(const double newLo, const double newHi)
     {
         loLimit = newLo;
         hiLimit = newHi;
@@ -149,6 +155,27 @@ struct ChartAxis
             lo = newLo;
             hi = newHi;
         }
+    }
+
+    // 人定的量程（风速 / CNR 图的三个区间旋钮）。**总是跳过去并交回跟随**：
+    // 他刚把旋钮拧到这儿，就是要看这段——这跟"数据在背后悄悄长"是两回事，不该被 follow 拦住。
+    void setUserRange(const double newLo, const double newHi)
+    {
+        loLimit = newLo;
+        hiLimit = newHi;
+        lo = newLo;
+        hi = newHi;
+        follow = true;
+    }
+
+    // 把视口两端外扩到 origin + k·step 的格点上（见 QuickChartItem::gridX 的长注）。
+    void snapOutward(const double origin, const double step)
+    {
+        const double q = std::abs(step);
+        if (!(q > 0.0) || !std::isfinite(origin))
+            return;
+        lo = origin + std::floor((lo - origin) / q) * q;
+        hi = origin + std::ceil((hi - origin) / q) * q;
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -227,14 +254,6 @@ class QuickChartItem : public QQuickItem
 {
     Q_OBJECT
 public:
-    // 一条曲线：名字（图例用）、颜色、数据坐标下的点列。NaN 值的点自动断开。
-    struct Series
-    {
-        QString name;
-        QColor color;
-        QList<QPointF> points;
-    };
-
     // 悬停读数：吸附到的数据坐标（落在哪根轴上由 hoverOnY_ 定）+ 要显示的多行文字
     struct HoverInfo
     {
@@ -282,7 +301,7 @@ public:
     // 所以复位（follow=true）与缩放（follow=false）走同一条线，不必另加信号、不必加防环旗。
     void applyYView(const double lo, const double hi, const bool follow)
     {
-        followY_ = follow;
+        yAxis_.follow = follow;
         yAxis_.lo = lo;
         yAxis_.hi = hi;
         refresh();
@@ -291,7 +310,7 @@ public:
     // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
     Q_INVOKABLE void resetView()
     {
-        followX_ = followY_ = true;
+        xAxis_.follow = yAxis_.follow = true;
         xAxis_.lo = xAxis_.loLimit;
         xAxis_.hi = xAxis_.hiLimit;
         yAxis_.lo = yAxis_.loLimit;
@@ -300,10 +319,13 @@ public:
         refresh();
     }
 
+    // 子类往文字层补自己的字（图例之类）。plot = 绘图区。与几何层的 drawMarks 对称：
+    // 一个吐顶点、一个吐字。**公开是因为调用者 ChartLabelLayer 是另一个对象**（见 drawMarks 处）。
+    virtual void paintMarkLabels(QPainter *, const QRectF &) const {}
+
     // ── 文字层要读的只读口（不开 friend——本仓库 friend 已全栈归零）──
     [[nodiscard]] const ChartAxis &xAxis() const { return xAxis_; }
     [[nodiscard]] const ChartAxis &yAxis() const { return yAxis_; }
-    [[nodiscard]] const QList<Series> &series() const { return series_; }
     [[nodiscard]] const std::optional<HoverInfo> &hover() const { return hover_; }
     [[nodiscard]] QColor foreground() const { return fg_; }
     [[nodiscard]] QColor background() const { return bg_; }
@@ -333,13 +355,8 @@ protected:
 
     ChartAxis xAxis_;
     ChartAxis yAxis_;
-    QList<Series> series_;
-    double lineWidth_ = 1.5;
-    bool hoverOnY_ = false;  // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
-    bool yOnRight_ = false;  // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
-
-    bool followX_ = true; // 横轴还在跟随数据全幅吗（用户一缩放即假，双击复位转回真）
-    bool followY_ = true;
+    bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
+    bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
 
     // 数据 / 范围变了：几何与文字都要重来。
     void refresh()
@@ -349,22 +366,80 @@ protected:
             labels_->update();
     }
 
-    // ── 子类报「数据全幅变了」——**取代直写 xAxis_.lo/hi**（2026-09-23）─────────────────
-    // 缩放上了之后，范围这个量有了**两个写者**：数据（窗口跟着最新一点滑）与用户（滚轮）。
-    // 两个写者一个量，就必须定谁赢，否则新数据一到就把用户缩放的结果冲掉。
-    // 这里定的是：**用户一动手就赢，直到他双击交还**（followX_/followY_ 就是那面旗）。
-    // 本仓库已经第五次栽在「一个量两个写者」上（滑块 value / ComboBox currentIndex /
-    // 窗口 x·y / ToolTip.visible），所以这回把旗子摆在明面上，而不是靠调用次序碰运气。
-    void setExtentX(const double lo, const double hi) { xAxis_.setExtent(lo, hi, followX_); }
-    void setExtentY(const double lo, const double hi) { yAxis_.setExtent(lo, hi, followY_); }
+    // ── 子类报范围：**两道门、两个意思**（2026-09-25 拆开）────────────────────────────
+    // 从前只有一个 setExtent，三张图喂进去的却是两种东西：风羽图 / 角度图喂的是
+    // 「数据长到哪儿了」，风速 / CNR 图喂的是「人把旋钮拧到哪儿了」。一个口两个意思，
+    // 读代码的人分不出是谁在说话，follow 在第三张上的行为也只是**碰巧**对。现在分开：
+    //
+    //   setDataExtentX/Y —— 数据报全幅。跟随中才拉视口；用户缩放过就只挪界、不碰视口。
+    //   setUserRangeX/Y  —— 人定量程。**总是**跳过去并交回跟随：他刚拧了旋钮，就是要看这段。
+    //
+    // 这两个不是纯转发皮（仓库规矩「纯转发皮不留」）——它们还要按子类声明的网格对齐视口，
+    // 那是 snapToGrid 的活，皮下有肉。
+    void setDataExtentX(const double lo, const double hi)
+    {
+        xAxis_.setDataExtent(lo, hi);
+        snapToGrid();
+    }
+    void setDataExtentY(const double lo, const double hi)
+    {
+        yAxis_.setDataExtent(lo, hi);
+        snapToGrid();
+    }
+    void setUserRangeX(const double lo, const double hi)
+    {
+        xAxis_.setUserRange(lo, hi);
+        snapToGrid();
+    }
+    void setUserRangeY(const double lo, const double hi)
+    {
+        yAxis_.setUserRange(lo, hi);
+        snapToGrid();
+    }
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 
-    // 子类在裁剪区内追加自己的图元（网格 / 边框 / 曲线 / 悬停线之外的东西，如风羽）。
-    // firstIndex = 头一个可用的子节点下标；**返回追加了几个节点**，基类据此知道从哪儿开始清理多余的。
-    // 曲线走 series_ 就够的图表不必理它。
-    virtual int drawExtra(QSGNode *, int, const QRectF &) { return 0; }
+    // ── 子类的图元：两个对称的口，一个吐顶点、一个吐字 ──────────────────────────────
+    // **基类不知道自己画的是折线还是风羽**，它只管画布（轴 / 网格 / 边框 / 悬停线）与导航。
+    // 折线不是基类的内置图元——它住 SeriesChart（见 SeriesChart.h），与风羽图平级。
+    //
+    // drawMarks：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
+    //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
+    // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
+    //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
+    virtual int drawMarks(QSGNode *, int, const QRectF &) { return 0; }
+
+    // ── 子类声明自己的网格（2026-09-25）────────────────────────────────────────────
+    // 交空 = 这条轴是连续的，基类什么都不做。交了就是说「我的图元落在 origin + k·step 的格子上」，
+    // 基类**跟随时**把视口两端外扩到整格——不扩的话两端那半格的格心落在视口外、整格不画，
+    // 最新一列会长时间不显示（风羽图上最坏要等一小时，见 gridX 的实现）。
+    //
+    // **这个口存在的理由是边界，不是复用**：在此之前风羽图伸手去读 followX_/followY_ 自己对齐，
+    // 那是子类拿交互状态做布局决策。现在反过来问它「你的格子在哪」，交互状态留在基类。
+    //
+    // step 可以是**当前帧算出来的**（风羽图的桶长随跨度变），不必是常量。
+    // **残余**：外扩会让跨度变大，偶尔把 step 顶到下一档，那一帧会再扩一次；
+    // 因为风羽图的档是 2 的幂、边界嵌套，**最多再长一次就稳**，不发散。
+    struct AxisGrid
+    {
+        double origin = 0.0;
+        double step = 0.0;
+    };
+    [[nodiscard]] virtual std::optional<AxisGrid> gridX() const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<AxisGrid> gridY() const { return std::nullopt; }
+
+    void snapToGrid()
+    {
+        if (plotRect().isEmpty())
+            return;
+        if (xAxis_.follow)
+            if (const auto g = gridX())
+                xAxis_.snapOutward(g->origin, g->step);
+        if (yAxis_.follow)
+            if (const auto g = gridY())
+                yAxis_.snapOutward(g->origin, g->step);
+    }
 
     // ── 滚轮缩放（2026-09-23）────────────────────────────────────────────────
     // 裸滚轮 = 两轴同缩；**Ctrl = 只横向、Shift = 只纵向**。
@@ -387,13 +462,13 @@ protected:
         if (!(mods & Qt::ShiftModifier))
         {
             xAxis_.zoomAt(xAxis_.fromPixel(p.x(), r.left(), r.right()), factor);
-            followX_ = false;
+            xAxis_.follow = false;
         }
         if (!(mods & Qt::ControlModifier))
         {
             // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
             yAxis_.zoomAt(yAxis_.fromPixel(p.y(), r.bottom(), r.top()), factor);
-            followY_ = false;
+            yAxis_.follow = false;
             emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
         }
         refresh();
@@ -429,13 +504,13 @@ protected:
         if (d.x() != 0.0)
         {
             xAxis_.panBy(-d.x() * xAxis_.span() / r.width());
-            followX_ = false;
+            xAxis_.follow = false;
         }
         if (d.y() != 0.0)
         {
             // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
             yAxis_.panBy(d.y() * yAxis_.span() / r.height());
-            followY_ = false;
+            yAxis_.follow = false;
             emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
         }
         refresh();
@@ -487,7 +562,11 @@ protected:
 
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
 
-private:
+    // ── 给子类画图元用的两个原语（protected，非 private）──
+    // 仓库规矩是「基类 protected 只放 const 数据、可变点全私有虚」，但同一条的修订案
+    // 「protected 另容原语与只读口」正是这两个：它们是无状态的静态工具，不是可变点，
+    // 而 drawMarks 的实现者（SeriesChart / WindBarbItem）非用不可。
+
     // 取（必要时新建）parent 下第 index 个几何节点，并设好颜色与顶点数。
     // **按下标取而不是记成员指针**：场景图随时可能销毁整棵节点树，记指针就要处理悬空。
     static QSGGeometryNode *lineNode(QSGNode *parent, int index, const QColor &color, int vertexCount,
@@ -496,6 +575,7 @@ private:
     // 一段粗线摊成两个三角形（6 顶点）。返回写入的顶点数（退化段返 0）。
     static int writeSegment(QSGGeometry::Point2D *v, const QPointF &a, const QPointF &b, float half);
 
+private:
     QColor bg_{20, 22, 26};
     QColor fg_{200, 205, 210};
     QColor grid_{60, 66, 74};
@@ -639,41 +719,12 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
     clip->setClipRect(r);
     clip->markDirty(QSGNode::DirtyGeometry);
 
-    // ── 各条曲线：每段两个三角形；NaN 或出了纵轴范围的点直接断开 ──
-    const auto half = static_cast<float>(lineWidth_ / 2.0);
-    const auto usable = [this](const QPointF &p)
-    { return !std::isnan(p.x()) && !std::isnan(p.y()) && p.y() >= yAxis_.lo && p.y() <= yAxis_.hi; };
-    for (int s = 0; s < series_.size(); ++s)
-    {
-        const QList<QPointF> &pts = series_[s].points;
-        int segments = 0;
-        for (int i = 1; i < pts.size(); ++i)
-            if (usable(pts[i - 1]) && usable(pts[i]))
-                ++segments;
-        auto *node = lineNode(clip, s, series_[s].color, segments * 6, QSGGeometry::DrawTriangles);
-        if (segments > 0)
-        {
-            QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
-            int n = 0;
-            for (int i = 1; i < pts.size(); ++i)
-            {
-                if (!usable(pts[i - 1]) || !usable(pts[i]))
-                    continue;
-                const QPointF a(xAxis_.toPixel(pts[i - 1].x(), r.left(), r.right()),
-                                yAxis_.toPixel(pts[i - 1].y(), r.bottom(), r.top()));
-                const QPointF b(xAxis_.toPixel(pts[i].x(), r.left(), r.right()),
-                                yAxis_.toPixel(pts[i].y(), r.bottom(), r.top()));
-                n += writeSegment(v + n, a, b, half);
-            }
-            if (n != segments * 6)
-                node->geometry()->allocate(n); // 有退化段没写，收到实际顶点数
-        }
-        node->markDirty(QSGNode::DirtyGeometry);
-    }
+    // ── 子类的图元：**基类不知道那是折线还是风羽**，只给一块裁剪区和一个起始下标 ──
+    const int marks = drawMarks(clip, 0, r);
 
-    // ── 悬停竖线 ──
+    // ── 悬停线：排在图元**之后** ⇒ 画在图元之上。它是交互反馈，不该被内容盖住 ──
     {
-        auto *node = lineNode(clip, static_cast<int>(series_.size()), fg_, hover_ ? 2 : 0, QSGGeometry::DrawLines);
+        auto *node = lineNode(clip, marks, fg_, hover_ ? 2 : 0, QSGGeometry::DrawLines);
         if (hover_)
         {
             QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
@@ -692,11 +743,8 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
         }
         node->markDirty(QSGNode::DirtyGeometry);
     }
-    // 子类的额外图元接在悬停线之后
-    const int firstExtra = static_cast<int>(series_.size()) + 1;
-    const int used = firstExtra + drawExtra(clip, firstExtra, r);
-    // 上一帧可能留下更多节点（系列数变少、额外图元变少），多余的收成空
-    for (int i = used; i < clip->childCount(); ++i)
+    // 上一帧可能留下更多节点（图元变少），多余的收成空
+    for (int i = marks + 1; i < clip->childCount(); ++i)
         lineNode(clip, i, fg_, 0, QSGGeometry::DrawLines);
 
     return root;
@@ -759,28 +807,9 @@ inline void ChartLabelLayer::paint(QPainter *painter)
         painter->restore();
     }
 
-    // 图例（绘图区右上角）。只有一条曲线时不画——轴标题已经说清是什么了。
-    const QList<QuickChartItem::Series> &series = owner_->series();
-    if (series.size() > 1)
-    {
-        double legendWidth = 0.0;
-        for (const auto &s : series)
-            legendWidth = std::max(legendWidth, metrics.horizontalAdvance(s.name));
-        const QColor bg = owner_->background();
-        const QRectF box(r.right() - legendWidth - 34.0, r.top() + 6.0, legendWidth + 28.0,
-                         series.size() * 16.0 + 8.0);
-        painter->fillRect(box, QColor(bg.red(), bg.green(), bg.blue(), 200));
-        painter->setPen(QPen(fg, 1));
-        painter->drawRect(box);
-        for (int i = 0; i < series.size(); ++i)
-        {
-            const double y = box.top() + 4.0 + i * 16.0;
-            painter->fillRect(QRectF(box.left() + 5.0, y + 6.0, 14.0, 3.0), series[i].color);
-            painter->setPen(fg);
-            painter->drawText(QRectF(box.left() + 23.0, y, legendWidth + 2.0, 16.0), Qt::AlignLeft | Qt::AlignVCenter,
-                              series[i].name);
-        }
-    }
+    // 子类的字（图例之类）。**基类不知道有"图例"这回事**——图例是折线族的东西，
+    // 住 SeriesChart。这一口与几何层的 drawMarks 对称：一个吐顶点、一个吐字。
+    owner_->paintMarkLabels(painter, r);
 
     // 悬停读数（绘图区左上角；位置与配色同从前的 QCP 版）
     if (const auto &hover = owner_->hover())

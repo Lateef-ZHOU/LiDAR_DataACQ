@@ -11,7 +11,7 @@
 #include <QVector>
 
 #include "Params/RangeForSlider.h"
-#include "QuickChartItem.h"
+#include "SeriesChart.h"
 
 // ============================================================
 // Wind2DChart.h —— 风速 | CNR 双剖面图（2026-09-20 由 QCP2DBase 改写为 Qt Quick 自绘）
@@ -44,7 +44,7 @@ struct Wind2DConfig
 // ============================================================
 // Wind2DPanel —— 单通道剖面面板（一条曲线）
 // ============================================================
-class Wind2DPanel final : public QuickChartItem
+class Wind2DPanel final : public SeriesChart
 {
     Q_OBJECT
 public:
@@ -81,8 +81,8 @@ public:
     // [主] 范围全由上层（Wind2DChart 读参数）传入，本类不缓存、不自适应、不向上回报。
     void setRanges(const int distLo, const int distHi, const int valLo, const int valHi)
     {
-        setExtentY(distLo, distHi);
-        setExtentX(valLo, valHi);
+        setUserRangeY(distLo, distHi);
+        setUserRangeX(valLo, valHi);
         refresh();
     }
 
