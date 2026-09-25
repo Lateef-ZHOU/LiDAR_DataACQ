@@ -609,7 +609,14 @@ protected:
         {
             const double fx = tx.achievableFactor(factor);
             const double fy = ty.achievableFactor(factor);
-            f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
+            // **饱和的轴不许否决另一轴**（2026-09-25 实测回归，当场改）。
+            // achievableFactor 对**已经满幅**的轴交回 1.0（一动不能动）；拿它去做 min/max，
+            // 就把整个缩放钉死——纵轴的高度是固定网格、几乎总是先到满幅，于是"放粗"常驻失灵。
+            // 联动本是为了防比例走形，结果成了否决权。**死掉的控件比比例漂移糟得多**，
+            // 所以只有两轴都还动得了时才对齐比例；有一轴动不了，另一轴照常走。
+            constexpr double kStuck = 1e-9;
+            if (std::abs(fx - 1.0) > kStuck && std::abs(fy - 1.0) > kStuck)
+                f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
         }
         if (doX)
         {
