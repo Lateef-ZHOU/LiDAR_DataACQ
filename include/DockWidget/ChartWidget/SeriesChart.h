@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <QColor>
 #include <QList>
@@ -51,22 +52,23 @@ protected:
     QList<Series> series_;
     double lineWidth_ = 1.5;
 
-    // ── 折线：每段两个三角形；NaN 或出了纵轴范围的点直接断开 ──
+    // 这一点画不画得出来：**只判数据有效性，不判在不在视口内**（2026-09-25 修）。
+    // 原来还要求 y 落在纵轴范围内，于是只要线段**有一端**出了范围整段就不画——曲线在出界和回界处
+    // 各断一次，看着是莫名其妙的断点。正确做法是照画，让 QSGClipNode 把露在外面的部分裁掉。
+    // NaN 仍要判：那是"这一拍没有值"，与"值在视野外"是两回事，前者必须断开。
+    [[nodiscard]] static bool usable(const QPointF &p) { return !std::isnan(p.x()) && !std::isnan(p.y()); }
+
+    // ── 折线：每段两个三角形 ──
     // 粗线必须自己摊成三角形（RHI 下 glLineWidth 恒按 1），**不做接头**——采样密、线又细，
     // 缺角看不见。每条曲线一个节点，故返回 series_.size()。
+    // **顶点数一次算准、写完不再改**：`writeSegment` 恒写 6 个顶点（退化段写六个重合点），
+    // 所以这里不需要、也**绝不能**在写完之后 `allocate` 收口——那会把刚写好的顶点全丢掉。
     int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r) override
     {
         const auto half = static_cast<float>(lineWidth_ / 2.0);
-        // **只判数据有效性，不判在不在视口内**（2026-09-25 修）。
-        // 原来还要求 p.y() 落在 [yAxis_.lo, yAxis_.hi] 内，于是只要线段**有一端**出了纵轴范围，
-        // 整段就不画——曲线在出界和回界处各断一次，看着是莫名其妙的断点，而不是被边界切断。
-        // 正确做法是照画，让 QSGClipNode 把露在外面的部分裁掉（风羽图那边同日也改成了判交叠）。
-        // NaN 仍然要判：那是"这一拍没有值"，与"值在视野外"是两回事，前者必须断开。
-        const auto usable = [](const QPointF &p) { return !std::isnan(p.x()) && !std::isnan(p.y()); };
-
         for (int s = 0; s < series_.size(); ++s)
         {
-            const QList<QPointF> &pts = series_[s].points;
+            const QList<QPointF> &pts = thinned(series_[s].points, r);
             int segments = 0;
             for (int i = 1; i < pts.size(); ++i)
                 if (usable(pts[i - 1]) && usable(pts[i]))
@@ -86,14 +88,91 @@ protected:
                                     yAxis_.toPixel(pts[i].y(), r.bottom(), r.top()));
                     n += writeSegment(v + n, a, b, half);
                 }
-                if (n != segments * 6)
-                    node->geometry()->allocate(n); // 有退化段没写，收到实际顶点数
             }
             node->markDirty(QSGNode::DirtyGeometry);
         }
         return static_cast<int>(series_.size());
     }
 
+private:
+    // ── 抽稀（2026-09-25）：**每帧的一次投影，不是对数据的变换** ────────────────────────
+    // 原始点列一个不动，缩放回去全都在（与风羽图 09-23 那套同一条原则：抽稀是投影）。
+    //
+    // 起因：云台常态灶的 0.5 s 节拍随「判到位换时间模型」一起删了，于是铭辰 100~200 Hz 的回显
+    // 原样进图——10 分钟窗 × 4 条曲线 ≈ 48 万点，每帧重建 288 万个顶点（23 MB），渲染线程跟不上。
+    //
+    // 做法：压到「每个像素列最多四点」——列内的**首、末、最高、最低**（M4）。
+    //   · 首末 —— 列与列之间接得上，不会因为抽稀出现豁口；
+    //   · 最高最低 —— 竖直方向的包络一个像素不丢。水平角 40°/s 时一个像素列里能跨 300°，
+    //     若只留一个代表值，密集的锯齿会被抹成一条平滑的假曲线——那比画不出来更糟，它看着像真的。
+    // 1400 列 × 4 点 = 每条至多 5600 点，比原来少二十倍，而屏幕上一个像素也不差。
+    //
+    // **前提：x 沿点列单调**（列的到访顺序 = 数组顺序），否则合并同列会把不相邻的点揉到一起。
+    // 所以先验一遍再抽，不单调就原样交回。风速 / CNR 剖面图正是不单调的那种（x 是风速，点列按高度排）；
+    // 它一门一点、远在阈值之下本来就走不到这儿，但判据写在**数据**上，不写在"我知道今天谁会用"上。
+    const QList<QPointF> &thinned(const QList<QPointF> &pts, const QRectF &r)
+    {
+        constexpr int kPerCol = 4;   // 首 / 末 / 最高 / 最低
+        constexpr int kNoCol = -2;   // 列号哨兵（有效列号钳在 [-1, cols]）
+        const int cols = static_cast<int>(r.width());
+        const double span = xAxis_.hi - xAxis_.lo;
+        if (cols <= 0 || span <= 0.0 || pts.size() <= kPerCol * cols)
+            return pts; // 本来就稀，白算
+        for (int i = 1; i < pts.size(); ++i)
+            if (pts[i].x() < pts[i - 1].x())
+                return pts; // x 不单调：不能按列合并
+
+        pick_.clear();
+        pick_.reserve(kPerCol * cols + 8);
+        const double lo = xAxis_.lo;
+        const double k = cols / span;
+        int col = kNoCol, firstI = -1, lastI = -1, minI = -1, maxI = -1;
+        const auto flush = [&] {
+            if (firstI < 0)
+                return;
+            int idx[kPerCol] = {firstI, minI, maxI, lastI};
+            std::sort(idx, idx + kPerCol);
+            for (int j = 0; j < kPerCol; ++j)
+                if (j == 0 || idx[j] != idx[j - 1]) // 四个下标常有重合（列里只有一两个点）
+                    pick_.append(pts[idx[j]]);
+            firstI = lastI = minI = maxI = -1;
+        };
+        for (int i = 0; i < pts.size(); ++i)
+        {
+            const QPointF &p = pts[i];
+            if (!usable(p))
+            {
+                // 断点：本列先收口，再放一个 NaN 进去把线断开。**连着的 NaN 只留一个**——
+                // 反解常年够不着时世界角整列都是 NaN，一个一个放进来就等于没抽。
+                flush();
+                if (!pick_.isEmpty() && usable(pick_.constLast()))
+                    pick_.append(p);
+                col = kNoCol;
+                continue;
+            }
+            // 视口外的点全钳进 -1 / cols 两列：这样"进视口前的最后一点"与"出视口后的第一点"
+            // 自然被留下（线从边上接进来），不必为边界另写分支。多留的几点在裁剪区外，画不出来。
+            const int c = std::clamp(static_cast<int>(std::floor((p.x() - lo) * k)), -1, cols);
+            if (c != col)
+            {
+                flush();
+                col = c;
+            }
+            if (firstI < 0)
+                firstI = minI = maxI = i;
+            if (p.y() < pts[minI].y())
+                minI = i;
+            if (p.y() > pts[maxI].y())
+                maxI = i;
+            lastI = i;
+        }
+        flush();
+        return pick_;
+    }
+
+    QList<QPointF> pick_; // [主] 抽稀的落点，每条曲线画完即复用（与风羽图的 binPick_ 同形）
+
+protected:
     // ── 图例（绘图区右上角）──
     // 只有一条曲线时不画——轴标题已经说清是什么了。
     void paintMarkLabels(QPainter *painter, const QRectF &r) const override

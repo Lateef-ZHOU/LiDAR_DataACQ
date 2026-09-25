@@ -698,6 +698,7 @@ protected:
                                      QSGGeometry::DrawingMode mode);
 
     // 一段粗线摊成两个三角形（6 顶点）。返回写入的顶点数（退化段返 0）。
+    // 写一段粗线（两个三角形）。**恒返 6**——退化段写六个重合顶点，理由见实现处那段注。
     static int writeSegment(QSGGeometry::Point2D *v, const QPointF &a, const QPointF &b, float half);
 
 private:
@@ -772,8 +773,17 @@ inline int QuickChartItem::writeSegment(QSGGeometry::Point2D *v, const QPointF &
     const float dx = bx - ax;
     const float dy = by - ay;
     const float len = std::hypot(dx, dy);
+    // **退化段也要占满六个顶点**（2026-09-25 修）：从前这里返 0，调用方写完再 `allocate(实际数)`
+    // 把几何收一收——而 `QSGGeometry::allocate` 是**丢弃**已有数据的，那一收等于把整条曲线刚写好的
+    // 顶点全抹成未初始化内存，渲染出来是满屏乱三角形、且每帧不同（就是"整个绘图在闪烁"）。
+    // 200 Hz 回显里两包同毫秒到达就足以造出一个退化段，一个就够毁掉整条曲线，而且它会在
+    // 10 分钟的窗里一直待着。修法是让顶点数**恒等于预估数**：退化段写六个重合顶点（零面积，画不出东西）。
     if (len < 1e-6f)
-        return 0;
+    {
+        for (int i = 0; i < 6; ++i)
+            v[i].set(ax, ay);
+        return 6;
+    }
     const float nx = -dy / len * half;
     const float ny = dx / len * half;
     v[0].set(ax + nx, ay + ny);

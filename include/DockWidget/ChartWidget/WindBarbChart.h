@@ -288,8 +288,17 @@ inline int WindBarbItem::writeSegmentColored(QSGGeometry::ColoredPoint2D *v, con
     const float dx = bx - ax;
     const float dy = by - ay;
     const float len = std::hypot(dx, dy);
+    // 退化段也占满六个顶点（零面积，画不出东西）。理由与 QuickChartItem::writeSegment 同一条：
+    // 返 0 会逼调用方写完再 allocate 收口，而 allocate 丢弃已写数据 —— 整批风羽当场变乱码。
     if (len < 1e-6f)
-        return 0;
+    {
+        const auto r0 = static_cast<uchar>(color.red());
+        const auto g0 = static_cast<uchar>(color.green());
+        const auto b0 = static_cast<uchar>(color.blue());
+        for (int i = 0; i < 6; ++i)
+            v[i].set(ax, ay, r0, g0, b0, 255);
+        return 6;
+    }
     const auto h = static_cast<float>(half);
     const float nx = -dy / len * h;
     const float ny = dx / len * h;
@@ -543,8 +552,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
             n += writeBarb(v + n, x, y, s, dir_[base + hb], barbSize);
         }
     }
-    if (n != vertices) // 有退化段没写（杆长算出来近乎 0 之类），收到实际顶点数
-        geometry->allocate(n > 0 ? n : 3);
+    Q_ASSERT(n == vertices); // 两趟的计数必须一字不差：writeSegmentColored 恒写 6，barbUnits 与 writeBarb 分支一一对上
     node->markDirty(QSGNode::DirtyGeometry);
     return 1;
 }
