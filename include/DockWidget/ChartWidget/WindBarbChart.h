@@ -195,7 +195,10 @@ protected:
         if (gateM == 0.0)
             return std::nullopt;
         const double pxPerGate = std::abs(gateM) * r.height() / span;
-        return AxisGrid{height_[0], gatesPerBinFor(pxPerGate) * gateM}; // 纵向桶锚 0 号门
+        // 原点要落在**格子的外沿**上。桶 j 的中心是 height_[0] + (j·gatesPerBin + gatesPerBin/2 − 0.5)·gateM，
+        // 故它的下沿在 height_[0] − gateM/2 处起算——差的这半个门不改的话，界会整体偏半个门，
+        // 最底下那根就贴着边。
+        return AxisGrid{height_[0] - gateM * 0.5, gatesPerBinFor(pxPerGate) * gateM};
     }
 
 private:

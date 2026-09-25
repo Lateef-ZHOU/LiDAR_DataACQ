@@ -201,8 +201,11 @@ struct ChartAxis
         const double q = std::abs(step);
         if (!(q > 0.0) || !std::isfinite(origin))
             return;
-        loLimit = origin + (std::floor((dataLo - origin) / q) - 1.0) * q;
-        hiLimit = origin + (std::ceil((dataHi - origin) / q) + 1.0) * q;
+        // **正好取整格的外沿，不再多留一格**（2026-09-25 用户定）：那一格边距原本是在补偿
+        // 「视口与格线错位」，而现在缩放本身就落在格线上、错位没了，边距也就没有理由存在——
+        // 留着反而是越往细里缩放显得越大的那块空白。
+        loLimit = origin + std::floor((dataLo - origin) / q) * q;
+        hiLimit = origin + std::ceil((dataHi - origin) / q) * q;
         if (follow)
         {
             lo = loLimit;
@@ -470,10 +473,16 @@ protected:
     [[nodiscard]] virtual std::optional<AxisGrid> gridX(double) const { return std::nullopt; }
     [[nodiscard]] virtual std::optional<AxisGrid> gridY(double) const { return std::nullopt; }
 
-    // 把目标区间量化到网格：起点对齐格点、跨度取整数个格。
-    // **用 round 不用 floor/ceil**：后者最多让跨度涨两格（约 15%），看着就是"停下来图又缩了一下"
-    // ——那正是 2026-09-25 那版 settleToGrid 被用户指出的「二次缩放」。round 的偏差不超过半格
-    //（约 4%），而且有涨有缩、不单向漂。
+    // 把区间量化成**整数个格子，且两端正好落在格子的外沿**。
+    //
+    // 这是 2026-09-25 用户定的口径：**边界由抽稀结果决定，不是先定边界再去对齐它**——
+    // 左边界 = 最左那个格子的起点，右边界 = 最右那个格子的终点。于是每个画出来的图元
+    // 天然整个在内（图元宽 = 格距 × kBarbFill < 格距，居中放，两侧各余一点），
+    // **原先那「界再多留一格」的边距因此不需要存在**：它本来就只是在补偿错位。
+    //
+    // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
+    // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
+    // 现在量化发生在动画开始**之前**，全程只有一次运动。
     static void quantizeToGrid(ChartAxis &a, const std::optional<AxisGrid> &g)
     {
         if (!g)
@@ -481,9 +490,8 @@ protected:
         const double q = std::abs(g->step);
         if (!(q > 0.0) || !(a.span() > 0.0))
             return;
-        const double n = std::max(1.0, std::round(a.span() / q));
-        a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
-        a.hi = a.lo + n * q;
+        a.lo = g->origin + std::floor((a.lo - g->origin) / q) * q;
+        a.hi = g->origin + std::ceil((a.hi - g->origin) / q) * q;
     }
 
     void snapToGrid()
