@@ -14,6 +14,8 @@
 #include <QQuickItem>
 #include <QQuickPaintedItem>
 #include <QRectF>
+#include <QBasicTimer>
+#include <QElapsedTimer>
 #include <QWheelEvent>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
@@ -359,6 +361,11 @@ protected:
 
     ChartAxis xAxis_;
     ChartAxis yAxis_;
+    // 缩放要不要走过渡动画。**风羽图关掉**：它的桶长是 2 的幂，动画中途跨档时风羽会
+    // 成对并起来——那一下是硬切不是渐变，动画反而把这个突变拖长、更显眼。曲线图没有档位，
+    // 插值多少都是连续的，所以开着好看。这是个数据成员不是虚函数：子类 ctor 里设一次就完了。
+    bool animateZoom_ = true;
+
     bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
 
@@ -463,20 +470,74 @@ protected:
         const Qt::KeyboardModifiers mods = event->modifiers();
         const QPointF p = event->position();
 
+        // 目标区间先算出来（在**当前**区间上作用一次缩放），再交给动画去逼近。
+        // 连滚时不是"排队播完一个再播下一个"：每一次滚轮都从**当前动画所在的位置**重新算目标，
+        // 所以快速连滚是一路顺下去的，不会攒出一串要补播的动画。
+        ChartAxis tx = xAxis_;
+        ChartAxis ty = yAxis_;
         if (!(mods & Qt::ShiftModifier))
         {
-            xAxis_.zoomAt(xAxis_.fromPixel(p.x(), r.left(), r.right()), factor);
-            xAxis_.follow = false;
+            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), factor);
+            tx.follow = false;
         }
         if (!(mods & Qt::ControlModifier))
         {
             // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
-            yAxis_.zoomAt(yAxis_.fromPixel(p.y(), r.bottom(), r.top()), factor);
-            yAxis_.follow = false;
-            emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
+            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), factor);
+            ty.follow = false;
         }
-        refresh();
+        applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
+    }
+
+    // ── 把两根轴挪到目标区间：要么直接到位，要么补一段过渡动画 ──────────────────────
+    // **动画只是观感，不是状态**：目标值一次算定，动画只负责把显示值推过去。中途再来一次
+    // 缩放就从当前位置重新算目标（见 wheelEvent 的注释），所以不会积压。
+    void applyView(const double xLo, const double xHi, const double yLo, const double yHi, const bool xFollow,
+                   const bool yFollow)
+    {
+        xAxis_.follow = xFollow;
+        yAxis_.follow = yFollow;
+        if (!animateZoom_)
+        {
+            xAxis_.lo = xLo;
+            xAxis_.hi = xHi;
+            yAxis_.lo = yLo;
+            yAxis_.hi = yHi;
+            emit yViewChanged(yAxis_.lo, yAxis_.hi, yFollow);
+            refresh();
+            return;
+        }
+        fromX_ = xAxis_;
+        fromY_ = yAxis_;
+        toXLo_ = xLo;
+        toXHi_ = xHi;
+        toYLo_ = yLo;
+        toYHi_ = yHi;
+        anim_.start(); // 重新计时：连滚时每一下都重新起一段，不排队
+        if (!ticker_.isActive())
+            ticker_.start(kAnimTickMs, this);
+    }
+
+    void timerEvent(QTimerEvent *event) override
+    {
+        if (event->timerId() != ticker_.timerId())
+        {
+            QQuickItem::timerEvent(event);
+            return;
+        }
+        const double t = std::clamp(anim_.elapsed() / static_cast<double>(kAnimMs), 0.0, 1.0);
+        // ease-out（1-(1-t)³）：起手快、收尾慢。缩放看的是"落到哪儿"，收尾慢才看得清落点。
+        const double k = 1.0 - std::pow(1.0 - t, 3.0);
+        const auto lerp = [k](const double a, const double b) { return a + (b - a) * k; };
+        xAxis_.lo = lerp(fromX_.lo, toXLo_);
+        xAxis_.hi = lerp(fromX_.hi, toXHi_);
+        yAxis_.lo = lerp(fromY_.lo, toYLo_);
+        yAxis_.hi = lerp(fromY_.hi, toYHi_);
+        if (t >= 1.0)
+            ticker_.stop();
+        emit yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
+        refresh();
     }
 
     // ── 拖动平移（2026-09-24 用户定）────────────────────────────────────────
@@ -586,6 +647,14 @@ private:
     std::optional<HoverInfo> hover_;
     QPointF dragFrom_;      // 上一次鼠标位置（拖动平移用逐帧增量，不用按下点，免得累积误差）
     bool dragging_ = false;
+
+    // 缩放过渡动画（拖动**不走**动画：拖动本来就跟手，插值只会变成延迟）
+    static constexpr int kAnimMs = 160;
+    static constexpr int kAnimTickMs = 16;
+    QBasicTimer ticker_;
+    QElapsedTimer anim_;
+    ChartAxis fromX_, fromY_;
+    double toXLo_ = 0.0, toXHi_ = 0.0, toYLo_ = 0.0, toYHi_ = 0.0;
     ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
 };
 

@@ -98,6 +98,9 @@ public:
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
+        // **本图关掉缩放动画**：桶长是 2 的幂，动画中途跨档时风羽成对并起来——那一下是硬切，
+        // 动画只会把这个突变拖长、更显眼。曲线图没有档位所以开着（见 QuickChartItem::animateZoom_）。
+        animateZoom_ = false;
         time_.assign(cfg_.maxColumns, 0.0);
         height_.assign(cfg_.heightBins, 0.0f);
         speed_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins,
