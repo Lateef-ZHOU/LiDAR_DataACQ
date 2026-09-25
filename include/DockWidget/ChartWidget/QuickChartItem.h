@@ -69,7 +69,7 @@
 // ------------------------------------------------------------
 struct ChartAxis
 {
-    double lo = 0.0; // 当前**显示**的范围（视口）
+    double lo = 0.0; // 本轴当前**显示的区间**（两根轴的区间合起来才是视口，别在这儿说"视口"）
     double hi = 1.0;
 
     // ── 缩放的两道界（2026-09-23）──────────────────────────────────────────────
@@ -81,7 +81,8 @@ struct ChartAxis
     double hiLimit = 1.0;
     double minSpan = 0.0;
 
-    // 视口现在归谁管：真 = 跟着数据走，假 = 用户自己缩放 / 拖动过，他说了算。
+    // 本轴的显示区间现在归谁管：真 = 跟着数据走，假 = 用户自己缩放 / 拖动过，他说了算。
+    // **横纵各有一份**——Ctrl / Shift 可以只缩一根轴，所以两轴的归属会不一样。
     // **和上面那两道界是同一个概念的两半**，所以住同一个结构体——2026-09-25 从 QuickChartItem
     // 搬过来的：那时界在这儿、旗在那儿，setExtent 得从外面接一个 follow 形参才能干活，
     // 那个形参就是概念被劈开的证据。
@@ -93,7 +94,7 @@ struct ChartAxis
     [[nodiscard]] double span() const { return hi - lo; }
     [[nodiscard]] double limitSpan() const { return hiLimit - loLimit; }
 
-    // 只平移、不改跨度地推回界内。前提：跨度已 ≤ 全幅。
+    // 只平移、不改跨度地把本轴区间推回界内。前提：跨度已 ≤ 全幅。
     void slideIntoLimits()
     {
         const double s = span();
@@ -109,7 +110,8 @@ struct ChartAxis
         }
     }
 
-    // 以 anchor（**数据坐标**）为锚缩放：factor < 1 放大（跨度变小）。锚点在视口里的相对位置不变，
+    // 以 anchor（**数据坐标**）为锚缩放**本轴**：factor < 1 放大（跨度变小）。
+    // 锚点在区间里的相对位置不变，
     // 所以"鼠标指着哪儿就以哪儿为中心缩放"是这一行 `t` 的结果，不用另写。
     void zoomAt(const double anchor, const double factor)
     {
@@ -128,7 +130,9 @@ struct ChartAxis
         slideIntoLimits();
     }
 
-    // 平移视口（跨度不变）。用户动作，所以推回界内。
+    // 平移**本轴**的显示区间（跨度不变）。用户动作，所以推回界内。
+    // **与方向无关**：横轴调它就是左右移、纵轴调它就是上下移，拖动时两根轴各调一次
+    //（见 QuickChartItem::mouseMoveEvent；纵轴那一项不取反，因为像素上小下大）。
     void panBy(const double delta)
     {
         if (!std::isfinite(delta) || delta == 0.0)
@@ -138,14 +142,14 @@ struct ChartAxis
         slideIntoLimits();
     }
 
-    // 数据全幅变了。跟随中就把视口一并拉到全幅；**否则只挪界，一个字都不碰视口**。
+    // 本轴的数据全幅变了。跟随中就把显示区间一并拉到全幅；**否则只挪界，一个字都不碰区间**。
     //
     // 这里**不调 slideIntoLimits()**，是 2026-09-24 修掉的一个 bug：原来调了，于是
-    // 数据一更新（时间窗往前爬、老数据掉出环形缓冲）就把用户的视口推着走，用户想盯住
+    // 数据一更新（时间窗往前爬、老数据掉出环形缓冲）就把用户看的那段推着走，用户想盯住
     // 一段过去的数据都盯不住，拖动更是被顶回来。那等于**范围的值守住了、钳位没守住**——
     // 「用户一动手就赢」这条规矩只贯彻了一半。
-    // 现在的语义：数据从视口底下流走就让它流走，显示成空白。诚实，而且视口不会自己漂。
-    // 越界的视口由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
+    // 现在的语义：数据从区间底下流走就让它流走，显示成空白。诚实，而且区间不会自己漂。
+    // 越界的区间由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
     void setDataExtent(const double newLo, const double newHi)
     {
         loLimit = newLo;
@@ -168,7 +172,7 @@ struct ChartAxis
         follow = true;
     }
 
-    // 把视口两端外扩到 origin + k·step 的格点上（见 QuickChartItem::gridX 的长注）。
+    // 把本轴区间的两端外扩到 origin + k·step 的格点上（见 QuickChartItem::gridX 的长注）。
     void snapOutward(const double origin, const double step)
     {
         const double q = std::abs(step);
@@ -344,7 +348,7 @@ signals:
     // 鼠标在本图上移动 / 离开（坐标在吸附轴上）。并排联动时接到对方的 applyHover / clearHover。
     void hoverMoved(double coord);
     void hoverEnded();
-    // 本图的纵轴视口变了（缩放或复位）。并排共用高度轴时接到对方的 applyYView。
+    // 本图的**纵轴区间**变了（缩放或复位）。并排共用高度轴时接到对方的 applyYView。
     void yViewChanged(double lo, double hi, bool follow);
 
 protected:
@@ -371,7 +375,7 @@ protected:
     // 「数据长到哪儿了」，风速 / CNR 图喂的是「人把旋钮拧到哪儿了」。一个口两个意思，
     // 读代码的人分不出是谁在说话，follow 在第三张上的行为也只是**碰巧**对。现在分开：
     //
-    //   setDataExtentX/Y —— 数据报全幅。跟随中才拉视口；用户缩放过就只挪界、不碰视口。
+    //   setDataExtentX/Y —— 数据报全幅。跟随中才拉那根轴的区间；用户缩放过就只挪界、不碰区间。
     //   setUserRangeX/Y  —— 人定量程。**总是**跳过去并交回跟随：他刚拧了旋钮，就是要看这段。
     //
     // 这两个不是纯转发皮（仓库规矩「纯转发皮不留」）——它们还要按子类声明的网格对齐视口，
