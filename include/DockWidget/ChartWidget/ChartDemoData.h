@@ -118,7 +118,7 @@ inline void fill2D(QObject *obj, const int rowCount)
     chart.updateCNR(cnr);
 }
 
-// ── 云台角度图：按 0.5 s 采样灌满 10 分钟的窗 ──
+// ── 云台角度图：按 0.5 s 采样灌满 2 分钟的窗（与 AngleChartItem::kWindowSec 对齐）──
 // **这张图不接设备也能看**（轴在 ctor 里就有有效范围），是眼下唯一能完整验证的一张。
 inline void fillAngle(QObject *obj)
 {
@@ -127,7 +127,7 @@ inline void fillAngle(QObject *obj)
         return;
     GMBAngleChart &chart = *chartPtr;
     const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-    constexpr double kWindowSec = 600.0;
+    constexpr double kWindowSec = 120.0;
     constexpr double kStep = 0.5;
     double pan = rnd(0.0, 360.0);
     double tilt = rnd(10.0, 80.0);
