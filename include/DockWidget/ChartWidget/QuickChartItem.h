@@ -149,6 +149,23 @@ struct ChartAxis
         slideIntoLimits();
     }
 
+    // 这一次缩放**本轴实际吃得下多少倍**：跨度受 minSpan 与母矩形夹着，吃不下就返回夹过之后的比例。
+    // 裸滚轮两轴同缩时，取两轴中**更受限的那个**一起用，横纵比才不会在触界时走形——
+    // 纵轴（高度是固定网格）总比横轴先到顶，往外缩时尤其明显（用户 2026-09-25 实看指出）。
+    [[nodiscard]] double achievableFactor(const double factor) const
+    {
+        const double full = limitSpan();
+        const double cur = span();
+        if (!(full > 0.0) || !(cur > 0.0) || !std::isfinite(factor))
+            return 1.0;
+        double s = cur * factor;
+        if (minSpan > 0.0)
+            s = std::max(s, std::min(minSpan, full));
+        s = std::min(s, full);
+        s = std::max(s, full * 1e-6);
+        return s / cur;
+    }
+
     // 平移**本轴**的显示区间（跨度不变）。**只挪，不做越界检查**（2026-09-25 用户定）。
     //
     // 为什么要拆干净：越界调整本身就是一次平移，而平移若自带越界检查，就成了
@@ -579,15 +596,30 @@ protected:
         // 所以快速连滚是一路顺下去的，不会攒出一串要补播的动画。
         ChartAxis tx = xAxis_;
         ChartAxis ty = yAxis_;
-        if (!(mods & Qt::ShiftModifier))
+        const bool doX = !(mods & Qt::ShiftModifier);
+        const bool doY = !(mods & Qt::ControlModifier);
+
+        // **两轴同缩时锁住横纵比**（2026-09-25 用户实看指出）：给同一个 factor 只是"理论上"
+        // 比例不变——zoomAt 里有钳位，某一轴触界（到了 minSpan 或母矩形）就吃不下这个 factor，
+        // 另一轴还在照吃，比例当场走形。纵轴的高度是固定网格、总比横轴先到顶，往外缩时尤其明显。
+        // 所以先问两轴各自吃得下多少，取**更保守的那个**（离 1 更近的）一起用。
+        // Ctrl / Shift 是明确的单轴缩放，不参与联动。
+        double f = factor;
+        if (doX && doY)
         {
-            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), factor);
+            const double fx = tx.achievableFactor(factor);
+            const double fy = ty.achievableFactor(factor);
+            f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
+        }
+        if (doX)
+        {
+            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), f);
             tx.follow = false;
         }
-        if (!(mods & Qt::ControlModifier))
+        if (doY)
         {
             // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
-            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), factor);
+            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), f);
             ty.follow = false;
         }
         // ── 次序要紧（2026-09-25 用户给的规格）：**定 Bin 宽 → 母矩形跟着 Bin 宽走 →
