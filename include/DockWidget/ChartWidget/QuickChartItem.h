@@ -494,13 +494,28 @@ protected:
     {
         double origin = 0.0;
         double step = 0.0;
+
+        // **视口允许的格子数区间**。这是打破反馈环的关键，别删。
+        //
+        // 格宽 q 是由跨度算出来的（q = f(跨度)，阶跃函数），而量化又要改跨度——
+        // 量化一旦把跨度推过一条档位线，下一次算 q 就换档，于是「算 q → 量化 → 算 q」来回弹。
+        // 2026-09-25 纵向缩放完全失效就是这么来的：迭代在 960 与 3840 两档之间弹，
+        // 第二轮把跨度撑回满幅，看着就是纹丝不动。
+        // **这个环与 1:2 还是 1:4 无关**——1:2 只是档位线密、每次扰动占比小，踩中的概率低，
+        // 一直躲着而已（用户 2026-09-25 指出，我先前误判成"1:4 的锅"）。
+        //
+        // 断环的办法：q 的选法本来就等价于「格子数落在某个固定区间内」，而**那个区间只跟
+        // 绘图区尺寸有关、跟跨度无关**。量化时把格子数钳进去，n·q 必然仍在带内 ⇒ f(n·q) == q
+        // ⇒ **q 一步到位就是不动点**，迭代和振荡都不可能存在。
+        int minCells = 1;
+        int maxCells = 1 << 20;
     };
 
     // drawMarks（**β**）：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
     //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
     //   **只收原始量**（裁剪节点、起始下标、绘图区）：格子要用就自己调 gridX/gridY 算
     //   （2026-09-25 用户定，函数参数坚持收原始参数，派生量各自算，免得传进来的是陈的）。
-    //   重算安全的前提是 **fitAxisToGrid 已迭代到不动点**——静止时 α(跨度) 必然等于视口
+    //   重算安全的前提是 **fitAxisToGrid 把格子数钳在带内、q 因此是不动点**——静止时 α(跨度) 必然等于视口
     //   对齐的那个格宽。但**务必调 α 而不是另写一遍公式**，否则两处会飘。
     // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
     //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
@@ -532,42 +547,27 @@ protected:
     // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
     // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
     // 现在量化发生在动画开始**之前**，全程只有一次运动。
-    // ── β 的前半截：把一根轴落到网格上 ────────────────────────────────────────
-    //   定格宽（α） → 母矩形跟着**同一个**格宽走 → 量化视口 → 钳回界内
+    // ── 把一根轴落到网格上：**一步到位，不迭代** ────────────────────────────────
+    //   母矩形跟着同一个格宽走 → 起点对齐格线 → 格子数钳进带内 → 检查边界并平移
     //
-    // **迭代到不动点**：量化是 floor/ceil、往外扩的，扩完跨度变大，有可能把格宽顶过一档
-    //（实测约 7% 的跨度区间会踩中）。那时得用新格宽重来一次，否则**视口按 q 对齐、绘制却按
-    // 2q 分桶**——q 的格点只有一半是 2q 的格点，于是有约一半概率错位半格。
-    // 2 的幂的格线互相嵌套，所以最多再走一轮就稳；循环上限 3 是保险，不是需求。
-    template <typename GridFn>
-    static void fitAxisToGrid(ChartAxis &a, GridFn grid)
+    // 不需要迭代，因为格子数被钳在带内之后 q 就是不动点（见 AxisGrid::minCells 的长注）。
+    // 先前那版有个三次循环，正是在补"q 会换档"这个漏——补丁而非解法，已删。
+    static void fitAxisToGrid(ChartAxis &a, const std::optional<AxisGrid> &g)
     {
-        double last = 0.0;
-        for (int i = 0; i < 3; ++i)
-        {
-            const auto g = grid(a.span());
-            if (!g)
-                return;
-            const double q = std::abs(g->step);
-            if (!(q > 0.0) || !(a.span() > 0.0) || q == last)
-                return; // 格宽不再变 ⇒ 已是不动点
-            last = q;
-            a.applyGrid(g->origin, q);
-            // **起点落到最近的格线、跨度取最接近的整数个格**（2026-09-25 实测回归后改）。
-            //
-            // 原来是两端各自 floor / ceil，扰动量最大 2q。格子少的时候这是灾难：
-            // CDL 满幅时纵向只有 7 个格子，两端各扩一格就是 +28% 的跨度，轻松把 need 顶过
-            // 档位线 ⇒ 下一轮算出 4 倍大的 q ⇒ 量化又把跨度撑回满幅 ⇒ **纵向缩放完全失效**
-            //（用户实测）。1:2 的年代格子有 13~25 个、同样的扩张只占 8~15%，很少越线，
-            // 所以换成 1:4 才炸出来。改成 round 之后扰动量降到 ≤ q/2。
-            //
-            // 「round 会切掉边上半个格子」是我先前的误判：**格子是由网格定义的，不是由视口
-            // 定义的**——只要 lo 与 hi 都落在格线上，视口里就全是整格，两个要求同时满足。
-            const double n = std::max(1.0, std::round(a.span() / q));
-            a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
-            a.hi = a.lo + n * q;
-            a.slideIntoLimits();
-        }
+        if (!g)
+            return;
+        const double q = std::abs(g->step);
+        if (!(q > 0.0) || !(a.span() > 0.0))
+            return;
+        a.applyGrid(g->origin, q); // 母矩形跟着**同一个**格宽走
+        const double nMax = std::max(1, g->maxCells);
+        const double nMin = std::clamp(static_cast<double>(std::max(1, g->minCells)), 1.0, nMax);
+        const double n = std::clamp(std::round(a.span() / q), nMin, nMax);
+        // 起点落到**最近**的格线、跨度取整数个格。只要 lo 与 hi 都在格线上，视口里就全是整格
+        //——格子是由网格定义的，不是由视口定义的。
+        a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
+        a.hi = a.lo + n * q;
+        a.slideIntoLimits(); // 检查边界并平移
     }
 
     // ── **操作核心**（2026-09-25 用户定的形制）────────────────────────────────────
@@ -659,8 +659,8 @@ protected:
         //     挪到非格点上，收敛性就断了；
         //   · 量化是 floor/ceil、**往外扩**的，扩完必须再钳一次，否则放大到数据边缘时会越界。
         // 这三步做完就收敛：界是格点、视口是整数个格、平移只是贴到界上——仍然落在格线上。
-        fitAxisToGrid(tx, [this](const double sp) { return gridX(sp); });
-        fitAxisToGrid(ty, [this](const double sp) { return gridY(sp); });
+        fitAxisToGrid(tx, gridX(tx.span()));
+        fitAxisToGrid(ty, gridY(ty.span()));
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }

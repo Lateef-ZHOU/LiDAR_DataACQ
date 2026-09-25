@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <utility>
 #include <vector>
 #include <QColor>
 #include <QDateTime>
@@ -183,7 +184,8 @@ protected:
         const QRectF r = plotRect();
         if (r.isEmpty() || !(span > 0.0))
             return std::nullopt;
-        return AxisGrid{0.0, binSecFor(span, r.width())}; // 桶锚 epoch ⇒ 原点 0
+        const auto [lo, hi] = cellBand(r.width());
+        return AxisGrid{0.0, binSecFor(span, r.width()), lo, hi}; // 桶锚 epoch ⇒ 原点 0
     }
 
     [[nodiscard]] std::optional<AxisGrid> gridY(const double span) const override
@@ -198,38 +200,52 @@ protected:
         // 原点要落在**格子的外沿**上。桶 j 的中心是 height_[0] + (j·gatesPerBin + gatesPerBin/2 − 0.5)·gateM，
         // 故它的下沿在 height_[0] − gateM/2 处起算——差的这半个门不改的话，界会整体偏半个门，
         // 最底下那根就贴着边。
-        return AxisGrid{height_[0] - gateM * 0.5, gatesPerBinFor(pxPerGate) * gateM};
+        const auto [loN, hiN] = cellBand(r.height());
+        return AxisGrid{height_[0] - gateM * 0.5, gatesPerBinFor(pxPerGate) * gateM, loN, hiN};
     }
 
 private:
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
 
-    // 「≥ need 的最小 **4 的幂**」。need 非正或非有限时交 1。分桶与视口对齐共用这一个式子。
-    //
-    // **2026-09-25 由 2 的幂改成 4 的幂**（用户：最小 / 最大像素改 1:4）。买到的是**跨档频率减半**
-    // ——原来带宽是 [cellMin, 2·cellMin)，每缩放两倍就"解体 / 合体"一次，看着眼花缭乱；
-    // 现在带宽 [cellMin, 4·cellMin)，四倍才跨一次。嵌套性不变（一个粗格 = 4 个细格），
-    // 绝对锚定不变，仍然无状态（纯跨度的函数）。
-    //
-    // **代价明码**：格子的像素边长在带内浮动 4 倍（风羽 30~120 px），而两轴各自独立取档，
-    // 所以**格子长宽比最坏能差 4 倍**（原来 2 倍）。这与"横纵比别走形"是一对矛盾，
-    // 两全不了——触界那半边已由 ChartAxis::achievableFactor 治住，跨档这半边治不了。
-    [[nodiscard]] static double pow4AtLeast(const double need)
+    // ── 格宽档位：相邻两档相差 2^kBandExp 倍 ──────────────────────────────────────
+    // **这是 1:2 与 1:4 的唯一区别**（用户 2026-09-25 的判断，照此收敛成一个常量）：
+    // 改 kBandExp 一个数，档位间隔、像素带宽、格子数区间**全部自洽地跟着变**，别处不用动。
+    //   kBandExp = 1 ⇒ 档位 2 的幂，格子像素边长落在 [cellMin, 2·cellMin)，跨档频繁但幅度小
+    //   kBandExp = 2 ⇒ 档位 4 的幂，落在 [cellMin, 4·cellMin)，跨档减半但一次 4 合 1
+    // 代价：带宽越大，风羽尺寸在带内的摆幅越大（1:4 时 30~120 px），两轴独立取档时
+    // 格子长宽比最坏也差这么多。
+    static constexpr int kBandExp = 2;
+    static constexpr double kBandRatio = 1 << kBandExp;
+
+    // 「≥ need 的最小 2^(kBandExp·k)」。need 非正或非有限时交 1。
+    [[nodiscard]] static double stepAtLeast(const double need)
     {
         if (!std::isfinite(need) || !(need > 1.0))
             return 1.0;
-        return std::exp2(2.0 * std::ceil(std::log2(need) * 0.5));
+        return std::exp2(kBandExp * std::ceil(std::log2(need) / kBandExp));
+    }
+
+    // **视口允许的格子数区间**，交给基类量化时钳用（见 QuickChartItem::AxisGrid::minCells）。
+    // 由「格子像素边长 ∈ [cellMin, kBandRatio·cellMin)」直接反解：
+    //   n ∈ ( 像素/(kBandRatio·cellMin), 像素/cellMin ]
+    // **只跟绘图区尺寸有关、与跨度无关**——正因如此，把 n 钳进这个区间就断掉了
+    // 「算 q → 量化改跨度 → q 换档」那个反馈环。
+    [[nodiscard]] static std::pair<int, int> cellBand(const double px)
+    {
+        const int hi = std::max(1, static_cast<int>(std::floor(px / kBarbCellMinPx)));
+        const int lo = std::max(1, static_cast<int>(std::floor(px / (kBandRatio * kBarbCellMinPx))) + 1);
+        return {std::min(lo, hi), hi};
     }
 
     // 桶长：横向按秒、纵向按门。两处调用（drawMarks 与 gridX/gridY）必须同一个式子，
     // 否则对齐对到别的格子上去，反而更糟。
     [[nodiscard]] double binSecFor(const double span, const double plotWidth) const
     {
-        return (span > 0.0 && plotWidth > 0.0) ? pow4AtLeast(kBarbCellMinPx * span / plotWidth) : 1.0;
+        return (span > 0.0 && plotWidth > 0.0) ? stepAtLeast(kBarbCellMinPx * span / plotWidth) : 1.0;
     }
     [[nodiscard]] int gatesPerBinFor(const double pxPerGate) const
     {
-        return static_cast<int>(pow4AtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
+        return static_cast<int>(stepAtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
     }
 
 
