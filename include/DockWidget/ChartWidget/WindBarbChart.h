@@ -157,6 +157,7 @@ public:
         }
         if (heightSet_ && cfg_.heightBins > 1)
             setExtentY(height_[0], height_[cfg_.heightBins - 1]);
+        snapFollowingToBins();
         refresh();
     }
 
@@ -166,6 +167,66 @@ protected:
 
 private:
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
+
+    // 「≥ need 的最小 2 的幂」。need 非正或非有限时交 1。分桶与下面的对齐共用这一个式子。
+    [[nodiscard]] static double pow2AtLeast(const double need)
+    {
+        return (std::isfinite(need) && need > 1.0) ? std::exp2(std::ceil(std::log2(need))) : 1.0;
+    }
+
+    // 桶长：横向按秒、纵向按门。两处调用（本文件的 drawExtra 与下面的对齐）必须同一个式子，
+    // 否则对齐对到别的格子上去，反而更糟。
+    [[nodiscard]] double binSecFor(const double span, const double plotWidth) const
+    {
+        return (span > 0.0 && plotWidth > 0.0) ? pow2AtLeast(kBarbCellMinPx * span / plotWidth) : 1.0;
+    }
+    [[nodiscard]] int gatesPerBinFor(const double pxPerGate) const
+    {
+        return static_cast<int>(pow2AtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
+    }
+
+    // **跟随时把视口向外扩到整桶边界**（2026-09-25 修）。
+    // 不扩的话两端那半个桶的桶心落在视口外 ⇒ 整桶不画 ⇒ **最新一列有可能长时间不显示**：
+    // 桶心在 (j+0.5)·binSec，最新一列若落在所在桶的前半段，桶心就大于视口右界。
+    // 24 小时跨度下桶长 ≈ 2.3 小时，最坏要等 **1.1 小时**新数据才冒出来——实时显示不能接受。
+    // 病根是「桶锚在绝对零点」与「视口边界是任意时刻」对不齐，那是绝对锚定的**代价**，
+    // 不是它的错（换成视口锚定，抖动就回来了）。所以不动锚，动视口。
+    //
+    // **只在跟随时做**：用户自己缩放 / 拖动时视口是他挑的，不去动（同「一个量两个写者」那条）。
+    // **残余**：扩完跨度长了 < 2 桶（≈15%），偶尔会把 binSec 顶过一个 2 的幂的坎，
+    // 那一帧会按更粗的桶再扩一次。因为 2^k 的边界嵌套在 2^(k+1) 里，**最多再长一次就稳**，不会发散。
+    void snapFollowingToBins()
+    {
+        const QRectF r = plotRect();
+        if (r.isEmpty())
+            return;
+        if (followX_)
+        {
+            const double binSec = binSecFor(xAxis_.span(), r.width());
+            xAxis_.lo = std::floor(xAxis_.lo / binSec) * binSec; // 桶锚 epoch ⇒ 原点取 0
+            xAxis_.hi = std::ceil(xAxis_.hi / binSec) * binSec;
+        }
+        if (followY_ && heightSet_ && cfg_.heightBins > 1)
+        {
+            const double gateM = static_cast<double>(height_[1] - height_[0]);
+            const double ySpan = yAxis_.span();
+            if (!(ySpan > 0.0) || gateM == 0.0)
+                return;
+            const double quantum = gatesPerBinFor(std::abs(gateM) * r.height() / ySpan) * gateM;
+            const double origin = height_[0]; // 纵向桶锚 0 号门
+            snapOutward(yAxis_, quantum, origin);
+        }
+    }
+
+    // 把视口两端外扩到 origin + k·quantum 的格点上。
+    static void snapOutward(ChartAxis &a, const double quantum, const double origin)
+    {
+        if (!(std::abs(quantum) > 0.0))
+            return;
+        const double q = std::abs(quantum);
+        a.lo = origin + std::floor((a.lo - origin) / q) * q;
+        a.hi = origin + std::ceil((a.hi - origin) / q) * q;
+    }
 
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
@@ -388,20 +449,16 @@ inline int WindBarbItem::drawExtra(QSGNode *clip, const int firstIndex, const QR
     if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
 
-    // 「≥ need 的最小 2 的幂」。need 非正或非有限时交 1（退化窗口，下面的钳位会兜住）。
-    const auto pow2AtLeast = [](const double need) {
-        return (std::isfinite(need) && need > 1.0) ? std::exp2(std::ceil(std::log2(need))) : 1.0;
-    };
-
     // 横向：桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。
-    const double binSec = pow2AtLeast(kBarbCellMinPx * span / plot.width());
+    // **式子与 snapFollowingToBins 共用同一个函数**，两处各写一遍就会对齐到别的格子上。
+    const double binSec = binSecFor(span, plot.width());
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
-    const int gatesPerBin = static_cast<int>(pow2AtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
+    const int gatesPerBin = gatesPerBinFor(pxPerGate);
 
     // 列按时间升序追加 ⇒ 桶号单调不减 ⇒ 一趟扫描、桶号一变就收，收到的正是该桶首值。
     // **空桶不画**：没数据就没风羽，别让插值冒充实测。
