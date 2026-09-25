@@ -196,6 +196,25 @@ struct ChartAxis
     //
     // **界要不要跟随都得重推**：用户缩放过之后视口归他，但"能拖到哪儿"仍然由界说了算——
     // 界不外扩的话，他拖到最右也够不着最后那根的格心。视口则只在跟随时才跟着走。
+    // 只把**视口**两端外扩到格点（界不碰）。用于"用户动作结束后落到格线上"，见
+    // QuickChartItem::settleToGrid。外扩会让跨度变大，故随后要钳回界内——界本身已经
+    // 是格点 + 一格，所以钳得住。
+    void snapViewOutward(const double origin, const double step)
+    {
+        const double q = std::abs(step);
+        if (!(q > 0.0) || !std::isfinite(origin))
+            return;
+        lo = origin + std::floor((lo - origin) / q) * q;
+        hi = origin + std::ceil((hi - origin) / q) * q;
+        if (span() > limitSpan())
+        {
+            lo = loLimit;
+            hi = hiLimit;
+            return;
+        }
+        slideIntoLimits();
+    }
+
     void applyGrid(const double origin, const double step)
     {
         const double q = std::abs(step);
@@ -468,6 +487,35 @@ protected:
     [[nodiscard]] virtual std::optional<AxisGrid> gridX() const { return std::nullopt; }
     [[nodiscard]] virtual std::optional<AxisGrid> gridY() const { return std::nullopt; }
 
+    // ── 用户动作结束后，把视口落到网格上（2026-09-25 用户实看后加）────────────────────
+    // 图元是**格子**，停下来的时候该显示整格；而视口是用户随手停的，两者对不齐，边上那格
+    // 就被裁掉一半。三条路里选的是这条——另两条分别是"让网格跟着视口走"（抖动回来了）和
+    // "不画不完整的格子"（又变回"消失到一半突然蒸发"）。
+    //
+    // **只在动作结束时做**：拖动过程中要跟手，中途归位就成了跟用户抢鼠标。
+    // 归位走的是缩放那套动画，所以是滑过去不是跳过去。
+    // 没声明网格的图（两张曲线图）这里是空操作，不必特判。
+    void settleToGrid()
+    {
+        if (plotRect().isEmpty())
+            return;
+        ChartAxis tx = xAxis_;
+        ChartAxis ty = yAxis_;
+        if (const auto g = gridX())
+            tx.snapViewOutward(g->origin, g->step);
+        if (const auto g = gridY())
+            ty.snapViewOutward(g->origin, g->step);
+        // **已经对齐就别起动画**：否则动画一结束又调回这里，起一段零长度动画，无限循环。
+        // 阈值取半像素——比这更小的偏差看不见，不值得再动一次。
+        const QRectF r = plotRect();
+        const double tolX = xAxis_.span() / std::max(1.0, r.width()) * 0.5;
+        const double tolY = yAxis_.span() / std::max(1.0, r.height()) * 0.5;
+        if (std::abs(tx.lo - xAxis_.lo) < tolX && std::abs(tx.hi - xAxis_.hi) < tolX &&
+            std::abs(ty.lo - yAxis_.lo) < tolY && std::abs(ty.hi - yAxis_.hi) < tolY)
+            return;
+        applyView(tx.lo, tx.hi, ty.lo, ty.hi, xAxis_.follow, yAxis_.follow);
+    }
+
     void snapToGrid()
     {
         if (plotRect().isEmpty())
@@ -562,10 +610,13 @@ protected:
         xAxis_.hi = lerp(fromX_.hi, toXHi_);
         yAxis_.lo = lerp(fromY_.lo, toYLo_);
         yAxis_.hi = lerp(fromY_.hi, toYHi_);
-        if (t >= 1.0)
-            ticker_.stop();
         emit yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
         refresh();
+        if (t >= 1.0)
+        {
+            ticker_.stop();
+            settleToGrid(); // 缩放落定之后再对齐一次（上面那道容差保证不会来回起动画）
+        }
     }
 
     // ── 拖动平移（2026-09-24 用户定）────────────────────────────────────────
@@ -613,6 +664,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         dragging_ = false;
+        settleToGrid(); // 松手才归位：拖动过程中要跟手
         event->accept();
     }
 
