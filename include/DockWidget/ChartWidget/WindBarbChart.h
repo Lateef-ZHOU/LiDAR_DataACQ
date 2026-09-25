@@ -431,8 +431,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 扩到整桶之后，选中的是哪几列就**只由数据与桶长决定、与视口位置无关**——
     // 这正是当初选「桶锚绝对零点」要的那个性质，只是选列那头当时漏掉了。
     // 桶心出界的仍然不画（下面那道 mid 判断），所以扩大扫描不会多画东西。
-    const double scanLo = std::floor(xAxis_.lo / binSec) * binSec;
-    const double scanHi = (std::floor(xAxis_.hi / binSec) + 1.0) * binSec;
+    // 各再外扩一个桶：下面按「图元与视口交叠」收列，越界那一个桶也要画，得先扫得到。
+    const double scanLo = (std::floor(xAxis_.lo / binSec) - 1.0) * binSec;
+    const double scanHi = (std::floor(xAxis_.hi / binSec) + 2.0) * binSec;
     int c0 = 0;
     while (c0 < count_ && time_[slotAt(c0)] < scanLo)
         ++c0;
@@ -466,11 +467,33 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
     const int gatesPerBin = gatesPerBinFor(pxPerGate);
 
+    // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
+    // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
+    // 格子里 kBarbFill 归风羽、余下留白：**留缝归绘制器，分桶只管切格子。**
+    // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
+    // **算在选列之前**：下面判"图元与视口有没有交叠"要用到 footprint，而它只依赖桶长与绘图区，
+    // 不依赖选中了哪些列，所以提上来没有循环依赖。
+    const double cell = std::min(binSec * plot.width() / span, gatesPerBin * pxPerGate);
+    const double footprint = std::max(1.0, cell * kBarbFill);
+    const double barbSize = footprint / (2.0 * kBarbReach);
+
+    // 图元半宽换算回数据单位：判交叠用。横纵各一份（两轴的 值/像素 比例不同）。
+    const double halfX = footprint * 0.5 * span / plot.width();
+    const double halfY = footprint * 0.5 * ySpan / plot.height();
+
     // 列按时间升序追加 ⇒ 桶号单调不减 ⇒ 一趟扫描、桶号一变就收，收到的正是该桶首值。
     // **空桶不画**：没数据就没风羽，别让插值冒充实测。
-    // **桶心出界就整桶不画**：桶锚在绝对零点，两端必然切到半个桶；画了就是边上永远挂半根风羽。
     // 收进缓冲而不是两趟各筛一次：数顶点与写顶点必须选中同一批列，分两处写就是缓冲区溢出的引信。
     // 桶号用 long long：桶长缩到 1 秒时它就是 epoch 秒，int 在 2038 年溢出。
+    //
+    // **判据是「图元与视口有交叠」，不是「桶心在视口内」**（2026-09-25 用户定）：
+    // 原来按桶心判，于是拖动时边上那根风羽先被裁剪节点越切越少，等桶心一越界就**整根蒸发**
+    // ——看着是"消失到一半后突然没了"。改成判交叠之后，越界的那根照画，由 QSGClipNode
+    // 把露在外面的部分裁掉，于是**滑出去是连续的**。多画的那一两根全在裁剪区外，不占像素。
+    //
+    // 这条与 gridX()/snapOutward **互补、不重复**：那个管「跟随时最新一列必须看得见」
+    //（把视口外扩到整桶，让桶心进来）；这条管「用户已经缩放 / 拖动过时边缘怎么消失」
+    //（那种状态下我们故意不对齐视口）。删掉任何一个都会各自回归各自的毛病。
     binPick_.clear();
     long long lastBin = std::numeric_limits<long long>::min();
     for (int c = c0; c <= c1; ++c)
@@ -480,23 +503,17 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
             continue;
         lastBin = static_cast<long long>(b);
         const double mid = (b + 0.5) * binSec;
-        if (mid >= xAxis_.lo && mid <= xAxis_.hi)
+        if (mid + halfX >= xAxis_.lo && mid - halfX <= xAxis_.hi)
             binPick_.push_back(c);
     }
     if (binPick_.empty())
         return nothingToDraw();
 
-    // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
-    // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
-    // 格子里 kBarbFill 归风羽、余下留白：**留缝归绘制器，分桶只管切格子。**
-    // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
-    const double cell = std::min(binSec * plot.width() / span, gatesPerBin * pxPerGate);
-    const double footprint = std::max(1.0, cell * kBarbFill);
-    const double barbSize = footprint / (2.0 * kBarbReach);
-
     // 纵向的桶也锚在 0 号门：第 j 桶覆盖门 [j·gatesPerBin, …)，**取首门的值、画在桶心高度**
     // ——与横向同一套办法（首值 + 规范化到桶心 + 桶心出界不画）。
-    const int hStart = (v0 / gatesPerBin) * gatesPerBin;
+    // 上下各放宽一个桶，理由同横向：交叠的那个桶要画得出来。
+    const int hStart = std::max(0, (v0 / gatesPerBin - 1) * gatesPerBin);
+    const int hEnd = std::min(H - 1, v1 + gatesPerBin);
     const auto midHeightOf = [&](const int binFirstGate) {
         return static_cast<double>(height_[0]) + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM;
     };
@@ -506,10 +523,10 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     for (const int c : binPick_)
     {
         const size_t base = static_cast<size_t>(slotAt(c)) * H;
-        for (int hb = hStart; hb <= v1; hb += gatesPerBin)
+        for (int hb = hStart; hb <= hEnd; hb += gatesPerBin)
         {
             const double midH = midHeightOf(hb);
-            if (hb < 0 || midH < yAxis_.lo || midH > yAxis_.hi)
+            if (hb < 0 || midH + halfY < yAxis_.lo || midH - halfY > yAxis_.hi)
                 continue;
             if (!std::isnan(speed_[base + hb]))
                 vertices += barbUnits(speed_[base + hb]) * 6;
@@ -531,10 +548,10 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         // 会挨在一起画，独占空间就破了（横轴不等距，下标等距 ≠ 时间等距）。
         const double x = xAxis_.toPixel((binOf(time_[slot]) + 0.5) * binSec, plot.left(), plot.right());
         const size_t base = static_cast<size_t>(slot) * H;
-        for (int hb = hStart; hb <= v1; hb += gatesPerBin)
+        for (int hb = hStart; hb <= hEnd; hb += gatesPerBin)
         {
             const double midH = midHeightOf(hb);
-            if (hb < 0 || midH < yAxis_.lo || midH > yAxis_.hi)
+            if (hb < 0 || midH + halfY < yAxis_.lo || midH - halfY > yAxis_.hi)
                 continue;
             const float s = speed_[base + hb];
             if (std::isnan(s))
