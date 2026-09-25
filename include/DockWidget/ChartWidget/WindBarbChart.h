@@ -165,8 +165,7 @@ public:
 
 protected:
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
-    int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot, const std::optional<AxisGrid> &gx,
-                  const std::optional<AxisGrid> &gy) override;
+    int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
     // ── 向基类声明自己的网格（2026-09-25）──────────────────────────────────────
     // 基类据此在**跟随时**把视口两端外扩到整桶。不扩的话两端那半个桶的桶心落在视口外、
@@ -387,8 +386,7 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
     return n;
 }
 
-inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot,
-                                   const std::optional<AxisGrid> &gx, const std::optional<AxisGrid> &gy)
+inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot)
 {
     // ── 取（必要时新建）逐顶点着色的几何节点 ──
     while (clip->childCount() <= firstIndex)
@@ -425,9 +423,12 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
 
-    // **桶长由基类传进来（α 的结果），不自己重算**（2026-09-25 用户定的 α/β 拆分）。
-    // 重算会与「视口量化时用的那份」不一致：量化 floor/ceil 往外扩，跨度变大有可能把桶长
-    // 顶过一档，于是视口按 q 对齐、绘制却按 2q 分桶，错位半格。传参之后这个隐患不存在。
+    // **桶长自己调 α 算，不从参数收**（2026-09-25 用户定：函数只收原始量，派生量各自算，
+    // 免得传进来的是陈的）。安全的前提是 fitAxisToGrid 已迭代到不动点——静止时 α(跨度)
+    // 必然等于视口对齐的那个桶长。**务必调 gridX/gridY 而不是另写一遍 binSecFor**：
+    // 「两处各算一遍会飘」那个洞，现在靠"公式只有一处"来堵。
+    const auto gx = gridX(span);
+    const auto gy = gridY(ySpan);
     if (!gx || !gy || !(gx->step > 0.0) || !(gy->step > 0.0))
         return nothingToDraw();
     const double binSec = gx->step;

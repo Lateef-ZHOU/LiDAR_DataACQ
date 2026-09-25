@@ -149,16 +149,21 @@ struct ChartAxis
         slideIntoLimits();
     }
 
-    // 平移**本轴**的显示区间（跨度不变）。用户动作，所以推回界内。
+    // 平移**本轴**的显示区间（跨度不变）。**只挪，不做越界检查**（2026-09-25 用户定）。
+    //
+    // 为什么要拆干净：越界调整本身就是一次平移，而平移若自带越界检查，就成了
+    // 「平移 → 检查 → 平移 → 检查」的互调。现状没真递归（slideIntoLimits 只赋值、不回调本函数），
+    // 但那是实现细节兜着，不是结构兜着——哪天有人把钳位写成"调用平移"就当场爆。
+    // 所以：**这里只管挪，钳位归 slideIntoLimits，两者单向依赖。**
+    //
     // **与方向无关**：横轴调它就是左右移、纵轴调它就是上下移，拖动时两根轴各调一次
     //（见 QuickChartItem::mouseMoveEvent；纵轴那一项不取反，因为像素上小下大）。
-    void panBy(const double delta)
+    void translate(const double delta)
     {
         if (!std::isfinite(delta) || delta == 0.0)
             return;
         lo += delta;
         hi += delta;
-        slideIntoLimits();
     }
 
     // 本轴的数据全幅变了。跟随中就把显示区间一并拉到全幅；**否则只挪界，一个字都不碰区间**。
@@ -429,22 +434,22 @@ protected:
     void setDataExtentX(const double lo, const double hi)
     {
         xAxis_.setDataExtent(lo, hi);
-        snapToGrid();
+        reconcile();
     }
     void setDataExtentY(const double lo, const double hi)
     {
         yAxis_.setDataExtent(lo, hi);
-        snapToGrid();
+        reconcile();
     }
     void setUserRangeX(const double lo, const double hi)
     {
         xAxis_.setUserRange(lo, hi);
-        snapToGrid();
+        reconcile();
     }
     void setUserRangeY(const double lo, const double hi)
     {
         yAxis_.setUserRange(lo, hi);
-        snapToGrid();
+        reconcile();
     }
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
@@ -464,16 +469,13 @@ protected:
 
     // drawMarks（**β**）：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
     //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
-    //   gx / gy 是**基类算好的网格**（α 的结果），子类**不要自己再算一遍**——
-    //   重算会与视口量化用的那份不一致（见 fitAxisToGrid 的长注），错位半格。
-    //   连续轴的图收到的是空 optional，忽略即可。
+    //   **只收原始量**（裁剪节点、起始下标、绘图区）：格子要用就自己调 gridX/gridY 算
+    //   （2026-09-25 用户定，函数参数坚持收原始参数，派生量各自算，免得传进来的是陈的）。
+    //   重算安全的前提是 **fitAxisToGrid 已迭代到不动点**——静止时 α(跨度) 必然等于视口
+    //   对齐的那个格宽。但**务必调 α 而不是另写一遍公式**，否则两处会飘。
     // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
     //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
-    virtual int drawMarks(QSGNode *, int, const QRectF &, const std::optional<AxisGrid> &,
-                          const std::optional<AxisGrid> &)
-    {
-        return 0;
-    }
+    virtual int drawMarks(QSGNode *, int, const QRectF &) { return 0; }
 
     // ── 子类声明自己的网格（2026-09-25）────────────────────────────────────────────
     // 交空 = 这条轴是连续的，基类什么都不做。交了就是说「我的图元落在 origin + k·step 的格子上」，
@@ -528,16 +530,30 @@ protected:
         }
     }
 
-    void snapToGrid()
+    // ── **操作核心**（2026-09-25 用户定的形制）────────────────────────────────────
+    // 缩放 / 平移 / 数据更新三条链，各自只管改"声明"——改视口，或改数据——改完**一律落到
+    // 这里**：按当前跨度取格宽（α）→ 界跟着格宽与数据重推 → 越界检查并调整 → 重绘。
+    //
+    // 于是"越界调整"只有这一个出口，平移那头就不必自带检查（见 ChartAxis::translate 的长注），
+    // 互调的隐患结构性消失。
+    //
+    // **一律重绘，不做 IfNeed 判断**：三条链走到这儿时都已经有实质变化了——缩放平移改了视口，
+    // 数据更新多了一列（跟随时还会连带改视口）。省这一次 update() 换不回什么（Qt 本来就合并
+    // 重绘请求），却要冒"某种情形下漏画"的险。
+    void reconcile()
     {
-        if (plotRect().isEmpty())
-            return;
-        // **跟不跟随都要调**：applyGrid 重推的是「界」（图元能占到哪儿），那是拖动的边界，
-        // 与视口归谁管无关；视口它自己只在跟随时才动。
-        if (const auto g = gridX(xAxis_.span()))
-            xAxis_.applyGrid(g->origin, g->step);
-        if (const auto g = gridY(yAxis_.span()))
-            yAxis_.applyGrid(g->origin, g->step);
+        if (!plotRect().isEmpty())
+        {
+            // 界跟着当前格宽走。**跟不跟随都要重推**：界是「图元能占到哪儿」，是拖动的边界，
+            // 与视口归谁管无关；视口它自己只在跟随时才被 applyGrid 带着动。
+            if (const auto g = gridX(xAxis_.span()))
+                xAxis_.applyGrid(g->origin, g->step);
+            if (const auto g = gridY(yAxis_.span()))
+                yAxis_.applyGrid(g->origin, g->step);
+            xAxis_.slideIntoLimits(); // 越界检查 + 调整（纯平移，不会回头再触发检查）
+            yAxis_.slideIntoLimits();
+        }
+        refresh();
     }
 
     // ── 滚轮缩放（2026-09-23）────────────────────────────────────────────────
@@ -639,7 +655,7 @@ protected:
             // 跨度定了，按**新**跨度重推界——边距那一格才会跟着缩放一起变，
             // 不然它会冻在上一次的粗粒度上，越往细里缩显得越大（用户 2026-09-25 指出）。
             // 只动界不动视口（applyGrid 在不跟随时不碰视口），所以不会有二次缩放。
-            snapToGrid();
+            reconcile();
         }
     }
 
@@ -669,26 +685,28 @@ protected:
         const QPointF d = now - dragFrom_;
         dragFrom_ = now;
 
+        // **平移链：只改视口 → 落到核心**（越界检查与调整、重绘都归核心）。
+        // 平移保持跨度不变 ⇒ 格宽不变 ⇒ 界也不变，所以核心在这条链上实质只做一次钳位。
         if (d.x() != 0.0)
         {
-            xAxis_.panBy(-d.x() * xAxis_.span() / r.width());
+            xAxis_.translate(-d.x() * xAxis_.span() / r.width());
             xAxis_.follow = false;
         }
         if (d.y() != 0.0)
         {
             // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
-            yAxis_.panBy(d.y() * yAxis_.span() / r.height());
+            yAxis_.translate(d.y() * yAxis_.span() / r.height());
             yAxis_.follow = false;
-            emit yViewChanged(yAxis_.lo, yAxis_.hi, false);
         }
-        refresh();
+        reconcile();
+        emit yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow); // 钳位之后再发，对面拿到的才是定稿
         event->accept();
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         dragging_ = false;
-        snapToGrid(); // 只重推界（不跟随时不碰视口），让边距跟上当前粒度
+        reconcile(); // 松手再落一次核心（跨度没变 ⇒ 格宽不变，多半只是一次空钳位）
         event->accept();
     }
 
@@ -731,7 +749,7 @@ protected:
         //   · 更要紧的是**时序**——数据可能在布局之前就灌进来了（演示数据就是在 Workbench
         //     构造体里填的），那时 plotRect() 还是空的、snapToGrid 直接返回，此后若无新数据
         //     就再也没人对齐过。表现是**两端的风羽被切掉一半**，看着像渲染 bug。
-        snapToGrid();
+        reconcile();
         refresh();
     }
 
@@ -904,7 +922,7 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
 
     // ── 子类的图元：**基类不知道那是折线还是风羽**，只给一块裁剪区和一个起始下标 ──
     // α 在此算一次，往下传给 β。**全帧只算这一处**。
-    const int marks = drawMarks(clip, 0, r, gridX(xAxis_.span()), gridY(yAxis_.span()));
+    const int marks = drawMarks(clip, 0, r);
 
     // ── 悬停线：排在图元**之后** ⇒ 画在图元之上。它是交互反馈，不该被内容盖住 ──
     {

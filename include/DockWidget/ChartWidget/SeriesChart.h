@@ -54,9 +54,7 @@ protected:
     // ── 折线：每段两个三角形；NaN 或出了纵轴范围的点直接断开 ──
     // 粗线必须自己摊成三角形（RHI 下 glLineWidth 恒按 1），**不做接头**——采样密、线又细，
     // 缺角看不见。每条曲线一个节点，故返回 series_.size()。
-    // 折线是连续轴，没有网格 —— 两个 grid 形参收下不用（基类会传空）。
-    int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r, const std::optional<AxisGrid> &,
-                  const std::optional<AxisGrid> &) override
+    int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r) override
     {
         const auto half = static_cast<float>(lineWidth_ / 2.0);
         // **只判数据有效性，不判在不在视口内**（2026-09-25 修）。
