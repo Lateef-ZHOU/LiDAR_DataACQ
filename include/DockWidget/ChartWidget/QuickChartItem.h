@@ -553,8 +553,19 @@ protected:
                 return; // 格宽不再变 ⇒ 已是不动点
             last = q;
             a.applyGrid(g->origin, q);
-            a.lo = g->origin + std::floor((a.lo - g->origin) / q) * q;
-            a.hi = g->origin + std::ceil((a.hi - g->origin) / q) * q;
+            // **起点落到最近的格线、跨度取最接近的整数个格**（2026-09-25 实测回归后改）。
+            //
+            // 原来是两端各自 floor / ceil，扰动量最大 2q。格子少的时候这是灾难：
+            // CDL 满幅时纵向只有 7 个格子，两端各扩一格就是 +28% 的跨度，轻松把 need 顶过
+            // 档位线 ⇒ 下一轮算出 4 倍大的 q ⇒ 量化又把跨度撑回满幅 ⇒ **纵向缩放完全失效**
+            //（用户实测）。1:2 的年代格子有 13~25 个、同样的扩张只占 8~15%，很少越线，
+            // 所以换成 1:4 才炸出来。改成 round 之后扰动量降到 ≤ q/2。
+            //
+            // 「round 会切掉边上半个格子」是我先前的误判：**格子是由网格定义的，不是由视口
+            // 定义的**——只要 lo 与 hi 都落在格线上，视口里就全是整格，两个要求同时满足。
+            const double n = std::max(1.0, std::round(a.span() / q));
+            a.lo = g->origin + std::round((a.lo - g->origin) / q) * q;
+            a.hi = a.lo + n * q;
             a.slideIntoLimits();
         }
     }
