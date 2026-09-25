@@ -109,6 +109,14 @@ struct ChartAxis
     void slideIntoLimits()
     {
         const double s = span();
+        // 跨度已经装不下：直接铺满。不这么兜的话下面两个 if 会连发——先贴左界、再贴右界，
+        // 结果反而冲出左界。**界本身是格点，所以铺满仍然落在格线上。**
+        if (!(s < limitSpan()))
+        {
+            lo = loLimit;
+            hi = hiLimit;
+            return;
+        }
         if (lo < loLimit)
         {
             lo = loLimit;
@@ -483,15 +491,17 @@ protected:
     // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
     // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
     // 现在量化发生在动画开始**之前**，全程只有一次运动。
-    static void quantizeToGrid(ChartAxis &a, const std::optional<AxisGrid> &g)
+    static void quantizeAndClamp(ChartAxis &a, const std::optional<AxisGrid> &g)
     {
         if (!g)
             return;
         const double q = std::abs(g->step);
         if (!(q > 0.0) || !(a.span() > 0.0))
             return;
+        a.applyGrid(g->origin, g->step); // 母矩形跟着**同一个** Bin 宽走
         a.lo = g->origin + std::floor((a.lo - g->origin) / q) * q;
         a.hi = g->origin + std::ceil((a.hi - g->origin) / q) * q;
+        a.slideIntoLimits(); // 往外扩过了，钳回来
     }
 
     void snapToGrid()
@@ -540,10 +550,15 @@ protected:
             ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), factor);
             ty.follow = false;
         }
-        // **缩放直接落在网格上**，而不是缩完再"归位"：后者会在动画结束后再起一段动画，
-        // 就是用户看到的「二次缩放」。量化用目标跨度下的格子（见 gridX 的形参说明）。
-        quantizeToGrid(tx, gridX(tx.span()));
-        quantizeToGrid(ty, gridY(ty.span()));
+        // ── 次序要紧（2026-09-25 用户给的规格）：**定 Bin 宽 → 母矩形跟着 Bin 宽走 →
+        // 量化视口 → 检查边界并平移**。三点缺一不可：
+        //   · 量化用**目标跨度**下的格子（见 gridX 的形参说明），拿当前跨度问会对到旧格线上；
+        //   · 母矩形必须用**同一个** Bin 宽重推——两者格子不同档时，"平移到界"会把视口
+        //     挪到非格点上，收敛性就断了；
+        //   · 量化是 floor/ceil、**往外扩**的，扩完必须再钳一次，否则放大到数据边缘时会越界。
+        // 这三步做完就收敛：界是格点、视口是整数个格、平移只是贴到界上——仍然落在格线上。
+        quantizeAndClamp(tx, gridX(tx.span()));
+        quantizeAndClamp(ty, gridY(ty.span()));
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }
