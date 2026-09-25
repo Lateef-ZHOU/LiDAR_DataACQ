@@ -120,8 +120,9 @@ public:
     // 全仓 grep "Demo" 一次找齐。
     Q_INVOKABLE void fillDemoData()
     {
+        // **铭辰云台不灌**（2026-09-25）：它是唯一连得上的真设备，这一轮要在它身上实测「判到位换时间模型 +
+        // 族层节拍删除」。假数据混进去就看不出真回显是什么样了（视强连不上，留着当空图对照）。
         ChartDemo::fillAngle(hub_.sqaf().angleChartObj());
-        ChartDemo::fillAngle(hub_.mczt().angleChartObj());
         ChartDemo::fill2D(hub_.hfnl().hom2DChart(), HfnlConfig::homSpecDbin);
         ChartDemo::fill2D(hub_.hfnl().cdl2DChart(), HfnlConfig::cdlSpecDbin);
         ChartDemo::fillBarb(hub_.hfnl().homBarbChart(), HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist);
@@ -131,8 +132,7 @@ public:
     // 追加"最新一拍"——专门试**数据更新会不会把用户缩放 / 拖动后的视口推走**。
     Q_INVOKABLE void pushDemoData()
     {
-        ChartDemo::pushAngle(hub_.sqaf().angleChartObj());
-        ChartDemo::pushAngle(hub_.mczt().angleChartObj());
+        ChartDemo::pushAngle(hub_.sqaf().angleChartObj()); // 铭辰同上：不灌，跑真机
         ChartDemo::fill2D(hub_.hfnl().hom2DChart(), HfnlConfig::homSpecDbin); // 剖面图本来就是整帧换
         ChartDemo::fill2D(hub_.hfnl().cdl2DChart(), HfnlConfig::cdlSpecDbin);
         ChartDemo::pushBarb(hub_.hfnl().homBarbChart(), HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist);
