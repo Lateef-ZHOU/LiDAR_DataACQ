@@ -454,11 +454,26 @@ protected:
     // **基类不知道自己画的是折线还是风羽**，它只管画布（轴 / 网格 / 边框 / 悬停线）与导航。
     // 折线不是基类的内置图元——它住 SeriesChart（见 SeriesChart.h），与风羽图平级。
     //
-    // drawMarks：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
+    // 一根轴的网格：图元落在 origin + k·step 的格子上。**要在 drawMarks 之前声明**——
+    // 嵌套类型得先于用到它的成员函数出现。
+    struct AxisGrid
+    {
+        double origin = 0.0;
+        double step = 0.0;
+    };
+
+    // drawMarks（**β**）：在裁剪区内追加几何节点。firstIndex = 头一个可用的子节点下标；
     //   **返回追加了几个**，基类据此摆悬停线并清理上一帧留下的多余节点。
+    //   gx / gy 是**基类算好的网格**（α 的结果），子类**不要自己再算一遍**——
+    //   重算会与视口量化用的那份不一致（见 fitAxisToGrid 的长注），错位半格。
+    //   连续轴的图收到的是空 optional，忽略即可。
     // （另一半 paintMarkLabels 在 public 区——它的调用者是 ChartLabelLayer，**另一个对象**，
     //  protected 够不着，而本仓库 friend 已全栈归零。照「虚函数直接公开」那条修正案办。）
-    virtual int drawMarks(QSGNode *, int, const QRectF &) { return 0; }
+    virtual int drawMarks(QSGNode *, int, const QRectF &, const std::optional<AxisGrid> &,
+                          const std::optional<AxisGrid> &)
+    {
+        return 0;
+    }
 
     // ── 子类声明自己的网格（2026-09-25）────────────────────────────────────────────
     // 交空 = 这条轴是连续的，基类什么都不做。交了就是说「我的图元落在 origin + k·step 的格子上」，
@@ -471,11 +486,6 @@ protected:
     // step 可以是**当前帧算出来的**（风羽图的桶长随跨度变），不必是常量。
     // **残余**：外扩会让跨度变大，偶尔把 step 顶到下一档，那一帧会再扩一次；
     // 因为风羽图的档是 2 的幂、边界嵌套，**最多再长一次就稳**，不发散。
-    struct AxisGrid
-    {
-        double origin = 0.0;
-        double step = 0.0;
-    };
     // 形参是**假设的跨度**，不是当前跨度：缩放要先问"落到目标跨度之后格子有多大"，才能把
     // 目标量化到那个格子上。传当前跨度就得到当前的格子——snapToGrid 就是这么用的。
     [[nodiscard]] virtual std::optional<AxisGrid> gridX(double) const { return std::nullopt; }
@@ -491,17 +501,31 @@ protected:
     // 用 floor/ceil（取外沿）而不是 round：round 会把边上那半个格子切掉。
     // 这不会造成「二次缩放」——那个毛病的来因是**缩放动画结束之后又起一段动画**，
     // 现在量化发生在动画开始**之前**，全程只有一次运动。
-    static void quantizeAndClamp(ChartAxis &a, const std::optional<AxisGrid> &g)
+    // ── β 的前半截：把一根轴落到网格上 ────────────────────────────────────────
+    //   定格宽（α） → 母矩形跟着**同一个**格宽走 → 量化视口 → 钳回界内
+    //
+    // **迭代到不动点**：量化是 floor/ceil、往外扩的，扩完跨度变大，有可能把格宽顶过一档
+    //（实测约 7% 的跨度区间会踩中）。那时得用新格宽重来一次，否则**视口按 q 对齐、绘制却按
+    // 2q 分桶**——q 的格点只有一半是 2q 的格点，于是有约一半概率错位半格。
+    // 2 的幂的格线互相嵌套，所以最多再走一轮就稳；循环上限 3 是保险，不是需求。
+    template <typename GridFn>
+    static void fitAxisToGrid(ChartAxis &a, GridFn grid)
     {
-        if (!g)
-            return;
-        const double q = std::abs(g->step);
-        if (!(q > 0.0) || !(a.span() > 0.0))
-            return;
-        a.applyGrid(g->origin, g->step); // 母矩形跟着**同一个** Bin 宽走
-        a.lo = g->origin + std::floor((a.lo - g->origin) / q) * q;
-        a.hi = g->origin + std::ceil((a.hi - g->origin) / q) * q;
-        a.slideIntoLimits(); // 往外扩过了，钳回来
+        double last = 0.0;
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto g = grid(a.span());
+            if (!g)
+                return;
+            const double q = std::abs(g->step);
+            if (!(q > 0.0) || !(a.span() > 0.0) || q == last)
+                return; // 格宽不再变 ⇒ 已是不动点
+            last = q;
+            a.applyGrid(g->origin, q);
+            a.lo = g->origin + std::floor((a.lo - g->origin) / q) * q;
+            a.hi = g->origin + std::ceil((a.hi - g->origin) / q) * q;
+            a.slideIntoLimits();
+        }
     }
 
     void snapToGrid()
@@ -557,8 +581,8 @@ protected:
         //     挪到非格点上，收敛性就断了；
         //   · 量化是 floor/ceil、**往外扩**的，扩完必须再钳一次，否则放大到数据边缘时会越界。
         // 这三步做完就收敛：界是格点、视口是整数个格、平移只是贴到界上——仍然落在格线上。
-        quantizeAndClamp(tx, gridX(tx.span()));
-        quantizeAndClamp(ty, gridY(ty.span()));
+        fitAxisToGrid(tx, [this](const double sp) { return gridX(sp); });
+        fitAxisToGrid(ty, [this](const double sp) { return gridY(sp); });
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
     }
@@ -879,7 +903,8 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
     clip->markDirty(QSGNode::DirtyGeometry);
 
     // ── 子类的图元：**基类不知道那是折线还是风羽**，只给一块裁剪区和一个起始下标 ──
-    const int marks = drawMarks(clip, 0, r);
+    // α 在此算一次，往下传给 β。**全帧只算这一处**。
+    const int marks = drawMarks(clip, 0, r, gridX(xAxis_.span()), gridY(yAxis_.span()));
 
     // ── 悬停线：排在图元**之后** ⇒ 画在图元之上。它是交互反馈，不该被内容盖住 ──
     {

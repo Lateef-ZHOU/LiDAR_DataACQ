@@ -165,7 +165,8 @@ public:
 
 protected:
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
-    int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
+    int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot, const std::optional<AxisGrid> &gx,
+                  const std::optional<AxisGrid> &gy) override;
 
     // ── 向基类声明自己的网格（2026-09-25）──────────────────────────────────────
     // 基类据此在**跟随时**把视口两端外扩到整桶。不扩的话两端那半个桶的桶心落在视口外、
@@ -386,7 +387,8 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
     return n;
 }
 
-inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot)
+inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot,
+                                   const std::optional<AxisGrid> &gx, const std::optional<AxisGrid> &gy)
 {
     // ── 取（必要时新建）逐顶点着色的几何节点 ──
     while (clip->childCount() <= firstIndex)
@@ -423,9 +425,12 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
 
-    // 桶长要先算出来：下面找扫描起止列得按**桶边界**切，不能按视口边界切（见紧接着那段）。
-    // **式子与 gridX() 共用同一个函数**：两处各写一遍，基类就会把视口对齐到别的格子上。
-    const double binSec = binSecFor(span, plot.width());
+    // **桶长由基类传进来（α 的结果），不自己重算**（2026-09-25 用户定的 α/β 拆分）。
+    // 重算会与「视口量化时用的那份」不一致：量化 floor/ceil 往外扩，跨度变大有可能把桶长
+    // 顶过一档，于是视口按 q 对齐、绘制却按 2q 分桶，错位半格。传参之后这个隐患不存在。
+    if (!gx || !gy || !(gx->step > 0.0) || !(gy->step > 0.0))
+        return nothingToDraw();
+    const double binSec = gx->step;
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
@@ -470,9 +475,10 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。binSec 已在上面算好。
 
     // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
+    // 同样由基类传进来：gy->step 是"一个桶多少米"，除以门距就是"一个桶多少门"。
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
-    const int gatesPerBin = gatesPerBinFor(pxPerGate);
+    const int gatesPerBin = std::max(1, static_cast<int>(std::lround(gy->step / gateM)));
 
     // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
     // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
