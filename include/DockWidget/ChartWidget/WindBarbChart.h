@@ -32,7 +32,7 @@
 //
 // 数据模型：扁平环形矩阵。一次风廓线反演 = 一列（一个时刻 × 一列高度档上的 speed/dir）。
 //   time_   [W]      每列时间（秒）
-//   height_ [H]      共享高度网格（首列设定，假定逐列一致）
+//   height0_/gateM_  共享高度网格 = **0 号门的高度 + 每门高度差**（首列设定，逐列一致）
 //   speed_  [W*H]    行优先 [col*H + h]
 //   dir_    [W*H]    风向（度，气象"来向"，真北顺时针）
 //   head_/count_     环形：head 指最旧列，满则新列覆盖最旧、head 前移（O(1) 移位）
@@ -64,7 +64,7 @@
 //   同样完美嵌套，时间轴还是诚实的。（此前按列下标 `c += stride` 跳、却按各列真时刻画，
 //   两列相隔两秒而都活过 stride 就画在同一处——那时写的「格距恒 ≥ 格距下限」**只对平均格距
 //   成立、逐对是假的**，采集周期大致周期时看不出来，一停机或一缩放就现形。）
-// **纵向桶长的量纲是「门」**：height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限
+// **纵向桶长的量纲是「门」**：高度网格是等差的 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限
 //   （HOM 150 m / CDL 60 m，再放大也没有更多信息）。纵向「下标」与「距离」本来就是一回事，
 //   没有横向那个矛盾。
 //
@@ -104,7 +104,6 @@ public:
         // 一度关掉，实看之后改回来：坐标轴本身是连续滑的，绝大部分视觉变化因此是渐变的，
         // 跨档那一下只是其中一瞬——比"整个画面一步跳过去"好得多。
         time_.assign(cfg_.maxColumns, 0.0);
-        height_.assign(cfg_.heightBins, 0.0f);
         speed_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins,
                       std::numeric_limits<float>::quiet_NaN());
         dir_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins, 0.0f);
@@ -121,13 +120,19 @@ public:
 
         if (!heightSet_)
         {
-            for (int h = 0; h < H; ++h)
-                height_[h] = static_cast<float>(height[h]);
+            // **高度网格存成两个数，不存数组**（2026-09-27 用户定：实测高度恒为线性，不留退路）。
+            // 从前那个 `std::vector<float> height_[H]` 其实只有三个元素有读者（[0] 作基准、
+            // [1] 算门距、[H-1] 算全幅），桶心高度一直是 `height0_ + 门号·gateM_` 现算、从不查表
+            // ——等差这个假设早就全盘生效了，只是隐在数组背后。现在显式。
+            // 门距取**两端平均**而不是前两门之差：这样 height0_ + (H-1)·gateM_ 精确等于末门高度，
+            // 端点不会因为浮点零头对不上。
+            height0_ = height[0];
+            gateM_ = (H > 1) ? (height[H - 1] - height[0]) / (H - 1) : 1.0;
             heightSet_ = true;
             // **纵向缩放下限 = 一个门**（HOM 150 m / CDL 60 m）：原生分辨率，再放大没有更多信息。
             // 纵向的「下标」与「距离」本来就是一回事，所以这个下限两种说法同一个数。
             if (H > 1)
-                yAxis_.minSpan = std::abs(static_cast<double>(height_[1] - height_[0]));
+                yAxis_.minSpan = std::abs(gateM_);
         }
 
         int slot;
@@ -183,7 +188,6 @@ private:
         const QRectF plot = plotRect();
         const double t0 = time_[slotAt(0)];              // 环里最老的一列
         const double t1 = time_[slotAt(count_ - 1)];     // 列按时间升序追加
-        const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
 
         // 横向：单位是秒，桶锚绝对零点 ⇒ 界 = 首桶的左沿、末桶的右沿。
         double binSec = ChartThinning::unitsPerBin(t1 - t0, plot.width(), kBarbCellMinPx, kBandExp);
@@ -196,8 +200,8 @@ private:
         const int gpb = std::max(
             1, static_cast<int>(ChartThinning::unitsPerBin(H, plot.height(), kBarbCellMinPx, kBandExp)));
         const int lastBin = (H - 1) / gpb;
-        const double yLo = height_[0] - 0.5 * gateM;
-        const double yHi = height_[0] + ((lastBin + 1.0) * gpb - 0.5) * gateM;
+        const double yLo = height0_ - 0.5 * gateM_;
+        const double yHi = height0_ + ((lastBin + 1.0) * gpb - 0.5) * gateM_;
 
         // 只有一列 / 一门时给个非零跨度，免得轴退化。
         dataChanged(xLo, xHi > xLo ? xHi : xLo + 1.0, yLo, yHi > yLo ? yHi : yLo + 1.0);
@@ -263,11 +267,13 @@ private:
     WindBarbConfig cfg_;
 
     std::vector<double> time_;  // W
-    std::vector<float> height_; // H
     std::vector<float> speed_;  // W*H
     std::vector<float> dir_;    // W*H（度）
     int head_ = 0;
     int count_ = 0;
+    // 高度网格：**两个数，不是数组**（等差，见 appendColumn 里那段）。
+    double height0_ = 0.0; // 0 号门的高度（米）
+    double gateM_ = 1.0;   // 每门的高度差（米），可正可负
     bool heightSet_ = false;
 
     // 本帧选中的列（每桶首值）。只在 drawMarks 里用，clear() 复用容量、帧内不分配。
@@ -448,20 +454,19 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 横向桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。binSec 已在上面算好。
 
-    // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
-    const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
-    const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
+    // 纵向：桶长的量纲是**门**（高度网格等差 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
+    const double pxPerGate = std::abs(gateM_) * plot.height() / ySpan;
     // 与横向同一个式子，只是原生单位换成**门**：视口里有 ySpan/gateM 个门。
     // **max(1, …) 在这儿不在 stepAtLeast 里**：「门不可再分」是本轴的量纲知识，不是那个函数的
     //（横向的秒就可以分到 0.125 s）。少了它，桶长取 0 会让下面的 `hb += gatesPerBin` 死循环。
     const int gatesPerBin = std::max(
-        1, static_cast<int>(ChartThinning::unitsPerBin(ySpan / std::abs(gateM), plot.height(), kBarbCellMinPx,
+        1, static_cast<int>(ChartThinning::unitsPerBin(ySpan / std::abs(gateM_), plot.height(), kBarbCellMinPx,
                                                        kBandExp)));
-    // 选门：**规整序列**（位置 = height_[0] + k·gateM）⇒ 不必逐个比高度，两个下标算出来就完了。
+    // 选门：**规整序列**（位置 = height0_ + k·gateM_）⇒ 不必逐个比高度，两个下标算出来就完了。
     //（2026-09-27 换掉原先那两行 `while (height_[v0] < yAxis_.lo) ++v0;` —— 同一个函数里
-    //  gateM 已经假设了等差，那两行又当它不等差，自相矛盾。）
+    //  门距已经假设了等差，那两行又当它不等差，自相矛盾。数组本身同日删除。）
     const ChartThinning::Range gates =
-        ChartThinning::thinRegular(height_[0], gateM, H, yAxis_.lo, yAxis_.hi, gatesPerBin);
+        ChartThinning::thinRegular(height0_, gateM_, H, yAxis_.lo, yAxis_.hi, gatesPerBin);
     if (gates.first > gates.last)
         return nothingToDraw();
 
@@ -512,7 +517,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const int hStart = gates.first;
     const int hEnd = gates.last;
     const auto midHeightOf = [&](const int binFirstGate) {
-        return static_cast<double>(height_[0]) + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM;
+        return height0_ + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM_;
     };
 
     // ── 第一趟：数顶点 ──
