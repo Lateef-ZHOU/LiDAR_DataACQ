@@ -188,14 +188,31 @@ private:
         return std::exp2(kBandExp * std::ceil(std::log2(need) / kBandExp));
     }
 
-    // 桶长：横向按秒、纵向按门。只有 drawMarks 用，按当前视口现算。
-    [[nodiscard]] double binSecFor(const double span, const double plotWidth) const
+    // ── 分桶拆成两步，**按输入的量纲拆**（2026-09-27 用户定）──────────────────────────
+    // α —— `cellsAcross`：**只吃像素**。"这条边上能摆下几个格子"。
+    //      它是整套分桶里**唯一与视口跨度无关的量**，也正是 2026-09-25 那个反馈环的断点：
+    //      当初 57d6612 之所以能把「q = f(跨度) 而量化又改跨度」的环断掉，靠的就是
+    //      "格子数的允许区间只跟绘图区尺寸有关"这一条。把它单拎出来命名，是让代码自己讲这件事。
+    // β —— `unitsPerBin`：**只吃"单位"**。"视口里有这么多个原生单位，那一个格子该占几个"。
+    //      原生单位横向是**秒**、纵向是**门**，式子一字不差，所以两轴共用这一个函数
+    //      （从前是 binSecFor / gatesPerBinFor 两份，纵向那份还要先绕一趟 pxPerGate 换算）。
+    //
+    // **注意这不是"把桶长与跨度解耦"——那做不到**：桶长的问法本身就是
+    // 「一个桶要横跨多少**秒**，它在屏幕上才够 kBarbCellMinPx **像素**宽」，答案必然含
+    // 秒/像素 这个换算。真要让桶长只由像素决定，桶就得锚在绘图区而不是绝对零点，
+    // 那正是「平移时边缘风羽乱跳」那条老 bug（2026-09-23 用户定：桶必须锚绝对零点）。
+    // 能做到的、也是这次做的，是**让依赖图是一条直线而不是一个环**：
+    //     像素 ──→ α ──┐
+    //                   ├──→ β ──→ 桶长 ──→ 画
+    //     跨度 ─────────┘
+    // 没有任何一根箭头指回去。纯函数、零状态、每帧现算，**迭代不存在，振荡也就不存在**。
+    [[nodiscard]] static double cellsAcross(const double plotPx)
     {
-        return (span > 0.0 && plotWidth > 0.0) ? stepAtLeast(kBarbCellMinPx * span / plotWidth) : 1.0;
+        return (plotPx > 0.0) ? plotPx / kBarbCellMinPx : 1.0;
     }
-    [[nodiscard]] int gatesPerBinFor(const double pxPerGate) const
+    [[nodiscard]] static double unitsPerBin(const double unitsInView, const double cells)
     {
-        return static_cast<int>(stepAtLeast(kBarbCellMinPx / std::max(1e-9, pxPerGate)));
+        return (unitsInView > 0.0 && cells > 0.0) ? stepAtLeast(unitsInView / cells) : 1.0;
     }
 
 
@@ -411,7 +428,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
     // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
-    const double binSec = binSecFor(span, plot.width());
+    const double binSec = unitsPerBin(span, cellsAcross(plot.width())); // 原生单位 = 秒
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
@@ -458,7 +475,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 纵向：桶长的量纲是**门**（height_ 是等差网格 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
-    const int gatesPerBin = gatesPerBinFor(pxPerGate);
+    // 与横向同一个式子：视口里有 ySpan/gateM 个门，竖边能摆下 cellsAcross(高) 个格子。
+    const int gatesPerBin =
+        static_cast<int>(unitsPerBin(ySpan / std::abs(gateM), cellsAcross(plot.height())));
 
     // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
     // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
