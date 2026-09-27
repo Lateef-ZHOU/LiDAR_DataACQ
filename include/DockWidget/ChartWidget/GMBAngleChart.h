@@ -59,7 +59,7 @@ public:
         const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
-        setDataExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗
+        setDataExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗（口径同 reportDataExtent 的空表分支）
         yAxis_.title = QStringLiteral("角度 (°)");
         setDataExtentY(kAngleLo, kAngleHi);
         xAxis_.minSpan = kMinTimeSpan;
@@ -81,12 +81,19 @@ public:
         if (drop > 0)
             for (int i = 0; i < kCurveCount; ++i)
                 series_[i].points.remove(0, drop);
-        // 报的是**数据全幅**，不是直写视口——用户缩放中时 setDataExtentX 只挪界、不动视口。
-        setDataExtentX(cut, tSec);
-        refresh();
+        dataChanged(); // 报全幅 + 重画，基类统一做（全幅怎么算见 reportDataExtent）
     }
 
 protected:
+    // 全幅 = **最后一点往回推一个窗**（不是"最早那点到最晚那点"）：窗没灌满时也该显示整扇窗，
+    // 否则头几秒里横轴会随着点数增长不停伸缩。报的是全幅不是视口——用户缩放中时只挪界、不动视口。
+    void reportDataExtent() override
+    {
+        const QList<QPointF> &pts = series_[0].points;
+        const double now = pts.isEmpty() ? QDateTime::currentMSecsSinceEpoch() / 1000.0 : pts.constLast().x();
+        xAxis_.setDataExtent(now - kWindowSec, now);
+    }
+
     // 吸附到最近的采样点，给出该时刻的四个值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataX) const override
     {

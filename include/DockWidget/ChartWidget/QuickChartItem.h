@@ -440,6 +440,29 @@ protected:
         reconcile();
     }
 
+    // ── 数据变了：**唯一入口**（2026-09-27 上收）──────────────────────────────────
+    // 子类改完自己的数据只调这一口，基类问它全幅、报给两轴、落进 reconcile。
+    //
+    // **为什么上收**：从前三张图各写一遍"改完 → setDataExtent* → refresh()"。三份代码是小事，
+    // 要紧的是**漏掉那一步是静默失败**——数据进去了、画面不动，不报错、不警告，只能靠肉眼发现。
+    // 风羽图那头更险：它的 QObject 面得按顺序调两口（appendColumn 然后 updateExtent），
+    // 漏第二口就没有全幅、拖不到最新一列。现在重画不再是子类的责任，漏不掉。
+    //
+    // （这条**反转了**从前写在 SeriesChart 头注里的"数据更新 —— 子类全包，完了报范围"。
+    //  推翻的理由就是上面那条：那个方向把一个静默失败留在了每个子类手里。
+    //  交互仍是基类全包、绘制仍是基类驱动虚函数——三条流的另两条方向不变。）
+    void dataChanged()
+    {
+        reportDataExtent();
+        reconcile();
+    }
+
+    // 子类报**数据全幅**（不是视口）：直接写 xAxis_.setDataExtent / yAxis_.setDataExtent，
+    // **不碰重绘**——重绘由上面那口统一做，报范围的人不该顺手决定画不画。
+    // 默认空 = "我的全幅不随数据变"（风速 / CNR 剖面图：两轴量程在 ctor 里立过，此后只换值）。
+    // 代价明码：漏写不会编不过，表现是"数据长出去了却拖不到"。
+    virtual void reportDataExtent() {}
+
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 

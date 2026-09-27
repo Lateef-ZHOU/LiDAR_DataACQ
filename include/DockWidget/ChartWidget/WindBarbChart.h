@@ -110,7 +110,7 @@ public:
     }
 
     // [主] 追加一列。height/speed/dir 长度须 ≥ H；首列设定共享高度网格。满则覆盖最旧列。
-    // timeKey = 秒。不重画——全幅随后由 updateExtent 一并推下来。
+    // timeKey = 秒。末尾一口 dataChanged()：报全幅 + 重画，由基类统一做（调用方不必再记第二步）。
     void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
@@ -144,27 +144,27 @@ public:
             speed_[base + h] = static_cast<float>(speed[h]);
             dir_[base + h] = static_cast<float>(dir[h]);
         }
+        dataChanged();
     }
 
-    // [主] 报数据全幅 + 重画。**全幅 = 环形缓冲里真有的东西**，不再被旋钮掐窄
+protected:
+    // [主] 报数据全幅。**全幅 = 环形缓冲里真有的东西**，不再被旋钮掐窄
     // （2026-09-24 删「时间窗 / 高度范围」两个旋钮：它们与滚轮缩放 / 拖动在抢同一份活，
     //  而且留着会让人拖两下就以为到头了——其实是旋钮在挡，缓冲里还有 24 小时的数据）。
-    // 报的是全幅不是视口：用户缩放 / 拖动中时 setDataExtentX/Y 只挪界、不动视口。
+    // 报的是全幅不是视口：用户缩放 / 拖动中时 setDataExtent 只挪界、不动视口。
     // **抽稀不在这儿**：它由绘图区像素现推（见 drawMarks），不是参数。
-    void updateExtent()
+    void reportDataExtent() override
     {
         if (count_ > 0)
         {
             const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
             const double lo = time_[slotAt(0)];          // 环里最老的一列
-            setDataExtentX(lo, hi > lo ? hi : lo + 1.0);     // 只有一列时给个非零跨度，免得轴退化
+            xAxis_.setDataExtent(lo, hi > lo ? hi : lo + 1.0); // 只有一列时给个非零跨度，免得轴退化
         }
         if (heightSet_ && cfg_.heightBins > 1)
-            setDataExtentY(height_[0], height_[cfg_.heightBins - 1]);
-        refresh();
+            yAxis_.setDataExtent(height_[0], height_[cfg_.heightBins - 1]);
     }
 
-protected:
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
@@ -605,7 +605,6 @@ public:
                       const QVector<double> &dir)
     {
         barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
-        barb_->updateExtent();
     }
 
 private:
