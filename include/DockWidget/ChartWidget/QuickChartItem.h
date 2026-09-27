@@ -77,7 +77,7 @@ struct ChartAxis
     // ── 缩放的两道界（2026-09-23）──────────────────────────────────────────────
     // loLimit/hiLimit = **数据全幅**，缩不出去（用户说的"每张图都有个最大的矩形窗口"）；
     // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
-    // 全幅由子类经 QuickChartItem::setDataExtentX/Y（或 setUserRangeX/Y）报上来，**不要直写 lo/hi**——那会把用户
+    // 全幅由子类经 dataChanged(四个界) 报上来，**不要直写 lo/hi**——那会把用户
     // 缩放的结果冲掉（「一个量两个写者」，见 setDataExtentX 处的长注）。
     double loLimit = 0.0;
     double hiLimit = 1.0;
@@ -203,17 +203,6 @@ struct ChartAxis
             lo = newLo;
             hi = newHi;
         }
-    }
-
-    // 人定的量程（风速 / CNR 图的三个区间旋钮）。**总是跳过去并交回跟随**：
-    // 他刚把旋钮拧到这儿，就是要看这段——这跟"数据在背后悄悄长"是两回事，不该被 follow 拦住。
-    void setUserRange(const double newLo, const double newHi)
-    {
-        loLimit = newLo;
-        hiLimit = newHi;
-        lo = newLo;
-        hi = newHi;
-        follow = true;
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -409,15 +398,12 @@ protected:
             labels_->update();
     }
 
-    // ── 子类报范围：**两道门、两个意思**（2026-09-25 拆开）────────────────────────────
-    // 从前只有一个 setExtent，三张图喂进去的却是两种东西：风羽图 / 角度图喂的是
-    // 「数据长到哪儿了」，风速 / CNR 图喂的是「人把旋钮拧到哪儿了」。一个口两个意思，
-    // 读代码的人分不出是谁在说话，follow 在第三张上的行为也只是**碰巧**对。现在分开：
+    // ── 子类报范围（ctor 里立初始全幅用；此后走 dataChanged 那条）──────────────────
+    // 「数据长到哪儿了」。跟随中才拉那根轴的区间；用户缩放过就只挪界、不碰区间。
+    // （2026-09-25 曾与 setUserRangeX/Y「人定量程」并列两道门；后者随 09-27 剖面图控件条
+    //  删除而失去全部调用方——"人拧旋钮"这件事在本仓库已经不存在了——遂一并删。）
     //
-    //   setDataExtentX/Y —— 数据报全幅。跟随中才拉那根轴的区间；用户缩放过就只挪界、不碰区间。
-    //   setUserRangeX/Y  —— 人定量程。**总是**跳过去并交回跟随：他刚拧了旋钮，就是要看这段。
-    //
-    // 这两个不是纯转发皮（仓库规矩「纯转发皮不留」）——它们还要按子类声明的网格对齐视口，
+    // 这两个不是纯转发皮（仓库规矩「纯转发皮不留」）——它们还要
     // 那是 snapToGrid 的活，皮下有肉。
     void setDataExtentX(const double lo, const double hi)
     {
@@ -427,16 +413,6 @@ protected:
     void setDataExtentY(const double lo, const double hi)
     {
         yAxis_.setDataExtent(lo, hi);
-        reconcile();
-    }
-    void setUserRangeX(const double lo, const double hi)
-    {
-        xAxis_.setUserRange(lo, hi);
-        reconcile();
-    }
-    void setUserRangeY(const double lo, const double hi)
-    {
-        yAxis_.setUserRange(lo, hi);
         reconcile();
     }
 
@@ -451,17 +427,21 @@ protected:
     // （这条**反转了**从前写在 SeriesChart 头注里的"数据更新 —— 子类全包，完了报范围"。
     //  推翻的理由就是上面那条：那个方向把一个静默失败留在了每个子类手里。
     //  交互仍是基类全包、绘制仍是基类驱动虚函数——三条流的另两条方向不变。）
-    void dataChanged()
+    // 全幅没变，只是值换了 —— 只重画。（剖面图：两轴量程 ctor 里立过，每帧只改 x 那一列。）
+    void dataChanged() { reconcile(); }
+
+    // 全幅也变了：**一并当参数报上来**（2026-09-27 用户定，原先是回调一个虚函数问子类）。
+    //   · 报全幅的人就是改数据的那个人，它当场就知道答案，没有回头再问一遍的必要；
+    //   · 虚函数那版的默认空实现是个**静默失败**——子类忘了覆写，数据长出去却拖不到，不报错；
+    //     参数则漏不掉：少传一个编不过。（与上面那条"漏刷不可能"同一个判据。）
+    //   · 顺带省掉一个虚函数。**母矩阵的界只在数据更新时变**（全仓核过：loLimit/hiLimit 只有
+    //     setDataExtent 一个写入口，而它只从这条路进来），所以这四个数没有第二个来源。
+    void dataChanged(const double xLo, const double xHi, const double yLo, const double yHi)
     {
-        reportDataExtent();
+        xAxis_.setDataExtent(xLo, xHi);
+        yAxis_.setDataExtent(yLo, yHi);
         reconcile();
     }
-
-    // 子类报**数据全幅**（不是视口）：直接写 xAxis_.setDataExtent / yAxis_.setDataExtent，
-    // **不碰重绘**——重绘由上面那口统一做，报范围的人不该顺手决定画不画。
-    // 默认空 = "我的全幅不随数据变"（风速 / CNR 剖面图：两轴量程在 ctor 里立过，此后只换值）。
-    // 代价明码：漏写不会编不过，表现是"数据长出去了却拖不到"。
-    virtual void reportDataExtent() {}
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }

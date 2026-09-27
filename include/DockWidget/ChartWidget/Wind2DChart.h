@@ -84,7 +84,7 @@ public:
         QList<QPointF> &points = series_[0].points;
         for (int k = 0; k < rowCount_; ++k)
             points[k].setX(data[k]);
-        // **不覆写 reportDataExtent**：两轴量程在 ctor 里立过，此后只换值不换范围
+        // **无参那口**：两轴全幅在 ctor 里立过，此后只换值不换范围
         //（横轴是量程、纵轴是高度网格，都不随这一帧数据动）。
         dataChanged();
     }
