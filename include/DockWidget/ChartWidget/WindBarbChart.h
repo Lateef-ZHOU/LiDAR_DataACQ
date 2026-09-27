@@ -431,38 +431,14 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const double binSec = ChartThinning::unitsPerBin(span, plot.width(), kBarbCellMinPx, kBandExp); // 单位 = 秒
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
-    // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
-    // 原来是「第一个 time ≥ xAxis_.lo 的列」。那样一来，最左那个**半截露出来的桶**，
-    // 它的"首值"是由视口边界切出来的那个列，而不是这个桶真正的第一列——
-    // 于是**向右拖动时，左边新露出来的风羽会一直变**：xAxis_.lo 一动，c0 就换人，
-    // 那个桶的首值跟着换。右边没这个毛病纯属巧合（向前扫描，末桶的首值本来就是它的真首列）。
-    //（用户 2026-09-25 实测发现并正确定位；修 bug 要修全，所以两头一起按桶切。）
-    //
-    // 扩到整桶之后，选中的是哪几列就**只由数据与桶长决定、与视口位置无关**——
-    // 这正是当初选「桶锚绝对零点」要的那个性质，只是选列那头当时漏掉了。
-    // 桶心出界的仍然不画（下面那道 mid 判断），所以扩大扫描不会多画东西。
-    // 各再外扩一个桶：下面按「图元与视口交叠」收列，越界那一个桶也要画，得先扫得到。
-    const double scanLo = (std::floor(xAxis_.lo / binSec) - 1.0) * binSec;
-    const double scanHi = (std::floor(xAxis_.hi / binSec) + 2.0) * binSec;
-    int c0 = 0;
-    while (c0 < count_ && time_[slotAt(c0)] < scanLo)
-        ++c0;
-    int c1 = count_ - 1;
-    while (c1 >= 0 && time_[slotAt(c1)] > scanHi)
-        --c1;
-    if (c0 > c1)
-        return nothingToDraw();
-
-    // ── 可见高度档 [v0, v1]（高度窗 = 纵轴 range；height_ 升序）──
-    int v0 = 0;
-    while (v0 < H && height_[v0] < yAxis_.lo)
-        ++v0;
-    int v1 = H - 1;
-    while (v1 >= 0 && height_[v1] > yAxis_.hi)
-        --v1;
-    if (v0 > v1)
-        return nothingToDraw();
-    const int vertVisible = v1 - v0 + 1;
+    // ── 选列：**每桶留首列**，由公用的 ChartThinning::thinIrregular 做 ─────────────────
+    // **按桶边界取、不按视口边界取**（2026-09-25 修）。原来是「第一个 time ≥ xAxis_.lo 的列」，
+    // 那样最左那个半截露出来的桶，它的"首值"是被视口边界切出来的那一列 ⇒ **向右拖动时左边
+    // 新露出来的风羽会一直变**（xAxis_.lo 一动 c0 就换人）。按桶切之后，选中哪几列
+    // **只由数据与桶长决定、与视口位置无关** —— 这正是「桶锚绝对零点」要买的性质。
+    // 视口外的列由 thinIrregular 钳进左右两个哑桶，下面那道交叠判据会把它们筛掉。
+    ChartThinning::thinIrregular(
+        count_, [&](const int c) { return time_[slotAt(c)]; }, xAxis_.lo, xAxis_.hi, binSec, 1, binPick_);
 
     // ── 分桶：两轴各算各的，桶长都是「2 的幂」且**锚在绝对零点**（2026-09-23 用户定）──────────
     // 为什么是 2 的幂（而不是像素预算直接除出来的任意值）：桶因此**嵌套**——跨一档，每桶精确
@@ -481,6 +457,13 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const int gatesPerBin = std::max(
         1, static_cast<int>(ChartThinning::unitsPerBin(ySpan / std::abs(gateM), plot.height(), kBarbCellMinPx,
                                                        kBandExp)));
+    // 选门：**规整序列**（位置 = height_[0] + k·gateM）⇒ 不必逐个比高度，两个下标算出来就完了。
+    //（2026-09-27 换掉原先那两行 `while (height_[v0] < yAxis_.lo) ++v0;` —— 同一个函数里
+    //  gateM 已经假设了等差，那两行又当它不等差，自相矛盾。）
+    const ChartThinning::Range gates =
+        ChartThinning::thinRegular(height_[0], gateM, H, yAxis_.lo, yAxis_.hi, gatesPerBin);
+    if (gates.first > gates.last)
+        return nothingToDraw();
 
     // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
     // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
@@ -508,26 +491,26 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     //
     // **视口从不对齐格子**（2026-09-25 用户定：那个约束没必要，因为这里本来就支持画半截）。
     // 于是两端那格被裁掉一部分是常态——它换来的是缩放严格跟鼠标、平移严格跟手。
-    binPick_.clear();
-    long long lastBin = std::numeric_limits<long long>::min();
-    for (int c = c0; c <= c1; ++c)
-    {
-        const double b = binOf(time_[slotAt(c)]);
-        if (static_cast<long long>(b) == lastBin)
-            continue;
-        lastBin = static_cast<long long>(b);
-        const double mid = (b + 0.5) * binSec;
-        if (mid + halfX >= xAxis_.lo && mid - halfX <= xAxis_.hi)
-            binPick_.push_back(c);
-    }
+    // **交叠判据：图元与视口有没有交叠，不是桶心在不在视口内**（2026-09-25 用户定）。
+    // 原来按桶心判，拖动时边上那根先被裁剪节点越切越少、桶心一越界就**整根蒸发**，看着是
+    // "消失到一半后突然没了"。改判交叠之后越界那根照画，由 QSGClipNode 裁掉露在外面的部分，
+    // 于是**滑出去是连续的**。多画的一两根全在裁剪区外，不占像素。
+    // **视口从不对齐格子**（09-25 用户定：那个约束没必要，这里本来就支持画半截），所以两端那格
+    // 被裁掉一部分是常态 —— 它换来的是缩放严格跟鼠标、平移严格跟手。
+    binPick_.erase(std::remove_if(binPick_.begin(), binPick_.end(),
+                                  [&](const int c) {
+                                      const double mid = (binOf(time_[slotAt(c)]) + 0.5) * binSec;
+                                      return mid + halfX < xAxis_.lo || mid - halfX > xAxis_.hi;
+                                  }),
+                   binPick_.end());
     if (binPick_.empty())
         return nothingToDraw();
 
     // 纵向的桶也锚在 0 号门：第 j 桶覆盖门 [j·gatesPerBin, …)，**取首门的值、画在桶心高度**
     // ——与横向同一套办法（首值 + 规范化到桶心 + 桶心出界不画）。
     // 上下各放宽一个桶，理由同横向：交叠的那个桶要画得出来。
-    const int hStart = std::max(0, (v0 / gatesPerBin - 1) * gatesPerBin);
-    const int hEnd = std::min(H - 1, v1 + gatesPerBin);
+    const int hStart = gates.first;
+    const int hEnd = gates.last;
     const auto midHeightOf = [&](const int binFirstGate) {
         return static_cast<double>(height_[0]) + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM;
     };

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <QColor>
 #include <QList>
 #include <QPainter>
@@ -72,24 +73,26 @@ protected:
         const auto half = static_cast<float>(lineWidth_ / 2.0);
         for (int s = 0; s < series_.size(); ++s)
         {
-            const QList<QPointF> &pts = thinned(series_[s].points, r);
+            const QList<QPointF> &pts = series_[s].points;
+            thin(pts, r);                     // 结果落在 pick_：**活下来的下标**
+            const auto at = [&](const int j) -> const QPointF & { return pts[pick_[j]]; };
             int segments = 0;
-            for (int i = 1; i < pts.size(); ++i)
-                if (usable(pts[i - 1]) && usable(pts[i]))
+            for (int j = 1; j < pick_.size(); ++j)
+                if (usable(at(j - 1)) && usable(at(j)))
                     ++segments;
             auto *node = lineNode(clip, firstIndex + s, series_[s].color, segments * 6, QSGGeometry::DrawTriangles);
             if (segments > 0)
             {
                 QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
                 int n = 0;
-                for (int i = 1; i < pts.size(); ++i)
+                for (int j = 1; j < pick_.size(); ++j)
                 {
-                    if (!usable(pts[i - 1]) || !usable(pts[i]))
+                    if (!usable(at(j - 1)) || !usable(at(j)))
                         continue;
-                    const QPointF a(xAxis_.toPixel(pts[i - 1].x(), r.left(), r.right()),
-                                    yAxis_.toPixel(pts[i - 1].y(), r.bottom(), r.top()));
-                    const QPointF b(xAxis_.toPixel(pts[i].x(), r.left(), r.right()),
-                                    yAxis_.toPixel(pts[i].y(), r.bottom(), r.top()));
+                    const QPointF a(xAxis_.toPixel(at(j - 1).x(), r.left(), r.right()),
+                                    yAxis_.toPixel(at(j - 1).y(), r.bottom(), r.top()));
+                    const QPointF b(xAxis_.toPixel(at(j).x(), r.left(), r.right()),
+                                    yAxis_.toPixel(at(j).y(), r.bottom(), r.top()));
                     n += writeSegment(v + n, a, b, half);
                 }
             }
@@ -130,69 +133,38 @@ private:
     // 所以先验一遍再抽，不单调就原样交回。风速 / CNR 剖面图正是不单调的那种（x 是风速，点列按
     // 高度排）；它一门一点、远在阈值之下本来就走不到这儿，但判据写在**数据**上，不写在
     // "我知道今天谁会用"上。
-    const QList<QPointF> &thinned(const QList<QPointF> &pts, const QRectF &r)
+    void thin(const QList<QPointF> &pts, const QRectF &r)
     {
-        constexpr int kPerBin = 2;          // 首 / 末
-        constexpr double kCellMinPx = 1.0;  // 一个桶至少占一个像素
-        constexpr int kBandExp = 1;         // 档位带 [1 px, 2 px)
+        constexpr int kPerBin = 2;         // 首 / 末
+        constexpr double kCellMinPx = 1.0; // 一个桶至少占一个像素
+        constexpr int kBandExp = 1;        // 档位带 [1 px, 2 px)
         const double plotPx = r.width();
         const double span = xAxis_.hi - xAxis_.lo;
-        if (!(plotPx > 0.0) || !(span > 0.0) || pts.size() <= kPerBin * static_cast<int>(plotPx))
-            return pts; // 本来就稀，白算
-        for (int i = 1; i < pts.size(); ++i)
-            if (pts[i].x() < pts[i - 1].x())
-                return pts; // x 不单调：不能按桶合并
+        const bool tooSparse = !(plotPx > 0.0) || !(span > 0.0) || pts.size() <= kPerBin * static_cast<int>(plotPx);
+        // **x 不单调就不抽**：按桶合并会把不相邻的点揉到一起。风速 / CNR 剖面图正是不单调的那种
+        // （x 是风速，点列按高度排）；它一门一点、远在阈值之下本来也走不到这儿，但判据写在
+        // **数据**上，不写在"我知道今天谁会用"上。
+        bool monotone = true;
+        for (int i = 1; monotone && i < pts.size(); ++i)
+            monotone = !(pts[i].x() < pts[i - 1].x());
 
-        const double binWidth = ChartThinning::unitsPerBin(span, plotPx, kCellMinPx, kBandExp);
-        // 视口外的点全钳进左右各一个哑桶：这样"进视口前的最后一点"与"出视口后的第一点"自然
-        // 被留下（线从边上接进来），不必为边界另写分支。多留的几点在裁剪区外，画不出来。
-        // **桶号是绝对的**（x/binWidth，锚零点），epoch 秒除以 0.125 能到 1.4e10 —— 用 double
-        // 装：2^53 以内整数精确，而 int32 装不下。
-        const double binLo = std::floor(xAxis_.lo / binWidth) - 1.0;
-        const double binHi = std::floor(xAxis_.hi / binWidth) + 1.0;
-
-        pick_.clear();
-        pick_.reserve(kPerBin * static_cast<int>(plotPx) + 8);
-        double bin = 0.0;
-        bool inBin = false;
-        int firstI = -1, lastI = -1;
-        const auto flush = [&] {
-            if (firstI < 0)
-                return;
-            pick_.append(pts[firstI]);
-            if (lastI != firstI) // 桶里只有一个点时首末重合
-                pick_.append(pts[lastI]);
-            firstI = lastI = -1;
-        };
-        for (int i = 0; i < pts.size(); ++i)
+        if (tooSparse || !monotone) // 全量：填 0…n-1，调用方只走一条路
         {
-            const QPointF &p = pts[i];
-            if (!usable(p))
-            {
-                // 断点：本桶先收口，再放一个 NaN 进去把线断开。**连着的 NaN 只留一个**——
-                // 反解常年够不着时世界角整列都是 NaN，一个一个放进来就等于没抽。
-                flush();
-                if (!pick_.isEmpty() && usable(pick_.constLast()))
-                    pick_.append(p);
-                inBin = false;
-                continue;
-            }
-            const double b = std::clamp(std::floor(p.x() / binWidth), binLo, binHi);
-            if (!inBin || b != bin)
-            {
-                flush();
-                bin = b;
-                inBin = true;
-            }
-            if (firstI < 0)
-                firstI = i;
-            lastI = i;
+            pick_.resize(pts.size());
+            for (int i = 0; i < pts.size(); ++i)
+                pick_[i] = i;
+            return;
         }
-        flush();
-        return pick_;
+        const double binWidth = ChartThinning::unitsPerBin(span, plotPx, kCellMinPx, kBandExp);
+        // 位置交 NaN = 断点：折线在此断开。本图的 NaN 长在 **y** 上（世界角反解够不着），
+        // 而分桶只看 x，所以这里把"y 无效"翻译成"位置无效"交给它。
+        ChartThinning::thinIrregular(
+            static_cast<int>(pts.size()),
+            [&](const int i) { return usable(pts[i]) ? pts[i].x() : std::numeric_limits<double>::quiet_NaN(); },
+            xAxis_.lo, xAxis_.hi, binWidth, kPerBin, pick_);
     }
 
-    QList<QPointF> pick_; // [主] 抽稀的落点，每条曲线画完即复用（与风羽图的 binPick_ 同形）
+    QList<int> pick_; // [主] 抽稀的落点：**下标**，不是点。每条曲线画完即复用（同风羽图的 binPick_）
 
 protected:
     // ── 图例（绘图区右上角）──
