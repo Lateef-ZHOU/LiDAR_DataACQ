@@ -145,24 +145,64 @@ public:
             speed_[base + h] = static_cast<float>(speed[h]);
             dir_[base + h] = static_cast<float>(dir[h]);
         }
-        // **全幅 = 环形缓冲里真有的东西**，不再被旋钮掐窄（2026-09-24 删「时间窗 / 高度范围」
-        // 两个旋钮：它们与滚轮缩放 / 拖动在抢同一份活，而且留着会让人拖两下就以为到头了
-        // ——其实是旋钮在挡，缓冲里还有 24 小时的数据）。
-        // 报的是全幅不是视口：用户缩放 / 拖动中时只挪界、不动视口。
-        // **抽稀不在这儿**：它由绘图区像素现推（见 drawMarks），不是参数。
-        // 走到这儿 count_ ≥ 1、heightSet_ 必为真（上面两段刚写过），故不必再判。
-        const double hi = time_[slotAt(count_ - 1)]; // 列按时间升序追加
-        const double lo = time_[slotAt(0)];          // 环里最老的一列
-        const double top = (H > 1) ? height_[H - 1] : height_[0] + 1.0; // 只有一门时给个非零跨度
-        dataChanged(lo, hi > lo ? hi : lo + 1.0, height_[0], top);      // 只有一列时同理
+        pushExtent();
     }
 
 protected:
+    // 绘图区尺寸变了 ⇒ 桶长变了 ⇒ **界的外扩量也得重算**（见 pushExtent）。
+    // 顺带兜住"数据先于布局灌进来"那一拍：那时 plotRect() 还是空的，外扩算不出来。
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override
+    {
+        QuickChartItem::geometryChange(newGeometry, oldGeometry);
+        pushExtent();
+    }
 
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
 private:
+    // ── 报全幅：**两端各外扩到整桶**（2026-09-27 补回）────────────────────────────────
+    // 界不能直接等于「最老那列到最新那列」：**风羽画在桶心、自己还有宽度**，而桶心可以比
+    // 最后一个时间戳晚半个桶 ⇒ 界只到时间戳的话，**拖到最右也露不全最后一根**。
+    //（这一条 2026-09-25 实机撞到过，当时写在 applyGrid 里；80efe49 删「视口对齐格子」时
+    // 把它一并扔了——该死的只是"视口对齐"，"界外扩"不该死。用户 09-27 再次撞到。）
+    // 外扩到整桶之后，桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶（kBarbFill / 2），够。
+    //
+    // **桶长只由「数据跨度 + 绘图区像素」算，绝不看视口。** 看视口就成了
+    // 「界 → 钳位 → 视口 → 桶长 → 界」的环——09-25 那次纵向缩放整个失效就是它（见 80efe49
+    // 的提交信息）。数据跨度与像素都不受视口影响，所以这条链是直的。
+    //
+    // **算两次**：第一次用数据跨度，第二次用"含了外扩的跨度"——外扩本身可能把跨度顶过一条
+    // 档位线。残余：第二次之后仍可能差一档（粗估 ~1%），表现是最外侧那根被切掉一点。
+    // **不再迭代**——再迭代就离反馈环只差一步了，宁可留这点残余。
+    void pushExtent()
+    {
+        const int H = cfg_.heightBins;
+        if (count_ <= 0 || !heightSet_ || H < 1)
+            return;
+        const QRectF plot = plotRect();
+        const double t0 = time_[slotAt(0)];              // 环里最老的一列
+        const double t1 = time_[slotAt(count_ - 1)];     // 列按时间升序追加
+        const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
+
+        // 横向：单位是秒，桶锚绝对零点 ⇒ 界 = 首桶的左沿、末桶的右沿。
+        double binSec = ChartThinning::unitsPerBin(t1 - t0, plot.width(), kBarbCellMinPx, kBandExp);
+        binSec = ChartThinning::unitsPerBin(t1 - t0 + 2.0 * binSec, plot.width(), kBarbCellMinPx, kBandExp);
+        const double xLo = std::floor(t0 / binSec) * binSec;
+        const double xHi = (std::floor(t1 / binSec) + 1.0) * binSec;
+
+        // 纵向：单位是门，桶锚 0 号门 ⇒ 第 j 桶覆盖门 [j·gpb, (j+1)·gpb)，
+        // 桶心在门 j·gpb + (gpb−1)/2，故桶的上下沿各离桶心半个桶、即门坐标 ∓0.5·gpb。
+        const int gpb = std::max(
+            1, static_cast<int>(ChartThinning::unitsPerBin(H, plot.height(), kBarbCellMinPx, kBandExp)));
+        const int lastBin = (H - 1) / gpb;
+        const double yLo = height_[0] - 0.5 * gateM;
+        const double yHi = height_[0] + ((lastBin + 1.0) * gpb - 0.5) * gateM;
+
+        // 只有一列 / 一门时给个非零跨度，免得轴退化。
+        dataChanged(xLo, xHi > xLo ? xHi : xLo + 1.0, yLo, yHi > yLo ? yHi : yLo + 1.0);
+    }
+
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
 
     // ── 格宽档位：相邻两档相差 2^kBandExp 倍 ──────────────────────────────────────
