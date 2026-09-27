@@ -9,6 +9,7 @@
 #include <QSGGeometryNode>
 #include <QString>
 
+#include "ChartThinning.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -98,53 +99,68 @@ protected:
     }
 
 private:
-    // ── 抽稀（2026-09-25 立，2026-09-27 简化）────────────────────────────────────
-    // **每帧的一次投影，不是对数据的变换**：原始点列一个不动，放大回去全都在
-    //（与风羽图 09-23 那套同一条原则）。
+    // ── 抽稀（2026-09-25 立；09-27 两改）──────────────────────────────────────────
+    // **每帧的一次投影，不是对数据的变换**：原始点列一个不动，放大回去全都在。
     //
     // 起因：云台常态灶的 0.5 s 节拍随「判到位换时间模型」一起删了，铭辰 100 Hz 的回显原样进图，
     // 2 分钟窗 × 4 条曲线 ≈ 9.6 万点，每帧重建全部顶点，渲染线程跟不上。
     //
-    // 做法：**每个像素列留两点——列内的首与末**。首末保证列与列之间接得上，中间那些点横向
-    // 根本分不开（一列就是 1 px），删掉不影响接续。
+    // 做法：**一个桶留两点——桶内的首与末**。首末保证桶与桶之间接得上；中间那些点横向挤在
+    // 一两个像素里，删掉不影响接续。
+    //
+    // **桶长 = 2 的幂，锚在绝对零点**（2026-09-27 第二改，与风羽图统一，公式共用
+    // `ChartThinning::unitsPerBin`）。原先是「恰好 1 像素、锚在视口 lo」，改掉买到两样：
+    //   · **平移不抖**：桶边界不随视口走 ⇒ 每个桶选中的是哪两点与视口位置无关。原先边界跟着
+    //     `lo` 滑，平移时每桶的代表点一直在换人，折线有 ≤1 px 的微颤。
+    //   · **三处抽稀收敛成一个式子**：横向折线 / 横向风羽 / 纵向风羽，只差「每桶取几个」
+    //     这一个旋钮，而它的语义清清楚楚——**图元各自独立 ⇒ 取 1；图元要连成线 ⇒ 取 2**。
+    //   代价：桶长落在 [1 px, 2 px) 而不是恰好 1 px，最多两个像素合成一段弦。点数反而不增
+    //   （桶 ≥ 1 px ⇒ 桶数 ≤ 像素数），上界仍是 2×像素数。
     //
     // **为什么不是 M4（首 / 末 / 最高 / 最低）**（2026-09-27 用户裁定，原先实现的是 M4）：
-    //   最高最低那两点买的是「这一列里若发生了大幅来回，包络不丢」。而在这条数据链上，能产生
-    //   那种来回的只有**设备出错**——云台的正常运动在 86 ms（＝一列）里最多走 3.4°，摆出去再
-    //   回来更是够不着；况且纵轴 0~360° 铺在 ~900 px 上，1 px = 0.4°，比这更小的摆动本来就是
-    //   亚像素、画不出来。
+    //   最高最低那两点买的是「桶内若发生大幅来回，包络不丢」。而在这条数据链上，能产生那种
+    //   来回的只有**设备出错**——云台正常运动在一个桶（≈86 ms）里最多走 3.4°，摆出去再回来
+    //   够不着；纵轴 0~360° 铺在 ~900 px 上，1 px = 0.4°，更小的摆动本来就是亚像素。
     //   所以那两点实际保的是"设备给了坏数据"。**用户定：默认周边设备正常。**
     //   把"揪设备毛病"做进常态绘制路径，是让代码长期内耗去防一个不该常态存在的东西；真要查，
-    //   放大一档就行——抽稀是投影，放大之后每一个原始采样都在那儿，一个不少。
-    //   设备真有毛病，该修的是设备。
-    //   （代价明码：**一列之内的单次野值会被这条弦吞掉**，全景下看不见。这是有意接受的。）
+    //   放大一档就行——抽稀是投影，放大之后每一个原始采样都在那儿。设备真有毛病，该修的是设备。
+    //   （代价明码：**桶内的单次野值会被这条弦吞掉**，全景下看不见。这是有意接受的。）
     //
-    // **前提：x 沿点列单调**（列的到访顺序 = 数组顺序），否则合并同列会把不相邻的点揉到一起。
+    // **前提：x 沿点列单调**（桶的到访顺序 = 数组顺序），否则合并同桶会把不相邻的点揉到一起。
     // 所以先验一遍再抽，不单调就原样交回。风速 / CNR 剖面图正是不单调的那种（x 是风速，点列按
     // 高度排）；它一门一点、远在阈值之下本来就走不到这儿，但判据写在**数据**上，不写在
     // "我知道今天谁会用"上。
     const QList<QPointF> &thinned(const QList<QPointF> &pts, const QRectF &r)
     {
-        constexpr int kPerCol = 2; // 首 / 末
-        constexpr int kNoCol = -2; // 列号哨兵（有效列号钳在 [-1, cols]）
-        const int cols = static_cast<int>(r.width());
+        constexpr int kPerBin = 2;          // 首 / 末
+        constexpr double kCellMinPx = 1.0;  // 一个桶至少占一个像素
+        constexpr int kBandExp = 1;         // 档位带 [1 px, 2 px)
+        const double plotPx = r.width();
         const double span = xAxis_.hi - xAxis_.lo;
-        if (cols <= 0 || span <= 0.0 || pts.size() <= kPerCol * cols)
+        if (!(plotPx > 0.0) || !(span > 0.0) || pts.size() <= kPerBin * static_cast<int>(plotPx))
             return pts; // 本来就稀，白算
         for (int i = 1; i < pts.size(); ++i)
             if (pts[i].x() < pts[i - 1].x())
-                return pts; // x 不单调：不能按列合并
+                return pts; // x 不单调：不能按桶合并
+
+        const double binWidth = ChartThinning::unitsPerBin(span, plotPx, kCellMinPx, kBandExp);
+        // 视口外的点全钳进左右各一个哑桶：这样"进视口前的最后一点"与"出视口后的第一点"自然
+        // 被留下（线从边上接进来），不必为边界另写分支。多留的几点在裁剪区外，画不出来。
+        // **桶号是绝对的**（x/binWidth，锚零点），epoch 秒除以 0.125 能到 1.4e10 —— 用 double
+        // 装：2^53 以内整数精确，而 int32 装不下。
+        const double binLo = std::floor(xAxis_.lo / binWidth) - 1.0;
+        const double binHi = std::floor(xAxis_.hi / binWidth) + 1.0;
 
         pick_.clear();
-        pick_.reserve(kPerCol * cols + 8);
-        const double lo = xAxis_.lo;
-        const double k = cols / span;
-        int col = kNoCol, firstI = -1, lastI = -1;
+        pick_.reserve(kPerBin * static_cast<int>(plotPx) + 8);
+        double bin = 0.0;
+        bool inBin = false;
+        int firstI = -1, lastI = -1;
         const auto flush = [&] {
             if (firstI < 0)
                 return;
             pick_.append(pts[firstI]);
-            if (lastI != firstI) // 列里只有一个点时首末重合
+            if (lastI != firstI) // 桶里只有一个点时首末重合
                 pick_.append(pts[lastI]);
             firstI = lastI = -1;
         };
@@ -153,21 +169,20 @@ private:
             const QPointF &p = pts[i];
             if (!usable(p))
             {
-                // 断点：本列先收口，再放一个 NaN 进去把线断开。**连着的 NaN 只留一个**——
+                // 断点：本桶先收口，再放一个 NaN 进去把线断开。**连着的 NaN 只留一个**——
                 // 反解常年够不着时世界角整列都是 NaN，一个一个放进来就等于没抽。
                 flush();
                 if (!pick_.isEmpty() && usable(pick_.constLast()))
                     pick_.append(p);
-                col = kNoCol;
+                inBin = false;
                 continue;
             }
-            // 视口外的点全钳进 -1 / cols 两列：这样"进视口前的最后一点"与"出视口后的第一点"
-            // 自然被留下（线从边上接进来），不必为边界另写分支。多留的几点在裁剪区外，画不出来。
-            const int c = std::clamp(static_cast<int>(std::floor((p.x() - lo) * k)), -1, cols);
-            if (c != col)
+            const double b = std::clamp(std::floor(p.x() / binWidth), binLo, binHi);
+            if (!inBin || b != bin)
             {
                 flush();
-                col = c;
+                bin = b;
+                inBin = true;
             }
             if (firstI < 0)
                 firstI = i;

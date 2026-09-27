@@ -1,4 +1,5 @@
 #pragma once
+#include "ChartThinning.h" // stepAtLeast / unitsPerBin（自由函数，不进基类）
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -173,40 +174,8 @@ private:
     // 格子长宽比最坏也差这么多。
     static constexpr int kBandExp = 2;
 
-    // 「≥ need 的最小 2^(kBandExp·k)」。need 非正或非有限时交 1。
-    [[nodiscard]] static double stepAtLeast(const double need)
-    {
-        if (!std::isfinite(need) || !(need > 1.0))
-            return 1.0;
-        return std::exp2(kBandExp * std::ceil(std::log2(need) / kBandExp));
-    }
-
-    // ── α：桶长 ──────────────────────────────────────────────────────────────────────
-    // 「视口里有这么多个原生单位、绘图区有这么宽，那一个桶该占几个单位」。**换算在这里面做**。
-    //
-    // 为什么两样都得进来（2026-09-27 用户推到底）：
-    //   · 只给像素 —— 答不出"多少秒"。问法本身就是"一个桶要横跨多少**秒**，才够
-    //     kBarbCellMinPx **像素**宽"，答案必然含 秒/像素。
-    //   · 只给像素、并以**像素**交出桶宽 —— 那只是把同一次换算推给 β 去做，还顺手把
-    //     "桶锚在绝对零点"给废了（桶宽是像素 ⇒ 桶随绘图区走 ⇒ 平移时边缘风羽乱跳，
-    //     2026-09-23 那条老 bug）。
-    //   ⇒ 换算是必要的，那就让 α 自己做：两样原始量进来，一个桶长出去。
-    //
-    // **两轴共用这一个式子**：原生单位横向是**秒**、纵向是**门**，一字不差
-    //（从前是 binSecFor / gatesPerBinFor 两份，纵向那份还要先绕一趟 pxPerGate 反算回去）。
-    //
-    // `unitsInView / plotPx × kBarbCellMinPx` = 「每像素几个单位」×「一格至少几像素」
-    // = 「一格至少几个单位」，再向上取到档位（stepAtLeast）。
-    //
-    // 顺带记一条判例：`plotPx / kBarbCellMinPx`（这条边摆得下几个格子）是整套分桶里
-    // **唯一与跨度无关的量**。2026-09-25 那个「q = f(跨度) 而量化又改跨度」的反馈环，
-    // 57d6612 就是靠"格子数的允许区间只跟绘图区尺寸有关"断掉的。环本身已随 80efe49
-    // 一并消失（没有任何东西再写回跨度），这里只留知识。
-    [[nodiscard]] static double unitsPerBin(const double unitsInView, const double plotPx)
-    {
-        return (unitsInView > 0.0 && plotPx > 0.0) ? stepAtLeast(unitsInView * kBarbCellMinPx / plotPx) : 1.0;
-    }
-
+    // 桶长两处都走公用的 `ChartThinning::unitsPerBin(单位数, 像素, 最小px, 幂次)`
+    // （2026-09-27 搬出去，理由见 ChartThinning.h 的头注）。本类只管交自己的两个常量。
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
     // 写一根风羽，返回写入的顶点数
@@ -419,7 +388,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
     // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
-    const double binSec = unitsPerBin(span, plot.width()); // 原生单位 = 秒
+    const double binSec = ChartThinning::unitsPerBin(span, plot.width(), kBarbCellMinPx, kBandExp); // 单位 = 秒
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 扫描列的范围 [c0, c1]：**按桶边界取，不按视口边界取**（2026-09-25 修）──────────────
@@ -467,7 +436,11 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const double gateM = (H > 1) ? static_cast<double>(height_[1] - height_[0]) : 1.0;
     const double pxPerGate = std::abs(gateM) * plot.height() / ySpan;
     // 与横向同一个式子，只是原生单位换成**门**：视口里有 ySpan/gateM 个门。
-    const int gatesPerBin = static_cast<int>(unitsPerBin(ySpan / std::abs(gateM), plot.height()));
+    // **max(1, …) 在这儿不在 stepAtLeast 里**：「门不可再分」是本轴的量纲知识，不是那个函数的
+    //（横向的秒就可以分到 0.125 s）。少了它，桶长取 0 会让下面的 `hb += gatesPerBin` 死循环。
+    const int gatesPerBin = std::max(
+        1, static_cast<int>(ChartThinning::unitsPerBin(ySpan / std::abs(gateM), plot.height(), kBarbCellMinPx,
+                                                       kBandExp)));
 
     // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
     // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
