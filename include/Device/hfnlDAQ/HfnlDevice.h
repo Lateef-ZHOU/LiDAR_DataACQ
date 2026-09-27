@@ -73,14 +73,10 @@ public:
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
-          hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist},
-                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dHomDistMax,
-                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, log().poster()},
-          cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist},
-                 HfnlConfig::plt2dDistMin, HfnlConfig::plt2dCdlDistMax,
-                 HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax,
-                 HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax, log().poster()},
+          hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist}, HfnlConfig::plt2dWsMin,
+                 HfnlConfig::plt2dWsMax, HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax},
+          cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist}, HfnlConfig::plt2dWsMin,
+                 HfnlConfig::plt2dWsMax, HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax},
           homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns}},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns}}
     {

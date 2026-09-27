@@ -67,9 +67,8 @@ namespace HfnlConfig {
     static constexpr qint64 plt3dValMin = 0;
     static constexpr qint64 plt3dValMax = Q_INT64_C(9999999999999);
     // 2D 风速|CNR：Dist 上限 = 门数 × 门距；WS ±60 m/s、CNR ±25 dB 为物理范围（两通道同）。
-    static constexpr int plt2dDistMin = 0;
-    static constexpr int plt2dHomDistMax = homSpecDbin * homDBinDist; // 80 × 150 m = 12000
-    static constexpr int plt2dCdlDistMax = cdlSpecDbin * cdlDBinDist; // 400 × 60 m = 24000
+    // （距离范围那三个数已于 2026-09-27 删除：它们恒等于「门数 × 每门距离」，
+    //   Wind2DPanel 自己就推得出来，摆在这儿是给同一个数开第二本账。）
     static constexpr int plt2dWsMin = -60;
     static constexpr int plt2dWsMax = 60;
     static constexpr int plt2dCnrMin = -25;

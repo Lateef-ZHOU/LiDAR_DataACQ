@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <functional>
 #include <utility>
 #include <QColor>
 #include <QList>
@@ -10,7 +9,6 @@
 #include <QString>
 #include <QVector>
 
-#include "Params/RangeForSlider.h"
 #include "SeriesChart.h"
 
 // ============================================================
@@ -18,9 +16,11 @@
 //
 // **原名 QCP2DBase / QCP2DPanel / QCP2DConfig**：QCustomPlot 退场后那个名字只剩误导，随本次改写更名。
 //
-// 形制与从前一致：并排两块剖面面板（风速 | CNR）+ 一条控件条（距离 / 风速 / CNR 区间）——
-// **2026-09-21 起怎么摆归 qml/Wind2DView.qml**，本类只持零件与值。
-// 两块面板共用高度轴，悬停十字线联动。
+// 并排两块剖面面板（风速 | CNR），共用高度轴，悬停十字线联动。
+// **2026-09-27 起没有控件条**：三个区间旋钮（距离 / 风速 / CNR）全删——滚轮缩放 + 拖动平移 +
+// 双击复位是它们的绝对上位替代，留着反而要维护「旋钮 ↔ 视口」两份账的同步（用户裁定；
+// 形制与风羽图 2026-09-23 删三个旋钮、3D 谱图保留控件条一致——后者的旋钮不是视图范围，
+// 是**取哪一行哪一列**，鼠标替代不了）。本类遂只剩「两块面板 + 摆位 + 联动」。
 //
 // **剖面图的轴是横着的**：横轴 = 本帧数据值，纵轴 = 高度（天然升序）。于是
 //   · 悬停吸附在**纵轴**上、画一条**横线**（底座的 hoverOnY_）；
@@ -48,9 +48,12 @@ class Wind2DPanel final : public SeriesChart
 {
     Q_OBJECT
 public:
-    // name = 曲线名（悬停读数里用），valueTitle = 横轴标题，yOnRight = 纵轴文字画在右侧
+    // name = 曲线名（悬停读数里用），valueTitle = 横轴标题，yOnRight = 纵轴文字画在右侧，
+    // valLo/valHi = 值轴量程（风速或 CNR，来自型号宪法——不可推导，只能传）。
+    // **高度轴的量程不传**：它恒等于 rowCount × distPerBin，本类自己就知道；传进来就是给同一个数
+    // 开第二本账（原先 HfnlConfig 里那三个 plt2dDistMin / plt2d*DistMax 正是如此，已随本次删除）。
     Wind2DPanel(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
-                const double distPerBin, const bool yOnRight)
+                const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
         : rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0)
     {
         hoverOnY_ = true; // 吸附在高度轴上、画横线
@@ -64,6 +67,12 @@ public:
         for (int k = 0; k < rowCount_; ++k)
             points.append(QPointF(0.0, k * distPerBin_)); // 第 k 门从 0 起，高度 k × distPerBin
         series_.append(Series{name, color, std::move(points)});
+
+        // 出生即是完整可画的状态。两轴都用 setDataExtent*（"数据能到哪儿"）而不是 setUserRange*
+        // （"人把旋钮拧到哪儿"）——旋钮已经没有了，这两个量程讲的就是数据的全幅。
+        // 于是它们同时是**母矩形**：用户缩放拖动都在这个框里，双击复位回到它。
+        setDataExtentX(valLo, valHi);
+        setDataExtentY(0.0, rowCount_ * distPerBin_);
     }
 
     // [主] 一帧数据到达：**原地只写值那一列**。
@@ -75,14 +84,6 @@ public:
         QList<QPointF> &points = series_[0].points;
         for (int k = 0; k < rowCount_; ++k)
             points[k].setX(data[k]);
-        refresh();
-    }
-
-    // [主] 范围全由上层（Wind2DChart 读参数）传入，本类不缓存、不自适应、不向上回报。
-    void setRanges(const int distLo, const int distHi, const int valLo, const int valHi)
-    {
-        setUserRangeY(distLo, distHi);
-        setUserRangeX(valLo, valHi);
         refresh();
     }
 
@@ -107,29 +108,23 @@ private:
 };
 
 // ============================================================
-// Wind2DChart —— 双面板 + 底部控件条（自包含绘图模块，形同 VTK3DBase / WindBarbChart）
+// Wind2DChart —— 双面板（自包含绘图模块，形同 WindBarbChart）
 //
-// **自持区间参数**（距离 / 风速 / CNR），ctor 内自连到两块面板。上层只 new 出来摆进设备页、
+// **没有控件条、没有自持参数**（2026-09-27 全删，见文件头注）。上层只 new 出来摆进设备页、
 // 拿 updateWS / updateCNR 喂数据。
 // ============================================================
 class Wind2DChart final : public QObject
 {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：绘图区 + 三个范围参数交出去，怎么摆归 qml/Wind2DView.qml ──
+    // ── QML 面：只剩绘图区一样东西要交出去（三个范围参数已于 2026-09-27 随控件条一并删除）──
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-    Q_PROPERTY(QObject *dist READ distParam CONSTANT)
-    Q_PROPERTY(QObject *ws READ wsParam CONSTANT)
-    Q_PROPERTY(QObject *cnr READ cnrParam CONSTANT)
 public:
-    Wind2DChart(const Wind2DConfig &cfg, int distMin, int distMax, int wsMin, int wsMax, int cnrMin, int cnrMax,
-                const std::function<void(const QString &)> &m, QObject *parent = nullptr);
+    // 值轴量程由型号宪法填来；高度轴量程不收，两块面板各自由 rowCount × distPerBin 推。
+    Wind2DChart(const Wind2DConfig &cfg, int wsMin, int wsMax, int cnrMin, int cnrMax, QObject *parent = nullptr);
 
     ~Wind2DChart() override { delete root_; } // 两块面板是它的子 item，随它一起走
 
     [[nodiscard]] QQuickItem *item() const { return root_; }
-    [[nodiscard]] QObject *distParam() { return &dist_; }
-    [[nodiscard]] QObject *wsParam() { return &ws_; }
-    [[nodiscard]] QObject *cnrParam() { return &cnr_; }
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的信号经队列连接到这里）。递交形：COW 份额按值。
@@ -150,16 +145,8 @@ private:
         cnrPanel_->setSize(QSizeF(std::max(0.0, w - half - kGap), h));
     }
 
-    // 读当前参数 → 下发面板。范围真源只此一份（参数对象），面板不留副本、不回报 →
-    // 结构上无 panel→控制 的反向边，杜绝「数据改范围→范围触发重绘→再改范围」的环。
-    // rangeEdited(int,int) → 无参槽（Qt 允许信号实参多于槽）；receiver=this → 析构自动断连。
-    void applyWSRange() { wsPanel_->setRanges(dist_.lower(), dist_.upper(), ws_.lower(), ws_.upper()); }
-    void applyCNRRange() { cnrPanel_->setRanges(dist_.lower(), dist_.upper(), cnr_.lower(), cnr_.upper()); }
-    void applyDistRange() { applyWSRange(); applyCNRRange(); } // 距离范围两图共用，改动同刷
-
-    IntRangeForSlider dist_, ws_, cnr_; // 自持区间参数（声明在指针之前，ctor 体内先用）
-    QQuickItem *root_;                  // 装两块面板的容器，交出即归宿主
-    Wind2DPanel *wsPanel_;              // 归 root_
+    QQuickItem *root_;     // 装两块面板的容器，交出即归宿主
+    Wind2DPanel *wsPanel_; // 归 root_
     Wind2DPanel *cnrPanel_;
 };
 
@@ -167,27 +154,19 @@ private:
 // Wind2DChart —— inline 实现（header-only）
 // ============================================================
 
-inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, const int distMax, const int wsMin,
-                                const int wsMax, const int cnrMin, const int cnrMax,
-                                const std::function<void(const QString &)> &m, QObject *parent)
-    : QObject(parent),
-      dist_("距离范围", distMin, distMax, m),
-      ws_("风速范围", wsMin, wsMax, wsMin, wsMax, m),
-      cnr_("CNR 范围", cnrMin, cnrMax, cnrMin, cnrMax, m),
-      root_(new QQuickItem),
+inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int wsMin, const int wsMax, const int cnrMin,
+                                const int cnrMax, QObject *parent)
+    : QObject(parent), root_(new QQuickItem),
       wsPanel_(new Wind2DPanel(QStringLiteral("风速"), QStringLiteral("风速 (m/s)"), QColor(30, 144, 255),
-                               cfg.rowCount, cfg.distPerBin, false)),
+                               cfg.rowCount, cfg.distPerBin, false, wsMin, wsMax)),
       cnrPanel_(new Wind2DPanel(QStringLiteral("CNR"), QStringLiteral("CNR (dB)"), QColor(255, 100, 50),
-                                cfg.rowCount, cfg.distPerBin, true))
+                                cfg.rowCount, cfg.distPerBin, true, cnrMin, cnrMax))
 {
     wsPanel_->setParentItem(root_);
     cnrPanel_->setParentItem(root_);
     connect(root_, &QQuickItem::widthChanged, this, &Wind2DChart::relayout);
     connect(root_, &QQuickItem::heightChanged, this, &Wind2DChart::relayout);
 
-    connect(&dist_, &IntRangeForSlider::rangeEdited, this, &Wind2DChart::applyDistRange);
-    connect(&ws_, &IntRangeForSlider::rangeEdited, this, &Wind2DChart::applyWSRange);
-    connect(&cnr_, &IntRangeForSlider::rangeEdited, this, &Wind2DChart::applyCNRRange);
     // 十字线联动：一块图的悬停坐标推给另一块（高度轴两块共用）。对方只显示、不回发，故不成环。
     connect(wsPanel_, &QuickChartItem::hoverMoved, cnrPanel_, &QuickChartItem::applyHover);
     connect(wsPanel_, &QuickChartItem::hoverEnded, cnrPanel_, &QuickChartItem::clearHover);
@@ -197,5 +176,5 @@ inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int distMin, cons
     // 一边是风速、一边是 CNR，本来就是两个量）。形制同上面的悬停联动：只吃不回发，不成环。
     connect(wsPanel_, &QuickChartItem::yViewChanged, cnrPanel_, &QuickChartItem::applyYView);
     connect(cnrPanel_, &QuickChartItem::yViewChanged, wsPanel_, &QuickChartItem::applyYView);
-    applyDistRange(); // 按初始参数立好两块面板的范围（面板出生即是可画的完整状态）
+    // 范围不用在这儿立：两块面板在自己的 ctor 里就把两轴量程定好了（出生即可画）。
 }
