@@ -484,10 +484,26 @@ protected:
         refresh();
     }
 
-    // ── 滚轮缩放（2026-09-23）────────────────────────────────────────────────
-    // 裸滚轮 = 两轴同缩；**Ctrl = 只横向、Shift = 只纵向**。
-    // 按**屏幕方向**绑而不是按语义绑：剖面图的横轴是风速、风羽图的横轴是时间，
-    // 让用户记每张图的轴语义是不讲理的，"Ctrl 管左右"到哪张图都成立。
+    // ── 滚轮缩放（2026-09-23；键位 2026-09-27 对调）──────────────────────────────
+    // 裸滚轮 = 两轴同缩；**Shift = 只横向、Ctrl = 只纵向**。
+    //
+    // 按**屏幕方向**绑而不是按语义绑：剖面图的横轴是风速、风羽图的横轴是时间，让用户记每张图的
+    // 轴语义是不讲理的，"Shift 管左右"到哪张图都成立。（这条原则从 09-23 就定了，没变。）
+    //
+    // **哪个键管左右**则在 09-27 对调过，理由是外部约定：
+    //   · `Shift ≡ 横向` 是 UI 里最硬的一类约定——Windows 资源管理器 / 浏览器 / Office /
+    //     VS Code / Figma / Photoshop / Inkscape，macOS 同样，Shift+滚轮一律是横向滚动。
+    //     原先 Shift = 只纵向，正顶着它来。
+    //   · `Ctrl+滚轮 ≡ 缩放`（浏览器页面缩放、资源管理器图标大小、Excel、VS Code 字号）也是强
+    //     关联，但它的语义是"把滚动改成缩放"、**不绑任何轴**；我们裸滚轮已经是缩放，Ctrl 遂是
+    //     空出来的那个键，拿去表示"只纵向"不违反任何既有关联。
+    //   · **CAD 不是这里的参照系**：SolidWorks / AutoCAD / Cadence 的视图等比，只缩一个轴会把
+    //     模型切变，它们根本没有单轴缩放。对的参照族是二维数据图与波形查看器。
+    //
+    // 顺带记下那个族里更主流的做法（没做，将来可叠加，不冲突）：**滚轮悬在哪根轴的刻度条上就只缩
+    // 那根轴**（Plotly / TradingView / Grafana / DevTools 性能面板）。零学习成本，代价是要在
+    // plotRect 之外的两条边带上加命中测试。
+    //
     // 锚点是鼠标位置（见 ChartAxis::zoomAt），不是绘图区中心。
     void wheelEvent(QWheelEvent *event) override
     {
@@ -507,14 +523,14 @@ protected:
         // 所以快速连滚是一路顺下去的，不会攒出一串要补播的动画。
         ChartAxis tx = xAxis_;
         ChartAxis ty = yAxis_;
-        const bool doX = !(mods & Qt::ShiftModifier);
-        const bool doY = !(mods & Qt::ControlModifier);
+        const bool doX = !(mods & Qt::ControlModifier); // Ctrl 摁住 ⇒ 不缩横轴 ⇒ 只纵向
+        const bool doY = !(mods & Qt::ShiftModifier);   // Shift 摁住 ⇒ 不缩纵轴 ⇒ 只横向
 
         // **两轴同缩时锁住横纵比**（2026-09-25 用户实看指出）：给同一个 factor 只是"理论上"
         // 比例不变——zoomAt 里有钳位，某一轴触界（到了 minSpan 或母矩形）就吃不下这个 factor，
         // 另一轴还在照吃，比例当场走形。纵轴的高度是固定网格、总比横轴先到顶，往外缩时尤其明显。
         // 所以先问两轴各自吃得下多少，取**更保守的那个**（离 1 更近的）一起用。
-        // Ctrl / Shift 是明确的单轴缩放，不参与联动。
+        // Shift / Ctrl 是明确的单轴缩放，不参与联动。
         double f = factor;
         if (doX && doY)
         {
