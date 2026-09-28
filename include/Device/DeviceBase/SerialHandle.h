@@ -54,7 +54,7 @@ public:
 struct SerialConn
 {
     // C 回调形状（对位 pcap_handler：不透明 user 指针 + 数据块，函数指针无捕获）。
-    using Handler = void (*)(void *user, const char *data, int len);
+    using Handler = void (*)(void *user, const char *data, int len, RxTime at);
 
     static constexpr int kChunkBytes = 256;  // 单轮最大读取上限（纯机制容量——协议数字不进本层，
                                              //   帧长归 policy 的 onRX 管）
@@ -83,7 +83,10 @@ struct SerialConn
             if (n < 0)
                 return -1;
             if (n > 0)
-                callback(user, buf, n);
+                // **到料时刻在这里盖**——libserialport 不提供任何时间戳（头文件里 time 只出现在
+                // timeout_ms 形参上），串口驱动也只在 FIFO 有货时抬一次手，逐字节时刻根本不存在。
+                // read_next 是"到一个字节就返回"，所以这一刻 ≈ 本块料**首字节**的到达时刻。
+                callback(user, buf, n, std::chrono::system_clock::now());
         }
         return -2;
     }
@@ -99,6 +102,15 @@ struct SerialConn
     // 新连接新缓冲，"跨会话残留"结构性不存在）。非原子：单线程独占的运行态不上跨线程的账
     // （onTX 不碰它）。
     QByteArray buffer;
+
+    // buffer[0] 那个字节的到料时刻 —— 摘帧时它就是**帧首字节**的时刻，即本族交给上层的 at。
+    // **不做波特率反推**（理论上 7B@9600 能算出首字节时刻，但那是拿模型当观测，断流、
+    // 驱动攒料、波特率填错都会让它悄悄飘掉——用户定：可靠性优先）。改用协议特性盖章：
+    // **头字节一换就重盖**（缓冲由空转非空 / 重同步左移 / 摘帧后余料），取当下这块料的时刻。
+    // 稳态下（read_next 一有字节就返回，7 字节分几块料进来）帧首那块料恰好带着帧首的时刻，
+    // 所以稳态零偏差。残余偏差只出现在"一块料里裹着多帧"——9600 波特下不会发生，
+    // 真发生了也不过是 7 ms 量级，明码接受。
+    RxTime headAt{};
 };
 
 // ============================================================
@@ -146,8 +158,8 @@ private:
     {
         // sink 返 true(exit) → 回调内置 break_ 标志：门面 loop 下一轮（≤kPollMs 边界）查到
         // 即返 -2（== clean）；置标志非阻塞、不中断本回调。
-        DataCallback feed = [&conn, &sink](const QByteArray &b) {
-            if (sink(conn, b))
+        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) {
+            if (sink(conn, b, at))
                 SerialConn::breakLoop(conn.get());
         };
         return SerialConn::loop(conn.get(), onChunk, &feed) == -2;
@@ -179,11 +191,11 @@ private:
     // sink，字节块零拷贝包成视图直交出口（视图寿命 = 本回调期，onRX append 进缓冲即深拷）。
     // 无前置判断：pcap 的 caplen != len 防截断是库特有双账，串口字节流 n 即真值；错误/超时
     // 已在门面 loop 壳内消化，本口仅于 n > 0 被调。
-    static void onChunk(void *user, const char *data, const int len)
+    static void onChunk(void *user, const char *data, const int len, const RxTime at)
     {
         // 视图生而 const：自出生即封写——非 const 访问 = detach 隐藏拷贝，编译期封死。
         const QByteArray view = QByteArray::fromRawData(data, len);
-        (*static_cast<DataCallback *>(user))(view);
+        (*static_cast<DataCallback *>(user))(view, at);
     }
 
     static constexpr unsigned kSendTimeoutMs = 500; // 写超时（7B@9600 约 7ms，宽裕）
@@ -198,20 +210,28 @@ private:
     //     上抛恒为恰一完整已过关帧，不裹尾。
     // 协议数字唯一住协议层：定长/帧头/校验和全在 PelcoFrame::kindOf 一口，本口零协议知识；
     // 进料粒度可以是 1 字节，组帧对读法零假设。缓冲住 conn（本官邸零成员）。
-    [[nodiscard]] RXRuling onRX(const QByteArray &chunk, std::shared_ptr<SerialConn> conn) override
+    // **到料时刻随头字节走**（2026-09-28）：`at` 是本块料的时刻，而上层要的是**帧首字节**的时刻。
+    // 三支里凡是换掉 buffer[0] 的（空缓冲进料 / 左移 / 摘帧后余料），都把 headAt 重盖成当下——
+    // 见 SerialConn::headAt 的长注：不反推波特率，只认观测。
+    [[nodiscard]] RXRuling onRX(const QByteArray &chunk, const RxTime at, std::shared_ptr<SerialConn> conn) override
     {
         QByteArray &buf = conn->buffer; // conn 因果必非空，本口自解不判
+        if (buf.isEmpty())
+            conn->headAt = at; // 新缓冲：首字节就在这块料里
         buf.append(chunk);
         if (buf.size() < PelcoFrame::Size)
             return {}; // 不足一帧：留缓冲等下次（"等"支——半帧头是合法在途，不许左移）
         if (!PelcoFrame::kindOf(buf)) // ≥7：判首窗（kindOf 自含长度门，整缓冲直喂）
         {
-            buf.remove(0, 1); // 首窗不过关：左移一字节即 Drop，下次进料再审
+            buf.remove(0, 1);  // 首窗不过关：左移一字节即 Drop，下次进料再审
+            conn->headAt = at; // 头字节换人 —— 新头的真实时刻无从观测，只能记当下
             return {};
         }
         const QByteArray frame = buf.first(PelcoFrame::Size); // 摘首帧：拷前 7；生而 const
+        const RxTime frameAt = conn->headAt;                  // 本帧首字节的时刻（先取后改）
         buf.remove(0, PelcoFrame::Size);                      // 左移 7：余料留缓冲随后续进料消化
-        return {RXRuling::Decode, false, frame}; // const 后 move 无益——COW 份额拷出即交
+        conn->headAt = at;                                    // 余料的新头：同上
+        return {RXRuling::Decode, false, frame, frameAt}; // const 后 move 无益——COW 份额拷出即交
     }
 
     // [主] TX 裁决：4B 词上 Pelco-D 信封成 7B 帧——构造 PelcoFrame 即组包，Encode 下行；

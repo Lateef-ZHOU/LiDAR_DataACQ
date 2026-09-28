@@ -459,13 +459,17 @@ private:
     // 派生层析构期间仍在跑——动态类型退回哪一层就派发到哪一层，纯虚即 purecall（判例"析构兜底
     // 路径上的虚函数不得纯虚"）。喂料是字节的族**默认原样交回**（采集卡族不做变换，DAQDevice 不必再写）；
     // 其余族默认不喂——云台族层以 final 覆写接管。
-    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw)
+    // `at` = **到料时刻**，由 Handle 层交上来（网口 = 内核盖的章、串口 = 帧首那块料的时刻，
+    // 见 RxTime 的长注）。常态灶从此**不再自己盖章**：链路末端盖的章会把内核缓冲、定时唤醒
+    // (to_ms)、线程调度的延迟全算进去，一批包还会被盖上几乎相同的时刻。
+    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, RxTime at)
     {
         if constexpr (std::is_same_v<FeedType, QByteArray>)
             return raw; // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节
         else
         {
             (void)raw;
+            (void)at;
             return std::nullopt;
         }
     }
@@ -484,10 +488,10 @@ private:
     // [worker] 裁决派发闭包（注入 handle_ 当其 onData，声明必须先于 handle_）。
     // 常态旁路 → 喂 + 判齐一口 → **CAS 摘状态（唯一一道闸）** → 携状态投递主线程（停表 +
     // 型号侧消费 + 促发全在主线程：表是 [主] 资产）。
-    const DataCallback dispatch_ = [this](const QByteArray &raw)
+    const DataCallback dispatch_ = [this](const QByteArray &raw, const RxTime at)
     {
         // ① 常态旁路：先于闲忙门，没在跑也照跑；交回的是**喂斗的那一口**（空 = 没有给斗的）
-        const auto fed = onStream(raw);
+        const auto fed = onStream(raw, at);
         if (!fed)
             return;
         auto st = run_.load();      // ② 状态促取：空 = idle 丢（CAS 要可写 expected，故非 const）

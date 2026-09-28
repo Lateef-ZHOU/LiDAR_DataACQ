@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <concepts>
 #include <functional>
 #include <memory>
@@ -10,11 +11,23 @@
 #include <QThread>
 #include "Device/DeviceBase/DeviceLog.h"
 
-// DataCallback — 字节出口词汇（lambda 类型擦除，字节-only）。两岗：
+// RxTime — **到料时刻**：这一口字节在链路上被观测到的时间。
+// **必须是墙钟**（system_clock），不能用 steady_clock：pcap 交的 `pkthdr->ts` 是内核在收包
+// 中断里盖的 `timeval`，本就是墙钟；两族的戳要能放在同一条时间轴上比较、要能变成 QDateTime
+// 落盘，混进单调钟就全废了。代价是墙钟会被 NTP 拨动——但旧代码本来就在用
+// QDateTime::currentMSecsSinceEpoch()，不是新增风险。
+//
+// **为什么要有这个量**（2026-09-28）：从前时间是在 `onStream` 里现盖的，那是**链路末端**，
+// 中间隔着内核缓冲、定时唤醒(to_ms)、线程调度——一批 11 个包会被盖上几乎相同的时刻。
+// 判据：**每一份观测的时刻 = 事件时刻 + 某个正延迟，既然都只会偏晚，那就取链路上最靠前
+// 的那一份**。网口的最靠前 = 网卡驱动盖的章；串口的最靠前 = 帧首字节那块料的到料时刻。
+using RxTime = std::chrono::system_clock::time_point;
+
+// DataCallback — 字节出口词汇（lambda 类型擦除，字节 + 到料时刻）。两岗：
 //   · onData_——Device 注入的上抛出口（Decode 动作的唯一消费点）；
 //   · connLoop 里的 C 桥 feed——喂 pcap_loop / SerialConn::loop 那种字节-only 的 C 回调
 //     （conn 随 feed 的捕获走到 Sink）。
-using DataCallback = std::function<void(const QByteArray &data)>;
+using DataCallback = std::function<void(const QByteArray &data, RxTime at)>;
 
 // RXRuling — RX 裁决结果：裁决归派生类，基类按裁决做标准动作（派生类零自发送）。
 // 每进料恰一裁决、恰一产物（Serial 成帧余帧留缓冲，随下次进料消化）：
@@ -40,6 +53,9 @@ struct RXRuling
     Act act = Drop;
     bool exit = false;
     QByteArray payload;
+    // 产物的到料时刻。**由 onRX 决定**——这正是两族唯一分叉的地方：pcap 原样透传内核给的章，
+    // 串口在成帧时交出"帧首字节那块料"的时刻。默认值只在 Drop/Reject 上出现（无人读）。
+    RxTime at{};
 };
 
 // TXRuling — TX 裁决结果（发送端对称裁决）：
@@ -94,7 +110,7 @@ public:
     // conn 由 connLoop 自己的形参带来（worker 全程有可靠句柄，无须 promote conn_——那个
     // atomic<weak> 是给主线程 send/isOpen 观测用的）。返 bool = 本帧是否裁定断连（exit），
     // connLoop 见 true 即自断（收 clean）。
-    using Sink = std::function<bool(std::shared_ptr<ConnT>, const QByteArray &)>;
+    using Sink = std::function<bool(std::shared_ptr<ConnT>, const QByteArray &, RxTime)>;
     Q_DISABLE_COPY(Handle)
 
     // 构造公开（抽象性由纯虚担保，不靠域拦——继承构造函数的可访问性取决于基类中的访问
@@ -248,7 +264,9 @@ private:
     // 两口皆收 shared_ptr 原物（谁用谁解）、判空不同：onRX 的 conn 因果必非空（句柄先于
     // loop 先于 dispatch）故不判；onTX 任意时刻可调、conn 真能为空，用 conn 组包的自己判
     // （Pcap），不用的压根不碰（Serial）。取材与运行态全在 conn，policy 不读 params_。
-    [[nodiscard]] virtual RXRuling onRX(const QByteArray &raw, std::shared_ptr<ConnT> conn) = 0;
+    // `at` = 这一口料的到料时刻（网口：内核盖的章；串口：本次 read 返回那一刻）。**两族在此分叉**：
+    // pcap 一口即一包，原样填进 RXRuling；串口一口是字节流碎片，要由成帧逻辑决定哪一口的时刻算数。
+    [[nodiscard]] virtual RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ConnT> conn) = 0;
     [[nodiscard]] virtual TXRuling onTX(const QByteArray &payload, std::shared_ptr<ConnT> conn) const = 0;
 
     // [worker] 裁决派发闭包本体（签名 = Sink；run 交 connLoop、回调时补上 conn）：
@@ -258,13 +276,13 @@ private:
     //   · Drop：无动作；
     //   · exit：返 true 让 connLoop 自断收 clean（连接层断连、不碰 run 收尾）。与 act
     //     正交：可 Decode/Reject/Drop 之后仍 return true。
-    const Sink dispatch_ = [this](std::shared_ptr<ConnT> conn, const QByteArray &raw) -> bool
+    const Sink dispatch_ = [this](std::shared_ptr<ConnT> conn, const QByteArray &raw, const RxTime at) -> bool
     {
-        const RXRuling r = onRX(raw, conn); // conn 由 connLoop 传入（worker 的可靠句柄）
+        const RXRuling r = onRX(raw, at, conn); // conn 由 connLoop 传入（worker 的可靠句柄）
         switch (r.act)
         {
         case RXRuling::Decode:
-            onData_(r.payload);
+            onData_(r.payload, r.at);
             break;
         case RXRuling::Reject:
             (void)connSend(conn, r.payload); // worker 直发——回发尽力而为，弃值即申告

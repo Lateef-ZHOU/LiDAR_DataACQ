@@ -154,8 +154,8 @@ private:
         // sink 返 true(exit) → 回调内 pcap_breakloop：置标志、本回调跑完后 pcap_loop 查标志
         // 爽退 -2（== clean）。回调内调 breakloop 合法（man page：safe in signal handler ⇒
         // 非阻塞、不中断本回调；"阻塞 read 不唤醒"caveat 只针对跨线程调用）。
-        DataCallback feed = [&conn, &sink](const QByteArray &b) {
-            if (sink(conn, b))
+        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) {
+            if (sink(conn, b, at))
                 pcap_breakloop(conn->p);
         };
         return pcap_loop(conn->p, -1, onPacket, reinterpret_cast<u_char *>(&feed)) == -2;
@@ -193,20 +193,26 @@ private:
         // 视图生而 const：自出生即封写。
         const QByteArray view = QByteArray::fromRawData(
             reinterpret_cast<const char *>(packet), static_cast<int>(pkthdr->caplen));
-        (*reinterpret_cast<DataCallback *>(user))(view);
+        // **内核盖的章**（pkthdr->ts，网卡驱动在收包回调里打的 timeval = 墙钟）：这是本链路上
+        // 最靠前的一份观测，比我们在任何一层现盖的都早——中间那些内核缓冲、定时唤醒、线程
+        // 调度产生的延迟，从此都被这个戳挡在时间轴之外。
+        (*reinterpret_cast<DataCallback *>(user))(
+            view, std::chrono::system_clock::from_time_t(pkthdr->ts.tv_sec) +
+                      std::chrono::microseconds{pkthdr->ts.tv_usec});
     }
 
     // ══ 协议决策层（RX/TX 两口——政策面：懂协议，不碰句柄；取材于 conn，不读 params_）══
 
     // [worker] RX 裁决：switch (kindOf) 只做种类分派——字段级筛选是 BPF 滤器的唯一岗
     // （buildFilter 申告），放行的都是要的，此处不重复判字段。
-    [[nodiscard]] RXRuling onRX(const QByteArray &raw, std::shared_ptr<PcapConn> conn) override
+    // 本族一口即一包，`at` 就是这一包的到达时刻 —— **原样透传**，不加工。
+    [[nodiscard]] RXRuling onRX(const QByteArray &raw, const RxTime at, std::shared_ptr<PcapConn> conn) override
     {
         switch (kindOf(raw)) // conn 因果必非空（句柄→loop→dispatch），本口自解不判
         {
         case FrameKind::UDPDatagram:
             // 解码 = 拆 UDP 信封取载荷（bodyView 视图——基类同步上抛，寿命恰好覆盖）。
-            return {RXRuling::Decode, false, UDPDatagram(raw).bodyView()};
+            return {RXRuling::Decode, false, UDPDatagram(raw).bodyView(), at};
         case FrameKind::ARPRequest:
             // 被问作答（tpa == 本机由 BPF 预滤担保）= Reject 形态：不上抛、回发应答，
             // 应答身份 = 本机 MAC。

@@ -369,16 +369,19 @@ private:
     // ——限频属于"这张图想看多细"，那是图的事；常态灶只负责把解出来的每一格都交出去。
     // （2026-09-16 曾把实测角写进继承来的 PanTiltModel 当"实时位形"；零读者，随继承一并删除。）
     // **final 的代价**：官邸不再能覆写常态灶；型号的额外解析（如 MCZT 的 BIT 报警日志）在 decodeStream 里做。
-    [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw) final
+    [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw, const RxTime at) final
     {
         ++rxRaw_; // ⚠探针：**每一口上行都算**，分母在这儿（见 probeRx）
         auto pose = decodeStream(raw);
         if (!pose)
             return std::nullopt;
-        // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
+        // **时间戳不再现盖**（2026-09-28）：`at` 是 Handle 层交上来的到料时刻——网口是网卡驱动
+        // 在收包回调里盖的章，串口是帧首那块料的时刻。从前在这里盖章盖的是**链路末端**，把内核
+        // 缓冲、定时唤醒(to_ms)、线程调度的延迟全算进去了，一批包还会被盖上几乎相同的时刻。
+        // 世界角换算要读 mounting_ [主]，故仍投回主线程再算。
         // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
-        const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-        probeRx();
+        const double tSec = std::chrono::duration<double>(at.time_since_epoch()).count();
+        probeRx(at);
 
         // ── 显示投递：**不设任何节流**（2026-09-28 用户裁定：此问题暂当不存在）────────────
         // 本口曾两度加装节流（在途 ≤ 32 格 / 攒批 + 单发在途），**两个都已删除，因为病因被证伪了**：
@@ -409,13 +412,17 @@ private:
     //   包率只有一半               ⇒ 上游丢或压，再去拿 pkthdr->ts / pcap_stats 细分
     // **最大间隔**那一项专门看批量投递：`to_ms=100` 会让包成批到达（一批约 20 个，间隔 ~100 ms），
     // 那会把本该相隔 5 ms 的采样盖上几乎相同的时间戳 —— 横轴口径问题，与延迟是两件事。
-    void probeRx()
+    // **间隔改用 at 量**（2026-09-28 ts 串通后）：从前量的是"两次**交到我们手上**的间隔"，
+    // 那会把 to_ms 的批量投递算进去（实测 113 ms）；现在量的是"两包**真正到达网卡**的间隔"，
+    // 稳态下应当回落到上报周期 ~10 ms 附近 —— **这一项本身就是 ts 是否生效的验收指标**。
+    // 统计窗仍用 steady_clock：它量的是我们自己这一侧过了多久，与链路无关，不受墙钟拨动影响。
+    void probeRx(const RxTime at)
     {
         using namespace std::chrono;
         const auto now = steady_clock::now();
         if (rxLast_.time_since_epoch().count() != 0)
-            rxMaxGapMs_ = std::max(rxMaxGapMs_, duration<double, std::milli>(now - rxLast_).count());
-        rxLast_ = now;
+            rxMaxGapMs_ = std::max(rxMaxGapMs_, duration<double, std::milli>(at - rxLast_).count());
+        rxLast_ = at;
         ++rxCount_;
         if (rxWindow_.time_since_epoch().count() == 0)
             rxWindow_ = now;
@@ -527,7 +534,7 @@ private:
     }
 
     // ══ ⚠ 诊断探针的账本（2026-09-28，定位完连同 probeRx / plotAngles 里那一块一起删）══
-    std::chrono::steady_clock::time_point rxLast_{};   // [worker] 上一包到达时刻
+    RxTime rxLast_{};                                  // [worker] 上一包**真正到达**的时刻（内核/帧首盖的章）
     std::chrono::steady_clock::time_point rxWindow_{}; // [worker] 本统计窗起点
     int rxRaw_ = 0;   // [worker] 上行包（分母）
     int rxCount_ = 0; // [worker] 其中解出位形的
