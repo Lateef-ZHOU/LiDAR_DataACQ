@@ -304,7 +304,10 @@ public:
     static constexpr int kXTickTarget = 6; // 目标刻度条数（按 nice step 取整后略有出入）
     static constexpr int kYTickTarget = 8;
 
-    explicit QuickChartItem(QQuickItem *parent = nullptr) : QQuickItem(parent)
+    // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
+    // 所以走构造函数当 const 成员（仓库规矩：基类 protected 只放 const 数据）。
+    explicit QuickChartItem(const double cellMinPx, const int bandExp, QQuickItem *parent = nullptr)
+        : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1)
     {
         setFlag(ItemHasContents, true);
         setAcceptHoverEvents(true);
@@ -396,8 +399,28 @@ protected:
     // 插值多少都是连续的，所以开着好看。这是个数据成员不是虚函数：子类 ctor 里设一次就完了。
     bool animateZoom_ = true;
 
+    // 一个格子至少占多少像素 / 档位带宽 2^bandExp 倍。出生即定（见 ctor）。
+    const double cellMinPx_;
+    const int bandExp_;
+
     bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
+
+    // 「≥ need 的最小 2^(bandExp_·k)」，k 可以是负数。need 非正或非有限时交 1。
+    // **不设下限 1**：风羽图的原生单位是秒与门、1 以下没意义，但折线的单位同样是秒而数据是
+    // 100 Hz，桶长 0.125 s 才合理。"单位本身不可分"（门）由调用方自己 max(1, …)——那是调用方
+    // 的量纲知识，不是本函数的。
+    [[nodiscard]] double stepAtLeast(const double need) const
+    {
+        if (!std::isfinite(need) || !(need > 0.0))
+            return 1.0;
+        return std::exp2(bandExp_ * std::ceil(std::log2(need) / bandExp_));
+    }
+    // 「每像素几个单位」×「一格至少几像素」=「一格至少几个单位」，再向上取到档位。
+    [[nodiscard]] double binFor(const double unitsInView, const double plotPx) const
+    {
+        return (unitsInView > 0.0 && plotPx > 0.0) ? stepAtLeast(unitsInView * cellMinPx_ / plotPx) : 1.0;
+    }
 
     // 数据 / 范围变了：几何与文字都要重来。
     void refresh()
@@ -428,8 +451,8 @@ protected:
     //
     // **为什么这回是「反摸」也认**：09-27 拒掉回调、改成传参，理由是"报的人当场就知道答案"。
     // 那条对**事实**成立；界不是事实。区别写死在这儿，免得两条判例将来打架。
-    [[nodiscard]] virtual std::pair<double, double> boundsX(double lo, double hi, double plotPx) const = 0;
-    [[nodiscard]] virtual std::pair<double, double> boundsY(double lo, double hi, double plotPx) const = 0;
+    [[nodiscard]] virtual std::pair<double, double> boundsX(double lo, double hi) const = 0;
+    [[nodiscard]] virtual std::pair<double, double> boundsY(double lo, double hi) const = 0;
 
     // ── 跨度上限：**满视口下的界宽**（2026-09-28 用户定的那个概念）─────────────────────
     // 「满视口」= **假定**视口恰等于数据全幅时算出来的界。注意是"假定"——它只拿来算界，
@@ -443,8 +466,23 @@ protected:
     // **和上面那两口是两个问题，别合并**：上限要稳（所以问满视口），位置边框要跟着缩放变细
     // （所以问当前区间），否则细缩放后两端会一直挂着粗档的那截空白。
     // 两者在满视口那一点自动对齐：跨度 = 上限时 `bounds*` 交回的正是满视口的界本身。
-    [[nodiscard]] virtual double fullSpanX(double plotPx) const = 0;
-    [[nodiscard]] virtual double fullSpanY(double plotPx) const = 0;
+    [[nodiscard]] virtual double fullSpanX() const = 0;
+    [[nodiscard]] virtual double fullSpanY() const = 0;
+
+    // ── 格子该多大：**基类算，子类只说要几个单位**（2026-09-28 用户定，从 ChartThinning 收上来）──
+    // 「一个格子占几个原生单位」= 把「一个格子至少 cellMinPx 像素」这条**布局**要求，按当前的
+    // 「单位/像素」换算过去，再向上取到档位。原生单位是什么由调用方定——横向多是秒、纵向是门。
+    //
+    // **为什么归基类**：它要的两样（绘图区像素、图元的最小像素尺寸）都是**画布的事**，
+    // 子类只是被迫把 plotPx 接下来再传回去。收上来之后 boundsX / fullSpanX 的那个形参就没了
+    // ——那正是用户说的「上下层来回串接」。子类那头从此只写 `binX(跨度)`，不再重复两个常量。
+    //
+    // **档位带的读法**：声明「一个图元可接受的像素范围」，幂次是推出来的——想要 [50, 200) px
+    // 就传 (50, 2)，因为 2 = log2(200/50)。结构上因此钉死「格子是 2 的幂」，而那正是要的：
+    //   · **2 的幂 ⇒ 格子嵌套**：跨一档，每格精确裂成两格 / 两格精确并成一格 ⇒ 缩放丝滑；
+    //   · **×q 与 ÷q 在二进制浮点里精确**（只改指数位）⇒ 分格算不出误差，整数坐标域不必要。
+    [[nodiscard]] double binX(const double unitsInView) const { return binFor(unitsInView, plotRect().width()); }
+    [[nodiscard]] double binY(const double unitsInView) const { return binFor(unitsInView, plotRect().height()); }
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
@@ -492,13 +530,13 @@ protected:
     void askAndApplyBounds(const QRectF &r)
     {
         // ① 缩放钳位：跨度压到**满视口下的界宽**。这一步与当前区间无关 ⇒ 不会反过来影响②。
-        xAxis_.capSpan(fullSpanX(r.width()));
-        yAxis_.capSpan(fullSpanY(r.height()));
+        xAxis_.capSpan(fullSpanX());
+        yAxis_.capSpan(fullSpanY());
         // ② 移动钳位：按**压过之后**的区间问界。跨度此刻已定，问出来的界就不会再被改动
         //    ⇒ **一趟走完，没有迭代**。（跟随态下跨度恰等于上限，于是这一问交回的正是满视口
         //    的界，applyBounds 贴上去精确吻合，不会出现"满视口了还能左右滑一点"。）
-        const auto [xLo, xHi] = boundsX(xAxis_.lo, xAxis_.hi, r.width());
-        const auto [yLo, yHi] = boundsY(yAxis_.lo, yAxis_.hi, r.height());
+        const auto [xLo, xHi] = boundsX(xAxis_.lo, xAxis_.hi);
+        const auto [yLo, yHi] = boundsY(yAxis_.lo, yAxis_.hi);
         xAxis_.applyBounds(xLo, xHi);
         yAxis_.applyBounds(yLo, yHi);
     }
@@ -554,8 +592,8 @@ protected:
         // 满视口下的界宽与当前区间无关 ⇒ 恒定 ⇒ 这一问一步到位，缩放链上没有任何回头路。
         const double ax = tx.fromPixel(p.x(), r.left(), r.right());
         const double ay = ty.fromPixel(p.y(), r.bottom(), r.top()); // 纵轴像素上小下大
-        const double fullX = fullSpanX(r.width());
-        const double fullY = fullSpanY(r.height());
+        const double fullX = fullSpanX();
+        const double fullY = fullSpanY();
 
         double f = factor;
         if (doX && doY)
@@ -582,14 +620,14 @@ protected:
         {
             tx.zoomAt(ax, f);
             tx.follow = false;
-            const auto [bLo, bHi] = boundsX(tx.lo, tx.hi, r.width());
+            const auto [bLo, bHi] = boundsX(tx.lo, tx.hi);
             tx.slideIntoLimits(bLo, bHi);
         }
         if (doY)
         {
             ty.zoomAt(ay, f);
             ty.follow = false;
-            const auto [bLo, bHi] = boundsY(ty.lo, ty.hi, r.height());
+            const auto [bLo, bHi] = boundsY(ty.lo, ty.hi);
             ty.slideIntoLimits(bLo, bHi);
         }
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);

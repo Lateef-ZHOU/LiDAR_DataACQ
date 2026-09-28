@@ -93,17 +93,17 @@ public:
 
 protected:
     // 界恒定：横轴是型号宪法给的量程、纵轴是高度网格全长，都不随数据 / 视口 / 像素变。
-    [[nodiscard]] std::pair<double, double> boundsX(double, double, double) const override
+    [[nodiscard]] std::pair<double, double> boundsX(double, double) const override
     {
         return {static_cast<double>(valLo_), static_cast<double>(valHi_)};
     }
-    [[nodiscard]] std::pair<double, double> boundsY(double, double, double) const override
+    [[nodiscard]] std::pair<double, double> boundsY(double, double) const override
     {
         return {0.0, rowCount_ * distPerBin_};
     }
     // 界与视口、像素都无关 ⇒ 「满视口下的界宽」就是界宽本身。
-    [[nodiscard]] double fullSpanX(double) const override { return static_cast<double>(valHi_ - valLo_); }
-    [[nodiscard]] double fullSpanY(double) const override { return rowCount_ * distPerBin_; }
+    [[nodiscard]] double fullSpanX() const override { return static_cast<double>(valHi_ - valLo_); }
+    [[nodiscard]] double fullSpanY() const override { return rowCount_ * distPerBin_; }
 
     // 悬停：把高度吸附到最近的一个距离门，读出该门的值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataY) const override

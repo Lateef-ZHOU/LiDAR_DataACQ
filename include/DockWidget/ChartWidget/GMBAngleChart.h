@@ -92,20 +92,20 @@ protected:
     // 界 = **最后一点往回推一个窗**（不是"最早那点到最晚那点"）：窗没灌满时也该显示整扇窗，
     // 否则头几秒里横轴会随着点数增长不停伸缩。**本图的界与视口、像素都无关**——折线图元只有
     // 1.5 px 宽，没有风羽图那种"图元画在桶心、桶心可能越过最后一个时间戳"的问题。
-    [[nodiscard]] std::pair<double, double> boundsX(double, double, double) const override
+    [[nodiscard]] std::pair<double, double> boundsX(double, double) const override
     {
         const QList<QPointF> &pts = series_[0].points;
         const double now = pts.isEmpty() ? QDateTime::currentMSecsSinceEpoch() / 1000.0 : pts.constLast().x();
         return {now - kWindowSec, now};
     }
     // 纵轴恒是 0~360°（见类注：pan-tilt 模型下高度角不会出 0~90，协议俯仰那 2° 画出界可接受）。
-    [[nodiscard]] std::pair<double, double> boundsY(double, double, double) const override
+    [[nodiscard]] std::pair<double, double> boundsY(double, double) const override
     {
         return {kAngleLo, kAngleHi};
     }
     // 本图的界与视口、像素都无关 ⇒ 「满视口下的界宽」就是界宽本身，两个问题合成一个答案。
-    [[nodiscard]] double fullSpanX(double) const override { return kWindowSec; }
-    [[nodiscard]] double fullSpanY(double) const override { return kAngleHi - kAngleLo; }
+    [[nodiscard]] double fullSpanX() const override { return kWindowSec; }
+    [[nodiscard]] double fullSpanY() const override { return kAngleHi - kAngleLo; }
 
     // 吸附到最近的采样点，给出该时刻的四个值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataX) const override

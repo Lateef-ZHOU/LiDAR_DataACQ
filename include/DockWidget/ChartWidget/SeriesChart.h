@@ -51,7 +51,9 @@ public:
         QList<QPointF> points;
     };
 
-    explicit SeriesChart(QQuickItem *parent = nullptr) : QuickChartItem(parent) {}
+    // **折线族的格子政策：一个像素列**（档位带 [1 px, 2 px)）。整族共用，所以写在这儿
+    // 而不是每片叶子各写一遍——叶子只管自己的数据，不管"一根线要占几个像素"。
+    explicit SeriesChart(QQuickItem *parent = nullptr) : QuickChartItem(1.0, 1, parent) {}
 
 protected:
     QList<Series> series_;
@@ -112,7 +114,7 @@ private:
     // 一两个像素里，删掉不影响接续。
     //
     // **桶长 = 2 的幂，锚在绝对零点**（2026-09-27 第二改，与风羽图统一，公式共用
-    // `ChartThinning::unitsPerBin`）。原先是「恰好 1 像素、锚在视口 lo」，改掉买到两样：
+    // 基类的 `binX`，政策在本类 ctor 里声明）。原先是「恰好 1 像素、锚在视口 lo」，改掉买到两样：
     //   · **平移不抖**：桶边界不随视口走 ⇒ 每个桶选中的是哪两点与视口位置无关。原先边界跟着
     //     `lo` 滑，平移时每桶的代表点一直在换人，折线有 ≤1 px 的微颤。
     //   · **三处抽稀收敛成一个式子**：横向折线 / 横向风羽 / 纵向风羽，只差「每桶取几个」
@@ -135,9 +137,7 @@ private:
     // "我知道今天谁会用"上。
     void thin(const QList<QPointF> &pts, const QRectF &r)
     {
-        constexpr int kPerBin = 2;         // 首 / 末
-        constexpr double kCellMinPx = 1.0; // 一个桶至少占一个像素
-        constexpr int kBandExp = 1;        // 档位带 [1 px, 2 px)
+        constexpr int kPerBin = 2; // 首 / 末（图元要连成线）
         const double plotPx = r.width();
         const double span = xAxis_.hi - xAxis_.lo;
         const bool tooSparse = !(plotPx > 0.0) || !(span > 0.0) || pts.size() <= kPerBin * static_cast<int>(plotPx);
@@ -155,7 +155,7 @@ private:
                 pick_[i] = i;
             return;
         }
-        const double binWidth = ChartThinning::unitsPerBin(span, plotPx, kCellMinPx, kBandExp);
+        const double binWidth = binX(span); // 格子政策（1 px 一档）在 SeriesChart 的 ctor 里声明过
         // 位置交 NaN = 断点：折线在此断开。本图的 NaN 长在 **y** 上（世界角反解够不着），
         // 而分桶只看 x，所以这里把"y 无效"翻译成"位置无效"交给它。
         ChartThinning::thinIrregular(

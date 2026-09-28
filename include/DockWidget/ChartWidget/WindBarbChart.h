@@ -1,6 +1,6 @@
 #pragma once
 #include <utility>
-#include "ChartThinning.h" // stepAtLeast / unitsPerBin（自由函数，不进基类）
+#include "ChartThinning.h" // thinIrregular / thinRegular（自由函数；桶长归基类的 binX/binY）
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -96,7 +96,8 @@ class WindBarbItem final : public QuickChartItem
 {
     Q_OBJECT
 public:
-    explicit WindBarbItem(const WindBarbConfig &cfg) : cfg_(cfg)
+    // **格子政策交给基类**（2026-09-28）：一根风羽的独占方块下限、以及档位带宽。
+    explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
     {
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
@@ -176,14 +177,13 @@ private:
     // f(跨度)=桶长 与 g(桶长)=界 都单调不减 ⇒ 缩放到头那点上 V(k+1) = min(1.25·V(k), E(V(k)))
     // 单调不减；又 E ≤ 跨度 + 2·桶长 且 桶长 ≤ 2^kBandExp·1.25·E·kBarbCellMinPx/px
     // ⇒ **E ≤ 1.30 × 数据跨度**，两三下就停。（回头重算才是环，见 80efe49 的提交信息。）
-    [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi,
-                                                   const double plotPx) const override
+    [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
-        if (count_ <= 0 || !(hi > lo) || !(plotPx > 0.0))
+        if (count_ <= 0 || !(hi > lo))
             return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（applyBounds 会跳过）
         const double t0 = time_[slotAt(0)];          // 环里最老的一列
         const double t1 = time_[slotAt(count_ - 1)]; // 列按时间升序追加
-        const double bin = ChartThinning::unitsPerBin(hi - lo, plotPx, kBarbCellMinPx, kBandExp);
+        const double bin = binX(hi - lo); // 原生单位 = 秒
         // 用 floor(t1/bin)+1 而不是 ceil(t1/bin)：t1 正好落在桶边界上时 ceil 交的是**这根风羽
         // 所在桶的左沿**，比桶心还早半个桶——与原 bug 一模一样，且只偶发，查起来很烦。
         const double xLo = std::floor(t0 / bin) * bin;
@@ -193,14 +193,13 @@ private:
 
     // 纵向同一套，原生单位换成**门**：第 j 桶覆盖门 [j·gpb, (j+1)·gpb)、桶心在
     // 门 j·gpb + (gpb−1)/2，故桶的上下沿各离桶心半个桶。
-    [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi,
-                                                   const double plotPx) const override
+    [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
         const int H = cfg_.heightBins;
-        if (!heightSet_ || H < 1 || !(hi > lo) || !(plotPx > 0.0) || !(std::abs(gateM_) > 0.0))
+        if (!heightSet_ || H < 1 || !(hi > lo) || !(std::abs(gateM_) > 0.0))
             return {lo, hi};
-        const int gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(
-                                        (hi - lo) / std::abs(gateM_), plotPx, kBarbCellMinPx, kBandExp)));
+        // max(1, …)：「门不可再分」是本轴的量纲知识，不是 binY 的。
+        const int gpb = std::max(1, static_cast<int>(binY((hi - lo) / std::abs(gateM_))));
         const int lastBin = (H - 1) / gpb;
         const double yLo = height0_ - 0.5 * gateM_;
         const double yHi = height0_ + ((lastBin + 1.0) * gpb - 0.5) * gateM_;
@@ -214,30 +213,28 @@ private:
     // 桶长要问两次：第一次用数据全幅，第二次用"含了外扩的全幅"——外扩本身可能把跨度顶过一条
     // 档位线。**这两问都只吃数据与像素、不吃视口**，所以它不是反馈、只是一个纯函数算两步。
     // 残余：第二次之后仍可能差一档（粗估 ~1%），表现是满视口时最外侧那根被切掉一点。
-    [[nodiscard]] double fullSpanX(const double plotPx) const override
+    [[nodiscard]] double fullSpanX() const override
     {
-        if (count_ <= 0 || !(plotPx > 0.0))
+        if (count_ <= 0)
             return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
         const double t0 = time_[slotAt(0)];
         const double t1 = time_[slotAt(count_ - 1)];
         const double d = t1 - t0;
         if (!(d > 0.0))
             return 0.0;
-        double bin = ChartThinning::unitsPerBin(d, plotPx, kBarbCellMinPx, kBandExp);
-        bin = ChartThinning::unitsPerBin(d + 2.0 * bin, plotPx, kBarbCellMinPx, kBandExp);
+        double bin = binX(d);
+        bin = binX(d + 2.0 * bin);
         return (std::floor(t1 / bin) + 1.0) * bin - std::floor(t0 / bin) * bin;
     }
 
     // 纵向同理，原生单位是**门**；门数固定，所以"满视口"就是整根廓线。
-    [[nodiscard]] double fullSpanY(const double plotPx) const override
+    [[nodiscard]] double fullSpanY() const override
     {
         const int H = cfg_.heightBins;
-        if (!heightSet_ || H < 1 || !(plotPx > 0.0) || !(std::abs(gateM_) > 0.0))
+        if (!heightSet_ || H < 1 || !(std::abs(gateM_) > 0.0))
             return 0.0;
-        int gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(static_cast<double>(H), plotPx,
-                                                                         kBarbCellMinPx, kBandExp)));
-        gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(H + 2.0 * gpb, plotPx, kBarbCellMinPx,
-                                                                     kBandExp)));
+        int gpb = std::max(1, static_cast<int>(binY(static_cast<double>(H))));
+        gpb = std::max(1, static_cast<int>(binY(H + 2.0 * gpb)));
         // 界 = 首桶下沿到末桶上沿（见 boundsY）⇒ 共 (末桶号 + 1)·gpb 个门宽。
         return static_cast<double>(((H - 1) / gpb + 1) * gpb) * std::abs(gateM_);
     }
@@ -253,8 +250,8 @@ private:
     // 格子长宽比最坏也差这么多。
     static constexpr int kBandExp = 2;
 
-    // 桶长两处都走公用的 `ChartThinning::unitsPerBin(单位数, 像素, 最小px, 幂次)`
-    // （2026-09-27 搬出去，理由见 ChartThinning.h 的头注）。本类只管交自己的两个常量。
+    // 桶长四处都走基类的 `binX/binY(单位数)`（2026-09-28 收上去）：格子的像素政策
+    // （下面这两个常量）在 ctor 里一次交给基类，此后本类只说"我要几个单位"。
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
     // 写一根风羽，返回写入的顶点数
@@ -469,7 +466,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
     // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
-    const double binSec = ChartThinning::unitsPerBin(span, plot.width(), kBarbCellMinPx, kBandExp); // 单位 = 秒
+    const double binSec = binX(span); // 原生单位 = 秒
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 选列：**每桶留首列**，由公用的 ChartThinning::thinIrregular 做 ─────────────────
@@ -494,9 +491,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 与横向同一个式子，只是原生单位换成**门**：视口里有 ySpan/gateM 个门。
     // **max(1, …) 在这儿不在 stepAtLeast 里**：「门不可再分」是本轴的量纲知识，不是那个函数的
     //（横向的秒就可以分到 0.125 s）。少了它，桶长取 0 会让下面的 `hb += gatesPerBin` 死循环。
-    const int gatesPerBin = std::max(
-        1, static_cast<int>(ChartThinning::unitsPerBin(ySpan / std::abs(gateM_), plot.height(), kBarbCellMinPx,
-                                                       kBandExp)));
+    const int gatesPerBin = std::max(1, static_cast<int>(binY(ySpan / std::abs(gateM_))));
     // 选门：**规整序列**（位置 = height0_ + k·gateM_）⇒ 不必逐个比高度，两个下标算出来就完了。
     //（2026-09-27 换掉原先那两行 `while (height_[v0] < yAxis_.lo) ++v0;` —— 同一个函数里
     //  门距已经假设了等差，那两行又当它不等差，自相矛盾。数组本身同日删除。）
