@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <QList>
 #include <QByteArray>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <vector>
 #include "Device/GMBCollector.h"          // 族级具体收集器（喂位形、判静止且到位）
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
@@ -375,9 +377,43 @@ private:
         // 时间戳盖在收到这一口的工作线程上（排队到主线程会晚）；世界角换算要读 mounting_ [主]，故投回主线程再算。
         // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
         const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+        probeRx();
         QMetaObject::invokeMethod(
             this, [this, tSec, p = *pose] { plotAngles(tSec, p); }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
+    }
+
+    // ══ ⚠ 诊断探针（2026-09-28 加，查"实机已停、图上还在跑好几秒"；定位完就删）═══════════
+    // **两端各量一个数，就能把积压定位在时间戳的哪一侧**（时间戳盖在上面那行、worker 上）：
+    //   · [worker] 包率与到达节奏 —— 上游（Npcap 内核缓冲 / 批量投递）的账；
+    //   · [主]     队列滞后 = 落图那一刻 − 盖戳那一刻 —— 下游（主线程事件队列）的账。
+    // 判读：
+    //   包率 ≈ 协议标称 & 滞后大    ⇒ 积压在主线程队列
+    //   包率 ≈ 协议标称 & 滞后 ≈ 0  ⇒ 两头都不积压，延迟另有来源
+    //   包率只有一半               ⇒ 上游丢或压，再去拿 pkthdr->ts / pcap_stats 细分
+    // **最大间隔**那一项专门看批量投递：`to_ms=100` 会让包成批到达（一批约 20 个，间隔 ~100 ms），
+    // 那会把本该相隔 5 ms 的采样盖上几乎相同的时间戳 —— 横轴口径问题，与延迟是两件事。
+    void probeRx()
+    {
+        using namespace std::chrono;
+        const auto now = steady_clock::now();
+        if (rxLast_.time_since_epoch().count() != 0)
+            rxMaxGapMs_ = std::max(rxMaxGapMs_, duration<double, std::milli>(now - rxLast_).count());
+        rxLast_ = now;
+        ++rxCount_;
+        if (rxWindow_.time_since_epoch().count() == 0)
+            rxWindow_ = now;
+        const double elapsed = duration<double>(now - rxWindow_).count();
+        if (elapsed < 10.0)
+            return;
+        this->log().post(QStringLiteral("⚠探针 [worker] 上行 %1 包 / %2 s = %3 包/s，最大到达间隔 %4 ms")
+                             .arg(rxCount_)
+                             .arg(elapsed, 0, 'f', 1)
+                             .arg(rxCount_ / elapsed, 0, 'f', 1)
+                             .arg(rxMaxGapMs_, 0, 'f', 1));
+        rxCount_ = 0;
+        rxMaxGapMs_ = 0.0;
+        rxWindow_ = now;
     }
 
     // [worker] **型号该填**：一口上行 → 实测位形（云台系）。
@@ -444,11 +480,42 @@ private:
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）；换不出则记 NaN，曲线断开。
     void plotAngles(const double tSec, const PanTiltModel &pose)
     {
+        // ⚠ 诊断探针（见 probeRx）：从 worker 盖戳到此刻落图，中间隔了多久 = 主线程队列的积压。
+        {
+            const double lagMs = (QDateTime::currentMSecsSinceEpoch() / 1000.0 - tSec) * 1000.0;
+            plotMaxLagMs_ = std::max(plotMaxLagMs_, lagMs);
+            plotSumLagMs_ += lagMs;
+            ++plotCount_;
+            if (!plotWindow_.isValid())
+                plotWindow_.start();
+            if (plotWindow_.elapsed() >= 10000)
+            {
+                this->log().post(QStringLiteral("⚠探针 [主] 落图 %1 次 / %2 s，队列滞后 平均 %3 ms，最大 %4 ms")
+                                     .arg(plotCount_)
+                                     .arg(plotWindow_.elapsed() / 1000.0, 0, 'f', 1)
+                                     .arg(plotCount_ ? plotSumLagMs_ / plotCount_ : 0.0, 0, 'f', 1)
+                                     .arg(plotMaxLagMs_, 0, 'f', 1));
+                plotCount_ = 0;
+                plotSumLagMs_ = 0.0;
+                plotMaxLagMs_ = 0.0;
+                plotWindow_.restart();
+            }
+        }
         constexpr double nan = std::numeric_limits<double>::quiet_NaN();
         const auto world = this->worldOf(pose);
         angleChart_.append(tSec, pose.pan(), pose.tilt(), world ? world->azimuth() : nan,
                            world ? world->elevation() : nan);
     }
+
+    // ══ ⚠ 诊断探针的账本（2026-09-28，定位完连同 probeRx / plotAngles 里那一块一起删）══
+    std::chrono::steady_clock::time_point rxLast_{};   // [worker] 上一包到达时刻
+    std::chrono::steady_clock::time_point rxWindow_{}; // [worker] 本统计窗起点
+    int rxCount_ = 0;
+    double rxMaxGapMs_ = 0.0;
+    QElapsedTimer plotWindow_; // [主]
+    int plotCount_ = 0;
+    double plotSumLagMs_ = 0.0;
+    double plotMaxLagMs_ = 0.0;
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
     GMBAngleChart angleChart_{this->log().poster()};
