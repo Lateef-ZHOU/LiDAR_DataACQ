@@ -36,6 +36,7 @@ Item {
 
         // ── 右栏：分区自上而下 + 日志垫底，整栏一起滚 ──
         ScrollView {
+            id: rail
             Layout.fillHeight: true
             Layout.preferredWidth: 400
             contentWidth: availableWidth
@@ -43,6 +44,9 @@ Item {
 
             ColumnLayout {
                 width: parent.width
+                // **至少铺满视口**：分区都收起来时多出来的高度才有地方去——去日志那块（它是
+                // 唯一 fillHeight 的）。分区展开撑过视口时这个 max 不起作用，回到正常滚动。
+                height: Math.max(implicitHeight, rail.availableHeight)
                 spacing: 8
 
                 Repeater {
@@ -55,9 +59,8 @@ Item {
                     }
                 }
 
+                // 弹簧在它自己身上（Layout.fillHeight，见 LogSection.qml），不必再垫底。
                 LogSection { Layout.fillWidth: true; log: page.log }
-
-                Item { Layout.fillHeight: true } // 垫底，把分区顶到上方
             }
         }
     }
