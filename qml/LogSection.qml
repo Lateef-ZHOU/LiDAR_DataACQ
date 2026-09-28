@@ -3,13 +3,18 @@
 //
 // 环只有 50 条，每来一条整份重取（DeviceLog::lines）比维护一个增量模型便宜。
 //
-// **2026-09-28 用户三条要求，一次做完**：
+// **2026-09-28 用户三条要求**：
 //   ① 内容可选中、可复制 —— 从前是 ListView + Text 委托，一个字都选不了。
 //      改成**一整块只读 TextArea**（全部行 join 成一段），于是选中可以**跨行**、Ctrl+C 直接走。
 //      逐行 TextEdit 也能选，但选不过行界，对日志没用。
-//   ② 滚轮看历史 —— ScrollView 自带；并且**只在贴底时才自动滚到底**，用户往回翻时不打断他。
+//   ② 滚轮看历史 —— Flickable 自带；并且**只在贴底时才自动滚到底**，用户往回翻时不打断他。
 //   ③ 最小高度 + 弹簧 —— 见下面的 Layout.fillHeight / minimumHeight：别的分区一收起来，
 //      多出来的高度全归日志。
+//
+// **用 Flickable + TextArea.flickable，不用 ScrollView**（同日第二版，第一版栽了两处）：
+//   · 内容短时 ScrollView 把 TextArea 摆到了中间，不是左上；
+//   · 它的 contentItem 是内部造的，够不着 ⇒ 无法可靠地把视口按到底，一更新就跳回最上面。
+//   这个形制里 contentY 就在手上，两件事各一行。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -33,22 +38,30 @@ Section {
         border.color: palette.mid
         border.width: 1
 
-        ScrollView {
-            id: scroll
+        Flickable {
+            id: flick
             anchors.fill: parent
             anchors.margins: 4
             clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            // 贴底 = 用户没有手动往回翻。只有贴底时才自动滚到底。
+            // 贴底 = 用户没有手动往回翻。只有贴底时，新消息才把视口按到底。
             property bool pinned: true
+            property bool autoScrolling: false // 自己滚的那一下不算"用户翻页"
+            function toBottom() {
+                autoScrolling = true
+                contentY = Math.max(0, contentHeight - height)
+                autoScrolling = false
+            }
 
-            TextArea {
-                id: body
+            TextArea.flickable: TextArea {
                 readOnly: true
-                selectByMouse: true
+                selectByMouse: true                  // 可跨行选中，Ctrl+C 直接走
                 wrapMode: TextArea.Wrap
                 textFormat: TextEdit.PlainText
+                verticalAlignment: TextEdit.AlignTop // **写死左上**：上一版就栽在没写这两行
+                horizontalAlignment: TextEdit.AlignLeft
                 // **不指定等宽**：日志正文是中文，而 Consolas 没有中文字形，一掺中文 Qt 就去
                 // 回退表里捞，捞上来的往往正是宋体。这里用界面默认字体（见 qtquickcontrols2.conf）。
                 font.pointSize: 9
@@ -58,20 +71,13 @@ Section {
                 text: root.log ? root.log.lines.join("\n") : ""
             }
 
-            // 内容长高了：贴底就跟着滚到底。**不在 onTextChanged 里做**——那一刻文字虽然换了，
-            // 布局还没重算，contentHeight 仍是旧值，滚过去会差一截。
-            Connections {
-                target: scroll.contentItem
-                function onContentHeightChanged() {
-                    if (scroll.pinned)
-                        scroll.contentItem.contentY =
-                            Math.max(0, scroll.contentItem.contentHeight - scroll.contentItem.height)
-                }
-                function onContentYChanged() {
-                    const f = scroll.contentItem
-                    scroll.pinned = f.contentY >= f.contentHeight - f.height - 4
-                }
-            }
+            // **按到底要等布局**：文字刚换那一刻 contentHeight 还是旧值，当场滚会差一截；
+            // 而且 Flickable 在 contentHeight 变小的中间态会把 contentY 夹回 0 —— 那正是
+            // 上一版"一更新就跳回最上面"的原因。Qt.callLater 推到本轮布局之后再滚。
+            onContentHeightChanged: if (pinned) Qt.callLater(toBottom)
+            onHeightChanged: if (pinned) Qt.callLater(toBottom)
+            onContentYChanged: if (!autoScrolling) pinned = contentY >= contentHeight - height - 4
+            Component.onCompleted: Qt.callLater(toBottom)
         }
     }
 }
