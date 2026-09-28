@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <QColor>
 #include <QDateTime>
 #include <QFont>
@@ -74,33 +75,32 @@ struct ChartAxis
     double lo = 0.0; // 本轴当前**显示的区间**（两根轴的区间合起来才是视口，别在这儿说"视口"）
     double hi = 1.0;
 
-    // ── 缩放的两道界（2026-09-23）──────────────────────────────────────────────
-    // loLimit/hiLimit = **数据全幅**，缩不出去（用户说的"每张图都有个最大的矩形窗口"）；
+    // ── 缩放的下界（2026-09-23）────────────────────────────────────────────────
     // minSpan = 放大到此为止（0 = 只受下面那道数值保险约束）。
-    // 全幅由子类经 dataChanged(四个界) 报上来，**不要直写 lo/hi**——那会把用户
-    // 缩放的结果冲掉（「一个量两个写者」，见 setDataExtentX 处的长注）。
-    double loLimit = 0.0;
-    double hiLimit = 1.0;
+    //
+    // **上界（母矩阵）不住这儿了**（2026-09-28 用户定）：它依赖桶长、桶长依赖视口与像素
+    // ⇒ **它是个函数，不是一个能存下来的事实**，存下来就一定会陈。现由 QuickChartItem 的
+    // `boundsX/boundsY` 当场向子类问（子类自己握着数据源），用完即弃。
+    // 09-27 那个「最外侧风羽永远只露半截」正是存陈了的后果。
     double minSpan = 0.0;
 
-    // 本轴的显示区间现在归谁管：真 = 跟着数据走，假 = 用户自己缩放 / 拖动过，他说了算。
-    // **横纵各有一份**——Ctrl / Shift 可以只缩一根轴，所以两轴的归属会不一样。
-    // **和上面那两道界是同一个概念的两半**，所以住同一个结构体——2026-09-25 从 QuickChartItem
-    // 搬过来的：那时界在这儿、旗在那儿，setExtent 得从外面接一个 follow 形参才能干活，
-    // 那个形参就是概念被劈开的证据。
+    // 本轴的显示区间现在归谁管：真 = 跟着界走，假 = 用户自己缩放 / 拖动过，他说了算。
+    // **横纵各有一份**——Shift / Ctrl 可以只缩一根轴，所以两轴的归属会不一样。
+    // 2026-09-25 从 QuickChartItem 搬过来的：那时界在这儿、旗在那儿，报范围得从外面接一个
+    // follow 形参才能干活，那个形参就是概念被劈开的证据。（界如今现问，旗留在这儿——
+    // 它是**用户意图**，是货真价实的状态。）
     bool follow = true;
 
     QString title;
     bool timeAxis = false; // true: lo/hi 是 epoch 秒，刻度按时间阶梯取、文字是 HH:mm:ss
 
     [[nodiscard]] double span() const { return hi - lo; }
-    [[nodiscard]] double limitSpan() const { return hiLimit - loLimit; }
 
-    // 只平移、不改跨度地把本轴区间推回界内。前提：跨度已 ≤ 全幅。
-    void slideIntoLimits()
+    // 只平移、不改跨度地把本轴区间推回界内。界当场传进来（不再有成员）。
+    void slideIntoLimits(const double loLimit, const double hiLimit)
     {
         const double s = span();
-        const double full = limitSpan();
+        const double full = hiLimit - loLimit;
         // 跨度已经装不下：直接铺满（这就是缩放那条链的 fallback——"超出界宽就重新缩放到等于
         // 界宽"）。不这么兜的话下面两个 if 会连发——先贴左界、再贴右界，结果反而冲出左界。
         // **界本身是格点，所以铺满仍然落在格线上。**
@@ -137,27 +137,27 @@ struct ChartAxis
     // 所以"鼠标指着哪儿就以哪儿为中心缩放"是这一行 `t` 的结果，不用另写。
     void zoomAt(const double anchor, const double factor)
     {
-        const double full = limitSpan();
         const double cur = span();
-        if (!(full > 0.0) || !(cur > 0.0) || !std::isfinite(factor))
+        if (!(cur > 0.0) || !std::isfinite(factor))
             return;
         double s = cur * factor;
         if (minSpan > 0.0)
-            s = std::max(s, std::min(minSpan, full));
-        s = std::min(s, full);
-        s = std::max(s, full * 1e-6); // 数值保险：不是设计选择，只为挡住跨度塌成 0
+            s = std::max(s, minSpan); // 放大到此为止
+        s = std::max(s, cur * 1e-6);  // 数值保险：不是设计选择，只为挡住跨度塌成 0
+        // **缩小那头不在这儿管**（2026-09-28）：那要界，而界要先有"缩放后的视口"——
+        // 次序是 缩 → 问界 → 折倍率 → 再缩 → 钳，全在 wheelEvent 里走完。
         const double t = (anchor - lo) / cur;
         lo = anchor - t * s;
         hi = lo + s;
-        slideIntoLimits();
+        // **只缩，不钳**（2026-09-28）：钳位要先知道界，而界要先知道缩放后的视口——次序是
+        // 「缩 → 问界 → 钳」，硬塞进这里就成了先有蛋。调用方按那个次序走（见 wheelEvent）。
     }
 
     // 这一次缩放**本轴实际吃得下多少倍**：跨度受 minSpan 与母矩形夹着，吃不下就返回夹过之后的比例。
     // 裸滚轮两轴同缩时，取两轴中**更受限的那个**一起用，横纵比才不会在触界时走形——
     // 纵轴（高度是固定网格）总比横轴先到顶，往外缩时尤其明显（用户 2026-09-25 实看指出）。
-    [[nodiscard]] double achievableFactor(const double factor) const
+    [[nodiscard]] double achievableFactor(const double factor, const double full) const
     {
-        const double full = limitSpan();
         const double cur = span();
         if (!(full > 0.0) || !(cur > 0.0) || !std::isfinite(factor))
             return 1.0;
@@ -186,23 +186,22 @@ struct ChartAxis
         hi += delta;
     }
 
-    // 本轴的数据全幅变了。跟随中就把显示区间一并拉到全幅；**否则只挪界，一个字都不碰区间**。
+    // 界到手之后：跟随中就把显示区间贴到界上；否则只把区间推回界内，跨度一个字不改。
     //
-    // 这里**不调 slideIntoLimits()**，是 2026-09-24 修掉的一个 bug：原来调了，于是
-    // 数据一更新（时间窗往前爬、老数据掉出环形缓冲）就把用户看的那段推着走，用户想盯住
-    // 一段过去的数据都盯不住，拖动更是被顶回来。那等于**范围的值守住了、钳位没守住**——
-    // 「用户一动手就赢」这条规矩只贯彻了一半。
+    // **不跟随时不许动跨度**，是 2026-09-24 修掉的一个 bug 的延续：数据一更新（时间窗往前爬、
+    // 老数据掉出环形缓冲）就把用户看的那段推着走，他想盯住一段过去的数据都盯不住。
     // 现在的语义：数据从区间底下流走就让它流走，显示成空白。诚实，而且区间不会自己漂。
-    // 越界的区间由**用户的下一个动作**（滚轮 / 拖动 / 双击复位）收拾。
-    void setDataExtent(const double newLo, const double newHi)
+    void applyBounds(const double loLimit, const double hiLimit)
     {
-        loLimit = newLo;
-        hiLimit = newHi;
-        if (follow || !(span() > 0.0) || !(limitSpan() > 0.0))
+        if (!(hiLimit > loLimit))
+            return; // 界还立不住（没数据 / 未布局）：一个字不动
+        if (follow || !(span() > 0.0))
         {
-            lo = newLo;
-            hi = newHi;
+            lo = loLimit;
+            hi = hiLimit;
+            return;
         }
+        slideIntoLimits(loLimit, hiLimit);
     }
 
     // 值 → 像素。pxLo/pxHi 是该轴在控件里的像素两端；纵轴由调用方传反（上小下大）。
@@ -338,12 +337,8 @@ public:
     Q_INVOKABLE void resetView()
     {
         xAxis_.follow = yAxis_.follow = true;
-        xAxis_.lo = xAxis_.loLimit;
-        xAxis_.hi = xAxis_.hiLimit;
-        yAxis_.lo = yAxis_.loLimit;
-        yAxis_.hi = yAxis_.hiLimit;
+        reconcile(); // 跟随态下它会把两轴贴到界上（界现问，见 boundsX/boundsY）
         emit yViewChanged(yAxis_.lo, yAxis_.hi, true);
-        refresh();
     }
 
     // 子类往文字层补自己的字（图例之类）。plot = 绘图区。与几何层的 drawMarks 对称：
@@ -398,50 +393,29 @@ protected:
             labels_->update();
     }
 
-    // ── 子类报范围（ctor 里立初始全幅用；此后走 dataChanged 那条）──────────────────
-    // 「数据长到哪儿了」。跟随中才拉那根轴的区间；用户缩放过就只挪界、不碰区间。
-    // （2026-09-25 曾与 setUserRangeX/Y「人定量程」并列两道门；后者随 09-27 剖面图控件条
-    //  删除而失去全部调用方——"人拧旋钮"这件事在本仓库已经不存在了——遂一并删。）
+    // ── 数据变了：**唯一入口**（2026-09-27 上收，09-28 退回无参）──────────────────
+    // 子类改完自己的数据只调这一口，基类自己重画、自己去问界。
     //
-    // 这两个不是纯转发皮（仓库规矩「纯转发皮不留」）——它们还要
-    // 那是 snapToGrid 的活，皮下有肉。
-    void setDataExtentX(const double lo, const double hi)
-    {
-        xAxis_.setDataExtent(lo, hi);
-        reconcile();
-    }
-    void setDataExtentY(const double lo, const double hi)
-    {
-        yAxis_.setDataExtent(lo, hi);
-        reconcile();
-    }
-
-    // ── 数据变了：**唯一入口**（2026-09-27 上收）──────────────────────────────────
-    // 子类改完自己的数据只调这一口，基类问它全幅、报给两轴、落进 reconcile。
+    // **为什么上收**：从前三张图各写一遍"改完 → 报范围 → refresh()"。三份代码是小事，要紧的是
+    // **漏掉那一步是静默失败**——数据进去了、画面不动，不报错、不警告，只能靠肉眼发现。
     //
-    // **为什么上收**：从前三张图各写一遍"改完 → setDataExtent* → refresh()"。三份代码是小事，
-    // 要紧的是**漏掉那一步是静默失败**——数据进去了、画面不动，不报错、不警告，只能靠肉眼发现。
-    // 风羽图那头更险：它的 QObject 面得按顺序调两口（appendColumn 然后 updateExtent），
-    // 漏第二口就没有全幅、拖不到最新一列。现在重画不再是子类的责任，漏不掉。
-    //
-    // （这条**反转了**从前写在 SeriesChart 头注里的"数据更新 —— 子类全包，完了报范围"。
-    //  推翻的理由就是上面那条：那个方向把一个静默失败留在了每个子类手里。
-    //  交互仍是基类全包、绘制仍是基类驱动虚函数——三条流的另两条方向不变。）
-    // 全幅没变，只是值换了 —— 只重画。（剖面图：两轴量程 ctor 里立过，每帧只改 x 那一列。）
+    // **为什么又不收范围了**（09-27 收过四个界，09-28 撤回）：界依赖桶长、桶长依赖视口与像素，
+    // 所以它**根本不是数据更新那一刻能算定的东西**。当时那版把全景下最坏那档桶长当固定余量塞进去，
+    // 不出 bug 但观感差（细缩放后两端一直挂着空白）。现在改成现问，见 boundsX/boundsY。
     void dataChanged() { reconcile(); }
 
-    // 全幅也变了：**一并当参数报上来**（2026-09-27 用户定，原先是回调一个虚函数问子类）。
-    //   · 报全幅的人就是改数据的那个人，它当场就知道答案，没有回头再问一遍的必要；
-    //   · 虚函数那版的默认空实现是个**静默失败**——子类忘了覆写，数据长出去却拖不到，不报错；
-    //     参数则漏不掉：少传一个编不过。（与上面那条"漏刷不可能"同一个判据。）
-    //   · 顺带省掉一个虚函数。**母矩阵的界只在数据更新时变**（全仓核过：loLimit/hiLimit 只有
-    //     setDataExtent 一个写入口，而它只从这条路进来），所以这四个数没有第二个来源。
-    void dataChanged(const double xLo, const double xHi, const double yLo, const double yHi)
-    {
-        xAxis_.setDataExtent(xLo, xHi);
-        yAxis_.setDataExtent(yLo, yHi);
-        reconcile();
-    }
+    // ── 母矩阵：**基类不存，现问**（2026-09-28 用户定）──────────────────────────────
+    // 给你这条轴当前的区间与绘图区在这条轴上的像素长度，你交回 {界下限, 界上限}。
+    // 子类自己握着数据源，而**界是数据源与桶长的函数、桶长又是区间与像素的函数**——
+    // 所以它是个函数不是一个事实，谁也不该把它存起来。
+    //
+    // **纯虚不给默认**：默认实现不管返什么都是一个静默失败（返 {lo,hi} 就冻住缩放、返无穷就
+    // 拖得出天际），而少写一个编不过。同 dataChanged 那条判据。
+    //
+    // **为什么这回是「反摸」也认**：09-27 拒掉回调、改成传参，理由是"报的人当场就知道答案"。
+    // 那条对**事实**成立；界不是事实。区别写死在这儿，免得两条判例将来打架。
+    [[nodiscard]] virtual std::pair<double, double> boundsX(double lo, double hi, double plotPx) const = 0;
+    [[nodiscard]] virtual std::pair<double, double> boundsY(double lo, double hi, double plotPx) const = 0;
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
@@ -479,12 +453,33 @@ protected:
     // 换成了"两根轴不该把同一个式子写两遍"。
     void reconcile()
     {
-        if (!plotRect().isEmpty())
+        const QRectF r = plotRect();
+        // **问到不动为止**，上限 4 只是保险、不是算法的一部分。
+        //
+        // 为什么这回敢迭代，而 2026-09-25 那个环不敢（见 80efe49 的提交信息）：
+        // 这里的映射 **E（区间 → 界）单调不减**——f(跨度)=桶长 单调不减、g(桶长)=界 也单调不减。
+        // 单调映射从任何起点迭代都给出**单调序列**（V₁>V₀ ⇒ V₂=E(V₁)≥E(V₀)=V₁，反之亦然），
+        // 加上 E 有界（E ≤ 1.30 × 数据跨度）⇒ **必收敛**；而 E 的取值是有限的（桶长是 2 的幂），
+        // 所以是**精确到达**不动点，不是逼近。实测一两轮。
+        // 09-25 那个环之所以振荡，正是因为它的映射**不单调**：量化用 round / floor-ceil，
+        // 跨度既可能被推大也可能被推小，于是能在两档之间来回弹。
+        for (int i = 0; !r.isEmpty() && i < 4; ++i)
         {
-            xAxis_.slideIntoLimits(); // 越界检查 + 调整（纯平移，不会回头再触发检查）
-            yAxis_.slideIntoLimits();
+            const double x0 = xAxis_.lo, x1 = xAxis_.hi, y0 = yAxis_.lo, y1 = yAxis_.hi;
+            askAndApplyBounds(r);
+            if (xAxis_.lo == x0 && xAxis_.hi == x1 && yAxis_.lo == y0 && yAxis_.hi == y1)
+                break; // 不动了（平移那条链上第一轮就到这儿：跨度没变 ⇒ 桶长没变 ⇒ 界没变）
         }
         refresh();
+    }
+
+    // 问一次界、落一次。**一趟不迭代**是这套东西不成环的全部理由。
+    void askAndApplyBounds(const QRectF &r)
+    {
+        const auto [xLo, xHi] = boundsX(xAxis_.lo, xAxis_.hi, r.width());
+        const auto [yLo, yHi] = boundsY(yAxis_.lo, yAxis_.hi, r.height());
+        xAxis_.applyBounds(xLo, xHi);
+        yAxis_.applyBounds(yLo, yHi);
     }
 
     // ── 滚轮缩放（2026-09-23；键位 2026-09-27 对调）──────────────────────────────
@@ -534,11 +529,26 @@ protected:
         // 另一轴还在照吃，比例当场走形。纵轴的高度是固定网格、总比横轴先到顶，往外缩时尤其明显。
         // 所以先问两轴各自吃得下多少，取**更保守的那个**（离 1 更近的）一起用。
         // Shift / Ctrl 是明确的单轴缩放，不参与联动。
+        // ── 次序：**先按裸倍率试缩一次，拿"缩放后视口"去问界**（2026-09-28 用户定）──────
+        // 桶长要视口、界要桶长、钳位要界——链是 视口 → 桶长 → 界 → 钳位，**一趟走完不回头**。
+        // 回头重算就成了环（09-25 纵向缩放整个失效即此）。
+        const double ax = tx.fromPixel(p.x(), r.left(), r.right());
+        const double ay = ty.fromPixel(p.y(), r.bottom(), r.top()); // 纵轴像素上小下大
+        ChartAxis px_ = tx, py_ = ty;
+        if (doX)
+            px_.zoomAt(ax, factor);
+        if (doY)
+            py_.zoomAt(ay, factor);
+        const auto [bxLo, bxHi] = boundsX(px_.lo, px_.hi, r.width());
+        const auto [byLo, byHi] = boundsY(py_.lo, py_.hi, r.height());
+        const double fullX = bxHi - bxLo;
+        const double fullY = byHi - byLo;
+
         double f = factor;
         if (doX && doY)
         {
-            const double fx = tx.achievableFactor(factor);
-            const double fy = ty.achievableFactor(factor);
+            const double fx = tx.achievableFactor(factor, fullX);
+            const double fy = ty.achievableFactor(factor, fullY);
             // **饱和的轴不许否决另一轴**（2026-09-25 实测回归，当场改）。
             // achievableFactor 对**已经满幅**的轴交回 1.0（一动不能动）；拿它去做 min/max，
             // 就把整个缩放钉死——纵轴的高度是固定网格、几乎总是先到满幅，于是"放粗"常驻失灵。
@@ -548,16 +558,22 @@ protected:
             if (std::abs(fx - 1.0) > kStuck && std::abs(fy - 1.0) > kStuck)
                 f = (factor < 1.0) ? std::max(fx, fy) : std::min(fx, fy);
         }
+        else if (doX)
+            f = tx.achievableFactor(factor, fullX);
+        else if (doY)
+            f = ty.achievableFactor(factor, fullY);
+
         if (doX)
         {
-            tx.zoomAt(tx.fromPixel(p.x(), r.left(), r.right()), f);
+            tx.zoomAt(ax, f);
             tx.follow = false;
+            tx.slideIntoLimits(bxLo, bxHi); // 缩放钳位之后紧跟移动钳位（用户的四步表）
         }
         if (doY)
         {
-            // 纵轴的像素两端是反的（上小下大），与本文件里 toPixel(v, bottom, top) 的口径一致。
-            ty.zoomAt(ty.fromPixel(p.y(), r.bottom(), r.top()), f);
+            ty.zoomAt(ay, f);
             ty.follow = false;
+            ty.slideIntoLimits(byLo, byHi);
         }
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();
@@ -612,8 +628,9 @@ protected:
         if (t >= 1.0)
         {
             ticker_.stop();
-            // 跨度定了，按**新**跨度重推界——边距那一格才会跟着缩放一起变，
-            // 不然它会冻在上一次的粗粒度上，越往细里缩显得越大（用户 2026-09-25 指出）。
+            // 跨度定了，按**新**跨度再问一次界——外扩的那半个桶才会跟着缩放一起变细，
+            // 不然它冻在上一次的粗档上，越往细里缩那截空白显得越大（用户 2026-09-25 指出，
+            // 09-28 起由"界现问"结构性保证）。
             reconcile();
         }
     }
@@ -708,8 +725,7 @@ protected:
         // 画面内容是真的不一样了——不是"重画一遍一样的东西"。
         // 还有个时序上的：数据可能在布局之前就灌进来（演示数据就是在 Workbench 构造体里填的），
         // 那一拍 plotRect() 还是空的，drawMarks 直接返回；此后若无新数据就再没人画过。
-        reconcile();
-        refresh();
+        reconcile(); // 它自己会 refresh
     }
 
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;

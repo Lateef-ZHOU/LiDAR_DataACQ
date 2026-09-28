@@ -59,9 +59,13 @@ public:
         const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
-        setDataExtentX(now - kWindowSec, now); // 首点到来前也显示一个完整的窗（口径同 append 里那口）
+        // 首点到来前也显示一个完整的窗。**布局之前直写区间**：此刻还没有用户、也没有绘图区，
+        // 走不了 reconcile 那条（plotRect 是空的）；布局一到 geometryChange 就会去问界。
+        xAxis_.lo = now - kWindowSec;
+        xAxis_.hi = now;
         yAxis_.title = QStringLiteral("角度 (°)");
-        setDataExtentY(kAngleLo, kAngleHi);
+        yAxis_.lo = kAngleLo;
+        yAxis_.hi = kAngleHi;
         xAxis_.minSpan = kMinTimeSpan;
         yAxis_.minSpan = kMinAngleSpan;
         statWindow_.start();
@@ -81,13 +85,25 @@ public:
         if (drop > 0)
             for (int i = 0; i < kCurveCount; ++i)
                 series_[i].points.remove(0, drop);
-        // 全幅 = **这一点往回推一个窗**（不是"最早那点到最晚那点"）：窗没灌满时也该显示整扇窗，
-        // 否则头几秒里横轴会随着点数增长不停伸缩。纵轴恒是 0~360°，跟着一起报。
-        // 报的是全幅不是视口——用户缩放中时只挪界、不动视口。
-        dataChanged(cut, tSec, kAngleLo, kAngleHi);
+        dataChanged();
     }
 
 protected:
+    // 界 = **最后一点往回推一个窗**（不是"最早那点到最晚那点"）：窗没灌满时也该显示整扇窗，
+    // 否则头几秒里横轴会随着点数增长不停伸缩。**本图的界与视口、像素都无关**——折线图元只有
+    // 1.5 px 宽，没有风羽图那种"图元画在桶心、桶心可能越过最后一个时间戳"的问题。
+    [[nodiscard]] std::pair<double, double> boundsX(double, double, double) const override
+    {
+        const QList<QPointF> &pts = series_[0].points;
+        const double now = pts.isEmpty() ? QDateTime::currentMSecsSinceEpoch() / 1000.0 : pts.constLast().x();
+        return {now - kWindowSec, now};
+    }
+    // 纵轴恒是 0~360°（见类注：pan-tilt 模型下高度角不会出 0~90，协议俯仰那 2° 画出界可接受）。
+    [[nodiscard]] std::pair<double, double> boundsY(double, double, double) const override
+    {
+        return {kAngleLo, kAngleHi};
+    }
+
     // 吸附到最近的采样点，给出该时刻的四个值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataX) const override
     {

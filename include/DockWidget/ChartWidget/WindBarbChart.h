@@ -1,4 +1,5 @@
 #pragma once
+#include <utility>
 #include "ChartThinning.h" // stepAtLeast / unitsPerBin（自由函数，不进基类）
 #include <algorithm>
 #include <cmath>
@@ -150,61 +151,60 @@ public:
             speed_[base + h] = static_cast<float>(speed[h]);
             dir_[base + h] = static_cast<float>(dir[h]);
         }
-        pushExtent();
+        dataChanged();
     }
 
 protected:
-    // 绘图区尺寸变了 ⇒ 桶长变了 ⇒ **界的外扩量也得重算**（见 pushExtent）。
-    // 顺带兜住"数据先于布局灌进来"那一拍：那时 plotRect() 还是空的，外扩算不出来。
-    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override
-    {
-        QuickChartItem::geometryChange(newGeometry, oldGeometry);
-        pushExtent();
-    }
 
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
 private:
-    // ── 报全幅：**两端各外扩到整桶**（2026-09-27 补回）────────────────────────────────
-    // 界不能直接等于「最老那列到最新那列」：**风羽画在桶心、自己还有宽度**，而桶心可以比
-    // 最后一个时间戳晚半个桶 ⇒ 界只到时间戳的话，**拖到最右也露不全最后一根**。
-    //（这一条 2026-09-25 实机撞到过，当时写在 applyGrid 里；80efe49 删「视口对齐格子」时
-    // 把它一并扔了——该死的只是"视口对齐"，"界外扩"不该死。用户 09-27 再次撞到。）
-    // 外扩到整桶之后，桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶（kBarbFill / 2），够。
+    // ── 母矩阵：**两端各外扩到整桶**（2026-09-27 立，09-28 改成现问）──────────────────
+    // 界不能直接等于「最老那列到最新那列」：**风羽画在桶心、自己还有宽度**，而桶心可以比最后
+    // 一个时间戳晚半个桶 ⇒ 界只到时间戳的话，**拖到最右也露不全最后一根**。外扩到整桶之后
+    // 桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶（kBarbFill / 2），够。
+    //（这一条 09-25 与 09-27 两次实机撞到；80efe49 删「视口对齐格子」时把它连坐了——该死的
+    // 只是"视口对齐"，"界外扩"不该死。）
     //
-    // **桶长只由「数据跨度 + 绘图区像素」算，绝不看视口。** 看视口就成了
-    // 「界 → 钳位 → 视口 → 桶长 → 界」的环——09-25 那次纵向缩放整个失效就是它（见 80efe49
-    // 的提交信息）。数据跨度与像素都不受视口影响，所以这条链是直的。
+    // **桶长按传进来的那个区间算**（2026-09-28 用户定，推翻 09-27 那版）。09-27 为了躲反馈环，
+    // 拿"全景下最坏那档桶长"当固定余量——不出 bug，但**观感差**：细缩放之后两端一直挂着一截
+    // 空白。现在桶长就是这一档真正在用的那个，余量恰好半个桶。
     //
-    // **算两次**：第一次用数据跨度，第二次用"含了外扩的跨度"——外扩本身可能把跨度顶过一条
-    // 档位线。残余：第二次之后仍可能差一档（粗估 ~1%），表现是最外侧那根被切掉一点。
-    // **不再迭代**——再迭代就离反馈环只差一步了，宁可留这点残余。
-    void pushExtent()
+    // **不成环的理由是「一趟不迭代」**：链是 区间 → 桶长 → 界 → 钳位，走完不回头。钳位可能把
+    // 区间改小，于是界"偏大了一点点"——那只是一点余量，而且**单调有界所以收敛**：
+    // f(跨度)=桶长 与 g(桶长)=界 都单调不减 ⇒ 缩放到头那点上 V(k+1) = min(1.25·V(k), E(V(k)))
+    // 单调不减；又 E ≤ 跨度 + 2·桶长 且 桶长 ≤ 2^kBandExp·1.25·E·kBarbCellMinPx/px
+    // ⇒ **E ≤ 1.30 × 数据跨度**，两三下就停。（回头重算才是环，见 80efe49 的提交信息。）
+    [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi,
+                                                   const double plotPx) const override
+    {
+        if (count_ <= 0 || !(hi > lo) || !(plotPx > 0.0))
+            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（applyBounds 会跳过）
+        const double t0 = time_[slotAt(0)];          // 环里最老的一列
+        const double t1 = time_[slotAt(count_ - 1)]; // 列按时间升序追加
+        const double bin = ChartThinning::unitsPerBin(hi - lo, plotPx, kBarbCellMinPx, kBandExp);
+        // 用 floor(t1/bin)+1 而不是 ceil(t1/bin)：t1 正好落在桶边界上时 ceil 交的是**这根风羽
+        // 所在桶的左沿**，比桶心还早半个桶——与原 bug 一模一样，且只偶发，查起来很烦。
+        const double xLo = std::floor(t0 / bin) * bin;
+        const double xHi = (std::floor(t1 / bin) + 1.0) * bin;
+        return {xLo, xHi > xLo ? xHi : xLo + bin}; // 只有一列时给个非零跨度，免得轴退化
+    }
+
+    // 纵向同一套，原生单位换成**门**：第 j 桶覆盖门 [j·gpb, (j+1)·gpb)、桶心在
+    // 门 j·gpb + (gpb−1)/2，故桶的上下沿各离桶心半个桶。
+    [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi,
+                                                   const double plotPx) const override
     {
         const int H = cfg_.heightBins;
-        if (count_ <= 0 || !heightSet_ || H < 1)
-            return;
-        const QRectF plot = plotRect();
-        const double t0 = time_[slotAt(0)];              // 环里最老的一列
-        const double t1 = time_[slotAt(count_ - 1)];     // 列按时间升序追加
-
-        // 横向：单位是秒，桶锚绝对零点 ⇒ 界 = 首桶的左沿、末桶的右沿。
-        double binSec = ChartThinning::unitsPerBin(t1 - t0, plot.width(), kBarbCellMinPx, kBandExp);
-        binSec = ChartThinning::unitsPerBin(t1 - t0 + 2.0 * binSec, plot.width(), kBarbCellMinPx, kBandExp);
-        const double xLo = std::floor(t0 / binSec) * binSec;
-        const double xHi = (std::floor(t1 / binSec) + 1.0) * binSec;
-
-        // 纵向：单位是门，桶锚 0 号门 ⇒ 第 j 桶覆盖门 [j·gpb, (j+1)·gpb)，
-        // 桶心在门 j·gpb + (gpb−1)/2，故桶的上下沿各离桶心半个桶、即门坐标 ∓0.5·gpb。
-        const int gpb = std::max(
-            1, static_cast<int>(ChartThinning::unitsPerBin(H, plot.height(), kBarbCellMinPx, kBandExp)));
+        if (!heightSet_ || H < 1 || !(hi > lo) || !(plotPx > 0.0) || !(std::abs(gateM_) > 0.0))
+            return {lo, hi};
+        const int gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(
+                                        (hi - lo) / std::abs(gateM_), plotPx, kBarbCellMinPx, kBandExp)));
         const int lastBin = (H - 1) / gpb;
         const double yLo = height0_ - 0.5 * gateM_;
         const double yHi = height0_ + ((lastBin + 1.0) * gpb - 0.5) * gateM_;
-
-        // 只有一列 / 一门时给个非零跨度，免得轴退化。
-        dataChanged(xLo, xHi > xLo ? xHi : xLo + 1.0, yLo, yHi > yLo ? yHi : yLo + 1.0);
+        return {yLo, yHi > yLo ? yHi : yLo + std::abs(gateM_)};
     }
 
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }

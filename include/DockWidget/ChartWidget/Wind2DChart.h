@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <utility>
 
 #include "SeriesChart.h"
 
@@ -54,7 +55,7 @@ public:
     // 开第二本账（原先 HfnlConfig 里那三个 plt2dDistMin / plt2d*DistMax 正是如此，已随本次删除）。
     Wind2DPanel(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
                 const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
-        : rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0)
+        : rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
     {
         hoverOnY_ = true; // 吸附在高度轴上、画横线
         yOnRight_ = yOnRight;
@@ -68,11 +69,12 @@ public:
             points.append(QPointF(0.0, k * distPerBin_)); // 第 k 门从 0 起，高度 k × distPerBin
         series_.append(Series{name, color, std::move(points)});
 
-        // 出生即是完整可画的状态。两轴都用 setDataExtent*（"数据能到哪儿"）而不是 setUserRange*
-        // （"人把旋钮拧到哪儿"）——旋钮已经没有了，这两个量程讲的就是数据的全幅。
-        // 于是它们同时是**母矩形**：用户缩放拖动都在这个框里，双击复位回到它。
-        setDataExtentX(valLo, valHi);
-        setDataExtentY(0.0, rowCount_ * distPerBin_);
+        // 出生即是完整可画的状态（布局之前直写区间，理由同 AngleChartItem 的 ctor）。
+        // 这两个量程讲的就是**母矩阵**，而且**恒定**——本图的界既不看视口也不看像素。
+        xAxis_.lo = valLo_;
+        xAxis_.hi = valHi_;
+        yAxis_.lo = 0.0;
+        yAxis_.hi = rowCount_ * distPerBin_;
     }
 
     // [主] 一帧数据到达：**原地只写值那一列**。
@@ -90,6 +92,16 @@ public:
     }
 
 protected:
+    // 界恒定：横轴是型号宪法给的量程、纵轴是高度网格全长，都不随数据 / 视口 / 像素变。
+    [[nodiscard]] std::pair<double, double> boundsX(double, double, double) const override
+    {
+        return {static_cast<double>(valLo_), static_cast<double>(valHi_)};
+    }
+    [[nodiscard]] std::pair<double, double> boundsY(double, double, double) const override
+    {
+        return {0.0, rowCount_ * distPerBin_};
+    }
+
     // 悬停：把高度吸附到最近的一个距离门，读出该门的值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataY) const override
     {
@@ -107,6 +119,8 @@ protected:
 private:
     int rowCount_;
     double distPerBin_;
+    int valLo_; // 值轴量程（型号宪法给的），界恒等于它
+    int valHi_;
 };
 
 // ============================================================
