@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <chrono>
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
@@ -371,6 +372,7 @@ private:
     // **final 的代价**：官邸不再能覆写常态灶；型号的额外解析（如 MCZT 的 BIT 报警日志）在 decodeStream 里做。
     [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw) final
     {
+        ++rxRaw_; // ⚠探针：**每一口上行都算**，分母在这儿（见 probeRx）
         auto pose = decodeStream(raw);
         if (!pose)
             return std::nullopt;
@@ -378,8 +380,29 @@ private:
         // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
         const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         probeRx();
+
+        // ── 显示投递**有上限的丢弃**（2026-09-28）────────────────────────────────────
+        // **队列的积压是守恒量**：稳态下进 == 出（设备发多少我们处理多少），要排空得出 > 进，
+        // 而出的上限就是进 ⇒ **一次卡顿攒下的积压永远不会自己排空**。实机现象正是如此：
+        // 短跑对得上，跑几十分钟之后（中间总会有一次切页 / 拖窗 / VTK 渲染的卡顿）就固定差
+        // 3~4 秒，且**不再恢复**，直到重连。不是线性增长，是阶跃之后钉死。
+        // 给队列一个上限，积压就自限了：卡顿过后多出来的那些直接丢，而不是背一辈子。
+        //
+        // **只丢显示，不丢喂斗**：判到位走的是本函数的**返回值**（worker 上同步喂给收集器），
+        // 一格不少。图是显示，落后的那一格画出来没有价值——它只会让"实机停了图还在跑"。
+        if (plotPending_.load(std::memory_order_relaxed) >= kPlotQueueMax)
+        {
+            ++plotSkipped_; // ⚠探针：丢了几格（非零 = 曾经卡顿过，这就是那一刀的现场）
+            return pose;
+        }
+        plotPending_.fetch_add(1, std::memory_order_relaxed);
         QMetaObject::invokeMethod(
-            this, [this, tSec, p = *pose] { plotAngles(tSec, p); }, Qt::QueuedConnection);
+            this,
+            [this, tSec, p = *pose] {
+                plotPending_.fetch_sub(1, std::memory_order_relaxed);
+                plotAngles(tSec, p);
+            },
+            Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
 
@@ -406,11 +429,16 @@ private:
         const double elapsed = duration<double>(now - rxWindow_).count();
         if (elapsed < 10.0)
             return;
-        this->log().post(QStringLiteral("⚠探针 [worker] 上行 %1 包 / %2 s = %3 包/s，最大到达间隔 %4 ms")
-                             .arg(rxCount_)
-                             .arg(elapsed, 0, 'f', 1)
-                             .arg(rxCount_ / elapsed, 0, 'f', 1)
-                             .arg(rxMaxGapMs_, 0, 'f', 1));
+        this->log().post(
+            QStringLiteral("⚠探针 [worker] 上行 %1 包 = %2 包/s，解出位形 %3（%4%），丢弃显示 %5 格，最大到达间隔 %6 ms")
+                .arg(rxRaw_)
+                .arg(rxRaw_ / elapsed, 0, 'f', 1)
+                .arg(rxCount_)
+                .arg(rxRaw_ ? 100.0 * rxCount_ / rxRaw_ : 0.0, 0, 'f', 0)
+                .arg(plotSkipped_)
+                .arg(rxMaxGapMs_, 0, 'f', 1));
+        rxRaw_ = 0;
+        plotSkipped_ = 0;
         rxCount_ = 0;
         rxMaxGapMs_ = 0.0;
         rxWindow_ = now;
@@ -510,12 +538,19 @@ private:
     // ══ ⚠ 诊断探针的账本（2026-09-28，定位完连同 probeRx / plotAngles 里那一块一起删）══
     std::chrono::steady_clock::time_point rxLast_{};   // [worker] 上一包到达时刻
     std::chrono::steady_clock::time_point rxWindow_{}; // [worker] 本统计窗起点
-    int rxCount_ = 0;
+    int rxRaw_ = 0;   // [worker] 上行包（分母）
+    int rxCount_ = 0; // [worker] 其中解出位形的
+    int plotSkipped_ = 0;
     double rxMaxGapMs_ = 0.0;
     QElapsedTimer plotWindow_; // [主]
     int plotCount_ = 0;
     double plotSumLagMs_ = 0.0;
     double plotMaxLagMs_ = 0.0;
+
+    // [worker → 主] 显示投递的在途格数。上限见 onStream 那段长注（只丢显示、不丢喂斗）。
+    // 32 格 ≈ 0.3 s：一批 ~11 个包的正常突发过得去，真积压才会被削。
+    static constexpr int kPlotQueueMax = 32;
+    std::atomic<int> plotPending_{0};
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
     GMBAngleChart angleChart_{this->log().poster()};
