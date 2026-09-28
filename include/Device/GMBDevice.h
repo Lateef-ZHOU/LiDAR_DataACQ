@@ -1,5 +1,4 @@
 #pragma once
-#include <mutex>
 #include <chrono>
 #include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
@@ -381,58 +380,23 @@ private:
         const double tSec = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         probeRx();
 
-        // ── 显示投递：**攒批 + 单发在途**（2026-09-28 用户定）──────────────────────────
-        // **病根：跨线程事件队列我们控制不了。** `Qt::QueuedConnection` 的队列是无界的，也没有
-        // 任何接口能问它"现在积了几个" ⇒ 只能在**投递之前**下手。
-        // 而**积压是守恒量**：稳态下进 == 出（设备发多少我们处理多少），要排空得出 > 进，而出的
-        // 上限就是进 ⇒ **一次卡顿攒下的积压永远不会自己排空**。实机现象正是如此：短跑对得上，跑
-        // 几十分钟后（中间总会有一次切页 / 拖窗 / VTK 渲染的卡顿）就固定差 3~4 秒且**不再恢复**，
-        // 直到重连。不是线性增长，是阶跃之后钉死。
+        // ── 显示投递：**不设任何节流**（2026-09-28 用户裁定：此问题暂当不存在）────────────
+        // 本口曾两度加装节流（在途 ≤ 32 格 / 攒批 + 单发在途），**两个都已删除，因为病因被证伪了**：
         //
-        // **办法：队列里永远只有一发。** 解出来的格子先攒进 plotBuf_，若已有一发在途（plotPosted_）
-        // 就搭它的车，不再另投。主线程那头一次把攒下的整批取走 ⇒ **队列长度恒为 0 或 1，与主线程
-        // 快慢无关**，积压再也无处生长。
-        // 缓冲封顶 kPlotBatchMax 格、溢出丢最旧 ⇒ 最老的一格也不超过 ~1 s，这就是"间隔不超过 1s"。
+        //   **主线程的事件队列是共用的** —— 绘图投递与鼠标、键盘、界面刷新排在同一条队伍里。
+        //   真有 3~4 秒的积压，点击、拖窗、滑块**全都会慢 3~4 秒**，那是藏不住的。
+        //   实测操作完全跟手 ⇒ **积压不在主线程队列**。主线程积压的症状比我们设想的严重得多。
         //
-        // **为什么是攒批而不是"抹掉旧的只留最新"**（用户原提案）：后者是本形的 kPlotBatchMax == 1
-        // 特例。攒批的机件一模一样（同一把锁、同一面旗），却在卡顿期保住了纵深——而纵深在这里不是
-        // 白留的：抽稀按像素列取首末两点，一段被抹平的区间会让那几列的折线失去形状。
+        // 探针数据同向：队列滞后平均 0.0 ms、最大 2~11 ms，上限一次未触发。真正未被排除的是
+        // **台架里那一跳路由器软件转发**（开发机只有一张网卡，见 [[project-mczt46-gimbal]]）——
+        // 两个探针都看不见的隐形缓冲区，且**不属于终态工况**。
         //
-        // **只管显示，不碰喂斗**：判到位走的是本函数的**返回值**（worker 上同步喂给收集器），
-        // 一格不少。溢出丢的只是图上的格子。
-        //
-        // **这是全仓第一把锁**，破例的理由：本仓的跨线程纪律是"队列信号 + 闭包携份额"，而此处要解的
-        // 恰恰是"队列本身不可控"——同一条队列不能既是病灶又是药。锁只护 append 与 swap 两下，
-        // 主线程侧持锁时间 = 一次 vector::swap，争用可忽略。
-        bool post = false;
-        {
-            const std::lock_guard lk(plotMx_);
-            if (plotBuf_.size() >= kPlotBatchMax)
-            {
-                plotBuf_.erase(plotBuf_.begin()); // 丢最旧：图要的是"现在"，不是补全过去
-                ++plotSkipped_;                   // ⚠探针：非零 = 曾经卡顿到攒满，那一刀的现场
-            }
-            plotBuf_.emplace_back(tSec, *pose);
-            post = !std::exchange(plotPosted_, true);
-        }
-        if (post)
-            QMetaObject::invokeMethod(this, [this] { drainPlot(); }, Qt::QueuedConnection);
+        // 将来若真遇到主线程积压，**不要再回来加节流**——那是在推送式驱动面上打补丁。正解是
+        // **换驱动面：主线程改主动拉取**（worker 只更新缓冲，主线程按自己的节奏取），队列从此
+        // 不承载数据，快慢自然解耦。
+        QMetaObject::invokeMethod(
+            this, [this, tSec, p = *pose] { plotAngles(tSec, p); }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
-    }
-
-    // [主] 把攒下的一批画出来。**清旗排在 swap 之前**：清完之后 worker 新来的格子会另投一发，
-    // 任何一格都不会滞留在缓冲里等"下一格来捎"。代价只是偶尔多一发（那一发取到空批，for 空转），
-    // 而主线程的事件是串行的，多投不会重入。
-    void drainPlot()
-    {
-        std::vector<std::pair<double, PanTiltModel>> batch;
-        {
-            const std::lock_guard lk(plotMx_);
-            plotPosted_ = false;
-            batch.swap(plotBuf_);
-        }
-        for (const auto &[t, p] : batch)
-            plotAngles(t, p);
     }
 
     // ══ ⚠ 诊断探针（2026-09-28 加，查"实机已停、图上还在跑好几秒"；定位完就删）═══════════
@@ -459,15 +423,13 @@ private:
         if (elapsed < 10.0)
             return;
         this->log().post(
-            QStringLiteral("⚠探针 [worker] 上行 %1 包 = %2 包/s，解出位形 %3（%4%），丢弃显示 %5 格，最大到达间隔 %6 ms")
+            QStringLiteral("⚠探针 [worker] 上行 %1 包 = %2 包/s，解出位形 %3（%4%），最大到达间隔 %5 ms")
                 .arg(rxRaw_)
                 .arg(rxRaw_ / elapsed, 0, 'f', 1)
                 .arg(rxCount_)
                 .arg(rxRaw_ ? 100.0 * rxCount_ / rxRaw_ : 0.0, 0, 'f', 0)
-                .arg(plotSkipped_)
                 .arg(rxMaxGapMs_, 0, 'f', 1));
         rxRaw_ = 0;
-        plotSkipped_ = 0;
         rxCount_ = 0;
         rxMaxGapMs_ = 0.0;
         rxWindow_ = now;
@@ -569,20 +531,12 @@ private:
     std::chrono::steady_clock::time_point rxWindow_{}; // [worker] 本统计窗起点
     int rxRaw_ = 0;   // [worker] 上行包（分母）
     int rxCount_ = 0; // [worker] 其中解出位形的
-    int plotSkipped_ = 0;
     double rxMaxGapMs_ = 0.0;
     QElapsedTimer plotWindow_; // [主]
     int plotCount_ = 0;
     double plotSumLagMs_ = 0.0;
     double plotMaxLagMs_ = 0.0;
 
-    // [worker 攒 / 主取走] 显示投递的攒批缓冲。机理见 onStream 那段长注。
-    // 100 格 ≈ 1 s @100 Hz：缓冲里最老的一格不超过这个岁数，溢出丢最旧。
-    // 置 1 即退化成"只留最新"（用户原提案）——机件不变，只是没了纵深。
-    static constexpr std::size_t kPlotBatchMax = 100;
-    std::mutex plotMx_;
-    std::vector<std::pair<double, PanTiltModel>> plotBuf_; // 护于 plotMx_
-    bool plotPosted_ = false;                              // 护于 plotMx_：队列里是否已有一发
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
     GMBAngleChart angleChart_{this->log().poster()};
