@@ -186,6 +186,20 @@ struct ChartAxis
         hi += delta;
     }
 
+    // 跨度上限到手：把本轴跨度压到它。**跟随态是"设成"不是"压到"**——跟随就是"我要看全"。
+    // 居中压缩（而不是保左端）：用户滚到头那一下，画面从鼠标底下对称收拢，比整个往左甩自然。
+    void capSpan(const double cap)
+    {
+        if (!(cap > 0.0))
+            return;
+        const double s = span();
+        if (!follow && !(s > cap))
+            return;
+        const double c = (lo + hi) * 0.5;
+        lo = c - cap * 0.5;
+        hi = c + cap * 0.5;
+    }
+
     // 界到手之后：跟随中就把显示区间贴到界上；否则只把区间推回界内，跨度一个字不改。
     //
     // **不跟随时不许动跨度**，是 2026-09-24 修掉的一个 bug 的延续：数据一更新（时间窗往前爬、
@@ -417,6 +431,21 @@ protected:
     [[nodiscard]] virtual std::pair<double, double> boundsX(double lo, double hi, double plotPx) const = 0;
     [[nodiscard]] virtual std::pair<double, double> boundsY(double lo, double hi, double plotPx) const = 0;
 
+    // ── 跨度上限：**满视口下的界宽**（2026-09-28 用户定的那个概念）─────────────────────
+    // 「满视口」= **假定**视口恰等于数据全幅时算出来的界。注意是"假定"——它只拿来算界，
+    // **绝不真把视口设成它**；真视口反而可以大于它（一直贴到界上）。
+    //
+    // **它是这套东西不必迭代的全部理由**：只要数据不更新，无论怎么缩放，满视口恒定
+    // ⇒ 界宽恒定 ⇒ 缩放钳位一步到位。
+    // 上一版（同日早先）拿「当前区间下的界宽」当上限，于是上限跟着视口跑、得追着算，
+    // 那就是个（虽然单调收敛的）不动点迭代——**用户裁定：不必如此。**
+    //
+    // **和上面那两口是两个问题，别合并**：上限要稳（所以问满视口），位置边框要跟着缩放变细
+    // （所以问当前区间），否则细缩放后两端会一直挂着粗档的那截空白。
+    // 两者在满视口那一点自动对齐：跨度 = 上限时 `bounds*` 交回的正是满视口的界本身。
+    [[nodiscard]] virtual double fullSpanX(double plotPx) const = 0;
+    [[nodiscard]] virtual double fullSpanY(double plotPx) const = 0;
+
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 
@@ -454,28 +483,20 @@ protected:
     void reconcile()
     {
         const QRectF r = plotRect();
-        // **问到不动为止**，上限 4 只是保险、不是算法的一部分。
-        //
-        // 为什么这回敢迭代，而 2026-09-25 那个环不敢（见 80efe49 的提交信息）：
-        // 这里的映射 **E（区间 → 界）单调不减**——f(跨度)=桶长 单调不减、g(桶长)=界 也单调不减。
-        // 单调映射从任何起点迭代都给出**单调序列**（V₁>V₀ ⇒ V₂=E(V₁)≥E(V₀)=V₁，反之亦然），
-        // 加上 E 有界（E ≤ 1.30 × 数据跨度）⇒ **必收敛**；而 E 的取值是有限的（桶长是 2 的幂），
-        // 所以是**精确到达**不动点，不是逼近。实测一两轮。
-        // 09-25 那个环之所以振荡，正是因为它的映射**不单调**：量化用 round / floor-ceil，
-        // 跨度既可能被推大也可能被推小，于是能在两档之间来回弹。
-        for (int i = 0; !r.isEmpty() && i < 4; ++i)
-        {
-            const double x0 = xAxis_.lo, x1 = xAxis_.hi, y0 = yAxis_.lo, y1 = yAxis_.hi;
+        if (!r.isEmpty())
             askAndApplyBounds(r);
-            if (xAxis_.lo == x0 && xAxis_.hi == x1 && yAxis_.lo == y0 && yAxis_.hi == y1)
-                break; // 不动了（平移那条链上第一轮就到这儿：跨度没变 ⇒ 桶长没变 ⇒ 界没变）
-        }
         refresh();
     }
 
     // 问一次界、落一次。**一趟不迭代**是这套东西不成环的全部理由。
     void askAndApplyBounds(const QRectF &r)
     {
+        // ① 缩放钳位：跨度压到**满视口下的界宽**。这一步与当前区间无关 ⇒ 不会反过来影响②。
+        xAxis_.capSpan(fullSpanX(r.width()));
+        yAxis_.capSpan(fullSpanY(r.height()));
+        // ② 移动钳位：按**压过之后**的区间问界。跨度此刻已定，问出来的界就不会再被改动
+        //    ⇒ **一趟走完，没有迭代**。（跟随态下跨度恰等于上限，于是这一问交回的正是满视口
+        //    的界，applyBounds 贴上去精确吻合，不会出现"满视口了还能左右滑一点"。）
         const auto [xLo, xHi] = boundsX(xAxis_.lo, xAxis_.hi, r.width());
         const auto [yLo, yHi] = boundsY(yAxis_.lo, yAxis_.hi, r.height());
         xAxis_.applyBounds(xLo, xHi);
@@ -529,20 +550,12 @@ protected:
         // 另一轴还在照吃，比例当场走形。纵轴的高度是固定网格、总比横轴先到顶，往外缩时尤其明显。
         // 所以先问两轴各自吃得下多少，取**更保守的那个**（离 1 更近的）一起用。
         // Shift / Ctrl 是明确的单轴缩放，不参与联动。
-        // ── 次序：**先按裸倍率试缩一次，拿"缩放后视口"去问界**（2026-09-28 用户定）──────
-        // 桶长要视口、界要桶长、钳位要界——链是 视口 → 桶长 → 界 → 钳位，**一趟走完不回头**。
-        // 回头重算就成了环（09-25 纵向缩放整个失效即此）。
+        // ── 次序（2026-09-28 用户定）：**跨度上限直接问满视口**，不必先试缩一次再回头问界。
+        // 满视口下的界宽与当前区间无关 ⇒ 恒定 ⇒ 这一问一步到位，缩放链上没有任何回头路。
         const double ax = tx.fromPixel(p.x(), r.left(), r.right());
         const double ay = ty.fromPixel(p.y(), r.bottom(), r.top()); // 纵轴像素上小下大
-        ChartAxis px_ = tx, py_ = ty;
-        if (doX)
-            px_.zoomAt(ax, factor);
-        if (doY)
-            py_.zoomAt(ay, factor);
-        const auto [bxLo, bxHi] = boundsX(px_.lo, px_.hi, r.width());
-        const auto [byLo, byHi] = boundsY(py_.lo, py_.hi, r.height());
-        const double fullX = bxHi - bxLo;
-        const double fullY = byHi - byLo;
+        const double fullX = fullSpanX(r.width());
+        const double fullY = fullSpanY(r.height());
 
         double f = factor;
         if (doX && doY)
@@ -563,17 +576,21 @@ protected:
         else if (doY)
             f = ty.achievableFactor(factor, fullY);
 
+        // 缩放钳位之后紧跟移动钳位（用户的四步表）：界按**缩完之后**的区间问一次，跨度此刻已定
+        // ⇒ 问出来的界不会再被改动 ⇒ 一趟走完。
         if (doX)
         {
             tx.zoomAt(ax, f);
             tx.follow = false;
-            tx.slideIntoLimits(bxLo, bxHi); // 缩放钳位之后紧跟移动钳位（用户的四步表）
+            const auto [bLo, bHi] = boundsX(tx.lo, tx.hi, r.width());
+            tx.slideIntoLimits(bLo, bHi);
         }
         if (doY)
         {
             ty.zoomAt(ay, f);
             ty.follow = false;
-            ty.slideIntoLimits(byLo, byHi);
+            const auto [bLo, bHi] = boundsY(ty.lo, ty.hi, r.height());
+            ty.slideIntoLimits(bLo, bHi);
         }
         applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
         event->accept();

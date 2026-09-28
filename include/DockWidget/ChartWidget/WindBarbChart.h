@@ -207,6 +207,41 @@ private:
         return {yLo, yHi > yLo ? yHi : yLo + std::abs(gateM_)};
     }
 
+    // ── 满视口下的界宽：**缩放的上限**（2026-09-28）───────────────────────────────────
+    // 「满视口」= 假定视口恰等于**数据全幅**时的界。它只看数据与绘图区像素，**不看当前区间**
+    // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位，整条链上没有回头路。
+    //
+    // 桶长要问两次：第一次用数据全幅，第二次用"含了外扩的全幅"——外扩本身可能把跨度顶过一条
+    // 档位线。**这两问都只吃数据与像素、不吃视口**，所以它不是反馈、只是一个纯函数算两步。
+    // 残余：第二次之后仍可能差一档（粗估 ~1%），表现是满视口时最外侧那根被切掉一点。
+    [[nodiscard]] double fullSpanX(const double plotPx) const override
+    {
+        if (count_ <= 0 || !(plotPx > 0.0))
+            return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
+        const double t0 = time_[slotAt(0)];
+        const double t1 = time_[slotAt(count_ - 1)];
+        const double d = t1 - t0;
+        if (!(d > 0.0))
+            return 0.0;
+        double bin = ChartThinning::unitsPerBin(d, plotPx, kBarbCellMinPx, kBandExp);
+        bin = ChartThinning::unitsPerBin(d + 2.0 * bin, plotPx, kBarbCellMinPx, kBandExp);
+        return (std::floor(t1 / bin) + 1.0) * bin - std::floor(t0 / bin) * bin;
+    }
+
+    // 纵向同理，原生单位是**门**；门数固定，所以"满视口"就是整根廓线。
+    [[nodiscard]] double fullSpanY(const double plotPx) const override
+    {
+        const int H = cfg_.heightBins;
+        if (!heightSet_ || H < 1 || !(plotPx > 0.0) || !(std::abs(gateM_) > 0.0))
+            return 0.0;
+        int gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(static_cast<double>(H), plotPx,
+                                                                         kBarbCellMinPx, kBandExp)));
+        gpb = std::max(1, static_cast<int>(ChartThinning::unitsPerBin(H + 2.0 * gpb, plotPx, kBarbCellMinPx,
+                                                                     kBandExp)));
+        // 界 = 首桶下沿到末桶上沿（见 boundsY）⇒ 共 (末桶号 + 1)·gpb 个门宽。
+        return static_cast<double>(((H - 1) / gpb + 1) * gpb) * std::abs(gateM_);
+    }
+
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
 
     // ── 格宽档位：相邻两档相差 2^kBandExp 倍 ──────────────────────────────────────

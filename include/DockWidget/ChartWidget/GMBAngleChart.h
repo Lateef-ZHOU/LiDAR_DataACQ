@@ -103,6 +103,9 @@ protected:
     {
         return {kAngleLo, kAngleHi};
     }
+    // 本图的界与视口、像素都无关 ⇒ 「满视口下的界宽」就是界宽本身，两个问题合成一个答案。
+    [[nodiscard]] double fullSpanX(double) const override { return kWindowSec; }
+    [[nodiscard]] double fullSpanY(double) const override { return kAngleHi - kAngleLo; }
 
     // 吸附到最近的采样点，给出该时刻的四个值
     [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataX) const override
