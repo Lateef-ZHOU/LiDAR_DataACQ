@@ -1,6 +1,6 @@
 #pragma once
 #include <QByteArray>
-#include <QDateTime>       // 判齐那一拍盖 frameTime
+#include <QDateTime>       // 首包盖 frameTime（fromStdTimePoint 收 RxTime）
 #include <QList>
 #include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
 #include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
@@ -119,7 +119,7 @@ public:
     }
 
     // ── 收集区：[worker] 进料 + 判齐一口 ──
-    // 攒够宪法 allSpecByte 即齐。判齐那一拍只做一件事——**盖帧时刻**（此刻 = 帧完成时刻，落盘
+    // 攒够宪法 allSpecByte 即齐。盖帧时刻改在**首包**那一拍（落盘
     // 文件名用；本处是观察到"齐"的第一现场，故章由本斗盖，不留给下游"别忘了盖"的坑）。
     // **不掏斗**：判齐即 Device CAS 摘状态，worker 此后再不会喂这只斗，成品就是料斗本身。
     // 消费**不在此处**：收齐了由 Device 交付，编排层再经族口 `consume` 交回族层、投给 worker。
@@ -129,20 +129,27 @@ public:
     // 取件口 `frame()` 用的是同一个谓词：**一个条件，两处用**，谓词与取件不可能各说各话。
     // （不取 `frameTime_.isValid()`：那是"盖没盖过章"，与数据齐不齐是两件事——本卡两者恰好
     //  一致[buf_ 只增不减]，但统一按数据判，不给"章在数据不在"留缝。）
+    // **盖章改在首包，用的是首包的到料时刻**（2026-09-28 用户定）。从前盖在"判齐那一拍"、
+    // 且是现读系统时间，两处都偏晚：
+    //   · **偏在链路上**：现读的是"我们处理到这里"的时刻，把内核缓冲 / 定时唤醒 / 线程调度
+    //     全算了进去；而 `at` 是网卡驱动在收包中断里盖的章，是本链路最靠前的一份观测。
+    //   · **偏在帧内**：收到首包时，这一帧在设备侧**早已成形**——末包只是把它搬完。
+    //     判据同 ts 管线那一条：**每份观测都只会比事件晚，那就取最早的那一份。**
+    // 代价明码：若首包丢了，本帧压根凑不齐（buf_ 长度判齐），章的有无不影响任何结论。
     // **frameTime 不能交给协程生成**（对照 sessionTime 想过一次）：sessionTime 是编排层的
     // **决定**（"这轮会话从此刻算起"），任何线程任何时刻定都对；frameTime 是**测量**（"这一帧
-    // 在 T 收满"），有唯一正确值，只有 worker 在判齐那一拍知道。协程恢复在跨线程队列投递之后，
+    // 在 T 开始"），有唯一正确值，只有 worker 在收到首包那一拍知道。协程恢复在跨线程队列投递之后，
     // 那时读表量到的是"主线程什么时候腾出手"——而主线程正是最忙的那个（六图 + VTK 3D 都在它
     // 上面画）。五十四裁把它搬进收集器用的就是这条理由，别搬回去。
     [[nodiscard]] bool settled() const override { return buf_.size() >= HfnlConfig::allSpecByte; }
 
     // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
-    void onFeed(const QByteArray &raw) override
+    void onFeed(const QByteArray &raw, const RxTime at) override
     {
+        if (buf_.isEmpty())
+            frameTime_ = toQDateTime(at); // **首包盖章**（2026-09-28）：见下方长注
         buf_.append(raw);
-        if (settled())
-            frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻
     }
 
 public: // 恢复：本口之后仍是收集器的公开面
@@ -155,7 +162,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     {
         return settled() ? buf_ : QByteArray{}; // 与判齐同一个谓词，不设第二份判据
     }
-    // 帧时刻——**本斗的产物**：判齐那一拍由本斗盖章。落盘文件名 / 图表时间轴取它。
+    // 帧时刻——**本斗的产物**：首包那一拍由本斗盖章（取首包的到料时刻）。落盘文件名 / 图表时间轴取它。
     [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
 
 private:

@@ -5,7 +5,7 @@
 #include <QList>
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
-#include <QDateTime>          // 判齐那一拍盖 frameTime
+#include <QDateTime>          // 首包盖 frameTime（fromStdTimePoint 收 RxTime）
 #include "Device/DAQCollector.h"          // Collector 契约基类 + CollectorLike 钉扣
 
 // ============================================================
@@ -164,7 +164,7 @@ public:
 
     // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
-    void onFeed(const QByteArray &raw) override
+    void onFeed(const QByteArray &raw, const RxTime at) override
     {
         if (raw.size() != geo_.packetSize)
             return; // 长度不对：不认
@@ -182,11 +182,17 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
             count_ = 0; // **只清计数，不清缓冲**：交付的前提是计数收满，收满即每个分片位置都被
                         // 本帧写过，旧字节无一幸存——那一趟 fill 在正常通路上是纯浪费。
         }
+        // **首包盖章**（2026-09-28 用户定）：本卡的首包认**包序 1**，不认"缓冲空不空"——
+        // 缓冲是定长且不清的（见上），根本没有"空"这个态；而包序是协议自己给的帧内定位，
+        // 比任何我们自己攒的状态都可靠。用 at 不现读系统时间：at 是网卡驱动在收包中断里盖的
+        // 章，是本链路最靠前的一份观测；而收到首包时这一帧在设备侧早已成形，末包只是搬完它。
+        // 判据同 ts 管线：**每份观测都只会比事件晚，那就取最早的那一份。**
+        // 代价明码：包序 1 丢了本帧就凑不齐（count_ 收不满），章的有无不影响任何结论。
+        if (packetIndex == 1)
+            frameTime_ = toQDateTime(at);
         const int base = (packetIndex - 1) * geo_.bytesPerPacket();
         std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());
         ++count_;
-        if (settled())
-            frameTime_ = QDateTime::currentDateTime(); // 盖章：此刻 = 帧完成时刻（同 HfnlCollector）
     }
 
 public: // 恢复：本口之后仍是收集器的公开面
@@ -195,7 +201,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，未来算法/绘图层
     //    自行按 geo 解释形状）。──
     [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
-    // 帧时刻——**本斗的产物，不是谁给的参数**：判齐那一拍由本斗盖章。落盘文件名取它。
+    // 帧时刻——**本斗的产物，不是谁给的参数**：包序 1 那一拍由本斗盖章（取该包的到料时刻）。落盘文件名取它。
     [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──

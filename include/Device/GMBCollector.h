@@ -99,7 +99,11 @@ private:
     // [worker] 吃一格采样：记下它，然后只问一件事——这一格在不在容差圈里。
     // 在圈里就盖时刻（第一次盖 `firstHitAt_`，每次都刷 `lastHitAt_`）；不在就什么也不做（见类注的"已知代价"）。
     // 判不判齐由 `settled()` 一处答，本口不答。
-    void onFeed(const PanTiltModel &sample) override
+    // **不收 at**（形参留空名）：本口量的是**时长**（进容差圈后驻留多久），而 at 是墙钟
+    // （system_clock），会被 NTP 回拨——已经停稳的云台不该因为系统对了一次时就重新计时。
+    // 拿 at 换来的那点精度（≤ 一个唤醒间隔 ~20 ms）对 500 ms 的驻留判据是噪声，
+    // 换掉单调钟的免疫力不划算。判据：**量时长用单调钟，记时刻才用墙钟。**
+    void onFeed(const PanTiltModel &sample, RxTime) override
     {
         last_ = sample;
         if (PanTiltModel::distance(sample, target_) >= tolerance_)

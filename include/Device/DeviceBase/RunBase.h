@@ -6,6 +6,7 @@
 #include <vector>
 #include <QByteArray>
 #include <QList>
+#include "Device/DeviceBase/RxTime.h"
 
 // ============================================================
 // RunBase.h — 一次 run 的词汇底座：一个契约基类（Collector）+ 配套机制词
@@ -126,11 +127,13 @@ public:
     // 到不了这道闸；但"到不了"与"调不着"是两回事，这里要的是后者。
     // **代价明码**：每口料多算一次 `settled()`。四家的判据都是几条比较（缓冲长度 / 计数 / 两轴
     // 到位谓词），而进料是 Hz~200Hz 量级，这笔换"型号不必自己收尾"是划算的。
-    bool feed(const FeedT &item)
+    // `at` = 这一口料的**到料时刻**（Handle 层交上来，网口是内核盖的章；见 RxTime 的长注）。
+    // 谁用谁决定：采集卡族拿它盖帧时刻，云台族不用（判到位量的是**时长**，见 GMBCollector）。
+    bool feed(const FeedT &item, const RxTime at)
     {
         if (settled())
             return true; // 已是成品：不再吃料（收齐的斗不可被后来的料改写）
-        onFeed(item);
+        onFeed(item, at);
         return settled();
     }
 
@@ -176,7 +179,7 @@ private:
     // **返 void 是刻意的**：齐没齐由 `settled()` 一处回答，不在此处再答一遍（两处答同一个问题
     // 就是两份账，而那正是本轮一路在删的东西）。型号侧的副作用（盖帧时刻）落"吃完恰好齐了"
     // 那一拍——因为皮保证了已齐之后本口不再被调，那一拍每斗至多发生一次。
-    virtual void onFeed(const FeedT &item) = 0;
+    virtual void onFeed(const FeedT &item, RxTime at) = 0;
 
 protected:
     Collector() = default; // 契约基类不单独成活

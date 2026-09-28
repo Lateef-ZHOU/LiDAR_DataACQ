@@ -103,6 +103,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter 名单化 + SleepAwaiter + TryLock）
         # 两套连接机制（协议词汇 + Handle 各一对）：协议政策（成帧/信封/甄别/组包）归各自 Handle；
         # UI 组合框要的 Info 结构 + 枚举函数随协议文件走，不拖进设备依赖。
+        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/RxTime.h         # 到料时刻一个词：Handle 交出 / Collector 收下，两层共用的叶子
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceLog.h      # 本台设备日志（50 条环形数组；post 跨线程安全，含 Q_OBJECT）
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialHandle.h   # 串口连接机制：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
