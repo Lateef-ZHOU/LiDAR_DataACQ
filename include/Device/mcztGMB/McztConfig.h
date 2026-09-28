@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <chrono>
 #include "Device/mcztGMB/McztVocab.h" // 速度上限（默认值直取它，不另抄数）
 
 // ============================================================
@@ -48,4 +49,15 @@ static constexpr auto deviceIPv4 = "192.168.6.6";
 static constexpr int devicePort = 2000;
 static constexpr auto hostIPv4 = "192.168.6.10";
 static constexpr int hostPort = 1000;
+
+// ── 读取政策（2026-09-28）：云台这一族**要实时，可以丢**──────────────────────────
+// 上行 100 Hz、每包约 80 字节（含 bpf 头），即 ~8 KB/s。
+//   · 10 ms 唤醒 ⇒ 平均每次醒来只有一个包，不再 11 个一批交付、盖同一个时间戳；
+//     每包在内核里白等的时间从 0~113 ms 压到 0~13 ms。
+//   · 64 KB ≈ 800 包 ≈ 8 秒：**积压的深度上限**。足够吞下正常的百毫秒级调度抖动，
+//     又不至于像默认那 1 MB 一样能把两分钟的陈包捂在里面还装作若无其事。
+//     溢出即 ps_drop ⇒ **静默延迟换成可见丢包**，而丢一两格角度对判到位无害
+//     （判据是"进容差圈后驻留"，不是逐格连续性）。
+static constexpr auto readTimeout = std::chrono::milliseconds{10};
+static constexpr int kernelBufferBytes = 64 * 1024;
 } // namespace McztConfig

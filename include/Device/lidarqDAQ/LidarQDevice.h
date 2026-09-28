@@ -65,7 +65,8 @@ public:
           // TODO[接机]：本卡的网口默认值尚未核实，暂借 AppConfig::DAQNetwork（国实卡那一份）。
           net_(IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
                IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
-               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC), log().poster()),
+               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC),
+               AppConfig::DAQNetwork::readTimeout, AppConfig::DAQNetwork::kernelBufferBytes, log().poster()),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},

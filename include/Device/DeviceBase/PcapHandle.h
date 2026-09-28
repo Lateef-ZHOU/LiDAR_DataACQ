@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <atomic>
 #include <memory>
 #include <utility>
@@ -39,11 +40,25 @@ public:
     quint16 hostPort = 0;   // 本机 UDP 端口（过滤 / 组包）
     quint16 devicePort = 0; // 对端 UDP 端口（过滤 / 组包）
 
+    // ── 读取政策（2026-09-28）：纯开卡材料，**协议件不读**，界面也不给编辑 ──────────
+    // 这两个数把"延迟"与"丢包"之间的取舍明码摆出来，**按设备族定，不设全局默认**：
+    //   · readTimeout = 内核定时唤醒间隔（pcap 的 to_ms）。内核攒够 mintocopy 或等到这个
+    //     时限才把包交给我们 ⇒ **每个包在内核里要白等 0 ~ readTimeout**，是确定性锯齿而非
+    //     随机噪声。100 ms 时铭辰的 100 Hz 上行会 11 个一批交付、盖上几乎相同的时间戳。
+    //   · kernelBufferBytes = 内核环形缓冲。**满之前是纯延迟，满之后才是丢包**，所以它给的
+    //     不是"安全余量"而是"积压能藏多深"——默认那 1 MB 按本机小包算能装两分多钟，
+    //     一次卡顿攒下的积压在里面**永远不会排空**（稳态下读不快于写），而包率与主线程
+    //     滞后两个探针对此**完全隐形**。**调小 = 把静默延迟换成可见丢包**（ps_drop）。
+    // 类型用 chrono 而非 int：两者相邻且都是"一个数"，换成不同类型，写反了编译就不过。
+    std::chrono::milliseconds readTimeout{100};
+    int kernelBufferBytes = 1 << 20;
+
     bool operator==(const PcapParams &o) const
     {
         // host == 比设备名（NetworkInterfaceInfo 的身份键——同名必同 MAC，本机 MAC 由网卡定）
         return host == o.host && hostIPv4 == o.hostIPv4 && deviceIPv4 == o.deviceIPv4 &&
-               deviceMAC == o.deviceMAC && hostPort == o.hostPort && devicePort == o.devicePort;
+               deviceMAC == o.deviceMAC && hostPort == o.hostPort && devicePort == o.devicePort &&
+               readTimeout == o.readTimeout && kernelBufferBytes == o.kernelBufferBytes;
     }
     bool operator!=(const PcapParams &o) const { return !operator==(o); }
 };
@@ -256,13 +271,27 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 {
     // 三件事：开卡 + 装滤 + 把 policy 配置拷进 conn。句柄一到手即交删除器接管——此后任何
     // 失败路径 return 空，删除器 PcapConn::close 自清 pcap_t。
+    //
+    // **2026-09-28 从 pcap_open_live 换成 create/activate 两段式**，唯一理由：`pcap_open_live`
+    // 把 to_ms 写死在实参里、**根本不暴露内核缓冲大小**，于是全仓所有设备共用一套"100 ms
+    // 唤醒 + 1 MB 缓冲"的隐含政策。而这套政策对两族的代价是反的：采集卡不怕延迟怕丢帧，
+    // 云台不怕丢一两格怕慢半拍。两段式才有地方各表各的（见 PcapParams 那两员）。
     char errbuf[PCAP_ERRBUF_SIZE];
-    pcap_t *raw = pcap_open_live(params.host.pcapDeviceName.toLocal8Bit().constData(), 65536, 1, 100, errbuf);
+    pcap_t *raw = pcap_create(params.host.pcapDeviceName.toLocal8Bit().constData(), errbuf);
     if (!raw)
         return nullptr; // 开卡失败：无资源可包
     // 整份 params 拷入；arp 原子槽留默认 = 全新未学（聚合初始化只填 p + params 两员——
     // arp 非平凡不可拷贝，恰不能被聚合初始化）。
+    // **删除器先于 activate 接管**：pcap_close 对"已 create 未 activate"的句柄同样合法，
+    // 所以下面每条失败路径都只管 return 空。
     auto conn = std::shared_ptr<PcapConn>(new PcapConn{raw, params}, &PcapConn::close);
+    pcap_set_snaplen(raw, 65536);
+    pcap_set_promisc(raw, 1);
+    pcap_set_timeout(raw, static_cast<int>(params.readTimeout.count()));
+    pcap_set_buffer_size(raw, params.kernelBufferBytes);
+    // activate 的正返回值是**警告**不是失败（如网卡不支持混杂模式），只有负值才是开卡不成。
+    if (pcap_activate(raw) < 0)
+        return nullptr;
     if (!params.deviceMAC.isNull()) // 对端 MAC 种子：配置给了就上架 {seed, 无挂起}，没给留空待 ARP 学习
         conn->arp.store(std::make_shared<const ArpState>(params.deviceMAC, QByteArray{}));
 
