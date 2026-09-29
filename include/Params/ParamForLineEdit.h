@@ -31,7 +31,7 @@
 // 构造时内建 QLabel + QLineEdit（无 parent），信号一次性连接。
 // UI 层通过 label() / edit() 取指针后放入布局（Qt 自动 reparent）。
 // 构造函数回调参数在值变化时调用，替代原 bindTo / onChanged。
-// LenientValidator 已抽出到 Params/LenientValidator.h（与 DualParamForLineEdit 共用）。
+// LenientValidator 已抽出到 Params/LenientValidator.h（原与 DualParamForLineEdit 共用，后者 2026-09-29 删除）。
 //
 // editingFinished 连接采用 PMF，落在非模板 QObject 基类 ParamForLineEditBase：
 // connect 指向 Base 的纯虚槽 onEditCommit，由 TBase<T> override 调 commitEdit()。

@@ -3,10 +3,8 @@
 #include <QString>
 #include <QStringList>
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
-#include "Params/DualParamForLineEdit.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
-#include "Params/RangeForLineEdit.h"
 #include <optional>
 #include <array>
 #include <utility>
@@ -59,11 +57,11 @@ class McztDevice final : public GMBDevice<PcapHandle>
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
     Q_PROPERTY(QObject *panSpeed READ panSpeedParam CONSTANT)
     Q_PROPERTY(QObject *tiltSpeed READ tiltSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *panScan READ panScanParam CONSTANT)
-    Q_PROPERTY(QObject *tiltScan READ tiltScanParam CONSTANT)
     // ⚙族级那几个已摊平（2026-09-29）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿
-    // ——Q_OBJECT 不能模板化。**没有 NOTIFY 也没有 CONSTANT**：这些量只被界面自己改，
-    // QML 只在 Component.onCompleted 读一次初值、此后自持，不建绑定，故无需通知。
+    // ——Q_OBJECT 不能模板化。一律 CONSTANT：C++ 出生后就不再改这些量，界面拿它当初值 / 当
+    // validator 的上下限，改动之后归界面自持（绑定被首次提交打断，那正是交接的那一刻）。
+    // **扇扫那两组角同样摊平且 C++ 侧零存储**——只在点「扇扫」那一刻读，故住界面，
+    // 上下限直接复用下面这四个行程常量（本来就是同一批数：McztVocab::PanAngleMin/Max …）。
     Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
     Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
     Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
@@ -93,8 +91,6 @@ public:
     [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] QObject *panSpeedParam() { return &panSpeed_; }
     [[nodiscard]] QObject *tiltSpeedParam() { return &tiltSpeed_; }
-    [[nodiscard]] QObject *panScanParam() { return &panScan_; }
-    [[nodiscard]] QObject *tiltScanParam() { return &tiltScan_; }
 
 private:
     // 云台族可变点之一：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。两轴同时定位，
@@ -192,20 +188,22 @@ public slots:
     }
     void onStopMotion() { stopMotion(); }
 
-    void onPanScan()
+    // 起点 / 终点**不互相约束**：方位是环面，150° → 30° 是合法的反向扫。
+    // （垂直扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
+    void onPanScan(const double from, const double to)
     {
-        issue(McztPanMeta::scan(panScan_.first(), panScan_.second(), panSpeed_.value()), McztTiltMeta::hold(),
-              QString("水平扇扫 %1° → %2°").arg(panScan_.first(), 0, 'f', 2).arg(panScan_.second(), 0, 'f', 2));
+        issue(McztPanMeta::scan(from, to, panSpeed_.value()), McztTiltMeta::hold(),
+              QString("水平扇扫 %1° → %2°").arg(from, 0, 'f', 2).arg(to, 0, 'f', 2));
     }
     void onPanRotate()
     {
         issue(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold(),
               QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1));
     }
-    void onTiltScan()
+    void onTiltScan(const double lower, const double upper)
     {
-        issue(McztPanMeta::hold(), McztTiltMeta::scan(tiltScan_.lower(), tiltScan_.upper(), tiltSpeed_.value()),
-              QString("垂直扇扫 %1° ~ %2°").arg(tiltScan_.lower(), 0, 'f', 2).arg(tiltScan_.upper(), 0, 'f', 2));
+        issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_.value()),
+              QString("垂直扇扫 %1° ~ %2°").arg(lower, 0, 'f', 2).arg(upper, 0, 'f', 2));
     }
 
 
@@ -264,11 +262,5 @@ private:
     DoubleParamForSlider tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
                                     McztConfig::speedStep, McztVocab::TiltSpeedMax, McztConfig::speedStep,
                                     log().poster()};
-    DualDoubleParamForLineEdit panScan_{QStringLiteral("水平扇扫（°）"),
-                                        QStringLiteral("起点"), 30.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
-                                        QStringLiteral("终点"), 150.0, McztVocab::PanAngleMin, McztVocab::PanAngleMax,
-                                        log().poster()};
-    DoubleRangeForLineEdit tiltScan_{QStringLiteral("垂直扇扫（°）"), 10.0, 60.0, McztVocab::TiltAngleMin,
-                                     McztVocab::TiltAngleMax, log().poster()};
 };
 

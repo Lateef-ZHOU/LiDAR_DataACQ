@@ -32,8 +32,6 @@
 #include <QtGlobal>
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "Params/ListForComboBox.h"
-#include "Params/ParamForLineEdit.h"
-#include "Params/RangeForLineEdit.h"
 #include "Params/RangeForSlider.h"
 
 // ============================================================
@@ -438,8 +436,16 @@ class VTK3DBase : public QObject {
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
     Q_PROPERTY(QObject *row READ rowParam CONSTANT)
     Q_PROPERTY(QObject *col READ colParam CONSTANT)
-    Q_PROPERTY(QObject *val READ valParam CONSTANT)
     Q_PROPERTY(QObject *colorMap READ colorMapParam CONSTANT)
+    // ⚙功率谱值域已摊平（2026-09-29）：原先是一只 Int64RangeForLineEdit，现在两个普通属性。
+    // **值必须留在 C++**——不是因为"C++ 要读它"（那是反摸），而是因为 `pushData` 由**上行数据**
+    // 触发（worker 每来一帧谱都重钳一次），那一刻根本没有 QML 事件能把值捎进来。
+    // 对照：铭辰扇扫的两个角只在点按钮那一刻读，于是它们住界面。**值住哪儿看寿命。**
+    // `lower == upper` 是**活的语义**：applyClamp 见到它就不钳，直接接原始谱（自适应值域）。
+    Q_PROPERTY(qlonglong valLo READ valLo WRITE setValLo NOTIFY valLoChanged)
+    Q_PROPERTY(qlonglong valHi READ valHi WRITE setValHi NOTIFY valHiChanged)
+    Q_PROPERTY(qlonglong valMin READ valMin CONSTANT)
+    Q_PROPERTY(qlonglong valMax READ valMax CONSTANT)
 public:
     VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent = nullptr);
 
@@ -448,14 +454,42 @@ public:
     [[nodiscard]] QQuickItem *item() const { return panel_; }
     [[nodiscard]] QObject *rowParam() { return &row_; }
     [[nodiscard]] QObject *colParam() { return &col_; }
-    [[nodiscard]] QObject *valParam() { return &val_; }
     [[nodiscard]] QObject *colorMapParam() { return &cmap_; }
+
+    [[nodiscard]] qlonglong valLo() const noexcept { return valLo_; }
+    [[nodiscard]] qlonglong valHi() const noexcept { return valHi_; }
+    [[nodiscard]] qlonglong valMin() const noexcept { return valMin_; }
+    [[nodiscard]] qlonglong valMax() const noexcept { return valMax_; }
+
+    // **写口记日志**（同 PcapNetworkCard 的摊平）：记在这儿而不是每个调用点，才漏不掉。
+    // 上下界互不交叉那条规矩不在这儿判——两个框的 validator 互相咬住对方的当前值即可
+    // （qml/Spec3DView.qml）。validate 把审查做了，这里就没有第二道。
+    void setValLo(const qlonglong v)
+    {
+        if (v == valLo_) return;
+        valLo_ = v;
+        emit valLoChanged();
+        if (msg_) msg_(QStringLiteral("功率谱范围 下限：%1").arg(v));
+        pushData();
+    }
+    void setValHi(const qlonglong v)
+    {
+        if (v == valHi_) return;
+        valHi_ = v;
+        emit valHiChanged();
+        if (msg_) msg_(QStringLiteral("功率谱范围 上限：%1").arg(v));
+        pushData();
+    }
 
     // [主] 主题：QQuickItem 没有 QPalette，底色与前景由 QML 那层推进来。
     Q_INVOKABLE void applyTheme(const QColor &foreground, const QColor &background)
     {
         panel_->applyTheme(foreground, background);
     }
+
+signals:
+    void valLoChanged();
+    void valHiChanged();
 
 public slots:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
@@ -492,11 +526,13 @@ private:
     void pushData()
     {
         if (!visible_) { stale_ = true; return; }
-        panel_->setData(spec_, val_.lower(), val_.upper());
+        panel_->setData(spec_, valLo_, valHi_);
     }
 
     IntRangeForSlider row_, col_;  // 自持区间参数（声明在面板指针之前，ctor 体内先用）
-    Int64RangeForLineEdit val_;
+    qlonglong valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
+    const qlonglong valMin_, valMax_; // 量程，只供界面画占位字与 validator
+    const std::function<void(const QString &)> msg_; // 写口记日志用
     ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
     Spec3DItem *panel_;            // 绘图 item（无 parent，本类独持；QML 挂它只是换 parent）
@@ -512,13 +548,14 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     : QObject(parent),
       row_("距离门范围", cfg.rowMin, cfg.rowMax, cfg.rowMin, cfg.rowMax, m),
       col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
-      val_("功率谱范围", cfg.valMin, cfg.valMax, m),
+      // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳（原 Int64RangeForLineEdit
+      // 的"自适应"构造函数是同一个初值，行为一字未改）。
+      valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
       cmap_("颜色图"),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
-    connect(&val_, &Int64RangeForLineEdit::rangeEdited, this, &VTK3DBase::pushData);
     // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
     connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &Spec3DItem::applyColorMap);
 

@@ -19,15 +19,45 @@ Section {
     ParamRow { param: root.device.tiltSpeed }
 
     Label { text: qsTr("扇扫与循环"); font.bold: true; Layout.topMargin: 6 }
-    ParamStrip { params: [root.device.panScan, root.device.tiltScan] }
+    // ⚙已摊平，**C++ 侧零存储**：四个角只在点「扇扫」那一刻被读，故住界面，点按钮时当实参递下去。
+    // **两组角的约束正好相反**，这正是不把"范围输入框"抽成一个控件的理由：
+    //   · 水平：起点 / 终点互不约束——方位是环面，150° → 30° 是合法的反向扫；
+    //   · 垂直：下限不得高于上限——俯仰不绕圈，两个框的 validator 互相咬住对方的当前值。
+    // 上下限四个数直接用族层交出来的行程（就是 McztVocab 那四个常量，一份账）。
+    FieldStrip {
+        FieldStrip.Col {
+            label: qsTr("水平扇扫（°，起点 → 终点）")
+            Layout.preferredWidth: 160 // 两个框，别把最小宽度报小了
+            RealField { id: panFrom; Layout.fillWidth: true
+                        minimum: root.device.panMin; maximum: root.device.panMax
+                        value: 30
+                        onCommitted: function (v) { panFrom.value = v } }
+            RealField { id: panTo; Layout.fillWidth: true
+                        minimum: root.device.panMin; maximum: root.device.panMax
+                        value: 150
+                        onCommitted: function (v) { panTo.value = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("垂直扇扫（°，下限 ~ 上限）")
+            Layout.preferredWidth: 160
+            RealField { id: tiltLo; Layout.fillWidth: true
+                        minimum: root.device.tiltMin; maximum: tiltHi.value
+                        value: 10
+                        onCommitted: function (v) { tiltLo.value = v } }
+            RealField { id: tiltHi; Layout.fillWidth: true
+                        minimum: tiltLo.value; maximum: root.device.tiltMax
+                        value: 60
+                        onCommitted: function (v) { tiltHi.value = v } }
+        }
+    }
     // 按轴分两列、按动作分两行：上排扇扫、下排循环，右下那格是本卡**没有**的档。
     GridLayout {
         Layout.fillWidth: true
         columns: 2
         columnSpacing: 6
         rowSpacing: 6
-        Button { Layout.fillWidth: true; text: qsTr("水平扇扫"); onClicked: root.device.onPanScan() }
-        Button { Layout.fillWidth: true; text: qsTr("垂直扇扫"); onClicked: root.device.onTiltScan() }
+        Button { Layout.fillWidth: true; text: qsTr("水平扇扫"); onClicked: root.device.onPanScan(panFrom.value, panTo.value) }
+        Button { Layout.fillWidth: true; text: qsTr("垂直扇扫"); onClicked: root.device.onTiltScan(tiltLo.value, tiltHi.value) }
         Button { Layout.fillWidth: true; text: qsTr("水平循环"); onClicked: root.device.onPanRotate() }
         // **这个 disable 不是交互门控**（那条纪律见记忆 feedback_no_ui_gating，禁的是"按运行状态
         // 动态启停"）：俯仰轴**根本没有循环档**——协议如此，McztTiltMeta 连 rotate() 都没有、
