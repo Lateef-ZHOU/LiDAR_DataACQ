@@ -58,7 +58,13 @@ Section {
 
     Label { text: qsTr("云台指令"); font.bold: true; Layout.topMargin: 6 }
 
-    ParamRow { param: root.device.preset }
+    FieldRow {
+        label: qsTr("预置位")
+        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                   minimum: root.device.presetMin; maximum: root.device.presetMax
+                   value: root.device.preset
+                   onCommitted: function (v) { root.device.preset = v } }
+    }
 
     GridLayout {
         Layout.fillWidth: true

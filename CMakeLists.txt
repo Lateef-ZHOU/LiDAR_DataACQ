@@ -225,6 +225,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/Section.qml       # 可折叠分区（CollapsibleSection 的对应物）
         qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
         # 输入框族（C++ 参数对象的 QML 替身；契约与判据写在 ValueField.qml 头注）
+        qml/FieldRow.qml      # 一行：提示词 + 一个输入框（ParamRow 的摊平版对应物）
         qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
         qml/IntField.qml      # 整数
         qml/RealField.qml     # 实数

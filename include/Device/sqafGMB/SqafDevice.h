@@ -50,7 +50,11 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(QObject *parity READ parityParam CONSTANT)
     Q_PROPERTY(QObject *hSpeed READ hSpeedParam CONSTANT)
     Q_PROPERTY(QObject *vSpeed READ vSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *preset READ presetParam CONSTANT)
+    // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
+    Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
+    Q_PROPERTY(int presetMin READ presetMin CONSTANT)
+    Q_PROPERTY(int presetMax READ presetMax CONSTANT)
     // 族级那几个（安装标定 / 两组目标角）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化
     Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
     Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
@@ -77,7 +81,23 @@ public:
     [[nodiscard]] QObject *parityParam() { return &parity_; }
     [[nodiscard]] QObject *hSpeedParam() { return &hSpeed_; }
     [[nodiscard]] QObject *vSpeedParam() { return &vSpeed_; }
-    [[nodiscard]] QObject *presetParam() { return &preset_; }
+    [[nodiscard]] int preset() const noexcept { return preset_; }
+    [[nodiscard]] static int presetMin() noexcept { return SqafConfig::presetMin; }
+    [[nodiscard]] static int presetMax() noexcept { return SqafConfig::presetMax; }
+    void setPreset(const int v)
+    {
+        if (v == preset_)
+            return;
+        preset_ = v;
+        log().post(QStringLiteral("预置位：") + QString::number(v));
+        emit presetChanged();
+    }
+
+signals:
+    // 本类原本没有 signals 段——摊平后的属性要 NOTIFY，这是第一个。
+    void presetChanged();
+
+public:
 
 
 public:
@@ -246,7 +266,7 @@ private:
     static constexpr quint8 kSelfCheck = 0xd3;     // 自检开关
     static constexpr quint8 kAngleRealtime = 0xc8; // 角度实时回传开关（开 = 持续上报，关 = 改为手动查询）
     // 预置位号（输入框范围 1~255 = 数据字节上限，转 quint8 无截断）。
-    [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_.value()); }
+    [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_); }
 
     void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
@@ -264,7 +284,6 @@ private:
                               SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
     IntParamForSlider vSpeed_{QStringLiteral("垂直速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
                               SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
-IntParamForLineEdit preset_{QStringLiteral("预置位"), SqafConfig::presetDefault, SqafConfig::presetMin,
-                                SqafConfig::presetMax, log().poster()};
+int preset_ = SqafConfig::presetDefault; // ⚙已摊平
 };
 

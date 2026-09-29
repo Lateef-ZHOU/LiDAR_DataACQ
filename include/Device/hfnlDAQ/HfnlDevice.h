@@ -50,7 +50,11 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 六张图交给自己那三份 .qml ──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
-    Q_PROPERTY(QObject *duration READ durationParam CONSTANT)
+    // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
+    Q_PROPERTY(int duration READ duration WRITE setDuration NOTIFY durationChanged)
+    Q_PROPERTY(int durationMin READ durationMin CONSTANT)
+    Q_PROPERTY(int durationMax READ durationMax CONSTANT)
     Q_PROPERTY(QObject *save READ saveParam CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *hom3D READ hom3DChart CONSTANT)
@@ -116,7 +120,17 @@ public:
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
-    [[nodiscard]] QObject *durationParam() { return &duration_; }
+    [[nodiscard]] int duration() const noexcept { return duration_; }
+    [[nodiscard]] static int durationMin() noexcept { return HfnlConfig::durationMin; }
+    [[nodiscard]] static int durationMax() noexcept { return HfnlConfig::durationMax; }
+    void setDuration(const int v)
+    {
+        if (v == duration_)
+            return;
+        duration_ = v;
+        log().post(QStringLiteral("累积时长（s）：") + QString::number(v));
+        emit durationChanged();
+    }
     [[nodiscard]] QObject *saveParam() { return &save_; }
     [[nodiscard]] QObject *hom3DChart() { return &hom3D_; }
     [[nodiscard]] QObject *cdl3DChart() { return &cdl3D_; }
@@ -137,6 +151,7 @@ public:
     }
 
 signals:
+    void durationChanged();
     void saveDirChanged();
 
 public:
@@ -188,7 +203,7 @@ public slots:
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         testCoro_.reset(new DeviceCoro(
-            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, duration_.value(), std::move(saveRoot))));
+            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, duration_, std::move(saveRoot))));
     }
     void onTestStop()
     {
@@ -251,8 +266,7 @@ private:
     WindBarbChart cdlBarb_;
 
     // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
-    IntParamForLineEdit duration_{QStringLiteral("累积时长（s）"), HfnlConfig::durationDefault, HfnlConfig::durationMin,
-                                  HfnlConfig::durationMax, log().poster()};
+    int duration_ = HfnlConfig::durationDefault; // ⚙已摊平
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};

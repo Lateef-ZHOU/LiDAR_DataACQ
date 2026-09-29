@@ -50,7 +50,11 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
     Q_OBJECT
     // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 三张图交给自己那三份 .qml ──
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
-    Q_PROPERTY(QObject *accumSec READ accumSecParam CONSTANT)
+    // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
+    Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
+    Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
+    Q_PROPERTY(int accumSecMax READ accumSecMax CONSTANT)
     Q_PROPERTY(QObject *save READ saveParam CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
@@ -103,7 +107,17 @@ public:
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
-    [[nodiscard]] QObject *accumSecParam() { return &accumSec_; }
+    [[nodiscard]] int accumSec() const noexcept { return accumSec_; }
+    [[nodiscard]] static int accumSecMin() noexcept { return LidarQConfig::AccumSecMin; }
+    [[nodiscard]] static int accumSecMax() noexcept { return LidarQConfig::AccumSecMax; }
+    void setAccumSec(const int v)
+    {
+        if (v == accumSec_)
+            return;
+        accumSec_ = v;
+        log().post(QStringLiteral("累积时间（s）：") + QString::number(v));
+        emit accumSecChanged();
+    }
     [[nodiscard]] QObject *saveParam() { return &save_; }
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
@@ -120,6 +134,7 @@ public:
     }
 
 signals:
+    void accumSecChanged();
     void saveDirChanged();
 
 public:
@@ -172,7 +187,7 @@ public slots:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
     void onSendParams()
     {
-        const int sec = accumSec_.value();
+        const int sec = accumSec_;
         if (sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
             log().post(QString("已下发累积时间 %1 秒").arg(sec));
         else
@@ -193,7 +208,7 @@ public slots:
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         testCoro_.reset(new DeviceCoro(
-            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec_.value(), std::move(saveRoot))));
+            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec_, std::move(saveRoot))));
     }
     void onTestStop()
     {
@@ -258,8 +273,7 @@ private:
     // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
-    IntParamForLineEdit accumSec_{QStringLiteral("累积时间（s）"), LidarQConfig::AccumSecDefault,
-                                  LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax, log().poster()};
+    int accumSec_ = LidarQConfig::AccumSecDefault; // ⚙已摊平
     BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
     QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面）
 

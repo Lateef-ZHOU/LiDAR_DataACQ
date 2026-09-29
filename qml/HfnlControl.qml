@@ -10,7 +10,13 @@ Section {
     id: root
     title: qsTr("设备控制")
 
-    ParamRow { param: root.device.duration }
+    FieldRow {
+        label: qsTr("累积时长（s）")
+        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                   minimum: root.device.durationMin; maximum: root.device.durationMax
+                   value: root.device.duration
+                   onCommitted: function (v) { root.device.duration = v } }
+    }
     ParamRow { param: root.device.save }
     DirPicker { device: root.device }
 

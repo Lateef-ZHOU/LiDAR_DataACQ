@@ -14,7 +14,13 @@ Section {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        ParamRow { param: root.device.accumSec; Layout.fillWidth: true }
+        FieldRow {
+            label: qsTr("累积时间（s）")
+            IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                       minimum: root.device.accumSecMin; maximum: root.device.accumSecMax
+                       value: root.device.accumSec
+                       onCommitted: function (v) { root.device.accumSec = v } }
+        }
         Button { text: qsTr("下发"); onClicked: root.device.onSendParams() }
     }
     ParamRow { param: root.device.save }

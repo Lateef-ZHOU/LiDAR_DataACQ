@@ -21,43 +21,34 @@ ColumnLayout {
     // 提示词也搬回界面 —— 参数对象不再带 QLabel。日志归 C++ 的写口，见 PcapNetworkCard。
     ParamRow { param: root.net.networkInterface; Layout.fillWidth: true }
 
-    // 一行 = 提示词 + 一个输入框。三种输入框只差组件名，故用一个壳套起来（default 属性收子项）。
-    component Row: RowLayout {
-        property alias label: name.text
-        default property alias field: holder.data
-        Layout.fillWidth: true
-        spacing: 8
-        Label { id: name; Layout.preferredWidth: 120; Layout.alignment: Qt.AlignVCenter; elide: Text.ElideRight }
-        RowLayout { id: holder; Layout.fillWidth: true }
-    }
-
-    Row {
+    // 一行 = 提示词 + 一个输入框，壳是共用的 FieldRow.qml。
+    FieldRow {
         label: qsTr("本机 IPv4")
         IPv4Field { Layout.fillWidth: true; Layout.preferredWidth: 120
                     value: root.net.hostIPv4
                     onCommitted: function (v) { root.net.hostIPv4 = v } }
     }
-    Row {
+    FieldRow {
         label: qsTr("本机端口")
         IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
                    minimum: root.net.portMin; maximum: root.net.portMax
                    value: root.net.hostPort
                    onCommitted: function (v) { root.net.hostPort = v } }
     }
-    Row {
+    FieldRow {
         label: qsTr("设备 MAC")
         visible: root.net.hasDeviceMAC // 空 = 本台走 ARP，这一行压根不出
         MacField { Layout.fillWidth: true; Layout.preferredWidth: 140
                    value: root.net.deviceMAC
                    onCommitted: function (v) { root.net.deviceMAC = v } }
     }
-    Row {
+    FieldRow {
         label: qsTr("设备 IPv4")
         IPv4Field { Layout.fillWidth: true; Layout.preferredWidth: 120
                     value: root.net.deviceIPv4
                     onCommitted: function (v) { root.net.deviceIPv4 = v } }
     }
-    Row {
+    FieldRow {
         label: qsTr("设备端口")
         IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
                    minimum: root.net.portMin; maximum: root.net.portMax
