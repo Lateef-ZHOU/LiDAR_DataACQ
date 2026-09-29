@@ -39,6 +39,13 @@ Item {
 
     readonly property bool fourAxis: page.task.shape !== 0
 
+    // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
+    // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
+    // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
+    readonly property real mainMinWidth: 560 // 主区：罗盘 + 计划表两栏，比设备页的绘图区要宽
+    readonly property real railMinWidth: 320 // 右栏：参数行的"标签 + 输入框"排得下
+    readonly property real minimumPageWidth: mainMinWidth + 1 + railMinWidth
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -47,6 +54,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: page.mainMinWidth
             Layout.margins: 12
             spacing: 16
 
@@ -212,14 +220,20 @@ Item {
             id: rail
             Layout.fillHeight: true
             Layout.preferredWidth: 400
+            // **右栏有底线**（2026-09-29 用户报：压窗口时主区先缩，缩到头之后就从右边开始吞 UI）。
+            // 病根是本栏只声明了 preferredWidth：Layout 允许它一路缩到 0，于是控件被从右边切掉。
+            // 有了下限，两边就都缩不动了——真正的止损点在窗口的 minimumWidth（见 Workbench.qml），
+            // 而那个值正是由本栏与主区两个下限加出来的。
+            Layout.minimumWidth: page.railMinWidth
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
                 width: parent.width
-                // **至少铺满视口**：分区都收起来时多出来的高度才有地方去——去日志那块（它是
-                // 唯一 fillHeight 的）。分区展开撑过视口时这个 max 不起作用，回到正常滚动。
-                height: Math.max(implicitHeight, rail.availableHeight)
+                // 高度随内容走。**昨天这里是 `Math.max(implicitHeight, rail.availableHeight)`**，
+                // 那是为了给日志的"弹簧"造出可分配的剩余高度——而弹簧已随之作废（可滚容器里
+                // 本就没有"剩余高度"这个量，见 LogSection.qml 头注）。
+                height: implicitHeight
                 spacing: 8
 
                 // ── 任务设置 ──
@@ -330,7 +344,7 @@ Item {
                     }
                 }
 
-                // 弹簧在它自己身上（Layout.fillHeight，见 LogSection.qml），不必再垫底。
+                // 高度随内容走（环只有 50 条，见 LogSection.qml 头注）。
                 LogSection { Layout.fillWidth: true; log: page.task.log }
             }
         }

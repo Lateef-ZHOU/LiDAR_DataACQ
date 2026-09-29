@@ -50,9 +50,6 @@ Rectangle {
         ColumnLayout {
             id: body
             Layout.fillWidth: true
-            // **被外面拉伸时，多出来的高度交给正文**（日志那块靠这个变长；见 LogSection.qml）。
-            // 分区处在自然高度时这一行不起作用——没有多余空间可分。
-            Layout.fillHeight: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             Layout.bottomMargin: 8
