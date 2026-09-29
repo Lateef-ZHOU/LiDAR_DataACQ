@@ -42,7 +42,8 @@ Item {
     // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
-    readonly property real mainMinWidth: 560 // 主区：罗盘 + 计划表两栏，比设备页的绘图区要宽
+    // ⚠实验（2026-09-29）：理由同 DevicePage.chartMinWidth，原值 560。
+    readonly property real mainMinWidth: 800
     readonly property real railWidth: 400    // 右栏：**定宽刚体**，见下
     readonly property real minimumPageWidth: mainMinWidth + 1 + railWidth
 

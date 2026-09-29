@@ -22,7 +22,11 @@ Item {
     // ── 本页的最小宽度：绘图区 + 分隔线 + 右栏，三者相加 ────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
-    readonly property real chartMinWidth: 480 // 绘图区：再窄图就没法看了
+    // ⚠实验（2026-09-29）：原值 480 ⇒ 页最小 881 < 标签栏 1087，窗口最小值一直由标签栏说了算，
+    // 「页面能不能顶住窗口」这条链**从没被真正考验过**。抬到 800 ⇒ 页最小 1201 > 1087，
+    // 若标题栏的「最小」跟着变成 1221（= 20 留白 + 1201），即证明这条链是通的。
+    // 验完按观感回调（480 是「再窄图就没法看了」的估计值）。
+    readonly property real chartMinWidth: 800
     readonly property real railWidth: 400     // 右栏：**定宽刚体**，见下
     readonly property real minimumPageWidth: chartMinWidth + 1 + railWidth
 
