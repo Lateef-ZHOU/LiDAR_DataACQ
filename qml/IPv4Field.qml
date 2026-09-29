@@ -1,6 +1,12 @@
 // IPv4Field —— IPv4 地址输入框。IPv4ParamForLineEdit 的对应物。
-// **值是字符串**：IPv4 那个 C++ 值类不下放到 QML —— 官邸的 setter 收 QString 自己解析，
-// 解不出就返回 false。少一份跨语言的类型登记，也少一条"两边各有一份解析"的账。
+//
+// **正则是严格的，「每段 ≤255」由它自己表达**——第一版以为正则写不出这一条、在提交期
+// 补了一次自查，那是多余的。严格正则照样打得出半截（Intermediate 允许留在框里），
+// 所以既不必宽松、也不必补查。**本件零判断。**
+//
+// **值是字符串**：IPv4 那个 C++ 值类不下放到 QML —— 官邸的 setter 收 QString 自己解析。
+// 少一份跨语言的类型登记，也少一条"两边各有一份解析"的账。
+// 副作用：不收前导零（"192.168.006.010" 打不出来），比旧版严，可以接受。
 import QtQuick
 import QtQuick.Controls
 
@@ -8,21 +14,15 @@ ValueField {
     id: root
 
     placeholderText: "A.B.C.D"
-    // 打字期允许半截："192." / "192.168" / "192.168.1." 都得打得出来。
-    validator: RegularExpressionValidator { regularExpression: /^(\d{0,3}\.){0,3}\d{0,3}$/ }
+    // **必须写成 /…/ 字面量，不能拿字符串拼**（2026-09-29 探针实测）：
+    // QML 里 `"(\d)"` 这样的字符串经过属性赋值后反斜杠会被吃掉，拼出来的正则 source 变成
+    // `(25[0-5]|2[0-4]d|1dd|...)` —— 每一段都退化成"必须跟个字母 d"，于是 192.168.1.1 判不合格，
+    // 而 256.1.1.1 也判不合格 ⇒ **看起来还在工作**，只有合法输入被误杀。重复一遍四段有点长，
+    // 但这是唯一可靠的写法。
+    validator: RegularExpressionValidator {
+        regularExpression: /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+    }
 
     formatValue: function (v) { return v === undefined ? "" : String(v) }
-    // **这一步没法交给校验器**：正则写不出"每段 ≤ 255"，所以提交期必须自己再查一遍。
-    // 这是正则的固有边界，不是 Qt 的毛病——整数 / 实数那两件就完全不必这样（见 IntField）。
-    parseText: function (s) {
-        const t = s.trim()
-        if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(t))
-            return { ok: false, value: undefined }
-        // 正则管不了"每段 ≤ 255"，逐段查（255 这个数是 IPv4 自身的定义，不是业务常量）。
-        const parts = t.split(".")
-        for (let i = 0; i < 4; ++i)
-            if (parseInt(parts[i], 10) > 255)
-                return { ok: false, value: undefined }
-        return { ok: true, value: parts.map(function (p) { return String(parseInt(p, 10)) }).join(".") }
-    }
+    parseText: function (s) { return s.trim() }
 }
