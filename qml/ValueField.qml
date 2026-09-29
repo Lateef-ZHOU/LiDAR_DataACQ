@@ -33,10 +33,21 @@
 // 故 text 一律**命令式**地写，共四处，各管一种局面：出生 / value 变了 / 提交完归一 /
 // 半截输入下失焦。
 //
-// **半截输入必须拉回来**：用户敲了 `192.168.` 就点走，editingFinished 不会发（它只认合法
-// 值），框里那串半截货没人管，而 value 还是旧的 —— **显示与事实分叉**。所以失焦时若
-// `!acceptableInput`，把显示拉回真值。这是**显示卫生，不是校验** —— 别再把它和校验混在一起
-// （第一版就混了，于是又造出一个 rejected 信号和一套自查，全是多余的）。
+// **半截输入必须拉回来，而且两条退出路都要管**：用户敲了 `192.168.` 就走，editingFinished
+// 不会发（它只认合法值），框里那串半截货没人管、而 value 还是旧的 —— **显示与事实分叉**。
+// 退出编辑有**两条**路：失焦、回车。第一版只挡了失焦，实测（用户 2026-09-29）于是出现
+// **"清空后点走会还原，清空后回车不会"** —— 同一件事，走哪条门结局不同，正是最容易被当成
+// 玄学的那类 bug。两条都挡，口径完全一致。
+// 这是**显示卫生，不是校验** —— 别再把它和校验混在一起（第一版就混了，于是多造了一个
+// rejected 信号和一套自查，全是多余的）。
+//
+// **回车那一口的写法**：合格就把事件交回 TextField（由它去发 editingFinished），不合格才
+// 自己还原。**两种顺序都对** —— 若本口先跑，不合格时 TextField 本来就不会做事；若 TextField
+// 先跑，合格那支它已经发过 editingFinished 了。故不必关心谁先谁后。
+//
+// **打字期不拦越界是有意的**（实测：IntValidator(0,65535) 让 99999 打得进去）：越界但位数
+// 相同的串是 Intermediate，而 **Intermediate 必须打得出来**，否则改数字会变成酷刑。
+// 拦截发生在提交那一刻，不在按键那一刻。
 //
 // **使用方的信号处理器要写成函数形式**（弃用警告）：
 //     onCommitted: function (newValue) { device.foo = newValue }
@@ -60,6 +71,9 @@ TextField {
     selectByMouse: true
     horizontalAlignment: TextInput.AlignLeft
 
+    // 退出编辑的两条路共用一套"显示拉回真值"。合格时无条件重写也顺带做了归一。
+    function restore() { field.text = field.formatValue(field.value) }
+
     onEditingFinished: {
         field.committed(field.parseText(field.text))
         // 归一：committed 是同步的，此刻 value 已是最终值（可能被那头钳过）。
@@ -67,11 +81,22 @@ TextField {
         field.text = field.formatValue(field.value)
     }
 
-    // 显示卫生：半截输入不会走 editingFinished，失焦时把显示拉回真值。
+    // 显示卫生（路一）：失焦。
     // **带 !acceptableInput 这一项非加不可**：合格时这一口与 editingFinished 谁先谁后不定，
     // 先跑就会在提交之前把用户刚敲的文本覆盖掉。限定成"只管不合格的"，两者便不可能打架。
-    onActiveFocusChanged: if (!field.activeFocus && !field.acceptableInput)
-                              field.text = field.formatValue(field.value)
+    onActiveFocusChanged: if (!field.activeFocus && !field.acceptableInput) field.restore()
+
+    // 显示卫生（路二）：回车 / 小键盘回车。合格就让开，由 TextField 去发 editingFinished。
+    Keys.onReturnPressed: function (event) { field.onKeyFinish(event) }
+    Keys.onEnterPressed: function (event) { field.onKeyFinish(event) }
+    function onKeyFinish(event) {
+        if (field.acceptableInput) {
+            event.accepted = false // 让开：提交归 editingFinished 那一口，此处不重复
+            return
+        }
+        event.accepted = true
+        field.restore()
+    }
 
     onValueChanged: if (!field.activeFocus) field.text = field.formatValue(field.value)
     Component.onCompleted: field.text = field.formatValue(field.value)
