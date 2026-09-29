@@ -224,6 +224,12 @@ qt_add_qml_module(LiDAR_DataACQ
         # 公共件
         qml/Section.qml       # 可折叠分区（CollapsibleSection 的对应物）
         qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
+        # 输入框族（C++ 参数对象的 QML 替身；契约与判据写在 ValueField.qml 头注）
+        qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
+        qml/IntField.qml      # 整数
+        qml/RealField.qml     # 实数
+        qml/IPv4Field.qml     # IPv4（值是字符串）
+        qml/MacField.qml      # MAC（值是字符串）
         qml/ParamStrip.qml    # 几个参数并排一行（controlStrip 的对应物）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左绘图区、右分区栏
