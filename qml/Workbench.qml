@@ -27,7 +27,10 @@ ApplicationWindow {
     required property var workbench
 
     visible: true
+    // ⚠探针（2026-09-29，压窗口这件事盲改五轮了，装上再谈；定位完 grep "⚠探针" 删）
     title: qsTr("LiDAR 数据采集系统 V7.00")
+           + "　⚠窗" + width.toFixed(0) + " 最小" + minimumWidth.toFixed(0)
+           + " 标签" + bar.implicitWidth.toFixed(0) + " 页" + pageMinWidth.toFixed(0)
 
     // 默认大小：高度按**可用桌面区**夹一下（减掉任务栏），写死 900 会让窗口有一截压在任务栏
     // 底下。留 60 的余量，居中后上下各空 30。
@@ -39,16 +42,19 @@ ApplicationWindow {
     width: Math.min(1440, Screen.width - 60)
     height: Math.min(900, Screen.desktopAvailableHeight - 60)
 
-    // **窗口的最小尺寸不归这里写**（2026-09-29 用户指出上下层关系搞反了）：
-    // Qt Quick Layouts 对"窗口里最顶层的那个 layout"会**自己**调 setMinimumSize —— 也就是
-    // 下面那个 ColumnLayout 的最小尺寸就是本窗口的最小尺寸。**我往 win.minimumWidth 上写的
-    // 那一笔会被它覆盖**（又一次撞上"凡是 Qt 自己也会写的量都不能去写"）。
+    // ── 窗口最小宽度：**必须自己写**（2026-09-29 第六轮，纠正上一轮的错判）────────────
+    // 上一轮我判断"Qt Quick Layouts 会替顶层 layout 设窗口最小尺寸、我写了也会被覆盖"，
+    // 于是把这一笔删了 —— **实测证伪**：删掉之后窗口能一路压到 186 px。
+    // **Qt Quick 的 layout 不碰 Window 的最小尺寸**（那是 QWidget 那套 QLayout 的行为，
+    // QML 这边只在 Layout 与 Layout 之间传尺寸提示，传到窗口就断了）。所以这一笔非写不可。
     //
-    // 正确做法是把**链**接通，让那个和自己算出来：
-    //   ColumnLayout(顶层) ← max( 标签栏, StackLayout ) ← max(各页 Loader) ← 页面自报
-    // 断点原本在 StackLayout 这一层：每页的 Loader 没声明 Layout.minimumWidth，栈遂报 0，
-    // 于是窗口最小值只由顶上那排标签决定 —— 压到标签排满就停，而页面早已被压坏。
-    // 见下面 Loader 里的那一行。
+    // 两个来源取大：
+    //   · 标签栏排满要多宽（bar.implicitWidth —— RowLayout 的 implicit 是各标签之和）；
+    //   · 当前所有页面里要求最高的那个（各页自报 minimumPageWidth，见下面的 Loader）。
+    // 再加上 ColumnLayout 四周那圈留白。**单调取 max**：页面全部常驻、从不卸载。
+    property real pageMinWidth: 0
+    minimumWidth: 2 * col.anchors.margins + Math.max(bar.implicitWidth, pageMinWidth)
+    // 不设 minimumHeight：右栏自己会滚，纵向压不出"吞控件"那种事。
 
     // **摆位只做一次，不能写成绑定**：x / y 若绑在 width / height 上，用户一最大化，
     // height 变了就把 y 重算一遍 —— 于是最大化之后顶上空出一条。看着像布局 bug，
@@ -129,13 +135,23 @@ ApplicationWindow {
                     // required property 只能这么注入：先给初值再加载
                     Component.onCompleted: setSource(modelData.page, modelData.props)
                     // **本页要多宽才不被压坏**——页面自己算（DevicePage / TaskPage 里的
-                    // minimumPageWidth，而那个数又是右栏按内容算出来的）。没这个属性的当作无要求。
-                    // 页面根是 Item + `anchors.fill` 的 RowLayout，**锚定会把最小尺寸的传播打断**
-                    // （锚定不是布局，没人去问它要多小），所以这一环只能由页面显式报、这里显式收。
-                    // 收上去之后剩下的路 Qt 自己走完：StackLayout 取各页 max、顶层 ColumnLayout
-                    // 再与标签栏取 max、然后设成窗口的最小尺寸。**不再往 win.minimumWidth 上写。**
-                    Layout.minimumWidth:
+                    // minimumPageWidth）。页面根是 Item + `anchors.fill` 的 RowLayout，
+                    // **锚定会把最小尺寸的传播打断**（锚定不是布局，没人去问它要多小），而
+                    // `Loader` 本身又是普通 Item、同样不转报 —— 断两次，所以只能显式报、显式收。
+                    readonly property real pageMin:
                         item && item.minimumPageWidth !== undefined ? item.minimumPageWidth : 0
+                    // 给 StackLayout 用（它会取各页 max，不让页面被栈挤扁）
+                    Layout.minimumWidth: pageMin
+                    // 给窗口用（Qt 不管这一段，见窗口那头的长注）
+                    onPageMinChanged: win.pageMinWidth = Math.max(win.pageMinWidth, pageMin)
+                    // **静默失败不许留着**：将来新加一页忘了报，表现是窗口把它压坏而不报错。
+                    onLoaded: {
+                        win.pageMinWidth = Math.max(win.pageMinWidth, pageMin)
+                        if (!item || item.minimumPageWidth === undefined)
+                            console.warn("[Workbench] 页面", modelData.page,
+                                         "没有 minimumPageWidth —— 窗口不知道它最少要多宽，压缩时会切它的控件。"
+                                         + "照 DevicePage.qml 的写法补一个 readonly property real minimumPageWidth。")
+                    }
                 }
             }
         }

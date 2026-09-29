@@ -82,6 +82,19 @@ Item {
                 height: implicitHeight
                 spacing: 8
 
+                // ⚠探针（2026-09-29；定位完 grep "⚠探针" 删）。钉 preferredWidth: 1 是为了
+                // 它自己不参与 implicitWidth 的计算——否则这行字就成了它自己要测的那个量。
+                Label {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    elide: Text.ElideRight
+                    color: "orange"
+                    font.pointSize: 8
+                    text: "⚠栏" + rail.width.toFixed(0) + " 视" + rail.availableWidth.toFixed(0)
+                          + " 内容" + column.implicitWidth.toFixed(0)
+                          + " 页最小" + page.minimumPageWidth.toFixed(0)
+                }
+
                 Repeater {
                     model: page.sectionUrls
                     delegate: Loader {
