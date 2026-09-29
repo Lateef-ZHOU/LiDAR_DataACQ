@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm> // std::clamp（构造期把传入默认值夹进端口区间）
 #include <functional>
 #include <optional>
 #include <QObject>
@@ -32,8 +33,23 @@ class PcapNetworkCard final : public QObject
     Q_PROPERTY(QObject *hostPort READ hostPortParam CONSTANT)
     Q_PROPERTY(QObject *deviceMAC READ deviceMACParam CONSTANT) // 空 = 本台走 ARP，界面不出这一行
     Q_PROPERTY(QObject *deviceIPv4 READ deviceIPv4Param CONSTANT)
-    Q_PROPERTY(QObject *devicePort READ devicePortParam CONSTANT)
+    // ── ⚙试水：设备端口已摊平（2026-09-29）────────────────────────────────────────
+    // 它不再是参数对象，而是**一个普通的 int 属性 + 两个 CONSTANT 的边界**。界面那头用
+    // qml/IntField.qml：范围由 IntValidator 负责，QML 一个判断都不写，C++ 也不写——
+    // **两个边界只有这一处出处**。见 qml/ValueField.qml 头注的完整判据。
+    //
+    // 边界是 **UDP 协议事实**（端口 16 位），不是某台设备的宪法，故就地定义；
+    // 从前 0 / 65535 在这里与 AppConfig::DAQNetwork 各写一份，顺手并成一份。
+    //
+    // **NOTIFY 只在真变了时发**：显示的归一由 ValueField 自己在提交后做（它无条件
+    // 重写一次 text），不必靠这一口"无条件喊一声"——那是参数对象时代的补丁。
+    Q_PROPERTY(int devicePort READ devicePort WRITE setDevicePort NOTIFY devicePortChanged)
+    Q_PROPERTY(int devicePortMin READ devicePortMin CONSTANT)
+    Q_PROPERTY(int devicePortMax READ devicePortMax CONSTANT)
 public:
+    static constexpr int kPortMin = 0;
+    static constexpr int kPortMax = 65535;
+
     // readTimeout / kernelBufferBytes = 读取政策（见 PcapParams 那两员）：**按设备族定的常量，
     // 不是用户参数** —— 故只原样揣着往 PcapParams 里塞，不做参数对象、不出 Q_PROPERTY、不上界面。
     PcapNetworkCard(const IPv4 &hostIPv4, const int hostPort, const IPv4 &deviceIPv4, const int devicePort,
@@ -42,7 +58,7 @@ public:
                     QObject *parent = nullptr)
         : QObject(parent), networkInterface_("网卡", {}, showMsg), hostIPv4_("本机 IPv4", showMsg, hostIPv4),
           hostPort_("本机端口", hostPort, 0, 65535, showMsg),
-          deviceIPv4_("设备 IPv4", showMsg, deviceIPv4), devicePort_("设备端口", devicePort, 0, 65535, showMsg),
+          deviceIPv4_("设备 IPv4", showMsg, deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
           readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes)
     {
         if (deviceMAC)
@@ -54,7 +70,18 @@ public:
     [[nodiscard]] QObject *hostPortParam() { return &hostPort_; }
     [[nodiscard]] QObject *deviceMACParam() { return deviceMAC_ ? &*deviceMAC_ : nullptr; }
     [[nodiscard]] QObject *deviceIPv4Param() { return &deviceIPv4_; }
-    [[nodiscard]] QObject *devicePortParam() { return &devicePort_; }
+    [[nodiscard]] int devicePort() const noexcept { return devicePort_; }
+    [[nodiscard]] static int devicePortMin() noexcept { return kPortMin; }
+    [[nodiscard]] static int devicePortMax() noexcept { return kPortMax; }
+    // 写口**不做钳位**：合法区间已由上面两个 CONSTANT 交给 IntValidator，唯一的写者（界面）
+    // 越不了界。这里再钳一次就是第二份账——本轮删掉的正是这种"以防万一"的下位替代。
+    void setDevicePort(const int v)
+    {
+        if (v == devicePort_)
+            return;
+        devicePort_ = v;
+        emit devicePortChanged();
+    }
 
 public slots:
     // 两张皮共用这两口：Widgets 的按钮接它们，QML 的按钮直接调。
@@ -63,12 +90,13 @@ public slots:
         emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_.value(), deviceIPv4_.value(),
                                          deviceMAC_ ? deviceMAC_->value() : MAC{}, // 全零 = 交 ARP 学
                                          static_cast<quint16>(hostPort_.value()),
-                                         static_cast<quint16>(devicePort_.value()), readTimeout_,
+                                         static_cast<quint16>(devicePort_), readTimeout_,
                                          kernelBufferBytes_});
     }
     void requestDisconnect() { emit disconnectRequested(); }
 
 signals:
+    void devicePortChanged();
     // 点"连接"时带着当前填写的参数发出（不留快照）。
     void connectRequested(const PcapParams &params);
     void disconnectRequested();
@@ -81,5 +109,5 @@ private:
     const std::chrono::milliseconds readTimeout_; // 读取政策：族级常量，原样透传
     const int kernelBufferBytes_;
     IPv4ParamForLineEdit deviceIPv4_;
-    IntParamForLineEdit devicePort_;
+    int devicePort_; // ⚙试水：已摊平，不再是参数对象
 };
