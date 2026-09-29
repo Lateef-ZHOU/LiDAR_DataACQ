@@ -32,7 +32,6 @@
 #include <QtGlobal>
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "DockWidget/ChartWidget/ColorMap.h"
-#include "Params/RangeForSlider.h"
 
 // ============================================================
 // VTK3DConfig — 3D 功率谱图的量程配置（本图表自己的词汇）。
@@ -434,8 +433,16 @@ class VTK3DBase : public QObject {
     Q_OBJECT
     // ── QML 面（2026-09-21）：绘图区 + 四个参数交出去，怎么摆归 qml/Spec3DView.qml ──
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-    Q_PROPERTY(QObject *row READ rowParam CONSTANT)
-    Q_PROPERTY(QObject *col READ colParam CONSTANT)
+    // ⚙两个范围滑块也摊平（2026-09-29，本类再无参数对象）。理由同 valLo/valHi：
+    // 场景图重建时 initializeVTK 要把范围重新喂一遍，那一刻没有任何 QML 事件能把它捎进来。
+    Q_PROPERTY(int rowLo READ rowLo CONSTANT)   // 量程下界（= 0）
+    Q_PROPERTY(int rowHi READ rowHi CONSTANT)   // 量程上界（= 距离门数 − 1 那一档）
+    Q_PROPERTY(int rowLower READ rowLower NOTIFY rowRangeChanged)
+    Q_PROPERTY(int rowUpper READ rowUpper NOTIFY rowRangeChanged)
+    Q_PROPERTY(int colLo READ colLo CONSTANT)
+    Q_PROPERTY(int colHi READ colHi CONSTANT)
+    Q_PROPERTY(int colLower READ colLower NOTIFY colRangeChanged)
+    Q_PROPERTY(int colUpper READ colUpper NOTIFY colRangeChanged)
     // ⚙颜色图也摊平（2026-09-29）：**值留 C++**——场景图随时会被销毁重建，initializeVTK
     // 那一刻要把颜色图重新喂一遍，而那一刻没有任何 QML 事件能把它捎进来（同 valLo/valHi）。
     Q_PROPERTY(QStringList colorMapOptions READ colorMapOptions CONSTANT)
@@ -455,8 +462,34 @@ public:
     ~VTK3DBase() override { delete panel_; } // item 无 parent，本类独持
 
     [[nodiscard]] QQuickItem *item() const { return panel_; }
-    [[nodiscard]] QObject *rowParam() { return &row_; }
-    [[nodiscard]] QObject *colParam() { return &col_; }
+    [[nodiscard]] int rowLo() const noexcept { return rowLo_; }
+    [[nodiscard]] int rowHi() const noexcept { return rowHi_; }
+    [[nodiscard]] int rowLower() const noexcept { return rowLower_; }
+    [[nodiscard]] int rowUpper() const noexcept { return rowUpper_; }
+    [[nodiscard]] int colLo() const noexcept { return colLo_; }
+    [[nodiscard]] int colHi() const noexcept { return colHi_; }
+    [[nodiscard]] int colLower() const noexcept { return colLower_; }
+    [[nodiscard]] int colUpper() const noexcept { return colUpper_; }
+
+    // **两头一起写**（同安装标定那条：一个区间是一件事，拆成两口就得在某处再凑齐）。
+    // 钳进量程 + 保证 lo ≤ hi 在这儿做一次，界面不写判断（RangeSlider 两头本就不越位，
+    // 这道是防程序那头传进怪值）。写口记日志。
+    Q_INVOKABLE void setRowRange(const int lower, const int upper)
+    {
+        if (setRange(rowLower_, rowUpper_, lower, upper, rowLo_, rowHi_, QStringLiteral("距离门范围")))
+        {
+            emit rowRangeChanged();
+            pushRange();
+        }
+    }
+    Q_INVOKABLE void setColRange(const int lower, const int upper)
+    {
+        if (setRange(colLower_, colUpper_, lower, upper, colLo_, colHi_, QStringLiteral("频率值范围")))
+        {
+            emit colRangeChanged();
+            pushRange();
+        }
+    }
     [[nodiscard]] static QStringList colorMapOptions() { return ColorMaps::names(); }
     [[nodiscard]] int colorMapIndex() const noexcept { return colorMapIndex_; }
     void setColorMapIndex(const int i)
@@ -502,6 +535,8 @@ public:
     }
 
 signals:
+    void rowRangeChanged();
+    void colRangeChanged();
     void colorMapIndexChanged();
     void valLoChanged();
     void valHiChanged();
@@ -533,10 +568,25 @@ public slots:
 private:
     // 读当前参数 → 下发面板。范围真源只此一份（参数对象），面板不回报。
     // rangeEdited(...) → 无参槽（Qt 允许信号实参多于槽）；receiver = this → 析构自动断连。
+    // 区间写口内核：钳 + 定序 + 记日志，两根轴共用。返"变了没"。
+    bool setRange(int &lowerSlot, int &upperSlot, const int lower, const int upper, const int lo, const int hi,
+                  const QString &what)
+    {
+        const int a = std::clamp(std::min(lower, upper), lo, hi);
+        const int b = std::clamp(std::max(lower, upper), lo, hi);
+        if (a == lowerSlot && b == upperSlot)
+            return false;
+        lowerSlot = a;
+        upperSlot = b;
+        if (msg_)
+            msg_(QStringLiteral("%1：%2 – %3").arg(what).arg(a).arg(b));
+        return true;
+    }
+
     void pushRange()
     {
         if (!visible_) { stale_ = true; return; }
-        panel_->setRange(row_.lower(), row_.upper(), col_.lower(), col_.upper());
+        panel_->setRange(rowLower_, rowUpper_, colLower_, colUpper_);
     }
     void pushData()
     {
@@ -544,7 +594,8 @@ private:
         panel_->setData(spec_, valLo_, valHi_);
     }
 
-    IntRangeForSlider row_, col_;  // 自持区间参数（声明在面板指针之前，ctor 体内先用）
+    const int rowLo_, rowHi_, colLo_, colHi_; // 两根轴的量程（型号层经 VTK3DConfig 交来）
+    int rowLower_, rowUpper_, colLower_, colUpper_; // 当前区间（出生 = 全幅）
     qlonglong valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
     const qlonglong valMin_, valMax_; // 量程，只供界面画占位字与 validator
     const std::function<void(const QString &)> msg_; // 写口记日志用
@@ -561,15 +612,13 @@ private:
 
 inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
     : QObject(parent),
-      row_("距离门范围", cfg.rowMin, cfg.rowMax, cfg.rowMin, cfg.rowMax, m),
-      col_("频率值范围", cfg.colMin, cfg.colMax, cfg.colMin, cfg.colMax, m),
+      rowLo_(cfg.rowMin), rowHi_(cfg.rowMax), colLo_(cfg.colMin), colHi_(cfg.colMax),
+      rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax), colLower_(cfg.colMin), colUpper_(cfg.colMax),
       // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳（原 Int64RangeForLineEdit
       // 的"自适应"构造函数是同一个初值，行为一字未改）。
       valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
-    connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
-    connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
 
     // **初始化两边各做一次**（2026-09-14 用户裁定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。

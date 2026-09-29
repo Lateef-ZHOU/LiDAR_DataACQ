@@ -53,8 +53,21 @@ Section {
         }
     }
 
-    ParamRow { param: root.device.hSpeed }
-    ParamRow { param: root.device.vSpeed }
+    // ⚙已摊平。Pelco-D 的速度就是一个字节，步长恒 1、不留小数。
+    FieldRow {
+        label: qsTr("水平速度")
+        SliderField { Layout.fillWidth: true
+                      from: root.device.speedMin; to: root.device.speedMax
+                      value: root.device.hSpeed
+                      onCommitted: function (v) { root.device.hSpeed = v } }
+    }
+    FieldRow {
+        label: qsTr("垂直速度")
+        SliderField { Layout.fillWidth: true
+                      from: root.device.speedMin; to: root.device.speedMax
+                      value: root.device.vSpeed
+                      onCommitted: function (v) { root.device.vSpeed = v } }
+    }
 
     Label { text: qsTr("云台指令"); font.bold: true; Layout.topMargin: 6 }
 

@@ -15,18 +15,9 @@ ColumnLayout {
     required property var chart
     spacing: 4
 
-    // 尚未摊平的那两个（距离门 / 频率值，范围滑块族）仍走 ParamRow；摆法与 ParamStrip 的委托一字不差。
-    // **内联组件只能声明在文件的根对象里**，故放这儿而不是下面那条 RowLayout 里。
-    component Param: ParamRow {
-        labelAbove: true
-        Layout.fillWidth: true
-        Layout.preferredWidth: 110
-        Layout.alignment: Qt.AlignTop
-    }
-
     ChartHolder { item: root.chart.item }
 
-    // 控件条：距离门 / 频率值（范围滑块，尚未摊平）+ 功率谱范围（已摊平）+ 颜色图。
+    // 控件条：距离门 / 频率值 / 功率谱范围 / 颜色图 —— 四样全已摊平，本图表再无参数对象。
     // ⚙**范围输入框不做成一个控件**（2026-09-29 用户裁定）：它本来就是两个框，
     // "下限不得超过上限"这条约束**由使用处自己接**——两个 validator 互相咬住对方的当前值即可。
     // 抽成模板反而把"约束"这件本该随处而异的事固化了：这里要 lo ≤ hi，
@@ -38,8 +29,22 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
 
-        Param { param: root.chart.row }
-        Param { param: root.chart.col }
+        FieldStrip.Col {
+            label: qsTr("距离门范围")
+            Layout.preferredWidth: 200
+            RangeSliderField { Layout.fillWidth: true
+                               from: root.chart.rowLo; to: root.chart.rowHi
+                               lower: root.chart.rowLower; upper: root.chart.rowUpper
+                               onCommitted: function (lo, hi) { root.chart.setRowRange(lo, hi) } }
+        }
+        FieldStrip.Col {
+            label: qsTr("频率值范围")
+            Layout.preferredWidth: 200
+            RangeSliderField { Layout.fillWidth: true
+                               from: root.chart.colLo; to: root.chart.colHi
+                               lower: root.chart.colLower; upper: root.chart.colUpper
+                               onCommitted: function (lo, hi) { root.chart.setColRange(lo, hi) } }
+        }
 
         FieldStrip.Col {
             label: qsTr("功率谱范围")

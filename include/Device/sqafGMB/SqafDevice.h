@@ -1,9 +1,9 @@
 #pragma once
+#include <algorithm>
 #include <memory>
 #include <QString>
 #include "AppConfig.h"                            // 串口连接默认值
 #include "Params/ParamForLineEdit.h"
-#include "Params/ParamForSlider.h"
 #include <optional>
 #include <array>
 #include <utility>
@@ -56,8 +56,13 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(int stopBitsIndex READ stopBitsIndex WRITE setStopBitsIndex NOTIFY stopBitsIndexChanged)
     Q_PROPERTY(QStringList parityOptions READ parityOptions CONSTANT)
     Q_PROPERTY(int parityIndex READ parityIndex WRITE setParityIndex NOTIFY parityIndexChanged)
-    Q_PROPERTY(QObject *hSpeed READ hSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *vSpeed READ vSpeedParam CONSTANT)
+    // ⚙两个速度滑块已摊平（2026-09-29，本卡最后两个参数对象）。值留 C++：这是**设置**
+    // （拖好了再按方向键），而 speedH()/speedV() 在组包那一刻读，那时没有界面事件。
+    // Pelco-D 的速度就是一个字节，步长恒 1，故不交 step——界面按整数拖。
+    Q_PROPERTY(int hSpeed READ hSpeed WRITE setHSpeed NOTIFY hSpeedChanged)
+    Q_PROPERTY(int vSpeed READ vSpeed WRITE setVSpeed NOTIFY vSpeedChanged)
+    Q_PROPERTY(int speedMin READ speedMin CONSTANT)
+    Q_PROPERTY(int speedMax READ speedMax CONSTANT)
     // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
@@ -125,8 +130,12 @@ public:
     void setDataBitsIndex(const int i)   { if (pick(dataBitsIndex_,   i, dataBitsOptions(),   QStringLiteral("数据位"))) emit dataBitsIndexChanged(); }
     void setStopBitsIndex(const int i)   { if (pick(stopBitsIndex_,   i, stopBitsOptions(),   QStringLiteral("停止位"))) emit stopBitsIndexChanged(); }
     void setParityIndex(const int i)     { if (pick(parityIndex_,     i, parityOptions(),     QStringLiteral("校验位"))) emit parityIndexChanged(); }
-    [[nodiscard]] QObject *hSpeedParam() { return &hSpeed_; }
-    [[nodiscard]] QObject *vSpeedParam() { return &vSpeed_; }
+    [[nodiscard]] int hSpeed() const noexcept { return hSpeed_; }
+    [[nodiscard]] int vSpeed() const noexcept { return vSpeed_; }
+    [[nodiscard]] static int speedMin() { return SqafConfig::speedMin; }
+    [[nodiscard]] static int speedMax() { return SqafConfig::speedMax; }
+    void setHSpeed(const int v) { if (setSpeed(hSpeed_, v, QStringLiteral("水平速度"))) emit hSpeedChanged(); }
+    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("垂直速度"))) emit vSpeedChanged(); }
     [[nodiscard]] int preset() const noexcept { return preset_; }
     [[nodiscard]] static int presetMin() noexcept { return SqafConfig::presetMin; }
     [[nodiscard]] static int presetMax() noexcept { return SqafConfig::presetMax; }
@@ -140,6 +149,8 @@ public:
     }
 
 signals:
+    void hSpeedChanged();
+    void vSpeedChanged();
     void serialPortIndexChanged();
     void baudRateIndexChanged();
     void dataBitsIndexChanged();
@@ -167,6 +178,17 @@ private:
     {
         const qsizetype i = options.indexOf(v);
         return i < 0 ? 0 : static_cast<int>(i);
+    }
+
+    // 速度写口内核：钳进协议量程（Pelco-D 速度字节 1~0x3F），再记一条。
+    bool setSpeed(int &slot, const int v, const QString &what)
+    {
+        const int clamped = std::clamp(v, speedMin(), speedMax());
+        if (clamped == slot)
+            return false;
+        slot = clamped;
+        log().post(what + QStringLiteral("：") + QString::number(clamped));
+        return true;
     }
 
     bool pick(int &slot, const int i, const QStringList &options, const QString &what)
@@ -321,8 +343,8 @@ private:
     void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
 
     // 两轴滑块取值（量程 1..63 = Pelco-D 速度字节上限 0x3F，转 quint8 无截断）。
-    [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_.value()); }
-    [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_.value()); }
+    [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_); }
+    [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_); }
 
     // 设备页直发的出口（不造斗、不起 run、不拿锁，见上方分区注）：发成了记"已下发"。走模板层 send 不直连 handle——
     // 验锁与连接由 send（canEngage）判，拒发时它自己记日志；本层 TX 政策也管本层发出的一切。空令牌 = 我不持锁。
@@ -364,10 +386,9 @@ private:
     int dataBitsIndex_ = indexIn(availableDataBits(), AppConfig::GMBSerial::dataBits);
     int stopBitsIndex_ = indexIn(availableStopBits(), AppConfig::GMBSerial::stopBits);
     int parityIndex_ = indexIn(availableParities(), AppConfig::GMBSerial::parity);
-    IntParamForSlider hSpeed_{QStringLiteral("水平速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
-                              SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
-    IntParamForSlider vSpeed_{QStringLiteral("垂直速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
-                              SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
+    // 两个速度（Pelco-D 速度字节）。出生即全速——原先那两只滑块的默认值就是协议上限。
+    int hSpeed_ = SqafConfig::speedDefault;
+    int vSpeed_ = SqafConfig::speedDefault;
 int preset_ = SqafConfig::presetDefault; // ⚙已摊平
 };
 

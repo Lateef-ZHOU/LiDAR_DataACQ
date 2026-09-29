@@ -4,7 +4,8 @@
 #include <QStringList>
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
 #include "Params/ParamForLineEdit.h"
-#include "Params/ParamForSlider.h"
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <array>
 #include <utility>
@@ -55,8 +56,15 @@ class McztDevice final : public GMBDevice<PcapHandle>
     // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
-    Q_PROPERTY(QObject *panSpeed READ panSpeedParam CONSTANT)
-    Q_PROPERTY(QObject *tiltSpeed READ tiltSpeedParam CONSTANT)
+    // ⚙两个速度滑块已摊平（2026-09-29，本卡最后两个参数对象）。值留 C++：这是**设置**
+    // （拖好了再按动作键），而且 makeMoveCollector / 任务下单那条路也要读它，那一刻没有界面事件。
+    // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；滑停才提交
+    // 那一下归界面（见 qml/SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
+    Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
+    Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
+    Q_PROPERTY(double speedStep READ speedStep CONSTANT)
+    Q_PROPERTY(double panSpeedMax READ panSpeedMax CONSTANT)
+    Q_PROPERTY(double tiltSpeedMax READ tiltSpeedMax CONSTANT)
     // ⚙族级那几个已摊平（2026-09-29）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿
     // ——Q_OBJECT 不能模板化。一律 CONSTANT：C++ 出生后就不再改这些量，界面拿它当初值 / 当
     // validator 的上下限，改动之后归界面自持（绑定被首次提交打断，那正是交接的那一刻）。
@@ -89,10 +97,32 @@ public:
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
 
     [[nodiscard]] QObject *netCard() { return &net_; }
-    [[nodiscard]] QObject *panSpeedParam() { return &panSpeed_; }
-    [[nodiscard]] QObject *tiltSpeedParam() { return &tiltSpeed_; }
+    [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
+    [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
+    [[nodiscard]] static double speedStep() { return McztConfig::speedStep; }
+    [[nodiscard]] static double panSpeedMax() { return McztVocab::PanSpeedMax; }
+    [[nodiscard]] static double tiltSpeedMax() { return McztVocab::TiltSpeedMax; }
+    void setPanSpeed(const double v) { if (setSpeed(panSpeed_, v, panSpeedMax(), QStringLiteral("水平速度"))) emit panSpeedChanged(); }
+    void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) emit tiltSpeedChanged(); }
+
+signals:
+    void panSpeedChanged();
+    void tiltSpeedChanged();
 
 private:
+    // 速度写口内核：**按协议分辨率吸附 + 钳进量程**，再记一条。返"变了没"，由调用者发信号。
+    // 下限是一格（0 速等于不动，协议里没有那个意思），上限各轴不同。
+    bool setSpeed(double &slot, const double v, const double max, const QString &what)
+    {
+        const double step = speedStep();
+        const double snapped = std::clamp(std::round(v / step) * step, step, max);
+        if (qFuzzyCompare(snapped, slot))
+            return false;
+        slot = snapped;
+        log().post(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
+        return true;
+    }
+
     // 云台族可变点之一：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。两轴同时定位，
     // **速度取本夹宪法默认值**——族口只给位形，因为 sqaf 的角度定位压根没有速度字段（族级验收条件）。
     // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、驻留时长、时限。
@@ -192,17 +222,17 @@ public slots:
     // （垂直扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
     void onPanScan(const double from, const double to)
     {
-        issue(McztPanMeta::scan(from, to, panSpeed_.value()), McztTiltMeta::hold(),
+        issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold(),
               QString("水平扇扫 %1° → %2°").arg(from, 0, 'f', 2).arg(to, 0, 'f', 2));
     }
     void onPanRotate()
     {
-        issue(McztPanMeta::rotate(panSpeed_.value()), McztTiltMeta::hold(),
-              QString("水平循环 %1°/s").arg(panSpeed_.value(), 0, 'f', 1));
+        issue(McztPanMeta::rotate(panSpeed_), McztTiltMeta::hold(),
+              QString("水平循环 %1°/s").arg(panSpeed_, 0, 'f', 1));
     }
     void onTiltScan(const double lower, const double upper)
     {
-        issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_.value()),
+        issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_),
               QString("垂直扇扫 %1° ~ %2°").arg(lower, 0, 'f', 2).arg(upper, 0, 'f', 2));
     }
 
@@ -217,8 +247,8 @@ private:
             log().post(what + QStringLiteral("：解不出云台位形，未下发"));
             return;
         }
-        issue(McztPanMeta::position(target->pan(), panSpeed_.value()),
-              McztTiltMeta::position(target->tilt(), tiltSpeed_.value()), what);
+        issue(McztPanMeta::position(target->pan(), panSpeed_),
+              McztTiltMeta::position(target->tilt(), tiltSpeed_), what);
     }
     void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 
@@ -256,11 +286,8 @@ private:
                          log().poster()};
     // 速度用滑块（2026-09-21 用户）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，
     // 拿输入框敲一个连协议都表达不了的小数没有意义，一格一格拖反而快。步长即协议分辨率。
-    DoubleParamForSlider panSpeed_{QStringLiteral("水平速度（°/s）"), McztConfig::panSpeedDefault,
-                                   McztConfig::speedStep, McztVocab::PanSpeedMax, McztConfig::speedStep,
-                                   log().poster()};
-    DoubleParamForSlider tiltSpeed_{QStringLiteral("俯仰速度（°/s）"), McztConfig::tiltSpeedDefault,
-                                    McztConfig::speedStep, McztVocab::TiltSpeedMax, McztConfig::speedStep,
-                                    log().poster()};
+    // 两个速度（°/s）。出生即全速——原先那两只滑块的默认值就是各自协议上限。
+    double panSpeed_ = McztConfig::panSpeedDefault;
+    double tiltSpeed_ = McztConfig::tiltSpeedDefault;
 };
 

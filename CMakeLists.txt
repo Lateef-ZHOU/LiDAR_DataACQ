@@ -84,8 +84,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/LenientValidator.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/ColorMap.h
-        ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
-        ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
         # ── Device 栈 ─────────────────────────────────────────────────────────
         # 目录这一层按**活跃度**分（2026-09-06 重排）：已成型的机制收进 DeviceBase/ 封仓，
@@ -139,7 +137,6 @@ set(INCLUDE_FILES
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
-        ${CMAKE_SOURCE_DIR}/include/Widgets/RangeSlider.h
 
         # 新工作台（2026-09-14）：合集栏 + 通用设备页（含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳也 QML 了）
@@ -186,7 +183,6 @@ set(SRC_FILES
 
         # Status
 
-        # Widgets
 )
 
 # ============================================================
@@ -227,6 +223,8 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
         qml/BoolField.qml     # 勾选框（BoolForCheckBox 的对应物）
         qml/ChoiceField.qml   # 下拉框（ListForComboBox 的对应物）
+        qml/SliderField.qml      # 单值滑块（ParamForSlider 的对应物）
+        qml/RangeSliderField.qml # 双头滑块（RangeForSlider 的对应物）
         qml/IntField.qml      # 整数
         qml/RealField.qml     # 实数
         qml/IPv4Field.qml     # IPv4（值是字符串）
@@ -301,7 +299,6 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
         ${CMAKE_SOURCE_DIR}/include/Params
         ${CMAKE_SOURCE_DIR}/include/Params/Composite
-        ${CMAKE_SOURCE_DIR}/include/Widgets
         ${CMAKE_SOURCE_DIR}/include/DockWidget
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
         ${CMAKE_SOURCE_DIR}/include/Device

@@ -15,8 +15,24 @@ Section {
     title: qsTr("设备控制")
 
     Label { text: qsTr("速度"); font.bold: true }
-    ParamRow { param: root.device.panSpeed }
-    ParamRow { param: root.device.tiltSpeed }
+    // ⚙已摊平。**decimals 归界面**（该显示几位小数是看的人的事）；吸附与钳值归 C++ 写口
+    // （协议分辨率 0.1 °/s 是协议的事）；滑停才提交归 SliderField（那是"别刷屏"）。
+    FieldRow {
+        label: qsTr("水平速度（°/s）")
+        SliderField { Layout.fillWidth: true; decimals: 1
+                      from: root.device.speedStep; to: root.device.panSpeedMax
+                      stepSize: root.device.speedStep
+                      value: root.device.panSpeed
+                      onCommitted: function (v) { root.device.panSpeed = v } }
+    }
+    FieldRow {
+        label: qsTr("俯仰速度（°/s）")
+        SliderField { Layout.fillWidth: true; decimals: 1
+                      from: root.device.speedStep; to: root.device.tiltSpeedMax
+                      stepSize: root.device.speedStep
+                      value: root.device.tiltSpeed
+                      onCommitted: function (v) { root.device.tiltSpeed = v } }
+    }
 
     Label { text: qsTr("扇扫与循环"); font.bold: true; Layout.topMargin: 6 }
     // ⚙已摊平，**C++ 侧零存储**：四个角只在点「扇扫」那一刻被读，故住界面，点按钮时当实参递下去。
