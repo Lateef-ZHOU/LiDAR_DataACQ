@@ -14,49 +14,56 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 6
 
-    Repeater {
-        model: root.net.deviceMAC
-               ? [root.net.networkInterface, root.net.hostIPv4, root.net.deviceMAC, root.net.deviceIPv4]
-               : [root.net.networkInterface, root.net.hostIPv4, root.net.deviceIPv4]
-        delegate: ParamRow {
-            required property var modelData
-            param: modelData
-            Layout.fillWidth: true
-        }
-    }
+    // 网卡还是参数对象（下拉族尚无 QML 替身），其余五行都已摊平成普通属性 + 输入框。
+    // 两种写法摆在一起正好对照：**参数对象那行是 C++ 告诉界面该画什么**（kind / texts /
+    // hints / commit 一整套 skin 契约），底下五行是**界面自己摆框、只问 C++ 要值和边界**。
+    // 校验全在各 *Field 的 validator 里，两边都不写判断；边界经 CONSTANT 属性流下来，一份账。
+    // 提示词也搬回界面 —— 参数对象不再带 QLabel。日志归 C++ 的写口，见 PcapNetworkCard。
+    ParamRow { param: root.net.networkInterface; Layout.fillWidth: true }
 
-    // ── ⚙两个端口已从参数对象摊平成普通属性（2026-09-29）────────────────────────────
-    // 对照上面那个 Repeater 看：**那边是 C++ 对象告诉界面该画什么**（kind / texts / hints /
-    // commit 一整套 skin 契约），这边是**界面自己摆一个输入框、只问 C++ 要值和边界**。
-    // 校验全在 IntField 的 IntValidator 里，两边都不写判断；边界经 CONSTANT 属性流下来，一份账。
-    // 提示词也搬回了界面 —— 参数对象不再带 QLabel。
-    //
-    // **两个端口一起换**（用户 2026-09-29 报：只换一个，两行的记日志行为就不一致了）——
-    // 同族同校验器的东西不能在同一块分区里存两种写法。日志归 C++ 的写口，见 PcapNetworkCard。
-    component PortRow: RowLayout {
-        id: row
+    // 一行 = 提示词 + 一个输入框。三种输入框只差组件名，故用一个壳套起来（default 属性收子项）。
+    component Row: RowLayout {
         property alias label: name.text
-        property alias value: box.value
-        signal edited(int v)
+        default property alias field: holder.data
         Layout.fillWidth: true
         spacing: 8
         Label { id: name; Layout.preferredWidth: 120; Layout.alignment: Qt.AlignVCenter; elide: Text.ElideRight }
-        IntField {
-            id: box
-            Layout.fillWidth: true
-            Layout.preferredWidth: 80
-            minimum: root.net.portMin
-            maximum: root.net.portMax
-            // 用 id 不用 parent：内联组件里 parent 指的是视觉父项，能对但含义绕，
-            // 写成 id 让"这一发是交给本行的"一眼可见。
-            onCommitted: function (v) { row.edited(v) }
-        }
+        RowLayout { id: holder; Layout.fillWidth: true }
     }
 
-    PortRow { label: qsTr("本机端口"); value: root.net.hostPort
-              onEdited: function (v) { root.net.hostPort = v } }
-    PortRow { label: qsTr("设备端口"); value: root.net.devicePort
-              onEdited: function (v) { root.net.devicePort = v } }
+    Row {
+        label: qsTr("本机 IPv4")
+        IPv4Field { Layout.fillWidth: true; Layout.preferredWidth: 120
+                    value: root.net.hostIPv4
+                    onCommitted: function (v) { root.net.hostIPv4 = v } }
+    }
+    Row {
+        label: qsTr("本机端口")
+        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                   minimum: root.net.portMin; maximum: root.net.portMax
+                   value: root.net.hostPort
+                   onCommitted: function (v) { root.net.hostPort = v } }
+    }
+    Row {
+        label: qsTr("设备 MAC")
+        visible: root.net.hasDeviceMAC // 空 = 本台走 ARP，这一行压根不出
+        MacField { Layout.fillWidth: true; Layout.preferredWidth: 140
+                   value: root.net.deviceMAC
+                   onCommitted: function (v) { root.net.deviceMAC = v } }
+    }
+    Row {
+        label: qsTr("设备 IPv4")
+        IPv4Field { Layout.fillWidth: true; Layout.preferredWidth: 120
+                    value: root.net.deviceIPv4
+                    onCommitted: function (v) { root.net.deviceIPv4 = v } }
+    }
+    Row {
+        label: qsTr("设备端口")
+        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                   minimum: root.net.portMin; maximum: root.net.portMax
+                   value: root.net.devicePort
+                   onCommitted: function (v) { root.net.devicePort = v } }
+    }
 
     RowLayout {
         Layout.fillWidth: true

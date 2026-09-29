@@ -29,9 +29,6 @@ class PcapNetworkCard final : public QObject
     // ── QML 皮：把自己持有的参数对象交出去（契约见 qml/ParamRow.qml 头注）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     Q_PROPERTY(QObject *networkInterface READ networkInterfaceParam CONSTANT)
-    Q_PROPERTY(QObject *hostIPv4 READ hostIPv4Param CONSTANT)
-    Q_PROPERTY(QObject *deviceMAC READ deviceMACParam CONSTANT) // 空 = 本台走 ARP，界面不出这一行
-    Q_PROPERTY(QObject *deviceIPv4 READ deviceIPv4Param CONSTANT)
     // ── ⚙试水：设备端口已摊平（2026-09-29）────────────────────────────────────────
     // 它不再是参数对象，而是**一个普通的 int 属性 + 两个 CONSTANT 的边界**。界面那头用
     // qml/IntField.qml：范围由 IntValidator 负责，QML 一个判断都不写，C++ 也不写——
@@ -49,6 +46,20 @@ class PcapNetworkCard final : public QObject
     // 两个端口共用一对边界（UDP 端口 16 位，是协议事实）。
     Q_PROPERTY(int portMin READ portMin CONSTANT)
     Q_PROPERTY(int portMax READ portMax CONSTANT)
+
+    // ── 地址三员：同样摊平（2026-09-29）──────────────────────────────────────────────
+    // **交出去的是字符串不是值对象**：IPv4 / MAC 那两个 C++ 值类不下放 QML —— 写口自己解析。
+    // 少一份跨语言的类型登记，也少一条"两边各有一份解析"的账（见 qml/IPv4Field.qml 头注）。
+    // 界面那头的校验器是严格正则，所以进到写口的串必然解得开；解不开只可能是 C++ 侧写错了，
+    // 那属于编程错误，不做静默兜底（与参数对象时代 `parse(str)` 的断言政策同口径）。
+    //
+    // **deviceMAC 可空**：空 = 本台支持完整 ARP，界面不出这一行（由 PcapHandle 的 ARP 学习补）。
+    // 用 `hasDeviceMAC` 交出这件事，QML 照它决定画不画 —— 从前是靠"属性读回空指针"表达的，
+    // 换成一个布尔更直白，也不必让 QML 去判 null。
+    Q_PROPERTY(QString hostIPv4 READ hostIPv4 WRITE setHostIPv4 NOTIFY hostIPv4Changed)
+    Q_PROPERTY(QString deviceIPv4 READ deviceIPv4 WRITE setDeviceIPv4 NOTIFY deviceIPv4Changed)
+    Q_PROPERTY(bool hasDeviceMAC READ hasDeviceMAC CONSTANT)
+    Q_PROPERTY(QString deviceMAC READ deviceMAC WRITE setDeviceMAC NOTIFY deviceMACChanged)
 public:
     static constexpr int kPortMin = 0;
     static constexpr int kPortMax = 65535;
@@ -59,19 +70,19 @@ public:
                     const std::optional<MAC> &deviceMAC, const std::chrono::milliseconds readTimeout,
                     const int kernelBufferBytes, const std::function<void(const QString &)> &showMsg,
                     QObject *parent = nullptr)
-        : QObject(parent), networkInterface_("网卡", {}, showMsg), hostIPv4_("本机 IPv4", showMsg, hostIPv4),
+        : QObject(parent), networkInterface_("网卡", {}, showMsg), hostIPv4_(hostIPv4),
           hostPort_(std::clamp(hostPort, kPortMin, kPortMax)),
-          deviceIPv4_("设备 IPv4", showMsg, deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
+          deviceIPv4_(deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
+          deviceMAC_(deviceMAC),
           readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes), showMsg_(showMsg)
     {
-        if (deviceMAC)
-            deviceMAC_.emplace(QStringLiteral("设备 MAC"), showMsg, *deviceMAC);
     }
 
     [[nodiscard]] QObject *networkInterfaceParam() { return &networkInterface_; }
-    [[nodiscard]] QObject *hostIPv4Param() { return &hostIPv4_; }
-    [[nodiscard]] QObject *deviceMACParam() { return deviceMAC_ ? &*deviceMAC_ : nullptr; }
-    [[nodiscard]] QObject *deviceIPv4Param() { return &deviceIPv4_; }
+    [[nodiscard]] QString hostIPv4() const { return hostIPv4_.toString(); }
+    [[nodiscard]] QString deviceIPv4() const { return deviceIPv4_.toString(); }
+    [[nodiscard]] bool hasDeviceMAC() const noexcept { return deviceMAC_.has_value(); }
+    [[nodiscard]] QString deviceMAC() const { return deviceMAC_ ? deviceMAC_->toString() : QString{}; }
     [[nodiscard]] int hostPort() const noexcept { return hostPort_; }
     [[nodiscard]] int devicePort() const noexcept { return devicePort_; }
     [[nodiscard]] static int portMin() noexcept { return kPortMin; }
@@ -101,13 +112,30 @@ public:
         report(QStringLiteral("设备端口"), QString::number(v));
         emit devicePortChanged();
     }
+    void setHostIPv4(const QString &s)
+    {
+        if (assign(hostIPv4_, IPv4::fromString, s, QStringLiteral("本机 IPv4")))
+            emit hostIPv4Changed();
+    }
+    void setDeviceIPv4(const QString &s)
+    {
+        if (assign(deviceIPv4_, IPv4::fromString, s, QStringLiteral("设备 IPv4")))
+            emit deviceIPv4Changed();
+    }
+    void setDeviceMAC(const QString &s)
+    {
+        if (!deviceMAC_) // 本台走 ARP，界面压根没这一行，写口不该被调到
+            return;
+        if (assign(*deviceMAC_, MAC::fromString, s, QStringLiteral("设备 MAC")))
+            emit deviceMACChanged();
+    }
 
 public slots:
     // 两张皮共用这两口：Widgets 的按钮接它们，QML 的按钮直接调。
     void requestConnect()
     {
-        emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_.value(), deviceIPv4_.value(),
-                                         deviceMAC_ ? deviceMAC_->value() : MAC{}, // 全零 = 交 ARP 学
+        emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_, deviceIPv4_,
+                                         deviceMAC_ ? *deviceMAC_ : MAC{}, // 全零 = 交 ARP 学
                                          static_cast<quint16>(hostPort_),
                                          static_cast<quint16>(devicePort_), readTimeout_,
                                          kernelBufferBytes_});
@@ -115,6 +143,21 @@ public slots:
     void requestDisconnect() { emit disconnectRequested(); }
 
 private:
+    // 解析 + 赋值 + 记日志，三员共用。返"真变了"——只有真变了才发 NOTIFY / 记日志，
+    // 与两个端口同口径。解不开即编程错误（界面那头的严格正则已挡住用户），断言修调用方。
+    template <typename T, typename ParseFn>
+    bool assign(T &slot, ParseFn parse, const QString &s, const QString &what)
+    {
+        bool ok = false;
+        const T v = parse(s, ok);
+        Q_ASSERT(ok);
+        if (!ok || v == slot)
+            return false;
+        slot = v;
+        report(what, v.toString());
+        return true;
+    }
+
     void report(const QString &what, const QString &value) const
     {
         if (showMsg_)
@@ -124,18 +167,21 @@ private:
 signals:
     void hostPortChanged();
     void devicePortChanged();
+    void hostIPv4Changed();
+    void deviceIPv4Changed();
+    void deviceMACChanged();
     // 点"连接"时带着当前填写的参数发出（不留快照）。
     void connectRequested(const PcapParams &params);
     void disconnectRequested();
 
 private:
     NetworkInterfaceListForComboBox networkInterface_;
-    IPv4ParamForLineEdit hostIPv4_;
+    IPv4 hostIPv4_; // ⚙已摊平
     int hostPort_; // ⚙已摊平，不再是参数对象
-    std::optional<MACParamForLineEdit> deviceMAC_; // 空 = 设备支持完整 ARP，界面不填
+    std::optional<MAC> deviceMAC_; // ⚙已摊平；空 = 设备支持完整 ARP，界面不填
     const std::chrono::milliseconds readTimeout_; // 读取政策：族级常量，原样透传
     const int kernelBufferBytes_;
-    IPv4ParamForLineEdit deviceIPv4_;
+    IPv4 deviceIPv4_; // ⚙已摊平
     int devicePort_; // ⚙已摊平，不再是参数对象
     const std::function<void(const QString &)> showMsg_; // 摊平后的写口自己记日志
 };
