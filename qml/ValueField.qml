@@ -14,10 +14,21 @@
 //   · **一次性动作的入参**（前往某角、扇扫起止角）⇒ 就住本件自己，点按钮时当实参递下去。
 // 从前拿"官邸要读它"当理由说值必须在 C++ —— 那是**反摸**，与本仓 09-27 的判例相悖，已撤回。
 //
-// **两段式校验，照搬 C++ 那一版**（LenientValidator 的用意）：
-//   ① 打字期：宽松正则只拦"绝不可能对"的字符，半截输入（"192.168." / "-"）必须打得出来；
-//   ② 提交期（editingFinished）：真解析 + 查范围，不过关就**复原**。
-// 正则用 QML 的 RegularExpressionValidator，吃 JS 正则字面量，与 QRegularExpression 同语法。
+// **校验分两层，但两层的分工按"校验器表达得了吗"来切**（2026-09-29 实测定案）：
+//   ① 校验器管得了的 ⇒ **全交给它，我们一个数都不维护**。实测 Qt 6.11 的
+//      `acceptableInput` 是可信的：IntValidator(10..200) 判 201/999/-5/"12ab"/" 15 " 全 false；
+//      DoubleValidator(-2..92, decimals:2) 判 92.01/93/-3/1.234/1e3/abc 全 false。
+//      「QValidator 残废」那个印象说的是 `validate()` 返 Intermediate（所以**打得出来**），
+//      与 `acceptableInput` 准不准是两件事，别混。
+//   ② 校验器表达不了的 ⇒ 落 parseText。正则写不出"IPv4 每段 ≤ 255"，那一步只能自己查；
+//      这是正则的固有边界，不是 Qt 的毛病。
+//
+// **不能用 editingFinished**（实测，这是本轮最值钱的一条）：
+//   它被 `acceptableInput` **门控**着 —— 输入不合格时**根本不发**，连焦点移走都不发
+//   （实测：合格 150 焦点移走→发；越界 999→不发；不完整 "1"→不发）。`accepted` 同理。
+//   只靠它，坏文本会留在框里、value 还是旧的、**没有任何一口会响** —— 静默分叉。
+//   故本件自己盯**失去焦点**与**回车**两处，把提交时机从"合格才有"改回"总是有"。
+//   **判例：凡是被合法性门控的信号，都不能拿来做"不合法时要做的事"。**
 //
 // **text 绝不用声明式绑定**（本仓第五次栽在这条上：滑块 value / ComboBox currentIndex /
 // 窗口 x·y / ToolTip.visible / 这里）——**凡是 Qt 或用户自己也会写的量都不能绑**：用户一打字，
@@ -26,6 +37,19 @@
 //
 // **"免疫要喊一声"原样保留**：提交完**无条件**把 text 重写成 format(value)。
 // 于是三种结局都收口 —— 被拒 ⇒ 复原；被钳 ⇒ 显示钳后的值；原样接受 ⇒ 归一成规范写法。
+//
+// **使用方的信号处理器要写成函数形式**（探针报的弃用警告）：
+//     onCommitted: function (newValue) { device.foo = newValue }
+//     onRejected:  function (input)    { ... }
+// 老式的"参数直接注入处理器作用域"已弃用，每发一次信号就打一条警告。
+//
+// ── 实测（2026-09-29，scratchpad/probe，Qt 6.11.2）───────────────────────────────
+//   IntField(10..200)：150 收下 ｜ 999 拒收复原 ｜ 1 拒收复原
+//   RealField(-2..92, decimals:2)：45.25 收下 ｜ 93 越界拒收 ｜ 1.234 小数位超拒收
+//   IPv4Field：10.0.0.7 收下 ｜ 999.1.1.1 拒收 ｜ 192.168. 拒收
+//   九例全中，**整数 / 实数两件一个范围数都不维护**。
+//   **未验**：失去焦点与回车这两条触发路 —— 无头环境里窗口拿不到焦点，`forceActiveFocus`
+//   不产生焦点变更，探针只能直接调 commit()。这两条要在真程序里看。
 // ============================================================
 import QtQuick
 import QtQuick.Controls
@@ -35,7 +59,8 @@ TextField {
 
     // 当前值。**唯一事实源**——界面只读它，不自己攒一份。
     property var value
-    // 解析一次输入：返回 { ok: bool, value: var }。派生件填。
+    // 把**已经过了校验器**的文本转成值：返回 { ok: bool, value: var }。派生件填。
+    // 整数 / 实数派生件这里只做**纯转换**（范围归校验器），IPv4 / MAC 才在这里补那一步查。
     property var parseText: function (s) { return { ok: false, value: undefined } }
     // 值 → 规范文字。派生件填。
     property var formatValue: function (v) { return String(v) }
@@ -49,16 +74,27 @@ TextField {
     selectByMouse: true
     horizontalAlignment: TextInput.AlignLeft
 
-    onEditingFinished: {
-        const r = field.parseText(field.text)
-        if (r.ok)
-            field.committed(r.value)
-        else
+    // 一次提交。**两道关**：先问校验器（范围 / 格式 / 小数位都归它），再问 parseText
+    // （只有校验器表达不了的那一步才在这儿）。
+    function commit() {
+        if (!field.acceptableInput) {
             field.rejected(field.text)
+        } else {
+            const r = field.parseText(field.text)
+            if (r.ok)
+                field.committed(r.value)
+            else
+                field.rejected(field.text)
+        }
         // 无条件重写：见头注"免疫要喊一声"。此刻 value 已被 committed 的接收方更新过
         // （信号是同步的），所以这一行拿到的就是最终值。
         field.text = field.formatValue(field.value)
     }
+
+    // 提交的两个时机，都**绕开** editingFinished / accepted（它们被合法性门控，见头注）。
+    onActiveFocusChanged: if (!field.activeFocus) field.commit()
+    Keys.onReturnPressed: field.commit()
+    Keys.onEnterPressed: field.commit()
 
     onValueChanged: if (!field.activeFocus) field.text = field.formatValue(field.value)
     Component.onCompleted: field.text = field.formatValue(field.value)

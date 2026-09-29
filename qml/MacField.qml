@@ -11,6 +11,8 @@ ValueField {
     validator: RegularExpressionValidator { regularExpression: /^[0-9A-Fa-f]{0,2}([:\-][0-9A-Fa-f]{0,2}){0,5}$/ }
 
     formatValue: function (v) { return v === undefined ? "" : String(v) }
+    // **这一步没法交给校验器**：宽松正则要放行半截输入，所以提交期必须自己再查一遍。
+    // 这是正则的固有边界，不是 Qt 的毛病——整数 / 实数那两件就完全不必这样（见 IntField）。
     parseText: function (s) {
         const t = s.trim()
         if (!/^[0-9A-Fa-f]{2}([:\-][0-9A-Fa-f]{2}){5}$/.test(t))

@@ -12,6 +12,8 @@ ValueField {
     validator: RegularExpressionValidator { regularExpression: /^(\d{0,3}\.){0,3}\d{0,3}$/ }
 
     formatValue: function (v) { return v === undefined ? "" : String(v) }
+    // **这一步没法交给校验器**：正则写不出"每段 ≤ 255"，所以提交期必须自己再查一遍。
+    // 这是正则的固有边界，不是 Qt 的毛病——整数 / 实数那两件就完全不必这样（见 IntField）。
     parseText: function (s) {
         const t = s.trim()
         if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(t))
