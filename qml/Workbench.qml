@@ -39,12 +39,16 @@ ApplicationWindow {
     width: Math.min(1440, Screen.width - 60)
     height: Math.min(900, Screen.desktopAvailableHeight - 60)
 
-    // **最小宽度由页面自报**（2026-09-29）：窗口不认识页面的布局，"绘图区最小 + 分隔线 +
-    // 右栏最小"这个和只有页面算得出；写死在这里就是第二份账。每页加载完自报一次，取 max。
-    // 页面**全部常驻、只加载一次、从不卸载**（见下面那段注），所以单调取 max 就够，
-    // 不必在页面消失时回退——"从不卸载"这条不变量正好把回退这件事消掉了。
-    // 用赋值不用绑定：这是个只读一次的常量和，绑定反而要多维护一个属性。
-    // 不设 minimumHeight：右栏自己会滚，纵向压不出"吞控件"那种事。
+    // **窗口的最小尺寸不归这里写**（2026-09-29 用户指出上下层关系搞反了）：
+    // Qt Quick Layouts 对"窗口里最顶层的那个 layout"会**自己**调 setMinimumSize —— 也就是
+    // 下面那个 ColumnLayout 的最小尺寸就是本窗口的最小尺寸。**我往 win.minimumWidth 上写的
+    // 那一笔会被它覆盖**（又一次撞上"凡是 Qt 自己也会写的量都不能去写"）。
+    //
+    // 正确做法是把**链**接通，让那个和自己算出来：
+    //   ColumnLayout(顶层) ← max( 标签栏, StackLayout ) ← max(各页 Loader) ← 页面自报
+    // 断点原本在 StackLayout 这一层：每页的 Loader 没声明 Layout.minimumWidth，栈遂报 0，
+    // 于是窗口最小值只由顶上那排标签决定 —— 压到标签排满就停，而页面早已被压坏。
+    // 见下面 Loader 里的那一行。
 
     // **摆位只做一次，不能写成绑定**：x / y 若绑在 width / height 上，用户一最大化，
     // height 变了就把 y 重算一遍 —— 于是最大化之后顶上空出一条。看着像布局 bug，
@@ -124,13 +128,14 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     // required property 只能这么注入：先给初值再加载
                     Component.onCompleted: setSource(modelData.page, modelData.props)
-                    // 本页要多宽才不被压坏——页面自己算（DevicePage / TaskPage 里的
+                    // **本页要多宽才不被压坏**——页面自己算（DevicePage / TaskPage 里的
                     // minimumPageWidth，而那个数又是右栏按内容算出来的）。没这个属性的当作无要求。
-                    // **不能只在 onLoaded 取一次**：那个数要等分区全部铺完才定下来，
-                    // onLoaded 那一拍往往还没算完。故做成属性 + 变化即上推。
-                    readonly property real pageMin:
+                    // 页面根是 Item + `anchors.fill` 的 RowLayout，**锚定会把最小尺寸的传播打断**
+                    // （锚定不是布局，没人去问它要多小），所以这一环只能由页面显式报、这里显式收。
+                    // 收上去之后剩下的路 Qt 自己走完：StackLayout 取各页 max、顶层 ColumnLayout
+                    // 再与标签栏取 max、然后设成窗口的最小尺寸。**不再往 win.minimumWidth 上写。**
+                    Layout.minimumWidth:
                         item && item.minimumPageWidth !== undefined ? item.minimumPageWidth : 0
-                    onPageMinChanged: win.minimumWidth = Math.max(win.minimumWidth, pageMin)
                 }
             }
         }

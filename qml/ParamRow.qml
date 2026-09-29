@@ -99,7 +99,7 @@ GridLayout {
                 id: field
                 required property int index
                 Layout.fillWidth: true
-                Layout.preferredWidth: 10 // 平分右半边，不让内容撑宽
+                Layout.preferredWidth: 80 // 等宽平分只要求各列**彼此相等**，不要求谎称只要 10 像素——虚报会让上层算出的最小宽度偏小
                 text: root.param.texts[index]
                 placeholderText: root.param.hints[index] ?? ""
                 onEditingFinished: root.param.commit(index, text)

@@ -43,6 +43,9 @@ Section {
         TextField {
             id: input
             Layout.fillWidth: true
+            // **必须给 preferredWidth**：TextField 的 implicitWidth 会跟着**里面的文字**长，
+            // 而这里装的是完整目录路径 —— 不钉住，它就成了"一条长路径决定右栏该多宽"。
+            Layout.preferredWidth: 120
             onEditingFinished: field.edited(text)
         }
         Button {

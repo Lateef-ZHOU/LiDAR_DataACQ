@@ -28,7 +28,7 @@ Section {
     component Readout: Label {
         color: palette.placeholderText
         Layout.fillWidth: true
-        Layout.preferredWidth: 10 // 四列等宽平分，不让内容撑宽
+        Layout.preferredWidth: 64 // 等宽平分只要求各列**彼此相等**，不要求谎称只要 10 像素——虚报会让上层算出的最小宽度偏小
         elide: Text.ElideRight
     }
     component ReadoutValue: Label {
@@ -36,7 +36,7 @@ Section {
         font.family: "Consolas"
         font.pointSize: 13
         Layout.fillWidth: true
-        Layout.preferredWidth: 10
+        Layout.preferredWidth: 64 // 同上，与名目列同宽
     }
 
     GridLayout {

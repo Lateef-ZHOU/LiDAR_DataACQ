@@ -24,7 +24,7 @@ RowLayout {
             param: modelData
             labelAbove: true
             Layout.fillWidth: true
-            Layout.preferredWidth: 10 // 等宽平分，不让内容撑宽
+            Layout.preferredWidth: 110 // 等宽平分只要求各列**彼此相等**，不要求谎称只要 10 像素——虚报会让上层算出的最小宽度偏小（提示词在上，列宽按它算）
             Layout.alignment: Qt.AlignTop
         }
     }
