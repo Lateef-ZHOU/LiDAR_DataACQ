@@ -10,11 +10,43 @@ Section {
     id: root
     title: qsTr("设备连接")
 
-    ParamRow { param: root.device.serialPort }
-    ParamRow { param: root.device.baudRate }
-    ParamRow { param: root.device.dataBits }
-    ParamRow { param: root.device.stopBits }
-    ParamRow { param: root.device.parity }
+    // ⚙五个下拉已摊平：C++ 交一张字符串表 + 一个下标，**枚举不跨过来**。
+    FieldRow {
+        label: qsTr("串口")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.serialPortOptions
+                      tips: root.device.serialPortTips
+                      value: root.device.serialPortIndex
+                      onCommitted: function (i) { root.device.serialPortIndex = i } }
+    }
+    FieldRow {
+        label: qsTr("波特率")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.baudRateOptions
+                      value: root.device.baudRateIndex
+                      onCommitted: function (i) { root.device.baudRateIndex = i } }
+    }
+    FieldRow {
+        label: qsTr("数据位")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.dataBitsOptions
+                      value: root.device.dataBitsIndex
+                      onCommitted: function (i) { root.device.dataBitsIndex = i } }
+    }
+    FieldRow {
+        label: qsTr("停止位")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.stopBitsOptions
+                      value: root.device.stopBitsIndex
+                      onCommitted: function (i) { root.device.stopBitsIndex = i } }
+    }
+    FieldRow {
+        label: qsTr("校验位")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.parityOptions
+                      value: root.device.parityIndex
+                      onCommitted: function (i) { root.device.parityIndex = i } }
+    }
 
     RowLayout {
         Layout.fillWidth: true

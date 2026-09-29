@@ -31,7 +31,7 @@
 #include <QObject>
 #include <QtGlobal>
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
-#include "Params/ListForComboBox.h"
+#include "DockWidget/ChartWidget/ColorMap.h"
 #include "Params/RangeForSlider.h"
 
 // ============================================================
@@ -211,7 +211,7 @@ public:
                        {
                            if (auto *p = Spec3DPipeline::SafeDownCast(ud))
                                p->mapper->SetLookupTable(
-                                   const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap)));
+                                   const_cast<vtkLookupTable *>(ColorMaps::lut(cmap)));
                        });
         scheduleRender();
     }
@@ -289,7 +289,7 @@ protected:
         p->geom->SetExtent(cLo_ < 0 ? 0 : cLo_, cHi_ < 0 ? colCount_ - 1 : cHi_, rLo_ < 0 ? 0 : rLo_,
                            rHi_ < 0 ? rowCount_ - 1 : rHi_, 0, 0);
         rebuildAxes(p, valLo_, valHi_);
-        p->mapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMapListForComboBox::getLut(cmap_)));
+        p->mapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMaps::lut(cmap_)));
         paintTheme(p, fg_, bg_);
 
         // ── 回放相机：destroyingVTK 里抄回来的那一份（没有就 ResetCamera 给个初值）──
@@ -436,7 +436,10 @@ class VTK3DBase : public QObject {
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
     Q_PROPERTY(QObject *row READ rowParam CONSTANT)
     Q_PROPERTY(QObject *col READ colParam CONSTANT)
-    Q_PROPERTY(QObject *colorMap READ colorMapParam CONSTANT)
+    // ⚙颜色图也摊平（2026-09-29）：**值留 C++**——场景图随时会被销毁重建，initializeVTK
+    // 那一刻要把颜色图重新喂一遍，而那一刻没有任何 QML 事件能把它捎进来（同 valLo/valHi）。
+    Q_PROPERTY(QStringList colorMapOptions READ colorMapOptions CONSTANT)
+    Q_PROPERTY(int colorMapIndex READ colorMapIndex WRITE setColorMapIndex NOTIFY colorMapIndexChanged)
     // ⚙功率谱值域已摊平（2026-09-29）：原先是一只 Int64RangeForLineEdit，现在两个普通属性。
     // **值必须留在 C++**——不是因为"C++ 要读它"（那是反摸），而是因为 `pushData` 由**上行数据**
     // 触发（worker 每来一帧谱都重钳一次），那一刻根本没有 QML 事件能把值捎进来。
@@ -454,7 +457,18 @@ public:
     [[nodiscard]] QQuickItem *item() const { return panel_; }
     [[nodiscard]] QObject *rowParam() { return &row_; }
     [[nodiscard]] QObject *colParam() { return &col_; }
-    [[nodiscard]] QObject *colorMapParam() { return &cmap_; }
+    [[nodiscard]] static QStringList colorMapOptions() { return ColorMaps::names(); }
+    [[nodiscard]] int colorMapIndex() const noexcept { return colorMapIndex_; }
+    void setColorMapIndex(const int i)
+    {
+        if (i < 0 || i >= ColorMaps::all().size() || i == colorMapIndex_)
+            return;
+        colorMapIndex_ = i;
+        emit colorMapIndexChanged();
+        if (msg_) msg_(QStringLiteral("颜色图：") + ColorMaps::names().at(i));
+        panel_->applyColorMap(colorMap());
+    }
+    [[nodiscard]] ColorMap colorMap() const { return ColorMaps::all().at(colorMapIndex_); }
 
     [[nodiscard]] qlonglong valLo() const noexcept { return valLo_; }
     [[nodiscard]] qlonglong valHi() const noexcept { return valHi_; }
@@ -488,6 +502,7 @@ public:
     }
 
 signals:
+    void colorMapIndexChanged();
     void valLoChanged();
     void valHiChanged();
 
@@ -533,7 +548,7 @@ private:
     qlonglong valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
     const qlonglong valMin_, valMax_; // 量程，只供界面画占位字与 validator
     const std::function<void(const QString &)> msg_; // 写口记日志用
-    ColorMapListForComboBox cmap_; // 纯渲染控件，连到面板
+    int colorMapIndex_ = 0; // 颜色图（ColorMaps::all() 的下标，0 = Turbo）；纯渲染，直推面板
     vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
     Spec3DItem *panel_;            // 绘图 item（无 parent，本类独持；QML 挂它只是换 parent）
     bool visible_ = false;         // QML 那层告知（出生按不可见算，首次显示时补推）
@@ -551,13 +566,10 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
       // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳（原 Int64RangeForLineEdit
       // 的"自适应"构造函数是同一个初值，行为一字未改）。
       valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
-      cmap_("颜色图"),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
     connect(&col_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
     connect(&row_, &IntRangeForSlider::rangeEdited, this, &VTK3DBase::pushRange);
-    // cmap 纯渲染：签名吻合（colorMapChanged(ColorMap) → applyColorMap(ColorMap)），直接 PMF、receiver = panel_。
-    connect(&cmap_, &ColorMapListForComboBox::colorMapChanged, panel_, &Spec3DItem::applyColorMap);
 
     // **初始化两边各做一次**（2026-09-14 用户裁定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。
@@ -567,5 +579,5 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     stale_ = true; // 出生即脏：QML 头一回说"我看得见了"就把这两样按当前参数推下去
     pushData();
     pushRange();
-    panel_->applyColorMap(cmap_.value()); // 初始颜色图
+    panel_->applyColorMap(colorMap()); // 初始颜色图
 }

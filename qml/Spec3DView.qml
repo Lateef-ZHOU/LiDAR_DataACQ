@@ -15,7 +15,7 @@ ColumnLayout {
     required property var chart
     spacing: 4
 
-    // 尚未摊平的那三个参数仍走 ParamRow；摆法与 ParamStrip 的委托一字不差。
+    // 尚未摊平的那两个（距离门 / 频率值，范围滑块族）仍走 ParamRow；摆法与 ParamStrip 的委托一字不差。
     // **内联组件只能声明在文件的根对象里**，故放这儿而不是下面那条 RowLayout 里。
     component Param: ParamRow {
         labelAbove: true
@@ -66,7 +66,13 @@ ColumnLayout {
             }
         }
 
-        Param { param: root.chart.colorMap }
+        FieldStrip.Col {
+            label: qsTr("颜色图")
+            ChoiceField { Layout.fillWidth: true
+                          model: root.chart.colorMapOptions
+                          value: root.chart.colorMapIndex
+                          onCommitted: function (i) { root.chart.colorMapIndex = i } }
+        }
     }
 
     Component.onCompleted: {

@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 // ============================================================
@@ -102,6 +103,39 @@ enum class StopBits : int
 [[nodiscard]] inline QList<sp_parity> availableParities()
 {
     return {SP_PARITY_NONE, SP_PARITY_EVEN, SP_PARITY_ODD, SP_PARITY_MARK, SP_PARITY_SPACE};
+}
+
+// ------------------------------------------------------------
+// 档位 → 人话。**住词汇层而不是界面层**（2026-09-29 随下拉族摊平搬来）：
+// 「9600 这个档叫什么」与「有哪些档」是同一件知识，分居两处迟早对不上。
+// 界面只拿现成的字符串表，不认枚举——枚举从不跨到 QML 那边去。
+// ------------------------------------------------------------
+[[nodiscard]] inline QString toString(const BaudRate v) { return QString::number(qToUnderlying(v)); }
+[[nodiscard]] inline QString toString(const DataBits v) { return QString::number(qToUnderlying(v)); }
+[[nodiscard]] inline QString toString(const StopBits v) { return QString::number(qToUnderlying(v)); }
+[[nodiscard]] inline QString toString(const sp_parity v)
+{
+    switch (v)
+    {
+    case SP_PARITY_NONE: return QStringLiteral("None");
+    case SP_PARITY_EVEN: return QStringLiteral("Even");
+    case SP_PARITY_ODD: return QStringLiteral("Odd");
+    case SP_PARITY_MARK: return QStringLiteral("Mark");
+    case SP_PARITY_SPACE: return QStringLiteral("Space");
+    default: return {};
+    }
+}
+
+// 一张档位表 → 一张字符串表。界面与日志读的是**同一份**（下拉第 i 项与日志里那个名字
+// 必然一致，因为就是同一个 QStringList 的同一个下标）。
+template <typename T>
+[[nodiscard]] QStringList optionTexts(const QList<T> &options)
+{
+    QStringList texts;
+    texts.reserve(options.size());
+    for (const T v : options)
+        texts << toString(v);
+    return texts;
 }
 
 // ------------------------------------------------------------

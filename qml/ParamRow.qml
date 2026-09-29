@@ -3,7 +3,9 @@
 // ============================================================
 // 参数对象的 QML 契约（C++ 侧见 include/Params/*.h 的「QML 皮」一节，**这里是唯一事实源**）
 //
-//   kind     "text" | "choice" | "bool" | "slider" | "range-slider"
+//   kind     "text" | "slider" | "range-slider"
+//            （"choice" 与 "bool" 两支 2026-09-29 随下拉族 / 勾选族摊平一并删除——
+//              现在它们是 qml/ChoiceField.qml 与 qml/BoolField.qml，各自向 C++ 要值和下标）
 //   label    提示词（恒定）
 //
 //   kind = "text"（单值 / 双值 / 范围三族共用这一形）
@@ -12,8 +14,6 @@
 //     hints   各字段的占位提示（恒定）
 //     commit(field, text)   提交第 field 个字段
 //
-//   kind = "choice"      options / index / tip   + select(i)
-//   kind = "bool"        checked                 + toggle(b)      （文字就是 label）
 //   kind = "slider"      value / minimum / maximum / stepSize / valueText + slide(v)
 //                        （整数档与实数档共用这一形，一律按实数交；读数文字由参数对象自己格式化，
 //                         界面不猜小数位）
@@ -67,10 +67,9 @@ GridLayout {
         timeout: -1
     }
 
-    // 左栏 / 上方的提示词（勾选框没有——文字长在它自己身上）
+    // 左栏 / 上方的提示词
     Label {
         id: nameLabel
-        visible: root.param.kind !== "bool"
         text: root.labelText
         // 不加粗：并排摆时分组小标题才是粗的，提示词再粗一层级就分不出来了
         Layout.preferredWidth: root.labelAbove ? -1 : root.labelWidth
@@ -108,29 +107,6 @@ GridLayout {
                     text: root.param.names[field.index] ?? ""
                 }
             }
-        }
-
-        // ── 选择族 ──
-        ComboBox {
-            id: choiceBox
-            visible: root.param.kind === "choice"
-            Layout.fillWidth: true
-            model: visible ? root.param.options : []
-            currentIndex: visible ? root.param.index : -1
-            onActivated: (i) => root.param.select(i)
-            Hint {
-                visible: choiceBox.visible && choiceBox.hovered && text !== ""
-                text: root.param.tip ?? ""
-            }
-        }
-
-        // ── 布尔族：文字就是 label ──
-        CheckBox {
-            visible: root.param.kind === "bool"
-            Layout.fillWidth: true
-            text: visible ? root.param.label : ""
-            checked: visible ? root.param.checked : false
-            onToggled: root.param.toggle(checked)
         }
 
         // ── 单值滑块（整数档与实数档同一形）──

@@ -6,7 +6,6 @@
 #include <QString>
 #include <QtGlobal>
 #include "Device/DeviceBase/PcapHandle.h" // PcapParams / IPv4 / MAC / NetworkInterfaceInfo
-#include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 
 // ============================================================
@@ -28,7 +27,12 @@ class PcapNetworkCard final : public QObject
     Q_OBJECT
     // ── QML 皮：把自己持有的参数对象交出去（契约见 qml/ParamRow.qml 头注）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
-    Q_PROPERTY(QObject *networkInterface READ networkInterfaceParam CONSTANT)
+    // ⚙网卡下拉已摊平（2026-09-29，本类最后一个参数对象）：**只交字符串表与下标**。
+    // NetworkInterfaceInfo 不跨到 QML 那边去——界面选的是名字表的下标，换算在 requestConnect 里做一次。
+    Q_PROPERTY(QStringList networkInterfaceOptions READ networkInterfaceOptions CONSTANT)
+    Q_PROPERTY(QStringList networkInterfaceTips READ networkInterfaceTips CONSTANT)
+    Q_PROPERTY(int networkInterfaceIndex READ networkInterfaceIndex WRITE setNetworkInterfaceIndex NOTIFY
+                   networkInterfaceIndexChanged)
     // ── ⚙试水：设备端口已摊平（2026-09-29）────────────────────────────────────────
     // 它不再是参数对象，而是**一个普通的 int 属性 + 两个 CONSTANT 的边界**。界面那头用
     // qml/IntField.qml：范围由 IntValidator 负责，QML 一个判断都不写，C++ 也不写——
@@ -70,7 +74,7 @@ public:
                     const std::optional<MAC> &deviceMAC, const std::chrono::milliseconds readTimeout,
                     const int kernelBufferBytes, const std::function<void(const QString &)> &showMsg,
                     QObject *parent = nullptr)
-        : QObject(parent), networkInterface_("网卡", {}, showMsg), hostIPv4_(hostIPv4),
+        : QObject(parent), hostIPv4_(hostIPv4),
           hostPort_(std::clamp(hostPort, kPortMin, kPortMax)),
           deviceIPv4_(deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
           deviceMAC_(deviceMAC),
@@ -78,7 +82,36 @@ public:
     {
     }
 
-    [[nodiscard]] QObject *networkInterfaceParam() { return &networkInterface_; }
+    // 网卡表沿用"首用枚举一次、静态缓存"：插拔要重开程序才看得见，与摊平前一字不差。
+    [[nodiscard]] static const QList<NetworkInterfaceInfo> &interfaces()
+    {
+        static const QList<NetworkInterfaceInfo> kList = availableInterfaces();
+        return kList;
+    }
+    [[nodiscard]] static QStringList networkInterfaceOptions()
+    {
+        QStringList l;
+        for (const auto &n : interfaces())
+            l << n.friendlyName;
+        return l;
+    }
+    [[nodiscard]] static QStringList networkInterfaceTips()
+    {
+        QStringList l;
+        for (const auto &n : interfaces())
+            l << n.description;
+        return l;
+    }
+    [[nodiscard]] int networkInterfaceIndex() const noexcept { return networkInterfaceIndex_; }
+    void setNetworkInterfaceIndex(const int i)
+    {
+        const QStringList names = networkInterfaceOptions();
+        if (i < 0 || i >= names.size() || i == networkInterfaceIndex_)
+            return;
+        networkInterfaceIndex_ = i;
+        emit networkInterfaceIndexChanged();
+        report(QStringLiteral("网卡"), names.at(i));
+    }
     [[nodiscard]] QString hostIPv4() const { return hostIPv4_.toString(); }
     [[nodiscard]] QString deviceIPv4() const { return deviceIPv4_.toString(); }
     [[nodiscard]] bool hasDeviceMAC() const noexcept { return deviceMAC_.has_value(); }
@@ -134,7 +167,12 @@ public slots:
     // 两张皮共用这两口：Widgets 的按钮接它们，QML 的按钮直接调。
     void requestConnect()
     {
-        emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_, deviceIPv4_,
+        emit connectRequested(PcapParams{// 下标 → NetworkInterfaceInfo：换算只在这儿做一次。一张网卡都没有时
+                                         // 交默认构造的 info（名字为空 ⇒ 开不起来并记日志），同摊平前。
+                                         interfaces().isEmpty()
+                                             ? NetworkInterfaceInfo{}
+                                             : interfaces().at(networkInterfaceIndex_),
+                                         hostIPv4_, deviceIPv4_,
                                          deviceMAC_ ? *deviceMAC_ : MAC{}, // 全零 = 交 ARP 学
                                          static_cast<quint16>(hostPort_),
                                          static_cast<quint16>(devicePort_), readTimeout_,
@@ -165,6 +203,7 @@ private:
     }
 
 signals:
+    void networkInterfaceIndexChanged();
     void hostPortChanged();
     void devicePortChanged();
     void hostIPv4Changed();
@@ -175,7 +214,7 @@ signals:
     void disconnectRequested();
 
 private:
-    NetworkInterfaceListForComboBox networkInterface_;
+    int networkInterfaceIndex_ = 0; // 表可能为空；空表时不会被用来取值（见 requestConnect）
     IPv4 hostIPv4_; // ⚙已摊平
     int hostPort_; // ⚙已摊平，不再是参数对象
     std::optional<MAC> deviceMAC_; // ⚙已摊平；空 = 设备支持完整 ARP，界面不填

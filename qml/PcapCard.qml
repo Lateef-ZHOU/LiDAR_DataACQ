@@ -14,12 +14,17 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 6
 
-    // 网卡还是参数对象（下拉族尚无 QML 替身），其余五行都已摊平成普通属性 + 输入框。
-    // 两种写法摆在一起正好对照：**参数对象那行是 C++ 告诉界面该画什么**（kind / texts /
-    // hints / commit 一整套 skin 契约），底下五行是**界面自己摆框、只问 C++ 要值和边界**。
+    // 六行全部摊平：**界面自己摆框、只问 C++ 要值和边界**（2026-09-29 网卡收尾，本卡再无参数对象）。
     // 校验全在各 *Field 的 validator 里，两边都不写判断；边界经 CONSTANT 属性流下来，一份账。
-    // 提示词也搬回界面 —— 参数对象不再带 QLabel。日志归 C++ 的写口，见 PcapNetworkCard。
-    ParamRow { param: root.net.networkInterface; Layout.fillWidth: true }
+    // 提示词住界面，日志归 C++ 的写口（见 PcapNetworkCard）——写口记才漏不掉。
+    FieldRow {
+        label: qsTr("网卡")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.net.networkInterfaceOptions
+                      tips: root.net.networkInterfaceTips
+                      value: root.net.networkInterfaceIndex
+                      onCommitted: function (i) { root.net.networkInterfaceIndex = i } }
+    }
 
     // 一行 = 提示词 + 一个输入框，壳是共用的 FieldRow.qml。
     FieldRow {

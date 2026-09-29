@@ -2,7 +2,6 @@
 #include <memory>
 #include <QString>
 #include "AppConfig.h"                            // 串口连接默认值
-#include "Params/ListForComboBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "Params/ParamForSlider.h"
 #include <optional>
@@ -43,11 +42,20 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
     // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
-    Q_PROPERTY(QObject *serialPort READ serialPortParam CONSTANT)
-    Q_PROPERTY(QObject *baudRate READ baudRateParam CONSTANT)
-    Q_PROPERTY(QObject *dataBits READ dataBitsParam CONSTANT)
-    Q_PROPERTY(QObject *stopBits READ stopBitsParam CONSTANT)
-    Q_PROPERTY(QObject *parity READ parityParam CONSTANT)
+    // ⚙五个下拉已摊平（2026-09-29）：**只交字符串表与下标**，枚举（BaudRate / sp_parity …）
+    // 从不跨到 QML 那边去——名字表由词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
+    // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
+    Q_PROPERTY(QStringList serialPortOptions READ serialPortOptions CONSTANT)
+    Q_PROPERTY(QStringList serialPortTips READ serialPortTips CONSTANT)
+    Q_PROPERTY(int serialPortIndex READ serialPortIndex WRITE setSerialPortIndex NOTIFY serialPortIndexChanged)
+    Q_PROPERTY(QStringList baudRateOptions READ baudRateOptions CONSTANT)
+    Q_PROPERTY(int baudRateIndex READ baudRateIndex WRITE setBaudRateIndex NOTIFY baudRateIndexChanged)
+    Q_PROPERTY(QStringList dataBitsOptions READ dataBitsOptions CONSTANT)
+    Q_PROPERTY(int dataBitsIndex READ dataBitsIndex WRITE setDataBitsIndex NOTIFY dataBitsIndexChanged)
+    Q_PROPERTY(QStringList stopBitsOptions READ stopBitsOptions CONSTANT)
+    Q_PROPERTY(int stopBitsIndex READ stopBitsIndex WRITE setStopBitsIndex NOTIFY stopBitsIndexChanged)
+    Q_PROPERTY(QStringList parityOptions READ parityOptions CONSTANT)
+    Q_PROPERTY(int parityIndex READ parityIndex WRITE setParityIndex NOTIFY parityIndexChanged)
     Q_PROPERTY(QObject *hSpeed READ hSpeedParam CONSTANT)
     Q_PROPERTY(QObject *vSpeed READ vSpeedParam CONSTANT)
     // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
@@ -80,11 +88,43 @@ public:
     // 族口：**本台没有滑环**——越过零点会绞线，轮末只能沿原路退回（任务页的轮末那一笔据此画）。
     [[nodiscard]] bool hasSlipRing() const noexcept final { return false; }
 
-    [[nodiscard]] QObject *serialPortParam() { return &serialPort_; }
-    [[nodiscard]] QObject *baudRateParam() { return &baudRate_; }
-    [[nodiscard]] QObject *dataBitsParam() { return &dataBits_; }
-    [[nodiscard]] QObject *stopBitsParam() { return &stopBits_; }
-    [[nodiscard]] QObject *parityParam() { return &parity_; }
+    // ── 五个下拉：选项表（静态、只造一次）+ 当前下标 ─────────────────────────────
+    // 串口表沿用原来的"首用枚举一次、静态缓存"：插拔要重开程序才看得见，与摊平前一字不差。
+    [[nodiscard]] static const QList<SerialPortInfo> &serialPorts()
+    {
+        static const QList<SerialPortInfo> kList = availablePorts();
+        return kList;
+    }
+    [[nodiscard]] static QStringList serialPortOptions()
+    {
+        QStringList l;
+        for (const auto &p : serialPorts())
+            l << p.portName;
+        return l;
+    }
+    [[nodiscard]] static QStringList serialPortTips()
+    {
+        QStringList l;
+        for (const auto &p : serialPorts())
+            l << p.description;
+        return l;
+    }
+    [[nodiscard]] static QStringList baudRateOptions() { return optionTexts(availableBaudRates()); }
+    [[nodiscard]] static QStringList dataBitsOptions() { return optionTexts(availableDataBits()); }
+    [[nodiscard]] static QStringList stopBitsOptions() { return optionTexts(availableStopBits()); }
+    [[nodiscard]] static QStringList parityOptions() { return optionTexts(availableParities()); }
+
+    [[nodiscard]] int serialPortIndex() const noexcept { return serialPortIndex_; }
+    [[nodiscard]] int baudRateIndex() const noexcept { return baudRateIndex_; }
+    [[nodiscard]] int dataBitsIndex() const noexcept { return dataBitsIndex_; }
+    [[nodiscard]] int stopBitsIndex() const noexcept { return stopBitsIndex_; }
+    [[nodiscard]] int parityIndex() const noexcept { return parityIndex_; }
+
+    void setSerialPortIndex(const int i) { if (pick(serialPortIndex_, i, serialPortOptions(), QStringLiteral("串口"))) emit serialPortIndexChanged(); }
+    void setBaudRateIndex(const int i)   { if (pick(baudRateIndex_,   i, baudRateOptions(),   QStringLiteral("波特率"))) emit baudRateIndexChanged(); }
+    void setDataBitsIndex(const int i)   { if (pick(dataBitsIndex_,   i, dataBitsOptions(),   QStringLiteral("数据位"))) emit dataBitsIndexChanged(); }
+    void setStopBitsIndex(const int i)   { if (pick(stopBitsIndex_,   i, stopBitsOptions(),   QStringLiteral("停止位"))) emit stopBitsIndexChanged(); }
+    void setParityIndex(const int i)     { if (pick(parityIndex_,     i, parityOptions(),     QStringLiteral("校验位"))) emit parityIndexChanged(); }
     [[nodiscard]] QObject *hSpeedParam() { return &hSpeed_; }
     [[nodiscard]] QObject *vSpeedParam() { return &vSpeed_; }
     [[nodiscard]] int preset() const noexcept { return preset_; }
@@ -100,6 +140,11 @@ public:
     }
 
 signals:
+    void serialPortIndexChanged();
+    void baudRateIndexChanged();
+    void dataBitsIndexChanged();
+    void stopBitsIndexChanged();
+    void parityIndexChanged();
     // 本类原本没有 signals 段——摊平后的属性要 NOTIFY，这是第一个。
     void presetChanged();
 
@@ -112,6 +157,27 @@ public:
     //  于 2026-09-16 删除：零外部调用者，唯一使用者是本类设备页的槽；而直发要验锁并记日志，槽改走私有 issueCommands。）
 
 private:
+    // 下拉族共用的写口内核（对仗 PcapNetworkCard::assign）：越界不理、同值不理，改了记一条。
+    // **收的是已成文的名字表**——日志里那个名字与下拉第 i 项必然一致，因为就是同一个表的同一个下标。
+    // 返回"变了没"，由调用者发它自己那个信号（信号名各不相同，模板不过去）。
+    // 档位 → 它在表中的位置。indexOf 返 qsizetype，下标对外一律 int（QML 只认 int）。
+    // 找不到只可能是词汇层自相矛盾（默认值不在自己给的表里），取第一项——表里第一项照样是合法档。
+    template <typename T>
+    [[nodiscard]] static int indexIn(const QList<T> &options, const T &v)
+    {
+        const qsizetype i = options.indexOf(v);
+        return i < 0 ? 0 : static_cast<int>(i);
+    }
+
+    bool pick(int &slot, const int i, const QStringList &options, const QString &what)
+    {
+        if (i < 0 || i >= options.size() || i == slot)
+            return false;
+        slot = i;
+        log().post(what + QStringLiteral("：") + options.at(i));
+        return true;
+    }
+
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。本卡的角度定位
     // 不带速度字段，故除位形外无可填——族口 collectorFor 在此正好一一对应。任务接口处把位形拆成意图两数，
     // 过行程检查（SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
@@ -177,8 +243,12 @@ private:
 public slots:
     void onSerialConnect()
     {
-        open(SerialParams{serialPort_.value(), baudRate_.value(), dataBits_.value(), stopBits_.value(),
-                          parity_.value()});
+        // 下标 → 强类型：换算只在这儿做一次，QML 那头从头到尾只见字符串与下标。
+        // 一台机器上一个串口都没有时 serialPorts() 是空表，交一只默认构造的 info（端口名为空，
+        // 开不起来并记日志）——与摊平前的 value() 同一档处理。
+        open(SerialParams{serialPorts().isEmpty() ? SerialPortInfo{} : serialPorts().at(serialPortIndex_),
+                          availableBaudRates().at(baudRateIndex_), availableDataBits().at(dataBitsIndex_),
+                          availableStopBits().at(stopBitsIndex_), availableParities().at(parityIndex_)});
     }
     void onSerialDisconnect() { close(); }
 
@@ -287,11 +357,13 @@ private:
     }
 
     // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
-    SerialPortListForComboBox serialPort_{QStringLiteral("串口"), {}, log().poster()};
-    BaudRateListForComboBox baudRate_{QStringLiteral("波特率"), {}, log().poster(), AppConfig::GMBSerial::baudRate};
-    DataBitsListForComboBox dataBits_{QStringLiteral("数据位"), {}, log().poster(), AppConfig::GMBSerial::dataBits};
-    StopBitsListForComboBox stopBits_{QStringLiteral("停止位"), {}, log().poster(), AppConfig::GMBSerial::stopBits};
-    ParityListForComboBox parity_{QStringLiteral("校验位"), {}, log().poster(), AppConfig::GMBSerial::parity};
+    // 五个下拉的当前下标。初值 = 宪法里那个档在表中的位置（表与默认值同出词汇层，
+    // indexOf 找不到只可能是词汇层自相矛盾，那时取 0 并不掩盖什么——表里第一项照样是合法档）。
+    int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 onSerialConnect）
+    int baudRateIndex_ = indexIn(availableBaudRates(), AppConfig::GMBSerial::baudRate);
+    int dataBitsIndex_ = indexIn(availableDataBits(), AppConfig::GMBSerial::dataBits);
+    int stopBitsIndex_ = indexIn(availableStopBits(), AppConfig::GMBSerial::stopBits);
+    int parityIndex_ = indexIn(availableParities(), AppConfig::GMBSerial::parity);
     IntParamForSlider hSpeed_{QStringLiteral("水平速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
                               SqafConfig::speedMax, log().poster(), SqafConfig::speedStep};
     IntParamForSlider vSpeed_{QStringLiteral("垂直速度"), SqafConfig::speedDefault, SqafConfig::speedMin,
