@@ -313,6 +313,12 @@ public:
         setAcceptHoverEvents(true);
         setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
         labels_ = new ChartLabelLayer(this);
+        // **自然最小尺寸：两侧留白 + 一块还算能看的画布**（2026-09-29）。
+        // 界面那头要求尺寸约定**层层下传、中间不许兜底**（ScrollView 问纵向布局、布局问分区、
+        // 分区问子布局、子布局问控件），这一行就是这条链最末端的那一口——
+        // **"一张图窄到多少就没法看了"只有图自己知道**，上面任何一层替它拍数都是兜底。
+        // kMinPlotPx 是本链上唯一的经验值，而它恰好长在叶子上，这正是它该在的地方。
+        setImplicitSize(kMarginWide + kMarginNarrow + kMinPlotPx, kMarginTop + kMarginBottom + kMinPlotPx);
     }
 
     // [主] 主题由宿主推进来（QQuickItem 没有 QPalette）
@@ -391,6 +397,7 @@ protected:
     static constexpr double kMarginNarrow = 12.0; // 另一侧
     static constexpr double kMarginTop = 12.0;
     static constexpr double kMarginBottom = 46.0;
+    static constexpr double kMinPlotPx = 240.0; // 画布本身最少要多大（见构造体的 setImplicitSize）
 
     ChartAxis xAxis_;
     ChartAxis yAxis_;

@@ -20,6 +20,11 @@ Rectangle {
     border.color: palette.mid
     border.width: 1
     radius: 4
+    // **两个方向都要转报**（2026-09-29）：从前只写了高度，宽度一直报 0，于是右栏的
+    // ColumnLayout 问下来得到的是 0（探针实测"内容1"），上面只能拿一个写死的栏宽兜底。
+    // 加一行之后这条链才真的通到控件：栏 ← 纵向布局 ← 本分区 ← body 里的子布局 ← 控件。
+    // +2 是上下 / 左右各 1 的边框（anchors.margins: 1）。
+    implicitWidth: column.implicitWidth + 2
     implicitHeight: column.implicitHeight + 2
     Layout.fillWidth: true
 
