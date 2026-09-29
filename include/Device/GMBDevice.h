@@ -113,6 +113,11 @@ public:
         return true;
     }
 
+    // 当前安装标定。**只读，且只读回自己写进去的那份**——界面要拿它当输入框初值
+    //（UI 模板由 C++ 交出，初值自然也该由 C++ 交，用户 2026-09-29）。
+    // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
+    [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
+
     // ── 正向：云台位形 → 世界朝向，R_世界 = R_安装 · R_云台 ─────────────────────────
     // 与 gimbalOf 一去一回，**两边都只认位形**。原先另有一个 `worldOf(到位斗)`，把"从斗取实测位形"与"位形换世界"
     // 揉成一口（2026-09-15 用户：收集器与位形是两样东西），已删——编排层先 `measured()` 取实测位形，再调本口。
@@ -215,18 +220,14 @@ public:
     // **官邸把自己的行程交进来**（2026-09-21）：云台系目标角的输入框上下限用它。
     // 行程由官邸按协议定、族基不抄数（见 SO3.h 的「范围小解耦」），所以只能从这儿递进来。
     //
-    // **「改动即设定」的接线在这里，不在界面代码里**：那是界面的事，而「改了标定就写进去」
-    // 是设备自己的规矩，两张皮（Widgets / QML）都得有——放构造体才两边都不漏。
-    // PMF，receiver = 本设备；valueEdited(double) → 无参槽（信号实参多于槽，Qt 允许）。
+    // **「改动即设定」的接线从这里撤走了**（2026-09-29）。原注释的理由是「两张皮（Widgets /
+    // QML）都得有，放构造体才两边都不漏」—— 那个前提**已经不成立**：Widgets 在本仓库归零，
+    // 只剩一张皮。接线遂回到界面（onCommitted 直接调 applyMounting），而本层只留那个动作本身。
+    // 判据照「遗留盘查」那条：理由消失就连措施一起撤。
     explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
                        QObject *parent = nullptr)
-        : Base(parent),
-          targetPan_(QStringLiteral("水平角（°）"), 0.0, panMin, panMax, this->log().poster()),
-          targetTilt_(QStringLiteral("俯仰角（°）"), 0.0, tiltMin, tiltMax, this->log().poster())
+        : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax)
     {
-        QObject::connect(&mountAzimuth_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
-        QObject::connect(&mountElevation_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
-        QObject::connect(&mountRoll_, &DoubleParamForLineEdit::valueEdited, this, &GMBDevice::applyMounting);
     }
 
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
@@ -295,39 +296,51 @@ public:
     // 不另开信道）。Q_OBJECT 不能模板化，故 Q_PROPERTY 那一行落在各官邸，读口在这儿写一次。
     [[nodiscard]] QObject *angleChartObj() { return &angleChart_; }
 
-    // 族级参数的 QObject 面（GimbalSection.qml 读它们；Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化）。
-    [[nodiscard]] QObject *mountAzimuthParam() { return &mountAzimuth_; }
-    [[nodiscard]] QObject *mountElevationParam() { return &mountElevation_; }
-    [[nodiscard]] QObject *mountRollParam() { return &mountRoll_; }
-    [[nodiscard]] QObject *targetPanParam() { return &targetPan_; }
-    [[nodiscard]] QObject *targetTiltParam() { return &targetTilt_; }
-    [[nodiscard]] QObject *targetAzimuthParam() { return &targetAzimuth_; }
-    [[nodiscard]] QObject *targetElevationParam() { return &targetElevation_; }
+    // ── 界面要的两样：**输入框的初值** 与 **上下限**（2026-09-29 参数对象摊平）──────────
+    // 七个 DoubleParamForLineEdit 整块删除。摊平之后 C++ 侧的分工变成：
+    //   · **标定角**：值以 `mounting_`（WorldModel）的形式留在本层——业务层要的本来就是它，
+    //     不是三个 double。界面自己拿着三个输入框的值，改完一次把三个递进 applyMounting。
+    //     初值从 mounting_ 读回来（**UI 模板由 C++ 交出，初值自然也该由 C++ 交**，用户 2026-09-29）。
+    //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按本轮定的
+    //     判据「页面重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
+    // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；
+    // 世界两轴取 kWorld 的定义域。Q_PROPERTY 那几行仍落在各官邸——Q_OBJECT 不能模板化。
+    [[nodiscard]] double mountAzimuth() const { return this->mounting().azimuth(); }
+    [[nodiscard]] double mountElevation() const { return this->mounting().elevation(); }
+    [[nodiscard]] double mountRoll() const { return this->mounting().roll(); }
+    [[nodiscard]] double panMin() const noexcept { return panMin_; }
+    [[nodiscard]] double panMax() const noexcept { return panMax_; }
+    [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
+    [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
+    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
+    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
+    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
+    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
 
     // 两个输入框合起来就是**一个目标位形**——族层交出去的是位形对象，不是两个角度数值
     // （"族层不拿角度数值当接口"，同 collectorFor / gimbalOf / worldOf 的口径）。
     // 空 = 这对角不构成合法位形。铭辰的单轴前往从这只位形里取它要的那根轴。
-    [[nodiscard]] std::optional<PanTiltModel> targetPose() const
+    [[nodiscard]] static std::optional<PanTiltModel> targetPose(const double pan, const double tilt)
     {
-        return PanTiltModel::at(targetPan_.value(), targetTilt_.value());
+        return PanTiltModel::at(pan, tilt);
     }
 
     // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
     // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。
     // 三口都是**非虚**的族级实现；**型号只填「怎么发」两个私有可变点**（NVI）。
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
-    void goGimbal()
+    void goGimbal(const double pan, const double tilt)
     {
         // **空的 optional 原样往下走**：判空归使用端（口径同 makeMoveCollector / collectorFor），
         // 解不出位形由官邸的 issueGoTo 拒发并记一条——本层不代客解引用。
-        issueGoTo(targetPose(), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
-                                    .arg(targetPan_.value(), 0, 'f', 2)
-                                    .arg(targetTilt_.value(), 0, 'f', 2));
+        issueGoTo(targetPose(pan, tilt), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
+                                             .arg(pan, 0, 'f', 2)
+                                             .arg(tilt, 0, 'f', 2));
     }
 
-    void goWorld()
+    void goWorld(const double azimuth, const double elevation)
     {
-        const auto aim = WorldModel::at(targetAzimuth_.value(), targetElevation_.value());
+        const auto aim = WorldModel::at(azimuth, elevation);
         if (!aim)
         {
             // 这一条判的是**本层自己的输入**（两个数构不构成一个世界朝向），不是替谁判空。
@@ -338,8 +351,8 @@ public:
         // 解不出位形**不在这儿拦**：空的 optional 原样交下去，由官邸拒发并记一条。
         const auto pose = this->gimbalOf(*aim);
         QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°）")
-                           .arg(targetAzimuth_.value(), 0, 'f', 2)
-                           .arg(targetElevation_.value(), 0, 'f', 2);
+                           .arg(azimuth, 0, 'f', 2)
+                           .arg(elevation, 0, 'f', 2);
         // 读这只 optional 是为了**本层自己那句话**（实机复盘时"换算成了多少"最要紧），
         // 不是替官邸做发不发的决定——后者仍在官邸手里。
         if (pose)
@@ -347,6 +360,28 @@ public:
                         .arg(pose->pan(), 0, 'f', 2)
                         .arg(pose->tilt(), 0, 'f', 2);
         issueGoTo(pose, what);
+    }
+
+    // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
+    // **三个数一起进来，不拆成三个函数**（用户 2026-09-29）：标定是一件事，三个角是它的
+    // 三个分量；拆开就得在某处把它们再凑齐，那个"某处"迟早会漏掉一个。
+    void applyMounting(const double azimuth, const double elevation, const double roll)
+    {
+        const auto pose = WorldModel::at(azimuth, elevation, roll);
+        if (!pose)
+        {
+            this->log().post(QStringLiteral("标定角不在世界系定义域内，未写入"));
+            return;
+        }
+        if (!setMounting(*pose, {}))
+        {
+            this->log().post(QStringLiteral("设备正被占用，安装标定未写入"));
+            return;
+        }
+        this->log().post(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
+                             .arg(azimuth, 0, 'f', 2)
+                             .arg(elevation, 0, 'f', 2)
+                             .arg(roll, 0, 'f', 2));
     }
 
     void stopMotion() { issueStop(); }
@@ -482,26 +517,6 @@ private:
     [[nodiscard]] virtual QUrl connectionQml() const = 0;
     [[nodiscard]] virtual QUrl controlQml() const = 0;
 
-    // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
-    void applyMounting()
-    {
-        const auto pose = WorldModel::at(mountAzimuth_.value(), mountElevation_.value(), mountRoll_.value());
-        if (!pose)
-        {
-            this->log().post(QStringLiteral("标定角不在世界系定义域内，未写入"));
-            return;
-        }
-        if (!setMounting(*pose, {}))
-        {
-            this->log().post(QStringLiteral("设备正被占用，安装标定未写入"));
-            return;
-        }
-        this->log().post(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
-                             .arg(mountAzimuth_.value(), 0, 'f', 2)
-                             .arg(mountElevation_.value(), 0, 'f', 2)
-                             .arg(mountRoll_.value(), 0, 'f', 2));
-    }
-
     // [主] 一个回显采样（已在投递前抽稀）→ 换算世界角 → 交图。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）；换不出则记 NaN，曲线断开。
     void plotAngles(const double tSec, const PanTiltModel &pose)
@@ -548,27 +563,15 @@ private:
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。重画耗时统计记进本台日志。
     GMBAngleChart angleChart_{this->log().poster()};
 
-    // [主] 安装标定的三个输入框（原 MountingCard 类，2026-09-14 并入本层：两台云台共用、只接族口）。
-    // 值由本层保管；控件做进分区后归设备页（参数对象里是 QPointer，控件先亡自动变空）。
-    DoubleParamForLineEdit mountAzimuth_{QStringLiteral("零位方位角（°）"), AppConfig::SiteCalib::zeroAzimuth,
-                                         AppConfig::SiteCalib::azimuthMin, AppConfig::SiteCalib::azimuthMax,
-                                         this->log().poster()};
-    DoubleParamForLineEdit mountElevation_{QStringLiteral("零位高度角（°）"), AppConfig::SiteCalib::zeroElevation,
-                                           AppConfig::SiteCalib::elevationMin, AppConfig::SiteCalib::elevationMax,
-                                           this->log().poster()};
-    DoubleParamForLineEdit mountRoll_{QStringLiteral("零位横滚角（°）"), AppConfig::SiteCalib::zeroRoll,
-                                      AppConfig::SiteCalib::rollMin, AppConfig::SiteCalib::rollMax,
-                                      this->log().poster()};
-
-    // [主] 「前往」的两组目标角（2026-09-21 从两台官邸各自的那份上收到族层——每台云台都有）。
-    // 云台系那对的上下限是**本台行程**，由官邸经构造实参递进来（见 ctor）；世界系那对是模型本身的
-    // 定义域，两台一样，故直接读 WorldModel 的关节。
+    // 世界系两轴的定义域来源：**一只默认构造的 WorldModel**，只拿来问 axis(i).min()/max()。
+    // 界面那两组输入框（标定的方位/高度、前往世界系的方位/高度）的上下限取自它。
+    // （从前它夹在七个参数对象中间；参数对象摊平后只剩这一个用处，故单独留着。）
     inline static const WorldModel kWorld{};
-    DoubleParamForLineEdit targetPan_;  // 在 ctor 的初始化列表里造（上下限来自实参）
-    DoubleParamForLineEdit targetTilt_;
-    DoubleParamForLineEdit targetAzimuth_{QStringLiteral("世界方位（°）"), 0.0, kWorld.axis(0).min(),
-                                          kWorld.axis(0).max(), this->log().poster()};
-    DoubleParamForLineEdit targetElevation_{QStringLiteral("世界高度（°）"), 0.0, kWorld.axis(1).min(),
-                                            kWorld.axis(1).max(), this->log().poster()};
+
+    // 云台两轴行程：官邸按协议从构造函数递进来（族基不抄数），界面拿它当输入框上下限。
+    const double panMin_;
+    const double panMax_;
+    const double tiltMin_;
+    const double tiltMax_;
 
 };

@@ -61,14 +61,20 @@ class McztDevice final : public GMBDevice<PcapHandle>
     Q_PROPERTY(QObject *tiltSpeed READ tiltSpeedParam CONSTANT)
     Q_PROPERTY(QObject *panScan READ panScanParam CONSTANT)
     Q_PROPERTY(QObject *tiltScan READ tiltScanParam CONSTANT)
-    // 族级那几个（安装标定 / 两组目标角）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化
-    Q_PROPERTY(QObject *mountAzimuth READ mountAzimuthParam CONSTANT)
-    Q_PROPERTY(QObject *mountElevation READ mountElevationParam CONSTANT)
-    Q_PROPERTY(QObject *mountRoll READ mountRollParam CONSTANT)
-    Q_PROPERTY(QObject *targetPan READ targetPanParam CONSTANT)
-    Q_PROPERTY(QObject *targetTilt READ targetTiltParam CONSTANT)
-    Q_PROPERTY(QObject *targetAzimuth READ targetAzimuthParam CONSTANT)
-    Q_PROPERTY(QObject *targetElevation READ targetElevationParam CONSTANT)
+    // ⚙族级那几个已摊平（2026-09-29）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿
+    // ——Q_OBJECT 不能模板化。**没有 NOTIFY 也没有 CONSTANT**：这些量只被界面自己改，
+    // QML 只在 Component.onCompleted 读一次初值、此后自持，不建绑定，故无需通知。
+    Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
+    Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
+    Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
+    Q_PROPERTY(double panMin READ panMin CONSTANT)
+    Q_PROPERTY(double panMax READ panMax CONSTANT)
+    Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
+    Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
+    Q_PROPERTY(double azimuthMin READ azimuthMin CONSTANT)
+    Q_PROPERTY(double azimuthMax READ azimuthMax CONSTANT)
+    Q_PROPERTY(double elevationMin READ elevationMin CONSTANT)
+    Q_PROPERTY(double elevationMax READ elevationMax CONSTANT)
 
 public:
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
@@ -176,8 +182,14 @@ private:
 // QML 与官邸同作者、同目录、一起改）。
 public slots:
     // 族级那三个动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
-    void onGoGimbal() { goGimbal(); }
-    void onGoWorld() { goWorld(); }
+    // 三个转发槽：值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，
+    // 因为标定是一件事、三个角是它的三个分量（用户 2026-09-29）。
+    void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
+    void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
+    void onApplyMounting(const double azimuth, const double elevation, const double roll)
+    {
+        applyMounting(azimuth, elevation, roll);
+    }
     void onStopMotion() { stopMotion(); }
 
     void onPanScan()
