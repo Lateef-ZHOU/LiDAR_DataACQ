@@ -30,7 +30,6 @@ class PcapNetworkCard final : public QObject
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     Q_PROPERTY(QObject *networkInterface READ networkInterfaceParam CONSTANT)
     Q_PROPERTY(QObject *hostIPv4 READ hostIPv4Param CONSTANT)
-    Q_PROPERTY(QObject *hostPort READ hostPortParam CONSTANT)
     Q_PROPERTY(QObject *deviceMAC READ deviceMACParam CONSTANT) // 空 = 本台走 ARP，界面不出这一行
     Q_PROPERTY(QObject *deviceIPv4 READ deviceIPv4Param CONSTANT)
     // ── ⚙试水：设备端口已摊平（2026-09-29）────────────────────────────────────────
@@ -43,9 +42,13 @@ class PcapNetworkCard final : public QObject
     //
     // **NOTIFY 只在真变了时发**：显示的归一由 ValueField 自己在提交后做（它无条件
     // 重写一次 text），不必靠这一口"无条件喊一声"——那是参数对象时代的补丁。
+    // **两个端口必须同形**（2026-09-29 用户报：只换了设备端口，两行记日志的行为就不一致了）。
+    // 同族同校验器的东西分两种写法摆在同一块分区里，差异一定会从某个缝里漏出来。
+    Q_PROPERTY(int hostPort READ hostPort WRITE setHostPort NOTIFY hostPortChanged)
     Q_PROPERTY(int devicePort READ devicePort WRITE setDevicePort NOTIFY devicePortChanged)
-    Q_PROPERTY(int devicePortMin READ devicePortMin CONSTANT)
-    Q_PROPERTY(int devicePortMax READ devicePortMax CONSTANT)
+    // 两个端口共用一对边界（UDP 端口 16 位，是协议事实）。
+    Q_PROPERTY(int portMin READ portMin CONSTANT)
+    Q_PROPERTY(int portMax READ portMax CONSTANT)
 public:
     static constexpr int kPortMin = 0;
     static constexpr int kPortMax = 65535;
@@ -57,9 +60,9 @@ public:
                     const int kernelBufferBytes, const std::function<void(const QString &)> &showMsg,
                     QObject *parent = nullptr)
         : QObject(parent), networkInterface_("网卡", {}, showMsg), hostIPv4_("本机 IPv4", showMsg, hostIPv4),
-          hostPort_("本机端口", hostPort, 0, 65535, showMsg),
+          hostPort_(std::clamp(hostPort, kPortMin, kPortMax)),
           deviceIPv4_("设备 IPv4", showMsg, deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
-          readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes)
+          readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes), showMsg_(showMsg)
     {
         if (deviceMAC)
             deviceMAC_.emplace(QStringLiteral("设备 MAC"), showMsg, *deviceMAC);
@@ -67,19 +70,35 @@ public:
 
     [[nodiscard]] QObject *networkInterfaceParam() { return &networkInterface_; }
     [[nodiscard]] QObject *hostIPv4Param() { return &hostIPv4_; }
-    [[nodiscard]] QObject *hostPortParam() { return &hostPort_; }
     [[nodiscard]] QObject *deviceMACParam() { return deviceMAC_ ? &*deviceMAC_ : nullptr; }
     [[nodiscard]] QObject *deviceIPv4Param() { return &deviceIPv4_; }
+    [[nodiscard]] int hostPort() const noexcept { return hostPort_; }
     [[nodiscard]] int devicePort() const noexcept { return devicePort_; }
-    [[nodiscard]] static int devicePortMin() noexcept { return kPortMin; }
-    [[nodiscard]] static int devicePortMax() noexcept { return kPortMax; }
+    [[nodiscard]] static int portMin() noexcept { return kPortMin; }
+    [[nodiscard]] static int portMax() noexcept { return kPortMax; }
+
     // 写口**不做钳位**：合法区间已由上面两个 CONSTANT 交给 IntValidator，唯一的写者（界面）
     // 越不了界。这里再钳一次就是第二份账——本轮删掉的正是这种"以防万一"的下位替代。
+    //
+    // **记日志留在 C++ 这一侧**（用户 2026-09-29 报的不一致就出在这儿）：参数对象时代那一发
+    // "X：值" 是 commitFrom 里发的；摊平后若改到界面去补，五行里补几行就漏几行。放进写口则
+    // **结构性一致**——谁改的都记，而且 QML 不必认识"日志"这回事。
+    // 「值没变不记」与参数对象同口径（那边是 `if (input != toString())` 先挡一道）。
+    // 另一半 "X 无效设置" 不再有：校验器让非法值压根提交不上来，那条路结构性消失。
+    void setHostPort(const int v)
+    {
+        if (v == hostPort_)
+            return;
+        hostPort_ = v;
+        report(QStringLiteral("本机端口"), QString::number(v));
+        emit hostPortChanged();
+    }
     void setDevicePort(const int v)
     {
         if (v == devicePort_)
             return;
         devicePort_ = v;
+        report(QStringLiteral("设备端口"), QString::number(v));
         emit devicePortChanged();
     }
 
@@ -89,13 +108,21 @@ public slots:
     {
         emit connectRequested(PcapParams{networkInterface_.value(), hostIPv4_.value(), deviceIPv4_.value(),
                                          deviceMAC_ ? deviceMAC_->value() : MAC{}, // 全零 = 交 ARP 学
-                                         static_cast<quint16>(hostPort_.value()),
+                                         static_cast<quint16>(hostPort_),
                                          static_cast<quint16>(devicePort_), readTimeout_,
                                          kernelBufferBytes_});
     }
     void requestDisconnect() { emit disconnectRequested(); }
 
+private:
+    void report(const QString &what, const QString &value) const
+    {
+        if (showMsg_)
+            showMsg_(what + QStringLiteral("：") + value);
+    }
+
 signals:
+    void hostPortChanged();
     void devicePortChanged();
     // 点"连接"时带着当前填写的参数发出（不留快照）。
     void connectRequested(const PcapParams &params);
@@ -104,10 +131,11 @@ signals:
 private:
     NetworkInterfaceListForComboBox networkInterface_;
     IPv4ParamForLineEdit hostIPv4_;
-    IntParamForLineEdit hostPort_;
+    int hostPort_; // ⚙已摊平，不再是参数对象
     std::optional<MACParamForLineEdit> deviceMAC_; // 空 = 设备支持完整 ARP，界面不填
     const std::chrono::milliseconds readTimeout_; // 读取政策：族级常量，原样透传
     const int kernelBufferBytes_;
     IPv4ParamForLineEdit deviceIPv4_;
-    int devicePort_; // ⚙试水：已摊平，不再是参数对象
+    int devicePort_; // ⚙已摊平，不再是参数对象
+    const std::function<void(const QString &)> showMsg_; // 摊平后的写口自己记日志
 };
