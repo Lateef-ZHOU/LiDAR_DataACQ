@@ -40,6 +40,7 @@ Section {
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap
+        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
         Layout.fillWidth: true
     }
 

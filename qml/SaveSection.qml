@@ -60,6 +60,7 @@ Section {
         Layout.fillWidth: true
         text: qsTr("会话目录下还会按设备再分一层（hfnlDAQ / LidarQ450 / LidarQ640…），多台设备同时采集不撞名。")
         wrapMode: Text.Wrap
+        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
         color: palette.placeholderText
     }
 
@@ -118,6 +119,7 @@ Section {
         Layout.fillWidth: true
         text: qsTr("只认无口令私钥；认证用用户名 + 私钥，不要密码。上传的业务层尚未接入，本期只保存设置。")
         wrapMode: Text.Wrap
+        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
         color: palette.placeholderText
     }
 

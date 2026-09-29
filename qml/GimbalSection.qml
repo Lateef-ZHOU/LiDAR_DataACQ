@@ -75,6 +75,7 @@ Section {
         font.pointSize: 9
         wrapMode: Text.Wrap
         Layout.fillWidth: true
+        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
     }
 
     // ── 前往云台系：两轴一起（单轴是型号特有的，在官邸那块）──
