@@ -23,8 +23,8 @@ Item {
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
     readonly property real chartMinWidth: 480 // 绘图区：再窄图就没法看了
-    readonly property real railWidth: 400     // 右栏：**定宽刚体**，见下（提示词 120 + 输入框）
-    readonly property real minimumPageWidth: chartMinWidth + 1 + railWidth
+    readonly property real railMinWidth: 400  // 右栏的**下限**；真实宽度由内容算出，见下面的 needed
+    readonly property real minimumPageWidth: chartMinWidth + 1 + rail.needed
 
     RowLayout {
         anchors.fill: parent
@@ -46,31 +46,37 @@ Item {
         ScrollView {
             id: rail
             Layout.fillHeight: true
-            // ── **右栏宽度写死，不参与压缩**（2026-09-29 第二轮）─────────────────────────
-            // 上一版只给了 minimumWidth，仍然不够：**只要右栏还会被压，控件就还会被切**
-            // ——表单有它的自然宽度（提示词 120 + 输入框），压下去没有别的表达方式。
-            // 用户的两条原则：① **第一原则：禁止切控件**；② 压到内部控件的最小要求就
-            // **连窗口一起拒绝再压**。落成结构就是这一行：min == preferred == max ⇒
-            // 本栏是刚体，窗口压缩的全部代价由绘图区承担，而绘图区自己也有下限（见上），
-            // 两个下限相加就是窗口的最小宽度（minimumPageWidth → Workbench.qml）。
-            Layout.minimumWidth: page.railWidth
-            Layout.preferredWidth: page.railWidth
-            Layout.maximumWidth: page.railWidth
-            // **兜底：宁可横向滚，也不许切**（第一原则的最后一道）。万一将来某块分区的自然
-            // 宽度超过本栏，contentWidth 就跟着内容走、横条按需出现，而不是把控件切掉。
-            // 前提是没人虚报 implicitWidth ——换行说明文字已各自钉了 Layout.preferredWidth: 1，
-            // 否则它们"整段不折行"的宽度会把这里顶爆。
-            // （方向：column 定宽 → contentWidth 跟着它；**不能反过来**，反过来就是绑定环。
-            //   横条的出现只影响 availableHeight，不影响宽，所以这条链是收敛的。）
-            contentWidth: column.width
-            ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+            // ── **右栏宽度由内容说了算，且不参与压缩**（2026-09-29 第三轮）────────────────
+            // 用户两条原则：① **第一原则：禁止切控件**；② 压到内部控件的最小要求就
+            // **连窗口一起拒绝再压**。三轮的账：
+            //   第一轮只给 minimumWidth ⇒ 还是会压、只是晚一点切；
+            //   第二轮钉成定宽 400 ⇒ 不压了，但 **400 这个数是我拍的**，内容要得更多，照切；
+            //   本轮把"要多宽"的话语权交回内容：`needed`。
+            // min == preferred == max == needed ⇒ **本栏是刚体**，窗口压缩的全部代价由绘图区
+            // 承担；绘图区自己有下限，两者相加即窗口最小宽度（minimumPageWidth → Workbench.qml）。
+            // 于是"内部控件说我到最小了、窗口就拒绝再压"这句话是**算出来的**，不是猜的。
+            //
+            // **前提：没人虚报 implicitWidth**。两类会虚报：
+            //   · 换行说明文字——implicitWidth 是"整段不折行"的宽度，已各自钉 preferredWidth: 1；
+            //   · `Layout.preferredWidth: 10` 那一批（ParamRow 的输入框、ParamStrip 的等宽列、
+            //     GimbalSection 的四个读数）——那是"平分右半边、别让内容撑宽"的写法，**往小了报**。
+            //     所以 needed 取 railMinWidth 兜底，不让它塌下去。
+            // 万一算出来的 needed 远大于 railMinWidth，说明**某个元件在虚报（往大了报）**，
+            // 去把那一个钉住即可——宁可窗口宽一点，也不切控件。
+            readonly property real needed: Math.max(page.railMinWidth, column.implicitWidth + 16)
+            Layout.minimumWidth: needed
+            Layout.preferredWidth: needed
+            Layout.maximumWidth: needed
+            // 内容正好等于视口宽 ⇒ 不需要横向滚，也不会有东西越界。
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
                 id: column
                 // **不是 parent.width**：ScrollView 里的 parent 是 Flickable，它的宽**含**竖直
                 // 滚动条那一条；按它铺，最右边一竖条内容就压在滚动条底下看不见了。
-                // 取 max 则是上面说的兜底：内容真比视口宽就按内容铺，让横条去解决，绝不切。
-                width: Math.max(rail.availableWidth, implicitWidth)
+                // （needed 里那个 +16 就是给这条滚动条留的位置。）
+                width: rail.availableWidth
                 // 高度随内容走。**昨天这里是 `Math.max(implicitHeight, rail.availableHeight)`**，
                 // 那是为了给日志的"弹簧"造出可分配的剩余高度——而弹簧已随之作废（可滚容器里
                 // 本就没有"剩余高度"这个量，见 LogSection.qml 头注）。

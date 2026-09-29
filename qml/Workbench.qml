@@ -125,9 +125,12 @@ ApplicationWindow {
                     // required property 只能这么注入：先给初值再加载
                     Component.onCompleted: setSource(modelData.page, modelData.props)
                     // 本页要多宽才不被压坏——页面自己算（DevicePage / TaskPage 里的
-                    // minimumPageWidth）。没这个属性的页面当作无要求。
-                    onLoaded: if (item && item.minimumPageWidth !== undefined)
-                                  win.minimumWidth = Math.max(win.minimumWidth, item.minimumPageWidth)
+                    // minimumPageWidth，而那个数又是右栏按内容算出来的）。没这个属性的当作无要求。
+                    // **不能只在 onLoaded 取一次**：那个数要等分区全部铺完才定下来，
+                    // onLoaded 那一拍往往还没算完。故做成属性 + 变化即上推。
+                    readonly property real pageMin:
+                        item && item.minimumPageWidth !== undefined ? item.minimumPageWidth : 0
+                    onPageMinChanged: win.minimumWidth = Math.max(win.minimumWidth, pageMin)
                 }
             }
         }
