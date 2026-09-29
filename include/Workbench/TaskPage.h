@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <optional>
@@ -16,7 +17,6 @@
 #include <QVector>
 #include "Algorithm/SO3.h"               // WorldModel（输入角的定义域 + 预览下单）
 #include "Device/DeviceBase/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
-#include "Params/ParamForLineEdit.h"
 #include "RUNManager/AcqTask.h"        // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
 #include "Workbench/BeamCompassItem.h" // TaskShape（罗盘按形状分支，枚举住在那儿）
 
@@ -27,7 +27,7 @@
 // 进度记录、任务对象本身。**这一手在本仓库已是定式**——`PcapNetworkCard` 与四个图表类都走过
 // 同一条路（控件类 → QObject 持有者 + 一份 .qml）。改的只是"谁来摆"，值的内核一字未动。
 //
-// **QML 契约的唯一事实源写在 `qml/TaskPage.qml` 的头注**（与 ParamRow.qml 同一形制）。
+// **QML 契约的唯一事实源写在 `qml/TaskPage.qml` 的头注**。
 //
 // **任务是一台云台 + 多张采集卡**，全部交 AcqTask；设备在点"开始"时才交进去（开始即快照），
 // 运行中改右栏不影响本次。
@@ -73,18 +73,32 @@ class TaskPage final : public QObject
 {
     Q_OBJECT
 
-    // ── 参数（值归本类，皮归 ParamRow.qml）──
+    // ── 参数（值归本类，框归 qml/TaskPage.qml 自己摆）──
     // ⚙已摊平（2026-09-29）：勾选族的参数对象删除。**值留 C++**——它是一项**设置**
     // （配好了再按「开始」），按「页面重建后该不该还在 → 该」的判据就住这儿，
     // 而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    Q_PROPERTY(QObject *elevation READ elevationParam CONSTANT)
-    Q_PROPERTY(QObject *azimuth1 READ azimuth1Param CONSTANT)
-    Q_PROPERTY(QObject *azimuth2 READ azimuth2Param CONSTANT)
-    Q_PROPERTY(QObject *azimuth3 READ azimuth3Param CONSTANT)
-    Q_PROPERTY(QObject *azimuth4 READ azimuth4Param CONSTANT)
-    Q_PROPERTY(QObject *settle READ settleParam CONSTANT)
-    Q_PROPERTY(QObject *accum READ accumParam CONSTANT)
+    // ⚙七个输入框摊平（2026-09-29，参数对象全族收尾）。值留 C++：它们是**设置**，而且
+    // 进计划的那五个一改就要重算预览（refreshPlan 现场解逆运动学、点亮罗盘、填计划表），
+    // 那一路是 C++ 的活。
+    // **NOTIFY 借 planChanged**：写口末尾就调 refreshPlan，而它收尾必发 planChanged
+    // ——「值变了」与「计划变了」在这五个上本来就是同一件事，不必另立一份信号。
+    // 停稳等待 / 累积不改变"往哪指"，不进 refreshPlan，故各有自己那一发。
+    Q_PROPERTY(double elevation READ elevation WRITE setElevation NOTIFY planChanged)
+    Q_PROPERTY(double azimuth1 READ azimuth1 WRITE setAzimuth1 NOTIFY planChanged)
+    Q_PROPERTY(double azimuth2 READ azimuth2 WRITE setAzimuth2 NOTIFY planChanged)
+    Q_PROPERTY(double azimuth3 READ azimuth3 WRITE setAzimuth3 NOTIFY planChanged)
+    Q_PROPERTY(double azimuth4 READ azimuth4 WRITE setAzimuth4 NOTIFY planChanged)
+    Q_PROPERTY(double elevationMin READ elevationMin CONSTANT)
+    Q_PROPERTY(double elevationMax READ elevationMax CONSTANT)
+    Q_PROPERTY(double azimuthMin READ azimuthMin CONSTANT)
+    Q_PROPERTY(double azimuthMax READ azimuthMax CONSTANT)
+    Q_PROPERTY(int settle READ settle WRITE setSettle NOTIFY settleChanged)
+    Q_PROPERTY(int settleMin READ settleMin CONSTANT)
+    Q_PROPERTY(int settleMax READ settleMax CONSTANT)
+    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
+    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
+    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
 
@@ -125,11 +139,9 @@ public:
     explicit TaskPage(QObject *parent = nullptr) : QObject(parent)
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
-        // 参数一改就重算预览（与 Widgets 版接 valueEdited 等价）。**只接进计划的那五个**
-        // ——世界高度角与四个世界方位角；停稳等待 / 累积 / 落盘不改变"往哪指"，不必重算。
-        connect(&elevation_, &DoubleParamForLineEdit::valueEdited, this, &TaskPage::refreshPlan);
-        for (auto *az : planParams())
-            connect(az, &DoubleParamForLineEdit::valueEdited, this, &TaskPage::refreshPlan);
+        // ⚙原先这儿有五条 valueEdited → refreshPlan 的接线（参数对象时代）。摊平后**重算
+        // 长在写口里**——"改了就重算"是这几个值自己的规矩，不该由构造体另行安排；
+        // 少了那五条接线，也就不存在"新加一个参数忘了接"这回事。
         refreshPlan();
     }
 
@@ -182,20 +194,20 @@ public slots:
         if (save_)
             saveRoot = saveDir_;
 
-        const double el = elevation_.value();
+        const double el = elevation_;
         runBeams_ = beamCount(); // 束数随"开始"一起快照：右栏的类型运行中还能改，分母不能跟着跑
         switch (shape())
         {
         case TaskShape::Fixed:
-            task_.startFixed(gmb, std::move(picked), az0_.value(), el, settle_.value(), accum_.value(),
+            task_.startFixed(gmb, std::move(picked), az_[0], el, settle_, accum_,
                              std::move(saveRoot));
             break;
         case TaskShape::Cycle:
-            task_.startCycle(gmb, std::move(picked), azimuthList(), el, settle_.value(), accum_.value(),
+            task_.startCycle(gmb, std::move(picked), azimuthList(), el, settle_, accum_,
                              std::move(saveRoot));
             break;
         case TaskShape::Snake:
-            task_.startSnake(gmb, std::move(picked), azimuthList(), el, settle_.value(), accum_.value(),
+            task_.startSnake(gmb, std::move(picked), azimuthList(), el, settle_, accum_,
                              std::move(saveRoot));
             break;
         }
@@ -258,6 +270,8 @@ public slots:
 
 signals:
     void saveChanged();
+    void settleChanged();
+    void accumChanged();
     // 点开始 / 停止之后发（窗口据此刷合集栏的状态点）。
     void runStateChanged();
     void devicesChanged();
@@ -281,6 +295,22 @@ private slots:
         emit runChanged();
     }
 
+    // 角度写口内核：钳进定义域 + 记一条。返"变了没"，由调用者决定要不要重算计划。
+    bool setAngle(double &slot, const double v, const double lo, const double hi, const QString &what)
+    {
+        const double c = std::clamp(v, lo, hi);
+        if (qFuzzyCompare(c, slot))
+            return false;
+        slot = c;
+        log_.post(QStringLiteral("%1：%2°").arg(what).arg(c, 0, 'f', 2));
+        return true;
+    }
+    void setAzimuth(const int i, const double v)
+    {
+        if (setAngle(az_[i], v, azimuthMin(), azimuthMax(), QStringLiteral("世界方位角 %1").arg(i + 1)))
+            refreshPlan();
+    }
+
     // 计划预览：逐束换位形 → 逐束试造斗（官邸拒收 = 超行程）；行进顺序 = 输入顺序。
     // 与开始时建计划走同一条路。算完把几份成品存下来，属性只是读它们。
     void refreshPlan()
@@ -298,14 +328,13 @@ private slots:
         }
         GMBDeviceBase &gmb = gimbals_[gimbalIndex_].first;
         const int n = beamCount();
-        const double el = elevation_.value();
-        const auto az = planParams();
+        const double el = elevation_;
 
         QList<std::optional<PanTiltModel>> configs; // 每束的云台位形（空 = 解不出）
         for (int i = 0; i < n; ++i)
         {
-            azimuthValues_ << az[i]->value();
-            const auto world = WorldModel::at(az[i]->value(), el);
+            azimuthValues_ << az_[i];
+            const auto world = WorldModel::at(az_[i], el);
             configs.push_back(world ? gmb.gimbalOf(*world) : std::optional<PanTiltModel>{});
             reachable_ << (gmb.collectorFor(configs.back()) != nullptr);
         }
@@ -343,13 +372,45 @@ private slots:
 private:
     // 参数出借：Q_PROPERTY(QObject*) 而**不是 Q_INVOKABLE 读口**——QML 对"属性读回的 QObject*"
     // 默认 CppOwnership，Q_INVOKABLE 的返回值却归 JS 所有，那会把本类的成员删掉。
-    [[nodiscard]] QObject *elevationParam() { return &elevation_; }
-    [[nodiscard]] QObject *azimuth1Param() { return &az0_; }
-    [[nodiscard]] QObject *azimuth2Param() { return &az1_; }
-    [[nodiscard]] QObject *azimuth3Param() { return &az2_; }
-    [[nodiscard]] QObject *azimuth4Param() { return &az3_; }
-    [[nodiscard]] QObject *settleParam() { return &settle_; }
-    [[nodiscard]] QObject *accumParam() { return &accum_; }
+    [[nodiscard]] double elevation() const noexcept { return elevation_; }
+    [[nodiscard]] double azimuth1() const noexcept { return az_[0]; }
+    [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
+    [[nodiscard]] double azimuth3() const noexcept { return az_[2]; }
+    [[nodiscard]] double azimuth4() const noexcept { return az_[3]; }
+    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
+    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
+    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
+    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
+    [[nodiscard]] int settle() const noexcept { return settle_; }
+    [[nodiscard]] static int settleMin() { return kSettleMin; }
+    [[nodiscard]] static int settleMax() { return kSettleMax; }
+    [[nodiscard]] int accum() const noexcept { return accum_; }
+    [[nodiscard]] static int accumMin() { return kAccumMin; }
+    [[nodiscard]] static int accumMax() { return kAccumMax; }
+
+    // 进计划的五个：写完就重算预览（refreshPlan 末尾发 planChanged，界面那五条绑定跟着更新）。
+    void setElevation(const double v) { if (setAngle(elevation_, v, elevationMin(), elevationMax(), QStringLiteral("世界高度角"))) refreshPlan(); }
+    void setAzimuth1(const double v) { setAzimuth(0, v); }
+    void setAzimuth2(const double v) { setAzimuth(1, v); }
+    void setAzimuth3(const double v) { setAzimuth(2, v); }
+    void setAzimuth4(const double v) { setAzimuth(3, v); }
+    // 这两个不改变"往哪指"，不必重算计划。
+    void setSettle(const int v)
+    {
+        const int c = std::clamp(v, settleMin(), settleMax());
+        if (c == settle_) return;
+        settle_ = c;
+        emit settleChanged();
+        log_.post(QStringLiteral("停稳等待：%1 s").arg(c));
+    }
+    void setAccum(const int v)
+    {
+        const int c = std::clamp(v, accumMin(), accumMax());
+        if (c == accum_) return;
+        accum_ = c;
+        emit accumChanged();
+        log_.post(QStringLiteral("累积时间：%1 s").arg(c));
+    }
     [[nodiscard]] bool save() const noexcept { return save_; }
     // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
     void setSave(const bool v)
@@ -445,17 +506,10 @@ private:
     [[nodiscard]] int beamCount() const { return shape() == TaskShape::Fixed ? 1 : FourAxisPlan::kBeams; }
 
     // 进计划的五个角度参数：高度角在前，四个方位角按序在后（下标 0~3 即第 1~4 束）。
-    [[nodiscard]] std::array<DoubleParamForLineEdit *, 4> planParams() { return {&az0_, &az1_, &az2_, &az3_}; }
-    [[nodiscard]] QVector<double> azimuthList()
-    {
-        QVector<double> list;
-        for (auto *az : planParams())
-            list.push_back(az->value());
-        return list;
-    }
+    [[nodiscard]] QVector<double> azimuthList() const { return {az_.begin(), az_.end()}; }
 
     [[nodiscard]] QVariantList azimuthVariants() const { return azimuthValues_; }
-    [[nodiscard]] double planElevation() const { return elevation_.value(); }
+    [[nodiscard]] double planElevation() const { return elevation_; }
     [[nodiscard]] QVariantList reachable() const { return reachable_; }
     [[nodiscard]] QVariantList order() const { return order_; }
     [[nodiscard]] bool slipRing() const { return slipRing_; }
@@ -559,18 +613,13 @@ private:
     DeviceLog log_;
 
     // ── 参数（值由本类保管）──
-    DoubleParamForLineEdit elevation_{QStringLiteral("世界高度角（°）"), 60.0, kWorld.axis(1).min(), kWorld.axis(1).max(),
-                                      log_.poster()};
-    DoubleParamForLineEdit az0_{QStringLiteral("世界方位角 1（°）"), 0.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
-                                log_.poster()};
-    DoubleParamForLineEdit az1_{QStringLiteral("世界方位角 2（°）"), 90.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
-                                log_.poster()};
-    DoubleParamForLineEdit az2_{QStringLiteral("世界方位角 3（°）"), 180.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
-                                log_.poster()};
-    DoubleParamForLineEdit az3_{QStringLiteral("世界方位角 4（°）"), 270.0, kWorld.axis(0).min(), kWorld.axis(0).max(),
-                                log_.poster()};
-    IntParamForLineEdit settle_{QStringLiteral("停稳等待（s）"), 2, 0, 600, log_.poster()};
-    IntParamForLineEdit accum_{QStringLiteral("累积时间（s，各卡）"), 10, 1, 3600, log_.poster()};
+    // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域，两个时长是人定的合理上限。
+    static constexpr int kSettleMin = 0, kSettleMax = 600;
+    static constexpr int kAccumMin = 1, kAccumMax = 3600;
+    double elevation_ = 60.0;
+    std::array<double, 4> az_{0.0, 90.0, 180.0, 270.0}; // 下标 0~3 即第 1~4 束
+    int settle_ = 2;
+    int accum_ = 10;
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。

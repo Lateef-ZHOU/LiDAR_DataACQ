@@ -51,11 +51,10 @@ set(CMAKE_PREFIX_PATH
 
 # 寻找依赖
 find_package(Qt6 REQUIRED COMPONENTS
-        Widgets
+        Gui
         Qml
         Quick
         QuickControls2
-        QuickWidgets
         # QtQuick.Dialogs（DirPicker 的选文件夹对话框）——只为拖上它那个 QML 插件
         QuickDialogs2
 )
@@ -81,8 +80,6 @@ find_package(VTK REQUIRED COMPONENTS ${VTK_COMPONENTS})
 # ============================================================
 set(INCLUDE_FILES
         # 参数对象
-        ${CMAKE_SOURCE_DIR}/include/Params/LenientValidator.h
-        ${CMAKE_SOURCE_DIR}/include/Params/ParamForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/ColorMap.h
 
         # ── Device 栈 ─────────────────────────────────────────────────────────
@@ -216,10 +213,9 @@ qt_add_qml_module(LiDAR_DataACQ
         QML_FILES
         # 公共件
         qml/Section.qml       # 可折叠分区（CollapsibleSection 的对应物）
-        qml/ParamRow.qml      # 一个参数一行（addParamRow 的对应物；**参数 QML 契约的唯一事实源**）
         # 输入框族（C++ 参数对象的 QML 替身；契约与判据写在 ValueField.qml 头注）
-        qml/FieldRow.qml      # 一行：提示词 + 一个输入框（ParamRow 的摊平版对应物）
-        qml/FieldStrip.qml    # 几个框并排一行，提示词在上（ParamStrip 的摊平版对应物）
+        qml/FieldRow.qml      # 一行：提示词 + 一个输入框
+        qml/FieldStrip.qml    # 几个框并排一行，提示词在上
         qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
         qml/BoolField.qml     # 勾选框（BoolForCheckBox 的对应物）
         qml/ChoiceField.qml   # 下拉框（ListForComboBox 的对应物）
@@ -229,7 +225,6 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/RealField.qml     # 实数
         qml/IPv4Field.qml     # IPv4（值是字符串）
         qml/MacField.qml      # MAC（值是字符串）
-        qml/ParamStrip.qml    # 几个参数并排一行（controlStrip 的对应物）
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左绘图区、右分区栏
         qml/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
@@ -286,7 +281,7 @@ if (OpenMP_CXX_FOUND)
     target_link_libraries(LiDAR_DataACQ PRIVATE OpenMP::OpenMP_CXX)
 endif ()
 
-# NOMINMAX 阻止 Windows 头文件定义 min/max 宏，避免与 ParamForLineEdit 成员函数冲突
+# NOMINMAX 阻止 Windows 头文件定义 min/max 宏（历史上与参数对象的成员函数冲突过）
 target_compile_definitions(LiDAR_DataACQ PRIVATE NOMINMAX)
 
 # Qt 6.11.0 要求 MSVC 显式开启 __cplusplus 宏
@@ -297,8 +292,6 @@ endif()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/include/Params
-        ${CMAKE_SOURCE_DIR}/include/Params/Composite
         ${CMAKE_SOURCE_DIR}/include/DockWidget
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget
         ${CMAKE_SOURCE_DIR}/include/Device
@@ -310,12 +303,11 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 )
 
 target_link_libraries(LiDAR_DataACQ PRIVATE
-        Qt6::Widgets
+        Qt6::Gui
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::QuickDialogs2
-        Qt6::QuickWidgets
         NPCap::wpcap
         NPCap::Packet
         libserialport::libserialport

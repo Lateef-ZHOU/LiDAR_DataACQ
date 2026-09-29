@@ -30,7 +30,7 @@ ComboBox {
 
     // 气泡：**各自一个实例，不走 `ToolTip.xxx` 那套附加属性**——附加属性背后是一个**全局共享**的
     // ToolTip，别处一显示就往这边的 visible 上写一笔，声明式绑定当场断掉，气泡从此赖着不走。
-    // `timeout: -1` 同理（定时关那一下也是往 visible 上写）。成因与写法见 ParamRow.qml 的长注。
+    // `timeout: -1` 同理（定时关那一下也是往 visible 上写）。同源的坑见 CollectionTab.qml 那段。
     ToolTip {
         delay: 400
         timeout: -1

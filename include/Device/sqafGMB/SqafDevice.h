@@ -3,7 +3,6 @@
 #include <memory>
 #include <QString>
 #include "AppConfig.h"                            // 串口连接默认值
-#include "Params/ParamForLineEdit.h"
 #include <optional>
 #include <array>
 #include <utility>

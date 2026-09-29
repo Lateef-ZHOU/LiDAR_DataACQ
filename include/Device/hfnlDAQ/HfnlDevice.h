@@ -7,7 +7,6 @@
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
-#include "Params/ParamForLineEdit.h"
 #include <memory>
 #include <QString>
 #include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
@@ -72,9 +71,9 @@ public:
     // 现填，ChartWidget 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
-          net_(IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
-               IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
-               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC),
+          net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
+               AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
+               AppConfig::DAQNetwork::deviceMAC,
                AppConfig::DAQNetwork::readTimeout, AppConfig::DAQNetwork::kernelBufferBytes, log().poster()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),

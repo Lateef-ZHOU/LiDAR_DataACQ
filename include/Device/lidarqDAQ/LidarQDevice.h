@@ -7,7 +7,6 @@
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
-#include "Params/ParamForLineEdit.h"
 #include <functional>
 #include <memory>
 #include <QByteArray>
@@ -69,9 +68,9 @@ public:
     LidarQDevice(const LidarQGeometry &geo, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
           // TODO[接机]：本卡的网口默认值尚未核实，暂借 AppConfig::DAQNetwork（国实卡那一份）。
-          net_(IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::hostIPv4), AppConfig::DAQNetwork::hostPort,
-               IPv4ParamForLineEdit::parse(AppConfig::DAQNetwork::deviceIPv4), AppConfig::DAQNetwork::devicePort,
-               MACParamForLineEdit::parse(AppConfig::DAQNetwork::deviceMAC),
+          net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
+               AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
+               AppConfig::DAQNetwork::deviceMAC,
                AppConfig::DAQNetwork::readTimeout, AppConfig::DAQNetwork::kernelBufferBytes, log().poster()),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),

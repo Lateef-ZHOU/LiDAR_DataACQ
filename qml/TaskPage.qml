@@ -5,9 +5,10 @@
 // ============================================================
 // 任务页的 QML 契约（C++ 侧见 include/Workbench/TaskPage.h，**这里是唯一事实源**）
 //
-//   参数对象（都按 ParamRow 的契约）
-//     elevation / azimuth1..4 / settle / accum / save      log（DeviceLog*）
-//     saveDir（读写，DirPicker 用）
+//   参数（**全是普通属性**，2026-09-29 参数对象全族处决后）
+//     elevation / azimuth1..4（读写，NOTIFY planChanged）+ elevationMin/Max、azimuthMin/Max（CONSTANT）
+//     settle / accum（读写）+ 各自的 Min/Max（CONSTANT）
+//     save（读写）    saveDir（读写，DirPicker 用）    log（DeviceLog*）
 //
 //   可选设备
 //     gimbalLabels  list<string>，**每条已带状态**（"视强云台 — 空闲"）——拉开就看全
@@ -331,22 +332,65 @@ Item {
                 Section {
                     title: qsTr("波束计划")
 
+                    // ⚙七个输入框已摊平（2026-09-29，参数对象全族收尾）。
                     // 提示词列比别处宽：「累积时间（s，各卡）」在默认的 120 下要被省略号吃掉。
                     // 同一块分区里几行共用一个宽度，左边才对得齐。
-                    component PlanRow: ParamRow { labelWidth: 160 }
+                    component PlanRow: FieldRow { labelWidth: 160 }
 
-                    PlanRow { param: page.task.elevation }
+                    PlanRow {
+                        label: qsTr("世界高度角（°）")
+                        RealField { Layout.fillWidth: true
+                                    minimum: page.task.elevationMin; maximum: page.task.elevationMax
+                                    value: page.task.elevation
+                                    onCommitted: function (v) { page.task.elevation = v } }
+                    }
                     // 单轴只有一束，那时第一行就叫"方位角"。**这是行为不是摆放**（见记忆里那条
                     // "摆放与行为是两回事"）：Widgets 版靠改 label 文字 + 藏行，这里各是一个绑定。
                     PlanRow {
-                        param: page.task.azimuth1
-                        labelText: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
+                        label: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
+                        RealField { Layout.fillWidth: true
+                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                    value: page.task.azimuth1
+                                    onCommitted: function (v) { page.task.azimuth1 = v } }
                     }
-                    PlanRow { param: page.task.azimuth2; visible: page.fourAxis }
-                    PlanRow { param: page.task.azimuth3; visible: page.fourAxis }
-                    PlanRow { param: page.task.azimuth4; visible: page.fourAxis }
-                    PlanRow { param: page.task.settle }
-                    PlanRow { param: page.task.accum }
+                    PlanRow {
+                        label: qsTr("世界方位角 2（°）")
+                        visible: page.fourAxis
+                        RealField { Layout.fillWidth: true
+                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                    value: page.task.azimuth2
+                                    onCommitted: function (v) { page.task.azimuth2 = v } }
+                    }
+                    PlanRow {
+                        label: qsTr("世界方位角 3（°）")
+                        visible: page.fourAxis
+                        RealField { Layout.fillWidth: true
+                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                    value: page.task.azimuth3
+                                    onCommitted: function (v) { page.task.azimuth3 = v } }
+                    }
+                    PlanRow {
+                        label: qsTr("世界方位角 4（°）")
+                        visible: page.fourAxis
+                        RealField { Layout.fillWidth: true
+                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                    value: page.task.azimuth4
+                                    onCommitted: function (v) { page.task.azimuth4 = v } }
+                    }
+                    PlanRow {
+                        label: qsTr("停稳等待（s）")
+                        IntField { Layout.fillWidth: true
+                                   minimum: page.task.settleMin; maximum: page.task.settleMax
+                                   value: page.task.settle
+                                   onCommitted: function (v) { page.task.settle = v } }
+                    }
+                    PlanRow {
+                        label: qsTr("累积时间（s，各卡）")
+                        IntField { Layout.fillWidth: true
+                                   minimum: page.task.accumMin; maximum: page.task.accumMax
+                                   value: page.task.accum
+                                   onCommitted: function (v) { page.task.accum = v } }
+                    }
 
                     Label {
                         Layout.fillWidth: true

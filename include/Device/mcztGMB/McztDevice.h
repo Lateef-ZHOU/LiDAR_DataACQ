@@ -3,7 +3,6 @@
 #include <QString>
 #include <QStringList>
 #include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
-#include "Params/ParamForLineEdit.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -280,8 +279,8 @@ private:
     // 范围由官邸按协议定，与 PanTiltModel 的位形范围互不抄数（2026-09-15 用户："小解耦"）。
     // 连接参数：**归设备不归页面**（设备页可以重建，填好的 IP 不该跟着没）。
     // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
-    PcapNetworkCard net_{IPv4ParamForLineEdit::parse(McztConfig::hostIPv4), McztConfig::hostPort,
-                         IPv4ParamForLineEdit::parse(McztConfig::deviceIPv4), McztConfig::devicePort,
+    PcapNetworkCard net_{McztConfig::hostIPv4, McztConfig::hostPort,
+                         McztConfig::deviceIPv4, McztConfig::devicePort,
                          std::nullopt, McztConfig::readTimeout, McztConfig::kernelBufferBytes,
                          log().poster()};
     // 速度用滑块（2026-09-21 用户）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，

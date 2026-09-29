@@ -6,7 +6,6 @@
 #include <QString>
 #include <QtGlobal>
 #include "Device/DeviceBase/PcapHandle.h" // PcapParams / IPv4 / MAC / NetworkInterfaceInfo
-#include "Params/ParamForLineEdit.h"
 
 // ============================================================
 // PcapNetworkCard — 网口设备的**连接参数**（网卡 + 两端 IPv4 / 端口 + 可选的设备 MAC）
@@ -25,7 +24,7 @@
 class PcapNetworkCard final : public QObject
 {
     Q_OBJECT
-    // ── QML 皮：把自己持有的参数对象交出去（契约见 qml/ParamRow.qml 头注）──
+    // ── QML 面：六行全是普通属性（2026-09-29 摊平收尾，本类再无参数对象）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     // ⚙网卡下拉已摊平（2026-09-29，本类最后一个参数对象）：**只交字符串表与下标**。
     // NetworkInterfaceInfo 不跨到 QML 那边去——界面选的是名字表的下标，换算在 requestConnect 里做一次。
@@ -70,14 +69,20 @@ public:
 
     // readTimeout / kernelBufferBytes = 读取政策（见 PcapParams 那两员）：**按设备族定的常量，
     // 不是用户参数** —— 故只原样揣着往 PcapParams 里塞，不做参数对象、不出 Q_PROPERTY、不上界面。
-    PcapNetworkCard(const IPv4 &hostIPv4, const int hostPort, const IPv4 &deviceIPv4, const int devicePort,
-                    const std::optional<MAC> &deviceMAC, const std::chrono::milliseconds readTimeout,
+    // **收书写形的字符串**（2026-09-29 随 ParamForLineEdit 处决改）：两个地址与 MAC 原先由
+    // IPv4ParamForLineEdit::parse / MACParamForLineEdit::parse 在官邸那头转好再递进来，
+    // 那两个静态口随参数对象一起没了。**政策跟着字段走**：「宪法里写错了就是编程错误」
+    // 是本类的政策（它是这几个字段的主人），不是值对象的——IPv4/MAC 刻意不设忽略 ok 的通道
+    // （倒逼调用方自带政策，用户旧裁），故断言写在这儿，与写口 assign 那道同源。
+    PcapNetworkCard(const QString &hostIPv4, const int hostPort, const QString &deviceIPv4, const int devicePort,
+                    const std::optional<QString> &deviceMAC, const std::chrono::milliseconds readTimeout,
                     const int kernelBufferBytes, const std::function<void(const QString &)> &showMsg,
                     QObject *parent = nullptr)
-        : QObject(parent), hostIPv4_(hostIPv4),
+        : QObject(parent), hostIPv4_(literal(IPv4::fromString, hostIPv4)),
           hostPort_(std::clamp(hostPort, kPortMin, kPortMax)),
-          deviceIPv4_(deviceIPv4), devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
-          deviceMAC_(deviceMAC),
+          deviceIPv4_(literal(IPv4::fromString, deviceIPv4)),
+          devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
+          deviceMAC_(deviceMAC ? std::optional<MAC>{literal(MAC::fromString, *deviceMAC)} : std::nullopt),
           readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes), showMsg_(showMsg)
     {
     }
@@ -183,6 +188,16 @@ public slots:
 private:
     // 解析 + 赋值 + 记日志，三员共用。返"真变了"——只有真变了才发 NOTIFY / 记日志，
     // 与两个端口同口径。解不开即编程错误（界面那头的严格正则已挡住用户），断言修调用方。
+    // 宪法常量 → 值。坏常量即编程错误，断言修配置，不静默传播（与 assign 那道同源）。
+    template <typename ParseFn>
+    [[nodiscard]] static auto literal(ParseFn parse, const QString &s)
+    {
+        bool ok = false;
+        const auto v = parse(s, ok);
+        Q_ASSERT(ok);
+        return v;
+    }
+
     template <typename T, typename ParseFn>
     bool assign(T &slot, ParseFn parse, const QString &s, const QString &what)
     {
