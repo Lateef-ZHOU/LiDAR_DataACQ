@@ -23,7 +23,8 @@ Section {
         }
         Button { text: qsTr("下发"); onClicked: root.device.onSendParams() }
     }
-    ParamRow { param: root.device.save }
+    BoolField { text: qsTr("保存数据"); value: root.device.save
+                onCommitted: function (v) { root.device.save = v } }
     DirPicker { device: root.device }
 
     RowLayout {

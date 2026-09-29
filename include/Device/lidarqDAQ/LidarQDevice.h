@@ -7,7 +7,6 @@
 #include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
-#include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include <functional>
 #include <memory>
@@ -49,13 +48,16 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
     // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 三张图交给自己那三份 .qml ──
+    // ⚙已摊平（2026-09-29）：勾选族的参数对象删除。**值留 C++**——它是一项**设置**
+    // （配好了再按「开始」），按「页面重建后该不该还在 → 该」的判据就住这儿，
+    // 而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
+    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
     // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
     Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
     Q_PROPERTY(int accumSecMax READ accumSecMax CONSTANT)
-    Q_PROPERTY(QObject *save READ saveParam CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
@@ -118,7 +120,15 @@ public:
         log().post(QStringLiteral("累积时间（s）：") + QString::number(v));
         emit accumSecChanged();
     }
-    [[nodiscard]] QObject *saveParam() { return &save_; }
+    [[nodiscard]] bool save() const noexcept { return save_; }
+    // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
+    void setSave(const bool v)
+    {
+        if (v == save_) return;
+        save_ = v;
+        emit saveChanged();
+        log().post(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+    }
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
@@ -134,6 +144,7 @@ public:
     }
 
 signals:
+    void saveChanged();
     void accumSecChanged();
     void saveDirChanged();
 
@@ -203,7 +214,7 @@ public slots:
             return;
         }
         std::optional<QString> saveRoot; // 空 = 不落盘
-        if (save_.value())
+        if (save_)
             saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
@@ -274,7 +285,7 @@ private:
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
     int accumSec_ = LidarQConfig::AccumSecDefault; // ⚙已摊平
-    BoolForCheckBox save_{QStringLiteral("保存数据"), false, log().poster()};
+    bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
     QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。

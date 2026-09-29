@@ -56,7 +56,8 @@ Section {
     }
 
     // ── 本地 ──
-    ParamRow { param: root.task.save }
+    BoolField { text: qsTr("保存数据到本地"); value: root.task.save
+                onCommitted: function (v) { root.task.save = v } }
     DirPicker { device: root.task } // 目录归任务（saveDir 属性），形制同各官邸
 
     Label {

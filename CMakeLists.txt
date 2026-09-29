@@ -84,7 +84,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Params/LenientValidator.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForLineEdit.h
         ${CMAKE_SOURCE_DIR}/include/Params/ListForComboBox.h
-        ${CMAKE_SOURCE_DIR}/include/Params/ParamForCheckBox.h
         ${CMAKE_SOURCE_DIR}/include/Params/ParamForSlider.h
         ${CMAKE_SOURCE_DIR}/include/Params/RangeForSlider.h
 
@@ -226,6 +225,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/FieldRow.qml      # 一行：提示词 + 一个输入框（ParamRow 的摊平版对应物）
         qml/FieldStrip.qml    # 几个框并排一行，提示词在上（ParamStrip 的摊平版对应物）
         qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
+        qml/BoolField.qml     # 勾选框（BoolForCheckBox 的对应物）
         qml/IntField.qml      # 整数
         qml/RealField.qml     # 实数
         qml/IPv4Field.qml     # IPv4（值是字符串）

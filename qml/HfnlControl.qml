@@ -17,7 +17,8 @@ Section {
                    value: root.device.duration
                    onCommitted: function (v) { root.device.duration = v } }
     }
-    ParamRow { param: root.device.save }
+    BoolField { text: qsTr("保存数据"); value: root.device.save
+                onCommitted: function (v) { root.device.save = v } }
     DirPicker { device: root.device }
 
     RowLayout {

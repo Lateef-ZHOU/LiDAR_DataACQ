@@ -16,7 +16,6 @@
 #include <QVector>
 #include "Algorithm/SO3.h"               // WorldModel（输入角的定义域 + 预览下单）
 #include "Device/DeviceBase/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
-#include "Params/ParamForCheckBox.h"
 #include "Params/ParamForLineEdit.h"
 #include "RUNManager/AcqTask.h"        // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
 #include "Workbench/BeamCompassItem.h" // TaskShape（罗盘按形状分支，枚举住在那儿）
@@ -75,6 +74,10 @@ class TaskPage final : public QObject
     Q_OBJECT
 
     // ── 参数（值归本类，皮归 ParamRow.qml）──
+    // ⚙已摊平（2026-09-29）：勾选族的参数对象删除。**值留 C++**——它是一项**设置**
+    // （配好了再按「开始」），按「页面重建后该不该还在 → 该」的判据就住这儿，
+    // 而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
+    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *elevation READ elevationParam CONSTANT)
     Q_PROPERTY(QObject *azimuth1 READ azimuth1Param CONSTANT)
     Q_PROPERTY(QObject *azimuth2 READ azimuth2Param CONSTANT)
@@ -82,7 +85,6 @@ class TaskPage final : public QObject
     Q_PROPERTY(QObject *azimuth4 READ azimuth4Param CONSTANT)
     Q_PROPERTY(QObject *settle READ settleParam CONSTANT)
     Q_PROPERTY(QObject *accum READ accumParam CONSTANT)
-    Q_PROPERTY(QObject *save READ saveParam CONSTANT)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
     Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
 
@@ -177,7 +179,7 @@ public slots:
                 scope << row.name;
             }
         std::optional<QString> saveRoot; // 空 = 不落盘
-        if (save_.value())
+        if (save_)
             saveRoot = saveDir_;
 
         const double el = elevation_.value();
@@ -255,6 +257,7 @@ public slots:
     }
 
 signals:
+    void saveChanged();
     // 点开始 / 停止之后发（窗口据此刷合集栏的状态点）。
     void runStateChanged();
     void devicesChanged();
@@ -347,7 +350,15 @@ private:
     [[nodiscard]] QObject *azimuth4Param() { return &az3_; }
     [[nodiscard]] QObject *settleParam() { return &settle_; }
     [[nodiscard]] QObject *accumParam() { return &accum_; }
-    [[nodiscard]] QObject *saveParam() { return &save_; }
+    [[nodiscard]] bool save() const noexcept { return save_; }
+    // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
+    void setSave(const bool v)
+    {
+        if (v == save_) return;
+        save_ = v;
+        emit saveChanged();
+        log_.post(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+    }
     [[nodiscard]] QObject *logObject() { return &log_; }
 
     [[nodiscard]] QString saveDir() const { return saveDir_; }
@@ -560,7 +571,7 @@ private:
                                 log_.poster()};
     IntParamForLineEdit settle_{QStringLiteral("停稳等待（s）"), 2, 0, 600, log_.poster()};
     IntParamForLineEdit accum_{QStringLiteral("累积时间（s，各卡）"), 10, 1, 3600, log_.poster()};
-    BoolForCheckBox save_{QStringLiteral("保存数据到本地"), false, log_.poster()};
+    bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。
     // 协程持设备引用，本对象必须先于设备析构（窗口成员序：装配根在前）。
