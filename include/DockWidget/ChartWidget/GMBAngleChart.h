@@ -15,7 +15,7 @@
 // GMBAngleChart — 云台角度时间窗滑动图（X=时间 / Y=角度）
 //
 // 四条曲线共用一组时间戳：云台系水平(pan)、俯仰(tilt)，世界系方位(azimuth)、高度(elevation)。
-// 纵轴固定 0～360°；横轴跟最新一点滑动，窗宽**按驻留点数定**（见 boundsX）；无控件条。
+// 纵轴固定 0～360°；横轴跟最新一点滑动，**窗宽 = 环实际覆盖的那段时间**（见 boundsX）；无控件条。
 //
 // 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**。
 //   ⚠ 2026-09-25 起投喂方也不限频了（GMBDevice 常态灶的 0.5 s 节拍随判到位判据换模型一并删除），
@@ -92,33 +92,29 @@ public:
     }
 
 protected:
-    // ── 界：**环没灌满按预估窗，灌满之后按环实际覆盖的那段时间** ────────────────────
-    // 两段各有各的理由，合起来恰好让"环长"成为唯一的不变量：
-    //   · **没灌满就取 [最后一点 − 预估窗, 最后一点]**——否则头两分钟里横轴会随着点数增长
-    //     不停伸缩（这条是 2026-09-25 就定下的，换成定长环不改它）；
-    //   · **灌满之后取 [最早一点, 最后一点]**——环长固定，这段时间就是环真正装着的东西，
-    //     再按预估窗去截就会与实际存的对不上：回显比预估快则左半边空着，慢则存了却看不见。
-    // **可见的代价**：回显速率偏离预估时，窗的时间宽度跟着变（100 Hz 恰好 2 分钟，200 Hz 约
-    // 1 分钟）。用户 2026-10-01 接受——"行为上奇怪，但反倒不会有 BUG"。
-    //
-    // **本图的界与视口、像素都无关**——折线图元只有 1.5 px 宽，没有风羽图那种"图元画在桶心、
-    // 桶心可能越过最后一个时间戳"的问题。
+    // ── 界：**数据范围外扩到整桶**，与风羽图同一个式子（2026-10-01 用户定：统一逻辑）────
+    // 从前这儿另走一套「最后一点往回推一个预估窗」，理由是"窗没灌满时也该显示整扇窗，否则
+    // 头几秒横轴会不停伸缩"。**那条已放弃**（用户同日拍板）：两家本是同一件事——环灌满之后
+    // `{last − 跨度, last}` 恒等于 `{first, last}`，差的只是外扩那一点点，而本图桶长是一像素
+    // 一档（≈0.12 s），外扩 ≤2 桶 ≈0.25 s，画在两分钟的轴上看不出来。
+    // **代价明码**：开机头两分钟（环灌满之前）横轴会一路伸缩。换来的是两个子类一行对一行。
     [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
         const QList<QPointF> &pts = series_[0].points;
-        if (pts.isEmpty())
-            return {lo, hi}; // 没数据：界立不住，原样交回（ctor 已摆好出生时的那扇窗）
-        const double last = pts.constLast().x();
-        const double span = spanSec();
-        return {last - span, last};
+        if (pts.isEmpty() || !(hi > lo))
+            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（ctor 已摆好出生时那扇窗）
+        return bucketedX(pts.constFirst().x(), pts.constLast().x(), hi - lo);
     }
     // 纵轴恒是 0~360°（见类注：pan-tilt 模型下高度角不会出 0~90，协议俯仰那 2° 画出界可接受）。
     [[nodiscard]] std::pair<double, double> boundsY(double, double) const override
     {
         return {kAngleLo, kAngleHi};
     }
-    // 本图的界与视口、像素都无关 ⇒ 「满视口下的界宽」就是界宽本身，两个问题合成一个答案。
-    [[nodiscard]] double fullSpanX() const override { return spanSec(); }
+    [[nodiscard]] double fullSpanX() const override
+    {
+        const QList<QPointF> &pts = series_[0].points;
+        return pts.isEmpty() ? 0.0 : bucketedFullSpanX(pts.constFirst().x(), pts.constLast().x());
+    }
     [[nodiscard]] double fullSpanY() const override { return kAngleHi - kAngleLo; }
 
     // 吸附到最近的采样点，给出该时刻的四个值
@@ -156,23 +152,14 @@ private:
     // 值仍是编译期定死的，只是定在官邸那一侧（*Config::angleChartPoints）。
     const int kMaxPoints; // 驻留点数上限（每条曲线）——**本图唯一的不变量**
 
-    // 当前窗宽（秒）：没灌满用预估值，灌满后用环实际覆盖的那段。理由见 boundsX。
-    [[nodiscard]] double spanSec() const
-    {
-        const QList<QPointF> &pts = series_[0].points;
-        if (pts.size() < kMaxPoints)
-            return kNominalSpanSec;
-        const double d = pts.constLast().x() - pts.constFirst().x();
-        return d > 0.0 ? d : kNominalSpanSec; // 时刻退化（墙钟跳过）时退回预估值，免得轴塌掉
-    }
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
     // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
-    // 预估窗（秒）：**本图自己的显示选择**（看多久），不随型号变；环没灌满时按它显示。
-    // 2026-09-25 由 10 分钟收窄（用户实测觉得看不清眼前这一段）。
-    // ⚠ 改这个数要同步改两处 *Config::angleChartPoints —— 那边是"本窗 ÷ 回显间隔"。
+    // 预估窗（秒）：**只剩两个用处**——出生时摆一扇空窗（首点到来前有东西看），
+    // 以及两处 *Config::angleChartPoints 按"本窗 ÷ 回显间隔"算环长（⚠ 改这个数要同步改那边）。
+    // 界不再用它（2026-10-01 统一到 bucketedX）。2026-09-25 由 10 分钟收窄。
     static constexpr double kNominalSpanSec = 120.0;
 
 };

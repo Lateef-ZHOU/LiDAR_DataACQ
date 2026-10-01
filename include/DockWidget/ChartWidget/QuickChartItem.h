@@ -484,6 +484,39 @@ protected:
     [[nodiscard]] double binX(const double unitsInView) const { return binFor(unitsInView, plotRect().width()); }
     [[nodiscard]] double binY(const double unitsInView) const { return binFor(unitsInView, plotRect().height()); }
 
+    // ── 横轴的界：**把数据范围外扩到整桶**，两个子类共用（2026-10-01 用户定：统一逻辑）──
+    // 从前只有风羽图这么算，角度图另走一套「最后一点往回推一个预估窗」。两者**本是同一件事**
+    // ——角度图灌满之后 `{last − 跨度, last}` 恒等于 `{first, last}`，差的只是外扩那一点点；
+    // 而它的桶长是一像素一档（SeriesChart 的格子政策），1000 px / 120 s 下 ≈ 0.12 s，
+    // 外扩 ≤ 2 桶 ≈ 0.25 s，画在两分钟的轴上肉眼无差。**异曲同工，遂收成一处。**
+    //
+    // **放弃的那条**（用户同日拍板）：角度图从此在环没灌满时也按数据实际跨度给界，于是开机
+    // 头两分钟横轴会一路伸缩（从前刻意不伸缩，见 2026-09-25 的旧注）。换来的是两家同一个式子。
+    //
+    // 用 floor(t1/bin)+1 而不是 ceil(t1/bin)：t1 正好落在桶边界上时 ceil 交的是**这根图元
+    // 所在桶的左沿**，比桶心还早半个桶——偶发且极难查（风羽图那个原 bug 就是它）。
+    [[nodiscard]] std::pair<double, double> bucketedX(const double t0, const double t1,
+                                                      const double unitsInView) const
+    {
+        const double bin = binX(unitsInView);
+        const double lo = std::floor(t0 / bin) * bin;
+        const double hi = (std::floor(t1 / bin) + 1.0) * bin;
+        return {lo, hi > lo ? hi : lo + bin}; // 只有一个图元时给个非零跨度，免得轴退化
+    }
+
+    // 满视口下的界宽（横轴）：同上，但**桶长要问两次**——第一次用数据全幅，第二次用"含了
+    // 外扩的全幅"，因为外扩本身可能把跨度顶过一条档位线。两问都只吃数据与像素、不吃视口，
+    // 所以这不是反馈，只是一个纯函数算两步。
+    [[nodiscard]] double bucketedFullSpanX(const double t0, const double t1) const
+    {
+        const double d = t1 - t0;
+        if (!(d > 0.0))
+            return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
+        double bin = binX(d);
+        bin = binX(d + 2.0 * bin);
+        return (std::floor(t1 / bin) + 1.0) * bin - std::floor(t0 / bin) * bin;
+    }
+
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
 

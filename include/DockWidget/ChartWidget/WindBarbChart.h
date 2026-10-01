@@ -181,14 +181,8 @@ private:
     {
         if (count_ <= 0 || !(hi > lo))
             return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（applyBounds 会跳过）
-        const double t0 = time_[slotAt(0)];          // 环里最老的一列
-        const double t1 = time_[slotAt(count_ - 1)]; // 列按时间升序追加
-        const double bin = binX(hi - lo); // 原生单位 = 秒
-        // 用 floor(t1/bin)+1 而不是 ceil(t1/bin)：t1 正好落在桶边界上时 ceil 交的是**这根风羽
-        // 所在桶的左沿**，比桶心还早半个桶——与原 bug 一模一样，且只偶发，查起来很烦。
-        const double xLo = std::floor(t0 / bin) * bin;
-        const double xHi = (std::floor(t1 / bin) + 1.0) * bin;
-        return {xLo, xHi > xLo ? xHi : xLo + bin}; // 只有一列时给个非零跨度，免得轴退化
+        // 外扩到整桶走基类的共用口（2026-10-01 与角度图统一）。原生单位 = 秒。
+        return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo);
     }
 
     // 纵向同一套，原生单位换成**门**：第 j 桶覆盖门 [j·gpb, (j+1)·gpb)、桶心在
@@ -217,14 +211,7 @@ private:
     {
         if (count_ <= 0)
             return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
-        const double t0 = time_[slotAt(0)];
-        const double t1 = time_[slotAt(count_ - 1)];
-        const double d = t1 - t0;
-        if (!(d > 0.0))
-            return 0.0;
-        double bin = binX(d);
-        bin = binX(d + 2.0 * bin);
-        return (std::floor(t1 / bin) + 1.0) * bin - std::floor(t0 / bin) * bin;
+        return bucketedFullSpanX(time_[slotAt(0)], time_[slotAt(count_ - 1)]);
     }
 
     // 纵向同理，原生单位是**门**；门数固定，所以"满视口"就是整根廓线。
