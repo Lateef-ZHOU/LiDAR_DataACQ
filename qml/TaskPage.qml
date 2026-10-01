@@ -11,9 +11,9 @@
 //     save（读写）    saveDir（读写，DirPicker 用）    log（DeviceLog*）
 //
 //   可选设备
-//     gimbalLabels  list<string>，**每条已带状态**（"视强云台 — 空闲"）——拉开就看全
-//     gimbalIndex   读写
-//     cards         list<{name, status, picked}> + setCardPicked(i, on)
+//     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
+//     cards         list<{name, picked}> + setCardPicked(i, on)  可多选
+//     两族同形、都不带状态文字（2026-10-01：本页不再维护设备状态，见 TaskPage.h 类注）
 //
 //   任务形状与计划预览（NOTIFY planChanged）
 //     shape 读写（0 单轴 / 1 循环四轴 / 2 蛇形四轴，与下面那个下拉框的下标一一对应）
@@ -291,20 +291,27 @@ Item {
                             Component.onCompleted: currentIndex = page.task.shape
                             onActivated: page.task.shape = currentIndex
                         }
+                    }
 
-                        Label { text: qsTr("云台"); Layout.preferredWidth: 120 }
-                        ComboBox {
-                            id: gimbalBox
+                    // ⚙云台从下拉框改成一列单选（2026-10-01 用户）：与下面的采集卡同一种行形，
+                    // 两列并读时不必在"拉开才看得见"和"摊开就看得见"之间来回切。
+                    // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
+                    // 选中一台自动放掉上一台，不必自己记上次是谁。
+                    //
+                    // **checked 不写声明式绑定也不行、写了也不行**——它是 Qt 自己会写的量（点一下就翻），
+                    // 绑定会被首次点击打断。这里之所以仍能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，
+                    // Repeater 据此整列重建委托，绑定跟着重建一次。采集卡那一列从来就这么走。
+                    Label { text: qsTr("云台（单选）"); font.bold: true; Layout.topMargin: 4 }
+
+                    Repeater {
+                        model: page.task.gimbals
+                        delegate: RadioButton {
+                            required property int index
+                            required property var modelData
                             Layout.fillWidth: true
-                            // **条目文字自带状态**（"视强云台 — 空闲"）：一拉开就把每台的
-                            // 空闲 / 被谁占 / 未连接一次看全，不必先点中一条再去别处找。
-                            model: page.task.gimbalLabels
-                            Component.onCompleted: currentIndex = page.task.gimbalIndex
-                            onActivated: page.task.gimbalIndex = currentIndex
-                            Connections {
-                                target: page.task
-                                function onDevicesChanged() { gimbalBox.currentIndex = page.task.gimbalIndex }
-                            }
+                            text: modelData.name
+                            checked: modelData.picked
+                            onToggled: if (checked) page.task.pickGimbal(index)
                         }
                     }
 
@@ -312,18 +319,13 @@ Item {
 
                     Repeater {
                         model: page.task.cards
-                        delegate: RowLayout {
+                        delegate: CheckBox {
                             required property int index
                             required property var modelData
                             Layout.fillWidth: true
-                            spacing: 6
-                            CheckBox {
-                                Layout.fillWidth: true
-                                text: modelData.name
-                                checked: modelData.picked
-                                onToggled: page.task.setCardPicked(index, checked)
-                            }
-                            Label { text: modelData.status; color: palette.placeholderText }
+                            text: modelData.name
+                            checked: modelData.picked
+                            onToggled: page.task.setCardPicked(index, checked)
                         }
                     }
                 }

@@ -31,11 +31,11 @@
 //
 // **任务是一台云台 + 多张采集卡**，全部交 AcqTask；设备在点"开始"时才交进去（开始即快照），
 // 运行中改右栏不影响本次。
-// **设备状态全由事件驱动**（2026-09-21 用户定案）：每台设备的 `DeviceBase::statusChanged`（连上 /
-// 加锁 / 放锁 / 断开四个触发点）接到窗口的 refreshStates，那一口再调本类的同名口——本类遂**现问**
-// 每台设备的 status()，不自己维护一份状态。
-// **可选云台的状态写在下拉框的条目文字里**（2026-09-21 用户）：一拉开就把每台的空闲 / 被谁占 /
-// 未连接一次看全。"选中哪台"与"它什么状态"是同一条文字，结构上不可能不同步。
+// **本页不显示也不维护设备状态**（2026-10-01 用户裁定）：可选云台 / 采集卡那两列只剩名字与勾选。
+// 从前每条后面跟一行"空闲 / 被谁占 / 未连接"（现问 DeviceBase::status），现已整块删除——
+// 状态仍由合集栏那排圆点负责，一处显示足够，这里留着只是第二份账。后续改版再议要不要加回来。
+// 设备状态的事件通路本身没动：`DeviceBase::statusChanged` 仍接到窗口的 refreshStates，
+// 再调本类的同名口——**本页靠它得知"跑完了"**（任务不推"结束"，见 refreshStates）。
 // **计划预览与开始时建计划走同一条路**（2026-09-15 用户）：每束经族基 gimbalOf 换成云台位形
 // （算上安装标定与逆运动学），再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。
 // **行进顺序 = 输入顺序，人工排**（2026-09-16 用户删 sortTargets）：计划表列出每束换算后的云台角作参考。
@@ -110,8 +110,9 @@ class TaskPage final : public QObject
     Q_PROPERTY(bool periodic READ periodic NOTIFY uploadChanged) // 定期同步在不在跑
 
     // ── 可选设备 ──
-    Q_PROPERTY(QStringList gimbalLabels READ gimbalLabels NOTIFY devicesChanged)
-    Q_PROPERTY(int gimbalIndex READ gimbalIndex WRITE setGimbalIndex NOTIFY devicesChanged)
+    // ⚙两族同形（2026-10-01 用户）：云台与采集卡都交 {name, picked} 的表，界面各摆一行按钮
+    // ——云台互斥（单选），采集卡可多选。**不再带状态文字**，理由见类注。
+    Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
 
     // ── 任务形状与计划预览 ──
@@ -163,12 +164,14 @@ public:
 
     [[nodiscard]] bool running() const { return task_.running(); }
 
-    // 现问一遍：设备状态、计划预览、运行状态。窗口在**任一设备喊 statusChanged**、切标签页、
-    // 点开始 / 停止时调（2026-09-21：从前连接态靠窗口推名单、占用态只在点击时现问，两条路
-    // 各漏一半，云台那一栏遂长期停在"未连接"）。只作显示——裁判仍是开始时拿锁。
+    // 现问一遍：计划预览与运行状态。窗口在**任一设备喊 statusChanged**、切标签页、
+    // 点开始 / 停止时调。**这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，
+    // 收尾必放锁、放锁即一次 statusChanged，重扫到这儿时 running() 已为假。
+    //
+    // ⚙**不再发 devicesChanged**（2026-10-01）：本页已不显示设备状态，那张表里只剩名字与
+    // 勾选，而这两样都不随设备状态变。发了也只是让界面整列白重建一次。
     void refreshStates()
     {
-        emit devicesChanged(); // 条目与卡片的状态文字都是现问 status() 出来的
         refreshPlan();
         refreshRunState();
     }
@@ -256,6 +259,17 @@ public slots:
         periodic_ = false;
         emit uploadChanged();
         log_.post(QStringLiteral("关闭定期同步"));
+    }
+
+    // 选中一台云台。**互斥，故只收下标、不收 bool**：一台云台一个任务，"全不选"不是合法态
+    //（没有云台就没有波束计划），再取消勾选也无处可去。
+    void pickGimbal(const int index)
+    {
+        if (index < 0 || index >= static_cast<int>(gimbals_.size()) || index == gimbalIndex_)
+            return;
+        gimbalIndex_ = index;
+        emit devicesChanged();
+        refreshPlan();
     }
 
     // 勾 / 取消勾一张采集卡。**勾选状态归本类不归控件**：QML 页可以重建一百次，选了哪几张不该跟着没
@@ -463,32 +477,24 @@ private:
         return true;
     }
 
-    // ── 可选设备 ────────────────────────────────────────────────────────────
-    [[nodiscard]] QStringList gimbalLabels() const
+    // ── 可选设备：两族同形，各一条 {name, picked} ────────────────────────────
+    // 交的是**表而不是下标**：表一变界面的委托整列重建，`checked` 那条绑定跟着重建
+    // ——而 `checked` 是 Qt 自己也会写的量，绑定一旦被点击打断就再也推不下来（第四次判例）。
+    // 委托重建正是让那条绑定始终新鲜的办法，采集卡那一列本来就这么走，云台照抄。
+    [[nodiscard]] QVariantList gimbals() const
     {
-        QStringList labels;
-        for (const auto &row : gimbals_)
-            labels << QStringLiteral("%1 — %2").arg(row.second, row.first.get().device().status());
-        return labels;
+        QVariantList list;
+        for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
+            list << QVariantMap{{QStringLiteral("name"), gimbals_[i].second},
+                                {QStringLiteral("picked"), i == gimbalIndex_}};
+        return list;
     }
 
-    [[nodiscard]] int gimbalIndex() const { return gimbalIndex_; }
-    void setGimbalIndex(const int index)
-    {
-        if (gimbalIndex_ == index)
-            return;
-        gimbalIndex_ = index;
-        emit devicesChanged();
-        refreshPlan();
-    }
-
-    // 每张卡一条 {name, status, picked}。**状态直接问设备那一行字**（事实源只有 DeviceBase::status）。
     [[nodiscard]] QVariantList cards() const
     {
         QVariantList list;
         for (const auto &row : cards_)
             list << QVariantMap{{QStringLiteral("name"), row.name},
-                                {QStringLiteral("status"), row.card.get().device().status()},
                                 {QStringLiteral("picked"), row.picked}};
         return list;
     }
