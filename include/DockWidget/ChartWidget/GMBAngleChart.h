@@ -45,8 +45,7 @@ class AngleChartItem final : public SeriesChart
 {
     Q_OBJECT
 public:
-    AngleChartItem(const double windowSec, const int maxPoints)
-        : kNominalSpanSec(windowSec), kMaxPoints(maxPoints)
+    explicit AngleChartItem(const int maxPoints) : kMaxPoints(maxPoints)
     {
         static const std::array<std::pair<QString, QColor>, kCurveCount> kStyles{{
             {QStringLiteral("云台水平"), QColor(30, 144, 255)},
@@ -152,11 +151,10 @@ private:
     static constexpr int kCurveCount = 4;
     // 时间窗 2 分钟（2026-09-25 由 10 分钟收窄）。两个理由同时成立：用户实测觉得 10 分钟太长，
     // 看不清眼前这一段；以及 200 Hz 回显下驻留点数直接按比例降到五分之一。
-    // ── 两个装配参数：**族层按"窗 ÷ 型号回显间隔"算好递进来**（GMBDevice::anglePointsFor）──
-    // 不能写成本类的常量：两台云台的回显间隔差 50 倍（铭辰 10 ms → 1.2 万点，视强 500 ms →
-    // 240 点），同一个数服不了两边。值仍是编译期定死的，只是定在官邸那一侧。
-    const double kNominalSpanSec; // 预估窗（秒）：环没灌满时按它显示
-    const int kMaxPoints;         // 驻留点数上限（每条曲线）——**本图唯一的不变量**
+    // 环长：**官邸按"本窗 ÷ 自己的回显间隔"算好递进来**，不能写成本类的常量——两台云台的
+    // 回显间隔差 50 倍（铭辰 10 ms → 12000 点，视强 500 ms → 240 点），一个数服不了两边。
+    // 值仍是编译期定死的，只是定在官邸那一侧（*Config::angleChartPoints）。
+    const int kMaxPoints; // 驻留点数上限（每条曲线）——**本图唯一的不变量**
 
     // 当前窗宽（秒）：没灌满用预估值，灌满后用环实际覆盖的那段。理由见 boundsX。
     [[nodiscard]] double spanSec() const
@@ -172,6 +170,10 @@ private:
     // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
+    // 预估窗（秒）：**本图自己的显示选择**（看多久），不随型号变；环没灌满时按它显示。
+    // 2026-09-25 由 10 分钟收窄（用户实测觉得看不清眼前这一段）。
+    // ⚠ 改这个数要同步改两处 *Config::angleChartPoints —— 那边是"本窗 ÷ 回显间隔"。
+    static constexpr double kNominalSpanSec = 120.0;
 
 };
 
@@ -186,9 +188,9 @@ class GMBAngleChart final : public QObject
     Q_OBJECT
     Q_PROPERTY(QQuickItem *item READ item CONSTANT) // 绘图区：QML 那份把它挂进自己的场景
 public:
-    // 两个参数由族层算好（见 GMBDevice::anglePointsFor）：窗是族级决定，环长是窗 ÷ 型号间隔。
-    explicit GMBAngleChart(const double windowSec, const int maxPoints, QObject *parent = nullptr)
-        : QObject(parent), item_(new AngleChartItem(windowSec, maxPoints))
+    // maxPoints = 环长，官邸按"本图的窗 ÷ 自己的回显间隔"算好递进来（见 AngleChartItem）。
+    explicit GMBAngleChart(const int maxPoints, QObject *parent = nullptr)
+        : QObject(parent), item_(new AngleChartItem(maxPoints))
     {
     }
 

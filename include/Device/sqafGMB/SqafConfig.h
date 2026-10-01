@@ -39,4 +39,6 @@ namespace SqafConfig {
     // 物理上限也支持这个量级：9600 baud 8N1 = 960 B/s，Pelco-D 帧定长 7 B ⇒ 一帧最快 7.3 ms，
     // 本卡远没跑到那儿——500 ms 是设备自己的回传节奏，不是链路限制。
     static constexpr auto uplinkInterval = std::chrono::milliseconds{500};
+    // 角度图环长 = **显示窗 ÷ 回显间隔**（口径同铭辰）。= 120000 / 500 = 240 点/线。
+    static constexpr int angleChartPoints = 120000 / static_cast<int>(uplinkInterval.count());
 } // namespace SqafConfig

@@ -96,19 +96,6 @@ public:
     // 大环唯一的反方向风险是 bufferbloat，而那要求消费端被限速；本链的消费端是 worker 跑
     // pcap_loop、无节拍，吞吐远高于 100 包/秒，卡顿后毫秒级清空。
     //（别误用"积压是守恒量"那条——它说的是被事件循环限速的**主线程队列**，不是内核环。）
-    // ── 角度图的时间窗：**族级决定**（看多久是界面的事，与型号无关）───────────────
-    // 环长 = 本窗 ÷ 型号的回显间隔，**编译期定死**（用户 2026-10-01：无论如何，环长在编译期
-    // 就确定）。两台云台的间隔差 50 倍（铭辰 10 ms，视强 500 ms），所以这个数**不能**是图里
-    // 的一个常量，只能由官邸把自己的协议事实递上来、在这儿换算。
-    // 窗取 2 分钟：2026-09-25 由 10 分钟收窄（用户实测觉得 10 分钟看不清眼前这一段）。
-    static constexpr double kAngleWindowSec = 120.0;
-    [[nodiscard]] static constexpr int anglePointsFor(const std::chrono::milliseconds uplinkInterval)
-    {
-        return uplinkInterval.count() > 0
-                   ? static_cast<int>(kAngleWindowSec * 1000.0 / static_cast<double>(uplinkInterval.count()))
-                   : 1;
-    }
-
     static constexpr std::chrono::milliseconds kPcapReadTimeout{20};
     static constexpr int kPcapKernelBufferBytes = 1024 * 1024;
 
@@ -255,12 +242,14 @@ public:
     // QML）都得有，放构造体才两边都不漏」—— 那个前提**已经不成立**：Widgets 在本仓库归零，
     // 只剩一张皮。接线遂回到界面（onCommitted 直接调 applyMounting），而本层只留那个动作本身。
     // 判据照「遗留盘查」那条：理由消失就连措施一起撤。
-    // `uplinkInterval` = 本型号的**回显间隔**（协议事实，官邸给）。只用来定角度图的环长
-    // ——走的是与 panMin/panMax 同一条路：型号把协议事实递上来，族层拿它装配通用件。
+    // `anglePoints` = 角度图的环长（驻留点数上限）。**官邸按自己的协议常量算好递进来**
+    // ——窗 ÷ 回显间隔，两台云台差 50 倍（铭辰 10 ms → 12000，视强 500 ms → 240）。
+    // 族层只管把它转交给图，不认识那个公式：走的是与 panMin/panMax 同一条路，型号把算好的
+    // 事实递上来，族层拿它装配通用件。
     explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
-                       const std::chrono::milliseconds uplinkInterval, QObject *parent = nullptr)
+                       const int anglePoints, QObject *parent = nullptr)
         : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax),
-          angleChart_(kAngleWindowSec, anglePointsFor(uplinkInterval))
+          angleChart_(anglePoints)
     {
     }
 
