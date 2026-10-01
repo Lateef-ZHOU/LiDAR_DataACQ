@@ -73,8 +73,11 @@ inline constexpr qint64 Plt3dValMax = 65535;
 // CNR ±25 dB 是物理范围，与型号无关（同 HfnlConfig::plt2dCnr*）。
 inline constexpr int Plt2dCnrMin = -25;
 inline constexpr int Plt2dCnrMax = 25;
-// 风羽图时间窗容量（≈24h @ 10s/列，同国实卡）。
-inline constexpr int BarbMaxColumns = 8640;
+// 风羽图环长：**24 小时 ÷ 平均 20 s 一列**（用户 2026-10-01 定的平均间隔；一列 = 一次
+// 风廓线反演 = 一轮波束）。从前记的是 ≈24h @ 10s/列 = 8640。
+// 与角度图同一条道理：**时间宽度不确定，确定的是环长**——轮时长随停稳等待 / 累积时间变，
+// 本数只按平均值预估，实际覆盖多久由 boundsX 现问数据。
+inline constexpr int BarbMaxColumns = 4320;
 } // namespace LidarQConfig
 
 // ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，

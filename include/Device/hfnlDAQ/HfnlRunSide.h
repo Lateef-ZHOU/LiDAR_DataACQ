@@ -73,8 +73,11 @@ namespace HfnlConfig {
     static constexpr int plt2dWsMax = 60;
     static constexpr int plt2dCnrMin = -25;
     static constexpr int plt2dCnrMax = 25;
-    // 风羽图时间窗容量（≈24h @ 10s/列）。
-    static constexpr int barbMaxColumns = 8640;
+    // 风羽图环长：**24 小时 ÷ 平均 20 s 一列**（用户 2026-10-01 定的平均间隔；一列 = 一次
+    // 风廓线反演 = 一轮波束）。从前记的是 ≈24h @ 10s/列 = 8640。
+    // 与角度图同一条道理：**时间宽度不确定，确定的是环长**——轮时长随停稳等待 / 累积时间变，
+    // 本数只按平均值预估，实际覆盖多久由 boundsX 现问数据。
+    static constexpr int barbMaxColumns = 4320;
 } // namespace HfnlConfig
 
 // ── HfnlCollector：**一次 run 的全部**——参数 + 命令 + 时限 + 攒料判齐 + 造下一只 ────────

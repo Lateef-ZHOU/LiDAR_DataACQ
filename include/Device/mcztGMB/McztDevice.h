@@ -85,7 +85,7 @@ public:
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
     explicit McztDevice(QObject *parent = nullptr)
         : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
-                    McztVocab::TiltAngleMax, parent)
+                    McztVocab::TiltAngleMax, McztConfig::uplinkInterval, parent)
     {
         // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);

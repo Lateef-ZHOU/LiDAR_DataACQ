@@ -50,6 +50,10 @@ static constexpr int devicePort = 2000;
 static constexpr auto hostIPv4 = "192.168.6.10";
 static constexpr int hostPort = 1000;
 
+// 上行回显间隔：**协议事实**。本卡 100 Hz 自动上报——2026-09-28 实测坐实（路由器 tcpdump
+// 与程序探针逐位吻合、零丢包），**协议文档写的 200 Hz 是错的**。角度图的环长由它定。
+static constexpr auto uplinkInterval = std::chrono::milliseconds{10};
+
 // 读取政策（唤醒间隔 / 内核缓冲）**不在型号宪法里**——那是族级常量，
 // 2026-10-01 上提到 GMBDeviceBase::kPcap*（理由见那儿：由流量形状决定，与型号无关）。
 } // namespace McztConfig
