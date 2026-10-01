@@ -11,6 +11,7 @@
 #include <QQuickPaintedItem>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QtMath>
 #include <qqmlintegration.h>
@@ -23,6 +24,26 @@ enum class TaskShape
     Cycle, // 循环四轴
     Snake, // 蛇形四轴
 };
+
+// 档位 → 人话。**与枚举同住**（2026-10-01，同串口档位与颜色图的口径）：「有哪些档」
+// 与「这档叫什么」是同一件知识，分居两处迟早对不上——从前这三个名字写死在
+// qml/TaskPage.qml 的一个字面量数组里，加一种形状就得改两处、还跨语言。
+// 下标即枚举值，界面交下来的就是它。
+[[nodiscard]] inline QString toString(const TaskShape v)
+{
+    switch (v)
+    {
+    case TaskShape::Fixed: return QStringLiteral("单轴");
+    case TaskShape::Cycle: return QStringLiteral("循环四轴");
+    case TaskShape::Snake: return QStringLiteral("蛇形四轴");
+    default: return {};
+    }
+}
+
+[[nodiscard]] inline QStringList taskShapeNames()
+{
+    return {toString(TaskShape::Fixed), toString(TaskShape::Cycle), toString(TaskShape::Snake)};
+}
 
 // ============================================================
 // BeamCompassItem —— 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。

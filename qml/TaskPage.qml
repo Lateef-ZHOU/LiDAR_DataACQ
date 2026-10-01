@@ -11,6 +11,7 @@
 //     save（读写）    saveDir（读写，DirPicker 用）    log（DeviceLog*）
 //
 //   可选设备
+//     shapeOptions  list<string>（CONSTANT）+ shape 读写下标
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
 //     cards         list<{name, picked}> + setCardPicked(i, on)  可多选
 //     两族同形、都不带状态文字（2026-10-01：本页不再维护设备状态，见 TaskPage.h 类注）
@@ -281,15 +282,15 @@ Item {
                         columnSpacing: 8
                         rowSpacing: 4
 
+                        // ⚙改用共用的 ChoiceField（2026-10-01，全仓最后一个手搓的下拉）：
+                        // 档位名字由 C++ 交（taskShapeNames），界面只认下标；
+                        // 「currentIndex 不许绑定」那条纪律也不必在这儿再写一遍，壳里有。
                         Label { text: qsTr("类型"); Layout.preferredWidth: 120 }
-                        ComboBox {
-                            id: shapeBox
+                        ChoiceField {
                             Layout.fillWidth: true
-                            model: [qsTr("单轴"), qsTr("循环四轴"), qsTr("蛇形四轴")]
-                            // **不给 currentIndex 写声明式绑定**：用户一选，Qt 把它当赋值、绑定当场断掉。
-                            // 出生赋一次 + 接信号手动同步（与两个滑块同一条教训）。
-                            Component.onCompleted: currentIndex = page.task.shape
-                            onActivated: page.task.shape = currentIndex
+                            model: page.task.shapeOptions
+                            value: page.task.shape
+                            onCommitted: function (i) { page.task.shape = i }
                         }
                     }
 

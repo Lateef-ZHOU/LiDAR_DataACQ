@@ -116,6 +116,8 @@ class TaskPage final : public QObject
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
 
     // ── 任务形状与计划预览 ──
+    // ⚙档位表与其余五个下拉同形（2026-10-01）：名字由 C++ 交，界面只认下标。
+    Q_PROPERTY(QStringList shapeOptions READ shapeOptions CONSTANT)
     Q_PROPERTY(int shape READ shapeIndex WRITE setShapeIndex NOTIFY planChanged)
     Q_PROPERTY(int beamCount READ beamCount NOTIFY planChanged)
     Q_PROPERTY(QVariantList azimuths READ azimuthVariants NOTIFY planChanged)
@@ -500,6 +502,7 @@ private:
     }
 
     // ── 任务形状 ────────────────────────────────────────────────────────────
+    [[nodiscard]] static QStringList shapeOptions() { return taskShapeNames(); }
     [[nodiscard]] TaskShape shape() const { return static_cast<TaskShape>(shapeIndex_); }
     [[nodiscard]] int shapeIndex() const { return shapeIndex_; }
     void setShapeIndex(const int index)
