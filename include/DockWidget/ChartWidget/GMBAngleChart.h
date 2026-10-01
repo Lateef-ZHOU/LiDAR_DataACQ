@@ -5,7 +5,6 @@
 #include <functional>
 #include <utility>
 #include <QDateTime>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
@@ -34,7 +33,8 @@
 //   · 曲线 / 网格 / 边框 / 悬停线全在 QSGGeometryNode 里走 GPU，文字在 QQuickPaintedItem 图层；
 //   · **不可见不重画**不用自己写了——控件隐藏时 Qt 根本不来画（从前要 stale_ + showEvent 补画）；
 //   · **虚线的禁令随 QCP 一起作废**（那是 QCP 画虚线慢），但四色 + 图例已经够分，暂不恢复虚线。
-//   · 耗时统计保留，口径从"一次 replot"换成"一次几何重建"，仍每 10 s 汇总一行进设备日志。
+//   · 耗时统计曾随迁（口径换成"一次几何重建"，每 10 s 一行），**2026-10-01 删除**——
+//     它是绘制热路径上的 Debug 件，测完就该走（用户裁定）；要量再临时加回来。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -44,8 +44,7 @@ class AngleChartItem final : public SeriesChart
 {
     Q_OBJECT
 public:
-    explicit AngleChartItem(std::function<void(const QString &)> showMsg)
-        : showMsg_(std::move(showMsg))
+    AngleChartItem()
     {
         static const std::array<std::pair<QString, QColor>, kCurveCount> kStyles{{
             {QStringLiteral("云台水平"), QColor(30, 144, 255)},
@@ -68,7 +67,6 @@ public:
         yAxis_.hi = kAngleHi;
         xAxis_.minSpan = kMinTimeSpan;
         yAxis_.minSpan = kMinAngleSpan;
-        statWindow_.start();
     }
 
     // [主] 写入一个采样（°）。tSec = 秒（DateTime 轴口径）。不限频——频率由投喂方控制。
@@ -132,33 +130,6 @@ protected:
         return HoverInfo{key, text};
     }
 
-    // 几何重建耗时统计：每 kStatWindowMs 汇总一行交回调（本层对设备日志零认知）。
-    // QQuickWidget 在 GUI 线程渲染，故这里就是主线程；隐藏时不来画，也就不记。
-    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override
-    {
-        QElapsedTimer clock;
-        clock.start();
-        QSGNode *node = QuickChartItem::updatePaintNode(oldNode, data);
-        const double ms = clock.nsecsElapsed() / 1.0e6;
-        ++frameCount_;
-        frameTotalMs_ += ms;
-        frameMaxMs_ = std::max(frameMaxMs_, ms);
-        if (statWindow_.elapsed() >= kStatWindowMs)
-        {
-            if (showMsg_)
-                showMsg_(QStringLiteral("角度图重建（最近 %1 s）：%2 次，平均 %3 ms，最长 %4 ms，每线 %5 点")
-                             .arg(statWindow_.elapsed() / 1000.0, 0, 'f', 0)
-                             .arg(frameCount_)
-                             .arg(frameTotalMs_ / frameCount_, 0, 'f', 3)
-                             .arg(frameMaxMs_, 0, 'f', 3)
-                             .arg(series_[0].points.size()));
-            frameCount_ = 0;
-            frameTotalMs_ = 0.0;
-            frameMaxMs_ = 0.0;
-            statWindow_.restart();
-        }
-        return node;
-    }
 
 private:
     static constexpr int kCurveCount = 4;
@@ -170,29 +141,22 @@ private:
     // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
-    static constexpr qint64 kStatWindowMs = 10000;
 
-    const std::function<void(const QString &)> showMsg_;
-    QElapsedTimer statWindow_;
-    int frameCount_ = 0;
-    double frameTotalMs_ = 0.0;
-    double frameMaxMs_ = 0.0;
 };
 
 // ------------------------------------------------------------
 // GMBAngleChart —— 对外这一层。**不再是控件**（2026-09-21）：只持绘图 item，
 // 摆放归 qml/AngleChartView.qml（本图没有控件条，那份 QML 就只有一块画布）。
 // 形制与 PcapNetworkCard 那次一样：C++ 持"值与零件"，QML 管"怎么摆"。
-// 对外 API（ctor 实参、append、appended）与从前的 QCP 版一字不差。
+// 对外 API（append / appended）与从前的 QCP 版一字不差；ctor 的消息回调随耗时统计一并去掉。
 // ------------------------------------------------------------
 class GMBAngleChart final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QQuickItem *item READ item CONSTANT) // 绘图区：QML 那份把它挂进自己的场景
 public:
-    // showMsg = 消息回调（几何重建耗时统计写这里；空 = 不记）。
-    explicit GMBAngleChart(std::function<void(const QString &)> showMsg, QObject *parent = nullptr)
-        : QObject(parent), item_(new AngleChartItem(std::move(showMsg)))
+    explicit GMBAngleChart(QObject *parent = nullptr)
+        : QObject(parent), item_(new AngleChartItem)
     {
     }
 
