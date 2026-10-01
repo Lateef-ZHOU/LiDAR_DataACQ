@@ -1,13 +1,18 @@
 #pragma once
 #include <chrono>
-#include <QDateTime>
 
 // ============================================================
 // RxTime.h — **到料时刻**这一个词，单独成叶子头。
 // 住这里而不是 HandleBase.h：它同时是 Handle 层（onRX 交出）与 Collector 层（onFeed 收下）
-// 的词汇，而两层互不依赖——HandleBase 拖着 QObject/QThread/DeviceLog，RunBase 刻意只拉
-// concepts/QByteArray（GMBCollector 的头注："本文件只拉 RunBase + SO3 + chrono"）。
+// 的词汇，而两层**互为兄弟、互不依赖**——HandleBase 拖着 QObject/QThread/QSemaphore/DeviceLog，
+// RunBase 刻意只拉 concepts/QByteArray（DAQCollector 的项目 include 只有 RunBase 一行）。
 // 让任一方去 include 另一方，都是为一个类型别名背一整层的重量。
+//
+// **本文件只装这个别名，不装任何转换**（2026-10-01 用户点破）：从前这里还有一个
+// `toQDateTime`，于是四个压根不碰 QDateTime 的头（HandleBase / RunBase / DAQCollector /
+// GMBCollector——最后那个的注释里写的正是"偏不用 QDateTime"）都跟着白背一份 `<QDateTime>`，
+// 而真正要它的两处本来就各自 include 了。转换已下沉到 DAQCollector.h——**那是它仅有的两个
+// 调用者的最小公共祖先**，也正是这条链从"链路时刻"跨进"Qt 的时间世界"的那一步。
 // ============================================================
 // RxTime — **到料时刻**：这一口字节在链路上被观测到的时间。
 // **必须是墙钟**（system_clock），不能用 steady_clock：pcap 交的 `pkthdr->ts` 是内核在收包
@@ -20,12 +25,3 @@
 // 判据：**每一份观测的时刻 = 事件时刻 + 某个正延迟，既然都只会偏晚，那就取链路上最靠前
 // 的那一份**。网口的最靠前 = 网卡驱动盖的章；串口的最靠前 = 帧首字节那块料的到料时刻。
 using RxTime = std::chrono::system_clock::time_point;
-
-// RxTime → QDateTime 的桥（落盘文件名 / 图表时间轴要的是 Qt 那边的类型）。
-// **必须显式降到毫秒**：QDateTime::fromStdTimePoint 的形参写死是
-// `time_point<system_clock, milliseconds>`，而 MSVC 的 system_clock 走 100 ns 周期，
-// 两者不是同一个类型、也不隐式转。独立成函数只为这个 cast 不必在每个盖章点各写一遍。
-[[nodiscard]] inline QDateTime toQDateTime(const RxTime at)
-{
-    return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
-}

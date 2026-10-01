@@ -1,5 +1,27 @@
 #pragma once
+#include <chrono>
+#include <QDateTime>
 #include "Device/DeviceBase/RunBase.h" // Collector 契约基类
+
+// ============================================================
+// RxTime → QDateTime 的桥。**住在采集卡族**（2026-10-01 从 RxTime.h 下沉）：
+// 它仅有的两个调用者是 HfnlCollector 与 LidarQCollector 的首包盖章，本文件正是二者的
+// 最小公共祖先。放在共用的 RxTime.h 里，等于让 HandleBase / RunBase / GMBCollector
+// 三个压根不碰 QDateTime 的头各背一份 `<QDateTime>`——GMBCollector 的注释里写的还恰是
+// "时刻用 steady_clock 不用 QDateTime"。
+//
+// 这一步也正是链条跨界的那一步：往上是**链路时刻**（RxTime，纯 chrono），往下是
+// **Qt 的时间世界**（文件名 AcqSaver::fileStem/timeStem、风廓线信号的时间轴）。
+// 云台族不跨这道界——它量的是时长，用 steady_clock。
+//
+// **必须显式降到毫秒**：QDateTime::fromStdTimePoint 的形参写死是
+// `time_point<system_clock, milliseconds>`，而 MSVC 的 system_clock 走 100 ns 周期，
+// 两者不是同一个类型、也不隐式转。独立成函数只为这个 cast 不必在两个盖章点各写一遍。
+// ============================================================
+[[nodiscard]] inline QDateTime toQDateTime(const RxTime at)
+{
+    return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
+}
 
 // ============================================================
 // DAQCollector.h — **采集卡族的收集器标签**。与 GMBCollector.h 对仗，但**一个读口
