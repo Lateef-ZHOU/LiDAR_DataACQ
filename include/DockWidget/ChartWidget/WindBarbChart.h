@@ -97,6 +97,10 @@ class WindBarbItem final : public QuickChartItem
     Q_OBJECT
 public:
     // **格子政策交给基类**（2026-09-28）：一根风羽的独占方块下限、以及档位带宽。
+    // 缩放不走过渡动画：桶长是 2 的幂，中途跨档时风羽成对并起来是**硬切**，
+    // 动画只会把这个突变拖长、更显眼（理由全文见基类 animateZoom 的注）。
+    [[nodiscard]] bool animateZoom() const override { return false; }
+
     explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
     {
         xAxis_.timeAxis = true;

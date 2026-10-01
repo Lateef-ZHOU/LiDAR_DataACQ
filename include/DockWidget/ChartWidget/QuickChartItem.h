@@ -394,10 +394,6 @@ protected:
 
     ChartAxis xAxis_;
     ChartAxis yAxis_;
-    // 缩放要不要走过渡动画。**风羽图关掉**：它的桶长是 2 的幂，动画中途跨档时风羽会
-    // 成对并起来——那一下是硬切不是渐变，动画反而把这个突变拖长、更显眼。曲线图没有档位，
-    // 插值多少都是连续的，所以开着好看。这是个数据成员不是虚函数：子类 ctor 里设一次就完了。
-    bool animateZoom_ = true;
 
     // 一个格子至少占多少像素 / 档位带宽 2^bandExp 倍。出生即定（见 ctor）。
     const double cellMinPx_;
@@ -539,6 +535,18 @@ protected:
 
     // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
+
+    // ── 缩放要不要走过渡动画 ──────────────────────────────────────────────────────
+    // **风羽图关掉**：它的桶长是 2 的幂，动画中途跨档时风羽会成对并起来——那一下是硬切
+    // 不是渐变，动画反而把这个突变拖长、更显眼。曲线图没有档位，插值多少都是连续的，
+    // 所以开着好看。
+    //
+    // ⚠**2026-10-01 从数据成员改成虚口**：原先是 `bool animateZoom_ = true;`，注释写着
+    // "子类 ctor 里设一次就完了"——而**全仓没有任何子类设过它**，于是风羽图一直带着动画、
+    // `if (!animateZoom_)` 那条分支一次都没走过，编译器一声不吭。
+    // 判据：**靠"记得在 ctor 里赋一次"生效的开关，等于没有开关**；改成虚口至少让"覆写"
+    // 成为一个显式动作，而且选择写在子类自己的文件里、读 WindBarbItem 就看得见。
+    [[nodiscard]] virtual bool animateZoom() const { return true; }
 
     // ── 子类的图元：两个对称的口，一个吐顶点、一个吐字 ──────────────────────────────
     // **基类不知道自己画的是折线还是风羽**，它只管画布（轴 / 网格 / 边框 / 悬停线）与导航。
@@ -695,7 +703,7 @@ protected:
     {
         xAxis_.follow = xFollow;
         yAxis_.follow = yFollow;
-        if (!animateZoom_)
+        if (!animateZoom())
         {
             xAxis_.lo = xLo;
             xAxis_.hi = xHi;
