@@ -50,16 +50,6 @@ static constexpr int devicePort = 2000;
 static constexpr auto hostIPv4 = "192.168.6.10";
 static constexpr int hostPort = 1000;
 
-// ── 读取政策（2026-09-28）：云台这一族**要实时，可以丢**──────────────────────────
-// 上行 100 Hz、每包约 80 字节（含 bpf 头），即 ~8 KB/s。
-//   · 20 ms 唤醒 = **上报周期(10 ms)的两倍**（用户定的经验法则：每次醒来约两个包，
-//     既不会频繁空转唤醒，又把等待压在两个采样周期内）。每包在内核里白等的时间从
-//     0~113 ms 降到 0~23 ms。**ts 串通后这个数只管新鲜度、不再管精度**——内核在包到达
-//     那一刻已经盖过章了，而 20 ms 的陈旧度对"进容差圈后驻留 500 ms"的判据是噪声。
-//   · 64 KB ≈ 800 包 ≈ 8 秒：**积压的深度上限**。足够吞下正常的百毫秒级调度抖动，
-//     又不至于像默认那 1 MB 一样能把两分钟的陈包捂在里面还装作若无其事。
-//     溢出即 ps_drop ⇒ **静默延迟换成可见丢包**，而丢一两格角度对判到位无害
-//     （判据是"进容差圈后驻留"，不是逐格连续性）。
-static constexpr auto readTimeout = std::chrono::milliseconds{20};
-static constexpr int kernelBufferBytes = 64 * 1024;
+// 读取政策（唤醒间隔 / 内核缓冲）**不在型号宪法里**——那是族级常量，
+// 2026-10-01 上提到 GMBDeviceBase::kPcap*（理由见那儿：由流量形状决定，与型号无关）。
 } // namespace McztConfig

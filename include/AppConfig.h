@@ -37,14 +37,8 @@ namespace AppConfig {
 
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
 
-        // ── 读取政策（2026-09-28）：采集卡这一族**可以慢，不能丢**────────────────
-        // 与云台相反的取舍。一帧 = 128~200 个包 × 1208~1288 字节 ≈ 200 KB，而帧是
-        // **判齐后整帧才有意义**的——丢一个包，那一帧整个作废。
-        //   · 100 ms 唤醒：成批交付正合适，本族的时间戳按帧算、不按包算，批量无害。
-        //   · 4 MB ≈ 20 帧：给足余量。**实机帧率尚未测**（TODO[接机]），测出来后按
-        //     "至少扛得住 1 秒"回算这个数。
-        static constexpr auto readTimeout = std::chrono::milliseconds{100};
-        static constexpr int kernelBufferBytes = 4 * 1024 * 1024;
+        // 读取政策（唤醒间隔 / 内核缓冲）已于 2026-10-01 上提到 DAQDeviceBase::kPcap*
+        // ——那是族级常量，由本族的流量形状决定，不属于"应用级连接默认"。
     } // namespace DAQNetwork
 
     // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入常量店 HfnlConfig（gain*/maxValue*/duration*）。

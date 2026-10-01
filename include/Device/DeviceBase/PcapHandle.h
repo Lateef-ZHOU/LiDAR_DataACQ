@@ -5,7 +5,6 @@
 #include <utility>
 #include <pcap.h>
 #include <QByteArray>
-#include <QElapsedTimer>
 #include <QList>
 #include "Device/DeviceBase/DeviceBase.h"        // DeviceBase / Device / DeviceLock
 #include "Device/DeviceBase/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
@@ -46,10 +45,19 @@ public:
     //   · readTimeout = 内核定时唤醒间隔（pcap 的 to_ms）。内核攒够 mintocopy 或等到这个
     //     时限才把包交给我们 ⇒ **每个包在内核里要白等 0 ~ readTimeout**，是确定性锯齿而非
     //     随机噪声。100 ms 时铭辰的 100 Hz 上行会 11 个一批交付、盖上几乎相同的时间戳。
-    //   · kernelBufferBytes = 内核环形缓冲。**满之前是纯延迟，满之后才是丢包**，所以它给的
-    //     不是"安全余量"而是"积压能藏多深"——默认那 1 MB 按本机小包算能装两分多钟，
-    //     一次卡顿攒下的积压在里面**永远不会排空**（稳态下读不快于写），而包率与主线程
-    //     滞后两个探针对此**完全隐形**。**调小 = 把静默延迟换成可见丢包**（ps_drop）。
+    //   · kernelBufferBytes = 内核环形缓冲的**容量**。它**不参与交付条件**（交付看
+    //     mintocopy ‖ 超时，见上），只决定"满之前能藏多深的积压、满之后开始丢"。
+    //
+    // **两个旋钮是正交的**（2026-10-01 用户点破，推翻 09-28 的一条判断）：**降延迟靠更
+    // 频繁地唤醒，防丢包靠更大的环**，不必互换。当时写的"调小缓冲 = 把静默延迟换成可见
+    // 丢包"作为一般道理成立，但它的前提是**消费端被限速**才会把积压长久捂住；本链的消费端
+    // 是 worker 线程跑 pcap_loop、没有任何节拍，吞吐远高于包率，卡顿后的积压是毫秒级排空的。
+    // 所以当初把云台环从 1 MB 砍到 64 KB，一毫秒延迟都没省——实测也印证了这点：113 ms 的
+    // 团簇 100% 来自 to_ms = 100。2026-10-01 遂改回 1 MB，唤醒仍保持 20 ms。
+    //（别把"积压是守恒量"那条搬到这儿——它说的是被事件循环限速的**主线程队列**。）
+    //
+    // **两个数都住族基**（GMBDeviceBase / DAQDeviceBase 的 kPcap*）：由流量形状决定，
+    // 与型号无关。云台族"小包恒速"、采集卡族"整帧爆发"，取舍恰好相反。
     // 类型用 chrono 而非 int：两者相邻且都是"一个数"，换成不同类型，写反了编译就不过。
     std::chrono::milliseconds readTimeout{100};
     int kernelBufferBytes = 1 << 20;
@@ -202,41 +210,6 @@ private:
                       std::chrono::microseconds{pkthdr->ts.tv_usec});
     }
 
-    // ══ ⚠ 诊断探针（2026-09-28，与 GMBDevice 里那两个同批；定位完一起删 grep "⚠探针"）══════
-    // **内核环形缓冲的丢包**。这是"把缓冲调小"那一刀的**配套眼睛**：同日把云台缓冲从默认的
-    // 1 MB 砍到 64 KB，理由写的是"把静默延迟换成**可见**丢包"——没有这只眼睛，溢出不过是换了
-    // 一种静默法，那一刀就白挨了。
-    //   · ps_drop 非零 ⇒ 缓冲装不下，要么调大 kernelBufferBytes，要么处理跟不上（看占空比）；
-    //   · ps_recv 是**内核自己数的**过滤后包数，与 GMBDevice 探针里的 rxRaw_ 对照即可判断
-    //     "内核到我们手上"这一段有没有漏——两个数该一样，不一样就是 pcap_loop 这侧丢了。
-    // 三个成员是破例：**本类原本零可变成员**（学习态全在 conn->arp），删探针时一并删。
-    void probeDrop(const std::shared_ptr<PcapConn> &conn)
-    {
-        if (!dropWindow_.isValid())
-            dropWindow_.start();
-        if (dropWindow_.elapsed() < 10000)
-            return;
-        dropWindow_.restart();
-        pcap_stat st{};
-        if (pcap_stats(conn->p, &st) != 0)
-            return; // 取不到就不报（不为探针制造失败路径）
-        // 累计量报增量。重连会换一只 pcap_t、计数从零起 ⇒ 见到倒退即当作重置。
-        const auto delta = [](const unsigned now, unsigned &last) {
-            const unsigned d = now >= last ? now - last : now;
-            last = now;
-            return d;
-        };
-        const unsigned dRecv = delta(st.ps_recv, lastRecv_);
-        const unsigned dDrop = delta(st.ps_drop, lastDrop_);
-        log_.post(QStringLiteral("⚠探针 [worker] 内核收 %1 包，缓冲满丢 %2，网卡丢 %3")
-                      .arg(dRecv)
-                      .arg(dDrop)
-                      .arg(st.ps_ifdrop));
-    }
-
-    QElapsedTimer dropWindow_;  // ⚠探针
-    unsigned lastRecv_ = 0;     // ⚠探针
-    unsigned lastDrop_ = 0;     // ⚠探针
 
     // ══ 协议决策层（RX/TX 两口——政策面：懂协议，不碰句柄；取材于 conn，不读 params_）══
 
@@ -245,7 +218,6 @@ private:
     // 本族一口即一包，`at` 就是这一包的到达时刻 —— **原样透传**，不加工。
     [[nodiscard]] RXRuling onRX(const QByteArray &raw, const RxTime at, std::shared_ptr<PcapConn> conn) override
     {
-        probeDrop(conn);
         switch (kindOf(raw)) // conn 因果必非空（句柄→loop→dispatch），本口自解不判
         {
         case FrameKind::UDPDatagram:

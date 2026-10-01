@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <QMetaObject>
 #include <QThread>
 #include <optional>
@@ -46,6 +47,20 @@ public:
     // 本族的收集器基（`RunAwaiter<DAQDeviceBase>` 由此取账本的元素型——族基是非模板类，
     // 故这条别名就是等待器"存得下"的全部依据）。
     using CollectorBase = DAQCollector;
+
+    // ── pcap 读取政策：**族级常量**（2026-10-01 上提，原 AppConfig::DAQNetwork）────────
+    // 住族基而不是应用级宪法：这两个数由**本族的流量形状**决定——帧是成批爆发的，
+    // 一帧 128~200 个包 × 1208~1288 字节 ≈ 200 KB，且**判齐后整帧才有意义**，丢一个包
+    // 整帧作废。与云台族恰好相反的取舍：**可以慢，不能丢**。
+    //
+    //   · **100 ms 唤醒**：成批交付正合适，本族的时间戳按帧算、不按包算，批量无害。
+    //     （实际上多半是 mintocopy 先到——16 KB 在线速下瞬间攒满，这个数很少真用上。）
+    //   · **4 MB 缓冲** ≈ 20 帧余量。**真约束是爆发**：一帧 181 KB 线速打出，硬下限是一帧。
+    //
+    // 这两个数未经改动地沿用了换成两段式之前那一版（to_ms 同为 100，缓冲从默认 1 MB
+    // 放宽到 4 MB），而那一版长期实跑没出过事——用户 2026-10-01 据此认为本族无需再验。
+    static constexpr std::chrono::milliseconds kPcapReadTimeout{100};
+    static constexpr int kPcapKernelBufferBytes = 4 * 1024 * 1024;
 
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;

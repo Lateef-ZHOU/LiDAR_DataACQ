@@ -281,7 +281,7 @@ private:
     // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
     PcapNetworkCard net_{McztConfig::hostIPv4, McztConfig::hostPort,
                          McztConfig::deviceIPv4, McztConfig::devicePort,
-                         std::nullopt, McztConfig::readTimeout, McztConfig::kernelBufferBytes,
+                         std::nullopt, kPcapReadTimeout, kPcapKernelBufferBytes,
                          log().poster()};
     // 速度用滑块（2026-09-21 用户）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，
     // 拿输入框敲一个连协议都表达不了的小数没有意义，一格一格拖反而快。步长即协议分辨率。

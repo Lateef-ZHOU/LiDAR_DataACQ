@@ -74,7 +74,7 @@ public:
           net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
                AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
                AppConfig::DAQNetwork::deviceMAC,
-               AppConfig::DAQNetwork::readTimeout, AppConfig::DAQNetwork::kernelBufferBytes, log().poster()),
+               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
           hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,

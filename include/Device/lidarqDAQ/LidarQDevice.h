@@ -71,7 +71,7 @@ public:
           net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
                AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
                AppConfig::DAQNetwork::deviceMAC,
-               AppConfig::DAQNetwork::readTimeout, AppConfig::DAQNetwork::kernelBufferBytes, log().poster()),
+               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
           spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
