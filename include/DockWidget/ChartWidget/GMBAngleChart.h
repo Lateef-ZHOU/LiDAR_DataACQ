@@ -106,6 +106,9 @@ protected:
         return bucketedX(pts.constFirst().x(), pts.constLast().x(), hi - lo);
     }
     // 纵轴恒是 0~360°（见类注：pan-tilt 模型下高度角不会出 0~90，协议俯仰那 2° 画出界可接受）。
+    // **报的是协议值域，不是数据范围**——云台停在 50° 时纵轴不该跟着缩到 50 附近。
+    // **本轴不抽稀**（连续曲线，没有"图元占一个桶"这回事），按「bin = 最小单位」看待即可
+    // ⇒ 基类那个 `bucketed` 退化成恒等，所以不走它，直接交值域（走一趟只会白添一个最小单位）。
     [[nodiscard]] std::pair<double, double> boundsY(double, double) const override
     {
         return {kAngleLo, kAngleHi};

@@ -194,9 +194,13 @@ private:
             return {lo, hi};
         // max(1, …)：「门不可再分」是本轴的量纲知识，不是 binY 的。
         const int gpb = std::max(1, static_cast<int>(binY((hi - lo) / std::abs(gateM_))));
-        const int lastBin = (H - 1) / gpb;
-        const double yLo = height0_ - 0.5 * gateM_;
-        const double yHi = height0_ + ((lastBin + 1.0) * gpb - 0.5) * gateM_;
+        // 桶边界走基类的统一算法，**原生单位 = 门下标**（基类不解释这个 double）。
+        const auto [i0, i1] = bucketed(0.0, H - 1.0, gpb);
+        // **半格偏移归本类**：门下标 k 指的是第 k 门的**中心**（height0_ 就是门 0 的中心），
+        // 所以下标 → 米这一步各减半格。这是本类的**单位映射约定**，与桶无关
+        // ——横轴那头没有这一笔，因为时间桶的边界本身就是极值。
+        const double yLo = height0_ + (i0 - 0.5) * gateM_;
+        const double yHi = height0_ + (i1 - 0.5) * gateM_;
         return {yLo, yHi > yLo ? yHi : yLo + std::abs(gateM_)};
     }
 
@@ -222,8 +226,10 @@ private:
             return 0.0;
         int gpb = std::max(1, static_cast<int>(binY(static_cast<double>(H))));
         gpb = std::max(1, static_cast<int>(binY(H + 2.0 * gpb)));
-        // 界 = 首桶下沿到末桶上沿（见 boundsY）⇒ 共 (末桶号 + 1)·gpb 个门宽。
-        return static_cast<double>(((H - 1) / gpb + 1) * gpb) * std::abs(gateM_);
+        // 界 = 首桶下沿到末桶上沿（见 boundsY）。半格偏移在首末两端各减一次、相减即抵消，
+        // 所以这儿只要桶边界的宽度：共 (末桶号 + 1)·gpb 个门宽。
+        const auto [i0, i1] = bucketed(0.0, H - 1.0, gpb);
+        return (i1 - i0) * std::abs(gateM_);
     }
 
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
