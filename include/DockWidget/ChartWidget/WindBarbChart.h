@@ -34,7 +34,8 @@
 //
 // 数据模型：扁平环形矩阵。一次风廓线反演 = 一列（一个时刻 × 一列高度档上的 speed/dir）。
 //   time_   [W]      每列时间（秒）
-//   height0_/gateM_  共享高度网格 = **0 号门的高度 + 每门高度差**（首列设定，逐列一致）
+//   height0_/gateM_  共享高度网格 = **0 号门的高度 + 每门高度差**（首列设定，逐列一致）；
+//                    2026-10-02 起**只给纵轴刻度文字用**——几何全走门格，不碰米
 //   speed_  [W*H]    行优先 [col*H + h]
 //   dir_    [W*H]    风向（度，气象"来向"，真北顺时针）
 //   head_/count_     环形：head 指最旧列，满则新列覆盖最旧、head 前移（O(1) 移位）
@@ -67,8 +68,11 @@
 //   两列相隔两秒而都活过 stride 就画在同一处——那时写的「格距恒 ≥ 格距下限」**只对平均格距
 //   成立、逐对是假的**，采集周期大致周期时看不出来，一停机或一缩放就现形。）
 // **纵向桶长的量纲是「门」**：高度网格是等差的 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限
-//   （HOM 150 m / CDL 60 m，再放大也没有更多信息）。纵向「下标」与「距离」本来就是一回事，
-//   没有横向那个矛盾。
+//   （再放大也没有更多信息）。纵向「下标」与「距离」本来就是一回事，没有横向那个矛盾。
+// **纵轴的视口单位也是门**（2026-10-02，刻度下放子类之后才做得到）：第 k 门占门格 [k, k+1)，
+//   于是纵向与横向是**一字不差的同一套式子**——位置 t 落在桶 floor(t / 桶长)，图元画在桶心。
+//   从前视口是米（刻度文字由基类照着视口打印，要读成米就只能用米）、分桶却在门，米↔门的换算
+//   连同半格偏移手写在界 / 满视口 / 绘制 / 缩放下限四处；现在米只出现在 ticksY 的一行里。
 //
 // 独占空间模型：数据点 = 杆中点（旋转原点），风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
 //   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉。
@@ -102,6 +106,9 @@ public:
     {
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
+        // **纵向缩放下限 = 一个门**：原生分辨率，再放大没有更多信息。视口单位就是门格，
+        // 所以这个数是 1、出生即定（从前视口用米，得等首列到了才知道一个门是几米）。
+        yAxis_.minSpan = 1.0;
         // 缩放动画**开着**（基类默认即开，本类不覆写 animateZoom）。2026-09-25 曾因"跨档时
         // 风羽成对并起来是硬切"一度关掉，**用户实看之后改回来**（ee69730）：坐标轴本身是
         // 连续滑的，绝大部分视觉变化因此是渐变的，跨档那一下只是其中一瞬——比"整个画面
@@ -134,10 +141,6 @@ public:
             height0_ = height[0];
             gateM_ = (H > 1) ? (height[H - 1] - height[0]) / (H - 1) : 1.0;
             heightSet_ = true;
-            // **纵向缩放下限 = 一个门**（HOM 150 m / CDL 60 m）：原生分辨率，再放大没有更多信息。
-            // 纵向的「下标」与「距离」本来就是一回事，所以这个下限两种说法同一个数。
-            if (H > 1)
-                yAxis_.minSpan = std::abs(gateM_);
         }
 
         int slot;
@@ -188,23 +191,14 @@ private:
         return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo);
     }
 
-    // 纵向同一套，原生单位换成**门**：第 j 桶覆盖门 [j·gpb, (j+1)·gpb)、桶心在
-    // 门 j·gpb + (gpb−1)/2，故桶的上下沿各离桶心半个桶。
+    // 纵向同一套，视口单位是**门格**：第 k 门占 [k, k+1)；第 j 桶 = 门 [j·gpb, (j+1)·gpb)，
+    // 桶心在 (j+½)·gpb。数据的位置是 0 … H−1 号门，外扩到整桶——与横轴那一行同一个式子。
     [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
         const int H = cfg_.heightBins;
-        if (!heightSet_ || H < 1 || !(hi > lo) || !(std::abs(gateM_) > 0.0))
+        if (!heightSet_ || H < 1 || !(hi > lo))
             return {lo, hi};
-        // max(1, …)：「门不可再分」是本轴的量纲知识，不是 binY 的。
-        const int gpb = std::max(1, static_cast<int>(binY((hi - lo) / std::abs(gateM_))));
-        // 桶边界走基类的统一算法，**原生单位 = 门下标**（基类不解释这个 double）。
-        const auto [i0, i1] = bucketed(0.0, H - 1.0, gpb);
-        // **半格偏移归本类**：门下标 k 指的是第 k 门的**中心**（height0_ 就是门 0 的中心），
-        // 所以下标 → 米这一步各减半格。这是本类的**单位映射约定**，与桶无关
-        // ——横轴那头没有这一笔，因为时间桶的边界本身就是极值。
-        const double yLo = height0_ + (i0 - 0.5) * gateM_;
-        const double yHi = height0_ + (i1 - 0.5) * gateM_;
-        return {yLo, yHi > yLo ? yHi : yLo + std::abs(gateM_)};
+        return bucketed(0.0, H - 1.0, gatesPerBin(hi - lo));
     }
 
     // ── 满视口下的界宽：**缩放的上限**（2026-09-28）───────────────────────────────────
@@ -221,28 +215,40 @@ private:
         return bucketedFullSpanX(time_[slotAt(0)], time_[slotAt(count_ - 1)]);
     }
 
-    // 纵向同理，原生单位是**门**；门数固定，所以"满视口"就是整根廓线。
+    // 纵向同理；门数固定，所以"满视口"就是整根廓线。桶长同样问两次（外扩可能顶过一条档位线）。
     [[nodiscard]] double fullSpanY() const override
     {
         const int H = cfg_.heightBins;
-        if (!heightSet_ || H < 1 || !(std::abs(gateM_) > 0.0))
+        if (!heightSet_ || H < 1)
             return 0.0;
-        int gpb = std::max(1, static_cast<int>(binY(static_cast<double>(H))));
-        gpb = std::max(1, static_cast<int>(binY(H + 2.0 * gpb)));
-        // 界 = 首桶下沿到末桶上沿（见 boundsY）。半格偏移在首末两端各减一次、相减即抵消，
-        // 所以这儿只要桶边界的宽度：共 (末桶号 + 1)·gpb 个门宽。
-        const auto [i0, i1] = bucketed(0.0, H - 1.0, gpb);
-        return (i1 - i0) * std::abs(gateM_);
+        int gpb = gatesPerBin(static_cast<double>(H));
+        gpb = gatesPerBin(H + 2.0 * gpb);
+        const auto [lo, hi] = bucketed(0.0, H - 1.0, gpb);
+        return hi - lo; // 首桶下沿到末桶上沿，共 (末桶号 + 1)·gpb 个门格
     }
 
-    // 刻度：横轴 epoch 秒走钟表阶梯，纵轴米走十进制阶梯。
+    // 一个纵向桶合几个门。视口里有几个门格就传几（视口单位就是门格，不必换算）。
+    // max(1, …)：「门不可再分」是本轴对自己单位的知识，不是 binY 的（横向的秒就可以分到 0.125）；
+    // 少了它桶长会取到 0，绘制里的 `hb += gpb` 就是死循环。
+    [[nodiscard]] int gatesPerBin(const double gatesInView) const
+    {
+        return std::max(1, static_cast<int>(binY(gatesInView)));
+    }
+
+    // 刻度。横轴的视口单位是 epoch 秒，走钟表阶梯。
     [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
     {
         return ChartTicks::clock(lo, hi, target);
     }
+    // 纵轴视口走门格，字写**高度（米）**：格心 k+½ ↦ 第 k 门的高度 height0_ + k·gateM_，
+    // 即 高度(v) = height0_ + (v − ½)·gateM_。**半格偏移全仓只剩这一行**——它说的是
+    // 「上游交来的高度是各门中心的高度」，与分桶无关。
+    // 高度网格要等首列到了才知道（见 appendColumn）；在那之前不编刻度。
     [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override
     {
-        return ChartTicks::decimal(lo, hi, target);
+        if (!heightSet_)
+            return {};
+        return ChartTicks::decimal(lo, hi, target, height0_ - 0.5 * gateM_, gateM_);
     }
 
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
@@ -309,9 +315,10 @@ private:
     std::vector<float> dir_;    // W*H（度）
     int head_ = 0;
     int count_ = 0;
-    // 高度网格：**两个数，不是数组**（等差，见 appendColumn 里那段）。
-    double height0_ = 0.0; // 0 号门的高度（米）
-    double gateM_ = 1.0;   // 每门的高度差（米），可正可负
+    // 高度网格：**两个数，不是数组**（等差，见 appendColumn 里那段）。**只有 ticksY 读它**
+    // ——几何全在门格里算，这两个数是多少、甚至是不是递增，都不影响画出来的风羽。
+    double height0_ = 0.0; // 0 号门（中心）的高度（米）
+    double gateM_ = 1.0;   // 每门的高度差（米）
     bool heightSet_ = false;
 
     // 本帧选中的列（每桶首值）。只在 drawMarks 里用，clear() 复用容量、帧内不分配。
@@ -492,17 +499,13 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 横向桶长的量纲是**秒**（不是列下标——列间隔不规则，2^k 列会让 10 小时停机和 1 分钟
     // 间隔占一样宽；秒锚在 epoch 同样完美嵌套，时间轴还是诚实的）。binSec 已在上面算好。
 
-    // 纵向：桶长的量纲是**门**（高度网格等差 ⇒ 门号即下标，1 门 = 原生分辨率 = 缩放下限）。
-    const double pxPerGate = std::abs(gateM_) * plot.height() / ySpan;
-    // 与横向同一个式子，只是原生单位换成**门**：视口里有 ySpan/gateM 个门。
-    // **max(1, …) 在这儿不在 stepAtLeast 里**：「门不可再分」是本轴的量纲知识，不是那个函数的
-    //（横向的秒就可以分到 0.125 s）。少了它，桶长取 0 会让下面的 `hb += gatesPerBin` 死循环。
-    const int gatesPerBin = std::max(1, static_cast<int>(binY(ySpan / std::abs(gateM_))));
-    // 选门：**规整序列**（位置 = height0_ + k·gateM_）⇒ 不必逐个比高度，两个下标算出来就完了。
+    // 纵向：视口单位就是**门格**，所以视口里有 ySpan 个门、一个门占 plot.height() / ySpan 像素。
+    const double pxPerGate = plot.height() / ySpan;
+    const int gpb = gatesPerBin(ySpan); // 与横向同一个式子（见 gatesPerBin 的注）
+    // 选门：**规整序列**（第 k 门的格心在 k+½）⇒ 不必逐个比位置，两个下标算出来就完了。
     //（2026-09-27 换掉原先那两行 `while (height_[v0] < yAxis_.lo) ++v0;` —— 同一个函数里
     //  门距已经假设了等差，那两行又当它不等差，自相矛盾。数组本身同日删除。）
-    const ChartThinning::Range gates =
-        ChartThinning::thinRegular(height0_, gateM_, H, yAxis_.lo, yAxis_.hi, gatesPerBin);
+    const ChartThinning::Range gates = ChartThinning::thinRegular(0.5, 1.0, H, yAxis_.lo, yAxis_.hi, gpb);
     if (gates.first > gates.last)
         return nothingToDraw();
 
@@ -512,11 +515,11 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
     // **算在选列之前**：下面判"图元与视口有没有交叠"要用到 footprint，而它只依赖桶长与绘图区，
     // 不依赖选中了哪些列，所以提上来没有循环依赖。
-    const double cell = std::min(binSec * plot.width() / span, gatesPerBin * pxPerGate);
+    const double cell = std::min(binSec * plot.width() / span, gpb * pxPerGate);
     const double footprint = std::max(1.0, cell * kBarbFill);
     const double barbSize = footprint / (2.0 * kBarbReach);
 
-    // 图元半宽换算回数据单位：判交叠用。横纵各一份（两轴的 值/像素 比例不同）。
+    // 图元半宽换算回视口单位：判交叠用。横纵各一份（两轴的 值/像素 比例不同）。
     const double halfX = footprint * 0.5 * span / plot.width();
     const double halfY = footprint * 0.5 * ySpan / plot.height();
 
@@ -547,24 +550,22 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     if (binPick_.empty())
         return nothingToDraw();
 
-    // 纵向的桶也锚在 0 号门：第 j 桶覆盖门 [j·gatesPerBin, …)，**取首门的值、画在桶心高度**
+    // 纵向的桶也锚在 0 号门：第 j 桶覆盖门 [j·gpb, (j+1)·gpb)，**取首门的值、画在桶心**
     // ——与横向同一套办法（首值 + 规范化到桶心 + 桶心出界不画）。
     // 上下各放宽一个桶，理由同横向：交叠的那个桶要画得出来。
     const int hStart = gates.first;
     const int hEnd = gates.last;
-    const auto midHeightOf = [&](const int binFirstGate) {
-        return height0_ + (binFirstGate + (gatesPerBin - 1) * 0.5) * gateM_;
-    };
+    const auto midOf = [&](const int binFirstGate) { return binFirstGate + gpb * 0.5; }; // 桶心（门格）
 
     // ── 第一趟：数顶点 ──
     int vertices = 0;
     for (const int c : binPick_)
     {
         const size_t base = static_cast<size_t>(slotAt(c)) * H;
-        for (int hb = hStart; hb <= hEnd; hb += gatesPerBin)
+        for (int hb = hStart; hb <= hEnd; hb += gpb)
         {
-            const double midH = midHeightOf(hb);
-            if (hb < 0 || midH + halfY < yAxis_.lo || midH - halfY > yAxis_.hi)
+            const double mid = midOf(hb);
+            if (hb < 0 || mid + halfY < yAxis_.lo || mid - halfY > yAxis_.hi)
                 continue;
             if (!std::isnan(speed_[base + hb]))
                 vertices += barbUnits(speed_[base + hb]) * 6;
@@ -586,15 +587,15 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         // 会挨在一起画，独占空间就破了（横轴不等距，下标等距 ≠ 时间等距）。
         const double x = xAxis_.toPixel((binOf(time_[slot]) + 0.5) * binSec, plot.left(), plot.right());
         const size_t base = static_cast<size_t>(slot) * H;
-        for (int hb = hStart; hb <= hEnd; hb += gatesPerBin)
+        for (int hb = hStart; hb <= hEnd; hb += gpb)
         {
-            const double midH = midHeightOf(hb);
-            if (hb < 0 || midH + halfY < yAxis_.lo || midH - halfY > yAxis_.hi)
+            const double mid = midOf(hb);
+            if (hb < 0 || mid + halfY < yAxis_.lo || mid - halfY > yAxis_.hi)
                 continue;
             const float s = speed_[base + hb];
             if (std::isnan(s))
                 continue;
-            const double y = yAxis_.toPixel(midH, plot.bottom(), plot.top());
+            const double y = yAxis_.toPixel(mid, plot.bottom(), plot.top());
             n += writeBarb(v + n, x, y, s, dir_[base + hb], barbSize);
         }
     }
