@@ -284,15 +284,28 @@ target_compile_definitions(LiDAR_DataACQ PRIVATE QT_NO_KEYWORDS)
 # `#pragma warning(disable : 4244 4305 4309 …)`，没有 push / pop；VTK 的目录虽是 /external:I，这些 pragma
 # 照样漏出来（实测）——同一个翻译单元里，排在第一个 VTK 头之后的代码，「截断 / 可能丢数据」这几类
 # 警告就都不报了，而本工程的主翻译单元几乎全在 VTK 头之后。
-# ⚠ 眼下这一行不改变构建输出：那几类警告要 /W2 以上才报，而本工程没设警告级别（CMake 3.15 起不再
-# 默认加 /W3，MSVC 自己的缺省是 /W1）。它只保证：哪天把级别提上去，报出来的是全的。
+# 与下面的 /W4 是一对：没有这两个宏，级别提得再高，VTK 头之后的代码这几类也照样不报。
 # 残余：vtkWin32Header.h 里另有两行不受开关管的 disable（C4311 / C4312，指针与 32 位整数互转），照旧被关。
 target_compile_definitions(LiDAR_DataACQ PRIVATE VTK_DISPLAY_WIN32_WARNINGS vtksys_NO_WARNING_DISABLE)
 
 # Qt 6.11.0 要求 MSVC 显式开启 __cplusplus 宏
 # /utf-8 解决中文注释编码警告 (C4819)
+# /W4：本工程自己的代码以它为准，保持零警告（用户定）。**非写不可**——CMake 3.15 起不再替 MSVC 默认加
+#   /W3，不写就是编译器自己的缺省 /W1，「截断 / 可能丢数据」那几类（C4244 / C4305 …）要 /W2 以上才报。
+#   库头（Qt / VTK / pcap / libserialport）是 /external:I + /external:W0，不归这一行管：它们自己的警告
+#   照旧不出声。moc / qrc / 类型注册这几份生成代码归这一行管（实测零警告）；qmlcache 那批另见下面。
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(LiDAR_DataACQ PRIVATE /Zc:__cplusplus /utf-8)
+    target_compile_options(LiDAR_DataACQ PRIVATE /Zc:__cplusplus /utf-8 /W4)
+
+    # qmlcachegen 由 .qml 生成的 C++ 不是我们写的：其中一份（RangeSliderField）会让 Qt 头里的模板在**优化
+    # 阶段**报 C4702「无法访问的代码」（`if constexpr … return` 之后的那几行）。这是后端警告，/external:W0
+    # 管不住它（微软文档里明写的限制），故只对这批生成文件关掉这一条；我们自己的翻译单元不受影响。
+    get_target_property(_lidar_sources LiDAR_DataACQ SOURCES)
+    foreach(_src IN LISTS _lidar_sources)
+        if(_src MATCHES "/[.]rcc/qmlcache/")
+            set_source_files_properties("${_src}" PROPERTIES COMPILE_OPTIONS "/wd4702")
+        endif()
+    endforeach()
 endif()
 
 target_include_directories(LiDAR_DataACQ PRIVATE

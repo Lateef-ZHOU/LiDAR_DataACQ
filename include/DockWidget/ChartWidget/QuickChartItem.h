@@ -500,12 +500,12 @@ protected:
     {
         const QRectF r = plotRect();
         if (!r.isEmpty())
-            askAndApplyBounds(r);
+            askAndApplyBounds();
         refresh();
     }
 
     // 问一次界、落一次。**一趟不迭代**是这套东西不成环的全部理由。
-    void askAndApplyBounds(const QRectF &r)
+    void askAndApplyBounds()
     {
         // ① 缩放钳位：跨度压到**满视口下的界宽**。这一步与当前区间无关 ⇒ 不会反过来影响②。
         xAxis_.capSpan(fullSpanX());
@@ -683,20 +683,20 @@ protected:
             return;
         }
         const QPointF now = event->position();
-        const QPointF d = now - dragFrom_;
+        const QPointF delta = now - dragFrom_;
         dragFrom_ = now;
 
         // **平移链：只改视口 → 落到核心**（钳位与重画都归核心）。
         // 平移保持跨度不变 ⇒ 桶长不变 ⇒ 界也不变，所以核心在这条链上实质只做一次钳位。
-        if (d.x() != 0.0)
+        if (delta.x() != 0.0)
         {
-            xAxis_.translate(-d.x() * xAxis_.span() / r.width());
+            xAxis_.translate(-delta.x() * xAxis_.span() / r.width());
             xAxis_.follow = false;
         }
-        if (d.y() != 0.0)
+        if (delta.y() != 0.0)
         {
             // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
-            yAxis_.translate(d.y() * yAxis_.span() / r.height());
+            yAxis_.translate(delta.y() * yAxis_.span() / r.height());
             yAxis_.follow = false;
         }
         reconcile();
@@ -775,11 +775,11 @@ private:
     // bucketedFullSpanX / Y 的本体：两根轴只差绘图区在那个方向上的像素数。
     [[nodiscard]] double bucketedFullSpan(const double t0, const double t1, const double plotPx) const
     {
-        const double d = t1 - t0;
-        if (!(d > 0.0))
+        const double span = t1 - t0;
+        if (!(span > 0.0))
             return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
-        double bin = binFor(d, plotPx);
-        bin = binFor(d + 2.0 * bin, plotPx);
+        double bin = binFor(span, plotPx);
+        bin = binFor(span + 2.0 * bin, plotPx);
         const auto [lo, hi] = bucketed(t0, t1, bin);
         return hi - lo;
     }

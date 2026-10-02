@@ -116,7 +116,7 @@ public:
     virtual void consume(const std::shared_ptr<const DeviceLock> &lock,
                          const std::shared_ptr<const DAQCollector> &self,
                          const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
-                         const QString &sessionDir, bool sync) = 0;
+                         const QString &sessionDir, const bool sync) = 0;
 
 protected:
     DAQDeviceBase() = default;

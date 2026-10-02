@@ -436,7 +436,7 @@ private:
     // `at` = **到料时刻**，由 Handle 层交上来（网口 = 内核盖的章、串口 = 帧首那块料的时刻，
     // 见 RxTime 的长注）。常态灶**不自己盖章**：链路末端盖的章会把内核缓冲、定时唤醒
     // (to_ms)、线程调度的延迟全算进去，一批包还会被盖上几乎相同的时刻。
-    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, RxTime at)
+    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at)
     {
         if constexpr (std::is_same_v<FeedType, QByteArray>)
             return raw; // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节

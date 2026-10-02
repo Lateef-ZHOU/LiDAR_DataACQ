@@ -274,7 +274,7 @@ inline QColor WindBarbItem::colorForSpeed(const double speed)
 {
     // 蓝→红随风速升高：hue 240(蓝)→0(红) over [0, kMaxSpeed]，过青/绿/黄/橙；≥kMaxSpeed 恒红。
     const double t = std::clamp(speed / kMaxSpeed, 0.0, 1.0);
-    return QColor::fromHsvF((240.0 / 360.0) * (1.0 - t), 0.85, 0.95);
+    return QColor::fromHsvF(static_cast<float>((240.0 / 360.0) * (1.0 - t)), 0.85f, 0.95f);
 }
 
 inline int WindBarbItem::barbUnits(const double speed)
@@ -490,8 +490,8 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     geometry->setDrawingMode(QSGGeometry::DrawTriangles);
     QSGGeometry::ColoredPoint2D *v = geometry->vertexDataAsColoredPoint2D();
     int n = 0;
-    eachBarb([&](const double x, const double y, const float s, const float d) {
-        n += writeBarb(v + n, x, y, s, d, barbSize);
+    eachBarb([&](const double x, const double y, const float s, const float dir) {
+        n += writeBarb(v + n, x, y, s, dir, barbSize);
     });
     Q_ASSERT(n == vertices); // 两趟的计数必须一字不差：writeSegmentColored 恒写 6，barbUnits 与 writeBarb 分支一一对上
     node->markDirty(QSGNode::DirtyGeometry);

@@ -49,7 +49,7 @@ public:
     // 六字节序列收编（mid / fromHex / WinAPI 缓冲等一切来源）——定长由调用现场自证，checked 兜底。
     explicit MAC(QByteArray bytes) : QByteArray(checked(std::move(bytes))) {}
 
-    [[nodiscard]] static MAC broadcast() { return MAC(QByteArray(Size, char(0xFF))); }
+    [[nodiscard]] static MAC broadcast() { return MAC(QByteArray(Size, '\xFF')); }
 
     // 书写形解析（"AA-BB-CC-DD-EE-FF" / "AA:BB:CC:DD:EE:FF"）：UI/配置侧唯一入口。只此一个
     // 签名——不设忽略 ok 的便捷版：解析失败是调用方的问题，值对象不替它掩盖。
