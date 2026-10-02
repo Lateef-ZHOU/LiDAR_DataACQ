@@ -61,8 +61,9 @@ namespace AppConfig {
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
-    // 四个测量点的水平角指令固定为 0/90/180/270；每点录入手机水平仪读到的
-    // 激光指向方位角(°，真北顺时针)与高度角(°，抬头为正)。
+    // 四个测量点的水平角指令固定为 0/90/180/270；每点录入手机读到的**全朝向**：方位角(°，真北顺时针)、
+    // 高度角(°，抬头为正)、翻滚角(°)。三个都要——SiteCalibration 吃的是相邻两点之间的相对转动，
+    // 只有指向的两个角拼不出来。
     namespace SiteCalib {
         static constexpr double azimuth1 = 0.0;
         static constexpr double azimuth2 = 90.0;
@@ -76,7 +77,7 @@ namespace AppConfig {
         static constexpr double elevationMax = 90.0;
 
         // 云台俯仰激励角（°）：标定四点隔点抬俯仰(pan 0/90/180/270、tilt 0/激励/0/激励)，令相邻相对转轴
-        // 不共线 → COMPASS(手机偏差)可解。全 0(只掰 pan)退化成只解 Base。用户可调：条件数随激励增大而改善
+        // 不共线 → 手机偏差(R_offset)可解。全 0(只掰 pan)退化成只解地基(R_base)。用户可调：条件数随激励增大而改善
         // 但边际递减、且近 90° 撞万向锁，故限 [30,60]；偏大越稳、偏小手机越不易滑。
         static constexpr double gimbalTiltExcite = 40.0; // 默认（°）
         static constexpr double gimbalTiltExciteMin = 30.0;
