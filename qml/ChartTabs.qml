@@ -1,7 +1,6 @@
 // ChartTabs —— 几张图进标签页。官邸的绘图区 QML 用它把自家那几张摆好。
 //
-// **标题在这儿给**：从前是 chart 自己的 windowTitle（QWidget 的东西），如今图表不是控件了，
-// 名字本就是展示的事，归摆放它的那份 QML。
+// **标题在这儿给**：图表不是控件，没有自己的标题；名字本就是展示的事，归摆放它的那份 QML。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

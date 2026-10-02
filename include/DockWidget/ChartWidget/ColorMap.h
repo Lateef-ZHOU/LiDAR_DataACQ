@@ -10,11 +10,10 @@
 // ============================================================
 // ColorMap.h —— 颜色图词汇：有哪几张表、各叫什么、各自的 VTK LUT 长什么样。
 //
-// 2026-09-29 从 Params/ListForComboBox.h 搬来（下拉族随参数对象一起处决）。**原样搬运**，
-// 一个 RGB 点都没动。落成独立叶子头而不是塞进 VTK3DBase.h：这是**颜色表自己的知识**，
-// 不认画布也不认参数；而那 150 行 RGB 点夹在图表类中间只会把图表那份读不下去。
+// 独立的叶子头，不塞进 VTK3DBase.h：这是**颜色表自己的知识**，不认画布也不认参数；
+// 而那一百多行 RGB 点夹在图表类中间，只会把图表那份读不下去。
 //
-// 界面拿的是 names()（一张 QStringList），**枚举从不跨到 QML 那边去**——同串口档位的口径。
+// 界面拿的是 names()（一张 QStringList）加下标，**枚举从不跨到 QML 那边去**——同串口档位的口径。
 // ============================================================
 namespace ColorMaps
 {
@@ -64,7 +63,7 @@ enum class ColorMap
     return kNames;
 }
 
-// LUT 预构建缓存：一张表只造一次（首用即造，之后按枚举取）。
+// 造一张 256 级的 LUT：在下面这些 RGB 控制点之间线性插值。
 inline vtkSmartPointer<vtkLookupTable> buildLut(const ColorMap colorMap)
 {
     const auto ctf = vtkSmartPointer<vtkColorTransferFunction>::New();
@@ -140,6 +139,7 @@ inline vtkSmartPointer<vtkLookupTable> buildLut(const ColorMap colorMap)
     return lut;
 }
 
+// LUT 缓存：首次调用时把全部表造好，之后按枚举取。只读，不交所有权。
 [[nodiscard]] inline const vtkLookupTable *lut(const ColorMap colorMap)
 {
     static const std::map<ColorMap, vtkSmartPointer<vtkLookupTable>> kLuts = [] {
@@ -153,4 +153,4 @@ inline vtkSmartPointer<vtkLookupTable> buildLut(const ColorMap colorMap)
 
 } // namespace ColorMaps
 
-using ColorMaps::ColorMap; // 图表层直接写 ColorMap（原先就在全局，搬家不改调用面）
+using ColorMaps::ColorMap; // 图表层直接写 ColorMap

@@ -1,4 +1,12 @@
 #pragma once
+#include <algorithm>
+#include <functional>
+#include <utility>
+#include <QColor>
+#include <QObject>
+#include <QQuickItem>
+#include <QString>
+#include <QtGlobal>
 #include <QQuickVTKItem.h>
 #include <vtkActor.h>
 #include <vtkCamera.h>
@@ -20,23 +28,13 @@
 #include <vtkTextProperty.h>
 #include <vtkUnsignedLongLongArray.h>
 #include <vtkWarpScalar.h>
-#include <algorithm>
-#include <functional>
-#include <utility>
-#include <QColor>
-#include <QEvent>
-#include <QPalette>
-#include <QQuickItem>
-#include <QString>
-#include <QObject>
-#include <QtGlobal>
+
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "DockWidget/ChartWidget/ColorMap.h"
 
 // ============================================================
 // VTK3DConfig — 3D 功率谱图的量程配置（本图表自己的词汇）。
-// 数值由型号层供给（官邸直读宪法的 plt3d* + 谱维度帧常量，现填本结构经 ctor 注入）——本图表层对
-// 型号 / AppConfig 零认知。
+// 数值由型号层供给（官邸读宪法填本结构，经 ctor 注入）——本图表层对型号零认知。
 // ============================================================
 struct VTK3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
@@ -95,11 +93,11 @@ private:
 };
 
 // ============================================================
-// Spec3DPipeline — **全部 VTK 对象装在一个 vtkObject 里**（QQuickVTKItem 的硬约束，2026-09-21）
+// Spec3DPipeline — **全部 VTK 对象装在一个 vtkObject 里**（QQuickVTKItem 的硬约束）
 //
 // 它们归 QML 渲染线程所有，随 QSGNode 一起生一起死，**只能在 Spec3DItem 的 initializeVTK /
-// destroyingVTK / dispatch_async 的函数体里碰**。管线本身与从前那版逐字相同：
-// 数据源 → [钳值] → 按下标转网格 → warp → mapper → actor（+ 坐标盒）。
+// destroyingVTK / dispatch_async 的函数体里碰**。
+// 管线：数据源 → [钳值] → 按下标转网格 → warp → mapper → actor（+ 坐标盒）。
 // ============================================================
 class Spec3DPipeline : public vtkObject
 {
@@ -122,26 +120,22 @@ protected:
 };
 
 // ============================================================
-// Spec3DItem — 3D 功率谱面板，**一个 QQuickItem**（2026-09-21：由 QVTKOpenGLNativeWidget 版改来）
+// Spec3DItem — 3D 功率谱面板，**一个 QQuickItem**（QQuickVTKItem）
 //
-// 为什么非改不可：外壳迁 QML 之后，QWidget 进不了 QML 场景。判据先用探针 scratchpad/qv 验过
-// （纯 QML 窗口与 QQuickWidget 里都出图、管线可重建、640×128 推帧 188 fps），再动这里。
-//
-// **两个更新口照旧**（2026-09-14 用户裁定，语义一字未改）：
+// **两个更新口**（用户定）：
 //   · setRange(距离门, 频率)：设几何过滤器 extent → 重建坐标 → 重画。
 //   · setData(原始谱, 值域)：数据到了、值域变了都走这里 → 重算钳值 → 重建坐标 → 重画。
-// 变的只是**怎么送达**：每一口不再直接改 VTK，而是记下状态 + 排一条 dispatch_async，
-// 由渲染线程在下一次渲染前执行。
+// 每一口都**不直接改 VTK**：记下状态 + 排一条 dispatch_async，由渲染线程在下一次渲染前执行。
 //
 // **状态留在本类（GUI 侧），initializeVTK 时回放**：场景图随时可能销毁 QSGNode 并重新初始化，
 // 那时 VTK 对象全是新的，得把最近一帧谱、范围、值域、颜色图重新喂一遍。
 // **相机也要接**：destroyingVTK 是唯一能读 VTK 状态的地方，在那儿把相机抄回本类，
 // initializeVTK 再写回去——不然重建一次视角就归位了。
 //
-// **背景要连 alpha 一起设**（2026-09-21 实测）：QQuickVTKItem 默认把自己那块清成**全透明**
-// （alpha = 0），于是 SetBackground 光设颜色看着像"空转"——其实是被 alpha 0 抹掉了。
-// 本 item 铺满整块画布，那一清就是整张 FBO，宿主的 clearColor 也留不下。
-// 配上 SetBackgroundAlpha(1) 才真填色。故 applyTheme 同时收前景与背景两个颜色。
+// **背景要连 alpha 一起设**：QQuickVTKItem 默认把自己那块清成**全透明**（alpha = 0），
+// 于是 SetBackground 光设颜色看着像"空转"——其实是被 alpha 0 抹掉了。本 item 铺满整块画布，
+// 那一清就是整张 FBO，宿主的 clearColor 也留不下。配上 SetBackgroundAlpha(1) 才真填色。
+// 故 applyTheme 同时收前景与背景两个颜色。
 // ============================================================
 class Spec3DItem final : public QQuickVTKItem
 {
@@ -264,13 +258,10 @@ protected:
         p->axes->GetYAxesGridlinesProperty()->SetLineWidth(2);
         p->axes->GetZAxesGridlinesProperty()->SetLineWidth(2);
 
-        // **抗锯齿**（2026-09-21 用户：换成 QQuickItem 之后边缘毛了）：从前那个 QVTKOpenGLNativeWidget
-        // 吃的是**窗口 surface 的多重采样**（VTK 的 defaultFormat 默认开到硬件上限），而 QQuickVTKItem
-        // 把 VTK 画进自己那块 FBO，那块没有采样数可继承——于是一换就毛。
-        //
-        // **用 FXAA，不要碰 SetMultiSamples**（探针 scratchpad/v3 实测）：在 QQuickVTKItem 上调
-        // `renderWindow->SetMultiSamples(8)`，整块**什么都不画**——抓下来整帧 alpha 全 0，
-        // 不崩、不报错、无任何警告；改回 0 立刻正常。它那块 FBO 走的不是带多重采样的路。
+        // **抗锯齿用 FXAA，不要碰 SetMultiSamples**：QQuickVTKItem 把 VTK 画进自己那块 FBO，没有窗口
+        // surface 的采样数可继承，不处理的话边缘是毛的。而在它上面调
+        // `renderWindow->SetMultiSamples(8)`，整块**什么都不画**——整帧 alpha 全 0，不崩、不报错、
+        // 无任何警告（实测；改回 0 立刻正常）。它那块 FBO 走的不是带多重采样的路。
         // FXAA 是渲染器自己的后处理，不挑 FBO，代价是一个全屏 pass。
         p->renderer->UseFXAAOn();
 
@@ -353,7 +344,7 @@ private:
     // [渲染线程] warp → 包围盒 → 缩放 / 中心 / 上色范围 / 坐标盒。
     // **z 刻度**：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，帧间强弱直接看曲面高度和颜色；
     // 两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
-    // **跨度下限**（2026-09-14 用户裁定）：两端相等或过近时把上端抬到下端 + kMinSpan，从根上杜绝退化区间——缩放不除零，
+    // **跨度下限**（用户定）：两端相等或过近时把上端抬到下端 + kMinSpan，从根上杜绝退化区间——缩放不除零，
     // 坐标盒、上色范围、轴读数也不会是零长度。会退化的情形：首帧前全零谱、钳值两端都 ≤ 0（夹成 0,0）、裁剪只剩一列格点。
     // 谱是计数、格点是下标，可区分的两个值至少差 1，故余量取 1；超过 2^53 的计数转 double 后可能并成同值，也归此处兜住。
     static void rebuildAxes(Spec3DPipeline *p, const qint64 valLo, const qint64 valHi)
@@ -420,21 +411,21 @@ private:
 };
 
 // ============================================================
-// VTK3DBase — 3D 功率谱：面板 + 底部控件条（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
+// VTK3DBase — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
-// **IS-A QObject**：只持绘图 item 与四个参数；[ 画布 + 控件条 ] 怎么摆在 qml/Spec3DView.qml 里。
-// **简单封装**：自持参数与最近一帧原始谱份额、摆控件；距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData。
-// 范围怎么执行（钳值、按下标转网格、z 刻度）全在面板。上层只造出来摆进中央区、把 worker 的谱信号接到 updateSpectrum。
+// 一个 QObject：持绘图 item 与四组参数（距离门范围 / 频率范围 / 值域 / 颜色图）；
+// [ 画布 + 控件条 ] 怎么摆在 qml/Spec3DView.qml 里。
+// 距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData；范围怎么执行（钳值、按下标转
+// 网格、z 刻度）全在面板。上层只把它造出来、把 worker 的谱信号接到 updateSpectrum。
 //
-// **2026-09-21 面板改成了 QQuickItem**（见 Spec3DItem 头注），同日本类也从 QWidget 改成 QObject：
-// 对外 API 一字未改，变的只是「谁来摆」。2026-09-22 外壳迁完 QML，这条路上再没有 QWidget。
+// **四组参数的值都住 C++，不住界面**：场景图随时会被销毁重建，initializeVTK 那一刻要把它们重新
+// 喂一遍，而那一刻没有任何 QML 事件能把值捎进来；值域更是每来一帧谱都要用一次（pushData 由上行
+// 数据触发）。**值住哪儿看寿命**——只在点按钮那一刻读的量才住界面。
 // ============================================================
 class VTK3DBase : public QObject {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：绘图区 + 四个参数交出去，怎么摆归 qml/Spec3DView.qml ──
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-    // ⚙两个范围滑块也摊平（2026-09-29，本类再无参数对象）。理由同 valLo/valHi：
-    // 场景图重建时 initializeVTK 要把范围重新喂一遍，那一刻没有任何 QML 事件能把它捎进来。
+    // 距离门 / 频率两个范围：量程（Lo / Hi，恒定）+ 当前区间（Lower / Upper）
     Q_PROPERTY(int rowLo READ rowLo CONSTANT)   // 量程下界（= 0）
     Q_PROPERTY(int rowHi READ rowHi CONSTANT)   // 量程上界（= 距离门数 − 1 那一档）
     Q_PROPERTY(int rowLower READ rowLower NOTIFY rowRangeChanged)
@@ -443,15 +434,10 @@ class VTK3DBase : public QObject {
     Q_PROPERTY(int colHi READ colHi CONSTANT)
     Q_PROPERTY(int colLower READ colLower NOTIFY colRangeChanged)
     Q_PROPERTY(int colUpper READ colUpper NOTIFY colRangeChanged)
-    // ⚙颜色图也摊平（2026-09-29）：**值留 C++**——场景图随时会被销毁重建，initializeVTK
-    // 那一刻要把颜色图重新喂一遍，而那一刻没有任何 QML 事件能把它捎进来（同 valLo/valHi）。
+    // 颜色图：界面拿名字表 + 下标，枚举不跨进 QML
     Q_PROPERTY(QStringList colorMapOptions READ colorMapOptions CONSTANT)
     Q_PROPERTY(int colorMapIndex READ colorMapIndex WRITE setColorMapIndex NOTIFY colorMapIndexChanged)
-    // ⚙功率谱值域已摊平（2026-09-29）：原先是一只 Int64RangeForLineEdit，现在两个普通属性。
-    // **值必须留在 C++**——不是因为"C++ 要读它"（那是反摸），而是因为 `pushData` 由**上行数据**
-    // 触发（worker 每来一帧谱都重钳一次），那一刻根本没有 QML 事件能把值捎进来。
-    // 对照：铭辰扇扫的两个角只在点按钮那一刻读，于是它们住界面。**值住哪儿看寿命。**
-    // `lower == upper` 是**活的语义**：applyClamp 见到它就不钳，直接接原始谱（自适应值域）。
+    // 功率谱值域。`valLo == valHi` 是**活的语义**：applyClamp 见到它就不钳，直接接原始谱（自适应值域）。
     Q_PROPERTY(qlonglong valLo READ valLo WRITE setValLo NOTIFY valLoChanged)
     Q_PROPERTY(qlonglong valHi READ valHi WRITE setValHi NOTIFY valHiChanged)
     Q_PROPERTY(qlonglong valMin READ valMin CONSTANT)
@@ -508,7 +494,7 @@ public:
     [[nodiscard]] qlonglong valMin() const noexcept { return valMin_; }
     [[nodiscard]] qlonglong valMax() const noexcept { return valMax_; }
 
-    // **写口记日志**（同 PcapNetworkCard 的摊平）：记在这儿而不是每个调用点，才漏不掉。
+    // **写口记日志**：记在这儿而不是每个调用点，才漏不掉。
     // 上下界互不交叉那条规矩不在这儿判——两个框的 validator 互相咬住对方的当前值即可
     // （qml/Spec3DView.qml）。validate 把审查做了，这里就没有第二道。
     void setValLo(const qlonglong v)
@@ -549,12 +535,11 @@ public Q_SLOTS:
         pushData();
     }
 
-    // [主] **不可见就不重画**（2026-09-20）：页面没显示时照样每帧钳值 + 渲染纯属白算，设备一多就是几倍的浪费。
+    // [主] **不可见就不重画**：页面没显示时照样每帧钳值 + 渲染纯属白算，设备一多就是几倍的浪费。
     // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
-    // **门控在本层而不是面板**：`QQuickItem::isVisible` 说的是它在场景里可不可见，
-    // 而整页没显示时场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
-    // 从前这一口是 QWidget 的 showEvent；本类不再是控件，改由 QML 那层把可见性告诉它
-    // （qml/Spec3DView.qml 接 Item::visibleChanged）。
+    // **门控在本层而不是面板**：`QQuickItem::isVisible` 说的是它在场景里可不可见，而整页没显示时
+    // 场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
+    // 可见性由 QML 那层告诉本类（qml/Spec3DView.qml 接 Item::visibleChanged）。
     Q_INVOKABLE void setVisibleToUser(const bool visible)
     {
         visible_ = visible;
@@ -566,8 +551,6 @@ public Q_SLOTS:
     }
 
 private:
-    // 读当前参数 → 下发面板。范围真源只此一份（参数对象），面板不回报。
-    // rangeEdited(...) → 无参槽（Qt 允许信号实参多于槽）；receiver = this → 析构自动断连。
     // 区间写口内核：钳 + 定序 + 记日志，两根轴共用。返"变了没"。
     bool setRange(int &lowerSlot, int &upperSlot, const int lower, const int upper, const int lo, const int hi,
                   const QString &what)
@@ -583,6 +566,7 @@ private:
         return true;
     }
 
+    // 读当前参数 → 下发面板。不可见时只记脏（见 setVisibleToUser）。
     void pushRange()
     {
         if (!visible_) { stale_ = true; return; }
@@ -614,13 +598,12 @@ inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(con
     : QObject(parent),
       rowLo_(cfg.rowMin), rowHi_(cfg.rowMax), colLo_(cfg.colMin), colHi_(cfg.colMax),
       rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax), colLower_(cfg.colMin), colUpper_(cfg.colMax),
-      // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳（原 Int64RangeForLineEdit
-      // 的"自适应"构造函数是同一个初值，行为一字未改）。
+      // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳。
       valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
 
-    // **初始化两边各做一次**（2026-09-14 用户裁定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
+    // **初始化两边各做一次**（用户定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
     // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。
     spec_->SetNumberOfComponents(1);
     spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
