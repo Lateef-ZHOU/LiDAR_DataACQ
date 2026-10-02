@@ -16,18 +16,16 @@
 // 即 CNR。
 //   信号功率 = sqrt(2π)·|A·w|；噪声 = |d|·cols；CNR = 10·log10(signal/noise)。
 //
-// **为什么住 Algorithm/**：本例程原是 HfnlWorker 的私有静态，但它一个型号字节都没碰——
-// 谱的行列数与频率→风速的斜率截距全部由调用方传入，与哪张卡、几个通道无关。国耀卡
-// （LidarQWorker）要的是同一份，遂与 GaussFit / WindProfile 并列归位算法层，而不是复制一份
-// 数值代码到第二个型号夹。**这不是"抽处理器基类"**（那件事被 moc 不支持模板信号、
-// quit/wait 搬不进基类析构两条挡下了，见五十二裁）——这只是算法归算法层。
+// **为什么住 Algorithm/**：它一个型号字节都不碰——谱的行列数与频率 → 风速的斜率截距全部
+// 由调用方传入，与哪张卡、几个通道无关。两张卡的 worker（HfnlWorker / LidarQWorker）用的是
+// 同一份，故与 GaussFit / WindProfile 并列住算法层，而不是在每个型号夹里各放一份数值代码。
 //
 // 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——VTK3DBase 硬
 // 绑此类型，故各卡的谱在进图之前都已加宽到它，本例程遂与它同型，免去第二次转换。
 // ============================================================
 namespace RadialWind
 {
-// 一帧的两列产物（裸值对：QVector 是 COW 值类，指针壳一层不留）。
+// 一帧的两列产物（裸值对：QVector 是 COW 值类，不套指针壳）。
 struct Result
 {
     QVector<double> ws;  ///< 每门径向风速（长度 = rows）
@@ -39,7 +37,7 @@ struct Result
 Calc(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
      const int rows, const int cols, const double slope, const double intercept)
 {
-    constexpr double kPi = 3.14159265358979323846; // 原 M_PI，换 constexpr 避免宏污染
+    constexpr double kPi = 3.14159265358979323846; // 不用 M_PI：constexpr 常量，免宏污染
     const quint64 *buf = spec->GetPointer(0);
     QVector<double> ws(rows);
     QVector<double> cnr(rows);

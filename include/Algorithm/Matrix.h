@@ -2,20 +2,21 @@
 #include <cmath>
 
 // ============================================================
-// LinAlg — 3D 线性代数原语（最底座，零几何/坐标系/角度语义）
+// LinAlg — 3D 线性代数原语（最底座，零几何 / 坐标系 / 角度语义）
 //
-// 只管「数」本身：Vec3 / Mat3 及其加减、点叉积、范数、矩阵积、转置、逆、初等旋转。
+// 只管「数」本身：Vec3 / Mat3 及其加减、点叉积、范数、矩阵积、转置、行列式、逆。
 // 这是能搬去任何项目的**通用设施**，故命名空间叫 LinAlg（线性代数），不挂"几何"招牌——
-// 几何/旋转是线代的一个应用，反过来拿应用命名底座是错位。角 ↔ 朝向 的旋转约定在 SO3.h
-// （那里是脱离 LinAlg 的全局 class SO3，按主题分文件：本文件管裸矩阵，那个管旋转/角度表示）。
+// 几何 / 旋转是线代的一个应用，反过来拿应用命名底座是错位。凡是"知道矩阵是旋转"的东西
+// （指数映射、最近旋转、旋转对数、角 ↔ 朝向的约定）都在 SO3.h：本文件管裸矩阵，那个管旋转。
 //
-// Vec3/Mat3 升级为**封装类**：数据私有，对外只给构造函数 + 访问器（Vec3 的 x()/y()/z()、
+// Vec3 / Mat3 是**封装类**：数据私有，对外只给构造函数 + 访问器（Vec3 的 x()/y()/z()、
 // Mat3 的 operator()(r,c)）+ 运算。有效性用私有 bool valid_，经 explicit operator bool 暴露
-// （if(M)/if(!M) 即判），Empty() 造无效实例（inverse 奇异 / 去 roll 退化时返回）；不抢占 double
-// 的 NaN 位、对 /fp:fast 免疫。一步构建结果靠 9 参（Mat3）/ 3 参（Vec3）构造函数——`return {e0,
-// …}` 仍是列表初始化命中该构造函数，写起来如数学原样：R = A * B * C。
-// 「左操作数即本类型」的运算做成成员（A*B、A*v、A.transpose()/inverse()/determinant()）；对称的
-// dot/cross/标量积留作自由函数（挂成员会制造"谁点谁"的假不对称）。
+// （if(M)/if(!M) 即判），Empty() 造无效实例（inverse 奇异时返回，此后经运算逐级传播）；不抢占
+// double 的 NaN 位、对 /fp:fast 免疫。一步构建结果靠 9 参（Mat3）/ 3 参（Vec3）构造函数——
+// `return {e0, …}` 仍是列表初始化命中该构造函数，写起来如数学原样：R = A * B * C。
+// 「左操作数即本类型」的运算做成成员（A*B、A*v、v*s、A.transpose()/inverse()/determinant()）；
+// 对称的 dot / cross 做成**静态双参**（挂单参成员会制造"谁点谁"的假不对称）；s*v 是唯一的
+// 自由函数（左操作数是 double，当不了成员）。
 // ============================================================
 namespace LinAlg
 {
@@ -99,8 +100,8 @@ namespace LinAlg
              const double a20, const double a21, const double a22)
             : m_{{a00, a01, a02}, {a10, a11, a12}, {a20, a21, a22}} {}
 
-        // 元素访问器（取代裸 .m[r][c]）：const 读 / 非 const 读写（支持 M(r,c) += …）。原始访问器，
-        // 不查 valid_（非 const 版须返回真实左值，无从返回 Empty）；有效性在运算层 / 经 operator bool 判。
+        // 元素访问器：const 读 / 非 const 读写（支持 M(r,c) += …）。原始访问器，不查 valid_
+        // （非 const 版须返回真实左值，无从返回 Empty）；有效性在运算层 / 经 operator bool 判。
         [[nodiscard]] double operator()(const int r, const int c) const { return m_[r][c]; }
         [[nodiscard]] double &operator()(const int r, const int c) { return m_[r][c]; }
 
@@ -141,7 +142,7 @@ namespace LinAlg
 
         // 标量返回的运算（determinant/dot/norm…）无 Empty 可返，失效则返回 NaN：double 没有"空"状态，
         // NaN 是 IEEE 的"此实数不存在"，且任何 <eps 比较对 NaN 均为 false，失效不会误过阈值。这是临时
-        // 计算信号，与"用 NaN 当对象的持久有效位存储"（已否决）是两码事。
+        // 计算信号；对象自身的有效位不借 NaN 存（见文件头）。
         [[nodiscard]] double determinant() const
         {
             if (!valid_)
@@ -174,7 +175,7 @@ namespace LinAlg
 
         [[nodiscard]] explicit operator bool() const { return valid_; }
 
-        // 常用实例：一律静态工厂（统一出口，不再"identity 是常量、Empty 是函数"的不一致）。
+        // 常用实例：一律静态工厂（统一出口：不让 Identity 是常量、Empty 却是函数）。
         // Identity()/Empty() 复用下面的私有 bool 构造；Zeros()/Ones() 走公开 9 参构造（valid_ 默认真）。
         [[nodiscard]] static Mat3 Identity() { return Mat3(false); }
         [[nodiscard]] static Mat3 Empty() { return Mat3(true); }
@@ -190,7 +191,7 @@ namespace LinAlg
         double m_[3][3]{};
         bool valid_ = true;
     };
-    // 注：初等旋转 rotX/Y/Z 与 SO(3) 流形工具(expmap/nearestRotation/logRotation)都在 SO3.h——
-    // 它们"知道矩阵是旋转"，属旋转层；本头是零几何语义的纯线代。绕基轴的初等旋转只是 expmap 的特例
-    // (rotX(a)≡expmap(a·x̂))，已被 expmap 涵盖，不单列。
+    // 注：SO(3) 流形工具（expmap / nearestRotation / logRotation）在 SO3.h——它们"知道矩阵是旋转"，
+    // 属旋转层；本头是零几何语义的纯线代。绕基轴的初等旋转不单列：它只是 expmap 的特例
+    // （绕 x̂ 转 a ≡ expmap(a·x̂)）。
 } // namespace LinAlg

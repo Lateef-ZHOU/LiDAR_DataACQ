@@ -21,9 +21,11 @@
 //      R_offset 与 R_base 绕 pan 轴的分量不可分（规范自由度），此时**退化为 R_offset=I**、只解 R_base。
 //   ② 回代：R_base = 平均_i( R_meas_i · (R_gimbal_i·R_offset)ᵀ )，求和后投影回 SO(3)。
 //
-// 样本与结果一律用**朝向 SO3**（旋转矩阵本体），本类自始至终不碰欧拉角、不知装配约定——欧拉↔矩阵
-// 的转换由上层（SqafDevice::kModel 持云台约定）先做好再喂进来。样本按运动顺序传入（相邻相对旋转避免接近 180°，
-// 否则旋转向量轴向不可靠）。声明/定义分开，inline 类外（header-only，单文件）。
+// 样本与结果一律用**朝向 SO3**（旋转矩阵本体），本类自始至终不碰欧拉角、不知装配约定——角 ↔ 矩阵
+// 的转换由调用方按云台模型（PanTiltModel / WorldModel 的 toOrientation）先做好再喂进来。样本按运动
+// 顺序传入（相邻相对旋转避免接近 180°，否则旋转向量轴向不可靠）。声明 / 定义分开，inline 类外
+// （header-only，单文件）。
+// **目前全仓没有调用点**：标定页尚未接线，本类是备好的算法。
 // ============================================================
 class SiteCalibration
 {
@@ -58,7 +60,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     const int N = samples.size();
     if (N < 3) return res;
 
-    QVector<Mat3> Rm(N), Rg(N); // 各点：手机实测旋转 / 云台已知旋转（Rotation 切到 Mat3 做线代）
+    QVector<Mat3> Rm(N), Rg(N); // 各点：手机实测旋转 / 云台已知旋转（SO3 切到 Mat3 做线代）
     for (int i = 0; i < N; ++i)
     {
         Rm[i] = samples[i].measured;
