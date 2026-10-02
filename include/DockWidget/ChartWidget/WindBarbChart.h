@@ -1,9 +1,6 @@
 #pragma once
-#include <utility>
-#include "ChartThinning.h" // thinIrregular / thinRegular（自由函数；桶长归基类的 binX/binY）
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -15,84 +12,74 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "ChartTicks.h"
+#include "ChartThinning.h" // thinIrregular / thinRegular
+#include "ChartTicks.h"    // clock / decimal
 #include "QuickChartItem.h"
 
 // ============================================================
 // WindBarbChart.h —— 风羽图（时间 × 高度，每格一根风羽）
 //
-// **2026-09-20 由 QCustomPlot 改写为 Qt Quick 场景图自绘**（见记忆 project-qml-migration）。
-// 数据模型（环形矩阵）与档位表逻辑原样照搬，换的只是最后一步：从"对 painter 下命令"改成"吐顶点"。
-// 从前的 WindBarbPlottable（图元）+ WindBarbPanel（画布）两层合并成一个 WindBarbItem——
-// 画布那层的活（轴、刻度、网格、边框、主题）全归共用底座 QuickChartItem 了。
+// 画布那层的活（轴、刻度线、网格、边框、缩放、拖动、主题）全在底座 QuickChartItem。
+// 本文件只管三件：存数据、报界与刻度、把风羽吐成顶点。
 //
-// **全部风羽进一个几何节点、一次 draw call**：逐顶点着色（QSGVertexColorMaterial），颜色随风速变，
-// 所以用不了底座那种单色节点。粗线照样自己摊成三角形（RHI 下线宽恒按 1）。
-//
-// **抽稀的理由变了**：从前逐根 QPainter 画，抽稀是性能刚需；现在几万根也就是一次 draw call，
-// 只剩"别糊成一团"这一个理由——所以判据也跟着换成了**纯可读性的**（见下 kBarbFootprintMinPx）。
-//
-// 数据模型：**每个元信息各自一条环**（数组），同一个槽号指同一列。
-//   一次风廓线反演 = 一列（用户口中的「风羽簇」）= 一个时刻 + 这一轮的高度网格 + H 根风羽。
-//   time_   [W]      每列时刻（秒）
-//   hMin_/hMax_ [W]  每列的高度网格：0 号门（最低）与末门（最高）的高度，等差，中间现算
-//   speed_  [W*H]    行优先 [槽*H + 门]
-//   dir_    [W*H]    风向（度，气象"来向"，真北顺时针）
-//   head_/count_     环形：head 指最旧列，满则新列覆盖最旧、head 前移（O(1) 移位）
-// **高度网格每列一份**（2026-10-02 晚，用户点破）：官邸给的门距是**斜距**，高度 = 斜距 ×
-//   sin(高度角)，而高度角是那一轮云台的**实测值**——轮与轮之间本来就差零点几度，换了高度角的
-//   任务更是差一成以上。从前全图只记首列那一份、后面的一律当成一样（交来的高度只查长度就丢），
-//   是把一个运行期的量当成了设备常量。
-// **不做成「列对象的环」**：H 是官邸运行期给的，列对象里那串风羽就得另开堆；而分开存之后
+// ── 数据 ─────────────────────────────────────────────────────────────────────────
+// 一次风廓线反演 = 一列 = 一个时刻 + 这一轮的高度网格 + H 根风羽（风速、风向）。
+// **每个元信息各自一条环**（数组），同一个槽号指同一列：
+//   time_        [W]    每列时刻（秒）
+//   hMin_/hMax_  [W]    每列的高度网格：0 号门（最低）与末门（最高）的高度；等差，中间现算
+//   speed_/dir_  [W*H]  行优先 [槽*H + 门]；风向是气象"来向"（度，真北顺时针）
+//   head_/count_        环形：head 指最旧列，满则新列覆盖最旧、head 前移
+// · **高度网格每列一份**：官邸给的门距是**斜距**，高度 = 斜距 × sin(高度角)，而高度角是那一轮
+//   云台的**实测值**——轮与轮之间本来就差零点几度，换了高度角的任务更是差一成以上。
+//   它是运行期的量，不是设备常量。
+// · **不做成「列对象的环」**：H 是官邸运行期给的，列对象里那串风羽就得另开堆；分开存之后，
 //   纵向数据范围是对两条数组各取一次最值，一列的风羽是 speed_/dir_ 里连续的一段。
-// 投喂：worker 发风廓线信号 → 官邸接到 WindBarbChart::appendColumn（GUI 线程）→ 本类，
-//   环形矩阵全程只 GUI 线程碰。
+// · 投喂：worker 发风廓线信号 → 官邸接到 WindBarbChart::appendColumn（GUI 线程）→ 本类。
+//   环只有 GUI 线程写；渲染线程在 updatePaintNode 里读，那时 GUI 线程是阻塞的。
 //
-// **抽稀零参数**（2026-09-23 改，用户裁定）：从前由「最多风羽」旋钮定显示数量——那是个随分辨率漂
-//   的量，用户没法判断该填多少（默认 200×200 在 1000×600 的绘图区上给出 3 px 的风羽，就是个点）。
-//   现在反过来：**先定一根风羽最少要占多少像素，再由绘图区尺寸反推能画几根**。
+// ── 抽稀：两根轴同一套 ───────────────────────────────────────────────────────────────
+// 抽稀只为**别糊成一团**——全部风羽是一个几何节点、一次 draw call，几万根也不是性能问题。
+// 所以密度没有旋钮：先定一根风羽最少占多少像素（kBarbFootprintMinPx），再由绘图区尺寸现推
+// 能画几根。
 //
-// **横轴不等距，所以抽稀必须分桶**（2026-09-23 用户指出）：
-//   四步（用户定）：① 分桶 ② 桶内取**首值**（不平均——风向的算术平均是错的，350° 与 10°
-//   会平均出 180°；真要平均得走向量平均，且向量平均风速与标量平均风速物理含义不同，属气象
-//   惯例，等问过师兄再说。首值是唯一不必先回答这个问题的选法）③ 风羽用**桶的坐标**而非自己的
-//   坐标 ⇒ 坐标规范化 ④ 绘图。**空桶不画**：没数据就没风羽，别让插值冒充实测。
+// 四步，横向（位置 = 秒）与纵向（位置 = 米）一字不差：
+//   ① 位置落进桶  ② 每桶取**首值**  ③ 画在**桶心**  ④ 空桶不画
+//   · **首值，不平均**：风向的算术平均是错的（350° 与 10° 平均出 180°）；改走向量平均的话，
+//     向量平均风速与标量平均风速的物理含义又不同，属气象惯例，要问过师兄才能定。
+//     首值是唯一不必先回答这个问题的选法。
+//   · **画在桶心，不画在自己的位置**：横向各列的时刻不等距，纵向各列的高度网格对不齐——
+//     规整化正是靠「落进同一个桶的画在同一处」完成的，独占空间也才立得住。
+//   · **空桶不画**：没数据就没风羽，别让插值冒充实测。
 //
-// **桶长是 2 的幂，且锚在绝对零点**（2026-09-23 用户定）。两条各买一样东西：
-//   · **2 的幂 ⇒ 桶嵌套**：跨一档，每桶精确裂成两桶 / 两桶精确并成一桶，新显示的是旧显示的
-//     细化，不重新洗牌 ⇒ 缩放丝滑。（注意是**每轴 2 合 1**，横纵各自缩放；两轴同时跨档才是 4 合 1。）
-//   · **锚在绝对零点 ⇒ 平移不抖**：桶边界不随视口走，故选中哪几列与视口位置无关。
-//   取「像素宽 ≥ kBarbCellMinPx 的最小 2^kBandExp 的幂」⇒ 桶宽恒落在 [kBarbCellMinPx, 2^kBandExp×)
-//   这个**档位带**里 ⇒ 风羽尺寸随之在 [30, 120) 连续变化（kBandExp = 2 ⇒ 带宽 4 倍）。**「缩小到阈值就合并、放大到阈值就解体」不必单独写，
-//   它是这个式子的结果。**
-//   代价：两端必然切到半个桶 ⇒ **桶心出界就整桶不画**，否则边上永远挂半根风羽。
+// 桶长是 **2 的幂、锚在绝对零点、所有列共用**（时间锚 epoch，高度锚 0 米）：
+//   · 2 的幂 ⇒ 桶**嵌套**：跨一档，每桶精确裂成两桶 / 两桶精确并成一桶，新画面是旧画面的细化，
+//     不重新洗牌 ⇒ 缩放丝滑。（每轴各自 2 合 1；两轴同时跨档才是 4 合 1。）
+//   · 锚零点 ⇒ **平移不抖**：桶边界不随视口走，选中哪几列、哪几门与视口位置无关。
+//   · 取「像素宽 ≥ kBarbCellMinPx 的最小 2^kBandExp 次幂」⇒ 桶的像素宽恒落在一个**档位带**里
+//     （见 kBandExp / kBarbCellMinPx）。「缩小到阈值就合并、放大到阈值就解体」不必单独写，
+//     它是这个式子的结果。
+//   · 桶长的单位是**位置的单位**（秒、米），不是「几列」「几门」：列的间隔不规则（任务停停开开
+//     会留下大洞，按列数分桶会让十小时的停机与一分钟的间隔占一样宽），门的高度差每列不同。
 //
-// **横向桶长的量纲是「秒」，不是「列下标」**（这是本图与 GMBAngleChart 的分水岭）：
-//   列是「一次风廓线反演」，周期随云台行程 / 停稳 / 累积而变，任务停停开开还会留下大洞
-//   ⇒ **下标等距 ≠ 时间等距**。2^k 列会让 10 小时停机与 1 分钟间隔占一样宽；2^k 秒锚在 epoch
-//   同样完美嵌套，时间轴还是诚实的。（此前按列下标 `c += stride` 跳、却按各列真时刻画，
-//   两列相隔两秒而都活过 stride 就画在同一处——那时写的「格距恒 ≥ 格距下限」**只对平均格距
-//   成立、逐对是假的**，采集周期大致周期时看不出来，一停机或一缩放就现形。）
-// **纵向与横向是同一套**（2026-10-02 晚，用户定）：视口单位是米（高度），桶长是 2 的幂个米、
-//   锚在 0 米，**所有列共用**；每列的各门按自己的高度落进这套公共桶，每桶取首门、画在桶心。
-//   各列的高度网格本来对不齐（见上）——**规整化正是靠分桶完成的**：落进同一个桶的画在同一行，
-//   零点几度的高度角抖动就此抹平。纵向数据范围 = 环里各列 [最低门, 最高门] 的并集，**随数据变**。
-//   两轴都**不设缩放下限**：两根风羽在时间上、高度上能挨多近，事先不知道。
-//   （历史：09-23 起纵向按「门」分桶、以一门为缩放下限，10-02 上午还把视口也改成了门格——
-//     两版都默认各列共用一套高度网格，同日晚被推翻。门是每列自己的事，不是这根轴的单位。）
+// 界 = 数据范围外扩到整桶：风羽画在桶心、自己还有宽度，界只到数据端点的话最外侧那根露不全。
+// 两根轴都**不设缩放下限**：两根风羽在时间上、高度上能挨多近，事先不知道。
 //
-// 独占空间模型：数据点 = 杆中点（旋转原点），风羽绕它转一圈扫出一个圆（半径 = 最远伸展 =
-//   kBarbReach × 杆长），取其外接正方形为「要求独占空间」，相邻不得干涉。
-//   两轴各算各的桶长 ⇒ 格子大概率不是正方（如 70×90）；**取较小的那条边**当正方形边长，
-//   风羽各向同性，短边放不下就是放不下。
-//   **留缝按比例不按绝对像素**（kBarbFill）：缩放时缝跟着一起放大，观感才稳。
-//   **而且留缝归绘制器、分桶只管切格子**——「独占空间」与「不重叠」不是两个约束，是一个。
-//   杆长 = 独占正方形 / (2·kBarbReach)（各向同性、与风向无关）。
+// 已知的观感代价：纵向放大到桶比门小、且门高差不是桶长的整数倍时，行距不均匀
+// （门高差 145 m、桶 64 m ⇒ 128 / 128 / 192 米交替）。这是公共桶的固有性质。
 //
-// 渲染：风速 → 羽毛分解（满羽 kFullFeatherSpeed=4m/s、半羽 kHalfFeatherSpeed=2m/s，
-//   ≥kMaxSpeed=24 即满羽 6 根并封顶）；颜色蓝→红随风速升高、≥kMaxSpeed 恒红。三个阈值是常量，
-//   **师兄档位表若有出入只改它们即可**。静风标记从前是个小空心圈，现在是同样大小的小方块
-//   （几何直出画不了圆；这个尺寸下看着一样）。
+// ── 独占空间 ─────────────────────────────────────────────────────────────────────
+// 数据点 = 杆中点（旋转原点）。风羽绕它转一圈扫出一个圆（半径 = kBarbReach × 杆长），
+// 取其外接正方形为「独占空间」，相邻不得干涉。
+//   · 两轴各算各的桶长 ⇒ 格子大概率不是正方（如 70×90）；**取较小的那条边**当正方形边长——
+//     风羽各向同性，短边放不下就是放不下。
+//   · **留缝按比例**（kBarbFill），不按绝对像素：缩放时缝跟着一起放大，观感才稳。
+//   · 留缝归绘制器、分桶只管切格子——「独占空间」与「不重叠」是同一个约束，不是两个。
+//
+// ── 渲染 ─────────────────────────────────────────────────────────────────────────
+// 风速 → 羽毛分解：满羽 kFullFeatherSpeed、半羽 kHalfFeatherSpeed，≥ kMaxSpeed 即满羽 6 根并封顶；
+// 颜色蓝 → 红随风速升高，≥ kMaxSpeed 恒红。**师兄的档位表若有出入，只改这三个常量。**
+// 颜色逐根不同，所以用逐顶点着色（QSGVertexColorMaterial），用不了底座的单色节点。
+// 粗线自己摊成三角形（RHI 下线宽恒按 1）。
 // ============================================================
 
 struct WindBarbConfig
@@ -108,17 +95,14 @@ class WindBarbItem final : public QuickChartItem
 {
     Q_OBJECT
 public:
-    // **格子政策交给基类**（2026-09-28）：一根风羽的独占方块下限、以及档位带宽。
+    // 格子政策（一根风羽的独占方块下限、档位带宽）交给基类，此后本类只问 binX / binY。
     explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
     {
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
-        // 缩放动画**开着**（基类默认即开，本类不覆写 animateZoom）。2026-09-25 曾因"跨档时
-        // 风羽成对并起来是硬切"一度关掉，**用户实看之后改回来**（ee69730）：坐标轴本身是
-        // 连续滑的，绝大部分视觉变化因此是渐变的，跨档那一下只是其中一瞬——比"整个画面
-        // 一步跳过去"好得多。
-        // ⚠ 2026-10-01 又被误关过一次（ce55732，次日恢复）：当时只读了基类那句没跟着更新的
-        // 旧注释，把"没人关它"当成了漏设。**陈的是那句注释，不是这里。**
+        // 缩放动画**开着**（不覆写 animateZoom），用户实看后定。桶长跨档那一下风羽成对并起来，
+        // 确实是硬切；但坐标轴本身是连续滑的，绝大部分视觉变化是渐变，跨档只是其中一瞬。
+        // ⚠ 别拿「跨档是硬切」当理由去关它：整个画面一步跳过去更糟。
         time_.assign(cfg_.maxColumns, 0.0);
         hMin_.assign(cfg_.maxColumns, 0.0);
         hMax_.assign(cfg_.maxColumns, 0.0);
@@ -164,37 +148,22 @@ public:
     }
 
 protected:
-
     // 全部风羽 = 一个逐顶点着色的几何节点（一次 draw call）
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
 private:
-    // ── 母矩阵：**两端各外扩到整桶**（2026-09-27 立，09-28 改成现问）──────────────────
-    // 界不能直接等于「最老那列到最新那列」：**风羽画在桶心、自己还有宽度**，而桶心可以比最后
-    // 一个时间戳晚半个桶 ⇒ 界只到时间戳的话，**拖到最右也露不全最后一根**。外扩到整桶之后
-    // 桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶（kBarbFill / 2），够。
-    //（这一条 09-25 与 09-27 两次实机撞到；80efe49 删「视口对齐格子」时把它连坐了——该死的
-    // 只是"视口对齐"，"界外扩"不该死。）
-    //
-    // **桶长按传进来的那个区间算**（2026-09-28 用户定，推翻 09-27 那版）。09-27 为了躲反馈环，
-    // 拿"全景下最坏那档桶长"当固定余量——不出 bug，但**观感差**：细缩放之后两端一直挂着一截
-    // 空白。现在桶长就是这一档真正在用的那个，余量恰好半个桶。
-    //
-    // **不成环的理由是「一趟不迭代」**：链是 区间 → 桶长 → 界 → 钳位，走完不回头。钳位可能把
-    // 区间改小，于是界"偏大了一点点"——那只是一点余量，而且**单调有界所以收敛**：
-    // f(跨度)=桶长 与 g(桶长)=界 都单调不减 ⇒ 缩放到头那点上 V(k+1) = min(1.25·V(k), E(V(k)))
-    // 单调不减；又 E ≤ 跨度 + 2·桶长 且 桶长 ≤ 2^kBandExp·1.25·E·kBarbCellMinPx/px
-    // ⇒ **E ≤ 1.30 × 数据跨度**，两三下就停。（回头重算才是环，见 80efe49 的提交信息。）
+    // ── 界：数据范围外扩到整桶，两根轴都走基类的共用口 ──────────────────────────────────
+    // 为什么要外扩：风羽画在桶心、自己还有宽度，而桶心可以比最后一个数据点靠外半个桶——界只到
+    // 数据端点的话，拖到头也露不全最外侧那根。外扩之后桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶
+    // （kBarbFill / 2），够。
+    // 桶长按**传进来的那个区间**算：用的就是这一档真正在画的桶长，余量恰好半个桶。
+    // 没数据 / 没布局时界立不住，原样交回（applyBounds 会跳过）。
     [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
         if (count_ <= 0 || !(hi > lo))
-            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（applyBounds 会跳过）
-        // 外扩到整桶走基类的共用口（2026-10-01 与角度图统一）。视口单位 = 秒。
-        return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo);
+            return {lo, hi};
+        return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo); // 最旧列 … 最新列
     }
-
-    // 纵向同一套：数据范围是环里各列 [最低门, 最高门] 的并集（见 lowest / highest），
-    // 外扩到整桶走基类的共用口。视口单位 = 米。
     [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
         if (count_ <= 0 || !(hi > lo))
@@ -202,21 +171,15 @@ private:
         return bucketedY(lowest(), highest(), hi - lo);
     }
 
-    // ── 满视口下的界宽：**缩放的上限**（2026-09-28）───────────────────────────────────
-    // 「满视口」= 假定视口恰等于**数据全幅**时的界。它只看数据与绘图区像素，**不看当前区间**
-    // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位，整条链上没有回头路。
-    //
-    // 桶长要问两次：第一次用数据全幅，第二次用"含了外扩的全幅"——外扩本身可能把跨度顶过一条
-    // 档位线。**这两问都只吃数据与像素、不吃视口**，所以它不是反馈、只是一个纯函数算两步。
-    // 残余：第二次之后仍可能差一档（粗估 ~1%），表现是满视口时最外侧那根被切掉一点。
+    // ── 满视口下的界宽：缩放的上限 ───────────────────────────────────────────────────
+    // 「满视口」= 假定视口恰等于**数据全幅**时的界。它只看数据与绘图区像素、**不看当前区间**
+    // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位。交 0 = 不设上限（capSpan 会跳过）。
     [[nodiscard]] double fullSpanX() const override
     {
         if (count_ <= 0)
-            return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
+            return 0.0;
         return bucketedFullSpanX(time_[slotAt(0)], time_[slotAt(count_ - 1)]);
     }
-
-    // 纵向同理：满视口 = 环里全部列的高度范围。
     [[nodiscard]] double fullSpanY() const override
     {
         return count_ <= 0 ? 0.0 : bucketedFullSpanY(lowest(), highest());
@@ -238,19 +201,17 @@ private:
         return ChartTicks::decimal(lo, hi, target);
     }
 
+    // 环序下标（0 = 最旧）→ 物理槽号
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
 
-    // ── 格宽档位：相邻两档相差 2^kBandExp 倍 ──────────────────────────────────────
-    // **这是 1:2 与 1:4 的唯一区别**（用户 2026-09-25 的判断，照此收敛成一个常量）：
-    // 改 kBandExp 一个数，档位间隔、像素带宽、格子数区间**全部自洽地跟着变**，别处不用动。
+    // ── 档位带宽：相邻两档相差 2^kBandExp 倍 ─────────────────────────────────────────
+    // 改这一个数，档位间隔、像素带宽、格子数区间**全部自洽地跟着变**，别处不用动：
     //   kBandExp = 1 ⇒ 档位 2 的幂，格子像素边长落在 [cellMin, 2·cellMin)，跨档频繁但幅度小
     //   kBandExp = 2 ⇒ 档位 4 的幂，落在 [cellMin, 4·cellMin)，跨档减半但一次 4 合 1
     // 代价：带宽越大，风羽尺寸在带内的摆幅越大（1:4 时 30~120 px），两轴独立取档时
     // 格子长宽比最坏也差这么多。
     static constexpr int kBandExp = 2;
 
-    // 桶长四处都走基类的 `binX/binY(单位数)`（2026-09-28 收上去）：格子的像素政策
-    // （下面这两个常量）在 ctor 里一次交给基类，此后本类只说"我要几个单位"。
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
     // 写一根风羽，返回写入的顶点数
@@ -270,34 +231,27 @@ private:
     static constexpr double kBarbReach = 0.8;
     static constexpr double kBarbLineWidth = 1.4; // 风羽线宽（像素）
 
-    // ── 可读性判据：一根风羽该占多大（2026-09-23 定）──────────────────────────────────
-    // 约束不是"整体看得见"，是**相邻两根羽毛要能分开**——那是最先糊掉的地方。推导：
+    // ── 可读性判据：一根风羽至少占多大 ─────────────────────────────────────────────────
+    // 约束不是"整体看得见"，是**相邻两根羽毛要能分开**——那是最先糊掉的地方。
     //   羽毛与杆的夹角 = atan(featherLen / skew) = atan(0.42 / 0.15) ≈ 70°，沿杆间距 0.15·杆长
     //   ⇒ 相邻羽毛的**垂直**间隔 d = 0.15·sin70°·杆长 ≈ 0.141·杆长。
     //   d ≥ 5 px 能「一眼数清六根」，d ≥ 3 px 才只是「勉强分辨两根」。
-    //
-    // **2026-09-25 实看之后下调到 30**（用户看实机画面定的：60 太稀、间距太大，预感减半仍可读）。
-    // 我看不到画面，这是**视觉判断，以看得见的人为准**。代价明码：
-    //   · 独占正方形在档位带内是 30~120 px ⇒ 杆长 18.75~75 ⇒ **d 恒 ≥ 2.6 px**；
-    //   · 也就是说**带的下端已经低于「数清六根」那条线**，落在「分辨得出两根」这一档。
-    //   · 换来的是风羽密度 ×4（两个方向各 ×2）。
-    // **嫌糊就调大这个数，嫌稀就调小**，60 是原来的值、40 是折中。别去动 kBarbReach 或羽毛几何。
+    // **30 是用户看实机画面定的**（视觉判断，以看得见的人为准）。它意味着：
+    //   · 独占正方形在档位带内是 30~120 px ⇒ 杆长 18.75~75 ⇒ d 恒 ≥ 2.6 px；
+    //   · 带的下端低于「数清六根」那条线，落在「分辨得出两根」这一档——换来的是风羽密度。
+    // **嫌糊就调大这个数，嫌稀就调小。** 别去动 kBarbReach 或羽毛几何。
     static constexpr double kBarbFootprintMinPx = 30.0;
 
-    // 留缝**按比例**不按绝对像素（用户 2026-09-23）：缩放时缝跟着一起放大，观感才稳；
-    // 给绝对值的话放大后风羽涨、缝不涨，看着就挤。格子里 kBarbFill 归风羽，余下均分到四周。
-    // **这不是「独占空间 + 间距」两个约束，是一个**：分桶只管切格子，格子里怎么留白归绘制器。
-    // 2026-09-25 由 0.85 提到 0.92（用户："提高占比，间距减小一些"）：留白从 15% 收到 8%。
+    // 格子里归风羽的比例，余下均分到四周当留白（0.92 是用户定的：留白 8%）。
+    // 按比例而不按绝对像素：缩放时缝跟着一起放大；给绝对值的话放大后风羽涨、缝不涨，看着就挤。
     static constexpr double kBarbFill = 0.92;
 
-    // 桶的像素边长下限 = 独占正方形下限 / 占比。桶宽取「≥ 此值的最小 2^kBandExp 的幂」⇒ 实际恒落在
-    // [kBarbCellMinPx, 2^kBandExp·kBarbCellMinPx) 这个**档位带**里 ⇒ 风羽尺寸随之在 [30, 120) 连续变化（kBandExp = 2 ⇒ 带宽 4 倍）。
-    // 「缩小到阈值就合并、放大到阈值就解体」不必单独写，它是这个式子的结果。
+    // 桶的像素边长下限 = 独占正方形下限 / 占比。它与 kBandExp 一起在 ctor 里交给基类当格子政策。
     static constexpr double kBarbCellMinPx = kBarbFootprintMinPx / kBarbFill; // ≈ 32.6
 
     WindBarbConfig cfg_;
 
-    // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据模型」）。
+    // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据」）。
     std::vector<double> time_; // W    每列时刻（秒）
     std::vector<double> hMin_; // W    每列 0 号门（最低）的高度（米）
     std::vector<double> hMax_; // W    每列末门（最高）的高度（米）
@@ -368,7 +322,7 @@ inline int WindBarbItem::writeSegmentColored(QSGGeometry::ColoredPoint2D *v, con
     return 6;
 }
 
-// 与从前的 drawBarb 逐行同构，只是把 painter->drawLine 换成写顶点。
+// 一根风羽 = 杆 + 若干羽毛（或静风标记），每样都是一段粗线。
 inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double x, const double y,
                                    const double speed, const double dirDeg, const double sizePx)
 {
@@ -387,7 +341,7 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
     n += writeSegmentColored(v + n, x - ux * halfLen, y - uy * halfLen, x + ux * halfLen, y + uy * halfLen, half,
                              color);
 
-    // 静风：小方块（从前是小空心圈，这个尺寸下看着一样），无羽毛
+    // 静风：小方块，无羽毛（几何直出画不了圆；这个尺寸下与小空心圈看着一样）
     if (speed < kHalfFeatherSpeed * 0.5)
     {
         const double r = sizePx * 0.12;
@@ -428,7 +382,7 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
 
 inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QRectF &plot)
 {
-    // ── 取（必要时新建）逐顶点着色的几何节点 ──
+    // 取（必要时新建）逐顶点着色的几何节点
     while (clip->childCount() <= firstIndex)
     {
         auto *fresh = new QSGGeometryNode;
@@ -463,30 +417,19 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     if (!(span > 0.0) || !(ySpan > 0.0))
         return nothingToDraw();
 
-    // ── 分桶：两轴各算各的，桶长都是「2 的幂」且**锚在绝对零点**（2026-09-23 用户定）──────────
-    // 为什么是 2 的幂（而不是像素预算直接除出来的任意值）：桶因此**嵌套**——跨一档，每桶精确
-    // 裂成两桶 / 两桶精确并成一桶，显示的那批数据是上一档的细化，不重新洗牌 ⇒ 缩放丝滑。
-    // 为什么锚在绝对零点（时间锚 epoch、高度锚 0 米）：桶边界不随视口走 ⇒ **平移不抖**。
-    // 取「像素宽 ≥ kBarbCellMinPx 的最小 2^kBandExp 的幂」⇒ 桶宽恒落在档位带内（见 kBarbCellMinPx）。
-    // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
-    // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
+    // 桶长按**当前视口**现算，两轴各算各的（规则见文件头「抽稀」）。视口不对齐格子，两端那格被
+    // 裁掉一部分是常态，交给裁剪节点收拾——换来的是缩放严格跟鼠标、平移严格跟手。
     const double binSec = binX(span); // 视口单位 = 秒
-    const double binM = binY(ySpan);  // 视口单位 = 米；**所有列共用这一个桶长**（见文件头）
+    const double binM = binY(ySpan);  // 视口单位 = 米
     const auto timeBinOf = [&](const double t) { return std::floor(t / binSec); };
 
-    // ── 选列：**每桶留首列**，由公用的 ChartThinning::thinIrregular 做 ─────────────────
-    // **按桶边界取、不按视口边界取**（2026-09-25 修）。原来是「第一个 time ≥ xAxis_.lo 的列」，
-    // 那样最左那个半截露出来的桶，它的"首值"是被视口边界切出来的那一列 ⇒ **向右拖动时左边
-    // 新露出来的风羽会一直变**（xAxis_.lo 一动 c0 就换人）。按桶切之后，选中哪几列
-    // **只由数据与桶长决定、与视口位置无关** —— 这正是「桶锚绝对零点」要买的性质。
-    // 视口外的列由 thinIrregular 钳进左右两个哑桶，下面那道交叠判据会把它们筛掉。
-    // **空桶不画**：没数据就没风羽，别让插值冒充实测。
+    // 选列：每桶留首列。**按桶边界取、不按视口边界取**——选中哪几列只由数据与桶长决定，与视口
+    // 位置无关（按视口边界取的话，拖动时最边上那个半截桶的"首列"会随视口一直换人）。
+    // 视口外的列被钳进左右两个哑桶，下面那道交叠判据会把它们筛掉。
     ChartThinning::thinIrregular(
         count_, [&](const int c) { return time_[slotAt(c)]; }, xAxis_.lo, xAxis_.hi, binSec, 1, binPick_);
 
-    // 格子 = 横桶宽 × 纵桶高，两者各算各的、**大概率不等**（如 70×90）。
-    // **取较小的那条边**当正方形边长——风羽各向同性，短边放不下就是放不下。
-    // 格子里 kBarbFill 归风羽、余下留白：**留缝归绘制器，分桶只管切格子。**
+    // 一根风羽的尺寸：格子取两轴中较小的那条边，其中 kBarbFill 归风羽（见文件头「独占空间」）。
     // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
     const double cell = std::min(binSec * plot.width() / span, binM * plot.height() / ySpan);
     const double footprint = std::max(1.0, cell * kBarbFill);
@@ -496,12 +439,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     const double halfX = footprint * 0.5 * span / plot.width();
     const double halfY = footprint * 0.5 * ySpan / plot.height();
 
-    // **判据是「图元与视口有交叠」，不是「桶心在视口内」**（2026-09-25 用户定）：
-    // 原来按桶心判，于是拖动时边上那根风羽先被裁剪节点越切越少，等桶心一越界就**整根蒸发**
-    // ——看着是"消失到一半后突然没了"。改成判交叠之后，越界的那根照画，由 QSGClipNode
-    // 把露在外面的部分裁掉，于是**滑出去是连续的**。多画的那一两根全在裁剪区外，不占像素。
-    // **视口从不对齐格子**（同日用户定：那个约束没必要，这里本来就支持画半截），所以两端那格
-    // 被裁掉一部分是常态——它换来的是缩放严格跟鼠标、平移严格跟手。
+    // **判据是「图元与视口有交叠」，不是「桶心在视口内」**：按桶心判的话，拖动时边上那根先被裁剪
+    // 节点越切越少、桶心一越界就整根蒸发；判交叠则越界的那根照画，由 QSGClipNode 裁掉露在外面的
+    // 部分，滑出去是连续的。多画的那一两根全在裁剪区外，不占像素。
     binPick_.erase(std::remove_if(binPick_.begin(), binPick_.end(),
                                   [&](const int c) {
                                       const double mid = (timeBinOf(time_[slotAt(c)]) + 0.5) * binSec;
@@ -512,14 +452,9 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         return nothingToDraw();
 
     // ── 把这一帧要画的风羽逐根走一遍 ─────────────────────────────────────────────────
-    // 数顶点与写顶点**共用这一个遍历**：两趟必须选中同一批风羽，各写一遍筛选就是缓冲区溢出的引信。
-    //
-    // 横向：画在**桶心时刻**，不是这一列自己的时刻——否则同桶落在两端的两列会挨在一起画，独占
-    // 空间就破了。纵向同一套办法：这一列的各门按自己的高度网格落进**公共的**高度桶，每桶取首门
-    // 的值、画在**桶心高度**（首值 + 规范化到桶心 + 与视口不交叠不画）。各列的网格对不齐没关系，
-    // 落进同一个桶的就画在同一行。
-    // ⚠ 形参别叫 emit：Qt 把它定义成了空宏，形参名和那次调用会一起被吃掉——编得过、一根不画
-    //（2026-10-02 当场踩到，离屏探针抓出来的）。
+    // 数顶点与写顶点**共用这一个遍历**：两趟必须选中同一批风羽，筛选各写一遍就是缓冲区溢出的引信。
+    // 每一列：横向画在桶心时刻；纵向把这一列的各门（规整序列：第 k 门在 low + k·gate）落进公共的
+    // 高度桶，每桶取首门的值、画在桶心高度。
     const auto eachBarb = [&](auto &&visit) {
         for (const int c : binPick_)
         {
@@ -528,7 +463,6 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
                 xAxis_.toPixel((timeBinOf(time_[slot]) + 0.5) * binSec, plot.left(), plot.right());
             const double low = hMin_[slot];
             const double gate = H > 1 ? (hMax_[slot] - low) / (H - 1) : 1.0; // 这一列的门高差
-            // 规整序列（第 k 门在 low + k·gate）⇒ 不必逐个比高度，按桶反解下标。
             ChartThinning::thinRegular(low, gate, H, yAxis_.lo, yAxis_.hi, binM, gatePick_);
             const size_t base = static_cast<size_t>(slot) * H;
             for (const int k : gatePick_)
@@ -544,13 +478,13 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         }
     };
 
-    // ── 第一趟：数顶点 ──
+    // 第一趟：数顶点
     int vertices = 0;
     eachBarb([&](double, double, const float s, float) { vertices += barbUnits(s) * 6; });
     if (vertices == 0)
         return nothingToDraw();
 
-    // ── 第二趟：写顶点 ──
+    // 第二趟：写顶点
     if (geometry->vertexCount() != vertices)
         geometry->allocate(vertices);
     geometry->setDrawingMode(QSGGeometry::DrawTriangles);
@@ -565,20 +499,17 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 }
 
 // ============================================================
-// WindBarbChart —— 图的 QObject 面（给 QML 用），**没有控件条了**
+// WindBarbChart —— 图的 QObject 面（给 QML 用）
 //
-// 上层只造出来摆位、把 worker 的风廓线信号接到 appendColumn。
-//
-// **三个旋钮已全部删除**：
-//   ·「最多风羽」2026-09-23 —— 密度不再是人填的量，由绘图区像素现推（见 kBarbFootprintMinPx）；
-//   ·「时间窗」「高度范围」2026-09-24 —— 它们与滚轮缩放 / 拖动在抢同一份活。留着更糟：
-//     时间窗把全幅掐成「最近 N 分钟」，于是环里明明存着 24 小时，用户拖两下就以为到头了。
-// 视图怎么看归手势（滚轮缩放 / 拖动平移 / 双击复位），数据全幅归数据。**各归各的，没有第三方。**
+// 上层只把它造出来摆位、把 worker 的风廓线信号接到 appendColumn。
+// **没有控件条**：密度由绘图区像素现推（见 kBarbFootprintMinPx）；视图怎么看归手势（滚轮缩放 /
+// 拖动平移 / 双击复位），数据全幅归数据。时间窗、高度范围这类旋钮与手势抢同一份活，还会把全幅
+// 掐短——环里明明存着 24 小时，用户拖两下就以为到头了。
 // ============================================================
 class WindBarbChart final : public QObject
 {
     Q_OBJECT
-    // ── QML 面：只剩绘图区一件，怎么摆归 qml/BarbView.qml ──
+    // QML 面：只有绘图区一件，怎么摆归 qml/BarbView.qml
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
 public:
     explicit WindBarbChart(const WindBarbConfig &cfg, QObject *parent = nullptr)
@@ -590,8 +521,8 @@ public:
 
     [[nodiscard]] QQuickItem *item() const { return barb_; }
 
-    // [主] 一轮风廓线到达（worker 信号经队列连接到此）：追加列 + 重报数据全幅。
-    // 入参是本轮完成时刻的 QDateTime；时间轴以「秒数」为键，转换在此一处完成。
+    // [主] 一轮风廓线到达（worker 信号经队列连接到此）。
+    // 入参是本轮完成时刻的 QDateTime；时间轴的视口单位是 epoch 秒，转换在此一处完成。
     void appendColumn(const QDateTime &time, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
