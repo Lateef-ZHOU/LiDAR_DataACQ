@@ -187,7 +187,7 @@ private:
     {
         if (count_ <= 0 || !(hi > lo))
             return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（applyBounds 会跳过）
-        // 外扩到整桶走基类的共用口（2026-10-01 与角度图统一）。原生单位 = 秒。
+        // 外扩到整桶走基类的共用口（2026-10-01 与角度图统一）。视口单位 = 秒。
         return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo);
     }
 
@@ -479,7 +479,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // 桶长按**当前视口**现算。视口不对齐格子（2026-09-25 用户定：那个约束没必要，绘制本来
     // 就支持半截风羽），所以两端那格被裁掉一部分是正常的，交给裁剪节点收拾。
-    const double binSec = binX(span); // 原生单位 = 秒
+    const double binSec = binX(span); // 视口单位 = 秒
     const auto binOf = [&](const double t) { return std::floor(t / binSec); };
 
     // ── 选列：**每桶留首列**，由公用的 ChartThinning::thinIrregular 做 ─────────────────

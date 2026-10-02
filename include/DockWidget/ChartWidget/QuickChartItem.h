@@ -454,7 +454,7 @@ protected:
     [[nodiscard]] double binY(const double unitsInView) const { return binFor(unitsInView, plotRect().height()); }
 
     // ── 界的统一算法：**把 [t0, t1] 外扩到整桶** ─────────────────────────────────────
-    // **基类不解释这三个 double 是什么单位**——秒、门下标、度都行，它只做算术。
+    // **基类不解释这三个 double 是什么单位**——秒、门格、度都行，它只做算术。
     // 这与绘制那条是同一个态度：基类按比例把数据坐标算成像素就丢给子类，解释仍归子类。
     // 于是「外扩方式」统一，而「报什么、怎么换算成物理量」各子类自己定（用户 2026-10-01）。
     //
@@ -486,7 +486,7 @@ protected:
         return {lo, hi > lo ? hi : lo + bin}; // 只有一个图元时给个非零跨度，免得轴退化
     }
 
-    // 横轴便利口：桶长走横轴的格子政策。原生单位由子类定（两家都是秒）。
+    // 横轴便利口：桶长走横轴的格子政策。视口单位由子类定（两家都是秒）。
     [[nodiscard]] std::pair<double, double> bucketedX(const double t0, const double t1,
                                                       const double unitsInView) const
     {
