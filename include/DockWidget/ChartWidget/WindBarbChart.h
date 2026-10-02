@@ -97,18 +97,17 @@ class WindBarbItem final : public QuickChartItem
     Q_OBJECT
 public:
     // **格子政策交给基类**（2026-09-28）：一根风羽的独占方块下限、以及档位带宽。
-    // 缩放不走过渡动画：桶长是 2 的幂，中途跨档时风羽成对并起来是**硬切**，
-    // 动画只会把这个突变拖长、更显眼（理由全文见基类 animateZoom 的注）。
-    [[nodiscard]] bool animateZoom() const override { return false; }
-
     explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
     {
         xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
-        // 缩放动画**开着**（基类默认即开）。2026-09-25 曾因"跨档时风羽成对并起来是硬切"
-        // 一度关掉，实看之后改回来：坐标轴本身是连续滑的，绝大部分视觉变化因此是渐变的，
-        // 跨档那一下只是其中一瞬——比"整个画面一步跳过去"好得多。
+        // 缩放动画**开着**（基类默认即开，本类不覆写 animateZoom）。2026-09-25 曾因"跨档时
+        // 风羽成对并起来是硬切"一度关掉，**用户实看之后改回来**（ee69730）：坐标轴本身是
+        // 连续滑的，绝大部分视觉变化因此是渐变的，跨档那一下只是其中一瞬——比"整个画面
+        // 一步跳过去"好得多。
+        // ⚠ 2026-10-01 又被误关过一次（ce55732，次日恢复）：当时只读了基类那句没跟着更新的
+        // 旧注释，把"没人关它"当成了漏设。**陈的是那句注释，不是这里。**
         time_.assign(cfg_.maxColumns, 0.0);
         speed_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins,
                       std::numeric_limits<float>::quiet_NaN());
