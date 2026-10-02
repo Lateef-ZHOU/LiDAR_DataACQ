@@ -20,7 +20,7 @@
 // clang-format on
 
 // ============================================================
-// PcapProtocol.h — 网络协议词汇底座（自下而上）+ 数采设备信息 / 枚举：
+// PcapProtocol.h — 网络协议词汇底座（自下而上）+ 网卡信息 / 枚举：
 //   ① 字面量值对象 MAC / IPv4——继承 QByteArray（与帧同底座、全线同货币；存储即线上序），
 //      解析/格式化/判空的唯一实现点；
 //   ② OSI 帧族——层级间继承、层级内分支并列、final 收口：EtherFrame（基座）→ ARP 分支
@@ -198,7 +198,7 @@ public:
     }
 
     // ── any 皮：any-able 字段以 std::optional 表达"未申告"。nullopt = 不约束，贡献恒真、
-    // 子句省略；有值即解包转发——分派仍归四裸重载的重载决议（签名直接 optional 化被否：
+    // 子句省略；有值即解包转发——分派仍归四裸重载的重载决议（四裸重载自己不直接收 optional：
     // 裸整型对三个 optional 数值版三路可转 = 重载歧义）。
     template <typename V>
     [[nodiscard]] static Filter match(const int offset, const std::optional<V> &value)

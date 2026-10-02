@@ -27,8 +27,8 @@ using DataCallback = std::function<void(const QByteArray &data, RxTime at)>;
 //   · Drop：静默丢弃（不认识的种类 / 纯副作用支 / 半帧未齐 / 垫底）。
 //   · exit（正交附带）：本帧裁定断开连接——dispatch_ 把它作返回值交 connLoop，见 true
 //     即自断收 clean。**管线已通、只缺生产者**：Sink 的 bool 返回型、两个 connLoop 的
-//     `if (sink(...)) 自断` 都在位，至今无任何 onRX 产出过 exit=true（2026-09-02 全栈复核）。
-//     刻意留任：它是真协议概念（对位 netfilter 的连接级裁决），且删了要动 Sink 签名与两个
+//     `if (sink(...)) 自断` 都在位，而全栈目前没有任何 onRX 产出 exit=true。
+//     刻意留着：它是真协议概念（对位 netfilter 的连接级裁决），且删了要动 Sink 签名与两个
 //     connLoop，将来加回来成本高于留着。
 struct RXRuling
 {
@@ -52,10 +52,9 @@ struct RXRuling
 //   · Drop：拒发（组不出合法帧，如词长非法；未连接不归裁决口判——判空与喊话在 connSend），
 //     send 一律报败。
 //   默认 {Drop} = 拒发报败（安全缺省，`return {}` 即此）。
-// **不设 ok 位**：曾有一枚 `bool ok` 想表达"申告性吞帧不算错"，但全栈四个产出点清一色
-// `{Encode, true}`、拒发路清一色默认 `{Drop, false}`——ok 完全由 act 决定，是同一份账的第二
-// 本。二者一旦打架谁也说不清以哪本为准（同 WaitStatus 被处决的理由）。真需要"吞了但算成功"
-// 那天再加，且那时它必须有自己的 Act 名字（如 Swallow），而不是给 Drop 挂一枚修饰位。
+// **不设 ok 位**：成败完全由 act 决定（Encode = 实发结果、Drop = 报败），再挂一枚 `bool ok`
+// 就是同一份账的第二本——二者一旦打架谁也说不清以哪本为准。真需要"吞了但算成功"那天再加，
+// 且那时它必须有自己的 Act 名字（如 Swallow），而不是给 Drop 挂一枚修饰位。
 struct TXRuling
 {
     enum Act
@@ -218,10 +217,10 @@ private:
                 break;
             h = connOpen(params_); // 环尾重建：失败不弃——下轮 L 门跳过，再等再试
         }
-        // **先下架再告知**（2026-09-21）：收口的 reset 原先排在告知之后，于是"用户点断开"那条
-        // 路（验票 break，句柄仍在）发出 connectionChanged(false) 时 isOpen 还是真的。
-        // 上层如今把连接态做成**现问**（DeviceBase::status 收到事件就问 isOpen），那一拍的真假
-        // 便成了正确性问题，不再只是个先后。调成与首连对称：上架先于发射、下架先于告知。
+        // **先下架再告知**：收口的 reset 必须排在告知之前。上层把连接态做成**现问**
+        // （DeviceBase::status 收到事件就问 isOpen），若"用户点断开"那条路（验票 break，句柄仍在）
+        // 发出 connectionChanged(false) 时句柄还在架，那一拍问到的就是"还连着"。
+        // 与首连对称：上架先于发射、下架先于告知。
         h.reset(); // 验票 break 路径句柄仍在，在此放（其余路径已 reset，幂等）
         log_.post("设备连接断开");
         connectionChanged(false);

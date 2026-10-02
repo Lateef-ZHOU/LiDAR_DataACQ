@@ -12,10 +12,9 @@
 // ============================================================
 // SerialHandle.h — 串口这条**连接机制**（Params + Conn + Handle 一文件，对仗 PcapHandle.h）：
 // SerialParams + SerialConn → SerialHandle（conn 四口 + onRX 成帧 + onTX 信封）。
-// **文件名 2026-09-06 由 SerialDevice.h 改来**，理由同 PcapHandle.h：本文件无一个 Device，
-// 而"Device"接下来专指设备族（GmbDevice / DaqDevice）。
-// 运动参数不在本文件——那是型号的事，见 sqafGMB/SqafDevice.h 的 SqafMoveMeta。
-// SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（UI/协议词汇不拖设备栈
+// 本文件里一个 Device 都没有，装的全是 Handle：「Device」专指设备族（GMBDevice / DAQDevice）与官邸。
+// 运动参数不在本文件——那是型号的事，见 sqafGMB/SqafRunSide.h 的 SqafMoveMeta。
+// SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（界面 / 协议词汇不拖设备栈
 // 重依赖）。
 // ============================================================
 
@@ -128,7 +127,7 @@ public:
     ~SerialHandle() override { stop(); } // 析构纪律：对象完整期 join（基类 dispatch 调纯虚裁决，join 前对象必须完整）
 
 Q_SIGNALS:
-    // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射）：唯一消费者 = UI 装饰。
+    // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射）：消费者 = Device::onConnectionChanged。
     void connectionChanged(bool connected) override;
 
 private:
@@ -210,7 +209,7 @@ private:
     //     上抛恒为恰一完整已过关帧，不裹尾。
     // 协议数字唯一住协议层：定长/帧头/校验和全在 PelcoFrame::kindOf 一口，本口零协议知识；
     // 进料粒度可以是 1 字节，组帧对读法零假设。缓冲住 conn（本官邸零成员）。
-    // **到料时刻随头字节走**（2026-09-28）：`at` 是本块料的时刻，而上层要的是**帧首字节**的时刻。
+    // **到料时刻随头字节走**：`at` 是本块料的时刻，而上层要的是**帧首字节**的时刻。
     // 三支里凡是换掉 buffer[0] 的（空缓冲进料 / 左移 / 摘帧后余料），都把 headAt 重盖成当下——
     // 见 SerialConn::headAt 的长注：不反推波特率，只认观测。
     [[nodiscard]] RXRuling onRX(const QByteArray &chunk, const RxTime at, std::shared_ptr<SerialConn> conn) override
@@ -247,14 +246,8 @@ private:
 };
 
 // ============================================================
-// 本文件到此为止 = **串口族的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX
-// 信封），既无族根设备别名，**也无族级运动参数**。
-// 原先住在此处的 SerialMoveMeta 已迁 sqafGMB/SqafDevice.h 并更名 SqafMoveMeta——理由同
-// PcapAcqMeta 那笔（见 PcapHandle.h 尾注）：族根别名一退役，"传什么参数"就归各型号自己定，
-// 族级身份是别名强加的。本族目前只有 sqaf 一台设备，那份参数从来就只有它在用。
-// 原 `using SerialDevice = Device<SerialHandle, SerialMoveMeta>` 已退役：模板层改按**型号
-// 规格**参数化（Device<HandleT, SpecT>）后，族级别名的 SpecType 只能是族级的，而规格是值
-// 持有（下传派生即切片）——run 遂不可能经族基启动。故族基名对调用面已无用武之地：官邸
-// SqafDevice 继承 GMBDevice<SerialHandle>（机制层实参为族级 GMBCollector，2026-09-16），调用面持具体官邸引用。
-// 型号知识仍不外泄（UI 只说意图）：走官邸的 send* 直发与族口 collectorFor 造斗，见 sqafGMB/SqafDevice.h。
+// 本文件到此为止 = **串口的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX 信封）。
+// 既无族根设备别名，也无族级运动参数：「传什么参数」归各型号自己定（本机制目前只有 sqaf 一台
+// 客户，见 sqafGMB/）。官邸 SqafDevice 继承 GMBDevice<SerialHandle>；型号知识不外泄（界面只说
+// 意图）：走官邸的 send* 直发与族口 collectorFor 造斗。
 // ============================================================

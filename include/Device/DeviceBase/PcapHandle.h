@@ -13,13 +13,11 @@
 // ============================================================
 // PcapHandle.h — 以太/IP/UDP 这条**连接机制**（Params + Conn + Handle 一文件）：
 //   PcapParams → PcapHandle（Handle<PcapParams, PcapConn> 具体类：conn 四口 + RX/TX 两裁决
-//   + ARP 学习）。采集词汇不在本文件、也不在本目录——见 Device/Acq/。
-// **文件名 2026-09-06 由 PcapDevice.h 改来**：本文件里一个 Device 都没有，装的全是 Handle。
-// 旧名源自"族根别名 PcapDevice 曾住这儿"，那个别名退役后名字就只剩误导——而"Device"这个词
-// 接下来要专指**设备族**（GmbDevice / DaqDevice），撞名会真的混淆分层。
-// 通用行为在 Handle<>（HandleBase.h），本文件具体类很薄故合并一文件。
-// NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（UI 组合框轻量入口，不拖设备栈重依赖）。
-// 本层对 UI 零认知：连断由 Dock 经 Device 代理 open/close。
+//   + ARP 学习）。采集卡族的东西不在本文件、也不在本目录——见 Device/DAQ*.h 与 Device/Acq/。
+// 本文件里一个 Device 都没有，装的全是 Handle：「Device」专指设备族（GMBDevice / DAQDevice）
+// 与官邸。通用行为在 Handle<>（HandleBase.h），本文件具体类很薄故合并一文件。
+// NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（界面下拉的轻量入口，不拖设备栈重依赖）。
+// 本层对界面零认知：连断由官邸接到 Device 的 open / close。
 // ============================================================
 
 // ============================================================
@@ -31,7 +29,7 @@
 class PcapParams
 {
 public:
-    // 本机网卡一体：NetworkInterfaceInfo 本就是网卡名 + 本机 MAC 的一对（UI 组合框直接
+    // 本机网卡一体：NetworkInterfaceInfo 本就是网卡名 + 本机 MAC 的一对（网卡枚举直接
     // 给出）——host.pcapDeviceName 开卡、host.macAddress 作组包 srcMAC / ARP 应答身份。
     NetworkInterfaceInfo host;
     IPv4 hostIPv4;          // 本机 IP（过滤 / 组包 srcIP——网卡框不带 IP，仍单列）
@@ -40,21 +38,21 @@ public:
     quint16 hostPort = 0;   // 本机 UDP 端口（过滤 / 组包）
     quint16 devicePort = 0; // 对端 UDP 端口（过滤 / 组包）
 
-    // ── 读取政策（2026-09-28）：纯开卡材料，**协议件不读**，界面也不给编辑 ──────────
-    // 这两个数把"延迟"与"丢包"之间的取舍明码摆出来，**按设备族定，不设全局默认**：
+    // ── 读取政策：纯开卡材料，**协议件不读**，界面也不给编辑 ──────────
+    // 这两个数把"延迟"与"丢包"之间的取舍明码摆出来，**按设备族定**（下面两个成员初值只是
+    // 占位：唯一的构造点 PcapNetworkCard::requestConnect 总是显式填）：
     //   · readTimeout = 内核定时唤醒间隔（pcap 的 to_ms）。内核攒够 mintocopy 或等到这个
     //     时限才把包交给我们 ⇒ **每个包在内核里要白等 0 ~ readTimeout**，是确定性锯齿而非
-    //     随机噪声。100 ms 时铭辰的 100 Hz 上行会 11 个一批交付、盖上几乎相同的时间戳。
+    //     随机噪声。100 ms 时铭辰的 100 Hz 上行会 11 个一批交付、盖上几乎相同的时间戳
+    //     （实测 113 ms 的团簇 100% 来自它）。
     //   · kernelBufferBytes = 内核环形缓冲的**容量**。它**不参与交付条件**（交付看
     //     mintocopy ‖ 超时，见上），只决定"满之前能藏多深的积压、满之后开始丢"。
     //
-    // **两个旋钮是正交的**（2026-10-01 用户点破，推翻 09-28 的一条判断）：**降延迟靠更
-    // 频繁地唤醒，防丢包靠更大的环**，不必互换。当时写的"调小缓冲 = 把静默延迟换成可见
-    // 丢包"作为一般道理成立，但它的前提是**消费端被限速**才会把积压长久捂住；本链的消费端
-    // 是 worker 线程跑 pcap_loop、没有任何节拍，吞吐远高于包率，卡顿后的积压是毫秒级排空的。
-    // 所以当初把云台环从 1 MB 砍到 64 KB，一毫秒延迟都没省——实测也印证了这点：113 ms 的
-    // 团簇 100% 来自 to_ms = 100。2026-10-01 遂改回 1 MB，唤醒仍保持 20 ms。
-    //（别把"积压是守恒量"那条搬到这儿——它说的是被事件循环限速的**主线程队列**。）
+    // **两个旋钮是正交的**（用户定）：**降延迟靠更频繁地唤醒，防丢包靠更大的环**，不必互换。
+    // ⚠ 别为了降延迟去调小环："调小缓冲 = 把静默延迟换成可见丢包"只在**消费端被限速**、积压
+    // 会被长久捂住时才成立；本链的消费端是 worker 线程跑 pcap_loop、没有任何节拍，吞吐远高于
+    // 包率，卡顿后的积压是毫秒级排空的——砍环一毫秒延迟都省不下，白挨丢包风险。
+    //（"积压是守恒量"那条说的是被事件循环限速的**主线程队列**，别搬到这儿。）
     //
     // **两个数都住族基**（GMBDeviceBase / DAQDeviceBase 的 kPcap*）：由流量形状决定，
     // 与型号无关。云台族"小包恒速"、采集卡族"整帧爆发"，取舍恰好相反。
@@ -86,7 +84,7 @@ struct ArpState
 };
 
 // ============================================================
-// PcapConn — 数采连接对象（pcap_t 是 C 不透明类型装不下字段，仿 SerialConn 包一层）。
+// PcapConn — 网口连接对象（pcap_t 是 C 不透明类型装不下字段，仿 SerialConn 包一层）。
 // 三类数据定型——并发契约写进类型：
 //   ① 设备指针 const（拆解知识唯一住删除器 close = pcap_close + delete）；
 //   ② 构建器参数 const = 整份 PcapParams（connOpen 一次性拷入，onRX/onTX 取材于
@@ -116,7 +114,7 @@ struct PcapConn
 };
 
 // ============================================================
-// PcapHandle — 数采协议栈具体类：conn 四口（机制）+ RX/TX 两裁决（政策）+ ARP 学习，
+// PcapHandle — 网口协议栈具体类：conn 四口（机制）+ RX/TX 两裁决（政策）+ ARP 学习，
 // 本官邸零可变成员（学习态全在 conn->arp）。
 // BPF 谓词衍生归本类：唯一消费者 = connOpen 的 pcap_compile，组装知识随消费点。
 // ARP 探测：onTX 遇对端 MAC 未知即 CAS 暂存报文 + 借 Encode 支发探测（sendto 语义：受理
@@ -288,10 +286,10 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
     // 三件事：开卡 + 装滤 + 把 policy 配置拷进 conn。句柄一到手即交删除器接管——此后任何
     // 失败路径 return 空，删除器 PcapConn::close 自清 pcap_t。
     //
-    // **2026-09-28 从 pcap_open_live 换成 create/activate 两段式**，唯一理由：`pcap_open_live`
-    // 把 to_ms 写死在实参里、**根本不暴露内核缓冲大小**，于是全仓所有设备共用一套"100 ms
-    // 唤醒 + 1 MB 缓冲"的隐含政策。而这套政策对两族的代价是反的：采集卡不怕延迟怕丢帧，
-    // 云台不怕丢一两格怕慢半拍。两段式才有地方各表各的（见 PcapParams 那两员）。
+    // **用 create / activate 两段式而不用 pcap_open_live**：后者把 to_ms 写死在实参里、**根本不
+    // 暴露内核缓冲大小**，全仓所有设备就只能共用一套"100 ms 唤醒 + 1 MB 缓冲"的隐含政策。而
+    // 这套政策对两族的代价是反的：采集卡不怕延迟怕丢帧，云台不怕丢一两格怕慢半拍。两段式才有
+    // 地方各表各的（见 PcapParams 那两员）。
     char errbuf[PCAP_ERRBUF_SIZE];
     pcap_t *raw = pcap_create(params.host.pcapDeviceName.toLocal8Bit().constData(), errbuf);
     if (!raw)
@@ -320,22 +318,10 @@ inline std::shared_ptr<PcapConn> PcapHandle::connOpen(const PcapParams &params)
 }
 
 // ============================================================
-// 本文件到此为止 = **数采族的连接机制**（PcapHandle 四原语 + RX/TX 裁决 + ARP 学习），
-// 既无族根设备别名，**也无族级 run 参数**。
-// 原先住在此处的 PcapAcqMeta / ProfilePhase 已于 2026-09-04 迁出，走了三步：先下放 hfnlDAQ
-// （判据"同族第二张卡 LidarQ 压根没用它"），当日 LidarQ 要做同一件事后升回族级独立文件，
-// 最后落到 **Device/Acq/**——因为**连接机制与设备族是两根不同的轴**：紧随其后的 mcztGMB
-// 是走同一套 pcap/UDP 的**云台**，采集词汇若挂在连接层上，等于要求一台云台认识落盘会话
-// 标签与风廓线相位。（这两根轴谁都没能拿到目录层：2026-09-06 重排后目录按活跃度分，见
-// CMakeLists 的 Device 栈头注。）三步都没有搬回本文件：**族级词汇有资格存在，不等于该
-// 由连接层保管**；而"族"本身也得先问清是按什么分的族。至于当初它为何是病：族根别名一在，族里
-// 每台设备的 run 参数被迫同型，"族级"是别名强加的身份；（那个 AcqMeta 结构体本身已于
-// 2026-09-05 处决——参数与产物一并归收集器，详见各卡收集器类注。）
-// 而各卡独有的运行参数（如国实卡 durationSec）留在自家收集器，不上族级。
-// 原 `using PcapDevice = Device<PcapHandle, PcapAcqMeta>` 这个**类型别名**已退役（与本文件
-// 改名是两件事），理由同 SerialHandle.h：模板层按型号收集器参数化后，族基的收集器型只能是
-// 族级的，值持有即切片，run 不可能经族基启动。
-// 每张卡一个型号夹（运行侧 + 官邸），官邸 final 直接继承 Device<PcapHandle, 自家收集器>：
-// 命令 / 时限 / 攒料判齐 / 造下一只都在收集器，投帧归官邸。两卡同连 = 两个官邸实例并存
-// （各自独立 BPF 过滤）。范本见 hfnlDAQ/HfnlDevice.h。
+// 本文件到此为止 = **网口的连接机制**（PcapHandle 四原语 + RX/TX 裁决 + ARP 学习）。
+// 既无族根设备别名，也无族级 run 参数：**连接机制与设备族是两根不同的轴**——走同一套
+// pcap/UDP 的既有采集卡（hfnlDAQ / lidarqDAQ）也有云台（mcztGMB），采集词汇若挂在连接层上，
+// 等于要求一台云台认识落盘会话与风廓线。采集卡族的词汇住族层（Device/DAQ*.h）与 Device/Acq/，
+// 各卡独有的运行参数留在自家收集器。
+// 每台设备一个型号夹（运行侧 + 官邸）；两卡同连 = 两个官邸实例并存（各自独立 BPF 过滤）。
 // ============================================================
