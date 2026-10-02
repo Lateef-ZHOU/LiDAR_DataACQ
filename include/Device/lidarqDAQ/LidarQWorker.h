@@ -61,7 +61,7 @@ public:
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。形参含义同 HfnlWorker::operator()。
     // 判空与取材归本槽自解（代客解引用禁令）。
     void operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                    const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                    const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -95,7 +95,7 @@ private:
 //   LidarQ450 / LidarQ640），一卡一个名字。
 // **径向风照落**：族级 AcqSaver::saveRadialWind 收通道名单，本卡传一路。
 inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                                     const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                                     const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                                      const QString &sessionDir, const bool sync)
 {
     if (!collector)

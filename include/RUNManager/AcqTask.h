@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include <QDateTime>
+#include <QDir>
 #include <QObject>
 #include <QString>
 #include <QVector>
@@ -87,7 +88,7 @@ public:
     // ── 三个入口：先查槽空闲与卡数，再就地建计划（下单即快照），计划无效就不开 ──────────────
     // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
     bool startFixed(GMBDeviceBase &gmb, Cards cards, const double worldAzimuth, const double worldElevation,
-                    const int settleSec, const int accumSec, std::optional<QString> saveRoot)
+                    const int settleSec, const int accumSec, std::optional<QDir> saveRoot)
     {
         if (!ready(cards))
             return false;
@@ -104,7 +105,7 @@ public:
 
     bool startCycle(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
                     const double worldElevation, const int settleSec, const int accumSec,
-                    std::optional<QString> saveRoot)
+                    std::optional<QDir> saveRoot)
     {
         if (!ready(cards))
             return false;
@@ -121,7 +122,7 @@ public:
 
     bool startSnake(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
                     const double worldElevation, const int settleSec, const int accumSec,
-                    std::optional<QString> saveRoot)
+                    std::optional<QDir> saveRoot)
     {
         if (!ready(cards))
             return false;
@@ -235,7 +236,7 @@ private:
     // 设备与它的成品在名单里成对，不靠下标对号。验锁在 consume 内。
     static void deliver(const std::shared_ptr<const DeviceLock> &lock, const DaqOrders &framed,
                         const GmbOrders &moved, const GMBDeviceBase &gmb,
-                        const std::optional<QString> &saveRoot, const QDateTime &sessionTime, const bool sync)
+                        const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
         const auto measured = moved[0].collector->measured();                               // 斗 → 实测位形
         const auto pose = measured ? gmb.worldOf(*measured) : std::optional<WorldModel>{}; // 位形 → 世界朝向
@@ -244,7 +245,7 @@ private:
                           AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);
     }
 
-    [[nodiscard]] static QString saveHint(const std::optional<QString> &saveRoot)
+    [[nodiscard]] static QString saveHint(const std::optional<QDir> &saveRoot)
     {
         return saveRoot ? QStringLiteral("（落盘）") : QStringLiteral("（不落盘）");
     }
@@ -252,7 +253,7 @@ private:
     // ╔══ 定轴：到位一次，原地死循环采集 ════════════════════════════════════╗
     // 云台不再动，故那只到位斗**一直复用**——朝向恒定。永不发同步位，整条 run 共用一个会话时刻。
     DeviceCoro runFixed(LockRequest, GMBDeviceBase &gmb, Cards cards, FixedAxisPlan plan, int settleSec, int accumSec,
-                        std::optional<QString> saveRoot)
+                        std::optional<QDir> saveRoot)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只把那枚令牌取过来
         // ——consume / prepare 是直呼，此后要出示它验锁。空令牌 = 没锁上。
@@ -306,7 +307,7 @@ private:
     // 轮末从 3 回到 0 要跨零：**有没有滑环决定那一跳怎么走**（族口 hasSlipRing——铭辰有、视强没有），
     // 但无论哪种走法都落在测量窗口之外，故本条协程一字不差，只是任务页的预览画法不同。
     DeviceCoro runCycle(LockRequest, GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
-                        std::optional<QString> saveRoot)
+                        std::optional<QDir> saveRoot)
     {
         const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
         if (!lock)
@@ -360,7 +361,7 @@ private:
     // **两次同步之间恰好 kBeams−1 束**，而 worker 的环有 kBeams 格，活下来的那一格正好是另一个端点
     // ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::operator() 上方）。
     DeviceCoro runSnake(LockRequest, GMBDeviceBase &gmb, Cards cards, FourAxisPlan plan, int settleSec, int accumSec,
-                        std::optional<QString> saveRoot)
+                        std::optional<QDir> saveRoot)
     {
         const auto lock = co_await HeldLock{}; // 试锁归准备模块，本行只取令牌
         if (!lock)

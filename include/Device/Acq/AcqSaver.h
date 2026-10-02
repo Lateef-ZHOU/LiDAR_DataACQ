@@ -34,17 +34,16 @@
 // 上；代价是 detached 线程不 join，进程退出时若仍在写可能截断。
 //
 // **本层只管 IO**：
-//   ① **收算好的路径串**。路径的两半来自两个不同的东西——sessionDir 是 run 级的（编排层算好
-//      经 consume 递下），fileStem / timeStem 是帧级的（worker 从斗的 frameTime 现算）。格式串
+//   ① **根目录是目录对象（QDir），底下几级名字是算好的串**。root 由界面的「选文件夹」对话框经持值方
+//      一路递下来，全程是 QDir——字符串只保证自己是字符串，不保证是路径（用户定）；往下拼路径一律
+//      `QDir::filePath`，不手写分隔符。名字的两半来自两个不同的东西：sessionDir 是 run 级的（编排层
+//      算好经 consume 递下），fileStem / timeStem 是帧级的（worker 从斗的 frameTime 现算）。格式串
 //      只有一份，住本类的三个静态口 sessionDir / fileStem / timeStem。
 //   ② **存不存由调用方判**（saveRoot 空 = 不落盘，worker 判）：本层"被调用即落盘"。
 // ============================================================
 class AcqSaver
 {
 public:
-    // 目录保障：公开——它无状态、无不变量可护，挡起来只会逼出一条纯为借实现的继承。
-    static void ensureDir(const QString &path);
-
     // ── 路径格式化（三个格式串的唯一住处）────────────
     // 分成两组不是随意切的：sessionDir 只吃 **run 级**参数（一轮采集共用一个目录），
     // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 consume 递下，
@@ -64,17 +63,17 @@ public:
     // 三条落盘：**被调用即落盘**（存不存归调用方判，见类注②）。路径串由调用方用上面
     // 三个格式化口算好——sessionDir 是目录名（不含前缀），fileStem/timeStem 是帧级串。
     // root = 落盘根目录（调用方给；三类产物各在 root 下的 Rawspec / Radialwind / Windprofile）。
-    static void saveSpec(QString root, QString sessionDir, QString fileStem,
+    static void saveSpec(QDir root, QString sessionDir, QString fileStem,
                          vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
-    static void saveWindProfile(const WindProfile::Result result, QString root, QString sessionDir, QString tag);
-    static void saveRadialWind(QString root, QString sessionDir, QString fileStem, QString timeStem,
+    static void saveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag);
+    static void saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                const QVector<RadialChannel> channels);
 
 private:
-    static void doSaveSpec(QString root, QString sessionDir, QString fileStem,
+    static void doSaveSpec(QDir root, QString sessionDir, QString fileStem,
                            vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
-    static void doSaveWindProfile(const WindProfile::Result result, QString root, QString sessionDir, QString tag);
-    static void doSaveRadialWind(QString root, QString sessionDir, QString fileStem, QString timeStem,
+    static void doSaveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag);
+    static void doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                  const QVector<RadialChannel> channels);
 };
 
@@ -82,7 +81,6 @@ private:
 // AcqSaver — inline 实现
 // ============================================================
 
-inline void AcqSaver::ensureDir(const QString &path) { QDir().mkpath(path); }
 
 // ── 路径格式化：三个格式串的唯一住处 ──────
 inline QString AcqSaver::sessionDir(const QDateTime &sessionTime, const QString &tag)
@@ -100,7 +98,7 @@ inline QString AcqSaver::timeStem(const QDateTime &frameTime)
 
 // ── 入口：起线程即返回（存不存归调用方判）──────
 
-inline void AcqSaver::saveSpec(QString root, QString sessionDir, QString fileStem,
+inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
                                vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
 {
     std::thread(&AcqSaver::doSaveSpec, std::move(root), std::move(sessionDir), std::move(fileStem), spec,
@@ -110,7 +108,7 @@ inline void AcqSaver::saveSpec(QString root, QString sessionDir, QString fileSte
 
 // 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional、主人判过才进得来）。
 // tag 分通道存（同 saveSpec 形态）。
-inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QString root, QString sessionDir, QString tag)
+inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag)
 {
     if (result.hSpeed.isEmpty())
         return;
@@ -118,21 +116,21 @@ inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QString 
 }
 
 // [独立线程] 功率谱 → <root>/Rawspec/<sessionDir>/<tag>_<fileStem>.bin
-inline void AcqSaver::doSaveSpec(QString root, QString sessionDir, QString fileStem,
+inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem,
                                  vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
 {
     if (!spec)
         return;
-    const QString dir = QDir(root).filePath("Rawspec/" + sessionDir);
-    ensureDir(dir);
-    QFile f(dir + "/" + tag + "_" + fileStem + ".bin");
+    const QDir dir(root.filePath("Rawspec/" + sessionDir));
+    dir.mkpath(QStringLiteral(".")); // 连同上级一并建好；已存在也算成
+    QFile f(dir.filePath(tag + "_" + fileStem + ".bin"));
     if (f.open(QIODevice::WriteOnly))
         f.write(reinterpret_cast<const char *>(spec->GetPointer(0)),
                 static_cast<qint64>(spec->GetNumberOfTuples()) * sizeof(quint64));
 }
 
 // 一帧一份径向风：各路通道按值拷进线程（QVector 与其中的 QVector<double> 皆 COW，递计数）。
-inline void AcqSaver::saveRadialWind(QString root, QString sessionDir, QString fileStem, QString timeStem,
+inline void AcqSaver::saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                      const QVector<RadialChannel> channels)
 {
     if (channels.isEmpty())
@@ -146,12 +144,12 @@ inline void AcqSaver::saveRadialWind(QString root, QString sessionDir, QString f
 // **一帧一个文件，各路并列在同一份 JSON 里**。键名由通道名现拼：`Vr<小写tag>` / `CNR<小写tag>`
 // ——国实卡两路得 Vrcdl/CNRcdl/Vrhom/CNRhom，国耀卡一路得 Vrcdl/CNRcdl。
 // ⚠ 键名、顺序与 6 位小数是下游解析脚本认的格式，改了要同步改脚本。
-inline void AcqSaver::doSaveRadialWind(QString root, QString sessionDir, QString fileStem, QString timeStem,
+inline void AcqSaver::doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                       const QVector<RadialChannel> channels)
 {
-    const QString dir = QDir(root).filePath("Radialwind/" + sessionDir);
-    ensureDir(dir);
-    QFile f(dir + "/" + fileStem + ".txt");
+    const QDir dir(root.filePath("Radialwind/" + sessionDir));
+    dir.mkpath(QStringLiteral("."));
+    QFile f(dir.filePath(fileStem + ".txt"));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
     QTextStream ts(&f);
@@ -177,11 +175,11 @@ inline void AcqSaver::doSaveRadialWind(QString root, QString sessionDir, QString
 }
 
 // [独立线程] 风廓线快照 → <root>/Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, QString root, QString sessionDir, QString tag)
+inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag)
 {
-    const QString dir = QDir(root).filePath(QStringLiteral("Windprofile"));
-    ensureDir(dir);
-    QFile file(dir + "/" + tag + "_" + sessionDir + ".txt");
+    const QDir dir(root.filePath(QStringLiteral("Windprofile")));
+    dir.mkpath(QStringLiteral("."));
+    QFile file(dir.filePath(tag + "_" + sessionDir + ".txt"));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
     QTextStream ts(&file);

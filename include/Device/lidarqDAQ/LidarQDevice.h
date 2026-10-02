@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QString>
+#include <QUrl>
 
 #include "AppConfig.h"                         // 网络连接默认值
 #include "Device/Acq/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
@@ -56,7 +57,11 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
     Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
     Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
     Q_PROPERTY(int accumSecMax READ accumSecMax CONSTANT)
-    Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
+    // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的
+    // 就是 url；saveDirText 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是
+    // 「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
+    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
+    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
@@ -128,10 +133,17 @@ public:
     [[nodiscard]] QObject *barbChart() { return &barb_; }
 
     // 落盘根目录：归官邸（页面可以重建一百次，选好的目录不该跟着没）。
-    [[nodiscard]] QString saveDir() const { return saveDir_; }
-    void setSaveDir(const QString &dir)
+    [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
+    [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
+    void setSaveDir(const QUrl &folder)
     {
-        if (saveDir_ == dir)
+        if (!folder.isLocalFile())
+        {
+            log().post(QStringLiteral("选中的不是本机目录，保存目录未改"));
+            return;
+        }
+        const QDir dir(folder.toLocalFile());
+        if (dir == saveDir_)
             return;
         saveDir_ = dir;
         Q_EMIT saveDirChanged();
@@ -206,7 +218,7 @@ public Q_SLOTS:
             log().post(QStringLiteral("测试正在进行中"));
             return;
         }
-        std::optional<QString> saveRoot; // 空 = 不落盘
+        std::optional<QDir> saveRoot; // 空 = 不落盘
         if (save_)
             saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
@@ -232,7 +244,7 @@ private:
     }
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
-    DeviceCoro runTestCoro(LockRequest, const int accumSec, const std::optional<QString> saveRoot)
+    DeviceCoro runTestCoro(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——
         // sendParams 与 consume 都要出示令牌，故留住
@@ -253,7 +265,7 @@ private:
         {
             log().post(QString("开始采集（累积 %1 秒）%2")
                            .arg(accumSec)
-                           .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(*saveRoot)
+                           .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
                                          : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter{lock, *this, acquire(accumSec)};
             if (framed.empty())
@@ -278,7 +290,7 @@ private:
     PcapNetworkCard net_;
     int accumSec_ = LidarQConfig::AccumSecDefault; // 累积时间（s）：测试采集与"下发累积时间"按钮共用
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
-    QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面）
+    QDir saveDir_ = QDir::current(); // 落盘根目录（归本设备，不归页面）
 
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
     std::unique_ptr<DeviceCoro> testCoro_;

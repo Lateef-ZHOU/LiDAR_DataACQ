@@ -8,7 +8,7 @@
 //   设置（**全是普通属性**）
 //     elevation / azimuth1..4（读写，NOTIFY planChanged）+ elevationMin/Max、azimuthMin/Max（CONSTANT）
 //     settle / accum（读写）+ 各自的 Min/Max（CONSTANT）
-//     save（读写）    saveDir（读写，DirPicker 用）    log（DeviceLog*）
+//     save（读写）    saveDir（读写，url）/ saveDirText（只读，显示用）    log（DeviceLog*）
 //
 //   可选设备
 //     shapeOptions  list<string>（CONSTANT）+ shape 读写下标

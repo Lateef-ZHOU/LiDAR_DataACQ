@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <optional>
+#include <QDir>
 #include <QObject>
 #include <QString>
 
@@ -48,7 +49,7 @@ public:
     // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，投递那一句
     // `(*w)(…)` 读起来正是它的全部语义。
     virtual void operator()(const std::shared_ptr<const C> &self,
-                            const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                            const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                             const QString &sessionDir, bool sync) = 0;
 
     // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类的份额删除的**——族层 `DAQDevice` 以

@@ -7,10 +7,12 @@
 #include <vector>
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
@@ -98,13 +100,18 @@ class TaskPage final : public QObject
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
-    Q_PROPERTY(QString saveDir READ saveDir WRITE setSaveDir NOTIFY saveDirChanged)
+    // 两条路径（落盘目录、私钥文件）：界面只经对话框写它们（路径不手敲），故跨界面的类型是 url
+    // ——对话框交出来的就是 url；*Text 是给界面显示的本机写法。C++ 这头持的是 QDir / QFileInfo：
+    // 它们是「一个目录」「一个文件」，不是「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
+    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
+    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
 
     // ── 预上传（SFTP）：本期只有界面 ──
     Q_PROPERTY(bool savePreUpload READ savePreUpload WRITE setSavePreUpload NOTIFY uploadChanged)
     Q_PROPERTY(QString host READ host WRITE setHost NOTIFY uploadChanged)
     Q_PROPERTY(QString userName READ userName WRITE setUserName NOTIFY uploadChanged)
-    Q_PROPERTY(QString keyPath READ keyPath WRITE setKeyPath NOTIFY uploadChanged)
+    Q_PROPERTY(QUrl keyFile READ keyFileUrl WRITE setKeyFile NOTIFY uploadChanged)
+    Q_PROPERTY(QString keyFileText READ keyFileText NOTIFY uploadChanged)
     Q_PROPERTY(bool periodic READ periodic NOTIFY uploadChanged) // 定期同步在不在跑
 
     // ── 可选设备 ──
@@ -191,7 +198,7 @@ public Q_SLOTS:
                 picked.push_back(row.card);
                 scope << row.name;
             }
-        std::optional<QString> saveRoot; // 空 = 不落盘
+        std::optional<QDir> saveRoot; // 空 = 不落盘
         if (save_)
             saveRoot = saveDir_;
 
@@ -435,10 +442,17 @@ private:
     // 默认 CppOwnership，Q_INVOKABLE 的返回值却归 JS 所有，那会把本类的成员删掉。
     [[nodiscard]] QObject *logObject() { return &log_; }
 
-    [[nodiscard]] QString saveDir() const { return saveDir_; }
-    void setSaveDir(const QString &dir)
+    [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
+    [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
+    void setSaveDir(const QUrl &folder)
     {
-        if (saveDir_ == dir)
+        if (!folder.isLocalFile())
+        {
+            log_.post(QStringLiteral("选中的不是本机目录，保存目录未改"));
+            return;
+        }
+        const QDir dir(folder.toLocalFile());
+        if (dir == saveDir_)
             return;
         saveDir_ = dir;
         Q_EMIT saveDirChanged();
@@ -448,13 +462,33 @@ private:
     [[nodiscard]] bool savePreUpload() const { return savePreUpload_; }
     [[nodiscard]] QString host() const { return host_; }
     [[nodiscard]] QString userName() const { return userName_; }
-    [[nodiscard]] QString keyPath() const { return keyPath_; }
+    // 还没选过私钥时两个读口都交空（空 url / 空串），界面据此显示占位字。
+    [[nodiscard]] QUrl keyFileUrl() const
+    {
+        return keyFile_.filePath().isEmpty() ? QUrl() : QUrl::fromLocalFile(keyFile_.absoluteFilePath());
+    }
+    [[nodiscard]] QString keyFileText() const
+    {
+        return keyFile_.filePath().isEmpty() ? QString() : QDir::toNativeSeparators(keyFile_.absoluteFilePath());
+    }
     [[nodiscard]] bool periodic() const { return periodic_; }
 
     void setSavePreUpload(const bool on) { assignUpload(savePreUpload_, on); }
     void setHost(const QString &host) { assignUpload(host_, host); }
     void setUserName(const QString &name) { assignUpload(userName_, name); }
-    void setKeyPath(const QString &path) { assignUpload(keyPath_, path); }
+    void setKeyFile(const QUrl &file)
+    {
+        if (!file.isLocalFile())
+        {
+            log_.post(QStringLiteral("选中的不是本机文件，私钥未改"));
+            return;
+        }
+        const QFileInfo picked(file.toLocalFile());
+        if (picked == keyFile_)
+            return;
+        keyFile_ = picked;
+        Q_EMIT uploadChanged();
+    }
 
     template <typename T>
     void assignUpload(T &slot, const T &value)
@@ -468,7 +502,7 @@ private:
     // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（UI 不做交互门控）。
     [[nodiscard]] bool uploadReady()
     {
-        if (host_.isEmpty() || userName_.isEmpty() || keyPath_.isEmpty())
+        if (host_.isEmpty() || userName_.isEmpty() || keyFile_.filePath().isEmpty())
         {
             log_.post(QStringLiteral("远程地址 / 用户名 / 私钥 还没填全"));
             return false;
@@ -595,11 +629,13 @@ private:
     std::vector<CardRow> cards_;
     int gimbalIndex_ = -1;
     int shapeIndex_ = static_cast<int>(TaskShape::Cycle);
-    QString saveDir_ = QDir::currentPath();
+    QDir saveDir_ = QDir::current();
 
-    // 预上传（本期只有界面）。**keyPath_ 只存路径**：私钥内容不读进来、更不进日志。
+    // 预上传（本期只有界面）。**keyFile_ 只记是哪个文件**：私钥内容不读进来、更不进日志。
+    // host_ 是 IPv4 的书写形、userName_ 是 Linux 用户名：合法性由界面的校验器保证（见 SaveSection.qml）。
     bool savePreUpload_ = false;
-    QString host_, userName_, keyPath_;
+    QString host_, userName_;
+    QFileInfo keyFile_;
     bool periodic_ = false;
 
     // 计划预览的几份成品（refreshPlan 算，属性只读它们）

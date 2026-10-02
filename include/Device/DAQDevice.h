@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <QDir>
 #include <QMetaObject>
 #include <QString>
 #include <QThread>
@@ -115,7 +116,7 @@ public:
     //     环形数组自覆盖，起组不必清空，于是只有"末束"这一件事要说。
     virtual void consume(const std::shared_ptr<const DeviceLock> &lock,
                          const std::shared_ptr<const DAQCollector> &self,
-                         const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                         const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                          const QString &sessionDir, const bool sync) = 0;
 
 protected:
@@ -214,7 +215,7 @@ public:
     // （热路径是 feed，每包一次，那里是虚派发零转型）。
     void consume(const std::shared_ptr<const DeviceLock> &lock,
                  const std::shared_ptr<const DAQCollector> &self,
-                 const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                 const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                  const QString &sessionDir, const bool sync) final
     {
         if (!this->lockMatches(lock))

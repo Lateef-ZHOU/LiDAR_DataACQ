@@ -58,7 +58,7 @@ public:
     //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
     void operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                    const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                    const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                     const QString &sessionDir, bool sync) override;
 
 private:
@@ -106,7 +106,7 @@ private:
 // 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**。
 // **第二道不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
 inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                                   const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
+                                   const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                                    const QString &sessionDir, const bool sync)
 {
     if (!collector)

@@ -6,16 +6,21 @@
 //
 // ============================================================
 // 契约（C++ 侧见 include/Workbench/TaskPage.h）
-//   本地      save / saveDir（都读写）
-//   预上传    savePreUpload / host / userName / keyPath（都读写）、periodic（只读）
+//   本地      save（读写）、saveDir（读写，url）/ saveDirText（只读，显示用）
+//   预上传    savePreUpload / host / userName（都读写）、keyFile（读写，url）/ keyFileText（只读，
+//             显示用）、periodic（只读）
 //   动作      testConnection() / syncNow() / startPeriodic() / stopPeriodic()
 // ============================================================
+//
+// **哪些要敲、哪些只能选**（用户定）：
+//   · 服务器、用户名**非敲不可**，于是各配一个校验器把合法性答完——服务器只收 IPv4（不收域名：
+//     课题组的用户不会去部署域名解析），用户名按 Linux 的规矩；
+//   · 私钥与保存位置是**本机路径，只能选**（PathField）：手敲或粘贴的串没法判断是不是合法路径。
 //
 // **预上传那一半本期只有界面**，业务层下一轮（见 TaskPage.h 头注里那份待办）。
 // **不做交互门控**：凭据没填全时按钮照样能按，拒绝发生在 C++ 那头并记一条日志。
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lidar
 
@@ -24,41 +29,16 @@ Section {
     required property var task
     title: qsTr("落盘")
 
-    // 一行「标签 + 输入框」，右边可挂一个浏览按钮。本分区就这一种形制，故就地写。
-    component Field: RowLayout {
-        id: field
-        property alias label: name.text
-        property alias placeholder: input.placeholderText
-        property alias text: input.text
-        property bool browsable: false
-        signal browse
-        signal edited(string value)
-
-        Layout.fillWidth: true
-        spacing: 8
-
-        // 右栏只有 400 宽，**标签能短就短**：三个标签都是三个字（服务器 / 用户名 / 私钥），
-        // 省下的宽度全给输入框——"该填什么"由占位字说，不必挤在标签里（用户定）。
-        Label { id: name; Layout.preferredWidth: 70; elide: Text.ElideRight }
-        TextField {
-            id: input
-            Layout.fillWidth: true
-            // **必须给 preferredWidth**：TextField 的 implicitWidth 会跟着**里面的文字**长，
-            // 而这里装的是完整目录路径 —— 不钉住，它就成了"一条长路径决定右栏该多宽"。
-            Layout.preferredWidth: 120
-            onEditingFinished: field.edited(text)
-        }
-        Button {
-            visible: field.browsable
-            text: qsTr("浏览…")
-            onClicked: field.browse()
-        }
-    }
+    // 右栏只有 400 宽，**标签能短就短**（用户定）：三个标签都在三个字以内（服务器 / 用户名 / 私钥），
+    // 省下的宽度全给右边——"该填什么"由占位字说，不挤在标签里。
+    readonly property int shortLabel: 70
 
     // ── 本地 ──
     BoolField { text: qsTr("保存数据到本地"); value: root.task.save
                 onCommitted: function (v) { root.task.save = v } }
-    DirPicker { device: root.task } // 目录归任务（saveDir 属性），形制同各官邸
+    PathField { title: qsTr("选择保存目录")
+                value: root.task.saveDir; text: root.task.saveDirText
+                onCommitted: function (dir) { root.task.saveDir = dir } }
 
     Label {
         Layout.fillWidth: true
@@ -71,33 +51,35 @@ Section {
     // ── 预上传（SFTP）──
     Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; implicitHeight: 1; color: palette.mid }
 
-    CheckBox {
-        text: qsTr("保存数据到预上传")
-        checked: root.task.savePreUpload
-        onToggled: root.task.savePreUpload = checked
-    }
+    BoolField { text: qsTr("保存数据到预上传"); value: root.task.savePreUpload
+                onCommitted: function (v) { root.task.savePreUpload = v } }
 
-    Field {
-        label: qsTr("服务器")
-        placeholder: qsTr("192.168.1.20 或 data.example.com")
-        text: root.task.host
-        onEdited: (value) => root.task.host = value
+    FieldRow {
+        label: qsTr("服务器"); labelWidth: root.shortLabel
+        IPv4Field { Layout.fillWidth: true; Layout.preferredWidth: 120
+                    value: root.task.host
+                    onCommitted: function (v) { root.task.host = v } }
     }
-    Field {
-        // 「大小写敏感」放进占位字而不留在标签里：标签列很窄（见上面 Field 里那个 preferredWidth），
-        // 写全会被省略号吃掉——而这句提醒放在**要输入的那个框里**本来就更该被看见。
-        label: qsTr("用户名")
-        placeholder: qsTr("大小写敏感")
-        text: root.task.userName
-        onEdited: (value) => root.task.userName = value
+    FieldRow {
+        label: qsTr("用户名"); labelWidth: root.shortLabel
+        // Linux 用户名的规矩（useradd 的缺省）：小写字母或下划线开头，其后只许小写字母、数字、下划线、
+        // 连字符，总长不过 32。大写、数字开头、别的符号都敲不成合法值。
+        // 正则写成 /…/ 字面量，不拿字符串拼（理由见 IPv4Field.qml）。
+        ValueField { Layout.fillWidth: true; Layout.preferredWidth: 120
+                     placeholderText: qsTr("小写字母开头")
+                     validator: RegularExpressionValidator { regularExpression: /^[a-z_][a-z0-9_-]{0,31}$/ }
+                     value: root.task.userName
+                     onCommitted: function (v) { root.task.userName = v } }
     }
-    Field {
-        label: qsTr("私钥")
-        placeholder: qsTr("无口令私钥文件")
-        text: root.task.keyPath
-        browsable: true
-        onEdited: (value) => root.task.keyPath = value
-        onBrowse: keyDialog.open()
+    FieldRow {
+        label: qsTr("私钥"); labelWidth: root.shortLabel
+        PathField { folder: false
+                    title: qsTr("选择私钥文件")
+                    placeholder: qsTr("无口令私钥文件")
+                    // 私钥常常没有扩展名（id_ed25519 / id_rsa），故第一项就是"所有文件"
+                    nameFilters: [qsTr("所有文件 (*)"), qsTr("PEM / OpenSSH 私钥 (*.pem *.key)")]
+                    value: root.task.keyFile; text: root.task.keyFileText
+                    onCommitted: function (file) { root.task.keyFile = file } }
     }
 
     RowLayout {
@@ -125,13 +107,5 @@ Section {
         wrapMode: Text.Wrap
         Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
         color: palette.placeholderText
-    }
-
-    FileDialog {
-        id: keyDialog
-        title: qsTr("选择私钥文件")
-        // 私钥常常没有扩展名（id_ed25519 / id_rsa），故第一项就是"所有文件"
-        nameFilters: [qsTr("所有文件 (*)"), qsTr("PEM / OpenSSH 私钥 (*.pem *.key)")]
-        onAccepted: root.task.keyPath = selectedFile.toString().replace(/^file:\/{3}/, "")
     }
 }

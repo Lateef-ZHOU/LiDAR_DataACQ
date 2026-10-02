@@ -55,7 +55,7 @@ find_package(Qt6 REQUIRED COMPONENTS
         Qml
         Quick
         QuickControls2
-        # QtQuick.Dialogs（DirPicker 的选文件夹对话框）——只为拖上它那个 QML 插件
+        # QtQuick.Dialogs（PathField 的选文件夹 / 选文件对话框）——只为拖上它那个 QML 插件
         QuickDialogs2
 )
 
@@ -216,6 +216,7 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/RealField.qml     # 实数
         qml/IPv4Field.qml     # IPv4（值是字符串）
         qml/MacField.qml      # MAC（值是字符串）
+        qml/PathField.qml     # 本机路径：只读显示 + 浏览（选文件夹 / 选文件），值是 url
         qml/LogSection.qml    # 右栏最后一块：本台设备的日志
         qml/DevicePage.qml    # 一页：左绘图区、右分区栏
         qml/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
@@ -241,7 +242,6 @@ qt_add_qml_module(LiDAR_DataACQ
         qml/BarbView.qml       # 风羽图
         qml/GimbalCharts.qml   # 云台族的绘图区（就一张）
         # 两张采集卡
-        qml/DirPicker.qml      # 保存目录：路径框 + 选文件夹对话框
         qml/HfnlConnection.qml
         qml/HfnlControl.qml
         qml/HfnlCharts.qml
