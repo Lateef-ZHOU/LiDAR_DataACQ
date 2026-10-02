@@ -160,6 +160,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Algorithm/SO3.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/RadialWind.h    # 谱 → 逐门径向风速/CNR（原 HfnlWorker 私有静态，零型号知识故归位算法层，两卡共用）
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/RangeGate.h     # 距离门下标 → 斜距（风廓线与剖面图共用的唯一一处换算）
         ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
         ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalibration.h
         # （原 include/FrameProcessor/ 夹已解散：ProcessTask/FrameSaver 前缀化迁 hfnlDAQ，见上）

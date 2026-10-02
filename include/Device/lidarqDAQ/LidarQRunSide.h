@@ -110,8 +110,6 @@ struct LidarQGeometry
     {
         return col * LidarQConfig::Freq2WsSlope / 2.0;
     }
-    // 距离轴上界 = 门数 × 门距。
-    [[nodiscard]] constexpr double distMax() const noexcept { return row * LidarQConfig::DBinDist; }
 
     // ── 两张卡的预设：**本型的值，故做本型的静态成员**（用法 LidarQGeometry::Geo450x200）。
     //    数值来自各自部署工程的 GlobalParams.h 实测，均整除：

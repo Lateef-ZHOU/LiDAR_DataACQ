@@ -5,6 +5,7 @@
 #include <span>
 #include <QVector>
 
+#include "Algorithm/RangeGate.h"
 #include "Algorithm/SO3.h"
 
 // ============================================================
@@ -103,10 +104,15 @@ namespace WindProfile
         result.vSpeed.resize(nGates);
         result.high.resize(nGates);
 
+        // 高度 = 斜距 × **sin**(高度角)。高度角自水平面起、抬头为正（WorldModel 的 el），
+        // 与上面设计矩阵的竖直分量 sin(v) 是同一个口径。
+        // ⚠ 2026-10-02 之前这里乘的是 cos——那是**天顶角**口径的式子（高度 = 斜距 × cos 天顶角），
+        // 而喂进来的从最早一版起就是高度角：同一个函数里两行口径相反。60° 高度角下算出的高度
+        // 只有正确值的 58%（cos60° / sin60°），并且随风廓线一起落盘；只有 45° 时两者碰巧相等。
         double meanEl = 0.0;
         for (int i = 0; i < N; ++i) meanEl += beams[i].dir->elevation() * DEG_TO_RAD;
         meanEl /= N;
-        const double cosEl = std::cos(meanEl);
+        const double sinEl = std::sin(meanEl);
         const double *pinvU = Pinv.constData() + 0 * N;
         const double *pinvV = Pinv.constData() + 1 * N;
         const double *pinvW = Pinv.constData() + 2 * N;
@@ -114,7 +120,7 @@ namespace WindProfile
 #pragma omp parallel for
         for (int k = 0; k < nGates; ++k)
         {
-            result.high[k] = (k + 1) * gateSpacingMeters * cosEl;
+            result.high[k] = RangeGate::rangeOf(k, gateSpacingMeters) * sinEl; // 门 → 斜距只此一处
             double uk = 0.0, vk = 0.0, wk = 0.0;
             bool valid = true;
             for (int i = 0; i < N; ++i)
