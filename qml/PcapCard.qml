@@ -1,8 +1,8 @@
 // PcapCard —— 网口设备的连接表单。三台网口设备（铭辰云台 / 国实卡 / 国耀卡）共用，
-// 对应 C++ 那头同样三台共用的 PcapNetworkCard（它如今只持参数，不再是控件）。
+// 对应 C++ 那头同样三台共用的 PcapNetworkCard（它只持值，不是控件）。
 //
-// **设备 MAC 可选**：传空 = 这台支持完整 ARP，界面就不出这一行（由 PcapHandle 的 ARP 学习补）。
-// 所以行数不是写死的，按 net.deviceMAC 在不在现算一张表——比给那一行套 Loader 干净。
+// **设备 MAC 可选**：传空 = 这台支持完整 ARP，界面就不出这一行（由 PcapHandle 的 ARP 学习补）
+// ——那一行的 visible 绑 net.hasDeviceMAC。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -14,9 +14,9 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 6
 
-    // 六行全部摊平：**界面自己摆框、只问 C++ 要值和边界**（2026-09-29 网卡收尾，本卡再无参数对象）。
-    // 校验全在各 *Field 的 validator 里，两边都不写判断；边界经 CONSTANT 属性流下来，一份账。
-    // 提示词住界面，日志归 C++ 的写口（见 PcapNetworkCard）——写口记才漏不掉。
+    // **界面自己摆框、只问 C++ 要值和边界**。校验全在各 *Field 的 validator 里，两边都不写判断；
+    // 边界经 CONSTANT 属性流下来，一份账。提示词住界面，日志归 C++ 的写口（见 PcapNetworkCard）
+    // ——写口记才漏不掉。
     FieldRow {
         label: qsTr("网卡")
         ChoiceField { Layout.fillWidth: true

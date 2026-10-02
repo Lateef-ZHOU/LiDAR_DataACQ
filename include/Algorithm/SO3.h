@@ -178,7 +178,7 @@ private:
 //     R(θ₁,…,θ_N) = ∏ exp(θ_i[û_i]×)   （内旋=动轴=正序连乘）
 //
 // 正向 toOrientation 通用且简单，收在基类。**反向（朝向 → 位形）是真逆运动学**，通用解复杂度极高、
-// 可能多解 / 无解（见 [[project_gimbal_inverse_kinematics]]），故基类不提供，由每个具体模型自写
+// 可能多解 / 无解（存在性看雅可比的秩、唯一性看冗余自由度），故基类不提供，由每个具体模型自写
 // 简单闭式的静态口 `fromOrientation`：WorldModel 复用 protected intrinsicXYZ 提取，PanTiltModel 在
 // protected jointBasis 上自写双支闭式；将来非正交轴子类另写 Paden–Kahan。
 // **基类不可实例化**（构造 / 析构皆 protected）：一袋任意关节没有已知反解，不算一台模型。
@@ -393,7 +393,7 @@ public:
 // `McztVocab::*2Code` 里的钳位。
 //
 // **反解 `fromOrientation`：朝向 → 位形**（闭式，见函数注）。像集内精确（含两极）；像集外（如带安装
-// 标定的目标）保第三轴方向不变、按剩余翻滚就近选支，见 [[project_gimbal_inverse_kinematics]]。
+// 标定的目标）保第三轴方向不变、按剩余翻滚就近选支。
 // ============================================================
 class PanTiltModel : public GimbalModel
 {

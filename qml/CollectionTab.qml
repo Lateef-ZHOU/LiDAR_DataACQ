@@ -1,7 +1,6 @@
 // CollectionTab —— 合集栏上的一个标签：状态点 + 名称 + 副标题（链路），可选中。
-// Workbench/CollectionBar.h 里那个 `CollectionTab : QAbstractButton` 的对应物（2026-09-22 迁 QML）。
 //
-// 观感照搬 Widgets 版：选中 = 底色 + 细边 + 名称加粗；悬停 = 一层浅底；状态点四色。
+// 观感：选中 = 底色 + 细边 + 名称加粗；悬停 = 一层浅底；状态点四色。
 // **状态点的四色与那行悬停提示都来自 C++**（Workbench::statuses），本件不自己拼——
 // "谁在占用"那行字的事实源只有 DeviceBase::status 一处。
 import QtQuick

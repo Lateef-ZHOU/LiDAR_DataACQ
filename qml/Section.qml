@@ -1,4 +1,4 @@
-// Section —— 右栏的一块可折叠分区。CollapsibleSection 的 QML 对应物。
+// Section —— 右栏的一块可折叠分区。
 //
 // 每份「官邸自己的 QML」的根就是它：标题长在 QML 自己身上，C++ 那头只交一个 URL（见
 // DeviceBase::sectionUrls）。点标题行收起或展开，收起时标题行留着——看得见"这里有东西"。

@@ -1,5 +1,4 @@
 // Workbench —— 整个工作台的窗口：顶部合集栏 + 页面栈。
-// Workbench/WorkbenchWindow.h（Widgets 版外壳）的对应物（2026-09-22 迁 QML，最后一块）。
 //
 // ============================================================
 // 外壳的 QML 契约（C++ 侧见 include/Workbench/Workbench.h，**这里是唯一事实源**）
@@ -27,7 +26,7 @@ ApplicationWindow {
     required property var workbench
 
     visible: true
-    // ⚠探针（2026-09-29，压窗口这件事盲改五轮了，装上再谈；定位完 grep "⚠探针" 删）
+    // ⚠探针（定位窗口最小宽度用；定位完 grep "⚠探针" 删）
     title: qsTr("LiDAR 数据采集系统 V7.00")
            + "　⚠窗" + width.toFixed(0) + " 最小" + minimumWidth.toFixed(0)
            + " 标签" + bar.implicitWidth.toFixed(0) + " 页" + pageMinWidth.toFixed(0)
@@ -42,11 +41,9 @@ ApplicationWindow {
     width: Math.min(1440, Screen.width - 60)
     height: Math.min(900, Screen.desktopAvailableHeight - 60)
 
-    // ── 窗口最小宽度：**必须自己写**（2026-09-29 第六轮，纠正上一轮的错判）────────────
-    // 上一轮我判断"Qt Quick Layouts 会替顶层 layout 设窗口最小尺寸、我写了也会被覆盖"，
-    // 于是把这一笔删了 —— **实测证伪**：删掉之后窗口能一路压到 186 px。
-    // **Qt Quick 的 layout 不碰 Window 的最小尺寸**（那是 QWidget 那套 QLayout 的行为，
-    // QML 这边只在 Layout 与 Layout 之间传尺寸提示，传到窗口就断了）。所以这一笔非写不可。
+    // ── 窗口最小宽度：**必须自己写** ────────────
+    // **Qt Quick 的 layout 不碰 Window 的最小尺寸**（那是 QWidget 那套 QLayout 的行为，QML 这边只在
+    // Layout 与 Layout 之间传尺寸提示，传到窗口就断了）。实测：不写这一笔，窗口能一路压到 186 px。
     //
     // 两个来源取大：
     //   · 标签栏排满要多宽（bar.implicitWidth —— RowLayout 的 implicit 是各标签之和）；
@@ -67,7 +64,7 @@ ApplicationWindow {
     ColumnLayout {
         id: col
         anchors.fill: parent
-        // **四周留白**（2026-09-22 用户）：控件不许贴着窗口边，上下左右各留一圈。
+        // **四周留白**（用户定）：控件不许贴着窗口边，上下左右各留一圈。
         // **只在这一处给**：页面那头（设备页 / 任务页）因此不必各自重复，将来新加的页也自动有；
         // 分隔线跟着一起缩进，看着才像是有意为之，而不是没画到头。
         anchors.margins: 10

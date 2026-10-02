@@ -1,4 +1,4 @@
-// RangeSliderField —— 双头滑块 + 右侧读数。RangeForSlider 的对应物。
+// RangeSliderField —— 双头滑块 + 右侧读数。
 //
 // 与 SliderField 同构（滑停才提交 / 自己吸附不给 stepSize / 控件值绝不绑定），
 // 只是两头各一个值。两头不会互相越过——RangeSlider 自己就保证 first ≤ second。

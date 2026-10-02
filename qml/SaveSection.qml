@@ -1,12 +1,12 @@
 // SaveSection —— 采集任务页右栏的「落盘」分区：**本地** 与 **预上传（SFTP）** 两个去向。
 //
 // 单独成文件只因为它长（任务页那份 .qml 已经不短），值与动作全归 `TaskPage`——
-// **落盘设置是这个任务的事**（用户 2026-09-22：上传不另起一页，与采集任务里的落盘合并，
+// **落盘设置是这个任务的事**（用户定：上传不另起一页，与采集任务里的落盘合并，
 // 否则逻辑对不上：产出文件的是任务，决定它去哪儿的也该是任务）。
 //
 // ============================================================
 // 契约（C++ 侧见 include/Workbench/TaskPage.h）
-//   本地      save（参数对象，勾选族）/ saveDir（读写）
+//   本地      save / saveDir（都读写）
 //   预上传    savePreUpload / host / userName / keyPath（都读写）、periodic（只读）
 //   动作      testConnection() / syncNow() / startPeriodic() / stopPeriodic()
 // ============================================================
@@ -38,7 +38,7 @@ Section {
         spacing: 8
 
         // 右栏只有 400 宽，**标签能短就短**：三个标签都是三个字（服务器 / 用户名 / 私钥），
-        // 省下的宽度全给输入框——"该填什么"由占位字说，不必挤在标签里（用户 2026-09-22）。
+        // 省下的宽度全给输入框——"该填什么"由占位字说，不必挤在标签里（用户定）。
         Label { id: name; Layout.preferredWidth: 70; elide: Text.ElideRight }
         TextField {
             id: input
@@ -84,8 +84,8 @@ Section {
         onEdited: (value) => root.task.host = value
     }
     Field {
-        // 「大小写敏感」挪进占位字而不留在标签里：标签列只有 118，写全会被省略号吃掉
-        // ——而这句提醒放在**要输入的那个框里**本来就更该被看见。
+        // 「大小写敏感」放进占位字而不留在标签里：标签列很窄（见上面 Field 里那个 preferredWidth），
+        // 写全会被省略号吃掉——而这句提醒放在**要输入的那个框里**本来就更该被看见。
         label: qsTr("用户名")
         placeholder: qsTr("大小写敏感")
         text: root.task.userName

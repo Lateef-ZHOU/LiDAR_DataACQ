@@ -10,7 +10,7 @@ Section {
     id: root
     title: qsTr("设备连接")
 
-    // ⚙五个下拉已摊平：C++ 交一张字符串表 + 一个下标，**枚举不跨过来**。
+    // 五个下拉：C++ 交一张字符串表 + 一个下标，**枚举不跨过来**。
     FieldRow {
         label: qsTr("串口")
         ChoiceField { Layout.fillWidth: true

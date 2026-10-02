@@ -1,8 +1,8 @@
-// SqafControl —— 视强云台的「设备控制」分区：**只剩本卡特有的**——九宫格点动 + 速度 + 云台指令。
+// SqafControl —— 视强云台的「设备控制」分区：**只有本台特有的**——九宫格点动 + 速度 + 云台指令。
 //
-// 角度目标、前往云台系 / 世界系、立即停止、安装标定 2026-09-21 全部上收到族层那块「状态与定位」
+// 角度目标、前往云台系 / 世界系、立即停止、安装标定都在族层那块「状态与定位」
 // （GimbalSection.qml）——每台云台都有的东西不该两边各写一份。
-// 九宫格：按下发、松开停（与 Widgets 版 QToolButton 的 pressed / released 同语义）。
+// 九宫格：按下发、松开停。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,13 +13,13 @@ Section {
     title: qsTr("设备控制")
 
     // 一个方向键。按住持续走，松手停。
-    // **格子要方的**（2026-09-21 用户）：宽高都由 pad.cell 定死，不交给布局去拉——
+    // **格子要方的**（用户定）：宽高都由 pad.cell 定死，不交给布局去拉——
     // GridLayout 里 fillWidth 会把格子按右栏宽度摊平，高度却只有 minimumHeight，于是成了扁矩形。
     component DirButton: Button {
         property var press: null
         width: pad.cell
         height: pad.cell
-        // 不 flat：方格看得见才叫方方正正（Widgets 版那个 autoRaise 是悬停才显形，这里不学）
+        // 不 flat：方格看得见才叫方方正正
         font.pointSize: 20
         font.bold: true
         onPressed: if (press) press()
@@ -53,7 +53,7 @@ Section {
         }
     }
 
-    // ⚙已摊平。Pelco-D 的速度就是一个字节，步长恒 1、不留小数。
+    // Pelco-D 的速度就是一个字节，步长恒 1、不留小数。
     FieldRow {
         label: qsTr("水平速度")
         SliderField { Layout.fillWidth: true

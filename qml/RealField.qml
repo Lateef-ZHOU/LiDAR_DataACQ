@@ -1,7 +1,7 @@
-// RealField —— 实数输入框。DoubleParamForLineEdit 的对应物。
+// RealField —— 实数输入框。
 // **本件零判断**：范围与小数位全在 DoubleValidator 里。
 // **locale 钉成 "C"**：不钉则小数分隔符随系统区域走，某些区域只认逗号——那是换台机器才
-// 现形的坑。**notation 钉成 StandardNotation**：不收 1e3，与 C++ 那版正则一致。
+// 现形的坑。**notation 钉成 StandardNotation**：不收 1e3 这种写法。
 import QtQuick
 import QtQuick.Controls
 

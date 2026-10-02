@@ -1,4 +1,4 @@
-// IntField —— 整数输入框。IntParamForLineEdit 的对应物。
+// IntField —— 整数输入框。
 // **本件零判断**：范围全在 IntValidator 里，两个数从 C++ 的 CONSTANT 属性流下来（一份账）。
 import QtQuick
 import QtQuick.Controls

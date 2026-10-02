@@ -1,6 +1,7 @@
-// HfnlControl —— 国实采集卡的「设备控制」分区：积分时长 + 落盘 + 起停。
+// HfnlControl —— 国实采集卡的「设备控制」分区：累积时长 + 落盘 + 起停。
 //
-// **动作一律直发**：验锁在 Device::send / TryLock 里做，被任务占着就拒并记一条；界面不做门控。
+// **界面不做门控**：「开始采集」起的是一条测试协程，拿不到锁（被任务占着 / 未连接）就当场结束
+// 并记一条。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
