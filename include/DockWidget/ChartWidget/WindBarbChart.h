@@ -15,6 +15,7 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
+#include "ChartTicks.h"
 #include "QuickChartItem.h"
 
 // ============================================================
@@ -99,7 +100,6 @@ public:
     // **格子政策交给基类**（2026-09-28）：一根风羽的独占方块下限、以及档位带宽。
     explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
     {
-        xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
         // 缩放动画**开着**（基类默认即开，本类不覆写 animateZoom）。2026-09-25 曾因"跨档时
@@ -233,6 +233,16 @@ private:
         // 所以这儿只要桶边界的宽度：共 (末桶号 + 1)·gpb 个门宽。
         const auto [i0, i1] = bucketed(0.0, H - 1.0, gpb);
         return (i1 - i0) * std::abs(gateM_);
+    }
+
+    // 刻度：横轴 epoch 秒走钟表阶梯，纵轴米走十进制阶梯。
+    [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::clock(lo, hi, target);
+    }
+    [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::decimal(lo, hi, target);
     }
 
     [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }

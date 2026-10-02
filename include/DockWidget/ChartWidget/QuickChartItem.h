@@ -4,7 +4,6 @@
 #include <optional>
 #include <utility>
 #include <QColor>
-#include <QDateTime>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QList>
@@ -46,7 +45,9 @@
 // 那是真缺口，得自己补，不是「不需要」。
 //
 // 本文件三件：
-//   · ChartAxis       —— 值↔像素映射 + nice-number 取刻度 + 刻度文字（线性轴 / 时间轴两种）。纯数据。
+//   · ChartAxis       —— 一根轴的显示区间 + 值↔像素的比例映射 + 区间运算（缩放 / 平移 / 钳位）。纯数据。
+//                        **不取刻度、不出文字**（2026-10-02）：那两样要解析 double，归子类
+//                        （见 QuickChartItem::ticksX / ticksY；现成的阶梯在 ChartTicks.h）。
 //   · ChartLabelLayer —— 文字层（QQuickPaintedItem）：刻度文字、轴标题、图例、悬停读数。
 //                        **只在范围 / 数据 / 悬停变化时重画**，不随帧刷——文字用 QPainter 最省事，
 //                        密集曲线才值得走几何节点。
@@ -68,7 +69,10 @@
 // ============================================================
 
 // ------------------------------------------------------------
-// ChartAxis —— 一根轴：范围 + 标题 + 是不是时间轴
+// ChartAxis —— 一根轴：显示区间 + 标题
+//
+// **区间用什么单位由子类定，本类不问**（秒、度、门格……）：这里对 double 只做比例运算，
+// 没有一处解析它。所以也**不在这儿取刻度、写刻度文字**——那是解析，见 QuickChartItem::ticksX。
 // ------------------------------------------------------------
 struct ChartAxis
 {
@@ -92,7 +96,6 @@ struct ChartAxis
     bool follow = true;
 
     QString title;
-    bool timeAxis = false; // true: lo/hi 是 epoch 秒，刻度按时间阶梯取、文字是 HH:mm:ss
 
     [[nodiscard]] double span() const { return hi - lo; }
 
@@ -107,13 +110,11 @@ struct ChartAxis
         //
         // **判据带相对容差**（2026-09-25 用户提的精度顾虑）：跨度与界宽是经由不同的加减法
         // 路径算出来的，浮点上可能差最后一两位。差这么一点点就走"不铺满"的分支，结果是
-        // 右端留下 1e-12 米级的缝——看不见，却会让"满幅"这个状态时有时无，调试时极难缠。
+        // 右端留下一条 1e-12 量级的缝——看不见，却会让"满幅"这个状态时有时无，调试时极难缠。
         //
-        // 顺带记一笔为什么这里本来就相当安全：**格宽取 2 的幂（现为 4 的幂，仍是 2 的幂），
-        // 而乘除 2 的幂在二进制浮点里是精确的**（只改阶码），所以量化 `origin + floor((x-origin)/q)*q`
+        // 顺带记一笔为什么这里本来就相当安全：**桶长取 2 的幂，而乘除 2 的幂在二进制浮点里
+        // 是精确的**（只改阶码），所以界（见 `bucketed`：floor(t / 桶长) × 桶长，锚在零点）
         // 能原样往返、不会一次次漂。这是当初为**嵌套**而选 2 的幂时白送的副作用。
-        // 残余只在 ±origin 那两步减加：横轴 origin = 0（连减法都省了，且 epoch 秒在 double 里
-        // 是精确整数），纵轴 origin = 30、高度 ≤ 24000，误差约 1e-12 米——对 960 米的格子是噪声。
         if (!(s < full * (1.0 - 1e-12)))
         {
             lo = loLimit;
@@ -229,45 +230,15 @@ struct ChartAxis
     {
         return pxHi == pxLo ? lo : lo + (px - pxLo) / (pxHi - pxLo) * span();
     }
+};
 
-    // 取刻度：线性轴按 1/2/5×10^k，时间轴按秒 / 分 / 时的常用阶梯（免得出现"每 37 秒"这种刻度）。
-    [[nodiscard]] QList<double> ticks(const int maxCount) const
-    {
-        QList<double> out;
-        if (!(span() > 0.0) || maxCount < 2)
-            return out;
-        const double rough = span() / maxCount;
-        double step;
-        if (timeAxis)
-        {
-            static constexpr double kLadder[] = {1,   2,   5,    10,   15,   30,    60,    120,   300,
-                                                 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400};
-            step = kLadder[std::size(kLadder) - 1];
-            for (const double s : kLadder)
-                if (s >= rough)
-                {
-                    step = s;
-                    break;
-                }
-        }
-        else
-        {
-            const double mag = std::pow(10.0, std::floor(std::log10(rough)));
-            const double norm = rough / mag;
-            step = (norm <= 1.0 ? 1.0 : norm <= 2.0 ? 2.0 : norm <= 5.0 ? 5.0 : 10.0) * mag;
-        }
-        for (double t = std::ceil(lo / step) * step; t <= hi + step * 1e-6; t += step)
-            out.append(t);
-        return out;
-    }
-
-    [[nodiscard]] QString label(const double v) const
-    {
-        if (timeAxis)
-            return QDateTime::fromMSecsSinceEpoch(qRound64(v * 1000.0)).toString(QStringLiteral("HH:mm:ss"));
-        const double s = span();
-        return QString::number(v, 'f', s >= 100.0 ? 0 : s >= 10.0 ? 1 : 2);
-    }
+// ------------------------------------------------------------
+// AxisText —— 轴上一处的文字：位置（**视口单位**）+ 要显示的字。刻度与悬停读数都是它。
+// ------------------------------------------------------------
+struct AxisText
+{
+    double at = 0.0;
+    QString text;
 };
 
 class QuickChartItem;
@@ -294,16 +265,6 @@ class QuickChartItem : public QQuickItem
 {
     Q_OBJECT
 public:
-    // 悬停读数：吸附到的数据坐标（落在哪根轴上由 hoverOnY_ 定）+ 要显示的多行文字
-    struct HoverInfo
-    {
-        double at = 0.0;
-        QString text;
-    };
-
-    static constexpr int kXTickTarget = 6; // 目标刻度条数（按 nice step 取整后略有出入）
-    static constexpr int kYTickTarget = 8;
-
     // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
     // 所以走构造函数当 const 成员（仓库规矩：基类 protected 只放 const 数据）。
     explicit QuickChartItem(const double cellMinPx, const int bandExp, QQuickItem *parent = nullptr)
@@ -339,7 +300,7 @@ public:
         refresh();
     }
 
-    // ── 纵轴联动（并排两块图共用高度轴时用）──────────────────────────────────
+    // ── 纵轴联动（并排两块图共用纵轴时用）────────────────────────────────────
     // 形制同 applyHover：**外部推来的只吃不回发**，免得两边互推成环。follow 一起带过来，
     // 所以复位（follow=true）与缩放（follow=false）走同一条线，不必另加信号、不必加防环旗。
     void applyYView(const double lo, const double hi, const bool follow)
@@ -365,7 +326,19 @@ public:
     // ── 文字层要读的只读口（不开 friend——本仓库 friend 已全栈归零）──
     [[nodiscard]] const ChartAxis &xAxis() const { return xAxis_; }
     [[nodiscard]] const ChartAxis &yAxis() const { return yAxis_; }
-    [[nodiscard]] const std::optional<HoverInfo> &hover() const { return hover_; }
+    // 悬停读数：吸附到的位置（落在哪根轴上由 hoverOnY_ 定）+ 要显示的多行文字
+    [[nodiscard]] const std::optional<AxisText> &hover() const { return hover_; }
+    // 这一帧的刻度。**网格线与文字层都走这一口**，所以两边不可能对不上。
+    // 皮下有肉：区间与条数由这里给；落在显示区间之外的丢掉——网格线不在裁剪节点里，
+    // 画出绘图区是画布自己的失职，不指望每个子类逐条自查。
+    [[nodiscard]] QList<AxisText> xTicks() const
+    {
+        return inView(ticksX(xAxis_.lo, xAxis_.hi, kXTickTarget), xAxis_);
+    }
+    [[nodiscard]] QList<AxisText> yTicks() const
+    {
+        return inView(ticksY(yAxis_.lo, yAxis_.hi, kYTickTarget), yAxis_);
+    }
     [[nodiscard]] QColor foreground() const { return fg_; }
     [[nodiscard]] QColor background() const { return bg_; }
     [[nodiscard]] bool yOnRight() const { return yOnRight_; }
@@ -383,7 +356,7 @@ signals:
     // 鼠标在本图上移动 / 离开（坐标在吸附轴上）。并排联动时接到对方的 applyHover / clearHover。
     void hoverMoved(double coord);
     void hoverEnded();
-    // 本图的**纵轴区间**变了（缩放或复位）。并排共用高度轴时接到对方的 applyYView。
+    // 本图的**纵轴区间**变了（缩放或复位）。并排共用纵轴时接到对方的 applyYView。
     void yViewChanged(double lo, double hi, bool follow);
 
 protected:
@@ -399,13 +372,13 @@ protected:
     const double cellMinPx_;
     const int bandExp_;
 
-    bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（高度剖面图这么用）
+    bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
 
     // 「≥ need 的最小 2^(bandExp_·k)」，k 可以是负数。need 非正或非有限时交 1。
-    // **不设下限 1**：风羽图的原生单位是秒与门、1 以下没意义，但折线的单位同样是秒而数据是
-    // 100 Hz，桶长 0.125 s 才合理。"单位本身不可分"（门）由调用方自己 max(1, …)——那是调用方
-    // 的量纲知识，不是本函数的。
+    // **不设下限 1**：有的轴 1 以下没意义（单位不可再分的格子），有的轴却非分到 1 以下不可
+    // （时间轴上 100 Hz 的数据，桶长 0.125 才合理）。「不可再分」由调用方自己 max(1, …)
+    // ——那是调用方对自己单位的知识，不是本函数的。
     [[nodiscard]] double stepAtLeast(const double need) const
     {
         if (!std::isfinite(need) || !(need > 0.0))
@@ -466,8 +439,8 @@ protected:
     [[nodiscard]] virtual double fullSpanY() const = 0;
 
     // ── 格子该多大：**基类算，子类只说要几个单位**（2026-09-28 用户定，从 ChartThinning 收上来）──
-    // 「一个格子占几个原生单位」= 把「一个格子至少 cellMinPx 像素」这条**布局**要求，按当前的
-    // 「单位/像素」换算过去，再向上取到档位。原生单位是什么由调用方定——横向多是秒、纵向是门。
+    // 「一个格子占几个单位」= 把「一个格子至少 cellMinPx 像素」这条**布局**要求，按当前的
+    // 「单位/像素」换算过去，再向上取到档位。**单位就是这根轴的视口单位，是什么由子类定，本口不问。**
     //
     // **为什么归基类**：它要的两样（绘图区像素、图元的最小像素尺寸）都是**画布的事**，
     // 子类只是被迫把 plotPx 接下来再传回去。收上来之后 boundsX / fullSpanX 的那个形参就没了
@@ -533,8 +506,25 @@ protected:
         return hi - lo;
     }
 
-    // 子类给悬停读数：把鼠标处的数据坐标吸附到一个采样点并给出文字；空 = 不显示
-    [[nodiscard]] virtual std::optional<HoverInfo> hoverProbe(double) const { return std::nullopt; }
+    // ── 刻度：**基类不取、不写，向子类要**（2026-10-02 用户定）──────────────────────────
+    // 给你这根轴当前的显示区间和「大约要几条」，你交回每条刻度的 {位置（视口单位）, 文字}。
+    //
+    // **为什么归子类**：取刻度要先知道「整齐」是对谁而言（十进制的 1/2/5，还是钟表的
+    // 15 秒 / 5 分），写文字更要知道这个 double 是什么——两样都是**解析**；而本类对 double
+    // 只做比例运算（toPixel / fromPixel / 缩放 / 平移 / 钳位），从不解析。
+    // 从前这里靠 `ChartAxis::timeAxis` 一面旗在基类里二选一（epoch 秒 → HH:mm:ss，否则照数
+    // 打印），后果是**视口单位被刻度文字绑死**：风羽图纵轴要按门分桶，视口却只能用米
+    // （不然刻度读不成米），于是一根轴上两套单位、米↔门的换算手写了四处。刻度交出去之后，
+    // 视口用什么单位才真正由子类自己定。
+    //
+    // **条数归基类**（target）：能摆下几条字是画布的布局问题，同 binX / binY 那条。
+    // **纯虚不给默认**：默认交空 = 一根没有刻度的轴，是静默的；少写一个则编不过（同 bounds*）。
+    // 现成的两套阶梯（十进制 / 钟表）在 ChartTicks.h，是给子类调的工具——**本类看不见它**。
+    [[nodiscard]] virtual QList<AxisText> ticksX(double lo, double hi, int target) const = 0;
+    [[nodiscard]] virtual QList<AxisText> ticksY(double lo, double hi, int target) const = 0;
+
+    // 子类给悬停读数：把鼠标处的位置（视口单位）吸附到一个采样点并给出文字；空 = 不显示
+    [[nodiscard]] virtual std::optional<AxisText> hoverProbe(double) const { return std::nullopt; }
 
     // ── 缩放要不要走过渡动画 ──────────────────────────────────────────────────────
     // **现无覆写者：三张图都带动画。** 风羽图 2026-09-25 关过半天（理由是桶长为 2 的幂、
@@ -865,7 +855,18 @@ private:
     QColor bg_{20, 22, 26};
     QColor fg_{200, 205, 210};
     QColor grid_{60, 66, 74};
-    std::optional<HoverInfo> hover_;
+    std::optional<AxisText> hover_;
+
+    // 目标刻度条数（子类按整齐步长取，略有出入）。画布的布局政策，故住这儿、经 ticksX/Y 的形参交出去。
+    static constexpr int kXTickTarget = 6;
+    static constexpr int kYTickTarget = 8;
+    // 只留落在显示区间里的（留一点浮点余量：恰在端点上的那条经过换算可能差最后一位）。
+    [[nodiscard]] static QList<AxisText> inView(QList<AxisText> ticks, const ChartAxis &axis)
+    {
+        const double slack = axis.span() * 1e-6;
+        ticks.removeIf([&](const AxisText &t) { return !(t.at >= axis.lo - slack && t.at <= axis.hi + slack); });
+        return ticks;
+    }
     QPointF dragFrom_;      // 上一次鼠标位置（拖动平移用逐帧增量，不用按下点，免得累积误差）
     bool dragging_ = false;
 
@@ -966,22 +967,23 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
         return root;
 
     // ── 网格：刻度位置的细线 ──
-    const QList<double> xTicks = xAxis_.ticks(kXTickTarget);
-    const QList<double> yTicks = yAxis_.ticks(kYTickTarget);
+    // 位置向子类要（见 ticksX / ticksY）；这里只用位置，文字归文字层。
+    const QList<AxisText> xMarks = xTicks();
+    const QList<AxisText> yMarks = yTicks();
     {
-        auto *node = lineNode(root, 0, grid_, static_cast<int>(xTicks.size() + yTicks.size()) * 2,
+        auto *node = lineNode(root, 0, grid_, static_cast<int>(xMarks.size() + yMarks.size()) * 2,
                               QSGGeometry::DrawLines);
         QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
         int n = 0;
-        for (const double t : xTicks)
+        for (const AxisText &t : xMarks)
         {
-            const auto x = static_cast<float>(xAxis_.toPixel(t, r.left(), r.right()));
+            const auto x = static_cast<float>(xAxis_.toPixel(t.at, r.left(), r.right()));
             v[n++].set(x, static_cast<float>(r.top()));
             v[n++].set(x, static_cast<float>(r.bottom()));
         }
-        for (const double t : yTicks)
+        for (const AxisText &t : yMarks)
         {
-            const auto y = static_cast<float>(yAxis_.toPixel(t, r.bottom(), r.top()));
+            const auto y = static_cast<float>(yAxis_.toPixel(t.at, r.bottom(), r.top()));
             v[n++].set(static_cast<float>(r.left()), y);
             v[n++].set(static_cast<float>(r.right()), y);
         }
@@ -1023,7 +1025,7 @@ inline QSGNode *QuickChartItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNod
     clip->markDirty(QSGNode::DirtyGeometry);
 
     // ── 子类的图元：**基类不知道那是折线还是风羽**，只给一块裁剪区和一个起始下标 ──
-    // α 在此算一次，往下传给 β。**全帧只算这一处**。
+    // 桶长不在这儿算：要分桶的子类在自己的 drawMarks 里按当前视口现问 binX / binY。
     const int marks = drawMarks(clip, 0, r);
 
     // ── 悬停线：排在图元**之后** ⇒ 画在图元之上。它是交互反馈，不该被内容盖住 ──
@@ -1079,24 +1081,23 @@ inline void ChartLabelLayer::paint(QPainter *painter)
 
     // 纵轴刻度（默认右对齐贴着绘图区左沿；靠右摆时改成左对齐贴着右沿）
     const bool yRight = owner_->yOnRight();
-    for (const double t : owner_->yAxis().ticks(QuickChartItem::kYTickTarget))
+    for (const AxisText &t : owner_->yTicks())
     {
-        const double y = owner_->yAxis().toPixel(t, r.bottom(), r.top());
+        const double y = owner_->yAxis().toPixel(t.at, r.bottom(), r.top());
         const QRectF box = yRight ? QRectF(r.right() + 6.0, y - 8.0, width() - r.right() - 6.0, 16.0)
                                   : QRectF(0.0, y - 8.0, r.left() - 6.0, 16.0);
-        painter->drawText(box, (yRight ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter,
-                          owner_->yAxis().label(t));
+        painter->drawText(box, (yRight ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter, t.text);
     }
     // 横轴刻度（居中挂在绘图区下沿）。两端那个往里收，免得被控件边界切半或跟邻座的图挤在一起。
-    for (const double t : owner_->xAxis().ticks(QuickChartItem::kXTickTarget))
+    for (const AxisText &t : owner_->xTicks())
     {
-        const double x = owner_->xAxis().toPixel(t, r.left(), r.right());
+        const double x = owner_->xAxis().toPixel(t.at, r.left(), r.right());
         QRectF box(x - 40.0, r.bottom() + 4.0, 80.0, 16.0);
         if (box.left() < 0.0)
             box.moveLeft(0.0);
         if (box.right() > width())
             box.moveRight(width());
-        painter->drawText(box, Qt::AlignHCenter | Qt::AlignTop, owner_->xAxis().label(t));
+        painter->drawText(box, Qt::AlignHCenter | Qt::AlignTop, t.text);
     }
     // 轴标题
     if (!owner_->xAxis().title.isEmpty())

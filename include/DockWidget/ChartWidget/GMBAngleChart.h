@@ -9,6 +9,7 @@
 #include <QQuickItem>
 #include <QString>
 
+#include "ChartTicks.h"
 #include "SeriesChart.h"
 
 // ============================================================
@@ -57,7 +58,6 @@ public:
             series_.append(Series{name, color, {}});
 
         const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-        xAxis_.timeAxis = true;
         xAxis_.title = QStringLiteral("时间");
         // 首点到来前也显示一个完整的窗。**布局之前直写区间**：此刻还没有用户、也没有绘图区，
         // 走不了 reconcile 那条（plotRect 是空的）；布局一到 geometryChange 就会去问界。
@@ -126,8 +126,18 @@ protected:
     }
     [[nodiscard]] double fullSpanY() const override { return kAngleHi - kAngleLo; }
 
+    // 刻度：两根轴的视口单位就是要显示的量——横轴 epoch 秒走钟表阶梯，纵轴度走十进制阶梯。
+    [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::clock(lo, hi, target);
+    }
+    [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::decimal(lo, hi, target);
+    }
+
     // 吸附到最近的采样点，给出该时刻的四个值
-    [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataX) const override
+    [[nodiscard]] std::optional<AxisText> hoverProbe(const double dataX) const override
     {
         const QList<QPointF> &keys = series_[0].points;
         if (keys.isEmpty())
@@ -148,7 +158,7 @@ protected:
             text += QStringLiteral("\n%1  %2").arg(
                 s.name, std::isnan(v) ? QStringLiteral("—") : QString::number(v, 'f', 2) + QStringLiteral("°"));
         }
-        return HoverInfo{key, text};
+        return AxisText{key, text};
     }
 
 

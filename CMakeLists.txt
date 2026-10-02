@@ -150,6 +150,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/QuickChartItem.h
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/SeriesChart.h   # 折线族（画布之上的一层）
         ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/ChartThinning.h # 抽稀的公用零件（自由函数，不进基类）
+        ${CMAKE_SOURCE_DIR}/include/DockWidget/ChartWidget/ChartTicks.h    # 取刻度的公用零件（同上；基类不解析 double）
 
         # RUN（协程库 DeviceCoro 已出栈归 Device/ 根——设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h

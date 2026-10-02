@@ -10,6 +10,7 @@
 #include <QVector>
 #include <utility>
 
+#include "ChartTicks.h"
 #include "SeriesChart.h"
 
 // ============================================================
@@ -105,15 +106,25 @@ protected:
     [[nodiscard]] double fullSpanX() const override { return static_cast<double>(valHi_ - valLo_); }
     [[nodiscard]] double fullSpanY() const override { return rowCount_ * distPerBin_; }
 
+    // 刻度：两根轴的视口单位就是要显示的量，都走十进制阶梯、照数写。
+    [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::decimal(lo, hi, target);
+    }
+    [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override
+    {
+        return ChartTicks::decimal(lo, hi, target);
+    }
+
     // 悬停：把高度吸附到最近的一个距离门，读出该门的值
-    [[nodiscard]] std::optional<HoverInfo> hoverProbe(const double dataY) const override
+    [[nodiscard]] std::optional<AxisText> hoverProbe(const double dataY) const override
     {
         const QList<QPointF> &points = series_[0].points;
         if (points.isEmpty())
             return std::nullopt;
         const int row = std::clamp(qRound(dataY / distPerBin_), 0, rowCount_ - 1);
         const QPointF &p = points[row];
-        return HoverInfo{p.y(), QStringLiteral("高度  %1 m\n%2  %3")
+        return AxisText{p.y(), QStringLiteral("高度  %1 m\n%2  %3")
                                     .arg(p.y(), 0, 'f', 0)
                                     .arg(series_[0].name)
                                     .arg(p.x(), 0, 'f', 3)};
