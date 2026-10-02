@@ -16,7 +16,7 @@ Section {
 
     Label { text: qsTr("速度"); font.bold: true }
     // **decimals 归界面**（该显示几位小数是看的人的事）；吸附与钳值归 C++ 写口
-    // （协议分辨率 0.1 °/s 是协议的事）；滑停才提交归 SliderField（那是"别刷屏"）。
+    // （协议分辨率 0.1 °/s 是协议的事）；松手才提交归 SliderField（那是"别刷屏"）。
     FieldRow {
         label: qsTr("水平速度（°/s）")
         SliderField { Layout.fillWidth: true; decimals: 1

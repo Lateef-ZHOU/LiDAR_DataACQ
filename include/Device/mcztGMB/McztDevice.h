@@ -49,7 +49,7 @@ class McztDevice final : public GMBDevice<PcapHandle>
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
-    // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；滑停才提交
+    // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；松手才提交
     // 那一下归界面（见 qml/SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
     // **写口验锁**（被任务占用时拒，见 setSpeed）；被拒之后滑块自己弹回原值——那是 SliderField 的收口，
     // 它往滑块上写的那一笔不会再触发提交（Slider 的 moved 只认用户操作）。
