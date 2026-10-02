@@ -145,7 +145,7 @@ public:
         showMsg_("任务已停止");
     }
 
-signals:
+Q_SIGNALS:
     // ── 运行进度（2026-09-21 用户：任务运行进度显示）──────────────────────────
     // beam = 计划下标（定轴恒 0）、phase = 正在做什么、delivered = 本次开始以来交付了几次。
     // **协程体是全栈唯一知道"走到哪了"的地方**，故由它在每个节点推一次；日志那条线本就写在同样的
@@ -188,7 +188,7 @@ private:
     {
         if (!msg.isEmpty())
             showMsg_(msg);
-        emit progressed(beam, phase, delivered_);
+        Q_EMIT progressed(beam, phase, delivered_);
     }
 
     [[nodiscard]] bool planValid(const bool valid)

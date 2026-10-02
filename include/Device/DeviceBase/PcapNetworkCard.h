@@ -114,7 +114,7 @@ public:
         if (i < 0 || i >= names.size() || i == networkInterfaceIndex_)
             return;
         networkInterfaceIndex_ = i;
-        emit networkInterfaceIndexChanged();
+        Q_EMIT networkInterfaceIndexChanged();
         report(QStringLiteral("网卡"), names.at(i));
     }
     [[nodiscard]] QString hostIPv4() const { return hostIPv4_.toString(); }
@@ -140,7 +140,7 @@ public:
             return;
         hostPort_ = v;
         report(QStringLiteral("本机端口"), QString::number(v));
-        emit hostPortChanged();
+        Q_EMIT hostPortChanged();
     }
     void setDevicePort(const int v)
     {
@@ -148,31 +148,31 @@ public:
             return;
         devicePort_ = v;
         report(QStringLiteral("设备端口"), QString::number(v));
-        emit devicePortChanged();
+        Q_EMIT devicePortChanged();
     }
     void setHostIPv4(const QString &s)
     {
         if (assign(hostIPv4_, IPv4::fromString, s, QStringLiteral("本机 IPv4")))
-            emit hostIPv4Changed();
+            Q_EMIT hostIPv4Changed();
     }
     void setDeviceIPv4(const QString &s)
     {
         if (assign(deviceIPv4_, IPv4::fromString, s, QStringLiteral("设备 IPv4")))
-            emit deviceIPv4Changed();
+            Q_EMIT deviceIPv4Changed();
     }
     void setDeviceMAC(const QString &s)
     {
         if (!deviceMAC_) // 本台走 ARP，界面压根没这一行，写口不该被调到
             return;
         if (assign(*deviceMAC_, MAC::fromString, s, QStringLiteral("设备 MAC")))
-            emit deviceMACChanged();
+            Q_EMIT deviceMACChanged();
     }
 
-public slots:
+public Q_SLOTS:
     // 两张皮共用这两口：Widgets 的按钮接它们，QML 的按钮直接调。
     void requestConnect()
     {
-        emit connectRequested(PcapParams{// 下标 → NetworkInterfaceInfo：换算只在这儿做一次。一张网卡都没有时
+        Q_EMIT connectRequested(PcapParams{// 下标 → NetworkInterfaceInfo：换算只在这儿做一次。一张网卡都没有时
                                          // 交默认构造的 info（名字为空 ⇒ 开不起来并记日志），同摊平前。
                                          interfaces().isEmpty()
                                              ? NetworkInterfaceInfo{}
@@ -183,7 +183,7 @@ public slots:
                                          static_cast<quint16>(devicePort_), readTimeout_,
                                          kernelBufferBytes_});
     }
-    void requestDisconnect() { emit disconnectRequested(); }
+    void requestDisconnect() { Q_EMIT disconnectRequested(); }
 
 private:
     // 解析 + 赋值 + 记日志，三员共用。返"真变了"——只有真变了才发 NOTIFY / 记日志，
@@ -217,7 +217,7 @@ private:
             showMsg_(what + QStringLiteral("：") + value);
     }
 
-signals:
+Q_SIGNALS:
     void networkInterfaceIndexChanged();
     void hostPortChanged();
     void devicePortChanged();

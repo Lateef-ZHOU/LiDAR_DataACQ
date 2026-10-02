@@ -124,17 +124,17 @@ public:
     [[nodiscard]] int stopBitsIndex() const noexcept { return stopBitsIndex_; }
     [[nodiscard]] int parityIndex() const noexcept { return parityIndex_; }
 
-    void setSerialPortIndex(const int i) { if (pick(serialPortIndex_, i, serialPortOptions(), QStringLiteral("串口"))) emit serialPortIndexChanged(); }
-    void setBaudRateIndex(const int i)   { if (pick(baudRateIndex_,   i, baudRateOptions(),   QStringLiteral("波特率"))) emit baudRateIndexChanged(); }
-    void setDataBitsIndex(const int i)   { if (pick(dataBitsIndex_,   i, dataBitsOptions(),   QStringLiteral("数据位"))) emit dataBitsIndexChanged(); }
-    void setStopBitsIndex(const int i)   { if (pick(stopBitsIndex_,   i, stopBitsOptions(),   QStringLiteral("停止位"))) emit stopBitsIndexChanged(); }
-    void setParityIndex(const int i)     { if (pick(parityIndex_,     i, parityOptions(),     QStringLiteral("校验位"))) emit parityIndexChanged(); }
+    void setSerialPortIndex(const int i) { if (pick(serialPortIndex_, i, serialPortOptions(), QStringLiteral("串口"))) Q_EMIT serialPortIndexChanged(); }
+    void setBaudRateIndex(const int i)   { if (pick(baudRateIndex_,   i, baudRateOptions(),   QStringLiteral("波特率"))) Q_EMIT baudRateIndexChanged(); }
+    void setDataBitsIndex(const int i)   { if (pick(dataBitsIndex_,   i, dataBitsOptions(),   QStringLiteral("数据位"))) Q_EMIT dataBitsIndexChanged(); }
+    void setStopBitsIndex(const int i)   { if (pick(stopBitsIndex_,   i, stopBitsOptions(),   QStringLiteral("停止位"))) Q_EMIT stopBitsIndexChanged(); }
+    void setParityIndex(const int i)     { if (pick(parityIndex_,     i, parityOptions(),     QStringLiteral("校验位"))) Q_EMIT parityIndexChanged(); }
     [[nodiscard]] int hSpeed() const noexcept { return hSpeed_; }
     [[nodiscard]] int vSpeed() const noexcept { return vSpeed_; }
     [[nodiscard]] static int speedMin() { return SqafConfig::speedMin; }
     [[nodiscard]] static int speedMax() { return SqafConfig::speedMax; }
-    void setHSpeed(const int v) { if (setSpeed(hSpeed_, v, QStringLiteral("水平速度"))) emit hSpeedChanged(); }
-    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("垂直速度"))) emit vSpeedChanged(); }
+    void setHSpeed(const int v) { if (setSpeed(hSpeed_, v, QStringLiteral("水平速度"))) Q_EMIT hSpeedChanged(); }
+    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("垂直速度"))) Q_EMIT vSpeedChanged(); }
     [[nodiscard]] int preset() const noexcept { return preset_; }
     [[nodiscard]] static int presetMin() noexcept { return SqafConfig::presetMin; }
     [[nodiscard]] static int presetMax() noexcept { return SqafConfig::presetMax; }
@@ -144,10 +144,10 @@ public:
             return;
         preset_ = v;
         log().post(QStringLiteral("预置位：") + QString::number(v));
-        emit presetChanged();
+        Q_EMIT presetChanged();
     }
 
-signals:
+Q_SIGNALS:
     void hSpeedChanged();
     void vSpeedChanged();
     void serialPortIndexChanged();
@@ -261,7 +261,7 @@ private:
 // （qml/SqafConnection.qml / qml/SqafControl.qml；按名绑定的耦合关在型号夹内部——
 // QML 与官邸同作者、同目录、一起改）。
 // ════════════════════════════════════════════════════════════════════════════
-public slots:
+public Q_SLOTS:
     void onSerialConnect()
     {
         // 下标 → 强类型：换算只在这儿做一次，QML 那头从头到尾只见字符串与下标。

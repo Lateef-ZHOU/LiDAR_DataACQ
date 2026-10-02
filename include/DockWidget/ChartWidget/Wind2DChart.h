@@ -170,7 +170,7 @@ public:
 
     [[nodiscard]] QQuickItem *item() const { return root_; }
 
-public slots:
+public Q_SLOTS:
     // 同步方法：必须在 GUI 线程调用（worker 的信号经队列连接到这里）。递交形：COW 份额按值。
     void updateWS(const QVector<double> data) { wsPanel_->setData(data); }
     void updateCNR(const QVector<double> data) { cnrPanel_->setData(data); }

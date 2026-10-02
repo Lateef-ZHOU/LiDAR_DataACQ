@@ -71,7 +71,7 @@ struct TXRuling
 // ============================================================
 // Handle<ParamT, ConnT> — 协议栈单模板根（QThread 直系）：会话机件（start/stop/run
 // 重连环形/门铃/句柄观测）+ 型化（params_/ConnT）+ 协议件（双向裁决器/上抛出口）+
-// 虚信号发射点。具体类（PcapHandle / SerialHandle）：Q_OBJECT + signals:
+// 虚信号发射点。具体类（PcapHandle / SerialHandle）：Q_OBJECT + Q_SIGNALS:
 // connectionChanged override（moc 兑现发射体）+ 四原语 + 两裁决。
 //
 // 派生类实现面 = 两族六口，全私有虚（NVI）：
@@ -162,7 +162,7 @@ protected:
     // 提供形式完整性（QThread 析构前未 join 是 UB）。纪律靠具体类，不靠此处。
     ~Handle() override { wait(); }
 
-    // [worker 发射语境] 连接态虚信号：本层纯虚声明发射点，具体类 `signals: void
+    // [worker 发射语境] 连接态虚信号：本层纯虚声明发射点，具体类 `Q_SIGNALS: void
     // connectionChanged(bool) override;` 交 moc 兑现发射体——run 虚派发即发射
     // （AutoConnection 对主线程接收方自动 queued）。重连成功/断开如实上报；首连失败不发。
     // bool-only：参数不随信号走。

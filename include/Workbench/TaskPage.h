@@ -154,14 +154,14 @@ public:
         gimbals_.emplace_back(gmb, name);
         if (gimbalIndex_ < 0)
             gimbalIndex_ = 0; // 第一台加进来即选中
-        emit devicesChanged();
+        Q_EMIT devicesChanged();
         refreshPlan();
     }
 
     void addCard(DAQDeviceBase &card, const QString &name)
     {
         cards_.push_back({card, name, false});
-        emit devicesChanged();
+        Q_EMIT devicesChanged();
     }
 
     [[nodiscard]] bool running() const { return task_.running(); }
@@ -178,7 +178,7 @@ public:
         refreshRunState();
     }
 
-public slots:
+public Q_SLOTS:
     void start()
     {
         if (gimbalIndex_ < 0 || gimbalIndex_ >= static_cast<int>(gimbals_.size()))
@@ -223,14 +223,14 @@ public slots:
             sinceText_ = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         }
         refreshStates();
-        emit runStateChanged();
+        Q_EMIT runStateChanged();
     }
 
     void stop()
     {
         task_.stop();
         refreshStates();
-        emit runStateChanged();
+        Q_EMIT runStateChanged();
     }
 
     // ── 预上传的四个动作：**本期一律只记一行实话**（业务层下一轮，见类注）──────────
@@ -252,14 +252,14 @@ public slots:
         if (!uploadReady())
             return;
         periodic_ = true;
-        emit uploadChanged();
+        Q_EMIT uploadChanged();
         log_.post(QStringLiteral("启动定期同步 —— 上传的业务层还没接，本期只有界面"));
     }
 
     void stopPeriodic()
     {
         periodic_ = false;
-        emit uploadChanged();
+        Q_EMIT uploadChanged();
         log_.post(QStringLiteral("关闭定期同步"));
     }
 
@@ -270,7 +270,7 @@ public slots:
         if (index < 0 || index >= static_cast<int>(gimbals_.size()) || index == gimbalIndex_)
             return;
         gimbalIndex_ = index;
-        emit devicesChanged();
+        Q_EMIT devicesChanged();
         refreshPlan();
     }
 
@@ -281,10 +281,10 @@ public slots:
         if (index < 0 || index >= static_cast<int>(cards_.size()) || cards_[index].picked == picked)
             return;
         cards_[index].picked = picked;
-        emit devicesChanged();
+        Q_EMIT devicesChanged();
     }
 
-signals:
+Q_SIGNALS:
     void saveChanged();
     void settleChanged();
     void accumChanged();
@@ -296,7 +296,7 @@ signals:
     void saveDirChanged();
     void uploadChanged();
 
-private slots:
+private Q_SLOTS:
     // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话窗口就重扫一遍本页，
     // 那一路得按这份记录重画，否则每次重扫都把进度抹平。
     void onProgressed(const int beam, const AcqTask::Phase phase, const int delivered)
@@ -308,7 +308,7 @@ private slots:
         // 接手之前，那一拍读到的还是上一个（空的）协程槽。有进度可推 ⟺ 它在跑
         //（探针 scratchpad/taskprogress 实测：恰好第一发如此，其余每一发都真）。
         running_ = true;
-        emit runChanged();
+        Q_EMIT runChanged();
     }
 
     // 角度写口内核：钳进定义域 + 记一条。返"变了没"，由调用者决定要不要重算计划。
@@ -339,7 +339,7 @@ private slots:
         {
             slipRing_ = false;
             planHint_ = QStringLiteral("没有可选的云台");
-            emit planChanged();
+            Q_EMIT planChanged();
             return;
         }
         GMBDeviceBase &gmb = gimbals_[gimbalIndex_].first;
@@ -382,7 +382,7 @@ private slots:
                                                 : degrees(config->pan()) + QStringLiteral("（超行程）")},
                 {QStringLiteral("tilt"), config ? degrees(config->tilt()) : QStringLiteral("—")}};
         }
-        emit planChanged();
+        Q_EMIT planChanged();
     }
 
 private:
@@ -416,7 +416,7 @@ private:
         const int c = std::clamp(v, settleMin(), settleMax());
         if (c == settle_) return;
         settle_ = c;
-        emit settleChanged();
+        Q_EMIT settleChanged();
         log_.post(QStringLiteral("停稳等待：%1 s").arg(c));
     }
     void setAccum(const int v)
@@ -424,7 +424,7 @@ private:
         const int c = std::clamp(v, accumMin(), accumMax());
         if (c == accum_) return;
         accum_ = c;
-        emit accumChanged();
+        Q_EMIT accumChanged();
         log_.post(QStringLiteral("累积时间：%1 s").arg(c));
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
@@ -433,7 +433,7 @@ private:
     {
         if (v == save_) return;
         save_ = v;
-        emit saveChanged();
+        Q_EMIT saveChanged();
         log_.post(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
     }
     [[nodiscard]] QObject *logObject() { return &log_; }
@@ -444,7 +444,7 @@ private:
         if (saveDir_ == dir)
             return;
         saveDir_ = dir;
-        emit saveDirChanged();
+        Q_EMIT saveDirChanged();
     }
 
     // ── 预上传（SFTP）────────────────────────────────────────────────────────
@@ -465,7 +465,7 @@ private:
         if (slot == value)
             return;
         slot = value;
-        emit uploadChanged();
+        Q_EMIT uploadChanged();
     }
 
     // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（见记忆 feedback_no_ui_gating）。
@@ -537,7 +537,7 @@ private:
             phase_ = AcqTask::Phase::Idle;
             delivered_ = 0;
         }
-        emit runChanged();
+        Q_EMIT runChanged();
     }
 
     [[nodiscard]] QString phaseText() const

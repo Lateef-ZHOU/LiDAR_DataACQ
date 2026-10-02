@@ -41,7 +41,7 @@ public:
     }
 
     // [任意线程] 记一条。
-    void post(const QString &text) const { emit posted(QDateTime::currentDateTime(), text); }
+    void post(const QString &text) const { Q_EMIT posted(QDateTime::currentDateTime(), text); }
 
     // [任意线程] post 的回调形态：交给通用件（参数控件、图表）——它们对 DeviceLog 零认知，std::function 的类型
     // 消除只在这道边界发生。捕获的是本对象：拿去用的都是同一台设备的零件，寿命不长于它。
@@ -74,13 +74,13 @@ public:
         return out;
     }
 
-signals:
+Q_SIGNALS:
     // [任意线程发射] post 的载体，只连本对象的 append；外部请接 appended。
     void posted(QDateTime at, QString text) const;
     // [主] 一条新消息已入环。
     void appended(QDateTime at, QString text) const;
 
-private slots:
+private Q_SLOTS:
     void append(const QDateTime &at, const QString &text)
     {
         int slot;
@@ -92,7 +92,7 @@ private slots:
             head_ = (head_ + 1) % kCapacity;
         }
         ring_[slot] = {at, text};
-        emit appended(at, text);
+        Q_EMIT appended(at, text);
     }
 
 private:

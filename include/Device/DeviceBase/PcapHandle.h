@@ -132,7 +132,7 @@ public:
 
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
 
-signals:
+Q_SIGNALS:
     // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射 [worker→queued]）。
     void connectionChanged(bool connected) override;
 

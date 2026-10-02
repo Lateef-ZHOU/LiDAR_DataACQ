@@ -205,10 +205,10 @@ public:
     void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
     {
         item_->append(tSec, pan, tilt, azimuth, elevation);
-        emit appended(tSec, pan, tilt, azimuth, elevation);
+        Q_EMIT appended(tSec, pan, tilt, azimuth, elevation);
     }
 
-signals:
+Q_SIGNALS:
     // [主] 一个采样已写入（参数同 append）。设备页的实时角度读数接它——实时信息与角度图同一条通路。
     void appended(double tSec, double pan, double tilt, double azimuth, double elevation);
 

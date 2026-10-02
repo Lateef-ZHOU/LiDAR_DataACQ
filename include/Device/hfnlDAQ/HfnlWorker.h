@@ -31,7 +31,7 @@ public:
     // **零构造参数**（2026-09-12）：算法常量直读宪法 HfnlConfig，图表改由信号联系。
     HfnlWorker() = default;
 
-signals:
+Q_SIGNALS:
     // ── 算完就喊一声，谁接谁的事 ────────────────────────────────────────────────
     // **从"持图表引用 + invokeMethod"改成信号**（用户裁定 2026-09-12）。换来的不是安全
     // （那一侧本就由 Qt 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不再需要
@@ -126,27 +126,27 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
     // 与落盘都只许读它。
-    emit homSpecReady(homSpec);
+    Q_EMIT homSpecReady(homSpec);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
     const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
-    emit cdlSpecReady(cdlSpec);
+    Q_EMIT cdlSpecReady(cdlSpec);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
 
     // 3. HOM 2D 风速 + CNR
     const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
                                                  HfnlConfig::homFreq2WsSlope, HfnlConfig::homFreq2WsIntercept);
-    emit homWSReady(homWS);
-    emit homCNRReady(homCNR);
+    Q_EMIT homWSReady(homWS);
+    Q_EMIT homCNRReady(homCNR);
 
     // 4. CDL 2D 风速 + CNR
     const auto [cdlWS, cdlCNR] = RadialWind::Calc(cdlSpec, HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq,
                                                  HfnlConfig::cdlFreq2WsSlope, HfnlConfig::cdlFreq2WsIntercept);
-    emit cdlWSReady(cdlWS);
-    emit cdlCNRReady(cdlCNR);
+    Q_EMIT cdlWSReady(cdlWS);
+    Q_EMIT cdlCNRReady(cdlCNR);
 
     // 5. 落盘径向风
     // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
@@ -168,13 +168,13 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准
     if (homProfile)
     {
-        emit homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
+        Q_EMIT homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
         if (saveRoot)
             AcqSaver::saveWindProfile(*homProfile, *saveRoot, sessionDir, QStringLiteral("HOM"));
     }
     if (cdlProfile)
     {
-        emit cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
+        Q_EMIT cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
         if (saveRoot)
             AcqSaver::saveWindProfile(*cdlProfile, *saveRoot, sessionDir, QStringLiteral("CDL"));
     }

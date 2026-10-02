@@ -72,7 +72,7 @@ public:
     [[nodiscard]] virtual QUrl chartsQml() = 0;
     [[nodiscard]] virtual QList<QQuickItem *> chartItems() = 0;
 
-signals:
+Q_SIGNALS:
     // [主] **本台状态变了**（2026-09-21 用户定案，取代原先的 connectionChanged）。
     // 载荷就是给界面看的那行字（见 status()）——界面直接显示，不必自己拼、更不必自己维护一份状态。
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
@@ -190,7 +190,7 @@ inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString 
         return true;
     lock_ = std::move(lock);
     holder_ = std::move(holder);
-    emit statusChanged(status()); // 占用者名字（status 读的就是刚写下的 holder_）
+    Q_EMIT statusChanged(status()); // 占用者名字（status 读的就是刚写下的 holder_）
     return true;
 }
 
@@ -204,7 +204,7 @@ inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &loc
     if (!lock_) // 槽本来就空：重复释放 / 出示空令牌，空动作
         return;
     dropLock();
-    emit statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
+    Q_EMIT statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
 }
 
 inline void DeviceBase::dropLock() noexcept
@@ -437,7 +437,7 @@ private:
             teardown();       // 先打断本机 run（促发 Aborted，不借道令牌）
             this->dropLock(); // 后解锁：静默摘锁 + 摇铃（收协程当前的等待）
         }
-        emit this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
+        Q_EMIT this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
     }
 
     // [worker] **常态化进料挂钩**（NVI 可变点：私有虚，默认原样交回）——与 run 无关，流上每一口

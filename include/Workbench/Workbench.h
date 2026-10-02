@@ -105,15 +105,15 @@ public:
         if (currentPage_ == index)
             return;
         currentPage_ = index;
-        emit currentPageChanged();
+        Q_EMIT currentPageChanged();
         refresh(); // 切页时顺带重扫一遍（安装标定可能刚在别的设备页改过）
     }
 
-signals:
+Q_SIGNALS:
     void statusesChanged();
     void currentPageChanged();
 
-private slots:
+private Q_SLOTS:
     // 现问全部设备的状态，重发一份 statuses，并让任务页也重扫一遍。
     // 三种时机：设备喊 statusChanged、切页、任务点开始 / 停止。**只作显示**——真正的判定仍是拿锁。
     void refresh()
@@ -133,7 +133,7 @@ private slots:
             {QStringLiteral("state"), taskPage_.running() ? QStringLiteral("running") : QStringLiteral("off")},
             {QStringLiteral("tip"), QStringLiteral("采集任务 · ") +
                                         (taskPage_.running() ? QStringLiteral("运行中") : QStringLiteral("空闲"))}};
-        emit statusesChanged();
+        Q_EMIT statusesChanged();
         taskPage_.refreshStates();
     }
 

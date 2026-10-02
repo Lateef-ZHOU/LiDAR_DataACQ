@@ -478,7 +478,7 @@ public:
     {
         if (setRange(rowLower_, rowUpper_, lower, upper, rowLo_, rowHi_, QStringLiteral("距离门范围")))
         {
-            emit rowRangeChanged();
+            Q_EMIT rowRangeChanged();
             pushRange();
         }
     }
@@ -486,7 +486,7 @@ public:
     {
         if (setRange(colLower_, colUpper_, lower, upper, colLo_, colHi_, QStringLiteral("频率值范围")))
         {
-            emit colRangeChanged();
+            Q_EMIT colRangeChanged();
             pushRange();
         }
     }
@@ -497,7 +497,7 @@ public:
         if (i < 0 || i >= ColorMaps::all().size() || i == colorMapIndex_)
             return;
         colorMapIndex_ = i;
-        emit colorMapIndexChanged();
+        Q_EMIT colorMapIndexChanged();
         if (msg_) msg_(QStringLiteral("颜色图：") + ColorMaps::names().at(i));
         panel_->applyColorMap(colorMap());
     }
@@ -515,7 +515,7 @@ public:
     {
         if (v == valLo_) return;
         valLo_ = v;
-        emit valLoChanged();
+        Q_EMIT valLoChanged();
         if (msg_) msg_(QStringLiteral("功率谱范围 下限：%1").arg(v));
         pushData();
     }
@@ -523,7 +523,7 @@ public:
     {
         if (v == valHi_) return;
         valHi_ = v;
-        emit valHiChanged();
+        Q_EMIT valHiChanged();
         if (msg_) msg_(QStringLiteral("功率谱范围 上限：%1").arg(v));
         pushData();
     }
@@ -534,14 +534,14 @@ public:
         panel_->applyTheme(foreground, background);
     }
 
-signals:
+Q_SIGNALS:
     void rowRangeChanged();
     void colRangeChanged();
     void colorMapIndexChanged();
     void valLoChanged();
     void valHiChanged();
 
-public slots:
+public Q_SLOTS:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
     // 数据到达 = 记下原始谱份额 + 按当前值域交面板。份额原样递交，判空与尺寸归面板。
     void updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray> spec) {

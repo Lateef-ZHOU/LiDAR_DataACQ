@@ -50,7 +50,7 @@ public:
     // （2026-09-12，形制与理由全文见 HfnlWorker 的信号段）。
     explicit LidarQWorker(const LidarQGeometry &geo) : geo_(geo) {}
 
-signals:
+Q_SIGNALS:
     void specReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
     void wsReady(QVector<double> ws);
     void cnrReady(QVector<double> cnr);
@@ -121,15 +121,15 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
     // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
     // 与落盘都只许读它。
-    emit specReady(specArray);
+    Q_EMIT specReady(specArray);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, specArray, QStringLiteral("CDL"));
 
     // 2. 2D 风速 + CNR（斜率是占位，见 LidarQConfig::Freq2WsSlope——管线真、数值假）
     const auto [ws, cnr] = RadialWind::Calc(specArray, geo_.row, geo_.col,
                                             LidarQConfig::Freq2WsSlope, geo_.freq2WsIntercept());
-    emit wsReady(ws);
-    emit cnrReady(cnr);
+    Q_EMIT wsReady(ws);
+    Q_EMIT cnrReady(cnr);
     if (saveRoot)
         AcqSaver::saveRadialWind(*saveRoot, sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {ws, cnr}}});
@@ -145,7 +145,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     if (!profile)
         return; // 几何退化（含"环里有无效朝向"那一支）
     const QDateTime now = collector->frameTime();
-    emit profileReady(now, profile->high, profile->hSpeed, profile->hDir);
+    Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
     if (saveRoot)
         AcqSaver::saveWindProfile(*profile, *saveRoot, sessionDir, QStringLiteral("CDL"));
 }

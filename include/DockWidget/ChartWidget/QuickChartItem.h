@@ -316,7 +316,7 @@ public:
     {
         xAxis_.follow = yAxis_.follow = true;
         reconcile(); // 跟随态下它会把两轴贴到界上（界现问，见 boundsX/boundsY）
-        emit yViewChanged(yAxis_.lo, yAxis_.hi, true);
+        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, true);
     }
 
     // 子类往文字层补自己的字（图例之类）。plot = 绘图区。与几何层的 drawMarks 对称：
@@ -352,7 +352,7 @@ public:
         return r.isValid() ? r : QRectF();
     }
 
-signals:
+Q_SIGNALS:
     // 鼠标在本图上移动 / 离开（坐标在吸附轴上）。并排联动时接到对方的 applyHover / clearHover。
     void hoverMoved(double coord);
     void hoverEnded();
@@ -706,7 +706,7 @@ protected:
             xAxis_.hi = xHi;
             yAxis_.lo = yLo;
             yAxis_.hi = yHi;
-            emit yViewChanged(yAxis_.lo, yAxis_.hi, yFollow);
+            Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yFollow);
             refresh();
             return;
         }
@@ -736,7 +736,7 @@ protected:
         xAxis_.hi = lerp(fromX_.hi, toXHi_);
         yAxis_.lo = lerp(fromY_.lo, toYLo_);
         yAxis_.hi = lerp(fromY_.hi, toYHi_);
-        emit yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
+        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
         refresh();
         if (t >= 1.0)
         {
@@ -788,7 +788,7 @@ protected:
             yAxis_.follow = false;
         }
         reconcile();
-        emit yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow); // 钳位之后再发，对面拿到的才是定稿
+        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow); // 钳位之后再发，对面拿到的才是定稿
         event->accept();
     }
 
@@ -813,19 +813,19 @@ protected:
         if (r.isEmpty() || !r.contains(event->position()))
         {
             clearHover();
-            emit hoverEnded();
+            Q_EMIT hoverEnded();
             return;
         }
         const double coord = hoverOnY_ ? yAxis_.fromPixel(event->position().y(), r.bottom(), r.top())
                                        : xAxis_.fromPixel(event->position().x(), r.left(), r.right());
         applyHover(coord);
-        emit hoverMoved(coord);
+        Q_EMIT hoverMoved(coord);
     }
 
     void hoverLeaveEvent(QHoverEvent *) override
     {
         clearHover();
-        emit hoverEnded();
+        Q_EMIT hoverEnded();
     }
 
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override

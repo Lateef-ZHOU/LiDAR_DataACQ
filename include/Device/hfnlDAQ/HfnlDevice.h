@@ -130,7 +130,7 @@ public:
             return;
         duration_ = v;
         log().post(QStringLiteral("累积时长（s）：") + QString::number(v));
-        emit durationChanged();
+        Q_EMIT durationChanged();
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
     // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
@@ -138,7 +138,7 @@ public:
     {
         if (v == save_) return;
         save_ = v;
-        emit saveChanged();
+        Q_EMIT saveChanged();
         log().post(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
     }
     [[nodiscard]] QObject *hom3DChart() { return &hom3D_; }
@@ -156,10 +156,10 @@ public:
         if (saveDir_ == dir)
             return;
         saveDir_ = dir;
-        emit saveDirChanged();
+        Q_EMIT saveDirChanged();
     }
 
-signals:
+Q_SIGNALS:
     void saveChanged();
     void durationChanged();
     void saveDirChanged();
@@ -198,7 +198,7 @@ private:
 
 // **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
-public slots:
+public Q_SLOTS:
     // 采集测试的两个按钮。同一时刻只跑一个测试；与编排的互斥由设备锁天然保证，UI 不做门控。
     void onTestStart()
     {

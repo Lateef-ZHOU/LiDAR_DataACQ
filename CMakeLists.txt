@@ -285,6 +285,11 @@ endif ()
 
 # NOMINMAX 阻止 Windows 头文件定义 min/max 宏（历史上与参数对象的成员函数冲突过）
 target_compile_definitions(LiDAR_DataACQ PRIVATE NOMINMAX)
+# QT_NO_KEYWORDS：不让 Qt 把 emit / signals / slots / foreach / forever 定义成宏。
+# 这几个都是**小写的普通单词**，被定义成宏之后谁拿它当名字谁倒霉——2026-10-02 就有一个回调形参
+# 起名 emit：它是空宏，形参名和那次调用一起被预处理器吃掉，编得过、不报警、整张风羽图一根不画。
+# 关掉之后那类名字就是普通标识符；本仓库一律写 Q_EMIT / Q_SIGNALS / Q_SLOTS（写了小写的会编不过）。
+target_compile_definitions(LiDAR_DataACQ PRIVATE QT_NO_KEYWORDS)
 
 # Qt 6.11.0 要求 MSVC 显式开启 __cplusplus 宏
 # /utf-8 解决中文注释编码警告 (C4819)

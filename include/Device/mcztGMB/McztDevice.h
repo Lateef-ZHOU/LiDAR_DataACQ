@@ -101,10 +101,10 @@ public:
     [[nodiscard]] static double speedStep() { return McztConfig::speedStep; }
     [[nodiscard]] static double panSpeedMax() { return McztVocab::PanSpeedMax; }
     [[nodiscard]] static double tiltSpeedMax() { return McztVocab::TiltSpeedMax; }
-    void setPanSpeed(const double v) { if (setSpeed(panSpeed_, v, panSpeedMax(), QStringLiteral("水平速度"))) emit panSpeedChanged(); }
-    void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) emit tiltSpeedChanged(); }
+    void setPanSpeed(const double v) { if (setSpeed(panSpeed_, v, panSpeedMax(), QStringLiteral("水平速度"))) Q_EMIT panSpeedChanged(); }
+    void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) Q_EMIT tiltSpeedChanged(); }
 
-signals:
+Q_SIGNALS:
     void panSpeedChanged();
     void tiltSpeedChanged();
 
@@ -205,7 +205,7 @@ private:
 // **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
 // （qml/McztConnection.qml / qml/McztControl.qml；按名绑定的耦合关在型号夹内部——
 // QML 与官邸同作者、同目录、一起改）。
-public slots:
+public Q_SLOTS:
     // 族级那三个动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
     // 三个转发槽：值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，
     // 因为标定是一件事、三个角是它的三个分量（用户 2026-09-29）。

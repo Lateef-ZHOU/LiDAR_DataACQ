@@ -118,10 +118,10 @@ public:
         if (current_ == v)
             return;
         current_ = v;
-        emit currentChanged();
+        Q_EMIT currentChanged();
     }
 
-signals:
+Q_SIGNALS:
     void planChanged();
     void currentChanged();
     void themeChanged();
@@ -277,7 +277,7 @@ private:
         if (slot == value)
             return;
         slot = value;
-        emit planChanged();
+        Q_EMIT planChanged();
     }
 
     QVariantList azimuths_;
