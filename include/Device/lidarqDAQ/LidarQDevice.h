@@ -23,36 +23,36 @@
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，
 // 分家理由同 hfnlDAQ：重依赖只挂官邸一侧，运行侧那一簇不背它）。
 //
-// 帧处理 LidarQWorker 已落地（2026-09-04）：管线与国实卡同形（谱 → 3D / 径向风 → 2D /
-// 风廓线 → 风羽图 + 三类落盘），**但两个物理常量是占位**（LidarQConfig::Freq2WsSlope /
-// DBinDist = 1，待实测回填）——参考工程给不了值：其 VTKWSCNR2DPlot.h/.cpp 是**空壳**
-// （14/27 字节，只有一行 include），压根不算风速，两份 GlobalParams.h 里一个物理常量都没有。
-// 占位期风速数值无物理意义，**但管线是真的**：真常量一到只改常量店一处。
+// 帧处理 LidarQWorker 的管线与国实卡同形（谱 → 3D / 径向风 → 2D / 风廓线 → 风羽图 + 三类落盘），
+// **但两个物理常量是占位**（LidarQConfig::Freq2WsSlope / DBinDist = 1，待实测回填）——参考工程
+// 给不了值：其 VTKWSCNR2DPlot.h/.cpp 是**空壳**（只有一行 include），压根不算风速，两份
+// GlobalParams.h 里一个物理常量都没有。占位期风速数值无物理意义，**但管线是真的**：真常量一到
+// 只改常量店一处。
 // ============================================================
 
 // ============================================================
-// LidarQDevice — 国耀采集卡设备子类：子夹最高长官。规格构造期一次性传入本卡规格
-// （LidarQGeometry），终身不变——两张卡是两个 LidarQDevice 实例，靠构造期传入的预设区分
-// （LidarQGeometry::Geo450x200 / Geo640x128），不是两个类型。补三件型号事：
+// LidarQDevice — 国耀采集卡设备子类：子夹最高长官。构造期一次性传入本卡规格（LidarQGeometry），
+// 终身不变——两张卡是两个 LidarQDevice 实例，靠构造期传入的预设区分
+// （LidarQGeometry::Geo450x200 / Geo640x128），不是两个类型。三件型号事：
 //   ① 族口可变点 makeAcqCollector：照出生属性 geo 造斗（族口带下来的累积时间本卡忽略，见 ②）；
-//   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程——**拿到锁之后、进入
-//      采集循环之前调一次**（2026-09-13 用户裁定；累积时间也改由这里下发，族口 acquire 带下来的
-//      值本卡忽略）。不必每次收一帧就重发（该硬件无"开始"这个动作可挂靠，累积时间也不是"每帧"的
-//      参数）。**验锁**，理由见该函数注。**收裸命令字而非一串具名口**，理由亦见该函数注。
-//   ③ **设备页**（2026-09-14 立、2026-09-21 整页 QML）：`chartItems()` 借出三张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
-//      （设备连接、设备控制）现做现交，交出即归设备页。采集测试协程与它的参数随之住这里。累积时间两处会发：
+//   ② 参数配置直发口 sendParams：0xAA 词，独立配置，不进 run 的启动流程。累积时间由族口 prepare
+//      经它下发——**拿到锁之后、进入采集循环之前发一次**（用户定），不必每收一帧就重发（该硬件无
+//      "开始"这个动作可挂靠，累积时间也不是"每帧"的参数）。**验锁**、**收裸命令字而非一串具名口**，
+//      理由都见该函数注。
+//   ③ **设备页**：`chartItems()` 借出三张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
+//      （设备连接、设备控制）交各自的 .qml。采集测试协程与它的设置住这里。累积时间两处会发：
 //      "下发累积时间"按钮（空闲时单独发一次，验锁）；测试协程拿到锁之后、进入采集循环之前再发一次。
 // ============================================================
 class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：连接参数 / 采集参数 / 三张图交给自己那三份 .qml ──
-    // ⚙已摊平（2026-09-29）：勾选族的参数对象删除。**值留 C++**——它是一项**设置**
-    // （配好了再按「开始」），按「页面重建后该不该还在 → 该」的判据就住这儿，
-    // 而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
+    // ── QML 面：连接参数 / 采集设置 / 三张图交给自己那三份 .qml ──
+    // **设置类的值住 C++**（落盘开关、落盘目录、累积时间）：它们是配好了再按「开始」的设置，按
+    // 「页面重建后该不该还在 → 该」的判据就住这儿；落盘开关与 saveDir 是同一件事的两个字段，
+    // 分居两处迟早对不上。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
-    // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 累积时间：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
     Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
@@ -79,7 +79,7 @@ public:
                   LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax},
           barb_{{geo.row, LidarQConfig::BarbMaxColumns}}
     {
-        // 连接按钮 → 本设备（**接线归设备不归界面**：两张皮都得有，放构造体才不漏）。
+        // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
 
@@ -92,11 +92,7 @@ public:
 
     }
 
-    // **第一句停机**。注意它买的东西已经变了（2026-09-12 worker 改发信号之后）：
-    // 不再是"防悬垂"——worker 已经不持任何图表引用，而信号连接在接收者析构时由 Qt 自动
-    // 断开（connect / disconnect / emit 都走同一把锁）。它买的是**确定性**：线程先停，图表死的
-    // 时候就一拍发射都不会有，于是不必把拆机的正确性厕在 Qt 的连接锁上。
-    // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
+    // **第一句停机**：买的是确定性而不是防悬垂（理由全文见 HfnlDevice 的同位注）。
     ~LidarQDevice() override { stopWorker(); }
 
     // 设备页的图表：三张全借出（归本类值持有；设备页析构时摘还，无双删）。
@@ -120,7 +116,7 @@ public:
         Q_EMIT accumSecChanged();
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
-    // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
+    // 写口记日志：记在这儿才漏不掉。
     void setSave(const bool v)
     {
         if (v == save_) return;
@@ -160,9 +156,9 @@ public:
     // 官邸在此提供的是**已证实的报文格式**（0xAA + 命令字 + 大端 quint16），不是编造的命令字
     // 语义。真码接机核出来后，往 LidarQConfig 里加具名常量即可，本口无需改动。
     //
-    // **验锁**（2026-09-13）：发出去的是卡上的**常设值**——一旦被别处改掉，正在跑的 run 就在错的设置
-    // 下采集，而且不响。令牌原样交给 `Device::send`，由它验 canEngage（空闲或出示的正是持有者的令牌，且已连接；
-    // 2026-09-16 起验锁统一归 send）。返 false = 被别人锁着没发，或没连上发不出（send 已记日志）。
+    // **验锁**：发出去的是卡上的**常设值**——一旦被别处改掉，正在跑的 run 就在错的设置下采集，
+    // 而且不响。令牌原样交给 `Device::send`，由它验 canEngage（空闲或出示的正是持有者的令牌，
+    // 且已连接）。返 false = 被别人锁着没发，或没连上发不出（send 已记日志）。
     [[nodiscard]] bool sendParams(const quint8 cmd, const quint16 value,
                                   const std::shared_ptr<const DeviceLock> &lock) const
     {
@@ -181,17 +177,16 @@ public:
 
 private:
     // 采集卡族口之一（NVI 可变点）：造斗零参（形状 geo 是官邸出生属性）。
-    // **族口带下来的累积时间本口忽略**（2026-09-13 用户指出原实现严重错误）：从前本口在造斗时
-    // `sendParams` 发累积时间，再用 `sentAccum_` 记"发过的值"免得按帧率重发。那条路**不验锁**
-    // ——造斗口谁都能调，发出去的却是卡上的常设值；参数直发口又是公开的，别处一发，缓存即与卡上
-    // 实际值脱钩，此后同值不再重发。发参与缓存一并撤掉；累积时间改由直发口 `sendParams` 在拿到锁之后、进入采集循环之前
-    // 单独发一次（用户同日定）。
+    // **族口带下来的累积时间本口忽略**：累积时间是卡上的常设值，由 prepare 在拿到锁之后单独发。
+    // ⚠ 别在造斗时发参（用户指出过这是严重错误）：造斗口**不验锁**、谁都能调，发出去的却是卡上的
+    // 常设值；若再配一份"发过的值"缓存免得按帧率重发，参数直发口在别处一发，缓存就与卡上实际值
+    // 脱钩，此后同值不再重发。
     [[nodiscard]] std::shared_ptr<LidarQCollector> makeAcqCollector(int /*accumSec*/) override
     {
         return std::make_shared<LidarQCollector>(geo_);
     }
 
-// **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
+// **动作对 QML 公开**：那两份 .qml 直接按名调这些槽
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public Q_SLOTS:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
@@ -222,12 +217,12 @@ public Q_SLOTS:
     }
     void onTestStop()
     {
-        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 经 cancel_ 优雅退出（空槽 no-op）
+        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 先摇铃让协程体面收尾（空槽 no-op）
         log().post(QStringLiteral("测试已停止"));
     }
 
 private:
-    // ── 本官邸那三份 .qml（2026-09-21 迁 QML）──────────────────────────────────────
+    // ── 本官邸的两块分区 ──────────────────────────────────────
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQConnection.qml"));
@@ -236,7 +231,6 @@ private:
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQControl.qml"));
     }
-
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
     DeviceCoro runTestCoro(LockRequest, const int accumSec, const std::optional<QString> saveRoot)
@@ -280,10 +274,10 @@ private:
     Wind2DChart wind2D_;
     WindBarbChart barb_;
 
-    // ── 设备控制的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
+    // ── 设备控制的设置（值由本类保管，界面读写属性）──
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
-    int accumSec_ = LidarQConfig::AccumSecDefault; // ⚙已摊平
+    int accumSec_ = LidarQConfig::AccumSecDefault; // 累积时间（s）：测试采集与"下发累积时间"按钮共用
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
     QString saveDir_ = QDir::currentPath(); // 落盘根目录（归本设备，不归页面）
 

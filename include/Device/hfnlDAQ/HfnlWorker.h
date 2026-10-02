@@ -12,31 +12,31 @@
 #include <vtkUnsignedLongLongArray.h>
 
 #include "Device/DAQWorker.h" // 族级帧处理契约（兼投递锚点）
-#include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速/CNR（原本类私有静态，已归位算法层）
+#include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速 / CNR
 #include "Algorithm/WindProfile.h"
-#include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度/换算/量程 + 收集器 + 规格
-#include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线（rawData 那条已处决）
+#include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度 / 换算 / 量程 + 收集器
+#include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线
 #include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
 
 // ============================================================
 // HfnlWorker — worker 线程承载者：状态 + 处理逻辑。
 // 官邸构造期 `make_shared` 交给族层 `DAQDevice` 持有，族层把它挂到自带的工作线程上；`consume`
 // 判齐即经队列投递调本类的 `operator()`，故本类的一切都只在那条线程上跑。不持任何控件：算完
-// 发信号，图表由官邸接线。风廓线累积器是本类私有状态，只有那条线程碰，无锁。
+// 发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
 // ============================================================
 class HfnlWorker final : public DAQWorker<HfnlCollector>
 {
     Q_OBJECT
 public:
-    // **零构造参数**（2026-09-12）：算法常量直读宪法 HfnlConfig，图表改由信号联系。
+    // **零构造参数**：算法常量直读宪法 HfnlConfig，图表经信号联系。
     HfnlWorker() = default;
 
 Q_SIGNALS:
     // ── 算完就喊一声，谁接谁的事 ────────────────────────────────────────────────
-    // **从"持图表引用 + invokeMethod"改成信号**（用户裁定 2026-09-12）。换来的不是安全
-    // （那一侧本就由 Qt 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不再需要
-    // 图表**——于是它零构造参数，官邸遂能在自己的成员还没出生时就把它整只造好交给族层持有。
-    // 顺带也把"喂图"这件事变成了单向广播：本类不认识任何一个控件，接线全在官邸的构造里。
+    // **用信号而不是"持图表引用 + invokeMethod"**（用户定）。换来的不是安全（那一侧本就由 Qt
+    // 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不需要图表**——于是它零构造参数，
+    // 官邸能在自己的成员还没出生时就把它整只造好交给族层持有。喂图是单向广播：本类不认识任何
+    // 一个控件，接线全在官邸的构造里。
     void homSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
     void cdlSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
     void homWSReady(QVector<double> ws);
@@ -52,12 +52,11 @@ Q_SIGNALS:
 public:
 
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
-    // **收本卡的斗 + 同一束的云台斗 + 三样消费侧参数**（2026-09-06 起，取代原先"一只斗走天下"）：
     //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
     //   · pose —— 同一束的**世界朝向**（编排层经云台族口 worldOf 换好）。**空 = 朝向未知**，
     //     该束照常出图落盘，进环时记空，反演那步见空即整组拒绝；
-    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**；2026-09-14 由 bool save 改来，设备页可选目录）
-    //                与本组会话目录名（编排层算好，斗里不再背）；
+    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**）与本组会话目录名（编排层算好，
+    //     斗里不背）；
     //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
     // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
     void operator()(const std::shared_ptr<const HfnlCollector> &collector,
@@ -77,7 +76,6 @@ private:
     static vtkSmartPointer<vtkUnsignedLongLongArray>
     extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
-
 };
 
 // ============================================================
@@ -89,13 +87,14 @@ private:
 // 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 vtk 数组，发出后只读。
 //
 // 顺序：
-//   1. extractHOM   → 3D HOM     → homSpec（原始帧不再落盘，见 AcqSaver 类注）
+//   1. extractHOM   → 3D HOM     → homSpec（原始帧不落盘，见 AcqSaver 类注）
 //   2. extractCDL   → 3D CDL     → cdlSpec
 //   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘径向风
-//   （第 6 步"风廓线累积"已于 2026-09-05 随 ProfilePhase 摘除，见函数尾注。）
-// ── 风廓线环：**长 N 的环形数组 + 同步位**（2026-09-06，取代原先 ProfilePhase 的三值相位）──
+//   6. 本束进风廓线环；同步位为真就反演一次
+//
+// ── 风廓线环：**长 N 的环形数组 + 同步位** ──
 // 写指针每束前进一格、模 N 回绕；同步位为真即用环里现有的 N 束反演一次。
 // **为什么不必清空**：每种任务的**首个同步位恰好落在第 N 次写入**（循环四轴同步在第 4 束；
 // 蛇形是开头 1 束 + 循环里的 2、3、4，也是第 4 束），N 次写入进 N 格环，每一格都必然被本轮
@@ -106,9 +105,8 @@ private:
 // 两次同步之间恰好写 N−1 束，环有 N 格，活下来的那一格正好是另一个端点。循环四轴更直白：
 // 每轮 N 束填满全环。
 // **无云台的采集照写不误**（单卡测试）：pose 空 → 进环的这一格朝向为空。两道防火墙兜着——其一
-// 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**
-// （2026-09-13 起；从前那一格是一袋空数，Calc 会越界读它，第二道实际只挡得住几何退化）。
-// **第二道仍不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
+// 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**。
+// **第二道不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
 inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
                                    const std::optional<WorldModel> &pose, const std::optional<QString> &saveRoot,
                                    const QString &sessionDir, const bool sync)
@@ -117,15 +115,15 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
         return; // 防御：空份额（判空归消费端）
     const QByteArray frame = collector->frame(); // COW 份额，零深拷
     if (frame.isEmpty())
-        return; // 防御：空帧丢弃（风廓线由 Last 帧的 phase 触发，不靠空帧标记）
+        return; // 防御：空帧丢弃
 
     // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
-    // **发出后本数组只读**：GUI 的 3D 模块（VTK3DBase 持份额、VTK3DPanel 只读）直接接住这份份额、不再深拷（2026-09-14），故之后径向风计算
-    // 与落盘都只许读它。
+    // **发出后本数组只读**：GUI 的 3D 模块直接接住这份份额、不深拷，故之后径向风计算与落盘
+    // 都只许读它。
     Q_EMIT homSpecReady(homSpec);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
@@ -149,20 +147,20 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     Q_EMIT cdlCNRReady(cdlCNR);
 
     // 5. 落盘径向风
-    // 通道顺序 CDL 在前、HOM 在后——沿用改造前的 JSON 字段顺序，下游解析脚本不必改。
+    // 通道顺序 CDL 在前、HOM 在后——下游解析脚本认的 JSON 字段顺序。
     if (saveRoot)
         AcqSaver::saveRadialWind(*saveRoot, sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
                                  {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
                                   {QStringLiteral("HOM"), {homWS, homCNR}}});
 
-    // 6. 风廓线：本束进环 → 同步位为真就反演一次（2026-09-06 重接，来路见本函数上方的环注）。
+    // 6. 风廓线：本束进环 → 同步位为真就反演一次（见本函数上方的环注）。
     //    朝向是编排层经云台族口 `worldOf` 换好的**世界朝向**（安装标定已计入）；空 = 未知。
     homRing_[ringW_] = {pose, homWS};
     cdlRing_[ringW_] = {pose, cdlWS};
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
-    // 环直接以 span 交给 Calc，只看不拷（2026-09-14）。
+    // 环直接以 span 交给 Calc，只看不拷。
     const auto homProfile = WindProfile::Calc(homRing_, HfnlConfig::homDBinDist);
     const auto cdlProfile = WindProfile::Calc(cdlRing_, HfnlConfig::cdlDBinDist);
     const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准

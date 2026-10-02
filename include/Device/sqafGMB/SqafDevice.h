@@ -17,32 +17,30 @@
 #include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动意图 + 意图 → 指令
 
 // ============================================================
-// SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动参数 / 收集器 / 规格住
-// SqafRunSide.h）。信封（FF/地址/校验和）归 SerialHandle，中间 4 字节的高层协议整本归本夹。
-// 换异构云台 = 平行新增型号夹（编排层不动）；换同构云台 = 只改词汇典里的 pan*/tilt*。
+// SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动意图 / 意图 → 指令住 SqafRunSide.h）。
+// 信封（FF / 地址 / 校验和）归 SerialHandle，中间 4 字节的高层协议整本归本夹。
+// 换异构云台 = 平行新增型号夹（编排层不动）；换同构云台 = 只改本夹宪法里的 pan* / tilt*。
 // ============================================================
 
 // ============================================================
-// SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。补四件：
-//   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（2026-09-16 型号收集器与型号专有造斗口删除，
-//      方向键连动只直发）；实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
-//   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——0xd3/0xc8 等魔法码住本类常量，
-//      不外泄 UI；直发验锁统一在 Device::send（canEngage）；
-//   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形（2026-09-13）。演进同 Mczt：
-//      kModel 静态持有 → 继承 → 连继承也删（零读者）。本卡的角度输入范围仍取宪法，消费者是 UI 校验器。
-// 注：族根**类型别名** SerialDevice 已退役（同 PcapDevice，理由见 HfnlDevice.h；与连接层
-// 文件后来改名 SerialHandle.h 是两件事）。
-//   ④ **设备页分区**（2026-09-14 用户裁定，由退场的 SqafPage 搬来）：设备连接、设备控制两块现做现交，见类尾。
+// SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 hfnlDAQ）。四件事：
+//   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（方向键连动只直发、不造斗）；
+//      实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
+//   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——0xd3 / 0xc8 等魔法码住本类常量，
+//      不外泄界面；直发验锁统一在 Device::send（canEngage）；
+//   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
+//      本台的行程取宪法（SqafConfig::pan* / tilt*），交给族层当输入框上下限、并用于行程检查；
+//   ④ **设备页分区**：设备连接、设备控制两块各交一份 .qml，见类尾。
 // ============================================================
 class SqafDevice final : public GMBDevice<SerialHandle>
 {
     Q_OBJECT
-    // ── QML 面（2026-09-21）：本官邸的参数对象交给自己那两份 .qml（见 qml/Sqaf*.qml）──
+    // ── QML 面：交给自己那两份 .qml（见 qml/Sqaf*.qml）──
     // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
     // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
-    // ⚙五个下拉已摊平（2026-09-29）：**只交字符串表与下标**，枚举（BaudRate / sp_parity …）
-    // 从不跨到 QML 那边去——名字表由词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
+    // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
+    // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
     // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
     Q_PROPERTY(QStringList serialPortOptions READ serialPortOptions CONSTANT)
     Q_PROPERTY(QStringList serialPortTips READ serialPortTips CONSTANT)
@@ -55,21 +53,20 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(int stopBitsIndex READ stopBitsIndex WRITE setStopBitsIndex NOTIFY stopBitsIndexChanged)
     Q_PROPERTY(QStringList parityOptions READ parityOptions CONSTANT)
     Q_PROPERTY(int parityIndex READ parityIndex WRITE setParityIndex NOTIFY parityIndexChanged)
-    // ⚙两个速度滑块已摊平（2026-09-29，本卡最后两个参数对象）。值留 C++：这是**设置**
-    // （拖好了再按方向键），而 speedH()/speedV() 在组包那一刻读，那时没有界面事件。
+    // 两个速度：值留 C++——这是**设置**（拖好了再按方向键，页面重建后还该在），方向键槽组包时读它。
     // Pelco-D 的速度就是一个字节，步长恒 1，故不交 step——界面按整数拖。
     Q_PROPERTY(int hSpeed READ hSpeed WRITE setHSpeed NOTIFY hSpeedChanged)
     Q_PROPERTY(int vSpeed READ vSpeed WRITE setVSpeed NOTIFY vSpeedChanged)
     Q_PROPERTY(int speedMin READ speedMin CONSTANT)
     Q_PROPERTY(int speedMax READ speedMax CONSTANT)
-    // ⚙已摊平（2026-09-29）：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 预置位号：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(int presetMin READ presetMin CONSTANT)
     Q_PROPERTY(int presetMax READ presetMax CONSTANT)
-    // ⚙族级那几个已摊平（2026-09-29）：读口在 GMBDevice，Q_PROPERTY 只能落在这儿
-    // ——Q_OBJECT 不能模板化。**没有 NOTIFY 也没有 CONSTANT**：这些量只被界面自己改，
-    // QML 只在 Component.onCompleted 读一次初值、此后自持，不建绑定，故无需通知。
+    // 族级那几个量：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化。一律
+    // CONSTANT：它们要么出生后不变（行程、定义域），要么只被界面自己改（标定角：界面提交 →
+    // applyMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
     Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
     Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
     Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
@@ -93,7 +90,7 @@ public:
     [[nodiscard]] bool hasSlipRing() const noexcept final { return false; }
 
     // ── 五个下拉：选项表（静态、只造一次）+ 当前下标 ─────────────────────────────
-    // 串口表沿用原来的"首用枚举一次、静态缓存"：插拔要重开程序才看得见，与摊平前一字不差。
+    // 串口表首用时枚举一次、静态缓存：插拔要重开程序才看得见。
     [[nodiscard]] static const QList<SerialPortInfo> &serialPorts()
     {
         static const QList<SerialPortInfo> kList = availablePorts();
@@ -155,7 +152,6 @@ Q_SIGNALS:
     void dataBitsIndexChanged();
     void stopBitsIndexChanged();
     void parityIndexChanged();
-    // 本类原本没有 signals 段——摊平后的属性要 NOTIFY，这是第一个。
     void presetChanged();
 
 public:
@@ -163,13 +159,7 @@ public:
 
 public:
 
-    // （公开的词汇直发口 sendPresetting / sendSelfCheck / sendAngleRealtime / sendQueryLongitude / sendQueryLatitude
-    //  于 2026-09-16 删除：零外部调用者，唯一使用者是本类设备页的槽；而直发要验锁并记日志，槽改走私有 issueCommands。）
-
 private:
-    // 下拉族共用的写口内核（对仗 PcapNetworkCard::assign）：越界不理、同值不理，改了记一条。
-    // **收的是已成文的名字表**——日志里那个名字与下拉第 i 项必然一致，因为就是同一个表的同一个下标。
-    // 返回"变了没"，由调用者发它自己那个信号（信号名各不相同，模板不过去）。
     // 档位 → 它在表中的位置。indexOf 返 qsizetype，下标对外一律 int（QML 只认 int）。
     // 找不到只可能是词汇层自相矛盾（默认值不在自己给的表里），取第一项——表里第一项照样是合法档。
     template <typename T>
@@ -190,6 +180,9 @@ private:
         return true;
     }
 
+    // 下拉族共用的写口内核（对仗 PcapNetworkCard::assign）：越界不理、同值不理，改了记一条。
+    // **收的是已成文的名字表**——日志里那个名字与下拉第 i 项必然一致，因为就是同一个表的同一个下标。
+    // 返回"变了没"，由调用者发它自己那个信号（信号名各不相同，模板不过去）。
     bool pick(int &slot, const int i, const QStringList &options, const QString &what)
     {
         if (i < 0 || i >= options.size() || i == slot)
@@ -199,9 +192,9 @@ private:
         return true;
     }
 
-    // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**（2026-09-16：型号不再有收集器类）。本卡的角度定位
-    // 不带速度字段，故除位形外无可填——族口 collectorFor 在此正好一一对应。任务接口处把位形拆成意图两数，
-    // 过行程检查（SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
+    // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**。本台的角度定位不带速度字段，故除位形
+    // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
+    // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
     [[nodiscard]] std::shared_ptr<GMBCollector>
     makeMoveCollector(const std::optional<PanTiltModel> &target) const override
     {
@@ -215,13 +208,12 @@ private:
                                               SqafConfig::expectedDurationMs);
     }
 
-    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → 实测位形（回显与喂斗共用，**每一口都交**，2026-09-25）。
-    // **本卡一帧只报一根轴**（经、纬分两种应答帧），故官邸暂存两轴各自最近一次的值，每来一帧更新其中一根；
-    // 两根都收到过才摆位形交出（另一根拿 0 补位就是占位冒充读数）。族层链路遂与一帧同报两轴的型号一字不差。
-    // （2026-09-16 前这里攒"当前 / 上一次"四格滑窗、按字节喂型号收集器判静止；判到位上收族级之后，
-    //  滑窗与方向键保险一并删除。）
-    // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头/长度/校验和三判，不剥
-    // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——偏移与解码全走 SqafVocab。
+    // [worker] 族层常态灶的解析口：一帧 Pelco 应答 → 实测位形（回显与喂斗共用，**每一口都交**）。
+    // **本台一帧只报一根轴**（经、纬分两种应答帧），故官邸暂存两轴各自最近一次的值，每来一帧更新其中
+    // 一根；两根都收到过才摆位形交出（另一根拿 0 补位就是占位冒充读数）。族层链路遂与一帧同报两轴的
+    // 型号一字不差。
+    // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头 / 长度 / 校验和三判，不剥
+    // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——解码走 SqafVocab。
     [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override
     {
         if (raw.size() < PelcoFrame::Size)
@@ -249,24 +241,24 @@ private:
     std::optional<double> echoTilt_;
 
     // ════════════════════════════════════════════════════════════════════════════
-    // 设备页（2026-09-14 立、2026-09-21 整页 QML）：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
+    // 设备页：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
     //   · 设备连接 —— 串口参数 + 连接 / 断开；
-    //   · 设备控制 —— 方向与角度（九宫格点动 / 前往角度）、云台指令（预置位 / 自检 / 回传 / 查询）；族层在末尾补安装标定。
-    // 按钮接本类的槽（receiver = 本设备）；输入值由本类的参数对象保管。
-    // **动作一律直发**（2026-09-15 用户裁定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
-    // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制仍走协程与锁。
-    // **但验锁**（2026-09-16 用户）：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
+    //   · 设备控制 —— 两个速度、九宫格点动、云台指令（预置位 / 自检 / 回传 / 查询）。
+    //     （前往云台角 / 前往世界角 / 停止 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
+    // 按钮接本类的槽（receiver = 本设备）；设置类的值由本类保管。
+    // **动作一律直发**（用户定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
+    // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制走协程与锁。
+    // **但验锁**：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
     // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
-    // **动作对 QML 公开**（2026-09-21）：本页已迁 QML，那两份 .qml 直接按名调这些槽
-// （qml/SqafConnection.qml / qml/SqafControl.qml；按名绑定的耦合关在型号夹内部——
-// QML 与官邸同作者、同目录、一起改）。
-// ════════════════════════════════════════════════════════════════════════════
+    // **动作对 QML 公开**：那几份 .qml 直接按名调这些槽（qml/SqafConnection.qml / qml/SqafControl.qml
+    // 与族层的 qml/GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
+    // ════════════════════════════════════════════════════════════════════════════
 public Q_SLOTS:
     void onSerialConnect()
     {
         // 下标 → 强类型：换算只在这儿做一次，QML 那头从头到尾只见字符串与下标。
         // 一台机器上一个串口都没有时 serialPorts() 是空表，交一只默认构造的 info（端口名为空，
-        // 开不起来并记日志）——与摊平前的 value() 同一档处理。
+        // 开不起来并记日志）。
         open(SerialParams{serialPorts().isEmpty() ? SerialPortInfo{} : serialPorts().at(serialPortIndex_),
                           availableBaudRates().at(baudRateIndex_), availableDataBits().at(dataBitsIndex_),
                           availableStopBits().at(stopBitsIndex_), availableParities().at(parityIndex_)});
@@ -295,10 +287,9 @@ public Q_SLOTS:
     void onQueryH() { issueCommands({SqafVocab::makeCommand(0x00, 0x51)}, QStringLiteral("查询水平角")); }
     void onQueryV() { issueCommands({SqafVocab::makeCommand(0x00, 0x53)}, QStringLiteral("查询俯仰角")); }
 
-    // 前往角度：组一份定位意图，走与造斗同一道行程检查与成帧（SqafVocab::withinTravel / startOf）。
-    // 族级那三个动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
-    // 三个转发槽：值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，
-    // 因为标定是一件事、三个角是它的三个分量（用户 2026-09-29）。
+    // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
+    // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的
+    // 三个分量（用户定）。
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
     void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
     void onApplyMounting(const double azimuth, const double elevation, const double roll)
@@ -317,7 +308,7 @@ public Q_SLOTS:
     void onStop() { issueStop(); } // 九宫格松手即停；与族级收集器的停机指令同一份
 
 private:
-    // ── 本官邸那两份 .qml（2026-09-21：视强是第一台迁过来的）────────────────────────
+    // ── 本官邸的两块分区 ────────────────────────
     // 布局个性化下放到 QML；C++ 这头只交身份，顶层 Repeater + Loader 摆，仍然不认识型号。
     [[nodiscard]] QUrl connectionQml() const override
     {
@@ -329,7 +320,7 @@ private:
     }
 
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
-    // 本卡的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
+    // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
     void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) override
     {
         if (!target)
@@ -377,7 +368,7 @@ private:
               QString("方向运动（水平速度 %1，垂直速度 %2）").arg(hSpeed).arg(vSpeed));
     }
 
-    // ── 分区里的参数（值由本类保管；控件做进分区后归设备页，参数对象里是 QPointer，控件先亡自动变空）──
+    // ── 分区里的设置（值由本类保管，界面读写属性）──
     // 五个下拉的当前下标。初值 = 宪法里那个档在表中的位置（表与默认值同出词汇层，
     // indexOf 找不到只可能是词汇层自相矛盾，那时取 0 并不掩盖什么——表里第一项照样是合法档）。
     int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 onSerialConnect）
@@ -385,9 +376,9 @@ private:
     int dataBitsIndex_ = indexIn(availableDataBits(), AppConfig::GMBSerial::dataBits);
     int stopBitsIndex_ = indexIn(availableStopBits(), AppConfig::GMBSerial::stopBits);
     int parityIndex_ = indexIn(availableParities(), AppConfig::GMBSerial::parity);
-    // 两个速度（Pelco-D 速度字节）。出生即全速——原先那两只滑块的默认值就是协议上限。
+    // 两个速度（Pelco-D 速度字节）。出生即全速——默认值就是协议上限。
     int hSpeed_ = SqafConfig::speedDefault;
     int vSpeed_ = SqafConfig::speedDefault;
-int preset_ = SqafConfig::presetDefault; // ⚙已摊平
+    int preset_ = SqafConfig::presetDefault; // 预置位号
 };
 
