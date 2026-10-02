@@ -2,7 +2,6 @@
 #include <array>
 #include <functional>
 #include <QDateTime>
-#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -18,7 +17,7 @@
 //
 // 线程纪律：
 //   · post [任意线程]：只发一个 const 信号（时间戳在调用那一刻盖），经队列连接回到本对象所在的主线程；
-//   · 环形数组与 entries() / lines() [主]：写只在 append 槽里、读只在主线程——单写者，无锁。
+//   · 环形数组与 lines() [主]：写只在 append 槽里、读只在主线程——单写者，无锁。
 // 队列连接连的是自己，故主线程上的 post 同样排队，全体消息按投递先后入环。
 // ============================================================
 class DeviceLog : public QObject
@@ -48,16 +47,6 @@ public:
     [[nodiscard]] std::function<void(const QString &)> poster() const
     {
         return [this](const QString &text) { post(text); };
-    }
-
-    // [主] 当前全部条目，最旧在前（带时刻对象的原始形；界面读的是下面的 lines()）。
-    [[nodiscard]] QList<Entry> entries() const
-    {
-        QList<Entry> out;
-        out.reserve(count_);
-        for (int i = 0; i < count_; ++i)
-            out.append(ring_[(head_ + i) % kCapacity]);
-        return out;
     }
 
     // [主] QML 日志栏读这一份（"HH:mm:ss  正文"，最旧在前）。

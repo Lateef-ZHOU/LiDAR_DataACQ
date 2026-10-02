@@ -1,8 +1,6 @@
 #pragma once
 #include <QObject>
 
-#include "Device/DAQDevice.h"              // DAQDeviceBase（族级出借口）
-#include "Device/GMBDevice.h"              // GMBDeviceBase（同上）
 #include "Device/hfnlDAQ/HfnlDevice.h"     // 国实卡官邸（具体型号：本层是装配根）
 #include "Device/lidarqDAQ/LidarQDevice.h" // 国耀卡官邸（同上）
 #include "Device/mcztGMB/McztDevice.h"     // 铭辰云台官邸（同上）
@@ -36,19 +34,13 @@ public:
         lidarq640_.setObjectName(QStringLiteral("LidarQ640"));
     }
 
-    // ── 型号级出借（工作台登记设备页与任务候选用）────────────────────────────────
+    // ── 出借：一律型号级（工作台登记设备页与任务候选用；族基引用由工作台在登记时取）────
     [[nodiscard]] SqafDevice &sqaf() noexcept { return sqaf_; }
     [[nodiscard]] McztDevice &mczt() noexcept { return mczt_; }
     [[nodiscard]] HfnlDevice &hfnl() noexcept { return hfnl_; }
     // 国耀卡两种规格按两台设备挂（用户定）：规格是构造期属性，图表尺寸随之定死。
     [[nodiscard]] LidarQDevice &lidarq450() noexcept { return lidarq450_; }
     [[nodiscard]] LidarQDevice &lidarq640() noexcept { return lidarq640_; }
-
-    // ── 族级出借（零型号名）────────────────────────────────────────
-    // 返族基引用而非具体官邸，固定指向视强云台 / 国实卡。**目前没有调用者**：任务页的候选名单
-    // 由工作台从型号级出借口登记而来。
-    [[nodiscard]] GMBDeviceBase &gmb() noexcept { return sqaf_; }
-    [[nodiscard]] DAQDeviceBase &daq() noexcept { return hfnl_; }
 
 private:
     SqafDevice sqaf_;     // 视强云台

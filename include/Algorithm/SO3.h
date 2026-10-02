@@ -144,9 +144,6 @@ public:
     // 本轴此刻的作动值（°）。出生态 = 0，即"归零位"，是一个**真实且合法**的位形，不是哨兵。
     [[nodiscard]] double value() const { return value_; }
 
-    // 命令角环形归一到 [0,360)。
-    [[nodiscard]] double wrap(const double deg) const { return SO3::Wrap360(deg); }
-
     // 作动值落在 [min,max] 内（带极小容差吸收反解链路的浮点噪声）。
     [[nodiscard]] bool contains(const double deg) const { return deg >= min_ - kEps && deg <= max_ + kEps; }
 

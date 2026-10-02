@@ -39,8 +39,7 @@ static constexpr int expectedDurationMs = 60000; // TODO[接机]: 按实测行�
 // 这两个数是它的出生值。
 static constexpr double panSpeedDefault = McztVocab::PanSpeedMax;   // °/s
 static constexpr double tiltSpeedDefault = McztVocab::TiltSpeedMax; // °/s
-static constexpr double speedStep = 0.1;        // 协议分辨率即最小步距
-static constexpr double angleStep = 0.01;       // 协议分辨率即最小步距
+static constexpr double speedStep = 0.1; // 协议分辨率即最小步距
 
 // ── 网口默认值 ──────────────────────────────────────────────────
 // 出处：协议文档"伺服 192.168.6.6:2000 ← 控制主机 192.168.6.10:1000"（见 McztVocab 头注）。

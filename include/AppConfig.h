@@ -7,11 +7,11 @@
 // 本文件只存原始默认值。**不为设备型号内的参数负责**：型号常量全部住各型号夹的宪法
 // （HfnlConfig / LidarQConfig / McztConfig / SqafConfig），本文件对型号零依赖。
 //
-// 现有读者只有两组连接默认：
+// 三组：
 //   · DAQNetwork —— 国实卡官邸的网口默认值（国耀卡暂借同一份，待接机核实）；
-//   · GMBSerial  —— 视强云台官邸的串口默认档位。
-// RUNFixedAxis / RUNFourAxis / SiteCalib 三组**目前没有读者**：任务页的默认值是 TaskPage 自己
-// 的成员初值，标定页尚未重建。留着的是数值本身与取值理由（如标定激励角）。
+//   · GMBSerial  —— 视强云台官邸的串口默认档位；
+//   · SiteCalib  —— 站点标定的默认值与范围。**目前没有读者**：标定页还没做（用户定：留着，
+//     做标定页时用），留的是数值本身与取值理由（如标定激励角）。
 //
 // 去向（用户预留，暂维持）：连接默认可继续搬进各官邸；届时本文件消亡，"应用级宪法"这一层
 // 退位给域内宪法。
@@ -22,13 +22,9 @@ namespace AppConfig {
     namespace DAQNetwork {
         static constexpr auto hostIPv4 = "192.168.0.3";
         static constexpr int hostPort = 8080;
-        static constexpr int hostPortMin = 0;
-        static constexpr int hostPortMax = 65535;
 
         static constexpr auto deviceIPv4 = "192.168.0.2";
         static constexpr int devicePort = 8080;
-        static constexpr int devicePortMin = 0;
-        static constexpr int devicePortMax = 65535;
 
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
 
@@ -43,22 +39,6 @@ namespace AppConfig {
         static constexpr StopBits stopBits = StopBits::One; // libserialport 只收 1/2（无 1.5）
         static constexpr sp_parity parity = SP_PARITY_NONE;
     } // namespace GMBSerial
-
-    // ── RUN 定轴采集 ─────────────────────────────────────────────
-    namespace RUNFixedAxis {
-        static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
-        static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
-    } // namespace RUNFixedAxis
-
-    // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
-    namespace RUNFourAxis {
-        static constexpr double h1 = 0.0; // 世界系方位角1默认值（°）
-        static constexpr double h2 = 90.0; // 世界系方位角2默认值（°）
-        static constexpr double h3 = 180.0; // 世界系方位角3默认值（°）
-        static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
-        static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
-        static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-    } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
     // 四个测量点的水平角指令固定为 0/90/180/270；每点录入手机读到的**全朝向**：方位角(°，真北顺时针)、

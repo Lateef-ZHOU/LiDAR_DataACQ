@@ -29,7 +29,6 @@ namespace HfnlConfig {
     static constexpr int cdlSpecFreq = 80;
     static constexpr int homSpecElement = homSpecDbin * homSpecFreq;
     static constexpr int cdlSpecElement = cdlSpecDbin * cdlSpecFreq;
-    static constexpr int allSpecElement = homSpecElement + cdlSpecElement;
     static constexpr int homSpecElementIndex = 0;
     static constexpr int cdlSpecElementIndex = homSpecElementIndex + homSpecElement;
 
@@ -41,17 +40,11 @@ namespace HfnlConfig {
     static constexpr double homDBinDist = 150.;
     static constexpr double cdlDBinDist = 60.;
 
-    // ── 包载荷字节结构（"UDP Packet 内部的样子"）────────────────
-    // udpPacketByte 是 UDP 传输级常量（"UDP 这个层次"，本属接收层）；此处仅为算包数暂放，
-    // 且包数目前无消费者（reassembly 未实现），待接收层落地时下沉。
-    static constexpr int udpPacketByte = 1024;
+    // ── 帧的字节结构 ────────────────────────────────────────────
     static constexpr int elementByte = sizeof(quint64);
     static constexpr int homSpecByte = elementByte * homSpecElement;
     static constexpr int cdlSpecByte = elementByte * cdlSpecElement;
     static constexpr int allSpecByte = homSpecByte + cdlSpecByte;
-    static constexpr int homSpecPacket = homSpecByte / udpPacketByte;
-    static constexpr int cdlSpecPacket = cdlSpecByte / udpPacketByte;
-    static constexpr int allSpecPacket = homSpecPacket + cdlSpecPacket;
 
     // ── 采集参数默认值/范围 ─────────────────────────────────────────────────
     static constexpr int durationDefault = 1; // 曝光时长（秒）——语义见 durationSec_ 注
