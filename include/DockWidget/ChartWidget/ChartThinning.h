@@ -23,8 +23,9 @@ namespace ChartThinning
 // ── β 的头一步：**挑出这一帧要画哪几个** ────────────────────────────────────────────
 // 两个版本，按序列**规整与否**分，而不是按图的种类分：
 //   · 不规整 = 位置逐个存着（风羽的列时刻、折线的点）⇒ 只能扫一遍；
-//   · 规整   = 位置由 origin + k·unit 推得（风羽的门）⇒ **不必扫，算两个下标就完了**。
+//   · 规整   = 位置由 origin + k·unit 推得（风羽一列里的各门）⇒ **不必扫，按桶反解下标**。
 // 两者都**只吃位置、不吃载荷**，吐出的也只是下标 —— 数据存在哪、怎么存，调用方的事。
+// 两者的**口径一字不差**：桶号 = floor(位置 / 桶长)、锚绝对零点、每桶留首个、两端各放宽一个桶。
 
 // 不规整序列：吐出活下来的**下标**。
 //   locAt(i)  第 i 个的位置；**交 NaN = 这一格是断点**（折线在此断开；连着的断点只吐一个）。
@@ -87,29 +88,50 @@ void thinIrregular(const int count, LocAt locAt, const double lo, const double h
     flush();
 }
 
-// 规整序列（位置 = origin + k·unit，k = 0…count-1）：**答案是三个数，不是一个列表**。
-// 那正是"规整"买到的东西——不必逐个问位置，也就不必扫描；硬套一个公共返回类型等于先把
-// 优化丢掉再谈优化。用法：`for (int k = r.first; k <= r.last; k += r.stride)`。
-// 两端各放宽一个桶，口径同 thinIrregular 的哑桶。
-struct Range
+// 一次抽稀最多看几个桶。正常情形远到不了（桶长 ≥ 跨度 × 最小像素 / 绘图区像素 ⇒ 视口里的桶数
+// ≤ 绘图区像素 / 最小像素）。它挡的是**极深缩放**：桶长小到桶号超出 double 的整数精度时，
+// 「下一个桶」加不动，按桶走的循环会空转。
+inline constexpr double kMaxBins = 65536.0;
+
+// 规整序列（位置 = origin + k·unit，k = 0…count-1，**unit > 0**）：每桶留首个，吐下标。
+// **不必逐个问位置**——「桶 j 里的首个元素」由算术反解，代价与视口里的桶数成正比、与 count 无关。
+//
+// **桶长是位置的单位，不是「几个元素」**（2026-10-02 用户定，换掉原先交 {first, last, stride}
+// 的那版）。各序列的 unit 可以互不相同——风羽图每列的高度网格随那一轮的高度角变——而桶是大家
+// 共用的：**规整化正是靠「不同序列落进同一套桶」完成的。** 桶长既然不是 unit 的整数倍，答案也就
+// 不再是一个固定步长，而是和 thinIrregular 一样的一张下标表。
+template <class Out>
+void thinRegular(const double origin, const double unit, const int count, const double lo, const double hi,
+                 const double binWidth, Out &out)
 {
-    int first = 1; // first > last ⇒ 空
-    int last = 0;
-    int stride = 1;
-};
-[[nodiscard]] inline Range thinRegular(const double origin, const double unit, const int count, const double lo,
-                                       const double hi, const int unitsPerBin)
-{
-    if (count <= 0 || unitsPerBin <= 0 || !(unit != 0.0) || !std::isfinite(unit))
-        return {};
-    // unit 可能为负（轴反向），两端取过再比大小。
-    const double a = (lo - origin) / unit;
-    const double b = (hi - origin) / unit;
-    const int v0 = std::max(0, static_cast<int>(std::ceil(std::min(a, b))));
-    const int v1 = std::min(count - 1, static_cast<int>(std::floor(std::max(a, b))));
-    if (v0 > v1)
-        return {}; // 视口整个落在数据之外
-    return {std::max(0, (v0 / unitsPerBin - 1) * unitsPerBin), std::min(count - 1, v1 + unitsPerBin), unitsPerBin};
+    out.clear();
+    if (count <= 0 || !(unit > 0.0) || !(binWidth > 0.0) || !std::isfinite(origin) || !std::isfinite(unit))
+        return;
+    const double binLo = std::floor(lo / binWidth) - 1.0;
+    const double binHi = std::floor(hi / binWidth) + 1.0;
+    const double bins = binHi - binLo + 1.0;
+    if (!(bins >= 1.0) || bins > kMaxBins)
+        return; // 桶数不像话（见 kMaxBins）：不画，而不是带着一个加不动的桶号空转
+    const auto binOf = [&](const int k) { return std::floor((origin + k * unit) / binWidth); };
+    for (int i = 0; i < static_cast<int>(bins); ++i)
+    {
+        const double bin = binLo + i;
+        // 反解：桶左沿右侧（含）的第一个元素
+        const double guess = std::ceil((bin * binWidth - origin) / unit);
+        if (guess >= count)
+            break; // 更高的桶只会更远
+        int k = guess > 0.0 ? static_cast<int>(guess) : 0;
+        // 反解多过一道除法，恰落在桶沿上的元素可能差一格——**以 binOf 为准**各校一步，
+        // 这样「它算哪个桶」全仓只有 floor(位置 / 桶长) 这一个口径。
+        while (k > 0 && binOf(k - 1) >= bin)
+            --k;
+        while (k < count && binOf(k) < bin)
+            ++k;
+        if (k >= count)
+            break;
+        if (binOf(k) == bin) // 否则这个桶是空的
+            out.push_back(k);
+    }
 }
 
 } // namespace ChartThinning

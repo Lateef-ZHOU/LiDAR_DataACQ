@@ -470,10 +470,12 @@ protected:
     //
     //   轴            范围              bin                  ⇒ 界
     //   角度图 X      随数据变          随跨度变（1 px 一档） 变
-    //   风羽图 X      随数据变          随跨度变             变
-    //   风羽图 Y      **恒定**(0..H−1 门) 随跨度变（gpb）     变   ← 范围没动，动的是桶
+    //   风羽图 X / Y  随数据变          随跨度变             变
     //   角度图 Y      **恒定**(0..360°)   **恒定**(≡最小单位) **恒定**
     //   剖面图 X / Y  **恒定**(量程 / 门格) **恒定**(≡最小单位) **恒定**
+    // （「范围恒定 + bin 随跨度变」那一格现在没有住户。风羽图纵轴 2026-10-02 之前被归在那儿——
+    //   当时以为各列共用一套高度网格、范围就是门数那个常量；其实每列的高度随那一轮的高度角变，
+    //   它的范围和横轴一样要现问数据。）
     //
     // **不需要抽稀的轴**按「bin ≡ 最小单位」看待：外扩随之恒定，式子退化成恒等
     // ——所以那种轴不必真走这一趟（角度图 Y 就直接交值域）。
@@ -486,25 +488,28 @@ protected:
         return {lo, hi > lo ? hi : lo + bin}; // 只有一个图元时给个非零跨度，免得轴退化
     }
 
-    // 横轴便利口：桶长走横轴的格子政策。视口单位由子类定（两家都是秒）。
+    // 两根轴各一个便利口：桶长走那根轴自己的格子政策。视口单位由子类定。
     [[nodiscard]] std::pair<double, double> bucketedX(const double t0, const double t1,
                                                       const double unitsInView) const
     {
         return bucketed(t0, t1, binX(unitsInView));
     }
+    [[nodiscard]] std::pair<double, double> bucketedY(const double t0, const double t1,
+                                                      const double unitsInView) const
+    {
+        return bucketed(t0, t1, binY(unitsInView));
+    }
 
-    // 满视口下的界宽（横轴）：**桶长要问两次**——第一次用数据全幅，第二次用"含了外扩的全幅"，
+    // 满视口下的界宽：**桶长要问两次**——第一次用数据全幅，第二次用"含了外扩的全幅"，
     // 因为外扩本身可能把跨度顶过一条档位线。两问都只吃数据与像素、不吃视口，所以它不是反馈，
     // 只是一个纯函数算两步。
     [[nodiscard]] double bucketedFullSpanX(const double t0, const double t1) const
     {
-        const double d = t1 - t0;
-        if (!(d > 0.0))
-            return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
-        double bin = binX(d);
-        bin = binX(d + 2.0 * bin);
-        const auto [lo, hi] = bucketed(t0, t1, bin);
-        return hi - lo;
+        return bucketedFullSpan(t0, t1, plotRect().width());
+    }
+    [[nodiscard]] double bucketedFullSpanY(const double t0, const double t1) const
+    {
+        return bucketedFullSpan(t0, t1, plotRect().height());
     }
 
     // ── 刻度：**基类不取、不写，向子类要**（2026-10-02 用户定）──────────────────────────
@@ -514,9 +519,9 @@ protected:
     // 15 秒 / 5 分），写文字更要知道这个 double 是什么——两样都是**解析**；而本类对 double
     // 只做比例运算（toPixel / fromPixel / 缩放 / 平移 / 钳位），从不解析。
     // 从前这里靠 `ChartAxis::timeAxis` 一面旗在基类里二选一（epoch 秒 → HH:mm:ss，否则照数
-    // 打印），后果是**视口单位被刻度文字绑死**：风羽图纵轴要按门分桶，视口却只能用米
-    // （不然刻度读不成米），于是一根轴上两套单位、米↔门的换算手写了四处。刻度交出去之后，
-    // 视口用什么单位才真正由子类自己定。
+    // 打印），后果是**视口单位被刻度文字绑死**：要让刻度读成米，视口就只能用米。刻度交出去
+    // 之后，视口用什么单位才真正由子类自己定——剖面图纵轴按门排，视口走门格、字写斜距，
+    // 靠的就是这个口。
     //
     // **条数归基类**（target）：能摆下几条字是画布的布局问题，同 binX / binY 那条。
     // **纯虚不给默认**：默认交空 = 一根没有刻度的轴，是静默的；少写一个则编不过（同 bounds*）。
@@ -569,7 +574,7 @@ protected:
     // （那时的注："α 在此算一次，往下传给 β，全帧只算这一处"）。
     // 80efe49 删掉对齐、本口改成无条件重绘之后，**α 的第二个调用方消失了**：全仓再没有任何地方
     // 在 drawMarks 之外问过格宽。α 遂从"流水线阶段"降级成"β 内部按轴调两次的小工具"
-    // （见 WindBarbItem::unitsPerBin）——它仍值得是个函数，但理由从"两个调用方不能各算各的"
+    // （即如今的 binX / binY）——它仍值得是个函数，但理由从"两个调用方不能各算各的"
     // 换成了"两根轴不该把同一个式子写两遍"。
     void reconcile()
     {
@@ -857,6 +862,18 @@ private:
     QColor fg_{200, 205, 210};
     QColor grid_{60, 66, 74};
     std::optional<AxisText> hover_;
+
+    // bucketedFullSpanX / Y 的本体：两根轴只差绘图区在那个方向上的像素数。
+    [[nodiscard]] double bucketedFullSpan(const double t0, const double t1, const double plotPx) const
+    {
+        const double d = t1 - t0;
+        if (!(d > 0.0))
+            return 0.0; // 交 0 = 不设上限（capSpan 会跳过）
+        double bin = binFor(d, plotPx);
+        bin = binFor(d + 2.0 * bin, plotPx);
+        const auto [lo, hi] = bucketed(t0, t1, bin);
+        return hi - lo;
+    }
 
     // 目标刻度条数（子类按整齐步长取，略有出入）。画布的布局政策，故住这儿、经 ticksX/Y 的形参交出去。
     static constexpr int kXTickTarget = 6;
