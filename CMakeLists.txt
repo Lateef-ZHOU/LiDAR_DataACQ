@@ -279,6 +279,15 @@ target_compile_definitions(LiDAR_DataACQ PRIVATE NOMINMAX)
 # emit，它是空宏，形参名和那次调用一起被预处理器吃掉，编得过、不报警、整张风羽图一根不画。
 # 关掉之后那类名字就是普通标识符；本仓库一律写 Q_EMIT / Q_SIGNALS / Q_SLOTS（写了小写的会编不过）。
 target_compile_definitions(LiDAR_DataACQ PRIVATE QT_NO_KEYWORDS)
+# 两个 VTK 自己留的开关：定义之后，VTK 的头不再替我们关警告。
+# vtkWin32Header.h 与 vtksys/Configure.h 在 MSVC 下会在文件作用域写一串
+# `#pragma warning(disable : 4244 4305 4309 …)`，没有 push / pop；VTK 的目录虽是 /external:I，这些 pragma
+# 照样漏出来（实测）——同一个翻译单元里，排在第一个 VTK 头之后的代码，「截断 / 可能丢数据」这几类
+# 警告就都不报了，而本工程的主翻译单元几乎全在 VTK 头之后。
+# ⚠ 眼下这一行不改变构建输出：那几类警告要 /W2 以上才报，而本工程没设警告级别（CMake 3.15 起不再
+# 默认加 /W3，MSVC 自己的缺省是 /W1）。它只保证：哪天把级别提上去，报出来的是全的。
+# 残余：vtkWin32Header.h 里另有两行不受开关管的 disable（C4311 / C4312，指针与 32 位整数互转），照旧被关。
+target_compile_definitions(LiDAR_DataACQ PRIVATE VTK_DISPLAY_WIN32_WARNINGS vtksys_NO_WARNING_DISABLE)
 
 # Qt 6.11.0 要求 MSVC 显式开启 __cplusplus 宏
 # /utf-8 解决中文注释编码警告 (C4819)
