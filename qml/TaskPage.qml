@@ -275,9 +275,10 @@ Item {
                     // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
                     // 选中一台自动放掉上一台，不必自己记上次是谁。
                     //
-                    // **checked 是 Qt 自己会写的量**（点一下就翻），绑定会被首次点击打断。这里之所以
-                    // 仍能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，Repeater 据此整列重建委托，
-                    // 绑定跟着重建一次。采集卡那一列同法。
+                    // **checked 是 Qt 自己会写的量**（点一下就翻），照规矩不该绑（见 ValueField.qml 头注）。
+                    // 这里之所以能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，Repeater 据此整列
+                    // 重建委托——点击之后的收口由重建代劳，用不着命令式回写，绑定也就没有被写断的机会。
+                    // 采集卡那一列同法。
                     Label { text: qsTr("云台（单选）"); font.bold: true; Layout.topMargin: 4 }
 
                     Repeater {

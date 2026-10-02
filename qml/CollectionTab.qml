@@ -58,9 +58,8 @@ Rectangle {
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: tab.clicked() }
 
-    // **自家一个 ToolTip 实例，不走附加属性**：
-    // 附加属性背后那个 ToolTip 是全局共享的，别处一显示就把这边的绑定打断，
-    // 断了之后鼠标移开没人来收，气泡会赖在屏幕上。
+    // **自家一个 ToolTip 实例，不走附加属性**：附加属性背后那只 ToolTip 是全局共享的，实机上
+    // 气泡会赖在屏幕上不走（病根没有查清，见 ChoiceField.qml 那段）；各用各的实例之后正常。
     ToolTip {
         delay: 400
         timeout: -1

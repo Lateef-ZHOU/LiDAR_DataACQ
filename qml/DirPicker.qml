@@ -17,7 +17,9 @@ RowLayout {
         id: field
         Layout.fillWidth: true
         placeholderText: qsTr("保存目录")
-        text: root.device.saveDir
+        // **text 不用声明式绑定**（道理见 ValueField.qml 头注）：出生写一次，目录变了写一次。
+        // 聚焦期间不回写——用户正在敲，敲完由他说了算。
+        Component.onCompleted: text = root.device.saveDir
         onEditingFinished: root.device.saveDir = text
         Connections {
             target: root.device
@@ -26,6 +28,8 @@ RowLayout {
     }
     Button {
         text: qsTr("浏览…")
+        // 点它会把焦点从路径框拿走（Button 的 focusPolicy 是 StrongFocus，实测）：路径框先失焦、提交
+        // 手敲的内容，之后对话框选中的目录才回写得进去——上面「聚焦期间不回写」挡不到这条路。
         onClicked: dialog.open()
     }
 

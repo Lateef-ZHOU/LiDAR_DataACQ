@@ -28,9 +28,11 @@ ComboBox {
     onValueChanged: root.currentIndex = root.value
     Component.onCompleted: root.currentIndex = root.value
 
-    // 气泡：**各自一个实例，不走 `ToolTip.xxx` 那套附加属性**——附加属性背后是一个**全局共享**的
-    // ToolTip，别处一显示就往这边的 visible 上写一笔，声明式绑定当场断掉，气泡从此赖着不走。
-    // `timeout: -1` 同理（定时关那一下也是往 visible 上写）。同源的坑见 CollectionTab.qml 那段。
+    // 气泡：**各自一个实例，不走 `ToolTip.xxx` 那套附加属性**——附加属性背后是一只**全局共享**的
+    // ToolTip，实机上它在下拉框上会赖着不走（用户报：鼠标进出都没反应，要在外面点一下才收）。
+    // 各用各的实例、`timeout: -1`（只听 visible 这一条）之后正常。**病根没有查清**：共享那只在离屏
+    // 测试里复现不出这个症状，也不是「绑定被写断」（Qt 自己的写入弄不断绑定，见 ValueField.qml 头注）。
+    // 同样的处理见 CollectionTab.qml。
     ToolTip {
         delay: 400
         timeout: -1
