@@ -47,9 +47,12 @@ class McztDevice final : public GMBDevice<PcapHandle>
     // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
-    // 两个速度：值留 C++——这是**设置**（拖好了再按动作键，页面重建后还该在），几个动作槽发指令时读它。
+    // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
+    // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
     // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；滑停才提交
     // 那一下归界面（见 qml/SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
+    // **写口验锁**（被任务占用时拒，见 setSpeed）；被拒之后滑块自己弹回原值——那是 SliderField 的收口，
+    // 它往滑块上写的那一笔不会再触发提交（Slider 的 moved 只认用户操作）。
     Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
     Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
@@ -100,22 +103,32 @@ Q_SIGNALS:
     void tiltSpeedChanged();
 
 private:
-    // 速度写口内核：**按协议分辨率吸附 + 钳进量程**，再记一条。返"变了没"，由调用者发信号。
+    // 速度写口内核：**按协议分辨率吸附 + 钳进量程**，验锁，再记一条。返"变了没"，由调用者发信号。
     // 下限是一格（0 速等于不动，协议里没有那个意思），上限各轴不同。
+    // **验锁**（用户定；空令牌 = 空闲时过、被任务占用时拒，口径同安装标定 setMounting）：任务用的就是
+    // 这两个速度，而计划里的斗在点「开始」那一刻就把指令成好了——途中再改，改掉的只是界面上的数，
+    // 云台照旧按开始时的速度走，显示与事实分叉。
     bool setSpeed(double &slot, const double v, const double max, const QString &what)
     {
         const double step = speedStep();
         const double snapped = std::clamp(std::round(v / step) * step, step, max);
         if (qFuzzyCompare(snapped, slot))
             return false;
+        if (!lockMatches({}))
+        {
+            log().post(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
+            return false;
+        }
         slot = snapped;
         log().post(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
         return true;
     }
 
-    // 云台族可变点之一：照目标位形造一只**族级收集器**。两轴同时定位，**速度取本夹宪法默认值**
-    // （用户定；不读设备页那两个滑块——那是设备页手动操作的设置，任务不该悄悄跟着它变）。族口只给
-    // 位形，因为 sqaf 的角度定位压根没有速度字段（族级验收条件）。
+    // 云台族可变点之一：照目标位形造一只**族级收集器**。两轴同时定位，**速度取本台当前的速度设置**
+    // （panSpeed_ / tiltSpeed_，用户定：就是设备页那两个滑块的值；出生值是宪法默认）。族口只给位形，
+    // 因为 sqaf 的角度定位压根没有速度字段（族级验收条件），速度于是从官邸自己身上取。
+    // 斗是在建计划时造的（点「开始」那一刻），指令当场成好 ⇒ 一个任务从头到尾用同一组速度；
+    // 任务途中写口拒改（见 setSpeed）。
     // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、
     // 驻留时长、时限。
     // **组包前查行程**（用户定）：位形变成的两轴意图要过 McztVocab::withinTravel（协议量程：方位 0~360°、
@@ -126,8 +139,8 @@ private:
     {
         if (!target)
             return nullptr; // 解不出位形：空份额往上走，失败路是响的（见族口那侧的注）
-        const auto pan = McztPanMeta::position(target->pan(), McztConfig::panSpeedDefault);
-        const auto tilt = McztTiltMeta::position(target->tilt(), McztConfig::tiltSpeedDefault);
+        const auto pan = McztPanMeta::position(target->pan(), panSpeed_);
+        const auto tilt = McztTiltMeta::position(target->tilt(), tiltSpeed_);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
         return std::make_shared<GMBCollector>(*target, McztConfig::angleTol, McztConfig::settleHold,

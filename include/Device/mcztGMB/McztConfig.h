@@ -35,7 +35,8 @@ static constexpr int expectedDurationMs = 60000; // TODO[接机]: 按实测行�
 
 // ── 界面旋钮默认值 / 步距（官邸以属性转交）────────────────────────────────────────
 // 范围直读 McztVocab 的量程常量，此处只补"默认停在哪"与"一格多大"。
-// 速度默认取协议上限（用户定：水平 40°/s、俯仰 2°/s）。任务里的前往（造斗）用的也是这两个数。
+// 速度默认取协议上限（用户定：水平 40°/s、俯仰 2°/s）。任务里的前往（造斗）用的是官邸当前的速度设置，
+// 这两个数是它的出生值。
 static constexpr double panSpeedDefault = McztVocab::PanSpeedMax;   // °/s
 static constexpr double tiltSpeedDefault = McztVocab::TiltSpeedMax; // °/s
 static constexpr double speedStep = 0.1;        // 协议分辨率即最小步距
