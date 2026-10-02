@@ -22,11 +22,9 @@ Item {
     // ── 本页的最小宽度：绘图区 + 分隔线 + 右栏，三者相加 ────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
-    // ⚠实验值（待回调）：480 是「再窄图就没法看了」的估计值，那时页最小 881 < 标签栏 1087，窗口
-    // 最小值一直由标签栏说了算，「页面能不能顶住窗口」这条链从没被真正考验过。抬到 800 ⇒ 页最小
-    // 1201 > 1087：标题栏探针里的「最小」跟着变成 1221（= 20 留白 + 1201），即证明这条链是通的。
-    // 验完按观感回调。
-    readonly property real chartMinWidth: 800
+    // 480 是「再窄图就没法看了」的估计值。眼下它轮不到出场：本页最小 881，比标签栏排满的宽度
+    //（实测约 1087）还窄，窗口的最小宽度实际由标签栏说了算；标签栏精简之后才由这个数顶住窗口。
+    readonly property real chartMinWidth: 480
     readonly property real railWidth: 400     // 右栏：**定宽刚体**，见下
     readonly property real minimumPageWidth: chartMinWidth + 1 + railWidth
 
@@ -74,19 +72,6 @@ Item {
                 // 高度随内容走（可滚容器里没有"剩余高度"这个量，见 LogSection.qml 头注）。
                 height: implicitHeight
                 spacing: 8
-
-                // ⚠探针（定位窗口最小宽度用；定位完 grep "⚠探针" 删）。钉 preferredWidth: 1 是为了
-                // 它自己不参与 implicitWidth 的计算——否则这行字就成了它自己要测的那个量。
-                Label {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    elide: Text.ElideRight
-                    color: "orange"
-                    font.pointSize: 8
-                    text: "⚠栏" + rail.width.toFixed(0) + " 视" + rail.availableWidth.toFixed(0)
-                          + " 内容" + column.implicitWidth.toFixed(0)
-                          + " 页最小" + page.minimumPageWidth.toFixed(0)
-                }
 
                 Repeater {
                     model: page.sectionUrls

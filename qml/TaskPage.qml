@@ -44,8 +44,8 @@ Item {
     // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
-    // ⚠实验值（待回调）：理由同 DevicePage.chartMinWidth，原估计值 560。
-    readonly property real mainMinWidth: 800
+    // 560 是估计值，处境同 DevicePage.chartMinWidth：眼下比标签栏窄，轮不到它顶住窗口。
+    readonly property real mainMinWidth: 560
     readonly property real railWidth: 400    // 右栏：**定宽刚体**，见下
     readonly property real minimumPageWidth: mainMinWidth + 1 + railWidth
 
@@ -248,18 +248,6 @@ Item {
                 // 高度随内容走（可滚容器里没有"剩余高度"这个量，见 LogSection.qml 头注）。
                 height: implicitHeight
                 spacing: 8
-                // ⚠探针（定位窗口最小宽度用；定位完 grep "⚠探针" 删）。钉 preferredWidth: 1 是为了
-                // 它自己不参与 implicitWidth 的计算——否则这行字就成了它自己要测的那个量。
-                Label {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    elide: Text.ElideRight
-                    color: "orange"
-                    font.pointSize: 8
-                    text: "⚠栏" + rail.width.toFixed(0) + " 视" + rail.availableWidth.toFixed(0)
-                          + " 内容" + column.implicitWidth.toFixed(0)
-                          + " 页最小" + page.minimumPageWidth.toFixed(0)
-                }
 
                 // ── 任务设置 ──
                 Section {

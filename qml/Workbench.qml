@@ -26,10 +26,7 @@ ApplicationWindow {
     required property var workbench
 
     visible: true
-    // ⚠探针（定位窗口最小宽度用；定位完 grep "⚠探针" 删）
     title: qsTr("LiDAR 数据采集系统 V7.00")
-           + "　⚠窗" + width.toFixed(0) + " 最小" + minimumWidth.toFixed(0)
-           + " 标签" + bar.implicitWidth.toFixed(0) + " 页" + pageMinWidth.toFixed(0)
 
     // 默认大小：高度按**可用桌面区**夹一下（减掉任务栏），写死 900 会让窗口有一截压在任务栏
     // 底下。留 60 的余量，居中后上下各空 30。
