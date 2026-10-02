@@ -90,10 +90,15 @@ inline constexpr int kMaxPerAxis = 64;
         return out;
     const double step = clockStep(span / target);
     const QString format = step >= 86400.0 ? QStringLiteral("MM-dd") : QStringLiteral("HH:mm:ss");
-    const double first = std::ceil(lo / step);
+    // 「整齐」是对**本地钟面**而言的：字写的是本地时间，格点就得落在本地的整点上。
+    // epoch 秒是 UTC 的，直接对它取整倍数的话，步长一到 3 小时以上刻度就落在 02:00 / 08:00 /
+    // 14:00 / 20:00 这种地方（东八区；搬出来之前就是这样）。先换到本地钟面再取整，取完换回去。
+    // 步长整除时差时两种取法是同一组格点，所以一小时以内的步长不受影响。
+    const double zone = QDateTime::fromMSecsSinceEpoch(qRound64(lo * 1000.0)).offsetFromUtc();
+    const double first = std::ceil((lo + zone) / step);
     for (int i = 0; i <= kMaxPerAxis; ++i)
     {
-        const double t = (first + i) * step;
+        const double t = (first + i) * step - zone;
         if (t > hi + step * 1e-6)
             break;
         out.append({t, QDateTime::fromMSecsSinceEpoch(qRound64(t * 1000.0)).toString(format)});
