@@ -21,30 +21,29 @@
 #include "Workbench/BeamCompassItem.h" // TaskShape（罗盘按形状分支，枚举住在那儿）
 
 // ============================================================
-// TaskPage — 采集任务页的 **C++ 那一半**（2026-09-22 迁 QML：从 QWidget 变成 QObject）
+// TaskPage — 采集任务页的 **C++ 那一半**（是 QObject，不是界面控件）
 //
-// 摆放全在 `qml/TaskPage.qml`，本类只持**值与零件**：参数对象、日志、可选设备名单、勾选状态、
-// 进度记录、任务对象本身。**这一手在本仓库已是定式**——`PcapNetworkCard` 与四个图表类都走过
-// 同一条路（控件类 → QObject 持有者 + 一份 .qml）。改的只是"谁来摆"，值的内核一字未动。
+// 摆放全在 `qml/TaskPage.qml`，本类只持**值与零件**：设置的值、日志、可选设备名单、勾选状态、
+// 进度记录、任务对象本身。**这是本仓库的定式**——`PcapNetworkCard` 与各图表类同一条路（QObject
+// 持有者 + 一份 .qml）：C++ 持值，QML 管怎么摆。
 //
 // **QML 契约的唯一事实源写在 `qml/TaskPage.qml` 的头注**。
 //
 // **任务是一台云台 + 多张采集卡**，全部交 AcqTask；设备在点"开始"时才交进去（开始即快照），
 // 运行中改右栏不影响本次。
-// **本页不显示也不维护设备状态**（2026-10-01 用户裁定）：可选云台 / 采集卡那两列只剩名字与勾选。
-// 从前每条后面跟一行"空闲 / 被谁占 / 未连接"（现问 DeviceBase::status），现已整块删除——
-// 状态仍由合集栏那排圆点负责，一处显示足够，这里留着只是第二份账。后续改版再议要不要加回来。
-// 设备状态的事件通路本身没动：`DeviceBase::statusChanged` 仍接到窗口的 refreshStates，
-// 再调本类的同名口——**本页靠它得知"跑完了"**（任务不推"结束"，见 refreshStates）。
-// **计划预览与开始时建计划走同一条路**（2026-09-15 用户）：每束经族基 gimbalOf 换成云台位形
+// **本页不显示也不维护设备状态**（用户定）：可选云台 / 采集卡那两列只有名字与勾选。状态由合集栏
+// 那排圆点负责，一处显示足够，这里再跟一行"空闲 / 被谁占 / 未连接"就是第二份账。
+// 设备状态的事件通路照常经过本页：`DeviceBase::statusChanged` 接到工作台的 refresh，再调本类的
+// refreshStates——**本页靠它得知"跑完了"**（任务不推"结束"，见 refreshStates）。
+// **计划预览与开始时建计划走同一条路**（用户定）：每束经族基 gimbalOf 换成云台位形
 // （算上安装标定与逆运动学），再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。
-// **行进顺序 = 输入顺序，人工排**（2026-09-16 用户删 sortTargets）：计划表列出每束换算后的云台角作参考。
-// **运行进度**（2026-09-21 用户）：协程每走到一个节点推一发 `AcqTask::progressed`，本类存下来，
-// 界面按这份记录画。任务不推"结束"（理由见 AcqTask::progressed）。
+// **行进顺序 = 输入顺序，人工排**（用户定）：计划表列出每束换算后的云台角作参考。
+// **运行进度**：协程每走到一个节点推一发 `AcqTask::progressed`，本类存下来，界面按这份记录画。
+// 任务不推"结束"（理由见 AcqTask::progressed）。
 //
-// 设备由窗口经 addGimbal / addCard 登记（显示名只在窗口写一处）。
+// 设备由工作台经 addGimbal / addCard 登记（显示名只在工作台写一处）。
 //
-// ── 落盘有两个去向，彼此独立（用户 2026-09-22）────────────────────────────────
+// ── 落盘有两个去向，彼此独立（用户定）────────────────────────────────
 //   · **本地**   —— 存到本机某个目录（save 开关 + saveDir）；
 //   · **预上传** —— 存到一个按远端布局映射的目录，由上传器分批经 SFTP 送走。
 // **不另起一页**：产出文件的是任务，决定它去哪儿的也该是任务——分成两页逻辑就对不上了
@@ -60,27 +59,25 @@
 //   · **间歇建连**而非保活 TCP：每轮全新连接、失败即整轮重来，没有"半死会话"这个中间态；
 //     触发用「定时」与「积压」两个，取先到者；
 //   · `AcqSaver` 要改成收**两个目录 + 两个开关**，且落盘路径要多一层**设备目录**
-//     （hfnlDAQ / LidarQ450 / LidarQ640…），多设备采集才不撞（用户 2026-09-22 更正）；
+//     （hfnlDAQ / LidarQ450 / LidarQ640…），多设备采集才不撞（用户更正）；
 //   · 半截文件：**以写的方式打开当锁用**——正在写的文件打不开，上传者顺势跳过（用户定的办法）。
 //     **落地时先核实**：Qt 的 QFile 默认允许共享，"打开即独占"在 Windows 上得自己给
 //     CreateFile 传 dwShareMode=0，不然这道锁是空的。
 //   · **多任务那天要重判**：SSH 凭据是机器级的、任务却会有好几个。届时把这几项上提到装配根、
 //     任务只引用即可——值搬家，界面不必动。
 //
-// **私钥只存路径、绝不进日志**：这一条从现在起就守着。
+// **私钥只存路径、绝不进日志。**
 // ============================================================
 class TaskPage final : public QObject
 {
     Q_OBJECT
 
-    // ── 参数（值归本类，框归 qml/TaskPage.qml 自己摆）──
-    // ⚙已摊平（2026-09-29）：勾选族的参数对象删除。**值留 C++**——它是一项**设置**
-    // （配好了再按「开始」），按「页面重建后该不该还在 → 该」的判据就住这儿，
-    // 而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
+    // ── 设置（值归本类，框归 qml/TaskPage.qml 自己摆）──
+    // 落盘开关：**值留 C++**——它是一项**设置**（配好了再按「开始」），按「页面重建后该不该还在
+    // → 该」的判据就住这儿，而且与 saveDir 是同一件事的两个字段，分居两处迟早对不上。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    // ⚙七个输入框摊平（2026-09-29，参数对象全族收尾）。值留 C++：它们是**设置**，而且
-    // 进计划的那五个一改就要重算预览（refreshPlan 现场解逆运动学、点亮罗盘、填计划表），
-    // 那一路是 C++ 的活。
+    // 七个数。值留 C++：它们是**设置**，而且进计划的那五个一改就要重算预览（refreshPlan 现场解
+    // 逆运动学、点亮罗盘、填计划表），那一路是 C++ 的活。
     // **NOTIFY 借 planChanged**：写口末尾就调 refreshPlan，而它收尾必发 planChanged
     // ——「值变了」与「计划变了」在这五个上本来就是同一件事，不必另立一份信号。
     // 停稳等待 / 累积不改变"往哪指"，不进 refreshPlan，故各有自己那一发。
@@ -110,18 +107,18 @@ class TaskPage final : public QObject
     Q_PROPERTY(bool periodic READ periodic NOTIFY uploadChanged) // 定期同步在不在跑
 
     // ── 可选设备 ──
-    // ⚙两族同形（2026-10-01 用户）：云台与采集卡都交 {name, picked} 的表，界面各摆一行按钮
-    // ——云台互斥（单选），采集卡可多选。**不再带状态文字**，理由见类注。
+    // 两族同形（用户定）：云台与采集卡都交 {name, picked} 的表，界面各摆一行按钮——云台互斥
+    // （单选），采集卡可多选。不带状态文字，理由见类注。
     Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
 
     // ── 任务形状与计划预览 ──
-    // ⚙档位表与其余五个下拉同形（2026-10-01）：名字由 C++ 交，界面只认下标。
+    // 档位表：名字由 C++ 交，界面只认下标（下拉族的同一形制）。
     Q_PROPERTY(QStringList shapeOptions READ shapeOptions CONSTANT)
     Q_PROPERTY(int shape READ shapeIndex WRITE setShapeIndex NOTIFY planChanged)
     Q_PROPERTY(int beamCount READ beamCount NOTIFY planChanged)
     Q_PROPERTY(QVariantList azimuths READ azimuthVariants NOTIFY planChanged)
-    // 罗盘要的是**数**，而 `elevation` 那个名字已经给了参数对象（QObject*），故另起一口
+    // 罗盘读的高度角：与 `elevation` 同一个值，这一口是只读的展示面。
     Q_PROPERTY(double planElevation READ planElevation NOTIFY planChanged)
     Q_PROPERTY(QVariantList reachable READ reachable NOTIFY planChanged)
     Q_PROPERTY(QVariantList order READ order NOTIFY planChanged)
@@ -142,13 +139,12 @@ public:
     explicit TaskPage(QObject *parent = nullptr) : QObject(parent)
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
-        // ⚙原先这儿有五条 valueEdited → refreshPlan 的接线（参数对象时代）。摊平后**重算
-        // 长在写口里**——"改了就重算"是这几个值自己的规矩，不该由构造体另行安排；
-        // 少了那五条接线，也就不存在"新加一个参数忘了接"这回事。
+        // "改了就重算"长在各写口里（那是这几个值自己的规矩），构造体不必另行接线——也就不存在
+        // "新加一个设置忘了接"这回事。
         refreshPlan();
     }
 
-    // 登记可选设备（窗口调；显示名与合集栏标签同源）。
+    // 登记可选设备（工作台调；显示名与合集栏标签同源）。
     void addGimbal(GMBDeviceBase &gmb, const QString &name)
     {
         gimbals_.emplace_back(gmb, name);
@@ -166,12 +162,11 @@ public:
 
     [[nodiscard]] bool running() const { return task_.running(); }
 
-    // 现问一遍：计划预览与运行状态。窗口在**任一设备喊 statusChanged**、切标签页、
-    // 点开始 / 停止时调。**这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，
-    // 收尾必放锁、放锁即一次 statusChanged，重扫到这儿时 running() 已为假。
-    //
-    // ⚙**不再发 devicesChanged**（2026-10-01）：本页已不显示设备状态，那张表里只剩名字与
-    // 勾选，而这两样都不随设备状态变。发了也只是让界面整列白重建一次。
+    // 现问一遍：计划预览与运行状态。工作台在**任一设备喊 statusChanged**、切页、点开始 / 停止时调。
+    // **这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，收尾必放锁、放锁即一次
+    // statusChanged，重扫到这儿时 running() 已为假。
+    // **不发 devicesChanged**：那张表里只有名字与勾选，这两样都不随设备状态变，发了只是让界面整列
+    // 白重建一次。
     void refreshStates()
     {
         refreshPlan();
@@ -288,7 +283,7 @@ Q_SIGNALS:
     void saveChanged();
     void settleChanged();
     void accumChanged();
-    // 点开始 / 停止之后发（窗口据此刷合集栏的状态点）。
+    // 点开始 / 停止之后发（工作台据此刷合集栏的状态点）。
     void runStateChanged();
     void devicesChanged();
     void planChanged();
@@ -297,7 +292,7 @@ Q_SIGNALS:
     void uploadChanged();
 
 private Q_SLOTS:
-    // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话窗口就重扫一遍本页，
+    // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话工作台就重扫一遍本页，
     // 那一路得按这份记录重画，否则每次重扫都把进度抹平。
     void onProgressed(const int beam, const AcqTask::Phase phase, const int delivered)
     {
@@ -306,7 +301,7 @@ private Q_SLOTS:
         delivered_ = delivered;
         // **此刻不能现问 running()**：协程是 eager 的，体内推的第一发进度发生在 `coro_.reset(...)`
         // 接手之前，那一拍读到的还是上一个（空的）协程槽。有进度可推 ⟺ 它在跑
-        //（探针 scratchpad/taskprogress 实测：恰好第一发如此，其余每一发都真）。
+        //（实测：恰好第一发如此，其余每一发都真）。
         running_ = true;
         Q_EMIT runChanged();
     }
@@ -358,7 +353,7 @@ private Q_SLOTS:
         if (valid) // 行进顺序 = 输入顺序（人工排）
             for (int i = 0; i < n; ++i)
                 order_ << i;
-        // **滑环是这台云台的特性，问族基**（2026-09-21 用户：铭辰有、视强没有）：有滑环可以一直同向转，
+        // **滑环是这台云台的特性，问族基**（铭辰有、视强没有）：有滑环可以一直同向转，
         // 行进顺序怎么排都行；没有滑环则要人工把云台水平角排成单调，否则轮末得沿原路退回来。
         slipRing_ = gmb.hasSlipRing();
         planHint_ =
@@ -368,7 +363,7 @@ private Q_SLOTS:
                 : QStringLiteral("数字 = 行进顺序（即输入顺序）。本云台无滑环，请参照表中云台水平角人工排成单调。");
 
         // 计划表：按输入顺序（即行进顺序）列；云台角直接列位形，超行程的照列并标出。
-        // **文字在这儿排好**，界面不猜小数位（与参数对象自报读数同一条规矩）。
+        // **文字在这儿排好**，界面不猜小数位。
         for (int row = 0; row < n; ++row)
         {
             const auto &config = configs[row];
@@ -386,8 +381,7 @@ private Q_SLOTS:
     }
 
 private:
-    // 参数出借：Q_PROPERTY(QObject*) 而**不是 Q_INVOKABLE 读口**——QML 对"属性读回的 QObject*"
-    // 默认 CppOwnership，Q_INVOKABLE 的返回值却归 JS 所有，那会把本类的成员删掉。
+    // ── 属性的读口 / 写口 ──
     [[nodiscard]] double elevation() const noexcept { return elevation_; }
     [[nodiscard]] double azimuth1() const noexcept { return az_[0]; }
     [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
@@ -428,7 +422,7 @@ private:
         log_.post(QStringLiteral("累积时间：%1 s").arg(c));
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
-    // 写口记日志（同其余摊平口）：记在这儿才漏不掉。
+    // 写口记日志：记在这儿才漏不掉。
     void setSave(const bool v)
     {
         if (v == save_) return;
@@ -436,6 +430,8 @@ private:
         Q_EMIT saveChanged();
         log_.post(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
     }
+    // 日志出借：Q_PROPERTY(QObject*) 而**不是 Q_INVOKABLE 读口**——QML 对"属性读回的 QObject*"
+    // 默认 CppOwnership，Q_INVOKABLE 的返回值却归 JS 所有，那会把本类的成员删掉。
     [[nodiscard]] QObject *logObject() { return &log_; }
 
     [[nodiscard]] QString saveDir() const { return saveDir_; }
@@ -468,7 +464,7 @@ private:
         Q_EMIT uploadChanged();
     }
 
-    // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（见记忆 feedback_no_ui_gating）。
+    // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（UI 不做交互门控）。
     [[nodiscard]] bool uploadReady()
     {
         if (host_.isEmpty() || userName_.isEmpty() || keyPath_.isEmpty())
@@ -481,8 +477,8 @@ private:
 
     // ── 可选设备：两族同形，各一条 {name, picked} ────────────────────────────
     // 交的是**表而不是下标**：表一变界面的委托整列重建，`checked` 那条绑定跟着重建
-    // ——而 `checked` 是 Qt 自己也会写的量，绑定一旦被点击打断就再也推不下来（第四次判例）。
-    // 委托重建正是让那条绑定始终新鲜的办法，采集卡那一列本来就这么走，云台照抄。
+    // ——而 `checked` 是 Qt 自己也会写的量，绑定一旦被点击打断就再也推不下来。
+    // 委托重建正是让那条绑定始终新鲜的办法，两列同法。
     [[nodiscard]] QVariantList gimbals() const
     {
         QVariantList list;
@@ -527,7 +523,7 @@ private:
 
     // ── 运行状态 ────────────────────────────────────────────────────────────
     // 现问一遍在不在跑。没在跑就把进度记录清零——**任务不推"结束"那一发**：收尾必放锁，
-    // 而放锁是事件，窗口重扫到这儿时 running() 已为假（详见 AcqTask::progressed 上方那段）。
+    // 而放锁是事件，工作台重扫到这儿时 running() 已为假（详见 AcqTask::progressed 上方那段）。
     void refreshRunState()
     {
         running_ = task_.running();
@@ -561,9 +557,9 @@ private:
     // 分母用**开始时快照下来的**束数，不用右栏当下的——类型下拉框运行中照样能改（UI 不做交互门控），
     // 现问就会读到跟本次任务无关的数。单轴只有一束，"第 1/1 束"是废话，那种形状不写。
     //
-    // **残余（明码记下）**：罗盘与计划表画的仍是**当下右栏**的预览，运行中改方位角 / 类型，
-    // 高亮就落在一张与在跑的任务不同的图上。这不是迁 QML 引入的——"预览即按当下参数真下单"是既有语义
-    //（右栏那行提示已写明"运行中改这里不影响本次"）。真要对齐，得让预览在运行期整个冻结，那是另一件事。
+    // **残余（明码记下）**：罗盘与计划表画的是**当下右栏**的预览，运行中改方位角 / 类型，高亮就
+    // 落在一张与在跑的任务不同的图上——"预览即按当下参数真下单"是既定语义（右栏那行提示已写明
+    // "运行中改这里不影响本次"）。真要对齐，得让预览在运行期整个冻结，那是另一件事。
     [[nodiscard]] QString beamText() const
     {
         return running_ && beam_ >= 0 && runBeams_ > 1
@@ -618,10 +614,10 @@ private:
     int runBeams_ = 0;                            // 开始那一刻的束数（"第 n/N 束"的分母，见 beamText）
     QString scopeText_, sinceText_;
 
-    // 任务日志须声明在参数与任务之前（它们的消息回调捕获它；任务协程也往里写）。
+    // 任务日志须声明在任务之前（任务的消息回调捕获它；任务协程也往里写）。
     DeviceLog log_;
 
-    // ── 参数（值由本类保管）──
+    // ── 设置（值由本类保管）──
     // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域，两个时长是人定的合理上限。
     static constexpr int kSettleMin = 0, kSettleMax = 600;
     static constexpr int kAccumMin = 1, kAccumMax = 3600;
@@ -632,6 +628,6 @@ private:
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。
-    // 协程持设备引用，本对象必须先于设备析构（窗口成员序：装配根在前）。
+    // 协程持设备引用，本对象必须先于设备析构（工作台成员序：装配根在前）。
     AcqTask task_{QStringLiteral("采集任务"), log_.poster()};
 };

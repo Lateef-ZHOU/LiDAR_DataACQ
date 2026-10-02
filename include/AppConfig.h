@@ -1,25 +1,22 @@
 #pragma once
 #include <chrono>
-#include "Device/DeviceBase/SerialProtocol.h" // BaudRate/DataBits/StopBits 三枚举 + sp_parity（GMBSerial 默认值的串口词汇——二十三裁枚举化）
+#include "Device/DeviceBase/SerialProtocol.h" // 串口档位三枚举 + sp_parity（GMBSerial 的词汇）
 #include <QtGlobal>
 
 // ============================================================
-// AppConfig — 应用宪法：全局参数默认值（编译期常量，独立文件）
+// AppConfig — 应用宪法：应用级的默认值（编译期常量，独立文件）
 //
-// 本文件只存储原始默认值，不持有任何参数对象。读者 = 各 Dock **直读**（2026-07-06 修正案：
-// 原"读取权收紧到 AppWindow、经 Dock::Config 契约填发"解散——Dock 是本应用的面板，与本
-// 宪法同域；形参结构体只立在真正的通用边界上，Params 控件层照旧经构造实参收数值）。
+// 本文件只存原始默认值。**不为设备型号内的参数负责**：型号常量全部住各型号夹的宪法
+// （HfnlConfig / LidarQConfig / McztConfig / SqafConfig），本文件对型号零依赖。
 //
-// 本文件**不再为设备型号内的参数负责**：型号常量全部住各型号夹宪法（HfnlConfig / SqafConfig，
-// 均已独立成文件——原 StdSleepConfig 随 Sleep 伪设备整族退役 [二十四裁]），夹内居民与 UI
-// 型号页直读——本文件对型号零依赖。
+// 现有读者只有两组连接默认：
+//   · DAQNetwork —— 国实卡官邸的网口默认值（国耀卡暂借同一份，待接机核实）；
+//   · GMBSerial  —— 视强云台官邸的串口默认档位。
+// RUNFixedAxis / RUNFourAxis / SiteCalib 三组**目前没有读者**：任务页的默认值是 TaskPage 自己
+// 的成员初值，标定页尚未重建。留着的是数值本身与取值理由（如标定激励角）。
 //
-// 【未来去向（用户 2026-07-06 预留，暂维持，等 UI 革新）】剩余两类的归宿已有方向：
-//   · RUN 编排/标定默认（RUNFixedAxis / RUNFourAxis / SiteCalib）→ 可搬进 AcqTask（编排域）；
-//   · 连接默认（DAQNetwork / GMBSerial）→ 可继续搬进各 Device（连接 Dock 目前跨型号公用，
-//     能维持多久未定）。届时本文件消亡，"应用级宪法"这一层退位给域内宪法。
-//
-//       速度单位待硬件确认；带"范围待确认"注释的常量需后续核对。
+// 去向（用户预留，暂维持）：连接默认可继续搬进各官邸；届时本文件消亡，"应用级宪法"这一层
+// 退位给域内宪法。
 // ============================================================
 
 namespace AppConfig {
@@ -37,15 +34,11 @@ namespace AppConfig {
 
         static constexpr char deviceMAC[] = "00:11:22:33:44:55";
 
-        // 读取政策（唤醒间隔 / 内核缓冲）已于 2026-10-01 上提到 DAQDeviceBase::kPcap*
-        // ——那是族级常量，由本族的流量形状决定，不属于"应用级连接默认"。
+        // 读取政策（唤醒间隔 / 内核缓冲）不在这儿：那是族级常量，住 DAQDeviceBase::kPcap*
+        // （由本族的流量形状决定，不属于"应用级连接默认"）。
     } // namespace DAQNetwork
 
-    // DAQAcqer（采集参数默认/范围）已解散——高层协议常量随卡走，并入常量店 HfnlConfig（gain*/maxValue*/duration*）。
-    // GMBMotor / GMBTest（预置位/速度/云台角默认与范围）已解散——先并词典、后随官邸模式归常量店 SqafConfig；
-    // 云台轴作动范围的唯一事实源是 SqafConfig::pan*/tilt*（SqafDevice::kModel 构造亦取此）。
-
-    // ── GMB 串口（强类型词汇：三枚举 [SerialProtocol.h] + sp_parity——二十三裁裸 int 升格）──
+    // ── GMB 串口（强类型词汇：三枚举 [SerialProtocol.h] + sp_parity）──
     namespace GMBSerial {
         static constexpr BaudRate baudRate = BaudRate::B9600;
         static constexpr DataBits dataBits = DataBits::D8;
@@ -57,8 +50,6 @@ namespace AppConfig {
     namespace RUNFixedAxis {
         static constexpr double hAngle = 0.0;    // 世界系方位角默认值（°）
         static constexpr double vAngle = 0.0;    // 世界系高度角默认值（°）
-        // settleSec（等待云台停稳）：2026-09-14 起为任务开始时的参数（AcqTask::start* 的 settleSec，任务页右栏给）。
-        // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFixedAxis
 
     // ── RUN 四轴采集（等距/自定合并；等距约束默认开）────────────
@@ -69,7 +60,6 @@ namespace AppConfig {
         static constexpr double h4 = 270.0; // 世界系方位角4默认值（°）
         static constexpr double vAngle = 0.0; // 世界系高度角默认值（°）
         static constexpr bool equidistant = true; // 等距约束默认开（改一轴其余三轴 +90° 顺延）
-        // 角度范围 = 世界模型关节（原 RUNDock::kWorld 直取；编排 UI 已删、暂无读者，任务页重建时再接）；时间范围 = HfnlConfig::duration*（直读常量店）。
     } // namespace RUNFourAxis
 
     // ── RUN 站点标定（云台零位方位角 + 安装面倾斜）──────────────
@@ -103,7 +93,4 @@ namespace AppConfig {
         static constexpr double rollMax = 180.0;
     } // namespace SiteCalib
 
-    // 绘图显示范围（原 PLT3D*/PLT2D* + plt3d 装配函数）已随卡迁常量店 HfnlConfig（plt3d*/plt2d*）——
-    // 谱维度/门距是型号事实，推导出的显示范围自然也随型号走；VTK3DConfig 结构随消费方向
-    // 迁 VTK3DBase.h（图表基类自己的词汇），Chart3D 枚举随 plt3d 一并消亡。
 } // namespace AppConfig
