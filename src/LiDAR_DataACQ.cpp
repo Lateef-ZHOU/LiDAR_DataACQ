@@ -1,9 +1,10 @@
-#include <QGuiApplication>
 #include <QFont>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QQuickStyle>
 #include <QSurfaceFormat>
 #include <QQuickVTKItem.h>
+
 #include "Workbench/Workbench.h"
 
 int main(int argc, char *argv[]) {

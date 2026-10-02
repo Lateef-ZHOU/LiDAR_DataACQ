@@ -1,11 +1,11 @@
 #pragma once
 #include <numeric>
-#include <libserialport.h>
 #include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
+#include <libserialport.h>
 
 // ============================================================
 // SerialProtocol.h — 串口协议词汇（Pelco-D 帧 + 甄别）+ 串口设备信息 / 枚举。

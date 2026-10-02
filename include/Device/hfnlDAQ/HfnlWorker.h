@@ -1,22 +1,20 @@
 #pragma once
-#ifdef _MSC_VER
-#define _USE_MATH_DEFINES
-#endif
+#include <array>
 #include <memory>
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
-#include <array>
 #include <QVector>
+#include <QtEndian> // qbswap（载荷大端 → 主机序）
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Device/DAQWorker.h" // 族级帧处理契约（兼投递锚点）
-#include "Algorithm/RadialWind.h"  // 谱 → 逐门径向风速 / CNR
-#include "Algorithm/WindProfile.h"
+#include "Algorithm/RadialWind.h"       // 谱 → 逐门径向风速 / CNR
+#include "Algorithm/SO3.h"              // WorldModel（本束的世界朝向，编排层已换好）
+#include "Algorithm/WindProfile.h"      // 多波束 → 风廓线
+#include "Device/Acq/AcqSaver.h"        // 族级落盘：功率谱 / 径向风 / 风廓线
+#include "Device/DAQWorker.h"           // 族级帧处理契约（兼投递锚点）
 #include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：谱维度 / 换算 / 量程 + 收集器
-#include "Device/Acq/AcqSaver.h" // 族级落盘：功率谱 / 径向风 / 风廓线
-#include "Algorithm/SO3.h" // WorldModel（本束的世界朝向，编排层已换好）
 
 // ============================================================
 // HfnlWorker — worker 线程承载者：状态 + 处理逻辑。

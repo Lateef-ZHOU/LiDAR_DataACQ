@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QtGlobal>
+
 #include "Device/DeviceBase/SerialProtocol.h" // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/sqafGMB/SqafConfig.h"        // 型号夹宪法（作动范围 / 速度上限直读）
 

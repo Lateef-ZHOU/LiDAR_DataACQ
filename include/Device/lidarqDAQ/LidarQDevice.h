@@ -1,23 +1,22 @@
 #pragma once
+#include <memory>
 #include <optional>
+#include <QByteArray>
 #include <QDateTime>
 #include <QDir>
-#include <QPointer>
-#include "AppConfig.h"                             // 网络连接默认值
-#include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
-#include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
-#include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
-#include <functional>
-#include <memory>
-#include <QByteArray>
 #include <QString>
-#include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
-#include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/lidarqDAQ/LidarQWorker.h" // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
-#include "Wind2DChart.h"   // 2D 风速 | CNR
-#include "VTK3DBase.h"     // 3D 功率谱
-#include "WindBarbChart.h" // 风羽图
-#include "Device/lidarqDAQ/LidarQRunSide.h"   // 运行侧：帧头布局 + 规格预设 + 收集器
+
+#include "AppConfig.h"                         // 网络连接默认值
+#include "Device/Acq/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
+#include "Device/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
+#include "Device/DeviceBase/DeviceCoro.h"      // DeviceCoro / LockRequest / HeldLock / RunAwaiter
+#include "Device/DeviceBase/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/DeviceBase/PcapNetworkCard.h" // 设备连接表单
+#include "Device/lidarqDAQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
+#include "Device/lidarqDAQ/LidarQWorker.h"     // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
+#include "VTK3DBase.h"                         // 3D 功率谱
+#include "Wind2DChart.h"                       // 2D 风速 | CNR
+#include "WindBarbChart.h"                     // 风羽图
 
 // ============================================================
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，

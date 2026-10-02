@@ -1,6 +1,6 @@
 #pragma once
 #include <chrono>
-#include <chrono>
+
 #include "Device/mcztGMB/McztVocab.h" // 速度上限（默认值直取它，不另抄数）
 
 // ============================================================

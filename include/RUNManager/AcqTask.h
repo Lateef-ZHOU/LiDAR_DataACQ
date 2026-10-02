@@ -8,9 +8,9 @@
 #include <QObject>
 #include <QString>
 #include <QVector>
+
 #include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/Acq/AcqSaver.h"          // sessionDir（落盘目录由本层算好交 consume）
-#include "Device/DAQCollector.h"          // 采集卡族收集器标签（consume 的成品那一半）
 #include "Device/DAQDevice.h"             // DAQDeviceBase（族级设备口）
 #include "Device/DeviceBase/DeviceCoro.h" // DeviceCoro / LockRequest / HeldLock / RunAwaiter / SleepAwaiter
 #include "Device/GMBCollector.h"          // 云台族收集器（到位斗：读 measured() 实测位形）

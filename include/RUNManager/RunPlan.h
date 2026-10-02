@@ -1,12 +1,13 @@
 #pragma once
+#include <memory>
 #include <optional>
 #include <utility>
-#include <QVector>
-#include "Algorithm/SO3.h"          // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
-#include <memory>
 #include <QList>
-#include "Device/GMBDevice.h"       // GMBDeviceBase::gimbalOf / collectorFor（换算、造斗都归设备族）
+#include <QVector>
+
+#include "Algorithm/SO3.h"         // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
 #include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
+#include "Device/GMBDevice.h"      // GMBDeviceBase::gimbalOf / collectorFor（换算、造斗都归设备族）
 
 // ============================================================
 // RunPlan.h — 一次采集运行的**计划**：世界目标 → 已校验的云台收集器（按输入顺序）。

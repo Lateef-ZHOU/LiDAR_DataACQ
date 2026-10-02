@@ -1,12 +1,13 @@
 #pragma once
-#include <cstring>  // std::memcmp/std::memcpy（帧头核验 + 分片拷贝）
+#include <cstring> // std::memcmp/std::memcpy（帧头核验 + 分片拷贝）
 #include <optional>
 #include <QByteArray>
+#include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
-#include <QDateTime>          // 首包盖 frameTime（fromStdTimePoint 收 RxTime）
-#include "Device/DAQCollector.h"          // DAQCollector（族收集器基）+ toQDateTime
+
+#include "Device/DAQCollector.h" // DAQCollector（族收集器基）+ toQDateTime
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 形状值类 + 收集器。

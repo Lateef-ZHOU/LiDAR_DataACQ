@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QtGlobal>
+
 #include "Device/DeviceBase/PcapHandle.h" // PcapParams / IPv4 / MAC / NetworkInterfaceInfo
 
 // ============================================================

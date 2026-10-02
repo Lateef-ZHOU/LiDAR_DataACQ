@@ -1,20 +1,18 @@
 #pragma once
-#include <memory>
-#include <QString>
-#include <QStringList>
-#include "Device/DeviceBase/PcapNetworkCard.h"    // 设备连接表单
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
-#include <array>
-#include <utility>
-#include <vector>
 #include <QByteArray>
-#include "Algorithm/SO3.h"                // PanTiltModel（造斗收的目标位形）
-#include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
-#include "Device/GMBDevice.h"             // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
-#include "Device/mcztGMB/McztConfig.h"  // 型号夹宪法
-#include "Device/mcztGMB/McztRunSide.h" // 运行侧：两轴意图 + 意图 → 指令
+#include <QString>
+#include <QStringList>
+
+#include "Algorithm/SO3.h"                     // PanTiltModel（造斗收的目标位形）
+#include "Device/DeviceBase/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/DeviceBase/PcapNetworkCard.h" // 设备连接表单
+#include "Device/GMBDevice.h"                  // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
+#include "Device/mcztGMB/McztConfig.h"         // 型号夹宪法
+#include "Device/mcztGMB/McztRunSide.h"        // 运行侧：两轴意图 + 意图 → 指令
 
 // ============================================================
 // McztDevice.h — MCZT46 电机云台型号夹的**官邸**（运行侧住 McztRunSide.h，词典住

@@ -1,16 +1,17 @@
 #pragma once
 #include <chrono>
-#include <QMetaObject>
-#include <QThread>
-#include <optional>
-#include <QString>
 #include <memory>
+#include <optional>
 #include <utility>
+#include <QMetaObject>
+#include <QString>
+#include <QThread>
 #include <QUrl>
-#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+
+#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
-#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
+#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
 // ============================================================

@@ -1,14 +1,13 @@
 #pragma once
 #include <algorithm> // ranges::all_of（判齐谓词）
-#include <concepts>  // derived_from（收集器族的钉扣）
 #include <coroutine>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 #include <QString>
 #include <QTimer>
+
 #include "Device/DeviceBase/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
 #include "Device/DeviceBase/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
 

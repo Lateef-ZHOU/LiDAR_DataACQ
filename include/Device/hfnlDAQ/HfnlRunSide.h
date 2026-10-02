@@ -1,9 +1,10 @@
 #pragma once
 #include <QByteArray>
-#include <QDateTime>       // 首包盖 frameTime（fromStdTimePoint 收 RxTime）
+#include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
-#include <QtGlobal>        // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
-#include "Device/DAQCollector.h"          // DAQCollector（族收集器基）+ toQDateTime
+#include <QtGlobal> // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
+
+#include "Device/DAQCollector.h" // DAQCollector（族收集器基）+ toQDateTime
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器。

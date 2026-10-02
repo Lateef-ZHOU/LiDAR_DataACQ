@@ -1,20 +1,18 @@
 #pragma once
 #include <algorithm>
 #include <memory>
-#include <QString>
-#include "AppConfig.h"                            // 串口连接默认值
 #include <optional>
-#include <array>
-#include <utility>
-#include <vector>
 #include <QByteArray>
-#include <QtEndian>        // qFromBigEndian（常态灶解应答帧码字段）
+#include <QString>
+#include <QtEndian> // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
-#include "Algorithm/SO3.h" // PanTiltModel（造斗收的目标位形）
+
+#include "Algorithm/SO3.h"                  // PanTiltModel（造斗收的目标位形）
+#include "AppConfig.h"                      // 串口连接默认值
 #include "Device/DeviceBase/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
-#include "Device/sqafGMB/SqafConfig.h"  // 型号夹宪法
-#include "Device/sqafGMB/SqafRunSide.h" // 运行侧：词汇典 + 运动意图 + 意图 → 指令
+#include "Device/sqafGMB/SqafConfig.h"      // 型号夹宪法
+#include "Device/sqafGMB/SqafRunSide.h"     // 运行侧：词汇典 + 运动意图 + 意图 → 指令
 
 // ============================================================
 // SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动意图 / 意图 → 指令住 SqafRunSide.h）。

@@ -1,13 +1,12 @@
 #pragma once
-#include <chrono>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <utility>
-#include <pcap.h>
 #include <QByteArray>
-#include <QList>
-#include "Device/DeviceBase/DeviceBase.h"        // DeviceBase / Device / DeviceLock
-#include "Device/DeviceBase/HandleBase.h"        // Handle<> / RXRuling / TXRuling / DataCallback
+#include <pcap.h>
+
+#include "Device/DeviceBase/HandleBase.h"   // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/DeviceBase/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
 
 // ============================================================

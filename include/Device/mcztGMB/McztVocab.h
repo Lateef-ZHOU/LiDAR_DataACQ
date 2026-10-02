@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm> // std::clamp（量程钳位——发给电机的最后一道闸）
-#include <cmath>     // std::lround（角/速度 → 设备码）
 #include <array>     // decodeUplink：四个量
+#include <cmath>     // std::lround（角/速度 → 设备码）
 #include <optional>  // decodeUplink：空 = 帧不对
 #include <utility>   // StatusNames：位 → 名称
 #include <QByteArray>

@@ -1,17 +1,17 @@
 #pragma once
 #include <atomic>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include <QUrl>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
+
 #include "Device/DeviceBase/DeviceLog.h"  // 本台日志
 #include "Device/DeviceBase/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/DeviceBase/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike

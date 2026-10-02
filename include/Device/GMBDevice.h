@@ -1,21 +1,19 @@
 #pragma once
 #include <chrono>
-#include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
-#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
-#include <algorithm>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
-#include <QList>
 #include <QByteArray>
-#include <vector>
-#include "Device/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
-#include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
-#include "GMBAngleChart.h"                 // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
-#include "AppConfig.h"                     // 安装标定输入框的默认值与范围
-#include <QQuickItem>                                // 图表 item 的 QML 面（chartItems）
+#include <QList>
+#include <QQuickItem> // 图表 item 的 QML 面（chartItems）
 #include <QUrl>
+
+#include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
+#include "Device/DeviceBase/DeviceBase.h" // DeviceBase / Device<H,C>
+#include "Device/DeviceBase/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
+#include "Device/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
+#include "GMBAngleChart.h"                // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层

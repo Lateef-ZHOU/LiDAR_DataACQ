@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <thread>
 #include <QDateTime>
 #include <QDir>
@@ -6,9 +7,9 @@
 #include <QString>
 #include <QTextStream>
 #include <QVector>
-#include <cmath>
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
+
 #include "Algorithm/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
 #include "Algorithm/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
 

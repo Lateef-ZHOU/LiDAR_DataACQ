@@ -1,10 +1,11 @@
 #pragma once
 #include <memory>
+#include <optional>
 #include <QObject>
 #include <QString>
+
+#include "Algorithm/SO3.h"       // WorldModel（朝向的那一半）
 #include "Device/DAQCollector.h" // 本族收集器标签（斗的那一半）
-#include <optional>
-#include "Algorithm/SO3.h"        // WorldModel（朝向的那一半）
 
 // ============================================================
 // DAQWorker.h — **采集卡族的帧处理契约，兼投递锚点**。

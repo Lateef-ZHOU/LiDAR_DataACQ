@@ -3,6 +3,7 @@
 #include <QList>
 #include <QtEndian>
 #include <QtGlobal>
+
 #include "Device/mcztGMB/McztVocab.h" // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
 
 // ============================================================

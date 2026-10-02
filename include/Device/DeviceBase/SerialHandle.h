@@ -1,13 +1,11 @@
 #pragma once
 #include <atomic>
 #include <memory>
-#include <libserialport.h>
 #include <QByteArray>
-#include <QList>
-#include <QString>
-#include "Device/DeviceBase/DeviceBase.h"            // DeviceBase / Device / DeviceLock
-#include "Device/DeviceBase/HandleBase.h"            // Handle<> / RXRuling / TXRuling / DataCallback
-#include "Device/DeviceBase/SerialProtocol.h" // PelcoFrame（Pelco-D 帧词汇 + kindOf 甄别）+ SerialPortInfo + availablePorts
+#include <libserialport.h>
+
+#include "Device/DeviceBase/HandleBase.h"     // Handle<> / RXRuling / TXRuling / DataCallback
+#include "Device/DeviceBase/SerialProtocol.h" // PelcoFrame（帧词汇 + kindOf 甄别）+ SerialPortInfo + 档位三枚举
 
 // ============================================================
 // SerialHandle.h — 串口这条**连接机制**（Params + Conn + Handle 一文件，对仗 PcapHandle.h）：

@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <QDateTime>
+
 #include "Device/DeviceBase/RunBase.h" // Collector 契约基类
 
 // ============================================================

@@ -1,22 +1,21 @@
 #pragma once
+#include <memory>
 #include <optional>
 #include <QDateTime>
 #include <QDir>
-#include <QPointer>
-#include "AppConfig.h"                             // 网络连接默认值
-#include "Device/Acq/AcqSaver.h"                   // sessionDir（会话目录名由调用侧算好交 consume）
-#include "Device/DeviceBase/DeviceCoro.h"          // DeviceCoro / LockRequest / HeldLock / RunAwaiter
-#include "Device/DeviceBase/PcapNetworkCard.h"     // 设备连接表单
-#include <memory>
 #include <QString>
-#include "Device/DeviceBase/PcapHandle.h" // 连接机制 PcapHandle
-#include "Device/DAQDevice.h"             // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/hfnlDAQ/HfnlRunSide.h" // 运行侧：常量 + 收集器
-#include <functional>
-#include "Device/hfnlDAQ/HfnlWorker.h" // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
-#include "Wind2DChart.h"   // 2D 风速 | CNR
-#include "VTK3DBase.h"     // 3D 功率谱
-#include "WindBarbChart.h" // 风羽图
+
+#include "AppConfig.h"                         // 网络连接默认值
+#include "Device/Acq/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
+#include "Device/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
+#include "Device/DeviceBase/DeviceCoro.h"      // DeviceCoro / LockRequest / HeldLock / RunAwaiter
+#include "Device/DeviceBase/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/DeviceBase/PcapNetworkCard.h" // 设备连接表单
+#include "Device/hfnlDAQ/HfnlRunSide.h"        // 运行侧：常量 + 收集器
+#include "Device/hfnlDAQ/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
+#include "VTK3DBase.h"                         // 3D 功率谱
+#include "Wind2DChart.h"                       // 2D 风速 | CNR
+#include "WindBarbChart.h"                     // 风羽图
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（收集器连同采集参数住 HfnlRunSide.h，帧处理住

@@ -3,9 +3,9 @@
 #include <functional>
 #include <memory>
 #include <utility>
-#include <vector>
 #include <QByteArray>
 #include <QList>
+
 #include "Device/DeviceBase/RxTime.h"
 
 // ============================================================

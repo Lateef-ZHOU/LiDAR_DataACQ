@@ -10,6 +10,7 @@
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
+
 #include "Device/DeviceHub.h"
 #include "Workbench/TaskPage.h"
 
