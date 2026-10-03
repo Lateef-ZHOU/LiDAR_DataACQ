@@ -16,7 +16,7 @@
 #include <QtMath>
 #include <qqmlintegration.h>
 
-#include "Task/TaskShape.h" // 罗盘的画法按形状分支
+#include "Workbench/TaskShape.h" // 罗盘的画法按形状分支
 
 // ============================================================
 // BeamCompassItem —— 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。

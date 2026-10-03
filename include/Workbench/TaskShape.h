@@ -3,8 +3,9 @@
 #include <QStringList>
 
 // TaskShape.h — 任务形状（与任务页「类型」下拉框的下标一一对应）。
-// 这是任务的业务词汇，住任务层；两个消费者（TaskPage 排计划、BeamCompassItem 画罗盘）都来包含它——
-// 单独成叶子头是因为 Task/ 里别的头都拖着设备栈，画罗盘的不该背那些。
+// 住工作台而不住任务层：任务对象的入口是三个带类型的口（startFixed / startCycle / startSnake），自己不读
+// 这个枚举；读它的只有任务页（下标 → 调哪个口）与罗盘（按形状分支画），连档位名都是界面文字。
+// 单独成叶子头：画罗盘的头不该为一个枚举去包含任务页（那头拖着整个设备栈）。
 enum class TaskShape
 {
     Fixed, // 单轴

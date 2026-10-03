@@ -34,7 +34,7 @@ int main(int argc, char *argv[]) {
     ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"),
                     QStringLiteral("SimHei"), QStringLiteral("sans-serif")});
     QGuiApplication::setFont(ui);
-    // 窗口图标不在这儿设：resources/LiDAR_DataACQ.rc 把它以 IDI_ICON1 嵌进 exe，Qt 在 Windows 上注册窗口类时
+    // 窗口图标不在这儿设：同夹的 LiDAR_DataACQ.rc 把它以 IDI_ICON1 嵌进 exe，Qt 在 Windows 上注册窗口类时
     // 按这个名字取（资源管理器里 exe 的图标也是它）——图标只有 .rc 这一处事实源。
     // 窗口是 QML 那头的 ApplicationWindow（位置 / 大小 / 标题都在 Workbench.qml 里）。
     Workbench workbench;

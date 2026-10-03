@@ -132,6 +132,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Controls/qtquickcontrols2.conf # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/TaskShape.h       # 任务形状枚举（叶子头：任务页与罗盘共用，不拖设备栈）
         # 网口设备的连接参数（三台网口设备的官邸共用；住设备栈）
         ${CMAKE_SOURCE_DIR}/include/Device/Handle/PcapNetworkCard.h
         # 图表（include/Chart：C++ 的绘图件与它们的 QML 面同夹；包含一律全路径）
@@ -149,7 +150,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Chart/Spec3D/ColorMap.h     # 颜色图词汇（只有 3D 图用）
 
         # Task（编排层：任务对象与计划；协程库 DeviceCoro 住 Device/Base/——它是设备栈的调用面，编排只是消费者）
-        ${CMAKE_SOURCE_DIR}/include/Task/TaskShape.h # 任务形状枚举（叶子头：任务页与罗盘共用，不拖设备栈）
         ${CMAKE_SOURCE_DIR}/include/Task/RunPlan.h
         ${CMAKE_SOURCE_DIR}/include/Task/AcqTask.h
 
@@ -171,22 +171,15 @@ set(INCLUDE_FILES
 # ============================================================
 set(SRC_FILES
         ${CMAKE_SOURCE_DIR}/src/main.cpp # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台
-
         # 其余全部是纯头实现（设备栈 / 图表 / 编排 / 算法 / 工作台），没有别的 .cpp
 
-)
-
-# ============================================================
-# 资源文件
-# ============================================================
-set(RES_FILES
-        ${CMAKE_SOURCE_DIR}/resources/LiDAR_DataACQ.rc
+        # Windows 资源脚本：把同夹的 LiDAR_DataACQ.ico 以 IDI_ICON1 嵌进 exe（资源管理器与窗口类都按它取图标）
+        ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.rc
 )
 
 qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         ${INCLUDE_FILES}
         ${SRC_FILES}
-        ${RES_FILES}
 )
 
 # ============================================================
