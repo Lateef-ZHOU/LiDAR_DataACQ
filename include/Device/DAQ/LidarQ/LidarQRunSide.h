@@ -64,6 +64,14 @@ inline constexpr int AccumSecMax = 65535;
 inline constexpr double Freq2WsSlope = 1.0; // **占位**：bin → m/s 的斜率，待实测常量回填
 inline constexpr double DBinDist = 1.0;     // **占位**：米/距离门，待实测回填（2D 距离轴 + 风廓线高度都用它）
 
+// ── 网口连接默认值（官邸出生时填进 PcapNetworkCard，界面可改）──────────────────────
+// **占位**（用户定：先按国实卡的值写，接机核实后回填）：本卡自己的网口默认值尚未核实。
+inline constexpr auto HostIPv4 = "192.168.0.3";
+inline constexpr int HostPort = 8080;
+inline constexpr auto DeviceIPv4 = "192.168.0.2";
+inline constexpr int DevicePort = 8080;
+inline constexpr char DeviceMAC[] = "00:11:22:33:44:55";
+
 // ── 绘图显示范围 ────────────────────────────────────────────────────────────
 // 3D 功率谱值域：本卡谱元素是 quint16，物理上界就是 65535——**这一条不是占位**，是确定值。
 inline constexpr qint64 Plt3dValMin = 0;

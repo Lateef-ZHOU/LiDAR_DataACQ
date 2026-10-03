@@ -6,7 +6,6 @@
 #include <QString>
 #include <QUrl>
 
-#include "AppConfig.h"                         // 网络连接默认值
 #include "Device/DAQ/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Base/DeviceCoro.h"      // DeviceCoro / LockRequest / HeldLock / RunAwaiter
@@ -71,9 +70,8 @@ public:
     // 现填，Chart 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
-          net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
-               AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
-               AppConfig::DAQNetwork::deviceMAC,
+          net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
+               HfnlConfig::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
           hom3D_(Spec3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),

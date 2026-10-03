@@ -8,7 +8,6 @@
 #include <QtGlobal>
 
 #include "Algorithm/Geometry/GimbalModel.h"                  // PanTiltModel（造斗收的目标位形）
-#include "AppConfig.h"                      // 串口连接默认值
 #include "Device/Handle/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMB/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/GMB/Sqaf/SqafConfig.h"      // 型号夹宪法
@@ -370,10 +369,10 @@ private:
     // 五个下拉的当前下标。初值 = 宪法里那个档在表中的位置（表与默认值同出词汇层，
     // indexOf 找不到只可能是词汇层自相矛盾，那时取 0 并不掩盖什么——表里第一项照样是合法档）。
     int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 onSerialConnect）
-    int baudRateIndex_ = indexIn(availableBaudRates(), AppConfig::GMBSerial::baudRate);
-    int dataBitsIndex_ = indexIn(availableDataBits(), AppConfig::GMBSerial::dataBits);
-    int stopBitsIndex_ = indexIn(availableStopBits(), AppConfig::GMBSerial::stopBits);
-    int parityIndex_ = indexIn(availableParities(), AppConfig::GMBSerial::parity);
+    int baudRateIndex_ = indexIn(availableBaudRates(), SqafConfig::baudRate);
+    int dataBitsIndex_ = indexIn(availableDataBits(), SqafConfig::dataBits);
+    int stopBitsIndex_ = indexIn(availableStopBits(), SqafConfig::stopBits);
+    int parityIndex_ = indexIn(availableParities(), SqafConfig::parity);
     // 两个速度（Pelco-D 速度字节）。出生即全速——默认值就是协议上限。
     int hSpeed_ = SqafConfig::speedDefault;
     int vSpeed_ = SqafConfig::speedDefault;

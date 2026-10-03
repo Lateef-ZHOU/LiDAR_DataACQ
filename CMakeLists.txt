@@ -127,9 +127,6 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztRunSide.h       # 运行侧：两轴 meta + 意图 → 指令（buildFrame / withinTravel / startOf / stopOf）
         ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztDevice.h        # 官邸（造斗 + 解上行 + 报警日志 + 设备页直发）
 
-        # 全局配置
-        ${CMAKE_SOURCE_DIR}/include/AppConfig.h
-
         # 工作台：合集栏 + 设备页 + 任务页（含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳是同夹的 Workbench.qml）
         ${CMAKE_SOURCE_DIR}/include/Controls/qtquickcontrols2.conf # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
@@ -173,7 +170,7 @@ set(INCLUDE_FILES
 # 源文件
 # ============================================================
 set(SRC_FILES
-        ${CMAKE_SOURCE_DIR}/src/LiDAR_DataACQ.cpp
+        ${CMAKE_SOURCE_DIR}/src/main.cpp # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台
 
         # 其余全部是纯头实现（设备栈 / 图表 / 编排 / 算法 / 工作台），没有别的 .cpp
 

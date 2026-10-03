@@ -7,7 +7,6 @@
 #include <QString>
 #include <QUrl>
 
-#include "AppConfig.h"                         // 网络连接默认值
 #include "Device/DAQ/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Base/DeviceCoro.h"      // DeviceCoro / LockRequest / HeldLock / RunAwaiter
@@ -71,10 +70,8 @@ public:
     // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
     LidarQDevice(const LidarQGeometry &geo, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
-          // TODO[接机]：本卡的网口默认值尚未核实，暂借 AppConfig::DAQNetwork（国实卡那一份）。
-          net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,
-               AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
-               AppConfig::DAQNetwork::deviceMAC,
+          net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
+               LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
           spec3D_(Spec3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),

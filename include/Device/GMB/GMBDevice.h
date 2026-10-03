@@ -124,6 +124,20 @@ public:
     // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
+    // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
+    // 四个测量点：水平角指令 0 / 90 / 180 / 270，隔点抬俯仰（tilt 0 / 激励 / 0 / 激励）；每点录入手机读到的
+    // **全朝向**（方位 / 高度 / 翻滚三个角都要：SiteCalibration 吃相邻两点的相对转动，只有指向拼不出来）。
+    // 水平角指令同时是录入框里方位角的默认（正北架设时手机本该读到的数），高度角录入框默认 0。
+    // 激励角：相邻相对转轴不共线 → 手机偏差 R_offset 可解；全 0（只掰水平）退化成只解地基 R_base。
+    // 条件数随激励增大而改善但边际递减、近 90° 撞万向锁，故限 [30, 60]；偏大越稳、偏小手机越不易滑。
+    // 录入框的范围与零位默认不在这儿：范围就是 kWorld 的关节范围（azimuthMin() 那几口），零位默认就是
+    // mounting_ 的出生值。
+    static constexpr double kCalibPan[4] = {0.0, 90.0, 180.0, 270.0};
+    static constexpr double kCalibElevation = 0.0;
+    static constexpr double kCalibTiltExcite = 40.0;
+    static constexpr double kCalibTiltExciteMin = 30.0;
+    static constexpr double kCalibTiltExciteMax = 60.0;
+
     // ── 正向：云台位形 → 世界朝向，R_世界 = R_安装 · R_云台 ─────────────────────────
     // 与 gimbalOf 一去一回，**两边都只认位形**：编排层先从斗上 `measured()` 取实测位形，再调本口。
     // 回程的翻滚是**被钉死的那个值**（双轴没有第三个自由度），WorldModel 如实带着它；风廓线只读

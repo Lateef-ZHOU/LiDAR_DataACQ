@@ -46,12 +46,20 @@ namespace HfnlConfig {
     static constexpr int cdlSpecByte = elementByte * cdlSpecElement;
     static constexpr int allSpecByte = homSpecByte + cdlSpecByte;
 
+    // ── 网口连接默认值（官邸出生时填进 PcapNetworkCard，界面可改）──────────────
+    static constexpr auto hostIPv4 = "192.168.0.3";
+    static constexpr int hostPort = 8080;
+    static constexpr auto deviceIPv4 = "192.168.0.2";
+    static constexpr int devicePort = 8080;
+    static constexpr char deviceMAC[] = "00:11:22:33:44:55";
+    // 读取政策（唤醒间隔 / 内核缓冲）不在这儿：那是族级常量，住 DAQDeviceBase::kPcap*（由本族的流量形状决定）。
+
     // ── 采集参数默认值/范围 ─────────────────────────────────────────────────
     static constexpr int durationDefault = 1; // 曝光时长（秒）——语义见 durationSec_ 注
     static constexpr int durationMin = 1;
     static constexpr int durationMax = 3600; // 范围待确认
 
-    // ── 绘图显示范围（随卡走：型号内参数归型号夹，不进 AppConfig）──
+    // ── 绘图显示范围（随卡走：型号内参数归型号夹）──
     // 3D 功率谱值域：HOM 像素 = I²+Q²（I/Q 各 21bit）物理最大 ≈ 8.8×10¹²，CDL 像素 42bit
     // ≈ 4.4×10¹²——valMax 统一取整数上界 10¹³；轴量程即谱维度（0..dbin / 0..freq），直取帧常量。
     static constexpr qint64 plt3dValMin = 0;

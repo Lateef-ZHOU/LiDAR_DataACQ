@@ -1,6 +1,5 @@
 #include <QFont>
 #include <QGuiApplication>
-#include <QIcon>
 #include <QQuickStyle>
 #include <QSurfaceFormat>
 #include <QQuickVTKItem.h>
@@ -35,7 +34,8 @@ int main(int argc, char *argv[]) {
     ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"),
                     QStringLiteral("SimHei"), QStringLiteral("sans-serif")});
     QGuiApplication::setFont(ui);
-    app.setWindowIcon(QIcon("resources/icon/MainWidget.ico"));
+    // 窗口图标不在这儿设：resources/LiDAR_DataACQ.rc 把它以 IDI_ICON1 嵌进 exe，Qt 在 Windows 上注册窗口类时
+    // 按这个名字取（资源管理器里 exe 的图标也是它）——图标只有 .rc 这一处事实源。
     // 窗口是 QML 那头的 ApplicationWindow（位置 / 大小 / 标题都在 Workbench.qml 里）。
     Workbench workbench;
     if (!workbench.ready()) // 根窗口没起来（QML 报错已经打在 stderr 上），没什么可跑的
