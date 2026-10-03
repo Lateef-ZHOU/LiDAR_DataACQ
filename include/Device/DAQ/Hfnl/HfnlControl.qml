@@ -12,7 +12,7 @@ Section {
     title: qsTr("设备控制")
 
     FieldRow {
-        label: qsTr("累积时长（s）")
+        label: qsTr("累积时间（s）")
         IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
                    minimum: root.device.accumMin; maximum: root.device.accumMax
                    value: root.device.accum

@@ -1,8 +1,5 @@
 #pragma once
 #include <memory>
-#include <optional>
-#include <QDateTime>
-#include <QDir>
 #include <QString>
 #include <QUrl>
 
@@ -30,7 +27,8 @@
 //      下单走**——卡累积这么久再吐一张谱；**功能预留**，它本该编进启动命令，目前卡未实现，
 //      故眼下只用来算看门狗时限；
 //   ③ **设备页**：`chartItems()` 借出六张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
-//      （设备连接、设备控制）交各自的 .qml。采集测试协程与它的设置住这里，按钮接本类的槽。
+//      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
+//      （DAQDevice），本类只摆属性、信号与一行转发槽。
 //      **没有参数下发按钮**：本卡的累积时长按设计编进启动命令（buildStart），不走单独下发；
 //      本卡的参数下行协议目前未知（见 prepare 旁的注）。
 // 编排层持**族基**引用，型号知识不外泄。
@@ -134,7 +132,6 @@ Q_SIGNALS:
     void accumChanged();
 
 public:
-
     // 族口 prepare：本卡无事可做——累积时长随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
     [[nodiscard]] bool prepare(int /*accumSec*/, const std::shared_ptr<const DeviceLock> & /*lock*/) override
     {

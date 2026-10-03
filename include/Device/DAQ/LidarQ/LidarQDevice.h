@@ -1,9 +1,6 @@
 #pragma once
 #include <memory>
-#include <optional>
 #include <QByteArray>
-#include <QDateTime>
-#include <QDir>
 #include <QString>
 #include <QUrl>
 
@@ -37,8 +34,9 @@
 //      "开始"这个动作可挂靠，累积时间也不是"每帧"的参数）。**验锁**、**收裸命令字而非一串具名口**，
 //      理由都见该函数注。
 //   ③ **设备页**：`chartItems()` 借出三张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
-//      （设备连接、设备控制）交各自的 .qml。采集测试协程与它的设置住这里。累积时间两处会发：
-//      "下发累积时间"按钮（空闲时单独发一次，验锁）；测试协程拿到锁之后、进入采集循环之前再发一次。
+//      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
+//      （DAQDevice），本类只摆属性、信号与一行转发槽。累积时间两处会发：「下发」按钮（空闲时单独发一次，
+//      验锁）；族层的测试协程与编排层的任务经族口 prepare，拿到锁之后、进入采集循环之前再发一次。
 // ============================================================
 class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
@@ -119,9 +117,17 @@ Q_SIGNALS:
     void accumChanged();
 
 public:
+    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。
+    [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &lock) override
+    {
+        if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)
+            return false;
+        return sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(accumSec), lock);
+    }
 
+private:
     // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
-    // 用法（拿到锁之后、进入采集循环之前）：`daq.sendParams(LidarQConfig::CmdAccumulationTime, seconds, lock);`
+    // 两个调用者都在本类：族口 prepare（拿到锁之后、进入采集循环之前）与「下发」按钮的槽（空闲时、空令牌）。
     //
     // **本口收裸命令字，而不是按参数名开一串具名口**——因为本卡的命令字表只证实了一个
     // （0x01 累积时间，见 LidarQConfig::CmdAccumulationTime）。参考工程全工程只发那一个包，
@@ -142,15 +148,6 @@ public:
         return send({QByteArray(p, sizeof p)}, lock);
     }
 
-    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。
-    [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &lock) override
-    {
-        if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)
-            return false;
-        return sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(accumSec), lock);
-    }
-
-private:
     // 采集卡族口之一（NVI 可变点）：造斗零参（形状 geo 是官邸出生属性）。
     // **族口带下来的累积时间本口忽略**：累积时间是卡上的常设值，由 prepare 在拿到锁之后单独发。
     // ⚠ 别在造斗时发参（用户指出过这是严重错误）：造斗口**不验锁**、谁都能调，发出去的却是卡上的
