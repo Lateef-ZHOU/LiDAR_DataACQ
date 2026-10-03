@@ -6,7 +6,6 @@
 // 右栏是一串（族层定套数、官邸填内容），绘图区是一份（官邸自己摆，它才知道有几张、各叫什么名）。
 // 本页只给地方、注入 device，剩下的一概不管。设备页不知道任务——这里只有本台设备自己的事。
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Lidar
 

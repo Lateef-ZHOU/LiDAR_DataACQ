@@ -139,8 +139,8 @@ inline vtkSmartPointer<vtkLookupTable> buildLut(const ColorMap colorMap)
     return lut;
 }
 
-// LUT 缓存：首次调用时把全部表造好，之后按枚举取。只读，不交所有权。
-[[nodiscard]] inline const vtkLookupTable *lut(const ColorMap colorMap)
+// LUT 缓存：首次调用时把全部表造好，之后按枚举取。不交所有权（VTK 的 SetLookupTable 只收非 const 指针，故不加 const）。
+[[nodiscard]] inline vtkLookupTable *lut(const ColorMap colorMap)
 {
     static const std::map<ColorMap, vtkSmartPointer<vtkLookupTable>> kLuts = [] {
         std::map<ColorMap, vtkSmartPointer<vtkLookupTable>> luts;

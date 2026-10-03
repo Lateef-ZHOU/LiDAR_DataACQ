@@ -122,7 +122,7 @@ Item {
 
                     component Cell: Label {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 60 // 等宽平分只要求各列**彼此相等**，不要求谎称只要 10 像素——虚报会让上层算出的最小宽度偏小
+                        Layout.preferredWidth: 60 // 等宽平分，别虚报（理由见 FieldStrip.qml 头注）
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                     }
@@ -234,15 +234,10 @@ Item {
             Section {
                 title: qsTr("任务设置")
 
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 2
-                    columnSpacing: 8
-                    rowSpacing: 4
-
-                    // 共用的 ChoiceField：档位名字由 C++ 交（taskShapeNames），界面只认下标；
-                    // 「currentIndex 不许绑定」那条纪律在壳里。
-                    Label { text: qsTr("类型"); Layout.preferredWidth: 120 }
+                // 共用的 ChoiceField：档位名字由 C++ 交（shapeOptions），界面只认下标；
+                // 「currentIndex 不许绑定」那条纪律在壳里。提示词列宽走 FieldRow 的默认。
+                FieldRow {
+                    label: qsTr("类型")
                     ChoiceField {
                         Layout.fillWidth: true
                         model: page.task.shapeOptions
@@ -293,7 +288,7 @@ Item {
             Section {
                 title: qsTr("波束计划")
 
-                // 提示词列比别处宽：「累积时间（s，各卡）」在默认的 120 下要被省略号吃掉。
+                // 提示词列比别处宽：「累积时间（s，各卡）」在 FieldRow 的默认宽度下要被省略号吃掉。
                 // 同一块分区里几行共用一个宽度，左边才对得齐。
                 component PlanRow: FieldRow { labelWidth: 160 }
 

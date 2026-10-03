@@ -6,7 +6,9 @@
 #include <QList>
 #include <QPainter>
 #include <QPointF>
-#include <QSGGeometryNode>
+#include <QSGClipNode>
+#include <QSGGeometry>
+#include <QSGNode>
 #include <QString>
 
 #include "Chart/Base/ChartThinning.h"
@@ -47,7 +49,7 @@ public:
 
 protected:
     QList<Series> series_;
-    double lineWidth_ = 1.5;
+    static constexpr double kLineWidth = 1.5; // 线宽（px）
 
     // 这一点画不画得出来：**只判数据有效性，不判在不在视口内**。出了视口的点照画，由 QSGClipNode
     // 裁掉露在外面的部分——按视口筛的话，线段只要有一端出界就整段不画，曲线在出界和回界处各断一次。
@@ -61,7 +63,7 @@ protected:
     // 所以这里不需要、也**绝不能**在写完之后 `allocate` 收口——那会把刚写好的顶点全丢掉。
     int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r) override
     {
-        const auto half = static_cast<float>(lineWidth_ / 2.0);
+        const auto half = static_cast<float>(kLineWidth / 2.0);
         for (int s = 0; s < series_.size(); ++s)
         {
             const QList<QPointF> &pts = series_[s].points;

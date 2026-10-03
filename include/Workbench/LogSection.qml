@@ -45,8 +45,7 @@ Section {
             textFormat: TextEdit.PlainText
             verticalAlignment: TextEdit.AlignTop // 写死左上：不赌默认值
             horizontalAlignment: TextEdit.AlignLeft
-            // **不指定等宽**：日志正文是中文，而 Consolas 没有中文字形，一掺中文 Qt 就去
-            // 回退表里捞，捞上来的往往正是宋体。这里用界面默认字体（见 qtquickcontrols2.conf）。
+            // **不指定等宽**：日志正文是中文，Consolas 没有中文字形（见 SliderField.qml 那句）。这里用界面默认字体（见 qtquickcontrols2.conf）。
             font.pointSize: 9
             color: palette.windowText
             background: null // 边框与底色归外面那个 Rectangle，别画两层

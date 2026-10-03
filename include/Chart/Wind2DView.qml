@@ -4,7 +4,6 @@
 // （3D 功率谱的控件条留着：它那几个旋钮不是视图范围，是「取哪一行、哪一列」——鼠标替代不了。）
 // 本件只有一行，留着的理由同 WindBarbView。
 import QtQuick
-import QtQuick.Layouts
 import Lidar
 
 ChartHolder {

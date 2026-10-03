@@ -11,7 +11,6 @@
 #include <QQuickPaintedItem>
 #include <QRectF>
 #include <QString>
-#include <QStringList>
 #include <QVariantList>
 #include <QtMath>
 #include <qqmlintegration.h>
@@ -33,8 +32,8 @@
 // （方位刻度 12 个 + 高度环 2 个 + 每束两段字）。文字走场景图要 QSGTextNode，为这点重画量不值。
 // 同一条判据下 `ChartLabelLayer` 也是 QQuickPaintedItem——本文件与它同路。
 //
-// **颜色从 QML 绑进来**：QQuickItem 没有 QPalette。任务色与"够不着"的红是固定的（不随主题走），
-// 写死在本类里，其余五色由 TaskPage.qml 绑 `palette.*`——主题一变绑定自己会跟。
+// **颜色全从 QML 绑进来**：QQuickItem 没有 QPalette。随主题走的五色由 TaskPage.qml 绑 `palette.*`，
+// 不随主题走的任务色与"够不着"的红绑 Theme 单例——主题一变绑定自己会跟，本类不留颜色事实。
 //
 // **字体取应用字体**：QQuickItem 没有 font 属性，而全局字体在 main 里设过（中文黑体族）。
 // ============================================================

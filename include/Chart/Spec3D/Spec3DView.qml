@@ -6,7 +6,6 @@
 //   · **可见性**：页面没显示时整个场景不渲染，C++ 那头看不出来（QQuickItem::isVisible 说的是
 //     另一回事），所以由这里把"看得见了没"告诉它，好让它补推最近一帧。
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Lidar
 
@@ -25,10 +24,7 @@ ColumnLayout {
     //
     // **两个框用 RealField 而不是 IntField**：值是整数，但量程到 10¹³，
     // 装不进 `IntValidator` 的 32 位口；`decimals: 0` 的 DoubleValidator 才够宽。
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-
+    FieldStrip {
         FieldStrip.Col {
             label: qsTr("距离门范围")
             Layout.preferredWidth: 200

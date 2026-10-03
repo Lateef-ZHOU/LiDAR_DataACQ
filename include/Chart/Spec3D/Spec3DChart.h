@@ -14,7 +14,6 @@
 #include <vtkImageData.h>
 #include <vtkImageDataGeometryFilter.h>
 #include <vtkInteractorStyleTrackballCamera.h>
-#include <vtkLookupTable.h>
 #include <vtkNew.h>
 #include <vtkObject.h>
 #include <vtkObjectFactory.h>
@@ -204,7 +203,7 @@ public:
                        {
                            if (auto *p = Spec3DPipeline::SafeDownCast(ud))
                                p->mapper->SetLookupTable(
-                                   const_cast<vtkLookupTable *>(ColorMaps::lut(cmap)));
+                                   ColorMaps::lut(cmap));
                        });
         scheduleRender();
     }
@@ -279,7 +278,7 @@ protected:
         p->geom->SetExtent(cLo_ < 0 ? 0 : cLo_, cHi_ < 0 ? colCount_ - 1 : cHi_, rLo_ < 0 ? 0 : rLo_,
                            rHi_ < 0 ? rowCount_ - 1 : rHi_, 0, 0);
         rebuildAxes(p, valLo_, valHi_);
-        p->mapper->SetLookupTable(const_cast<vtkLookupTable *>(ColorMaps::lut(cmap_)));
+        p->mapper->SetLookupTable(ColorMaps::lut(cmap_));
         paintTheme(p, fg_, bg_);
 
         // ── 回放相机：destroyingVTK 里抄回来的那一份（没有就 ResetCamera 给个初值）──
@@ -411,8 +410,7 @@ private:
 };
 
 // ============================================================
-// Spec3DChart — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart；
-// 原名 VTK3DBase——它不是谁的基类，是这张图的 C++ 那一半，2026-10-03 按名实相符改名）
+// Spec3DChart — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
 // 一个 QObject：持绘图 item 与四组参数（距离门范围 / 频率范围 / 值域 / 颜色图）；
 // [ 画布 + 控件条 ] 怎么摆在 Spec3DView.qml 里。
@@ -541,7 +539,7 @@ public Q_SLOTS:
     // **门控在本层而不是面板**：`QQuickItem::isVisible` 说的是它在场景里可不可见，而整页没显示时
     // 场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
     // 可见性由 QML 那层告诉本类（Spec3DView.qml 接 Item::visibleChanged）。
-    Q_INVOKABLE void setVisibleToUser(const bool visible)
+    void setVisibleToUser(const bool visible)
     {
         visible_ = visible;
         if (!visible || !stale_)
@@ -604,13 +602,11 @@ inline Spec3DChart::Spec3DChart(const Spec3DConfig &cfg, const std::function<voi
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
 
-    // **初始化两边各做一次**（用户定）：面板出生即立好零谱；本类作为调整方，生成一帧零谱按初始参数
-    // 推一次数据与范围。于是首帧前改值域也照常生效——spec_ 从不为空。
+    // **初始化两边各做一次**（用户定）：面板出生即立好零谱；本类这边也生成一帧零谱当首帧前的数据，
+    // 于是首帧前改值域也照常生效——spec_ 从不为空。推送不在这儿做：出生按不可见算，推了也只是记脏。
     spec_->SetNumberOfComponents(1);
     spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
     spec_->Fill(0);
-    stale_ = true; // 出生即脏：QML 头一回说"我看得见了"就把这两样按当前参数推下去
-    pushData();
-    pushRange();
+    stale_ = true; // 出生即脏：QML 头一回说"我看得见了"就把数据与范围按当前参数推下去
     panel_->applyColorMap(colorMap()); // 初始颜色图
 }

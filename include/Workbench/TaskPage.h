@@ -9,12 +9,10 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
-#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -341,7 +339,7 @@ private Q_SLOTS:
         const int n = beamCount();
         const double el = elevation_;
 
-        // 与两版计划同一段代码：世界角 → 位形 → 斗，逐束（RunPlanDetail::layout）。
+        // 与计划同一段代码：世界角 → 位形 → 斗，逐束（RunPlanDetail::layout）。
         const auto beams = RunPlanDetail::layout(azimuthList(), el, gmb);
         for (int i = 0; i < n; ++i)
         {

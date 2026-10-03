@@ -237,7 +237,7 @@ class QuickChartItem : public QQuickItem
     Q_OBJECT
 public:
     // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
-    // 所以走构造函数当 const 成员（仓库规矩：基类 protected 只放 const 数据）。
+    // 所以走构造函数当 const 成员。
     explicit QuickChartItem(const double cellMinPx, const int bandExp, QQuickItem *parent = nullptr)
         : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1)
     {
@@ -283,7 +283,7 @@ public:
     }
 
     // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
-    Q_INVOKABLE void resetView()
+    void resetView()
     {
         xAxis_.follow = yAxis_.follow = true;
         reconcile(); // 跟随态下它会把两轴贴到界上
@@ -337,6 +337,8 @@ protected:
     static constexpr double kMarginTop = 12.0;
     static constexpr double kMarginBottom = 46.0;
 
+    // 两根轴的状态是 protected 可写数据，子类在构造期配置：本基类是「基类 protected 只放 const 数据」
+    // 那条规矩的明示例外（与 DAQCollector::buf_ 同列）。
     ChartAxis xAxis_;
     ChartAxis yAxis_;
 
@@ -755,8 +757,7 @@ protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
 
     // ── 给子类画图元用的两个原语 ──
-    // 无状态的静态工具，不是可变点，drawMarks 的实现者非用不可。（仓库规矩「基类 protected 只放
-    // const 数据、可变点全私有虚」的修订案容得下原语与只读口。）
+    // 无状态的静态工具，不是可变点，drawMarks 的实现者非用不可。
 
     // 取（必要时新建）parent 下第 index 个几何节点，并设好颜色与顶点数。
     // **按下标取而不是记成员指针**：场景图随时可能销毁整棵节点树，记指针就要处理悬空。
