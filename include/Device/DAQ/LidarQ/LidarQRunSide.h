@@ -52,15 +52,15 @@ inline constexpr int AccumSecMax = 65535;
 // 一条没人走的下行路。真要用时照上面两行补。
 //
 // **两张采集卡的参数词汇只有同一个量：累积时间**，而实现方式各不相同——
-//   · 国实卡：它是"雷达曝光时长"，**本该编进启动命令**（功能预留，卡未实现）；
+//   · 国实卡：卡上叫"雷达曝光时长"，**本该编进启动命令**（功能预留，卡未实现）；
 //   · 国耀卡：走本店这条独立的 0xAA 报文，与启动无关（本卡常发流，压根没有"启动"）。
 // 同一个量、两种通路：族口 acquire(sec) 带着它下单，本卡忽略那一口、由族口 prepare 单独下发。
 
 // ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
 // **两条都是占位**（用户定：先按 1 写，把代码打通，实测 / 问到再回填）。参考工程
-// 一个物理常量都没有——它的 VTKWSCNR2DPlot 是空壳，压根不算风速，故无值可抄。对照国实卡的
-// 真值形态：HfnlConfig::homFreq2WsSlope = 500./1024.*1.55/2.（采样率 / FFT 点数 × 波长 / 2），
-// homDBinDist = 150.——本卡的对应两数需要采样率、FFT 点数、激光波长、门宽才能算出。
+// 一个物理常量都没有——它的 VTKWSCNR2DPlot 是空壳，压根不算风速，故无值可抄。真值的形态看国实卡的
+// HfnlConfig::homFreq2WsSlope（采样率 / FFT 点数 × 波长 / 2）与 homDBinDist——本卡的对应两数需要采样率、
+// FFT 点数、激光波长、门宽才能算出。
 inline constexpr double Freq2WsSlope = 1.0; // **占位**：bin → m/s 的斜率，待实测常量回填
 inline constexpr double DBinDist = 1.0;     // **占位**：米/距离门，待实测回填（2D 距离轴 + 风廓线高度都用它）
 
@@ -76,13 +76,6 @@ inline constexpr char DeviceMAC[] = "00:11:22:33:44:55";
 // 3D 功率谱值域：本卡谱元素是 quint16，物理上界就是 65535——**这一条不是占位**，是确定值。
 inline constexpr qint64 Plt3dValMin = 0;
 inline constexpr qint64 Plt3dValMax = 65535;
-// CNR ±25 dB 是物理范围，与型号无关（同 HfnlConfig::plt2dCnr*）。
-inline constexpr int Plt2dCnrMin = -25;
-inline constexpr int Plt2dCnrMax = 25;
-// 风羽图环长：**24 小时 ÷ 平均 20 s 一列**（平均间隔是用户定的；一列 = 一次风廓线反演 =
-// 一轮波束）。**时间宽度不确定，确定的是环长**——轮时长随停稳等待 / 累积时间变，本数只按
-// 平均值预估，实际覆盖多久由图的 boundsX 现问数据。
-inline constexpr int BarbMaxColumns = 4320;
 } // namespace LidarQConfig
 
 // ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，
@@ -103,7 +96,7 @@ struct LidarQGeometry
 
     // ── 物理/显示派生量（现算不存，同上：换 Freq2WsSlope / DBinDist 只改常量店一处）──
     // 零多普勒落在**中心 bin**——这是任何 FFT 多普勒谱的结构事实，不是待测常数，故截距由
-    // 斜率推出（形制承自 HfnlConfig::homFreq2WsIntercept = -homSpecFreq*slope/2）。遂占位期
+    // 斜率推出（形制承自 HfnlConfig::homFreq2WsIntercept）。遂占位期
     // 只有斜率一个数是假的，真斜率一到，截距与量程自动跟对。
     [[nodiscard]] constexpr double freq2WsIntercept() const noexcept
     {
@@ -230,7 +223,7 @@ private:
     // **只有本卡自有的这一件**：落盘参数是消费侧的事，走 consume 的形参，不进斗。
     const LidarQGeometry geo_; // 本卡形状：官邸出生即定，不经调用面
 
-    // ── 收集区（[仅 worker] 可写）──
+    // ── 收集区（[仅收包线程] 可写）──
     QDateTime frameTime_;            // 包序 1 那一拍写，此后只读
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
     // （分片直接落位的整帧缓冲住族基 DAQCollector::buf_，见构造体。）

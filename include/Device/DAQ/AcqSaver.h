@@ -38,19 +38,20 @@
 //      一路递下来，全程是 QDir——字符串只保证自己是字符串，不保证是路径（用户定）；往下拼路径一律
 //      `QDir::filePath`，不手写分隔符。名字的两半来自两个不同的东西：sessionDir 是 run 级的（编排层
 //      算好经 consume 递下），fileStem / timeStem 是帧级的（worker 从斗的 frameTime 现算）。格式串
-//      只有一份，住本类的三个静态口 sessionDir / fileStem / timeStem。
+//      只有一份，住本类的四个静态口 sessionDir / fileStem / timeStem / dateText。
 //   ② **存不存由调用方判**（saveRoot 空 = 不落盘，worker 判）：本层"被调用即落盘"。
 // ============================================================
 class AcqSaver
 {
 public:
-    // ── 路径格式化（三个格式串的唯一住处）────────────
+    // ── 路径与日期格式化（四个格式串的唯一住处）────────────
     // 分成两组不是随意切的：sessionDir 只吃 **run 级**参数（一轮采集共用一个目录），
     // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 consume 递下，
     // 另两个由 worker 从斗的 frameTime 现算，本层不必认识会话或斗。
     [[nodiscard]] static QString sessionDir(const QDateTime &sessionTime, const QString &tag);
     [[nodiscard]] static QString fileStem(const QDateTime &frameTime);
     [[nodiscard]] static QString timeStem(const QDateTime &frameTime);
+    [[nodiscard]] static QString dateText(const QDateTime &t); // 风廓线文件里的 "Date" 字段（秒级）
 
     // 一路通道的径向风产物：通道名 + 该路的 ws/cnr 两列。data 直接复用 RadialWind::Result
     // ——它恰是这两列，另立一个平行结构只会多一个要同步的类型。
@@ -82,7 +83,7 @@ private:
 // ============================================================
 
 
-// ── 路径格式化：三个格式串的唯一住处 ──────
+// ── 路径与日期格式化：四个格式串的唯一住处 ──────
 inline QString AcqSaver::sessionDir(const QDateTime &sessionTime, const QString &tag)
 {
     return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag;
@@ -95,6 +96,10 @@ inline QString AcqSaver::timeStem(const QDateTime &frameTime)
 {
     return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
+inline QString AcqSaver::dateText(const QDateTime &t)
+{
+    return t.toString("yyyy-MM-dd HH:mm:ss");
+}
 
 // ── 入口：起线程即返回（存不存归调用方判）──────
 
@@ -106,12 +111,10 @@ inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
         .detach();
 }
 
-// 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional、主人判过才进得来）。
+// 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional，主人判过才进得来，本层不再判）。
 // tag 分通道存（同 saveSpec 形态）。
 inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag)
 {
-    if (result.hSpeed.isEmpty())
-        return;
     std::thread(&AcqSaver::doSaveWindProfile, result, std::move(root), std::move(sessionDir), std::move(tag)).detach();
 }
 
@@ -119,8 +122,6 @@ inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDir roo
 inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem,
                                  vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
 {
-    if (!spec)
-        return;
     const QDir dir(root.filePath("Rawspec/" + sessionDir));
     dir.mkpath(QStringLiteral(".")); // 连同上级一并建好；已存在也算成
     QFile f(dir.filePath(tag + "_" + fileStem + ".bin"));
@@ -133,8 +134,6 @@ inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem
 inline void AcqSaver::saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                      const QVector<RadialChannel> channels)
 {
-    if (channels.isEmpty())
-        return; // 无通道即无内容可写（这条不是开关，是"没东西可存"）
     std::thread(&AcqSaver::doSaveRadialWind, std::move(root), std::move(sessionDir), std::move(fileStem),
                 std::move(timeStem), channels)
         .detach();
@@ -206,5 +205,5 @@ inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, QDir r
     ts << "\"High\":";
     writeArray(result.high);
     ts << ",\n";
-    ts << "\"Date\":\"" << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
+    ts << "\"Date\":\"" << dateText(QDateTime::currentDateTime()) << "\"\n}\n";
 }

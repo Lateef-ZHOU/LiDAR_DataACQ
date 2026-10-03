@@ -51,7 +51,7 @@ find_package(VTK REQUIRED COMPONENTS
         GUISupportQtQuick # QQuickVTKItem：3D 面板是 QQuickItem
         InteractionStyle
 )
-# OpenMP：径向风 / 风廓线 / 国实卡 worker 里三处 `#pragma omp parallel for` 在用
+# OpenMP：径向风 / 风廓线 / 两张卡的 worker 里五处 `#pragma omp parallel for` 在用
 find_package(OpenMP REQUIRED)
 
 # ============================================================

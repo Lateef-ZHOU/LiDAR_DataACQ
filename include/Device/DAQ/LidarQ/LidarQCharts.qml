@@ -1,6 +1,6 @@
 // LidarQCharts —— 国耀采集卡的绘图区：功率谱 3D / 风速 | CNR / 风羽图，三张进标签页。
+pragma ComponentBehavior: Bound // Component 里按 id 取 root：绑定到本文件的作用域，qmllint 不再报未限定访问
 import QtQuick
-import QtQuick.Layouts
 import Lidar
 
 ChartTabs {

@@ -8,7 +8,7 @@
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器。
-// 文件名不叫 Config：Config 该是纯常量店（同族 SqafConfig.h 那样），而本文件还装着一个有
+// 文件名不叫 Config：Config 该是纯常量店（云台族的 SqafConfig.h / McztConfig.h 那样），而本文件还装着一个有
 // 行为的类；名随其实。内部的 `namespace HfnlConfig` 那一段确实只是常量店。
 // 夹内皆可读、夹外不读（界面要的量由官邸以属性转交）。
 // 名字带型号前缀而非裸"DeviceConfig"：装配根同 TU 包含多家设备头，裸名 namespace 会静默
@@ -55,12 +55,12 @@ namespace HfnlConfig {
     // 读取政策（唤醒间隔 / 内核缓冲）不在这儿：那是族级常量，住 DAQDeviceBase::kPcap*（由本族的流量形状决定）。
 
     // ── 采集参数默认值/范围 ─────────────────────────────────────────────────
-    static constexpr int durationDefault = 1; // 曝光时长（秒）——语义见 durationSec_ 注
-    static constexpr int durationMin = 1;
-    static constexpr int durationMax = 3600; // 范围待确认
+    static constexpr int accumDefault = 1; // 累积时间（秒）——语义见 accumSec_ 注
+    static constexpr int accumMin = 1;
+    static constexpr int accumMax = 3600; // 范围待确认
 
     // ── 绘图显示范围（随卡走：型号内参数归型号夹）──
-    // 3D 功率谱值域：HOM 像素 = I²+Q²（I/Q 各 21bit）物理最大 ≈ 8.8×10¹²，CDL 像素 42bit
+    // 3D 功率谱值域：HOM 像素 = I²+Q²（I/Q 各 21bit 有符号，|I|,|Q| ≤ 2²⁰）物理最大 ≈ 2.2×10¹²，CDL 像素 42bit
     // ≈ 4.4×10¹²——valMax 统一取整数上界 10¹³；轴量程即谱维度（0..dbin / 0..freq），直取帧常量。
     static constexpr qint64 plt3dValMin = 0;
     static constexpr qint64 plt3dValMax = Q_INT64_C(9999999999999);
@@ -68,20 +68,14 @@ namespace HfnlConfig {
     // 距离轴量程不设常量：它恒等于「门数 × 门距」，Wind2DPanel 自己推得出来。
     static constexpr int plt2dWsMin = -60;
     static constexpr int plt2dWsMax = 60;
-    static constexpr int plt2dCnrMin = -25;
-    static constexpr int plt2dCnrMax = 25;
-    // 风羽图环长：**24 小时 ÷ 平均 20 s 一列**（平均间隔是用户定的；一列 = 一次风廓线反演 =
-    // 一轮波束）。**时间宽度不确定，确定的是环长**——轮时长随停稳等待 / 累积时间变，本数只按
-    // 平均值预估，实际覆盖多久由图的 boundsX 现问数据。
-    static constexpr int barbMaxColumns = 4320;
 } // namespace HfnlConfig
 
 // ── HfnlCollector：**一次 run 的全部**——参数 + 命令 + 时限 + 攒料判齐 + 造下一只 ────────
 //
 // **两区分明**（最要紧的一条，由 const 兑现；见 RunBase.h 的 Collector 类注）：
-//   · 指示区（const）= 本次 run 的参数：采集时长（时限的唯一来源）。出生即定，多线程只读——
-//     `makeSelf() const` 只读它，故主线程换斗可以与 worker 进料并发。
-//   · 收集区（非 const）= [仅 worker] 料斗与帧时刻。
+//   · 指示区（const）= 本次 run 的参数：累积时间（时限的唯一来源）。出生即定，多线程只读——
+//     `makeSelf() const` 只读它，故主线程换斗可以与收包线程进料并发。
+//   · 收集区（非 const）= [仅收包线程] 料斗与帧时刻。
 //
 // 料斗住在斗里（本型号无跨包状态成员）：空斗 = 该从头收（新尝试天生空斗），构造期 reserve 一次
 // 备齐；换斗即换料斗，上一轮残留脏不到下一轮。上轮残包若仍在路上会喂进新斗，判齐对此的鲁棒性
@@ -89,31 +83,30 @@ namespace HfnlConfig {
 class HfnlCollector final : public DAQCollector
 {
 public:
-    explicit HfnlCollector(const int durationSec) : durationSec_(durationSec)
+    explicit HfnlCollector(const int accumSec) : accumSec_(accumSec)
     {
         // 料斗容量构造期一次备齐：斗是 per-attempt 的，**构造本身就是"这轮从头收"**。
         buf_.reserve(HfnlConfig::allSpecByte);
     }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律：同参数同输出）──
-    // 启动命令：p0/p1 固定双包，现与参数无关。看门狗换斗重发即再发本双包（对齐 V6
-    // RestartReceive 语义）。
-    // **[预留] 曝光时长本该编在这里**：durationSec_ 的语义是"卡累积这么久再吐一张谱"，那是
+    // 启动命令：p0/p1 固定双包，现与参数无关。看门狗换斗重发即再发本双包。
+    // **[预留] 累积时间本该编在这里**：accumSec_ 的语义是"卡累积这么久再吐一张谱"，那是
     // 启动这次采集的参数。目前卡没实现这个功能（是采集卡落后于我们），故本口暂时不吃它，
     // 它眼下只兑现了 timeoutMs 那一半用途。卡跟上之后改的是 acqCommands，本口签名不变。
     [[nodiscard]] QList<QByteArray> buildStart() const override { return acqCommands(); }
     // buildStop 不覆写（走基类默认的空表 = 无停机协议）：数采硬件暂无 abort 字节协议。
     // TODO: 硬件支持后就地补一个同名口——解决"上次采集尾巴混进下次"的重入。
-    // 单次尝试时限 = 采集时长 + 2s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
-    [[nodiscard]] int timeoutMs() const override { return (durationSec_ + 2) * 1000; }
+    // 单次尝试时限 = 累积时间 + 2 s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
+    [[nodiscard]] int timeoutMs() const override { return (accumSec_ + 2) * 1000; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
     [[nodiscard]] std::shared_ptr<DAQCollector> makeSelf() const override
     {
-        return std::make_shared<HfnlCollector>(durationSec_);
+        return std::make_shared<HfnlCollector>(accumSec_);
     }
 
-    // ── 收集区：[worker] 进料 + 判齐 ──
-    // 攒够宪法 allSpecByte 即齐。**不掏斗**：判齐即 Device CAS 摘状态，worker 此后再不会喂这只斗，
+    // ── 收集区：[收包线程] 进料 + 判齐 ──
+    // 攒够宪法 allSpecByte 即齐。**不掏斗**：判齐即 Device CAS 摘状态，收包线程此后再不会喂这只斗，
     // 成品就是料斗本身。消费**不在此处**：收齐了由 Device 交付，编排层再经族口 `consume` 交回族层、
     // 投给 worker。
     // 本口答的是数据**此刻齐不齐**，是状态不是履历——消费端要读的正是数据本身（见
@@ -171,14 +164,14 @@ private:
 
     // ── 指示区（全 const：出生即定，多线程只读）──
     // **只有本卡自有的这一件**：落盘参数是消费侧的事，走 consume 的形参，不进斗。
-    // 本卡自有：**雷达曝光时长**（s）——卡累积这么久，再把一张谱发回来。
-    // **它本该编进 buildStart**（曝光时长是启动这次采集的参数），只是**目前卡没实现这个功能**
+    // 本卡自有：**累积时间**（s；卡上叫"雷达曝光时长"）——卡累积这么久，再把一张谱发回来。
+    // **它本该编进 buildStart**（累积时间是启动这次采集的参数），只是**目前卡没实现这个功能**
     // ——是采集卡落后于我们，不是设计上不该有。功能预留，等卡跟上就往 acqCommands 里编。
     // 眼下它唯一实际的去处是 timeoutMs：曝光多久本来就是"这次尝试大致要跑多久"的最好估计，
     // 拿它算看门狗时限恰如其分。所以它不是占位常量，是一个**用途尚未全部兑现**的真参数。
-    const int durationSec_;
+    const int accumSec_;
 
-    // ── 收集区（[仅 worker] 可写）──
+    // ── 收集区（[仅收包线程] 可写）──
     // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 frame()。）
     QDateTime frameTime_; // 首包时写，此后只读
 };

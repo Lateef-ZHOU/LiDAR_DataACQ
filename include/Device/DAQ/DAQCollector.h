@@ -7,7 +7,7 @@
 // ============================================================
 // RxTime → QDateTime 的桥。**住在采集卡族**：它仅有的两个调用者是 HfnlCollector 与
 // LidarQCollector 的首包盖章，本文件正是二者的最小公共祖先。放在共用的 RxTime.h 里，等于让
-// HandleBase / RunBase / GMBCollector 三个压根不碰 QDateTime 的头各背一份 `<QDateTime>`。
+// HandleBase / RunBase / GMBCollector 三个压根不碰 QDateTime 的头各背一份 `<QDateTime>`（RxTime.h 那头只指到这里）。
 //
 // 这一步也正是链条跨界的那一步：往上是**链路时刻**（RxTime，纯 chrono），往下是
 // **Qt 的时间世界**（文件名 AcqSaver::fileStem/timeStem、风廓线信号的时间轴）。
@@ -56,7 +56,7 @@ protected:
     DAQCollector &operator=(DAQCollector &&) = delete;
 
     // ── 收集区的缓冲 ──────────────────────────
-    // [worker 写；判齐后 worker 不再触斗，主线程只读] 两张卡恰好都是单缓冲：国实卡追加、国耀卡按偏移落位。
+    // [收包线程写；判齐后收包线程不再触斗，主线程只读] 两张卡恰好都是单缓冲：国实卡追加、国耀卡按偏移落位。
     // 用法各异，**共有的只是这一块字节**，故只把存放上提到族，不上提任何读写行为——本层自己一个字节都不读。
     // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确例外**（用户定）：这块缓冲本就是
     // 收集区，写者只有型号自己（onFeed）。云台族吃位形、用不着它，故住本族而不住根基类。

@@ -23,7 +23,7 @@
 // **拆机安全由 Qt 兜**：`~QObject` 会把投给自己的待处理事件一并摘掉（removePostedEvents），
 // 故 worker 一亡，路上那几拍自动作废——不像"投给设备、再虚派发给官邸"那条路，得靠一个空默认
 // 体去接住已经半死的对象。**前提仍是先停线程**：一个 QObject 不能在它的亲和线程还在跑时被
-// 别的线程销毁，那一步由 `DAQDevice::stopWorker` 在官邸析构的第一句完成。
+// 别的线程销毁，那一步由 `DAQDevice::stopWorker` 在官邸析构体里、成员销毁之前完成（紧随 cancelTest）。
 //
 // **为什么是 QObject 而不是 QThread**：QThread 对象是线程的**控制器**，它不可能住在自己控制
 // 的那条线程里（用户定；`moveToThread(this)` 实测能跑也不死锁，但概念上是反的，

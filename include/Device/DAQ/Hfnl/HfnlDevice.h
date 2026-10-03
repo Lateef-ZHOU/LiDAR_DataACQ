@@ -29,7 +29,7 @@
 //   ③ **设备页**：`chartItems()` 借出六张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
 //      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
 //      （DAQDevice），本类只摆属性、信号与一行转发槽。
-//      **没有参数下发按钮**：本卡的累积时长按设计编进启动命令（buildStart），不走单独下发；
+//      **没有参数下发按钮**：本卡的累积时间按设计编进启动命令（buildStart），不走单独下发；
 //      本卡的参数下行协议目前未知（见 prepare 旁的注）。
 // 编排层持**族基**引用，型号知识不外泄。
 // ============================================================
@@ -59,7 +59,7 @@ public:
     // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（Spec3DConfig 等由本类
     // 现填，Chart 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::durationDefault),
+        : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::accumDefault),
           net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
                HfnlConfig::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
@@ -68,11 +68,11 @@ public:
           cdl3D_(Spec3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist}, HfnlConfig::plt2dWsMin,
-                 HfnlConfig::plt2dWsMax, HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax},
+                 HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
           cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist}, HfnlConfig::plt2dWsMin,
-                 HfnlConfig::plt2dWsMax, HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax},
-          homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns}},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns}}
+                 HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
+          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbMaxColumns}},
+          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbMaxColumns}}
     {
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
@@ -94,7 +94,7 @@ public:
 
     }
 
-    // **第一句停机**，买的是**确定性**而不是防悬垂：worker 不持任何图表引用，信号连接在接收者
+    // **析构体里显式停机**（紧随 cancelTest），买的是**确定性**而不是防悬垂：worker 不持任何图表引用，信号连接在接收者
     // 析构时由 Qt 自动断开（connect / disconnect / emit 走同一把锁），不停也不悬垂；但线程先停，
     // 图表死的时候就一拍发射都不会有，拆机的正确性不必押在 Qt 的连接锁上。
     // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
@@ -113,8 +113,8 @@ public:
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
-    [[nodiscard]] int accumMin() const noexcept override { return HfnlConfig::durationMin; }
-    [[nodiscard]] int accumMax() const noexcept override { return HfnlConfig::durationMax; }
+    [[nodiscard]] int accumMin() const noexcept override { return HfnlConfig::accumMin; }
+    [[nodiscard]] int accumMax() const noexcept override { return HfnlConfig::accumMax; }
     // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
@@ -132,7 +132,7 @@ Q_SIGNALS:
     void accumChanged();
 
 public:
-    // 族口 prepare：本卡无事可做——累积时长随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
+    // 族口 prepare：本卡无事可做——累积时间随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
     [[nodiscard]] bool prepare(int /*accumSec*/, const std::shared_ptr<const DeviceLock> & /*lock*/) override
     {
         return true;
@@ -140,8 +140,8 @@ public:
 
     // **本卡没有参数下发口**：参数下行协议目前未知，真码逆向出来之前不开这口，也不留半截接线
     // （`0xAA + 命令字 + 大端 quint16` 那套是**国耀卡的**报文格式，别抄过来）。
-    // **别把两件事混为一谈**：曝光时长（durationSec）该走的是**启动命令**而不是参数下发——它是
-    // "启动这次采集"的参数，本该编进 buildStart，只是目前卡未实现（见 HfnlRunSide 的 durationSec_ 注）。
+    // **别把两件事混为一谈**：累积时间（accumSec）该走的是**启动命令**而不是参数下发——它是
+    // "启动这次采集"的参数，本该编进 buildStart，只是目前卡未实现（见 HfnlRunSide 的 accumSec_ 注）。
 
 private:
     // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定。

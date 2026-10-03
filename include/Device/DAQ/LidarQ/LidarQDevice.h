@@ -68,8 +68,8 @@ public:
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
-                  LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax},
-          barb_{{geo.row, LidarQConfig::BarbMaxColumns}}
+                  DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
+          barb_{{geo.row, DAQDeviceBase::kBarbMaxColumns}}
     {
         setObjectName(QStringLiteral("LidarQ%1").arg(geo.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
@@ -85,7 +85,7 @@ public:
 
     }
 
-    // **第一句停机**：买的是确定性而不是防悬垂（理由全文见 HfnlDevice 的同位注）。
+    // **析构体里显式停机**（紧随 cancelTest）：买的是确定性而不是防悬垂（理由全文见 HfnlDevice 的同位注）。
     ~LidarQDevice() override
     {
         cancelTest(); // 测试协程持本设备引用、还会往 worker 投帧：第一句先拆它
@@ -131,9 +131,7 @@ private:
     //
     // **本口收裸命令字，而不是按参数名开一串具名口**——因为本卡的命令字表只证实了一个
     // （0x01 累积时间，见 LidarQConfig::CmdAccumulationTime）。参考工程全工程只发那一个包，
-    // 增益 / 最大值之类在它那儿根本不存在；若照国实卡的表填 0x02 / 0x03，那是**猜**，而且
-    // 是从一张已经对不上的表上猜——国实卡的累积时长是 0x04，本卡是 0x01，唯一能对照的那项
-    // 就已经不一致。
+    // 增益 / 最大值之类在它那儿根本不存在（本卡文档里的那两个命令字见 LidarQRunSide 的说明）；填上去就是**猜**。
     // 官邸在此提供的是**已证实的报文格式**（0xAA + 命令字 + 大端 quint16），不是编造的命令字
     // 语义。真码接机核出来后，往 LidarQConfig 里加具名常量即可，本口无需改动。
     //

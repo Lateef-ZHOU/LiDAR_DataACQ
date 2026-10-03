@@ -36,10 +36,8 @@
 // ============================================================
 
 // ============================================================
-// LidarQWorker — worker 线程承载者：状态 + 处理逻辑。
-// 官邸构造期 `make_shared` 交给族层 `DAQDevice` 持有，族层把它挂到自带的工作线程上；`consume`
-// 判齐即经队列投递调本类的 `operator()`，故本类的一切都只在那条线程上跑。不持任何控件：算完
-// 发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
+// LidarQWorker — 工作线程承载者：状态 + 处理逻辑（寿命与线程归属见 DAQWorker.h 类注）。
+// 不持任何控件：算完发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
 // ============================================================
 class LidarQWorker final : public DAQWorker<LidarQCollector>
 {
@@ -58,7 +56,7 @@ Q_SIGNALS:
 
 public:
 
-    // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。形参含义同 HfnlWorker::operator()。
+    // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。形参含义见 DAQWorker.h 的契约注。
     // 判空与取材归本槽自解（代客解引用禁令）。
     void operator()(const std::shared_ptr<const LidarQCollector> &collector,
                     const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
@@ -146,7 +144,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
 // memcpy 后直接当 quint16 用），无位域打包、无字节序转换可做。加宽的唯一理由是显示口径——
-// Spec3DChart 硬绑 vtkUnsignedLongLongArray；450×200 一帧多占 720KB，无所谓。
+// Spec3DChart 硬绑 vtkUnsignedLongLongArray；450×200 加宽后一帧 720 KB（比裸帧多 540 KB），无所谓。
 inline vtkSmartPointer<vtkUnsignedLongLongArray>
 LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
 {
