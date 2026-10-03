@@ -17,9 +17,9 @@ Section {
         FieldRow {
             label: qsTr("累积时间（s）")
             IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
-                       minimum: root.device.accumSecMin; maximum: root.device.accumSecMax
-                       value: root.device.accumSec
-                       onCommitted: function (v) { root.device.accumSec = v } }
+                       minimum: root.device.accumMin; maximum: root.device.accumMax
+                       value: root.device.accum
+                       onCommitted: function (v) { root.device.accum = v } }
         }
         Button { text: qsTr("下发"); onClicked: root.device.onSendParams() }
     }

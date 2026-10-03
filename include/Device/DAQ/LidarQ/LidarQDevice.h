@@ -7,9 +7,7 @@
 #include <QString>
 #include <QUrl>
 
-#include "Device/DAQ/AcqSaver.h"               // sessionDir（会话目录名由调用侧算好交 consume）
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/Base/DeviceCoro.h"      // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
@@ -46,19 +44,14 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
 {
     Q_OBJECT
     // ── QML 面：连接参数 / 采集设置 / 三张图交给自己那三份 .qml ──
-    // **设置类的值住 C++**（落盘开关、落盘目录、累积时间）：它们是配好了再按「开始」的设置，按
-    // 「页面重建后该不该还在 → 该」的判据就住这儿；落盘开关与 saveDir 是同一件事的两个字段，
-    // 分居两处迟早对不上。
+    // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
+    // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
-    // 累积时间：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
-    // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
-    Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
-    Q_PROPERTY(int accumSecMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumSecMax READ accumMax CONSTANT)
-    // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的
-    // 就是 url；saveDirText 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是
-    // 「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
+    // 累积时间：普通属性 + 一对 CONSTANT 边界（族口 accumMin / accumMax），界面用 IntField.qml；「下发」按钮也用它。
+    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
+    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
+    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
@@ -69,7 +62,7 @@ public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 天然 GUI 亲和）。量程 / 维度自 geo 与常量店现算
     // ——**两张卡的量程不同，故不能是编译期常量表**，这正是 LidarQGeometry 走构造期参数的兑现处。
     LidarQDevice(const LidarQGeometry &geo, QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<LidarQWorker>(geo)), geo_(geo),
+        : DAQDevice(parent, std::make_shared<LidarQWorker>(geo), LidarQConfig::AccumSecDefault), geo_(geo),
           net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
                LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
@@ -95,7 +88,11 @@ public:
     }
 
     // **第一句停机**：买的是确定性而不是防悬垂（理由全文见 HfnlDevice 的同位注）。
-    ~LidarQDevice() override { stopWorker(); }
+    ~LidarQDevice() override
+    {
+        cancelTest(); // 测试协程持本设备引用、还会往 worker 投帧：第一句先拆它
+        stopWorker();
+    }
 
     // 设备页的图表：三张全借出（归本类值持有；设备页析构时摘还，无双删）。
     [[nodiscard]] QList<QQuickItem *> chartItems() override
@@ -106,51 +103,20 @@ public:
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
-    [[nodiscard]] int accumSec() const noexcept { return accumSec_; }
     [[nodiscard]] int accumMin() const noexcept override { return LidarQConfig::AccumSecMin; }
     [[nodiscard]] int accumMax() const noexcept override { return LidarQConfig::AccumSecMax; }
-    void setAccumSec(const int v)
-    {
-        if (v == accumSec_)
-            return;
-        accumSec_ = v;
-        log().post(QStringLiteral("累积时间（s）：") + QString::number(v));
-        Q_EMIT accumSecChanged();
-    }
-    [[nodiscard]] bool save() const noexcept { return save_; }
-    // 写口记日志：记在这儿才漏不掉。
-    void setSave(const bool v)
-    {
-        if (v == save_) return;
-        save_ = v;
-        Q_EMIT saveChanged();
-        log().post(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
-    }
+    // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
+    void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
+    void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
+    void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
 
-    // 落盘根目录：归官邸（页面可以重建一百次，选好的目录不该跟着没）。
-    [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
-    [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
-    void setSaveDir(const QUrl &folder)
-    {
-        if (!folder.isLocalFile())
-        {
-            log().post(QStringLiteral("选中的不是本机目录，保存目录未改"));
-            return;
-        }
-        const QDir dir(folder.toLocalFile());
-        if (dir == saveDir_)
-            return;
-        saveDir_ = dir;
-        Q_EMIT saveDirChanged();
-    }
-
 Q_SIGNALS:
     void saveChanged();
-    void accumSecChanged();
     void saveDirChanged();
+    void accumChanged();
 
 public:
 
@@ -201,34 +167,16 @@ public Q_SLOTS:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
     void onSendParams()
     {
-        const int sec = accumSec_;
+        const int sec = accum();
         if (sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
             log().post(QString("已下发累积时间 %1 秒").arg(sec));
         else
             log().post(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
     }
 
-    // 采集测试的两个按钮。同一时刻只跑一个测试；与编排的互斥由设备锁天然保证，UI 不做门控。
-    void onTestStart()
-    {
-        if (testCoro_ && !testCoro_->done())
-        {
-            log().post(QStringLiteral("测试正在进行中"));
-            return;
-        }
-        std::optional<QDir> saveRoot; // 空 = 不落盘
-        if (save_)
-            saveRoot = saveDir_;
-        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
-        testCoro_.reset(new DeviceCoro(
-            runTestCoro(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec_, std::move(saveRoot))));
-    }
-    void onTestStop()
-    {
-        testCoro_.reset(); // 停车即拆帧：~DeviceCoro 先摇铃让协程体面收尾（空槽 no-op）
-        log().post(QStringLiteral("测试已停止"));
-    }
+    // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。
+    void onTestStart() { startTest(); }
+    void onTestStop() { stopTest(); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
@@ -247,41 +195,6 @@ private:
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQControl.qml"));
     }
 
-    // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。
-    DeviceCoro runTestCoro(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
-    {
-        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——
-        // sendParams 与 consume 都要出示令牌，故留住
-        const auto lock = co_await HeldLock{};
-        if (!lock)
-        {
-            log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
-        }
-        // 拿到锁之后、进入采集循环之前准备一次（族口 prepare：本卡在此下发累积时间）。
-        if (!prepare(accumSec, lock))
-        {
-            log().post(QStringLiteral("累积时间下发失败（未连接？）"));
-            co_return false;
-        }
-        const QDateTime sessionTime = QDateTime::currentDateTime();
-        while (true)
-        {
-            log().post(QString("开始采集（累积 %1 秒）%2")
-                           .arg(accumSec)
-                           .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
-                                         : QStringLiteral("，不落盘")));
-            const auto framed = co_await RunAwaiter{lock, *this, acquire(accumSec)};
-            if (framed.empty())
-            {
-                log().post(QStringLiteral("采集失败 / 设备断开 / 已取消"));
-                co_return false;
-            }
-            consume(lock, framed[0].collector, std::nullopt, saveRoot,
-                    AcqSaver::sessionDir(sessionTime, objectName() + QStringLiteral("Test")), /*sync=*/false);
-        }
-    }
-
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
 
     // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
@@ -289,13 +202,6 @@ private:
     Wind2DChart wind2D_;
     WindBarbChart barb_;
 
-    // ── 设备控制的设置（值由本类保管，界面读写属性）──
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
-    int accumSec_ = LidarQConfig::AccumSecDefault; // 累积时间（s）：测试采集与"下发累积时间"按钮共用
-    bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
-    QDir saveDir_ = QDir::current(); // 落盘根目录（归本设备，不归页面）
-
-    // 声明最末 → 最先析构：~DeviceCoro 先把在跑的测试协程 cancel 到 co_return，此时本类其余成员与各基类都还活着。
-    std::unique_ptr<DeviceCoro> testCoro_;
 };

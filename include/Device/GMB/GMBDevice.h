@@ -33,8 +33,9 @@
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
 // 代价一：族基指针够不到锁与停机（`tryLock` / `stop` 是 DeviceBase 的），故本类留一口
 // `device()` 交出自己的 DeviceBase 面，由族模板层一行实现。
-// 代价二：族基永远不能是 QObject，**族级信号这条路结构性关闭**。将来若要"云台到位了"这类族级
-// 信号，只能挂在官邸或另开一个非 QObject 的观察者口。
+// 代价二：族基永远不能是 QObject，族级信号发不了。能走的路：借 `device()` 交出的 DeviceBase 面发——前提是
+// 那信号在机制层站得住（`taskSettingChanged`"任务会读的设置变了"两族都可能发，站得住；"云台到位了"
+// 站不住，那种只能挂在官邸或另开一个非 QObject 的观察者口）。
 // （不做成串链形 `Device<H,C,BaseT=GMBDeviceBase>`——单链、族基指针免费上行、族基还能带
 // Q_OBJECT——是因为机制层的基类可配置这件事本身不可接受，且那套形制在本仓库无先例、扩展性
 // 未知（用户定）。两条代价遂如上明码记账。）
@@ -331,23 +332,16 @@ public:
     [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
     [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
 
-    // 两个输入框合起来就是**一个目标位形**——族层交出去的是位形对象，不是两个角度数值
-    // （"族层不拿角度数值当接口"，同 collectorFor / gimbalOf / worldOf 的口径）。
-    // 空 = 这对角不构成合法位形。
-    [[nodiscard]] static std::optional<PanTiltModel> targetPose(const double pan, const double tilt)
-    {
-        return PanTiltModel::at(pan, tilt);
-    }
-
     // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
     // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。
     // 三口都是**非虚**的族级实现；**型号只填「怎么发」两个私有可变点**（NVI）。
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
     void goGimbal(const double pan, const double tilt)
     {
+        // 两个输入框合起来就是**一个目标位形**（空 = 这对角不构成合法位形），族层交下去的是位形对象。
         // **空的 optional 原样往下走**：判空归使用端（口径同 makeMoveCollector / collectorFor），
         // 解不出位形由官邸的 issueGoTo 拒发并记一条——本层不代客解引用。
-        issueGoTo(targetPose(pan, tilt), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
+        issueGoTo(PanTiltModel::at(pan, tilt), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
                                              .arg(pan, 0, 'f', 2)
                                              .arg(tilt, 0, 'f', 2));
     }
@@ -464,7 +458,7 @@ private:
     // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
     // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
     //
-    // **收 optional**（用户定）：上游拿到的本来就是 optional（targetPose / gimbalOf），族层不替官邸
+    // **收 optional**（用户定）：上游拿到的本来就是 optional（PanTiltModel::at / gimbalOf），族层不替官邸
     // 解引用——**判空归使用端**，口径与同族的 makeMoveCollector / collectorFor 一致：空的原样往下走，
     // 失败路是响的（官邸拒发并记一条）。
     virtual void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) = 0;

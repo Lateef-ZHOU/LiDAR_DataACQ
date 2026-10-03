@@ -14,9 +14,9 @@ Section {
     FieldRow {
         label: qsTr("累积时长（s）")
         IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
-                   minimum: root.device.durationMin; maximum: root.device.durationMax
-                   value: root.device.duration
-                   onCommitted: function (v) { root.device.duration = v } }
+                   minimum: root.device.accumMin; maximum: root.device.accumMax
+                   value: root.device.accum
+                   onCommitted: function (v) { root.device.accum = v } }
     }
     BoolField { text: qsTr("保存数据"); value: root.device.save
                 onCommitted: function (v) { root.device.save = v } }
