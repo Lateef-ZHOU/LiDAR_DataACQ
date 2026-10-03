@@ -68,7 +68,7 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
     // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
-    // 现填，ChartWidget 层对型号零认知、只见数值）。
+    // 现填，Chart 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
           net_(AppConfig::DAQNetwork::hostIPv4, AppConfig::DAQNetwork::hostPort,

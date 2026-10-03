@@ -30,7 +30,7 @@
 #include <vtkWarpScalar.h>
 
 #include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
-#include "DockWidget/ChartWidget/ColorMap.h"
+#include "Chart/ColorMap.h"
 
 // ============================================================
 // VTK3DConfig — 3D 功率谱图的量程配置（本图表自己的词汇）。
