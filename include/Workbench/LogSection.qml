@@ -1,13 +1,13 @@
 // LogSection —— 右栏最后一块分区：本台设备的日志（只读），**与其他分区同层**（用户定：不钉在
 // 右下角）。
 //
-// 环只有 50 条，每来一条整份重取（DeviceLog::lines）比维护一个增量模型便宜。
+// 环是有界的（容量见 DeviceLog::kCapacity），每来一条整份重取（DeviceLog::lines）比维护一个增量模型便宜。
 //
 // **本块不设自己的滚动，高度随内容走**（用户定）：
 //   右栏是一列控件在 ScrollView 里顺排，"吃掉剩余高度"的弹簧在可滚的容器里不成立——那要先有
 //   "剩余高度"这个量，而可滚的容器里没有。
 //   实际要的是**"总能把全部日志显示出来"**，而这不需要任何机关：日志长度**本来就是有界的**
-//   （环形缓冲 50 条，由 DeviceLog 自己维护），让高度跟着内容走即可。于是本块没有弹簧
+//   （环形缓冲，容量见 DeviceLog::kCapacity），让高度跟着内容走即可。于是本块没有弹簧
 //   （Layout.fillHeight）、没有自己的 Flickable / ScrollBar，也没有"视口要贴底"那一整套
 //   （pinned / autoScrolling / toBottom）——没有自己的视口，就没有"视口没对齐"这个问题。
 //
@@ -51,7 +51,7 @@ Section {
             color: palette.windowText
             background: null // 边框与底色归外面那个 Rectangle，别画两层
             padding: 0
-            text: root.log ? root.log.lines.join("\n") : ""
+            text: root.log.lines.join("\n") // log 是 required：接错了让它当场报错，不兜成空白
         }
     }
 }

@@ -47,7 +47,7 @@ ScrollView {
             spacing: 8
         }
 
-        // 高度随内容走（环只有 50 条，见 LogSection.qml 头注）。
+        // 高度随内容走（环有界，见 LogSection.qml 头注）。
         LogSection { Layout.fillWidth: true; log: rail.log }
     }
 }

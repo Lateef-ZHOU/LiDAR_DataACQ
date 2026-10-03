@@ -8,6 +8,7 @@ import Lidar
 
 Section {
     id: root
+    required property var device // 宿主（DevicePage 的分区 Loader）创建时注入本台设备
     title: qsTr("设备连接")
 
     // 五个下拉：C++ 交一张字符串表 + 一个下标，**枚举不跨过来**。

@@ -1,17 +1,14 @@
-// Section —— 右栏的一块可折叠分区。
+// Section —— 右栏的一块可折叠分区：官邸的分区、任务页的分区、落盘、日志都以它为根。
 //
-// 每份「官邸自己的 QML」的根就是它：标题长在 QML 自己身上，C++ 那头只交一个 URL（见
-// DeviceBase::sectionUrls）。点标题行收起或展开，收起时标题行留着——看得见"这里有东西"。
+// 标题长在 QML 自己身上（官邸那几份 C++ 只交一个 URL，见 DeviceBase::sectionUrls）。点标题行收起或展开，
+// 收起时标题行留着——看得见"这里有东西"。本件是纯壳：不认识设备——要注入什么由用的那份 QML 自己声明 required。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Lidar
 
 Rectangle {
     id: root
 
-    // 官邸的 QML 由 Loader 注入，每块分区都拿得到本台设备
-    property var device: null
     property alias title: header.text
     default property alias content: body.data
     property bool expanded: true
@@ -33,7 +30,6 @@ Rectangle {
             id: header
             Layout.fillWidth: true
             font.bold: true
-            icon.name: ""
             text: ""
             onClicked: root.expanded = !root.expanded
 

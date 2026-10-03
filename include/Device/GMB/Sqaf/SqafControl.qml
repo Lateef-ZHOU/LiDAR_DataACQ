@@ -10,6 +10,7 @@ import Lidar
 
 Section {
     id: root
+    required property var device // 宿主（DevicePage 的分区 Loader）创建时注入本台设备
     title: qsTr("设备控制")
 
     // 一个方向键。按住持续走，松手停。
