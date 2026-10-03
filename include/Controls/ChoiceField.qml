@@ -32,7 +32,7 @@ ComboBox {
     // ToolTip，实机上它在下拉框上会赖着不走（用户报：鼠标进出都没反应，要在外面点一下才收）。
     // 各用各的实例、`timeout: -1`（只听 visible 这一条）之后正常。**病根没有查清**：共享那只在离屏
     // 测试里复现不出这个症状，也不是「绑定被写断」（Qt 自己的写入弄不断绑定，见 ValueField.qml 头注）。
-    // 同样的处理见 CollectionTab.qml。
+    // CollectionTab.qml / PathField.qml 的气泡同此。
     ToolTip {
         delay: 400
         timeout: -1

@@ -1,8 +1,8 @@
 // PathField —— 本机路径：一行只读显示 + 「浏览…」弹系统对话框。选文件夹还是选文件由 `folder` 定。
 //
-// 形制与 ValueField 族同构，读法也一样：
+// 形制与 ValueField 族同构，读法也一样，只有 `text` 例外（它不是输入框自己的 text，见第二条）：
 //   · `value`     = 已认可的路径（**url**），持值方说了算；
-//   · `text`      = 显示用的文字（本机写法的路径），也由持值方给；
+//   · `text`      = 显示用的文字（本机写法的路径），也由持值方给——纯显示量，可以绑；
 //   · `committed` = "用户在对话框里选了这个"这条通知，**它不替人改 value**。
 //
 // **路径不能手敲**（用户定）：手敲或粘贴进来的串没法判断是不是一个合法路径——要判就得上正则，还判不全；
@@ -29,6 +29,7 @@ RowLayout {
     property string title         // 对话框标题
     property var nameFilters: []  // 文件类型过滤（只在选文件时用）
     signal committed(url newValue)
+    readonly property bool chosen: root.text !== "" // 选过了（text 空 = 还没选过）
 
     spacing: 6
     Layout.fillWidth: true
@@ -37,15 +38,15 @@ RowLayout {
         id: path
         Layout.fillWidth: true
         // **钉 preferredWidth**：不钉的话它的 implicitWidth 就是整条路径的文字宽，一条长路径能把所在的
-        // 那一栏撑宽（右栏是定宽刚体，见 DevicePage.qml）。钉住之后宽度全由 fillWidth 给，超出的省略。
+        // 那一栏撑宽（右栏是定宽刚体，见 Rail.qml）。钉住之后宽度全由 fillWidth 给，超出的省略。
         Layout.preferredWidth: 1
         // 纯显示量：界面这头没有人会写它，声明式绑定正合适（与输入框的 text 不是一回事）。
-        text: root.text !== "" ? root.text : root.placeholder
-        color: root.text !== "" ? palette.windowText : palette.placeholderText
+        text: root.chosen ? root.text : root.placeholder
+        color: root.chosen ? palette.windowText : palette.placeholderText
         elide: Text.ElideMiddle
 
         HoverHandler { id: hover }
-        // 自家一个 ToolTip 实例，不走附加属性（同 CollectionTab.qml）。只在真被省略时才出。
+        // 自家一个 ToolTip 实例，不走附加属性（为什么见 ChoiceField.qml 那段）。只在真被省略时才出。
         ToolTip {
             delay: 400
             timeout: -1
