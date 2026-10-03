@@ -3,11 +3,13 @@
 // ============================================================
 // 外壳的 QML 契约（C++ 侧见 include/Workbench/Workbench.h，**这里是唯一事实源**）
 //
-//   pages        list<{kind, name, sub, page(url), props}>  —— **恒定**，一次建好就不再变
+//   pages        list<{kind, name, subtitle, page(url), props}>  —— **恒定**，一次建好就不再变
 //                kind = "device" | "task"，只用来决定它排在合集栏的哪一组
 //                page/props 直接喂 Loader.setSource：页面那头是 required property，
 //                少一样都起不来，拼错名字当场报错而不是静默空白
-//   statuses     list<{state, tip}>，**与 pages 逐项对位**；每次重扫换一份
+//   statuses     list<{state, tip}>，**与 pages 逐项对位**，从出生起就齐（C++ 先扫一遍再建树）；每次重扫换一份
+//                state = "running" | "locked" | "open" | "off"（任务那项只有 running / off，设备各项是其余三个）
+//                tip   = 悬停那行字（设备：显示名 · 状态；任务：采集任务 · 运行中 / 空闲），恒非空
 //   currentPage  读写
 //
 // **两份名单为什么要分开**：`pages` 一变，下面那个 Repeater 就重建委托——页面连同里头的
@@ -90,8 +92,8 @@ ApplicationWindow {
                     required property var modelData
                     visible: modelData.kind === group.kind
                     name: modelData.name
-                    sub: modelData.sub
-                    status: win.workbench.statuses[index] ?? ({})
+                    subtitle: modelData.subtitle
+                    status: win.workbench.statuses[index]
                     current: win.workbench.currentPage === index
                     onClicked: win.workbench.currentPage = index
                 }

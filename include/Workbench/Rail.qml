@@ -1,4 +1,4 @@
-// Rail —— 页面右栏：分区自上而下 + 日志垫底，整栏一起滚。设备页与任务页共用（两页的右栏一字不差）。
+// Rail —— 页面右栏：分区自上而下 + 日志垫底，整栏一起滚。设备页与任务页共用。
 // 用法：Rail { log: …; Section {…} Section {…} } —— 子项按声明顺序排进栏里，日志由本件垫底。
 // 住 Workbench 不住 Controls：垫底那块 LogSection 读 DeviceLog（有 C++ 脑），不是纯壳。
 //
@@ -7,8 +7,8 @@
 // ① 靠本栏定宽；② 靠窗口的最小宽度 = 留白 + max(标签栏, 各页的 minimumPageWidth)，那一笔
 // 由 Workbench.qml 显式写（Qt Quick 的 layout 不碰 Window 的最小尺寸，见那边的长注）；页面算
 // minimumPageWidth 时读本件的 railWidth。
-// ⚠ 别让本栏的宽度跟着内容走（column.implicitWidth）：一个没有 preferredWidth 的 TextField
-// 装着完整路径时，它的 implicitWidth 就是整条路径的文字宽——一条长路径能把本栏撑出屏幕。
+// ⚠ 别让本栏的宽度跟着内容走（column.implicitWidth）：文本元件不钉 preferredWidth 时，它的
+// implicitWidth 就是整段文字的宽——一条长路径能把本栏撑出屏幕（路径那块怎么钉见 PathField.qml）。
 //
 // 400 是个**设计决定**而非测量值：本栏是表单列，栏内每个元件都得能在 400 里收得住
 // （fillWidth + preferredWidth + elide / 折行）。收不住的是那个元件的 bug，一眼就能看见。

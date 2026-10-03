@@ -64,16 +64,18 @@ public:
         pages_ << QVariantMap{
             {QStringLiteral("kind"), QStringLiteral("task")},
             {QStringLiteral("name"), QStringLiteral("采集任务")},
-            {QStringLiteral("sub"), QStringLiteral("一台云台 + 多张采集卡")},
+            {QStringLiteral("subtitle"), QStringLiteral("一台云台 + 多张采集卡")},
             {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&taskPage_))}}}};
 
         connect(&taskPage_, &TaskPage::runStateChanged, this, &Workbench::refresh);
 
+        // **先扫一遍状态再建 QML 树**：statuses 与 pages 逐项对位是契约，合集栏的标签一出生就按下标读它，
+        // 空表会让第一次求值报错。此刻 statusesChanged 没有接收者，白发一次，无妨。
+        refresh();
         engine_.setInitialProperties({{QStringLiteral("workbench"), QVariant::fromValue(this)}});
         engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/Workbench.qml")));
-        refresh();
     }
 
     ~Workbench() override
@@ -109,7 +111,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     // 现问全部设备的状态，重发一份 statuses，并让任务页重扫运行态。
-    // 两种时机：设备喊 statusChanged、任务点开始 / 停止。**只作显示**——真正的判定仍是拿锁。
+    // 三种时机：构造期先扫一遍（QML 建树之前）、设备喊 statusChanged、任务点开始 / 停止。**只作显示**——真正的判定仍是拿锁。
     void refresh()
     {
         statuses_.clear();
@@ -140,7 +142,7 @@ private:
         pages_ << QVariantMap{
             {QStringLiteral("kind"), QStringLiteral("device")},
             {QStringLiteral("name"), device.displayName()},
-            {QStringLiteral("sub"), device.subtitle()},
+            {QStringLiteral("subtitle"), device.subtitle()},
             {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/DevicePage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{
