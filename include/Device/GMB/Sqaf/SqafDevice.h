@@ -81,6 +81,7 @@ public:
     explicit SqafDevice(QObject *parent = nullptr)
         : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartPoints, parent)
     {
+        setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }
 
     // 族口：**本台没有滑环**——越过零点会绞线，轮末只能沿原路退回（任务页的轮末那一笔据此画）。
@@ -305,8 +306,10 @@ public Q_SLOTS:
     void onStop() { issueStop(); } // 九宫格松手即停；与族级收集器的停机指令同一份
 
 private:
-    // ── 本官邸的两块分区 ────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
     // 布局个性化下放到 QML；C++ 这头只交身份，顶层 Repeater + Loader 摆，仍然不认识型号。
+    [[nodiscard]] QString displayName() const override { return QStringLiteral("视强云台"); }
+    [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafConnection.qml"));

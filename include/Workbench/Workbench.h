@@ -1,6 +1,5 @@
 #pragma once
 #include <functional>
-#include <utility>
 #include <vector>
 #include <QObject>
 #include <QQmlApplicationEngine>
@@ -49,22 +48,22 @@ class Workbench final : public QObject
 public:
     explicit Workbench(QObject *parent = nullptr) : QObject(parent)
     {
-        // 显示名只写这一处（合集栏标签与任务页右栏共用）。
-        const auto gimbal = [&](GMBDeviceBase &dev, const QString &name, const QString &sub)
+        // 显示名与副标题由设备自述（DeviceBase::displayName / subtitle），本类只登记。
+        const auto gimbal = [&](GMBDeviceBase &dev)
         {
-            addDevice(dev.device(), name, sub);
-            taskPage_.addGimbal(dev, name);
+            addDevice(dev.device());
+            taskPage_.addGimbal(dev);
         };
-        const auto card = [&](DAQDeviceBase &dev, const QString &name, const QString &sub)
+        const auto card = [&](DAQDeviceBase &dev)
         {
-            addDevice(dev.device(), name, sub);
-            taskPage_.addCard(dev, name);
+            addDevice(dev.device());
+            taskPage_.addCard(dev);
         };
-        gimbal(hub_.sqaf(), QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"));
-        gimbal(hub_.mczt(), QStringLiteral("铭辰云台"), QStringLiteral("网口 · 100 Hz 回显"));
-        card(hub_.hfnl(), QStringLiteral("国实采集卡"), QStringLiteral("网口 · HOM / CDL"));
-        card(hub_.lidarq450(), QStringLiteral("国耀采集卡 450×200"), QStringLiteral("网口 · 常发流"));
-        card(hub_.lidarq640(), QStringLiteral("国耀采集卡 640×128"), QStringLiteral("网口 · 常发流"));
+        gimbal(hub_.sqaf());
+        gimbal(hub_.mczt());
+        card(hub_.hfnl());
+        card(hub_.lidarq450());
+        card(hub_.lidarq640());
 
         // 任务页：与设备页同列，只是注进去的是任务对象而不是设备。
         pages_ << QVariantMap{
@@ -87,7 +86,7 @@ public:
         // **摘回借出去的图表**（见类注的析构次序）。这一步必须在 QML 树倒塌之前，而析构体
         // 恰好序于一切成员析构之前——engine_ 声明在最末、遂最先死，那之后 QML 树才没。
         for (const auto &row : devices_)
-            for (QQuickItem *chart : row.first.get().chartItems())
+            for (QQuickItem *chart : row.get().chartItems())
             {
                 chart->setParentItem(nullptr); // 场景图那条链
                 chart->setParent(nullptr);     // 对象树那条链——图表归设备删，不随 QML 树死
@@ -107,7 +106,6 @@ public:
             return;
         currentPage_ = index;
         Q_EMIT currentPageChanged();
-        refresh(); // 切页时顺带重扫一遍（安装标定可能刚在别的设备页改过）
     }
 
 Q_SIGNALS:
@@ -115,19 +113,19 @@ Q_SIGNALS:
     void currentPageChanged();
 
 private Q_SLOTS:
-    // 现问全部设备的状态，重发一份 statuses，并让任务页也重扫一遍。
-    // 三种时机：设备喊 statusChanged、切页、任务点开始 / 停止。**只作显示**——真正的判定仍是拿锁。
+    // 现问全部设备的状态，重发一份 statuses，并让任务页重扫运行态。
+    // 两种时机：设备喊 statusChanged、任务点开始 / 停止。**只作显示**——真正的判定仍是拿锁。
     void refresh()
     {
         statuses_.clear();
         for (const auto &row : devices_)
         {
-            const DeviceBase &dev = row.first;
+            const DeviceBase &dev = row;
             statuses_ << QVariantMap{
                 {QStringLiteral("state"), dev.isLocked() ? QStringLiteral("locked")
                                           : dev.isOpen() ? QStringLiteral("open")
                                                          : QStringLiteral("off")},
-                {QStringLiteral("tip"), row.second + QStringLiteral(" · ") + dev.status()}};
+                {QStringLiteral("tip"), dev.displayName() + QStringLiteral(" · ") + dev.status()}};
         }
         // **statuses_ 与 pages_ 逐项对位**：下面这条的次序必须与构造体里入列的次序一致。
         statuses_ << QVariantMap{
@@ -135,19 +133,19 @@ private Q_SLOTS:
             {QStringLiteral("tip"), QStringLiteral("采集任务 · ") +
                                         (taskPage_.running() ? QStringLiteral("运行中") : QStringLiteral("空闲"))}};
         Q_EMIT statusesChanged();
-        taskPage_.refreshStates();
+        taskPage_.refreshRunState();
     }
 
 private:
-    void addDevice(DeviceBase &device, const QString &name, const QString &sub)
+    void addDevice(DeviceBase &device)
     {
         QVariantList urls;
         for (const QUrl &url : device.sectionUrls())
             urls << url;
         pages_ << QVariantMap{
             {QStringLiteral("kind"), QStringLiteral("device")},
-            {QStringLiteral("name"), name},
-            {QStringLiteral("sub"), sub},
+            {QStringLiteral("name"), device.displayName()},
+            {QStringLiteral("sub"), device.subtitle()},
             {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/DevicePage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{
@@ -156,7 +154,7 @@ private:
                                              static_cast<const QObject *>(&device.log())))},
                  {QStringLiteral("sectionUrls"), urls},
                  {QStringLiteral("chartsQml"), device.chartsQml()}}}};
-        devices_.emplace_back(device, name);
+        devices_.emplace_back(device);
         // 状态的唯一入口（见类注）：哪台变了都重扫一遍。队列连接的理由同样在类注。
         connect(&device, &DeviceBase::statusChanged, this, &Workbench::refresh, Qt::QueuedConnection);
     }
@@ -173,8 +171,8 @@ private:
     QVariantList statuses_; // 每次重扫换一份
     int currentPage_ = 0;
 
-    // 合集栏标签要显示哪台设备、叫什么（刷状态用）。
-    std::vector<std::pair<std::reference_wrapper<DeviceBase>, QString>> devices_;
+    // 合集栏上有哪几台（刷状态用；名字问设备自己）。
+    std::vector<std::reference_wrapper<DeviceBase>> devices_;
 
     QQmlApplicationEngine engine_; // 见上：声明在最末是刻意的
 };

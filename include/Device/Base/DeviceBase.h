@@ -55,8 +55,11 @@ public:
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // ── 设备页 ────────────────────────────────
-    // 设备页只认这三口加上 log() / isOpen() / status()。三口**纯虚**：每台设备都得说清自己在界面上
-    // 长什么样。
+    // 设备页与合集栏只认这五口加上 log() / isOpen() / status()。五口**纯虚**：每台设备都得说清自己在界面上
+    // 叫什么、长什么样。
+    //   · displayName / subtitle —— 合集栏标签与任务页名单上的显示名与副标题。**住官邸不住工作台**：副标题里
+    //     是型号事实（链路、回显周期…），由宪法算出，源头改了才跟得上。ASCII 标识是 objectName（落盘目录名用），
+    //     官邸出生时自设。
     //   · sectionUrls —— 右栏分区交**身份**：每块一个 .qml 的 URL。**族层定套数、官邸填内容**
     //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
     //   · chartsQml   —— 绘图区怎么摆，同样是一个 .qml 的 URL：**一张就铺满、多张进标签页**
@@ -69,6 +72,8 @@ public:
     [[nodiscard]] virtual QList<QUrl> sectionUrls() = 0;
     [[nodiscard]] virtual QUrl chartsQml() = 0;
     [[nodiscard]] virtual QList<QQuickItem *> chartItems() = 0;
+    [[nodiscard]] virtual QString displayName() const = 0;
+    [[nodiscard]] virtual QString subtitle() const = 0;
 
 Q_SIGNALS:
     // [主] **本台状态变了**。
@@ -76,6 +81,9 @@ Q_SIGNALS:
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
     // 且**先**收拾好 run 与锁再喊）。连接态语义随 Handle：瞬时掉线静默重连不喊。
     void statusChanged(const QString &status);
+    // [主] **任务会读的设置变了**（安装标定、铭辰的两个速度——正是写口要验锁的那几项），写口写成功即发。
+    // 任务页接它重算计划预览。不借 statusChanged 的道：那条是状态，这条是设置，各走各的才不用多想一层。
+    void taskSettingChanged();
 
 public:
     // [主] 现在这行字。信号载荷与它同源，故"推来的"与"现问的"永远是同一句话。

@@ -42,7 +42,7 @@ Section {
 
     Label {
         Layout.fillWidth: true
-        text: qsTr("会话目录下还会按设备再分一层（hfnlDAQ / LidarQ450 / LidarQ640…），多台设备同时采集不撞名。")
+        text: qsTr("会话目录下还会按设备再分一层（Hfnl / LidarQ450 / LidarQ640…），多台设备同时采集不撞名。")
         wrapMode: Text.Wrap
         Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
         color: palette.placeholderText

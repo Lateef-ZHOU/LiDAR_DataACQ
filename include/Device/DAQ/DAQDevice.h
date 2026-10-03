@@ -91,6 +91,11 @@ public:
     // 返 false = 没准备好，调用方放弃本次采集。
     [[nodiscard]] virtual bool prepare(int accumSec, const std::shared_ptr<const DeviceLock> &lock) = 0;
 
+    // 累积时间的合法范围（s）：卡的协议 / 宪法事实，各官邸交。任务页把已登记各卡的范围取交集当输入框上下限——
+    // 任务的累积时间要下发给每张勾选的卡，谁都不能越界。
+    [[nodiscard]] virtual int accumMin() const noexcept = 0;
+    [[nodiscard]] virtual int accumMax() const noexcept = 0;
+
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
     [[nodiscard]] virtual bool begin(const std::shared_ptr<const DAQCollector> &proto,

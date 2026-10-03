@@ -116,6 +116,7 @@ public:
         if (!canWriteMounting(lock))
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
         mounting_ = zeroPose;
+        Q_EMIT device().taskSettingChanged(); // 任务页据此重算计划预览
         return true;
     }
 
@@ -123,6 +124,13 @@ public:
     //（界面模板由 C++ 交出，初值自然也该由 C++ 交——用户定）。
     // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
+
+    // ── 世界系两轴的范围口：**一只默认构造的 WorldModel** 的关节作动范围（静态，与装配无关）──
+    // 标定的方位 / 高度、前往世界系的方位 / 高度、任务页的世界目标角，上下限都从这四口取。
+    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
+    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
+    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
+    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
 
     // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
     // 四个测量点：水平角指令 0 / 90 / 180 / 270，隔点抬俯仰（tilt 0 / 激励 / 0 / 激励）；每点录入手机读到的
@@ -202,6 +210,8 @@ private:
 
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
+    // 世界系两轴的定义域来源（只拿来问 axis(i).min()/max()，见上面四口）。
+    inline static const WorldModel kWorld{};
 };
 
 // ── GMBDevice<HandleT>：云台族的**实现层**（模板 = 族级样板写一次）。
@@ -312,7 +322,7 @@ public:
     //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按判据「页面
     //     重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
     // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；
-    // 世界两轴取 kWorld 的定义域。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
+    // 世界两轴的范围口在族基（azimuthMin 等四口，任务页也用它们）。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
     [[nodiscard]] double mountAzimuth() const { return this->mounting().azimuth(); }
     [[nodiscard]] double mountElevation() const { return this->mounting().elevation(); }
     [[nodiscard]] double mountRoll() const { return this->mounting().roll(); }
@@ -320,10 +330,6 @@ public:
     [[nodiscard]] double panMax() const noexcept { return panMax_; }
     [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
     [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
-    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
-    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
-    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
-    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
 
     // 两个输入框合起来就是**一个目标位形**——族层交出去的是位形对象，不是两个角度数值
     // （"族层不拿角度数值当接口"，同 collectorFor / gimbalOf / worldOf 的口径）。
@@ -481,10 +487,6 @@ private:
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。
     GMBAngleChart angleChart_;
-
-    // 世界系两轴的定义域来源：**一只默认构造的 WorldModel**，只拿来问 axis(i).min()/max()。
-    // 界面那两组输入框（标定的方位/高度、前往世界系的方位/高度）的上下限取自它。
-    inline static const WorldModel kWorld{};
 
     // 云台两轴行程：官邸按协议从构造函数递进来（族基不抄数），界面拿它当输入框上下限。
     const double panMin_;

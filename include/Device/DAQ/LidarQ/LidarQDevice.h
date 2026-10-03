@@ -54,8 +54,8 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
     // 累积时间：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
-    Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
-    Q_PROPERTY(int accumSecMax READ accumSecMax CONSTANT)
+    Q_PROPERTY(int accumSecMin READ accumMin CONSTANT)
+    Q_PROPERTY(int accumSecMax READ accumMax CONSTANT)
     // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的
     // 就是 url；saveDirText 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是
     // 「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
@@ -80,6 +80,7 @@ public:
                   LidarQConfig::Plt2dCnrMin, LidarQConfig::Plt2dCnrMax},
           barb_{{geo.row, LidarQConfig::BarbMaxColumns}}
     {
+        setObjectName(QStringLiteral("LidarQ%1").arg(geo.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
@@ -106,8 +107,8 @@ public:
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] int accumSec() const noexcept { return accumSec_; }
-    [[nodiscard]] static int accumSecMin() noexcept { return LidarQConfig::AccumSecMin; }
-    [[nodiscard]] static int accumSecMax() noexcept { return LidarQConfig::AccumSecMax; }
+    [[nodiscard]] int accumMin() const noexcept override { return LidarQConfig::AccumSecMin; }
+    [[nodiscard]] int accumMax() const noexcept override { return LidarQConfig::AccumSecMax; }
     void setAccumSec(const int v)
     {
         if (v == accumSec_)
@@ -230,7 +231,13 @@ public Q_SLOTS:
     }
 
 private:
-    // ── 本官邸的两块分区 ──────────────────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
+    // 显示名带规格：两张同型卡靠它区分（规格是出生属性 geo_）。
+    [[nodiscard]] QString displayName() const override
+    {
+        return QStringLiteral("国耀采集卡 %1×%2").arg(geo_.row).arg(geo_.col);
+    }
+    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · 常发流"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQConnection.qml"));

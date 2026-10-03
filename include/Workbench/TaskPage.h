@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -18,7 +19,7 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "Algorithm/Geometry/GimbalModel.h"               // WorldModel（输入角的定义域 + 预览下单）
+#include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）
 #include "Device/Base/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
 #include "Task/AcqTask.h"          // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
 #include "Workbench/TaskShape.h"  // 任务形状（罗盘 BeamCompassItem 也按它分支，经 QML 登记进任务页）
@@ -37,9 +38,10 @@
 // **本页不显示也不维护设备状态**（用户定）：可选云台 / 采集卡那两列只有名字与勾选。状态由合集栏
 // 那排圆点负责，一处显示足够，这里再跟一行"空闲 / 被谁占 / 未连接"就是第二份账。
 // 设备状态的事件通路照常经过本页：`DeviceBase::statusChanged` 接到工作台的 refresh，再调本类的
-// refreshStates——**本页靠它得知"跑完了"**（任务不推"结束"，见 refreshStates）。
-// **计划预览与开始时建计划走同一条路**（用户定）：每束经族基 gimbalOf 换成云台位形
-// （算上安装标定与逆运动学），再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。
+// refreshRunState——**本页靠它得知"跑完了"**（任务不推"结束"，见 refreshRunState）。
+// **计划预览与开始时建计划是同一段代码**（RunPlanDetail::layout，用户定）：每束经族基 gimbalOf 换成云台位形
+// （算上安装标定与逆运动学），再逐束 collectorFor 试造斗——官邸查行程，拒收即超行程。预览何时重算：本页
+// 自己的输入改了，或云台喊 taskSettingChanged（安装标定 / 速度在设备页改了）——事件直达，不靠状态事件碰运气。
 // **行进顺序 = 输入顺序，人工排**（用户定）：计划表列出每束换算后的云台角作参考。
 // **运行进度**：协程每走到一个节点推一发 `AcqTask::progressed`，本类存下来，界面按这份记录画。
 // 任务不推"结束"（理由见 AcqTask::progressed）。
@@ -62,7 +64,7 @@
 //   · **间歇建连**而非保活 TCP：每轮全新连接、失败即整轮重来，没有"半死会话"这个中间态；
 //     触发用「定时」与「积压」两个，取先到者；
 //   · `AcqSaver` 要改成收**两个目录 + 两个开关**，且落盘路径要多一层**设备目录**
-//     （hfnlDAQ / LidarQ450 / LidarQ640…），多设备采集才不撞（用户更正）；
+//     （Hfnl / LidarQ450 / LidarQ640…），多设备采集才不撞（用户更正）；
 //   · 半截文件：**以写的方式打开当锁用**——正在写的文件打不开，上传者顺势跳过（用户定的办法）。
 //     **落地时先核实**：Qt 的 QFile 默认允许共享，"打开即独占"在 Windows 上得自己给
 //     CreateFile 传 dwShareMode=0，不然这道锁是空的。
@@ -97,8 +99,9 @@ class TaskPage final : public QObject
     Q_PROPERTY(int settleMin READ settleMin CONSTANT)
     Q_PROPERTY(int settleMax READ settleMax CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
+    // 累积时间的范围是各卡的事实（族口 accumMin / accumMax），本页取已登记各卡的交集；卡登记时发 devicesChanged。
+    Q_PROPERTY(int accumMin READ accumMin NOTIFY devicesChanged)
+    Q_PROPERTY(int accumMax READ accumMax NOTIFY devicesChanged)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
     // 两条路径（落盘目录、私钥文件）：界面只经对话框写它们（路径不手敲），故跨界面的类型是 url
     // ——对话框交出来的就是 url；*Text 是给界面显示的本机写法。C++ 这头持的是 QDir / QFileInfo：
@@ -152,33 +155,40 @@ public:
         refreshPlan();
     }
 
-    // 登记可选设备（工作台调；显示名与合集栏标签同源）。
-    void addGimbal(GMBDeviceBase &gmb, const QString &name)
+    // 登记可选设备（工作台调）。显示名问设备自己（DeviceBase::displayName，与合集栏标签同源）。
+    void addGimbal(GMBDeviceBase &gmb)
     {
-        gimbals_.emplace_back(gmb, name);
+        gimbals_.emplace_back(gmb, gmb.device().displayName());
         if (gimbalIndex_ < 0)
             gimbalIndex_ = 0; // 第一台加进来即选中
+        // 安装标定 / 速度在设备页改了，计划预览跟着重算——事件直达，不靠切页或状态事件碰运气。
+        connect(&gmb.device(), &DeviceBase::taskSettingChanged, this, &TaskPage::refreshPlan);
         Q_EMIT devicesChanged();
         refreshPlan();
     }
 
-    void addCard(DAQDeviceBase &card, const QString &name)
+    void addCard(DAQDeviceBase &card)
     {
-        cards_.push_back({card, name, false});
+        cards_.push_back({card, card.device().displayName(), false});
         Q_EMIT devicesChanged();
     }
 
     [[nodiscard]] bool running() const { return task_.running(); }
 
-    // 现问一遍：计划预览与运行状态。工作台在**任一设备喊 statusChanged**、切页、点开始 / 停止时调。
+    // 现问一遍运行状态。工作台在**任一设备喊 statusChanged**、点开始 / 停止时调。
     // **这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，收尾必放锁、放锁即一次
-    // statusChanged，重扫到这儿时 running() 已为假。
+    // statusChanged，重扫到这儿时 running() 已为假，进度记录随之清零。
     // **不发 devicesChanged**：那张表里只有名字与勾选，这两样都不随设备状态变，发了只是让界面整列
-    // 白重建一次。
-    void refreshStates()
+    // 白重建一次。计划预览也不在这儿重算：它只随本页的输入与云台的 taskSettingChanged 变。
+    void refreshRunState()
     {
-        refreshPlan();
-        refreshRunState();
+        if (!task_.running())
+        {
+            beam_ = -1;
+            phase_ = AcqTask::Phase::Idle;
+            delivered_ = 0;
+        }
+        Q_EMIT runChanged();
     }
 
 public Q_SLOTS:
@@ -225,14 +235,14 @@ public Q_SLOTS:
             scopeText_ = scope.join(QStringLiteral(" · "));
             sinceText_ = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         }
-        refreshStates();
+        refreshRunState();
         Q_EMIT runStateChanged();
     }
 
     void stop()
     {
         task_.stop();
-        refreshStates();
+        refreshRunState();
         Q_EMIT runStateChanged();
     }
 
@@ -301,16 +311,13 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话工作台就重扫一遍本页，
-    // 那一路得按这份记录重画，否则每次重扫都把进度抹平。
+    // 那一路得按这份记录重画，否则每次重扫都把进度抹平。在不在跑一律现问 task_.running()
+    //（急启动的第一发进度也在它的"在跑"之内，见 AcqTask::launch）。
     void onProgressed(const int beam, const AcqTask::Phase phase, const int delivered)
     {
         beam_ = beam;
         phase_ = phase;
         delivered_ = delivered;
-        // **此刻不能现问 running()**：协程是 eager 的，体内推的第一发进度发生在 `coro_.reset(...)`
-        // 接手之前，那一拍读到的还是上一个（空的）协程槽。有进度可推 ⟺ 它在跑
-        //（实测：恰好第一发如此，其余每一发都真）。
-        running_ = true;
         Q_EMIT runChanged();
     }
 
@@ -331,7 +338,7 @@ private Q_SLOTS:
     }
 
     // 计划预览：逐束换位形 → 逐束试造斗（官邸拒收 = 超行程）；行进顺序 = 输入顺序。
-    // 与开始时建计划走同一条路。算完把几份成品存下来，属性只是读它们。
+    // 与开始时建计划是同一段代码（RunPlanDetail::layout）。算完把几份成品存下来，属性只是读它们。
     void refreshPlan()
     {
         azimuthValues_.clear();
@@ -349,15 +356,14 @@ private Q_SLOTS:
         const int n = beamCount();
         const double el = elevation_;
 
-        QList<std::optional<PanTiltModel>> configs; // 每束的云台位形（空 = 解不出）
+        // 与两版计划同一段代码：世界角 → 位形 → 斗，逐束（RunPlanDetail::layout）。
+        const auto beams = RunPlanDetail::layout(QVector<double>(az_.begin(), az_.begin() + n), el, gmb);
         for (int i = 0; i < n; ++i)
         {
             azimuthValues_ << az_[i];
-            const auto world = WorldModel::at(az_[i], el);
-            configs.push_back(world ? gmb.gimbalOf(*world) : std::optional<PanTiltModel>{});
-            reachable_ << (gmb.collectorFor(configs.back()) != nullptr);
+            reachable_ << (beams[i].collector != nullptr);
         }
-        const bool valid = !reachable_.contains(QVariant(false));
+        const bool valid = RunPlanDetail::complete(beams);
         if (valid) // 行进顺序 = 输入顺序（人工排）
             for (int i = 0; i < n; ++i)
                 order_ << i;
@@ -374,7 +380,7 @@ private Q_SLOTS:
         // **文字在这儿排好**，界面不猜小数位。
         for (int row = 0; row < n; ++row)
         {
-            const auto &config = configs[row];
+            const auto &config = beams[row].config;
             const bool reach = reachable_[row].toBool();
             planRows_ << QVariantMap{
                 {QStringLiteral("step"), valid ? QString::number(row + 1) : QStringLiteral("—")},
@@ -395,16 +401,30 @@ private:
     [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
     [[nodiscard]] double azimuth3() const noexcept { return az_[2]; }
     [[nodiscard]] double azimuth4() const noexcept { return az_[3]; }
-    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
-    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
-    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
-    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
+    // 世界系范围：族基那四口。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
+    [[nodiscard]] static double elevationMin() { return GMBDeviceBase::elevationMin(); }
+    [[nodiscard]] static double elevationMax() { return GMBDeviceBase::elevationMax(); }
+    [[nodiscard]] static double azimuthMin() { return GMBDeviceBase::azimuthMin(); }
+    [[nodiscard]] static double azimuthMax() { return GMBDeviceBase::azimuthMax(); }
     [[nodiscard]] int settle() const noexcept { return settle_; }
     [[nodiscard]] static int settleMin() { return kSettleMin; }
     [[nodiscard]] static int settleMax() { return kSettleMax; }
     [[nodiscard]] int accum() const noexcept { return accum_; }
-    [[nodiscard]] static int accumMin() { return kAccumMin; }
-    [[nodiscard]] static int accumMax() { return kAccumMax; }
+    // 累积时间的范围 = 已登记各卡范围的交集（值要下发给每张勾选的卡，谁都不能越界）；没有卡时不设限。
+    [[nodiscard]] int accumMin() const
+    {
+        int lo = std::numeric_limits<int>::min();
+        for (const auto &row : cards_)
+            lo = std::max(lo, row.card.get().accumMin());
+        return lo;
+    }
+    [[nodiscard]] int accumMax() const
+    {
+        int hi = std::numeric_limits<int>::max();
+        for (const auto &row : cards_)
+            hi = std::min(hi, row.card.get().accumMax());
+        return hi;
+    }
 
     // 进计划的五个：写完就重算预览（refreshPlan 末尾发 planChanged，界面那五条绑定跟着更新）。
     void setElevation(const double v) { if (setAngle(elevation_, v, elevationMin(), elevationMax(), QStringLiteral("世界高度角"))) refreshPlan(); }
@@ -557,23 +577,9 @@ private:
     [[nodiscard]] QVariantList planRows() const { return planRows_; }
 
     // ── 运行状态 ────────────────────────────────────────────────────────────
-    // 现问一遍在不在跑。没在跑就把进度记录清零——**任务不推"结束"那一发**：收尾必放锁，
-    // 而放锁是事件，工作台重扫到这儿时 running() 已为假（详见 AcqTask::progressed 上方那段）。
-    void refreshRunState()
-    {
-        running_ = task_.running();
-        if (!running_)
-        {
-            beam_ = -1;
-            phase_ = AcqTask::Phase::Idle;
-            delivered_ = 0;
-        }
-        Q_EMIT runChanged();
-    }
-
     [[nodiscard]] QString phaseText() const
     {
-        if (!running_)
+        if (!task_.running())
             return QStringLiteral("空闲");
         switch (phase_)
         {
@@ -597,7 +603,7 @@ private:
     // "运行中改这里不影响本次"）。真要对齐，得让预览在运行期整个冻结，那是另一件事。
     [[nodiscard]] QString beamText() const
     {
-        return running_ && beam_ >= 0 && runBeams_ > 1
+        return task_.running() && beam_ >= 0 && runBeams_ > 1
                    ? QStringLiteral("第 %1/%2 束").arg(beam_ + 1).arg(runBeams_)
                    : QString();
     }
@@ -605,17 +611,14 @@ private:
     {
         return delivered_ > 0 ? QStringLiteral("%1 次").arg(delivered_) : QStringLiteral("—");
     }
-    [[nodiscard]] QString scopeText() const { return running_ ? scopeText_ : QStringLiteral("—"); }
-    [[nodiscard]] QString sinceText() const { return running_ ? sinceText_ : QStringLiteral("—"); }
-    [[nodiscard]] int currentBeam() const { return running_ ? beam_ : -1; }
+    [[nodiscard]] QString scopeText() const { return task_.running() ? scopeText_ : QStringLiteral("—"); }
+    [[nodiscard]] QString sinceText() const { return task_.running() ? sinceText_ : QStringLiteral("—"); }
+    [[nodiscard]] int currentBeam() const { return task_.running() ? beam_ : -1; }
 
     [[nodiscard]] static QString degrees(const double v)
     {
         return QString::number(v, 'f', 2) + QStringLiteral("°");
     }
-
-    // 世界系角度输入范围的事实源：世界模型（三正交轴虚拟云台）的关节作动范围。
-    static inline const WorldModel kWorld{};
 
     // 一张可选采集卡：设备、显示名、勾没勾。
     struct CardRow
@@ -643,8 +646,7 @@ private:
     bool slipRing_ = false;
     QString planHint_;
 
-    // 进度的这份记录 = AcqTask 推来的最近一发（没在跑时是出生态）。
-    bool running_ = false;
+    // 进度的这份记录 = AcqTask 推来的最近一发（没在跑时是出生态）。在不在跑不另存，现问 task_.running()。
     int beam_ = -1;                               // 当前束的计划下标，−1 = 没在跑
     AcqTask::Phase phase_ = AcqTask::Phase::Idle; // 在做什么
     int delivered_ = 0;                           // 本次开始以来交付了几次
@@ -655,9 +657,9 @@ private:
     DeviceLog log_;
 
     // ── 设置（值由本类保管）──
-    // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域，两个时长是人定的合理上限。
+    // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域（族基四口），停稳等待是人定的上限，
+    // 累积时间取已登记各卡范围的交集（accumMin / accumMax）。
     static constexpr int kSettleMin = 0, kSettleMax = 600;
-    static constexpr int kAccumMin = 1, kAccumMax = 3600;
     double elevation_ = 60.0;
     std::array<double, 4> az_{0.0, 90.0, 180.0, 270.0}; // 下标 0~3 即第 1~4 束
     int settle_ = 2;

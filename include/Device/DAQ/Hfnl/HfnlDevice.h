@@ -50,8 +50,8 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     // 累积时长：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int duration READ duration WRITE setDuration NOTIFY durationChanged)
-    Q_PROPERTY(int durationMin READ durationMin CONSTANT)
-    Q_PROPERTY(int durationMax READ durationMax CONSTANT)
+    Q_PROPERTY(int durationMin READ accumMin CONSTANT)
+    Q_PROPERTY(int durationMax READ accumMax CONSTANT)
     // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的
     // 就是 url；saveDirText 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是
     // 「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
@@ -84,6 +84,7 @@ public:
           homBarb_{{HfnlConfig::homSpecDbin, HfnlConfig::barbMaxColumns}},
           cdlBarb_{{HfnlConfig::cdlSpecDbin, HfnlConfig::barbMaxColumns}}
     {
+        setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
@@ -119,8 +120,8 @@ public:
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] int duration() const noexcept { return duration_; }
-    [[nodiscard]] static int durationMin() noexcept { return HfnlConfig::durationMin; }
-    [[nodiscard]] static int durationMax() noexcept { return HfnlConfig::durationMax; }
+    [[nodiscard]] int accumMin() const noexcept override { return HfnlConfig::durationMin; }
+    [[nodiscard]] int accumMax() const noexcept override { return HfnlConfig::durationMax; }
     void setDuration(const int v)
     {
         if (v == duration_)
@@ -213,7 +214,9 @@ public Q_SLOTS:
     }
 
 private:
-    // ── 本官邸的两块分区 ──────────────────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
+    [[nodiscard]] QString displayName() const override { return QStringLiteral("国实采集卡"); }
+    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · HOM / CDL"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlConnection.qml"));

@@ -80,13 +80,13 @@ public:
     }
 
     // 协程在跑吗（任务页点开始 / 停止时刷新用；协程自行结束不推送，见类注）。
-    [[nodiscard]] bool running() const { return coro_ && !coro_->done(); }
+    // 入口装槽期间也算在跑（starting_，见 launch）：体内第一发进度就发生在那一拍。
+    [[nodiscard]] bool running() const { return starting_ || (coro_ && !coro_->done()); }
 
     // 上一次开始有没有真拿到锁（**准备模块**在协程体第一条语句之前就试完了，故 startXxx 当场答得出）。
     [[nodiscard]] bool locked() const { return coro_ && coro_->locked(); }
 
     // ── 三个入口：先查槽空闲与卡数，再就地建计划（下单即快照），计划无效就不开 ──────────────
-    // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
     bool startFixed(GMBDeviceBase &gmb, Cards cards, const double worldAzimuth, const double worldElevation,
                     const int settleSec, const int accumSec, std::optional<QDir> saveRoot)
     {
@@ -98,9 +98,9 @@ public:
         // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
         // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
         LockRequest request{name_, lockList(gmb, cards)};
-        coro_.reset(new DeviceCoro(runFixed(std::move(request), gmb, std::move(cards), std::move(plan),
-                                      settleSec, accumSec, std::move(saveRoot))));
-        return locked(); // 准备模块当场试完锁，此处即知成败
+        return launch([&] {
+            return runFixed(std::move(request), gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot));
+        });
     }
 
     bool startCycle(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
@@ -115,9 +115,9 @@ public:
         // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
         // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
         LockRequest request{name_, lockList(gmb, cards)};
-        coro_.reset(new DeviceCoro(runCycle(std::move(request), gmb, std::move(cards), std::move(plan),
-                                      settleSec, accumSec, std::move(saveRoot))));
-        return locked(); // 准备模块当场试完锁，此处即知成败
+        return launch([&] {
+            return runCycle(std::move(request), gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot));
+        });
     }
 
     bool startSnake(GMBDeviceBase &gmb, Cards cards, const QVector<double> &worldAzimuths,
@@ -132,9 +132,9 @@ public:
         // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
         // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
         LockRequest request{name_, lockList(gmb, cards)};
-        coro_.reset(new DeviceCoro(runSnake(std::move(request), gmb, std::move(cards), std::move(plan),
-                                      settleSec, accumSec, std::move(saveRoot))));
-        return locked(); // 准备模块当场试完锁，此处即知成败
+        return launch([&] {
+            return runSnake(std::move(request), gmb, std::move(cards), std::move(plan), settleSec, accumSec, std::move(saveRoot));
+        });
     }
 
     // 立即停止（唯一的停止方式，见类注）。槽空时 reset 是空动作。
@@ -421,9 +421,22 @@ private:
     // （内循环"前往 → 等停稳 → 全卡同采 → 交付"在三条协程里各写一遍，**不抽成子协程**：取消铃登记在
     //  当前挂起那一帧的令牌上，子协程帧的令牌不是外层拿锁的那一枚——一帧一令牌。）
 
+    // 三个入口共用的落槽。**协程是急启动的**：体内第一发进度（step）在本函数返回、槽装上之前就发出去了，
+    // 那一拍 running() 若只看槽读到的是空；故装槽期间先把 starting_ 立着，running() 把它算进去。
+    // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
+    template <typename MakeCoro>
+    bool launch(MakeCoro &&make)
+    {
+        starting_ = true;
+        coro_.reset(new DeviceCoro(make()));
+        starting_ = false;
+        return locked(); // 准备模块当场试完锁，此处即知成败
+    }
+
     const QString name_; // 任务名：拿锁时作占用者名字
     const std::function<void(const QString &)> showMsg_;
     int delivered_ = 0; // 本次开始以来交付了几次（ready() 清零、deliver 后加一）[仅主]
+    bool starting_ = false; // 入口正在装槽（见 launch）[仅主]
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。
     std::unique_ptr<DeviceCoro> coro_;
 };

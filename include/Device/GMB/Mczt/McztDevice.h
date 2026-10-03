@@ -81,6 +81,7 @@ public:
         : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
                     McztVocab::TiltAngleMax, McztConfig::angleChartPoints, parent)
     {
+        setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
@@ -120,6 +121,7 @@ private:
             return false;
         }
         slot = snapped;
+        Q_EMIT taskSettingChanged(); // 任务下单用本台当前速度（makeMoveCollector），任务页据此重算
         log().post(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
         return true;
     }
@@ -256,7 +258,13 @@ private:
     }
     void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 
-    // ── 本官邸的两块分区 ────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
+    [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
+    // 回显频率由宪法里的回显周期算出，不另抄一个数。
+    [[nodiscard]] QString subtitle() const override
+    {
+        return QStringLiteral("网口 · %1 Hz 回显").arg(1000 / McztConfig::uplinkInterval.count());
+    }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztConnection.qml"));

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -40,27 +41,38 @@
 
 namespace RunPlanDetail
 {
-    // 两版计划共用的一步：逐个换位形 → 按输入顺序逐个造斗。
-    // **本函数自己不做任何几何**：它只把 UI 的输入形状（一批方位角 + 一个共用高度角）翻译成
-    // 设备族口收得下的形状，剩下的全是设备族的事。
-    // 空 = 输入角越界（校验器本该拦下，此处是结构性兜底）／解不出位形或位形超出本台行程（官邸拒收，一样是空斗）。
-    // **收非 const 引用**：造斗不是只读动作（族口 `collectorFor` 要读官邸的可变出生属性）。
-    [[nodiscard]] inline std::optional<QList<std::shared_ptr<const GMBCollector>>>
-    layout(const QVector<double> &worldAzimuths, const double worldElevation, GMBDeviceBase &gmb)
+    // 一束的落子：位形（空 = 输入角越界，或解不出位形）与斗（空 = 位形空，或超出本台行程、官邸拒收）。
+    struct Beam
     {
-        QList<std::shared_ptr<const GMBCollector>> collectors; // 按 UI 输入的先后 = 行进顺序（人工排）
-        collectors.reserve(worldAzimuths.size());
+        std::optional<PanTiltModel> config;
+        std::shared_ptr<const GMBCollector> collector;
+    };
+
+    // 两版计划与任务页的计划预览共用的一步（**同一段代码**，用户定）：逐束换位形 → 按输入顺序逐束造斗。
+    // **本函数自己不做任何几何**：它只把 UI 的输入形状（一批方位角 + 一个共用高度角）翻译成
+    // 设备族口收得下的形状，剩下的全是设备族的事。每束都算到底、不在第一个失败处停：预览要逐束标出
+    // 哪一束够不着。
+    // **收非 const 引用**：造斗不是只读动作（族口 `collectorFor` 要读官邸的可变出生属性）。
+    [[nodiscard]] inline QList<Beam> layout(const QVector<double> &worldAzimuths, const double worldElevation,
+                                            GMBDeviceBase &gmb)
+    {
+        QList<Beam> beams; // 按 UI 输入的先后 = 行进顺序（人工排）
+        beams.reserve(worldAzimuths.size());
         for (const double az : worldAzimuths)
         {
-            const auto world = WorldModel::at(az, worldElevation);
-            if (!world)
-                return std::nullopt;
-            auto collector = gmb.collectorFor(gmb.gimbalOf(*world)); // 世界角 → 位形 → 斗
-            if (!collector)
-                return std::nullopt; // 解不出位形，或超出本台行程：官邸拒收
-            collectors.push_back(std::move(collector));
+            Beam beam;
+            if (const auto world = WorldModel::at(az, worldElevation))
+                beam.config = gmb.gimbalOf(*world);          // 世界角 → 位形（空 = 解不出）
+            beam.collector = gmb.collectorFor(beam.config); // 位形 → 斗（空位形 / 超行程 → 空斗）
+            beams.push_back(std::move(beam));
         }
-        return collectors;
+        return beams;
+    }
+
+    // 每束都有斗，计划才成立。
+    [[nodiscard]] inline bool complete(const QList<Beam> &beams)
+    {
+        return std::all_of(beams.cbegin(), beams.cend(), [](const Beam &b) { return b.collector != nullptr; });
     }
 } // namespace RunPlanDetail
 
@@ -72,9 +84,10 @@ class FixedAxisPlan final
 public:
     FixedAxisPlan(const double worldAzimuth, const double worldElevation, GMBDeviceBase &gmb)
     {
-        if (auto t = RunPlanDetail::layout({worldAzimuth}, worldElevation, gmb))
+        auto beams = RunPlanDetail::layout({worldAzimuth}, worldElevation, gmb);
+        if (RunPlanDetail::complete(beams))
         {
-            target_ = std::move((*t)[0]);
+            target_ = std::move(beams[0].collector);
             valid_ = true;
         }
     }
@@ -106,11 +119,12 @@ public:
     {
         if (worldAzimuths.size() != kBeams)
             return; // 目标数不对 → 无效（本类只受理恰好四个）
-        if (auto t = RunPlanDetail::layout(worldAzimuths, worldElevation, gmb))
-        {
-            targets_ = std::move(*t);
-            valid_ = true;
-        }
+        auto beams = RunPlanDetail::layout(worldAzimuths, worldElevation, gmb);
+        if (!RunPlanDetail::complete(beams))
+            return;
+        for (auto &beam : beams)
+            targets_.push_back(std::move(beam.collector));
+        valid_ = true;
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
