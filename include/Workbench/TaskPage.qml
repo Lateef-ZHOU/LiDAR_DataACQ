@@ -47,8 +47,7 @@ Item {
     // 窗口不认识页面的布局，这个数只有本页算得出；写到窗口去就成了第二份账，改了这边忘那边。
     // 560 是估计值，处境同 DevicePage.chartMinWidth：眼下比标签栏窄，轮不到它顶住窗口。
     readonly property real mainMinWidth: 560
-    readonly property real railWidth: 400    // 右栏：**定宽刚体**，见下
-    readonly property real minimumPageWidth: mainMinWidth + 1 + railWidth
+    readonly property real minimumPageWidth: mainMinWidth + 1 + rail.railWidth // 右栏定宽，数在 Rail 里
 
     RowLayout {
         anchors.fill: parent
@@ -226,191 +225,163 @@ Item {
 
         Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: palette.mid }
 
-        // ══ 右栏：四块分区自上而下 + 日志垫底，整栏一起滚 ═══════════════════
-        ScrollView {
+        // ══ 右栏：四块分区自上而下 + 日志垫底，整栏一起滚（Rail，与设备页共用）══════════
+        Rail {
             id: rail
-            Layout.fillHeight: true
-            // ── **右栏是定宽刚体**（min == preferred == max）──────────────────────────────
-            // 用户的两条原则：① 本栏不被压 ⇒ 不切控件；② 压到头由窗口拒绝。
-            // ① 靠本栏定宽；② 靠窗口的最小宽度 = 留白 + max(标签栏, 各页的 minimumPageWidth)，那一笔
-            // 由 Workbench.qml 显式写（Qt Quick 的 layout 不碰 Window 的最小尺寸，见那边的长注）。
-            // ⚠ 别让本栏的宽度跟着内容走（column.implicitWidth）：一个没有 preferredWidth 的 TextField
-            // 装着完整路径时，它的 implicitWidth 就是整条路径的文字宽——一条长路径能把本栏撑出屏幕。
-            //
-            // 400 是个**设计决定**而非测量值：本栏是表单列，栏内每个元件都得能在 400 里收得住
-            // （fillWidth + preferredWidth + elide / 折行）。收不住的是那个元件的 bug，一眼就能看见。
-            Layout.minimumWidth: page.railWidth
-            Layout.preferredWidth: page.railWidth
-            Layout.maximumWidth: page.railWidth
-            // 内容正好等于视口宽 ⇒ 不需要横向滚，也不会有东西越界。
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            log: page.task.log
 
-            ColumnLayout {
-                id: column
-                // **不是 parent.width**：ScrollView 里的 parent 是 Flickable，它的宽**含**竖直
-                // 滚动条那一条；按它铺，最右边一竖条内容就压在滚动条底下看不见了。
-                width: rail.availableWidth
-                // 高度随内容走（可滚容器里没有"剩余高度"这个量，见 LogSection.qml 头注）。
-                height: implicitHeight
-                spacing: 8
+            // ── 任务设置 ──
+            Section {
+                title: qsTr("任务设置")
 
-                // ── 任务设置 ──
-                Section {
-                    title: qsTr("任务设置")
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 8
+                    rowSpacing: 4
 
-                    GridLayout {
+                    // 共用的 ChoiceField：档位名字由 C++ 交（taskShapeNames），界面只认下标；
+                    // 「currentIndex 不许绑定」那条纪律在壳里。
+                    Label { text: qsTr("类型"); Layout.preferredWidth: 120 }
+                    ChoiceField {
                         Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 8
-                        rowSpacing: 4
-
-                        // 共用的 ChoiceField：档位名字由 C++ 交（taskShapeNames），界面只认下标；
-                        // 「currentIndex 不许绑定」那条纪律在壳里。
-                        Label { text: qsTr("类型"); Layout.preferredWidth: 120 }
-                        ChoiceField {
-                            Layout.fillWidth: true
-                            model: page.task.shapeOptions
-                            value: page.task.shape
-                            onCommitted: function (i) { page.task.shape = i }
-                        }
-                    }
-
-                    // 云台是一列单选（用户定）：与下面的采集卡同一种行形，两列并读时不必在"拉开才
-                    // 看得见"和"摊开就看得见"之间来回切。
-                    // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
-                    // 选中一台自动放掉上一台，不必自己记上次是谁。
-                    //
-                    // **checked 是 Qt 自己会写的量**（点一下就翻），照规矩不该绑（见 ValueField.qml 头注）。
-                    // 这里之所以能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，Repeater 据此整列
-                    // 重建委托——点击之后的收口由重建代劳，用不着命令式回写，绑定也就没有被写断的机会。
-                    // 采集卡那一列同法。
-                    Label { text: qsTr("云台（单选）"); font.bold: true; Layout.topMargin: 4 }
-
-                    Repeater {
-                        model: page.task.gimbals
-                        delegate: RadioButton {
-                            required property int index
-                            required property var modelData
-                            Layout.fillWidth: true
-                            text: modelData.name
-                            checked: modelData.picked
-                            onToggled: if (checked) page.task.pickGimbal(index)
-                        }
-                    }
-
-                    Label { text: qsTr("采集卡（可多选）"); font.bold: true; Layout.topMargin: 4 }
-
-                    Repeater {
-                        model: page.task.cards
-                        delegate: CheckBox {
-                            required property int index
-                            required property var modelData
-                            Layout.fillWidth: true
-                            text: modelData.name
-                            checked: modelData.picked
-                            onToggled: page.task.setCardPicked(index, checked)
-                        }
+                        model: page.task.shapeOptions
+                        value: page.task.shape
+                        onCommitted: function (i) { page.task.shape = i }
                     }
                 }
 
-                // ── 波束计划 ──
-                Section {
-                    title: qsTr("波束计划")
+                // 云台是一列单选（用户定）：与下面的采集卡同一种行形，两列并读时不必在"拉开才
+                // 看得见"和"摊开就看得见"之间来回切。
+                // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
+                // 选中一台自动放掉上一台，不必自己记上次是谁。
+                //
+                // **checked 是 Qt 自己会写的量**（点一下就翻），照规矩不该绑（见 ValueField.qml 头注）。
+                // 这里之所以能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，Repeater 据此整列
+                // 重建委托——点击之后的收口由重建代劳，用不着命令式回写，绑定也就没有被写断的机会。
+                // 采集卡那一列同法。
+                Label { text: qsTr("云台（单选）"); font.bold: true; Layout.topMargin: 4 }
 
-                    // 提示词列比别处宽：「累积时间（s，各卡）」在默认的 120 下要被省略号吃掉。
-                    // 同一块分区里几行共用一个宽度，左边才对得齐。
-                    component PlanRow: FieldRow { labelWidth: 160 }
-
-                    PlanRow {
-                        label: qsTr("世界高度角（°）")
-                        RealField { Layout.fillWidth: true
-                                    minimum: page.task.elevationMin; maximum: page.task.elevationMax
-                                    value: page.task.elevation
-                                    onCommitted: function (v) { page.task.elevation = v } }
-                    }
-                    // 单轴只有一束，那时第一行就叫"方位角"。**这是行为不是摆放**：标签文字与行的显隐
-                    // 各是一个绑定。
-                    PlanRow {
-                        label: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
-                        RealField { Layout.fillWidth: true
-                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
-                                    value: page.task.azimuth1
-                                    onCommitted: function (v) { page.task.azimuth1 = v } }
-                    }
-                    PlanRow {
-                        label: qsTr("世界方位角 2（°）")
-                        visible: page.fourAxis
-                        RealField { Layout.fillWidth: true
-                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
-                                    value: page.task.azimuth2
-                                    onCommitted: function (v) { page.task.azimuth2 = v } }
-                    }
-                    PlanRow {
-                        label: qsTr("世界方位角 3（°）")
-                        visible: page.fourAxis
-                        RealField { Layout.fillWidth: true
-                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
-                                    value: page.task.azimuth3
-                                    onCommitted: function (v) { page.task.azimuth3 = v } }
-                    }
-                    PlanRow {
-                        label: qsTr("世界方位角 4（°）")
-                        visible: page.fourAxis
-                        RealField { Layout.fillWidth: true
-                                    minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
-                                    value: page.task.azimuth4
-                                    onCommitted: function (v) { page.task.azimuth4 = v } }
-                    }
-                    PlanRow {
-                        label: qsTr("停稳等待（s）")
-                        IntField { Layout.fillWidth: true
-                                   minimum: page.task.settleMin; maximum: page.task.settleMax
-                                   value: page.task.settle
-                                   onCommitted: function (v) { page.task.settle = v } }
-                    }
-                    PlanRow {
-                        label: qsTr("累积时间（s，各卡）")
-                        IntField { Layout.fillWidth: true
-                                   minimum: page.task.accumMin; maximum: page.task.accumMax
-                                   value: page.task.accum
-                                   onCommitted: function (v) { page.task.accum = v } }
-                    }
-
-                    Label {
+                Repeater {
+                    model: page.task.gimbals
+                    delegate: RadioButton {
+                        required property int index
+                        required property var modelData
                         Layout.fillWidth: true
-                        text: qsTr("点开始时生成斗集合，参数就定了；运行中改这里不影响本次，重新开始后生效。")
-                        wrapMode: Text.Wrap
-                        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
-                        color: palette.placeholderText
+                        text: modelData.name
+                        checked: modelData.picked
+                        onToggled: if (checked) page.task.pickGimbal(index)
                     }
                 }
 
-                // ── 落盘：本地 + 预上传（单独成文件只因为它长，见 SaveSection.qml）──
-                SaveSection { task: page.task }
+                Label { text: qsTr("采集卡（可多选）"); font.bold: true; Layout.topMargin: 4 }
 
-                // ── 运行控制 ──
-                Section {
-                    title: qsTr("运行控制")
-
-                    RowLayout {
+                Repeater {
+                    model: page.task.cards
+                    delegate: CheckBox {
+                        required property int index
+                        required property var modelData
                         Layout.fillWidth: true
-                        spacing: 8
-                        Button { Layout.fillWidth: true; text: qsTr("开始"); onClicked: page.task.start() }
-                        Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: page.task.stop() }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("停止即立即停止：取消当前等待并放锁。")
-                        wrapMode: Text.Wrap
-                        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
-                        color: palette.placeholderText
+                        text: modelData.name
+                        checked: modelData.picked
+                        onToggled: page.task.setCardPicked(index, checked)
                     }
                 }
+            }
 
-                // 高度随内容走（环只有 50 条，见 LogSection.qml 头注）。
-                LogSection { Layout.fillWidth: true; log: page.task.log }
+            // ── 波束计划 ──
+            Section {
+                title: qsTr("波束计划")
+
+                // 提示词列比别处宽：「累积时间（s，各卡）」在默认的 120 下要被省略号吃掉。
+                // 同一块分区里几行共用一个宽度，左边才对得齐。
+                component PlanRow: FieldRow { labelWidth: 160 }
+
+                PlanRow {
+                    label: qsTr("世界高度角（°）")
+                    RealField { Layout.fillWidth: true
+                                minimum: page.task.elevationMin; maximum: page.task.elevationMax
+                                value: page.task.elevation
+                                onCommitted: function (v) { page.task.elevation = v } }
+                }
+                // 单轴只有一束，那时第一行就叫"方位角"。**这是行为不是摆放**：标签文字与行的显隐
+                // 各是一个绑定。
+                PlanRow {
+                    label: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
+                    RealField { Layout.fillWidth: true
+                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                value: page.task.azimuth1
+                                onCommitted: function (v) { page.task.azimuth1 = v } }
+                }
+                PlanRow {
+                    label: qsTr("世界方位角 2（°）")
+                    visible: page.fourAxis
+                    RealField { Layout.fillWidth: true
+                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                value: page.task.azimuth2
+                                onCommitted: function (v) { page.task.azimuth2 = v } }
+                }
+                PlanRow {
+                    label: qsTr("世界方位角 3（°）")
+                    visible: page.fourAxis
+                    RealField { Layout.fillWidth: true
+                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                value: page.task.azimuth3
+                                onCommitted: function (v) { page.task.azimuth3 = v } }
+                }
+                PlanRow {
+                    label: qsTr("世界方位角 4（°）")
+                    visible: page.fourAxis
+                    RealField { Layout.fillWidth: true
+                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                value: page.task.azimuth4
+                                onCommitted: function (v) { page.task.azimuth4 = v } }
+                }
+                PlanRow {
+                    label: qsTr("停稳等待（s）")
+                    IntField { Layout.fillWidth: true
+                               minimum: page.task.settleMin; maximum: page.task.settleMax
+                               value: page.task.settle
+                               onCommitted: function (v) { page.task.settle = v } }
+                }
+                PlanRow {
+                    label: qsTr("累积时间（s，各卡）")
+                    IntField { Layout.fillWidth: true
+                               minimum: page.task.accumMin; maximum: page.task.accumMax
+                               value: page.task.accum
+                               onCommitted: function (v) { page.task.accum = v } }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("点开始时生成斗集合，参数就定了；运行中改这里不影响本次，重新开始后生效。")
+                    wrapMode: Text.Wrap
+                    Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
+                    color: palette.placeholderText
+                }
+            }
+
+            // ── 落盘：本地 + 预上传（单独成文件只因为它长，见 SaveSection.qml）──
+            SaveSection { task: page.task }
+
+            // ── 运行控制 ──
+            Section {
+                title: qsTr("运行控制")
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Button { Layout.fillWidth: true; text: qsTr("开始"); onClicked: page.task.start() }
+                    Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: page.task.stop() }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("停止即立即停止：取消当前等待并放锁。")
+                    wrapMode: Text.Wrap
+                    Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
+                    color: palette.placeholderText
+                }
             }
         }
     }
