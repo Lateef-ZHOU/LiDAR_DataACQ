@@ -30,13 +30,13 @@
 #include <vtkWarpScalar.h>
 
 #include "Algorithm/Geometry/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
-#include "Chart/ColorMap.h"
+#include "Chart/Spec3D/ColorMap.h"
 
 // ============================================================
-// VTK3DConfig — 3D 功率谱图的量程配置（本图表自己的词汇）。
+// Spec3DConfig — 3D 功率谱图的量程配置（本图表自己的词汇）。
 // 数值由型号层供给（官邸读宪法填本结构，经 ctor 注入）——本图表层对型号零认知。
 // ============================================================
-struct VTK3DConfig {
+struct Spec3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
     int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
     qint64 valMin, valMax; // 功率谱范围量程
@@ -411,7 +411,8 @@ private:
 };
 
 // ============================================================
-// VTK3DBase — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
+// Spec3DChart — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart；
+// 原名 VTK3DBase——它不是谁的基类，是这张图的 C++ 那一半，2026-10-03 按名实相符改名）
 //
 // 一个 QObject：持绘图 item 与四组参数（距离门范围 / 频率范围 / 值域 / 颜色图）；
 // [ 画布 + 控件条 ] 怎么摆在 Spec3DView.qml 里。
@@ -422,7 +423,7 @@ private:
 // 喂一遍，而那一刻没有任何 QML 事件能把值捎进来；值域更是每来一帧谱都要用一次（pushData 由上行
 // 数据触发）。**值住哪儿看寿命**——只在点按钮那一刻读的量才住界面。
 // ============================================================
-class VTK3DBase : public QObject {
+class Spec3DChart : public QObject {
     Q_OBJECT
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
     // 距离门 / 频率两个范围：量程（Lo / Hi，恒定）+ 当前区间（Lower / Upper）
@@ -443,9 +444,9 @@ class VTK3DBase : public QObject {
     Q_PROPERTY(qlonglong valMin READ valMin CONSTANT)
     Q_PROPERTY(qlonglong valMax READ valMax CONSTANT)
 public:
-    VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent = nullptr);
+    Spec3DChart(const Spec3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent = nullptr);
 
-    ~VTK3DBase() override { delete panel_; } // item 无 parent，本类独持
+    ~Spec3DChart() override { delete panel_; } // item 无 parent，本类独持
 
     [[nodiscard]] QQuickItem *item() const { return panel_; }
     [[nodiscard]] int rowLo() const noexcept { return rowLo_; }
@@ -578,7 +579,7 @@ private:
         panel_->setData(spec_, valLo_, valHi_);
     }
 
-    const int rowLo_, rowHi_, colLo_, colHi_; // 两根轴的量程（型号层经 VTK3DConfig 交来）
+    const int rowLo_, rowHi_, colLo_, colHi_; // 两根轴的量程（型号层经 Spec3DConfig 交来）
     int rowLower_, rowUpper_, colLower_, colUpper_; // 当前区间（出生 = 全幅）
     qlonglong valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
     const qlonglong valMin_, valMax_; // 量程，只供界面画占位字与 validator
@@ -591,10 +592,10 @@ private:
 };
 
 // ============================================================
-// VTK3DBase — inline 实现（header-only）
+// Spec3DChart — inline 实现（header-only）
 // ============================================================
 
-inline VTK3DBase::VTK3DBase(const VTK3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
+inline Spec3DChart::Spec3DChart(const Spec3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
     : QObject(parent),
       rowLo_(cfg.rowMin), rowHi_(cfg.rowMax), colLo_(cfg.colMin), colHi_(cfg.colMax),
       rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax), colLower_(cfg.colMin), colUpper_(cfg.colMax),

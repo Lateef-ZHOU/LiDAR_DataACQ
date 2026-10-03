@@ -20,6 +20,6 @@ ChartTabs {
     Component { id: cdlSpec; Spec3DView { chart: root.device.cdl3D } }
     Component { id: homWind; Wind2DView { chart: root.device.hom2D } }
     Component { id: cdlWind; Wind2DView { chart: root.device.cdl2D } }
-    Component { id: homBarb; BarbView { chart: root.device.homBarb } }
-    Component { id: cdlBarb; BarbView { chart: root.device.cdlBarb } }
+    Component { id: homBarb; WindBarbView { chart: root.device.homBarb } }
+    Component { id: cdlBarb; WindBarbView { chart: root.device.cdlBarb } }
 }

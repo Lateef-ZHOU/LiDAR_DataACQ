@@ -15,9 +15,9 @@
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
 #include "Device/DAQ/LidarQ/LidarQWorker.h"     // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
-#include "VTK3DBase.h"                         // 3D 功率谱
-#include "Wind2DChart.h"                       // 2D 风速 | CNR
-#include "WindBarbChart.h"                     // 风羽图
+#include "Chart/Spec3D/Spec3DChart.h"                         // 3D 功率谱
+#include "Chart/Wind2DChart.h"                       // 2D 风速 | CNR
+#include "Chart/WindBarbChart.h"                     // 风羽图
 
 // ============================================================
 // LidarQDevice.h — 国耀采集卡型号夹的**官邸**（运行侧的收集器与规格住 LidarQRunSide.h，
@@ -76,7 +76,7 @@ public:
                AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
                AppConfig::DAQNetwork::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
-          spec3D_(VTK3DConfig{0, geo.row, 0, geo.col,
+          spec3D_(Spec3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
@@ -89,7 +89,7 @@ public:
 
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
-        connect(&w, &LidarQWorker::specReady, &spec3D_, &VTK3DBase::updateSpectrum);
+        connect(&w, &LidarQWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &LidarQWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
         connect(&w, &LidarQWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
         connect(&w, &LidarQWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
@@ -281,7 +281,7 @@ private:
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
 
     // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
-    VTK3DBase spec3D_;
+    Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
 

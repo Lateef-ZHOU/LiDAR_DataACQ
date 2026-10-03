@@ -12,9 +12,9 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "ChartThinning.h" // thinIrregular / thinRegular
-#include "ChartTicks.h"    // clock / decimal
-#include "QuickChartItem.h"
+#include "Chart/Base/ChartThinning.h" // thinIrregular / thinRegular
+#include "Chart/Base/ChartTicks.h"    // clock / decimal
+#include "Chart/Base/QuickChartItem.h"
 
 // ============================================================
 // WindBarbChart.h —— 风羽图（时间 × 高度，每格一根风羽）
@@ -509,7 +509,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 class WindBarbChart final : public QObject
 {
     Q_OBJECT
-    // QML 面：只有绘图区一件，怎么摆归 BarbView.qml
+    // QML 面：只有绘图区一件，怎么摆归 WindBarbView.qml
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
 public:
     explicit WindBarbChart(const WindBarbConfig &cfg, QObject *parent = nullptr)

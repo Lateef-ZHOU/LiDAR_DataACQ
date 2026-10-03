@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Lidar
 
-AngleChartView {
+AngleView {
     required property var device
     chart: device.angleChart
 }

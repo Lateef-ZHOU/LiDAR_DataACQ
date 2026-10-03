@@ -2,7 +2,7 @@
 //
 // 两件只有这份 QML 能做的事：
 //   · **主题**：QQuickItem 没有 QPalette，底色与前景得由这一层推给它（VTK 那边要连 alpha 一起设，
-//     见 VTK3DBase.h 的 Spec3DItem 类注）。
+//     见 Spec3DChart.h 的 Spec3DItem 类注）。
 //   · **可见性**：页面没显示时整个场景不渲染，C++ 那头看不出来（QQuickItem::isVisible 说的是
 //     另一回事），所以由这里把"看得见了没"告诉它，好让它补推最近一帧。
 import QtQuick
@@ -17,7 +17,7 @@ ColumnLayout {
 
     ChartHolder { item: root.chart.item }
 
-    // 控件条：距离门 / 频率值 / 功率谱范围 / 颜色图。四样的值都住 C++（理由见 VTK3DBase 的类注）。
+    // 控件条：距离门 / 频率值 / 功率谱范围 / 颜色图。四样的值都住 C++（理由见 Spec3DChart 的类注）。
     // **范围输入框不做成一个控件**（用户定）：它本来就是两个框，"下限不得超过上限"这条约束
     // **由使用处自己接**——两个 validator 互相咬住对方的当前值即可。抽成模板反而把"约束"这件
     // 本该随处而异的事固化了：这里要 lo ≤ hi，而铭辰的水平扇扫**恰恰不要**（水平是环面，

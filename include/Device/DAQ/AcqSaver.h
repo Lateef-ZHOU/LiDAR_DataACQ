@@ -18,7 +18,7 @@
 // 住族层 Device/DAQ/ 而不进任一型号夹：两张卡都用它。
 //
 // 进本文件的判据是"数数族里第二个成员用不用它"：
-//   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（VTK3DBase
+//   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（Spec3DChart
 //                        硬绑 vtkUnsignedLongLongArray），故任何卡的谱进图之前都已加宽到它；
 //   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物；
 //   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。真正的型号

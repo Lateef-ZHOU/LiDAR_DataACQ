@@ -9,8 +9,8 @@
 #include <QSGGeometryNode>
 #include <QString>
 
-#include "ChartThinning.h"
-#include "QuickChartItem.h"
+#include "Chart/Base/ChartThinning.h"
+#include "Chart/Base/QuickChartItem.h"
 
 // ============================================================
 // SeriesChart.h —— **折线族**：把若干条折线画在画布上。

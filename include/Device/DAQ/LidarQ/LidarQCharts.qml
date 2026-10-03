@@ -14,5 +14,5 @@ ChartTabs {
 
     Component { id: spec; Spec3DView { chart: root.device.spec3D } }
     Component { id: wind; Wind2DView { chart: root.device.wind2D } }
-    Component { id: barb; BarbView { chart: root.device.barb } }
+    Component { id: barb; WindBarbView { chart: root.device.barb } }
 }

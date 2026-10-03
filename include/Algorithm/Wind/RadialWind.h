@@ -20,7 +20,7 @@
 // 由调用方传入，与哪张卡、几个通道无关。两张卡的 worker（HfnlWorker / LidarQWorker）用的是
 // 同一份，故与 GaussFit / WindProfile 并列住算法层，而不是在每个型号夹里各放一份数值代码。
 //
-// 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——VTK3DBase 硬
+// 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——Spec3DChart 硬
 // 绑此类型，故各卡的谱在进图之前都已加宽到它，本例程遂与它同型，免去第二次转换。
 // ============================================================
 namespace RadialWind

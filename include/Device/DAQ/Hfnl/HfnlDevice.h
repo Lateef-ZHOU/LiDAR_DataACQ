@@ -14,9 +14,9 @@
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"        // 运行侧：常量 + 收集器
 #include "Device/DAQ/Hfnl/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
-#include "VTK3DBase.h"                         // 3D 功率谱
-#include "Wind2DChart.h"                       // 2D 风速 | CNR
-#include "WindBarbChart.h"                     // 风羽图
+#include "Chart/Spec3D/Spec3DChart.h"                         // 3D 功率谱
+#include "Chart/Wind2DChart.h"                       // 2D 风速 | CNR
+#include "Chart/WindBarbChart.h"                     // 风羽图
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（收集器连同采集参数住 HfnlRunSide.h，帧处理住
@@ -67,7 +67,7 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 
 public:
     // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
-    // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（VTK3DConfig 等由本类
+    // 喂图）。量程 / 维度自读宪法 HfnlConfig 装配；跨通用边界照旧走结构体（Spec3DConfig 等由本类
     // 现填，Chart 层对型号零认知、只见数值）。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>()),
@@ -75,9 +75,9 @@ public:
                AppConfig::DAQNetwork::deviceIPv4, AppConfig::DAQNetwork::devicePort,
                AppConfig::DAQNetwork::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
-          hom3D_(VTK3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
+          hom3D_(Spec3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
-          cdl3D_(VTK3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
+          cdl3D_(Spec3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist}, HfnlConfig::plt2dWsMin,
                  HfnlConfig::plt2dWsMax, HfnlConfig::plt2dCnrMin, HfnlConfig::plt2dCnrMax},
@@ -94,8 +94,8 @@ public:
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
         // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（用信号的顺带好处）。
         auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
-        connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &VTK3DBase::updateSpectrum);
-        connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &VTK3DBase::updateSpectrum);
+        connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &Spec3DChart::updateSpectrum);
+        connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &HfnlWorker::homWSReady, &hom2D_, &Wind2DChart::updateWS);
         connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &Wind2DChart::updateCNR);
         connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &Wind2DChart::updateWS);
@@ -260,8 +260,8 @@ private:
     }
 
     // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
-    VTK3DBase hom3D_;
-    VTK3DBase cdl3D_;
+    Spec3DChart hom3D_;
+    Spec3DChart cdl3D_;
     Wind2DChart hom2D_;
     Wind2DChart cdl2D_;
     WindBarbChart homBarb_;

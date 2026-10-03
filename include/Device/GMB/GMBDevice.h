@@ -13,7 +13,7 @@
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/GMB/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
-#include "GMBAngleChart.h"                // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
+#include "Chart/GMBAngleChart.h"                // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层

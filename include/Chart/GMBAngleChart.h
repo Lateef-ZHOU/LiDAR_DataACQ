@@ -8,8 +8,8 @@
 #include <QQuickItem>
 #include <QString>
 
-#include "ChartTicks.h"
-#include "SeriesChart.h"
+#include "Chart/Base/ChartTicks.h"
+#include "Chart/Base/SeriesChart.h"
 
 // ============================================================
 // GMBAngleChart.h —— 云台角度图（横轴时间 / 纵轴角度）
@@ -21,7 +21,7 @@
 // · 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**（铭辰的回显是 100 Hz，原样进来）。
 //   画的那头靠 SeriesChart 每帧抽稀；存的那头是**定长环**（kMaxPoints），驻留量是常数。
 // · 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
-// · 摆放归 AngleChartView.qml；GMBAngleChart 这一层只持绘图 item。
+// · 摆放归 AngleView.qml；GMBAngleChart 这一层只持绘图 item。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -155,7 +155,7 @@ private:
 };
 
 // ------------------------------------------------------------
-// GMBAngleChart —— 对外这一层：只持绘图 item，摆放归 AngleChartView.qml
+// GMBAngleChart —— 对外这一层：只持绘图 item，摆放归 AngleView.qml
 //（C++ 持"值与零件"，QML 管"怎么摆"）。
 // ------------------------------------------------------------
 class GMBAngleChart final : public QObject

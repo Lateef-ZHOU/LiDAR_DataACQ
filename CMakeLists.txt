@@ -79,9 +79,6 @@ find_package(VTK REQUIRED COMPONENTS ${VTK_COMPONENTS})
 # 头文件
 # ============================================================
 set(INCLUDE_FILES
-        # 颜色图（3D 功率谱的色表）
-        ${CMAKE_SOURCE_DIR}/include/Chart/ColorMap.h
-
         # ── Device 栈 ─────────────────────────────────────────────────────────
         # **一层一夹，夹即继承树**（用户定，2026-10-03；推翻此前"设备族不占目录层、按活跃度分"的旧裁决）：
         #   Base/（机制与契约）← Handle/（两条连接机制）← GMB/ DAQ/（族层）← 族夹里的型号夹 ← DeviceHub.h。
@@ -140,15 +137,19 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 网口设备的连接参数（三台网口设备的官邸共用；住设备栈）
         ${CMAKE_SOURCE_DIR}/include/Device/Handle/PcapNetworkCard.h
-        # 图表（include/Chart：C++ 的绘图件与它们的 QML 面同夹）
-        ${CMAKE_SOURCE_DIR}/include/Chart/VTK3DBase.h
+        # 图表（include/Chart：C++ 的绘图件与它们的 QML 面同夹；包含一律全路径）
+        # Base/ 2D 自绘底座（三张 2D 图继承它）
+        ${CMAKE_SOURCE_DIR}/include/Chart/Base/QuickChartItem.h # 画布 + 导航 + 标签层
+        ${CMAKE_SOURCE_DIR}/include/Chart/Base/SeriesChart.h    # 折线族（画布之上的一层）
+        ${CMAKE_SOURCE_DIR}/include/Chart/Base/ChartThinning.h  # 抽稀的公用零件（自由函数，不进基类）
+        ${CMAKE_SOURCE_DIR}/include/Chart/Base/ChartTicks.h     # 取刻度的公用零件（同上；基类不解析 double）
+        # 三张 2D 图（脸在同夹的 XxxView.qml）
+        ${CMAKE_SOURCE_DIR}/include/Chart/GMBAngleChart.h
         ${CMAKE_SOURCE_DIR}/include/Chart/Wind2DChart.h
         ${CMAKE_SOURCE_DIR}/include/Chart/WindBarbChart.h
-        ${CMAKE_SOURCE_DIR}/include/Chart/GMBAngleChart.h
-        ${CMAKE_SOURCE_DIR}/include/Chart/QuickChartItem.h
-        ${CMAKE_SOURCE_DIR}/include/Chart/SeriesChart.h   # 折线族（画布之上的一层）
-        ${CMAKE_SOURCE_DIR}/include/Chart/ChartThinning.h # 抽稀的公用零件（自由函数，不进基类）
-        ${CMAKE_SOURCE_DIR}/include/Chart/ChartTicks.h    # 取刻度的公用零件（同上；基类不解析 double）
+        # Spec3D/ 3D 功率谱（VTK，另一套底座）
+        ${CMAKE_SOURCE_DIR}/include/Chart/Spec3D/Spec3DChart.h  # 原 VTK3DBase（不是基类）
+        ${CMAKE_SOURCE_DIR}/include/Chart/Spec3D/ColorMap.h     # 颜色图词汇（只有 3D 图用）
 
         # Task（编排层：任务对象与计划；协程库 DeviceCoro 住 Device/Base/——它是设备栈的调用面，编排只是消费者）
         ${CMAKE_SOURCE_DIR}/include/Task/TaskShape.h # 任务形状枚举（叶子头：任务页与罗盘共用，不拖设备栈）
@@ -247,12 +248,12 @@ set(LIDAR_QML_FILES
         include/Device/DAQ/LidarQ/LidarQControl.qml
         include/Device/DAQ/LidarQ/LidarQCharts.qml
         # ── 绘图件（include/Chart）：每张图自己怎么摆归各自的 View，官邸只负责摆标签页 ──
-        include/Chart/ChartHolder.qml    # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
-        include/Chart/ChartTabs.qml      # 几张图进标签页（标题在这儿给——图表不是控件，没有自己的标题）
-        include/Chart/AngleChartView.qml # 云台角度图（无控件条）
-        include/Chart/Spec3DView.qml     # 3D 功率谱（VTK 画布 + 控件条；主题与可见性也由它推给 C++）
-        include/Chart/Wind2DView.qml     # 风速 | CNR 剖面
-        include/Chart/BarbView.qml       # 风羽图
+        include/Chart/ChartHolder.qml        # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
+        include/Chart/ChartTabs.qml          # 几张图进标签页（标题在这儿给——图表不是控件，没有自己的标题）
+        include/Chart/AngleView.qml          # 云台角度图（无控件条；脑是 GMBAngleChart.h）
+        include/Chart/Wind2DView.qml         # 风速 | CNR 剖面
+        include/Chart/WindBarbView.qml       # 风羽图
+        include/Chart/Spec3D/Spec3DView.qml  # 3D 功率谱（VTK 画布 + 控件条；主题与可见性也由它推给 C++）
 )
 foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)
@@ -328,7 +329,6 @@ endif()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/include/Chart
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>`
         # 找声明类型的那个头（见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行
         # 的 __has_include 假分支、编译期报"未声明的标识符"。BeamCompassItem.h 住这儿。
