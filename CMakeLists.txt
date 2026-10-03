@@ -134,7 +134,7 @@ set(INCLUDE_FILES
 
         # 工作台：合集栏 + 设备页 + 任务页（含 Q_OBJECT，须经 AUTOMOC）
         ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳是同夹的 Workbench.qml）
-        ${CMAKE_SOURCE_DIR}/include/Workbench/qtquickcontrols2.conf # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
+        ${CMAKE_SOURCE_DIR}/include/Controls/qtquickcontrols2.conf # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 网口设备的连接参数（三台网口设备的官邸共用；住设备栈）
@@ -190,7 +190,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
 # QML 模块
 #
 # **QML 住在它的 C++ 旁边**（用户定）：.qml 是脸、.h 是脑——官邸的两份 .qml 在型号夹里，族层的在
-# 族层，绘图的在绘图件夹，工作台与公共壳在 Workbench。两者的契约（属性名 / 槽名 / URL）只在彼此
+# 族层，绘图的在绘图件夹，工作台在 Workbench；没有脑的公共壳单独住 Controls。两者的契约（属性名 / 槽名 / URL）只在彼此
 # 之间成立，放一起改才是一处改。
 # **一个扁平模块 `Lidar`，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名
 # 是全局的，子目录里的同名文件（两台云台各一份 ConnectionSection.qml）会撞车；用前缀换取
@@ -200,21 +200,22 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
 # 公共件按类型名直接用，叶子壳（IntField 用 ValueField 之类）靠同目录隐式导入、不必 import Lidar。
 # ============================================================
 set(LIDAR_QML_FILES
-        # ── 工作台与公共壳（include/Workbench）──
-        include/Workbench/Section.qml       # 可折叠分区
+        # ── 公共壳（include/Controls）：全仓的输入词汇，没有 C++ 脑，官邸页 / 任务页 / 控件条都在用 ──
+        include/Controls/Section.qml       # 可折叠分区
         # 输入框族（契约与判据写在 ValueField.qml 头注）
-        include/Workbench/FieldRow.qml      # 一行：提示词 + 一个输入框
-        include/Workbench/FieldStrip.qml    # 几个框并排一行，提示词在上
-        include/Workbench/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
-        include/Workbench/BoolField.qml     # 勾选框
-        include/Workbench/ChoiceField.qml   # 下拉框
-        include/Workbench/SliderField.qml      # 单值滑块
-        include/Workbench/RangeSliderField.qml # 双头滑块
-        include/Workbench/IntField.qml      # 整数
-        include/Workbench/RealField.qml     # 实数
-        include/Workbench/IPv4Field.qml     # IPv4（值是字符串）
-        include/Workbench/MacField.qml      # MAC（值是字符串）
-        include/Workbench/PathField.qml     # 本机路径：只读显示 + 浏览（选文件夹 / 选文件），值是 url
+        include/Controls/FieldRow.qml      # 一行：提示词 + 一个输入框
+        include/Controls/FieldStrip.qml    # 几个框并排一行，提示词在上
+        include/Controls/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
+        include/Controls/BoolField.qml     # 勾选框
+        include/Controls/ChoiceField.qml   # 下拉框
+        include/Controls/SliderField.qml      # 单值滑块
+        include/Controls/RangeSliderField.qml # 双头滑块
+        include/Controls/IntField.qml      # 整数
+        include/Controls/RealField.qml     # 实数
+        include/Controls/IPv4Field.qml     # IPv4（值是字符串）
+        include/Controls/MacField.qml      # MAC（值是字符串）
+        include/Controls/PathField.qml     # 本机路径：只读显示 + 浏览（选文件夹 / 选文件），值是 url
+        # ── 工作台（include/Workbench）──
         include/Workbench/LogSection.qml    # 右栏最后一块：本台设备的日志
         include/Workbench/DevicePage.qml    # 一页：左绘图区、右分区栏
         include/Workbench/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
@@ -264,8 +265,8 @@ qt_add_qml_module(LiDAR_DataACQ
 
 # Quick Controls 的样式与字体：Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
 # **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
-set_source_files_properties(include/Workbench/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
-qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Workbench/qtquickcontrols2.conf)
+set_source_files_properties(include/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
+qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Controls/qtquickcontrols2.conf)
 
 # ── 生成启动脚本（自动收集 CMAKE_PREFIX_PATH 下所有 bin 目录）─
 set(DLL_PATHS "")
