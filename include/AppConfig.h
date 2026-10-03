@@ -1,5 +1,5 @@
 #pragma once
-#include "Device/DeviceBase/SerialProtocol.h" // 串口档位三枚举 + sp_parity（GMBSerial 的词汇）
+#include "Device/Handle/SerialProtocol.h" // 串口档位三枚举 + sp_parity（GMBSerial 的词汇）
 
 // ============================================================
 // AppConfig — 应用宪法：应用级的默认值（编译期常量，独立文件）

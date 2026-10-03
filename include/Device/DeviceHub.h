@@ -1,10 +1,10 @@
 #pragma once
 #include <QObject>
 
-#include "Device/hfnlDAQ/HfnlDevice.h"     // 国实卡官邸（具体型号：本层是装配根）
-#include "Device/lidarqDAQ/LidarQDevice.h" // 国耀卡官邸（同上）
-#include "Device/mcztGMB/McztDevice.h"     // 铭辰云台官邸（同上）
-#include "Device/sqafGMB/SqafDevice.h"     // 视强云台官邸（同上）
+#include "Device/DAQ/Hfnl/HfnlDevice.h"     // 国实卡官邸（具体型号：本层是装配根）
+#include "Device/DAQ/LidarQ/LidarQDevice.h" // 国耀卡官邸（同上）
+#include "Device/GMB/Mczt/McztDevice.h"     // 铭辰云台官邸（同上）
+#include "Device/GMB/Sqaf/SqafDevice.h"     // 视强云台官邸（同上）
 
 // ============================================================
 // DeviceHub — **装配根**：全工程唯一造出具体官邸的地方，也是唯一认识"现在挂着哪些型号"的地方。

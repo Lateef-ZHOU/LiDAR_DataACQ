@@ -83,51 +83,52 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Chart/ColorMap.h
 
         # ── Device 栈 ─────────────────────────────────────────────────────────
-        # 目录这一层按**活跃度**分：已成型的机制收进 DeviceBase/ 封仓，还在改的型号夹直属 Device/
-        # 摆在跟前。**设备族不占目录层**——族名由 xxxDAQ / xxxGMB 后缀自带；**连接方式也不占**——
-        # 它只是 Device<> 的一个模板实参，mcztGMB 这台云台与两张采集卡共用 pcap 就是明证。
-        # 机制四件（分层：连接契约 → 运行契约 → 设备实现 → 协程编排）：
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/HandleBase.h    # Handle<ParamT,ConnT>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SoleOwner.h     # 独持强份额、只交弱观测（等待器的组合与账本共用）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/RunBase.h       # 运行层契约：Collector 基类 + CollectorLike 钉扣 + DoneFn / DeviceLock / NoWatchdogMs
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceBase.h    # DeviceBase 锁层 + Device<HandleT,CollectorT>（run 状态单槽 State + 看门狗 + start）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter + SleepAwaiter + HeldLock）
-        # 两套连接机制（协议词汇 + Handle 各一对）：协议政策（成帧/信封/甄别/组包）归各自 Handle；
+        # **一层一夹，夹即继承树**（用户定，2026-10-03；推翻此前"设备族不占目录层、按活跃度分"的旧裁决）：
+        #   Base/（机制与契约）← Handle/（两条连接机制）← GMB/ DAQ/（族层）← 族夹里的型号夹 ← DeviceHub.h。
+        #   包含方向只往上不往下：Base 不认识 Handle，族层不认识型号，连接层不认识设备层。
+        #   连接方式仍不是分型号的依据——它只是 Device<> 的一个模板实参，GMB/Mczt 这台云台与两张采集卡共用 pcap。
+        # Base/ 机制四件（分层：连接契约 → 运行契约 → 设备实现 → 协程编排）+ 三个叶子词：
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/HandleBase.h    # Handle<ParamT,ConnT>（conn 四口 + RX/TX 两裁决）+ RXRuling/TXRuling + DataCallback
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/SoleOwner.h     # 独持强份额、只交弱观测（等待器的组合与账本共用）
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/RunBase.h       # 运行层契约：Collector 基类 + CollectorLike 钉扣 + DoneFn / DeviceLock / NoWatchdogMs
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/DeviceBase.h    # DeviceBase 锁层 + Device<HandleT,CollectorT>（run 状态单槽 State + 看门狗 + start）
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/DeviceCoro.h    # 协程调用面（DeviceCoro + RunAwaiter + SleepAwaiter + HeldLock）
+        # Handle/ 两套连接机制（协议词汇 + Handle 各一对）：协议政策（成帧/信封/甄别/组包）归各自 Handle；
         # UI 组合框要的 Info 结构 + 枚举函数随协议文件走，不拖进设备依赖。
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/RxTime.h         # 到料时刻一个词（纯 chrono 别名）：Handle 交出 / Collector 收下，两层共用的叶子
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/DeviceLog.h      # 本台设备日志（50 条环形数组；post 跨线程安全，含 Q_OBJECT）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/SerialHandle.h   # 串口连接机制：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapHandle.h     # 网络连接机制：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）
-        # 设备族两层（各一文件：非模板族基供编排层擦除 + 模板族层写一次族级样板）——
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/RxTime.h         # 到料时刻一个词（纯 chrono 别名）：Handle 交出 / Collector 收下，两层共用的叶子
+        ${CMAKE_SOURCE_DIR}/include/Device/Base/DeviceLog.h      # 本台设备日志（50 条环形数组；post 跨线程安全，含 Q_OBJECT）
+        ${CMAKE_SOURCE_DIR}/include/Device/Handle/SerialProtocol.h # PelcoFrame（Pelco-D 帧 + kindOf 甄别）+ SerialPortInfo + availablePorts
+        ${CMAKE_SOURCE_DIR}/include/Device/Handle/SerialHandle.h   # 串口连接机制：SerialParams + SerialHandle（四原语 + onRX 成帧 + onTX 信封）
+        ${CMAKE_SOURCE_DIR}/include/Device/Handle/PcapProtocol.h   # 网络协议词汇底座（值对象 + 帧族 + Filter 谓词 + kindOf）+ NetworkInterfaceInfo
+        ${CMAKE_SOURCE_DIR}/include/Device/Handle/PcapHandle.h     # 网络连接机制：PcapParams + PcapHandle（四原语 + onRX 甄别 + onTX 组包 + ARP 学习）
+        # GMB/ DAQ/ 设备族两层（各一文件：非模板族基供编排层擦除 + 模板族层写一次族级样板）——
         # 族基**旁挂**在设备链之外（Device<H,C> : DeviceBase，族层多重继承二者），见 GMBDevice.h 头注。
         ${CMAKE_SOURCE_DIR}/include/Device/DeviceHub.h    # 装配根：值持有全部具体官邸，出借给工作台
-        ${CMAKE_SOURCE_DIR}/include/Device/DAQWorker.h # 采集卡族的帧处理契约，兼队列投递的锚点
-        ${CMAKE_SOURCE_DIR}/include/Device/DAQCollector.h  # 采集卡族收集器基：族标签 + 字节缓冲（另有 RxTime → QDateTime 的桥）
-        ${CMAKE_SOURCE_DIR}/include/Device/GMBCollector.h  # 云台族收集器（族级具体类）：到位 + 驻留判据，measured() / target()
-        ${CMAKE_SOURCE_DIR}/include/Device/GMBDevice.h  # 云台族：GMBDeviceBase（造斗 / 世界 ⇄ 云台换算 / 安装标定）+ GMBDevice<H>（可变点 makeMoveCollector / decodeStream）
-        ${CMAKE_SOURCE_DIR}/include/Device/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire / prepare / consume）+ DAQDevice<H,C>（可变点 makeAcqCollector）
-        # 采集卡族的共同语言（不进任一型号夹：两张卡都用它）
-        ${CMAKE_SOURCE_DIR}/include/Device/Acq/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
-        # ── 型号夹（宪法 / 运行侧[常量 + 意图或收集器] / 官邸；采集卡另有 worker）────────────
-        # sqafGMB：Pelco-D 串口云台。中间 4 字节的高层协议（词汇 / 角↔码 / 应答语义）随官邸走。
-        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafConfig.h        # 型号夹宪法（常量店独立成文件——夹内皆可读）
-        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafRunSide.h       # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + 意图 → 指令
-        ${CMAKE_SOURCE_DIR}/include/Device/sqafGMB/SqafDevice.h        # 官邸（造斗 + 解应答 + 设备页直发）
-        # hfnlDAQ：国实卡。一次 run 收满一张谱（累积时长随 acquire 下单，眼下只用来算看门狗时限）。
-        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlRunSide.h       # 运行侧：常量店 + HfnlCollector（命令 / 时限 / 攒料判齐 / 造下一只）
-        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlDevice.h        # 官邸（六张图 + worker 接线 + 测试采集）
-        ${CMAKE_SOURCE_DIR}/include/Device/hfnlDAQ/HfnlWorker.h        # [工作线程] 帧处理：抽谱 + 径向风 + 风廓线环，算完发信号（随卡走）
-        # lidarqDAQ：国耀卡。常发流——无启动命令，靠帧号 + 包序重组整帧，故**不设看门狗**。
-        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQRunSide.h   # 运行侧：协议常量 + LidarQGeometry（两规格预设）+ LidarQCollector
-        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQDevice.h    # 官邸（三张图 + worker 接线 + 累积时间直发口 + 测试采集）
-        ${CMAKE_SOURCE_DIR}/include/Device/lidarqDAQ/LidarQWorker.h    # [工作线程] 帧处理：抽谱（quint16 加宽，不 swap）+ 径向风（物理常量占位待实测）
-        # mcztGMB：走 pcap/UDP 的**云台**——正因为它，采集词汇不能挂连接层（见 PcapHandle.h 尾注）。
-        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztVocab.h         # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
-        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztConfig.h        # 型号夹宪法（判到位阈值 / 驻留 / 时限 / 界面默认值——量程直读 McztVocab）
-        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztRunSide.h       # 运行侧：两轴 meta + 意图 → 指令（buildFrame / withinTravel / startOf / stopOf）
-        ${CMAKE_SOURCE_DIR}/include/Device/mcztGMB/McztDevice.h        # 官邸（造斗 + 解上行 + 报警日志 + 设备页直发）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/DAQWorker.h # 采集卡族的帧处理契约，兼队列投递的锚点
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/DAQCollector.h  # 采集卡族收集器基：族标签 + 字节缓冲（另有 RxTime → QDateTime 的桥）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/GMBCollector.h  # 云台族收集器（族级具体类）：到位 + 驻留判据，measured() / target()
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/GMBDevice.h  # 云台族：GMBDeviceBase（造斗 / 世界 ⇄ 云台换算 / 安装标定）+ GMBDevice<H>（可变点 makeMoveCollector / decodeStream）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/DAQDevice.h  # 采集卡族：DAQDeviceBase（acquire / prepare / consume）+ DAQDevice<H,C>（可变点 makeAcqCollector）
+        # 采集卡族的共同语言（住族层，不进任一型号夹：两张卡都用它）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/AcqSaver.h              # 落盘：功率谱 / 径向风 / 风廓线 + 三个路径格式化口
+        # ── 型号夹，住各自族夹之下（宪法 / 运行侧[常量 + 意图或收集器] / 官邸 + 自己的 .qml 脸；采集卡另有 worker）──
+        # GMB/Sqaf：Pelco-D 串口云台。中间 4 字节的高层协议（词汇 / 角↔码 / 应答语义）随官邸走。
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Sqaf/SqafConfig.h        # 型号夹宪法（常量店独立成文件——夹内皆可读）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Sqaf/SqafRunSide.h       # 运行侧：SqafVocab 收发词汇典 + SqafMoveMeta + 意图 → 指令
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Sqaf/SqafDevice.h        # 官邸（造斗 + 解应答 + 设备页直发）
+        # DAQ/Hfnl：国实卡。一次 run 收满一张谱（累积时长随 acquire 下单，眼下只用来算看门狗时限）。
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/Hfnl/HfnlRunSide.h       # 运行侧：常量店 + HfnlCollector（命令 / 时限 / 攒料判齐 / 造下一只）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/Hfnl/HfnlDevice.h        # 官邸（六张图 + worker 接线 + 测试采集）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/Hfnl/HfnlWorker.h        # [工作线程] 帧处理：抽谱 + 径向风 + 风廓线环，算完发信号（随卡走）
+        # DAQ/LidarQ：国耀卡。常发流——无启动命令，靠帧号 + 包序重组整帧，故**不设看门狗**。
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ/LidarQRunSide.h   # 运行侧：协议常量 + LidarQGeometry（两规格预设）+ LidarQCollector
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ/LidarQDevice.h    # 官邸（三张图 + worker 接线 + 累积时间直发口 + 测试采集）
+        ${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ/LidarQWorker.h    # [工作线程] 帧处理：抽谱（quint16 加宽，不 swap）+ 径向风（物理常量占位待实测）
+        # GMB/Mczt：走 pcap/UDP 的**云台**——正因为它，采集词汇不能挂连接层（见 PcapHandle.h 尾注）。
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztVocab.h         # 协议实现层：EB90/146F 帧常量 + AxisCmd 位表 + 角速度↔码 + 累加和
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztConfig.h        # 型号夹宪法（判到位阈值 / 驻留 / 时限 / 界面默认值——量程直读 McztVocab）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztRunSide.h       # 运行侧：两轴 meta + 意图 → 指令（buildFrame / withinTravel / startOf / stopOf）
+        ${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt/McztDevice.h        # 官邸（造斗 + 解上行 + 报警日志 + 设备页直发）
 
         # 全局配置
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
@@ -138,7 +139,7 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 网口设备的连接参数（三台网口设备的官邸共用；住设备栈）
-        ${CMAKE_SOURCE_DIR}/include/Device/DeviceBase/PcapNetworkCard.h
+        ${CMAKE_SOURCE_DIR}/include/Device/Handle/PcapNetworkCard.h
         # 图表（include/Chart：C++ 的绘图件与它们的 QML 面同夹）
         ${CMAKE_SOURCE_DIR}/include/Chart/VTK3DBase.h
         ${CMAKE_SOURCE_DIR}/include/Chart/Wind2DChart.h
@@ -149,9 +150,9 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Chart/ChartThinning.h # 抽稀的公用零件（自由函数，不进基类）
         ${CMAKE_SOURCE_DIR}/include/Chart/ChartTicks.h    # 取刻度的公用零件（同上；基类不解析 double）
 
-        # RUN（编排层；协程库 DeviceCoro 住 Device/DeviceBase/——它是设备栈的调用面，编排只是消费者）
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/RunPlan.h
-        ${CMAKE_SOURCE_DIR}/include/RUNManager/AcqTask.h
+        # Task（编排层：任务对象与计划；协程库 DeviceCoro 住 Device/Base/——它是设备栈的调用面，编排只是消费者）
+        ${CMAKE_SOURCE_DIR}/include/Task/RunPlan.h
+        ${CMAKE_SOURCE_DIR}/include/Task/AcqTask.h
 
         # Algorithm（按服务拆分的算法集）
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
@@ -224,23 +225,23 @@ set(LIDAR_QML_FILES
         include/Workbench/CollectionTab.qml # 合集栏上的一个标签
         # ── 设备栈 ──
         # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）与它的绘图区
-        include/Device/GimbalSection.qml
-        include/Device/GimbalCharts.qml     # 云台族的绘图区（就一张）
+        include/Device/GMB/GimbalSection.qml
+        include/Device/GMB/GimbalCharts.qml     # 云台族的绘图区（就一张）
         # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台；值在 PcapNetworkCard.h）
-        include/Device/DeviceBase/PcapCard.qml
+        include/Device/Handle/PcapCard.qml
         # 视强云台
-        include/Device/sqafGMB/SqafConnection.qml
-        include/Device/sqafGMB/SqafControl.qml
+        include/Device/GMB/Sqaf/SqafConnection.qml
+        include/Device/GMB/Sqaf/SqafControl.qml
         # 铭辰云台
-        include/Device/mcztGMB/McztConnection.qml
-        include/Device/mcztGMB/McztControl.qml
+        include/Device/GMB/Mczt/McztConnection.qml
+        include/Device/GMB/Mczt/McztControl.qml
         # 两张采集卡
-        include/Device/hfnlDAQ/HfnlConnection.qml
-        include/Device/hfnlDAQ/HfnlControl.qml
-        include/Device/hfnlDAQ/HfnlCharts.qml
-        include/Device/lidarqDAQ/LidarQConnection.qml
-        include/Device/lidarqDAQ/LidarQControl.qml
-        include/Device/lidarqDAQ/LidarQCharts.qml
+        include/Device/DAQ/Hfnl/HfnlConnection.qml
+        include/Device/DAQ/Hfnl/HfnlControl.qml
+        include/Device/DAQ/Hfnl/HfnlCharts.qml
+        include/Device/DAQ/LidarQ/LidarQConnection.qml
+        include/Device/DAQ/LidarQ/LidarQControl.qml
+        include/Device/DAQ/LidarQ/LidarQCharts.qml
         # ── 绘图件（include/Chart）：每张图自己怎么摆归各自的 View，官邸只负责摆标签页 ──
         include/Chart/ChartHolder.qml    # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
         include/Chart/ChartTabs.qml      # 几张图进标签页（标题在这儿给——图表不是控件，没有自己的标题）
@@ -324,8 +325,6 @@ endif()
 target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
         ${CMAKE_SOURCE_DIR}/include/Chart
-        ${CMAKE_SOURCE_DIR}/include/Device
-        ${CMAKE_SOURCE_DIR}/include/RUNManager
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>`
         # 找声明类型的那个头（见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行
         # 的 __has_include 假分支、编译期报"未声明的标识符"。BeamCompassItem.h 住这儿。

@@ -1,0 +1,214 @@
+#pragma once
+#include <array>
+#include <memory>
+#include <QByteArray>
+#include <QDateTime>
+#include <QString>
+#include <QVector>
+#include <QtEndian> // qbswap（载荷大端 → 主机序）
+#include <vtkSmartPointer.h>
+#include <vtkUnsignedLongLongArray.h>
+
+#include "Algorithm/RadialWind.h"       // 谱 → 逐门径向风速 / CNR
+#include "Algorithm/SO3.h"              // WorldModel（本束的世界朝向，编排层已换好）
+#include "Algorithm/WindProfile.h"      // 多波束 → 风廓线
+#include "Device/DAQ/AcqSaver.h"        // 族级落盘：功率谱 / 径向风 / 风廓线
+#include "Device/DAQ/DAQWorker.h"           // 族级帧处理契约（兼投递锚点）
+#include "Device/DAQ/Hfnl/HfnlRunSide.h" // 运行侧：谱维度 / 换算 / 量程 + 收集器
+
+// ============================================================
+// HfnlWorker — worker 线程承载者：状态 + 处理逻辑。
+// 官邸构造期 `make_shared` 交给族层 `DAQDevice` 持有，族层把它挂到自带的工作线程上；`consume`
+// 判齐即经队列投递调本类的 `operator()`，故本类的一切都只在那条线程上跑。不持任何控件：算完
+// 发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
+// ============================================================
+class HfnlWorker final : public DAQWorker<HfnlCollector>
+{
+    Q_OBJECT
+public:
+    // **零构造参数**：算法常量直读宪法 HfnlConfig，图表经信号联系。
+    HfnlWorker() = default;
+
+Q_SIGNALS:
+    // ── 算完就喊一声，谁接谁的事 ────────────────────────────────────────────────
+    // **用信号而不是"持图表引用 + invokeMethod"**（用户定）。换来的不是安全（那一侧本就由 Qt
+    // 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不需要图表**——于是它零构造参数，
+    // 官邸能在自己的成员还没出生时就把它整只造好交给族层持有。喂图是单向广播：本类不认识任何
+    // 一个控件，接线全在官邸的构造里。
+    void homSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void cdlSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void homWSReady(QVector<double> ws);
+    void homCNRReady(QVector<double> cnr);
+    void cdlWSReady(QVector<double> ws);
+    void cdlCNRReady(QVector<double> cnr);
+    // 风羽图一列：时刻 + 高度 / 水平风速 / 水平风向三支等长向量（形参与 appendColumn 对位）。
+    void homProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                         QVector<double> hDir);
+    void cdlProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                         QVector<double> hDir);
+
+public:
+
+    // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。
+    //   · collector —— 本卡这一帧（判空与取材归本槽自解，代客解引用禁令）；
+    //   · pose —— 同一束的**世界朝向**（编排层经云台族口 worldOf 换好）。**空 = 朝向未知**，
+    //     该束照常出图落盘，进环时记空，反演那步见空即整组拒绝；
+    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**）与本组会话目录名（编排层算好，
+    //     斗里不背）；
+    //   · sync —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
+    // 份额跨线程保活；斗上此时已无写者（判齐后 Handle worker 不再触斗），指示区自出生即 const。
+    void operator()(const std::shared_ptr<const HfnlCollector> &collector,
+                    const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
+                    const QString &sessionDir, bool sync) override;
+
+private:
+    // [仅 worker] 风廓线环：两通道各一份"最近 N 束"，共用一个写指针（两路同束同时写）。
+    // 定长数组不是 vector：长度是常量，且"不必清空"那条不变量正建立在定长回绕上。
+    std::array<WindProfile::Input, WindProfile::kBeams> homRing_{};
+    std::array<WindProfile::Input, WindProfile::kBeams> cdlRing_{};
+    int ringW_ = 0;
+
+    static vtkSmartPointer<vtkUnsignedLongLongArray>
+    extractHOM(const QByteArray &frame, const int &n, const int &offset);
+
+    static vtkSmartPointer<vtkUnsignedLongLongArray>
+    extractCDL(const QByteArray &frame, const int &n, const int &offset);
+
+};
+
+// ============================================================
+// HfnlWorker — inline 实现
+// ============================================================
+
+// [worker 线程] 真正的处理逻辑。
+//
+// 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 vtk 数组，发出后只读。
+//
+// 顺序：
+//   1. extractHOM   → 3D HOM     → homSpec（原始帧不落盘，见 AcqSaver 类注）
+//   2. extractCDL   → 3D CDL     → cdlSpec
+//   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
+//   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
+//   5. 落盘径向风
+//   6. 本束进风廓线环；同步位为真就反演一次
+//
+// ── 风廓线环：**长 N 的环形数组 + 同步位** ──
+// 写指针每束前进一格、模 N 回绕；同步位为真即用环里现有的 N 束反演一次。
+// **为什么不必清空**：每种任务的**首个同步位恰好落在第 N 次写入**（循环四轴同步在第 4 束；
+// 蛇形是开头 1 束 + 循环里的 2、3、4，也是第 4 束），N 次写入进 N 格环，每一格都必然被本轮
+// 覆盖过——上一轮写到哪儿、写了几束，一概无关。这条性质是 **RunPlan 构造出来的**，不是环自带
+// 的：将来若有人加一种任务形状、首个同步位落在第 3 束，残留就会混进第一组。约束该钉在 RunPlan
+// 上（首个 sync 的下标 ≥ N−1），不在这里补计数器。
+// **为什么两次同步之间的 N 格恒是 N 个互异方位**：蛇形序列 1,(2,3,4,3,2,1)* 在两个端点同步，
+// 两次同步之间恰好写 N−1 束，环有 N 格，活下来的那一格正好是另一个端点。循环四轴更直白：
+// 每轮 N 束填满全环。
+// **无云台的采集照写不误**（单卡测试）：pose 空 → 进环的这一格朝向为空。两道防火墙兜着——其一
+// 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**。
+// **第二道不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
+inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
+                                   const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
+                                   const QString &sessionDir, const bool sync)
+{
+    if (!collector)
+        return; // 防御：空份额（判空归消费端）
+    const QByteArray frame = collector->frame(); // COW 份额，零深拷
+    if (frame.isEmpty())
+        return; // 防御：空帧丢弃
+
+    // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
+    const QString fileStem = AcqSaver::fileStem(collector->frameTime());
+
+    // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
+    const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
+    // **发出后本数组只读**：GUI 的 3D 模块直接接住这份份额、不深拷，故之后径向风计算与落盘
+    // 都只许读它。
+    Q_EMIT homSpecReady(homSpec);
+    if (saveRoot)
+        AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
+
+    // 2. CDL 3D 谱
+    const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
+    Q_EMIT cdlSpecReady(cdlSpec);
+    if (saveRoot)
+        AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
+
+    // 3. HOM 2D 风速 + CNR
+    const auto [homWS, homCNR] = RadialWind::Calc(homSpec, HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq,
+                                                 HfnlConfig::homFreq2WsSlope, HfnlConfig::homFreq2WsIntercept);
+    Q_EMIT homWSReady(homWS);
+    Q_EMIT homCNRReady(homCNR);
+
+    // 4. CDL 2D 风速 + CNR
+    const auto [cdlWS, cdlCNR] = RadialWind::Calc(cdlSpec, HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq,
+                                                 HfnlConfig::cdlFreq2WsSlope, HfnlConfig::cdlFreq2WsIntercept);
+    Q_EMIT cdlWSReady(cdlWS);
+    Q_EMIT cdlCNRReady(cdlCNR);
+
+    // 5. 落盘径向风
+    // 通道顺序 CDL 在前、HOM 在后——下游解析脚本认的 JSON 字段顺序。
+    if (saveRoot)
+        AcqSaver::saveRadialWind(*saveRoot, sessionDir, fileStem, AcqSaver::timeStem(collector->frameTime()),
+                                 {{QStringLiteral("CDL"), {cdlWS, cdlCNR}},
+                                  {QStringLiteral("HOM"), {homWS, homCNR}}});
+
+    // 6. 风廓线：本束进环 → 同步位为真就反演一次（见本函数上方的环注）。
+    //    朝向是编排层经云台族口 `worldOf` 换好的**世界朝向**（安装标定已计入）；空 = 未知。
+    homRing_[ringW_] = {pose, homWS};
+    cdlRing_[ringW_] = {pose, cdlWS};
+    ringW_ = (ringW_ + 1) % WindProfile::kBeams;
+    if (!sync)
+        return;
+    // 环直接以 span 交给 Calc，只看不拷。
+    const auto homProfile = WindProfile::Calc(homRing_, HfnlConfig::homDBinDist);
+    const auto cdlProfile = WindProfile::Calc(cdlRing_, HfnlConfig::cdlDBinDist);
+    const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准
+    if (homProfile)
+    {
+        Q_EMIT homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
+        if (saveRoot)
+            AcqSaver::saveWindProfile(*homProfile, *saveRoot, sessionDir, QStringLiteral("HOM"));
+    }
+    if (cdlProfile)
+    {
+        Q_EMIT cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
+        if (saveRoot)
+            AcqSaver::saveWindProfile(*cdlProfile, *saveRoot, sessionDir, QStringLiteral("CDL"));
+    }
+}
+
+inline vtkSmartPointer<vtkUnsignedLongLongArray>
+HfnlWorker::extractHOM(const QByteArray &frame, const int &n, const int &offset)
+{
+    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
+    auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+    arr->SetNumberOfComponents(1);
+    arr->SetNumberOfTuples(n);
+    quint64 *out = arr->GetPointer(0);
+#pragma omp parallel for
+    for (int i = 0; i < n; ++i)
+    {
+        const quint64 raw = qbswap(rawPtr[i]);
+        const auto raw1 = static_cast<uint32_t>(raw >> 21 & 0x1FFFFFULL);
+        const auto raw2 = static_cast<uint32_t>(raw & 0x1FFFFFULL);
+        const qint64 val1 = static_cast<int>(raw1 << 11) >> 11;
+        const qint64 val2 = static_cast<int>(raw2 << 11) >> 11;
+        out[i] = val1 * val1 + val2 * val2;
+    }
+    return arr;
+}
+
+inline vtkSmartPointer<vtkUnsignedLongLongArray>
+HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
+{
+    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
+    auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
+    arr->SetNumberOfComponents(1);
+    arr->SetNumberOfTuples(n);
+    quint64 *out = arr->GetPointer(0);
+#pragma omp parallel for
+    for (int i = 0; i < n; ++i)
+    {
+        out[i] = qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL;
+    }
+    return arr;
+}
