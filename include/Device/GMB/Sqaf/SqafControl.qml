@@ -23,7 +23,7 @@ Section {
         font.pointSize: 20
         font.bold: true
         onPressed: if (press) press()
-        onReleased: root.device.onStop()
+        onReleased: root.device.onStopMotion()
     }
 
     Label { text: qsTr("方向点动"); font.bold: true }

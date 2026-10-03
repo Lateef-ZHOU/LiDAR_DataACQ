@@ -3,7 +3,10 @@
 #include <memory>
 #include <optional>
 #include <QByteArray>
+#include <QList>
 #include <QString>
+#include <QStringList>
+#include <QUrl>
 #include <QtEndian> // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 
@@ -23,11 +26,11 @@
 // SqafDevice — sqaf 云台设备子类：子夹最高长官（职责对齐 HfnlDevice 之于 Hfnl）。四件事：
 //   ① **造斗只走族口**：makeMoveCollector 照位形造族级收集器（方向键连动只直发、不造斗）；
 //      实时回显归族层常态灶（本官邸只填解析口 decodeStream）；
-//   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——0xd3 / 0xc8 等魔法码住本类常量，
-//      不外泄界面；直发验锁统一在 Device::send（canEngage）；
+//   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——字节事实全在 SqafVocab 的词里，
+//      本类只说意图；直发验锁统一在 Device::send（canEngage）；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
 //      本台的行程取宪法（SqafConfig::pan* / tilt*），交给族层当输入框上下限、并用于行程检查；
-//   ④ **设备页分区**：设备连接、设备控制两块各交一份 .qml，见类尾。
+//   ④ **设备页**：显示名 / 副标题，以及设备连接、设备控制两块分区各交一份 .qml，见类尾。
 // ============================================================
 class SqafDevice final : public GMBDevice<SerialHandle>
 {
@@ -152,11 +155,6 @@ Q_SIGNALS:
     void parityIndexChanged();
     void presetChanged();
 
-public:
-
-
-public:
-
 private:
     // 档位 → 它在表中的位置。indexOf 返 qsizetype，下标对外一律 int（QML 只认 int）。
     // 找不到只可能是词汇层自相矛盾（默认值不在自己给的表里），取第一项——表里第一项照样是合法档。
@@ -263,7 +261,7 @@ public Q_SLOTS:
     }
     void onSerialDisconnect() { close(); }
 
-    // 云台指令：直发（魔法码归本类常量；先验锁，见 issueCommands）。
+    // 云台指令：直发（词归 SqafVocab；先验锁，见 issueCommands）。
     void onSetPreset()
     {
         issueCommands({SqafVocab::buildPresetting(presetCode(), true)}, QString("设置预置位 %1").arg(presetCode()));
@@ -272,18 +270,12 @@ public Q_SLOTS:
     {
         issueCommands({SqafVocab::buildPresetting(presetCode(), false)}, QString("取消预置位 %1").arg(presetCode()));
     }
-    void onSelfCheckOn() { issueCommands({SqafVocab::buildPresetting(kSelfCheck, true)}, QStringLiteral("开启自检")); }
-    void onSelfCheckOff() { issueCommands({SqafVocab::buildPresetting(kSelfCheck, false)}, QStringLiteral("关闭自检")); }
-    void onAngleRealtime()
-    {
-        issueCommands({SqafVocab::buildPresetting(kAngleRealtime, true)}, QStringLiteral("开启角度实时回传"));
-    }
-    void onAngleQuery()
-    {
-        issueCommands({SqafVocab::buildPresetting(kAngleRealtime, false)}, QStringLiteral("角度改为手动查询"));
-    }
-    void onQueryH() { issueCommands({SqafVocab::makeCommand(0x00, 0x51)}, QStringLiteral("查询水平角")); }
-    void onQueryV() { issueCommands({SqafVocab::makeCommand(0x00, 0x53)}, QStringLiteral("查询俯仰角")); }
+    void onSelfCheckOn() { issueCommands({SqafVocab::buildSelfCheck(true)}, QStringLiteral("开启自检")); }
+    void onSelfCheckOff() { issueCommands({SqafVocab::buildSelfCheck(false)}, QStringLiteral("关闭自检")); }
+    void onAngleRealtime() { issueCommands({SqafVocab::buildAngleRealtime(true)}, QStringLiteral("开启角度实时回传")); }
+    void onAngleQuery() { issueCommands({SqafVocab::buildAngleRealtime(false)}, QStringLiteral("角度改为手动查询")); }
+    void onQueryH() { issueCommands({SqafVocab::buildQueryPan()}, QStringLiteral("查询水平角")); }
+    void onQueryV() { issueCommands({SqafVocab::buildQueryTilt()}, QStringLiteral("查询俯仰角")); }
 
     // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
     // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的
@@ -303,7 +295,6 @@ public Q_SLOTS:
     void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
     void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
     void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
-    void onStop() { issueStop(); } // 九宫格松手即停；与族级收集器的停机指令同一份
 
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
@@ -356,9 +347,6 @@ private:
         issueCommands(SqafVocab::startOf(meta), what);
     }
 
-    // 设置型扩展命令的功能码（本卡词汇，魔法码归官邸、UI 不背字节）：复用预置位 set / clear 报文。
-    static constexpr quint8 kSelfCheck = 0xd3;     // 自检开关
-    static constexpr quint8 kAngleRealtime = 0xc8; // 角度实时回传开关（开 = 持续上报，关 = 改为手动查询）
     // 预置位号（输入框范围 1~255 = 数据字节上限，转 quint8 无截断）。
     [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_); }
 

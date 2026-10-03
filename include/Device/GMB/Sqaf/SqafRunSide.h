@@ -103,11 +103,17 @@ enum Direction : quint8
     return makeCommand(0x00, dir, hSpeed, vSpeed);
 }
 
-// 预置位 set/clear（也复用于自检 0xd3 / 角度实时回传 0xc8 等设置型扩展命令：code 传对应功能字）
+// 预置位 set/clear（设置型扩展命令也复用这份报文：见下面两个词，code 传功能字）。
 [[nodiscard]] inline QByteArray buildPresetting(const quint8 code, const bool setFlag)
 {
     return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
 }
+// 本型号的设置型扩展命令（功能字是厂家扩展）：自检开关 0xd3；角度实时回传开关 0xc8（开 = 持续上报，关 = 改为手动查询）。
+[[nodiscard]] inline QByteArray buildSelfCheck(const bool on) { return buildPresetting(0xd3, on); }
+[[nodiscard]] inline QByteArray buildAngleRealtime(const bool on) { return buildPresetting(0xc8, on); }
+// 查询一根轴的当前角（Pelco-D 标准查询词）：应答回经 / 纬帧，由官邸的 decodeStream 解。
+[[nodiscard]] inline QByteArray buildQueryPan() { return makeCommand(0x00, 0x51); }
+[[nodiscard]] inline QByteArray buildQueryTilt() { return makeCommand(0x00, 0x53); }
 } // namespace SqafVocab
 
 // ============================================================

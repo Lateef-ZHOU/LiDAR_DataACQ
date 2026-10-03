@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 #include "Algorithm/Geometry/GimbalModel.h"                     // PanTiltModel（造斗收的目标位形）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
@@ -26,13 +27,14 @@
 
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。四件事：
-//   ① 族口落地 makeMoveCollector：照目标位形造一只**族级收集器**（两轴定位帧，速度取本夹宪法默认值）。
+//   ① 族口落地 makeMoveCollector：照目标位形造一只**族级收集器**（两轴定位帧，速度取本台当前的速度设置
+//      panSpeed_ / tiltSpeed_，出生值才是宪法默认）。
 //      逐轴动作（扇扫 / 循环 / 停止）只走设备页直发，不造斗。
 //   ② 常态灶的解析口 decodeStream：上报**不因有没有 run 而中断**；一帧同报两轴，解一次交出实测位形
 //      （回显与喂斗共用）。换世界角、画图、喂斗归族层与机制层。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
 //      设备的真实行程是协议量程（McztVocab::*AngleMin/Max），成帧时的 *2Code 钳位是最后一道闸。
-//   ④ **设备页分区**：设备连接、设备控制两块各交一份 .qml，见类尾。
+//   ④ **设备页**：显示名 / 副标题，以及设备连接、设备控制两块分区各交一份 .qml，见类尾。
 //
 // **两轴动作逐轴独立**：协议的七档是逐轴的——告警复位、标零、停止在协议表里都分方位 / 俯仰两个
 // 位，上行的 BIT 状态字也分方位告警（10 位）与俯仰告警（11 位）。故动作口都按逐轴意图成帧
