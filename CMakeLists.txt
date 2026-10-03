@@ -30,12 +30,12 @@ set(CMAKE_PREFIX_PATH
 # ============================================================
 # ② 依赖
 # ============================================================
+# 只列 C++ 直接用到的模块。QML 里 import 的 QtQuick.Controls / QtQuick.Dialogs 是引擎按导入路径在运行时装的插件，
+# 与链接无关（Qt 是动态库），样式名也由 Controls/qtquickcontrols2.conf 定，C++ 不碰 QQuickStyle。
 find_package(Qt6 REQUIRED COMPONENTS
         Gui
         Qml
         Quick
-        QuickControls2
-        QuickDialogs2 # QtQuick.Dialogs（PathField 的选文件夹 / 选文件对话框）——只为拖上它那个 QML 插件
 )
 # libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
 find_package(libserialport REQUIRED)
@@ -154,8 +154,6 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
-        Qt6::QuickControls2
-        Qt6::QuickDialogs2
         NPCap::wpcap
         NPCap::Packet
         libserialport::libserialport
