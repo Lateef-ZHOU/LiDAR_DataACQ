@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <vector>
 #include <QObject>
 
 #include "Device/DAQ/Hfnl/HfnlDevice.h"     // 国实卡官邸（具体型号：本层是装配根）
@@ -12,11 +14,12 @@
 // **为什么独立成一处**：设备分族之后编排层只认族基；具体官邸若由编排层自己值持有，每加一个
 // 型号就要改一次编排层——那就是型号污染。
 //
-// **消费者只有工作台**（Workbench）：它把每台设备登记成一页设备页，同时以族基引用（云台 /
-// 采集卡）交给任务页当候选名单——型号名到工作台的那几行登记为止，任务与编排层只见族基。
-// 型号知识合法的落脚点只有三处：本类、工作台的登记、型号自己的设备页分区（.qml）。
+// **出借一律族级**：两张名单（云台 / 采集卡），工作台循环登记成设备页与任务候选，一个型号名都不出现。
+// 型号知识合法的落脚点只有两处：本类、型号夹（含它自己的 .qml）。加一个型号 = 这里挂上一台。
+// 标识（objectName，ASCII，落盘目录名用）与显示名 / 副标题都由各官邸自述，本类只负责造与持有。
 //
 // 五台写死挂载。值持有 + parent=this：QObject 析构时各自先从父链摘除，无双删。
+// 名单次序即合集栏次序：云台在前、采集卡在后。
 // ============================================================
 class DeviceHub final : public QObject
 {
@@ -25,21 +28,16 @@ public:
         : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
           lidarq450_(LidarQGeometry::Geo450x200, this), lidarq640_(LidarQGeometry::Geo640x128, this)
     {
-        // 标识（objectName，ASCII，落盘目录名用）与显示名 / 副标题都由各官邸自述；本类只负责造与持有。
     }
 
-    // ── 出借：一律型号级（工作台登记设备页与任务候选用；族基引用由工作台在登记时取）────
-    [[nodiscard]] SqafDevice &sqaf() noexcept { return sqaf_; }
-    [[nodiscard]] McztDevice &mczt() noexcept { return mczt_; }
-    [[nodiscard]] HfnlDevice &hfnl() noexcept { return hfnl_; }
-    // 国耀卡两种规格按两台设备挂（用户定）：规格是构造期属性，图表尺寸随之定死。
-    [[nodiscard]] LidarQDevice &lidarq450() noexcept { return lidarq450_; }
-    [[nodiscard]] LidarQDevice &lidarq640() noexcept { return lidarq640_; }
+    [[nodiscard]] std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf_, mczt_}; }
+    [[nodiscard]] std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl_, lidarq450_, lidarq640_}; }
 
 private:
-    SqafDevice sqaf_;     // 视强云台
-    McztDevice mczt_;     // 铭辰云台
-    HfnlDevice hfnl_;     // 国实采集卡
+    SqafDevice sqaf_;        // 视强云台
+    McztDevice mczt_;        // 铭辰云台
+    HfnlDevice hfnl_;        // 国实采集卡
+    // 国耀卡两种规格按两台设备挂（用户定）：规格是构造期属性，图表尺寸随之定死。
     LidarQDevice lidarq450_; // 国耀采集卡 450×200
     LidarQDevice lidarq640_; // 国耀采集卡 640×128
 };

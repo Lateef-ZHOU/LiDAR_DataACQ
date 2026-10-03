@@ -48,7 +48,7 @@ class Workbench final : public QObject
 public:
     explicit Workbench(QObject *parent = nullptr) : QObject(parent)
     {
-        // 显示名与副标题由设备自述（DeviceBase::displayName / subtitle），本类只登记。
+        // 名单来自装配根、显示名与副标题由设备自述（DeviceBase::displayName / subtitle）：本类只登记，不见型号名。
         const auto gimbal = [&](GMBDeviceBase &dev)
         {
             addDevice(dev.device());
@@ -59,11 +59,10 @@ public:
             addDevice(dev.device());
             taskPage_.addCard(dev);
         };
-        gimbal(hub_.sqaf());
-        gimbal(hub_.mczt());
-        card(hub_.hfnl());
-        card(hub_.lidarq450());
-        card(hub_.lidarq640());
+        for (GMBDeviceBase &dev : hub_.gimbals())
+            gimbal(dev);
+        for (DAQDeviceBase &dev : hub_.cards())
+            card(dev);
 
         // 任务页：与设备页同列，只是注进去的是任务对象而不是设备。
         pages_ << QVariantMap{

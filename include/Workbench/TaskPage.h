@@ -21,8 +21,8 @@
 
 #include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）
 #include "Device/Base/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
-#include "Task/AcqTask.h"          // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
-#include "Workbench/TaskShape.h"  // 任务形状（罗盘 BeamCompassItem 也按它分支，经 QML 登记进任务页）
+#include "Task/AcqTask.h"          // 任务对象（连同两族族基；形状 → 束数问它 beamsOf）
+#include "Task/TaskShape.h"        // 任务形状（任务按它走、本页按它选、罗盘按它画）
 
 // ============================================================
 // TaskPage — 采集任务页的 **C++ 那一半**（是 QObject，不是界面控件）
@@ -212,23 +212,8 @@ public Q_SLOTS:
         if (save_)
             saveRoot = saveDir_;
 
-        const double el = elevation_;
         runBeams_ = beamCount(); // 束数随"开始"一起快照：右栏的类型运行中还能改，分母不能跟着跑
-        switch (shape())
-        {
-        case TaskShape::Fixed:
-            task_.startFixed(gmb, std::move(picked), az_[0], el, settle_, accum_,
-                             std::move(saveRoot));
-            break;
-        case TaskShape::Cycle:
-            task_.startCycle(gmb, std::move(picked), azimuthList(), el, settle_, accum_,
-                             std::move(saveRoot));
-            break;
-        case TaskShape::Snake:
-            task_.startSnake(gmb, std::move(picked), azimuthList(), el, settle_, accum_,
-                             std::move(saveRoot));
-            break;
-        }
+        task_.start(gmb, std::move(picked), shape(), azimuthList(), elevation_, settle_, accum_, std::move(saveRoot));
         // 协程是立即启动的：拿锁 / 准备失败会当场结束，此时 running() 已是 false，原因在日志里。
         if (task_.running())
         {
@@ -357,7 +342,7 @@ private Q_SLOTS:
         const double el = elevation_;
 
         // 与两版计划同一段代码：世界角 → 位形 → 斗，逐束（RunPlanDetail::layout）。
-        const auto beams = RunPlanDetail::layout(QVector<double>(az_.begin(), az_.begin() + n), el, gmb);
+        const auto beams = RunPlanDetail::layout(azimuthList(), el, gmb);
         for (int i = 0; i < n; ++i)
         {
             azimuthValues_ << az_[i];
@@ -563,10 +548,10 @@ private:
         shapeIndex_ = index;
         refreshPlan(); // 束数跟着变 ⇒ 预览、计划表、罗盘全重算
     }
-    [[nodiscard]] int beamCount() const { return shape() == TaskShape::Fixed ? 1 : FourAxisPlan::kBeams; }
+    [[nodiscard]] int beamCount() const { return AcqTask::beamsOf(shape()); }
 
-    // 进计划的五个角度参数：高度角在前，四个方位角按序在后（下标 0~3 即第 1~4 束）。
-    [[nodiscard]] QVector<double> azimuthList() const { return {az_.begin(), az_.end()}; }
+    // 进计划的方位角：按形状取前 beamCount() 个（定轴只有第 1 束；下标 0~3 即第 1~4 束）。
+    [[nodiscard]] QVector<double> azimuthList() const { return {az_.begin(), az_.begin() + beamCount()}; }
 
     [[nodiscard]] QVariantList azimuthVariants() const { return azimuthValues_; }
     [[nodiscard]] double planElevation() const { return elevation_; }
