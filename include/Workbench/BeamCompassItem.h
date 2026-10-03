@@ -55,12 +55,14 @@ class BeamCompassItem : public QQuickPaintedItem
     Q_PROPERTY(bool slipRing READ slipRing WRITE setSlipRing NOTIFY planChanged) // 只影响轮末那一笔
     // ── 进度 ──
     Q_PROPERTY(int current READ current WRITE setCurrent NOTIFY currentChanged) // −1 = 没在跑
-    // ── 主题（QML 绑 palette.*）──
+    // ── 颜色全从 QML 绑进来：随主题走的五个绑 palette.*，不随主题走的两个绑 Theme 单例 ──
     Q_PROPERTY(QColor gridColor MEMBER grid_ NOTIFY themeChanged)
     Q_PROPERTY(QColor rimColor MEMBER rim_ NOTIFY themeChanged)
     Q_PROPERTY(QColor dimColor MEMBER dim_ NOTIFY themeChanged)
     Q_PROPERTY(QColor inkColor MEMBER ink_ NOTIFY themeChanged)
     Q_PROPERTY(QColor baseColor MEMBER base_ NOTIFY themeChanged)
+    Q_PROPERTY(QColor taskColor MEMBER task_ NOTIFY themeChanged) // 任务色（束、当前站）
+    Q_PROPERTY(QColor badColor MEMBER bad_ NOTIFY themeChanged)   // 够不着的束
 
 public:
     explicit BeamCompassItem(QQuickItem *parent = nullptr) : QQuickPaintedItem(parent)
@@ -104,9 +106,6 @@ protected:
     {
         QPainter &p = *painter;
         p.setRenderHint(QPainter::Antialiasing);
-        const QColor taskColor(154, 91, 19); // 任务色（与草图一致，不随主题走）
-        const QColor bad(191, 58, 58);
-
         const double R = std::min(width(), height()) / 2.0 - 36.0;
         if (R < 40.0)
             return;
@@ -158,7 +157,7 @@ protected:
             return;
 
         const bool ordered = !order_.isEmpty();
-        const QColor col = ordered ? taskColor : bad;
+        const QColor col = ordered ? task_ : bad_;
         const double rp = rOf(elevation_);
         const qsizetype n = azimuths_.size();
         // 顺时针从 fromAz 扫 span 度（Qt 的弧：0° 在三点钟、逆时针为正，单位 1/16°）。
@@ -219,7 +218,7 @@ protected:
         {
             const bool reach = i < reachable_.size() && reachable_[i].toBool();
             const bool now = (i == current_); // 正在走的那一束
-            const QColor bc = reach ? col : bad;
+            const QColor bc = reach ? col : bad_;
             const QPointF q = at(az(i), rp);
             if (now) // 光晕 + 实心：**不另起一支颜色**，免得与"够不着"的红抢语义
             {
@@ -261,5 +260,5 @@ private:
     bool slipRing_ = false;
     int current_ = -1;
 
-    QColor grid_, rim_, dim_, ink_, base_;
+    QColor grid_, rim_, dim_, ink_, base_, task_, bad_;
 };

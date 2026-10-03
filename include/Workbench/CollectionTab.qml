@@ -5,6 +5,7 @@
 // "谁在占用"那行字的事实源只有 DeviceBase::status 一处。
 import QtQuick
 import QtQuick.Controls
+import Lidar
 
 Rectangle {
     id: tab
@@ -23,16 +24,16 @@ Rectangle {
     border.color: tab.current ? palette.mid : "transparent"
     border.width: 1
 
-    // 状态点：任务运行中琥珀；设备被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）
+    // 状态点：任务运行中任务色；设备被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）。三个色取 Theme 单例。
     Rectangle {
         x: 12
         width: 8
         height: 8
         radius: 4
         anchors.verticalCenter: parent.verticalCenter
-        color: tab.status.state === "running" ? "#9A5B13"
-             : tab.status.state === "locked"  ? "#0B7A83"
-             : tab.status.state === "open"    ? "#2B8653"
+        color: tab.status.state === "running" ? Theme.task
+             : tab.status.state === "locked"  ? Theme.locked
+             : tab.status.state === "open"    ? Theme.open
                                               : palette.mid
     }
 

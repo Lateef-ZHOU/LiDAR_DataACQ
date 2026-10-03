@@ -89,6 +89,8 @@ foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
 endforeach()
+# 清单里唯一一条按文件写的属性：Theme 是单例（文件里有 pragma Singleton，qmldir 也得这么登记）。
+set_source_files_properties(include/Controls/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(LiDAR_DataACQ
         URI Lidar
         VERSION 1.0

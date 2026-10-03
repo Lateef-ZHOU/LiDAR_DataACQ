@@ -7,17 +7,18 @@
 //
 //   设置（**全是普通属性**）
 //     elevation / azimuth1..4（读写，NOTIFY planChanged）+ elevationMin/Max、azimuthMin/Max（CONSTANT）
-//     settle / accum（读写）+ 各自的 Min/Max（CONSTANT）
-//     save（读写）    saveDir（读写，url）/ saveDirText（只读，显示用）    log（DeviceLog*）
+//     settle（读写）+ settleMin/Max（CONSTANT）
+//     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
+//     log（DeviceLog*）
+//     落盘（本地 + 预上传）那一半的契约见 SaveSection.qml 头注。
 //
 //   可选设备
-//     shapeOptions  list<string>（CONSTANT）+ shape 读写下标
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
 //     cards         list<{name, picked}> + setCardPicked(i, on)  可多选
 //     两族同形、都不带状态文字（本页不维护设备状态，见 TaskPage.h 类注）
 //
 //   任务形状与计划预览（NOTIFY planChanged）
-//     shape 读写（0 单轴 / 1 循环四轴 / 2 蛇形四轴，与下面那个下拉框的下标一一对应）
+//     shapeOptions  list<string>（CONSTANT）；shape 读写下标，与那个下拉框一一对应（界面不解释下标的含义，只认 beamCount）
 //     beamCount / azimuths / planElevation / reachable / order / slipRing / planHint
 //     planRows  list<{step, worldAz, worldEl, pan, tilt}>，**文字已排好**（界面不猜小数位）
 //
@@ -39,7 +40,7 @@ Item {
     // 宿主（Workbench.qml 的页 Loader）创建时注入
     required property var task
 
-    readonly property bool fourAxis: page.task.shape !== 0
+    readonly property bool fourAxis: page.task.beamCount > 1 // 界面只认束数，不解释形状下标
 
     // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
@@ -69,8 +70,8 @@ Item {
 
                 Label { text: qsTr("波束罗盘"); font.bold: true }
 
-                // **颜色从这儿绑进去**：QQuickItem 没有 QPalette，主题一变绑定自己会跟。
-                // 任务色与"够不着"的红写死在 C++ 里——它们不随主题走。
+                // **颜色从这儿绑进去**：QQuickItem 没有 QPalette，主题一变绑定自己会跟；
+                // 任务色与"够不着"的红不随主题走，从 Theme 单例取（全仓唯一出处）。
                 BeamCompass {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -89,6 +90,8 @@ Item {
                     dimColor: palette.placeholderText
                     inkColor: palette.windowText
                     baseColor: palette.base
+                    taskColor: Theme.task
+                    badColor: Theme.unreachable
                 }
 
                 Label {
@@ -155,8 +158,7 @@ Item {
                                 Layout.fillWidth: true
                                 implicitHeight: row.implicitHeight + 10
                                 // 当前束点一层任务色的淡底（与罗盘同一支色）
-                                color: index === page.task.currentBeam ? Qt.rgba(154 / 255, 91 / 255, 19 / 255, 0.16)
-                                                                       : "transparent"
+                                color: index === page.task.currentBeam ? Qt.alpha(Theme.task, 0.16) : "transparent"
                                 RowLayout {
                                     id: row
                                     anchors.fill: parent
@@ -195,7 +197,7 @@ Item {
                         // ● 运行中是任务色、空闲是灰
                         Label {
                             text: "●"
-                            color: page.task.running ? "#9A5B13" : palette.placeholderText
+                            color: page.task.running ? Theme.task : palette.placeholderText
                         }
                         Label {
                             Layout.fillWidth: true
@@ -209,8 +211,12 @@ Item {
                     Label { Layout.fillWidth: true; text: page.task.deliveredText }
 
                     Name { text: qsTr("拿锁范围") }
-                    Label { Layout.fillWidth: true; text: page.task.scopeText; wrapMode: Text.Wrap }
-                    Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
+                    Label {
+                        Layout.fillWidth: true
+                        text: page.task.scopeText
+                        wrapMode: Text.Wrap
+                        Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
+                    }
 
                     Name { text: qsTr("开始于") }
                     Label { Layout.fillWidth: true; text: page.task.sinceText }
