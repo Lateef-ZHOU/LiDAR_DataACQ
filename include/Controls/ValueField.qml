@@ -10,7 +10,7 @@
 //
 // 于是本族的分工只有两件：
 //   · **校验** ⇒ 全在 `validator`。范围、格式、小数位、IPv4 每段 ≤255 —— 能用校验器表达的
-//     一律交给它，本族**一个判断都不写**。范围的两个数从 C++ 的 CONSTANT 属性流下来，一份账。
+//     一律交给它，本族**一个判断都不写**。范围由使用处绑进来（多数是 C++ 的 CONSTANT 边界），一份账。
 //   · **转换** ⇒ `parseText`，把已经合法的文本变成值。那是取值，不是校验，没有失败支。
 //
 // **严格正则照样打得出来**：QRegularExpressionValidator 对"还能续成合法串"的半截输入返
@@ -30,7 +30,7 @@
 //   · 要拉回来只能命令式地写一笔，而 **QML / JS 这边的赋值才真把绑定弄断**——此后程序改值，
 //     界面再也不跟。
 // 绑也不是、绑了再写也不是，故 text 一律**命令式**地写，共四处，各管一种局面：出生 / value 变了 /
-// 提交完归一 / 半截输入下失焦。
+// 提交完归一 / 半截输入下退出编辑（失焦 / 回车）。
 //
 // **半截输入必须拉回来，而且两条退出路都要管**：用户敲了 `192.168.` 就走，editingFinished
 // 不会发（它只认合法值），框里那串半截货没人管、而 value 还是旧的 —— **显示与事实分叉**。
@@ -54,10 +54,10 @@ import QtQuick
 import QtQuick.Controls
 
 TextField {
-    id: field
+    id: root
 
     // 当前值。**唯一事实源**——界面只读它，不自己攒一份。
-    property var value
+    required property var value
     // 把**已经合法**的文本转成值。没有失败支——校验归 validator。
     property var parseText: function (s) { return s }
     // 值 → 规范文字。
@@ -67,35 +67,34 @@ TextField {
     signal committed(var newValue)
 
     selectByMouse: true
-    horizontalAlignment: TextInput.AlignLeft
 
     // 退出编辑的两条路共用一套"显示拉回真值"。合格时无条件重写也顺带做了归一。
-    function restore() { field.text = field.formatValue(field.value) }
+    function restore() { root.text = root.formatValue(root.value) }
 
     onEditingFinished: {
-        field.committed(field.parseText(field.text))
+        root.committed(root.parseText(root.text))
         // 归一：committed 是同步的，此刻 value 已是最终值（可能被那头钳过）。
         // 顺带把 "45.2" 写成 "45.20"、"AA:BB:…" 写成 "AA-BB-…"。
-        field.text = field.formatValue(field.value)
+        root.text = root.formatValue(root.value)
     }
 
     // 显示卫生（路一）：失焦。
     // **带 !acceptableInput 这一项非加不可**：合格时这一口与 editingFinished 谁先谁后不定，
     // 先跑就会在提交之前把用户刚敲的文本覆盖掉。限定成"只管不合格的"，两者便不可能打架。
-    onActiveFocusChanged: if (!field.activeFocus && !field.acceptableInput) field.restore()
+    onActiveFocusChanged: if (!root.activeFocus && !root.acceptableInput) root.restore()
 
     // 显示卫生（路二）：回车 / 小键盘回车。合格就让开，由 TextField 去发 editingFinished。
-    Keys.onReturnPressed: function (event) { field.onKeyFinish(event) }
-    Keys.onEnterPressed: function (event) { field.onKeyFinish(event) }
-    function onKeyFinish(event) {
-        if (field.acceptableInput) {
+    Keys.onReturnPressed: function (event) { root.finishByKey(event) }
+    Keys.onEnterPressed: function (event) { root.finishByKey(event) }
+    function finishByKey(event) {
+        if (root.acceptableInput) {
             event.accepted = false // 让开：提交归 editingFinished 那一口，此处不重复
             return
         }
         event.accepted = true
-        field.restore()
+        root.restore()
     }
 
-    onValueChanged: if (!field.activeFocus) field.text = field.formatValue(field.value)
-    Component.onCompleted: field.text = field.formatValue(field.value)
+    onValueChanged: if (!root.activeFocus) root.text = root.formatValue(root.value)
+    Component.onCompleted: root.text = root.formatValue(root.value)
 }

@@ -14,9 +14,9 @@
 // ② **只认鼠标 / 触摸**（用户定）：方向键没有"松手"，一步一提交又回到刷屏，故不给焦点
 //    （`focusPolicy: Qt.NoFocus`，键根本到不了它）。滚轮 Qt 默认就不接（`wheelEnabled` 假），
 //    保持不开——滑块住在可滚动的页面里，接了就会把滚到一半的页面截住。
-// ③ **按步长吸附，但不给 stepSize**：FluentWinUI3 只要 stepSize 非零就在轨道上下各画一排刻度
-//    （画 floor(steps)+1 个）——视强 62 格密密麻麻、铭辰 400 格糊成两条实线，两台云台的滑块就
-//    长得不一样。故自己在 onMoved 里吸附，视觉上照样一格一格走。
+// ③ **按步长吸附，但不给 stepSize**：给了 stepSize，FluentWinUI3 只在 (to − from) / stepSize 恰为整数时
+//    在轨道上下各画一排刻度（floor(steps)+1 个）——整数量程的那台会被画得密密麻麻、小数步长的那台压根
+//    不画，两台云台的滑块就长得不一样。故自己在 onMoved 里吸附，视觉上照样一格一格走。
 //
 // 按住期间不把 value 同步回控件，免得跟手抖；松手那一笔收口会补上。
 import QtQuick
@@ -60,6 +60,6 @@ RowLayout {
         text: root.snap(bar.value).toFixed(root.decimals)
         horizontalAlignment: Text.AlignRight
         Layout.preferredWidth: 46
-        font.family: "Consolas" // 纯数字，等宽对齐；不掺中文（中文会回退到宋体）
+        font.family: "Consolas" // 纯数字才用等宽：Consolas 没有中文字形，一掺中文 Qt 就去回退表里捞，捞上来的往往是宋体
     }
 }

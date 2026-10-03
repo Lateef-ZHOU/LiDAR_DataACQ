@@ -1,5 +1,5 @@
-// Theme —— 不随系统主题走的几个颜色，全仓唯一出处（随主题走的一律用 palette.*，不在这儿）。
-// 单例：三份 QML 直接取，罗盘那头也从 QML 绑进去（C++ 里不留任何颜色事实）。
+// Theme —— 工作台的几个状态色 / 任务色的唯一出处（不随系统主题走；随主题走的一律用 palette.*，不在这儿）。
+// 单例：两份 QML 直接取（CollectionTab / TaskPage），罗盘那头也从 TaskPage 绑进去（C++ 里不留颜色事实）。
 pragma Singleton
 import QtQuick
 

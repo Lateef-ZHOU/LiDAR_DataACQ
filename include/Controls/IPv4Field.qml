@@ -7,7 +7,6 @@
 // 少一份跨语言的类型登记，也少一条"两边各有一份解析"的账。
 // 副作用：不收前导零（"192.168.006.010" 打不出来），可以接受。
 import QtQuick
-import QtQuick.Controls
 
 ValueField {
     id: root
@@ -22,6 +21,5 @@ ValueField {
         regularExpression: /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
     }
 
-    formatValue: function (v) { return v === undefined ? "" : String(v) }
-    parseText: function (s) { return s.trim() }
+    formatValue: function (v) { return String(v) }
 }

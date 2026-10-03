@@ -3,7 +3,6 @@
 // 冒号与连字符都收，parseText 规范化成连字符大写——那是格式化，不是校验。
 // 值是字符串，理由同 IPv4Field。
 import QtQuick
-import QtQuick.Controls
 
 ValueField {
     id: root
@@ -11,6 +10,6 @@ ValueField {
     placeholderText: "AA-BB-CC-DD-EE-FF"
     validator: RegularExpressionValidator { regularExpression: /^[0-9A-Fa-f]{2}([:\-][0-9A-Fa-f]{2}){5}$/ }
 
-    formatValue: function (v) { return v === undefined ? "" : String(v) }
-    parseText: function (s) { return s.trim().replace(/:/g, "-").toUpperCase() }
+    formatValue: function (v) { return String(v) }
+    parseText: function (s) { return s.replace(/:/g, "-").toUpperCase() }
 }

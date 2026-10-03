@@ -53,6 +53,6 @@ RowLayout {
         text: Math.round(bar.first.value) + "–" + Math.round(bar.second.value)
         horizontalAlignment: Text.AlignRight
         Layout.preferredWidth: 72
-        font.family: "Consolas"
+        font.family: "Consolas" // 纯数字才用等宽（理由见 SliderField.qml 那句）
     }
 }

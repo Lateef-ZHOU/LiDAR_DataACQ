@@ -19,7 +19,7 @@ RowLayout {
     spacing: 12
     Layout.fillWidth: true
 
-    // 一列：上提示词 + 下框。用法：`FieldStrip { Col { label: "…"; RealField {…} } }`
+    // 一列：上提示词 + 下框。用法：`FieldStrip { FieldStrip.Col { label: "…"; RealField {…} } }`
     component Col: ColumnLayout {
         property alias label: name.text
         default property alias field: slot.data
