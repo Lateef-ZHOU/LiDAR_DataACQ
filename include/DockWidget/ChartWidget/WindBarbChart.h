@@ -509,7 +509,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 class WindBarbChart final : public QObject
 {
     Q_OBJECT
-    // QML 面：只有绘图区一件，怎么摆归 qml/BarbView.qml
+    // QML 面：只有绘图区一件，怎么摆归 BarbView.qml
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
 public:
     explicit WindBarbChart(const WindBarbConfig &cfg, QObject *parent = nullptr)

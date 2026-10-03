@@ -29,7 +29,7 @@ int main(int argc, char *argv[]) {
     // （VTK-targets.cmake 里明写着 Qt6::Widgets），我们这边只声明 Qt6::Gui。
     QGuiApplication app(argc, argv);
     // **中文一律黑体族，别落到宋体去**（用户定）。这一份管 QML 里的素 Text；
-    // Quick Controls 的控件字体另由 qml/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
+    // Quick Controls 的控件字体另由 include/Workbench/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
     // 写成家族表而非单个家族：前面的没装就往后找，最后兜到 Qt 的无衬线默认。
     QFont ui;
     ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"),

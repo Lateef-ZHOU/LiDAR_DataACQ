@@ -33,7 +33,7 @@
 class SqafDevice final : public GMBDevice<SerialHandle>
 {
     Q_OBJECT
-    // ── QML 面：交给自己那两份 .qml（见 qml/Sqaf*.qml）──
+    // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
     // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
     // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
@@ -57,7 +57,7 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(int vSpeed READ vSpeed WRITE setVSpeed NOTIFY vSpeedChanged)
     Q_PROPERTY(int speedMin READ speedMin CONSTANT)
     Q_PROPERTY(int speedMax READ speedMax CONSTANT)
-    // 预置位号：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 预置位号：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(int presetMin READ presetMin CONSTANT)
@@ -248,8 +248,8 @@ private:
     // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制走协程与锁。
     // **但验锁**：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
     // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
-    // **动作对 QML 公开**：那几份 .qml 直接按名调这些槽（qml/SqafConnection.qml / qml/SqafControl.qml
-    // 与族层的 qml/GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
+    // **动作对 QML 公开**：那几份 .qml 直接按名调这些槽（SqafConnection.qml / SqafControl.qml
+    // 与族层的 GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
     // ════════════════════════════════════════════════════════════════════════════
 public Q_SLOTS:
     void onSerialConnect()
@@ -310,11 +310,11 @@ private:
     // 布局个性化下放到 QML；C++ 这头只交身份，顶层 Repeater + Loader 摆，仍然不认识型号。
     [[nodiscard]] QUrl connectionQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/SqafConnection.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafConnection.qml"));
     }
     [[nodiscard]] QUrl controlQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/SqafControl.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml"));
     }
 
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────

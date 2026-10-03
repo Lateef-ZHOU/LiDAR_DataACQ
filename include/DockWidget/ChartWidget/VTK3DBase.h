@@ -414,7 +414,7 @@ private:
 // VTK3DBase — 3D 功率谱：面板 + 控件条的参数（自包含绘图模块，形同 Wind2DChart / WindBarbChart）
 //
 // 一个 QObject：持绘图 item 与四组参数（距离门范围 / 频率范围 / 值域 / 颜色图）；
-// [ 画布 + 控件条 ] 怎么摆在 qml/Spec3DView.qml 里。
+// [ 画布 + 控件条 ] 怎么摆在 Spec3DView.qml 里。
 // 距离门 / 频率范围变了推 setRange，数据到了或值域变了推 setData；范围怎么执行（钳值、按下标转
 // 网格、z 刻度）全在面板。上层只把它造出来、把 worker 的谱信号接到 updateSpectrum。
 //
@@ -496,7 +496,7 @@ public:
 
     // **写口记日志**：记在这儿而不是每个调用点，才漏不掉。
     // 上下界互不交叉那条规矩不在这儿判——两个框的 validator 互相咬住对方的当前值即可
-    // （qml/Spec3DView.qml）。validate 把审查做了，这里就没有第二道。
+    // （Spec3DView.qml）。validate 把审查做了，这里就没有第二道。
     void setValLo(const qlonglong v)
     {
         if (v == valLo_) return;
@@ -539,7 +539,7 @@ public Q_SLOTS:
     // 隐藏期间只记一个脏标志（最近一帧原始谱本来就存在 spec_ 里），切回来按当前参数补推一次。
     // **门控在本层而不是面板**：`QQuickItem::isVisible` 说的是它在场景里可不可见，而整页没显示时
     // 场景压根不渲染——item 自己看不出这件事，dispatch 排的命令会一直攒着。
-    // 可见性由 QML 那层告诉本类（qml/Spec3DView.qml 接 Item::visibleChanged）。
+    // 可见性由 QML 那层告诉本类（Spec3DView.qml 接 Item::visibleChanged）。
     Q_INVOKABLE void setVisibleToUser(const bool visible)
     {
         visible_ = visible;

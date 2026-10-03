@@ -275,7 +275,7 @@ public:
     // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。
     // 怎么摆那一份 QML 也住族层：就一张图，铺满即可。
     [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.item()}; }
-    [[nodiscard]] QUrl chartsQml() final { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalCharts.qml")); }
+    [[nodiscard]] QUrl chartsQml() final { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")); }
 
     // 分区是**族三块**：
     //   · 设备连接   —— 官邸给 URL（串口 / 网口，形制各异）
@@ -284,7 +284,7 @@ public:
     //   · 设备控制   —— 官邸给 URL，只有**这台特有的**动作。
     [[nodiscard]] QList<QUrl> sectionUrls() final
     {
-        return {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/GimbalSection.qml")), controlQml()};
+        return {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")), controlQml()};
     }
 
     // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，

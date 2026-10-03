@@ -18,7 +18,7 @@
 // 两张采集卡仍填 MAC（是否支持 ARP 未确认）。
 //
 // **是 QObject 而不是界面零件**：连接参数是**设备的属性**，不是设备页的零件——设备页可以重建
-// 一百次，网卡选了哪块、填的是哪个 IP 不该跟着没。故由官邸值持有，怎么摆归 qml/PcapCard.qml
+// 一百次，网卡选了哪块、填的是哪个 IP 不该跟着没。故由官邸值持有，怎么摆归 PcapCard.qml
 // （三台网口设备共用那一份）。
 // 本类不认识设备：点"连接"发 connectRequested(当前参数)，官邸在自己的构造体里接到 open；"断开"接 close。
 // ============================================================
@@ -33,8 +33,8 @@ class PcapNetworkCard final : public QObject
     Q_PROPERTY(int networkInterfaceIndex READ networkInterfaceIndex WRITE setNetworkInterfaceIndex NOTIFY
                    networkInterfaceIndexChanged)
     // ── 两个端口：普通 int 属性 + 一对 CONSTANT 的边界 ──
-    // 界面那头用 qml/IntField.qml：范围由 IntValidator 负责，QML 一个判断都不写，C++ 也不写——
-    // **两个边界只有这一处出处**（完整判据见 qml/ValueField.qml 头注）。
+    // 界面那头用 IntField.qml：范围由 IntValidator 负责，QML 一个判断都不写，C++ 也不写——
+    // **两个边界只有这一处出处**（完整判据见 ValueField.qml 头注）。
     // 边界是 **UDP 协议事实**（端口 16 位），不是某台设备的宪法，故就地定义。
     // **NOTIFY 只在真变了时发**：显示的归一由 ValueField 自己在提交后做（它无条件重写一次 text），
     // 不必靠这一口"无条件喊一声"。
@@ -48,7 +48,7 @@ class PcapNetworkCard final : public QObject
 
     // ── 地址三员 ──
     // **交出去的是字符串不是值对象**：IPv4 / MAC 那两个 C++ 值类不下放 QML —— 写口自己解析。
-    // 少一份跨语言的类型登记，也少一条"两边各有一份解析"的账（见 qml/IPv4Field.qml 头注）。
+    // 少一份跨语言的类型登记，也少一条"两边各有一份解析"的账（见 IPv4Field.qml 头注）。
     // 界面那头的校验器是严格正则，所以进到写口的串必然解得开；解不开只可能是 C++ 侧写错了，
     // 那属于编程错误，不做静默兜底（断言）。
     //

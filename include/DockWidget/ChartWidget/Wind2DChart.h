@@ -148,7 +148,7 @@ private:
 class Wind2DChart final : public QObject
 {
     Q_OBJECT
-    // QML 面：只有绘图区一件，怎么摆归 qml/Wind2DView.qml
+    // QML 面：只有绘图区一件，怎么摆归 Wind2DView.qml
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
 public:
     // 值轴量程由型号宪法填来；距离轴量程不收，两块面板各自由门数与门距推。

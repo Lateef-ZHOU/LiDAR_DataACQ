@@ -133,8 +133,8 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/AppConfig.h
 
         # 工作台：合集栏 + 设备页 + 任务页（含 Q_OBJECT，须经 AUTOMOC）
-        ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳是 qml/Workbench.qml）
-        ${CMAKE_SOURCE_DIR}/qml/qtquickcontrols2.conf          # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/Workbench.h      # 整个工作台的 C++ 那一半（外壳是同夹的 Workbench.qml）
+        ${CMAKE_SOURCE_DIR}/include/Workbench/qtquickcontrols2.conf # Quick Controls 的样式与字体（清单里挂一份，改了能看见）
         ${CMAKE_SOURCE_DIR}/include/Workbench/TaskPage.h       # 任务页的 C++ 那一半（值与零件）
         ${CMAKE_SOURCE_DIR}/include/Workbench/BeamCompassItem.h # 波束罗盘（QQuickPaintedItem，QML 里叫 BeamCompass）
         # 网口设备的连接参数（三台网口设备的官邸共用；住设备栈）
@@ -189,11 +189,69 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
 # ============================================================
 # QML 模块
 #
+# **QML 住在它的 C++ 旁边**（用户定）：.qml 是脸、.h 是脑——官邸的两份 .qml 在型号夹里，族层的在
+# 族层，绘图的在绘图件夹，工作台与公共壳在 Workbench。两者的契约（属性名 / 槽名 / URL）只在彼此
+# 之间成立，放一起改才是一处改。
 # **一个扁平模块 `Lidar`，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名
 # 是全局的，子目录里的同名文件（两台云台各一份 ConnectionSection.qml）会撞车；用前缀换取
 # 「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
-# 官邸那几份由 Loader 按 URL 加载（qrc:/qt/qml/Lidar/qml/XxxYyy.qml），公共件按类型名直接用。
+# **资源路径压平**：下面的循环给每份 .qml 设别名 = 裸文件名，于是不管源码住哪个夹，资源里都在
+# qrc:/qt/qml/Lidar/ 这一层——官邸那几份由 Loader 按 URL 加载（qrc:/qt/qml/Lidar/XxxYyy.qml），
+# 公共件按类型名直接用，叶子壳（IntField 用 ValueField 之类）靠同目录隐式导入、不必 import Lidar。
 # ============================================================
+set(LIDAR_QML_FILES
+        # ── 工作台与公共壳（include/Workbench）──
+        include/Workbench/Section.qml       # 可折叠分区
+        # 输入框族（契约与判据写在 ValueField.qml 头注）
+        include/Workbench/FieldRow.qml      # 一行：提示词 + 一个输入框
+        include/Workbench/FieldStrip.qml    # 几个框并排一行，提示词在上
+        include/Workbench/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
+        include/Workbench/BoolField.qml     # 勾选框
+        include/Workbench/ChoiceField.qml   # 下拉框
+        include/Workbench/SliderField.qml      # 单值滑块
+        include/Workbench/RangeSliderField.qml # 双头滑块
+        include/Workbench/IntField.qml      # 整数
+        include/Workbench/RealField.qml     # 实数
+        include/Workbench/IPv4Field.qml     # IPv4（值是字符串）
+        include/Workbench/MacField.qml      # MAC（值是字符串）
+        include/Workbench/PathField.qml     # 本机路径：只读显示 + 浏览（选文件夹 / 选文件），值是 url
+        include/Workbench/LogSection.qml    # 右栏最后一块：本台设备的日志
+        include/Workbench/DevicePage.qml    # 一页：左绘图区、右分区栏
+        include/Workbench/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
+        include/Workbench/SaveSection.qml   # 任务页的「落盘」分区：本地 + 预上传（SFTP）
+        include/Workbench/Workbench.qml     # 外壳：合集栏 + 页面栈（**外壳契约的唯一事实源**写在它的头注）
+        include/Workbench/CollectionTab.qml # 合集栏上的一个标签
+        # ── 设备栈 ──
+        # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）与它的绘图区
+        include/Device/GimbalSection.qml
+        include/Device/GimbalCharts.qml     # 云台族的绘图区（就一张）
+        # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台；值在 PcapNetworkCard.h）
+        include/Device/DeviceBase/PcapCard.qml
+        # 视强云台
+        include/Device/sqafGMB/SqafConnection.qml
+        include/Device/sqafGMB/SqafControl.qml
+        # 铭辰云台
+        include/Device/mcztGMB/McztConnection.qml
+        include/Device/mcztGMB/McztControl.qml
+        # 两张采集卡
+        include/Device/hfnlDAQ/HfnlConnection.qml
+        include/Device/hfnlDAQ/HfnlControl.qml
+        include/Device/hfnlDAQ/HfnlCharts.qml
+        include/Device/lidarqDAQ/LidarQConnection.qml
+        include/Device/lidarqDAQ/LidarQControl.qml
+        include/Device/lidarqDAQ/LidarQCharts.qml
+        # ── 绘图件：每张图自己怎么摆归各自的 View，官邸只负责摆标签页 ──
+        include/DockWidget/ChartWidget/ChartHolder.qml    # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
+        include/DockWidget/ChartWidget/ChartTabs.qml      # 几张图进标签页（标题在这儿给——图表不是控件，没有自己的标题）
+        include/DockWidget/ChartWidget/AngleChartView.qml # 云台角度图（无控件条）
+        include/DockWidget/ChartWidget/Spec3DView.qml     # 3D 功率谱（VTK 画布 + 控件条；主题与可见性也由它推给 C++）
+        include/DockWidget/ChartWidget/Wind2DView.qml     # 风速 | CNR 剖面
+        include/DockWidget/ChartWidget/BarbView.qml       # 风羽图
+)
+foreach(_qml IN LISTS LIDAR_QML_FILES)
+    get_filename_component(_name "${_qml}" NAME)
+    set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
+endforeach()
 qt_add_qml_module(LiDAR_DataACQ
         URI Lidar
         VERSION 1.0
@@ -201,59 +259,13 @@ qt_add_qml_module(LiDAR_DataACQ
         # :/Lidar/… —— 而引擎默认的 QML 导入路径只含 :/qt/qml，于是 import Lidar 找不到、
         # 按 URL 加载也对不上。别赌默认值，钉死。
         RESOURCE_PREFIX "/qt/qml"
-        QML_FILES
-        # 公共件
-        qml/Section.qml       # 可折叠分区
-        # 输入框族（契约与判据写在 ValueField.qml 头注）
-        qml/FieldRow.qml      # 一行：提示词 + 一个输入框
-        qml/FieldStrip.qml    # 几个框并排一行，提示词在上
-        qml/ValueField.qml    # 公共壳：两段式校验 + 提交/复原 + text 不绑定
-        qml/BoolField.qml     # 勾选框
-        qml/ChoiceField.qml   # 下拉框
-        qml/SliderField.qml      # 单值滑块
-        qml/RangeSliderField.qml # 双头滑块
-        qml/IntField.qml      # 整数
-        qml/RealField.qml     # 实数
-        qml/IPv4Field.qml     # IPv4（值是字符串）
-        qml/MacField.qml      # MAC（值是字符串）
-        qml/PathField.qml     # 本机路径：只读显示 + 浏览（选文件夹 / 选文件），值是 url
-        qml/LogSection.qml    # 右栏最后一块：本台设备的日志
-        qml/DevicePage.qml    # 一页：左绘图区、右分区栏
-        qml/TaskPage.qml      # 采集任务页（**任务页 QML 契约的唯一事实源**写在它的头注）
-        qml/SaveSection.qml   # 任务页的「落盘」分区：本地 + 预上传（SFTP）
-        qml/Workbench.qml     # 外壳：合集栏 + 页面栈（**外壳契约的唯一事实源**写在它的头注）
-        qml/CollectionTab.qml # 合集栏上的一个标签
-        # 云台族（两台云台共用的那整块分区「状态与定位」：读数 + 标定 + 两种前往 + 停止）
-        qml/GimbalSection.qml
-        # 网口设备共用的连接表单（铭辰云台 / 国实卡 / 国耀卡三台）
-        qml/PcapCard.qml
-        # 视强云台
-        qml/SqafConnection.qml
-        qml/SqafControl.qml
-        # 铭辰云台
-        qml/McztConnection.qml
-        qml/McztControl.qml
-        # ── 绘图区：每张图自己怎么摆归各自的 View，官邸只负责摆标签页 ──
-        qml/ChartHolder.qml    # 把 C++ 造的绘图 item 挂进场景（只换 parent，不归 QML 删）
-        qml/ChartTabs.qml      # 几张图进标签页（标题在这儿给——图表不是控件，没有自己的标题）
-        qml/AngleChartView.qml # 云台角度图（无控件条）
-        qml/Spec3DView.qml     # 3D 功率谱（VTK 画布 + 控件条；主题与可见性也由它推给 C++）
-        qml/Wind2DView.qml     # 风速 | CNR 剖面
-        qml/BarbView.qml       # 风羽图
-        qml/GimbalCharts.qml   # 云台族的绘图区（就一张）
-        # 两张采集卡
-        qml/HfnlConnection.qml
-        qml/HfnlControl.qml
-        qml/HfnlCharts.qml
-        qml/LidarQConnection.qml
-        qml/LidarQControl.qml
-        qml/LidarQCharts.qml
+        QML_FILES ${LIDAR_QML_FILES}
 )
 
 # Quick Controls 的样式与字体：Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
 # **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
-set_source_files_properties(qml/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
-qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES qml/qtquickcontrols2.conf)
+set_source_files_properties(include/Workbench/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
+qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Workbench/qtquickcontrols2.conf)
 
 # ── 生成启动脚本（自动收集 CMAKE_PREFIX_PATH 下所有 bin 目录）─
 set(DLL_PATHS "")

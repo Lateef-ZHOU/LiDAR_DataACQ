@@ -52,7 +52,7 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
     // 分居两处迟早对不上。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
-    // 累积时间：普通属性 + 一对 CONSTANT 边界，界面用 qml/IntField.qml。
+    // 累积时间：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
     // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
     Q_PROPERTY(int accumSec READ accumSec WRITE setAccumSec NOTIFY accumSecChanged)
     Q_PROPERTY(int accumSecMin READ accumSecMin CONSTANT)
@@ -104,7 +104,7 @@ public:
     {
         return {spec3D_.item(), wind2D_.item(), barb_.item()};
     }
-    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQCharts.qml")); }
+    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")); }
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
@@ -236,11 +236,11 @@ private:
     // ── 本官邸的两块分区 ──────────────────────────────────────
     [[nodiscard]] QUrl connectionQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQConnection.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQConnection.qml"));
     }
     [[nodiscard]] QUrl controlQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/LidarQControl.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQControl.qml"));
     }
 
     // 采集测试协程（只占本卡的锁）：循环采集直到停止。测试没有云台：朝向传空、同步位恒假，触发不了风廓线反演。

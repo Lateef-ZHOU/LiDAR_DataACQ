@@ -42,7 +42,7 @@
 class McztDevice final : public GMBDevice<PcapHandle>
 {
     Q_OBJECT
-    // ── QML 面：交给自己那两份 .qml（见 qml/Mczt*.qml）──
+    // ── QML 面：交给自己那两份 .qml（见 Mczt*.qml）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership，
     // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
     Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
@@ -50,7 +50,7 @@ class McztDevice final : public GMBDevice<PcapHandle>
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
     // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；松手才提交
-    // 那一下归界面（见 qml/SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
+    // 那一下归界面（见 SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
     // **写口验锁**（被任务占用时拒，见 setSpeed）；被拒之后滑块自己弹回原值——那是 SliderField 的收口，
     // 它往滑块上写的那一笔不会再触发提交（Slider 的 moved 只认用户操作）。
     Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
@@ -209,8 +209,8 @@ private:
     // 已连接才放行，被任务占着一律拒并记日志（连停止也拒：任务的停止走任务页）。
     // BIT 状态字：报警 / 解除写进本台日志（decodeStream 里按变化记），不单独显示。
     // ════════════════════════════════════════════════════════════════════════════
-// **动作对 QML 公开**：那两份 .qml 直接按名调这些槽（qml/McztControl.qml 与族层的
-// qml/GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
+// **动作对 QML 公开**：那两份 .qml 直接按名调这些槽（McztControl.qml 与族层的
+// GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
 public Q_SLOTS:
     // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
     // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的
@@ -259,11 +259,11 @@ private:
     // ── 本官邸的两块分区 ────────────────────────
     [[nodiscard]] QUrl connectionQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/McztConnection.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztConnection.qml"));
     }
     [[nodiscard]] QUrl controlQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/McztControl.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztControl.qml"));
     }
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：

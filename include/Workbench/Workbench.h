@@ -15,7 +15,7 @@
 #include "Workbench/TaskPage.h"
 
 // ============================================================
-// Workbench — 整个工作台的 **C++ 那一半**（外壳是 qml/Workbench.qml）
+// Workbench — 整个工作台的 **C++ 那一半**（外壳是 Workbench.qml）
 //
 // 形制与其余各处一致：**C++ 持值与零件，QML 管怎么摆**。
 // 本类持装配根与那一个任务对象，交出两样东西：
@@ -71,14 +71,14 @@ public:
             {QStringLiteral("kind"), QStringLiteral("task")},
             {QStringLiteral("name"), QStringLiteral("采集任务")},
             {QStringLiteral("sub"), QStringLiteral("一台云台 + 多张采集卡")},
-            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/TaskPage.qml"))},
+            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&taskPage_))}}}};
 
         connect(&taskPage_, &TaskPage::runStateChanged, this, &Workbench::refresh);
 
         engine_.setInitialProperties({{QStringLiteral("workbench"), QVariant::fromValue(this)}});
-        engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/Workbench.qml")));
+        engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/Workbench.qml")));
         refresh();
     }
 
@@ -148,7 +148,7 @@ private:
             {QStringLiteral("kind"), QStringLiteral("device")},
             {QStringLiteral("name"), name},
             {QStringLiteral("sub"), sub},
-            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/qml/DevicePage.qml"))},
+            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/DevicePage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{
                  {QStringLiteral("device"), QVariant::fromValue(static_cast<QObject *>(&device))},
