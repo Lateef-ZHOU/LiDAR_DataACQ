@@ -21,8 +21,7 @@ namespace SqafConfig {
     static constexpr int presetMax = 255;   // data 字节上限 0xFF（协议定死）
     static constexpr int speedDefault = 63; // 速度默认 = 协议上限（全速）
     static constexpr int speedMin = 1;
-    static constexpr int speedMax = 63;     // Pelco-D 速度字节上限 0x3F（协议定死，无需"待确认"）
-    static constexpr int speedStep = 1;
+    static constexpr int speedMax = 63;     // Pelco-D 速度字节上限 0x3F（协议定死）
 
     // ── 轴作动范围（°）：限位真身在电机，此处是"这台云台"的数值事实──
     // （**消费者**：官邸交给族层的输入框上下限，与 SqafVocab::withinTravel 的行程检查（超出即不造斗 / 不发）。

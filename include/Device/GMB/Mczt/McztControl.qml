@@ -17,7 +17,7 @@ Section {
 
     Label { text: qsTr("速度"); font.bold: true }
     // **decimals 归界面**（该显示几位小数是看的人的事）；吸附与钳值归 C++ 写口
-    // （协议分辨率 0.1 °/s 是协议的事）；松手才提交归 SliderField（那是"别刷屏"）。
+    // （协议分辨率 speedStep 是协议的事）；松手才提交归 SliderField（那是"别刷屏"）。
     FieldRow {
         label: qsTr("水平速度（°/s）")
         SliderField { Layout.fillWidth: true; decimals: 1
@@ -39,7 +39,7 @@ Section {
     // **C++ 侧零存储**：四个角只在点「扇扫」那一刻被读，故住界面，点按钮时当实参递下去。
     // **两组角的约束正好相反**，这正是不把"范围输入框"抽成一个控件的理由：
     //   · 水平：起点 / 终点互不约束——方位是环面，150° → 30° 是合法的反向扫；
-    //   · 垂直：下限不得高于上限——俯仰不绕圈，两个框的 validator 互相咬住对方的当前值。
+    //   · 俯仰：下限不得高于上限——俯仰不绕圈，两个框的 validator 互相咬住对方的当前值。
     // 上下限四个数直接用族层交出来的行程（就是 McztVocab 那四个常量，一份账）。
     FieldStrip {
         FieldStrip.Col {
@@ -55,7 +55,7 @@ Section {
                         onCommitted: function (v) { panTo.value = v } }
         }
         FieldStrip.Col {
-            label: qsTr("垂直扇扫（°，下限 ~ 上限）")
+            label: qsTr("俯仰扇扫（°，下限 ~ 上限）")
             Layout.preferredWidth: 160
             RealField { id: tiltLo; Layout.fillWidth: true
                         minimum: root.device.tiltMin; maximum: tiltHi.value
@@ -74,13 +74,13 @@ Section {
         columnSpacing: 6
         rowSpacing: 6
         Button { Layout.fillWidth: true; text: qsTr("水平扇扫"); onClicked: root.device.onPanScan(panFrom.value, panTo.value) }
-        Button { Layout.fillWidth: true; text: qsTr("垂直扇扫"); onClicked: root.device.onTiltScan(tiltLo.value, tiltHi.value) }
+        Button { Layout.fillWidth: true; text: qsTr("俯仰扇扫"); onClicked: root.device.onTiltScan(tiltLo.value, tiltHi.value) }
         Button { Layout.fillWidth: true; text: qsTr("水平循环"); onClicked: root.device.onPanRotate() }
         // **这个 disable 不是交互门控**（那条纪律禁的是"按运行状态动态启停"）：俯仰轴**根本没有
         // 循环档**——协议如此，McztTiltMeta 连 rotate() 都没有、
         // 写了当场编不过。摆一个灰的而不是干脆不摆，是为了让人看得见"这一格是空的"，
         // 免得对着三个按钮猜第四个去哪了。
-        Button { Layout.fillWidth: true; text: qsTr("垂直循环"); enabled: false }
+        Button { Layout.fillWidth: true; text: qsTr("俯仰循环"); enabled: false }
     }
     Label {
         text: qsTr("俯仰轴没有循环档（协议不支持）。")

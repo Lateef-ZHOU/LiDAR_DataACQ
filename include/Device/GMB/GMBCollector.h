@@ -39,8 +39,8 @@
 // **时刻用 `steady_clock` 不用 `QDateTime`**：这里量的是**时长**，系统时间被回拨不该让已经停稳的
 // 云台重新开始计时。
 //
-// **为什么单独一个文件而不是并进 GMBDevice.h**：只要收集器的地方（编排层的计划、探针）不必拖进
-// GMBDevice.h 的设备栈与图表；本文件只拉 RunBase + SO3 + chrono。
+// **为什么单独一个文件而不是并进 GMBDevice.h**：只要收集器的地方（编排层的计划）不必拖进
+// GMBDevice.h 的设备栈与图表；本文件只拉 RunBase + GimbalModel + chrono。
 // ============================================================
 class GMBCollector final : public Collector<PanTiltModel>
 {
@@ -101,7 +101,7 @@ private:
     // 判不判齐由 `settled()` 一处答，本口不答。
     // **不收 at**（形参留空名）：本口量的是**时长**（进容差圈后驻留多久），而 at 是墙钟
     // （system_clock），会被 NTP 回拨——已经停稳的云台不该因为系统对了一次时就重新计时。
-    // 拿 at 换来的那点精度（≤ 一个唤醒间隔 ~20 ms）对 500 ms 的驻留判据是噪声，
+    // 拿 at 换来的那点精度（≤ 一个唤醒间隔，GMBDeviceBase::kPcapReadTimeout）对驻留判据（*Config::settleHold）是噪声，
     // 换掉单调钟的免疫力不划算。判据：**量时长用单调钟，记时刻才用墙钟。**
     void onFeed(const PanTiltModel &sample, RxTime) override
     {

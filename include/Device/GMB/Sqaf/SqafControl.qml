@@ -54,7 +54,7 @@ Section {
         }
     }
 
-    // Pelco-D 的速度就是一个字节，步长恒 1、不留小数。
+    // 步长与范围由官邸交（见 SqafDevice.h 速度属性的注）。
     FieldRow {
         label: qsTr("水平速度")
         SliderField { Layout.fillWidth: true
@@ -63,7 +63,7 @@ Section {
                       onCommitted: function (v) { root.device.hSpeed = v } }
     }
     FieldRow {
-        label: qsTr("垂直速度")
+        label: qsTr("俯仰速度")
         SliderField { Layout.fillWidth: true
                       from: root.device.speedMin; to: root.device.speedMax
                       value: root.device.vSpeed

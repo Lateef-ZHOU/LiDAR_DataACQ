@@ -8,7 +8,7 @@
 
 // ============================================================
 // McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：两轴意图（meta）+ 意图 → 指令的自由函数。
-// 官邸单独住 McztDevice.h（分家理由同族内三家：重依赖只挂官邸一侧）。
+// 官邸单独住 McztDevice.h（分家理由同另外三个型号夹：重依赖只挂官邸一侧）。
 //
 // **本文件没有收集器**（用户定）：云台族的收集器是族级具体类 `GMBCollector`（持目标位形 + 容差 +
 // 驻留时长 + 启动 / 停机指令 + 时限，判"到位 + 驻留"），不分型号。型号只管"意图怎么变成字节"——
@@ -43,7 +43,7 @@
 // 不可能留着上一轮的残值。
 //
 // **槽位谓词仍然要用**（`usesSpeed/usesStart/usesEnd`）：成帧写零的依据是**协议表**，不是
-// "0.0 恰好编成 0"。两者今天结论一致（各 *2Code 都是无偏移线性），但前者是规范、后者是巧合。
+// "0.0 恰好编成 0"（为什么见 buildFrame 里写零那句）。
 class AxisMeta
 {
 public:
@@ -127,7 +127,7 @@ protected:
 
 // ── 意图 → 指令：McztVocab 的运行侧延伸（自由函数）──────────
 // 词汇表（McztVocab.h）只认协议常量与码、不认 meta；本段认 meta，故住运行侧、在 meta 之后重开同一命名空间。
-// 三处共用：设备页直发、官邸造斗时交给族级收集器、字节级探针。
+// 两处共用（设备页直发、官邸造斗时交给族级收集器），都经 startOf。
 namespace McztVocab
 {
 // 两份意图 → 30 字节 UDP 载荷。
@@ -149,7 +149,7 @@ namespace McztVocab
     p[DownTiltCmdOff] = static_cast<quint8>(tilt);
 
     // 用不到的槽位写零：判据来自**协议表**（哪个命令带哪几个数据），不看 meta 里存了什么。
-    // 具名口已保证残值不存在，但担保写零的仍是协议表——规范优先于巧合。
+    // 具名口已保证残值不存在，但担保写零的仍是协议表——规范优先于巧合（今天两者结论一致：各 *2Code 都是无偏移线性）。
     qToBigEndian<quint16>(usesSpeed(pan) ? PanSpeed2Code(pm.speed()) : quint16{0}, p + DownPanSpeedOff);
     qToBigEndian<quint32>(usesStart(pan) ? PanAngle2Code(pm.start()) : quint32{0}, p + DownPanAngle1Off);
     qToBigEndian<quint32>(usesEnd(pan) ? PanAngle2Code(pm.end()) : quint32{0}, p + DownPanAngle2Off);

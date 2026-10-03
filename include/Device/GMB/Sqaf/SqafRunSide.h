@@ -45,7 +45,7 @@ enum Direction : quint8
     LeftDown = 0x14,
     Left = 0x04,
     LeftUp = 0x0c,
-    Stop = 0x00 // 九宫格中心键，复用 buildStop
+    Stop = 0x00 // 无方向：SqafMoveMeta 在 Angle 档的占位值（停机走 buildStop，不经本枚举）
 };
 
 // ── 角↔码（TX 说 / RX 听在此对望）──────────────
@@ -98,8 +98,6 @@ enum Direction : quint8
 // 方向位"的转换，没换来简洁。用不到的那一轴速度由调用方给 0（各方向键就地写明，见官邸的方向键槽）。
 [[nodiscard]] inline QByteArray buildMove(const Direction dir, const quint8 hSpeed, const quint8 vSpeed)
 {
-    if (dir == Stop)
-        return buildStop(); // 九宫格中心键：速度多少都不动，退回标准停机词
     return makeCommand(0x00, dir, hSpeed, vSpeed);
 }
 
@@ -133,8 +131,8 @@ struct SqafMoveMeta
 
     // ── Mode::Angle ──
     // 目标两轴角（云台系，°），两个具名 double，不用 `PanTiltModel`（用户定：位形模型是给任务编排的
-    // 通用接口，官邸内部不必用它——只为发两个数不必先摆一台位形再判空）。位形只在任务接口（官邸
-    // makeMoveCollector）处出现。参考系靠字段名说话：本 meta 只在云台系里用，世界角进不来。
+    // 通用接口，官邸内部不必用它——只为发两个数不必先摆一台位形再判空）。位形只在族口（makeMoveCollector /
+    // issueGoTo / decodeStream）处出现，meta 内部不用。参考系靠字段名说话：本 meta 只在云台系里用，世界角进不来。
     double pan = 0.0;
     double tilt = 0.0;
 
@@ -151,8 +149,8 @@ struct SqafMoveMeta
 // 两处共用：设备页直发、官邸造斗时交给族级收集器。
 namespace SqafVocab
 {
-// 意图在不在本云台行程内：定位档目标在宪法作动范围内（水平 0~360°、俯仰 0°~90°），方向连动两轴速度不超
-// Pelco-D 上限。组包程序有义务检查数据是否超限。
+// 意图在不在本云台行程内：定位档目标在宪法作动范围内（SqafConfig 的 pan / tilt Min / Max），方向连动两轴速度不超
+// Pelco-D 上限（SqafConfig::speedMax）。组包程序有义务检查数据是否超限。
 [[nodiscard]] inline bool withinTravel(const SqafMoveMeta &m)
 {
     if (m.mode == SqafMoveMeta::Mode::Angle)

@@ -41,7 +41,6 @@ inline constexpr int DownPanAngle2Off = 10;
 inline constexpr int DownTiltSpeedOff = 14;
 inline constexpr int DownTiltAngle1Off = 16;
 inline constexpr int DownTiltAngle2Off = 20;
-inline constexpr int DownReservedOff = 24; // 3 字节预留，恒零
 inline constexpr int DownChecksumOff = 27;
 inline constexpr int DownTailOff = 28;
 

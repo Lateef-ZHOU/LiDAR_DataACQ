@@ -24,12 +24,11 @@ Section {
 
     // ── 实时角度：**四个读数并排一行**（用户定：右栏够宽，别占两行）──
     // 四列等宽，每列「上名目 + 下读数」。
-    // 读数用等宽字体（数位对齐）。**只在纯数字处用**：Consolas 没有中文字形，一掺中文 Qt 就去
-    // 回退表里捞，捞上来的往往正是宋体——日志那块因此不指定等宽（见 LogSection.qml）。
+    // 读数用等宽字体（数位对齐），**只在纯数字处用**（为什么见 SliderField.qml 那句）；日志那块因此不指定等宽（见 LogSection.qml）。
     component Readout: Label {
         color: palette.placeholderText
         Layout.fillWidth: true
-        Layout.preferredWidth: 64 // 等宽平分只要求各列**彼此相等**，不要求谎称只要 10 像素——虚报会让上层算出的最小宽度偏小
+        Layout.preferredWidth: 64 // 等宽平分，别虚报（理由见 FieldStrip.qml 头注）
         elide: Text.ElideRight
     }
     component ReadoutValue: Label {
@@ -57,7 +56,7 @@ Section {
     }
 
     Connections {
-        target: root.device ? root.device.angleChart : null
+        target: root.device.angleChart
         function onAppended(t, p, ti, az, el) {
             pan.text = root.fmt(p)
             tilt.text = root.fmt(ti)

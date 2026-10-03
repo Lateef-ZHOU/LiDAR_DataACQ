@@ -132,7 +132,7 @@ public:
     [[nodiscard]] static int speedMin() { return SqafConfig::speedMin; }
     [[nodiscard]] static int speedMax() { return SqafConfig::speedMax; }
     void setHSpeed(const int v) { if (setSpeed(hSpeed_, v, QStringLiteral("水平速度"))) Q_EMIT hSpeedChanged(); }
-    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("垂直速度"))) Q_EMIT vSpeedChanged(); }
+    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("俯仰速度"))) Q_EMIT vSpeedChanged(); }
     [[nodiscard]] int preset() const noexcept { return preset_; }
     [[nodiscard]] static int presetMin() noexcept { return SqafConfig::presetMin; }
     [[nodiscard]] static int presetMax() noexcept { return SqafConfig::presetMax; }
@@ -341,7 +341,9 @@ private:
     {
         if (!SqafVocab::withinTravel(meta))
         {
-            log().post(what + QStringLiteral("：超出本云台行程（水平 0~360°、俯仰 0°~90°、速度 ≤ 63），未下发"));
+            log().post(what + QStringLiteral("：超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
+                                .arg(SqafConfig::panMin).arg(SqafConfig::panMax).arg(SqafConfig::tiltMin)
+                                .arg(SqafConfig::tiltMax).arg(SqafConfig::speedMax));
             return;
         }
         issueCommands(SqafVocab::startOf(meta), what);
@@ -353,7 +355,7 @@ private:
     void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
         issue(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed},
-              QString("方向运动（水平速度 %1，垂直速度 %2）").arg(hSpeed).arg(vSpeed));
+              QString("方向运动（水平速度 %1，俯仰速度 %2）").arg(hSpeed).arg(vSpeed));
     }
 
     // ── 分区里的设置（值由本类保管，界面读写属性）──

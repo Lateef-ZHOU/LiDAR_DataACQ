@@ -201,12 +201,12 @@ private:
     // ════════════════════════════════════════════════════════════════════════════
     // 设备页：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
-    //   · 设备控制 —— 两个速度、水平扇扫 / 垂直扇扫 / 水平循环、停止。
+    //   · 设备控制 —— 两个速度、水平扇扫 / 俯仰扇扫 / 水平循环、停止。
     //     （前往云台角 / 前往世界角 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
     // **两轴动作按逐轴意图直接成帧**（McztVocab::buildFrame 是自由函数，不造斗），逐轴独立：动一根轴时
     // 另一根给 Hold。成帧前一律查行程（withinTravel，与造斗同一道）。
     // **水平扇扫用起点 / 终点两个独立输入，不用区间输入**（用户定）：10→50 与 50→10 扫的是互补的两段
-    // （经过 0° 那段与不经过的那段），区间输入会把它们当成同一段。垂直扇扫没有绕回问题，用区间输入。
+    // （经过 0° 那段与不经过的那段），区间输入会把它们当成同一段。俯仰扇扫没有绕回问题，用区间输入。
     // **动作一律直发**（用户定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
     // 命令（包括停止）打断，测试阶段要的正是这个。任务里的自动控制走协程与锁。
     // **但验锁**：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
@@ -228,7 +228,7 @@ public Q_SLOTS:
     void onStopMotion() { stopMotion(); }
 
     // 起点 / 终点**不互相约束**：方位是环面，150° → 30° 是合法的反向扫。
-    // （垂直扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
+    // （俯仰扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
     void onPanScan(const double from, const double to)
     {
         issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold(),
@@ -242,7 +242,7 @@ public Q_SLOTS:
     void onTiltScan(const double lower, const double upper)
     {
         issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_),
-              QString("垂直扇扫 %1° ~ %2°").arg(lower, 0, 'f', 2).arg(upper, 0, 'f', 2));
+              QString("俯仰扇扫 %1° ~ %2°").arg(lower, 0, 'f', 2).arg(upper, 0, 'f', 2));
     }
 
 private:
