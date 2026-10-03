@@ -33,7 +33,7 @@
 //   ② 回代：R_base = 平均_i( R_meas_i · (R_gimbal_i·R_offset)ᵀ )，求和后投影回 SO(3)。
 //
 // ⚠ **本类不判「激励够不够」**：俯仰只抬几度时第二个方向淹在读数噪声里，R_offset 绕主轴那一圈由
-// 噪声说了算，而残差照样很小。够不够由流程保证（云台族基 GMBDeviceBase::kCalibTiltExcite* 把激励角限在 30°~60°）。
+// 噪声说了算，而残差照样很小。够不够由流程保证（云台族基 GMBDeviceBase::kCalibTiltExcite* 限住激励角）。
 // 量级（合成数据：手机贴歪约 6°，读数噪声方位 0.5°、倾角 0.1°，四点隔点抬俯仰）——地基姿态的误差
 // 均值：抬 40° 约 0.26°、抬 15° 约 0.45°、抬 5° 约 1.2°；只转水平约 5°（即手机绕水平轴贴歪的量）。
 // 方位读数的噪声到 3°（手机罗盘的实际水平）时，抬 40° 四点约 1.3°——瓶颈在罗盘，不在算法。
@@ -91,11 +91,11 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
     {
         const Vec3 a = SO3::logRotation(Rm[i].transpose() * Rm[i + 1]);
         const Vec3 b = SO3::logRotation(Rg[i].transpose() * Rg[i + 1]);
-        const double pairs[3] = {b.x(), b.y(), b.z()};
-        const double cols[3] = {a.x(), a.y(), a.z()};
-        for (int r = 0; r < 3; ++r)
+        const double bv[3] = {b.x(), b.y(), b.z()};
+        const double av[3] = {a.x(), a.y(), a.z()};
+        for (int r = 0; r < 3; ++r) // M += b·aᵀ（外积累加）
             for (int c = 0; c < 3; ++c)
-                M(r, c) += pairs[r] * cols[c];
+                M(r, c) += bv[r] * av[c];
     }
     // 补秩（道理见文件头 ①）：M += cof(M) / ‖M‖。余因子阵的第 i 行 = M 另外两行的叉积（轮换序）。
     {

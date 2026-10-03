@@ -229,9 +229,9 @@ private:
                         const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
         const auto measured = moved[0].collector->measured();                               // 斗 → 实测位形
-        const auto pose = measured ? gmb.worldOf(*measured) : std::optional<WorldModel>{}; // 位形 → 世界朝向
+        const auto world = measured ? gmb.worldOf(*measured) : std::optional<WorldModel>{}; // 位形 → 世界朝向
         for (const auto &o : framed)
-            o.dev.consume(lock, o.collector, pose, saveRoot,
+            o.dev.consume(lock, o.collector, world, saveRoot,
                           AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);
     }
 

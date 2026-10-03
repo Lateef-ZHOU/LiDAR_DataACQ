@@ -26,8 +26,7 @@
 // 而世界方位角升序 ≠ 云台水平角升序，安装一旋转圆序就被转了相位）。将来要自动排，归官邸。
 // **遍历顺序与同步位不在这儿**——那是任务的形状，归协程体的走法（AcqTask::nextBeam / syncAt）。
 //
-// 约定（与 SO3 / SiteCalibration 各算法一致）：ENU(东,北,天)；世界系方位角(真北顺时针,°)、
-// 高度角(°)；云台系水平角 pan 顺时针(俯视)增、俯仰角 tilt 抬头为正。
+// 参考系与符号约定见 WorldModel / PanTiltModel 的类注，本文件不复述。
 // ============================================================
 
 namespace RunPlanDetail
@@ -39,7 +38,7 @@ namespace RunPlanDetail
         std::shared_ptr<const GMBCollector> collector;
     };
 
-    // 两版计划与任务页的计划预览共用的一步（**同一段代码**，用户定）：逐束换位形 → 按输入顺序逐束造斗。
+    // 计划与任务页的计划预览共用的一步（**同一段代码**，用户定）：逐束换位形 → 按输入顺序逐束造斗。
     // **本函数自己不做任何几何**：它只把 UI 的输入形状（一批方位角 + 一个共用高度角）翻译成
     // 设备族口收得下的形状，剩下的全是设备族的事。每束都算到底、不在第一个失败处停：预览要逐束标出
     // 哪一束够不着。
@@ -82,8 +81,7 @@ public:
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_; }
-    [[nodiscard]] int size() const noexcept { return static_cast<int>(targets_.size()); }
-    // 第 i 束那只斗（i ∈ [0, size())，按输入顺序）。遍历顺序归协程体。
+    // 第 i 束那只斗（i ∈ [0, 束数)，按输入顺序）。遍历顺序归协程体。
     [[nodiscard]] const std::shared_ptr<const GMBCollector> &operator[](const int i) const
     {
         return targets_[i];

@@ -1,5 +1,4 @@
 #pragma once
-#include <algorithm>
 #include <cmath>
 
 #include "Algorithm/Geometry/Matrix.h" // LinAlg::Vec3 / Mat3 + 线性代数底座
@@ -13,9 +12,9 @@
 //     只发生在内核门口一处，且内存里存的值人能读。
 //   · 弧度 = SO(3) 内核的实现细节，**绝不外逃**：仅 expmap / logRotation 及局部 trig 吃 / 吐弧度，
 //     它们在自己首 / 末行换算（`D2R` = deg→rad 进门、`R2D` = rad→deg 出门）。`D2R` / `R2D` /
-//     `DEG_TO_RAD` / `kPi` 就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点：GimbalModel.h 的
-//     toOrientation / intrinsicXYZ / PanTiltModel::fromOrientation、WindProfile、SiteCalibration 的
-//     残差输出、风羽图画箭头处。各是一次门口换算，无泄漏。
+//     `DEG_TO_RAD` / `kPi` / `qDegreesToRadians` 就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点：
+//     GimbalModel.h 的 toOrientation / intrinsicXYZ / PanTiltModel::fromOrientation、WindProfile、
+//     SiteCalibration 的残差输出、风羽图画箭头处、罗盘画束位处（BeamCompassItem）。各是一次门口换算，无泄漏。
 //   · 铁律：任何函数若需弧度，就地换、就地用、就地换回，**不得把弧度写进关节值或跨模块传递**。
 // ════════════════════════════════════════════════════════════
 
@@ -25,7 +24,7 @@
 // 线代是通用设施（LinAlg），旋转是其应用，独立成类、脱离 LinAlg。SO3 本体 IS-A 旋转矩阵
 // （朝向矩阵即内部状态），把"复合 / 求逆"做成方法；Wrap360 / SO(3) 流形工具
 // （expmap / nearestRotation / logRotation）作静态方法。**"作动量↔朝向"的换算不在这里——它依赖装配，
-// 交给 GimbalModel**（见 GimbalModel.h，本类只管"朝向本身"，与具体装配无关）。ENU：方位真北顺时针、高度抬头为正。
+// 交给 GimbalModel**（见 GimbalModel.h，本类只管"朝向本身"，与具体装配无关）。
 //
 // 声明与定义分开：类内只留声明 + 一行式平凡成员，复杂 inline 定义集中在类外（仍 header-only，单文件）。
 // ============================================================
@@ -40,14 +39,14 @@ public:
     // Mat3 构造**——随手给个 Mat3 未必正交,而 inverse()=转置、各种复合都依赖"本体恒正交"这条不变量
     // (否则转置≠逆、复合脱离 SO(3))。裸 Mat3→SO3 仅作私有,供已知正交的内部复合包装(见末尾)。
     [[nodiscard]] static SO3 exp(const LinAlg::Vec3 &rotvec) { return SO3(expmap(rotvec)); }       // 轴角(旋量/四元数同源)→旋转
-    [[nodiscard]] static SO3 fromApprox(const LinAlg::Mat3 &m) { return SO3(nearestRotation(m)); } // 近似/带噪阵→最近旋转(Higham)
+    [[nodiscard]] static SO3 fromApprox(const LinAlg::Mat3 &m) { return SO3(nearestRotation(m)); } // 近似/带噪阵→最近旋转(Higham)；不查奇异 / 反射，调用方先自检（SiteCalibration 以 det 把关）
 
     [[nodiscard]] SO3 inverse() const { return SO3(transpose()); } // 本体恒正交 → 转置即逆
     // 复合保型（左乘）：旋转不可交换，顺序固定。转方向沿用基类 Mat3::operator*(Vec3)。
     [[nodiscard]] SO3 operator*(const SO3 &o) const { return SO3(LinAlg::Mat3::operator*(o)); }
     [[nodiscard]] LinAlg::Vec3 operator*(const LinAlg::Vec3 &v) const { return LinAlg::Mat3::operator*(v); }
 
-    // 角度回绕到 [0, 360)（通用工具，UI 联动 / 各换算共用）。
+    // 角度回绕到 [0, 360)（各反解收尾用）。
     [[nodiscard]] static double Wrap360(double deg)
     {
         deg = std::fmod(deg, 360.0);
@@ -104,7 +103,7 @@ inline LinAlg::Mat3 SO3::nearestRotation(const LinAlg::Mat3 &M)
     return R;
 }
 
-// 旋转对数（SO(3) → so(3)）：axis·angle 向量（弧度）。角 0 → 零向量；角近 π 轴向不可靠。
+// 旋转对数（SO(3) → so(3)）：axis·angle 向量（弧度）。角 0 → 零向量；角 = π 时退化为零向量（轴向与模长一起丢），近 π 轴向不可靠。
 inline LinAlg::Vec3 SO3::logRotation(const LinAlg::Mat3 &R)
 {
     double cosA = (R(0, 0) + R(1, 1) + R(2, 2) - 1.0) * 0.5;

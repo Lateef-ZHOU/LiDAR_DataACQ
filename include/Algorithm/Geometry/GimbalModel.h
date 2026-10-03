@@ -17,10 +17,10 @@
 // Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max] + **当前作动值**（°）
 //
 // 把"轴向"、"这根轴能转多少"、"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，
-// 正向不变）。范围判定（contains，含浮点容差）在此收口——"这根轴够不够得着"是关节自己的知识，
-// 上层不得另设硬编码限位。
+// 正向不变）。范围判定（contains，含浮点容差）在此收口——"这根轴够不够得着"是关节自己的知识；
+// 设备行程另归官邸（见 PanTiltModel 类注），模型层不在关节范围之外再设限位。
 //
-// **关节自带当前值**，于是**模型实例就是一个位姿**——`WorldModel` 的实例是一个世界朝向，
+// **关节自带当前值**，于是**模型实例就是一个位形**——`WorldModel` 的实例是一个世界朝向，
 // `PanTiltModel` 的实例是这台云台的一个位形。参考系由类型说，长度由构造口保证；作动量不另装
 // 一袋裸 double 满世界传（那样"这袋数是谁的、长度对不对"无人知晓，传反了编译器也不响）。
 // ============================================================
@@ -42,7 +42,7 @@ public:
     // 摆到这个值；越界即拒（返 false，本轴不动）。
     // **外人实际上调不到它**：拿到关节的唯一途径是 `GimbalModel::axis()`，而那口返 const&，
     // 非 const 成员无从调起。靠 const 而不靠 friend（本仓不用 friend）——位形的合法性
-    // 是**整台**模型的不变量，逐轴乱写会摆出半只位姿，故对外只开整台那一口。
+    // 是**整台**模型的不变量，逐轴乱写会摆出半只位形，故对外只开整台那一口。
     bool moveTo(const double deg)
     {
         if (!contains(deg))
@@ -53,13 +53,13 @@ public:
 
 private:
     static constexpr double kEps = 1e-6; // 浮点噪声容差（trig/矩阵链路的舍入）
-    double min_ = 0.0;
-    double max_ = 360.0;
+    double min_;
+    double max_;
     double value_ = 0.0;
 };
 
 // ============================================================
-// GimbalModel — 一台云台的**一个位姿**（关节列表，每根关节自带当前值）：位形 ↔ 朝向
+// GimbalModel — 一台云台的**一个位形**（关节列表，每根关节自带当前值）：位形 ↔ 朝向
 //
 // 定朝向需「轴序 / 内外旋 / 符号」约定——本质是把每根关节的（带符号）单位轴向按复合顺序排成一串。
 // 关节列表**就是模型的核心数据**，轴数即表长、不写死；每个 Joint 自带作动范围。指数积(PoE)/旋量：
@@ -79,10 +79,10 @@ private:
 //     `QMetaType::fromType<T>` 会探测"此型别可否相等比较"，它顺着基类找到这个声明、认定可行、
 //     再实例化，然后在 `std::equal` 里硬错（`Joint` 没有 `operator==`）。典型的 SFINAE 逃逸：
 //     探测看得见声明、看不见体，一旦承诺就无从退回。
-// 私有继承本可封门，但本仓库不用私有继承；私有持有一举两清。代价是自己开两扇**只读**门
-// （axisCount / axis）。
+// 私有继承本可封门，但本仓库不用私有继承；私有持有一举两清。代价是自己开一扇**只读**门
+// （axis）。
 //
-// 「两个模型间换算」（世界 ↔ 云台）**不做成成员**——它是两台模型 + 一个安装位姿的关系，不属于
+// 「两个模型间换算」（世界 ↔ 云台）**不做成成员**——它是两台模型 + 一个安装朝向的关系，不属于
 // 任一模型；就是几行 SO3 复合（`toOrientation` / `inverse` / `fromOrientation`），住在持有安装标定的
 // 云台族基（GMBDeviceBase::gimbalOf / worldOf）。
 // ============================================================
@@ -92,11 +92,10 @@ public:
 
     // 轴数 / 第 i 根关节（**只读**）。外部客户：界面的角度输入框拿世界系那两根轴的作动范围当上下限
     // （云台族与任务页的 azimuthMin() 等）。写入口一概不开：关节表是构造期就定下的事实。
-    [[nodiscard]] std::size_t axisCount() const noexcept { return joints_.size(); }
     [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
 
-    // **本位姿**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
-    // **无参**：位形就在自己身上。两个位姿就是两个对象，换算写成
+    // **本位形**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
+    // **无参**：位形就在自己身上。两个位形就是两个对象，换算写成
     //     mounting.toOrientation().inverse() * worldTarget.toOrientation()
     [[nodiscard]] SO3 toOrientation() const;
 
@@ -106,18 +105,18 @@ public:
     // **为什么是静态而不是虚**：它要**返自身的具体型**，而协变返回不认值、也不认 optional；
     // 做成虚口就只能返基类指针，调用方再 `static_cast` 下行一次——那次转型恒真却写在每个调用点上，
     // 还白搭一次堆分配。而调用点（云台族基的 gimbalOf / worldOf）全都静态知道自己要哪型，没有
-    // 一个真走擦除。副作用是好的：本类没有虚函数，位姿是被到处按值造的东西，省下的是每个实例
+    // 一个真走擦除。副作用是好的：本类没有虚函数，位形是被到处按值造的东西，省下的是每个实例
     // 一个 vptr。
 
 protected:
     explicit GimbalModel(std::vector<Joint> joints) : joints_(std::move(joints)) {}
-    // **非虚 + protected**：本类一个虚函数都没有，而位姿从不经基类指针删除（它们是被按值造、
+    // **非虚 + protected**：本类一个虚函数都没有，而位形从不经基类指针删除（它们是被按值造、
     // 按值传的东西）。protected 顺带封死 `delete (GimbalModel *)p`——同 Collector / GMBDeviceBase。
     ~GimbalModel() = default;
 
     // 摆到这组作动量（供各子类的具名构造口 at() 与反解 fromOrientation() 末行收尾）。
-    // **要么整台摆成，要么一根不动**：先逐轴验范围，全过了才写——半摆成的位姿是一个谎。
-    // 长度必须恰好等于轴数：短一截就是"没说那根轴去哪"，那不是位姿。
+    // **要么整台摆成，要么一根不动**：先逐轴验范围，全过了才写——半摆成的位形是一个谎。
+    // 长度必须恰好等于轴数：短一截就是"没说那根轴去哪"，那不是位形。
     [[nodiscard]] bool moveTo(const std::vector<double> &act)
     {
         if (act.size() != joints_.size())
@@ -130,9 +129,18 @@ protected:
         return true;
     }
 
-    // 正交轴通用提取（供正交轴子类的 fromOrientation 复用，非正交轴子类不用它）：把关节轴补成正交
-    // U∈SO(3)（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。
-    // 子类按自身轴数截断即作动量。
+    // 极点带宽：|cos θ₂| ≤ kPoleCos 按"光指着极点"收。intrinsicXYZ 与 PanTiltModel::fromOrientation 同用这一个数。
+    // **带宽取 ±0.1°，不是"正好 90°"**（用户定）：严格的 90° 谁也到不了——浮点会丢精度，设备更有误差。
+    // 落在带内就按极点收，换来的是读数**稳定**：带外 0.05° 处俯仰动一点方位就甩几十度。
+    // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(带宽)；
+    // 指向误差不超过 2·sin(带宽) ≈ 0.2°，且只发生在"光已经指着天顶"的时候）。
+    // **带宽该盖住"水平电机误差投到光束上的那个量"**（实机定标）：铭辰下单天顶时水平差 0.11°，
+    // 光束离云台自身极点 28°，投影后 0.11°·sin(28°) ≈ 0.05° —— 光就停在距天顶 0.05° 处。带宽取 0.05°
+    // 恰好卡在边界上、时灵时不灵，故取 0.1° 留一倍余量。换设备（水平精度不同）就该重算这个数。
+    static constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°) = cos(89.9°)
+
+    // 三轴正交内旋提取（供 WorldModel::fromOrientation 用；双轴 PanTiltModel 另有闭式，非正交轴子类不用它）：
+    // 把关节轴补成正交 U∈SO(3)（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。
     [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;
 
     // 关节基下的朝向 E = UᵀRU（U = orthoBasis）：在 E 里第 i 根关节就是第 i 根坐标轴，双轴位形即 E = Rx(θ₁)·Ry(θ₂)。
@@ -183,14 +191,7 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 {
     constexpr double R2D = 180.0 / SO3::kPi;
-    // **带宽取 ±0.1°，不是"正好 90°"**（用户定）：严格的 90° 谁也到不了——浮点会丢精度，设备更有误差。
-    // 落在带内就按极点收，换来的是读数**稳定**：带外 0.05° 处俯仰动一点方位就甩几十度。
-    // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(带宽)；
-    // 指向误差不超过 2·sin(带宽) ≈ 0.2°，且只发生在"光已经指着天顶"的时候）。
-    // **带宽该盖住"水平电机误差投到光束上的那个量"**（实机定标）：铭辰下单天顶时水平差 0.11°，
-    // 光束离云台自身极点 28°，投影后 0.11°·sin(28°) ≈ 0.05° —— 光就停在距天顶 0.05° 处。带宽取 0.05°
-    // 恰好卡在边界上、时灵时不灵，故取 0.1° 留一倍余量。换设备（水平精度不同）就该重算这个数。
-    constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°) = cos(89.9°)
+    // 极点带宽 kPoleCos（基类 protected 常量，选值理由见它的声明处）。
     const LinAlg::Mat3 E = jointBasis(R);
     const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2)); // sin θ₂
     const double c2 = std::hypot(E(0, 0), E(0, 1));                             // |cos θ₂|
@@ -276,8 +277,8 @@ public:
 // 后果是半个环面装不进来（实测俯仰 92° 换不出世界角）。同理别另开"正向定义域 ±180"、别把翻滚压成
 // bool 隐藏轴（两极会出现两种表示）。
 //
-// **设备行程不在这儿**：某台云台够不够得着由**官邸**按协议定、造斗 / 组包时查（MCZT 俯仰 −2°~+92°、
-// sqaf 0°~90°），与本类的范围互不抄数（用户定："小解耦"）。发给电机的最后一道闸仍是
+// **设备行程不在这儿**：某台云台够不够得着由**官邸**按协议定、造斗 / 组包时查（McztVocab::TiltAngleMin/Max、
+// SqafConfig::tiltMin/Max），与本类的范围互不抄数（用户定："小解耦"）。发给电机的最后一道闸仍是
 // `McztVocab::*2Code` 里的钳位。
 //
 // **反解 `fromOrientation`：朝向 → 位形**（闭式，见函数注）。像集内精确（含两极）；像集外（如带安装
@@ -334,8 +335,7 @@ public:
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
         constexpr double R2D = 180.0 / SO3::kPi;
-        // 带宽同 intrinsicXYZ（±0.1°，见那里的长注）：命令路径上同样不该让 pan 在天顶附近乱甩。
-        constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°)：|cos t| 低于它按两极处理
+        // 极点带宽同 intrinsicXYZ（基类 kPoleCos）：命令路径上同样不该让 pan 在天顶附近乱甩。
         PanTiltModel m;
         const LinAlg::Mat3 E = m.jointBasis(R);
         const double s = E(0, 2);                      // sin t
