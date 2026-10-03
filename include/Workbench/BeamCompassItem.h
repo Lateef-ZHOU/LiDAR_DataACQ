@@ -16,33 +16,7 @@
 #include <QtMath>
 #include <qqmlintegration.h>
 
-// 任务形状（与任务页「类型」下拉框的下标一一对应）。
-// 住在这里而不是任务页：罗盘的画法按形状分支，而它是本文件里唯一认识这个枚举的消费者。
-enum class TaskShape
-{
-    Fixed, // 单轴
-    Cycle, // 循环四轴
-    Snake, // 蛇形四轴
-};
-
-// 档位 → 人话。**与枚举同住**（同串口档位与颜色图的口径）：「有哪些档」与「这档叫什么」是
-// 同一件知识，分居两处迟早对不上——名字若写死在 qml 的字面量数组里，加一种形状就得改两处、
-// 还跨语言。下标即枚举值，界面交下来的就是它。
-[[nodiscard]] inline QString toString(const TaskShape v)
-{
-    switch (v)
-    {
-    case TaskShape::Fixed: return QStringLiteral("单轴");
-    case TaskShape::Cycle: return QStringLiteral("循环四轴");
-    case TaskShape::Snake: return QStringLiteral("蛇形四轴");
-    default: return {};
-    }
-}
-
-[[nodiscard]] inline QStringList taskShapeNames()
-{
-    return {toString(TaskShape::Fixed), toString(TaskShape::Cycle), toString(TaskShape::Snake)};
-}
+#include "Task/TaskShape.h" // 罗盘的画法按形状分支
 
 // ============================================================
 // BeamCompassItem —— 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。

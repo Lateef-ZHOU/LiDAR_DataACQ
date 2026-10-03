@@ -9,7 +9,7 @@
 #include <QThread>
 #include <QUrl>
 
-#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/DAQ/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
 #include "Device/DAQ/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>

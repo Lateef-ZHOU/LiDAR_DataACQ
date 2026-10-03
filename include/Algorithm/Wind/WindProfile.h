@@ -5,8 +5,8 @@
 #include <span>
 #include <QVector>
 
-#include "Algorithm/RangeGate.h"
-#include "Algorithm/SO3.h"
+#include "Algorithm/Wind/RangeGate.h"
+#include "Algorithm/Geometry/GimbalModel.h"
 
 // ============================================================
 // WindProfile — 多波束径向风反演风廓线

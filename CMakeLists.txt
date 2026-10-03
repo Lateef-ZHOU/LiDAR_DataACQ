@@ -151,17 +151,21 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/include/Chart/ChartTicks.h    # 取刻度的公用零件（同上；基类不解析 double）
 
         # Task（编排层：任务对象与计划；协程库 DeviceCoro 住 Device/Base/——它是设备栈的调用面，编排只是消费者）
+        ${CMAKE_SOURCE_DIR}/include/Task/TaskShape.h # 任务形状枚举（叶子头：任务页与罗盘共用，不拖设备栈）
         ${CMAKE_SOURCE_DIR}/include/Task/RunPlan.h
         ${CMAKE_SOURCE_DIR}/include/Task/AcqTask.h
 
-        # Algorithm（按服务拆分的算法集）
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/Matrix.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/SO3.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/GaussFit.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/RadialWind.h    # 谱 → 逐门径向风速 / CNR（零型号知识，两卡共用）
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/RangeGate.h     # 距离门下标 → 斜距（风廓线与剖面图共用的唯一一处换算）
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/WindProfile.h
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/SiteCalibration.h
+        # Algorithm：两个题材各一夹，风 → 几何单向依赖
+        # Geometry/ 几何底座：LinAlg ← SO3 ← 云台位形模型 / 站点标定
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry/Matrix.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry/SO3.h           # 朝向对象 + 流形工具 + 角量单位契约
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry/GimbalModel.h   # Joint / GimbalModel / WorldModel / PanTiltModel
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry/SiteCalibration.h
+        # Wind/ 谱 → 风：GaussFit ← RadialWind；RangeGate ← WindProfile
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind/GaussFit.h
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind/RadialWind.h    # 谱 → 逐门径向风速 / CNR（零型号知识，两卡共用）
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind/RangeGate.h     # 距离门下标 → 斜距（风廓线与剖面图共用的唯一一处换算）
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind/WindProfile.h
 )
 
 # ============================================================

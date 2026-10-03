@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QString>
 
-#include "Algorithm/SO3.h"       // WorldModel（朝向的那一半）
+#include "Algorithm/Geometry/GimbalModel.h"       // WorldModel（朝向的那一半）
 #include "Device/DAQ/DAQCollector.h" // 本族收集器标签（斗的那一半）
 
 // ============================================================

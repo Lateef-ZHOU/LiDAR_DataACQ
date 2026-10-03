@@ -7,7 +7,7 @@
 #include <QtEndian> // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 
-#include "Algorithm/SO3.h"                  // PanTiltModel（造斗收的目标位形）
+#include "Algorithm/Geometry/GimbalModel.h"                  // PanTiltModel（造斗收的目标位形）
 #include "AppConfig.h"                      // 串口连接默认值
 #include "Device/Handle/SerialHandle.h" // 连接机制 SerialHandle
 #include "Device/GMB/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）

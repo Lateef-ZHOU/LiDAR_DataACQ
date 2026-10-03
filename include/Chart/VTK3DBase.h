@@ -29,7 +29,7 @@
 #include <vtkUnsignedLongLongArray.h>
 #include <vtkWarpScalar.h>
 
-#include "Algorithm/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
+#include "Algorithm/Geometry/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
 #include "Chart/ColorMap.h"
 
 // ============================================================

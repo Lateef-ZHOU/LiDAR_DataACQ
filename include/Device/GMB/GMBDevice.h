@@ -9,7 +9,7 @@
 #include <QQuickItem> // 图表 item 的 QML 面（chartItems）
 #include <QUrl>
 
-#include "Algorithm/SO3.h"                // WorldModel / GimbalModel（位姿即模型实例）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/GMB/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
@@ -219,7 +219,7 @@ protected:
 
 public:
     // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
-    // 行程由官邸按协议定、族基不抄数（见 SO3.h 的「设备行程不在这儿」），所以只能从这儿递进来。
+    // 行程由官邸按协议定、族基不抄数（见 GimbalModel.h 的「设备行程不在这儿」），所以只能从这儿递进来。
     // `anglePoints` = 角度图的环长（驻留点数上限）。**官邸按自己的协议常量算好递进来**
     // ——窗 ÷ 回显间隔，两台云台差 50 倍（铭辰 10 ms → 12000，视强 500 ms → 240）。
     // 族层只管把它转交给图，不认识那个公式：走的是与 panMin/panMax 同一条路，型号把算好的

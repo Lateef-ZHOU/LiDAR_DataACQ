@@ -10,8 +10,8 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Algorithm/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
-#include "Algorithm/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
+#include "Algorithm/Wind/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
+#include "Algorithm/Wind/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
 
 // ============================================================
 // AcqSaver.h — **采集卡族共同语言**里的落盘：三类与型号无关的产物各一条例程 + 路径格式化。

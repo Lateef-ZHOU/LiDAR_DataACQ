@@ -10,7 +10,7 @@
 #include <QString>
 #include <QVector>
 
-#include "Algorithm/RangeGate.h" // 门下标 → 斜距（与风廓线共用的唯一一处换算）
+#include "Algorithm/Wind/RangeGate.h" // 门下标 → 斜距（与风廓线共用的唯一一处换算）
 #include "ChartTicks.h"
 #include "SeriesChart.h"
 

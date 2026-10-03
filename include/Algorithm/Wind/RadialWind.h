@@ -6,7 +6,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Algorithm/GaussFit.h"
+#include "Algorithm/Wind/GaussFit.h"
 
 // ============================================================
 // RadialWind — 功率谱 → 逐距离门的径向风速 + CNR

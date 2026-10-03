@@ -6,7 +6,7 @@
 #include <QByteArray>
 #include <QList>
 
-#include "Algorithm/SO3.h"             // PanTiltModel（目标 / 实测位形；distance）
+#include "Algorithm/Geometry/GimbalModel.h"             // PanTiltModel（目标 / 实测位形；distance）
 #include "Device/Base/RunBase.h" // Collector<FeedT> 契约基类
 
 // ============================================================

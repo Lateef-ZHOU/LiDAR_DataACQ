@@ -18,10 +18,10 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "Algorithm/SO3.h"               // WorldModel（输入角的定义域 + 预览下单）
+#include "Algorithm/Geometry/GimbalModel.h"               // WorldModel（输入角的定义域 + 预览下单）
 #include "Device/Base/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
 #include "Task/AcqTask.h"          // 任务对象（连同两族族基与 FourAxisPlan::kBeams）
-#include "Workbench/BeamCompassItem.h"   // TaskShape（罗盘按形状分支，枚举住在那儿）
+#include "Task/TaskShape.h"       // 任务形状（罗盘 BeamCompassItem 也按它分支，经 QML 登记进任务页）
 
 // ============================================================
 // TaskPage — 采集任务页的 **C++ 那一半**（是 QObject，不是界面控件）

@@ -8,9 +8,9 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedLongLongArray.h>
 
-#include "Algorithm/RadialWind.h"           // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
-#include "Algorithm/SO3.h"                  // WorldModel（本束的世界朝向，编排层已换好）
-#include "Algorithm/WindProfile.h"          // 多波束 → 风廓线（算法层，同样与国实卡共用）
+#include "Algorithm/Wind/RadialWind.h"           // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
+#include "Algorithm/Geometry/GimbalModel.h"                  // WorldModel（本束的世界朝向，编排层已换好）
+#include "Algorithm/Wind/WindProfile.h"          // 多波束 → 风廓线（算法层，同样与国实卡共用）
 #include "Device/DAQ/AcqSaver.h"            // 族级落盘：功率谱 / 径向风 / 风廓线
 #include "Device/DAQ/DAQWorker.h"               // 族级帧处理契约（兼投递锚点）
 #include "Device/DAQ/LidarQ/LidarQRunSide.h" // 运行侧：常量 + 形状 + 收集器

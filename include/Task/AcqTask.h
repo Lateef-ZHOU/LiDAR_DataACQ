@@ -10,7 +10,7 @@
 #include <QString>
 #include <QVector>
 
-#include "Algorithm/SO3.h"                // WorldModel（consume 的朝向那一半）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/DAQ/AcqSaver.h"          // sessionDir（落盘目录由本层算好交 consume）
 #include "Device/DAQ/DAQDevice.h"             // DAQDeviceBase（族级设备口）
 #include "Device/Base/DeviceCoro.h" // DeviceCoro / LockRequest / HeldLock / RunAwaiter / SleepAwaiter

@@ -5,8 +5,8 @@
 #include <QList>
 #include <QVector>
 
-#include "Algorithm/SO3.h"         // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
-#include "Algorithm/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
+#include "Algorithm/Geometry/GimbalModel.h"         // WorldModel（世界朝向即一台三正交轴虚拟云台的位姿）
+#include "Algorithm/Wind/WindProfile.h" // kBeams（一组反演用几束——束数的唯一事实源）
 #include "Device/GMB/GMBDevice.h"      // GMBDeviceBase::gimbalOf / collectorFor（换算、造斗都归设备族）
 
 // ============================================================

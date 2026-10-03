@@ -7,7 +7,7 @@
 #include <QString>
 #include <QStringList>
 
-#include "Algorithm/SO3.h"                     // PanTiltModel（造斗收的目标位形）
+#include "Algorithm/Geometry/GimbalModel.h"                     // PanTiltModel（造斗收的目标位形）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/GMB/GMBDevice.h"                  // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
