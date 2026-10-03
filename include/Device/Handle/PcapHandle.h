@@ -15,7 +15,7 @@
 //   + ARP 学习）。采集卡族的东西不在本文件、也不在本目录——见族层 Device/DAQ/。
 // 本文件里一个 Device 都没有，装的全是 Handle：「Device」专指设备族（GMBDevice / DAQDevice）
 // 与官邸。通用行为在 Handle<>（HandleBase.h），本文件具体类很薄故合并一文件。
-// NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（界面下拉的轻量入口，不拖设备栈重依赖）。
+// NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（协议词汇独立成头，不拖设备栈重依赖）。
 // 本层对界面零认知：连断由官邸接到 Device 的 open / close。
 // ============================================================
 
@@ -66,7 +66,6 @@ public:
                deviceMAC == o.deviceMAC && hostPort == o.hostPort && devicePort == o.devicePort &&
                readTimeout == o.readTimeout && kernelBufferBytes == o.kernelBufferBytes;
     }
-    bool operator!=(const PcapParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
@@ -83,7 +82,7 @@ struct ArpState
 };
 
 // ============================================================
-// PcapConn — 网口连接对象（pcap_t 是 C 不透明类型装不下字段，仿 SerialConn 包一层）。
+// PcapConn — 网口连接对象（pcap_t 是 C 不透明类型装不下字段，故包一层：资源 + 删除器一个小类，与 SerialConn 同形）。
 // 三类数据定型——并发契约写进类型：
 //   ① 设备指针 const（拆解知识唯一住删除器 close = pcap_close + delete）；
 //   ② 构建器参数 const = 整份 PcapParams（connOpen 一次性拷入，onRX/onTX 取材于
@@ -114,7 +113,7 @@ struct PcapConn
 
 // ============================================================
 // PcapHandle — 网口协议栈具体类：conn 四口（机制）+ RX/TX 两裁决（政策）+ ARP 学习，
-// 本官邸零可变成员（学习态全在 conn->arp）。
+// 本类零可变成员（学习态全在 conn->arp）。
 // BPF 谓词衍生归本类：唯一消费者 = connOpen 的 pcap_compile，组装知识随消费点。
 // ARP 探测：onTX 遇对端 MAC 未知即 CAS 暂存报文 + 借 Encode 支发探测（sendto 语义：受理
 // 挂起）；Reply 支一次 exchange 学 MAC + 摘挂起，补发借 Reject 机制出线——派生类零自发送。

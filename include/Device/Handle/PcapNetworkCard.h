@@ -11,7 +11,7 @@
 // ============================================================
 // PcapNetworkCard — 网口设备的**连接参数**（网卡 + 两端 IPv4 / 端口 + 可选的设备 MAC）
 //
-// **住 PcapHandle 旁**：三台网口设备的官邸共用（国实卡、国耀卡、铭辰云台）。默认值随型号不同，
+// **住 PcapHandle 旁**：四台网口设备的官邸共用（三种型号：国实卡、国耀卡两规格、铭辰云台）。默认值随型号不同，
 // 由官邸把宪法里书写形的常量传入，本类自己解析（坏常量即编程错误，在本类断言）。
 // **设备 MAC 可选**：传空 = 设备支持完整 ARP，界面不出这一行、连接参数交全零 MAC，由 PcapHandle 的
 // ARP 学习补上（对端 MAC 未知时先暂存报文、发 ARP 请求，应答回来再补发）。铭辰云台即此；
@@ -19,7 +19,7 @@
 //
 // **是 QObject 而不是界面零件**：连接参数是**设备的属性**，不是设备页的零件——设备页可以重建
 // 一百次，网卡选了哪块、填的是哪个 IP 不该跟着没。故由官邸值持有，怎么摆归 PcapCard.qml
-// （三台网口设备共用那一份）。
+// （四台网口设备共用那一份）。
 // 本类不认识设备：点"连接"发 connectRequested(当前参数)，官邸在自己的构造体里接到 open；"断开"接 close。
 // ============================================================
 class PcapNetworkCard final : public QObject
@@ -59,9 +59,6 @@ class PcapNetworkCard final : public QObject
     Q_PROPERTY(bool hasDeviceMAC READ hasDeviceMAC CONSTANT)
     Q_PROPERTY(QString deviceMAC READ deviceMAC WRITE setDeviceMAC NOTIFY deviceMACChanged)
 public:
-    static constexpr int kPortMin = 0;
-    static constexpr int kPortMax = 65535;
-
     // readTimeout / kernelBufferBytes = 读取政策（见 PcapParams 那两员）：**按设备族定的常量，
     // 不是用户参数** —— 故只原样揣着往 PcapParams 里塞，不出 Q_PROPERTY、不上界面。
     // **两个地址与 MAC 收书写形的字符串**，在这里解析。**政策跟着字段走**：「宪法里写错了就是
@@ -80,12 +77,6 @@ public:
     {
     }
 
-    // 网卡表首用时枚举一次、静态缓存：插拔要重开程序才看得见。
-    [[nodiscard]] static const QList<NetworkInterfaceInfo> &interfaces()
-    {
-        static const QList<NetworkInterfaceInfo> kList = availableInterfaces();
-        return kList;
-    }
     [[nodiscard]] static QStringList networkInterfaceOptions()
     {
         QStringList l;
@@ -220,13 +211,23 @@ Q_SIGNALS:
     void disconnectRequested();
 
 private:
+    static constexpr int kPortMin = 0;
+    static constexpr int kPortMax = 65535;
+
+    // 网卡表首用时枚举一次、静态缓存：插拔要重开程序才看得见。
+    [[nodiscard]] static const QList<NetworkInterfaceInfo> &interfaces()
+    {
+        static const QList<NetworkInterfaceInfo> kList = availableInterfaces();
+        return kList;
+    }
+
     int networkInterfaceIndex_ = 0; // 表可能为空；空表时不会被用来取值（见 requestConnect）
     IPv4 hostIPv4_;
     int hostPort_;
+    IPv4 deviceIPv4_;
+    int devicePort_;
     std::optional<MAC> deviceMAC_; // 空 = 设备支持完整 ARP，界面不填
     const std::chrono::milliseconds readTimeout_; // 读取政策：族级常量，原样透传
     const int kernelBufferBytes_;
-    IPv4 deviceIPv4_;
-    int devicePort_;
     const std::function<void(const QString &)> showMsg_; // 写口自己记日志（见 report）
 };

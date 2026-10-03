@@ -30,8 +30,7 @@
 //      （explicit(QByteArray)）→ 读口按消费价值现取；
 //   ②′ Filter——BPF 过滤器值对象：谓词 = 帧种的第三面（构造 = TX 组包、读章 = RX 甄别、
 //      谓词 = 内核预滤，三面共用同一批偏移/枚举/定长）；
-//   ③ NetworkInterfaceInfo + availableInterfaces——UI 组合框的轻量入口（UI 不该为一个
-//      数据结构拖进设备栈）。
+//   ③ NetworkInterfaceInfo + availableInterfaces——网卡表的词汇，与协议词汇同住、不拉线程。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -92,7 +91,7 @@ class IPv4 : public QByteArray
 public:
     static constexpr int Size = 4; // 定长唯一声明点（ARP 的 PLEN 即此值）
 
-    IPv4() : QByteArray(Size, '\0') {} // 0.0.0.0 = 未设（成员/容器缺省态可判 isNull）
+    IPv4() : QByteArray(Size, '\0') {} // 0.0.0.0 = 未设
 
     // 四字节序列收编——定长由调用现场自证，checked 兜底。
     explicit IPv4(QByteArray bytes) : QByteArray(checked(std::move(bytes))) {}
@@ -121,12 +120,6 @@ public:
     {
         const auto *b = reinterpret_cast<const unsigned char *>(constData());
         return QString::asprintf("%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
-    }
-
-    [[nodiscard]] bool isNull() const
-    {
-        static const QByteArray kNull(Size, '\0'); // 零值静态常量化（同 MAC）
-        return *this == kNull;
     }
 
 private:
@@ -162,8 +155,8 @@ public:
     Filter() = default; // 恒真谓词（无约束）：& 的单位元 / | 的吸收元——any 字段的机制底座
 
     // ── 字节谓词原语：帧内 [offset, offset + 宽) 的大端值 == value → "ether[off:size] = 0x…"。
-    // BPF 三宽（1/2/4）即三个数值重载的签名本身，字宽分派交给重载决议——枚举调用点
-    // qToUnderlying 落到底型宽的重载；值对象经 QByteArray 基类引用落到序列版（贪心拆段）。
+    // BPF 的 1 / 2 字节宽即两个数值重载的签名本身，字宽分派交给重载决议——枚举调用点
+    // qToUnderlying 落到底型宽的重载；值对象经 QByteArray 基类引用落到序列版（贪心拆段，4 字节段在那儿自己拼）。
     // 三宽是 cBPF 指令集的硬边界（32 位累加器机，加载仅 BPF_B/H/W——[off:size] 超 4 是
     // pcap_compile 语法错），非风格选择：方言的 ether host 编译后同样拆段，方言只是把拆段
     // 藏进编译器。
@@ -175,11 +168,6 @@ public:
     [[nodiscard]] static Filter match(const int offset, const quint16 value)
     {
         return Filter(QStringLiteral("ether[%1:2] = 0x%2").arg(offset).arg(value, 0, 16));
-    }
-
-    [[nodiscard]] static Filter match(const int offset, const quint32 value)
-    {
-        return Filter(QStringLiteral("ether[%1:4] = 0x%2").arg(offset).arg(value, 0, 16));
     }
 
     [[nodiscard]] static Filter match(const int offset, const QByteArray &value) // 序列版：4/2/1 贪心拆段
@@ -400,18 +388,6 @@ public:
 
     // RX 收编口：kindOf 甄别为 ARPRequest 后整帧入座（case 标签即类型担保），四元组经读口现取。
     explicit ARPRequest(QByteArray frame) : ARPPacket(std::move(frame)) {}
-
-    // 内核预滤谓词（叶口，公开）：Op::Request 章自盖，其余全字段透传 any-able（谓词不做 TX
-    // 构造的语义压缩——广播/置零是构造必然事实，匹配与否是调用点的业务自由度）。
-    [[nodiscard]] static Filter matchRequest(const std::optional<MAC> &etherDst = {},
-                                             const std::optional<MAC> &etherSrc = {},
-                                             const std::optional<MAC> &senderMAC = {},
-                                             const std::optional<IPv4> &senderIP = {},
-                                             const std::optional<MAC> &targetMAC = {},
-                                             const std::optional<IPv4> &targetIP = {})
-    {
-        return matchARP(Op::Request, etherDst, etherSrc, senderMAC, senderIP, targetMAC, targetIP);
-    }
 };
 
 // ------------------------------------------------------------
@@ -436,17 +412,6 @@ public:
 
     // RX 收编口：kindOf 甄别为 ARPReply 后整帧入座（学习项 = sender 二元组，经读口现取）。
     explicit ARPReply(QByteArray frame) : ARPPacket(std::move(frame)) {}
-
-    // 内核预滤谓词（叶口，公开）：Op::Reply 章自盖，其余全字段透传 any-able。
-    [[nodiscard]] static Filter matchReply(const std::optional<MAC> &etherDst = {},
-                                           const std::optional<MAC> &etherSrc = {},
-                                           const std::optional<MAC> &senderMAC = {},
-                                           const std::optional<IPv4> &senderIP = {},
-                                           const std::optional<MAC> &targetMAC = {},
-                                           const std::optional<IPv4> &targetIP = {})
-    {
-        return matchARP(Op::Reply, etherDst, etherSrc, senderMAC, senderIP, targetMAC, targetIP);
-    }
 };
 
 // ------------------------------------------------------------
@@ -570,13 +535,9 @@ public:
     // RX 收编口：kindOf 甄别为 UDPDatagram 后整帧入座（case 标签即类型担保）。
     explicit UDPDatagram(QByteArray frame) : IPv4Packet(std::move(frame)) {}
 
-    // 载荷双读口：
-    //   · body：常规版，mid 即深拷贝语义——独立寿命，随处安全；
-    //   · bodyView：视图版，fromRawData 零拷贝——寿命随源帧字节，仅同步消费场景；收藏原样
-    //     字节者须自深拷。
-    //   两口返回皆 const（读口产物禁写申告：对返回临时量的非 const 访问 [detach 隐藏拷贝]
-    //   编译期封死；prvalue 直构返回槽保证省略照旧，COW 下弃 move 只费一次引用计数）。
-    [[nodiscard]] const QByteArray body() const { return mid(kBodyOffset, bodyLen()); }
+    // 载荷读口 bodyView：fromRawData 零拷贝——寿命随源帧字节，仅同步消费场景；收藏原样字节者须自深拷。
+    //   返回 const（读口产物禁写申告：对返回临时量的非 const 访问 [detach 隐藏拷贝] 编译期封死；
+    //   prvalue 直构返回槽保证省略照旧，COW 下弃 move 只费一次引用计数）。
 
     [[nodiscard]] const QByteArray bodyView() const
     {
@@ -705,7 +666,7 @@ enum class FrameKind
 }
 
 // ------------------------------------------------------------
-// NetworkInterfaceInfo — 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip；UI 组合框专用）
+// NetworkInterfaceInfo — 网卡设备信息（pcapDeviceName 为身份键 + 描述作 tooltip）
 // ------------------------------------------------------------
 class NetworkInterfaceInfo
 {
@@ -716,7 +677,6 @@ public:
     MAC macAddress;
 
     bool operator==(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName == ifaceInfo.pcapDeviceName; }
-    bool operator!=(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName != ifaceInfo.pcapDeviceName; };
 };
 
 // 设备枚举（对仗 availablePorts [SerialProtocol.h]）：GetAdaptersAddresses 列网卡，仅收

@@ -1,5 +1,5 @@
-// PcapCard —— 网口设备的连接表单。三台网口设备（铭辰云台 / 国实卡 / 国耀卡）共用，
-// 对应 C++ 那头同样三台共用的 PcapNetworkCard（它只持值，不是控件）。
+// PcapCard —— 网口设备的连接表单。四台网口设备（铭辰云台 / 国实卡 / 国耀卡两规格）共用，
+// 对应 C++ 那头同样四台共用的 PcapNetworkCard（它只持值，不是控件）。
 //
 // **设备 MAC 可选**：传空 = 这台支持完整 ARP，界面就不出这一行（由 PcapHandle 的 ARP 学习补）
 // ——那一行的 visible 绑 net.hasDeviceMAC。

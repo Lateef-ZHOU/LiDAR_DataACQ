@@ -10,7 +10,7 @@
 
 // ============================================================
 // RunBase.h — 一次 run 的词汇底座：一个契约基类（Collector）+ 配套机制词
-// （DoneFn<C> 完成回调 / DeviceLock 锁令牌 / CollectorLike 钉扣 / NoWatchdogMs）。
+// （DoneFn<C> 完成回调 / DeviceLock 锁令牌 / CollectorFamily 族内判据 / CollectorLike 钉扣 / NoWatchdogMs）。
 // 与邻居分层：HandleBase.h = 连接层契约，本文件 = 运行层契约，DeviceBase.h = 设备层实现，
 // DeviceCoro.h = 协程编排层。
 //

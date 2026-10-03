@@ -166,6 +166,9 @@ protected:
     // bool-only：参数不随信号走。
     virtual void connectionChanged(bool connected) = 0;
 
+    const DeviceLog &log_; // 连接过程消息出口 = 本台设备的日志（子类实时反馈的合法出口：const 数据；post 跨线程安全）
+
+private:
     // 连接参数 = 休眠种子，只有 run() / start() 被允许碰它（QThread 的 run() 签名塞不进
     // 参数——params_ 就是把参数走私进 run() 的唯一通道，不是通用状态仓库）：
     //   · 写者 = start [主]（门卫保证改动期 worker 未启动）；
@@ -174,14 +177,10 @@ protected:
     //     活值（如 ARP 学到的对端 MAC）绝不写回，否则重连判据被污染。
     // policy（onRX/onTX）不碰 params_——它们取材于 conn。故本成员**私有**（读写者恒是本层
     // 的 start / run 二人，派生类一次都不碰；protected 只放 const 数据）。
-
-    const DeviceLog &log_; // 连接过程消息出口 = 本台设备的日志（子类实时反馈的合法出口：const 数据；post 跨线程安全）
-
-private:
     ParamT params_;
     // [worker] 连接的建/毁全在本函数（L 门 = 栈上强引用 h，连接寿命即变量作用域）。
-    // 首连是序幕折不进环（失败出口无"断开"尾、不发信号）；上架先于发射（装饰槽激活时
-    // isOpen 必真）；放强引用即下架（conn_ 弱引用自然失效，不显式清），且**下架先于告知**
+    // 首连是序幕折不进环（失败出口无"断开"尾、不发信号）；上架先于发射（Device::onConnectionChanged 里
+    // status() 现问时 isOpen 必真）；放强引用即下架（conn_ 弱引用自然失效，不显式清），且**下架先于告知**
     // ——于是"告知连上 ⇒ isOpen 真、告知断开 ⇒ isOpen 假"两头对称，上层现问即得真值。
     // 上架/告知各归一处：conn_.store(h) 只在 L 门口一处（每轮含首轮、先于验票）；
     // connectionChanged(true) 只在循环外一次（首连告知）——重连不对外声张，否则上层一收
@@ -286,7 +285,7 @@ private:
     // [主 release / worker tryAcquire] 停机门铃，全协议四站自包（私有——协议靠结构不靠
     // 约定）：stop 放票 / run 环头零超时验票（堵建连窗口）/ run 间隙 tryAcquire(1,1000)
     // 可叫醒睡眠 / stop 尾闾清票。QSemaphore 空放安全（计数器即防丢失机制）。
-    mutable QSemaphore stopGate_;
+    QSemaphore stopGate_;
 
     // [worker 上下架 / 任意线程 promote] 连接句柄观测口（weak 不延寿——状态即句柄寿命
     // 本身；强引用唯一在 run 栈）。

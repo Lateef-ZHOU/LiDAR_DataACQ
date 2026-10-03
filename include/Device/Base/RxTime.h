@@ -5,13 +5,11 @@
 // RxTime.h — **到料时刻**这一个词，单独成叶子头。
 // 住这里而不是 HandleBase.h：它同时是 Handle 层（onRX 交出）与 Collector 层（onFeed 收下）
 // 的词汇，而两层**互为兄弟、互不依赖**——HandleBase 拖着 QObject/QThread/QSemaphore/DeviceLog，
-// RunBase 刻意只拉 concepts/QByteArray。让任一方去 include 另一方，都是为一个类型别名背一整层
+// RunBase 刻意只拉标准库 + QByteArray/QList、不碰 QObject。让任一方去 include 另一方，都是为一个类型别名背一整层
 // 的重量。
 //
-// **本文件只装这个别名，不装任何转换**：RxTime → QDateTime 的转换（toQDateTime）住
-// DAQCollector.h——那是它仅有的两个调用者的最小公共祖先，也正是这条链从"链路时刻"跨进
-// "Qt 的时间世界"的那一步。放在这里的话，HandleBase / RunBase / GMBCollector 这些压根不碰
-// QDateTime 的头都要白背一份 `<QDateTime>`。
+// **本文件只装这个别名，不装任何转换**：RxTime → QDateTime 的转换（toQDateTime）住 DAQCollector.h
+// （为什么住那儿见那里的头注）。
 // ============================================================
 // RxTime — **到料时刻**：这一口字节在链路上被观测到的时间。
 // **必须是墙钟**（system_clock），不能用 steady_clock：pcap 交的 `pkthdr->ts` 是内核在收包

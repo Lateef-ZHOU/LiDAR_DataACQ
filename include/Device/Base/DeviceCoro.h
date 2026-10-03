@@ -56,12 +56,10 @@ public:
         // 次序（实测）：promise ctor → initial_suspend → 协程体首句。
         // 协程帧够不着函数体里的局部变量，所以东西只能从**签名**进——而签名这条路是开的。
         //
-        // 三支构造：成员协程（隐式对象实参打头）、非成员协程（锁请求打头）、不加锁的协程（默认）。
-        // 互不二义：第一支要 ≥2 个实参且第二个是锁请求，第二支要第一个就是锁请求。
+        // 两支构造：成员协程（隐式对象实参打头、第二个实参是锁请求——本仓库的协程都是成员函数）、
+        // 不带锁请求的协程（默认；零客户，见 lock_ 注里的"裸跑协程"）。
         template <typename SelfT, typename... RestT>
         promise_type(SelfT &, const LockRequest &request, RestT &&...) { engage(request); }
-        template <typename... RestT>
-        explicit promise_type(const LockRequest &request, RestT &&...) { engage(request); }
         promise_type() = default; // 不带锁请求的协程：没有令牌、名单为空（locked() 恒假）
 
         // 后处理模块的**最全那一层**：帧亡即跑，连"挂起中被 destroy"也覆盖到
@@ -73,12 +71,9 @@ public:
         promise_type &operator=(const promise_type &) = delete;
         promise_type &operator=(promise_type &&) = delete;
 
-        // **本帧持有的锁**（空 = 没锁上）：协程体经 `co_await HeldLock{}` 取用。
+        // **本帧持有的锁**（空 = 没锁上）：协程体经 `co_await HeldLock{}` 取用，~DeviceCoro 摇铃也经此口。
         // **它就是 `lock_` 本尊**：锁在不在不另设一个 bool——令牌自己就是那个事实。
-        // **交非 const 份额**：等待器要 arm 得了那支铃——`arm` 非 const，交 const 就换不了弹。
-        // **const 那道守卫画在帧的边界上**：帧内（promise / 等待器 / 协程体）持
-        // `shared_ptr<DeviceLock>`，**设备侧一律 `shared_ptr<const DeviceLock>`**（口子签名如此，
-        // 调用点隐式转换）——「换弹权止于协程帧」，设备劫持不了取消铃。
+        // **交非 const 份额**：等待器要 arm 得了那支铃（换弹权止于协程帧，见 DeviceLock 类注）。
         [[nodiscard]] const std::shared_ptr<DeviceLock> &held() const noexcept { return lock_; }
 
         // 锁请求成没成（持有者在 `new DeviceCoro(...)` 之后立刻问得到，不必等协程体）。
@@ -118,12 +113,10 @@ public:
 
         std::vector<std::reference_wrapper<DeviceBase>> devs_; // 本帧请求锁哪几台（准备模块填）
 
-    public:
         // 锁令牌：**与锁同生同灭**（身份 + 取消槽两件一体，见 DeviceLock）。
         //   · 身份：指针本身即 identity——设备 lockMatches 比对的就是它；
         //   · 取消入口：调它 = 摇槽里那支铃 = 打断当前挂起的那次等待；
-        //   · **换弹权止于协程帧**：帧内（本 promise / 等待器 / 协程体）持非 const 份额，
-        //     **设备侧一律 `shared_ptr<const DeviceLock>`**——设备只调得动 ring，劫持不了取消铃；
+        //   · **换弹权止于协程帧**（见 DeviceLock 类注）；
         //   · 唯一置位点 = 准备模块（全员锁上才落槽）；唯一复位点 = 后处理模块。[仅主]
         //
         // **令牌锁上了才造**："`lock_` 非空 ⟺ 本帧持锁"是结构事实，不另设 bool（一个事实一处）。
@@ -136,6 +129,8 @@ public:
         // 协程体**四者配合（协程体必须在等待器交回"没成"时 co_return）；这层耦合消不掉（用户定：
         // 给四者划清界限的做法试过，结果是踩踏），故不补。
         std::shared_ptr<DeviceLock> lock_; // 空 ⟺ 本帧没持锁
+
+    public:
 
         // 仅协程机器调用（标准保证至多一次，序于 initial_suspend 之前）；铸出的是唯一
         // 拥有者（~DeviceCoro 拆帧）。body 是 complete-class 上下文，可直接按值返回。
@@ -180,7 +175,7 @@ public:
             // 按值拷一份（不可取引用）：本次促调会把协程一路跑到 final_suspend，那里的
             // releaseAll 会把 promise 的 lock_ 清空——份额持过整个调用，才不会在自己体内被析构。
             // 空 = 已收尾（后处理模块复位过）或本帧压根没锁上——两种都无铃可摇，静默即正解。
-            if (const auto lock = h_.promise().lock_)
+            if (const auto lock = h_.promise().held())
                 lock->ring(); // ① 优雅退出（收掉当前挂起的等待）
         h_.destroy();      // ② 释放帧
     }
@@ -442,8 +437,7 @@ struct RunOrder
 // ============================================================
 // RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
 //   if ((co_await RunAwaiter{lock, gmb, gmb.collectorFor(g)}).empty()) co_return false; // 单台
-//   const auto r = co_await RunAwaiter<DAQDeviceBase>{lock, {{a, a.acquire(sec)},       // 多卡同采 join
-//                                                            {b, b.acquire(sec)}}};
+//   const auto r = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));         // 多卡同采 join（名单运行期拼好）
 //
 // **按族模板化**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型由
 // `FamilyT::CollectorBase` 给出。**批量天然族内同质**（一台云台带多张卡同时开采），族基本身就是
@@ -468,19 +462,12 @@ public:
 
     // 单台（最常见）：括号形，收设备引用 + 一只斗。
     RunAwaiter(std::shared_ptr<DeviceLock> lock, FamilyT &dev, std::shared_ptr<const ColT> proto)
-        : RunAwaiter(std::move(lock), {Order{dev, std::move(proto)}})
+        : RunAwaiter(std::move(lock), Orders{Order{dev, std::move(proto)}})
     {
     }
 
-    // 多台 join：花括号名单形，同族任意型号任意台数（型号已擦到族基，名单天然同质）。
-    // **本器独持强份额、诸铃只弱观测**——那一跳 promote 同时答"等待器还在吗"与"账本在哪"。
-    RunAwaiter(std::shared_ptr<DeviceLock> lock, std::initializer_list<Order> orders)
-        : AwaiterBase<Orders>(std::move(lock)), orders_(orders)
-    {
-    }
-
-    // 运行期名单形（多卡任务：卡数开始时才知道）。调用面用圆括号：
-    // `co_await RunAwaiter<DAQDeviceBase>(lock, orders)`——花括号会先试 initializer_list 那一口。
+    // 名单形（多卡任务：卡数开始时才知道；单台那支也落到这里）：同族任意型号任意台数（型号已擦到
+    // 族基，名单天然同质）。调用面：`co_await RunAwaiter<DAQDeviceBase>(lock, orders)`。
     RunAwaiter(std::shared_ptr<DeviceLock> lock, Orders orders)
         : AwaiterBase<Orders>(std::move(lock)), orders_(std::move(orders))
     {
@@ -589,8 +576,7 @@ private:
 };
 
 // CTAD：`RunAwaiter{lock, gmb, gmb.collectorFor(t)}` 由第**二**实参定族（第三实参是非推导语境）。
-// 名单形（`RunAwaiter<DAQDeviceBase>{lock, {{a, ...}, {b, ...}}}`）须显式写族——花括号里是 Order 的
-// 聚合初始化，推不出来。
+// 名单形（`RunAwaiter<DAQDeviceBase>(lock, orders)`）须显式写族——从 vector<Order> 推不出族。
 template <typename FamilyT>
 RunAwaiter(std::shared_ptr<DeviceLock>, FamilyT &,
            std::shared_ptr<const typename FamilyT::CollectorBase>) -> RunAwaiter<FamilyT>;

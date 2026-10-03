@@ -23,14 +23,9 @@
 class DeviceLog : public QObject
 {
     Q_OBJECT
-    // QML 皮：整条环的文本快照。环只有 50 条，每来一条重取一次比维护一个增量模型便宜得多。
+    // QML 皮：整条环的文本快照。环只有 kCapacity 条，每来一条重取一次比维护一个增量模型便宜得多。
     Q_PROPERTY(QStringList lines READ lines NOTIFY appended)
 public:
-    struct Entry
-    {
-        QDateTime at;
-        QString text;
-    };
     static constexpr int kCapacity = 50;
 
     explicit DeviceLog(QObject *parent = nullptr) : QObject(parent)
@@ -84,6 +79,11 @@ private Q_SLOTS:
     }
 
 private:
+    struct Entry
+    {
+        QDateTime at;
+        QString text;
+    };
     std::array<Entry, kCapacity> ring_{};
     int head_ = 0;
     int count_ = 0;

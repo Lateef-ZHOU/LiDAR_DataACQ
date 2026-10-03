@@ -55,7 +55,7 @@ public:
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // ── 设备页 ────────────────────────────────
-    // 设备页与合集栏只认这五口加上 log() / isOpen() / status()。五口**纯虚**：每台设备都得说清自己在界面上
+    // 设备页与合集栏只认这五口加上 log() / isOpen() / isLocked() / status()。五口**纯虚**：每台设备都得说清自己在界面上
     // 叫什么、长什么样。
     //   · displayName / subtitle —— 合集栏标签与任务页名单上的显示名与副标题。**住官邸不住工作台**：副标题里
     //     是型号事实（链路、回显周期…），由宪法算出，源头改了才跟得上。ASCII 标识是 objectName（落盘目录名用），
@@ -239,7 +239,6 @@ class Device : public DeviceBase
 {
 public:
     using ParamType = typename HandleT::ParamType;
-    using CollectorType = CollectorT; // 本层的收集器型，供族层与官邸回指
     using FeedType = typename CollectorT::Feed; // 喂斗的那一口是什么（采集卡族字节、云台族位形）
 
     // **本层持族收集器型（GMBCollector / DAQCollector）而非根基类 Collector<Feed>**：换斗要
@@ -442,8 +441,7 @@ private:
     // 路径上的虚函数不得纯虚"）。喂料是字节的族**默认原样交回**（采集卡族不做变换，DAQDevice 不必再写）；
     // 其余族默认不喂——云台族层以 final 覆写接管。
     // `at` = **到料时刻**，由 Handle 层交上来（网口 = 内核盖的章、串口 = 帧首那块料的时刻，
-    // 见 RxTime 的长注）。常态灶**不自己盖章**：链路末端盖的章会把内核缓冲、定时唤醒
-    // (to_ms)、线程调度的延迟全算进去，一批包还会被盖上几乎相同的时刻。
+    // 见 RxTime 的长注）。常态灶**不自己盖章**（理由同在那段长注里）。
     [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at)
     {
         if constexpr (std::is_same_v<FeedType, QByteArray>)

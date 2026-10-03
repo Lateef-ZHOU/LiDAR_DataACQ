@@ -13,8 +13,8 @@
 //   ① PelcoFrame——Pelco-D 报文（"构造即完整报文" + kindOf 甄别）：帧结构知识（定长 7 /
 //      词长 4 / 帧头 0xFF / 地址 / 校验和）唯一住此；
 //   ② 连接参数枚举 BaudRate / DataBits / StopBits + available* 选项列表族；
-//   ③ SerialPortInfo + availablePorts——UI 组合框的轻量入口（UI 不该为一个数据结构拖进
-//      Handle/Device 整套栈）。
+//   ③ SerialPortInfo + availablePorts——串口表的词汇。协议词汇独立成头，宪法（SqafConfig）与运行侧
+//      （SqafRunSide）只认词汇、不拉线程。
 // ============================================================
 
 // ------------------------------------------------------------
@@ -148,7 +148,6 @@ public:
     QString description; // 设备描述（如 "USB-SERIAL CH340"）
 
     bool operator==(const SerialPortInfo &o) const { return portName == o.portName; }
-    bool operator!=(const SerialPortInfo &o) const { return portName != o.portName; }
 };
 
 // 设备枚举（对仗 availableInterfaces [PcapProtocol.h]）：sp_list_ports 列全部串口，逐个取

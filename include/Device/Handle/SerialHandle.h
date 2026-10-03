@@ -10,10 +10,9 @@
 // ============================================================
 // SerialHandle.h — 串口这条**连接机制**（Params + Conn + Handle 一文件，对仗 PcapHandle.h）：
 // SerialParams + SerialConn → SerialHandle（conn 四口 + onRX 成帧 + onTX 信封）。
-// 本文件里一个 Device 都没有，装的全是 Handle：「Device」专指设备族（GMBDevice / DAQDevice）与官邸。
+// 本文件里一个 Device 都没有，装的全是 Handle（「Device」一词的用法见 PcapHandle.h 头注）。
 // 运动参数不在本文件——那是型号的事，见 GMB/Sqaf/SqafRunSide.h 的 SqafMoveMeta。
-// SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（界面 / 协议词汇不拖设备栈
-// 重依赖）。
+// SerialPortInfo + 枚举 + PelcoFrame 帧词汇独立在 SerialProtocol.h（协议词汇独立成头，不拖设备栈重依赖）。
 // ============================================================
 
 // ============================================================
@@ -27,7 +26,7 @@ public:
     SerialPortInfo portInfo;
     BaudRate baudRate = BaudRate::B9600; // 底型值 = sp_set_* 实收 int（connOpen qToUnderlying 直喂）
     DataBits dataBits = DataBits::D8;
-    StopBits stopBits = StopBits::One; // libserialport 只收 1/2（无 1.5）——档位即枚举全集
+    StopBits stopBits = StopBits::One;
     sp_parity parity = SP_PARITY_NONE;
 
     bool operator==(const SerialParams &o) const
@@ -36,7 +35,6 @@ public:
                parity == o.parity;
     }
 
-    bool operator!=(const SerialParams &o) const { return !operator==(o); }
 };
 
 // ============================================================
@@ -113,7 +111,7 @@ struct SerialConn
 // ============================================================
 // SerialHandle — 串口/云台协议栈具体类 = Pelco-D 成帧/裁决宿主（用词不造词：帧结构知识
 // 全在 SerialProtocol.h 的 PelcoFrame——TX 构造即组包、RX kindOf 过关）。
-// conn 四口经 SerialConn 门面与 PcapHandle 逐口同形；本官邸零成员（成帧缓冲住 conn）。
+// conn 四口经 SerialConn 门面与 PcapHandle 逐口同形；本类零成员（成帧缓冲住 conn）。
 // ============================================================
 class SerialHandle final : public Handle<SerialParams, SerialConn>
 {
@@ -206,7 +204,7 @@ private:
     //   · 首窗过关：摘首帧上抛 Decode（拷前 7 + 左移 7），余料留缓冲随后续进料消化——
     //     上抛恒为恰一完整已过关帧，不裹尾。
     // 协议数字唯一住协议层：定长/帧头/校验和全在 PelcoFrame::kindOf 一口，本口零协议知识；
-    // 进料粒度可以是 1 字节，组帧对读法零假设。缓冲住 conn（本官邸零成员）。
+    // 进料粒度可以是 1 字节，组帧对读法零假设。缓冲住 conn（本类零成员）。
     // **到料时刻随头字节走**：`at` 是本块料的时刻，而上层要的是**帧首字节**的时刻。
     // 三支里凡是换掉 buffer[0] 的（空缓冲进料 / 左移 / 摘帧后余料），都把 headAt 重盖成当下——
     // 见 SerialConn::headAt 的长注：不反推波特率，只认观测。
@@ -247,5 +245,5 @@ private:
 // 本文件到此为止 = **串口的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX 信封）。
 // 既无族根设备别名，也无族级运动参数：「传什么参数」归各型号自己定（本机制目前只有 sqaf 一台
 // 客户，见 GMB/Sqaf/）。官邸 SqafDevice 继承 GMBDevice<SerialHandle>；型号知识不外泄（界面只说
-// 意图）：走官邸的 send* 直发与族口 collectorFor 造斗。
+// 意图）：走官邸的 on* 槽 → issue* 直发，与族口 makeMoveCollector 造斗。
 // ============================================================
