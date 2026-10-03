@@ -1,35 +1,5 @@
-# build directories
+# 构建目录
 build/
-cmake-build-*/
-out/
-
-# CMake
+# 误在源码目录里跑 cmake 留下的两样：CMakeLists 的守卫在它们写出之后才拒绝
 CMakeFiles/
 CMakeCache.txt
-cmake_install.cmake
-Makefile
-
-# Qt
-*.autogen/
-*.moc
-*.qrc.depends
-
-# binaries
-*.exe
-*.dll
-*.lib
-*.pdb
-
-# object files
-*.obj
-
-# CLion / IDE
-.idea/
-.vscode/
-
-# logs
-*.log
-*.pptx
-
-# Claude Code private working memory
-memory/
