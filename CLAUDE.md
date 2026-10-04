@@ -1,0 +1,53 @@
+# LiDAR_DataACQ —— 给 Claude 的项目上下文
+
+本文件是跨会话的交接材料：开发已从桌面端迁到云端会话，桌面端对话记录已清理，
+以后新会话的上下文只靠本文件 + 代码内注释 + 提交说明三样。**改了决策就改这里。**
+
+## 项目一句话
+
+Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header-only 风格），
+`include/` 按层分夹：`Algorithm/`（几何、风反演）、`Chart/`（自绘 2D 图 + VTK 3D 谱图）、
+`Device/`（采集卡族 DAQ、云台族 GMB）、`Workbench/`（页面与分区）、`Handle/`、`Base/`。
+构建开了 `QT_NO_KEYWORDS`（用 `Q_EMIT` / `Q_SIGNALS` / `Q_SLOTS`）。
+
+## 协作方式（用户定）
+
+- 决策由用户拍板。已定的事在代码注释里会标「用户定」，提交说明标题末尾带「（用户定）」。
+  **不要重开已定的决策**；要推翻，先把理由摆给用户。
+- 提交说明用中文，`type(scope): 一句话标题`，正文分点写"改了什么、为什么"，末尾
+  `验证同上` 一类的验证说明。
+- 注释写"现状与理由"，不写改名历史、不抄数字常量；历史归提交说明。
+- 仓库规矩（在代码注释里反复出现）：不开 `friend`；基类 `protected` 只放 const 数据
+  （`QuickChartItem` 的两根轴与 `DAQCollector::buf_` 是明示例外）；没有调用者的公开口不留。
+- 云端会话：每轮改完即 commit + push 到工作分支；合并到 `master` 由用户说了算。
+
+## 绘图模块：已敲定、已核实的事（2026-10-04 全部按代码逐点复核过）
+
+- **单位体系**：底座 `QuickChartItem` 对 double 只做比例运算，不解析；解析全在子类的
+  `ticks* / bounds* / fullSpan* / hoverProbe` 里。各图口径：
+  - 角度图：横轴 epoch 秒（`GMBDevice::onStream` 从 RxTime 转一次），纵轴度，恒定 0～360。
+  - 风羽图：横轴 epoch 秒（`WindBarbChart::appendColumn` 转一次），纵轴米
+    （`WindProfile::Result.high`，每列自带高度网格）。
+  - 剖面图：横轴值域（m/s、dB），纵轴**门格** [0, rowCount)，刻度文字经 `ChartTicks::decimal`
+    的仿射换成斜距米，悬停按门走 `RangeGate::rangeOf`。
+  - 门 → 斜距只在 `RangeGate::rangeOf`（(k+1)·门距）；门距常量只在各卡的 `*Config::*DBinDist`。
+  - 结论：**已统一，没有遗留换算要整理。**
+- **风廓线高度 = 斜距 × sin(高度角)**（`WindProfile.h`），与设计矩阵竖直分量同口径。
+  历史里从未有过 cos 版本，别再怀疑。
+- **风羽图缩放动画开着**（不覆写 `animateZoom`），09-25 实机看过后用户定。
+- 分桶：2 的幂、锚绝对零点；界 = 数据范围外扩到整桶；跨度上限问"满视口"界宽，一趟不迭代
+  （细节见 `QuickChartItem.h` 的长注，那是权威）。
+- `LidarQConfig::DBinDist` / `Freq2WsSlope` = 1 是占位，待实测回填（已知，不是 bug）。
+
+## 待办（按用户议程，未开工）
+
+1. **缩放流程与动画重构**（`QuickChartItem.h` 的 `animateZoom` 与 `wheelEvent` 注释已记下要点）：
+   - 连滚时按上一次的**目标**累积，而不是按当前显示区间算（现在连滚比慢滚缩得少、单轴滚轮会
+     取消另一根轴的剩余行程）；
+   - 拆成"直接重绘 / 平滑重绘"两个口，钳位统一走一处；
+   - `animateZoom` 现无覆写者，随重构一并去掉。
+2. **剩余时间钟问题**：桌面端讨论过、细节未迁过来。开工前请用户重述一遍现象与期望。
+
+## 分支
+
+- 工作分支 `master-bkfu69`；2026-10-04 已快进合并到 `master`（用户定）。
