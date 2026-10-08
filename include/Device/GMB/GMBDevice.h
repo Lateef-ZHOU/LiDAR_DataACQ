@@ -193,8 +193,8 @@ public:
                                      DoneFn<GMBCollector> done,
                                      const std::shared_ptr<const DeviceLock> &lock) = 0;
 
-    // 停机 / 撤单（等待器析构时对未结的单调）。**与 begin 同一笔账**：编排层只认族基，而停机
-    // 口住 DeviceBase——族基不在那条链上（旁挂形制），故也要一道族级的口，不必再经 `device()`。
+    // 停机 / 撤单（等待器析构时对未结的单调）。**与 begin 同一笔账**：编排层只认族基，而停机的实现住机制层
+    // Device<>——族基不在那条链上（旁挂形制），故停机虚口立在这里（全仓唯一的一枚，纯虚），族模板层转到机制层。
     // 可反复调用（幂等）：对交付 / 取消 / 拒收回滚三条出路一视同仁。
     virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
 
@@ -292,8 +292,7 @@ public:
         return this->start(proto, std::move(done), lock);
     }
 
-    // 停机：族口直转机制层。两个基类各有一个同签名的 `stop` 虚口（族基一个、DeviceBase 一个），
-    // 本定义**同时覆写两者**——于是拿族基引用和拿设备引用调到的是同一份实现。
+    // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // ── 设备页：DeviceBase 的三口在本族落地（final）──────────────────────────────

@@ -231,7 +231,7 @@ public:
         return this->start(proto, std::move(done), lock);
     }
 
-    // 停机：族口直转机制层（同时覆写族基与 DeviceBase 两个同签名虚口，见 GMBDevice::stop）。
+    // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（同 GMBDevice::stop）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是

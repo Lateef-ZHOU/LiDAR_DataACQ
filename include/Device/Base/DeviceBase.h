@@ -95,11 +95,13 @@ public:
         return isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
     }
 
-    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构）→ 槽已空 → 静默（促调链上挂着
-    // stop 虚口——stop 因此非纯虚，半毁对象上退化空体而非 purecall）。
+    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构，测试协程住官邸里也先于基类亡）→ 槽已空 →
+    // dropLock 静默，不会促发任何等待器。这条路靠的是**次序**，不靠任何默认空体：真促发的话撤单走的是
+    // 族基的纯虚 stop，而族基子对象此刻已先亡，没有什么能接住；停机虚口只立在族基（纯虚），锁层不立。
     // **同一条不变量也担保了放锁那头**：协程的后处理模块持设备引用，协程先亡 ⇒ 它早已跑过。
     // **走 dropLock 而不是 releaseLock：半毁对象上不许喊**——status() 要问 isOpen，而那是纯虚，
-    // 动态类型此刻已退回本层，喊一声就是 purecall（同 stop 非纯虚那条判例）。
+    // 动态类型此刻已退回本层，喊一声就是 purecall（判例"析构兜底路径上的虚函数不得纯虚"管的是 onStream 那类
+    // 在派生类析构期间仍会被派发的口，见那里）。
     ~DeviceBase() override { dropLock(); }
 
     // 加锁：canEngage 通过则持有（按值收份额 + move 入槽）。
@@ -114,14 +116,6 @@ public:
     // 占用者名字：试锁时经 LockRequest 透传（任务交任务名，设备页的测试协程交自己的名字）。空闲时
     // 交空串——名字与锁同进同出：tryLock 写、dropLock 清。
     [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
-
-    // [主] 停止 = 打断口（验锁进门，交空斗促发 = 没成）——**签名不依赖 CollectorT，故可在锁层
-    // 立虚**：撤单方遂能只认 DeviceBase & 收尾，零类型擦除。start 吃 CollectorT 做不到同样的事，
-    // 它由族口 begin 转发；两口形制不齐恰是语义诚实（能否具名由语义定，不由整齐定）。
-    // **非纯虚**（默认空体 = 锁层本无 run 可停）：~DeviceBase 的 dropLock 促令牌，促调链上
-    // 挂着本口，纯虚打在半毁对象上即 purecall 硬崩——判例"析构兜底路径上的虚函数不得纯虚"。
-    // 代价 = 派生漏覆写即静默不停机，但硬崩更不可接受。
-    virtual void stop(const std::shared_ptr<const DeviceLock> &) {}
 
     // [主] 归还锁 + **喊一声**：**验锁进门**（lockMatches：空闲，或出示的正是持有者的令牌），
     // 槽本来就空则是空动作、不喊（与 tryLock 的空判对称：重复释放不重复喊）。
@@ -314,11 +308,11 @@ public:
         return true;
     }
 
-    // [主] 停止 = 打断口（DeviceBase 虚口的落地）。撤除口径：唯打断路下发停机命令——交付是
+    // [主] 停止 = 打断口（族基那枚纯虚 stop 的实现，由族模板层转来；本层不立虚口）。撤除口径：唯打断路下发停机命令——交付是
     // 自然完成、拒收不是我们的锁段。验锁只 lockMatches 不含 isOpen（断联后拆机必须能走）：他人
     // 锁段一律无视（跨模块 kill 失效）；可反复调用（拆机各拍自幂等）——等待器的"撤单"
     // 正是靠这份幂等，对交付 / 取消 / 拒收回滚三条出路一视同仁。
-    void stop(const std::shared_ptr<const DeviceLock> &lock) override
+    void stop(const std::shared_ptr<const DeviceLock> &lock)
     {
         if (!lockMatches(lock)) // 验锁：锁不对不拆机
             return;
