@@ -152,9 +152,7 @@ inline constexpr double TiltAngleMax = 92.0;
 {
     return static_cast<qint32>(std::lround((90.0 - std::clamp(deg, TiltAngleMin, TiltAngleMax)) * 100.0));
 }
-[[nodiscard]] inline double Code2PanSpeed(const quint16 code) { return code / 10.0; }
 [[nodiscard]] inline double Code2PanAngle(const quint32 code) { return code / 100.0; }
-[[nodiscard]] inline double Code2TiltSpeed(const quint16 code) { return code / 10.0; }
 [[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return foldTilt(90.0 - code / 100.0); } // 本机角 = 90° − 码/100
 
 // ── 累加和：逐字节求和取低 8 位，收 [first, last) 半开区间。
@@ -169,17 +167,14 @@ inline constexpr double TiltAngleMax = 92.0;
 }
 
 // ── 上行解帧：官邸调本口解一次，取两角摆成位形交给族层（常态灶与斗不各解一遍）。
-// **四个量照协议解出**（两个速度量暂无消费者），按下标排：[SlotPan] 方位角（°）/ [SlotTilt] 俯仰角（°）/
-// [SlotPanSpeed] 方位速度（°/s）/ [SlotTiltSpeed] 俯仰速度（°/s）。BIT 状态字不在此，由 `uplinkStatus`
-// 另读（官邸记报警日志）。
-// **不立结构体**（用户定）：四个同型定长的量就是一只数组，布局靠这四个下标说话。
+// **只解两个角**（帧里还有两个速度量：没有消费者，不解；它们的偏移常量留着，是帧布局的事实），按下标排：
+// [SlotPan] 方位角（°）/ [SlotTilt] 俯仰角（°）。BIT 状态字不在此，由 `uplinkStatus` 另读（官邸记报警日志）。
+// **不立结构体**（用户定）：两个同型定长的量就是一只数组，布局靠这两个下标说话。
 inline constexpr int SlotPan = 0;
 inline constexpr int SlotTilt = 1;
-inline constexpr int SlotPanSpeed = 2;
-inline constexpr int SlotTiltSpeed = 3;
 
-// 一帧 20 字节上行 → 四个量。空 = 长度 / 帧头 / 帧尾 / 累加和任一不对。
-[[nodiscard]] inline std::optional<std::array<double, 4>> decodeUplink(const QByteArray &raw)
+// 一帧 20 字节上行 → 两个角。空 = 长度 / 帧头 / 帧尾 / 累加和任一不对。
+[[nodiscard]] inline std::optional<std::array<double, 2>> decodeUplink(const QByteArray &raw)
 {
     if (raw.size() != UpSize)
         return std::nullopt; // 长度不对
@@ -190,11 +185,9 @@ inline constexpr int SlotTiltSpeed = 3;
         return std::nullopt; // 帧尾不对
     if (p[UpChecksumOff] != checksum(p + UpStatusOff, p + UpChecksumEnd))
         return std::nullopt; // 累加和不符（实测区间 [2,15)，见 UpChecksumEnd）
-    std::array<double, 4> u{};
+    std::array<double, 2> u{};
     u[SlotPan] = Code2PanAngle(qFromBigEndian<quint32>(p + UpPanAngleOff));
     u[SlotTilt] = Code2TiltAngle(qFromBigEndian<qint32>(p + UpTiltAngleOff));
-    u[SlotPanSpeed] = Code2PanSpeed(qFromBigEndian<quint16>(p + UpPanSpeedOff));
-    u[SlotTiltSpeed] = Code2TiltSpeed(qFromBigEndian<quint16>(p + UpTiltSpeedOff));
     return u;
 }
 

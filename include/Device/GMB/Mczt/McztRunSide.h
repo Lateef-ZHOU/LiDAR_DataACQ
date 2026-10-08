@@ -74,11 +74,6 @@ class McztPanMeta final : public AxisMeta
 public:
     [[nodiscard]] static McztPanMeta hold() { return McztPanMeta{McztVocab::AxisCmd::Hold}; }
     [[nodiscard]] static McztPanMeta stop() { return McztPanMeta{McztVocab::AxisCmd::Stop}; }
-    [[nodiscard]] static McztPanMeta clearAlarm()
-    {
-        return McztPanMeta{McztVocab::AxisCmd::ClearAlarm};
-    }
-    [[nodiscard]] static McztPanMeta setZero() { return McztPanMeta{McztVocab::AxisCmd::SetZero}; }
     [[nodiscard]] static McztPanMeta position(const double deg, const double dps)
     {
         return McztPanMeta{McztVocab::AxisCmd::Position, deg, 0.0, dps};
@@ -104,14 +99,6 @@ class McztTiltMeta final : public AxisMeta
 public:
     [[nodiscard]] static McztTiltMeta hold() { return McztTiltMeta{McztVocab::AxisCmd::Hold}; }
     [[nodiscard]] static McztTiltMeta stop() { return McztTiltMeta{McztVocab::AxisCmd::Stop}; }
-    [[nodiscard]] static McztTiltMeta clearAlarm()
-    {
-        return McztTiltMeta{McztVocab::AxisCmd::ClearAlarm};
-    }
-    [[nodiscard]] static McztTiltMeta setZero()
-    {
-        return McztTiltMeta{McztVocab::AxisCmd::SetZero};
-    }
     [[nodiscard]] static McztTiltMeta position(const double deg, const double dps)
     {
         return McztTiltMeta{McztVocab::AxisCmd::Position, deg, 0.0, dps};
