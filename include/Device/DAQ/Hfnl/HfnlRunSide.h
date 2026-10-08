@@ -135,18 +135,6 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
         buf_.append(raw);
     }
 
-public: // 恢复：本口之后仍是收集器的公开面
-
-    // ── 型号自定读口（契约里没有取件口：成品形制是型号知识）──
-    // **凑齐与否由料斗自答**：齐了给成品，没齐给空——不设第二个成员记"齐没齐"。返值而非
-    // const&：没齐那支是空的临时量；QByteArray 隐式共享，齐的那支只递引用计数、零深拷。
-    [[nodiscard]] QByteArray frame() const
-    {
-        return settled() ? buf_ : QByteArray{}; // 与判齐同一个谓词，不设第二份判据
-    }
-    // 帧时刻——**本斗的产物**：首包那一拍由本斗盖章（取首包的到料时刻）。落盘文件名 / 图表时间轴取它。
-    [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
-
 private:
     // ── 采集启动命令（p0/p1 双包）──
     // 字节序列按位保真搬自 V6 的 DAQNPCapture::SendStartReceive（现场标定的魔法字节，含义
@@ -172,6 +160,5 @@ private:
     const int accumSec_;
 
     // ── 收集区（[仅收包线程] 可写）──
-    // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 frame()。）
-    QDateTime frameTime_; // 首包时写，此后只读
+    // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 DAQCollector::frame()。）
 };

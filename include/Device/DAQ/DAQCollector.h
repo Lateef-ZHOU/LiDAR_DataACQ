@@ -23,9 +23,9 @@
 }
 
 // ============================================================
-// DAQCollector.h — **采集卡族的收集器标签**。与 GMBCollector.h 对仗，但**一个读口都没有**
-// （成员只有收集区缓冲 buf_）——这不是没写完，是两族的消费拓扑本就不同：云台的产物（实测位形）
-// 编排层要读，采集卡的产物（一帧谱）由官邸的 worker 消费，编排层原样递回来、一个字都不解。
+// DAQCollector.h — **采集卡族的收集器标签**。与 GMBCollector.h 对仗；读口只有取件口 frame() 与帧时刻 frameTime()
+// ——两族的消费拓扑本就不同：云台的产物（实测位形）编排层要读，采集卡的产物（一帧字节）由官邸的 worker 消费、
+// 自己解读，编排层原样递回来、一个字都不解。
 //
 // **那它凭什么存在？** 凭它是个**类型**。族口 consume 同时收两只斗：本卡这一帧与同一束的云台
 // 斗。二者若都写成 `shared_ptr<const Collector>`，**传反了编译器一声不吭**——两个形参同型，
@@ -39,6 +39,13 @@
 class DAQCollector : public Collector<QByteArray> // 喂料是字节：分片 / 包原样喂
 {
 public:
+    // ── 取件口（两张卡共用；型号自己不另开）：**凑齐与否由料斗自答**——齐了给成品、没齐给空，判据只有
+    // settled 一处（与判齐同一个谓词）。返值而非 const&：没齐那支是空的临时量；QByteArray 隐式共享，齐的那支
+    // 只递引用计数、零深拷。字节怎么解读是型号的事（worker 自解）。
+    [[nodiscard]] QByteArray frame() const { return settled() ? buf_ : QByteArray{}; }
+    // 帧时刻——**本斗的产物**：首包那一拍由型号的 onFeed 盖章（取那块料的到料时刻）。落盘文件名 / 风羽图时间轴取它。
+    [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
+
     // 造一只同参数的新斗（换斗即重试）。形制与理由逐条同 GMBCollector::makeSelf。
     [[nodiscard]] virtual std::shared_ptr<DAQCollector> makeSelf() const = 0;
 
@@ -57,11 +64,13 @@ protected:
 
     // ── 收集区的缓冲 ──────────────────────────
     // [收包线程写；判齐后收包线程不再触斗，主线程只读] 两张卡恰好都是单缓冲：国实卡追加、国耀卡按偏移落位。
-    // 用法各异，**共有的只是这一块字节**，故只把存放上提到族，不上提任何读写行为——本层自己一个字节都不读。
-    // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确例外**（用户定）：这块缓冲本就是
+    // 用法各异，**共有的是这一块字节与"齐了才是成品"**，故上提的是存放、取件口 frame() 与帧时刻的存放——本层仍不解读
+    // 一个字节。
+    // **这是对 NVI 纪律"基类 protected 只放 const 数据"的一次明确例外**（用户定）：这块缓冲与帧时刻本就是
     // 收集区，写者只有型号自己（onFeed）。云台族吃位形、用不着它，故住本族而不住根基类。
     // **是持有，不是继承 QByteArray**：斗不是一串字节，它有一串字节（借实现用组合）。
     QByteArray buf_;
+    QDateTime frameTime_; // 首包时由型号的 onFeed 写，此后只读
 };
 
 // ── DAQCollectorLike：**采集卡族的收集器钉扣**，DAQDevice / DAQWorker 的模板口用它。

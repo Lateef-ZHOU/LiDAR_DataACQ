@@ -193,12 +193,6 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
 
 public: // 恢复：本口之后仍是收集器的公开面
 
-    // ── 型号自定读口：成品是整帧探测阵列的裸字节（行主序 quint16 数组，worker 按 geo 解释
-    //    形状）。──
-    [[nodiscard]] const QByteArray &frame() const noexcept { return buf_; }
-    // 帧时刻——**本斗的产物，不是谁给的参数**：包序 1 那一拍由本斗盖章（取该包的到料时刻）。落盘文件名取它。
-    [[nodiscard]] const QDateTime &frameTime() const noexcept { return frameTime_; }
-
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
     // 本卡常发流、无"开始采集"协议：设备到手即持续吐数据，run 要做的只是"去收一帧"，不是
     // "去触发一次采集"——buildStart 恒空表。累积时间是独立的直发口（见 LidarQDevice::
@@ -224,7 +218,6 @@ private:
     const LidarQGeometry geo_; // 本卡形状：官邸出生即定，不经调用面
 
     // ── 收集区（[仅收包线程] 可写）──
-    QDateTime frameTime_;            // 包序 1 那一拍写，此后只读
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
     // （分片直接落位的整帧缓冲住族基 DAQCollector::buf_，见构造体。）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）

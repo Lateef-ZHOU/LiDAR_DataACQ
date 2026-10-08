@@ -98,12 +98,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
-    // 帧取 const& 而非拷值：frame() 返成员的 const 引用，而斗的份额活过整个本函数（形参按值
-    // 持有），引用遂全程有效。QByteArray 拷贝本不是深拷（隐式共享，只递原子引用计数），但
-    // 本处连那一次计数都不必——**没有写需求就不必成为第二个所有者**。
-    const QByteArray &frame = collector->frame();
-    if (frame.isEmpty())
-        return;
+    const QByteArray frame = collector->frame(); // COW 份额，零深拷（取件口在族基 DAQCollector：齐了才是成品）
 
     // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
