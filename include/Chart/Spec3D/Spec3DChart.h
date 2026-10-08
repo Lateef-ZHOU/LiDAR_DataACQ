@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
+#include <QVariant>
 #include <QtGlobal>
 #include <QQuickVTKItem.h>
 #include <vtkActor.h>
@@ -134,7 +135,7 @@ protected:
 // **背景要连 alpha 一起设**：QQuickVTKItem 默认把自己那块清成**全透明**（alpha = 0），
 // 于是 SetBackground 光设颜色看着像"空转"——其实是被 alpha 0 抹掉了。本 item 铺满整块画布，
 // 那一清就是整张 FBO，宿主的 clearColor 也留不下。配上 SetBackgroundAlpha(1) 才真填色。
-// 故 applyTheme 同时收前景与背景两个颜色。
+// 故 syncPalette 同时取前景与背景两个颜色。
 // ============================================================
 class Spec3DItem final : public QQuickVTKItem
 {
@@ -149,6 +150,7 @@ public:
         spec_->SetNumberOfComponents(1);
         spec_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
         spec_->Fill(0); // 首帧前是一张零谱，于是出生即可画
+        connect(this, &QQuickItem::paletteChanged, this, &Spec3DItem::syncPalette); // 主题变了跟着变
     }
 
     // 距离门 / 频率范围变了：设 extent → 重建坐标 → 重画。各范围两端含端点。
@@ -204,19 +206,6 @@ public:
                            if (auto *p = Spec3DPipeline::SafeDownCast(ud))
                                p->mapper->SetLookupTable(
                                    ColorMaps::lut(cmap));
-                       });
-        scheduleRender();
-    }
-
-    // 主题：坐标盒的线与字跟前景色走，底色跟背景色走（连 alpha 一起，理由见类注）。
-    void applyTheme(const QColor &foreground, const QColor &background)
-    {
-        fg_ = foreground;
-        bg_ = background;
-        dispatch_async([fg = foreground, bg = background](vtkRenderWindow *, vtkUserData ud)
-                       {
-                           if (auto *p = Spec3DPipeline::SafeDownCast(ud))
-                               paintTheme(p, fg, bg);
                        });
         scheduleRender();
     }
@@ -402,7 +391,29 @@ private:
     qint64 valLo_ = 0, valHi_ = 0;                   // 当前值域（两端相等 = 不钳、z 自适应）
     int cLo_ = -1, cHi_ = -1, rLo_ = -1, rHi_ = -1;  // 当前裁剪范围（−1 = 还没设过，回放时取全幅）
     ColorMap cmap_ = ColorMap::Turbo;
-    QColor fg_, bg_;
+    // 主题：坐标盒的线与字跟前景色走，底色跟背景色走（连 alpha 一起，理由见类注）。颜色从本 item 自己的调色板读
+    // （QQuickItem::palette 随窗口、随系统主题走；QQuickPalette 是 Qt 的私有类型，只经属性系统读，不拉私有头）：
+    // 进窗口 / 换父项那一拍读一次，此后跟 paletteChanged。
+    void syncPalette()
+    {
+        auto *pal = qvariant_cast<QObject *>(property("palette"));
+        fg_ = pal->property("windowText").value<QColor>();
+        bg_ = pal->property("base").value<QColor>();
+        dispatch_async([fg = fg_, bg = bg_](vtkRenderWindow *, vtkUserData ud)
+                       {
+                           if (auto *p = Spec3DPipeline::SafeDownCast(ud))
+                               paintTheme(p, fg, bg);
+                       });
+        scheduleRender();
+    }
+    void itemChange(const ItemChange change, const ItemChangeData &data) override
+    {
+        QQuickVTKItem::itemChange(change, data);
+        if (change == ItemSceneChange || change == ItemParentHasChanged)
+            syncPalette();
+    }
+
+    QColor fg_, bg_; // 由 syncPalette 解析
     // ── 相机：destroyingVTK 抄下来、initializeVTK 写回去 ──
     double camPos_[3]{}, camFocal_[3]{}, camUp_[3]{};
     double camScale_ = 1.0;
@@ -426,7 +437,7 @@ class Spec3DChart : public QObject {
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
     // 距离门 / 频率两个范围：量程（Lo / Hi，恒定）+ 当前区间（Lower / Upper）
     Q_PROPERTY(int rowLo READ rowLo CONSTANT)   // 量程下界（= 0）
-    Q_PROPERTY(int rowHi READ rowHi CONSTANT)   // 量程上界（= 距离门数 − 1 那一档）
+    Q_PROPERTY(int rowHi READ rowHi CONSTANT)   // 量程上界 = 最后一档的下标（距离门数 − 1）
     Q_PROPERTY(int rowLower READ rowLower NOTIFY rowRangeChanged)
     Q_PROPERTY(int rowUpper READ rowUpper NOTIFY rowRangeChanged)
     Q_PROPERTY(int colLo READ colLo CONSTANT)
@@ -513,12 +524,6 @@ public:
         pushData();
     }
 
-    // [主] 主题：QQuickItem 没有 QPalette，底色与前景由 QML 那层推进来。
-    Q_INVOKABLE void applyTheme(const QColor &foreground, const QColor &background)
-    {
-        panel_->applyTheme(foreground, background);
-    }
-
 Q_SIGNALS:
     void rowRangeChanged();
     void colRangeChanged();
@@ -595,8 +600,9 @@ private:
 
 inline Spec3DChart::Spec3DChart(const Spec3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent)
     : QObject(parent),
-      rowLo_(cfg.rowMin), rowHi_(cfg.rowMax), colLo_(cfg.colMin), colHi_(cfg.colMax),
-      rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax), colLower_(cfg.colMin), colUpper_(cfg.colMax),
+      // 滑块量程与出生区间的上界 = **最后一档的下标**（维度 − 1）；维度本身只用来定面板尺寸与零谱大小。
+      rowLo_(cfg.rowMin), rowHi_(cfg.rowMax - 1), colLo_(cfg.colMin), colHi_(cfg.colMax - 1),
+      rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax - 1), colLower_(cfg.colMin), colUpper_(cfg.colMax - 1),
       // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳。
       valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
       spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),

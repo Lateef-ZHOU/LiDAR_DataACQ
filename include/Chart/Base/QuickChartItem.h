@@ -11,7 +11,6 @@
 #include <QList>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPalette>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickPaintedItem>
@@ -21,6 +20,7 @@
 #include <QSGNode>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QWheelEvent>
 
 // ============================================================
@@ -52,13 +52,13 @@
 // 采样密、线又细，缺角看不见）。网格 / 边框这类 1 px 线仍走 DrawLines。
 // 抗锯齿靠窗口 surface 的多重采样（main 里给 QSurfaceFormat 的默认值设 samples）。
 //
-// **主题**：QQuickItem 没有调色板，颜色由宿主推进来（setColors / applyChartTheme）。
+// **主题**：颜色全从本 item 自己的调色板读（QQuickItem::palette 随窗口、随系统主题走，变了发 paletteChanged），
+// 不存颜色事实、宿主不必推（见 syncPalette）。
 //
 // **不可见不画、可见补画，两头都不用自己写**（别加 stale_ 之类的脏标记）：不可见时 Qt 不来画；
-// 隐藏期间调 update() 的脏标记由场景图留着，重新可见时补渲染一次。实测过：隐藏 → 换数据 → 切回来
-// 抓帧，与「可见状态下正常重画」的帧像素完全一致。（那次实测是在 QQuickWidget 宿主下做的；外壳迁到
-// QML 的 StackLayout 之后**没有重测**。VTK 那张图不享这个待遇——它的渲染是我们自己排的，
-// 故 Spec3DChart 里有显式的脏标记。）
+// 隐藏期间调 update() 的脏标记由场景图留着，重新可见时补渲染一次。在现宿主（ChartTabs 的 StackLayout）下
+// 实测过：隐藏 → 换数据 → 切回来，切回那一帧与「强制重画一次」的帧像素完全一致。（VTK 那张图不享这个
+// 待遇——它的渲染是我们自己排的，故 Spec3DChart 里有显式的脏标记。）
 // ============================================================
 
 // ------------------------------------------------------------
@@ -245,15 +245,7 @@ public:
         setAcceptHoverEvents(true);
         setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
         labels_ = new ChartLabelLayer(this);
-    }
-
-    // [主] 主题由宿主推进来（QQuickItem 没有 QPalette）
-    void setColors(const QColor &background, const QColor &foreground, const QColor &grid)
-    {
-        bg_ = background;
-        fg_ = foreground;
-        grid_ = grid;
-        refresh();
+        connect(this, &QQuickItem::paletteChanged, this, &QuickChartItem::syncPalette); // 主题变了跟着变
     }
 
     // ── 悬停联动（并排两块图共用一根轴时用；PMF 直连，receiver = 对方 → 析构自动断连）──
@@ -768,9 +760,26 @@ protected:
     static int writeSegment(QSGGeometry::Point2D *v, const QPointF &a, const QPointF &b, float half);
 
 private:
-    QColor bg_{20, 22, 26};
-    QColor fg_{200, 205, 210};
-    QColor grid_{60, 66, 74};
+    // [主] 颜色全从本 item 自己的调色板解析：底色 Base、前景 WindowText，网格 = 两者按 0.72 / 0.28 调出的一档灰
+    // （两种主题下都不抢眼）。QQuickPalette 是 Qt 的私有类型，只经属性系统读，不拉私有头。
+    void syncPalette()
+    {
+        auto *pal = qvariant_cast<QObject *>(property("palette"));
+        bg_ = pal->property("base").value<QColor>();
+        fg_ = pal->property("windowText").value<QColor>();
+        grid_ = QColor(qRound(bg_.red() * 0.72 + fg_.red() * 0.28), qRound(bg_.green() * 0.72 + fg_.green() * 0.28),
+                       qRound(bg_.blue() * 0.72 + fg_.blue() * 0.28));
+        refresh();
+    }
+    // 进窗口 / 换父项那一拍重解析一次：那之前 palette 解析不到窗口的调色板。此后的变化走 paletteChanged。
+    void itemChange(const ItemChange change, const ItemChangeData &data) override
+    {
+        QQuickItem::itemChange(change, data);
+        if (change == ItemSceneChange || change == ItemParentHasChanged)
+            syncPalette();
+    }
+
+    QColor bg_, fg_, grid_; // 由 syncPalette 解析，不设出生值
     std::optional<AxisText> hover_;
 
     // bucketedFullSpanX / Y 的本体：两根轴只差绘图区在那个方向上的像素数。
@@ -1049,36 +1058,9 @@ inline void ChartLabelLayer::paint(QPainter *painter)
         for (const QString &line : lines)
             textWidth = std::max(textWidth, metrics.horizontalAdvance(line));
         const QRectF box(r.left() + 6.0, r.top() + 6.0, textWidth + 12.0, lines.size() * 15.0 + 8.0);
-        painter->fillRect(box, QColor(30, 30, 30, 200));
-        painter->setPen(Qt::white);
+        const QColor ink = owner_->foreground(); // 反色底：前景色当底、底色当字，两种主题下都读得清
+        painter->fillRect(box, QColor(ink.red(), ink.green(), ink.blue(), 220));
+        painter->setPen(owner_->background());
         painter->drawText(box.adjusted(6.0, 4.0, -6.0, -4.0), Qt::AlignLeft | Qt::AlignTop, hover->text);
     }
-}
-
-// ============================================================
-// applyChartTheme —— 给整棵图表子树推主题
-//
-// QQuickItem 没有 QPalette，QML 那层也没有 QWidget 的 changeEvent，故开成自由函数：
-// 谁摆这棵树谁来推。根底下可能不止一张图（并排的两块），逐个找——不是 QuickChartItem 的节点跳过、
-// 继续往下走（比如 VTK 那块画布，它的主题另有一口）。
-// ============================================================
-inline void applyChartTheme(QQuickItem *node, const QColor &background, const QColor &foreground,
-                            const QColor &grid)
-{
-    if (!node)
-        return;
-    if (auto *chart = qobject_cast<QuickChartItem *>(node))
-        chart->setColors(background, foreground, grid);
-    for (auto *child : node->childItems())
-        applyChartTheme(child, background, foreground, grid);
-}
-
-// 网格色 = 底色与前景色按 0.72 / 0.28 调出来的一档灰（两种主题下都不抢眼）。
-inline void applyChartTheme(QQuickItem *node, const QPalette &palette)
-{
-    const QColor bg = palette.color(QPalette::Base);
-    const QColor fg = palette.color(QPalette::WindowText);
-    const QColor grid(qRound(bg.red() * 0.72 + fg.red() * 0.28), qRound(bg.green() * 0.72 + fg.green() * 0.28),
-                      qRound(bg.blue() * 0.72 + fg.blue() * 0.28));
-    applyChartTheme(node, bg, fg, grid);
 }
