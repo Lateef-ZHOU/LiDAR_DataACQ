@@ -19,6 +19,9 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 - 注释写"现状与理由"，不写改名历史、不抄数字常量；历史归提交说明。
 - 仓库规矩（在代码注释里反复出现）：不开 `friend`；基类 `protected` 只放 const 数据
   （`QuickChartItem` 的两根轴与 `DAQCollector::buf_` 是明示例外）；没有调用者的公开口不留。
+- QML 文件**不写 `import Lidar`**（2026-10-08 用户定）：全部 QML 同属 `qt_add_qml_module` 的 Lidar 模块，Qt 对所属模块隐式导入，
+  资源又压平在一个目录，Theme 单例与 BeamCompass 也在其中。qmllint 只认 CMake 生成的配置（`--target all_qmllint`，或
+  `qmllint @build/.rcc/qmllint/LiDAR_DataACQ.rsp`，带 `--resource`）；裸 `qmllint -I build` 不知道压平、会误报找不到类型。
 - 云端会话：每轮改完即 commit + push 到工作分支；合并到 `master` 由用户说了算。
 
 ## 绘图模块：已敲定、已核实的事（2026-10-04 全部按代码逐点复核过）
