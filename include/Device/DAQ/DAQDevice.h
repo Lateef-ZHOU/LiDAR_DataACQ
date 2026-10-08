@@ -359,12 +359,12 @@ private:
         if (!lock)
         {
             this->log().post(QStringLiteral("设备已被占用或未连接"));
-            co_return false;
+            co_return;
         }
         if (!prepare(accumSec, lock)) // 拿到锁之后、进入采集循环之前准备一次（国耀卡在此下发累积时间）
         {
             this->log().post(QStringLiteral("采集卡准备失败（参数未下发 / 设备未连接）"));
-            co_return false;
+            co_return;
         }
         const QDateTime sessionTime = QDateTime::currentDateTime();
         while (true)
@@ -377,7 +377,7 @@ private:
             if (framed.empty())
             {
                 this->log().post(QStringLiteral("采集失败 / 设备断开 / 已取消"));
-                co_return false;
+                co_return;
             }
             consume(lock, framed[0].collector, std::nullopt, saveRoot,
                     AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), /*sync=*/false);

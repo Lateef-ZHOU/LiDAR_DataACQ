@@ -24,11 +24,6 @@ using DataCallback = std::function<void(const QByteArray &data, RxTime at)>;
 //   · Reject：不上抛、回发响应——payload = 回发帧，worker 当场经 connSend 直发
 //     （对位 netfilter 的 REJECT：ARP 被问作答、学习毕补发挂起报文皆此口出线）；
 //   · Drop：静默丢弃（不认识的种类 / 纯副作用支 / 半帧未齐 / 垫底）。
-//   · exit（正交附带）：本帧裁定断开连接——dispatch_ 把它作返回值交 connLoop，见 true
-//     即自断收 clean。**管线已通、只缺生产者**：Sink 的 bool 返回型、两个 connLoop 的
-//     `if (sink(...)) 自断` 都在位，而全栈目前没有任何 onRX 产出 exit=true。
-//     刻意留着：它是真协议概念（对位 netfilter 的连接级裁决），且删了要动 Sink 签名与两个
-//     connLoop，将来加回来成本高于留着。
 struct RXRuling
 {
     enum Act
@@ -39,7 +34,6 @@ struct RXRuling
     };
 
     Act act = Drop;
-    bool exit = false;
     QByteArray payload;
     // 产物的到料时刻。**由 onRX 决定**——这正是两族唯一分叉的地方：pcap 原样透传内核给的章，
     // 串口在成帧时交出"帧首字节那块料"的时刻。默认值只在 Drop/Reject 上出现（无人读）。
@@ -95,9 +89,8 @@ public:
     using ConnType = ConnT;
     // Sink — 本层 RX 字节口（conn-aware）：connLoop 每收一段字节即 sink(conn, bytes)，
     // conn 由 connLoop 自己的形参带来（worker 全程有可靠句柄，无须 promote conn_——那个
-    // atomic<weak> 是给主线程 send/isOpen 观测用的）。返 bool = 本帧是否裁定断连（exit），
-    // connLoop 见 true 即自断（收 clean）。
-    using Sink = std::function<bool(std::shared_ptr<ConnT>, const QByteArray &, RxTime)>;
+    // atomic<weak> 是给主线程 send/isOpen 观测用的）。
+    using Sink = std::function<void(std::shared_ptr<ConnT>, const QByteArray &, RxTime)>;
     Q_DISABLE_COPY(Handle)
 
     // 构造公开（抽象性由纯虚担保，不靠域拦——继承构造函数的可访问性取决于基类中的访问
@@ -235,9 +228,7 @@ private:
     [[nodiscard]] virtual std::shared_ptr<ConnT> connOpen(const ParamT &params) = 0;
     // 阻塞收循环：按值收 shared_ptr 即自持强引用跨整个阻塞期。sink 收 (conn, bytes)——
     // C 回调族（pcap_loop / SerialConn::loop 只吃字节-only 回调）在实现里绑 feed 桥补齐
-    // conn；sink 返 true = 本帧裁定断连（exit）→ 本口须自断（pcap_breakloop /
-    // SerialConn::breakLoop），令自己收 clean。返回 true = 促断退出（clean，不重连——
-    // connBreak 外断或 exit 自断皆归此）、false = I/O 错（断线，走重连）。[worker]
+    // conn。返回 true = 促断退出（clean，不重连——connBreak 外断归此）、false = I/O 错（断线，走重连）。[worker]
     [[nodiscard]] virtual bool connLoop(std::shared_ptr<ConnT> conn, Sink sink) = 0;
     // 打断 connLoop（判空归此——空 = 未连接 no-op；打给未跑的句柄须安全）。[任意线程]
     virtual void connBreak(std::shared_ptr<ConnT> h) const = 0;
@@ -259,10 +250,8 @@ private:
     //   · Decode：产物同步上抛（视图安全——寿命 = 本递交链，下游落账即深拷）；
     //   · Reject：回发帧 worker 当场直发（connSend 系 [任意线程] 原语且不碰可变成员；
     //     尽力而为，弃值即申告）；
-    //   · Drop：无动作；
-    //   · exit：返 true 让 connLoop 自断收 clean（连接层断连、不碰 run 收尾）。与 act
-    //     正交：可 Decode/Reject/Drop 之后仍 return true。
-    const Sink dispatch_ = [this](std::shared_ptr<ConnT> conn, const QByteArray &raw, const RxTime at) -> bool
+    //   · Drop：无动作。
+    const Sink dispatch_ = [this](std::shared_ptr<ConnT> conn, const QByteArray &raw, const RxTime at)
     {
         const RXRuling r = onRX(raw, at, conn); // conn 由 connLoop 传入（worker 的可靠句柄）
         switch (r.act)
@@ -276,7 +265,6 @@ private:
         case RXRuling::Drop:
             break;
         }
-        return r.exit; // true = 断连 → connLoop 自断（clean 收尾）
     };
 
     // [worker 内调，ctor 定] 上抛出口（Device 传入）：Decode 动作的唯一消费点。

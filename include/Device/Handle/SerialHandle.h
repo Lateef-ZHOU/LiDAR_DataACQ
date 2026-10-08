@@ -151,12 +151,7 @@ private:
     // 捕获 conn 装进 user 指针（conn/sink/feed 皆本栈局部，门面 loop 全程同步阻塞在此）。
     [[nodiscard]] bool connLoop(std::shared_ptr<SerialConn> conn, Sink sink) override
     {
-        // sink 返 true(exit) → 回调内置 break_ 标志：门面 loop 下一轮（≤kPollMs 边界）查到
-        // 即返 -2（== clean）；置标志非阻塞、不中断本回调。
-        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) {
-            if (sink(conn, b, at))
-                SerialConn::breakLoop(conn.get());
-        };
+        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) { sink(conn, b, at); };
         return SerialConn::loop(conn.get(), onChunk, &feed) == -2;
     }
 
@@ -226,7 +221,7 @@ private:
         const RxTime frameAt = conn->headAt;                  // 本帧首字节的时刻（先取后改）
         buf.remove(0, PelcoFrame::Size);                      // 左移 7：余料留缓冲随后续进料消化
         conn->headAt = at;                                    // 余料的新头：同上
-        return {RXRuling::Decode, false, frame, frameAt}; // const 后 move 无益——COW 份额拷出即交
+        return {RXRuling::Decode, frame, frameAt}; // const 后 move 无益——COW 份额拷出即交
     }
 
     // [主] TX 裁决：4B 词上 Pelco-D 信封成 7B 帧——构造 PelcoFrame 即组包，Encode 下行；

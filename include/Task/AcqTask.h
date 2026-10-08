@@ -291,10 +291,10 @@ private:
         if (!lock)
         {
             showMsg_("云台 / 采集卡 已被占用或未连接");
-            co_return false;
+            co_return;
         }
         if (!prepareAll(cards, accumSec, lock))
-            co_return false;
+            co_return;
 
         QDateTime sessionTime = QDateTime::currentDateTime();
         GmbOrders moved;       // 最近一次前往的到位斗（交付时从它读实测位形）
@@ -314,7 +314,7 @@ private:
                 if (moved.empty())
                 {
                     showMsg_("云台 失败 / 设备断开 / 任务停止");
-                    co_return false;
+                    co_return;
                 }
                 if (settleSec > 0)
                 {
@@ -322,7 +322,7 @@ private:
                     if (!co_await SleepAwaiter(lock, settleSec * 1000)) // falsy = 没睡满 = 被打断
                     {
                         showMsg_("等待停稳被取消");
-                        co_return false;
+                        co_return;
                     }
                 }
                 at = i;
@@ -333,7 +333,7 @@ private:
             if (framed.empty())
             {
                 showMsg_("采集卡 失败 / 设备断开 / 任务停止");
-                co_return false;
+                co_return;
             }
             deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
             ++delivered_; // 计数只在交付处加；下一次 step() 顺带把新值推出去

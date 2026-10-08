@@ -56,11 +56,10 @@ public:
         // 次序（实测）：promise ctor → initial_suspend → 协程体首句。
         // 协程帧够不着函数体里的局部变量，所以东西只能从**签名**进——而签名这条路是开的。
         //
-        // 两支构造：成员协程（隐式对象实参打头、第二个实参是锁请求——本仓库的协程都是成员函数）、
-        // 不带锁请求的协程（默认；零客户，见 lock_ 注里的"裸跑协程"）。
+        // 只有一支构造：成员协程，隐式对象实参打头、第二个实参是锁请求（本仓库的协程都是成员函数）。
+        // 没有锁请求的协程造不出 promise，编译期就挡住——"要协程参与的任务一律加锁"从约定变成了约束。
         template <typename SelfT, typename... RestT>
         promise_type(SelfT &, const LockRequest &request, RestT &&...) { engage(request); }
-        promise_type() = default; // 不带锁请求的协程：没有令牌、名单为空（locked() 恒假）
 
         // 后处理模块的**最全那一层**：帧亡即跑，连"挂起中被 destroy"也覆盖到
         // （那条路不经 final_suspend）。放锁幂等且验锁，故与 final_suspend 里那次重复无害。
@@ -120,9 +119,9 @@ public:
         //   · 唯一置位点 = 准备模块（全员锁上才落槽）；唯一复位点 = 后处理模块。[仅主]
         //
         // **令牌锁上了才造**："`lock_` 非空 ⟺ 本帧持锁"是结构事实，不另设 bool（一个事实一处）。
-        // 前提（用户定）：要协程参与的任务**一律加锁并占用设备**，不加锁的"裸跑协程"零客户。
-        // **代价明码**：没锁上的协程若竟然挂起，那一次等待没人打断得了（`await_suspend` 的 arm 处
-        // 已判空，不会崩）——按约定那种协程第一件事就是 co_return。
+        // 前提（用户定）：要协程参与的任务**一律加锁并占用设备**——promise 只能从锁请求构造，没有锁请求的协程编译不过。
+        // 锁请求可以**没成**（设备被占 / 未连接）：那时 lock_ 为空，协程体第一件事就是 co_return；若竟然挂起，
+        // 那一次等待没人打断得了（`await_suspend` 的 arm 处判空，不会崩）。
         //
         // **锁的寿命不绑在协程帧上**（设备槽里也持着强份额）。规矩是：**协程自己负责——它死的
         // 时候必须把自己停掉**，那一句就写在下面的 ~DeviceCoro 里。这个保证要**锁、等待器、协程帧、
@@ -152,7 +151,7 @@ public:
             releaseAll();
             return {};
         }
-        void return_value(bool) noexcept {}    // 锁的释放不在此——后处理模块全路径覆盖
+        void return_void() noexcept {}         // 锁的释放不在此——后处理模块全路径覆盖
         void unhandled_exception() noexcept {} // 协程体不抛；兜底吞掉（出口仍经 final_suspend）
     };
 
@@ -331,7 +330,7 @@ private:
 // ============================================================
 // HeldLock —— 把**本帧持有的锁**交回协程体。协程体首行：
 //   `const auto lock = co_await HeldLock{};`
-//   `if (!lock) co_return false;`             ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
+//   `if (!lock) co_return;`                   ← 空令牌 = 没锁上（结局即载荷，不另设 bool）
 // 拿到的那一枚此后要**逐个交给其它等待器的构造函数**（见 AwaiterBase），并出示给直呼口
 // （`prepare` / `consume` / `sendParams` / `setMounting`）验锁。
 //
@@ -426,7 +425,7 @@ struct RunOrder
 
 // ── 一批 run 的账本就是**那本单据**，不另立第二个类型。
 //    **空 ⟺ 没成**：铃只在全满时把整本交出去，其余每条路（本单空份额 / 拒收 / 取消 / 空名单）
-//    交的都是 `{}`。调用面遂是 `if (r.empty()) co_return false;`——与 HeldLock 的 `!lock` 同形：
+//    交的都是 `{}`。调用面遂是 `if (r.empty()) co_return;`——与 HeldLock 的 `!lock` 同形：
 //    **结局即载荷，用载荷自己的空态表达没成，不另设一份账**。"全格皆满才算成"那一判只发生
 //    一次，且发生在它本来就发生的地方（铃逐格记账后判齐）。
 //    取材归使用端：云台斗直接读 `measured()`；采集卡斗原样递给族口 `consume`（族层在那里转到
@@ -436,7 +435,7 @@ struct RunOrder
 
 // ============================================================
 // RunAwaiter<FamilyT> — 一批 run 的等待器：**下单 + 攒账 + 判齐 + 撤单**四件都在这儿。
-//   if ((co_await RunAwaiter{lock, gmb, gmb.collectorFor(g)}).empty()) co_return false; // 单台
+//   if ((co_await RunAwaiter{lock, gmb, gmb.collectorFor(g)}).empty()) co_return; // 单台
 //   const auto r = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));         // 多卡同采 join（名单运行期拼好）
 //
 // **按族模板化**：`FamilyT` 是族基（GMBDeviceBase / DAQDeviceBase），账本元素型由

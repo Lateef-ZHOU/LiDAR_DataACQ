@@ -156,13 +156,7 @@ private:
     // 全程同步阻塞在此、地址寿命天然覆盖）。
     [[nodiscard]] bool connLoop(std::shared_ptr<PcapConn> conn, Sink sink) override
     {
-        // sink 返 true(exit) → 回调内 pcap_breakloop：置标志、本回调跑完后 pcap_loop 查标志
-        // 爽退 -2（== clean）。回调内调 breakloop 合法（man page：safe in signal handler ⇒
-        // 非阻塞、不中断本回调；"阻塞 read 不唤醒"caveat 只针对跨线程调用）。
-        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) {
-            if (sink(conn, b, at))
-                pcap_breakloop(conn->p);
-        };
+        DataCallback feed = [&conn, &sink](const QByteArray &b, const RxTime at) { sink(conn, b, at); };
         return pcap_loop(conn->p, -1, onPacket, reinterpret_cast<u_char *>(&feed)) == -2;
     }
 
@@ -218,11 +212,11 @@ private:
         {
         case FrameKind::UDPDatagram:
             // 解码 = 拆 UDP 信封取载荷（bodyView 视图——基类同步上抛，寿命恰好覆盖）。
-            return {RXRuling::Decode, false, UDPDatagram(raw).bodyView(), at};
+            return {RXRuling::Decode, UDPDatagram(raw).bodyView(), at};
         case FrameKind::ARPRequest:
             // 被问作答（tpa == 本机由 BPF 预滤担保）= Reject 形态：不上抛、回发应答，
             // 应答身份 = 本机 MAC。
-            return {RXRuling::Reject, false, ARPReply(ARPRequest(raw), conn->params.host.macAddress)};
+            return {RXRuling::Reject, ARPReply(ARPRequest(raw), conn->params.host.macAddress)};
         case FrameKind::ARPReply:
         {
             // 学习 + 补发（sender 二元组即学习项；BPF 已保 target = 本机）：对端匹配就地判。
@@ -235,7 +229,7 @@ private:
             const auto old = conn->arp.exchange(std::make_shared<const ArpState>(mac, QByteArray{}));
             if (!old || old->pending.isEmpty())
                 return {}; // 纯学习，无挂起报文
-            return {RXRuling::Reject, false,
+            return {RXRuling::Reject,
                     UDPDatagram(mac, conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4,
                                 conn->params.hostPort, conn->params.devicePort, old->pending)};
         }
