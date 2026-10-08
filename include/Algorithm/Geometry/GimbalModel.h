@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -158,7 +159,7 @@ private:
 // ── GimbalModel inline 实现（类外，header-only）─────────────────
 inline SO3 GimbalModel::toOrientation() const
 {
-    constexpr double D2R = SO3::kPi / 180.0;
+    constexpr double D2R = std::numbers::pi / 180.0;
     SO3 R; // 单位
     for (const Joint &j : joints_)
         R = R * SO3::exp(j.value() * D2R * j); // 逐轴轴角指数(各保证正交)再复合
@@ -190,7 +191,7 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 // 条件数会炸（高度 89.95° 时俯仰动 0.05°、方位甩 44°）。那是这套参数化的固有性质，不是缺陷。
 inline std::array<double, 3> GimbalModel::intrinsicXYZ(const SO3 &R) const
 {
-    constexpr double R2D = 180.0 / SO3::kPi;
+    constexpr double R2D = 180.0 / std::numbers::pi;
     // 极点带宽 kPoleCos（基类 protected 常量，选值理由见它的声明处）。
     const LinAlg::Mat3 E = jointBasis(R);
     const double e02 = E(0, 2) < -1.0 ? -1.0 : (E(0, 2) > 1.0 ? 1.0 : E(0, 2)); // sin θ₂
@@ -343,7 +344,7 @@ public:
     // 值域恰是位形范围，实际恒摆得成；设备范围由官邸造斗时查。
     [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
     {
-        constexpr double R2D = 180.0 / SO3::kPi;
+        constexpr double R2D = 180.0 / std::numbers::pi;
         // 极点带宽同 intrinsicXYZ（基类 kPoleCos）：命令路径上同样不该让 pan 在天顶附近乱甩。
         PanTiltModel m;
         const LinAlg::Mat3 E = m.jointBasis(R);

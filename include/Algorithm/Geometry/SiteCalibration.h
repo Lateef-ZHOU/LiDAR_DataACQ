@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <numbers>
 #include <QList>
 #include <QVector>
 
@@ -141,7 +142,7 @@ inline SiteCalibration::Estimate SiteCalibration::estimateFromSamples(const QLis
 
     res.base = SO3::fromApprox(Rbase);   // Rbase/Roff 已是 nearestRotation 输出(正交)，
     res.offset = SO3::fromApprox(Roff);   // fromApprox 再投影一次幂等、安全(不走裸构造)
-    res.residualDeg = std::sqrt(sse / N) * (180.0 / SO3::kPi);
+    res.residualDeg = std::sqrt(sse / N) * (180.0 / std::numbers::pi);
     res.ok = true;
     return res;
 }

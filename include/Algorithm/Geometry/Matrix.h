@@ -4,7 +4,7 @@
 // ============================================================
 // LinAlg — 3D 线性代数原语（最底座，零几何 / 坐标系 / 角度语义）
 //
-// 只管「数」本身：Vec3 / Mat3 及其加减、点叉积、范数、矩阵积、转置、行列式、逆。
+// 只管「数」本身：Vec3 / Mat3 及其标量乘、点叉积、范数、矩阵积、转置、行列式、逆。
 // 这是能搬去任何项目的**通用设施**，故命名空间叫 LinAlg（线性代数），不挂"几何"招牌——
 // 几何 / 旋转是线代的一个应用，反过来拿应用命名底座是错位。凡是"知道矩阵是旋转"的东西
 // （指数映射、最近旋转、旋转对数、角 ↔ 朝向的约定）都在 SO3.h：本文件管裸矩阵，那个管旋转。
@@ -14,7 +14,7 @@
 // （if(M)/if(!M) 即判），Empty() 造无效实例（inverse 奇异时返回，此后经运算逐级传播）；不抢占
 // double 的 NaN 位、对 /fp:fast 免疫。一步构建结果靠 9 参（Mat3）/ 3 参（Vec3）构造函数——
 // `return {e0, …}` 仍是列表初始化命中该构造函数，写起来如数学原样：R = A * B * C。
-// 「左操作数即本类型」的运算做成成员（A*B、A*v、v*s、A.transpose()/inverse()/determinant()）；
+// 「左操作数即本类型」的运算做成成员（A*B、v*s、A.transpose()/inverse()/determinant()）；
 // 对称的 dot / cross 做成**静态双参**（挂单参成员会制造"谁点谁"的假不对称）；s*v 是唯一的
 // 自由函数（左操作数是 double，当不了成员）。
 // ============================================================
@@ -34,23 +34,12 @@ namespace LinAlg
         [[nodiscard]] explicit operator bool() const { return valid_; }
 
         // 常用实例：一律静态工厂。无典范"单位向量"（单位向量不唯一），故不给 Identity。Zeros()/Empty()
-        // 复用私有 bool 构造（本体恒零向量，bool 只定有效性）；Ones() 走公开 3 参构造。
+        // 复用私有 bool 构造（本体恒零向量，bool 只定有效性）。
         [[nodiscard]] static Vec3 Zeros() { return Vec3(false); }
-        [[nodiscard]] static Vec3 Ones() { return {1.0, 1.0, 1.0}; }
         [[nodiscard]] static Vec3 Empty() { return Vec3(true); }
 
         // ---- 代数：能以本类作 lhs 的，一律单参成员（lhs = *this 隐式传入）。任一操作数无效 → 失效
-        // 传播：向量结果返回 Empty()，标量结果（dot）返回 NaN。成员能读同类实例私有，直接碰 b.v_。
-        [[nodiscard]] Vec3 operator+(const Vec3 &b) const
-        {
-            if (!valid_ || !b.valid_) return Empty();
-            return {v_[0] + b.v_[0], v_[1] + b.v_[1], v_[2] + b.v_[2]};
-        }
-        [[nodiscard]] Vec3 operator-(const Vec3 &b) const
-        {
-            if (!valid_ || !b.valid_) return Empty();
-            return {v_[0] - b.v_[0], v_[1] - b.v_[1], v_[2] - b.v_[2]};
-        }
+        // 传播：向量结果返回 Empty()，标量结果（dot）返回 NaN。成员能读同类实例私有，dot / cross 直接碰 a.v_ / b.v_。
         // 标量乘严谨写法是 v*s（被缩放对象在左、标量在右）：s*v 的本义是"s 个 v 相加"，标量在左是计数；
         // 缩放向量时数学定义就是 v*s。成员 lhs 必为本类，恰好只表达 v*s——与数学定义同构。
         [[nodiscard]] Vec3 operator*(const double s) const
@@ -121,15 +110,6 @@ namespace LinAlg
                     m_[2][0] * B.m_[0][2] + m_[2][1] * B.m_[1][2] + m_[2][2] * B.m_[2][2]};
         }
 
-        [[nodiscard]] Vec3 operator*(const Vec3 &v) const
-        {
-            if (!valid_ || !v)
-                return Vec3::Empty();
-            return {m_[0][0] * v.x() + m_[0][1] * v.y() + m_[0][2] * v.z(),
-                    m_[1][0] * v.x() + m_[1][1] * v.y() + m_[1][2] * v.z(),
-                    m_[2][0] * v.x() + m_[2][1] * v.y() + m_[2][2] * v.z()};
-        }
-
         // 转置（正交阵的转置即逆）。
         [[nodiscard]] Mat3 transpose() const
         {
@@ -176,11 +156,10 @@ namespace LinAlg
         [[nodiscard]] explicit operator bool() const { return valid_; }
 
         // 常用实例：一律静态工厂（统一出口：不让 Identity 是常量、Empty 却是函数）。
-        // Identity()/Empty() 复用下面的私有 bool 构造；Zeros()/Ones() 走公开 9 参构造（valid_ 默认真）。
+        // Identity()/Empty() 复用下面的私有 bool 构造；Zeros() 走公开 9 参构造（valid_ 默认真）。
         [[nodiscard]] static Mat3 Identity() { return Mat3(false); }
         [[nodiscard]] static Mat3 Empty() { return Mat3(true); }
         [[nodiscard]] static Mat3 Zeros() { return {0, 0, 0, 0, 0, 0, 0, 0, 0}; }
-        [[nodiscard]] static Mat3 Ones() { return {1, 1, 1, 1, 1, 1, 1, 1, 1}; }
 
     private:
         // 私有便捷构造：本体恒为单位阵，bool 只定有效性（invalid=true → valid_=false，此时本体长啥样

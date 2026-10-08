@@ -12,7 +12,8 @@
 //     只发生在内核门口一处，且内存里存的值人能读。
 //   · 弧度 = SO(3) 内核的实现细节，**绝不外逃**：仅 expmap / logRotation 及局部 trig 吃 / 吐弧度，
 //     它们在自己首 / 末行换算（`D2R` = deg→rad 进门、`R2D` = rad→deg 出门）。`D2R` / `R2D` /
-//     `DEG_TO_RAD` / `kPi` / `qDegreesToRadians` 就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点：
+//     `DEG_TO_RAD` / `numbers::pi` / `qDegreesToRadians` 就是全工程的「弧度前沿」——grep 它们即可看全部弧度触点
+//     （RadialWind 的 √2π 是高斯面积，不是角）：
 //     GimbalModel.h 的 toOrientation / intrinsicXYZ / PanTiltModel::fromOrientation、WindProfile、
 //     SiteCalibration 的残差输出、风羽图画箭头处、罗盘画束位处（BeamCompassItem）。各是一次门口换算，无泄漏。
 //   · 铁律：任何函数若需弧度，就地换、就地用、就地换回，**不得把弧度写进关节值或跨模块传递**。
@@ -31,8 +32,6 @@
 class SO3 : public LinAlg::Mat3
 {
 public:
-    static constexpr double kPi = 3.14159265358979323846;
-
     SO3() : LinAlg::Mat3(LinAlg::Mat3::Identity()) {} // 单位朝向
 
     // 构造只走「保证正交」的路:轴角指数映射 / 把近似阵投影回最近旋转 / 拷贝既有 SO3。**不开放裸
@@ -42,9 +41,8 @@ public:
     [[nodiscard]] static SO3 fromApprox(const LinAlg::Mat3 &m) { return SO3(nearestRotation(m)); } // 近似/带噪阵→最近旋转(Higham)；不查奇异 / 反射，调用方先自检（SiteCalibration 以 det 把关）
 
     [[nodiscard]] SO3 inverse() const { return SO3(transpose()); } // 本体恒正交 → 转置即逆
-    // 复合保型（左乘）：旋转不可交换，顺序固定。转方向沿用基类 Mat3::operator*(Vec3)。
+    // 复合保型（左乘）：旋转不可交换，顺序固定。
     [[nodiscard]] SO3 operator*(const SO3 &o) const { return SO3(LinAlg::Mat3::operator*(o)); }
-    [[nodiscard]] LinAlg::Vec3 operator*(const LinAlg::Vec3 &v) const { return LinAlg::Mat3::operator*(v); }
 
     // 角度回绕到 [0, 360)（各反解收尾用）。
     [[nodiscard]] static double Wrap360(double deg)

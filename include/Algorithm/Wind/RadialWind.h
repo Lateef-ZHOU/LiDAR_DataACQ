@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <numbers>
 #include <utility>
 #include <QVector>
 #include <QtGlobal>
@@ -37,7 +38,6 @@ struct Result
 Calc(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
      const int rows, const int cols, const double slope, const double intercept)
 {
-    constexpr double kPi = 3.14159265358979323846; // 不用 M_PI：constexpr 常量，免宏污染
     const quint64 *buf = spec->GetPointer(0);
     QVector<double> ws(rows);
     QVector<double> cnr(rows);
@@ -48,7 +48,7 @@ Calc(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
     {
         const quint64 *rowBuf = buf + row * cols;
         const GaussFit::Params p = GaussFit(rowBuf, cols).params; // 构造即拟合，取参数
-        const double signal = std::sqrt(2.0 * kPi) * std::abs(p.A * p.w);
+        const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * cols;
         wsOut[row] = p.x0 * slope + intercept;
         cnrOut[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;

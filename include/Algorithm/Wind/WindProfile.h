@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <QVector>
@@ -51,13 +52,12 @@ namespace WindProfile
     [[nodiscard]] inline std::optional<Result>
     Calc(const std::span<const Input> beams, const double gateSpacingMeters)
     {
-        constexpr double kPi = SO3::kPi;
         const int N = static_cast<int>(beams.size());
         if (N < kBeams) return std::nullopt;
         for (const auto &b : beams)
             if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 实测出了位形范围）→ 整组不反演
 
-        constexpr double DEG_TO_RAD = kPi / 180.0;
+        constexpr double DEG_TO_RAD = std::numbers::pi / 180.0;
 
         // 设计矩阵每行 = 波束世界指向的单位矢量（ENU 球面→笛卡尔，方位/高度，本就是风反演的内核）。
         QVector<double> A(N * 3);
@@ -133,7 +133,7 @@ namespace WindProfile
             if (valid)
             {
                 result.hSpeed[k] = std::sqrt(uk * uk + vk * vk);
-                const double dir = std::atan2(-uk, -vk) * (180.0 / kPi);
+                const double dir = std::atan2(-uk, -vk) * (180.0 / std::numbers::pi);
                 result.hDir[k] = dir < 0.0 ? dir + 360.0 : dir;
                 result.vSpeed[k] = wk;
             }

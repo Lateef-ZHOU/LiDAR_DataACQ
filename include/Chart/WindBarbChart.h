@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 #include <vector>
 #include <QColor>
@@ -222,7 +223,6 @@ private:
                                    double half, const QColor &color);
     [[nodiscard]] static QColor colorForSpeed(double speed);
 
-    static constexpr double kPi = 3.14159265358979323846;
     static constexpr double kMaxSpeed = 24.0;        // ≥此：满羽 + 恒红（6 根满羽 = 24/4）
     static constexpr double kFullFeatherSpeed = 4.0; // 一根满羽代表的风速 (m/s)
     static constexpr double kHalfFeatherSpeed = 2.0; // 一根半羽代表的风速 (m/s)
@@ -331,7 +331,7 @@ inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double 
     int n = 0;
 
     // dirDeg = 气象"风的来向"(真北顺时针)。杆指向上风端；屏幕 y 向下 → 角度 (90-dir)、sin 取负。
-    const double th = (90.0 - dirDeg) * kPi / 180.0;
+    const double th = (90.0 - dirDeg) * std::numbers::pi / 180.0;
     const double ux = std::cos(th), uy = -std::sin(th); // 杆方向（杆头 → 上风端/尾端）
     const double sx = -uy, sy = ux;                     // 羽毛伸出方向（杆的一侧）
 
