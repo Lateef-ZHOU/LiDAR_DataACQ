@@ -53,9 +53,11 @@ enum Direction : quint8
 {
     return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;
 }
+// 俯仰角码 = 360° − 角 的百倍，**取模在减法之后**：0° 编成 0，不是 36000（解码两边本就都折回 0，这里让发出去的码也落在 0~35999）。
 [[nodiscard]] inline quint16 Latitude2Code(const double latitude)
 {
-    return 36000 - static_cast<quint16>(std::lround(latitude * 100.0)) % 36000;
+    const long code = (36000 - std::lround(latitude * 100.0)) % 36000;
+    return static_cast<quint16>(code < 0 ? code + 36000 : code);
 }
 [[nodiscard]] inline double Code2Longitude(const quint16 code) { return code % 36000 / 100.0; }
 [[nodiscard]] inline double Code2Latitude(const quint16 code)
