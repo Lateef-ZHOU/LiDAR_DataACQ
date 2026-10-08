@@ -55,7 +55,7 @@ namespace WindProfile
         const int N = static_cast<int>(beams.size());
         if (N < kBeams) return std::nullopt;
         for (const auto &b : beams)
-            if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 实测出了位形范围）→ 整组不反演
+            if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 到位斗上还没有实测位形）→ 整组不反演
 
         constexpr double DEG_TO_RAD = std::numbers::pi / 180.0;
 
