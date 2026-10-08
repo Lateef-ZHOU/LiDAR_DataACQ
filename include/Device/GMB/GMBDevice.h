@@ -1,6 +1,5 @@
 #pragma once
 #include <chrono>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -155,7 +154,7 @@ public:
     // 方位与高度。实测俯仰越过 90°（如 MCZT 协议上沿 92°）照样换得出——那是位形环面的另一半。
     // **不验锁**：只读；它读到的标定之所以可信，是 setMounting 那一侧验锁保证的。角度图的实时
     // 世界角也走这里。
-    [[nodiscard]] std::optional<WorldModel> worldOf(const PanTiltModel &pose) const
+    [[nodiscard]] WorldModel worldOf(const PanTiltModel &pose) const
     {
         return WorldModel::fromOrientation(mounting_.toOrientation() * pose.toOrientation());
     }
@@ -167,12 +166,10 @@ public:
     // **收位形**：世界角 → 位形归族基 gimbalOf，调用方先换，再造斗。
     // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批
     // 判败 → 协程报失败，是响的。建表方要**在东西动起来之前**就知道：逐个造斗，任一为空即计划无效。
-    // **形参带着 optional 那一格**（本仓铁律"代客解引用"）：gimbalOf 交出的就是一格 optional，原样
-    // 递下去，空 = 解不出。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const std::optional<PanTiltModel> &target) = 0;
+    [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target) = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，**不造斗**（设备页的"前往世界角"只要位形、直发即可，不需要结果）。
@@ -183,7 +180,7 @@ public:
     // 恒取 |俯仰| ≤ 90° 那支；越过 ±90°（如倒装）才换支。**云台自己的翻滚不是自由量而是被钉死的**：
     // 双轴只有两个自由度——对一束激光无所谓（光没有翻滚），换成有朝向的载荷（相机像旋、偏振轴）
     // 就要命。
-    [[nodiscard]] std::optional<PanTiltModel> gimbalOf(const WorldModel &worldTarget) const
+    [[nodiscard]] PanTiltModel gimbalOf(const WorldModel &worldTarget) const
     {
         return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
     }
@@ -266,9 +263,8 @@ public:
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点同样有资格调——覆写降级成
     // 私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变点**留的，不是给族口留的。
     // 本口不碰几何：世界角 → 位形的换算与安装标定整个在族基 gimbalOf。
-    [[nodiscard]] std::shared_ptr<const GMBCollector> collectorFor(const std::optional<PanTiltModel> &target) final
+    [[nodiscard]] std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target) final
     {
-        // **原物递交，不代客解引用**（本仓铁律）：判空是**造斗方**的事——空位形只有一种造法（造不出来）。
         return this->makeMoveCollector(target);
     }
 
@@ -337,12 +333,15 @@ public:
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
     void goGimbal(const double pan, const double tilt)
     {
-        // 两个输入框合起来就是**一个目标位形**（空 = 这对角不构成合法位形），族层交下去的是位形对象。
-        // **空的 optional 原样往下走**：判空归使用端（口径同 makeMoveCollector / collectorFor），
-        // 解不出位形由官邸的 issueGoTo 拒发并记一条——本层不代客解引用。
-        issueGoTo(PanTiltModel::at(pan, tilt), QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）")
-                                             .arg(pan, 0, 'f', 2)
-                                             .arg(tilt, 0, 'f', 2));
+        // 两个输入框合起来就是**一个目标位形**。这一条判的是**本层自己的输入**（两个数构不构成一个位形），
+        // 同 goWorld；族层交下去的是位形对象，发不发由官邸按本台行程定。
+        const auto aim = PanTiltModel::at(pan, tilt);
+        if (!aim)
+        {
+            this->log().post(QStringLiteral("目标角度不在云台位形范围内"));
+            return;
+        }
+        issueGoTo(*aim, QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）").arg(pan, 0, 'f', 2).arg(tilt, 0, 'f', 2));
     }
 
     void goWorld(const double azimuth, const double elevation)
@@ -354,18 +353,14 @@ public:
             this->log().post(QStringLiteral("目标角度不在世界系定义域内"));
             return;
         }
-        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。
-        // 解不出位形**不在这儿拦**：空的 optional 原样交下去，由官邸拒发并记一条。
-        const auto pose = this->gimbalOf(*aim);
-        QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°）")
-                           .arg(azimuth, 0, 'f', 2)
-                           .arg(elevation, 0, 'f', 2);
-        // 读这只 optional 是为了**本层自己那句话**（实机复盘时"换算成了多少"最要紧），
-        // 不是替官邸做发不发的决定——后者仍在官邸手里。
-        if (pose)
-            what += QStringLiteral(" → 云台（水平 %1°，俯仰 %2°）")
-                        .arg(pose->pan(), 0, 'f', 2)
-                        .arg(pose->tilt(), 0, 'f', 2);
+        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。换算成了多少写进本层自己
+        // 那句话（实机复盘时最要紧）；发不发仍由官邸按本台行程定。
+        const PanTiltModel pose = this->gimbalOf(*aim);
+        const QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°） → 云台（水平 %3°，俯仰 %4°）")
+                                 .arg(azimuth, 0, 'f', 2)
+                                 .arg(elevation, 0, 'f', 2)
+                                 .arg(pose.pan(), 0, 'f', 2)
+                                 .arg(pose.tilt(), 0, 'f', 2);
         issueGoTo(pose, what);
     }
 
@@ -444,23 +439,16 @@ private:
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返族级收集器份额：官邸把启动 / 停机指令、容差、
     // 驻留时长、时限交给 GMBCollector。
-    // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程同样返空份额。
-    //
-    // **形参带着 optional 那一格**（本仓铁律"代客解引用害人害己"）：空 = 解不出位形，
-    // 此时**返空份额**——而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
-    // 代价如实记：这一句守卫每台官邸各写一遍，而它表达的是**族级**不变量。换来的是调用点没有
-    // `*`——传递端不替使用端做判空与解引用，那是禁令的原话。
-    [[nodiscard]] virtual std::shared_ptr<GMBCollector>
-    makeMoveCollector(const std::optional<PanTiltModel> &target) const = 0;
+    // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程返空份额，
+    // 而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
+    [[nodiscard]] virtual std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target) const = 0;
 
     // ── 型号可变点：族级那几个动作"怎么发"（NVI，私有）──────────────────────────────
     // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
     // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
     //
-    // **收 optional**（用户定）：上游拿到的本来就是 optional（PanTiltModel::at / gimbalOf），族层不替官邸
-    // 解引用——**判空归使用端**，口径与同族的 makeMoveCollector / collectorFor 一致：空的原样往下走，
-    // 失败路是响的（官邸拒发并记一条）。
-    virtual void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) = 0;
+    // 收的是位形本身：两个入口（goGimbal / goWorld）各自判完自己的输入才到这儿，发不发只看本台行程。
+    virtual void issueGoTo(const PanTiltModel &target, const QString &what) = 0;
     virtual void issueStop() = 0;
 
     // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，各交自己那份 .qml 的 URL。
@@ -469,13 +457,11 @@ private:
     [[nodiscard]] virtual QUrl controlQml() const = 0;
 
     // [主] 一个回显采样 → 换算世界角 → 交图。
-    // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）；换不出则记 NaN，曲线断开。
+    // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。
     void plotAngles(const double tSec, const PanTiltModel &pose)
     {
-        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-        const auto world = this->worldOf(pose);
-        angleChart_.append(tSec, pose.pan(), pose.tilt(), world ? world->azimuth() : nan,
-                           world ? world->elevation() : nan);
+        const WorldModel world = this->worldOf(pose);
+        angleChart_.append(tSec, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
     }
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。

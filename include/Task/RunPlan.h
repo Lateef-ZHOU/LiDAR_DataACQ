@@ -31,7 +31,7 @@
 
 namespace RunPlanDetail
 {
-    // 一束的落子：位形（空 = 输入角越界，或解不出位形）与斗（空 = 位形空，或超出本台行程、官邸拒收）。
+    // 一束的落子：位形（空 = 输入角越界）与斗（空 = 位形空，或超出本台行程、官邸拒收）。
     struct Beam
     {
         std::optional<PanTiltModel> config;
@@ -52,8 +52,11 @@ namespace RunPlanDetail
         {
             Beam beam;
             if (const auto world = WorldModel::at(az, worldElevation))
-                beam.config = gmb.gimbalOf(*world);          // 世界角 → 位形（空 = 解不出）
-            beam.collector = gmb.collectorFor(beam.config); // 位形 → 斗（空位形 / 超行程 → 空斗）
+            {
+                const PanTiltModel config = gmb.gimbalOf(*world); // 世界角 → 位形
+                beam.config = config;
+                beam.collector = gmb.collectorFor(config); // 位形 → 斗（超行程 → 空斗）
+            }
             beams.push_back(std::move(beam));
         }
         return beams;

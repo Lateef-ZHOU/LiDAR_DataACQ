@@ -185,7 +185,7 @@ private:
     [[nodiscard]] bool planValid(const bool valid)
     {
         if (!valid)
-            showMsg_("计划无效：目标角越界、解不出云台位形，或位形超出云台行程，已拒绝开始");
+            showMsg_("计划无效：目标角越界或位形超出云台行程，已拒绝开始");
         return valid;
     }
 
@@ -230,8 +230,8 @@ private:
                         const GmbOrders &moved, const GMBDeviceBase &gmb,
                         const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
-        const auto measured = moved[0].collector->measured();                               // 斗 → 实测位形
-        const auto world = measured ? gmb.worldOf(*measured) : std::optional<WorldModel>{}; // 位形 → 世界朝向
+        const auto measured = moved[0].collector->measured();                                   // 斗 → 实测位形
+        const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt; // 位形 → 世界朝向
         for (const auto &o : framed)
             o.dev.consume(lock, o.collector, world, saveRoot,
                           AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);

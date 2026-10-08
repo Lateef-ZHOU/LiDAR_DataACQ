@@ -195,14 +195,12 @@ private:
     // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
     // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
     [[nodiscard]] std::shared_ptr<GMBCollector>
-    makeMoveCollector(const std::optional<PanTiltModel> &target) const override
+    makeMoveCollector(const PanTiltModel &target) const override
     {
-        if (!target)
-            return nullptr; // 解不出位形：空份额往上走，失败路是响的（见族口那侧的注）
-        const SqafMoveMeta meta{.pan = target->pan(), .tilt = target->tilt()};
+        const SqafMoveMeta meta{.pan = target.pan(), .tilt = target.tilt()};
         if (!SqafVocab::withinTravel(meta))
             return nullptr;
-        return std::make_shared<GMBCollector>(*target, SqafConfig::angleTol, SqafConfig::settleHold,
+        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, SqafConfig::settleHold,
                                               SqafVocab::startOf(meta), SqafVocab::stopOf(),
                                               SqafConfig::expectedDurationMs);
     }
@@ -315,14 +313,9 @@ private:
 
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
-    void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) override
+    void issueGoTo(const PanTiltModel &target, const QString &what) override
     {
-        if (!target)
-        {
-            log().post(what + QStringLiteral("：解不出云台位形，未下发"));
-            return;
-        }
-        issue(SqafMoveMeta{.pan = target->pan(), .tilt = target->tilt()}, what);
+        issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()}, what);
     }
     void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
 

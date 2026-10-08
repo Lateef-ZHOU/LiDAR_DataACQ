@@ -141,15 +141,13 @@ private:
     // 俯仰 −2°~+92°、速度 0~上限），越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<GMBCollector>
-    makeMoveCollector(const std::optional<PanTiltModel> &target) const override
+    makeMoveCollector(const PanTiltModel &target) const override
     {
-        if (!target)
-            return nullptr; // 解不出位形：空份额往上走，失败路是响的（见族口那侧的注）
-        const auto pan = McztPanMeta::position(target->pan(), panSpeed_);
-        const auto tilt = McztTiltMeta::position(target->tilt(), tiltSpeed_);
+        const auto pan = McztPanMeta::position(target.pan(), panSpeed_);
+        const auto tilt = McztTiltMeta::position(target.tilt(), tiltSpeed_);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<GMBCollector>(*target, McztConfig::angleTol, McztConfig::settleHold,
+        return std::make_shared<GMBCollector>(target, McztConfig::angleTol, McztConfig::settleHold,
                                               McztVocab::startOf(pan, tilt), McztVocab::stopOf(),
                                               McztConfig::expectedDurationMs);
     }
@@ -250,15 +248,10 @@ public Q_SLOTS:
 private:
     // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 两轴同时定位，速度取本页那两个滑块。组包前查行程与造斗同一道 McztVocab::withinTravel。
-    void issueGoTo(const std::optional<PanTiltModel> &target, const QString &what) override
+    void issueGoTo(const PanTiltModel &target, const QString &what) override
     {
-        if (!target)
-        {
-            log().post(what + QStringLiteral("：解不出云台位形，未下发"));
-            return;
-        }
-        issue(McztPanMeta::position(target->pan(), panSpeed_),
-              McztTiltMeta::position(target->tilt(), tiltSpeed_), what);
+        issue(McztPanMeta::position(target.pan(), panSpeed_),
+              McztTiltMeta::position(target.tilt(), tiltSpeed_), what);
     }
     void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 

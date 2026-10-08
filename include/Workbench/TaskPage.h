@@ -369,7 +369,7 @@ private Q_SLOTS:
                 {QStringLiteral("step"), valid ? QString::number(row + 1) : QStringLiteral("—")},
                 {QStringLiteral("worldAz"), degrees(azimuthValues_[row].toDouble())},
                 {QStringLiteral("worldEl"), degrees(el)},
-                {QStringLiteral("pan"), !config ? QStringLiteral("解不出")
+                {QStringLiteral("pan"), !config ? QStringLiteral("越界")
                                         : reach ? degrees(config->pan())
                                                 : degrees(config->pan()) + QStringLiteral("（超行程）")},
                 {QStringLiteral("tilt"), config ? degrees(config->tilt()) : QStringLiteral("—")}};

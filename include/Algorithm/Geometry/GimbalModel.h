@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -101,9 +102,11 @@ public:
     [[nodiscard]] SO3 toOrientation() const;
 
     // ── 反解（朝向 → 一台摆到那个位形的模型）**不在本类声明**，由各具体模型提供一个静态
-    //    具名口：`static std::optional<Self> fromOrientation(const SO3 &R)`，空 = 够不着。
+    //    具名口：`static Self fromOrientation(const SO3 &R)`。**按值返回、恒有解**（用户定）：多解在闭式里收成
+    //    一个确定的代表（第三轴折进第一轴，见 intrinsicXYZ）；双轴模型对翻滚无计可施，按剩余翻滚选支、其余
+    //    忽略。两个闭式的值域都落在各自的位形范围内，没有"够不着"。
     //
-    // **为什么是静态而不是虚**：它要**返自身的具体型**，而协变返回不认值、也不认 optional；
+    // **为什么是静态而不是虚**：它要**返自身的具体型**，而协变返回不认值；
     // 做成虚口就只能返基类指针，调用方再 `static_cast` 下行一次——那次转型恒真却写在每个调用点上，
     // 还白搭一次堆分配。而调用点（云台族基的 gimbalOf / worldOf）全都静态知道自己要哪型，没有
     // 一个真走擦除。副作用是好的：本类没有虚函数，位形是被到处按值造的东西，省下的是每个实例
@@ -260,13 +263,14 @@ public:
     [[nodiscard]] double elevation() const { return axis(1).value(); }
     [[nodiscard]] double roll() const { return axis(2).value(); }
 
-    // 朝向 → 世界三角。三轴范围覆盖 intrinsicXYZ 的值域，故实际恒摆得成。
-    [[nodiscard]] static std::optional<WorldModel> fromOrientation(const SO3 &R)
+    // 朝向 → 世界三角，恒有解：多解（两极）在 intrinsicXYZ 里收成一个代表；三轴范围覆盖它的值域
+    //（方位 Wrap360、高度 asin、翻滚 atan2），moveTo 不会拒——assert 把这条证明钉在代码上。
+    [[nodiscard]] static WorldModel fromOrientation(const SO3 &R)
     {
         WorldModel w;
         const auto e = w.intrinsicXYZ(R);
-        if (!w.moveTo({e[0], e[1], e[2]}))
-            return std::nullopt;
+        [[maybe_unused]] const bool placed = w.moveTo({e[0], e[1], e[2]});
+        assert(placed);
         return w;
     }
 };
@@ -341,8 +345,9 @@ public:
     //     |t| ≤ 90° 那支，否则取另一支。像集内 θ₃ 恰为 0 或 ±180°，选支精确；像集外两支第三列都与目标
     //     一致，取翻滚更近的那支。
     //   · 两极（cos t = 0）第三列不含 p，改读第二行：E₁₀ = sin p·sin t、E₁₁ = cos p（按剩余翻滚为 0 取）。
-    // 值域恰是位形范围，实际恒摆得成；设备范围由官邸造斗时查。
-    [[nodiscard]] static std::optional<PanTiltModel> fromOrientation(const SO3 &R)
+    // 值域恰是位形范围（水平 Wrap360，俯仰 ±90° 内或换支后的另外半圈），恒摆得成、按值返回；
+    // 设备范围由官邸造斗时查。
+    [[nodiscard]] static PanTiltModel fromOrientation(const SO3 &R)
     {
         constexpr double R2D = 180.0 / std::numbers::pi;
         // 极点带宽同 intrinsicXYZ（基类 kPoleCos）：命令路径上同样不该让 pan 在天顶附近乱甩。
@@ -363,8 +368,8 @@ public:
         }
         else
             pan = std::atan2(s * E(1, 0), E(1, 1)) * R2D; // 两极
-        if (!m.moveTo({SO3::Wrap360(pan), tilt}))
-            return std::nullopt;
+        [[maybe_unused]] const bool placed = m.moveTo({SO3::Wrap360(pan), tilt});
+        assert(placed);
         return m;
     }
 };
