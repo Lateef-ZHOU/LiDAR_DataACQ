@@ -5,7 +5,6 @@
 // （见 GimbalCharts.qml / HfnlCharts.qml）——与右栏那套「官邸自己摆、整块交上去」同一个形制。
 // 本件只有一行，留着的理由同 WindBarbView。
 import QtQuick
-import Lidar
 
 ChartHolder {
     required property var chart

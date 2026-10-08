@@ -2,7 +2,6 @@
 // 官邸只做这一件事：把图表与它们的名字摆进标签页；每张图自己怎么摆（画布 + 控件条）归各自的 View。
 pragma ComponentBehavior: Bound // Component 里按 id 取 root：绑定到本文件的作用域，qmllint 不再报未限定访问
 import QtQuick
-import Lidar
 
 ChartTabs {
     id: root

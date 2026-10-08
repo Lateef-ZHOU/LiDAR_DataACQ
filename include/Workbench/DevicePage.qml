@@ -7,7 +7,6 @@
 // 本页只给地方、注入 device，剩下的一概不管。设备页不知道任务——这里只有本台设备自己的事。
 import QtQuick
 import QtQuick.Layouts
-import Lidar
 
 Item {
     id: page

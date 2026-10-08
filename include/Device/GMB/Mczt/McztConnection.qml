@@ -3,7 +3,6 @@
 // 本台用的是四台网口设备共用的那张表（PcapCard），所以这份文件只有一行——
 // 官邸自己的 QML **不等于官邸得自己重写一遍**，共用的就共用。
 import QtQuick
-import Lidar
 
 Section {
     id: root

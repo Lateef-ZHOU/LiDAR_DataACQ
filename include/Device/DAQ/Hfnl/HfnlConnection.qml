@@ -1,7 +1,6 @@
 // HfnlConnection —— 国实采集卡的「设备连接」分区（网口 · HOM / CDL）。
 // 用四台网口设备共用的那张表。
 import QtQuick
-import Lidar
 
 Section {
     id: root

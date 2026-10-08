@@ -4,7 +4,6 @@
 // 说的是另一回事），所以由这里把"看得见了没"告诉它，好让它补推最近一帧。主题不在这儿：图自己读调色板。
 import QtQuick
 import QtQuick.Layouts
-import Lidar
 
 ColumnLayout {
     id: root

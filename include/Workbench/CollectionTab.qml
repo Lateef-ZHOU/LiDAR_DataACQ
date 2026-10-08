@@ -5,7 +5,6 @@
 // 不自己拼——"谁在占用"那行字的事实源只有 DeviceBase::status 一处。
 import QtQuick
 import QtQuick.Controls
-import Lidar
 
 Rectangle {
     id: tab

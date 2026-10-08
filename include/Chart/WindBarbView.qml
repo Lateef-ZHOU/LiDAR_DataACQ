@@ -4,7 +4,6 @@
 // 本件只有一行，留着是为了 HfnlCharts / LidarQCharts 按「每张图一份 View」的同一个形制引用，
 // 将来真要在图下面挂东西时也有个落点。
 import QtQuick
-import Lidar
 
 ChartHolder {
     required property var chart
