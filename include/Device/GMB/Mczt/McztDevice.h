@@ -163,7 +163,7 @@ private:
         if (!u)
             return std::nullopt; // 长度 / 帧头 / 帧尾 / 累加和任一不对：不回显、不喂斗
         logStatusChange(McztVocab::uplinkStatus(raw));
-        return PanTiltModel::at((*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]);
+        return PanTiltModel((*u)[McztVocab::SlotPan], (*u)[McztVocab::SlotTilt]);
     }
 
     // [worker] BIT 状态字 → 报警日志（协议：故障 / 限位 / 告警各占一位）。**只在变化时记**——上报 100 Hz，

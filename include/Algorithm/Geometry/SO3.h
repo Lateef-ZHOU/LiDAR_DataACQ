@@ -44,11 +44,21 @@ public:
     // 复合保型（左乘）：旋转不可交换，顺序固定。
     [[nodiscard]] SO3 operator*(const SO3 &o) const { return SO3(LinAlg::Mat3::operator*(o)); }
 
-    // 角度回绕到 [0, 360)（各反解收尾用）。
+    // 角度回绕到 [0, 360)（关节存值、反解收尾用）。
     [[nodiscard]] static double Wrap360(double deg)
     {
         deg = std::fmod(deg, 360.0);
         return deg < 0.0 ? deg + 360.0 : deg;
+    }
+    // 角度回绕到 (−180, 180]（居中的窗：高度 / 翻滚 / 俯仰的读口用）。
+    [[nodiscard]] static double Wrap180(double deg)
+    {
+        deg = std::fmod(deg, 360.0);
+        if (deg > 180.0)
+            deg -= 360.0;
+        else if (deg <= -180.0)
+            deg += 360.0;
+        return deg;
     }
 
     // ── SO(3) 流形工具（手眼标定 / 装配模型用；复杂实现见类外）──

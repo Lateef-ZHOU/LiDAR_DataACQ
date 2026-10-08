@@ -230,7 +230,7 @@ private:
         }
         if (!echoPan_ || !echoTilt_)
             return std::nullopt; // 两轴还没凑齐一对：不交半对
-        return PanTiltModel::at(*echoPan_, *echoTilt_);
+        return PanTiltModel(*echoPan_, *echoTilt_);
     }
 
     // [仅 worker] 两轴各自最近一次的应答值，各自可空——"没收到过"不得冒充"收到过 0"。

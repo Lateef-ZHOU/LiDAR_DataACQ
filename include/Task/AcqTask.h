@@ -185,7 +185,7 @@ private:
     [[nodiscard]] bool planValid(const bool valid)
     {
         if (!valid)
-            showMsg_("计划无效：目标角越界或位形超出云台行程，已拒绝开始");
+            showMsg_("计划无效：有束超出云台行程，已拒绝开始");
         return valid;
     }
 

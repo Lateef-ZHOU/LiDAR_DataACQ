@@ -363,16 +363,14 @@ private Q_SLOTS:
         // **文字在这儿排好**，界面不猜小数位。
         for (int row = 0; row < n; ++row)
         {
-            const auto &config = beams[row].config;
+            const PanTiltModel &config = beams[row].config;
             const bool reach = reachable_[row].toBool();
             planRows_ << QVariantMap{
                 {QStringLiteral("step"), valid ? QString::number(row + 1) : QStringLiteral("—")},
                 {QStringLiteral("worldAz"), degrees(azimuthValues_[row].toDouble())},
                 {QStringLiteral("worldEl"), degrees(el)},
-                {QStringLiteral("pan"), !config ? QStringLiteral("越界")
-                                        : reach ? degrees(config->pan())
-                                                : degrees(config->pan()) + QStringLiteral("（超行程）")},
-                {QStringLiteral("tilt"), config ? degrees(config->tilt()) : QStringLiteral("—")}};
+                {QStringLiteral("pan"), reach ? degrees(config.pan()) : degrees(config.pan()) + QStringLiteral("（超行程）")},
+                {QStringLiteral("tilt"), degrees(config.tilt())}};
         }
         Q_EMIT planChanged();
     }
@@ -384,7 +382,7 @@ private:
     [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
     [[nodiscard]] double azimuth3() const noexcept { return az_[2]; }
     [[nodiscard]] double azimuth4() const noexcept { return az_[3]; }
-    // 世界系范围：WorldModel 的定义。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
+    // 世界系两个角的典范窗：WorldModel 的定义，输入框以它为界。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
     [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
     [[nodiscard]] static constexpr double elevationMax() noexcept { return WorldModel::elevationMax(); }
     [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }

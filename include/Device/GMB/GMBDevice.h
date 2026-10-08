@@ -125,8 +125,8 @@ public:
     // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
-    // ── 世界系三轴的范围口：范围是 WorldModel 的定义本身，这里只转交——官邸的 QML 属性（Q_PROPERTY 的读口得是
-    // 本对象的成员）从这六口取；标定零位、前往世界系的两个角、任务页的世界目标角，上下限都是它们。
+    // ── 世界系三个角的典范窗：WorldModel 的定义，这里只转交——官邸的 QML 属性（Q_PROPERTY 的读口得是
+    // 本对象的成员）从这六口取；标定零位、前往世界系的两个角、任务页的世界目标角，输入框上下限都是它们。
     [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }
     [[nodiscard]] static constexpr double azimuthMax() noexcept { return WorldModel::azimuthMax(); }
     [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
@@ -140,7 +140,7 @@ public:
     // 水平角指令同时是录入框里方位角的默认（正北架设时手机本该读到的数），高度角录入框默认 0。
     // 激励角：相邻相对转轴不共线 → 手机偏差 R_offset 可解；全 0（只掰水平）退化成只解地基 R_base。
     // 条件数随激励增大而改善但边际递减、近 90° 撞万向锁，故限 [30, 60]；偏大越稳、偏小手机越不易滑。
-    // 录入框的范围与零位默认不在这儿：范围就是 WorldModel 的定义（azimuthMin() 那几口转交），零位默认就是
+    // 录入框的范围与零位默认不在这儿：范围就是 WorldModel 的典范窗（azimuthMin() 那几口转交），零位默认就是
     // mounting_ 的出生值。
     static constexpr double kCalibPan[4] = {0.0, 90.0, 180.0, 270.0};
     static constexpr double kCalibElevation = 0.0;
@@ -173,13 +173,12 @@ public:
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，**不造斗**（设备页的"前往世界角"只要位形、直发即可，不需要结果）。
-    // 交出的是位形（水平 [0,360)、俯仰 (−180°,180°]），按剩余翻滚选支。
+    // 交出的是位形（水平 [0°,360°)、俯仰 [−90°,90°]）：目标的翻滚被忽略（用户定）。
     // **不查本台行程**：行程是型号的事，官邸造斗 / 组包时验这个位形在不在自己的范围内（"小解耦"：
     // 两边不互抄数）。**住族基**：它不碰 HandleT，只读安装标定，而标定是族级事实。
-    // **世界目标的翻滚只决定选哪支**：反解两支第三轴方向都与目标一致，常规架设剩余翻滚远小于 90°，
-    // 恒取 |俯仰| ≤ 90° 那支；越过 ±90°（如倒装）才换支。**云台自己的翻滚不是自由量而是被钉死的**：
-    // 双轴只有两个自由度——对一束激光无所谓（光没有翻滚），换成有朝向的载荷（相机像旋、偏振轴）
-    // 就要命。
+    // **目标翻滚忽略、恒取 |俯仰| ≤ 90° 那支**（用户定 10-08）：(p,t) 与 (p+180°,180°−t) 指向相同、朝向差一个
+    // 绕光轴的 180°，对一束激光无所谓（光没有翻滚）；倒装也因此照样落在两台的行程里。**云台自己的翻滚
+    // 不是自由量而是被钉死的**：双轴只有两个自由度，换成有朝向的载荷（相机像旋、偏振轴）就要命。
     [[nodiscard]] PanTiltModel gimbalOf(const WorldModel &worldTarget) const
     {
         return PanTiltModel::fromOrientation(mounting_.toOrientation().inverse() * worldTarget.toOrientation());
@@ -318,7 +317,7 @@ public:
     //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按判据「页面
     //     重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
     // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；
-    // 世界两轴的范围口在族基（azimuthMin 等四口，任务页也用它们）。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
+    // 世界两轴的典范窗口在族基（azimuthMin 等口，任务页也用它们）。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
     [[nodiscard]] double mountAzimuth() const { return this->mounting().azimuth(); }
     [[nodiscard]] double mountElevation() const { return this->mounting().elevation(); }
     [[nodiscard]] double mountRoll() const { return this->mounting().roll(); }
@@ -333,29 +332,16 @@ public:
     // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
     void goGimbal(const double pan, const double tilt)
     {
-        // 两个输入框合起来就是**一个目标位形**。这一条判的是**本层自己的输入**（两个数构不构成一个位形），
-        // 同 goWorld；族层交下去的是位形对象，发不发由官邸按本台行程定。
-        const auto aim = PanTiltModel::at(pan, tilt);
-        if (!aim)
-        {
-            this->log().post(QStringLiteral("目标角度不在云台位形范围内"));
-            return;
-        }
-        issueGoTo(*aim, QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）").arg(pan, 0, 'f', 2).arg(tilt, 0, 'f', 2));
+        // 两个输入框合起来就是**一个目标位形**（任意两个数都是位形，绕一圈折回）；发不发由官邸按本台行程定。
+        issueGoTo(PanTiltModel(pan, tilt),
+                  QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）").arg(pan, 0, 'f', 2).arg(tilt, 0, 'f', 2));
     }
 
     void goWorld(const double azimuth, const double elevation)
     {
-        const auto aim = WorldModel::at(azimuth, elevation);
-        if (!aim)
-        {
-            // 这一条判的是**本层自己的输入**（两个数构不构成一个世界朝向），不是替谁判空。
-            this->log().post(QStringLiteral("目标角度不在世界系定义域内"));
-            return;
-        }
         // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。换算成了多少写进本层自己
         // 那句话（实机复盘时最要紧）；发不发仍由官邸按本台行程定。
-        const PanTiltModel pose = this->gimbalOf(*aim);
+        const PanTiltModel pose = this->gimbalOf(WorldModel(azimuth, elevation));
         const QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°） → 云台（水平 %3°，俯仰 %4°）")
                                  .arg(azimuth, 0, 'f', 2)
                                  .arg(elevation, 0, 'f', 2)
@@ -369,13 +355,7 @@ public:
     // 三个分量；拆开就得在某处把它们再凑齐，那个"某处"迟早会漏掉一个。
     void applyMounting(const double azimuth, const double elevation, const double roll)
     {
-        const auto pose = WorldModel::at(azimuth, elevation, roll);
-        if (!pose)
-        {
-            this->log().post(QStringLiteral("标定角不在世界系定义域内，未写入"));
-            return;
-        }
-        if (!setMounting(*pose, {}))
+        if (!setMounting(WorldModel(azimuth, elevation, roll), {}))
         {
             this->log().post(QStringLiteral("设备正被占用，安装标定未写入"));
             return;

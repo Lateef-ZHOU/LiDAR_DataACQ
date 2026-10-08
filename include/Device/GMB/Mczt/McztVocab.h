@@ -137,23 +137,13 @@ inline constexpr double TiltAngleMax = 92.0;
 {
     return static_cast<quint16>(std::lround(std::clamp(dps, 0.0, TiltSpeedMax) * 10.0));
 }
-// 折回位形环面的俯仰定义域 (−180, 180]。
-[[nodiscard]] inline double foldTilt(double deg)
-{
-    deg = std::fmod(deg, 360.0);
-    if (deg <= -180.0)
-        deg += 360.0;
-    else if (deg > 180.0)
-        deg -= 360.0;
-    return deg;
-}
 // 俯仰码可负：留在有符号域，大端写出即补码（协议原话"负数采用补码形式"）。码 = (90° − 本机角)×100。
 [[nodiscard]] inline qint32 TiltAngle2Code(const double deg)
 {
     return static_cast<qint32>(std::lround((90.0 - std::clamp(deg, TiltAngleMin, TiltAngleMax)) * 100.0));
 }
 [[nodiscard]] inline double Code2PanAngle(const quint32 code) { return code / 100.0; }
-[[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return foldTilt(90.0 - code / 100.0); } // 本机角 = 90° − 码/100
+[[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return 90.0 - code / 100.0; } // 本机角 = 90° − 码/100（绕一圈折回归模型构造）
 
 // ── 累加和：逐字节求和取低 8 位，收 [first, last) 半开区间。
 //    下行按协议取 [2,27)；**上行按实机取 [2,15)**（见 UpChecksumEnd 的注）。下行未改：若伺服校验下行也是

@@ -1,10 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <numbers>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -16,48 +14,29 @@
 // 模型实例即一个位形（谈位形不谈指向）；角量一律是度。
 
 // ============================================================
-// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ 作动范围 [min,max] + **当前作动值**（°）
+// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ **当前作动值**（°）
 //
-// 把"轴向"、"这根轴能转多少"、"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，
-// 正向不变）。范围判定（contains，含浮点容差）在此收口——"这根轴够不够得着"是关节自己的知识；
-// 设备行程另归官邸（见 PanTiltModel 类注），模型层不在关节范围之外再设限位。
+// 把"轴向"和"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，正向不变）。
+// **关节没有范围**（用户定）：一根转轴的作动值本来就是整整一圈，收进来的数绕一圈折到 [0°, 360°)
+// 存起来，不拒、不坍缩——(130°, 120°, 0°) 与 (310°, 60°, 180°) 是同一个朝向的两个位形，都合法。
+// 设备行程是另一回事，归官邸按协议定、造斗 / 组包时查；"反解落在哪个窗里"归各模型的 fromOrientation。
 //
 // **关节自带当前值**，于是**模型实例就是一个位形**——`WorldModel` 的实例是一个世界朝向，
 // `PanTiltModel` 的实例是这台云台的一个位形。参考系由类型说，长度由构造口保证；作动量不另装
 // 一袋裸 double 满世界传（那样"这袋数是谁的、长度对不对"无人知晓，传反了编译器也不响）。
+// 构造后不可变：位形是值，要换就整台换。
 // ============================================================
 class Joint : public LinAlg::Vec3
 {
 public:
-    // 轴向 + 作动范围 [lo,hi]（°）。非 explicit：便于 GimbalModel 列表构造 {{x,y,z},lo,hi}。
-    Joint(const LinAlg::Vec3 &axis, const double lo, const double hi)
-        : LinAlg::Vec3(axis), min_(lo), max_(hi) {}
+    // 轴向 + 作动值（°，任意实数，存成 [0°, 360°)）。非 explicit：便于 GimbalModel 列表构造 {{x,y,z}, deg}。
+    Joint(const LinAlg::Vec3 &axis, const double deg) : LinAlg::Vec3(axis), value_(SO3::Wrap360(deg)) {}
 
-    [[nodiscard]] double min() const { return min_; }
-    [[nodiscard]] double max() const { return max_; }
-    // 本轴此刻的作动值（°）。出生态 = 0，即"归零位"，是一个**真实且合法**的位形，不是哨兵。
+    // 本轴此刻的作动值，[0°, 360°)。居中的窗（高度 / 翻滚 / 俯仰读成 (−180°, 180°]）由各模型的读口折。
     [[nodiscard]] double value() const { return value_; }
 
-    // 作动值落在 [min,max] 内（带极小容差吸收反解链路的浮点噪声）。
-    [[nodiscard]] bool contains(const double deg) const { return deg >= min_ - kEps && deg <= max_ + kEps; }
-
-    // 摆到这个值；越界即拒（返 false，本轴不动）。
-    // **外人实际上调不到它**：拿到关节的唯一途径是 `GimbalModel::axis()`，而那口返 const&，
-    // 非 const 成员无从调起。靠 const 而不靠 friend（本仓不用 friend）——位形的合法性
-    // 是**整台**模型的不变量，逐轴乱写会摆出半只位形，故对外只开整台那一口。
-    bool moveTo(const double deg)
-    {
-        if (!contains(deg))
-            return false;
-        value_ = deg;
-        return true;
-    }
-
 private:
-    static constexpr double kEps = 1e-6; // 浮点噪声容差（trig/矩阵链路的舍入）
-    double min_;
-    double max_;
-    double value_ = 0.0;
+    double value_;
 };
 
 // ============================================================
@@ -69,8 +48,8 @@ private:
 //
 // 正向 toOrientation 通用且简单，收在基类。**反向（朝向 → 位形）是真逆运动学**，通用解复杂度极高、
 // 可能多解 / 无解（存在性看雅可比的秩、唯一性看冗余自由度），故基类不提供，由每个具体模型自写
-// 简单闭式的静态口 `fromOrientation`：WorldModel 复用 protected intrinsicXYZ 提取，PanTiltModel 在
-// protected jointBasis 上自写双支闭式；将来非正交轴子类另写 Paden–Kahan。
+// 简单闭式的静态口 `fromOrientation`：两个正交轴模型都复用 protected intrinsicXYZ（双轴截前两个分量）；
+// 将来非正交轴子类另写 Paden–Kahan。
 // **基类不可实例化**（构造 / 析构皆 protected）：一袋任意关节没有已知反解，不算一台模型。
 //
 // **关节表私有持有，不继承 `std::vector<Joint>`**。"关节列表就是模型的核心数据"听上去该是 IS-A，
@@ -102,9 +81,9 @@ public:
     [[nodiscard]] SO3 toOrientation() const;
 
     // ── 反解（朝向 → 一台摆到那个位形的模型）**不在本类声明**，由各具体模型提供一个静态
-    //    具名口：`static Self fromOrientation(const SO3 &R)`。**按值返回、恒有解**（用户定）：多解在闭式里收成
-    //    一个确定的代表（第三轴折进第一轴，见 intrinsicXYZ）；双轴模型对翻滚无计可施，按剩余翻滚选支、其余
-    //    忽略。两个闭式的值域都落在各自的位形范围内，没有"够不着"。
+    //    具名口：`static Self fromOrientation(const SO3 &R)`。**按值返回、恒有解**（用户定）：都走 intrinsicXYZ，
+    //    输出落在典范窗（方位整圈、高度 ±90°、翻滚整圈），两极多解收成一个代表（第三轴折进第一轴）；双轴模型
+    //    对翻滚无计可施，目标翻滚直接忽略、截前两个分量。
     //
     // **为什么是静态而不是虚**：它要**返自身的具体型**，而协变返回不认值；
     // 做成虚口就只能返基类指针，调用方再 `static_cast` 下行一次——那次转型恒真却写在每个调用点上，
@@ -118,22 +97,7 @@ protected:
     // 按值传的东西）。protected 顺带封死 `delete (GimbalModel *)p`——同 Collector / GMBDeviceBase。
     ~GimbalModel() = default;
 
-    // 摆到这组作动量（供各子类的具名构造口 at() 与反解 fromOrientation() 末行收尾）。
-    // **要么整台摆成，要么一根不动**：先逐轴验范围，全过了才写——半摆成的位形是一个谎。
-    // 长度必须恰好等于轴数：短一截就是"没说那根轴去哪"，那不是位形。
-    [[nodiscard]] bool moveTo(const std::vector<double> &act)
-    {
-        if (act.size() != joints_.size())
-            return false;
-        for (std::size_t i = 0; i < joints_.size(); ++i)
-            if (!joints_[i].contains(act[i]))
-                return false; // 任一越界 → 整台不动
-        for (std::size_t i = 0; i < joints_.size(); ++i)
-            joints_[i].moveTo(act[i]);
-        return true;
-    }
-
-    // 极点带宽：|cos θ₂| ≤ kPoleCos 按"光指着极点"收。intrinsicXYZ 与 PanTiltModel::fromOrientation 同用这一个数。
+    // 极点带宽：|cos θ₂| ≤ kPoleCos 按"光指着极点"收（intrinsicXYZ 用；两模型的反解都建在它上面）。
     // **带宽取 ±0.1°，不是"正好 90°"**（用户定）：严格的 90° 谁也到不了——浮点会丢精度，设备更有误差。
     // 落在带内就按极点收，换来的是读数**稳定**：带外 0.05° 处俯仰动一点方位就甩几十度。
     // 代价明码：带内报出的三角是**代表**而非精确分解，重新合成会与原朝向差一点（量级 ≈ |θ₃|·sin(带宽)；
@@ -143,19 +107,19 @@ protected:
     // 恰好卡在边界上、时灵时不灵，故取 0.1° 留一倍余量。换设备（水平精度不同）就该重算这个数。
     static constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°) = cos(89.9°)
 
-    // 三轴正交内旋提取（供 WorldModel::fromOrientation 用；双轴 PanTiltModel 另有闭式，非正交轴子类不用它）：
-    // 把关节轴补成正交 U∈SO(3)（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，返回 {θ₁,θ₂,θ₃}(°)。
+    // 三轴正交内旋提取（两模型的 fromOrientation 都用它：WorldModel 三个分量全要，PanTiltModel 截前两个；
+    // 非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，
+    // 返回 {θ₁,θ₂,θ₃}(°)，θ₁ ∈ [0°,360°)、θ₂ ∈ [−90°,90°]、θ₃ ∈ (−180°,180°]——这就是反解的典范窗。
     [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;
 
-    // 关节基下的朝向 E = UᵀRU（U = orthoBasis）：在 E 里第 i 根关节就是第 i 根坐标轴，双轴位形即 E = Rx(θ₁)·Ry(θ₂)。
-    // 供正交轴子类写自己的闭式反解（intrinsicXYZ 也建在它上面）。
+private:
+    // 关节基下的朝向 E = UᵀRU（U = orthoBasis）：在 E 里第 i 根关节就是第 i 根坐标轴。intrinsicXYZ 建在它上面。
     [[nodiscard]] LinAlg::Mat3 jointBasis(const SO3 &R) const;
 
-private:
     // 把关节轴补成正交 3×3：第 3 列缺则用前两轴叉积补(双轴→û₁×û₂)。要求各轴正交、N≥2(任何 pan-tilt 皆是)。
     [[nodiscard]] LinAlg::Mat3 orthoBasis() const;
 
-    // 关节表 [主]：轴向 + 作动范围 + 当前值，按复合顺序排列。**私有持有**（见类注）。
+    // 关节表：轴向 + 当前值，按复合顺序排列。**私有持有**（见类注）。
     std::vector<Joint> joints_;
 };
 
@@ -181,14 +145,14 @@ inline LinAlg::Mat3 GimbalModel::jointBasis(const SO3 &R) const
 //   · **Euler（首尾同轴，如 z-x-z）**：θ₂ = 0° 或 180° 时首尾共线。0° 定 θ₁+θ₃，180° 定 θ₁−θ₃。
 //   本仓两个模型都是 Tait–Bryan，故**只有中间轴 ±90° 这一族**；将来真加了 Euler 型子类，
 //   按同一条规矩办即可：**把第三轴的量折进与它共线的那根（三轴链里就是第一根），第三轴取 0**，
-//   同向相加、反向相减。（双轴的 PanTiltModel 不在此列：位形环面 → SO(3) 是单射，位形本身从不含糊；
-//   它的极点分支治的是"剩余翻滚判支"在那里失效，不是位形多解。）
+//   同向相加、反向相减。（双轴的 PanTiltModel 正解是单射、位形本身从不含糊；它的反解截取本函数的前两个
+//   分量，两极的折法随之同一套。）
 //
 // **两极是多解不是无解**（用户定）：θ₂ = ±90° 时 cos θ₂ = 0，常规两式用到的
 // E(1,2)/E(2,2)/E(0,1)/E(0,0) 同时趋零，atan2 退化成 atan2(0,0)——数值上是噪声，而数学上是
 // **一族解**：θ₂ = +90° 只定 θ₁+θ₃，θ₂ = −90° 只定 θ₃−θ₁。既然是多解，就该在算法层收成**一个
 // 确定的代表**，而不是把烂摊子丢给显示层去判"解不出"：取 **θ₃ = 0，把它折进 θ₁**，
-// 两支合成一式 θ₁ = atan2(sinθ₂·E(1,0), E(1,1))——与 PanTiltModel::fromOrientation 的极点分支同源。
+// 两支合成一式 θ₁ = atan2(sinθ₂·E(1,0), E(1,1))。
 // 于是同一个朝向恒得同一组三角，正反解在两极也闭合。
 // **注意它治的是"正好在极点"**：离极点还有零点零几度时公式并不退化、解是唯一的，但方位角对指向的
 // 条件数会炸（高度 89.95° 时俯仰动 0.05°、方位甩 44°）。那是这套参数化的固有性质，不是缺陷。
@@ -226,7 +190,7 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 // 反解：三正交轴直接 XYZ 提取。
 //
 // **一个实例就是一个世界朝向**：安装标定是一个，本次目标是另一个，两者同类不同值。
-// `at()` 是唯一的具名构造口（裸构造只给出归零位，即水平正北）；越界返空。
+// 构造收三个角（任意实数，各绕一圈折回、不坍缩）；裸构造给出归零位，即水平正北。
 // **翻滚有默认值 0**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，同一指向的全部朝向构成陪集
 // R·SO(2)，翻滚是那根纤维的坐标。对"我要指哪"而言它不关心，给个代表元即可；对"基座架成什么样"
 // 而言它是实打实的物理，那一处必须显式给。
@@ -234,8 +198,9 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 class WorldModel : public GimbalModel
 {
 public:
-    // 三轴的作动范围是世界系的**定义本身**（数学事实）：先有这六个数，关节才按它们构造。外面要范围问这里
-    // （云台族基转交给 QML 属性、任务页直读），不要造一台模型去问关节——那是本末倒置（用户定）。
+    // 三个角的**典范窗**：反解 fromOrientation 的输出落在这里（方位整圈、高度半圈、翻滚整圈——三轴双解靠
+    // 高度那一刀收成唯一），界面输入框也以它为界（云台族基转交给 QML 属性、任务页直读）。它不是构造的门：
+    // 构造收任意实数，关节没有范围（用户定）。
     [[nodiscard]] static constexpr double azimuthMin() noexcept { return 0.0; }
     [[nodiscard]] static constexpr double azimuthMax() noexcept { return 360.0; }
     [[nodiscard]] static constexpr double elevationMin() noexcept { return -90.0; }
@@ -243,35 +208,25 @@ public:
     [[nodiscard]] static constexpr double rollMin() noexcept { return -180.0; }
     [[nodiscard]] static constexpr double rollMax() noexcept { return 180.0; }
 
-    WorldModel() : GimbalModel({{{0.0, 0.0, -1.0}, azimuthMin(), azimuthMax()},    // az 方位
-                                {{1.0, 0.0, 0.0}, elevationMin(), elevationMax()}, // el 高度
-                                {{0.0, -1.0, 0.0}, rollMin(), rollMax()}})         // roll 翻滚
+    // 摆到这个世界朝向：三个角任意实数，各绕一圈折回、不坍缩。翻滚默认 0（见类注）。
+    WorldModel(const double azimuth, const double elevation, const double roll = 0.0)
+        : GimbalModel({{{0.0, 0.0, -1.0}, azimuth},  // az 方位
+                       {{1.0, 0.0, 0.0}, elevation}, // el 高度
+                       {{0.0, -1.0, 0.0}, roll}})    // roll 翻滚
     {
     }
+    WorldModel() : WorldModel(0.0, 0.0, 0.0) {} // 归零位：水平正北
 
-    // 具名构造口：摆到这个世界朝向。空 = 三个数里有越界的。
-    [[nodiscard]] static std::optional<WorldModel> at(const double azimuth, const double elevation,
-                                                     const double roll = 0.0)
-    {
-        WorldModel w;
-        if (!w.moveTo({azimuth, elevation, roll}))
-            return std::nullopt;
-        return w;
-    }
-
+    // 读口的窗：方位 [0°, 360°)，高度 / 翻滚 (−180°, 180°]。
     [[nodiscard]] double azimuth() const { return axis(0).value(); }
-    [[nodiscard]] double elevation() const { return axis(1).value(); }
-    [[nodiscard]] double roll() const { return axis(2).value(); }
+    [[nodiscard]] double elevation() const { return SO3::Wrap180(axis(1).value()); }
+    [[nodiscard]] double roll() const { return SO3::Wrap180(axis(2).value()); }
 
-    // 朝向 → 世界三角，恒有解：多解（两极）在 intrinsicXYZ 里收成一个代表；三轴范围覆盖它的值域
-    //（方位 Wrap360、高度 asin、翻滚 atan2），moveTo 不会拒——assert 把这条证明钉在代码上。
+    // 朝向 → 世界三角，恒有解、落在典范窗（三轴双解靠高度 ±90° 那一刀收成唯一，两极多解折成一个代表）。
     [[nodiscard]] static WorldModel fromOrientation(const SO3 &R)
     {
-        WorldModel w;
-        const auto e = w.intrinsicXYZ(R);
-        [[maybe_unused]] const bool placed = w.moveTo({e[0], e[1], e[2]});
-        assert(placed);
-        return w;
+        const auto e = WorldModel().intrinsicXYZ(R);
+        return {e[0], e[1], e[2]};
     }
 };
 
@@ -279,47 +234,39 @@ public:
 // PanTiltModel — 双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
 //
 // **本类是位形，不是指向**（用户定；算法层只谈位形，拒绝拿"指向"混淆概念）：
-//   · **位形空间** = 两根转轴各一圈 = 环面 T²：水平 [0°,360°) × 俯仰 (−180°,180°]。关节范围写死成这一对、
-//     不由 ctor 填：它是双轴云台这一数学对象的全部位形，不是哪台设备的行程。
+//   · **位形空间** = 两根转轴各一圈 = 环面 T²。构造收任意实数、各绕一圈折回、不坍缩；读口的窗：水平
+//     [0°,360°)、俯仰 (−180°,180°]。它是双轴云台这一数学对象的全部位形，不是哪台设备的行程。
 //   · **正解是单射**：Rz(−p)·Rx(t) = Rz(−p')·Rx(t') ⇒ Rz(p'−p) = Rx(t'−t) ⇒ 两边都是单位阵。环面上
 //     每个位形各得一个 SO(3) 朝向，**两极也不例外**——"两极处水平角任意"说的是指向，不是位形。
 //   · **像是 SO(3) 里的二维子集**：双轴表达不了一般姿态。它恰是世界模型（前两轴相同）把第三轴
 //     （翻滚，−ŷ）钉在 0 的那部分。
 //
-// ⚠ **别把俯仰收窄**（到 [0°,90°] 或 [−90°,90°]）：理由听上去是"(p,t) 与 (p+180°,180°−t) 指向相同、
+// ⚠ **别把位形空间收窄**（俯仰收到 [0°,90°] 或 [−90°,90°]）：理由听上去是"(p,t) 与 (p+180°,180°−t) 指向相同、
 // 二义"，但那是把指向当成了位形——两者**朝向不同**（翻滚差 180°），在位形空间里本就是两个点。收窄的
-// 后果是半个环面装不进来（实测俯仰 92° 换不出世界角）。同理别另开"正向定义域 ±180"、别把翻滚压成
-// bool 隐藏轴（两极会出现两种表示）。
+// 后果是半个环面装不进来（实测俯仰 92° 换不出世界角）。**反解取 |俯仰| ≤ 90° 那支是另一回事**：那是
+// "目标翻滚被忽略"之后对指向的唯一代表，位形空间本身仍是整个环面。
 //
 // **设备行程不在这儿**：某台云台够不够得着由**官邸**按协议定、造斗 / 组包时查（McztVocab::TiltAngleMin/Max、
 // SqafConfig::tiltMin/Max），与本类的范围互不抄数（用户定："小解耦"）。发给电机的最后一道闸仍是
 // `McztVocab::*2Code` 里的钳位。
 //
-// **反解 `fromOrientation`：朝向 → 位形**（闭式，见函数注）。像集内精确（含两极）；像集外（如带安装
-// 标定的目标）保第三轴方向不变、按剩余翻滚就近选支。
+// **反解 `fromOrientation`：朝向 → 位形**：目标的翻滚直接忽略（用户定：双轴对翻滚无计可施，需求只要指向），
+// 取 intrinsicXYZ 的前两个分量——水平 [0°,360°)、俯仰 [−90°,90°]，两极折进水平角，与 WorldModel 同一套。
 // ============================================================
 class PanTiltModel : public GimbalModel
 {
 public:
-    // 无参：见类注——这两对数是双轴云台的全部位形，不是哪台设备的行程（那归官邸），故没有可填的余地。
-    // 裸构造给出的是**归零位**（pan=0, tilt=0），一个真实合法的位形。
-    PanTiltModel()
-        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0},   // pan：环形一周
-                       {{1.0, 0.0, 0.0}, -180.0, 180.0}}) // tilt：环形一周（位形环面的另一个圆）
+    // 摆到这个位形：两个角任意实数，各绕一圈折回、不坍缩；设备行程不在此判（归官邸）。
+    PanTiltModel(const double pan, const double tilt)
+        : GimbalModel({{{0.0, 0.0, -1.0}, pan},  // pan：绕 −ẑ
+                       {{1.0, 0.0, 0.0}, tilt}}) // tilt：绕 x̂
     {
     }
+    PanTiltModel() : PanTiltModel(0.0, 0.0) {} // 归零位，一个真实合法的位形
 
-    // 具名构造口：摆到这个位形。空 = 出了位形范围（水平超出一周 / 俯仰超出 ±180°）；设备范围不在此判（归官邸）。
-    [[nodiscard]] static std::optional<PanTiltModel> at(const double pan, const double tilt)
-    {
-        PanTiltModel m;
-        if (!m.moveTo({pan, tilt}))
-            return std::nullopt;
-        return m;
-    }
-
+    // 读口的窗：水平 [0°, 360°)，俯仰 (−180°, 180°]。
     [[nodiscard]] double pan() const { return axis(0).value(); }
-    [[nodiscard]] double tilt() const { return axis(1).value(); }
+    [[nodiscard]] double tilt() const { return SO3::Wrap180(axis(1).value()); }
 
     // 两个位形之间的**距离**（°）：两轴各取圆周差，取较大者。
     //   · **圆周差**：位形环面上两根轴都是一圈，0° 与 360°（俯仰 −180° 与 180°）是同一处，直接相减在
@@ -339,37 +286,10 @@ public:
         return std::max(circular(a.pan(), b.pan()), circular(a.tilt(), b.tilt()));
     }
 
-    // 朝向 → 位形（闭式）。记 E = jointBasis(R)，位形 (p, t) 满足 E = Rx(p)·Ry(t)。
-    //   · 第三列 E·e₃ = (sin t, −sin p·cos t, cos p·cos t)。(p, t) 与 (p+180°, 180°−t) 给出同一列、朝向差
-    //     绕第三轴 180°，故第三列定出两支，**由剩余翻滚 θ₃ = atan2(−E₀₁, E₀₀) 选支**：|θ₃| ≤ 90° 取
-    //     |t| ≤ 90° 那支，否则取另一支。像集内 θ₃ 恰为 0 或 ±180°，选支精确；像集外两支第三列都与目标
-    //     一致，取翻滚更近的那支。
-    //   · 两极（cos t = 0）第三列不含 p，改读第二行：E₁₀ = sin p·sin t、E₁₁ = cos p（按剩余翻滚为 0 取）。
-    // 值域恰是位形范围（水平 Wrap360，俯仰 ±90° 内或换支后的另外半圈），恒摆得成、按值返回；
-    // 设备范围由官邸造斗时查。
+    // 朝向 → 位形：目标翻滚忽略，取 intrinsicXYZ 的前两个分量（见类注）；设备行程由官邸造斗时查。
     [[nodiscard]] static PanTiltModel fromOrientation(const SO3 &R)
     {
-        constexpr double R2D = 180.0 / std::numbers::pi;
-        // 极点带宽同 intrinsicXYZ（基类 kPoleCos）：命令路径上同样不该让 pan 在天顶附近乱甩。
-        PanTiltModel m;
-        const LinAlg::Mat3 E = m.jointBasis(R);
-        const double s = E(0, 2);                      // sin t
-        const double c = std::hypot(E(0, 0), E(0, 1)); // |cos t|
-        double tilt = std::atan2(s, c) * R2D;           // 先取 |t| ≤ 90° 那支
-        double pan = 0.0;
-        if (c > kPoleCos)
-        {
-            pan = std::atan2(-E(1, 2), E(2, 2)) * R2D;
-            if (std::abs(std::atan2(-E(0, 1), E(0, 0)) * R2D) > 90.0) // 剩余翻滚越过 ±90°：另一支
-            {
-                pan += 180.0;
-                tilt = (tilt >= 0.0 ? 180.0 : -180.0) - tilt;
-            }
-        }
-        else
-            pan = std::atan2(s * E(1, 0), E(1, 1)) * R2D; // 两极
-        [[maybe_unused]] const bool placed = m.moveTo({SO3::Wrap360(pan), tilt});
-        assert(placed);
-        return m;
+        const auto e = PanTiltModel().intrinsicXYZ(R);
+        return {e[0], e[1]};
     }
 };

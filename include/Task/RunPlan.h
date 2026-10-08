@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <QList>
 #include <QVector>
@@ -31,10 +30,10 @@
 
 namespace RunPlanDetail
 {
-    // 一束的落子：位形（空 = 输入角越界）与斗（空 = 位形空，或超出本台行程、官邸拒收）。
+    // 一束的落子：位形与斗（空 = 超出本台行程、官邸拒收）。
     struct Beam
     {
-        std::optional<PanTiltModel> config;
+        PanTiltModel config;
         std::shared_ptr<const GMBCollector> collector;
     };
 
@@ -51,12 +50,8 @@ namespace RunPlanDetail
         for (const double az : worldAzimuths)
         {
             Beam beam;
-            if (const auto world = WorldModel::at(az, worldElevation))
-            {
-                const PanTiltModel config = gmb.gimbalOf(*world); // 世界角 → 位形
-                beam.config = config;
-                beam.collector = gmb.collectorFor(config); // 位形 → 斗（超行程 → 空斗）
-            }
+            beam.config = gmb.gimbalOf(WorldModel(az, worldElevation)); // 世界角 → 位形
+            beam.collector = gmb.collectorFor(beam.config);             // 位形 → 斗（超行程 → 空斗）
             beams.push_back(std::move(beam));
         }
         return beams;
