@@ -216,7 +216,7 @@ public Q_SLOTS:
         if (task_.running())
         {
             scopeText_ = scope.join(QStringLiteral(" · "));
-            sinceText_ = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            sinceText_ = task_.startedAt().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); // 时刻取协程的会话时刻，本页不自己取
         }
         refreshRunState();
         Q_EMIT runStateChanged();

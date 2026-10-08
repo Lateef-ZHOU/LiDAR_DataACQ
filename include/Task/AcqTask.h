@@ -87,6 +87,8 @@ public:
     // 协程在跑吗（任务页点开始 / 停止时刷新用；协程自行结束不推送，见类注）。
     // 入口装槽期间也算在跑（starting_，见 launch）：体内第一发进度就发生在那一拍。
     [[nodiscard]] bool running() const { return starting_ || (coro_ && !coro_->done()); }
+    // 任务的开始时刻 = 第一组的会话时刻（协程里取的；任务页显示它，不自己取）。没跑过 = 无效时刻。
+    [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
 
     // 上一次开始有没有真拿到锁（**准备模块**在协程体第一条语句之前就试完了，故 startXxx 当场答得出）。
     [[nodiscard]] bool locked() const { return coro_ && coro_->locked(); }
@@ -296,7 +298,9 @@ private:
         if (!prepareAll(cards, accumSec, lock))
             co_return;
 
-        QDateTime sessionTime = QDateTime::currentDateTime();
+        // 会话时刻 = 本任务的时间源头之一（另一处是收集器的盖章；图表与落盘都不自己取时刻，用户定）：
+        // 第一组的会话时刻兼作任务的开始时刻（任务页显示它）。
+        QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
         GmbOrders moved;       // 最近一次前往的到位斗（交付时从它读实测位形）
         int at = -1;           // 云台此刻停在哪一束（-1 = 还没去过）
         int i = 0, stride = 1; // stride 只有蛇形用（端点掉头）；不叫 step——那个名字归报进度的那口
@@ -361,6 +365,7 @@ private:
     const std::function<void(const QString &)> showMsg_;
     int delivered_ = 0; // 本次开始以来交付了几次（ready() 清零、deliver 后加一）[仅主]
     bool starting_ = false; // 入口正在装槽（见 launch）[仅主]
+    QDateTime startedAt_;   // 第一组的会话时刻（run 里写）[仅主]
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。
     std::unique_ptr<DeviceCoro> coro_;
 };

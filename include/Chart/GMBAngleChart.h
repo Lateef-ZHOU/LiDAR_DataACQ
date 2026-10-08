@@ -42,12 +42,12 @@ public:
         for (const auto &[name, color] : kStyles)
             series_.append(Series{name, color, {}});
 
-        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
         xAxis_.title = QStringLiteral("时间");
-        // 首点到来前也显示一扇完整的窗。**布局之前直写区间**：此刻还没有绘图区，走不了 reconcile
-        // 那条（plotRect 是空的）；布局一到，geometryChange 就会去问界。
-        xAxis_.lo = now - kNominalSpanSec;
-        xAxis_.hi = now;
+        // 首点到来前没有时间可显示——图不自己取时刻（用户定：时间只来自收集器的盖章与协程的会话 ID）。
+        // 区间先放一个与时间无关的占位，只为让布局与钳位有个非零跨度，刻度不画（见 ticksX）；首点一到，
+        // 界由数据定（boundsX）。**布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条。
+        xAxis_.lo = 0.0;
+        xAxis_.hi = kNominalSpanSec;
         yAxis_.title = QStringLiteral("角度 (°)");
         yAxis_.lo = kAngleLo;
         yAxis_.hi = kAngleHi;
@@ -82,7 +82,7 @@ protected:
     {
         const QList<QPointF> &pts = series_[0].points;
         if (pts.isEmpty() || !(hi > lo))
-            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（ctor 已摆好出生时那扇窗）
+            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（ctor 放的是占位区间）
         return bucketedX(pts.constFirst().x(), pts.constLast().x(), hi - lo);
     }
     // 纵轴恒是 0～360°：水平 / 方位占满 0～360；俯仰与高度角只落在其中一小段，负值（铭辰俯仰可到
@@ -104,6 +104,8 @@ protected:
     // 刻度：两根轴的视口单位就是要显示的量——横轴 epoch 秒走钟表阶梯，纵轴度走十进制阶梯。
     [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
     {
+        if (series_[0].points.isEmpty())
+            return {}; // 没数据就没有时间，不画时间刻度（占位区间不是时刻）
         return ChartTicks::clock(lo, hi, target);
     }
     [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override

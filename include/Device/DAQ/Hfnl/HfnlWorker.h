@@ -158,13 +158,13 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     {
         Q_EMIT homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
         if (saveRoot)
-            AcqSaver::saveWindProfile(*homProfile, *saveRoot, sessionDir, QStringLiteral("HOM"));
+            AcqSaver::saveWindProfile(*homProfile, now, *saveRoot, sessionDir, QStringLiteral("HOM"));
     }
     if (cdlProfile)
     {
         Q_EMIT cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
         if (saveRoot)
-            AcqSaver::saveWindProfile(*cdlProfile, *saveRoot, sessionDir, QStringLiteral("CDL"));
+            AcqSaver::saveWindProfile(*cdlProfile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
     }
 }
 

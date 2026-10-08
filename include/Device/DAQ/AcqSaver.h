@@ -37,7 +37,7 @@
 //   ① **根目录是目录对象（QDir），底下几级名字是算好的串**。root 由界面的「选文件夹」对话框经持值方
 //      一路递下来，全程是 QDir——字符串只保证自己是字符串，不保证是路径（用户定）；往下拼路径一律
 //      `QDir::filePath`，不手写分隔符。名字的两半来自两个不同的东西：sessionDir 是 run 级的（编排层
-//      算好经 consume 递下），fileStem / timeStem 是帧级的（worker 从斗的 frameTime 现算）。格式串
+//      算好经 consume 递下），fileStem / timeStem / dateText 是帧级的（worker 从斗的 frameTime 现算）。格式串
 //      只有一份，住本类的四个静态口 sessionDir / fileStem / timeStem / dateText。
 //   ② **存不存由调用方判**（saveRoot 空 = 不落盘，worker 判）：本层"被调用即落盘"。
 // ============================================================
@@ -66,14 +66,16 @@ public:
     // root = 落盘根目录（调用方给；三类产物各在 root 下的 Rawspec / Radialwind / Windprofile）。
     static void saveSpec(QDir root, QString sessionDir, QString fileStem,
                          vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
-    static void saveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag);
+    static void saveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+                                QString tag);
     static void saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                const QVector<RadialChannel> channels);
 
 private:
     static void doSaveSpec(QDir root, QString sessionDir, QString fileStem,
                            vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
-    static void doSaveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag);
+    static void doSaveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+                                  QString tag);
     static void doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                  const QVector<RadialChannel> channels);
 };
@@ -112,10 +114,14 @@ inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
 }
 
 // 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional，主人判过才进得来，本层不再判）。
-// tag 分通道存（同 saveSpec 形态）。
-inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag)
+// tag 分通道存（同 saveSpec 形态）。frameTime = 末束的帧时刻（斗的盖章）：文件里的 "Date" 写它——时间只来自
+// 收集器的盖章与会话 ID，落盘线程不自己取时刻（用户定）。
+inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+                                     QString tag)
 {
-    std::thread(&AcqSaver::doSaveWindProfile, result, std::move(root), std::move(sessionDir), std::move(tag)).detach();
+    std::thread(&AcqSaver::doSaveWindProfile, result, std::move(frameTime), std::move(root), std::move(sessionDir),
+                std::move(tag))
+        .detach();
 }
 
 // [独立线程] 功率谱 → <root>/Rawspec/<sessionDir>/<tag>_<fileStem>.bin
@@ -174,7 +180,8 @@ inline void AcqSaver::doSaveRadialWind(QDir root, QString sessionDir, QString fi
 }
 
 // [独立线程] 风廓线快照 → <root>/Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, QDir root, QString sessionDir, QString tag)
+inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, const QDateTime frameTime, QDir root, QString sessionDir,
+                                        QString tag)
 {
     const QDir dir(root.filePath(QStringLiteral("Windprofile")));
     dir.mkpath(QStringLiteral("."));
@@ -205,5 +212,5 @@ inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, QDir r
     ts << "\"High\":";
     writeArray(result.high);
     ts << ",\n";
-    ts << "\"Date\":\"" << dateText(QDateTime::currentDateTime()) << "\"\n}\n";
+    ts << "\"Date\":\"" << dateText(frameTime) << "\"\n}\n";
 }

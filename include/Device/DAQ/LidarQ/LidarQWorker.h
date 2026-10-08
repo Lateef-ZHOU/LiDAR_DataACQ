@@ -139,7 +139,7 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
     const QDateTime now = collector->frameTime();
     Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
     if (saveRoot)
-        AcqSaver::saveWindProfile(*profile, *saveRoot, sessionDir, QStringLiteral("CDL"));
+        AcqSaver::saveWindProfile(*profile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
 }
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
