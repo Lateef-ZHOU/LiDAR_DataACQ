@@ -126,12 +126,14 @@ public:
     // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
-    // ── 世界系两轴的范围口：**一只默认构造的 WorldModel** 的关节作动范围（静态，与装配无关）──
-    // 标定的方位 / 高度、前往世界系的方位 / 高度、任务页的世界目标角，上下限都从这四口取。
-    [[nodiscard]] static double azimuthMin() { return kWorld.axis(0).min(); }
-    [[nodiscard]] static double azimuthMax() { return kWorld.axis(0).max(); }
-    [[nodiscard]] static double elevationMin() { return kWorld.axis(1).min(); }
-    [[nodiscard]] static double elevationMax() { return kWorld.axis(1).max(); }
+    // ── 世界系三轴的范围口：范围是 WorldModel 的定义本身，这里只转交——官邸的 QML 属性（Q_PROPERTY 的读口得是
+    // 本对象的成员）从这六口取；标定零位、前往世界系的两个角、任务页的世界目标角，上下限都是它们。
+    [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }
+    [[nodiscard]] static constexpr double azimuthMax() noexcept { return WorldModel::azimuthMax(); }
+    [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
+    [[nodiscard]] static constexpr double elevationMax() noexcept { return WorldModel::elevationMax(); }
+    [[nodiscard]] static constexpr double rollMin() noexcept { return WorldModel::rollMin(); }
+    [[nodiscard]] static constexpr double rollMax() noexcept { return WorldModel::rollMax(); }
 
     // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
     // 四个测量点：水平角指令 0 / 90 / 180 / 270，隔点抬俯仰（tilt 0 / 激励 / 0 / 激励）；每点录入手机读到的
@@ -139,7 +141,7 @@ public:
     // 水平角指令同时是录入框里方位角的默认（正北架设时手机本该读到的数），高度角录入框默认 0。
     // 激励角：相邻相对转轴不共线 → 手机偏差 R_offset 可解；全 0（只掰水平）退化成只解地基 R_base。
     // 条件数随激励增大而改善但边际递减、近 90° 撞万向锁，故限 [30, 60]；偏大越稳、偏小手机越不易滑。
-    // 录入框的范围与零位默认不在这儿：范围就是 kWorld 的关节范围（azimuthMin() 那几口），零位默认就是
+    // 录入框的范围与零位默认不在这儿：范围就是 WorldModel 的定义（azimuthMin() 那几口转交），零位默认就是
     // mounting_ 的出生值。
     static constexpr double kCalibPan[4] = {0.0, 90.0, 180.0, 270.0};
     static constexpr double kCalibElevation = 0.0;
@@ -211,8 +213,6 @@ private:
 
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
-    // 世界系两轴的定义域来源（只拿来问 axis(i).min()/max()，见上面四口）。
-    inline static const WorldModel kWorld{};
 };
 
 // ── GMBDevice<HandleT>：云台族的**实现层**（模板 = 族级样板写一次）。

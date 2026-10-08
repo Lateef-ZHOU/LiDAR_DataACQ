@@ -17,7 +17,7 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）
+#include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）、WorldModel（世界角的范围）
 #include "Device/Base/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
 #include "Task/AcqTask.h"          // 任务对象（连同两族族基；形状 → 束数问它 beamsOf）
 #include "Task/TaskShape.h"        // 任务形状（任务按它走、本页按它选、罗盘按它画）
@@ -384,11 +384,11 @@ private:
     [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
     [[nodiscard]] double azimuth3() const noexcept { return az_[2]; }
     [[nodiscard]] double azimuth4() const noexcept { return az_[3]; }
-    // 世界系范围：族基那四口。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
-    [[nodiscard]] static double elevationMin() { return GMBDeviceBase::elevationMin(); }
-    [[nodiscard]] static double elevationMax() { return GMBDeviceBase::elevationMax(); }
-    [[nodiscard]] static double azimuthMin() { return GMBDeviceBase::azimuthMin(); }
-    [[nodiscard]] static double azimuthMax() { return GMBDeviceBase::azimuthMax(); }
+    // 世界系范围：WorldModel 的定义。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
+    [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
+    [[nodiscard]] static constexpr double elevationMax() noexcept { return WorldModel::elevationMax(); }
+    [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }
+    [[nodiscard]] static constexpr double azimuthMax() noexcept { return WorldModel::azimuthMax(); }
     [[nodiscard]] int settle() const noexcept { return settle_; }
     [[nodiscard]] static int settleMin() { return kSettleMin; }
     [[nodiscard]] static int settleMax() { return kSettleMax; }

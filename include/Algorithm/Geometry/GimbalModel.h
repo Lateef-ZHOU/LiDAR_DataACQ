@@ -90,8 +90,8 @@ class GimbalModel
 {
 public:
 
-    // 轴数 / 第 i 根关节（**只读**）。外部客户：界面的角度输入框拿世界系那两根轴的作动范围当上下限
-    // （云台族与任务页的 azimuthMin() 等）。写入口一概不开：关节表是构造期就定下的事实。
+    // 第 i 根关节（**只读**）：各模型自己的读口（azimuth() / pan() 等）与几何换算走它。作动范围不从这儿问——
+    // 那是各模型的静态定义（WorldModel::azimuthMin() 等），关节是按它们构造出来的。写入口一概不开。
     [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
 
     // **本位形**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
@@ -230,9 +230,18 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 class WorldModel : public GimbalModel
 {
 public:
-    WorldModel() : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, 360.0},     // az 方位
-                                {{1.0, 0.0, 0.0}, -90.0, 90.0},     // el 高度
-                                {{0.0, -1.0, 0.0}, -180.0, 180.0}}) // roll 翻滚
+    // 三轴的作动范围是世界系的**定义本身**（数学事实）：先有这六个数，关节才按它们构造。外面要范围问这里
+    // （云台族基转交给 QML 属性、任务页直读），不要造一台模型去问关节——那是本末倒置（用户定）。
+    [[nodiscard]] static constexpr double azimuthMin() noexcept { return 0.0; }
+    [[nodiscard]] static constexpr double azimuthMax() noexcept { return 360.0; }
+    [[nodiscard]] static constexpr double elevationMin() noexcept { return -90.0; }
+    [[nodiscard]] static constexpr double elevationMax() noexcept { return 90.0; }
+    [[nodiscard]] static constexpr double rollMin() noexcept { return -180.0; }
+    [[nodiscard]] static constexpr double rollMax() noexcept { return 180.0; }
+
+    WorldModel() : GimbalModel({{{0.0, 0.0, -1.0}, azimuthMin(), azimuthMax()},    // az 方位
+                                {{1.0, 0.0, 0.0}, elevationMin(), elevationMax()}, // el 高度
+                                {{0.0, -1.0, 0.0}, rollMin(), rollMax()}})         // roll 翻滚
     {
     }
 

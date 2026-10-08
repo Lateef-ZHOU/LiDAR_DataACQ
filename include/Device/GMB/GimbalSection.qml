@@ -91,7 +91,7 @@ Section {
         FieldStrip.Col {
             label: qsTr("零位横滚角（°）")
             RealField { id: roll; Layout.fillWidth: true
-                        minimum: -180; maximum: 180
+                        minimum: root.device.rollMin; maximum: root.device.rollMax
                         value: root.device.mountRoll
                         onCommitted: function (v) { roll.value = v; mount.apply() } }
         }
