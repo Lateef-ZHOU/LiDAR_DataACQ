@@ -14,12 +14,13 @@
 // 模型实例即一个位形（谈位形不谈指向）；角量一律是度。
 
 // ============================================================
-// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ **当前作动值**（°）
+// Joint — 一根关节：带符号单位轴向（IS-A LinAlg::Vec3）+ **窗** + **当前作动值**（°）
 //
-// 把"轴向"和"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，正向不变）。
-// **关节没有范围**（用户定）：一根转轴的作动值本来就是整整一圈，收进来的数绕一圈折到 [0°, 360°)
-// 存起来，不拒、不坍缩——(130°, 120°, 0°) 与 (310°, 60°, 180°) 是同一个朝向的两个位形，都合法。
-// 设备行程是另一回事，归官邸按协议定、造斗 / 组包时查；"反解落在哪个窗里"归各模型的 fromOrientation。
+// 把"轴向"、"这根轴的角从哪儿数起"、"它此刻转到哪"绑在一起：轴向继续当 Vec3 用（PoE 连乘按基类切片，正向不变）。
+// **关节没有范围、只有窗**（用户定）：一根转轴的作动值本来就是整整一圈，窗只定这一圈从哪儿数起——方位 / 水平是
+// 罗盘方向，窗 [0°, 360°)；高度 / 翻滚 / 俯仰以水平为零，窗 [−180°, 180°)。收进来的数进门时折进窗，不拒、不坍缩
+// ——(130°, 120°, 0°) 与 (310°, 60°, 180°) 是同一个朝向的两个位形，都合法；此后读到的就是窗里的数，界面用同一张窗，
+// 中间没有换算。设备行程是另一回事，归官邸按协议定、造斗 / 组包时查。
 //
 // **关节自带当前值**，于是**模型实例就是一个位形**——`WorldModel` 的实例是一个世界朝向，
 // `PanTiltModel` 的实例是这台云台的一个位形。参考系由类型说，长度由构造口保证；作动量不另装
@@ -29,10 +30,14 @@
 class Joint : public LinAlg::Vec3
 {
 public:
-    // 轴向 + 作动值（°，任意实数，存成 [0°, 360°)）。非 explicit：便于 GimbalModel 列表构造 {{x,y,z}, deg}。
-    Joint(const LinAlg::Vec3 &axis, const double deg) : LinAlg::Vec3(axis), value_(SO3::Wrap360(deg)) {}
+    // 轴向 + 窗的下界 lo（窗 = [lo, lo+360°)）+ 作动值（任意实数；已在窗里的原样收下，否则折进窗）。
+    // 非 explicit：便于 GimbalModel 列表构造 {{x,y,z}, lo, deg}。
+    Joint(const LinAlg::Vec3 &axis, const double lo, const double deg)
+        : LinAlg::Vec3(axis), value_(deg >= lo && deg < lo + 360.0 ? deg : lo + SO3::Wrap360(deg - lo))
+    {
+    }
 
-    // 本轴此刻的作动值，[0°, 360°)。居中的窗（高度 / 翻滚 / 俯仰读成 (−180°, 180°]）由各模型的读口折。
+    // 本轴此刻的作动值，落在本轴的窗里。
     [[nodiscard]] double value() const { return value_; }
 
 private:
@@ -127,7 +132,7 @@ protected:
 
     // 三轴正交内旋提取（两模型的 fromOrientation 都用它：WorldModel 三个分量全要，PanTiltModel 截前两个；
     // 非正交轴子类不用它）：把关节轴补成正交 U∈SO(3)（缺的第 3 列 = 前两轴叉积），E=UᵀRU 还原标准内旋 XYZ，
-    // 返回 {θ₁,θ₂,θ₃}(°)，θ₁ ∈ [0°,360°)、θ₂ ∈ [−90°,90°]、θ₃ ∈ (−180°,180°]——这就是反解的典范窗。
+    // 返回 {θ₁,θ₂,θ₃}(°)，θ₁ ∈ [0°,360°)、θ₂ ∈ [−90°,90°]、θ₃ ∈ (−180°,180°]——这就是反解的典范窗（进关节后按窗 [−180°,180°) 收，180° 读成 −180°）。
     [[nodiscard]] std::array<double, 3> intrinsicXYZ(const SO3 &R) const;
 
 private:
@@ -208,7 +213,7 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 // 反解：三正交轴直接 XYZ 提取。
 //
 // **一个实例就是一个世界朝向**：安装标定是一个，本次目标是另一个，两者同类不同值。
-// 构造收三个角（任意实数，各绕一圈折回、不坍缩）；裸构造给出归零位，即水平正北。
+// 构造收三个角（任意实数，各折进自己的窗、不坍缩）；裸构造给出归零位，即水平正北。
 // **翻滚有默认值 0**：指向是 S² 上的一点、朝向是 SO(3) 上的一点，同一指向的全部朝向构成陪集
 // R·SO(2)，翻滚是那根纤维的坐标。对"我要指哪"而言它不关心，给个代表元即可；对"基座架成什么样"
 // 而言它是实打实的物理，那一处必须显式给。
@@ -216,19 +221,19 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 class WorldModel : public GimbalModel
 {
 public:
-    // 摆到这个世界朝向：三个角任意实数，各绕一圈折回、不坍缩。翻滚默认 0（见类注）。
+    // 摆到这个世界朝向：三个角任意实数，各折进自己的窗、不坍缩。翻滚默认 0（见类注）。
+    // 窗写在关节上：方位 [0°, 360°)（罗盘方向），高度 / 翻滚 [−180°, 180°)（以水平为零）；读口与界面用同一张窗。
     WorldModel(const double azimuth, const double elevation, const double roll = 0.0)
-        : GimbalModel({{{0.0, 0.0, -1.0}, azimuth},  // az 方位
-                       {{1.0, 0.0, 0.0}, elevation}, // el 高度
-                       {{0.0, -1.0, 0.0}, roll}})    // roll 翻滚
+        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, azimuth},     // az 方位
+                       {{1.0, 0.0, 0.0}, -180.0, elevation}, // el 高度
+                       {{0.0, -1.0, 0.0}, -180.0, roll}})    // roll 翻滚
     {
     }
     WorldModel() : WorldModel(0.0, 0.0, 0.0) {} // 归零位：水平正北
 
-    // 读口的窗：方位 [0°, 360°)，高度 / 翻滚 (−180°, 180°]。
     [[nodiscard]] double azimuth() const { return axis(0).value(); }
-    [[nodiscard]] double elevation() const { return SO3::Wrap180(axis(1).value()); }
-    [[nodiscard]] double roll() const { return SO3::Wrap180(axis(2).value()); }
+    [[nodiscard]] double elevation() const { return axis(1).value(); }
+    [[nodiscard]] double roll() const { return axis(2).value(); }
 
     // 朝向 → 世界三角，恒有解、落在典范窗（三轴双解靠高度 ±90° 那一刀收成唯一，两极多解折成一个代表）。
     [[nodiscard]] static WorldModel fromOrientation(const SO3 &R)
@@ -242,8 +247,8 @@ public:
 // PanTiltModel — 双轴 pan(绕 -ẑ) + tilt(绕 x̂)，内旋，ENU。R = Rz(-pan)·Rx(tilt)。
 //
 // **本类是位形，不是指向**（用户定；算法层只谈位形，拒绝拿"指向"混淆概念）：
-//   · **位形空间** = 两根转轴各一圈 = 环面 T²。构造收任意实数、各绕一圈折回、不坍缩；读口的窗：水平
-//     [0°,360°)、俯仰 (−180°,180°]。它是双轴云台这一数学对象的全部位形，不是哪台设备的行程。
+//   · **位形空间** = 两根转轴各一圈 = 环面 T²。构造收任意实数、各折进自己的窗（水平 [0°,360°)、俯仰
+//     [−180°,180°)）、不坍缩。它是双轴云台这一数学对象的全部位形，不是哪台设备的行程。
 //   · **正解是单射**：Rz(−p)·Rx(t) = Rz(−p')·Rx(t') ⇒ Rz(p'−p) = Rx(t'−t) ⇒ 两边都是单位阵。环面上
 //     每个位形各得一个 SO(3) 朝向，**两极也不例外**——"两极处水平角任意"说的是指向，不是位形。
 //   · **像是 SO(3) 里的二维子集**：双轴表达不了一般姿态。它恰是世界模型（前两轴相同）把第三轴
@@ -264,17 +269,17 @@ public:
 class PanTiltModel : public GimbalModel
 {
 public:
-    // 摆到这个位形：两个角任意实数，各绕一圈折回、不坍缩；设备行程不在此判（归官邸）。
+    // 摆到这个位形：两个角任意实数，各折进自己的窗、不坍缩；设备行程不在此判（归官邸）。
+    // 窗写在关节上：水平 [0°, 360°)，俯仰 [−180°, 180°)（以水平为零）；读口与界面用同一张窗。
     PanTiltModel(const double pan, const double tilt)
-        : GimbalModel({{{0.0, 0.0, -1.0}, pan},  // pan：绕 −ẑ
-                       {{1.0, 0.0, 0.0}, tilt}}) // tilt：绕 x̂
+        : GimbalModel({{{0.0, 0.0, -1.0}, 0.0, pan},     // pan：绕 −ẑ
+                       {{1.0, 0.0, 0.0}, -180.0, tilt}}) // tilt：绕 x̂
     {
     }
     PanTiltModel() : PanTiltModel(0.0, 0.0) {} // 归零位，一个真实合法的位形
 
-    // 读口的窗：水平 [0°, 360°)，俯仰 (−180°, 180°]。
     [[nodiscard]] double pan() const { return axis(0).value(); }
-    [[nodiscard]] double tilt() const { return SO3::Wrap180(axis(1).value()); }
+    [[nodiscard]] double tilt() const { return axis(1).value(); }
 
     // 朝向 → 位形：目标翻滚忽略，取 intrinsicXYZ 的前两个分量（见类注）；设备行程由官邸造斗时查。
     [[nodiscard]] static PanTiltModel fromOrientation(const SO3 &R)
