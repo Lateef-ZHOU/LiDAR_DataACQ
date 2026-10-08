@@ -5,6 +5,9 @@
 // **本页不认识型号，也不认识族**：左右两边都只是 .qml 的 URL——
 // 右栏是一串（族层定套数、官邸填内容），绘图区是一份（官邸自己摆，它才知道有几张、各叫什么名）。
 // 本页只给地方、注入 device，剩下的一概不管。设备页不知道任务——这里只有本台设备自己的事。
+// 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
+// 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 

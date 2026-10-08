@@ -3,6 +3,9 @@
 // 角度目标、前往云台系 / 世界系、立即停止、安装标定都在族层那块「状态与定位」
 // （GimbalSection.qml）——每台云台都有的东西不该两边各写一份。
 // 九宫格：按下发、松开停。
+// 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
+// 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

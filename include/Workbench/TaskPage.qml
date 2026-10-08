@@ -29,6 +29,9 @@
 //
 // **不做交互门控**：控件不因忙 / 未连接而变灰，
 // 拒绝发生在设备那头并记一条日志。
+// 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
+// 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -151,6 +154,7 @@ Item {
                         Repeater {
                             model: page.task.planRows
                             delegate: Rectangle {
+                                id: beamRow
                                 required property int index
                                 required property var modelData
                                 Layout.fillWidth: true
@@ -162,11 +166,11 @@ Item {
                                     anchors.fill: parent
                                     anchors.margins: 5
                                     spacing: 4
-                                    Cell { text: modelData.step }
-                                    Cell { text: modelData.worldAz }
-                                    Cell { text: modelData.worldEl }
-                                    Cell { text: modelData.pan }
-                                    Cell { text: modelData.tilt }
+                                    Cell { text: beamRow.modelData.step }
+                                    Cell { text: beamRow.modelData.worldAz }
+                                    Cell { text: beamRow.modelData.worldEl }
+                                    Cell { text: beamRow.modelData.pan }
+                                    Cell { text: beamRow.modelData.tilt }
                                 }
                             }
                         }

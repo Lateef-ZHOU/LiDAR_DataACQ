@@ -17,6 +17,9 @@
 // ============================================================
 //
 // **本窗口不认识设备，也不认识任务**：它只会摆标签、按下标切页、把 props 原样倒给 Loader。
+// 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
+// 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

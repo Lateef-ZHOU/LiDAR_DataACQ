@@ -22,6 +22,9 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 - QML 文件**不写 `import Lidar`**（2026-10-08 用户定）：全部 QML 同属 `qt_add_qml_module` 的 Lidar 模块，Qt 对所属模块隐式导入，
   资源又压平在一个目录，Theme 单例与 BeamCompass 也在其中。qmllint 只认 CMake 生成的配置（`--target all_qmllint`，或
   `qmllint @build/.rcc/qmllint/LiDAR_DataACQ.rsp`，带 `--resource`）；裸 `qmllint -I build` 不知道压平、会误报找不到类型。
+- **qmllint 纳入日常验证**（2026-10-08 用户定）：基线只剩 Workbench.qml 的 3 条 missing-property（`workbench` 是 C++ 注入的
+  上下文对象，lint 只知道它是 QObject，认了），其余零警告。嵌套组件（inline component / delegate）引用外层 id 的文件写
+  `pragma ComponentBehavior: Bound`，delegate 的模型数据一律 `required property`；delegate 里的属性在嵌套组件里要按 id 限定。
 - 云端会话：每轮改完即 commit + push 到工作分支；合并到 `master` 由用户说了算。
 
 ## 绘图模块：已敲定、已核实的事（2026-10-04 全部按代码逐点复核过）
