@@ -153,6 +153,8 @@ namespace McztVocab
     qToBigEndian<quint16>(usesSpeed(pan) ? PanSpeed2Code(pm.speed()) : quint16{0}, p + DownPanSpeedOff);
     qToBigEndian<quint32>(usesStart(pan) ? PanAngle2Code(pm.start()) : quint32{0}, p + DownPanAngle1Off);
     qToBigEndian<quint32>(usesEnd(pan) ? PanAngle2Code(pm.end()) : quint32{0}, p + DownPanAngle2Off);
+    // 俯仰起止角各自经余角换算（在 TiltAngle2Code 里），不调换顺序：协议只写"起始 / 终止"、不规定大小关系，
+    // 余角之后数值大小颠倒是两套定义不同的自然结果。
     qToBigEndian<quint16>(usesSpeed(tilt) ? TiltSpeed2Code(tm.speed()) : quint16{0}, p + DownTiltSpeedOff);
     qToBigEndian<qint32>(usesStart(tilt) ? TiltAngle2Code(tm.start()) : qint32{0}, p + DownTiltAngle1Off);
     qToBigEndian<qint32>(usesEnd(tilt) ? TiltAngle2Code(tm.end()) : qint32{0}, p + DownTiltAngle2Off);
@@ -165,6 +167,7 @@ namespace McztVocab
 }
 
 // 两轴意图在不在本云台行程内（协议量程；只查本档用得到的槽位，依据协议表 usesStart / usesEnd / usesSpeed）。
+// 俯仰收的是本机角：两套定义互为余角而行程区间 [−2, 92] 映回自身，直接比协议量程结论不变。
 // 官邸造斗与设备页直发都先过这一道——组包程序有义务检查数据是否超限。
 [[nodiscard]] inline bool withinTravel(const McztPanMeta &pan, const McztTiltMeta &tilt)
 {

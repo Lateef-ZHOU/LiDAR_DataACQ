@@ -116,12 +116,15 @@ inline constexpr double PanSpeedMax = 40.0;  // °/s（码 0~400，分辨率 0.1
 inline constexpr double PanAngleMin = 0.0;   // °（码 0~36000，分辨率 0.01°）
 inline constexpr double PanAngleMax = 360.0;
 inline constexpr double TiltSpeedMax = 2.0;  // °/s（码 0~20，分辨率 0.1°/s）
-inline constexpr double TiltAngleMin = -2.0; // °（码 -200~9200，分辨率 0.01°，负数补码）
-inline constexpr double TiltAngleMax = 92.0;
+inline constexpr double TiltAngleMin = -2.0; // °（码 -200~9200，分辨率 0.01°，负数补码）——伺服定义下的行程；
+inline constexpr double TiltAngleMax = 92.0; //    本机定义下是同一段区间（余角把 [−2, 92] 映回自身，见下）
 
 // ── 角/速度 ↔ 设备码（TX 说 / RX 听在此对望，形制承自 SqafVocab）────────────────
 // **一律先钳位再取整**：这是发给电机的最后一道闸。UI 侧的 validator 是第一道，但直发口
-// （官邸 send*）与协程都可能绕开 UI，越界角度打到伺服上不是"无反应"那么客气。
+// （官邸 on* 槽）与协程都可能绕开 UI，越界角度打到伺服上不是"无反应"那么客气。
+// **俯仰零点与本机相反（实测，用户定）**：伺服报 90° 时平视、报 0° 时仰视——它的零点在天顶；本机模型零点在
+// 水平、抬头为正（PanTiltModel）。两套定义互为余角，换算只在下面两个俯仰口里做，上层（meta / 官邸 / 模型 / 界面）
+// 一律用本机定义；解码后折回位形环面的俯仰定义域 (−180, 180]。方位两套定义相同，不换。
 [[nodiscard]] inline quint16 PanSpeed2Code(const double dps)
 {
     return static_cast<quint16>(std::lround(std::clamp(dps, 0.0, PanSpeedMax) * 10.0));
@@ -134,15 +137,25 @@ inline constexpr double TiltAngleMax = 92.0;
 {
     return static_cast<quint16>(std::lround(std::clamp(dps, 0.0, TiltSpeedMax) * 10.0));
 }
-// 俯仰角可负：留在有符号域，大端写出即补码（协议原话"负数采用补码形式"）。
+// 折回位形环面的俯仰定义域 (−180, 180]。
+[[nodiscard]] inline double foldTilt(double deg)
+{
+    deg = std::fmod(deg, 360.0);
+    if (deg <= -180.0)
+        deg += 360.0;
+    else if (deg > 180.0)
+        deg -= 360.0;
+    return deg;
+}
+// 俯仰角可负：留在有符号域，大端写出即补码（协议原话"负数采用补码形式"）。收本机角，发伺服角（余角）。
 [[nodiscard]] inline qint32 TiltAngle2Code(const double deg)
 {
-    return static_cast<qint32>(std::lround(std::clamp(deg, TiltAngleMin, TiltAngleMax) * 100.0));
+    return static_cast<qint32>(std::lround(std::clamp(90.0 - deg, TiltAngleMin, TiltAngleMax) * 100.0));
 }
 [[nodiscard]] inline double Code2PanSpeed(const quint16 code) { return code / 10.0; }
 [[nodiscard]] inline double Code2PanAngle(const quint32 code) { return code / 100.0; }
 [[nodiscard]] inline double Code2TiltSpeed(const quint16 code) { return code / 10.0; }
-[[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return code / 100.0; }
+[[nodiscard]] inline double Code2TiltAngle(const qint32 code) { return foldTilt(90.0 - code / 100.0); } // 伺服角 → 本机角（余角）
 
 // ── 累加和：逐字节求和取低 8 位，收 [first, last) 半开区间。
 //    下行按协议取 [2,27)；**上行按实机取 [2,15)**（见 UpChecksumEnd 的注）。下行未改：若伺服校验下行也是
