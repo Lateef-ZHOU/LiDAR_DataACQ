@@ -79,8 +79,7 @@ class McztDevice final : public GMBDevice<PcapHandle>
 
 public:
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
-    // 俯仰角一律按本机定义（水平 = 0、抬头为正）：伺服的零点在天顶，余角换算只在 McztVocab 的俯仰角↔码里，
-    // 这里与界面、任务都看不到伺服那套定义；行程 −2~92 两套定义下是同一段区间。
+    // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
     explicit McztDevice(QObject *parent = nullptr)
         : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
                     McztVocab::TiltAngleMax, McztConfig::angleChartPoints, parent)

@@ -31,8 +31,8 @@ namespace SqafVocab
 // 应答帧型词汇（帧内第 3 字节；与下方 TX 词汇同典团圆——那边说，这边听）。
 enum class RxFrame : quint8
 {
-    Longitude = 0x59,
-    Latitude = 0x5b,
+    PanAngle = 0x59,
+    TiltAngle = 0x5b,
 };
 
 enum Direction : quint8
@@ -49,18 +49,19 @@ enum Direction : quint8
 };
 
 // ── 角↔码（TX 说 / RX 听在此对望）──────────────
-[[nodiscard]] inline quint16 Longitude2Code(const double longitude)
+// 角一律本机定义：方位 [0, 360)；俯仰 0 = 平视、抬头为正（本台报文的零点与方向与此相同，故只有码域换算）。
+[[nodiscard]] inline quint16 PanAngle2Code(const double deg)
 {
-    return static_cast<quint16>(std::lround(longitude * 100.0)) % 36000;
+    return static_cast<quint16>(std::lround(deg * 100.0)) % 36000;
 }
-// 俯仰角码 = 360° − 角 的百倍，**取模在减法之后**：0° 编成 0，不是 36000（解码两边本就都折回 0，这里让发出去的码也落在 0~35999）。
-[[nodiscard]] inline quint16 Latitude2Code(const double latitude)
+// 俯仰码 = (36000 − 角×100) % 36000，**取模在减法之后**：0° 编成 0，不是 36000（解码两边本就都折回 0，这里让发出去的码也落在 0~35999）。
+[[nodiscard]] inline quint16 TiltAngle2Code(const double deg)
 {
-    const long code = (36000 - std::lround(latitude * 100.0)) % 36000;
+    const long code = (36000 - std::lround(deg * 100.0)) % 36000;
     return static_cast<quint16>(code < 0 ? code + 36000 : code);
 }
-[[nodiscard]] inline double Code2Longitude(const quint16 code) { return code % 36000 / 100.0; }
-[[nodiscard]] inline double Code2Latitude(const quint16 code)
+[[nodiscard]] inline double Code2PanAngle(const quint16 code) { return code % 36000 / 100.0; }
+[[nodiscard]] inline double Code2TiltAngle(const quint16 code)
 {
     int latitude = 36000 - static_cast<int>(code);
     if (latitude < -18000)
@@ -82,15 +83,15 @@ enum Direction : quint8
 
 [[nodiscard]] inline QByteArray buildStop() { return makeCommand(0x00, 0x00); }
 
-// 云台到位：pan(经度) / tilt(纬度) 绝对角 → 设备码 → 命令 payload
-[[nodiscard]] inline QByteArray buildLongitude(const double lon)
+// 云台到位：水平 / 俯仰绝对角（本机定义）→ 码 → 命令 payload
+[[nodiscard]] inline QByteArray buildPanAngle(const double deg)
 {
-    const quint16 c = Longitude2Code(lon);
+    const quint16 c = PanAngle2Code(deg);
     return makeCommand(0x00, 0x4b, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
 }
-[[nodiscard]] inline QByteArray buildLatitude(const double lat)
+[[nodiscard]] inline QByteArray buildTiltAngle(const double deg)
 {
-    const quint16 c = Latitude2Code(lat);
+    const quint16 c = TiltAngle2Code(deg);
     return makeCommand(0x00, 0x4d, static_cast<quint8>(c >> 8), static_cast<quint8>(c));
 }
 
@@ -103,15 +104,16 @@ enum Direction : quint8
     return makeCommand(0x00, dir, hSpeed, vSpeed);
 }
 
-// 预置位 set/clear（设置型扩展命令也复用这份报文：见下面两个词，code 传功能字）。
-[[nodiscard]] inline QByteArray buildPresetting(const quint8 code, const bool setFlag)
-{
-    return makeCommand(0x00, setFlag ? 0x03 : 0x07, 0x00, code);
-}
-// 本型号的设置型扩展命令（功能字是厂家扩展）：自检开关 0xd3；角度实时回传开关 0xc8（开 = 持续上报，关 = 改为手动查询）。
-[[nodiscard]] inline QByteArray buildSelfCheck(const bool on) { return buildPresetting(0xd3, on); }
-[[nodiscard]] inline QByteArray buildAngleRealtime(const bool on) { return buildPresetting(0xc8, on); }
-// 查询一根轴的当前角（Pelco-D 标准查询词）：应答回经 / 纬帧，由官邸的 decodeStream 解。
+// 预置位三个标准词（厂家文档《PelcoD云台指令》2.1～2.3）：0x03 设置、0x07 调用、0x05 删除（本机不用删除）。
+[[nodiscard]] inline QByteArray buildSetPreset(const quint8 n) { return makeCommand(0x00, 0x03, 0x00, n); }
+[[nodiscard]] inline QByteArray buildCallPreset(const quint8 n) { return makeCommand(0x00, 0x07, 0x00, n); }
+// 本型号的特殊功能走预置位号（《增强版3081说明书》附录 2）：
+//   200 号：设置 = 打开角度实时回传，调用 = 改为查询回传；211 号：设置 = 关闭自检，调用 = 开启自检。
+[[nodiscard]] inline QByteArray buildAngleRealtimeOn() { return buildSetPreset(200); }
+[[nodiscard]] inline QByteArray buildAngleQueryMode() { return buildCallPreset(200); }
+[[nodiscard]] inline QByteArray buildSelfCheckOff() { return buildSetPreset(211); }
+[[nodiscard]] inline QByteArray buildSelfCheckOn() { return buildCallPreset(211); }
+// 查询一根轴的当前角（Pelco-D 标准查询词）：应答回水平 / 俯仰角帧，由官邸的 decodeStream 解。
 [[nodiscard]] inline QByteArray buildQueryPan() { return makeCommand(0x00, 0x51); }
 [[nodiscard]] inline QByteArray buildQueryTilt() { return makeCommand(0x00, 0x53); }
 } // namespace SqafVocab
@@ -165,7 +167,7 @@ namespace SqafVocab
 [[nodiscard]] inline QList<QByteArray> startOf(const SqafMoveMeta &m)
 {
     if (m.mode == SqafMoveMeta::Mode::Angle)
-        return {buildLongitude(m.pan), buildLatitude(m.tilt)};
+        return {buildPanAngle(m.pan), buildTiltAngle(m.tilt)};
     return {buildMove(m.dir, m.hSpeed, m.vSpeed)};
 }
 

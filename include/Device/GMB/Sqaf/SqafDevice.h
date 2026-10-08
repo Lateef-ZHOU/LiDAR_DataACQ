@@ -218,14 +218,14 @@ private:
         const quint16 code = qFromBigEndian<quint16>(p + 4);
         switch (static_cast<SqafVocab::RxFrame>(p[3]))
         {
-        case SqafVocab::RxFrame::Longitude:
-            echoPan_ = SqafVocab::Code2Longitude(code);
+        case SqafVocab::RxFrame::PanAngle:
+            echoPan_ = SqafVocab::Code2PanAngle(code);
             break;
-        case SqafVocab::RxFrame::Latitude:
-            echoTilt_ = SqafVocab::Code2Latitude(code);
+        case SqafVocab::RxFrame::TiltAngle:
+            echoTilt_ = SqafVocab::Code2TiltAngle(code);
             break;
         default:
-            return std::nullopt; // 非经纬度应答：不回显、不喂斗
+            return std::nullopt; // 非角度应答：不回显、不喂斗
         }
         if (!echoPan_ || !echoTilt_)
             return std::nullopt; // 两轴还没凑齐一对：不交半对
@@ -264,16 +264,16 @@ public Q_SLOTS:
     // 云台指令：直发（词归 SqafVocab；先验锁，见 issueCommands）。
     void onSetPreset()
     {
-        issueCommands({SqafVocab::buildPresetting(presetCode(), true)}, QString("设置预置位 %1").arg(presetCode()));
+        issueCommands({SqafVocab::buildSetPreset(presetCode())}, QString("设置预置位 %1").arg(presetCode()));
     }
-    void onRecallPreset()
+    void onCallPreset()
     {
-        issueCommands({SqafVocab::buildPresetting(presetCode(), false)}, QString("取消预置位 %1").arg(presetCode()));
+        issueCommands({SqafVocab::buildCallPreset(presetCode())}, QString("调用预置位 %1").arg(presetCode()));
     }
-    void onSelfCheckOn() { issueCommands({SqafVocab::buildSelfCheck(true)}, QStringLiteral("开启自检")); }
-    void onSelfCheckOff() { issueCommands({SqafVocab::buildSelfCheck(false)}, QStringLiteral("关闭自检")); }
-    void onAngleRealtime() { issueCommands({SqafVocab::buildAngleRealtime(true)}, QStringLiteral("开启角度实时回传")); }
-    void onAngleQuery() { issueCommands({SqafVocab::buildAngleRealtime(false)}, QStringLiteral("角度改为手动查询")); }
+    void onSelfCheckOn() { issueCommands({SqafVocab::buildSelfCheckOn()}, QStringLiteral("开启自检")); }
+    void onSelfCheckOff() { issueCommands({SqafVocab::buildSelfCheckOff()}, QStringLiteral("关闭自检")); }
+    void onAngleRealtime() { issueCommands({SqafVocab::buildAngleRealtimeOn()}, QStringLiteral("开启角度实时回传")); }
+    void onAngleQuery() { issueCommands({SqafVocab::buildAngleQueryMode()}, QStringLiteral("角度改为手动查询")); }
     void onQueryH() { issueCommands({SqafVocab::buildQueryPan()}, QStringLiteral("查询水平角")); }
     void onQueryV() { issueCommands({SqafVocab::buildQueryTilt()}, QStringLiteral("查询俯仰角")); }
 

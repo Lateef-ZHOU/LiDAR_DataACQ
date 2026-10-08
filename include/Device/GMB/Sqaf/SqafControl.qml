@@ -87,7 +87,7 @@ Section {
         rowSpacing: 6
 
         Button { Layout.fillWidth: true; text: qsTr("设置预置位");   onClicked: root.device.onSetPreset() }
-        Button { Layout.fillWidth: true; text: qsTr("取消预置位");   onClicked: root.device.onRecallPreset() }
+        Button { Layout.fillWidth: true; text: qsTr("调用预置位");   onClicked: root.device.onCallPreset() }
         Button { Layout.fillWidth: true; text: qsTr("开启自检");     onClicked: root.device.onSelfCheckOn() }
         Button { Layout.fillWidth: true; text: qsTr("关闭自检");     onClicked: root.device.onSelfCheckOff() }
         Button { Layout.fillWidth: true; text: qsTr("角度实时回传"); onClicked: root.device.onAngleRealtime() }
