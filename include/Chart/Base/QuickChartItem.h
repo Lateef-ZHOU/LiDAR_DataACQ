@@ -246,6 +246,7 @@ public:
         setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
         labels_ = new ChartLabelLayer(this);
         connect(this, &QQuickItem::paletteChanged, this, &QuickChartItem::syncPalette); // 主题变了跟着变
+        syncPalette(); // 立起调色板：此后换父项 / 进窗口的重继承归 Qt（它在首次建调色板时接了 parentChanged / windowChanged）
     }
 
     // ── 悬停联动（并排两块图共用一根轴时用；PMF 直连，receiver = 对方 → 析构自动断连）──
@@ -762,6 +763,8 @@ protected:
 private:
     // [主] 颜色全从本 item 自己的调色板解析：底色 Base、前景 WindowText，网格 = 两者按 0.72 / 0.28 调出的一档灰
     // （两种主题下都不抢眼）。QQuickPalette 是 Qt 的私有类型，只经属性系统读，不拉私有头。
+    // 照 Qt 自己的 Item 做：构造里读一次把调色板立起来，重继承（换父项 / 进窗口 / 应用调色板变）全由 Qt 经
+    // QQuickPalette::changed → paletteChanged 送到这里；本类不另判时机。
     void syncPalette()
     {
         auto *pal = qvariant_cast<QObject *>(property("palette"));
@@ -771,14 +774,6 @@ private:
                        qRound(bg_.blue() * 0.72 + fg_.blue() * 0.28));
         refresh();
     }
-    // 进窗口 / 换父项那一拍重解析一次：那之前 palette 解析不到窗口的调色板。此后的变化走 paletteChanged。
-    void itemChange(const ItemChange change, const ItemChangeData &data) override
-    {
-        QQuickItem::itemChange(change, data);
-        if (change == ItemSceneChange || change == ItemParentHasChanged)
-            syncPalette();
-    }
-
     QColor bg_, fg_, grid_; // 由 syncPalette 解析，不设出生值
     std::optional<AxisText> hover_;
 

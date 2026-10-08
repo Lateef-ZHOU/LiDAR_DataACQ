@@ -151,6 +151,7 @@ public:
         spec_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
         spec_->Fill(0); // 首帧前是一张零谱，于是出生即可画
         connect(this, &QQuickItem::paletteChanged, this, &Spec3DItem::syncPalette); // 主题变了跟着变
+        syncPalette(); // 立起调色板：此后的重继承归 Qt（同 QuickChartItem 的说明）
     }
 
     // 距离门 / 频率范围变了：设 extent → 重建坐标 → 重画。各范围两端含端点。
@@ -393,7 +394,7 @@ private:
     ColorMap cmap_ = ColorMap::Turbo;
     // 主题：坐标盒的线与字跟前景色走，底色跟背景色走（连 alpha 一起，理由见类注）。颜色从本 item 自己的调色板读
     // （QQuickItem::palette 随窗口、随系统主题走；QQuickPalette 是 Qt 的私有类型，只经属性系统读，不拉私有头）：
-    // 进窗口 / 换父项那一拍读一次，此后跟 paletteChanged。
+    // 构造里读一次把调色板立起来，此后只听 paletteChanged（时机判断归 Qt，见 QuickChartItem::syncPalette 的说明）。
     void syncPalette()
     {
         auto *pal = qvariant_cast<QObject *>(property("palette"));
@@ -406,13 +407,6 @@ private:
                        });
         scheduleRender();
     }
-    void itemChange(const ItemChange change, const ItemChangeData &data) override
-    {
-        QQuickVTKItem::itemChange(change, data);
-        if (change == ItemSceneChange || change == ItemParentHasChanged)
-            syncPalette();
-    }
-
     QColor fg_, bg_; // 由 syncPalette 解析
     // ── 相机：destroyingVTK 抄下来、initializeVTK 写回去 ──
     double camPos_[3]{}, camFocal_[3]{}, camUp_[3]{};
