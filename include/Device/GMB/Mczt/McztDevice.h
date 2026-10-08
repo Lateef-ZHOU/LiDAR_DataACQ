@@ -82,7 +82,7 @@ public:
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
     explicit McztDevice(QObject *parent = nullptr)
         : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
-                    McztVocab::TiltAngleMax, McztConfig::angleChartPoints, parent)
+                    McztVocab::TiltAngleMax, McztConfig::angleChartWindow, McztConfig::uplinkInterval, parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。

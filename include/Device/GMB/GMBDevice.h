@@ -245,14 +245,14 @@ protected:
 public:
     // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
     // 行程由官邸按协议定、族基不抄数（见 GimbalModel.h 的「设备行程不在这儿」），所以只能从这儿递进来。
-    // `anglePoints` = 角度图的环长（驻留点数上限）。**官邸按自己的协议常量算好递进来**
-    // ——窗 ÷ 回显间隔，两台云台差 50 倍（铭辰 10 ms → 12000，视强 500 ms → 240）。
-    // 族层只管把它转交给图，不认识那个公式：走的是与 panMin/panMax 同一条路，型号把算好的
-    // 事实递上来，族层拿它装配通用件。
+    // 角度图要的两个事实也从这儿递：`uplinkInterval` = 回显间隔（协议事实，住宪法）、`angleWindow` = 图看多长
+    // （显示决定，官邸定）。族层只转交，环长由图自己算——走的是与 panMin/panMax 同一条路：型号把事实递上来，
+    // 族层拿它装配通用件。
     explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
-                       const int anglePoints, QObject *parent = nullptr)
+                       const std::chrono::milliseconds angleWindow, const std::chrono::milliseconds uplinkInterval,
+                       QObject *parent = nullptr)
         : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax),
-          angleChart_(anglePoints)
+          angleChart_(angleWindow, uplinkInterval)
     {
     }
 

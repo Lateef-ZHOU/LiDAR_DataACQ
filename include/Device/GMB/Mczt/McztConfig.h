@@ -50,11 +50,10 @@ static constexpr auto hostIPv4 = "192.168.6.10";
 static constexpr int hostPort = 1000;
 
 // 上行回显间隔：**协议事实**。本台 100 Hz 自动上报——实测坐实（路由器 tcpdump 与程序探针逐位
-// 吻合、零丢包），**协议文档写的 200 Hz 是错的**。角度图的环长由它定。
+// 吻合、零丢包），**协议文档写的 200 Hz 是错的**。角度图的环长由它与下面的窗宽定。
 static constexpr auto uplinkInterval = std::chrono::milliseconds{10};
-// 角度图环长 = **显示窗 ÷ 回显间隔**。窗取 2 分钟（GMBAngleChart::kNominalSpanSec，改那边
-// 要同步改这儿）。= 120000 / 10 = 12000 点/线。
-static constexpr int angleChartPoints = 120000 / static_cast<int>(uplinkInterval.count());
+// 角度图看多长：显示决定（用户定）。环长 = 窗 ÷ 回显间隔，在图里算，这儿不抄。
+static constexpr auto angleChartWindow = std::chrono::minutes{2};
 
 // 读取政策（唤醒间隔 / 内核缓冲）**不在型号宪法里**——那是族级常量，住 GMBDeviceBase::kPcap*
 // （理由见那儿：由流量形状决定，与型号无关）。

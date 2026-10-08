@@ -82,7 +82,8 @@ class SqafDevice final : public GMBDevice<SerialHandle>
 public:
     // 行程交给族层（云台系目标角的输入框上下限用它）。
     explicit SqafDevice(QObject *parent = nullptr)
-        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartPoints, parent)
+        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartWindow,
+                    SqafConfig::uplinkInterval, parent)
     {
         setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }

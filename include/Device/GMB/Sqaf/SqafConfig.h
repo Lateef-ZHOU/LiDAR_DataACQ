@@ -42,10 +42,10 @@ namespace SqafConfig {
     static constexpr std::chrono::milliseconds settleHold{500};
     static constexpr int expectedDurationMs = 5000; // 超时时限：单次云台动作预期时长上限
 
-    // 上行回显间隔：**协议事实**。本台约每秒两次（用户记）。角度图的环长由它定。
+    // 上行回显间隔：**协议事实**。本台约每秒两次（用户记）。角度图的环长由它与下面的窗宽定。
     // 物理上限也支持这个量级：9600 baud 8N1 = 960 B/s，Pelco-D 帧定长 7 B ⇒ 一帧最快 7.3 ms，
     // 本台远没跑到那儿——500 ms 是设备自己的回传节奏，不是链路限制。
     static constexpr auto uplinkInterval = std::chrono::milliseconds{500};
-    // 角度图环长 = **显示窗 ÷ 回显间隔**（口径同铭辰）。= 120000 / 500 = 240 点/线。
-    static constexpr int angleChartPoints = 120000 / static_cast<int>(uplinkInterval.count());
+    // 角度图看多长：显示决定（用户定）。环长 = 窗 ÷ 回显间隔，在图里算，这儿不抄。
+    static constexpr auto angleChartWindow = std::chrono::minutes{2};
 } // namespace SqafConfig

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <utility>
 #include <QDateTime>
@@ -31,8 +32,11 @@ class AngleChartItem final : public SeriesChart
 {
     Q_OBJECT
 public:
-    explicit AngleChartItem(const int maxPoints) : kMaxPoints(maxPoints)
+    // window = 图看多长（显示决定，官邸定）；interval = 回显间隔（协议事实，住宪法）。环长 = 两者之商，只在这儿算一次。
+    AngleChartItem(const std::chrono::milliseconds window, const std::chrono::milliseconds interval)
+        : kMaxPoints(static_cast<int>(window / interval)), kWindowSec(std::chrono::duration<double>(window).count())
     {
+        Q_ASSERT(kMaxPoints > 0); // 窗比回显间隔还短：宪法写错了，是编程错误
         static const std::array<std::pair<QString, QColor>, kCurveCount> kStyles{{
             {QStringLiteral("云台水平"), QColor(30, 144, 255)},
             {QStringLiteral("云台俯仰"), QColor(255, 100, 50)},
@@ -47,7 +51,7 @@ public:
         // 区间先放一个与时间无关的占位，只为让布局与钳位有个非零跨度，刻度不画（见 ticksX）；首点一到，
         // 界由数据定（boundsX）。**布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条。
         xAxis_.lo = 0.0;
-        xAxis_.hi = kNominalSpanSec;
+        xAxis_.hi = kWindowSec;
         yAxis_.title = QStringLiteral("角度 (°)");
         yAxis_.lo = kAngleLo;
         yAxis_.hi = kAngleHi;
@@ -140,20 +144,16 @@ protected:
 
 private:
     static constexpr int kCurveCount = 4;
-    // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**。
-    // 由官邸按「kNominalSpanSec ÷ 自己的回显间隔」算好递进来，不能写成本类的常量：两台云台的
-    // 回显间隔差 50 倍（铭辰 10 ms → 12000 点，视强 500 ms → 240 点），一个数服不了两边。
-    // 值仍是编译期定死的，只是定在官邸那一侧（*Config::angleChartPoints）。
+    // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**：窗 ÷ 回显间隔，构造时算一次。两台云台的回显
+    // 间隔差 50 倍（铭辰 10 ms → 12000 点，视强 500 ms → 240 点），一个数服不了两边；两个因子都由官邸交来。
     const int kMaxPoints;
+    const double kWindowSec; // 窗宽（秒）：首点到来前占位区间的跨度（界不看它）
 
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
     // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
-    // 名义窗宽（秒）。两个用处：出生时摆一扇空窗（首点到来前有东西看）；官邸按它算环长
-    //（⚠ 改这个数要同步改两处 *Config::angleChartPoints）。界不看它。
-    static constexpr double kNominalSpanSec = 120.0;
 };
 
 // ------------------------------------------------------------
@@ -165,9 +165,10 @@ class GMBAngleChart final : public QObject
     Q_OBJECT
     Q_PROPERTY(QQuickItem *item READ item CONSTANT) // 绘图区：QML 那份把它挂进自己的场景
 public:
-    // maxPoints = 环长，官邸按"名义窗宽 ÷ 自己的回显间隔"算好递进来（见 AngleChartItem）。
-    explicit GMBAngleChart(const int maxPoints, QObject *parent = nullptr)
-        : QObject(parent), item_(new AngleChartItem(maxPoints))
+    // 窗宽与回显间隔都由官邸交来（窗是显示决定、间隔是协议事实），环长在图里算（见 AngleChartItem）。
+    GMBAngleChart(const std::chrono::milliseconds window, const std::chrono::milliseconds interval,
+                  QObject *parent = nullptr)
+        : QObject(parent), item_(new AngleChartItem(window, interval))
     {
     }
 
