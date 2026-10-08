@@ -6,7 +6,7 @@
 // 任务页的 QML 契约（C++ 侧见 include/Workbench/TaskPage.h，**这里是唯一事实源**）
 //
 //   设置（**全是普通属性**）
-//     elevation / azimuth1..4（读写，NOTIFY planChanged）+ elevationMin/Max、azimuthMin/Max（CONSTANT）
+//     elevation / azimuth1..4（读写，NOTIFY planChanged；上下限在此写死、整圈：高度 ±180、方位 0~360）
 //     settle（读写）+ settleMin/Max（CONSTANT）
 //     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
 //     log（DeviceLog*）
@@ -295,7 +295,7 @@ Item {
                 PlanRow {
                     label: qsTr("世界高度角（°）")
                     RealField { Layout.fillWidth: true
-                                minimum: page.task.elevationMin; maximum: page.task.elevationMax
+                                minimum: -180; maximum: 180
                                 value: page.task.elevation
                                 onCommitted: function (v) { page.task.elevation = v } }
                 }
@@ -304,7 +304,7 @@ Item {
                 PlanRow {
                     label: page.fourAxis ? qsTr("世界方位角 1（°）") : qsTr("世界方位角（°）")
                     RealField { Layout.fillWidth: true
-                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                minimum: 0; maximum: 360
                                 value: page.task.azimuth1
                                 onCommitted: function (v) { page.task.azimuth1 = v } }
                 }
@@ -312,7 +312,7 @@ Item {
                     label: qsTr("世界方位角 2（°）")
                     visible: page.fourAxis
                     RealField { Layout.fillWidth: true
-                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                minimum: 0; maximum: 360
                                 value: page.task.azimuth2
                                 onCommitted: function (v) { page.task.azimuth2 = v } }
                 }
@@ -320,7 +320,7 @@ Item {
                     label: qsTr("世界方位角 3（°）")
                     visible: page.fourAxis
                     RealField { Layout.fillWidth: true
-                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                minimum: 0; maximum: 360
                                 value: page.task.azimuth3
                                 onCommitted: function (v) { page.task.azimuth3 = v } }
                 }
@@ -328,7 +328,7 @@ Item {
                     label: qsTr("世界方位角 4（°）")
                     visible: page.fourAxis
                     RealField { Layout.fillWidth: true
-                                minimum: page.task.azimuthMin; maximum: page.task.azimuthMax
+                                minimum: 0; maximum: 360
                                 value: page.task.azimuth4
                                 onCommitted: function (v) { page.task.azimuth4 = v } }
                 }

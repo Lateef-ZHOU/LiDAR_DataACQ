@@ -71,27 +71,28 @@ Section {
     // 三个框自持值，改完**三个一起**递进 applyMounting —— 标定是一件事，三个角是它的三个分量；
     // 拆成三个调用就得在某处再凑齐，那个"某处"迟早漏掉一个。
     // 初值由 C++ 交（mounting_ 读回来）；此后 C++ 不主动改这三个数，故无需 NOTIFY。
+    // 上下限写死：三个角都收整圈（方位 0~360，高度 / 横滚 ±180，与读回的窗一致），不从 C++ 问（用户定）。
     FieldStrip {
         id: mount
         function apply() { root.device.onApplyMounting(az.value, el.value, roll.value) }
         FieldStrip.Col {
             label: qsTr("零位方位角（°）")
             RealField { id: az; Layout.fillWidth: true
-                        minimum: root.device.azimuthMin; maximum: root.device.azimuthMax
+                        minimum: 0; maximum: 360
                         value: root.device.mountAzimuth
                         onCommitted: function (v) { az.value = v; mount.apply() } }
         }
         FieldStrip.Col {
             label: qsTr("零位高度角（°）")
             RealField { id: el; Layout.fillWidth: true
-                        minimum: root.device.elevationMin; maximum: root.device.elevationMax
+                        minimum: -180; maximum: 180
                         value: root.device.mountElevation
                         onCommitted: function (v) { el.value = v; mount.apply() } }
         }
         FieldStrip.Col {
             label: qsTr("零位横滚角（°）")
             RealField { id: roll; Layout.fillWidth: true
-                        minimum: root.device.rollMin; maximum: root.device.rollMax
+                        minimum: -180; maximum: 180
                         value: root.device.mountRoll
                         onCommitted: function (v) { roll.value = v; mount.apply() } }
         }
@@ -136,21 +137,21 @@ Section {
         onClicked: root.device.onGoGimbal(tPan.value, tTilt.value)
     }
 
-    // ── 前往世界系：经族口 gimbalOf 减安装标定 + 逆运动学，解不出会记一条 ──
+    // ── 前往世界系：经族口 gimbalOf 减安装标定 + 逆运动学；两个角都收整圈，上下限写死，初值水平正北 ──
     Label { text: qsTr("前往世界系"); font.bold: true; Layout.topMargin: 8 }
     FieldStrip {
         FieldStrip.Col {
             label: qsTr("世界方位（°）")
             RealField { id: tAz; Layout.fillWidth: true
-                        minimum: root.device.azimuthMin; maximum: root.device.azimuthMax
-                        value: root.device.azimuthMin
+                        minimum: 0; maximum: 360
+                        value: 0
                         onCommitted: function (v) { tAz.value = v } }
         }
         FieldStrip.Col {
             label: qsTr("世界高度（°）")
             RealField { id: tEl; Layout.fillWidth: true
-                        minimum: root.device.elevationMin; maximum: root.device.elevationMax
-                        value: root.device.elevationMin
+                        minimum: -180; maximum: 180
+                        value: 0
                         onCommitted: function (v) { tEl.value = v } }
         }
     }

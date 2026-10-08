@@ -125,23 +125,13 @@ public:
     // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
-    // ── 世界系三个角的典范窗：WorldModel 的定义，这里只转交——官邸的 QML 属性（Q_PROPERTY 的读口得是
-    // 本对象的成员）从这六口取；标定零位、前往世界系的两个角、任务页的世界目标角，输入框上下限都是它们。
-    [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }
-    [[nodiscard]] static constexpr double azimuthMax() noexcept { return WorldModel::azimuthMax(); }
-    [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
-    [[nodiscard]] static constexpr double elevationMax() noexcept { return WorldModel::elevationMax(); }
-    [[nodiscard]] static constexpr double rollMin() noexcept { return WorldModel::rollMin(); }
-    [[nodiscard]] static constexpr double rollMax() noexcept { return WorldModel::rollMax(); }
-
     // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
     // 四个测量点：水平角指令 0 / 90 / 180 / 270，隔点抬俯仰（tilt 0 / 激励 / 0 / 激励）；每点录入手机读到的
     // **全朝向**（方位 / 高度 / 翻滚三个角都要：SiteCalibration 吃相邻两点的相对转动，只有指向拼不出来）。
     // 水平角指令同时是录入框里方位角的默认（正北架设时手机本该读到的数），高度角录入框默认 0。
     // 激励角：相邻相对转轴不共线 → 手机偏差 R_offset 可解；全 0（只掰水平）退化成只解地基 R_base。
     // 条件数随激励增大而改善但边际递减、近 90° 撞万向锁，故限 [30, 60]；偏大越稳、偏小手机越不易滑。
-    // 录入框的范围与零位默认不在这儿：范围就是 WorldModel 的典范窗（azimuthMin() 那几口转交），零位默认就是
-    // mounting_ 的出生值。
+    // 录入框的范围与零位默认不在这儿：范围是整圈（QML 里写死），零位默认就是 mounting_ 的出生值。
     static constexpr double kCalibPan[4] = {0.0, 90.0, 180.0, 270.0};
     static constexpr double kCalibElevation = 0.0;
     static constexpr double kCalibTiltExcite = 40.0;
@@ -316,8 +306,8 @@ public:
     //     读回来（**界面模板由 C++ 交出，初值自然也该由 C++ 交**，用户定）。
     //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按判据「页面
     //     重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
-    // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；
-    // 世界两轴的典范窗口在族基（azimuthMin 等口，任务页也用它们）。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
+    // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；世界角三个方向都收整圈，
+    // 上下限在 QML 里写死。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
     [[nodiscard]] double mountAzimuth() const { return this->mounting().azimuth(); }
     [[nodiscard]] double mountElevation() const { return this->mounting().elevation(); }
     [[nodiscard]] double mountRoll() const { return this->mounting().roll(); }

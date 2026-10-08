@@ -89,10 +89,6 @@ class TaskPage final : public QObject
     Q_PROPERTY(double azimuth2 READ azimuth2 WRITE setAzimuth2 NOTIFY planChanged)
     Q_PROPERTY(double azimuth3 READ azimuth3 WRITE setAzimuth3 NOTIFY planChanged)
     Q_PROPERTY(double azimuth4 READ azimuth4 WRITE setAzimuth4 NOTIFY planChanged)
-    Q_PROPERTY(double elevationMin READ elevationMin CONSTANT)
-    Q_PROPERTY(double elevationMax READ elevationMax CONSTANT)
-    Q_PROPERTY(double azimuthMin READ azimuthMin CONSTANT)
-    Q_PROPERTY(double azimuthMax READ azimuthMax CONSTANT)
     Q_PROPERTY(int settle READ settle WRITE setSettle NOTIFY settleChanged)
     Q_PROPERTY(int settleMin READ settleMin CONSTANT)
     Q_PROPERTY(int settleMax READ settleMax CONSTANT)
@@ -304,19 +300,19 @@ private Q_SLOTS:
         Q_EMIT runChanged();
     }
 
-    // 角度写口内核：钳进定义域 + 记一条。返"变了没"，由调用者决定要不要重算计划。
-    bool setAngle(double &slot, const double v, const double lo, const double hi, const QString &what)
+    // 角度写口内核：记一条。返"变了没"，由调用者决定要不要重算计划。三个方向都收整圈（上下限在 QML 里写死），
+    // 本层不钳。
+    bool setAngle(double &slot, const double v, const QString &what)
     {
-        const double c = std::clamp(v, lo, hi);
-        if (qFuzzyCompare(c, slot))
+        if (qFuzzyCompare(v, slot))
             return false;
-        slot = c;
-        log_.post(QStringLiteral("%1：%2°").arg(what).arg(c, 0, 'f', 2));
+        slot = v;
+        log_.post(QStringLiteral("%1：%2°").arg(what).arg(v, 0, 'f', 2));
         return true;
     }
     void setAzimuth(const int i, const double v)
     {
-        if (setAngle(az_[i], v, azimuthMin(), azimuthMax(), QStringLiteral("世界方位角 %1").arg(i + 1)))
+        if (setAngle(az_[i], v, QStringLiteral("世界方位角 %1").arg(i + 1)))
             refreshPlan();
     }
 
@@ -382,11 +378,6 @@ private:
     [[nodiscard]] double azimuth2() const noexcept { return az_[1]; }
     [[nodiscard]] double azimuth3() const noexcept { return az_[2]; }
     [[nodiscard]] double azimuth4() const noexcept { return az_[3]; }
-    // 世界系两个角的典范窗：WorldModel 的定义，输入框以它为界。Q_PROPERTY 的 READ 得是本类成员，故留四个一行转发。
-    [[nodiscard]] static constexpr double elevationMin() noexcept { return WorldModel::elevationMin(); }
-    [[nodiscard]] static constexpr double elevationMax() noexcept { return WorldModel::elevationMax(); }
-    [[nodiscard]] static constexpr double azimuthMin() noexcept { return WorldModel::azimuthMin(); }
-    [[nodiscard]] static constexpr double azimuthMax() noexcept { return WorldModel::azimuthMax(); }
     [[nodiscard]] int settle() const noexcept { return settle_; }
     [[nodiscard]] static int settleMin() { return kSettleMin; }
     [[nodiscard]] static int settleMax() { return kSettleMax; }
@@ -408,7 +399,7 @@ private:
     }
 
     // 进计划的五个：写完就重算预览（refreshPlan 末尾发 planChanged，界面那五条绑定跟着更新）。
-    void setElevation(const double v) { if (setAngle(elevation_, v, elevationMin(), elevationMax(), QStringLiteral("世界高度角"))) refreshPlan(); }
+    void setElevation(const double v) { if (setAngle(elevation_, v, QStringLiteral("世界高度角"))) refreshPlan(); }
     void setAzimuth1(const double v) { setAzimuth(0, v); }
     void setAzimuth2(const double v) { setAzimuth(1, v); }
     void setAzimuth3(const double v) { setAzimuth(2, v); }

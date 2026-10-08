@@ -74,12 +74,6 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
-    Q_PROPERTY(double azimuthMin READ azimuthMin CONSTANT)
-    Q_PROPERTY(double azimuthMax READ azimuthMax CONSTANT)
-    Q_PROPERTY(double elevationMin READ elevationMin CONSTANT)
-    Q_PROPERTY(double elevationMax READ elevationMax CONSTANT)
-    Q_PROPERTY(double rollMin READ rollMin CONSTANT)
-    Q_PROPERTY(double rollMax READ rollMax CONSTANT)
 
 public:
     // 行程交给族层（云台系目标角的输入框上下限用它）。

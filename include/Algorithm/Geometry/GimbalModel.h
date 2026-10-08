@@ -71,9 +71,27 @@ class GimbalModel
 {
 public:
 
-    // 第 i 根关节（**只读**）：各模型自己的读口（azimuth() / pan() 等）与几何换算走它。作动范围不从这儿问——
-    // 那是各模型的静态定义（WorldModel::azimuthMin() 等），关节是按它们构造出来的。写入口一概不开。
+    // 第 i 根关节（**只读**）：各模型自己的读口（azimuth() / pan() 等）与几何换算走它。关节没有范围（整圈），
+    // 写入口一概不开。
     [[nodiscard]] const Joint &axis(const std::size_t i) const { return joints_[i]; }
+
+    // 两个位形之间的**距离**（°）：逐轴取圆周差，取最大者——量的是"每根关节离目标值多远"，不是两个朝向差多远
+    //（后者是 SO(3) 上的测地角；判到位不用它，云台的每根关节都得到位，用户定）。
+    //   · **圆周差**：每根关节都是一圈，0° 与 360° 是同一处，直接相减在跨零时会得出近一整圈的假距离——实机：
+    //     命令 0°、停在 359.97°，差 359.97 实为 0.03。算法（用户提出）：两角差的绝对值超过半周，就取 360 − |差|。
+    //   · **取最大者**：保持"每轴都在容差内"的含义，族级收集器的容差照旧按单轴度数给。
+    // 模板只为把"两台同型"钉在编译期（WorldModel 与 PanTiltModel 比不了）；调用面写具体型（PanTiltModel::distance）。
+    template <class Model>
+    [[nodiscard]] static double distance(const Model &a, const Model &b)
+    {
+        double worst = 0.0;
+        for (std::size_t i = 0; i < a.joints_.size(); ++i)
+        {
+            const double d = std::fmod(std::abs(a.joints_[i].value() - b.joints_[i].value()), 360.0);
+            worst = std::max(worst, d > 180.0 ? 360.0 - d : d);
+        }
+        return worst;
+    }
 
     // **本位形**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
     // **无参**：位形就在自己身上。两个位形就是两个对象，换算写成
@@ -198,16 +216,6 @@ inline LinAlg::Mat3 GimbalModel::orthoBasis() const
 class WorldModel : public GimbalModel
 {
 public:
-    // 三个角的**典范窗**：反解 fromOrientation 的输出落在这里（方位整圈、高度半圈、翻滚整圈——三轴双解靠
-    // 高度那一刀收成唯一），界面输入框也以它为界（云台族基转交给 QML 属性、任务页直读）。它不是构造的门：
-    // 构造收任意实数，关节没有范围（用户定）。
-    [[nodiscard]] static constexpr double azimuthMin() noexcept { return 0.0; }
-    [[nodiscard]] static constexpr double azimuthMax() noexcept { return 360.0; }
-    [[nodiscard]] static constexpr double elevationMin() noexcept { return -90.0; }
-    [[nodiscard]] static constexpr double elevationMax() noexcept { return 90.0; }
-    [[nodiscard]] static constexpr double rollMin() noexcept { return -180.0; }
-    [[nodiscard]] static constexpr double rollMax() noexcept { return 180.0; }
-
     // 摆到这个世界朝向：三个角任意实数，各绕一圈折回、不坍缩。翻滚默认 0（见类注）。
     WorldModel(const double azimuth, const double elevation, const double roll = 0.0)
         : GimbalModel({{{0.0, 0.0, -1.0}, azimuth},  // az 方位
@@ -267,24 +275,6 @@ public:
     // 读口的窗：水平 [0°, 360°)，俯仰 (−180°, 180°]。
     [[nodiscard]] double pan() const { return axis(0).value(); }
     [[nodiscard]] double tilt() const { return SO3::Wrap180(axis(1).value()); }
-
-    // 两个位形之间的**距离**（°）：两轴各取圆周差，取较大者。
-    //   · **圆周差**：位形环面上两根轴都是一圈，0° 与 360°（俯仰 −180° 与 180°）是同一处，直接相减在
-    //     跨零时会得出近一整圈的假距离——实机：命令 0°、停在 359.97°，差 359.97 实为 0.03。算法（用户
-    //     提出）：两角差的绝对值超过半周，就取 360 − |差|；先对 360 取模，入参带整圈也照样对。
-    //   · **取较大者**：保持"每轴都在容差内"的含义，族级收集器的容差照旧按单轴度数给。**不用两个方向
-    //     之间的球面夹角**——那是"指向"的度量，本类是位形。
-    // 住本类而不做成通用几何工具：通用层没有"水平 / 俯仰"的前置概念，"两根轴都是一圈"正是本模型
-    // 陈述的事实（用户定）。
-    [[nodiscard]] static double distance(const PanTiltModel &a, const PanTiltModel &b)
-    {
-        const auto circular = [](const double x, const double y)
-        {
-            const double d = std::fmod(std::abs(x - y), 360.0);
-            return d > 180.0 ? 360.0 - d : d;
-        };
-        return std::max(circular(a.pan(), b.pan()), circular(a.tilt(), b.tilt()));
-    }
 
     // 朝向 → 位形：目标翻滚忽略，取 intrinsicXYZ 的前两个分量（见类注）；设备行程由官邸造斗时查。
     [[nodiscard]] static PanTiltModel fromOrientation(const SO3 &R)
