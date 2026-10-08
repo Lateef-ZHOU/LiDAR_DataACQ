@@ -38,6 +38,13 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 - 分桶：2 的幂、锚绝对零点；界 = 数据范围外扩到整桶；跨度上限问"满视口"界宽，一趟不迭代
   （细节见 `QuickChartItem.h` 的长注，那是权威）。
 - `LidarQConfig::DBinDist` / `Freq2WsSlope` = 1 是占位，待实测回填（已知，不是 bug）。
+- **主题**（2026-10-08 用户定"治本要监听事件"）：Windows 切换深浅色时 Qt 会把变化以 palette 事件发到每个 Item
+  （探针实测：`Qt.styleHints.colorSchemeChanged` → 窗口 → 各 Item 的 `palette.changed`）。图表**自己读自己的调色板**并接
+  `paletteChanged`（`QuickChartItem::syncPalette` / `Spec3DItem::syncPalette`，QQuickPalette 经属性系统读）；QML 不推色、
+  C++ 不存颜色事实。曲线色仍是固定色，归不归 Theme 待裁定。
+- **3D 谱图量程上界 = 最后一档下标**（维度 − 1，2026-10-08 用户定），维度只用于面板尺寸与零谱大小。
+- **隐藏页补画**在 StackLayout 宿主下已实测成立（渲染探针：链真头文件、grabWindow 比帧；须在 windows 平台跑，
+  offscreen 平台只有 software 场景图、几何节点画不出来）。
 
 ## 待办（按用户议程，未开工）
 
