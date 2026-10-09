@@ -143,9 +143,14 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   3960 m → 2400 m。**已知**：反演链对纯噪声门不设 CNR 门限，远端门会给出荒唐值（真机同理），待裁定要不要在 RadialWind 加门限。
 - **离屏冒烟的 PATH**（10-09 实测）：exe 直接依赖 wpcap.dll（在 `C:\Windows\System32\Npcap`，不在默认 PATH）与 libserialport，
   缺一个就 STATUS_DLL_NOT_FOUND（退出码 −1073741515）且 stderr 全空；`build/run_LiDAR_DataACQ.cmd` 只挂 CMAKE_PREFIX_PATH 下的 bin。
-- **下一步**：格式说明（Rawspec .bin / Radialwind JSON / Windprofile JSON 的字段与样例）、框架文档（含"只做链路、Docker /
-  平台接口 / 总数据库另议"的边界）、一页 PPT、数据样例；实机看两台虚拟设备的页面与任务页联跑的观感。待裁定：RadialWind
-  对纯噪声门不设 CNR 门限（远端门出荒唐值，真机同理）；"采样算法"怎么描述（用户说后面复盘）。
+- **格式说明已写**（`docs/sim/数据格式说明.md`，v0.1）：按总体开发文档模板 8.1.X 的条目格式，四组输入（SIM-IN-01～04）、
+  三类输出（SIM-OUT-01～03）、命名规则、正常 / 异常样例、精度表；样例数据一套在
+  `C:\Users\lateef_zhou\Downloads\LiDAR_DataACQ\数字样机数据样例\`（chain_probe 第三参给目录即落到那儿且不删）。
+  写它时顺手修了一处主线 bug：`toQDateTime` 用的 `fromStdTimePoint` 交出的是 UTC 表示，落盘文件名与 JSON 时刻曾比会话目录
+  （本机时区）早 8 小时，现统一本机时区（时刻本身不变，只换表示；真卡同受益）。
+- **下一步**：框架文档（含"只做链路、Docker / 平台接口 / 总数据库另议"的边界）、一页 PPT；实机看两台虚拟设备的页面与任务页
+  联跑的观感。待裁定：RadialWind 对纯噪声门不设 CNR 门限（远端门出荒唐值，真机同理，格式说明里按"使用者按 CNR 筛选"写）；
+  "采样算法"怎么描述（用户说后面复盘）。
 
 ## 待办（按用户议程，未开工）
 

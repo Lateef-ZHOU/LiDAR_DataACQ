@@ -19,7 +19,9 @@
 // ============================================================
 [[nodiscard]] inline QDateTime toQDateTime(const RxTime at)
 {
-    return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
+    // fromStdTimePoint 交出的是 UTC 表示；落盘文件名与 JSON 里的时刻要与会话目录（currentDateTime，本机时区）同一口径，
+    // 故在此转成本机时区——时刻本身不变，只换表示。
+    return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at)).toLocalTime();
 }
 
 // ============================================================
