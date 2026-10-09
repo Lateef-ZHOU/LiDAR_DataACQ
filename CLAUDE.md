@@ -122,12 +122,30 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   频点 x₀ = (v_r − intercept)/slope；谱 = 噪声底 + 高斯峰，A 由目标 CNR 按 RadialWind 的定义反解；噪声 1/√N 乘性；
   CNR(R) = 1 km 处的值 − 20·lg(R/1km) − 双程消光 + 近场重叠函数 10·lg(1 − e^{−(R/R_ov)²}) − 环境折减
   （没有重叠函数近场谱峰会顶到 16 位计数上限，探针实测）。环境折减 = 温度在舒适区外每度折若干 dB，**声明了假设的模型，
-  不是实测**（用户定）；效果是有效探测距离缩短。运动模型：两轴匀速趋近、每轴走圆周短程。
-- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，链 Qt Core + VTK，build 在 %TEMP%\lidar_sp_build）：四束合成 → 真反演 →
-  与真值比。基准（450×200、门距 60 m、1 km CNR 10 dB、消光 2 dB/km、重叠 500 m、底 50、σ 3 bin、N 100）：模型 CNR ≥ −10 dB
+  不是实测**（用户定）；效果是有效探测距离缩短。运动模型 `GimbalMotion`：两轴各走**梯形速度曲线**（限速 + 加速度，
+  距离短就是三角形），每轴圆周短程；`halt` = 抱闸。
+- **设备栈已落地**（38d9ddc 句柄、4f9e7ce 官邸）：`Device/Handle/SimGimbalHandle.h`（命令槽 + 条件变量唤醒的虚拟电机，
+  按节拍回报位形）、`SimCardHandle.h`（一只钟：收累积秒数，到点吐一张收据 = 帧号 + 累积秒数）；`Device/GMB/Sim/`（宪法 +
+  词汇 + 官邸 + 两份 .qml；速度 / 加速度住官邸，写口验锁发 taskSettingChanged）；`Device/DAQ/Sim/`（SimCardRunSide 宪法 +
+  一次收齐的收集器、WindFieldSource 页面可编辑的风场源、SimCardWorker 收据 → 合成 → 与 LidarQWorker 同一条尾巴、落盘标签
+  "SIM"、SimCardDevice 官邸 + 三份 .qml）。**场景是快照**：风场 / 探测器 / 环境折减 / 测试指向住官邸，每改一次整份经队列投给
+  worker（与投帧同一条路，先投先到），worker 线程只读自己那份无锁；随机源住 worker、固定种子可复现。**场景不是设备设置**
+  （用户定口径：真机跑着大气也在变）：改了不验锁、不发 taskSettingChanged。单卡测试 pose 为空时按页面上的测试指向合成，
+  但进风廓线环仍记空（族级口径）。DeviceHub 挂七台：云台 {视强, 铭辰, 虚拟}、采集卡 {国实, 国耀 450, 国耀 640, 虚拟}。
+- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，build 在 %TEMP%\lidar_sp_build，三个目标）：`sim_probe` 四束合成 → 真反演 →
+  与真值比；`handle_probe` 两个句柄的命令响应与节拍；`chain_probe` **两台虚拟官邸 + 真 AcqTask 联跑**（离屏，循环四轴
+  0/90/180/270°、高度角 60°，落盘到临时目录后读 Windprofile/SIM_*.txt 与真值逐门比，顺带数 Rawspec / Radialwind 文件、查
+  Vrsim/CNRsim 键名；参数 `<秒数> <累积秒>`，跑前 PATH 加 Qt / VTK / libserialport / System32\Npcap 的 bin）。
+  链探针基准（默认场景：匀强 10 m/s 自 270°，累积 2 s，云台限速 120°/s、加速度 400°/s²）：48 s 出 3 份风廓线，CNR ≥ −10 dB
+  的 66 门（斜距到 3960 m）内风速 RMS 0.36～0.46 m/s、风向最大 6～8.5°；累积 1 s 时 RMS 0.5～0.7 m/s、风向最大可到 15°
+  （噪声随 1/√N，不是 bug）。sim_probe 基准基准（450×200、门距 60 m、1 km CNR 10 dB、消光 2 dB/km、重叠 500 m、底 50、σ 3 bin、N 100）：模型 CNR ≥ −10 dB
   的门内风速误差 ≤ 0.7 m/s、风向 ≤ 4°、w ≤ 0.3 m/s；反演到 −18 dB 仍对、−22 dB 以下崩；55 ℃ 折 7.5 dB 把有效斜距
   3960 m → 2400 m。**已知**：反演链对纯噪声门不设 CNR 门限，远端门会给出荒唐值（真机同理），待裁定要不要在 RadialWind 加门限。
-- **下一步**：虚拟句柄两个 → 两个官邸 → DeviceHub 装配与 QML 分区 → 真值比对 → 格式说明与框架文档、一页 PPT。
+- **离屏冒烟的 PATH**（10-09 实测）：exe 直接依赖 wpcap.dll（在 `C:\Windows\System32\Npcap`，不在默认 PATH）与 libserialport，
+  缺一个就 STATUS_DLL_NOT_FOUND（退出码 −1073741515）且 stderr 全空；`build/run_LiDAR_DataACQ.cmd` 只挂 CMAKE_PREFIX_PATH 下的 bin。
+- **下一步**：格式说明（Rawspec .bin / Radialwind JSON / Windprofile JSON 的字段与样例）、框架文档（含"只做链路、Docker /
+  平台接口 / 总数据库另议"的边界）、一页 PPT、数据样例；实机看两台虚拟设备的页面与任务页联跑的观感。待裁定：RadialWind
+  对纯噪声门不设 CNR 门限（远端门出荒唐值，真机同理）；"采样算法"怎么描述（用户说后面复盘）。
 
 ## 待办（按用户议程，未开工）
 
