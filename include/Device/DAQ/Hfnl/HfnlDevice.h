@@ -71,8 +71,10 @@ public:
                  HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
           cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist}, HfnlConfig::plt2dWsMin,
                  HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
-          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbMaxColumns}},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbMaxColumns}}
+          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+                    HfnlConfig::homSpecDbin * HfnlConfig::homDBinDist}},
+          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+                    HfnlConfig::cdlSpecDbin * HfnlConfig::cdlDBinDist}}
     {
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。

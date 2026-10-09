@@ -66,7 +66,8 @@ public:
                   -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
                   static_cast<int>(SimCardConfig::geometry.wsAbsMax()), DAQDeviceBase::kPlt2dCnrMin,
                   DAQDeviceBase::kPlt2dCnrMax},
-          barb_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns}}
+          barb_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+                 SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}}
     {
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
         auto &w = static_cast<SimCardWorker &>(*worker());

@@ -47,11 +47,12 @@ public:
             series_.append(Series{name, color, {}});
 
         xAxis_.title = QStringLiteral("时间");
-        // 首点到来前没有时间可显示——图不自己取时刻（用户定：时间只来自收集器的盖章与协程的会话 ID）。
-        // 区间先放一个与时间无关的占位，只为让布局与钳位有个非零跨度，刻度不画（见 ticksX）；首点一到，
-        // 界由数据定（boundsX）。**布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条。
-        xAxis_.lo = 0.0;
-        xAxis_.hi = kWindowSec;
+        // 首点到来前按**设计窗**占位：从此刻追溯一个窗宽（10-09 用户定：没数据也要有像样的轴）。这是绘图里唯一
+        // 读墙钟的地方，且只在没数据时——首点一到，时间只来自收集器的盖章、界由数据定（boundsX）。
+        // **布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条。
+        const auto [lo, hi] = designWindow();
+        xAxis_.lo = lo;
+        xAxis_.hi = hi;
         yAxis_.title = QStringLiteral("角度 (°)");
         yAxis_.lo = kAngleLo;
         yAxis_.hi = kAngleHi;
@@ -85,8 +86,10 @@ protected:
     [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
         const QList<QPointF> &pts = series_[0].points;
-        if (pts.isEmpty() || !(hi > lo))
-            return {lo, hi}; // 没数据 / 没布局：界立不住，原样交回（ctor 放的是占位区间）
+        if (!(hi > lo))
+            return {lo, hi}; // 没布局：界立不住，原样交回
+        if (pts.isEmpty())
+            return designWindow(); // 没数据：设计窗从此刻追溯，刻度照画
         return bucketedX(pts.constFirst().x(), pts.constLast().x(), hi - lo);
     }
     // 纵轴恒是 0～360°：水平 / 方位占满 0～360；俯仰与高度角只落在其中一小段，负值（铭辰俯仰可到
@@ -101,15 +104,13 @@ protected:
     [[nodiscard]] double fullSpanX() const override
     {
         const QList<QPointF> &pts = series_[0].points;
-        return pts.isEmpty() ? 0.0 : bucketedFullSpanX(pts.constFirst().x(), pts.constLast().x());
+        return pts.isEmpty() ? kWindowSec : bucketedFullSpanX(pts.constFirst().x(), pts.constLast().x());
     }
     [[nodiscard]] double fullSpanY() const override { return kAngleHi - kAngleLo; }
 
     // 刻度：两根轴的视口单位就是要显示的量——横轴 epoch 秒走钟表阶梯，纵轴度走十进制阶梯。
     [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
     {
-        if (series_[0].points.isEmpty())
-            return {}; // 没数据就没有时间，不画时间刻度（占位区间不是时刻）
         return ChartTicks::clock(lo, hi, target);
     }
     [[nodiscard]] QList<AxisText> ticksY(const double lo, const double hi, const int target) const override
@@ -143,11 +144,18 @@ protected:
     }
 
 private:
+    // 没数据时的占位区间：从此刻追溯一个窗宽（epoch 秒，与数据同单位）。
+    [[nodiscard]] std::pair<double, double> designWindow() const
+    {
+        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+        return {now - kWindowSec, now};
+    }
+
     static constexpr int kCurveCount = 4;
     // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**：窗 ÷ 回显间隔，构造时算一次。两台云台的回显
     // 间隔差 50 倍（铭辰 10 ms → 12000 点，视强 500 ms → 240 点），一个数服不了两边；两个因子都由官邸交来。
     const int kMaxPoints;
-    const double kWindowSec; // 窗宽（秒）：首点到来前占位区间的跨度（界不看它）
+    const double kWindowSec; // 窗宽（秒）：没数据时占位窗的跨度兼缩放上限；有数据后界只看数据
 
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;

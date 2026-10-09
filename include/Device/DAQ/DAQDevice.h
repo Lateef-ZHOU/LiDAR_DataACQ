@@ -75,6 +75,7 @@ public:
     // 时间变，本数只按平均值预估，实际覆盖多久由图的 boundsX 现问数据。
     static constexpr int kPlt2dCnrMin = -25;
     static constexpr int kPlt2dCnrMax = 25;
+    static constexpr double kBarbWindowSec = 24.0 * 3600.0; // 风羽图的设计时间窗：没数据时横轴从此刻追溯这么宽
     static constexpr int kBarbMaxColumns = 4320;
 
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。

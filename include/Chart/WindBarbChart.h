@@ -85,8 +85,10 @@
 
 struct WindBarbConfig
 {
-    int heightBins; // H：每列的门数（官邸给，各列相同）
-    int maxColumns; // W：最大列数（时间窗容量），满则环形覆盖最旧
+    int heightBins;    // H：每列的门数（官邸给，各列相同）
+    int maxColumns;    // W：最大列数（时间窗容量），满则环形覆盖最旧
+    double windowSec;  // 设计时间窗（秒）：没数据时横轴从此刻追溯这么宽
+    double maxHeightM; // 设计最大高度（m）= 门数 × 门距：没数据时纵轴 0～它
 };
 
 // ============================================================
@@ -101,6 +103,13 @@ public:
     {
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
+        // 没数据时按**设计最大值**占位（10-09 用户定）：横轴从此刻追溯一个设计窗、纵轴 0～设计最大高度。这是本图
+        // 唯一读墙钟的地方，且只在没数据时——数据一到界只看数据（boundsX / boundsY）。布局之前直写区间，同角度图。
+        const auto [lo, hi] = designWindow();
+        xAxis_.lo = lo;
+        xAxis_.hi = hi;
+        yAxis_.lo = 0.0;
+        yAxis_.hi = cfg_.maxHeightM;
         // 缩放走过渡动画（基类 glideToView，三张图同一套、没有开关），用户实看后定。桶长跨档那一下风羽成对并起来，
         // 确实是硬切；但坐标轴本身是连续滑的，绝大部分视觉变化是渐变，跨档只是其中一瞬。
         // ⚠ 别拿「跨档是硬切」当理由去关它：整个画面一步跳过去更糟。
@@ -158,18 +167,28 @@ private:
     // 数据端点的话，拖到头也露不全最外侧那根。外扩之后桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶
     // （kBarbFill / 2），够。
     // 桶长按**传进来的那个区间**算：用的就是这一档真正在画的桶长，余量恰好半个桶。
-    // 没数据 / 没布局时界立不住，原样交回（applyBounds 会跳过）。
+    // 没布局时界立不住，原样交回；没数据时交设计最大值（横轴从此刻追溯设计窗、纵轴 0～设计最大高度）。
     [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
-        if (count_ <= 0 || !(hi > lo))
+        if (!(hi > lo))
             return {lo, hi};
+        if (count_ <= 0)
+            return designWindow();
         return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo); // 最旧列 … 最新列
     }
     [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
-        if (count_ <= 0 || !(hi > lo))
+        if (!(hi > lo))
             return {lo, hi};
+        if (count_ <= 0)
+            return {0.0, cfg_.maxHeightM};
         return bucketedY(lowest(), highest(), hi - lo);
+    }
+    // 没数据时的占位区间：从此刻追溯一个设计窗（epoch 秒，与数据同单位）。
+    [[nodiscard]] std::pair<double, double> designWindow() const
+    {
+        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+        return {now - cfg_.windowSec, now};
     }
 
     // ── 满视口下的界宽：缩放的上限 ───────────────────────────────────────────────────
@@ -178,12 +197,12 @@ private:
     [[nodiscard]] double fullSpanX() const override
     {
         if (count_ <= 0)
-            return 0.0;
+            return cfg_.windowSec; // 没数据：缩放上限就是设计窗
         return bucketedFullSpanX(time_[slotAt(0)], time_[slotAt(count_ - 1)]);
     }
     [[nodiscard]] double fullSpanY() const override
     {
-        return count_ <= 0 ? 0.0 : bucketedFullSpanY(lowest(), highest());
+        return count_ <= 0 ? cfg_.maxHeightM : bucketedFullSpanY(lowest(), highest());
     }
 
     // 环里的纵向数据范围：各列最低门里最低的、最高门里最高的。**调用前须 count_ > 0。**

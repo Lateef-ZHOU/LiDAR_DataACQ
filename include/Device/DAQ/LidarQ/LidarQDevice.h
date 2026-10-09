@@ -69,7 +69,7 @@ public:
           wind2D_{{geo.row, LidarQConfig::DBinDist},
                   -static_cast<int>(geo.wsAbsMax()), static_cast<int>(geo.wsAbsMax()),
                   DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
-          barb_{{geo.row, DAQDeviceBase::kBarbMaxColumns}}
+          barb_{{geo.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec, geo.row * LidarQConfig::DBinDist}}
     {
         setObjectName(QStringLiteral("LidarQ%1").arg(geo.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
