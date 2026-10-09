@@ -9,9 +9,9 @@
 // ============================================================
 // 虚拟云台的宪法常量店 + 运行侧词汇（意图 → 指令）
 //
-// 行程照铭辰（水平整圈带滑环、俯仰 −2°～92°），好让任务计划在真机与虚拟机之间原样互换；速度、加速度、
-// 判到位的容差与驻留都是本型号自己的常量，与真机互不抄数。指令就是 SimGimbalWire 的 POD：
-// 启动命令携带目标位形与限速，停机命令抱闸。
+// 行程照铭辰（水平整圈带滑环、俯仰 −2°～92°），好让任务计划在真机与虚拟机之间原样互换；速度、判到位的
+// 容差与驻留都是本型号自己的常量，与真机互不抄数。指令就是 SimGimbalWire 的 POD：
+// 启动命令携带目标位形与两轴限速，停机命令把目标钉在当前位形。
 // ============================================================
 namespace SimGimbalConfig
 {
@@ -23,9 +23,6 @@ inline constexpr double panSpeedDefault = 30.0;  // °/s
 inline constexpr double tiltSpeedDefault = 20.0; // °/s
 inline constexpr double speedMax = 120.0;
 inline constexpr double speedStep = 0.1;
-inline constexpr double accelDefault = 40.0; // °/s²
-inline constexpr double accelMax = 400.0;
-inline constexpr double accelStep = 1.0;
 inline constexpr double angleTol = 0.05;
 inline constexpr std::chrono::milliseconds settleHold{500};
 inline constexpr int expectedDurationMs = 60000;

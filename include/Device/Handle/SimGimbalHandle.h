@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <QByteArray>
 
-#include "Algorithm/Sim/GimbalMotion.h" // 电机：梯形速度曲线的运动模型
+#include "Algorithm/Sim/GimbalMotion.h" // 电机：两轴匀速趋近的运动模型
 #include "Device/Base/HandleBase.h"      // Handle<ParamT, ConnT> 连接层契约
 
 // ============================================================
@@ -34,7 +34,7 @@ namespace SimGimbalWire
         Kind kind;
         double pan;          // GoTo 的目标位形
         double tilt;
-        MotionLimits limits; // GoTo 的限速与加速度
+        MotionLimits limits; // GoTo 的两轴限速
     };
     struct Report
     {

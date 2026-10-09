@@ -1,4 +1,4 @@
-// SimGimbalControl —— 虚拟云台的「设备控制」分区：电机的限速与加速度。
+// SimGimbalControl —— 虚拟云台的「设备控制」分区：电机的两轴限速。
 // 定位（前往云台角 / 世界角、停止、标定）在族层那块「状态与定位」（GimbalSection.qml），这里不重复。
 import QtQuick
 import QtQuick.Controls
@@ -26,16 +26,8 @@ Section {
                       value: root.device.tiltSpeed
                       onCommitted: function (v) { root.device.tiltSpeed = v } }
     }
-    FieldRow {
-        label: qsTr("加速度（°/s²）")
-        SliderField { Layout.fillWidth: true; decimals: 0
-                      from: root.device.accelStep; to: root.device.accelMax
-                      stepSize: root.device.accelStep
-                      value: root.device.accel
-                      onCommitted: function (v) { root.device.accel = v } }
-    }
     Label {
-        text: qsTr("两轴各走梯形速度曲线：加速、匀速、减速，距离短就是三角形。")
+        text: qsTr("两轴各按限速匀速走圆周短程，到点即停，没有加减速段。")
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap
