@@ -19,8 +19,8 @@
 // SimCardDevice —— 虚拟采集卡的官邸
 //
 // 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆三张图、接 worker 的信号、填造斗与两份 .qml。
-// 多出来的是**场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、单卡测试时的固定指向、
-// 随机种子——这些是数字样机里"世界"的参数，不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、
+// 多出来的是**场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——这些是
+// 数字样机里"世界"的参数，不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、
 // 不发 taskSettingChanged，下一帧就按新场景合成。每改一次把整份快照经队列投给 worker（与投帧同一条路，
 // 先投的先到）。页面初值与 worker 的出生快照同源（同一组宪法常量、同一个默认风场）。
 // ============================================================
@@ -50,8 +50,6 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(double dbPerDegBelow READ dbPerDegBelow WRITE setDbPerDegBelow NOTIFY sceneChanged)
     Q_PROPERTY(double dbPerDegAbove READ dbPerDegAbove WRITE setDbPerDegAbove NOTIFY sceneChanged)
     Q_PROPERTY(double penaltyDb READ penaltyDb NOTIFY sceneChanged) // 只读：当前环境折减，页面回显
-    Q_PROPERTY(double testAzimuth READ testAzimuth WRITE setTestAzimuth NOTIFY sceneChanged)
-    Q_PROPERTY(double testElevation READ testElevation WRITE setTestElevation NOTIFY sceneChanged)
     Q_PROPERTY(int seed READ seed WRITE setSeed NOTIFY seedChanged)
     Q_PROPERTY(int rows READ rows CONSTANT)
     Q_PROPERTY(int cols READ cols CONSTANT)
@@ -108,8 +106,6 @@ public:
     [[nodiscard]] double dbPerDegBelow() const noexcept { return deg_.dbPerDegBelow; }
     [[nodiscard]] double dbPerDegAbove() const noexcept { return deg_.dbPerDegAbove; }
     [[nodiscard]] double penaltyDb() const { return deg_.penaltyDb(env_); }
-    [[nodiscard]] double testAzimuth() const noexcept { return testAz_; }
-    [[nodiscard]] double testElevation() const noexcept { return testEl_; }
     [[nodiscard]] int seed() const noexcept { return static_cast<int>(seed_); }
     [[nodiscard]] static int rows() { return SimCardConfig::geometry.row; }
     [[nodiscard]] static int cols() { return SimCardConfig::geometry.col; }
@@ -124,8 +120,6 @@ public:
     void setHighC(const double v) { assignScene(deg_.highC, v, QStringLiteral("舒适区上限（℃）")); }
     void setDbPerDegBelow(const double v) { assignScene(deg_.dbPerDegBelow, v, QStringLiteral("低温折减（dB/℃）")); }
     void setDbPerDegAbove(const double v) { assignScene(deg_.dbPerDegAbove, v, QStringLiteral("高温折减（dB/℃）")); }
-    void setTestAzimuth(const double v) { assignScene(testAz_, v, QStringLiteral("测试方位（°）")); }
-    void setTestElevation(const double v) { assignScene(testEl_, v, QStringLiteral("测试高度角（°）")); }
     void setSeed(const int v)
     {
         const auto s = static_cast<unsigned>(v);
@@ -192,12 +186,11 @@ private:
     [[nodiscard]] static SimCardWorker::Scene initialScene()
     {
         return {WindFieldSource{}.field(), defaultDetector(),
-                defaultDegradation().penaltyDb({SimCardConfig::temperatureDefault}),
-                WorldModel(SimCardConfig::testAzimuthDefault, SimCardConfig::testElevationDefault)};
+                defaultDegradation().penaltyDb({SimCardConfig::temperatureDefault})};
     }
     [[nodiscard]] SimCardWorker::Scene scene() const
     {
-        return {field_.field(), det_, penaltyDb(), WorldModel(testAz_, testEl_)};
+        return {field_.field(), det_, penaltyDb()};
     }
     // 整份快照经队列投给 worker（闭包携 worker 的份额，跨线程保活）。
     void pushScene()
@@ -244,7 +237,5 @@ private:
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};
     LidarForward::Degradation deg_ = defaultDegradation();
-    double testAz_ = SimCardConfig::testAzimuthDefault;
-    double testEl_ = SimCardConfig::testElevationDefault;
     unsigned seed_ = SimCardConfig::seedDefault;
 };

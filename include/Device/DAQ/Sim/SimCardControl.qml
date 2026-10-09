@@ -1,7 +1,7 @@
-// SimCardControl —— 虚拟采集卡的「设备控制」分区：探测器 / 环境 / 测试指向 / 种子，再加族级的累积、落盘与起停。
+// SimCardControl —— 虚拟采集卡的「设备控制」分区：探测器（含随机种子）/ 环境，再加族级的累积、落盘与起停。
 //
-// 场景那几组（探测器、环境、指向、种子）改了即生效、不验锁（见 SimCardDevice 类注）；累积时间、落盘与
-// 起停与真卡相同。上下限是界面的校验器，C++ 写口不再判。
+// 场景那几组（探测器、环境、种子）改了即生效、不验锁（见 SimCardDevice 类注）；累积时间、落盘与起停与真卡
+// 相同。上下限是界面的校验器，C++ 写口不再判。没有云台的测试采集按固定指向合成，指向不上页面（真卡同样不知道）。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -46,6 +46,20 @@ Section {
                         value: root.device.peakWidth
                         onCommitted: function (v) { root.device.peakWidth = v } }
         }
+        FieldStrip.Col {
+            label: qsTr("随机种子")
+            IntField { Layout.fillWidth: true; minimum: 0; maximum: 2147483647
+                       value: root.device.seed
+                       onCommitted: function (v) { root.device.seed = v } }
+        }
+    }
+    Label {
+        text: qsTr("种子只改噪声实现：同一种子同一场景，结果可复现。没有云台的测试采集按竖直向上合成。")
+        color: palette.placeholderText
+        font.pointSize: 9
+        wrapMode: Text.Wrap
+        Layout.preferredWidth: 1
+        Layout.fillWidth: true
     }
 
     Label { text: qsTr("环境"); font.bold: true; Layout.topMargin: 6 }
@@ -85,36 +99,6 @@ Section {
             label: qsTr("当前折减")
             Label { text: root.device.penaltyDb.toFixed(1) + " dB"; Layout.fillWidth: true }
         }
-    }
-
-    Label { text: qsTr("单卡测试的指向"); font.bold: true; Layout.topMargin: 6 }
-    FieldStrip {
-        FieldStrip.Col {
-            label: qsTr("方位（°）")
-            RealField { Layout.fillWidth: true; decimals: 1; minimum: 0; maximum: 360
-                        value: root.device.testAzimuth
-                        onCommitted: function (v) { root.device.testAzimuth = v } }
-        }
-        FieldStrip.Col {
-            label: qsTr("高度角（°）")
-            RealField { Layout.fillWidth: true; decimals: 1; minimum: -90; maximum: 90
-                        value: root.device.testElevation
-                        onCommitted: function (v) { root.device.testElevation = v } }
-        }
-        FieldStrip.Col {
-            label: qsTr("随机种子")
-            IntField { Layout.fillWidth: true; minimum: 0; maximum: 2147483647
-                       value: root.device.seed
-                       onCommitted: function (v) { root.device.seed = v } }
-        }
-    }
-    Label {
-        text: qsTr("没有云台的测试采集按这个方向合成；任务里的指向来自云台，这里不用。同一种子同一场景，结果可复现。")
-        color: palette.placeholderText
-        font.pointSize: 9
-        wrapMode: Text.Wrap
-        Layout.preferredWidth: 1
-        Layout.fillWidth: true
     }
 
     Label { text: qsTr("采集"); font.bold: true; Layout.topMargin: 6 }

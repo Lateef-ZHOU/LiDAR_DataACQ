@@ -27,24 +27,23 @@
 // 场景现合成——这正是虚拟卡与真卡唯一的不同，合成之后（3D 谱 / 径向风 / 风廓线 / 三类落盘）逐句与
 // LidarQWorker 相同，走的是同一份 RadialWind / WindProfile / AcqSaver。
 //
-// **场景是快照**：风场、探测器、环境折减、测试指向住官邸（页面编辑的是那一份）；官邸每改一次就把整份
+// **场景是快照**：风场、探测器、环境折减住官邸（页面编辑的是那一份）；官邸每改一次就把整份
 // 快照经队列投到本线程（setScene），本线程只读自己这份，无锁——与 consume 投帧同一条路，先投的先到，
 // 所以改场景之后到的帧一定按新场景合成。
 // **朝向**：任务链交来的 pose 是真值（虚拟云台的实测位形经 worldOf 换好）；单卡测试没有云台，pose 为空，
-// 合成就用场景里的测试指向，但进风廓线环时仍记空（族级口径：没有云台的束不参与反演）。
+// 合成就按宪法里的固定指向（竖直向上），但进风廓线环时仍记空（族级口径：没有云台的束不参与反演）。
 // **随机源住本线程**：固定种子起算，同一种子同一场景同一序列，误差表可复现；reseed 也经队列投递。
 // ============================================================
 class SimCardWorker final : public DAQWorker<SimCardCollector>
 {
     Q_OBJECT
 public:
-    // 一份场景：合成一帧所需的全部输入（累积帧数除外，它来自收据）。
+    // 一份场景：合成一帧所需的全部输入（累积帧数来自收据、朝向来自任务链，不在其列）。
     struct Scene
     {
         WindField field;
         LidarForward::Detector detector;
         double penaltyDb;
-        WorldModel testBeam;
     };
 
     SimCardWorker(Scene initial, const unsigned seed) : scene_(std::move(initial)), rng_(seed) {}
@@ -89,7 +88,7 @@ inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollect
     // 1. 合成谱 → 推 GUI → 落盘。累积帧数由这一帧真累积的秒数定，噪声随之。
     LidarForward::Detector det = scene_.detector;
     det.accumFrames = receipt->accumSec * SimCardConfig::framesPerSec;
-    const WorldModel &beam = pose ? *pose : scene_.testBeam;
+    const WorldModel beam = pose ? *pose : WorldModel(SimCardConfig::testBeamAzimuth, SimCardConfig::testBeamElevation);
     const auto counts = LidarForward::synthesize(det, scene_.penaltyDb, scene_.field, beam, rng_);
     auto specArray = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
     specArray->SetNumberOfComponents(1);

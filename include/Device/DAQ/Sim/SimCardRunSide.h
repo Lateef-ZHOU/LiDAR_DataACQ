@@ -10,8 +10,9 @@
 // 虚拟采集卡的宪法常量店 + 收集器
 //
 // 形状与标定照国耀 450×200（门数、频点数、频点 → 风速的斜率与截距），合成出来的谱才与真卡同形、
-// 走同一条反演链；门距是本型号自己的数（真卡的 DBinDist 回填后两边对齐）。探测器灵敏度、环境折减、
-// 测试指向的默认值也住这里，页面从这儿取初值。
+// 走同一条反演链；门距是本型号自己的数（真卡的 DBinDist 回填后两边对齐）。探测器灵敏度与环境折减的
+// 默认值也住这里，页面从这儿取初值。没有云台的单卡测试按一个固定指向合成（竖直向上：没有扫描器的雷达
+// 就是竖直凝视），它不上页面——真卡的测试采集软件同样不知道指向，只出谱与径向风、不反演。
 // 收集器一次收齐：句柄到点吐一张收据（帧号 + 累积秒数），收到即是成品；谱在 consume 时由 worker 合成。
 // ============================================================
 namespace SimCardConfig
@@ -33,8 +34,8 @@ inline constexpr double lowCDefault = -20.0;
 inline constexpr double highCDefault = 40.0;
 inline constexpr double dbPerDegBelowDefault = 0.3;
 inline constexpr double dbPerDegAboveDefault = 0.5;
-inline constexpr double testAzimuthDefault = 0.0; // 单卡测试没有云台时的固定指向
-inline constexpr double testElevationDefault = 60.0;
+inline constexpr double testBeamAzimuth = 0.0; // 没有云台时的固定指向：竖直向上
+inline constexpr double testBeamElevation = 90.0;
 inline constexpr unsigned seedDefault = 7; // 随机种子：同一种子同一场景，合成结果可复现
 } // namespace SimCardConfig
 
