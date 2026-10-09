@@ -101,7 +101,7 @@ public:
     {
         xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("高度 (m)");
-        // 缩放动画**开着**（不覆写 animateZoom），用户实看后定。桶长跨档那一下风羽成对并起来，
+        // 缩放走过渡动画（基类 glideToView，三张图同一套、没有开关），用户实看后定。桶长跨档那一下风羽成对并起来，
         // 确实是硬切；但坐标轴本身是连续滑的，绝大部分视觉变化是渐变，跨档只是其中一瞬。
         // ⚠ 别拿「跨档是硬切」当理由去关它：整个画面一步跳过去更糟。
         time_.assign(cfg_.maxColumns, 0.0);

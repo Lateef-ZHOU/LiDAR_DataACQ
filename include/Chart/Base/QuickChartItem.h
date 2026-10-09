@@ -278,9 +278,10 @@ public:
     // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
     void resetView()
     {
-        xAxis_.follow = yAxis_.follow = true;
-        reconcile(); // 跟随态下它会把两轴贴到界上
-        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, true);
+        ChartAxis tx = xAxis_;
+        ChartAxis ty = yAxis_;
+        tx.follow = ty.follow = true;
+        showView(tx, ty); // 跟随态下钳位会把两轴贴到界上
     }
 
     // 子类往文字层补自己的字（图例之类）。plot = 绘图区。与几何层的 drawMarks 对称：
@@ -470,10 +471,6 @@ protected:
     // 子类给悬停读数：把鼠标处的位置（视口单位）吸附到一个采样点并给出文字；空 = 不显示
     [[nodiscard]] virtual std::optional<AxisText> hoverProbe(double) const { return std::nullopt; }
 
-    // 缩放要不要走过渡动画。**现无覆写者：三张图都带动画。**
-    // 没有客户的口本不该留——它随缩放流程的重构（直接重绘 / 平滑重绘两口）一并去掉。
-    [[nodiscard]] virtual bool animateZoom() const { return true; }
-
     // ── 子类的图元：两个对称的口，一个吐顶点、一个吐字 ──────────────────────────────
     // **基类不知道自己画的是折线还是风羽**，它只管画布（轴 / 网格 / 边框 / 悬停线）与导航。
     //
@@ -484,34 +481,74 @@ protected:
     // （另一半 paintMarkLabels 在 public 区，理由见那儿。）
     virtual int drawMarks(QSGNode *, int, const QRectF &) { return 0; }
 
-    // ── **操作核心** ────────────────────────────────────────────────────────────
-    // **四条链**——缩放 / 平移 / 数据更新 / 窗口拉伸——各自只管改"声明"（改视口，或改数据，
-    // 或改绘图区尺寸），改完**一律落到这里**：问界并钳位 → 重画。
-    // 于是"越界调整"只有这一个出口，平移那头不必自带检查（见 ChartAxis::translate）。
+    // ── **视口的三个落口** ──────────────────────────────────────────────────────
+    // 四条链——缩放 / 平移 / 数据更新 / 窗口拉伸——各自只管算"新视口"（或改数据、改绘图区尺寸），
+    // 算完落到三个口之一；三个口都先走**同一道钳位 clampView**，再决定怎么画：
+    //   · showView —— 直接重绘：拖动、复位。跟手的操作不插值，用户的手压过未走完的过渡。
+    //   · glideToView —— 平滑重绘：滚轮。目标一次算定、钳好，动画只负责把显示值推过去。
+    //   · reconcile —— 视口没被谁改，只是界可能变了（数据更新 / 窗口拉伸）：原地重钳一次。
+    //     过渡进行中**不打断**（角度图每 10 ms 来一口数据，打断就永远走不完），只把目标一并重钳。
+    // 于是"越界调整"只有 clampView 一个出口，平移那头不必自带检查（见 ChartAxis::translate）。
     //
-    // **一律重画，不做"需不需要"的判断**：四条链走到这儿时都已经有实质变化了。省这一次 update()
+    // **一律重画，不做"需不需要"的判断**：走到这儿时都已经有实质变化了。省这一次 update()
     // 换不回什么（Qt 本来就合并重绘请求），却要冒"某种情形下漏画"的险。
-    void reconcile()
+    void showView(ChartAxis x, ChartAxis y)
     {
-        const QRectF r = plotRect();
-        if (!r.isEmpty())
-            askAndApplyBounds();
+        stopGlide();
+        clampView(x, y);
+        xAxis_ = x;
+        yAxis_ = y;
+        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow); // 钳位之后再发，对面拿到的才是定稿
         refresh();
     }
 
-    // 问一次界、落一次。**一趟不迭代**是这套东西不成环的全部理由。
-    void askAndApplyBounds()
+    void glideToView(ChartAxis x, ChartAxis y)
+    {
+        clampView(x, y);
+        // 归属当场改：过渡期间若来一口数据，reconcile 按 follow 判"贴界还是推回界内"，
+        // 显示值还挂着旧的 follow=true 就会被贴到满幅上去。
+        xAxis_.follow = x.follow;
+        yAxis_.follow = y.follow;
+        fromX_ = xAxis_; // 从**此刻显示的**区间起步：过渡中再来一次也不跳
+        fromY_ = yAxis_;
+        toX_ = x;
+        toY_ = y;
+        anim_.start(); // 重新计时：连滚时每一下都重新起一段，不排队
+        if (!ticker_.isActive())
+            ticker_.start(kAnimTickMs, this);
+    }
+
+    void reconcile()
+    {
+        if (!plotRect().isEmpty())
+        {
+            clampView(xAxis_, yAxis_);
+            if (gliding())
+                clampView(toX_, toY_);
+        }
+        refresh();
+    }
+
+    // 过渡进行中的那个**目标**视口；没在过渡就是显示的视口。算下一个视口要从它起算——
+    // 连滚时上一次没走完的行程才不会丢（显示值还在半路，目标却已经到位）。
+    [[nodiscard]] const ChartAxis &targetX() const { return gliding() ? toX_ : xAxis_; }
+    [[nodiscard]] const ChartAxis &targetY() const { return gliding() ? toY_ : yAxis_; }
+    [[nodiscard]] bool gliding() const { return ticker_.isActive(); }
+    void stopGlide() { ticker_.stop(); }
+
+    // 钳位——全仓唯一的一道。问一次界、落一次，**一趟不迭代**是这套东西不成环的全部理由。
+    void clampView(ChartAxis &x, ChartAxis &y) const
     {
         // ① 缩放钳位：跨度压到**满视口下的界宽**。这一步与当前区间无关 ⇒ 不会反过来影响②。
-        xAxis_.capSpan(fullSpanX());
-        yAxis_.capSpan(fullSpanY());
+        x.capSpan(fullSpanX());
+        y.capSpan(fullSpanY());
         // ② 移动钳位：按**压过之后**的区间问界。跨度此刻已定，问出来的界就不会再被改动
         //    ⇒ **一趟走完，没有迭代**。（跟随态下跨度恰等于上限，于是这一问交回的正是满视口
         //    的界，applyBounds 贴上去精确吻合，不会出现"满视口了还能左右滑一点"。）
-        const auto [xLo, xHi] = boundsX(xAxis_.lo, xAxis_.hi);
-        const auto [yLo, yHi] = boundsY(yAxis_.lo, yAxis_.hi);
-        xAxis_.applyBounds(xLo, xHi);
-        yAxis_.applyBounds(yLo, yHi);
+        const auto [xLo, xHi] = boundsX(x.lo, x.hi);
+        const auto [yLo, yHi] = boundsY(y.lo, y.hi);
+        x.applyBounds(xLo, xHi);
+        y.applyBounds(yLo, yHi);
     }
 
     // ── 滚轮缩放 ───────────────────────────────────────────────────────────────
@@ -543,12 +580,12 @@ protected:
         const Qt::KeyboardModifiers mods = event->modifiers();
         const QPointF p = event->position();
 
-        // 目标区间先算出来，再交给动画去逼近（见 applyView）。连滚不排队：每一次都重新起一段。
-        // ⚠ 目标是在**当前显示的区间**上算的，而动画进行中显示的区间还没走到上一次的目标——
-        //   所以动画没走完时再来一次滚轮，上一次没走完的那段就丢了：连滚比慢滚缩得少；只缩另一根
-        //   轴的滚轮会把这根轴的剩余行程取消。待缩放流程重构时改成按上一次的目标累积。
-        ChartAxis tx = xAxis_;
-        ChartAxis ty = yAxis_;
+        // 新视口在**目标**视口上算（过渡进行中那是还没走到的那个），算完交 glideToView 去逼近。
+        // 连滚不排队：每一次都从此刻显示的区间重新起一段，但行程是累积的——上一次没走完的那段不丢；
+        // 只缩一根轴的滚轮也不会把另一根轴的剩余行程取消。锚点也按目标视口换算：几次缩放都指着同一个
+        // 像素，复合起来仍是绕那个像素的一次缩放。
+        ChartAxis tx = targetX();
+        ChartAxis ty = targetY();
         const bool doX = !(mods & Qt::ControlModifier); // Ctrl 摁住 ⇒ 不缩横轴 ⇒ 只纵向
         const bool doY = !(mods & Qt::ShiftModifier);   // Shift 摁住 ⇒ 不缩纵轴 ⇒ 只横向
 
@@ -580,53 +617,19 @@ protected:
         else if (doY)
             f = ty.achievableFactor(factor, fullY);
 
-        // 缩放钳位之后紧跟移动钳位：界按**缩完之后**的区间问一次，跨度此刻已定
-        // ⇒ 问出来的界不会再被改动 ⇒ 一趟走完。
+        // 只缩，不钳：钳位归 glideToView 里那一道 clampView（跨度上限已折进 f，它实质只做移动钳位）。
         if (doX)
         {
             tx.zoomAt(ax, f);
             tx.follow = false;
-            const auto [bLo, bHi] = boundsX(tx.lo, tx.hi);
-            tx.slideIntoLimits(bLo, bHi);
         }
         if (doY)
         {
             ty.zoomAt(ay, f);
             ty.follow = false;
-            const auto [bLo, bHi] = boundsY(ty.lo, ty.hi);
-            ty.slideIntoLimits(bLo, bHi);
         }
-        applyView(tx.lo, tx.hi, ty.lo, ty.hi, tx.follow, ty.follow);
+        glideToView(tx, ty);
         event->accept();
-    }
-
-    // ── 把两根轴挪到目标区间：要么直接到位，要么补一段过渡动画 ──────────────────────
-    // **动画只是观感，不是状态**：目标值一次算定，动画只负责把显示值推过去。中途再来一次缩放
-    // 就重新起一段，不排队。
-    void applyView(const double xLo, const double xHi, const double yLo, const double yHi, const bool xFollow,
-                   const bool yFollow)
-    {
-        xAxis_.follow = xFollow;
-        yAxis_.follow = yFollow;
-        if (!animateZoom())
-        {
-            xAxis_.lo = xLo;
-            xAxis_.hi = xHi;
-            yAxis_.lo = yLo;
-            yAxis_.hi = yHi;
-            Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yFollow);
-            refresh();
-            return;
-        }
-        fromX_ = xAxis_;
-        fromY_ = yAxis_;
-        toXLo_ = xLo;
-        toXHi_ = xHi;
-        toYLo_ = yLo;
-        toYHi_ = yHi;
-        anim_.start(); // 重新计时：连滚时每一下都重新起一段，不排队
-        if (!ticker_.isActive())
-            ticker_.start(kAnimTickMs, this);
     }
 
     void timerEvent(QTimerEvent *event) override
@@ -640,16 +643,16 @@ protected:
         // ease-out（1-(1-t)³）：起手快、收尾慢。缩放看的是"落到哪儿"，收尾慢才看得清落点。
         const double k = 1.0 - std::pow(1.0 - t, 3.0);
         const auto lerp = [k](const double a, const double b) { return a + (b - a) * k; };
-        xAxis_.lo = lerp(fromX_.lo, toXLo_);
-        xAxis_.hi = lerp(fromX_.hi, toXHi_);
-        yAxis_.lo = lerp(fromY_.lo, toYLo_);
-        yAxis_.hi = lerp(fromY_.hi, toYHi_);
+        xAxis_.lo = lerp(fromX_.lo, toX_.lo);
+        xAxis_.hi = lerp(fromX_.hi, toX_.hi);
+        yAxis_.lo = lerp(fromY_.lo, toY_.lo);
+        yAxis_.hi = lerp(fromY_.hi, toY_.hi);
         Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
         refresh();
         if (t >= 1.0)
         {
             ticker_.stop();
-            // 走完再落一次核心：让终点落在按终点跨度问出来的界里。
+            // 走完再落一次：目标在起步时钳过，过渡期间数据若更新过也重钳过；这一次兜最后那一拍。
             reconcile();
         }
     }
@@ -681,21 +684,22 @@ protected:
         const QPointF delta = now - dragFrom_;
         dragFrom_ = now;
 
-        // **平移链：只改视口 → 落到核心**（钳位与重画都归核心）。
-        // 平移保持跨度不变 ⇒ 桶长不变 ⇒ 界也不变，所以核心在这条链上实质只做一次钳位。
+        // **平移链：算新视口 → showView**（钳位与重画都在那儿）。
+        // 平移保持跨度不变 ⇒ 桶长不变 ⇒ 界也不变，所以那一道钳位在这条链上实质只做移动钳位。
+        ChartAxis tx = xAxis_;
+        ChartAxis ty = yAxis_;
         if (delta.x() != 0.0)
         {
-            xAxis_.translate(-delta.x() * xAxis_.span() / r.width());
-            xAxis_.follow = false;
+            tx.translate(-delta.x() * tx.span() / r.width());
+            tx.follow = false;
         }
         if (delta.y() != 0.0)
         {
             // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
-            yAxis_.translate(delta.y() * yAxis_.span() / r.height());
-            yAxis_.follow = false;
+            ty.translate(delta.y() * ty.span() / r.height());
+            ty.follow = false;
         }
-        reconcile();
-        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow); // 钳位之后再发，对面拿到的才是定稿
+        showView(tx, ty);
         event->accept();
     }
 
@@ -807,8 +811,8 @@ private:
     static constexpr int kAnimTickMs = 16;
     QBasicTimer ticker_;
     QElapsedTimer anim_;
-    ChartAxis fromX_, fromY_;
-    double toXLo_ = 0.0, toXHi_ = 0.0, toYLo_ = 0.0, toYHi_ = 0.0;
+    ChartAxis fromX_, fromY_; // 起步时显示的区间
+    ChartAxis toX_, toY_;     // 目标视口（钳过）；过渡中它就是"当前视口"，下一次缩放从它起算
     ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
 };
 
