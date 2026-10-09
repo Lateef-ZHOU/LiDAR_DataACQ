@@ -29,7 +29,7 @@ public:
     explicit DeviceHub(QObject *parent = nullptr)
         : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
           lidarq450_(LidarQGeometry::Geo450x200, this), lidarq640_(LidarQGeometry::Geo640x128, this),
-          simGimbal_(this), simCard_(this)
+          simGimbal_(this), simCard_(gimbals(), this) // 虚拟卡可架在任一台云台上：名单从已造好的三台取（成员次序保证）
     {
     }
 

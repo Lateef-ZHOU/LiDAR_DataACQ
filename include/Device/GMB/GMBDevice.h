@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <QByteArray>
@@ -99,6 +100,11 @@ public:
     // **只影响编排与显示，不影响下发**：下发的是绝对位形，走哪条路是云台自己的事。今天的唯一读者是
     // 任务页（轮末那一笔怎么画、提示词怎么写）；将来自动排行进顺序也得看它。
     [[nodiscard]] virtual bool hasSlipRing() const noexcept = 0;
+
+    // 此刻的世界指向：最近一口回报的实测位形经安装标定换成的世界朝向；没连上 / 还没有回报 = 空。
+    // **任意线程可调**：虚拟采集卡的句柄在采样那一刻现问——望远镜架在云台上，卡的数据受此刻指向影响，这是物理，
+    // 不经任务链（10-09 用户定）。任务链交付的朝向另有一路（从到位斗读实测位形经 worldOf），两者不混。
+    [[nodiscard]] virtual std::optional<WorldModel> currentWorld() const = 0;
 
     // ── 安装标定：这台云台架在什么斜面上 ───────────────────────────────────────────
     // **它是设备的属性，不是任务的参数**：云台架好就不动，直到重新架设。
@@ -431,8 +437,26 @@ private:
     void plotAngles(const double tSec, const PanTiltModel &pose)
     {
         const WorldModel world = this->worldOf(pose);
+        {
+            const std::lock_guard lock(worldGate_);
+            latestWorld_ = world; // 给 currentWorld 读的那份（任意线程）
+        }
         angleChart_.append(tSec, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
     }
+
+public:
+    // 族口落地（final）：此刻的世界指向。断开即空（连接真值问句柄，任意线程可读）；连上后在首口回报到来前仍是空。
+    [[nodiscard]] std::optional<WorldModel> currentWorld() const final
+    {
+        if (!this->isOpen())
+            return std::nullopt;
+        const std::lock_guard lock(worldGate_);
+        return latestWorld_;
+    }
+
+private:
+    mutable std::mutex worldGate_;           // 护 latestWorld_：主线程写、任意线程读
+    std::optional<WorldModel> latestWorld_;  // 最近一口回报换成的世界朝向
 
     // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。
     GMBAngleChart angleChart_;

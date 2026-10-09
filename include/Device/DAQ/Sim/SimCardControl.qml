@@ -1,7 +1,7 @@
 // SimCardControl —— 虚拟采集卡的「设备控制」分区：探测器（含随机种子）/ 环境，再加族级的累积、落盘与起停。
 //
 // 场景那几组（探测器、环境、种子）改了即生效、不验锁（见 SimCardDevice 类注）；累积时间、落盘与起停与真卡
-// 相同。上下限是界面的校验器，C++ 写口不再判。没有云台的测试采集按固定指向合成，指向不上页面（真卡同样不知道）。
+// 相同。上下限是界面的校验器，C++ 写口不再判。指向不在这里：卡架在哪台云台上是「设备连接」的事。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -54,7 +54,7 @@ Section {
         }
     }
     Label {
-        text: qsTr("种子只改噪声实现：同一种子同一场景，结果可复现。没有云台的测试采集按竖直向上合成。")
+        text: qsTr("种子只改噪声实现：同一种子、同一场景、同一指向，结果可复现。")
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap

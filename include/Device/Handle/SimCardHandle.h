@@ -1,25 +1,36 @@
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <type_traits>
 #include <QByteArray>
+#include <QString>
 #include <QtGlobal>
 
-#include "Device/Base/HandleBase.h" // Handle<ParamT, ConnT> 连接层契约
+#include "Algorithm/Geometry/GimbalModel.h" // WorldModel（采样时现问的指向）
+#include "Algorithm/Sim/LidarForward.h"     // 正向模型：风场 + 指向 → 一帧谱
+#include "Algorithm/Sim/WindField.h"        // 虚拟风场
+#include "Device/Base/HandleBase.h"         // Handle<ParamT, ConnT> 连接层契约
 
 // ============================================================
-// SimCardHandle —— 虚拟采集卡的"收发机"：只是一只钟
+// SimCardHandle —— 虚拟采集卡的"硬件"：一只钟 + 一台采样器
 //
-// 真卡在累积期间自己攒谱，攒够一帧吐出来；虚拟卡的谱要等角度到了才能合成，而角度经任务链到 consume
-// 时才有（用户定：角度不经句柄）。所以本句柄不产生谱，只兑现"累积多久"：收到启动命令后计时，到点吐一张
-// **收据**（帧号 + 这一帧累积了多久），收集器收到它即齐，worker 在 consume 时按收据合成谱。
-//   · connSend 收官邸的命令字节（主线程来），放进受锁的命令槽、叫醒循环；后来的覆盖先来的。
-//   · 线协议 SimCardWire 只在官邸、收集器、worker 与本句柄之间：POD 原样拷贝，不复刻 UDP 分包。
-// 不认识设备层、不认识风场。收据的到料时刻取本钟的时刻，仍是"收集器盖章"那一处时间来源。
+// 真卡的硬件在累积期间自己攒谱、攒够一帧吐出来；软件不知道它此刻指向哪儿——望远镜架在云台上，那是物理的事，
+// 不经任务链。虚拟卡照这个样子做（10-09 用户定）：
+//   · 连接 = 把卡架到一台云台上。连接参数带两个问口：此刻的世界指向（官邸从所选云台做成，句柄不认识设备层）
+//     与此刻的场景（风场 / 探测器 / 环境折减 / 种子，页面改了下一帧就按新的）。
+//   · 收到累积命令后计时，到点**现问指向、现问场景、现合成一帧谱**，按真卡的载荷形制（行主序 quint16 计数）吐出
+//     字节。没有指向（云台没连上 / 还没有回报）就采不了：记一条、不吐帧，这次采集由看门狗判败。
+//   · 单卡测试时软件照样不知道这一帧是哪个角度下采的（consume 的 pose 为空），但谱本身是按那一刻的真实指向
+//     合成的——与真卡一致。
+// 线协议 SimCardWire 只在官邸、收集器与本句柄之间：POD 原样拷贝，不复刻 UDP 分包。到料时刻取本钟的时刻。
 // ============================================================
 namespace SimCardWire
 {
@@ -33,12 +44,7 @@ namespace SimCardWire
         Kind kind;
         int accumSec;
     };
-    struct Receipt
-    {
-        quint32 frameId;
-        int accumSec;
-    };
-    static_assert(std::is_trivially_copyable_v<Command> && std::is_trivially_copyable_v<Receipt>);
+    static_assert(std::is_trivially_copyable_v<Command>);
 
     template <typename T>
     [[nodiscard]] inline QByteArray encode(const T &v)
@@ -56,16 +62,31 @@ namespace SimCardWire
     }
 } // namespace SimCardWire
 
-// 连接参数：虚拟卡没有物理连接参数，空结构只为满足 Handle 的契约（start 按 != 判同参重连）。
-struct SimCardParams
+// 场景：合成一帧所需的全部输入（累积秒数来自命令、指向来自云台，不在其列）。官邸按页面现状做成，经问口交来。
+struct SimScene
 {
-    [[nodiscard]] bool operator==(const SimCardParams &) const = default;
+    WindField field;
+    LidarForward::Detector detector; // accumFrames 由句柄按本次累积秒数填
+    double penaltyDb;
+    int framesPerSec;
+    unsigned seed;
 };
 
-// 一次连接的状态：命令槽 [gate]，计时器 [仅句柄线程]。
+// 连接参数：架在哪台云台上（名字——同参判断与日志只看它）+ 两个问口（句柄线程上调）。
+struct SimCardParams
+{
+    QString mount;
+    std::function<std::optional<WorldModel>()> worldPose; // 此刻的世界指向，空 = 没有
+    std::function<SimScene()> scene;                      // 此刻的场景
+    [[nodiscard]] bool operator==(const SimCardParams &o) const { return mount == o.mount; }
+};
+
+// 一次连接的状态：命令槽 [gate]，计时与随机源 [仅句柄线程]。
 struct SimCardConn
 {
     using Clock = std::chrono::steady_clock;
+    explicit SimCardConn(const SimCardParams &p) : params(p) {}
+    const SimCardParams params;
     std::mutex gate;
     std::condition_variable wake;
     std::optional<SimCardWire::Command> pending;
@@ -73,7 +94,8 @@ struct SimCardConn
     bool accumulating = false;
     int accumSec = 0;
     Clock::time_point due{};
-    quint32 frameId = 0;
+    std::mt19937 rng;               // 种子由场景给，变了就重播
+    std::optional<unsigned> seeded; // 上次播下的种子
 };
 
 class SimCardHandle final : public Handle<SimCardParams, SimCardConn>
@@ -86,12 +108,12 @@ Q_SIGNALS:
     void connectionChanged(bool connected) override;
 
 private:
-    [[nodiscard]] std::shared_ptr<SimCardConn> connOpen(const SimCardParams &) override
+    [[nodiscard]] std::shared_ptr<SimCardConn> connOpen(const SimCardParams &p) override
     {
-        return std::make_shared<SimCardConn>();
+        return std::make_shared<SimCardConn>(p);
     }
 
-    // 句柄线程的循环：没在累积就等命令；在累积就等到点或等命令。到点吐收据。停机票到则干净退出。
+    // 句柄线程的循环：没在累积就等命令；在累积就等到点或等命令。到点采一帧。停机票到则干净退出。
     [[nodiscard]] bool connLoop(std::shared_ptr<SimCardConn> conn, Sink sink) override
     {
         for (;;)
@@ -117,10 +139,33 @@ private:
             if (conn->accumulating && SimCardConn::Clock::now() >= conn->due)
             {
                 conn->accumulating = false; // 一条命令一帧
-                sink(conn, SimCardWire::encode(SimCardWire::Receipt{++conn->frameId, conn->accumSec}),
-                     std::chrono::system_clock::now());
+                sample(*conn, conn, sink);
             }
         }
+    }
+
+    // [句柄线程] 到点采样：现问指向与场景，合成一帧，按真卡载荷形制吐出。
+    void sample(SimCardConn &c, const std::shared_ptr<SimCardConn> &self, const Sink &sink) const
+    {
+        const auto pose = c.params.worldPose ? c.params.worldPose() : std::nullopt;
+        if (!pose || !c.params.scene)
+        {
+            log_.post(QStringLiteral("虚拟采集卡：云台没有指向，这一帧采不了"));
+            return;
+        }
+        SimScene s = c.params.scene();
+        if (!c.seeded || *c.seeded != s.seed)
+        {
+            c.rng.seed(s.seed);
+            c.seeded = s.seed;
+        }
+        s.detector.accumFrames = c.accumSec * s.framesPerSec;
+        const auto counts = LidarForward::synthesize(s.detector, s.penaltyDb, s.field, *pose, c.rng);
+        QByteArray frame(static_cast<qsizetype>(counts.size()) * static_cast<qsizetype>(sizeof(quint16)), Qt::Uninitialized);
+        auto *out = reinterpret_cast<quint16 *>(frame.data());
+        for (std::size_t i = 0; i < counts.size(); ++i)
+            out[i] = static_cast<quint16>(std::min<std::uint64_t>(counts[i], 65535));
+        sink(self, frame, std::chrono::system_clock::now());
     }
 
     void connBreak(std::shared_ptr<SimCardConn> h) const override

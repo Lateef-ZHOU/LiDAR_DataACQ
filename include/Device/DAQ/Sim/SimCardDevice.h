@@ -1,8 +1,13 @@
 #pragma once
+#include <functional>
 #include <memory>
-#include <QMetaObject>
+#include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include "Algorithm/Sim/LidarForward.h"     // Detector / Environment / Degradation
@@ -11,18 +16,21 @@
 #include "Chart/WindBarbChart.h"            // 风羽图
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
-#include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 合成 + 反演
-#include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源（本卡的"连接对象"）
-#include "Device/Handle/SimCardHandle.h"    // 连接机制：一只钟
+#include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 加宽 + 反演
+#include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
+#include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：架在哪台云台上、采样时问它此刻的指向
+#include "Device/Handle/SimCardHandle.h"    // 连接机制：钟 + 采样器
 
 // ============================================================
 // SimCardDevice —— 虚拟采集卡的官邸
 //
 // 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆三张图、接 worker 的信号、填造斗与两份 .qml。
-// 多出来的是**场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——这些是
-// 数字样机里"世界"的参数，不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、
-// 不发 taskSettingChanged，下一帧就按新场景合成。每改一次把整份快照经队列投给 worker（与投帧同一条路，
-// 先投的先到）。页面初值与 worker 的出生快照同源（同一组宪法常量、同一个默认风场）。
+// 多出来的是两样：
+//   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，页面选一台，连接时把"此刻的世界指向"
+//     的问口做成交给句柄；采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。
+//   · **场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
+//     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。页面改一次就把整份快照
+//     写进一只带锁的盒子，句柄采样时经问口取（盒子以份额交给句柄的闭包，跨线程保活）。
 // ============================================================
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
@@ -37,6 +45,9 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
+    // ── 架在哪台云台上：名单（显示名）+ 选中的下标；连接时才生效 ──
+    Q_PROPERTY(QStringList mountNames READ mountNames CONSTANT)
+    Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
     // ── 场景：风场源是对象（页面直接编辑它），其余是数 ──
     Q_PROPERTY(QObject *field READ fieldSource CONSTANT)
     Q_PROPERTY(double cnrAt1km READ cnrAt1km WRITE setCnrAt1km NOTIFY sceneChanged)
@@ -50,15 +61,17 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(double dbPerDegBelow READ dbPerDegBelow WRITE setDbPerDegBelow NOTIFY sceneChanged)
     Q_PROPERTY(double dbPerDegAbove READ dbPerDegAbove WRITE setDbPerDegAbove NOTIFY sceneChanged)
     Q_PROPERTY(double penaltyDb READ penaltyDb NOTIFY sceneChanged) // 只读：当前环境折减，页面回显
-    Q_PROPERTY(int seed READ seed WRITE setSeed NOTIFY seedChanged)
+    Q_PROPERTY(int seed READ seed WRITE setSeed NOTIFY sceneChanged)
     Q_PROPERTY(int rows READ rows CONSTANT)
     Q_PROPERTY(int cols READ cols CONSTANT)
     Q_PROPERTY(double gateSpacing READ gateSpacing CONSTANT)
 
 public:
-    explicit SimCardDevice(QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<SimCardWorker>(initialScene(), SimCardConfig::seedDefault),
-                    SimCardConfig::AccumSecDefault),
+    using Mounts = std::vector<std::reference_wrapper<GMBDeviceBase>>;
+
+    // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台）。
+    explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
+        : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault), mounts_(std::move(mounts)),
           spec3D_(Spec3DConfig{0, SimCardConfig::geometry.row, 0, SimCardConfig::geometry.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax},
                   log().poster()),
@@ -70,6 +83,10 @@ public:
                  SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}}
     {
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
+        for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
+            if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
+                mount_ = i;
+        box_ = std::make_shared<SceneBox>(buildScene());
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &SimCardWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
@@ -77,9 +94,12 @@ public:
         connect(&w, &SimCardWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
         connect(&field_, &WindFieldSource::changed, this, &SimCardDevice::onFieldChanged);
     }
+    // 先停句柄：它的采样线程会经问口回到场景盒子（份额，本就安全）与所架的云台（装配根的成员，活得比本类长），
+    // 但本类的成员死之前把线程停掉才是确定性的；随后拆测试协程、停 worker 线程，与国耀卡同序。
     ~SimCardDevice() override
     {
-        cancelTest(); // 测试协程持本设备引用、还会往 worker 投帧：第一句先拆它
+        close();
+        cancelTest();
         stopWorker();
     }
 
@@ -95,6 +115,22 @@ public:
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
+    [[nodiscard]] QStringList mountNames() const
+    {
+        QStringList names;
+        for (const auto &m : mounts_)
+            names << m.get().device().displayName();
+        return names;
+    }
+    [[nodiscard]] int mount() const noexcept { return mount_; }
+    void setMount(const int i)
+    {
+        if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
+            return;
+        mount_ = i;
+        log().post(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（下次连接生效）"));
+        Q_EMIT mountChanged();
+    }
     [[nodiscard]] QObject *fieldSource() { return &field_; }
     [[nodiscard]] double cnrAt1km() const noexcept { return det_.cnrAt1kmDb; }
     [[nodiscard]] double extinction() const noexcept { return det_.extinctionDbPerKm; }
@@ -127,19 +163,17 @@ public:
         if (s == seed_)
             return;
         seed_ = s;
-        QMetaObject::invokeMethod(
-            worker().get(), [w = std::static_pointer_cast<SimCardWorker>(worker()), s] { w->reseed(s); },
-            Qt::QueuedConnection);
+        publishScene();
         log().post(QStringLiteral("随机种子：%1").arg(v));
-        Q_EMIT seedChanged();
+        Q_EMIT sceneChanged();
     }
 
 Q_SIGNALS:
     void saveChanged();
     void saveDirChanged();
     void accumChanged();
+    void mountChanged();
     void sceneChanged();
-    void seedChanged();
 
 public:
     // 族口 prepare：虚拟卡没有常设值要下发，累积秒数随启动命令进句柄；只验范围。
@@ -149,10 +183,24 @@ public:
     }
 
 public Q_SLOTS:
-    // 连接 = 起那只钟。已在跑则 open 返假（Handle::start 的门卫），记一条。
+    // 连接 = 把卡架到选中的云台上、起采样器。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，且本类
+    // 析构先停句柄）；场景的问口捕获盒子的份额。已连着同一台则 open 返假（Handle::start 的门卫），记一条。
     void onConnect()
     {
-        if (!open(SimCardParams{}))
+        if (mounts_.empty())
+        {
+            log().post(QStringLiteral("没有可架的云台，虚拟采集卡无法连接"));
+            return;
+        }
+        GMBDeviceBase &g = mounts_[mount_].get();
+        SimCardParams p;
+        p.mount = g.device().objectName();
+        p.worldPose = [&g] { return g.currentWorld(); };
+        p.scene = [box = box_] {
+            const std::lock_guard lock(box->gate);
+            return box->scene;
+        };
+        if (!open(p))
             log().post(QStringLiteral("虚拟采集卡已在运行"));
     }
     void onDisconnect() { close(); }
@@ -160,7 +208,15 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
-    // 探测器与折减的出生值：页面初值与 worker 的出生快照都从这两口取，一份账。
+    // 场景盒子：页面写、句柄线程读，一把锁；以份额交给句柄的闭包。
+    struct SceneBox
+    {
+        explicit SceneBox(SimScene s) : scene(std::move(s)) {}
+        std::mutex gate;
+        SimScene scene;
+    };
+
+    // 探测器与折减的出生值：页面初值从这两口取，一份账。
     [[nodiscard]] static LidarForward::Detector defaultDetector()
     {
         const LidarQGeometry &g = SimCardConfig::geometry;
@@ -174,7 +230,7 @@ private:
                 .overlapRangeM = SimCardConfig::overlapRangeDefault,
                 .floorCounts = SimCardConfig::floorCountsDefault,
                 .peakWidthBins = SimCardConfig::peakWidthDefault,
-                .accumFrames = SimCardConfig::AccumSecDefault * SimCardConfig::framesPerSec, // worker 按收据改写
+                .accumFrames = 0, // 句柄按每次的累积秒数填
                 .maxCounts = SimCardConfig::maxCounts};
     }
     [[nodiscard]] static LidarForward::Degradation defaultDegradation()
@@ -184,35 +240,27 @@ private:
                 .dbPerDegBelow = SimCardConfig::dbPerDegBelowDefault,
                 .dbPerDegAbove = SimCardConfig::dbPerDegAboveDefault};
     }
-    [[nodiscard]] static SimCardWorker::Scene initialScene()
+    [[nodiscard]] SimScene buildScene() const
     {
-        return {WindFieldSource{}.field(), defaultDetector(),
-                defaultDegradation().penaltyDb({SimCardConfig::temperatureDefault})};
+        return {field_.field(), det_, penaltyDb(), SimCardConfig::framesPerSec, seed_};
     }
-    [[nodiscard]] SimCardWorker::Scene scene() const
+    void publishScene()
     {
-        return {field_.field(), det_, penaltyDb()};
-    }
-    // 整份快照经队列投给 worker（闭包携 worker 的份额，跨线程保活）。
-    void pushScene()
-    {
-        QMetaObject::invokeMethod(
-            worker().get(),
-            [w = std::static_pointer_cast<SimCardWorker>(worker()), s = scene()]() mutable { w->setScene(std::move(s)); },
-            Qt::QueuedConnection);
+        const std::lock_guard lock(box_->gate);
+        box_->scene = buildScene();
     }
     void assignScene(double &slot, const double v, const QString &what)
     {
         if (slot == v)
             return;
         slot = v;
-        pushScene();
+        publishScene();
         log().post(what + QStringLiteral("：%1").arg(v));
         Q_EMIT sceneChanged();
     }
     void onFieldChanged()
     {
-        pushScene();
+        publishScene();
         log().post(QStringLiteral("风场：") + field_.describe());
     }
 
@@ -228,15 +276,20 @@ private:
     }
     [[nodiscard]] QUrl controlQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")); }
 
+    // ── 可架的云台与选中项 ──
+    const Mounts mounts_;
+    int mount_ = 0;
+
     // ── 三路数据汇（GUI 线程内构造；worker 的信号经队列连接喂到这里）──
     Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
 
-    // ── 场景（页面编辑的那一份；worker 持快照）──
+    // ── 场景（页面编辑的那一份）与交给句柄的盒子 ──
     WindFieldSource field_;
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};
     LidarForward::Degradation deg_ = defaultDegradation();
     unsigned seed_ = SimCardConfig::seedDefault;
+    std::shared_ptr<SceneBox> box_;
 };

@@ -1,7 +1,7 @@
-// SimCardConnection —— 虚拟采集卡的「设备连接」分区：真卡连网卡，虚拟卡连风场。
+// SimCardConnection —— 虚拟采集卡的「设备连接」分区：真卡连网卡，虚拟卡架到一台云台上、连着风场。
 //
-// 风场住 device.field（WindFieldSource，C++ 持值）：这里只是它的壳。改了即生效——下一帧按新风场合成，
-// 任务跑着也能改（场景不是设备设置，见 SimCardDevice 类注）。
+// 云台只在按「连接」那一刻生效（架上去就不动了，换一台要重连）；风场住 device.field（WindFieldSource，
+// C++ 持值），这里只是它的壳，改了即生效——下一帧按新风场合成，任务跑着也能改（场景不是设备设置）。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -11,7 +11,24 @@ Section {
     required property var device // 宿主（DevicePage 的分区 Loader）创建时注入本台设备
     title: qsTr("设备连接")
 
-    Label { text: qsTr("虚拟风场"); font.bold: true }
+    Label { text: qsTr("架在哪台云台上"); font.bold: true }
+    FieldRow {
+        label: qsTr("云台")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.mountNames
+                      value: root.device.mount
+                      onCommitted: function (i) { root.device.mount = i } }
+    }
+    Label {
+        text: qsTr("采样时实时取这台云台此刻的指向合成，云台没有指向就采不了；单卡测试的角度软件不记录，与真卡一样。")
+        color: palette.placeholderText
+        font.pointSize: 9
+        wrapMode: Text.Wrap
+        Layout.preferredWidth: 1
+        Layout.fillWidth: true
+    }
+
+    Label { text: qsTr("虚拟风场"); font.bold: true; Layout.topMargin: 6 }
     FieldRow {
         label: qsTr("风场类型")
         ChoiceField { Layout.fillWidth: true
