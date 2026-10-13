@@ -3,9 +3,8 @@
 #include <cmath>
 #include <optional>
 #include <utility>
-#include <QBasicTimer>
 #include <QColor>
-#include <QElapsedTimer>
+#include <QEasingCurve>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QList>
@@ -14,6 +13,9 @@
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickPaintedItem>
+#include <QRectF>
+#include <QVariant>
+#include <QVariantAnimation>
 #include <QRectF>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
@@ -247,6 +249,12 @@ public:
         labels_ = new ChartLabelLayer(this);
         connect(this, &QQuickItem::paletteChanged, this, &QuickChartItem::syncPalette); // 主题变了跟着变
         syncPalette(); // 立起调色板：此后换父项 / 进窗口的重继承归 Qt（它在首次建调色板时接了 parentChanged / windowChanged）
+        // 过渡动画：Qt Quick 的动画驱动器按渲染节拍推进，本类不自管定时器。曲线与时长在此定一次；
+        // 每帧的值写回两轴（onGlideValue），自然走完接 reconcile（stop 打断不发 finished，不会多落一次）。
+        glide_.setDuration(kAnimMs);
+        glide_.setEasingCurve(QEasingCurve::OutCubic); // 起手快、收尾慢：缩放看的是"落到哪儿"，收尾慢才看得清落点
+        connect(&glide_, &QVariantAnimation::valueChanged, this, &QuickChartItem::onGlideValue);
+        connect(&glide_, &QVariantAnimation::finished, this, &QuickChartItem::reconcile);
     }
 
     // ── 悬停联动（并排两块图共用一根轴时用；PMF 直连，receiver = 对方 → 析构自动断连）──
@@ -509,13 +517,12 @@ protected:
         // 显示值还挂着旧的 follow=true 就会被贴到满幅上去。
         xAxis_.follow = x.follow;
         yAxis_.follow = y.follow;
-        fromX_ = xAxis_; // 从**此刻显示的**区间起步：过渡中再来一次也不跳
-        fromY_ = yAxis_;
-        toX_ = x;
-        toY_ = y;
-        anim_.start(); // 重新计时：连滚时每一下都重新起一段，不排队
-        if (!ticker_.isActive())
-            ticker_.start(kAnimTickMs, this);
+        // 一段动画只装"从哪到哪"：连滚时停掉正在走的那段，从**此刻显示的**区间起步、朝新目标重起一段——
+        // 不排队、不跳变，上一段没走完的行程折进新目标里（目标在 wheelEvent 里已从旧目标起算）。
+        glide_.stop();
+        glide_.setStartValue(rectOf(xAxis_, yAxis_));
+        glide_.setEndValue(rectOf(x, y));
+        glide_.start();
     }
 
     void reconcile()
@@ -524,17 +531,62 @@ protected:
         {
             clampView(xAxis_, yAxis_);
             if (gliding())
-                clampView(toX_, toY_);
+            {
+                ChartAxis tx = targetX();
+                ChartAxis ty = targetY();
+                clampView(tx, ty);
+                glide_.setEndValue(rectOf(tx, ty)); // 改终点不重起：Qt 下一帧按新终点重算插值
+            }
         }
         refresh();
     }
 
     // 过渡进行中的那个**目标**视口；没在过渡就是显示的视口。算下一个视口要从它起算——
     // 连滚时上一次没走完的行程才不会丢（显示值还在半路，目标却已经到位）。
-    [[nodiscard]] const ChartAxis &targetX() const { return gliding() ? toX_ : xAxis_; }
-    [[nodiscard]] const ChartAxis &targetY() const { return gliding() ? toY_ : yAxis_; }
-    [[nodiscard]] bool gliding() const { return ticker_.isActive(); }
-    void stopGlide() { ticker_.stop(); }
+    // 目标 = 动画的终点；lo/hi 之外的字段（归属、下限、标题）与显示轴相同，故从显示轴拷一份再换区间。
+    [[nodiscard]] ChartAxis targetX() const
+    {
+        ChartAxis t = xAxis_;
+        if (gliding())
+        {
+            const QRectF r = glide_.endValue().toRectF();
+            t.lo = r.x();
+            t.hi = r.width();
+        }
+        return t;
+    }
+    [[nodiscard]] ChartAxis targetY() const
+    {
+        ChartAxis t = yAxis_;
+        if (gliding())
+        {
+            const QRectF r = glide_.endValue().toRectF();
+            t.lo = r.y();
+            t.hi = r.height();
+        }
+        return t;
+    }
+    [[nodiscard]] bool gliding() const { return glide_.state() == QAbstractAnimation::Running; }
+    void stopGlide() { glide_.stop(); }
+
+    // 两轴区间 ⇄ 动画的一个值。**QRectF 的四个字段当四个数用**（x = 横轴 lo、y = 纵轴 lo、width = 横轴 hi、
+    // height = 纵轴 hi），不是几何意义上的矩形：Qt 对 QRectF 逐字段线性插值，四个数各走各的，端点不经加减、
+    // 分毫不差；若按真矩形存（width = 跨度），right() 要现算一次 lo + 跨度，端点会差最后一两位。
+    [[nodiscard]] static QRectF rectOf(const ChartAxis &x, const ChartAxis &y)
+    {
+        return QRectF(x.lo, y.lo, x.hi, y.hi);
+    }
+    // [主·每帧] 过渡中的一拍：把插值写回两根轴、重画。起点、终点与曲线归动画，这里只搬值。
+    void onGlideValue(const QVariant &v)
+    {
+        const QRectF r = v.toRectF();
+        xAxis_.lo = r.x();
+        xAxis_.hi = r.width();
+        yAxis_.lo = r.y();
+        yAxis_.hi = r.height();
+        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
+        refresh();
+    }
 
     // 钳位——全仓唯一的一道。问一次界、落一次，**一趟不迭代**是这套东西不成环的全部理由。
     void clampView(ChartAxis &x, ChartAxis &y) const
@@ -630,31 +682,6 @@ protected:
         }
         glideToView(tx, ty);
         event->accept();
-    }
-
-    void timerEvent(QTimerEvent *event) override
-    {
-        if (event->timerId() != ticker_.timerId())
-        {
-            QQuickItem::timerEvent(event);
-            return;
-        }
-        const double t = std::clamp(anim_.elapsed() / static_cast<double>(kAnimMs), 0.0, 1.0);
-        // ease-out（1-(1-t)³）：起手快、收尾慢。缩放看的是"落到哪儿"，收尾慢才看得清落点。
-        const double k = 1.0 - std::pow(1.0 - t, 3.0);
-        const auto lerp = [k](const double a, const double b) { return a + (b - a) * k; };
-        xAxis_.lo = lerp(fromX_.lo, toX_.lo);
-        xAxis_.hi = lerp(fromX_.hi, toX_.hi);
-        yAxis_.lo = lerp(fromY_.lo, toY_.lo);
-        yAxis_.hi = lerp(fromY_.hi, toY_.hi);
-        Q_EMIT yViewChanged(yAxis_.lo, yAxis_.hi, yAxis_.follow);
-        refresh();
-        if (t >= 1.0)
-        {
-            ticker_.stop();
-            // 走完再落一次：目标在起步时钳过，过渡期间数据若更新过也重钳过；这一次兜最后那一拍。
-            reconcile();
-        }
     }
 
     // ── 拖动平移 ───────────────────────────────────────────────────────────────
@@ -806,13 +833,10 @@ private:
     QPointF dragFrom_;      // 上一次鼠标位置（拖动平移用逐帧增量，不用按下点，免得累积误差）
     bool dragging_ = false;
 
-    // 缩放过渡动画
+    // 缩放过渡动画：一段"从哪到哪"（值见 rectOf），Qt Quick 的动画驱动器按渲染节拍推进；终点就是目标视口（钳过），
+    // 过渡中它就是"当前视口"，下一次缩放从它起算（targetX / targetY）。
     static constexpr int kAnimMs = 160;
-    static constexpr int kAnimTickMs = 16;
-    QBasicTimer ticker_;
-    QElapsedTimer anim_;
-    ChartAxis fromX_, fromY_; // 起步时显示的区间
-    ChartAxis toX_, toY_;     // 目标视口（钳过）；过渡中它就是"当前视口"，下一次缩放从它起算
+    QVariantAnimation glide_;
     ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
 };
 
