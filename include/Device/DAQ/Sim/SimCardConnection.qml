@@ -1,7 +1,8 @@
 // SimCardConnection —— 虚拟采集卡的「设备连接」分区：真卡连网卡，虚拟卡架到一台云台上、连着风场。
 //
 // 云台只在按「连接」那一刻生效（架上去就不动了，换一台要重连）；风场住 device.field（WindFieldSource，
-// C++ 持值），这里只是它的壳，改了即生效——下一帧按新风场合成，任务跑着也能改（场景不是设备设置）。
+// C++ 持值），这里只是它的壳，改了下一拍进场景——之后的帧按新风场合成、「风场真值」图跟着变，任务跑着也能改
+// （场景不是设备设置）。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

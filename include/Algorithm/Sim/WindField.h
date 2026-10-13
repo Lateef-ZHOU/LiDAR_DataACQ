@@ -69,6 +69,9 @@ public:
     // 分层描述（给界面回显与文档用）。
     [[nodiscard]] const std::vector<Layer> &layers() const { return layers_; }
 
+    // 该高度的一层描述（风速、风向、垂直速度）：windAt 的逆换算，风向仍是气象来向、[0, 360)。真值图按高度取样用它。
+    [[nodiscard]] Layer layerAt(const double heightM) const { return fromENU(heightM, windAt(heightM)); }
+
 private:
     struct Node
     {
@@ -94,6 +97,12 @@ private:
     {
         const double rad = l.dirDeg * std::numbers::pi / 180.0;
         return {-l.speed * std::sin(rad), -l.speed * std::cos(rad), l.vertical};
+    }
+    // toENU 的逆：水平风速 = |(u, v)|，来向 = atan2(−u, −v)（与 WindProfile 反演出的 hDir 同一式子）。
+    [[nodiscard]] static Layer fromENU(const double heightM, const LinAlg::Vec3 &w)
+    {
+        const double dir = std::atan2(-w.x(), -w.y()) * 180.0 / std::numbers::pi;
+        return {heightM, std::hypot(w.x(), w.y()), dir < 0.0 ? dir + 360.0 : dir, w.z()};
     }
 
     std::vector<Layer> layers_; // 用户给的描述（原样保留，回显用）

@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <QByteArray>
 #include <QList>
 
@@ -22,6 +23,7 @@ inline constexpr int AccumSecMin = 1;
 inline constexpr int AccumSecMax = 3600;
 inline constexpr double gateSpacingM = 60.0; // 门距（m）
 inline constexpr int framesPerSec = 10;      // 累积帧率：累积帧数 = 秒数 × 它，决定噪声 1/√N
+inline constexpr std::chrono::milliseconds fieldTick{1000}; // 风场节拍：官邸每拍出一张风场——场景换一张快照、真值图追一列
 inline constexpr double cnrAt1kmDefault = 10.0;      // dB
 inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m

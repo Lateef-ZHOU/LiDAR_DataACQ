@@ -5,12 +5,17 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
+#include <QVector>
 
 #include "Algorithm/Sim/LidarForward.h"     // Detector / Environment / Degradation
+#include "Algorithm/Sim/WindField.h"        // 风场值类：每拍出一张
+#include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
 #include "Chart/Spec3D/Spec3DChart.h"       // 3D 功率谱
 #include "Chart/Wind2DChart.h"              // 2D 风速 | CNR
 #include "Chart/WindBarbChart.h"            // 风羽图
@@ -24,19 +29,22 @@
 // ============================================================
 // SimCardDevice —— 虚拟采集卡的官邸
 //
-// 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆三张图、接 worker 的信号、填造斗与两份 .qml。
+// 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆四张图（真卡那三张 + 风场真值）、接 worker 的信号、填造斗与两份 .qml。
 // 多出来的是两样：
 //   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，页面选一台，连接时把"此刻的世界指向"
 //     的问口做成交给句柄；采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。
 //   · **场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
-//     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。页面改一次就生成一张
-//     **const 快照**换上去（原子指针，无锁），句柄采样时经问口取当下那张的份额——拿到即是某一时刻的定格（用户定）。
-//     指针槽以份额交给句柄的闭包，跨线程保活。
+//     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。**官邸按节拍出场景**
+//     （10-13 用户定）：每拍从页面现状生成一张 **const 快照**换上去（原子指针，无锁），同一拍的风场再按门距竖直取样
+//     追进「风场真值」风羽图一列——图上最新那列就是句柄下次采样问到的风场（所见即源）。句柄采样时经问口取当下那张
+//     的份额，拿到即是某一时刻的定格；指针槽以份额交给句柄的闭包，跨线程保活。页面的改动在下一拍进快照（最多迟一拍）。
+//     节拍出生即跑、不随连接起停：大气一直在，连不连卡只决定采不采。真值列的时刻盖生成那一刻的墙钟——虚拟传感器的
+//     到料盖章，与串口句柄盖章同类。合成一帧只取到点那一刻的风场与指向，不按累积时长积分（曝光留空，用户定暂不考虑）。
 // ============================================================
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
     Q_OBJECT
-    // ── 族级三项设置 + 三张图（与国耀卡逐条相同）──
+    // ── 族级三项设置 + 三张图（与国耀卡逐条相同）+ 第四张风场真值 ──
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
@@ -46,6 +54,7 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
+    Q_PROPERTY(QObject *truth READ truthChart CONSTANT)
     // ── 架在哪台云台上：名单（显示名）+ 选中的下标；连接时才生效 ──
     Q_PROPERTY(QStringList mountNames READ mountNames CONSTANT)
     Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
@@ -81,14 +90,19 @@ public:
                   static_cast<int>(SimCardConfig::geometry.wsAbsMax()), DAQDeviceBase::kPlt2dCnrMin,
                   DAQDeviceBase::kPlt2dCnrMax},
           barb_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
-                 SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}}
+                 SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}},
+          truth_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+                  SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}}
     {
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
         for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
             if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
                 mount_ = i;
         slot_ = std::make_shared<SceneSlot>();
-        publishScene();
+        tick_.setInterval(SimCardConfig::fieldTick);
+        connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
+        onTick(); // 出生先出一拍：快照与真值图的第一列都从出生起就有
+        tick_.start();
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &SimCardWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
@@ -105,7 +119,10 @@ public:
         stopWorker();
     }
 
-    [[nodiscard]] QList<QQuickItem *> chartItems() override { return {spec3D_.item(), wind2D_.item(), barb_.item()}; }
+    [[nodiscard]] QList<QQuickItem *> chartItems() override
+    {
+        return {spec3D_.item(), wind2D_.item(), barb_.item(), truth_.item()};
+    }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
 
     // ── QML 的读口 ──
@@ -117,6 +134,7 @@ public:
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
+    [[nodiscard]] QObject *truthChart() { return &truth_; }
     [[nodiscard]] QStringList mountNames() const
     {
         QStringList names;
@@ -165,7 +183,6 @@ public:
         if (s == seed_)
             return;
         seed_ = s;
-        publishScene();
         log().post(QStringLiteral("随机种子：%1").arg(v));
         Q_EMIT sceneChanged();
     }
@@ -208,7 +225,7 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
-    // 场景指针槽：页面换张（store），句柄线程取份额（load），原子、无锁；槽以份额交给句柄的闭包。
+    // 场景指针槽：官邸每拍换张（store），句柄线程取份额（load），原子、无锁；槽以份额交给句柄的闭包。
     struct SceneSlot
     {
         std::atomic<std::shared_ptr<const SimScene>> current;
@@ -238,24 +255,35 @@ private:
                 .dbPerDegBelow = SimCardConfig::dbPerDegBelowDefault,
                 .dbPerDegAbove = SimCardConfig::dbPerDegAboveDefault};
     }
-    [[nodiscard]] SimScene buildScene() const
-    {
-        return {field_.field(), det_, penaltyDb(), SimCardConfig::framesPerSec, seed_};
-    }
-    void publishScene() { slot_->current.store(std::make_shared<const SimScene>(buildScene())); }
+    // 场景参数的写口只改值、记日志：下一拍进快照。
     void assignScene(double &slot, const double v, const QString &what)
     {
         if (slot == v)
             return;
         slot = v;
-        publishScene();
         log().post(what + QStringLiteral("：%1").arg(v));
         Q_EMIT sceneChanged();
     }
-    void onFieldChanged()
+    void onFieldChanged() { log().post(QStringLiteral("风场：") + field_.describe()); }
+
+    // [主] 风场节拍：一拍出一张风场，两个去处——换一张场景快照（句柄下次采样取它），真值图追一列（按门距竖直取样：
+    // 高度角 90°，高度 = 斜距 × sin 90°，门 → 斜距与反演同一处）。列的时刻盖生成这一刻。
+    void onTick()
     {
-        publishScene();
-        log().post(QStringLiteral("风场：") + field_.describe());
+        const QDateTime now = QDateTime::currentDateTime();
+        const WindField field = field_.field();
+        slot_->current.store(
+            std::make_shared<const SimScene>(SimScene{field, det_, penaltyDb(), SimCardConfig::framesPerSec, seed_}));
+        const int rows = SimCardConfig::geometry.row;
+        QVector<double> height(rows), speed(rows), dir(rows);
+        for (int k = 0; k < rows; ++k)
+        {
+            height[k] = RangeGate::rangeOf(k, SimCardConfig::gateSpacingM);
+            const WindField::Layer layer = field.layerAt(height[k]);
+            speed[k] = layer.speed;
+            dir[k] = layer.dirDeg;
+        }
+        truth_.appendColumn(now, height, speed, dir);
     }
 
     [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec) override
@@ -274,10 +302,11 @@ private:
     const Mounts mounts_;
     int mount_ = 0;
 
-    // ── 三路数据汇（GUI 线程内构造；worker 的信号经队列连接喂到这里）──
+    // ── 四路数据汇（GUI 线程内构造；前三张由 worker 的信号经队列连接喂，真值那张由本类的节拍喂）──
     Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
+    WindBarbChart truth_; // 风场真值：每拍一列，与 barb_ 同一张格（门数、环长、设计窗、顶高）
 
     // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
     WindFieldSource field_;
@@ -286,4 +315,5 @@ private:
     LidarForward::Degradation deg_ = defaultDegradation();
     unsigned seed_ = SimCardConfig::seedDefault;
     std::shared_ptr<SceneSlot> slot_;
+    QTimer tick_; // [主] 风场节拍（SimCardConfig::fieldTick）：出生即跑；声明在最末，最先亡
 };
