@@ -492,8 +492,7 @@ protected:
     // ── **视口的三个落口** ──────────────────────────────────────────────────────
     // 四条链——缩放 / 平移 / 数据更新 / 窗口拉伸——各自只管算"新视口"（或改数据、改绘图区尺寸），
     // 算完落到三个口之一；三个口都先走**同一道钳位 clampView**，再决定怎么画：
-    //   · showView —— 直接重绘：拖动（没在过渡时）、复位。跟手的操作不插值。
-    //     过渡进行中的拖动不开第四个口：它把动画的两个关键帧同移一段（见 mouseMoveEvent），显示值随手走、缩放照常收尾。
+    //   · showView —— 直接重绘：拖动、复位。跟手的操作不插值，用户的手压过未走完的过渡（拖动截断动画）。
     //   · glideToView —— 平滑重绘：滚轮。目标一次算定、钳好，动画只负责把显示值推过去。
     //   · reconcile —— 视口没被谁改，只是界可能变了（数据更新 / 窗口拉伸）：原地重钳一次。
     //     过渡进行中**不打断**（角度图每 10 ms 来一口数据，打断就永远走不完），只把目标一并重钳。
@@ -680,8 +679,9 @@ protected:
     // 抓住图往哪儿拖，数据就往哪儿走 ⇒ 视口朝反方向移。两轴同时跟手，不挂修饰键——
     // 修饰键在滚轮那儿已经是"限制到一轴"的意思，拖动再借一次会打架。
     // **不做框选**：与 3D 那张图的「按住拖 = 转」手势一致，一套肌肉记忆走遍全窗。
-    // **不走动画**：拖动本来就跟手，插值只会变成延迟。过渡进行中拖动也不打断动画——平移叠加在剩余轨迹上
-    // （见 mouseMoveEvent 的过渡分支），缩放照常收尾、手照常跟手（用户定）。
+    // **不走动画**：拖动本来就跟手，插值只会变成延迟。过渡进行中拖动 = 截断动画、直接画（10-13 用户定：
+    // "平移叠加在剩余轨迹上"那版做过——两端同移数据量会失焦、按各自跨度换算又是再补一层，机制不合适就换，不打补丁）。
+    // 拖动中滚轮不检测按下与否：新一段从显示值起步，下一次移动再截断它。
     //
     // 拖动时跨度不变 ⇒ 桶长与桶边界都不动，是视口在它们上面滑，所以图元平滑跟手、
     // 只在越过视口边缘时进出。
@@ -704,49 +704,19 @@ protected:
         const QPointF delta = now - dragFrom_;
         dragFrom_ = now;
 
-        // 像素 → 视口单位，按**此刻显示的**跨度换算：手底下看到的就是这一档。纵轴像素上小下大（toPixel(v, bottom, top)），
-        // 所以纵向那一项**不**取反。
-        const bool moveX = delta.x() != 0.0;
-        const bool moveY = delta.y() != 0.0;
-        const double dx = moveX ? -delta.x() * xAxis_.span() / r.width() : 0.0;
-        const double dy = moveY ? delta.y() * yAxis_.span() / r.height() : 0.0;
-        if (gliding())
-        {
-            // **过渡进行中拖动：平移叠加在整条剩余轨迹上**（用户定）——起点与终点同移一段、时钟不动。线性插值下显示值
-            // 恰好移同一段，缓动照常收尾：手跟手，缩放不被截断。两端各自钳位（各有各的跨度），显示值仍在界内。
-            // 一次改两个关键帧，Qt 当场重算当前值并发 valueChanged（onGlideValue 回写、重画）。
-            auto [sx, sy] = axesOf(glide_.startValue().toRectF());
-            auto [ex, ey] = axesOf(glide_.endValue().toRectF());
-            if (moveX)
-            {
-                sx.translate(dx);
-                ex.translate(dx);
-                sx.follow = ex.follow = xAxis_.follow = false; // 归属当场改：valueChanged 的回写只改 lo/hi
-            }
-            if (moveY)
-            {
-                sy.translate(dy);
-                ey.translate(dy);
-                sy.follow = ey.follow = yAxis_.follow = false;
-            }
-            clampView(sx, sy);
-            clampView(ex, ey);
-            glide_.setKeyValues({{0.0, QVariant::fromValue(rectOf(sx, sy))}, {1.0, QVariant::fromValue(rectOf(ex, ey))}});
-            event->accept();
-            return;
-        }
-        // **没在过渡：平移链 = 算新视口 → showView**（钳位与重画都在那儿）。
+        // **平移链：算新视口 → showView**（钳位与重画都在那儿；showView 先停掉正在走的过渡——拖动截断动画、直接画）。
         // 平移保持跨度不变 ⇒ 桶长不变 ⇒ 界也不变，所以那一道钳位在这条链上实质只做移动钳位。
         ChartAxis tx = xAxis_;
         ChartAxis ty = yAxis_;
-        if (moveX)
+        if (delta.x() != 0.0)
         {
-            tx.translate(dx);
+            tx.translate(-delta.x() * tx.span() / r.width());
             tx.follow = false;
         }
-        if (moveY)
+        if (delta.y() != 0.0)
         {
-            ty.translate(dy);
+            // 纵轴像素上小下大（toPixel(v, bottom, top)），所以这一项**不**取反。
+            ty.translate(delta.y() * ty.span() / r.height());
             ty.follow = false;
         }
         showView(tx, ty);
