@@ -511,8 +511,7 @@ protected:
         refresh();
     }
 
-    // fling = 这一段是惯性滑行（时长更长、按下即接住），否则是缩放过渡。
-    void glideToView(ChartAxis x, ChartAxis y, const bool fling = false)
+    void glideToView(ChartAxis x, ChartAxis y)
     {
         clampView(x, y);
         // 归属当场改：过渡期间若来一口数据，reconcile 按 follow 判"贴界还是推回界内"，
@@ -522,8 +521,6 @@ protected:
         // 一段动画只装"从哪到哪"：连滚时停掉正在走的那段，从**此刻显示的**区间起步、朝新目标重起一段——
         // 不排队、不跳变，上一段没走完的行程折进新目标里（目标在 wheelEvent 里已从旧目标起算）。
         glide_.stop();
-        glide_.setDuration(fling ? kFlingMs : kAnimMs);
-        flinging_ = fling;
         glide_.setStartValue(rectOf(xAxis_, yAxis_));
         glide_.setEndValue(rectOf(x, y));
         glide_.start();
@@ -551,7 +548,6 @@ protected:
     [[nodiscard]] ChartAxis targetX() const { return gliding() ? axesOf(glide_.endValue().toRectF()).first : xAxis_; }
     [[nodiscard]] ChartAxis targetY() const { return gliding() ? axesOf(glide_.endValue().toRectF()).second : yAxis_; }
     [[nodiscard]] bool gliding() const { return glide_.state() == QAbstractAnimation::Running; }
-    [[nodiscard]] bool flinging() const { return flinging_ && gliding(); }
     void stopGlide() { glide_.stop(); }
 
     // 两轴区间 ⇄ 动画的一个值。**QRectF 的四个字段当四个数用**（x = 横轴 lo、y = 纵轴 lo、width = 横轴 hi、
@@ -685,18 +681,13 @@ protected:
     // 修饰键在滚轮那儿已经是"限制到一轴"的意思，拖动再借一次会打架。
     // **不做框选**：与 3D 那张图的「按住拖 = 转」手势一致，一套肌肉记忆走遍全窗。
     // **不走动画**：拖动本来就跟手，插值只会变成延迟。过渡进行中拖动也不打断动画——平移叠加在剩余轨迹上
-    // （见 mouseMoveEvent 的过渡分支），缩放照常收尾、手照常跟手（用户定）。**松手有惯性**（见 mouseReleaseEvent），
-    // 滑行中按下即接住。
+    // （见 mouseMoveEvent 的过渡分支），缩放照常收尾、手照常跟手（用户定）。
     //
     // 拖动时跨度不变 ⇒ 桶长与桶边界都不动，是视口在它们上面滑，所以图元平滑跟手、
     // 只在越过视口边缘时进出。
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (flinging())
-            stopGlide(); // 接住：滑行中按下就停在手底下（缩放过渡则不停，拖动叠加在它上面）
         dragFrom_ = event->position();
-        lastMoveMs_ = event->timestamp();
-        velPx_ = QPointF();
         dragging_ = true;
         event->accept();
     }
@@ -712,13 +703,6 @@ protected:
         const QPointF now = event->position();
         const QPointF delta = now - dragFrom_;
         dragFrom_ = now;
-        // 指针速度：按事件时间戳算瞬时值，再指数平均（新值占一半）——松手时惯性从它起算。
-        if (const quint64 t = event->timestamp(); t > lastMoveMs_)
-        {
-            const QPointF inst = delta * (1000.0 / static_cast<double>(t - lastMoveMs_));
-            velPx_ = (velPx_ + inst) * 0.5;
-            lastMoveMs_ = t;
-        }
 
         // 像素 → 视口单位，按**此刻显示的**跨度换算：手底下看到的就是这一档。纵轴像素上小下大（toPixel(v, bottom, top)），
         // 所以纵向那一项**不**取反。
@@ -769,27 +753,11 @@ protected:
         event->accept();
     }
 
-    // 松手：手还在动就顺着滑一段（惯性），停住了松手就只落一次核心。
-    // 惯性 = 同一个动画走更长的一段：OutCubic 的初速度是 3·行程/时长，取行程 = 速度 × 时长 / 3，起步速度恰好接上手的速度，
-    // 然后按曲线减速到停；目标经 glideToView 钳位，撞界就停在界上。
+    // **松手不带惯性**（10-13 用户定：做过一版、实机看过，鼠标上得养成"动着松手"的习惯才有效果，不适合桌面，删了）。
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         dragging_ = false;
-        const QRectF r = plotRect();
-        const bool moving = event->timestamp() - lastMoveMs_ <= kFlingGapMs &&
-                            std::hypot(velPx_.x(), velPx_.y()) >= kFlingMinPxPerSec;
-        if (moving && !r.isEmpty() && !gliding())
-        {
-            const double secs = kFlingMs / 3000.0; // 时长 / 3，单位秒
-            ChartAxis tx = xAxis_;
-            ChartAxis ty = yAxis_;
-            tx.translate(-velPx_.x() * secs * tx.span() / r.width()); // 方向与拖动同式（见 mouseMoveEvent）
-            ty.translate(velPx_.y() * secs * ty.span() / r.height());
-            tx.follow = ty.follow = false;
-            glideToView(tx, ty, /*fling=*/true);
-        }
-        else
-            reconcile(); // 松手再落一次核心（跨度没变 ⇒ 桶长不变，多半只是一次空钳位）
+        reconcile(); // 松手再落一次核心（跨度没变 ⇒ 桶长不变，多半只是一次空钳位）
         event->accept();
     }
 
@@ -893,14 +861,6 @@ private:
     // 过渡中它就是"当前视口"，下一次缩放从它起算（targetX / targetY）。
     static constexpr int kAnimMs = 160;
     QVariantAnimation glide_;
-    // 拖动惯性（松手后顺着手的速度滑行、减速停下，同一个动画走更长的一段；见 mouseReleaseEvent）。
-    // 速度按事件时间戳估（逐步指数平均），不起定时器；松手前停住超过 kFlingGapMs 就不滑。
-    static constexpr int kFlingMs = 800;
-    static constexpr quint64 kFlingGapMs = 80;
-    static constexpr double kFlingMinPxPerSec = 60.0;
-    QPointF velPx_;            // 拖动中的指针速度（像素/秒，指数平均）
-    quint64 lastMoveMs_ = 0;   // 上一次移动的事件时间戳（ms）
-    bool flinging_ = false;    // 正在走的那段是惯性滑行（按下即接住）还是缩放过渡（按下后拖动叠加）
     ChartLabelLayer *labels_ = nullptr; // 子 item，Qt 对象树接管
 };
 
