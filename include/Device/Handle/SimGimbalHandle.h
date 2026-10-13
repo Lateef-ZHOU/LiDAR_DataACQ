@@ -22,7 +22,8 @@
 //   · connLoop 起节拍、跑事件循环：每拍按真实流逝时间推进电机、回报位形；
 //   · connSend（主线程来）把命令经队列投到连接对象上，在句柄线程兑现——电机只听最新一条；connBreak 同路投"退出"。
 //   没有互斥量与条件变量：连接对象的成员只在句柄线程上碰。
-//   · 线协议 SimGimbalWire 只在官邸与本句柄之间：POD 原样拷贝，不复刻任何厂家报文。
+//   · 线协议 SimGimbalWire 只在官邸与本句柄之间：POD 原样拷贝，不是 Pelco-D、不复刻任何厂家报文，**形制照 Pelco-D**
+//     （10-13 用户定）：定位命令只带目标，限速另有速度命令（滑块改了即下发；连接参数带初值），停机 = 目标置空。
 // 不认识设备层：电机的物理住 Algorithm/Sim，起始位形与节拍从连接参数进。回报的到料时刻取本钟的时刻，
 // 仍是"收集器盖章"那一处时间来源。
 // ============================================================
@@ -32,13 +33,14 @@ namespace SimGimbalWire
     {
         enum Kind : int
         {
-            GoTo, // 去目标位形（带两轴限速）
-            Stop  // 抱闸：目标钉在当前位形
+            GoTo,     // 去目标位形（pan / tilt）
+            Stop,     // 停：目标置空，原地不动
+            SetSpeed, // 改两轴限速（limits）
         };
         Kind kind;
         double pan;
         double tilt;
-        MotionLimits limits; // GoTo 的两轴限速
+        MotionLimits limits;
     };
     struct Report
     {
@@ -63,20 +65,26 @@ namespace SimGimbalWire
     }
 } // namespace SimGimbalWire
 
-// 连接参数：电机出生在哪个位形、多久回报一次。
+// 连接参数：电机出生在哪个位形、多久回报一次、出生时的限速。
+// **限速不进同参判断**：它是电机的运行态（此后由速度命令改），只是借连接参数把初值带进句柄线程；拿它比较会让
+// "改了速度再点连接"变成重连、电机被送回出生位形。
 struct SimGimbalParams
 {
     double startPan = 0.0;
     double startTilt = 0.0;
     std::chrono::milliseconds tick{20};
-    [[nodiscard]] bool operator==(const SimGimbalParams &) const = default;
+    MotionLimits limits{0.0, 0.0};
+    [[nodiscard]] bool operator==(const SimGimbalParams &o) const
+    {
+        return startPan == o.startPan && startTilt == o.startTilt && tick == o.tick;
+    }
 };
 
 // 一次连接的状态：住句柄线程的 QObject。成员全部只在句柄线程上碰（命令与停机都经队列投到这里兑现）。
 class SimGimbalConn final : public QObject
 {
 public:
-    explicit SimGimbalConn(const SimGimbalParams &p) : motor(PanTiltModel(p.startPan, p.startTilt)), tick(p.tick) {}
+    explicit SimGimbalConn(const SimGimbalParams &p) : motor(PanTiltModel(p.startPan, p.startTilt), p.limits), tick(p.tick) {}
     GimbalMotion motor;
     const std::chrono::milliseconds tick;
     QTimer timer;                                // 节拍
@@ -140,10 +148,18 @@ private:
         QMetaObject::invokeMethod(
             h.get(),
             [h, c = *cmd] {
-                if (c.kind == SimGimbalWire::Command::GoTo)
-                    h->motor.aim(PanTiltModel(c.pan, c.tilt), c.limits);
-                else
+                switch (c.kind)
+                {
+                case SimGimbalWire::Command::GoTo:
+                    h->motor.aim(PanTiltModel(c.pan, c.tilt));
+                    break;
+                case SimGimbalWire::Command::Stop:
                     h->motor.halt();
+                    break;
+                case SimGimbalWire::Command::SetSpeed:
+                    h->motor.setLimits(c.limits);
+                    break;
+                }
             },
             Qt::QueuedConnection);
         return true;

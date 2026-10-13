@@ -630,7 +630,7 @@ private:
     // ── 设置（值由本类保管）──
     // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域（族基四口），停稳等待是人定的上限，
     // 累积时间取已登记各卡范围的交集（accumMin / accumMax）。
-    static constexpr int kSettleMin = 0, kSettleMax = 600;
+    static constexpr int kSettleMin = 2, kSettleMax = 600; // 下限与斗的驻留下限一致（GMBCollector::kMinHold）
     double elevation_ = 60.0;
     std::array<double, 4> az_{0.0, 90.0, 180.0, 270.0}; // 下标 0~3 即第 1~4 束
     int settle_ = 2;

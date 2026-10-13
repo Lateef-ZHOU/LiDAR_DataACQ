@@ -33,8 +33,8 @@
 // 只认设备族，不认型号。
 //
 // **一条协程，三种走法**（TaskShape）：走法只回答两个问题——下一束是哪一束（nextBeam）、这一束采完发不发
-// 同步位（syncAt）；协程体一份：云台**只在束变了才前往**（到位 = 进容差圈后稳住型号驻留 + 任务页的"停稳等待"，
-// 由斗按单调钟判，10-13 用户定；不再有"到位后再睡 N 秒"那一步）→ **全部采集卡同时开采、全部到齐**
+// 同步位（syncAt）；协程体一份：云台**只在束变了才前往**（到位 = 进容差圈后稳住任务页"停稳等待"那么久，
+// 由斗按单调钟判、下限 2 s，10-13 用户定；不再有"到位后再睡 N 秒"那一步）→ **全部采集卡同时开采、全部到齐**
 // （RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
 //   · 定轴    —— 束永远是 0：到位一次，此后原地连续采集。永不发同步位（一个方位解不出风廓线），整条 run 一个会话；
 //   · 循环四轴 —— 0,1,2,3 循环，同步位打在末束。轮末跨零绕回近一圈；
@@ -74,7 +74,7 @@ public:
     enum class Phase
     {
         Idle,      // 没在跑；或刚开始、还没进内循环（拿锁与逐卡 prepare 那一小段）
-        Moving,    // 云台前往（含进圈后的驻留——型号驻留 + 任务的停稳等待，斗里判）
+        Moving,    // 云台前往（含进圈后的驻留，斗里判）
         Acquiring, // 全部卡同采 → 交付
     };
     Q_ENUM(Phase)
@@ -113,7 +113,7 @@ public:
             showMsg_("目标数与任务形状不符，已拒绝开始");
             return false;
         }
-        RunPlan plan(worldAzimuths, worldElevation, gmb, std::chrono::seconds(settleSec)); // 停稳等待叠进每只斗的驻留
+        RunPlan plan(worldAzimuths, worldElevation, gmb, std::chrono::seconds(settleSec)); // 停稳等待就是每只斗的驻留
         if (!planValid(plan.valid()))
             return false;
         // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定

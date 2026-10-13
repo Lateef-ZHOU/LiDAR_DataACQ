@@ -187,14 +187,14 @@ private:
 
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**。本台的角度定位不带速度字段，故除位形
     // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
-    // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
+    // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、时限；驻留时长是调用方交的。
     [[nodiscard]] std::shared_ptr<GMBCollector>
-    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds extraHold) const override
+    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold) const override
     {
         const SqafMoveMeta meta{.pan = target.pan(), .tilt = target.tilt()};
         if (!SqafVocab::withinTravel(meta))
             return nullptr;
-        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, SqafConfig::settleHold + extraHold,
+        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, hold,
                                               SqafVocab::startOf(meta), SqafVocab::stopOf(),
                                               SqafConfig::expectedDurationMs);
     }

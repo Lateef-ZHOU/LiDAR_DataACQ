@@ -22,7 +22,6 @@ static constexpr double angleTol = 0.05; // TODO[接机]: 待实测调整
 // 进圈之后要在圈里稳住多久才算到位（GMBCollector::settled）。**本台尤其要紧**：这只云台会在目标角附近
 // 极小幅摆动、始终停不住。按驻留计时，摆动只要没出容差圈就不打断计时；实机上若仍判早了，
 // **加长这个数**即可，判据本身不动。
-static constexpr std::chrono::milliseconds settleHold{500}; // TODO[接机]: 按实测抖动幅度与周期调
 
 // ── 单次尝试时限 ────────────────────────────────────────────────────────────
 // **不能照抄 sqaf 的 5000**：本云台俯仰轴上限只有 2°/s（协议 McztVocab::TiltSpeedMax），

@@ -165,11 +165,11 @@ public:
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    // extraHold = 调用方要求的**额外驻留**（任务页的"停稳等待"）：叠在型号自己的驻留上，斗按单调钟判"进圈后稳住
-    // 型号驻留 + 额外驻留"。原来协程里"到位后再睡 N 秒"那一步并进了这里（10-13 用户定：睡眠不如判时长 + N 秒，
-    // 目的一样、少一个等待器，且睡眠期间掉出容差圈也算数）。
+    // hold = **驻留时长**（任务页的"停稳等待"就是它，斗里有下限 GMBCollector::kMinHold）：斗按单调钟判"进圈后稳住这么久"。
+    // 原来协程里"到位后再睡 N 秒"那一步并进了这里（10-13 用户定：睡眠不如判时长，目的一样、少一个等待器，且驻留期间
+    // 掉出容差圈也算数）；型号自己不再有驻留常量。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
-                                                                           const std::chrono::milliseconds extraHold) = 0;
+                                                                           const std::chrono::milliseconds hold) = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，**不造斗**（设备页的"前往世界角"只要位形、直发即可，不需要结果）。
@@ -263,9 +263,9 @@ public:
     // 私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变点**留的，不是给族口留的。
     // 本口不碰几何：世界角 → 位形的换算与安装标定整个在族基 gimbalOf。
     [[nodiscard]] std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
-                                                                   const std::chrono::milliseconds extraHold) final
+                                                                   const std::chrono::milliseconds hold) final
     {
-        return this->makeMoveCollector(target, extraHold);
+        return this->makeMoveCollector(target, hold);
     }
 
 private:
@@ -419,11 +419,11 @@ private:
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返族级收集器份额：官邸把启动 / 停机指令、容差、
-    // 驻留时长（自家 settleHold + 调用方的 extraHold）、时限交给 GMBCollector。
+    // 驻留时长（调用方交的 hold，斗里有下限）、时限交给 GMBCollector。
     // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程返空份额，
     // 而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
     [[nodiscard]] virtual std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target,
-                                                                           const std::chrono::milliseconds extraHold) const = 0;
+                                                                           const std::chrono::milliseconds hold) const = 0;
 
     // ── 型号可变点：族级那几个动作"怎么发"（NVI，私有）──────────────────────────────
     // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，

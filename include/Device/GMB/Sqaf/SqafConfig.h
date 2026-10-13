@@ -39,7 +39,6 @@ namespace SqafConfig {
     static constexpr double angleTol = 0.05;
     // 进圈后要稳住多久才算到位（理由与形制见 GMBCollector 类注）。
     // 本台没有铭辰那种抖动，取与之相同的 500 ms 作起点。TODO: 待调（接机）
-    static constexpr std::chrono::milliseconds settleHold{500};
     static constexpr int expectedDurationMs = 5000; // 超时时限：单次云台动作预期时长上限
 
     // 上行回显间隔：**协议事实**。本台约每秒两次（用户记）。角度图的环长由它与下面的窗宽定。

@@ -9,9 +9,9 @@
 // ============================================================
 // 虚拟云台的宪法常量店 + 运行侧词汇（意图 → 指令）
 //
-// 行程照铭辰（水平整圈带滑环、俯仰 −2°～92°），好让任务计划在真机与虚拟机之间原样互换；速度、判到位的
-// 容差与驻留都是本型号自己的常量，与真机互不抄数。指令就是 SimGimbalWire 的 POD：
-// 启动命令携带目标位形与两轴限速，停机命令把目标钉在当前位形。
+// 行程照铭辰（水平整圈带滑环、俯仰 −2°～92°），好让任务计划在真机与虚拟机之间原样互换；速度与判到位容差是
+// 本型号自己的常量，与真机互不抄数（驻留由任务页交，斗里有下限）。指令就是 SimGimbalWire 的 POD，形制照 Pelco-D：
+// 定位命令只带目标位形，限速另有速度命令（滑块改了即下发），停机命令把目标置空。
 // ============================================================
 namespace SimGimbalConfig
 {
@@ -24,7 +24,6 @@ inline constexpr double tiltSpeedDefault = 20.0; // °/s
 inline constexpr double speedMax = 120.0;
 inline constexpr double speedStep = 0.1;
 inline constexpr double angleTol = 0.05;
-inline constexpr std::chrono::milliseconds settleHold{500};
 inline constexpr int expectedDurationMs = 60000;
 inline constexpr auto uplinkInterval = std::chrono::milliseconds{20};
 inline constexpr auto angleChartWindow = std::chrono::minutes{2};
@@ -37,13 +36,16 @@ namespace SimGimbalVocab
     return p.pan() >= SimGimbalConfig::panMin && p.pan() <= SimGimbalConfig::panMax &&
            p.tilt() >= SimGimbalConfig::tiltMin && p.tilt() <= SimGimbalConfig::tiltMax;
 }
-[[nodiscard]] inline QList<QByteArray> startOf(const PanTiltModel &target, const MotionLimits &limits)
+[[nodiscard]] inline QList<QByteArray> startOf(const PanTiltModel &target)
 {
-    return {SimGimbalWire::encode(
-        SimGimbalWire::Command{SimGimbalWire::Command::GoTo, target.pan(), target.tilt(), limits})};
+    return {SimGimbalWire::encode(SimGimbalWire::Command{SimGimbalWire::Command::GoTo, target.pan(), target.tilt(), {}})};
 }
 [[nodiscard]] inline QList<QByteArray> stopOf()
 {
     return {SimGimbalWire::encode(SimGimbalWire::Command{SimGimbalWire::Command::Stop, 0.0, 0.0, {}})};
+}
+[[nodiscard]] inline QList<QByteArray> speedOf(const MotionLimits &limits)
+{
+    return {SimGimbalWire::encode(SimGimbalWire::Command{SimGimbalWire::Command::SetSpeed, 0.0, 0.0, limits})};
 }
 } // namespace SimGimbalVocab

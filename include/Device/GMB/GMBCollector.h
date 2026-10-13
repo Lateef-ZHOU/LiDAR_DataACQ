@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -46,14 +47,16 @@ class GMBCollector final : public Collector<PanTiltModel>
 {
 public:
     using Clock = std::chrono::steady_clock;
+    static constexpr std::chrono::milliseconds kMinHold{2000}; // 驻留下限：任务页的输入框同此下限，斗再兜一道
 
     // 官邸造斗（族可变点 makeMoveCollector）时交齐一次 run 的全部指示区：目标位形、判到位容差（°）、
-    // **驻留时长**（进圈后要稳住多久才算到位；两台各取自家宪法的 settleHold）、启动 / 停机指令（与设备页
+    // **驻留时长**（进圈后要稳住多久才算到位；任务页的"停稳等待"就是它，本类设下限 kMinHold，收到更短的按下限算
+    // ——10-13 用户定）、启动 / 停机指令（与设备页
     // 直发同一份）、单次尝试时限（ms，非正 = 不设看门狗）。
     // 容差与驻留相邻摆放是有意的：它们是同一条判据的两半（多近算到、待多久算稳），型号调参时一起看。
     GMBCollector(PanTiltModel target, const double tolerance, const std::chrono::milliseconds hold,
                  QList<QByteArray> start, QList<QByteArray> stop, const int timeoutMs)
-        : target_(std::move(target)), tolerance_(tolerance), hold_(hold), start_(std::move(start)),
+        : target_(std::move(target)), tolerance_(tolerance), hold_(std::max(hold, kMinHold)), start_(std::move(start)),
           stop_(std::move(stop)), timeoutMs_(timeoutMs)
     {
     }
@@ -101,7 +104,7 @@ private:
     // 判不判齐由 `settled()` 一处答，本口不答。
     // **不收 at**（形参留空名）：本口量的是**时长**（进容差圈后驻留多久），而 at 是墙钟
     // （system_clock），会被 NTP 回拨——已经停稳的云台不该因为系统对了一次时就重新计时。
-    // 拿 at 换来的那点精度（≤ 一个唤醒间隔，GMBDeviceBase::kPcapReadTimeout）对驻留判据（*Config::settleHold）是噪声，
+    // 拿 at 换来的那点精度（≤ 一个唤醒间隔，GMBDeviceBase::kPcapReadTimeout）对驻留判据（秒级）是噪声，
     // 换掉单调钟的免疫力不划算。判据：**量时长用单调钟，记时刻才用墙钟。**
     void onFeed(const PanTiltModel &sample, RxTime) override
     {
