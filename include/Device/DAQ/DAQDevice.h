@@ -69,14 +69,14 @@ public:
     static constexpr std::chrono::milliseconds kPcapReadTimeout{100};
     static constexpr int kPcapKernelBufferBytes = 4 * 1024 * 1024;
 
-    // ── 绘图显示范围里**与型号无关**的两条：族级常量 ────────
-    // CNR ±25 dB 是物理范围，不随卡变。风羽图环长 = **24 小时 ÷ 平均 20 s 一列**（平均间隔是用户定的；
-    // 一列 = 一次风廓线反演 = 一轮波束）。**时间宽度不确定，确定的是环长**——轮时长随停稳等待 / 累积
-    // 时间变，本数只按平均值预估，实际覆盖多久由图的 boundsX 现问数据。
+    // ── 绘图显示范围里**与型号无关**的几条：族级常量 ────────
+    // CNR ±25 dB 是物理范围，不随卡变。风羽图横轴恒是最近 24 小时（设计窗，图里按它定界）；一列 = 一次风廓线反演 =
+    // 一轮波束，名义 20 s 一列（用户定的平均值；轮时长随停稳等待 / 累积时间变）——环长由图按 1.1 × 窗 ÷ 列距算
+    // （QuickChartItem::kRingOverWindow），比名义快时窗的最左侧露空、慢时环里比窗更老的列看不到。
     static constexpr int kPlt2dCnrMin = -25;
     static constexpr int kPlt2dCnrMax = 25;
-    static constexpr double kBarbWindowSec = 24.0 * 3600.0; // 风羽图的设计时间窗：没数据时横轴从此刻追溯这么宽
-    static constexpr int kBarbMaxColumns = 4320;
+    static constexpr double kBarbWindowSec = 24.0 * 3600.0; // 风羽图的设计时间窗（秒）
+    static constexpr double kBarbColumnSec = 20.0;          // 风羽图的名义列距（秒）
 
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;

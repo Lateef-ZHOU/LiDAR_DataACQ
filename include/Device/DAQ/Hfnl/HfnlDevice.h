@@ -71,9 +71,9 @@ public:
                  HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
           cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist}, HfnlConfig::plt2dWsMin,
                  HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
-          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbWindowSec, DAQDeviceBase::kBarbColumnSec,
                     HfnlConfig::homSpecDbin * HfnlConfig::homDBinDist}},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbWindowSec, DAQDeviceBase::kBarbColumnSec,
                     HfnlConfig::cdlSpecDbin * HfnlConfig::cdlDBinDist}}
     {
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用

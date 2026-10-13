@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 #include <QColor>
+#include <QDateTime>
 #include <QEasingCurve>
 #include <QFont>
 #include <QFontMetricsF>
@@ -238,11 +239,25 @@ class QuickChartItem : public QQuickItem
 {
     Q_OBJECT
 public:
+    // 环容量与设计窗之比（2026-10-13 用户定）：横轴是时间的图，环按名义节拍装 **1.1 个窗**——窗的最左侧才不空。
+    // 回显比名义快时最左侧露空、慢时环里比窗更老的点看不到，都不是错。
+    static constexpr double kRingOverWindow = 1.1;
+
     // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
     // 所以走构造函数当 const 成员。
-    explicit QuickChartItem(const double cellMinPx, const int bandExp, QQuickItem *parent = nullptr)
-        : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1)
+    // windowSec = **横轴的设计窗**（秒）：横轴是时间的图交它，界恒 = 最近这么宽（见 boundsX），出生就按它立起横轴；
+    // 横轴不是时间的图交 0，并自己覆写 boundsX / fullSpanX。
+    explicit QuickChartItem(const double cellMinPx, const int bandExp, const double windowSec, QQuickItem *parent = nullptr)
+        : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1),
+          windowSec_(windowSec > 0.0 ? windowSec : 0.0)
     {
+        if (windowSec_ > 0.0)
+        {
+            // **布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条；有了绘图区第一次重钳就按同一个窗外扩到整桶。
+            const auto [lo, hi] = windowX();
+            xAxis_.lo = lo;
+            xAxis_.hi = hi;
+        }
         setFlag(ItemHasContents, true);
         setAcceptHoverEvents(true);
         setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
@@ -347,6 +362,8 @@ protected:
     // 一个格子至少占多少像素 / 档位带宽 2^bandExp 倍。出生即定（见 ctor）。
     const double cellMinPx_;
     const int bandExp_;
+    // 横轴的设计窗（秒）：横轴是时间的图的界恒 = 最近这么宽（见 boundsX）；0 = 横轴不是时间（剖面图）。出生即定。
+    const double windowSec_;
 
     bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
@@ -383,24 +400,47 @@ protected:
     void dataChanged() { reconcile(); }
 
     // ── 界：**基类不存，现问** ───────────────────────────────────────────────────
-    // 给你这条轴的一个区间，你交回 {界下限, 界上限}。子类握着数据源，而**界是数据范围与桶长的函数、
-    // 桶长又是区间与像素的函数**——它是个函数不是一个事实，谁也不该把它存起来。
+    // 给你这条轴的一个区间，你交回 {界下限, 界上限}。界是范围与桶长的函数、桶长又是区间与像素的函数
+    // ——它是个函数不是一个事实，谁也不该把它存起来。
     // 传进来的不一定是当前区间：缩放时问的是「缩完之后」的那个（见 wheelEvent）。
     //
-    // **纯虚不给默认**：默认实现不管返什么都是静默失败（返 {lo, hi} 就冻住缩放、返无穷就拖得出
-    // 天际），而少写一个编不过。
-    [[nodiscard]] virtual std::pair<double, double> boundsX(double lo, double hi) const = 0;
+    // **横轴是时间的图共用一个实现**（2026-10-13 用户定"一步到位"）：界恒 = [此刻 − 设计窗, 此刻] 外扩到整桶，
+    // **与数据无关**——有没有数据、数据多老都一样；数据的时刻仍只来自盖章，本类只读此刻给轴立框。每次问界读一次
+    // 墙钟（数据更新 / 拉窗 / 滚轮 / 松手），空闲时窗不自己走（用户定：不加节拍）。曾按数据范围定界：只有一个
+    // 图元时范围零宽、界 = 含它的那一个桶、桶长又随视口跨度走，每钳一次缩几十倍，几次之后横轴退化成一个时刻。
+    // 横轴不是时间的图（剖面图）设计窗交 0、自己覆写；纵轴各图范围不同，纯虚不给默认——默认实现不管返什么
+    // 都是静默失败（返 {lo, hi} 就冻住缩放、返无穷就拖得出天际），而少写一个编不过。
+    [[nodiscard]] virtual std::pair<double, double> boundsX(const double lo, const double hi) const
+    {
+        Q_ASSERT(windowSec_ > 0.0); // 横轴不是时间却没覆写：编程错误
+        if (!(hi > lo))
+            return {lo, hi}; // 没布局：界立不住，原样交回
+        const auto [t0, t1] = windowX();
+        return bucketedX(t0, t1, hi - lo);
+    }
     [[nodiscard]] virtual std::pair<double, double> boundsY(double lo, double hi) const = 0;
 
     // ── 跨度上限：**满视口下的界宽** ──────────────────────────────────────────────
-    // 「满视口」= **假定**视口恰等于数据全幅时算出来的界。它只拿来算界宽，绝不真把视口设成它。
-    // 它不看当前区间 ⇒ 数据不更新就恒定 ⇒ 缩放钳位一步到位——这是整套东西不必迭代的全部理由。
+    // 「满视口」= **假定**视口恰等于全幅（时间轴 = 设计窗）时算出来的界。它只拿来算界宽，绝不真把视口设成它。
+    // 它不看当前区间 ⇒ 全幅不变就恒定 ⇒ 缩放钳位一步到位——这是整套东西不必迭代的全部理由。
     //
     // **它和上面那两口是同一个函数在两个跨度上的取值，别合并**：上限要稳（问满视口），位置边框要
     // 跟着缩放变细（问当前区间），否则细缩放后两端会一直挂着粗档的那截空白。
     // 两者在满视口那一点自动对齐：跨度 = 上限时 `bounds*` 交回的正是满视口的界本身。
-    [[nodiscard]] virtual double fullSpanX() const = 0;
+    [[nodiscard]] virtual double fullSpanX() const
+    {
+        Q_ASSERT(windowSec_ > 0.0);
+        const auto [t0, t1] = windowX();
+        return bucketedFullSpanX(t0, t1);
+    }
     [[nodiscard]] virtual double fullSpanY() const = 0;
+
+    // 最近一个设计窗（epoch 秒，与盖章同单位）：横轴的框，此刻锚。
+    [[nodiscard]] std::pair<double, double> windowX() const
+    {
+        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
+        return {now - windowSec_, now};
+    }
 
     // ── 格子该多大：**基类算，子类只说视口里有几个单位** ──────────────────────────────
     // 「一个格子占几个单位」= 把「一个格子至少 cellMinPx 像素」这条**布局**要求，按当前的
@@ -423,9 +463,10 @@ protected:
     //
     // 「报什么范围」与「bin 怎么定」是**两个独立的旋钮**；界变不变，是它们各自变不变的合成：
     //
-    //   轴            范围                bin                    ⇒ 界
-    //   角度图 X      随数据变            随跨度变（1 px 一档）   变
-    //   风羽图 X / Y  随数据变            随跨度变               变
+    //   轴            范围                        bin                    ⇒ 界
+    //   角度图 X      最近一个设计窗（随此刻走）    随跨度变（1 px 一档）   变
+    //   风羽图 X      最近一个设计窗（随此刻走）    随跨度变               变
+    //   风羽图 Y      随数据变                    随跨度变               变
     //   角度图 Y      恒定（0..360°）     恒定（≡ 最小单位）     恒定
     //   剖面图 X / Y  恒定（量程 / 门格） 恒定（≡ 最小单位）     恒定
     //

@@ -57,7 +57,8 @@ public:
     // **距离轴的量程不传**：它由门数与门距推得，本类自己就知道；传进来就是给同一个数开第二本账。
     Wind2DPanel(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
                 const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
-        : rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
+        : SeriesChart(0.0), // 横轴是量程不是时间：设计窗交 0，两根轴的界都自己覆写（见下）
+          rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
     {
         hoverOnY_ = true; // 吸附在距离轴上、画横线
         yOnRight_ = yOnRight;
@@ -71,7 +72,7 @@ public:
             points.append(QPointF(0.0, k + 0.5));
         series_.append(Series{name, color, std::move(points)});
 
-        // 出生即是完整可画的状态（布局之前直写区间，理由同 AngleChartItem 的 ctor）。
+        // 出生即是完整可画的状态（布局之前直写区间：此刻还没有绘图区，走不了 reconcile）。
         // 两根轴的界都恒定（见 boundsX / boundsY），这里摆的就是它们。
         xAxis_.lo = valLo_;
         xAxis_.hi = valHi_;

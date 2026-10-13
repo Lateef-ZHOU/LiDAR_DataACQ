@@ -45,7 +45,11 @@ public:
 
     // **折线族的格子政策：一个像素列**（档位带 [1 px, 2 px)）。整族共用，所以写在这儿
     // 而不是每片叶子各写一遍——叶子只管自己的数据，不管"一根线要占几个像素"。
-    explicit SeriesChart(QQuickItem *parent = nullptr) : QuickChartItem(1.0, 1, parent) {}
+    // windowSec = 横轴设计窗（秒）：时间轴的图交它（角度图）、不是时间的交 0（剖面图），见 QuickChartItem 的 ctor。
+    explicit SeriesChart(const double windowSec, QQuickItem *parent = nullptr)
+        : QuickChartItem(1.0, 1, windowSec, parent)
+    {
+    }
 
 protected:
     QList<Series> series_;

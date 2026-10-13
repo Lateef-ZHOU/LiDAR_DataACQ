@@ -90,9 +90,10 @@ public:
                   -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
                   static_cast<int>(SimCardConfig::geometry.wsAbsMax()), DAQDeviceBase::kPlt2dCnrMin,
                   DAQDeviceBase::kPlt2dCnrMax},
-          barb_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+          barb_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbWindowSec, DAQDeviceBase::kBarbColumnSec,
                  SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}},
-          truth_{{SimCardConfig::geometry.row, DAQDeviceBase::kBarbMaxColumns, DAQDeviceBase::kBarbWindowSec,
+          truth_{{SimCardConfig::geometry.row, SimCardConfig::truthWindowSec,
+                  std::chrono::duration<double>(SimCardConfig::fieldTick).count(),
                   SimCardConfig::geometry.row * SimCardConfig::gateSpacingM}}
     {
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
@@ -307,7 +308,7 @@ private:
     Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
-    WindBarbChart truth_; // 风场真值：每拍一列，与 barb_ 同一张格（门数、环长、设计窗、顶高）
+    WindBarbChart truth_; // 风场真值：每拍一列（1 Hz），设计窗 72 min（SimCardConfig::truthWindowSec）；门数与顶高同 barb_
 
     // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
     WindFieldSource field_;

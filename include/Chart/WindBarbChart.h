@@ -62,10 +62,10 @@
 //   · 桶长的单位是**位置的单位**（秒、米），不是「几列」「几门」：列的间隔不规则（任务停停开开
 //     会留下大洞，按列数分桶会让十小时的停机与一分钟的间隔占一样宽），门的高度差每列不同。
 //
-// 界 = 数据范围外扩到整桶：风羽画在桶心、自己还有宽度，界只到数据端点的话最外侧那根露不全。
-// **横轴的数据范围不足设计窗时向前补足到设计窗、锚在最新列**（2026-10-13 用户定"数据不够窗宽时补足为最长窗"）：
-// 界的跨度于是恒 ≥ 设计窗。没有这一道，只有一列时数据范围是零宽，界 = 含它的那一个桶，而桶长随视口跨度走
-// （桶 ≈ 跨度 / 40）——每钳一次视口就缩成上一次的几十分之一，几次重钳或滚轮之后横轴退化成一个时刻、再也放不开。
+// 界：横轴与数据无关，恒 = 最近一个设计窗外扩到整桶（住基类 QuickChartItem，2026-10-13 用户定"一步到位"）；
+// 纵轴 = 数据范围外扩到整桶。外扩是因为风羽画在桶心、自己还有宽度，界只到数据端点的话最外侧那根露不全。
+// 横轴曾按数据范围定界：只有一列时范围零宽、界 = 含它的那一个桶、桶长又随视口跨度走，每钳一次缩几十倍，几次之后
+// 横轴退化成一个时刻（10-13 实机所见）——界与数据脱钩后这条路不存在。
 // 两根轴都**不设缩放下限**：两根风羽在时间上、高度上能挨多近，事先不知道。
 //
 // 已知的观感代价：纵向放大到桶比门小、且门高差不是桶长的整数倍时，行距不均匀
@@ -89,8 +89,8 @@
 struct WindBarbConfig
 {
     int heightBins;    // H：每列的门数（官邸给，各列相同）
-    int maxColumns;    // W：最大列数（时间窗容量），满则环形覆盖最旧
-    double windowSec;  // 设计时间窗（秒）：没数据时横轴从此刻追溯这么宽
+    double windowSec;  // 设计时间窗（秒）：横轴恒 = 最近这么宽（基类）
+    double columnSec;  // 名义列距（秒）：环长 = 1.1 × 窗 ÷ 它（QuickChartItem::kRingOverWindow），图里算一次
     double maxHeightM; // 设计最大高度（m）= 门数 × 门距：没数据时纵轴 0～它
 };
 
@@ -102,26 +102,25 @@ class WindBarbItem final : public QuickChartItem
     Q_OBJECT
 public:
     // 格子政策（一根风羽的独占方块下限、档位带宽）交给基类，此后本类只问 binX / binY。
-    explicit WindBarbItem(const WindBarbConfig &cfg) : QuickChartItem(kBarbCellMinPx, kBandExp), cfg_(cfg)
+    explicit WindBarbItem(const WindBarbConfig &cfg)
+        : QuickChartItem(kBarbCellMinPx, kBandExp, cfg.windowSec), cfg_(cfg),
+          maxColumns_(static_cast<int>(std::ceil(kRingOverWindow * cfg.windowSec / cfg.columnSec)))
     {
-        xAxis_.title = QStringLiteral("时间");
+        Q_ASSERT(maxColumns_ > 0); // 列距比窗还长：常量写错了，是编程错误
+        xAxis_.title = QStringLiteral("时间"); // 区间由基类按设计窗立起
         yAxis_.title = QStringLiteral("高度 (m)");
-        // 没数据时按**设计最大值**占位（10-09 用户定）：横轴从此刻追溯一个设计窗、纵轴 0～设计最大高度。这是本图
-        // 唯一读墙钟的地方，且只在没数据时——数据一到界只看数据（boundsX / boundsY）。布局之前直写区间，同角度图。
-        const auto [lo, hi] = designWindow();
-        xAxis_.lo = lo;
-        xAxis_.hi = hi;
+        // 没数据时纵轴按**设计最大高度**占位（10-09 用户定）；数据一到纵轴只看数据（boundsY）。布局之前直写区间。
         yAxis_.lo = 0.0;
         yAxis_.hi = cfg_.maxHeightM;
         // 缩放走过渡动画（基类 glideToView，三张图同一套、没有开关），用户实看后定。桶长跨档那一下风羽成对并起来，
         // 确实是硬切；但坐标轴本身是连续滑的，绝大部分视觉变化是渐变，跨档只是其中一瞬。
         // ⚠ 别拿「跨档是硬切」当理由去关它：整个画面一步跳过去更糟。
-        time_.assign(cfg_.maxColumns, 0.0);
-        hMin_.assign(cfg_.maxColumns, 0.0);
-        hMax_.assign(cfg_.maxColumns, 0.0);
-        speed_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins,
+        time_.assign(maxColumns_, 0.0);
+        hMin_.assign(maxColumns_, 0.0);
+        hMax_.assign(maxColumns_, 0.0);
+        speed_.assign(static_cast<size_t>(maxColumns_) * cfg_.heightBins,
                       std::numeric_limits<float>::quiet_NaN());
-        dir_.assign(static_cast<size_t>(cfg_.maxColumns) * cfg_.heightBins, 0.0f);
+        dir_.assign(static_cast<size_t>(maxColumns_) * cfg_.heightBins, 0.0f);
     }
 
     // [主] 追加一列。height/speed/dir 长度须 ≥ H。满则覆盖最旧列。
@@ -141,12 +140,12 @@ public:
             return;
 
         int slot;
-        if (count_ < cfg_.maxColumns)
-            slot = (head_ + count_++) % cfg_.maxColumns; // 未满，尾部追加
+        if (count_ < maxColumns_)
+            slot = (head_ + count_++) % maxColumns_; // 未满，尾部追加
         else
         {
             slot = head_;                          // 满，覆盖最旧列
-            head_ = (head_ + 1) % cfg_.maxColumns; // head 前移
+            head_ = (head_ + 1) % maxColumns_; // head 前移
         }
         time_[slot] = timeKey;
         hMin_[slot] = low;
@@ -165,22 +164,12 @@ protected:
     int drawMarks(QSGNode *clip, int firstIndex, const QRectF &plot) override;
 
 private:
-    // ── 界：数据范围外扩到整桶，两根轴都走基类的共用口 ──────────────────────────────────
+    // ── 纵轴的界：数据范围外扩到整桶（横轴的界住基类：最近一个设计窗，与数据无关）──────────────────
     // 为什么要外扩：风羽画在桶心、自己还有宽度，而桶心可以比最后一个数据点靠外半个桶——界只到
     // 数据端点的话，拖到头也露不全最外侧那根。外扩之后桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶
     // （kBarbFill / 2），够。
     // 桶长按**传进来的那个区间**算：用的就是这一档真正在画的桶长，余量恰好半个桶。
-    // 没布局时界立不住，原样交回；没数据时交设计最大值（横轴从此刻追溯设计窗、纵轴 0～设计最大高度）；
-    // 横轴有数据但不足设计窗时，从最新列向前补足到设计窗（见文件头注）。
-    [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
-    {
-        if (!(hi > lo))
-            return {lo, hi};
-        if (count_ <= 0)
-            return designWindow();
-        const auto [first, last] = extentX();
-        return bucketedX(first, last, hi - lo);
-    }
+    // 没布局时界立不住，原样交回；没数据时交设计最大高度（0～门数 × 门距）。
     [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
         if (!(hi > lo))
@@ -189,30 +178,10 @@ private:
             return {0.0, cfg_.maxHeightM};
         return bucketedY(lowest(), highest(), hi - lo);
     }
-    // 没数据时的占位区间：从此刻追溯一个设计窗（epoch 秒，与数据同单位）。
-    [[nodiscard]] std::pair<double, double> designWindow() const
-    {
-        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-        return {now - cfg_.windowSec, now};
-    }
 
-    // ── 满视口下的界宽：缩放的上限 ───────────────────────────────────────────────────
+    // ── 满视口下的纵向界宽：缩放的上限 ───────────────────────────────────────────────
     // 「满视口」= 假定视口恰等于**数据全幅**时的界。它只看数据与绘图区像素、**不看当前区间**
-    // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位。交 0 = 不设上限（capSpan 会跳过）。
-    [[nodiscard]] double fullSpanX() const override
-    {
-        if (count_ <= 0)
-            return cfg_.windowSec; // 没数据：缩放上限就是设计窗
-        const auto [first, last] = extentX();
-        return bucketedFullSpanX(first, last);
-    }
-    // 横轴的数据范围：最旧列 … 最新列；不足设计窗就从最新列向前补足（界与缩放上限都按它算，两处同一口径）。
-    // **调用前须 count_ > 0。**
-    [[nodiscard]] std::pair<double, double> extentX() const
-    {
-        const double last = time_[slotAt(count_ - 1)];
-        return {std::min(time_[slotAt(0)], last - cfg_.windowSec), last};
-    }
+    // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位。
     [[nodiscard]] double fullSpanY() const override
     {
         return count_ <= 0 ? cfg_.maxHeightM : bucketedFullSpanY(lowest(), highest());
@@ -235,7 +204,7 @@ private:
     }
 
     // 环序下标（0 = 最旧）→ 物理槽号
-    [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % cfg_.maxColumns; }
+    [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % maxColumns_; }
 
     // ── 档位带宽：相邻两档相差 2^kBandExp 倍 ─────────────────────────────────────────
     // 改这一个数，档位间隔、像素带宽、格子数区间**全部自洽地跟着变**，别处不用动：
@@ -282,6 +251,7 @@ private:
     static constexpr double kBarbCellMinPx = kBarbFootprintMinPx / kBarbFill; // ≈ 32.6
 
     WindBarbConfig cfg_;
+    const int maxColumns_; // W：环容量（列）= 1.1 × 设计窗 ÷ 名义列距，构造时算一次
 
     // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据」）。
     std::vector<double> time_; // W    每列时刻（秒）
@@ -535,8 +505,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 //
 // 上层只把它造出来摆位、把 worker 的风廓线信号接到 appendColumn。
 // **没有控件条**：密度由绘图区像素现推（见 kBarbFootprintMinPx）；视图怎么看归手势（滚轮缩放 /
-// 拖动平移 / 双击复位），数据全幅归数据。时间窗、高度范围这类旋钮与手势抢同一份活，还会把全幅
-// 掐短——环里明明存着 24 小时，用户拖两下就以为到头了。
+// 拖动平移 / 双击复位）；横轴恒是最近一个设计窗、纵轴全幅归数据。时间窗、高度范围这类旋钮与手势抢同一份活。
 // ============================================================
 class WindBarbChart final : public QObject
 {
