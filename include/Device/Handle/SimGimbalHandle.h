@@ -1,12 +1,14 @@
 #pragma once
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <type_traits>
 #include <QByteArray>
+#include <QEventLoop>
+#include <QMetaObject>
+#include <QObject>
+#include <QTimer>
 
 #include "Algorithm/Sim/GimbalMotion.h" // 电机：两轴匀速趋近的运动模型
 #include "Device/Base/HandleBase.h"      // Handle<ParamT, ConnT> 连接层契约
@@ -14,10 +16,12 @@
 // ============================================================
 // SimGimbalHandle —— 虚拟云台的"电机 + 收发机"：命令字节进、位形字节出
 //
-// 连接层的一员，与 PcapHandle / SerialHandle 同契约（继承 Handle 模板是 HandleLike 的硬要求）：
-//   · connOpen 造一台电机（GimbalMotion）和一只钟；connLoop 在句柄线程上按节拍推进电机、回报位形；
-//   · connSend 收官邸经 Device::send 下发的命令字节（主线程来），放进受锁的命令槽、叫醒循环——
-//     命令在主线程投递、在句柄线程兑现，这就是"命令响应器"；后来的命令覆盖先来的（电机只听最新）。
+// 连接层的一员，与 PcapHandle / SerialHandle 同契约（继承 Handle 模板是 HandleLike 的硬要求）。
+// **句柄线程跑一个 Qt 事件循环**（10-13 用户定：虚拟设备的线程用事件循环实现，方便）：
+//   · connOpen 在句柄线程里造连接对象（一个 QObject，亲和即句柄线程），电机、节拍定时器、事件循环都在它身上；
+//   · connLoop 起节拍、跑事件循环：每拍按真实流逝时间推进电机、回报位形；
+//   · connSend（主线程来）把命令经队列投到连接对象上，在句柄线程兑现——电机只听最新一条；connBreak 同路投"退出"。
+//   没有互斥量与条件变量：连接对象的成员只在句柄线程上碰。
 //   · 线协议 SimGimbalWire 只在官邸与本句柄之间：POD 原样拷贝，不复刻任何厂家报文。
 // 不认识设备层：电机的物理住 Algorithm/Sim，起始位形与节拍从连接参数进。回报的到料时刻取本钟的时刻，
 // 仍是"收集器盖章"那一处时间来源。
@@ -28,11 +32,11 @@ namespace SimGimbalWire
     {
         enum Kind : int
         {
-            GoTo,
-            Stop
+            GoTo, // 去目标位形（带两轴限速）
+            Stop  // 抱闸：目标钉在当前位形
         };
         Kind kind;
-        double pan;          // GoTo 的目标位形
+        double pan;
         double tilt;
         MotionLimits limits; // GoTo 的两轴限速
     };
@@ -59,7 +63,7 @@ namespace SimGimbalWire
     }
 } // namespace SimGimbalWire
 
-// 连接参数：出生位形与回报节拍。Handle::start 按 != 判"同参重连"，故要可比较。
+// 连接参数：电机出生在哪个位形、多久回报一次。
 struct SimGimbalParams
 {
     double startPan = 0.0;
@@ -68,16 +72,16 @@ struct SimGimbalParams
     [[nodiscard]] bool operator==(const SimGimbalParams &) const = default;
 };
 
-// 一次连接的状态：电机 [仅句柄线程] + 命令槽 [gate]。
-struct SimGimbalConn
+// 一次连接的状态：住句柄线程的 QObject。成员全部只在句柄线程上碰（命令与停机都经队列投到这里兑现）。
+class SimGimbalConn final : public QObject
 {
+public:
     explicit SimGimbalConn(const SimGimbalParams &p) : motor(PanTiltModel(p.startPan, p.startTilt)), tick(p.tick) {}
     GimbalMotion motor;
     const std::chrono::milliseconds tick;
-    std::mutex gate;
-    std::condition_variable wake;
-    std::optional<SimGimbalWire::Command> pending; // 最近一条未兑现的命令
-    bool stopping = false;
+    QTimer timer;                                // 节拍
+    QEventLoop loop;                             // connLoop 跑它；connBreak 让它退出
+    std::chrono::steady_clock::time_point last{}; // 上一拍时刻：电机按真实流逝推进，不假定定时器准点
 };
 
 class SimGimbalHandle final : public Handle<SimGimbalParams, SimGimbalConn>
@@ -85,55 +89,42 @@ class SimGimbalHandle final : public Handle<SimGimbalParams, SimGimbalConn>
     Q_OBJECT // 虚派发信号的 moc 兑现地（同 PcapHandle）
 public:
     using Handle::Handle;
-    ~SimGimbalHandle() override { stop(); } // 对象完整期 join（同 PcapHandle）
+    ~SimGimbalHandle() override { stop(); }
 Q_SIGNALS:
     void connectionChanged(bool connected) override;
 
 private:
-    [[nodiscard]] std::shared_ptr<SimGimbalConn> connOpen(const SimGimbalParams &params) override
+    [[nodiscard]] std::shared_ptr<SimGimbalConn> connOpen(const SimGimbalParams &p) override
     {
-        return std::make_shared<SimGimbalConn>(params);
+        return std::make_shared<SimGimbalConn>(p);
     }
 
-    // 句柄线程的循环：等一拍或等命令，兑现命令，按真实流逝时间推进电机，回报位形。停机票到则干净退出。
+    // 句柄线程：起节拍、跑事件循环直到停机。节拍槽捕获弱份额（连接对象持定时器，定时器持槽，强份额会成环）。
     [[nodiscard]] bool connLoop(std::shared_ptr<SimGimbalConn> conn, Sink sink) override
     {
-        using Clock = std::chrono::steady_clock;
-        auto last = Clock::now();
-        for (;;)
-        {
-            std::optional<SimGimbalWire::Command> cmd;
-            {
-                std::unique_lock lock(conn->gate);
-                conn->wake.wait_for(lock, conn->tick, [&conn] { return conn->stopping || conn->pending; });
-                if (conn->stopping)
-                    return true;
-                cmd.swap(conn->pending);
-            }
-            if (cmd)
-            {
-                if (cmd->kind == SimGimbalWire::Command::GoTo)
-                    conn->motor.aim(PanTiltModel(cmd->pan, cmd->tilt), cmd->limits);
-                else
-                    conn->motor.halt();
-            }
-            const auto now = Clock::now();
-            conn->motor.step(std::chrono::duration<double>(now - last).count());
-            last = now;
-            const PanTiltModel &p = conn->motor.pose();
-            sink(conn, SimGimbalWire::encode(SimGimbalWire::Report{p.pan(), p.tilt()}), std::chrono::system_clock::now());
-        }
+        conn->last = std::chrono::steady_clock::now();
+        QObject::connect(&conn->timer, &QTimer::timeout, conn.get(), [weak = std::weak_ptr(conn), sink] {
+            const auto c = weak.lock();
+            if (!c)
+                return;
+            const auto now = std::chrono::steady_clock::now();
+            c->motor.step(std::chrono::duration<double>(now - c->last).count());
+            c->last = now;
+            const PanTiltModel &p = c->motor.pose();
+            sink(c, SimGimbalWire::encode(SimGimbalWire::Report{p.pan(), p.tilt()}), std::chrono::system_clock::now());
+        });
+        conn->timer.start(conn->tick);
+        conn->loop.exec();
+        conn->timer.stop();
+        return true; // 只有停机会让循环退出：干净退出，不重连
     }
 
+    // 队列投到句柄线程：事件循环还没起来也不丢（排在线程队列里，exec 一开始就处理）。
     void connBreak(std::shared_ptr<SimGimbalConn> h) const override
     {
         if (!h)
             return;
-        {
-            const std::lock_guard lock(h->gate);
-            h->stopping = true;
-        }
-        h->wake.notify_all();
+        QMetaObject::invokeMethod(h.get(), [h] { h->loop.quit(); }, Qt::QueuedConnection);
     }
 
     [[nodiscard]] bool connSend(std::shared_ptr<SimGimbalConn> h, const QByteArray &data) const override
@@ -146,11 +137,15 @@ private:
         const auto cmd = SimGimbalWire::decode<SimGimbalWire::Command>(data);
         if (!cmd)
             return false; // 不是本线协议的命令：拒发
-        {
-            const std::lock_guard lock(h->gate);
-            h->pending = cmd;
-        }
-        h->wake.notify_all();
+        QMetaObject::invokeMethod(
+            h.get(),
+            [h, c = *cmd] {
+                if (c.kind == SimGimbalWire::Command::GoTo)
+                    h->motor.aim(PanTiltModel(c.pan, c.tilt), c.limits);
+                else
+                    h->motor.halt();
+            },
+            Qt::QueuedConnection);
         return true;
     }
 

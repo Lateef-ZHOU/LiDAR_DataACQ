@@ -1,7 +1,7 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -29,8 +29,9 @@
 //   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，页面选一台，连接时把"此刻的世界指向"
 //     的问口做成交给句柄；采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。
 //   · **场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
-//     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。页面改一次就把整份快照
-//     写进一只带锁的盒子，句柄采样时经问口取（盒子以份额交给句柄的闭包，跨线程保活）。
+//     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。页面改一次就生成一张
+//     **const 快照**换上去（原子指针，无锁），句柄采样时经问口取当下那张的份额——拿到即是某一时刻的定格（用户定）。
+//     指针槽以份额交给句柄的闭包，跨线程保活。
 // ============================================================
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
@@ -86,7 +87,8 @@ public:
         for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
             if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
                 mount_ = i;
-        box_ = std::make_shared<SceneBox>(buildScene());
+        slot_ = std::make_shared<SceneSlot>();
+        publishScene();
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &SimCardWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
@@ -94,7 +96,7 @@ public:
         connect(&w, &SimCardWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
         connect(&field_, &WindFieldSource::changed, this, &SimCardDevice::onFieldChanged);
     }
-    // 先停句柄：它的采样线程会经问口回到场景盒子（份额，本就安全）与所架的云台（装配根的成员，活得比本类长），
+    // 先停句柄：它的采样线程会经问口回到场景指针槽（份额，本就安全）与所架的云台（装配根的成员，活得比本类长），
     // 但本类的成员死之前把线程停掉才是确定性的；随后拆测试协程、停 worker 线程，与国耀卡同序。
     ~SimCardDevice() override
     {
@@ -184,7 +186,8 @@ public:
 
 public Q_SLOTS:
     // 连接 = 把卡架到选中的云台上、起采样器。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，且本类
-    // 析构先停句柄）；场景的问口捕获盒子的份额。已连着同一台则 open 返假（Handle::start 的门卫），记一条。
+    // 析构先停句柄）；场景的问口捕获指针槽的份额，取当下那张 const 快照。已连着同一台则 open 返假（Handle::start 的
+    // 门卫），记一条。
     void onConnect()
     {
         if (mounts_.empty())
@@ -196,10 +199,7 @@ public Q_SLOTS:
         SimCardParams p;
         p.mount = g.device().objectName();
         p.worldPose = [&g] { return g.currentWorld(); };
-        p.scene = [box = box_] {
-            const std::lock_guard lock(box->gate);
-            return box->scene;
-        };
+        p.scene = [slot = slot_] { return slot->current.load(); };
         if (!open(p))
             log().post(QStringLiteral("虚拟采集卡已在运行"));
     }
@@ -208,12 +208,10 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
-    // 场景盒子：页面写、句柄线程读，一把锁；以份额交给句柄的闭包。
-    struct SceneBox
+    // 场景指针槽：页面换张（store），句柄线程取份额（load），原子、无锁；槽以份额交给句柄的闭包。
+    struct SceneSlot
     {
-        explicit SceneBox(SimScene s) : scene(std::move(s)) {}
-        std::mutex gate;
-        SimScene scene;
+        std::atomic<std::shared_ptr<const SimScene>> current;
     };
 
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
@@ -244,11 +242,7 @@ private:
     {
         return {field_.field(), det_, penaltyDb(), SimCardConfig::framesPerSec, seed_};
     }
-    void publishScene()
-    {
-        const std::lock_guard lock(box_->gate);
-        box_->scene = buildScene();
-    }
+    void publishScene() { slot_->current.store(std::make_shared<const SimScene>(buildScene())); }
     void assignScene(double &slot, const double v, const QString &what)
     {
         if (slot == v)
@@ -285,11 +279,11 @@ private:
     Wind2DChart wind2D_;
     WindBarbChart barb_;
 
-    // ── 场景（页面编辑的那一份）与交给句柄的盒子 ──
+    // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
     WindFieldSource field_;
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};
     LidarForward::Degradation deg_ = defaultDegradation();
     unsigned seed_ = SimCardConfig::seedDefault;
-    std::shared_ptr<SceneBox> box_;
+    std::shared_ptr<SceneSlot> slot_;
 };

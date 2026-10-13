@@ -1,17 +1,19 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <random>
 #include <type_traits>
 #include <QByteArray>
+#include <QEventLoop>
+#include <QMetaObject>
+#include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QtGlobal>
 
 #include "Algorithm/Geometry/GimbalModel.h" // WorldModel（采样时现问的指向）
@@ -25,11 +27,14 @@
 // 真卡的硬件在累积期间自己攒谱、攒够一帧吐出来；软件不知道它此刻指向哪儿——望远镜架在云台上，那是物理的事，
 // 不经任务链。虚拟卡照这个样子做（10-09 用户定）：
 //   · 连接 = 把卡架到一台云台上。连接参数带两个问口：此刻的世界指向（官邸从所选云台做成，句柄不认识设备层）
-//     与此刻的场景（风场 / 探测器 / 环境折减 / 种子，页面改了下一帧就按新的）。
+//     与此刻的场景（风场 / 探测器 / 环境折减 / 种子）——场景是 **const 快照**：页面改一次就生成一张新的，采样时
+//     取当下那张的份额，拿到即是某一时刻的定格（用户定）。
 //   · 收到累积命令后计时，到点**现问指向、现问场景、现合成一帧谱**，按真卡的载荷形制（行主序 quint16 计数）吐出
 //     字节。没有指向（云台没连上 / 还没有回报）就采不了：记一条、不吐帧，这次采集由看门狗判败。
 //   · 单卡测试时软件照样不知道这一帧是哪个角度下采的（consume 的 pose 为空），但谱本身是按那一刻的真实指向
 //     合成的——与真卡一致。
+// **句柄线程跑一个 Qt 事件循环**（10-13 用户定）：累积到点是一只单发 QTimer，命令经队列投到连接对象上兑现，
+// 仿真算法在句柄线程上跑，不压主线程；没有互斥量与条件变量。
 // 线协议 SimCardWire 只在官邸、收集器与本句柄之间：POD 原样拷贝，不复刻 UDP 分包。到料时刻取本钟的时刻。
 // ============================================================
 namespace SimCardWire
@@ -62,7 +67,7 @@ namespace SimCardWire
     }
 } // namespace SimCardWire
 
-// 场景：合成一帧所需的全部输入（累积秒数来自命令、指向来自云台，不在其列）。官邸按页面现状做成，经问口交来。
+// 场景：合成一帧所需的全部输入（累积秒数来自命令、指向来自云台，不在其列）。官邸按页面现状生成，生成即 const。
 struct SimScene
 {
     WindField field;
@@ -76,24 +81,20 @@ struct SimScene
 struct SimCardParams
 {
     QString mount;
-    std::function<std::optional<WorldModel>()> worldPose; // 此刻的世界指向，空 = 没有
-    std::function<SimScene()> scene;                      // 此刻的场景
+    std::function<std::optional<WorldModel>()> worldPose;    // 此刻的世界指向，空 = 没有
+    std::function<std::shared_ptr<const SimScene>()> scene; // 此刻的场景快照，空 = 没有
     [[nodiscard]] bool operator==(const SimCardParams &o) const { return mount == o.mount; }
 };
 
-// 一次连接的状态：命令槽 [gate]，计时与随机源 [仅句柄线程]。
-struct SimCardConn
+// 一次连接的状态：住句柄线程的 QObject。成员全部只在句柄线程上碰（命令与停机都经队列投到这里兑现）。
+class SimCardConn final : public QObject
 {
-    using Clock = std::chrono::steady_clock;
-    explicit SimCardConn(const SimCardParams &p) : params(p) {}
+public:
+    explicit SimCardConn(const SimCardParams &p) : params(p) { due.setSingleShot(true); }
     const SimCardParams params;
-    std::mutex gate;
-    std::condition_variable wake;
-    std::optional<SimCardWire::Command> pending;
-    bool stopping = false;
-    bool accumulating = false;
+    QTimer due;      // 累积到点（单发）
+    QEventLoop loop; // connLoop 跑它；connBreak 让它退出
     int accumSec = 0;
-    Clock::time_point due{};
     std::mt19937 rng;               // 种子由场景给，变了就重播
     std::optional<unsigned> seeded; // 上次播下的种子
 };
@@ -113,70 +114,49 @@ private:
         return std::make_shared<SimCardConn>(p);
     }
 
-    // 句柄线程的循环：没在累积就等命令；在累积就等到点或等命令。到点采一帧。停机票到则干净退出。
+    // 句柄线程：跑事件循环直到停机；到点采一帧。到点槽捕获弱份额（连接对象持定时器，定时器持槽，强份额会成环）。
     [[nodiscard]] bool connLoop(std::shared_ptr<SimCardConn> conn, Sink sink) override
     {
-        for (;;)
-        {
-            std::optional<SimCardWire::Command> cmd;
-            {
-                std::unique_lock lock(conn->gate);
-                const auto ready = [&conn] { return conn->stopping || conn->pending; };
-                if (conn->accumulating)
-                    conn->wake.wait_until(lock, conn->due, ready);
-                else
-                    conn->wake.wait(lock, ready);
-                if (conn->stopping)
-                    return true;
-                cmd.swap(conn->pending);
-            }
-            if (cmd)
-            {
-                conn->accumulating = cmd->kind == SimCardWire::Command::Accumulate;
-                conn->accumSec = cmd->accumSec;
-                conn->due = SimCardConn::Clock::now() + std::chrono::seconds(cmd->accumSec);
-            }
-            if (conn->accumulating && SimCardConn::Clock::now() >= conn->due)
-            {
-                conn->accumulating = false; // 一条命令一帧
-                sample(*conn, conn, sink);
-            }
-        }
+        QObject::connect(&conn->due, &QTimer::timeout, conn.get(), [this, weak = std::weak_ptr(conn), sink] {
+            if (const auto c = weak.lock())
+                sample(c, sink);
+        });
+        conn->loop.exec();
+        conn->due.stop();
+        return true; // 只有停机会让循环退出：干净退出，不重连
     }
 
     // [句柄线程] 到点采样：现问指向与场景，合成一帧，按真卡载荷形制吐出。
-    void sample(SimCardConn &c, const std::shared_ptr<SimCardConn> &self, const Sink &sink) const
+    void sample(const std::shared_ptr<SimCardConn> &c, const Sink &sink) const
     {
-        const auto pose = c.params.worldPose ? c.params.worldPose() : std::nullopt;
-        if (!pose || !c.params.scene)
+        const auto pose = c->params.worldPose ? c->params.worldPose() : std::nullopt;
+        const auto scene = c->params.scene ? c->params.scene() : nullptr;
+        if (!pose || !scene)
         {
             log_.post(QStringLiteral("虚拟采集卡：云台没有指向，这一帧采不了"));
             return;
         }
-        SimScene s = c.params.scene();
-        if (!c.seeded || *c.seeded != s.seed)
+        if (!c->seeded || *c->seeded != scene->seed)
         {
-            c.rng.seed(s.seed);
-            c.seeded = s.seed;
+            c->rng.seed(scene->seed);
+            c->seeded = scene->seed;
         }
-        s.detector.accumFrames = c.accumSec * s.framesPerSec;
-        const auto counts = LidarForward::synthesize(s.detector, s.penaltyDb, s.field, *pose, c.rng);
+        LidarForward::Detector det = scene->detector;
+        det.accumFrames = c->accumSec * scene->framesPerSec;
+        const auto counts = LidarForward::synthesize(det, scene->penaltyDb, scene->field, *pose, c->rng);
         QByteArray frame(static_cast<qsizetype>(counts.size()) * static_cast<qsizetype>(sizeof(quint16)), Qt::Uninitialized);
         auto *out = reinterpret_cast<quint16 *>(frame.data());
         for (std::size_t i = 0; i < counts.size(); ++i)
             out[i] = static_cast<quint16>(std::min<std::uint64_t>(counts[i], 65535));
-        sink(self, frame, std::chrono::system_clock::now());
+        sink(c, frame, std::chrono::system_clock::now());
     }
 
+    // 队列投到句柄线程：事件循环还没起来也不丢（排在线程队列里，exec 一开始就处理）。
     void connBreak(std::shared_ptr<SimCardConn> h) const override
     {
         if (!h)
             return;
-        {
-            const std::lock_guard lock(h->gate);
-            h->stopping = true;
-        }
-        h->wake.notify_all();
+        QMetaObject::invokeMethod(h.get(), [h] { h->loop.quit(); }, Qt::QueuedConnection);
     }
 
     [[nodiscard]] bool connSend(std::shared_ptr<SimCardConn> h, const QByteArray &data) const override
@@ -189,11 +169,18 @@ private:
         const auto cmd = SimCardWire::decode<SimCardWire::Command>(data);
         if (!cmd)
             return false; // 不是本线协议的命令：拒发
-        {
-            const std::lock_guard lock(h->gate);
-            h->pending = cmd;
-        }
-        h->wake.notify_all();
+        QMetaObject::invokeMethod(
+            h.get(),
+            [h, c = *cmd] {
+                if (c.kind == SimCardWire::Command::Accumulate)
+                {
+                    h->accumSec = c.accumSec;
+                    h->due.start(c.accumSec * 1000); // 一条命令一帧；再来一条就重新计时
+                }
+                else
+                    h->due.stop();
+            },
+            Qt::QueuedConnection);
         return true;
     }
 
