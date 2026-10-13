@@ -141,9 +141,12 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   族的常态灶）。虚拟云台的线协议是自家 POD、不是 Pelco-D，但**形制照 Pelco-D**（10-13 用户定）：定位命令只带目标，限速另有
   速度命令（滑块改了、连着就下发；连接参数带初值且不进同参判断），停机 = 目标置空。虚拟卡的连接 = 选云台 + 风场源。虚拟卡按**国耀 450×200** 的几何合成，
   复用它的收集器 / worker 尾巴 / 常量；官邸与句柄之间的私有协议只是"启动命令携带目标位形或累积时长"，不复刻厂家报文。
-- **Algorithm/Sim 已落地**（`WindField` / `LidarForward` / `GimbalMotion`，探针验过）：风场定常、水平均匀、按高度分层，
+- **Algorithm/Sim 已落地**（`WindField` / `LidarForward` / `GimbalMotion`，探针验过）：风场水平均匀、按高度分层，
   层间按 ENU 分量线性插值（匀强 / 线性剪切 / 分层三个具名构造口；风向是气象来向，u = −s·sin dir、v = −s·cos dir，
-  与 WindProfile 的 hDir 互逆）。正向模型逐门：R = rangeOf(k)、z = R·sin el、d 同设计矩阵那一行、v_r = wind(z)·d；
+  与 WindProfile 的 hDir 互逆；`layerAt` 是 windAt 的逆）。**`WindField` 是一张定格，时域变化住 `WindFieldSource`**（10-13 用户定
+  "加几个典型类型"）：四型——定常 / 周期摆动（正弦，幅值 + 周期）/ 线性过渡（一段时长内线性到新值后保持）/ 随机起伏（六谐波叠加、
+  周期自时间尺度起按 √2 递增、相位由页面那一个随机种子定，(种子, 时刻) 的纯函数、不留状态），都作用在地面值上整列同步、剪切梯度
+  不变；时域零点 = 上一次改动那一刻（任一参数改了都重算，单调钟盖章），官邸的节拍把 now 与种子交进 `field(now, seed)`。正向模型逐门：R = rangeOf(k)、z = R·sin el、d 同设计矩阵那一行、v_r = wind(z)·d；
   频点 x₀ = (v_r − intercept)/slope；谱 = 噪声底 + 高斯峰，A 由目标 CNR 按 RadialWind 的定义反解；噪声 1/√N 乘性；
   CNR(R) = 1 km 处的值 − 20·lg(R/1km) − 双程消光 + 近场重叠函数 10·lg(1 − e^{−(R/R_ov)²}) − 环境折减
   （没有重叠函数近场谱峰会顶到 16 位计数上限，探针实测）。环境折减 = 温度在舒适区外每度折若干 dB，**声明了假设的模型，
@@ -164,7 +167,7 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   逐段合成求和，真卡本就是逐帧累加），用户提的阻塞式多次取样、按时间戳加权两案嫌复杂，先记着。**场景不是设备设置**
   （用户定口径：真机跑着大气也在变）：改了不验锁、不发 taskSettingChanged。单卡测试 pose 为空：谱按所架云台那一刻的指向合成，
   进风廓线环记空（族级口径）。DeviceHub 挂七台：云台 {视强, 铭辰, 虚拟}、采集卡 {国实, 国耀 450, 国耀 640, 虚拟}。
-- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，build 在 %TEMP%\lidar_sp_build，三个目标）：`sim_probe` 四束合成 → 真反演 →
+- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，build 在 %TEMP%\lidar_sp_build，四个目标）：`field_probe` 风场源时域四型按已知时刻与解析式比（周期 / 过渡 / 剪切叠加 / 起伏的均值与标准差、复现性）；`sim_probe` 四束合成 → 真反演 →
   与真值比；`handle_probe` 两个句柄的命令响应与节拍；`chain_probe` **两台虚拟官邸 + 真 AcqTask 联跑**（离屏，循环四轴
   0/90/180/270°、高度角 60°，落盘到临时目录后读 Windprofile/SIM_*.txt 与真值逐门比，顺带数 Rawspec / Radialwind 文件、查
   Vrsim/CNRsim 键名；参数 `<秒数> <累积秒>`，跑前 PATH 加 Qt / VTK / libserialport / System32\Npcap 的 bin）。
@@ -175,12 +178,12 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   3960 m → 2400 m。**已知**：反演链对纯噪声门不设 CNR 门限，远端门会给出荒唐值（真机同理），待裁定要不要在 RadialWind 加门限。
 - **离屏冒烟的 PATH**（10-09 实测）：exe 直接依赖 wpcap.dll（在 `C:\Windows\System32\Npcap`，不在默认 PATH）与 libserialport，
   缺一个就 STATUS_DLL_NOT_FOUND（退出码 −1073741515）且 stderr 全空；`build/run_LiDAR_DataACQ.cmd` 只挂 CMAKE_PREFIX_PATH 下的 bin。
-- **格式说明已写**（`docs/sim/数据格式说明.md`，v0.1）：按总体开发文档模板 8.1.X 的条目格式，四组输入（SIM-IN-01～04）、
+- **格式说明已写**（`docs/sim/数据格式说明.md`，v0.2，10-13 加时域字段）：按总体开发文档模板 8.1.X 的条目格式，四组输入（SIM-IN-01～04）、
   三类输出（SIM-OUT-01～03）、命名规则、正常 / 异常样例、精度表；样例数据一套在
   `C:\Users\lateef_zhou\Downloads\LiDAR_DataACQ\数字样机数据样例\`（chain_probe 第三参给目录即落到那儿且不删）。
   写它时顺手修了一处主线 bug：`toQDateTime` 用的 `fromStdTimePoint` 交出的是 UTC 表示，落盘文件名与 JSON 时刻曾比会话目录
   （本机时区）早 8 小时，现统一本机时区（时刻本身不变，只换表示；真卡同受益）。
-- **框架文档已写**（`docs/sim/数字样机框架文档.md`，v0.1）：目的与边界（交付 / 另议表）、链路图、六要素（设计文档 3.3）、
+- **框架文档已写**（`docs/sim/数字样机框架文档.md`，v0.2，10-13 加时域与第四张图）：目的与边界（交付 / 另议表）、链路图、六要素（设计文档 3.3）、
   组成与模型（风场 / 云台 / 探测器 / 处理链）与简化假设清单（含细化路径）、软件实现（开发文档 3.3.X：对象类表、行为与状态、
   关键代码、实现状态）、输入输出一览、三级探针验证结果、敏感性与适用范围、边界与后续（Docker 要无界面入口 + Linux 构建且
   镜像不带 Npcap；平台接口报文化；标定回填；环境模型实测；CNR 门限待裁定）。

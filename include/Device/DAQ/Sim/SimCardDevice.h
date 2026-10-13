@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -33,7 +34,7 @@
 // 多出来的是两样：
 //   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，页面选一台，连接时把"此刻的世界指向"
 //     的问口做成交给句柄；采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。
-//   · **场景**：风场（WindFieldSource，页面编辑它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
+//   · **场景**：风场（WindFieldSource，页面编辑它，时域变化住它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
 //     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。**官邸按节拍出场景**
 //     （10-13 用户定）：每拍从页面现状生成一张 **const 快照**换上去（原子指针，无锁），同一拍的风场再按门距竖直取样
 //     追进「风场真值」风羽图一列——图上最新那列就是句柄下次采样问到的风场（所见即源）。句柄采样时经问口取当下那张
@@ -271,7 +272,7 @@ private:
     void onTick()
     {
         const QDateTime now = QDateTime::currentDateTime();
-        const WindField field = field_.field();
+        const WindField field = field_.field(std::chrono::steady_clock::now(), seed_); // 时域按单调钟、起伏按页面的种子
         slot_->current.store(
             std::make_shared<const SimScene>(SimScene{field, det_, penaltyDb(), SimCardConfig::framesPerSec, seed_}));
         const int rows = SimCardConfig::geometry.row;

@@ -2,7 +2,8 @@
 //
 // 云台只在按「连接」那一刻生效（架上去就不动了，换一台要重连）；风场住 device.field（WindFieldSource，
 // C++ 持值），这里只是它的壳，改了下一拍进场景——之后的帧按新风场合成、「风场真值」图跟着变，任务跑着也能改
-// （场景不是设备设置）。
+// （场景不是设备设置）。风场分两根轴：竖直结构（匀强 / 线性剪切）与时域变化（定常 / 周期摆动 / 线性过渡 / 随机起伏），
+// 时域作用在地面值上、整列同步；改任一项都从此刻重新起算。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -79,8 +80,82 @@ Section {
                         onCommitted: function (v) { root.device.field.top = v } }
         }
     }
+
+    FieldRow {
+        label: qsTr("时域变化")
+        ChoiceField { Layout.fillWidth: true
+                      model: root.device.field.temporalKinds
+                      value: root.device.field.temporal
+                      onCommitted: function (i) { root.device.field.temporal = i } }
+    }
+    // 周期摆动：风速、风向围绕上面的地面值按正弦摆；阵风与日变化只差周期。
+    FieldStrip {
+        visible: root.device.field.temporal === 1
+        FieldStrip.Col {
+            label: qsTr("风速幅值（m/s）")
+            RealField { Layout.fillWidth: true; decimals: 1; minimum: 0; maximum: 50
+                        value: root.device.field.swingSpeed
+                        onCommitted: function (v) { root.device.field.swingSpeed = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("风向幅值（°）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: 0; maximum: 180
+                        value: root.device.field.swingDirection
+                        onCommitted: function (v) { root.device.field.swingDirection = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("周期（s）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: 1; maximum: 86400
+                        value: root.device.field.period
+                        onCommitted: function (v) { root.device.field.period = v } }
+        }
+    }
+    // 线性过渡：从改动那一刻起，在过渡时长内线性变到「地面值 + 变化量」然后保持（锋面过境）。
+    FieldStrip {
+        visible: root.device.field.temporal === 2
+        FieldStrip.Col {
+            label: qsTr("风速变化量（m/s）")
+            RealField { Layout.fillWidth: true; decimals: 1; minimum: -50; maximum: 50
+                        value: root.device.field.rampSpeed
+                        onCommitted: function (v) { root.device.field.rampSpeed = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("风向变化量（°）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: -180; maximum: 180
+                        value: root.device.field.rampDirection
+                        onCommitted: function (v) { root.device.field.rampDirection = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("过渡时长（s）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: 1; maximum: 86400
+                        value: root.device.field.rampDuration
+                        onCommitted: function (v) { root.device.field.rampDuration = v } }
+        }
+    }
+    // 随机起伏：谐波叠加，相位由「设备控制」分区的随机种子定，同一种子同一时刻同一个风。
+    FieldStrip {
+        visible: root.device.field.temporal === 3
+        FieldStrip.Col {
+            label: qsTr("风速起伏（σ，m/s）")
+            RealField { Layout.fillWidth: true; decimals: 1; minimum: 0; maximum: 20
+                        value: root.device.field.gustSpeed
+                        onCommitted: function (v) { root.device.field.gustSpeed = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("风向起伏（σ，°）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: 0; maximum: 90
+                        value: root.device.field.gustDirection
+                        onCommitted: function (v) { root.device.field.gustDirection = v } }
+        }
+        FieldStrip.Col {
+            label: qsTr("时间尺度（s）")
+            RealField { Layout.fillWidth: true; decimals: 0; minimum: 1; maximum: 3600
+                        value: root.device.field.gustScale
+                        onCommitted: function (v) { root.device.field.gustScale = v } }
+        }
+    }
     Label {
-        text: qsTr("定常、水平均匀，只随高度变；同一高度上各束看到同一个风，反演误差因此可知。")
+        text: qsTr("水平均匀、只随高度变，时域变化整列同步。定常时各束看到同一个风、反演误差只来自噪声；时域变化时各束采于不同时刻，差异进入反演。")
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap
