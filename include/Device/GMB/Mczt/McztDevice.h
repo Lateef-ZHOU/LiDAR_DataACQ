@@ -135,13 +135,13 @@ private:
     // 俯仰 −2°~+92°、速度 0~上限），越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
     // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
     [[nodiscard]] std::shared_ptr<GMBCollector>
-    makeMoveCollector(const PanTiltModel &target) const override
+    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds extraHold) const override
     {
         const auto pan = McztPanMeta::position(target.pan(), panSpeed_);
         const auto tilt = McztTiltMeta::position(target.tilt(), tiltSpeed_);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<GMBCollector>(target, McztConfig::angleTol, McztConfig::settleHold,
+        return std::make_shared<GMBCollector>(target, McztConfig::angleTol, McztConfig::settleHold + extraHold,
                                               McztVocab::startOf(pan, tilt), McztVocab::stopOf(),
                                               McztConfig::expectedDurationMs);
     }

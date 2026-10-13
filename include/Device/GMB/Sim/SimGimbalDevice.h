@@ -99,11 +99,12 @@ private:
     }
     [[nodiscard]] MotionLimits limits() const noexcept { return {panSpeed_, tiltSpeed_}; }
 
-    [[nodiscard]] std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target) const override
+    [[nodiscard]] std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target,
+                                                                  const std::chrono::milliseconds extraHold) const override
     {
         if (!SimGimbalVocab::withinTravel(target)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<GMBCollector>(target, SimGimbalConfig::angleTol, SimGimbalConfig::settleHold,
+        return std::make_shared<GMBCollector>(target, SimGimbalConfig::angleTol, SimGimbalConfig::settleHold + extraHold,
                                               SimGimbalVocab::startOf(target, limits()), SimGimbalVocab::stopOf(),
                                               SimGimbalConfig::expectedDurationMs);
     }

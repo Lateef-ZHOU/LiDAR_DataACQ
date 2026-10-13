@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <utility>
 #include <QList>
@@ -42,8 +43,9 @@ namespace RunPlanDetail
     // 设备族口收得下的形状，剩下的全是设备族的事。每束都算到底、不在第一个失败处停：预览要逐束标出
     // 哪一束够不着。
     // **收非 const 引用**：造斗不是只读动作（族口 `collectorFor` 要读官邸的可变出生属性）。
+    // extraHold = 任务页的"停稳等待"：交给族口 collectorFor，叠在型号驻留上一起判到位。
     [[nodiscard]] inline QList<Beam> layout(const QVector<double> &worldAzimuths, const double worldElevation,
-                                            GMBDeviceBase &gmb)
+                                            GMBDeviceBase &gmb, const std::chrono::milliseconds extraHold)
     {
         QList<Beam> beams; // 按 UI 输入的先后 = 行进顺序（人工排）
         beams.reserve(worldAzimuths.size());
@@ -51,7 +53,7 @@ namespace RunPlanDetail
         {
             Beam beam;
             beam.config = gmb.gimbalOf(WorldModel(az, worldElevation)); // 世界角 → 位形
-            beam.collector = gmb.collectorFor(beam.config);             // 位形 → 斗（超行程 → 空斗）
+            beam.collector = gmb.collectorFor(beam.config, extraHold);  // 位形 → 斗（超行程 → 空斗）
             beams.push_back(std::move(beam));
         }
         return beams;
@@ -68,9 +70,10 @@ namespace RunPlanDetail
 class RunPlan final
 {
 public:
-    RunPlan(const QVector<double> &worldAzimuths, const double worldElevation, GMBDeviceBase &gmb)
+    RunPlan(const QVector<double> &worldAzimuths, const double worldElevation, GMBDeviceBase &gmb,
+            const std::chrono::milliseconds extraHold)
     {
-        auto beams = RunPlanDetail::layout(worldAzimuths, worldElevation, gmb);
+        auto beams = RunPlanDetail::layout(worldAzimuths, worldElevation, gmb, extraHold);
         if (!RunPlanDetail::complete(beams))
             return; // 任一束造不出 → 无效
         for (auto &beam : beams)

@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -336,7 +337,7 @@ private Q_SLOTS:
         const double el = elevation_;
 
         // 与计划同一段代码：世界角 → 位形 → 斗，逐束（RunPlanDetail::layout）。
-        const auto beams = RunPlanDetail::layout(azimuthList(), el, gmb);
+        const auto beams = RunPlanDetail::layout(azimuthList(), el, gmb, std::chrono::seconds(settle_));
         for (int i = 0; i < n; ++i)
         {
             azimuthValues_ << az_[i];
@@ -557,8 +558,6 @@ private:
         {
         case AcqTask::Phase::Moving:
             return QStringLiteral("云台前往");
-        case AcqTask::Phase::Settling:
-            return QStringLiteral("等待停稳");
         case AcqTask::Phase::Acquiring:
             return QStringLiteral("采集中");
         case AcqTask::Phase::Idle:

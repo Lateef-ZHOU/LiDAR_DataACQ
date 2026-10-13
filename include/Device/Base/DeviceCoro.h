@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 #include <QString>
-#include <QTimer>
 
 #include "Device/Base/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
 #include "Device/Base/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
@@ -190,13 +189,13 @@ private:
     const std::coroutine_handle<promise_type> h_; // 构造即持活帧，终身不换手
 };
 
-// ── **真等待器两家**（SleepAwaiter / RunAwaiter）同出一门（AwaiterBase），各写一个
-//    onSuspend 钩子即成。共同形状（约定）：
+// ── **真等待器只剩 RunAwaiter**（10-13 删 SleepAwaiter：任务"到位后再睡 N 秒"并进了云台斗的驻留——睡眠不如判时长，
+//    目的一样、少一个等待器）。它从 AwaiterBase 出，写一个 onSuspend 钩子即成。形状（约定）：
 //    · await_ready 恒 false——完成通道唯一，"本就无等待"走 await_suspend 返 false 支；
 //    · one-shot 门 = 组合里的续体槽（exchange 仲裁）：谁先夺到谁恢复，后到打空静默；
-//    · 到点路必存在、挂起不永眠：Sleep 成员表；Run 靠 Device 看门狗（周期重试，不促醒）+
+//    · 到点路必存在、挂起不永眠：Run 靠 Device 看门狗（周期重试，不促醒）+
 //      三出口（交付 / 用户停 / 断联级联），不冻结；
-//    · 结局编码：出生态 = 没成（Sleep 出生 false；Run 出生空名单——拒收即此），恢复
+//    · 结局编码：出生态 = 没成（Run 出生空名单——拒收即此），恢复
 //      路写终值；被打断时交的正是"没成"；
 //    · 交出去的可调物只弱观测组合（不认等待器）：promote 成即证组合活、promote 空即静默作废；
 //      促发后组合由该强份额续命，故"resume 之后碰它"不再是 UAF；Device 侧迟到投递另有交换门；
@@ -362,41 +361,6 @@ private:
 };
 
 // ============================================================
-// SleepAwaiter — 协程定时等待（可打断）：单发 QTimer 成员即表（器亡表亡，绝无迟到 fire）。
-// 采集数据 = 一枚 bool（**睡满了没有**），无账可攒：到点铃只是"调一次 Resumer"交 true；
-// **取消路一行不写**——出生态就是 false，被打断时基类直接开门恢复，协程读到的自然是"没睡满"。
-// 两条路谁先夺到门谁恢复；二值即全集（无人交付、恒挂起成），故不设枚举——与 HeldLock 同调：
-// **co_await 一个等待器得到的 falsy 就是"没成"**。
-// ms ≤ 0 照样挂起（起 0 表，下一轮事件循环即到点 = 让一轮）。
-// 后到的那支铃仍会写一次结局，但那发生在协程已恢复之后（await_resume 在 resume 内同步取完值），
-// 观察不到——故不为它另设仲裁位。
-// ============================================================
-class SleepAwaiter final : public AwaiterBase<bool>
-{
-public:
-    // 令牌交给基类（登记取消铃用）；本器自己用不着它——睡觉不找设备。
-    SleepAwaiter(std::shared_ptr<DeviceLock> lock, const int ms) : AwaiterBase(std::move(lock)), ms_(ms)
-    {
-        timer_.setSingleShot(true);
-    }
-
-private:
-    bool onSuspend(const Resumer &resume) override
-    {
-        // 只挂到点铃；**取消路一行不写**——出生态就是 false，基类被打断时直接开门恢复即正解。
-        // 铃身即"调一次 Resumer"，且**必须是定元数的可调物**：泛型可调物（如 [resume](auto &&...)）
-        // 在 Qt 眼里"元数不可推导"，connect 会把信号的全部实参塞进来——QTimer::timeout 是 private
-        // signal，尾巴上还挂着 QPrivateSignal 标签，铃遂会被以 2 个参数调用。
-        timer_.callOnTimeout([resume] { resume(true); }); // 到点铃：睡满了
-        timer_.start(ms_ > 0 ? ms_ : 0);                  // 起表
-        return true;
-    }
-
-    const int ms_;
-    QTimer timer_; // [仅主] 成员即表：器亡表亡（挂起期恒活）
-};
-
-// ============================================================
 // RunOrder<FamilyT> — **一份单据，两格**：交给哪台设备、那一格斗。
 // 它既是**入参**（构造等待器时填原型）也是**返回对象**（`await_resume` 交回整本，斗已换成成品）。
 //
@@ -455,7 +419,7 @@ public:
     using Order = RunOrder<FamilyT>;
     using Orders = std::vector<Order>; // 单据即账本即 co_await 的产物（三位一体）
     // 基类是**依赖名**（随 FamilyT 变），故它的成员名不进本类的非受限查找——`Resumer` 要显式
-    // 引进来才写得出 onSuspend 的签名。同门的 SleepAwaiter 基类不带依赖参数，无此手续。
+    // 引进来才写得出 onSuspend 的签名。
     using Base = AwaiterBase<Orders>;
     using typename Base::Resumer;
 

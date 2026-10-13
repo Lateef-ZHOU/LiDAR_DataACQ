@@ -189,12 +189,12 @@ private:
     // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
     // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、驻留时长、时限。
     [[nodiscard]] std::shared_ptr<GMBCollector>
-    makeMoveCollector(const PanTiltModel &target) const override
+    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds extraHold) const override
     {
         const SqafMoveMeta meta{.pan = target.pan(), .tilt = target.tilt()};
         if (!SqafVocab::withinTravel(meta))
             return nullptr;
-        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, SqafConfig::settleHold,
+        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, SqafConfig::settleHold + extraHold,
                                               SqafVocab::startOf(meta), SqafVocab::stopOf(),
                                               SqafConfig::expectedDurationMs);
     }
