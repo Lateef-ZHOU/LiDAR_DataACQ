@@ -63,6 +63,9 @@
 //     会留下大洞，按列数分桶会让十小时的停机与一分钟的间隔占一样宽），门的高度差每列不同。
 //
 // 界 = 数据范围外扩到整桶：风羽画在桶心、自己还有宽度，界只到数据端点的话最外侧那根露不全。
+// **横轴的数据范围不足设计窗时向前补足到设计窗、锚在最新列**（2026-10-13 用户定"数据不够窗宽时补足为最长窗"）：
+// 界的跨度于是恒 ≥ 设计窗。没有这一道，只有一列时数据范围是零宽，界 = 含它的那一个桶，而桶长随视口跨度走
+// （桶 ≈ 跨度 / 40）——每钳一次视口就缩成上一次的几十分之一，几次重钳或滚轮之后横轴退化成一个时刻、再也放不开。
 // 两根轴都**不设缩放下限**：两根风羽在时间上、高度上能挨多近，事先不知道。
 //
 // 已知的观感代价：纵向放大到桶比门小、且门高差不是桶长的整数倍时，行距不均匀
@@ -167,14 +170,16 @@ private:
     // 数据端点的话，拖到头也露不全最外侧那根。外扩之后桶心离界恰好半个桶，而风羽半宽 ≤ 0.46 桶
     // （kBarbFill / 2），够。
     // 桶长按**传进来的那个区间**算：用的就是这一档真正在画的桶长，余量恰好半个桶。
-    // 没布局时界立不住，原样交回；没数据时交设计最大值（横轴从此刻追溯设计窗、纵轴 0～设计最大高度）。
+    // 没布局时界立不住，原样交回；没数据时交设计最大值（横轴从此刻追溯设计窗、纵轴 0～设计最大高度）；
+    // 横轴有数据但不足设计窗时，从最新列向前补足到设计窗（见文件头注）。
     [[nodiscard]] std::pair<double, double> boundsX(const double lo, const double hi) const override
     {
         if (!(hi > lo))
             return {lo, hi};
         if (count_ <= 0)
             return designWindow();
-        return bucketedX(time_[slotAt(0)], time_[slotAt(count_ - 1)], hi - lo); // 最旧列 … 最新列
+        const auto [first, last] = extentX();
+        return bucketedX(first, last, hi - lo);
     }
     [[nodiscard]] std::pair<double, double> boundsY(const double lo, const double hi) const override
     {
@@ -198,7 +203,15 @@ private:
     {
         if (count_ <= 0)
             return cfg_.windowSec; // 没数据：缩放上限就是设计窗
-        return bucketedFullSpanX(time_[slotAt(0)], time_[slotAt(count_ - 1)]);
+        const auto [first, last] = extentX();
+        return bucketedFullSpanX(first, last);
+    }
+    // 横轴的数据范围：最旧列 … 最新列；不足设计窗就从最新列向前补足（界与缩放上限都按它算，两处同一口径）。
+    // **调用前须 count_ > 0。**
+    [[nodiscard]] std::pair<double, double> extentX() const
+    {
+        const double last = time_[slotAt(count_ - 1)];
+        return {std::min(time_[slotAt(0)], last - cfg_.windowSec), last};
     }
     [[nodiscard]] double fullSpanY() const override
     {
