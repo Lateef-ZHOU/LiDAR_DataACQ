@@ -24,7 +24,7 @@ inline constexpr int AccumSecMax = 3600;
 inline constexpr double gateSpacingM = 60.0; // 门距（m）
 inline constexpr int framesPerSec = 10;      // 累积帧率：累积帧数 = 秒数 × 它，决定噪声 1/√N
 inline constexpr std::chrono::milliseconds fieldTick{1000}; // 风场节拍：官邸每拍出一张风场——场景换一张快照、真值图追一列
-inline constexpr double truthWindowSec = 72.0 * 60.0; // 「风场真值」图的设计窗：1 Hz 一列，环 = 1.1 × 窗 = 4752 列（17 MB）；24 h 要 342 MB，不值
+inline constexpr double truthWindowSec = 3600.0; // 「风场真值」图的设计窗：1 h 量级够看时域变化（用户定）；1 Hz 一列，环 = 1.1 × 窗 = 3960 列（14 MB）
 inline constexpr double cnrAt1kmDefault = 10.0;      // dB
 inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m

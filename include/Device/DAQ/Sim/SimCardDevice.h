@@ -308,7 +308,7 @@ private:
     Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
-    WindBarbChart truth_; // 风场真值：每拍一列（1 Hz），设计窗 72 min（SimCardConfig::truthWindowSec）；门数与顶高同 barb_
+    WindBarbChart truth_; // 风场真值：每拍一列（1 Hz），设计窗 1 h（SimCardConfig::truthWindowSec）；门数与顶高同 barb_
 
     // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
     WindFieldSource field_;
