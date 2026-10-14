@@ -77,7 +77,7 @@ protected:
             for (int j = 1; j < pick_.size(); ++j)
                 if (usable(at(j - 1)) && usable(at(j)))
                     ++segments;
-            auto *node = lineNode(clip, firstIndex + s, series_[s].color, segments * 6, QSGGeometry::DrawTriangles);
+            auto *node = lineNode(clip, firstIndex + s, legible(series_[s].color), segments * 6, QSGGeometry::DrawTriangles);
             if (segments > 0)
             {
                 QSGGeometry::Point2D *v = node->geometry()->vertexDataAsPoint2D();
@@ -168,7 +168,7 @@ protected:
         for (int i = 0; i < series_.size(); ++i)
         {
             const double y = box.top() + 4.0 + i * 16.0;
-            painter->fillRect(QRectF(box.left() + 5.0, y + 6.0, 14.0, 3.0), series_[i].color);
+            painter->fillRect(QRectF(box.left() + 5.0, y + 6.0, 14.0, 3.0), legible(series_[i].color));
             painter->setPen(fg);
             painter->drawText(QRectF(box.left() + 23.0, y, legendWidth + 2.0, 16.0), Qt::AlignLeft | Qt::AlignVCenter,
                               series_[i].name);

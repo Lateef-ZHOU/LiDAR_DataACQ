@@ -20,6 +20,8 @@
 #include <QRectF>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
+
+#include "Chart/Base/ChartColor.h" // legibleOn：固定色在当前背景上压到看得清
 #include <QSGNode>
 #include <QString>
 #include <QStringList>
@@ -330,6 +332,8 @@ public:
     }
     [[nodiscard]] QColor foreground() const { return fg_; }
     [[nodiscard]] QColor background() const { return bg_; }
+    // 曲线色是固定色、不归 Theme（2026-10-14 用户定），画之前过这一道：对比度不足 3:1 时亮底压暗、暗底提亮。
+    [[nodiscard]] QColor legible(const QColor &c) const { return ChartColor::legibleOn(c, bg_); }
     [[nodiscard]] bool yOnRight() const { return yOnRight_; }
 
     // 绘图区（去掉给刻度文字与标题留的边距）。纵轴文字靠右时两侧边距对调。

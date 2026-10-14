@@ -80,7 +80,11 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   `paletteChanged`（`QuickChartItem::syncPalette` / `Spec3DItem::syncPalette`，QQuickPalette 经属性系统读）。**照 Qt 自己的 Item
   做**：构造里读一次把调色板立起来，换父项 / 进窗口 / 应用调色板变的重继承全由 Qt 送到 paletteChanged（它在首次建调色板时
   接了 parentChanged / windowChanged，见 qquickpaletteproviderprivatebase_p.h），本类不另判时机；收到即更新颜色状态并请求
-  重绘，不走数据那套懒更新（真不真画由 Qt / VTK 的渲染按可见性定）。QML 不推色、C++ 不存颜色事实。曲线色仍是固定色，归不归 Theme 待裁定。
+  重绘，不走数据那套懒更新（真不真画由 Qt / VTK 的渲染按可见性定）。QML 不推色、C++ 不存颜色事实。**曲线色是固定色、不归 Theme**（2026-10-14 用户定："只保证两种背景下都看得清"）：
+  画之前过 `ChartColor::legibleOn`（`Chart/Base/ChartColor.h` 纯函数，底座 `QuickChartItem::legible` 按当前背景调）——与背景对比度
+  不足 3:1（WCAG 图形元件下限）时亮底压暗（HSV 的 V 乘 0.92 一档）、暗底提亮（往白混 8% 一档），够的原样不动、色相不动；折线族的线与
+  图例色块、风羽图的色带都走它。探针 `color_probe`：白底上风羽色带的青 / 绿 / 黄从 1.2～1.5 压到 ≥ 3.0，黑底上 0 m/s 的纯蓝 2.1 → 3.4，
+  其余原样。**剖面图纵轴标题「斜距 (m)」**（2026-10-14 用户定，原「距离 (m)」），悬停读数同改。
 - **3D 谱图量程上界 = 最后一档下标**（维度 − 1，2026-10-08 用户定），维度只用于面板尺寸与零谱大小。
 - **隐藏页补画**在 StackLayout 宿主下已实测成立（渲染探针：链真头文件、grabWindow 比帧；须在 windows 平台跑，
   offscreen 平台只有 software 场景图、几何节点画不出来）。
@@ -126,7 +130,9 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
      **就是**每只斗的驻留时长（不是叠加），经族口 `collectorFor(target, hold)` 交进去，由斗按单调钟判"进圈后稳住这么久"；
      下限 2 s（任务页输入框与 `GMBCollector::kMinHold` 两处同此下限），型号的 settleHold 常量删，AcqTask 的 Settling 阶段删。**时间轴窗口与数据解耦——已一步到位**（10-13 用户定）：横轴恒 = 最近一个设计窗、与数据无关、住基类，
      角度图一起，不加节拍，环容量 = 1.1 × 窗（见绘图节）。
-  4. 小项待裁定：曲线色归不归 Theme；剖面图纵轴标题「距离 (m)」；铭辰扇扫起止顺序、视强自检开关待实机证实。
+  4. ~~曲线色归不归 Theme~~ **不归，画时按背景压到看得清**（10-14）；~~剖面图纵轴标题~~ **「斜距 (m)」**（10-14）；
+     铭辰扇扫起止顺序、视强自检开关待实机证实。**会话时刻的代码检查已做**（10-14）：主线读墙钟只剩日志盖章、串口到料盖章、
+     测试采集与任务的会话时刻（任务每组换会话目录时再读一次）、时间轴的框，与盘点一致。
 - **验证四件套**（每笔都跑）：Release 整编 /W4 零警告；55 个单头 TU（PowerShell 起 `run_mp.bat`，先删 out.txt）；离屏冒烟 8 秒
   stderr 与基线逐字节比；qmllint 按基线。工具与跑法在 `~/.claude/lidar-tools/`（README）。
 - **分岔的功能**若直接在 `master` 上做，主线议程照本节接着走即可；若开在别的分支，回到 `master` 就是封存点之后的主线。
@@ -177,7 +183,7 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   逐段合成求和，真卡本就是逐帧累加），用户提的阻塞式多次取样、按时间戳加权两案嫌复杂，先记着。**场景不是设备设置**
   （用户定口径：真机跑着大气也在变）：改了不验锁、不发 taskSettingChanged。单卡测试 pose 为空：谱按所架云台那一刻的指向合成，
   进风廓线环记空（族级口径）。DeviceHub 挂七台：云台 {视强, 铭辰, 虚拟}、采集卡 {国实, 国耀 450, 国耀 640, 虚拟}。
-- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，build 在 %TEMP%\lidar_sp_build，四个目标）：`field_probe` 风场源时域四型按已知时刻与解析式比（周期 / 过渡 / 剪切叠加 / 起伏的均值与标准差、复现性）；`sim_probe` 四束合成 → 真反演 →
+- **探针** `~/.claude/lidar-tools/sim_probe/`（CMake，build 在 %TEMP%\lidar_sp_build，六个目标）：`color_probe` 固定色经 legibleOn 后在白 / 浅灰 / 深灰 / 黑四种底上的对比度；`barb_probe` 风羽图只有一列时横轴不退化；`field_probe` 风场源时域四型按已知时刻与解析式比（周期 / 过渡 / 剪切叠加 / 起伏的均值与标准差、复现性）；`sim_probe` 四束合成 → 真反演 →
   与真值比；`handle_probe` 两个句柄的命令响应与节拍；`chain_probe` **两台虚拟官邸 + 真 AcqTask 联跑**（离屏，循环四轴
   0/90/180/270°、高度角 60°，落盘到临时目录后读 Windprofile/SIM_*.txt 与真值逐门比，顺带数 Rawspec / Radialwind 文件、查
   Vrsim/CNRsim 键名；参数 `<秒数> <累积秒>`，跑前 PATH 加 Qt / VTK / libserialport / System32\Npcap 的 bin）。

@@ -17,13 +17,13 @@
 // ============================================================
 // Wind2DChart.h —— 风速 | CNR 双剖面图
 //
-// 并排两块剖面面板（风速 | CNR），共用距离轴：悬停十字线联动，纵向缩放联动。
+// 并排两块剖面面板（风速 | CNR），共用斜距轴：悬停十字线联动，纵向缩放联动。
 // **没有控件条**：滚轮缩放 + 拖动平移 + 双击复位覆盖了「看哪一段」的全部需要，再设区间旋钮就要
 // 维护「旋钮 ↔ 视口」两份账。（3D 谱图的控件条留着——它的旋钮是**取哪一行哪一列**，鼠标替代不了。）
 //
 // **剖面图的轴是横着的**：横轴 = 本帧数据值，纵轴 = 距离门（天然升序）。于是
 //   · 悬停吸附在**纵轴**上、画一条**横线**（底座的 hoverOnY_）；
-//   · CNR 那块的纵轴刻度画在右侧（底座的 yOnRight_），两块镜像摆放，中间不重复标距离。
+//   · CNR 那块的纵轴刻度画在右侧（底座的 yOnRight_），两块镜像摆放，中间不重复标斜距。
 //
 // **纵轴是沿波束的斜距，不是高度**：本图画的是**单束**的逐门量，束是斜的。高度 = 斜距 ×
 // sin(高度角) 要知道束的朝向，而本图不认识朝向——那是风廓线的事（WindProfile）。
@@ -54,16 +54,16 @@ class Wind2DPanel final : public SeriesChart
 public:
     // name = 曲线名（悬停读数里用），valueTitle = 横轴标题，yOnRight = 纵轴文字画在右侧，
     // valLo/valHi = 值轴量程（风速或 CNR，来自型号宪法——不可推导，只能传）。
-    // **距离轴的量程不传**：它由门数与门距推得，本类自己就知道；传进来就是给同一个数开第二本账。
+    // **斜距轴的量程不传**：它由门数与门距推得，本类自己就知道；传进来就是给同一个数开第二本账。
     Wind2DPanel(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
                 const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
         : SeriesChart(0.0), // 横轴是量程不是时间：设计窗交 0，两根轴的界都自己覆写（见下）
           rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
     {
-        hoverOnY_ = true; // 吸附在距离轴上、画横线
+        hoverOnY_ = true; // 吸附在斜距轴上、画横线
         yOnRight_ = yOnRight;
         xAxis_.title = valueTitle;
-        yAxis_.title = QStringLiteral("距离 (m)");
+        yAxis_.title = QStringLiteral("斜距 (m)");
 
         // 纵向位置只在此算一次；此后每帧只改 x（见 setData）。视口单位是门格：第 k 门的点在格心 k+½。
         QList<QPointF> points;
@@ -128,7 +128,7 @@ protected:
             return std::nullopt;
         const int row = std::clamp(static_cast<int>(std::floor(dataY)), 0, rowCount_ - 1);
         const QPointF &p = points[row];
-        return AxisText{p.y(), QStringLiteral("距离  %1 m\n%2  %3")
+        return AxisText{p.y(), QStringLiteral("斜距  %1 m\n%2  %3")
                                     .arg(RangeGate::rangeOf(row, distPerBin_), 0, 'f', 0)
                                     .arg(series_[0].name)
                                     .arg(p.x(), 0, 'f', 3)};
@@ -152,7 +152,7 @@ class Wind2DChart final : public QObject
     // QML 面：只有绘图区一件，怎么摆归 Wind2DView.qml
     Q_PROPERTY(QQuickItem *item READ item CONSTANT)
 public:
-    // 值轴量程由型号宪法填来；距离轴量程不收，两块面板各自由门数与门距推。
+    // 值轴量程由型号宪法填来；斜距轴量程不收，两块面板各自由门数与门距推。
     Wind2DChart(const Wind2DConfig &cfg, int wsMin, int wsMax, int cnrMin, int cnrMax, QObject *parent = nullptr);
 
     ~Wind2DChart() override { delete root_; } // 两块面板是它的子 item，随它一起走
@@ -200,12 +200,12 @@ inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int wsMin, const 
     connect(root_, &QQuickItem::widthChanged, this, &Wind2DChart::relayout);
     connect(root_, &QQuickItem::heightChanged, this, &Wind2DChart::relayout);
 
-    // 十字线联动：一块图的悬停坐标推给另一块（距离轴两块共用）。对方只显示、不回发，故不成环。
+    // 十字线联动：一块图的悬停坐标推给另一块（斜距轴两块共用）。对方只显示、不回发，故不成环。
     connect(wsPanel_, &QuickChartItem::hoverMoved, cnrPanel_, &QuickChartItem::applyHover);
     connect(wsPanel_, &QuickChartItem::hoverEnded, cnrPanel_, &QuickChartItem::clearHover);
     connect(cnrPanel_, &QuickChartItem::hoverMoved, wsPanel_, &QuickChartItem::applyHover);
     connect(cnrPanel_, &QuickChartItem::hoverEnded, wsPanel_, &QuickChartItem::clearHover);
-    // **纵向缩放必须联动**：两块面板共用距离轴，各缩各的就对不上行了（横向各管各的——
+    // **纵向缩放必须联动**：两块面板共用斜距轴，各缩各的就对不上行了（横向各管各的——
     // 一边是风速、一边是 CNR，本来就是两个量）。形制同上面的悬停联动：只吃不回发，不成环。
     connect(wsPanel_, &QuickChartItem::yViewChanged, cnrPanel_, &QuickChartItem::applyYView);
     connect(cnrPanel_, &QuickChartItem::yViewChanged, wsPanel_, &QuickChartItem::applyYView);

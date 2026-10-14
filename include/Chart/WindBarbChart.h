@@ -81,7 +81,8 @@
 //
 // ── 渲染 ─────────────────────────────────────────────────────────────────────────
 // 风速 → 羽毛分解：满羽 kFullFeatherSpeed、半羽 kHalfFeatherSpeed，≥ kMaxSpeed 即满羽 6 根并封顶；
-// 颜色蓝 → 红随风速升高，≥ kMaxSpeed 恒红。**师兄的档位表若有出入，只改这三个常量。**
+// 颜色蓝 → 红随风速升高，≥ kMaxSpeed 恒红；色带是固定色、不归 Theme，画时按当前背景压到看得清（ChartColor，2026-10-14 用户定）。
+// **师兄的档位表若有出入，只改这三个常量。**
 // 颜色逐根不同，所以用逐顶点着色（QSGVertexColorMaterial），用不了底座的单色节点。
 // 粗线自己摊成三角形（RHI 下线宽恒按 1）。
 // ============================================================
@@ -218,7 +219,7 @@ private:
     [[nodiscard]] static int barbUnits(double speed);
     // 写一根风羽，返回写入的顶点数
     static int writeBarb(QSGGeometry::ColoredPoint2D *v, double x, double y, double speed, double dirDeg,
-                         double sizePx);
+                         double sizePx, const QColor &color);
     // 一段粗线 = 两个三角形（6 顶点），逐顶点同色
     static int writeSegmentColored(QSGGeometry::ColoredPoint2D *v, double x0, double y0, double x1, double y1,
                                    double half, const QColor &color);
@@ -326,9 +327,8 @@ inline int WindBarbItem::writeSegmentColored(QSGGeometry::ColoredPoint2D *v, con
 
 // 一根风羽 = 杆 + 若干羽毛（或静风标记），每样都是一段粗线。
 inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double x, const double y,
-                                   const double speed, const double dirDeg, const double sizePx)
+                                   const double speed, const double dirDeg, const double sizePx, const QColor &color)
 {
-    const QColor color = colorForSpeed(speed);
     const double half = kBarbLineWidth / 2.0;
     int n = 0;
 
@@ -493,7 +493,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     QSGGeometry::ColoredPoint2D *v = geometry->vertexDataAsColoredPoint2D();
     int n = 0;
     eachBarb([&](const double x, const double y, const float s, const float dir) {
-        n += writeBarb(v + n, x, y, s, dir, barbSize);
+        n += writeBarb(v + n, x, y, s, dir, barbSize, legible(colorForSpeed(s))); // 色带是固定色，按当前背景压到看得清
     });
     Q_ASSERT(n == vertices); // 两趟的计数必须一字不差：writeSegmentColored 恒写 6，barbUnits 与 writeBarb 分支一一对上
     node->markDirty(QSGNode::DirtyGeometry);
