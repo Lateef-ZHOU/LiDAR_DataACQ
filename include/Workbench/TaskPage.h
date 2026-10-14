@@ -9,7 +9,6 @@
 #include <vector>
 #include <QDateTime>
 #include <QDir>
-#include <QFileInfo>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -47,30 +46,9 @@
 //
 // 设备由工作台经 addGimbal / addCard 登记（显示名只在工作台写一处）。
 //
-// ── 落盘有两个去向，彼此独立（用户定）────────────────────────────────
-//   · **本地**   —— 存到本机某个目录（save 开关 + saveDir）；
-//   · **预上传** —— 存到一个按远端布局映射的目录，由上传器分批经 SFTP 送走。
-// **不另起一页**：产出文件的是任务，决定它去哪儿的也该是任务——分成两页逻辑就对不上了
-//（用户原话）。界面见 `SaveSection.qml`。
-//
-// **预上传那一半本期只有界面**，下面四个动作各往日志写一行实话。这与「不留点了没反应的按钮」
-// 不冲突：按钮有反应，只是反应是一句实话。
-//
-// 下一轮要接的业务，以及已经定下的几条：
-//   · 协议 SFTP，**用户名 + 无口令私钥**，不要密码（用户定）；
-//   · 实现先借 `sftp.exe`：**自带优先、系统兜底**（Win32-OpenSSH 的免安装包放程序旁边，
-//     找不到再用 PATH 上的系统版）——移植到没装 OpenSSH 可选功能的机器上也不瘸；
-//   · **间歇建连**而非保活 TCP：每轮全新连接、失败即整轮重来，没有"半死会话"这个中间态；
-//     触发用「定时」与「积压」两个，取先到者；
-//   · `AcqSaver` 要改成收**两个目录 + 两个开关**，且落盘路径要多一层**设备目录**
-//     （Hfnl / LidarQ450 / LidarQ640…），多设备采集才不撞（用户更正）；
-//   · 半截文件：**以写的方式打开当锁用**——正在写的文件打不开，上传者顺势跳过（用户定的办法）。
-//     **落地时先核实**：Qt 的 QFile 默认允许共享，"打开即独占"在 Windows 上得自己给
-//     CreateFile 传 dwShareMode=0，不然这道锁是空的。
-//   · **多任务那天要重判**：SSH 凭据是机器级的、任务却会有好几个。届时把这几项上提到装配根、
-//     任务只引用即可——值搬家，界面不必动。
-//
-// **私钥只存路径、绝不进日志。**
+// ── 落盘：存到本机某个目录（save 开关 + saveDir）。远程上传（SFTP 预上传）的界面与设置本版删了
+//（2026-10-14 用户定：总体方不要求、机制未定型，没有业务层，删了界面就干净），后续版本加回来；已定的做法记在
+// CLAUDE.md 待办里。界面见 `SaveSection.qml`。
 // ============================================================
 class TaskPage final : public QObject
 {
@@ -98,19 +76,11 @@ class TaskPage final : public QObject
     Q_PROPERTY(int accumMin READ accumMin NOTIFY devicesChanged)
     Q_PROPERTY(int accumMax READ accumMax NOTIFY devicesChanged)
     Q_PROPERTY(QObject *log READ logObject CONSTANT)
-    // 两条路径（落盘目录、私钥文件）：界面只经对话框写它们（路径不手敲），故跨界面的类型是 url
-    // ——对话框交出来的就是 url；*Text 是给界面显示的本机写法。C++ 这头持的是 QDir / QFileInfo：
-    // 它们是「一个目录」「一个文件」，不是「一串字」（用户定：字符串只保证自己是字符串，不保证是路径）。
+    // 落盘目录：界面只经对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的就是 url；
+    // *Text 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是「一串字」
+    //（用户定：字符串只保证自己是字符串，不保证是路径）。
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
-
-    // ── 预上传（SFTP）：本期只有界面 ──
-    Q_PROPERTY(bool savePreUpload READ savePreUpload WRITE setSavePreUpload NOTIFY uploadChanged)
-    Q_PROPERTY(QString host READ host WRITE setHost NOTIFY uploadChanged)
-    Q_PROPERTY(QString userName READ userName WRITE setUserName NOTIFY uploadChanged)
-    Q_PROPERTY(QUrl keyFile READ keyFileUrl WRITE setKeyFile NOTIFY uploadChanged)
-    Q_PROPERTY(QString keyFileText READ keyFileText NOTIFY uploadChanged)
-    Q_PROPERTY(bool periodic READ periodic NOTIFY uploadChanged) // 定期同步在不在跑
 
     // ── 可选设备 ──
     // 两族同形（用户定）：云台与采集卡都交 {name, picked} 的表，界面各摆一行按钮——云台互斥
@@ -226,36 +196,6 @@ public Q_SLOTS:
         Q_EMIT runStateChanged();
     }
 
-    // ── 预上传的四个动作：**本期一律只记一行实话**（业务层下一轮，见类注）──────────
-    void testConnection()
-    {
-        if (uploadReady())
-            log_.post(QStringLiteral("测试连接：%1@%2 —— 上传的业务层还没接，本期只有界面")
-                          .arg(userName_, host_));
-    }
-
-    void syncNow()
-    {
-        if (uploadReady())
-            log_.post(QStringLiteral("立即同步 —— 上传的业务层还没接，本期只有界面"));
-    }
-
-    void startPeriodic()
-    {
-        if (!uploadReady())
-            return;
-        periodic_ = true;
-        Q_EMIT uploadChanged();
-        log_.post(QStringLiteral("启动定期同步 —— 上传的业务层还没接，本期只有界面"));
-    }
-
-    void stopPeriodic()
-    {
-        periodic_ = false;
-        Q_EMIT uploadChanged();
-        log_.post(QStringLiteral("关闭定期同步"));
-    }
-
     // 选中一台云台。**互斥，故只收下标、不收 bool**：一台云台一个任务，"全不选"不是合法态
     //（没有云台就没有波束计划），再取消勾选也无处可去。
     void pickGimbal(const int index)
@@ -287,7 +227,6 @@ Q_SIGNALS:
     void planChanged();
     void runChanged();
     void saveDirChanged();
-    void uploadChanged();
 
 private Q_SLOTS:
     // 协程报到（AcqTask::progressed）：**先存再发**。存是必须的——设备一喊话工作台就重扫一遍本页，
@@ -451,58 +390,6 @@ private:
         Q_EMIT saveDirChanged();
     }
 
-    // ── 预上传（SFTP）────────────────────────────────────────────────────────
-    [[nodiscard]] bool savePreUpload() const { return savePreUpload_; }
-    [[nodiscard]] QString host() const { return host_; }
-    [[nodiscard]] QString userName() const { return userName_; }
-    // 还没选过私钥时两个读口都交空（空 url / 空串），界面据此显示占位字。
-    [[nodiscard]] QUrl keyFileUrl() const
-    {
-        return keyFile_.filePath().isEmpty() ? QUrl() : QUrl::fromLocalFile(keyFile_.absoluteFilePath());
-    }
-    [[nodiscard]] QString keyFileText() const
-    {
-        return keyFile_.filePath().isEmpty() ? QString() : QDir::toNativeSeparators(keyFile_.absoluteFilePath());
-    }
-    [[nodiscard]] bool periodic() const { return periodic_; }
-
-    void setSavePreUpload(const bool on) { assignUpload(savePreUpload_, on); }
-    void setHost(const QString &host) { assignUpload(host_, host); }
-    void setUserName(const QString &name) { assignUpload(userName_, name); }
-    void setKeyFile(const QUrl &file)
-    {
-        if (!file.isLocalFile())
-        {
-            log_.post(QStringLiteral("选中的不是本机文件，私钥未改"));
-            return;
-        }
-        const QFileInfo picked(file.toLocalFile());
-        if (picked == keyFile_)
-            return;
-        keyFile_ = picked;
-        Q_EMIT uploadChanged();
-    }
-
-    template <typename T>
-    void assignUpload(T &slot, const T &value)
-    {
-        if (slot == value)
-            return;
-        slot = value;
-        Q_EMIT uploadChanged();
-    }
-
-    // 凭据齐不齐**在这儿判、在这儿喊**，不去界面上把按钮变灰（UI 不做交互门控）。
-    [[nodiscard]] bool uploadReady()
-    {
-        if (host_.isEmpty() || userName_.isEmpty() || keyFile_.filePath().isEmpty())
-        {
-            log_.post(QStringLiteral("远程地址 / 用户名 / 私钥 还没填全"));
-            return false;
-        }
-        return true;
-    }
-
     // ── 可选设备：两族同形，各一条 {name, picked} ────────────────────────────
     // 交的是**表而不是下标**：表一变界面的委托整列重建，每个勾选框的 `checked` 直接取自新表
     // ——`checked` 是 Qt 自己也会写的量（点一下就翻），点完之后界面与事实的对齐就由这次重建完成，
@@ -604,13 +491,6 @@ private:
     int gimbalIndex_ = -1;
     int shapeIndex_ = static_cast<int>(TaskShape::Cycle);
     QDir saveDir_ = QDir::current();
-
-    // 预上传（本期只有界面）。**keyFile_ 只记是哪个文件**：私钥内容不读进来、更不进日志。
-    // host_ 是 IPv4 的书写形、userName_ 是 Linux 用户名：合法性由界面的校验器保证（见 SaveSection.qml）。
-    bool savePreUpload_ = false;
-    QString host_, userName_;
-    QFileInfo keyFile_;
-    bool periodic_ = false;
 
     // 计划预览的几份成品（refreshPlan 算，属性只读它们）
     QVariantList azimuthValues_, reachable_, order_, planRows_;

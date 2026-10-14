@@ -10,7 +10,7 @@
 //     settle（读写）+ settleMin/Max（CONSTANT）
 //     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
 //     log（DeviceLog*）
-//     落盘（本地 + 预上传）那一半的契约见 SaveSection.qml 头注。
+//     落盘那一半的契约见 SaveSection.qml 头注。
 //
 //   可选设备
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
@@ -359,7 +359,7 @@ Item {
                 }
             }
 
-            // ── 落盘：本地 + 预上传（单独成文件只因为它长，见 SaveSection.qml）──
+            // ── 落盘（单独成文件，见 SaveSection.qml）──
             SaveSection { task: page.task }
 
             // ── 运行控制 ──
