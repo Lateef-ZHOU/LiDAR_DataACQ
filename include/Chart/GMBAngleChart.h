@@ -18,7 +18,7 @@
 // 四条曲线共用一组时间戳：云台系水平（pan）、俯仰（tilt），世界系方位（azimuth）、高度（elevation）。
 // 四条同进同删，下标始终对齐。世界角缺席（反解够不着）传 NaN，曲线在该处断开。
 //
-// · 纵轴固定 0～360°；横轴恒是最近一个设计窗，与数据无关（界住基类 QuickChartItem）。没有控件条。
+// · 纵轴固定 0～360°；横轴恒是一个设计窗宽、锚在最新采样的时刻（界住基类 QuickChartItem）。没有控件条。
 // · 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**（铭辰的回显是 100 Hz，原样进来）。
 //   画的那头靠 SeriesChart 每帧抽稀；存的那头是**定长环**（kMaxPoints），驻留量是常数。
 // · 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
@@ -47,7 +47,7 @@ public:
         for (const auto &[name, color] : kStyles)
             series_.append(Series{name, color, {}});
 
-        xAxis_.title = QStringLiteral("时间"); // 区间由基类按设计窗立起
+        xAxis_.title = QStringLiteral("时间"); // 区间由基类按设计窗立起（锚在出生时刻，首点一到就跟数据）
         yAxis_.title = QStringLiteral("角度 (°)");
         yAxis_.lo = kAngleLo;
         yAxis_.hi = kAngleHi;
@@ -61,6 +61,7 @@ public:
         const std::array<double, kCurveCount> values{pan, tilt, azimuth, elevation};
         for (int i = 0; i < kCurveCount; ++i)
             series_[i].points.append(QPointF(tSec, values[i]));
+        noteLastX(tSec); // 横轴的锚跟着最新采样走
         // **按点数裁，不按时间裁**（用户定）：定长环，满则挤掉最旧的。
         //   · 驻留量是常数，与回显速率无关；
         //   · 不拿墙钟当裁刀——tSec 源自 RxTime（system_clock），按时间裁的话墙钟向前跳一下，
@@ -76,7 +77,7 @@ public:
     }
 
 protected:
-    // 横轴的界住基类（最近一个设计窗外扩到整桶；本图桶长一像素一档，外扩不超过两个桶，画在轴上看不出来）。
+    // 横轴的界住基类（锚往前一个设计窗，外扩到整桶；本图桶长一像素一档，外扩不超过两个桶，画在轴上看不出来）。
     // 纵轴恒是 0～360°：水平 / 方位占满 0～360；俯仰与高度角只落在其中一小段，负值（铭辰俯仰可到
     // −2°）画出界、被裁掉，可接受。
     // 对照基类 `bucketed` 上方那张表，本轴是「范围恒定 + bin 恒定」那一格：范围是值域、不随实测角

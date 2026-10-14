@@ -247,11 +247,11 @@ public:
 
     // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
     // 所以走构造函数当 const 成员。
-    // windowSec = **横轴的设计窗**（秒）：横轴是时间的图交它，界恒 = 最近这么宽（见 boundsX），出生就按它立起横轴；
+    // windowSec = **横轴的设计窗**（秒）：横轴是时间的图交它，界恒 = 锚往前一个窗宽（见 boundsX），出生就按它立起横轴；
     // 横轴不是时间的图交 0，并自己覆写 boundsX / fullSpanX。
     explicit QuickChartItem(const double cellMinPx, const int bandExp, const double windowSec, QQuickItem *parent = nullptr)
         : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1),
-          windowSec_(windowSec > 0.0 ? windowSec : 0.0)
+          windowSec_(windowSec > 0.0 ? windowSec : 0.0), lastX_(QDateTime::currentMSecsSinceEpoch() / 1000.0)
     {
         if (windowSec_ > 0.0)
         {
@@ -366,8 +366,10 @@ protected:
     // 一个格子至少占多少像素 / 档位带宽 2^bandExp 倍。出生即定（见 ctor）。
     const double cellMinPx_;
     const int bandExp_;
-    // 横轴的设计窗（秒）：横轴是时间的图的界恒 = 最近这么宽（见 boundsX）；0 = 横轴不是时间（剖面图）。出生即定。
+    // 横轴的设计窗（秒）：横轴是时间的图的界恒 = 锚往前这么宽（见 boundsX）；0 = 横轴不是时间（剖面图）。出生即定。
     const double windowSec_;
+    // 横轴的锚（epoch 秒）：出生那一刻读一次墙钟立起来，此后只随数据走（noteLastX）；本类读钟的唯一处。
+    double lastX_;
 
     bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
@@ -408,10 +410,11 @@ protected:
     // ——它是个函数不是一个事实，谁也不该把它存起来。
     // 传进来的不一定是当前区间：缩放时问的是「缩完之后」的那个（见 wheelEvent）。
     //
-    // **横轴是时间的图共用一个实现**（2026-10-13 用户定"一步到位"）：界恒 = [此刻 − 设计窗, 此刻] 外扩到整桶，
-    // **与数据无关**——有没有数据、数据多老都一样；数据的时刻仍只来自盖章，本类只读此刻给轴立框。每次问界读一次
-    // 墙钟（数据更新 / 拉窗 / 滚轮 / 松手），空闲时窗不自己走（用户定：不加节拍）。曾按数据范围定界：只有一个
-    // 图元时范围零宽、界 = 含它的那一个桶、桶长又随视口跨度走，每钳一次缩几十倍，几次之后横轴退化成一个时刻。
+    // **横轴是时间的图共用一个实现**（2026-10-14 用户定）：界恒 = [锚 − 设计窗, 锚] 外扩到整桶，锚 = **最新数据的时刻**
+    // （lastX_：出生那一刻读一次墙钟立起来，此后只随数据走，见 noteLastX）。于是没数据时是出生那一刻的窗，有数据后是最新
+    // 数据的窗，宽度恒等于设计窗；问界不读钟，窗只由数据推着走——缩放、拉窗都不会让窗自己漂。
+    // 两版旧做法都否了：按数据范围定界，只有一个图元时范围零宽、界 = 含它的那一个桶、桶长又随视口跨度走，每钳一次缩几十倍，
+    // 几次之后横轴退化成一个时刻；按此刻定界（每次问界读钟），窗的更新不受数据驱动、空闲缩放时窗会漂，用户裁"像管理泄露"。
     // 横轴不是时间的图（剖面图）设计窗交 0、自己覆写；纵轴各图范围不同，纯虚不给默认——默认实现不管返什么
     // 都是静默失败（返 {lo, hi} 就冻住缩放、返无穷就拖得出天际），而少写一个编不过。
     [[nodiscard]] virtual std::pair<double, double> boundsX(const double lo, const double hi) const
@@ -426,7 +429,7 @@ protected:
 
     // ── 跨度上限：**满视口下的界宽** ──────────────────────────────────────────────
     // 「满视口」= **假定**视口恰等于全幅（时间轴 = 设计窗）时算出来的界。它只拿来算界宽，绝不真把视口设成它。
-    // 它不看当前区间 ⇒ 全幅不变就恒定 ⇒ 缩放钳位一步到位——这是整套东西不必迭代的全部理由。
+    // 它不看当前区间 ⇒ 锚不动就恒定 ⇒ 缩放钳位一步到位——这是整套东西不必迭代的全部理由。
     //
     // **它和上面那两口是同一个函数在两个跨度上的取值，别合并**：上限要稳（问满视口），位置边框要
     // 跟着缩放变细（问当前区间），否则细缩放后两端会一直挂着粗档的那截空白。
@@ -439,11 +442,14 @@ protected:
     }
     [[nodiscard]] virtual double fullSpanY() const = 0;
 
-    // 最近一个设计窗（epoch 秒，与盖章同单位）：横轴的框，此刻锚。
-    [[nodiscard]] std::pair<double, double> windowX() const
+    // 横轴的框：锚往前一个设计窗（epoch 秒，与盖章同单位）。
+    [[nodiscard]] std::pair<double, double> windowX() const { return {lastX_ - windowSec_, lastX_}; }
+
+    // 子类每收一个带时刻的数据就把锚推到它（只前进不后退：墙钟向后跳时窗不跟着退，新点落在窗内偏左）。
+    void noteLastX(const double t)
     {
-        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-        return {now - windowSec_, now};
+        if (t > lastX_)
+            lastX_ = t;
     }
 
     // ── 格子该多大：**基类算，子类只说视口里有几个单位** ──────────────────────────────
@@ -468,8 +474,8 @@ protected:
     // 「报什么范围」与「bin 怎么定」是**两个独立的旋钮**；界变不变，是它们各自变不变的合成：
     //
     //   轴            范围                        bin                    ⇒ 界
-    //   角度图 X      最近一个设计窗（随此刻走）    随跨度变（1 px 一档）   变
-    //   风羽图 X      最近一个设计窗（随此刻走）    随跨度变               变
+    //   角度图 X      一个设计窗、锚在最新数据      随跨度变（1 px 一档）   变
+    //   风羽图 X      一个设计窗、锚在最新数据      随跨度变               变
     //   风羽图 Y      随数据变                    随跨度变               变
     //   角度图 Y      恒定（0..360°）     恒定（≡ 最小单位）     恒定
     //   剖面图 X / Y  恒定（量程 / 门格） 恒定（≡ 最小单位）     恒定
