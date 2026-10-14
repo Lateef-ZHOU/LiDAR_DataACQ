@@ -200,6 +200,10 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 - **一页 PPT 已做**：`C:\Users\lateef_zhou\Downloads\LiDAR_DataACQ\数字样机仿真框架_一页.pptx`（16:9 一页：四列链路——场景参数 /
   虚拟设备 / 处理链 / 输出，底部验证数字与交付边界）。生成脚本 `~/.claude/lidar-tools/sim_ppt/make_onepager.py`（python-pptx，
   本机没有 node；校验用 pptx 技能 validate.py，渲染走 PowerPoint COM），改内容改脚本重生成。
+- **总体方五份模板已填**（10-14，老师定"我们算一个子系统"、接口按文件交换）：设计 / 开发 / 测试大纲 / 测试报告 / 使用手册只填传感类
+  （激光测风雷达）那几节，传感子网各节按我们展开，报告与大纲里我们的表格全填（判据风速 RMS ≤ 1 m/s、风向 ≤ 10° 是按框架文档定的，
+  总体方给指标就换）；产物在 `Downloads\LiDAR_DataACQ\总体文档\`（不进仓库），生成脚本 `~/.claude/lidar-tools/docs_fill/`
+  （python-docx，`run.py` 一次出五份，内容来源是 docs/sim 两份文档；反馈后改脚本重跑）。
 - **下一步**：实机看两台虚拟设备的页面（含第四张「风场真值」图）与任务页联跑的观感；三份交付物（格式说明、框架文档、PPT）等赵罡向总体方确认后按反馈改。待裁定：RadialWind 对纯噪声门不设 CNR 门限（远端门出荒唐值，真机同理，格式说明里按"使用者按 CNR 筛选"写）；
   "采样算法"怎么描述（用户说后面复盘）。
 
