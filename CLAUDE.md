@@ -214,6 +214,18 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 - **下一步**：实机看两台虚拟设备的页面（含第四张「风场真值」图）与任务页联跑的观感；三份交付物（格式说明、框架文档、PPT）等赵罡向总体方确认后按反馈改。待裁定：RadialWind 对纯噪声门不设 CNR 门限（远端门出荒唐值，真机同理，格式说明里按"使用者按 CNR 筛选"写）；
   "采样算法"怎么描述（用户说后面复盘）。
 
+## 交付版（2026-10-14 起，主要给数字样机那边）
+
+- **程序包**：`scripts/make_dist.ps1`（仓库根跑，先整编 Release）把 exe 与全部运行时收进 `dist/LiDAR_DataACQ/`（dist 不进仓库）：
+  Qt 走 windeployqt（`--qmldir include` 扫 QML 的 import；自家 QML 已编进 exe）+ 离屏平台插件（只为无窗口验证）；VC 运行库 dll 从 BuildTools 的
+  Redist 拷；其余 dll 按 dumpbin 的依赖表从 exe 起递归，取自 VTK bin、libserialport bin、System32/Npcap、Qt bin（兜 VTK 的 Qt 封装层间接要的
+  Qt6Widgets / Qt6OpenGLWidgets，windeployqt 只看 exe 自己的依赖）。Npcap 的 wpcap / Packet 两个 dll 随目录给（用户定：对方只需装 Npcap 的驱动，
+  许可证上算再分发，课题内部交付用户判断）；没装驱动时真网卡设备连接失败进日志、其他设备照常。**不做延迟加载**（dll 在 exe 旁，隐式链接够用）。
+- **验证**：`scripts/check_dist.ps1`——PATH 清到只剩系统目录，从产物目录离屏起 8 s，活着且 stderr 只有 Qt 字体目录两行即过。
+  10-14 首次打包踩的坑：Qt6Widgets / Qt6OpenGLWidgets 没收（退出码 0xC0000135、无任何输出）；qoffscreen 不随 windeployqt 来。
+  首版产物 1528 个文件、178 MB。
+- 交付前还缺（10-14 盘点）：设置持久化（全仓无 QSettings，重启全回默认）、日志落盘（只在界面面板）。远程上传本版删了（见待办 2）。
+
 ## 待办（按用户议程，未开工）
 
 1. 见上面「主线封存」一节的顺序。
