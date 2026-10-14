@@ -223,7 +223,9 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   许可证上算再分发，课题内部交付用户判断）；没装驱动时真网卡设备连接失败进日志、其他设备照常。**不做延迟加载**（dll 在 exe 旁，隐式链接够用）。
 - **验证**：`scripts/check_dist.ps1`——PATH 清到只剩系统目录，从产物目录离屏起 8 s，活着且 stderr 只有 Qt 字体目录两行即过。
   10-14 首次打包踩的坑：Qt6Widgets / Qt6OpenGLWidgets 没收（退出码 0xC0000135、无任何输出）；qoffscreen 不随 windeployqt 来。
-  首版产物 1528 个文件、178 MB。
+  首版产物 1528 个文件、178 MB。**首版 Release 已发**（10-14，用户定）：GitHub Releases 标签 `v7.00-2026-10-14`（指向 773c12c），
+  附件 `LiDAR_DataACQ-v7.00-2026-10-14-win64.zip`（bsdtar 压的，60 MB）；以后发版 = 整编 → make_dist → check_dist → tar.exe -a 压 zip →
+  `gh release create <tag> <zip> --target master --notes-file`，标签形如 `v7.00-YYYY-MM-DD`。
 - 交付前还缺（10-14 盘点）：设置持久化（全仓无 QSettings，重启全回默认）、日志落盘（只在界面面板）。远程上传本版删了（见待办 2）。
 
 ## 待办（按用户议程，未开工）
