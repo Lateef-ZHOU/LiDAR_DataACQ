@@ -22,13 +22,13 @@ inline constexpr int AccumSecDefault = 2;
 inline constexpr int AccumSecMin = 1;
 inline constexpr int AccumSecMax = 3600;
 inline constexpr double gateSpacingM = 60.0; // 门距（m）
-inline constexpr int framesPerSec = 10;      // 累积帧率：累积帧数 = 秒数 × 它，决定噪声 1/√N
+inline constexpr int framesPerSec = 10;      // 累积帧率：累积帧数 N = 秒数 × 它；计数 = N × 单帧谱（逐帧求和），相对噪声 1/√N
 inline constexpr std::chrono::milliseconds fieldTick{1000}; // 风场节拍：官邸每拍出一张风场——场景换一张快照、真值图追一列
 inline constexpr double truthWindowSec = 3600.0; // 「风场真值」图的设计窗：1 h 量级够看时域变化（用户定）；1 Hz 一列，环 = 1.1 × 窗 = 3960 列（14 MB）
 inline constexpr double cnrAt1kmDefault = 10.0;      // dB
 inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m
-inline constexpr double floorCountsDefault = 50.0;
+inline constexpr double floorCountsDefault = 2.0; // 单帧噪声底（计数）：累积 2 s（20 帧）后 40、近场谱峰约 4 万不顶满；≥ 4 s 近场开始顶满（16 位饱和，真卡同理）
 inline constexpr double peakWidthDefault = 3.0; // 频点
 inline constexpr double maxCounts = LidarQConfig::Plt3dValMax;
 inline constexpr double temperatureDefault = 20.0; // ℃

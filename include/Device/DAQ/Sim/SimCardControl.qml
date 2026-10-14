@@ -35,8 +35,8 @@ Section {
     }
     FieldStrip {
         FieldStrip.Col {
-            label: qsTr("噪声底（计数）")
-            RealField { Layout.fillWidth: true; decimals: 0; minimum: 1; maximum: 65535
+            label: qsTr("单帧噪声底（计数）")
+            RealField { Layout.fillWidth: true; decimals: 1; minimum: 0.1; maximum: 1000
                         value: root.device.floorCounts
                         onCommitted: function (v) { root.device.floorCounts = v } }
         }
@@ -108,6 +108,14 @@ Section {
                    minimum: root.device.accumMin; maximum: root.device.accumMax
                    value: root.device.accum
                    onCommitted: function (v) { root.device.accum = v } }
+    }
+    Label {
+        text: qsTr("累积 = 逐帧求和：计数 = 累积帧数 × 单帧谱、相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
+        color: palette.placeholderText
+        font.pointSize: 9
+        wrapMode: Text.Wrap
+        Layout.preferredWidth: 1
+        Layout.fillWidth: true
     }
     BoolField { text: qsTr("保存数据"); value: root.device.save
                 onCommitted: function (v) { root.device.save = v } }

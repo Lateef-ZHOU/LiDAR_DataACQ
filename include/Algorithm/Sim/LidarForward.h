@@ -20,7 +20,8 @@
 //   · 频点：x₀ = (v_r − intercept) / slope，与 RadialWind 的 ws = x₀·slope + intercept 互逆。
 //   · 谱形：噪声底 d 上一个高斯峰 A·exp(−½((i−x₀)/w)²)。CNR 按 RadialWind 的定义反着写——它算
 //     CNR = 10·lg(√(2π)·|A·w| / (|d|·cols))，于是给定目标 CNR 就能解出 A。
-//   · 噪声：累积 N 帧后每个频点的相对起伏按 1/√N 给（高斯乘性），量化成计数上限内的整数。
+//   · 累积 = 逐帧求和（用户定）：N 帧之和 = N × 单帧均值，每个频点的相对起伏按 1/√N 给（高斯乘性）；量化成整数，超过
+//     计数上限顶满（16 位累加器饱和，真卡同理：累积越久近场越先顶满）。CNR 是比值，不随 N 变。
 // CNR 随距离：1 km 处的值，减几何衰减 20·lg(R / 1 km)，减双程消光，加近场重叠函数 10·lg(1 − e^{−(R/R_ov)²})，
 // 减环境折减。重叠函数是望远镜收发视场在近场逐渐重合的标准写法：没有它，1/R² 从几十米到几十公里跨 50 多 dB，
 // 固定噪声底之上的谱峰在近场必定顶到计数上限（探针实测顶满）。口径、激光功率这些探测器属性全折进
@@ -45,9 +46,9 @@ namespace LidarForward
         double cnrAt1kmDb;        // 1 km 处的 CNR（dB）
         double extinctionDbPerKm; // 大气消光（双程，dB/km）
         double overlapRangeM;     // 近场重叠函数的特征距离（m）
-        double floorCounts;       // 噪声底（计数）
+        double floorCounts;       // 单帧噪声底（计数）；累积 N 帧后的底 = N·d
         double peakWidthBins;     // 谱峰 σ（频点）
-        int accumFrames;          // 累积帧数（相对噪声 1/√N）
+        int accumFrames;          // 累积帧数 N：计数 ∝ N（求和），相对噪声 1/√N
         double maxCounts;         // 量化上限（计数）
     };
 
@@ -104,14 +105,15 @@ namespace LidarForward
                10.0 * std::log10(std::max(overlap, 1e-12)) - penaltyDb;
     }
 
-    // 一帧谱：rows × cols，行主序。rng 由调用方持有（固定种子即可复现）。
+    // 一帧谱（累积 N 帧之和）：rows × cols，行主序。rng 由调用方持有（固定种子即可复现）。
     [[nodiscard]] inline std::vector<std::uint64_t> synthesize(const Detector &det, const double penaltyDb,
                                                                const WindField &field, const WorldModel &beam,
                                                                std::mt19937 &rng)
     {
         std::vector<std::uint64_t> out(static_cast<std::size_t>(det.rows) * static_cast<std::size_t>(det.cols));
         std::normal_distribution<double> noise(0.0, 1.0);
-        const double relSigma = 1.0 / std::sqrt(static_cast<double>(std::max(det.accumFrames, 1)));
+        const double n = static_cast<double>(std::max(det.accumFrames, 1));
+        const double relSigma = 1.0 / std::sqrt(n);
         const double w = det.peakWidthBins;
         const double d = det.floorCounts;
         for (int k = 0; k < det.rows; ++k)
@@ -126,7 +128,7 @@ namespace LidarForward
             for (int i = 0; i < det.cols; ++i)
             {
                 const double dx = (i - x0) / w;
-                const double mean = d + A * std::exp(-0.5 * dx * dx);
+                const double mean = n * (d + A * std::exp(-0.5 * dx * dx)); // N 帧之和的均值
                 const double y = std::clamp(mean * (1.0 + relSigma * noise(rng)), 0.0, det.maxCounts);
                 row[i] = static_cast<std::uint64_t>(std::llround(y));
             }
