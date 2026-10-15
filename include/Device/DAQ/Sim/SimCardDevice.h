@@ -211,10 +211,26 @@ Q_SIGNALS:
     void sceneChanged();
 
 public:
-    // 族口 prepare：虚拟卡没有常设值要下发，累积秒数随启动命令进句柄；只验范围。
+    // 族口 prepare（[主]，拿到锁之后、进采集循环之前；任务与单卡测试都走这里，返假即整个收场并记日志）：虚拟卡没有常设值要
+    // 下发，累积秒数随启动命令进句柄，这里只验范围。**再用句柄同一个指向问口（所架云台的 currentWorld）查一次**：没有指向
+    // （云台没连上 / 还没回报）就当场失败、记清原因（2026-10-15 用户定）——否则句柄到点采不了、看门狗无限重发，用户只在本页
+    // 日志里看得到，在任务页什么也看不出。开采之后云台才断的，仍由句柄到点记一条、看门狗重发（任务那边会因云台放锁整体收场）。
     [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &) override
     {
-        return accumSec >= SimCardConfig::AccumSecMin && accumSec <= SimCardConfig::AccumSecMax;
+        if (accumSec < SimCardConfig::AccumSecMin || accumSec > SimCardConfig::AccumSecMax)
+            return false;
+        if (mounts_.empty())
+        {
+            log().post(QStringLiteral("没有可架的云台，不能开始采集"));
+            return false;
+        }
+        GMBDeviceBase &g = mounts_[mount_].get();
+        if (!g.currentWorld())
+        {
+            log().post(QStringLiteral("所架云台「%1」没有指向（未连接或还没回报），不能开始采集").arg(g.device().displayName()));
+            return false;
+        }
+        return true;
     }
 
 public Q_SLOTS:
