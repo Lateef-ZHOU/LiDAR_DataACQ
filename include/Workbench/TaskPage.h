@@ -134,7 +134,7 @@ public:
 
     void addCard(DAQDeviceBase &card)
     {
-        cards_.push_back({card, card.device().displayName(), false});
+        cards_.push_back({card, card.device().displayName(), true}); // 本分支（sim-only）：没有选卡界面，登记即选中（只有一张虚拟卡）
         Q_EMIT devicesChanged();
     }
 

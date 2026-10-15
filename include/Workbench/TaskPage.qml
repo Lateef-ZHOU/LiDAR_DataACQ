@@ -15,6 +15,7 @@
 //   可选设备
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
 //     cards         list<{name, picked}> + setCardPicked(i, on)  可多选
+//     （本分支 sim-only 不摆这两列：只有一台虚拟云台与一张虚拟卡，登记即选中）
 //     两族同形、都不带状态文字（本页不维护设备状态，见 TaskPage.h 类注）
 //
 //   任务形状与计划预览（NOTIFY planChanged）
@@ -249,47 +250,8 @@ Item {
                     }
                 }
 
-                // 云台是一列单选（用户定）：与下面的采集卡同一种行形，两列并读时不必在"拉开才
-                // 看得见"和"摊开就看得见"之间来回切。
-                // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
-                // 选中一台自动放掉上一台，不必自己记上次是谁。
-                //
-                // **checked 是 Qt 自己会写的量**（点一下就翻），照规矩不该绑（见 ValueField.qml 头注）。
-                // 这里之所以能绑：`gimbals` 每次 devicesChanged 都是一张**新表**，Repeater 据此整列
-                // 重建委托——点击之后的收口由重建代劳，用不着命令式回写，绑定也就没有被写断的机会。
-                // 采集卡那一列同法。
-                Label { text: qsTr("云台（单选）"); font.bold: true; Layout.topMargin: 4 }
-
-                Repeater {
-                    model: page.task.gimbals
-                    delegate: RadioButton {
-                        required property int index
-                        required property var modelData
-                        Layout.fillWidth: true
-                        text: modelData.name
-                        checked: modelData.picked
-                        onToggled: if (checked) page.task.pickGimbal(index)
-                    }
-                }
-
-                Label { text: qsTr("采集卡（可多选）"); font.bold: true; Layout.topMargin: 4 }
-
-                Repeater {
-                    model: page.task.cards
-                    delegate: CheckBox {
-                        required property int index
-                        required property var modelData
-                        Layout.fillWidth: true
-                        text: modelData.name
-                        checked: modelData.picked
-                        onToggled: page.task.setCardPicked(index, checked)
-                    }
-                }
-            }
-
-            // ── 波束计划 ──
-            Section {
-                title: qsTr("波束计划")
+                // 本分支（sim-only，2026-10-15 用户定）：只有一台虚拟云台与一张虚拟卡，登记即选中（TaskPage::addCard），
+                // 不摆云台 / 采集卡的选项；「波束计划」并入本块。
 
                 // 提示词列比别处宽：「世界方位角 1（°）」一类提示词在 FieldRow 的默认宽度下要被省略号吃掉。
                 // 同一块分区里几行共用一个宽度，左边才对得齐。

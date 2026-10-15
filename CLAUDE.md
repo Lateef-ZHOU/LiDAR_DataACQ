@@ -18,7 +18,8 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   **10-15 第二刀**（用户定）：两台虚拟设备**打开即连接**（`DeviceHub` 出生时调两台的 onConnect）、没有「设备连接」分区
   （`GMBDevice::sectionUrls` 跳过空 URL，SimGimbalConnection.qml 删）；虚拟卡原连接分区只剩风场参数、改名「风场设置」
   （`SimCardField.qml`；不选云台、固定虚拟云台，mount 那族口与两台的 onDisconnect 删）。版本 1.0.1-sim：变体自己的修订号前进，
-  下次从 master 新版本 fork 时跟 master 的号。
+  下次从 master 新版本 fork 时跟 master 的号。**10-15 第三刀**（用户定）：任务页「任务设置」与「波束计划」合并成一块（QML），云台 / 采集卡
+  选项删——`TaskPage::addCard` 登记即选中（只有一张卡；云台本来第一台即选中），C++ 那族口留着不接。
 - 起因：总体方看平台使用手册没看懂、嫌设备太多；老师定"把其他额外的选项都删掉，就留输入、输出"，并要一份"启动后怎么得到
   项目指标对应结果"的操作文档。累积时间也删是用户定：虚拟卡本就不按曝光累积，业务不支持的界面不进来。
 - 维护：master 的改动按需 `git merge master` 进来，冲突面只有上面列的几处。发版：四件套 → CHANGELOG 加 `[x.y.z-sim]` 节 → commit →
