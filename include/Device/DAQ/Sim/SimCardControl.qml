@@ -102,21 +102,6 @@ Section {
     }
 
     Label { text: qsTr("采集"); font.bold: true; Layout.topMargin: 6 }
-    FieldRow {
-        label: qsTr("累积时间（s）")
-        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
-                   minimum: root.device.accumMin; maximum: root.device.accumMax
-                   value: root.device.accum
-                   onCommitted: function (v) { root.device.accum = v } }
-    }
-    Label {
-        text: qsTr("累积 = 逐帧求和：计数 = 累积帧数 × 单帧谱、相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
-        color: palette.placeholderText
-        font.pointSize: 9
-        wrapMode: Text.Wrap
-        Layout.preferredWidth: 1
-        Layout.fillWidth: true
-    }
     BoolField { text: qsTr("保存数据"); value: root.device.save
                 onCommitted: function (v) { root.device.save = v } }
     PathField { title: qsTr("选择保存目录")

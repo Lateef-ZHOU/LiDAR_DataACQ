@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -42,7 +43,8 @@
 //     追进「风场真值」风羽图一列——图上最新那列就是句柄下次采样问到的风场（所见即源）。句柄采样时经问口取当下那张
 //     的份额，拿到即是某一时刻的定格；指针槽以份额交给句柄的闭包，跨线程保活。页面的改动在下一拍进快照（最多迟一拍）。
 //     节拍出生即跑、不随连接起停：大气一直在，连不连卡只决定采不采。真值列的时刻盖生成那一刻的墙钟——虚拟传感器的
-//     到料盖章，与串口句柄盖章同类。合成一帧只取到点那一刻的风场与指向，不按累积时长积分（曝光留空，用户定暂不考虑）。
+//     到料盖章，与串口句柄盖章同类。**真累积**（10-15 用户定：族基要求累积时间，虚拟卡就得名实相符）：快照带单调钟时刻追进
+//     场景史，句柄到点按累积窗整批取、每张按覆盖时长折成帧数各合成再求和——窗内风场怎么变就怎么积；指向只问到点一次。
 // ============================================================
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
@@ -217,10 +219,25 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
-    // 场景指针槽：官邸每拍换张（store），句柄线程取份额（load），原子、无锁；槽以份额交给句柄的闭包。
+    // 场景史：官邸每拍追一张（带单调钟时刻），句柄到点按累积窗整批取。写者只有主线程：每拍把"旧史去掉过期的 + 新张"
+    // 做成一份新的 const 向量原子换上去（无锁，读者取份额后自己切窗）；史最长 = 最大累积秒数再多一拍，每秒一张。
     struct SceneSlot
     {
-        std::atomic<std::shared_ptr<const SimScene>> current;
+        using History = std::vector<SimSceneStamp>;
+        std::atomic<std::shared_ptr<const History>> history;
+        // 最近 window 内的各张（升序）外加覆盖窗口起点的那一张：窗内风场怎么变，句柄就怎么积。
+        [[nodiscard]] std::vector<SimSceneStamp> recent(const std::chrono::steady_clock::duration window) const
+        {
+            const auto h = history.load();
+            if (!h || h->empty())
+                return {};
+            const auto begin = std::chrono::steady_clock::now() - window;
+            auto it = std::upper_bound(h->begin(), h->end(), begin,
+                                       [](const std::chrono::steady_clock::time_point t, const SimSceneStamp &s) { return t < s.at; });
+            if (it != h->begin())
+                --it; // 第一张 at > 起点的前一张覆盖着起点
+            return {it, h->end()};
+        }
     };
 
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
@@ -258,14 +275,25 @@ private:
     }
     void onFieldChanged() { log().post(QStringLiteral("风场：") + field_.describe()); }
 
-    // [主] 风场节拍：一拍出一张风场，两个去处——换一张场景快照（句柄下次采样取它），真值图追一列（按门距竖直取样：
-    // 高度角 90°，高度 = 斜距 × sin 90°，门 → 斜距与反演同一处）。列的时刻盖生成这一刻。
+    // [主] 风场节拍：一拍出一张风场，两个去处——追进场景史一张（句柄到点按窗取），真值图追一列（按门距竖直取样：
+    // 高度角 90°，高度 = 斜距 × sin 90°，门 → 斜距与反演同一处）。列的时刻盖生成这一刻（墙钟），史里的时刻是单调钟。
     void onTick()
     {
         const QDateTime now = QDateTime::currentDateTime();
-        const WindField field = field_.field(std::chrono::steady_clock::now(), seed_); // 时域按单调钟、起伏按页面的种子
-        slot_->current.store(
-            std::make_shared<const SimScene>(SimScene{field, det_, penaltyDb(), SimCardConfig::framesPerSec, seed_}));
+        const auto at = std::chrono::steady_clock::now();
+        const WindField field = field_.field(at, seed_); // 时域按单调钟、起伏按页面的种子
+        {
+            const auto old = slot_->history.load();
+            auto next = std::make_shared<SceneSlot::History>();
+            const auto keepFrom = at - std::chrono::seconds(SimCardConfig::AccumSecMax) - SimCardConfig::fieldTick;
+            if (old)
+                for (const SimSceneStamp &s : *old)
+                    if (s.at >= keepFrom)
+                        next->push_back(s);
+            next->push_back({at, std::make_shared<const SimScene>(
+                                     SimScene{field, det_, penaltyDb(), SimCardConfig::framesPerSec, seed_})});
+            slot_->history.store(std::move(next));
+        }
         const int rows = SimCardConfig::geometry.row;
         QVector<double> height(rows), speed(rows), dir(rows);
         for (int k = 0; k < rows; ++k)
@@ -304,7 +332,7 @@ private:
         SimCardParams p;
         p.mount = g.device().objectName();
         p.worldPose = [&g] { return g.currentWorld(); };
-        p.scene = [slot = slot_] { return slot->current.load(); };
+        p.scenes = [slot = slot_](const std::chrono::steady_clock::duration window) { return slot->recent(window); };
         if (isOpen())
             close();
         if (!open(p))
