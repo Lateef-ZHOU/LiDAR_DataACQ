@@ -1,6 +1,7 @@
-// SimCardConnection —— 虚拟采集卡的「设备连接」分区：真卡连网卡，虚拟卡架到一台云台上、连着风场。
+// SimCardField —— 虚拟采集卡的「架设与风场」分区：架在哪台云台上 + 风场参数。没有连接按钮——风场由官邸自己按节拍生成、
+// 自己交给句柄，没有可"连接"的外部对象（2026-10-15 用户定）；卡出生即架到选中的云台上起采样器。
 //
-// 云台只在按「连接」那一刻生效（架上去就不动了，换一台要重连）；风场住 device.field（WindFieldSource，
+// 换云台即刻重架（任务运行中被拒，下拉框弹回）；风场住 device.field（WindFieldSource，
 // C++ 持值），这里只是它的壳，改了下一拍进场景——之后的帧按新风场合成、「风场真值」图跟着变，任务跑着也能改
 // （场景不是设备设置）。风场分两根轴：竖直结构（匀强 / 线性剪切）与时域变化（定常 / 周期摆动 / 线性过渡 / 随机起伏），
 // 时域作用在地面值上、整列同步；改任一项都从此刻重新起算。
@@ -11,7 +12,7 @@ import QtQuick.Layouts
 Section {
     id: root
     required property var device // 宿主（DevicePage 的分区 Loader）创建时注入本台设备
-    title: qsTr("设备连接")
+    title: qsTr("架设与风场")
 
     Label { text: qsTr("架在哪台云台上"); font.bold: true }
     FieldRow {
@@ -22,7 +23,7 @@ Section {
                       onCommitted: function (i) { root.device.mount = i } }
     }
     Label {
-        text: qsTr("采样时实时取这台云台此刻的指向合成，云台没有指向就采不了；单卡测试的角度软件不记录，与真卡一样。")
+        text: qsTr("采样时实时取这台云台此刻的指向合成，云台没有指向就采不了；换云台即刻生效，任务运行中不能换。单卡测试的角度软件不记录，与真卡一样。")
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap
@@ -161,12 +162,5 @@ Section {
         wrapMode: Text.Wrap
         Layout.preferredWidth: 1
         Layout.fillWidth: true
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 8
-        Button { Layout.fillWidth: true; text: qsTr("连接"); onClicked: root.device.onConnect() }
-        Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.device.onDisconnect() }
     }
 }

@@ -302,9 +302,14 @@ public:
     //   · **状态与定位** —— 族层那一份，两台云台一字不差：实时角度 + 安装标定 + 前往云台系 +
     //     前往世界系 + 立即停止。**凡是每台云台都有的，都收在这里**（于是每台都自动有"前往世界角"）。
     //   · 设备控制   —— 官邸给 URL，只有**这台特有的**动作。
+    //   官邸交**空 URL** 的那块不装：虚拟云台出生即起电机、没有可"连接"的外部对象，没有「设备连接」分区（2026-10-15 用户定）。
     [[nodiscard]] QList<QUrl> sectionUrls() final
     {
-        return {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")), controlQml()};
+        QList<QUrl> urls;
+        for (const QUrl &u : {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")), controlQml()})
+            if (!u.isEmpty())
+                urls.push_back(u);
+        return urls;
     }
 
     // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，
