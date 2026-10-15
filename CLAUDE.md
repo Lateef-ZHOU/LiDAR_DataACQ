@@ -242,8 +242,8 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   10-14 首次打包踩的坑：Qt6Widgets / Qt6OpenGLWidgets 没收（退出码 0xC0000135、无任何输出）；qoffscreen 不随 windeployqt 来。
   首版产物 1528 个文件、178 MB。
 - **版本号规则**（2026-10-15 用户定，V7.x 作废、从 1.0.0 重排）：`主.次.修`——主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务
-  编排）与对外数据格式、接口，架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体用后缀：发 sim 版 = 从当前主版本 fork
-  一支、删掉不用的功能、标 `x.y.z-sim`。**版本号只写 `CMakeLists.txt` 的 `project(VERSION)` 一处**：configure 出 `build/version.rc`
+  编排）与对外数据格式、接口，架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体用后缀：发 sim 版 = 在 sim-only 分支上从主线删掉不用的功能、
+  标 `x.y.z-sim`，**主.次跟随已合入的主线版本、修订号在 sim-only 上自增**（10-15 用户定：1.1.0-sim、1.1.1-sim……；1.0.1～1.0.5-sim 是定规则前的号）。**版本号只写 `CMakeLists.txt` 的 `project(VERSION)` 一处**：configure 出 `build/version.rc`
   （exe 属性页）、编译定义 `LIDAR_VERSION_STRING` → `applicationVersion` → 窗口标题（`Qt.application.version`）；变体分支只改
   `LIDAR_VERSION_SUFFIX`。**发版** = 四件套 → `CHANGELOG.md` 写该版一节 → commit → `git tag -a vX.Y.Z` → make_dist（说明与
   zip 名从 exe 的版本资源取）→ `scripts/release.ps1`（核对 tag = v版本、工作树干净、check_dist、.NET 压 zip——中文名带 UTF-8 标志，
@@ -257,7 +257,8 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   两台，真设备源码留着不挂）；设备页与任务页都不露累积时间（固定 2 s；用户定。当时虚拟卡还不按曝光累积，"业务不支持的界面不进来"；10-15 做了真累积后精简版仍不露）；随包带
   `docs/sim/操作说明.md` 与指标评估脚本 `scripts/eval_windprofile.py`。Release 标签 `vX.Y.Z-sim`（分支的 CMakeLists 设 `LIDAR_VERSION_SUFFIX "-sim"`）、`--target sim-only`。
   master 不动；master 的改动按需 merge 进该分支，冲突面以 sim-only 上 CLAUDE.md「本分支」一节的差异清单为准（DeviceHub、SimGimbalDevice 的
-  connectionQml、SimCardField、SimCardControl、TaskPage.h / .qml、CMakeLists、make_dist、CHANGELOG——整份取 sim 版、docs/sim 四份、CLAUDE.md）。
+  connectionQml、SimCardField、SimCardControl、TaskPage.h / .qml、CMakeLists、make_dist、CHANGELOG——整份取 sim 版、docs/sim 三份、CLAUDE.md；
+  `docs/sim/快速上手.md` 只在 sim-only 上有——主线 10-15 删了，全量版不随包带，合并时是"主线删 / 本分支改"的冲突，保留本分支的）。
 
 ## 待办（按用户议程，未开工）
 
