@@ -9,7 +9,8 @@
 // ============================================================
 // 虚拟云台的宪法常量店 + 运行侧词汇（意图 → 指令）
 //
-// 行程照铭辰（水平整圈带滑环、俯仰 −2°～92°），好让任务计划在真机与虚拟机之间原样互换；速度与判到位容差是
+// 行程：水平整圈带滑环（照铭辰，好让任务计划在真机与虚拟机之间原样互换），俯仰 0°～90°——不照抄铭辰的 −2°～92°
+// （2026-10-15 用户定：那是真机伺服的余量，虚拟云台写出来给人看会诧异）；速度与判到位容差是
 // 本型号自己的常量，与真机互不抄数（驻留由任务页交，斗里有下限）。指令就是 SimGimbalWire 的 POD，形制照 Pelco-D：
 // 定位命令只带目标位形，限速另有速度命令（滑块改了即下发），停机命令把目标置空。
 // ============================================================
@@ -17,8 +18,8 @@ namespace SimGimbalConfig
 {
 inline constexpr double panMin = 0.0;
 inline constexpr double panMax = 360.0;
-inline constexpr double tiltMin = -2.0;
-inline constexpr double tiltMax = 92.0;
+inline constexpr double tiltMin = 0.0;
+inline constexpr double tiltMax = 90.0;
 inline constexpr double panSpeedDefault = 30.0;  // °/s
 inline constexpr double tiltSpeedDefault = 20.0; // °/s
 inline constexpr double speedMax = 120.0;
