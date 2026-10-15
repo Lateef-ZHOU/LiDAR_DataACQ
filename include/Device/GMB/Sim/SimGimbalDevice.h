@@ -15,8 +15,9 @@
 // ============================================================
 // SimGimbalDevice —— 虚拟云台的官邸：和真云台一样薄
 //
-// 族层管一切（状态、锁、判到位、角度图、前往 / 标定 / 停止），本类只填型号可变点：**出生即起一台虚拟电机**
-// （起始位形 + 节拍 + 出生限速；2026-10-15 用户定：虚拟设备没有可"连接"的外部对象，不设连接动作与连接分区），
+// 族层管一切（状态、锁、判到位、角度图、前往 / 标定 / 停止），本类只填型号可变点：连接 = 给虚拟电机上电
+// （起始位形 + 节拍 + 出生限速；没有外部对象，连接分区只有连接 / 断开两个按钮）。**主线上不出生即起**（2026-10-15 用户定：
+// 虚拟设备不一定用，默认起会白占资源）；精简分支由装配根出生时调 onConnect、连接分区交空不装。
 // 造斗与前往只打目标位形，解析口把回报译成位形。
 // 两轴限速住本官邸（写口验锁并发 taskSettingChanged，与铭辰同形）；**限速是电机的状态**：连着就单独下发速度命令
 // （Pelco-D 式，定位命令不带速度），任务下单不再携带。
@@ -43,8 +44,6 @@ public:
                     parent)
     {
         setObjectName(QStringLiteral("SimGimbal")); // ASCII 标识：落盘会话目录名用
-        if (!open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
-            log().post(QStringLiteral("虚拟电机起不来"));
     }
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
 
@@ -68,6 +67,13 @@ Q_SIGNALS:
     void tiltSpeedChanged();
 
 public Q_SLOTS:
+    // 连接 = 起一台虚拟电机。已在跑则 open 返假（Handle::start 的门卫），记一条。
+    void onConnect()
+    {
+        if (!open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
+            log().post(QStringLiteral("虚拟云台已在运行"));
+    }
+    void onDisconnect() { close(); }
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
     void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
     void onApplyMounting(const double azimuth, const double elevation, const double roll)
@@ -131,7 +137,7 @@ private:
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }
-    [[nodiscard]] QUrl connectionQml() const override { return {}; } // 没有连接分区：出生即起，族基对空 URL 不装
+    [[nodiscard]] QUrl connectionQml() const override { return {}; } // 本分支（sim-only）：出生即起，没有连接分区，族基对空 URL 不装
     [[nodiscard]] QUrl controlQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalControl.qml"));

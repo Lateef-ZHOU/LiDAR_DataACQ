@@ -12,18 +12,26 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 
 ## 本分支：sim-only（数字样机精简交付版，2026-10-15 起）
 
-- 与 master 的差别只有：`DeviceHub` 只造虚拟云台与虚拟采集卡（真设备的型号夹原样留着、不挂）；设备页与任务页不露累积时间
-  （固定 2 s：`TaskPage::accum_` 初值 2，`SimCardControl.qml` 无该行）；`CMakeLists.txt` 的 `LIDAR_VERSION_SUFFIX "-sim"`（版本号带后缀）；`make_dist.ps1` 的说明文案（不需要驱动——exe 仍链 wpcap / libserialport，
-  网卡 / 串口枚举类型随 QML 模块注册，dll 照拷）；docs/sim 三份文档的"适用软件"写 x.y.z-sim、两份各加一行 v0.3-sim；`CHANGELOG.md` 每版多一节 `[x.y.z-sim]`。
-  **10-15 第二刀**（用户定）：两台虚拟设备**打开即连接**（`DeviceHub` 出生时调两台的 onConnect）、没有「设备连接」分区
-  （`GMBDevice::sectionUrls` 跳过空 URL，SimGimbalConnection.qml 删）；虚拟卡原连接分区只剩风场参数、改名「风场设置」
-  （`SimCardField.qml`；不选云台、固定虚拟云台，mount 那族口与两台的 onDisconnect 删）。版本 1.0.1-sim：变体自己的修订号前进，
-  下次从 master 新版本 fork 时跟 master 的号。**10-15 第三刀**（用户定）：任务页「任务设置」与「波束计划」合并成一块（QML），云台 / 采集卡
-  选项删——`TaskPage::addCard` 登记即选中（只有一张卡；云台本来第一台即选中），C++ 那族口留着不接。
+- 与 master 的差别（2026-10-15 盘清，**合并时的冲突面就是这张表**）：
+  - `include/Device/DeviceHub.h`：只造虚拟云台与虚拟采集卡（真设备的型号夹原样留在树里、不挂），构造里调两台的 onConnect——**打开即连接**。
+  - `include/Device/GMB/Sim/SimGimbalDevice.h`：`connectionQml()` 交空，`GMBDevice::sectionUrls` 跳过空 URL，没有「设备连接」分区。
+  - `include/Device/DAQ/Sim/SimCardField.qml`：标题「风场设置」，只有风场参数（不选云台、没有连接 / 断开）。
+  - `include/Device/DAQ/Sim/SimCardControl.qml`、`include/Workbench/TaskPage.qml`：不露累积时间（固定 2 s）；任务页「任务设置」与「波束计划」并成一块、
+    没有云台 / 采集卡选项。`include/Workbench/TaskPage.h`：`accum_` 初值 2，`addCard` 登记即选中。
+  - `CMakeLists.txt`：`LIDAR_VERSION_SUFFIX "-sim"`（VERSION 在本分支自己前进，下次从 master 新版本 fork 时跟 master 的号）。
+  - `scripts/make_dist.ps1`：说明文案（不需要驱动——exe 仍链 wpcap / libserialport，网卡 / 串口枚举类型随 QML 模块注册，dll 照拷）。
+  - `CHANGELOG.md`：每版一节 `[x.y.z-sim]`；master 的节不带过来（合并时取本分支版本，git 会把 master 的新节标题插进 -sim 节中间，要整份取 ours）。
+  - `docs/sim/快速上手.md`、`docs/sim/操作说明.md`：精简版自己的一份（只讲两台、打开即连接、累积固定）；`数据格式说明.md` 的 SIM-IN-05 / accum 两行与
+    适用版本；`数字样机框架文档.md` 的适用版本与开头一段「精简版说明」。
+  - `CLAUDE.md`：本节。
+- **从 master 带来、本分支不接的口**（留着是为了少冲突，与 `TaskPage` 的 pickGimbal / setCardPicked、累积时间那族口同一做法）：
+  `SimGimbalConnection.qml`（编进模块但没有 URL 指向它）、两台的 onDisconnect、虚拟卡的 mountNames / mount / setMount。
 - 起因：总体方看平台使用手册没看懂、嫌设备太多；老师定"把其他额外的选项都删掉，就留输入、输出"，并要一份"启动后怎么得到
-  项目指标对应结果"的操作文档。累积时间也删是用户定：虚拟卡本就不按曝光累积，业务不支持的界面不进来。
-- 维护：master 的改动按需 `git merge master` 进来，冲突面只有上面列的几处。发版：四件套 → CHANGELOG 加 `[x.y.z-sim]` 节 → commit →
-  `git tag -a vx.y.z-sim` → make_dist → `scripts/release.ps1`（核对 tag、check_dist、压 zip、推分支与 tag、建 Release）。下面各节描述的是全量软件，本分支只是少挂设备。
+  项目指标对应结果"的操作文档。三刀都是用户定：① 只挂两台、不露累积时间（当时虚拟卡还不按曝光累积，用户定"业务不支持的界面不进来"；
+  10-15 主线做了真累积后，精简版仍固定 2 s 不露）；② 打开即连接、风场设置；③ 任务页合并、删设备选项。
+- 维护：master 的改动按需 `git merge master` 进来，冲突按上表取舍。发版：四件套 → CHANGELOG 加 `[x.y.z-sim]` 节 → commit →
+  `git tag -a vx.y.z-sim` → make_dist → `scripts/release.ps1`（核对 tag、check_dist、压 zip、推分支与 tag、建 Release）。下面各节描述的是全量软件，
+  本分支只是少挂设备、少露选项。
 
 ## 协作方式（用户定）
 
@@ -169,16 +177,17 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   **虚拟卡连接时架到一台云台上**（10-09 用户定，推翻"角度经任务链"的第一版）：卡的运转不需要云台参与，但数据受此刻
   指向影响——这是物理。装配根把云台名单交给虚拟卡，页面选一台，连接参数带两个问口（此刻的世界指向 = 云台族基的
   `currentWorld()`，任意线程可读、主线程写；此刻的场景 = 官邸原子指针指着的 **const 快照**，页面改一次换一张），
-  **句柄采样时现问指向与场景、现合成一帧**。**虚拟设备没有"连接"动作**（2026-10-15 用户定：风场源不是外部设备——风场由卡的官邸自己按节拍
-  生成、自己交给句柄，"自己跟自己连接"没有意义；连接动作原是为"风场源做成独立设备、多卡共用"设想的，那版因设备族不兼容已推翻）：
-  两台虚拟设备**出生即起**（云台起电机、卡架到选中的云台上起采样器），虚拟云台没有「设备连接」分区（`GMBDevice::sectionUrls`
-  对官邸交的空 URL 不装），虚拟卡那块叫「架设与风场」（`SimCardField.qml`：选云台 + 风场参数，没有按钮），换云台即刻重架
-  （写口验锁，任务运行中拒绝、下拉框弹回；句柄 start 对换参自己先停再起）。
+  **句柄采样时现问指向与场景、现合成一帧**。**虚拟设备的"连接" = 上电**（2026-10-15 两次裁定：先定"没有连接动作、出生即起"——理由是风场源不是外部设备、"自己跟自己连接"
+  没有意义；当晚改回**主线上不出生即起**——虚拟设备不一定用，默认起会白占资源；精简分支仍出生即起，由装配根出生时调两台的 onConnect）：
+  风场不是可选的外部源、不设"选风场源"；虚拟云台的「设备连接」只有连接 / 断开两个按钮（`SimGimbalConnection.qml`，精简分支交空、
+  `GMBDevice::sectionUrls` 对空 URL 不装）；虚拟卡那块叫「架设与风场」（`SimCardField.qml`：选云台 + 风场参数 + 连接 / 断开，精简分支
+  去掉选云台与按钮、叫「风场设置」），连着换云台即刻重架（写口验锁，任务运行中拒绝、下拉框弹回；句柄 start 对换参自己先停再起），
+  没连时下次连接生效。
   与真卡载荷同形的谱（行主序 quint16）；没有指向就采不了（记一条、不吐帧，看门狗判败）。worker 与真卡同链（加宽 → 谱 →
   径向风 → 风廓线）；任务链交付的 pose 只进风廓线环；单卡测试软件与真卡一样不记录角度（pose 空、不反演），谱本身已按
   那一刻的真实指向合成。**虚拟云台的运动模型住句柄**（收目标位形、按限速匀速推进、按节拍回报，判到位 / 驻留 / 角度图全走
   族的常态灶）。虚拟云台的线协议是自家 POD、不是 Pelco-D，但**形制照 Pelco-D**（10-13 用户定）：定位命令只带目标，限速另有
-  速度命令（滑块改了、连着就下发；连接参数带初值且不进同参判断），停机 = 目标置空。虚拟卡出生即架到选中的云台上，风场是它自己的场景参数（见上）。虚拟卡按**国耀 450×200** 的几何合成，
+  速度命令（滑块改了、连着就下发；连接参数带初值且不进同参判断），停机 = 目标置空。虚拟卡连接时架到选中的云台上，风场是它自己的场景参数（见上）。虚拟卡按**国耀 450×200** 的几何合成，
   复用它的收集器 / worker 尾巴 / 常量；官邸与句柄之间的私有协议只是"启动命令携带目标位形或累积时长"，不复刻厂家报文。
 - **Algorithm/Sim 已落地**（`WindField` / `LidarForward` / `GimbalMotion`，探针验过）：风场水平均匀、按高度分层，
   层间按 ENU 分量线性插值（匀强 / 线性剪切 / 分层三个具名构造口；风向是气象来向，u = −s·sin dir、v = −s·cos dir，

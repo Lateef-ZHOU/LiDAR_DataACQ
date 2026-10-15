@@ -34,9 +34,10 @@
 // 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆四张图（真卡那三张 + 风场真值）、接 worker 的信号、填造斗与两份 .qml。
 // 多出来的是两样：
 //   · **架在哪台云台上**（10-09 用户定）：装配根把云台名单交进来，页面选一台，把"此刻的世界指向"的问口做成交给句柄；
-//     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。**没有"连接"动作**（2026-10-15
-//     用户定：风场源不是外部设备——风场由本官邸自己按节拍生成、自己交给句柄，"自己跟自己连接"没有意义）：出生即架到选中的
-//     云台上起采样器，页面换云台即刻重架（写口验锁，任务运行中拒绝）；分区叫「架设与风场」（SimCardField.qml）。
+//     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。**连接 = 架到选中的云台上、起采样器**
+//     （2026-10-15 用户定：主线上不出生即起——虚拟设备不一定用，默认起会白占资源；精简分支由装配根出生时连）。风场不是可选的
+//     外部源、是本官邸自己的场景参数（按节拍生成、自己交给句柄），所以没有"选风场源"。连着换云台即刻重架（写口验锁，任务运行中
+//     拒绝），没连时下次连接生效；分区叫「架设与风场」（SimCardField.qml：选云台 + 风场参数 + 连接 / 断开）。
 //   · **场景**：风场（WindFieldSource，页面编辑它，时域变化住它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
 //     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。**官邸按节拍出场景**
 //     （10-13 用户定）：每拍从页面现状生成一张 **const 快照**换上去（原子指针，无锁），同一拍的风场再按门距竖直取样
@@ -108,7 +109,6 @@ public:
         tick_.setInterval(SimCardConfig::fieldTick);
         connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
         onTick(); // 出生先出一拍：快照与真值图的第一列都从出生起就有
-        mountAndStart();
         tick_.start();
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
@@ -150,7 +150,7 @@ public:
         return names;
     }
     [[nodiscard]] int mount() const noexcept { return mount_; }
-    // 换云台即刻重架：任务运行中（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
+    // 换云台：连着就即刻重架，没连就记下、下次连接生效；任务运行中（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
     void setMount(const int i)
     {
         if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
@@ -161,7 +161,10 @@ public:
             return;
         }
         mount_ = i;
-        mountAndStart();
+        if (isOpen())
+            mountAndStart();
+        else
+            log().post(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（连接时生效）"));
         Q_EMIT mountChanged();
     }
     [[nodiscard]] QObject *fieldSource() { return &field_; }
@@ -215,6 +218,8 @@ public:
     }
 
 public Q_SLOTS:
+    void onConnect() { mountAndStart(); }
+    void onDisconnect() { close(); }
     void onTestStart() { startTest(); }
     void onTestStop() { stopTest(); }
 
@@ -319,7 +324,7 @@ private:
     [[nodiscard]] QUrl controlQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")); }
 
     // ── 可架的云台与选中项 ──
-    // 架到选中的云台上、起采样器：出生一次，换云台时先停再起。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，
+    // 架到选中的云台上、起采样器（连接；连着换云台时句柄的 start 对换参自己先停再起）。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，
     // 且本类析构先停句柄）；场景的问口捕获指针槽的份额，取当下那张 const 快照。
     void mountAndStart()
     {
