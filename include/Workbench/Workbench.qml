@@ -30,7 +30,7 @@ ApplicationWindow {
     required property var workbench
 
     visible: true
-    title: qsTr("LiDAR 数据采集系统 V7.00")
+    title: qsTr("LiDAR 数据采集系统 %1").arg(Qt.application.version) // 版本号来自 CMake 的 project(VERSION)，经 applicationVersion 交进来
 
     // 默认大小：高度按**可用桌面区**夹一下（减掉任务栏），写死 900 会让窗口有一截压在任务栏
     // 底下。留 60 的余量，居中后上下各空 30。

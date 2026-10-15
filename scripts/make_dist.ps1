@@ -9,8 +9,7 @@
 #   · 其余 dll（VTK、libserialport、Npcap 的 wpcap / Packet，以及 VTK 间接要的 Qt dll）：按 dumpbin 的依赖表从 exe 起递归，只从下面四个目录取；系统 dll 不拷。
 #     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
 #     本分支（sim-only）只挂虚拟设备：exe 仍链着 wpcap / libserialport（网卡 / 串口枚举类型随 QML 模块注册），dll 照拷，但不需要装驱动。
-#   · docs：docs\sim 的三份 .md（操作说明、数据格式说明、框架文档）与 scripts\eval_windprofile.py 拷进产物的 docs\。
-# 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。
+# 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scriptselease.ps1。
 param([string]$Out = "")
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
@@ -24,6 +23,7 @@ $dumpbin = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\Bui
 $crt = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -First 1).FullName
 if (-not (Test-Path $exe)) { throw "先整编 Release：$exe 不存在" }
 if (-not $dumpbin) { throw "找不到 dumpbin.exe" }
+$ver = (Get-Item $exe).VersionInfo.ProductVersion.Trim() # 版本号从 exe 的版本资源取（源头是 CMakeLists 的 project(VERSION) + 变体后缀）
 
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -63,22 +63,21 @@ while ($queue.Count -gt 0) {
     }
 }
 
-# 4 文档与评估脚本：操作说明、数据格式说明、框架文档与指标评估脚本随包给总体方
+# 4 文档与评估脚本：操作说明、数据格式说明、框架文档与指标评估脚本随包给使用方
 New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
 Copy-Item "$repo\docs\sim\*.md" "$Out\docs"
 Copy-Item "$repo\scripts\eval_windprofile.py" "$Out\docs"
 
-# 5 说明：本分支只挂虚拟设备——wpcap / libserialport 的 dll 仍随运行库带着（网卡 / 串口枚举类型随 QML 模块注册，exe 链着它们），
-#   但没有真设备，不需要装 Npcap 驱动
+# 5 说明
 @"
-LiDAR 数据采集系统 V7.01 数字样机精简版（sim-only 分支）
+LiDAR 数据采集系统 $ver 数字样机精简版（sim-only 分支）
 
 直接运行 LiDAR_DataACQ.exe，所有运行库已随目录给出。
-本版只有虚拟云台与虚拟采集卡，不需要安装 Npcap 或任何驱动。
+本版只有虚拟云台与虚拟采集卡，不需要安装 Npcap 或任何驱动（wpcap / libserialport 的 dll 只是随运行库带着）。
 操作步骤与项目指标怎么得到见 docs\操作说明.md；数据文件写到界面里选择的保存目录，格式见 docs\数据格式说明.md。
 "@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out
 $mb = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
-"产物：$Out"
+"版本 $ver；产物：$Out"
 "文件 $($files.Count) 个，共 $mb MB；按依赖表拷入的 dll $($copied.Count) 个：" + ($copied -join ', ')

@@ -24,6 +24,8 @@ int main(int argc, char *argv[]) {
     // QtWidgets 仍在链接行里，但不是我们要的——它由 VTK 的 GUISupportQt 传递进来
     // （VTK-targets.cmake 里明写着 Qt6::Widgets），我们这边只声明 Qt6::Gui。
     QGuiApplication app(argc, argv);
+    // 版本号只有 CMake 的 project(VERSION) 一处：经编译定义进来，窗口标题（Workbench.qml）按 Qt.application.version 读。
+    QGuiApplication::setApplicationVersion(QStringLiteral(LIDAR_VERSION_STRING));
     // **中文一律黑体族，别落到宋体去**（用户定）。这一份管 QML 里的素 Text；
     // Quick Controls 的控件字体另由 include/Controls/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
     // 家族名与那个文件写同一个（Win10 起自带），不另列后备表。
