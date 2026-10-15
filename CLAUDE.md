@@ -18,10 +18,12 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   - `include/Device/DAQ/Sim/SimCardField.qml`：标题「风场设置」，只有风场参数（不选云台、没有连接 / 断开）。
   - `include/Device/DAQ/Sim/SimCardControl.qml`、`include/Workbench/TaskPage.qml`：不露累积时间（固定 2 s）；任务页「任务设置」与「波束计划」并成一块、
     没有云台 / 采集卡选项。`include/Workbench/TaskPage.h`：`accum_` 初值 2，`addCard` 登记即选中。
-  - `CMakeLists.txt`：`LIDAR_VERSION_SUFFIX "-sim"`（VERSION 在本分支自己前进，下次从 master 新版本 fork 时跟 master 的号）。
+  - `CMakeLists.txt`：`LIDAR_VERSION_SUFFIX "-sim"`；VERSION 的主.次跟随已合入的主线版本、修订号在本分支自增（10-15 用户定 1.1.x-sim；
+    已合入主线 1.1.0 之后的改动，下一个精简版是 1.1.0-sim，发版时把 VERSION 改成 1.1.0）。
   - `scripts/make_dist.ps1`：说明文案（不需要驱动——exe 仍链 wpcap / libserialport，网卡 / 串口枚举类型随 QML 模块注册，dll 照拷）。
   - `CHANGELOG.md`：每版一节 `[x.y.z-sim]`；master 的节不带过来（合并时取本分支版本，git 会把 master 的新节标题插进 -sim 节中间，要整份取 ours）。
-  - `docs/sim/快速上手.md`、`docs/sim/操作说明.md`：精简版自己的一份（只讲两台、打开即连接、累积固定）。`数据格式说明.md`：版本头的适用软件、
+  - `docs/sim/快速上手.md`：**只在本分支有**（主线 10-15 删了，全量版不随包带；合并时是"主线删 / 本分支改"的冲突，保留本分支的）。
+    `docs/sim/操作说明.md`：精简版自己的一份（只讲两台、打开即连接、累积固定）。`数据格式说明.md`：版本头的适用软件、
     接口一览里 SIM-IN-01 / SIM-IN-05 两行（分区名、固定云台）、SIM-IN-02 谱形与 accum 行（累积固定）、mount 行、修订表里的 -sim 行。
     `数字样机框架文档.md`：版本头、开头一段「精简版说明」、修订表里的 -sim 行。主线改到这些位置时合并会冲突，**整份取本分支再把主线的事实订正手工套上**。
   - `CLAUDE.md`：本节。
@@ -266,8 +268,8 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   10-14 首次打包踩的坑：Qt6Widgets / Qt6OpenGLWidgets 没收（退出码 0xC0000135、无任何输出）；qoffscreen 不随 windeployqt 来。
   首版产物 1528 个文件、178 MB。
 - **版本号规则**（2026-10-15 用户定，V7.x 作废、从 1.0.0 重排）：`主.次.修`——主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务
-  编排）与对外数据格式、接口，架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体用后缀：发 sim 版 = 从当前主版本 fork
-  一支、删掉不用的功能、标 `x.y.z-sim`。**版本号只写 `CMakeLists.txt` 的 `project(VERSION)` 一处**：configure 出 `build/version.rc`
+  编排）与对外数据格式、接口，架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体用后缀：发 sim 版 = 在 sim-only 分支上从主线删掉不用的功能、
+  标 `x.y.z-sim`，**主.次跟随已合入的主线版本、修订号在 sim-only 上自增**（10-15 用户定：1.1.0-sim、1.1.1-sim……；1.0.1～1.0.5-sim 是定规则前的号）。**版本号只写 `CMakeLists.txt` 的 `project(VERSION)` 一处**：configure 出 `build/version.rc`
   （exe 属性页）、编译定义 `LIDAR_VERSION_STRING` → `applicationVersion` → 窗口标题（`Qt.application.version`）；变体分支只改
   `LIDAR_VERSION_SUFFIX`。**发版** = 四件套 → `CHANGELOG.md` 写该版一节 → commit → `git tag -a vX.Y.Z` → make_dist（说明与
   zip 名从 exe 的版本资源取）→ `scripts/release.ps1`（核对 tag = v版本、工作树干净、check_dist、.NET 压 zip——中文名带 UTF-8 标志，
@@ -281,7 +283,8 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   两台，真设备源码留着不挂）；设备页与任务页都不露累积时间（固定 2 s；用户定。当时虚拟卡还不按曝光累积，"业务不支持的界面不进来"；10-15 做了真累积后精简版仍不露）；随包带
   `docs/sim/操作说明.md` 与指标评估脚本 `scripts/eval_windprofile.py`。Release 标签 `vX.Y.Z-sim`（分支的 CMakeLists 设 `LIDAR_VERSION_SUFFIX "-sim"`）、`--target sim-only`。
   master 不动；master 的改动按需 merge 进该分支，冲突面以 sim-only 上 CLAUDE.md「本分支」一节的差异清单为准（DeviceHub、SimGimbalDevice 的
-  connectionQml、SimCardField、SimCardControl、TaskPage.h / .qml、CMakeLists、make_dist、CHANGELOG——整份取 sim 版、docs/sim 四份、CLAUDE.md）。
+  connectionQml、SimCardField、SimCardControl、TaskPage.h / .qml、CMakeLists、make_dist、CHANGELOG——整份取 sim 版、docs/sim 三份、CLAUDE.md；
+  `docs/sim/快速上手.md` 只在 sim-only 上有——主线 10-15 删了，全量版不随包带，合并时是"主线删 / 本分支改"的冲突，保留本分支的）。
 
 ## 待办（按用户议程，未开工）
 
@@ -305,6 +308,10 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
    `Algorithm/Geometry/SiteCalibration.h`（手眼 AX=XB）在，选点判据与做页时要定的事见记忆 project_algorithm_geometry_base.md 文末。
 7. **对接专业仿真软件的数据**（10-14 用户的方案建议，等老师采纳）：更真的仿真不在本软件做，由专业仿真软件生成数据，本软件负责
    采集它的数据。接哪款软件、什么格式、文件还是流，都未定。
+8. **3D 功率谱换掉 VTK**（2026-10-15 用户提：上 QML 后 VTK 渲染变差、VTK 强制 OpenGL，想用 Direct3D；许可证是问题，实在没替代品也考虑
+   GPLv3）。调研已做（三个工作流对照 Qt 6.11.2 源码，细节见记忆 project_vtk_replacement.md）：Qt Graphs Surface3D 交接可双缓冲零拷贝，但每次
+   更新在 GUI 线程整面重算、两次深拷、行列上限 4096，且 Qt Graphs / Qt Quick 3D 都是 GPLv3；LGPL 路是 QQuickRhiItem + QRhi（D3D11/12，国耀帧
+   直接当 R16 纹理上传），估 1100～1800 行 + 着色器、3～5 周，难在坐标盒与刻度文字。待用户定走哪条（建议先做约 1 周的曲面原型实测）。
 
 已了结、不再翻：图表底座吃规整数据的性能福利（9-23 提过，10-14 用户定"解决了"）；云台族统一状态栏（已是 GimbalSection）；钳位统一
 （已是 clampView 一道）；任务页的设备连接状态（定由合集栏圆点一处显示）；"采样算法怎么描述"（10-14 复盘：是粒度边界，已记在数字样机节）。
