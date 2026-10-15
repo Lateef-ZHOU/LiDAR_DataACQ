@@ -137,7 +137,7 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
      铭辰扇扫起止顺序、视强自检开关待实机证实。**实测状态**（10-14 用户记）：当前版本上视强云台与国耀两张卡都没上过实机（协议经旧版 DAQ 程序
      确认是通的），设备被占用，搁置；哪天测了出问题再拎出来回头查链路。**会话时刻的代码检查已做**（10-14）：主线读墙钟只剩日志盖章、串口到料盖章、
      测试采集与任务的会话时刻（任务每组换会话目录时再读一次）、时间轴的框，与盘点一致。
-- **验证四件套**（每笔都跑）：Release 整编 /W4 零警告；55 个单头 TU（PowerShell 起 `run_mp.bat`，先删 out.txt）；离屏冒烟 8 秒
+- **验证四件套**（每笔都跑）：Release 整编 /W4 零警告；67 个单头 TU（PowerShell 起 `run_mp.bat`，先删 out.txt）；离屏冒烟 8 秒
   stderr 与基线逐字节比；qmllint 按基线。工具与跑法在 `~/.claude/lidar-tools/`（README）。
 - **分岔的功能**若直接在 `master` 上做，主线议程照本节接着走即可；若开在别的分支，回到 `master` 就是封存点之后的主线。
 
@@ -232,16 +232,22 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   许可证上算再分发，课题内部交付用户判断）；没装驱动时真网卡设备连接失败进日志、其他设备照常。**不做延迟加载**（dll 在 exe 旁，隐式链接够用）。
 - **验证**：`scripts/check_dist.ps1`——PATH 清到只剩系统目录，从产物目录离屏起 8 s，活着且 stderr 只有 Qt 字体目录两行即过。
   10-14 首次打包踩的坑：Qt6Widgets / Qt6OpenGLWidgets 没收（退出码 0xC0000135、无任何输出）；qoffscreen 不随 windeployqt 来。
-  首版产物 1528 个文件、178 MB。**首版 Release 已发**（10-14，用户定）：GitHub Releases 标签 `v7.00-2026-10-14`（指向 773c12c），
-  附件 `LiDAR_DataACQ-v7.00-2026-10-14-win64.zip`（bsdtar 压的，60 MB）；以后发版 = 整编 → make_dist → check_dist → tar.exe -a 压 zip →
-  `gh release create <tag> <zip> --target master --notes-file`，标签形如 `v7.00-YYYY-MM-DD`。
+  首版产物 1528 个文件、178 MB。
+- **版本号规则**（2026-10-15 用户定，V7.x 作废、从 1.0.0 重排）：`主.次.修`——主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务
+  编排）与对外数据格式、接口，架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体用后缀：发 sim 版 = 从当前主版本 fork
+  一支、删掉不用的功能、标 `x.y.z-sim`。**版本号只写 `CMakeLists.txt` 的 `project(VERSION)` 一处**：configure 出 `build/version.rc`
+  （exe 属性页）、编译定义 `LIDAR_VERSION_STRING` → `applicationVersion` → 窗口标题（`Qt.application.version`）；变体分支只改
+  `LIDAR_VERSION_SUFFIX`。**发版** = 四件套 → `CHANGELOG.md` 写该版一节 → commit → `git tag -a vX.Y.Z` → make_dist（说明与
+  zip 名从 exe 的版本资源取）→ `scripts/release.ps1`（核对 tag = v版本、工作树干净、check_dist、.NET 压 zip——中文名带 UTF-8 标志，
+  bsdtar 不带——推分支与 tag、按 CHANGELOG 那一节 `gh release create`）。10-14/15 的 `v7.00-2026-10-14`、`v7.01-sim-2026-10-15`
+  两个 Release 与 tag 已删，内容由 1.0.0 / 1.0.0-sim 重发。
 - **交付版没有的三样，都搁置到后续版本**（10-14 用户定）：设置持久化（全仓无 QSettings，重启全回默认）、日志落盘（只在界面面板，
   关程序即无）、远程上传（见待办 2）。前两样是我盘点时按"交付程序通常有什么"列的，**不是总体方的要求**，用户裁"是同一类需求"
   （重启后还在），一起往后放；交付版的功能面到此为止，没有别的缺项。
 - **精简版分支 `sim-only`**（2026-10-15 用户定。起因：总体方看平台使用手册没看懂怎么用、嫌设备太多，老师定"把其他额外的选项都删掉，
   就留输入、输出"，并要一份"启动后怎么得到项目指标对应结果"的操作文档）：从 master 分出，只挂虚拟云台与虚拟采集卡（DeviceHub 只造
   两台，真设备源码留着不挂）；设备页与任务页都不露累积时间（固定 2 s；用户定：虚拟卡本就不按曝光累积，业务不支持的界面不进来）；随包带
-  `docs/sim/操作说明.md` 与指标评估脚本 `scripts/eval_windprofile.py`。Release 标签 `v7.01-sim-YYYY-MM-DD`、`--target sim-only`。
+  `docs/sim/操作说明.md` 与指标评估脚本 `scripts/eval_windprofile.py`。Release 标签 `vX.Y.Z-sim`（分支的 CMakeLists 设 `LIDAR_VERSION_SUFFIX "-sim"`）、`--target sim-only`。
   master 不动；master 的改动按需 merge 进该分支（冲突面只有 DeviceHub / TaskPage.qml / SimCardControl.qml / make_dist / 两份 docs / CLAUDE.md）。
 
 ## 待办（按用户议程，未开工）

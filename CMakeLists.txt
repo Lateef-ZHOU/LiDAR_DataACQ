@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.16)
-project(LiDAR_DataACQ LANGUAGES CXX)
+project(LiDAR_DataACQ VERSION 1.0.0 LANGUAGES CXX)
+# 版本号只写这一处（2026-10-15 用户定）：主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务编排）与对外数据格式、接口，
+# 架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体分支只改下一行的后缀（如 "-sim"），全量版留空。
+# exe 的版本资源（src/version.rc.in → build/version.rc）、applicationVersion（窗口标题经 Qt.application.version 读）、
+# 打包与发版脚本（从 exe 的版本资源取号）都由此派生；tag 必须等于 "v${LIDAR_VERSION_STRING}"，scripts/release.ps1 核对。
+set(LIDAR_VERSION_SUFFIX "")
+set(LIDAR_VERSION_STRING "${PROJECT_VERSION}${LIDAR_VERSION_SUFFIX}")
+configure_file(src/version.rc.in "${CMAKE_BINARY_DIR}/version.rc" @ONLY)
 
 # ============================================================
 # ① 工程与工具链
@@ -74,6 +81,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         ${LIDAR_HEADERS}
         src/main.cpp         # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台；全仓没有别的 .cpp
         src/LiDAR_DataACQ.rc # Windows 资源脚本：把同夹的 LiDAR_DataACQ.ico 以 IDI_ICON1 嵌进 exe（资源管理器与窗口类都按它取图标）
+        "${CMAKE_BINARY_DIR}/version.rc" # 版本资源：由 src/version.rc.in 按 project(VERSION) 生成，exe 属性页与打包脚本读它
         include/Controls/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
 )
 
@@ -123,6 +131,7 @@ target_compile_definitions(LiDAR_DataACQ PRIVATE
         QT_NO_KEYWORDS
         VTK_DISPLAY_WIN32_WARNINGS
         vtksys_NO_WARNING_DISABLE
+        LIDAR_VERSION_STRING="${LIDAR_VERSION_STRING}" # 版本字符串 → applicationVersion（main.cpp），窗口标题经 Qt.application.version 读
 )
 
 # /W4：本工程自己的代码以它为准，保持零警告（用户定）。**非写不可**——CMake 3.15 起不再替 MSVC 默认加 /W3，
