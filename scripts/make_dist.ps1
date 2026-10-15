@@ -62,14 +62,19 @@ while ($queue.Count -gt 0) {
     }
 }
 
-# 4 说明
+# 4 文档与评估脚本：操作说明、数据格式说明、框架文档与指标评估脚本随包给使用方
+New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
+Copy-Item "$repo\docs\sim\*.md" "$Out\docs"
+Copy-Item "$repo\scripts\eval_windprofile.py" "$Out\docs"
+
+# 5 说明
 @"
 LiDAR 数据采集系统 $ver（全量版：真设备 + 数字样机）
 
 直接运行 LiDAR_DataACQ.exe，所有运行库已随目录给出。
 真网卡采集卡 / 铭辰云台需要本机安装 Npcap（只用它的驱动，https://npcap.com，安装时勾选 WinPcap API 兼容模式与否均可）；
 未安装时这些设备连接失败并记在设备日志里，虚拟设备与串口云台不受影响。
-数据文件写到界面里选择的保存目录；格式见《数字样机数据格式说明》。
+数据文件写到界面里选择的保存目录；格式见 docs\数据格式说明.md，数字样机的操作步骤与指标怎么得到见 docs\操作说明.md。
 "@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out
