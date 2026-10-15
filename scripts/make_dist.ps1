@@ -8,7 +8,7 @@
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
 #   · 其余 dll（VTK、libserialport、Npcap 的 wpcap / Packet，以及 VTK 间接要的 Qt dll）：按 dumpbin 的依赖表从 exe 起递归，只从下面四个目录取；系统 dll 不拷。
 #     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
-# 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scriptselease.ps1。
+# 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
 param([string]$Out = "")
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path

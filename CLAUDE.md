@@ -181,7 +181,7 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   到点即停（10-09 用户定"底层从简"，梯形加减速段删了）；目标可空，`halt` = 目标置空、原地不动；限速单独 `setLimits`。
 - **设备栈已落地**（38d9ddc 句柄、4f9e7ce 官邸、10-13 句柄改事件循环）：`Device/Handle/SimGimbalHandle.h`（虚拟电机，
   QTimer 节拍推进、回报位形）、`SimCardHandle.h`（钟 + 采样器：单发 QTimer 到点现问指向与场景、合成整帧）；`Device/GMB/Sim/`（宪法 +
-  词汇 + 官邸 + 一份 .qml（设备控制）；俯仰行程 0～90、水平整圈——不照抄铭辰的 −2～92（10-15 用户定：真机余量给人看会诧异）；两轴限速住官邸，写口验锁发 taskSettingChanged）；`Device/DAQ/Sim/`（SimCardRunSide 宪法 +
+  词汇 + 官邸 + 两份 .qml（设备连接、设备控制；精简分支不装连接那份）；俯仰行程 0～90、水平整圈——不照抄铭辰的 −2～92（10-15 用户定：真机余量给人看会诧异）；两轴限速住官邸，写口验锁发 taskSettingChanged）；`Device/DAQ/Sim/`（SimCardRunSide 宪法 +
   一次收齐的收集器、WindFieldSource 页面可编辑的风场源、SimCardWorker 收据 → 合成 → 与 LidarQWorker 同一条尾巴、落盘标签
   "SIM"、SimCardDevice 官邸 + 三份 .qml）。**场景是 const 快照、官邸按节拍出**（10-13 用户定）：风场 / 探测器 / 环境折减 / 种子住官邸，
   官邸每秒一拍（`SimCardConfig::fieldTick`）从页面现状 make_shared<const SimScene> 换张、原子指针 store（指针槽的份额交给句柄的闭包，
@@ -210,12 +210,12 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   再定量级（尽量与 CNR 同级）。
 - **离屏冒烟的 PATH**（10-09 实测）：exe 直接依赖 wpcap.dll（在 `C:\Windows\System32\Npcap`，不在默认 PATH）与 libserialport，
   缺一个就 STATUS_DLL_NOT_FOUND（退出码 −1073741515）且 stderr 全空；`build/run_LiDAR_DataACQ.cmd` 只挂 CMAKE_PREFIX_PATH 下的 bin。
-- **格式说明已写**（`docs/sim/数据格式说明.md`，v0.3，10-14 累积求和、样例重出）：按总体开发文档模板 8.1.X 的条目格式，四组输入（SIM-IN-01～04）、
+- **格式说明已写**（`docs/sim/数据格式说明.md`，v0.6：10-14 累积求和与样例重出、10-15 到点回看与显式连接）：按总体开发文档模板 8.1.X 的条目格式，五组输入（SIM-IN-01～05）、
   三类输出（SIM-OUT-01～03）、命名规则、正常 / 异常样例、精度表；样例数据一套在
   `C:\Users\lateef_zhou\Downloads\LiDAR_DataACQ\数字样机数据样例\`（chain_probe 第三参给目录即落到那儿且不删）。
   写它时顺手修了一处主线 bug：`toQDateTime` 用的 `fromStdTimePoint` 交出的是 UTC 表示，落盘文件名与 JSON 时刻曾比会话目录
   （本机时区）早 8 小时，现统一本机时区（时刻本身不变，只换表示；真卡同受益）。
-- **框架文档已写**（`docs/sim/数字样机框架文档.md`，v0.3，10-14 累积求和与远端门措辞）：目的与边界（交付 / 另议表）、链路图、六要素（设计文档 3.3）、
+- **框架文档已写**（`docs/sim/数字样机框架文档.md`，v0.5：10-14 累积求和与远端门措辞、10-15 到点回看与显式连接）：目的与边界（交付 / 另议表）、链路图、六要素（设计文档 3.3）、
   组成与模型（风场 / 云台 / 探测器 / 处理链）与简化假设清单（含细化路径）、软件实现（开发文档 3.3.X：对象类表、行为与状态、
   关键代码、实现状态）、输入输出一览、三级探针验证结果、敏感性与适用范围、边界与后续（Docker 要无界面入口 + Linux 构建且
   镜像不带 Npcap；平台接口报文化；标定回填；环境模型实测；CNR 门限待裁定）。

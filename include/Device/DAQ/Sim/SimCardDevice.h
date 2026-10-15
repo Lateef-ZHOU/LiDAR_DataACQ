@@ -150,14 +150,14 @@ public:
         return names;
     }
     [[nodiscard]] int mount() const noexcept { return mount_; }
-    // 换云台：连着就即刻重架，没连就记下、下次连接生效；任务运行中（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
+    // 换云台：连着就即刻重架，没连就记下、下次连接生效；设备被占用（任务或单卡测试）时（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
     void setMount(const int i)
     {
         if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
             return;
         if (isLocked())
         {
-            log().post(QStringLiteral("任务运行中，不能换云台"));
+            log().post(QStringLiteral("设备正被「%1」占用，不能换云台").arg(holder()));
             return;
         }
         mount_ = i;
