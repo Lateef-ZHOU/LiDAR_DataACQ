@@ -110,7 +110,7 @@ Section {
                    onCommitted: function (v) { root.device.accum = v } }
     }
     Label {
-        text: qsTr("累积 = 逐帧求和：计数 = 累积帧数 × 单帧谱、相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
+        text: qsTr("累积 = 到点回看：取累积窗内每秒一张的风场快照，各按覆盖时长折成帧数合成后求和，相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
         color: palette.placeholderText
         font.pointSize: 9
         wrapMode: Text.Wrap
