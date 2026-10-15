@@ -32,8 +32,10 @@
 //
 // 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆四张图（真卡那三张 + 风场真值）、接 worker 的信号、填造斗与两份 .qml。
 // 多出来的是两样：
-//   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，页面选一台，连接时把"此刻的世界指向"
-//     的问口做成交给句柄；采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。
+//   · **架在哪台云台上**（连接参数，10-09 用户定）：装配根把云台名单交进来，连接时把"此刻的世界指向"的问口做成交给句柄；
+//     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。本分支（sim-only，2026-10-15
+//     用户定）页面不选云台、没有「设备连接」分区：出生选中虚拟云台，装配根出生时调 onConnect（打开即连接）；原连接分区
+//     只剩风场参数、改名「风场设置」（SimCardField.qml）。
 //   · **场景**：风场（WindFieldSource，页面编辑它，时域变化住它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
 //     不是设备设置：真机跑着的时候大气也在变，所以改了不验锁、不发 taskSettingChanged。**官邸按节拍出场景**
 //     （10-13 用户定）：每拍从页面现状生成一张 **const 快照**换上去（原子指针，无锁），同一拍的风场再按门距竖直取样
@@ -56,9 +58,6 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
     Q_PROPERTY(QObject *truth READ truthChart CONSTANT)
-    // ── 架在哪台云台上：名单（显示名）+ 选中的下标；连接时才生效 ──
-    Q_PROPERTY(QStringList mountNames READ mountNames CONSTANT)
-    Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
     // ── 场景：风场源是对象（页面直接编辑它），其余是数 ──
     Q_PROPERTY(QObject *field READ fieldSource CONSTANT)
     Q_PROPERTY(double cnrAt1km READ cnrAt1km WRITE setCnrAt1km NOTIFY sceneChanged)
@@ -80,7 +79,7 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 public:
     using Mounts = std::vector<std::reference_wrapper<GMBDeviceBase>>;
 
-    // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台）。
+    // mounts = 可以架上去的云台（装配根交）；出生选中虚拟云台（没有就选第一台），本分支页面不再选。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault), mounts_(std::move(mounts)),
           spec3D_(Spec3DConfig{0, SimCardConfig::geometry.row, 0, SimCardConfig::geometry.col,
@@ -137,22 +136,6 @@ public:
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
     [[nodiscard]] QObject *truthChart() { return &truth_; }
-    [[nodiscard]] QStringList mountNames() const
-    {
-        QStringList names;
-        for (const auto &m : mounts_)
-            names << m.get().device().displayName();
-        return names;
-    }
-    [[nodiscard]] int mount() const noexcept { return mount_; }
-    void setMount(const int i)
-    {
-        if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
-            return;
-        mount_ = i;
-        log().post(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（下次连接生效）"));
-        Q_EMIT mountChanged();
-    }
     [[nodiscard]] QObject *fieldSource() { return &field_; }
     [[nodiscard]] double cnrAt1km() const noexcept { return det_.cnrAt1kmDb; }
     [[nodiscard]] double extinction() const noexcept { return det_.extinctionDbPerKm; }
@@ -193,7 +176,6 @@ Q_SIGNALS:
     void saveChanged();
     void saveDirChanged();
     void accumChanged();
-    void mountChanged();
     void sceneChanged();
 
 public:
@@ -204,7 +186,7 @@ public:
     }
 
 public Q_SLOTS:
-    // 连接 = 把卡架到选中的云台上、起采样器。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，且本类
+    // 连接 = 把卡架到选中的云台上、起采样器；本分支由装配根在出生时调（打开即连接）。指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，且本类
     // 析构先停句柄）；场景的问口捕获指针槽的份额，取当下那张 const 快照。已连着同一台则 open 返假（Handle::start 的
     // 门卫），记一条。
     void onConnect()
@@ -222,7 +204,6 @@ public Q_SLOTS:
         if (!open(p))
             log().post(QStringLiteral("虚拟采集卡已在运行"));
     }
-    void onDisconnect() { close(); }
     void onTestStart() { startTest(); }
     void onTestStop() { stopTest(); }
 
@@ -296,7 +277,7 @@ private:
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardConnection.qml"));
+        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardField.qml")); // 本分支：只剩风场参数的「风场设置」
     }
     [[nodiscard]] QUrl controlQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")); }
 

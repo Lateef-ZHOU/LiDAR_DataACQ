@@ -9,7 +9,7 @@
 // ============================================================
 // DeviceHub — **装配根**：全工程唯一造出具体官邸的地方，也是唯一认识"现在挂着哪些型号"的地方。
 //
-// **本分支（sim-only）只挂数字样机的两台虚拟设备**（2026-10-15 用户定：总体方要"就留输入、输出"）：真设备的型号夹
+// **本分支（sim-only）只挂数字样机的两台虚拟设备，且打开即连接**（2026-10-15 用户定：总体方要"就留输入、输出"）：真设备的型号夹
 // 原样留在树里、不在此造；全量版看 master 的本文件（七台：五台真机 + 两台虚拟）。
 //
 // **为什么独立成一处**：设备分族之后编排层只认族基；具体官邸若由编排层自己值持有，每加一个
@@ -27,6 +27,9 @@ public:
     explicit DeviceHub(QObject *parent = nullptr)
         : QObject(parent), simGimbal_(this), simCard_(gimbals(), this) // 虚拟卡架在云台上：名单从已造好的那台取（成员次序保证）
     {
+        // 打开即连接（2026-10-15 用户定：精简版没有「设备连接」分区）：先起云台的电机，再把卡架上去起采样器。
+        simGimbal_.onConnect();
+        simCard_.onConnect();
     }
 
     [[nodiscard]] std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {simGimbal_}; }
