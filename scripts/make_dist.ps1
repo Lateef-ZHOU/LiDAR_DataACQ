@@ -8,7 +8,6 @@
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
 #   · 其余 dll（VTK、libserialport、Npcap 的 wpcap / Packet，以及 VTK 间接要的 Qt dll）：按 dumpbin 的依赖表从 exe 起递归，只从下面四个目录取；系统 dll 不拷。
 #     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
-#     本分支（sim-only）只挂虚拟设备：exe 仍链着 wpcap / libserialport（网卡 / 串口枚举类型随 QML 模块注册），dll 照拷，但不需要装驱动。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scriptselease.ps1。
 param([string]$Out = "")
 $ErrorActionPreference = 'Stop'
@@ -63,7 +62,7 @@ while ($queue.Count -gt 0) {
     }
 }
 
-# 4 文档与评估脚本：操作说明、数据格式说明、框架文档与指标评估脚本随包给使用方
+# 4 文档与评估脚本：快速上手、操作说明、数据格式说明、框架文档与指标评估脚本随包给使用方
 New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
 Copy-Item "$repo\docs\sim\*.md" "$Out\docs"
 Copy-Item "$repo\scripts\eval_windprofile.py" "$Out\docs"
@@ -74,7 +73,7 @@ LiDAR 数据采集系统 $ver 数字样机精简版（sim-only 分支）
 
 直接运行 LiDAR_DataACQ.exe，所有运行库已随目录给出。
 本版只有虚拟云台与虚拟采集卡，不需要安装 Npcap 或任何驱动（wpcap / libserialport 的 dll 只是随运行库带着）。
-操作步骤与项目指标怎么得到见 docs\操作说明.md；数据文件写到界面里选择的保存目录，格式见 docs\数据格式说明.md。
+先看 docs\快速上手.md（七步）；指标怎么得到见 docs\操作说明.md，数据文件格式见 docs\数据格式说明.md。
 "@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out
