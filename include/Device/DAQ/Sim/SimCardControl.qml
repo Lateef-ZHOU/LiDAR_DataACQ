@@ -1,7 +1,7 @@
-// SimCardControl —— 虚拟采集卡的「设备控制」分区：探测器（含随机种子）/ 环境，再加族级的落盘与起停（累积时间本分支 sim-only 不露、固定取默认）。
+// SimCardControl —— 虚拟采集卡的「设备控制」分区：探测器（含随机种子）/ 环境，再加族级的累积、落盘与起停。
 //
-// 场景那几组（探测器、环境、种子）改了即生效、不验锁（见 SimCardDevice 类注）；落盘与起停与真卡
-// 相同。上下限是界面的校验器，C++ 写口不再判。指向不在这里：本分支卡固定架在虚拟云台上、打开即连接，风场在「风场设置」分区。
+// 场景那几组（探测器、环境、种子）改了即生效、不验锁（见 SimCardDevice 类注）；累积时间、落盘与起停与真卡
+// 相同。上下限是界面的校验器，C++ 写口不再判。指向不在这里：本分支卡固定架在虚拟云台上，风场在「风场设置」分区。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -102,6 +102,21 @@ Section {
     }
 
     Label { text: qsTr("采集"); font.bold: true; Layout.topMargin: 6 }
+    FieldRow {
+        label: qsTr("累积时间（s）")
+        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
+                   minimum: root.device.accumMin; maximum: root.device.accumMax
+                   value: root.device.accum
+                   onCommitted: function (v) { root.device.accum = v } }
+    }
+    Label {
+        text: qsTr("累积 = 逐帧求和：计数 = 累积帧数 × 单帧谱、相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
+        color: palette.placeholderText
+        font.pointSize: 9
+        wrapMode: Text.Wrap
+        Layout.preferredWidth: 1
+        Layout.fillWidth: true
+    }
     BoolField { text: qsTr("保存数据"); value: root.device.save
                 onCommitted: function (v) { root.device.save = v } }
     PathField { title: qsTr("选择保存目录")
