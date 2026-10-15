@@ -180,7 +180,7 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
   到点即停（10-09 用户定"底层从简"，梯形加减速段删了）；目标可空，`halt` = 目标置空、原地不动；限速单独 `setLimits`。
 - **设备栈已落地**（38d9ddc 句柄、4f9e7ce 官邸、10-13 句柄改事件循环）：`Device/Handle/SimGimbalHandle.h`（虚拟电机，
   QTimer 节拍推进、回报位形）、`SimCardHandle.h`（钟 + 采样器：单发 QTimer 到点现问指向与场景、合成整帧）；`Device/GMB/Sim/`（宪法 +
-  词汇 + 官邸 + 两份 .qml；两轴限速住官邸，写口验锁发 taskSettingChanged）；`Device/DAQ/Sim/`（SimCardRunSide 宪法 +
+  词汇 + 官邸 + 一份 .qml（设备控制）；俯仰行程 0～90、水平整圈——不照抄铭辰的 −2～92（10-15 用户定：真机余量给人看会诧异）；两轴限速住官邸，写口验锁发 taskSettingChanged）；`Device/DAQ/Sim/`（SimCardRunSide 宪法 +
   一次收齐的收集器、WindFieldSource 页面可编辑的风场源、SimCardWorker 收据 → 合成 → 与 LidarQWorker 同一条尾巴、落盘标签
   "SIM"、SimCardDevice 官邸 + 三份 .qml）。**场景是 const 快照、官邸按节拍出**（10-13 用户定）：风场 / 探测器 / 环境折减 / 种子住官邸，
   官邸每秒一拍（`SimCardConfig::fieldTick`）从页面现状 make_shared<const SimScene> 换张、原子指针 store（指针槽的份额交给句柄的闭包，
