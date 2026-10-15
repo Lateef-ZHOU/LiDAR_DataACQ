@@ -10,6 +10,16 @@ Qt 6 / QML + VTK 的激光雷达采集与显示程序。头文件为主（header
 `Device/`（采集卡族 DAQ、云台族 GMB）、`Workbench/`（页面与分区）、`Handle/`、`Base/`。
 构建开了 `QT_NO_KEYWORDS`（用 `Q_EMIT` / `Q_SIGNALS` / `Q_SLOTS`）。
 
+## 本分支：sim-only（数字样机精简交付版，2026-10-15 起）
+
+- 与 master 的差别只有：`DeviceHub` 只造虚拟云台与虚拟采集卡（真设备的型号夹原样留着、不挂）；设备页与任务页不露累积时间
+  （固定 2 s：`TaskPage::accum_` 初值 2，`SimCardControl.qml` 无该行）；`make_dist.ps1` 多拷 docs/sim 与评估脚本进产物的 docs\、说明写明不需要驱动（exe 仍链 wpcap / libserialport——网卡 / 串口枚举类型随 QML 模块注册——dll 照拷）；
+  docs/sim 两份文档各加一行 v0.3-sim；新增 `docs/sim/操作说明.md` 与 `scripts/eval_windprofile.py`。
+- 起因：总体方看平台使用手册没看懂、嫌设备太多；老师定"把其他额外的选项都删掉，就留输入、输出"，并要一份"启动后怎么得到
+  项目指标对应结果"的操作文档。累积时间也删是用户定：虚拟卡本就不按曝光累积，业务不支持的界面不进来。
+- 维护：master 的改动按需 `git merge master` 进来，冲突面只有上面列的几处。发版：整编 → make_dist → check_dist → zip →
+  `gh release create v7.01-sim-YYYY-MM-DD <zip> --target sim-only --notes-file`。下面各节描述的是全量软件，本分支只是少挂设备。
+
 ## 协作方式（用户定）
 
 - 决策由用户拍板。已定的事在代码注释里会标「用户定」，提交说明标题末尾带「（用户定）」。

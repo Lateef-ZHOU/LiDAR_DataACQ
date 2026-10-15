@@ -8,7 +8,7 @@
 //   设置（**全是普通属性**）
 //     elevation / azimuth1..4（读写，NOTIFY planChanged；上下限在此写死、整圈：高度 ±180、方位 0~360）
 //     settle（读写）+ settleMin/Max（CONSTANT）
-//     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
+//     accum 那一族口本分支（sim-only）不接：累积时间固定、界面不露
 //     log（DeviceLog*）
 //     落盘那一半的契约见 SaveSection.qml 头注。
 //
@@ -291,7 +291,7 @@ Item {
             Section {
                 title: qsTr("波束计划")
 
-                // 提示词列比别处宽：「累积时间（s，各卡）」在 FieldRow 的默认宽度下要被省略号吃掉。
+                // 提示词列比别处宽：「世界方位角 1（°）」一类提示词在 FieldRow 的默认宽度下要被省略号吃掉。
                 // 同一块分区里几行共用一个宽度，左边才对得齐。
                 component PlanRow: FieldRow { labelWidth: 160 }
 
@@ -341,13 +341,6 @@ Item {
                                minimum: page.task.settleMin; maximum: page.task.settleMax
                                value: page.task.settle
                                onCommitted: function (v) { page.task.settle = v } }
-                }
-                PlanRow {
-                    label: qsTr("累积时间（s，各卡）")
-                    IntField { Layout.fillWidth: true
-                               minimum: page.task.accumMin; maximum: page.task.accumMax
-                               value: page.task.accum
-                               onCommitted: function (v) { page.task.accum = v } }
                 }
 
                 Label {

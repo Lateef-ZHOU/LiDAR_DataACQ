@@ -514,7 +514,7 @@ private:
     double elevation_ = 60.0;
     std::array<double, 4> az_{0.0, 90.0, 180.0, 270.0}; // 下标 0~3 即第 1~4 束
     int settle_ = 2;
-    int accum_ = 10;
+    int accum_ = 2; // 本分支（sim-only）界面不露累积时间：固定 2 s，与虚拟卡设备页的默认累积同值
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。
