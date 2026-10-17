@@ -205,6 +205,9 @@ protected:
         std::array<float, 20> uniforms{};
         std::copy_n(matrix.constData(), 16, uniforms.begin());
         uniforms[16] = kSurfaceHeight; // 文字投影与 shader 使用同一个世界高度。
+        // 稀疏网格锚在下标零点，避免逐采样点画线淹没曲面；不随相机改密度。
+        uniforms[17] = (grid_.columns - 1) / 20.0f;
+        uniforms[18] = (grid_.rows - 1) / 50.0f;
         updates->updateDynamicBuffer(uniform_.get(), 0, sizeof(uniforms), uniforms.data());
         commands->beginPass(renderTarget(), background_, {1.0f, 0}, updates);
         if (hasSurface) {

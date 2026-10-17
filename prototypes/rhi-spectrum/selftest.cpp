@@ -97,8 +97,9 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("flat reference frame presented", ready());
     const QImage flat = grab(QStringLiteral("02b-projection-reference"));
     bool aligned = !flat.isNull();
-    for (const float x : {-0.6f, 0.6f})
-        for (const float y : {-0.6f, 0.6f}) {
+    // 在网格单元内部取点，坐标对齐检查不采抗锯齿线边缘。
+    for (const float x : {2.0f * 30 / 199 - 1, 2.0f * 170 / 199 - 1})
+        for (const float y : {2.0f * 75 / 449 - 1, 2.0f * 375 / 449 - 1}) {
             const QPointF projected = SurfaceAxes::project(surface->camera(), surface->size(), {x, y, 0});
             const QPoint pixel = (projected * flat.devicePixelRatio()).toPoint();
             if (!flat.rect().contains(pixel)) { aligned = false; continue; }
@@ -106,6 +107,38 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             aligned = aligned && std::abs(color.red() - 61) <= 3 && std::abs(color.green() - 46) <= 3 && std::abs(color.blue() - 133) <= 3;
         }
     check("axis world projection aligns with four actual surface pixels", aligned);
+    const auto meshVisible = [&](const QImage &image, float z, const QColor &fill) {
+        // 分别取两组线中点，检查网线落在指定下标，且相邻单元仍保留原色。
+        bool visible = !image.isNull();
+        const std::array<QPoint, 6> bins{{{40, 75}, {100, 175}, {160, 325}, {30, 100}, {90, 200}, {150, 350}}};
+        for (qsizetype i = 0; i < static_cast<qsizetype>(bins.size()); ++i) {
+            const QPoint bin = bins[i];
+            const auto pixelAt = [&](const QPoint &point) {
+                const QVector3D world(2.0f * point.x() / 199 - 1, 2.0f * point.y() / 449 - 1, z);
+                return (SurfaceAxes::project(surface->camera(), surface->size(), world) * image.devicePixelRatio()).toPoint();
+            };
+            const QPoint line = pixelAt(bin);
+            bool darkPixel = false;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const QPoint pixel = line + QPoint(dx, dy);
+                    darkPixel |= image.rect().contains(pixel) && image.pixelColor(pixel).green() < fill.green() * 0.8;
+                }
+            const QPoint cell = pixelAt(bin + (i < 3 ? QPoint(10, 0) : QPoint(0, 25)));
+            if (!image.rect().contains(cell)) { visible = false; continue; }
+            const QColor color = image.pixelColor(cell);
+            visible = visible && darkPixel && std::abs(color.red() - fill.red()) <= 3
+                && std::abs(color.green() - fill.green()) <= 3 && std::abs(color.blue() - fill.blue()) <= 3;
+        }
+        return visible;
+    };
+    check("sparse grid follows bin coordinates on the bottom clamp plane", meshVisible(flat, 0, QColor(61, 46, 133)));
+    const auto bytesBeforeTop = stats->uploadedBytes.load();
+    controller->submitFrame(QVector<quint64>(SurfaceGrid{}.pointCount(), std::numeric_limits<quint64>::max()));
+    check("top reference frame presented", ready());
+    const QImage flatTop = grab(QStringLiteral("02c-mesh-top-reference"));
+    check("sparse grid follows the top clamp plane and leaves cell colors intact", meshVisible(flatTop, kSurfaceHeight, QColor(250, 224, 77)));
+    check("mesh uses the existing single height upload", stats->uploadedBytes.load() - bytesBeforeTop == SurfaceGrid{}.pointCount() * sizeof(float));
     const auto validRevision = controller->preparedCount();
     check("invalid range and shape rejected", !controller->setRange(100, 100) && !controller->setRange(-1, 100)
         && !controller->submitFrame({1, 2}) && controller->preparedCount() == validRevision);
