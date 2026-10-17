@@ -143,7 +143,9 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 同日后续用户先批准[独立 QRhi 原型](../../prototypes/rhi-spectrum/README.md)，再批准将 Beta 图接入虚拟采集卡官邸，用在线虚拟谱与 VTK 比较；用户确认暂无实机文件，文件回放停止推进。`SimCardDevice::surfaceBeta_` 与 `spec3D_` 订阅同一个 `SimCardWorker::specReady`，共享只读 VTK quint64 数组，不改 worker/算法/落盘。Beta 单独一页、量程独立，两端相等表示自动量程，支持复位视角。`chartItems()` 包含 Beta Item，随其余图表在 QML 销毁前摘回。
 
-`Chart/Surface/BetaSurfaceChart` 在 GUI 线程保存最新原谱、隐藏时不准备高度、可见时先整数钳值再归一化；`SurfaceItem` 保存显示快照与相机，其 renderer 仅同步/上传/绘制及管理自有 GPU 资源。独立程序和主程序共用 Item/shader，主程序新增 GuiPrivate 与 ShaderTools 构建依赖，实际图形后端仍随 VTK 使用 OpenGL；独立程序继续走 D3D11。D3D 原型已验普通切页、最小化和 releaseResources 后重建，在线谱集成结果见[验证说明](../../prototypes/sim-surface/README.md)。既有 VTK 控制器本就有隐藏门控，但 `applyClamp` 仍位于 Spec3DItem；本次没有改它。
+`Chart/Surface/BetaSurfaceChart` 在 GUI 线程保存最新原谱、隐藏时不准备高度、可见时先整数钳值再归一化；`SurfaceItem` 保存显示快照与相机，其 renderer 仅同步/上传/绘制及管理自有 GPU 资源。主程序使用 GuiPrivate 与 ShaderTools，实际后端仍随 VTK 使用 OpenGL；独立程序继续走 D3D11。D3D 原型已验普通切页、最小化和 releaseResources 后重建，在线谱集成结果见[验证说明](../../prototypes/sim-surface/README.md)。既有 VTK 控制器本就有隐藏门控，但 `applyClamp` 仍位于 Spec3DItem；本次没有改它。
+
+10-17 后续用户反馈左右旋转相反、缺坐标刻度，要求先打磨独立原型、再规整接口迁移。原型现拥有自己的 Item/状态/shader 候选，主程序 Beta 保持 `091a557` 行为。候选在原型目录改成右拖减小相机方位，增加按相同相机投影的三轴注记（频点/距离门为下标，Z 为实际钳值上下限），文字保持屏幕正向，拥挤时减标；整范围文字作为侧视/大缩放时的补充。这些不是主程序现有功能，也不是最终接口裁定；确认后应合并实现，不长期维护分叉。
 
 ## 仿真链路
 

@@ -35,8 +35,8 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 24
         spacing: 14
-        Label { text: "3D 功率谱 / 最小原型"; font.pixelSize: 23; font.bold: true; color: "#e7eef9" }
-        Label { text: "450 × 200 高度面 · 固定色带 · 独立 Direct3D 窗口"; color: "#99b0c9" }
+        Label { text: "3D 功率谱 / 交互原型"; font.pixelSize: 23; font.bold: true; color: "#e7eef9" }
+        Label { text: "频点 0–199 · 距离门 0–449 · 功率谱值 " + control.zMin + "–" + control.zMax + " · Direct3D"; color: "#99b0c9" }
         RowLayout {
             spacing: 12
             Label { text: "Z 下限"; color: "#e7eef9" }

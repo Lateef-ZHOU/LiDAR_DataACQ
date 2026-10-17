@@ -11,7 +11,7 @@
 #include <memory>
 
 // 专用高度面的显示 Item。业务层交不可变高度快照；本层保存相机并管理绘制资源。
-// 与独立 D3D 原型共享实现，实际后端跟随所属 Qt Quick 窗口。
+// 主程序的 Beta 基线；独立原型在 prototypes/rhi-spectrum 打磨，验收后再整理接口迁移。
 class SurfaceItem : public QQuickRhiItem
 {
     Q_OBJECT

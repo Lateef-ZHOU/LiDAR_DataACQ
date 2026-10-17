@@ -116,7 +116,7 @@ qt_add_qml_module(LiDAR_DataACQ
 set_source_files_properties(include/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
 qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Controls/qtquickcontrols2.conf)
 
-# Beta 高度面与独立原型共享着色器；主窗口仍由 VTK 要求使用 OpenGL。
+# 主程序 Beta 高度面的着色器；主窗口仍由 VTK 要求使用 OpenGL。
 qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/Chart/Surface/shaders
         FILES include/Chart/Surface/shaders/surface.vert include/Chart/Surface/shaders/surface.frag)
 

@@ -1,5 +1,5 @@
 #pragma once
-#include "Chart/Surface/SurfaceState.h"
+#include "SurfaceState.h"
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <utility>
@@ -91,6 +91,8 @@ private:
         next.heights.resize(raw_.size());
         next.revision = prepared_.revision + 1;
         next.sourceFrame = receivedCount_;
+        next.zMin = zMin_;
+        next.zMax = zMax_;
         const auto lo = static_cast<quint64>(zMin_), hi = static_cast<quint64>(zMax_);
         for (qsizetype i = 0; i < raw_.size(); ++i) {
             // 先以整数钳位和减下限，再转 float，GPU 收到的就是待画的高度。

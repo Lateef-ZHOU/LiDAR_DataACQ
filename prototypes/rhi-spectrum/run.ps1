@@ -12,11 +12,15 @@ $rhiConfigureLog = Join-Path $BuildDirectory 'configure.log'
 # Read exit codes directly; native stderr is not a PowerShell exception.
 $rhiConfigureError = Join-Path $BuildDirectory 'configure.err.log'
 $rhiConfigureArgs = @('-S', ('"' + $PSScriptRoot + '"'), '-B', ('"' + $BuildDirectory + '"'), '-G', '"Visual Studio 18 2026"', '-A', 'x64', ('"-DCMAKE_PREFIX_PATH=' + $QtRoot + '"'))
-$rhiConfigure = Start-Process -FilePath $rhiCmake -ArgumentList $rhiConfigureArgs -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $rhiConfigureLog -RedirectStandardError $rhiConfigureError
+$rhiConfigure = Start-Process -FilePath $rhiCmake -ArgumentList $rhiConfigureArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput $rhiConfigureLog -RedirectStandardError $rhiConfigureError
+$null = $rhiConfigure.Handle
+$rhiConfigure.WaitForExit()
 if ($rhiConfigure.ExitCode -ne 0) { Get-Content -LiteralPath $rhiConfigureLog, $rhiConfigureError; throw 'Configure failed.' }
 $rhiBuildLog = Join-Path $BuildDirectory 'build.log'
 $rhiBuildError = Join-Path $BuildDirectory 'build.err.log'
-$rhiBuild = Start-Process -FilePath $rhiCmake -ArgumentList @('--build', ('"' + $BuildDirectory + '"'), '--config', 'Release', '--parallel', '4') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $rhiBuildLog -RedirectStandardError $rhiBuildError
+$rhiBuild = Start-Process -FilePath $rhiCmake -ArgumentList @('--build', ('"' + $BuildDirectory + '"'), '--config', 'Release', '--parallel', '4') -WindowStyle Hidden -PassThru -RedirectStandardOutput $rhiBuildLog -RedirectStandardError $rhiBuildError
+$null = $rhiBuild.Handle
+$rhiBuild.WaitForExit()
 if ($rhiBuild.ExitCode -ne 0) { Get-Content -LiteralPath $rhiBuildLog, $rhiBuildError; throw 'Build failed.' }
 $rhiSavedPath = $env:PATH
 $rhiSavedPlatform = $env:QT_QPA_PLATFORM
@@ -29,7 +33,9 @@ try {
     if ($Verify) {
         if (-not $ResultDirectory) { $ResultDirectory = Join-Path $BuildDirectory 'results' }
         New-Item -ItemType Directory -Force -Path $ResultDirectory | Out-Null
-        $rhiTest = Start-Process -FilePath $rhiExe -ArgumentList @('--self-test', ('"' + $ResultDirectory + '"')) -Wait -PassThru -WindowStyle Normal -RedirectStandardOutput (Join-Path $ResultDirectory 'stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'stderr.log')
+        $rhiTest = Start-Process -FilePath $rhiExe -ArgumentList @('--self-test', ('"' + $ResultDirectory + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $ResultDirectory 'stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'stderr.log')
+        $null = $rhiTest.Handle
+        $rhiTest.WaitForExit()
         if ($rhiTest.ExitCode -ne 0) { throw 'Prototype verification failed; inspect results.json and stderr.log.' }
         Write-Output "Results: $ResultDirectory"
     } else {

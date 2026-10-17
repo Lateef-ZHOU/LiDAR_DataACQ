@@ -47,6 +47,15 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("window exposed", QTest::qWaitForWindowExposed(window, 5000));
     check("first surface presented", ready());
     check("Direct3D 11 backend", stats->backend.load() == static_cast<int>(QRhi::D3D11));
+    const auto &initialAxes = surface->axisFrame();
+    check("three axes carry actual index bounds and power range", initialAxes.scales.size() == 3
+        && initialAxes.scales[0].low == 0 && initialAxes.scales[0].high == 199
+        && initialAxes.scales[1].low == 0 && initialAxes.scales[1].high == 449
+        && initialAxes.scales[2].low == 0 && initialAxes.scales[2].high == 220);
+    check("all axis titles visible in default view", std::count_if(initialAxes.labels.begin(), initialAxes.labels.end(),
+        [](const auto &label) { return label.title; }) == 3);
+    check("ticks include exact lower and upper limits", SurfaceAxes::ticks(30, 100, 4).first() == 30
+        && SurfaceAxes::ticks(30, 100, 4).last() == 100 && SurfaceAxes::ticks(0, 199, 4).last() == 199);
     const QImage original = grab(QStringLiteral("01-height"));
     int coloredPixels = 0;
     for (int y = 0; y < original.height(); ++y)
@@ -60,6 +69,13 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const auto rawBefore = controller->raw();
     check("range accepted", controller->setRange(30, 100));
     check("clamped surface presented", ready());
+    check("Z ticks use clamp values rather than normalized height", surface->axisFrame().scales[2].low == 30
+        && surface->axisFrame().scales[2].high == 100 && surface->surface().zMin == 30 && surface->surface().zMax == 100);
+    const auto hasZLabel = [&](const QString &text) {
+        return std::any_of(surface->axisFrame().labels.begin(), surface->axisFrame().labels.end(),
+            [&](const auto &label) { return label.axis == 2 && !label.title && label.text == text; });
+    };
+    check("both clamp endpoint labels are visible", hasZLabel("30") && hasZLabel("100"));
     const auto prepared = controller->prepared();
     const auto tops = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 1.0f);
     const auto bottoms = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 0.0f);
@@ -78,6 +94,18 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const auto &edgeHeights = controller->prepared().heights;
     check("integer extremes and midpoint clamp correctly", edgeHeights[0] == 0.0f && edgeHeights[1] == 0.0f
         && edgeHeights[2] == 0.5f && edgeHeights[3] == 1.0f && edgeHeights[4] == 1.0f && controller->raw() == edgeValues);
+    check("flat reference frame presented", ready());
+    const QImage flat = grab(QStringLiteral("02b-projection-reference"));
+    bool aligned = !flat.isNull();
+    for (const float x : {-0.6f, 0.6f})
+        for (const float y : {-0.6f, 0.6f}) {
+            const QPointF projected = SurfaceAxes::project(surface->camera(), surface->size(), {x, y, 0});
+            const QPoint pixel = (projected * flat.devicePixelRatio()).toPoint();
+            if (!flat.rect().contains(pixel)) { aligned = false; continue; }
+            const QColor color = flat.pixelColor(pixel);
+            aligned = aligned && std::abs(color.red() - 61) <= 3 && std::abs(color.green() - 46) <= 3 && std::abs(color.blue() - 133) <= 3;
+        }
+    check("axis world projection aligns with four actual surface pixels", aligned);
     const auto validRevision = controller->preparedCount();
     check("invalid range and shape rejected", !controller->setRange(100, 100) && !controller->setRange(-1, 100)
         && !controller->submitFrame({1, 2}) && controller->preparedCount() == validRevision);
@@ -94,6 +122,27 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             upright = upright && std::abs(up.x()) < 0.000001f && up.y() > 0.0f;
         }
     check("875 camera orientations keep Z screen-vertical", upright);
+    SurfaceCamera direction;
+    const float oldYaw = direction.yaw;
+    direction.rotate(100, 0);
+    check("right drag decreases camera azimuth like VTK", direction.yaw < oldYaw);
+    direction.rotate(-100, 0);
+    check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
+
+    bool labelsReadable = true;
+    QFont axesFont = QGuiApplication::font();
+    axesFont.setPixelSize(13);
+    for (int yaw = -180; yaw < 180; yaw += 30) {
+        SurfaceCamera candidate;
+        candidate.yaw = static_cast<float>(yaw);
+        const auto axes = SurfaceAxes::layout(candidate, QSizeF(800, 400), {}, 30, 100, axesFont);
+        for (qsizetype i = 0; i < axes.labels.size(); ++i) {
+            labelsReadable = labelsReadable && QRectF(0, 0, 800, 400).contains(axes.labels[i].bounds);
+            for (qsizetype j = i + 1; j < axes.labels.size(); ++j)
+                labelsReadable = labelsReadable && !axes.labels[i].bounds.intersects(axes.labels[j].bounds);
+        }
+    }
+    check("axis labels remain inside viewport and do not overlap across azimuths", labelsReadable);
     SurfaceCamera pole;
     pole.rotate(0, 10000);
     pole.scale(10000);
@@ -112,7 +161,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QWheelEvent wheel(QPointF(center), QPointF(window->mapToGlobal(center)), QPoint(), QPoint(0, 240),
                       Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     QCoreApplication::sendEvent(window, &wheel);
-    check("mouse drag and wheel reach item", surface->camera().yaw != beforeInput.yaw
+    check("mouse drag and wheel reach item with corrected horizontal direction", surface->camera().yaw < beforeInput.yaw
         && surface->camera().pitch != beforeInput.pitch && surface->camera().zoom > beforeInput.zoom);
     check("input requests a draw", QTest::qWaitFor([&] { return stats->draws.load() > drawsBeforeInput; }, 5000));
     const QImage rotated = grab(QStringLiteral("03-rotated-zoomed"));
@@ -135,6 +184,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("show presents latest received frame", ready() && stats->sourceFrame.load() == controller->receivedCount());
     check("show prepares only one latest snapshot", controller->preparedCount() == hiddenPrepared + 1);
     check("show preserves view", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
+    check("hidden range update restores current axis values", surface->axisFrame().scales[2].low == 20
+        && surface->axisFrame().scales[2].high == 80);
     const QImage restored = grab(QStringLiteral("04-restored-latest"));
     check("hidden input changes resumed image", restored != rotated);
     surface->update();

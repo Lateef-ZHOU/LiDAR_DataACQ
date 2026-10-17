@@ -1,0 +1,113 @@
+#pragma once
+#include <QMatrix4x4>
+#include <QVector>
+#include <QVector3D>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QtMath>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <chrono>
+
+// 形状随当前谱走；默认合成源与当前最大谱同尺寸。
+struct SurfaceGrid
+{
+    int rows = 450;
+    int columns = 200;
+    int pointCount() const { return rows * columns; }
+    bool operator==(const SurfaceGrid &) const = default;
+};
+
+inline qint64 surfaceNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+struct PreparedSurface
+{
+    QVector<float> heights;
+    quint64 revision = 0;
+    quint64 sourceFrame = 0;
+    SurfaceGrid grid;
+    double zMin = 0, zMax = 220;
+};
+
+inline constexpr float kSurfaceHeight = 1.4f;
+
+struct SurfaceCamera
+{
+    float yaw = -55.0f;
+    float pitch = 35.0f;
+    float zoom = 1.0f;
+
+    void rotate(float dx, float dy)
+    {
+        // 向右拖动，观察方向绕 Z 减小，曲面跟手；与现有 VTK 的左右方向一致（用户定）。
+        yaw = std::remainder(yaw - dx * 0.4f, 360.0f);
+        // 原型暂定上下俯仰，避开视线与世界上向平行的极点；不存 Roll。
+        pitch = std::clamp(pitch + dy * 0.4f, -85.0f, 85.0f);
+    }
+
+    void scale(float steps) { zoom = std::clamp(zoom * std::pow(1.12f, steps), 0.4f, 4.0f); }
+
+    QMatrix4x4 view() const
+    {
+        const float az = qDegreesToRadians(yaw), el = qDegreesToRadians(pitch);
+        const QVector3D target(0.0f, 0.0f, kSurfaceHeight / 2);
+        const QVector3D direction(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
+        QMatrix4x4 result;
+        result.lookAt(target + direction * 6.0f, target, QVector3D(0.0f, 0.0f, 1.0f));
+        return result;
+    }
+
+    QMatrix4x4 projection(float aspect) const
+    {
+        // 正交投影让所有 Z 向边保持屏幕竖直；缩放只改视域，不改变上向。
+        const float halfHeight = 2.1f / zoom; // 默认视野为刻度文字留白。
+        QMatrix4x4 result;
+        result.ortho(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, 0.1f, 20.0f);
+        return result;
+    }
+};
+
+struct SurfaceTiming
+{
+    qint64 syncNs = 0, uploadEnqueueNs = 0, recordNs = 0;
+    double delayedWindowGpuMs = 0.0;
+};
+
+// 验收探针读计数与耗时。耗时采样默认关闭；业务状态仍只在 synchronize 交接。
+struct SurfaceRenderStats
+{
+    std::atomic<quint64> created{0}, destroyed{0}, draws{0}, uploads{0};
+    std::atomic<quint64> sourceFrame{0}, revision{0};
+    std::atomic<int> backend{0};
+    std::atomic<quint64> uploadedBytes{0};
+    std::atomic<bool> measuring{false}, timestampsSupported{false};
+
+    void beginMeasurement()
+    {
+        QMutexLocker lock(&mutex_);
+        timings_.clear();
+        timings_.reserve(2048);
+        measuring = true;
+    }
+    void recordTiming(SurfaceTiming timing)
+    {
+        if (!measuring.load())
+            return;
+        QMutexLocker lock(&mutex_);
+        timings_.append(timing);
+    }
+    QVector<SurfaceTiming> endMeasurement()
+    {
+        measuring = false;
+        QMutexLocker lock(&mutex_);
+        return timings_;
+    }
+
+private:
+    QMutex mutex_;
+    QVector<SurfaceTiming> timings_;
+};

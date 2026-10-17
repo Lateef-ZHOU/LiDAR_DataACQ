@@ -20,6 +20,8 @@ int main(int argc, char **argv)
         if (testArgument + 1 >= arguments.size())
             return 2;
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        window->hide(); // 测试启动器隐藏控制台时，Windows 会覆盖首次 ShowWindow。
+        window->show();
         QTimer::singleShot(0, &app, [window, &app, arguments, testArgument] {
             app.exit(runSelfTest(window, arguments.at(testArgument + 1)));
         });
