@@ -53,7 +53,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         && initialAxes.scales[1].low == 0 && initialAxes.scales[1].high == 449
         && initialAxes.scales[2].low == 0 && initialAxes.scales[2].high == 220);
     check("all axis titles visible in default view", std::count_if(initialAxes.labels.begin(), initialAxes.labels.end(),
-        [](const auto &label) { return label.title; }) == 3);
+        [](const auto &label) { return label.object.title; }) == 3);
     check("ticks include exact lower and upper limits", SurfaceAxes::ticks(30, 100, 4).first() == 30
         && SurfaceAxes::ticks(30, 100, 4).last() == 100 && SurfaceAxes::ticks(0, 199, 4).last() == 199);
     const QImage original = grab(QStringLiteral("01-height"));
@@ -73,7 +73,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         && surface->axisFrame().scales[2].high == 100 && surface->surface().zMin == 30 && surface->surface().zMax == 100);
     const auto hasZLabel = [&](const QString &text) {
         return std::any_of(surface->axisFrame().labels.begin(), surface->axisFrame().labels.end(),
-            [&](const auto &label) { return label.axis == 2 && !label.title && label.text == text; });
+            [&](const auto &label) { return label.object.axis == 2 && !label.object.title && label.object.text == text; });
     };
     check("both clamp endpoint labels are visible", hasZLabel("30") && hasZLabel("100"));
     const auto prepared = controller->prepared();
@@ -130,7 +130,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 
     bool labelsReadable = true, labelsForward = true, verticalConsistent = true;
-    bool worldPlanesValid = true, cornersProjected = true, foreshorteningSeen = false, shearSeen = false;
+    bool worldPlanesValid = true, cornersProjected = true, foreshorteningSeen = false, facingOptimal = true;
     std::array<bool, 2> leftwardTextSeen{};
     QFont axesFont = QGuiApplication::font();
     axesFont.setPixelSize(13);
@@ -145,18 +145,21 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                         candidate.yaw = static_cast<float>(yaw);
                         candidate.pitch = pitch;
                         candidate.zoom = zoom;
+                        const auto view = candidate.view();
+                        const QVector3D eye(view(2, 0), view(2, 1), view(2, 2));
                         const auto axes = SurfaceAxes::layout(candidate, size, {}, range.first, range.second, axesFont);
                         ++layoutsChecked;
                         for (qsizetype i = 0; i < axes.labels.size(); ++i) {
-                            const auto &label = axes.labels[i];
-                            const auto footprint = label.footprint();
+                            const auto &projected = axes.labels[i];
+                            const auto &label = projected.object;
+                            const auto footprint = projected.footprint();
                             labelsReadable = labelsReadable && QRectF(QPointF(), size).contains(footprint.boundingRect());
                             for (qsizetype j = i + 1; j < axes.labels.size(); ++j)
-                                labelsReadable = labelsReadable && !label.footprint(2).intersects(axes.labels[j].footprint());
+                                labelsReadable = labelsReadable && !projected.footprint(2).intersects(axes.labels[j].footprint());
                             const QPointF axisVector = SurfaceAxes::project(candidate, size, directions[label.axis])
                                 - SurfaceAxes::project(candidate, size, QVector3D());
-                            const QPointF baseline = label.projected.map(QPointF(1, 0)) - label.projected.map(QPointF());
-                            const QPointF down = label.projected.map(QPointF(0, 1)) - label.projected.map(QPointF());
+                            const QPointF baseline = projected.transform.map(QPointF(1, 0)) - projected.transform.map(QPointF());
+                            const QPointF down = projected.transform.map(QPointF(0, 1)) - projected.transform.map(QPointF());
                             const double cross = baseline.x() * axisVector.y() - baseline.y() * axisVector.x();
                             const double axisLength = QLineF(QPointF(), axisVector).length();
                             const double baselineLength = QLineF(QPointF(), baseline).length();
@@ -166,18 +169,20 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                             if (label.axis < 2 && axisVector.x() < -0.1 && baseline.x() < 0)
                                 leftwardTextSeen[label.axis] = true;
                             verticalConsistent = verticalConsistent && (label.axis != 2 || (std::abs(baseline.x()) < 0.001 && baseline.y() < 0));
-                            const QVector3D normal = QVector3D::crossProduct(label.right, label.down).normalized();
+                            const QVector3D normal = QVector3D::crossProduct(label.right, -label.down).normalized();
                             worldPlanesValid = worldPlanesValid && std::abs(label.right.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
                                 && std::abs(label.down.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
                                 && std::abs(QVector3D::dotProduct(label.right, label.down)) < 0.000001
                                 && std::abs(QVector3D::dotProduct(normal, directions[label.axis])) < 0.000001
-                                && std::abs(normal.z()) < 0.000001
-                                && std::abs(std::abs(QVector3D::dotProduct(normal, label.center)) - 1) < 0.000001;
+                                && std::abs(QVector3D::dotProduct(normal, label.center - axes.axes[label.axis].start)) < 0.000003;
                             for (const auto &corner : QPolygonF(label.localBounds()))
-                                cornersProjected = cornersProjected && QLineF(label.projected.map(corner),
+                                cornersProjected = cornersProjected && QLineF(projected.transform.map(corner),
                                     SurfaceAxes::project(candidate, size, label.worldAt(corner))).length() < 0.03;
                             foreshorteningSeen = foreshorteningSeen || baselineLength < 0.6 * downLength;
-                            shearSeen = shearSeen || std::abs(QPointF::dotProduct(baseline, down)) > 0.3 * baselineLength * downLength;
+                            const float alongEye = QVector3D::dotProduct(directions[label.axis], eye);
+                            const float bestFacing = std::sqrt(std::max(0.0f, 1 - alongEye * alongEye));
+                            facingOptimal = facingOptimal && std::abs(QVector3D::dotProduct(normal, eye) - bestFacing) < 0.00001
+                                && projected.transform.determinant() > 0;
                         }
                     }
     check("3024 layouts cover azimuth, pitch, zoom, window size and five-digit power range", layoutsChecked == 3024);
@@ -185,16 +190,48 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("titles and ticks point from the low to high value of their axes", labelsForward);
     check("X and Y text follows leftward axes without flipping for the viewer", leftwardTextSeen[0] && leftwardTextSeen[1]);
     check("vertical Z text consistently reads bottom to top", verticalConsistent);
-    check("world text rectangles lie on vertical boundary planes containing their axes", worldPlanesValid);
+    check("world text rectangles lie on planes containing their selected host axes", worldPlanesValid);
     check("all four label corners match the full world-to-screen projection", cornersProjected);
     check("side views foreshorten text instead of normalizing glyph width", foreshorteningSeen);
-    check("projected glyph height can shear relative to the baseline", shearSeen);
+    check("text faces the camera as much as its axis constraint permits without mirroring", facingOptimal);
     SurfaceCamera edgeOn;
     edgeOn.yaw = 0;
     edgeOn.pitch = 0;
     const auto edgeAxes = SurfaceAxes::layout(edgeOn, QSizeF(1100, 620), {}, 30, 100, axesFont);
     check("edge-on X text is hidden while its axis remains", edgeAxes.scales.size() == 3 && !edgeAxes.lines.isEmpty()
-        && std::none_of(edgeAxes.labels.begin(), edgeAxes.labels.end(), [](const auto &label) { return label.axis == 0; }));
+        && std::none_of(edgeAxes.labels.begin(), edgeAxes.labels.end(), [](const auto &label) { return label.object.axis == 0; }));
+    bool overheadReadable = true, underfootReadable = true, rolledFromVertical = true, exteriorAxes = true, endOnZHidden = true;
+    for (int yaw = -180; yaw < 180; yaw += 15)
+        for (const float pitch : {-85.0f, 85.0f}) {
+            SurfaceCamera highView;
+            highView.yaw = static_cast<float>(yaw);
+            highView.pitch = pitch;
+            const auto axes = SurfaceAxes::layout(highView, QSizeF(1100, 620), {}, 30, 100, axesFont);
+            endOnZHidden = endOnZHidden && std::none_of(axes.labels.begin(), axes.labels.end(),
+                [](const auto &label) { return label.object.axis == 2; });
+            for (int axis = 0; axis < 2; ++axis) {
+                const bool titleVisible = std::any_of(axes.labels.begin(), axes.labels.end(),
+                    [&](const auto &label) { return label.object.axis == axis && label.object.title; });
+                const auto tickCount = std::count_if(axes.labels.begin(), axes.labels.end(),
+                    [&](const auto &label) { return label.object.axis == axis && !label.object.title; });
+                (pitch > 0 ? overheadReadable : underfootReadable) &= titleVisible && tickCount >= 2;
+                rolledFromVertical = rolledFromVertical && std::abs(axes.axes[axis].down.z()) < 0.1;
+            }
+            const SurfaceAxes::Projection projection(highView, QSizeF(1100, 620));
+            for (const auto &axis : axes.axes) {
+                const QPointF outward = projection.vector(axis.outward);
+                const QPointF anchor = projection.point(axis.start);
+                for (const float x : {-1.0f, 1.0f})
+                    for (const float y : {-1.0f, 1.0f})
+                        for (const float z : {0.0f, kSurfaceHeight})
+                            exteriorAxes = exteriorAxes && QPointF::dotProduct(projection.point({x, y, z}) - anchor, outward) < 0.01;
+            }
+        }
+    check("overhead views retain both horizontal axis titles and ticks at all azimuths", overheadReadable);
+    check("underneath views retain both horizontal axis titles and ticks at all azimuths", underfootReadable);
+    check("horizontal text planes roll toward horizontal in overhead views", rolledFromVertical);
+    check("selected edges support the outer projected box contour", exteriorAxes);
+    check("nearly end-on Z labels do not degenerate into unreadable strokes", endOnZHidden);
     SurfaceCamera pole;
     pole.rotate(0, 10000);
     pole.scale(10000);
@@ -313,6 +350,12 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseMove(window, lowStart + QPoint(-100, -65), 30);
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, lowStart + QPoint(-100, -65));
     grab(QStringLiteral("11-low-angle-3d-text"));
+    surface->resetCamera();
+    const QPoint topStart = surface->mapToScene(QPointF(surface->width() / 2, surface->height() / 2)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
+    QTest::mouseMove(window, topStart + QPoint(0, 125), 30);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(0, 125));
+    grab(QStringLiteral("12-overhead-axial-text"));
     surface->resetCamera();
     controller->setRange(30, 100);
     QTest::qWait(150);

@@ -9,17 +9,44 @@
 #include <QTransform>
 #include <QVariant>
 #include <array>
+#include <limits>
 
-// 原型坐标注记：文字属于包含宿主轴的三维平面，字宽和字高都随相机投影（用户定）。
+// 原型坐标注记：文字沿宿主轴排列，只绕该轴转向相机（用户定）。
 // 只画边界上的三根轴，不叠加穿过曲面的背面网格，也不参与鼠标拾取。
 namespace SurfaceAxes {
 struct Scale { QString title; double low, high; QVector<double> ticks; };
 inline constexpr float kTextWorldUnit = 0.01f; // 字体坐标统一换成世界长度，保留侧视压缩与缩放。
+struct Projection {
+    QMatrix4x4 matrix;
+    QSizeF size;
+    QVector3D towardCamera;
+
+    Projection(const SurfaceCamera &camera, const QSizeF &viewport) : size(viewport)
+    {
+        const auto view = camera.view();
+        matrix = camera.projection(static_cast<float>(size.width() / size.height())) * view;
+        towardCamera = QVector3D(view(2, 0), view(2, 1), view(2, 2));
+    }
+    QPointF point(const QVector3D &world) const
+    {
+        const auto ndc = matrix.map(world);
+        return {(ndc.x() + 1) * size.width() / 2, (1 - ndc.y()) * size.height() / 2};
+    }
+    QPointF vector(const QVector3D &world) const
+    {
+        const auto ndc = matrix.mapVector(world);
+        return {ndc.x() * size.width() / 2, -ndc.y() * size.height() / 2};
+    }
+};
+struct Axis {
+    QVector3D start, end, along, down, outward;
+    bool hasTextPlane = false;
+};
+struct Line { QVector3D start, end; };
 struct Label {
     QString text;
     QSizeF size;
     QVector3D center, right, down;
-    QTransform projected;
     int axis;
     bool title;
 
@@ -28,18 +55,76 @@ struct Label {
     {
         return center + right * static_cast<float>(p.x()) + down * static_cast<float>(p.y());
     }
+};
+struct ProjectedLabel {
+    Label object;
+    QTransform transform;
     QPolygonF footprint(qreal padding = 0) const
     {
-        return projected.map(QPolygonF(localBounds().adjusted(-padding, -padding, padding, padding)));
+        return transform.map(QPolygonF(object.localBounds().adjusted(-padding, -padding, padding, padding)));
     }
 };
-struct Frame { QVector<QLineF> lines; QVector<Label> labels; QVector<Scale> scales; };
+struct Scene {
+    std::array<Axis, 3> axes;
+    QVector<Line> lines;
+    QVector<Label> labels;
+    QVector<Scale> scales;
+};
+struct Frame {
+    std::array<Axis, 3> axes;
+    QVector<QLineF> lines;
+    QVector<ProjectedLabel> labels;
+    QVector<Scale> scales;
+};
 
 inline QPointF project(const SurfaceCamera &camera, const QSizeF &size, const QVector3D &world)
 {
-    const auto ndc = (camera.projection(static_cast<float>(size.width() / size.height())) * camera.view()).map(world);
     // GUI 的左上原点；GPU 后端的 clipSpaceCorrMatrix 与纹理翻转由 QRhi / Qt Quick 处理。
-    return {(ndc.x() + 1) * size.width() / 2, (1 - ndc.y()) * size.height() / 2};
+    return Projection(camera, size).point(world);
+}
+
+inline std::array<Axis, 3> placeAxes(const Projection &projection)
+{
+    const QVector3D lower(-1, -1, 0), upper(1, 1, kSurfaceHeight), center = (lower + upper) / 2;
+    std::array<Axis, 3> axes;
+    for (int dimension = 0; dimension < 3; ++dimension) {
+        auto &axis = axes[dimension];
+        axis.along[dimension] = 1;
+        // 法线必须垂直于轴；视线扣掉轴向分量后，就是在此约束下最朝向相机的法线。
+        const auto normal = projection.towardCamera - axis.along * QVector3D::dotProduct(projection.towardCamera, axis.along);
+        axis.hasTextPlane = normal.lengthSquared() > 1e-12f;
+        if (axis.hasTextPlane) {
+            axis.down = QVector3D::crossProduct(axis.along, normal.normalized()).normalized();
+            // X/Y 标在轮廓下方，Z 标在左侧；只决定注记放哪边，不改变文字的朝向。
+            const QPointF preference = dimension == 2 ? QPointF(-1, 0) : QPointF(0, 1);
+            const QPointF down = projection.vector(axis.down);
+            double side = QPointF::dotProduct(down, preference);
+            if (std::abs(side) < 0.000001) side = down.x();
+            axis.outward = side >= 0 ? axis.down : -axis.down;
+        }
+        // 枚举平行于本轴的四条边，按投影外侧选轮廓边；重合时取靠近相机的一条。
+        const QPointF outward = projection.vector(axis.outward);
+        double bestSide = -std::numeric_limits<double>::infinity();
+        float bestDepth = -std::numeric_limits<float>::infinity();
+        for (int corner = 0; corner < 4; ++corner) {
+            QVector3D start = lower;
+            int bit = 0;
+            for (int other = 0; other < 3; ++other)
+                if (other != dimension) start[other] = corner & (1 << bit++) ? upper[other] : lower[other];
+            auto end = start;
+            end[dimension] = upper[dimension];
+            const QVector3D offset = (start + end) / 2 - center;
+            const double side = QPointF::dotProduct(projection.vector(offset), outward);
+            const float depth = QVector3D::dotProduct(offset, projection.towardCamera);
+            if (side > bestSide + 0.000001 || (std::abs(side - bestSide) <= 0.000001 && depth > bestDepth)) {
+                bestSide = side;
+                bestDepth = depth;
+                axis.start = start;
+                axis.end = end;
+            }
+        }
+    }
+    return axes;
 }
 
 inline QVector<double> ticks(double low, double high, int target)
@@ -60,95 +145,76 @@ inline QVector<double> ticks(double low, double high, int target)
     return values;
 }
 
-inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid grid,
-                    double zMin, double zMax, const QFont &font)
+inline Scene makeScene(const Projection &projection, SurfaceGrid grid, double zMin, double zMax, const QFont &font)
 {
-    Frame frame;
-    if (size.width() < 1 || size.height() < 1) return frame;
-    const auto matrix = camera.projection(static_cast<float>(size.width() / size.height())) * camera.view();
-    const auto screen = [&](const QVector3D &p) {
-        const auto ndc = matrix.map(p);
-        return QPointF((ndc.x() + 1) * size.width() / 2, (1 - ndc.y()) * size.height() / 2);
-    };
-    const auto screenVector = [&](const QVector3D &v) {
-        const auto ndc = matrix.mapVector(v);
-        return QPointF(ndc.x() * size.width() / 2, -ndc.y() * size.height() / 2);
-    };
-    const float frontX = std::cos(qDegreesToRadians(camera.yaw)) >= 0 ? 1.0f : -1.0f;
-    const float frontY = std::sin(qDegreesToRadians(camera.yaw)) >= 0 ? 1.0f : -1.0f;
-    QVector3D left(-1, -1, 0);
-    for (const float x : {-1.0f, 1.0f})
-        for (const float y : {-1.0f, 1.0f})
-            if (screen({x, y, 0}).x() < screen(left).x()) left = {x, y, 0};
-    const std::array<QVector3D, 3> start{{{-1, frontY, 0}, {frontX, -1, 0}, left}};
-    const std::array<QVector3D, 3> end{{{1, frontY, 0}, {frontX, 1, 0}, left + QVector3D(0, 0, kSurfaceHeight)}};
-    // X/Y 的文字在各自的竖直侧平面，沿 -Z 放到轴外。Z 选左角相邻、投影更展开的侧面。
-    const QVector3D outsideX(left.x(), 0, 0), outsideY(0, left.y(), 0);
-    const QVector3D zOutside = screen(left + outsideX).x() < screen(left + outsideY).x() ? outsideX : outsideY;
-    const std::array<QVector3D, 3> outside{{{0, 0, -1}, {0, 0, -1}, zOutside}};
-    frame.scales = {{QStringLiteral("频点 (下标)"), 0, static_cast<double>(grid.columns - 1), {}},
+    Scene scene;
+    scene.axes = placeAxes(projection);
+    scene.scales = {{QStringLiteral("频点 (下标)"), 0, static_cast<double>(grid.columns - 1), {}},
                     {QStringLiteral("距离门 (下标)"), 0, static_cast<double>(grid.rows - 1), {}},
                     {QStringLiteral("功率谱值"), zMin, zMax, {}}};
     const QFontMetricsF metrics(font);
-    const QRectF viewport(QPointF(3, 3), size - QSizeF(6, 6));
     QVector<Label> endpoints, interiors, titles;
     for (int axis = 0; axis < 3; ++axis) {
-        const QPointF a = screen(start[axis]), b = screen(end[axis]);
-        const QLineF line(a, b);
-        frame.lines.append(line);
-        auto &scale = frame.scales[axis];
-        scale.ticks = ticks(scale.low, scale.high, std::clamp(static_cast<int>(line.length() / 50), 3, 6));
-        // 轴端点几乎重合时没有可读方向；不把标题和所有刻度堆在同一点。
-        if (line.length() < 1) continue;
-        const QVector3D right = (end[axis] - start[axis]).normalized() * kTextWorldUnit;
-        const QVector3D offsetDirection = outside[axis] * kTextWorldUnit;
-        const QVector3D down = axis == 2 ? -offsetDirection : offsetDirection;
-        // 正交相机下整个文字平面的三维投影是仿射变换；不把投影基向量归一化成屏幕旋转。
-        // 方向直接过线性部分，避免短基向量用两个大屏幕坐标相减时丢失精度。
-        const QPointF projectedRight = screenVector(right);
-        const QPointF projectedDown = screenVector(down);
-        const double area = std::abs(projectedRight.x() * projectedDown.y() - projectedRight.y() * projectedDown.x());
-        const double longest = std::max(QLineF(QPointF(), projectedRight).length(), QLineF(QPointF(), projectedDown).length());
-        // 快压成一条线时隐藏文字，轴线与刻度仍在；不放大薄的一向来抵消三维效果。
-        const bool textVisible = longest > 0 && metrics.height() * area / longest >= 3;
+        const auto &placement = scene.axes[axis];
+        scene.lines.append({placement.start, placement.end});
+        const double length = QLineF(projection.point(placement.start), projection.point(placement.end)).length();
+        auto &scale = scene.scales[axis];
+        scale.ticks = ticks(scale.low, scale.high, std::clamp(static_cast<int>(length / 50), 3, 6));
+        // 视线沿轴或轴投影不足一个像素时没有可用的文字姿态。
+        if (!placement.hasTextPlane || length < 1) continue;
+        const QVector3D right = placement.along * kTextWorldUnit;
+        const QVector3D down = placement.down * kTextWorldUnit;
+        const QVector3D offsetDirection = placement.outward * kTextWorldUnit;
         const auto label = [&](const QString &text, const QVector3D &anchor, double offset, bool title) {
             const QSizeF textSize(metrics.horizontalAdvance(text) + 6, metrics.height() + 2);
-            Label result{text, textSize, anchor + offsetDirection * static_cast<float>(offset + textSize.height() / 2),
-                         right, down, {}, axis, title};
-            const QPointF center = screen(result.center);
-            result.projected = QTransform(projectedRight.x(), projectedRight.y(), projectedDown.x(), projectedDown.y(), center.x(), center.y());
-            return result;
+            return Label{text, textSize, anchor + offsetDirection * static_cast<float>(offset + textSize.height() / 2),
+                         right, down, axis, title};
         };
         double tickOutreach = 0;
         for (qsizetype i = 0; i < scale.ticks.size(); ++i) {
             const double value = scale.ticks[i];
             const float fraction = static_cast<float>((value - scale.low) / (scale.high - scale.low));
-            const QVector3D anchor = start[axis] + (end[axis] - start[axis]) * fraction;
-            frame.lines.append(QLineF(screen(anchor), screen(anchor + offsetDirection * 5)));
+            const QVector3D anchor = placement.start + (placement.end - placement.start) * fraction;
+            scene.lines.append({anchor, anchor + offsetDirection * 5});
             const auto text = label(QString::number(value, 'f', 0), anchor, 12, false);
             tickOutreach = std::max(tickOutreach, text.size.height());
-            if (textVisible) (i == 0 || i + 1 == scale.ticks.size() ? endpoints : interiors).append(text);
+            (i == 0 || i + 1 == scale.ticks.size() ? endpoints : interiors).append(text);
         }
-        if (textVisible) titles.append(label(scale.title, (start[axis] + end[axis]) / 2, 18 + tickOutreach, true));
+        titles.append(label(scale.title, (placement.start + placement.end) / 2, 18 + tickOutreach, true));
     }
-    // 先保证轴名与端点，再放中间刻度；视线沿某根轴或大幅缩放时不强塞重叠/越界文字。
-    const auto place = [&](const QVector<Label> &candidates) {
-        for (const auto &candidate : candidates) {
-            if (!viewport.contains(candidate.footprint().boundingRect())) continue;
-            // 使用整个文字平面的投影四边形，保留剪切/压缩；大包围盒会误删可读刻度。
-            const auto padded = candidate.footprint(3);
-            bool overlaps = false;
-            for (const auto &placed : frame.labels)
-                overlaps = overlaps || padded.intersects(placed.footprint());
-            if (!overlaps) frame.labels.append(candidate);
-        }
-    };
-    place(titles);
-    // Z 端点决定钳值的含义；共享投影角点的 X/Y 端点不能把它挤掉。
+    // 注记优先级：轴名、Z 范围端点、其他端点、中间刻度。
     std::stable_sort(endpoints.begin(), endpoints.end(), [](const Label &a, const Label &b) { return a.axis > b.axis; });
-    place(endpoints);
-    place(interiors);
+    scene.labels = titles + endpoints + interiors;
+    return scene;
+}
+
+inline Frame projectScene(const Scene &scene, const Projection &projection)
+{
+    Frame frame{scene.axes, {}, {}, scene.scales};
+    for (const auto &line : scene.lines) frame.lines.append(QLineF(projection.point(line.start), projection.point(line.end)));
+    const QRectF viewport(QPointF(3, 3), projection.size - QSizeF(6, 6));
+    for (const auto &object : scene.labels) {
+        // 正交相机下平面投影为仿射变换；字宽保留轴向压缩，不把它归一化成屏幕文字。
+        const QPointF right = projection.vector(object.right), down = projection.vector(object.down), center = projection.point(object.center);
+        // 真正接近沿轴观察时，单字会压成细线；按投影字宽判可读性，不按相机角度分支。
+        const double glyphWidth = QLineF(QPointF(), right).length() * object.size.width() / static_cast<double>(object.text.size());
+        if (glyphWidth < 2) continue;
+        ProjectedLabel candidate{object, QTransform(right.x(), right.y(), down.x(), down.y(), center.x(), center.y())};
+        if (!viewport.contains(candidate.footprint().boundingRect())) continue;
+        const auto padded = candidate.footprint(3);
+        const bool overlaps = std::any_of(frame.labels.begin(), frame.labels.end(),
+            [&](const ProjectedLabel &placed) { return padded.intersects(placed.footprint()); });
+        if (!overlaps) frame.labels.append(candidate);
+    }
     return frame;
+}
+
+inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid grid,
+                    double zMin, double zMax, const QFont &font)
+{
+    if (size.width() < 1 || size.height() < 1) return {};
+    const Projection projection(camera, size);
+    return projectScene(makeScene(projection, grid, zMin, zMax, font), projection);
 }
 }
 
@@ -187,9 +253,9 @@ public:
         for (const auto &line : frame_.lines) painter->drawLine(line);
         for (const auto &label : frame_.labels) {
             painter->save();
-            painter->setWorldTransform(label.projected, true);
-            painter->fillRect(label.localBounds(), background_);
-            painter->drawText(label.localBounds(), Qt::AlignCenter, label.text);
+            painter->setWorldTransform(label.transform, true);
+            painter->fillRect(label.object.localBounds(), background_);
+            painter->drawText(label.object.localBounds(), Qt::AlignCenter, label.object.text);
             painter->restore();
         }
     }
