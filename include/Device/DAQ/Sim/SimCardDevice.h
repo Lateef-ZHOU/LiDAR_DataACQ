@@ -18,8 +18,7 @@
 #include "Algorithm/Sim/LidarForward.h"     // Detector / Environment / Degradation
 #include "Algorithm/Sim/WindField.h"        // 风场值类：每拍出一张
 #include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
-#include "Chart/Spec3D/Spec3DChart.h"       // 3D 功率谱
-#include "Chart/Surface/SurfaceChart.h" // 同谱对照的 QRhi 高度面
+#include "Chart/Surface/SurfaceChart.h" // QRhi 高度面
 #include "Chart/Wind2DChart.h"              // 2D 风速 | CNR
 #include "Chart/WindBarbChart.h"            // 风羽图
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
@@ -32,7 +31,7 @@
 // ============================================================
 // SimCardDevice —— 虚拟采集卡的官邸
 //
-// 族层管设置、测试采集、投帧；本类摆谱图、风产品、风场真值与验收期 VTK 对照，接 worker 信号。
+// 族层管设置、测试采集、投帧；本类摆谱图、风产品与风场真值，接 worker 信号。
 // 多出来的是两样：
 //   · **架在哪台云台上**（10-09 用户定）：装配根把云台名单交进来，页面选一台，把"此刻的世界指向"的问口做成交给句柄；
 //     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。**连接 = 架到选中的云台上、起采样器**
@@ -51,14 +50,13 @@
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
     Q_OBJECT
-    // ── 族级设置与五张图；新高度面与其余采集卡共用实现 ──
+    // ── 族级设置与四张图；新高度面与其余采集卡共用实现 ──
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
-    Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *surface READ surfaceChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
@@ -90,9 +88,6 @@ public:
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault), mounts_(std::move(mounts)),
-          spec3D_(Spec3DConfig{0, SimCardConfig::geometry.row, 0, SimCardConfig::geometry.col,
-                              LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax},
-                  log().poster()),
           surface_(SimCardConfig::geometry.row, SimCardConfig::geometry.col, LidarQConfig::Plt3dValMax),
           wind2D_{{SimCardConfig::geometry.row, SimCardConfig::gateSpacingM},
                   -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
@@ -114,8 +109,6 @@ public:
         onTick(); // 出生先出一拍：快照与真值图的第一列都从出生起就有
         tick_.start();
         auto &w = static_cast<SimCardWorker &>(*worker());
-        connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
-        // 用户定：同一份谱同时交两张图，各自钳值和更新；原谱只读，不再合成第二份。
         connect(&w, &SimCardWorker::specReady, &surface_, &SurfaceChart::updateSpectrum);
         connect(&w, &SimCardWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
         connect(&w, &SimCardWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
@@ -133,7 +126,7 @@ public:
 
     [[nodiscard]] QList<QQuickItem *> chartItems() override
     {
-        return {spec3D_.item(), surface_.item(), wind2D_.item(), barb_.item(), truth_.item()};
+        return {surface_.item(), wind2D_.item(), barb_.item(), truth_.item()};
     }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
 
@@ -143,7 +136,6 @@ public:
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
-    [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *surfaceChart() { return &surface_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
@@ -370,8 +362,7 @@ private:
     const Mounts mounts_;
     int mount_ = 0;
 
-    // ── GUI 数据汇：两张谱图接同一信号，真值图由官邸节拍喂 ──
-    Spec3DChart spec3D_;
+    // ── GUI 数据汇：谱图接 worker 信号，真值图由官邸节拍喂 ──
     SurfaceChart surface_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;

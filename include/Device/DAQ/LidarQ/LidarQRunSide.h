@@ -58,7 +58,7 @@ inline constexpr int AccumSecMax = 65535;
 
 // ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
 // **两条都是占位**（用户定：先按 1 写，把代码打通，实测 / 问到再回填）。参考工程
-// 一个物理常量都没有——它的 VTKWSCNR2DPlot 是空壳，压根不算风速，故无值可抄。真值的形态看国实卡的
+// 一个物理常量都没有——它的风速图实现是空壳，压根不算风速，故无值可抄。真值的形态看国实卡的
 // HfnlConfig::homFreq2WsSlope（采样率 / FFT 点数 × 波长 / 2）与 homDBinDist——本卡的对应两数需要采样率、
 // FFT 点数、激光波长、门宽才能算出。
 inline constexpr double Freq2WsSlope = 1.0; // **占位**：bin → m/s 的斜率，待实测常量回填
@@ -74,7 +74,6 @@ inline constexpr char DeviceMAC[] = "00:11:22:33:44:55";
 
 // ── 绘图显示范围 ────────────────────────────────────────────────────────────
 // 3D 功率谱值域：本卡谱元素是 quint16，物理上界就是 65535——**这一条不是占位**，是确定值。
-inline constexpr qint64 Plt3dValMin = 0;
 inline constexpr qint64 Plt3dValMax = 65535;
 } // namespace LidarQConfig
 

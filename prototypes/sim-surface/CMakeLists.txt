@@ -3,11 +3,9 @@ project(SimSurfaceProbe LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-set(CMAKE_PREFIX_PATH "C:/CPPLibrary/Qt/6.11.2/msvc2022_64" "C:/CPPLibrary/VTK"
+set(CMAKE_PREFIX_PATH "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
     "C:/CPPLibrary/NPCap" "C:/CPPLibrary/libserialport")
 find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools Test)
-find_package(VTK REQUIRED COMPONENTS CommonCore CommonDataModel FiltersGeometry RenderingCore
-    RenderingOpenGL2 RenderingAnnotation GUISupportQt GUISupportQtQuick InteractionStyle)
 find_package(libserialport REQUIRED)
 find_package(NPCap REQUIRED)
 find_package(OpenMP REQUIRED)
@@ -26,8 +24,7 @@ qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/Contr
 qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/Chart/Surface/shaders"
     FILES "${REPO}/include/Chart/Surface/shaders/surface.vert" "${REPO}/include/Chart/Surface/shaders/surface.frag")
 target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Workbench")
-target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX VTK_DISPLAY_WIN32_WARNINGS vtksys_NO_WARNING_DISABLE)
+target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
-target_link_libraries(sim_surface_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test ${VTK_LIBRARIES}
+target_link_libraries(sim_surface_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test
     libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
-vtk_module_autoinit(TARGETS sim_surface_probe MODULES ${VTK_LIBRARIES})

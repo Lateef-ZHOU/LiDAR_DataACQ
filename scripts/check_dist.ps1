@@ -9,12 +9,13 @@ $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem" # 只剩�
 $env:QT_QPA_PLATFORM = "offscreen"
 $env:QT_FORCE_STDERR_LOGGING = "1"
 $err = "$Dir\..\check_err.txt"; $out = "$Dir\..\check_out.txt"
-$p = Start-Process -FilePath $exe -WorkingDirectory $Dir -RedirectStandardError $err -RedirectStandardOutput $out -PassThru
+$p = Start-Process -FilePath $exe -WorkingDirectory $Dir -WindowStyle Hidden -RedirectStandardError $err -RedirectStandardOutput $out -PassThru
+$null = $p.Handle
 Start-Sleep -Seconds 8
 $alive = -not $p.HasExited
-if ($alive) { Stop-Process -Id $p.Id -Force; Start-Sleep -Milliseconds 500 }
+if ($alive) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
 $lines = @(Get-Content $err | Where-Object { $_ -notmatch 'QFontDatabase|no longer ships fonts' })
 "alive_after_8s=$alive exit=$($p.ExitCode)"
 "stderr_other_lines=$($lines.Count)"
 $lines
-if ($alive -and $lines.Count -eq 0) { "DIST OK" } else { "DIST FAIL" }
+if ($alive -and $lines.Count -eq 0) { "DIST OK"; exit 0 } else { "DIST FAIL"; exit 1 }

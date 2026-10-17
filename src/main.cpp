@@ -2,27 +2,18 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QSurfaceFormat>
-#include <QQuickVTKItem.h>
+#include <QQuickWindow>
 
 #include "Workbench/Workbench.h"
 
 int main(int argc, char *argv[]) {
-    // **必须在 QGuiApplication 之前**（实测）：图表走 Qt Quick 场景图，而 VTK 的渲染器是
-    // OpenGL 的；Windows 上 Quick 默认走 Direct3D11，两者同窗时 Quick 侧场景图**整个起不来**
-    // ——0 帧、抓帧为空、一块灰板，**不崩溃、不报错、无任何警告**。这一行把后端切成 OpenGL
-    // 并调好 surface format（3D 面板本身就是 QQuickVTKItem，直接用它自带的这口）。
-    QQuickVTKItem::setGraphicsApi();
-    // **自绘曲线的抗锯齿**：那几条粗线是摊成三角形画的（RHI 下 glLineWidth 一律按 1 处理），
-    // 只能靠窗口 surface 的多重采样——给**默认** surface format 添一项。
-    // **必须在上一行之后**：setGraphicsApi 已把默认格式调成 VTK 要的样子，这里只加不覆盖。
-    //（注意别跟 VTK 的 `renderWindow->SetMultiSamples` 搞混：那一口在 QQuickVTKItem 上会让它整块
-    // 什么都不画，3D 图的抗锯齿走的是 vtkRenderer::UseFXAAOn。）
+    // 图表统一走 Direct3D11（用户定）；在第一只窗口及场景图创建前确定后端。
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+    // 窗口 4x MSAA 保持自绘 2D 几何边缘平滑；Surface 自己的离屏目标使用固定 SSAA。
     QSurfaceFormat surface = QSurfaceFormat::defaultFormat();
     surface.setSamples(4);
     QSurfaceFormat::setDefaultFormat(surface);
-    // **QGuiApplication 而不是 QApplication**：本进程没有一个 QWidget，界面整个是 QML。
-    // QtWidgets 仍在链接行里，但不是我们要的——它由 VTK 的 GUISupportQt 传递进来
-    // （VTK-targets.cmake 里明写着 Qt6::Widgets），我们这边只声明 Qt6::Gui。
+    // 界面全是 QML，没有 QWidget。
     QGuiApplication app(argc, argv);
     // 版本号只有 CMake 的 project(VERSION) 一处：经编译定义进来，窗口标题（Workbench.qml）按 Qt.application.version 读。
     QGuiApplication::setApplicationVersion(QStringLiteral(LIDAR_VERSION_STRING));

@@ -1,4 +1,4 @@
-// 用真实虚拟官邸和真实页面验证双路收谱；压力段复用本次采集的谱，不计入真实设备帧率。
+// 用真实虚拟官邸和真实页面验证采集、Direct3D 绘图及隐藏恢复；压力段复用本次采集的谱，不计入真实设备帧率。
 #include "Device/DAQ/Sim/SimCardDevice.h"
 #include "Device/GMB/Sim/SimGimbalDevice.h"
 #include "Device/DAQ/Hfnl/HfnlDevice.h"
@@ -14,6 +14,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickWindow>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QtTest/QTest>
 #include <limits>
@@ -32,7 +33,7 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "windows");
     qputenv("QSG_RHI_PROFILE", "1");
-    QQuickVTKItem::setGraphicsApi();
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
     format.setSamples(4);
     QSurfaceFormat::setDefaultFormat(format);
@@ -51,13 +52,11 @@ int main(int argc, char **argv)
     checkSpectrumData(output, check);
     SimGimbalDevice gimbal;
     SimCardDevice card({gimbal});
-    auto *beta = qobject_cast<SurfaceChart *>(card.surfaceChart());
-    auto *surface = qobject_cast<SurfaceItem *>(beta->item());
-    auto *vtkChart = qobject_cast<Spec3DChart *>(card.spec3DChart());
-    auto *vtkItem = qobject_cast<Spec3DItem *>(vtkChart->item());
+    auto *controller = qobject_cast<SurfaceChart *>(card.surfaceChart());
+    auto *surface = qobject_cast<SurfaceItem *>(controller->item());
     const auto stats = surface->stats();
     const auto ready = [&] {
-        return QTest::qWaitFor([&] { return stats->draws > 0 && stats->revision == beta->preparedCount(); }, 5000);
+        return QTest::qWaitFor([&] { return stats->draws > 0 && stats->revision == controller->preparedCount(); }, 5000);
     };
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"device", QVariant::fromValue(&card)}});
@@ -72,11 +71,11 @@ int main(int argc, char **argv)
     QObject *bar = nullptr;
     for (auto *object : charts->findChildren<QObject *>())
         if (object->inherits("QQuickTabBar")) { bar = object; break; }
-    check("virtual card offers five chart tabs", bar && bar->property("count").toInt() == 5);
+    check("virtual card offers four chart tabs", bar && bar->property("count").toInt() == 4);
     if (!bar) return 2;
     bar->setProperty("currentIndex", 0);
-    check("Beta tab prepares and renders initial surface", ready());
-    check("embedded surface follows OpenGL backend", stats->backend == static_cast<int>(QRhi::OpenGLES2));
+    check("Surface tab prepares and renders initial surface", ready());
+    check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
     card.setSave(false);
     card.setAccum(1);
     gimbal.onConnect();
@@ -84,115 +83,61 @@ int main(int argc, char **argv)
     card.onConnect();
     QTest::qWait(300);
     card.onTestStart();
-    check("live virtual card delivers three spectra", QTest::qWaitFor([&] { return beta->receivedCount() >= 3; }, 8000));
+    check("live virtual card delivers three spectra", QTest::qWaitFor([&] { return controller->receivedCount() >= 3; }, 8000));
     check("live spectrum presented", ready());
-    check("clamp range accepted", beta->setRange(30, 1000));
+    check("clamp range accepted", controller->setRange(30, 1000));
     check("live clamped spectrum presented", ready());
     const auto countTop = [&] { return std::count(surface->surface().heights.begin(), surface->surface().heights.end(), 1.0f); };
     check("live range produces plateau vertices", countTop() > 100);
-    check("real Beta tab screenshot", window->grabWindow().save(output.filePath("01-beta-live.png")));
+    check("real Surface tab screenshot", window->grabWindow().save(output.filePath("01-surface-live.png")));
 
     bar->setProperty("currentIndex", 1);
     QTest::qWait(150);
-    const quint64 hiddenPrepared = beta->preparedCount(), hiddenUploaded = stats->uploads;
-    const quint64 beforeHidden = beta->receivedCount();
-    check("hidden Beta still receives two live frames", QTest::qWaitFor([&] { return beta->receivedCount() >= beforeHidden + 2; }, 5000));
-    check("hidden Beta does not prepare or upload", beta->preparedCount() == hiddenPrepared && stats->uploads == hiddenUploaded);
+    const quint64 hiddenPrepared = controller->preparedCount(), hiddenUploaded = stats->uploads;
+    const quint64 beforeHidden = controller->receivedCount();
+    check("hidden Surface still receives two live frames", QTest::qWaitFor([&] { return controller->receivedCount() >= beforeHidden + 2; }, 5000));
+    check("hidden Surface does not prepare or upload", controller->preparedCount() == hiddenPrepared && stats->uploads == hiddenUploaded);
     card.onTestStop();
     QTest::qWait(400);
-    check("VTK tab screenshot", window->grabWindow().save(output.filePath("02-vtk-live.png")));
-    // 在 VTK 所属渲染线程读取其真正收到的谱，然后在 GUI 线程验两路一致。
-    struct Capture { QVector<double> values; bool done = false; };
-    auto capture = std::make_shared<Capture>();
-    vtkItem->dispatch_async([capture, &app](vtkRenderWindow *, QQuickVTKItem::vtkUserData data) {
-        QVector<double> values;
-        if (auto *pipeline = Spec3DPipeline::SafeDownCast(data)) {
-            auto *array = vtkDoubleArray::SafeDownCast(pipeline->image->GetPointData()->GetScalars());
-            if (array) {
-                values.resize(array->GetNumberOfValues());
-                std::copy_n(array->GetPointer(0), values.size(), values.begin());
-            }
-        }
-        QMetaObject::invokeMethod(&app, [capture, values = std::move(values)]() mutable {
-            capture->values = std::move(values);
-            capture->done = true;
-        }, Qt::QueuedConnection);
-    });
-    vtkItem->scheduleRender();
-    check("capture actual VTK spectrum", QTest::qWaitFor([&] { return capture->done; }, 5000) && capture->values.size() == 90000);
+    check("2D wind tab screenshot", window->grabWindow().save(output.filePath("02-wind-live.png")));
+    const QVector<double> acquired = controller->raw();
     bar->setProperty("currentIndex", 0);
-    check("tab return presents latest live frame once", ready() && beta->preparedCount() == hiddenPrepared + 1
-          && stats->sourceFrame == beta->receivedCount());
-    bool exact = capture->values.size() == surface->surface().heights.size();
-    for (qsizetype i = 0; exact && i < capture->values.size(); ++i)
-        exact = surface->surface().heights[i] == static_cast<float>((std::clamp(capture->values[i], 30.0, 1000.0) - 30.0) / 970.0);
-    check("both receivers use same acquired frame and Beta clamps every value", exact);
-    check("Beta clamp leaves VTK raw peak above cap", !capture->values.isEmpty()
-          && *std::max_element(capture->values.begin(), capture->values.end()) > 1000);
-
-    // 页面交还 Item 后，在同一 OpenGL 窗口同时绘制，核对 VTK 外部命令与 QRhi 的状态互不污染。
-    const auto detach = [&] { for (auto *item : card.chartItems()) { item->setParentItem(nullptr); item->setParent(nullptr); } };
-    window->hide();
-    detach();
-    delete window;
-    QQuickWindow comparison;
-    comparison.resize(1200, 650);
-    comparison.setTitle(QStringLiteral("VTK / Surface Beta 同窗验证"));
-    vtkItem->setParentItem(comparison.contentItem());
-    vtkItem->setSize(QSizeF(600, 650));
-    vtkItem->setVisible(true);
-    surface->setParentItem(comparison.contentItem());
-    surface->setPosition(QPointF(600, 0));
-    surface->setSize(QSizeF(600, 650));
-    surface->setVisible(true);
-    vtkChart->setVisibleToUser(true);
-    vtkChart->setValLo(30);
-    vtkChart->setValHi(1000);
-    // 下半段为手工组装的比较窗口，数据 / 范围通知直接触发 present，窗口始终可见。
-    QObject::connect(beta, &SurfaceChart::dataChanged, beta, &SurfaceChart::present);
-    QObject::connect(beta, &SurfaceChart::rangeChanged, beta, &SurfaceChart::present);
-    beta->present();
-    comparison.show();
-    check("same window VTK and Beta exposed", QTest::qWaitForWindowExposed(&comparison) && ready());
-    QTest::qWait(300);
-    const QImage both = comparison.grabWindow();
-    check("same window comparison screenshot", !both.isNull() && both.save(output.filePath("03-both-clamped.png")));
-    const auto colored = [&](int first, int last) {
-        int count = 0;
-        for (int y = 0; y < both.height(); ++y)
-            for (int x = first; x < last; ++x) {
-                const QColor c = both.pixelColor(x, y);
-                if (c.saturation() > 70 && c.value() > 50) ++count;
-            }
-        return count;
-    };
-    check("both surfaces contain colored pixels", !both.isNull() && colored(0, both.width()/2) > 1000
-          && colored(both.width()/2, both.width()) > 1000);
-
-    vtkChart->setValLo(0.25);
-    vtkChart->setValHi(0.5);
-    struct AxisRange { double low = 0, high = 0; bool done = false; };
-    auto fractionalRange = std::make_shared<AxisRange>();
-    vtkItem->dispatch_async([fractionalRange, &app](vtkRenderWindow *, QQuickVTKItem::vtkUserData data) {
-        if (auto *pipeline = Spec3DPipeline::SafeDownCast(data)) {
-            const auto *range = pipeline->axes->GetZAxisRange();
-            QMetaObject::invokeMethod(&app, [fractionalRange, low = range[0], high = range[1]] {
-                *fractionalRange = {low, high, true};
-            }, Qt::QueuedConnection);
+    check("tab return presents latest live frame once", ready() && controller->preparedCount() == hiddenPrepared + 1
+          && stats->sourceFrame == controller->receivedCount());
+    bool exact = acquired.size() == surface->surface().heights.size();
+    for (qsizetype i = 0; exact && i < acquired.size(); ++i)
+        exact = surface->surface().heights[i] == static_cast<float>((std::clamp(acquired[i], 30.0, 1000.0) - 30.0) / 970.0);
+    check("rendered heights match every acquired double after clamp", exact);
+    check("display clamp leaves raw peak above cap", !acquired.isEmpty()
+          && *std::max_element(acquired.begin(), acquired.end()) > 1000);
+    QTest::qWait(150);
+    const QImage picture = window->grabWindow();
+    int colored = 0;
+    for (int y = 0; y < picture.height(); ++y)
+        for (int x = 0; x < picture.width(); ++x) {
+            const QColor c = picture.pixelColor(x, y);
+            if (c.saturation() > 70 && c.value() > 50) ++colored;
         }
-    });
-    vtkItem->scheduleRender();
-    check("VTK comparison preserves sub-unit double Z range", QTest::qWaitFor([&] { return fractionalRange->done; }, 5000)
-          && fractionalRange->low == 0.25 && fractionalRange->high == 0.5);
-    vtkChart->setValHi(1000);
-    vtkChart->setValLo(30);
+    check("Direct3D surface contains colored pixels", !picture.isNull() && colored > 1000);
 
-    // 连续更新成本：采集已停止，重复本次实收谱；VTK 隐藏，模拟通常的 Beta 单页使用。
-    vtkItem->setVisible(false);
-    vtkChart->setVisibleToUser(false);
-    surface->setPosition(QPointF(0, 0));
-    surface->setSize(QSizeF(1200, 650));
-    auto replay = capture->values;
+    // 保留真实 QML 门控，分别验证窗口隐藏和最小化；隐藏期间到料只覆盖控制层原谱。
+    for (bool minimize : {false, true}) {
+        if (minimize) window->showMinimized(); else window->hide();
+        QTest::qWait(200);
+        const auto prepared = controller->preparedCount();
+        const quint64 uploaded = stats->uploads;
+        controller->updateSpectrum(acquired);
+        controller->updateSpectrum(acquired);
+        QTest::qWait(100);
+        check(minimize ? "minimized window does not prepare or upload" : "hidden window does not prepare or upload",
+              controller->preparedCount() == prepared && stats->uploads == uploaded);
+        window->showNormal();
+        check("window restore presents newest frame once", QTest::qWaitForWindowExposed(window) && ready()
+              && controller->preparedCount() == prepared + 1 && stats->sourceFrame == controller->receivedCount());
+    }
+
+    // 连续更新复用本次实收谱，完整经过生产页面和可见性门控。
+    auto replay = acquired;
     QJsonArray measurements;
     for (int interval : {100, 16}) {
         QVector<double> prepareMs;
@@ -202,8 +147,8 @@ int main(int argc, char **argv)
         QTimer timer;
         timer.setTimerType(Qt::PreciseTimer);
         QObject::connect(&timer, &QTimer::timeout, &app, [&] {
-            beta->updateSpectrum(replay);
-            prepareMs.append(beta->lastPrepareNs() / 1.0e6);
+            controller->updateSpectrum(replay);
+            prepareMs.append(controller->lastPrepareNs() / 1.0e6);
             if (++sent == 120) timer.stop();
         });
         QElapsedTimer elapsed;
@@ -229,28 +174,28 @@ int main(int argc, char **argv)
     const quint64 stableDraws = stats->draws;
     QTest::qWait(250);
     check("idle surface does not continuously render", stats->draws == stableDraws);
-    check("invalid range rejected", !beta->setRange(-1, 10) && !beta->setRange(10, 1));
-    check("auto range restored", beta->setRange(0, 0) && ready());
+    check("invalid range rejected", !controller->setRange(-1, 10) && !controller->setRange(10, 1));
+    check("auto range restored", controller->setRange(0, 0) && ready());
     const auto &autoHeights = surface->surface().heights;
     check("auto range spans zero to one", !autoHeights.isEmpty() && *std::min_element(autoHeights.begin(), autoHeights.end()) == 0
           && *std::max_element(autoHeights.begin(), autoHeights.end()) == 1);
-    beta->updateSpectrum({});
+    controller->updateSpectrum({});
     check("empty frame zero fills all points", ready() && std::all_of(surface->surface().heights.cbegin(),
           surface->surface().heights.cend(), [](float h) { return h == 0.0f; }));
     replay.fill(42);
-    beta->updateSpectrum(replay);
+    controller->updateSpectrum(replay);
     check("constant auto range produces finite flat top", std::all_of(surface->surface().heights.begin(),
           surface->surface().heights.end(), [](float h) { return h == 1.0f; }));
     replay[0] = 0;
     replay[1] = 500;
     replay[2] = std::numeric_limits<double>::max();
-    beta->setRange(0, 1000);
-    beta->updateSpectrum(replay);
+    controller->setRange(0, 1000);
+    controller->updateSpectrum(replay);
     const auto &edges = surface->surface().heights;
     check("double extreme clamps before float conversion without changing raw", edges[0] == 0.0f
           && edges[1] == 0.5f && edges[2] == 1.0f && replay[2] == std::numeric_limits<double>::max());
     // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 Item 的摘还寿命。
-    comparison.hide();
+    window->hide();
     const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
         QQuickWindow hardwareWindow;
         hardwareWindow.resize(1100, 760);
@@ -290,17 +235,16 @@ int main(int argc, char **argv)
         HfnlDevice dual;
         checkPage(first, {"surface"}, {0});
         checkPage(second, {"surface"}, {0});
-        checkPage(dual, {"homSurface", "cdlSurface"}, {0, 2});
+        checkPage(dual, {"homSurface", "cdlSurface"}, {0, 1});
     }
     QJsonObject result{{"failures", failures}, {"checks", checks}, {"measurements", measurements},
-        {"grid", "450x200"}, {"backend", "OpenGL (VTK main-window requirement)"},
+        {"grid", "450x200"}, {"backend", "Direct3D11"},
         {"live_received", static_cast<qint64>(beforeHidden + 2)},
-        {"raw_min", capture->values.isEmpty() ? 0 : static_cast<qint64>(*std::min_element(capture->values.begin(), capture->values.end()))},
-        {"raw_max", capture->values.isEmpty() ? 0 : static_cast<qint64>(*std::max_element(capture->values.begin(), capture->values.end()))}};
+        {"raw_min", acquired.isEmpty() ? 0 : static_cast<qint64>(*std::min_element(acquired.begin(), acquired.end()))},
+        {"raw_max", acquired.isEmpty() ? 0 : static_cast<qint64>(*std::max_element(acquired.begin(), acquired.end()))}};
     QFile report(output.filePath("results.json"));
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(result).toJson()) < 0) ++failures;
-    vtkChart->setVisibleToUser(false);
-    detach();
-    comparison.hide();
+    for (auto *item : card.chartItems()) { item->setParentItem(nullptr); item->setParent(nullptr); }
+    delete window;
     return failures ? 1 : 0;
 }

@@ -30,7 +30,6 @@ endif()
 set(CMAKE_PREFIX_PATH
         "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
         "C:/CPPLibrary/NPCap"
-        "C:/CPPLibrary/VTK"
         "C:/CPPLibrary/libserialport"
 )
 
@@ -49,17 +48,6 @@ find_package(Qt6 REQUIRED COMPONENTS
 # libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
 find_package(libserialport REQUIRED)
 find_package(NPCap REQUIRED)
-find_package(VTK REQUIRED COMPONENTS
-        CommonCore
-        CommonDataModel
-        FiltersGeometry
-        RenderingCore
-        RenderingOpenGL2
-        RenderingAnnotation
-        GUISupportQt
-        GUISupportQtQuick # QQuickVTKItem：3D 面板是 QQuickItem
-        InteractionStyle
-)
 # OpenMP：径向风 / 风廓线 / 两张卡的 worker 里五处 `#pragma omp parallel for` 在用
 find_package(OpenMP REQUIRED)
 
@@ -70,7 +58,7 @@ find_package(OpenMP REQUIRED)
 # 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Chart/      Base/（2D 自绘底座）  Spec3D/（3D 功率谱，VTK 另一套底座）  根：三张 2D 图（脑 .h + 脸 .qml）与两个摆放壳
+#     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 图（脑 .h + 脸 .qml）与两个摆放壳
 #     Controls/   没有 C++ 脑的公共壳（输入框一族 / 布局壳）+ Quick Controls 的样式文件
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
 #     Task/       采集任务对象与它的计划
@@ -116,7 +104,7 @@ qt_add_qml_module(LiDAR_DataACQ
 set_source_files_properties(include/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
 qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Controls/qtquickcontrols2.conf)
 
-# 主程序共享高度面的着色器；验收期保留 VTK 对照，主窗口暂用 OpenGL。
+# 主程序与独立原型共享高度面着色器，窗口统一使用 Direct3D11。
 qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/Chart/Surface/shaders
         FILES include/Chart/Surface/shaders/surface.vert include/Chart/Surface/shaders/surface.frag)
 
@@ -127,22 +115,15 @@ qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/Chart/
 # QT_NO_KEYWORDS：不让 Qt 把 emit / signals / slots / foreach / forever 定义成宏。这几个都是**小写的普通单词**，
 #   被定义成宏之后谁拿它当名字谁倒霉——一个回调形参起名 emit，它是空宏，形参名和那次调用一起被预处理器吃掉，
 #   编得过、不报警、整张风羽图一根不画。关掉之后那类名字就是普通标识符；本仓库一律写 Q_EMIT / Q_SIGNALS / Q_SLOTS。
-# VTK_DISPLAY_WIN32_WARNINGS / vtksys_NO_WARNING_DISABLE：VTK 自己留的两个开关，定义之后它的头不再替我们关警告。
-#   vtkWin32Header.h 与 vtksys/Configure.h 在 MSVC 下会在文件作用域写一串 `#pragma warning(disable : 4244 4305 4309 …)`，
-#   没有 push / pop；VTK 的目录虽是 /external:I，这些 pragma 照样漏出来——同一个翻译单元里，排在第一个 VTK 头之后的
-#   代码，「截断 / 可能丢数据」这几类警告就都不报了，而本工程的主翻译单元几乎全在 VTK 头之后。与 /W4 是一对。
-#   残余：vtkWin32Header.h 里另有两行不受开关管的 disable（C4311 / C4312，指针与 32 位整数互转），照旧被关。
 target_compile_definitions(LiDAR_DataACQ PRIVATE
         NOMINMAX
         QT_NO_KEYWORDS
-        VTK_DISPLAY_WIN32_WARNINGS
-        vtksys_NO_WARNING_DISABLE
         LIDAR_VERSION_STRING="${LIDAR_VERSION_STRING}" # 版本字符串 → applicationVersion（main.cpp），窗口标题经 Qt.application.version 读
 )
 
 # /W4：本工程自己的代码以它为准，保持零警告（用户定）。**非写不可**——CMake 3.15 起不再替 MSVC 默认加 /W3，
 #   不写就是编译器自己的缺省 /W1，「截断 / 可能丢数据」那几类（C4244 / C4305 …）要 /W2 以上才报。
-#   库头（Qt / VTK / pcap / libserialport）是 /external:I + /external:W0，不归这一行管：它们自己的警告照旧不出声。
+#   库头（Qt / pcap / libserialport）是 /external:I + /external:W0，不归这一行管：它们自己的警告照旧不出声。
 #   moc / qrc / 类型注册这几份生成代码归这一行管（零警告）；qmlcache 那批另见下面。
 #   -utf-8 与 -Zc:__cplusplus 不在这儿写：Qt6::Platform 已给 MSVC 注入这两项（连同 -permissive-），见 Qt6Targets.cmake。
 target_compile_options(LiDAR_DataACQ PRIVATE /W4)
@@ -175,12 +156,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         NPCap::wpcap
         NPCap::Packet
         libserialport::libserialport
-        ${VTK_LIBRARIES}
         OpenMP::OpenMP_CXX
-)
-vtk_module_autoinit(
-        TARGETS LiDAR_DataACQ
-        MODULES ${VTK_LIBRARIES}
 )
 qt_finalize_executable(LiDAR_DataACQ)
 

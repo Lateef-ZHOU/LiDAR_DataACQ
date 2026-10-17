@@ -8,9 +8,7 @@ ChartTabs {
     required property var device
     tabs: [
         { title: qsTr("HOM 功率谱 3D"), view: homSurface },
-        { title: qsTr("HOM VTK 对照"), view: homSpec },
         { title: qsTr("CDL 功率谱 3D"), view: cdlSurface },
-        { title: qsTr("CDL VTK 对照"), view: cdlSpec },
         { title: qsTr("HOM 风速 | CNR"), view: homWind },
         { title: qsTr("CDL 风速 | CNR"), view: cdlWind },
         { title: qsTr("HOM 风羽图"), view: homBarb },
@@ -18,9 +16,7 @@ ChartTabs {
     ]
 
     Component { id: homSurface; SurfaceView { chart: root.device.homSurface } }
-    Component { id: homSpec; Spec3DView { chart: root.device.hom3D } }
     Component { id: cdlSurface; SurfaceView { chart: root.device.cdlSurface } }
-    Component { id: cdlSpec; Spec3DView { chart: root.device.cdl3D } }
     Component { id: homWind; Wind2DView { chart: root.device.hom2D } }
     Component { id: cdlWind; Wind2DView { chart: root.device.cdl2D } }
     Component { id: homBarb; WindBarbView { chart: root.device.homBarb } }

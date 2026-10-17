@@ -62,7 +62,6 @@ namespace HfnlConfig {
     // ── 绘图显示范围（随卡走：型号内参数归型号夹）──
     // 3D 功率谱值域：HOM 像素 = I²+Q²（I/Q 各 21bit 有符号，|I|,|Q| ≤ 2²⁰）物理最大 ≈ 2.2×10¹²，CDL 像素 42bit
     // ≈ 4.4×10¹²——valMax 统一取整数上界 10¹³；轴量程即谱维度（0..dbin / 0..freq），直取帧常量。
-    static constexpr qint64 plt3dValMin = 0;
     static constexpr qint64 plt3dValMax = Q_INT64_C(9999999999999);
     // 2D 风速 | CNR 的值轴量程：WS ±60 m/s、CNR ±25 dB 为物理范围（两通道同）。
     // 距离轴量程不设常量：它恒等于「门数 × 门距」，Wind2DPanel 自己推得出来。
@@ -126,7 +125,7 @@ public:
     // **frameTime 不能交给协程生成**（对照 sessionTime）：sessionTime 是编排层的**决定**（"这轮会话
     // 从此刻算起"），任何线程任何时刻定都对；frameTime 是**测量**（"这一帧在 T 开始"），有唯一
     // 正确值，只有 worker 在收到首包那一拍知道。协程恢复在跨线程队列投递之后，那时读表量到的是
-    // "主线程什么时候腾出手"——而主线程正是最忙的那个（六图 + VTK 3D 都在它上面画）。
+    // "主线程什么时候腾出手"——而主线程正是最忙的那个（设备与图表控制都在它上面）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
     void onFeed(const QByteArray &raw, const RxTime at) override
     {

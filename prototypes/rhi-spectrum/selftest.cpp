@@ -260,7 +260,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     SurfaceCamera direction;
     const float oldYaw = direction.yaw;
     direction.rotate(100, 0);
-    check("right drag decreases camera azimuth like VTK", direction.yaw < oldYaw);
+    check("right drag decreases camera azimuth", direction.yaw < oldYaw);
     direction.rotate(-100, 0);
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 

@@ -54,9 +54,9 @@ struct SurfaceCamera
 
     void rotate(float dx, float dy)
     {
-        // 向右拖动，观察方向绕 Z 减小，曲面跟手；与现有 VTK 的左右方向一致（用户定）。
+        // 向右拖动，观察方向绕 Z 减小，曲面跟手（用户定）。
         yaw = std::remainder(yaw - dx * 0.4f, 360.0f);
-        // 原型暂定上下俯仰，避开视线与世界上向平行的极点；不存 Roll。
+        // 限制上下俯仰，避开视线与世界上向平行的极点；不存 Roll。
         pitch = std::clamp(pitch + dy * 0.4f, -85.0f, 85.0f);
     }
 

@@ -47,7 +47,7 @@ $lidarHeaderLog = Join-Path $lidarVerifyDir 'headers.txt'
 python "$lidarTools\hc\report.py" $lidarHeaderLog
 ```
 
-生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。加入 Surface 后为 70 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
+生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。移除旧图后为 70 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
 
 ### 3. QML 检查
 
@@ -67,7 +67,7 @@ $lidarOldPlatform = $env:QT_QPA_PLATFORM
 $lidarOldStderr = $env:QT_FORCE_STDERR_LOGGING
 $lidarProcess = $null
 try {
-    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;C:\CPPLibrary\VTK\bin;C:\CPPLibrary\libserialport\bin;C:\Windows\System32\Npcap;' + $lidarOldPath
+    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;C:\CPPLibrary\libserialport\bin;C:\Windows\System32\Npcap;' + $lidarOldPath
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:QT_FORCE_STDERR_LOGGING = '1'
     $lidarErr = Join-Path $lidarVerifyDir 'smoke.err.txt'
@@ -138,3 +138,6 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 2026-10-17 迁移时完成 Release 清理整编零警告、67 个单头零诊断、qmllint 命中 3 条基线、真程序离屏 8 秒存活且 stderr SHA-256 相同。记录在自主管理目录的 `verification.json` 及同目录日志。没有重新跑仿真探针、没有做真实硬件验证，也没有重生成交付文档。
 
 后续本次上下文重写只改维护材料，检查内部链接、笔记覆盖、路径依赖和代码事实；没有理由把未运行的业务测试写成新的通过记录。
+
+
+2026-10-17 去 VTK 验证：主工程以 `cmake --fresh` 重配后清理整编；CMakeCache、当前 vcxproj、启动脚本和 exe 导入表均不含 VTK。70 个单头通过；在线 Direct3D11 探针 52 项通过，实际 3D / 2D 像素和窗口恢复均验过。发行目录重建后在仅系统 PATH 下启动成功，不含 VTK / Qt6Widgets / Qt6OpenGLWidgets。记录在 `vtk-removal/`。build 旧生成文件的额外清理被自动审批拒绝，未参与当前构建、链接或打包；不要把这些缓存误当作现行依赖。

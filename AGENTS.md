@@ -12,9 +12,9 @@
 
 ## 当前停点
 
-- 主线是 Windows / MSVC / C++20 / Qt 6 QML + VTK，头文件为主。七台设备，一个任务对象；详见技术说明。
+- 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，一个任务对象；详见技术说明。
 - 最后完成：虚拟采集卡在开采前确认所架云台有有效指向，缺失则当场失败并说明原因。
-- 当前接续：**新版 QRhi Surface 已进入主程序验收阶段，确认后才删除 VTK**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart` 只持原谱/范围/Item 寿命，`SurfaceViewport.qml` 负责切页、窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡以新图为默认页，保留同谱“VTK 对照”；VTK 数组仅存在于旧渲染器内部。既有落盘 uint64 格式不变，在 IO 出口转换；小数或不合法数据拒绝写入该整数格式。主窗口暂仍 OpenGL，独立程序 D3D11；用户主程序验收后再移除旧图、业务接线/依赖并切 D3D11。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
+- 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart` 只持原谱/范围/Item 寿命，`SurfaceViewport.qml` 负责切页、窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。既有落盘 uint64 格式不变，在 IO 出口转换；小数或不合法数据拒绝写入该整数格式。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 

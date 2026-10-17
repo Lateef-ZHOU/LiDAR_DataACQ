@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force -Path $ResultDirectory | Out-Null
 $probeSavedPath = $env:PATH
 $probeSavedLogging = $env:QT_FORCE_STDERR_LOGGING
 try {
-    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;C:\CPPLibrary\VTK\bin;C:\CPPLibrary\libserialport\bin;C:\Windows\System32\Npcap;' + $probeSavedPath
+    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;C:\CPPLibrary\libserialport\bin;C:\Windows\System32\Npcap;' + $probeSavedPath
     $env:QT_FORCE_STDERR_LOGGING = '1'
     # The probe creates real rendering windows; hide only the launcher console.
     $probeRun = Start-Process -FilePath (Join-Path $BuildDirectory 'Release\sim_surface_probe.exe') -ArgumentList ('"' + $ResultDirectory + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $ResultDirectory 'stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'stderr.log')

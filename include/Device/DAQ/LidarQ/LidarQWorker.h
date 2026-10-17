@@ -18,7 +18,7 @@
 //
 // **与国实卡的三处实质差异**（不是抄一遍改名）：
 //   ① **单通道**：本卡一帧就是一张 row×col 的谱（row=距离门 / col=频率 bin），没有 HOM/CDL
-//      之分——参考工程 `vtkImage->SetDimensions(FFT_COL, FFT_ROW, 1)` 与国实卡的
+//      之分——参考工程图像维度使用频点、距离门的顺序，与国实卡的
 //      `(colMax, rowMax)` 同构，轴向由此确定，不是猜的。故三路数据汇而非六路。
 //   ② **元素是 quint16 且不做字节序转换**：参考工程只对帧头（帧号/包序）`qFromBigEndian`，
 //      载荷一路 `memcpy` 后直接按 quint16 解释。国实卡那边 `extractHOM/CDL` 的 `qbswap` +
