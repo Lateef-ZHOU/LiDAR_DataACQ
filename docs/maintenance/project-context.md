@@ -142,7 +142,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 原型和主程序外观均已获认可；用户批准并已实施彻底去掉 VTK。强制基本高度面、Z 范围钳值、无 Roll 旋转与整幅视图缩放；X/Y 始终显示全部数据域，不做行列裁剪或轴域缩放；固定配色，无颜色选择。图表不是 VTK 外观复刻。研究依据见[最小需求与成本](3d-graphs-vs-qrhi.md)，当前实现见[共享图表说明](../../prototypes/rhi-spectrum/README.md)。
 
 - worker 的谱信号、RadialWind/GaussFit 与 AcqSaver 入口统一 double 列表，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议、反演公式与 uint64 文件格式不改。
-- `SurfaceChart(rows, columns, maxPower)` 在 GUI 线程保存最新原谱、double 范围和 Item 寿命；数据只覆盖最新值并通知 QML，不做钳值，不含演示源。`SurfaceViewport.qml` 在有效可见、所属窗口可见且未最小化时调用 `present()`；隐藏的原谱/范围变化累积为一次最新显示请求，不积压帧队列。QML 不承接大数组，避免 JavaScript 转换。
+- `SurfaceChart(rows, columns, maxPower)` 在 GUI 线程保存最新原谱、double 范围和 Item 寿命；数据只覆盖最新值并通知 QML，不做钳值，不含演示源。`SurfaceViewport.qml` 在有效可见、所属窗口可见且未最小化时调用 `present()`；隐藏的原谱/范围变化累积为一次最新显示请求，不积压帧队列。当前 QML 只收通知；这不是性能硬约束：2026-10-17 已实测 QVector<double> 经 QML var 保存并原样传回同类型 C++ 接口仍隐式共享，具体迁移核查见[待办](backlog.md#全部图表控制器迁到-qml可行性已核查实现未开始)。
 - `SurfaceItem::setData(values, low, high, sourceFrame)` 是绘制入口。固定行列解释行主序：短帧补零、空帧全零、超长只取前 N 项；原谱不变。两端相等（包括非零相等）表示不钳并从参与显示的值求范围；常量正谱用 [0,value]、常量负谱用 [value,0]，全零用 [0,1] 防退化。非有限数据或无法表示的跨度拒绝本次显示，保留旧图。double 钳值/归一化后才转 GPU float。只在原谱或范围变化时准备高度；相机重绘不再计算高度。
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；renderer 只同步、上传、绘制和重建自有资源。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
