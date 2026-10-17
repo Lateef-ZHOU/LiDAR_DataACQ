@@ -10,7 +10,7 @@
 
 **接着做什么**：补齐候选和实际版本的许可、Qt Quick 集成、Direct3D 支持、帧更新路径、坐标/文字成本；用原始源码或官方资料核实，再给用户取舍。旧文对 Qt Graphs 的内部复制、4096 限制和耗时，以及 QQuickRhiItem 的行数/周数估计，都是有版本背景的历史研究，不能直接当本轮结论。方案由用户决定后再立原型范围。
 
-**入口**：`include/Chart/Spec3D/Spec3DChart.h`；独立档案的 `project_vtk_replacement.md`、`interrupted-3d-survey.txt`。不在上下文迁移期间启动新渲染实现。
+**入口**：`include/Chart/Spec3D/Spec3DChart.h` 与 [独立调研接续说明](3d-rendering-options.md)。必要观察和未完成问题已提炼，不依赖旧聊天或工作流档案。不在上下文迁移期间启动新渲染实现。
 
 ## 已搁置的功能
 

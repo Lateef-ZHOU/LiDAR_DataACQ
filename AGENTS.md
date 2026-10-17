@@ -28,7 +28,8 @@
 | 图表、缩放、主题、QML | 技术说明的“显示层” |
 | 数字样机 | 技术说明的“仿真链路”；对外交付另读 `docs/sim/` 两份说明 |
 | 构建、验证、打包、汇报材料 | [维护操作](docs/maintenance/validation.md) |
-| 历史冲突、原话、迁移完整性 | [证据索引](docs/maintenance/context-sources.md)、[迁移核查](docs/maintenance/context-migration.md) |
+| 继续 3D 选型 | [独立调研接续说明](docs/maintenance/3d-rendering-options.md)，然后核实当前源码与官方资料 |
+| 上下文覆盖与迁移边界 | [迁移覆盖记录](docs/maintenance/context-sources.md)、[迁移核查](docs/maintenance/context-migration.md)；不作为旧聊天检索入口 |
 
 ## 必须保持的协作约定
 
@@ -44,5 +45,5 @@
 ## 文件保存边界
 
 日常工作只需要本仓库与 `C:/Users/lateef_zhou/.codex/lidar-tools/` 的已核查工具。
-完整历史在独立目录 `C:/Users/lateef_zhou/Documents/LiDAR_DataACQ-context/2026-10-17/`，只在查证时读取。
-`CLAUDE.md` 是已归档的旧交接材料，不再作为维护入口，也不需要与新说明双写。
+2026-10-17 用户明确要求一次迁移完成，不以长期存档或回查 Claude 聊天补足上下文。新会话依据这些维护文件、源码和 Git 提交继续工作，不读取旧助手笔记或聊天。未决技术事实用当前源码/官方资料核实；若缺少用户意图则直接问清，不猜测历史决定。
+需要保留的验证记录和少量项目素材统一放 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/`，不含旧聊天库。旧 `CLAUDE.md` 退出当前工作树；Git 已有提交仍保留正常项目历史，不改写。
