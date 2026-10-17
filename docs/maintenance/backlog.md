@@ -27,7 +27,31 @@
 
 当前实现与验证记录见 [共享绘图库](../../prototypes/rhi-spectrum/README.md) 和 [在线探针](../../prototypes/sim-surface/README.md)。硬件实采、长期运行、多屏 DPI 和强制设备丢失仍按上面的边界保留，未冒充本轮已测。
 
+### 分层复查停点（2026-10-18，只检查，未改实现）
+
+用户确认本次主程序效果正常，要求先核对接口、重复状态与旧接线。以下依据 `b1e4bb3` 的静态检查，不代替新的运行验证。
+
+- **数据归属符合裁定**：2D 点列/环形历史只在绘图器；SurfaceChart.qml 独持原谱与请求 Z 范围，SurfaceItem 只有处理后的 float 高度和实际显示范围。原谱与显示快照、自动量程请求与实际轴范围不是重复事实。渲染线程按同步点共享 float 快照，GPU 缓冲与坐标排版缓存有独立用途；坐标层不存高度数组。
+- **可收敛的初始化**：2D 类的带参 C++ 构造与 QML configuration setter 重复初始化；角度图/风羽图在派生层和 QuickChartItem 各存设计窗。角度图两入口还分别采用整数时长除法与 double 除法计算容量，非整倍数配置可能不同。现有设备走 QML 配置；本机角度/风羽探针仍使用带参构造，不能把它们直接当死代码删。
+- **诊断接口尚可收口**：SurfaceChart 的 prepared 计数与 PreparedSurface::revision 同步递增；sourceFrame、axisFrame、渲染统计用于原型和验收，并非业务所需。诊断功能有调用者，应独立梳理后再决定如何收口，不能删除上传判断所用的 revision。QuickChartItem::resetView 只有内部双击调用，当前仓库没有 QML 调用，其 Q_INVOKABLE 暴露可撤。
+- **转发各有职责**：worker → device 信号完成线程交接及时间表示转换；SurfaceView → SurfaceChart、Wind2DView → 两个面板只隔离 UI 装配，不持第二份输入。没发现需要再删除的一层 C++ 图表控制器或原谱缓存。
+- **旧实现已删，注释仍有尾巴**：生产源码/构建未见 ChartHolder、SurfaceViewport、chartItems、旧控制器或 VTK 可执行引用；DAQDevice.h 与 Workbench.qml 还说“借出/摘还”，CMakeLists.txt 目录说明仍把每张 2D 图写成“.h + .qml”。本轮按要求只记录，不改这些源码注释。另见下方既有 protected 封装差异；SeriesChart::series_ 也属当前 protected 可变数据。
+
 ## 已搁置的功能
+
+### 功率谱保存与绘图统一为 double（2026-10-18 新增待做）
+
+- **来源/意图**：用户指出“数据保存需要的 uint64 和绘图需要的 double 不统一”，建议统一 double。本轮仅登记，不变更对外文件格式。
+- **现状**：三类 worker 解析后已给出 QVector<double>，算法、QML 与 AcqSaver 入口同型；AcqSaver::doSaveSpec 另建 QVector<quint64> 才写文件，小数会拒绝落盘。现有码值（国实 HOM 两个有符号 21 位量平方求和、CDL 42 位；国耀/虚拟卡 16 位）都在 double 精确整数范围内。GPU 归一化后用 float 属于显示表示，不需随落盘格式改动。
+- **额外发现**：doSaveSpec 对非 const 的 spec 做 range-for；本机 Qt 6.11.2 的 QList::begin() 会 detach，输入仍被其他消费者共享时会再复制整份 double 数据。它和新建 uint64 数组是两个独立开销，恢复本项时一起处理，不能仅按“参数按值传递是浅拷贝”推断全程没有深拷贝。
+- **恢复时要定/验证**：double 作为内部与新文件统一表示；现有 .bin 无文件头且 uint64/double 同为 8 字节，不能靠长度分辨新旧，须明确格式标识及历史文件读取策略；同步格式说明、读取脚本/样例、文件验证。二进制类型变更不能继续声称逐字节兼容旧文件。此项尚未实施。
+
+### 解析前移 Collector，直接收集 double 谱（2026-10-18 新增待做）
+
+- **来源/意图**：用户提出“Collector 直接存 QVector<double> 而不是 QByteArray”，将国实解析与国耀的单独转换前移，争取省一次拷贝。本轮只核查可行性，不改变收包/处理分工。
+- **现状**：DAQCollector 接收 QByteArray，国实 append 成整帧、国耀 memcpy 按分片落位，完成后 frame() 按隐式共享交出字节；worker 再分别解国实 HOM/CDL 或将国耀 quint16 转为 double。虚拟 Collector 直接共享整帧 QByteArray 后由 worker 转换。完成的 Collector 停止写入，再以 const 共享份额移交，适合交出只读 double 成品；进料类型仍可为字节，内部存储类型不受 Collector<QByteArray> 限定。
+- **初步判断**：可行，没有发现框架硬障碍。潜在收益是省掉“收到的字节 → 拼接的字节整帧 → double”中间一次整帧存写/读取，不是省 frame() 的深拷贝（该处本来没有）。不能先攒齐 QByteArray 再在 Collector 尾部转换就宣称实现了该收益。
+- **恢复时要定/验证**：国实需处理字节序、HOM I/Q 解包求功率、HOM/CDL 分界和不完整元素的跨包衔接，并明确双通道成品表示，避免分路又复制；国耀按包序直接写 double 槽，保持换帧/判齐语义。当前 decode 在计算线程且用 OpenMP，前移会占收包线程，须比较回调耗时和丢包情况，不能机械把整帧并行循环搬进每包回调。虚拟卡目前整帧共享，应单独核算收益。确认端到端少了哪些分配/拷贝、冻结交接与重试正确，再决定实现；拟合/风反演仍属 worker。
 
 ### 其他功能
 
