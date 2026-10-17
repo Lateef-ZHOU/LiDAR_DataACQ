@@ -1,5 +1,5 @@
 #pragma once
-#include "SurfaceState.h"
+#include "Chart/Surface/SurfaceState.h"
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <utility>
@@ -50,7 +50,7 @@ public:
     // GUI 线程接收完整的一帧；调用者交值，原始整数谱不受显示量程影响。
     bool submitFrame(QVector<quint64> values)
     {
-        if (values.size() != SurfaceGrid::pointCount)
+        if (values.size() != SurfaceGrid{}.pointCount())
             return false;
         raw_ = std::move(values);
         ++receivedCount_;
@@ -62,16 +62,16 @@ public:
 
     Q_INVOKABLE void generateFrame()
     {
-        QVector<quint64> values(SurfaceGrid::pointCount);
+        QVector<quint64> values(SurfaceGrid{}.pointCount());
         const double phase = static_cast<double>(receivedCount_) * 0.11;
         const double center = 0.15 * std::sin(phase);
-        for (int row = 0; row < SurfaceGrid::rows; ++row) {
-            const double y = 2.0 * row / (SurfaceGrid::rows - 1) - 1.0;
-            for (int col = 0; col < SurfaceGrid::columns; ++col) {
-                const double x = 2.0 * col / (SurfaceGrid::columns - 1) - 1.0;
+        for (int row = 0; row < SurfaceGrid{}.rows; ++row) {
+            const double y = 2.0 * row / (SurfaceGrid{}.rows - 1) - 1.0;
+            for (int col = 0; col < SurfaceGrid{}.columns; ++col) {
+                const double x = 2.0 * col / (SurfaceGrid{}.columns - 1) - 1.0;
                 const double peak = 190.0 * std::exp(-14.0 * ((x - center) * (x - center) + 0.65 * y * y));
                 const double shoulder = 85.0 * std::exp(-24.0 * ((x + 0.55) * (x + 0.55) + (y - 0.4) * (y - 0.4)));
-                values[row * SurfaceGrid::columns + col] = static_cast<quint64>(10.0 + peak + shoulder);
+                values[row * SurfaceGrid{}.columns + col] = static_cast<quint64>(10.0 + peak + shoulder);
             }
         }
         submitFrame(std::move(values));

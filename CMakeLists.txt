@@ -43,6 +43,8 @@ find_package(Qt6 REQUIRED COMPONENTS
         Gui
         Qml
         Quick
+        GuiPrivate
+        ShaderTools
 )
 # libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
 find_package(libserialport REQUIRED)
@@ -114,6 +116,10 @@ qt_add_qml_module(LiDAR_DataACQ
 set_source_files_properties(include/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
 qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Controls/qtquickcontrols2.conf)
 
+# Beta 高度面与独立原型共享着色器；主窗口仍由 VTK 要求使用 OpenGL。
+qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/Chart/Surface/shaders
+        FILES include/Chart/Surface/shaders/surface.vert include/Chart/Surface/shaders/surface.frag)
+
 # ============================================================
 # ④ 编译政策
 # ============================================================
@@ -163,6 +169,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 # ============================================================
 target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Gui
+        Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
         NPCap::wpcap

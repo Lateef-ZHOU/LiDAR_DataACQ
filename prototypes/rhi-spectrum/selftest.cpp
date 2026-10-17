@@ -68,7 +68,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const QImage plateau = grab(QStringLiteral("02-clamped"));
     check("clamping changes image", plateau != original);
 
-    QVector<quint64> edgeValues(SurfaceGrid::pointCount, 30);
+    QVector<quint64> edgeValues(SurfaceGrid{}.pointCount(), 30);
     edgeValues[0] = 0;
     edgeValues[1] = 30;
     edgeValues[2] = 65;
@@ -200,8 +200,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::qWait(150);
     check("overview saved", window->grabWindow().save(output.filePath(QStringLiteral("overview.png"))));
 
-    QJsonObject result{{"qt", QT_VERSION_STR}, {"backend", "Direct3D11"}, {"rows", SurfaceGrid::rows},
-        {"columns", SurfaceGrid::columns}, {"checks", checks}, {"failures", failures},
+    QJsonObject result{{"qt", QT_VERSION_STR}, {"backend", "Direct3D11"}, {"rows", SurfaceGrid{}.rows},
+        {"columns", SurfaceGrid{}.columns}, {"checks", checks}, {"failures", failures},
         {"rendererCreations", static_cast<qint64>(stats->created.load())},
         {"topClampedVertices", static_cast<qint64>(tops)}, {"bottomClampedVertices", static_cast<qint64>(bottoms)}};
     QFile json(output.filePath(QStringLiteral("results.json")));

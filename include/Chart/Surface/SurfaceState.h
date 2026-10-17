@@ -2,24 +2,34 @@
 #include <QMatrix4x4>
 #include <QVector>
 #include <QVector3D>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QtMath>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <chrono>
 
-// 与当前最大谱同尺寸；原型只验证规则网格，不引入 VTK 容器或设备依赖。
+// 形状随当前谱走；默认合成源与当前最大谱同尺寸。
 struct SurfaceGrid
 {
-    static constexpr int rows = 450;
-    static constexpr int columns = 200;
-    static constexpr int pointCount = rows * columns;
+    int rows = 450;
+    int columns = 200;
+    int pointCount() const { return rows * columns; }
+    bool operator==(const SurfaceGrid &) const = default;
 };
+
+inline qint64 surfaceNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 struct PreparedSurface
 {
     QVector<float> heights;
     quint64 revision = 0;
     quint64 sourceFrame = 0;
+    SurfaceGrid grid;
 };
 
 struct SurfaceCamera
@@ -57,10 +67,43 @@ struct SurfaceCamera
     }
 };
 
-// 只用于原型验收的跨线程计数，业务状态仍只在 synchronize 交接。
+struct SurfaceTiming
+{
+    qint64 syncNs = 0, uploadEnqueueNs = 0, recordNs = 0;
+    double delayedWindowGpuMs = 0.0;
+};
+
+// 验收探针读计数与耗时。耗时采样默认关闭；业务状态仍只在 synchronize 交接。
 struct SurfaceRenderStats
 {
     std::atomic<quint64> created{0}, destroyed{0}, draws{0}, uploads{0};
     std::atomic<quint64> sourceFrame{0}, revision{0};
     std::atomic<int> backend{0};
+    std::atomic<quint64> uploadedBytes{0};
+    std::atomic<bool> measuring{false}, timestampsSupported{false};
+
+    void beginMeasurement()
+    {
+        QMutexLocker lock(&mutex_);
+        timings_.clear();
+        timings_.reserve(2048);
+        measuring = true;
+    }
+    void recordTiming(SurfaceTiming timing)
+    {
+        if (!measuring.load())
+            return;
+        QMutexLocker lock(&mutex_);
+        timings_.append(timing);
+    }
+    QVector<SurfaceTiming> endMeasurement()
+    {
+        measuring = false;
+        QMutexLocker lock(&mutex_);
+        return timings_;
+    }
+
+private:
+    QMutex mutex_;
+    QVector<SurfaceTiming> timings_;
 };

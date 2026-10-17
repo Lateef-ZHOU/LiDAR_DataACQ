@@ -122,4 +122,4 @@ QRhi 兼容性边界不表示每个补丁版本都要修接口，也不能因代
 
 当前 main 的 QQuickVTKItem::setGraphicsApi() 仍要求 OpenGL；两案切 Direct3D 都要调整启动/依赖并复验现有 2D 图、主题与页面。不能在同一 Quick 窗口中给旧 VTK 用 OpenGL、只给新 RhiItem 用 Direct3D。[启动入口](../../src/main.cpp)
 
-2026-10-17 后续用户已批准独立最小原型，见[源码、运行与结果](../../prototypes/rhi-spectrum/README.md)。平顶/平底、原谱不变、无 Roll/缩放、窗口与隐藏恢复已在 D3D11 实测；现有 VTK 不替换。尚待用户查看原型交互，再定正式集成与性能验证；目前没有 Graphs/VTK 同机对照数据。坐标的详细程度、是否保留自动量程/行列裁剪和最终投影形式仍为轻重选择，不再要求复刻 VTK。
+2026-10-17 后续用户先批准[独立最小原型](../../prototypes/rhi-spectrum/README.md)，再批准虚拟采集卡增加 Beta Surface 图，与 VTK 接同一在线谱、各自更新；没有实机谱文件，不推进文件回放。主程序与独立程序共享绘制核心，集成及测量见[在线谱验证](../../prototypes/sim-surface/README.md)。现有 VTK 不替换，主窗口仍为 OpenGL；独立原型的 D3D11 回归单独记录。目前没有 Graphs/VTK 同条件性能排名。接下来由用户比较观感，决定是否补坐标或正式替换。

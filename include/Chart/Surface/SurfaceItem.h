@@ -1,11 +1,71 @@
-#include "RhiSurfaceItem.h"
+#pragma once
+#include "SurfaceState.h"
+#include <QColor>
 #include <QFile>
-#include <QDebug>
+#include <QMouseEvent>
+#include <QQuickRhiItem>
+#include <QVariant>
+#include <QWheelEvent>
 #include <rhi/qrhi.h>
 #include <array>
+#include <memory>
 
-namespace {
-QShader loadShader(const QString &path)
+// 专用高度面的显示 Item。业务层交不可变高度快照；本层保存相机并管理绘制资源。
+// 与独立 D3D 原型共享实现，实际后端跟随所属 Qt Quick 窗口。
+class SurfaceItem : public QQuickRhiItem
+{
+    Q_OBJECT
+public:
+    explicit SurfaceItem(QQuickItem *parent = nullptr) : QQuickRhiItem(parent)
+    {
+        setAcceptedMouseButtons(Qt::LeftButton);
+        connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
+        syncPalette();
+    }
+    void setSurface(PreparedSurface surface) { surface_ = std::move(surface); update(); }
+    const PreparedSurface &surface() const { return surface_; }
+    const SurfaceCamera &camera() const { return camera_; }
+    QColor background() const { return background_; }
+    std::shared_ptr<SurfaceRenderStats> stats() const { return stats_; }
+    Q_INVOKABLE void resetCamera() { camera_ = {}; update(); }
+
+protected:
+    QQuickRhiItemRenderer *createRenderer() override;
+    void mousePressEvent(QMouseEvent *event) override { lastMouse_ = event->position(); event->accept(); }
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!(event->buttons() & Qt::LeftButton))
+            return;
+        const QPointF delta = event->position() - lastMouse_;
+        lastMouse_ = event->position();
+        camera_.rotate(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
+        update();
+        event->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override { event->accept(); }
+    void wheelEvent(QWheelEvent *event) override
+    {
+        camera_.scale(static_cast<float>(event->angleDelta().y()) / 120.0f);
+        update();
+        event->accept();
+    }
+
+private:
+    void syncPalette()
+    {
+        auto *palette = qvariant_cast<QObject *>(property("palette"));
+        background_ = palette->property("base").value<QColor>();
+        update();
+    }
+    PreparedSurface surface_;
+    SurfaceCamera camera_;
+    QColor background_;
+    QPointF lastMouse_;
+    const std::shared_ptr<SurfaceRenderStats> stats_ = std::make_shared<SurfaceRenderStats>();
+};
+
+namespace SurfaceRenderDetail {
+inline QShader loadShader(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -36,21 +96,19 @@ protected:
             indices_.reset();
             rhi_ = rhi();
             uploaded_ = 0;
+            grid_ = {0, 0};
             stats_->backend = static_cast<int>(rhi_->backend());
-            qInfo() << "Surface QRhi backend:" << rhi_->backend() << "adapter:" << rhi_->driverInfo().deviceName;
+            stats_->timestampsSupported = rhi_->isFeatureSupported(QRhi::Timestamps);
+
         }
         if (!uniform_) {
             uniform_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 64));
-            heights_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, SurfaceGrid::pointCount * sizeof(float)));
-            positions_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, SurfaceGrid::pointCount * 2 * sizeof(float)));
-            indices_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer, indexCount_ * sizeof(quint32)));
-            if (!uniform_->create() || !heights_->create() || !positions_->create() || !indices_->create())
+            if (!uniform_->create())
                 qFatal("Surface buffer creation failed");
             bindings_.reset(rhi_->newShaderResourceBindings());
             bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage, uniform_.get())});
             if (!bindings_->create())
                 qFatal("Surface bindings creation failed");
-            gridPending_ = true;
         }
         const auto *targetPass = renderTarget()->renderPassDescriptor();
         if (pipeline_ && (!pass_->isCompatible(targetPass) || samples_ != renderTarget()->sampleCount()))
@@ -81,45 +139,66 @@ protected:
 
     void synchronize(QQuickRhiItem *item) override
     {
-        const auto *surfaceItem = static_cast<RhiSurfaceItem *>(item);
+        const qint64 start = stats_->measuring.load() ? surfaceNowNs() : 0;
+        const auto *surfaceItem = static_cast<SurfaceItem *>(item);
         surface_ = surfaceItem->surface();
         camera_ = surfaceItem->camera();
+        background_ = surfaceItem->background();
+        syncNs_ = start ? surfaceNowNs() - start : 0;
     }
 
     void render(QRhiCommandBuffer *commands) override
     {
+        const bool measuring = stats_->measuring.load();
+        const qint64 start = measuring ? surfaceNowNs() : 0;
+        SurfaceTiming timing;
+        timing.syncNs = syncNs_;
+        // QRhi 返回延迟的整窗 GPU 时间，不能当作本曲面独占时间或当前帧耗时。
+        if (measuring && stats_->timestampsSupported.load())
+            timing.delayedWindowGpuMs = commands->lastCompletedGpuTime() * 1000.0;
         auto *updates = rhi_->nextResourceUpdateBatch();
-        if (gridPending_) {
+        const bool hasSurface = !surface_.heights.isEmpty() && surface_.heights.size() == surface_.grid.pointCount();
+        if (hasSurface && grid_ != surface_.grid) {
+            grid_ = surface_.grid;
+            indexCount_ = (grid_.rows - 1) * (grid_.columns - 1) * 6;
+            heights_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, grid_.pointCount() * sizeof(float)));
+            positions_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, grid_.pointCount() * 2 * sizeof(float)));
+            indices_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer, indexCount_ * sizeof(quint32)));
+            if (!heights_->create() || !positions_->create() || !indices_->create())
+                qFatal("Surface grid buffer creation failed");
             QVector<float> xy;
             QVector<quint32> indices;
-            xy.reserve(SurfaceGrid::pointCount * 2);
+            xy.reserve(grid_.pointCount() * 2);
             indices.reserve(indexCount_);
-            for (int row = 0; row < SurfaceGrid::rows; ++row) {
-                for (int col = 0; col < SurfaceGrid::columns; ++col) {
-                    xy.append(2.0f * col / (SurfaceGrid::columns - 1) - 1.0f);
-                    xy.append(2.0f * row / (SurfaceGrid::rows - 1) - 1.0f);
-                    if (row + 1 < SurfaceGrid::rows && col + 1 < SurfaceGrid::columns) {
-                        const auto a = static_cast<quint32>(row * SurfaceGrid::columns + col);
-                        const auto b = a + SurfaceGrid::columns;
+            for (int row = 0; row < grid_.rows; ++row) {
+                for (int col = 0; col < grid_.columns; ++col) {
+                    xy.append(2.0f * col / (grid_.columns - 1) - 1.0f);
+                    xy.append(2.0f * row / (grid_.rows - 1) - 1.0f);
+                    if (row + 1 < grid_.rows && col + 1 < grid_.columns) {
+                        const auto a = static_cast<quint32>(row * grid_.columns + col);
+                        const auto b = a + grid_.columns;
                         indices.append({a, a + 1, b, a + 1, b + 1, b});
                     }
                 }
             }
             updates->uploadStaticBuffer(positions_.get(), xy.constData());
             updates->uploadStaticBuffer(indices_.get(), indices.constData());
-            gridPending_ = false;
+            uploaded_ = 0;
         }
-        const bool hasSurface = surface_.heights.size() == SurfaceGrid::pointCount;
         if (hasSurface && uploaded_ != surface_.revision) {
-            updates->updateDynamicBuffer(heights_.get(), 0, SurfaceGrid::pointCount * sizeof(float), surface_.heights.constData());
+            const qint64 uploadStart = measuring ? surfaceNowNs() : 0;
+            const int bytes = grid_.pointCount() * sizeof(float);
+            updates->updateDynamicBuffer(heights_.get(), 0, bytes, surface_.heights.constData());
+            timing.uploadEnqueueNs = measuring ? surfaceNowNs() - uploadStart : 0;
             uploaded_ = surface_.revision;
             ++stats_->uploads;
+            stats_->uploadedBytes += bytes;
         }
         const QSize size = renderTarget()->pixelSize();
         const QMatrix4x4 matrix = rhi_->clipSpaceCorrMatrix()
             * camera_.projection(static_cast<float>(size.width()) / size.height()) * camera_.view();
         updates->updateDynamicBuffer(uniform_.get(), 0, 64, matrix.constData());
-        commands->beginPass(renderTarget(), QColor(18, 26, 39), {1.0f, 0}, updates);
+        commands->beginPass(renderTarget(), background_, {1.0f, 0}, updates);
         if (hasSurface) {
             commands->setGraphicsPipeline(pipeline_.get());
             commands->setViewport({0.0f, 0.0f, static_cast<float>(size.width()), static_cast<float>(size.height())});
@@ -132,11 +211,17 @@ protected:
         }
         commands->endPass();
         ++stats_->draws;
+        if (measuring) {
+            timing.recordNs = surfaceNowNs() - start;
+            stats_->recordTiming(timing);
+        }
         // 不自激连续绘制；新数据、相机、尺寸或场景恢复由 Item/Qt 请求下一帧。
     }
 
 private:
-    static constexpr int indexCount_ = (SurfaceGrid::rows - 1) * (SurfaceGrid::columns - 1) * 6;
+    SurfaceGrid grid_{0, 0};
+    int indexCount_ = 0;
+    qint64 syncNs_ = 0;
     const std::shared_ptr<SurfaceRenderStats> stats_;
     QRhi *rhi_ = nullptr;
     std::unique_ptr<QRhiBuffer> positions_, heights_, indices_, uniform_;
@@ -145,10 +230,10 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
     PreparedSurface surface_;
     SurfaceCamera camera_;
+    QColor background_;
     quint64 uploaded_ = 0;
     int samples_ = 0;
-    bool gridPending_ = true;
 };
 }
 
-QQuickRhiItemRenderer *RhiSurfaceItem::createRenderer() { return new SurfaceRenderer(stats_); }
+inline QQuickRhiItemRenderer *SurfaceItem::createRenderer() { return new SurfaceRenderDetail::SurfaceRenderer(stats_); }

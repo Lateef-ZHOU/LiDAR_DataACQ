@@ -141,7 +141,9 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 只强制基本高度面、功率 Z 范围钳值、无 Roll 旋转与缩放；颜色可固定一套，其他功能不强制。VTK 外观不是规范，不复刻其坐标盒、文字布局或鼠标组合；平移与详细刻度作为可选增量。这里是替代方案的验收范围，当前 VTK 代码未改，原始谱与落盘精度仍须保持。Graphs 与 QRhi 的最新核对见[最小需求与成本](3d-graphs-vs-qrhi.md)，不要再按旧完整外观估算必需工作。
 
-同日后续用户批准独立 QRhi 原型，明确控制层先收谱、钳值再交绘制层。[原型](../../prototypes/rhi-spectrum/README.md)独立构建，不进入主程序依赖：控制器保留最新 quint64 原谱、隐藏时不准备显示数组；Item 保存高度快照与相机；renderer 仅同步/上传/绘制及重建 GPU 资源。D3D11 已实测通过普通切页、最小化和 releaseResources 后重建，不能再把所有隐藏恢复都算成 renderer 内的复杂业务。既有 VTK 控制器本就有隐藏门控，但 `applyClamp` 仍位于 Spec3DItem；本次没有改它。
+同日后续用户先批准[独立 QRhi 原型](../../prototypes/rhi-spectrum/README.md)，再批准将 Beta 图接入虚拟采集卡官邸，用在线虚拟谱与 VTK 比较；用户确认暂无实机文件，文件回放停止推进。`SimCardDevice::surfaceBeta_` 与 `spec3D_` 订阅同一个 `SimCardWorker::specReady`，共享只读 VTK quint64 数组，不改 worker/算法/落盘。Beta 单独一页、量程独立，两端相等表示自动量程，支持复位视角。`chartItems()` 包含 Beta Item，随其余图表在 QML 销毁前摘回。
+
+`Chart/Surface/BetaSurfaceChart` 在 GUI 线程保存最新原谱、隐藏时不准备高度、可见时先整数钳值再归一化；`SurfaceItem` 保存显示快照与相机，其 renderer 仅同步/上传/绘制及管理自有 GPU 资源。独立程序和主程序共用 Item/shader，主程序新增 GuiPrivate 与 ShaderTools 构建依赖，实际图形后端仍随 VTK 使用 OpenGL；独立程序继续走 D3D11。D3D 原型已验普通切页、最小化和 releaseResources 后重建，在线谱集成结果见[验证说明](../../prototypes/sim-surface/README.md)。既有 VTK 控制器本就有隐藏门控，但 `applyClamp` 仍位于 Spec3DItem；本次没有改它。
 
 ## 仿真链路
 

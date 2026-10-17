@@ -19,6 +19,7 @@
 #include "Algorithm/Sim/WindField.h"        // 风场值类：每拍出一张
 #include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
 #include "Chart/Spec3D/Spec3DChart.h"       // 3D 功率谱
+#include "Chart/Surface/BetaSurfaceChart.h" // 同谱对照的 QRhi 高度面
 #include "Chart/Wind2DChart.h"              // 2D 风速 | CNR
 #include "Chart/WindBarbChart.h"            // 风羽图
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
@@ -31,7 +32,7 @@
 // ============================================================
 // SimCardDevice —— 虚拟采集卡的官邸
 //
-// 与国耀卡官邸同形：族层管设置、测试采集、投帧；本类摆四张图（真卡那三张 + 风场真值）、接 worker 的信号、填造斗与两份 .qml。
+// 族层管设置、测试采集、投帧；本类摆真卡三张图、风场真值及 Beta Surface，接 worker 的信号。
 // 多出来的是两样：
 //   · **架在哪台云台上**（10-09 用户定）：装配根把云台名单交进来，页面选一台，把"此刻的世界指向"的问口做成交给句柄；
 //     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。**连接 = 架到选中的云台上、起采样器**
@@ -50,7 +51,7 @@
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
     Q_OBJECT
-    // ── 族级三项设置 + 三张图（与国耀卡逐条相同）+ 第四张风场真值 ──
+    // ── 族级设置与五张图；Beta Surface 只由虚拟采集卡提供 ──
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
@@ -58,6 +59,7 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
+    Q_PROPERTY(QObject *surfaceBeta READ surfaceBetaChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
     Q_PROPERTY(QObject *truth READ truthChart CONSTANT)
@@ -91,6 +93,7 @@ public:
           spec3D_(Spec3DConfig{0, SimCardConfig::geometry.row, 0, SimCardConfig::geometry.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax},
                   log().poster()),
+          surfaceBeta_(SimCardConfig::geometry.row, SimCardConfig::geometry.col, LidarQConfig::Plt3dValMax),
           wind2D_{{SimCardConfig::geometry.row, SimCardConfig::gateSpacingM},
                   -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
                   static_cast<int>(SimCardConfig::geometry.wsAbsMax()), DAQDeviceBase::kPlt2dCnrMin,
@@ -112,6 +115,8 @@ public:
         tick_.start();
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
+        // 用户定：同一份谱同时交两张图，各自钳值和更新；原谱只读，不再合成第二份。
+        connect(&w, &SimCardWorker::specReady, &surfaceBeta_, &BetaSurfaceChart::updateSpectrum);
         connect(&w, &SimCardWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
         connect(&w, &SimCardWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
         connect(&w, &SimCardWorker::profileReady, &barb_, &WindBarbChart::appendColumn);
@@ -128,7 +133,7 @@ public:
 
     [[nodiscard]] QList<QQuickItem *> chartItems() override
     {
-        return {spec3D_.item(), wind2D_.item(), barb_.item(), truth_.item()};
+        return {spec3D_.item(), surfaceBeta_.item(), wind2D_.item(), barb_.item(), truth_.item()};
     }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
 
@@ -139,6 +144,7 @@ public:
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
+    [[nodiscard]] QObject *surfaceBetaChart() { return &surfaceBeta_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
     [[nodiscard]] QObject *truthChart() { return &truth_; }
@@ -364,8 +370,9 @@ private:
     const Mounts mounts_;
     int mount_ = 0;
 
-    // ── 四路数据汇（GUI 线程内构造；前三张由 worker 的信号经队列连接喂，真值那张由本类的节拍喂）──
+    // ── GUI 数据汇：两张谱图接同一信号，真值图由官邸节拍喂 ──
     Spec3DChart spec3D_;
+    BetaSurfaceChart surfaceBeta_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;
     WindBarbChart truth_; // 风场真值：每拍一列（1 Hz），设计窗 1 h（SimCardConfig::truthWindowSec）；门数与顶高同 barb_
