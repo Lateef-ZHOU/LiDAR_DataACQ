@@ -69,6 +69,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("height surface occupies real pixels", coloredPixels > 10000);
 
     const auto rawBefore = controller->raw();
+    check("demonstration retains fractional heights", std::count_if(rawBefore.cbegin(), rawBefore.cend(),
+        [](double value) { return value != std::trunc(value); }) > grid.pointCount() / 2);
     check("range accepted", controller->setRange(30, 100));
     check("clamped surface presented", ready());
     check("Z ticks use clamp values rather than normalized height", surface->axisFrame().scales[2].low == 30
@@ -86,16 +88,32 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const QImage plateau = grab(QStringLiteral("02-clamped"));
     check("clamping changes image", plateau != original);
 
-    QVector<quint64> edgeValues(grid.pointCount(), 30);
-    edgeValues[0] = 0;
+    QVector<double> edgeValues(grid.pointCount(), 30);
+    edgeValues[0] = std::numeric_limits<double>::lowest();
     edgeValues[1] = 30;
     edgeValues[2] = 65;
     edgeValues[3] = 100;
-    edgeValues[4] = std::numeric_limits<quint64>::max();
+    edgeValues[4] = std::numeric_limits<double>::max();
+    edgeValues[5] = 30.25;
+    edgeValues[6] = 30.5;
     controller->submitFrame(edgeValues);
     const auto &edgeHeights = controller->prepared().heights;
-    check("integer extremes and midpoint clamp correctly", edgeHeights[0] == 0.0f && edgeHeights[1] == 0.0f
+    check("finite double extremes and midpoint clamp correctly", edgeHeights[0] == 0.0f && edgeHeights[1] == 0.0f
         && edgeHeights[2] == 0.5f && edgeHeights[3] == 1.0f && edgeHeights[4] == 1.0f && controller->raw() == edgeValues);
+    check("sub-unit differences survive normalization and GPU float conversion", edgeHeights[5] > 0.0f
+        && edgeHeights[6] > edgeHeights[5] && std::abs(edgeHeights[5] * 70.0 - 0.25) < 0.000001
+        && std::abs(edgeHeights[6] * 70.0 - 0.5) < 0.000001);
+    const auto finiteRevision = controller->preparedCount(), finiteReceived = controller->receivedCount();
+    bool nonfiniteRejected = true;
+    for (const double invalid : {std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()}) {
+        auto invalidFrame = edgeValues;
+        invalidFrame[grid.pointCount() / 2] = invalid;
+        nonfiniteRejected = !controller->submitFrame(std::move(invalidFrame)) && nonfiniteRejected;
+    }
+    check("nonfinite frames leave raw values and revisions intact", nonfiniteRejected
+        && controller->raw() == edgeValues && controller->preparedCount() == finiteRevision
+        && controller->receivedCount() == finiteReceived);
     check("flat reference frame presented", ready());
     const QImage flat = grab(QStringLiteral("02b-projection-reference"));
     bool aligned = !flat.isNull();
@@ -145,7 +163,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     };
     check("sparse grid follows bin coordinates on the bottom clamp plane", meshVisible(flat, 0, QColor(61, 46, 133), surface->foreground()));
     const auto bytesBeforeTop = stats->uploadedBytes.load();
-    controller->submitFrame(QVector<quint64>(grid.pointCount(), std::numeric_limits<quint64>::max()));
+    controller->submitFrame(QVector<double>(grid.pointCount(), std::numeric_limits<double>::max()));
     check("top reference frame presented", ready());
     const QImage flatTop = grab(QStringLiteral("02c-mesh-top-reference"));
     check("sparse grid follows the top clamp plane and leaves cell colors intact", meshVisible(flatTop, kSurfaceSize.z(), QColor(250, 224, 77), surface->foreground()));
@@ -433,6 +451,21 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseMove(window, topStart + QPoint(0, 125), 30);
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(0, 125));
     grab(QStringLiteral("12-overhead-axial-text"));
+    // 复现用户指出阶梯的近水平放大视角，使用原型本身的原始演示帧。
+    surface->resetCamera();
+    controller->submitFrame(rawBefore);
+    controller->setRange(0, 220);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
+    QTest::mouseMove(window, topStart + QPoint(75, -75), 30);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(75, -75));
+    QWheelEvent closeupWheel(QPointF(topStart), QPointF(window->mapToGlobal(topStart)), QPoint(), QPoint(0, 2400),
+                            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(window, &closeupWheel);
+    check("low-angle closeup uses unrounded source at maximum zoom", ready() && surface->camera().yaw == -85.0f
+        && surface->camera().pitch == 5.0f && surface->camera().zoom == 4.0f && controller->raw() == rawBefore);
+    grab(QStringLiteral("13-double-height-closeup"));
+    controller->setRange(30, 100);
+    grab(QStringLiteral("14-double-clamped-closeup"));
     surface->resetCamera();
     controller->setRange(30, 100);
     QTest::qWait(150);

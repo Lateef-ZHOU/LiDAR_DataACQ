@@ -32,7 +32,7 @@ public:
     quint64 receivedCount() const { return receivedCount_; }
     quint64 preparedCount() const { return prepared_.revision; }
     const PreparedSurface &prepared() const { return prepared_; }
-    const QVector<quint64> &raw() const { return raw_; }
+    const QVector<double> &raw() const { return raw_; }
 
     void setActive(bool active)
     {
@@ -57,10 +57,11 @@ public:
         return true;
     }
 
-    // GUI 线程接收完整的一帧；调用者交值，原始整数谱不受显示量程影响。
-    bool submitFrame(QVector<quint64> values)
+    // GUI 线程接收有限的 double 高度（用户定）；保留小数，原始值不受显示量程影响。
+    bool submitFrame(QVector<double> values)
     {
-        if (values.size() != grid_.pointCount())
+        if (values.size() != grid_.pointCount()
+            || !std::all_of(values.cbegin(), values.cend(), [](double value) { return std::isfinite(value); }))
             return false;
         raw_ = std::move(values);
         ++receivedCount_;
@@ -72,7 +73,7 @@ public:
 
     Q_INVOKABLE void generateFrame()
     {
-        QVector<quint64> values(grid_.pointCount());
+        QVector<double> values(grid_.pointCount());
         const double phase = static_cast<double>(receivedCount_) * 0.11;
         const double center = 0.15 * std::sin(phase);
         for (int row = 0; row < grid_.rows; ++row) {
@@ -81,7 +82,7 @@ public:
                 const double x = 2.0 * col / (grid_.columns - 1) - 1.0;
                 const double peak = 190.0 * std::exp(-14.0 * ((x - center) * (x - center) + 0.65 * y * y));
                 const double shoulder = 85.0 * std::exp(-24.0 * ((x + 0.55) * (x + 0.55) + (y - 0.4) * (y - 0.4)));
-                values[row * grid_.columns + col] = static_cast<quint64>(10.0 + peak + shoulder);
+                values[row * grid_.columns + col] = 10.0 + peak + shoulder;
             }
         }
         submitFrame(std::move(values));
@@ -104,10 +105,10 @@ private:
         next.sourceFrame = receivedCount_;
         next.zMin = zMin_;
         next.zMax = zMax_;
-        const auto lo = static_cast<quint64>(zMin_), hi = static_cast<quint64>(zMax_);
+        const double lo = zMin_, hi = zMax_;
         for (qsizetype i = 0; i < raw_.size(); ++i) {
-            // 先以整数钳位和减下限，再转 float，GPU 收到的就是待画的高度。
-            next.heights[i] = static_cast<float>(std::clamp(raw_[i], lo, hi) - lo) / static_cast<float>(hi - lo);
+            // 在 double 中钳值和归一化，只将 [0, 1] 的显示高度交为 GPU float。
+            next.heights[i] = static_cast<float>((std::clamp(raw_[i], lo, hi) - lo) / (hi - lo));
         }
         prepared_ = std::move(next);
         dirty_ = false;
@@ -120,6 +121,6 @@ private:
     bool dirty_ = true;
     int zMin_ = 0, zMax_ = 220;
     quint64 receivedCount_ = 0;
-    QVector<quint64> raw_;
+    QVector<double> raw_;
     PreparedSurface prepared_;
 };
