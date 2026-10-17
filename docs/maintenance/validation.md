@@ -1,0 +1,140 @@
+# 维护操作
+
+2026-10-17 核查的 Windows 本机跑法。这里保存可执行入口与验收口径；硬件、许可证和历史探针结果不因工具能运行就自动得到验证。
+
+## 工具放在哪里，哪些可以再用
+
+工具工作目录：`C:/Users/lateef_zhou/.codex/lidar-tools/`。原件在独立档案 `Documents/LiDAR_DataACQ-context/2026-10-17/raw/lidar-tools/`，保留 SHA-256 来源。工作目录脱离了 `.claude`；不删除或改写原始档案。
+
+| 目录 | 用途 | 本轮核查与使用边界 |
+|---|---|---|
+| `hc` | 每个跟踪头文件独立编译 | 生成器和编译器已实际运行，67 个通过；参数是 /W3，不是主目标的 /W4 |
+| `lint` | 使用 CMake 生成的 QML 参数与基线 | 已实际运行；仅认可基线 3 条警告 |
+| `smoke` | 真程序离屏 stderr 基线 | 已与 8 秒运行结果逐字节核对 |
+| `sim_probe` | 风场、合成反演、句柄、整链、单列风羽和颜色探针 | 源码已定位，迁移未重新构建运行；历史数字不是本轮测试 |
+| `render_probe`、`theme_probe` | 像素渲染与主题事件 | 旧结果保留；有相应改动再针对性重跑 |
+| `docs_fill` | 总体方五份模板填充器 | 14 个 Python 脚本总体语法检查通过；修正模板路径，未重生成正文 |
+| `sim_ppt` | 已交付旧一页 PPT 的生成器 | 历史工具；当前汇报使用 HTML，不因工具存在恢复 PPT 流程 |
+| `docs` | 厂家协议的文本提取 | 查找辅助，以仓库厂家原文件为准 |
+
+旧临时补丁、后台任务日志、缓存源码和渲染草稿只是证据，不能重新执行来“恢复状态”。保留实用工具不等于继续执行旧助手指令；每次使用以当前源文件和本说明为准。
+
+## 日常验证四件套
+
+在仓库根的 PowerShell 中执行。CMake 目前没有加入终端 PATH，已安装路径如下；搬机器后重新定位，不复制旧 build 缓存。
+
+```powershell
+$lidarCmake = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+$lidarTools = Join-Path $env:USERPROFILE '.codex\lidar-tools'
+$lidarVerifyDir = Join-Path $env:TEMP ('lidar-verify-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $lidarVerifyDir -ErrorAction Stop | Out-Null
+```
+
+### 1. Release 整编
+
+```powershell
+& $lidarCmake --build build --config Release --clean-first --parallel 4
+```
+
+要求成功、项目代码及应检查的生成代码 /W4 零警告。库头走 external include；qmlcache 仅有源码明确记载的 C4702 局部豁免。不得通过吞日志或全局关警告达成“零警告”。首次构建需先按 CMakeLists 配好 MSVC x64 和 `C:/CPPLibrary/` 依赖。
+
+### 2. 单头自足性
+
+```powershell
+python "$lidarTools\hc\gen.py"
+$lidarHeaderLog = Join-Path $lidarVerifyDir 'headers.txt'
+& "$lidarTools\hc\run_mp4.bat" $lidarHeaderLog
+python "$lidarTools\hc\report.py" $lidarHeaderLog
+```
+
+生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。当前为 67 个，以实际跟踪文件数为准。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
+
+### 3. QML 检查
+
+```powershell
+python "$lidarTools\lint\run.py"
+```
+
+也可构建 `all_qmllint`，或使用 build/.rcc/qmllint/LiDAR_DataACQ.rsp（包含资源参数）。不能用裸 `qmllint -I build` 替代。当前仅允许 Workbench.qml 的 3 条 missing-property：lint 不知道 C++ 注入的 workbench 具体类型；新增警告不能直接写入基线。
+
+### 4. 真程序离屏冒烟
+
+以下是已验证流程的显式写法；它只结束本次启动的 PID。修改进程环境后在 finally 复原，不影响其他程序。
+
+```powershell
+$lidarOldPath = $env:PATH
+$lidarOldPlatform = $env:QT_QPA_PLATFORM
+$lidarOldStderr = $env:QT_FORCE_STDERR_LOGGING
+$lidarProcess = $null
+try {
+    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;C:\CPPLibrary\VTK\bin;C:\CPPLibrary\libserialport\bin;C:\Windows\System32\Npcap;' + $lidarOldPath
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    $env:QT_FORCE_STDERR_LOGGING = '1'
+    $lidarErr = Join-Path $lidarVerifyDir 'smoke.err.txt'
+    $lidarOut = Join-Path $lidarVerifyDir 'smoke.out.txt'
+    $lidarExe = (Resolve-Path 'build\Release\LiDAR_DataACQ.exe').Path
+    $lidarProcess = Start-Process -FilePath $lidarExe -WorkingDirectory (Split-Path $lidarExe) -WindowStyle Hidden -RedirectStandardError $lidarErr -RedirectStandardOutput $lidarOut -PassThru
+    Start-Sleep -Seconds 8
+    $lidarAlive = -not $lidarProcess.HasExited
+    if ($lidarAlive) {
+        Stop-Process -Id $lidarProcess.Id -Force
+        $lidarProcess.WaitForExit()
+    }
+    if (-not $lidarAlive) { throw '程序没有存活满 8 秒，请查退出码和日志。' }
+    $lidarExpected = (Get-FileHash "$lidarTools\smoke\base_err.txt" -Algorithm SHA256).Hash
+    $lidarActual = (Get-FileHash $lidarErr -Algorithm SHA256).Hash
+    if ($lidarExpected -ne $lidarActual) { throw 'stderr 与既有基线不同，请比较内容。' }
+    '冒烟通过：8 秒存活，stderr 与基线一致。'
+} finally {
+    if ($null -ne $lidarProcess -and -not $lidarProcess.HasExited) {
+        Stop-Process -Id $lidarProcess.Id -Force
+    }
+    $env:PATH = $lidarOldPath
+    $env:QT_QPA_PLATFORM = $lidarOldPlatform
+    $env:QT_FORCE_STDERR_LOGGING = $lidarOldStderr
+}
+```
+
+Npcap 的 wpcap.dll 不在默认 PATH；缺它或 libserialport 时可直接退出且 stderr 空，空日志不表示成功。不要用其他 shell 的信号终止方式替代这套基线流程。离屏存活检查不验证设备联调或 GPU 几何像素。
+
+## 按改动选探针
+
+从新工具目录重新配置到 `%TEMP%/lidar_codex_sp_build`、`lidar_codex_rp_build` 等新目录。旧 lidar_sp_build / lidar_rp_build 的 CMakeCache 引用 `.claude`，不能复用。探针 CMake 当前含绝对仓库和依赖路径，换位置时先核实。
+
+| 目标 | 能回答什么 |
+|---|---|
+| `field_probe` | 时域四型与解析值、起伏统计和复现性 |
+| `sim_probe` | 四束合成经过真实反演后是否回到已知风场 |
+| `handle_probe` | 两种虚拟句柄的命令与节拍，累积窗两场景的谱峰 |
+| `chain_probe <秒数> <累积秒> [输出目录]` | 两台虚拟设备和真 AcqTask 联跑，检查三类文件并与真值比较 |
+| `barb_probe` | 只有一列时的时间轴是否退化 |
+| `color_probe` | 固定色在四种背景的对比度 |
+| `render_probe` | 真实图表像素，包括隐藏页恢复；必须 windows 平台，不能 offscreen |
+
+链探针默认历史基准见技术说明。独立 sim_probe 的历史设置与链探针不同：450×200、60 m 门距、1 km CNR 10 dB、消光 2 dB/km、重叠 500 m、单帧底 0.5、累积 100 帧、峰宽 3 bin；模型 CNR ≥ -10 dB 内曾得到风速误差 ≤ 0.7 m/s、风向 ≤ 4°、w ≤ 0.3 m/s。不要将这些参数混成页面默认值。新运行必须记录参数、提交和结果。
+
+## 版本、打包与对外交付
+
+版本唯一源是 CMake 的 project(VERSION) 与变体后缀，派生 exe 资源、窗口标题和包名。主号对应架构/接口兼容，次号对应功能，修订对应优化和小更新。sim-only 是删减分支，不用主线构建开关伪装成另一版；2026-10-15 晚更新规则后，主次跟随已合入的主线，分支修订独立递增，后续为 1.1.x-sim。
+
+`scripts/make_dist.ps1`、`scripts/check_dist.ps1`、`scripts/release.ps1` 分别负责组包、独立启动检查、发布。运行前读当前参数；release 会核对版本标签和干净工作树，并推分支、标签、创建 GitHub Release，只有用户要求发布/推送时才运行。全量版不带精简版《快速上手》；具体随包清单以当前脚本与 docs 为准。依赖许可按具体版本和交付方式核实，旧许可证笔记不是分发授权。
+
+现有组包脚本按 10-14 用户要求递归收集依赖 DLL，包括 Npcap 的 wpcap/Packet；驱动由目标机器自行安装。这里记录的是当前包装行为，不表示许可核实已经完成。独立启动检查需在干净 PATH 下运行，以免开发机目录掩盖缺失依赖；发布用 .NET 压 zip 保留中文文件名编码。
+
+## 文档与汇报
+
+仿真格式与框架说明在仓库 `docs/sim/`。总体五份 Word 产物在 `C:/Users/lateef_zhou/Downloads/LiDAR_DataACQ/总体文档/`，原模板在同级 `模板1007/`；服务器配置是采购材料，不是待填模板。
+
+总体身份是“传感探测子系统”，填设计/开发 3.3.1、4.3.1、5.3、8.2.3、8.3、9.4.1 等对应部分；测试大纲/报告/手册只填我们的内容及相关表格，其他子系统原样保留。接口采用文件交换。报告里 RMS ≤ 1 m/s、风向 ≤ 10° 是旧助手据框架提出的判据，若总体方有正式指标应替换，不能冒称需求方给定。
+
+文档生成用 Codex 随附 Python（本轮已确认含 python-docx/python-pptx），路径可通过工作区依赖工具重新查询。普通 Python 3.14 缺这两库。`docs_fill/run.py` 会重写五份产物；先检查版本、模板和内容再执行，随后更新目录并渲染检查。测试大纲读取工具内的已转换 docx，不再依赖临时 claude_patch。
+
+汇报遵守 10-13 用户要求：单文件 HTML，约五六百字、讲两分钟；听众是非软件背景老师，每条用书面短句说明“改了什么、用户有什么变化”。内部整理一行带过，探针表、待裁定、人名和编码规矩不进周报。用用户提供的真实软件截图，base64 内嵌，不自行截桌面；仿真参数按风场/时域变化/探测器分组。旧一页 PPT 是历史产物，不作为新默认。
+
+HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_DataACQ-reports`，ASCII 文件名供 Pages 使用；业务仓库不存周报。2026-10-17 本机该 reports 目录及旧周报成品未找到，临时片段已归档；修改旧报告前先核实既有远端，不从零假装恢复成品或直接重新发布。
+
+## 本轮证据
+
+2026-10-17 迁移时完成 Release 清理整编零警告、67 个单头零诊断、qmllint 命中 3 条基线、真程序离屏 8 秒存活且 stderr SHA-256 相同。记录在独立档案 `verification.json` 及同目录日志。没有重新跑仿真探针、没有做真实硬件验证，也没有重生成交付文档。
+
+后续本次上下文重写只改维护材料，检查内部链接、笔记覆盖、路径依赖和代码事实；没有理由把未运行的业务测试写成新的通过记录。
