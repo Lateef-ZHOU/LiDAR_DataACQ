@@ -37,15 +37,15 @@
 
 具体路径、逐项结果位于自主管理目录的 `cleanup-results.json`、`editor-cleanup.json` 和 `service-log-cleanup.json`。清理前挑出的 21 个验证记录/素材文件与来源哈希一致，连同新写说明独立保存。
 
-## 尚未完成的残余清理
+## 残余清理收尾
 
-- VS Code 的 Claude SDK 下载缓存、Claude 同步插件副本、一个扩展安装包缓存及三处扩展日志：批量删除及收窄后的单文件删除均被自动审批以“blocked by policy”拒绝。用户随后明确再次确认清理全部并关闭 Edge，针对具体路径的第三次删除仍被执行层拒绝，未绕过。精确清单位于自主管理目录 `remaining-cleanup.txt`。
-- Edge 的 claude.ai 与 anthropic.skilljar.com 三个独立 IndexedDB 目录尚在，已纳入上述确认及第三次拒绝；本次浏览器控制接口没有连接 Edge。没有修改共享浏览器 Cookie/历史/本地存储数据库，也没有清空浏览器资料目录。
+- VS Code 的 Claude SDK 下载缓存、Claude 同步插件副本、一个扩展安装包缓存及三处扩展日志，共六项，已由用户手动运行 `finish-cleanup.ps1` 删除。
+- Edge 的 claude.ai 与 anthropic.skilljar.com 三个独立 IndexedDB 目录，同次手动清理完成。没有修改浏览器 Cookie、历史或共享本地存储数据库，也没有清空浏览器资料目录；不能据此声称这两个站点的全部浏览器痕迹已清空。
 - Edge 的 1Password 扩展中含 Claude 图标，那是其他软件的资源，明确保留，不按名字误删。
 
-这些残余不承担任何项目上下文或工具用途，也不影响迁移完成。当前不能把“项目已独立维护”写成“机器上每一处 Claude 残余都已清空”。
+2026-10-17 16:08（本机时间）复核：`manual-cleanup-results.json` 的九项均为 `removed`，逐项检查路径均不存在；系统查询未发现 Claude 程序包、Claude/Cowork 服务或进程。已列明的独立残余清单全部处理完毕，结果及实时核查分别保存在自主管理目录 `manual-cleanup-results.json`、`manual-cleanup-verification.json`；原 `remaining-cleanup.txt` 已改为完成记录。
 
-自主管理目录提供 `finish-cleanup.ps1`，仅供用户手动处理已列明的九个路径；助手没有执行它或换通道绕过拦截。浏览器其他站点数据若也需清空，应使用 Edge 自身的站点数据设置只操作上述两个站点，不删除共享数据库文件。
+执行经过：助手的删除操作三次被自动审批以“blocked by policy”拒绝后停止执行，提供脚本供用户手动运行；用户首次运行被 PowerShell 执行策略拦截，随后使用只对该进程生效的启动参数运行成功。助手没有执行该清理脚本或换通道绕过审批。浏览器其余站点数据若需清空，应使用 Edge 自身的站点数据设置只操作上述两个站点，不删除共享数据库文件。
 
 ## 验证边界
 
