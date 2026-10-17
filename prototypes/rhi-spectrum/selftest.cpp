@@ -81,11 +81,16 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("clamped surface presented", ready());
     check("Z ticks use clamp values rather than normalized height", surface->axisFrame().scales[2].low == 30
         && surface->axisFrame().scales[2].high == 100 && surface->surface().zMin == 30 && surface->surface().zMax == 100);
-    const auto hasZLabel = [&](const QString &text) {
-        return std::any_of(surface->axisFrame().labels.begin(), surface->axisFrame().labels.end(),
-            [&](const auto &label) { return label.object.axis == 2 && !label.object.title && label.object.text == text; });
-    };
-    check("both clamp endpoint labels are visible", hasZLabel("30") && hasZLabel("100"));
+    // 交界处的端点允许统一避让，不再要求 Z 覆盖其他轴；生成阶段仍须保留所有准确端点。
+    QFont rangeFont = QGuiApplication::font();
+    rangeFont.setPixelSize(13);
+    const auto rangeScene = SurfaceAxes::makeScene(SurfaceAxes::Projection(surface->camera(), surface->size()), grid, 30, 100, rangeFont);
+    bool exactEndpoints = true;
+    for (int axis = 0; axis < 3; ++axis)
+        for (const double value : {rangeScene.scales[axis].low, rangeScene.scales[axis].high})
+            exactEndpoints &= std::any_of(rangeScene.labels.begin(), rangeScene.labels.end(),
+                [&](const auto &label) { return label.axis == axis && !label.title && label.text == QString::number(value, 'f', 0); });
+    check("all axes generate exact endpoint labels before common collision filtering", exactEndpoints);
     const auto prepared = controller->prepared();
     const auto tops = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 1.0f);
     const auto bottoms = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 0.0f);
@@ -230,9 +235,9 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     direction.rotate(-100, 0);
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 
-    bool labelsReadable = true, labelsForward = true, verticalConsistent = true;
+    bool labelsReadable = true, labelsParallel = true, headsTowardAxes = true;
     bool worldPlanesValid = true, cornersProjected = true, foreshorteningSeen = false, facingOptimal = true;
-    std::array<bool, 2> leftwardTextSeen{};
+    std::array<bool, 3> titleHeadChecked{}, tickHeadChecked{}, reverseReadingSeen{};
     QFont axesFont = QGuiApplication::font();
     axesFont.setPixelSize(13);
     int layoutsChecked = 0;
@@ -265,11 +270,17 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                             const double axisLength = QLineF(QPointF(), axisVector).length();
                             const double baselineLength = QLineF(QPointF(), baseline).length();
                             const double downLength = QLineF(QPointF(), down).length();
-                            labelsForward = labelsForward && std::abs(cross) < 0.0001 * axisLength * baselineLength
-                                && QPointF::dotProduct(baseline, axisVector) > 0.9999 * axisLength * baselineLength;
-                            if (label.axis < 2 && axisVector.x() < -0.1 && baseline.x() < 0)
-                                leftwardTextSeen[label.axis] = true;
-                            verticalConsistent = verticalConsistent && (label.axis != 2 || (std::abs(baseline.x()) < 0.001 && baseline.y() < 0));
+                            labelsParallel = labelsParallel && std::abs(cross) < 0.0001 * axisLength * baselineLength;
+                            reverseReadingSeen[label.axis] |= QPointF::dotProduct(baseline, axisVector) < 0;
+                            // 直接比较字顶/字脚到宿主轴的垂距，不靠实现里的选侧符号自证。
+                            const QPointF axisStart = SurfaceAxes::project(candidate, size, axes.axes[label.axis].start);
+                            const auto distanceToAxis = [&](const QPointF &local) {
+                                const QPointF offset = projected.transform.map(local) - axisStart;
+                                return std::abs(offset.x() * axisVector.y() - offset.y() * axisVector.x()) / axisLength;
+                            };
+                            headsTowardAxes = headsTowardAxes
+                                && distanceToAxis({0, -label.size.height() / 2}) < distanceToAxis({0, label.size.height() / 2});
+                            (label.title ? titleHeadChecked : tickHeadChecked)[label.axis] = true;
                             const QVector3D normal = QVector3D::crossProduct(label.right, -label.down).normalized();
                             worldPlanesValid = worldPlanesValid && std::abs(label.right.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
                                 && std::abs(label.down.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
@@ -288,13 +299,65 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                     }
     check("3024 layouts cover azimuth, pitch, zoom, window size and five-digit power range", layoutsChecked == 3024);
     check("projected label quadrilaterals stay inside viewport with a gap", labelsReadable);
-    check("titles and ticks point from the low to high value of their axes", labelsForward);
-    check("X and Y text follows leftward axes without flipping for the viewer", leftwardTextSeen[0] && leftwardTextSeen[1]);
-    check("vertical Z text consistently reads bottom to top", verticalConsistent);
+    check("titles and ticks remain parallel to their host axes", labelsParallel);
+    check("title and tick heads are closer to their axes than their feet on all three axes", headsTowardAxes
+        && std::all_of(titleHeadChecked.begin(), titleHeadChecked.end(), [](bool value) { return value; })
+        && std::all_of(tickHeadChecked.begin(), tickHeadChecked.end(), [](bool value) { return value; }));
+    check("each axis reverses text reading direction when head placement requires it",
+        std::all_of(reverseReadingSeen.begin(), reverseReadingSeen.end(), [](bool value) { return value; }));
     check("world text rectangles lie on planes containing their selected host axes", worldPlanesValid);
     check("all four label corners match the full world-to-screen projection", cornersProjected);
     check("side views foreshorten text instead of normalizing glyph width", foreshorteningSeen);
     check("text faces the camera as much as its axis constraint permits without mirroring", facingOptimal);
+    // 仅测试投影加入 Roll，验证 Z 也能转到任意方向；产品相机仍保持无 Roll。
+    bool rolledHeadsValid = true;
+    double maxRolledOutside = 0;
+    std::array<bool, 3> rolledAxesChecked{};
+    int rolledLayouts = 0;
+    const QSizeF rolledSize(1100, 620);
+    for (int yaw = -180; yaw < 180; yaw += 15)
+        for (const float pitch : {-85.0f, -35.0f, -1.0f, 0.0f, 1.0f, 35.0f, 85.0f})
+            for (const float roll : {-170.0f, -90.0f, -30.0f, 0.0f, 30.0f, 90.0f, 170.0f}) {
+                SurfaceCamera candidate;
+                candidate.yaw = static_cast<float>(yaw);
+                candidate.pitch = pitch;
+                SurfaceAxes::Projection projection(candidate, rolledSize);
+                QMatrix4x4 rotation;
+                rotation.rotate(roll, 0, 0, 1);
+                projection.matrix = candidate.projection(static_cast<float>(rolledSize.width() / rolledSize.height()))
+                    * rotation * candidate.view();
+                const auto scene = SurfaceAxes::makeScene(projection, grid, 30, 100, axesFont);
+                const auto frame = SurfaceAxes::projectScene(scene, projection);
+                ++rolledLayouts;
+                for (const auto &axis : frame.axes) {
+                    const QPointF outward = projection.vector(axis.down), anchor = projection.point(axis.start);
+                    const double outwardLength = QLineF(QPointF(), outward).length();
+                    if (outwardLength == 0) continue;
+                    for (const float x : {-kSurfaceSize.x() / 2, kSurfaceSize.x() / 2})
+                        for (const float y : {-kSurfaceSize.y() / 2, kSurfaceSize.y() / 2})
+                            for (const float z : {0.0f, kSurfaceSize.z()})
+                                maxRolledOutside = std::max(maxRolledOutside,
+                                    QPointF::dotProduct(projection.point({x, y, z}) - anchor, outward) / outwardLength);
+                }
+                for (const auto &label : frame.labels) {
+                    const auto &object = label.object;
+                    const auto &axis = frame.axes[object.axis];
+                    const QPointF anchor = projection.point(axis.start);
+                    const QPointF along = projection.point(axis.end) - anchor;
+                    const auto distanceToAxis = [&](const QPointF &local) {
+                        const QPointF offset = label.transform.map(local) - anchor;
+                        return std::abs(offset.x() * along.y() - offset.y() * along.x());
+                    };
+                    rolledHeadsValid &= distanceToAxis({0, -object.size.height() / 2})
+                        < distanceToAxis({0, object.size.height() / 2}) && label.transform.determinant() > 0;
+                    rolledAxesChecked[object.axis] = true;
+                }
+            }
+    check("1176 rolled projections put every axis title and tick head toward its axis without mirroring", rolledLayouts == 1176
+        && rolledHeadsValid && std::all_of(rolledAxesChecked.begin(), rolledAxesChecked.end(), [](bool value) { return value; }));
+    // 垂距用逻辑像素度量，容差只吸收 float 世界投影的舍入误差。
+    qInfo() << "Maximum rolled edge exterior error (logical pixels):" << maxRolledOutside;
+    check("rolled projections select exterior edges for all three axes", maxRolledOutside < 0.001);
     SurfaceCamera edgeOn;
     edgeOn.yaw = 0;
     edgeOn.pitch = 0;
@@ -320,7 +383,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             }
             const SurfaceAxes::Projection projection(highView, QSizeF(1100, 620));
             for (const auto &axis : axes.axes) {
-                const QPointF outward = projection.vector(axis.outward);
+                const QPointF outward = projection.vector(axis.down);
                 const QPointF anchor = projection.point(axis.start);
                 for (const float x : {-kSurfaceSize.x() / 2, kSurfaceSize.x() / 2})
                     for (const float y : {-kSurfaceSize.y() / 2, kSurfaceSize.y() / 2})
@@ -460,6 +523,18 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseMove(window, topStart + QPoint(0, 125), 30);
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(0, 125));
     grab(QStringLiteral("12-overhead-axial-text"));
+    // 左右两侧同一根水平轴的实际窗口回归图，对应用户报告的头/脚换边问题。
+    controller->submitFrame(rawBefore);
+    controller->setRange(0, 215);
+    const auto grabSide = [&](const QString &name, const QPoint &drag) {
+        surface->resetCamera();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
+        QTest::mouseMove(window, topStart + drag, 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + drag);
+        return grab(name);
+    };
+    grabSide(QStringLiteral("12b-frequency-left"), QPoint(37, -45));
+    grabSide(QStringLiteral("12c-frequency-right"), QPoint(-187, -45));
     // 复现用户指出阶梯的近水平放大视角，使用原型本身的原始演示帧。
     controller->submitFrame(rawBefore);
     controller->setRange(0, 220);
