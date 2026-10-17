@@ -78,7 +78,7 @@ QRhi 不提供相机控制器，但这里所需的模型很集中：固定看向
 
 ### 隐藏恢复：不需要复杂缓存，但生命周期必须做对
 
-QRhi 下必须把应用状态与 GPU 资源分开：
+QRhi 下必须把应用状态与 GPU 资源分开，**不要求在绘制层单独承担这些工作**。2026-10-17 用户指出可由控制层收谱、钳值，再交绘制层，这与既有 Spec3DChart/Spec3DItem 的分层方向一致；原 VTK 钳值实际仍在 Item。本轮独立原型按控制层钳值实现，普通隐藏恢复在控制层完成，见[实测记录](../../prototypes/rhi-spectrum/README.md)。具体责任如下：
 
 1. **CPU 侧保留事实**：最新原始谱、当前 Z 范围、两角与缩放、主题状态。继续复用现有隐藏页只留最新谱的策略，不在隐藏时排满上传命令。
 2. **synchronize 作短交接**：复制必要参数和不可变谱份额到 renderer；它运行时 GUI 被阻塞，不在这里默认做大批数据转换。GPU 资源只在渲染线程管理，renderer 不在 render 中随意读取 GUI 对象。
@@ -86,7 +86,7 @@ QRhi 下必须把应用状态与 GPU 资源分开：
 4. **renderer 重建**：Qt 会在场景图资源清理后销毁 renderer。自有缓冲、绑定、pipeline 在析构中释放；新 renderer 重建它们并重新上传 CPU 侧保留的最新谱。Qt 管输出目标，并不替项目保存自有网格和缓冲内容。
 5. **尺寸、DPI、采样数或 RHI 变化**：initialize 可重复调用，不能每次都无条件重建整套资源；更新视口/投影，必要时重建兼容管线，RHI 改变时不能复用旧设备资源。输出目标尺寸默认由 Qt 随 Item/DPI 调整；应用仍需取实际目标尺寸绘制。
 
-这些属于最小可用控件的工程成本。Qt 提供恢复时机和输出资源管理，我们负责自有资源和状态回放；无需自建交换链或任意长度帧队列。窗口最小化与页面 visible=false 不是同一回事，不能声称现有页面门控自动覆盖所有最小化 CPU 工作。两案都需在实际 Direct3D 后端验证切页、最小化与一次资源重建。[renderer 契约](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html)、[资源释放/节点重建源码](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/quick/items/qquickrhiitem.cpp#L435-L520)
+这些属于分层后的少量集成与资源管理工作，不等于需要一套复杂的恢复系统。Qt 提供恢复时机和输出资源管理；控制层管最新状态，renderer 的常规初始化路径重新上传当前快照，无需自建交换链或任意长度帧队列。窗口最小化与页面 visible=false 不是同一回事，原型的控制门控显式包含窗口状态，D3D11 下三类恢复已实测；主程序移植时仍需复验。[renderer 契约](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html)、[资源释放/节点重建源码](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/quick/items/qquickrhiitem.cpp#L435-L520)
 
 ## 能复用什么，哪些不再必需
 
@@ -122,4 +122,4 @@ QRhi 兼容性边界不表示每个补丁版本都要修接口，也不能因代
 
 当前 main 的 QQuickVTKItem::setGraphicsApi() 仍要求 OpenGL；两案切 Direct3D 都要调整启动/依赖并复验现有 2D 图、主题与页面。不能在同一 Quick 窗口中给旧 VTK 用 OpenGL、只给新 RhiItem 用 Direct3D。[启动入口](../../src/main.cpp)
 
-后续验证应围绕：峰值超过上限形成平顶、下限钳位且原始谱不变；修改范围后高度正确；旋转不滚转和极点边界；缩放/窗口改变不丢图；隐藏期间有新谱时恢复最新帧且视角保留；目标 Direct3D 后端真实帧率、GUI 响应与显示精度。坐标的详细程度、是否保留自动量程/行列裁剪、固定配色与投影形式是实施时的轻重选择，不再要求复刻 VTK。尚未批准原型或实现。
+2026-10-17 后续用户已批准独立最小原型，见[源码、运行与结果](../../prototypes/rhi-spectrum/README.md)。平顶/平底、原谱不变、无 Roll/缩放、窗口与隐藏恢复已在 D3D11 实测；现有 VTK 不替换。尚待用户查看原型交互，再定正式集成与性能验证；目前没有 Graphs/VTK 同机对照数据。坐标的详细程度、是否保留自动量程/行列裁剪和最终投影形式仍为轻重选择，不再要求复刻 VTK。

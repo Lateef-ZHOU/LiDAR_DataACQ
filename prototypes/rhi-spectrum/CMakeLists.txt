@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.28)
+project(RhiSpectrumPrototype LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools Test)
+qt_standard_project_setup(REQUIRES 6.11)
+qt_add_executable(rhi_spectrum main.cpp selftest.cpp SurfaceController.h SurfaceState.h
+    RhiSurfaceItem.h RhiSurfaceItem.cpp)
+set_target_properties(rhi_spectrum PROPERTIES WIN32_EXECUTABLE TRUE)
+qt_add_qml_module(rhi_spectrum URI RhiPrototype QML_FILES Main.qml)
+qt_add_resources(rhi_spectrum control_style PREFIX / FILES qtquickcontrols2.conf)
+qt_add_shaders(rhi_spectrum surface_shaders PREFIX /shaders BASE shaders
+    FILES shaders/surface.vert shaders/surface.frag)
+target_link_libraries(rhi_spectrum PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test)
+target_compile_definitions(rhi_spectrum PRIVATE QT_NO_KEYWORDS)
+target_compile_options(rhi_spectrum PRIVATE /W4 /utf-8)
