@@ -129,7 +129,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     direction.rotate(-100, 0);
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 
-    bool labelsReadable = true, labelsParallel = true, labelsUpright = true, verticalConsistent = true;
+    bool labelsReadable = true, labelsForward = true, verticalConsistent = true;
+    std::array<bool, 2> leftwardTextSeen{};
     QFont axesFont = QGuiApplication::font();
     axesFont.setPixelSize(13);
     int layoutsChecked = 0;
@@ -155,15 +156,18 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                                 - SurfaceAxes::project(candidate, size, QVector3D());
                             const QPointF baseline = label.transform().map(QPointF(1, 0)) - label.transform().map(QPointF());
                             const double cross = baseline.x() * axisVector.y() - baseline.y() * axisVector.x();
-                            labelsParallel = labelsParallel && std::abs(cross) < 0.0001 * QLineF(QPointF(), axisVector).length();
-                            labelsUpright = labelsUpright && label.rotation >= -90 && label.rotation <= 90 && baseline.x() >= -0.00001;
-                            verticalConsistent = verticalConsistent && (label.axis != 2 || label.rotation == -90);
+                            const double axisLength = QLineF(QPointF(), axisVector).length();
+                            labelsForward = labelsForward && std::abs(cross) < 0.0001 * axisLength
+                                && QPointF::dotProduct(baseline, axisVector) > 0.9999 * axisLength;
+                            if (label.axis < 2 && axisVector.x() < -0.1 && baseline.x() < 0)
+                                leftwardTextSeen[label.axis] = true;
+                            verticalConsistent = verticalConsistent && (label.axis != 2 || std::abs(label.rotation + 90) < 0.001);
                         }
                     }
     check("3024 layouts cover azimuth, pitch, zoom, window size and five-digit power range", layoutsChecked == 3024);
     check("rotated label footprints stay inside viewport with a gap", labelsReadable);
-    check("titles and tick baselines remain parallel to their projected axes", labelsParallel);
-    check("titles and ticks never turn upside down", labelsUpright);
+    check("titles and ticks point from the low to high value of their axes", labelsForward);
+    check("X and Y text follows leftward axes without flipping for the viewer", leftwardTextSeen[0] && leftwardTextSeen[1]);
     check("vertical Z text consistently reads bottom to top", verticalConsistent);
     SurfaceCamera pole;
     pole.rotate(0, 10000);

@@ -10,7 +10,7 @@
 #include <QVariant>
 #include <array>
 
-// 原型坐标注记：文字基线平行于宿主轴的屏幕投影，字号固定；翻转半圈避免倒字（用户定）。
+// 原型坐标注记：文字从左到右的方向跟随宿主轴的小值到大值方向，字号固定（用户定）。
 // 只画边界上的三根轴，不叠加穿过曲面的背面网格，也不参与鼠标拾取。
 namespace SurfaceAxes {
 struct Scale { QString title; double low, high; QVector<double> ticks; };
@@ -84,11 +84,8 @@ inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid
         scale.ticks = ticks(scale.low, scale.high, std::clamp(static_cast<int>(line.length() / 50), 3, 6));
         // 轴端点几乎重合时没有可读方向；不把标题和所有刻度堆在同一点。
         if (line.length() < 1) continue;
-        qreal rotation = qRadiansToDegrees(std::atan2(line.dy(), line.dx()));
-        if (rotation > 90) rotation -= 180;
-        if (rotation < -90) rotation += 180;
-        // 竖直方向统一从下往上读，避免 Z 投影的浮点尾差让文字来回翻半圈。
-        if (std::abs(line.dx()) < 0.00001 * line.length()) rotation = -90;
+        // 起点是小值、终点是大值；文字与这个有向投影同向，不随观察者自动翻正。
+        const qreal rotation = qRadiansToDegrees(std::atan2(line.dy(), line.dx()));
         QPointF outward(-1, 0);
         if (axis != 2) {
             outward = QPointF(-line.dy(), line.dx()) / line.length();
