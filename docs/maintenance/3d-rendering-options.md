@@ -1,42 +1,67 @@
-# 3D 谱图选型：接续所需的信息
+# 3D 功率谱替代 VTK：按许可与成图成本收窄候选
 
-2026-10-17 从已有研究重新整理。用途是独立接着做选型，不需要回读旧聊天。**路线未定**；这份材料区分已有观察、未验证判断和下一轮必须回答的问题，不是实施批准。
+核查日期：2026-10-17；环境：Windows / MSVC / Qt 6.11.2。Qt 内部实现以官方 `v6.11.2` 源码为准，第三方状态是本次检索快照。本轮只查资料与源码，没有安装新依赖、编写原型或测性能；**没有选定替代路线，也没有批准新 3D 底座**。本页可独立接续，不依赖旧聊天。
 
-## 要解决的问题
+**补充调查后，主比较保留 Qt Graphs Surface3D 与 QQuickRhiItem/QRhi：前者减少完整图表的开发，后者更符合 LGPL 偏好并允许控制数据通路。** Qt 3D 确有 LGPL 与 D3D11 的 Qt Quick 接入路径，但弃用状态和自建图表成本使它降为备选。第三方也并非没有 Qt Quick 图表：ChartDirector 提供 QmlChartViewer 和曲面图，不过公开路线是生成图像后显示，未确认原生 D3D 曲面后端。本次没有找到同时满足宽松许可、成熟科学曲面、原生 Qt 6 Quick 和已确认 D3D 的第三方成品；这不是整个生态不存在的证明。最终取舍应由许可与实现成本的权重决定，不能以未经实测的性能猜测代替。
 
-用户观察到迁入 QML 后 VTK 谱图出现线条、观感变差，希望评估 Direct3D。目标仍是实时功率谱曲面，须保留相机操作、坐标盒、刻度、颜色与主题适配，并与现有 Qt Quick 页面整合。依赖优先考虑 LGPL 或宽松许可；若没有合适方案，用户愿意讨论 GPLv3，尚未接受某个具体依赖。
+## 比较对象是完整谱图，实际规模尚未触及已知尺寸限制
 
-当前实现查 `include/Chart/Spec3D/Spec3DChart.h`。worker 为现有显示口径加宽到 quint64；VTK 渲染路径还会钳值、复制和构造几何，不能用“现状零拷贝”作比较基准。将来换底座要评估上游数据接口，而不只是换一个 QML 控件。
+现有数据尺寸是 **450×200、640×128、80×160、400×80**，最大一帧 90,000 点；没有已定的 4096² 需求。当前 VTK 路径包含加宽、钳值、复制和几何构造，不能用“现状零拷贝”作基准。功能基线除曲面外，还包括行列裁剪、功率钳值、固定/自动量程、颜色映射、坐标盒和刻度文字、外边缘轴与后侧网格、无翻滚旋转平移、主题、窗口尺寸变化，以及隐藏恢复和场景图重建后的数据/相机恢复。依据是项目 [Spec3DChart.h](../../include/Chart/Spec3D/Spec3DChart.h)。用户观察到的 VTK 线条根因仍未查明；更换图形 API 不自动解决几何、深度或抗锯齿问题。
 
-## 候选及已有观察
+以下成本是根据缺失功能和接入层数作出的**工程判断**，不是实测速度、代码行数或工期。许可列描述组件声明；采用时仍须锁定版本、发布方式及完整依赖清单。
 
-| 候选 | 已有研究提供的线索 | 下一轮需要确认 |
-|---|---|---|
-| Qt Graphs Surface3D | 在 6.11.2 中，以逐点 QVector3D 的行数组表达高度面；提交数组后还有整面派生数据和纹理构造 | 当前版本完整更新链、GUI/渲染线程耗时、最大尺寸、增量更新是否仍全量处理，以及对应许可 |
-| Qt Quick 3D 自建曲面 | 可考虑静态网格加 R16/R32F 高度纹理，在顶点着色器中位移 | 纹理更新成本、内存寿命、坐标文字、相机和许可；不能只比较曲面本体 |
-| QQuickRhiItem + QRhi | 有可能直接上传国耀 quint16 高度纹理；国实数据需明确转换；可复用现有 Qt Quick 外观 | D3D 后端、深度/MSAA、私有接口兼容成本、宽线和刻度文字的实际实现量 |
-| Qt 3D 与第三方库 | 补充调查中断，没有完成有效筛选 | 是否活跃维护、Windows/Qt Quick 集成、Direct3D、许可、实时高度场入口和可交付成本 |
-| 其他 Qt Quick 渲染接入方式 | 曾讨论 QSGRenderNode/自定义材质，但“不能处理遮挡”等排除理由未在本次重新验证 | 按具体接口、渲染阶段和深度缓冲能力查证，不以旧助手一句判断永久排除 |
+| 候选与位置 | 许可 | Direct3D 与 Qt Quick 接入 | 实时更新通路 | 完整图表实现成本 |
+|---|---|---|---|---|
+| **Graphs Surface3D：主比较** | 商业或 GPLv3 | 原生 Quick 图表，经 Quick 3D 支持 D3D11/12 | 点阵转 QVector3D；脏更新重做当前显示区域的派生数据与高度纹理 | **最低**；轴、标签、相机、主题已有，仍须匹配现有细节 |
+| **QQuickRhiItem + QRhi：主比较** | Quick/Gui 有 LGPLv3 选项 | 原生 Quick Item；与窗口共用 D3D11/12 RHI | 可控制高度格式、上传范围与缓冲寿命，仍有传递/同步成本 | **高**；自建图表与管线，承担 QRhi 版本兼容 |
+| Quick 3D 自建：条件保留 | 商业或 GPLv3 | 原生 Quick 3D 场景，D3D11/12 | 静态网格＋高度纹理；TextureData 整块复制/上传 | 中至高；省场景底座，仍自建轴、刻度与交互规则 |
+| Qt 3D：条件保留 | LGPLv3 可选 | Scene3D 有 RHI/D3D11 路径；D3D12 未确认 | 可局部更新；有前后端同步与阻塞帧处理 | 高；无完整图表；自 6.8 弃用 |
+| ChartDirector：商业成图备选 | 商业专有 | QmlChartViewer 显示生成图像；未确认原生 D3D | 重绘成图、图像传递与显示；内部成本未知 | 图表本体低；需接受图像路线并验证刷新/交互 |
+| bgfx / Diligent：底层备选 | BSD-2-Clause / Apache-2.0 | 引擎支持 D3D11/12；未确认现成 Qt 6 Quick 组件 | 动态缓冲、区域纹理更新；自行接入 Qt 时序 | 很高；图表之外还要维护引擎与 Quick 互操作 |
+| Ogre：低优先级底层备选 | MIT | 已确认 D3D11；官方 Qt 接入以 QWindow 为核心 | 本轮未完整追踪动态曲面上传 | 很高；仍需 Quick 接入与科学图表 |
+| Plotly.js + WebEngine：网页备选 | Plotly MIT；宿主与 Chromium 依赖另核 | QML WebEngineView；WebGL 可经 ANGLE 到 D3D11 | C++→网页→图表→WebGL；默认 WebChannel 有 JSON/异步边界 | 图表本体低；增加浏览器、传输与部署成本 |
+| SciChart / LightningChart：商业备选 | 商业专有，按 .NET/JS 产品核实 | .NET 有 DirectX 但不是 Quick 控件；JS 是 WebGL | 有实时高度场接口；跨宿主传输仍须设计 | 图表本体低；托管宿主或网页桥接成本明显 |
 
-上述许可线索不是法律结论。实际引入版本、头文件、许可证文本和发布方式需在做决定时核实。
+Graphs 经 Quick 3D 使用 RHI，Quick 3D 与 QQuickRhiItem 均支持 D3D11/12；QQuickRhiItem 使用所在窗口的同一后端，不能让同窗一个 Item 走 D3D、另一个仍走 OpenGL。([Quick 3D 后端](https://doc.qt.io/qt-6.11/qtquick3d-requirements.html)、[QQuickRhiItem](https://doc.qt.io/qt-6.11/qquickrhiitem.html#details))
 
-## 数据交换需要分成两层看
+Graphs 与 Quick 3D 是 GPLv3/商业许可，不能套用基础 Qt Quick 的 LGPL。QQuickRhiItem 是公开类，QRhi 则不保证源码/二进制兼容，需链接 `GuiPrivate`；**Private 不等于 GPL-only**。Shader Tools 也要分开看：6.11.2 的 QShaderBaker 库有 LGPLv3 选项，构建工具 qsb 为 GPLv3 加 Qt 例外或商业许可，不能仅凭构建时用 qsb 就断言应用必须 GPL。([Graphs](https://doc.qt.io/qt-6.11/qtgraphs-index.html#licenses-and-attributions)、[Quick 3D](https://doc.qt.io/qt-6.11/qtquick3d-index.html#licenses-and-attributions)、[QQuickRhiItem 许可](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/quick/items/qquickrhiitem.h#L1-L3)、[QRhi 契约](https://doc.qt.io/qt-6.11/qrhi.html#details)、[Baker](https://github.com/qt/qtshadertools/blob/v6.11.2/src/shadertools/qshaderbaker.h#L1-L3)、[qsb](https://github.com/qt/qtshadertools/blob/v6.11.2/tools/qsb/qsb.cpp#L1-L3))
 
-已有 Qt 6.11.2 研究区分了“把数组交给 series”与“库随后把曲面上传给 GPU”。外层容器是隐式共享值，并不意味着下游没有复制或 GUI 线程工作。
+## Qt 3D 有真实 D3D11 接入，第三方没有消除集成代价
 
-当使用 QVector3D 行数组时，单缓冲下一帧写入可能触发逐行 COW；双缓冲可避免这一交接成本。并行填值前应先在单线程取好各行写指针，避免并行区触发容器 detach。但即使交接成功，库内部仍可能执行自动量程扫描、归一化、派生数组、字节缓冲和纹理上传。
+**Qt 3D 的更正是“可走 D3D11，但不宜作为新开发的默认答案”。** Scene3D RHI 复用 Quick 窗口的 QRhi，创建独立颜色/深度目标后纹理合成；只支持名为 FBO 的模式，Underlay 有断言限制，FBO 在此不表示只能 OpenGL。6.11.2 有 D3D11 创建与 HLSL 生成分支，相关判断未覆盖 D3D12，不能从 QRhi 的能力外推 Qt 3D 已支持 D3D12。官方自 6.8 起不建议新代码采用 Qt 3D，同时明确 KDAB 仍维护严重错误和安全修复，不能写成无人维护。([RHI 合成](https://github.com/qt/qt3d/blob/v6.11.2/src/quick3d/quick3dscene3d/scene3drenderer.cpp#L391-L504)、[shader 分支](https://github.com/qt/qt3d/blob/v6.11.2/src/plugins/renderers/rhi/graphicshelpers/submissioncontext.cpp#L1440-L1470)、[许可](https://doc.qt.io/qt-6.11/qt3d-index.html#licenses-and-attributions)、[维护政策](https://doc.qt.io/qt-6.8/whatsnew68.html#qt-3d-module))
 
-旧研究在 6.11.2 中观察到每点多份派生数据、RGBA32F 上传与行列 4096 限制，并认为 setRow 等更新入口仍可能重做整面。**这些是待复核的版本观察**，不据此排除未来版本。过去的毫秒估计、代码行数和“几周完成”没有作为本项目验收承诺保留。
+日后验证须显式指定 `QT3D_RENDERER=rhi` 并检查 Quick 实际为 D3D11：文档对默认后端有矛盾，6.11.2 加载器无环境变量时选择 OpenGL。Qt 3D 有相机和文字积木，没有科学坐标轴系统；多线程 jobs 也不等于 GUI 无等待，Scene3D 在主线程调用的 `processFrame()` 明确阻塞。([默认选择](https://github.com/qt/qt3d/blob/v6.11.2/src/render/frontend/qrenderaspect.cpp#L899-L910)、[帧处理](https://github.com/qt/qt3d/blob/v6.11.2/src/quick3d/quick3dscene3d/scene3ditem.cpp#L447-L478))
 
-QRhi 路线可尝试由顶点编号计算网格位置，再从高度纹理读值，减少反复构造顶点缓冲。真正的工作范围还包括坐标盒、刻度文字、宽线、主题、相机、窗口缩放、隐藏页恢复和数据寿命；不能以“画出一片曲面”代表已经替换现有图表。
+**ChartDirector** 是本次补到的成品例外：确有 Qt Quick 控件与包含轴、色标、视角的 SurfaceChart，旋转示例通过改变视角重生成图像。它可在接受商业许可与图像交付时保留；没有内部源码证据，不能进一步断言全部计算都在 CPU。下载页为 C++ 7.2，部分 API 文档仍标 7.1，采用前须对齐版本。([QML 控件](https://www.advsofteng.com/doc/cdcppdoc/QmlChartViewer.htm)、[交互曲面](https://download.advsofteng.com/tutorials/interactive_surface_chart/interactive_surface_chart.html)、[许可](https://www.advsofteng.com/doc/cdcppdoc/license.htm)、[下载](https://www.advsofteng.com/download.html))
 
-可评估复用：Spec3DChart 的 QObject 外观、ChartTicks、ChartColor、ColorMap 控制点，以及 2D 底座对主题和几何/文字层的分工。是否复用与如何划界，由选型和原型结果决定。
+bgfx、Diligent、Ogre 是仍在更新的宽松许可渲染底座。Diligent 可附着现有 D3D11 device/context，但没有替项目处理 Quick 的线程、合成、纹理寿命和重建。对一张规则高度面，尚无证据显示增加一个引擎比 Qt 自带 QRhi 更省完整图表开发。([bgfx 能力](https://bkaradzic.github.io/bgfx/overview.html)、[bgfx 许可](https://github.com/bkaradzic/bgfx)、[Diligent](https://github.com/DiligentGraphics/DiligentEngine)、[附着接口](https://github.com/DiligentGraphics/DiligentCore/blob/master/Graphics/GraphicsEngineD3D11/interface/EngineFactoryD3D11.h)、[Ogre](https://github.com/OGRECave/ogre)、[其 Qt 接入](https://github.com/OGRECave/ogre/blob/master/Components/Bites/src/OgreApplicationContextQt.cpp))
 
-## 接续顺序与完成条件
+Plotly.js 能减少图表本体工作，却增加 WebEngine 进程、C++→网页数据传输和网页内更新；ANGLE 支持 D3D11，不保证具体 WebEngine 实例一定使用它。SciChart/LightningChart 的 .NET 产品有 DirectX 图表，JS 产品有 WebGL 高度场：前者引入托管宿主，后者保留网页边界，都不是当前已确认的原生 Qt Quick C++ 曲面控件。([Plotly 许可](https://github.com/plotly/plotly.js)、[更新 API](https://plotly.com/javascript/plotlyjs-function-reference/)、[WebEngine 架构](https://doc.qt.io/qt-6.11/qtwebengine-overview.html)、[WebChannel](https://doc.qt.io/qt-6.11/qtwebchannel-javascript.html)、[ANGLE](https://chromium.googlesource.com/angle/angle/+/main/README.md)、[SciChart 产品](https://www.scichart.com/frequently-asked-questions/getting-started/)、[LightningChart View3D](https://lightningchart.com/net-charts/docs/beginners%20guide/View3D-series/3d_chart/))
 
-1. 盘点当前版本的本机模块，补齐 Qt 3D 和第三方候选；查官方资料/源码，不查旧聊天。
-2. 用同一组问题比较：许可、Qt Quick 集成、D3D、帧格式、复制次数与所在线程、内存、相机/刻度功能、依赖体积和维护成本。
-3. 将实测与推测分开，说明候选缺项，由用户决定要不要以及为哪条路线做原型。
-4. 原型再用实际设备尺寸和未来需求验证耗时、线程阻塞和观感；不要把历史 4096² 估计当已存在的用户性能要求。
+退出本轮 D3D＋Quick 主名单的有：**QwtPlot3D**（zlib 式许可，所查 Qt 6 分支仍依赖 OpenGLWidgets/GLU）、**QPlot3D**（LGPL-3.0 的 OpenGL 曲线 Widget，未确认所需曲面/Quick 能力）、**QtQuickPlotScene**（MIT，现有功能证据为二维），以及 **Qt Data Visualization**（商业/GPLv3、OpenGL，自 6.10 弃用）。([QwtPlot3D 构建](https://github.com/SciDAVis/qwtplot3d/blob/b2655743d30ed3185f3c0e2626b33a1d29655216/CMakeLists.txt)、[其许可](https://github.com/SciDAVis/qwtplot3d/blob/b2655743d30ed3185f3c0e2626b33a1d29655216/LICENSE)、[QPlot3D](https://github.com/pstrom77/QPlot3D)、[QtQuickPlotScene](https://github.com/pwuertz/QtQuickPlotScene)、[Data Visualization](https://doc.qt.io/qt-6.11/qtdatavisualization-index.html))
 
-历史停点只说明选型尚未完成。继续工作不需要保留原始工作流、聊天、缓存源码或旧助手账户。
+## 更新开销已经能定位，快慢仍需按真实帧率验证
+
+**Graphs 的行更新入口不承诺只更新一行 GPU 纹理。** 6.11.2 数据变脏后，`updateModel` 遍历当前 `sampleSpace`，归一化并重建高度数组和 CPU `SurfaceVertex`，再复制成 RGBA32F 字节。只改一行也走这段整面派生，但“整面”是显示区域，不必等于原始完整矩阵。GPU 顶点/索引设置另受 `m_isIndexDirty` 控制，不能说每帧必重建全部 GPU 几何。自动量程扫描也有条件：三轴固定可避开。每边 4096 的常量确实存在，但只属于此版本 Surface 实现，当前尺寸远未触及。([派生与限制](https://github.com/qt/qtgraphs/blob/v6.11.2/src/graphs3d/qml/qquickgraphssurface.cpp#L1536-L1716)、[几何分支](https://github.com/qt/qtgraphs/blob/v6.11.2/src/graphs3d/qml/qquickgraphssurface.cpp#L1718-L1768)、[量程入口](https://github.com/qt/qtgraphs/blob/v6.11.2/src/graphs3d/qml/qquickgraphssurface.cpp#L438-L467))
+
+外层数组共享、双缓冲只能改善交接与写时分离，不能取消内部派生。Graphs 的 `beforeSynchronizing` 连接未指定 DirectConnection，不能凭函数名把转换全算到渲染线程；目标应用还要分段测 GUI 工作、同步等待和提交。**现有证据不足以认定 90,000 点使 Graphs 不可用。** ([连接源码](https://github.com/qt/qtgraphs/blob/v6.11.2/src/graphs3d/qml/qquickgraphsitem.cpp#L6758-L6786)、[连接线程规则](https://doc.qt.io/qt-6.11/qt.html#ConnectionType-enum))
+
+Quick 3D 自定义高度纹理能去掉 Graphs 的通用图表派生，却不是零拷贝：TextureData 外层共享 QByteArray 后，BufferManager 仍复制整块字节并提交整幅纹理；同尺寸 GPU 纹理可复用，公开入口没有区域更新参数。Qt 3D 有缓冲/纹理局部更新，但维护前后端 CPU 状态和更新队列，也不能固定宣称每帧只复制一次。([Quick 3D 复制/上传](https://github.com/qt/qtquick3d/blob/v6.11.2/src/runtimerender/resourcemanager/qssgrenderbuffermanager.cpp#L1134-L1170)、[Qt 3D 缓冲同步](https://github.com/qt/qt3d/blob/v6.11.2/src/render/geometry/buffer.cpp#L61-L110)、[纹理更新](https://github.com/qt/qt3d/blob/v6.11.2/src/render/texture/qabstracttexture.cpp#L1082-L1088))
+
+QRhi 可控制格式与局部上传，仍有 CPU/GPU 传递：指针版描述复制字节，QByteArray 版共享也不保证后端没有 staging。`synchronize()` 运行时 GUI 被阻塞，应只作短交接。R16 是 **UNORM**，不是整数 shader load；R16F 不能精确保留全部 16 位整数。若保留现有 quint64 显示口，仍须转换、归一化或拆通道；普通 float 也不能精确保留全部 64 位整数，原始算法/落盘精度应另行保留。([上传契约](https://doc.qt.io/qt-6.11/qrhitexturesubresourceuploaddescription.html#details)、[同步](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html#synchronize)、[格式](https://doc.qt.io/qt-6.11/qrhitexture.html#Format-enum)、[D3D11 映射](https://github.com/qt/qtbase/blob/v6.11.2/src/gui/rhi/qrhid3d11.cpp#L1662-L1695))
+
+格式乘法给出量级：90,000 点的 R16 为 **180,000 字节**、R32F 为 **360,000 字节**、Graphs RGBA32F 高度为 **1,440,000 字节**。这不含点阵、几何、颜色、上传缓存，不是总内存或耗时。本项目当前整谱到达，局部更新 API 也不能减少全部变化的数据；应测“处理链产生帧→图表可见”，不能只测 setter 返回时间。
+
+## 自建路线的主要工作是图表规则和资源生命周期
+
+Graphs 已有三轴、标签、主题、相机、网格、曲面/wireframe 和 MSAA，因此成图成本最低；仍须验证钳值形成平顶而非剔除、外边缘轴、无翻滚手感和状态恢复。Quick 3D、Qt 3D 的相机/文字对象只能减少底层工作，刻度、标签朝向、遮挡与碰撞规则仍由项目承担。([Surface3D](https://doc.qt.io/qt-6.11/qml-qtgraphs-surface3d.html)、[Quick 3D 相机](https://doc.qt.io/qt-6.11/qml-qtquick3d-helpers-orbitcameracontroller.html)、[Qt 3D 文字](https://doc.qt.io/qt-6.11/qt3dextras-qtext2dentity.html))
+
+QQuickRhiItem 已管理颜色目标、默认深度/模板与 MSAA resolve，不必从零写这些设施；坐标盒、刻度、相机和数据恢复则须自建。D3D11/12 的 QRhi 不支持硬件宽线，粗轴要展开为三角形等几何。叠加 QML Text 可得到清晰文字，却不与离屏曲面共享深度，须定义前后侧、隐藏与碰撞规则；尺寸改变和资源失效也要重建。([自动目标](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html#initialize)、[MSAA](https://doc.qt.io/qt-6.11/qquickrhiitem.html#sampleCount-prop)、[WideLines](https://doc.qt.io/qt-6.11/qrhi.html#Feature-enum))
+
+其他接入没有消除这些工作：QSGRenderNode 共用主 pass，官方定位偏 2D/2.5D，真 3D 深度写入与 Quick 堆叠受约束；自定义 QSG 材质也不是独立 3D 引擎。QQuickFramebufferObject 仅支持 OpenGL。原生 D3D11/12 离屏纹理可以交给 Quick，但增加设备/同步管理，NativeInterface 也不保证跨版本兼容。因此暂不优先于 QQuickRhiItem，这是接口职责判断，不是速度结论。([接入比较](https://doc.qt.io/qt-6.11/qtquick-scenegraph-customrendernode-example.html)、[QQuickFramebufferObject](https://doc.qt.io/qt-6.11/qquickframebufferobject.html#details)、[原生纹理](https://doc.qt.io/qt-6.11/qnativeinterface-qsgd3d11texture.html#fromNative)、[兼容边界](https://doc.qt.io/qt-6.11/native-interfaces.html#source-and-binary-compatibility))
+
+## 下一步先确定许可权重，再批准有范围的验证
+
+**若 LGPL/宽松许可仍是首要条件，优先评估 QQuickRhiItem/QRhi 的完整实现范围；若接受 GPLv3 或商业许可并优先减少维护，先把 Graphs 作为成图基线。** Quick 3D 应在明确 Graphs 某项功能或数据通路不足后提升优先级，否则同样承担 GPL/商业许可却额外自建图表。Qt 3D 暂无足以抵偿弃用及同步复杂度的优势证据。第三方则须先接受商业图像、浏览器、托管宿主或额外引擎条件。这是推荐顺序，不是用户裁定。
+
+资料已经回答许可、后端路径与功能缺口。剩余问题集中到验收边界：目标刷新率、允许延迟、未来尺寸及是否丢弃过时显示帧；真实值域下的显示精度；曲面法线、线条、文字与交互观感；窗口、DPI、隐藏恢复与资源重建。获准后，在同一设备分开测 CPU 转换、GUI 阻塞、上传、GPU 绘制与内存，再看端到端效果；VTK 现象保留为对照，防止重复同一问题。用户确定优先级或批准验证范围前，维持现有代码，不进入实现。
