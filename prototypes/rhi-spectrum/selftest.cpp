@@ -129,20 +129,42 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     direction.rotate(-100, 0);
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 
-    bool labelsReadable = true;
+    bool labelsReadable = true, labelsParallel = true, labelsUpright = true, verticalConsistent = true;
     QFont axesFont = QGuiApplication::font();
     axesFont.setPixelSize(13);
-    for (int yaw = -180; yaw < 180; yaw += 30) {
-        SurfaceCamera candidate;
-        candidate.yaw = static_cast<float>(yaw);
-        const auto axes = SurfaceAxes::layout(candidate, QSizeF(800, 400), {}, 30, 100, axesFont);
-        for (qsizetype i = 0; i < axes.labels.size(); ++i) {
-            labelsReadable = labelsReadable && QRectF(0, 0, 800, 400).contains(axes.labels[i].bounds);
-            for (qsizetype j = i + 1; j < axes.labels.size(); ++j)
-                labelsReadable = labelsReadable && !axes.labels[i].bounds.intersects(axes.labels[j].bounds);
-        }
-    }
-    check("axis labels remain inside viewport and do not overlap across azimuths", labelsReadable);
+    int layoutsChecked = 0;
+    const std::array<QVector3D, 3> directions{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    for (int yaw = -180; yaw < 180; yaw += 15)
+        for (const float pitch : {-85.0f, -35.0f, -1.0f, 0.0f, 1.0f, 35.0f, 85.0f})
+            for (const QSizeF size : {QSizeF(320, 200), QSizeF(800, 400), QSizeF(1100, 620)})
+                for (const float zoom : {0.4f, 1.0f, 4.0f})
+                    for (const auto range : {std::pair{30.0, 100.0}, std::pair{0.0, 65535.0}}) {
+                        SurfaceCamera candidate;
+                        candidate.yaw = static_cast<float>(yaw);
+                        candidate.pitch = pitch;
+                        candidate.zoom = zoom;
+                        const auto axes = SurfaceAxes::layout(candidate, size, {}, range.first, range.second, axesFont);
+                        ++layoutsChecked;
+                        for (qsizetype i = 0; i < axes.labels.size(); ++i) {
+                            const auto &label = axes.labels[i];
+                            const auto footprint = label.footprint();
+                            labelsReadable = labelsReadable && QRectF(QPointF(), size).contains(footprint.boundingRect());
+                            for (qsizetype j = i + 1; j < axes.labels.size(); ++j)
+                                labelsReadable = labelsReadable && !label.footprint(2).intersects(axes.labels[j].footprint());
+                            const QPointF axisVector = SurfaceAxes::project(candidate, size, directions[label.axis])
+                                - SurfaceAxes::project(candidate, size, QVector3D());
+                            const QPointF baseline = label.transform().map(QPointF(1, 0)) - label.transform().map(QPointF());
+                            const double cross = baseline.x() * axisVector.y() - baseline.y() * axisVector.x();
+                            labelsParallel = labelsParallel && std::abs(cross) < 0.0001 * QLineF(QPointF(), axisVector).length();
+                            labelsUpright = labelsUpright && label.rotation >= -90 && label.rotation <= 90 && baseline.x() >= -0.00001;
+                            verticalConsistent = verticalConsistent && (label.axis != 2 || label.rotation == -90);
+                        }
+                    }
+    check("3024 layouts cover azimuth, pitch, zoom, window size and five-digit power range", layoutsChecked == 3024);
+    check("rotated label footprints stay inside viewport with a gap", labelsReadable);
+    check("titles and tick baselines remain parallel to their projected axes", labelsParallel);
+    check("titles and ticks never turn upside down", labelsUpright);
+    check("vertical Z text consistently reads bottom to top", verticalConsistent);
     SurfaceCamera pole;
     pole.rotate(0, 10000);
     pole.scale(10000);
@@ -246,6 +268,15 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("streaming hide/show resumes latest only", ready() && controller->preparedCount() == streamHiddenPrepared + 1
         && stats->sourceFrame.load() == controller->receivedCount());
     window->resize(1120, 760);
+    surface->resetCamera();
+    controller->setRange(0, 65535);
+    grab(QStringLiteral("09-five-digit-labels"));
+    const QPoint rearStart = surface->mapToScene(QPointF(surface->width() / 2, surface->height() / 2)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, rearStart);
+    QTest::mouseMove(window, rearStart + QPoint(420, 0), 30);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, rearStart + QPoint(420, 0));
+    controller->setRange(30, 100);
+    grab(QStringLiteral("10-opposite-view"));
     surface->resetCamera();
     controller->setRange(30, 100);
     QTest::qWait(150);

@@ -4,15 +4,31 @@
 #include <QGuiApplication>
 #include <QLineF>
 #include <QPainter>
+#include <QPolygonF>
 #include <QQuickPaintedItem>
+#include <QTransform>
 #include <QVariant>
 #include <array>
 
-// 原型坐标注记：与曲面共用相机/世界尺寸，文字保持屏幕正向。
+// 原型坐标注记：文字基线平行于宿主轴的屏幕投影，字号固定；翻转半圈避免倒字（用户定）。
 // 只画边界上的三根轴，不叠加穿过曲面的背面网格，也不参与鼠标拾取。
 namespace SurfaceAxes {
 struct Scale { QString title; double low, high; QVector<double> ticks; };
-struct Label { QString text; QRectF bounds; int axis; bool title; };
+struct Label {
+    QString text;
+    QPointF center;
+    QSizeF size;
+    qreal rotation;
+    int axis;
+    bool title;
+
+    QRectF localBounds() const { return {QPointF(-size.width() / 2, -size.height() / 2), size}; }
+    QTransform transform() const { return QTransform().translate(center.x(), center.y()).rotate(rotation); }
+    QPolygonF footprint(qreal padding = 0) const
+    {
+        return transform().map(QPolygonF(localBounds().adjusted(-padding, -padding, padding, padding)));
+    }
+};
 struct Frame { QVector<QLineF> lines; QVector<Label> labels; QVector<Scale> scales; };
 
 inline QPointF project(const SurfaceCamera &camera, const QSizeF &size, const QVector3D &world)
@@ -66,16 +82,23 @@ inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid
         frame.lines.append(line);
         auto &scale = frame.scales[axis];
         scale.ticks = ticks(scale.low, scale.high, std::clamp(static_cast<int>(line.length() / 50), 3, 6));
+        // 轴端点几乎重合时没有可读方向；不把标题和所有刻度堆在同一点。
+        if (line.length() < 1) continue;
+        qreal rotation = qRadiansToDegrees(std::atan2(line.dy(), line.dx()));
+        if (rotation > 90) rotation -= 180;
+        if (rotation < -90) rotation += 180;
+        // 竖直方向统一从下往上读，避免 Z 投影的浮点尾差让文字来回翻半圈。
+        if (std::abs(line.dx()) < 0.00001 * line.length()) rotation = -90;
         QPointF outward(-1, 0);
-        if (axis != 2 && line.length() > 0.001) {
+        if (axis != 2) {
             outward = QPointF(-line.dy(), line.dx()) / line.length();
             if (QPointF::dotProduct(outward, line.center() - screen({0, 0, 0})) < 0) outward = -outward;
         }
         const auto label = [&](const QString &text, const QPointF &anchor, double offset, bool title) {
             const QSizeF textSize(metrics.horizontalAdvance(text) + 6, metrics.height() + 2);
-            const double support = (std::abs(outward.x()) * textSize.width() + std::abs(outward.y()) * textSize.height()) / 2;
-            const QPointF center = anchor + outward * (offset + support);
-            return Label{text, QRectF(center - QPointF(textSize.width()/2, textSize.height()/2), textSize), axis, title};
+            // 文字沿轴，法向占用只取字高，与数字位数无关。
+            const QPointF center = anchor + outward * (offset + textSize.height() / 2);
+            return Label{text, center, textSize, rotation, axis, title};
         };
         double tickOutreach = 0;
         for (qsizetype i = 0; i < scale.ticks.size(); ++i) {
@@ -84,7 +107,7 @@ inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid
             const QPointF anchor = screen(start[axis] + (end[axis] - start[axis]) * fraction);
             frame.lines.append(QLineF(anchor, anchor + outward * 5));
             const auto text = label(QString::number(value, 'f', 0), anchor, 12, false);
-            tickOutreach = std::max(tickOutreach, std::abs(outward.x()) * text.bounds.width() + std::abs(outward.y()) * text.bounds.height());
+            tickOutreach = std::max(tickOutreach, text.size.height());
             (i == 0 || i + 1 == scale.ticks.size() ? endpoints : interiors).append(text);
         }
         titles.append(label(scale.title, line.center(), 18 + tickOutreach, true));
@@ -92,10 +115,12 @@ inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid
     // 先保证轴名与端点，再放中间刻度；视线沿某根轴或大幅缩放时不强塞重叠/越界文字。
     const auto place = [&](const QVector<Label> &candidates) {
         for (const auto &candidate : candidates) {
-            if (!viewport.contains(candidate.bounds)) continue;
+            if (!viewport.contains(candidate.footprint().boundingRect())) continue;
+            // 用转过的矩形判断相交；其屏幕包围盒在斜轴上会大得多，容易误删可读刻度。
+            const auto padded = candidate.footprint(3);
             bool overlaps = false;
             for (const auto &placed : frame.labels)
-                overlaps = overlaps || candidate.bounds.adjusted(-3, -2, 3, 2).intersects(placed.bounds);
+                overlaps = overlaps || padded.intersects(placed.footprint());
             if (!overlaps) frame.labels.append(candidate);
         }
     };
@@ -142,8 +167,11 @@ public:
         painter->setPen(QPen(foreground_, 1.2));
         for (const auto &line : frame_.lines) painter->drawLine(line);
         for (const auto &label : frame_.labels) {
-            painter->fillRect(label.bounds, background_);
-            painter->drawText(label.bounds, Qt::AlignCenter, label.text);
+            painter->save();
+            painter->setWorldTransform(label.transform(), true);
+            painter->fillRect(label.localBounds(), background_);
+            painter->drawText(label.localBounds(), Qt::AlignCenter, label.text);
+            painter->restore();
         }
     }
 private:
