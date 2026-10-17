@@ -4,8 +4,6 @@
 #include <utility>
 #include <QVector>
 #include <QtGlobal>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
 
 #include "Algorithm/Wind/GaussFit.h"
 
@@ -21,8 +19,7 @@
 // 由调用方传入，与哪张卡、几个通道无关。两张卡的 worker（HfnlWorker / LidarQWorker）用的是
 // 同一份，故与 GaussFit / WindProfile 并列住算法层，而不是在每个型号夹里各放一份数值代码。
 //
-// 谱的元素类型是 quint64（vtkUnsignedLongLongArray）：那是**显示口径**——Spec3DChart 硬
-// 绑此类型，故各卡的谱在进图之前都已加宽到它，本例程遂与它同型，免去第二次转换。
+// 谱统一是 double 列表；算法不依赖图形库，也不把小数高度转回计数。
 // ============================================================
 namespace RadialWind
 {
@@ -35,18 +32,18 @@ struct Result
 
 // spec 行主序 rows × cols；slope/intercept 为频率 bin → 风速（m/s）的线性换算。
 [[nodiscard]] inline Result
-Calc(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
+Calc(const QVector<double> &spec,
      const int rows, const int cols, const double slope, const double intercept)
 {
-    const quint64 *buf = spec->GetPointer(0);
+    const double *const buf = spec.constData();
     QVector<double> ws(rows);
     QVector<double> cnr(rows);
     double *const wsOut = ws.data();   // 循环前取写指针：detach 检查一次在此，omp 体内零 COW 判
-    double *const cnrOut = cnr.data(); // （对仗各卡 extract* 的 GetPointer(0) 范式）
+    double *const cnrOut = cnr.data(); // （各卡提取谱时也只在循环前取一次 data）
 #pragma omp parallel for
     for (int row = 0; row < rows; ++row)
     {
-        const quint64 *rowBuf = buf + row * cols;
+        const double *rowBuf = buf + row * cols;
         const GaussFit::Params p = GaussFit(rowBuf, cols).params; // 构造即拟合，取参数
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * cols;

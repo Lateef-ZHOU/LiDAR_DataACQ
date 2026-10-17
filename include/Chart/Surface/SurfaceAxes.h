@@ -138,7 +138,7 @@ inline QVector<double> ticks(double low, double high, int target)
     const double rough = (high - low) / std::max(2, target);
     const double magnitude = std::pow(10.0, std::floor(std::log10(rough)));
     const double normalized = rough / magnitude;
-    const double step = std::max(1.0, magnitude * (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10));
+    const double step = magnitude * (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10);
     const double first = std::ceil(low / step);
     for (int i = 0; i < 16; ++i) {
         const double value = (first + i) * step;
@@ -179,7 +179,7 @@ inline Scene makeScene(const Projection &projection, SurfaceGrid grid, double zM
             const float fraction = static_cast<float>((value - scale.low) / (scale.high - scale.low));
             const QVector3D anchor = placement.start + (placement.end - placement.start) * fraction;
             scene.lines.append({anchor, anchor + down * 5});
-            const auto text = label(QString::number(value, 'f', 0), anchor, 12, false);
+            const auto text = label(QString::number(value, 'g', 12), anchor, 12, false);
             tickOutreach = std::max(tickOutreach, text.size.height());
             (i == 0 || i + 1 == scale.ticks.size() ? endpoints : interiors).append(text);
         }

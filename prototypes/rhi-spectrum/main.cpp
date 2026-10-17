@@ -1,4 +1,5 @@
-#include "SurfaceController.h"
+#include "Chart/Surface/SurfaceChart.h"
+#include "DemoSource.h"
 #include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -25,9 +26,13 @@ int main(int argc, char **argv)
     }
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
     // 规格在实例化时传入；QML 只展示该实例，不持有第二份行列配置。
-    SurfaceController controller(grid);
+    SurfaceChart controller(grid.rows, grid.columns, 1.0e13);
+    controller.setRange(0, 220);
+    DemoSource demo(grid);
+    QObject::connect(&demo, &DemoSource::frameReady, &controller, &SurfaceChart::updateSpectrum);
+    demo.generateFrame();
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{QStringLiteral("control"), QVariant::fromValue(&controller)}});
+    engine.setInitialProperties({{QStringLiteral("control"), QVariant::fromValue(&controller)}, {QStringLiteral("demo"), QVariant::fromValue(&demo)}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(2); }, Qt::QueuedConnection);
     engine.loadFromModule("RhiPrototype", "Main");
     if (engine.rootObjects().isEmpty())
@@ -41,5 +46,9 @@ int main(int argc, char **argv)
             app.exit(runSelfTest(window, outputDirectory));
         });
     }
-    return app.exec();
+    const int result = app.exec();
+    // C++ 独持 Item；先摘还，再由 engine 拆 QML 树。
+    controller.item()->setParentItem(nullptr);
+    controller.item()->setParent(nullptr);
+    return result;
 }

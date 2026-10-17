@@ -1,0 +1,86 @@
+#pragma once
+#include "Device/DAQ/Hfnl/HfnlWorker.h"
+#include "Device/DAQ/LidarQ/LidarQWorker.h"
+#include "Device/DAQ/Sim/SimCardWorker.h"
+#include <QtTest/QTest>
+#include <cstring>
+
+// 从公开收集器/worker 入口进真实报文布局，检查容器迁移没有改变解包、反演与文件格式。
+template<class Check>
+void checkSpectrumData(const QDir &output, Check check)
+{
+    const auto at = std::chrono::system_clock::now();
+    HfnlWorker hfnl;
+    QVector<double> hom, cdl;
+    QObject::connect(&hfnl, &HfnlWorker::homSpecReady, &hfnl, [&](QVector<double> data) { hom = std::move(data); });
+    QObject::connect(&hfnl, &HfnlWorker::cdlSpecReady, &hfnl, [&](QVector<double> data) { cdl = std::move(data); });
+    QByteArray frame(HfnlConfig::allSpecByte, '\0');
+    const auto put = [&](int index, quint64 value) {
+        const quint64 big = qToBigEndian(value);
+        std::memcpy(frame.data() + index * sizeof(big), &big, sizeof(big));
+    };
+    put(0, (quint64(1) << 20 << 21) | (quint64(1) << 20)); // I=Q=-2^20
+    put(1, (quint64(0x1fffff) << 21) | 2); // I=-1, Q=2
+    put(HfnlConfig::cdlSpecElementIndex, 0xffffffffffffffffULL); // 有效载荷为低 42 位
+    put(HfnlConfig::cdlSpecElementIndex + HfnlConfig::cdlSpecElement - 1, 7);
+    auto collector = std::make_shared<HfnlCollector>(1);
+    collector->feed(frame, at);
+    hfnl(collector, std::nullopt, std::nullopt, {}, false);
+    check("HOM signed IQ powers remain exact doubles", hom.size() == 80 * 160
+        && hom[0] == 2199023255552.0 && hom[1] == 5 && hom.back() == 0);
+    check("CDL payload mask and row-major tail remain exact doubles", cdl.size() == 400 * 80
+        && cdl[0] == 4398046511103.0 && cdl[1] == 0 && cdl.back() == 7);
+
+    for (const auto &geo : {LidarQGeometry::Geo450x200, LidarQGeometry::Geo640x128}) {
+        QVector<quint16> words(geo.row * geo.col);
+        QVector<double> expected(words.size());
+        for (qsizetype i = 0; i < words.size(); ++i) {
+            words[i] = static_cast<quint16>(i % 65536);
+            expected[i] = words[i];
+        }
+        auto c = std::make_shared<LidarQCollector>(geo);
+        for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
+            QByteArray packet(geo.packetSize, '\0');
+            std::memcpy(packet.data(), LidarQConfig::HeaderSign, 4);
+            qToBigEndian<quint16>(1, packet.data() + LidarQConfig::FrameIdOffset);
+            qToBigEndian<quint16>(static_cast<quint16>(index), packet.data() + LidarQConfig::PacketIndexOffset);
+            std::memcpy(packet.data() + LidarQConfig::HeaderSize,
+                reinterpret_cast<const char *>(words.constData()) + (index - 1) * geo.bytesPerPacket(), geo.bytesPerPacket());
+            c->feed(packet, at);
+        }
+        LidarQWorker worker(geo);
+        QVector<double> actual;
+        QObject::connect(&worker, &LidarQWorker::specReady, &worker, [&](QVector<double> data) { actual = std::move(data); });
+        worker(c, std::nullopt, std::nullopt, {}, false);
+        check(qPrintable(QString("LidarQ %1x%2 packet stream becomes exact double list").arg(geo.row).arg(geo.col)), actual == expected);
+        if (geo.row == 450) {
+            SimCardWorker sim;
+            QVector<double> simulated;
+            QObject::connect(&sim, &SimCardWorker::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
+            auto sc = std::make_shared<SimCardCollector>(1);
+            sc->feed(QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
+            sim(sc, std::nullopt, std::nullopt, {}, false);
+            check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
+        }
+    }
+    QVector<double> fractional(80);
+    for (int i = 0; i < 80; ++i)
+        fractional[i] = 0.125 + 1000.25 * std::exp(-0.5 * std::pow((i - 31.25) / 3.5, 2));
+    const auto radial = RadialWind::Calc(fractional, 1, 80, 2, -80);
+    const double cnr = 10 * std::log10(std::sqrt(2 * std::numbers::pi) * 1000.25 * 3.5 / (0.125 * 80));
+    check("fractional spectrum fit preserves known sub-bin velocity and CNR",
+        std::abs(radial.ws[0] + 17.5) < 1e-6 && std::abs(radial.cnr[0] - cnr) < 1e-6);
+
+    // 与既有 uint64 文件逐字节比较，涵盖 HOM/CDL 大计数。
+    for (const auto &spec : {hom, cdl}) {
+        const QString tag = spec.size() == hom.size() ? "HOM" : "CDL";
+        QVector<quint64> expected;
+        for (double value : spec) expected.append(static_cast<quint64>(value));
+        AcqSaver::saveSpec(output, "format-check", "frame", spec, tag);
+        const QByteArray bytes(reinterpret_cast<const char *>(expected.constData()), expected.size() * sizeof(quint64));
+        check(qPrintable(tag + " existing uint64 file format is byte-identical"), QTest::qWaitFor([&] {
+            QFile saved(output.filePath("Rawspec/format-check/" + tag + "_frame.bin"));
+            return saved.open(QIODevice::ReadOnly) && saved.readAll() == bytes;
+        }, 5000));
+    }
+}

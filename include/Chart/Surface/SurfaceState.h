@@ -2,6 +2,7 @@
 #include <QMatrix4x4>
 #include <QVector>
 #include <QVector3D>
+#include <QVector2D>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QtMath>
@@ -10,11 +11,11 @@
 #include <cmath>
 #include <chrono>
 
-// 形状随当前谱走；默认合成源与当前最大谱同尺寸。
+// 行为距离门、列为频点；具体规格由实例的控制器传入。
 struct SurfaceGrid
 {
-    int rows = 450;
-    int columns = 200;
+    int rows = 0;
+    int columns = 0;
     int pointCount() const { return rows * columns; }
     bool operator==(const SurfaceGrid &) const = default;
 };
@@ -30,7 +31,20 @@ struct PreparedSurface
     quint64 revision = 0;
     quint64 sourceFrame = 0;
     SurfaceGrid grid;
+    double zMin = 0, zMax = 1;
 };
+
+// 曲面、坐标盒、相机与网格共用的世界尺寸；数据点数不决定显示长宽比。
+inline const QVector3D kSurfaceSize(2.0f, 2.0f, 1.4f);
+
+inline QVector2D surfaceMeshStep(SurfaceGrid grid, const QVector3D &displaySize)
+{
+    // 只规定显示密度：较长的水平边约十格。按每个采样间隔的世界长度换算，
+    // 取最近整数且不小于一，网线因此落在真实行列上；不随视角或缩放跳档。
+    const float spacing = std::max(displaySize.x(), displaySize.y()) / 10.0f;
+    return {std::max(1.0f, std::round((grid.columns - 1) * spacing / displaySize.x())),
+            std::max(1.0f, std::round((grid.rows - 1) * spacing / displaySize.y()))};
+}
 
 struct SurfaceCamera
 {
@@ -40,7 +54,8 @@ struct SurfaceCamera
 
     void rotate(float dx, float dy)
     {
-        yaw = std::remainder(yaw + dx * 0.4f, 360.0f);
+        // 向右拖动，观察方向绕 Z 减小，曲面跟手；与现有 VTK 的左右方向一致（用户定）。
+        yaw = std::remainder(yaw - dx * 0.4f, 360.0f);
         // 原型暂定上下俯仰，避开视线与世界上向平行的极点；不存 Roll。
         pitch = std::clamp(pitch + dy * 0.4f, -85.0f, 85.0f);
     }
@@ -50,7 +65,7 @@ struct SurfaceCamera
     QMatrix4x4 view() const
     {
         const float az = qDegreesToRadians(yaw), el = qDegreesToRadians(pitch);
-        const QVector3D target(0.0f, 0.0f, 0.55f);
+        const QVector3D target(0.0f, 0.0f, kSurfaceSize.z() / 2);
         const QVector3D direction(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
         QMatrix4x4 result;
         result.lookAt(target + direction * 6.0f, target, QVector3D(0.0f, 0.0f, 1.0f));
@@ -60,7 +75,7 @@ struct SurfaceCamera
     QMatrix4x4 projection(float aspect) const
     {
         // 正交投影让所有 Z 向边保持屏幕竖直；缩放只改视域，不改变上向。
-        const float halfHeight = 1.8f / zoom;
+        const float halfHeight = 2.1f / zoom; // 默认视野为刻度文字留白。
         QMatrix4x4 result;
         result.ortho(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, 0.1f, 20.0f);
         return result;

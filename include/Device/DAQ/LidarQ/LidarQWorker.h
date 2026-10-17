@@ -5,8 +5,6 @@
 #include <QDateTime>
 #include <QString>
 #include <QVector>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
 
 #include "Algorithm/Wind/RadialWind.h"           // 谱 → 逐门径向风速/CNR（算法层，与国实卡共用同一份）
 #include "Algorithm/Geometry/GimbalModel.h"                  // WorldModel（本束的世界朝向，编排层已换好）
@@ -25,7 +23,7 @@
 //   ② **元素是 quint16 且不做字节序转换**：参考工程只对帧头（帧号/包序）`qFromBigEndian`，
 //      载荷一路 `memcpy` 后直接按 quint16 解释。国实卡那边 `extractHOM/CDL` 的 `qbswap` +
 //      位域拆解是它自家的 21bit I/Q 打包格式，**照抄到本卡会算出垃圾**。本卡的抽谱只做
-//      一件事：加宽到显示口径 quint64（Spec3DChart 硬绑该类型）。
+//      一件事：转换成统一的 double 列表。
 //   ③ **物理常量是占位**：斜率与门距见 LidarQConfig::Freq2WsSlope / DBinDist（=1 的占位，
 //      待实测回填）。占位期风速数值无物理意义，但**管线是真的**——真常量一到只改常量店。
 //
@@ -48,7 +46,7 @@ public:
     explicit LidarQWorker(const LidarQGeometry &geo) : geo_(geo) {}
 
 Q_SIGNALS:
-    void specReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void specReady(QVector<double> spec);
     void wsReady(QVector<double> ws);
     void cnrReady(QVector<double> cnr);
     void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
@@ -68,8 +66,8 @@ private:
     std::array<WindProfile::Input, WindProfile::kBeams> ring_{};
     int ringW_ = 0;
 
-    // 帧字节（行主序 quint16，**主机序，不 swap**）→ 显示口径 quint64 数组。
-    [[nodiscard]] static vtkSmartPointer<vtkUnsignedLongLongArray>
+    // 帧字节（行主序 quint16，**主机序，不 swap**）→ double 列表。
+    [[nodiscard]] static QVector<double>
     extractSpectrum(const QByteArray &frame, int n);
 
     const LidarQGeometry geo_; // 本卡规格（随 worker 长持，与设备同）
@@ -138,16 +136,13 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
 }
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
-// memcpy 后直接当 quint16 用），无位域打包、无字节序转换可做。加宽的唯一理由是显示口径——
-// Spec3DChart 硬绑 vtkUnsignedLongLongArray；450×200 加宽后一帧 720 KB（比裸帧多 540 KB），无所谓。
-inline vtkSmartPointer<vtkUnsignedLongLongArray>
+// memcpy 后直接当 quint16 用），无位域打包、无字节序转换；统一成 double 后交算法、图表与落盘。
+inline QVector<double>
 LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
 {
     const auto *rawPtr = reinterpret_cast<const quint16 *>(frame.constData());
-    auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    arr->SetNumberOfComponents(1);
-    arr->SetNumberOfTuples(n);
-    quint64 *out = arr->GetPointer(0);
+    QVector<double> arr(n);
+    double *const out = arr.data();
 #pragma omp parallel for
     for (int i = 0; i < n; ++i)
         out[i] = rawPtr[i];

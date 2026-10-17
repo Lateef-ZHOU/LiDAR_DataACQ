@@ -7,8 +7,6 @@
 #include <QString>
 #include <QTextStream>
 #include <QVector>
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
 
 #include "Algorithm/Wind/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
 #include "Algorithm/Wind/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
@@ -18,8 +16,7 @@
 // 住族层 Device/DAQ/ 而不进任一型号夹：两张卡都用它。
 //
 // 进本文件的判据是"数数族里第二个成员用不用它"：
-//   · saveSpec        —— 谱是 vtk 数组 + 调用点给的 tag，元素类型是**显示口径**（Spec3DChart
-//                        硬绑 vtkUnsignedLongLongArray），故任何卡的谱进图之前都已加宽到它；
+//   · saveSpec        —— double 列表 + 通道 tag；只在文件出口转成既有 uint64 二进制格式；
 //   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物；
 //   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。真正的型号
 //                        知识只有**通道名**，而通道名是调用点给的参数：国实卡两路（CDL/HOM），
@@ -29,7 +26,7 @@
 // 一次才成谱，留后者即可。代价是**不能从原始字节重算谱**（抽谱若有 bug 无从回溯）。
 //
 // 形制：public save* 是入口（起 detached 线程，立即返回）；private doSave* 是真正在线程里跑
-// 的 IO 体。数据全部按值进线程（COW 浅拷 / vtkSmartPointer 转 refcount），与来源完全解耦
+// 的 IO 体。数据全部按值进线程（QVector 的 COW 浅拷），与来源完全解耦
 // ——来源可在入口返回后即亡。低帧率 LiDAR 下起线程开销可忽略，换来 worker 永不卡在磁盘 IO
 // 上；代价是 detached 线程不 join，进程退出时若仍在写可能截断。
 //
@@ -65,7 +62,7 @@ public:
     // 三个格式化口算好——sessionDir 是目录名（不含前缀），fileStem/timeStem 是帧级串。
     // root = 落盘根目录（调用方给；三类产物各在 root 下的 Rawspec / Radialwind / Windprofile）。
     static void saveSpec(QDir root, QString sessionDir, QString fileStem,
-                         vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
+                         QVector<double> spec, QString tag);
     static void saveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
                                 QString tag);
     static void saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
@@ -73,7 +70,7 @@ public:
 
 private:
     static void doSaveSpec(QDir root, QString sessionDir, QString fileStem,
-                           vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag);
+                           QVector<double> spec, QString tag);
     static void doSaveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
                                   QString tag);
     static void doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
@@ -106,7 +103,7 @@ inline QString AcqSaver::dateText(const QDateTime &t)
 // ── 入口：起线程即返回（存不存归调用方判）──────
 
 inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
-                               vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
+                               QVector<double> spec, QString tag)
 {
     std::thread(&AcqSaver::doSaveSpec, std::move(root), std::move(sessionDir), std::move(fileStem), spec,
                 std::move(tag))
@@ -126,14 +123,24 @@ inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDateTim
 
 // [独立线程] 功率谱 → <root>/Rawspec/<sessionDir>/<tag>_<fileStem>.bin
 inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem,
-                                 vtkSmartPointer<vtkUnsignedLongLongArray> spec, QString tag)
+                                 QVector<double> spec, QString tag)
 {
     const QDir dir(root.filePath("Rawspec/" + sessionDir));
     dir.mkpath(QStringLiteral(".")); // 连同上级一并建好；已存在也算成
     QFile f(dir.filePath(tag + "_" + fileStem + ".bin"));
+    // 对外格式仍是原来的主机序 uint64；所有当前设备的整数谱都可被 double 精确表示。
+    // 非整数 / 非有限 / 超出整数精确区间的输入拒绝落盘，避免悄悄截断显示用的小数谱。
+    QVector<quint64> counts;
+    counts.reserve(spec.size());
+    for (double value : spec) {
+        if (!std::isfinite(value) || value < 0 || value > 9007199254740991.0 || std::trunc(value) != value) {
+            qWarning("Cannot save spectrum as uint64: input is not an exact nonnegative integer.");
+            return;
+        }
+        counts.append(static_cast<quint64>(value));
+    }
     if (f.open(QIODevice::WriteOnly))
-        f.write(reinterpret_cast<const char *>(spec->GetPointer(0)),
-                static_cast<qint64>(spec->GetNumberOfTuples()) * sizeof(quint64));
+        f.write(reinterpret_cast<const char *>(counts.constData()), counts.size() * sizeof(quint64));
 }
 
 // 一帧一份径向风：各路通道按值拷进线程（QVector 与其中的 QVector<double> 皆 COW，递计数）。

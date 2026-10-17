@@ -1,4 +1,5 @@
-#include "RhiSurfaceItem.h"
+#include "Chart/Surface/SurfaceChart.h"
+#include "DemoSource.h"
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -23,10 +24,12 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         if (!success)
             ++failures;
     };
-    auto *controller = window->property("control").value<SurfaceController *>();
-    auto *surface = window->findChild<RhiSurfaceItem *>(QStringLiteral("surface"));
+    auto *controller = window->property("control").value<SurfaceChart *>();
+    auto *surface = controller ? qobject_cast<SurfaceItem *>(controller->item()) : nullptr;
+    auto *viewport = window->findChild<QQuickItem *>(QStringLiteral("viewport"));
+    auto *demo = window->property("demo").value<DemoSource *>();
     auto *pages = window->findChild<QQuickItem *>(QStringLiteral("pages"));
-    if (!controller || !surface || !pages)
+    if (!controller || !surface || !pages || !viewport || !demo)
         return 2;
     const SurfaceGrid grid{controller->rows(), controller->columns()};
     const auto meshStep = surfaceMeshStep(grid, kSurfaceSize);
@@ -91,7 +94,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             exactEndpoints &= std::any_of(rangeScene.labels.begin(), rangeScene.labels.end(),
                 [&](const auto &label) { return label.axis == axis && !label.title && label.text == QString::number(value, 'f', 0); });
     check("all axes generate exact endpoint labels before common collision filtering", exactEndpoints);
-    const auto prepared = controller->prepared();
+    const auto prepared = surface->surface();
     const auto tops = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 1.0f);
     const auto bottoms = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 0.0f);
     check("top and bottom contain flat regions", tops > grid.pointCount() / 100 && bottoms > grid.pointCount() / 100);
@@ -107,8 +110,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     edgeValues[4] = std::numeric_limits<double>::max();
     edgeValues[5] = 30.25;
     edgeValues[6] = 30.5;
-    controller->submitFrame(edgeValues);
-    const auto &edgeHeights = controller->prepared().heights;
+    controller->updateSpectrum(edgeValues);
+    const auto &edgeHeights = surface->surface().heights;
     check("finite double extremes and midpoint clamp correctly", edgeHeights[0] == 0.0f && edgeHeights[1] == 0.0f
         && edgeHeights[2] == 0.5f && edgeHeights[3] == 1.0f && edgeHeights[4] == 1.0f && controller->raw() == edgeValues);
     check("sub-unit differences survive normalization and GPU float conversion", edgeHeights[5] > 0.0f
@@ -120,7 +123,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                                 std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()}) {
         auto invalidFrame = edgeValues;
         invalidFrame[grid.pointCount() / 2] = invalid;
-        nonfiniteRejected = !controller->submitFrame(std::move(invalidFrame)) && nonfiniteRejected;
+        nonfiniteRejected = !surface->setData(invalidFrame, 30, 100, controller->receivedCount()) && nonfiniteRejected;
     }
     check("nonfinite frames leave raw values and revisions intact", nonfiniteRejected
         && controller->raw() == edgeValues && controller->preparedCount() == finiteRevision
@@ -174,7 +177,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     };
     check("sparse grid follows bin coordinates on the bottom clamp plane", meshVisible(flat, 0, QColor(61, 46, 133), surface->foreground()));
     const auto bytesBeforeTop = stats->uploadedBytes.load();
-    controller->submitFrame(QVector<double>(grid.pointCount(), std::numeric_limits<double>::max()));
+    controller->updateSpectrum(QVector<double>(grid.pointCount(), std::numeric_limits<double>::max()));
     check("top reference frame presented", ready());
     const QImage flatTop = grab(QStringLiteral("02c-mesh-top-reference"));
     check("sparse grid follows the top clamp plane and leaves cell colors intact", meshVisible(flatTop, kSurfaceSize.z(), QColor(250, 224, 77), surface->foreground()));
@@ -213,9 +216,35 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("four grid sizes and rectangular display extents keep equal world spacing to half a sample", spacingValid);
     check("small input grids never use a sub-sample mesh step", surfaceMeshStep({2, 2}, kSurfaceSize) == QVector2D(1, 1));
     const auto validRevision = controller->preparedCount();
-    check("invalid range and shape rejected", !controller->setRange(100, 100) && !controller->setRange(-1, 100)
-        && !controller->submitFrame({1, 2}) && controller->preparedCount() == validRevision);
-    controller->generateFrame();
+    check("invalid ranges leave display unchanged", !controller->setRange(100, 10) && !controller->setRange(-1, 100) && controller->preparedCount() == validRevision);
+    controller->setRange(0, 0);
+    controller->updateSpectrum({1.25, 2.5});
+    check("short double frame is zero padded in row major order", ready()
+        && surface->surface().heights.size() == grid.pointCount()
+        && surface->surface().heights[0] == 0.5f && surface->surface().heights[1] == 1.0f
+        && surface->surface().heights.back() == 0 && controller->raw().size() == 2
+        && surface->surface().zMin == 0 && surface->surface().zMax == 2.5);
+    controller->updateSpectrum({});
+    check("empty frame clears the whole surface", ready() && surface->surface().zMin == 0
+        && surface->surface().zMax == 1 && std::all_of(surface->surface().heights.cbegin(),
+            surface->surface().heights.cend(), [](float h) { return h == 0; }));
+    QVector<double> extra(grid.pointCount() + 2, 0.125);
+    extra[1] = 0.75;
+    extra[grid.pointCount()] = 999;
+    controller->updateSpectrum(extra);
+    check("long frame ignores excess values when computing auto range", ready()
+        && surface->surface().zMin == 0.125 && surface->surface().zMax == 0.75);
+    check("equal nonzero limits also mean full range", controller->setRange(42, 42)
+        && ready() && surface->surface().zMin == 0.125 && surface->surface().zMax == 0.75);
+    controller->setRange(0.25, 0.5);
+    check("fractional Z bounds survive controls and reach axis labels", ready()
+        && surface->axisFrame().scales[2].low == 0.25 && surface->axisFrame().scales[2].high == 0.5);
+    controller->updateSpectrum({0, 4.398046511103e12, 2.199023255552e12});
+    controller->setRange(0, 0);
+    check("hardware scale double range is finite and untruncated", ready()
+        && surface->surface().zMax == 4.398046511103e12 && surface->surface().heights[1] == 1);
+    controller->setRange(30, 100);
+    demo->generateFrame();
     check("synthetic surface restored", ready());
 
     bool upright = true;
@@ -424,11 +453,11 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
 
     pages->setProperty("currentIndex", 1);
     QTest::qWait(150);
-    check("StackLayout hides item and closes controller gate", !surface->isVisible() && !controller->active());
+    check("StackLayout hides item and closes controller gate", !surface->isVisible() && !viewport->property("presenting").toBool());
     const auto hiddenPrepared = controller->preparedCount(), hiddenUploads = stats->uploads.load();
     const auto hiddenDraws = stats->draws.load();
     for (int frame = 0; frame < 12; ++frame)
-        controller->generateFrame();
+        demo->generateFrame();
     controller->setRange(20, 80);
     QTest::qWait(200);
     check("hidden input prepares and uploads no frames", controller->preparedCount() == hiddenPrepared
@@ -450,10 +479,10 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     window->hide();
     window->releaseResources();
     check("hidden window destroys renderer", QTest::qWaitFor([&] { return stats->destroyed.load() > destroyedBeforeRelease; }, 5000));
-    check("window hide closes controller gate", !controller->active());
+    check("window hide closes controller gate", !viewport->property("presenting").toBool());
     const auto releasedPrepared = controller->preparedCount();
     for (int frame = 0; frame < 5; ++frame)
-        controller->generateFrame();
+        demo->generateFrame();
     check("released window retains latest raw only", controller->preparedCount() == releasedPrepared);
     window->show();
     check("window re-exposed", QTest::qWaitForWindowExposed(window, 5000));
@@ -474,10 +503,10 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::qWait(250);
     check("idle renderer does not spin", stats->draws.load() == idleDraws);
     window->showMinimized();
-    check("minimizing closes controller gate", QTest::qWaitFor([&] { return !controller->active(); }, 5000));
+    check("minimizing closes controller gate", QTest::qWaitFor([&] { return !viewport->property("presenting").toBool(); }, 5000));
     const auto minimizedPrepared = controller->preparedCount();
     for (int frame = 0; frame < 5; ++frame)
-        controller->generateFrame();
+        demo->generateFrame();
     check("minimized input prepares no frames", controller->preparedCount() == minimizedPrepared);
     window->showNormal();
     check("restoring minimized window presents latest", QTest::qWaitForWindowExposed(window, 5000)
@@ -524,7 +553,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(0, 125));
     grab(QStringLiteral("12-overhead-axial-text"));
     // 左右两侧同一根水平轴的实际窗口回归图，对应用户报告的头/脚换边问题。
-    controller->submitFrame(rawBefore);
+    controller->updateSpectrum(rawBefore);
     controller->setRange(0, 215);
     const auto grabSide = [&](const QString &name, const QPoint &drag) {
         surface->resetCamera();
@@ -536,7 +565,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     grabSide(QStringLiteral("12b-frequency-left"), QPoint(37, -45));
     grabSide(QStringLiteral("12c-frequency-right"), QPoint(-187, -45));
     // 复现用户指出阶梯的近水平放大视角，使用原型本身的原始演示帧。
-    controller->submitFrame(rawBefore);
+    controller->updateSpectrum(rawBefore);
     controller->setRange(0, 220);
     const auto setCloseup = [&] {
         surface->resetCamera();

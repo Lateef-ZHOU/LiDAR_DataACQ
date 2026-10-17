@@ -30,16 +30,16 @@ public:
     };
 
     // 构造即拟合（n<4 → 仅以初值落定）。
-    explicit GaussFit(const quint64 *y, int n, int maxIter = 50, double tol = 1e-6);
+    explicit GaussFit(const double *y, int n, int maxIter = 50, double tol = 1e-6);
 
     const Params params; ///< 拟合参数，构造期定死
 
 private:
     // ── 私有算法步骤（全部静态纯函数）──
     [[nodiscard]] static double gauss(double x, double A, double x0, double w, double d);
-    [[nodiscard]] static double sumSquaredError(const quint64 *y, int n, const Params &p);
-    [[nodiscard]] static Params estimateInitial(const quint64 *y, int n);
-    [[nodiscard]] static Params fit(const quint64 *y, int n, int maxIter, double tol);
+    [[nodiscard]] static double sumSquaredError(const double *y, int n, const Params &p);
+    [[nodiscard]] static Params estimateInitial(const double *y, int n);
+    [[nodiscard]] static Params fit(const double *y, int n, int maxIter, double tol);
 };
 
 // ============================================================
@@ -47,7 +47,7 @@ private:
 // ============================================================
 
 // 构造即拟合：静态 fit 的产物直接初始化 const 成员。
-inline GaussFit::GaussFit(const quint64 *y, const int n, const int maxIter, const double tol)
+inline GaussFit::GaussFit(const double *y, const int n, const int maxIter, const double tol)
     : params(fit(y, n, maxIter, tol))
 {
 }
@@ -60,27 +60,27 @@ inline double GaussFit::gauss(const double x, const double A, const double x0,
 }
 
 // 残差平方和（SSE）：模型 gauss(i; p) 与样本 y 的逐点差平方累加，拟合优度度量。
-inline double GaussFit::sumSquaredError(const quint64 *y, const int n, const Params &p)
+inline double GaussFit::sumSquaredError(const double *y, const int n, const Params &p)
 {
     double sse = 0.0;
     for (int i = 0; i < n; ++i)
     {
-        const double r = static_cast<double>(y[i]) - gauss(i, p.A, p.x0, p.w, p.d);
+        const double r = y[i] - gauss(i, p.A, p.x0, p.w, p.d);
         sse += r * r;
     }
     return sse;
 }
 
 // 初值估计：基底取两端均值，峰位/幅值取最大点，宽由半高全宽 / 2.3548 估。
-inline GaussFit::Params GaussFit::estimateInitial(const quint64 *y, const int n)
+inline GaussFit::Params GaussFit::estimateInitial(const double *y, const int n)
 {
     Params p;
     if (n <= 0) return p;
 
-    p.d = (static_cast<double>(y[0]) + static_cast<double>(y[n - 1])) * 0.5;
+    p.d = (y[0] + y[n - 1]) * 0.5;
 
     int iMax = 0;
-    quint64 yMax = y[0];
+    double yMax = y[0];
     for (int i = 1; i < n; ++i)
     {
         if (y[i] > yMax)
@@ -89,13 +89,13 @@ inline GaussFit::Params GaussFit::estimateInitial(const quint64 *y, const int n)
             iMax = i;
         }
     }
-    p.A = static_cast<double>(yMax) - p.d;
+    p.A = yMax - p.d;
     p.x0 = static_cast<double>(iMax);
 
     const double halfMax = p.d + p.A * 0.5;
     int left = iMax, right = iMax;
-    while (left > 0 && static_cast<double>(y[left]) > halfMax) --left;
-    while (right < n - 1 && static_cast<double>(y[right]) > halfMax) ++right;
+    while (left > 0 && y[left] > halfMax) --left;
+    while (right < n - 1 && y[right] > halfMax) ++right;
     const double fwhm = right - left;
     p.w = fwhm > 0.0 ? fwhm / 2.3548 : 1.0;
 
@@ -107,7 +107,7 @@ inline GaussFit::Params GaussFit::estimateInitial(const quint64 *y, const int n)
 
 // 拟合主体（Levenberg-Marquardt）：estimateInitial → 迭代，返回参数。
 // n<4（参数个数）→ 仅以初值落定。
-inline GaussFit::Params GaussFit::fit(const quint64 *y, const int n, const int maxIter, const double tol)
+inline GaussFit::Params GaussFit::fit(const double *y, const int n, const int maxIter, const double tol)
 {
     constexpr int NP = 4;
 
@@ -129,7 +129,7 @@ inline GaussFit::Params GaussFit::fit(const quint64 *y, const int n, const int m
             const double xi = i;
             const double dx = (xi - x0) / w;
             const double expv = std::exp(-0.5 * dx * dx);
-            const double ri = static_cast<double>(y[i]) - (A * expv + d);
+            const double ri = y[i] - (A * expv + d);
 
             double J[NP];
             J[0] = expv;

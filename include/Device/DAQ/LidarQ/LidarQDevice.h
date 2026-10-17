@@ -9,6 +9,7 @@
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
 #include "Device/DAQ/LidarQ/LidarQWorker.h"     // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
+#include "Chart/Surface/SurfaceChart.h"
 #include "Chart/Spec3D/Spec3DChart.h"                         // 3D 功率谱
 #include "Chart/Wind2DChart.h"                       // 2D 风速 | CNR
 #include "Chart/WindBarbChart.h"                     // 风羽图
@@ -52,6 +53,7 @@ class LidarQDevice final : public DAQDevice<PcapHandle, LidarQCollector>
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
+    Q_PROPERTY(QObject *surface READ surfaceChart CONSTANT)
     Q_PROPERTY(QObject *spec3D READ spec3DChart CONSTANT)
     Q_PROPERTY(QObject *wind2D READ wind2DChart CONSTANT)
     Q_PROPERTY(QObject *barb READ barbChart CONSTANT)
@@ -64,6 +66,7 @@ public:
           net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
                LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
+          surface_(geo.row, geo.col, LidarQConfig::Plt3dValMax),
           spec3D_(Spec3DConfig{0, geo.row, 0, geo.col,
                               LidarQConfig::Plt3dValMin, LidarQConfig::Plt3dValMax}, log().poster()),
           wind2D_{{geo.row, LidarQConfig::DBinDist},
@@ -78,6 +81,7 @@ public:
 
         // 接线（形制与理由全文见 HfnlDevice 的同位注）。
         auto &w = static_cast<LidarQWorker &>(*worker());
+        connect(&w, &LidarQWorker::specReady, &surface_, &SurfaceChart::updateSpectrum);
         connect(&w, &LidarQWorker::specReady, &spec3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &LidarQWorker::wsReady, &wind2D_, &Wind2DChart::updateWS);
         connect(&w, &LidarQWorker::cnrReady, &wind2D_, &Wind2DChart::updateCNR);
@@ -92,10 +96,10 @@ public:
         stopWorker();
     }
 
-    // 设备页的图表：三张全借出（归本类值持有；设备页析构时摘还，无双删）。
+    // 设备页的图表全借出（归本类值持有；设备页析构时摘还，无双删）。
     [[nodiscard]] QList<QQuickItem *> chartItems() override
     {
-        return {spec3D_.item(), wind2D_.item(), barb_.item()};
+        return {surface_.item(), spec3D_.item(), wind2D_.item(), barb_.item()};
     }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")); }
 
@@ -107,6 +111,7 @@ public:
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
+    [[nodiscard]] QObject *surfaceChart() { return &surface_; }
     [[nodiscard]] QObject *spec3DChart() { return &spec3D_; }
     [[nodiscard]] QObject *wind2DChart() { return &wind2D_; }
     [[nodiscard]] QObject *barbChart() { return &barb_; }
@@ -192,7 +197,8 @@ private:
 
     const LidarQGeometry geo_; // 本卡规格：出生即定，终身不变
 
-    // ── 三路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
+    // ── 数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
+    SurfaceChart surface_;
     Spec3DChart spec3D_;
     Wind2DChart wind2D_;
     WindBarbChart barb_;

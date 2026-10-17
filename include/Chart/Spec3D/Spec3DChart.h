@@ -7,6 +7,7 @@
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
+#include <QVector>
 #include <QtGlobal>
 #include <QQuickVTKItem.h>
 #include <vtkActor.h>
@@ -26,7 +27,7 @@
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 #include <vtkTextProperty.h>
-#include <vtkUnsignedLongLongArray.h>
+#include <vtkDoubleArray.h>
 #include <vtkWarpScalar.h>
 
 #include "Algorithm/Geometry/Matrix.h" // LinAlg::Vec3（NoRollInteractorStyle 只需向量代数，不碰朝向，故不依赖 SO3）
@@ -39,7 +40,7 @@
 struct Spec3DConfig {
     int rowMin, rowMax;    // 距离门轴范围滑块量程；rowMax = 数据距离门数（图像 Y 维）
     int colMin, colMax;    // 频率值轴范围滑块量程；colMax = 数据频率点数（图像 X 维）
-    qint64 valMin, valMax; // 功率谱范围量程
+    double valMin, valMax; // 功率谱范围量程
 };
 
 // ============================================================
@@ -105,7 +106,7 @@ public:
     static Spec3DPipeline *New() { VTK_STANDARD_NEW_BODY(Spec3DPipeline); }
     vtkTypeMacro(Spec3DPipeline, vtkObject);
 
-    vtkNew<vtkUnsignedLongLongArray> clamped; // 钳值结果的复用缓冲（出生零谱）
+    vtkNew<vtkDoubleArray> clamped; // 钳值结果的复用缓冲（出生零谱）
     vtkNew<vtkImageData> image;               // 全幅图像：scalars 指向原始谱或 clamped
     vtkNew<vtkImageDataGeometryFilter> geom;  // image 的范围内格点 → 网格 polydata（兼任裁剪）
     vtkNew<vtkWarpScalar> warp;               // 按标量位移成 3D 曲面
@@ -144,12 +145,9 @@ public:
     // colCount = 频率点数（图像 X 维），rowCount = 距离门数（图像 Y 维）。
     Spec3DItem(const int colCount, const int rowCount, QQuickItem *parent = nullptr)
         : QQuickVTKItem(parent), colCount_(colCount), rowCount_(rowCount),
-          spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New())
+          spec_(colCount * rowCount, 0.0)
     {
         setAcceptedMouseButtons(Qt::AllButtons); // 轨迹球要收鼠标
-        spec_->SetNumberOfComponents(1);
-        spec_->SetNumberOfTuples(static_cast<vtkIdType>(colCount_) * rowCount_);
-        spec_->Fill(0); // 首帧前是一张零谱，于是出生即可画
         connect(this, &QQuickItem::paletteChanged, this, &Spec3DItem::syncPalette); // 主题变了跟着变
         syncPalette(); // 立起调色板：此后的重继承归 Qt（同 QuickChartItem 的说明）
     }
@@ -177,12 +175,10 @@ public:
     }
 
     // 数据到了或值域变了：钳值 → 重建坐标 → 重画。原始谱**不拷、只读**；
-    // 空份额或尺寸对不上本图维度则整次不收（值域也不记）。
-    void setData(const vtkSmartPointer<vtkUnsignedLongLongArray> &spec, const qint64 valLo, const qint64 valHi)
+    // 尺寸对不上本图维度则整次不收（值域也不记）；对照图仍要求完整帧。
+    void setData(const QVector<double> &spec, const double valLo, const double valHi)
     {
-        if (!spec) // 空份额：不收（判空归使用端）
-            return;
-        if (spec->GetNumberOfTuples() != static_cast<vtkIdType>(colCount_) * rowCount_)
+        if (spec.size() != static_cast<qsizetype>(colCount_) * rowCount_)
             return; // 尺寸对不上本图维度：不收
         spec_ = spec;
         valLo_ = valLo;
@@ -307,46 +303,32 @@ private:
     static constexpr double kAbsValSize = 0.75;
     static constexpr double kMinSpan = 1.0; // 各轴刻度区间的最小跨度（防退化，见 rebuildAxes）
 
-    // [渲染线程] 两端相等：图像直接接原始谱；否则钳进复用缓冲、图像改接缓冲。原始谱只读。
-    static void applyClamp(Spec3DPipeline *p, const vtkSmartPointer<vtkUnsignedLongLongArray> &spec,
-                           const qint64 valLo, const qint64 valHi)
+    // 兼容对照图的唯一 VTK 数组住渲染管线内；业务层原谱始终是 double 列表。
+    static void applyClamp(Spec3DPipeline *p, const QVector<double> &spec, double valLo, double valHi)
     {
-        if (!spec)
-            return;
-        if (valLo == valHi)
-            p->image->GetPointData()->SetScalars(spec); // 不钳：直接接原始谱（曲面不留洞）
-        else
-        {
-            const vtkIdType n = spec->GetNumberOfTuples();
-            const unsigned long long *in = spec->GetPointer(0);
-            unsigned long long *out = p->clamped->GetPointer(0);
-            const auto lo = static_cast<unsigned long long>(std::max<qint64>(0, valLo));
-            const auto hi = static_cast<unsigned long long>(std::max<qint64>(0, valHi));
-            for (vtkIdType i = 0; i < n; ++i)
-                out[i] = std::clamp(in[i], lo, hi); // 紧凑循环，可矢量化
-            p->clamped->Modified();
-            p->image->GetPointData()->SetScalars(p->clamped);
-        }
-        p->image->Modified(); // 几何过滤器凭修改时间戳重算
+        double *const out = p->clamped->GetPointer(0);
+        for (qsizetype i = 0; i < spec.size(); ++i)
+            out[i] = valLo == valHi ? spec[i] : std::clamp(spec[i], valLo, valHi);
+        p->clamped->Modified();
+        p->image->GetPointData()->SetScalars(p->clamped);
+        p->image->Modified();
     }
 
     // [渲染线程] warp → 包围盒 → 缩放 / 中心 / 上色范围 / 坐标盒。
     // **z 刻度**：设了值域就锁在 [lo, hi]——缩放、中心、上色范围、z 轴读数都不随数据走，帧间强弱直接看曲面高度和颜色；
     // 两端相等（不钳）仍按实际数据自适应。warp 的位移就是标量本身，故值域即 z 坐标。
-    // **跨度下限**（用户定）：两端相等或过近时把上端抬到下端 + kMinSpan，从根上杜绝退化区间——缩放不除零，
-    // 坐标盒、上色范围、轴读数也不会是零长度。会退化的情形：首帧前全零谱、钳值两端都 ≤ 0（夹成 0,0）、裁剪只剩一列格点。
-    // 谱是计数、格点是下标，可区分的两个值至少差 1，故余量取 1；超过 2^53 的计数转 double 后可能并成同值，也归此处兜住。
-    static void rebuildAxes(Spec3DPipeline *p, const qint64 valLo, const qint64 valHi)
+    // 仅零跨度补一个显示间隔，防止首帧零谱或常量谱除零；double 的非零小数范围原样保留。
+    static void rebuildAxes(Spec3DPipeline *p, const double valLo, const double valHi)
     {
         p->warp->Update();
         const double *bounds = p->warp->GetOutput()->GetBounds(); // x / y = 裁剪下标两端；z = 钳后数据实际两端
         const auto spanned = [](const double lo, const double hi)
-        { return std::pair{lo, hi - lo < kMinSpan ? lo + kMinSpan : hi}; };
+        { return std::pair{lo, hi > lo ? hi : lo + kMinSpan}; };
         const bool valFixed = valLo != valHi;
         const auto [xLo, xHi] = spanned(bounds[0], bounds[1]);
         const auto [yLo, yHi] = spanned(bounds[2], bounds[3]);
-        const auto [zLo, zHi] = valFixed ? spanned(static_cast<double>(std::max<qint64>(0, valLo)),
-                                                   static_cast<double>(std::max<qint64>(0, valHi)))
+        const auto [zLo, zHi] = valFixed ? spanned(static_cast<double>(std::max<double>(0, valLo)),
+                                                   static_cast<double>(std::max<double>(0, valHi)))
                                          : spanned(bounds[4], bounds[5]);
         const double colFactor = kAbsColSize / (xHi - xLo);
         const double rowFactor = kAbsRowSize / (yHi - yLo);
@@ -388,8 +370,8 @@ private:
 
     const int colCount_, rowCount_;
     // ── GUI 侧的状态：initializeVTK 要照这一份把管线重新喂一遍 ──
-    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（只读份额；首帧前是本类生成的零谱）
-    qint64 valLo_ = 0, valHi_ = 0;                   // 当前值域（两端相等 = 不钳、z 自适应）
+    QVector<double> spec_; // 最近一帧原始谱（只读份额；首帧前是本类生成的零谱）
+    double valLo_ = 0, valHi_ = 0;                   // 当前值域（两端相等 = 不钳、z 自适应）
     int cLo_ = -1, cHi_ = -1, rLo_ = -1, rHi_ = -1;  // 当前裁剪范围（−1 = 还没设过，回放时取全幅）
     ColorMap cmap_ = ColorMap::Turbo;
     // 主题：坐标盒的线与字跟前景色走，底色跟背景色走（连 alpha 一起，理由见类注）。颜色从本 item 自己的调色板读
@@ -442,10 +424,10 @@ class Spec3DChart : public QObject {
     Q_PROPERTY(QStringList colorMapOptions READ colorMapOptions CONSTANT)
     Q_PROPERTY(int colorMapIndex READ colorMapIndex WRITE setColorMapIndex NOTIFY colorMapIndexChanged)
     // 功率谱值域。`valLo == valHi` 是**活的语义**：applyClamp 见到它就不钳，直接接原始谱（自适应值域）。
-    Q_PROPERTY(qlonglong valLo READ valLo WRITE setValLo NOTIFY valLoChanged)
-    Q_PROPERTY(qlonglong valHi READ valHi WRITE setValHi NOTIFY valHiChanged)
-    Q_PROPERTY(qlonglong valMin READ valMin CONSTANT)
-    Q_PROPERTY(qlonglong valMax READ valMax CONSTANT)
+    Q_PROPERTY(double valLo READ valLo WRITE setValLo NOTIFY valLoChanged)
+    Q_PROPERTY(double valHi READ valHi WRITE setValHi NOTIFY valHiChanged)
+    Q_PROPERTY(double valMin READ valMin CONSTANT)
+    Q_PROPERTY(double valMax READ valMax CONSTANT)
 public:
     Spec3DChart(const Spec3DConfig &cfg, const std::function<void(const QString &)> &m, QObject *parent = nullptr);
 
@@ -493,15 +475,15 @@ public:
     }
     [[nodiscard]] ColorMap colorMap() const { return ColorMaps::all().at(colorMapIndex_); }
 
-    [[nodiscard]] qlonglong valLo() const noexcept { return valLo_; }
-    [[nodiscard]] qlonglong valHi() const noexcept { return valHi_; }
-    [[nodiscard]] qlonglong valMin() const noexcept { return valMin_; }
-    [[nodiscard]] qlonglong valMax() const noexcept { return valMax_; }
+    [[nodiscard]] double valLo() const noexcept { return valLo_; }
+    [[nodiscard]] double valHi() const noexcept { return valHi_; }
+    [[nodiscard]] double valMin() const noexcept { return valMin_; }
+    [[nodiscard]] double valMax() const noexcept { return valMax_; }
 
     // **写口记日志**：记在这儿而不是每个调用点，才漏不掉。
     // 上下界互不交叉那条规矩不在这儿判——两个框的 validator 互相咬住对方的当前值即可
     // （Spec3DView.qml）。validate 把审查做了，这里就没有第二道。
-    void setValLo(const qlonglong v)
+    void setValLo(const double v)
     {
         if (v == valLo_) return;
         valLo_ = v;
@@ -509,7 +491,7 @@ public:
         if (msg_) msg_(QStringLiteral("功率谱范围 下限：%1").arg(v));
         pushData();
     }
-    void setValHi(const qlonglong v)
+    void setValHi(const double v)
     {
         if (v == valHi_) return;
         valHi_ = v;
@@ -528,7 +510,7 @@ Q_SIGNALS:
 public Q_SLOTS:
     // 同步方法：必须在 GUI 线程调用（worker 的谱信号经队列连接到这里）。
     // 数据到达 = 记下原始谱份额 + 按当前值域交面板。份额原样递交，判空与尺寸归面板。
-    void updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray> spec) {
+    void updateSpectrum(QVector<double> spec) {
         spec_ = std::move(spec);
         pushData();
     }
@@ -578,11 +560,11 @@ private:
 
     const int rowLo_, rowHi_, colLo_, colHi_; // 两根轴的量程（型号层经 Spec3DConfig 交来）
     int rowLower_, rowUpper_, colLower_, colUpper_; // 当前区间（出生 = 全幅）
-    qlonglong valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
-    const qlonglong valMin_, valMax_; // 量程，只供界面画占位字与 validator
+    double valLo_, valHi_;      // 功率谱值域（相等 = 自适应、不钳）
+    const double valMin_, valMax_; // 量程，只供界面画占位字与 validator
     const std::function<void(const QString &)> msg_; // 写口记日志用
     int colorMapIndex_ = 0; // 颜色图（ColorMaps::all() 的下标，0 = Turbo）；纯渲染，直推面板
-    vtkSmartPointer<vtkUnsignedLongLongArray> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
+    QVector<double> spec_; // 最近一帧原始谱（worker 的份额，只读；首帧前是本类生成的零谱）
     Spec3DItem *panel_;            // 绘图 item（无 parent，本类独持；QML 挂它只是换 parent）
     bool visible_ = false;         // QML 那层告知（出生按不可见算，首次显示时补推）
     bool stale_ = false;           // 隐藏期间来过新谱 / 新范围，切回可见时补推
@@ -599,14 +581,11 @@ inline Spec3DChart::Spec3DChart(const Spec3DConfig &cfg, const std::function<voi
       rowLower_(cfg.rowMin), rowUpper_(cfg.rowMax - 1), colLower_(cfg.colMin), colUpper_(cfg.colMax - 1),
       // 出生即自适应：lo == hi == 量程下界，applyClamp 见相等就不钳。
       valLo_(cfg.valMin), valHi_(cfg.valMin), valMin_(cfg.valMin), valMax_(cfg.valMax), msg_(m),
-      spec_(vtkSmartPointer<vtkUnsignedLongLongArray>::New()),
+      spec_(cfg.colMax * cfg.rowMax, 0.0),
       panel_(new Spec3DItem(cfg.colMax, cfg.rowMax)) {
 
     // **初始化两边各做一次**（用户定）：面板出生即立好零谱；本类这边也生成一帧零谱当首帧前的数据，
     // 于是首帧前改值域也照常生效——spec_ 从不为空。推送不在这儿做：出生按不可见算，推了也只是记脏。
-    spec_->SetNumberOfComponents(1);
-    spec_->SetNumberOfTuples(static_cast<vtkIdType>(cfg.colMax) * cfg.rowMax);
-    spec_->Fill(0);
     stale_ = true; // 出生即脏：QML 头一回说"我看得见了"就把数据与范围按当前参数推下去
     panel_->applyColorMap(colorMap()); // 初始颜色图
 }

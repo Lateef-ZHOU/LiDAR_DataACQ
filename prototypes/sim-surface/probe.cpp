@@ -1,6 +1,9 @@
 // 用真实虚拟官邸和真实页面验证双路收谱；压力段复用本次采集的谱，不计入真实设备帧率。
 #include "Device/DAQ/Sim/SimCardDevice.h"
 #include "Device/GMB/Sim/SimGimbalDevice.h"
+#include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "data_checks.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -9,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QtTest/QTest>
@@ -44,9 +48,10 @@ int main(int argc, char **argv)
         qInfo() << (ok ? "PASS" : "FAIL") << name;
         if (!ok) ++failures;
     };
+    checkSpectrumData(output, check);
     SimGimbalDevice gimbal;
     SimCardDevice card({gimbal});
-    auto *beta = qobject_cast<BetaSurfaceChart *>(card.surfaceBetaChart());
+    auto *beta = qobject_cast<SurfaceChart *>(card.surfaceChart());
     auto *surface = qobject_cast<SurfaceItem *>(beta->item());
     auto *vtkChart = qobject_cast<Spec3DChart *>(card.spec3DChart());
     auto *vtkItem = qobject_cast<Spec3DItem *>(vtkChart->item());
@@ -69,7 +74,7 @@ int main(int argc, char **argv)
         if (object->inherits("QQuickTabBar")) { bar = object; break; }
     check("virtual card offers five chart tabs", bar && bar->property("count").toInt() == 5);
     if (!bar) return 2;
-    bar->setProperty("currentIndex", 1);
+    bar->setProperty("currentIndex", 0);
     check("Beta tab prepares and renders initial surface", ready());
     check("embedded surface follows OpenGL backend", stats->backend == static_cast<int>(QRhi::OpenGLES2));
     card.setSave(false);
@@ -87,7 +92,7 @@ int main(int argc, char **argv)
     check("live range produces plateau vertices", countTop() > 100);
     check("real Beta tab screenshot", window->grabWindow().save(output.filePath("01-beta-live.png")));
 
-    bar->setProperty("currentIndex", 0);
+    bar->setProperty("currentIndex", 1);
     QTest::qWait(150);
     const quint64 hiddenPrepared = beta->preparedCount(), hiddenUploaded = stats->uploads;
     const quint64 beforeHidden = beta->receivedCount();
@@ -97,12 +102,12 @@ int main(int argc, char **argv)
     QTest::qWait(400);
     check("VTK tab screenshot", window->grabWindow().save(output.filePath("02-vtk-live.png")));
     // 在 VTK 所属渲染线程读取其真正收到的谱，然后在 GUI 线程验两路一致。
-    struct Capture { QVector<quint64> values; bool done = false; };
+    struct Capture { QVector<double> values; bool done = false; };
     auto capture = std::make_shared<Capture>();
     vtkItem->dispatch_async([capture, &app](vtkRenderWindow *, QQuickVTKItem::vtkUserData data) {
-        QVector<quint64> values;
+        QVector<double> values;
         if (auto *pipeline = Spec3DPipeline::SafeDownCast(data)) {
-            auto *array = vtkUnsignedLongLongArray::SafeDownCast(pipeline->image->GetPointData()->GetScalars());
+            auto *array = vtkDoubleArray::SafeDownCast(pipeline->image->GetPointData()->GetScalars());
             if (array) {
                 values.resize(array->GetNumberOfValues());
                 std::copy_n(array->GetPointer(0), values.size(), values.begin());
@@ -115,12 +120,12 @@ int main(int argc, char **argv)
     });
     vtkItem->scheduleRender();
     check("capture actual VTK spectrum", QTest::qWaitFor([&] { return capture->done; }, 5000) && capture->values.size() == 90000);
-    bar->setProperty("currentIndex", 1);
+    bar->setProperty("currentIndex", 0);
     check("tab return presents latest live frame once", ready() && beta->preparedCount() == hiddenPrepared + 1
           && stats->sourceFrame == beta->receivedCount());
     bool exact = capture->values.size() == surface->surface().heights.size();
     for (qsizetype i = 0; exact && i < capture->values.size(); ++i)
-        exact = surface->surface().heights[i] == static_cast<float>(std::clamp<quint64>(capture->values[i], 30, 1000) - 30) / 970.0f;
+        exact = surface->surface().heights[i] == static_cast<float>((std::clamp(capture->values[i], 30.0, 1000.0) - 30.0) / 970.0);
     check("both receivers use same acquired frame and Beta clamps every value", exact);
     check("Beta clamp leaves VTK raw peak above cap", !capture->values.isEmpty()
           && *std::max_element(capture->values.begin(), capture->values.end()) > 1000);
@@ -143,7 +148,10 @@ int main(int argc, char **argv)
     vtkChart->setVisibleToUser(true);
     vtkChart->setValLo(30);
     vtkChart->setValHi(1000);
-    beta->setVisibleToUser(true);
+    // 下半段为手工组装的比较窗口，数据 / 范围通知直接触发 present，窗口始终可见。
+    QObject::connect(beta, &SurfaceChart::dataChanged, beta, &SurfaceChart::present);
+    QObject::connect(beta, &SurfaceChart::rangeChanged, beta, &SurfaceChart::present);
+    beta->present();
     comparison.show();
     check("same window VTK and Beta exposed", QTest::qWaitForWindowExposed(&comparison) && ready());
     QTest::qWait(300);
@@ -161,14 +169,30 @@ int main(int argc, char **argv)
     check("both surfaces contain colored pixels", !both.isNull() && colored(0, both.width()/2) > 1000
           && colored(both.width()/2, both.width()) > 1000);
 
+    vtkChart->setValLo(0.25);
+    vtkChart->setValHi(0.5);
+    struct AxisRange { double low = 0, high = 0; bool done = false; };
+    auto fractionalRange = std::make_shared<AxisRange>();
+    vtkItem->dispatch_async([fractionalRange, &app](vtkRenderWindow *, QQuickVTKItem::vtkUserData data) {
+        if (auto *pipeline = Spec3DPipeline::SafeDownCast(data)) {
+            const auto *range = pipeline->axes->GetZAxisRange();
+            QMetaObject::invokeMethod(&app, [fractionalRange, low = range[0], high = range[1]] {
+                *fractionalRange = {low, high, true};
+            }, Qt::QueuedConnection);
+        }
+    });
+    vtkItem->scheduleRender();
+    check("VTK comparison preserves sub-unit double Z range", QTest::qWaitFor([&] { return fractionalRange->done; }, 5000)
+          && fractionalRange->low == 0.25 && fractionalRange->high == 0.5);
+    vtkChart->setValHi(1000);
+    vtkChart->setValLo(30);
+
     // 连续更新成本：采集已停止，重复本次实收谱；VTK 隐藏，模拟通常的 Beta 单页使用。
     vtkItem->setVisible(false);
     vtkChart->setVisibleToUser(false);
     surface->setPosition(QPointF(0, 0));
     surface->setSize(QSizeF(1200, 650));
-    auto replay = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    replay->SetNumberOfValues(capture->values.size());
-    std::copy(capture->values.begin(), capture->values.end(), replay->GetPointer(0));
+    auto replay = capture->values;
     QJsonArray measurements;
     for (int interval : {100, 16}) {
         QVector<double> prepareMs;
@@ -210,22 +234,64 @@ int main(int argc, char **argv)
     const auto &autoHeights = surface->surface().heights;
     check("auto range spans zero to one", !autoHeights.isEmpty() && *std::min_element(autoHeights.begin(), autoHeights.end()) == 0
           && *std::max_element(autoHeights.begin(), autoHeights.end()) == 1);
-    const quint64 beforeInvalid = beta->receivedCount();
     beta->updateSpectrum({});
-    beta->updateSpectrum(vtkSmartPointer<vtkUnsignedLongLongArray>::New());
-    check("null and wrong sized frames rejected", beta->receivedCount() == beforeInvalid);
-    replay->Fill(42);
+    check("empty frame zero fills all points", ready() && std::all_of(surface->surface().heights.cbegin(),
+          surface->surface().heights.cend(), [](float h) { return h == 0.0f; }));
+    replay.fill(42);
     beta->updateSpectrum(replay);
-    check("constant auto range produces finite flat floor", std::all_of(surface->surface().heights.begin(),
-          surface->surface().heights.end(), [](float h) { return h == 0.0f; }));
-    replay->SetValue(0, 0);
-    replay->SetValue(1, 500);
-    replay->SetValue(2, std::numeric_limits<quint64>::max());
+    check("constant auto range produces finite flat top", std::all_of(surface->surface().heights.begin(),
+          surface->surface().heights.end(), [](float h) { return h == 1.0f; }));
+    replay[0] = 0;
+    replay[1] = 500;
+    replay[2] = std::numeric_limits<double>::max();
     beta->setRange(0, 1000);
     beta->updateSpectrum(replay);
     const auto &edges = surface->surface().heights;
-    check("integer extreme clamps before float conversion without changing raw", edges[0] == 0.0f
-          && edges[1] == 0.5f && edges[2] == 1.0f && replay->GetValue(2) == std::numeric_limits<quint64>::max());
+    check("double extreme clamps before float conversion without changing raw", edges[0] == 0.0f
+          && edges[1] == 0.5f && edges[2] == 1.0f && replay[2] == std::numeric_limits<double>::max());
+    // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 Item 的摘还寿命。
+    comparison.hide();
+    const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
+        QQuickWindow hardwareWindow;
+        hardwareWindow.resize(1100, 760);
+        QQmlComponent component(&engine, device.chartsQml());
+        QObject *object = component.createWithInitialProperties({{"device", QVariant::fromValue(&device)}});
+        auto *page = qobject_cast<QQuickItem *>(object);
+        check("hardware chart QML instantiates without device connection", page != nullptr);
+        if (!page) { qWarning() << component.errors(); delete object; return; }
+        page->setParentItem(hardwareWindow.contentItem());
+        page->setSize(hardwareWindow.size());
+        QObject *tabBar = nullptr;
+        for (auto *child : page->findChildren<QObject *>())
+            if (child->inherits("QQuickTabBar")) { tabBar = child; break; }
+        hardwareWindow.show();
+        check("hardware chart window exposed", QTest::qWaitForWindowExposed(&hardwareWindow));
+        for (qsizetype i = 0; i < properties.size(); ++i) {
+            auto *chart = qobject_cast<SurfaceChart *>(device.property(qPrintable(properties[i])).value<QObject *>());
+            check("hardware page exposes new Surface controller", chart && tabBar);
+            if (!chart || !tabBar) continue;
+            auto *panel = qobject_cast<SurfaceItem *>(chart->item());
+            const SurfaceGrid shape{chart->rows(), chart->columns()};
+            QVector<double> raw(shape.pointCount(), 0.25);
+            raw[shape.pointCount() / 2] = chart->valMax();
+            chart->updateSpectrum(raw);
+            tabBar->setProperty("currentIndex", tabs[i]);
+            const auto status = panel->stats();
+            check(qPrintable(QString("hardware page %1 %2x%3 renders actual max range").arg(properties[i]).arg(shape.rows).arg(shape.columns)),
+                QTest::qWaitFor([&] { return status->draws > 0 && status->sourceFrame == chart->receivedCount(); }, 5000)
+                && panel->surface().zMax == chart->valMax() && panel->axisFrame().scales.size() == 3);
+        }
+        for (auto *item : device.chartItems()) { item->setParentItem(nullptr); item->setParent(nullptr); }
+        delete page;
+        hardwareWindow.hide();
+    };
+    {
+        LidarQDevice first(LidarQGeometry::Geo450x200), second(LidarQGeometry::Geo640x128);
+        HfnlDevice dual;
+        checkPage(first, {"surface"}, {0});
+        checkPage(second, {"surface"}, {0});
+        checkPage(dual, {"homSurface", "cdlSurface"}, {0, 2});
+    }
     QJsonObject result{{"failures", failures}, {"checks", checks}, {"measurements", measurements},
         {"grid", "450x200"}, {"backend", "OpenGL (VTK main-window requirement)"},
         {"live_received", static_cast<qint64>(beforeHidden + 2)},
@@ -233,7 +299,6 @@ int main(int argc, char **argv)
         {"raw_max", capture->values.isEmpty() ? 0 : static_cast<qint64>(*std::max_element(capture->values.begin(), capture->values.end()))}};
     QFile report(output.filePath("results.json"));
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(result).toJson()) < 0) ++failures;
-    beta->setVisibleToUser(false);
     vtkChart->setVisibleToUser(false);
     detach();
     comparison.hide();

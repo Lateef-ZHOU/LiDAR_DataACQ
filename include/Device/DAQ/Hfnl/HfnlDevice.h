@@ -8,6 +8,7 @@
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"        // 运行侧：常量 + 收集器
 #include "Device/DAQ/Hfnl/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
+#include "Chart/Surface/SurfaceChart.h"
 #include "Chart/Spec3D/Spec3DChart.h"                         // 3D 功率谱
 #include "Chart/Wind2DChart.h"                       // 2D 风速 | CNR
 #include "Chart/WindBarbChart.h"                     // 风羽图
@@ -47,7 +48,9 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
+    Q_PROPERTY(QObject *homSurface READ homSurfaceChart CONSTANT)
     Q_PROPERTY(QObject *hom3D READ hom3DChart CONSTANT)
+    Q_PROPERTY(QObject *cdlSurface READ cdlSurfaceChart CONSTANT)
     Q_PROPERTY(QObject *cdl3D READ cdl3DChart CONSTANT)
     Q_PROPERTY(QObject *hom2D READ hom2DChart CONSTANT)
     Q_PROPERTY(QObject *cdl2D READ cdl2DChart CONSTANT)
@@ -63,6 +66,8 @@ public:
           net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
                HfnlConfig::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
+          homSurface_(HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::plt3dValMax),
+          cdlSurface_(HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::plt3dValMax),
           hom3D_(Spec3DConfig{0, HfnlConfig::homSpecDbin, 0, HfnlConfig::homSpecFreq,
                              HfnlConfig::plt3dValMin, HfnlConfig::plt3dValMax}, log().poster()),
           cdl3D_(Spec3DConfig{0, HfnlConfig::cdlSpecDbin, 0, HfnlConfig::cdlSpecFreq,
@@ -85,7 +90,9 @@ public:
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
         // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（用信号的顺带好处）。
         auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
+        connect(&w, &HfnlWorker::homSpecReady, &homSurface_, &SurfaceChart::updateSpectrum);
         connect(&w, &HfnlWorker::homSpecReady, &hom3D_, &Spec3DChart::updateSpectrum);
+        connect(&w, &HfnlWorker::cdlSpecReady, &cdlSurface_, &SurfaceChart::updateSpectrum);
         connect(&w, &HfnlWorker::cdlSpecReady, &cdl3D_, &Spec3DChart::updateSpectrum);
         connect(&w, &HfnlWorker::homWSReady, &hom2D_, &Wind2DChart::updateWS);
         connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &Wind2DChart::updateCNR);
@@ -106,10 +113,10 @@ public:
         stopWorker();
     }
 
-    // 设备页的图表：六张全借出（归本类值持有，寿命由本类声明序保证；设备页析构时摘还，无双删）。
+    // 设备页的图表全借出（归本类值持有，寿命由本类声明序保证；设备页析构时摘还，无双删）。
     [[nodiscard]] QList<QQuickItem *> chartItems() override
     {
-        return {hom3D_.item(), cdl3D_.item(), hom2D_.item(), cdl2D_.item(), homBarb_.item(), cdlBarb_.item()};
+        return {homSurface_.item(), cdlSurface_.item(), hom3D_.item(), cdl3D_.item(), hom2D_.item(), cdl2D_.item(), homBarb_.item(), cdlBarb_.item()};
     }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")); }
 
@@ -121,7 +128,9 @@ public:
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
+    [[nodiscard]] QObject *homSurfaceChart() { return &homSurface_; }
     [[nodiscard]] QObject *hom3DChart() { return &hom3D_; }
+    [[nodiscard]] QObject *cdlSurfaceChart() { return &cdlSurface_; }
     [[nodiscard]] QObject *cdl3DChart() { return &cdl3D_; }
     [[nodiscard]] QObject *hom2DChart() { return &hom2D_; }
     [[nodiscard]] QObject *cdl2DChart() { return &cdl2D_; }
@@ -172,7 +181,8 @@ private:
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlControl.qml"));
     }
 
-    // ── 六路数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
+    // ── 数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
+    SurfaceChart homSurface_, cdlSurface_;
     Spec3DChart hom3D_;
     Spec3DChart cdl3D_;
     Wind2DChart hom2D_;

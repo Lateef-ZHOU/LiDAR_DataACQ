@@ -6,8 +6,6 @@
 #include <QString>
 #include <QVector>
 #include <QtEndian> // qbswap（载荷大端 → 主机序）
-#include <vtkSmartPointer.h>
-#include <vtkUnsignedLongLongArray.h>
 
 #include "Algorithm/Wind/RadialWind.h"       // 谱 → 逐门径向风速 / CNR
 #include "Algorithm/Geometry/GimbalModel.h"              // WorldModel（本束的世界朝向，编排层已换好）
@@ -33,8 +31,8 @@ Q_SIGNALS:
     // 兜着：`~QObject` 会摘掉投给自己的待处理事件），而是**本类不需要图表**——于是它零构造参数，
     // 官邸能在自己的成员还没出生时就把它整只造好交给族层持有。喂图是单向广播：本类不认识任何
     // 一个控件，接线全在官邸的构造里。
-    void homSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
-    void cdlSpecReady(vtkSmartPointer<vtkUnsignedLongLongArray> spec);
+    void homSpecReady(QVector<double> spec);
+    void cdlSpecReady(QVector<double> spec);
     void homWSReady(QVector<double> ws);
     void homCNRReady(QVector<double> cnr);
     void cdlWSReady(QVector<double> ws);
@@ -60,10 +58,10 @@ private:
     std::array<WindProfile::Input, WindProfile::kBeams> cdlRing_{};
     int ringW_ = 0;
 
-    static vtkSmartPointer<vtkUnsignedLongLongArray>
+    static QVector<double>
     extractHOM(const QByteArray &frame, const int &n, const int &offset);
 
-    static vtkSmartPointer<vtkUnsignedLongLongArray>
+    static QVector<double>
     extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
 };
@@ -74,7 +72,7 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 vtk 数组，发出后只读。
+// 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 double 列表，发出后只读。
 //
 // 顺序：
 //   1. extractHOM   → 3D HOM     → homSpec（原始帧不落盘，见 AcqSaver 类注）
@@ -168,14 +166,12 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     }
 }
 
-inline vtkSmartPointer<vtkUnsignedLongLongArray>
+inline QVector<double>
 HfnlWorker::extractHOM(const QByteArray &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
-    auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    arr->SetNumberOfComponents(1);
-    arr->SetNumberOfTuples(n);
-    quint64 *out = arr->GetPointer(0);
+    QVector<double> arr(n);
+    double *const out = arr.data();
 #pragma omp parallel for
     for (int i = 0; i < n; ++i)
     {
@@ -184,23 +180,21 @@ HfnlWorker::extractHOM(const QByteArray &frame, const int &n, const int &offset)
         const auto raw2 = static_cast<uint32_t>(raw & 0x1FFFFFULL);
         const qint64 val1 = static_cast<int>(raw1 << 11) >> 11;
         const qint64 val2 = static_cast<int>(raw2 << 11) >> 11;
-        out[i] = val1 * val1 + val2 * val2;
+        out[i] = static_cast<double>(val1 * val1 + val2 * val2);
     }
     return arr;
 }
 
-inline vtkSmartPointer<vtkUnsignedLongLongArray>
+inline QVector<double>
 HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
 {
     const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
-    auto arr = vtkSmartPointer<vtkUnsignedLongLongArray>::New();
-    arr->SetNumberOfComponents(1);
-    arr->SetNumberOfTuples(n);
-    quint64 *out = arr->GetPointer(0);
+    QVector<double> arr(n);
+    double *const out = arr.data();
 #pragma omp parallel for
     for (int i = 0; i < n; ++i)
     {
-        out[i] = qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL;
+        out[i] = static_cast<double>(qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL);
     }
     return arr;
 }

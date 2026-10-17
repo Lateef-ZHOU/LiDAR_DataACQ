@@ -1,36 +1,78 @@
 #pragma once
 #include "SurfaceState.h"
+#include "SurfaceAxes.h"
+#include "SurfaceData.h"
 #include <QColor>
 #include <QFile>
 #include <QMouseEvent>
 #include <QQuickRhiItem>
+#include <QQuickWindow>
 #include <QVariant>
 #include <QWheelEvent>
 #include <rhi/qrhi.h>
 #include <array>
 #include <memory>
 
-// 专用高度面的显示 Item。业务层交不可变高度快照；本层保存相机并管理绘制资源。
-// 主程序的 Beta 基线；独立原型在 prototypes/rhi-spectrum 打磨，验收后再整理接口迁移。
-class SurfaceItem : public QQuickRhiItem
+namespace SurfaceRenderDetail {
+// 固定超采样策略：同时过滤曲面轮廓与片元网线，不提供运行时模式选择。
+inline constexpr int kSupersampleScale = 2;
+}
+
+// 专用高度面：接收原始 double 列表和 Z 范围，按固定行列补零、钳值并生成显示快照。
+// 相机、坐标与 GPU 资源属于显示层；窗口是否可见由 QML 控制层决定，不在此监听业务源。
+class SurfaceItem final : public QQuickRhiItem
 {
     Q_OBJECT
 public:
-    explicit SurfaceItem(QQuickItem *parent = nullptr) : QQuickRhiItem(parent)
+    explicit SurfaceItem(SurfaceGrid grid, QQuickItem *parent = nullptr)
+        : QQuickRhiItem(parent), grid_(grid), axes_(new SurfaceAxesItem(this))
     {
+        Q_ASSERT(grid_.rows >= 2 && grid_.columns >= 2);
+        connect(this, &SurfaceItem::viewChanged, this, &SurfaceItem::syncAxes);
+        connect(this, &QQuickItem::widthChanged, this, &SurfaceItem::syncAxes);
+        connect(this, &QQuickItem::heightChanged, this, &SurfaceItem::syncAxes);
         setAcceptedMouseButtons(Qt::LeftButton);
+        setSmooth(true); // Qt 合成时线性缩小超采样纹理。
+        syncTargetSize();
         connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
         syncPalette();
     }
-    void setSurface(PreparedSurface surface) { surface_ = std::move(surface); update(); }
+    bool setData(const QVector<double> &values, double low, double high, quint64 sourceFrame)
+    {
+        auto next = prepareSurface(values, grid_, low, high);
+        if (!next) return false; // 非有限值不进入 GPU，也不破坏上次有效显示。
+        next->revision = surface_.revision + 1;
+        next->sourceFrame = sourceFrame;
+        surface_ = std::move(*next);
+        syncAxes();
+        update();
+        return true;
+    }
+    const SurfaceAxes::Frame &axisFrame() const { return axes_->frame(); }
     const PreparedSurface &surface() const { return surface_; }
     const SurfaceCamera &camera() const { return camera_; }
     QColor background() const { return background_; }
+    QColor foreground() const { return foreground_; }
     std::shared_ptr<SurfaceRenderStats> stats() const { return stats_; }
-    Q_INVOKABLE void resetCamera() { camera_ = {}; update(); }
+    Q_INVOKABLE void resetCamera() { camera_ = {}; update(); Q_EMIT viewChanged(); }
+
+Q_SIGNALS:
+    void viewChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
+    void geometryChange(const QRectF &geometry, const QRectF &oldGeometry) override
+    {
+        QQuickRhiItem::geometryChange(geometry, oldGeometry);
+        if (geometry.size() != oldGeometry.size())
+            syncTargetSize();
+    }
+    void itemChange(ItemChange change, const ItemChangeData &data) override
+    {
+        QQuickRhiItem::itemChange(change, data);
+        if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged)
+            syncTargetSize();
+    }
     void mousePressEvent(QMouseEvent *event) override { lastMouse_ = event->position(); event->accept(); }
     void mouseMoveEvent(QMouseEvent *event) override
     {
@@ -40,6 +82,7 @@ protected:
         lastMouse_ = event->position();
         camera_.rotate(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
         update();
+        Q_EMIT viewChanged();
         event->accept();
     }
     void mouseReleaseEvent(QMouseEvent *event) override { event->accept(); }
@@ -47,19 +90,31 @@ protected:
     {
         camera_.scale(static_cast<float>(event->angleDelta().y()) / 120.0f);
         update();
+        Q_EMIT viewChanged();
         event->accept();
     }
 
 private:
+    void syncAxes() { axes_->setView(camera_, surface_, size()); }
+    void syncTargetSize()
+    {
+        // 固定缓冲尺寸使用物理像素；尺寸、宿主窗口或屏幕 DPR 改变时由 Qt 通知重算。
+        const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1;
+        setFixedColorBufferWidth(SurfaceRenderDetail::kSupersampleScale * std::max(1, qRound(width() * dpr)));
+        setFixedColorBufferHeight(SurfaceRenderDetail::kSupersampleScale * std::max(1, qRound(height() * dpr)));
+    }
     void syncPalette()
     {
         auto *palette = qvariant_cast<QObject *>(property("palette"));
         background_ = palette->property("base").value<QColor>();
+        foreground_ = palette->property("text").value<QColor>();
         update();
     }
+    const SurfaceGrid grid_;
+    SurfaceAxesItem *const axes_;
     PreparedSurface surface_;
     SurfaceCamera camera_;
-    QColor background_;
+    QColor background_, foreground_;
     QPointF lastMouse_;
     const std::shared_ptr<SurfaceRenderStats> stats_ = std::make_shared<SurfaceRenderStats>();
 };
@@ -102,11 +157,12 @@ protected:
 
         }
         if (!uniform_) {
-            uniform_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 64));
+            uniform_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 112));
             if (!uniform_->create())
                 qFatal("Surface buffer creation failed");
             bindings_.reset(rhi_->newShaderResourceBindings());
-            bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage, uniform_.get())});
+            bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(0,
+                QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, uniform_.get())});
             if (!bindings_->create())
                 qFatal("Surface bindings creation failed");
         }
@@ -144,6 +200,8 @@ protected:
         surface_ = surfaceItem->surface();
         camera_ = surfaceItem->camera();
         background_ = surfaceItem->background();
+        foreground_ = surfaceItem->foreground();
+        outputSize_ = surfaceItem->size() * surfaceItem->window()->effectiveDevicePixelRatio();
         syncNs_ = start ? surfaceNowNs() - start : 0;
     }
 
@@ -196,8 +254,24 @@ protected:
         }
         const QSize size = renderTarget()->pixelSize();
         const QMatrix4x4 matrix = rhi_->clipSpaceCorrMatrix()
-            * camera_.projection(static_cast<float>(size.width()) / size.height()) * camera_.view();
-        updates->updateDynamicBuffer(uniform_.get(), 0, 64, matrix.constData());
+            * camera_.projection(static_cast<float>(outputSize_.width() / outputSize_.height())) * camera_.view();
+        std::array<float, 28> uniforms{};
+        std::copy_n(matrix.constData(), 16, uniforms.begin());
+        uniforms[16] = kSurfaceSize.x();
+        uniforms[17] = kSurfaceSize.y();
+        uniforms[18] = kSurfaceSize.z();
+        const auto step = surfaceMeshStep(grid_, kSurfaceSize);
+        uniforms[20] = (grid_.columns - 1) / step.x();
+        uniforms[21] = (grid_.rows - 1) / step.y();
+        // 导数来自高分辨率目标，换回最终物理像素后再决定线宽和过密淡出。
+        // 使用实际附件尺寸，包含 Qt 的最小纹理尺寸与像素取整。
+        uniforms[22] = static_cast<float>(size.width() / outputSize_.width());
+        uniforms[23] = static_cast<float>(size.height() / outputSize_.height());
+        uniforms[24] = foreground_.redF();
+        uniforms[25] = foreground_.greenF();
+        uniforms[26] = foreground_.blueF();
+        uniforms[27] = foreground_.alphaF();
+        updates->updateDynamicBuffer(uniform_.get(), 0, sizeof(uniforms), uniforms.data());
         commands->beginPass(renderTarget(), background_, {1.0f, 0}, updates);
         if (hasSurface) {
             commands->setGraphicsPipeline(pipeline_.get());
@@ -230,7 +304,8 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
     PreparedSurface surface_;
     SurfaceCamera camera_;
-    QColor background_;
+    QColor background_, foreground_;
+    QSizeF outputSize_;
     quint64 uploaded_ = 0;
     int samples_ = 0;
 };
