@@ -23,11 +23,13 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         if (!success)
             ++failures;
     };
-    auto *controller = window->findChild<SurfaceController *>(QStringLiteral("controller"));
+    auto *controller = window->property("control").value<SurfaceController *>();
     auto *surface = window->findChild<RhiSurfaceItem *>(QStringLiteral("surface"));
     auto *pages = window->findChild<QQuickItem *>(QStringLiteral("pages"));
     if (!controller || !surface || !pages)
         return 2;
+    const SurfaceGrid grid{controller->rows(), controller->columns()};
+    const auto meshStep = surfaceMeshStep(grid, kSurfaceSize);
     const auto stats = surface->stats();
     const auto ready = [&] {
         return QTest::qWaitFor([&] {
@@ -49,8 +51,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("Direct3D 11 backend", stats->backend.load() == static_cast<int>(QRhi::D3D11));
     const auto &initialAxes = surface->axisFrame();
     check("three axes carry actual index bounds and power range", initialAxes.scales.size() == 3
-        && initialAxes.scales[0].low == 0 && initialAxes.scales[0].high == 199
-        && initialAxes.scales[1].low == 0 && initialAxes.scales[1].high == 449
+        && initialAxes.scales[0].low == 0 && initialAxes.scales[0].high == grid.columns - 1
+        && initialAxes.scales[1].low == 0 && initialAxes.scales[1].high == grid.rows - 1
         && initialAxes.scales[2].low == 0 && initialAxes.scales[2].high == 220);
     check("all axis titles visible in default view", std::count_if(initialAxes.labels.begin(), initialAxes.labels.end(),
         [](const auto &label) { return label.object.title; }) == 3);
@@ -79,12 +81,12 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const auto prepared = controller->prepared();
     const auto tops = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 1.0f);
     const auto bottoms = std::count(prepared.heights.cbegin(), prepared.heights.cend(), 0.0f);
-    check("top and bottom contain flat regions", tops > 1000 && bottoms > 1000);
+    check("top and bottom contain flat regions", tops > grid.pointCount() / 100 && bottoms > grid.pointCount() / 100);
     check("range leaves raw spectrum unchanged", controller->raw() == rawBefore);
     const QImage plateau = grab(QStringLiteral("02-clamped"));
     check("clamping changes image", plateau != original);
 
-    QVector<quint64> edgeValues(SurfaceGrid{}.pointCount(), 30);
+    QVector<quint64> edgeValues(grid.pointCount(), 30);
     edgeValues[0] = 0;
     edgeValues[1] = 30;
     edgeValues[2] = 65;
@@ -98,8 +100,10 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const QImage flat = grab(QStringLiteral("02b-projection-reference"));
     bool aligned = !flat.isNull();
     // 在网格单元内部取点，坐标对齐检查不采抗锯齿线边缘。
-    for (const float x : {2.0f * 30 / 199 - 1, 2.0f * 170 / 199 - 1})
-        for (const float y : {2.0f * 75 / 449 - 1, 2.0f * 375 / 449 - 1}) {
+    for (const float x : {(1.5f * meshStep.x() / (grid.columns - 1) - 0.5f) * kSurfaceSize.x(),
+                          (8.5f * meshStep.x() / (grid.columns - 1) - 0.5f) * kSurfaceSize.x()})
+        for (const float y : {(1.5f * meshStep.y() / (grid.rows - 1) - 0.5f) * kSurfaceSize.y(),
+                              (7.5f * meshStep.y() / (grid.rows - 1) - 0.5f) * kSurfaceSize.y()}) {
             const QPointF projected = SurfaceAxes::project(surface->camera(), surface->size(), {x, y, 0});
             const QPoint pixel = (projected * flat.devicePixelRatio()).toPoint();
             if (!flat.rect().contains(pixel)) { aligned = false; continue; }
@@ -107,38 +111,78 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             aligned = aligned && std::abs(color.red() - 61) <= 3 && std::abs(color.green() - 46) <= 3 && std::abs(color.blue() - 133) <= 3;
         }
     check("axis world projection aligns with four actual surface pixels", aligned);
-    const auto meshVisible = [&](const QImage &image, float z, const QColor &fill) {
+    const auto colorDifference = [](const QColor &a, const QColor &b) {
+        return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+    };
+    const auto meshVisible = [&](const QImage &image, float z, const QColor &fill, const QColor &ink) {
         // 分别取两组线中点，检查网线落在指定下标，且相邻单元仍保留原色。
         bool visible = !image.isNull();
-        const std::array<QPoint, 6> bins{{{40, 75}, {100, 175}, {160, 325}, {30, 100}, {90, 200}, {150, 350}}};
+        const float sx = meshStep.x(), sy = meshStep.y();
+        const std::array<QPointF, 6> bins{{{2 * sx, 1.5 * sy}, {5 * sx, 3.5 * sy}, {8 * sx, 6.5 * sy},
+                                          {1.5 * sx, 2 * sy}, {4.5 * sx, 4 * sy}, {7.5 * sx, 7 * sy}}};
         for (qsizetype i = 0; i < static_cast<qsizetype>(bins.size()); ++i) {
-            const QPoint bin = bins[i];
-            const auto pixelAt = [&](const QPoint &point) {
-                const QVector3D world(2.0f * point.x() / 199 - 1, 2.0f * point.y() / 449 - 1, z);
+            const QPointF bin = bins[i];
+            const auto pixelAt = [&](const QPointF &point) {
+                const QVector3D world(static_cast<float>(point.x() / (grid.columns - 1) - 0.5) * kSurfaceSize.x(),
+                                      static_cast<float>(point.y() / (grid.rows - 1) - 0.5) * kSurfaceSize.y(), z);
                 return (SurfaceAxes::project(surface->camera(), surface->size(), world) * image.devicePixelRatio()).toPoint();
             };
             const QPoint line = pixelAt(bin);
-            bool darkPixel = false;
+            bool linePixel = false;
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx) {
                     const QPoint pixel = line + QPoint(dx, dy);
-                    darkPixel |= image.rect().contains(pixel) && image.pixelColor(pixel).green() < fill.green() * 0.8;
+                    linePixel |= image.rect().contains(pixel)
+                        && colorDifference(image.pixelColor(pixel), ink) < colorDifference(fill, ink) * 0.35;
                 }
-            const QPoint cell = pixelAt(bin + (i < 3 ? QPoint(10, 0) : QPoint(0, 25)));
+            const QPoint cell = pixelAt(bin + (i < 3 ? QPointF(sx / 2, 0) : QPointF(0, sy / 2)));
             if (!image.rect().contains(cell)) { visible = false; continue; }
             const QColor color = image.pixelColor(cell);
-            visible = visible && darkPixel && std::abs(color.red() - fill.red()) <= 3
+            visible = visible && linePixel && std::abs(color.red() - fill.red()) <= 3
                 && std::abs(color.green() - fill.green()) <= 3 && std::abs(color.blue() - fill.blue()) <= 3;
         }
         return visible;
     };
-    check("sparse grid follows bin coordinates on the bottom clamp plane", meshVisible(flat, 0, QColor(61, 46, 133)));
+    check("sparse grid follows bin coordinates on the bottom clamp plane", meshVisible(flat, 0, QColor(61, 46, 133), surface->foreground()));
     const auto bytesBeforeTop = stats->uploadedBytes.load();
-    controller->submitFrame(QVector<quint64>(SurfaceGrid{}.pointCount(), std::numeric_limits<quint64>::max()));
+    controller->submitFrame(QVector<quint64>(grid.pointCount(), std::numeric_limits<quint64>::max()));
     check("top reference frame presented", ready());
     const QImage flatTop = grab(QStringLiteral("02c-mesh-top-reference"));
-    check("sparse grid follows the top clamp plane and leaves cell colors intact", meshVisible(flatTop, kSurfaceHeight, QColor(250, 224, 77)));
-    check("mesh uses the existing single height upload", stats->uploadedBytes.load() - bytesBeforeTop == SurfaceGrid{}.pointCount() * sizeof(float));
+    check("sparse grid follows the top clamp plane and leaves cell colors intact", meshVisible(flatTop, kSurfaceSize.z(), QColor(250, 224, 77), surface->foreground()));
+    check("mesh uses the existing single height upload", stats->uploadedBytes.load() - bytesBeforeTop == grid.pointCount() * sizeof(float));
+    auto *palette = window->property("palette").value<QObject *>();
+    const QColor originalInk = palette->property("text").value<QColor>();
+    const QColor changedInk("#ff99bb");
+    const auto uploadsBeforeColor = stats->uploads.load();
+    palette->setProperty("text", changedInk);
+    const QImage recolored = grab(QStringLiteral("02d-palette-grid"));
+    check("mesh follows palette text changes without a height upload", surface->foreground() == changedInk
+        && meshVisible(recolored, kSurfaceSize.z(), QColor(250, 224, 77), changedInk) && stats->uploads.load() == uploadsBeforeColor);
+    const QPointF axisPoint = surface->axisFrame().lines.first().pointAt(0.4) * recolored.devicePixelRatio();
+    bool sameAxisInk = false;
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x) {
+            const QPoint pixel = axisPoint.toPoint() + QPoint(x, y);
+            sameAxisInk |= recolored.rect().contains(pixel) && colorDifference(recolored.pixelColor(pixel), changedInk) < 20;
+        }
+    check("actual axis pixels and mesh use the same palette color", sameAxisInk);
+    palette->setProperty("text", originalInk);
+
+    bool spacingValid = true;
+    const std::array<SurfaceGrid, 4> sizes{{{450, 200}, {640, 128}, {160, 80}, {400, 80}}};
+    for (const auto candidate : sizes)
+        for (const QVector3D extent : {kSurfaceSize, QVector3D(4, 2, 1.4f), QVector3D(2, 4, 1.4f)}) {
+            const QVector2D step = surfaceMeshStep(candidate, extent);
+            const float target = std::max(extent.x(), extent.y()) / 10;
+            const QVector2D sample(extent.x() / (candidate.columns - 1), extent.y() / (candidate.rows - 1));
+            spacingValid = spacingValid && step.x() >= 1 && step.y() >= 1
+                && step.x() == std::round(step.x()) && step.y() == std::round(step.y())
+                && std::abs(step.x() * sample.x() - target) <= sample.x() / 2 + 0.00001f
+                && std::abs(step.y() * sample.y() - target) <= sample.y() / 2 + 0.00001f
+                && step == surfaceMeshStep(candidate, extent * 2);
+        }
+    check("four grid sizes and rectangular display extents keep equal world spacing to half a sample", spacingValid);
+    check("small input grids never use a sub-sample mesh step", surfaceMeshStep({2, 2}, kSurfaceSize) == QVector2D(1, 1));
     const auto validRevision = controller->preparedCount();
     check("invalid range and shape rejected", !controller->setRange(100, 100) && !controller->setRange(-1, 100)
         && !controller->submitFrame({1, 2}) && controller->preparedCount() == validRevision);
@@ -180,7 +224,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                         candidate.zoom = zoom;
                         const auto view = candidate.view();
                         const QVector3D eye(view(2, 0), view(2, 1), view(2, 2));
-                        const auto axes = SurfaceAxes::layout(candidate, size, {}, range.first, range.second, axesFont);
+                        const auto axes = SurfaceAxes::layout(candidate, size, grid, range.first, range.second, axesFont);
                         ++layoutsChecked;
                         for (qsizetype i = 0; i < axes.labels.size(); ++i) {
                             const auto &projected = axes.labels[i];
@@ -188,7 +232,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                             const auto footprint = projected.footprint();
                             labelsReadable = labelsReadable && QRectF(QPointF(), size).contains(footprint.boundingRect());
                             for (qsizetype j = i + 1; j < axes.labels.size(); ++j)
-                                labelsReadable = labelsReadable && !projected.footprint(2).intersects(axes.labels[j].footprint());
+                                labelsReadable = labelsReadable && !projected.footprint(1).intersects(axes.labels[j].footprint(1));
                             const QPointF axisVector = SurfaceAxes::project(candidate, size, directions[label.axis])
                                 - SurfaceAxes::project(candidate, size, QVector3D());
                             const QPointF baseline = projected.transform.map(QPointF(1, 0)) - projected.transform.map(QPointF());
@@ -230,7 +274,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     SurfaceCamera edgeOn;
     edgeOn.yaw = 0;
     edgeOn.pitch = 0;
-    const auto edgeAxes = SurfaceAxes::layout(edgeOn, QSizeF(1100, 620), {}, 30, 100, axesFont);
+    const auto edgeAxes = SurfaceAxes::layout(edgeOn, QSizeF(1100, 620), grid, 30, 100, axesFont);
     check("edge-on X text is hidden while its axis remains", edgeAxes.scales.size() == 3 && !edgeAxes.lines.isEmpty()
         && std::none_of(edgeAxes.labels.begin(), edgeAxes.labels.end(), [](const auto &label) { return label.object.axis == 0; }));
     bool overheadReadable = true, underfootReadable = true, rolledFromVertical = true, exteriorAxes = true, endOnZHidden = true;
@@ -239,7 +283,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             SurfaceCamera highView;
             highView.yaw = static_cast<float>(yaw);
             highView.pitch = pitch;
-            const auto axes = SurfaceAxes::layout(highView, QSizeF(1100, 620), {}, 30, 100, axesFont);
+            const auto axes = SurfaceAxes::layout(highView, QSizeF(1100, 620), grid, 30, 100, axesFont);
             endOnZHidden = endOnZHidden && std::none_of(axes.labels.begin(), axes.labels.end(),
                 [](const auto &label) { return label.object.axis == 2; });
             for (int axis = 0; axis < 2; ++axis) {
@@ -254,9 +298,9 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
             for (const auto &axis : axes.axes) {
                 const QPointF outward = projection.vector(axis.outward);
                 const QPointF anchor = projection.point(axis.start);
-                for (const float x : {-1.0f, 1.0f})
-                    for (const float y : {-1.0f, 1.0f})
-                        for (const float z : {0.0f, kSurfaceHeight})
+                for (const float x : {-kSurfaceSize.x() / 2, kSurfaceSize.x() / 2})
+                    for (const float y : {-kSurfaceSize.y() / 2, kSurfaceSize.y() / 2})
+                        for (const float z : {0.0f, kSurfaceSize.z()})
                             exteriorAxes = exteriorAxes && QPointF::dotProduct(projection.point({x, y, z}) - anchor, outward) < 0.01;
             }
         }
@@ -394,8 +438,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::qWait(150);
     check("overview saved", window->grabWindow().save(output.filePath(QStringLiteral("overview.png"))));
 
-    QJsonObject result{{"qt", QT_VERSION_STR}, {"backend", "Direct3D11"}, {"rows", SurfaceGrid{}.rows},
-        {"columns", SurfaceGrid{}.columns}, {"checks", checks}, {"failures", failures},
+    QJsonObject result{{"qt", QT_VERSION_STR}, {"backend", "Direct3D11"}, {"rows", grid.rows},
+        {"columns", grid.columns}, {"meshStepColumns", meshStep.x()}, {"meshStepRows", meshStep.y()}, {"checks", checks}, {"failures", failures},
         {"rendererCreations", static_cast<qint64>(stats->created.load())},
         {"topClampedVertices", static_cast<qint64>(tops)}, {"bottomClampedVertices", static_cast<qint64>(bottoms)}};
     QFile json(output.filePath(QStringLiteral("results.json")));

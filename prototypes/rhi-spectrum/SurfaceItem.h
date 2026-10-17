@@ -26,6 +26,7 @@ public:
     const PreparedSurface &surface() const { return surface_; }
     const SurfaceCamera &camera() const { return camera_; }
     QColor background() const { return background_; }
+    QColor foreground() const { return foreground_; }
     std::shared_ptr<SurfaceRenderStats> stats() const { return stats_; }
     Q_INVOKABLE void resetCamera() { camera_ = {}; update(); Q_EMIT viewChanged(); }
 
@@ -60,11 +61,12 @@ private:
     {
         auto *palette = qvariant_cast<QObject *>(property("palette"));
         background_ = palette->property("base").value<QColor>();
+        foreground_ = palette->property("text").value<QColor>();
         update();
     }
     PreparedSurface surface_;
     SurfaceCamera camera_;
-    QColor background_;
+    QColor background_, foreground_;
     QPointF lastMouse_;
     const std::shared_ptr<SurfaceRenderStats> stats_ = std::make_shared<SurfaceRenderStats>();
 };
@@ -107,11 +109,12 @@ protected:
 
         }
         if (!uniform_) {
-            uniform_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 80));
+            uniform_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 112));
             if (!uniform_->create())
                 qFatal("Surface buffer creation failed");
             bindings_.reset(rhi_->newShaderResourceBindings());
-            bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::VertexStage, uniform_.get())});
+            bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(0,
+                QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, uniform_.get())});
             if (!bindings_->create())
                 qFatal("Surface bindings creation failed");
         }
@@ -149,6 +152,7 @@ protected:
         surface_ = surfaceItem->surface();
         camera_ = surfaceItem->camera();
         background_ = surfaceItem->background();
+        foreground_ = surfaceItem->foreground();
         syncNs_ = start ? surfaceNowNs() - start : 0;
     }
 
@@ -202,12 +206,18 @@ protected:
         const QSize size = renderTarget()->pixelSize();
         const QMatrix4x4 matrix = rhi_->clipSpaceCorrMatrix()
             * camera_.projection(static_cast<float>(size.width()) / size.height()) * camera_.view();
-        std::array<float, 20> uniforms{};
+        std::array<float, 28> uniforms{};
         std::copy_n(matrix.constData(), 16, uniforms.begin());
-        uniforms[16] = kSurfaceHeight; // 文字投影与 shader 使用同一个世界高度。
-        // 稀疏网格锚在下标零点，避免逐采样点画线淹没曲面；不随相机改密度。
-        uniforms[17] = (grid_.columns - 1) / 20.0f;
-        uniforms[18] = (grid_.rows - 1) / 50.0f;
+        uniforms[16] = kSurfaceSize.x();
+        uniforms[17] = kSurfaceSize.y();
+        uniforms[18] = kSurfaceSize.z();
+        const auto step = surfaceMeshStep(grid_, kSurfaceSize);
+        uniforms[20] = (grid_.columns - 1) / step.x();
+        uniforms[21] = (grid_.rows - 1) / step.y();
+        uniforms[24] = foreground_.redF();
+        uniforms[25] = foreground_.greenF();
+        uniforms[26] = foreground_.blueF();
+        uniforms[27] = foreground_.alphaF();
         updates->updateDynamicBuffer(uniform_.get(), 0, sizeof(uniforms), uniforms.data());
         commands->beginPass(renderTarget(), background_, {1.0f, 0}, updates);
         if (hasSurface) {
@@ -241,7 +251,7 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
     PreparedSurface surface_;
     SurfaceCamera camera_;
-    QColor background_;
+    QColor background_, foreground_;
     quint64 uploaded_ = 0;
     int samples_ = 0;
 };

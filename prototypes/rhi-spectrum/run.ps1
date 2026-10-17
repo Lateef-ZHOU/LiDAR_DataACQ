@@ -1,5 +1,6 @@
 param(
     [switch]$Verify,
+    [string]$Grid = '450x200',
     [string]$QtRoot = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64',
     [string]$BuildDirectory = (Join-Path $env:TEMP 'lidar_rhi_prototype_build'),
     [string]$ResultDirectory = ''
@@ -33,14 +34,14 @@ try {
     if ($Verify) {
         if (-not $ResultDirectory) { $ResultDirectory = Join-Path $BuildDirectory 'results' }
         New-Item -ItemType Directory -Force -Path $ResultDirectory | Out-Null
-        $rhiTest = Start-Process -FilePath $rhiExe -ArgumentList @('--self-test', ('"' + $ResultDirectory + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $ResultDirectory 'stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'stderr.log')
+        $rhiTest = Start-Process -FilePath $rhiExe -ArgumentList @('--grid', $Grid, '--self-test', ('"' + $ResultDirectory + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $ResultDirectory 'stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'stderr.log')
         $null = $rhiTest.Handle
         $rhiTest.WaitForExit()
         if ($rhiTest.ExitCode -ne 0) { throw 'Prototype verification failed; inspect results.json and stderr.log.' }
         Write-Output "Results: $ResultDirectory"
     } else {
         # This is the requested interactive prototype, so show its window.
-        Start-Process -FilePath $rhiExe -WorkingDirectory $BuildDirectory -WindowStyle Normal | Out-Null
+        Start-Process -FilePath $rhiExe -ArgumentList @('--grid', $Grid) -WorkingDirectory $BuildDirectory -WindowStyle Normal | Out-Null
     }
 } finally {
     $env:PATH = $rhiSavedPath

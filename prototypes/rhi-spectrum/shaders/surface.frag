@@ -2,6 +2,12 @@
 layout(location = 0) in float normalizedHeight;
 layout(location = 1) in vec2 meshPosition;
 layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform Surface {
+    mat4 mvp;
+    vec4 worldSize;
+    vec4 meshIntervals;
+    vec4 lineColor;
+} surface;
 void main()
 {
     // 固定蓝紫—青绿—黄一条色带，颜色只随显示高度变化。
@@ -18,6 +24,6 @@ void main()
     vec2 distanceToLine = abs(fract(meshPosition + 0.5) - 0.5) / stepPerPixel;
     vec2 lines = (1.0 - smoothstep(vec2(0.3), vec2(1.1), distanceToLine))
         * (1.0 - smoothstep(vec2(0.12), vec2(0.3), stepPerPixel));
-    color = mix(color, vec3(0.06, 0.08, 0.13), 0.65 * max(lines.x, lines.y));
+    color = mix(color, surface.lineColor.rgb, surface.lineColor.a * max(lines.x, lines.y));
     fragColor = vec4(color, 1.0);
 }

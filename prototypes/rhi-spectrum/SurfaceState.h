@@ -2,6 +2,7 @@
 #include <QMatrix4x4>
 #include <QVector>
 #include <QVector3D>
+#include <QVector2D>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QtMath>
@@ -10,11 +11,11 @@
 #include <cmath>
 #include <chrono>
 
-// 形状随当前谱走；默认合成源与当前最大谱同尺寸。
+// 行为距离门、列为频点；具体规格由实例的控制器传入。
 struct SurfaceGrid
 {
-    int rows = 450;
-    int columns = 200;
+    int rows = 0;
+    int columns = 0;
     int pointCount() const { return rows * columns; }
     bool operator==(const SurfaceGrid &) const = default;
 };
@@ -33,7 +34,17 @@ struct PreparedSurface
     double zMin = 0, zMax = 220;
 };
 
-inline constexpr float kSurfaceHeight = 1.4f;
+// 曲面、坐标盒、相机与网格共用的世界尺寸；数据点数不决定显示长宽比。
+inline const QVector3D kSurfaceSize(2.0f, 2.0f, 1.4f);
+
+inline QVector2D surfaceMeshStep(SurfaceGrid grid, const QVector3D &displaySize)
+{
+    // 只规定显示密度：较长的水平边约十格。按每个采样间隔的世界长度换算，
+    // 取最近整数且不小于一，网线因此落在真实行列上；不随视角或缩放跳档。
+    const float spacing = std::max(displaySize.x(), displaySize.y()) / 10.0f;
+    return {std::max(1.0f, std::round((grid.columns - 1) * spacing / displaySize.x())),
+            std::max(1.0f, std::round((grid.rows - 1) * spacing / displaySize.y()))};
+}
 
 struct SurfaceCamera
 {
@@ -54,7 +65,7 @@ struct SurfaceCamera
     QMatrix4x4 view() const
     {
         const float az = qDegreesToRadians(yaw), el = qDegreesToRadians(pitch);
-        const QVector3D target(0.0f, 0.0f, kSurfaceHeight / 2);
+        const QVector3D target(0.0f, 0.0f, kSurfaceSize.z() / 2);
         const QVector3D direction(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
         QMatrix4x4 result;
         result.lookAt(target + direction * 6.0f, target, QVector3D(0.0f, 0.0f, 1.0f));

@@ -8,6 +8,9 @@ class SurfaceController : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_UNCREATABLE("Pass the grid dimensions when creating the controller in C++.")
+    Q_PROPERTY(int rows READ rows CONSTANT)
+    Q_PROPERTY(int columns READ columns CONSTANT)
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(int zMin READ zMin NOTIFY stateChanged)
     Q_PROPERTY(int zMax READ zMax NOTIFY stateChanged)
@@ -15,7 +18,14 @@ class SurfaceController : public QObject
     Q_PROPERTY(quint64 preparedCount READ preparedCount NOTIFY stateChanged)
 
 public:
-    explicit SurfaceController(QObject *parent = nullptr) : QObject(parent) { generateFrame(); }
+    explicit SurfaceController(SurfaceGrid grid, QObject *parent = nullptr) : QObject(parent), grid_(grid)
+    {
+        Q_ASSERT(grid_.rows >= 2 && grid_.columns >= 2);
+        prepared_.grid = grid_;
+        generateFrame();
+    }
+    int rows() const { return grid_.rows; }
+    int columns() const { return grid_.columns; }
     bool active() const { return active_; }
     int zMin() const { return zMin_; }
     int zMax() const { return zMax_; }
@@ -50,7 +60,7 @@ public:
     // GUI 线程接收完整的一帧；调用者交值，原始整数谱不受显示量程影响。
     bool submitFrame(QVector<quint64> values)
     {
-        if (values.size() != SurfaceGrid{}.pointCount())
+        if (values.size() != grid_.pointCount())
             return false;
         raw_ = std::move(values);
         ++receivedCount_;
@@ -62,16 +72,16 @@ public:
 
     Q_INVOKABLE void generateFrame()
     {
-        QVector<quint64> values(SurfaceGrid{}.pointCount());
+        QVector<quint64> values(grid_.pointCount());
         const double phase = static_cast<double>(receivedCount_) * 0.11;
         const double center = 0.15 * std::sin(phase);
-        for (int row = 0; row < SurfaceGrid{}.rows; ++row) {
-            const double y = 2.0 * row / (SurfaceGrid{}.rows - 1) - 1.0;
-            for (int col = 0; col < SurfaceGrid{}.columns; ++col) {
-                const double x = 2.0 * col / (SurfaceGrid{}.columns - 1) - 1.0;
+        for (int row = 0; row < grid_.rows; ++row) {
+            const double y = 2.0 * row / (grid_.rows - 1) - 1.0;
+            for (int col = 0; col < grid_.columns; ++col) {
+                const double x = 2.0 * col / (grid_.columns - 1) - 1.0;
                 const double peak = 190.0 * std::exp(-14.0 * ((x - center) * (x - center) + 0.65 * y * y));
                 const double shoulder = 85.0 * std::exp(-24.0 * ((x + 0.55) * (x + 0.55) + (y - 0.4) * (y - 0.4)));
-                values[row * SurfaceGrid{}.columns + col] = static_cast<quint64>(10.0 + peak + shoulder);
+                values[row * grid_.columns + col] = static_cast<quint64>(10.0 + peak + shoulder);
             }
         }
         submitFrame(std::move(values));
@@ -88,6 +98,7 @@ private:
         if (!active_ || !dirty_)
             return;
         PreparedSurface next;
+        next.grid = grid_;
         next.heights.resize(raw_.size());
         next.revision = prepared_.revision + 1;
         next.sourceFrame = receivedCount_;
@@ -104,6 +115,7 @@ private:
         Q_EMIT stateChanged();
     }
 
+    const SurfaceGrid grid_;
     bool active_ = false;
     bool dirty_ = true;
     int zMin_ = 0, zMax_ = 220;

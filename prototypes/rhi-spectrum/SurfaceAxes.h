@@ -85,7 +85,8 @@ inline QPointF project(const SurfaceCamera &camera, const QSizeF &size, const QV
 
 inline std::array<Axis, 3> placeAxes(const Projection &projection)
 {
-    const QVector3D lower(-1, -1, 0), upper(1, 1, kSurfaceHeight), center = (lower + upper) / 2;
+    const QVector3D lower(-kSurfaceSize.x() / 2, -kSurfaceSize.y() / 2, 0);
+    const QVector3D upper(kSurfaceSize.x() / 2, kSurfaceSize.y() / 2, kSurfaceSize.z()), center = (lower + upper) / 2;
     std::array<Axis, 3> axes;
     for (int dimension = 0; dimension < 3; ++dimension) {
         auto &axis = axes[dimension];
@@ -201,9 +202,10 @@ inline Frame projectScene(const Scene &scene, const Projection &projection)
         if (glyphWidth < 2) continue;
         ProjectedLabel candidate{object, QTransform(right.x(), right.y(), down.x(), down.y(), center.x(), center.y())};
         if (!viewport.contains(candidate.footprint().boundingRect())) continue;
-        const auto padded = candidate.footprint(3);
+        // 两侧各承担一半留白，避免结果依赖文字的加入顺序与投影压缩方向。
+        const auto padded = candidate.footprint(1.5);
         const bool overlaps = std::any_of(frame.labels.begin(), frame.labels.end(),
-            [&](const ProjectedLabel &placed) { return padded.intersects(placed.footprint()); });
+            [&](const ProjectedLabel &placed) { return padded.intersects(placed.footprint(1.5)); });
         if (!overlaps) frame.labels.append(candidate);
     }
     return frame;
@@ -212,7 +214,7 @@ inline Frame projectScene(const Scene &scene, const Projection &projection)
 inline Frame layout(const SurfaceCamera &camera, const QSizeF &size, SurfaceGrid grid,
                     double zMin, double zMax, const QFont &font)
 {
-    if (size.width() < 1 || size.height() < 1) return {};
+    if (size.width() < 1 || size.height() < 1 || grid.rows < 2 || grid.columns < 2) return {};
     const Projection projection(camera, size);
     return projectScene(makeScene(projection, grid, zMin, zMax, font), projection);
 }
