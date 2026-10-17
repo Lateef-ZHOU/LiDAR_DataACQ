@@ -6,14 +6,13 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include <QQuickItem> // 图表 item 的 QML 面（chartItems）
+#include <QVariantMap>
 #include <QUrl>
 
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/GMB/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
-#include "Chart/GMBAngleChart.h"                // 角度时间窗图 + 实时角度读数（族层持有 / 族层做分区）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -248,7 +247,8 @@ public:
                        const std::chrono::milliseconds angleWindow, const std::chrono::milliseconds uplinkInterval,
                        QObject *parent = nullptr)
         : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax),
-          angleChart_(angleWindow, uplinkInterval)
+          angleConfiguration_{{"windowSeconds", std::chrono::duration<double>(angleWindow).count()},
+                              {"intervalSeconds", std::chrono::duration<double>(uplinkInterval).count()}}
     {
     }
 
@@ -292,9 +292,8 @@ public:
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
     // ── 设备页：DeviceBase 的三口在本族落地（final）──────────────────────────────
-    // 图表：本族只有一张角度时间窗（**住族层**——两台云台交出的回显形状一样，放这里都自动有图）。
+    // 页面创建一张角度时间窗；各型号交出的回显形状相同。
     // 怎么摆那一份 QML 也住族层：就一张图，铺满即可。
-    [[nodiscard]] QList<QQuickItem *> chartItems() final { return {angleChart_.item()}; }
     [[nodiscard]] QUrl chartsQml() final { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")); }
 
     // 分区是**族三块**：
@@ -312,9 +311,9 @@ public:
         return urls;
     }
 
-    // 角度图的 QObject 面：状态展示那份 QML 接它的 appended 信号（实时角度与角度图同一条通路，
-    // 不另开信道）。Q_OBJECT 不能模板化，故 Q_PROPERTY 那一行落在各官邸，读口在这儿写一次。
-    [[nodiscard]] QObject *angleChartObj() { return &angleChart_; }
+    // 固定规格交页面创建角度图；设备读数与图表各自订阅主线程的 anglesReady。
+    // Q_OBJECT 不能模板化，Q_PROPERTY 与信号声明落在具体型号。
+    [[nodiscard]] QVariantMap angleConfiguration() const { return angleConfiguration_; }
 
     // ── 界面要的两样：**输入框的初值** 与 **上下限** ──────────
     //   · **标定角**：值以 `mounting_`（WorldModel）的形式住族基——业务层要的本来就是它，不是三个
@@ -406,7 +405,7 @@ private:
         // 正解是**换驱动面：主线程改主动拉取**（worker 只更新缓冲，主线程按自己的节奏取），队列
         // 从此不承载数据，快慢自然解耦。
         QMetaObject::invokeMethod(
-            this, [this, tSec, p = *pose] { plotAngles(tSec, p); }, Qt::QueuedConnection);
+            this, [this, tSec, p = *pose] { publishPose(tSec, p); }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
 
@@ -443,16 +442,18 @@ private:
     [[nodiscard]] virtual QUrl connectionQml() const = 0;
     [[nodiscard]] virtual QUrl controlQml() const = 0;
 
-    // [主] 一个回显采样 → 换算世界角 → 交图。
+    // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。
-    void plotAngles(const double tSec, const PanTiltModel &pose)
+    virtual void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) = 0;
+
+    void publishPose(const double tSec, const PanTiltModel &pose)
     {
         const WorldModel world = this->worldOf(pose);
         {
             const std::lock_guard lock(worldGate_);
             latestWorld_ = world; // 给 currentWorld 读的那份（任意线程）
         }
-        angleChart_.append(tSec, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
+        Q_EMIT anglesReady(tSec, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
     }
 
 public:
@@ -470,8 +471,8 @@ private:
     mutable std::mutex worldGate_;           // 护 latestWorld_：主线程写、任意线程读
     std::optional<WorldModel> latestWorld_;  // 最近一口回报换成的世界朝向
 
-    // [主] 角度时间窗图（值持有，无 parent；设备页挂上时借走、析构时摘还）。
-    GMBAngleChart angleChart_;
+    // 角度图的创建规格，不包含曲线或历史采样。
+    const QVariantMap angleConfiguration_;
 
     // 云台两轴行程：官邸按协议从构造函数递进来（族基不抄数），界面拿它当输入框上下限。
     const double panMin_;

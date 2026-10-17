@@ -1,4 +1,9 @@
 #pragma once
+#include <QVariantMap>
+#include <QtQml/qqmlinfo.h>
+#include <QtQml/qqml.h>
+#include <QtQml/qqmlregistration.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,7 +23,7 @@
 #include "Chart/Base/QuickChartItem.h"
 
 // ============================================================
-// WindBarbChart.h —— 风羽图（时间 × 高度，每格一根风羽）
+// WindBarbItem.h —— 风羽图（时间 × 高度，每格一根风羽）
 //
 // 画布那层的活（轴、刻度线、网格、边框、缩放、拖动、主题）全在底座 QuickChartItem。
 // 本文件只管三件：存数据、报界与刻度、把风羽吐成顶点。
@@ -35,7 +40,7 @@
 //   它是运行期的量，不是设备常量。
 // · **不做成「列对象的环」**：H 是官邸运行期给的，列对象里那串风羽就得另开堆；分开存之后，
 //   纵向数据范围是对两条数组各取一次最值，一列的风羽是 speed_/dir_ 里连续的一段。
-// · 投喂：worker 发风廓线信号 → 官邸接到 WindBarbChart::appendColumn（GUI 线程）→ 本类。
+// · 投喂：设备在 GUI 线程发风廓线信号 → QML 原样转交本类，隐藏时也收齐历史。
 //   环只有 GUI 线程写；渲染线程在 updatePaintNode 里读，那时 GUI 线程是阻塞的。
 //
 // ── 抽稀：两根轴同一套 ───────────────────────────────────────────────────────────────
@@ -98,10 +103,51 @@ struct WindBarbConfig
 // ============================================================
 // WindBarbItem —— 图本体（自绘 item）
 // ============================================================
-class WindBarbItem final : public QuickChartItem
+class WindBarbItem : public QuickChartItem
 {
     Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
+    explicit WindBarbItem(QQuickItem *parent = nullptr)
+        : WindBarbItem(WindBarbConfig{1, 1, 1, 1})
+    {
+        setParentItem(parent);
+    }
+    // 创建期配置：QML 必填，组件完成后固定。
+    QVariantMap configuration() const
+    {
+        return {{"heightBins", cfg_.heightBins},
+                {"windowSeconds", cfg_.windowSec},
+                {"columnSeconds", cfg_.columnSec},
+                {"maxHeight", cfg_.maxHeightM}};
+    }
+    void setConfiguration(const QVariantMap &value)
+    {
+        if (isComponentComplete())
+        {
+            qmlWarning(this) << "Chart configuration is creation-only.";
+            return;
+        }
+        const WindBarbConfig cfg{value.value("heightBins").toInt(), value.value("windowSeconds").toDouble(),
+            value.value("columnSeconds").toDouble(), value.value("maxHeight").toDouble()};
+        if (cfg.heightBins < 1 || !std::isfinite(cfg.windowSec) || !std::isfinite(cfg.columnSec)
+            || !std::isfinite(cfg.maxHeightM) || cfg.windowSec <= 0 || cfg.columnSec <= 0 || cfg.maxHeightM <= 0)
+            qFatal("Invalid wind barb configuration.");
+        cfg_ = cfg;
+        maxColumns_ = static_cast<int>(std::ceil(kRingOverWindow * cfg.windowSec / cfg.columnSec));
+        initializeTimeWindow(cfg.windowSec);
+        yAxis_.lo = 0;
+        yAxis_.hi = cfg.maxHeightM;
+        time_.assign(maxColumns_, 0);
+        hMin_.assign(maxColumns_, 0);
+        hMax_.assign(maxColumns_, 0);
+        speed_.assign(static_cast<size_t>(maxColumns_) * cfg.heightBins, std::numeric_limits<float>::quiet_NaN());
+        dir_.assign(static_cast<size_t>(maxColumns_) * cfg.heightBins, 0);
+        head_ = 0;
+        count_ = 0;
+    }
+
     // 格子政策（一根风羽的独占方块下限、档位带宽）交给基类，此后本类只问 binX / binY。
     explicit WindBarbItem(const WindBarbConfig &cfg)
         : QuickChartItem(kBarbCellMinPx, kBandExp, cfg.windowSec), cfg_(cfg),
@@ -127,7 +173,7 @@ public:
     // [主] 追加一列。height/speed/dir 长度须 ≥ H。满则覆盖最旧列。
     // height = 这一轮各门（中心）的高度：等差、**0 号门最低**。本类只记两端，中间现算。
     // timeKey = 秒。末尾一口 dataChanged()：重问界 + 重画，由基类统一做（调用方不必再记第二步）。
-    void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
+    Q_INVOKABLE void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
         const int H = cfg_.heightBins;
@@ -253,7 +299,7 @@ private:
     static constexpr double kBarbCellMinPx = kBarbFootprintMinPx / kBarbFill; // ≈ 32.6
 
     WindBarbConfig cfg_;
-    const int maxColumns_; // W：环容量（列）= 1.1 × 设计窗 ÷ 名义列距，构造时算一次
+    int maxColumns_; // W：环容量（列）= 1.1 × 设计窗 ÷ 名义列距，构造时算一次
 
     // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据」）。
     std::vector<double> time_; // W    每列时刻（秒）
@@ -500,37 +546,3 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     node->markDirty(QSGNode::DirtyGeometry);
     return 1;
 }
-
-// ============================================================
-// WindBarbChart —— 图的 QObject 面（给 QML 用）
-//
-// 上层只把它造出来摆位、把 worker 的风廓线信号接到 appendColumn。
-// **没有控件条**：密度由绘图区像素现推（见 kBarbFootprintMinPx）；视图怎么看归手势（滚轮缩放 /
-// 拖动平移 / 双击复位）；横轴恒是一个设计窗宽、锚在最新列，纵轴全幅归数据。时间窗、高度范围这类旋钮与手势抢同一份活。
-// ============================================================
-class WindBarbChart final : public QObject
-{
-    Q_OBJECT
-    // QML 面：只有绘图区一件，怎么摆归 WindBarbView.qml
-    Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-public:
-    explicit WindBarbChart(const WindBarbConfig &cfg, QObject *parent = nullptr)
-        : QObject(parent), barb_(new WindBarbItem(cfg))
-    {
-    }
-
-    ~WindBarbChart() override { delete barb_; } // item 无 parent，本类独持
-
-    [[nodiscard]] QQuickItem *item() const { return barb_; }
-
-    // [主] 一轮风廓线到达（worker 信号经队列连接到此）。
-    // 入参是本轮完成时刻的 QDateTime；时间轴的视口单位是 epoch 秒，转换在此一处完成。
-    void appendColumn(const QDateTime &time, const QVector<double> &height, const QVector<double> &speed,
-                      const QVector<double> &dir)
-    {
-        barb_->appendColumn(time.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
-    }
-
-private:
-    WindBarbItem *barb_; // 交出即归宿主
-};

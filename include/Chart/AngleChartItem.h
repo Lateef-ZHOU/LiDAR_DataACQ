@@ -1,4 +1,9 @@
 #pragma once
+#include <QVariantMap>
+#include <QtQml/qqmlinfo.h>
+#include <QtQml/qqml.h>
+#include <QtQml/qqmlregistration.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -13,7 +18,7 @@
 #include "Chart/Base/SeriesChart.h"
 
 // ============================================================
-// GMBAngleChart.h —— 云台角度图（横轴时间 / 纵轴角度）
+// AngleChartItem.h —— 云台角度图（横轴时间 / 纵轴角度）
 //
 // 四条曲线共用一组时间戳：云台系水平（pan）、俯仰（tilt），世界系方位（azimuth）、高度（elevation）。
 // 四条同进同删，下标始终对齐。世界角缺席（反解够不着）传 NaN，曲线在该处断开。
@@ -22,20 +27,51 @@
 // · 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**（铭辰的回显是 100 Hz，原样进来）。
 //   画的那头靠 SeriesChart 每帧抽稀；存的那头是**定长环**（kMaxPoints），驻留量是常数。
 // · 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
-// · 摆放归 AngleView.qml；GMBAngleChart 这一层只持绘图 item。
+// · QML 直接创建绘制器、接入采样；本类独持曲线历史与手势状态。
 // ============================================================
 
 // ------------------------------------------------------------
 // AngleChartItem —— 图本体（自绘 item）
 // ------------------------------------------------------------
-class AngleChartItem final : public SeriesChart
+class AngleChartItem : public SeriesChart
 {
     Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
+    explicit AngleChartItem(QQuickItem *parent = nullptr)
+        : AngleChartItem(std::chrono::seconds(1), std::chrono::seconds(1))
+    {
+        setParentItem(parent);
+    }
+    // 创建期配置：QML 必填，组件完成后固定。
+    QVariantMap configuration() const
+    {
+        return {{"windowSeconds", windowSeconds_},
+                {"intervalSeconds", intervalSeconds_}};
+    }
+    void setConfiguration(const QVariantMap &value)
+    {
+        if (isComponentComplete())
+        {
+            qmlWarning(this) << "Chart configuration is creation-only.";
+            return;
+        }
+        const double window = value.value("windowSeconds").toDouble();
+        const double interval = value.value("intervalSeconds").toDouble();
+        if (!std::isfinite(window) || !std::isfinite(interval) || window <= 0 || interval <= 0 || window < interval)
+            qFatal("Invalid angle chart configuration.");
+        windowSeconds_ = window;
+        intervalSeconds_ = interval;
+        kMaxPoints = static_cast<int>(std::ceil(kRingOverWindow * window / interval));
+        initializeTimeWindow(window);
+    }
+
     // window = 图看多长（显示决定，官邸定）；interval = 回显间隔（协议事实，住宪法）。环长 = 两者之商 × 1.1，只在这儿算一次。
     AngleChartItem(const std::chrono::milliseconds window, const std::chrono::milliseconds interval)
         : SeriesChart(std::chrono::duration<double>(window).count()),
-          kMaxPoints(static_cast<int>(std::ceil(kRingOverWindow * static_cast<double>(window / interval))))
+          kMaxPoints(static_cast<int>(std::ceil(kRingOverWindow * static_cast<double>(window / interval)))),
+          windowSeconds_(std::chrono::duration<double>(window).count()), intervalSeconds_(std::chrono::duration<double>(interval).count())
     {
         Q_ASSERT(window / interval > 0); // 窗比回显间隔还短：宪法写错了，是编程错误
         static const std::array<std::pair<QString, QColor>, kCurveCount> kStyles{{
@@ -56,7 +92,7 @@ public:
     }
 
     // [主] 写入一个采样（°）。tSec = epoch 秒（横轴的视口单位）。不限频——频率由投喂方控制。
-    void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
+    Q_INVOKABLE void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
     {
         const std::array<double, kCurveCount> values{pan, tilt, azimuth, elevation};
         for (int i = 0; i < kCurveCount; ++i)
@@ -128,46 +164,12 @@ private:
     static constexpr int kCurveCount = 4;
     // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**：1.1 × 窗 ÷ 回显间隔，构造时算一次。两台云台的回显
     // 间隔差 50 倍（铭辰 10 ms → 13200 点，视强 500 ms → 264 点），一个数服不了两边；两个因子都由官邸交来。
-    const int kMaxPoints;
+    int kMaxPoints;
+    double windowSeconds_, intervalSeconds_;
 
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;
     // 缩放下限：纵向 1° 已远细于云台角度精度（协议分辨率 0.01°，但读数抖动远大于此），再放大只是放大噪声。
     static constexpr double kMinAngleSpan = 1.0;
     static constexpr double kMinTimeSpan = 5.0;
-};
-
-// ------------------------------------------------------------
-// GMBAngleChart —— 对外这一层：只持绘图 item，摆放归 AngleView.qml
-//（C++ 持"值与零件"，QML 管"怎么摆"）。
-// ------------------------------------------------------------
-class GMBAngleChart final : public QObject
-{
-    Q_OBJECT
-    Q_PROPERTY(QQuickItem *item READ item CONSTANT) // 绘图区：QML 那份把它挂进自己的场景
-public:
-    // 窗宽与回显间隔都由官邸交来（窗是显示决定、间隔是协议事实），环长在图里算（见 AngleChartItem）。
-    GMBAngleChart(const std::chrono::milliseconds window, const std::chrono::milliseconds interval,
-                  QObject *parent = nullptr)
-        : QObject(parent), item_(new AngleChartItem(window, interval))
-    {
-    }
-
-    ~GMBAngleChart() override { delete item_; } // item 无 parent，本类独持
-
-    [[nodiscard]] QQuickItem *item() const { return item_; }
-
-    // [主] 写入一个采样（°）。
-    void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
-    {
-        item_->append(tSec, pan, tilt, azimuth, elevation);
-        Q_EMIT appended(tSec, pan, tilt, azimuth, elevation);
-    }
-
-Q_SIGNALS:
-    // [主] 一个采样已写入（参数同 append）。设备页的实时角度读数接它——实时信息与角度图同一条通路。
-    void appended(double tSec, double pan, double tilt, double azimuth, double elevation);
-
-private:
-    AngleChartItem *item_; // 本类独持（无 parent）；QML 挂它只是换 parent，摘还见 Workbench 的析构
 };

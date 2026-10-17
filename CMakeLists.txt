@@ -138,6 +138,9 @@ foreach(_src IN LISTS _lidar_sources)
 endforeach()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
+        "${CMAKE_SOURCE_DIR}/include/Chart"
+        "${CMAKE_SOURCE_DIR}/include/Chart/Base"
+        "${CMAKE_SOURCE_DIR}/include/Chart/Surface"
         ${CMAKE_SOURCE_DIR}/include
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报

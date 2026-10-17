@@ -19,9 +19,16 @@ ApplicationWindow {
     palette.buttonText: "#e7eef9"
     palette.highlight: "#3d9eaa"
     property bool streaming: false
-    required property var control
+    required property int rows
+    required property int columns
+    readonly property alias control: surface
     required property DemoSource demo
 
+    Connections {
+        target: root.demo
+        function onFrameReady(values) { surface.updateSpectrum(values) }
+    }
+    Component.onCompleted: { surface.setRange(0, 220); demo.generateFrame() }
     Timer {
         interval: 100
         running: root.streaming
@@ -56,17 +63,13 @@ ApplicationWindow {
             Button { text: "完整高度"; onClicked: root.control.setRange(0, 0) }
             Item { Layout.fillWidth: true }
         }
-        Connections {
-            target: root.control
-            function onRangeChanged(): void { lower.value = root.control.valLo; upper.value = root.control.valHi }
-        }
         StackLayout {
             id: pages
             objectName: "pages"
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: 0
-            SurfaceViewport { id: surface; objectName: "viewport"; chart: root.control }
+            SurfaceChart { id: surface; objectName: "viewport"; rows: root.rows; columns: root.columns; maxPower: 1.0e13 }
             Rectangle {
                 color: "#1c293b"
                 Label { anchors.centerIn: parent; text: "谱图已隐藏\n数据仍可接收，返回时只画最新一帧"; horizontalAlignment: Text.AlignHCenter; color: "#b7c8dc"; font.pixelSize: 20 }
@@ -76,7 +79,7 @@ ApplicationWindow {
             Button { text: root.streaming ? "暂停数据" : "连续数据（10 Hz）"; onClicked: root.streaming = !root.streaming }
             Button { text: "下一帧"; enabled: !root.streaming; onClicked: root.demo.generateFrame() }
             Button { text: pages.currentIndex === 0 ? "隐藏谱图" : "恢复谱图"; onClicked: pages.currentIndex = 1 - pages.currentIndex }
-            Button { text: "复位视角"; onClicked: root.control.item.resetCamera() }
+            Button { text: "复位视角"; onClicked: root.control.resetCamera() }
             Item { Layout.fillWidth: true }
             Label { text: "已接收 " + root.control.receivedCount + " 帧 / 已准备 " + root.control.preparedCount + " 次"; color: "#99b0c9" }
         }

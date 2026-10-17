@@ -5,9 +5,17 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: root
-    required property var chart
+    required property var specification
+    function updateSpectrum(values) { surface.updateSpectrum(values) }
     spacing: 4
-    SurfaceViewport { chart: root.chart }
+    SurfaceChart {
+        id: surface
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        rows: root.specification.rows
+        columns: root.specification.columns
+        maxPower: root.specification.powerMax
+    }
     FieldStrip {
         FieldStrip.Col {
             label: qsTr("功率谱范围")
@@ -17,23 +25,23 @@ ColumnLayout {
                 Layout.fillWidth: true
                 decimals: 6
                 formatValue: function(v) { return v.toFixed(6).replace(/\.?0+$/, "") }
-                minimum: root.chart.valMin; maximum: upper.value
-                value: root.chart.valLo
-                onCommitted: function(v) { root.chart.valLo = v }
+                minimum: 0; maximum: upper.value
+                value: surface.valLo
+                onCommitted: function(v) { surface.setRange(v, surface.valHi) }
             }
             RealField {
                 id: upper
                 Layout.fillWidth: true
                 decimals: 6
                 formatValue: function(v) { return v.toFixed(6).replace(/\.?0+$/, "") }
-                minimum: lower.value; maximum: root.chart.valMax
-                value: root.chart.valHi
-                onCommitted: function(v) { root.chart.valHi = v }
+                minimum: lower.value; maximum: surface.maxPower
+                value: surface.valHi
+                onCommitted: function(v) { surface.setRange(surface.valLo, v) }
             }
         }
         FieldStrip.Col {
             label: qsTr("视角")
-            Button { text: qsTr("复位"); onClicked: root.chart.item.resetCamera() }
+            Button { text: qsTr("复位"); onClicked: surface.resetCamera() }
             Label { text: qsTr("左键旋转 · 滚轮缩放") }
         }
         FieldStrip.Col {

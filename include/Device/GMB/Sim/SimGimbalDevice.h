@@ -25,7 +25,7 @@
 class SimGimbalDevice final : public GMBDevice<SimGimbalHandle>
 {
     Q_OBJECT
-    Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
+    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
     Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
@@ -63,6 +63,7 @@ public:
     }
 
 Q_SIGNALS:
+    void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
 

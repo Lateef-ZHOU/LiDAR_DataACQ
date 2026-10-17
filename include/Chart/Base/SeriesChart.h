@@ -34,6 +34,7 @@
 class SeriesChart : public QuickChartItem
 {
     Q_OBJECT
+    QML_ANONYMOUS
 public:
     // 一条曲线：名字（图例用）、颜色、点列（视口单位）。NaN 值的点自动断开。
     struct Series

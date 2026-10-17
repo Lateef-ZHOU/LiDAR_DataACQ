@@ -16,15 +16,16 @@
 
 | 文件 | 职责 |
 |---|---|
-| `include/Chart/Surface/SurfaceChart.h` | C++ 控制对象；保存最新 QVector<double> 原谱、double Z 范围、Item 寿命；数据/范围变化只发通知，present 在有新内容时交给 Item |
-| `SurfaceViewport.qml` | QML 控制逻辑；判断有效可见、窗口可见与非最小化，决定何时 present；大数组不经过 JavaScript |
+| `include/Chart/Surface/SurfaceChart.qml` | 唯一控制器；原生 var 保存最新 QVector<double>，持 Z 范围/dirty/可见性门控；创建 SurfaceItem，只在数据或范围改变且可见时提交 |
 | `SurfaceView.qml` | 主程序的画布与 Z 控件、复位、提示；无颜色图和 X/Y 控件 |
 | `SurfaceData.h` | 绘制层纯数值准备：按固定尺寸解释列表、补零、求自动范围或钳值、归一化 |
 | `SurfaceItem.h` | 显示入口 setData(values, low, high, sourceFrame)，持已准备快照、相机和注记；renderer 同步、上传、绘制与资源恢复 |
 | `SurfaceAxes.h` | 根据相机统一选边与绕轴姿态，生成三维 Scene，再投影/避让成 Frame；绘制只消费 Frame |
 | `DemoSource.h` / `Main.qml` | 独立程序的合成源和试用界面，不是生产模块的一部分 |
 
-控制对象按 `SurfaceChart(rows, columns, maxPower)` 实例化，固定尺寸由设备装配传入。GUI 线程调用 updateSpectrum；worker 信号通过 Qt 队列到达。QVector 按隐式共享的值对象递交，不再套智能指针。
+QML `SurfaceChart` 的 required 属性 rows/columns/maxPower 在创建时传入。设备将 worker 信号转到 GUI 线程，由页面调用 `updateSpectrum(values)`；`setRange(low, high)` 成对更新 Z 范围，`resetCamera()` 无参转给绘图器。原谱经过 QML 原生序列包装，var 只持有与转发，不转 JS 普通数组、不索引或改写；QVector 隐式共享，不套智能指针。
+
+绘图器注册为 QML 类型，以 required `configuration` 交入固定行列；组件完成后拒绝重新配置。鼠标旋转和滚轮缩放仍由 C++ 监听。原谱只有 QML 控制器保存，SurfaceItem 只留处理后的 float 高度、显示范围及 GPU 资源；不取回原谱、不留回调。
 
 绘图以行主序读取：行是距离门，列是频点。**短帧补零、空帧全零、超长取前 N 项**；从不沿用旧帧尾部，也不修改原谱。min==max（不论是否零）表示自动范围且不钳；常量正谱范围为 [0,value]，负谱 [value,0]，全零 [0,1]，防止零跨度。含非有限数或跨度不可表示时拒绝本次显示，保留上次画面；控制层仍保存收到的原谱，下一有效帧可恢复。
 
@@ -40,10 +41,12 @@ X 为频点下标，Y 为距离门下标，末端都是维度−1；Z 文字是�
 
 ## 验证入口与边界
 
+2026-10-18 改为实际 QML 控制器后，450×200 独立自检 **114 项通过**，继续覆盖 3024 种布局、1176 种带 Roll 的测试投影（产品相机仍无 Roll），以及相机操作不重复上传高度、隐藏恢复和资源重建。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-18/chart-layers/rhi/`。本轮其他生产尺寸由在线探针验证，不把上一轮五规格完整自检算成本轮新结果。
+
 `run.cmd -Verify -Grid 450x200` 在真实 Windows 窗口进行像素、输入、布局与生命周期检查；结果默认写构建目录 results，也可指定 -ResultDirectory。需要本机 MSVC/Qt 6.11.2（GuiPrivate、ShaderTools、Test），路径在 run.ps1。升级 Qt 后须重新编译与回归。
 
 本次证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/surface-integration/`。覆盖五个行列组合、短/空/长帧、double 小数与实际大计数范围、三轴统一排版、网格像素、固定 SSAA、连续更新、切页/窗口隐藏/最小化与资源重建。主程序在线链和文件格式检查见[集成探针](../sim-surface/README.md)。
 
-五种行列组合各 114 项、共 570 项通过；每组继续覆盖 3024 种布局和 1176 种带 Roll 的测试投影，产品相机仍无 Roll。原型 /W4 与自身 qmllint 零诊断。
+上次集成（2026-10-17）五种行列组合各 114 项、共 570 项通过；每组继续覆盖 3024 种布局和 1176 种带 Roll 的测试投影，产品相机仍无 Roll。原型 /W4 与自身 qmllint 零诊断。
 
 历史外观验收证据分别在 rhi-double-height、rhi-ssaa、rhi-axis-heads；历史性能比较在 aa-comparison。它们描述各自当时版本，不冒充当前完整主程序性能。没有真实硬件谱、长期运行、实际跨屏 DPI 移动或强制设备丢失验证；正常 releaseResources 不是显卡故障测试。

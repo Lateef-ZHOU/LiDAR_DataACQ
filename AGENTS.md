@@ -14,10 +14,10 @@
 
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，一个任务对象；详见技术说明。
 - 最后完成：虚拟采集卡在开采前确认所架云台有有效指向，缺失则当场失败并说明原因。
-- 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart` 只持原谱/范围/Item 寿命，`SurfaceViewport.qml` 负责切页、窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。既有落盘 uint64 格式不变，在 IO 出口转换；小数或不合法数据拒绝写入该整数格式。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
+- 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart.qml` 持最新原谱、Z 范围并负责切页/窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。既有落盘 uint64 格式不变，在 IO 出口转换；小数或不合法数据拒绝写入该整数格式。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
-- 最新议题（2026-10-18 用户收敛）：**2D 不设独立控制器；3D 保留 QML 控制器，图表侧的原谱只由控制器保存**。不再强求所有图同一套控制层；2D 的 QML 如需保留只负责装配、布局、接线，不再缓存一份输入。已核查当前 SurfaceItem 只留钳值/归一化后的 float 高度与显示范围，不留原始 double 谱；当前原谱仍在 C++ SurfaceChart，尚待迁入 QML。数据或 Z 范围改变需提交原谱和范围；旋转、缩放及仅复位视角不需原谱，复位只发相机指令即可。QML var 保存与共享转发已经实测可行，不启用绘制器寄存原谱的备选。职责与实施项见待办，生产代码尚未实施本轮分层调整。
+- 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
 
 ## 按任务阅读
 

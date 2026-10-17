@@ -1,6 +1,4 @@
-// HfnlCharts —— 国实采集卡的绘图区：双通道（HOM / CDL）各三张，共六张进标签页。
-// 官邸只做这一件事：把图表与它们的名字摆进标签页；每张图自己怎么摆（画布 + 控件条）归各自的 View。
-pragma ComponentBehavior: Bound // Component 里按 id 取 root：绑定到本文件的作用域，qmllint 不再报未限定访问
+pragma ComponentBehavior: Bound
 import QtQuick
 
 ChartTabs {
@@ -15,10 +13,76 @@ ChartTabs {
         { title: qsTr("CDL 风羽图"), view: cdlBarb }
     ]
 
-    Component { id: homSurface; SurfaceView { chart: root.device.homSurface } }
-    Component { id: cdlSurface; SurfaceView { chart: root.device.cdlSurface } }
-    Component { id: homWind; Wind2DView { chart: root.device.hom2D } }
-    Component { id: cdlWind; Wind2DView { chart: root.device.cdl2D } }
-    Component { id: homBarb; WindBarbView { chart: root.device.homBarb } }
-    Component { id: cdlBarb; WindBarbView { chart: root.device.cdlBarb } }
+    Component {
+        id: homSurface
+        SurfaceView {
+            id: view
+            specification: root.device.homPlotConfiguration
+            Connections {
+                target: root.device
+                function onHomSpecReady(values) { view.updateSpectrum(values) }
+            }
+        }
+    }
+    Component {
+        id: cdlSurface
+        SurfaceView {
+            id: view
+            specification: root.device.cdlPlotConfiguration
+            Connections {
+                target: root.device
+                function onCdlSpecReady(values) { view.updateSpectrum(values) }
+            }
+        }
+    }
+    Component {
+        id: homWind
+        Wind2DView {
+            id: view
+            specification: root.device.homPlotConfiguration
+            Connections {
+                target: root.device
+                function onHomWSReady(values) { view.updateWS(values) }
+                function onHomCNRReady(values) { view.updateCNR(values) }
+            }
+        }
+    }
+    Component {
+        id: cdlWind
+        Wind2DView {
+            id: view
+            specification: root.device.cdlPlotConfiguration
+            Connections {
+                target: root.device
+                function onCdlWSReady(values) { view.updateWS(values) }
+                function onCdlCNRReady(values) { view.updateCNR(values) }
+            }
+        }
+    }
+    Component {
+        id: homBarb
+        WindBarbItem {
+            id: view
+            readonly property var spec: root.device.homPlotConfiguration
+            configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+            Connections {
+                target: root.device
+                function onHomProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+            }
+        }
+    }
+    Component {
+        id: cdlBarb
+        WindBarbItem {
+            id: view
+            readonly property var spec: root.device.cdlPlotConfiguration
+            configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+            Connections {
+                target: root.device
+                function onCdlProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+            }
+        }
+    }
 }

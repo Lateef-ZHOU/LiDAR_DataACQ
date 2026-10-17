@@ -1,7 +1,13 @@
-// GimbalCharts —— 云台的绘图区：就一张角度时间窗，铺满即可。**住族层**（两台云台一样）。
 import QtQuick
 
-AngleView {
+AngleChartItem {
+    id: root
     required property var device
-    chart: device.angleChart
+    configuration: device.angleConfiguration
+    Connections {
+        target: root.device
+        function onAnglesReady(time, pan, tilt, azimuth, elevation) {
+            root.append(time, pan, tilt, azimuth, elevation)
+        }
+    }
 }

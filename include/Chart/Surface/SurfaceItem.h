@@ -1,4 +1,9 @@
 #pragma once
+#include <QVariantMap>
+#include <QtQml/qqmlinfo.h>
+#include <QtQml/qqml.h>
+#include <QtQml/qqmlregistration.h>
+
 #include "SurfaceState.h"
 #include "SurfaceAxes.h"
 #include "SurfaceData.h"
@@ -12,6 +17,7 @@
 #include <rhi/qrhi.h>
 #include <array>
 #include <memory>
+#include <limits>
 
 namespace SurfaceRenderDetail {
 // 固定超采样策略：同时过滤曲面轮廓与片元网线，不提供运行时模式选择。
@@ -20,10 +26,33 @@ inline constexpr int kSupersampleScale = 2;
 
 // 专用高度面：接收原始 double 列表和 Z 范围，按固定行列补零、钳值并生成显示快照。
 // 相机、坐标与 GPU 资源属于显示层；窗口是否可见由 QML 控制层决定，不在此监听业务源。
-class SurfaceItem final : public QQuickRhiItem
+class SurfaceItem : public QQuickRhiItem
 {
     Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
+    explicit SurfaceItem(QQuickItem *parent = nullptr)
+        : SurfaceItem(SurfaceGrid{2, 2}, parent) {}
+    // 创建期配置：QML 必填，组件完成后固定。
+    QVariantMap configuration() const
+    {
+        return {{"rows", grid_.rows},
+                {"columns", grid_.columns}};
+    }
+    void setConfiguration(const QVariantMap &value)
+    {
+        if (isComponentComplete())
+        {
+            qmlWarning(this) << "Chart configuration is creation-only.";
+            return;
+        }
+        const SurfaceGrid grid{value.value("rows").toInt(), value.value("columns").toInt()};
+        if (grid.rows < 2 || grid.columns < 2 || qint64(grid.rows) * grid.columns > std::numeric_limits<int>::max() / 6)
+            qFatal("Invalid surface grid.");
+        grid_ = grid;
+    }
+
     explicit SurfaceItem(SurfaceGrid grid, QQuickItem *parent = nullptr)
         : QQuickRhiItem(parent), grid_(grid), axes_(new SurfaceAxesItem(this))
     {
@@ -37,7 +66,7 @@ public:
         connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
         syncPalette();
     }
-    bool setData(const QVector<double> &values, double low, double high, quint64 sourceFrame)
+    Q_INVOKABLE bool setData(const QVector<double> &values, double low, double high, quint64 sourceFrame)
     {
         auto next = prepareSurface(values, grid_, low, high);
         if (!next) return false; // 非有限值不进入 GPU，也不破坏上次有效显示。
@@ -110,7 +139,7 @@ private:
         foreground_ = palette->property("text").value<QColor>();
         update();
     }
-    const SurfaceGrid grid_;
+    SurfaceGrid grid_;
     SurfaceAxesItem *const axes_;
     PreparedSurface surface_;
     SurfaceCamera camera_;

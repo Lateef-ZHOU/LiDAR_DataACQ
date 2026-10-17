@@ -55,7 +55,7 @@ public:
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // ── 设备页 ────────────────────────────────
-    // 设备页与合集栏只认这五口加上 log() / isOpen() / isLocked() / status()。五口**纯虚**：每台设备都得说清自己在界面上
+    // 设备页与合集栏只认这四口加上 log() / isOpen() / isLocked() / status()。四口**纯虚**：每台设备都得说清自己在界面上
     // 叫什么、长什么样。
     //   · displayName / subtitle —— 合集栏标签与任务页名单上的显示名与副标题。**住官邸不住工作台**：副标题里
     //     是型号事实（链路、回显周期…），由宪法算出，源头改了才跟得上。ASCII 标识是 objectName（落盘目录名用），
@@ -64,14 +64,10 @@ public:
     //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
     //   · chartsQml   —— 绘图区怎么摆，同样是一个 .qml 的 URL：**一张就铺满、多张进标签页**
     //     这件事归官邸自己说（它才知道有几张、各叫什么名）。
-    //   · chartItems  —— 图表**借出清单**，只管寿命不管摆放：设备页把它们挂进 QML 场景时只是
-    //     换了 parent，析构前必须摘还，否则 QML 的父子链会把设备的成员删掉。
-    // 分区与图表里的按钮接本设备的槽、设置类的值由设备自己持有——那些零件只有一份，
     // QML 那边反复加载卸载都不影响。
     // 日志不在其列：它就是本层的 log()，设备页自己摆。
     [[nodiscard]] virtual QList<QUrl> sectionUrls() = 0;
     [[nodiscard]] virtual QUrl chartsQml() = 0;
-    [[nodiscard]] virtual QList<QQuickItem *> chartItems() = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
 

@@ -5,7 +5,7 @@
 // 于是每台云台都自动有「前往世界角」。官邸那块分区只有**这台特有的**动作（视强的九宫格 / 预置位 /
 // 自检，铭辰的扇扫 / 循环）。
 //
-// 数据走的还是角度图那条主线程通路——接 GMBAngleChart::appended，不另开一条：真源只有一份。
+// 数据来自设备的主线程 anglesReady 信号，与角度图各自订阅；读数不依赖图表存在。
 // **动作一律直发**（不起 run、不拿锁、不等到位）：验锁在 Device::send 里统一做，被任务占着就拒并记一条。
 // 界面不做门控。
 import QtQuick
@@ -55,8 +55,8 @@ Section {
     }
 
     Connections {
-        target: root.device.angleChart
-        function onAppended(t, p, ti, az, el) {
+        target: root.device
+        function onAnglesReady(t, p, ti, az, el) {
             pan.text = root.fmt(p)
             tilt.text = root.fmt(ti)
             azimuth.text = root.fmt(az)

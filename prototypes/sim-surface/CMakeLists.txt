@@ -23,7 +23,8 @@ qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/Contr
     FILES "${REPO}/include/Controls/qtquickcontrols2.conf")
 qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/Chart/Surface/shaders"
     FILES "${REPO}/include/Chart/Surface/shaders/surface.vert" "${REPO}/include/Chart/Surface/shaders/surface.frag")
-target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Workbench")
+target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Workbench"
+    "${REPO}/include/Chart" "${REPO}/include/Chart/Base" "${REPO}/include/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
 target_link_libraries(sim_surface_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test

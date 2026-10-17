@@ -9,6 +9,7 @@
 #include <QString>
 #include <QThread>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（consume 的朝向那一半）
 #include "Device/DAQ/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
@@ -26,8 +27,7 @@
 // **族层自带处理线程**（用户定）：本层持**一条线程 + 一只 worker 的份额**——官邸在构造期把自家
 // worker（`make_shared`）交进来，本层把它挂到线程上、`consume` 判齐即投、析构前停线程。"一条线程"
 // 是族级的，"一组图表 + 一段型号算法"是型号的，故不立"处理器"那种三合一的类。干活的契约在
-// `DAQWorker`，它同时就是投递锚点（理由见那边的类注）。worker 零图表依赖——它发信号，图表由官邸
-// 在构造体里接线。
+// `DAQWorker`，它同时就是投递锚点（理由见那边的类注）。worker 零图表依赖——官邸将工作线程信号接到 GUI 线程出口，QML 创建图表并订阅。
 //
 // **设备页的设置与测试采集也是族级的**（口径同云台族的 GimbalSection：凡是每张卡都有的，收在族层）：
 // 落盘开关 / 落盘目录 / 测试采集的累积时间三项设置，与"开始 / 停止采集"那条测试协程，都住模板族层；
@@ -77,6 +77,17 @@ public:
     static constexpr int kPlt2dCnrMax = 25;
     static constexpr double kBarbWindowSec = 24.0 * 3600.0; // 风羽图的设计时间窗（秒）
     static constexpr double kBarbColumnSec = 20.0;          // 风羽图的名义列距（秒）
+
+    // 小规格表交 QML 装配；设备不拥有图表或显示缓存。
+    static QVariantMap chartSpecification(int rows, int columns, double spacing,
+                                          int windMin, int windMax, double powerMax)
+    {
+        return {{"rows", rows}, {"columns", columns}, {"gateSpacing", spacing},
+                {"windMin", windMin}, {"windMax", windMax}, {"powerMax", powerMax},
+                {"cnrMin", kPlt2dCnrMin}, {"cnrMax", kPlt2dCnrMax},
+                {"barbWindow", kBarbWindowSec}, {"barbColumn", kBarbColumnSec}};
+    }
+
 
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;

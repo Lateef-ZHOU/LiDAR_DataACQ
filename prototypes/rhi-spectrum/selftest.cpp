@@ -1,4 +1,4 @@
-#include "Chart/Surface/SurfaceChart.h"
+#include "../surface_test_access.h"
 #include "DemoSource.h"
 #include <QDir>
 #include <QFile>
@@ -24,7 +24,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         if (!success)
             ++failures;
     };
-    auto *controller = window->property("control").value<SurfaceChart *>();
+    SurfaceTestAccess access(window->property("control").value<QObject *>());
+    auto *controller = &access;
     auto *surface = controller ? qobject_cast<SurfaceItem *>(controller->item()) : nullptr;
     auto *viewport = window->findChild<QQuickItem *>(QStringLiteral("viewport"));
     auto *demo = window->property("demo").value<DemoSource *>();

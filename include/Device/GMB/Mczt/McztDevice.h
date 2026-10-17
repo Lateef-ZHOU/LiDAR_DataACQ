@@ -46,7 +46,7 @@ class McztDevice final : public GMBDevice<PcapHandle>
     // ── QML 面：交给自己那两份 .qml（见 Mczt*.qml）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership，
     // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
-    Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
+    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
@@ -98,6 +98,7 @@ public:
     void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) Q_EMIT tiltSpeedChanged(); }
 
 Q_SIGNALS:
+    void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
 

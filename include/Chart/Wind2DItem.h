@@ -1,4 +1,9 @@
 #pragma once
+#include <QVariantMap>
+#include <QtQml/qqmlinfo.h>
+#include <QtQml/qqml.h>
+#include <QtQml/qqmlregistration.h>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -15,7 +20,7 @@
 #include "Chart/Base/SeriesChart.h"
 
 // ============================================================
-// Wind2DChart.h —— 风速 | CNR 双剖面图
+// Wind2DItem.h —— 风速 | CNR 双剖面图
 //
 // 并排两块剖面面板（风速 | CNR），共用斜距轴：悬停十字线联动，纵向缩放联动。
 // **没有控件条**：滚轮缩放 + 拖动平移 + 双击复位覆盖了「看哪一段」的全部需要，再设区间旋钮就要
@@ -37,25 +42,65 @@
 // ============================================================
 
 // ============================================================
-// Wind2DConfig —— 本图的维度（由型号官邸从宪法填来）
+// Wind2DItem —— 单通道剖面面板（一条曲线）
 // ============================================================
-struct Wind2DConfig
-{
-    int rowCount;       // 距离门数
-    double distPerBin;  // 门距（米，沿波束）
-};
-
-// ============================================================
-// Wind2DPanel —— 单通道剖面面板（一条曲线）
-// ============================================================
-class Wind2DPanel final : public SeriesChart
+class Wind2DItem : public SeriesChart
 {
     Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
+    explicit Wind2DItem(QQuickItem *parent = nullptr)
+        : Wind2DItem({}, {}, Qt::white, 1, 1, false, 0, 1)
+    {
+        setParentItem(parent);
+    }
+    // 创建期配置：QML 必填，组件完成后固定。
+    QVariantMap configuration() const
+    {
+        return {{"rows", rowCount_},
+                {"gateSpacing", distPerBin_},
+                {"minimum", valLo_},
+                {"maximum", valHi_},
+                {"name", series_[0].name},
+                {"title", xAxis_.title},
+                {"color", series_[0].color},
+                {"rightAxis", yOnRight_}};
+    }
+    void setConfiguration(const QVariantMap &value)
+    {
+        if (isComponentComplete())
+        {
+            qmlWarning(this) << "Chart configuration is creation-only.";
+            return;
+        }
+        const int rows = value.value("rows").toInt();
+        const double spacing = value.value("gateSpacing").toDouble();
+        const int low = value.value("minimum").toInt(), high = value.value("maximum").toInt();
+        if (rows < 1 || !std::isfinite(spacing) || spacing <= 0 || high <= low)
+            qFatal("Invalid wind profile configuration.");
+        rowCount_ = rows;
+        distPerBin_ = spacing;
+        valLo_ = low;
+        valHi_ = high;
+        yOnRight_ = value.value("rightAxis").toBool();
+        series_[0].name = value.value("name").toString();
+        series_[0].color = value.value("color").value<QColor>();
+        xAxis_.title = value.value("title").toString();
+        auto &points = series_[0].points;
+        points.resize(rows);
+        for (int k = 0; k < rows; ++k)
+            points[k] = QPointF(0, k + 0.5);
+        xAxis_.lo = low;
+        xAxis_.hi = high;
+        yAxis_.lo = 0;
+        yAxis_.hi = rows;
+    }
+
     // name = 曲线名（悬停读数里用），valueTitle = 横轴标题，yOnRight = 纵轴文字画在右侧，
     // valLo/valHi = 值轴量程（风速或 CNR，来自型号宪法——不可推导，只能传）。
     // **斜距轴的量程不传**：它由门数与门距推得，本类自己就知道；传进来就是给同一个数开第二本账。
-    Wind2DPanel(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
+    Wind2DItem(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
                 const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
         : SeriesChart(0.0), // 横轴是量程不是时间：设计窗交 0，两根轴的界都自己覆写（见下）
           rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
@@ -83,7 +128,7 @@ public:
     // [主] 一帧数据到达：**原地只写值那一列**。
     // **尺寸不对整帧不收**：按短者截断的话，短帧会拼出一条新旧混杂
     // 的曲线。
-    void setData(const QVector<double> &data)
+    Q_INVOKABLE void setData(const QVector<double> &data)
     {
         if (data.size() != rowCount_)
             return;
@@ -140,73 +185,3 @@ private:
     int valLo_; // 值轴量程（型号宪法给的），界恒等于它
     int valHi_;
 };
-
-// ============================================================
-// Wind2DChart —— 双面板（自包含绘图模块，形同 WindBarbChart）
-//
-// 没有控件条、没有自持参数。上层只把它造出来摆进设备页、拿 updateWS / updateCNR 喂数据。
-// ============================================================
-class Wind2DChart final : public QObject
-{
-    Q_OBJECT
-    // QML 面：只有绘图区一件，怎么摆归 Wind2DView.qml
-    Q_PROPERTY(QQuickItem *item READ item CONSTANT)
-public:
-    // 值轴量程由型号宪法填来；斜距轴量程不收，两块面板各自由门数与门距推。
-    Wind2DChart(const Wind2DConfig &cfg, int wsMin, int wsMax, int cnrMin, int cnrMax, QObject *parent = nullptr);
-
-    ~Wind2DChart() override { delete root_; } // 两块面板是它的子 item，随它一起走
-
-    [[nodiscard]] QQuickItem *item() const { return root_; }
-
-public Q_SLOTS:
-    // 同步方法：必须在 GUI 线程调用（worker 的信号经队列连接到这里）。递交形：COW 份额按值。
-    void updateWS(const QVector<double> data) { wsPanel_->setData(data); }
-    void updateCNR(const QVector<double> data) { cnrPanel_->setData(data); }
-
-private:
-    // 宿主把根 item 尺寸设好之后，本槽把它一分为二（PMF 接根的 widthChanged / heightChanged）。
-    void relayout()
-    {
-        constexpr double kGap = 16.0; // 两块之间留条缝：不然左块的最右刻度和右块的最左刻度会贴成一个词
-        const double w = root_->width();
-        const double h = root_->height();
-        const double half = std::max(0.0, (w - kGap) / 2.0);
-        wsPanel_->setPosition(QPointF(0.0, 0.0));
-        wsPanel_->setSize(QSizeF(half, h));
-        cnrPanel_->setPosition(QPointF(half + kGap, 0.0));
-        cnrPanel_->setSize(QSizeF(std::max(0.0, w - half - kGap), h));
-    }
-
-    QQuickItem *root_;     // 装两块面板的容器，交出即归宿主
-    Wind2DPanel *wsPanel_; // 归 root_
-    Wind2DPanel *cnrPanel_;
-};
-
-// ============================================================
-// Wind2DChart —— inline 实现（header-only）
-// ============================================================
-
-inline Wind2DChart::Wind2DChart(const Wind2DConfig &cfg, const int wsMin, const int wsMax, const int cnrMin,
-                                const int cnrMax, QObject *parent)
-    : QObject(parent), root_(new QQuickItem),
-      wsPanel_(new Wind2DPanel(QStringLiteral("风速"), QStringLiteral("风速 (m/s)"), QColor(30, 144, 255),
-                               cfg.rowCount, cfg.distPerBin, false, wsMin, wsMax)),
-      cnrPanel_(new Wind2DPanel(QStringLiteral("CNR"), QStringLiteral("CNR (dB)"), QColor(255, 100, 50),
-                                cfg.rowCount, cfg.distPerBin, true, cnrMin, cnrMax))
-{
-    wsPanel_->setParentItem(root_);
-    cnrPanel_->setParentItem(root_);
-    connect(root_, &QQuickItem::widthChanged, this, &Wind2DChart::relayout);
-    connect(root_, &QQuickItem::heightChanged, this, &Wind2DChart::relayout);
-
-    // 十字线联动：一块图的悬停坐标推给另一块（斜距轴两块共用）。对方只显示、不回发，故不成环。
-    connect(wsPanel_, &QuickChartItem::hoverMoved, cnrPanel_, &QuickChartItem::applyHover);
-    connect(wsPanel_, &QuickChartItem::hoverEnded, cnrPanel_, &QuickChartItem::clearHover);
-    connect(cnrPanel_, &QuickChartItem::hoverMoved, wsPanel_, &QuickChartItem::applyHover);
-    connect(cnrPanel_, &QuickChartItem::hoverEnded, wsPanel_, &QuickChartItem::clearHover);
-    // **纵向缩放必须联动**：两块面板共用斜距轴，各缩各的就对不上行了（横向各管各的——
-    // 一边是风速、一边是 CNR，本来就是两个量）。形制同上面的悬停联动：只吃不回发，不成环。
-    connect(wsPanel_, &QuickChartItem::yViewChanged, cnrPanel_, &QuickChartItem::applyYView);
-    connect(cnrPanel_, &QuickChartItem::yViewChanged, wsPanel_, &QuickChartItem::applyYView);
-}

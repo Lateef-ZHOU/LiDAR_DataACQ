@@ -1,5 +1,4 @@
-// LidarQCharts —— 国耀采集卡的绘图区：功率谱 3D / 风速 | CNR / 风羽图，三张进标签页。
-pragma ComponentBehavior: Bound // Component 里按 id 取 root：绑定到本文件的作用域，qmllint 不再报未限定访问
+pragma ComponentBehavior: Bound
 import QtQuick
 
 ChartTabs {
@@ -11,7 +10,40 @@ ChartTabs {
         { title: qsTr("风羽图"), view: barb }
     ]
 
-    Component { id: surface; SurfaceView { chart: root.device.surface } }
-    Component { id: wind; Wind2DView { chart: root.device.wind2D } }
-    Component { id: barb; WindBarbView { chart: root.device.barb } }
+    Component {
+        id: surface
+        SurfaceView {
+            id: view
+            specification: root.device.plotConfiguration
+            Connections {
+                target: root.device
+                function onSpecReady(values) { view.updateSpectrum(values) }
+            }
+        }
+    }
+    Component {
+        id: wind
+        Wind2DView {
+            id: view
+            specification: root.device.plotConfiguration
+            Connections {
+                target: root.device
+                function onWsReady(values) { view.updateWS(values) }
+                function onCnrReady(values) { view.updateCNR(values) }
+            }
+        }
+    }
+    Component {
+        id: barb
+        WindBarbItem {
+            id: view
+            readonly property var spec: root.device.plotConfiguration
+            configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+            Connections {
+                target: root.device
+                function onProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+            }
+        }
+    }
 }

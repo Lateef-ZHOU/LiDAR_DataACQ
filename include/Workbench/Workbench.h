@@ -3,7 +3,6 @@
 #include <vector>
 #include <QObject>
 #include <QQmlApplicationEngine>
-#include <QQuickItem>
 #include <QString>
 #include <QUrl>
 #include <QVariant>
@@ -27,13 +26,7 @@
 //   · **队列连接**：设备喊话的那一拍协程可能正卡在收尾中途（放锁是在 `final_suspend` 里做的，
 //     那时 `coro_->done()` 还是假），同步刷会读到"仍在运行"的中间态，此后再无人来纠正。
 //
-// **析构次序是本类唯一的硬逻辑**：
-//   ① 先把借给 QML 的图表摘回来（两层：parentItem 与 QObject parent）；
-//   ② 再拆 QML 树；
-//   ③ 最后成员按声明逆序死（taskPage_ 先于 hub_：协程持设备引用）。
-// ①必须在②之前——图表归设备值持有，留在 QML 树里就会被连带删掉，设备析构时再删一次。
-// （没有别的宿主会替设备摘图表，这份责任就在本类。）
-// ============================================================
+// engine_ 最后声明、最先析构：QML 拆除自有图表后，业务设备再停止线程并销毁。
 class Workbench final : public QObject
 {
     Q_OBJECT
@@ -76,18 +69,6 @@ public:
         refresh();
         engine_.setInitialProperties({{QStringLiteral("workbench"), QVariant::fromValue(this)}});
         engine_.load(QUrl(QStringLiteral("qrc:/qt/qml/Lidar/Workbench.qml")));
-    }
-
-    ~Workbench() override
-    {
-        // **摘回借出去的图表**（见类注的析构次序）。这一步必须在 QML 树倒塌之前，而析构体
-        // 恰好序于一切成员析构之前——engine_ 声明在最末、遂最先死，那之后 QML 树才没。
-        for (const auto &row : devices_)
-            for (QQuickItem *chart : row.get().chartItems())
-            {
-                chart->setParentItem(nullptr); // 场景图那条链
-                chart->setParent(nullptr);     // 对象树那条链——图表归设备删，不随 QML 树死
-            }
     }
 
     // QML 根窗口起没起来（main 据此决定要不要进事件循环）。
@@ -157,7 +138,7 @@ private:
     }
 
     // **声明序 = 构造序，析构逆序**，这三样的次序是硬的：
-    //   hub_      最先出生、最后死 —— 设备与它们的图表活得比页面长；
+    //   hub_      最先出生、最后死 —— 设备活得比页面长；
     //   taskPage_ 次之 —— 协程持设备引用，必须先于设备死；
     //   engine_   **最末声明 ⇒ 最先死** —— QML 树要在设备还活着的时候拆掉，
     //             否则页面里那些按名读设备属性的绑定会去碰已经没了的对象。

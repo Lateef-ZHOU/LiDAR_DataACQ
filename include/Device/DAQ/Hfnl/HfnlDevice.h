@@ -8,25 +8,21 @@
 #include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"        // 运行侧：常量 + 收集器
 #include "Device/DAQ/Hfnl/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
-#include "Chart/Surface/SurfaceChart.h"
-#include "Chart/Wind2DChart.h"                       // 2D 风速 | CNR
-#include "Chart/WindBarbChart.h"                     // 风羽图
 
 // ============================================================
 // HfnlDevice.h — 国实采集卡型号夹的**官邸**（收集器连同采集参数住 HfnlRunSide.h，帧处理住
 // HfnlWorker.h，分家理由见那边文件头注）。
-// 本文件独担重依赖：官邸值持有六路数据汇（3D ×2 / 2D ×2 / 风羽 ×2），运行侧那一簇遂不必背这份重量。
+// 官邸发布双通道的规格与主线程数据；图表对象和显示状态由页面持有。
 // ============================================================
 
 // ============================================================
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类做三件事**：
-//   ① **拥有六路数据汇，并把本卡的 worker 接上它们**：图表同设备共寿命、断线重连都在；摆放
-//      归设备页（经 chartItems 借出）。**线程与 worker 都不归这儿管**——worker 在构造期交给族层
-//      `DAQDevice` 持有、跑在它的线程上，本类只在构造体里把 worker 的信号接到自家图表；
+//   ① worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上；本类将信号
+//      转到 GUI 线程，供页面创建的图表订阅，业务计算不依赖页面存在；
 //   ② 填族口的可变点 `makeAcqCollector`：照累积时间造一只斗。**累积时间随族口 `acquire(sec)`
 //      下单走**——卡累积这么久再吐一张谱；**功能预留**，它本该编进启动命令，目前卡未实现，
 //      故眼下只用来算看门狗时限；
-//   ③ **设备页**：`chartItems()` 借出六张图、`chartsQml()` 交绘图区那份 QML；族层要的两块分区
+//   ③ **设备页**：`chartsQml()` 交绘图区那份 QML；族层要的两块分区
 //      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
 //      （DAQDevice），本类只摆属性、信号与一行转发槽。
 //      **没有参数下发按钮**：本卡的累积时间按设计编进启动命令（buildStart），不走单独下发；
@@ -36,6 +32,8 @@
 class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap homPlotConfiguration READ homPlotConfiguration CONSTANT)
+    Q_PROPERTY(QVariantMap cdlPlotConfiguration READ cdlPlotConfiguration CONSTANT)
     // ── QML 面：连接参数 / 采集设置 / 六张图交给自己那三份 .qml ──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
@@ -47,55 +45,56 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
-    Q_PROPERTY(QObject *homSurface READ homSurfaceChart CONSTANT)
-    Q_PROPERTY(QObject *cdlSurface READ cdlSurfaceChart CONSTANT)
-    Q_PROPERTY(QObject *hom2D READ hom2DChart CONSTANT)
-    Q_PROPERTY(QObject *cdl2D READ cdl2DChart CONSTANT)
-    Q_PROPERTY(QObject *homBarb READ homBarbChart CONSTANT)
-    Q_PROPERTY(QObject *cdlBarb READ cdlBarbChart CONSTANT)
 
 public:
-    // 图表与设备同生（**GUI 线程构造** ⇒ 图表天然 GUI 亲和；工作线程经 worker 的信号队列连接
-    // 喂图）。量程 / 维度自读 HfnlConfig 装配；Chart 层对型号零认知、只见数值。
+    [[nodiscard]] QVariantMap homPlotConfiguration() const
+    {
+        return chartSpecification(HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
+                                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
+    }
+
+    [[nodiscard]] QVariantMap cdlPlotConfiguration() const
+    {
+        return chartSpecification(HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::cdlDBinDist,
+                                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
+    }
+
+    // 图表规格从 HfnlConfig 取得，QML 据此装配；绘图器不认识设备型号。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::accumDefault),
           net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
                HfnlConfig::deviceMAC,
-               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster()),
-          homSurface_(HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::plt3dValMax),
-          cdlSurface_(HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::plt3dValMax),
-          hom2D_{{HfnlConfig::homSpecDbin, HfnlConfig::homDBinDist}, HfnlConfig::plt2dWsMin,
-                 HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
-          cdl2D_{{HfnlConfig::cdlSpecDbin, HfnlConfig::cdlDBinDist}, HfnlConfig::plt2dWsMin,
-                 HfnlConfig::plt2dWsMax, DAQDeviceBase::kPlt2dCnrMin, DAQDeviceBase::kPlt2dCnrMax},
-          homBarb_{{HfnlConfig::homSpecDbin, DAQDeviceBase::kBarbWindowSec, DAQDeviceBase::kBarbColumnSec,
-                    HfnlConfig::homSpecDbin * HfnlConfig::homDBinDist}},
-          cdlBarb_{{HfnlConfig::cdlSpecDbin, DAQDeviceBase::kBarbWindowSec, DAQDeviceBase::kBarbColumnSec,
-                    HfnlConfig::cdlSpecDbin * HfnlConfig::cdlDBinDist}}
+               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster())
     {
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
 
-        // **接线**：worker 住工作线程、图表住主线程，故这些连接自动是队列连接。
+        // worker 住工作线程，本设备住 GUI 线程，信号转发自动经队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
-        // **接收者一亡即自动断连**，故图表先于 worker 死也不出事（用信号的顺带好处）。
+        // QML Connections 随页面自动断连，设备不需要持有图表引用。
         auto &w = static_cast<HfnlWorker &>(*worker()); // 族层递原物，解引用归本处
-        connect(&w, &HfnlWorker::homSpecReady, &homSurface_, &SurfaceChart::updateSpectrum);
-        connect(&w, &HfnlWorker::cdlSpecReady, &cdlSurface_, &SurfaceChart::updateSpectrum);
-        connect(&w, &HfnlWorker::homWSReady, &hom2D_, &Wind2DChart::updateWS);
-        connect(&w, &HfnlWorker::homCNRReady, &hom2D_, &Wind2DChart::updateCNR);
-        connect(&w, &HfnlWorker::cdlWSReady, &cdl2D_, &Wind2DChart::updateWS);
-        connect(&w, &HfnlWorker::cdlCNRReady, &cdl2D_, &Wind2DChart::updateCNR);
-        connect(&w, &HfnlWorker::homProfileReady, &homBarb_, &WindBarbChart::appendColumn);
-        connect(&w, &HfnlWorker::cdlProfileReady, &cdlBarb_, &WindBarbChart::appendColumn);
+        connect(&w, &HfnlWorker::homSpecReady, this, &HfnlDevice::homSpecReady);
+        connect(&w, &HfnlWorker::cdlSpecReady, this, &HfnlDevice::cdlSpecReady);
+        connect(&w, &HfnlWorker::homWSReady, this, &HfnlDevice::homWSReady);
+        connect(&w, &HfnlWorker::homCNRReady, this, &HfnlDevice::homCNRReady);
+        connect(&w, &HfnlWorker::cdlWSReady, this, &HfnlDevice::cdlWSReady);
+        connect(&w, &HfnlWorker::cdlCNRReady, this, &HfnlDevice::cdlCNRReady);
+        connect(&w, &HfnlWorker::homProfileReady, this,
+                [this](const QDateTime &time, const QVector<double> &height,
+                       const QVector<double> &speed, const QVector<double> &direction) {
+                    Q_EMIT homProfileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
+                });
+        connect(&w, &HfnlWorker::cdlProfileReady, this,
+                [this](const QDateTime &time, const QVector<double> &height,
+                       const QVector<double> &speed, const QVector<double> &direction) {
+                    Q_EMIT cdlProfileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
+                });
 
     }
 
-    // **析构体里显式停机**（紧随 cancelTest），买的是**确定性**而不是防悬垂：worker 不持任何图表引用，信号连接在接收者
-    // 析构时由 Qt 自动断开（connect / disconnect / emit 走同一把锁），不停也不悬垂；但线程先停，
-    // 图表死的时候就一拍发射都不会有，拆机的正确性不必押在 Qt 的连接锁上。
+    // 析构体先取消采集、停处理线程，再释放本设备成员；worker 不持有图表引用。
     // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
     ~HfnlDevice() override
     {
@@ -103,11 +102,6 @@ public:
         stopWorker();
     }
 
-    // 设备页的图表全借出（归本类值持有，寿命由本类声明序保证；设备页析构时摘还，无双删）。
-    [[nodiscard]] QList<QQuickItem *> chartItems() override
-    {
-        return {homSurface_.item(), cdlSurface_.item(), hom2D_.item(), cdl2D_.item(), homBarb_.item(), cdlBarb_.item()};
-    }
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")); }
 
     // ── QML 的读口 ──
@@ -118,14 +112,16 @@ public:
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
-    [[nodiscard]] QObject *homSurfaceChart() { return &homSurface_; }
-    [[nodiscard]] QObject *cdlSurfaceChart() { return &cdlSurface_; }
-    [[nodiscard]] QObject *hom2DChart() { return &hom2D_; }
-    [[nodiscard]] QObject *cdl2DChart() { return &cdl2D_; }
-    [[nodiscard]] QObject *homBarbChart() { return &homBarb_; }
-    [[nodiscard]] QObject *cdlBarbChart() { return &cdlBarb_; }
 
 Q_SIGNALS:
+    void homSpecReady(const QVector<double> &values);
+    void cdlSpecReady(const QVector<double> &values);
+    void homWSReady(const QVector<double> &values);
+    void homCNRReady(const QVector<double> &values);
+    void cdlWSReady(const QVector<double> &values);
+    void cdlCNRReady(const QVector<double> &values);
+    void homProfileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
+    void cdlProfileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
     void saveChanged();
     void saveDirChanged();
     void accumChanged();
@@ -168,13 +164,6 @@ private:
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlControl.qml"));
     }
-
-    // ── 数据汇（值成员，GUI 线程内构造 → GUI 亲和；worker 的信号经队列连接喂到这里）──
-    SurfaceChart homSurface_, cdlSurface_;
-    Wind2DChart hom2D_;
-    Wind2DChart cdl2D_;
-    WindBarbChart homBarb_;
-    WindBarbChart cdlBarb_;
 
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;

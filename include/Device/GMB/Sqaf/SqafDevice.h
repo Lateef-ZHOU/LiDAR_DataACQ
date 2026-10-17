@@ -38,7 +38,7 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
     // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
     // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
-    Q_PROPERTY(QObject *angleChart READ angleChartObj CONSTANT)
+    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
     // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
     // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
@@ -143,6 +143,7 @@ public:
     }
 
 Q_SIGNALS:
+    void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void hSpeedChanged();
     void vSpeedChanged();
     void serialPortIndexChanged();

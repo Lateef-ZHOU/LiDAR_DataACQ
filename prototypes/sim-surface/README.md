@@ -9,9 +9,13 @@
 3. 功率范围两端相等时全范围、不钳；例如先把上限设为 1000，再将下限设为 30，观察平顶。
 4. 没有颜色图选择和 X/Y 数据域控制。尺寸在设备实例化时给定；HOM 为 80 门×160 频点。
 
-[接口与分层](../rhi-spectrum/README.md)是现行说明。控制层保留最新 double 原谱，SurfaceViewport.qml 决定何时提交；绘制层负责补零、钳值和归一化。主窗口 4× MSAA 用于 2D 几何，Surface 固定宽高各 2 倍 SSAA，两者不混用。
+[接口与分层](../rhi-spectrum/README.md)是现行说明。SurfaceChart.qml 保存最新 double 原谱、Z 范围，并决定何时提交；绘制层只保存处理后的高度，负责相机手势和无参视角复位。2D 不设独立控制器，QML 只创建绘图器、布局和接线。主窗口 4× MSAA 用于 2D 几何，Surface 固定宽高各 2 倍 SSAA，两者不混用。
 
 ## 重复验证
+
+2026-10-18 分层迁移验证：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-18/chart-layers/`。在线 **74 项通过**，包含 2D 隐藏采样完整、风速/CNR 悬停与 Y 轴联动不回发、真值首列、原谱共享、无参复位不准备/上传高度、全部型号页面，以及真实 Workbench 创建/销毁。2D 与 Surface 的实际截图已检查。主工程 Release /W4 零警告，69 个单头零诊断，qmllint 仍只有 3 条既有提示，8 秒离屏 stderr 与基线一致。
+
+450×200 谱经实际 QML 控制器重放，100 ms / 16 ms 节拍各 120 帧均上传 120 次；QML 调用连同钳值、轴准备的 CPU 中位耗时约 0.2 ms/次。字段 `qml_submit_and_prepare` 包含整个同步提交，不再把它标成纯 C++ 准备时间；不包含完整 GPU 时间，也不等于纯跨语言成本。
 
 在仓库根执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File prototypes/sim-surface/run.ps1`。默认构建到 `%TEMP%/lidar_sim_surface_build`，支持 -BuildDirectory / -ResultDirectory。探针只连接自建虚拟设备，结束后关闭自己的窗口；文件格式检查仅在指定结果目录落盘。
 
@@ -23,9 +27,9 @@
 - 100 ms / 16 ms 节拍各重放 120 帧，经过真实 QML 门控；检查最新帧呈现和空闲不自激。
 - 自动量程、空帧、常量帧、极大 double 钳值；各型号真实页面在不连接硬件的情况下成功实例化和绘制。
 
-本次证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/vtk-removal/`。在线 **52 项通过**；主工程 Release /W4 零警告、70 个单头零诊断、qmllint 仅 3 条既有提示、8 秒离屏 stderr 与基线一致。重做的发行目录在干净 PATH 下通过启动检查，未打入 VTK、Qt Widgets 或 OpenGL Widgets；当前 CMake 配置、链接项目及 exe 导入表不含 VTK。
+上一阶段证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/vtk-removal/`。当时在线 52 项通过，并验证了去 VTK 后的构建与发行依赖。
 
-本机 1100×760 逻辑像素，450×200 在线谱重放：100 ms 节拍实际 12.009 s，16 ms 节拍实际 1.927 s，均提交 120 帧、上传 120 次；绘制准备 P50/P95 分别为 0.146/0.156 ms 和 0.146/0.156 ms。这是 CPU 准备成本，不是完整 GPU 帧时间，也不把请求节拍等同显示帧率。实际 3D 与 2D 页截图均已检查。
+上一阶段的 1100×760 逻辑像素、450×200 重放准备中位耗时约 0.146 ms，使用的是当时的 C++ 控制器；测量边界与当前完整 QML 提交不同，不直接用于判定迁移提速或减速。
 
 上一阶段的 OpenGL 对照和五种尺寸共 570 项 D3D11 核心测试保存在 surface-integration 目录，属于此前集成验证；本轮未改变共享绘图算法，不重复宣称这些是本轮新测试。真实硬件联调、长期运行、跨屏 DPI 移动与强制设备丢失仍待具备条件后验证。
 

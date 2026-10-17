@@ -4,6 +4,9 @@
 #include "Device/DAQ/Hfnl/HfnlDevice.h"
 #include "Device/DAQ/LidarQ/LidarQDevice.h"
 #include "data_checks.h"
+#include "../surface_test_access.h"
+#include "layer_checks.h"
+#include "Workbench/Workbench.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -52,21 +55,28 @@ int main(int argc, char **argv)
     checkSpectrumData(output, check);
     SimGimbalDevice gimbal;
     SimCardDevice card({gimbal});
-    auto *controller = qobject_cast<SurfaceChart *>(card.surfaceChart());
-    auto *surface = qobject_cast<SurfaceItem *>(controller->item());
-    const auto stats = surface->stats();
-    const auto ready = [&] {
-        return QTest::qWaitFor([&] { return stats->draws > 0 && stats->revision == controller->preparedCount(); }, 5000);
-    };
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"device", QVariant::fromValue(&card)}});
     engine.loadFromModule("Lidar", "Probe");
     if (engine.rootObjects().isEmpty()) return 2;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+
     // Windows 启动器的 SW_HIDE 会覆盖首次 ShowWindow；测试自己显式重新展示场景。
     window->hide();
     window->show();
     check("real device chart page exposed", QTest::qWaitForWindowExposed(window));
+    check("QML delegates create surface controller", QTest::qWaitFor([&] {
+        return !visualItems<QQuickItem>(window->contentItem(), "surfaceController").isEmpty();
+    }, 5000));
+    auto *controlObject = visualItems<QQuickItem>(window->contentItem(), "surfaceController").value(0);
+    if (!controlObject) return 2;
+    SurfaceTestAccess access(controlObject);
+    auto *controller = &access;
+    auto *surface = controller->item();
+    const auto stats = surface->stats();
+    const auto ready = [&] {
+        return QTest::qWaitFor([&] { return stats->draws > 0 && stats->revision == controller->preparedCount(); }, 5000);
+    };
     auto *charts = window->findChild<QObject *>("charts");
     QObject *bar = nullptr;
     for (auto *object : charts->findChildren<QObject *>())
@@ -75,6 +85,7 @@ int main(int argc, char **argv)
     if (!bar) return 2;
     bar->setProperty("currentIndex", 0);
     check("Surface tab prepares and renders initial surface", ready());
+    checkChartLayers(engine, *window, card, gimbal, *charts, check);
     check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
     card.setSave(false);
     card.setAccum(1);
@@ -101,6 +112,8 @@ int main(int argc, char **argv)
     QTest::qWait(400);
     check("2D wind tab screenshot", window->grabWindow().save(output.filePath("02-wind-live.png")));
     const QVector<double> acquired = controller->raw();
+    check("QML native spectrum retains implicitly shared storage", !acquired.isEmpty()
+          && controller->raw().constData() == acquired.constData());
     bar->setProperty("currentIndex", 0);
     check("tab return presents latest live frame once", ready() && controller->preparedCount() == hiddenPrepared + 1
           && stats->sourceFrame == controller->receivedCount());
@@ -110,6 +123,13 @@ int main(int argc, char **argv)
     check("rendered heights match every acquired double after clamp", exact);
     check("display clamp leaves raw peak above cap", !acquired.isEmpty()
           && *std::max_element(acquired.begin(), acquired.end()) > 1000);
+    const auto beforeReset = controller->preparedCount();
+    const quint64 uploadsBeforeReset = stats->uploads;
+    check("QML camera reset accepts no arguments", QMetaObject::invokeMethod(
+        controlObject, "resetCamera"));
+    QTest::qWait(100);
+    check("camera reset never resubmits original spectrum", controller->preparedCount() == beforeReset
+          && stats->uploads == uploadsBeforeReset && controller->raw().constData() == acquired.constData());
     QTest::qWait(150);
     const QImage picture = window->grabWindow();
     int colored = 0;
@@ -148,7 +168,7 @@ int main(int argc, char **argv)
         timer.setTimerType(Qt::PreciseTimer);
         QObject::connect(&timer, &QTimer::timeout, &app, [&] {
             controller->updateSpectrum(replay);
-            prepareMs.append(controller->lastPrepareNs() / 1.0e6);
+            prepareMs.append(controller->lastSubmissionNs() / 1.0e6);
             if (++sent == 120) timer.stop();
         });
         QElapsedTimer elapsed;
@@ -168,7 +188,7 @@ int main(int argc, char **argv)
         }
         measurements.append(QJsonObject{{"requested_interval_ms", interval}, {"sent", sent}, {"elapsed_ms", duration},
             {"uploads", static_cast<qint64>(stats->uploads - startUploads)}, {"height_bytes", static_cast<qint64>(stats->uploadedBytes - startBytes)},
-            {"prepare", distribution(prepareMs)}, {"sync", distribution(sync)}, {"upload_cpu_enqueue", distribution(enqueue)},
+            {"qml_submit_and_prepare", distribution(prepareMs)}, {"sync", distribution(sync)}, {"upload_cpu_enqueue", distribution(enqueue)},
             {"render_cpu_record", distribution(record)}, {"delayed_entire_window_gpu", distribution(gpu)}});
     }
     const quint64 stableDraws = stats->draws;
@@ -194,7 +214,7 @@ int main(int argc, char **argv)
     const auto &edges = surface->surface().heights;
     check("double extreme clamps before float conversion without changing raw", edges[0] == 0.0f
           && edges[1] == 0.5f && edges[2] == 1.0f && replay[2] == std::numeric_limits<double>::max());
-    // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 Item 的摘还寿命。
+    // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 QML 对 Item 的所有权。
     window->hide();
     const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
         QQuickWindow hardwareWindow;
@@ -212,31 +232,50 @@ int main(int argc, char **argv)
         hardwareWindow.show();
         check("hardware chart window exposed", QTest::qWaitForWindowExposed(&hardwareWindow));
         for (qsizetype i = 0; i < properties.size(); ++i) {
-            auto *chart = qobject_cast<SurfaceChart *>(device.property(qPrintable(properties[i])).value<QObject *>());
+            const auto controllers = visualItems<QQuickItem>(page, "surfaceController");
+            SurfaceTestAccess chartAccess(controllers.value(i));
+            auto *chart = &chartAccess;
             check("hardware page exposes new Surface controller", chart && tabBar);
             if (!chart || !tabBar) continue;
             auto *panel = qobject_cast<SurfaceItem *>(chart->item());
             const SurfaceGrid shape{chart->rows(), chart->columns()};
             QVector<double> raw(shape.pointCount(), 0.25);
             raw[shape.pointCount() / 2] = chart->valMax();
-            chart->updateSpectrum(raw);
+            const QByteArray signal = properties[i].toLatin1();
+            check("hardware device data signal forwarded through QML", QMetaObject::invokeMethod(&device, signal.constData(),
+                Q_ARG(QVector<double>, raw)));
             tabBar->setProperty("currentIndex", tabs[i]);
             const auto status = panel->stats();
             check(qPrintable(QString("hardware page %1 %2x%3 renders actual max range").arg(properties[i]).arg(shape.rows).arg(shape.columns)),
                 QTest::qWaitFor([&] { return status->draws > 0 && status->sourceFrame == chart->receivedCount(); }, 5000)
                 && panel->surface().zMax == chart->valMax() && panel->axisFrame().scales.size() == 3);
         }
-        for (auto *item : device.chartItems()) { item->setParentItem(nullptr); item->setParent(nullptr); }
         delete page;
         hardwareWindow.hide();
     };
     {
         LidarQDevice first(LidarQGeometry::Geo450x200), second(LidarQGeometry::Geo640x128);
         HfnlDevice dual;
-        checkPage(first, {"surface"}, {0});
-        checkPage(second, {"surface"}, {0});
-        checkPage(dual, {"homSurface", "cdlSurface"}, {0, 1});
+        checkPage(first, {"specReady"}, {0});
+        checkPage(second, {"specReady"}, {0});
+        checkPage(dual, {"homSpecReady", "cdlSpecReady"}, {0, 1});
     }
+    // 实际装配根销毁时先拆 QML，再拆设备；无需逐图摘还。
+    QPointer<QQuickWindow> mainWindow;
+    {
+        const auto existingWindows = QGuiApplication::topLevelWindows();
+        Workbench workbench;
+        check("main workbench with every device page initializes", workbench.ready());
+        QTest::qWait(250);
+        for (auto *candidate : QGuiApplication::topLevelWindows()) {
+            if (!existingWindows.contains(candidate)) {
+                mainWindow = qobject_cast<QQuickWindow *>(candidate);
+                candidate->close();
+            }
+        }
+        check("main workbench created its own window", !mainWindow.isNull());
+    }
+    check("main workbench releases QML charts before devices", mainWindow.isNull());
     QJsonObject result{{"failures", failures}, {"checks", checks}, {"measurements", measurements},
         {"grid", "450x200"}, {"backend", "Direct3D11"},
         {"live_received", static_cast<qint64>(beforeHidden + 2)},
@@ -244,7 +283,6 @@ int main(int argc, char **argv)
         {"raw_max", acquired.isEmpty() ? 0 : static_cast<qint64>(*std::max_element(acquired.begin(), acquired.end()))}};
     QFile report(output.filePath("results.json"));
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(result).toJson()) < 0) ++failures;
-    for (auto *item : card.chartItems()) { item->setParentItem(nullptr); item->setParent(nullptr); }
     delete window;
     return failures ? 1 : 0;
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include <QtQml/qqmlregistration.h>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -239,6 +240,7 @@ private:
 class QuickChartItem : public QQuickItem
 {
     Q_OBJECT
+    QML_ANONYMOUS
 public:
     // 环容量与设计窗之比（2026-10-13 用户定）：横轴是时间的图，环按名义节拍装 **1.1 个窗**——窗的最左侧才不空。
     // 回显比名义快时最左侧露空、慢时环里比窗更老的点看不到，都不是错。
@@ -273,14 +275,14 @@ public:
         connect(&glide_, &QVariantAnimation::finished, this, &QuickChartItem::reconcile);
     }
 
-    // ── 悬停联动（并排两块图共用一根轴时用；PMF 直连，receiver = 对方 → 析构自动断连）──
+    // ── 悬停联动（并排两块图共用一根轴时用；QML 连接两边的信号，组件析构自动断连）──
     // 外部推来的坐标只显示、不回发，免得两边互推成环。
-    void applyHover(const double coord)
+    Q_INVOKABLE void applyHover(const double coord)
     {
         hover_ = hoverProbe(coord);
         refresh();
     }
-    void clearHover()
+    Q_INVOKABLE void clearHover()
     {
         if (!hover_)
             return;
@@ -291,7 +293,7 @@ public:
     // ── 纵轴联动（并排两块图共用纵轴时用）────────────────────────────────────
     // 形制同 applyHover：**外部推来的只吃不回发**，免得两边互推成环。follow 一起带过来，
     // 所以复位（follow=true）与缩放（follow=false）走同一条线，不必另加信号、不必加防环旗。
-    void applyYView(const double lo, const double hi, const bool follow)
+    Q_INVOKABLE void applyYView(const double lo, const double hi, const bool follow)
     {
         yAxis_.follow = follow;
         yAxis_.lo = lo;
@@ -300,7 +302,7 @@ public:
     }
 
     // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
-    void resetView()
+    Q_INVOKABLE void resetView()
     {
         ChartAxis tx = xAxis_;
         ChartAxis ty = yAxis_;
@@ -366,7 +368,20 @@ protected:
     const double cellMinPx_;
     const int bandExp_;
     // 横轴的设计窗（秒）：横轴是时间的图的界恒 = 锚往前这么宽（见 boundsX）；0 = 横轴不是时间（剖面图）。出生即定。
-    const double windowSec_;
+private:
+    double windowSec_;
+protected:
+    // QML 在组件完成前交入设计窗；运行后不再改变配置。
+    void initializeTimeWindow(double seconds)
+    {
+        windowSec_ = seconds;
+        if (seconds > 0)
+        {
+            const auto [lo, hi] = windowX();
+            xAxis_.lo = lo;
+            xAxis_.hi = hi;
+        }
+    }
     // 横轴的锚（epoch 秒）：出生那一刻读一次墙钟立起来，此后只随数据走（noteLastX）；本类读钟的唯一处。
     double lastX_;
 

@@ -47,7 +47,7 @@ $lidarHeaderLog = Join-Path $lidarVerifyDir 'headers.txt'
 python "$lidarTools\hc\report.py" $lidarHeaderLog
 ```
 
-生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。移除旧图后为 70 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
+生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。2026-10-18 删除 C++ Surface 控制器后为 69 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
 
 ### 3. QML 检查
 
