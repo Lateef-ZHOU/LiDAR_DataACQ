@@ -4,18 +4,20 @@
 
 用户随后要求重点比较 Graphs 与 QRhi。按当前代码拆出的可复用部分、自建范围、去 VTK 的共同工作与长期维护责任，见 [两案实现与维护成本](3d-graphs-vs-qrhi.md)；这表示收窄讨论范围，不表示选定底座。
 
+**最新范围（2026-10-17 用户定）**：只强制基本高度面、Z 钳值范围、无 Roll 旋转与缩放；可固定一种配色，不复刻 VTK 外观。本文的候选、许可和更新通路证据继续有效；完整坐标/标签/平移的成本只能作为可选增量，当前两案的成本判断以[最小需求比较](3d-graphs-vs-qrhi.md)为准。
+
 **补充调查后，主比较保留 Qt Graphs Surface3D 与 QQuickRhiItem/QRhi：前者减少完整图表的开发，后者更符合 LGPL 偏好并允许控制数据通路。** Qt 3D 确有 LGPL 与 D3D11 的 Qt Quick 接入路径，但弃用状态和自建图表成本使它降为备选。第三方也并非没有 Qt Quick 图表：ChartDirector 提供 QmlChartViewer 和曲面图，不过公开路线是生成图像后显示，未确认原生 D3D 曲面后端。本次没有找到同时满足宽松许可、成熟科学曲面、原生 Qt 6 Quick 和已确认 D3D 的第三方成品；这不是整个生态不存在的证明。最终取舍应由许可与实现成本的权重决定，不能以未经实测的性能猜测代替。
 
-## 比较对象是完整谱图，实际规模尚未触及已知尺寸限制
+## 现有功能基线与实际规模
 
-现有数据尺寸是 **450×200、640×128、80×160、400×80**，最大一帧 90,000 点；没有已定的 4096² 需求。当前 VTK 路径包含加宽、钳值、复制和几何构造，不能用“现状零拷贝”作基准。功能基线除曲面外，还包括行列裁剪、功率钳值、固定/自动量程、颜色映射、坐标盒和刻度文字、外边缘轴与后侧网格、无翻滚旋转平移、主题、窗口尺寸变化，以及隐藏恢复和场景图重建后的数据/相机恢复。依据是项目 [Spec3DChart.h](../../include/Chart/Spec3D/Spec3DChart.h)。用户观察到的 VTK 线条根因仍未查明；更换图形 API 不自动解决几何、深度或抗锯齿问题。
+现有数据尺寸是 **450×200、640×128、80×160、400×80**，最大一帧 90,000 点；没有已定的 4096² 需求。当前 VTK 路径包含加宽、钳值、复制和几何构造，不能用“现状零拷贝”作基准。旧实现还带有行列裁剪、自动量程、可切换颜色、坐标盒/外边轴/后侧网格、平移等能力；它们现在仅是实现参考，不是全部必须保留的需求。窗口和隐藏恢复仍须正确。依据是项目 [Spec3DChart.h](../../include/Chart/Spec3D/Spec3DChart.h)。用户观察到的 VTK 线条根因仍未查明；更换图形 API 不自动解决几何、深度或抗锯齿问题。
 
-以下成本是根据缺失功能和接入层数作出的**工程判断**，不是实测速度、代码行数或工期。许可列描述组件声明；采用时仍须锁定版本、发布方式及完整依赖清单。
+以下成本是根据缺失功能和接入层数作出的**工程判断**，不是实测速度、代码行数或工期。两条主路线已按最新最小需求更新；其他候选保留前轮完整图表范围的估算，本轮没有重开选型。许可列描述组件声明；采用时仍须锁定版本、发布方式及完整依赖清单。
 
-| 候选与位置 | 许可 | Direct3D 与 Qt Quick 接入 | 实时更新通路 | 完整图表实现成本 |
+| 候选与位置 | 许可 | Direct3D 与 Qt Quick 接入 | 实时更新通路 | 实现成本与范围 |
 |---|---|---|---|---|
-| **Graphs Surface3D：主比较** | 商业或 GPLv3 | 原生 Quick 图表，经 Quick 3D 支持 D3D11/12 | 点阵转 QVector3D；脏更新重做当前显示区域的派生数据与高度纹理 | **最低**；轴、标签、相机、主题已有，仍须匹配现有细节 |
-| **QQuickRhiItem + QRhi：主比较** | Quick/Gui 有 LGPLv3 选项 | 原生 Quick Item；与窗口共用 D3D11/12 RHI | 可控制高度格式、上传范围与缓冲寿命，仍有传递/同步成本 | **高**；自建图表与管线，承担 QRhi 版本兼容 |
+| **Graphs Surface3D：主比较** | 商业或 GPLv3 | 原生 Quick 图表，经 Quick 3D 支持 D3D11/12 | 点阵转 QVector3D；脏更新重做当前显示区域的派生数据与高度纹理 | **较低**；曲面、相机与轴已有，接钳值数据，不再复刻 VTK 细节 |
+| **QQuickRhiItem + QRhi：主比较** | Quick/Gui 有 LGPLv3 选项 | 原生 Quick Item；与窗口共用 D3D11/12 RHI | 可控制高度格式、上传范围与缓冲寿命，仍有传递/同步成本 | **最小需求下中等**；专用曲面、简单相机、同步和重建；完整图表是额外范围 |
 | Quick 3D 自建：条件保留 | 商业或 GPLv3 | 原生 Quick 3D 场景，D3D11/12 | 静态网格＋高度纹理；TextureData 整块复制/上传 | 中至高；省场景底座，仍自建轴、刻度与交互规则 |
 | Qt 3D：条件保留 | LGPLv3 可选 | Scene3D 有 RHI/D3D11 路径；D3D12 未确认 | 可局部更新；有前后端同步与阻塞帧处理 | 高；无完整图表；自 6.8 弃用 |
 | ChartDirector：商业成图备选 | 商业专有 | QmlChartViewer 显示生成图像；未确认原生 D3D | 重绘成图、图像传递与显示；内部成本未知 | 图表本体低；需接受图像路线并验证刷新/交互 |
@@ -54,11 +56,11 @@ QRhi 可控制格式与局部上传，仍有 CPU/GPU 传递：指针版描述复
 
 格式乘法给出量级：90,000 点的 R16 为 **180,000 字节**、R32F 为 **360,000 字节**、Graphs RGBA32F 高度为 **1,440,000 字节**。这不含点阵、几何、颜色、上传缓存，不是总内存或耗时。本项目当前整谱到达，局部更新 API 也不能减少全部变化的数据；应测“处理链产生帧→图表可见”，不能只测 setter 返回时间。
 
-## 自建路线的主要工作是图表规则和资源生命周期
+## 自建工作：资源生命周期必需，复杂图表规则已改为可选
 
-Graphs 已有三轴、标签、主题、相机、网格、曲面/wireframe 和 MSAA，因此成图成本最低；仍须验证钳值形成平顶而非剔除、外边缘轴、无翻滚手感和状态恢复。Quick 3D、Qt 3D 的相机/文字对象只能减少底层工作，刻度、标签朝向、遮挡与碰撞规则仍由项目承担。([Surface3D](https://doc.qt.io/qt-6.11/qml-qtgraphs-surface3d.html)、[Quick 3D 相机](https://doc.qt.io/qt-6.11/qml-qtquick3d-helpers-orbitcameracontroller.html)、[Qt 3D 文字](https://doc.qt.io/qt-6.11/qt3dextras-qtext2dentity.html))
+Graphs 已有三轴、标签、主题、相机、网格、曲面/wireframe 和 MSAA，因此成图成本低；当前要验证钳值形成平顶而非剔除、无 Roll 与缩放、状态恢复，不再把外边缘轴列为验收条件。Quick 3D、Qt 3D 的相机/文字对象只能减少底层工作；若另做详细刻度、标签朝向、遮挡与碰撞规则，仍由项目承担，但这些已不是最小方案必需项。([Surface3D](https://doc.qt.io/qt-6.11/qml-qtgraphs-surface3d.html)、[Quick 3D 相机](https://doc.qt.io/qt-6.11/qml-qtquick3d-helpers-orbitcameracontroller.html)、[Qt 3D 文字](https://doc.qt.io/qt-6.11/qt3dextras-qtext2dentity.html))
 
-QQuickRhiItem 已管理颜色目标、默认深度/模板与 MSAA resolve，不必从零写这些设施；坐标盒、刻度、相机和数据恢复则须自建。D3D11/12 的 QRhi 不支持硬件宽线，粗轴要展开为三角形等几何。叠加 QML Text 可得到清晰文字，却不与离屏曲面共享深度，须定义前后侧、隐藏与碰撞规则；尺寸改变和资源失效也要重建。([自动目标](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html#initialize)、[MSAA](https://doc.qt.io/qt-6.11/qquickrhiitem.html#sampleCount-prop)、[WideLines](https://doc.qt.io/qt-6.11/qrhi.html#Feature-enum))
+QQuickRhiItem 已管理颜色目标、默认深度/模板与 MSAA resolve，不必从零写这些设施；专用曲面管线、简单相机和数据恢复须自建。坐标盒/刻度现在是可选增量：若需要粗轴，D3D11/12 QRhi 不支持硬件宽线，须展开三角形等；若需要叠加 QML Text，要明确其不与曲面共用深度。尺寸改变与资源失效重建是必需的生命周期工作，不因外观简化而消失。([自动目标](https://doc.qt.io/qt-6.11/qquickrhiitemrenderer.html#initialize)、[MSAA](https://doc.qt.io/qt-6.11/qquickrhiitem.html#sampleCount-prop)、[WideLines](https://doc.qt.io/qt-6.11/qrhi.html#Feature-enum))
 
 其他接入没有消除这些工作：QSGRenderNode 共用主 pass，官方定位偏 2D/2.5D，真 3D 深度写入与 Quick 堆叠受约束；自定义 QSG 材质也不是独立 3D 引擎。QQuickFramebufferObject 仅支持 OpenGL。原生 D3D11/12 离屏纹理可以交给 Quick，但增加设备/同步管理，NativeInterface 也不保证跨版本兼容。因此暂不优先于 QQuickRhiItem，这是接口职责判断，不是速度结论。([接入比较](https://doc.qt.io/qt-6.11/qtquick-scenegraph-customrendernode-example.html)、[QQuickFramebufferObject](https://doc.qt.io/qt-6.11/qquickframebufferobject.html#details)、[原生纹理](https://doc.qt.io/qt-6.11/qnativeinterface-qsgd3d11texture.html#fromNative)、[兼容边界](https://doc.qt.io/qt-6.11/native-interfaces.html#source-and-binary-compatibility))
 
@@ -66,4 +68,4 @@ QQuickRhiItem 已管理颜色目标、默认深度/模板与 MSAA resolve，不�
 
 **若 LGPL/宽松许可仍是首要条件，优先评估 QQuickRhiItem/QRhi 的完整实现范围；若接受 GPLv3 或商业许可并优先减少维护，先把 Graphs 作为成图基线。** Quick 3D 应在明确 Graphs 某项功能或数据通路不足后提升优先级，否则同样承担 GPL/商业许可却额外自建图表。Qt 3D 暂无足以抵偿弃用及同步复杂度的优势证据。第三方则须先接受商业图像、浏览器、托管宿主或额外引擎条件。这是推荐顺序，不是用户裁定。
 
-资料已经回答许可、后端路径与功能缺口。剩余问题集中到验收边界：目标刷新率、允许延迟、未来尺寸及是否丢弃过时显示帧；真实值域下的显示精度；曲面法线、线条、文字与交互观感；窗口、DPI、隐藏恢复与资源重建。获准后，在同一设备分开测 CPU 转换、GUI 阻塞、上传、GPU 绘制与内存，再看端到端效果；VTK 现象保留为对照，防止重复同一问题。用户确定优先级或批准验证范围前，维持现有代码，不进入实现。
+资料已经回答许可、后端路径与功能缺口。当前验收围绕三项核心需求、真实值域下的显示精度/响应、窗口/DPI/隐藏恢复与资源重建；详细坐标、文字或法线光照按需要再补。获准后，在同一设备分开测 CPU 转换、GUI 阻塞、上传、GPU 绘制与内存，再看端到端效果；VTK 可作数值与现象对照，其外观不作必须复刻的规范。用户确定优先级或批准验证范围前，维持现有代码，不进入实现。

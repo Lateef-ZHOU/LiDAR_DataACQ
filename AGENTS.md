@@ -14,7 +14,7 @@
 
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + VTK，头文件为主。七台设备，一个任务对象；详见技术说明。
 - 最后完成：虚拟采集卡在开采前确认所架云台有有效指向，缺失则当场失败并说明原因。
-- 当前接续：**3D 功率谱重点比较 Qt Graphs 与 QQuickRhiItem/QRhi**（2026-10-17 用户要求）。已完成两案成本分析，并逐项核对 [Graphs 功能与交互](docs/maintenance/3d-graphs-feature-audit.md)：平顶与选区自动量程需数据适配，平移目标有边界，坐标观感与隐藏恢复仍待运行验证。代码仍用 VTK，未写原型、未选定底座；尚需明确许可/交互取舍、是否同轮彻底移除 VTK，以及验证范围。
+- 当前接续：**3D 功率谱比较 Qt Graphs 与 QQuickRhiItem/QRhi，已按最小需求重评**。2026-10-17 用户定：只强制基本高度面、Z 范围钳值、无 Roll 旋转与缩放；可固定一种配色，其他功能不强制，VTK 外观不是规范。见 [两案功能与成本](docs/maintenance/3d-graphs-vs-qrhi.md)。QRhi 必需范围已缩到专用曲面、简单相机和同步/重建；平移限制与 VTK 坐标布局不再是 Graphs 门槛。代码仍用 VTK，未写原型、未选定底座；许可、是否同轮彻底去 VTK 和验证范围仍待定。
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 
@@ -28,7 +28,7 @@
 | 图表、缩放、主题、QML | 技术说明的“显示层” |
 | 数字样机 | 技术说明的“仿真链路”；对外交付另读 `docs/sim/` 两份说明 |
 | 构建、验证、打包、汇报材料 | [维护操作](docs/maintenance/validation.md) |
-| 继续 3D 选型 | [Graphs 功能与交互核对](docs/maintenance/3d-graphs-feature-audit.md)、[两案成本](docs/maintenance/3d-graphs-vs-qrhi.md)；其他候选见 [方案总表](docs/maintenance/3d-rendering-options.md) |
+| 继续 3D 选型 | 先读 [最小需求与两案成本](docs/maintenance/3d-graphs-vs-qrhi.md)；[Graphs 旧功能核对](docs/maintenance/3d-graphs-feature-audit.md)只作实现事实参考，其他候选见 [方案总表](docs/maintenance/3d-rendering-options.md) |
 | 上下文覆盖与迁移边界 | [迁移覆盖记录](docs/maintenance/context-sources.md)、[迁移核查](docs/maintenance/context-migration.md)；不作为旧聊天检索入口 |
 
 ## 必须保持的协作约定
