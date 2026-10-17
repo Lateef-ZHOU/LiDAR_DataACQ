@@ -130,6 +130,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("left drag reverses right drag without roll", direction.yaw == oldYaw && direction.pitch == 35);
 
     bool labelsReadable = true, labelsForward = true, verticalConsistent = true;
+    bool worldPlanesValid = true, cornersProjected = true, foreshorteningSeen = false, shearSeen = false;
     std::array<bool, 2> leftwardTextSeen{};
     QFont axesFont = QGuiApplication::font();
     axesFont.setPixelSize(13);
@@ -154,21 +155,46 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                                 labelsReadable = labelsReadable && !label.footprint(2).intersects(axes.labels[j].footprint());
                             const QPointF axisVector = SurfaceAxes::project(candidate, size, directions[label.axis])
                                 - SurfaceAxes::project(candidate, size, QVector3D());
-                            const QPointF baseline = label.transform().map(QPointF(1, 0)) - label.transform().map(QPointF());
+                            const QPointF baseline = label.projected.map(QPointF(1, 0)) - label.projected.map(QPointF());
+                            const QPointF down = label.projected.map(QPointF(0, 1)) - label.projected.map(QPointF());
                             const double cross = baseline.x() * axisVector.y() - baseline.y() * axisVector.x();
                             const double axisLength = QLineF(QPointF(), axisVector).length();
-                            labelsForward = labelsForward && std::abs(cross) < 0.0001 * axisLength
-                                && QPointF::dotProduct(baseline, axisVector) > 0.9999 * axisLength;
+                            const double baselineLength = QLineF(QPointF(), baseline).length();
+                            const double downLength = QLineF(QPointF(), down).length();
+                            labelsForward = labelsForward && std::abs(cross) < 0.0001 * axisLength * baselineLength
+                                && QPointF::dotProduct(baseline, axisVector) > 0.9999 * axisLength * baselineLength;
                             if (label.axis < 2 && axisVector.x() < -0.1 && baseline.x() < 0)
                                 leftwardTextSeen[label.axis] = true;
-                            verticalConsistent = verticalConsistent && (label.axis != 2 || std::abs(label.rotation + 90) < 0.001);
+                            verticalConsistent = verticalConsistent && (label.axis != 2 || (std::abs(baseline.x()) < 0.001 && baseline.y() < 0));
+                            const QVector3D normal = QVector3D::crossProduct(label.right, label.down).normalized();
+                            worldPlanesValid = worldPlanesValid && std::abs(label.right.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
+                                && std::abs(label.down.length() - SurfaceAxes::kTextWorldUnit) < 0.000001
+                                && std::abs(QVector3D::dotProduct(label.right, label.down)) < 0.000001
+                                && std::abs(QVector3D::dotProduct(normal, directions[label.axis])) < 0.000001
+                                && std::abs(normal.z()) < 0.000001
+                                && std::abs(std::abs(QVector3D::dotProduct(normal, label.center)) - 1) < 0.000001;
+                            for (const auto &corner : QPolygonF(label.localBounds()))
+                                cornersProjected = cornersProjected && QLineF(label.projected.map(corner),
+                                    SurfaceAxes::project(candidate, size, label.worldAt(corner))).length() < 0.03;
+                            foreshorteningSeen = foreshorteningSeen || baselineLength < 0.6 * downLength;
+                            shearSeen = shearSeen || std::abs(QPointF::dotProduct(baseline, down)) > 0.3 * baselineLength * downLength;
                         }
                     }
     check("3024 layouts cover azimuth, pitch, zoom, window size and five-digit power range", layoutsChecked == 3024);
-    check("rotated label footprints stay inside viewport with a gap", labelsReadable);
+    check("projected label quadrilaterals stay inside viewport with a gap", labelsReadable);
     check("titles and ticks point from the low to high value of their axes", labelsForward);
     check("X and Y text follows leftward axes without flipping for the viewer", leftwardTextSeen[0] && leftwardTextSeen[1]);
     check("vertical Z text consistently reads bottom to top", verticalConsistent);
+    check("world text rectangles lie on vertical boundary planes containing their axes", worldPlanesValid);
+    check("all four label corners match the full world-to-screen projection", cornersProjected);
+    check("side views foreshorten text instead of normalizing glyph width", foreshorteningSeen);
+    check("projected glyph height can shear relative to the baseline", shearSeen);
+    SurfaceCamera edgeOn;
+    edgeOn.yaw = 0;
+    edgeOn.pitch = 0;
+    const auto edgeAxes = SurfaceAxes::layout(edgeOn, QSizeF(1100, 620), {}, 30, 100, axesFont);
+    check("edge-on X text is hidden while its axis remains", edgeAxes.scales.size() == 3 && !edgeAxes.lines.isEmpty()
+        && std::none_of(edgeAxes.labels.begin(), edgeAxes.labels.end(), [](const auto &label) { return label.axis == 0; }));
     SurfaceCamera pole;
     pole.rotate(0, 10000);
     pole.scale(10000);
@@ -281,6 +307,12 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, rearStart + QPoint(420, 0));
     controller->setRange(30, 100);
     grab(QStringLiteral("10-opposite-view"));
+    surface->resetCamera();
+    const QPoint lowStart = surface->mapToScene(QPointF(surface->width() / 2, surface->height() / 2)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, lowStart);
+    QTest::mouseMove(window, lowStart + QPoint(-100, -65), 30);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, lowStart + QPoint(-100, -65));
+    grab(QStringLiteral("11-low-angle-3d-text"));
     surface->resetCamera();
     controller->setRange(30, 100);
     QTest::qWait(150);
