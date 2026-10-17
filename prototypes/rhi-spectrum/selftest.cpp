@@ -49,6 +49,12 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("window exposed", QTest::qWaitForWindowExposed(window, 5000));
     check("first surface presented", ready());
     check("Direct3D 11 backend", stats->backend.load() == static_cast<int>(QRhi::D3D11));
+    const auto supersampled = [&] {
+        const qreal dpr = window->effectiveDevicePixelRatio();
+        const QSize expected(2 * qRound(surface->width() * dpr), 2 * qRound(surface->height() * dpr));
+        return surface->sampleCount() == 1 && surface->smooth() && surface->effectiveColorBufferSize() == expected;
+    };
+    check("surface uses twice the physical width and height with linear downsampling", supersampled());
     const auto &initialAxes = surface->axisFrame();
     check("three axes carry actual index bounds and power range", initialAxes.scales.size() == 3
         && initialAxes.scales[0].low == 0 && initialAxes.scales[0].high == grid.columns - 1
@@ -392,6 +398,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         && stats->sourceFrame.load() == controller->receivedCount());
     check("renderer recreation preserves camera", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
     const QImage rebuilt = grab(QStringLiteral("06-resource-rebuilt"));
+    check("resource recreation restores supersampling target", supersampled());
     surface->update();
     check("rebuilt image equals explicit repaint", grab(QStringLiteral("07-rebuilt-repaint")) == rebuilt);
 
@@ -399,6 +406,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::qWait(150);
     const QImage resized = grab(QStringLiteral("08-resized"));
     check("resizing rebuilds target at new size", resized.size() != rebuilt.size() && stats->sourceFrame.load() == controller->receivedCount());
+    check("resized target still uses twice the physical dimensions", supersampled());
     const auto idleDraws = stats->draws.load();
     QTest::qWait(250);
     check("idle renderer does not spin", stats->draws.load() == idleDraws);
@@ -412,6 +420,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("restoring minimized window presents latest", QTest::qWaitForWindowExposed(window, 5000)
         && ready() && stats->sourceFrame.load() == controller->receivedCount());
     check("minimizing preserves view", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
+    check("minimized window restores supersampling target", supersampled());
     const auto streamStart = controller->receivedCount(), uploadsAtStreamStart = stats->uploads.load();
     window->setProperty("streaming", true);
     QTest::qWait(1100);
@@ -452,18 +461,38 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(0, 125));
     grab(QStringLiteral("12-overhead-axial-text"));
     // 复现用户指出阶梯的近水平放大视角，使用原型本身的原始演示帧。
-    surface->resetCamera();
     controller->submitFrame(rawBefore);
     controller->setRange(0, 220);
-    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
-    QTest::mouseMove(window, topStart + QPoint(75, -75), 30);
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(75, -75));
-    QWheelEvent closeupWheel(QPointF(topStart), QPointF(window->mapToGlobal(topStart)), QPoint(), QPoint(0, 2400),
-                            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-    QCoreApplication::sendEvent(window, &closeupWheel);
+    const auto setCloseup = [&] {
+        surface->resetCamera();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
+        QTest::mouseMove(window, topStart + QPoint(75, -75), 30);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart + QPoint(75, -75));
+        QWheelEvent closeupWheel(QPointF(topStart), QPointF(window->mapToGlobal(topStart)), QPoint(), QPoint(0, 2400),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &closeupWheel);
+    };
+    setCloseup();
     check("low-angle closeup uses unrounded source at maximum zoom", ready() && surface->camera().yaw == -85.0f
         && surface->camera().pitch == 5.0f && surface->camera().zoom == 4.0f && controller->raw() == rawBefore);
-    grab(QStringLiteral("13-double-height-closeup"));
+    const QImage closeup = grab(QStringLiteral("13-double-height-closeup"));
+    // 连续小角度旋转实际绘制：超采样只改变像素覆盖，不上传新高度或保留历史帧。
+    const auto rotationUploads = stats->uploads.load();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, topStart);
+    bool rotationPresented = true;
+    for (int step = 1; step <= 12; ++step) {
+        const auto previousDraws = stats->draws.load();
+        QTest::mouseMove(window, topStart + QPoint(step * 2, 0), 20);
+        rotationPresented = QTest::qWaitFor([&] { return stats->draws.load() > previousDraws; }, 1000) && rotationPresented;
+    }
+    QTest::mouseMove(window, topStart, 20);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, topStart);
+    check("successive small camera rotations draw without uploading heights", rotationPresented
+        && stats->uploads.load() == rotationUploads && supersampled());
+    // 从复位状态重建同一姿态，排除往返浮点累加误差对逐像素比较的影响。
+    setCloseup();
+    check("returning camera gives the same image without temporal history",
+        grab(QStringLiteral("13b-rotation-return")) == closeup);
     controller->setRange(30, 100);
     grab(QStringLiteral("14-double-clamped-closeup"));
     surface->resetCamera();
@@ -472,6 +501,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("overview saved", window->grabWindow().save(output.filePath(QStringLiteral("overview.png"))));
 
     QJsonObject result{{"qt", QT_VERSION_STR}, {"backend", "Direct3D11"}, {"rows", grid.rows},
+        {"antialiasing", "SSAA 2x width and height"}, {"devicePixelRatio", window->effectiveDevicePixelRatio()},
+        {"targetWidth", surface->effectiveColorBufferSize().width()}, {"targetHeight", surface->effectiveColorBufferSize().height()},
         {"columns", grid.columns}, {"meshStepColumns", meshStep.x()}, {"meshStepRows", meshStep.y()}, {"checks", checks}, {"failures", failures},
         {"rendererCreations", static_cast<qint64>(stats->created.load())},
         {"topClampedVertices", static_cast<qint64>(tops)}, {"bottomClampedVertices", static_cast<qint64>(bottoms)}};

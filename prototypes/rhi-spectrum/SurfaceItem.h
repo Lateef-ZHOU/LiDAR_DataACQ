@@ -4,11 +4,17 @@
 #include <QFile>
 #include <QMouseEvent>
 #include <QQuickRhiItem>
+#include <QQuickWindow>
 #include <QVariant>
 #include <QWheelEvent>
 #include <rhi/qrhi.h>
 #include <array>
 #include <memory>
+
+namespace SurfaceRenderDetail {
+// 固定超采样策略：同时过滤曲面轮廓与片元网线，不提供运行时模式选择。
+inline constexpr int kSupersampleScale = 2;
+}
 
 // 专用高度面的显示 Item。业务层交不可变高度快照；本层保存相机并管理绘制资源。
 // 原型的候选实现；主程序 Chart/Surface 保持已验证的 Beta，待用户验收后再整理接口迁移。
@@ -19,6 +25,8 @@ public:
     explicit SurfaceItem(QQuickItem *parent = nullptr) : QQuickRhiItem(parent)
     {
         setAcceptedMouseButtons(Qt::LeftButton);
+        setSmooth(true); // Qt 合成时线性缩小超采样纹理。
+        syncTargetSize();
         connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
         syncPalette();
     }
@@ -35,6 +43,18 @@ Q_SIGNALS:
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
+    void geometryChange(const QRectF &geometry, const QRectF &oldGeometry) override
+    {
+        QQuickRhiItem::geometryChange(geometry, oldGeometry);
+        if (geometry.size() != oldGeometry.size())
+            syncTargetSize();
+    }
+    void itemChange(ItemChange change, const ItemChangeData &data) override
+    {
+        QQuickRhiItem::itemChange(change, data);
+        if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged)
+            syncTargetSize();
+    }
     void mousePressEvent(QMouseEvent *event) override { lastMouse_ = event->position(); event->accept(); }
     void mouseMoveEvent(QMouseEvent *event) override
     {
@@ -57,6 +77,13 @@ protected:
     }
 
 private:
+    void syncTargetSize()
+    {
+        // 固定缓冲尺寸使用物理像素；尺寸、宿主窗口或屏幕 DPR 改变时由 Qt 通知重算。
+        const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1;
+        setFixedColorBufferWidth(SurfaceRenderDetail::kSupersampleScale * std::max(1, qRound(width() * dpr)));
+        setFixedColorBufferHeight(SurfaceRenderDetail::kSupersampleScale * std::max(1, qRound(height() * dpr)));
+    }
     void syncPalette()
     {
         auto *palette = qvariant_cast<QObject *>(property("palette"));
@@ -153,6 +180,7 @@ protected:
         camera_ = surfaceItem->camera();
         background_ = surfaceItem->background();
         foreground_ = surfaceItem->foreground();
+        outputSize_ = surfaceItem->size() * surfaceItem->window()->effectiveDevicePixelRatio();
         syncNs_ = start ? surfaceNowNs() - start : 0;
     }
 
@@ -205,7 +233,7 @@ protected:
         }
         const QSize size = renderTarget()->pixelSize();
         const QMatrix4x4 matrix = rhi_->clipSpaceCorrMatrix()
-            * camera_.projection(static_cast<float>(size.width()) / size.height()) * camera_.view();
+            * camera_.projection(static_cast<float>(outputSize_.width() / outputSize_.height())) * camera_.view();
         std::array<float, 28> uniforms{};
         std::copy_n(matrix.constData(), 16, uniforms.begin());
         uniforms[16] = kSurfaceSize.x();
@@ -214,6 +242,10 @@ protected:
         const auto step = surfaceMeshStep(grid_, kSurfaceSize);
         uniforms[20] = (grid_.columns - 1) / step.x();
         uniforms[21] = (grid_.rows - 1) / step.y();
+        // 导数来自高分辨率目标，换回最终物理像素后再决定线宽和过密淡出。
+        // 使用实际附件尺寸，包含 Qt 的最小纹理尺寸与像素取整。
+        uniforms[22] = static_cast<float>(size.width() / outputSize_.width());
+        uniforms[23] = static_cast<float>(size.height() / outputSize_.height());
         uniforms[24] = foreground_.redF();
         uniforms[25] = foreground_.greenF();
         uniforms[26] = foreground_.blueF();
@@ -252,6 +284,7 @@ private:
     PreparedSurface surface_;
     SurfaceCamera camera_;
     QColor background_, foreground_;
+    QSizeF outputSize_;
     quint64 uploaded_ = 0;
     int samples_ = 0;
 };
