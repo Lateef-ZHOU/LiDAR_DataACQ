@@ -25,7 +25,7 @@
 
 - 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移，uint64 文件格式保持。
 
-- 最新完成（2026-10-18 用户定）：**解析已前移到 Collector**。Handle 仍传 QByteArray，国实直接保存 HOM/CDL 双 double 数组，国耀与虚拟卡保存单 double 数组，各型号 constFrame() 只读交完整帧。DAQCollector 的统一字节缓冲/旧 frame() 已删，worker 的旧解包/加宽函数已删；拟合、反演与保存留在 worker。国实要求整元素包并拒绝超过剩余容量的包，国耀原有帧号/包序规则保持。uint64 文件与虚拟句柄量化未变。数据表示的后续议题为落盘 double 格式兼容，硬件/退出验证边界继续保留；入口见 [Collector 验证](tests/collector-data/README.md)与待办。
+- 最新完成（2026-10-18 用户定）：**解析已前移到 Collector**。Handle 仍传 QByteArray，国实直接保存 HOM/CDL 双 double 数组，国耀与虚拟卡保存单 double 数组，各型号 constFrame() 只读交完整帧。DAQCollector 的统一字节缓冲/旧 frame() 已删，worker 的旧解包/加宽函数已删；拟合、反演与保存留在 worker。国实要求整元素包并拒绝超过剩余容量的包，国耀原有帧号/包序规则保持。uint64 文件与虚拟句柄量化未变。入口见 [Collector 验证](tests/collector-data/README.md)与待办。随后用户裁定落盘 double **只负责新数据，不兼容旧格式**；未来有需要再写旧文件转换工具。本轮只核查写盘/读取与拷贝，尚未修改实现；详细结果及建议见待办。
 
 ## 按任务阅读
 
