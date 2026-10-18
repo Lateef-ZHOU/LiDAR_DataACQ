@@ -1,5 +1,7 @@
 # Qt Graphs 与 QRhi：按最小需求核对功能与维护成本
 
+**文档定位（2026-10-18 整理）**：以下保留 10-17 选型与早期原型阶段的分析，正文中的“当前”指该阶段。现已采用 QRhi、移除 VTK 并统一 Direct3D11；原谱/Z 范围归 QML，SurfaceItem 在 double 域钳值/归一化后只留 float 显示快照，新谱文件直接保存小端 double。现行接口和验证以[共享绘图库](../../prototypes/rhi-spectrum/README.md)、[技术说明](project-context.md)为准，不恢复本页已被后续决定取代的待定项。
+
 2026-10-17。用户明确 VTK 的现有外观不是规范，不必完全复刻。本页最初为选型研究，取代此前按完整 VTK 图表估算的成本；后续原型、Beta 接入与新反馈见末节。依据为项目代码、Qt 6.11.2 公开接口及官方源码。其他候选与许可证据见[方案总表](3d-rendering-options.md)，现有行为对照见[Graphs 核对](3d-graphs-feature-audit.md)。
 
 ## 当前需求（2026-10-17 用户定）
@@ -15,7 +17,7 @@
 
 颜色图切换不是必需：允许固定一套简单配色。平移、完整 VTK 鼠标组合、VTK 坐标盒/选边/网格/字体排布、七色图、原行列裁剪和自动量程细节，都不能继续当成替换的硬门槛。基本轴和刻度按试用反馈已补入需求，复杂排布仍可从简。原始谱、算法和文件精度不能因换显示而改变；窗口可正常缩放、切页后能恢复属于集成正确性，不是额外图表功能。
 
-“其他不强制”不是本轮删除现有控件的指令。代码仍用 VTK。此前对旧功能的核查保留事实价值，但不再据此夸大 QRhi 必需范围，或把 Graphs 的平移限制当作当前阻碍。
+在该次研究中，“其他不强制”尚未授权删除现有控件，当时仍使用 VTK。随后用户已批准替换并删除旧控件。此前对旧功能的核查仅保留事实价值，不据此扩大 QRhi 必需范围。
 
 ## 按同一清单比较
 
@@ -96,7 +98,7 @@ QRhi 下必须把应用状态与 GPU 资源分开，**不要求在绘制层单�
 - **不列入必需成本**：VTK CubeAxesActor 等价物、自动外边选轴、远侧网格完全匹配、密集标签避让、无限平移、七色图切换、原完整轨迹球行为、拾取/切片和通用三维引擎。
 - 复用 Qt 自带矩阵、字体与 GPU 承载机制；不把基础数学、字体栅格化、MSAA 输出附件等重复计为自建。
 
-代码入口：[Spec3DChart](../../include/Chart/Spec3D/Spec3DChart.h)、[页面](../../include/Chart/Spec3D/Spec3DView.qml)、[色图](../../include/Chart/Spec3D/ColorMap.h)。本轮只调整研究范围，不删改这些源码。
+研究时的代码入口为 Git `8fe18e7` 中的 `include/Chart/Spec3D/Spec3DChart.h`、`Spec3DView.qml` 和 `ColorMap.h`；这些文件已从当前工作树删除。现行入口见[共享绘图库](../../prototypes/rhi-spectrum/README.md)。
 
 ## 实现与维护成本的修正判断
 
@@ -117,10 +119,10 @@ Graphs 的“更快做出来、较少维护图形细节”优势仍然存在，�
 
 QRhi 兼容性边界不表示每个补丁版本都要修接口，也不能因代码少就忽略它。把 QRhi 类型限制在 renderer 内部、使用固定的已验证 Qt 版本，并只验实际支持的 Direct3D 后端，有助于控制长期范围。[兼容性契约](https://doc.qt.io/qt-6.11/qquickrhiitem.html#details)、[许可证据索引](3d-rendering-options.md)
 
-## 两案共同成本与剩余问题
+## 研究阶段的共同成本与问题（后续已完成替换）
 
-替换显示与彻底移除 VTK 仍是两个范围。现有 worker、信号、RadialWind 和 AcqSaver 使用 VTK quint64 数组；保留容器可以先换显示，但不能声称完全去 VTK。彻底移除要换载体、元类型与读口，保持原始值和 Rawspec 的 quint64 文件格式。这项与选 Graphs/QRhi 无关。[算法入口](../../include/Algorithm/Wind/RadialWind.h)、[落盘](../../include/Device/DAQ/AcqSaver.h)
+研究时把替换显示与彻底移除 VTK 分为两个范围：当时 worker、信号、RadialWind 和 AcqSaver 使用 VTK quint64 数组。随后已替换载体、元类型与读口并移除 VTK；最初保留的 uint64 文件也已按后续裁定统一为小端 double。这些事项已完成，不再列为选型剩余工作。[算法入口](../../include/Algorithm/Wind/RadialWind.h)、[落盘](../../include/Device/DAQ/AcqSaver.h)
 
-当前 main 的 QQuickVTKItem::setGraphicsApi() 仍要求 OpenGL；两案切 Direct3D 都要调整启动/依赖并复验现有 2D 图、主题与页面。不能在同一 Quick 窗口中给旧 VTK 用 OpenGL、只给新 RhiItem 用 Direct3D。[启动入口](../../src/main.cpp)
+研究时旧 VTK 主窗口依赖 OpenGL；移除 VTK 后主窗口已切换 Direct3D11，并完成 2D 图、主题与页面回归。[启动入口](../../src/main.cpp)
 
-2026-10-17 后续先完成[独立原型](../../prototypes/rhi-spectrum/README.md)，再按用户指示在虚拟卡增加同谱 Beta，见[在线验证](../../prototypes/sim-surface/README.md)。用户试用后要求修正左右旋转并补坐标刻度，顺序定为“先打磨独立原型，再规整接口、迁移主程序”。当前候选在原型目录独立演进，主程序 Beta 保持原行为；坐标可读性已成为实际需求，但仍不复刻 VTK 外观。主窗口 OpenGL，原型 D3D11；没有 Graphs/VTK 同条件性能排名，未批准彻底去 VTK。
+2026-10-17 后续先完成[独立原型](../../prototypes/rhi-spectrum/README.md)，再在虚拟卡增加同谱 Beta。坐标文字、网格与抗锯齿经用户验收后，统一接口接入主程序并彻底移除 VTK。原型和主程序现共用实现与 Direct3D11；具体完成记录见[在线验证](../../prototypes/sim-surface/README.md)。这些验收没有产生 Graphs/VTK 同条件性能排名。

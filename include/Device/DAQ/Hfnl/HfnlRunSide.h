@@ -20,8 +20,8 @@
 // **为什么这两样在一起**：常量（判齐阈值 / 谱维度 / 采集参数量程）正是收集器的取材处。
 // **为什么官邸不在这儿**：HfnlWorker 要运行侧的完整定义（收集器 + 常量），而官邸 HfnlDevice 又要
 // include HfnlWorker——运行侧若跟官邸同住，就成了 官邸 ↔ worker 互相 include 的环（`#pragma once`
-// 下先进者的后半段被跳过，正好是对方要的那半）。运行侧与官邸分家，重依赖（图表 + 3D + 落盘）只
-// 挂在官邸一侧，环不成立。
+// 下先进者的后半段被跳过，正好是对方要的那半）。本文件不反向包含设备或 worker；
+// 算法与落盘依赖留在 worker，图表由 QML 创建并接线。
 // 本文件对下只依赖 DAQCollector.h / Qt，是型号夹里的叶子。
 // ============================================================
 namespace HfnlConfig {
@@ -79,7 +79,8 @@ struct HfnlFrame
 };
 
 // 一次尝试预分配两路 double；收包线程按全帧元素位置直接解码，不保存整帧字节。
-// makeSelf 只读不可变参数与上下文，与收包写数组互不干涉。无包序协议，残包问题见 buildStop。
+// makeSelf 只读不可变参数与上下文，与收包写数组互不干涉。
+// 每次启动发送一份 HOM/CDL 数据后硬件停止发送；缺包使本次无法收齐，由看门狗重新发起采集。
 class HfnlCollector final : public DAQCollector
 {
 public:
@@ -100,11 +101,10 @@ public:
     // 启动这次采集的参数。目前卡没实现这个功能（是采集卡落后于我们），故本口暂时不吃它，
     // 它眼下只兑现了 timeoutMs 那一半用途。卡跟上之后改的是 acqCommands，本口签名不变。
     [[nodiscard]] QList<QByteArray> buildStart() const override { return acqCommands(); }
-    // buildStop 不覆写（走基类默认的空表 = 无停机协议）：数采硬件暂无 abort 字节协议。
-    // TODO: 硬件支持后就地补一个同名口——解决"上次采集尾巴混进下次"的重入。
+    // 单次数据发送完毕后硬件自动停止；buildStop 沿用基类空表，当前没有额外的 abort 命令。
     // 单次尝试时限 = 累积时间 + 2 s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
     [[nodiscard]] int timeoutMs() const override { return (accumSec_ + 2) * 1000; }
-    // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
+    // 造下一只：同参数、空收集区。只读不可变参数，与收包线程的 feed 互不干涉。
     [[nodiscard]] std::shared_ptr<HfnlCollector> makeSelf() const
     {
         return std::make_shared<HfnlCollector>(accumSec_, context());
@@ -119,10 +119,10 @@ public:
     //     全算了进去；而 `at` 是网卡驱动在收包中断里盖的章，是本链路最靠前的一份观测。
     //   · **偏在帧内**：收到首包时，这一帧在设备侧**早已成形**——末包只是把它搬完。
     //   判据：**每份观测都只会比事件晚，那就取最早的那一份。**
-    // 代价明码：缺包会使元素数不足；无包序协议本身不能识别后来的残包。
+    // 缺包会使元素数不足，当前尝试不交付；看门狗超时后换新收集器并重发启动命令。
     // **frameTime 不能交给协程生成**（对照 sessionTime）：sessionTime 是编排层的**决定**（"这轮会话
     // 从此刻算起"），任何线程任何时刻定都对；frameTime 是**测量**（"这一帧在 T 开始"），有唯一
-    // 正确值，只有 worker 在收到首包那一拍知道。协程恢复在跨线程队列投递之后，那时读表量到的是
+    // 正确值，由收包线程交给 Collector。协程恢复在跨线程队列投递之后，那时读表量到的是
     // "主线程什么时候腾出手"——而主线程正是最忙的那个（设备与图表控制都在它上面）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
     void onFeed(const QByteArray &raw, const RxTime at) override

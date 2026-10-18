@@ -13,7 +13,7 @@
 ## 当前停点
 
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，一个任务对象；详见技术说明。
-- 最后完成：虚拟采集卡在开采前确认所架云台有有效指向，缺失则当场失败并说明原因。
+- 最近完成：Collector 解析前移，Collector/worker/绘图/落盘统一 double（Handle 仍传字节）；退出按现状保留依赖安全约束。下述记录按主题保留完成依据，未完成事项以待办导航为准。
 - 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart.qml` 持最新原谱、Z 范围并负责切页/窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。新谱文件现已统一小端 double，保留无头格式和路径；允许小数，拒绝非有限或负值，详见下方落盘停点。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
@@ -31,6 +31,8 @@
 
 - 最新范围（2026-10-18 用户定）：**退出只要求生命周期安全，接受未处理数据丢弃和未完成保存中断**。保留现有同步预析构及收包/在途 worker 的停止等待；不新增全局禁入状态、完成帧队列、排空编排、保存等待或结果汇报。只在查明实际依赖错误时再改实现；具体边界见待办“退出收尾的范围”。普通取消/整组失败保留已完成帧的行为不变。
 
+- 协议澄清（2026-10-18 用户定）：国实单次发完即停，缺包由看门狗重采；国耀常发流已经按功率谱 FrameID 区分帧。不把这两项列为尾包混帧的待修问题。当前文档与旧注释已按职责整理；细节见技术说明“谱与风”，历史选型及验证记录保留当时口径，不作为现状。
+
 ## 按任务阅读
 
 | 任务 | 先读 |
@@ -41,7 +43,7 @@
 | 图表、缩放、主题、QML | 技术说明的“显示层” |
 | 数字样机 | 技术说明的“仿真链路”；对外交付另读 `docs/sim/` 两份说明 |
 | 构建、验证、打包、汇报材料 | [维护操作](docs/maintenance/validation.md) |
-| 继续 3D 选型 | 先读 [最小需求与两案成本](docs/maintenance/3d-graphs-vs-qrhi.md)；[Graphs 旧功能核对](docs/maintenance/3d-graphs-feature-audit.md)只作实现事实参考，其他候选见 [方案总表](docs/maintenance/3d-rendering-options.md) |
+| 查阅 3D 选型依据 | 现行实现先读 [共享绘图库](prototypes/rhi-spectrum/README.md)；历史依据见 [最小需求与两案成本](docs/maintenance/3d-graphs-vs-qrhi.md)、[Graphs 旧功能核对](docs/maintenance/3d-graphs-feature-audit.md)和[方案总表](docs/maintenance/3d-rendering-options.md)，不据旧文重开选型 |
 | 上下文覆盖与迁移边界 | [迁移覆盖记录](docs/maintenance/context-sources.md)、[迁移核查](docs/maintenance/context-migration.md)；不作为旧聊天检索入口 |
 
 ## 必须保持的协作约定

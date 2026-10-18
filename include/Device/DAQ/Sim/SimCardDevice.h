@@ -20,7 +20,7 @@
 #include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
-#include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 加宽 + 反演
+#include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 反演、出图与落盘；double 转换在 Collector
 #include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
 #include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：架在哪台云台上、采样时问它此刻的指向
 #include "Device/Handle/SimCardHandle.h"    // 连接机制：钟 + 采样器

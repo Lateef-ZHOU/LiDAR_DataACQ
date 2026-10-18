@@ -54,7 +54,7 @@ inline constexpr int AccumSecMax = 65535;
 // **两张采集卡的参数词汇只有同一个量：累积时间**，而实现方式各不相同——
 //   · 国实卡：卡上叫"雷达曝光时长"，**本该编进启动命令**（功能预留，卡未实现）；
 //   · 国耀卡：走本店这条独立的 0xAA 报文，与启动无关（本卡常发流，压根没有"启动"）。
-// 同一个量、两种通路：族口 acquire(sec) 带着它下单，本卡忽略那一口、由族口 prepare 单独下发。
+// 同一个量、两种通路：acquire(accumSec, context) 创建收集器；国耀的累积时间由 prepare 单独下发。
 
 // ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
 // **两条都是占位**（用户定：先按 1 写，把代码打通，实测 / 问到再回填）。参考工程
@@ -119,7 +119,8 @@ struct LidarQGeometry
 inline constexpr LidarQGeometry LidarQGeometry::Geo450x200{.row = 450, .col = 200, .packetSize = 1208};
 inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 128, .packetSize = 1288};
 
-// ── LidarQCollector：一次尝试的收集器（单缓冲，帧号匹配判"是不是我在收的那帧"）────────
+// ── LidarQCollector：一次尝试的收集器（单缓冲，以功率谱 FrameID 区分常发流中的帧）──
+// FrameID 变化就放弃未齐的旧帧并重置计数，PacketIndex 决定本帧内的位置；收满一帧即交付。
 // 参考实现用的是 Head/Middle/Tail 状态机 + 双缓冲 + 收完一帧后滞后一帧确认——那是为"设备连续
 // 吐流、host 不能错过任何一帧"而设计的容错。本官邸的消费模型是"一次 run 收一帧"（外层协程
 // while(true) 循环即"再收下一帧"），双缓冲买的容错用不上，只留分配代价——故只有一个缓冲。
@@ -213,7 +214,7 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 一帧，run 永远收不满——占位常量在此是活的隐患，故直接不设表。本卡 run 的出路只有三条：
     // 收满 / 取消 / 断联级联。
     [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
-    // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
+    // 造下一只：同参数、空收集区。只读不可变上下文，与收包线程的 feed 互不干涉。
     [[nodiscard]] std::shared_ptr<LidarQCollector> makeSelf() const
     {
         return std::make_shared<LidarQCollector>(context());

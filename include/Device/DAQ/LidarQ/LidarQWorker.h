@@ -25,13 +25,13 @@
 //
 // 本文件与 HfnlWorker **只共享契约、不共享实现**：两者都继承族级 `DAQWorker`（只有一个
 // `operator()` 纯虚口）。信号写在具体类上（moc 吃"具体 Q_OBJECT 类 + 模板 QObject 基类"），
-// 停线程归族层，worker 不持图表引用。真正可共享的**算法**住 Algorithm/RadialWind.h 与
-// WindProfile.h，两卡直接共用，没有复制的数值代码。
+// 停线程归族层，worker 不持图表引用。算法在 Algorithm/Wind/RadialWind.h 与
+// Algorithm/Wind/WindProfile.h，两卡直接共用。
 // ============================================================
 
 // ============================================================
 // LidarQWorker — 工作线程承载者：状态 + 处理逻辑（寿命与线程归属见 DAQWorker.h 类注）。
-// 不持任何控件：算完发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
+// 不持任何控件：结果经设备转到 GUI 线程，再由 QML 接图表。风廓线环仅由本工作线程访问。
 // ============================================================
 template <LidarQGeometry Geometry>
 class LidarQWorker : public DAQWorker<LidarQCollector<Geometry>>

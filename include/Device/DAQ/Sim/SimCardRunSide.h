@@ -7,7 +7,7 @@
 
 #include "Device/DAQ/DAQCollector.h"         // DAQCollector + toQDateTime
 #include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
-#include "Device/Handle/SimCardHandle.h"     // 线协议 SimCardWire（官邸、收集器、worker 与句柄共用）
+#include "Device/Handle/SimCardHandle.h"     // 命令协议 SimCardWire（收集器编码，句柄解码）
 
 // ============================================================
 // 虚拟采集卡的宪法常量店 + 收集器
@@ -15,7 +15,7 @@
 // 形状与标定照国耀 450×200（门数、频点数、频点 → 风速的斜率与截距），合成出来的谱才与真卡同形、
 // 走同一条反演链；门距是本型号自己的数（真卡的 DBinDist 回填后两边对齐）。探测器灵敏度与环境折减的
 // 默认值也住这里，页面从这儿取初值。指向不住这里：卡架在哪台云台上是连接参数，句柄采样时现问那台云台。
-// 收集器一次收齐：句柄到点吐一帧谱（行主序 quint16 计数，与真卡载荷同形），长度对即成品。
+// 句柄到点交一整帧行主序 quint16；收集器校验长度并转为 double 成品，worker 只读共享数组。
 // ============================================================
 namespace SimCardConfig
 {

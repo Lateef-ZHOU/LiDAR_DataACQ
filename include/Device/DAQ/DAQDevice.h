@@ -71,7 +71,7 @@ public:
     // 为什么是族口：编排层只认族，而国耀卡的累积时间只能经型号直发口下发——不立这一口，任务里那个值对
     // 国耀卡静默无效。
     // 两张卡都填得出（族级验收条件）：
-    //   · 国实卡 —— 无事可做，交 true（累积时间随 acquire 进斗，按设计编进启动命令）；
+    //   · 国实卡 —— 无事可做，交 true；累积时间随 acquire 进收集器，目前仅用于看门狗，尚未编码进启动命令；
     //   · 国耀卡 —— 验锁下发参数报文；发不出去（被别人锁着 / 未连接 / 值超出报文范围）交 false。
     // 返 false = 没准备好，调用方放弃本次采集。
     [[nodiscard]] virtual bool prepare(int accumSec, const std::shared_ptr<const DeviceLock> &lock) = 0;
