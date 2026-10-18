@@ -78,8 +78,8 @@ struct TXRuling
 // 两层连接分离：断线重连是本层内政、对上透明（Device 状态不动，数据断流由上层等待器
 // 超时 + 协程重来一轮兜底）。
 //
-// 析构纪律：具体类析构必须 stop()（对象完整期 join——dispatch 调纯虚 onRX，join 前对象
-// 必须完整否则 purecall；join 后残余 queued 信号随 QObject 析构自清）。
+// 关停纪律：Device 预析构先 stop/wait，收包线程退出后才清理设备或销毁 Handle。
+// 具体 Handle 析构再幂等 stop()；基类 wait 不作为保护派生状态的主要保证。
 // ============================================================
 template <typename ParamT, typename ConnT>
 class Handle : public QThread
@@ -116,11 +116,20 @@ public:
     // [主] 断开：停机票（叫醒重连间隙）+ 促断（promote 原物转交，判空归原语：空 = 未连接
     // no-op）+ join + 尾闾清票（放票的只有本函数，线程已死无并发验票——自放自清，票账
     // 离开本函数恒为零）。幂等。
-    void stop()
+    void stop() noexcept
     {
+        if (QThread::currentThread() == this)
+            qFatal("Handle cannot wait for its own receive callback");
+        if (!isRunning())
+        {
+            if (!wait())
+                qFatal("Handle did not finish");
+            return;
+        }
         stopGate_.release();
         connBreak(conn_.load().lock());
-        wait();
+        if (!wait())
+            qFatal("Handle receive callback did not finish");
         stopGate_.tryAcquire(stopGate_.available());
     }
 
@@ -145,12 +154,8 @@ public:
     }
 
 protected:
-    // QThread 析构前必须 join。**join 归具体类的析构**（对象完整期调 stop()——那时四原语还
-    // 在，promote 得到句柄、connBreak 打得断阻塞循环）。
-    // 本口的 wait() **不是兜底**，别当它是网：走到这里派生部分已亡，connBreak 是纯虚、按不
-    // 到，停机门铃 release 也打不断阻塞中的 connLoop——具体类真漏写 stop()，这里做什么都无
-    // 济于事，只会从 purecall 崩变成**永久挂死**。留 wait() 仅为"已 stop 则瞬回"这一正常路
-    // 提供形式完整性（QThread 析构前未 join 是 UB）。纪律靠具体类，不靠此处。
+    // 正常路径已经由所有者 stop/wait，本层不再调用派生原语。
+    // 单独持有 Handle 的调用者也须在销毁前 stop；基类 wait 不能补救派生状态的提前销毁。
     ~Handle() override { wait(); }
 
     // [worker 发射语境] 连接态虚信号：本层纯虚声明发射点，具体类 `Q_SIGNALS: void

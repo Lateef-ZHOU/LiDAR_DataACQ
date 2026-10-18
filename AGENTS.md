@@ -19,7 +19,7 @@
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。功率谱落盘统一 double、解析前移 Collector 两项仍在[待办](docs/maintenance/backlog.md)，本轮不改文件格式与收包实现。
-- 最新生命周期核查（2026-10-18，仅方案与静态检查）：设备收包回调在派生状态销毁前退出的保证仍有缺口，尚未修改实现。用户已定调用纪律：末端 final 类析构首句调用 PreDestruction，内部先停止并等待，再清理；当前以审查保证，不声称 C++ 能强制检查函数体。并发入口边界与具体实现仍待验证。7 组自管回调、Qt 绘图回读、协程主线程与借用边界，以及旧完成消息影响新看门狗、独立落盘线程退出的待验证项，统一见[待办](docs/maintenance/backlog.md)“设备关停与纯虚流钩子”“回调生命周期清单”。不要将类型化 Collector / onConsume 等方案记录当作现码。
+- 最新生命周期实现（2026-10-18 用户定）：设备链路已落实 `PreDestruction`。末端析构首句调用，先 stop/wait 收包，DAQ 再 quit/wait worker，之后才清理并显式接续父层；DeviceHub 在完整成员上提前调用，采集卡先于云台，独立所有者同样提前关停。`DeviceLifecycleLayer` / `FinalDevice` 检查本层声明、继承、析构与 final/非抽象属性；函数体顺序仍靠纪律。`onStream` / `decodeStream` 已纯虚，DAQ 显式原样转交。验证入口为 `tests/device-lifecycle/`，细节见技术说明、维护操作与待办。类型化 Collector / onConsume / double 解析前移仍是方案；旧完成消息影响新看门狗、独立落盘线程退出仍保留待办。
 
 ## 按任务阅读
 

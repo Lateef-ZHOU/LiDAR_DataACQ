@@ -141,3 +141,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 
 
 2026-10-17 去 VTK 验证：主工程以 `cmake --fresh` 重配后清理整编；CMakeCache、当前 vcxproj、启动脚本和 exe 导入表均不含 VTK。70 个单头通过；在线 Direct3D11 探针 52 项通过，实际 3D / 2D 像素和窗口恢复均验过。发行目录重建后在仅系统 PATH 下启动成功，不含 VTK / Qt6Widgets / Qt6OpenGLWidgets。记录在 `vtk-removal/`。build 旧生成文件的额外清理被自动审批拒绝，未参与当前构建、链接或打包；不要把这些缓存误当作现行依赖。
+
+
+2026-10-18 设备预析构验证（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/predestruction/`。
+
+- 主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 与既有 3 条警告基线一致；8 秒离屏存活且 stderr SHA-256 与基线一致。
+- 新增 `tests/device-lifecycle/`，Release /W4 /WX 编译通过，CTest 通过（本机约 3.3 秒）。屏障控制的四种收包/建连/重连关停场景各 12 轮；验证回调和计算 worker 退出后才清理，幂等取消/放锁，虚拟云台 5 轮连断及迟到角度过滤，实际 DeviceHub 采集取得完整谱后在运行中销毁 3 轮。Qt 日志只有 PASS，无线程/对象生命周期警告。
+- 两个显式负向目标 `reject_missing_stream` / `reject_missing_decode` 均因对应的纯虚钩子缺失而触发 C2259，非其他构建故障。它们故意不参加默认构建；复现命令见测试 README。
+- 现有 sim-surface 在线探针重新构建零警告、78 项全部通过，包含真实虚拟卡/处理器/QML 链、各规格页面、窗口隐藏恢复，以及 Workbench 创建/销毁。独立设备所有者已补完整期关停守卫。本轮不重做图像审美比较；绘图算法未改。
+- 以上不包含真实串口/Npcap 硬件阻塞唤醒与关停耗时，也不宣称 detached 落盘线程已等待完毕；旧完成消息影响新看门狗的问题仍为独立待办。

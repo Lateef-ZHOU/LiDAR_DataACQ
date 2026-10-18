@@ -76,6 +76,15 @@ class SqafDevice final : public GMBDevice<SerialHandle>
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
 
 public:
+    ~SqafDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
+    {
+        if (!stopForDestruction())
+            return;
+        GMBDevice::PreDestruction();
+    }
+
     // 行程交给族层（云台系目标角的输入框上下限用它）。
     explicit SqafDevice(QObject *parent = nullptr)
         : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartWindow,
@@ -363,3 +372,4 @@ private:
     int preset_ = SqafConfig::presetDefault; // 预置位号
 };
 
+static_assert(FinalDevice<SqafDevice>);

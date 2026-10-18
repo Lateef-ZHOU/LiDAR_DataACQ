@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -9,6 +10,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 
@@ -91,14 +93,10 @@ public:
         return isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
     }
 
-    // 锁兜底。此时协程必已先亡（任务对象与设备页先于设备析构，测试协程住官邸里也先于基类亡）→ 槽已空 →
-    // dropLock 静默，不会促发任何等待器。这条路靠的是**次序**，不靠任何默认空体：真促发的话撤单走的是
-    // 族基的纯虚 stop，而族基子对象此刻已先亡，没有什么能接住；停机虚口只立在族基（纯虚），锁层不立。
-    // **同一条不变量也担保了放锁那头**：协程的后处理模块持设备引用，协程先亡 ⇒ 它早已跑过。
-    // **走 dropLock 而不是 releaseLock：半毁对象上不许喊**——status() 要问 isOpen，而那是纯虚，
-    // 动态类型此刻已退回本层，喊一声就是 purecall（判例"析构兜底路径上的虚函数不得纯虚"管的是 onStream 那类
-    // 在派生类析构期间仍会被派发的口，见那里）。
-    ~DeviceBase() override { dropLock(); }
+    // [主] 所有者可在完整对象上提前调用；末端析构首句仍须调用自己的覆写。
+    // 各层先停止执行源，再清理并显式接续父层；基类析构不再触发业务回调。
+    virtual void PreDestruction() noexcept { dropLock(); }
+    ~DeviceBase() override = default;
 
     // 加锁：canEngage 通过则持有（按值收份额 + move 入槽）。
     // holder = 占用者名字（经 LockRequest 透传给协程的准备模块，只作显示）。
@@ -121,7 +119,7 @@ public:
     // **“期间已易主”由 lockMatches 当场挡下**（槽里换成了别人的**活**令牌，owner 不等），
     // 调用方遂不必自带核对——后处理模块“整张名单照放”正是靠这一条。
     // 断开级联与析构兜底都**不走本口**：它们要无条件收锁、且要喊的不是「空闲」
-    // （见 Device::onConnectionChanged 与 ~DeviceBase），走静默的 dropLock。
+    // （见 Device::onConnectionChanged 与 PreDestruction），走静默的 dropLock。
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
 protected:
@@ -157,6 +155,18 @@ private:
     // 把守）——往令牌里写名字就得开写权限。写在这里效果相同，锁机制一字不动。
     QString holder_;
 };
+
+// 只检查声明和类型关系；调用次序、父层接续及幂等仍由协议和审查保证。
+// 不做成员指针转换，避免把继承来的父类实现误认为本层覆写。
+template <typename T>
+concept DeviceLifecycleLayer = std::derived_from<T, DeviceBase>
+    && std::has_virtual_destructor_v<T> && std::destructible<T>
+    && requires {
+        requires std::same_as<decltype(&T::PreDestruction), void (T::*)() noexcept>;
+    };
+
+template <typename T>
+concept FinalDevice = DeviceLifecycleLayer<T> && std::is_final_v<T> && (!std::is_abstract_v<T>);
 
 inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString holder)
 {
@@ -237,6 +247,7 @@ public:
     explicit Device(QObject *parent = nullptr)
         : DeviceBase(parent), handle_(this->log(), dispatch_)
     {
+        static_assert(DeviceLifecycleLayer<Device>);
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
         // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
         QObject::connect(&handle_, &HandleT::connectionChanged, this, &Device::onConnectionChanged);
@@ -245,11 +256,17 @@ public:
     }
 
     // Handle 连断代理：UI 连接按钮 → open、断开按钮 → close（与谓词 isOpen 同族词汇）。
-    bool open(const ParamType &params) { return handle_.start(params); }
+    bool open(const ParamType &params) { return !preDestructionStarted_ && handle_.start(params); }
     void close() { handle_.stop(); }
 
+    void PreDestruction() noexcept override
+    {
+        teardown();
+        DeviceBase::PreDestruction();
+    }
+
     // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
-    [[nodiscard]] bool isOpen() const noexcept override { return handle_.isOpen(); }
+    [[nodiscard]] bool isOpen() const noexcept final { return handle_.isOpen(); }
 
     // [主] 命令组连发口（**对外唯一的发送入口**）：先验 `canEngage(lock)`——锁对（空闲，或出示的正是
     // 持有者的令牌）且设备已连接，才逐帧发出（用户定：直发不走收集器，但验锁照验；设备连上了才能发数据）。
@@ -259,7 +276,7 @@ public:
     // 拆机则须在断联时照走。
     bool send(const QList<QByteArray> &commands, const std::shared_ptr<const DeviceLock> &lock) const
     {
-        if (!canEngage(lock))
+        if (preDestructionStarted_ || !canEngage(lock))
         {
             this->log().post(isOpen() ? QStringLiteral("设备正被「%1」占用，指令未下发").arg(holder())
                                       : QStringLiteral("设备未连接，指令未下发"));
@@ -291,7 +308,7 @@ public:
                              const std::shared_ptr<const DeviceLock> &lock)
     {
         // 空份额 = 压根没下成单（够不着 / 造斗失败）。与"被占 / 未连 / 正忙"同归一条拒收路。
-        if (!proto || !canEngage(lock) || run_.load())
+        if (preDestructionStarted_ || !proto || !canEngage(lock) || run_.load())
             return false;
         // **照原型的指示区现造一只干净的斗**——走 makeSelf 而不是拷贝构造：拷贝会把收集区
         // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
@@ -314,6 +331,21 @@ public:
             return;
         teardown();
     }
+
+protected:
+    // [主] 末端预析构的第一阶段；返回 true 才继续清理，重复/重入调用直接结束。
+    // 此标志只在主线程使用，收包热路径无需额外判断或原子转发。
+    [[nodiscard]] bool stopForDestruction() noexcept
+    {
+        if (QThread::currentThread() != this->thread())
+            qFatal("Device pre-destruction must run on its owning thread");
+        if (std::exchange(preDestructionStarted_, true))
+            return false;
+        handle_.stop();
+        return true;
+    }
+
+    [[nodiscard]] bool preDestructionStarted() const noexcept { return preDestructionStarted_; }
 
 private:
     // ── State：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
@@ -359,7 +391,9 @@ private:
         const auto st = run_.exchange({});   // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
-        rawSend(st->collector->buildStop()); // 停机命令（空表 = 无停机协议，零次循环；拆机不验锁，断联时照走）
+        // 预析构已关闭收包句柄，此时只撤等待，不再调用协议虚口生成无法发送的命令。
+        if (!preDestructionStarted_)
+            rawSend(st->collector->buildStop());
         st->done({});                        // 促发：**空斗 = 没成**（局部份额持过整调）
     }
 
@@ -368,6 +402,8 @@ private:
     // → 重发启动命令 → 再起表。超时重试全程不出协程。
     void restart()
     {
+        if (preDestructionStarted_)
+            return;
         auto old = run_.load(); // ① 读现状（CAS 要可写 expected，故非 const——同 dispatch_ 那处）
         if (!old)
             return; // run 已结（交付 / 拆机）→ 静默，表不再起
@@ -403,6 +439,8 @@ private:
     // 促成的协程收尾时各自经后处理模块喊自己的「空闲」——那几声是它们自己的锁真放了。
     void onConnectionChanged(bool connected)
     {
+        if (preDestructionStarted_)
+            return; // 关停中的取消由预析构同步完成，忽略排队的连接通知。
         if (!connected)
         {
             teardown();       // 先打断本机 run（促发空斗，不借道令牌）
@@ -411,38 +449,9 @@ private:
         Q_EMIT this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
     }
 
-    // [worker] **常态化进料挂钩**（可变点：私有虚，默认原样交回）——与 run 无关，流上每一口
-    // 都过，**有没有斗都照跑**。设立理由：斗只在 run 期间存在（状态槽空则 dispatch_ 当场返回），
-    // 而某些型号侧需求是常态的——云台的实时角度回显就是：它不该只在采集期间才有。那类需求若
-    // 寄生在收集器里，既是层序倒置，也让"常态"实际上变成"仅 run 期间"。
-    // **它排在闲忙门之前**：有没有斗都照跑。成品消费不在本层——斗收齐了就交付，怎么消费归
-    // 编排层（见本函数之后那段注）。
-    // 住模板层而非 DeviceBase：返回型随 `CollectorT::Feed`，且 dispatch_ 在本层，而**私有虚不可被
-    // 派生类调用**（NVI 的可变点全私有虚）——放 DeviceBase 就得开成 protected 虚，那既破 NVI 也破
-    // "protected 只放 const 数据"。同层声明同层调用，两条纪律都不必让步。
-    //
-    // **返回喂斗的那一口**（用户定）：常态灶先解一遍，把斗要的东西交回，斗只做简单处理——不让
-    // 常态灶与斗各解一遍同一帧。**类型随族**：返 `optional<FeedType>`，FeedType 取自
-    // `CollectorT::Feed`——采集卡族是字节、云台族是位形。**空 = 这一口没有给斗的东西**，派发闭包
-    // 遂不喂。交回的字节若是 `fromRawData` 视图（指向 Handle 的收包缓冲），只在本次同步派发期间
-    // 有效——斗必须当场取值。
-    // **默认实现，且不可纯虚**：派发在 Handle 工作线程上跑，而 Handle 是本层最后一个成员、
-    // 派生层析构期间仍在跑——动态类型退回哪一层就派发到哪一层，纯虚即 purecall（判例"析构兜底
-    // 路径上的虚函数不得纯虚"）。喂料是字节的族**默认原样交回**（采集卡族不做变换，DAQDevice 不必再写）；
-    // 其余族默认不喂——云台族层以 final 覆写接管。
-    // `at` = **到料时刻**，由 Handle 层交上来（网口 = 内核盖的章、串口 = 帧首那块料的时刻，
-    // 见 RxTime 的长注）。常态灶**不自己盖章**（理由同在那段长注里）。
-    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at)
-    {
-        if constexpr (std::is_same_v<FeedType, QByteArray>)
-            return raw; // 按值返回不深拷：Handle 交来的是 `fromRawData` 视图，拷一份仍指向同一块字节
-        else
-        {
-            (void)raw;
-            (void)at;
-            return std::nullopt;
-        }
-    }
+    // [worker] 每口数据先经族层处理，再喂 Collector；空表示本口没有有效进料。
+    // 末端预析构在派生状态清理前停止并等待接收线程，因此缺少实现应编译失败。
+    [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at) = 0;
 
     // **本层没有"收齐之后的消费挂钩"**：交付就是促发完成回调，成品由**编排层显式消费**（采集卡
     // 族的 DAQDeviceBase::consume）。理由：一帧指向世界的哪个方向是**云台的产物**，而本层只递得出
@@ -473,6 +482,8 @@ private:
             [this, st] // 携状态投递（CAS 一次性 ⇒ 同一份状态恒至多一次投递）
             {
                 // [主] 至此无需再对账：状态已在 worker 那一拍被摘净，本闭包持的是独一份。
+                if (preDestructionStarted_)
+                    return;
                 watchdog_.stop(); // 停表（幂等）
                 // 促发：**斗份额**原物递交（零解引用）。促发即交付，本层到此为止——成品怎么
                 // 消费归编排层，本层没有第二个挂钩。
@@ -488,10 +499,9 @@ private:
 
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
-    // 必须是本类最后一个成员（销毁序即停机序）：~HandleT 自己 stop()（join worker），
-    // 声明在最后 = 第一个亡 = worker 先 join，run_ / dispatch_ 才随后亡——挪动本成员
-    // 即重开"worker 还在跑而桩已亡"的 UAF 窗口。
-    // （dispatch_ 反过来必须声明在本成员之前：ctor 要把它转交 Handle 当 onData。）
+    bool preDestructionStarted_ = false; // [主] 终止状态：禁止重启及迟到的 GUI 投递。
+
+    // 声明顺序保护本层闭包；派生状态的保护由末端预析构提前 stop/wait 完成。
     HandleT handle_;
 };
 

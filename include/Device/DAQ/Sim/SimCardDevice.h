@@ -133,13 +133,15 @@ public:
                 });
         connect(&field_, &WindFieldSource::changed, this, &SimCardDevice::onFieldChanged);
     }
-    // 先停句柄：它的采样线程会经问口回到场景指针槽（份额，本就安全）与所架的云台（装配根的成员，活得比本类长），
-    // 但本类的成员死之前把线程停掉才是确定性的；随后拆测试协程、停 worker 线程，与国耀卡同序。
-    ~SimCardDevice() override
+
+    ~SimCardDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
     {
-        close();
-        cancelTest();
-        stopWorker();
+        if (!stopForDestruction())
+            return;
+        tick_.stop();
+        DAQDevice::PreDestruction();
     }
 
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
@@ -379,3 +381,5 @@ private:
     std::shared_ptr<SceneSlot> slot_;
     QTimer tick_; // [主] 风场节拍（SimCardConfig::fieldTick）：出生即跑；声明在最末，最先亡
 };
+
+static_assert(FinalDevice<SimCardDevice>);

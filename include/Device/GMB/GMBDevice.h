@@ -250,7 +250,10 @@ public:
           angleConfiguration_{{"windowSeconds", std::chrono::duration<double>(angleWindow).count()},
                               {"intervalSeconds", std::chrono::duration<double>(uplinkInterval).count()}}
     {
+        static_assert(DeviceLifecycleLayer<GMBDevice>);
     }
+
+    void PreDestruction() noexcept override { Base::PreDestruction(); }
 
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
@@ -405,7 +408,10 @@ private:
         // 正解是**换驱动面：主线程改主动拉取**（worker 只更新缓冲，主线程按自己的节奏取），队列
         // 从此不承载数据，快慢自然解耦。
         QMetaObject::invokeMethod(
-            this, [this, tSec, p = *pose] { publishPose(tSec, p); }, Qt::QueuedConnection);
+            this, [this, tSec, p = *pose] {
+                if (!this->preDestructionStarted())
+                    publishPose(tSec, p);
+            }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
 
@@ -413,13 +419,7 @@ private:
     //   · **空** = 这一口没有可交的角度（不是角度上报 / 校验不过 / 两轴还没凑齐）；
     //     本口是族层接口，官邸在此摆位形合乎"位形只在接口处出现"。
     // **非 const**：型号要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧），MCZT 还要记报警状态。
-    // **不是纯虚**：本口在工作线程上被 onStream 调用，而 Handle 最后才停——本层析构期间动态类型已退回本层，
-    // 纯虚即 purecall（判例"析构兜底路径上的虚函数不得纯虚"）。
-    // 默认交空：不回显、不喂。代价明码：官邸漏写不再编不过，只会静默无回显、斗永不判齐。
-    [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(const QByteArray &)
-    {
-        return std::nullopt;
-    }
+    [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(const QByteArray &) = 0;
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返族级收集器份额：官邸把启动 / 停机指令、容差、

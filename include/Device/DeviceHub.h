@@ -33,6 +33,19 @@ public:
     {
     }
 
+    ~DeviceHub() override
+    {
+        // 成员仍是完整设备：先停会查询云台的采集卡，再停云台。
+        // 末端设备析构首句重复调用同一入口，已经关停时不再执行清理。
+        simCard_.PreDestruction();
+        lidarq640_.PreDestruction();
+        lidarq450_.PreDestruction();
+        hfnl_.PreDestruction();
+        simGimbal_.PreDestruction();
+        mczt_.PreDestruction();
+        sqaf_.PreDestruction();
+    }
+
     [[nodiscard]] std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf_, mczt_, simGimbal_}; }
     [[nodiscard]] std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl_, lidarq450_, lidarq640_, simCard_}; }
 

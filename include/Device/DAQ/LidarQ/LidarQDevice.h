@@ -84,11 +84,13 @@ public:
 
     }
 
-    // **析构体里显式停机**（紧随 cancelTest）：买的是确定性而不是防悬垂（理由全文见 HfnlDevice 的同位注）。
-    ~LidarQDevice() override
+    ~LidarQDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
     {
-        cancelTest(); // 测试协程持本设备引用、还会往 worker 投帧：第一句先拆它
-        stopWorker();
+        if (!stopForDestruction())
+            return;
+        DAQDevice::PreDestruction();
     }
 
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")); }
@@ -190,3 +192,5 @@ private:
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
 };
+
+static_assert(FinalDevice<LidarQDevice>);

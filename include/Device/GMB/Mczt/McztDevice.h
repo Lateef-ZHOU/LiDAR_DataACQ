@@ -73,6 +73,15 @@ class McztDevice final : public GMBDevice<PcapHandle>
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
 
 public:
+    ~McztDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
+    {
+        if (!stopForDestruction())
+            return;
+        GMBDevice::PreDestruction();
+    }
+
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
     explicit McztDevice(QObject *parent = nullptr)
@@ -295,3 +304,4 @@ private:
     double tiltSpeed_ = McztConfig::tiltSpeedDefault;
 };
 
+static_assert(FinalDevice<McztDevice>);

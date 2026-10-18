@@ -128,7 +128,7 @@ private:
     }
 
     // 队列投到句柄线程：事件循环还没起来也不丢（排在线程队列里，exec 一开始就处理）。
-    void connBreak(std::shared_ptr<SimGimbalConn> h) const override
+    void connBreak(std::shared_ptr<SimGimbalConn> h) const final
     {
         if (!h)
             return;

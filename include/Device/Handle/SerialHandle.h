@@ -157,7 +157,7 @@ private:
 
     // [任意线程] 促断（置标志，门面 loop 在 ≤kPollMs 边界退出 clean）。判空归此：空 =
     // 未连接 no-op。
-    void connBreak(std::shared_ptr<SerialConn> h) const override
+    void connBreak(std::shared_ptr<SerialConn> h) const final
     {
         if (h)
             SerialConn::breakLoop(h.get());

@@ -38,6 +38,15 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle>
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
 public:
+    ~SimGimbalDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
+    {
+        if (!stopForDestruction())
+            return;
+        GMBDevice::PreDestruction();
+    }
+
     explicit SimGimbalDevice(QObject *parent = nullptr)
         : GMBDevice(SimGimbalConfig::panMin, SimGimbalConfig::panMax, SimGimbalConfig::tiltMin,
                     SimGimbalConfig::tiltMax, SimGimbalConfig::angleChartWindow, SimGimbalConfig::uplinkInterval,
@@ -150,3 +159,5 @@ private:
     double panSpeed_ = SimGimbalConfig::panSpeedDefault;
     double tiltSpeed_ = SimGimbalConfig::tiltSpeedDefault;
 };
+
+static_assert(FinalDevice<SimGimbalDevice>);

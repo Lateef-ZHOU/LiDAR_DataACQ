@@ -94,12 +94,13 @@ public:
 
     }
 
-    // 析构体先取消采集、停处理线程，再释放本设备成员；worker 不持有图表引用。
-    // （worker 本身的寿命不归本类管——族层以 shared_ptr 持有它，在停线程之后才析构。）
-    ~HfnlDevice() override
+    ~HfnlDevice() override { PreDestruction(); }
+
+    void PreDestruction() noexcept final
     {
-        cancelTest(); // 测试协程持本设备引用、还会往 worker 投帧：第一句先拆它
-        stopWorker();
+        if (!stopForDestruction())
+            return;
+        DAQDevice::PreDestruction();
     }
 
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")); }
@@ -168,3 +169,5 @@ private:
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
 };
+
+static_assert(FinalDevice<HfnlDevice>);

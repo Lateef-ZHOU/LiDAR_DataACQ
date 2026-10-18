@@ -36,3 +36,5 @@
 构建目录中少量退役的自动生成文件因自动审批拒绝删除而暂留；已不在当前目标、资源清单、链接或发行包中，不是运行依赖。源码、构建规则、维护探针和发行目录已完成去 VTK。
 
 2026-10-18 接口整理回归：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/chart-cleanup-2026-10-18/`。主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏 stderr 与基线逐字节一致。独立 450×200 原型 114 项、在线探针 78 项全部通过；新增非整倍数时间窗下原生/QML 创建一致性和复位接口范围检查。三轴文字、相机操作不重传、2D 隐藏历史与联动、Surface 隐藏恢复、所有型号页面及 Workbench 生命周期均通过，已查看本次 2D/3D 截图。两个 double 待办及其数据链实现保持不变。未重做硬件联调、长期运行或多屏 DPI 验证。
+
+2026-10-18 设备预析构回归：同一在线探针 78 项通过，含 Workbench 创建/销毁。独立 gimbal/card 由 QScopeGuard 在完整期依次关停采集卡、云台，再进入设备析构。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/predestruction/sim-surface/`；未改变图表算法或协议。

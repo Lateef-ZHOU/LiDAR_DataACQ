@@ -162,7 +162,7 @@ private:
 
     // [任意线程] 外部打断原语（判空归此：空 = 未连接 no-op；打给未跑的句柄安全——下次
     // pcap_loop 立即返回 BREAK）。
-    void connBreak(std::shared_ptr<PcapConn> h) const override
+    void connBreak(std::shared_ptr<PcapConn> h) const final
     {
         if (h)
             pcap_breakloop(h->p);

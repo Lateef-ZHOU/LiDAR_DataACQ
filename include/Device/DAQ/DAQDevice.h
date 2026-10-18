@@ -169,8 +169,7 @@ protected:
     using Base = Device<HandleT, DAQCollector>;
 
     // **worker 构造期就交进来，由本层持有**（用户定）：它的寿命该受本层管——本层的线程必须在它
-    // 之前停下，而"先停线程、再销毁 worker"这个顺序只有本层给得出（`~DAQDevice` 的函数体停线程，
-    // 随后成员销毁才轮到 worker）。
+    // 之前停下；末端预析构先调用本层 stopForDestruction，再开始各层清理。
     // **官邸能这么传，前提是 worker 零图表依赖**：它发信号、不持图表引用，故在官邸自己的成员还
     // 没出生时就造得出来。接线是官邸构造体里的事（那时图表已经就位）。
     //
@@ -184,6 +183,7 @@ protected:
     explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker, const int accumDefault)
         : Base(parent), sink_(std::move(worker)), accum_(accumDefault)
     {
+        static_assert(DeviceLifecycleLayer<DAQDevice>);
         sink_->moveToThread(&worker_);
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
     }
@@ -199,33 +199,38 @@ protected:
 
 public:
 
-    // 停线程。**必须先于成员销毁**（函数体先于成员析构跑）：`sink_` 是一个 QObject，
-    // 不能在它的亲和线程还在跑时被别的线程销毁。官邸那边还会先调一次（见它们的析构注），
-    // 两次都幂等。
-    ~DAQDevice() override
+    // 构造失败时末端析构不会执行；此处只兜底退出独立 worker，不触发设备业务回调。
+    ~DAQDevice() override { stopWorker(); }
+
+    void PreDestruction() noexcept override
     {
-        cancelTest();  // 测试协程持本设备引用、还会往 worker 投帧：先拆它
-        stopWorker();
+        cancelTest();
+        Base::PreDestruction();
     }
 
-    // 停下工作线程；可反复调用（线程已停时 quit / wait 都是空动作）。
-    //
-    // **为什么留这一口而不是把 `worker_` 开成 protected**：它有三个调用者（本层兜底 + 两台官邸
-    // 各一次），而更要紧的是——基类的 protected 只放 const 数据与只读原语，一个可变的线程成员
-    // 摆在那儿就是把内政交给了派生（NVI 纪律）。本口另外还钉住一条顺序：`quit` 之后**必须**
-    // `wait`，否则函数返回了线程还在跑。
-    //
-    // **官邸的析构体里显式调它**（紧随 cancelTest、先于一切成员销毁），买的是**确定性**而非防悬垂：`~官邸` 的函数体与它自己的成员销毁
-    // 都发生在本层析构之前；先停线程，图表死的时候 worker 一拍都不会再发射。不停也不悬垂——worker
-    // 不持图表引用，接收者一亡 Qt 自动断连——但那样拆机的正确性就押在了 Qt 的连接锁上。
-    // 本层析构里的这一次是**兜底**：保证线程停在 `sink_`（一个 QObject）销毁之前，否则就是在它的
-    // 亲和线程还活着时从别的线程销毁它。
+protected:
+    [[nodiscard]] bool stopForDestruction() noexcept
+    {
+        if (!Base::stopForDestruction())
+            return false;
+        stopWorker();
+        return true;
+    }
+
+private:
     void stopWorker() noexcept
     {
+        if (QThread::currentThread() == &worker_)
+            qFatal("DAQ worker cannot wait for itself");
         worker_.quit();
-        worker_.wait();
+        if (!worker_.wait())
+            qFatal("DAQ worker did not finish");
     }
 
+    // 采集卡族原样交回字节；解析仍由现有 Collector/worker 负责。
+    [[nodiscard]] std::optional<QByteArray> onStream(const QByteArray &raw, const RxTime) final { return raw; }
+
+public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
     // 族口落地（final + **公开**，理由同 GMBDevice::collectorFor：族基上它就是公开契约，覆写降级成
@@ -254,8 +259,8 @@ public:
                  const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
                  const QString &sessionDir, const bool sync) final
     {
-        if (!this->lockMatches(lock))
-            return; // 锁不对：不受理（本口是直呼，没有 start 的闲忙门替它把关）
+        if (this->preDestructionStarted() || !this->lockMatches(lock))
+            return; // 关停后或锁不对：不受理（本口是直呼，没有 start 的闲忙门替它把关）
         // **本关只管"哪一张卡"**（"云台还是采集卡"已由形参类型 DAQCollector 在编译期挡下）。
         // 单卡时它恒成功；多卡时"A 卡的斗递给 B 卡"是真会发生的，故留着——代价一个分支/run。
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
@@ -358,11 +363,10 @@ public:
         cancelTest();
         this->log().post(QStringLiteral("测试已停止"));
     }
-    // 停车即拆帧：~DeviceCoro 先摇铃让协程体面收尾（空槽 no-op）。析构路上调它（本层兜底，官邸的析构
-    // 把它当第一句调——测试协程持本设备引用、还会往 worker 投帧，先于一切成员死）。
+private:
+    // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
 
-private:
     // 测试采集协程：取令牌 → 族口 prepare → 循环 acquire → consume（会话目录名带 "Test" 后缀，与任务的区分）。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
@@ -405,16 +409,8 @@ private:
     [[nodiscard]] virtual QUrl connectionQml() const = 0;
     [[nodiscard]] virtual QUrl controlQml() const = 0;
 
-    // ── 工作线程与它上面那位 ────────────────────────────────────────────────────
-    // `sink_` **本层拥有**（构造期由官邸交进来）：这样"先停线程、再销毁 worker"就是本层
-    // 自己的事——`~DAQDevice` 的函数体先 `stopWorker()`，随后成员销毁才轮到它。
-    // 份额而非独占的理由见 ctor；`const` 钉住"一台设备一只 worker，终身不换"。
-    //
-    // **拆机安全由 Qt 兜**：投递的落点就是 worker 自己，`~QObject` 会把投给它的待处理事件一并
-    // 摘掉。前提是**先停线程**（`stopWorker`），否则是在亲和线程还活着时从别的线程销毁 QObject。
-    //
-    // **声明序不要紧**：停机由 `stopWorker()` 显式做、不靠销毁序——那与 `Device::handle_` 的
-    // 形制不同，因为这条线程要停在**官邸**析构之前，而销毁序给不出那么早的时机。
+    // worker 的长期份额与线程由本层持有；末端预析构先停线程，再清理测试协程。
+    // 构造失败的线程兜底在本层析构，已投递的闭包持自己的 worker/帧份额。
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 
@@ -423,6 +419,6 @@ private:
     QDir saveDir_ = QDir::current(); // 落盘根目录
     int accum_;                      // 测试采集的累积时间（s），出生值由官邸递进来
 
-    // 声明最末 → 最先析构（析构体里 cancelTest 已先拆过，这里是顺序兜底）。
+    // 预析构先撤测试协程；声明最末也使其先于其它族层成员销毁。
     std::unique_ptr<DeviceCoro> testCoro_;
 };
