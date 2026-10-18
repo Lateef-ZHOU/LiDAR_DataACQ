@@ -59,7 +59,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         return surface->sampleCount() == 1 && surface->smooth() && surface->effectiveColorBufferSize() == expected;
     };
     check("surface uses twice the physical width and height with linear downsampling", supersampled());
-    const auto &initialAxes = surface->axisFrame();
+    const auto &initialAxes = surfaceAxisFrame(surface);
     check("three axes carry actual index bounds and power range", initialAxes.scales.size() == 3
         && initialAxes.scales[0].low == 0 && initialAxes.scales[0].high == grid.columns - 1
         && initialAxes.scales[1].low == 0 && initialAxes.scales[1].high == grid.rows - 1
@@ -83,8 +83,8 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         [](double value) { return value != std::trunc(value); }) > grid.pointCount() / 2);
     check("range accepted", controller->setRange(30, 100));
     check("clamped surface presented", ready());
-    check("Z ticks use clamp values rather than normalized height", surface->axisFrame().scales[2].low == 30
-        && surface->axisFrame().scales[2].high == 100 && surface->surface().zMin == 30 && surface->surface().zMax == 100);
+    check("Z ticks use clamp values rather than normalized height", surfaceAxisFrame(surface).scales[2].low == 30
+        && surfaceAxisFrame(surface).scales[2].high == 100 && surface->surface().zMin == 30 && surface->surface().zMax == 100);
     // 交界处的端点允许统一避让，不再要求 Z 覆盖其他轴；生成阶段仍须保留所有准确端点。
     QFont rangeFont = QGuiApplication::font();
     rangeFont.setPixelSize(13);
@@ -124,7 +124,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
                                 std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()}) {
         auto invalidFrame = edgeValues;
         invalidFrame[grid.pointCount() / 2] = invalid;
-        nonfiniteRejected = !surface->setData(invalidFrame, 30, 100, controller->receivedCount()) && nonfiniteRejected;
+        nonfiniteRejected = !surface->setData(invalidFrame, 30, 100) && nonfiniteRejected;
     }
     check("nonfinite frames leave raw values and revisions intact", nonfiniteRejected
         && controller->raw() == edgeValues && controller->preparedCount() == finiteRevision
@@ -191,7 +191,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     const QImage recolored = grab(QStringLiteral("02d-palette-grid"));
     check("mesh follows palette text changes without a height upload", surface->foreground() == changedInk
         && meshVisible(recolored, kSurfaceSize.z(), QColor(250, 224, 77), changedInk) && stats->uploads.load() == uploadsBeforeColor);
-    const QPointF axisPoint = surface->axisFrame().lines.first().pointAt(0.4) * recolored.devicePixelRatio();
+    const QPointF axisPoint = surfaceAxisFrame(surface).lines.first().pointAt(0.4) * recolored.devicePixelRatio();
     bool sameAxisInk = false;
     for (int y = -2; y <= 2; ++y)
         for (int x = -2; x <= 2; ++x) {
@@ -239,7 +239,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         && ready() && surface->surface().zMin == 0.125 && surface->surface().zMax == 0.75);
     controller->setRange(0.25, 0.5);
     check("fractional Z bounds survive controls and reach axis labels", ready()
-        && surface->axisFrame().scales[2].low == 0.25 && surface->axisFrame().scales[2].high == 0.5);
+        && surfaceAxisFrame(surface).scales[2].low == 0.25 && surfaceAxisFrame(surface).scales[2].high == 0.5);
     controller->updateSpectrum({0, 4.398046511103e12, 2.199023255552e12});
     controller->setRange(0, 0);
     check("hardware scale double range is finite and untruncated", ready()
@@ -464,11 +464,11 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("hidden input prepares and uploads no frames", controller->preparedCount() == hiddenPrepared
         && stats->uploads.load() == hiddenUploads && stats->draws.load() == hiddenDraws);
     pages->setProperty("currentIndex", 0);
-    check("show presents latest received frame", ready() && stats->sourceFrame.load() == controller->receivedCount());
+    check("show presents latest received frame", ready() && controller->latestIsPresented());
     check("show prepares only one latest snapshot", controller->preparedCount() == hiddenPrepared + 1);
     check("show preserves view", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
-    check("hidden range update restores current axis values", surface->axisFrame().scales[2].low == 20
-        && surface->axisFrame().scales[2].high == 80);
+    check("hidden range update restores current axis values", surfaceAxisFrame(surface).scales[2].low == 20
+        && surfaceAxisFrame(surface).scales[2].high == 80);
     const QImage restored = grab(QStringLiteral("04-restored-latest"));
     check("hidden input changes resumed image", restored != rotated);
     surface->update();
@@ -488,7 +488,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     window->show();
     check("window re-exposed", QTest::qWaitForWindowExposed(window, 5000));
     check("new renderer uploads current snapshot", ready() && stats->created.load() > createdBeforeRelease
-        && stats->sourceFrame.load() == controller->receivedCount());
+        && controller->latestIsPresented());
     check("renderer recreation preserves camera", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
     const QImage rebuilt = grab(QStringLiteral("06-resource-rebuilt"));
     check("resource recreation restores supersampling target", supersampled());
@@ -498,7 +498,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     window->resize(940, 640);
     QTest::qWait(150);
     const QImage resized = grab(QStringLiteral("08-resized"));
-    check("resizing rebuilds target at new size", resized.size() != rebuilt.size() && stats->sourceFrame.load() == controller->receivedCount());
+    check("resizing rebuilds target at new size", resized.size() != rebuilt.size() && controller->latestIsPresented());
     check("resized target still uses twice the physical dimensions", supersampled());
     const auto idleDraws = stats->draws.load();
     QTest::qWait(250);
@@ -511,7 +511,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     check("minimized input prepares no frames", controller->preparedCount() == minimizedPrepared);
     window->showNormal();
     check("restoring minimized window presents latest", QTest::qWaitForWindowExposed(window, 5000)
-        && ready() && stats->sourceFrame.load() == controller->receivedCount());
+        && ready() && controller->latestIsPresented());
     check("minimizing preserves view", surface->camera().view() == savedCamera.view() && surface->camera().zoom == savedCamera.zoom);
     check("minimized window restores supersampling target", supersampled());
     const auto streamStart = controller->receivedCount(), uploadsAtStreamStart = stats->uploads.load();
@@ -519,7 +519,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
     QTest::qWait(1100);
     window->setProperty("streaming", false);
     check("10 Hz live input reaches rendering", ready() && controller->receivedCount() >= streamStart + 8
-        && stats->uploads.load() >= uploadsAtStreamStart + 8 && stats->sourceFrame.load() == controller->receivedCount());
+        && stats->uploads.load() >= uploadsAtStreamStart + 8 && controller->latestIsPresented());
     pages->setProperty("currentIndex", 1);
     QTest::qWait(100);
     const auto streamHiddenStart = controller->receivedCount(), streamHiddenPrepared = controller->preparedCount();
@@ -530,7 +530,7 @@ int runSelfTest(QQuickWindow *window, const QString &outputDirectory)
         && controller->preparedCount() == streamHiddenPrepared);
     pages->setProperty("currentIndex", 0);
     check("streaming hide/show resumes latest only", ready() && controller->preparedCount() == streamHiddenPrepared + 1
-        && stats->sourceFrame.load() == controller->receivedCount());
+        && controller->latestIsPresented());
     window->resize(1120, 760);
     surface->resetCamera();
     controller->setRange(0, 65535);

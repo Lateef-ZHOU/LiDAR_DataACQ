@@ -35,7 +35,7 @@ class SeriesChart : public QuickChartItem
 {
     Q_OBJECT
     QML_ANONYMOUS
-public:
+protected:
     // 一条曲线：名字（图例用）、颜色、点列（视口单位）。NaN 值的点自动断开。
     struct Series
     {
@@ -46,14 +46,13 @@ public:
 
     // **折线族的格子政策：一个像素列**（档位带 [1 px, 2 px)）。整族共用，所以写在这儿
     // 而不是每片叶子各写一遍——叶子只管自己的数据，不管"一根线要占几个像素"。
-    // windowSec = 横轴设计窗（秒）：时间轴的图交它（角度图）、不是时间的交 0（剖面图），见 QuickChartItem 的 ctor。
-    explicit SeriesChart(const double windowSec, QQuickItem *parent = nullptr)
-        : QuickChartItem(1.0, 1, windowSec, parent)
+    explicit SeriesChart(QQuickItem *parent = nullptr)
+        : QuickChartItem(1.0, 1, parent)
     {
     }
 
-protected:
-    QList<Series> series_;
+    // 子类独持数据；底座只读曲线，不开放可写的共享状态。
+    virtual const QList<Series> &series() const = 0;
     static constexpr double kLineWidth = 1.5; // 线宽（px）
 
     // 这一点画不画得出来：**只判数据有效性，不判在不在视口内**。出了视口的点照画，由 QSGClipNode
@@ -68,6 +67,7 @@ protected:
     // 所以这里不需要、也**绝不能**在写完之后 `allocate` 收口——那会把刚写好的顶点全丢掉。
     int drawMarks(QSGNode *clip, const int firstIndex, const QRectF &r) override
     {
+        const auto &series_ = series();
         const auto half = static_cast<float>(kLineWidth / 2.0);
         for (int s = 0; s < series_.size(); ++s)
         {
@@ -152,6 +152,7 @@ protected:
     // 只有一条曲线时不画——轴标题已经说清是什么了。
     void paintMarkLabels(QPainter *painter, const QRectF &r) const override
     {
+        const auto &series_ = series();
         if (series_.size() <= 1)
             return;
         const QFontMetricsF metrics(painter->font());

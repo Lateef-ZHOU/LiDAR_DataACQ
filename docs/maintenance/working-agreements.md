@@ -22,7 +22,7 @@
 
 不使用 `friend`。基类可变数据通常私有，protected 数据原则上只放 const；protected 成员函数不在这条禁令内。需要派生类提供行为时通过明确的契约，不开放一组可随便改写的状态。
 
-已有明确例外：`QuickChartItem` 的两根轴；`DAQCollector` 的收集缓冲 **以及帧时刻**，均由代码注释说明。迁移还发现一处没有在旧入口说完整的现状：`QuickChartItem` 的 `lastX_`、`hoverOnY_`、`yOnRight_` 也是 protected 可变成员，但原例外文字只提两根轴。这是待核对的封装差异，不在迁移中补写“用户已批准”或顺手改代码。
+已有明确例外：`QuickChartItem` 的两根轴；`DAQCollector` 的收集缓冲 **以及帧时刻**，均由代码注释说明。2026-10-18 绘图库整理已将时间锚、悬停方向/轴侧移为私有状态；具体折线图私有保存点列，SeriesChart 仅通过只读契约绘制，不再开放 protected 可变点列。
 
 不把“契约清楚”机械理解为所有虚函数都必须纯虚。当前 `Collector::buildStop` 的空默认实现、`Device::onStream` 的默认转送都有实际用途。析构访问级别和是否虚析构按实际销毁路径判断，不能仅因为目前使用 shared_ptr 就忽略裸删除边界。
 

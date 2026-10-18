@@ -29,7 +29,6 @@ struct PreparedSurface
 {
     QVector<float> heights;
     quint64 revision = 0;
-    quint64 sourceFrame = 0;
     SurfaceGrid grid;
     double zMin = 0, zMax = 1;
 };
@@ -92,7 +91,7 @@ struct SurfaceTiming
 struct SurfaceRenderStats
 {
     std::atomic<quint64> created{0}, destroyed{0}, draws{0}, uploads{0};
-    std::atomic<quint64> sourceFrame{0}, revision{0};
+    std::atomic<quint64> revision{0};
     std::atomic<int> backend{0};
     std::atomic<quint64> uploadedBytes{0};
     std::atomic<bool> measuring{false}, timestampsSupported{false};

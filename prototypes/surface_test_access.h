@@ -17,6 +17,14 @@ QList<T *> visualItems(QQuickItem *root, const QString &name = {})
     return result;
 }
 
+// 排版观察口属于验收工具，不挂到业务绘图器接口上。
+inline const SurfaceAxes::Frame &surfaceAxisFrame(SurfaceItem *item)
+{
+    auto *axes = item->findChild<QQuickItem *>(QStringLiteral("surfaceAxes"));
+    Q_ASSERT(axes);
+    return static_cast<SurfaceAxesItem *>(axes)->frame();
+}
+
 class SurfaceTestAccess
 {
 public:
@@ -26,7 +34,15 @@ public:
     int columns() const { return object_->property("columns").toInt(); }
     double valMax() const { return object_->property("maxPower").toDouble(); }
     quint64 receivedCount() const { return object_->property("receivedCount").toULongLong(); }
-    quint64 preparedCount() const { return object_->property("preparedCount").toULongLong(); }
+    quint64 preparedCount() const { return item()->surface().revision; }
+    bool latestIsPresented() const
+    {
+        const auto expected = prepareSurface(raw(), {rows(), columns()},
+            object_->property("valLo").toDouble(), object_->property("valHi").toDouble());
+        const auto &shown = item()->surface();
+        return expected && shown.heights == expected->heights && shown.zMin == expected->zMin
+            && shown.zMax == expected->zMax && item()->stats()->revision.load() == shown.revision;
+    }
     QVector<double> raw() const
     {
         QVariant value = object_->findChild<QObject *>("surfaceState")->property("raw");

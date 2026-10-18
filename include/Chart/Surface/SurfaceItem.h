@@ -33,7 +33,16 @@ class SurfaceItem : public QQuickRhiItem
     Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
     explicit SurfaceItem(QQuickItem *parent = nullptr)
-        : SurfaceItem(SurfaceGrid{2, 2}, parent) {}
+        : QQuickRhiItem(parent), axes_(new SurfaceAxesItem(this))
+    {
+        connect(this, &QQuickItem::widthChanged, this, &SurfaceItem::syncAxes);
+        connect(this, &QQuickItem::heightChanged, this, &SurfaceItem::syncAxes);
+        setAcceptedMouseButtons(Qt::LeftButton);
+        setSmooth(true); // Qt 合成时线性缩小超采样纹理。
+        syncTargetSize();
+        connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
+        syncPalette();
+    }
     // 创建期配置：QML 必填，组件完成后固定。
     QVariantMap configuration() const
     {
@@ -53,40 +62,22 @@ public:
         grid_ = grid;
     }
 
-    explicit SurfaceItem(SurfaceGrid grid, QQuickItem *parent = nullptr)
-        : QQuickRhiItem(parent), grid_(grid), axes_(new SurfaceAxesItem(this))
-    {
-        Q_ASSERT(grid_.rows >= 2 && grid_.columns >= 2);
-        connect(this, &SurfaceItem::viewChanged, this, &SurfaceItem::syncAxes);
-        connect(this, &QQuickItem::widthChanged, this, &SurfaceItem::syncAxes);
-        connect(this, &QQuickItem::heightChanged, this, &SurfaceItem::syncAxes);
-        setAcceptedMouseButtons(Qt::LeftButton);
-        setSmooth(true); // Qt 合成时线性缩小超采样纹理。
-        syncTargetSize();
-        connect(this, &QQuickItem::paletteChanged, this, &SurfaceItem::syncPalette);
-        syncPalette();
-    }
-    Q_INVOKABLE bool setData(const QVector<double> &values, double low, double high, quint64 sourceFrame)
+    Q_INVOKABLE bool setData(const QVector<double> &values, double low, double high)
     {
         auto next = prepareSurface(values, grid_, low, high);
         if (!next) return false; // 非有限值不进入 GPU，也不破坏上次有效显示。
         next->revision = surface_.revision + 1;
-        next->sourceFrame = sourceFrame;
         surface_ = std::move(*next);
         syncAxes();
         update();
         return true;
     }
-    const SurfaceAxes::Frame &axisFrame() const { return axes_->frame(); }
     const PreparedSurface &surface() const { return surface_; }
     const SurfaceCamera &camera() const { return camera_; }
     QColor background() const { return background_; }
     QColor foreground() const { return foreground_; }
     std::shared_ptr<SurfaceRenderStats> stats() const { return stats_; }
-    Q_INVOKABLE void resetCamera() { camera_ = {}; update(); Q_EMIT viewChanged(); }
-
-Q_SIGNALS:
-    void viewChanged();
+    Q_INVOKABLE void resetCamera() { camera_ = {}; updateView(); }
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -110,21 +101,20 @@ protected:
         const QPointF delta = event->position() - lastMouse_;
         lastMouse_ = event->position();
         camera_.rotate(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
-        update();
-        Q_EMIT viewChanged();
+        updateView();
         event->accept();
     }
     void mouseReleaseEvent(QMouseEvent *event) override { event->accept(); }
     void wheelEvent(QWheelEvent *event) override
     {
         camera_.scale(static_cast<float>(event->angleDelta().y()) / 120.0f);
-        update();
-        Q_EMIT viewChanged();
+        updateView();
         event->accept();
     }
 
 private:
     void syncAxes() { axes_->setView(camera_, surface_, size()); }
+    void updateView() { syncAxes(); update(); }
     void syncTargetSize()
     {
         // 固定缓冲尺寸使用物理像素；尺寸、宿主窗口或屏幕 DPR 改变时由 Qt 通知重算。
@@ -139,7 +129,7 @@ private:
         foreground_ = palette->property("text").value<QColor>();
         update();
     }
-    SurfaceGrid grid_;
+    SurfaceGrid grid_{2, 2};
     SurfaceAxesItem *const axes_;
     PreparedSurface surface_;
     SurfaceCamera camera_;
@@ -309,7 +299,6 @@ protected:
             const std::array<QRhiCommandBuffer::VertexInput, 2> input{{{heights_.get(), 0}, {positions_.get(), 0}}};
             commands->setVertexInput(0, static_cast<int>(input.size()), input.data(), indices_.get(), 0, QRhiCommandBuffer::IndexUInt32);
             commands->drawIndexed(indexCount_);
-            stats_->sourceFrame = surface_.sourceFrame;
             stats_->revision = surface_.revision;
         }
         commands->endPass();

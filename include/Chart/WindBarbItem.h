@@ -92,14 +92,6 @@
 // 粗线自己摊成三角形（RHI 下线宽恒按 1）。
 // ============================================================
 
-struct WindBarbConfig
-{
-    int heightBins;    // H：每列的门数（官邸给，各列相同）
-    double windowSec;  // 设计时间窗（秒）：横轴恒这么宽、锚在最新列（基类）
-    double columnSec;  // 名义列距（秒）：环长 = 1.1 × 窗 ÷ 它（QuickChartItem::kRingOverWindow），图里算一次
-    double maxHeightM; // 设计最大高度（m）= 门数 × 门距：没数据时纵轴 0～它
-};
-
 // ============================================================
 // WindBarbItem —— 图本体（自绘 item）
 // ============================================================
@@ -110,64 +102,28 @@ class WindBarbItem : public QuickChartItem
     Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
     explicit WindBarbItem(QQuickItem *parent = nullptr)
-        : WindBarbItem(WindBarbConfig{1, 1, 1, 1})
+        : WindBarbItem(QVariantMap{{"heightBins", 1}, {"windowSeconds", 1.0},
+            {"columnSeconds", 1.0}, {"maxHeight", 1.0}}, parent) {}
+
+    explicit WindBarbItem(const QVariantMap &configuration, QQuickItem *parent = nullptr)
+        : QuickChartItem(kBarbCellMinPx, kBandExp, parent)
     {
-        setParentItem(parent);
+        xAxis_.title = QStringLiteral("时间");
+        yAxis_.title = QStringLiteral("高度 (m)");
+        configure(configuration);
     }
-    // 创建期配置：QML 必填，组件完成后固定。
     QVariantMap configuration() const
     {
-        return {{"heightBins", cfg_.heightBins},
-                {"windowSeconds", cfg_.windowSec},
-                {"columnSeconds", cfg_.columnSec},
-                {"maxHeight", cfg_.maxHeightM}};
+        return {{"heightBins", heightBins_}, {"windowSeconds", timeWindowSeconds()},
+                {"columnSeconds", columnSeconds_}, {"maxHeight", maxHeightM_}};
     }
     void setConfiguration(const QVariantMap &value)
     {
-        if (isComponentComplete())
-        {
+        if (isComponentComplete()) {
             qmlWarning(this) << "Chart configuration is creation-only.";
             return;
         }
-        const WindBarbConfig cfg{value.value("heightBins").toInt(), value.value("windowSeconds").toDouble(),
-            value.value("columnSeconds").toDouble(), value.value("maxHeight").toDouble()};
-        if (cfg.heightBins < 1 || !std::isfinite(cfg.windowSec) || !std::isfinite(cfg.columnSec)
-            || !std::isfinite(cfg.maxHeightM) || cfg.windowSec <= 0 || cfg.columnSec <= 0 || cfg.maxHeightM <= 0)
-            qFatal("Invalid wind barb configuration.");
-        cfg_ = cfg;
-        maxColumns_ = static_cast<int>(std::ceil(kRingOverWindow * cfg.windowSec / cfg.columnSec));
-        initializeTimeWindow(cfg.windowSec);
-        yAxis_.lo = 0;
-        yAxis_.hi = cfg.maxHeightM;
-        time_.assign(maxColumns_, 0);
-        hMin_.assign(maxColumns_, 0);
-        hMax_.assign(maxColumns_, 0);
-        speed_.assign(static_cast<size_t>(maxColumns_) * cfg.heightBins, std::numeric_limits<float>::quiet_NaN());
-        dir_.assign(static_cast<size_t>(maxColumns_) * cfg.heightBins, 0);
-        head_ = 0;
-        count_ = 0;
-    }
-
-    // 格子政策（一根风羽的独占方块下限、档位带宽）交给基类，此后本类只问 binX / binY。
-    explicit WindBarbItem(const WindBarbConfig &cfg)
-        : QuickChartItem(kBarbCellMinPx, kBandExp, cfg.windowSec), cfg_(cfg),
-          maxColumns_(static_cast<int>(std::ceil(kRingOverWindow * cfg.windowSec / cfg.columnSec)))
-    {
-        Q_ASSERT(maxColumns_ > 0); // 列距比窗还长：常量写错了，是编程错误
-        xAxis_.title = QStringLiteral("时间"); // 区间由基类按设计窗立起
-        yAxis_.title = QStringLiteral("高度 (m)");
-        // 没数据时纵轴按**设计最大高度**占位（10-09 用户定）；数据一到纵轴只看数据（boundsY）。布局之前直写区间。
-        yAxis_.lo = 0.0;
-        yAxis_.hi = cfg_.maxHeightM;
-        // 缩放走过渡动画（基类 glideToView，三张图同一套、没有开关），用户实看后定。桶长跨档那一下风羽成对并起来，
-        // 确实是硬切；但坐标轴本身是连续滑的，绝大部分视觉变化是渐变，跨档只是其中一瞬。
-        // ⚠ 别拿「跨档是硬切」当理由去关它：整个画面一步跳过去更糟。
-        time_.assign(maxColumns_, 0.0);
-        hMin_.assign(maxColumns_, 0.0);
-        hMax_.assign(maxColumns_, 0.0);
-        speed_.assign(static_cast<size_t>(maxColumns_) * cfg_.heightBins,
-                      std::numeric_limits<float>::quiet_NaN());
-        dir_.assign(static_cast<size_t>(maxColumns_) * cfg_.heightBins, 0.0f);
+        configure(value);
     }
 
     // [主] 追加一列。height/speed/dir 长度须 ≥ H。满则覆盖最旧列。
@@ -176,7 +132,7 @@ public:
     Q_INVOKABLE void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
                       const QVector<double> &dir)
     {
-        const int H = cfg_.heightBins;
+        const int H = heightBins_;
         if (speed.size() < H || dir.size() < H || height.size() < H)
             return; // 防御：列长不足，丢弃
         // 高度必须有限、且自下而上。不满足（高度角 ≤ 0，或上游交来的是倒序）这一列就摆不到高度轴上，
@@ -223,7 +179,7 @@ private:
         if (!(hi > lo))
             return {lo, hi};
         if (count_ <= 0)
-            return {0.0, cfg_.maxHeightM};
+            return {0.0, maxHeightM_};
         return bucketedY(lowest(), highest(), hi - lo);
     }
 
@@ -232,7 +188,7 @@ private:
     // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位。
     [[nodiscard]] double fullSpanY() const override
     {
-        return count_ <= 0 ? cfg_.maxHeightM : bucketedFullSpanY(lowest(), highest());
+        return count_ <= 0 ? maxHeightM_ : bucketedFullSpanY(lowest(), highest());
     }
 
     // 环里的纵向数据范围：各列最低门里最低的、最高门里最高的。**调用前须 count_ > 0。**
@@ -298,7 +254,35 @@ private:
     // 桶的像素边长下限 = 独占正方形下限 / 占比。它与 kBandExp 一起在 ctor 里交给基类当格子政策。
     static constexpr double kBarbCellMinPx = kBarbFootprintMinPx / kBarbFill; // ≈ 32.6
 
-    WindBarbConfig cfg_;
+    void configure(const QVariantMap &value)
+    {
+        const int bins = value.value("heightBins").toInt();
+        const double window = value.value("windowSeconds").toDouble();
+        const double column = value.value("columnSeconds").toDouble();
+        const double height = value.value("maxHeight").toDouble();
+        const double capacity = std::ceil(kRingOverWindow * window / column);
+        if (bins < 1 || !std::isfinite(window) || !std::isfinite(column) || !std::isfinite(height)
+            || window <= 0 || column <= 0 || height <= 0 || !std::isfinite(capacity)
+            || capacity > std::numeric_limits<int>::max())
+            qFatal("Invalid wind barb configuration.");
+        heightBins_ = bins;
+        columnSeconds_ = column;
+        maxHeightM_ = height;
+        maxColumns_ = static_cast<int>(capacity);
+        initializeTimeWindow(window);
+        yAxis_.lo = 0;
+        yAxis_.hi = height;
+        time_.assign(maxColumns_, 0);
+        hMin_.assign(maxColumns_, 0);
+        hMax_.assign(maxColumns_, 0);
+        speed_.assign(static_cast<size_t>(maxColumns_) * bins, std::numeric_limits<float>::quiet_NaN());
+        dir_.assign(static_cast<size_t>(maxColumns_) * bins, 0);
+        head_ = 0;
+        count_ = 0;
+    }
+    int heightBins_ = 1;
+    double columnSeconds_ = 1;
+    double maxHeightM_ = 1;
     int maxColumns_; // W：环容量（列）= 1.1 × 设计窗 ÷ 名义列距，构造时算一次
 
     // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据」）。
@@ -459,7 +443,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     if (count_ == 0 || plot.isEmpty())
         return nothingToDraw();
-    const int H = cfg_.heightBins;
+    const int H = heightBins_;
 
     const double span = xAxis_.span();
     const double ySpan = yAxis_.span();

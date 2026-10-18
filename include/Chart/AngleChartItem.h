@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
+#include <limits>
 #include <cmath>
 #include <utility>
 #include <QDateTime>
@@ -40,40 +40,12 @@ class AngleChartItem : public SeriesChart
     Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
     explicit AngleChartItem(QQuickItem *parent = nullptr)
-        : AngleChartItem(std::chrono::seconds(1), std::chrono::seconds(1))
-    {
-        setParentItem(parent);
-    }
-    // 创建期配置：QML 必填，组件完成后固定。
-    QVariantMap configuration() const
-    {
-        return {{"windowSeconds", windowSeconds_},
-                {"intervalSeconds", intervalSeconds_}};
-    }
-    void setConfiguration(const QVariantMap &value)
-    {
-        if (isComponentComplete())
-        {
-            qmlWarning(this) << "Chart configuration is creation-only.";
-            return;
-        }
-        const double window = value.value("windowSeconds").toDouble();
-        const double interval = value.value("intervalSeconds").toDouble();
-        if (!std::isfinite(window) || !std::isfinite(interval) || window <= 0 || interval <= 0 || window < interval)
-            qFatal("Invalid angle chart configuration.");
-        windowSeconds_ = window;
-        intervalSeconds_ = interval;
-        kMaxPoints = static_cast<int>(std::ceil(kRingOverWindow * window / interval));
-        initializeTimeWindow(window);
-    }
+        : AngleChartItem(QVariantMap{{"windowSeconds", 1.0}, {"intervalSeconds", 1.0}}, parent) {}
 
-    // window = 图看多长（显示决定，官邸定）；interval = 回显间隔（协议事实，住宪法）。环长 = 两者之商 × 1.1，只在这儿算一次。
-    AngleChartItem(const std::chrono::milliseconds window, const std::chrono::milliseconds interval)
-        : SeriesChart(std::chrono::duration<double>(window).count()),
-          kMaxPoints(static_cast<int>(std::ceil(kRingOverWindow * static_cast<double>(window / interval)))),
-          windowSeconds_(std::chrono::duration<double>(window).count()), intervalSeconds_(std::chrono::duration<double>(interval).count())
+    // C++ 与 QML 使用同一份创建配置、同一套校验和容量计算。
+    explicit AngleChartItem(const QVariantMap &configuration, QQuickItem *parent = nullptr)
+        : SeriesChart(parent)
     {
-        Q_ASSERT(window / interval > 0); // 窗比回显间隔还短：宪法写错了，是编程错误
         static const std::array<std::pair<QString, QColor>, kCurveCount> kStyles{{
             {QStringLiteral("云台水平"), QColor(30, 144, 255)},
             {QStringLiteral("云台俯仰"), QColor(255, 100, 50)},
@@ -83,12 +55,25 @@ public:
         for (const auto &[name, color] : kStyles)
             series_.append(Series{name, color, {}});
 
-        xAxis_.title = QStringLiteral("时间"); // 区间由基类按设计窗立起（锚在出生时刻，首点一到就跟数据）
+        xAxis_.title = QStringLiteral("时间");
         yAxis_.title = QStringLiteral("角度 (°)");
         yAxis_.lo = kAngleLo;
         yAxis_.hi = kAngleHi;
         xAxis_.minSpan = kMinTimeSpan;
         yAxis_.minSpan = kMinAngleSpan;
+        configure(configuration);
+    }
+    QVariantMap configuration() const
+    {
+        return {{"windowSeconds", timeWindowSeconds()}, {"intervalSeconds", intervalSeconds_}};
+    }
+    void setConfiguration(const QVariantMap &value)
+    {
+        if (isComponentComplete()) {
+            qmlWarning(this) << "Chart configuration is creation-only.";
+            return;
+        }
+        configure(value);
     }
 
     // [主] 写入一个采样（°）。tSec = epoch 秒（横轴的视口单位）。不限频——频率由投喂方控制。
@@ -164,8 +149,22 @@ private:
     static constexpr int kCurveCount = 4;
     // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**：1.1 × 窗 ÷ 回显间隔，构造时算一次。两台云台的回显
     // 间隔差 50 倍（铭辰 10 ms → 13200 点，视强 500 ms → 264 点），一个数服不了两边；两个因子都由官邸交来。
-    int kMaxPoints;
-    double windowSeconds_, intervalSeconds_;
+    void configure(const QVariantMap &value)
+    {
+        const double window = value.value("windowSeconds").toDouble();
+        const double interval = value.value("intervalSeconds").toDouble();
+        const double capacity = std::ceil(kRingOverWindow * window / interval);
+        if (!std::isfinite(window) || !std::isfinite(interval) || window <= 0 || interval <= 0
+            || window < interval || !std::isfinite(capacity) || capacity > std::numeric_limits<int>::max())
+            qFatal("Invalid angle chart configuration.");
+        intervalSeconds_ = interval;
+        kMaxPoints = static_cast<int>(capacity);
+        initializeTimeWindow(window);
+    }
+    const QList<Series> &series() const override { return series_; }
+    QList<Series> series_;
+    int kMaxPoints = 0;
+    double intervalSeconds_ = 0;
 
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;

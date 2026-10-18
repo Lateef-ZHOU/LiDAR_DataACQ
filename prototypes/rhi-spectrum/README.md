@@ -19,11 +19,13 @@
 | `include/Chart/Surface/SurfaceChart.qml` | 唯一控制器；原生 var 保存最新 QVector<double>，持 Z 范围/dirty/可见性门控；创建 SurfaceItem，只在数据或范围改变且可见时提交 |
 | `SurfaceView.qml` | 主程序的画布与 Z 控件、复位、提示；无颜色图和 X/Y 控件 |
 | `SurfaceData.h` | 绘制层纯数值准备：按固定尺寸解释列表、补零、求自动范围或钳值、归一化 |
-| `SurfaceItem.h` | 显示入口 setData(values, low, high, sourceFrame)，持已准备快照、相机和注记；renderer 同步、上传、绘制与资源恢复 |
+| `SurfaceItem.h` | 显示入口 setData(values, low, high)，持已准备快照、相机和注记；renderer 同步、上传、绘制与资源恢复 |
 | `SurfaceAxes.h` | 根据相机统一选边与绕轴姿态，生成三维 Scene，再投影/避让成 Frame；绘制只消费 Frame |
 | `DemoSource.h` / `Main.qml` | 独立程序的合成源和试用界面，不是生产模块的一部分 |
 
 QML `SurfaceChart` 的 required 属性 rows/columns/maxPower 在创建时传入。设备将 worker 信号转到 GUI 线程，由页面调用 `updateSpectrum(values)`；`setRange(low, high)` 成对更新 Z 范围，`resetCamera()` 无参转给绘图器。原谱经过 QML 原生序列包装，var 只持有与转发，不转 JS 普通数组、不索引或改写；QVector 隐式共享，不套智能指针。
+
+创建接口整理（2026-10-18）：显示版本只由 C++ 快照维护，QML 不保存镜像准备计数；输入接口不再接收诊断帧号。验收工具读取真实显示快照/量程和 GPU 版本，并在工具侧访问坐标排版。生产接口保留渲染同步需要的只读口与实际使用的性能观测口。
 
 绘图器注册为 QML 类型，以 required `configuration` 交入固定行列；组件完成后拒绝重新配置。鼠标旋转和滚轮缩放仍由 C++ 监听。原谱只有 QML 控制器保存，SurfaceItem 只留处理后的 float 高度、显示范围及 GPU 资源；不取回原谱、不留回调。
 
@@ -50,3 +52,5 @@ X 为频点下标，Y 为距离门下标，末端都是维度−1；Z 文字是�
 上次集成（2026-10-17）五种行列组合各 114 项、共 570 项通过；每组继续覆盖 3024 种布局和 1176 种带 Roll 的测试投影，产品相机仍无 Roll。原型 /W4 与自身 qmllint 零诊断。
 
 历史外观验收证据分别在 rhi-double-height、rhi-ssaa、rhi-axis-heads；历史性能比较在 aa-comparison。它们描述各自当时版本，不冒充当前完整主程序性能。没有真实硬件谱、长期运行、实际跨屏 DPI 移动或强制设备丢失验证；正常 releaseResources 不是显卡故障测试。
+
+2026-10-18 接口整理回归：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/chart-cleanup-2026-10-18/`。主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏 stderr 与基线逐字节一致。独立 450×200 原型 114 项、在线探针 78 项全部通过；新增非整倍数时间窗下原生/QML 创建一致性和复位接口范围检查。三轴文字、相机操作不重传、2D 隐藏历史与联动、Surface 隐藏恢复、所有型号页面及 Workbench 生命周期均通过，已查看本次 2D/3D 截图。两个 double 待办及其数据链实现保持不变。未重做硬件联调、长期运行或多屏 DPI 验证。

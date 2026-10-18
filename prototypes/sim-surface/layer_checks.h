@@ -12,6 +12,35 @@ template<class Check>
 void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &card,
                       SimGimbalDevice &gimbal, QObject &charts, Check check)
 {
+    auto *qmlAngle = window.findChild<AngleChartItem *>("configurationAngle");
+    auto *qmlBarb = window.findChild<WindBarbItem *>("configurationBarb");
+    check("configuration fixtures created through QML", qmlAngle && qmlBarb);
+    if (!qmlAngle || !qmlBarb) return;
+    AngleChartItem nativeAngle(qmlAngle->configuration());
+    WindBarbItem nativeBarb(qmlBarb->configuration());
+    nativeAngle.setSize(qmlAngle->size());
+    nativeBarb.setSize(qmlBarb->size());
+    const double configTime = QDateTime::currentMSecsSinceEpoch() / 1000.0 + 10;
+    for (int k = 0; k < 7; ++k) {
+        nativeAngle.append(configTime + k * 3, k, k, k, k);
+        qmlAngle->append(configTime + k * 3, k, k, k, k);
+        const QVector<double> heights{1000.0 - k * 100, 1001.0 - k * 100};
+        nativeBarb.appendColumn(configTime + k * 3, heights, {10, 10}, {270, 270});
+        qmlBarb->appendColumn(configTime + k * 3, heights, {10, 10}, {270, 270});
+    }
+    nativeAngle.applyHover(configTime);
+    qmlAngle->applyHover(configTime);
+    // ceil(1.1 * 14 / 3) = 6；七次输入仅挤走第一点。
+    check("fractional window ratio retains six samples in both creation paths",
+        nativeAngle.hover() && qmlAngle->hover()
+        && nativeAngle.hover()->at == configTime + 3 && qmlAngle->hover()->at == configTime + 3);
+    check("native and QML wind history use the same configuration and bounds",
+        nativeBarb.configuration() == qmlBarb->configuration()
+        && nativeBarb.xAxis().lo == qmlBarb->xAxis().lo && nativeBarb.xAxis().hi == qmlBarb->xAxis().hi
+        && nativeBarb.yAxis().lo == qmlBarb->yAxis().lo && nativeBarb.yAxis().hi == qmlBarb->yAxis().hi);
+    check("2D reset remains internal rather than a QML method",
+        qmlAngle->metaObject()->indexOfMethod("resetView()") < 0);
+
     auto *root = qobject_cast<QQuickItem *>(&charts);
     auto *wind = visualItems<Wind2DItem>(root, "windSpeed").value(0);
     auto *cnr = visualItems<Wind2DItem>(root, "cnr").value(0);

@@ -27,15 +27,15 @@
 
 当前实现与验证记录见 [共享绘图库](../../prototypes/rhi-spectrum/README.md) 和 [在线探针](../../prototypes/sim-surface/README.md)。硬件实采、长期运行、多屏 DPI 和强制设备丢失仍按上面的边界保留，未冒充本轮已测。
 
-### 分层复查停点（2026-10-18，只检查，未改实现）
+### 分层复查后的整理（2026-10-18 用户定）
 
-用户确认本次主程序效果正常，要求先核对接口、重复状态与旧接线。以下依据 `b1e4bb3` 的静态检查，不代替新的运行验证。
+用户授权按复查结果整理绘图库；两个 double 相关待办暂不实施。
 
-- **数据归属符合裁定**：2D 点列/环形历史只在绘图器；SurfaceChart.qml 独持原谱与请求 Z 范围，SurfaceItem 只有处理后的 float 高度和实际显示范围。原谱与显示快照、自动量程请求与实际轴范围不是重复事实。渲染线程按同步点共享 float 快照，GPU 缓冲与坐标排版缓存有独立用途；坐标层不存高度数组。
-- **可收敛的初始化**：2D 类的带参 C++ 构造与 QML configuration setter 重复初始化；角度图/风羽图在派生层和 QuickChartItem 各存设计窗。角度图两入口还分别采用整数时长除法与 double 除法计算容量，非整倍数配置可能不同。现有设备走 QML 配置；本机角度/风羽探针仍使用带参构造，不能把它们直接当死代码删。
-- **诊断接口尚可收口**：SurfaceChart 的 prepared 计数与 PreparedSurface::revision 同步递增；sourceFrame、axisFrame、渲染统计用于原型和验收，并非业务所需。诊断功能有调用者，应独立梳理后再决定如何收口，不能删除上传判断所用的 revision。QuickChartItem::resetView 只有内部双击调用，当前仓库没有 QML 调用，其 Q_INVOKABLE 暴露可撤。
-- **转发各有职责**：worker → device 信号完成线程交接及时间表示转换；SurfaceView → SurfaceChart、Wind2DView → 两个面板只隔离 UI 装配，不持第二份输入。没发现需要再删除的一层 C++ 图表控制器或原谱缓存。
-- **旧实现已删，注释仍有尾巴**：生产源码/构建未见 ChartHolder、SurfaceViewport、chartItems、旧控制器或 VTK 可执行引用；DAQDevice.h 与 Workbench.qml 还说“借出/摘还”，CMakeLists.txt 目录说明仍把每张 2D 图写成“.h + .qml”。本轮按要求只记录，不改这些源码注释。另见下方既有 protected 封装差异；SeriesChart::series_ 也属当前 protected 可变数据。
+- 创建配置统一 QVariantMap；角度/风羽的 C++ 构造与 QML 设置共用校验和初始化，容量统一使用浮点除法。设计窗仅保留在基类；删除无人使用的 Wind2D/Surface 带参构造与 WindBarbConfig。
+- 时间锚、悬停方向/轴侧收为私有；折线数据归具体绘图器，基类只读。2D resetView 收为内部双击操作。Surface 不再用只供自身连接的 viewChanged 信号。
+- 删除 QML 重复准备计数和生产接口的 sourceFrame；快照 revision 继续决定是否上传。探针直接比较期望高度/量程及 GPU 版本；排版读取移到测试工具，不在 SurfaceItem 暴露。接收计数和性能统计仍有原型/验收调用者，保留。
+- 保留具有线程交接/时间转换职责的设备信号和只负责 UI 装配的 QML 转发。清理借出/摘还及每张 2D 图必须配 QML 的旧注释，不改变数据链与外观策略。
+- 新增非整倍数时间窗回归，核对原生构造与 QML 创建保留相同历史；其余沿既有图表与设备验证入口执行，本次 Release /W4、69 个单头、既有 lint/离屏基线均通过，独立原型 114 项、在线探针 78 项通过，见共享绘图库和在线探针说明。
 
 ## 已搁置的功能
 
@@ -91,7 +91,6 @@ AcqSaver 将接收两个目录和两个开关，路径加设备层；半截文�
 
 ## 迁移发现的待核对差异
 
-- QuickChartItem 现码除了两根轴，还有 `lastX_`、`hoverOnY_`、`yOnRight_` 为 protected 可变数据；旧例外只写两根轴。需要在碰到该模块时核对裁定与封装，不趁迁移改行为或扩张例外。
 - 原单头生成器使用 /W3，主程序 Release 是 /W4；原“四件套零警告”不能简写成所有目标都已以 /W4 检查。迁移保留工具行为并明确口径，是否统一待后续维护决定。
 - 文档生成脚本是历史模板填充器，部分版本/示例文案可能落后于最后代码。重生成前核对输入与版本，不能把语法通过视为正文正确。
 

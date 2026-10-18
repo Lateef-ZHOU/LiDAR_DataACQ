@@ -81,7 +81,7 @@ ApplicationWindow {
             Button { text: pages.currentIndex === 0 ? "隐藏谱图" : "恢复谱图"; onClicked: pages.currentIndex = 1 - pages.currentIndex }
             Button { text: "复位视角"; onClicked: root.control.resetCamera() }
             Item { Layout.fillWidth: true }
-            Label { text: "已接收 " + root.control.receivedCount + " 帧 / 已准备 " + root.control.preparedCount + " 次"; color: "#99b0c9" }
+            Label { text: "已接收 " + root.control.receivedCount + " 帧"; color: "#99b0c9" }
         }
         Label { text: "左键拖动旋转 · 滚轮缩放 · Z 超出量程时钳成平面 · 原始谱不变"; color: "#99b0c9" }
     }

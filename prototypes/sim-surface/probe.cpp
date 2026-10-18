@@ -116,7 +116,7 @@ int main(int argc, char **argv)
           && controller->raw().constData() == acquired.constData());
     bar->setProperty("currentIndex", 0);
     check("tab return presents latest live frame once", ready() && controller->preparedCount() == hiddenPrepared + 1
-          && stats->sourceFrame == controller->receivedCount());
+          && controller->latestIsPresented());
     bool exact = acquired.size() == surface->surface().heights.size();
     for (qsizetype i = 0; exact && i < acquired.size(); ++i)
         exact = surface->surface().heights[i] == static_cast<float>((std::clamp(acquired[i], 30.0, 1000.0) - 30.0) / 970.0);
@@ -153,7 +153,7 @@ int main(int argc, char **argv)
               controller->preparedCount() == prepared && stats->uploads == uploaded);
         window->showNormal();
         check("window restore presents newest frame once", QTest::qWaitForWindowExposed(window) && ready()
-              && controller->preparedCount() == prepared + 1 && stats->sourceFrame == controller->receivedCount());
+              && controller->preparedCount() == prepared + 1 && controller->latestIsPresented());
     }
 
     // 连续更新复用本次实收谱，完整经过生产页面和可见性门控。
@@ -247,8 +247,8 @@ int main(int argc, char **argv)
             tabBar->setProperty("currentIndex", tabs[i]);
             const auto status = panel->stats();
             check(qPrintable(QString("hardware page %1 %2x%3 renders actual max range").arg(properties[i]).arg(shape.rows).arg(shape.columns)),
-                QTest::qWaitFor([&] { return status->draws > 0 && status->sourceFrame == chart->receivedCount(); }, 5000)
-                && panel->surface().zMax == chart->valMax() && panel->axisFrame().scales.size() == 3);
+                QTest::qWaitFor([&] { return status->draws > 0 && chart->latestIsPresented(); }, 5000)
+                && panel->surface().zMax == chart->valMax() && surfaceAxisFrame(panel).scales.size() == 3);
         }
         delete page;
         hardwareWindow.hide();

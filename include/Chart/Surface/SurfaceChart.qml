@@ -11,7 +11,6 @@ Item {
     readonly property real valLo: state.low
     readonly property real valHi: state.high
     readonly property int receivedCount: state.received
-    readonly property int preparedCount: state.prepared
     readonly property bool presenting: visible && Window.window !== null
         && Window.window.visible && Window.window.visibility !== Window.Minimized
     QtObject {
@@ -22,7 +21,6 @@ Item {
         property real low: 0
         property real high: 0
         property int received: 0
-        property int prepared: 0
         property bool dirty: true
         property bool ready: false
     }
@@ -47,8 +45,7 @@ Item {
     function presentLatest() {
         if (!state.ready || !presenting || !state.dirty)
             return
-        if (surface.setData(state.raw, state.low, state.high, state.received))
-            state.prepared += 1
+        surface.setData(state.raw, state.low, state.high)
         state.dirty = false
     }
     // 相机只使用现有显示数据；鼠标旋转、滚轮缩放也都由 SurfaceItem 处理。

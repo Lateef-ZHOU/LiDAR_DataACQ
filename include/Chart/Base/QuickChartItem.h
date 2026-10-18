@@ -248,19 +248,11 @@ public:
 
     // cellMinPx / bandExp = **本图一个格子的像素政策**（见 binX）。子类出生时就定死，此后不改，
     // 所以走构造函数当 const 成员。
-    // windowSec = **横轴的设计窗**（秒）：横轴是时间的图交它，界恒 = 锚往前一个窗宽（见 boundsX），出生就按它立起横轴；
-    // 横轴不是时间的图交 0，并自己覆写 boundsX / fullSpanX。
-    explicit QuickChartItem(const double cellMinPx, const int bandExp, const double windowSec, QQuickItem *parent = nullptr)
+    // 时间窗由创建配置交入；横轴不是时间的图自己覆写 boundsX / fullSpanX。
+    explicit QuickChartItem(const double cellMinPx, const int bandExp, QQuickItem *parent = nullptr)
         : QQuickItem(parent), cellMinPx_(cellMinPx > 0.0 ? cellMinPx : 1.0), bandExp_(bandExp > 0 ? bandExp : 1),
-          windowSec_(windowSec > 0.0 ? windowSec : 0.0), lastX_(QDateTime::currentMSecsSinceEpoch() / 1000.0)
+          lastX_(QDateTime::currentMSecsSinceEpoch() / 1000.0)
     {
-        if (windowSec_ > 0.0)
-        {
-            // **布局之前直写区间**：此刻还没有绘图区，走不了 reconcile 那条；有了绘图区第一次重钳就按同一个窗外扩到整桶。
-            const auto [lo, hi] = windowX();
-            xAxis_.lo = lo;
-            xAxis_.hi = hi;
-        }
         setFlag(ItemHasContents, true);
         setAcceptHoverEvents(true);
         setAcceptedMouseButtons(Qt::LeftButton); // 双击复位要它；滚轮的投递也走这道闸
@@ -301,8 +293,9 @@ public:
         refresh();
     }
 
-    // [主] 视图复位：两轴交还给数据，重新跟随。双击触发。
-    Q_INVOKABLE void resetView()
+private:
+    // [主] 双击复位：两轴交还给数据，重新跟随。
+    void resetView()
     {
         ChartAxis tx = xAxis_;
         ChartAxis ty = yAxis_;
@@ -310,6 +303,7 @@ public:
         showView(tx, ty); // 跟随态下钳位会把两轴贴到界上
     }
 
+public:
     // 子类往文字层补自己的字（图例之类）。plot = 绘图区。与几何层的 drawMarks 对称：
     // 一个吐顶点、一个吐字。**公开是因为调用者 ChartLabelLayer 是另一个对象**——protected 够不着，
     // 而本仓库不开 friend。
@@ -369,8 +363,14 @@ protected:
     const int bandExp_;
     // 横轴的设计窗（秒）：横轴是时间的图的界恒 = 锚往前这么宽（见 boundsX）；0 = 横轴不是时间（剖面图）。出生即定。
 private:
-    double windowSec_;
+    double windowSec_ = 0.0;
 protected:
+    [[nodiscard]] double timeWindowSeconds() const { return windowSec_; }
+    void initializeInteraction(bool hoverOnY, bool yOnRight)
+    {
+        hoverOnY_ = hoverOnY;
+        yOnRight_ = yOnRight;
+    }
     // QML 在组件完成前交入设计窗；运行后不再改变配置。
     void initializeTimeWindow(double seconds)
     {
@@ -382,11 +382,13 @@ protected:
             xAxis_.hi = hi;
         }
     }
+private:
     // 横轴的锚（epoch 秒）：出生那一刻读一次墙钟立起来，此后只随数据走（noteLastX）；本类读钟的唯一处。
     double lastX_;
 
     bool hoverOnY_ = false; // true: 悬停吸附在纵轴上、画横线（剖面图这么用）
     bool yOnRight_ = false; // true: 纵轴刻度文字与标题画在右侧（并排两块图镜像摆放）
+protected:
 
     // 「≥ need 的最小 2^(bandExp_·k)」，k 可以是负数。need 非正或非有限时交 1。
     // **不设下限 1**：有的轴 1 以下没意义（单位不可再分的格子），有的轴却非分到 1 以下不可

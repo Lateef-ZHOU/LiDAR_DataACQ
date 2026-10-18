@@ -58,7 +58,7 @@ find_package(OpenMP REQUIRED)
 # 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 图（脑 .h + 脸 .qml）与两个摆放壳
+#     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 绘图器、双剖面装配与图表标签页
 #     Controls/   没有 C++ 脑的公共壳（输入框一族 / 布局壳）+ Quick Controls 的样式文件
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
 #     Task/       采集任务对象与它的计划

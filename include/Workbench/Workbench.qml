@@ -116,7 +116,7 @@ ApplicationWindow {
 
         // ══ 页面栈：每页一个 Loader，**全部常驻** ════════════════════════════
         // 不用 `active: index === currentPage` 之类的按需加载：切走就卸，等于把那台设备的
-        // 图表（含 绘图资源）拆了重搭，而且借出去的 item 要反复摘还。页面留着最省心。
+        // 图表历史与绘图资源拆了重搭。页面常驻以保留历史和视角。
         StackLayout {
             id: stack
             Layout.fillWidth: true

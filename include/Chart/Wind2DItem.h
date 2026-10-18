@@ -38,7 +38,7 @@
 // （见 ticksY / hoverProbe）。这只对斜距成立：门 → 斜距不随束的朝向变，所以每一帧都落在同一套
 // 门格上。风羽图的纵轴是高度，每列的网格随那一轮的高度角变，走不了门格。
 //
-// **数据递交零搬运**：纵向位置出生即定（ctor 里算一次），每帧原地只写值那一列。
+// 纵向位置由创建配置确定；每帧将输入值写入绘图点列，不另存原始列表。
 // ============================================================
 
 // ============================================================
@@ -50,10 +50,11 @@ class Wind2DItem : public SeriesChart
     QML_ELEMENT
     Q_PROPERTY(QVariantMap configuration READ configuration WRITE setConfiguration REQUIRED)
 public:
-    explicit Wind2DItem(QQuickItem *parent = nullptr)
-        : Wind2DItem({}, {}, Qt::white, 1, 1, false, 0, 1)
+    explicit Wind2DItem(QQuickItem *parent = nullptr) : SeriesChart(parent)
     {
-        setParentItem(parent);
+        yAxis_.title = QStringLiteral("斜距 (m)");
+        initializeInteraction(true, false);
+        series_.append(Series{});
     }
     // 创建期配置：QML 必填，组件完成后固定。
     QVariantMap configuration() const
@@ -65,7 +66,7 @@ public:
                 {"name", series_[0].name},
                 {"title", xAxis_.title},
                 {"color", series_[0].color},
-                {"rightAxis", yOnRight_}};
+                {"rightAxis", yOnRight()}};
     }
     void setConfiguration(const QVariantMap &value)
     {
@@ -83,7 +84,7 @@ public:
         distPerBin_ = spacing;
         valLo_ = low;
         valHi_ = high;
-        yOnRight_ = value.value("rightAxis").toBool();
+        initializeInteraction(true, value.value("rightAxis").toBool());
         series_[0].name = value.value("name").toString();
         series_[0].color = value.value("color").value<QColor>();
         xAxis_.title = value.value("title").toString();
@@ -95,34 +96,6 @@ public:
         xAxis_.hi = high;
         yAxis_.lo = 0;
         yAxis_.hi = rows;
-    }
-
-    // name = 曲线名（悬停读数里用），valueTitle = 横轴标题，yOnRight = 纵轴文字画在右侧，
-    // valLo/valHi = 值轴量程（风速或 CNR，来自型号宪法——不可推导，只能传）。
-    // **斜距轴的量程不传**：它由门数与门距推得，本类自己就知道；传进来就是给同一个数开第二本账。
-    Wind2DItem(const QString &name, const QString &valueTitle, const QColor &color, const int rowCount,
-                const double distPerBin, const bool yOnRight, const int valLo, const int valHi)
-        : SeriesChart(0.0), // 横轴是量程不是时间：设计窗交 0，两根轴的界都自己覆写（见下）
-          rowCount_(rowCount), distPerBin_(distPerBin > 0.0 ? distPerBin : 1.0), valLo_(valLo), valHi_(valHi)
-    {
-        hoverOnY_ = true; // 吸附在斜距轴上、画横线
-        yOnRight_ = yOnRight;
-        xAxis_.title = valueTitle;
-        yAxis_.title = QStringLiteral("斜距 (m)");
-
-        // 纵向位置只在此算一次；此后每帧只改 x（见 setData）。视口单位是门格：第 k 门的点在格心 k+½。
-        QList<QPointF> points;
-        points.reserve(rowCount_);
-        for (int k = 0; k < rowCount_; ++k)
-            points.append(QPointF(0.0, k + 0.5));
-        series_.append(Series{name, color, std::move(points)});
-
-        // 出生即是完整可画的状态（布局之前直写区间：此刻还没有绘图区，走不了 reconcile）。
-        // 两根轴的界都恒定（见 boundsX / boundsY），这里摆的就是它们。
-        xAxis_.lo = valLo_;
-        xAxis_.hi = valHi_;
-        yAxis_.lo = 0.0;
-        yAxis_.hi = rowCount_; // 门格：rowCount 个格子
     }
 
     // [主] 一帧数据到达：**原地只写值那一列**。
@@ -180,8 +153,10 @@ protected:
     }
 
 private:
-    int rowCount_;
-    double distPerBin_;
-    int valLo_; // 值轴量程（型号宪法给的），界恒等于它
-    int valHi_;
+    const QList<Series> &series() const override { return series_; }
+    QList<Series> series_;
+    int rowCount_ = 1;
+    double distPerBin_ = 1;
+    int valLo_ = 0; // 值轴量程（型号宪法给的），界恒等于它
+    int valHi_ = 1;
 };

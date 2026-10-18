@@ -144,8 +144,10 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 - worker 的谱信号、RadialWind/GaussFit 与 AcqSaver 入口统一 double 列表，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议、反演公式与 uint64 文件格式不改。
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
+- 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
+- 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
 - worker 数据经设备 QObject 排队转到 GUI 线程再交 QML；风廓线 QDateTime 在该出口转 epoch 秒。云台 `anglesReady` 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 `publishTruth()` 从当前业务场景快照补发首列，沿用场景生成时刻，不增设绘图输入缓存。
-- `SurfaceItem::setData(values, low, high, sourceFrame)` 是绘制入口。固定行列解释行主序：短帧补零、空帧全零、超长只取前 N 项；原谱不变。两端相等（包括非零相等）表示不钳并从参与显示的值求范围；常量正谱用 [0,value]、常量负谱用 [value,0]，全零用 [0,1] 防退化。非有限数据或无法表示的跨度拒绝本次显示，保留旧图。double 钳值/归一化后才转 GPU float。只在原谱或范围变化时准备高度；相机重绘不再计算高度。
+- `SurfaceItem::setData(values, low, high)` 是绘制入口。固定行列解释行主序：短帧补零、空帧全零、超长只取前 N 项；原谱不变。两端相等（包括非零相等）表示不钳并从参与显示的值求范围；常量正谱用 [0,value]、常量负谱用 [value,0]，全零用 [0,1] 防退化。非有限数据或无法表示的跨度拒绝本次显示，保留旧图。double 钳值/归一化后才转 GPU float。只在原谱或范围变化时准备高度；相机重绘不再计算高度。
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；快照只含钳值/归一化后的 QVector<float> 高度、实际 Z 范围、网格与版本，**不保存原始 QVector<double>，也不保留输入引用或回调**。renderer 同步这份显示快照并上传 GPU，不接触原谱。因钳值信息不可逆，修改 Z 范围需由控制器重新提交原谱；旋转/缩放/resetCamera 只改相机并重绘，不调用 prepareSurface，也不更新高度版本。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
 - 网格与坐标轴同读 palette.text；世界尺寸 2×2×1.4。较长水平边约十格，以行列数和世界长度换算至少一格的整数步长，零点对齐，不随视角跳档。曲面 shader 同次计算网线，无额外线几何或共面深度冲突。固定 SSAA 宽高各 2 倍物理像素，Qt 线性缩小；按实际目标/输出比例将导数换回最终像素，保持线宽和过密淡出。尺寸/所属窗口/DPR 变化共用一个更新机制。
