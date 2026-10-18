@@ -25,7 +25,7 @@
 | 场景史、到点回看、最终统一饱和 | 同上；旧单快照/曝光留空说明被后续实现取代 |
 | 主线显式连接，精简版自动连接 | 两分支 Sim 设备、DeviceHub 与晚间版本记录；不能只读同一天较早笔记 |
 | 时间窗与动画 | `Chart/Base/QuickChartItem.h`；此刻锚、数据范围窗、惯性等旧尝试不进入新契约 |
-| protected 例外不完整 | QuickChartItem 声明区与旧例外说明；DAQCollector 的 buf_ 和 frameTime_ 有明确共同例外注释 |
+| protected 例外不完整 | 迁移时核对 QuickChartItem 两轴与 DAQCollector 的缓冲/帧时刻；2026-10-18 解析前移已删除族基缓冲例外，仅保留帧时刻，现行规则见 working-agreements |
 | 实际编译与验证边界 | CMakeLists 的 /W4；工具 hc/gen.py 的 /W3；自主管理资料目录 verification.json |
 | 未落地的标定选点评分 | `SiteCalibration.h` 与几何笔记 10-02 晚段落；现码没有 H 评分函数 |
 

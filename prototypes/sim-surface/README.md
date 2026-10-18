@@ -21,7 +21,7 @@
 
 探针编译真实设备和 QML 页面，检查：
 
-- 国实 HOM/CDL、两种国耀及虚拟卡解包的 double 精确值、亚频点小数谱反演、既有 uint64 文件的字节兼容。
+- 国实 HOM/CDL、两种国耀及虚拟卡 Collector 解析的 double 精确值、worker 共享同一谱数组、亚频点小数谱反演、既有 uint64 文件的字节兼容。
 - 在线虚拟卡产谱、Direct3D11 后端、钳值平顶、原谱保持不变与实际画面像素。
 - 切到 2D 页时原谱继续接收、停止准备和上传；恢复、窗口隐藏和最小化后只提交最新帧一次。
 - 100 ms / 16 ms 节拍各重放 120 帧，经过真实 QML 门控；检查最新帧呈现和空闲不自激。
@@ -48,3 +48,5 @@
 2026-10-18 任务日志源回归：在线 105 项通过，其中 27 项日志检查。真实 TaskPage.qml 经只读 task.logSource 直接监听 AcqTask；TaskPage 的日志信号和转发已移除。新增检查覆盖任务页实例化、任务操作日志只到一次、页面校验与角度/时间/保存设置日志使用同一来源、销毁 QML 页后 C++ 任务仍可用，以及排队消息遇到 AcqTask 先销毁。原有 Handle、QML 历史缓存和 Workbench 生命周期检查也通过，运行 stderr 仅有 PASS。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-log-source/sim-surface/`。
 
 2026-10-18 类型化 Collector 回归：在线 105 项全部通过，stderr 仅有 PASS。两种国耀分别使用具体 Device/Collector/Worker，解码检查直接给 worker 只读 Collector；国实、国耀、虚拟卡的 double 数值、旧 uint64 文件字节、所有型号页面、真实虚拟采集及 Workbench 创建/销毁继续通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/typed-collector/sim-surface/`。本轮不改绘图算法、解包位置或文件格式；多卡失败/取消保留帧及看门狗交错另由设备专项探针验证。
+
+2026-10-18 解析前移回归：在线 110 项全部通过，构建零警告，运行 stderr 仅有 PASS。新增未完成国实帧不发谱，以及 HOM/CDL、国耀两规格、虚拟卡的 worker 输出直接共享 Collector double 数组；数值检查使用 const 访问，避免测试自身触发分离。旧 uint64 文件逐字节兼容、实际虚拟采集、QML 图表/日志与全部页面生命周期保持通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/collector-double/sim-surface/`；解析边界和收包开销另见 [Collector 测试](../../tests/collector-data/README.md)。Handle 字节输入、模拟量化和绘图算法未变，本轮不重做外观审美比较或硬件实测。

@@ -1,7 +1,10 @@
 #pragma once
+#include <algorithm>
 #include <QByteArray>
 #include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
+#include <QVector>
+#include <QtEndian>
 #include <QtGlobal> // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
 
 #include "Device/DAQ/DAQCollector.h" // DAQCollector（族收集器基）+ toQDateTime
@@ -69,23 +72,26 @@ namespace HfnlConfig {
     static constexpr int plt2dWsMax = 60;
 } // namespace HfnlConfig
 
-// ── HfnlCollector：**一次 run 的全部**——参数 + 命令 + 时限 + 攒料判齐 + 造下一只 ────────
-//
-// **两区分明**（最要紧的一条，由 const 兑现；见 RunBase.h 的 Collector 类注）：
-//   · 指示区（const）= 本次 run 的参数：累积时间（时限的唯一来源）。出生即定，多线程只读——
-//     `makeSelf() const` 只读它，故主线程换斗可以与收包线程进料并发。
-//   · 收集区（非 const）= [仅收包线程] 料斗与帧时刻。
-//
-// 料斗住在斗里（本型号无跨包状态成员）：空斗 = 该从头收（新尝试天生空斗），构造期 reserve 一次
-// 备齐；换斗即换料斗，上一轮残留脏不到下一轮。上轮残包若仍在路上会喂进新斗，判齐对此的鲁棒性
-// 系本官邸内政 [首建观察点；根治见 buildStop 的 TODO]。
+struct HfnlFrame
+{
+    QVector<double> hom;
+    QVector<double> cdl;
+};
+
+// 一次尝试预分配两路 double；收包线程按全帧元素位置直接解码，不保存整帧字节。
+// makeSelf 只读不可变参数与上下文，与收包写数组互不干涉。无包序协议，残包问题见 buildStop。
 class HfnlCollector final : public DAQCollector
 {
 public:
-    explicit HfnlCollector(const int accumSec, DAQContext context = {}) : DAQCollector(std::move(context)), accumSec_(accumSec)
+    explicit HfnlCollector(const int accumSec, DAQContext context = {})
+        : DAQCollector(std::move(context)), accumSec_(accumSec),
+          frame_{QVector<double>(HfnlConfig::homSpecElement), QVector<double>(HfnlConfig::cdlSpecElement)} {}
+
+    // 仅完整帧可读；引用随 Collector 存活，按值复制其中数组仍是隐式共享。
+    [[nodiscard]] const HfnlFrame &constFrame() const
     {
-        // 料斗容量构造期一次备齐：斗是 per-attempt 的，**构造本身就是"这轮从头收"**。
-        buf_.reserve(HfnlConfig::allSpecByte);
+        static const HfnlFrame empty;
+        return settled() ? frame_ : empty;
     }
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律：同参数同输出）──
@@ -104,7 +110,7 @@ public:
         return std::make_shared<HfnlCollector>(accumSec_, context());
     }
 
-    [[nodiscard]] bool settled() const override { return buf_.size() >= HfnlConfig::allSpecByte; }
+    [[nodiscard]] bool settled() const override { return received_ == HfnlConfig::homSpecElement + HfnlConfig::cdlSpecElement; }
 
     // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
     // **帧时刻盖在首包，用的是首包的到料时刻**（用户定），而不是"判齐那一拍现读系统时间"——后者
@@ -113,7 +119,7 @@ public:
     //     全算了进去；而 `at` 是网卡驱动在收包中断里盖的章，是本链路最靠前的一份观测。
     //   · **偏在帧内**：收到首包时，这一帧在设备侧**早已成形**——末包只是把它搬完。
     //   判据：**每份观测都只会比事件晚，那就取最早的那一份。**
-    // 代价明码：若首包丢了，本帧压根凑不齐（buf_ 长度判齐），章的有无不影响任何结论。
+    // 代价明码：缺包会使元素数不足；无包序协议本身不能识别后来的残包。
     // **frameTime 不能交给协程生成**（对照 sessionTime）：sessionTime 是编排层的**决定**（"这轮会话
     // 从此刻算起"），任何线程任何时刻定都对；frameTime 是**测量**（"这一帧在 T 开始"），有唯一
     // 正确值，只有 worker 在收到首包那一拍知道。协程恢复在跨线程队列投递之后，那时读表量到的是
@@ -121,9 +127,35 @@ public:
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
     void onFeed(const QByteArray &raw, const RxTime at) override
     {
-        if (buf_.isEmpty())
-            frameTime_ = toQDateTime(at); // **首包盖章**：见本函数上方的注
-        buf_.append(raw);
+        constexpr int total = HfnlConfig::homSpecElement + HfnlConfig::cdlSpecElement;
+        // 硬件保证元素不跨包；非法长度整包拒收，不缓存半个元素，也不部分接收超长包。
+        if (raw.isEmpty() || raw.size() % HfnlConfig::elementByte != 0
+            || raw.size() > (total - received_) * HfnlConfig::elementByte)
+            return;
+        if (received_ == 0)
+            frameTime_ = toQDateTime(at);
+        const int n = static_cast<int>(raw.size() / HfnlConfig::elementByte);
+        const int homCount = std::min(n, std::max(0, HfnlConfig::homSpecElement - received_));
+        const char *const bytes = raw.constData();
+        if (homCount > 0)
+        {
+            double *const out = frame_.hom.data() + received_;
+            for (int i = 0; i < homCount; ++i)
+            {
+                const quint64 word = qFromBigEndian<quint64>(bytes + i * HfnlConfig::elementByte);
+                // 21 位有符号 I/Q；先用整数平方求和，再精确转 double。
+                const qint64 re = static_cast<qint64>(((word >> 21) & 0x1FFFFFULL) ^ 0x100000ULL) - 0x100000;
+                const qint64 im = static_cast<qint64>((word & 0x1FFFFFULL) ^ 0x100000ULL) - 0x100000;
+                out[i] = static_cast<double>(re * re + im * im);
+            }
+        }
+        if (homCount < n)
+        {
+            double *const out = frame_.cdl.data() + (received_ + homCount - HfnlConfig::homSpecElement);
+            for (int i = homCount; i < n; ++i)
+                out[i - homCount] = static_cast<double>(qFromBigEndian<quint64>(bytes + i * HfnlConfig::elementByte) & 0x3FFFFFFFFFFULL);
+        }
+        received_ += n;
     }
 
 private:
@@ -145,7 +177,8 @@ private:
     const int accumSec_;
 
     // ── 收集区（[仅收包线程] 可写）──
-    // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 DAQCollector::frame()。）
+    HfnlFrame frame_;
+    int received_ = 0; // 全帧元素偏移，也是完成判据；可在单包内跨 HOM/CDL 分界。
 };
 
 Q_DECLARE_METATYPE(std::shared_ptr<const HfnlCollector>)

@@ -354,7 +354,7 @@ protected:
     static constexpr double kMarginBottom = 46.0;
 
     // 两根轴的状态是 protected 可写数据，子类在构造期配置：本基类是「基类 protected 只放 const 数据」
-    // 那条规矩的明示例外（与 DAQCollector::buf_ 同列）。
+    // 那条规矩的明示例外（见协作约束中的绘图轴例外）。
     ChartAxis xAxis_;
     ChartAxis yAxis_;
 

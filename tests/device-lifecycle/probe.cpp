@@ -480,6 +480,7 @@ public:
     std::shared_ptr<RoutingCollector> makeSelf() const
     { return std::make_shared<RoutingCollector>(timeout_, context(), gate_); }
     bool settled() const override { return !buf_.isEmpty(); }
+    const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     int timeoutMs() const override { return timeout_; }
 private:
@@ -491,6 +492,7 @@ private:
     }
     const int timeout_;
     const std::shared_ptr<FeedGate> gate_;
+    QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
@@ -630,7 +632,7 @@ void oldCompletionWatchdog(bool timedNext)
     }
     const auto frames = audit->snapshot();
     require(frames[0]->context().sessionDir == context.sessionDir && frames[0]->context().sync
-            && frames[0]->context().pose && frames[0]->context().saveRoot && frames[0]->frame() == "frame",
+            && frames[0]->context().pose && frames[0]->context().saveRoot && frames[0]->constFrame() == "frame",
             "makeSelf lost frame context or payload");
     device.stop({});
     QCoreApplication::processEvents();

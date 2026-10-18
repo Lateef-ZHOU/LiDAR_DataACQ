@@ -1,0 +1,52 @@
+# Collector 直接解析 double 的验证
+
+Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 double 数组。国实的 `HfnlFrame` 包含 `hom` / `cdl`，国耀两规格及虚拟卡各保存一份 `QVector<double>`。族基不提供统一谱读口；具体 `constFrame()` 返回 const 引用，未完成时为空。引用不能超过 Collector 寿命；需要跨队列或延长寿命时按值复制 QVector，保留隐式共享份额。完成后 feed 不再修改该帧。
+
+## 数据与共享测试
+
+在仓库根执行，CMake 路径见[维护操作](../../docs/maintenance/validation.md)：
+
+```powershell
+& $lidarCmake -S tests/collector-data -B build/collector-data -G 'Visual Studio 18 2026' -A x64
+& $lidarCmake --build build/collector-data --config Release --parallel 4
+& (Join-Path (Split-Path $lidarCmake) 'ctest.exe') --test-dir build/collector-data -C Release --output-on-failure
+```
+
+测试不连接硬件、不写采集文件，Release 使用 `/W4 /WX`。覆盖：
+
+- 国实大端 64 位元素：有符号 21 位 I/Q 极值、平方求和、CDL 低 42 位及无效高位；独立打包输入并逐元素比对。
+- 1200 字节包内跨过 HOM/CDL 分界；包首地址故意未对齐。元素不跨包是硬件约定，半元素、空包与超过剩余容量的包整包拒收，不保存半元素或部分写入。
+- 两种国耀规格的包头、帧号替换、倒序包、非法长度与包序、主机序 quint16 加宽；包序 1 的时间戳规则不变。
+- 虚拟卡长度校验和未对齐整帧 quint16 读取。虚拟 Handle 的量化与数据类型保持原状。
+- 未完成不交付、完成帧不可再写、首包时间、重试工厂的新存储与上下文、数组按值共享、消费者写入时分离以及共享份额跨 Collector 寿命存活。
+
+国耀仍沿用原来的计数判齐，没有新增分包位图或去重；这套测试不把重复包风险当作已解决。线程发布、取消保留完成帧与看门狗隔离由 [device-lifecycle](../device-lifecycle/README.md) 覆盖。实际 worker 出图数组与 Collector 共享、各型号数值、旧 uint64 文件逐字节兼容和 QML 链由 [sim-surface](../../prototypes/sim-surface/README.md) 覆盖。
+
+## 收包侧微基准
+
+`collector_feed_benchmark` 仅测构造和 feed，不测拟合、网络等待或 GPU。输入预先建立，预热 10 帧，再测 200 帧；另跑一帧逐包计时，避免逐包读钟干扰整帧数据。输出 JSON 分别给出构造、整帧 feed 和单包 feed 的 p50 / p95 / p99 / max（微秒）。
+
+```powershell
+$collectorOldPath = $env:PATH
+try {
+    $env:PATH = 'C:\CPPLibrary\Qt\6.11.2\msvc2022_64\bin;' + $collectorOldPath
+    & .\build\collector-data\Release\collector_feed_benchmark.exe
+} finally {
+    $env:PATH = $collectorOldPath
+}
+```
+
+同一个基准驱动可用 `-DCOLLECTOR_BASELINE_INCLUDE=<历史 include 目录>` 构建另一份 benchmark，以比较历史 Collector。这个选项只影响基准目标，不影响数据测试和主程序。2026-10-18 对照基线为 `44f09f6`，只从该提交提取 DAQCollector、HfnlRunSide、LidarQRunSide、SimCardRunSide 四个头，其余使用未变的共同依赖；历史副本与输出保存在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/collector-double/`，不参与生产编译。
+
+本机最终实测，单位微秒：
+
+| 型号 | 旧整帧 feed p50 | 新整帧 feed p50 | 新单包 feed p95 |
+|---|---:|---:|---:|
+| 国实 HOM/CDL | 7.9 | 24.1 | 0.2 |
+| 国耀 450×200 | 3.8 | 17.7 | 0.2 |
+| 国耀 640×128 | 3.6 | 16.2 | 0.2 |
+| 虚拟卡 | 1.1 | 17.2 | 17.4 |
+
+国实使用 1200 字节包，国耀使用型号包长，虚拟卡一次提交整帧，单包数字不能跨型号直接比较。新构造 p50 分别为 34.1 / 4.4 / 4.1 / 4.6 微秒，不包含在 feed 中；分配与清零改在 Collector 创建时执行，已计入独立字段。亚微秒单包结果接近本机计时粒度，不能据此推算真实网络极限吞吐；完整分布以 JSON 为准。
+
+结果仅反映本机收包侧增加的转换工作，不能拿新旧 feed 相比声称整条处理链提速。旧版 worker 的解包成本未包含在旧 feed 中；新版已删去这次解包及其谱数组分配。国实/国耀省掉了整帧原始字节的组装和再次读取；旧 SIM 原本用 QByteArray 隐式共享接住整帧，不能宣称省掉了它原先不存在的深拷贝。真实硬件的突发收包、丢包和长时间运行仍须另测。

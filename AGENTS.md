@@ -18,12 +18,14 @@
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
-- 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。功率谱落盘统一 double、解析前移 Collector 两项仍在[待办](docs/maintenance/backlog.md)，本轮不改文件格式与收包实现。
+- 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移已在下述阶段完成，功率谱落盘统一 double 仍在[待办](docs/maintenance/backlog.md)。
 - 最新生命周期实现（2026-10-18 用户定）：设备链路已落实 `PreDestruction`。末端析构首句调用，先 stop/wait 收包，DAQ 再 quit/wait worker，之后才清理并显式接续父层；DeviceHub 在完整成员上提前调用，采集卡先于云台，独立所有者同样提前关停。`DeviceLifecycleLayer` / `FinalDevice` 检查本层声明、继承、析构与 final/非抽象属性；函数体顺序仍靠纪律。`onStream` / `decodeStream` 已纯虚，DAQ 显式原样转交。验证入口为 `tests/device-lifecycle/`，细节见技术说明、维护操作与待办；退出时队列排空及独立落盘线程等待仍保留待办。
 
 - 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务页经只读 `task.logSource` 直接监听 AcqTask 的 `logMessage`，设置日志也使用该信号。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
-- 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。解析仍在原位置、字节缓冲和 uint64 文件格式未改；下一步仍见两个 double 待办。
+- 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移，uint64 文件格式保持。
+
+- 最新完成（2026-10-18 用户定）：**解析已前移到 Collector**。Handle 仍传 QByteArray，国实直接保存 HOM/CDL 双 double 数组，国耀与虚拟卡保存单 double 数组，各型号 constFrame() 只读交完整帧。DAQCollector 的统一字节缓冲/旧 frame() 已删，worker 的旧解包/加宽函数已删；拟合、反演与保存留在 worker。国实要求整元素包并拒绝超过剩余容量的包，国耀原有帧号/包序规则保持。uint64 文件与虚拟句柄量化未变。数据表示的后续议题为落盘 double 格式兼容，硬件/退出验证边界继续保留；入口见 [Collector 验证](tests/collector-data/README.md)与待办。
 
 ## 按任务阅读
 

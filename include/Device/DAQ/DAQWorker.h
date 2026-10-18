@@ -14,7 +14,7 @@ template <DAQCollectorLike C>
 class DAQWorker : public QObject
 {
 public:
-    // [工作线程] 完整帧与其不可变上下文；解包、反演、出图和保存仍在此执行。
+    // [工作线程] 完整帧与其不可变上下文；只读 double 成品，执行反演、出图和保存。
     virtual void operator()(const std::shared_ptr<const C> &self) = 0;
 
     // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类的份额删除的**——族层 `DAQDevice` 以

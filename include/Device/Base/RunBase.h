@@ -147,7 +147,7 @@ protected:
     Collector(Collector &&) = delete;
     Collector &operator=(Collector &&) = delete;
 
-    // （字节缓冲 `buf_` 不在本类：只有采集卡族用它，住 DAQCollector。）
+    // 各型号私有保存收集产物；本层不提供统一的数据读口。
 };
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发

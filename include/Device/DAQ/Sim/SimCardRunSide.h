@@ -2,6 +2,8 @@
 #include <chrono>
 #include <QByteArray>
 #include <QList>
+#include <QVector>
+#include <QtEndian>
 
 #include "Device/DAQ/DAQCollector.h"         // DAQCollector + toQDateTime
 #include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
@@ -44,7 +46,13 @@ inline constexpr qsizetype frameBytes =
 class SimCardCollector final : public DAQCollector
 {
 public:
-    explicit SimCardCollector(const int accumSec, DAQContext context = {}) : DAQCollector(std::move(context)), accumSec_(accumSec) {}
+    explicit SimCardCollector(const int accumSec, DAQContext context = {})
+        : DAQCollector(std::move(context)), accumSec_(accumSec), frame_(SimCardConfig::geometry.row * SimCardConfig::geometry.col) {}
+    [[nodiscard]] const QVector<double> &constFrame() const
+    {
+        static const QVector<double> empty;
+        return settled() ? frame_ : empty;
+    }
     [[nodiscard]] bool settled() const override { return received_; }
     [[nodiscard]] QList<QByteArray> buildStart() const override
     {
@@ -66,11 +74,16 @@ private:
     {
         if (raw.size() != SimCardConfig::frameBytes)
             return; // 长度不对：不认
-        buf_ = raw;
+        double *const out = frame_.data();
+        const char *const bytes = raw.constData();
+        constexpr int elements = SimCardConfig::geometry.row * SimCardConfig::geometry.col;
+        for (int i = 0; i < elements; ++i)
+            out[i] = qFromUnaligned<quint16>(bytes + i * sizeof(quint16));
         frameTime_ = toQDateTime(at);
         received_ = true;
     }
     const int accumSec_;
+    QVector<double> frame_;
     bool received_ = false;
 };
 

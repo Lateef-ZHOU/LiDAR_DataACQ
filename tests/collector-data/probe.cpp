@@ -1,0 +1,149 @@
+#include "Device/DAQ/Hfnl/HfnlRunSide.h"
+#include "Device/DAQ/LidarQ/LidarQRunSide.h"
+#include "Device/DAQ/Sim/SimCardRunSide.h"
+#include <QCoreApplication>
+#include <array>
+#include <type_traits>
+
+namespace {
+void require(bool ok, const char *why) { if (!ok) qFatal("%s", why); }
+template<class C> concept HasRawFrame = requires(const C &c) { c.frame(); };
+template<class C> concept HasConstFrame = requires(const C &c) { c.constFrame(); };
+static_assert(!HasRawFrame<DAQCollector> && !HasConstFrame<DAQCollector>);
+static_assert(!HasRawFrame<HfnlCollector> && !HasRawFrame<LidarQ450x200Collector> && !HasRawFrame<SimCardCollector>);
+static_assert(std::same_as<decltype(std::declval<const HfnlCollector &>().constFrame()), const HfnlFrame &>);
+static_assert(std::same_as<decltype(std::declval<const LidarQ450x200Collector &>().constFrame()), const QVector<double> &>);
+static_assert(std::same_as<decltype(std::declval<const SimCardCollector &>().constFrame()), const QVector<double> &>);
+const RxTime sampleTime = std::chrono::system_clock::time_point(std::chrono::seconds(100000));
+
+void hfnlData()
+{
+    // 从独立的有符号 I/Q 输入算期望功率，覆盖极值、符号边界、尾部及无效高位。
+    constexpr std::array<qint64, 7> values{-1048576, -1048575, -1, 0, 1, 1048574, 1048575};
+    QByteArray storage(HfnlConfig::allSpecByte + 1, '\0');
+    char *const bytes = storage.data() + 1; // 特意使用未对齐输入。
+    HfnlFrame expected{QVector<double>(HfnlConfig::homSpecElement), QVector<double>(HfnlConfig::cdlSpecElement)};
+    for (int i = 0; i < HfnlConfig::homSpecElement; ++i)
+    {
+        const auto re = values[static_cast<size_t>(i) % values.size()];
+        const auto im = values[static_cast<size_t>(i / 7) % values.size()];
+        const quint64 word = 0xfffffc0000000000ULL | ((static_cast<quint64>(re) & 0x1fffff) << 21)
+            | (static_cast<quint64>(im) & 0x1fffff);
+        qToBigEndian(word, bytes + i * 8);
+        expected.hom[i] = static_cast<double>(re * re + im * im);
+    }
+    for (int i = 0; i < HfnlConfig::cdlSpecElement; ++i)
+    {
+        const quint64 value = (i % 2 == 0) ? 0x3ffffffffffULL - static_cast<quint64>(i) : static_cast<quint64>(i);
+        qToBigEndian(value | 0xfffffc0000000000ULL, bytes + (HfnlConfig::homSpecElement + i) * 8);
+        expected.cdl[i] = static_cast<double>(value);
+    }
+    const DAQContext context{WorldModel(10, 20), QDir("."), "HOM-CDL", true};
+    auto c = std::make_shared<HfnlCollector>(3, context);
+    require(c->constFrame().hom.isEmpty() && c->constFrame().cdl.isEmpty(), "new HOM/CDL collector exposed unfinished arrays");
+    for (int size : {0, 1, 7, 9, HfnlConfig::allSpecByte + 8})
+        require(!c->feed(QByteArray(size, '\0'), sampleTime), "malformed HOM/CDL input completed frame");
+    require(!c->frameTime().isValid(), "rejected HOM/CDL data changed timestamp");
+    // 150 元素一包，12800 元素的 HOM/CDL 分界落在包内。
+    for (int offset = 0; offset < HfnlConfig::allSpecByte; offset += 1200)
+    {
+        const int size = std::min(1200, HfnlConfig::allSpecByte - offset);
+        const bool full = c->feed(QByteArray::fromRawData(bytes + offset, size), sampleTime + std::chrono::milliseconds(offset));
+        require(full == (offset + size == HfnlConfig::allSpecByte), "HOM/CDL completed at wrong boundary");
+        if (!full) require(c->constFrame().hom.isEmpty() && c->constFrame().cdl.isEmpty(), "partial HOM/CDL frame escaped");
+        if (offset == 0) {
+            c->feed(QByteArray(7, '\0'), sampleTime);
+            c->feed(QByteArray(HfnlConfig::allSpecByte, '\0'), sampleTime); // 超过剩余容量，不能部分写入。
+        }
+    }
+    require(c->constFrame().hom == expected.hom && c->constFrame().cdl == expected.cdl, "HOM/CDL decode, sign, endian or channel boundary changed");
+    require(c->frameTime() == toQDateTime(sampleTime), "HOM/CDL did not retain first accepted timestamp");
+    const auto shared = c->constFrame();
+    require(shared.hom.constData() == c->constFrame().hom.constData()
+        && shared.cdl.constData() == c->constFrame().cdl.constData(), "HOM/CDL value copy was not shared");
+    auto detached = shared;
+    detached.hom[0] = -1; detached.cdl[0] = -1;
+    require(c->constFrame().hom == expected.hom && c->constFrame().cdl == expected.cdl, "consumer mutation altered original HOM/CDL frame");
+    c->feed(QByteArray(HfnlConfig::allSpecByte, '\0'), sampleTime);
+    require(c->constFrame().hom == expected.hom, "completed HOM/CDL frame was overwritten");
+    auto retry = c->makeSelf();
+    require(!retry->settled() && retry->constFrame().hom.isEmpty() && !retry->frameTime().isValid()
+        && retry->context().sessionDir == context.sessionDir && retry->timeoutMs() == c->timeoutMs(), "HOM/CDL retry retained data or lost context");
+    retry->feed(QByteArray(HfnlConfig::allSpecByte, '\0'), sampleTime);
+    require(retry->constFrame().hom[0] == 0 && c->constFrame().hom[0] == expected.hom[0], "HOM/CDL retry reused writable storage");
+    c.reset();
+    require(shared.hom == expected.hom && shared.cdl == expected.cdl, "HOM/CDL shared data did not outlive collector");
+}
+
+template<LidarQGeometry geo>
+void lidarQData()
+{
+    const auto makePacket = [](int index, quint16 id) {
+        QByteArray packet(geo.packetSize, '\0');
+        std::memcpy(packet.data(), LidarQConfig::HeaderSign, 4);
+        qToBigEndian(id, packet.data() + 4);
+        qToBigEndian(static_cast<quint16>(index), packet.data() + 6);
+        constexpr int n = geo.bytesPerPacket() / 2;
+        for (int i = 0; i < n; ++i) {
+            const auto value = static_cast<quint16>((index - 1) * n + i);
+            qToUnaligned(value, packet.data() + 8 + i * 2);
+        }
+        return packet;
+    };
+    auto c = std::make_shared<LidarQCollector<geo>>(DAQContext{{}, {}, "Q", false});
+    auto invalid = makePacket(1, 1); invalid[0] = 'X';
+    c->feed(invalid, sampleTime);
+    c->feed(makePacket(0, 1), sampleTime); c->feed(makePacket(geo.packetsPerFrame() + 1, 1), sampleTime);
+    c->feed(QByteArray(geo.packetSize - 1, '\0'), sampleTime);
+    c->feed(QByteArray(geo.packetSize + 1, '\0'), sampleTime);
+    require(!c->settled() && c->constFrame().isEmpty() && !c->frameTime().isValid(), "invalid LidarQ packet changed state");
+    c->feed(makePacket(1, 1), sampleTime); // 旧帧未收完；新帧替换，倒序收包。
+    QVector<double> expected(geo.row * geo.col);
+    for (int i = 0; i < expected.size(); ++i) expected[i] = static_cast<quint16>(i);
+    for (int index = geo.packetsPerFrame(); index >= 1; --index) {
+        const QByteArray storage = QByteArray(1, '\0') + makePacket(index, 2);
+        const bool full = c->feed(QByteArray::fromRawData(storage.constData() + 1, geo.packetSize), sampleTime + std::chrono::seconds(1));
+        require(full == (index == 1), "LidarQ frame replacement or packet count changed");
+        if (!full) require(c->constFrame().isEmpty(), "partial LidarQ frame escaped");
+    }
+    require(c->constFrame() == expected && c->frameTime() == toQDateTime(sampleTime + std::chrono::seconds(1)), "LidarQ packet placement, host endian or packet-one time changed");
+    const auto shared = c->constFrame();
+    require(shared.constData() == c->constFrame().constData(), "LidarQ copy was not shared");
+    auto copy = shared; copy[0] = -1;
+    c->feed(makePacket(1, 3), sampleTime);
+    require(c->constFrame() == expected, "completed LidarQ spectrum changed");
+    const auto retry = c->makeSelf();
+    require(retry->constFrame().isEmpty() && !retry->frameTime().isValid() && retry->context().sessionDir == "Q", "LidarQ retry not fresh");
+    c.reset(); require(shared == expected, "shared LidarQ spectrum expired");
+}
+
+void simData()
+{
+    SimCardCollector c(1);
+    c.feed(QByteArray(SimCardConfig::frameBytes - 1, '\0'), sampleTime);
+    c.feed(QByteArray(SimCardConfig::frameBytes + 1, '\0'), sampleTime);
+    require(!c.settled() && c.constFrame().isEmpty() && !c.frameTime().isValid(), "invalid SIM length changed state");
+    QByteArray storage(SimCardConfig::frameBytes + 1, '\0');
+    QVector<double> expected(SimCardConfig::frameBytes / 2);
+    for (qsizetype i = 0; i < expected.size(); ++i) {
+        const auto word = static_cast<quint16>(65535 - i % 65536);
+        qToUnaligned(word, storage.data() + 1 + i * 2);
+        expected[i] = word;
+    }
+    require(c.feed(QByteArray::fromRawData(storage.constData() + 1, SimCardConfig::frameBytes), sampleTime), "valid SIM frame rejected");
+    require(c.constFrame() == expected && c.frameTime() == toQDateTime(sampleTime), "SIM widened values or timestamp changed");
+    const auto shared = c.constFrame();
+    require(shared.constData() == c.constFrame().constData(), "SIM copy was not shared");
+    auto copy = shared; copy[0] = -1;
+    c.feed(QByteArray(SimCardConfig::frameBytes, '\0'), sampleTime);
+    require(c.constFrame() == expected, "completed SIM frame changed");
+    require(c.makeSelf()->constFrame().isEmpty(), "SIM retry retained data");
+}
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    hfnlData(); lidarQData<LidarQGeometry::Geo450x200>(); lidarQData<LidarQGeometry::Geo640x128>(); simData();
+    qInfo("PASS: typed constFrame, HOM/CDL signed/endian/channel boundary, two LidarQ geometries/reordered/replaced packets, SIM, invalid lengths, timestamps, completed immutability, retry and COW lifetime");
+}

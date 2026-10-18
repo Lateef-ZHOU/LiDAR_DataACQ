@@ -1,11 +1,9 @@
 #pragma once
 #include <array>
 #include <memory>
-#include <QByteArray>
 #include <QDateTime>
 #include <QString>
 #include <QVector>
-#include <QtEndian> // qbswap（载荷大端 → 主机序）
 
 #include "Algorithm/Wind/RadialWind.h"       // 谱 → 逐门径向风速 / CNR
 #include "Algorithm/Geometry/GimbalModel.h"              // WorldModel（本束的世界朝向，编排层已换好）
@@ -56,11 +54,6 @@ private:
     std::array<WindProfile::Input, WindProfile::kBeams> cdlRing_{};
     int ringW_ = 0;
 
-    static QVector<double>
-    extractHOM(const QByteArray &frame, const int &n, const int &offset);
-
-    static QVector<double>
-    extractCDL(const QByteArray &frame, const int &n, const int &offset);
 
 };
 
@@ -70,11 +63,11 @@ private:
 
 // [worker 线程] 真正的处理逻辑。
 //
-// 边算边推：每算出一项就发信号给 GUI。帧取自斗（COW 份额）；谱是每帧新建的 double 列表，发出后只读。
+// 边算边推：每算出一项就发信号给 GUI。直接只读 Collector 的 HOM/CDL double 数组，出图和保存按值共享，不再解包。
 //
 // 顺序：
-//   1. extractHOM   → 3D HOM     → homSpec（原始帧不落盘，见 AcqSaver 类注）
-//   2. extractCDL   → 3D CDL     → cdlSpec
+//   1. HOM double   → 3D HOM     → homSpec（原始帧不落盘，见 AcqSaver 类注）
+//   2. CDL double   → 3D CDL     → cdlSpec
 //   3. RadialWind(HOM) → 2D HOM ×2  → homWS / homCNR
 //   4. RadialWind(CDL) → 2D CDL ×2  → cdlWS / cdlCNR
 //   5. 落盘径向风
@@ -95,18 +88,15 @@ private:
 // **第二道不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
 inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector)
 {
-    if (!collector)
-        return; // 防御：空份额（判空归消费端）
+    if (!collector || !collector->settled())
+        return; // 只处理完整帧
     const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
-    const QByteArray frame = collector->frame(); // COW 份额，零深拷
-    if (frame.isEmpty())
-        return; // 防御：空帧丢弃
+    const auto &[homSpec, cdlSpec] = collector->constFrame();
 
     // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. HOM 3D 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
-    const auto homSpec = extractHOM(frame, HfnlConfig::homSpecElement, HfnlConfig::homSpecElementIndex);
     // **发出后本数组只读**：GUI 的 3D 模块直接接住这份份额、不深拷，故之后径向风计算与落盘
     // 都只许读它。
     Q_EMIT homSpecReady(homSpec);
@@ -114,7 +104,6 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, homSpec, QStringLiteral("HOM"));
 
     // 2. CDL 3D 谱
-    const auto cdlSpec = extractCDL(frame, HfnlConfig::cdlSpecElement, HfnlConfig::cdlSpecElementIndex);
     Q_EMIT cdlSpecReady(cdlSpec);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, cdlSpec, QStringLiteral("CDL"));
@@ -161,37 +150,4 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
         if (saveRoot)
             AcqSaver::saveWindProfile(*cdlProfile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
     }
-}
-
-inline QVector<double>
-HfnlWorker::extractHOM(const QByteArray &frame, const int &n, const int &offset)
-{
-    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
-    QVector<double> arr(n);
-    double *const out = arr.data();
-#pragma omp parallel for
-    for (int i = 0; i < n; ++i)
-    {
-        const quint64 raw = qbswap(rawPtr[i]);
-        const auto raw1 = static_cast<uint32_t>(raw >> 21 & 0x1FFFFFULL);
-        const auto raw2 = static_cast<uint32_t>(raw & 0x1FFFFFULL);
-        const qint64 val1 = static_cast<int>(raw1 << 11) >> 11;
-        const qint64 val2 = static_cast<int>(raw2 << 11) >> 11;
-        out[i] = static_cast<double>(val1 * val1 + val2 * val2);
-    }
-    return arr;
-}
-
-inline QVector<double>
-HfnlWorker::extractCDL(const QByteArray &frame, const int &n, const int &offset)
-{
-    const auto *rawPtr = reinterpret_cast<const quint64 *>(frame.constData()) + offset;
-    QVector<double> arr(n);
-    double *const out = arr.data();
-#pragma omp parallel for
-    for (int i = 0; i < n; ++i)
-    {
-        out[i] = static_cast<double>(qbswap(rawPtr[i]) & 0x3FFFFFFFFFFULL);
-    }
-    return arr;
 }

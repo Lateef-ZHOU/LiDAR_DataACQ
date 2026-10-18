@@ -48,7 +48,7 @@ find_package(Qt6 REQUIRED COMPONENTS
 # libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
 find_package(libserialport REQUIRED)
 find_package(NPCap REQUIRED)
-# OpenMP：径向风 / 风廓线 / 两张卡的 worker 里五处 `#pragma omp parallel for` 在用
+# OpenMP：径向风和风廓线算法使用；Collector 的逐包解析保持串行。
 find_package(OpenMP REQUIRED)
 
 # ============================================================

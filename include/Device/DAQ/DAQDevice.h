@@ -150,7 +150,7 @@ private:
             qFatal("DAQ worker did not finish");
     }
 
-    // 采集卡族原样交回字节；解析仍由现有 Collector/worker 负责。
+    // 采集卡族原样交回字节；解析由具体 Collector 在进料时负责。
     [[nodiscard]] std::optional<QByteArray> onStream(const QByteArray &raw, const RxTime) final { return raw; }
 
 public:

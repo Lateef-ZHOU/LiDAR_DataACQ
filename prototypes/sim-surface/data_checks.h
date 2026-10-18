@@ -24,12 +24,17 @@ void checkSpectrumData(const QDir &output, Check check)
     put(HfnlConfig::cdlSpecElementIndex, 0xffffffffffffffffULL); // 有效载荷为低 42 位
     put(HfnlConfig::cdlSpecElementIndex + HfnlConfig::cdlSpecElement - 1, 7);
     auto collector = std::make_shared<HfnlCollector>(1);
+    hfnl(collector);
+    check("unfinished HOM/CDL collector emits nothing", hom.isEmpty() && cdl.isEmpty());
     collector->feed(frame, at);
     hfnl(collector);
+    // 数值检查也只读，避免非 const 下标/尾元素访问先触发 COW 分离。
     check("HOM signed IQ powers remain exact doubles", hom.size() == 80 * 160
-        && hom[0] == 2199023255552.0 && hom[1] == 5 && hom.back() == 0);
+        && hom.at(0) == 2199023255552.0 && hom.at(1) == 5 && hom.at(hom.size() - 1) == 0);
     check("CDL payload mask and row-major tail remain exact doubles", cdl.size() == 400 * 80
-        && cdl[0] == 4398046511103.0 && cdl[1] == 0 && cdl.back() == 7);
+        && cdl.at(0) == 4398046511103.0 && cdl.at(1) == 0 && cdl.at(cdl.size() - 1) == 7);
+    check("HOM/CDL worker shares Collector double arrays", hom.constData() == collector->constFrame().hom.constData()
+        && cdl.constData() == collector->constFrame().cdl.constData());
 
     const auto checkLidarQ = [&]<LidarQGeometry geo, typename Worker>() {
         QVector<quint16> words(geo.row * geo.col);
@@ -53,6 +58,7 @@ void checkSpectrumData(const QDir &output, Check check)
         QObject::connect(&worker, &Worker::specReady, &worker, [&](QVector<double> data) { actual = std::move(data); });
         worker(c);
         check(qPrintable(QString("LidarQ %1x%2 packet stream becomes exact double list").arg(geo.row).arg(geo.col)), actual == expected);
+        check(qPrintable(QString("LidarQ %1x%2 worker shares Collector double array").arg(geo.row).arg(geo.col)), actual.constData() == c->constFrame().constData());
         if (geo.row == 450) {
             SimCardWorker sim;
             QVector<double> simulated;
@@ -61,6 +67,7 @@ void checkSpectrumData(const QDir &output, Check check)
             sc->feed(QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
             sim(sc);
             check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
+            check("SIM worker shares Collector double array", simulated.constData() == sc->constFrame().constData());
         }
     };
     checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Worker>();

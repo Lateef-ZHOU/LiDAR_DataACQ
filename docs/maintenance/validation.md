@@ -183,3 +183,13 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 两个负向目标分别因缺失 onStream / decodeStream 触发 C2259；日志没有其他编译故障，不将它们的预期失败计为生产构建失败。
 - sim-surface 重建零警告，在线 105 项通过。国实、两种独立国耀类型及虚拟卡的解码数值、旧 uint64 文件字节兼容、真实虚拟采集、QML 图表/日志及全部型号页面和 Workbench 生命周期保持通过；运行 stderr 仅有 PASS。
 - 本轮不提前解析、不改变 double/uint64 文件格式或绘图算法。普通任务取消保留已完成帧已测；真实硬件收包、长时间运行、设备退出队列排空与 detached 落盘等待不在本轮验证范围。
+
+2026-10-18 Collector 直接解析并共享 double（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/collector-double/`。
+
+- 主工程 Release 清理整编 /W4 零警告，最终源码增量核对零诊断；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序 8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- 新增 `tests/collector-data/`，Release /W4 /WX 构建与 CTest 通过（0.02 秒）。逐元素检查 HOM 有符号 I/Q 极值、CDL 掩码、包内跨通道分界、未对齐地址、非法长度、两种国耀乱序/换帧和虚拟卡加宽；验证未完成不交付、时间戳、重试新存储、完成后不可写及共享/分离/释放后保活。
+- device-lifecycle Release /W4 /WX 构建与 CTest 通过（5.70 秒），已有类型检查、onConsume 顺序、旧完成/新看门狗、整组失败和取消保留完成卡、日志主线程及预析构回归全部保持。两个负向目标仍仅因各自缺少 onStream / decodeStream 触发 C2259。
+- sim-surface 重建零警告，Direct3D11 在线 110 项全部通过，stderr 只有 PASS。新增未完成 HOM/CDL 不发谱及四种采集卡 worker 与 Collector 数组共享检查；既有 uint64 文件逐字节兼容、数值反演、实际虚拟采集、QML 门控/日志和全部型号页面及 Workbench 生命周期通过。
+- 首次在线运行只有 HOM/CDL 共享检查失败：测试先用非 const 下标/back 读值，触发 QVector 分离。改成 at() 只读访问后复跑通过，未删断言或改变生产共享实现；初次结果保留在 `sim-surface-initial-cow-test/`，最终结果在 `sim-surface/`。
+- 同一基准驱动对比 `44f09f6` 与新 Collector，200 帧测量并将构造独立计时：整帧 feed 中位值（旧→新，微秒）为国实 7.9→24.1、国耀 450×200 3.8→17.7、640×128 3.6→16.2、虚拟卡 1.1→17.2。这是收包侧工作前移的成本，不包含旧 worker 解包，不能当作整链性能比较；方法、构造开销及计时边界见测试 README，完整分布保留为 JSON。
+- 本轮保持 Handle 的 QByteArray、模拟量化、算法和 uint64 文件格式。真实硬件突发收包/丢包、长期运行及设备退出队列/独立写盘线程排空仍待验证，没有以微基准代替硬件实测。

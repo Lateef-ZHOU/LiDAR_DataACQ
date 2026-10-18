@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <memory>
-#include <QByteArray>
 #include <QDateTime>
 #include <QString>
 #include <QVector>
@@ -20,10 +19,7 @@
 //   ① **单通道**：本卡一帧就是一张 row×col 的谱（row=距离门 / col=频率 bin），没有 HOM/CDL
 //      之分——参考工程图像维度使用频点、距离门的顺序，与国实卡的
 //      `(colMax, rowMax)` 同构，轴向由此确定，不是猜的。故三路数据汇而非六路。
-//   ② **元素是 quint16 且不做字节序转换**：参考工程只对帧头（帧号/包序）`qFromBigEndian`，
-//      载荷一路 `memcpy` 后直接按 quint16 解释。国实卡那边 `extractHOM/CDL` 的 `qbswap` +
-//      位域拆解是它自家的 21bit I/Q 打包格式，**照抄到本卡会算出垃圾**。本卡的抽谱只做
-//      一件事：转换成统一的 double 列表。
+//   ② 载荷是主机序 quint16，Collector 已直接加宽为 double；国实的 I/Q 位域解码同样留在它自己的 Collector。
 //   ③ **物理常量是占位**：斜率与门距见 LidarQConfig::Freq2WsSlope / DBinDist（=1 的占位，
 //      待实测回填）。占位期风速数值无物理意义，但**管线是真的**——真常量一到只改常量店。
 //
@@ -59,10 +55,6 @@ private:
     std::array<WindProfile::Input, WindProfile::kBeams> ring_{};
     int ringW_ = 0;
 
-    // 帧字节（行主序 quint16，**主机序，不 swap**）→ double 列表。
-    [[nodiscard]] static QVector<double>
-    extractSpectrum(const QByteArray &frame, int n);
-
     static constexpr LidarQGeometry geo_ = Geometry;
 
 };
@@ -72,11 +64,10 @@ private:
 // ============================================================
 
 // [worker 线程] 顺序：
-//   1. 抽谱（加宽）→ 3D → 异步落盘（rawSpec）
+//   1. 读取 double 谱 → 3D → 异步落盘（rawSpec）
 //   2. RadialWind → 2D 风速 + CNR → 落盘径向风
 //   3. 本束进风廓线环；同步位为真就反演一次
-// **原始帧不落盘**：本卡的帧本就是谱本身（抽谱只做加宽），与 rawSpec 是同一份信息（族级也不存
-// 原始帧，见 AcqSaver 类注）。
+// Collector 已把载荷转换为 double；本层直接共享给算法、图表和既有 uint64 保存出口。
 // **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户定名）——
 // 与国实卡的通道名对齐：`Rawspec/CDL_<ts>.bin` 与 `Windprofile/CDL_<session>.txt`。
 // **与国实卡同名不撞车**：风廓线文件名里没有 frameTime（`Windprofile/CDL_<sessionDir>.txt`），而
@@ -86,17 +77,16 @@ private:
 template <LidarQGeometry Geometry>
 inline void LidarQWorker<Geometry>::operator()(const std::shared_ptr<const LidarQCollector<Geometry>> &collector)
 {
-    if (!collector)
-        return; // 防御：空份额（判空归消费端）
+    if (!collector || !collector->settled())
+        return; // 只处理完整帧
     const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
-    const QByteArray frame = collector->frame(); // COW 份额，零深拷（取件口在族基 DAQCollector：齐了才是成品）
+    const auto &specArray = collector->constFrame();
 
     // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
 
     // 1. 谱 → 推 GUI → 异步落盘（立刻起线程，不等后续计算）
     // 局部名 specArray：谱数组与"规格"无关，只是本卡的谱恰好也叫 spec，故加后缀避歧义。
-    const auto specArray = extractSpectrum(frame, geo_.row * geo_.col);
     // **发出后本数组只读**：GUI 的 3D 模块直接接住这份份额、不深拷，故之后径向风计算与落盘
     // 都只许读它。
     Q_EMIT specReady(specArray);
@@ -126,21 +116,6 @@ inline void LidarQWorker<Geometry>::operator()(const std::shared_ptr<const Lidar
     Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
     if (saveRoot)
         AcqSaver::saveWindProfile(*profile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
-}
-
-// 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
-// memcpy 后直接当 quint16 用），无位域打包、无字节序转换；统一成 double 后交算法、图表与落盘。
-template <LidarQGeometry Geometry>
-inline QVector<double>
-LidarQWorker<Geometry>::extractSpectrum(const QByteArray &frame, const int n)
-{
-    const auto *rawPtr = reinterpret_cast<const quint16 *>(frame.constData());
-    QVector<double> arr(n);
-    double *const out = arr.data();
-#pragma omp parallel for
-    for (int i = 0; i < n; ++i)
-        out[i] = rawPtr[i];
-    return arr;
 }
 
 class LidarQ450x200Worker final : public LidarQWorker<LidarQGeometry::Geo450x200>

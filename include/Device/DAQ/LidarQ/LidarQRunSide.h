@@ -1,9 +1,10 @@
 #pragma once
-#include <cstring> // std::memcmp/std::memcpy（帧头核验 + 分片拷贝）
+#include <cstring> // std::memcmp（帧头核验）
 #include <optional>
 #include <QByteArray>
 #include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
+#include <QVector>
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
 
@@ -17,8 +18,7 @@
 //
 // 本卡与 Hfnl 的分歧：**有两种物理规格**（450×200 / 640×128 探测阵列），行×列×包长三数
 // 互相牵制（包长要让 行×列×2 整除，两卡各配了不同的 UDP 包长），故装不进裸常量表——用
-// LidarQGeometry 值类装一份规格，两枚预设是它的静态成员（构造期传给设备，不走模板参数：
-// 数字不改变任何函数签名或成员布局，模板化只换来两份几乎相同的目标码）。
+// LidarQGeometry 值类装一份规格，两枚预设作为 Collector/Device/Worker 的模板参数，型号不混用。
 //
 // 帧头 8 字节布局是协议级不变量（两卡共用，与规格无关）：
 //   [0..3] 魔数 {0x47,0x59,0x4c,0x5a}
@@ -77,8 +77,7 @@ inline constexpr char DeviceMAC[] = "00:11:22:33:44:55";
 inline constexpr qint64 Plt3dValMax = 65535;
 } // namespace LidarQConfig
 
-// ── LidarQGeometry：一张卡的规格（[主] 只读，随设备实例长持——同一张卡的规格终身不变，
-//    不随 run 而变，故不进斗，挂在 Device 构造期）。──
+// ── LidarQGeometry：一张卡的固定规格，作为模板参数区分两种设备。──
 struct LidarQGeometry
 {
     int row = 0;        // 探测阵列行数
@@ -129,26 +128,30 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 // （用户定：接受）。
 // **换帧不清缓冲**：正常通路上"计数收满"即"每个分片位置都被本帧写过"，那一趟 fill 白跑。
 // 代价是把无位图这一注**押得更实**：重复包凑满计数时，没收到的那片读到的不是确定的 0（一眼
-// 可辨的空带），而是上一帧同位置的字节——像真数据的陈旧数据，更难当场看出。缓冲在构造期整帧
+// 可辨的空带），而是上一帧同位置的谱值——像真数据的陈旧数据，更难当场看出。缓冲在构造期整帧
 // 零填一次，故首帧之前不存在未初始化内存。
 template <LidarQGeometry Geometry>
 class LidarQCollector final : public DAQCollector
 {
 public:
-    // geo 是形状（包长 / 包数 / 落位偏移全从它现算，官邸出生即定）。
-    // 缓冲整帧一次备齐并清零：本卡按包序**直接落位**（不是尾附），故必须先有位置可写——这与
-    // HfnlCollector 的 reserve 是两种形制，同因"斗即 per-attempt，构造本身就是这轮从头收"。
-    // **本处的清零是唯一一次**（换帧只清计数，见 onFeed），它保证首帧之前没有未初始化内存。
+    // double 数组整帧备齐，转换后按包序直接落位；换帧只清计数，保留既有协议取舍。
     explicit LidarQCollector(DAQContext context = {})
-        : DAQCollector(std::move(context))
+        : DAQCollector(std::move(context)), frame_(geo_.row * geo_.col)
     {
-        // 缓冲住族基（DAQCollector::buf_）：派生的初始化列表够不着基类成员，故在构造体里备齐。
-        buf_ = QByteArray(geo_.bytesPerFFT(), 0);
+        static_assert(Geometry.row > 0 && Geometry.col > 0 && Geometry.bytesPerPacket() > 0);
+        static_assert(Geometry.bytesPerPacket() % sizeof(quint16) == 0);
+        static_assert(Geometry.bytesPerFFT() % Geometry.bytesPerPacket() == 0);
+    }
+
+    [[nodiscard]] const QVector<double> &constFrame() const
+    {
+        static const QVector<double> empty;
+        return settled() ? frame_ : empty;
     }
 
     // 本斗的数据**此刻齐不齐**：计数收满即齐。
     // **本卡是"为什么问状态而不是履历"的现成反例**：新帧来了 `onFeed` 只清计数**不清缓冲**
-    // （正常通路上那趟 fill 是纯浪费）。于是万一计数真回退而新包正在落位，`buf_` 就是新旧混合的
+    // （正常通路上那趟 fill 是纯浪费）。于是万一计数真回退而新包正在落位，`frame_` 就是新旧混合的
     // 一帧；此时若拿"盖过章"当判据，它仍会喊"齐了"，worker 读到的是**撕裂的一帧**。按计数判则
     // 老老实实说"没齐"，数据到不了 worker。**两种判据的失效方向是反的**：状态谓词偏保守，履历
     // 标记偏危险。
@@ -176,7 +179,7 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
         {
             frameId_ = frameId;
             count_ = 0; // **只清计数，不清缓冲**：交付的前提是计数收满，收满即每个分片位置都被
-                        // 本帧写过，旧字节无一幸存——那一趟 fill 在正常通路上是纯浪费。
+                        // 本帧写过，旧值无一幸存——那一趟 fill 在正常通路上是纯浪费。
         }
         // **首包盖章**（用户定）：本卡的首包认**包序 1**，不认"缓冲空不空"——缓冲是定长且不清的
         // （见上），根本没有"空"这个态；而包序是协议自己给的帧内定位，比任何我们自己攒的状态都
@@ -186,8 +189,12 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
         // 代价明码：包序 1 丢了本帧就凑不齐（count_ 收不满），章的有无不影响任何结论。
         if (packetIndex == 1)
             frameTime_ = toQDateTime(at);
-        const int base = (packetIndex - 1) * geo_.bytesPerPacket();
-        std::memcpy(buf_.data() + base, raw.constData() + LidarQConfig::HeaderSize, geo_.bytesPerPacket());
+        constexpr int elementsPerPacket = geo_.bytesPerPacket() / static_cast<int>(sizeof(quint16));
+        double *const out = frame_.data() + (packetIndex - 1) * elementsPerPacket;
+        const char *const payload = raw.constData() + LidarQConfig::HeaderSize;
+        // 载荷保持主机序 quint16；按未对齐地址读取，不依赖 QByteArray 视图的起始地址。
+        for (int i = 0; i < elementsPerPacket; ++i)
+            out[i] = qFromUnaligned<quint16>(payload + i * sizeof(quint16));
         ++count_;
     }
 
@@ -217,7 +224,7 @@ private:
 
     // ── 收集区（[仅收包线程] 可写）──
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
-    // （分片直接落位的整帧缓冲住族基 DAQCollector::buf_，见构造体。）
+    QVector<double> frame_;
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
 };
 

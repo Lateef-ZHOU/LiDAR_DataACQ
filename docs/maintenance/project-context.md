@@ -33,7 +33,7 @@
 | 类型 | 拥有和执行 | 不承担 |
 |---|---|---|
 | `Handle<Param, Conn>` | 连接资源的工作线程、收发、到料时刻、连接重试 | 任务的业务完成判据 |
-| `Collector<Feed>` | 一次操作的参数、收集状态、完成判据、启动/停止指令、超时值 | 长期设备身份、页面状态 |
+| `Collector<Feed>` | 一次操作的参数、收集状态、完成判据、启动/停止指令、超时值；具体 DAQ Collector 解包并保存 double | 长期设备身份、页面状态、拟合与风反演 |
 | `Device<Handle, Collector>` | 当前运行槽位、锁校验、看门狗、结果交付 | 谱算法、任务循环 |
 | `GMBDevice` / `DAQDevice` | 对外设备族接口、begin 验型、设置与 GUI 数据出口；DAQ 管理 worker 并触发 onConsume | 跨设备任务编排、拥有 QML 图表 |
 | `DeviceCoro` / `AcqTask` | 一组设备占用、异步等待、任务取消与编排 | 解码采集卡帧 |
@@ -62,7 +62,7 @@
 
 `DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待，任务/页面先于它们借用的设备结束，设备关闭句柄和 worker 后才销毁相关状态与图表。
 
-旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。字节缓冲与 frame() 仍暂在 DAQCollector，解码位置及 uint64 文件布局未改；移到各型号 constFrame() 的 double 表示属于后续解析前移任务。
+旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 
 ### 到位和任务形状
 
@@ -90,7 +90,13 @@
 
 ### 谱与风
 
-谱是行主序矩阵：行是距离门，列是频点。真实设备载荷由对应 worker 解码；公共载体为 QVector<double>，交给绘图、径向风算法与落盘入口；所有现有设备整数功率都在 double 精确整数区间内。线协议不变；落盘仍按既有主机序 uint64 写出，在 IO 线程出口转换，并拒绝小数、非有限值或超出安全整数范围的输入，避免静默截断。绘图的短帧补零只属于显示层，不把残缺采集帧送去反演。
+谱是行主序矩阵：行是距离门，列是频点。Handle 继续交 QByteArray；各具体 Collector 在收包回调内直接解成 QVector<double>，没有整帧字节中转。worker 通过 constFrame() 只读成品，继续执行拟合、风反演、出图和保存，不再二次解包/分配谱数组。
+
+- 国实的 HfnlFrame 含 hom/cdl 两个数组；累计元素偏移决定通道，支持一个合法包跨通道分界。HOM 为大端字中的两个有符号 21 位量平方求和，CDL 取低 42 位；都先明确整数含义，再精确转 double。空包、非 8 字节倍数或超过剩余帧容量的包整包拒收，不保存半个元素。时间戳取第一包有效数据的到料时刻。
+- 国耀按包序直接写入 double 单数组，载荷仍是主机序 quint16，包头仍按大端解析。两规格的长度、魔数、包序检查、帧号变更重置计数和包序 1 盖章保持。既有不做包去重、换帧不清数组的取舍不变，不能据本轮改造宣称解决了重复包计数问题。
+- 虚拟句柄仍合成并发送一整帧 quint16 字节；SimCardCollector 校验长度后一次加宽为 double。采样噪声、累积、饱和和量化不变，没有增加绕过 Handle 的共享旁路。
+
+所有现有设备整数功率均在 double 精确整数区间内。线协议与 uint64 文件格式不变；IO 出口仍转换为主机序 uint64，并拒绝小数、非有限值或超出安全整数范围的输入。绘图的短帧补零只属于显示层，Collector 未完成的帧不会送去反演。解析为串行逐包工作；收包微基准及硬件验证边界见 tests/collector-data/README.md。
 
 径向风使用 GaussFit 的高斯峰参数，峰位经型号斜率/截距转成 m/s；CNR 按高斯峰积分与整行噪声底计算。`RangeGate::rangeOf(k)` 是唯一门到斜距入口，即 (k+1) × 门距，型号常量在对应 RunSide/Config 中。
 

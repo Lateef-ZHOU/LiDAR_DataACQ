@@ -2,7 +2,6 @@
 #include <array>
 #include <memory>
 #include <optional>
-#include <QByteArray>
 #include <QDateTime>
 #include <QDir>
 #include <QString>
@@ -18,8 +17,8 @@
 // ============================================================
 // SimCardWorker —— 虚拟采集卡的 [工作线程] 帧处理：与真卡同一条链
 //
-// 本卡的帧就是谱本身（行主序 quint16 计数，由句柄按那一刻的真实指向合成），与国耀卡的载荷同形；本类做的事
-// 与 LidarQWorker 逐句相同：转换为 double → 3D 谱 / 落盘 → 径向风 → 2D / 落盘 → 进环 → 同步位为真就反演。
+// 句柄仍合成行主序 quint16，Collector 转成 double 后交本层；与国耀卡共享后续流程形状：
+// 3D 谱 / 落盘 → 径向风 → 2D / 落盘 → 进环 → 同步位为真就反演。
 // 不另共享实现的理由只有常量：门距（国耀卡那边是待回填的占位）与落盘标签（"SIM"）。
 // 朝向只在风廓线这一步用：任务链交来的 pose 进环；单卡测试 pose 为空 → 进环记空、整组不反演（族级口径，
 // 与真卡一致——软件不知道那一帧是哪个角度下采的，谱本身已经体现了）。
@@ -41,9 +40,6 @@ public:
     void operator()(const std::shared_ptr<const SimCardCollector> &collector) override;
 
 private:
-    // 帧字节（行主序 quint16，主机序）→ double 列表。
-    [[nodiscard]] static QVector<double> widen(const QByteArray &frame, int n);
-
     // 风廓线环（形制与国耀卡相同，详注见 HfnlWorker::operator() 上方的环注）。
     std::array<WindProfile::Input, WindProfile::kBeams> ring_{};
     int ringW_ = 0;
@@ -51,18 +47,15 @@ private:
 
 inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollector> &collector)
 {
-    if (!collector)
-        return; // 防御：空份额（判空归消费端）
+    if (!collector || !collector->settled())
+        return; // 只处理完整帧
     const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
-    const QByteArray frame = collector->frame(); // 齐了才是成品（取件口在族基）
-    if (frame.size() != SimCardConfig::frameBytes)
-        return;
+    const auto &specArray = collector->constFrame();
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
     static const QString tag = QStringLiteral("SIM");
     const LidarQGeometry &geo = SimCardConfig::geometry;
 
-    // 1. 加宽 → 推 GUI → 落盘。发出后本数组只读（GUI 的 3D 模块直接接住这份份额）。
-    const auto specArray = widen(frame, geo.row * geo.col);
+    // 1. double 谱 → 推 GUI → 落盘。发出后本数组只读（GUI 的 3D 模块直接接住这份份额）。
     Q_EMIT specReady(specArray);
     if (saveRoot)
         AcqSaver::saveSpec(*saveRoot, sessionDir, fileStem, specArray, tag);
@@ -88,15 +81,4 @@ inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollect
     Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
     if (saveRoot)
         AcqSaver::saveWindProfile(*profile, now, *saveRoot, sessionDir, tag);
-}
-
-inline QVector<double> SimCardWorker::widen(const QByteArray &frame, const int n)
-{
-    const auto *rawPtr = reinterpret_cast<const quint16 *>(frame.constData());
-    QVector<double> arr(n);
-    double *const out = arr.data();
-#pragma omp parallel for
-    for (int i = 0; i < n; ++i)
-        out[i] = rawPtr[i];
-    return arr;
 }
