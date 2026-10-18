@@ -9,6 +9,7 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include "Device/DeviceHub.h"
+#include "Workbench/TaskPage.h"
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
 void require(bool ok, const char *message)
@@ -317,6 +318,7 @@ void qmlThreadLogging()
 {
     auto state = std::make_shared<ProbeState>();
     ProbeDevice device(state);
+    TaskPage task;
     QmlLogAudit audit;
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -347,6 +349,21 @@ void qmlThreadLogging()
     device.PreDestruction();
     require(spinUntil([&] { return audit.messages.size() == 3; }), "QML shutdown log missing");
     require(audit.messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
+
+    // 同一 QML 处理器直接监听 AcqTask，任务设置与操作不经 TaskPage 信号中转。
+    audit.messages.clear();
+    require(panel->setProperty("source", QVariant::fromValue(task.logSourceObject())), "cannot bind AcqTask source");
+    task.setProperty("save", true);
+    task.stop();
+    require(audit.messages == QStringList{QStringLiteral("保存数据到本地：已勾选"), QStringLiteral("没有在跑的任务")},
+            "task settings or operation log missing or duplicated");
+    auto *source = qobject_cast<AcqTask *>(task.logSourceObject());
+    require(source != nullptr, "task log source is not AcqTask");
+    std::jthread worker([&] { Q_EMIT source->logMessage(QStringLiteral("task worker message")); });
+    worker.join();
+    require(audit.messages.size() == 2, "task worker log executed QML without GUI event delivery");
+    require(spinUntil([&] { return audit.messages.size() == 3; }), "task worker log missing or duplicated");
+    require(audit.messages.back() == QStringLiteral("task worker message"), "wrong task worker log");
 }
 
 void reconnectShutdown()

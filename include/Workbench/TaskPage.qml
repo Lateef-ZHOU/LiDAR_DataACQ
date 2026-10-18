@@ -9,8 +9,10 @@
 //     elevation / azimuth1..4（读写，NOTIFY planChanged；上下限在此写死、整圈：高度 ±180、方位 0~360）
 //     settle（读写）+ settleMin/Max（CONSTANT）
 //     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
-//     logMessage(text) 信号：由 QML 日志组件收报、计时并保留最近记录
 //     落盘那一半的契约见 SaveSection.qml 头注。
+//
+//   日志
+//     logSource（只读 QObject）：本页持有的 AcqTask；QML 直接监听其 logMessage(text)，计时并保留最近记录。
 //
 //   可选设备
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
@@ -231,7 +233,7 @@ Item {
         // ══ 右栏：四块分区自上而下 + 日志垫底，整栏一起滚（Rail，与设备页共用）══════════
         Rail {
             id: rail
-            logSource: page.task
+            logSource: page.task.logSource
 
             // ── 任务设置 ──
             Section {

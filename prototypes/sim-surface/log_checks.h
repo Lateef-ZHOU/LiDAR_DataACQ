@@ -13,6 +13,10 @@ template<class Check>
 void checkLogging(QQmlEngine &engine, Check check)
 {
     TaskPage task, other;
+    auto *taskSource = qobject_cast<AcqTask *>(task.logSourceObject());
+    auto *otherSource = qobject_cast<AcqTask *>(other.logSourceObject());
+    check("task pages expose their owned AcqTask as log source", taskSource && otherSource);
+    if (!taskSource || !otherSource) return;
     QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LogSection.qml")));
     const auto makePanel = [&](QObject *source) {
         return std::unique_ptr<QObject>(component.createWithInitialProperties({{"logSource", QVariant::fromValue(source)}}));
@@ -23,13 +27,13 @@ void checkLogging(QQmlEngine &engine, Check check)
                 if (child->inherits("QQuickTextArea")) return child->property("text").toString();
         return {};
     };
-    Q_EMIT task.logMessage(QStringLiteral("before component exists"));
-    auto panel = makePanel(&task);
-    auto peer = makePanel(&other);
+    Q_EMIT taskSource->logMessage(QStringLiteral("before component exists"));
+    auto panel = makePanel(task.logSourceObject());
+    auto peer = makePanel(other.logSourceObject());
     check("QML log panels instantiate with signal sources", panel && peer);
     if (!panel || !peer) { qWarning() << component.errors(); return; }
     check("new log panel has no C++ history replay", textOf(panel.get()).isEmpty());
-    for (int i = 0; i < 60; ++i) Q_EMIT task.logMessage(QStringLiteral("line-%1").arg(i));
+    for (int i = 0; i < 60; ++i) Q_EMIT taskSource->logMessage(QStringLiteral("line-%1").arg(i));
     const auto lines = textOf(panel.get()).split('\n');
     check("QML retains latest fifty messages in order", lines.size() == 50
         && lines.front().endsWith("  line-10") && lines.back().endsWith("  line-59"));
@@ -38,18 +42,38 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("different pages keep separate log histories", textOf(peer.get()).isEmpty());
     auto *item = qobject_cast<QQuickItem *>(panel.get());
     if (item) item->setVisible(false);
-    Q_EMIT task.logMessage(QStringLiteral("隐藏页 <中文消息>"));
+    Q_EMIT taskSource->logMessage(QStringLiteral("隐藏页 <中文消息>"));
     check("hidden log panel receives plain text", item && textOf(panel.get()).endsWith(QStringLiteral("  隐藏页 <中文消息>")));
 
-    // AcqTask 的日志经 TaskPage 中继；页面自身设置日志使用同一出口。
+    // 任务操作与页面设置都直接发 AcqTask 信号；真实任务页只监听这个对象。
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
+    std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties({{"task", QVariant::fromValue(&task)}}));
+    check("production task page instantiates", taskView != nullptr);
+    if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();
-    check("AcqTask signal reaches task panel", textOf(panel.get()).contains(QStringLiteral("没有在跑")));
+    check("AcqTask signal reaches both task panels exactly once", textOf(panel.get()).count(QStringLiteral("没有在跑的任务")) == 1
+        && textOf(taskView.get()).count(QStringLiteral("没有在跑的任务")) == 1);
+    task.start();
+    check("task page validation logs through AcqTask", textOf(taskView.get()).endsWith(QStringLiteral("没有可选的云台")));
     task.setProperty("save", true);
-    check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选")));
-    panel->setProperty("logSource", QVariant::fromValue(static_cast<QObject *>(&other)));
+    check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选"))
+        && textOf(taskView.get()).endsWith(QStringLiteral("保存数据到本地：已勾选")));
+    task.setProperty("elevation", 42.0);
+    task.setProperty("settle", task.property("settle").toInt() + 1);
+    task.setProperty("accum", task.property("accum").toInt() + 1);
+    task.setProperty("saveDir", QUrl(QStringLiteral("https://example.invalid/")));
+    const auto taskText = textOf(taskView.get());
+    check("angle timing and save path messages reach actual task page", taskText.contains(QStringLiteral("世界高度角：42.00°"))
+        && taskText.contains(QStringLiteral("停稳等待")) && taskText.contains(QStringLiteral("累积时间"))
+        && taskText.endsWith(QStringLiteral("选中的不是本机目录，保存目录未改")));
+    taskView.reset();
+    QCoreApplication::processEvents();
+    task.stop();
+    check("destroying QML task page leaves its C++ task alive", textOf(panel.get()).endsWith(QStringLiteral("没有在跑的任务")));
+    panel->setProperty("logSource", QVariant::fromValue(other.logSourceObject()));
     check("changing log source clears previous page history", textOf(panel.get()).isEmpty());
-    Q_EMIT task.logMessage(QStringLiteral("old source"));
-    Q_EMIT other.logMessage(QStringLiteral("new source"));
+    Q_EMIT taskSource->logMessage(QStringLiteral("old source"));
+    Q_EMIT otherSource->logMessage(QStringLiteral("new source"));
     check("retargeted panel listens only to new source", textOf(panel.get()).endsWith("  new source")
         && !textOf(panel.get()).contains("old source"));
 
@@ -91,4 +115,12 @@ void checkLogging(QQmlEngine &engine, Check check)
     shortSource.reset();
     QCoreApplication::processEvents();
     check("log signal source may be destroyed before panel", orphan && textOf(orphan.get()).isEmpty());
+
+    // AcqTask 也是 C++ 成员对象；销毁 TaskPage 会销毁信号源，排队消息不能碰到旧对象。
+    auto shortTask = std::make_unique<TaskPage>();
+    auto taskOrphan = makePanel(shortTask->logSourceObject());
+    check("worker queues a message before AcqTask destruction", fromWorker(shortTask->logSourceObject(), QStringLiteral("pending task message")));
+    shortTask.reset();
+    QCoreApplication::processEvents();
+    check("AcqTask may be destroyed before its QML log panel", taskOrphan && textOf(taskOrphan.get()).isEmpty());
 }

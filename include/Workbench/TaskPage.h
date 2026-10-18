@@ -108,12 +108,13 @@ class TaskPage final : public QObject
     Q_PROPERTY(QString scopeText READ scopeText NOTIFY runChanged)
     Q_PROPERTY(QString sinceText READ sinceText NOTIFY runChanged)
     Q_PROPERTY(int currentBeam READ currentBeam NOTIFY runChanged)
+    // 借出本页持有的任务；QML 直接监听它，设置日志也使用同一个信号。
+    Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
 
 public:
     explicit TaskPage(QObject *parent = nullptr) : QObject(parent)
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
-        connect(&task_, &AcqTask::logMessage, this, &TaskPage::logMessage);
         // "改了就重算"长在各写口里（那是这几个值自己的规矩），构造体不必另行接线——也就不存在
         // "新加一个设置忘了接"这回事。
         refreshPlan();
@@ -138,6 +139,7 @@ public:
     }
 
     [[nodiscard]] bool running() const { return task_.running(); }
+    [[nodiscard]] QObject *logSourceObject() noexcept { return &task_; }
 
     // 现问一遍运行状态。工作台在**任一设备喊 statusChanged**、点开始 / 停止时调。
     // **这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，收尾必放锁、放锁即一次
@@ -160,7 +162,7 @@ public Q_SLOTS:
     {
         if (gimbalIndex_ < 0 || gimbalIndex_ >= static_cast<int>(gimbals_.size()))
         {
-            Q_EMIT logMessage(QStringLiteral("没有可选的云台"));
+            Q_EMIT task_.logMessage(QStringLiteral("没有可选的云台"));
             return;
         }
         GMBDeviceBase &gmb = gimbals_[gimbalIndex_].first;
@@ -217,7 +219,6 @@ public Q_SLOTS:
     }
 
 Q_SIGNALS:
-    void logMessage(const QString &text) const;
     void saveChanged();
     void settleChanged();
     void accumChanged();
@@ -247,7 +248,7 @@ private Q_SLOTS:
         if (qFuzzyCompare(v, slot))
             return false;
         slot = v;
-        Q_EMIT logMessage(QStringLiteral("%1：%2°").arg(what).arg(v, 0, 'f', 2));
+        Q_EMIT task_.logMessage(QStringLiteral("%1：%2°").arg(what).arg(v, 0, 'f', 2));
         return true;
     }
     void setAzimuth(const int i, const double v)
@@ -351,7 +352,7 @@ private:
         if (c == settle_) return;
         settle_ = c;
         Q_EMIT settleChanged();
-        Q_EMIT logMessage(QStringLiteral("停稳等待：%1 s").arg(c));
+        Q_EMIT task_.logMessage(QStringLiteral("停稳等待：%1 s").arg(c));
     }
     void setAccum(const int v)
     {
@@ -359,7 +360,7 @@ private:
         if (c == accum_) return;
         accum_ = c;
         Q_EMIT accumChanged();
-        Q_EMIT logMessage(QStringLiteral("累积时间：%1 s").arg(c));
+        Q_EMIT task_.logMessage(QStringLiteral("累积时间：%1 s").arg(c));
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
     // 写口记日志：记在这儿才漏不掉。
@@ -368,7 +369,7 @@ private:
         if (v == save_) return;
         save_ = v;
         Q_EMIT saveChanged();
-        Q_EMIT logMessage(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+        Q_EMIT task_.logMessage(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
     }
     [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
     [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
@@ -376,7 +377,7 @@ private:
     {
         if (!folder.isLocalFile())
         {
-            Q_EMIT logMessage(QStringLiteral("选中的不是本机目录，保存目录未改"));
+            Q_EMIT task_.logMessage(QStringLiteral("选中的不是本机目录，保存目录未改"));
             return;
         }
         const QDir dir(folder.toLocalFile());

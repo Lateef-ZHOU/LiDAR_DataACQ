@@ -79,7 +79,7 @@ public:
     };
     Q_ENUM(Phase)
 
-    // name = 任务名（拿锁时作占用者名字）；日志通过信号由任务页接收。
+    // name = 任务名（拿锁时作占用者名字）；QML 直接监听本对象的日志信号，任务页设置也发这个信号。
     explicit AcqTask(QString name, QObject *parent = nullptr)
         : QObject(parent), name_(std::move(name))
     {

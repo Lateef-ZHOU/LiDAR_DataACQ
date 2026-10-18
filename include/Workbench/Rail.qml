@@ -19,7 +19,7 @@ import QtQuick.Layouts
 ScrollView {
     id: rail
 
-    required property var logSource // Handle 或任务页的日志信号源
+    required property var logSource // 设备的 Handle 或任务的 AcqTask
     readonly property real railWidth: 400
     // 分区按声明顺序排进 host；日志在 host 下面垫底（故不直接 alias 到 column.data，否则日志会排在最上）。
     default property alias sections: host.data

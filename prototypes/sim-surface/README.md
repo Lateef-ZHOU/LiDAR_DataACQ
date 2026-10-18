@@ -44,3 +44,5 @@
 
 
 2026-10-18 Handle 日志源回归：在线 98 项通过，其中 20 项日志检查；实际 LogSection 直接监听 Handle，主线程消息同步处理、工作线程消息交回 GUI，消息排队期间销毁页面/Handle 安全，未增加生产测试接口。所有型号页面及 Workbench 生命周期回归通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/handle-log-source/sim-surface/`；QML 函数实际运行线程由 `tests/device-lifecycle` 的真实 Connections 处理器另行断言。
+
+2026-10-18 任务日志源回归：在线 105 项通过，其中 27 项日志检查。真实 TaskPage.qml 经只读 task.logSource 直接监听 AcqTask；TaskPage 的日志信号和转发已移除。新增检查覆盖任务页实例化、任务操作日志只到一次、页面校验与角度/时间/保存设置日志使用同一来源、销毁 QML 页后 C++ 任务仍可用，以及排队消息遇到 AcqTask 先销毁。原有 Handle、QML 历史缓存和 Workbench 生命周期检查也通过，运行 stderr 仅有 PASS。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-log-source/sim-surface/`。
