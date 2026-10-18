@@ -103,8 +103,14 @@
 - **Qt 路径**：预析构新增终止门，忽略旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
 - **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
-- **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；后续关停方案应另行明确如何等待已接受的保存完成，不把“计算线程已停”写成“已落盘”。
-- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效；设备退出时队列排空与独立落盘完成仍待处理。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递。
+- **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；不把“计算线程已停”写成“已落盘”。后续范围以紧接下方的用户裁定为准。
+- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效；设备退出时队列排空仍待处理。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递。
+
+### 退出收尾的范围（2026-10-18 用户定，尚未实施）
+
+- 用户要求独立落盘线程保持启动后自主执行的现状，不纳入本次关停改造；不落实此前提出的 AcqSaver 所有者、保存队列或 join 方案。接续仅讨论主线程完成帧交付和 DAQ worker 队列排空，具体实现仍待用户批准。
+- 代码现状：已完成帧可能停在 GUI 完成消息或 worker 队列中；现有终止门会过滤完成投递，quit/wait 不等于业务队列排空。
+- 必须区分设备寿命与进程寿命：detached 线程可在设备/worker 销毁后继续执行，但仍属于当前进程。Windows 进程退出会终止其线程，不能据 detach 推导出“退出时文件必定完整”。参见 [Microsoft ExitProcess](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess)。本轮只说明此边界，未把用户保留线程设计的要求解释为接受数据损失，也未新增退出保活机制。
 
 ### 其他功能
 
