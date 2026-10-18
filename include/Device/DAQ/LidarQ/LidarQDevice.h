@@ -64,12 +64,13 @@ public:
         : DAQDevice(parent, std::make_shared<LidarQWorker>(geo), LidarQConfig::AccumSecDefault), geo_(geo),
           net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
                LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
-               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster())
+               kPcapReadTimeout, kPcapKernelBufferBytes)
     {
         setObjectName(QStringLiteral("LidarQ%1").arg(geo.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
+        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
 
         // worker 信号先排队进入本设备的 GUI 线程；QML 仅在这里接收。
         auto &w = static_cast<LidarQWorker &>(*worker());
@@ -161,9 +162,9 @@ public Q_SLOTS:
     {
         const int sec = accum();
         if (sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
-            log().post(QString("已下发累积时间 %1 秒").arg(sec));
+            Q_EMIT logRequested(QString("已下发累积时间 %1 秒").arg(sec));
         else
-            log().post(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
+            Q_EMIT logRequested(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
     }
 
     // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。

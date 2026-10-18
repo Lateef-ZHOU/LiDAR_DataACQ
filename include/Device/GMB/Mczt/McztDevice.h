@@ -92,6 +92,7 @@ public:
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
+        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
     }
 
     // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
@@ -125,12 +126,12 @@ private:
             return false;
         if (!lockMatches({}))
         {
-            log().post(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
+            Q_EMIT logRequested(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
             return false;
         }
         slot = snapped;
         Q_EMIT taskSettingChanged(); // 任务下单用本台当前速度（makeMoveCollector），任务页据此重算
-        log().post(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
+        Q_EMIT logRequested(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
         return true;
     }
 
@@ -195,9 +196,9 @@ private:
         const QString cleared = names(static_cast<quint16>(status_ & ~status));
         status_ = status;
         if (!raised.isEmpty())
-            log().post(QStringLiteral("云台报警：") + raised);
+            Q_EMIT logRequested(QStringLiteral("云台报警：") + raised);
         if (!cleared.isEmpty())
-            log().post(QStringLiteral("报警解除：") + cleared);
+            Q_EMIT logRequested(QStringLiteral("报警解除：") + cleared);
     }
 
     quint16 status_ = 0; // [仅 worker] 上一帧的 BIT 状态字（只为判变化）
@@ -281,11 +282,11 @@ private:
     {
         if (!McztVocab::withinTravel(pan, tilt))
         {
-            log().post(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
+            Q_EMIT logRequested(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
         if (send(McztVocab::startOf(pan, tilt), {})) // 空令牌 = 我不持锁；成帧与造斗交给族级收集器的启动指令同一份
-            log().post(QStringLiteral("已下发：") + what);
+            Q_EMIT logRequested(QStringLiteral("已下发：") + what);
     }
 
     // ── 分区里的设置（值由本类保管，界面读写属性）──
@@ -295,8 +296,7 @@ private:
     // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
     PcapNetworkCard net_{McztConfig::hostIPv4, McztConfig::hostPort,
                          McztConfig::deviceIPv4, McztConfig::devicePort,
-                         std::nullopt, kPcapReadTimeout, kPcapKernelBufferBytes,
-                         log().poster()};
+                         std::nullopt, kPcapReadTimeout, kPcapKernelBufferBytes};
     // 速度用滑块（用户定）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，拿输入框敲一个
     // 连协议都表达不了的小数没有意义，一格一格拖反而快。步长即协议分辨率。
     // 两个速度（°/s）。出生即全速——默认值就是各自的协议上限。

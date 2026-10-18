@@ -76,7 +76,7 @@
 
 ### 回调生命周期清单（2026-10-18 核查，设备预析构已落实）
 
-- **范围和口径**：最初以 master `0688f2e` 核查 `src/`、`include/` 与 `prototypes/`，本次按预析构改动更新相关结论；检索保存的可调用对象、C 函数指针、lambda、协程续体、Qt 连接/排队、线程入口与绘图回读。以下按责任链分 7 组，不把每个实例、类型别名、同步算法谓词或普通虚覆写计成独立业务回调。纯虚流钩子已实施；类型化 Collector 与 onConsume 新链尚未实施。
+- **范围和口径**：最初以 master `0688f2e` 核查 `src/`、`include/` 与 `prototypes/`，本次按预析构改动更新相关结论；检索保存的可调用对象、C 函数指针、lambda、协程续体、Qt 连接/排队、线程入口与绘图回读。最初按责任链分 7 组，其中日志回调已于同日改为 Qt 信号，保留该行说明迁移结果；不把每个实例、类型别名、同步算法谓词或普通虚覆写计成独立业务回调。纯虚流钩子已实施；类型化 Collector 与 onConsume 新链尚未实施。
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
@@ -86,7 +86,7 @@
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
 | SimCardParams::worldPose → 云台 | SimCardDevice::mountAndStart 捕获 GMBDeviceBase 引用，SimCardHandle 采样时跨线程查询 currentWorld | 当前 DeviceHub 先声明全部云台、最后声明虚拟卡；Hub 在设备析构前先对采集卡、再对云台调用 PreDestruction；虚拟卡先 stop/wait，先于任何云台关停。主程序与探针的现有装配顺序覆盖借用期，currentWorld 的快照受 mutex 保护。**这是共同所有者安排寿命，虚拟卡并不直接拥有云台**；独立实例若打破顺序，裸引用没有失效保护 |
 | SimCardParams::scenes → SceneSlot | 闭包强持独立 SceneSlot，槽中原子 shared_ptr 发布不可变场景历史 | 不捕获设备 this，读取后持有自己的历史/场景份额，属于数据独立保活；无需为查询延长整个设备寿命 |
-| DeviceLog::poster → 日志 | 裸捕获日志 this；AcqTask 与 PcapNetworkCard 保存 showMsg | 当前 TaskPage 中 task 晚于 log 声明，task 先销毁；网卡设置成员先于 DeviceBase 的 log 销毁。Handle 借用日志引用也在 log 之前停止/销毁。这些现有调用位置未发现悬空路径，但 poster 本身不是可任意外传的弱回调 |
+| 下层日志 → 页面（原回调已移除） | Handle/设备业务日志排队到 DeviceBase::logMessage；网卡设置与 AcqTask 信号接到设备/TaskPage；LogSection.qml 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg 及 Handle 日志引用已删除；使用带 QObject 接收者的信号连接，生命周期自动断连。QML 隐藏继续收报，销毁丢弃历史；自动断连不替代 Handle 收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 仍按 engine → taskPage → hub 销毁；AcqTask 的 coro 是最后成员。设备测试协程、当前 run 和锁现在由预析构在完整期取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
 - **Qt 路径**：预析构新增终止门，忽略旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的计算投递捕获 worker/Collector 强引用及值参数，不捕获设备 this。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
@@ -100,7 +100,7 @@
 | 事项与来源 | 已定边界/当前状态 | 恢复时要解决 |
 |---|---|---|
 | SFTP 预上传，10-14“总体方不要求，后续版本加” | 任务页入口已删，业务上传层未实现；保留 IPv4Field 因网卡仍使用 | 调度、半文件保护、双目录与积压策略落地，见下文 |
-| 设置持久化与日志落盘，10-14“后续一起做” | 设置范围是设备对象的设置及任务落盘目录；日志是 DeviceLog 面板条目的文件副本 | 存储格式、保存时机、恢复/失败策略未定 |
+| 设置持久化与日志落盘，10-14“后续一起做” | 设置范围是设备对象的设置及任务落盘目录；日志是 QML 面板条目的文件副本，当前仅在 LogSection 中保存最近 50 条 | 存储格式、保存时机、恢复/失败策略未定 |
 | 风羽图垂直速度，10-14“不急” | 反演和文件已有 w，现有图与风廓线信号未带 w | 改图数据、风羽图元、推送三处；视觉形式由风羽旁 Bar 或风羽本体承载，具体形态仍需定 |
 | 多任务，09-14提出、10-14确认后续做 | 工作台目前一个任务；设备锁已有。需求包括“铭辰配国实、视强配两张国耀”同时存在 | 多任务页面布局、设备冲突与反馈、各任务目录；上传凭据届时上提装配根 |
 | 独立标定页，09-14“设备标签页右边，先不急”、10-02先理解、10-14保留 | SiteCalibration 算法已在，界面和选点评分未做 | 测量输入、坐标约定、可达选点与质量指标，见下文 |

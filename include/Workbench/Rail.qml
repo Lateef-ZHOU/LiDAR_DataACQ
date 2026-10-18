@@ -1,6 +1,6 @@
 // Rail —— 页面右栏：分区自上而下 + 日志垫底，整栏一起滚。设备页与任务页共用。
-// 用法：Rail { log: …; Section {…} Section {…} } —— 子项按声明顺序排进栏里，日志由本件垫底。
-// 住 Workbench 不住 Controls：垫底那块 LogSection 读 DeviceLog（有 C++ 脑），不是纯壳。
+// 用法：Rail { logSource: …; Section {…} Section {…} } —— 子项按声明顺序排进栏里，日志由本件垫底。
+// 日志源只需提供 logMessage(text) 信号，缓存与显示都由 LogSection 管理。
 //
 // ── **右栏是定宽刚体**（min == preferred == max）──────────────────────────────
 // 用户的两条原则：① 本栏不被压 ⇒ 不切控件；② 压到头由窗口拒绝。
@@ -19,7 +19,7 @@ import QtQuick.Layouts
 ScrollView {
     id: rail
 
-    required property var log // DeviceLog*：垫底那块日志分区读它
+    required property var logSource // 设备或任务页的公开日志信号源
     readonly property real railWidth: 400
     // 分区按声明顺序排进 host；日志在 host 下面垫底（故不直接 alias 到 column.data，否则日志会排在最上）。
     default property alias sections: host.data
@@ -48,6 +48,6 @@ ScrollView {
         }
 
         // 高度随内容走（环有界，见 LogSection.qml 头注）。
-        LogSection { Layout.fillWidth: true; log: rail.log }
+        LogSection { Layout.fillWidth: true; logSource: rail.logSource }
     }
 }

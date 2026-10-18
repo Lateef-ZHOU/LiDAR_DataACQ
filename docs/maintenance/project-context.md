@@ -104,7 +104,7 @@
 | steady_clock | 云台驻留、虚拟电机推进、累积窗、风场演化 |
 | 图表出生时一次墙钟 | 无数据时间窗的初始锚，此后只随数据推进 |
 | 虚拟场景/帧的生成时刻 | 虚拟传感器的到料盖章、真值列时间；不是绘图自行取当前时间 |
-| 日志墙钟 | 日志本身，与数据时刻独立 |
+| 日志墙钟 | LogSection.qml 收到消息时生成，与数据时刻独立 |
 
 `toQDateTime` 转为本机时区表示，不改变时间点，避免会话目录与帧文件名差 8 小时。绘图和保存不另取“现在”代替数据时间；QTimer 是驱动机制，不是新的时间语义。
 
@@ -138,6 +138,10 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 - `reconcile`：数据/尺寸变化，重钳显示值和动画终点，不打断动画。
 
 只有一道 `clampView`。动画用 QVariantAnimation，160 ms、OutCubic；QRectF 的四个字段分别存两个轴的 lo/hi，并非几何矩形。每帧搬运插值结果，不重新钳位。拖动优先于未完成过渡，松手无惯性；惯性方案已实机试过并否决。
+
+### 面板日志
+
+DeviceBase 与 TaskPage 各提供 `logMessage(QString)` 信号，Workbench 的设备/任务页把自身对象作为 `logSource` 交给 Rail → LogSection。LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间，保留最近 50 条纯文本。页面常驻，隐藏继续接收；组件重建从空历史开始。C++ 不再有 DeviceLog、poster、日志引用借出或时间格式化。Handle 的线程消息和 Device 型号业务日志先经显式队列到 GUI；PcapNetworkCard 的设置日志、AcqTask 的任务日志通过 QObject 信号接到所属页面出口。无需向下层注入捕获日志对象的回调。
 
 ### 主题、线程与可见性
 

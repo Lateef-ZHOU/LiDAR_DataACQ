@@ -131,6 +131,7 @@ public:
 Q_SIGNALS:
     // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射 [worker→queued]）。
     void connectionChanged(bool connected) override;
+    void logMessage(const QString &text) const final;
 
 private:
     // ══ 句柄控制层（conn 四口——机制面：与 pcap_t 打交道，不懂协议）══
@@ -174,7 +175,7 @@ private:
     {
         if (!h)
         {
-            log_.post("设备未连接，无法发送数据");
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
         return pcap_sendpacket(h->p, reinterpret_cast<const u_char *>(data.constData()),
@@ -247,7 +248,7 @@ private:
     {
         if (!conn)
         {
-            log_.post("设备未连接，无法发送数据");
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return {}; // 未连接：无 conn 可组包
         }
         auto s = conn->arp.load();
@@ -259,7 +260,7 @@ private:
         const auto stash = std::make_shared<const ArpState>(MAC{}, payload);
         if (conn->arp.compare_exchange_strong(s, stash))
         {
-            log_.post("对端 MAC 未知，报文已暂存——已发 ARP 探测");
+            Q_EMIT logMessage("对端 MAC 未知，报文已暂存——已发 ARP 探测");
             return {TXRuling::Encode, ARPRequest(conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4)};
         }
         // CAS 失败：期间 onRX 学到 MAC（s 已被改写成 {learnedMAC, _}）——直接组 UDP，payload 不丢。

@@ -365,10 +365,10 @@ public:
     {
         if (!setMounting(WorldModel(azimuth, elevation, roll), {}))
         {
-            this->log().post(QStringLiteral("设备正被占用，安装标定未写入"));
+            Q_EMIT this->logRequested(QStringLiteral("设备正被占用，安装标定未写入"));
             return;
         }
-        this->log().post(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
+        Q_EMIT this->logRequested(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
                              .arg(azimuth, 0, 'f', 2)
                              .arg(elevation, 0, 'f', 2)
                              .arg(roll, 0, 'f', 2));

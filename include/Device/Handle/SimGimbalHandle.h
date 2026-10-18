@@ -100,6 +100,7 @@ public:
     ~SimGimbalHandle() override { stop(); }
 Q_SIGNALS:
     void connectionChanged(bool connected) override;
+    void logMessage(const QString &text) const final;
 
 private:
     [[nodiscard]] std::shared_ptr<SimGimbalConn> connOpen(const SimGimbalParams &p) override
@@ -139,7 +140,7 @@ private:
     {
         if (!h)
         {
-            log_.post("设备未连接，无法发送数据");
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
         const auto cmd = SimGimbalWire::decode<SimGimbalWire::Command>(data);

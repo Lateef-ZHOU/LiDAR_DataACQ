@@ -1,30 +1,28 @@
-// LogSection —— 右栏最后一块分区：本台设备的日志（只读），**与其他分区同层**（用户定：不钉在
-// 右下角）。
-//
-// 环是有界的（容量见 DeviceLog::kCapacity），每来一条整份重取（DeviceLog::lines）比维护一个增量模型便宜。
-//
-// **本块不设自己的滚动，高度随内容走**（用户定）：
-//   右栏是一列控件在 ScrollView 里顺排，"吃掉剩余高度"的弹簧在可滚的容器里不成立——那要先有
-//   "剩余高度"这个量，而可滚的容器里没有。
-//   实际要的是**"总能把全部日志显示出来"**，而这不需要任何机关：日志长度**本来就是有界的**
-//   （环形缓冲，容量见 DeviceLog::kCapacity），让高度跟着内容走即可。于是本块没有弹簧
-//   （Layout.fillHeight）、没有自己的 Flickable / ScrollBar，也没有"视口要贴底"那一整套
-//   （pinned / autoScrolling / toBottom）——没有自己的视口，就没有"视口没对齐"这个问题。
-//
-//   **明码代价**：条目多时本块很长，看最新消息要把右栏拖到底。
-//   （把新消息显示在**最上面**就能免掉这一拖 —— `lines` 反序 join 即可，一行的事；
-//     但读日志的人习惯自上而下顺着时间读，所以不做。）
-//
-// 内容是**一整块只读 TextArea**（全部行 join 成一段）：选中可以**跨行**、Ctrl+C 直接走。
-// 逐行 TextEdit 也能选，但选不过行界，对日志没用。
+// 每个设备/任务页各有一份日志：QML 收到消息时计时，仅保留最近 50 条。
+// 页面常驻，隐藏仍收报；组件销毁后历史随之释放，不接收创建前的消息。
+// 内容由一个只读 TextArea 显示，可跨行选中复制；高度随内容变化，滚动由外层 Rail 负责。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 Section {
     id: root
-    required property var log
+    required property var logSource
     title: qsTr("日志")
+    onLogSourceChanged: history.lines = []
+
+    QtObject {
+        id: history
+        property list<string> lines: []
+    }
+
+    Connections {
+        target: root.logSource
+        function onLogMessage(message: string) {
+            const line = Qt.formatTime(new Date(), "hh:mm:ss") + "  " + message
+            history.lines = history.lines.slice(-49).concat([line])
+        }
+    }
 
     Rectangle {
         Layout.fillWidth: true
@@ -49,7 +47,7 @@ Section {
             color: palette.windowText
             background: null // 边框与底色归外面那个 Rectangle，别画两层
             padding: 0
-            text: root.log.lines.join("\n") // log 是 required：接错了让它当场报错，不兜成空白
+            text: history.lines.join("\n")
         }
     }
 }

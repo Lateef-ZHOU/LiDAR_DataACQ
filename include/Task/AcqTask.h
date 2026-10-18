@@ -79,9 +79,9 @@ public:
     };
     Q_ENUM(Phase)
 
-    // name = 任务名（拿锁时作占用者名字）；showMsg = 任务日志出口（任务页给）。
-    AcqTask(QString name, std::function<void(const QString &)> showMsg, QObject *parent = nullptr)
-        : QObject(parent), name_(std::move(name)), showMsg_(std::move(showMsg))
+    // name = 任务名（拿锁时作占用者名字）；日志通过信号由任务页接收。
+    explicit AcqTask(QString name, QObject *parent = nullptr)
+        : QObject(parent), name_(std::move(name))
     {
     }
 
@@ -110,7 +110,7 @@ public:
             return false;
         if (static_cast<int>(worldAzimuths.size()) != beamsOf(shape))
         {
-            showMsg_("目标数与任务形状不符，已拒绝开始");
+            Q_EMIT logMessage("目标数与任务形状不符，已拒绝开始");
             return false;
         }
         RunPlan plan(worldAzimuths, worldElevation, gmb, std::chrono::seconds(settleSec)); // 停稳等待就是每只斗的驻留
@@ -129,14 +129,15 @@ public:
     {
         if (!running())
         {
-            showMsg_("没有在跑的任务");
+            Q_EMIT logMessage("没有在跑的任务");
             return;
         }
         coro_.reset();
-        showMsg_("任务已停止");
+        Q_EMIT logMessage("任务已停止");
     }
 
 Q_SIGNALS:
+    void logMessage(const QString &text) const;
     // ── 运行进度 ──────────────────────────
     // beam = 计划下标（定轴恒 0）、phase = 正在做什么、delivered = 本次开始以来交付了几次。
     // **协程体是全栈唯一知道"走到哪了"的地方**，故由它在每个节点推一次；日志那条线本就写在同样的
@@ -161,12 +162,12 @@ private:
     {
         if (running())
         {
-            showMsg_("任务正在进行中");
+            Q_EMIT logMessage("任务正在进行中");
             return false;
         }
         if (cards.empty())
         {
-            showMsg_("至少选一张采集卡");
+            Q_EMIT logMessage("至少选一张采集卡");
             return false;
         }
         delivered_ = 0; // 计数随每次开始清零——本口是三个入口的必经处
@@ -178,14 +179,14 @@ private:
     void step(const int beam, const Phase phase, const QString &msg = {})
     {
         if (!msg.isEmpty())
-            showMsg_(msg);
+            Q_EMIT logMessage(msg);
         Q_EMIT progressed(beam, phase, delivered_);
     }
 
     [[nodiscard]] bool planValid(const bool valid)
     {
         if (!valid)
-            showMsg_("计划无效：有束超出云台行程，已拒绝开始");
+            Q_EMIT logMessage("计划无效：有束超出云台行程，已拒绝开始");
         return valid;
     }
 
@@ -207,7 +208,7 @@ private:
         for (DAQDeviceBase &card : cards)
             if (!card.prepare(accumSec, lock))
             {
-                showMsg_(QString("采集卡 %1 准备失败（参数未下发 / 设备未连接）").arg(card.device().displayName()));
+                Q_EMIT logMessage(QString("采集卡 %1 准备失败（参数未下发 / 设备未连接）").arg(card.device().displayName()));
                 return false;
             }
         return true;
@@ -292,7 +293,7 @@ private:
         const auto lock = co_await HeldLock{};
         if (!lock)
         {
-            showMsg_("云台 / 采集卡 已被占用或未连接");
+            Q_EMIT logMessage("云台 / 采集卡 已被占用或未连接");
             co_return;
         }
         if (!prepareAll(cards, accumSec, lock))
@@ -317,7 +318,7 @@ private:
                 moved = co_await RunAwaiter{lock, gmb, c};
                 if (moved.empty())
                 {
-                    showMsg_("云台 失败 / 设备断开 / 任务停止");
+                    Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
                     co_return;
                 }
                 at = i;
@@ -327,7 +328,7 @@ private:
             const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
             if (framed.empty())
             {
-                showMsg_("采集卡 失败 / 设备断开 / 任务停止");
+                Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
                 co_return;
             }
             deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
@@ -353,7 +354,6 @@ private:
     }
 
     const QString name_; // 任务名：拿锁时作占用者名字
-    const std::function<void(const QString &)> showMsg_;
     int delivered_ = 0; // 本次开始以来交付了几次（ready() 清零、deliver 后加一）[仅主]
     bool starting_ = false; // 入口正在装槽（见 launch）[仅主]
     QDateTime startedAt_;   // 第一组的会话时刻（run 里写）[仅主]

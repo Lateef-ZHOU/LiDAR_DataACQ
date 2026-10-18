@@ -8,7 +8,6 @@
 #include <QString>
 #include <QThread>
 
-#include "Device/Base/DeviceLog.h"
 #include "Device/Base/RxTime.h"
 
 // DataCallback — 字节出口词汇（lambda 类型擦除，字节 + 到料时刻）。两岗：
@@ -64,7 +63,7 @@ struct TXRuling
 // Handle<ParamT, ConnT> — 协议栈单模板根（QThread 直系）：会话机件（start/stop/run
 // 重连环形/门铃/句柄观测）+ 型化（params_/ConnT）+ 协议件（双向裁决器/上抛出口）+
 // 虚信号发射点。具体类（PcapHandle / SerialHandle）：Q_OBJECT + Q_SIGNALS:
-// connectionChanged override（moc 兑现发射体）+ 四原语 + 两裁决。
+// connectionChanged / logMessage override（moc 兑现发射体）+ 四原语 + 两裁决。
 //
 // 派生类实现面 = 两族六口，全私有虚（NVI）：
 //   · 句柄控制层（conn 前缀四口）：connOpen / connLoop / connBreak / connSend——机制，
@@ -95,8 +94,8 @@ public:
 
     // 构造公开（抽象性由纯虚担保，不靠域拦——继承构造函数的可访问性取决于基类中的访问
     // 级，具体类 using 继承本签名）。onData = 上层（Device）传入的上抛出口。
-    Handle(const DeviceLog &log, DataCallback onData)
-        : log_(log), onData_(std::move(onData))
+    explicit Handle(DataCallback onData)
+        : onData_(std::move(onData))
     {
     }
 
@@ -164,7 +163,8 @@ protected:
     // bool-only：参数不随信号走。
     virtual void connectionChanged(bool connected) = 0;
 
-    const DeviceLog &log_; // 连接过程消息出口 = 本台设备的日志（子类实时反馈的合法出口：const 数据；post 跨线程安全）
+    // [任意线程发射] 具体句柄用 moc 信号覆写，Device 将它排队到主线程。
+    virtual void logMessage(const QString &text) const = 0;
 
 private:
     // 连接参数 = 休眠种子，只有 run() / start() 被允许碰它（QThread 的 run() 签名塞不进
@@ -188,11 +188,11 @@ private:
         auto h = connOpen(params_); // 强引用唯一持有者（拆解知识在删除器里，随 connOpen 而来）
         if (!h)
         {
-            log_.post("设备连接失败");
+            Q_EMIT logMessage("设备连接失败");
             return;
         }
         connectionChanged(true); // 只此一次、只在循环外（首连告知，重连不发）
-        log_.post("设备连接成功");
+        Q_EMIT logMessage("设备连接成功");
 
         for (int i = 1;; ++i)
         {
@@ -208,7 +208,7 @@ private:
                 if (clean)
                     break;
             }
-            log_.post(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
+            Q_EMIT logMessage(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
             if (stopGate_.tryAcquire(1, 1000)) // 可叫醒的重连间隙：被提前叫醒 = 停机票 → 收尾
                 break;
             h = connOpen(params_); // 环尾重建：失败不弃——下轮 L 门跳过，再等再试
@@ -218,7 +218,7 @@ private:
         // 发出 connectionChanged(false) 时句柄还在架，那一拍问到的就是"还连着"。
         // 与首连对称：上架先于发射、下架先于告知。
         h.reset(); // 验票 break 路径句柄仍在，在此放（其余路径已 reset，幂等）
-        log_.post("设备连接断开");
+        Q_EMIT logMessage("设备连接断开");
         connectionChanged(false);
     }
 

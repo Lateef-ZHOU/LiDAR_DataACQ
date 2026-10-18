@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm> // std::clamp（构造期把传入默认值夹进端口区间）
-#include <functional>
 #include <optional>
 #include <QObject>
 #include <QString>
@@ -66,14 +65,14 @@ public:
     // 的通道（倒逼调用方自带政策，用户定），故断言写在这儿，与写口 assign 那道同源。
     PcapNetworkCard(const QString &hostIPv4, const int hostPort, const QString &deviceIPv4, const int devicePort,
                     const std::optional<QString> &deviceMAC, const std::chrono::milliseconds readTimeout,
-                    const int kernelBufferBytes, const std::function<void(const QString &)> &showMsg,
+                    const int kernelBufferBytes,
                     QObject *parent = nullptr)
         : QObject(parent), hostIPv4_(literal(IPv4::fromString, hostIPv4)),
           hostPort_(std::clamp(hostPort, kPortMin, kPortMax)),
           deviceIPv4_(literal(IPv4::fromString, deviceIPv4)),
           devicePort_(std::clamp(devicePort, kPortMin, kPortMax)),
           deviceMAC_(deviceMAC ? std::optional<MAC>{literal(MAC::fromString, *deviceMAC)} : std::nullopt),
-          readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes), showMsg_(showMsg)
+          readTimeout_(readTimeout), kernelBufferBytes_(kernelBufferBytes)
     {
     }
 
@@ -195,11 +194,11 @@ private:
 
     void report(const QString &what, const QString &value) const
     {
-        if (showMsg_)
-            showMsg_(what + QStringLiteral("：") + value);
+        Q_EMIT logMessage(what + QStringLiteral("：") + value);
     }
 
 Q_SIGNALS:
+    void logMessage(const QString &text) const;
     void networkInterfaceIndexChanged();
     void hostPortChanged();
     void devicePortChanged();
@@ -229,5 +228,4 @@ private:
     std::optional<MAC> deviceMAC_; // 空 = 设备支持完整 ARP，界面不填
     const std::chrono::milliseconds readTimeout_; // 读取政策：族级常量，原样透传
     const int kernelBufferBytes_;
-    const std::function<void(const QString &)> showMsg_; // 写口自己记日志（见 report）
 };

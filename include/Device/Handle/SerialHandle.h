@@ -125,6 +125,7 @@ public:
 Q_SIGNALS:
     // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射）：消费者 = Device::onConnectionChanged。
     void connectionChanged(bool connected) override;
+    void logMessage(const QString &text) const final;
 
 private:
     // ══ 句柄控制层（conn 四口——机制面：与 SerialConn 打交道，不懂协议）══
@@ -170,7 +171,7 @@ private:
     {
         if (!h)
         {
-            log_.post("设备未连接，无法发送数据");
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
         return sp_blocking_write(h->port, data.constData(), data.size(), kSendTimeoutMs) ==

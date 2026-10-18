@@ -6,6 +6,7 @@
 #include "data_checks.h"
 #include "../surface_test_access.h"
 #include "layer_checks.h"
+#include "log_checks.h"
 #include "Workbench/Workbench.h"
 #include <QDir>
 #include <QElapsedTimer>
@@ -65,6 +66,8 @@ int main(int argc, char **argv)
     engine.loadFromModule("Lidar", "Probe");
     if (engine.rootObjects().isEmpty()) return 2;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+
+    checkLogging(engine, check);
 
     // Windows 启动器的 SW_HIDE 会覆盖首次 ShowWindow；测试自己显式重新展示场景。
     window->hide();

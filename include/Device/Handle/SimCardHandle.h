@@ -118,6 +118,7 @@ public:
     ~SimCardHandle() override { stop(); }
 Q_SIGNALS:
     void connectionChanged(bool connected) override;
+    void logMessage(const QString &text) const final;
 
 private:
     [[nodiscard]] std::shared_ptr<SimCardConn> connOpen(const SimCardParams &p) override
@@ -149,12 +150,12 @@ private:
         const auto stamps = c->params.scenes ? c->params.scenes(window) : std::vector<SimSceneStamp>{};
         if (!pose)
         {
-            log_.post(QStringLiteral("虚拟采集卡：云台没有指向，这一帧采不了"));
+            Q_EMIT logMessage(QStringLiteral("虚拟采集卡：云台没有指向，这一帧采不了"));
             return;
         }
         if (stamps.empty())
         {
-            log_.post(QStringLiteral("虚拟采集卡：没有场景，这一帧采不了"));
+            Q_EMIT logMessage(QStringLiteral("虚拟采集卡：没有场景，这一帧采不了"));
             return;
         }
         const SimScene &newest = *stamps.back().scene;
@@ -185,7 +186,7 @@ private:
         }
         if (sum.empty())
         {
-            log_.post(QStringLiteral("虚拟采集卡：累积窗不足一帧，这一帧采不了"));
+            Q_EMIT logMessage(QStringLiteral("虚拟采集卡：累积窗不足一帧，这一帧采不了"));
             return;
         }
         const auto cap = static_cast<std::uint64_t>(newest.detector.maxCounts);
@@ -208,7 +209,7 @@ private:
     {
         if (!h)
         {
-            log_.post("设备未连接，无法发送数据");
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
         const auto cmd = SimCardWire::decode<SimCardWire::Command>(data);

@@ -128,8 +128,6 @@ private:
             {QStringLiteral("props"),
              QVariantMap{
                  {QStringLiteral("device"), QVariant::fromValue(static_cast<QObject *>(&device))},
-                 {QStringLiteral("log"), QVariant::fromValue(const_cast<QObject *>(
-                                             static_cast<const QObject *>(&device.log())))},
                  {QStringLiteral("sectionUrls"), urls},
                  {QStringLiteral("chartsQml"), device.chartsQml()}}}};
         devices_.emplace_back(device);

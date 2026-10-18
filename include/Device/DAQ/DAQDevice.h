@@ -266,7 +266,7 @@ public:
         auto c = std::dynamic_pointer_cast<const CollectorT>(self);
         if (!c)
         {
-            this->log().post(QStringLiteral("收到别家的斗，未受理")); // 编排层递错了：本层不猜，但要响
+            Q_EMIT this->logRequested(QStringLiteral("收到别家的斗，未受理")); // 编排层递错了：本层不猜，但要响
             return;
         }
         // **投帧本身是族级不变量**：判齐即投自家 worker，两张卡一字不差，故无可变点可留。
@@ -303,7 +303,7 @@ public:
         if (v == save_)
             return false;
         save_ = v;
-        this->log().post(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+        Q_EMIT this->logRequested(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
         return true;
     }
     // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url；saveDirText 是给界面显示的
@@ -314,7 +314,7 @@ public:
     {
         if (!folder.isLocalFile())
         {
-            this->log().post(QStringLiteral("选中的不是本机目录，保存目录未改"));
+            Q_EMIT this->logRequested(QStringLiteral("选中的不是本机目录，保存目录未改"));
             return false;
         }
         const QDir dir(folder.toLocalFile());
@@ -330,7 +330,7 @@ public:
         if (v == accum_)
             return false;
         accum_ = v;
-        this->log().post(QStringLiteral("累积时间（s）：") + QString::number(v));
+        Q_EMIT this->logRequested(QStringLiteral("累积时间（s）：") + QString::number(v));
         return true;
     }
 
@@ -341,7 +341,7 @@ public:
     {
         if (testCoro_ && !testCoro_->done())
         {
-            this->log().post(QStringLiteral("测试正在进行中"));
+            Q_EMIT this->logRequested(QStringLiteral("测试正在进行中"));
             return;
         }
         std::optional<QDir> saveRoot; // 空 = 不落盘
@@ -357,11 +357,11 @@ public:
     {
         if (!(testCoro_ && !testCoro_->done()))
         {
-            this->log().post(QStringLiteral("没有在跑的测试"));
+            Q_EMIT this->logRequested(QStringLiteral("没有在跑的测试"));
             return;
         }
         cancelTest();
-        this->log().post(QStringLiteral("测试已停止"));
+        Q_EMIT this->logRequested(QStringLiteral("测试已停止"));
     }
 private:
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
@@ -374,25 +374,25 @@ private:
         const auto lock = co_await HeldLock{};
         if (!lock)
         {
-            this->log().post(QStringLiteral("设备已被占用或未连接"));
+            Q_EMIT this->logRequested(QStringLiteral("设备已被占用或未连接"));
             co_return;
         }
         if (!prepare(accumSec, lock)) // 拿到锁之后、进入采集循环之前准备一次（国耀卡在此下发累积时间）
         {
-            this->log().post(QStringLiteral("采集卡准备失败（参数未下发 / 设备未连接）"));
+            Q_EMIT this->logRequested(QStringLiteral("采集卡准备失败（参数未下发 / 设备未连接）"));
             co_return;
         }
         const QDateTime sessionTime = QDateTime::currentDateTime();
         while (true)
         {
-            this->log().post(QString("开始采集（累积 %1 秒）%2")
+            Q_EMIT this->logRequested(QString("开始采集（累积 %1 秒）%2")
                                  .arg(accumSec)
                                  .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
                                                : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this, acquire(accumSec)};
             if (framed.empty())
             {
-                this->log().post(QStringLiteral("采集失败 / 设备断开 / 已取消"));
+                Q_EMIT this->logRequested(QStringLiteral("采集失败 / 设备断开 / 已取消"));
                 co_return;
             }
             consume(lock, framed[0].collector, std::nullopt, saveRoot,

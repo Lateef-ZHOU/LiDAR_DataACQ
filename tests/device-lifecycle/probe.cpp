@@ -43,6 +43,7 @@ public:
     ~ProbeHandle() override { stop(); }
 Q_SIGNALS:
     void connectionChanged(bool) override;
+    void logMessage(const QString &text) const final;
 private:
     std::shared_ptr<ProbeConn> connOpen(const ProbeParams &params) override
     {
@@ -123,6 +124,7 @@ private:
     {
         ++state_->active;
         ++state_->callbacks;
+        Q_EMIT logRequested(QStringLiteral("probe stream message"));
         state_->entered.release();
         acquire(state_->allowCallback);
         require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
@@ -296,6 +298,28 @@ bool spinUntil(const std::function<bool()> &predicate, int ms = 5000)
     return predicate();
 }
 
+// 用真实 Handle::run 和 Device 的收包回调各发一条，主线程阻塞期间不得直达 UI 出口。
+void queuedLogging()
+{
+    auto state = std::make_shared<ProbeState>();
+    ProbeDevice device(state);
+    QStringList messages;
+    QObject::connect(&device, &DeviceBase::logMessage, &device, [&](const QString &text) {
+        require(QThread::currentThread() == QCoreApplication::instance()->thread(), "log reached GUI outlet on worker");
+        messages.append(text);
+    }, Qt::DirectConnection);
+    state->allowCallback.release();
+    require(device.open({state}), "log probe open failed");
+    acquire(state->entered);
+    require(messages.isEmpty(), "worker log bypassed GUI queue");
+    require(spinUntil([&] { return messages.size() == 2; }), "queued logs missing or duplicated");
+    require(messages[0] == QStringLiteral("设备连接成功") && messages[1] == QStringLiteral("probe stream message"),
+            "Handle and stream log ordering changed");
+    device.PreDestruction();
+    require(spinUntil([&] { return messages.size() == 3; }), "shutdown log missing");
+    require(messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
+}
+
 void reconnectShutdown()
 {
     auto state = std::make_shared<ProbeState>();
@@ -397,10 +421,11 @@ int main(int argc, char **argv)
         connectingShutdown();
         reconnectShutdown();
     }
+    queuedLogging();
     repeatedConnect();
     workerShutdown();
     liveDevices();
-    qInfo("PASS: concepts, pure hooks, active callback/worker waits, cancellation, idempotence, connecting/reconnect shutdown, queued poses, live devices");
+    qInfo("PASS: concepts, pure hooks, active callback/worker waits, cancellation, idempotence, connecting/reconnect shutdown, queued logs/poses, live devices");
 }
 
 #include "probe.moc"

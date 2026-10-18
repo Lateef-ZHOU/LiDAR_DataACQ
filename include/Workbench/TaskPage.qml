@@ -9,7 +9,7 @@
 //     elevation / azimuth1..4（读写，NOTIFY planChanged；上下限在此写死、整圈：高度 ±180、方位 0~360）
 //     settle（读写）+ settleMin/Max（CONSTANT）
 //     accum（读写）+ accumMin/Max（NOTIFY devicesChanged：各卡范围的交集，卡登记时才定）
-//     log（DeviceLog*）
+//     logMessage(text) 信号：由 QML 日志组件收报、计时并保留最近记录
 //     落盘那一半的契约见 SaveSection.qml 头注。
 //
 //   可选设备
@@ -231,7 +231,7 @@ Item {
         // ══ 右栏：四块分区自上而下 + 日志垫底，整栏一起滚（Rail，与设备页共用）══════════
         Rail {
             id: rail
-            log: page.task.log
+            logSource: page.task
 
             // ── 任务设置 ──
             Section {

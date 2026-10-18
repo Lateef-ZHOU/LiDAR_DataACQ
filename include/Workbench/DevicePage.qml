@@ -14,9 +14,8 @@ import QtQuick.Layouts
 Item {
     id: page
 
-    // ── 宿主（Workbench.qml 的页 Loader）在创建时注入的四样 ──
+    // ── 宿主（Workbench.qml 的页 Loader）在创建时注入的三样 ──
     required property var device      // DeviceBase*：分区的 QML 按名读它的属性、调它的槽
-    required property var log         // DeviceLog*
     required property var sectionUrls // list<url>：右栏分区
     required property url chartsQml   // 绘图区那一份
 
@@ -47,7 +46,7 @@ Item {
         // ── 右栏：分区自上而下 + 日志垫底，整栏一起滚（Rail，与任务页共用）──
         Rail {
             id: rail
-            log: page.log
+            logSource: page.device
 
             Repeater {
                 model: page.sectionUrls

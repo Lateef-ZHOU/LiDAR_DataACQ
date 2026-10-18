@@ -64,12 +64,13 @@ public:
         : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::accumDefault),
           net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
                HfnlConfig::deviceMAC,
-               kPcapReadTimeout, kPcapKernelBufferBytes, log().poster())
+               kPcapReadTimeout, kPcapKernelBufferBytes)
     {
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
+        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
 
         // worker 住工作线程，本设备住 GUI 线程，信号转发自动经队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。

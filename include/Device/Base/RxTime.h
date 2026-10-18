@@ -4,7 +4,7 @@
 // ============================================================
 // RxTime.h — **到料时刻**这一个词，单独成叶子头。
 // 住这里而不是 HandleBase.h：它同时是 Handle 层（onRX 交出）与 Collector 层（onFeed 收下）
-// 的词汇，而两层**互为兄弟、互不依赖**——HandleBase 拖着 QObject/QThread/QSemaphore/DeviceLog，
+// 的词汇，而两层**互为兄弟、互不依赖**——HandleBase 拖着 QObject/QThread/QSemaphore，
 // RunBase 刻意只拉标准库 + QByteArray/QList、不碰 QObject。让任一方去 include 另一方，都是为一个类型别名背一整层
 // 的重量。
 //

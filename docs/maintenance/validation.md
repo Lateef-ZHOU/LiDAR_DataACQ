@@ -47,7 +47,7 @@ $lidarHeaderLog = Join-Path $lidarVerifyDir 'headers.txt'
 python "$lidarTools\hc\report.py" $lidarHeaderLog
 ```
 
-生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。2026-10-18 删除 C++ Surface 控制器后为 69 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
+生成器读取当前 build 的 Release 配置与 git 跟踪的头文件，清理并重建它自己的 TU 目录。2026-10-18 删除 DeviceLog 后为 68 个，以实际跟踪文件数为准；新增头先加入 Git 索引再生成，避免漏检。编译日志包含真正 cl 退出状态；批处理本身退出码不足以判定。使用新的日志目录避免误读旧 out.txt。原工具使用 /W3 与 /MP4；历史全并行曾使机器崩溃，不换回无限并行。
 
 ### 3. QML 检查
 
@@ -150,3 +150,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 两个显式负向目标 `reject_missing_stream` / `reject_missing_decode` 均因对应的纯虚钩子缺失而触发 C2259，非其他构建故障。它们故意不参加默认构建；复现命令见测试 README。
 - 现有 sim-surface 在线探针重新构建零警告、78 项全部通过，包含真实虚拟卡/处理器/QML 链、各规格页面、窗口隐藏恢复，以及 Workbench 创建/销毁。独立设备所有者已补完整期关停守卫。本轮不重做图像审美比较；绘图算法未改。
 - 以上不包含真实串口/Npcap 硬件阻塞唤醒与关停耗时，也不宣称 detached 落盘线程已等待完毕；旧完成消息影响新看门狗的问题仍为独立待办。
+
+
+2026-10-18 日志改为信号与 QML 持有（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-logging/`。
+
+- 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 仅 3 条既有提示；8 秒离屏存活且 stderr SHA-256 与基线一致。
+- device-lifecycle Release /W4 /WX 编译与 CTest 通过（3.33 秒），新增屏障测试验证 Handle 连接日志及设备收包日志只在主线程出口送达、顺序一致、关停消息可达。原有回调/worker 等待、取消、幂等及 DeviceHub 运行中销毁检查也通过；两个显式负向目标仍仅因缺少各自纯虚流钩子而触发 C2259。
+- sim-surface 重新构建零警告，在线 93 项通过，其中 15 项验证实际 LogSection 的时间格式、最近 50 条、有源页面隔离、隐藏收报、TaskPage/AcqTask/网卡/设备信号接线、切换来源清空、排队消息遇到页面销毁、来源先销毁及重建无旧历史。Qt 运行日志只有 PASS，没有 QML/线程警告。
+- 本轮不改变采集时间、图表算法或日志落盘策略；未做真实硬件收包、长时间日志压力或界面外观重新验收。

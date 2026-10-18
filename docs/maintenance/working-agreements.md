@@ -47,6 +47,8 @@
 - 不用防抖、延时或额外状态位掩盖机制错误；机制不合适就讨论更换。采样节拍、超时看门狗、动画驱动等有明确业务含义的定时器正常保留。
 - 任务结束、取消、断线、销毁必须沿同一套资源回收关系收场。历史 QWidget、QtSerialPort、Linux 守护会话的处理方式不能直接套到当前程序。
 
+2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。Handle 日志显式排队到 DeviceBase 的 GUI 出口，型号业务日志经 protected `logRequested` 排队到同一出口；网卡设置与 AcqTask 用带 QObject 接收者的信号连接，不保存日志回调或日志对象引用。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
+
 ## QML 编写
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。

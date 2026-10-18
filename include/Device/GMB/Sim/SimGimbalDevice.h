@@ -81,7 +81,7 @@ public Q_SLOTS:
     void onConnect()
     {
         if (!open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
-            log().post(QStringLiteral("虚拟云台已在运行"));
+            Q_EMIT logRequested(QStringLiteral("虚拟云台已在运行"));
     }
     void onDisconnect() { close(); }
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
@@ -102,14 +102,14 @@ private:
             return false;
         if (!lockMatches({}))
         {
-            log().post(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
+            Q_EMIT logRequested(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
             return false;
         }
         slot = snapped;
         if (isOpen())
             send(SimGimbalVocab::speedOf(limits()), {}); // 空令牌：上面已验过空闲
         Q_EMIT taskSettingChanged();
-        log().post(what + QStringLiteral("：%1 ").arg(snapped, 0, 'f', 1) + unit);
+        Q_EMIT logRequested(what + QStringLiteral("：%1 ").arg(snapped, 0, 'f', 1) + unit);
         return true;
     }
     [[nodiscard]] MotionLimits limits() const noexcept { return {panSpeed_, tiltSpeed_}; }
@@ -134,16 +134,16 @@ private:
     {
         if (!SimGimbalVocab::withinTravel(target))
         {
-            log().post(what + QStringLiteral("：超出行程，未下发"));
+            Q_EMIT logRequested(what + QStringLiteral("：超出行程，未下发"));
             return;
         }
         if (send(SimGimbalVocab::startOf(target), {})) // 空令牌 = 我不持锁
-            log().post(QStringLiteral("已下发：") + what);
+            Q_EMIT logRequested(QStringLiteral("已下发：") + what);
     }
     void issueStop() override
     {
         if (send(SimGimbalVocab::stopOf(), {}))
-            log().post(QStringLiteral("已下发：停止"));
+            Q_EMIT logRequested(QStringLiteral("已下发：停止"));
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }

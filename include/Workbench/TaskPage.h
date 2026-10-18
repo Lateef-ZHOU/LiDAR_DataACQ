@@ -18,14 +18,13 @@
 #include <QVector>
 
 #include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）、WorldModel（世界角的范围）
-#include "Device/Base/DeviceLog.h" // 任务日志（借设备日志那一套：环形几十条 + 任意线程写）
 #include "Task/AcqTask.h"          // 任务对象（连同两族族基；形状 → 束数问它 beamsOf）
 #include "Task/TaskShape.h"        // 任务形状（任务按它走、本页按它选、罗盘按它画）
 
 // ============================================================
 // TaskPage — 采集任务页的 **C++ 那一半**（是 QObject，不是界面控件）
 //
-// 摆放全在 `TaskPage.qml`，本类只持**值与零件**：设置的值、日志、可选设备名单、勾选状态、
+// 摆放全在 `TaskPage.qml`，本类只持**值与零件**：设置的值、可选设备名单、勾选状态、
 // 进度记录、任务对象本身。**这是本仓库的定式**——`PcapNetworkCard` 与各图表类同一条路（QObject
 // 持有者 + 一份 .qml）：C++ 持值，QML 管怎么摆。
 //
@@ -48,7 +47,7 @@
 //
 // ── 落盘：存到本机某个目录（save 开关 + saveDir）。远程上传（SFTP 预上传）的界面与设置本版删了
 //（2026-10-14 用户定：总体方不要求、机制未定型，没有业务层，删了界面就干净），后续版本加回来；已定的做法记在
-// CLAUDE.md 待办里。界面见 `SaveSection.qml`。
+// docs/maintenance/backlog.md 待办里。界面见 `SaveSection.qml`。
 // ============================================================
 class TaskPage final : public QObject
 {
@@ -75,7 +74,6 @@ class TaskPage final : public QObject
     // 累积时间的范围是各卡的事实（族口 accumMin / accumMax），本页取已登记各卡的交集；卡登记时发 devicesChanged。
     Q_PROPERTY(int accumMin READ accumMin NOTIFY devicesChanged)
     Q_PROPERTY(int accumMax READ accumMax NOTIFY devicesChanged)
-    Q_PROPERTY(QObject *log READ logObject CONSTANT)
     // 落盘目录：界面只经对话框写它（路径不手敲），故跨界面的类型是 url——对话框交出来的就是 url；
     // *Text 是给界面显示的本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是「一串字」
     //（用户定：字符串只保证自己是字符串，不保证是路径）。
@@ -115,6 +113,7 @@ public:
     explicit TaskPage(QObject *parent = nullptr) : QObject(parent)
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
+        connect(&task_, &AcqTask::logMessage, this, &TaskPage::logMessage);
         // "改了就重算"长在各写口里（那是这几个值自己的规矩），构造体不必另行接线——也就不存在
         // "新加一个设置忘了接"这回事。
         refreshPlan();
@@ -161,7 +160,7 @@ public Q_SLOTS:
     {
         if (gimbalIndex_ < 0 || gimbalIndex_ >= static_cast<int>(gimbals_.size()))
         {
-            log_.post(QStringLiteral("没有可选的云台"));
+            Q_EMIT logMessage(QStringLiteral("没有可选的云台"));
             return;
         }
         GMBDeviceBase &gmb = gimbals_[gimbalIndex_].first;
@@ -218,6 +217,7 @@ public Q_SLOTS:
     }
 
 Q_SIGNALS:
+    void logMessage(const QString &text) const;
     void saveChanged();
     void settleChanged();
     void accumChanged();
@@ -247,7 +247,7 @@ private Q_SLOTS:
         if (qFuzzyCompare(v, slot))
             return false;
         slot = v;
-        log_.post(QStringLiteral("%1：%2°").arg(what).arg(v, 0, 'f', 2));
+        Q_EMIT logMessage(QStringLiteral("%1：%2°").arg(what).arg(v, 0, 'f', 2));
         return true;
     }
     void setAzimuth(const int i, const double v)
@@ -351,7 +351,7 @@ private:
         if (c == settle_) return;
         settle_ = c;
         Q_EMIT settleChanged();
-        log_.post(QStringLiteral("停稳等待：%1 s").arg(c));
+        Q_EMIT logMessage(QStringLiteral("停稳等待：%1 s").arg(c));
     }
     void setAccum(const int v)
     {
@@ -359,7 +359,7 @@ private:
         if (c == accum_) return;
         accum_ = c;
         Q_EMIT accumChanged();
-        log_.post(QStringLiteral("累积时间：%1 s").arg(c));
+        Q_EMIT logMessage(QStringLiteral("累积时间：%1 s").arg(c));
     }
     [[nodiscard]] bool save() const noexcept { return save_; }
     // 写口记日志：记在这儿才漏不掉。
@@ -368,19 +368,15 @@ private:
         if (v == save_) return;
         save_ = v;
         Q_EMIT saveChanged();
-        log_.post(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
+        Q_EMIT logMessage(QStringLiteral("保存数据到本地：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
     }
-    // 日志出借：Q_PROPERTY(QObject*) 而**不是 Q_INVOKABLE 读口**——QML 对"属性读回的 QObject*"
-    // 默认 CppOwnership，Q_INVOKABLE 的返回值却归 JS 所有，那会把本类的成员删掉。
-    [[nodiscard]] QObject *logObject() { return &log_; }
-
     [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
     [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
     void setSaveDir(const QUrl &folder)
     {
         if (!folder.isLocalFile())
         {
-            log_.post(QStringLiteral("选中的不是本机目录，保存目录未改"));
+            Q_EMIT logMessage(QStringLiteral("选中的不是本机目录，保存目录未改"));
             return;
         }
         const QDir dir(folder.toLocalFile());
@@ -504,9 +500,6 @@ private:
     int runBeams_ = 0;                            // 开始那一刻的束数（"第 n/N 束"的分母，见 beamText）
     QString scopeText_, sinceText_;
 
-    // 任务日志须声明在任务之前（任务的消息回调捕获它；任务协程也往里写）。
-    DeviceLog log_;
-
     // ── 设置（值由本类保管）──
     // 七个数（进计划的五个 + 两个时长）。量程：角度取世界系定义域（族基四口），停稳等待是人定的上限，
     // 累积时间取已登记各卡范围的交集（accumMin / accumMax）。
@@ -517,7 +510,7 @@ private:
     int accum_ = 10;
     bool save_ = false; // 落盘开关（与 saveDir_ 同属「落盘设置」）
 
-    // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时日志与设备都还活着）。
+    // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时设备仍完整）。
     // 协程持设备引用，本对象必须先于设备析构（工作台成员序：装配根在前）。
-    AcqTask task_{QStringLiteral("采集任务"), log_.poster()};
+    AcqTask task_{QStringLiteral("采集任务")};
 };
