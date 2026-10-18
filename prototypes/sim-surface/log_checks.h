@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QtTest/QTest>
 #include <memory>
+#include <thread>
 
 // 经真实公共信号和 LogSection 验证 UI 日志，不向生产组件添加测试属性。
 template<class Check>
@@ -52,27 +53,41 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("retargeted panel listens only to new source", textOf(panel.get()).endsWith("  new source")
         && !textOf(panel.get()).contains("old source"));
 
-    // 网卡设置与设备业务日志都接到同一公开信号，后者先排队到 GUI。
+    // 网卡设置、设备业务与工作线程都使用现有 Handle 的同一个信号。
     HfnlDevice device;
-    auto devicePanel = makePanel(&device);
+    auto devicePanel = makePanel(device.logSourceObject());
     auto *net = qobject_cast<PcapNetworkCard *>(device.netCard());
     check("device panel and network settings source exist", devicePanel && net);
     if (!devicePanel || !net) return;
     net->setHostPort(net->hostPort() + 1);
     check("network setting signal reaches device panel", !textOf(devicePanel.get()).isEmpty());
     device.setAccum(device.accum() + 1);
-    check("device business log reaches QML through GUI queue", QTest::qWaitFor([&] {
-        return textOf(devicePanel.get()).contains(QStringLiteral("累积时间"));
+    check("GUI device log reaches QML synchronously without self relay",
+        textOf(devicePanel.get()).contains(QStringLiteral("累积时间")));
+    const auto fromWorker = [&](QObject *source, const QString &message) {
+        bool invoked = false;
+        std::jthread worker([&] {
+            invoked = QMetaObject::invokeMethod(source, "logMessage", Qt::DirectConnection, Q_ARG(QString, message));
+        });
+        worker.join();
+        return invoked;
+    };
+    const QString beforeWorker = textOf(devicePanel.get());
+    check("worker emits the Handle signal directly", fromWorker(device.logSourceObject(), QStringLiteral("worker message")));
+    check("worker does not execute LogSection before GUI event delivery", textOf(devicePanel.get()) == beforeWorker);
+    check("actual LogSection receives worker message through Qt", QTest::qWaitFor([&] {
+        return textOf(devicePanel.get()).endsWith("  worker message");
     }));
     // 删除页时还有设备日志等待主线程递送；旧页自动断开，新页没有残留缓存。
-    device.setAccum(device.accum() + 1);
+    check("worker queues a message before panel destruction", fromWorker(device.logSourceObject(), QStringLiteral("pending message")));
     devicePanel.reset();
     QCoreApplication::processEvents();
-    devicePanel = makePanel(&device);
+    devicePanel = makePanel(device.logSourceObject());
     check("destroyed log panel disconnects and recreated panel starts empty", devicePanel && textOf(devicePanel.get()).isEmpty());
     // 先销毁源、再销毁 QML 也须由 QObject 自动断开。
-    auto shortSource = std::make_unique<TaskPage>();
-    auto orphan = makePanel(shortSource.get());
+    auto shortSource = std::make_unique<HfnlDevice>();
+    auto orphan = makePanel(shortSource->logSourceObject());
+    check("worker queues a message before Handle destruction", fromWorker(shortSource->logSourceObject(), QStringLiteral("orphan message")));
     shortSource.reset();
     QCoreApplication::processEvents();
     check("log signal source may be destroyed before panel", orphan && textOf(orphan.get()).isEmpty());

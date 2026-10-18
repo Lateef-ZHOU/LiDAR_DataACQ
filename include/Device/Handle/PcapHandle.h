@@ -124,7 +124,7 @@ class PcapHandle final : public Handle<PcapParams, PcapConn>
     Q_OBJECT // 虚派发信号的 moc 兑现地（模板基类不吃 moc，发射体住具体类）
 
 public:
-    using Handle::Handle; // 构造零职责：(log, onData) 直达基类，零联动零自连
+    using Handle::Handle; // 构造零职责：(onData) 直达基类，零联动零自连
 
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
 

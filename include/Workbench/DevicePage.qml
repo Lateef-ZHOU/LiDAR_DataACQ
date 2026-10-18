@@ -46,7 +46,7 @@ Item {
         // ── 右栏：分区自上而下 + 日志垫底，整栏一起滚（Rail，与任务页共用）──
         Rail {
             id: rail
-            logSource: page.device
+            logSource: page.device.logSource
 
             Repeater {
                 model: page.sectionUrls

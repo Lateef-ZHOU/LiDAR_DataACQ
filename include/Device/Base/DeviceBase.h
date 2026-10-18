@@ -44,18 +44,19 @@ class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
 class DeviceBase : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
 public:
-    explicit DeviceBase(QObject *parent = nullptr) : QObject(parent)
-    {
-        connect(this, &DeviceBase::logRequested, this, &DeviceBase::logMessage, Qt::QueuedConnection);
-    }
+    explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {}
+
+    // QML 只借用现有 Handle 的信号源；属性返回的 QObject 保持 C++ 所有权。
+    [[nodiscard]] virtual QObject *logSourceObject() noexcept = 0;
 
     // 下级就绪谓词，模板层实现（→ handle_.isOpen）。层级不变量：上级加锁的前提是下级已激活。
     // **公开**：界面据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // ── 设备页 ────────────────────────────────
-    // 设备页与合集栏只认这四口加上 logMessage / isOpen() / isLocked() / status()。四口**纯虚**：每台设备都得说清自己在界面上
+    // 设备页与合集栏只认这四口加上 logSource / isOpen() / isLocked() / status()。四口**纯虚**：每台设备都得说清自己在界面上
     // 叫什么、长什么样。
     //   · displayName / subtitle —— 合集栏标签与任务页名单上的显示名与副标题。**住官邸不住工作台**：副标题里
     //     是型号事实（链路、回显周期…），由宪法算出，源头改了才跟得上。ASCII 标识是 objectName（落盘目录名用），
@@ -65,15 +66,13 @@ public:
     //   · chartsQml   —— 绘图区怎么摆，同样是一个 .qml 的 URL：**一张就铺满、多张进标签页**
     //     这件事归官邸自己说（它才知道有几张、各叫什么名）。
     // QML 那边反复加载卸载都不影响。
-    // 日志通过 logMessage 发出，时间与历史由设备页 QML 管理。
+    // 日志直接使用 logSource 所指 Handle 的 logMessage，时间与历史由设备页 QML 管理。
     [[nodiscard]] virtual QList<QUrl> sectionUrls() = 0;
     [[nodiscard]] virtual QUrl chartsQml() = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
 
 Q_SIGNALS:
-    // [主] 唯一的公开日志出口；消息不带时间、不在 C++ 缓存。
-    void logMessage(const QString &text) const;
     // [主] **本台状态变了**。
     // 载荷就是给界面看的那行字（见 status()）——界面直接显示，不必自己拼、更不必自己维护一份状态。
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
@@ -123,9 +122,6 @@ public:
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
 protected:
-    // [任意线程] 型号/族层的日志入口；排队后才通知主线程的 QML。
-    Q_SIGNAL void logRequested(const QString &text) const;
-
     // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
     void dropLock() noexcept;
 
@@ -251,10 +247,11 @@ public:
         // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
         // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
         QObject::connect(&handle_, &HandleT::connectionChanged, this, &Device::onConnectionChanged);
-        QObject::connect(&handle_, &HandleT::logMessage, this, &DeviceBase::logMessage, Qt::QueuedConnection);
         watchdog_.setSingleShot(true);
         QObject::connect(&watchdog_, &QTimer::timeout, this, &Device::restart);
     }
+
+    [[nodiscard]] QObject *logSourceObject() noexcept final { return &handle_; }
 
     // Handle 连断代理：UI 连接按钮 → open、断开按钮 → close（与谓词 isOpen 同族词汇）。
     bool open(const ParamType &params) { return !preDestructionStarted_ && handle_.start(params); }
@@ -279,7 +276,7 @@ public:
     {
         if (preDestructionStarted_ || !canEngage(lock))
         {
-            Q_EMIT this->logRequested(isOpen() ? QStringLiteral("设备正被「%1」占用，指令未下发").arg(holder())
+            Q_EMIT this->logSource().logMessage(isOpen() ? QStringLiteral("设备正被「%1」占用，指令未下发").arg(holder())
                                       : QStringLiteral("设备未连接，指令未下发"));
             return false;
         }
@@ -334,6 +331,10 @@ public:
     }
 
 protected:
+    // 设备各层直接发射同一个 Handle 信号，不回流到 Device。
+    // Handle 对象仍属于主线程；从收包线程发射时，由 QML 将处理投递回主线程。
+    [[nodiscard]] const HandleT &logSource() const noexcept { return handle_; }
+
     // [主] 末端预析构的第一阶段；返回 true 才继续清理，重复/重入调用直接结束。
     // 此标志只在主线程使用，收包热路径无需额外判断或原子转发。
     [[nodiscard]] bool stopForDestruction() noexcept

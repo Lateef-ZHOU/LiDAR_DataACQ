@@ -70,7 +70,7 @@ public:
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
-        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
+        connect(&net_, &PcapNetworkCard::logMessage, &logSource(), &PcapHandle::logMessage);
 
         // worker 住工作线程，本设备住 GUI 线程，信号转发自动经队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。

@@ -167,14 +167,14 @@ public:
             return;
         if (isLocked())
         {
-            Q_EMIT logRequested(QStringLiteral("设备正被「%1」占用，不能换云台").arg(holder()));
+            Q_EMIT logSource().logMessage(QStringLiteral("设备正被「%1」占用，不能换云台").arg(holder()));
             return;
         }
         mount_ = i;
         if (isOpen())
             mountAndStart();
         else
-            Q_EMIT logRequested(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（连接时生效）"));
+            Q_EMIT logSource().logMessage(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（连接时生效）"));
         Q_EMIT mountChanged();
     }
     [[nodiscard]] QObject *fieldSource() { return &field_; }
@@ -209,7 +209,7 @@ public:
         if (s == seed_)
             return;
         seed_ = s;
-        Q_EMIT logRequested(QStringLiteral("随机种子：%1").arg(v));
+        Q_EMIT logSource().logMessage(QStringLiteral("随机种子：%1").arg(v));
         Q_EMIT sceneChanged();
     }
 
@@ -236,13 +236,13 @@ public:
             return false;
         if (mounts_.empty())
         {
-            Q_EMIT logRequested(QStringLiteral("没有可架的云台，不能开始采集"));
+            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，不能开始采集"));
             return false;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
         if (!g.currentWorld())
         {
-            Q_EMIT logRequested(QStringLiteral("所架云台「%1」没有指向（未连接或还没回报），不能开始采集").arg(g.device().displayName()));
+            Q_EMIT logSource().logMessage(QStringLiteral("所架云台「%1」没有指向（未连接或还没回报），不能开始采集").arg(g.device().displayName()));
             return false;
         }
         return true;
@@ -306,10 +306,10 @@ private:
         if (slot == v)
             return;
         slot = v;
-        Q_EMIT logRequested(what + QStringLiteral("：%1").arg(v));
+        Q_EMIT logSource().logMessage(what + QStringLiteral("：%1").arg(v));
         Q_EMIT sceneChanged();
     }
-    void onFieldChanged() { Q_EMIT logRequested(QStringLiteral("风场：") + field_.describe()); }
+    void onFieldChanged() { Q_EMIT logSource().logMessage(QStringLiteral("风场：") + field_.describe()); }
 
     // [主] 风场节拍：一拍出一张风场，两个去处——追进场景史一张（句柄到点按窗取），真值图追一列（按门距竖直取样：
     // 高度角 90°，高度 = 斜距 × sin 90°，门 → 斜距与反演同一处）。列的时刻盖生成这一刻（墙钟），史里的时刻是单调钟。
@@ -355,7 +355,7 @@ private:
     {
         if (mounts_.empty())
         {
-            Q_EMIT logRequested(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
+            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
             return;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
@@ -364,9 +364,9 @@ private:
         p.worldPose = [&g] { return g.currentWorld(); };
         p.scenes = [slot = slot_](const std::chrono::steady_clock::duration window) { return slot->recent(window); };
         if (open(p))
-            Q_EMIT logRequested(QStringLiteral("架在：") + g.device().displayName());
+            Q_EMIT logSource().logMessage(QStringLiteral("架在：") + g.device().displayName());
         else
-            Q_EMIT logRequested(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
+            Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }
     const Mounts mounts_;
     int mount_ = 0;

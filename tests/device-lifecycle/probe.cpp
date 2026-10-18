@@ -6,6 +6,8 @@
 #include <QElapsedTimer>
 #include <QSemaphore>
 #include <QThread>
+#include <QQmlEngine>
+#include <QQmlComponent>
 #include "Device/DeviceHub.h"
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
@@ -124,7 +126,7 @@ private:
     {
         ++state_->active;
         ++state_->callbacks;
-        Q_EMIT logRequested(QStringLiteral("probe stream message"));
+        Q_EMIT logSource().logMessage(QStringLiteral("probe stream message"));
         state_->entered.release();
         acquire(state_->allowCallback);
         require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
@@ -298,26 +300,53 @@ bool spinUntil(const std::function<bool()> &predicate, int ms = 5000)
     return predicate();
 }
 
-// 用真实 Handle::run 和 Device 的收包回调各发一条，主线程阻塞期间不得直达 UI 出口。
-void queuedLogging()
+// 测试 QML 函数的实际执行线程，不要求信号从主线程发射。
+class QmlLogAudit final : public QObject
+{
+    Q_OBJECT
+public:
+    QStringList messages;
+    Q_INVOKABLE void record(const QString &text)
+    {
+        require(QThread::currentThread() == QCoreApplication::instance()->thread(), "QML log handler executed on worker");
+        messages.append(text);
+    }
+};
+
+void qmlThreadLogging()
 {
     auto state = std::make_shared<ProbeState>();
     ProbeDevice device(state);
-    QStringList messages;
-    QObject::connect(&device, &DeviceBase::logMessage, &device, [&](const QString &text) {
-        require(QThread::currentThread() == QCoreApplication::instance()->thread(), "log reached GUI outlet on worker");
-        messages.append(text);
-    }, Qt::DirectConnection);
+    QmlLogAudit audit;
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQml
+        QtObject {
+            id: root
+            required property QtObject source
+            required property QtObject audit
+            property Connections receiver: Connections {
+                target: root.source
+                function onLogMessage(message: string) { root.audit.record(message) }
+            }
+        }
+    )", QUrl());
+    std::unique_ptr<QObject> panel(component.createWithInitialProperties({
+        {"source", QVariant::fromValue(device.logSourceObject())},
+        {"audit", QVariant::fromValue(static_cast<QObject *>(&audit))}}));
+    require(panel != nullptr, "QML log thread probe failed to instantiate");
+    require(device.logSourceObject()->thread() == QCoreApplication::instance()->thread(), "Handle source has wrong affinity");
     state->allowCallback.release();
     require(device.open({state}), "log probe open failed");
     acquire(state->entered);
-    require(messages.isEmpty(), "worker log bypassed GUI queue");
-    require(spinUntil([&] { return messages.size() == 2; }), "queued logs missing or duplicated");
-    require(messages[0] == QStringLiteral("设备连接成功") && messages[1] == QStringLiteral("probe stream message"),
+    require(audit.messages.isEmpty(), "worker log executed QML without GUI event delivery");
+    require(spinUntil([&] { return audit.messages.size() == 2; }), "QML logs missing or duplicated");
+    require(audit.messages[0] == QStringLiteral("设备连接成功") && audit.messages[1] == QStringLiteral("probe stream message"),
             "Handle and stream log ordering changed");
     device.PreDestruction();
-    require(spinUntil([&] { return messages.size() == 3; }), "shutdown log missing");
-    require(messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
+    require(spinUntil([&] { return audit.messages.size() == 3; }), "QML shutdown log missing");
+    require(audit.messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
 }
 
 void reconnectShutdown()
@@ -421,11 +450,11 @@ int main(int argc, char **argv)
         connectingShutdown();
         reconnectShutdown();
     }
-    queuedLogging();
+    qmlThreadLogging();
     repeatedConnect();
     workerShutdown();
     liveDevices();
-    qInfo("PASS: concepts, pure hooks, active callback/worker waits, cancellation, idempotence, connecting/reconnect shutdown, queued logs/poses, live devices");
+    qInfo("PASS: concepts, pure hooks, active callback/worker waits, cancellation, idempotence, connecting/reconnect shutdown, QML log thread/queued poses, live devices");
 }
 
 #include "probe.moc"

@@ -92,7 +92,7 @@ public:
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
-        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
+        connect(&net_, &PcapNetworkCard::logMessage, &logSource(), &PcapHandle::logMessage);
     }
 
     // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
@@ -126,12 +126,12 @@ private:
             return false;
         if (!lockMatches({}))
         {
-            Q_EMIT logRequested(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
+            Q_EMIT logSource().logMessage(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
             return false;
         }
         slot = snapped;
         Q_EMIT taskSettingChanged(); // 任务下单用本台当前速度（makeMoveCollector），任务页据此重算
-        Q_EMIT logRequested(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
+        Q_EMIT logSource().logMessage(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
         return true;
     }
 
@@ -196,9 +196,9 @@ private:
         const QString cleared = names(static_cast<quint16>(status_ & ~status));
         status_ = status;
         if (!raised.isEmpty())
-            Q_EMIT logRequested(QStringLiteral("云台报警：") + raised);
+            Q_EMIT logSource().logMessage(QStringLiteral("云台报警：") + raised);
         if (!cleared.isEmpty())
-            Q_EMIT logRequested(QStringLiteral("报警解除：") + cleared);
+            Q_EMIT logSource().logMessage(QStringLiteral("报警解除：") + cleared);
     }
 
     quint16 status_ = 0; // [仅 worker] 上一帧的 BIT 状态字（只为判变化）
@@ -282,11 +282,11 @@ private:
     {
         if (!McztVocab::withinTravel(pan, tilt))
         {
-            Q_EMIT logRequested(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
+            Q_EMIT logSource().logMessage(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return;
         }
         if (send(McztVocab::startOf(pan, tilt), {})) // 空令牌 = 我不持锁；成帧与造斗交给族级收集器的启动指令同一份
-            Q_EMIT logRequested(QStringLiteral("已下发：") + what);
+            Q_EMIT logSource().logMessage(QStringLiteral("已下发：") + what);
     }
 
     // ── 分区里的设置（值由本类保管，界面读写属性）──

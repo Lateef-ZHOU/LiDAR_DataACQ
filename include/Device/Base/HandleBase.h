@@ -163,7 +163,8 @@ protected:
     // bool-only：参数不随信号走。
     virtual void connectionChanged(bool connected) = 0;
 
-    // [任意线程发射] 具体句柄用 moc 信号覆写，Device 将它排队到主线程。
+    // [任意线程发射] 具体句柄用 moc 信号覆写，设备业务也直接使用此出口。
+    // 对象属于主线程，QML 的处理由 Qt 自动送回主线程；发射线程无需切换。
     virtual void logMessage(const QString &text) const = 0;
 
 private:

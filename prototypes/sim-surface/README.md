@@ -41,3 +41,6 @@
 
 
 2026-10-18 日志迁移回归：在线 93 项通过，含新增 15 项日志检查。`log_checks.h` 直接创建生产 LogSection，验证最近 50 条、接收时间、隐藏继续收报、页间隔离、网卡/设备/任务信号接线及源/页面销毁顺序，不开放生产测试属性。图表与 Workbench 原有检查同时通过；证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-logging/sim-surface/`。
+
+
+2026-10-18 Handle 日志源回归：在线 98 项通过，其中 20 项日志检查；实际 LogSection 直接监听 Handle，主线程消息同步处理、工作线程消息交回 GUI，消息排队期间销毁页面/Handle 安全，未增加生产测试接口。所有型号页面及 Workbench 生命周期回归通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/handle-log-source/sim-surface/`；QML 函数实际运行线程由 `tests/device-lifecycle` 的真实 Connections 处理器另行断言。

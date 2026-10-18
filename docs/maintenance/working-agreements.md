@@ -47,7 +47,7 @@
 - 不用防抖、延时或额外状态位掩盖机制错误；机制不合适就讨论更换。采样节拍、超时看门狗、动画驱动等有明确业务含义的定时器正常保留。
 - 任务结束、取消、断线、销毁必须沿同一套资源回收关系收场。历史 QWidget、QtSerialPort、Linux 守护会话的处理方式不能直接套到当前程序。
 
-2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。Handle 日志显式排队到 DeviceBase 的 GUI 出口，型号业务日志经 protected `logRequested` 排队到同一出口；网卡设置与 AcqTask 用带 QObject 接收者的信号连接，不保存日志回调或日志对象引用。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
+2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 protected const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；没有 Handle 的任务仍由 AcqTask 信号接 TaskPage。设备完整期关停和先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
 
 ## QML 编写
 

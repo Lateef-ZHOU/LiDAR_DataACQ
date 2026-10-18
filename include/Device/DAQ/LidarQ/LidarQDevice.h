@@ -70,7 +70,7 @@ public:
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
         connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
-        connect(&net_, &PcapNetworkCard::logMessage, this, &DeviceBase::logMessage);
+        connect(&net_, &PcapNetworkCard::logMessage, &logSource(), &PcapHandle::logMessage);
 
         // worker 信号先排队进入本设备的 GUI 线程；QML 仅在这里接收。
         auto &w = static_cast<LidarQWorker &>(*worker());
@@ -162,9 +162,9 @@ public Q_SLOTS:
     {
         const int sec = accum();
         if (sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
-            Q_EMIT logRequested(QString("已下发累积时间 %1 秒").arg(sec));
+            Q_EMIT logSource().logMessage(QString("已下发累积时间 %1 秒").arg(sec));
         else
-            Q_EMIT logRequested(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
+            Q_EMIT logSource().logMessage(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
     }
 
     // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。

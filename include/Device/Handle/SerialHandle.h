@@ -118,7 +118,7 @@ class SerialHandle final : public Handle<SerialParams, SerialConn>
     Q_OBJECT // 虚派发信号的 moc 兑现地
 
 public:
-    using Handle::Handle; // 构造零职责（(log, onData) 直达基类；本族零联动零自连）
+    using Handle::Handle; // 构造零职责（(onData) 直达基类；本族零联动零自连）
 
     ~SerialHandle() override { stop(); } // 析构纪律：对象完整期 join（基类 dispatch 调纯虚裁决，join 前对象必须完整）
 

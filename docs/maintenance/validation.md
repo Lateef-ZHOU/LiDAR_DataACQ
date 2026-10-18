@@ -158,3 +158,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device-lifecycle Release /W4 /WX 编译与 CTest 通过（3.33 秒），新增屏障测试验证 Handle 连接日志及设备收包日志只在主线程出口送达、顺序一致、关停消息可达。原有回调/worker 等待、取消、幂等及 DeviceHub 运行中销毁检查也通过；两个显式负向目标仍仅因缺少各自纯虚流钩子而触发 C2259。
 - sim-surface 重新构建零警告，在线 93 项通过，其中 15 项验证实际 LogSection 的时间格式、最近 50 条、有源页面隔离、隐藏收报、TaskPage/AcqTask/网卡/设备信号接线、切换来源清空、排队消息遇到页面销毁、来源先销毁及重建无旧历史。Qt 运行日志只有 PASS，没有 QML/线程警告。
 - 本轮不改变采集时间、图表算法或日志落盘策略；未做真实硬件收包、长时间日志压力或界面外观重新验收。
+
+
+2026-10-18 设备日志统一使用 Handle 信号（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/handle-log-source/`。
+
+- 删除 logRequested、自身信号连接、DeviceBase::logMessage 与 Handle→Device 日志转发。设备业务直接发本台 Handle::logMessage，网卡设置信号接到它，QML 通过 device.logSource 监听同一对象；没有新增日志对象或缓存。任务出口保持独立。
+- 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示；8 秒离屏存活且 stderr SHA-256 与基线一致。
+- device-lifecycle Release /W4 /WX 编译和 CTest 通过（3.30 秒）。日志测试改为实际 QML Connections 调用审计方法，检查 QML 函数运行在主线程；Handle::run 与 Device 收包回调直接发同一信号，未处理 GUI 事件前不执行 QML，三条消息顺序正确、无重复。原有预析构、取消、worker 等待和运行中销毁回归同时通过；两个显式负向目标仍按预期以对应纯虚钩子缺失的 C2259 拒绝构造。
+- sim-surface 重建零警告，在线 98 项通过。20 项日志检查覆盖主线程日志直接处理、真实 LogSection 接收工作线程消息、消息排队后先销毁页面或 Handle，以及最近 50 条、隐藏收报、来源切换与任务/设备/网卡接线。主窗口及全部型号页面成功创建与销毁，运行 stderr 无 QML/线程警告。
+- 未做真实硬件、长期日志压力或图表外观重新验收；信号自动投递不替代收包线程的关停等待。

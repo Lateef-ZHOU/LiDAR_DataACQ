@@ -21,7 +21,7 @@
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。功率谱落盘统一 double、解析前移 Collector 两项仍在[待办](docs/maintenance/backlog.md)，本轮不改文件格式与收包实现。
 - 最新生命周期实现（2026-10-18 用户定）：设备链路已落实 `PreDestruction`。末端析构首句调用，先 stop/wait 收包，DAQ 再 quit/wait worker，之后才清理并显式接续父层；DeviceHub 在完整成员上提前调用，采集卡先于云台，独立所有者同样提前关停。`DeviceLifecycleLayer` / `FinalDevice` 检查本层声明、继承、析构与 final/非抽象属性；函数体顺序仍靠纪律。`onStream` / `decodeStream` 已纯虚，DAQ 显式原样转交。验证入口为 `tests/device-lifecycle/`，细节见技术说明、维护操作与待办。类型化 Collector / onConsume / double 解析前移仍是方案；旧完成消息影响新看门狗、独立落盘线程退出仍保留待办。
 
-- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；C++ 只发消息信号，Handle/设备业务消息排队到 GUI。DeviceLog、poster、网卡/任务的日志回调与工作台日志借出已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
+- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务保留独立出口。DeviceLog、poster、日志回调、logRequested、自身中继和 Handle→Device 转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
 ## 按任务阅读
 

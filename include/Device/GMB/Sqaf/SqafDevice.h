@@ -147,7 +147,7 @@ public:
         if (v == preset_)
             return;
         preset_ = v;
-        Q_EMIT logRequested(QStringLiteral("预置位：") + QString::number(v));
+        Q_EMIT logSource().logMessage(QStringLiteral("预置位：") + QString::number(v));
         Q_EMIT presetChanged();
     }
 
@@ -179,7 +179,7 @@ private:
         if (clamped == slot)
             return false;
         slot = clamped;
-        Q_EMIT logRequested(what + QStringLiteral("：") + QString::number(clamped));
+        Q_EMIT logSource().logMessage(what + QStringLiteral("：") + QString::number(clamped));
         return true;
     }
 
@@ -191,7 +191,7 @@ private:
         if (i < 0 || i >= options.size() || i == slot)
             return false;
         slot = i;
-        Q_EMIT logRequested(what + QStringLiteral("：") + options.at(i));
+        Q_EMIT logSource().logMessage(what + QStringLiteral("：") + options.at(i));
         return true;
     }
 
@@ -332,7 +332,7 @@ private:
     void issueCommands(const QList<QByteArray> &commands, const QString &what)
     {
         if (send(commands, {}))
-            Q_EMIT logRequested(QStringLiteral("已下发：") + what);
+            Q_EMIT logSource().logMessage(QStringLiteral("已下发：") + what);
     }
 
     // 直发一份意图：组包前查行程，与造斗同一道 SqafVocab::withinTravel（越界不发、记一条）；成帧走
@@ -341,7 +341,7 @@ private:
     {
         if (!SqafVocab::withinTravel(meta))
         {
-            Q_EMIT logRequested(what + QStringLiteral("：超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
+            Q_EMIT logSource().logMessage(what + QStringLiteral("：超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
                                 .arg(SqafConfig::panMin).arg(SqafConfig::panMax).arg(SqafConfig::tiltMin)
                                 .arg(SqafConfig::tiltMax).arg(SqafConfig::speedMax));
             return;

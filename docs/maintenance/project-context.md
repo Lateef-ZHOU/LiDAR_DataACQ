@@ -141,7 +141,11 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 面板日志
 
-DeviceBase 与 TaskPage 各提供 `logMessage(QString)` 信号，Workbench 的设备/任务页把自身对象作为 `logSource` 交给 Rail → LogSection。LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间，保留最近 50 条纯文本。页面常驻，隐藏继续接收；组件重建从空历史开始。C++ 不再有 DeviceLog、poster、日志引用借出或时间格式化。Handle 的线程消息和 Device 型号业务日志先经显式队列到 GUI；PcapNetworkCard 的设置日志、AcqTask 的任务日志通过 QObject 信号接到所属页面出口。无需向下层注入捕获日志对象的回调。
+设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务没有 Handle，继续由 AcqTask 发信号到 TaskPage，任务页监听 TaskPage。
+
+Handle 继承 QThread，但对象本身仍在 GUI 线程创建并归属该线程，run 才在工作线程执行。型号解码与 Handle 可从工作线程直接发射消息；Qt 6.11.2 的 QML 信号通知机制将处理自动送回对象所属线程。线程归属不移动，收包线程与回调先退出、设备再清理的预析构协议仍必须遵守。对应事实见 [Qt 6.11.2 QQmlData::signalEmitted](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/qml/qml/qqmlengine.cpp#L268-L317)；测试观察 QML 函数实际执行线程，不再约束 C++ 信号发射线程。
+
+LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间，保留最近 50 条纯文本。页面常驻，隐藏继续接收；组件重建从空历史开始。DeviceLog、poster、C++ 日志缓存与时间格式化均已删除，没有向下层注入日志回调。
 
 ### 主题、线程与可见性
 
