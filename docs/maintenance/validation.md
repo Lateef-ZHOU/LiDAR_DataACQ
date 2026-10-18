@@ -193,3 +193,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 首次在线运行只有 HOM/CDL 共享检查失败：测试先用非 const 下标/back 读值，触发 QVector 分离。改成 at() 只读访问后复跑通过，未删断言或改变生产共享实现；初次结果保留在 `sim-surface-initial-cow-test/`，最终结果在 `sim-surface/`。
 - 同一基准驱动对比 `44f09f6` 与新 Collector，200 帧测量并将构造独立计时：整帧 feed 中位值（旧→新，微秒）为国实 7.9→24.1、国耀 450×200 3.8→17.7、640×128 3.6→16.2、虚拟卡 1.1→17.2。这是收包侧工作前移的成本，不包含旧 worker 解包，不能当作整链性能比较；方法、构造开销及计时边界见测试 README，完整分布保留为 JSON。
 - 本轮保持 Handle 的 QByteArray、模拟量化、算法和 uint64 文件格式。真实硬件突发收包/丢包、长期运行及设备退出队列/独立写盘线程排空仍待验证，没有以微基准代替硬件实测。
+
+2026-10-18 新功率谱小端 double 直接保存（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/double-spectrum-save/`。
+
+- 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- 新增 spectrum-save，Release /W4 /WX 构建与 CTest 通过（0.22 秒）。真实文件比对固定小端 binary64 字节，覆盖小数、2^53、最大有限值、最小正规正值、同名覆盖和空文件；负数/NaN/无穷在创建文件前拒绝。屏障验证底层收到原 QVector 指针、没有 detach/整数中转；来源在写入期间改写、释放后快照仍完整。
+- 保存故障测试用 Qt 文件引擎注入，仅链接测试目标的 CorePrivate：建目录、打开、短写、零写、写失败、缓冲刷新失败都能报告对应路径与错误。刷新故障明确在引擎收到数据之后触发，避免被 Qt 写入前的预刷新提前截获；生产未新增测试接口或改线程模型。此结果不代表真实磁盘写满/断电实测。
+- collector-data 回归通过（0.01 秒）；device-lifecycle /W4 /WX 构建和 CTest 通过（5.77 秒），类型、取消保帧、旧完成/新看门狗、QML 日志线程和预析构边界保持。两个负向目标仍仅因各自缺少 onStream / decodeStream 而触发 C2259。
+- sim-surface 重建零警告，Direct3D11 在线 114 项全部通过，stderr 仅有 PASS。HOM、CDL、两种国耀、SIM 及小数谱均逐字节匹配小端 double 无头契约；既有数值、数组共享、实际虚拟采集、图表门控、日志和全部页面/Workbench 生命周期通过。
+- 三份当前 docs/sim 说明同步新格式与 `<f8` 读取示例；保留路径、行主序及每元素 8 字节。没有引入旧格式兼容、退出等待或风文件变更，也没有重新生成历史交付材料。格式测试已验证新编码，不能再声称与旧 uint64 字节相同。

@@ -20,7 +20,7 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 - 虚拟卡长度校验和未对齐整帧 quint16 读取。虚拟 Handle 的量化与数据类型保持原状。
 - 未完成不交付、完成帧不可再写、首包时间、重试工厂的新存储与上下文、数组按值共享、消费者写入时分离以及共享份额跨 Collector 寿命存活。
 
-国耀仍沿用原来的计数判齐，没有新增分包位图或去重；这套测试不把重复包风险当作已解决。线程发布、取消保留完成帧与看门狗隔离由 [device-lifecycle](../device-lifecycle/README.md) 覆盖。实际 worker 出图数组与 Collector 共享、各型号数值、旧 uint64 文件逐字节兼容和 QML 链由 [sim-surface](../../prototypes/sim-surface/README.md) 覆盖。
+国耀仍沿用原来的计数判齐，没有新增分包位图或去重；这套测试不把重复包风险当作已解决。线程发布、取消保留完成帧与看门狗隔离由 [device-lifecycle](../device-lifecycle/README.md) 覆盖。实际 worker 出图数组与 Collector 共享、各型号数值、小端 double 文件和 QML 链由 [sim-surface](../../prototypes/sim-surface/README.md) 覆盖；保存失败与异步保活由 [spectrum-save](../spectrum-save/README.md) 专项测试覆盖。
 
 ## 收包侧微基准
 

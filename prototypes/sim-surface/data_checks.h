@@ -3,13 +3,24 @@
 #include "Device/DAQ/LidarQ/LidarQWorker.h"
 #include "Device/DAQ/Sim/SimCardWorker.h"
 #include <QtTest/QTest>
+#include <bit>
 #include <cstring>
 
-// 从公开收集器/worker 入口进真实报文布局，检查容器迁移没有改变解包、反演与文件格式。
+// 从公开收集器/worker 入口进真实报文布局，检查解包、反演、共享及小端 double 文件契约。
 template<class Check>
 void checkSpectrumData(const QDir &output, Check check)
 {
     const auto at = std::chrono::system_clock::now();
+    const auto checkSaved = [&](const QVector<double> &spec, const QString &session, const QString &tag) {
+        QByteArray expected(spec.size() * 8, '\0');
+        for (qsizetype i = 0; i < spec.size(); ++i)
+            qToLittleEndian(std::bit_cast<quint64>(spec.at(i)), expected.data() + i * 8);
+        AcqSaver::saveSpec(output, session, "frame", spec, tag);
+        check(qPrintable(session + " " + tag + " saves headerless little-endian doubles"), QTest::qWaitFor([&] {
+            QFile saved(output.filePath("Rawspec/" + session + "/" + tag + "_frame.bin"));
+            return saved.open(QIODevice::ReadOnly) && saved.readAll() == expected;
+        }, 5000));
+    };
     HfnlWorker hfnl;
     QVector<double> hom, cdl;
     QObject::connect(&hfnl, &HfnlWorker::homSpecReady, &hfnl, [&](QVector<double> data) { hom = std::move(data); });
@@ -35,6 +46,8 @@ void checkSpectrumData(const QDir &output, Check check)
         && cdl.at(0) == 4398046511103.0 && cdl.at(1) == 0 && cdl.at(cdl.size() - 1) == 7);
     check("HOM/CDL worker shares Collector double arrays", hom.constData() == collector->constFrame().hom.constData()
         && cdl.constData() == collector->constFrame().cdl.constData());
+    checkSaved(hom, "Hfnl-format", "HOM");
+    checkSaved(cdl, "Hfnl-format", "CDL");
 
     const auto checkLidarQ = [&]<LidarQGeometry geo, typename Worker>() {
         QVector<quint16> words(geo.row * geo.col);
@@ -59,6 +72,7 @@ void checkSpectrumData(const QDir &output, Check check)
         worker(c);
         check(qPrintable(QString("LidarQ %1x%2 packet stream becomes exact double list").arg(geo.row).arg(geo.col)), actual == expected);
         check(qPrintable(QString("LidarQ %1x%2 worker shares Collector double array").arg(geo.row).arg(geo.col)), actual.constData() == c->constFrame().constData());
+        checkSaved(actual, QString("LidarQ%1-format").arg(geo.row), "CDL");
         if (geo.row == 450) {
             SimCardWorker sim;
             QVector<double> simulated;
@@ -68,6 +82,7 @@ void checkSpectrumData(const QDir &output, Check check)
             sim(sc);
             check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
             check("SIM worker shares Collector double array", simulated.constData() == sc->constFrame().constData());
+            checkSaved(simulated, "SimCard-format", "SIM");
         }
     };
     checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Worker>();
@@ -80,16 +95,5 @@ void checkSpectrumData(const QDir &output, Check check)
     check("fractional spectrum fit preserves known sub-bin velocity and CNR",
         std::abs(radial.ws[0] + 17.5) < 1e-6 && std::abs(radial.cnr[0] - cnr) < 1e-6);
 
-    // 与既有 uint64 文件逐字节比较，涵盖 HOM/CDL 大计数。
-    for (const auto &spec : {hom, cdl}) {
-        const QString tag = spec.size() == hom.size() ? "HOM" : "CDL";
-        QVector<quint64> expected;
-        for (double value : spec) expected.append(static_cast<quint64>(value));
-        AcqSaver::saveSpec(output, "format-check", "frame", spec, tag);
-        const QByteArray bytes(reinterpret_cast<const char *>(expected.constData()), expected.size() * sizeof(quint64));
-        check(qPrintable(tag + " existing uint64 file format is byte-identical"), QTest::qWaitFor([&] {
-            QFile saved(output.filePath("Rawspec/format-check/" + tag + "_frame.bin"));
-            return saved.open(QIODevice::ReadOnly) && saved.readAll() == bytes;
-        }, 5000));
-    }
+    checkSaved(fractional, "Fractional-format", "TEST");
 }

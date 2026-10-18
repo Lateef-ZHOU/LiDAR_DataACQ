@@ -1,7 +1,11 @@
 #pragma once
+#include <bit>
 #include <cmath>
+#include <limits>
 #include <thread>
+#include <utility>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QString>
@@ -16,7 +20,7 @@
 // 住族层 Device/DAQ/ 而不进任一型号夹：两张卡都用它。
 //
 // 进本文件的判据是"数数族里第二个成员用不用它"：
-//   · saveSpec        —— double 列表 + 通道 tag；只在文件出口转成既有 uint64 二进制格式；
+//   · saveSpec        —— double 列表 + 通道 tag；直接写小端 binary64 无头文件；
 //   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物；
 //   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。真正的型号
 //                        知识只有**通道名**，而通道名是调用点给的参数：国实卡两路（CDL/HOM），
@@ -70,7 +74,7 @@ public:
 
 private:
     static void doSaveSpec(QDir root, QString sessionDir, QString fileStem,
-                           QVector<double> spec, QString tag);
+                           const QVector<double> spec, QString tag);
     static void doSaveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
                                   QString tag);
     static void doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
@@ -105,7 +109,7 @@ inline QString AcqSaver::dateText(const QDateTime &t)
 inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
                                QVector<double> spec, QString tag)
 {
-    std::thread(&AcqSaver::doSaveSpec, std::move(root), std::move(sessionDir), std::move(fileStem), spec,
+    std::thread(&AcqSaver::doSaveSpec, std::move(root), std::move(sessionDir), std::move(fileStem), std::move(spec),
                 std::move(tag))
         .detach();
 }
@@ -123,24 +127,40 @@ inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDateTim
 
 // [独立线程] 功率谱 → <root>/Rawspec/<sessionDir>/<tag>_<fileStem>.bin
 inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem,
-                                 QVector<double> spec, QString tag)
+                                 const QVector<double> spec, QString tag)
 {
+    // 本项目的平台直接写入内存表示；编译期保证它就是约定的小端 IEEE 754 binary64。
+    static_assert(std::endian::native == std::endian::little);
+    static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559
+                  && std::numeric_limits<double>::digits == 53);
     const QDir dir(root.filePath("Rawspec/" + sessionDir));
-    dir.mkpath(QStringLiteral(".")); // 连同上级一并建好；已存在也算成
-    QFile f(dir.filePath(tag + "_" + fileStem + ".bin"));
-    // 对外格式仍是原来的主机序 uint64；所有当前设备的整数谱都可被 double 精确表示。
-    // 非整数 / 非有限 / 超出整数精确区间的输入拒绝落盘，避免悄悄截断显示用的小数谱。
-    QVector<quint64> counts;
-    counts.reserve(spec.size());
+    const QString path = dir.filePath(tag + "_" + fileStem + ".bin");
+    // const 遍历不触发共享数组分离；允许小数和大于 2^53 的有限功率，保存原谱而非显示钳值。
     for (double value : spec) {
-        if (!std::isfinite(value) || value < 0 || value > 9007199254740991.0 || std::trunc(value) != value) {
-            qWarning("Cannot save spectrum as uint64: input is not an exact nonnegative integer.");
+        if (!std::isfinite(value) || value < 0) {
+            qWarning().noquote() << "Cannot save spectrum: non-finite or negative power:" << path;
             return;
         }
-        counts.append(static_cast<quint64>(value));
     }
-    if (f.open(QIODevice::WriteOnly))
-        f.write(reinterpret_cast<const char *>(counts.constData()), counts.size() * sizeof(quint64));
+    if (!dir.mkpath(QStringLiteral("."))) {
+        qWarning().noquote() << "Cannot create spectrum directory:" << dir.path();
+        return;
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
+        qWarning().noquote() << "Cannot open spectrum file:" << path << f.errorString();
+        return;
+    }
+    const qint64 bytes = static_cast<qint64>(spec.size()) * static_cast<qint64>(sizeof(double));
+    const qint64 written = f.write(reinterpret_cast<const char *>(spec.constData()), bytes);
+    if (written != bytes) {
+        qWarning().noquote() << "Incomplete spectrum write:" << path << "expected" << bytes
+                            << "wrote" << written << f.errorString();
+        return;
+    }
+    // flush 检查 Qt 缓冲的提交结果；不代表断电持久化，也不改变 detached 线程的退出边界。
+    if (!f.flush())
+        qWarning().noquote() << "Cannot flush spectrum file:" << path << f.errorString();
 }
 
 // 一帧一份径向风：各路通道按值拷进线程（QVector 与其中的 QVector<double> 皆 COW，递计数）。

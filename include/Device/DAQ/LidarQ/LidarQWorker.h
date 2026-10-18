@@ -67,7 +67,7 @@ private:
 //   1. 读取 double 谱 → 3D → 异步落盘（rawSpec）
 //   2. RadialWind → 2D 风速 + CNR → 落盘径向风
 //   3. 本束进风廓线环；同步位为真就反演一次
-// Collector 已把载荷转换为 double；本层直接共享给算法、图表和既有 uint64 保存出口。
+// Collector 已把载荷转换为 double；本层直接共享给算法、图表和 double 保存出口。
 // **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户定名）——
 // 与国实卡的通道名对齐：`Rawspec/CDL_<ts>.bin` 与 `Windprofile/CDL_<session>.txt`。
 // **与国实卡同名不撞车**：风廓线文件名里没有 frameTime（`Windprofile/CDL_<sessionDir>.txt`），而

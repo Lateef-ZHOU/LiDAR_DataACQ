@@ -96,7 +96,9 @@
 - 国耀按包序直接写入 double 单数组，载荷仍是主机序 quint16，包头仍按大端解析。两规格的长度、魔数、包序检查、帧号变更重置计数和包序 1 盖章保持。既有不做包去重、换帧不清数组的取舍不变，不能据本轮改造宣称解决了重复包计数问题。
 - 虚拟句柄仍合成并发送一整帧 quint16 字节；SimCardCollector 校验长度后一次加宽为 double。采样噪声、累积、饱和和量化不变，没有增加绕过 Handle 的共享旁路。
 
-所有现有设备整数功率均在 double 精确整数区间内。线协议与 uint64 文件格式不变；IO 出口仍转换为主机序 uint64，并拒绝小数、非有限值或超出安全整数范围的输入。绘图的短帧补零只属于显示层，Collector 未完成的帧不会送去反演。解析为串行逐包工作；收包微基准及硬件验证边界见 tests/collector-data/README.md。
+所有现有设备整数功率均在 double 精确整数区间内。2026-10-18 用户定：新功率谱文件统一小端 IEEE 754 double，无头、行主序、现有路径和尺寸保持；不兼容旧 uint64 文件，未来需要时另写转换工具。AcqSaver 按值保活后 move 给独立线程，全程 const 校验/写出，不分离共享谱、不另建整数数组；非有限或负数拒绝，允许小数及大于 2^53 的有限值。编译期约束当前直接写入平台为小端 binary64，检查建目录、打开、完整写入与 flush，失败报 Qt 诊断日志。flush 不等于断电持久化，detached 退出等待仍是既有待办。验证见 tests/spectrum-save/README.md。
+
+线协议和虚拟量化未变。绘图的短帧补零只属于显示层，Collector 未完成的帧不会送去反演。解析为串行逐包工作；收包微基准及硬件验证边界见 tests/collector-data/README.md。
 
 径向风使用 GaussFit 的高斯峰参数，峰位经型号斜率/截距转成 m/s；CNR 按高斯峰积分与整行噪声底计算。`RangeGate::rangeOf(k)` 是唯一门到斜距入口，即 (k+1) × 门距，型号常量在对应 RunSide/Config 中。
 
@@ -167,7 +169,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 
 原型和主程序外观均已获认可；用户批准并已实施彻底去掉 VTK。强制基本高度面、Z 范围钳值、无 Roll 旋转与整幅视图缩放；X/Y 始终显示全部数据域，不做行列裁剪或轴域缩放；固定配色，无颜色选择。图表不是 VTK 外观复刻。研究依据见[最小需求与成本](3d-graphs-vs-qrhi.md)，当前实现见[共享图表说明](../../prototypes/rhi-spectrum/README.md)。
 
-- worker 的谱信号、RadialWind/GaussFit 与 AcqSaver 入口统一 double 列表，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议、反演公式与 uint64 文件格式不改。
+- worker 的谱信号、RadialWind/GaussFit、AcqSaver 及新谱文件统一 double，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议和反演公式保持，文件格式见上方“谱与风”。
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
