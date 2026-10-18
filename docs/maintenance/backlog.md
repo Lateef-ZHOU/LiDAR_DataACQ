@@ -104,13 +104,16 @@
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
 - **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
 - **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；不把“计算线程已停”写成“已落盘”。后续范围以紧接下方的用户裁定为准。
-- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效；设备退出时队列排空仍待处理。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递。
+- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递；退出时是否排空按下方最新裁定执行。
 
-### 退出收尾的范围（2026-10-18 用户定，尚未实施）
+### 退出收尾的范围（2026-10-18 用户定，保留现状）
 
-- 用户要求独立落盘线程保持启动后自主执行的现状，不纳入本次关停改造；不落实此前提出的 AcqSaver 所有者、保存队列或 join 方案。接续仅讨论主线程完成帧交付和 DAQ worker 队列排空，具体实现仍待用户批准。
-- 代码现状：已完成帧可能停在 GUI 完成消息或 worker 队列中；现有终止门会过滤完成投递，quit/wait 不等于业务队列排空。
-- 必须区分设备寿命与进程寿命：detached 线程可在设备/worker 销毁后继续执行，但仍属于当前进程。Windows 进程退出会终止其线程，不能据 detach 推导出“退出时文件必定完整”。参见 [Microsoft ExitProcess](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess)。本轮只说明此边界，未把用户保留线程设计的要求解释为接受数据损失，也未新增退出保活机制。
+- 用户明确接受退出时丢弃尚未交付/处理的数据，以及中断未结束的独立保存；目标是避免访问已释放对象、回调越过依赖寿命等安全问题，不要求退出前完成全部业务。不再把队列排空或 detached 保存等待列为必须落实的功能。
+- 保持现有同步预析构，不新增禁止任务/单卡测试/看门狗的全局关停状态，不新增待交付队列、队尾排空操作、保存执行器或事件循环收尾编排。只有查明实际依赖错误时，才针对该错误提出修改。
+- 不新增退出进度、保存结果汇总或失败提示界面；现有文件写入检查与诊断日志保持原样。
+- 当前完成帧已有明确持有者：收包线程 CAS 摘槽后，GUI 队列闭包按值持 shared_ptr<State>，State 持 Collector；onConsume 的排队参数再持具体只读 Collector。此前建议额外持有队列只为退出排空，并非修复帧无人持有的问题。事件被丢弃时释放份额，既有调用上下文和先停线程的顺序保护设备/worker 寿命。
+- 不排空不等于取消生命周期等待：Handle::stop/wait 与 DAQ worker::quit/wait 仍保留，确保在途回调/计算退出后才清理其依赖；不强杀正在使用设备状态的线程。同步调用链阻塞主线程期间不靠 processEvents 或嵌套事件循环处理积压消息。
+- detached 线程可在设备/worker 销毁后继续执行，但进程退出会终止它；可能留下缺失或不完整文件，这是本次明确接受的功能取舍。参见 [Microsoft ExitProcess](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess)。普通任务停止/整组失败仍沿用已完成卡继续处理的既定行为，此裁定仅放宽退出/销毁收尾。
 
 ### 其他功能
 
