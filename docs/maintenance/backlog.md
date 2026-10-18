@@ -48,14 +48,14 @@
 
 ### 解析前移 Collector，直接收集 double 谱（2026-10-18 新增待做）
 
-- **来源/意图**：用户提出“Collector 直接存 QVector<double> 而不是 QByteArray”，将国实解析与国耀的单独转换前移，争取省一次拷贝。本轮只核查可行性，不改变收包/处理分工。
-- **现状**：DAQCollector 接收 QByteArray，国实 append 成整帧、国耀 memcpy 按分片落位，完成后 frame() 按隐式共享交出字节；worker 再分别解国实 HOM/CDL 或将国耀 quint16 转为 double。虚拟 Collector 直接共享整帧 QByteArray 后由 worker 转换。完成的 Collector 停止写入，再以 const 共享份额移交，适合交出只读 double 成品；进料类型仍可为字节，内部存储类型不受 Collector<QByteArray> 限定。
-- **初步判断**：可行，没有发现框架硬障碍。潜在收益是省掉“收到的字节 → 拼接的字节整帧 → double”中间一次整帧存写/读取，不是省 frame() 的深拷贝（该处本来没有）。不能先攒齐 QByteArray 再在 Collector 尾部转换就宣称实现了该收益。
-- **补充约束（2026-10-18 用户定）**：硬件包边界按完整元素对齐，不实现跨包拼接半个元素；保留载荷长度校验，不将协议违约默默补齐。国实成品使用带 HOM/CDL 字段的具名结构，各字段为 double 数组，国耀一份数组；虚拟卡方向改为从生成、累积到交付直接使用 double，交付拥有数据寿命的共享容器，免去 uint16 打包/还原与整帧 memcpy。Collector 取件口改名 constFrame，仅提供只读访问；已完成对象冻结后交接。上述方向尚未实施。
-- **类型边界核查/建议（尚未定实现）**：现在 DAQCollector 固定继承 Collector<QByteArray> 并在基类提供单一 frame()，Handle 的 DataCallback/Sink/RXRuling 和 Device::dispatch_/onStream 也固定字节类型。支持虚拟卡直传 double 必须贯通调整，不能只换 Collector 的存储成员。成品可移到具体 Collector：国实用带 hom/cdl 字段的结构，单通道用 QVector<double>；worker 已持有具体类型，公共调度不需要解读成品。进料类型与成品形状是两个问题，前者可用明确的字节/谱二选一载体保留现有族级运行接口，或进一步分离族身份与类型化进料；两案仍待定，不能把本条建议视为用户选定。
-- **混合采集与模板方案核查（2026-10-18，仅方案）**：DeviceBase 本身不持 Collector，实际运行槽在 Device<HandleT, CollectorT>；DAQDevice 当前实例化为 Device<HandleT, DAQCollector>，故槽内也是族基。任务 Cards 为 DAQDeviceBase 引用列表，RunOrder/RunAwaiter 只依赖该族的 CollectorBase、完成判据与 begin/stop/consume，不调用 feed 或 constFrame。可以保留非模板 DAQ 族接口，同时让内部 DAQCollector<Feed> 和运行槽按进料类型实例化；begin 在族基到类型化运行层的边界核对类型，完成回调上行到族基，consume 继续核对具体型号，不按包转型。该方案要同步分离 DoneFn 的完成结果约束与 CollectorLike 的进料/重建约束，并使 makeSelf 返回可重新放入同一类型化槽的份额（shared_ptr 不支持虚返回协变）；启动、重试、取消与完成仍共用一个运行状态。这样模板不会传到多选列表，不限制国实、国耀与虚拟卡任意组合。相较 variant，初次调整范围更大、进料契约更明确；两案均可无整帧深拷，尚无性能实测，不以模板化承诺显著提速，方案仍待用户决定。
-- **共享与虚拟卡核查**：当前虚拟卡发出的 QByteArray 本来就拥有存储，Collector 赋值是隐式共享，并非网卡式借用视图；额外成本在 LidarForward 的 uint64 生成/累积、uint16 打包和 worker 的 double 转换。新链路发布 double 后不再改写该帧；QVector 本身提供拥有型隐式共享，不为省复制再套指针。constFrame 的命名、成员函数 const 或按值返回顶层 const，都不能单独保证消费者不触发 detach；只读引用须由 Collector 的存活覆盖，异步消费者按值取得共享份额并 const 访问。仿真的噪声、累积、饱和及计数量化属于模型含义，存储类型变化不自动裁定取消它们，取整策略仍待明确。
-- **恢复时要验证**：国实处理字节序、HOM I/Q 解包求功率及 HOM/CDL 分界，直接写两路成品，避免分路再复制；国耀按包序直接写 double 槽，保持换帧/判齐语义。当前 decode 在计算线程且用 OpenMP，前移会占收包线程，须比较回调耗时和丢包情况，不能机械把整帧并行循环搬进每包回调。确认端到端少了哪些分配/拷贝、冻结交接与重试正确；拟合/风反演仍属 worker。虚拟卡的新共享链路需验证生成端退出作用域、下一帧生成及取消之后，已交付帧仍有效且不变。
+- **来源/意图**：Collector 直接收集 double 成品，省去字节整帧的中间写入/读取。国实直接解码 HOM/CDL，国耀按包序转换到 double 槽。frame() 目前本就是隐式共享，不能把改动收益称为省掉它的一次深拷贝；也不能先攒完整字节帧再转换却声称消除了组帧缓冲。
+- **当前代码（尚未实施下列方向）**：DAQCollector 接收 QByteArray，并在族基保存字节缓冲、提供 frame()；三类 worker 取字节后转换为 double。DeviceBase 本身无 Collector，运行槽在 Device<HandleT, CollectorT>，DAQDevice 当前选用的是族基 DAQCollector。协程等全部卡成功后逐卡回送 consume；dynamic_pointer_cast 发生在 DAQDevice::consume，worker 收到的已经是具体型号 Collector。虚拟卡发出拥有存储的 QByteArray，Collector 赋值本来就是共享，并非借用视图。
+- **表示与边界（2026-10-18 用户定）**：硬件包边界按完整元素对齐，不实现跨包拼接半个元素；保留载荷长度校验。国实使用带 HOM/CDL 字段的具名结构，各字段为 double 数组，国耀为单数组。DAQCollector 不再提供统一谱数据读口或保存统一谱缓冲；各具体 Collector 提供只读 constFrame()，族基交付路径不读取谱。Handle 暂时继续传 QByteArray，DAQCollector 保持非模板，feed/onFeed 用现有动态多态；本阶段不引入 variant，也不推进按进料类型模板化。此前虚拟卡从生成到交付直接共享 QVector<double> 的方向暂缓，不能通过隐藏旁路绕过本次边界。
+- **入口与运行类型（2026-10-18 用户定）**：Device 内部改持具体型号 Collector；保留供协程调用的族基启动入口，在装运行槽、发送启动命令前用 dynamic_pointer_cast 核对具体类型，失败沿拒收路径返回。成功后采集、重试和消费均保持具体类型，只在向协程报告结果时上转族基。把动态转型集中到每次外部启动的低频边界，删除消费端的再次转型与协程回送消费流程；任务仍使用 DAQDeviceBase 多选列表，不受型号组合限制。
+- **消费上下文与完成处理（2026-10-18 用户定）**：consume 需要的实测世界朝向、保存根目录、会话目录及 sync 标志在启动采集前放入 Collector，作为不可变的本次采集上下文。设备收齐后自行调用内部完成/消费虚钩子，将具体 Collector 交给自己的 worker；协程只等待、计数和决定下一束，不再充当结果回送者。用户已明确：某卡已完成后，即使其他卡失败或任务取消，已完成卡仍处理并保留数据，整组任务报告失败。
+- **实施核查点**：上述上下文都能在云台到位、卡启动前确定；单卡测试 pose 为空、sync 为 false。帧时刻仍由收包时生成，不能提前替代。makeSelf 应在具体类型层返回同类型份额，保持不可变上下文而清空收集状态，避免每次重试再转型；移除族基固定返回型的工厂约束，而不是依赖 shared_ptr 虚返回协变。当前 450×200 与 640×128 共用 LidarQCollector 类型，RTTI 不能发现这两种规格被互换，入口还需核对规格；若要求同规格不同实例也绝不互换，则还需明确实例归属契约。
+- **线程与取消**：自行消费表示设备自动安排处理，不表示在收包线程执行拟合或 IO。只有当前运行状态成功取得完成权后，才排队执行设备完成钩子；先把数据投给计算 worker，再通知协程，保留单槽 CAS、旧尝试作废和只完成一次的机制。确认失败/取消的未完成尝试不被消费、已完成帧不因整组失败而丢弃；确认任务所报告的采集完成不冒充拟合/落盘全部结束。
+- **共享和验证**：QVector 提供隐式共享，constFrame 的名字或顶层 const 不能单独阻止消费者触发 detach；只读引用由 Collector 寿命覆盖，异步消费者按值保活并 const 访问。验证国实字节序、I/Q 功率与双通道分界，国耀包序与换帧，入口错误类型/错误规格、重试/取消/多卡部分完成，以及无数据读口的族基交付。解析前移仍需比较收包回调耗时和丢包，不能逐包照搬整帧 OpenMP；拟合/风反演仍在 worker。仿真噪声、累积、饱和及计数量化不随存储类型自动改变，取整策略仍待明确。
 
 ### 其他功能
 
