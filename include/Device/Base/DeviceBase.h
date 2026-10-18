@@ -237,8 +237,7 @@ public:
     using ParamType = typename HandleT::ParamType;
     using FeedType = typename CollectorT::Feed; // 喂斗的那一口是什么（采集卡族字节、云台族位形）
 
-    // **本层持族收集器型（GMBCollector / DAQCollector）而非根基类 Collector<Feed>**：换斗要
-    // `makeSelf()` 造出一只还能装回同一个槽的斗，那一口由族收集器提供（见 RunBase.h::CollectorLike）。
+    // 运行槽持具体型号 Collector；工厂和重试保持同型，族接口只在外部入口/结果处擦除。
 
     explicit Device(QObject *parent = nullptr)
         : DeviceBase(parent), handle_(dispatch_)
@@ -311,11 +310,16 @@ public:
         // **照原型的指示区现造一只干净的斗**——走 makeSelf 而不是拷贝构造：拷贝会把收集区
         // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
         // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
+        watchdog_.stop();
+        watchdogState_.reset();
         const auto st = std::make_shared<const State>(proto->makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
         rawSend(st->collector->buildStart());       // ② 发启动（锁上面刚验过，走小灶）
         if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
+        {
+            watchdogState_ = st;
             watchdog_.start(ms);
+        }
         return true;
     }
 
@@ -389,7 +393,8 @@ private:
     // 条路再促发；而停机命令的材料就在手里那份局部状态上，摘早了也不影响。
     void teardown()
     {
-        watchdog_.stop();                    // 停表
+        watchdog_.stop();
+        watchdogState_.reset();
         const auto st = run_.exchange({});   // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
@@ -427,7 +432,10 @@ private:
         // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ 本口不再被触发，
         // 该 run 的唯一出路是取消 / 断联级联，正是那类 run 的语义。
         if (const int ms = next->collector->timeoutMs(); ms > 0)
+        {
+            watchdogState_ = next;
             watchdog_.start(ms);
+        }
     }
 
 
@@ -451,15 +459,13 @@ private:
         Q_EMIT this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
     }
 
+    // [主] 成功帧先交本族处理，再通知等待者；取消的未完成尝试不走这里。
+    virtual void onCompleted(const std::shared_ptr<const CollectorT> &collector) = 0;
+
     // [worker] 每口数据先经族层处理，再喂 Collector；空表示本口没有有效进料。
     // 末端预析构在派生状态清理前停止并等待接收线程，因此缺少实现应编译失败。
     [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at) = 0;
 
-    // **本层没有"收齐之后的消费挂钩"**：交付就是促发完成回调，成品由**编排层显式消费**（采集卡
-    // 族的 DAQDeviceBase::consume）。理由：一帧指向世界的哪个方向是**云台的产物**，而本层只递得出
-    // 本设备这一只斗；协程是全栈**唯一同时握着两只斗**的地方，消费点在那里，朝向才从正确的源头
-    // 流过来。**代价自觉接受**：投帧由编排层负责，协程忘了写就丢帧；"本帧的处理排在下一个 run
-    // 之前"由协程体的语句序保证。
 
     // [worker] 裁决派发闭包（注入 handle_ 当其 onData，声明必须先于 handle_）。
     // 常态旁路 → 喂 + 判齐一口 → **CAS 摘状态（唯一一道闸）** → 携状态投递主线程（停表 +
@@ -486,9 +492,14 @@ private:
                 // [主] 至此无需再对账：状态已在 worker 那一拍被摘净，本闭包持的是独一份。
                 if (preDestructionStarted_)
                     return;
-                watchdog_.stop(); // 停表（幂等）
-                // 促发：**斗份额**原物递交（零解引用）。促发即交付，本层到此为止——成品怎么
-                // 消费归编排层，本层没有第二个挂钩。
+                // 收包线程已赢得完成权；旧消息只操作自己的表，不能停掉后来启动的尝试。
+                if (watchdogState_.lock() == st)
+                {
+                    watchdog_.stop();
+                    watchdogState_.reset();
+                }
+                onCompleted(st->collector);
+                // 消费已提交；族级等待器只接收完成结果，失效也不撤回已提交的帧。
                 st->done(st->collector);
             },
             Qt::QueuedConnection);
@@ -499,6 +510,7 @@ private:
     // State 注）。
     std::atomic<std::shared_ptr<const State>> run_;
 
+    std::weak_ptr<const State> watchdogState_; // [主] 看门狗所属尝试；不额外保活帧。
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
     bool preDestructionStarted_ = false; // [主] 终止状态：禁止重启及迟到的 GUI 投递。

@@ -28,7 +28,7 @@ class DeviceHub final : public QObject
 public:
     explicit DeviceHub(QObject *parent = nullptr)
         : QObject(parent), sqaf_(this), mczt_(this), hfnl_(this),
-          lidarq450_(LidarQGeometry::Geo450x200, this), lidarq640_(LidarQGeometry::Geo640x128, this),
+          lidarq450_(this), lidarq640_(this),
           simGimbal_(this), simCard_(gimbals(), this) // 虚拟卡可架在任一台云台上：名单从已造好的三台取（成员次序保证）
     {
     }
@@ -53,9 +53,9 @@ private:
     SqafDevice sqaf_;        // 视强云台
     McztDevice mczt_;        // 铭辰云台
     HfnlDevice hfnl_;        // 国实采集卡
-    // 国耀卡两种规格按两台设备挂（用户定）：规格是构造期属性，图表尺寸随之定死。
-    LidarQDevice lidarq450_; // 国耀采集卡 450×200
-    LidarQDevice lidarq640_; // 国耀采集卡 640×128
+    // 国耀卡两种规格按两台设备挂（用户定）：规格由各自的具体类型决定，图表尺寸随之定死。
+    LidarQ450x200Device lidarq450_; // 国耀采集卡 450×200
+    LidarQ640x128Device lidarq640_; // 国耀采集卡 640×128
     // 数字样机的两台虚拟设备：虚拟云台走电机模型，虚拟采集卡按风场合成谱（见 Algorithm/Sim）。
     SimGimbalDevice simGimbal_; // 虚拟云台
     SimCardDevice simCard_;     // 虚拟采集卡

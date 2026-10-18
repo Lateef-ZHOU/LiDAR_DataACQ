@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/GMB/GMBCollector.h"
 #include <cmath> // lround（角→码）
 #include <QByteArray>
 #include <QList>
@@ -18,8 +19,6 @@
 //   · SqafVocab     = 收发词汇典：角↔码 + 4B payload 成词（TX 说与 RX 听在此对望）；
 //   · SqafMoveMeta  = 一次运动的意图（UI 只说意图，命令由 SqafVocab::startOf 现场成词）；
 //   · SqafVocab::withinTravel / startOf / stopOf = 意图 → 指令（文件末尾重开命名空间）。
-// **本文件没有收集器**（用户定）：云台族的收集器是族级具体类 `GMBCollector`（判"到位 + 驻留"），
-// 不分型号；方向键连动只直发、不造斗。
 // ============================================================
 
 // ── SqafVocab：本卡收发词汇典 ────────────────────────────────────────────────────
@@ -174,3 +173,6 @@ namespace SqafVocab
 // 停机指令：让云台真正停转。
 [[nodiscard]] inline QList<QByteArray> stopOf() { return {buildStop()}; }
 } // namespace SqafVocab
+
+struct SqafCollectorTag;
+using SqafCollector = TypedGMBCollector<SqafCollectorTag>;

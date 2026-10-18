@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/GMB/GMBCollector.h"
 #include <QByteArray>
 #include <QList>
 #include <QtEndian>
@@ -6,19 +7,6 @@
 
 #include "Device/GMB/Mczt/McztVocab.h" // 协议实现层：帧常量 + AxisCmd + 角速度↔码 + 累加和
 
-// ============================================================
-// McztRunSide.h — MCZT46 电机云台型号夹的**运行侧**：两轴意图（meta）+ 意图 → 指令的自由函数。
-// 官邸单独住 McztDevice.h（分家理由同另外三个型号夹：重依赖只挂官邸一侧）。
-//
-// **本文件没有收集器**（用户定）：云台族的收集器是族级具体类 `GMBCollector`（持目标位形 + 容差 +
-// 驻留时长 + 启动 / 停机指令 + 时限，判"到位 + 驻留"），不分型号。型号只管"意图怎么变成字节"——
-// 协程造斗时由官邸把 `startOf` / `stopOf` 的结果交给族级收集器，设备页直发时直接发它们。扇扫 /
-// 循环 / 停止等档只用于直发，没有对应的 run（它们没有"到位"可判）。
-//
-// **为什么两份 meta 恰是四字段×两轴**：线上那一帧的可变部分正好是 8 个槽位——两个命令字节
-// + 两组 {速度, 定位角/扇扫起始角, 扇扫终止角}。两份 meta 用工程量（度、度/秒）表达同样的
-// 8 样，buildFrame 遂退成一次纯编码，两边没有第三种中间形态。
-// ============================================================
 
 // ── AxisMeta / McztPanMeta / McztTiltMeta：**一轴的意图**，两轴各一份 ────────────────
 //
@@ -180,3 +168,6 @@ namespace McztVocab
     return startOf(McztPanMeta::stop(), McztTiltMeta::stop());
 }
 } // namespace McztVocab
+
+struct McztCollectorTag;
+using McztCollector = TypedGMBCollector<McztCollectorTag>;

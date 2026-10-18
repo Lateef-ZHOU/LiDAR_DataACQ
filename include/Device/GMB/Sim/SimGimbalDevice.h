@@ -22,7 +22,7 @@
 // 两轴限速住本官邸（写口验锁并发 taskSettingChanged，与铭辰同形）；**限速是电机的状态**：连着就单独下发速度命令
 // （Pelco-D 式，定位命令不带速度），任务下单不再携带。
 // ============================================================
-class SimGimbalDevice final : public GMBDevice<SimGimbalHandle>
+class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
 {
     Q_OBJECT
     Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
@@ -114,12 +114,12 @@ private:
     }
     [[nodiscard]] MotionLimits limits() const noexcept { return {panSpeed_, tiltSpeed_}; }
 
-    [[nodiscard]] std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target,
+    [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &target,
                                                                   const std::chrono::milliseconds hold) const override
     {
         if (!SimGimbalVocab::withinTravel(target)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<GMBCollector>(target, SimGimbalConfig::angleTol, hold, SimGimbalVocab::startOf(target),
+        return std::make_shared<SimGimbalCollector>(target, SimGimbalConfig::angleTol, hold, SimGimbalVocab::startOf(target),
                                               SimGimbalVocab::stopOf(), SimGimbalConfig::expectedDurationMs);
     }
     // [worker] 一张回报 → 实测位形。不是本线协议的字节：不回显、不喂斗。

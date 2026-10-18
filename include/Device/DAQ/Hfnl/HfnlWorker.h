@@ -47,9 +47,7 @@ public:
 
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。形参含义见 DAQWorker.h 的契约注。
     // 份额跨线程保活；斗上此时已无写者（判齐后收包线程不再触斗），指示区自出生即 const。
-    void operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                    const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                    const QString &sessionDir, bool sync) override;
+    void operator()(const std::shared_ptr<const HfnlCollector> &collector) override;
 
 private:
     // [仅 worker] 风廓线环：两通道各一份"最近 N 束"，共用一个写指针（两路同束同时写）。
@@ -95,12 +93,11 @@ private:
 // **无云台的采集照写不误**（单卡测试）：pose 空 → 进环的这一格朝向为空。两道防火墙兜着——其一
 // 那种任务的同步位恒假、自己触发不了反演；其二 WindProfile::Calc **见任一格朝向为空即整组拒绝**。
 // **第二道不挡"这格是不是本组的数据"**——那条靠第一道加上面那条覆盖不变量。
-inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector,
-                                   const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                                   const QString &sessionDir, const bool sync)
+inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &collector)
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
+    const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
     const QByteArray frame = collector->frame(); // COW 份额，零深拷
     if (frame.isEmpty())
         return; // 防御：空帧丢弃

@@ -38,8 +38,7 @@ Q_SIGNALS:
 
 public:
     // [工作线程] 处理逻辑。实现见类外。
-    void operator()(const std::shared_ptr<const SimCardCollector> &collector, const std::optional<WorldModel> &pose,
-                    const std::optional<QDir> &saveRoot, const QString &sessionDir, bool sync) override;
+    void operator()(const std::shared_ptr<const SimCardCollector> &collector) override;
 
 private:
     // 帧字节（行主序 quint16，主机序）→ double 列表。
@@ -50,12 +49,11 @@ private:
     int ringW_ = 0;
 };
 
-inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollector> &collector,
-                                      const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                                      const QString &sessionDir, const bool sync)
+inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollector> &collector)
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
+    const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
     const QByteArray frame = collector->frame(); // 齐了才是成品（取件口在族基）
     if (frame.size() != SimCardConfig::frameBytes)
         return;

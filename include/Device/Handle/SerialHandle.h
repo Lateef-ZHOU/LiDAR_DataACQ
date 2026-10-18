@@ -240,6 +240,6 @@ private:
 // ============================================================
 // 本文件到此为止 = **串口的连接机制与帧契约**（SerialHandle 四原语 + onRX 成帧 + onTX 信封）。
 // 既无族根设备别名，也无族级运动参数：「传什么参数」归各型号自己定（本机制目前只有 sqaf 一台
-// 客户，见 GMB/Sqaf/）。官邸 SqafDevice 继承 GMBDevice<SerialHandle>；型号知识不外泄（界面只说
+// 客户，见 GMB/Sqaf/）。官邸 SqafDevice 使用 SerialHandle 与 SqafCollector；型号知识不外泄（界面只说
 // 意图）：走官邸的 on* 槽 → issue* 直发，与族口 makeMoveCollector 造斗。
 // ============================================================

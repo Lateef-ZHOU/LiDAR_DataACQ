@@ -25,20 +25,20 @@ void checkSpectrumData(const QDir &output, Check check)
     put(HfnlConfig::cdlSpecElementIndex + HfnlConfig::cdlSpecElement - 1, 7);
     auto collector = std::make_shared<HfnlCollector>(1);
     collector->feed(frame, at);
-    hfnl(collector, std::nullopt, std::nullopt, {}, false);
+    hfnl(collector);
     check("HOM signed IQ powers remain exact doubles", hom.size() == 80 * 160
         && hom[0] == 2199023255552.0 && hom[1] == 5 && hom.back() == 0);
     check("CDL payload mask and row-major tail remain exact doubles", cdl.size() == 400 * 80
         && cdl[0] == 4398046511103.0 && cdl[1] == 0 && cdl.back() == 7);
 
-    for (const auto &geo : {LidarQGeometry::Geo450x200, LidarQGeometry::Geo640x128}) {
+    const auto checkLidarQ = [&]<LidarQGeometry geo, typename Worker>() {
         QVector<quint16> words(geo.row * geo.col);
         QVector<double> expected(words.size());
         for (qsizetype i = 0; i < words.size(); ++i) {
             words[i] = static_cast<quint16>(i % 65536);
             expected[i] = words[i];
         }
-        auto c = std::make_shared<LidarQCollector>(geo);
+        auto c = std::make_shared<LidarQCollector<geo>>();
         for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
             QByteArray packet(geo.packetSize, '\0');
             std::memcpy(packet.data(), LidarQConfig::HeaderSign, 4);
@@ -48,10 +48,10 @@ void checkSpectrumData(const QDir &output, Check check)
                 reinterpret_cast<const char *>(words.constData()) + (index - 1) * geo.bytesPerPacket(), geo.bytesPerPacket());
             c->feed(packet, at);
         }
-        LidarQWorker worker(geo);
+        Worker worker;
         QVector<double> actual;
-        QObject::connect(&worker, &LidarQWorker::specReady, &worker, [&](QVector<double> data) { actual = std::move(data); });
-        worker(c, std::nullopt, std::nullopt, {}, false);
+        QObject::connect(&worker, &Worker::specReady, &worker, [&](QVector<double> data) { actual = std::move(data); });
+        worker(c);
         check(qPrintable(QString("LidarQ %1x%2 packet stream becomes exact double list").arg(geo.row).arg(geo.col)), actual == expected);
         if (geo.row == 450) {
             SimCardWorker sim;
@@ -59,10 +59,12 @@ void checkSpectrumData(const QDir &output, Check check)
             QObject::connect(&sim, &SimCardWorker::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
             auto sc = std::make_shared<SimCardCollector>(1);
             sc->feed(QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
-            sim(sc, std::nullopt, std::nullopt, {}, false);
+            sim(sc);
             check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
         }
-    }
+    };
+    checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Worker>();
+    checkLidarQ.template operator()<LidarQGeometry::Geo640x128, LidarQ640x128Worker>();
     QVector<double> fractional(80);
     for (int i = 0; i < 80; ++i)
         fractional[i] = 0.125 + 1000.25 * std::exp(-0.5 * std::pow((i - 31.25) / 3.5, 2));

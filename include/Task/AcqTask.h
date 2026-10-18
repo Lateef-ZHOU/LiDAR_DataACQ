@@ -11,8 +11,8 @@
 #include <QString>
 #include <QVector>
 
-#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（consume 的朝向那一半）
-#include "Device/DAQ/AcqSaver.h"          // sessionDir（落盘目录由本层算好交 consume）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（采集上下文的朝向）
+#include "Device/DAQ/AcqSaver.h"          // sessionDir（落盘目录由本层算好写入采集上下文）
 #include "Device/DAQ/DAQDevice.h"             // DAQDeviceBase（族级设备口）
 #include "Device/Base/DeviceCoro.h" // DeviceCoro / LockRequest / HeldLock / RunAwaiter
 #include "Device/GMB/GMBCollector.h"          // 云台族收集器（到位斗：读 measured() 实测位形）
@@ -35,7 +35,7 @@
 // **一条协程，三种走法**（TaskShape）：走法只回答两个问题——下一束是哪一束（nextBeam）、这一束采完发不发
 // 同步位（syncAt）；协程体一份：云台**只在束变了才前往**（到位 = 进容差圈后稳住任务页"停稳等待"那么久，
 // 由斗按单调钟判、下限 2 s，10-13 用户定；不再有"到位后再睡 N 秒"那一步）→ **全部采集卡同时开采、全部到齐**
-// （RunAwaiter 名单形，一张没成整批没成）→ 逐卡 consume。
+// （RunAwaiter 名单形，一张没成整批没成）；各卡完成即自行提交 worker，已完成帧不随整批失败丢弃。
 //   · 定轴    —— 束永远是 0：到位一次，此后原地连续采集。永不发同步位（一个方位解不出风廓线），整条 run 一个会话；
 //   · 循环四轴 —— 0,1,2,3 循环，同步位打在末束。轮末跨零绕回近一圈；
 //   · 蛇形四轴 —— 0,1,2,3,2,1,0,… 往复，同步位打在两个端点（首束除外）。**由来**：没有滑环的云台跨不过 360°
@@ -215,27 +215,19 @@ private:
     }
 
     // 全部卡同时下单的名单（交 RunAwaiter，全部到齐才恢复）。
-    [[nodiscard]] static DaqOrders acquireAll(const Cards &cards, const int accumSec)
+    // 云台已到位后、所有卡启动前确定上下文；完成帧不依赖协程再回送。
+    [[nodiscard]] static DaqOrders acquireAll(const Cards &cards, const int accumSec,
+        const GmbOrders &moved, const GMBDeviceBase &gmb, const std::optional<QDir> &saveRoot,
+        const QDateTime &sessionTime, const bool sync)
     {
+        const auto measured = moved[0].collector->measured();
+        const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt;
         DaqOrders orders;
         orders.reserve(cards.size());
         for (DAQDeviceBase &card : cards)
-            orders.push_back({card, card.acquire(accumSec)});
+            orders.push_back({card, card.acquire(accumSec, {world, saveRoot,
+                AcqSaver::sessionDir(sessionTime, card.device().objectName()), sync})});
         return orders;
-    }
-
-    // 逐卡交付：先从到位斗读出实测位形，再经族基 worldOf 换成世界朝向（算一次，全卡共用——同一束同一个朝向）。
-    // 两步分开写：收集器是收集器、位形是位形（用户定）。等待器交回的名单非空时斗必有值，判空只判位形。
-    // 设备与它的成品在名单里成对，不靠下标对号。验锁在 consume 内。
-    static void deliver(const std::shared_ptr<const DeviceLock> &lock, const DaqOrders &framed,
-                        const GmbOrders &moved, const GMBDeviceBase &gmb,
-                        const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
-    {
-        const auto measured = moved[0].collector->measured();                                   // 斗 → 实测位形
-        const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt; // 位形 → 世界朝向
-        for (const auto &o : framed)
-            o.dev.consume(lock, o.collector, world, saveRoot,
-                          AcqSaver::sessionDir(sessionTime, o.dev.device().objectName()), sync);
     }
 
     [[nodiscard]] static QString saveHint(const std::optional<QDir> &saveRoot)
@@ -289,7 +281,7 @@ private:
                    std::optional<QDir> saveRoot)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只把那枚令牌取过来
-        // ——consume / prepare 是直呼，此后要出示它验锁。空令牌 = 没锁上。
+        // ——prepare / begin 是直呼，此后要出示它验锁。空令牌 = 没锁上。
         const auto lock = co_await HeldLock{};
         if (!lock)
         {
@@ -302,7 +294,7 @@ private:
         // 会话时刻 = 本任务的时间源头之一（另一处是收集器的盖章；图表与落盘都不自己取时刻，用户定）：
         // 第一组的会话时刻兼作任务的开始时刻（任务页显示它）。
         QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
-        GmbOrders moved;       // 最近一次前往的到位斗（交付时从它读实测位形）
+        GmbOrders moved;       // 最近一次前往的到位斗（开采前从它读实测位形）
         int at = -1;           // 云台此刻停在哪一束（-1 = 还没去过）
         int i = 0, stride = 1; // stride 只有蛇形用（端点掉头）；不叫 step——那个名字归报进度的那口
         for (bool first = true;; first = false)
@@ -325,14 +317,13 @@ private:
             }
             step(i, Phase::Acquiring,
                  QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec));
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec, moved, gmb, saveRoot, sessionTime, sync));
             if (framed.empty())
             {
                 Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
                 co_return;
             }
-            deliver(lock, framed, moved, gmb, saveRoot, sessionTime, sync);
-            ++delivered_; // 计数只在交付处加；下一次 step() 顺带把新值推出去
+            ++delivered_; // 整组成功计数；各卡已在通知协程前各自提交处理器。
             if (sync)
                 sessionTime = QDateTime::currentDateTime(); // 一组一个会话目录
             i = nextBeam(shape, i, stride);
@@ -354,7 +345,7 @@ private:
     }
 
     const QString name_; // 任务名：拿锁时作占用者名字
-    int delivered_ = 0; // 本次开始以来交付了几次（ready() 清零、deliver 后加一）[仅主]
+    int delivered_ = 0; // 本次开始以来成功采齐的组数（ready() 清零、整组成功后加一）[仅主]
     bool starting_ = false; // 入口正在装槽（见 launch）[仅主]
     QDateTime startedAt_;   // 第一组的会话时刻（run 里写）[仅主]
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。

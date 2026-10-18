@@ -66,6 +66,7 @@ public:
                HfnlConfig::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes)
     {
+        connectConsumer(this);
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
@@ -116,6 +117,7 @@ public:
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
 
 Q_SIGNALS:
+    void onConsume(const std::shared_ptr<const HfnlCollector> &frame) const final;
     void homSpecReady(const QVector<double> &values);
     void cdlSpecReady(const QVector<double> &values);
     void homWSReady(const QVector<double> &values);
@@ -142,9 +144,9 @@ public:
 
 private:
     // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定。
-    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(int accumSec) override
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(int accumSec, DAQContext context) override
     {
-        return std::make_shared<HfnlCollector>(accumSec);
+        return std::make_shared<HfnlCollector>(accumSec, std::move(context));
     }
 
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽

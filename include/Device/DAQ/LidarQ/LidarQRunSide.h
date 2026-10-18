@@ -131,6 +131,7 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 // 代价是把无位图这一注**押得更实**：重复包凑满计数时，没收到的那片读到的不是确定的 0（一眼
 // 可辨的空带），而是上一帧同位置的字节——像真数据的陈旧数据，更难当场看出。缓冲在构造期整帧
 // 零填一次，故首帧之前不存在未初始化内存。
+template <LidarQGeometry Geometry>
 class LidarQCollector final : public DAQCollector
 {
 public:
@@ -138,11 +139,11 @@ public:
     // 缓冲整帧一次备齐并清零：本卡按包序**直接落位**（不是尾附），故必须先有位置可写——这与
     // HfnlCollector 的 reserve 是两种形制，同因"斗即 per-attempt，构造本身就是这轮从头收"。
     // **本处的清零是唯一一次**（换帧只清计数，见 onFeed），它保证首帧之前没有未初始化内存。
-    explicit LidarQCollector(const LidarQGeometry &geo)
-        : geo_(geo)
+    explicit LidarQCollector(DAQContext context = {})
+        : DAQCollector(std::move(context))
     {
         // 缓冲住族基（DAQCollector::buf_）：派生的初始化列表够不着基类成员，故在构造体里备齐。
-        buf_ = QByteArray(geo.bytesPerFFT(), 0);
+        buf_ = QByteArray(geo_.bytesPerFFT(), 0);
     }
 
     // 本斗的数据**此刻齐不齐**：计数收满即齐。
@@ -206,18 +207,21 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 收满 / 取消 / 断联级联。
     [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] std::shared_ptr<DAQCollector> makeSelf() const override
+    [[nodiscard]] std::shared_ptr<LidarQCollector> makeSelf() const
     {
-        return std::make_shared<LidarQCollector>(geo_);
+        return std::make_shared<LidarQCollector>(context());
     }
 
 private:
-    // ── 指示区（全 const：出生即定，多线程只读）──
-    // **只有本卡自有的这一件**：落盘参数是消费侧的事，走 consume 的形参，不进斗。
-    const LidarQGeometry geo_; // 本卡形状：官邸出生即定，不经调用面
+    static constexpr LidarQGeometry geo_ = Geometry; // 规格进入类型，运行中不再保存一份
 
     // ── 收集区（[仅收包线程] 可写）──
     std::optional<quint16> frameId_; // 当前正在收的帧号；空 = 还没见过任何帧
     // （分片直接落位的整帧缓冲住族基 DAQCollector::buf_，见构造体。）
     int count_ = 0;                  // 已收分片数（不设位图，重复包会虚高，见类注）
 };
+
+using LidarQ450x200Collector = LidarQCollector<LidarQGeometry::Geo450x200>;
+using LidarQ640x128Collector = LidarQCollector<LidarQGeometry::Geo640x128>;
+Q_DECLARE_METATYPE(std::shared_ptr<const LidarQ450x200Collector>)
+Q_DECLARE_METATYPE(std::shared_ptr<const LidarQ640x128Collector>)

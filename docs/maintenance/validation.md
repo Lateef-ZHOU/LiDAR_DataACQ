@@ -175,3 +175,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device-lifecycle Release /W4 /WX 编译及 CTest 通过（3.30 秒）。同一真实 QML Connections 处理器新增 AcqTask 来源，任务设置、停止操作与工作线程日志均由 GUI 线程处理，无遗漏、重复或提前执行。原有预析构、取消、worker 等待和运行中销毁检查通过；两个负向目标分别仅因缺失 onStream / decodeStream 而触发 C2259。
 - sim-surface 重建零警告、105 项通过，其中 27 项日志检查。实际 TaskPage.qml 直接收到任务操作、页面校验、角度/时间/保存设置日志；QML 页销毁后 C++ 任务仍可用，排队消息遇到任务先销毁亦安全。Handle 日志、各型号页面、绘图门控和 Workbench 生命周期原有回归通过，运行 stderr 仅有 PASS。
 - 本轮不改采集协议或绘图算法，未做真实硬件与长期日志压力验证。
+
+2026-10-18 类型化 Collector、自动消费与完成轮次隔离（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/typed-collector/`。
+
+- 主工程 Release 清理整编 /W4 零警告，最终源码增量核对零诊断；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示；最终程序 8 秒离屏存活，stderr SHA-256 与基线一致。
+- device-lifecycle Release /W4 /WX 编译和 CTest 通过（5.75 秒）。新增 18 组实际设备 Collector 型号错配、工厂精确类型约束、主线程 onConsume 先于完成通知且 worker 在线程内处理、上下文随重试工厂保留；受控屏障覆盖旧完成/新看门狗、有表切无表、超时替换作废帧、双卡成功/部分失败/取消保留已完成帧，以及真实 AcqTask 的开采前上下文和消费时取消。已有预析构、日志线程与运行中销毁回归同时通过。
+- 两个负向目标分别因缺失 onStream / decodeStream 触发 C2259；日志没有其他编译故障，不将它们的预期失败计为生产构建失败。
+- sim-surface 重建零警告，在线 105 项通过。国实、两种独立国耀类型及虚拟卡的解码数值、旧 uint64 文件字节兼容、真实虚拟采集、QML 图表/日志及全部型号页面和 Workbench 生命周期保持通过；运行 stderr 仅有 PASS。
+- 本轮不提前解析、不改变 double/uint64 文件格式或绘图算法。普通任务取消保留已完成帧已测；真实硬件收包、长时间运行、设备退出队列排空与 detached 落盘等待不在本轮验证范围。

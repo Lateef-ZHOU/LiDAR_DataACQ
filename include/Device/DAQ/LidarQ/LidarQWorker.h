@@ -37,28 +37,21 @@
 // LidarQWorker — 工作线程承载者：状态 + 处理逻辑（寿命与线程归属见 DAQWorker.h 类注）。
 // 不持任何控件：算完发信号，图表由官邸接线。风廓线环是本类私有状态，只有那条线程碰，无锁。
 // ============================================================
-class LidarQWorker final : public DAQWorker<LidarQCollector>
+template <LidarQGeometry Geometry>
+class LidarQWorker : public DAQWorker<LidarQCollector<Geometry>>
 {
-    Q_OBJECT
-public:
-    // geo 值拷一份：抽谱的元素数、拟合的行列数都从它现算——本卡两种规格靠它区分（不是两个
-    // 类型，见 LidarQRunSide.h）。图表不是构造参数，经信号联系（形制与理由见 HfnlWorker 的信号段）。
-    explicit LidarQWorker(const LidarQGeometry &geo) : geo_(geo) {}
-
-Q_SIGNALS:
-    void specReady(QVector<double> spec);
-    void wsReady(QVector<double> ws);
-    void cnrReady(QVector<double> cnr);
-    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
-                      QVector<double> hDir);
+protected:
+    virtual void specReady(QVector<double> spec) = 0;
+    virtual void wsReady(QVector<double> ws) = 0;
+    virtual void cnrReady(QVector<double> cnr) = 0;
+    virtual void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
+                      QVector<double> hDir) = 0;
 
 public:
 
     // [工作线程] 真正的处理逻辑（边算边推）。实现见类外。形参含义见 DAQWorker.h 的契约注。
     // 判空与取材归本槽自解（代客解引用禁令）。
-    void operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                    const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                    const QString &sessionDir, bool sync) override;
+    void operator()(const std::shared_ptr<const LidarQCollector<Geometry>> &collector) override;
 
 private:
     // [仅 worker] 风廓线环：本卡单通道，一份"最近 kBeams 束"。定长回绕，不必清空——不变量见
@@ -70,7 +63,7 @@ private:
     [[nodiscard]] static QVector<double>
     extractSpectrum(const QByteArray &frame, int n);
 
-    const LidarQGeometry geo_; // 本卡规格（随 worker 长持，与设备同）
+    static constexpr LidarQGeometry geo_ = Geometry;
 
 };
 
@@ -90,12 +83,12 @@ private:
 //   任务（AcqTask）与采集测试的 sessionDir 都带**该卡的 objectName**（装配根起的 ASCII 标识，如
 //   LidarQ450 / LidarQ640），一卡一个名字。
 // **径向风照落**：族级 AcqSaver::saveRadialWind 收通道名单，本卡传一路。
-inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector> &collector,
-                                     const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                                     const QString &sessionDir, const bool sync)
+template <LidarQGeometry Geometry>
+inline void LidarQWorker<Geometry>::operator()(const std::shared_ptr<const LidarQCollector<Geometry>> &collector)
 {
     if (!collector)
         return; // 防御：空份额（判空归消费端）
+    const auto &[pose, saveRoot, sessionDir, sync] = collector->context();
     const QByteArray frame = collector->frame(); // COW 份额，零深拷（取件口在族基 DAQCollector：齐了才是成品）
 
     // 目录名由编排层给（一组一个会话目录，同步之后换新的）；文件名来自这一帧的产物。
@@ -137,8 +130,9 @@ inline void LidarQWorker::operator()(const std::shared_ptr<const LidarQCollector
 
 // 加宽即全部：本卡载荷是**主机序 quint16 裸数组**（参考工程只对帧头 qFromBigEndian，载荷
 // memcpy 后直接当 quint16 用），无位域打包、无字节序转换；统一成 double 后交算法、图表与落盘。
+template <LidarQGeometry Geometry>
 inline QVector<double>
-LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
+LidarQWorker<Geometry>::extractSpectrum(const QByteArray &frame, const int n)
 {
     const auto *rawPtr = reinterpret_cast<const quint16 *>(frame.constData());
     QVector<double> arr(n);
@@ -148,3 +142,23 @@ LidarQWorker::extractSpectrum(const QByteArray &frame, const int n)
         out[i] = rawPtr[i];
     return arr;
 }
+
+class LidarQ450x200Worker final : public LidarQWorker<LidarQGeometry::Geo450x200>
+{
+    Q_OBJECT
+Q_SIGNALS:
+    void specReady(QVector<double> spec) final;
+    void wsReady(QVector<double> ws) final;
+    void cnrReady(QVector<double> cnr) final;
+    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed, QVector<double> hDir) final;
+};
+
+class LidarQ640x128Worker final : public LidarQWorker<LidarQGeometry::Geo640x128>
+{
+    Q_OBJECT
+Q_SIGNALS:
+    void specReady(QVector<double> spec) final;
+    void wsReady(QVector<double> ws) final;
+    void cnrReady(QVector<double> cnr) final;
+    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed, QVector<double> hDir) final;
+};

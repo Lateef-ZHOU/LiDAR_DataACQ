@@ -34,7 +34,7 @@
 //   ① **根目录是目录对象（QDir），底下几级名字是算好的串**。root 由界面的「选文件夹」对话框经持值方
 //      一路递下来，全程是 QDir——字符串只保证自己是字符串，不保证是路径（用户定）；往下拼路径一律
 //      `QDir::filePath`，不手写分隔符。名字的两半来自两个不同的东西：sessionDir 是 run 级的（编排层
-//      算好经 consume 递下），fileStem / timeStem / dateText 是帧级的（worker 从斗的 frameTime 现算）。格式串
+//      算好经 Collector 上下文递下），fileStem / timeStem / dateText 是帧级的（worker 从斗的 frameTime 现算）。格式串
 //      只有一份，住本类的四个静态口 sessionDir / fileStem / timeStem / dateText。
 //   ② **存不存由调用方判**（saveRoot 空 = 不落盘，worker 判）：本层"被调用即落盘"。
 // ============================================================
@@ -43,7 +43,7 @@ class AcqSaver
 public:
     // ── 路径与日期格式化（四个格式串的唯一住处）────────────
     // 分成两组不是随意切的：sessionDir 只吃 **run 级**参数（一轮采集共用一个目录），
-    // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 consume 递下，
+    // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 Collector 上下文递下，
     // 另两个由 worker 从斗的 frameTime 现算，本层不必认识会话或斗。
     [[nodiscard]] static QString sessionDir(const QDateTime &sessionTime, const QString &tag);
     [[nodiscard]] static QString fileStem(const QDateTime &frameTime);

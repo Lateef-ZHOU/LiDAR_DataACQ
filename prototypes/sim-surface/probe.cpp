@@ -262,7 +262,8 @@ int main(int argc, char **argv)
         hardwareWindow.hide();
     };
     {
-        LidarQDevice first(LidarQGeometry::Geo450x200), second(LidarQGeometry::Geo640x128);
+        LidarQ450x200Device first;
+        LidarQ640x128Device second;
         HfnlDevice dual;
         checkPage(first, {"specReady"}, {0});
         checkPage(second, {"specReady"}, {0});

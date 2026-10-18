@@ -10,40 +10,9 @@
 #include "Algorithm/Geometry/GimbalModel.h"             // PanTiltModel（目标 / 实测位形；distance）
 #include "Device/Base/RunBase.h" // Collector<FeedT> 契约基类
 
-// ============================================================
-// GMBCollector.h — **云台族的收集器**：族级具体类，不分型号（用户定）。
-//
-// **一只斗 = 一次"前往某个位形并停稳"**。云台的扇扫 / 循环 / 方向键连动都只直发、不造斗（它们没有"到位"
-// 可判），协程里只有定位这一种 run——判法两台云台完全一样，故没有型号收集器，判到位写在这里一处。
-// 型号知识只在造斗那一刻由官邸交进来：启动 / 停机指令（字节）、容差、驻留时长、时限。
-//
-// **喂料是位形**（`Collector<PanTiltModel>`）：族层常态灶把**每一口**解得出位形的上行都喂进来。本类不认识
-// double，也不认识任何字节布局。
-//
-// ── 判据：到位 + **驻留** ────────────────────────────────────────
-// `settled()` = 「进入容差圈」与「最近一次仍在容差圈内」之间隔了 ≥ `hold_`。
-// 只存**两个时刻**（首次达标 / 最近一次达标），不存位形。
-//
-// **为什么按时间判，而不判「静止」**（静止 = 相邻两次采样彼此距离 < 容差）：
-//   · 「静止」对采样密度敏感——相邻两帧间隔太短，运动中的云台看起来也是静止的，于是得靠族层
-//     拉开采样节拍来撑，节拍成了判据的**承重件**。按时间判，喂多密都不影响结论，族层遂每一口
-//     都喂、不设节拍。
-//   · 对"抽搐"更有效：有的云台会在目标角附近做极小幅摆动，永远停不住。按相邻距离判，那点
-//     摆动的幅度未必小于容差，斗永远不判齐、只能等看门狗超时。按时间判，摆动只要**没出容差圈**
-//     就不打断计时——「在目标位置上稳住了 hold_ 这么久」本来就是"到位"想说的话，静止只是它的
-//     一个代理量。稳不住就把 `hold_` 加长，判据不用改。
-//
-// **已知代价（用户明示不管）**：两次达标之间掉出容差圈**不重置计时**。因此"掠过目标 →
-// 荡出去 → 0.6 s 后荡回来"会在荡回的那一瞬判齐，实际驻留为零。真要收紧就在 `onFeed` 的早退那行改成
-// `{ firstHitAt_.reset(); return; }` ——一行，且不伤抽搐（抽搐在容差圈**内**，压根不算掉出）。
-//
-// **时刻用 `steady_clock` 不用 `QDateTime`**：这里量的是**时长**，系统时间被回拨不该让已经停稳的
-// 云台重新开始计时。
-//
-// **为什么单独一个文件而不是并进 GMBDevice.h**：只要收集器的地方（编排层的计划）不必拖进
-// GMBDevice.h 的设备栈与图表；本文件只拉 RunBase + GimbalModel + chrono。
-// ============================================================
-class GMBCollector final : public Collector<PanTiltModel>
+// 云台族公共到位/驻留判据与位形读口；型号以 TypedGMBCollector 的标签区分。
+// 指示区不可变，收集区只由收包线程写，完成后按 const 份额交付。
+class GMBCollector : public Collector<PanTiltModel>
 {
 public:
     using Clock = std::chrono::steady_clock;
@@ -54,14 +23,17 @@ public:
     // ——10-13 用户定）、启动 / 停机指令（与设备页
     // 直发同一份）、单次尝试时限（ms，非正 = 不设看门狗）。
     // 容差与驻留相邻摆放是有意的：它们是同一条判据的两半（多近算到、待多久算稳），型号调参时一起看。
+protected:
     GMBCollector(PanTiltModel target, const double tolerance, const std::chrono::milliseconds hold,
                  QList<QByteArray> start, QList<QByteArray> stop, const int timeoutMs)
         : target_(std::move(target)), tolerance_(tolerance), hold_(std::max(hold, kMinHold)), start_(std::move(start)),
           stop_(std::move(stop)), timeoutMs_(timeoutMs)
     {
     }
-    // 公开析构：本类是族级具体类，斗由 make_shared 造、控制块销毁。
+    // 族基不拥有对象，销毁由具体类型的 shared_ptr 控制块负责。
     ~GMBCollector() = default;
+
+public:
 
     // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector 的封门注）。
     // 本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
@@ -90,13 +62,6 @@ public:
     [[nodiscard]] QList<QByteArray> buildStop() const override { return stop_; }
     [[nodiscard]] int timeoutMs() const override { return timeoutMs_; }
 
-    // 造一只同参数的新斗（换斗即重试）。**const，故证明性地只读指示区**，造出来的收集区必然干净
-    // ——包括那两个时刻：重试从零开始计驻留，而不是继承上一只斗走到一半的计时。
-    // 直接返份额，就地 make_shared 一次成型，中间不经任何拷贝或移动（四扇门全封）。
-    [[nodiscard]] std::shared_ptr<GMBCollector> makeSelf() const
-    {
-        return std::make_shared<GMBCollector>(target_, tolerance_, hold_, start_, stop_, timeoutMs_);
-    }
 
 private:
     // [worker] 吃一格采样：记下它，然后只问一件事——这一格在不在容差圈里。
@@ -118,6 +83,7 @@ private:
     }
 
     // ── 指示区（const：出生即定，多线程只读）──
+protected:
     const PanTiltModel target_;
     const double tolerance_;
     const std::chrono::milliseconds hold_;
@@ -125,7 +91,25 @@ private:
     const QList<QByteArray> stop_;
     const int timeoutMs_;
     // ── 收集区（[仅 worker] 可写；判齐后 worker 不再触斗，主线程只读）──
+private:
     std::optional<PanTiltModel> last_;       // 最近一次采样（给 measured()，与判据无关）
     std::optional<Clock::time_point> firstHitAt_; // 第一次落进容差圈的时刻（**空 = 还没进过圈**）
     Clock::time_point lastHitAt_{};               // 最近一次落进容差圈的时刻（firstHitAt_ 有值时才有意义）
 };
+
+// 标签只决定 C++ 身份；三型号共享同一到位/驻留实现和重试工厂。
+template <typename Model>
+class TypedGMBCollector final : public GMBCollector
+{
+public:
+    TypedGMBCollector(PanTiltModel target, double tolerance, std::chrono::milliseconds hold,
+                      QList<QByteArray> start, QList<QByteArray> stop, int timeoutMs)
+        : GMBCollector(std::move(target), tolerance, hold, std::move(start), std::move(stop), timeoutMs) {}
+    [[nodiscard]] std::shared_ptr<TypedGMBCollector> makeSelf() const
+    {
+        return std::make_shared<TypedGMBCollector>(target_, tolerance_, hold_, start_, stop_, timeoutMs_);
+    }
+};
+
+template <typename C>
+concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>;

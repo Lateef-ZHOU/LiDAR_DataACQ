@@ -32,7 +32,7 @@
 //      本台的行程取宪法（SqafConfig::pan* / tilt*），交给族层当输入框上下限、并用于行程检查；
 //   ④ **设备页**：显示名 / 副标题，以及设备连接、设备控制两块分区各交一份 .qml，见类尾。
 // ============================================================
-class SqafDevice final : public GMBDevice<SerialHandle>
+class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
 {
     Q_OBJECT
     // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
@@ -198,13 +198,13 @@ private:
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**。本台的角度定位不带速度字段，故除位形
     // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
     // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、时限；驻留时长是调用方交的。
-    [[nodiscard]] std::shared_ptr<GMBCollector>
+    [[nodiscard]] std::shared_ptr<SqafCollector>
     makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold) const override
     {
         const SqafMoveMeta meta{.pan = target.pan(), .tilt = target.tilt()};
         if (!SqafVocab::withinTravel(meta))
             return nullptr;
-        return std::make_shared<GMBCollector>(target, SqafConfig::angleTol, hold,
+        return std::make_shared<SqafCollector>(target, SqafConfig::angleTol, hold,
                                               SqafVocab::startOf(meta), SqafVocab::stopOf(),
                                               SqafConfig::expectedDurationMs);
     }

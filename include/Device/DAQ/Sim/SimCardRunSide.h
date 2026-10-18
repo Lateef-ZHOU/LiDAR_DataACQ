@@ -44,7 +44,7 @@ inline constexpr qsizetype frameBytes =
 class SimCardCollector final : public DAQCollector
 {
 public:
-    explicit SimCardCollector(const int accumSec) : accumSec_(accumSec) {}
+    explicit SimCardCollector(const int accumSec, DAQContext context = {}) : DAQCollector(std::move(context)), accumSec_(accumSec) {}
     [[nodiscard]] bool settled() const override { return received_; }
     [[nodiscard]] QList<QByteArray> buildStart() const override
     {
@@ -56,9 +56,9 @@ public:
     }
     // 看门狗：累积时长之外再给两秒余量
     [[nodiscard]] int timeoutMs() const override { return accumSec_ * 1000 + 2000; }
-    [[nodiscard]] std::shared_ptr<DAQCollector> makeSelf() const override
+    [[nodiscard]] std::shared_ptr<SimCardCollector> makeSelf() const
     {
-        return std::make_shared<SimCardCollector>(accumSec_);
+        return std::make_shared<SimCardCollector>(accumSec_, context());
     }
 
 private:
@@ -73,3 +73,5 @@ private:
     const int accumSec_;
     bool received_ = false;
 };
+
+Q_DECLARE_METATYPE(std::shared_ptr<const SimCardCollector>)

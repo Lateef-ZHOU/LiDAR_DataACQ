@@ -82,7 +82,7 @@ namespace HfnlConfig {
 class HfnlCollector final : public DAQCollector
 {
 public:
-    explicit HfnlCollector(const int accumSec) : accumSec_(accumSec)
+    explicit HfnlCollector(const int accumSec, DAQContext context = {}) : DAQCollector(std::move(context)), accumSec_(accumSec)
     {
         // 料斗容量构造期一次备齐：斗是 per-attempt 的，**构造本身就是"这轮从头收"**。
         buf_.reserve(HfnlConfig::allSpecByte);
@@ -99,19 +99,11 @@ public:
     // 单次尝试时限 = 累积时间 + 2 s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
     [[nodiscard]] int timeoutMs() const override { return (accumSec_ + 2) * 1000; }
     // 造下一只：同参数、空收集区。**只读 const 成员**，故与 worker 的 feed 并发安全。
-    [[nodiscard]] std::shared_ptr<DAQCollector> makeSelf() const override
+    [[nodiscard]] std::shared_ptr<HfnlCollector> makeSelf() const
     {
-        return std::make_shared<HfnlCollector>(accumSec_);
+        return std::make_shared<HfnlCollector>(accumSec_, context());
     }
 
-    // ── 收集区：[收包线程] 进料 + 判齐 ──
-    // 攒够宪法 allSpecByte 即齐。**不掏斗**：判齐即 Device CAS 摘状态，收包线程此后再不会喂这只斗，
-    // 成品就是料斗本身。消费**不在此处**：收齐了由 Device 交付，编排层再经族口 `consume` 交回族层、
-    // 投给 worker。
-    // 本口答的是数据**此刻齐不齐**，是状态不是履历——消费端要读的正是数据本身（见
-    // LidarQCollector::settled 的那条反例）。取件口 `frame()` 用的是同一个谓词：**一个条件，两处用**。
-    // （不取 `frameTime_.isValid()`：那是"盖没盖过章"，与数据齐不齐是两件事——本卡两者恰好
-    //  一致[buf_ 只增不减]，但统一按数据判，不给"章在数据不在"留缝。）
     [[nodiscard]] bool settled() const override { return buf_.size() >= HfnlConfig::allSpecByte; }
 
     // 可变点：吃一口料。**齐没齐由 settled() 答，本口不答**（皮会再问一次）。
@@ -149,15 +141,11 @@ private:
                 QByteArray::fromRawData(reinterpret_cast<const char *>(p1), sizeof p1)}; // 静态存储期，零拷贝视图安全
     }
 
-    // ── 指示区（全 const：出生即定，多线程只读）──
-    // **只有本卡自有的这一件**：落盘参数是消费侧的事，走 consume 的形参，不进斗。
-    // 本卡自有：**累积时间**（s；卡上叫"雷达曝光时长"）——卡累积这么久，再把一张谱发回来。
-    // **它本该编进 buildStart**（累积时间是启动这次采集的参数），只是**目前卡没实现这个功能**
-    // ——是采集卡落后于我们，不是设计上不该有。功能预留，等卡跟上就往 acqCommands 里编。
-    // 眼下它唯一实际的去处是 timeoutMs：曝光多久本来就是"这次尝试大致要跑多久"的最好估计，
-    // 拿它算看门狗时限恰如其分。所以它不是占位常量，是一个**用途尚未全部兑现**的真参数。
+    // 当前只用于看门狗；硬件尚未接入累积时间命令，不能把此值视为已下发卡端。
     const int accumSec_;
 
     // ── 收集区（[仅收包线程] 可写）──
     // （料斗即成品：缓冲住族基 DAQCollector::buf_，攒齐那一刻它就是帧，见 DAQCollector::frame()。）
 };
+
+Q_DECLARE_METATYPE(std::shared_ptr<const HfnlCollector>)

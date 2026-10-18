@@ -113,6 +113,7 @@ public:
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault), mounts_(std::move(mounts))
     {
+        connectConsumer(this);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
         for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
             if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
@@ -214,6 +215,7 @@ public:
     }
 
 Q_SIGNALS:
+    void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
     void truthReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
     void specReady(const QVector<double> &values);
     void wsReady(const QVector<double> &values);
@@ -334,9 +336,9 @@ private:
         publishTruth();
     }
 
-    [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec) override
+    [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
     {
-        return std::make_shared<SimCardCollector>(accumSec);
+        return std::make_shared<SimCardCollector>(accumSec, std::move(context));
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }

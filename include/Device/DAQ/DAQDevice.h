@@ -11,44 +11,16 @@
 #include <QUrl>
 #include <QVariantMap>
 
-#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（consume 的朝向那一半）
-#include "Device/DAQ/DAQCollector.h"          // 本族收集器标签（consume 的成品那一半）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（本次采集朝向）
+#include "Device/DAQ/DAQCollector.h"          // 采集帧与不可变消费上下文
 #include "Device/DAQ/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
 #include "Device/DAQ/AcqSaver.h"              // sessionDir（测试采集的会话目录名）
 #include "Device/Base/DeviceCoro.h"           // DeviceCoro / LockRequest / HeldLock / RunAwaiter（测试采集协程）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
-// ============================================================
-// DAQDevice.h — **采集卡族**的两层，形制与 GMBDevice.h 逐条对仗（纯接口族基供擦除、模板族层
-// 写一次样板、官邸继承族层）。族为何是**旁挂**而不串在设备链上、这么排付了哪两笔代价，见
-// GMBDevice.h 头注，不重复。
-//
-// **族层自带处理线程**（用户定）：本层持**一条线程 + 一只 worker 的份额**——官邸在构造期把自家
-// worker（`make_shared`）交进来，本层把它挂到线程上、`consume` 判齐即投、析构前停线程。"一条线程"
-// 是族级的，"一组图表 + 一段型号算法"是型号的，故不立"处理器"那种三合一的类。干活的契约在
-// `DAQWorker`，它同时就是投递锚点（理由见那边的类注）。worker 零图表依赖——官邸将工作线程信号接到 GUI 线程出口，QML 创建图表并订阅。
-//
-// **设备页的设置与测试采集也是族级的**（口径同云台族的 GimbalSection：凡是每张卡都有的，收在族层）：
-// 落盘开关 / 落盘目录 / 测试采集的累积时间三项设置，与"开始 / 停止采集"那条测试协程，都住模板族层；
-// 官邸只留 Q_PROPERTY 行与一行转发（Q_OBJECT 不能模板化），再加自己特有的动作。
-//
-// **族口：acquire 下单、prepare 准备、consume 消费**。收集器那一侧的族基（DAQCollector）**没有
-// 读口**，与云台族不对称——那不是漏写，是两族的消费拓扑本就不同：
-//   · 云台的产物（实测位形）**编排层要读**（经族口 `worldOf` 换成世界朝向），故斗上有读口 `measured()`；
-//   · 采集卡的产物（一帧谱）**官邸自己消费**，编排层只判成败、不取材。递到它手里的斗份额它
-//     原样递回来（consume 的 self），一个字都不解，自然也就没有族级读口可立。
-//
-// **acquire 只带累积时间 / 落盘参数走 consume**：下单只说"采一帧、累积多久"（国耀卡忽略它——理由见
-// acquire 的注）；卡的形状是官邸出生属性，不经下单。而**落盘是消费侧的事，不是采集侧的事**，
-// 落盘根目录 / 会话目录遂是 consume 的形参，不在斗里。
-// ============================================================
-
-// ── DAQDeviceBase：采集卡族的**契约**（纯接口，不继承任何东西 = 编排层的擦除口）。
-//    它比 GMBDeviceBase 单薄，但仍要立：编排层的任务形状是"一台云台配若干张卡"，那两个
-//    槽位的**静态类型**就是两族的族基——族由槽位给出，不必在运行期问"你是哪族"（要是塞进一个
-//    异构名单再靠标签或 dynamic_cast 反问，就是把编译期已知的事推到了运行期，还得多写"问错了
-//    怎么办"）。
+// 采集卡族接口供任务多选组合；模板实现持具体 Collector、worker 和测试采集设置。
+// begin 是唯一的族基到型号验型边界；成功帧由主线程触发 onConsume，独立于协程是否仍等待。
 class DAQDeviceBase
 {
 public:
@@ -92,22 +64,8 @@ public:
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 下单 = **交出一只斗**（数据，不是行为）。落盘那几样是**消费侧**的事（见 consume），
-    // 不进本口；卡的形状是官邸出生属性，也不进。本口只带**累积时间**。
-    // 调用面 `co_await RunAwaiter{lock, daq, daq.acquire(sec)}`。
-    //
-    // **累积时间为什么够格进族口**：两张卡都有这个概念，而且是同一件物理事——卡累积这么久再吐
-    // 一张谱（国实卡把它编进 run，国耀卡有 `CmdAccumulationTime = 0x01` 这条直发命令）。
-    // **收 int，不收 optional**（用户定）："不给 = 沿用卡上当下的值"那一支没有客户——全部真实
-    // 调用点都给值。
-    //   · 国实卡 —— per-run 参数，进斗（喂 timeoutMs，并预留给 buildStart）；
-    //   · 国耀卡 —— **忽略本值**：累积时间是卡上的常设值，由族口 `prepare` 在拿到锁之后、进入采集
-    //     循环之前单独发一次。⚠ 别在造斗时发参：造斗口不验锁。
-    //
-    // **不设默认实参**：默认实参按**静态类型**解析，而本口既经族基调（编排层）又经官邸调
-    // （型号专属 UI）——基类给了默认、覆写方没给，拿官邸调就会"实参太少"。与其两处各写一遍再
-    // 指望它们不漂移，不如让调用点一律显式给值（全部真实调用点本就如此）。
-    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(int accumSec) = 0;
+    // 在启动前交齐采集参数与消费上下文；只造原型，不发送命令。
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(int accumSec, DAQContext context) = 0;
 
     // 准备：**拿到锁之后、进入采集循环之前调一次**，把本次的累积时间落到卡上。
     // 为什么是族口：编排层只认族，而国耀卡的累积时间只能经型号直发口下发——不立这一口，任务里那个值对
@@ -132,54 +90,19 @@ public:
     // 停机 / 撤单：与 begin 同一笔账，形制逐条对仗 GMBDeviceBase::stop（见那边）。
     virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
 
-    // 消费一帧：**编排层把本卡的斗与同一束的世界朝向一起交回来**。为什么由编排层交：一帧指向世界的
-    // 哪个方向，是**云台的产物**；而协程是全栈唯一同时握着两只斗的地方。云台那一半交的是**世界
-    // 朝向**而不是云台斗：协程先经云台族口 `worldOf` 换好——换算要安装标定，而那只有云台知道；
-    // 本族不认识云台斗。
-    //   · lock —— 本帧令牌，本口验锁后才受理（下单走 start 有闲忙门把关，本口是直呼，
-    //     不验就等于给别的模块开了一条绕过锁往 worker 塞数据的路）；
-    //   · self —— 本卡这次收齐的斗。**收族标签而不是 Collector**：编排层手里另有一族斗（云台
-    //     的），标签让"递错族"当场编不过。族层再下行转型到自家具体型，官邸不必自己判；
-    //   · pose —— 同一束的**世界朝向**。**空 = 朝向未知**（单卡测试没有云台，或到位斗上还没有实测位形）：
-    //     照常抽谱 / 画图 / 落盘，只是这一束参与不了风廓线反演；
-    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**）与本组的会话目录名（编排层算好，斗里
-    //     不背这两样）；
-    //   · sync —— **风廓线同步位**：一位 bool，"攒够一组了，就用环里现有的 N 束反演一次"。
-    //     环形数组自覆盖，起组不必清空，于是只有"末束"这一件事要说。
-    virtual void consume(const std::shared_ptr<const DeviceLock> &lock,
-                         const std::shared_ptr<const DAQCollector> &self,
-                         const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                         const QString &sessionDir, const bool sync) = 0;
 
 protected:
     DAQDeviceBase() = default;
     ~DAQDeviceBase() = default; // 非虚 + protected：本类从不拥有对象，理由同 GMBDeviceBase
 };
 
-// ── DAQDevice<HandleT, CollectorT>：采集卡族的**实现层**（模板 = 族级样板写一次）。
-//    与 GMBDevice 同形：QObject 那条基写在前，族接口旁挂在后；`device()` 一行兑现，族口
-//    在此 final 收管线，采集的可变点 makeAcqCollector 私有虚下放型号；设备页另有两个分区可变点。
-// **机制层只认族收集器**：`Device<HandleT, DAQCollector>`（形制与理由同 GMBDevice，见那边的注）。
-// `consume` 里那次到具体斗型的转型是必要的——它的源头是编排层递进来的形参，而 worker 要的就是
-// 自家型号的斗；且它真在拦事（多卡时"A 卡的斗递给 B 卡"是真会发生的）。
+// 同一具体 Collector 类型贯穿启动、运行、重试和处理器。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
-class DAQDevice : public Device<HandleT, DAQCollector>, public DAQDeviceBase
+class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
 {
 protected:
-    using Base = Device<HandleT, DAQCollector>;
+    using Base = Device<HandleT, CollectorT>;
 
-    // **worker 构造期就交进来，由本层持有**（用户定）：它的寿命该受本层管——本层的线程必须在它
-    // 之前停下；末端预析构先调用本层 stopForDestruction，再开始各层清理。
-    // **官邸能这么传，前提是 worker 零图表依赖**：它发信号、不持图表引用，故在官邸自己的成员还
-    // 没出生时就造得出来。接线是官邸构造体里的事（那时图表已经就位）。
-    //
-    // **是 shared_ptr 而不是 unique_ptr**（用户定）：定这件事的不是"官邸摸不摸得到"——那件事
-    // 一个 protected 只读口就够了——而是**投递**。`consume` 的
-    // 闭包要拎着 worker 跨线程走一趟，独占持有下它只能拎一根裸指针，于是那一拍的安全变成一条
-    // 需要每次重证的推理链（线程已停 ⇒ 无事件在跑；`~QObject` 摘掉待处理事件 ⇒ 路上的作废）。
-    // 换成份额，闭包自己保活，安全成了闭包的**形式属性**——与本仓一贯的"寿命安全不逐站点证明"
-    // 同一条线。**独占语义本就没丢**：本层是唯一的长期持有者，闭包那几份是过路的。
-    // accumDefault = 测试采集累积时间的出生值（型号宪法里的数，两卡不同，故由官邸递进来）。
     explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker, const int accumDefault)
         : Base(parent), sink_(std::move(worker)), accum_(accumDefault)
     {
@@ -235,57 +158,43 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::collectorFor：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(int accumSec) final
+    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(int accumSec, DAQContext context) final
     {
-        return this->makeAcqCollector(accumSec); // 具体份额隐式上行成族份额
+        return this->makeAcqCollector(accumSec, std::move(context)); // 具体份额隐式上行成族份额
     }
 
-    // 启动：份额原物直转机制层的 start（本口不转型、不判空，理由见 GMBDevice::begin）。
+    // 外部族请求只在此验型；拒收发生在装运行槽、发送命令之前。
     [[nodiscard]] bool begin(const std::shared_ptr<const DAQCollector> &proto,
                              DoneFn<DAQCollector> done,
                              const std::shared_ptr<const DeviceLock> &lock) final
     {
-        return this->start(proto, std::move(done), lock);
+        const auto typed = std::dynamic_pointer_cast<const CollectorT>(proto);
+        if (!typed)
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("采集请求的 Collector 型号不匹配，未启动"));
+            return false;
+        }
+        return this->start(typed, [done = std::move(done)](std::shared_ptr<const CollectorT> frame) {
+            done(std::move(frame)); // 仅结果交给族级等待器时上转。
+        }, lock);
     }
 
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（同 GMBDevice::stop）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // 族口 consume 的**共有收尾一次写定**（NVI 的皮）：验锁 + 下行转型到自家斗型，两件都是
-    // 族级不变量，官邸不必各写一遍、也不该有权改。转型每次 run 只发生一回，不在热路径上
-    // （热路径是 feed，每包一次，那里是虚派发零转型）。
-    void consume(const std::shared_ptr<const DeviceLock> &lock,
-                 const std::shared_ptr<const DAQCollector> &self,
-                 const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                 const QString &sessionDir, const bool sync) final
+protected:
+    // 信号由非模板末端类声明；明确以 worker 为接收上下文，始终排队到计算线程。
+    template <typename Self>
+    void connectConsumer(Self *self)
     {
-        if (this->preDestructionStarted() || !this->lockMatches(lock))
-            return; // 关停后或锁不对：不受理（本口是直呼，没有 start 的闲忙门替它把关）
-        // **本关只管"哪一张卡"**（"云台还是采集卡"已由形参类型 DAQCollector 在编译期挡下）。
-        // 单卡时它恒成功；多卡时"A 卡的斗递给 B 卡"是真会发生的，故留着——代价一个分支/run。
-        auto c = std::dynamic_pointer_cast<const CollectorT>(self);
-        if (!c)
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("收到别家的斗，未受理")); // 编排层递错了：本层不猜，但要响
-            return;
-        }
-        // **投帧本身是族级不变量**：判齐即投自家 worker，两张卡一字不差，故无可变点可留。
-        // **这一句 lambda 是硬的**：队列投递带参数就必须有一个把参数拎着走的可调用体，
-        // 这是 Qt 的机制不是选择；能选的只是写在哪儿。写在这儿，因为本口是地道的 [主] 口，
-        // 而 worker 整个住在工作线程上（把投递写成它的成员会把线程标注弄脏）；包成一个单用户
-        // 的私有函数则是本仓判过的薄封装。
-        //
-        // **闭包携的是 worker 的份额**（不是裸指针）：三只斗与字符串同理，全部按值进闭包，
-        // 跨线程保活——这一拍活着的证据就在闭包自己身上，不必去外面找。
-        // 第一个实参那次 `.get()` 是 Qt 的签名要的（收件人只收 `QObject *`），且就在本行、
-        // 本线程、拿本层自己的成员取，与闭包里那份不是一回事。
-        QMetaObject::invokeMethod(
-            sink_.get(),
-            [w = sink_, c = std::move(c), pose, saveRoot, sessionDir, sync]
-            { (*w)(c, pose, saveRoot, sessionDir, sync); },
-            Qt::QueuedConnection);
+        QObject::connect(self, &Self::onConsume, sink_.get(), &DAQWorker<CollectorT>::operator(), Qt::QueuedConnection);
     }
+    virtual void onConsume(const std::shared_ptr<const CollectorT> &frame) const = 0;
 
+private:
+    void onCompleted(const std::shared_ptr<const CollectorT> &frame) final { Q_EMIT onConsume(frame); }
+
+public:
     // ── 设备页：DeviceBase 的分区口在本族落地（final）──────────────────────────────
     // **本族两块**：设备连接、设备控制，都由官邸给 URL。**没有状态展示**（用户定）：
     // 采集卡的状态就是它的图表与日志，连没连上看合集栏的状态点。
@@ -367,10 +276,10 @@ private:
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
 
-    // 测试采集协程：取令牌 → 族口 prepare → 循环 acquire → consume（会话目录名带 "Test" 后缀，与任务的区分）。
+    // 测试采集协程：取令牌 → 族口 prepare → 循环 acquire；完成帧由设备自行提交处理器（会话目录名带 "Test" 后缀，与任务的区分）。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
-        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——prepare / consume 要出示它。
+        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——prepare / begin 要出示它。
         const auto lock = co_await HeldLock{};
         if (!lock)
         {
@@ -389,28 +298,28 @@ private:
                                  .arg(accumSec)
                                  .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
                                                : QStringLiteral("，不落盘")));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this, acquire(accumSec)};
+            const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this,
+                acquire(accumSec, {std::nullopt, saveRoot,
+                    AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), false})};
             if (framed.empty())
             {
                 Q_EMIT this->logSource().logMessage(QStringLiteral("采集失败 / 设备断开 / 已取消"));
                 co_return;
             }
-            consume(lock, framed[0].collector, std::nullopt, saveRoot,
-                    AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), /*sync=*/false);
         }
     }
 
     // **型号要填的采集口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的累积时间、
     // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
     // **非 const**：与族口 acquire 同签名（下单不是只读动作）；现有两张卡的实现其实都不改状态。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec) = 0;
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
     // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：各交自己那份 .qml 的 URL。
     [[nodiscard]] virtual QUrl connectionQml() const = 0;
     [[nodiscard]] virtual QUrl controlQml() const = 0;
 
     // worker 的长期份额与线程由本层持有；末端预析构先停线程，再清理测试协程。
-    // 构造失败的线程兜底在本层析构，已投递的闭包持自己的 worker/帧份额。
+    // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 

@@ -66,32 +66,6 @@ private:
     std::function<void()> bell_;
 };
 
-// ── Collector：**一次 run 的全部**——命令 / 时限 / 攒料判齐 / 自造下一只。
-//
-// **onFeed / settled / buildStart / buildStop / timeoutMs 是本类的虚口；`makeSelf` 不在本类
-// 声明**（见类尾的注），由族收集器提供、`CollectorLike` 以一行 requires 钉。前五口放虚口一字
-// 不损：返回型都与"谁在实现"无关（bool / 命令表 / 毫秒数）；漏实现报在**型号自己的文件里**
-// （抽象类不可实例化，缺谁点谁），拼错名字则 `override` 当场编不过。
-// 交付路递的是 `shared_ptr<const 族收集器>`——份额上行到**族**为止（GMBCollector / DAQCollector
-// 是非模板类，协程侧的账本站在它们上面）；本类按喂料类型做成模板，跨族的根不被任何人引用。
-//
-// **留虚的第二重理由是多态性**：消费端要对族收集器份额做 `dynamic_pointer_cast`（成品形制是
-// 型号知识，取材归使用端），那要求本类是多态类型。
-//
-// **取件口不在契约里**：成品的形制是型号知识——帧型收集器攒出 QByteArray，到位型收集器攒出
-// 实测位形。把二者压进同一个"字节成品"是有损硬凑。故契约只管判齐，取材归具体收集器自定读口。
-//
-// **喂料类型是模板参数**：`Collector<FeedT>`。采集卡族吃字节（`Collector<QByteArray>`，分片 / 包
-// 原样喂），云台族吃位形（`Collector<PanTiltModel>`，族层解帧后直接喂一台位形）。机制层
-// `Device<HandleT, CollectorT>` 从 `CollectorT::Feed` 取喂料类型，`onStream` 按它返回——云台不必
-// 把角度打成字节、斗里再拆回来。线上收包（Handle 回调）仍是字节，只有喂斗这一跳带类型。
-//
-// **线程分区（最要紧的一条纪律）**：
-//   · **const 成员 = 指示区**——本次 run 的参数（命令怎么成、时限多少、判到位拿什么当参照、
-//     后处理要哪些出处），出生即定，多线程只读；
-//   · **非 const 成员 = 收集区**——[仅 worker] 攒料与产物。
-//   `makeSelf() const` 遂**证明性地**只读指示区，与 worker 正在写的收集区不同内存，主线程换斗
-//   与 worker 进料可以并发。**这条隔离由 const 兑现，不靠自觉**——加成员时先问它属哪一区。
 template <typename FeedT>
 class Collector
 {
@@ -146,15 +120,6 @@ public:
     // 拼错名字遂当场编不过。
     [[nodiscard]] virtual QList<QByteArray> buildStop() const { return {}; }
 
-    // ── `makeSelf` 不在本类声明，**由族收集器提供** ──
-    //   std::shared_ptr<族收集器> makeSelf() const;  造一只同参数的新斗（换斗即重试；只读指示区）
-    //
-    // **为什么不在这一层**：返回型必须是 `Device` 那个模板口的实参型（族收集器，如
-    // `Device<HandleT, GMBCollector>`），而不是本根基类——写在根上只能返 `shared_ptr<Collector>`，
-    // Device 就得再下行转型一次才装得回自己的槽。协变返回只认裸指针与引用、不认 shared_ptr，
-    // 故也没法"根上声明、族上收窄"。
-    // 落在族上则刚好：DAQCollector 把它声明成纯虚（各卡收集器实现，返族份额）；GMBCollector 是
-    // 族级具体类，直接实现。`CollectorLike` 钉的就是"它返的正是自身这一型"。
 
 private:
     // 可变点：**吃一口料**，就这一件事——校验不过就直接返回，吃下了就把状态更新掉。
@@ -187,8 +152,8 @@ protected:
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发
 //    （空份额）。
-//    **C 是族收集器**：机制层与族口用的都是 `DoneFn<GMBCollector>` / `DoneFn<DAQCollector>`，
-//    编排层的账本遂**族级有型**——等待器交回来的名单里直接就是族斗，不必运行期转型。
+//    机制层的 C 是具体型号 Collector；DAQ/GMB 的 begin 包装完成回调，交协程时才上转族基。
+//    等待器交回来的名单保留族类型，不读取型号帧数据，也不再转回设备消费。
 //    约束只要 `CollectorFamily`（继承 Collector<Feed>）；`CollectorLike` 多出来的那条 makeSelf
 //    本别名用不着。
 //    **结局即载荷，不设两份账**：份额非空 ⟺ 这次 run 成了。二者恒完全相关（交付路的斗必非空
@@ -197,7 +162,7 @@ protected:
 //    不经本口（它在 begin 返 false 的当场信息最全）。
 //    递的是份额不是成品：Device 摘桩后对斗**零解引用**（型号成品什么形制、要不要取，全归
 //    使用端），机制层遂不认识任何成品类型。
-//    寿命：CAS 摘桩后无写者、无第二持份者，份额一路只读上行，用完即亡。
+//    寿命：CAS 摘桩后无写者，处理器与等待器可各持只读份额，最后一份释放时销毁。
 template <typename C>
 concept CollectorFamily = requires { typename C::Feed; } && std::derived_from<C, Collector<typename C::Feed>>;
 
@@ -217,12 +182,7 @@ using DoneFn = std::function<void(std::shared_ptr<const C>)>;
 // 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
 inline constexpr int NoWatchdogMs = -1;
 
-// ── CollectorLike：**"能不能做 `Device` 的模板实参"** 的钉扣（对仗 HandleLike）。
-//    两句各管各的：继承 Collector 拿到契约的那几个虚口；requires 那行钉的是**换斗时不丢型**
-//    ——`Device::start` / `restart` 要照手里这只造下一只，造出来的必须还能装回同一个槽。
-//    **满足它的是族收集器**：`DAQCollector::makeSelf()` 返 `shared_ptr<DAQCollector>`，
-//    `GMBCollector::makeSelf()` 返 `shared_ptr<GMBCollector>`，都恰是自身。
-//    采集卡族另有自己的钉扣（DAQCollectorLike），钉的是"这只斗属不属于本族"。
+// 具体型号必须提供 const 工厂，精确返回 shared_ptr<自身>；重试保留指示区、清空收集区。
 template <typename C>
 concept CollectorLike = CollectorFamily<C> && requires(const C c) {
     { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;

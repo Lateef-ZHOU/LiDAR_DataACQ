@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/GMB/GMBCollector.h"
 #include <chrono>
 #include <QByteArray>
 #include <QList>
@@ -50,3 +51,6 @@ namespace SimGimbalVocab
     return {SimGimbalWire::encode(SimGimbalWire::Command{SimGimbalWire::Command::SetSpeed, 0.0, 0.0, limits})};
 }
 } // namespace SimGimbalVocab
+
+struct SimGimbalCollectorTag;
+using SimGimbalCollector = TypedGMBCollector<SimGimbalCollectorTag>;

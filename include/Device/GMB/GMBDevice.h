@@ -12,11 +12,11 @@
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
-#include "Device/GMB/GMBCollector.h"          // 族级具体收集器（喂位形、判到位 + 驻留）
+#include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
-// GMBDevice<HandleT>（族级实现写一次）。
+// GMBDevice<HandleT, CollectorT>（族级实现写一次）。
 //
 // **为什么要有族，以及族分在哪**：编排层要能对"任意型号、任意台数"的云台下单，那就得有一个
 // 能同时指向 SqafDevice 与 McztDevice 的指针 —— 即类型擦除，即非模板基类。而"是云台还是采集
@@ -25,8 +25,8 @@
 //
 // **族是旁挂的，不串在设备链上**（用户定）：
 //     GMBDeviceBase（不继承任何东西）
-//     Device<HandleT, GMBCollector> : DeviceBase : QObject      ← 机制链，一个字不动
-//     GMBDevice<HandleT> : Device<H, GMBCollector>, GMBDeviceBase  ← 在此汇合
+//     Device<HandleT, CollectorT> : DeviceBase : QObject      ← 机制链，一个字不动
+//     GMBDevice<HandleT, CollectorT> : Device<H, CollectorT>, GMBDeviceBase  ← 在此汇合
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
@@ -210,32 +210,19 @@ private:
     WorldModel mounting_;
 };
 
-// ── GMBDevice<HandleT>：云台族的**实现层**（模板 = 族级样板写一次）。
+// ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
 //    **QObject 那条基必须写在前面**（Qt 规矩），族接口旁挂在后。
 //    族口在此一律 final：`device` / `collectorFor` / `begin` / `stop`（`gimbalOf` / `worldOf` /
 //    `setMounting` 住族基、非虚），以及常态灶 `onStream`（画角度图、交回喂斗的位形）。这些是
 //    **族级管线与机制层词汇，官邸本不该认识**。
 //    官邸的可变点（全私有虚）：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
 //    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发）、`connectionQml` / `controlQml`（两块分区）。
-// **机制层只认族收集器**：`Device<HandleT, GMBCollector>`。GMBCollector 是族级具体类，本层没有
-// 收集器模板参数，`begin` 里也没有任何转型。代价是热路径（`feed`）上的虚派发——量级很小：云台
-// 上行百赫兹、每口两次虚派发，与同一条路上的 pcap 拷贝、协议解析、大端读、角度换算相比排不上号。
-// 换来的层次是实的：**DeviceBase / Device 这一级不认识任何官邸知识，最多认到族**。
-//
-// **装配模型写死 `PanTiltModel`**（用户定）：不设"模型类型"模板口——那是在为"下一台可能不是
-// pan-tilt"的云台预留，而下一台还没遇到。**没遇到就不知道抽象里哪些是缺的、哪些是多余的**
-// （MCZT 是前车之鉴：协议分层自以为干净，接上网口云台才发现要另立族与换耦层才真正解开）。
-// 拿一台虚拟设备去试这个抽象也不划算：试完删掉，留下的抽象反而没人看得懂。功能不留多余，
-// 缺的等真遇到了再加。
-// **`GimbalModel` 基类不在此列**：它有两个真实的具体子类（世界系三轴、云台双轴），轴数不同，
-// PoE 通用正向与关节表是被这两个现有客户用着的共享实现，不是预留。
-// **设备不继承 `PanTiltModel`**（用户定）：一台挂在设备上的"实时位形"没有读者——回显要的是那
-// 一对数，反解用静态口，回程用斗交回的位形——却带着"工作线程写、读口公开"的同步隐患。
-template <HandleLike HandleT>
-class GMBDevice : public Device<HandleT, GMBCollector>, public GMBDeviceBase
+// 族口借出公共位形读口；具体型号运行类型在 begin 验型后保持到完成。
+template <HandleLike HandleT, GMBCollectorLike CollectorT>
+class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
 {
 protected:
-    using Base = Device<HandleT, GMBCollector>;
+    using Base = Device<HandleT, CollectorT>;
 
 public:
     // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
@@ -280,15 +267,20 @@ private:
 
 public:
 
-    // 启动：份额原物直转机制层的 start。本口**一个字的活都没干**，只把族级词汇原样递进去——判空
-    // 在 start 的体内（本仓铁律：传递端零代劳，判空 / 解引用全归使用端）。留着它是因为它是**协议
-    // 转换的落点**：机制层的启动口按 `Device` 的模板实参说话，编排层只认族基，两套词汇之间要有
-    // 一道翻译——哪天两边分岔，翻译就写在这儿。
+    // 族请求在入口核对型号，内部启动/重试均持具体 Collector。
     [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
                              DoneFn<GMBCollector> done,
                              const std::shared_ptr<const DeviceLock> &lock) final
     {
-        return this->start(proto, std::move(done), lock);
+        const auto typed = std::dynamic_pointer_cast<const CollectorT>(proto);
+        if (!typed)
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("云台请求的 Collector 型号不匹配，未启动"));
+            return false;
+        }
+        return this->start(typed, [done = std::move(done)](std::shared_ptr<const CollectorT> frame) {
+            done(std::move(frame));
+        }, lock);
     }
 
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
@@ -378,6 +370,9 @@ public:
 
 private:
 
+    // GMB 连续回显已由 onStream 处理；到位不再绘图或提交处理器。
+    void onCompleted(const std::shared_ptr<const CollectorT> &) final {}
+
     // ── 常态灶：本层接管（用户定）──────────────────────────────────
     // [worker] 模板层 `onStream` 的族级落地，**final**：每一口上行都过，有没有 run 都照跑。
     // 型号只做一件事：`decodeStream` 把字节解成**实测位形**。本层拿它做两件事：
@@ -422,11 +417,11 @@ private:
     [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(const QByteArray &) = 0;
 
     // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
-    // 私有虚 = NVI 可变点（派生只实现、不调用）。返族级收集器份额：官邸把启动 / 停机指令、容差、
+    // 私有虚 = NVI 可变点（派生只实现、不调用）。返回具体型号收集器：官邸把启动 / 停机指令、容差、
     // 驻留时长（调用方交的 hold，斗里有下限）、时限交给 GMBCollector。
     // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程返空份额，
     // 而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
-    [[nodiscard]] virtual std::shared_ptr<GMBCollector> makeMoveCollector(const PanTiltModel &target,
+    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const PanTiltModel &target,
                                                                            const std::chrono::milliseconds hold) const = 0;
 
     // ── 型号可变点：族级那几个动作"怎么发"（NVI，私有）──────────────────────────────

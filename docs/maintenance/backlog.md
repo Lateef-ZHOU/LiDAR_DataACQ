@@ -37,6 +37,18 @@
 - 保留具有线程交接/时间转换职责的设备信号和只负责 UI 装配的 QML 转发。清理借出/摘还及每张 2D 图必须配 QML 的旧注释，不改变数据链与外观策略。
 - 新增非整倍数时间窗回归，核对原生构造与 QML 创建保留相同历史；其余沿既有图表与设备验证入口执行，本次 Release /W4、69 个单头、既有 lint/离屏基线均通过，独立原型 114 项、在线探针 78 项通过，见共享绘图库和在线探针说明。
 
+## 类型化 Collector 与自动消费链已完成（2026-10-18 用户定）
+
+本轮落实类型边界与消费时机，解析前移和 double 文件格式仍搁置。
+
+- DAQ/GMB 的 begin 在装槽、发命令前各做一次具体 Collector 验型；Device 的运行槽、重试、DAQ worker 全程具体类型，只有交回协程时上转族基。族基列表仍支持混合多卡。
+- const makeSelf 精确返回 shared_ptr<自身类型>，族基虚工厂已删；concept 同时检查族归属和返回类型。国耀按规格模板形成 450×200/640×128 两套不同类型，设备和有信号的 worker 用非模板末端类提供 Qt 元对象；三种云台也各有具体 Collector，共享位形读口及驻留实现。
+- DAQContext 在开采前保存实测朝向、保存根目录、会话目录和 sync，重试原样保留。收包线程只赢取完成权并排队，主线程先发 onConsume 虚信号给 worker，再通知协程。旧消费端转型、DAQDeviceBase::consume、AcqTask::deliver 和单卡回送已删。
+- GMB 保留 onStream 解码、连续回显和绘图，无处理器，也不在到位后重复绘制最后一笔。已纯虚的 onStream/decodeStream 和设备预析构继续生效。
+- 看门狗用 State 弱引用辨认所属尝试，旧完成消息不停止新尝试的表；新启动无看门狗时也清掉旧表。已完成卡的数据不因整组失败或普通任务取消丢失；取消/超时重试先撤换的未完成尝试不消费。整组成功计数与单卡消费分开。
+- 验证包含 18 组型号错配、工厂返回型正反例、完成先于等待者、旧完成/新看门狗交错、超时作废、成功/失败/取消的多卡组，以及真实 AcqTask 开采前上下文与取消边界；在线探针继续检查两规格解码、uint64 字节兼容和所有页面。具体结果见维护操作及 tests/device-lifecycle/README.md。
+- 设备退出仍只等待已在执行的处理，不保证全部队列排空或 detached 写盘线程完成，见下方关停边界；不能把普通任务取消的保留语义扩大为退出落盘保证。
+
 ## 已搁置的功能
 
 ### 功率谱保存与绘图统一为 double（2026-10-18 新增待做）
@@ -49,34 +61,24 @@
 ### 解析前移 Collector，直接收集 double 谱（2026-10-18 新增待做）
 
 - **来源/意图**：Collector 直接收集 double 成品，省去字节整帧的中间写入/读取。国实直接解码 HOM/CDL，国耀按包序转换到 double 槽。frame() 目前本就是隐式共享，不能把改动收益称为省掉它的一次深拷贝；也不能先攒完整字节帧再转换却声称消除了组帧缓冲。
-- **当前代码（尚未实施下列方向）**：DAQCollector 接收 QByteArray，并在族基保存字节缓冲、提供 frame()；三类 worker 取字节后转换为 double。DeviceBase 本身无 Collector，运行槽在 Device<HandleT, CollectorT>，DAQDevice 当前选用的是族基 DAQCollector。协程等全部卡成功后逐卡回送 consume；dynamic_pointer_cast 发生在 DAQDevice::consume，worker 收到的已经是具体型号 Collector。虚拟卡发出拥有存储的 QByteArray，Collector 赋值本来就是共享，并非借用视图。
-- **表示与边界（2026-10-18 用户定）**：硬件包边界按完整元素对齐，不实现跨包拼接半个元素；保留载荷长度校验。国实使用带 HOM/CDL 字段的具名结构，各字段为 double 数组，国耀为单数组。DAQCollector 不再提供统一谱数据读口或保存统一谱缓冲；各具体 Collector 提供只读 constFrame()，族基交付路径不读取谱。Handle 暂时继续传 QByteArray，DAQCollector 保持非模板，feed/onFeed 用现有动态多态；本阶段不引入 variant，也不推进按进料类型模板化。此前虚拟卡从生成到交付直接共享 QVector<double> 的方向暂缓，不能通过隐藏旁路绕过本次边界。
-- **入口与运行类型（2026-10-18 用户定）**：协程仍通过 DAQDevice 的族接口提交请求，由 DAQDevice::begin 在装运行槽、发送启动命令前用 dynamic_pointer_cast 核对具体 Collector，再转交 Device 的具体类型 start；不在 Device 再增加族基 start 重载。失败沿拒收路径返回。Device 内部运行槽改持具体型号 Collector，采集、重试和消费均保持具体类型，只在向协程报告结果时上转族基。动态转型集中到每次外部启动的低频边界，删除消费端的再次转型与协程回送消费流程；任务仍使用 DAQDeviceBase 多选列表，不受型号组合限制。
-- **消费上下文与完成处理（2026-10-18 用户定）**：consume 需要的实测世界朝向、保存根目录、会话目录及 sync 标志在启动采集前放入 Collector，作为不可变的本次采集上下文。设备收齐后自行调用内部完成/消费虚钩子，将具体 Collector 交给自己的 worker；协程只等待、计数和决定下一束，不再充当结果回送者。用户已明确：某卡已完成后，即使其他卡失败或任务取消，已完成卡仍处理并保留数据，整组任务报告失败。
-- **工厂契约（2026-10-18 用户定）**：具体 Collector 必须支持 const makeSelf()，精确返回 shared_ptr<自身具体类型>，保持不可变上下文而清空收集状态，重试不再转型。移除族基固定返回型的虚工厂，使用 C++20 concept 对进入设备流水线的具体类型约束；现有 CollectorLike 已有 same_as<shared_ptr<C>> 检查，可与采集卡族归属约束合取。非模板族基的普通虚函数不能替所有派生类声明不同的 shared_ptr<Self> 返回型，不能将此写成 shared_ptr 的虚返回协变。若以显式末端类继承模板实现，工厂仍必须返回末端类型，不能返回模板父类。
-- **国耀规格类型（2026-10-18 用户定，未实施）**：两种规格在语法上视为不同设备，使用共享的 LidarQCollector/LidarQDevice 模板实现，分别形成 LidarQ450x200Collector、LidarQ640x128Collector 及相应设备类型。规格以模板配置区分行列与 UDP 包长度，包数等派生量继续计算，避免重复配置。这替代了前一版“同一类型加启动时规格检查”的方案；不同规格交错时由入口 RTTI 拒绝。处理链也须保持对应的具体 Collector 类型，不能在 worker 接口退回共同族基。模板参数是国耀规格，Handle/DAQCollector 的字节进料约定不变。
-- **Qt 实现核查**：moc 不支持类模板中的 Q_OBJECT；设备以及需要信号的 worker 使用非模板末端 QObject 类声明 Q_OBJECT、Q_PROPERTY、Q_SIGNALS，采集与算法流程留在模板实现，QML 页面继续共用。DAQ 的 onConsume 采用模板运行层的虚函数契约，由具体设备在 Q_SIGNALS 中覆写，沿用 Handle::connectionChanged 的现有做法；核对具体 shared_ptr 参数的队列连接/元类型支持，并明确计算 worker 为接收上下文。参考 [moc 限制](https://doc.qt.io/qt-6/moc.html#limitations) 与 [线程信号规则](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
-- **DAQ 完成与线程（2026-10-18 用户定）**：收包/采集线程只取得本轮完成权并提交完成消息；主线程收到后先调用 onConsume 虚信号，将具体 Collector 排队交给处理器（当前 DAQWorker），再调用完成回调向协程交结果；处理器负责后续计算、绘图数据输出与保存，任务不等待拟合/落盘完成。发信号本身可跨线程不代表所有连接都自动排队或所有槽都安全，不能据此把消费触发移回收包线程。保留单槽 CAS、旧尝试作废和只完成一次的机制；未完成/取消的采集尝试不消费，已经完成的帧不因整组失败而丢弃。朝向等上下文在卡启动前确定，单卡测试 pose 为空、sync 为 false；帧时刻仍在收包时生成。
-- **GMB 同步跟进（2026-10-18 用户定，未实施）**：共享 Device 的调整同时覆盖 GMB，保持两族同构异形：GMBDevice::begin 接收族基 Collector，入口一次验型后交给 Device 的具体类型 start；运行槽、重试和 makeSelf 均保持具体类型，结果交协程时才上转。当前三种云台均直接构造同一个 final GMBCollector，简单增加转型无法识别型号错配；方案改为云台族基加型号具体 Collector，共享到位/驻留判据与重试构造逻辑，GMBDevice 同步接收 CollectorT。云台族仍保留统一 target()/measured() 位形读口，供任务计算实测世界朝向，不能照搬 DAQ 删除统一谱读口的改动。
-- **GMB 连续流与两族钩子（2026-10-18 用户明确）**：GMB 没有处理器，拿到回报后由 onStream 解码并提交绘图；DAQ 收齐整帧后由 onConsume 提交处理器，再输出绘图数据并保存。时机不同，明确保留两个不同钩子，不给 GMB 添加到位后的图表消费或处理器。现码 GMB onStream 在接收线程解码，将同一位形返回给 Collector 判到位，同时排队到主线程的 publishPose 换算世界角、更新 currentWorld 并发 anglesReady。每次有效回报都走此路，独立于运行槽，空闲、运动和驻留期间均持续更新，完成路径不重复绘制最后一笔。两族同步入口验型、具体类型运行及完成机制，不能据“同构”统一绘图触发时机；接收时刻与真实回报密度保持不变。
-- **流钩子现状（2026-10-18 已实施）**：设备预析构保证收包回调先退出后，Device::onStream 与 GMBDevice::decodeStream 已改成纯虚；DAQ 显式原样返回 QByteArray，GMB 解码返回 PanTiltModel。这项生命周期收紧已完成，不代表 Collector 类型化、解析前移或 onConsume 新链已经实施。
-- **共享和验证**：QVector 提供隐式共享，constFrame 的名字或顶层 const 不能单独阻止消费者触发 detach；只读引用由 Collector 寿命覆盖，异步消费者按值保活并 const 访问。验证国实字节序、I/Q 功率与双通道分界，国耀包序与换帧，入口错误类型/错误规格、重试/取消/多卡部分完成，以及无数据读口的族基交付。解析前移仍需比较收包回调耗时和丢包，不能逐包照搬整帧 OpenMP；拟合/风反演仍在 worker。仿真噪声、累积、饱和及计数量化不随存储类型自动改变，取整策略仍待明确。
-- **GMB 验证补充**：实施时检查三型号 Collector 交错在发送命令前被拒收；正确型号的到位/驻留、重试、取消及断线完成一次。检查无任务、运动中、驻留及任务结束后的连续回显、角度图和 currentWorld，确认到位最后一笔不重复入图；保留任务从完成 Collector 取实测位形再形成 DAQ 上下文的路径，以及虚拟采集卡从实时 currentWorld 查询指向的独立路径。
+- **当前代码**：类型化运行、begin 验型、不可变消费上下文及 onConsume 已完成，见上方完成记录和技术说明。DAQCollector 仍接收 QByteArray、保存字节缓冲并提供 frame()；具体 worker 仍取字节转换 double。虚拟卡仍生成 quint16 字节，发出拥有存储的 QByteArray，Collector 赋值本来就是共享，并非借用视图。本轮未改解包位置、采样量化或文件格式。
+- **表示与边界（用户定，待实施）**：硬件包边界按完整元素对齐，不实现跨包拼接半个元素；保留载荷长度校验。国实使用带 HOM/CDL 字段的具名结构，各字段为 double 数组，国耀为单数组。DAQCollector 不再提供统一谱数据读口或保存统一谱缓冲；各具体 Collector 提供只读 constFrame()，族基交付路径不读取谱。Handle 暂时继续传 QByteArray，DAQCollector 保持非模板，feed/onFeed 用现有动态多态；不引入 variant，也不推进按进料类型模板化。此前虚拟卡从生成到交付直接共享 QVector<double> 的方向暂缓，不能通过隐藏旁路绕过此边界。
+- **共享和验证**：QVector 提供隐式共享，constFrame 的名字或顶层 const 不能单独阻止消费者触发 detach；只读引用由 Collector 寿命覆盖，异步消费者按值保活并 const 访问。验证国实字节序、I/Q 功率与双通道分界，国耀包序与换帧，及移除族基数据读口后所有消费者的类型完整性。现有类型/重试/取消/部分完成回归继续保留。解析前移还需比较收包回调耗时和丢包，不能逐包照搬整帧 OpenMP；拟合/风反演仍在 worker。仿真噪声、累积、饱和及计数量化不随存储类型自动改变，取整策略仍待明确。
 
 ### 设备关停与纯虚流钩子（2026-10-18 已实施，用户定）
 
-- **协议**：六种末端设备的析构首句调用 `PreDestruction() noexcept final`；普通虚调用先进入末端，每层清理后显式调用父层实现。不能手动调用 Base::~Base() 作预演，也不在基类析构中派发业务清理。
+- **协议**：七种末端设备的析构首句调用 `PreDestruction() noexcept final`；普通虚调用先进入末端，每层清理后显式调用父层实现。不能手动调用 Base::~Base() 作预演，也不在基类析构中派发业务清理。
 - **停止先于清理**：末端先调用 `stopForDestruction()`，设置不可恢复的主线程终止标志并调用 Handle::stop/wait；DAQ 随后 quit/wait 处理线程。两种执行源均已退出后，才停虚拟风场定时器、取消测试协程、撤当前运行槽并通知空结果、释放锁。Handle 的同步 onData/onStream/feed 已随接收线程返回。停止请求不是等待完成；已进入的合成/计算必须做完才能退出，不能强杀线程。
 - **完整期入口**：DeviceHub 析构体在成员设备仍完整时主动调用上述入口，先四台采集卡、再三台云台；虚拟卡不会再查询正在析构的云台。独立 sim-surface 原型用 QScopeGuard 在设备销毁前同样关停。末端析构再幂等调用；此首句纪律本身不构成析构入口与虚调用并发的可移植证明，新所有者仍须提前调用。
-- **可编译约束**：DeviceLifecycleLayer 检查公开派生、可访问虚/noexcept 析构和本层自己的无参 void/noexcept PreDestruction；FinalDevice 再检查 final、非抽象。Device、DAQDevice、GMBDevice 的构造体检查本层，六个末端定义后检查 FinalDevice。concept 不检查定义内容、不检查析构首句、父调用、等待顺序或幂等；后三项继续靠纪律与验证，不能声称已由语言规则强制。
-- **钩子与迟到消息**：Device::onStream、GMBDevice::decodeStream 均纯虚。DAQ 的 final 覆写原样转交字节；GMB 的 final onStream 解码、向 GUI 排队并把同一位形喂 Collector。关停后拒绝 open/start/send/consume，忽略排队的连接、完成和角度投递；普通 close 的可重连语义不变。Handle::stop 禁止等待自身线程、检查 wait 返回值；设备预析构还检查所属线程。四种具体 Handle 的 connBreak 固定为 final。
+- **可编译约束**：DeviceLifecycleLayer 检查公开派生、可访问虚/noexcept 析构和本层自己的无参 void/noexcept PreDestruction；FinalDevice 再检查 final、非抽象。Device、DAQDevice、GMBDevice、LidarQDevice 的构造体检查本层，七个末端定义后检查 FinalDevice。concept 不检查定义内容、不检查析构首句、父调用、等待顺序或幂等；后三项继续靠纪律与验证，不能声称已由语言规则强制。
+- **钩子与迟到消息**：Device::onStream、GMBDevice::decodeStream 均纯虚。DAQ 的 final 覆写原样转交字节；GMB 的 final onStream 解码、向 GUI 排队并把同一位形喂 Collector。关停后拒绝 open/start/send 与完成帧投递，忽略排队的连接、完成和角度投递；普通 close 的可重连语义不变。Handle::stop 禁止等待自身线程、检查 wait 返回值；设备预析构还检查所属线程。四种具体 Handle 的 connBreak 固定为 final。
 - **析构兜底边界**：DeviceBase 析构不再 dropLock/触发取消；取消移到完整期预析构。DAQ 基类析构保留独立 worker 的 quit/wait，覆盖派生构造抛异常时末端析构不会执行的情况；没有业务虚派发。构造过程中不启动访问派生状态的收包线程。
 - **验证入口**：`tests/device-lifecycle/` 包含屏障阻塞的收包回调/计算 worker、重复预析构、取消与放锁、建连/重连间隙关停、虚拟云台反复连断与迟到角度、实际 DeviceHub 虚拟采集运行中销毁，以及两个漏写纯虚钩子的预期编译失败目标。执行结果见维护操作。
 - **未覆盖的硬件边界**：真实 Npcap/串口阻塞唤醒与断网退出耗时仍待硬件联调。现有方案依赖其 connBreak 最终使同步接收循环返回；没有用固定睡眠代替等待。停止时只等待已在执行的 DAQ 工作，不承诺排队任务全部处理完成，也不包括 AcqSaver 的 detached 落盘线程；后两者的交付/等待语义不在本轮改变。
 
 ### 回调生命周期清单（2026-10-18 核查，设备预析构已落实）
 
-- **范围和口径**：最初以 master `0688f2e` 核查 `src/`、`include/` 与 `prototypes/`，本次按预析构改动更新相关结论；检索保存的可调用对象、C 函数指针、lambda、协程续体、Qt 连接/排队、线程入口与绘图回读。最初按责任链分 7 组，其中日志回调已于同日改为 Qt 信号，保留该行说明迁移结果；不把每个实例、类型别名、同步算法谓词或普通虚覆写计成独立业务回调。纯虚流钩子已实施；类型化 Collector 与 onConsume 新链尚未实施。
+- **范围和口径**：最初以 master `0688f2e` 核查 `src/`、`include/` 与 `prototypes/`，本次按预析构改动更新相关结论；检索保存的可调用对象、C 函数指针、lambda、协程续体、Qt 连接/排队、线程入口与绘图回读。最初按责任链分 7 组，其中日志回调已于同日改为 Qt 信号，保留该行说明迁移结果；不把每个实例、类型别名、同步算法谓词或普通虚覆写计成独立业务回调。纯虚流钩子、类型化 Collector 与 onConsume 新链均已实施。
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
@@ -89,11 +91,11 @@
 | 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页经 task.logSource 直接监听 AcqTask::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 仍按 engine → taskPage → hub 销毁；AcqTask 的 coro 是最后成员。设备测试协程、当前 run 和锁现在由预析构在完整期取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
-- **Qt 路径**：预析构新增终止门，忽略旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的计算投递捕获 worker/Collector 强引用及值参数，不捕获设备 this。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
+- **Qt 路径**：预析构新增终止门，忽略旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
-- **新增待验证的轮次问题**：DeviceBase.h 的完成投递体先无条件 watchdog_.stop，再执行 st->done；弱账本只使后者失效。如果旧帧已经摘出运行槽并排队、GUI 在送达前取消旧等待并启动新 run，旧消息仍可能停止新 run 的看门狗。属于代码推导出的跨轮次副作用，尚未做运行复现；实施时用受控投递次序验证，处理业务代际，不能只修协程悬空。国耀常发流本来不设看门狗，不能只测该卡来排除此问题。
+- **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
 - **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；后续关停方案应另行明确如何等待已接受的保存完成，不把“计算线程已停”写成“已落盘”。
-- **本轮结果**：Device/Handle 提前关停与纯虚钩子已实施，测试见上节与维护操作。保留虚拟卡共同所有者约束、业务轮次看门狗与独立落盘完成两个待办；本轮的终止门只处理预析构后的迟到消息，没有顺带改变正常取消/重启的轮次协议。
+- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效；设备退出时队列排空与独立落盘完成仍待处理。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递。
 
 ### 其他功能
 

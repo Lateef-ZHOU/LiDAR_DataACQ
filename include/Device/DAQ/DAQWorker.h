@@ -8,47 +8,14 @@
 #include "Algorithm/Geometry/GimbalModel.h"       // WorldModel（朝向的那一半）
 #include "Device/DAQ/DAQCollector.h" // 本族收集器标签（斗的那一半）
 
-// ============================================================
-// DAQWorker.h — **采集卡族的帧处理契约，兼投递锚点**。
-//
-// 一个类担两件事，而它们本就是同一件事的两个面：
-//   · **契约**：型号填 `operator()`——收齐一帧之后该算什么、发什么信号、往哪儿落盘；
-//   · **锚点**：Qt 的队列投递必须有一个"住在目标线程上的 QObject 收件人"，而那个收件人理应
-//     就是干活的人本身。另立一个空 QObject 当靶子，是把一个东西拆成两个。
-//
-// **本类没有投递口**：本类的成员全部标 [工作线程]，而投递是一件**主线程**的事——把它写成本类的
-// 成员，等于在一个整体住在工作线程的类上开一个反向的口，线程标注就不干净了（用户定）。投递在
-// `DAQDevice::consume`——那是一个地道的主线程口。
-//
-// 预析构先停止收包，再由 `DAQDevice::stopForDestruction` 退出并等待处理线程，之后才清理
-// 测试协程和设备状态。`~QObject` 摘掉尚未处理的队列事件；自动移除事件不能替代等待在途调用。
-//
-// **为什么是 QObject 而不是 QThread**：QThread 对象是线程的**控制器**，它不可能住在自己控制
-// 的那条线程里（用户定；`moveToThread(this)` 实测能跑也不死锁，但概念上是反的，
-// 且会让 `finished()` 的队列连接投进一个已结束的事件循环——`connect(thr, finished, thr,
-// deleteLater)` 那类惯用法就此失效）。框架要一个独立的 QObject，那就让干活的人来当。
-//
-// **本类不带 Q_OBJECT**：它是模板，而 moc 不吃模板；也不需要——`invokeMethod` 收可调用体那一路
-// 走的是模板而非元对象系统，只要一个 `QObject *` 做上下文即可。
-// ============================================================
+// 型号处理器兼 Qt 队列接收上下文；只接具体完成帧，消费上下文从帧读取。
+// 接收投递由设备的 onConsume 信号连接完成，worker 不持设备引用。
 template <DAQCollectorLike C>
 class DAQWorker : public QObject
 {
 public:
-    // [工作线程] **型号唯一要填的一口**：真正的处理逻辑（边算边推）。
-    //   · self       —— 本卡这一帧（判空与取材归本口自解，代客解引用禁令）；
-    //   · pose       —— 同一束的**世界朝向**，编排层经云台族口 `worldOf` 换好。**空 = 朝向未知**
-    //                   （单卡测试没有云台，或到位斗上还没有实测位形）：该束照常出图落盘，进环时记空，
-    //                   `WindProfile::Calc` 见空即整组拒绝；
-    //   · saveRoot / sessionDir —— 落盘根目录（**空 = 不落盘**）与本组会话目录名（编排层算好，
-    //                斗里不背）；
-    //   · sync       —— 风廓线同步位：本束写进环之后，若为真就用环里 N 束反演一次。
-    //
-    // **写成 `operator()` 而不是具名口**：本类对外就是"一个可调用的活"，投递那一句
-    // `(*w)(…)` 读起来正是它的全部语义。
-    virtual void operator()(const std::shared_ptr<const C> &self,
-                            const std::optional<WorldModel> &pose, const std::optional<QDir> &saveRoot,
-                            const QString &sessionDir, bool sync) = 0;
+    // [工作线程] 完整帧与其不可变上下文；解包、反演、出图和保存仍在此执行。
+    virtual void operator()(const std::shared_ptr<const C> &self) = 0;
 
     // **公开析构**（虚性继自 QObject）：本类恰恰是**经基类的份额删除的**——族层 `DAQDevice` 以
     // `shared_ptr<DAQWorker<C>>` 持有它。**封门的判据随删除路径走**：若是值成员、从不经基类指针
