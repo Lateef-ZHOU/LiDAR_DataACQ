@@ -58,3 +58,6 @@
 
 
 2026-10-20 预析构入口内收回归：在线 Direct3D11 的 114 项全部通过，重新构建零警告。独立实例移除 QScopeGuard，依靠 engine → card → gimbal 的自然析构顺序；DeviceHub 同样不再外部调用预析构。此入口约束取代上文 2026-10-18 的提前关停约定，历史结果保留。实际虚拟采集、所有页面和 Workbench 生命周期检查通过；证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/private-predestruction-2026-10-20/sim-surface/`。硬件唤醒耗时与退出排空不属于本轮验证。
+
+
+2026-10-20 Task 分层回归：Direct3D11 在线 135 项全部通过，重新构建零警告，stderr 仅有 PASS。真实 TaskPage.qml 直接使用 FixedTask / CycleTask / SnakeTask，并加载各官邸提供的主区和计划区；日志直接监听任务自身的 TaskBase::logMessage。检查族接口提供的页面地址、三种实际类型、旧 shape/logSource 接口删除、设置与日志独立、十标签布局及切页保留，三张实际任务页截图已核对；全部设备图表、共享数据、保存与 Workbench 生命周期回归保持。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-layers-2026-10-20/sim-surface/`。之后仅调整公共时间提示文案和源码注释，最终主程序构建/lint/冒烟另见维护操作；硬件并行未测。

@@ -14,31 +14,32 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     const auto pages = workbench.pages();
     check("workbench has seven devices and three tasks", pages.size() == 10 && workbench.statuses().size() == 10);
     if (pages.size() != 10) return;
-    std::array<TaskPage *, 3> tasks{};
+    std::array<TaskBase *, 3> tasks{};
     const QStringList names{QStringLiteral("单轴采集"), QStringLiteral("环形四轴"), QStringLiteral("蛇形四轴")};
     for (int i = 0; i < 3; ++i)
     {
         const auto row = pages[7 + i].toMap();
-        tasks[i] = qobject_cast<TaskPage *>(row["props"].toMap()["task"].value<QObject *>());
+        tasks[i] = qobject_cast<TaskBase *>(row["props"].toMap()["task"].value<QObject *>());
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && tasks[i]->property("shape").toInt() == i
+              && tasks[i] && tasks[i]->viewQml() == row["props"].toMap()["viewQml"].toUrl()
+              && tasks[i]->planQml() == row["props"].toMap()["planQml"].toUrl()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
-        const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("shape"));
+        const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
         check("task kind is constant and old selector API is absent", property.isConstant() && !property.isWritable()
-              && tasks[i]->metaObject()->indexOfProperty("shapeOptions") == -1);
+              && tasks[i]->metaObject()->indexOfProperty("shape") == -1
+              && tasks[i]->metaObject()->indexOfProperty("logSource") == -1);
     }
     check("task pages own separate runtimes and logs",
-          tasks[0]->logSourceObject() != tasks[1]->logSourceObject()
-          && tasks[1]->logSourceObject() != tasks[2]->logSourceObject());
+          qobject_cast<FixedTask *>(tasks[0]) && qobject_cast<CycleTask *>(tasks[1]) && qobject_cast<SnakeTask *>(tasks[2]));
     tasks[0]->pickGimbal(2);
     tasks[0]->setCardPicked(3, true);
-    tasks[0]->setProperty("azimuth1", 17.0);
+    QMetaObject::invokeMethod(tasks[0], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 17.0));
     tasks[0]->setProperty("save", true);
     check("task selections and settings stay independent",
           !tasks[1]->property("cards").toList()[3].toMap()["picked"].toBool()
           && tasks[1]->property("gimbals").toList()[0].toMap()["picked"].toBool()
-          && tasks[1]->property("azimuth1").toDouble() == 0.0 && !tasks[1]->property("save").toBool()
+          && tasks[1]->property("azimuths").toList()[0].toDouble() == 0.0 && !tasks[1]->property("save").toBool()
           && !tasks[2]->property("save").toBool());
     const auto cards = tasks[0]->property("cards").toList();
     check("same-name LidarQ cards retain distinct specification labels",
@@ -94,7 +95,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("task page screenshot saved", window.grabWindow().save(output.filePath(QString("task-%1.png").arg(i))));
     }
     workbench.setCurrentPage(7);
-    check("returning to task preserves page settings", tasks[0]->property("azimuth1").toDouble() == 17.0
+    check("returning to task preserves page settings", tasks[0]->property("azimuths").toList()[0].toDouble() == 17.0
           && tasks[0]->property("cards").toList()[3].toMap()["picked"].toBool()
           && tasks[0]->property("save").toBool());
 }

@@ -71,7 +71,7 @@ private:
 // **落盘标签 "CDL"**：本卡只有一路，本不需要名字区分，但名义上这一路就叫 CDL（用户定名）——
 // 与国实卡的通道名对齐：`Rawspec/CDL_<ts>.bin` 与 `Windprofile/CDL_<session>.txt`。
 // **与国实卡同名不撞车**：风廓线文件名里没有 frameTime（`Windprofile/CDL_<sessionDir>.txt`），而
-//   任务（AcqTask）与采集测试的 sessionDir 都带**该卡的 objectName**（装配根起的 ASCII 标识，如
+//   任务（TaskBase）与采集测试的 sessionDir 都带**该卡的 objectName**（装配根起的 ASCII 标识，如
 //   LidarQ450 / LidarQ640），一卡一个名字。
 // **径向风照落**：族级 AcqSaver::saveRadialWind 收通道名单，本卡传一路。
 template <LidarQGeometry Geometry>

@@ -61,8 +61,8 @@ find_package(OpenMP REQUIRED)
 #     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 绘图器、双剖面装配与图表标签页
 #     Controls/   没有 C++ 脑的公共壳（输入框一族 / 布局壳）+ Quick Controls 的样式文件
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
-#     Task/       采集任务对象与它的计划
-#     Workbench/  工作台的三页（外壳 / 设备页 / 任务页）：C++ 那一半与 QML 外壳同夹
+#     Task/       任务族基、具体编排、计划及任务页面
+#     Workbench/  工作台、设备通用页面和共用侧栏
 #   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml")
@@ -145,7 +145,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
         # "未声明的标识符"。BeamCompassItem.h 住这儿。
-        ${CMAKE_SOURCE_DIR}/include/Workbench
+        ${CMAKE_SOURCE_DIR}/include/Task
 )
 
 # ============================================================

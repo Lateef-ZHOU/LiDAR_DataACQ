@@ -4,8 +4,8 @@
 
 ## 当前待办导航
 
-- 最新整理：三个固定任务页及顶部布局已拆分，下一阶段为任务族基/官邸责任拆分，见下方对应条目。三种编排继续各自独立协程。
-- 软件侧可独立开展：任务分层整理、虚拟链路长期运行验证。设置持久化与日志落盘、垂直风速显示、多任务后续范围、标定页见“未完成与搁置事项”。
+- 最新整理：任务族基 TaskBase 与三个官邸、业务页面归属已完成，旧 AcqTask / C++ TaskPage / TaskShape 已删。三种编排各自独立协程，具体完成依据见下方条目。
+- 软件侧可独立开展：虚拟链路长期运行验证。设置持久化与日志落盘、垂直风速显示、多任务后续范围、标定页见“未完成与搁置事项”。
 - 需要真实环境：硬件谱和新链路联调、型号参数核实、实际跨屏 DPI 与强制显卡丢失。后两项是显示环境验证，不依赖采集卡。
 - 已完成：QRhi 替换 VTK、图表分层、设备预析构、日志信号收敛、类型化 Collector、解析前移和 double 落盘。下文保留各阶段依据，不能把旧验证中的 uint64 格式或当时的搁置状态当成现状。
 - 保持现状：用户手动关闭程序时不增加数据完整性保证，只保留依赖寿命安全；见“退出收尾的范围”。
@@ -99,9 +99,9 @@
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
 | SimCardParams::worldPose → 云台 | SimCardDevice::mountAndStart 捕获 GMBDeviceBase 引用，SimCardHandle 采样时跨线程查询 currentWorld | 当前 DeviceHub 的全部云台均先于虚拟卡声明；虚拟卡最先析构，stop/wait 后才轮到云台析构。主程序与探针的现有装配顺序覆盖借用期，currentWorld 的快照受 mutex 保护。**这是共同所有者安排寿命，虚拟卡并不直接拥有云台**；独立实例若打破顺序，裸引用没有失效保护 |
 | SimCardParams::scenes → SceneSlot | 闭包强持独立 SceneSlot，槽中原子 shared_ptr 发布不可变场景历史 | 不捕获设备 this，读取后持有自己的历史/场景份额，属于数据独立保活；无需为查询延长整个设备寿命 |
-| 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页经 task.logSource 直接监听 AcqTask::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
+| 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页直接监听任务自身的 TaskBase::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
-- **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 仍按 engine → taskPage → hub 销毁；AcqTask 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
+- **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
 - **Qt 路径**：主线程析构不处理事件，设备 QObject 销毁时移除以其为上下文的旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
 - **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
@@ -120,17 +120,18 @@
 ## 已完成：任务协程编排（2026-10-20 用户定）
 
 - **用户意图**：用协程的顺序控制流表达三种任务，不把它们合并成一个依靠 shape、first、stride 等变量推进的业务状态机。
-- **实现**：启动入口只选择一次 runFixed/runCycle/runSnake，不再向协程传 shape。定点移动一次后连续采集；循环按 0→1→2→3 重复；蛇形先采 0，再循环 1→2→3→2→1→0，在 3 和 0 后触发风廓线计算、更新 sessionTime。已删除 nextBeam/syncAt、first/stride/at，GUI 相位和已完成束数保留。
+- **实现**：当前由 FixedTask / CycleTask / SnakeTask 各自的 run 协程表达，族基 start 虚派发一次，不再使用形状枚举。定点移动一次后连续采集；循环按 0→1→2→3 重复；蛇形先采 0，再循环 1→2→3→2→1→0，在 3 和 0 后触发风廓线计算、更新 sessionTime。已删除 nextBeam/syncAt、first/stride/at，GUI 相位和已完成束数保留。
 - **保持边界**：仅共用不挂起的操作与等待器工厂，全部 co_await 留在所选顶层协程。锁、取消、onConsume 未改变；sync 仍在开采前写入 Collector，sessionTime 在端点束全部卡成功后更新，不等待 worker 反演完成。
-- **验证入口**：`tests/device-lifecycle/` 新增 task_sequences，从真实 AcqTask 驱动虚拟云台和受控双卡，检查束序、移动次数、同步点、会话切换、锁冲突、取消/重启及已完成帧保留；运行结果见维护操作。
+- **验证入口**：`tests/device-lifecycle/` 新增 task_sequences，从三个具体任务驱动虚拟云台和受控双卡，检查束序、移动次数、同步点、会话切换、锁冲突、取消/重启及已完成帧保留；运行结果见维护操作。
+
+## 已完成：任务族基与三个官邸（2026-10-20 用户定）
+
+- **职责**：TaskBase 负责设备选取、保存、运行控制、唯一协程持有者、进度和日志；FixedTask / CycleTask / SnakeTask 各持波束参数、计划预览及独立 run 协程。公共角度换算通过私有 BeamPlan 值成员复用，没有再加继承层。
+- **页面**：官邸提供业务主区/计划区 QML，公共任务外壳、罗盘和设置控件移入 Task；Workbench 通过族接口装配。QML 直接监听任务本身的 logMessage。旧 C++ TaskPage、AcqTask、TaskShape、形状执行选择与进度转发已删除；三个常驻页面及顶部布局保持。
+- **寿命和快照**：具体任务析构首句撤销协程，先于派生状态清理；设备晚完成消息不恢复旧协程。运行中修改参数只影响下次启动，锁、同步、取消保帧和退出范围保持。
+- **验证**：device-lifecycle 覆盖三类型的移动/采集等待中经族基销毁、设置隔离及运行快照；task_sequences 检查三种完整束序和同步会话边界；sim-surface 检查实际官邸页面、日志、顶部布局和所有设备页面。结果见维护操作。
 
 ## 未完成与搁置事项
-
-### 任务族基与三个官邸（2026-10-20 用户定，先拆页面）
-
-- **意图已定**：任务与 Device 同构，族基负责设备选取、落盘设置、运行控制和日志；单轴、环形、蛇形三个官邸负责波束计划和各自编排。
-- **本次完成**：单轴采集、环形四轴、蛇形四轴三个常驻页面各持 TaskPage/AcqTask，类型构造时固定；移除类型切换、重复束数快照。设置、日志与运行对象独立，继续用现有设备锁和三套协程。顶部设备左对齐、任务右对齐，标签按内容压缩，国耀规格移入副标题。验证入口为 device-lifecycle 和 sim-surface，结果见维护操作。
-- **下一阶段**：将当前共享 TaskPage/AcqTask 的共同职责收进任务基，波束计划/编排落到三个具体类型，并使页面直接装配对应类型。共同职责边界已由用户确定，具体类名、接口及迁移顺序尚未细化；保留一种编排一个协程的直观约束，不借此改变锁、取消、消费和退出策略。
 
 ### 旧功率谱转换（2026-10-18 用户定，按需再做）
 

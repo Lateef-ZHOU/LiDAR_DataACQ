@@ -14,23 +14,23 @@
 | `include/Device/Base` | 句柄、收集器、运行槽位、设备锁、协程寿命 |
 | `include/Device/Handle` | 真实与虚拟连接的收发和采样 |
 | `include/Device/GMB`、`DAQ` | 云台/采集卡族接口、具体型号、设置、页面、处理线程 |
-| `include/Task` | 计划生成、设备占用、移动与采集编排 |
+| `include/Task` | 任务族基、具体任务、计划、独立协程及业务 QML |
 | `include/Workbench`、`Controls` | 页面组织、交互组件；业务事实仍在 C++ 对象 |
 | `include/Chart` | 2D 场景图几何与文字、QRhi 高度面 |
 
-`DeviceHub` 是装配入口：云台为视强、铭辰、虚拟；采集卡为国实、国耀 450、国耀 640、虚拟，共七台。Workbench 持有单轴采集、环形四轴、蛇形四轴三个独立 TaskPage/AcqTask。头文件包含实现，Q_OBJECT 头列入 CMake 目标以生成 moc；QML 与对应组件同目录，统一进入 Lidar 模块。
+`DeviceHub` 是装配入口：云台为视强、铭辰、虚拟；采集卡为国实、国耀 450、国耀 640、虚拟，共七台。Workbench 持有单轴采集、环形四轴、蛇形四轴三个具体任务 FixedTask / CycleTask / SnakeTask。头文件包含实现，Q_OBJECT 头列入 CMake 目标以生成 moc；QML 与对应组件同目录，统一进入 Lidar 模块。
 
 ## 设备与任务
 
 ### 任务页与任务对象
 
-2026-10-20 先完成页面拆分：Workbench 按单轴、环形、蛇形顺序装配三个固定类型的 TaskPage，各自持有一个 AcqTask。设备候选仍引用同一 DeviceHub；每页独立保存选择、波束参数、落盘设置和运行记录。三个页面共用 TaskPage.qml 布局且常驻，切页不重建对象、不改变正在执行的任务；日志各自监听所属 AcqTask。shape/beamCount 创建后恒定，旧类型下拉框及可写接口已删除。
+2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自保存波束参数、生成计划预览、实现一个独立 run 协程，并通过 viewQml()/planQml() 交出主区与计划区。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。Workbench 以 TaskBase 接口登记三个任务，不判断任务类型。
 
-任务开始时照旧快照设置、通过设备锁取得一台云台和多张采集卡；另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。Workbench 依次刷新七台设备和三个任务的状态，设备悬停可看到具体任务占用者。成员逆序仍先拆 QML，再拆三个任务，最后拆设备。
+任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 监听设备状态并排队确认协程已结束；Workbench 只读取各对象生成标签状态表。成员逆序先拆 QML，再拆三个任务，最后拆设备；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。铭辰、国实副标题使用“网口 · UDP”，两张国耀统一标题为“国耀采集卡”，副标题分别为“网口 · UDP · 450×200 / 640×128”；选卡列表和运行范围保留副标题以区分规格。标签按内容宽度排布。
 
-当前 C++ 仍是共享 TaskPage/AcqTask，并非三个具体任务类。用户确定的下一阶段是抽出任务族基负责设备选取、落盘、运行控制和日志，三个官邸负责波束计划及各自编排；范围记录在待办，不在本次页面拆分中提前落实。
+Task 目录持有公共 TaskPage.qml 外壳、计划视图、保存/时间控件和 BeamCompassItem。官邸 View 复用 TaskPlanView，环形/蛇形复用四束输入布局；共享的是呈现和角度换算，不是任务编排。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
 ### 一束数据怎样通过程序
 
@@ -46,7 +46,9 @@
 | `Collector<Feed>` | 一次操作的参数、收集状态、完成判据、启动/停止指令、超时值；具体 DAQ Collector 解包并保存 double | 长期设备身份、页面状态、拟合与风反演 |
 | `Device<Handle, Collector>` | 当前运行槽位、锁校验、看门狗、结果交付 | 谱算法、任务循环 |
 | `GMBDevice` / `DAQDevice` | 对外设备族接口、begin 验型、设置与 GUI 数据出口；DAQ 管理 worker 并触发 onConsume | 跨设备任务编排、拥有 QML 图表 |
-| `DeviceCoro` / `AcqTask` | 一组设备占用、异步等待、任务取消与编排 | 解码采集卡帧 |
+| `DeviceCoro` | 一组设备占用、异步等待与协程帧寿命 | 业务波束计划 |
+| `TaskBase` | 设备选取、保存设置、启停、协程持有、进度和日志 | 具体波束遍历规则 |
+| `FixedTask` / `CycleTask` / `SnakeTask` | 波束参数、预览、业务 QML、各自唯一 run 协程 | 解码采集卡帧 |
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。**发送启动报文失败不等于逻辑启动失败**，现有设备层依靠看门狗重试，因此必须在 prepare 阶段拒绝的业务错误不能拖到句柄发送口。
 
@@ -80,11 +82,11 @@
 
 **现行且历史已接受的边界**：第一次进入容差圈记起点，以后圈内样本更新末次时刻；中途出圈不清除起点。达到起止时长便可完成，因此不是“连续留在圈内这么久”。改成连续驻留属于行为变更，不能当无争议修复。
 
-当前任务相位是 Idle / Moving / Acquiring。定点只做逐束产物，循环按 `0→1→2→3` 重复，在 3 采集后触发风廓线计算并更新 sessionTime。计划的空目标原因是超出设备行程，不是几何反解无解。细节查 `RunPlan.h`、`AcqTask.h`。
+当前任务相位是 Idle / Moving / Acquiring。定点只做逐束产物，循环按 `0→1→2→3` 重复，在 3 采集后触发风廓线计算并更新 sessionTime。计划的空目标原因是超出设备行程，不是几何反解无解。细节查 `Task/RunPlan.h` 与三个具体任务的 run 协程。
 
 **蛇形顺序（2026-10-20 用户澄清）**：先单独采集 0，不触发风廓线计算、不更新 sessionTime；随后循环执行 `1→2→3→2→1→0`，在循环内的 3 和 0 采集后分别触发风廓线计算、更新 sessionTime。转向时不重复采集端点。首个 0 属于循环前的准备段，应由顺序代码表达，不应为合并不同任务形状而在循环中维护 first、stride 等编排状态。
 
-**当前实现（2026-10-20 用户定）**：start 按形状选择 runFixed、runCycle 或 runSnake，一种编排对应一个独立顶层协程。定点移动在采集循环外；循环用正序循环；蛇形先采 0，再以正向、反向两段循环表达往返。已删除 nextBeam、syncAt、first、stride、at；普通循环下标与 GUI 进度计数保留。moveTo/acquireAt 仅构造等待器，所有 co_await 留在各自协程，共用原有本帧锁与取消铃。
+**当前实现（2026-10-20 用户定）**：TaskBase::start 通过虚函数进入 FixedTask::run、CycleTask::run 或 SnakeTask::run，一种官邸对应一个顶层协程。定点移动在采集循环外；循环用正序循环；蛇形先采 0，再以正向、反向两段循环表达往返。没有 TaskShape、nextBeam、syncAt、first、stride、at；普通循环下标和 GUI 进度保留。moveTo/acquireAt 仅构造等待器，所有 co_await 留在具体协程，共用原有本帧锁与取消铃。
 
 开采前把 sync 放入端点束的 DAQContext，各卡完成后通过 onConsume 交 worker 计算；协程在该束全部卡成功后更新 sessionTime，下一束才使用新会话。协程不等待 worker 的风廓线计算完成，普通取消或整组失败不撤回已完成卡数据。
 
@@ -171,7 +173,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 面板日志
 
-设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务日志统一使用 AcqTask::logMessage。TaskPage 的只读 logSource 属性借出其成员 AcqTask，任务页把 task.logSource 交给 Rail → LogSection；页面设置与校验直接发射 task_.logMessage，TaskPage 不定义日志信号、不转发任务日志。成员所有权与析构顺序不变，QML 只借用信号源。
+设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务日志统一使用 TaskBase::logMessage；具体任务自己就是信号源，TaskPage.qml 把 task 直接交给 Rail → LogSection。设置、校验和运行共用该信号，不保留 C++ TaskPage 或 task.logSource 借出层，QML 只借用任务。
 
 Handle 继承 QThread，但对象本身仍在 GUI 线程创建并归属该线程，run 才在工作线程执行。型号解码与 Handle 可从工作线程直接发射消息；Qt 6.11.2 的 QML 信号通知机制将处理自动送回对象所属线程。线程归属不移动，收包线程与回调先退出、设备再清理的预析构协议仍必须遵守。对应事实见 [Qt 6.11.2 QQmlData::signalEmitted](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/qml/qml/qqmlengine.cpp#L268-L317)；测试观察 QML 函数实际执行线程，不再约束 C++ 信号发射线程。
 

@@ -15,7 +15,6 @@
 #include <QtMath>
 #include <qqmlintegration.h>
 
-#include "Task/TaskShape.h" // 罗盘的画法按形状分支
 
 // ============================================================
 // BeamCompassItem —— 波束罗盘（任务页主区）：方位 = 角度（正北朝上、顺时针），高度 = 半径（天顶在圆心）。
@@ -32,7 +31,7 @@
 // （方位刻度 12 个 + 高度环 2 个 + 每束两段字）。文字走场景图要 QSGTextNode，为这点重画量不值。
 // 同一条判据下 `ChartLabelLayer` 也是 QQuickPaintedItem——本文件与它同路。
 //
-// **颜色全从 QML 绑进来**：QQuickItem 没有 QPalette。随主题走的五色由 TaskPage.qml 绑 `palette.*`，
+// **颜色全从 QML 绑进来**：QQuickItem 没有 QPalette。随主题走的五色由 TaskPlanView.qml 绑 `palette.*`，
 // 不随主题走的任务色与"够不着"的红绑 Theme 单例——主题一变绑定自己会跟，本类不留颜色事实。
 //
 // **字体取应用字体**：QQuickItem 没有 font 属性，而全局字体在 main 里设过（中文黑体族）。
@@ -50,7 +49,7 @@ class BeamCompassItem : public QQuickPaintedItem
     Q_PROPERTY(QVariantList reachable READ reachable WRITE setReachable NOTIFY planChanged)
     // order[k] = 第 k 站是第几束；空 = 计划无效（有够不着的）
     Q_PROPERTY(QVariantList order READ order WRITE setOrder NOTIFY planChanged)
-    Q_PROPERTY(int shape READ shape WRITE setShape NOTIFY planChanged)       // TaskShape 的下标
+    Q_PROPERTY(int pathStyle READ pathStyle WRITE setPathStyle NOTIFY planChanged)       // 仅决定路径画法，不参与采集编排
     Q_PROPERTY(bool slipRing READ slipRing WRITE setSlipRing NOTIFY planChanged) // 只影响轮末那一笔
     // ── 进度 ──
     Q_PROPERTY(int current READ current WRITE setCurrent NOTIFY currentChanged) // −1 = 没在跑
@@ -64,6 +63,8 @@ class BeamCompassItem : public QQuickPaintedItem
     Q_PROPERTY(QColor badColor MEMBER bad_ NOTIFY themeChanged)   // 够不着的束
 
 public:
+    enum PathStyle { Point, Cycle, Snake };
+    Q_ENUM(PathStyle)
     explicit BeamCompassItem(QQuickItem *parent = nullptr) : QQuickPaintedItem(parent)
     {
         setAntialiasing(true);
@@ -76,7 +77,7 @@ public:
     [[nodiscard]] double elevation() const { return elevation_; }
     [[nodiscard]] QVariantList reachable() const { return reachable_; }
     [[nodiscard]] QVariantList order() const { return order_; }
-    [[nodiscard]] int shape() const { return shape_; }
+    [[nodiscard]] int pathStyle() const { return pathStyle_; }
     [[nodiscard]] bool slipRing() const { return slipRing_; }
     [[nodiscard]] int current() const { return current_; }
 
@@ -84,7 +85,7 @@ public:
     void setReachable(const QVariantList &v) { assign(reachable_, v); }
     void setOrder(const QVariantList &v) { assign(order_, v); }
     void setElevation(const double v) { assign(elevation_, v); }
-    void setShape(const int v) { assign(shape_, v); }
+    void setPathStyle(const int v) { assign(pathStyle_, v); }
     void setSlipRing(const bool v) { assign(slipRing_, v); }
 
     void setCurrent(const int v)
@@ -185,7 +186,7 @@ protected:
             const double last = az(station(n - 1));
             const double span = cw(first, last);
             const double mid = first + span / 2.0;
-            if (shape_ == static_cast<int>(TaskShape::Cycle))
+            if (pathStyle_ == static_cast<int>(PathStyle::Cycle))
             {
                 // 轮末怎么回到首束，**取决于这台云台有没有滑环**（铭辰有、视强没有）：
                 //   · 有滑环 —— 继续同向转过去，跨零即可，路径把圆合上，画成实线的一段续转；
@@ -205,7 +206,7 @@ protected:
                     textAt(at(mid, rp + 30), 40, QStringLiteral("轮末回程"));
                 }
             }
-            else if (shape_ == static_cast<int>(TaskShape::Snake))
+            else if (pathStyle_ == static_cast<int>(PathStyle::Snake))
             {
                 p.setPen(dim_);
                 textAt(at(mid, rp + 20), 30, QStringLiteral("往复"));
@@ -255,7 +256,7 @@ private:
     double elevation_ = 0.0;
     QVariantList reachable_;
     QVariantList order_;
-    int shape_ = static_cast<int>(TaskShape::Cycle);
+    int pathStyle_ = static_cast<int>(PathStyle::Cycle);
     bool slipRing_ = false;
     int current_ = -1;
 

@@ -13,7 +13,9 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include "Device/DeviceHub.h"
-#include "Workbench/TaskPage.h"
+#include "Task/Fixed/FixedTask.h"
+#include "Task/Cycle/CycleTask.h"
+#include "Task/Snake/SnakeTask.h"
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
 void require(bool ok, const char *message)
@@ -354,7 +356,7 @@ void qmlThreadLogging()
 {
     auto state = std::make_shared<ProbeState>();
     ProbeDevice device(state);
-    TaskPage task(TaskShape::Fixed);
+    FixedTask task;
     QmlLogAudit audit;
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -386,15 +388,15 @@ void qmlThreadLogging()
     require(spinUntil([&] { return audit.messages.size() == 3; }), "QML shutdown log missing");
     require(audit.messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
 
-    // 同一 QML 处理器直接监听 AcqTask，任务设置与操作不经 TaskPage 信号中转。
+    // 同一 QML 处理器直接监听 TaskBase，任务设置与操作直接使用任务信号。
     audit.messages.clear();
-    require(panel->setProperty("source", QVariant::fromValue(task.logSourceObject())), "cannot bind AcqTask source");
+    require(panel->setProperty("source", QVariant::fromValue(static_cast<QObject *>(&task))), "cannot bind TaskBase source");
     task.setProperty("save", true);
     task.stop();
     require(audit.messages == QStringList{QStringLiteral("保存数据到本地：已勾选"), QStringLiteral("没有在跑的任务")},
             "task settings or operation log missing or duplicated");
-    auto *source = qobject_cast<AcqTask *>(task.logSourceObject());
-    require(source != nullptr, "task log source is not AcqTask");
+    TaskBase *source = &task;
+    require(source != nullptr, "task log source is not TaskBase");
     std::jthread worker([&] { Q_EMIT source->logMessage(QStringLiteral("task worker message")); });
     worker.join();
     require(audit.messages.size() == 2, "task worker log executed QML without GUI event delivery");
@@ -730,8 +732,8 @@ void taskPageIsolation()
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    TaskPage fixed(TaskShape::Fixed), cycle(TaskShape::Cycle), snake(TaskShape::Snake);
-    const std::array<TaskPage *, 3> pages{&fixed, &cycle, &snake};
+    FixedTask fixed; CycleTask cycle; SnakeTask snake;
+    const std::array<TaskBase *, 3> pages{&fixed, &cycle, &snake};
     for (auto *page : pages)
     {
         page->addGimbal(gimbal);
@@ -739,12 +741,12 @@ void taskPageIsolation()
         page->setCardPicked(0, true);
         page->setProperty("elevation", 0.0);
     }
-    require(fixed.logSourceObject() != cycle.logSourceObject() && cycle.logSourceObject() != snake.logSourceObject(),
+    require(static_cast<TaskBase *>(&fixed) != &cycle && static_cast<TaskBase *>(&cycle) != &snake,
             "task pages share a runtime/log source");
     fixed.setProperty("save", true);
-    fixed.setProperty("azimuth1", 12.0);
+    fixed.setAzimuth(0, 12.0);
     require(!cycle.property("save").toBool() && !snake.property("save").toBool()
-            && cycle.property("azimuth1").toDouble() == 0.0 && snake.property("azimuth1").toDouble() == 0.0,
+            && cycle.property("azimuths").toList()[0].toDouble() == 0.0 && snake.property("azimuths").toList()[0].toDouble() == 0.0,
             "task page settings leaked to another page");
     gimbal.onConnect();
     require(card.open({state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
@@ -766,53 +768,101 @@ void taskPageIsolation()
     }
 }
 
-// 真实 AcqTask 在开采前写入位形/目录；消费回调中取消任务仍不能撤销已提交帧。
+// 经族基指针销毁具体任务，移动/采集两种挂起点都必须在成员拆除前退回并放锁。
+template<class Task>
+void taskDestruction(bool acquiring)
+{
+    SimGimbalDevice gimbal;
+    auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    RoutingDAQ card(audit);
+    auto concrete = std::make_unique<Task>();
+    concrete->addGimbal(gimbal); concrete->addCard(card); concrete->setCardPicked(0, true);
+    concrete->setProperty("elevation", 0.0);
+    std::unique_ptr<TaskBase> task = std::move(concrete);
+    gimbal.onConnect();
+    require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
+            "destruction test devices not connected");
+    require(task->start() && task->running(), "destruction test did not start");
+    if (acquiring)
+        require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
+    QPointer<TaskBase> weak(task.get());
+    task.reset();
+    require(weak.isNull() && !card.isLocked() && !gimbal.isLocked() && audit->snapshot().empty(),
+            "concrete task destruction left a wait/lock or consumed incomplete data");
+    QCoreApplication::processEvents();
+}
+
+// 真实 TaskBase 在开采前写入位形/目录；消费回调中取消任务仍不能撤销已提交帧。
 void acquisitionTaskContext()
 {
     SimGimbalDevice gimbal;
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    AcqTask task(QStringLiteral("context-check"));
+    FixedTask task;
+    task.addGimbal(gimbal); task.addCard(card); task.setCardPicked(0, true);
+    task.setProperty("elevation", 0.0); task.setProperty("accum", 1); task.setProperty("save", true);
     card.setObjectName("RoutingCard");
     gimbal.onConnect();
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::onConsume, &task, [&](const auto &) { task.stop(); });
-    require(task.start(gimbal, {card}, TaskShape::Fixed, {0}, 0, 2, 1, QDir(".")), "real AcqTask rejected valid plan");
-    require(spinUntil([&] { return receive->starts == 1; }), "real AcqTask did not reach acquisition");
+    require(task.start(), "real TaskBase rejected valid plan");
+    require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
     require(frame->context().pose && frame->context().saveRoot && !frame->context().sync
             && frame->context().sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName()),
-            "AcqTask did not snapshot consume context before acquisition");
+            "TaskBase did not snapshot consume context before acquisition");
 }
 
-// 经过真实虚拟云台、AcqTask、双卡等待器和 onConsume；每束由测试决定何时交付。
+// 经过真实虚拟云台、TaskBase、双卡等待器和 onConsume；每束由测试决定何时交付。
 // 使用真实驻留时间，保证 sessionDir 的秒级时间戳能观察到端点切换。
-void taskSequence(TaskShape shape, const std::vector<int> &expected, const std::vector<bool> &syncs)
+template<class Task>
+void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syncs)
 {
     SimGimbalDevice gimbal;
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    AcqTask task("sequence"), contender("contender");
+    Task task, contender;
     a.setObjectName("A"); b.setObjectName("B");
     std::vector<int> moved, acquired, delivered;
-    QObject::connect(&task, &AcqTask::progressed, &task, [&](int beam, AcqTask::Phase phase, int count) {
-        if (phase == AcqTask::Phase::Moving) moved.push_back(beam);
-        if (phase == AcqTask::Phase::Acquiring) { acquired.push_back(beam); delivered.push_back(count); }
+    QString lastPhase;
+    int lastBeam = -2, lastCount = -1;
+    QObject::connect(&task, &TaskBase::runChanged, &task, [&] {
+        if (!task.running()) return;
+        const auto phase = task.property("phaseText").toString();
+        const int beam = task.property("currentBeam").toInt();
+        const int count = task.property("deliveredText").toString().section(' ', 0, 0).toInt();
+        if (phase == lastPhase && beam == lastBeam && count == lastCount) return;
+        lastPhase = phase; lastBeam = beam; lastCount = count;
+        if (phase == QStringLiteral("云台前往")) moved.push_back(beam);
+        if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
     gimbal.onConnect();
     require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen() && gimbal.isOpen(); }),
             "sequence devices not connected");
-    const QVector<double> azimuths = shape == TaskShape::Fixed ? QVector<double>{0} : QVector<double>{0, 1, 2, 3};
-    const auto start = [&] { return task.start(gimbal, {a, b}, shape, azimuths, 0, 2, 1, QDir(".")); };
-    require(start() && task.locked(), "sequence start failed");
-    require(!contender.start(gimbal, {a, b}, shape, azimuths, 0, 2, 1, {}) && !contender.running(),
-            "competing task acquired occupied devices");
-    require(task.running() && task.locked(), "rejected contender disrupted running task");
+    for (Task *item : {&task, &contender})
+    {
+        item->addGimbal(gimbal); item->addCard(a); item->addCard(b);
+        item->setCardPicked(0, true); item->setCardPicked(1, true);
+        item->setProperty("elevation", 0.0); item->setProperty("accum", 1);
+        for (int i = 0; i < item->beamCount(); ++i) item->setAzimuth(i, i);
+    }
+    task.setProperty("save", true);
+    const auto start = [&] { return task.start(); };
+    require(start() && a.isLocked(), "sequence start failed");
+    require(!contender.start() && !contender.running(), "competing task acquired occupied devices");
+    require(task.running() && a.isLocked(), "rejected contender disrupted running task");
+    // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
+    task.setAzimuth(0, 17.0);
+    task.setProperty("elevation", 5.0);
+    task.setProperty("save", false);
+    require(task.property("azimuths").toList()[0].toDouble() == 17.0
+            && task.property("elevation").toDouble() == 5.0, "concrete plan did not accept preview edits");
     QString session = task.startedAt().toString("yyyyMMdd_HHmmss");
     QString nextSessionMin, nextSessionMax;
     for (std::size_t i = 0; i < expected.size(); ++i)
@@ -842,33 +892,37 @@ void taskSequence(TaskShape shape, const std::vector<int> &expected, const std::
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] {
             return ab->snapshot().size() == i + 1
-                && (shape == TaskShape::Fixed ? acquired.size() == i + 2 : moved.size() == i + 2);
+                && (std::is_same_v<Task, FixedTask> ? acquired.size() == i + 2 : moved.size() == i + 2);
         }), "task did not advance after whole group completed");
         nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
         const auto frameB = ab->snapshot().back();
         require(frameB->context().sync == syncs[i] && frameB->context().sessionDir == session + "_B",
                 "cards disagree about sync or session");
     }
-    if (shape == TaskShape::Fixed)
+    if (std::is_same_v<Task, FixedTask>)
         require(moved == std::vector<int>{0}, "fixed task moved more than once");
     else
         require(std::equal(expected.begin(), expected.end(), moved.begin()), "move order differs from acquisition order");
     // 定点此时在等下一次采集，另外两种在移动；停止不得提交未完成的下一束。
     task.stop();
-    require(!task.running() && !task.locked() && a.holder().isEmpty() && b.holder().isEmpty() && gimbal.holder().isEmpty(),
+    require(!task.running() && !a.isLocked() && a.holder().isEmpty() && b.holder().isEmpty() && gimbal.holder().isEmpty(),
             "stop did not cancel current wait and release every lock");
     const auto completed = expected.size();
     require(aa->snapshot().size() == completed && ab->snapshot().size() == completed, "stop consumed unfinished beam");
 
     // 同一对象重启必须重新从 0 开始，初始 0 不同步；A 已完成但 GUI 未收报时取消/失败仍需消费。
     moved.clear(); acquired.clear(); delivered.clear();
+    lastPhase.clear(); lastBeam = -2; lastCount = -1;
+    task.setAzimuth(0, 0.0);
+    task.setProperty("elevation", 0.0);
+    task.setProperty("save", true);
     const int startsA = sa->starts, startsB = sb->starts;
     require(start(), "restart after stop failed");
     require(spinUntil([&] { return sa->starts == startsA + 1 && sb->starts == startsB + 1; }), "restart did not acquire");
     require(moved == std::vector<int>{0} && acquired == std::vector<int>{0} && delivered == std::vector<int>{0},
             "restart retained traversal state");
     sa->allowData.release(); acquire(sa->afterData);
-    if (shape == TaskShape::Cycle)
+    if (std::is_same_v<Task, CycleTask>)
         b.close(); // 断开 B：整组失败，但 A 已完成。
     else
         task.stop();
@@ -877,8 +931,8 @@ void taskSequence(TaskShape shape, const std::vector<int> &expected, const std::
     require(!aa->snapshot().back()->context().sync && ab->snapshot().size() == completed,
             "restart initial beam synced or unfinished B was consumed");
     require(a.holder().isEmpty() && b.holder().isEmpty() && gimbal.holder().isEmpty(), "failure left device locks held");
-    qInfo("PASS: task shape %d, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
-          static_cast<int>(shape), completed);
+    qInfo("PASS: task type %s, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
+          task.metaObject()->className(), completed);
 }
 
 int main(int argc, char **argv)
@@ -892,10 +946,10 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     if (app.arguments().contains("--task-sequences"))
     {
-        taskSequence(TaskShape::Fixed, {0, 0, 0, 0}, {false, false, false, false});
-        taskSequence(TaskShape::Cycle, {0, 1, 2, 3, 0, 1, 2, 3, 0},
+        taskSequence<FixedTask>( {0, 0, 0, 0}, {false, false, false, false});
+        taskSequence<CycleTask>( {0, 1, 2, 3, 0, 1, 2, 3, 0},
                      {false, false, false, true, false, false, false, true, false});
-        taskSequence(TaskShape::Snake, {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1},
+        taskSequence<SnakeTask>( {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1},
                      {false, false, false, true, false, false, true, false, false, true, false, false, true, false});
         return 0;
     }
@@ -913,6 +967,12 @@ int main(int argc, char **argv)
     queuedCompletionDestruction();
     sourceTypeChecks();
     taskPageIsolation();
+    for (const bool acquiring : {false, true})
+    {
+        taskDestruction<FixedTask>(acquiring);
+        taskDestruction<CycleTask>(acquiring);
+        taskDestruction<SnakeTask>(acquiring);
+    }
     acquisitionTaskContext();
     oldCompletionWatchdog(true);
     oldCompletionWatchdog(false);

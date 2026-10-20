@@ -237,3 +237,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device-lifecycle /W4 /WX 构建及两项 CTest 通过；最终生命周期回归 5.59 秒、task_sequences 56.35 秒。新增三任务页设置/日志源独立、各页轮流持锁、竞争页启动拒收、停止空闲页不影响持锁任务、停止拥有者后释放设备的检查。既有三种束序、同步/会话边界、取消和已完成帧保留回归保持通过。
 - sim-surface 重建零警告，Direct3D11 在线 135 项通过，stderr 仅有 PASS。新增真实 Workbench 十个标签、固定类型与旧写口删除、页间设置隔离、国耀规格可区分、点击切页及设置保留检查；1440 逻辑像素宽度下十个标签同排不重叠、两端标签对齐，三张实际页面截图已人工核对。
 - 文档本地链接及 git diff --check 通过。未更改三套协程、硬件协议、绘图或保存格式；没有真实多组硬件并行与多屏 DPI 验证。
+
+2026-10-20 Task 族基与三个官邸重整（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-layers-2026-10-20/`。
+
+- TaskBase 收拢设备选择、保存设置、运行控制、协程所有权、进度与日志；FixedTask / CycleTask / SnakeTask 直接继承，各有波束参数、计划预览、业务 QML 与唯一 run 协程。删除 AcqTask、TaskShape 和 C++ TaskPage；Workbench 通过族接口装配。页面直接监听任务 logMessage，共同呈现/角度换算复用但编排不合并。
+- 最终主工程 Release 清理整编 /W4 零警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。最终主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。中途旧窗口占用 exe 曾使链接失败，正常关闭后重新清理整编通过，最终日志为 main-clean-final.log。
+- device-lifecycle /W4 /WX 构建通过。生命周期测试 11.72 秒、task_sequences 56.39 秒，均通过。新增三类型在移动/采集等待中经族基销毁，检查解锁、未完成帧不消费与迟到消息安全；运行中更改角度/保存开关不改变本次快照。原有三种束序、同步与会话边界、竞争拒收、停止/重启、取消及失败保留已完成帧、QML 日志线程等回归通过。
+- sim-surface 重新构建零警告，Direct3D11 在线 135 项全部通过，stderr 仅有 PASS。真实任务页使用官邸提供的主区/计划区，任务自身为日志源；类型/设置隔离、十标签布局与切页保持、全部设备和 Workbench 生命周期检查通过。三张实际任务页截图已核对；之后仅修改公共时间提示文案与源码注释，由最终构建、lint 和主程序冒烟覆盖。
+- 当前维护及数字样机接口说明已同步，修改文档的本地链接与 git diff --check 通过。保持硬件协议、文件格式、锁/消费链和退出范围；没有真实多组硬件并行或长期运行验证。

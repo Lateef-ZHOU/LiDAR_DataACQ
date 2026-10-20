@@ -12,8 +12,8 @@
 
 ## 当前停点
 
-- 最新任务整理（2026-10-20 用户定）：一种编排对应一个协程函数，AcqTask 已拆为 runFixed、runCycle、runSnake。蛇形先采 0，再循环 1→2→3→2→1→0，在 3 和 0 后触发风廓线计算并更新 sessionTime；旧 nextBeam/syncAt 与编排状态已删，原锁、取消和消费链保留。准确职责见技术说明“到位和任务形状”，验证入口为 `tests/device-lifecycle/` 的 task_sequences。
-- 最新页面拆分（2026-10-20 用户定）：工作台改为单轴采集、环形四轴、蛇形四轴三个常驻任务页，各持固定类型的 TaskPage/AcqTask、设置、运行状态与日志；删除类型下拉框。顶部设备左对齐、任务右对齐，“设备”与“任务”分列两端；设备标签压缩，国耀规格移到副标题。此次先拆页面，任务族基/三个官邸的 C++ 责任拆分为后续工作，见待办。
+- 最新任务整理（2026-10-20 用户定）：Task 已改为 TaskBase → FixedTask / CycleTask / SnakeTask 两层。族基负责设备选取、保存、启停、唯一协程持有者、进度与 logMessage；三个官邸各持波束参数、一个独立 run 协程并提供业务 QML。旧 AcqTask、TaskShape 和 C++ TaskPage 已删除，Workbench 只装配；任务页直接监听任务自身日志。具体任务析构首句取消协程，先于派生状态及设备拆除。准确接口、快照及验证见技术说明与 tests/device-lifecycle/。
+- 最新页面拆分（2026-10-20 用户定）：单轴采集、环形四轴、蛇形四轴三个常驻任务页各持具体任务，设置、状态与日志独立；公共外壳、计划控件和罗盘随业务移入 Task，官邸向工作台交主区与计划区 QML。顶部设备左对齐、任务右对齐，两端标题和压缩标签保持。蛇形先采 0，再循环 1→2→3→2→1→0，在 3/0 后同步并更新会话；锁、取消、消费链保持。
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，三个固定编排的任务对象；详见技术说明。
 - 最近完成：Collector 解析前移，Collector/worker/绘图/落盘统一 double（Handle 仍传字节）；退出按现状保留依赖安全约束。下述记录按主题保留完成依据，未完成事项以待办导航为准。
 - 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart.qml` 持最新原谱、Z 范围并负责切页/窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。新谱文件现已统一小端 double，保留无头格式和路径；允许小数，拒绝非有限或负值，详见下方落盘停点。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
@@ -23,7 +23,7 @@
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移及功率谱统一 double 均已完成，见下述阶段与[待办完成记录](docs/maintenance/backlog.md)。
 - 最新生命周期实现（2026-10-20 用户定）：设备预析构只用于内部清理。末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先 stop/wait 收包，DAQ 再 quit/wait worker，之后清理并显式接续父层。预析构状态位与启动/重试/投递门禁已删，DeviceHub 和独立所有者不再提前调用；成员逆序析构保证虚拟卡先于借用的云台销毁。DeviceLifecycleLayer / FinalDevice 改为类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚。验证入口为 tests/device-lifecycle/，细节见技术说明、维护操作与待办；退出排空和保存等待保持现状。
 
-- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务页经只读 `task.logSource` 直接监听 AcqTask 的 `logMessage`，设置日志也使用该信号。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
+- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务页直接监听 TaskBase 的 `logMessage`，设置日志也使用该信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
 - 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移及 double 落盘。
 
