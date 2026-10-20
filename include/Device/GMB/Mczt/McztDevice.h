@@ -46,7 +46,6 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     // ── QML 面：交给自己那两份 .qml（见 Mczt*.qml）──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership，
     // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
-    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
@@ -70,13 +69,22 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
+    [[nodiscard]] ChartTemplate chartTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"configuration", QVariantMap{
+                     {"windowSeconds", std::chrono::duration<double>(McztConfig::angleChartWindow).count()},
+                     {"intervalSeconds", std::chrono::duration<double>(McztConfig::uplinkInterval).count()}}}}};
+    }
+
     ~McztDevice() override { PreDestruction(); }
 
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
     explicit McztDevice(QObject *parent = nullptr)
         : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
-                    McztVocab::TiltAngleMax, McztConfig::angleChartWindow, McztConfig::uplinkInterval, parent)
+                    McztVocab::TiltAngleMax, parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。

@@ -13,6 +13,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Device/Base/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/Base/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
@@ -63,12 +64,17 @@ public:
     //     官邸出生时自设。
     //   · sectionUrls —— 右栏分区交**身份**：每块一个 .qml 的 URL。**族层定套数、官邸填内容**
     //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
-    //   · chartsQml   —— 绘图区怎么摆，同样是一个 .qml 的 URL：**一张就铺满、多张进标签页**
-    //     这件事归官邸自己说（它才知道有几张、各叫什么名）。
+    //   · chartTemplate —— 官邸交出 QML 页面和完整创建参数，顶层只装配，不补型号配置。
+    //     固定规格从本型号配置生成，页面不再向设备反查绘图参数。
     // QML 那边反复加载卸载都不影响。
     // 日志直接使用 logSource 所指 Handle 的 logMessage，时间与历史由设备页 QML 管理。
     [[nodiscard]] virtual QList<QUrl> sectionUrls() = 0;
-    [[nodiscard]] virtual QUrl chartsQml() = 0;
+    struct ChartTemplate
+    {
+        QUrl source;
+        QVariantMap properties;
+    };
+    [[nodiscard]] virtual ChartTemplate chartTemplate() = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
 

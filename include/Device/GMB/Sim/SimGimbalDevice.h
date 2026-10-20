@@ -25,7 +25,6 @@
 class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
     Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
@@ -37,12 +36,20 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
+    [[nodiscard]] ChartTemplate chartTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"configuration", QVariantMap{
+                     {"windowSeconds", std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()},
+                     {"intervalSeconds", std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()}}}}};
+    }
+
     ~SimGimbalDevice() override { PreDestruction(); }
 
     explicit SimGimbalDevice(QObject *parent = nullptr)
         : GMBDevice(SimGimbalConfig::panMin, SimGimbalConfig::panMax, SimGimbalConfig::tiltMin,
-                    SimGimbalConfig::tiltMax, SimGimbalConfig::angleChartWindow, SimGimbalConfig::uplinkInterval,
-                    parent)
+                    SimGimbalConfig::tiltMax, parent)
     {
         setObjectName(QStringLiteral("SimGimbal")); // ASCII 标识：落盘会话目录名用
     }

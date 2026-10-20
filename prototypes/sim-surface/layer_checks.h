@@ -84,8 +84,9 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     check("initial truth snapshot is present in hidden renderer", truth
         && truth->yAxis().hi > card.rows() * card.gateSpacing());
 
-    QQmlComponent component(&engine, gimbal.chartsQml());
-    auto *angle = qobject_cast<AngleChartItem *>(component.createWithInitialProperties({{"device", QVariant::fromValue(&gimbal)}}));
+    const auto chart = gimbal.chartTemplate();
+    QQmlComponent component(&engine, chart.source);
+    auto *angle = qobject_cast<AngleChartItem *>(component.createWithInitialProperties(chart.properties));
     check("QML directly constructs angle renderer", angle != nullptr);
     if (!angle) return;
     angle->setParentItem(window.contentItem());

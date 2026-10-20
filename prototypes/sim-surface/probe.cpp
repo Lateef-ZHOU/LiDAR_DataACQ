@@ -58,7 +58,9 @@ int main(int argc, char **argv)
     SimGimbalDevice gimbal;
     SimCardDevice card({gimbal});
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{"device", QVariant::fromValue(&card)}});
+    const auto cardTemplate = card.chartTemplate();
+    engine.setInitialProperties({{"charts", QVariantMap{{"source", cardTemplate.source},
+                                                      {"properties", cardTemplate.properties}}}});
     engine.loadFromModule("Lidar", "Probe");
     if (engine.rootObjects().isEmpty()) return 2;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -223,8 +225,9 @@ int main(int argc, char **argv)
     const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
         QQuickWindow hardwareWindow;
         hardwareWindow.resize(1100, 760);
-        QQmlComponent component(&engine, device.chartsQml());
-        QObject *object = component.createWithInitialProperties({{"device", QVariant::fromValue(&device)}});
+        const auto pageTemplate = device.chartTemplate();
+        QQmlComponent component(&engine, pageTemplate.source);
+        QObject *object = component.createWithInitialProperties(pageTemplate.properties);
         auto *page = qobject_cast<QQuickItem *>(object);
         check("hardware chart QML instantiates without device connection", page != nullptr);
         if (!page) { qWarning() << component.errors(); delete object; return; }

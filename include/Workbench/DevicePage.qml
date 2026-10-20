@@ -2,9 +2,9 @@
 //
 // 布局：[ 绘图区 | 右栏：分区自上而下 + 日志垫底，整栏滚动 ]
 //
-// **本页不认识型号，也不认识族**：左右两边都只是 .qml 的 URL——
+// **本页不认识型号，也不认识族**：
 // 右栏是一串（族层定套数、官邸填内容），绘图区是一份（官邸自己摆，它才知道有几张、各叫什么名）。
-// 本页只给地方、注入 device，剩下的一概不管。设备页不知道任务——这里只有本台设备自己的事。
+// 绘图区的页面和创建参数由官邸完整提供；本页只装配，右栏分区另注入 device。
 // 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
 // 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
 pragma ComponentBehavior: Bound
@@ -17,7 +17,7 @@ Item {
     // ── 宿主（Workbench.qml 的页 Loader）在创建时注入的三样 ──
     required property var device      // DeviceBase*：分区的 QML 按名读它的属性、调它的槽
     required property var sectionUrls // list<url>：右栏分区
-    required property url chartsQml   // 绘图区那一份
+    required property var charts      // 官邸提供的 source / properties
 
     // ── 本页的最小宽度：绘图区 + 分隔线 + 右栏，三者相加 ────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
@@ -38,7 +38,7 @@ Item {
             Layout.fillHeight: true
             Layout.minimumWidth: page.chartMinWidth
             // required property 只能这么注入：先给初值再加载
-            Component.onCompleted: setSource(page.chartsQml, { "device": page.device })
+            Component.onCompleted: setSource(page.charts.source, page.charts.properties)
         }
 
         Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: palette.mid }

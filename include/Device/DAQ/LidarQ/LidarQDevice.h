@@ -17,12 +17,6 @@ class LidarQDevice : public DAQDevice<PcapHandle, LidarQCollector<Geometry>>
 {
     using Base = DAQDevice<PcapHandle, LidarQCollector<Geometry>>;
 public:
-    [[nodiscard]] QVariantMap plotConfiguration() const
-    {
-        return this->chartSpecification(geo_.row, geo_.col, LidarQConfig::DBinDist,
-                                  -static_cast<int>(geo_.wsAbsMax()), static_cast<int>(geo_.wsAbsMax()), LidarQConfig::Plt3dValMax);
-    }
-
     template <typename Worker>
     LidarQDevice(std::shared_ptr<Worker> worker, QObject *parent)
         : Base(parent, worker, LidarQConfig::AccumSecDefault),
@@ -52,7 +46,15 @@ public:
 
     ~LidarQDevice() override = default;
 
-    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")); }
+    [[nodiscard]] DeviceBase::ChartTemplate chartTemplate() override
+    {
+        const auto plotConfiguration = this->chartSpecification(
+            geo_.row, geo_.col, LidarQConfig::DBinDist,
+            -static_cast<int>(geo_.wsAbsMax()), static_cast<int>(geo_.wsAbsMax()), LidarQConfig::Plt3dValMax);
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"plotConfiguration", plotConfiguration}}};
+    }
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }
@@ -157,7 +159,6 @@ private:
 class LidarQ450x200Device final : public LidarQDevice<LidarQGeometry::Geo450x200>
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap plotConfiguration READ plotConfiguration CONSTANT)
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
@@ -195,7 +196,6 @@ private:
 class LidarQ640x128Device final : public LidarQDevice<LidarQGeometry::Geo640x128>
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap plotConfiguration READ plotConfiguration CONSTANT)
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(QObject *net READ netCard CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)

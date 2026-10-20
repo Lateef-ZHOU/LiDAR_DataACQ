@@ -128,7 +128,7 @@ class MissingStream : public Device<ProbeHandle, ProbeCollector>
 public:
     MissingStream() { static_assert(!DeviceLifecycleLayer<MissingStream, decltype(&MissingStream::PreDestruction)>); }
     QList<QUrl> sectionUrls() override { return {}; }
-    QUrl chartsQml() override { return {}; }
+    ChartTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 };
@@ -176,6 +176,7 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     using GMBDevice::GMBDevice;
+    ChartTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
@@ -263,7 +264,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    QUrl chartsQml() override { return {}; }
+    ChartTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 private:
@@ -562,7 +563,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { ++prepares; return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    QUrl chartsQml() override { return {}; }
+    ChartTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 Q_SIGNALS:
@@ -1040,7 +1041,7 @@ int main(int argc, char **argv)
     MissingStream missingStream;
 #endif
 #ifdef PROBE_MISSING_DECODE
-    MissingDecode missingDecode(0, 360, 0, 90, std::chrono::seconds(1), std::chrono::milliseconds(10));
+    MissingDecode missingDecode(0, 360, 0, 90);
 #endif
     QCoreApplication app(argc, argv);
     if (app.arguments().contains("--task-sequences"))

@@ -47,8 +47,6 @@
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap truthConfiguration READ truthConfiguration CONSTANT)
-    Q_PROPERTY(QVariantMap plotConfiguration READ plotConfiguration CONSTANT)
     // ── 族级设置与四张图；新高度面与其余采集卡共用实现 ──
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
@@ -78,12 +76,6 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(double gateSpacing READ gateSpacing CONSTANT)
 
 public:
-    [[nodiscard]] QVariantMap truthConfiguration() const
-    {
-        return {{"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},
-                {"windowSeconds", SimCardConfig::truthWindowSec},
-                {"columnSeconds", std::chrono::duration<double>(SimCardConfig::fieldTick).count()}};
-    }
     // 页面初建时也可取当前业务快照，沿用生成时刻；不另存一份图表输入。
     Q_INVOKABLE void publishTruth()
     {
@@ -101,12 +93,6 @@ public:
         }
         Q_EMIT truthReady(fieldTime_.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
     }
-    [[nodiscard]] QVariantMap plotConfiguration() const
-    {
-        return chartSpecification(SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
-                                  -static_cast<int>(SimCardConfig::geometry.wsAbsMax()), static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
-    }
-
     using Mounts = std::vector<std::reference_wrapper<GMBDeviceBase>>;
 
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
@@ -137,7 +123,21 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
+    [[nodiscard]] ChartTemplate chartTemplate() override
+    {
+        const QVariantMap truthConfiguration{
+            {"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},
+            {"windowSeconds", SimCardConfig::truthWindowSec},
+            {"columnSeconds", std::chrono::duration<double>(SimCardConfig::fieldTick).count()}};
+        const auto plotConfiguration = chartSpecification(
+            SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
+            -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
+            static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"truthConfiguration", truthConfiguration},
+                 {"plotConfiguration", plotConfiguration}}};
+    }
 
     // ── QML 的读口 ──
     [[nodiscard]] int accumMin() const noexcept override { return SimCardConfig::AccumSecMin; }

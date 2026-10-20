@@ -202,6 +202,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 - worker 的谱信号、RadialWind/GaussFit、AcqSaver 及新谱文件统一 double，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议和反演公式保持，文件格式见上方“谱与风”。
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
+- 官邸模板（2026-10-20 用户定）：DeviceBase 只声明 ChartTemplate（source、properties）契约，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，DevicePage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
 - worker 数据经设备 QObject 排队转到 GUI 线程再交 QML；风廓线 QDateTime 在该出口转 epoch 秒。云台 `anglesReady` 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 `publishTruth()` 从当前业务场景快照补发首列，沿用场景生成时刻，不增设绘图输入缓存。

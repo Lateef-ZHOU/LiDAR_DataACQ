@@ -312,3 +312,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - mountingChanged 改带完整 WorldModel，QML 直接消费通知值；创建时经 mounting 属性取得初值，删除三个标量读口。WorldModelQml 在业务层注册只读角度与换算方法，算法层不依赖 Qt，设备上的 worldAngles 转交接口已删。DAQ/GMB begin 改为 std::move(done) 直接交入 start，具体份额上转与 std::function 签名适配由标准库承担；angleConfiguration_ 保持本轮之前的实现。
 - 主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 仅既有 3 条提示；8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 12.20 秒、task_sequences 56.76 秒通过，覆盖两族完成回调、取消/失败保帧及三种完整编排；漏写两个流钩子的负向编译均以对应 C2259 拒绝。sim-surface-final 的 Direct3D11 在线 277 项全部通过，构建零警告、stderr 仅 PASS。新增测试通过刻意不同于设备当前值的通知载荷，验证真实标定框和计划表无需回读；另查历史载荷保值与页面重建。首轮 sim-surface 发现三个输入框缺少必填 value 初值，补齐后重跑通过。未连接真实硬件。
+
+2026-10-20 绘图模板与创建配置归官邸（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/gimbal-chart-template-2026-10-20/`。
+
+- 删除 GMB 的 angleConfiguration_、配置读口及相关构造参数。三个云台直接从型号常量生成完整 chartTemplate；采集卡同样随模板交入固定规格。DeviceBase 只声明页面/参数契约，Workbench/DevicePage 原样装配。旧 chartsQml、设备绘图配置属性与 QML 回读接线已删除。
+- 主工程 Release 清理整编 /W4 零编译警告；最后去除无用 include、整理代码后增量构建同样零警告。69 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；最终主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 11.89 秒、task_sequences 55.44 秒均通过。两项负编译检查分别因缺少 onStream / decodeStream 以 C2259 拒绝实例化；测试替身补齐新模板契约，未以另一个缺失虚函数掩盖原有约束。
+- Direct3D11 在线 294 项通过：七台设备完整模板装配、三型号角度图配置、旧配置属性删除、隐藏历史/曲面恢复、任务和日志链均正常。最终探针构建零警告、stderr 仅 PASS，已查看本次 2D/3D 截图。首次运行也通过，但测试变量遮蔽产生一条 C4456，改名后重建重跑；最终记录为 sim-surface-final，早期记录保留。未连接真实硬件。

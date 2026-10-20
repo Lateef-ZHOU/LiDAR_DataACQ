@@ -74,3 +74,5 @@
 2026-10-20 安装标定专用通知回归：Direct3D11 在线 267 项全部通过，构建零警告、stderr 仅 PASS。三型号通过实际 QML 写口验证族基纯虚 mountingChanged 到官邸 Qt 信号的派发，每次成功写入通知一次；虚拟设备另验持锁拒绝时不发。速度修改仍发对应属性通知，不发标定通知。真实 TaskPlanView 检查标定写入只重算一次，速度变化不重算。已有页面、日志、绘图和三种任务启动/停止回归保持通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-signal-2026-10-20/sim-surface/`；未连接真实硬件。
 
 2026-10-20 完整标定值回归：Direct3D11 在线 277 项全部通过，构建零警告、stderr 仅 PASS。新增 10 项检查三个型号的 WorldModel 信号值不随后续写入改变、实际标定输入框直接采用载荷、页面重建从完整 mounting 属性恢复，以及计划预览使用传来的姿态。测试故意让通知值不同于设备当前值，区分消费载荷和回读设备；非零三轴标定下的世界目标定位继续通过。最终证据为 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-value-2026-10-20/sim-surface-final/`；早期 sim-surface 记录了缺少三个必填 value 初值的失败，补齐后重跑通过。Qt 值接口位于业务层，未改变几何模型或连接真实硬件。
+
+2026-10-20 官邸绘图模板回归：Direct3D11 在线 **294 项全部通过**，最终构建零警告、stderr 仅 PASS。新增 17 项通过真实 Workbench 的七台设备检查完整模板原样转交、旧绘图配置属性已删除，以及三种云台的实际角度图在组件完成前获得本型号窗口/采样间隔。虚拟卡探针和真卡页面均用官邸提交的完整模板创建，不在测试装配层另补参数；隐藏历史、曲面恢复、采集与任务链继续通过。已查看本次 2D/3D 截图。最终证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/gimbal-chart-template-2026-10-20/sim-surface-final/`；首次 sim-surface 运行同样通过，但编译有测试局部变量遮蔽警告，修正后重跑为最终记录。未连接真实硬件。

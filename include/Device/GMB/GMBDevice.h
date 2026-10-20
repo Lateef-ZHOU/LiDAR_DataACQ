@@ -6,7 +6,6 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
-#include <QVariantMap>
 #include <QUrl>
 
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
@@ -234,15 +233,9 @@ protected:
 public:
     // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
     // 行程由官邸按协议定、族基不抄数（见 GimbalModel.h 的「设备行程不在这儿」），所以只能从这儿递进来。
-    // 角度图要的两个事实也从这儿递：`uplinkInterval` = 回显间隔（协议事实，住宪法）、`angleWindow` = 图看多长
-    // （显示决定，官邸定）。族层只转交，环长由图自己算——走的是与 panMin/panMax 同一条路：型号把事实递上来，
-    // 族层拿它装配通用件。
     explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
-                       const std::chrono::milliseconds angleWindow, const std::chrono::milliseconds uplinkInterval,
                        QObject *parent = nullptr)
-        : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax),
-          angleConfiguration_{{"windowSeconds", std::chrono::duration<double>(angleWindow).count()},
-                              {"intervalSeconds", std::chrono::duration<double>(uplinkInterval).count()}}
+        : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax)
     {
         static_assert(DeviceLifecycleLayer<GMBDevice, decltype(&GMBDevice::PreDestruction)>);
     }
@@ -280,11 +273,6 @@ public:
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // ── 设备页：DeviceBase 的三口在本族落地（final）──────────────────────────────
-    // 页面创建一张角度时间窗；各型号交出的回显形状相同。
-    // 怎么摆那一份 QML 也住族层：就一张图，铺满即可。
-    [[nodiscard]] QUrl chartsQml() final { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")); }
-
     // 分区是**族三块**：
     //   · 设备连接   —— 官邸给 URL（串口 / 网口，形制各异）
     //   · **状态与定位** —— 族层那一份，两台云台一字不差：实时角度 + 安装标定 + 前往云台系 +
@@ -299,10 +287,6 @@ public:
                 urls.push_back(u);
         return urls;
     }
-
-    // 固定规格交页面创建角度图；设备读数与图表各自订阅主线程的 anglesReady。
-    // Q_OBJECT 不能模板化，Q_PROPERTY 与信号声明落在具体型号。
-    [[nodiscard]] QVariantMap angleConfiguration() const { return angleConfiguration_; }
 
     // 安装初值直接借用族基的 mounting()，变化信号携完整 WorldModel。
     // 云台行程由官邸交入；目标输入仍由 QML 自持，不在设备存副本。
@@ -405,9 +389,6 @@ public:
 private:
     mutable std::mutex worldGate_;           // 护 latestWorld_：主线程写、任意线程读
     std::optional<WorldModel> latestWorld_;  // 最近一口回报换成的世界朝向
-
-    // 角度图的创建规格，不包含曲线或历史采样。
-    const QVariantMap angleConfiguration_;
 
     // 云台两轴行程：官邸按协议从构造函数递进来（族基不抄数），界面拿它当输入框上下限。
     const double panMin_;

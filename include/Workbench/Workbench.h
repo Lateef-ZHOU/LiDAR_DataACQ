@@ -123,6 +123,7 @@ private Q_SLOTS:
 private:
     void addDevice(DeviceBase &device)
     {
+        const auto chart = device.chartTemplate();
         QVariantList urls;
         for (const QUrl &url : device.sectionUrls())
             urls << url;
@@ -135,7 +136,8 @@ private:
              QVariantMap{
                  {QStringLiteral("device"), QVariant::fromValue(static_cast<QObject *>(&device))},
                  {QStringLiteral("sectionUrls"), urls},
-                 {QStringLiteral("chartsQml"), device.chartsQml()}}}};
+                 {QStringLiteral("charts"), QVariantMap{{QStringLiteral("source"), chart.source},
+                                                       {QStringLiteral("properties"), chart.properties}}}}}};
         devices_.emplace_back(device);
         // 设备状态统一汇入 refresh；排队读取避开放锁时的中间状态。
         connect(&device, &DeviceBase::statusChanged, this, &Workbench::refresh, Qt::QueuedConnection);

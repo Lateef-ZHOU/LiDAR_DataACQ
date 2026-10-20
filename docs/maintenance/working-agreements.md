@@ -79,6 +79,8 @@
 
 2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 protected const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；任务日志在 2026-10-20 重整后统一为 TaskBase 的 logMessage；QML 直接监听具体任务自身，设置与校验也发同一信号，没有 TaskPage 中转或 task.logSource 借出层。设备末端析构首句先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
 
+2026-10-20 用户定：绘图模板和固定创建配置归具体设备官邸。官邸通过 chartTemplate() 一次提交 QML 地址、数据源及全部创建参数；Workbench/DevicePage 原样装配，不拼型号参数。GMB 族层不接收、保存或公开角度图配置，删除 angleConfiguration_、读口及构造参数；三个官邸直接读取自身配置常量。采集卡同样随模板交规格，删除设备上的绘图配置属性。QML 绘图页只消费创建参数和数据通知，不反查设备取绘图规格；共享 QML 可以复用，但不把型号配置责任上推给族层。
+
 ## QML 编写
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。

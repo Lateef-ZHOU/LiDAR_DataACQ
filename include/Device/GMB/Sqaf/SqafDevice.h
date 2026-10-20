@@ -38,7 +38,6 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
     // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
     // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
-    Q_PROPERTY(QVariantMap angleConfiguration READ angleConfiguration CONSTANT)
     // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
     // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
     // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
@@ -73,12 +72,20 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
+    [[nodiscard]] ChartTemplate chartTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"configuration", QVariantMap{
+                     {"windowSeconds", std::chrono::duration<double>(SqafConfig::angleChartWindow).count()},
+                     {"intervalSeconds", std::chrono::duration<double>(SqafConfig::uplinkInterval).count()}}}}};
+    }
+
     ~SqafDevice() override { PreDestruction(); }
 
     // 行程交给族层（云台系目标角的输入框上下限用它）。
     explicit SqafDevice(QObject *parent = nullptr)
-        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartWindow,
-                    SqafConfig::uplinkInterval, parent)
+        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, parent)
     {
         setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }

@@ -4,6 +4,8 @@ import QtQuick
 ChartTabs {
     id: root
     required property var device
+    required property var truthConfiguration
+    required property var plotConfiguration
     tabs: [
         { title: qsTr("功率谱 3D"), view: surface },
         { title: qsTr("风速 | CNR"), view: wind },
@@ -15,7 +17,7 @@ ChartTabs {
         id: surface
         SurfaceView {
             id: view
-            specification: root.device.plotConfiguration
+            specification: root.plotConfiguration
             Connections {
                 target: root.device
                 function onSpecReady(values) { view.updateSpectrum(values) }
@@ -26,7 +28,7 @@ ChartTabs {
         id: wind
         Wind2DView {
             id: view
-            specification: root.device.plotConfiguration
+            specification: root.plotConfiguration
             Connections {
                 target: root.device
                 function onWsReady(values) { view.updateWS(values) }
@@ -38,7 +40,7 @@ ChartTabs {
         id: barb
         WindBarbItem {
             id: view
-            readonly property var spec: root.device.plotConfiguration
+            readonly property var spec: root.plotConfiguration
             configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
@@ -52,7 +54,7 @@ ChartTabs {
         WindBarbItem {
             id: view
             objectName: "truthChart"
-            configuration: root.device.truthConfiguration
+            configuration: root.truthConfiguration
             Connections {
                 target: root.device
                 function onTruthReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }

@@ -21,7 +21,7 @@
 //      转到 GUI 线程，供页面创建的图表订阅，业务计算不依赖页面存在；
 //   ② 实现 `makeAcqCollector`：族口 `collectorFor(sec, context)` 将累积时间与消费上下文写入收集器。
 //      当前国实启动命令尚未编码累积时间，暂用于计算看门狗时限；
-//   ③ **设备页**：`chartsQml()` 交绘图区那份 QML；族层要的两块分区
+//   ③ **设备页**：`chartTemplate()` 交绘图区 QML 和完整创建参数；族层要的两块分区
 //      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
 //      （DAQDevice），本类只摆属性、信号与一行转发槽。
 //      **没有参数下发按钮**：本卡的累积时间按设计编进启动命令（buildStart），不走单独下发；
@@ -31,8 +31,6 @@
 class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap homPlotConfiguration READ homPlotConfiguration CONSTANT)
-    Q_PROPERTY(QVariantMap cdlPlotConfiguration READ cdlPlotConfiguration CONSTANT)
     // ── QML 面：连接参数 / 采集设置 / 六张图交给自己那三份 .qml ──
     // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
     // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
@@ -46,18 +44,6 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
 
 public:
-    [[nodiscard]] QVariantMap homPlotConfiguration() const
-    {
-        return chartSpecification(HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
-                                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
-    }
-
-    [[nodiscard]] QVariantMap cdlPlotConfiguration() const
-    {
-        return chartSpecification(HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::cdlDBinDist,
-                                  HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
-    }
-
     // 图表规格从 HfnlConfig 取得，QML 据此装配；绘图器不认识设备型号。
     explicit HfnlDevice(QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::accumDefault),
@@ -97,7 +83,19 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")); }
+    [[nodiscard]] ChartTemplate chartTemplate() override
+    {
+        const auto homPlotConfiguration = chartSpecification(
+            HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
+            HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
+        const auto cdlPlotConfiguration = chartSpecification(
+            HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::cdlDBinDist,
+            HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"homPlotConfiguration", homPlotConfiguration},
+                 {"cdlPlotConfiguration", cdlPlotConfiguration}}};
+    }
 
     // ── QML 的读口 ──
     [[nodiscard]] QObject *netCard() { return &net_; }

@@ -3,7 +3,7 @@ import QtQuick.Controls
 
 ApplicationWindow {
     id: root
-    required property var device
+    required property var charts
     width: 1100
     height: 760
     visible: true
@@ -22,9 +22,9 @@ ApplicationWindow {
             configuration: ({ heightBins: 2, windowSeconds: 14, columnSeconds: 3, maxHeight: 100 })
         }
     }
-    SimCardCharts {
-        objectName: "charts"
+    Loader {
         anchors.fill: parent
-        device: root.device
+        Component.onCompleted: setSource(root.charts.source, root.charts.properties)
+        onLoaded: item.objectName = "charts"
     }
 }

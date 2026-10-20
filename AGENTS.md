@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新绘图装配整理（2026-10-20 用户定）：官邸用 chartTemplate() 交出 QML 地址和完整创建参数，顶层统一装配；GMB 族层已删除 angleConfiguration_、配置读口及对应构造参数。三个云台直接从各自常量生成角度图规格，采集卡也随模板交入谱图/风图/真值图规格，删除设备上的绘图配置 Q_PROPERTY。共享 QML 只消费参数和数据信号，配置不再反摸设备；详见绘图说明与维护操作。
+
 - 最新整理（2026-10-20 用户定）：安装标定与云台手动命令均由下层报告失败、最终 QML 调用处记录成功。世界角定位由 QML 用 mounting.gimbalAngles 换算后调用 bool issueGoTo，删除 goWorld/goGimbal 与定位链的 what；停止、扇扫、方向点动等共用发送路径也返回 bool。安装标定的 applyMounting/onApplyMounting 中转已删；变化通知用族基纯虚、官邸 Qt 信号 mountingChanged(const WorldModel &)，QML 直接消费完整姿态。三个 mount* 读口已收敛为 mounting 值属性，几何模型不依赖 Qt；删除通用 taskSettingChanged，速度变化不再触发计划预览。DAQ/GMB begin 直接 move 完成回调，删除手写转参 lambda。详见技术说明“面板日志”及维护操作。
 
 - 最新任务整理（2026-10-20 用户定）：Task 已改为 TaskBase → FixedTask / CycleTask / SnakeTask 两层。族基负责设备选取、保存、启停、唯一协程持有者、进度与 logMessage；三个官邸的 QML 持世界角输入/预览，C++ 各有独立 run 协程。BeamPlan/RunPlan 已删除；协程按输入顺序生成云台 Collector，等待器经 begin 验型启动，结果仍返回 Collector 供读取实测角和生成 DAQ 上下文，不合并生成/提交或新增 goWorld 工厂重载。设备验锁仅 lockMatches/canEngage 两级；DAQ/GMB 的原型工厂统一叫 collectorFor，等待器仍经 begin 分开提交。旧 AcqTask、TaskShape 和 C++ TaskPage 已删除，Workbench 只装配；任务页直接监听任务自身日志。具体任务析构首句取消协程，先于派生状态及设备拆除。准确接口、快照及验证见技术说明与 tests/device-lifecycle/。

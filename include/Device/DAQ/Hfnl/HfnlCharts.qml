@@ -4,6 +4,8 @@ import QtQuick
 ChartTabs {
     id: root
     required property var device
+    required property var homPlotConfiguration
+    required property var cdlPlotConfiguration
     tabs: [
         { title: qsTr("HOM 功率谱 3D"), view: homSurface },
         { title: qsTr("CDL 功率谱 3D"), view: cdlSurface },
@@ -17,7 +19,7 @@ ChartTabs {
         id: homSurface
         SurfaceView {
             id: view
-            specification: root.device.homPlotConfiguration
+            specification: root.homPlotConfiguration
             Connections {
                 target: root.device
                 function onHomSpecReady(values) { view.updateSpectrum(values) }
@@ -28,7 +30,7 @@ ChartTabs {
         id: cdlSurface
         SurfaceView {
             id: view
-            specification: root.device.cdlPlotConfiguration
+            specification: root.cdlPlotConfiguration
             Connections {
                 target: root.device
                 function onCdlSpecReady(values) { view.updateSpectrum(values) }
@@ -39,7 +41,7 @@ ChartTabs {
         id: homWind
         Wind2DView {
             id: view
-            specification: root.device.homPlotConfiguration
+            specification: root.homPlotConfiguration
             Connections {
                 target: root.device
                 function onHomWSReady(values) { view.updateWS(values) }
@@ -51,7 +53,7 @@ ChartTabs {
         id: cdlWind
         Wind2DView {
             id: view
-            specification: root.device.cdlPlotConfiguration
+            specification: root.cdlPlotConfiguration
             Connections {
                 target: root.device
                 function onCdlWSReady(values) { view.updateWS(values) }
@@ -63,7 +65,7 @@ ChartTabs {
         id: homBarb
         WindBarbItem {
             id: view
-            readonly property var spec: root.device.homPlotConfiguration
+            readonly property var spec: root.homPlotConfiguration
             configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
@@ -76,7 +78,7 @@ ChartTabs {
         id: cdlBarb
         WindBarbItem {
             id: view
-            readonly property var spec: root.device.cdlPlotConfiguration
+            readonly property var spec: root.cdlPlotConfiguration
             configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {

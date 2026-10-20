@@ -17,6 +17,43 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     const auto pages = workbench.pages();
     check("workbench has seven devices and three tasks", pages.size() == 10 && workbench.statuses().size() == 10);
     if (pages.size() != 10) return;
+    // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
+    const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
+    const std::array<double, 3> intervals{
+        std::chrono::duration<double>(SqafConfig::uplinkInterval).count(),
+        std::chrono::duration<double>(McztConfig::uplinkInterval).count(),
+        std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()};
+    const std::array<double, 3> windows{
+        std::chrono::duration<double>(SqafConfig::angleChartWindow).count(),
+        std::chrono::duration<double>(McztConfig::angleChartWindow).count(),
+        std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()};
+    for (int i = 0; i < 7; ++i)
+    {
+        const auto props = pages[i].toMap()["props"].toMap();
+        auto *device = qobject_cast<DeviceBase *>(props["device"].value<QObject *>());
+        if (!device) { check("device template has a live owner", false); continue; }
+        const auto chart = device->chartTemplate();
+        const auto submitted = props["charts"].toMap();
+        check("workbench forwards the complete concrete-device chart template",
+              submitted["source"].toUrl() == chart.source
+              && submitted["properties"].toMap() == chart.properties
+              && chart.properties["device"].value<QObject *>() == device);
+        bool noReadback = true;
+        for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",
+                                 "cdlPlotConfiguration", "truthConfiguration"})
+            noReadback = noReadback && device->metaObject()->indexOfProperty(name) == -1;
+        check("device no longer exposes chart-configuration readback properties", noReadback);
+        if (i < 3)
+        {
+            const QVariantMap expected{{"windowSeconds", windows[i]}, {"intervalSeconds", intervals[i]}};
+            const auto item = std::find_if(angleItems.cbegin(), angleItems.cend(), [&](auto *candidate) {
+                return candidate->property("device").template value<QObject *>() == device;
+            });
+            check("concrete gimbal template configures its actual angle chart before completion",
+                  chart.properties["configuration"].toMap() == expected
+                  && item != angleItems.cend() && (*item)->configuration() == expected);
+        }
+    }
     std::array<TaskBase *, 3> tasks{};
     const QStringList names{QStringLiteral("单轴采集"), QStringLiteral("环形四轴"), QStringLiteral("蛇形四轴")};
     for (int i = 0; i < 3; ++i)
