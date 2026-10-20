@@ -87,8 +87,24 @@ Item {
                 Component.onCompleted: setSource(page.planQml, { "task": page.task })
             }
 
-            // ── 落盘（单独成文件，见 SaveSection.qml）──
-            SaveSection { task: page.task }
+            // ── 落盘：值与动作归 TaskBase，本页直接呈现本地保存设置 ──
+            Section {
+                title: qsTr("落盘")
+
+                BoolField { text: qsTr("保存数据到本地"); value: page.task.save
+                            onCommitted: function (v) { page.task.save = v } }
+                PathField { title: qsTr("选择保存目录")
+                            value: page.task.saveDir; text: page.task.saveDirText
+                            onCommitted: function (dir) { page.task.saveDir = dir } }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("会话目录下还会按设备标识再分一层，多台设备同时采集不撞名。")
+                    wrapMode: Text.Wrap
+                    Layout.preferredWidth: 1
+                    color: palette.placeholderText
+                }
+            }
 
             // ── 运行控制 ──
             Section {

@@ -264,3 +264,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主工程 Release 清理整编与最终增量核对 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - sim-surface 重建零编译警告，Direct3D11 在线 179 项全部通过，stderr 仅有 PASS。覆盖三任务页全部设备完整名称、设备提示、架设名单、国实双通道副名、十标签等宽、选中粗体宽度稳定及左右组名/间距。单轴实际截图已核对；本机字体下窗口宽度为 1686 逻辑像素，文字完整且无重叠。首次运行发现 Column.implicitWidth 只读，已改为分配 width，重新构建和在线回归通过。
 - 文档同步当前规范；未改采集编排、锁、协议、处理或保存格式，本轮未重复协程与硬件专项，也未做多屏 DPI 验证。
+
+2026-10-20 落盘分区并入任务页（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-save-section-2026-10-20/`。
+
+- SaveSection.qml 仅有 TaskPage 一个调用者，直接将本地保存开关、目录选择和说明并入 TaskPage.qml，删除独立文件与转交 task 的接线。值与动作仍归 TaskBase，C++、保存路径和格式均未改动。
+- 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- sim-surface 重建零编译警告，Direct3D11 在线 179 项全部通过，stderr 仅有 PASS；覆盖真实任务页加载、保存设置与日志、各页设置独立和切页保持。实际单轴页截图确认落盘分区显示正常。未新增重复测试，本轮未重复协程或硬件专项。

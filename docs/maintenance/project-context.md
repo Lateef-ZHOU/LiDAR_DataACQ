@@ -30,7 +30,7 @@
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
-Task 目录持有公共 TaskPage.qml 外壳、计划视图、保存控件和 BeamCompassItem。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
 ### 一束数据怎样通过程序
 
