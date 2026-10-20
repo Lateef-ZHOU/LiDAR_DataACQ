@@ -85,13 +85,12 @@ public Q_SLOTS:
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
     }
     void onDisconnect() { close(); }
-    void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
-    void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
+    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
-    void onStopMotion() { stopMotion(); }
+    bool issueStop() override { return send(SimGimbalVocab::stopOf(), {}); }
 
 private:
     void PreDestruction() noexcept final
@@ -138,20 +137,15 @@ private:
             return std::nullopt;
         return PanTiltModel(r->pan, r->tilt);
     }
-    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    bool issueGoTo(const PanTiltModel &target) override
     {
         if (!SimGimbalVocab::withinTravel(target))
         {
-            Q_EMIT logSource().logMessage(what + QStringLiteral("：超出行程，未下发"));
-            return;
+            Q_EMIT logSource().logMessage(QStringLiteral("目标云台角（水平 %1°，俯仰 %2°）超出行程，未下发")
+                                            .arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
+            return false;
         }
-        if (send(SimGimbalVocab::startOf(target), {})) // 空令牌 = 我不持锁
-            Q_EMIT logSource().logMessage(QStringLiteral("已下发：") + what);
-    }
-    void issueStop() override
-    {
-        if (send(SimGimbalVocab::stopOf(), {}))
-            Q_EMIT logSource().logMessage(QStringLiteral("已下发：停止"));
+        return send(SimGimbalVocab::startOf(target), {}); // 空令牌 = 我不持锁
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }

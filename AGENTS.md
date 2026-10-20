@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 最新整理（2026-10-20 用户定）：安装标定由 QML 直接调用 bool setMounting，底层写口报告拒绝原因，QML 仅记录成功；applyMounting/onApplyMounting 中转已删。验锁、三角整体写入和预览通知保持，详见技术说明“面板日志”及维护操作。
+- 最新整理（2026-10-20 用户定）：安装标定与云台手动命令均由下层报告失败、最终 QML 调用处记录成功。世界角定位由 QML 先 worldAngles 再 bool issueGoTo，删除 goWorld/goGimbal 与定位链的 what；停止、扇扫、方向点动等共用发送路径也返回 bool。安装标定的 applyMounting/onApplyMounting 中转已删。详见技术说明“面板日志”及维护操作。
 
 - 最新任务整理（2026-10-20 用户定）：Task 已改为 TaskBase → FixedTask / CycleTask / SnakeTask 两层。族基负责设备选取、保存、启停、唯一协程持有者、进度与 logMessage；三个官邸的 QML 持世界角输入/预览，C++ 各有独立 run 协程。BeamPlan/RunPlan 已删除；协程按输入顺序生成云台 Collector，等待器经 begin 验型启动，结果仍返回 Collector 供读取实测角和生成 DAQ 上下文，不合并生成/提交或新增 goWorld 工厂重载。设备验锁仅 lockMatches/canEngage 两级；DAQ/GMB 的原型工厂统一叫 collectorFor，等待器仍经 begin 分开提交。旧 AcqTask、TaskShape 和 C++ TaskPage 已删除，Workbench 只装配；任务页直接监听任务自身日志。具体任务析构首句取消协程，先于派生状态及设备拆除。准确接口、快照及验证见技术说明与 tests/device-lifecycle/。
 - 最新页面拆分（2026-10-20 用户定）：单轴采集、环形四轴、蛇形四轴三个常驻任务页各持具体任务，设置、状态与日志独立；公共外壳和罗盘随业务移入 Task，官邸向工作台交主区与计划区 QML；计划输入页分别放入 Fixed、Cycle、Snake，环形与蛇形各自维护，不抽取共享四束页面。停稳等待、累积时间及设置生效提示直接放在公共运行控制区，TaskTimingFields 已删除；本地落盘分区直接写入 TaskPage.qml，删除 SaveSection。顶部设备左对齐、任务右对齐，两端组名保持；全部标签取最大自然宽度等宽排列。设备官邸各提供主名称、副名称，名单与身份提示统一组合，国实副名称补全 UDP · HOM|CDL。蛇形先采 0，再循环 1→2→3→2→1→0，在 3/0 后同步并更新会话；锁、取消、消费链保持。

@@ -178,8 +178,13 @@ private:
             Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
-        return pcap_sendpacket(h->p, reinterpret_cast<const u_char *>(data.constData()),
-                               static_cast<int>(data.size())) == 0;
+        if (pcap_sendpacket(h->p, reinterpret_cast<const u_char *>(data.constData()),
+                            static_cast<int>(data.size())) != 0)
+        {
+            Q_EMIT logMessage(QStringLiteral("网口发送失败：%1").arg(QString::fromLocal8Bit(pcap_geterr(h->p))));
+            return false;
+        }
+        return true;
     }
 
     // [worker] pcap_loop 回调签名适配：回译 user 为 sink（静态回调与对象解耦），完整以太帧
@@ -260,7 +265,7 @@ private:
         const auto stash = std::make_shared<const ArpState>(MAC{}, payload);
         if (conn->arp.compare_exchange_strong(s, stash))
         {
-            Q_EMIT logMessage("对端 MAC 未知，报文已暂存——已发 ARP 探测");
+            Q_EMIT logMessage("对端 MAC 未知，报文已暂存，正在探测");
             return {TXRuling::Encode, ARPRequest(conn->params.host.macAddress, conn->params.hostIPv4, conn->params.deviceIPv4)};
         }
         // CAS 失败：期间 onRX 学到 MAC（s 已被改写成 {learnedMAC, _}）——直接组 UDP，payload 不丢。

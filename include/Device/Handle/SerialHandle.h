@@ -174,8 +174,18 @@ private:
             Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
-        return sp_blocking_write(h->port, data.constData(), data.size(), kSendTimeoutMs) ==
-               static_cast<int>(data.size());
+        const int written = sp_blocking_write(h->port, data.constData(), data.size(), kSendTimeoutMs);
+        if (written < 0)
+        {
+            Q_EMIT logMessage(QStringLiteral("串口发送失败，错误码 %1").arg(written));
+            return false;
+        }
+        if (written != data.size())
+        {
+            Q_EMIT logMessage(QStringLiteral("串口发送超时，仅写入 %1/%2 字节").arg(written).arg(data.size()));
+            return false;
+        }
+        return true;
     }
 
     // [worker] SerialConn::loop 回调签名适配（对仗 PcapHandle::onPacket）：回译 user 为
@@ -231,7 +241,10 @@ private:
     [[nodiscard]] TXRuling onTX(const QByteArray &cmd, std::shared_ptr<SerialConn>) const override
     {
         if (cmd.size() != PelcoFrame::CommandSize)
+        {
+            Q_EMIT logMessage(QStringLiteral("串口指令长度错误（%1 字节），未发送").arg(cmd.size()));
             return {};
+        }
         const auto *p = reinterpret_cast<const quint8 *>(cmd.constData());
         return {TXRuling::Encode, PelcoFrame(p[0], p[1], p[2], p[3])};
     }

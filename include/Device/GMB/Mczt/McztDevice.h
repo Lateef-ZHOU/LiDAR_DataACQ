@@ -229,44 +229,36 @@ public:
     }
 
 public Q_SLOTS:
-    // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
-    // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的
-    // 三个分量（用户定）。
-    void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
-    void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
+    // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
+    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
-    void onStopMotion() { stopMotion(); }
+    bool issueStop() override { return issue(McztPanMeta::stop(), McztTiltMeta::stop()); }
 
     // 起点 / 终点**不互相约束**：方位是环面，150° → 30° 是合法的反向扫。
     // （俯仰扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
-    void onPanScan(const double from, const double to)
+    bool onPanScan(const double from, const double to)
     {
-        issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold(),
-              QString("水平扇扫 %1° → %2°").arg(from, 0, 'f', 2).arg(to, 0, 'f', 2));
+        return issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold());
     }
-    void onPanRotate()
+    bool onPanRotate()
     {
-        issue(McztPanMeta::rotate(panSpeed_), McztTiltMeta::hold(),
-              QString("水平循环 %1°/s").arg(panSpeed_, 0, 'f', 1));
+        return issue(McztPanMeta::rotate(panSpeed_), McztTiltMeta::hold());
     }
-    void onTiltScan(const double lower, const double upper)
+    bool onTiltScan(const double lower, const double upper)
     {
-        issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_),
-              QString("俯仰扇扫 %1° ~ %2°").arg(lower, 0, 'f', 2).arg(upper, 0, 'f', 2));
+        return issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_));
     }
 
 private:
-    // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 两轴同时定位，速度取本页那两个滑块。组包前查行程与造斗同一道 McztVocab::withinTravel。
-    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    bool issueGoTo(const PanTiltModel &target) override
     {
-        issue(McztPanMeta::position(target.pan(), panSpeed_),
-              McztTiltMeta::position(target.tilt(), tiltSpeed_), what);
+        return issue(McztPanMeta::position(target.pan(), panSpeed_),
+                     McztTiltMeta::position(target.tilt(), tiltSpeed_));
     }
-    void issueStop() override { issue(McztPanMeta::stop(), McztTiltMeta::stop(), QStringLiteral("停止")); }
 
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
     [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
@@ -282,15 +274,14 @@ private:
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：
     // 越界不发、记一条。验锁与连接由 `send`（canEngage）判，拒发时它自己记日志。
-    void issue(const McztPanMeta &pan, const McztTiltMeta &tilt, const QString &what)
+    bool issue(const McztPanMeta &pan, const McztTiltMeta &tilt)
     {
         if (!McztVocab::withinTravel(pan, tilt))
         {
-            Q_EMIT logSource().logMessage(what + QStringLiteral("：超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
-            return;
+            Q_EMIT logSource().logMessage(QStringLiteral("云台运动参数超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
+            return false;
         }
-        if (send(McztVocab::startOf(pan, tilt), {})) // 空令牌 = 我不持锁；成帧与造斗交给族级收集器的启动指令同一份
-            Q_EMIT logSource().logMessage(QStringLiteral("已下发：") + what);
+        return send(McztVocab::startOf(pan, tilt), {}); // 空令牌 = 我不持锁；与 Collector 共用成帧
     }
 
     // ── 分区里的设置（值由本类保管，界面读写属性）──

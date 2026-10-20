@@ -34,6 +34,12 @@ void checkLogging(QQmlEngine &engine, Check check)
                 if (child->inherits("QQuickTextArea")) return child->property("text").toString();
         return {};
     };
+    const auto activate = [](QObject *view, const QString &text, const char *signal = "clicked") {
+        for (auto *item : view->findChildren<QObject *>())
+            if (item->property("text") == text && item->metaObject()->indexOfSignal("clicked()") >= 0)
+                return QMetaObject::invokeMethod(item, signal);
+        return false;
+    };
     Q_EMIT taskSource->logMessage(QStringLiteral("before component exists"));
     auto panel = makePanel(taskSource);
     auto peer = makePanel(otherSource);
@@ -166,12 +172,81 @@ void checkLogging(QQmlEngine &engine, Check check)
         check("QML emits exactly one formatted mounting success",
               textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1
               && textOf(mountingPanel.get()).endsWith(QStringLiteral("安装标定已设定：方位 11.50°，高度 22.25°，横滚 -33.75°")));
+
+        auto *targetPan = context->objectForName(QStringLiteral("tPan"));
+        auto *targetTilt = context->objectForName(QStringLiteral("tTilt"));
+        auto *targetAz = context->objectForName(QStringLiteral("tAz"));
+        auto *targetEl = context->objectForName(QStringLiteral("tEl"));
+        check("production positioning fields are available", targetPan && targetTilt && targetAz && targetEl);
+        if (!targetPan || !targetTilt || !targetAz || !targetEl) return;
+        check("obsolete manual positioning relays are absent",
+              gimbal.metaObject()->indexOfMethod("onGoWorld(double,double)") == -1
+              && gimbal.metaObject()->indexOfMethod("onGoGimbal(double,double)") == -1
+              && gimbal.metaObject()->indexOfMethod("onStopMotion()") == -1);
+        targetPan->setProperty("value", 10.0);
+        targetTilt->setProperty("value", 20.0);
+        check("offline QML positioning reports one lower failure without success",
+              activate(view.get(), QStringLiteral("前往云台角"))
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 1
+              && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
+        targetTilt->setProperty("value", 120.0);
+        check("QML out-of-travel positioning stops at the model guard",
+              activate(view.get(), QStringLiteral("前往云台角"))
+              && textOf(mountingPanel.get()).count(QStringLiteral("超出")) == 1
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 1
+              && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
+        targetTilt->setProperty("value", 20.0);
+        const auto worldTarget = gimbal.worldOf(PanTiltModel(30, 25));
+        targetAz->setProperty("value", worldTarget.azimuth());
+        targetEl->setProperty("value", worldTarget.elevation());
+        check("offline world positioning uses the same send failure without premature success",
+              activate(view.get(), QStringLiteral("前往世界角"))
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 2
+              && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
+        check("offline stop forwards failure once",
+              activate(view.get(), QStringLiteral("立即停止"))
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 3
+              && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
+
+        if constexpr (!std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
+        {
+            const auto url = std::same_as<std::remove_cvref_t<decltype(gimbal)>, SqafDevice>
+                ? "qrc:/qt/qml/Lidar/SqafControl.qml" : "qrc:/qt/qml/Lidar/McztControl.qml";
+            QQmlComponent controlComponent(&engine, QUrl(QString::fromLatin1(url)));
+            std::unique_ptr<QObject> controls(controlComponent.createWithInitialProperties(
+                {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+            check("production hardware control page instantiates offline", controls != nullptr);
+            if (controls)
+            {
+                const QStringList actions = std::same_as<std::remove_cvref_t<decltype(gimbal)>, SqafDevice>
+                    ? QStringList{QStringLiteral("↖"), QStringLiteral("↑"), QStringLiteral("↗"), QStringLiteral("←"),
+                                  QStringLiteral("→"), QStringLiteral("↙"), QStringLiteral("↓"), QStringLiteral("↘"),
+                                  QStringLiteral("设置预置位"), QStringLiteral("调用预置位"), QStringLiteral("开启自检"),
+                                  QStringLiteral("关闭自检"), QStringLiteral("角度实时回传"), QStringLiteral("角度手动查询"),
+                                  QStringLiteral("查询水平角"), QStringLiteral("查询俯仰角")}
+                    : QStringList{QStringLiteral("水平扇扫"), QStringLiteral("俯仰扇扫"),
+                                  QStringLiteral("水平循环"), QStringLiteral("立即停止")};
+                for (const auto &label : actions)
+                {
+                    const auto before = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发"));
+                    const auto signal = label.size() == 1 ? "pressed" : "clicked";
+                    const auto name = QStringLiteral("offline hardware action logs exactly once: %1").arg(label).toUtf8();
+                    check(name.constData(), activate(controls.get(), label, signal)
+                          && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == before + 1
+                          && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
+                }
+            }
+        }
         if constexpr (std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
             gimbal.onConnect();
             const auto owner = std::make_shared<DeviceLock>();
             check("virtual mounting guard acquires a real device lock",
                   QTest::qWaitFor([&] { return gimbal.isOpen(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
+            check("locked QML positioning reports only the owning-device refusal",
+                  activate(view.get(), QStringLiteral("前往世界角"))
+                  && textOf(mountingPanel.get()).count(QStringLiteral("占用，指令未下发")) == 1
+                  && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
             azimuth->setProperty("value", 45.0);
             check("QML mounting rejection leaves installed state unchanged", QMetaObject::invokeMethod(mount, "apply")
                   && gimbal.mounting().azimuth() == 11.5 && gimbal.mounting().elevation() == 22.25
@@ -183,6 +258,28 @@ void checkLogging(QQmlEngine &engine, Check check)
             check("mounting can be submitted again after lock release", QMetaObject::invokeMethod(mount, "apply")
                   && gimbal.mounting().azimuth() == 45.0
                   && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 2);
+            const auto successCount = [&] { return textOf(mountingPanel.get()).count(QStringLiteral("已下发：")); };
+            check("direct C++ positioning and stop stay silent on success",
+                  gimbal.issueGoTo(10, 20) && gimbal.issueStop() && successCount() == 0);
+            check("QML gimbal positioning emits one success after submission",
+                  activate(view.get(), QStringLiteral("前往云台角")) && successCount() == 1
+                  && textOf(mountingPanel.get()).endsWith(QStringLiteral("已下发：前往云台角（水平 10.00°，俯仰 20.00°）")));
+            const auto revisedWorld = gimbal.worldOf(PanTiltModel(30, 25));
+            targetAz->setProperty("value", revisedWorld.azimuth());
+            targetEl->setProperty("value", revisedWorld.elevation());
+            check("QML world positioning emits one success with both coordinate systems",
+                  activate(view.get(), QStringLiteral("前往世界角")) && successCount() == 2
+                  && textOf(mountingPanel.get()).endsWith(QStringLiteral(" → 云台（水平 30.00°，俯仰 25.00°）")));
+            check("world-button command reaches the correctly converted motor target",
+                  QTest::qWaitFor([&] {
+                      const auto world = gimbal.currentWorld();
+                      if (!world) return false;
+                      const auto pose = gimbal.gimbalOf(*world);
+                      return qAbs(pose.pan() - 30) < 0.01 && qAbs(pose.tilt() - 25) < 0.01;
+                  }));
+            check("QML stop emits exactly one success",
+                  activate(view.get(), QStringLiteral("立即停止")) && successCount() == 3
+                  && textOf(mountingPanel.get()).endsWith(QStringLiteral("已下发：停止")));
             gimbal.close();
         }
     };

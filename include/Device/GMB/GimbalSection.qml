@@ -1,4 +1,4 @@
-// GimbalSection —— 云台族的统一分区「状态与定位」。**两台云台一字不差**，由族层供给（GMBDevice::sectionUrls）。
+// GimbalSection —— 云台族的统一分区「状态与定位」，由族层供给（GMBDevice::sectionUrls）。
 //
 // **凡是每台云台都有的，都收在这里**（用户定）：
 //   实时角度读数 + 安装标定 + 前往云台系 + 前往世界系 + 立即停止。
@@ -136,7 +136,11 @@ Section {
     Button {
         Layout.fillWidth: true
         text: qsTr("前往云台角")
-        onClicked: root.device.onGoGimbal(tPan.value, tTilt.value)
+        onClicked: {
+            if (root.device.issueGoTo(tPan.value, tTilt.value))
+                root.device.logSource.logMessage(qsTr("已下发：前往云台角（水平 %1°，俯仰 %2°）")
+                    .arg(tPan.value.toFixed(2)).arg(tTilt.value.toFixed(2)))
+        }
     }
 
     // ── 前往世界系：经族口 gimbalOf 减安装标定 + 逆运动学；两个角都收整圈，上下限写死，初值水平正北 ──
@@ -160,13 +164,22 @@ Section {
     Button {
         Layout.fillWidth: true
         text: qsTr("前往世界角")
-        onClicked: root.device.onGoWorld(tAz.value, tEl.value)
+        onClicked: {
+            const pose = root.device.worldAngles(tAz.value, tEl.value)
+            if (root.device.issueGoTo(pose.pan, pose.tilt))
+                root.device.logSource.logMessage(qsTr("已下发：前往世界角（方位 %1°，高度 %2°） → 云台（水平 %3°，俯仰 %4°）")
+                    .arg(tAz.value.toFixed(2)).arg(tEl.value.toFixed(2))
+                    .arg(pose.pan.toFixed(2)).arg(pose.tilt.toFixed(2)))
+        }
     }
 
     Button {
         Layout.fillWidth: true
         Layout.topMargin: 8
         text: qsTr("立即停止")
-        onClicked: root.device.onStopMotion()
+        onClicked: {
+            if (root.device.issueStop())
+                root.device.logSource.logMessage(qsTr("已下发：停止"))
+        }
     }
 }

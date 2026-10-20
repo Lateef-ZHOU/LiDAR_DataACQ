@@ -19,14 +19,21 @@ Section {
     // **格子要方的**（用户定）：宽高都由 pad.cell 定死，不交给布局去拉——
     // GridLayout 里 fillWidth 会把格子按右栏宽度摊平，高度却只有 minimumHeight，于是成了扁矩形。
     component DirButton: Button {
+        id: direction
         property var press: null
         width: pad.cell
         height: pad.cell
         // 不 flat：方格看得见才叫方方正正
         font.pointSize: 20
         font.bold: true
-        onPressed: if (press) press()
-        onReleased: root.device.onStopMotion()
+        onPressed: {
+            if (direction.press && direction.press())
+                root.device.logSource.logMessage(qsTr("已下发：方向运动 %1").arg(direction.text))
+        }
+        onReleased: {
+            if (root.device.issueStop())
+                root.device.logSource.logMessage(qsTr("已下发：停止"))
+        }
     }
 
     Label { text: qsTr("方向点动"); font.bold: true }
@@ -88,13 +95,23 @@ Section {
         columnSpacing: 6
         rowSpacing: 6
 
-        Button { Layout.fillWidth: true; text: qsTr("设置预置位");   onClicked: root.device.onSetPreset() }
-        Button { Layout.fillWidth: true; text: qsTr("调用预置位");   onClicked: root.device.onCallPreset() }
-        Button { Layout.fillWidth: true; text: qsTr("开启自检");     onClicked: root.device.onSelfCheckOn() }
-        Button { Layout.fillWidth: true; text: qsTr("关闭自检");     onClicked: root.device.onSelfCheckOff() }
-        Button { Layout.fillWidth: true; text: qsTr("角度实时回传"); onClicked: root.device.onAngleRealtime() }
-        Button { Layout.fillWidth: true; text: qsTr("角度手动查询"); onClicked: root.device.onAngleQuery() }
-        Button { Layout.fillWidth: true; text: qsTr("查询水平角");   onClicked: root.device.onQueryH() }
-        Button { Layout.fillWidth: true; text: qsTr("查询俯仰角");   onClicked: root.device.onQueryV() }
+        Button { Layout.fillWidth: true; text: qsTr("设置预置位")
+                 onClicked: if (root.device.onSetPreset())
+                     root.device.logSource.logMessage(qsTr("已下发：设置预置位 %1").arg(root.device.preset)) }
+        Button { Layout.fillWidth: true; text: qsTr("调用预置位")
+                 onClicked: if (root.device.onCallPreset())
+                     root.device.logSource.logMessage(qsTr("已下发：调用预置位 %1").arg(root.device.preset)) }
+        Button { Layout.fillWidth: true; text: qsTr("开启自检")
+                 onClicked: if (root.device.onSelfCheckOn()) root.device.logSource.logMessage(qsTr("已下发：开启自检")) }
+        Button { Layout.fillWidth: true; text: qsTr("关闭自检")
+                 onClicked: if (root.device.onSelfCheckOff()) root.device.logSource.logMessage(qsTr("已下发：关闭自检")) }
+        Button { Layout.fillWidth: true; text: qsTr("角度实时回传")
+                 onClicked: if (root.device.onAngleRealtime()) root.device.logSource.logMessage(qsTr("已下发：开启角度实时回传")) }
+        Button { Layout.fillWidth: true; text: qsTr("角度手动查询")
+                 onClicked: if (root.device.onAngleQuery()) root.device.logSource.logMessage(qsTr("已下发：角度改为手动查询")) }
+        Button { Layout.fillWidth: true; text: qsTr("查询水平角")
+                 onClicked: if (root.device.onQueryH()) root.device.logSource.logMessage(qsTr("已下发：查询水平角")) }
+        Button { Layout.fillWidth: true; text: qsTr("查询俯仰角")
+                 onClicked: if (root.device.onQueryV()) root.device.logSource.logMessage(qsTr("已下发：查询俯仰角")) }
     }
 }

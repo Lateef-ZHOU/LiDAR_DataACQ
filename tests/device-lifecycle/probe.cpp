@@ -181,8 +181,8 @@ public:
     bool hasSlipRing() const noexcept override { return true; }
 private:
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
-    void issueGoTo(const PanTiltModel &, const QString &) override {}
-    void issueStop() override {}
+    bool issueGoTo(const PanTiltModel &) override { return false; }
+    bool issueStop() override { return false; }
     QUrl connectionQml() const override { return {}; }
     QUrl controlQml() const override { return {}; }
     void anglesReady(double, double, double, double, double) override {}
@@ -727,6 +727,36 @@ void partialGroupCompletion(int mode)
 }
 
 // 族接口共用两个机制层谓词；离线设置只验令牌，发起运行还要求连接。
+void manualSendFailures()
+{
+    QStringList serialLogs;
+    SerialHandle serial([](const QByteArray &, const RxTime) {});
+    QObject::connect(&serial, &SerialHandle::logMessage, &serial,
+                     [&](const QString &message) { serialLogs.push_back(message); });
+    require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
+            && serialLogs.front().contains(QStringLiteral("指令长度错误")),
+            "serial malformed command did not report its own failure");
+    require(!serial.send(SqafVocab::buildQueryPan()) && serialLogs.size() == 2
+            && serialLogs.back().contains(QStringLiteral("设备未连接")),
+            "serial connection failure was missing or duplicated");
+
+    QStringList simulatedLogs;
+    SimGimbalDevice gimbal;
+    auto *source = qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject());
+    require(source != nullptr, "virtual command log source missing");
+    QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
+                     [&](const QString &message) { simulatedLogs.push_back(message); });
+    gimbal.onConnect();
+    require(spinUntil([&] { return gimbal.isOpen(); }), "virtual command test did not connect");
+    simulatedLogs.clear();
+    require(!source->send(QByteArray("bad")) && simulatedLogs.size() == 1
+            && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
+            "virtual malformed command did not report its own failure");
+    require(gimbal.issueGoTo(10, 20) && gimbal.issueStop() && simulatedLogs.size() == 1,
+            "successful lower command emitted a success log or failed after rejection");
+    gimbal.close();
+}
+
 void mountingLockChecks()
 {
     SimGimbalDevice gimbal;
@@ -1034,6 +1064,7 @@ int main(int argc, char **argv)
     liveDevices();
     queuedCompletionDestruction();
     sourceTypeChecks();
+    manualSendFailures();
     mountingLockChecks();
     taskPreflight();
     taskPageIsolation();

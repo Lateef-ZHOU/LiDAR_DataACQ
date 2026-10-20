@@ -72,9 +72,17 @@ Section {
         columns: 2
         columnSpacing: 6
         rowSpacing: 6
-        Button { Layout.fillWidth: true; text: qsTr("水平扇扫"); onClicked: root.device.onPanScan(panFrom.value, panTo.value) }
-        Button { Layout.fillWidth: true; text: qsTr("俯仰扇扫"); onClicked: root.device.onTiltScan(tiltLo.value, tiltHi.value) }
-        Button { Layout.fillWidth: true; text: qsTr("水平循环"); onClicked: root.device.onPanRotate() }
+        Button { Layout.fillWidth: true; text: qsTr("水平扇扫")
+                 onClicked: if (root.device.onPanScan(panFrom.value, panTo.value))
+                     root.device.logSource.logMessage(qsTr("已下发：水平扇扫 %1° → %2°")
+                         .arg(panFrom.value.toFixed(2)).arg(panTo.value.toFixed(2))) }
+        Button { Layout.fillWidth: true; text: qsTr("俯仰扇扫")
+                 onClicked: if (root.device.onTiltScan(tiltLo.value, tiltHi.value))
+                     root.device.logSource.logMessage(qsTr("已下发：俯仰扇扫 %1° ~ %2°")
+                         .arg(tiltLo.value.toFixed(2)).arg(tiltHi.value.toFixed(2))) }
+        Button { Layout.fillWidth: true; text: qsTr("水平循环")
+                 onClicked: if (root.device.onPanRotate())
+                     root.device.logSource.logMessage(qsTr("已下发：水平循环 %1°/s").arg(root.device.panSpeed.toFixed(1))) }
         // **这个 disable 不是交互门控**（那条纪律禁的是"按运行状态动态启停"）：俯仰轴**根本没有
         // 循环档**——协议如此，McztTiltMeta 连 rotate() 都没有、
         // 写了当场编不过。摆一个灰的而不是干脆不摆，是为了让人看得见"这一格是空的"，
@@ -90,12 +98,15 @@ Section {
         Layout.fillWidth: true
     }
 
-    // 与「状态与定位」那颗**是同一个动作**（onStopMotion），故名字也一样——
+    // 与「状态与定位」那颗是同一个动作（issueStop），故名字也一样——
     // 两处叫法不同会让人以为是两种停法（用户定）。摆两处是因为两处都用得着。
     Button {
         Layout.fillWidth: true
         Layout.topMargin: 4
         text: qsTr("立即停止")
-        onClicked: root.device.onStopMotion()
+        onClicked: {
+            if (root.device.issueStop())
+                root.device.logSource.logMessage(qsTr("已下发：停止"))
+        }
     }
 }

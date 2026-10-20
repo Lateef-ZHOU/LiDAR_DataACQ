@@ -217,7 +217,7 @@ private:
 //    族口在此一律 final：`device` / `collectorFor` / `begin` / `stop`（`gimbalOf` / `worldOf` /
 //    `setMounting` 住族基、非虚），以及常态灶 `onStream`（画角度图、交回喂斗的位形）。这些是
 //    **族级管线与机制层词汇，官邸本不该认识**。
-//    官邸的可变点（全私有虚）：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
+//    官邸的可变点：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
 //    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发）、`connectionQml` / `controlQml`（两块分区）。
 // 族口借出公共位形读口；具体型号运行类型在 begin 验型后保持到完成。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
@@ -319,38 +319,12 @@ public:
     [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
     [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
 
-    // QML 预览只换算角度；Collector 由协程按运行参数生成。
+    // QML 计划预览和手动定位共用角度换算；Collector 仍由协程按运行参数生成。
     [[nodiscard]] QVariantMap worldAngles(const double azimuth, const double elevation) const
     {
         const auto pose = this->gimbalOf(WorldModel(azimuth, elevation));
         return {{"pan", pose.pan()}, {"tilt", pose.tilt()}};
     }
-
-    // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
-    // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。
-    // 三口都是**非虚**的族级实现；**型号只填「怎么发」两个私有可变点**（NVI）。
-    // Q_OBJECT 不能模板化，故各官邸各写一行转发槽把它们摆上 QML 的台面（本仓库既有形制）。
-    void goGimbal(const double pan, const double tilt)
-    {
-        // 两个输入框合起来就是**一个目标位形**（任意两个数都是位形，绕一圈折回）；发不发由官邸按本台行程定。
-        issueGoTo(PanTiltModel(pan, tilt),
-                  QStringLiteral("前往云台角（水平 %1°，俯仰 %2°）").arg(pan, 0, 'f', 2).arg(tilt, 0, 'f', 2));
-    }
-
-    void goWorld(const double azimuth, const double elevation)
-    {
-        // 世界角 → 云台角（减安装标定 + 逆运动学）走族口 gimbalOf，不造斗。换算成了多少写进本层自己
-        // 那句话（实机复盘时最要紧）；发不发仍由官邸按本台行程定。
-        const PanTiltModel pose = this->gimbalOf(WorldModel(azimuth, elevation));
-        const QString what = QStringLiteral("前往世界角（方位 %1°，高度 %2°） → 云台（水平 %3°，俯仰 %4°）")
-                                 .arg(azimuth, 0, 'f', 2)
-                                 .arg(elevation, 0, 'f', 2)
-                                 .arg(pose.pan(), 0, 'f', 2)
-                                 .arg(pose.tilt(), 0, 'f', 2);
-        issueGoTo(pose, what);
-    }
-
-    void stopMotion() { issueStop(); }
 
 private:
 
@@ -407,13 +381,11 @@ private:
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const PanTiltModel &target,
                                                                            const std::chrono::milliseconds hold) const = 0;
 
-    // ── 型号可变点：族级那几个动作"怎么发"（NVI，私有）──────────────────────────────
-    // 两台云台的报文形制差得远（Pelco-D 扩展命令 vs EB90 两轴定位帧），速度用哪个参数也各管各的，
-    // 故族层只管"要去哪"，成帧与下发整个交给官邸。what = 记日志用的人话。
-    //
-    // 收的是位形本身：两个入口（goGimbal / goWorld）各自判完自己的输入才到这儿，发不发只看本台行程。
-    virtual void issueGoTo(const PanTiltModel &target, const QString &what) = 0;
-    virtual void issueStop() = 0;
+    // 手动直发只接收云台位形，不造 Collector、不等到位。各型号处理行程、成帧和发送；
+    // 失败由发现原因的层记录并返回 false，成功只返 true，由 QML 最终调用处记日志。
+    // QML 通过官邸的同名 Qt 入口调用；世界角先调用 worldAngles 换算，不把文案传入设备。
+    [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
+    [[nodiscard]] virtual bool issueStop() = 0;
 
     // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，各交自己那份 .qml 的 URL。
     // 状态展示、安装标定、两组前往、停止都是族级的，本层自己交（见 sectionUrls 里的 GimbalSection.qml）。

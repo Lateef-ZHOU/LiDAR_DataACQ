@@ -274,40 +274,37 @@ public Q_SLOTS:
     }
     void onSerialDisconnect() { close(); }
 
-    // 云台指令：直发（词归 SqafVocab；先验锁，见 issueCommands）。
-    void onSetPreset()
+    // 云台指令直发：Device::send 验锁，成功文案由 QML 记录。
+    bool onSetPreset()
     {
-        issueCommands({SqafVocab::buildSetPreset(presetCode())}, QString("设置预置位 %1").arg(presetCode()));
+        return send({SqafVocab::buildSetPreset(presetCode())}, {});
     }
-    void onCallPreset()
+    bool onCallPreset()
     {
-        issueCommands({SqafVocab::buildCallPreset(presetCode())}, QString("调用预置位 %1").arg(presetCode()));
+        return send({SqafVocab::buildCallPreset(presetCode())}, {});
     }
-    void onSelfCheckOn() { issueCommands({SqafVocab::buildSelfCheckOn()}, QStringLiteral("开启自检")); }
-    void onSelfCheckOff() { issueCommands({SqafVocab::buildSelfCheckOff()}, QStringLiteral("关闭自检")); }
-    void onAngleRealtime() { issueCommands({SqafVocab::buildAngleRealtimeOn()}, QStringLiteral("开启角度实时回传")); }
-    void onAngleQuery() { issueCommands({SqafVocab::buildAngleQueryMode()}, QStringLiteral("角度改为手动查询")); }
-    void onQueryH() { issueCommands({SqafVocab::buildQueryPan()}, QStringLiteral("查询水平角")); }
-    void onQueryV() { issueCommands({SqafVocab::buildQueryTilt()}, QStringLiteral("查询俯仰角")); }
+    bool onSelfCheckOn() { return send({SqafVocab::buildSelfCheckOn()}, {}); }
+    bool onSelfCheckOff() { return send({SqafVocab::buildSelfCheckOff()}, {}); }
+    bool onAngleRealtime() { return send({SqafVocab::buildAngleRealtimeOn()}, {}); }
+    bool onAngleQuery() { return send({SqafVocab::buildAngleQueryMode()}, {}); }
+    bool onQueryH() { return send({SqafVocab::buildQueryPan()}, {}); }
+    bool onQueryV() { return send({SqafVocab::buildQueryTilt()}, {}); }
 
-    // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
-    // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的
-    // 三个分量（用户定）。
-    void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
-    void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
+    // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
+    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
-    void onStopMotion() { stopMotion(); }
-    void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
-    void onDirUp() { issueMove(SqafVocab::Up, 0, speedV()); }
-    void onDirRightUp() { issueMove(SqafVocab::RightUp, speedH(), speedV()); }
-    void onDirLeft() { issueMove(SqafVocab::Left, speedH(), 0); }
-    void onDirRight() { issueMove(SqafVocab::Right, speedH(), 0); }
-    void onDirLeftDown() { issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
-    void onDirDown() { issueMove(SqafVocab::Down, 0, speedV()); }
-    void onDirRightDown() { issueMove(SqafVocab::RightDown, speedH(), speedV()); }
+    bool issueStop() override { return send(SqafVocab::stopOf(), {}); }
+    bool onDirLeftUp() { return issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
+    bool onDirUp() { return issueMove(SqafVocab::Up, 0, speedV()); }
+    bool onDirRightUp() { return issueMove(SqafVocab::RightUp, speedH(), speedV()); }
+    bool onDirLeft() { return issueMove(SqafVocab::Left, speedH(), 0); }
+    bool onDirRight() { return issueMove(SqafVocab::Right, speedH(), 0); }
+    bool onDirLeftDown() { return issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
+    bool onDirDown() { return issueMove(SqafVocab::Down, 0, speedV()); }
+    bool onDirRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
@@ -323,47 +320,36 @@ private:
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml"));
     }
 
-    // ── 族级动作的"怎么发"（NVI 可变点）────────────────────────────────────────────
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
-    void issueGoTo(const PanTiltModel &target, const QString &what) override
+    bool issueGoTo(const PanTiltModel &target) override
     {
-        issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()}, what);
+        return issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()});
     }
-    void issueStop() override { issueCommands(SqafVocab::stopOf(), QStringLiteral("停止")); }
 
     // 两轴滑块取值（量程 1..63 = Pelco-D 速度字节上限 0x3F，转 quint8 无截断）。
     [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_); }
     [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_); }
 
-    // 设备页直发的出口（不造斗、不起 run、不拿锁，见上方分区注）：发成了记"已下发"。走模板层 send 不直连 handle——
-    // 验锁与连接由 send（canEngage）判，拒发时它自己记日志；本层 TX 政策也管本层发出的一切。空令牌 = 我不持锁。
-    void issueCommands(const QList<QByteArray> &commands, const QString &what)
-    {
-        if (send(commands, {}))
-            Q_EMIT logSource().logMessage(QStringLiteral("已下发：") + what);
-    }
-
     // 直发一份意图：组包前查行程，与造斗同一道 SqafVocab::withinTravel（越界不发、记一条）；成帧走
-    // SqafVocab::startOf，与造斗交给族级收集器的启动指令同一份；出口仍是 issueCommands（验锁）。
-    void issue(const SqafMoveMeta &meta, const QString &what)
+    // SqafVocab::startOf，与 Collector 共用；Device::send 验锁并直接返回发送结果。
+    bool issue(const SqafMoveMeta &meta)
     {
         if (!SqafVocab::withinTravel(meta))
         {
-            Q_EMIT logSource().logMessage(what + QStringLiteral("：超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
+            Q_EMIT logSource().logMessage(QStringLiteral("云台运动参数超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
                                 .arg(SqafConfig::panMin).arg(SqafConfig::panMax).arg(SqafConfig::tiltMin)
                                 .arg(SqafConfig::tiltMax).arg(SqafConfig::speedMax));
-            return;
+            return false;
         }
-        issueCommands(SqafVocab::startOf(meta), what);
+        return send(SqafVocab::startOf(meta), {});
     }
 
     // 预置位号（输入框范围 1~255 = 数据字节上限，转 quint8 无截断）。
     [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_); }
 
-    void issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
+    bool issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
-        issue(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed},
-              QString("方向运动（水平速度 %1，俯仰速度 %2）").arg(hSpeed).arg(vSpeed));
+        return issue(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed});
     }
 
     // ── 分区里的设置（值由本类保管，界面读写属性）──

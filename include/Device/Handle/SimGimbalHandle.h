@@ -145,8 +145,11 @@ private:
         }
         const auto cmd = SimGimbalWire::decode<SimGimbalWire::Command>(data);
         if (!cmd)
-            return false; // 不是本线协议的命令：拒发
-        QMetaObject::invokeMethod(
+        {
+            Q_EMIT logMessage(QStringLiteral("虚拟云台指令格式错误，未发送"));
+            return false;
+        }
+        const bool queued = QMetaObject::invokeMethod(
             h.get(),
             [h, c = *cmd] {
                 switch (c.kind)
@@ -163,7 +166,9 @@ private:
                 }
             },
             Qt::QueuedConnection);
-        return true;
+        if (!queued)
+            Q_EMIT logMessage(QStringLiteral("虚拟云台指令投递失败"));
+        return queued;
     }
 
     [[nodiscard]] RXRuling onRX(const QByteArray &raw, const RxTime at, std::shared_ptr<SimGimbalConn>) override
