@@ -251,3 +251,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - FixedTaskPlan 移入 Fixed，FourBeamTaskPlan 拆成 Cycle/CycleTaskPlan 与 Snake/SnakeTaskPlan，各任务独立提供页面地址。两份四束输入页各自维护，原字段、绑定及布局逐字核对一致；删除共享页面和旧引用，维护约定同步此边界。
 - 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - sim-surface 重建零编译警告，Direct3D11 在线 135 项通过，stderr 仅 PASS；真实三种任务页加载、设置隔离、切页保持和全部设备页面回归通过，循环/蛇形实际页面截图已核对。源码只变页面归属及地址，没有改动协程或设备行为，本轮未重复运行协程/硬件专项。
+
+2026-10-20 公共时间参数并入运行控制（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-run-controls-2026-10-20/`。
+
+- 停稳等待、累积时间及设置生效提示直接写入 TaskPage.qml 的运行控制区，删除 TaskTimingFields.qml 及三个计划页的引用。具体波束计划页只负责角度参数；TaskBase 的值、校验、运行快照与协程保持原样，没有新增计划契约或页面层。
+- 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- sim-surface 重建零编译警告，Direct3D11 在线 135 项通过，stderr 仅 PASS；实际任务页、参数与日志接线、切页保持和全部设备页面回归通过。单轴页截图确认两个时间字段归入运行控制。仅调整 QML 组织，本轮未重复运行协程/硬件专项。

@@ -26,5 +26,4 @@ Section {
             onCommitted: function (v) { section.task.setAzimuth(0, v) }
         }
     }
-    TaskTimingFields { task: section.task }
 }

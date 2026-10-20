@@ -30,7 +30,7 @@
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。铭辰、国实副标题使用“网口 · UDP”，两张国耀统一标题为“国耀采集卡”，副标题分别为“网口 · UDP · 450×200 / 640×128”；选卡列表和运行范围保留副标题以区分规格。标签按内容宽度排布。
 
-Task 目录持有公共 TaskPage.qml 外壳、计划视图、保存/时间控件和 BeamCompassItem。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+Task 目录持有公共 TaskPage.qml 外壳、计划视图、保存控件和 BeamCompassItem。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
 ### 一束数据怎样通过程序
 

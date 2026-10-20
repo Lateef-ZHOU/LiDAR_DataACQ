@@ -94,6 +94,35 @@ Item {
             Section {
                 title: qsTr("运行控制")
 
+                FieldRow {
+                    labelWidth: 160
+                    label: qsTr("停稳等待（s）")
+                    IntField {
+                        Layout.fillWidth: true
+                        minimum: page.task.settleMin; maximum: page.task.settleMax
+                        value: page.task.settle
+                        onCommitted: function (v) { page.task.settle = v }
+                    }
+                }
+                FieldRow {
+                    labelWidth: 160
+                    label: qsTr("累积时间（s，各卡）")
+                    IntField {
+                        Layout.fillWidth: true
+                        minimum: page.task.accumMin; maximum: page.task.accumMax
+                        value: page.task.accum
+                        onCommitted: function (v) { page.task.accum = v }
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("开始时使用当前设置；运行中修改设置将在下次启动时生效。")
+                    wrapMode: Text.Wrap
+                    Layout.preferredWidth: 1
+                    color: palette.placeholderText
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
