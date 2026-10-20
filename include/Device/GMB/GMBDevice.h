@@ -30,14 +30,13 @@
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
-// 代价一：族基指针够不到锁与停机（`tryLock` / `stop` 是 DeviceBase 的），故本类留一口
+// 族基指针够不到锁与停机（`tryLock` / `stop` 是 DeviceBase 的），故本类留一口
 // `device()` 交出自己的 DeviceBase 面，由族模板层一行实现。
-// 代价二：族基永远不能是 QObject，族级信号发不了。能走的路：借 `device()` 交出的 DeviceBase 面发——前提是
-// 那信号在机制层站得住（`taskSettingChanged`"任务会读的设置变了"两族都可能发，站得住；"云台到位了"
-// 站不住，那种只能挂在官邸或另开一个非 QObject 的观察者口）。
+// 族基不是 QObject，族级通知以纯虚函数声明，由带 Q_OBJECT 的官邸用同名 Qt 信号覆写，
+// moc 提供发射实现；模板层继承该契约，不把业务通知塞进 DeviceBase，也不增加转发层。
 // （不做成串链形 `Device<H,C,BaseT=GMBDeviceBase>`——单链、族基指针免费上行、族基还能带
 // Q_OBJECT——是因为机制层的基类可配置这件事本身不可接受，且那套形制在本仓库无先例、扩展性
-// 未知（用户定）。两条代价遂如上明码记账。）
+// 未知（用户定）。）
 //
 // **族口只装交集**：族内每台都有的动作才进族基。MCZT 的扇扫 / 循环、sqaf 的方向键连动都不在此
 // （族口带上它们，另一台就填不出参数——族级验收条件是"无一字段是某成员填不出的"）。要用型号
@@ -126,7 +125,7 @@ public:
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
         }
         mounting_ = zeroPose;
-        Q_EMIT device().taskSettingChanged(); // 任务页据此重算计划预览
+        Q_EMIT mountingChanged(); // 安装姿态已写入，订阅者可回读完整标定
         return true;
     }
 
@@ -206,6 +205,9 @@ protected:
     // **非虚 + protected**：本类从不拥有对象，编排层只借指针（设备本体归装配根值持有）。
     // protected 封死 `delete (GMBDeviceBase *)p`，非虚遂安全——同 Collector 的判例。
     ~GMBDeviceBase() = default;
+
+    // [主] 每次成功写入完整安装姿态后通知；拒绝写入不发。官邸声明为同名 Qt 信号。
+    virtual void mountingChanged() = 0;
 
 private:
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。

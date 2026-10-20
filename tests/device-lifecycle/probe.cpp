@@ -180,6 +180,7 @@ public:
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
 private:
+    void mountingChanged() override {}
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
     bool issueGoTo(const PanTiltModel &) override { return false; }
     bool issueStop() override { return false; }
@@ -771,7 +772,7 @@ void mountingLockChecks()
     QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const QString &message) {
         if (message.contains(QStringLiteral("安装标定"))) mountingLogs.push_back(message);
     });
-    QObject::connect(&gimbal, &DeviceBase::taskSettingChanged, &gimbal, [&] { ++changed; });
+    QObject::connect(&gimbal, &SimGimbalDevice::mountingChanged, &gimbal, [&] { ++changed; });
 
     require(device.lockMatches({}) && !device.canEngage({}), "offline lock levels conflated");
     require(family.setMounting(WorldModel(10, 0), {}) && changed == 1, "offline mounting rejected");

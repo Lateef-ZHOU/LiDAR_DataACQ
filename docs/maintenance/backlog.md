@@ -139,7 +139,7 @@
 
 ## 已完成：安装标定日志与界面职责（2026-10-20 用户定）
 
-- GimbalSection.qml 直接调用 bool setMounting，成功时格式化操作日志；族基写口负责验锁失败日志。三个具体云台仅保留 Qt 参数转换，删除 applyMounting/onApplyMounting 中转，三角整体写入及 taskSettingChanged 保持。
+- GimbalSection.qml 直接调用 bool setMounting，成功时格式化操作日志；族基写口负责验锁失败日志。三个具体云台仅保留 Qt 参数转换，删除 applyMounting/onApplyMounting 中转。后续同日收紧为专用 mountingChanged：族基纯虚声明、官邸 Qt 信号覆写，三角整体写入成功后通知一次，失败不发。旧 taskSettingChanged 已删除，速度更新不再触发计划预览。
 - 设备专项检查族入口的拒绝诊断和通知；在线探针检查三种实际标定页面、成功格式、拒绝不写入且不误报成功、放锁后可再次提交。完整结果见维护操作。
 
 ## 已完成：云台手动命令与日志边界（2026-10-20 用户定）

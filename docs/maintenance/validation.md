@@ -300,3 +300,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 仅原有 3 条提示。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 11.93 秒、task_sequences 55.89 秒通过，新增串口非法长度/未连接、虚拟指令非法格式及失败后可再次发送且底层成功静默的检查。专项首次编译遗漏 SerialHandle 必需的收包回调构造参数，补齐测试构造后通过，首次构建日志保留。
 - sim-surface-final 为通过依据：Direct3D11 在线 263 项全部通过，构建零警告、stderr 仅 PASS。真实三型号 QML 覆盖离线/超行程拒绝，视强/铭辰 20 个手动操作只报一次失败；虚拟云台验证占用拒绝、QML 成功仅一次、非零安装角下世界目标实际到位以及停止。初次测试误将两个分区折叠按钮当作命令，改为按业务按钮名称定位后通过；早期 sim-surface 目录保留失败记录。未连接实机，物理串口短写和网口写入错误分支仅经代码检查与编译验证。
+
+2026-10-20 安装标定专用变化信号（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-signal-2026-10-20/`。
+
+- GMBDeviceBase 以 protected 纯虚函数声明 mountingChanged，模板继承，三个官邸在 Q_SIGNALS 中 override。族基整体写入后发一次，拒绝不发；QML 计划预览直接监听。删除 DeviceBase::taskSettingChanged 及速度写口的多余发射；速度原有属性通知保留。
+- 主工程 Release 清理整编及最终增量核对 /W4 零警告；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 12.33 秒、task_sequences 56.79 秒通过；漏写 onStream/decodeStream 的两个负向编译仍由对应纯虚钩子触发 C2259。sim-surface 构建零警告、Direct3D11 在线 267 项全通过，stderr 仅 PASS：三型号成功标定信号各一次、虚拟设备锁拒绝不发、速度专用通知保持，以及真实计划表只响应标定变化。未连接真实硬件。

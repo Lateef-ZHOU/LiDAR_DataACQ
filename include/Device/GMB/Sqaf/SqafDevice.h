@@ -146,6 +146,7 @@ public:
     }
 
 Q_SIGNALS:
+    void mountingChanged() override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void hSpeedChanged();
     void vSpeedChanged();

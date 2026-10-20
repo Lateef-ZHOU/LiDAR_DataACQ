@@ -70,3 +70,5 @@
 2026-10-20 标定直接写口回归：Direct3D11 在线 217 项全部通过，构建零警告，stderr 仅 PASS。新增 22 项通过三种生产 GimbalSection.qml 检查：setMounting 返回实际写入结果，旧 onApplyMounting 入口已删，三个角一起提交，成功文案由 QML 格式化且仅一次；虚拟云台持锁时不写入、仅底层记录拒绝原因，放锁后可再次提交。没有开放生产测试属性。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-qml-2026-10-20/sim-surface/`。
 
 2026-10-20 手动命令回归：Direct3D11 在线 263 项全部通过，构建零警告、stderr 仅 PASS。新增 46 项覆盖三型号实际 QML 的离线/越界拒绝、旧定位入口删除，视强/铭辰 20 个实际操作按钮的失败日志仅一次；虚拟云台验证锁冲突、底层成功静默、QML 成功文案仅一次、安装角非零时世界角按钮驱动正确到位以及停止。测试只连接虚拟设备。最终证据为 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/gimbal-command-qml-2026-10-20/sim-surface-final/`；同目录早期 sim-surface 是包含误选折叠按钮的失败测试记录，不作为通过依据。
+
+2026-10-20 安装标定专用通知回归：Direct3D11 在线 267 项全部通过，构建零警告、stderr 仅 PASS。三型号通过实际 QML 写口验证族基纯虚 mountingChanged 到官邸 Qt 信号的派发，每次成功写入通知一次；虚拟设备另验持锁拒绝时不发。速度修改仍发对应属性通知，不发标定通知。真实 TaskPlanView 检查标定写入只重算一次，速度变化不重算。已有页面、日志、绘图和三种任务启动/停止回归保持通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-signal-2026-10-20/sim-surface/`；未连接真实硬件。

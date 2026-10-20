@@ -181,7 +181,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先调用 worldAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 
-安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除，三角整体更新与 taskSettingChanged 通知保持。非 QObject 的 GMBDeviceBase 经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。
+安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除。三个角整体更新后发一次 mountingChanged，失败不发；非 QObject 的 GMBDeviceBase 以 protected 纯虚函数声明，GMBDevice 模板继承契约，三个具体云台以同名 Qt 信号 override，moc 提供实现。TaskPlanView.qml 直接监听安装标定通知；DeviceBase 的通用 taskSettingChanged 已删除，速度保留各自属性通知，不再刷新计划预览。失败日志仍经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。
 
 设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务日志统一使用 TaskBase::logMessage；具体任务自己就是信号源，TaskPage.qml 把 task 直接交给 Rail → LogSection。设置、校验和运行共用该信号，不保留 C++ TaskPage 或 task.logSource 借出层，QML 只借用任务。
 

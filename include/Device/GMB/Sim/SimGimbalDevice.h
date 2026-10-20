@@ -19,7 +19,7 @@
 // （起始位形 + 节拍 + 出生限速；没有外部对象，连接分区只有连接 / 断开两个按钮）。**主线上不出生即起**（2026-10-15 用户定：
 // 虚拟设备不一定用，默认起会白占资源）；精简分支由装配根出生时调 onConnect、连接分区交空不装。
 // 造斗与前往只打目标位形，解析口把回报译成位形。
-// 两轴限速住本官邸（写口验锁并发 taskSettingChanged，与铭辰同形）；**限速是电机的状态**：连着就单独下发速度命令
+// 两轴限速住本官邸（写口验锁，分别发 panSpeedChanged/tiltSpeedChanged）；**限速是电机的状态**：连着就单独下发速度命令
 // （Pelco-D 式，定位命令不带速度），任务下单不再携带。
 // ============================================================
 class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
@@ -66,6 +66,7 @@ public:
     }
 
 Q_SIGNALS:
+    void mountingChanged() override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
@@ -100,7 +101,7 @@ private:
         GMBDevice::PreDestruction();
     }
 
-    // 限速写口：按步距取整、钳到上限、验锁、记一条、发 taskSettingChanged；连着就立刻下发速度命令（电机状态）。
+    // 限速写口：按步距取整、钳到上限、验锁、记一条，调用者发对应速度通知；连着就下发速度命令（电机状态）。
     bool setLimit(double &slot, const double v, const double step, const double max, const QString &what,
                   const QString &unit)
     {
@@ -115,7 +116,6 @@ private:
         slot = snapped;
         if (isOpen())
             send(SimGimbalVocab::speedOf(limits()), {}); // 空令牌：上面已验过空闲
-        Q_EMIT taskSettingChanged();
         Q_EMIT logSource().logMessage(what + QStringLiteral("：%1 ").arg(snapped, 0, 'f', 1) + unit);
         return true;
     }

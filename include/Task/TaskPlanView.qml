@@ -48,7 +48,7 @@ RowLayout {
     }
     Connections {
         target: page.gimbal
-        function onTaskSettingChanged(): void { page.refreshPreview() }
+        function onMountingChanged(): void { page.refreshPreview() }
     }
 
     required property int pathStyle

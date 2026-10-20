@@ -4,6 +4,7 @@
 #include <QMetaProperty>
 #include <QJSValue>
 #include <QQuickWindow>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
@@ -61,10 +62,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("selected GMB is borrowed for QML preview", gimbal != nullptr);
     if (gimbal)
     {
+        QSignalSpy refreshes(previews[0], SIGNAL(previewChanged()));
         const auto oldMount = gimbal->mounting();
         check("QML preview starts with edited world azimuth", previewOf(0)["rows"].toList()[0].toMap()["worldAz"] == QStringLiteral("17.00°"));
         check("preview mounting edit accepted", gimbal->setMounting(WorldModel(12, 0), {}));
-        check("mounting notification recomputes QML gimbal angles", previewOf(0)["rows"].toList()[0].toMap()["pan"] == QStringLiteral("5.00°"));
+        check("mounting notification recomputes QML gimbal angles once", refreshes.count() == 1
+              && previewOf(0)["rows"].toList()[0].toMap()["pan"] == QStringLiteral("5.00°"));
+        const auto oldSpeed = gimbal->panSpeed();
+        gimbal->setPanSpeed(oldSpeed - 1);
+        gimbal->setPanSpeed(oldSpeed);
+        check("speed changes do not rebuild the QML plan preview", refreshes.count() == 1);
         QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 42.0));
         check("QML elevation edit refreshes table", previewOf(0)["rows"].toList()[0].toMap()["tilt"] == QStringLiteral("42.00°"));
         check("preview mounting restored", gimbal->setMounting(oldMount, {}));

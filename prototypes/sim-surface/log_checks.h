@@ -6,10 +6,12 @@
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
+#include <QMetaProperty>
 #include <QRegularExpression>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <concepts>
 #include <memory>
@@ -143,6 +145,8 @@ void checkLogging(QQmlEngine &engine, Check check)
 
     // 通过真实标定页面验证：C++ 返回结果并报告失败，QML 只记录成功操作。
     const auto mountingPage = [&](auto &gimbal) {
+        using Gimbal = std::remove_cvref_t<decltype(gimbal)>;
+        QSignalSpy mountingSignal(&gimbal, &Gimbal::mountingChanged);
         auto mountingPanel = makePanel(gimbal.logSourceObject());
         QQmlComponent mountingComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")));
         std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(
@@ -155,7 +159,16 @@ void checkLogging(QQmlEngine &engine, Check check)
               QMetaObject::invokeMethod(&gimbal, "setMounting", Q_RETURN_ARG(bool, accepted),
                                         Q_ARG(double, 10.0), Q_ARG(double, 20.0), Q_ARG(double, 30.0))
               && accepted && gimbal.mounting().azimuth() == 10 && gimbal.mounting().elevation() == 20
-              && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty());
+              && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty()
+              && mountingSignal.count() == 1);
+        const char *speedName = std::same_as<Gimbal, SqafDevice> ? "hSpeed" : "panSpeed";
+        const auto speedProperty = gimbal.metaObject()->property(gimbal.metaObject()->indexOfProperty(speedName));
+        QSignalSpy speedSignal(&gimbal, speedProperty.notifySignal());
+        const auto oldSpeed = gimbal.property(speedName);
+        check("speed changes notify their own field without a mounting notification",
+              gimbal.setProperty(speedName, oldSpeed.toDouble() > 1 ? oldSpeed.toDouble() - 1 : oldSpeed.toDouble() + 1)
+              && speedSignal.count() == 1 && mountingSignal.count() == 1);
+        gimbal.setProperty(speedName, oldSpeed);
         auto *context = QQmlEngine::contextForObject(view.get());
         auto *mount = context ? context->objectForName(QStringLiteral("mount")) : nullptr;
         auto *azimuth = context ? context->objectForName(QStringLiteral("az")) : nullptr;
@@ -168,7 +181,7 @@ void checkLogging(QQmlEngine &engine, Check check)
         roll->setProperty("value", -33.75);
         check("QML submits all three mounting angles", QMetaObject::invokeMethod(mount, "apply")
               && gimbal.mounting().azimuth() == 11.5 && gimbal.mounting().elevation() == 22.25
-              && gimbal.mounting().roll() == -33.75);
+              && gimbal.mounting().roll() == -33.75 && mountingSignal.count() == 2);
         check("QML emits exactly one formatted mounting success",
               textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1
               && textOf(mountingPanel.get()).endsWith(QStringLiteral("安装标定已设定：方位 11.50°，高度 22.25°，横滚 -33.75°")));
@@ -250,13 +263,13 @@ void checkLogging(QQmlEngine &engine, Check check)
             azimuth->setProperty("value", 45.0);
             check("QML mounting rejection leaves installed state unchanged", QMetaObject::invokeMethod(mount, "apply")
                   && gimbal.mounting().azimuth() == 11.5 && gimbal.mounting().elevation() == 22.25
-                  && gimbal.mounting().roll() == -33.75);
+                  && gimbal.mounting().roll() == -33.75 && mountingSignal.count() == 2);
             check("rejection logs once below QML without a false success",
                   textOf(mountingPanel.get()).count(QStringLiteral("设备正被占用，安装标定未写入")) == 1
                   && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1);
             gimbal.releaseLock(owner);
             check("mounting can be submitted again after lock release", QMetaObject::invokeMethod(mount, "apply")
-                  && gimbal.mounting().azimuth() == 45.0
+                  && gimbal.mounting().azimuth() == 45.0 && mountingSignal.count() == 3
                   && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 2);
             const auto successCount = [&] { return textOf(mountingPanel.get()).count(QStringLiteral("已下发：")); };
             check("direct C++ positioning and stop stay silent on success",

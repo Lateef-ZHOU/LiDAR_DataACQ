@@ -102,6 +102,7 @@ public:
     void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) Q_EMIT tiltSpeedChanged(); }
 
 Q_SIGNALS:
+    void mountingChanged() override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
@@ -131,7 +132,6 @@ private:
             return false;
         }
         slot = snapped;
-        Q_EMIT taskSettingChanged(); // 任务下单用本台当前速度（makeMoveCollector），任务页据此重算
         Q_EMIT logSource().logMessage(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
         return true;
     }
