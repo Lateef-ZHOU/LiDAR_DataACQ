@@ -17,7 +17,7 @@ public:
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("往返循环"); }
     [[nodiscard]] int beamCount() const noexcept override { return WindProfile::kBeams; }
     [[nodiscard]] QUrl viewQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SnakeTaskView.qml")); }
-    [[nodiscard]] QUrl planQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FourBeamTaskPlan.qml")); }
+    [[nodiscard]] QUrl planQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SnakeTaskPlan.qml")); }
     Q_INVOKABLE void setAzimuth(int index, double value)
     {
         if (plan_.setAzimuth(index, value)) angleChanged(QStringLiteral("世界方位角 %1").arg(index + 1), value);

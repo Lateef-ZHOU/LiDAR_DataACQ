@@ -245,3 +245,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device-lifecycle /W4 /WX 构建通过。生命周期测试 11.72 秒、task_sequences 56.39 秒，均通过。新增三类型在移动/采集等待中经族基销毁，检查解锁、未完成帧不消费与迟到消息安全；运行中更改角度/保存开关不改变本次快照。原有三种束序、同步与会话边界、竞争拒收、停止/重启、取消及失败保留已完成帧、QML 日志线程等回归通过。
 - sim-surface 重新构建零警告，Direct3D11 在线 135 项全部通过，stderr 仅有 PASS。真实任务页使用官邸提供的主区/计划区，任务自身为日志源；类型/设置隔离、十标签布局与切页保持、全部设备和 Workbench 生命周期检查通过。三张实际任务页截图已核对；之后仅修改公共时间提示文案与源码注释，由最终构建、lint 和主程序冒烟覆盖。
 - 当前维护及数字样机接口说明已同步，修改文档的本地链接与 git diff --check 通过。保持硬件协议、文件格式、锁/消费链和退出范围；没有真实多组硬件并行或长期运行验证。
+
+2026-10-20 计划页归属各官邸（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-plan-pages-2026-10-20/`。
+
+- FixedTaskPlan 移入 Fixed，FourBeamTaskPlan 拆成 Cycle/CycleTaskPlan 与 Snake/SnakeTaskPlan，各任务独立提供页面地址。两份四束输入页各自维护，原字段、绑定及布局逐字核对一致；删除共享页面和旧引用，维护约定同步此边界。
+- 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- sim-surface 重建零编译警告，Direct3D11 在线 135 项通过，stderr 仅 PASS；真实三种任务页加载、设置隔离、切页保持和全部设备页面回归通过，循环/蛇形实际页面截图已核对。源码只变页面归属及地址，没有改动协程或设备行为，本轮未重复运行协程/硬件专项。
