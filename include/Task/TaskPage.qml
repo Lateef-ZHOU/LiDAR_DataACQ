@@ -12,6 +12,7 @@ Item {
 
     required property url viewQml
     required property url planQml
+    readonly property var plan: planLoader.item
 
     // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
     // 窗口的 minimumWidth 读的就是它（Workbench.qml 逐页取 max）。**放在页面里而不是窗口里**：
@@ -26,11 +27,11 @@ Item {
 
         // ══ 主区：罗盘 | 计划表 + 运行 ══════════════════════════════════════
         Loader {
+            id: viewLoader
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: page.mainMinWidth
             Layout.margins: 12
-            Component.onCompleted: setSource(page.viewQml, { "task": page.task })
         }
 
         Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: palette.mid }
@@ -83,8 +84,10 @@ Item {
             }
 
             Loader {
+                id: planLoader
                 Layout.fillWidth: true
                 Component.onCompleted: setSource(page.planQml, { "task": page.task })
+                onLoaded: viewLoader.setSource(page.viewQml, { "task": page.task, "plan": item })
             }
 
             // ── 落盘：值与动作归 TaskBase，本页直接呈现本地保存设置 ──
@@ -142,7 +145,11 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    Button { Layout.fillWidth: true; text: qsTr("开始"); onClicked: page.task.start() }
+                    Button {
+                        Layout.fillWidth: true; text: qsTr("开始")
+                        enabled: planLoader.status === Loader.Ready
+                        onClicked: page.task.start(page.plan.azimuths, page.plan.elevation)
+                    }
                     Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: page.task.stop() }
                 }
 

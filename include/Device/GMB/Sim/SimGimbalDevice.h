@@ -37,6 +37,7 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
+    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
     ~SimGimbalDevice() override { PreDestruction(); }
 
@@ -68,6 +69,12 @@ Q_SIGNALS:
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
+
+public:
+    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
+    {
+        return GMBDevice::worldAngles(azimuth, elevation);
+    }
 
 public Q_SLOTS:
     // 连接 = 起一台虚拟电机。已在跑则 open 返假（Handle::start 的门卫），记一条。

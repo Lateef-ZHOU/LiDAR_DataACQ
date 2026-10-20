@@ -54,12 +54,16 @@ void checkLogging(QQmlEngine &engine, Check check)
     task.stop();
     check("TaskBase signal reaches both task panels exactly once", textOf(panel.get()).count(QStringLiteral("没有在跑的任务")) == 1
         && textOf(taskView.get()).count(QStringLiteral("没有在跑的任务")) == 1);
-    task.start();
+    task.start({0.0}, 60.0);
     check("task page validation logs through TaskBase", textOf(taskView.get()).endsWith(QStringLiteral("没有可选的云台")));
     task.setProperty("save", true);
     check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选"))
         && textOf(taskView.get()).endsWith(QStringLiteral("保存数据到本地：已勾选")));
-    task.setProperty("elevation", 42.0);
+    bool angleEdited = false;
+    for (auto *child : taskView->findChildren<QObject *>())
+        if (child->property("azimuths").isValid() && child->property("task").value<QObject *>() == &task)
+            angleEdited = QMetaObject::invokeMethod(child, "setElevation", Q_ARG(double, 42.0));
+    check("QML plan edits world elevation", angleEdited);
     task.setProperty("settle", task.property("settle").toInt() + 1);
     task.setProperty("accum", task.property("accum").toInt() + 1);
     task.setProperty("saveDir", QUrl(QStringLiteral("https://example.invalid/")));

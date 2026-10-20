@@ -71,6 +71,7 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
+    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
     ~McztDevice() override { PreDestruction(); }
@@ -220,6 +221,12 @@ private:
     // ════════════════════════════════════════════════════════════════════════════
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽（McztControl.qml 与族层的
 // GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
+public:
+    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
+    {
+        return GMBDevice::worldAngles(azimuth, elevation);
+    }
+
 public Q_SLOTS:
     // 族级动作的转发槽（Q_OBJECT 不能模板化，实现在 GMBDevice，这里只把它们摆上 QML 的台面）。
     // 值全从界面当实参递进来（**不反摸**）。标定三个角一次进来，因为标定是一件事、三个角是它的

@@ -24,13 +24,17 @@
 
 ### 任务页与任务对象
 
-2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自保存波束参数、生成计划预览、实现一个独立 run 协程，并通过 viewQml()/planQml() 交出主区与计划区。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。Workbench 以 TaskBase 接口登记三个任务，不判断任务类型。
+2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自提供保存世界角输入的 QML 页面、实现一个独立 run 协程，并通过 viewQml()/planQml() 交出主区与计划区。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。Workbench 以 TaskBase 接口登记三个任务，不判断任务类型。
 
 任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 监听设备状态并排队确认协程已结束；Workbench 只读取各对象生成标签状态表。成员逆序先拆 QML，再拆三个任务，最后拆设备；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
-Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。BeamPlan<N> 是官邸私有的值成员，保存原始角度和派生预览；预览与运行快照共用 RunPlanDetail::layout。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 以只读 QObject 属性借出所选设备，QML 调用 worldAngles() 仅换算云台角，按型号公开的行程上下限标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+
+启动入口 start(worldAzimuths, worldElevation) 按值接收 QML 输入，检查束数/有限值；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
+
+Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。具体型号负责 makeMoveCollector；无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
 
 ### 一束数据怎样通过程序
 
@@ -48,7 +52,7 @@ Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。
 | `GMBDevice` / `DAQDevice` | 对外设备族接口、begin 验型、设置与 GUI 数据出口；DAQ 管理 worker 并触发 onConsume | 跨设备任务编排、拥有 QML 图表 |
 | `DeviceCoro` | 一组设备占用、异步等待与协程帧寿命 | 业务波束计划 |
 | `TaskBase` | 设备选取、保存设置、启停、协程持有、进度和日志 | 具体波束遍历规则 |
-| `FixedTask` / `CycleTask` / `SnakeTask` | 波束参数、预览、业务 QML、各自唯一 run 协程 | 解码采集卡帧 |
+| `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。**发送启动报文失败不等于逻辑启动失败**，现有设备层依靠看门狗重试，因此必须在 prepare 阶段拒绝的业务错误不能拖到句柄发送口。
 
@@ -70,7 +74,7 @@ Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。
 
 ### 锁与销毁
 
-`DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口按令牌校验；空令牌允许未被任务占用时的直接操作，并不创建实际占用。
+`DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
 `DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。Workbench 先销毁 QML 页面及图表、再销毁任务页和设备；设备先关闭句柄和 worker，之后才清理它们依赖的设备状态。
 
@@ -82,7 +86,7 @@ Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。
 
 **现行且历史已接受的边界**：第一次进入容差圈记起点，以后圈内样本更新末次时刻；中途出圈不清除起点。达到起止时长便可完成，因此不是“连续留在圈内这么久”。改成连续驻留属于行为变更，不能当无争议修复。
 
-当前任务相位是 Idle / Moving / Acquiring。定点只做逐束产物，循环按 `0→1→2→3` 重复，在 3 采集后触发风廓线计算并更新 sessionTime。计划的空目标原因是超出设备行程，不是几何反解无解。细节查 `Task/RunPlan.h` 与三个具体任务的 run 协程。
+当前任务相位是 Idle / Moving / Acquiring。定点只做逐束产物，循环按 `0→1→2→3` 重复，在 3 采集后触发风廓线计算并更新 sessionTime。计划的空目标原因是超出设备行程，不是几何反解无解。细节查三个具体任务的 run 协程与各型号 makeMoveCollector。
 
 **蛇形顺序（2026-10-20 用户澄清）**：先单独采集 0，不触发风廓线计算、不更新 sessionTime；随后循环执行 `1→2→3→2→1→0`，在循环内的 3 和 0 采集后分别触发风廓线计算、更新 sessionTime。转向时不重复采集端点。首个 0 属于循环前的准备段，应由顺序代码表达，不应为合并不同任务形状而在循环中维护 first、stride 等编排状态。
 

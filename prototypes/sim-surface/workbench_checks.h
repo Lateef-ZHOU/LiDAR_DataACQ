@@ -2,6 +2,7 @@
 #include "../surface_test_access.h"
 #include "Workbench/Workbench.h"
 #include <QMetaProperty>
+#include <QJSValue>
 #include <QQuickWindow>
 #include <QtTest/QTest>
 #include <algorithm>
@@ -33,15 +34,46 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     check("task pages own separate runtimes and logs",
           qobject_cast<FixedTask *>(tasks[0]) && qobject_cast<CycleTask *>(tasks[1]) && qobject_cast<SnakeTask *>(tasks[2]));
+    std::array<QQuickItem *, 3> plans{}, previews{};
+    for (auto *item : visualItems<QQuickItem>(window.contentItem()))
+        for (int i = 0; i < 3; ++i)
+            if (item->property("task").value<QObject *>() == tasks[i])
+            {
+                if (item->property("azimuths").isValid()) plans[i] = item;
+                if (item->property("preview").isValid()) previews[i] = item;
+            }
+    check("each task page owns QML input and preview objects", std::all_of(plans.begin(), plans.end(), [](auto *p) { return p; })
+          && std::all_of(previews.begin(), previews.end(), [](auto *p) { return p; }));
+    if (std::find(plans.begin(), plans.end(), nullptr) != plans.end()
+        || std::find(previews.begin(), previews.end(), nullptr) != previews.end()) return;
+    const auto anglesOf = [](QObject *plan) { return plan->property("azimuths").value<QList<double>>(); };
+    const auto previewOf = [&](int i) { return previews[i]->property("preview").value<QJSValue>().toVariant().toMap(); };
     tasks[0]->pickGimbal(2);
     tasks[0]->setCardPicked(3, true);
-    QMetaObject::invokeMethod(tasks[0], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 17.0));
+    QMetaObject::invokeMethod(plans[0], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 17.0));
     tasks[0]->setProperty("save", true);
     check("task selections and settings stay independent",
           !tasks[1]->property("cards").toList()[3].toMap()["picked"].toBool()
           && tasks[1]->property("gimbals").toList()[0].toMap()["picked"].toBool()
-          && tasks[1]->property("azimuths").toList()[0].toDouble() == 0.0 && !tasks[1]->property("save").toBool()
+          && anglesOf(plans[1])[0] == 0.0 && !tasks[1]->property("save").toBool()
           && !tasks[2]->property("save").toBool());
+    auto *gimbal = qobject_cast<SimGimbalDevice *>(tasks[0]->property("gimbal").value<QObject *>());
+    check("selected GMB is borrowed for QML preview", gimbal != nullptr);
+    if (gimbal)
+    {
+        const auto oldMount = gimbal->mounting();
+        check("QML preview starts with edited world azimuth", previewOf(0)["rows"].toList()[0].toMap()["worldAz"] == QStringLiteral("17.00°"));
+        check("preview mounting edit accepted", gimbal->setMounting(WorldModel(12, 0), {}));
+        check("mounting notification recomputes QML gimbal angles", previewOf(0)["rows"].toList()[0].toMap()["pan"] == QStringLiteral("5.00°"));
+        QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 42.0));
+        check("QML elevation edit refreshes table", previewOf(0)["rows"].toList()[0].toMap()["tilt"] == QStringLiteral("42.00°"));
+        check("preview mounting restored", gimbal->setMounting(oldMount, {}));
+        QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 60.0));
+    }
+    QMetaObject::invokeMethod(plans[1], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 270.0));
+    check("QML preview preserves input order without sorting", previewOf(1)["rows"].toList()[0].toMap()["worldAz"] == QStringLiteral("270.00°")
+          && previewOf(1)["order"].toList() == QVariantList({0, 1, 2, 3}));
+    QMetaObject::invokeMethod(plans[1], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 0.0));
     const auto cards = tasks[0]->property("cards").toList();
     check("same-name LidarQ cards retain distinct specification labels",
           cards[1].toMap()["name"] == cards[2].toMap()["name"]
@@ -134,7 +166,41 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("task page screenshot saved", window.grabWindow().save(output.filePath(QString("task-%1.png").arg(i))));
     }
     workbench.setCurrentPage(7);
-    check("returning to task preserves page settings", tasks[0]->property("azimuths").toList()[0].toDouble() == 17.0
+    check("returning to task preserves page settings", anglesOf(plans[0])[0] == 17.0
           && tasks[0]->property("cards").toList()[3].toMap()["picked"].toBool()
           && tasks[0]->property("save").toBool());
+    if (gimbal && sim)
+    {
+        sim->setMount(2);
+        gimbal->onConnect();
+        sim->onConnect();
+        check("task button test devices connect and report pose", QTest::qWaitFor([&] {
+            return gimbal->isOpen() && sim->isOpen() && gimbal->currentWorld().has_value();
+        }));
+        for (int i = 0; i < 3; ++i)
+        {
+            tasks[i]->pickGimbal(2);
+            tasks[i]->setCardPicked(3, true);
+            tasks[i]->setProperty("save", false);
+            workbench.setCurrentPage(7 + i);
+            QCoreApplication::processEvents();
+            QQuickItem *startButton = nullptr;
+            for (auto *item : visualItems<QQuickItem>(window.contentItem()))
+                if (item->property("text") == QStringLiteral("开始")
+                    && item->metaObject()->indexOfSignal("clicked()") >= 0)
+                    for (auto *parent = item->parentItem(); parent; parent = parent->parentItem())
+                        if (parent->property("task").value<QObject *>() == tasks[i])
+                        {
+                            startButton = item;
+                            break;
+                        }
+            check("production start button passes QML world angle list into coroutine", startButton
+                  && QMetaObject::invokeMethod(startButton, "clicked") && tasks[i]->running()
+                  && gimbal->isLocked() && sim->isLocked());
+            tasks[i]->stop();
+            check("QML-started task releases both devices", !tasks[i]->running() && !gimbal->isLocked() && !sim->isLocked());
+        }
+        sim->onDisconnect();
+        gimbal->close();
+    }
 }

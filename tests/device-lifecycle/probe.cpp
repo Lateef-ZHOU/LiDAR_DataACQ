@@ -557,7 +557,8 @@ public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit)), 1) { connectConsumer(this); }
     ~RoutingDAQ() override { PreDestruction(); }
-    bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
+    int prepares = 0;
+    bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { ++prepares; return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
     QUrl chartsQml() override { return {}; }
@@ -725,6 +726,38 @@ void partialGroupCompletion(int mode)
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
 
+// 族接口共用两个机制层谓词；离线设置只验令牌，发起运行还要求连接。
+void mountingLockChecks()
+{
+    SimGimbalDevice gimbal;
+    GMBDeviceBase &family = gimbal;
+    const DeviceBase &device = family.device();
+    const auto owner = std::make_shared<DeviceLock>();
+    const auto other = std::make_shared<DeviceLock>();
+    int changed = 0;
+    QObject::connect(&gimbal, &DeviceBase::taskSettingChanged, &gimbal, [&] { ++changed; });
+
+    require(device.lockMatches({}) && !device.canEngage({}), "offline lock levels conflated");
+    require(family.setMounting(WorldModel(10, 0), {}) && changed == 1, "offline mounting rejected");
+    gimbal.onConnect();
+    require(spinUntil([&] { return gimbal.isOpen(); }) && device.canEngage({}), "connected device cannot engage");
+    require(gimbal.tryLock(owner, "mounting test"), "mounting owner failed to lock");
+    require(device.lockMatches(owner) && device.canEngage(owner)
+            && !device.lockMatches(other) && !device.canEngage(other)
+            && !device.lockMatches({}) && !device.canEngage({}), "lock identity predicates disagree");
+    require(!family.setMounting(WorldModel(20, 0), {}) && !family.setMounting(WorldModel(20, 0), other)
+            && family.mounting().azimuth() == 10 && changed == 1, "unauthorized mounting changed state");
+    require(family.setMounting(WorldModel(30, 0), owner) && family.mounting().azimuth() == 30 && changed == 2,
+            "owner mounting rejected");
+    gimbal.releaseLock(owner);
+    require(device.lockMatches({}) && device.canEngage({})
+            && family.setMounting(WorldModel(40, 0), {}) && changed == 3, "mounting remained locked after release");
+    gimbal.close();
+    require(spinUntil([&] { return !gimbal.isOpen(); }) && device.lockMatches({}) && !device.canEngage({}),
+            "disconnect changed the lock-only rule");
+    qInfo("PASS: shared lockMatches/canEngage, offline mounting, owner/foreign/empty token checks");
+}
+
 // 三个固定任务页共享候选设备，各自拥有设置/运行/日志；设备锁仍负责互斥。
 void taskPageIsolation()
 {
@@ -739,26 +772,24 @@ void taskPageIsolation()
         page->addGimbal(gimbal);
         page->addCard(card);
         page->setCardPicked(0, true);
-        page->setProperty("elevation", 0.0);
     }
     require(static_cast<TaskBase *>(&fixed) != &cycle && static_cast<TaskBase *>(&cycle) != &snake,
             "task pages share a runtime/log source");
     fixed.setProperty("save", true);
-    fixed.setAzimuth(0, 12.0);
     require(!cycle.property("save").toBool() && !snake.property("save").toBool()
-            && cycle.property("azimuths").toList()[0].toDouble() == 0.0 && snake.property("azimuths").toList()[0].toDouble() == 0.0,
+            && cycle.metaObject()->indexOfProperty("azimuths") == -1 && snake.metaObject()->indexOfProperty("elevation") == -1,
             "task page settings leaked to another page");
     gimbal.onConnect();
     require(card.open({state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
-        owner->start();
+        owner->start(QList<double>(owner->beamCount(), 0.0), 0.0);
         require(owner->running() && gimbal.holder() == owner->displayName() && card.holder() == owner->displayName(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {
             if (peer == owner) continue;
-            peer->start();
+            peer->start(QList<double>(peer->beamCount(), 0.0), 0.0);
             require(!peer->running() && owner->running(), "page conflict disrupted existing task");
             peer->stop();
             require(owner->running(), "stopping an idle page canceled another page");
@@ -766,6 +797,33 @@ void taskPageIsolation()
         owner->stop();
         require(!owner->running() && !card.isLocked() && !gimbal.isLocked(), "page stop did not release devices");
     }
+}
+
+// 最后一束超行程也必须在任何设备发令前拒绝，不得先采前面的有效束。
+void taskPreflight()
+{
+    SimGimbalDevice gimbal;
+    auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
+    RoutingDAQ card(std::make_shared<ConsumeAudit>());
+    FixedTask fixed; CycleTask cycle; SnakeTask snake;
+    require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
+    require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2))
+            && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2)),
+            "preflight fixture does not straddle physical travel");
+    gimbal.onConnect();
+    require(card.open({receive}) && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "preflight devices offline");
+    for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
+    {
+        task->addGimbal(gimbal); task->addCard(card); task->setCardPicked(0, true);
+        QList<double> world(task->beamCount(), 180.0);
+        world.back() = 0.0;
+        require(!task->start(world, 10.0) && !task->running() && !gimbal.isLocked() && !card.isLocked(),
+                "out-of-travel task was not rejected before running");
+        require(card.prepares == 0 && receive->starts == 0, "preflight dispatched acquisition before checking all beams");
+        require(!task->start({}, 10.0) && !task->start(world, std::numeric_limits<double>::quiet_NaN()),
+                "malformed world angle request was accepted");
+    }
+    qInfo("PASS: every coroutine preflights all world targets and releases locks on rejection");
 }
 
 // 经族基指针销毁具体任务，移动/采集两种挂起点都必须在成员拆除前退回并放锁。
@@ -778,12 +836,11 @@ void taskDestruction(bool acquiring)
     RoutingDAQ card(audit);
     auto concrete = std::make_unique<Task>();
     concrete->addGimbal(gimbal); concrete->addCard(card); concrete->setCardPicked(0, true);
-    concrete->setProperty("elevation", 0.0);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.onConnect();
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
             "destruction test devices not connected");
-    require(task->start() && task->running(), "destruction test did not start");
+    require(task->start(QList<double>(task->beamCount(), 0.0), 0.0) && task->running(), "destruction test did not start");
     if (acquiring)
         require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
     QPointer<TaskBase> weak(task.get());
@@ -802,12 +859,12 @@ void acquisitionTaskContext()
     RoutingDAQ card(audit);
     FixedTask task;
     task.addGimbal(gimbal); task.addCard(card); task.setCardPicked(0, true);
-    task.setProperty("elevation", 0.0); task.setProperty("accum", 1); task.setProperty("save", true);
+    task.setProperty("accum", 1); task.setProperty("save", true);
     card.setObjectName("RoutingCard");
     gimbal.onConnect();
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::onConsume, &task, [&](const auto &) { task.stop(); });
-    require(task.start(), "real TaskBase rejected valid plan");
+    require(task.start({0.0}, 0.0), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
@@ -849,20 +906,21 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     {
         item->addGimbal(gimbal); item->addCard(a); item->addCard(b);
         item->setCardPicked(0, true); item->setCardPicked(1, true);
-        item->setProperty("elevation", 0.0); item->setProperty("accum", 1);
-        for (int i = 0; i < item->beamCount(); ++i) item->setAzimuth(i, i);
+        item->setProperty("accum", 1);
     }
     task.setProperty("save", true);
-    const auto start = [&] { return task.start(); };
+    require(gimbal.setMounting(WorldModel(30, 0), {}), "sequence mounting setup failed");
+    QList<double> worldAzimuths;
+    for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
+    double worldElevation = 0.0;
+    const auto start = [&] { return task.start(worldAzimuths, worldElevation); };
     require(start() && a.isLocked(), "sequence start failed");
-    require(!contender.start() && !contender.running(), "competing task acquired occupied devices");
+    require(!contender.start(worldAzimuths, worldElevation) && !contender.running(), "competing task acquired occupied devices");
     require(task.running() && a.isLocked(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
-    task.setAzimuth(0, 17.0);
-    task.setProperty("elevation", 5.0);
+    worldAzimuths[0] = 47.0;
+    worldElevation = 5.0;
     task.setProperty("save", false);
-    require(task.property("azimuths").toList()[0].toDouble() == 17.0
-            && task.property("elevation").toDouble() == 5.0, "concrete plan did not accept preview edits");
     QString session = task.startedAt().toString("yyyyMMdd_HHmmss");
     QString nextSessionMin, nextSessionMax;
     for (std::size_t i = 0; i < expected.size(); ++i)
@@ -913,8 +971,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     // 同一对象重启必须重新从 0 开始，初始 0 不同步；A 已完成但 GUI 未收报时取消/失败仍需消费。
     moved.clear(); acquired.clear(); delivered.clear();
     lastPhase.clear(); lastBeam = -2; lastCount = -1;
-    task.setAzimuth(0, 0.0);
-    task.setProperty("elevation", 0.0);
+    worldAzimuths[0] = 30.0;
+    worldElevation = 0.0;
     task.setProperty("save", true);
     const int startsA = sa->starts, startsB = sb->starts;
     require(start(), "restart after stop failed");
@@ -966,6 +1024,8 @@ int main(int argc, char **argv)
     liveDevices();
     queuedCompletionDestruction();
     sourceTypeChecks();
+    mountingLockChecks();
+    taskPreflight();
     taskPageIsolation();
     for (const bool acquiring : {false, true})
     {

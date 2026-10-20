@@ -118,13 +118,7 @@ public:
     // （见 Device::onConnectionChanged 与 PreDestruction），走静默的 dropLock。
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
-protected:
-    // 仅供继承链逐层清理；外部通过虚析构进入末端的私有预析构。
-    virtual void PreDestruction() noexcept { dropLock(); }
-
-    // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
-    void dropLock() noexcept;
-
+    // [主] 两级只读鉴权，族接口经 device() 共用，不为每个操作另造 canXXX 转发。
     // 锁谓词：**空闲，或出示的正是槽里那一枚**（一次指针比较）。
     // 空来者（"我不持锁"）对空闲槽恒过、对被占的槽恒拒——两条都由这一行直接给出。
     [[nodiscard]] bool lockMatches(const std::shared_ptr<const DeviceLock> &p) const noexcept
@@ -136,6 +130,13 @@ protected:
     {
         return lockMatches(p) && isOpen();
     }
+
+protected:
+    // 仅供继承链逐层清理；外部通过虚析构进入末端的私有预析构。
+    virtual void PreDestruction() noexcept { dropLock(); }
+
+    // [主] 摘锁 + 摇铃，**不喊**。releaseLock 的身子，另两个调用者要自己决定喊什么 / 喊不喊。
+    void dropLock() noexcept;
 
 private:
 

@@ -74,6 +74,7 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
+    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
     ~SqafDevice() override { PreDestruction(); }
@@ -254,6 +255,12 @@ private:
     // **动作对 QML 公开**：那几份 .qml 直接按名调这些槽（SqafConnection.qml / SqafControl.qml
     // 与族层的 GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
     // ════════════════════════════════════════════════════════════════════════════
+public:
+    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
+    {
+        return GMBDevice::worldAngles(azimuth, elevation);
+    }
+
 public Q_SLOTS:
     void onSerialConnect()
     {

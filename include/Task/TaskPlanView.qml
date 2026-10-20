@@ -7,6 +7,50 @@ import QtQuick.Layouts
 RowLayout {
     id: page
     required property var task
+    required property var plan
+    readonly property var gimbal: task.gimbal
+    property var preview: ({ reachable: [], order: [], rows: [], hint: "", slipRing: false })
+
+    function refreshPreview(): void {
+        const reachable = [], order = [], rows = []
+        let valid = true
+        const slipRing = gimbal ? gimbal.slipRing : false
+        if (gimbal) {
+            for (let i = 0; i < plan.azimuths.length; ++i) {
+                const az = plan.azimuths[i], el = plan.elevation
+                const pose = gimbal.worldAngles(az, el)
+                const reach = Number.isFinite(az) && Number.isFinite(el)
+                    && pose.pan >= gimbal.panMin && pose.pan <= gimbal.panMax
+                    && pose.tilt >= gimbal.tiltMin && pose.tilt <= gimbal.tiltMax
+                reachable.push(reach)
+                valid = valid && reach
+                rows.push({ step: "", worldAz: az.toFixed(2) + "°", worldEl: el.toFixed(2) + "°",
+                    pan: pose.pan.toFixed(2) + "°" + (reach ? "" : qsTr("（超行程）")),
+                    tilt: pose.tilt.toFixed(2) + "°" })
+            }
+            for (let i = 0; i < rows.length; ++i) {
+                rows[i].step = valid ? String(i + 1) : "—"
+                if (valid) order.push(i)
+            }
+        }
+        const hint = !gimbal ? qsTr("没有可选的云台")
+            : !valid ? qsTr("有束够不着（×）：计划无效，开始会被拒绝。")
+            : slipRing ? qsTr("数字 = 行进顺序（即输入顺序）。本云台有滑环，可一直同向转，轮末跨零续转即可。")
+            : qsTr("数字 = 行进顺序（即输入顺序）。本云台无滑环，请参照表中云台水平角人工排成单调。")
+        preview = { reachable: reachable, order: order, rows: rows, hint: hint, slipRing: slipRing }
+    }
+    onGimbalChanged: refreshPreview()
+    Component.onCompleted: refreshPreview()
+    Connections {
+        target: page.plan
+        function onAzimuthsChanged(): void { page.refreshPreview() }
+        function onElevationChanged(): void { page.refreshPreview() }
+    }
+    Connections {
+        target: page.gimbal
+        function onTaskSettingChanged(): void { page.refreshPreview() }
+    }
+
     required property int pathStyle
     Layout.fillWidth: true
     Layout.fillHeight: true
@@ -27,12 +71,12 @@ RowLayout {
             Layout.fillHeight: true
             Layout.minimumHeight: 300
 
-            azimuths: page.task.azimuths
-            elevation: page.task.elevation
-            reachable: page.task.preview.reachable
-            order: page.task.preview.order
+            azimuths: page.plan.azimuths
+            elevation: page.plan.elevation
+            reachable: page.preview.reachable
+            order: page.preview.order
             pathStyle: page.pathStyle
-            slipRing: page.task.preview.slipRing
+            slipRing: page.preview.slipRing
             current: page.task.currentBeam
 
             gridColor: palette.midlight
@@ -46,7 +90,7 @@ RowLayout {
 
         Label {
             Layout.fillWidth: true
-            text: page.task.preview.hint
+            text: page.preview.hint
             wrapMode: Text.Wrap
             Layout.preferredWidth: 1 // 换行文字的 implicitWidth 是「整段不折行」的宽度，会顶爆列宽
             color: palette.placeholderText
@@ -61,7 +105,7 @@ RowLayout {
 
         Label { text: qsTr("计划表"); font.bold: true }
 
-        // 计划表：一行表头 + 每束一行。**五列等宽**，文字由 C++ 排好。
+        // 计划表：一行表头 + 每束一行。**五列等宽**，文字由本页按当前世界角和安装标定生成。
         // 四行的表用不上 TableView 那套（列宽同步、滚动、选择模型全用不着）。
         Rectangle {
             Layout.fillWidth: true
@@ -101,7 +145,7 @@ RowLayout {
                 }
 
                 Repeater {
-                    model: page.task.preview.rows
+                    model: page.preview.rows
                     delegate: Rectangle {
                         id: beamRow
                         required property int index

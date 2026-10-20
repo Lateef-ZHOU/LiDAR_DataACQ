@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -17,7 +18,7 @@
 #include "Device/Base/DeviceCoro.h"
 #include "Device/DAQ/AcqSaver.h"
 #include "Device/DAQ/DAQDevice.h"
-#include "Task/RunPlan.h"
+#include "Device/GMB/GMBDevice.h"
 
 // 任务族基：选择、保存、启停、日志和运行状态归这里；计划与协程由具体任务实现。
 // QML 直接使用本对象，不另持页面控制器或第二个任务对象。
@@ -36,6 +37,7 @@ class TaskBase : public QObject
     Q_PROPERTY(int accumMax READ accumMax NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
+    Q_PROPERTY(QObject *gimbal READ gimbalObject NOTIFY devicesChanged)
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY runChanged)
     Q_PROPERTY(QString phaseText READ phaseText NOTIFY runChanged)
@@ -60,10 +62,8 @@ public:
     {
         gimbals_.emplace_back(gmb);
         if (gimbalIndex_ < 0) gimbalIndex_ = 0;
-        connect(&gmb.device(), &DeviceBase::taskSettingChanged, this, [this] { refreshPlan(); });
         connect(&gmb.device(), &DeviceBase::statusChanged, this, &TaskBase::refreshRunState, Qt::QueuedConnection);
         Q_EMIT devicesChanged();
-        refreshPlan();
     }
     void addCard(DAQDeviceBase &card)
     {
@@ -77,7 +77,7 @@ public:
     [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
 
 public Q_SLOTS:
-    bool start()
+    bool start(QList<double> worldAzimuths, const double worldElevation)
     {
         if (running()) { Q_EMIT logMessage(QStringLiteral("任务正在进行中")); return false; }
         auto *gmb = selectedGimbal();
@@ -92,10 +92,10 @@ public Q_SLOTS:
                 scope << device.displayName() + QStringLiteral(" · ") + device.subtitle();
             }
         if (picked.empty()) { Q_EMIT logMessage(QStringLiteral("至少选一张采集卡")); return false; }
-        auto plan = buildPlan(*gmb, std::chrono::seconds(settle_));
-        if (!plan.valid())
+        if (worldAzimuths.size() != beamCount() || !std::isfinite(worldElevation)
+            || !std::all_of(worldAzimuths.cbegin(), worldAzimuths.cend(), [](double az) { return std::isfinite(az); }))
         {
-            Q_EMIT logMessage(QStringLiteral("计划无效：有束超出云台行程，已拒绝开始"));
+            Q_EMIT logMessage(QStringLiteral("世界角参数无效：束数不符或角度不是有限数"));
             return false;
         }
         std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->device()};
@@ -106,7 +106,8 @@ public Q_SLOTS:
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
-        coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(plan), accum_, saveRoot)));
+        coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(worldAzimuths),
+                                      worldElevation, accum_, std::chrono::seconds(settle_), saveRoot)));
         starting_ = false;
         const bool acquired = coro_->locked();
         refreshRunState();
@@ -124,7 +125,6 @@ public Q_SLOTS:
         if (index < 0 || index >= static_cast<int>(gimbals_.size()) || index == gimbalIndex_) return;
         gimbalIndex_ = index;
         Q_EMIT devicesChanged();
-        refreshPlan();
     }
     void setCardPicked(const int index, const bool picked)
     {
@@ -140,32 +140,31 @@ Q_SIGNALS:
     void saveDirChanged();
     void settleChanged();
     void accumChanged();
-    void planChanged();
     void runChanged();
 
 protected:
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
-    virtual void refreshPlan() = 0;
-    [[nodiscard]] virtual RunPlan buildPlan(GMBDeviceBase &, std::chrono::milliseconds) const = 0;
-    virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, RunPlan, int, std::optional<QDir>) = 0;
+    virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
+                          std::chrono::milliseconds, std::optional<QDir>) = 0;
 
+private:
     [[nodiscard]] GMBDeviceBase *selectedGimbal() const
     {
         return gimbalIndex_ < 0 ? nullptr : &gimbals_[gimbalIndex_].get();
     }
-    [[nodiscard]] std::chrono::milliseconds holdTime() const { return std::chrono::seconds(settle_); }
+    [[nodiscard]] QObject *gimbalObject() const
+    {
+        const auto gmb = selectedGimbal();
+        return gmb ? &gmb->device() : nullptr;
+    }
+
+protected:
     // 不发业务状态通知，不调用虚函数；末端析构在自己的成员拆除前调用。
     void cancelRun() noexcept { coro_.reset(); }
     [[nodiscard]] QDateTime beginSession() { return startedAt_ = QDateTime::currentDateTime(); }
     void completeBeam() noexcept { ++delivered_; }
-    void angleChanged(const QString &name, const double value)
-    {
-        Q_EMIT logMessage(name + QStringLiteral("：") + QString::number(value, 'f', 2) + QStringLiteral("°"));
-        refreshPlan();
-    }
     [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::shared_ptr<const DeviceLock> &lock)
     {
-        if (!lock) { Q_EMIT logMessage(QStringLiteral("云台 / 采集卡 已被占用或未连接")); return false; }
         for (DAQDeviceBase &card : cards)
             if (!card.prepare(accumSec, lock))
             {
@@ -177,9 +176,8 @@ protected:
     }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBDeviceBase> moveTo(const std::shared_ptr<DeviceLock> &lock,
-        GMBDeviceBase &gmb, const RunPlan &plan, const int beam)
+        GMBDeviceBase &gmb, const std::shared_ptr<const GMBCollector> &collector, const int beam)
     {
-        const auto &collector = plan[beam];
         const auto target = collector->target();
         step(beam, Phase::Moving,
              QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
@@ -263,7 +261,6 @@ private:
         settle_ = value;
         Q_EMIT settleChanged();
         Q_EMIT logMessage(QStringLiteral("停稳等待：%1 s").arg(value));
-        refreshPlan();
     }
     [[nodiscard]] int accum() const { return accum_; }
     [[nodiscard]] int accumMin() const

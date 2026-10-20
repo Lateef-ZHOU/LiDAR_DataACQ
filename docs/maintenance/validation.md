@@ -270,3 +270,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - SaveSection.qml 仅有 TaskPage 一个调用者，直接将本地保存开关、目录选择和说明并入 TaskPage.qml，删除独立文件与转交 task 的接线。值与动作仍归 TaskBase，C++、保存路径和格式均未改动。
 - 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - sim-surface 重建零编译警告，Direct3D11 在线 179 项全部通过，stderr 仅有 PASS；覆盖真实任务页加载、保存设置与日志、各页设置独立和切页保持。实际单轴页截图确认落盘分区显示正常。未新增重复测试，本轮未重复协程或硬件专项。
+
+
+2026-10-20 世界角计划移入 QML、协程保留 Collector 请求/结果链（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-plan-lock-2026-10-20/`。
+
+- 删除 BeamPlan/RunPlan 及 C++ 角度/预览缓存。各官邸 QML 持输入，查询所选 GMB 的纯角度转换并监听标定变化；三个协程按输入顺序生成 Collector，验完全部目标才 prepare/移动。保留等待器、begin 入口验型、实际位形回读、DAQContext、取消和消费链。删除 canWriteMounting，共用 lockMatches/canEngage 两级校验。
+- 主工程 Release 清理整编及最后 QML 增量核对 /W4 零编译警告；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。配置阶段 Qt 可选 TaskTree 缺包提示不属于编译警告。
+- device_lifecycle 11.91 秒、task_sequences 55.36 秒均通过。覆盖两级锁谓词、离线标定及持有者/异令牌/空令牌、全部任务最后一束超行程时不提前 prepare、错误束数/非有限角拒绝、非零安装角下世界目标与实测结果换算、运行输入快照、三种完整顺序和 sessionTime/sync 边界、取消/失败保留完成卡。
+- sim-surface 最终重建零编译警告，Direct3D11 在线 195 项全部通过，stderr 仅 PASS。覆盖 QML 输入/预览独立、修改方位/高度/安装角后重算、输入顺序保留、三个生产开始按钮传入世界角列表并启动/停止对应协程，以及原有数据/保存/图表/日志/页面回归。循环任务截图已核对。按钮测试先修正内部文字项误选，再以目标任务页定位按钮，并等虚拟云台有效位形回报后启动；没有改变生产 prepare 的未回报拒收规则。
+- 此目录早期无 final 前缀的构建/设备验证仅覆盖验锁调整，不作为完整改造的通过依据。删除头文件后曾因专项构建缓存仍列旧头而失败，重新配置后构建及测试通过。未改协议、保存格式或硬件行为，未做实机测试。

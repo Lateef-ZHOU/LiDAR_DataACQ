@@ -63,3 +63,6 @@
 
 
 2026-10-20 Task 分层回归：Direct3D11 在线 135 项全部通过，重新构建零警告，stderr 仅有 PASS。真实 TaskPage.qml 直接使用 FixedTask / CycleTask / SnakeTask，并加载各官邸提供的主区和计划区；日志直接监听任务自身的 TaskBase::logMessage。检查族接口提供的页面地址、三种实际类型、旧 shape/logSource 接口删除、设置与日志独立、十标签布局及切页保留，三张实际任务页截图已核对；全部设备图表、共享数据、保存与 Workbench 生命周期回归保持。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-layers-2026-10-20/sim-surface/`。之后仅调整公共时间提示文案和源码注释，最终主程序构建/lint/冒烟另见维护操作；硬件并行未测。
+
+
+2026-10-20 世界角计划与 Collector 边界回归：Direct3D11 在线 195 项全部通过。真实官邸 QML 持世界角输入，修改方位、高度或云台安装标定均刷新计划表；保持输入顺序，无 C++ 计划缓存。三个任务页的开始按钮经实际 QML 列表传入 C++ 协程，连接并收到有效位形回报后启动，停止均释放云台和卡。既有图表、保存、日志、十标签和页面寿命检查保持通过。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-plan-lock-2026-10-20/sim-surface/`；完整移动/采集顺序及实际位形传递由 device-lifecycle 的 task_sequences 单独验证。

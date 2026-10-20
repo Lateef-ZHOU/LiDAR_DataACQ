@@ -58,8 +58,8 @@
 //      · hasSlipRing —— 方位轴有没有滑环（机械事实，官邸答）。
 //
 // **几何换算住本类**（用户定：层次更准）：`mounting_` 私有持有，`gimbalOf`（反解）/ `worldOf`
-// （正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT。setMounting 要验锁，而锁谓词是
-// DeviceBase 的 protected、旁挂的族基够不着，故只留一个私有纯虚 `canWriteMounting` 交模板层兑现。
+// （正向）/ `setMounting` 都是非虚的族级实现——它们不碰 HandleT。
+// setMounting 经 device().lockMatches 验锁，与其他设置写口共用机制层谓词。
 //
 // **收集器是收集器，位形是位形**（用户定）：族口里没有"收斗、在里面取位形"的混合口——
 // `collectorFor` 收位形，从斗取位形（`measured()` / `target()`）是调用方的事；
@@ -118,7 +118,7 @@ public:
     // 空令牌 = "我不持锁"：云台空闲时照样写得进（没有 run 依赖它），有人持锁时一律拒。
     [[nodiscard]] bool setMounting(const WorldModel &zeroPose, const std::shared_ptr<const DeviceLock> &lock)
     {
-        if (!canWriteMounting(lock))
+        if (!device().lockMatches(lock))
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
         mounting_ = zeroPose;
         Q_EMIT device().taskSettingChanged(); // 任务页据此重算计划预览
@@ -160,7 +160,8 @@ public:
     // 不在设备上另开一口。
     // **收位形**：世界角 → 位形归族基 gimbalOf，调用方先换，再造斗。
     // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批
-    // 判败 → 协程报失败，是响的。建表方要**在东西动起来之前**就知道：逐个造斗，任一为空即计划无效。
+    // 判败 → 协程报失败。任务协程在设备发令前逐个造斗，任一为空即拒绝启动；
+    // QML 的计划表只做角度换算和行程预览，不调用本工厂。
     // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
@@ -202,10 +203,6 @@ protected:
     ~GMBDeviceBase() = default;
 
 private:
-    // 安装标定写口的验锁（NVI 可变点，族模板层一行兑现）：锁谓词 `lockMatches` 是 DeviceBase 的 protected，
-    // 族基旁挂在链外够不着——数据住本类，只把"锁对不对"这一问交给链上的派生。
-    [[nodiscard]] virtual bool canWriteMounting(const std::shared_ptr<const DeviceLock> &lock) const = 0;
-
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
 };
@@ -257,15 +254,6 @@ public:
     {
         return this->makeMoveCollector(target, hold);
     }
-
-private:
-    // 安装标定写口的验锁：锁谓词是机制层的 protected，本层是它的派生，够得着（数据与写口在族基）。
-    [[nodiscard]] bool canWriteMounting(const std::shared_ptr<const DeviceLock> &lock) const final
-    {
-        return this->lockMatches(lock);
-    }
-
-public:
 
     // 族请求在入口核对型号，内部启动/重试均持具体 Collector。
     [[nodiscard]] bool begin(const std::shared_ptr<const GMBCollector> &proto,
@@ -325,6 +313,13 @@ public:
     [[nodiscard]] double panMax() const noexcept { return panMax_; }
     [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
     [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
+
+    // QML 预览只换算角度；Collector 由协程按运行参数生成。
+    [[nodiscard]] QVariantMap worldAngles(const double azimuth, const double elevation) const
+    {
+        const auto pose = this->gimbalOf(WorldModel(azimuth, elevation));
+        return {{"pan", pose.pan()}, {"tilt", pose.tilt()}};
+    }
 
     // ── 族级动作：**直发，不造斗、不拿锁、不等到位**（与设备页其余动作同规矩）──────────────
     // 验锁统一在机制层 `Device::send`（canEngage）：被任务占着一律拒并记日志。

@@ -161,7 +161,7 @@ public:
     {
         if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
             return;
-        if (isLocked())
+        if (!lockMatches({}))
         {
             Q_EMIT logSource().logMessage(QStringLiteral("设备正被「%1」占用，不能换云台").arg(holder()));
             return;
