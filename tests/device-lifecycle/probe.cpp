@@ -37,6 +37,7 @@ struct ProbeState
     bool waitData = false;
     bool repeatData = false;
     QByteArray payload{"frame"};
+    RxTime at{};
     bool delayOpen = false;
     bool reconnect = false;
 };
@@ -73,7 +74,7 @@ private:
         {
             if (state->waitData) acquire(state->allowData);
             if (state->repeatData && state->breaking.available() != 0) break;
-            sink(conn, state->payload, {});
+            sink(conn, state->payload, state->at);
             state->afterData.release();
             if (state->reconnect)
             {
@@ -187,7 +188,7 @@ private:
     bool issueStop() override { return false; }
     QUrl connectionQml() const override { return {}; }
     QUrl controlQml() const override { return {}; }
-    void anglesReady(double, double, double, double, double) override {}
+    void anglesReady(RxTime, double, double, double, double) override {}
 };
 static_assert(std::is_abstract_v<MissingDecode>);
 
@@ -195,6 +196,9 @@ class WithDecode final : public MissingDecode
 {
 public:
     using MissingDecode::MissingDecode;
+    RxTime receivedAt{};
+    QThread *receiverThread = nullptr;
+    int published = 0;
     ~WithDecode() override { PreDestruction(); }
 private:
     void PreDestruction() noexcept final
@@ -203,7 +207,13 @@ private:
         stopForDestruction();
         MissingDecode::PreDestruction();
     }
-    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return {}; }
+    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return PanTiltModel(10, 20); }
+    void anglesReady(RxTime at, double, double, double, double) override
+    {
+        receivedAt = at;
+        receiverThread = QThread::currentThread();
+        ++published;
+    }
 };
 
 class NonFinal : public MissingStream
@@ -423,7 +433,7 @@ void repeatedConnect()
 {
     int angles = 0;
     auto gimbal = std::make_unique<SimGimbalDevice>();
-    QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, gimbal.get(), [&](double, double, double, double, double) { ++angles; });
+    QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, gimbal.get(), [&](RxTime, double, double, double, double) { ++angles; });
     for (int i = 0; i < 5; ++i)
     {
         const int before = angles;
@@ -440,6 +450,22 @@ void repeatedConnect()
     const int before = angles;
     QCoreApplication::processEvents();
     require(angles == before, "queued pose published after shutdown");
+}
+
+void queuedArrivalTime()
+{
+    WithDecode gimbal(0, 360, 0, 90);
+    const RxTime expected = std::chrono::system_clock::from_time_t(1'700'000'000)
+                            + std::chrono::microseconds(123456) + RxTime::duration(1);
+    auto source = std::make_shared<ProbeState>();
+    source->at = expected;
+    require(gimbal.open({source}), "timestamp probe did not open");
+    acquire(source->afterData); // Handle → Device → GMB 投递完成，主线程尚未处理队列。
+    source->at += std::chrono::hours(24);
+    require(gimbal.published == 0, "pose published before the GUI event queue ran");
+    require(spinUntil([&] { return gimbal.published == 1; }), "queued pose was not published");
+    require(gimbal.receivedAt == expected, "queued arrival time changed or lost precision");
+    require(gimbal.receiverThread == QThread::currentThread(), "pose was not published on the GUI thread");
 }
 
 void workerShutdown()
@@ -1061,6 +1087,7 @@ int main(int argc, char **argv)
         reconnectShutdown();
     }
     qmlThreadLogging();
+    queuedArrivalTime();
     repeatedConnect();
     workerShutdown();
     liveDevices();

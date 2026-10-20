@@ -57,7 +57,7 @@ Section {
     Connections {
         target: root.device
         function onMountingChanged(pose) { mount.load(pose) }
-        function onAnglesReady(t, p, ti, az, el) {
+        function onAnglesReady(at, p, ti, az, el) {
             pan.text = root.fmt(p)
             tilt.text = root.fmt(ti)
             azimuth.text = root.fmt(az)

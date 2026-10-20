@@ -4,6 +4,7 @@
 #include "Chart/WindBarbItem.h"
 #include <QPointer>
 #include <QSignalSpy>
+#include <QJSValue>
 #include <QQmlComponent>
 #include <QtTest/QTest>
 
@@ -20,10 +21,12 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     WindBarbItem nativeBarb(qmlBarb->configuration());
     nativeAngle.setSize(qmlAngle->size());
     nativeBarb.setSize(qmlBarb->size());
-    const double configTime = QDateTime::currentMSecsSinceEpoch() / 1000.0 + 10;
+    const RxTime configAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())
+                            + std::chrono::seconds(10);
+    const double configTime = std::chrono::duration<double>(configAt.time_since_epoch()).count();
     for (int k = 0; k < 7; ++k) {
-        nativeAngle.append(configTime + k * 3, k, k, k, k);
-        qmlAngle->append(configTime + k * 3, k, k, k, k);
+        nativeAngle.append(configAt + std::chrono::seconds(k * 3), k, k, k, k);
+        qmlAngle->append(configAt + std::chrono::seconds(k * 3), k, k, k, k);
         const QVector<double> heights{1000.0 - k * 100, 1001.0 - k * 100};
         nativeBarb.appendColumn(configTime + k * 3, heights, {10, 10}, {270, 270});
         qmlBarb->appendColumn(configTime + k * 3, heights, {10, 10}, {270, 270});
@@ -92,8 +95,10 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     angle->setParentItem(window.contentItem());
     angle->setSize(QSizeF(800, 400));
     angle->setVisible(false);
-    const double time = QDateTime::currentMSecsSinceEpoch() / 1000.0 + 10;
-    for (int k = 0; k < 3; ++k) Q_EMIT gimbal.anglesReady(time + k, 10 + k, 20 + k, 30 + k, 40 + k);
+    const RxTime at = configAt + std::chrono::microseconds(123456) + RxTime::duration(1);
+    const double time = std::chrono::duration<double>(at.time_since_epoch()).count();
+    for (int k = 0; k < 3; ++k)
+        Q_EMIT gimbal.anglesReady(at + std::chrono::seconds(k), 10 + k, 20 + k, 30 + k, 40 + k);
     bool retained = true;
     for (int k = 0; k < 3; ++k) {
         angle->applyHover(time + k);
@@ -101,8 +106,20 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
             && angle->hover()->text.contains(QString::number(10 + k, 'f', 2));
     }
     check("hidden angle history retains every device sample", retained);
+    auto *capture = window.findChild<QObject *>("arrivalCapture");
+    QVariant captured = capture ? capture->property("at") : QVariant{};
+    if (captured.metaType() == QMetaType::fromType<QJSValue>())
+        captured = captured.value<QJSValue>().toVariant();
+    check("QML retains the original RxTime type and exact sub-microsecond ticks",
+          captured.metaType() == QMetaType::fromType<RxTime>()
+          && captured.value<RxTime>() == at + std::chrono::seconds(2));
+    const auto appendMethod = angle->metaObject()->method(angle->metaObject()->indexOfMethod(
+        "append(RxTime,double,double,double,double)"));
+    check("angle renderer accepts RxTime rather than a numeric time",
+          appendMethod.isValid() && appendMethod.parameterMetaType(0) == QMetaType::fromType<RxTime>()
+          && angle->metaObject()->indexOfMethod("append(double,double,double,double,double)") == -1);
     QPointer<AngleChartItem> lifetime(angle);
     delete angle;
-    Q_EMIT gimbal.anglesReady(time + 3, 13, 23, 33, 43);
+    Q_EMIT gimbal.anglesReady(at + std::chrono::seconds(3), 13, 23, 33, 43);
     check("QML chart deletion disconnects device safely", lifetime.isNull());
 }

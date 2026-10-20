@@ -4,10 +4,20 @@ import QtQuick.Controls
 ApplicationWindow {
     id: root
     required property var charts
+    required property var gimbal
     width: 1100
     height: 760
     visible: true
     title: "虚拟采集卡 Surface 验证"
+    QtObject {
+        id: arrivalCapture
+        objectName: "arrivalCapture"
+        property var at
+    }
+    Connections {
+        target: root.gimbal
+        function onAnglesReady(at, pan, tilt, azimuth, elevation) { arrivalCapture.at = at }
+    }
     // 非整倍数的时间窗用于核对 C++ 与 QML 创建配置的行为。
     Item {
         visible: false

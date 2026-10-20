@@ -81,6 +81,8 @@
 
 2026-10-20 用户定：绘图模板和固定创建配置归具体设备官邸。官邸通过 chartTemplate() 一次提交 QML 地址、数据源及全部创建参数；Workbench/DevicePage 原样装配，不拼型号参数。GMB 族层不接收、保存或公开角度图配置，删除 angleConfiguration_、读口及构造参数；三个官邸直接读取自身配置常量。采集卡同样随模板交规格，删除设备上的绘图配置属性。QML 绘图页只消费创建参数和数据通知，不反查设备取绘图规格；共享 QML 可以复用，但不把型号配置责任上推给族层。
 
+2026-10-20 用户定：跨层数据保留业务类型，谁需要数值表示谁负责转换。云台到料时刻从 onStream、按值捕获的主线程投递、publishPose 到 anglesReady 均为 RxTime；QML 只持有和转交原值，AngleChartItem::append 接收 RxTime 后才转内部横轴 double 秒。不在设备层为绘图预转单位，不增设 double 时间重载或可供 QML 调用的秒数转换口。RxTimeQml 仅登记原类型，RxTime 仍是无 Qt 依赖的标准库别名；不通过 QDateTime/JS Date 中转。
+
 ## QML 编写
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。

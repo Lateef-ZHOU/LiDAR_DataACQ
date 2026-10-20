@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新时间边界（2026-10-20 用户定）：云台 onStream、主线程投递和 anglesReady 全程按值传 RxTime，QML 原样转交；仅 AngleChartItem::append 内部转横轴 double 秒。RxTimeQml 只登记原类型，不增加字段或转换口；设备不再暴露绘图的时间表示。
+
 - 最新绘图装配整理（2026-10-20 用户定）：官邸用 chartTemplate() 交出 QML 地址和完整创建参数，顶层统一装配；GMB 族层已删除 angleConfiguration_、配置读口及对应构造参数。三个云台直接从各自常量生成角度图规格，采集卡也随模板交入谱图/风图/真值图规格，删除设备上的绘图配置 Q_PROPERTY。共享 QML 只消费参数和数据信号，配置不再反摸设备；详见绘图说明与维护操作。
 
 - 最新整理（2026-10-20 用户定）：安装标定与云台手动命令均由下层报告失败、最终 QML 调用处记录成功。世界角定位由 QML 用 mounting.gimbalAngles 换算后调用 bool issueGoTo，删除 goWorld/goGimbal 与定位链的 what；停止、扇扫、方向点动等共用发送路径也返回 bool。安装标定的 applyMounting/onApplyMounting 中转已删；变化通知用族基纯虚、官邸 Qt 信号 mountingChanged(const WorldModel &)，QML 直接消费完整姿态。三个 mount* 读口已收敛为 mounting 值属性，几何模型不依赖 Qt；删除通用 taskSettingChanged，速度变化不再触发计划预览。DAQ/GMB begin 直接 move 完成回调，删除手写转参 lambda。详见技术说明“面板日志”及维护操作。

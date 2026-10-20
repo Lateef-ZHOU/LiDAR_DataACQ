@@ -23,6 +23,8 @@
 | `SurfaceAxes.h` | 根据相机统一选边与绕轴姿态，生成三维 Scene，再投影/避让成 Frame；绘制只消费 Frame |
 | `DemoSource.h` / `Main.qml` | 独立程序的合成源和试用界面，不是生产模块的一部分 |
 
+角度图 `append(RxTime, pan, tilt, azimuth, elevation)` 接收原始到料时刻，内部自行转横轴 double 秒；设备 `anglesReady` 与 QML 接线均原样传 RxTime，外部无需知道绘图时间单位。
+
 设备官邸通过 `chartTemplate()` 提交 QML 页面、数据源和完整创建规格。Workbench/DevicePage 只装配；设备不再暴露绘图配置属性，页面不反查设备参数。角度图的窗口长度/采样间隔直接取各云台型号常量，族层不持绘图配置。
 
 QML `SurfaceChart` 的 required 属性 rows/columns/maxPower 在创建时传入。设备将 worker 信号转到 GUI 线程，由页面调用 `updateSpectrum(values)`；`setRange(low, high)` 成对更新 Z 范围，`resetCamera()` 无参转给绘图器。原谱经过 QML 原生序列包装，var 只持有与转发，不转 JS 普通数组、不索引或改写；QVector 隐式共享，不套智能指针。

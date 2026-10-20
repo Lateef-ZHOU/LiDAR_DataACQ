@@ -22,6 +22,10 @@
 
 **入口**：[接口与分层](../../prototypes/rhi-spectrum/README.md)、[在线验证](../../prototypes/sim-surface/README.md)、[技术说明](project-context.md)。历史选型与 AA 隔离比较保留在各专题中，不再作为未定选项重开。
 
+## 云台到料时刻边界已收紧（2026-10-20 用户定）
+
+onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML 只转交原始值；角度绘图器自身负责转 double 横轴数据，旧 double 时间入口已删除。Qt/QML 类型登记独立于标准库别名，不提供单位转换口。验证覆盖排队后源变量失效、GUI 线程发布、QML 精确保存原时刻及真实图表接线；结果见维护操作。
+
 ## 绘图模板归官邸（2026-10-20 用户定）
 
 已删除 GMB 族层的 angleConfiguration_、读口及角度图构造参数。各云台直接由型号常量生成窗口与间隔；采集卡也由官邸提交完整绘图规格。统一 chartTemplate() 返回页面与创建参数，顶层只装配；旧 chartsQml 和设备绘图配置属性已删除。QML 不再反查设备取得规格，图表所有权、信号接线及显示行为保持。验证记录见维护操作与在线探针说明。

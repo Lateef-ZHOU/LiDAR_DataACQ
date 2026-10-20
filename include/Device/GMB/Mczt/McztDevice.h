@@ -107,7 +107,7 @@ public:
 
 Q_SIGNALS:
     void mountingChanged(const WorldModel &mounting) override;
-    void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
+    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
 

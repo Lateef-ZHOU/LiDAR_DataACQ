@@ -11,6 +11,7 @@
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
+#include "Device/Base/RxTimeQml.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
 #include "Device/GMB/WorldModelQml.h"
 
@@ -320,18 +321,10 @@ private:
         // 全算进去，见 RxTime）。
         // 世界角换算要读 mounting_ [主]，故投回主线程再算。
         // 上下文对象 = 本设备（QObject）：设备先亡则排队中的调用随之作废，捕获裸 this 由此成立（receiver = 自身）。
-        const double tSec = std::chrono::duration<double>(at.time_since_epoch()).count();
-
-        // ── 显示投递：**不设任何节流**（用户定）────────────
-        // **主线程的事件队列是共用的**——绘图投递与鼠标、键盘、界面刷新排在同一条队伍里。真有
-        // 几秒的积压，点击、拖窗、滑块**全都会慢几秒**，那是藏不住的；实测操作完全跟手 ⇒ 这里
-        // 没有积压可治（探针同向：队列滞后平均 0.0 ms、最大 2~11 ms）。
-        // ⚠ 将来若真遇到主线程积压，**不要回来加节流**——那是在推送式驱动面上打补丁，且必丢数据。
-        // 正解是**换驱动面：主线程改主动拉取**（worker 只更新缓冲，主线程按自己的节奏取），队列
-        // 从此不承载数据，快慢自然解耦。
+        // 每一格都投递，不节流；按值携带到料时刻，排队延迟不改变采样时间。
         QMetaObject::invokeMethod(
-            this, [this, tSec, p = *pose] {
-                publishPose(tSec, p);
+            this, [this, at, p = *pose] {
+                publishPose(at, p);
             }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
@@ -363,16 +356,16 @@ private:
 
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。
-    virtual void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) = 0;
+    virtual void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) = 0;
 
-    void publishPose(const double tSec, const PanTiltModel &pose)
+    void publishPose(const RxTime at, const PanTiltModel &pose)
     {
         const WorldModel world = this->worldOf(pose);
         {
             const std::lock_guard lock(worldGate_);
             latestWorld_ = world; // 给 currentWorld 读的那份（任意线程）
         }
-        Q_EMIT anglesReady(tSec, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
+        Q_EMIT anglesReady(at, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
     }
 
 public:

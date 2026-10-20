@@ -16,6 +16,7 @@
 
 #include "Chart/Base/ChartTicks.h"
 #include "Chart/Base/SeriesChart.h"
+#include "Device/Base/RxTimeQml.h"
 
 // ============================================================
 // AngleChartItem.h —— 云台角度图（横轴时间 / 纵轴角度）
@@ -24,7 +25,7 @@
 // 四条同进同删，下标始终对齐。世界角缺席（反解够不着）传 NaN，曲线在该处断开。
 //
 // · 纵轴固定 0～360°；横轴恒是一个设计窗宽、锚在最新采样的时刻（界住基类 QuickChartItem）。没有控件条。
-// · 投喂：append(时刻秒, 四个角)，来一点收一点，**本图不限频**（铭辰的回显是 100 Hz，原样进来）。
+// · 投喂：append(到料时刻, 四个角)，来一点收一点，**本图不限频**（铭辰的回显是 100 Hz，原样进来）。
 //   画的那头靠 SeriesChart 每帧抽稀；存的那头是**定长环**（kMaxPoints），驻留量是常数。
 // · 悬停：吸附到最近的采样点，竖线 + 读数框同时显示该时刻的四个值。
 // · QML 直接创建绘制器、接入采样；本类独持曲线历史与手势状态。
@@ -76,9 +77,10 @@ public:
         configure(value);
     }
 
-    // [主] 写入一个采样（°）。tSec = epoch 秒（横轴的视口单位）。不限频——频率由投喂方控制。
-    Q_INVOKABLE void append(const double tSec, const double pan, const double tilt, const double azimuth, const double elevation)
+    // [主] 写入一个采样（°）；横轴使用 double 秒属于本绘图器的内部表示。
+    Q_INVOKABLE void append(const RxTime at, const double pan, const double tilt, const double azimuth, const double elevation)
     {
+        const double tSec = std::chrono::duration<double>(at.time_since_epoch()).count();
         const std::array<double, kCurveCount> values{pan, tilt, azimuth, elevation};
         for (int i = 0; i < kCurveCount; ++i)
             series_[i].points.append(QPointF(tSec, values[i]));

@@ -319,3 +319,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主工程 Release 清理整编 /W4 零编译警告；最后去除无用 include、整理代码后增量构建同样零警告。69 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；最终主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 11.89 秒、task_sequences 55.44 秒均通过。两项负编译检查分别因缺少 onStream / decodeStream 以 C2259 拒绝实例化；测试替身补齐新模板契约，未以另一个缺失虚函数掩盖原有约束。
 - Direct3D11 在线 294 项通过：七台设备完整模板装配、三型号角度图配置、旧配置属性删除、隐藏历史/曲面恢复、任务和日志链均正常。最终探针构建零警告、stderr 仅 PASS，已查看本次 2D/3D 截图。首次运行也通过，但测试变量遮蔽产生一条 C4456，改名后重建重跑；最终记录为 sim-surface-final，早期记录保留。未连接真实硬件。
+
+2026-10-20 云台到料时刻原值传到绘图器（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/rx-time-boundary-2026-10-20/`。
+
+- onStream、排队 lambda、publishPose 和三种云台的 anglesReady 全程按值传 RxTime。AngleChartItem::append 接收 RxTime，仅在写入横轴点时转换 double 秒；旧数值时间入口已删除。RxTimeQml 只注册原类型供 Qt/QML 持有，不增加字段、转换口或中间时间类型。相关旧注释已整理。
+- Release 清理整编 /W4 零警告；70 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏启动存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 11.80 秒、task_sequences 55.81 秒均通过。新增 Handle → Device → GMB → GUI 队列专项：投递完成后修改测试源时刻，处理队列时原 RxTime 仍精确保留，且实际发布线程为 GUI。不开放生产私有入口。漏写 onStream/decodeStream 两项负编译检查仍按预期以 C2259 失败。
+- Direct3D11 在线 296 项通过、构建零警告、stderr 仅 PASS。QML var 转回 C++ 后仍为 RxTime 类型，包含微秒以下原生刻度的时刻完全一致；实际角度图接线、隐藏历史、三种云台读数与任务链保持通过。未连接真实硬件。

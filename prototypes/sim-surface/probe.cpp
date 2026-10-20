@@ -59,7 +59,8 @@ int main(int argc, char **argv)
     SimCardDevice card({gimbal});
     QQmlApplicationEngine engine;
     const auto cardTemplate = card.chartTemplate();
-    engine.setInitialProperties({{"charts", QVariantMap{{"source", cardTemplate.source},
+    engine.setInitialProperties({{"gimbal", QVariant::fromValue(&gimbal)},
+                                 {"charts", QVariantMap{{"source", cardTemplate.source},
                                                       {"properties", cardTemplate.properties}}}});
     engine.loadFromModule("Lidar", "Probe");
     if (engine.rootObjects().isEmpty()) return 2;

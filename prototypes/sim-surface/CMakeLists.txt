@@ -25,6 +25,7 @@ qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/C
     FILES "${REPO}/include/Chart/Surface/shaders/surface.vert" "${REPO}/include/Chart/Surface/shaders/surface.frag")
 target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Task"
     "${REPO}/include/Device/GMB"
+    "${REPO}/include/Device/Base"
     "${REPO}/include/Chart" "${REPO}/include/Chart/Base" "${REPO}/include/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
