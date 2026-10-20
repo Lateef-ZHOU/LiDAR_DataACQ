@@ -735,6 +735,12 @@ void mountingLockChecks()
     const auto owner = std::make_shared<DeviceLock>();
     const auto other = std::make_shared<DeviceLock>();
     int changed = 0;
+    QStringList mountingLogs;
+    auto *logSource = qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject());
+    require(logSource != nullptr, "mounting log source missing");
+    QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const QString &message) {
+        if (message.contains(QStringLiteral("安装标定"))) mountingLogs.push_back(message);
+    });
     QObject::connect(&gimbal, &DeviceBase::taskSettingChanged, &gimbal, [&] { ++changed; });
 
     require(device.lockMatches({}) && !device.canEngage({}), "offline lock levels conflated");
@@ -747,11 +753,15 @@ void mountingLockChecks()
             && !device.lockMatches({}) && !device.canEngage({}), "lock identity predicates disagree");
     require(!family.setMounting(WorldModel(20, 0), {}) && !family.setMounting(WorldModel(20, 0), other)
             && family.mounting().azimuth() == 10 && changed == 1, "unauthorized mounting changed state");
+    require(mountingLogs == QStringList{QStringLiteral("设备正被占用，安装标定未写入"),
+                                       QStringLiteral("设备正被占用，安装标定未写入")},
+            "family mounting rejection did not log exactly once per attempt");
     require(family.setMounting(WorldModel(30, 0), owner) && family.mounting().azimuth() == 30 && changed == 2,
             "owner mounting rejected");
     gimbal.releaseLock(owner);
     require(device.lockMatches({}) && device.canEngage({})
             && family.setMounting(WorldModel(40, 0), {}) && changed == 3, "mounting remained locked after release");
+    require(mountingLogs.size() == 2, "C++ mounting success unexpectedly emitted a UI operation log");
     gimbal.close();
     require(spinUntil([&] { return !gimbal.isOpen(); }) && device.lockMatches({}) && !device.canEngage({}),
             "disconnect changed the lock-only rule");

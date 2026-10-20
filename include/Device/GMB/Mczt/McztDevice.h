@@ -61,7 +61,7 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(double tiltSpeedMax READ tiltSpeedMax CONSTANT)
     // 族级那几个量：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化。一律
     // CONSTANT：它们要么出生后不变（行程、定义域），要么只被界面自己改（标定角：界面提交 →
-    // applyMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
+    // setMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
     // **扇扫那两组角 C++ 侧零存储**——只在点「扇扫」那一刻读，故住界面，上下限直接复用下面这
     // 四个行程常量（本来就是同一批数：McztVocab::PanAngleMin/Max …）。
     Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
@@ -222,6 +222,7 @@ private:
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽（McztControl.qml 与族层的
 // GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
 public:
+    using GMBDevice::setMounting;
     Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
     {
         return GMBDevice::worldAngles(azimuth, elevation);
@@ -233,9 +234,9 @@ public Q_SLOTS:
     // 三个分量（用户定）。
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
     void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
-    void onApplyMounting(const double azimuth, const double elevation, const double roll)
+    bool setMounting(const double azimuth, const double elevation, const double roll)
     {
-        applyMounting(azimuth, elevation, roll);
+        return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
     void onStopMotion() { stopMotion(); }
 

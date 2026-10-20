@@ -65,15 +65,18 @@ Section {
     }
 
     // ── 安装标定：**改动即设定，没有「设定」按钮**（用户定：有按钮的话实际用起来老是忘了按）。
-    // 写不进（被占用）由 applyMounting 记日志——不禁控件，只拒并出声。
+    // 拒绝原因由 setMounting 记录；界面仅在写入成功后记录操作日志。
     Label { text: qsTr("安装标定"); font.bold: true; Layout.topMargin: 8 }
-    // 三个框自持值，改完**三个一起**递进 applyMounting —— 标定是一件事，三个角是它的三个分量；
-    // 拆成三个调用就得在某处再凑齐，那个"某处"迟早漏掉一个。
+    // 标定三个角一次提交，避免把一份安装姿态拆成三次写入。
     // 初值由 C++ 交（mounting_ 读回来）；此后 C++ 不主动改这三个数，故无需 NOTIFY。
     // 上下限写死：三个角都收整圈（方位 0~360，高度 / 横滚 ±180，与读回的窗一致），不从 C++ 问（用户定）。
     FieldStrip {
         id: mount
-        function apply() { root.device.onApplyMounting(az.value, el.value, roll.value) }
+        function apply() {
+            if (root.device.setMounting(az.value, el.value, roll.value))
+                root.device.logSource.logMessage(qsTr("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
+                    .arg(az.value.toFixed(2)).arg(el.value.toFixed(2)).arg(roll.value.toFixed(2)))
+        }
         FieldStrip.Col {
             label: qsTr("零位方位角（°）")
             RealField { id: az; Layout.fillWidth: true

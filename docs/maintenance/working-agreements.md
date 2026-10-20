@@ -42,6 +42,8 @@
 
 ## 设备、设置与界面
 
+2026-10-20 用户定：安装标定由 QML 直接调用 setMounting，根据返回值只记录成功操作；拒绝原因由实际 setMounting 写口发出，QML 不重复报错。删除 applyMounting/onApplyMounting 业务中转；具体云台只保留 Qt 调用所需的三角参数到 WorldModel 转换，验锁、原子写入与设置变化通知留在族基。
+
 2026-10-20 用户定并已实施：任务与设备同构为族基 TaskBase 和 FixedTask / CycleTask / SnakeTask 三个官邸。族基负责设备选取、落盘设置、运行控制、协程持有、进度和日志；官邸提供持波束参数/预览的 QML 页面及各自 C++ 编排，并向顶层交主区/计划区 QML。旧 C++ TaskPage 与 AcqTask 已删除，Workbench 只装配。三个常驻页面各有设置、运行和日志，设备锁处理占用冲突。具体任务析构首句取消协程，保证先于派生状态与借用设备销毁；不增加关停状态。顶部布局和设备标签保持已定效果。
 
 同日后续用户定：计划输入页跟随具体官邸放在 Fixed、Cycle、Snake 目录，环形与蛇形各写一份。当前波束字段相同不作为提取共享页面层的理由，不恢复 FourBeamTaskPlan。停稳等待、累积时间与设置生效提示归公共运行控制区，直接写在 TaskPage.qml；删除 TaskTimingFields，不为共同时间参数增加波束计划契约或页面层。

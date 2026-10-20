@@ -119,7 +119,12 @@ public:
     [[nodiscard]] bool setMounting(const WorldModel &zeroPose, const std::shared_ptr<const DeviceLock> &lock)
     {
         if (!device().lockMatches(lock))
+        {
+            // 族基借用的是 QObject 日志源，直接调用现有 Handle 信号，不增设设备中继。
+            QMetaObject::invokeMethod(device().logSourceObject(), "logMessage", Qt::DirectConnection,
+                                      Q_ARG(QString, QStringLiteral("设备正被占用，安装标定未写入")));
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
+        }
         mounting_ = zeroPose;
         Q_EMIT device().taskSettingChanged(); // 任务页据此重算计划预览
         return true;
@@ -300,7 +305,7 @@ public:
 
     // ── 界面要的两样：**输入框的初值** 与 **上下限** ──────────
     //   · **标定角**：值以 `mounting_`（WorldModel）的形式住族基——业务层要的本来就是它，不是三个
-    //     double。界面自己拿着三个输入框的值，改完一次把三个递进 applyMounting；初值从 mounting_
+    //     double。界面一次提交三个角给 setMounting，成功日志由 QML 记录；初值从 mounting_
     //     读回来（**界面模板由 C++ 交出，初值自然也该由 C++ 交**，用户定）。
     //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按判据「页面
     //     重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
@@ -343,22 +348,6 @@ public:
                                  .arg(pose.pan(), 0, 'f', 2)
                                  .arg(pose.tilt(), 0, 'f', 2);
         issueGoTo(pose, what);
-    }
-
-    // [主] "设定标定"：三个输入框构造 WorldModel → setMounting。空令牌 = 空闲时过、被任务占用时拒（验锁见 setMounting）。
-    // **三个数一起进来，不拆成三个函数**（用户定）：标定是一件事，三个角是它的
-    // 三个分量；拆开就得在某处把它们再凑齐，那个"某处"迟早会漏掉一个。
-    void applyMounting(const double azimuth, const double elevation, const double roll)
-    {
-        if (!setMounting(WorldModel(azimuth, elevation, roll), {}))
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("设备正被占用，安装标定未写入"));
-            return;
-        }
-        Q_EMIT this->logSource().logMessage(QString("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
-                             .arg(azimuth, 0, 'f', 2)
-                             .arg(elevation, 0, 'f', 2)
-                             .arg(roll, 0, 'f', 2));
     }
 
     void stopMotion() { issueStop(); }

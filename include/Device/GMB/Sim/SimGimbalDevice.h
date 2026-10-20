@@ -71,6 +71,7 @@ Q_SIGNALS:
     void tiltSpeedChanged();
 
 public:
+    using GMBDevice::setMounting;
     Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
     {
         return GMBDevice::worldAngles(azimuth, elevation);
@@ -86,9 +87,9 @@ public Q_SLOTS:
     void onDisconnect() { close(); }
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
     void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
-    void onApplyMounting(const double azimuth, const double elevation, const double roll)
+    bool setMounting(const double azimuth, const double elevation, const double roll)
     {
-        applyMounting(azimuth, elevation, roll);
+        return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
     void onStopMotion() { stopMotion(); }
 

@@ -286,3 +286,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - DAQ 族接口与模板实现改为 collectorFor(accumSec, context)，任务、单卡测试协程及专项探针同步调用，删除旧 acquire 入口。相关注释明确“只生成原型，等待器经 begin 提交启动”；型号工厂 makeAcqCollector、验型、消费和结果返回均保持原行为。
 - 主工程 Release 清理整编 /W4 零编译警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 11.85 秒、task_sequences 55.38 秒均通过，覆盖型号错配、请求/结果上下文、三种编排、同步与会话边界，以及取消/失败保留已完成帧。sim-surface 重建零编译警告，Direct3D11 在线 195 项全部通过，stderr 仅 PASS，包含三个真实任务按钮和单卡采集链。没有新增与实现同义的改名测试；未做硬件实测。
+
+2026-10-20 安装标定直接写口与 QML 成功日志（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-qml-2026-10-20/`。
+
+- 删除 applyMounting/onApplyMounting。QML 一次提交三个角至 bool setMounting，仅成功时记录格式化文案；族基在验锁拒绝处直接发射现有 Handle 日志信号。具体云台保留 Qt 参数转换，原有写入通知和锁规则不变。
+- 主工程 Release 清理整编 /W4 零编译警告；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。首次整编因已打开的主程序占用 exe 而链接失败，正常关闭后重新清理整编通过；首次日志保留为 main-build-locked.log。
+- device_lifecycle 12.13 秒、task_sequences 56.87 秒均通过；新增断言验证族入口每次拒绝只记录一次，C++ 成功写入不生成界面操作日志。原有三种任务编排、取消保帧、类型检查和生命周期回归保持。
+- sim-surface 重建零编译警告，Direct3D11 在线 217 项全部通过，stderr 仅 PASS。新增 22 项覆盖三种实际标定页面的 Qt 写口、整体提交与成功文案，以及真实虚拟设备锁下的拒绝/解锁重试，失败不误报成功。未连接真实硬件。

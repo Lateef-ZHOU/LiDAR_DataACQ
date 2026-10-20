@@ -1,14 +1,20 @@
 #pragma once
 #include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/GMB/Mczt/McztDevice.h"
+#include "Device/GMB/Sim/SimGimbalDevice.h"
+#include "Device/GMB/Sqaf/SqafDevice.h"
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
 #include <QRegularExpression>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQuickItem>
 #include <QtTest/QTest>
+#include <concepts>
 #include <memory>
 #include <thread>
+#include <type_traits>
 
 // 经真实公共信号和 LogSection 验证 UI 日志，不向生产组件添加测试属性。
 template<class Check>
@@ -128,4 +134,62 @@ void checkLogging(QQmlEngine &engine, Check check)
     shortTask.reset();
     QCoreApplication::processEvents();
     check("TaskBase may be destroyed before its QML log panel", taskOrphan && textOf(taskOrphan.get()).isEmpty());
+
+    // 通过真实标定页面验证：C++ 返回结果并报告失败，QML 只记录成功操作。
+    const auto mountingPage = [&](auto &gimbal) {
+        auto mountingPanel = makePanel(gimbal.logSourceObject());
+        QQmlComponent mountingComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")));
+        std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(
+            {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+        check("mounting page and log panel instantiate for each gimbal", mountingPanel && view);
+        if (!mountingPanel || !view) { qWarning() << mountingComponent.errors(); return; }
+        check("old mounting relay is absent", gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1);
+        bool accepted = false;
+        check("QML-visible mounting entry returns the actual write result",
+              QMetaObject::invokeMethod(&gimbal, "setMounting", Q_RETURN_ARG(bool, accepted),
+                                        Q_ARG(double, 10.0), Q_ARG(double, 20.0), Q_ARG(double, 30.0))
+              && accepted && gimbal.mounting().azimuth() == 10 && gimbal.mounting().elevation() == 20
+              && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty());
+        auto *context = QQmlEngine::contextForObject(view.get());
+        auto *mount = context ? context->objectForName(QStringLiteral("mount")) : nullptr;
+        auto *azimuth = context ? context->objectForName(QStringLiteral("az")) : nullptr;
+        auto *elevation = context ? context->objectForName(QStringLiteral("el")) : nullptr;
+        auto *roll = context ? context->objectForName(QStringLiteral("roll")) : nullptr;
+        check("real mounting input controls are available", mount && azimuth && elevation && roll);
+        if (!mount || !azimuth || !elevation || !roll) return;
+        azimuth->setProperty("value", 11.5);
+        elevation->setProperty("value", 22.25);
+        roll->setProperty("value", -33.75);
+        check("QML submits all three mounting angles", QMetaObject::invokeMethod(mount, "apply")
+              && gimbal.mounting().azimuth() == 11.5 && gimbal.mounting().elevation() == 22.25
+              && gimbal.mounting().roll() == -33.75);
+        check("QML emits exactly one formatted mounting success",
+              textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1
+              && textOf(mountingPanel.get()).endsWith(QStringLiteral("安装标定已设定：方位 11.50°，高度 22.25°，横滚 -33.75°")));
+        if constexpr (std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
+        {
+            gimbal.onConnect();
+            const auto owner = std::make_shared<DeviceLock>();
+            check("virtual mounting guard acquires a real device lock",
+                  QTest::qWaitFor([&] { return gimbal.isOpen(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
+            azimuth->setProperty("value", 45.0);
+            check("QML mounting rejection leaves installed state unchanged", QMetaObject::invokeMethod(mount, "apply")
+                  && gimbal.mounting().azimuth() == 11.5 && gimbal.mounting().elevation() == 22.25
+                  && gimbal.mounting().roll() == -33.75);
+            check("rejection logs once below QML without a false success",
+                  textOf(mountingPanel.get()).count(QStringLiteral("设备正被占用，安装标定未写入")) == 1
+                  && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1);
+            gimbal.releaseLock(owner);
+            check("mounting can be submitted again after lock release", QMetaObject::invokeMethod(mount, "apply")
+                  && gimbal.mounting().azimuth() == 45.0
+                  && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 2);
+            gimbal.close();
+        }
+    };
+    SqafDevice serialGimbal;
+    McztDevice networkGimbal;
+    SimGimbalDevice simulatedGimbal;
+    mountingPage(serialGimbal);
+    mountingPage(networkGimbal);
+    mountingPage(simulatedGimbal);
 }

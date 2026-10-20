@@ -66,7 +66,7 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(int presetMax READ presetMax CONSTANT)
     // 族级那几个量：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化。一律
     // CONSTANT：它们要么出生后不变（行程、定义域），要么只被界面自己改（标定角：界面提交 →
-    // applyMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
+    // setMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
     Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
     Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
     Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
@@ -256,6 +256,7 @@ private:
     // 与族层的 GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
     // ════════════════════════════════════════════════════════════════════════════
 public:
+    using GMBDevice::setMounting;
     Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
     {
         return GMBDevice::worldAngles(azimuth, elevation);
@@ -294,9 +295,9 @@ public Q_SLOTS:
     // 三个分量（用户定）。
     void onGoGimbal(const double pan, const double tilt) { goGimbal(pan, tilt); }
     void onGoWorld(const double azimuth, const double elevation) { goWorld(azimuth, elevation); }
-    void onApplyMounting(const double azimuth, const double elevation, const double roll)
+    bool setMounting(const double azimuth, const double elevation, const double roll)
     {
-        applyMounting(azimuth, elevation, roll);
+        return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
     void onStopMotion() { stopMotion(); }
     void onDirLeftUp() { issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
