@@ -193,7 +193,7 @@ protected:
         const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt;
         RunAwaiter<DAQDeviceBase>::Orders orders;
         for (DAQDeviceBase &card : cards)
-            orders.push_back({card, card.acquire(accumSec, {world, saveRoot,
+            orders.push_back({card, card.collectorFor(accumSec, {world, saveRoot,
                 AcqSaver::sessionDir(sessionTime, card.device().objectName()), sync})});
         return RunAwaiter<DAQDeviceBase>{lock, std::move(orders)};
     }

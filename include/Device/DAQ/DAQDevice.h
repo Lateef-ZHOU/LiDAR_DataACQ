@@ -65,14 +65,15 @@ public:
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
     // 在启动前交齐采集参数与消费上下文；只造原型，不发送命令。
-    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> acquire(int accumSec, DAQContext context) = 0;
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) = 0;
 
     // 准备：**拿到锁之后、进入采集循环之前调一次**，把本次的累积时间落到卡上。
     // 为什么是族口：编排层只认族，而国耀卡的累积时间只能经型号直发口下发——不立这一口，任务里那个值对
     // 国耀卡静默无效。
-    // 两张卡都填得出（族级验收条件）：
-    //   · 国实卡 —— 无事可做，交 true；累积时间随 acquire 进收集器，目前仅用于看门狗，尚未编码进启动命令；
+    // 准备工作按型号分工：
+    //   · 国实卡 —— 无事可做，交 true；累积时间随 collectorFor 进收集器，目前仅用于看门狗，尚未编码进启动命令；
     //   · 国耀卡 —— 验锁下发参数报文；发不出去（被别人锁着 / 未连接 / 值超出报文范围）交 false。
+    //   · 虚拟卡 —— 校验累积时间，并要求所架云台已有有效位形回报。
     // 返 false = 没准备好，调用方放弃本次采集。
     [[nodiscard]] virtual bool prepare(int accumSec, const std::shared_ptr<const DeviceLock> &lock) = 0;
 
@@ -156,7 +157,7 @@ public:
 
     // 族口落地（final + **公开**，理由同 GMBDevice::collectorFor：族基上它就是公开契约，覆写降级成
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> acquire(int accumSec, DAQContext context) final
+    [[nodiscard]] std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) final
     {
         return this->makeAcqCollector(accumSec, std::move(context)); // 具体份额隐式上行成族份额
     }
@@ -274,7 +275,8 @@ private:
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
 
-    // 测试采集协程：取令牌 → 族口 prepare → 循环 acquire；完成帧由设备自行提交处理器（会话目录名带 "Test" 后缀，与任务的区分）。
+    // 测试采集协程：取令牌 → prepare → 每轮 collectorFor 造原型，交等待器经 begin 启动；
+    // 完成帧由设备自行提交处理器，会话目录名带 "Test" 后缀。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——prepare / begin 要出示它。
@@ -297,7 +299,7 @@ private:
                                  .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
                                                : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this,
-                acquire(accumSec, {std::nullopt, saveRoot,
+                collectorFor(accumSec, {std::nullopt, saveRoot,
                     AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), false})};
             if (framed.empty())
             {
@@ -307,9 +309,8 @@ private:
         }
     }
 
-    // **型号要填的采集口**（私有虚 = NVI 可变点）：照自家出生属性（国实卡的累积时间、
-    // 国耀卡的 geo）造一只斗。返具体收集器型，故必须住在模板层。
-    // **非 const**：与族口 acquire 同签名（下单不是只读动作）；现有两张卡的实现其实都不改状态。
+    // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
+    // 只生成本型号收集器并写入不可变上下文；设备发令由 prepare / begin 分别负责。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
     // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：各交自己那份 .qml 的 URL。

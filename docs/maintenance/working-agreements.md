@@ -54,6 +54,8 @@
 
 2026-10-20 后续用户定：删除 BeamPlan/RunPlan，世界角输入由各官邸 QML 持有并触发预览重算，保持人工输入顺序，不排序。协程接收世界角，调用族基 gimbalOf/collectorFor，验完全部目标再发令。Collector 必须保留在协程请求与结果链中：等待器提交给族基 begin，模板实现验型后交 Device；完成后读取实际到达位形，再生成当次 DAQ 消费上下文。不得合并生成与提交、改为只返回 bool，或新增用途重复的 goWorld 工厂入口。QML 仅做转换预览，不生成运行 Collector。验锁只用 lockMatches 与 canEngage 两级，不为每个操作另造 canDoXXX 接口。
 
+2026-10-20 后续用户定：DAQ 的生成接口统一叫 collectorFor，与 GMB 保持一致；删除旧 acquire 名称和调用。collectorFor 只生成原型，等待器通过 begin 提交启动，保持两步分离；具体型号工厂 makeAcqCollector 的职责不变。
+
 2026-10-18 用户定并已实施：DAQ/GMB 的族入口 begin 负责一次类型检查，内部流水线保持具体 Collector，只有结果交回协程时上转；makeSelf 的精确返回类型由 concept 约束。DAQ 消费上下文在开采前写入 Collector，成功帧由主线程先发 onConsume 给 worker，再通知协程。普通取消/整组失败不撤回已完成帧，不能恢复任务逐卡回送消费或以当前锁是否仍有效决定旧帧是否处理。GMB 继续按回报流更新图表，不新增到位后的重复消费。细节与退出排空边界见技术说明、待办。
 
 同日用户定：Handle 继续传 QByteArray，Collector 在进料时直接解析并保存 double；国实保留具名 HOM/CDL 双数组，国耀和虚拟卡为单数组。具体 constFrame() 只读交出完整帧，族基不提供统一谱读口。硬件元素不跨包，不为半元素加拼接缓存；worker 只读成品，负责拟合/反演、出图与保存。虚拟句柄的 quint16 量化与链路不随内部存储变更。

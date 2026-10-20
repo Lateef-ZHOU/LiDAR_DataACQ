@@ -449,7 +449,7 @@ void workerShutdown()
     auto device = std::make_unique<BlockingDAQ>(worker);
     require(device->open({receive}), "DAQ open failed");
     require(spinUntil([&] { return device->isOpen(); }), "DAQ connection failed");
-    require(device->begin(device->acquire(1, {}), [](auto) {}, {}), "DAQ start failed");
+    require(device->begin(device->collectorFor(1, {}), [](auto) {}, {}), "DAQ start failed");
     receive->allowData.release();
     require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
     std::jthread release([&] {
@@ -586,7 +586,7 @@ void queuedCompletionDestruction()
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
     require(device->open({state}) && spinUntil([&] { return device->isOpen(); }), "queued completion open failed");
-    require(device->begin(device->acquire(1, {}), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
+    require(device->begin(device->collectorFor(1, {}), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
     acquire(state->afterData); // 帧已完成，消息还在 GUI 队列，退出策略允许放弃这一帧。
@@ -616,7 +616,7 @@ void sourceTypeChecks()
     for (std::size_t i = 0; i < cards.size(); ++i)
         for (std::size_t j = 0; j < cards.size(); ++j)
             if (i != j)
-                require(!cards[i].get().begin(cards[j].get().acquire(1, {}), [](auto) { qFatal("rejected request completed"); }, {}),
+                require(!cards[i].get().begin(cards[j].get().collectorFor(1, {}), [](auto) { qFatal("rejected request completed"); }, {}),
                         "foreign DAQ collector accepted");
     require(mismatches == 12, "DAQ types or LidarQ sizes were not rejected at begin");
     const auto gimbals = hub.gimbals();
@@ -699,8 +699,8 @@ DeviceCoro GroupAudit::run(LockRequest, RoutingDAQ &a, RoutingDAQ &b)
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQDeviceBase>;
-    const auto frames = co_await Wait(lock, Wait::Orders{{a, a.acquire(1, {{}, {}, "A", false})},
-                                                        {b, b.acquire(1, {{}, {}, "B", false})}});
+    const auto frames = co_await Wait(lock, Wait::Orders{{a, a.collectorFor(1, {{}, {}, "A", false})},
+                                                        {b, b.collectorFor(1, {{}, {}, "B", false})}});
     returned = true;
     success = !frames.empty();
 }

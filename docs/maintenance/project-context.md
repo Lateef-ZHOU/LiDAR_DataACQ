@@ -36,6 +36,8 @@ Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。
 
 Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。具体型号负责 makeMoveCollector；无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
 
+DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统一表达“只生成 Collector”。makeAcqCollector 仍是具体型号工厂，外部通过族接口调用；任务与单卡测试均把原型交等待器，再经 begin 验型启动。生成和提交保持独立，不保留旧 acquire 兼容入口。
+
 ### 一束数据怎样通过程序
 
 任务按计划取得一台云台和若干采集卡的占用令牌，先确认设备具备开采条件。云台移动并满足收集器的到位/驻留判据后，任务把实测世界朝向、保存根目录、会话目录和 sync 写入各卡 Collector 的不可变 DAQContext，再同时开采。每张卡收齐后，在主线程先发 onConsume，将具体 Collector 排队交给自己的 worker，再通知协程。全部卡成功后才计一束、开始下一束；任一卡失败或任务取消时整组仍失败，但已完成卡的数据继续处理。没有独立的协程“停稳睡眠”阶段。

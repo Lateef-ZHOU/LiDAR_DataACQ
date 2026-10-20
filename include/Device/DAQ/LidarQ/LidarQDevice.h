@@ -75,7 +75,7 @@ protected:
     virtual void accumChanged() = 0;
 
 public:
-    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 acquire 带下来的值）。报文只装得下 quint16，越界不发、交 false。
+    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 collectorFor 带下来的值）。报文只装得下 quint16，越界不发、交 false。
     [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &lock) override
     {
         if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)

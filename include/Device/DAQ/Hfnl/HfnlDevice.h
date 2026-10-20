@@ -19,9 +19,8 @@
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类做三件事**：
 //   ① worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上；本类将信号
 //      转到 GUI 线程，供页面创建的图表订阅，业务计算不依赖页面存在；
-//   ② 填族口的可变点 `makeAcqCollector`：照累积时间造一只斗。**累积时间随族口 `acquire(sec)`
-//      下单走**——卡累积这么久再吐一张谱；**功能预留**，它本该编进启动命令，目前卡未实现，
-//      故眼下只用来算看门狗时限；
+//   ② 实现 `makeAcqCollector`：族口 `collectorFor(sec, context)` 将累积时间与消费上下文写入收集器。
+//      当前国实启动命令尚未编码累积时间，暂用于计算看门狗时限；
 //   ③ **设备页**：`chartsQml()` 交绘图区那份 QML；族层要的两块分区
 //      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
 //      （DAQDevice），本类只摆属性、信号与一行转发槽。
@@ -124,7 +123,7 @@ Q_SIGNALS:
     void accumChanged();
 
 public:
-    // 族口 prepare：本卡无事可做——累积时间随 acquire 进斗（按设计编进启动命令，卡尚未实现）。
+    // 族口 prepare：本卡无事可做——累积时间随 collectorFor 进斗（按设计编进启动命令，卡尚未实现）。
     [[nodiscard]] bool prepare(int /*accumSec*/, const std::shared_ptr<const DeviceLock> & /*lock*/) override
     {
         return true;

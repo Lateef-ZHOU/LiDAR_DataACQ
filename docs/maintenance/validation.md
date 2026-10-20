@@ -279,3 +279,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device_lifecycle 11.91 秒、task_sequences 55.36 秒均通过。覆盖两级锁谓词、离线标定及持有者/异令牌/空令牌、全部任务最后一束超行程时不提前 prepare、错误束数/非有限角拒绝、非零安装角下世界目标与实测结果换算、运行输入快照、三种完整顺序和 sessionTime/sync 边界、取消/失败保留完成卡。
 - sim-surface 最终重建零编译警告，Direct3D11 在线 195 项全部通过，stderr 仅 PASS。覆盖 QML 输入/预览独立、修改方位/高度/安装角后重算、输入顺序保留、三个生产开始按钮传入世界角列表并启动/停止对应协程，以及原有数据/保存/图表/日志/页面回归。循环任务截图已核对。按钮测试先修正内部文字项误选，再以目标任务页定位按钮，并等虚拟云台有效位形回报后启动；没有改变生产 prepare 的未回报拒收规则。
 - 此目录早期无 final 前缀的构建/设备验证仅覆盖验锁调整，不作为完整改造的通过依据。删除头文件后曾因专项构建缓存仍列旧头而失败，重新配置后构建及测试通过。未改协议、保存格式或硬件行为，未做实机测试。
+
+
+2026-10-20 DAQ Collector 工厂命名统一（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/daq-collector-factory-2026-10-20/`。
+
+- DAQ 族接口与模板实现改为 collectorFor(accumSec, context)，任务、单卡测试协程及专项探针同步调用，删除旧 acquire 入口。相关注释明确“只生成原型，等待器经 begin 提交启动”；型号工厂 makeAcqCollector、验型、消费和结果返回均保持原行为。
+- 主工程 Release 清理整编 /W4 零编译警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 11.85 秒、task_sequences 55.38 秒均通过，覆盖型号错配、请求/结果上下文、三种编排、同步与会话边界，以及取消/失败保留已完成帧。sim-surface 重建零编译警告，Direct3D11 在线 195 项全部通过，stderr 仅 PASS，包含三个真实任务按钮和单卡采集链。没有新增与实现同义的改名测试；未做硬件实测。

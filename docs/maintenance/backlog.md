@@ -132,7 +132,7 @@
 
 ## 已完成：任务族基与三个官邸（2026-10-20 用户定）
 
-- **职责**：TaskBase 负责设备选取、保存、运行控制、唯一协程持有者、进度和日志；FixedTask / CycleTask / SnakeTask 提供具体页面及独立 run 协程；后续按用户定删除 BeamPlan/RunPlan，世界角与预览由各官邸 QML 页面持有。协程按输入顺序生成/验完云台 Collector 再发令，保持请求及实际结果链，DAQ 上下文在开采前由实际到位结果生成。验锁收敛为 lockMatches/canEngage，删除 canWriteMounting。
+- **职责**：TaskBase 负责设备选取、保存、运行控制、唯一协程持有者、进度和日志；FixedTask / CycleTask / SnakeTask 提供具体页面及独立 run 协程；后续按用户定删除 BeamPlan/RunPlan，世界角与预览由各官邸 QML 页面持有。协程按输入顺序生成/验完云台 Collector 再发令，保持请求及实际结果链，DAQ 上下文在开采前由实际到位结果生成。验锁收敛为 lockMatches/canEngage，删除 canWriteMounting；DAQ/GMB 原型工厂统一命名 collectorFor，生成与 begin 提交分开。
 - **页面**：官邸提供业务主区/计划区 QML，公共任务外壳、罗盘和设置控件移入 Task；Workbench 通过族接口装配。后续按用户定将三个计划输入页各放入 Fixed、Cycle、Snake；环形与蛇形各自维护，删除共享 FourBeamTaskPlan。公共时间参数与提示直接并入 TaskPage.qml 的运行控制区，删除 TaskTimingFields；本地落盘分区也直接写入 TaskPage.qml，删除仅为缩短文件而拆出的 SaveSection。QML 直接监听任务本身的 logMessage。旧 C++ TaskPage、AcqTask、TaskShape、形状执行选择与进度转发已删除；三个常驻页面及顶部布局保持。
 - **寿命和快照**：具体任务析构首句撤销协程，先于派生状态清理；设备晚完成消息不恢复旧协程。运行中修改参数只影响下次启动，锁、同步、取消保帧和退出范围保持。
 - **验证**：device-lifecycle 覆盖三类型的移动/采集等待中经族基销毁、设置隔离及运行快照；task_sequences 检查三种完整束序和同步会话边界；sim-surface 检查实际官邸页面、日志、顶部布局和所有设备页面。结果见维护操作。
