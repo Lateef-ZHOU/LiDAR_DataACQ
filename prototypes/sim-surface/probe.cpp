@@ -7,6 +7,7 @@
 #include "../surface_test_access.h"
 #include "layer_checks.h"
 #include "log_checks.h"
+#include "workbench_checks.h"
 #include "Workbench/Workbench.h"
 #include <QDir>
 #include <QElapsedTimer>
@@ -274,10 +275,13 @@ int main(int argc, char **argv)
         for (auto *candidate : QGuiApplication::topLevelWindows()) {
             if (!existingWindows.contains(candidate)) {
                 mainWindow = qobject_cast<QQuickWindow *>(candidate);
-                candidate->close();
             }
         }
         check("main workbench created its own window", !mainWindow.isNull());
+        if (mainWindow) {
+            checkWorkbench(workbench, *mainWindow, output, check);
+            mainWindow->close();
+        }
     }
     check("main workbench releases QML charts before devices", mainWindow.isNull());
     QJsonObject result{{"failures", failures}, {"checks", checks}, {"measurements", measurements},

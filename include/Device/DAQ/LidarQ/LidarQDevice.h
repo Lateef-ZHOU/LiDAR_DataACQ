@@ -133,12 +133,12 @@ public:
 
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
-    // 显示名带规格：两张同型卡靠它区分（规格是出生属性 geo_）。
-    [[nodiscard]] QString displayName() const override
+    [[nodiscard]] QString displayName() const override { return QStringLiteral("国耀采集卡"); }
+    // 规格放在副标题，顶部标签与任务选卡列表共用。
+    [[nodiscard]] QString subtitle() const override
     {
-        return QStringLiteral("国耀采集卡 %1×%2").arg(geo_.row).arg(geo_.col);
+        return QStringLiteral("网口 · UDP · %1×%2").arg(geo_.row).arg(geo_.col);
     }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · 常发流"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQConnection.qml"));

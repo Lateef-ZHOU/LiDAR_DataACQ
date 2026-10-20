@@ -9,7 +9,7 @@
 //                少一样都起不来，拼错名字当场报错而不是静默空白
 //   statuses     list<{state, tip}>，**与 pages 逐项对位**，从出生起就齐（C++ 先扫一遍再建树）；每次重扫换一份
 //                state = "running" | "locked" | "open" | "off"（任务那项只有 running / off，设备各项是其余三个）
-//                tip   = 悬停那行字（设备：显示名 · 状态；任务：采集任务 · 运行中 / 空闲），恒非空
+//                tip   = 悬停那行字（设备：显示名 · 状态；任务：任务名 · 运行中 / 空闲），恒非空
 //   currentPage  读写
 //
 // **两份名单为什么要分开**：`pages` 一变，下面那个 Repeater 就重建委托——页面连同里头的
@@ -81,7 +81,7 @@ ApplicationWindow {
             id: bar
             Layout.fillWidth: true
             Layout.fillHeight: false
-            spacing: 8
+            spacing: 4
 
             // 一组标签。**两个 Repeater 跑同一份 pages、各自按 kind 过滤**：
             // 不可见的项 RowLayout 本来就不占位，于是不必在 C++ 那头分两份名单。
@@ -104,12 +104,10 @@ ApplicationWindow {
             Label { text: qsTr("设备"); color: palette.placeholderText }
             Group { kind: "device" }
 
-            Rectangle { implicitWidth: 1; Layout.fillHeight: true; Layout.topMargin: 4; Layout.bottomMargin: 4; color: palette.mid }
+            Item { Layout.fillWidth: true; Layout.minimumWidth: 16 }
 
-            Label { text: qsTr("任务"); color: palette.placeholderText }
             Group { kind: "task" }
-
-            Item { Layout.fillWidth: true } // 把标签顶到左边
+            Label { text: qsTr("任务"); color: palette.placeholderText }
         }
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: palette.mid }

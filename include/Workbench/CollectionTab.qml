@@ -16,8 +16,8 @@ Rectangle {
 
     signal clicked
 
-    // 宽：内容加左右留白，但不窄于 160（短名字的标签也要像个标签）。
-    implicitWidth: Math.max(160, content.x + content.implicitWidth + 8)
+    // 按标题/副标题的实际宽度留边，不用固定最小宽度撑大整排。
+    implicitWidth: content.implicitWidth + 16
     implicitHeight: nameText.implicitHeight + subText.implicitHeight + 14
     radius: 6
     color: tab.current ? palette.base : hover.hovered ? palette.midlight : "transparent"
@@ -26,15 +26,15 @@ Rectangle {
 
     Row {
         id: content
-        x: 12
+        x: 8
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 10
+        spacing: 6
 
         // 状态点：任务运行中任务色；设备被占用青、已连接绿、未连接灰（占用者名字在悬停提示里）。三个色取 Theme 单例。
         Rectangle {
-            width: 8
-            height: 8
-            radius: 4
+            width: 6
+            height: 6
+            radius: 3
             anchors.verticalCenter: parent.verticalCenter
             color: tab.status.state === "running" ? Theme.task
                  : tab.status.state === "locked"  ? Theme.locked

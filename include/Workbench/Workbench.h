@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <functional>
 #include <vector>
 #include <QObject>
@@ -16,13 +17,13 @@
 // Workbench — 整个工作台的 **C++ 那一半**（外壳是 Workbench.qml）
 //
 // 形制与其余各处一致：**C++ 持值与零件，QML 管怎么摆**。
-// 本类持装配根与那一个任务对象，交出 `pages`（恒定的页面身份）与 `statuses`（会变的状态）两张表——
+// 本类持设备装配根与三个固定编排的任务页，交出 pages（恒定身份）与 statuses（运行状态）——
 // **QML 契约的唯一事实源写在 Workbench.qml 的头注**（含两张表为什么要分开）。
 //
 // **状态只有一条通路**（用户定）：每台设备的 `statusChanged` 一律接到 `refresh()`，
 // 那一口**现问全部设备**并重发 statuses。
 //   · 为什么不按设备分发：状态是**全局一张表**（任务页要看全部云台与全部卡），一台变了就重扫一遍
-//     最省心，也最不容易漏。五台设备重扫一遍是纳秒级的事。
+//     每次读取七台设备和三个任务的当前状态。
 //   · **队列连接**：设备喊话的那一拍协程可能正卡在收尾中途（放锁是在 `final_suspend` 里做的，
 //     那时 `coro_->done()` 还是假），同步刷会读到"仍在运行"的中间态，此后再无人来纠正。
 //
@@ -41,28 +42,32 @@ public:
         const auto gimbal = [&](GMBDeviceBase &dev)
         {
             addDevice(dev.device());
-            taskPage_.addGimbal(dev);
+            for (auto &task : tasks_)
+                task.addGimbal(dev);
         };
         const auto card = [&](DAQDeviceBase &dev)
         {
             addDevice(dev.device());
-            taskPage_.addCard(dev);
+            for (auto &task : tasks_)
+                task.addCard(dev);
         };
         for (GMBDeviceBase &dev : hub_.gimbals())
             gimbal(dev);
         for (DAQDeviceBase &dev : hub_.cards())
             card(dev);
 
-        // 任务页：与设备页同列，只是注进去的是任务对象而不是设备。
-        pages_ << QVariantMap{
-            {QStringLiteral("kind"), QStringLiteral("task")},
-            {QStringLiteral("name"), QStringLiteral("采集任务")},
-            {QStringLiteral("subtitle"), QStringLiteral("一台云台 + 多张采集卡")},
-            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
-            {QStringLiteral("props"),
-             QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&taskPage_))}}}};
-
-        connect(&taskPage_, &TaskPage::runStateChanged, this, &Workbench::refresh);
+        // 每页拥有自己的设置、任务与日志源；共享同一套页面布局。
+        for (auto &task : tasks_)
+        {
+            pages_ << QVariantMap{
+                {QStringLiteral("kind"), QStringLiteral("task")},
+                {QStringLiteral("name"), task.displayName()},
+                {QStringLiteral("subtitle"), task.subtitle()},
+                {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
+                {QStringLiteral("props"),
+                 QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&task))}}}};
+            connect(&task, &TaskPage::runStateChanged, this, &Workbench::refresh);
+        }
 
         // **先扫一遍状态再建 QML 树**：statuses 与 pages 逐项对位是契约，合集栏的标签一出生就按下标读它，
         // 空表会让第一次求值报错。此刻 statusesChanged 没有接收者，白发一次，无妨。
@@ -106,12 +111,14 @@ private Q_SLOTS:
                 {QStringLiteral("tip"), dev.displayName() + QStringLiteral(" · ") + dev.status()}};
         }
         // **statuses_ 与 pages_ 逐项对位**：下面这条的次序必须与构造体里入列的次序一致。
-        statuses_ << QVariantMap{
-            {QStringLiteral("state"), taskPage_.running() ? QStringLiteral("running") : QStringLiteral("off")},
-            {QStringLiteral("tip"), QStringLiteral("采集任务 · ") +
-                                        (taskPage_.running() ? QStringLiteral("运行中") : QStringLiteral("空闲"))}};
+        for (auto &task : tasks_)
+            statuses_ << QVariantMap{
+                {QStringLiteral("state"), task.running() ? QStringLiteral("running") : QStringLiteral("off")},
+                {QStringLiteral("tip"), task.displayName() + QStringLiteral(" · ") +
+                                            (task.running() ? QStringLiteral("运行中") : QStringLiteral("空闲"))}};
         Q_EMIT statusesChanged();
-        taskPage_.refreshRunState();
+        for (auto &task : tasks_)
+            task.refreshRunState();
     }
 
 private:
@@ -137,11 +144,11 @@ private:
 
     // **声明序 = 构造序，析构逆序**，这三样的次序是硬的：
     //   hub_      最先出生、最后死 —— 设备活得比页面长；
-    //   taskPage_ 次之 —— 协程持设备引用，必须先于设备死；
+    //   tasks_    次之 —— 协程持设备引用，必须先于设备死；
     //   engine_   **最末声明 ⇒ 最先死** —— QML 树要在设备还活着的时候拆掉，
     //             否则页面里那些按名读设备属性的绑定会去碰已经没了的对象。
     DeviceHub hub_{this};
-    TaskPage taskPage_;
+    std::array<TaskPage, 3> tasks_{TaskPage{TaskShape::Fixed}, TaskPage{TaskShape::Cycle}, TaskPage{TaskShape::Snake}};
 
     QVariantList pages_;    // 一次建好、此后恒定（见类注）
     QVariantList statuses_; // 每次重扫换一份

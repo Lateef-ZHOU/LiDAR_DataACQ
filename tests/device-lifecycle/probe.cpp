@@ -354,7 +354,7 @@ void qmlThreadLogging()
 {
     auto state = std::make_shared<ProbeState>();
     ProbeDevice device(state);
-    TaskPage task;
+    TaskPage task(TaskShape::Fixed);
     QmlLogAudit audit;
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -723,6 +723,49 @@ void partialGroupCompletion(int mode)
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
 
+// 三个固定任务页共享候选设备，各自拥有设置/运行/日志；设备锁仍负责互斥。
+void taskPageIsolation()
+{
+    SimGimbalDevice gimbal;
+    auto state = std::make_shared<ProbeState>(); state->waitData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    RoutingDAQ card(audit);
+    TaskPage fixed(TaskShape::Fixed), cycle(TaskShape::Cycle), snake(TaskShape::Snake);
+    const std::array<TaskPage *, 3> pages{&fixed, &cycle, &snake};
+    for (auto *page : pages)
+    {
+        page->addGimbal(gimbal);
+        page->addCard(card);
+        page->setCardPicked(0, true);
+        page->setProperty("elevation", 0.0);
+    }
+    require(fixed.logSourceObject() != cycle.logSourceObject() && cycle.logSourceObject() != snake.logSourceObject(),
+            "task pages share a runtime/log source");
+    fixed.setProperty("save", true);
+    fixed.setProperty("azimuth1", 12.0);
+    require(!cycle.property("save").toBool() && !snake.property("save").toBool()
+            && cycle.property("azimuth1").toDouble() == 0.0 && snake.property("azimuth1").toDouble() == 0.0,
+            "task page settings leaked to another page");
+    gimbal.onConnect();
+    require(card.open({state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
+    for (auto *owner : pages)
+    {
+        owner->start();
+        require(owner->running() && gimbal.holder() == owner->displayName() && card.holder() == owner->displayName(),
+                "page did not start with its own lock identity");
+        for (auto *peer : pages)
+        {
+            if (peer == owner) continue;
+            peer->start();
+            require(!peer->running() && owner->running(), "page conflict disrupted existing task");
+            peer->stop();
+            require(owner->running(), "stopping an idle page canceled another page");
+        }
+        owner->stop();
+        require(!owner->running() && !card.isLocked() && !gimbal.isLocked(), "page stop did not release devices");
+    }
+}
+
 // 真实 AcqTask 在开采前写入位形/目录；消费回调中取消任务仍不能撤销已提交帧。
 void acquisitionTaskContext()
 {
@@ -869,6 +912,7 @@ int main(int argc, char **argv)
     liveDevices();
     queuedCompletionDestruction();
     sourceTypeChecks();
+    taskPageIsolation();
     acquisitionTaskContext();
     oldCompletionWatchdog(true);
     oldCompletionWatchdog(false);

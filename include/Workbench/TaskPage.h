@@ -19,7 +19,7 @@
 
 #include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（计划表里列每束的位形）、WorldModel（世界角的范围）
 #include "Task/AcqTask.h"          // 任务对象（连同两族族基；形状 → 束数问它 beamsOf）
-#include "Task/TaskShape.h"        // 任务形状（任务按它走、本页按它选、罗盘按它画）
+#include "Task/TaskShape.h"        // 创建时固定的编排；任务按它走、罗盘按它画。
 
 // ============================================================
 // TaskPage — 采集任务页的 **C++ 那一半**（是 QObject，不是界面控件）
@@ -81,16 +81,14 @@ class TaskPage final : public QObject
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
 
     // ── 可选设备 ──
-    // 两族同形（用户定）：云台与采集卡都交 {name, picked} 的表，界面各摆一行按钮——云台互斥
-    // （单选），采集卡可多选。不带状态文字，理由见类注。
+    // 云台单选、采集卡多选；名字与勾选之外，卡表附副标题以区分同名规格。
+    // 不带状态文字，理由见类注。
     Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
 
-    // ── 任务形状与计划预览 ──
-    // 档位表：名字由 C++ 交，界面只认下标（下拉族的同一形制）。
-    Q_PROPERTY(QStringList shapeOptions READ shapeOptions CONSTANT)
-    Q_PROPERTY(int shape READ shapeIndex WRITE setShapeIndex NOTIFY planChanged)
-    Q_PROPERTY(int beamCount READ beamCount NOTIFY planChanged)
+    // ── 固定任务类型与计划预览 ──
+    Q_PROPERTY(int shape READ shapeIndex CONSTANT)
+    Q_PROPERTY(int beamCount READ beamCount CONSTANT)
     Q_PROPERTY(QVariantList azimuths READ azimuthVariants NOTIFY planChanged)
     // 罗盘读的高度角：与 `elevation` 同一个值，这一口是只读的展示面。
     Q_PROPERTY(double planElevation READ planElevation NOTIFY planChanged)
@@ -112,7 +110,8 @@ class TaskPage final : public QObject
     Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
 
 public:
-    explicit TaskPage(QObject *parent = nullptr) : QObject(parent)
+    explicit TaskPage(const TaskShape shape, QObject *parent = nullptr)
+        : QObject(parent), shape_(shape), task_(toString(shape))
     {
         connect(&task_, &AcqTask::progressed, this, &TaskPage::onProgressed);
         // "改了就重算"长在各写口里（那是这几个值自己的规矩），构造体不必另行接线——也就不存在
@@ -140,6 +139,17 @@ public:
 
     [[nodiscard]] bool running() const { return task_.running(); }
     [[nodiscard]] QObject *logSourceObject() noexcept { return &task_; }
+    [[nodiscard]] QString displayName() const { return toString(shape_); }
+    [[nodiscard]] QString subtitle() const
+    {
+        switch (shape_)
+        {
+        case TaskShape::Fixed: return QStringLiteral("定点重复");
+        case TaskShape::Cycle: return QStringLiteral("顺序循环");
+        case TaskShape::Snake: return QStringLiteral("往返循环");
+        }
+        return {};
+    }
 
     // 现问一遍运行状态。工作台在**任一设备喊 statusChanged**、点开始 / 停止时调。
     // **这条路是本页得知"跑完了"的唯一途径**——任务不推"结束"，收尾必放锁、放锁即一次
@@ -172,13 +182,12 @@ public Q_SLOTS:
             if (row.picked)
             {
                 picked.push_back(row.card);
-                scope << row.name;
+                scope << row.name + QStringLiteral("（") + row.card.get().device().subtitle() + QStringLiteral("）");
             }
         std::optional<QDir> saveRoot; // 空 = 不落盘
         if (save_)
             saveRoot = saveDir_;
 
-        runBeams_ = beamCount(); // 束数随"开始"一起快照：右栏的类型运行中还能改，分母不能跟着跑
         task_.start(gmb, std::move(picked), shape(), azimuthList(), elevation_, settle_, accum_, std::move(saveRoot));
         // 协程是立即启动的：拿锁 / 准备失败会当场结束，此时 running() 已是 false，原因在日志里。
         if (task_.running())
@@ -405,21 +414,14 @@ private:
         QVariantList list;
         for (const auto &row : cards_)
             list << QVariantMap{{QStringLiteral("name"), row.name},
+                                {QStringLiteral("subtitle"), row.card.get().device().subtitle()},
                                 {QStringLiteral("picked"), row.picked}};
         return list;
     }
 
-    // ── 任务形状 ────────────────────────────────────────────────────────────
-    [[nodiscard]] static QStringList shapeOptions() { return taskShapeNames(); }
-    [[nodiscard]] TaskShape shape() const { return static_cast<TaskShape>(shapeIndex_); }
-    [[nodiscard]] int shapeIndex() const { return shapeIndex_; }
-    void setShapeIndex(const int index)
-    {
-        if (shapeIndex_ == index)
-            return;
-        shapeIndex_ = index;
-        refreshPlan(); // 束数跟着变 ⇒ 预览、计划表、罗盘全重算
-    }
+    // ── 创建时确定的任务形状 ──
+    [[nodiscard]] TaskShape shape() const { return shape_; }
+    [[nodiscard]] int shapeIndex() const { return static_cast<int>(shape_); }
     [[nodiscard]] int beamCount() const { return AcqTask::beamsOf(shape()); }
 
     // 进计划的方位角：按形状取前 beamCount() 个（定轴只有第 1 束；下标 0~3 即第 1~4 束）。
@@ -450,16 +452,15 @@ private:
         return QStringLiteral("准备中"); // 在跑但还没进内循环：拿锁与逐卡 prepare 那一小段
     }
 
-    // 分母用**开始时快照下来的**束数，不用右栏当下的——类型下拉框运行中照样能改（UI 不做交互门控），
-    // 现问就会读到跟本次任务无关的数。单轴只有一束，"第 1/1 束"是废话，那种形状不写。
+    // 类型与束数在创建后固定；单轴只有一束，不重复显示“第 1/1 束”。
     //
-    // **残余（明码记下）**：罗盘与计划表画的是**当下右栏**的预览，运行中改方位角 / 类型，高亮就
+    // **残余（明码记下）**：罗盘与计划表画的是**当下右栏**的预览，运行中改方位角，高亮就
     // 落在一张与在跑的任务不同的图上——"预览即按当下参数真下单"是既定语义（右栏那行提示已写明
     // "运行中改这里不影响本次"）。真要对齐，得让预览在运行期整个冻结，那是另一件事。
     [[nodiscard]] QString beamText() const
     {
-        return task_.running() && beam_ >= 0 && runBeams_ > 1
-                   ? QStringLiteral("第 %1/%2 束").arg(beam_ + 1).arg(runBeams_)
+        return task_.running() && beam_ >= 0 && beamCount() > 1
+                   ? QStringLiteral("第 %1/%2 束").arg(beam_ + 1).arg(beamCount())
                    : QString();
     }
     [[nodiscard]] QString deliveredText() const
@@ -486,7 +487,7 @@ private:
     std::vector<std::pair<std::reference_wrapper<GMBDeviceBase>, QString>> gimbals_;
     std::vector<CardRow> cards_;
     int gimbalIndex_ = -1;
-    int shapeIndex_ = static_cast<int>(TaskShape::Cycle);
+    const TaskShape shape_;
     QDir saveDir_ = QDir::current();
 
     // 计划预览的几份成品（refreshPlan 算，属性只读它们）
@@ -498,7 +499,6 @@ private:
     int beam_ = -1;                               // 当前束的计划下标，−1 = 没在跑
     AcqTask::Phase phase_ = AcqTask::Phase::Idle; // 在做什么
     int delivered_ = 0;                           // 本次开始以来交付了几次
-    int runBeams_ = 0;                            // 开始那一刻的束数（"第 n/N 束"的分母，见 beamText）
     QString scopeText_, sinceText_;
 
     // ── 设置（值由本类保管）──
@@ -513,5 +513,5 @@ private:
 
     // 声明最末 → 最先析构：~AcqTask 先把在跑的协程 cancel 到 co_return（此时设备仍完整）。
     // 协程持设备引用，本对象必须先于设备析构（工作台成员序：装配根在前）。
-    AcqTask task_{QStringLiteral("采集任务")};
+    AcqTask task_;
 };

@@ -12,7 +12,7 @@
 template<class Check>
 void checkLogging(QQmlEngine &engine, Check check)
 {
-    TaskPage task, other;
+    TaskPage task(TaskShape::Fixed), other(TaskShape::Cycle);
     auto *taskSource = qobject_cast<AcqTask *>(task.logSourceObject());
     auto *otherSource = qobject_cast<AcqTask *>(other.logSourceObject());
     check("task pages expose their owned AcqTask as log source", taskSource && otherSource);
@@ -117,7 +117,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("log signal source may be destroyed before panel", orphan && textOf(orphan.get()).isEmpty());
 
     // AcqTask 也是 C++ 成员对象；销毁 TaskPage 会销毁信号源，排队消息不能碰到旧对象。
-    auto shortTask = std::make_unique<TaskPage>();
+    auto shortTask = std::make_unique<TaskPage>(TaskShape::Fixed);
     auto taskOrphan = makePanel(shortTask->logSourceObject());
     check("worker queues a message before AcqTask destruction", fromWorker(shortTask->logSourceObject(), QStringLiteral("pending task message")));
     shortTask.reset();

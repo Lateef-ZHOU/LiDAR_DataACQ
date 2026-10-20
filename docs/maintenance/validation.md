@@ -229,3 +229,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 编译检查覆盖所有末端及父层/DeviceBase 均不可从外部调用预析构、本层覆写/继承实现/错误签名。reject_missing_stream 和 reject_missing_decode 分别仅因缺少 onStream / decodeStream 触发 C2259，未用其他错误冒充通过。
 - sim-surface 重新构建零警告，Direct3D11 在线 114 项全部通过，含实际虚拟采集、QML 日志/绘图、所有型号页面及 Workbench 创建/销毁。独立设备按声明顺序自然销毁，已移除外部守卫；本轮未改绘图算法，未重做外观比较。
 - 文档本地链接与 git diff --check 通过。保持先停执行源再清理的纪律；不新增退出排空、保存等待或全局关停状态。真实 Npcap/串口阻塞唤醒仍需硬件验证。
+
+2026-10-20 三个固定任务页与顶部布局（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-pages-2026-10-20/`。
+
+- 单轴采集、环形四轴、蛇形四轴各自持有固定类型的 TaskPage/AcqTask；删除类型切换和重复束数快照。设备标签按内容收紧，两张国耀规格移入副标题，设备组靠左、任务组靠右。当前仍共用任务类，完整族基/官邸职责拆分留作下一阶段。
+- 主工程 Release 清理整编及最终增量核对 /W4 零警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。最终主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device-lifecycle /W4 /WX 构建及两项 CTest 通过；最终生命周期回归 5.59 秒、task_sequences 56.35 秒。新增三任务页设置/日志源独立、各页轮流持锁、竞争页启动拒收、停止空闲页不影响持锁任务、停止拥有者后释放设备的检查。既有三种束序、同步/会话边界、取消和已完成帧保留回归保持通过。
+- sim-surface 重建零警告，Direct3D11 在线 135 项通过，stderr 仅有 PASS。新增真实 Workbench 十个标签、固定类型与旧写口删除、页间设置隔离、国耀规格可区分、点击切页及设置保留检查；1440 逻辑像素宽度下十个标签同排不重叠、两端标签对齐，三张实际页面截图已人工核对。
+- 文档本地链接及 git diff --check 通过。未更改三套协程、硬件协议、绘图或保存格式；没有真实多组硬件并行与多屏 DPI 验证。

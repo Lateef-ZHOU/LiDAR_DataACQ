@@ -159,7 +159,7 @@ public Q_SLOTS:
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
     [[nodiscard]] QString displayName() const override { return QStringLiteral("国实采集卡"); }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · HOM / CDL"); }
+    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP"); }
     [[nodiscard]] QUrl connectionQml() const override
     {
         return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlConnection.qml"));

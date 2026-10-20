@@ -16,12 +16,12 @@
 //
 //   可选设备
 //     gimbals       list<{name, picked}> + pickGimbal(i)        互斥，一列单选
-//     cards         list<{name, picked}> + setCardPicked(i, on)  可多选
-//     两族同形、都不带状态文字（本页不维护设备状态，见 TaskPage.h 类注）
+//     cards         list<{name, subtitle, picked}> + setCardPicked(i, on)  可多选，副标题区分同名卡规格
+//     都不带状态文字（本页不维护设备状态，见 TaskPage.h 类注）
 //
-//   任务形状与计划预览（NOTIFY planChanged）
-//     shapeOptions  list<string>（CONSTANT）；shape 读写下标，与那个下拉框一一对应（界面不解释下标的含义，只认 beamCount）
-//     beamCount / azimuths / planElevation / reachable / order / slipRing / planHint
+//   任务形状与计划预览
+//     shape / beamCount 创建时固定（CONSTANT），页面不提供类型切换
+//     azimuths / planElevation / reachable / order / slipRing / planHint（NOTIFY planChanged）
 //     planRows  list<{step, worldAz, worldEl, pan, tilt}>，**文字已排好**（界面不猜小数位）
 //
 //   运行（NOTIFY runChanged）
@@ -239,18 +239,6 @@ Item {
             Section {
                 title: qsTr("任务设置")
 
-                // 共用的 ChoiceField：档位名字由 C++ 交（shapeOptions），界面只认下标；
-                // 「currentIndex 不许绑定」那条纪律在壳里。提示词列宽走 FieldRow 的默认。
-                FieldRow {
-                    label: qsTr("类型")
-                    ChoiceField {
-                        Layout.fillWidth: true
-                        model: page.task.shapeOptions
-                        value: page.task.shape
-                        onCommitted: function (i) { page.task.shape = i }
-                    }
-                }
-
                 // 云台是一列单选（用户定）：与下面的采集卡同一种行形，两列并读时不必在"拉开才
                 // 看得见"和"摊开就看得见"之间来回切。
                 // **RadioButton 就是互斥版的勾选框**：同一个父项下 autoExclusive 默认为真，
@@ -282,7 +270,7 @@ Item {
                         required property int index
                         required property var modelData
                         Layout.fillWidth: true
-                        text: modelData.name
+                        text: modelData.name + " · " + modelData.subtitle
                         checked: modelData.picked
                         onToggled: page.task.setCardPicked(index, checked)
                     }
