@@ -78,13 +78,6 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
 public:
     ~SqafDevice() override { PreDestruction(); }
 
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction())
-            return;
-        GMBDevice::PreDestruction();
-    }
-
     // 行程交给族层（云台系目标角的输入框上下限用它）。
     explicit SqafDevice(QObject *parent = nullptr)
         : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, SqafConfig::angleChartWindow,
@@ -163,6 +156,13 @@ Q_SIGNALS:
     void presetChanged();
 
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<SqafDevice, decltype(&SqafDevice::PreDestruction)>);
+        stopForDestruction();
+        GMBDevice::PreDestruction();
+    }
+
     // 档位 → 它在表中的位置。indexOf 返 qsizetype，下标对外一律 int（QML 只认 int）。
     // 找不到只可能是词汇层自相矛盾（默认值不在自己给的表里），取第一项——表里第一项照样是合法档。
     template <typename T>
@@ -371,5 +371,3 @@ private:
     int vSpeed_ = SqafConfig::speedDefault;
     int preset_ = SqafConfig::presetDefault; // 预置位号
 };
-
-static_assert(FinalDevice<SqafDevice>);

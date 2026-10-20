@@ -30,7 +30,7 @@ public:
                LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
                Base::kPcapReadTimeout, Base::kPcapKernelBufferBytes)
     {
-        static_assert(DeviceLifecycleLayer<LidarQDevice>);
+        static_assert(DeviceLifecycleLayer<LidarQDevice, decltype(&LidarQDevice::PreDestruction)>);
         this->setObjectName(QStringLiteral("LidarQ%1").arg(geo_.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         QObject::connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
@@ -52,8 +52,6 @@ public:
 
     ~LidarQDevice() override = default;
 
-    void PreDestruction() noexcept override { Base::PreDestruction(); }
-
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")); }
 
     // ── QML 的读口 ──
@@ -66,6 +64,8 @@ public:
     void setAccum(const int v) { if (this->assignAccum(v)) Q_EMIT accumChanged(); }
 
 protected:
+    void PreDestruction() noexcept override { Base::PreDestruction(); }
+
     virtual void specReady(const QVector<double> &values) = 0;
     virtual void wsReady(const QVector<double> &values) = 0;
     virtual void cnrReady(const QVector<double> &values) = 0;
@@ -170,11 +170,6 @@ public:
     explicit LidarQ450x200Device(QObject *parent = nullptr)
         : Base(std::make_shared<LidarQ450x200Worker>(), parent) { this->connectConsumer(this); }
     ~LidarQ450x200Device() override { PreDestruction(); }
-    void PreDestruction() noexcept final
-    {
-        if (!this->stopForDestruction()) return;
-        Base::PreDestruction();
-    }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ450x200Collector> &frame) const final;
     void specReady(const QVector<double> &values) final;
@@ -188,8 +183,14 @@ public Q_SLOTS:
     void onSendParams() { Base::onSendParams(); }
     void onTestStart() { Base::onTestStart(); }
     void onTestStop() { Base::onTestStop(); }
+private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<LidarQ450x200Device, decltype(&LidarQ450x200Device::PreDestruction)>);
+        this->stopForDestruction();
+        Base::PreDestruction();
+    }
 };
-static_assert(FinalDevice<LidarQ450x200Device>);
 
 class LidarQ640x128Device final : public LidarQDevice<LidarQGeometry::Geo640x128>
 {
@@ -207,11 +208,6 @@ public:
     explicit LidarQ640x128Device(QObject *parent = nullptr)
         : Base(std::make_shared<LidarQ640x128Worker>(), parent) { this->connectConsumer(this); }
     ~LidarQ640x128Device() override { PreDestruction(); }
-    void PreDestruction() noexcept final
-    {
-        if (!this->stopForDestruction()) return;
-        Base::PreDestruction();
-    }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ640x128Collector> &frame) const final;
     void specReady(const QVector<double> &values) final;
@@ -225,5 +221,11 @@ public Q_SLOTS:
     void onSendParams() { Base::onSendParams(); }
     void onTestStart() { Base::onTestStart(); }
     void onTestStop() { Base::onTestStop(); }
+private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<LidarQ640x128Device, decltype(&LidarQ640x128Device::PreDestruction)>);
+        this->stopForDestruction();
+        Base::PreDestruction();
+    }
 };
-static_assert(FinalDevice<LidarQ640x128Device>);

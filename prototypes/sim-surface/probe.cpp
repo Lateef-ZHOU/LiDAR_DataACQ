@@ -18,7 +18,6 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickWindow>
-#include <QScopeGuard>
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QtTest/QTest>
@@ -57,10 +56,6 @@ int main(int argc, char **argv)
     checkSpectrumData(output, check);
     SimGimbalDevice gimbal;
     SimCardDevice card({gimbal});
-    const auto shutdownDevices = qScopeGuard([&] {
-        card.PreDestruction();
-        gimbal.PreDestruction();
-    });
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"device", QVariant::fromValue(&card)}});
     engine.loadFromModule("Lidar", "Probe");

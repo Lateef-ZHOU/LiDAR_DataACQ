@@ -20,7 +20,7 @@
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移及功率谱统一 double 均已完成，见下述阶段与[待办完成记录](docs/maintenance/backlog.md)。
-- 最新生命周期实现（2026-10-18 用户定）：设备链路已落实 `PreDestruction`。末端析构首句调用，先 stop/wait 收包，DAQ 再 quit/wait worker，之后才清理并显式接续父层；DeviceHub 在完整成员上提前调用，采集卡先于云台，独立所有者同样提前关停。`DeviceLifecycleLayer` / `FinalDevice` 检查本层声明、继承、析构与 final/非抽象属性；函数体顺序仍靠纪律。`onStream` / `decodeStream` 已纯虚，DAQ 显式原样转交。验证入口为 `tests/device-lifecycle/`，细节见技术说明、维护操作与待办；退出排空和保存等待按下方最新范围保留现状。
+- 最新生命周期实现（2026-10-20 用户定）：设备预析构只用于内部清理。末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先 stop/wait 收包，DAQ 再 quit/wait worker，之后清理并显式接续父层。预析构状态位与启动/重试/投递门禁已删，DeviceHub 和独立所有者不再提前调用；成员逆序析构保证虚拟卡先于借用的云台销毁。DeviceLifecycleLayer / FinalDevice 改为类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚。验证入口为 tests/device-lifecycle/，细节见技术说明、维护操作与待办；退出排空和保存等待保持现状。
 
 - 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务页经只读 `task.logSource` 直接监听 AcqTask 的 `logMessage`，设置日志也使用该信号。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 

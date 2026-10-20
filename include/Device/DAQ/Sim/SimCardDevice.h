@@ -137,14 +137,6 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction())
-            return;
-        tick_.stop();
-        DAQDevice::PreDestruction();
-    }
-
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")); }
 
     // ── QML 的读口 ──
@@ -257,6 +249,14 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<SimCardDevice, decltype(&SimCardDevice::PreDestruction)>);
+        stopForDestruction();
+        tick_.stop();
+        DAQDevice::PreDestruction();
+    }
+
     // 场景史：官邸每拍追一张（带单调钟时刻），句柄到点按累积窗整批取。写者只有主线程：每拍把"旧史去掉过期的 + 新张"
     // 做成一份新的 const 向量原子换上去（无锁，读者取份额后自己切窗）；史最长 = 最大累积秒数再多一拍，每秒一张。
     struct SceneSlot
@@ -383,5 +383,3 @@ private:
     std::shared_ptr<SceneSlot> slot_;
     QTimer tick_; // [主] 风场节拍（SimCardConfig::fieldTick）：出生即跑；声明在最末，最先亡
 };
-
-static_assert(FinalDevice<SimCardDevice>);

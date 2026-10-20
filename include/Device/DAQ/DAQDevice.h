@@ -106,7 +106,7 @@ protected:
     explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker, const int accumDefault)
         : Base(parent), sink_(std::move(worker)), accum_(accumDefault)
     {
-        static_assert(DeviceLifecycleLayer<DAQDevice>);
+        static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
         sink_->moveToThread(&worker_);
         worker_.start(); // QThread::run 的默认体就是 exec()，正是我们要的事件循环
     }
@@ -125,19 +125,17 @@ public:
     // 构造失败时末端析构不会执行；此处只兜底退出独立 worker，不触发设备业务回调。
     ~DAQDevice() override { stopWorker(); }
 
+protected:
     void PreDestruction() noexcept override
     {
         cancelTest();
         Base::PreDestruction();
     }
 
-protected:
-    [[nodiscard]] bool stopForDestruction() noexcept
+    void stopForDestruction() noexcept
     {
-        if (!Base::stopForDestruction())
-            return false;
+        Base::stopForDestruction();
         stopWorker();
-        return true;
     }
 
 private:

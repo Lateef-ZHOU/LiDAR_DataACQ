@@ -98,13 +98,6 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction())
-            return;
-        DAQDevice::PreDestruction();
-    }
-
     [[nodiscard]] QUrl chartsQml() override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")); }
 
     // ── QML 的读口 ──
@@ -143,6 +136,13 @@ public:
     // "启动这次采集"的参数，本该编进 buildStart，只是目前卡未实现（见 HfnlRunSide 的 accumSec_ 注）。
 
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<HfnlDevice, decltype(&HfnlDevice::PreDestruction)>);
+        stopForDestruction();
+        DAQDevice::PreDestruction();
+    }
+
     // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定。
     [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(int accumSec, DAQContext context) override
     {
@@ -172,5 +172,3 @@ private:
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;
 };
-
-static_assert(FinalDevice<HfnlDevice>);

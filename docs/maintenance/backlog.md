@@ -76,37 +76,37 @@
 - 新增 tests/spectrum-save 验证固定字节、小数/大值、覆盖/空谱、非法值、异步共用原指针、来源改写/释放不影响快照，以及建目录/打开/短写/零写/写失败/刷新失败。生产未为测试增加接口；文件引擎注入只在测试内使用。完整验证结果见维护操作。
 - 现有码值都在 double 精确整数区间内；模拟 Handle 的 quint16 量化、协议和风数据格式保持。GPU float 只属于显示表示，不随落盘改动。
 
-## 设备关停与纯虚流钩子已完成（2026-10-18 用户定）
+## 设备关停与纯虚流钩子已完成（2026-10-20 收紧入口，用户定）
 
-- **协议**：七种末端设备的析构首句调用 `PreDestruction() noexcept final`；普通虚调用先进入末端，每层清理后显式调用父层实现。不能手动调用 Base::~Base() 作预演，也不在基类析构中派发业务清理。
-- **停止先于清理**：末端先调用 `stopForDestruction()`，设置不可恢复的主线程终止标志并调用 Handle::stop/wait；DAQ 随后 quit/wait 处理线程。两种执行源均已退出后，才停虚拟风场定时器、取消测试协程、撤当前运行槽并通知空结果、释放锁。Handle 的同步 onData/onStream/feed 已随接收线程返回。停止请求不是等待完成；已进入的合成/计算必须做完才能退出，不能强杀线程。
-- **完整期入口**：DeviceHub 析构体在成员设备仍完整时主动调用上述入口，先四台采集卡、再三台云台；虚拟卡不会再查询正在析构的云台。独立 sim-surface 原型用 QScopeGuard 在设备销毁前同样关停。末端析构再幂等调用；此首句纪律本身不构成析构入口与虚调用并发的可移植证明，新所有者仍须提前调用。
-- **可编译约束**：DeviceLifecycleLayer 检查公开派生、可访问虚/noexcept 析构和本层自己的无参 void/noexcept PreDestruction；FinalDevice 再检查 final、非抽象。Device、DAQDevice、GMBDevice、LidarQDevice 的构造体检查本层，七个末端定义后检查 FinalDevice。concept 不检查定义内容、不检查析构首句、父调用、等待顺序或幂等；后三项继续靠纪律与验证，不能声称已由语言规则强制。
-- **钩子与迟到消息**：Device::onStream、GMBDevice::decodeStream 均纯虚。DAQ 的 final 覆写原样转交字节；GMB 的 final onStream 解码、向 GUI 排队并把同一位形喂 Collector。关停后拒绝 open/start/send 与完成帧投递，忽略排队的连接、完成和角度投递；普通 close 的可重连语义不变。Handle::stop 禁止等待自身线程、检查 wait 返回值；设备预析构还检查所属线程。四种具体 Handle 的 connBreak 固定为 final。
-- **析构兜底边界**：DeviceBase 析构不再 dropLock/触发取消；取消移到完整期预析构。DAQ 基类析构保留独立 worker 的 quit/wait，覆盖派生构造抛异常时末端析构不会执行的情况；没有业务虚派发。构造过程中不启动访问派生状态的收包线程。
-- **验证入口**：`tests/device-lifecycle/` 包含屏障阻塞的收包回调/计算 worker、重复预析构、取消与放锁、建连/重连间隙关停、虚拟云台反复连断与迟到角度、实际 DeviceHub 虚拟采集运行中销毁，以及两个漏写纯虚钩子的预期编译失败目标。执行结果见维护操作。
-- **未覆盖的硬件边界**：真实 Npcap/串口阻塞唤醒与断网退出耗时仍待硬件联调。现有方案依赖其 connBreak 最终使同步接收循环返回；没有用固定睡眠代替等待。停止时只等待已在执行的 DAQ 工作，不承诺排队任务全部处理完成，也不包括 AcqSaver 的 detached 落盘线程；后两者的交付/等待语义不在本轮改变。
+- **协议**：七种末端设备析构首句调用 private 的 `PreDestruction() noexcept final`，父层同名实现为 protected。外部仅能正常析构，经基类指针销毁同样进入末端；不能手动调用 Base::~Base() 作预演。
+- **停止先于清理**：末端先等待 Handle 收包退出，DAQ 再 quit/wait 处理线程，之后才停型号定时器、取消测试协程、撤当前 run 并通知空结果、释放锁。不保留预析构状态位、状态访问器、不可恢复状态或对应业务门禁；实际运行槽、看门狗归属和 Handle 停机票仍各自表示真实业务/线程状态。
+- **所有者**：DeviceHub 及独立原型移除外部预析构调用/守卫，按成员或局部变量逆序析构。虚拟卡在其借用的全部云台之后声明，析构时先停止读取。Workbench 仍先销毁 QML 与任务，再销毁设备。
+- **可编译约束**：DeviceLifecycleLayer 检查公开派生、可访问虚/noexcept 析构和本层自己的无参 void/noexcept PreDestruction；FinalDevice 再检查 final、非抽象。各层在类内交入实际成员指针类型，不暴露函数或指针。concept 不检查析构首句、父层接续和先等待后清理，仍靠纪律与验证。
+- **钩子与排队消息**：onStream / decodeStream 仍纯虚；DAQ 原样转交字节，GMB 解码后排队更新位形并喂 Collector。主线程同步析构不泵事件，QObject 销毁时移除以设备为上下文的排队消息；不再用预析构状态过滤。普通 close 可重连，撤单只在 Handle 连接时生成停机报文。Handle 禁止等待自身线程并检查 wait，设备清理检查所属线程；四种 connBreak 为 final。
+- **析构兜底**：DeviceBase 析构不触发取消；DAQ 基类析构只保留构造失败时 worker 的 quit/wait，不派发业务清理。构造期间不启动回调派生状态的收包线程。
+- **验证入口**：tests/device-lifecycle 覆盖外部不可调用的编译约束、具体/基类虚析构、阻塞收包与 worker、取消放锁一次、建连/重连间隙销毁、普通连断、积压完成/角度消息与真实 DeviceHub 运行中销毁；两个缺少纯虚钩子的负向目标仍须按预期失败。结果见维护操作。
+- **边界**：屏障测试验证回调退出早于成员清理，不将其当作任意并发析构的证明。真实 Npcap/串口阻塞唤醒及退出耗时仍待硬件联调。只等待在途工作，不保证队列排空或 detached 保存完成。
 
-### 回调生命周期清单（2026-10-18 核查，设备预析构已落实）
+### 回调生命周期清单（2026-10-18 核查，2026-10-20 更新销毁入口）
 
 - **范围和口径**：最初以 master `0688f2e` 核查 `src/`、`include/` 与 `prototypes/`，本次按预析构改动更新相关结论；检索保存的可调用对象、C 函数指针、lambda、协程续体、Qt 连接/排队、线程入口与绘图回读。最初按责任链分 7 组，其中日志回调已于同日改为 Qt 信号，保留该行说明迁移结果；不把每个实例、类型别名、同步算法谓词或普通虚覆写计成独立业务回调。纯虚流钩子、类型化 Collector 与 onConsume 新链均已实施。
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
-| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；两个虚拟句柄的定时器持 sink，作用域在接收线程连接对象内 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟定时器绑定 conn 上下文并弱持 conn，循环退出时停表；命令/quit 排队另持连接强引用。其跨线程停止仍须遵守前述设备完整期要求。见 HandleBase、PcapHandle、SerialHandle、SimGimbalHandle、SimCardHandle |
-| Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | **已修复当前装配的关停时点**：DeviceHub 在完整对象上调用 PreDestruction，所有末端设备先等待收包退出再清理，成员析构前已无在途接收回调。独立所有者仍须遵守完整期调用协议 |
+| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；两个虚拟句柄的定时器持 sink，作用域在接收线程连接对象内 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟定时器绑定 conn 上下文并弱持 conn，循环退出时停表；命令/quit 排队另持连接强引用。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、SerialHandle、SimGimbalHandle、SimCardHandle |
+| Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
-| SimCardParams::worldPose → 云台 | SimCardDevice::mountAndStart 捕获 GMBDeviceBase 引用，SimCardHandle 采样时跨线程查询 currentWorld | 当前 DeviceHub 先声明全部云台、最后声明虚拟卡；Hub 在设备析构前先对采集卡、再对云台调用 PreDestruction；虚拟卡先 stop/wait，先于任何云台关停。主程序与探针的现有装配顺序覆盖借用期，currentWorld 的快照受 mutex 保护。**这是共同所有者安排寿命，虚拟卡并不直接拥有云台**；独立实例若打破顺序，裸引用没有失效保护 |
+| SimCardParams::worldPose → 云台 | SimCardDevice::mountAndStart 捕获 GMBDeviceBase 引用，SimCardHandle 采样时跨线程查询 currentWorld | 当前 DeviceHub 的全部云台均先于虚拟卡声明；虚拟卡最先析构，stop/wait 后才轮到云台析构。主程序与探针的现有装配顺序覆盖借用期，currentWorld 的快照受 mutex 保护。**这是共同所有者安排寿命，虚拟卡并不直接拥有云台**；独立实例若打破顺序，裸引用没有失效保护 |
 | SimCardParams::scenes → SceneSlot | 闭包强持独立 SceneSlot，槽中原子 shared_ptr 发布不可变场景历史 | 不捕获设备 this，读取后持有自己的历史/场景份额，属于数据独立保活；无需为查询延长整个设备寿命 |
 | 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页经 task.logSource 直接监听 AcqTask::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
-- **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 仍按 engine → taskPage → hub 销毁；AcqTask 的 coro 是最后成员。设备测试协程、当前 run 和锁现在由预析构在完整期取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
-- **Qt 路径**：预析构新增终止门，忽略旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
+- **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 仍按 engine → taskPage → hub 销毁；AcqTask 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
+- **Qt 路径**：主线程析构不处理事件，设备 QObject 销毁时移除以其为上下文的旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
 - **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
 - **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；不把“计算线程已停”写成“已落盘”。后续范围以紧接下方的用户裁定为准。
-- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效。普通取消/整组失败不再丢弃已完成帧，但设备预析构的终止门仍过滤其后的投递；退出时是否排空按下方最新裁定执行。
+- **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效。普通取消/整组失败不再丢弃已完成帧，设备销毁时以其为上下文的积压投递随 QObject 清除；退出时是否排空按下方最新裁定执行。
 
 ## 退出收尾的范围（2026-10-18 用户定，保留现状）
 

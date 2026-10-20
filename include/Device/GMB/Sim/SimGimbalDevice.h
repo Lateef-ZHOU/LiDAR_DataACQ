@@ -40,13 +40,6 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
 public:
     ~SimGimbalDevice() override { PreDestruction(); }
 
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction())
-            return;
-        GMBDevice::PreDestruction();
-    }
-
     explicit SimGimbalDevice(QObject *parent = nullptr)
         : GMBDevice(SimGimbalConfig::panMin, SimGimbalConfig::panMax, SimGimbalConfig::tiltMin,
                     SimGimbalConfig::tiltMax, SimGimbalConfig::angleChartWindow, SimGimbalConfig::uplinkInterval,
@@ -93,6 +86,13 @@ public Q_SLOTS:
     void onStopMotion() { stopMotion(); }
 
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<SimGimbalDevice, decltype(&SimGimbalDevice::PreDestruction)>);
+        stopForDestruction();
+        GMBDevice::PreDestruction();
+    }
+
     // 限速写口：按步距取整、钳到上限、验锁、记一条、发 taskSettingChanged；连着就立刻下发速度命令（电机状态）。
     bool setLimit(double &slot, const double v, const double step, const double max, const QString &what,
                   const QString &unit)
@@ -159,5 +159,3 @@ private:
     double panSpeed_ = SimGimbalConfig::panSpeedDefault;
     double tiltSpeed_ = SimGimbalConfig::tiltSpeedDefault;
 };
-
-static_assert(FinalDevice<SimGimbalDevice>);

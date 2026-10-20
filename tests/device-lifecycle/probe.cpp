@@ -5,7 +5,6 @@
 #include <thread>
 #include <mutex>
 #include <vector>
-#include <QScopeGuard>
 #include <QEvent>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -125,27 +124,28 @@ class MissingStream : public Device<ProbeHandle, ProbeCollector>
 {
     void onCompleted(const std::shared_ptr<const ProbeCollector> &) override {}
 public:
+    MissingStream() { static_assert(!DeviceLifecycleLayer<MissingStream, decltype(&MissingStream::PreDestruction)>); }
     QList<QUrl> sectionUrls() override { return {}; }
     QUrl chartsQml() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 };
 static_assert(std::is_abstract_v<MissingStream>);
-static_assert(!DeviceLifecycleLayer<MissingStream>); // 继承父层实现不算本层声明。
 
 class ProbeDevice final : public MissingStream
 {
 public:
     explicit ProbeDevice(std::shared_ptr<ProbeState> state) : state_(std::move(state)), sentinel_{state_} {}
     ~ProbeDevice() override { PreDestruction(); }
+private:
     void PreDestruction() noexcept final
     {
-        if (!stopForDestruction()) return;
+        static_assert(FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
+        stopForDestruction();
         require(state_->active == 0, "cleanup overlapped receive callback");
         ++state_->cleanups;
         MissingStream::PreDestruction();
     }
-private:
     std::optional<QByteArray> onStream(const QByteArray &raw, const RxTime) override
     {
         ++state_->active;
@@ -169,7 +169,6 @@ private:
     std::shared_ptr<ProbeState> state_;
     Sentinel sentinel_;
 };
-static_assert(FinalDevice<ProbeDevice>);
 
 class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
@@ -193,22 +192,38 @@ class WithDecode final : public MissingDecode
 public:
     using MissingDecode::MissingDecode;
     ~WithDecode() override { PreDestruction(); }
+private:
     void PreDestruction() noexcept final
     {
-        if (!stopForDestruction()) return;
+        static_assert(FinalDevice<WithDecode, decltype(&WithDecode::PreDestruction)>);
+        stopForDestruction();
         MissingDecode::PreDestruction();
     }
-private:
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return {}; }
 };
-static_assert(FinalDevice<WithDecode>); // 加上 decodeStream 即完整，排除其他纯虚造成的假阳性。
 
 class NonFinal : public MissingStream
 {
 public:
     void PreDestruction() noexcept override {}
 };
-static_assert(DeviceLifecycleLayer<NonFinal> && !FinalDevice<NonFinal>);
+static_assert(DeviceLifecycleLayer<NonFinal, decltype(&NonFinal::PreDestruction)>
+              && !FinalDevice<NonFinal, decltype(&NonFinal::PreDestruction)>);
+static_assert(!DeviceLifecycleLayer<NonFinal, void (NonFinal::*)(int) noexcept>);
+static_assert(!DeviceLifecycleLayer<NonFinal, void (NonFinal::*)()>);
+
+// 对末端、模板父层和公共基类都不能从外部启动预析构。
+template <typename T>
+concept PublicPreDestruction = requires(T &device) { device.PreDestruction(); };
+static_assert(!PublicPreDestruction<DeviceBase>);
+static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
+static_assert(!PublicPreDestruction<DAQDevice<ProbeHandle, SimCardCollector>>);
+static_assert(!PublicPreDestruction<GMBDevice<ProbeHandle, SimGimbalCollector>>);
+static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200>>);
+static_assert(!PublicPreDestruction<ProbeDevice> && !PublicPreDestruction<WithDecode>);
+static_assert(!PublicPreDestruction<SqafDevice> && !PublicPreDestruction<McztDevice> && !PublicPreDestruction<SimGimbalDevice>);
+static_assert(!PublicPreDestruction<HfnlDevice> && !PublicPreDestruction<SimCardDevice>);
+static_assert(!PublicPreDestruction<LidarQ450x200Device> && !PublicPreDestruction<LidarQ640x128Device>);
 
 struct WorkerState
 {
@@ -242,13 +257,6 @@ public:
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state)
         : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state)) { connectConsumer(this); }
     ~BlockingDAQ() override { PreDestruction(); }
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction()) return;
-        require(state_->active == 0, "DAQ cleanup overlapped worker");
-        ++state_->cleanups;
-        DAQDevice::PreDestruction();
-    }
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
@@ -256,14 +264,21 @@ public:
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<BlockingDAQ, decltype(&BlockingDAQ::PreDestruction)>);
+        stopForDestruction();
+        require(state_->active == 0, "DAQ cleanup overlapped worker");
+        ++state_->cleanups;
+        DAQDevice::PreDestruction();
+    }
     std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
     QUrl connectionQml() const override { return {}; }
     QUrl controlQml() const override { return {}; }
     const std::shared_ptr<WorkerState> state_;
 };
-static_assert(FinalDevice<BlockingDAQ>);
 
-void callbackShutdown(bool throughDestructor)
+void callbackShutdown(bool throughBase)
 {
     auto state = std::make_shared<ProbeState>();
     auto device = std::make_unique<ProbeDevice>(state);
@@ -282,15 +297,11 @@ void callbackShutdown(bool throughDestructor)
         require(state->active == 1 && state->cleanups == 0, "shutdown did not wait for callback");
         state->allowCallback.release();
     });
-    if (throughDestructor) device.reset();
+    if (!throughBase) device.reset();
     else
     {
-        DeviceBase &base = *device;
-        base.PreDestruction(); // 经族基进入末端实现。
-        base.PreDestruction();
-        require(!device->isOpen(), "connection survived shutdown");
-        require(!device->open({state}), "closed device restarted");
-        device.reset();
+        std::unique_ptr<DeviceBase> base = std::move(device);
+        base.reset(); // 虚析构进入末端，外部不调用预析构。
     }
     release.join();
     QCoreApplication::processEvents();
@@ -302,14 +313,14 @@ void connectingShutdown()
 {
     auto state = std::make_shared<ProbeState>();
     state->delayOpen = true;
-    ProbeDevice device(state);
-    require(device.open({state}), "open failed");
+    auto device = std::make_unique<ProbeDevice>(state);
+    require(device->open({state}), "open failed");
     acquire(state->opening);
     std::jthread release([state] {
         acquire(state->breaking);
         state->allowOpen.release();
     });
-    device.PreDestruction();
+    device.reset();
     release.join();
     require(state->callbacks == 0 && state->cleanups == 1, "callback started after connection shutdown");
 }
@@ -371,7 +382,7 @@ void qmlThreadLogging()
     require(spinUntil([&] { return audit.messages.size() == 2; }), "QML logs missing or duplicated");
     require(audit.messages[0] == QStringLiteral("设备连接成功") && audit.messages[1] == QStringLiteral("probe stream message"),
             "Handle and stream log ordering changed");
-    device.PreDestruction();
+    device.close();
     require(spinUntil([&] { return audit.messages.size() == 3; }), "QML shutdown log missing");
     require(audit.messages.back() == QStringLiteral("设备连接断开"), "wrong shutdown log");
 
@@ -395,33 +406,33 @@ void reconnectShutdown()
 {
     auto state = std::make_shared<ProbeState>();
     state->reconnect = true;
-    ProbeDevice device(state);
+    auto device = std::make_unique<ProbeDevice>(state);
     state->allowCallback.release();
-    require(device.open({state}), "open failed");
+    require(device->open({state}), "open failed");
     acquire(state->loopExited);
-    require(spinUntil([&] { return !device.isOpen(); }), "connection did not enter reconnect gap");
-    device.PreDestruction();
+    require(spinUntil([&] { return !device->isOpen(); }), "connection did not enter reconnect gap");
+    device.reset();
     require(state->callbacks == 1, "reconnected after shutdown");
 }
 
 void repeatedConnect()
 {
-    SimGimbalDevice gimbal;
     int angles = 0;
-    QObject::connect(&gimbal, &SimGimbalDevice::anglesReady, &gimbal, [&](double, double, double, double, double) { ++angles; });
+    auto gimbal = std::make_unique<SimGimbalDevice>();
+    QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, gimbal.get(), [&](double, double, double, double, double) { ++angles; });
     for (int i = 0; i < 5; ++i)
     {
         const int before = angles;
-        gimbal.onConnect();
+        gimbal->onConnect();
         require(spinUntil([&] { return angles > before; }), "reopened gimbal produced no data");
-        gimbal.onDisconnect();
-        require(!gimbal.isOpen(), "ordinary close failed");
+        gimbal->onDisconnect();
+        require(!gimbal->isOpen(), "ordinary close failed");
         QCoreApplication::processEvents();
     }
-    gimbal.onConnect();
-    require(spinUntil([&] { return gimbal.isOpen(); }), "final reopen failed");
+    gimbal->onConnect();
+    require(spinUntil([&] { return gimbal->isOpen(); }), "final reopen failed");
     QThread::msleep(30); // 故意积压主线程角度投递。
-    gimbal.PreDestruction();
+    gimbal.reset();
     const int before = angles;
     QCoreApplication::processEvents();
     require(angles == before, "queued pose published after shutdown");
@@ -433,22 +444,19 @@ void workerShutdown()
     auto worker = std::make_shared<WorkerState>();
     receive->waitData = true;
     receive->payload = QByteArray(SimCardConfig::frameBytes, '\0');
-    BlockingDAQ device(worker);
-    require(device.open({receive}), "DAQ open failed");
-    require(spinUntil([&] { return device.isOpen(); }), "DAQ connection failed");
-    require(device.begin(device.acquire(1, {}), [](auto) {}, {}), "DAQ start failed");
+    auto device = std::make_unique<BlockingDAQ>(worker);
+    require(device->open({receive}), "DAQ open failed");
+    require(spinUntil([&] { return device->isOpen(); }), "DAQ connection failed");
+    require(device->begin(device->acquire(1, {}), [](auto) {}, {}), "DAQ start failed");
     receive->allowData.release();
     require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
     std::jthread release([&] {
         acquire(receive->breaking);
-        while (device.isOpen()) QThread::msleep(1);
         require(worker->active == 1 && worker->cleanups == 0, "worker wait skipped");
         worker->finish.release();
     });
-    device.PreDestruction();
+    device.reset();
     release.join();
-    require(!device.begin(device.acquire(1, {}), [](auto) {}, {}), "stopped device accepted acquisition");
-    device.PreDestruction();
     require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1, "worker shutdown failed");
 }
 
@@ -472,7 +480,7 @@ void liveDevices()
         card.startTest();
         require(card.isLocked(), "test acquisition did not start");
         require(spinUntil([&] { return frames > 0; }), "no processed spectrum from live DAQ");
-        // Hub 在成员仍完整时关停，覆盖实际采集协程、worker 与云台跨设备读口。
+        // 自然逆序析构先停虚拟卡，再销毁它借用的云台。
     }
     QCoreApplication::processEvents();
 }
@@ -547,11 +555,6 @@ public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit)), 1) { connectConsumer(this); }
     ~RoutingDAQ() override { PreDestruction(); }
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction()) return;
-        DAQDevice::PreDestruction();
-    }
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
@@ -561,12 +564,33 @@ public:
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const RoutingCollector> &frame) const final;
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
+        stopForDestruction();
+        DAQDevice::PreDestruction();
+    }
     std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
     { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context)); }
     QUrl connectionQml() const override { return {}; }
     QUrl controlQml() const override { return {}; }
 };
-static_assert(FinalDevice<RoutingDAQ>);
+
+void queuedCompletionDestruction()
+{
+    auto state = std::make_shared<ProbeState>();
+    state->waitData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    auto device = std::make_unique<RoutingDAQ>(audit);
+    require(device->open({state}) && spinUntil([&] { return device->isOpen(); }), "queued completion open failed");
+    require(device->begin(device->acquire(1, {}), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
+            "queued completion start failed");
+    state->allowData.release();
+    acquire(state->afterData); // 帧已完成，消息还在 GUI 队列，退出策略允许放弃这一帧。
+    device.reset();
+    QCoreApplication::processEvents();
+    require(audit->snapshot().empty(), "destroyed device submitted queued completion");
+}
 
 void sourceTypeChecks()
 {
@@ -611,7 +635,6 @@ void oldCompletionWatchdog(bool timedNext)
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ device(audit);
-    const auto cleanup = qScopeGuard([&] { device.PreDestruction(); });
     require(device.open({state}) && spinUntil([&] { return device.isOpen(); }), "routing open failed");
     int done = 0, submitted = 0;
     QObject::connect(&device, &RoutingDAQ::onConsume, &device, [&](const auto &) {
@@ -653,7 +676,6 @@ void staleAttemptDoesNotConsume()
     auto audit = std::make_shared<ConsumeAudit>();
     auto gate = std::make_shared<FeedGate>();
     RoutingDAQ device(audit);
-    const auto cleanup = qScopeGuard([&] { device.PreDestruction(); });
     require(device.open({state}) && spinUntil([&] { return device.isOpen(); }), "stale attempt open failed");
     require(device.begin(std::make_shared<RoutingCollector>(30, DAQContext{}, gate), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
@@ -685,7 +707,6 @@ void partialGroupCompletion(int mode)
     sa->waitData = sb->waitData = true;
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    const auto cleanup = qScopeGuard([&] { b.PreDestruction(); a.PreDestruction(); });
     require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
     GroupAudit audit;
     std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(LockRequest{"pair", {a, b}}, a, b)));
@@ -709,7 +730,6 @@ void acquisitionTaskContext()
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    const auto cleanup = qScopeGuard([&] { card.PreDestruction(); gimbal.PreDestruction(); });
     AcqTask task(QStringLiteral("context-check"));
     card.setObjectName("RoutingCard");
     gimbal.onConnect();
@@ -734,7 +754,6 @@ void taskSequence(TaskShape shape, const std::vector<int> &expected, const std::
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    const auto cleanup = qScopeGuard([&] { b.PreDestruction(); a.PreDestruction(); gimbal.PreDestruction(); });
     AcqTask task("sequence"), contender("contender");
     a.setObjectName("A"); b.setObjectName("B");
     std::vector<int> moved, acquired, delivered;
@@ -848,13 +867,14 @@ int main(int argc, char **argv)
     repeatedConnect();
     workerShutdown();
     liveDevices();
+    queuedCompletionDestruction();
     sourceTypeChecks();
     acquisitionTaskContext();
     oldCompletionWatchdog(true);
     oldCompletionWatchdog(false);
     staleAttemptDoesNotConsume();
     for (int mode = 0; mode < 3; ++mode) partialGroupCompletion(mode);
-    qInfo("PASS: concepts, pure hooks, active callback/worker waits, cancellation, idempotence, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, partial failure/cancel retention");
+    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, partial failure/cancel retention");
 }
 
 #include "probe.moc"

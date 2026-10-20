@@ -75,13 +75,6 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 public:
     ~McztDevice() override { PreDestruction(); }
 
-    void PreDestruction() noexcept final
-    {
-        if (!stopForDestruction())
-            return;
-        GMBDevice::PreDestruction();
-    }
-
     // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
     explicit McztDevice(QObject *parent = nullptr)
@@ -113,6 +106,13 @@ Q_SIGNALS:
     void tiltSpeedChanged();
 
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<McztDevice, decltype(&McztDevice::PreDestruction)>);
+        stopForDestruction();
+        GMBDevice::PreDestruction();
+    }
+
     // 速度写口内核：**按协议分辨率吸附 + 钳进量程**，验锁，再记一条。返"变了没"，由调用者发信号。
     // 下限是一格（0 速等于不动，协议里没有那个意思），上限各轴不同。
     // **验锁**（用户定；空令牌 = 空闲时过、被任务占用时拒，口径同安装标定 setMounting）：任务用的就是
@@ -303,5 +303,3 @@ private:
     double panSpeed_ = McztConfig::panSpeedDefault;
     double tiltSpeed_ = McztConfig::tiltSpeedDefault;
 };
-
-static_assert(FinalDevice<McztDevice>);

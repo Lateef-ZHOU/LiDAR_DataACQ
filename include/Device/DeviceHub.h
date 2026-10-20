@@ -33,19 +33,6 @@ public:
     {
     }
 
-    ~DeviceHub() override
-    {
-        // 成员仍是完整设备：先停会查询云台的采集卡，再停云台。
-        // 末端设备析构首句重复调用同一入口，已经关停时不再执行清理。
-        simCard_.PreDestruction();
-        lidarq640_.PreDestruction();
-        lidarq450_.PreDestruction();
-        hfnl_.PreDestruction();
-        simGimbal_.PreDestruction();
-        mczt_.PreDestruction();
-        sqaf_.PreDestruction();
-    }
-
     [[nodiscard]] std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf_, mczt_, simGimbal_}; }
     [[nodiscard]] std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl_, lidarq450_, lidarq640_, simCard_}; }
 
@@ -58,5 +45,5 @@ private:
     LidarQ640x128Device lidarq640_; // 国耀采集卡 640×128
     // 数字样机的两台虚拟设备：虚拟云台走电机模型，虚拟采集卡按风场合成谱（见 Algorithm/Sim）。
     SimGimbalDevice simGimbal_; // 虚拟云台
-    SimCardDevice simCard_;     // 虚拟采集卡
+    SimCardDevice simCard_;     // 借用云台位形，最后构造、最先析构，先停止读取再释放云台。
 };

@@ -224,6 +224,8 @@ class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
 protected:
     using Base = Device<HandleT, CollectorT>;
 
+    void PreDestruction() noexcept override { Base::PreDestruction(); }
+
 public:
     // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
     // 行程由官邸按协议定、族基不抄数（见 GimbalModel.h 的「设备行程不在这儿」），所以只能从这儿递进来。
@@ -237,10 +239,8 @@ public:
           angleConfiguration_{{"windowSeconds", std::chrono::duration<double>(angleWindow).count()},
                               {"intervalSeconds", std::chrono::duration<double>(uplinkInterval).count()}}
     {
-        static_assert(DeviceLifecycleLayer<GMBDevice>);
+        static_assert(DeviceLifecycleLayer<GMBDevice, decltype(&GMBDevice::PreDestruction)>);
     }
-
-    void PreDestruction() noexcept override { Base::PreDestruction(); }
 
     // 旁挂形制的接线：本类**是**一台 Device，故 `*this` 隐式上行即得 DeviceBase 面。
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
@@ -404,8 +404,7 @@ private:
         // 从此不承载数据，快慢自然解耦。
         QMetaObject::invokeMethod(
             this, [this, tSec, p = *pose] {
-                if (!this->preDestructionStarted())
-                    publishPose(tSec, p);
+                publishPose(tSec, p);
             }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
