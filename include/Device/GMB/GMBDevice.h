@@ -13,6 +13,7 @@
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
+#include "Device/GMB/WorldModelQml.h"
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -125,7 +126,7 @@ public:
             return false; // 有人持锁、且不是出示者：此刻有 run 依赖这份标定
         }
         mounting_ = zeroPose;
-        Q_EMIT mountingChanged(); // 安装姿态已写入，订阅者可回读完整标定
+        Q_EMIT mountingChanged(mounting_); // 直接交出完整姿态，订阅者无需回读设备
         return true;
     }
 
@@ -207,7 +208,7 @@ protected:
     ~GMBDeviceBase() = default;
 
     // [主] 每次成功写入完整安装姿态后通知；拒绝写入不发。官邸声明为同名 Qt 信号。
-    virtual void mountingChanged() = 0;
+    virtual void mountingChanged(const WorldModel &mounting) = 0;
 
 private:
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
@@ -273,9 +274,7 @@ public:
             Q_EMIT this->logSource().logMessage(QStringLiteral("云台请求的 Collector 型号不匹配，未启动"));
             return false;
         }
-        return this->start(typed, [done = std::move(done)](std::shared_ptr<const CollectorT> frame) {
-            done(std::move(frame));
-        }, lock);
+        return this->start(typed, std::move(done), lock);
     }
 
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
@@ -305,28 +304,12 @@ public:
     // Q_OBJECT 不能模板化，Q_PROPERTY 与信号声明落在具体型号。
     [[nodiscard]] QVariantMap angleConfiguration() const { return angleConfiguration_; }
 
-    // ── 界面要的两样：**输入框的初值** 与 **上下限** ──────────
-    //   · **标定角**：值以 `mounting_`（WorldModel）的形式住族基——业务层要的本来就是它，不是三个
-    //     double。界面一次提交三个角给 setMounting，成功日志由 QML 记录；初值从 mounting_
-    //     读回来（**界面模板由 C++ 交出，初值自然也该由 C++ 交**，用户定）。
-    //   · **目标角**：**C++ 侧零存储**。它们是一次性动作的入参（填完点「前往」），按判据「页面
-    //     重建后该不该还在 → 不该」，就住界面，点按钮时当实参递下来。
-    // 上下限：云台两轴由官邸按协议从构造函数递进来（行程小解耦，族基不抄数）；世界角三个方向都收整圈，
-    // 上下限在 QML 里写死。Q_PROPERTY 那几行落在各官邸——Q_OBJECT 不能模板化。
-    [[nodiscard]] double mountAzimuth() const { return this->mounting().azimuth(); }
-    [[nodiscard]] double mountElevation() const { return this->mounting().elevation(); }
-    [[nodiscard]] double mountRoll() const { return this->mounting().roll(); }
+    // 安装初值直接借用族基的 mounting()，变化信号携完整 WorldModel。
+    // 云台行程由官邸交入；目标输入仍由 QML 自持，不在设备存副本。
     [[nodiscard]] double panMin() const noexcept { return panMin_; }
     [[nodiscard]] double panMax() const noexcept { return panMax_; }
     [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
     [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
-
-    // QML 计划预览和手动定位共用角度换算；Collector 仍由协程按运行参数生成。
-    [[nodiscard]] QVariantMap worldAngles(const double azimuth, const double elevation) const
-    {
-        const auto pose = this->gimbalOf(WorldModel(azimuth, elevation));
-        return {{"pan", pose.pan()}, {"tilt", pose.tilt()}};
-    }
 
 private:
 
@@ -385,7 +368,7 @@ private:
 
     // 手动直发只接收云台位形，不造 Collector、不等到位。各型号处理行程、成帧和发送；
     // 失败由发现原因的层记录并返回 false，成功只返 true，由 QML 最终调用处记日志。
-    // QML 通过官邸的同名 Qt 入口调用；世界角先调用 worldAngles 换算，不把文案传入设备。
+    // QML 通过官邸的同名 Qt 入口调用；世界角先用安装姿态值换算，不把文案传入设备。
     [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
     [[nodiscard]] virtual bool issueStop() = 0;
 

@@ -152,7 +152,8 @@ protected:
 
 // ── DoneFn<C>：run 完成回调——**唯一实参 = 收齐的那只斗**：交付路促发（斗份额）、停止路促发
 //    （空份额）。
-//    机制层的 C 是具体型号 Collector；DAQ/GMB 的 begin 包装完成回调，交协程时才上转族基。
+//    机制层的 C 是具体型号 Collector；族回调直接 move 交入，std::function 适配可调用签名，
+//    调用时具体 shared_ptr 隐式上转族基，不手写只转参的 lambda。
 //    等待器交回来的名单保留族类型，不读取型号帧数据，也不再转回设备消费。
 //    约束只要 `CollectorFamily`（继承 Collector<Feed>）；`CollectorLike` 多出来的那条 makeSelf
 //    本别名用不着。

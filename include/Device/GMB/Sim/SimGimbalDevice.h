@@ -30,9 +30,7 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double speedMax READ speedMax CONSTANT)
-    Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
-    Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
-    Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
+    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(double panMin READ panMin CONSTANT)
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
@@ -66,18 +64,13 @@ public:
     }
 
 Q_SIGNALS:
-    void mountingChanged() override;
+    void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
 
 public:
     using GMBDevice::setMounting;
-    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
-    {
-        return GMBDevice::worldAngles(azimuth, elevation);
-    }
-
 public Q_SLOTS:
     // 连接 = 起一台虚拟电机。已在跑则 open 返假（Handle::start 的门卫），记一条。
     void onConnect()

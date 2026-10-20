@@ -59,14 +59,10 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double panSpeedMax READ panSpeedMax CONSTANT)
     Q_PROPERTY(double tiltSpeedMax READ tiltSpeedMax CONSTANT)
-    // 族级那几个量：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化。一律
-    // CONSTANT：它们要么出生后不变（行程、定义域），要么只被界面自己改（标定角：界面提交 →
-    // setMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
+    // 标定整值与行程从族层读取；Q_OBJECT 不能模板化，Qt 属性和信号落在官邸。
     // **扇扫那两组角 C++ 侧零存储**——只在点「扇扫」那一刻读，故住界面，上下限直接复用下面这
     // 四个行程常量（本来就是同一批数：McztVocab::PanAngleMin/Max …）。
-    Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
-    Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
-    Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
+    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(double panMin READ panMin CONSTANT)
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
@@ -102,7 +98,7 @@ public:
     void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) Q_EMIT tiltSpeedChanged(); }
 
 Q_SIGNALS:
-    void mountingChanged() override;
+    void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void panSpeedChanged();
     void tiltSpeedChanged();
@@ -223,11 +219,6 @@ private:
 // GimbalSection.qml；按名绑定的耦合关在型号夹内部——QML 与官邸同作者、一起改）。
 public:
     using GMBDevice::setMounting;
-    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
-    {
-        return GMBDevice::worldAngles(azimuth, elevation);
-    }
-
 public Q_SLOTS:
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
     bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }

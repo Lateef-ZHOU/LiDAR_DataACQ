@@ -72,6 +72,11 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         gimbal->setPanSpeed(oldSpeed - 1);
         gimbal->setPanSpeed(oldSpeed);
         check("speed changes do not rebuild the QML plan preview", refreshes.count() == 1);
+        Q_EMIT gimbal->mountingChanged(WorldModel(7, 0));
+        check("plan preview uses the mounting notification value rather than the device getter",
+              previewOf(0)["rows"].toList()[0].toMap()["pan"] == QStringLiteral("10.00°")
+              && gimbal->mounting().azimuth() == 12);
+        Q_EMIT gimbal->mountingChanged(gimbal->mounting());
         QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 42.0));
         check("QML elevation edit refreshes table", previewOf(0)["rows"].toList()[0].toMap()["tilt"] == QStringLiteral("42.00°"));
         check("preview mounting restored", gimbal->setMounting(oldMount, {}));

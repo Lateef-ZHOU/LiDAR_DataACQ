@@ -42,9 +42,11 @@
 
 ## 设备、设置与界面
 
-2026-10-20 用户定：调用链在发现失败的那一层记录具体原因并立即返回失败，上层只传递结果；成功不在中间层记操作日志，只由最终调用者记录。云台手动定位的世界角编排移入 QML：调用现有 worldAngles 换算，再调用 bool issueGoTo，成功后记录原始世界角和换算结果。删除 goWorld/goGimbal 及 onGoWorld/onGoGimbal 包装和定位链的 what 文案参数。共用发送路径的停止、方向点动、扇扫及查询等手动命令也按 bool 结果由各自 QML 记录成功，不增加静默开关或第二条发送路径。
+2026-10-20 用户定：调用链在发现失败的那一层记录具体原因并立即返回失败，上层只传递结果；成功不在中间层记操作日志，只由最终调用者记录。云台手动定位的世界角编排移入 QML：使用安装姿态值的 gimbalAngles 换算，再调用 bool issueGoTo，成功后记录原始世界角和换算结果。删除 goWorld/goGimbal 及 onGoWorld/onGoGimbal 包装和定位链的 what 文案参数。共用发送路径的停止、方向点动、扇扫及查询等手动命令也按 bool 结果由各自 QML 记录成功，不增加静默开关或第二条发送路径。
 
-2026-10-20 用户定：安装标定由 QML 直接调用 setMounting，根据返回值只记录成功操作；拒绝原因由实际 setMounting 写口发出，QML 不重复报错。删除 applyMounting/onApplyMounting 业务中转；具体云台只保留 Qt 调用所需的三角参数到 WorldModel 转换，验锁、整体写入与通知发射留在族基。安装姿态每次成功写入后只发一次专用 mountingChanged，拒绝时不发；GMBDeviceBase 声明 protected 纯虚函数，模板继承契约，三个官邸在 Q_SIGNALS 中 override，由 moc 提供实现。计划预览监听此信号；删除 DeviceBase 的通用 taskSettingChanged，速度只发各自的属性通知，不触发无关预览重算。
+2026-10-20 用户定：安装标定由 QML 直接调用 setMounting，根据返回值只记录成功操作；拒绝原因由实际 setMounting 写口发出，QML 不重复报错。删除 applyMounting/onApplyMounting 业务中转；具体云台只保留 Qt 调用所需的三角参数到 WorldModel 转换，验锁、整体写入与通知发射留在族基。安装姿态每次成功写入后只发一次 mountingChanged(const WorldModel &)，拒绝时不发；GMBDeviceBase 声明 protected 纯虚函数，模板继承契约，三个官邸在 Q_SIGNALS 中 override，由 moc 提供实现。标定输入与计划预览直接消费载荷，不在收到通知后回读设备。初始标定通过完整 mounting 属性读取，删除三个 mount* 标量读口；WorldModel 的 Qt 值接口放在云台业务层，几何算法保持无 Qt 依赖。删除 DeviceBase 的通用 taskSettingChanged，速度只发各自的属性通知，不触发无关预览重算。
+
+同日收紧：DAQ/GMB 的 begin 在验型后直接 std::move(done) 交给 start，不手写只转交参数的 lambda。DoneFn 已按值接收，无需为它再引入转发引用模板；具体结果到族基份额的转换由 std::function 的可调用签名适配和 shared_ptr 隐式上转完成，不宣称消除了内部类型擦除。
 
 2026-10-20 用户定并已实施：任务与设备同构为族基 TaskBase 和 FixedTask / CycleTask / SnakeTask 三个官邸。族基负责设备选取、落盘设置、运行控制、协程持有、进度和日志；官邸提供持波束参数/预览的 QML 页面及各自 C++ 编排，并向顶层交主区/计划区 QML。旧 C++ TaskPage 与 AcqTask 已删除，Workbench 只装配。三个常驻页面各有设置、运行和日志，设备锁处理占用冲突。具体任务析构首句取消协程，保证先于派生状态与借用设备销毁；不增加关停状态。顶部布局和设备标签保持已定效果。
 

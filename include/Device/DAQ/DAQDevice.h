@@ -173,9 +173,7 @@ public:
             Q_EMIT this->logSource().logMessage(QStringLiteral("采集请求的 Collector 型号不匹配，未启动"));
             return false;
         }
-        return this->start(typed, [done = std::move(done)](std::shared_ptr<const CollectorT> frame) {
-            done(std::move(frame)); // 仅结果交给族级等待器时上转。
-        }, lock);
+        return this->start(typed, std::move(done), lock);
     }
 
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（同 GMBDevice::stop）。

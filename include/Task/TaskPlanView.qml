@@ -11,14 +11,14 @@ RowLayout {
     readonly property var gimbal: task.gimbal
     property var preview: ({ reachable: [], order: [], rows: [], hint: "", slipRing: false })
 
-    function refreshPreview(): void {
+    function refreshPreview(mounting): void {
         const reachable = [], order = [], rows = []
         let valid = true
         const slipRing = gimbal ? gimbal.slipRing : false
         if (gimbal) {
             for (let i = 0; i < plan.azimuths.length; ++i) {
                 const az = plan.azimuths[i], el = plan.elevation
-                const pose = gimbal.worldAngles(az, el)
+                const pose = mounting.gimbalAngles(az, el)
                 const reach = Number.isFinite(az) && Number.isFinite(el)
                     && pose.pan >= gimbal.panMin && pose.pan <= gimbal.panMax
                     && pose.tilt >= gimbal.tiltMin && pose.tilt <= gimbal.tiltMax
@@ -39,16 +39,16 @@ RowLayout {
             : qsTr("数字 = 行进顺序（即输入顺序）。本云台无滑环，请参照表中云台水平角人工排成单调。")
         preview = { reachable: reachable, order: order, rows: rows, hint: hint, slipRing: slipRing }
     }
-    onGimbalChanged: refreshPreview()
-    Component.onCompleted: refreshPreview()
+    onGimbalChanged: refreshPreview(gimbal ? gimbal.mounting : null)
+    Component.onCompleted: refreshPreview(gimbal ? gimbal.mounting : null)
     Connections {
         target: page.plan
-        function onAzimuthsChanged(): void { page.refreshPreview() }
-        function onElevationChanged(): void { page.refreshPreview() }
+        function onAzimuthsChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null) }
+        function onElevationChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null) }
     }
     Connections {
         target: page.gimbal
-        function onMountingChanged(): void { page.refreshPreview() }
+        function onMountingChanged(mounting): void { page.refreshPreview(mounting) }
     }
 
     required property int pathStyle

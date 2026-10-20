@@ -180,7 +180,7 @@ public:
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
 private:
-    void mountingChanged() override {}
+    void mountingChanged(const WorldModel &) override {}
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
     bool issueGoTo(const PanTiltModel &) override { return false; }
     bool issueStop() override { return false; }

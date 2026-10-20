@@ -64,12 +64,8 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(int presetMin READ presetMin CONSTANT)
     Q_PROPERTY(int presetMax READ presetMax CONSTANT)
-    // 族级那几个量：读口在 GMBDevice，Q_PROPERTY 只能落在这儿——Q_OBJECT 不能模板化。一律
-    // CONSTANT：它们要么出生后不变（行程、定义域），要么只被界面自己改（标定角：界面提交 →
-    // setMounting）——界面读一次当初值 / 当 validator 的上下限、此后自持，故无需通知。
-    Q_PROPERTY(double mountAzimuth READ mountAzimuth CONSTANT)
-    Q_PROPERTY(double mountElevation READ mountElevation CONSTANT)
-    Q_PROPERTY(double mountRoll READ mountRoll CONSTANT)
+    // 标定整值与行程从族层读取；Q_OBJECT 不能模板化，Qt 属性和信号落在官邸。
+    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(double panMin READ panMin CONSTANT)
     Q_PROPERTY(double panMax READ panMax CONSTANT)
     Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
@@ -146,7 +142,7 @@ public:
     }
 
 Q_SIGNALS:
-    void mountingChanged() override;
+    void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(double time, double pan, double tilt, double azimuth, double elevation) override;
     void hSpeedChanged();
     void vSpeedChanged();
@@ -258,11 +254,6 @@ private:
     // ════════════════════════════════════════════════════════════════════════════
 public:
     using GMBDevice::setMounting;
-    Q_INVOKABLE QVariantMap worldAngles(double azimuth, double elevation) const
-    {
-        return GMBDevice::worldAngles(azimuth, elevation);
-    }
-
 public Q_SLOTS:
     void onSerialConnect()
     {

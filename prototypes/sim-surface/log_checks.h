@@ -153,7 +153,11 @@ void checkLogging(QQmlEngine &engine, Check check)
             {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
         check("mounting page and log panel instantiate for each gimbal", mountingPanel && view);
         if (!mountingPanel || !view) { qWarning() << mountingComponent.errors(); return; }
-        check("old mounting relay is absent", gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1);
+        check("old mounting relay and scalar properties are absent",
+              gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1
+              && gimbal.metaObject()->indexOfProperty("mountAzimuth") == -1
+              && gimbal.metaObject()->indexOfProperty("mountElevation") == -1
+              && gimbal.metaObject()->indexOfProperty("mountRoll") == -1);
         bool accepted = false;
         check("QML-visible mounting entry returns the actual write result",
               QMetaObject::invokeMethod(&gimbal, "setMounting", Q_RETURN_ARG(bool, accepted),
@@ -185,6 +189,10 @@ void checkLogging(QQmlEngine &engine, Check check)
         check("QML emits exactly one formatted mounting success",
               textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 1
               && textOf(mountingPanel.get()).endsWith(QStringLiteral("安装标定已设定：方位 11.50°，高度 22.25°，横滚 -33.75°")));
+        const auto firstMount = mountingSignal.at(0).at(0).value<WorldModel>();
+        check("mounting signal carries a complete value independent of later writes",
+              firstMount.azimuth() == 10 && firstMount.elevation() == 20 && firstMount.roll() == 30
+              && mountingSignal.at(1).at(0).value<WorldModel>().roll() == -33.75);
 
         auto *targetPan = context->objectForName(QStringLiteral("tPan"));
         auto *targetTilt = context->objectForName(QStringLiteral("tTilt"));
@@ -295,6 +303,19 @@ void checkLogging(QQmlEngine &engine, Check check)
                   && textOf(mountingPanel.get()).endsWith(QStringLiteral("已下发：停止")));
             gimbal.close();
         }
+        // 故意只发不同载荷、不改设备：确认页面消费的是通知值，而非随后回读设备。
+        const auto installed = gimbal.mounting();
+        Q_EMIT gimbal.mountingChanged(WorldModel(123, -45, 67));
+        check("mounting controls use the signal payload without reading device state",
+              azimuth->property("value").toDouble() == 123 && elevation->property("value").toDouble() == -45
+              && roll->property("value").toDouble() == 67 && gimbal.mounting().azimuth() == installed.azimuth());
+        Q_EMIT gimbal.mountingChanged(installed);
+        std::unique_ptr<QObject> recreated(mountingComponent.createWithInitialProperties(
+            {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+        auto *recreatedContext = recreated ? QQmlEngine::contextForObject(recreated.get()) : nullptr;
+        auto *recreatedAz = recreatedContext ? recreatedContext->objectForName(QStringLiteral("az")) : nullptr;
+        check("recreated mounting page initializes from the complete installed value",
+              recreatedAz && recreatedAz->property("value").toDouble() == installed.azimuth());
     };
     SqafDevice serialGimbal;
     McztDevice networkGimbal;

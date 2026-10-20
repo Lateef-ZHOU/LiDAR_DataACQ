@@ -56,6 +56,7 @@ Section {
 
     Connections {
         target: root.device
+        function onMountingChanged(pose) { mount.load(pose) }
         function onAnglesReady(t, p, ti, az, el) {
             pan.text = root.fmt(p)
             tilt.text = root.fmt(ti)
@@ -68,10 +69,16 @@ Section {
     // 拒绝原因由 setMounting 记录；界面仅在写入成功后记录操作日志。
     Label { text: qsTr("安装标定"); font.bold: true; Layout.topMargin: 8 }
     // 标定三个角一次提交，避免把一份安装姿态拆成三次写入。
-    // 初值由 C++ 交（mounting_ 读回来）；此后 C++ 不主动改这三个数，故无需 NOTIFY。
+    // 创建时读完整姿态；后续直接使用信号载荷，不在收到通知后回读设备。
     // 上下限写死：三个角都收整圈（方位 0~360，高度 / 横滚 ±180，与读回的窗一致），不从 C++ 问（用户定）。
     FieldStrip {
         id: mount
+        Component.onCompleted: load(root.device.mounting)
+        function load(pose) {
+            az.value = pose.azimuth
+            el.value = pose.elevation
+            roll.value = pose.roll
+        }
         function apply() {
             if (root.device.setMounting(az.value, el.value, roll.value))
                 root.device.logSource.logMessage(qsTr("安装标定已设定：方位 %1°，高度 %2°，横滚 %3°")
@@ -81,21 +88,21 @@ Section {
             label: qsTr("零位方位角（°）")
             RealField { id: az; Layout.fillWidth: true
                         minimum: 0; maximum: 360
-                        value: root.device.mountAzimuth
+                        value: 0
                         onCommitted: function (v) { az.value = v; mount.apply() } }
         }
         FieldStrip.Col {
             label: qsTr("零位高度角（°）")
             RealField { id: el; Layout.fillWidth: true
                         minimum: -180; maximum: 180
-                        value: root.device.mountElevation
+                        value: 0
                         onCommitted: function (v) { el.value = v; mount.apply() } }
         }
         FieldStrip.Col {
             label: qsTr("零位横滚角（°）")
             RealField { id: roll; Layout.fillWidth: true
                         minimum: -180; maximum: 180
-                        value: root.device.mountRoll
+                        value: 0
                         onCommitted: function (v) { roll.value = v; mount.apply() } }
         }
     }
@@ -165,7 +172,7 @@ Section {
         Layout.fillWidth: true
         text: qsTr("前往世界角")
         onClicked: {
-            const pose = root.device.worldAngles(tAz.value, tEl.value)
+            const pose = root.device.mounting.gimbalAngles(tAz.value, tEl.value)
             if (root.device.issueGoTo(pose.pan, pose.tilt))
                 root.device.logSource.logMessage(qsTr("已下发：前往世界角（方位 %1°，高度 %2°） → 云台（水平 %3°，俯仰 %4°）")
                     .arg(tAz.value.toFixed(2)).arg(tEl.value.toFixed(2))

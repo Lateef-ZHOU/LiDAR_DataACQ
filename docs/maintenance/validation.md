@@ -306,3 +306,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - GMBDeviceBase 以 protected 纯虚函数声明 mountingChanged，模板继承，三个官邸在 Q_SIGNALS 中 override。族基整体写入后发一次，拒绝不发；QML 计划预览直接监听。删除 DeviceBase::taskSettingChanged 及速度写口的多余发射；速度原有属性通知保留。
 - 主工程 Release 清理整编及最终增量核对 /W4 零警告；68 个单头 /W3 零诊断；qmllint 仅既有 3 条提示。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 12.33 秒、task_sequences 56.79 秒通过；漏写 onStream/decodeStream 的两个负向编译仍由对应纯虚钩子触发 C2259。sim-surface 构建零警告、Direct3D11 在线 267 项全通过，stderr 仅 PASS：三型号成功标定信号各一次、虚拟设备锁拒绝不发、速度专用通知保持，以及真实计划表只响应标定变化。未连接真实硬件。
+
+2026-10-20 完整标定载荷与完成回调精简（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/mounting-value-2026-10-20/`。
+
+- mountingChanged 改带完整 WorldModel，QML 直接消费通知值；创建时经 mounting 属性取得初值，删除三个标量读口。WorldModelQml 在业务层注册只读角度与换算方法，算法层不依赖 Qt，设备上的 worldAngles 转交接口已删。DAQ/GMB begin 改为 std::move(done) 直接交入 start，具体份额上转与 std::function 签名适配由标准库承担；angleConfiguration_ 保持本轮之前的实现。
+- 主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 仅既有 3 条提示；8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 12.20 秒、task_sequences 56.76 秒通过，覆盖两族完成回调、取消/失败保帧及三种完整编排；漏写两个流钩子的负向编译均以对应 C2259 拒绝。sim-surface-final 的 Direct3D11 在线 277 项全部通过，构建零警告、stderr 仅 PASS。新增测试通过刻意不同于设备当前值的通知载荷，验证真实标定框和计划表无需回读；另查历史载荷保值与页面重建。首轮 sim-surface 发现三个输入框缺少必填 value 初值，补齐后重跑通过。未连接真实硬件。
