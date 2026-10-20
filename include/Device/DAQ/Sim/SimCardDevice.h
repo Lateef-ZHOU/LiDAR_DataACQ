@@ -10,7 +10,7 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
-#include <QStringList>
+#include <QVariant>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
@@ -56,8 +56,8 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
-    // ── 架在哪台云台上：名单（显示名）+ 选中的下标；连着换了即刻重架，没连时下次连接生效 ──
-    Q_PROPERTY(QStringList mountNames READ mountNames CONSTANT)
+    // ── 架在哪台云台上：名单（主名称、副名称）+ 选中的下标；QML 组合显示 ──
+    Q_PROPERTY(QVariantList mountOptions READ mountOptions CONSTANT)
     Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
     // ── 场景：风场源是对象（页面直接编辑它），其余是数 ──
     Q_PROPERTY(QObject *field READ fieldSource CONSTANT)
@@ -145,12 +145,15 @@ public:
     void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
-    [[nodiscard]] QStringList mountNames() const
+    [[nodiscard]] QVariantList mountOptions() const
     {
-        QStringList names;
+        QVariantList options;
         for (const auto &m : mounts_)
-            names << m.get().device().displayName();
-        return names;
+        {
+            const auto &device = m.get().device();
+            options << QVariantMap{{"name", device.displayName()}, {"subtitle", device.subtitle()}};
+        }
+        return options;
     }
     [[nodiscard]] int mount() const noexcept { return mount_; }
     // 换云台：连着就即刻重架，没连就记下、下次连接生效；设备被占用（任务或单卡测试）时（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
@@ -167,7 +170,8 @@ public:
         if (isOpen())
             mountAndStart();
         else
-            Q_EMIT logSource().logMessage(QStringLiteral("架在：") + mounts_[i].get().device().displayName() + QStringLiteral("（连接时生效）"));
+            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2（连接时生效）")
+                                             .arg(mounts_[i].get().device().displayName(), mounts_[i].get().device().subtitle()));
         Q_EMIT mountChanged();
     }
     [[nodiscard]] QObject *fieldSource() { return &field_; }
@@ -236,7 +240,8 @@ public:
         GMBDeviceBase &g = mounts_[mount_].get();
         if (!g.currentWorld())
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("所架云台「%1」没有指向（未连接或还没回报），不能开始采集").arg(g.device().displayName()));
+            Q_EMIT logSource().logMessage(QStringLiteral("所架云台「%1 · %2」没有指向（未连接或还没回报），不能开始采集")
+                                             .arg(g.device().displayName(), g.device().subtitle()));
             return false;
         }
         return true;
@@ -366,7 +371,7 @@ private:
         p.worldPose = [&g] { return g.currentWorld(); };
         p.scenes = [slot = slot_](const std::chrono::steady_clock::duration window) { return slot->recent(window); };
         if (open(p))
-            Q_EMIT logSource().logMessage(QStringLiteral("架在：") + g.device().displayName());
+            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
         else
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }

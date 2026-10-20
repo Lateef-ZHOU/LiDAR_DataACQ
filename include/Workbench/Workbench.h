@@ -108,7 +108,8 @@ private Q_SLOTS:
                 {QStringLiteral("state"), dev.isLocked() ? QStringLiteral("locked")
                                           : dev.isOpen() ? QStringLiteral("open")
                                                          : QStringLiteral("off")},
-                {QStringLiteral("tip"), dev.displayName() + QStringLiteral(" · ") + dev.status()}};
+                {QStringLiteral("tip"), dev.displayName() + QStringLiteral(" · ") + dev.subtitle()
+                                       + QStringLiteral(" · ") + dev.status()}};
         }
         // **statuses_ 与 pages_ 逐项对位**：下面这条的次序必须与构造体里入列的次序一致。
         for (TaskBase &task : tasks_)

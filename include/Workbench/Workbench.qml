@@ -9,7 +9,7 @@
 //                少一样都起不来，拼错名字当场报错而不是静默空白
 //   statuses     list<{state, tip}>，**与 pages 逐项对位**，从出生起就齐（C++ 先扫一遍再建树）；每次重扫换一份
 //                state = "running" | "locked" | "open" | "off"（任务那项只有 running / off，设备各项是其余三个）
-//                tip   = 悬停那行字（设备：显示名 · 状态；任务：任务名 · 运行中 / 空闲），恒非空
+//                tip   = 悬停那行字（设备：主名称 · 副名称 · 状态；任务：任务名 · 运行中 / 空闲），恒非空
 //   currentPage  读写
 //
 // **两份名单为什么要分开**：`pages` 一变，下面那个 Repeater 就重建委托——页面连同里头的
@@ -83,6 +83,16 @@ ApplicationWindow {
             Layout.fillHeight: false
             spacing: 4
 
+            // children 随委托创建更新；自然宽度不依赖分配宽度，避免尺寸反馈。
+            readonly property real tabWidth: {
+                let widest = 0
+                for (const child of bar.children) {
+                    if (child instanceof CollectionTab)
+                        widest = Math.max(widest, child.implicitWidth)
+                }
+                return Math.ceil(widest)
+            }
+
             // 一组标签。**两个 Repeater 跑同一份 pages、各自按 kind 过滤**：
             // 不可见的项 RowLayout 本来就不占位，于是不必在 C++ 那头分两份名单。
             component Group: Repeater {
@@ -92,6 +102,9 @@ ApplicationWindow {
                 delegate: CollectionTab {
                     required property int index
                     required property var modelData
+                    Layout.minimumWidth: bar.tabWidth
+                    Layout.preferredWidth: bar.tabWidth
+                    Layout.maximumWidth: bar.tabWidth
                     visible: modelData.kind === group.kind
                     name: modelData.name
                     subtitle: modelData.subtitle

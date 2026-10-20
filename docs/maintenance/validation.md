@@ -257,3 +257,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 停稳等待、累积时间及设置生效提示直接写入 TaskPage.qml 的运行控制区，删除 TaskTimingFields.qml 及三个计划页的引用。具体波束计划页只负责角度参数；TaskBase 的值、校验、运行快照与协程保持原样，没有新增计划契约或页面层。
 - 主工程 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - sim-surface 重建零编译警告，Direct3D11 在线 135 项通过，stderr 仅 PASS；实际任务页、参数与日志接线、切页保持和全部设备页面回归通过。单轴页截图确认两个时间字段归入运行控制。仅调整 QML 组织，本轮未重复运行协程/硬件专项。
+
+2026-10-20 设备名称规范与标签等宽（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/device-labels-tabs-2026-10-20/`。
+
+- 官邸保留独立主名称/副名称接口，任务云台名单补齐副名，虚拟卡架设名单交 name/subtitle 两字段由 QML 组合；运行范围、设备提示与相关日志同步。国实副名称明确为“网口 · UDP · HOM|CDL”。顶部十个标签取最大自然宽度，粗体主名预留空间，切页不改变宽度。
+- 主工程 Release 清理整编与最终增量核对 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致。主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- sim-surface 重建零编译警告，Direct3D11 在线 179 项全部通过，stderr 仅有 PASS。覆盖三任务页全部设备完整名称、设备提示、架设名单、国实双通道副名、十标签等宽、选中粗体宽度稳定及左右组名/间距。单轴实际截图已核对；本机字体下窗口宽度为 1686 逻辑像素，文字完整且无重叠。首次运行发现 Column.implicitWidth 只读，已改为分配 width，重新构建和在线回归通过。
+- 文档同步当前规范；未改采集编排、锁、协议、处理或保存格式，本轮未重复协程与硬件专项，也未做多屏 DPI 验证。

@@ -61,7 +61,7 @@ Item {
                         required property int index
                         required property var modelData
                         Layout.fillWidth: true
-                        text: modelData.name
+                        text: modelData.name + " · " + modelData.subtitle
                         checked: modelData.picked
                         onToggled: if (checked) page.task.pickGimbal(index)
                     }

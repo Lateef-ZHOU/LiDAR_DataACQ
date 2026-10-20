@@ -1,4 +1,4 @@
-// CollectionTab —— 合集栏上的一个标签：状态点 + 名称 + 副标题（链路），可选中。
+// CollectionTab —— 合集栏上的一个标签：状态点 + 主名称 + 副名称，可选中。
 //
 // 观感：选中 = 底色 + 细边 + 名称加粗；悬停 = 一层浅底；状态点按状态词取色。
 // **状态词与悬停提示都来自 C++**（Workbench::statuses，词表见 Workbench.qml 头注），本件只按词取色、
@@ -16,13 +16,22 @@ Rectangle {
 
     signal clicked
 
-    // 按标题/副标题的实际宽度留边，不用固定最小宽度撑大整排。
+    // 报告内容需要的自然宽度；工作台取所有标签的最大值统一分配。
+    // 名称按选中时的粗体计宽，切页不改变整排尺寸。
     implicitWidth: content.implicitWidth + 16
     implicitHeight: nameText.implicitHeight + subText.implicitHeight + 14
     radius: 6
     color: tab.current ? palette.base : hover.hovered ? palette.midlight : "transparent"
     border.color: tab.current ? palette.mid : "transparent"
     border.width: 1
+
+    TextMetrics {
+        id: nameMetrics
+        text: tab.name
+        font.family: nameText.font.family
+        font.pointSize: nameText.font.pointSize
+        font.bold: true
+    }
 
     Row {
         id: content
@@ -43,6 +52,7 @@ Rectangle {
         }
 
         Column {
+            width: Math.max(nameMetrics.advanceWidth, subText.implicitWidth)
             spacing: 1
 
             Text {

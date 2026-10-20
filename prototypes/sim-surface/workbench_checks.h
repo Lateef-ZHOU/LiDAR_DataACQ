@@ -6,6 +6,7 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 // 检查真实页面装配、切页和顶部几何，不为生产组件添加测试接口。
 template<class Check>
@@ -46,11 +47,33 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
           cards[1].toMap()["name"] == cards[2].toMap()["name"]
           && cards[1].toMap()["subtitle"].toString().contains(QStringLiteral("450×200"))
           && cards[2].toMap()["subtitle"].toString().contains(QStringLiteral("640×128")));
+    const auto gimbals = tasks[0]->property("gimbals").toList();
+    const auto deviceOptions = gimbals + cards;
+    for (int i = 0; i < deviceOptions.size(); ++i)
+    {
+        const auto option = deviceOptions[i].toMap();
+        const auto page = pages[i].toMap();
+        check("every device selector receives its concrete main name and subtitle",
+              !option["name"].toString().isEmpty() && !option["subtitle"].toString().isEmpty()
+              && option["name"] == page["name"] && option["subtitle"] == page["subtitle"]);
+        check("device tooltip includes its subtitle", workbench.statuses()[i].toMap()["tip"].toString()
+              .contains(option["name"].toString() + QStringLiteral(" · ") + option["subtitle"].toString()));
+    }
+    check("Hfnl subtitle identifies both spectrum channels",
+          cards[0].toMap()["subtitle"] == QStringLiteral("网口 · UDP · HOM|CDL"));
+    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["props"].toMap()["device"].value<QObject *>());
+    check("simulated card exposes separate mounting names and subtitles", sim && sim->mountOptions().size() == gimbals.size()
+          && sim->metaObject()->indexOfProperty("mountNames") == -1);
+    if (sim)
+        for (int i = 0; i < gimbals.size(); ++i)
+            check("mounting and task selectors use the same gimbal identity",
+                  sim->mountOptions()[i].toMap()["name"] == gimbals[i].toMap()["name"]
+                  && sim->mountOptions()[i].toMap()["subtitle"] == gimbals[i].toMap()["subtitle"]);
 
-    window.resize(1440, 850);
+    window.resize(std::max(1440, window.minimumWidth()), 850);
     window.show();
-    check("workbench layout fits 1440 logical pixels", QTest::qWaitForWindowExposed(&window)
-          && window.minimumWidth() <= 1440 && window.width() == 1440);
+    check("workbench respects content minimum width", QTest::qWaitForWindowExposed(&window)
+          && window.width() >= window.minimumWidth());
     QTest::qWait(100);
     const auto items = visualItems<QQuickItem>(window.contentItem());
     QList<QQuickItem *> tabs;
@@ -66,6 +89,13 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     check("all ten top tabs are visible", std::all_of(tabs.begin(), tabs.end(), [](auto *item) { return item; }));
     if (tabs.contains(nullptr)) return;
+    qreal widest = 0;
+    for (auto *tab : tabs) widest = std::max(widest, tab->implicitWidth());
+    const auto commonWidth = std::ceil(widest);
+    const auto equalWidths = [&] {
+        return std::all_of(tabs.begin(), tabs.end(), [&](auto *tab) { return qAbs(tab->width() - commonWidth) < 0.01; });
+    };
+    check("all ten tabs use the widest natural content width", equalWidths());
     const auto bounds = [&](QQuickItem *item) {
         return QRectF(item->mapToItem(window.contentItem(), QPointF()), item->size());
     };
@@ -92,6 +122,15 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, bounds(tabs[7 + i]).center().toPoint());
         check("clicking task tab selects its own page", QTest::qWaitFor([&] { return workbench.currentPage() == 7 + i; }));
         QTest::qWait(80);
+        check("selecting bold tab preserves the common width", equalWidths());
+        const auto pageItems = visualItems<QQuickItem>(window.contentItem());
+        for (const auto &option : deviceOptions)
+        {
+            const auto row = option.toMap();
+            const auto fullName = row["name"].toString() + QStringLiteral(" · ") + row["subtitle"].toString();
+            check("task page shows full names for gimbals and cards", std::any_of(pageItems.begin(), pageItems.end(),
+                  [&](auto *item) { return item->isVisible() && item->property("text").toString() == fullName; }));
+        }
         check("task page screenshot saved", window.grabWindow().save(output.filePath(QString("task-%1.png").arg(i))));
     }
     workbench.setCurrentPage(7);

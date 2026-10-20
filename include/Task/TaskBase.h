@@ -83,13 +83,13 @@ public Q_SLOTS:
         auto *gmb = selectedGimbal();
         if (!gmb) { Q_EMIT logMessage(QStringLiteral("没有可选的云台")); return false; }
         Cards picked;
-        QStringList scope{gmb->device().displayName()};
+        QStringList scope{gmb->device().displayName() + QStringLiteral(" · ") + gmb->device().subtitle()};
         for (const auto &row : cards_)
             if (row.picked)
             {
                 picked.push_back(row.card);
                 const auto &device = row.card.get().device();
-                scope << device.displayName() + QStringLiteral("（") + device.subtitle() + QStringLiteral("）");
+                scope << device.displayName() + QStringLiteral(" · ") + device.subtitle();
             }
         if (picked.empty()) { Q_EMIT logMessage(QStringLiteral("至少选一张采集卡")); return false; }
         auto plan = buildPlan(*gmb, std::chrono::seconds(settle_));
@@ -103,7 +103,7 @@ public Q_SLOTS:
         LockRequest request{displayName(), std::move(devices)};
         const std::optional<QDir> saveRoot = save_ ? std::optional{saveDir_} : std::nullopt;
         delivered_ = 0;
-        scopeText_ = scope.join(QStringLiteral(" · "));
+        scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(plan), accum_, saveRoot)));
@@ -169,7 +169,8 @@ protected:
         for (DAQDeviceBase &card : cards)
             if (!card.prepare(accumSec, lock))
             {
-                Q_EMIT logMessage(QString("采集卡 %1 准备失败（参数未下发 / 设备未连接）").arg(card.device().displayName()));
+                Q_EMIT logMessage(QString("采集卡 %1 · %2 准备失败（参数未下发 / 设备未连接）")
+                                      .arg(card.device().displayName(), card.device().subtitle()));
                 return false;
             }
         return true;
@@ -218,7 +219,10 @@ private:
     {
         QVariantList list;
         for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
-            list << QVariantMap{{"name", gimbals_[i].get().device().displayName()}, {"picked", i == gimbalIndex_}};
+        {
+            const auto &device = gimbals_[i].get().device();
+            list << QVariantMap{{"name", device.displayName()}, {"subtitle", device.subtitle()}, {"picked", i == gimbalIndex_}};
+        }
         return list;
     }
     [[nodiscard]] QVariantList cards() const

@@ -18,7 +18,9 @@ Section {
     FieldRow {
         label: qsTr("云台")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.mountNames
+                      model: root.device.mountOptions.map(function (device) {
+                          return device.name + " · " + device.subtitle
+                      })
                       value: root.device.mount
                       onCommitted: function (i) { root.device.mount = i } }
     }
