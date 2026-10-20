@@ -211,3 +211,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 修改的 10 个源码文件去注释后词元与改前一致，未改变协议、参数、线程或运行逻辑；本轮修改文档的本地文件链接均可解析，`git diff --check` 通过。
 - 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - 本轮未改行为测试，未重跑采集/保存专项或硬件验证；上述协议澄清来自用户说明与现有实现核对，不作为新的硬件验收记录。
+
+2026-10-20 三种任务独立协程（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-coroutines-2026-10-20/`。
+
+- AcqTask 分为 runFixed、runCycle、runSnake，入口按形状选择一次；删除 nextBeam/syncAt 与 first/stride/at。所有挂起仍在所选顶层协程内，锁、取消和 onConsume 机制不变；同步信号随端点束上下文交 worker，整组成功后更新 sessionTime。
+- 主工程 Release 清理整编 /W4 零警告；68 个单头 /W3 零诊断；qmllint 与既有 3 条提示一致；主程序离屏 8 秒存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device-lifecycle 探针 /W4 /WX 构建通过。原有生命周期、类型检查、取消保帧、旧完成消息/新看门狗及 QML 日志线程测试通过（5.74 秒）；新增 task_sequences 通过（55.40 秒），使用真实虚拟云台驻留和受控双卡，观察实际任务入口、等待器及 worker 收到的上下文。
+- 专项分别完成定点 4 束、循环 9 束、蛇形 14 束，验证移动顺序/次数、首束不误同步、两个转向端点、会话只在端点整组完成后切换、成功计数、锁冲突、停止重启与取消/失败后的已完成卡保留。蛇形包含两个完整 `1→2→3→2→1→0` 循环并进入下一段。
+- 修改的维护文档本地链接可解析，`git diff --check` 通过；源码中恰有三个对应的任务协程函数，旧编排函数和状态已移除。未改硬件协议、绘图、文件格式或退出等待策略，未做真实硬件验证。

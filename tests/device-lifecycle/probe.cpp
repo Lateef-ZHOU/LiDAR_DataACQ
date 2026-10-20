@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
 #include <thread>
 #include <mutex>
+#include <vector>
 #include <QScopeGuard>
 #include <QEvent>
 #include <QCoreApplication>
@@ -32,6 +34,7 @@ struct ProbeState
     QSemaphore allowData, afterData;
     std::atomic<int> starts = 0;
     bool waitData = false;
+    bool repeatData = false;
     QByteArray payload{"frame"};
     bool delayOpen = false;
     bool reconnect = false;
@@ -65,14 +68,19 @@ private:
     bool connLoop(std::shared_ptr<ProbeConn> conn, Sink sink) override
     {
         const auto state = conn->state;
-        if (state->waitData) acquire(state->allowData);
-        sink(conn, state->payload, {});
-        state->afterData.release();
-        if (state->reconnect)
+        do
         {
-            state->loopExited.release();
-            return false;
+            if (state->waitData) acquire(state->allowData);
+            if (state->repeatData && state->breaking.available() != 0) break;
+            sink(conn, state->payload, {});
+            state->afterData.release();
+            if (state->reconnect)
+            {
+                state->loopExited.release();
+                return false;
+            }
         }
+        while (state->repeatData);
         acquire(state->allowLoop);
         return true;
     }
@@ -717,6 +725,100 @@ void acquisitionTaskContext()
             "AcqTask did not snapshot consume context before acquisition");
 }
 
+// 经过真实虚拟云台、AcqTask、双卡等待器和 onConsume；每束由测试决定何时交付。
+// 使用真实驻留时间，保证 sessionDir 的秒级时间戳能观察到端点切换。
+void taskSequence(TaskShape shape, const std::vector<int> &expected, const std::vector<bool> &syncs)
+{
+    SimGimbalDevice gimbal;
+    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+    auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
+    RoutingDAQ a(aa), b(ab);
+    const auto cleanup = qScopeGuard([&] { b.PreDestruction(); a.PreDestruction(); gimbal.PreDestruction(); });
+    AcqTask task("sequence"), contender("contender");
+    a.setObjectName("A"); b.setObjectName("B");
+    std::vector<int> moved, acquired, delivered;
+    QObject::connect(&task, &AcqTask::progressed, &task, [&](int beam, AcqTask::Phase phase, int count) {
+        if (phase == AcqTask::Phase::Moving) moved.push_back(beam);
+        if (phase == AcqTask::Phase::Acquiring) { acquired.push_back(beam); delivered.push_back(count); }
+    });
+    gimbal.onConnect();
+    require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen() && gimbal.isOpen(); }),
+            "sequence devices not connected");
+    const QVector<double> azimuths = shape == TaskShape::Fixed ? QVector<double>{0} : QVector<double>{0, 1, 2, 3};
+    const auto start = [&] { return task.start(gimbal, {a, b}, shape, azimuths, 0, 2, 1, QDir(".")); };
+    require(start() && task.locked(), "sequence start failed");
+    require(!contender.start(gimbal, {a, b}, shape, azimuths, 0, 2, 1, {}) && !contender.running(),
+            "competing task acquired occupied devices");
+    require(task.running() && task.locked(), "rejected contender disrupted running task");
+    QString session = task.startedAt().toString("yyyyMMdd_HHmmss");
+    QString nextSessionMin, nextSessionMax;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        const int count = static_cast<int>(i) + 1;
+        require(spinUntil([&] { return sa->starts == count && sb->starts == count; }), "sequence did not acquire next beam");
+        require(acquired.size() == i + 1 && acquired.back() == expected[i] && delivered.back() == count - 1,
+                "beam sequence or successful delivery count differs");
+        sa->allowData.release(); acquire(sa->afterData);
+        require(spinUntil([&] { return aa->snapshot().size() == i + 1; }), "completed A missing from worker");
+        require(ab->snapshot().size() == i && acquired.size() == i + 1 && task.running(),
+                "task advanced before all cards completed");
+        const auto frameA = aa->snapshot().back();
+        require(frameA->context().pose && frameA->context().saveRoot
+                && frameA->context().sync == syncs[i], "A lost pose/save/sync context");
+        require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->context().pose),
+                                      PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose delivered to worker");
+        const QString currentSession = frameA->context().sessionDir.chopped(2); // 去掉 _A。
+        if (i != 0 && syncs[i - 1])
+        {
+            require(currentSession != session && currentSession >= nextSessionMin && currentSession <= nextSessionMax,
+                    "session did not change at completed endpoint");
+            session = currentSession;
+        }
+        else require(currentSession == session, "session changed before endpoint group completed");
+        nextSessionMin = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        sb->allowData.release(); acquire(sb->afterData);
+        require(spinUntil([&] {
+            return ab->snapshot().size() == i + 1
+                && (shape == TaskShape::Fixed ? acquired.size() == i + 2 : moved.size() == i + 2);
+        }), "task did not advance after whole group completed");
+        nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        const auto frameB = ab->snapshot().back();
+        require(frameB->context().sync == syncs[i] && frameB->context().sessionDir == session + "_B",
+                "cards disagree about sync or session");
+    }
+    if (shape == TaskShape::Fixed)
+        require(moved == std::vector<int>{0}, "fixed task moved more than once");
+    else
+        require(std::equal(expected.begin(), expected.end(), moved.begin()), "move order differs from acquisition order");
+    // 定点此时在等下一次采集，另外两种在移动；停止不得提交未完成的下一束。
+    task.stop();
+    require(!task.running() && !task.locked() && a.holder().isEmpty() && b.holder().isEmpty() && gimbal.holder().isEmpty(),
+            "stop did not cancel current wait and release every lock");
+    const auto completed = expected.size();
+    require(aa->snapshot().size() == completed && ab->snapshot().size() == completed, "stop consumed unfinished beam");
+
+    // 同一对象重启必须重新从 0 开始，初始 0 不同步；A 已完成但 GUI 未收报时取消/失败仍需消费。
+    moved.clear(); acquired.clear(); delivered.clear();
+    const int startsA = sa->starts, startsB = sb->starts;
+    require(start(), "restart after stop failed");
+    require(spinUntil([&] { return sa->starts == startsA + 1 && sb->starts == startsB + 1; }), "restart did not acquire");
+    require(moved == std::vector<int>{0} && acquired == std::vector<int>{0} && delivered == std::vector<int>{0},
+            "restart retained traversal state");
+    sa->allowData.release(); acquire(sa->afterData);
+    if (shape == TaskShape::Cycle)
+        b.close(); // 断开 B：整组失败，但 A 已完成。
+    else
+        task.stop();
+    require(spinUntil([&] { return !task.running() && aa->snapshot().size() == completed + 1; }),
+            "cancel/failure lost completed A");
+    require(!aa->snapshot().back()->context().sync && ab->snapshot().size() == completed,
+            "restart initial beam synced or unfinished B was consumed");
+    require(a.holder().isEmpty() && b.holder().isEmpty() && gimbal.holder().isEmpty(), "failure left device locks held");
+    qInfo("PASS: task shape %d, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
+          static_cast<int>(shape), completed);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef PROBE_MISSING_STREAM
@@ -726,6 +828,15 @@ int main(int argc, char **argv)
     MissingDecode missingDecode(0, 360, 0, 90, std::chrono::seconds(1), std::chrono::milliseconds(10));
 #endif
     QCoreApplication app(argc, argv);
+    if (app.arguments().contains("--task-sequences"))
+    {
+        taskSequence(TaskShape::Fixed, {0, 0, 0, 0}, {false, false, false, false});
+        taskSequence(TaskShape::Cycle, {0, 1, 2, 3, 0, 1, 2, 3, 0},
+                     {false, false, false, true, false, false, false, true, false});
+        taskSequence(TaskShape::Snake, {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1},
+                     {false, false, false, true, false, false, true, false, false, true, false, false, true, false});
+        return 0;
+    }
     for (int i = 0; i < 12; ++i)
     {
         callbackShutdown(false);

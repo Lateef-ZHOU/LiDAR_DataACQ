@@ -74,7 +74,9 @@
 
 **蛇形顺序（2026-10-20 用户澄清）**：先单独采集 0，不触发风廓线计算、不更新 sessionTime；随后循环执行 `1→2→3→2→1→0`，在循环内的 3 和 0 采集后分别触发风廓线计算、更新 sessionTime。转向时不重复采集端点。首个 0 属于循环前的准备段，应由顺序代码表达，不应为合并不同任务形状而在循环中维护 first、stride 等编排状态。
 
-现码产生上述顺序，但仍以一个 run、nextBeam/syncAt 和状态变量合并三种任务，结构整理尚未实施，见待办。现有职责是开采前把 sync 放入端点束的 DAQContext，各卡完成后通过 onConsume 交 worker 计算；协程在该束全部卡成功后更新 sessionTime，下一束才使用新会话。协程不等待 worker 的风廓线计算完成。
+**当前实现（2026-10-20 用户定）**：start 按形状选择 runFixed、runCycle 或 runSnake，一种编排对应一个独立顶层协程。定点移动在采集循环外；循环用正序循环；蛇形先采 0，再以正向、反向两段循环表达往返。已删除 nextBeam、syncAt、first、stride、at；普通循环下标与 GUI 进度计数保留。moveTo/acquireAt 仅构造等待器，所有 co_await 留在各自协程，共用原有本帧锁与取消铃。
+
+开采前把 sync 放入端点束的 DAQContext，各卡完成后通过 onConsume 交 worker 计算；协程在该束全部卡成功后更新 sessionTime，下一束才使用新会话。协程不等待 worker 的风廓线计算完成，普通取消或整组失败不撤回已完成卡数据。
 
 ## 坐标与数据
 

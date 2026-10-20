@@ -19,7 +19,7 @@
 #include "Device/GMB/GMBDevice.h"             // GMBDeviceBase
 #include "Algorithm/Wind/WindProfile.h" // kBeams：四轴走法的束数 = 反演环长（唯一事实源）
 #include "Task/RunPlan.h"               // RunPlan
-#include "Task/TaskShape.h"             // 走法按它分支
+#include "Task/TaskShape.h"             // 启动时选择对应协程
 
 // ============================================================
 // AcqTask — **一个采集任务**：一台云台 + 多张采集卡 + 一个协程槽。
@@ -32,16 +32,13 @@
 // 方位角、累积时间同属一次开始的快照——开始时生成斗集合，参数就定了，运行中改右栏不影响本次。
 // 只认设备族，不认型号。
 //
-// **一条协程，三种走法**（TaskShape）：走法只回答两个问题——下一束是哪一束（nextBeam）、这一束采完发不发
-// 同步位（syncAt）；协程体一份：云台**只在束变了才前往**（到位 = 进容差圈后稳住任务页"停稳等待"那么久，
-// 由斗按单调钟判、下限 2 s，10-13 用户定；不再有"到位后再睡 N 秒"那一步）→ **全部采集卡同时开采、全部到齐**
-// （RunAwaiter 名单形，一张没成整批没成）；各卡完成即自行提交 worker，已完成帧不随整批失败丢弃。
-//   · 定轴    —— 束永远是 0：到位一次，此后原地连续采集。永不发同步位（一个方位解不出风廓线），整条 run 一个会话；
-//   · 循环四轴 —— 0,1,2,3 循环，同步位打在末束。轮末跨零绕回近一圈；
-//   · 蛇形四轴 —— 0,1,2,3,2,1,0,… 往复，同步位打在两个端点（首束除外）。**由来**：没有滑环的云台跨不过 360°
-//     （族口 hasSlipRing），输入排成水平角单调时轮末要逆向绕回近一圈（用户反映效率太低），蛇形走到端点就掉头。
-// 不抽子协程：取消铃登记在当前挂起那一帧的令牌上，子协程帧的令牌不是外层拿锁的那一枚——一帧一令牌；
-// 一条协程靠走法参数区分三种形状，仍是一帧。
+// **一种编排对应一个协程函数**：start 只选择一次，此后由各自的顺序控制流表达移动、采集与同步。
+//   · runFixed —— 0 到位一次，此后原地连续采集；不触发风廓线计算，整个任务使用同一会话；
+//   · runCycle —— 循环 0,1,2,3，末束带同步位，采齐后更新会话时刻；
+//   · runSnake —— 先采 0，再循环 1,2,3,2,1,0；两个转向端点带同步位，采齐后更新会话时刻。
+// 到位与驻留归云台 Collector，不额外睡眠。全部卡同时开采、全部成功才推进下一束；
+// 各卡完成即自行提交 worker，已完成帧不随整批失败丢弃。协程不等待 worker 计算完成。
+// 公共操作只构造等待器或同步执行；所有 co_await 留在所选顶层协程内，共用本帧的锁与取消铃。
 //
 // **拿锁一次锁全体**：`LockRequest{任务名, {云台, 卡…}}` 交给协程的**准备模块**（promise 的构造函数），
 // 占用者名字就是任务名（合集栏据此显示谁在用）；放锁由**后处理模块**（promise 的析构 / final_suspend）做，
@@ -54,7 +51,7 @@
 // （详见该信号上方）。**结束不推**，理由是结构性的：协程无论怎么收尾都会放锁（后处理模块），而
 // 放锁是事件（DeviceBase::statusChanged），工作台收到就重扫一遍，那时 `running()` 已为假，进度自会
 // 归零——收尾落在**必经点**上，而不是在协程体的十来个 co_return 各补一发。**没拿到锁就失败**的
-// 那条路：压根没推过进度，且 `startXxx` 返回后任务页当场就刷一次，原因同时在日志里。
+// 那条路：压根没推过进度，且 `start` 返回后任务页当场就刷一次，原因同时在日志里。
 //
 // **落盘**：saveRoot 空 = 不落盘。会话目录名 = 该组开始时刻 + **该卡的 objectName**（官邸自设的 ASCII 标识，
 // 如 LidarQ450）——同一任务两台同型号卡不撞名。
@@ -91,11 +88,11 @@ public:
     // 任务的开始时刻 = 第一组的会话时刻（协程里取的；任务页显示它，不自己取）。没跑过 = 无效时刻。
     [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
 
-    // 上一次开始有没有真拿到锁（**准备模块**在协程体第一条语句之前就试完了，故 startXxx 当场答得出）。
+    // 上一次开始有没有真拿到锁（**准备模块**在协程体第一条语句之前就试完了，故 start 当场答得出）。
     [[nodiscard]] bool locked() const { return coro_ && coro_->locked(); }
 
-    // 形状 → 束数：定轴 1；四轴 = WindProfile::kBeams。**同一个数**：反演环长、worker 的环、协程的同步位间隔
-    // 都建立在"计划束数 == 环长"上——首个同步位落在第 N 次写入，N 格环遂必被本轮写满。
+    // 形状 → 束数：定轴 1；四轴 = WindProfile::kBeams，与 worker 的反演环长一致。
+    // 循环与蛇形的首个同步位都落在第 N 次写入，确保 N 格环已被本轮写满。
     [[nodiscard]] static int beamsOf(const TaskShape shape) noexcept
     {
         return shape == TaskShape::Fixed ? 1 : WindProfile::kBeams;
@@ -119,9 +116,22 @@ public:
         // **锁请求先装进局部量再交**：`lockList(gmb, cards)` 要读 cards，而实参求值次序未指定
         // ——与同一调用里的 `std::move(cards)` 撞上就是读一个已被搬空的名单。分两句即定序。
         LockRequest request{name_, lockList(gmb, cards)};
-        return launch([&] {
-            return run(std::move(request), gmb, std::move(cards), std::move(plan), shape, accumSec, std::move(saveRoot));
-        });
+        switch (shape)
+        {
+        case TaskShape::Fixed:
+            return launch([&] {
+                return runFixed(std::move(request), gmb, std::move(cards), std::move(plan), accumSec, std::move(saveRoot));
+            });
+        case TaskShape::Cycle:
+            return launch([&] {
+                return runCycle(std::move(request), gmb, std::move(cards), std::move(plan), accumSec, std::move(saveRoot));
+            });
+        case TaskShape::Snake:
+            return launch([&] {
+                return runSnake(std::move(request), gmb, std::move(cards), std::move(plan), accumSec, std::move(saveRoot));
+            });
+        }
+        return false;
     }
 
     // 立即停止（唯一的停止方式，见类注）。没在跑就只说一句实话——界面不做门控，按钮照常可按。
@@ -147,7 +157,7 @@ Q_SIGNALS:
     // 逐个补一发信号正是"协程函数返回 ≠ 协程结束"那条教训要避开的写法。真正的必经点已经有事件了——
     // 协程无论怎么收尾都会放锁（promise 的后处理模块），而放锁即 `DeviceBase::statusChanged`，
     // 工作台收到就重扫一遍，那时 `running()` 已为假，界面自会把进度归零（含"没拿到锁"那条路：
-    // 那一路压根没推过进度，且 startXxx 返回后任务页当场就刷）。
+    // 那一路压根没推过进度，且 start 返回后任务页当场就刷）。
     //
     // **`delivered` 是定轴任务唯一会动的那个量**：它的 beam 恒 0、phase 恒在采集上打转，
     // 没有这个计数，界面看上去就是死的。
@@ -170,7 +180,7 @@ private:
             Q_EMIT logMessage("至少选一张采集卡");
             return false;
         }
-        delivered_ = 0; // 计数随每次开始清零——本口是三个入口的必经处
+        delivered_ = 0; // 每次开始都重新计数。
         return true;
     }
 
@@ -205,6 +215,11 @@ private:
     // 拿锁后逐卡准备（国耀卡在此下发累积时间）；任一张失败即整任务放弃。
     [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::shared_ptr<const DeviceLock> &lock)
     {
+        if (!lock)
+        {
+            Q_EMIT logMessage("云台 / 采集卡 已被占用或未连接");
+            return false;
+        }
         for (DAQDeviceBase &card : cards)
             if (!card.prepare(accumSec, lock))
             {
@@ -235,104 +250,150 @@ private:
         return saveRoot ? QStringLiteral("（落盘）") : QStringLiteral("（不落盘）");
     }
 
-    // ── 走法：三种形状只在这两口上不同 ────────────────────────────────────
-    // 下一束是哪一束。定轴永远 0；循环 0,1,2,3 轮转；蛇形往复（stride 在端点掉头：末束 → 往下，0 → 往上）。
-    [[nodiscard]] static int nextBeam(const TaskShape shape, const int i, int &stride) noexcept
+    // 只构造本次移动的等待器；挂起和失败后的退出由调用它的协程直接表达。
+    [[nodiscard]] RunAwaiter<GMBDeviceBase> moveTo(const std::shared_ptr<DeviceLock> &lock,
+        GMBDeviceBase &gmb, const RunPlan &plan, const int beam)
     {
-        constexpr int last = WindProfile::kBeams - 1;
-        switch (shape)
-        {
-        case TaskShape::Fixed:
-            return 0;
-        case TaskShape::Cycle:
-            return (i + 1) % WindProfile::kBeams;
-        case TaskShape::Snake:
-            if (i == last)
-                stride = -1;
-            else if (i == 0)
-                stride = 1;
-            return i + stride;
-        }
-        return 0;
-    }
-    // 这一束采完发不发同步位（告诉卡"一组够了，反演一次"）。定轴永不（一个方位解不出风廓线）；循环打在末束；
-    // 蛇形打在两个端点、首束除外——环那时还没写满 kBeams 格，发了就是拿半组去反演。
-    // 蛇形**两次同步之间恰好 kBeams−1 束**，而 worker 的环有 kBeams 格，活下来的那一格正好是另一个端点
-    // ⇒ 每次同步时环里恒是 kBeams 个互异方位（不变量详注见 HfnlWorker::operator() 上方）。
-    [[nodiscard]] static bool syncAt(const TaskShape shape, const int i, const bool first) noexcept
-    {
-        constexpr int last = WindProfile::kBeams - 1;
-        switch (shape)
-        {
-        case TaskShape::Fixed:
-            return false;
-        case TaskShape::Cycle:
-            return i == last;
-        case TaskShape::Snake:
-            return !first && (i == 0 || i == last);
-        }
-        return false;
+        const auto &collector = plan[beam];
+        const auto target = collector->target();
+        step(beam, Phase::Moving,
+             QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
+        return RunAwaiter<GMBDeviceBase>{lock, gmb, collector};
     }
 
-    // ╔══ 一条协程：取令牌 → 逐卡准备 → 循环 [束变了才前往（含驻留）] → 全卡同采 → 交付 ═══════════╗
-    // 定轴的束从不变，故云台只前往一次、那只到位斗一直复用（朝向恒定）；四轴束束都变。
-    // 会话时刻：开始时取一次，每发一次同步位（一组采齐）再换一个——一组一个会话目录；定轴永不同步，整条 run 一个会话。
-    DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, RunPlan plan, TaskShape shape, int accumSec,
-                   std::optional<QDir> saveRoot)
+    // sync 随本束上下文预先交给各卡；完成时由 onConsume 触发 worker，不由协程回送数据。
+    [[nodiscard]] RunAwaiter<DAQDeviceBase> acquireAt(const std::shared_ptr<DeviceLock> &lock,
+        GMBDeviceBase &gmb, const Cards &cards, const GmbOrders &moved, const int beam, const int accumSec,
+        const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
-        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只把那枚令牌取过来
-        // ——prepare / begin 是直呼，此后要出示它验锁。空令牌 = 没锁上。
+        step(beam, Phase::Acquiring,
+             QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
+        return RunAwaiter<DAQDeviceBase>{lock, acquireAll(cards, accumSec, moved, gmb, saveRoot, sessionTime, sync)};
+    }
+
+    // 定点：只前往一次；此后采集循环不再下发云台移动，也不切换会话。
+    DeviceCoro runFixed(LockRequest, GMBDeviceBase &gmb, Cards cards, RunPlan plan, int accumSec,
+                       std::optional<QDir> saveRoot)
+    {
         const auto lock = co_await HeldLock{};
-        if (!lock)
-        {
-            Q_EMIT logMessage("云台 / 采集卡 已被占用或未连接");
-            co_return;
-        }
         if (!prepareAll(cards, accumSec, lock))
             co_return;
-
-        // 会话时刻 = 本任务的时间源头之一（另一处是收集器的盖章；图表与落盘都不自己取时刻，用户定）：
-        // 第一组的会话时刻兼作任务的开始时刻（任务页显示它）。
-        QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
-        GmbOrders moved;       // 最近一次前往的到位斗（开采前从它读实测位形）
-        int at = -1;           // 云台此刻停在哪一束（-1 = 还没去过）
-        int i = 0, stride = 1; // stride 只有蛇形用（端点掉头）；不叫 step——那个名字归报进度的那口
-        for (bool first = true;; first = false)
+        const QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
+        const auto moved = co_await moveTo(lock, gmb, plan, 0);
+        if (moved.empty())
         {
-            const bool sync = syncAt(shape, i, first);
-            if (i != at)
-            {
-                // 斗在建表时就下好了（含够不着的校验），此处只取用。报的是云台系目标角——斗自报。
-                const auto &c = plan[i];
-                const auto g = c->target();
-                step(i, Phase::Moving,
-                     QString("云台 前往 (水平 %1°, 俯仰 %2°)...").arg(g.pan(), 0, 'f', 2).arg(g.tilt(), 0, 'f', 2));
-                moved = co_await RunAwaiter{lock, gmb, c};
-                if (moved.empty())
-                {
-                    Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
-                    co_return;
-                }
-                at = i;
-            }
-            step(i, Phase::Acquiring,
-                 QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size())).arg(saveHint(saveRoot)));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>(lock, acquireAll(cards, accumSec, moved, gmb, saveRoot, sessionTime, sync));
+            Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
+            co_return;
+        }
+        for (;;)
+        {
+            const auto framed = co_await acquireAt(lock, gmb, cards, moved, 0, accumSec, saveRoot, sessionTime, false);
             if (framed.empty())
             {
                 Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
                 co_return;
             }
-            ++delivered_; // 整组成功计数；各卡已在通知协程前各自提交处理器。
-            if (sync)
-                sessionTime = QDateTime::currentDateTime(); // 一组一个会话目录
-            i = nextBeam(shape, i, stride);
+            ++delivered_;
         }
     }
 
-    // 内循环不抽成子协程：取消铃登记在当前挂起那一帧的令牌上，子协程帧的令牌不是外层拿锁的那一枚——一帧一令牌。
+    // 循环：0→1→2→3；末束触发风廓线计算，整轮采齐后给下一轮换会话时刻。
+    DeviceCoro runCycle(LockRequest, GMBDeviceBase &gmb, Cards cards, RunPlan plan, int accumSec,
+                       std::optional<QDir> saveRoot)
+    {
+        const auto lock = co_await HeldLock{};
+        if (!prepareAll(cards, accumSec, lock))
+            co_return;
+        QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
+        constexpr int last = WindProfile::kBeams - 1;
+        for (;;)
+        {
+            for (int beam = 0; beam <= last; ++beam)
+            {
+                const auto moved = co_await moveTo(lock, gmb, plan, beam);
+                if (moved.empty())
+                {
+                    Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                const auto framed = co_await acquireAt(lock, gmb, cards, moved, beam, accumSec, saveRoot, sessionTime, beam == last);
+                if (framed.empty())
+                {
+                    Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                ++delivered_;
+            }
+            sessionTime = QDateTime::currentDateTime();
+        }
+    }
 
-    // 三个入口共用的落槽。**协程是急启动的**：体内第一发进度（step）在本函数返回、槽装上之前就发出去了，
+    // 蛇形：首个 0 在循环外；正向 1→2→3 与反向 2→1→0 各自以同步束收尾。
+    // 首次同步前写满 kBeams 束，之后每段写 kBeams−1 束，环中保留的另一端点补成四个互异方位。
+    DeviceCoro runSnake(LockRequest, GMBDeviceBase &gmb, Cards cards, RunPlan plan, int accumSec,
+                       std::optional<QDir> saveRoot)
+    {
+        const auto lock = co_await HeldLock{};
+        if (!prepareAll(cards, accumSec, lock))
+            co_return;
+        QDateTime sessionTime = startedAt_ = QDateTime::currentDateTime();
+        {
+            const auto moved = co_await moveTo(lock, gmb, plan, 0);
+            if (moved.empty())
+            {
+                Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
+                co_return;
+            }
+            const auto framed = co_await acquireAt(lock, gmb, cards, moved, 0, accumSec, saveRoot, sessionTime, false);
+            if (framed.empty())
+            {
+                Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
+                co_return;
+            }
+            ++delivered_;
+        }
+        constexpr int last = WindProfile::kBeams - 1;
+        for (;;)
+        {
+            for (int beam = 1; beam <= last; ++beam)
+            {
+                const auto moved = co_await moveTo(lock, gmb, plan, beam);
+                if (moved.empty())
+                {
+                    Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                const auto framed = co_await acquireAt(lock, gmb, cards, moved, beam, accumSec, saveRoot, sessionTime, beam == last);
+                if (framed.empty())
+                {
+                    Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                ++delivered_;
+            }
+            sessionTime = QDateTime::currentDateTime();
+
+            for (int beam = last - 1; beam >= 0; --beam)
+            {
+                const auto moved = co_await moveTo(lock, gmb, plan, beam);
+                if (moved.empty())
+                {
+                    Q_EMIT logMessage("云台 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                const auto framed = co_await acquireAt(lock, gmb, cards, moved, beam, accumSec, saveRoot, sessionTime, beam == 0);
+                if (framed.empty())
+                {
+                    Q_EMIT logMessage("采集卡 失败 / 设备断开 / 任务停止");
+                    co_return;
+                }
+                ++delivered_;
+            }
+            sessionTime = QDateTime::currentDateTime();
+        }
+    }
+
+    // 三条协程共用的落槽。**协程是急启动的**：体内第一发进度（step）在本函数返回、槽装上之前就发出去了，
     // 那一拍 running() 若只看槽读到的是空；故装槽期间先把 starting_ 立着，running() 把它算进去。
     // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
     template <typename MakeCoro>
@@ -347,7 +408,7 @@ private:
     const QString name_; // 任务名：拿锁时作占用者名字
     int delivered_ = 0; // 本次开始以来成功采齐的组数（ready() 清零、整组成功后加一）[仅主]
     bool starting_ = false; // 入口正在装槽（见 launch）[仅主]
-    QDateTime startedAt_;   // 第一组的会话时刻（run 里写）[仅主]
+    QDateTime startedAt_;   // 第一组的会话时刻（所选协程启动时写）[仅主]
     // 声明最末 → 最先析构：~DeviceCoro 先把在跑的协程 cancel 到 co_return，此时本对象其余成员与设备都还活着。
     std::unique_ptr<DeviceCoro> coro_;
 };
