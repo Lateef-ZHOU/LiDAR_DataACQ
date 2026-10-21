@@ -1,6 +1,6 @@
 #pragma once
 #include "../surface_test_access.h"
-#include "Workbench/Workbench.h"
+#include "UI/Workbench/Workbench.h"
 #include <QMetaProperty>
 #include <QJSValue>
 #include <QQuickWindow>

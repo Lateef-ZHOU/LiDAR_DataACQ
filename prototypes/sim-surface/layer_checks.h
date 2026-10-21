@@ -1,7 +1,7 @@
 #pragma once
-#include "Chart/AngleChartItem.h"
-#include "Chart/Wind2DItem.h"
-#include "Chart/WindBarbItem.h"
+#include "UI/Chart/AngleChartItem.h"
+#include "UI/Chart/Wind2DItem.h"
+#include "UI/Chart/WindBarbItem.h"
 #include <QPointer>
 #include <QSignalSpy>
 #include <QJSValue>

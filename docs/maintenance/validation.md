@@ -58,7 +58,7 @@ python "$lidarTools\hc\report.py" $lidarHeaderLog
 python "$lidarTools\lint\run.py"
 ```
 
-也可构建 `all_qmllint`，或使用 build/.rcc/qmllint/LiDAR_DataACQ.rsp（包含资源参数）。不能用裸 `qmllint -I build` 替代。当前仅允许 Workbench.qml 的 3 条 missing-property：lint 不知道 C++ 注入的 workbench 具体类型；新增警告不能直接写入基线。
+也可构建 `all_qmllint`，或使用 build/.rcc/qmllint/LiDAR_DataACQ.rsp（包含资源参数）。不能用裸 `qmllint -I build` 替代。当前仅允许 UI/Workbench/Workbench.qml 的 3 条 missing-property：lint 不知道 C++ 注入的 workbench 具体类型；新增警告不能直接写入基线。2026-10-21 目录迁移仅把工具基线中的文件路径改为 UI/Workbench/Workbench.qml，类别和条数保持。
 
 ### 4. 真程序离屏冒烟
 
@@ -370,3 +370,14 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - device_lifecycle 11.84 秒、task_sequences 55.54 秒均通过；两个负向编译检查分别因缺少 onStream / decodeStream 出现对应 C2259，没有被模板接口缺失掩盖原约束。本轮未修改 Collector/worker/算法/文件格式，未重复相应数据专项。
 - Direct3D11 在线 **333/333**，最终构建零警告、运行 stderr 仅 PASS。新增检查覆盖七台设备的分区顺序和参数、四个网口页借用不同 net 且保持 C++ 所有权、实际端口输入写入与通知回读，以及三个预览借用各自计划页和正确的罗盘路径样式。既有输入/安装角变化重算、三种任务开始停止、图表与页面寿命回归保持通过，已查看三张任务页截图。
 - 最终在线构建依据为 online-final-build.log，首次 online-build.log 的测试变量遮蔽 C4456 已改名消除。未连接真实硬件，未修改设备实例数量、协议和对象销毁顺序。
+
+
+2026-10-21 UI 目录与装配边界整理（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/ui-directory-boundary-2026-10-21/`。
+
+- 公共基础输入/收缩分区移入 UI/Controls，绘图库移入 UI/Chart，创建描述移至 UI/QmlTemplate.h。UI/Workbench 负责完整设备/任务页、Rail 与 LogSection；TaskPage 整页移入该层，具体计划与预览留在 Task。业务与基础组件不引用工作台装配组件；SoleOwner 及其两处使用不变。
+- source-audit.json 对照迁移前的 116 个生产文件，确认只有路径和整行注释变化。43 个 QML 文件的名称唯一，qmldir 条目集合与迁移前完全一致，仅排列顺序随源码路径改变；资源地址、三个计划输入页和独立协程保持。
+- 最终主程序 Release 清理整编 /W4 零编译及 MSBuild 警告（main-final-build.log）；70 个单头 /W3 零诊断。最终 qmllint 仍为原有 3 条提示，工具基线只更新文件路径。最终 8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 333/333 通过，探针重新构建零编译警告，运行 stderr 仅 PASS；覆盖七设备与三任务页面、输入/计划预览、日志源与历史隔离、图表隐藏恢复及页面销毁，已检查实际任务页和曲面截图。
+- 首次 main-build.log 留有两条指向旧 shader 路径的 MSB8064 依赖提示；新工程和 shader depfile 已使用新路径，重新配置并清理整编后消失，未修改警告策略。未连接真实硬件，未改业务数据、协议或对象销毁顺序。
+- 设备专项重新配置/构建通过，device_lifecycle 11.82 秒、task_sequences 55.36 秒通过；本轮未改流钩子或概念约束，未重复负向编译及数据算法专项。
+- 独立 rhi-spectrum 从新目录重新配置/构建，450×200 的 Direct3D11 自测 114/114 通过，构建零编译警告；共享头、QML 与 shader 路径均由真实程序验证，未重复全部网格规格的性能测试。

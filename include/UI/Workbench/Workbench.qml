@@ -1,7 +1,7 @@
 // Workbench —— 整个工作台的窗口：顶部合集栏 + 页面栈。
 //
 // ============================================================
-// 外壳的 QML 契约（C++ 侧见 include/Workbench/Workbench.h，**这里是唯一事实源**）
+// 外壳的 QML 契约（C++ 侧见 include/UI/Workbench/Workbench.h，**这里是唯一事实源**）
 //
 //   pages        list<{kind, name, subtitle, page(url), props}>  —— **恒定**，一次建好就不再变
 //                kind = "device" | "task"，只用来决定它排在合集栏的哪一组

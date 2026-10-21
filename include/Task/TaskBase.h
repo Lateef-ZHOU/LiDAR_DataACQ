@@ -15,7 +15,7 @@
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
-#include "Controls/QmlTemplate.h"
+#include "UI/QmlTemplate.h"
 #include "Device/Base/DeviceCoro.h"
 #include "Device/DAQ/AcqSaver.h"
 #include "Device/DAQ/DAQDevice.h"

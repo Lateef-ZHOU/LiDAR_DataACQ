@@ -1,4 +1,4 @@
-#include "Chart/Surface/SurfaceData.h"
+#include "UI/Chart/Surface/SurfaceData.h"
 #include "DemoSource.h"
 #include <QCommandLineParser>
 #include <QGuiApplication>

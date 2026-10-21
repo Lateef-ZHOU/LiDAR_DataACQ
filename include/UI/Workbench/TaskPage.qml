@@ -1,4 +1,5 @@
-// 任务公共页面：装配官邸主区/计划区、设备选取、保存、启停与日志。只借用 TaskBase。
+// 顶层任务页面：借用 TaskBase，装配官邸主区/计划区、公共设置、侧栏与日志。
+// 官邸只交付内容模板，不创建本页、Rail 或 LogSection；plan 由本页创建并借给预览。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls

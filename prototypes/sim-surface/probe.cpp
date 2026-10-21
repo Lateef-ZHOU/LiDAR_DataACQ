@@ -8,7 +8,7 @@
 #include "layer_checks.h"
 #include "log_checks.h"
 #include "workbench_checks.h"
-#include "Workbench/Workbench.h"
+#include "UI/Workbench/Workbench.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>

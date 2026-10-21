@@ -16,18 +16,18 @@ foreach(view IN LISTS VIEWS)
     get_filename_component(name "${view}" NAME)
     set_source_files_properties("${view}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
 endforeach()
-set_source_files_properties("${REPO}/include/Controls/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties("${REPO}/include/UI/Controls/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_executable(sim_surface_probe probe.cpp ${HEADERS})
 qt_add_qml_module(sim_surface_probe URI Lidar VERSION 1.0 RESOURCE_PREFIX /qt/qml NO_CACHEGEN QML_FILES Probe.qml ${VIEWS})
-qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/Controls"
-    FILES "${REPO}/include/Controls/qtquickcontrols2.conf")
-qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/Chart/Surface/shaders"
-    FILES "${REPO}/include/Chart/Surface/shaders/surface.vert" "${REPO}/include/Chart/Surface/shaders/surface.frag")
+qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/UI/Controls"
+    FILES "${REPO}/include/UI/Controls/qtquickcontrols2.conf")
+qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/UI/Chart/Surface/shaders"
+    FILES "${REPO}/include/UI/Chart/Surface/shaders/surface.vert" "${REPO}/include/UI/Chart/Surface/shaders/surface.frag")
 target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Task"
     "${REPO}/include/Algorithm/Geometry"
     "${REPO}/include/Algorithm/Wind"
     "${REPO}/include/Device/Base"
-    "${REPO}/include/Chart" "${REPO}/include/Chart/Base" "${REPO}/include/Chart/Surface")
+    "${REPO}/include/UI/Chart" "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
 target_link_libraries(sim_surface_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test

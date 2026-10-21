@@ -23,7 +23,7 @@ Section {
 
     // ── 实时角度：**四个读数并排一行**（用户定：右栏够宽，别占两行）──
     // 四列等宽，每列「上名目 + 下读数」。
-    // 读数用等宽字体（数位对齐），**只在纯数字处用**（为什么见 SliderField.qml 那句）；日志那块因此不指定等宽（见 LogSection.qml）。
+    // 纯数字读数使用等宽字体，避免数值变化时字符位置抖动。
     component Readout: Label {
         color: palette.placeholderText
         Layout.fillWidth: true

@@ -16,8 +16,8 @@
 #include <QVector>
 
 #include "Algorithm/Wind/RangeGate.h" // 门下标 → 斜距（与风廓线共用的唯一一处换算）
-#include "Chart/Base/ChartTicks.h"
-#include "Chart/Base/SeriesChart.h"
+#include "UI/Chart/Base/ChartTicks.h"
+#include "UI/Chart/Base/SeriesChart.h"
 
 // ============================================================
 // Wind2DItem.h —— 风速 | CNR 双剖面图

@@ -12,7 +12,7 @@
 #include <QString>
 #include <QThread>
 #include <QTimer>
-#include "Controls/QmlTemplate.h"
+#include "UI/QmlTemplate.h"
 
 #include "Device/Base/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/Base/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike

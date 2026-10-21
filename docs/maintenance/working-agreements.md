@@ -85,6 +85,8 @@
 
 ## QML 编写
 
+2026-10-21 用户定：UI 目录按依赖边界组织。`UI/Controls` 的基础输入、收缩分区 Section 和布局/主题，以及 `UI/Chart` 的绘图器与配套 QML，可供业务页面使用。`UI/QmlTemplate.h` 是业务与装配层共用的创建描述。官邸交付业务分区、图表或计划模板，并暴露已有日志源/信号；不创建或引用 Rail、LogSection、DevicePage、TaskPage、Workbench。`UI/Workbench` 负责完整页面、侧栏和日志装配；LogSection 是 Section 的顶层专用扩展，设备沿用 Handle 日志源，任务沿用自身 logMessage，不增加转发。TaskPage 整页位于该层，公共设置仍直接写在页内，三个具体计划页、计划预览、罗盘及独立协程留在 Task。QML 仍用单一 Lidar 模块和压平资源地址；目录边界是维护约束，不宣称 QML 模块已实现私有类型隔离。
+
 2026-10-21 用户定：页面统一以 QmlTemplate（QUrl source、QVariantMap properties）交付，具体设备/任务提供页面地址和创建参数；族层只组织公共分区与顺序，Workbench/DevicePage 原样装配，不按型号补参数。设备用 chartTemplate()/sectionTemplates()，任务用 viewTemplate()/planTemplate()。唯一运行时装配参数是 TaskPage 创建计划页后接给预览的 plan；不将它回传或缓存到 C++，不改三个独立计划输入页和协程。网口 PcapCard 自带完整 Section，官邸直接注入 net，不经 device.net 反查。删除六个只设样式或转交 net 的 QML 薄壳、旧 URL 接口和 net 读口。模板只借用业务 QObject，QML 页面仍先于业务对象销毁。
 
 2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。

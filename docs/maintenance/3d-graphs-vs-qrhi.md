@@ -67,7 +67,7 @@ GPU 方案不需要额外高度纹理才成立，顶点属性也可以提供高�
 | 简单三轴、少量刻度与数字 | 生成轴线/刻度几何；选少量标注点并投到屏幕，文字用 QML；处理图外/背后标签即可 | ChartTicks::decimal 的数值与格式算法，Qt 文字渲染 |
 | 自适应选边、密集标签避让、真实三维文字遮挡 | 额外布局、遮挡与深度方案 | 只能复用基础算法；不列入当前必做 |
 
-QML 覆盖文字不与离屏曲面自动共享深度，简单标注可采用明确的覆盖/显隐规则，无须为非强制外观先建三维文字系统。D3D 的 QRhi 没有硬件宽线支持；最小方案可选普通细线，只有要求特定粗线时才需要三角形展开。原 2D ChartLabelLayer 绑定 QuickChartItem，不能直接用于三维；既然复杂文字现在可选，就没有必要先拆它或重构 2D 底座。[QRhi WideLines](https://doc.qt.io/qt-6.11/qrhi.html#Feature-enum)、[ChartTicks](../../include/Chart/Base/ChartTicks.h)
+QML 覆盖文字不与离屏曲面自动共享深度，简单标注可采用明确的覆盖/显隐规则，无须为非强制外观先建三维文字系统。D3D 的 QRhi 没有硬件宽线支持；最小方案可选普通细线，只有要求特定粗线时才需要三角形展开。原 2D ChartLabelLayer 绑定 QuickChartItem，不能直接用于三维；既然复杂文字现在可选，就没有必要先拆它或重构 2D 底座。[QRhi WideLines](https://doc.qt.io/qt-6.11/qrhi.html#Feature-enum)、[ChartTicks](../../include/UI/Chart/Base/ChartTicks.h)
 
 Graphs 在这一项仍最省：轴和标签已经存在，接受其常规样式就不需自行解决投影/排布；默认分段或数字格式不足时才考虑 formatter。此前“必须复刻 VTK 外边轴/字号”的工作从当前比较中移除。
 
@@ -98,7 +98,7 @@ QRhi 下必须把应用状态与 GPU 资源分开，**不要求在绘制层单�
 - **不列入必需成本**：VTK CubeAxesActor 等价物、自动外边选轴、远侧网格完全匹配、密集标签避让、无限平移、七色图切换、原完整轨迹球行为、拾取/切片和通用三维引擎。
 - 复用 Qt 自带矩阵、字体与 GPU 承载机制；不把基础数学、字体栅格化、MSAA 输出附件等重复计为自建。
 
-研究时的代码入口为 Git `8fe18e7` 中的 `include/Chart/Spec3D/Spec3DChart.h`、`Spec3DView.qml` 和 `ColorMap.h`；这些文件已从当前工作树删除。现行入口见[共享绘图库](../../prototypes/rhi-spectrum/README.md)。
+研究时的代码入口为 Git `8fe18e7` 中的 `include/UI/Chart/Spec3D/Spec3DChart.h`、`Spec3DView.qml` 和 `ColorMap.h`；这些文件已从当前工作树删除。现行入口见[共享绘图库](../../prototypes/rhi-spectrum/README.md)。
 
 ## 实现与维护成本的修正判断
 

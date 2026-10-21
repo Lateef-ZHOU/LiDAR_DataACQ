@@ -22,7 +22,7 @@
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
 
-#include "Chart/Base/ChartColor.h" // legibleOn：固定色在当前背景上压到看得清
+#include "UI/Chart/Base/ChartColor.h" // legibleOn：固定色在当前背景上压到看得清
 #include <QSGNode>
 #include <QString>
 #include <QStringList>

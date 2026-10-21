@@ -18,9 +18,9 @@
 #include <QVector>
 
 #include "Algorithm/Wind/VerticalWindProfile.h"
-#include "Chart/Base/ChartThinning.h" // thinIrregular
-#include "Chart/Base/ChartTicks.h"    // clock / decimal
-#include "Chart/Base/QuickChartItem.h"
+#include "UI/Chart/Base/ChartThinning.h" // thinIrregular
+#include "UI/Chart/Base/ChartTicks.h"    // clock / decimal
+#include "UI/Chart/Base/QuickChartItem.h"
 
 // ============================================================
 // WindBarbItem.h —— 风羽图（时间 × 高度，每格一根风羽）

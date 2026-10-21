@@ -1,6 +1,6 @@
 # QRhi Surface：共享实现与独立演示
 
-2026-10-17：用户已认可独立原型的外观，批准规整接口并接入主程序。主程序与本演示直接编译 `include/Chart/Surface` 的同一套头、QML 画布与 shader，不再维护两份候选。主程序外观也已验收，VTK 旧图及依赖已清除；两套程序都用 D3D11。
+2026-10-17：用户已认可独立原型的外观，批准规整接口并接入主程序。主程序与本演示直接编译 `include/UI/Chart/Surface` 的同一套头、QML 画布与 shader，不再维护两份候选。主程序外观也已验收，VTK 旧图及依赖已清除；两套程序都用 D3D11。
 
 ## 打开与操作
 
@@ -14,9 +14,11 @@
 
 ## 接口与责任
 
+公共绘图库位于 `include/UI/Chart`，官邸使用它与 `UI/Controls` 的基础输入/收缩分区组织业务内容。完整页面、侧栏和日志由 `UI/Workbench` 装配，绘图库不引用这些顶层组件。QML 类型名和资源地址不随源码目录改变。
+
 | 文件 | 职责 |
 |---|---|
-| `include/Chart/Surface/SurfaceChart.qml` | 唯一控制器；原生 var 保存最新 QVector<double>，持 Z 范围/dirty/可见性门控；创建 SurfaceItem，只在数据或范围改变且可见时提交 |
+| `include/UI/Chart/Surface/SurfaceChart.qml` | 唯一控制器；原生 var 保存最新 QVector<double>，持 Z 范围/dirty/可见性门控；创建 SurfaceItem，只在数据或范围改变且可见时提交 |
 | `SurfaceView.qml` | 主程序的画布与 Z 控件、复位、提示；无颜色图和 X/Y 控件 |
 | `SurfaceData.h` | 绘制层纯数值准备：按固定尺寸解释列表、补零、求自动范围或钳值、归一化 |
 | `SurfaceItem.h` | 显示入口 setData(values, low, high)，持已准备快照、相机和注记；renderer 同步、上传、绘制与资源恢复 |

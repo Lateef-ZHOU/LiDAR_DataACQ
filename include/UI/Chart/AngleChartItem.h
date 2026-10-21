@@ -14,8 +14,8 @@
 #include <QQuickItem>
 #include <QString>
 
-#include "Chart/Base/ChartTicks.h"
-#include "Chart/Base/SeriesChart.h"
+#include "UI/Chart/Base/ChartTicks.h"
+#include "UI/Chart/Base/SeriesChart.h"
 #include "Device/Base/RxTime.h"
 
 // ============================================================

@@ -13,7 +13,7 @@ find_package(OpenMP REQUIRED)
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
 add_executable(device_lifecycle_probe probe.cpp ${HEADERS})
 target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
-    "${REPO}/include/Chart/Base" "${REPO}/include/Chart/Surface")
+    "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
 target_link_libraries(device_lifecycle_probe PRIVATE Qt6::Quick Qt6::GuiPrivate
@@ -24,7 +24,7 @@ foreach(hook IN ITEMS stream decode)
     string(TOUPPER "${hook}" upper_hook)
     target_compile_definitions(reject_missing_${hook} PRIVATE QT_NO_KEYWORDS NOMINMAX PROBE_MISSING_${upper_hook})
     target_include_directories(reject_missing_${hook} PRIVATE "${REPO}/include"
-        "${REPO}/include/Chart/Base" "${REPO}/include/Chart/Surface")
+        "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
     target_compile_options(reject_missing_${hook} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
     target_link_libraries(reject_missing_${hook} PRIVATE Qt6::Quick Qt6::GuiPrivate
         libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)

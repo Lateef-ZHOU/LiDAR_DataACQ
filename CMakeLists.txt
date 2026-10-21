@@ -37,7 +37,7 @@ set(CMAKE_PREFIX_PATH
 # ② 依赖
 # ============================================================
 # 只列 C++ 直接用到的模块。QML 里 import 的 QtQuick.Controls / QtQuick.Dialogs 是引擎按导入路径在运行时装的插件，
-# 与链接无关（Qt 是动态库），样式名也由 Controls/qtquickcontrols2.conf 定，C++ 不碰 QQuickStyle。
+# 与链接无关（Qt 是动态库），样式名由 UI/Controls/qtquickcontrols2.conf 定，C++ 不碰 QQuickStyle。
 find_package(Qt6 REQUIRED COMPONENTS
         Gui
         Qml
@@ -58,11 +58,12 @@ find_package(OpenMP REQUIRED)
 # 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 绘图器、双剖面装配与图表标签页
-#     Controls/   公共输入框 / 布局壳、QML 创建描述与 Quick Controls 样式
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
-#     Task/       任务族基、具体编排、计划及任务页面
-#     Workbench/  工作台、设备通用页面和共用侧栏
+#     Task/       任务族基、三个独立编排、计划输入与预览
+#     UI/         QmlTemplate.h（业务向装配层交付地址与创建参数）
+#       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
+#       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
+#       Workbench/ 工作台与设备/任务整页装配；独占侧栏和日志，业务组件不反向引用
 #   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml")
@@ -72,12 +73,12 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         src/main.cpp         # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台；全仓没有别的 .cpp
         src/LiDAR_DataACQ.rc # Windows 资源脚本：把同夹的 LiDAR_DataACQ.ico 以 IDI_ICON1 嵌进 exe（资源管理器与窗口类都按它取图标）
         "${CMAKE_BINARY_DIR}/version.rc" # 版本资源：由 src/version.rc.in 按 project(VERSION) 生成，exe 属性页与打包脚本读它
-        include/Controls/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
+        include/UI/Controls/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
 )
 
 # ── QML 模块 Lidar ──
-# **QML 住在它的 C++ 旁边**（用户定）：.qml 是脸、.h 是脑，两者的契约（属性名 / 槽名 / URL）只在彼此之间成立，
-# 放一起改才是一处改。
+# QML 随职责放置：业务分区与计划留在 Device/Task，公共控件与图表位于 UI，完整页面归 UI/Workbench。
+# 单一模块保持资源地址稳定；目录表达依赖边界，业务组件只使用公共基础 UI，不引用工作台装配组件。
 # **一个扁平模块，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名是全局的，同名会撞车；
 # 用前缀换取「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
 # **资源路径压平**：给每份 .qml 设别名 = 裸文件名，于是不管源码住哪个夹，资源里都在 qrc:/qt/qml/Lidar/ 这一层——
@@ -88,7 +89,7 @@ foreach(_qml IN LISTS LIDAR_QML_FILES)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
 endforeach()
 # 清单里唯一一条按文件写的属性：Theme 是单例（文件里有 pragma Singleton，qmldir 也得这么登记）。
-set_source_files_properties(include/Controls/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(include/UI/Controls/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(LiDAR_DataACQ
         URI Lidar
         VERSION 1.0
@@ -101,12 +102,12 @@ qt_add_qml_module(LiDAR_DataACQ
 # ── Quick Controls 的样式与字体 ──
 # Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
 # **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
-set_source_files_properties(include/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
-qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/Controls/qtquickcontrols2.conf)
+set_source_files_properties(include/UI/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
+qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/UI/Controls/qtquickcontrols2.conf)
 
 # 主程序与独立原型共享高度面着色器，窗口统一使用 Direct3D11。
-qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/Chart/Surface/shaders
-        FILES include/Chart/Surface/shaders/surface.vert include/Chart/Surface/shaders/surface.frag)
+qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/UI/Chart/Surface/shaders
+        FILES include/UI/Chart/Surface/shaders/surface.vert include/UI/Chart/Surface/shaders/surface.frag)
 
 # ============================================================
 # ④ 编译政策
@@ -138,9 +139,9 @@ foreach(_src IN LISTS _lidar_sources)
 endforeach()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
-        "${CMAKE_SOURCE_DIR}/include/Chart"
-        "${CMAKE_SOURCE_DIR}/include/Chart/Base"
-        "${CMAKE_SOURCE_DIR}/include/Chart/Surface"
+        "${CMAKE_SOURCE_DIR}/include/UI/Chart"
+        "${CMAKE_SOURCE_DIR}/include/UI/Chart/Base"
+        "${CMAKE_SOURCE_DIR}/include/UI/Chart/Surface"
         ${CMAKE_SOURCE_DIR}/include
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报

@@ -38,7 +38,7 @@ RowLayout {
         id: path
         Layout.fillWidth: true
         // **钉 preferredWidth**：不钉的话它的 implicitWidth 就是整条路径的文字宽，一条长路径能把所在的
-        // 那一栏撑宽（右栏是定宽刚体，见 Rail.qml）。钉住之后宽度全由 fillWidth 给，超出的省略。
+        // 容器撑宽。钉住之后宽度全由宿主分配，超出的省略，不依赖页面采用哪种布局。
         Layout.preferredWidth: 1
         // 纯显示量：界面这头没有人会写它，声明式绑定正合适（与输入框的 text 不是一回事）。
         text: root.chosen ? root.text : root.placeholder

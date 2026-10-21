@@ -1,6 +1,6 @@
 #pragma once
 // 仅供探针调用真实 QML 控制器，不拥有数据、量程或绘图器。
-#include "Chart/Surface/SurfaceItem.h"
+#include "UI/Chart/Surface/SurfaceItem.h"
 #include <QElapsedTimer>
 #include <QJSValue>
 #include <QObject>
