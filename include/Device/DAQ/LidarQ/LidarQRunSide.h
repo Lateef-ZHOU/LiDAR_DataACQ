@@ -2,13 +2,12 @@
 #include <cstring> // std::memcmp（帧头核验）
 #include <optional>
 #include <QByteArray>
-#include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
 #include <QVector>
 #include <QtEndian> // qFromBigEndian（帧号/包序字段解析）
 #include <QtGlobal> // quint8/quint16（帧头字段）
 
-#include "Device/DAQ/DAQCollector.h" // DAQCollector（族收集器基）+ toQDateTime
+#include "Device/DAQ/DAQCollector.h" // DAQCollector（族收集器基）
 
 // ============================================================
 // LidarQRunSide.h — 国耀采集卡型号夹的**运行侧**：协议常量 + 形状值类 + 收集器。
@@ -189,7 +188,7 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
         // 那就取最早的那一份。**
         // 代价明码：包序 1 丢了本帧就凑不齐（count_ 收不满），章的有无不影响任何结论。
         if (packetIndex == 1)
-            frameTime_ = toQDateTime(at);
+            frameTime_ = at;
         constexpr int elementsPerPacket = geo_.bytesPerPacket() / static_cast<int>(sizeof(quint16));
         double *const out = frame_.data() + (packetIndex - 1) * elementsPerPacket;
         const char *const payload = raw.constData() + LidarQConfig::HeaderSize;

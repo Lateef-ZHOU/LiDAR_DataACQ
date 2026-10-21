@@ -13,7 +13,7 @@
 #include <QVector>
 
 #include "Algorithm/Wind/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
-#include "Algorithm/Wind/WindProfile.h" // WindProfile::Result（一轮反演的产物，落盘形制族级通用）
+#include "Algorithm/Wind/VerticalWindProfile.h"
 
 // ============================================================
 // AcqSaver.h — **采集卡族共同语言**里的落盘：三类与型号无关的产物各一条例程 + 路径格式化。
@@ -21,7 +21,7 @@
 //
 // 进本文件的判据是"数数族里第二个成员用不用它"：
 //   · saveSpec        —— double 列表 + 通道 tag；直接写小端 binary64 无头文件；
-//   · saveWindProfile —— 收 WindProfile::Result + sessionDir + tag，反演产物是族级算法的产物；
+//   · saveWindProfile —— 收 VerticalWindProfilePtr + sessionDir + tag，反演产物是族级算法的产物；
 //   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。真正的型号
 //                        知识只有**通道名**，而通道名是调用点给的参数：国实卡两路（CDL/HOM），
 //                        国耀卡一路（CDL）。型号夹里没有落盘代码。
@@ -30,7 +30,7 @@
 // 一次才成谱，留后者即可。代价是**不能从原始字节重算谱**（抽谱若有 bug 无从回溯）。
 //
 // 形制：public save* 是入口（起 detached 线程，立即返回）；private doSave* 是真正在线程里跑
-// 的 IO 体。数据全部按值进线程（QVector 的 COW 浅拷），与来源完全解耦
+// 的 IO 体。数据份额按值进线程（谱/径向风为 QVector 隐式共享，风廓线为只读整帧 shared_ptr），与来源完全解耦
 // ——来源可在入口返回后即亡。低帧率 LiDAR 下起线程开销可忽略，换来 worker 永不卡在磁盘 IO
 // 上；代价是 detached 线程不 join，进程退出时若仍在写可能截断。
 //
@@ -50,8 +50,8 @@ public:
     // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 Collector 上下文递下，
     // 另两个由 worker 从斗的 frameTime 现算，本层不必认识会话或斗。
     [[nodiscard]] static QString sessionDir(const QDateTime &sessionTime, const QString &tag);
-    [[nodiscard]] static QString fileStem(const QDateTime &frameTime);
-    [[nodiscard]] static QString timeStem(const QDateTime &frameTime);
+    [[nodiscard]] static QString fileStem(RxTime frameTime);
+    [[nodiscard]] static QString timeStem(RxTime frameTime);
     [[nodiscard]] static QString dateText(const QDateTime &t); // 风廓线文件里的 "Date" 字段（秒级）
 
     // 一路通道的径向风产物：通道名 + 该路的 ws/cnr 两列。data 直接复用 RadialWind::Result
@@ -67,15 +67,19 @@ public:
     // root = 落盘根目录（调用方给；三类产物各在 root 下的 Rawspec / Radialwind / Windprofile）。
     static void saveSpec(QDir root, QString sessionDir, QString fileStem,
                          QVector<double> spec, QString tag);
-    static void saveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+    static void saveWindProfile(VerticalWindProfilePtr result, QDir root, QString sessionDir,
                                 QString tag);
     static void saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                const QVector<RadialChannel> channels);
 
 private:
+    [[nodiscard]] static QDateTime calendarTime(const RxTime at)
+    {
+        return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at)).toLocalTime();
+    }
     static void doSaveSpec(QDir root, QString sessionDir, QString fileStem,
                            const QVector<double> spec, QString tag);
-    static void doSaveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+    static void doSaveWindProfile(VerticalWindProfilePtr result, QDir root, QString sessionDir,
                                   QString tag);
     static void doSaveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
                                  const QVector<RadialChannel> channels);
@@ -91,13 +95,13 @@ inline QString AcqSaver::sessionDir(const QDateTime &sessionTime, const QString 
 {
     return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag;
 }
-inline QString AcqSaver::fileStem(const QDateTime &frameTime)
+inline QString AcqSaver::fileStem(RxTime frameTime)
 {
-    return frameTime.toString("yyyyMMdd_HHmmss_zzz");
+    return calendarTime(frameTime).toString("yyyyMMdd_HHmmss_zzz");
 }
-inline QString AcqSaver::timeStem(const QDateTime &frameTime)
+inline QString AcqSaver::timeStem(RxTime frameTime)
 {
-    return frameTime.toString("yyyy-MM-dd HH:mm:ss.zzz");
+    return calendarTime(frameTime).toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
 inline QString AcqSaver::dateText(const QDateTime &t)
 {
@@ -114,13 +118,11 @@ inline void AcqSaver::saveSpec(QDir root, QString sessionDir, QString fileStem,
         .detach();
 }
 
-// 一轮一份风廓线：Result 值份额拷进线程（"有无"归 Calc 的 optional，主人判过才进得来，本层不再判）。
-// tag 分通道存（同 saveSpec 形态）。frameTime = 末束的帧时刻（斗的盖章）：文件里的 "Date" 写它——时间只来自
-// 收集器的盖章与会话 ID，落盘线程不自己取时刻（用户定）。
-inline void AcqSaver::saveWindProfile(const WindProfile::Result result, QDateTime frameTime, QDir root, QString sessionDir,
+// 一轮一份风廓线：独立线程持只读整帧，时间取末束到料时刻；层数组不再拷贝。
+inline void AcqSaver::saveWindProfile(VerticalWindProfilePtr result, QDir root, QString sessionDir,
                                      QString tag)
 {
-    std::thread(&AcqSaver::doSaveWindProfile, result, std::move(frameTime), std::move(root), std::move(sessionDir),
+    std::thread(&AcqSaver::doSaveWindProfile, std::move(result), std::move(root), std::move(sessionDir),
                 std::move(tag))
         .detach();
 }
@@ -207,7 +209,7 @@ inline void AcqSaver::doSaveRadialWind(QDir root, QString sessionDir, QString fi
 }
 
 // [独立线程] 风廓线快照 → <root>/Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
-inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, const QDateTime frameTime, QDir root, QString sessionDir,
+inline void AcqSaver::doSaveWindProfile(const VerticalWindProfilePtr result, QDir root, QString sessionDir,
                                         QString tag)
 {
     const QDir dir(root.filePath(QStringLiteral("Windprofile")));
@@ -216,28 +218,29 @@ inline void AcqSaver::doSaveWindProfile(const WindProfile::Result result, const 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
     QTextStream ts(&file);
-    auto writeArray = [&](const QVector<double> &vec)
+    auto writeArray = [&](double WindLayer::*member)
     {
         ts << "[";
-        for (int i = 0; i < vec.size(); ++i)
+        const auto &layers = result->second;
+        for (std::size_t i = 0; i < layers.size(); ++i)
         {
-            if (i > 0)
-                ts << ",";
-            ts << (std::isnan(vec[i]) ? "NaN" : QString::number(vec[i], 'f', 4));
+            if (i > 0) ts << ",";
+            const double value = layers[i].*member;
+            ts << (std::isnan(value) ? "NaN" : QString::number(value, 'f', 4));
         }
         ts << "]";
     };
     ts << "{\"HSpeed\":";
-    writeArray(result.hSpeed);
+    writeArray(&WindLayer::speed);
     ts << ",\n";
     ts << "\"HDir\":";
-    writeArray(result.hDir);
+    writeArray(&WindLayer::dirDeg);
     ts << ",\n";
     ts << "\"VSpeed\":";
-    writeArray(result.vSpeed);
+    writeArray(&WindLayer::vertical);
     ts << ",\n";
     ts << "\"High\":";
-    writeArray(result.high);
+    writeArray(&WindLayer::heightM);
     ts << ",\n";
-    ts << "\"Date\":\"" << dateText(frameTime) << "\"\n}\n";
+    ts << "\"Date\":\"" << dateText(calendarTime(result->first)) << "\"\n}\n";
 }

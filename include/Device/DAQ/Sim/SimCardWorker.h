@@ -1,8 +1,8 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <array>
 #include <memory>
 #include <optional>
-#include <QDateTime>
 #include <QDir>
 #include <QString>
 #include <QVector>
@@ -33,7 +33,7 @@ Q_SIGNALS:
     void specReady(QVector<double> spec);
     void wsReady(QVector<double> ws);
     void cnrReady(QVector<double> cnr);
-    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed, QVector<double> hDir);
+    void profileReady(VerticalWindProfilePtr profile);
 
 public:
     // [工作线程] 处理逻辑。实现见类外。
@@ -74,11 +74,10 @@ inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollect
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
-    const auto profile = WindProfile::Calc(ring_, SimCardConfig::gateSpacingM);
+    const auto profile = WindProfile::Calc(ring_, SimCardConfig::gateSpacingM, collector->frameTime());
     if (!profile)
         return;
-    const QDateTime now = collector->frameTime();
-    Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
+    Q_EMIT profileReady(profile);
     if (saveRoot)
-        AcqSaver::saveWindProfile(*profile, now, *saveRoot, sessionDir, tag);
+        AcqSaver::saveWindProfile(profile, *saveRoot, sessionDir, tag);
 }

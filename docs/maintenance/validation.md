@@ -14,6 +14,7 @@
 | `lint` | 使用 CMake 生成的 QML 参数与基线 | 已实际运行；仅认可基线 3 条警告 |
 | `smoke` | 真程序离屏 stderr 基线 | 已与 8 秒运行结果逐字节核对 |
 | `sim_probe` | 风场、合成反演、句柄、整链、单列风羽和颜色探针 | 源码已定位，迁移未重新构建运行；历史数字不是本轮测试 |
+| 仓库 `tests/wind-profile` | 统一只读帧、真实反演、虚拟插值、环寿命与风文件 | 2026-10-21 的现行入口；旧 sim_probe 的 WindField/Calc 参数需按新接口适配后才能重跑 |
 | `render_probe`、`theme_probe` | 像素渲染与主题事件 | 旧结果保留；有相应改动再针对性重跑 |
 | `docs_fill` | 总体方五份模板填充器 | 14 个 Python 脚本总体语法检查通过；修正模板路径，未重生成正文 |
 | `sim_ppt` | 已交付旧一页 PPT 的生成器 | 历史工具；当前汇报使用 HTML，不因工具存在恢复 PPT 流程 |
@@ -326,3 +327,10 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Release 清理整编 /W4 零警告；70 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏启动存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - device_lifecycle 11.80 秒、task_sequences 55.81 秒均通过。新增 Handle → Device → GMB → GUI 队列专项：投递完成后修改测试源时刻，处理队列时原 RxTime 仍精确保留，且实际发布线程为 GUI。不开放生产私有入口。漏写 onStream/decodeStream 两项负编译检查仍按预期以 C2259 失败。
 - Direct3D11 在线 296 项通过、构建零警告、stderr 仅 PASS。QML var 转回 C++ 后仍为 RxTime 类型，包含微秒以下原生刻度的时刻完全一致；实际角度图接线、隐藏历史、三种云台读数与任务链保持通过。未连接真实硬件。
+
+2026-10-21 真实/虚拟风廓线存储统一（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-profile-unit-2026-10-21/`。
+
+- `VerticalWindProfilePtr` 统一真实反演、虚拟真值、绘图和保存；帧内 RxTime 与 vector<WindLayer> 按值存储，环只持整帧 const 份额。删除风羽分离数组、虚拟整段历史的逐拍拷贝及 ENU 重复存储。源码测试覆盖环覆盖/析构保活、精确到料时刻、已知 ENU 反演与跨零风向插值，实际风 JSON 字段保持。
+- Release 清理整编 /W4 零警告；72 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏启动存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- wind_profile 0.02 秒、collector_data 0.02 秒、spectrum_save 0.22 秒、device_lifecycle 11.95 秒、task_sequences 55.36 秒均通过。进一步的层表布局优化、阻塞采样、角度历史和退出等待未实施；未连接真实硬件或执行长时间压力试验。
+- 最终主程序增量构建同样 /W4 零警告，补入原生时钟最小刻度后的 Collector 测试通过，最终 lint/8 秒冒烟与基线一致。Direct3D11 在线 **307 项全部通过**：实际四类 worker 的五路风产品经排队信号交出同型帧，QML 保留同一对象/数组和原生时刻，风羽与真值页隐藏收数后实际画出。已查看两张风羽截图。最终在线证据为 `sim-surface-verified/`，构建零警告、运行 stderr 仅 PASS；前一轮 `sim-surface-final/` 有一项像素统计失败，因测试写死边距排除了最右侧风羽，改用实际绘图区后重跑通过，未为此修改生产代码。早期 main-incremental 的编译失败为整理时漏留 SimCardDevice 三个覆盖口，恢复后清理整编通过；wind_profile 初测误用半门距预期，纠正为既有 (k+1) 门距后通过。失败记录保留，不作为验收依据。

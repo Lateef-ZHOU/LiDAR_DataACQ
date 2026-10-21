@@ -221,6 +221,29 @@ int main(int argc, char **argv)
     const auto &edges = surface->surface().heights;
     check("double extreme clamps before float conversion without changing raw", edges[0] == 0.0f
           && edges[1] == 0.5f && edges[2] == 1.0f && replay[2] == std::numeric_limits<double>::max());
+    // 同一整帧接口驱动反演风羽与虚拟真值；隐藏接收后切页应真正画出彩色风羽。
+    for (int tab : {2, 3}) {
+        bar->setProperty("currentIndex", tab);
+        QTest::qWait(200);
+        const QImage windPicture = window->grabWindow();
+        WindBarbItem *visibleBarb = nullptr;
+        for (auto *candidate : visualItems<WindBarbItem>(qobject_cast<QQuickItem *>(charts)))
+            if (candidate->isVisible()) visibleBarb = candidate;
+        const QRectF logicalPlot = visibleBarb ? visibleBarb->mapRectToScene(visibleBarb->plotRect()) : QRectF{};
+        const double pixelScale = double(windPicture.width()) / window->width();
+        const QRect pixelPlot = QRectF(logicalPlot.topLeft() * pixelScale, logicalPlot.size() * pixelScale)
+            .toAlignedRect().intersected(windPicture.rect());
+        int windPixels = 0;
+        for (int y = pixelPlot.top(); y <= pixelPlot.bottom(); ++y)
+            for (int x = pixelPlot.left(); x <= pixelPlot.right(); ++x) {
+                const QColor color = windPicture.pixelColor(x, y);
+                if (std::max({color.red(), color.green(), color.blue()})
+                    - std::min({color.red(), color.green(), color.blue()}) > 40) ++windPixels;
+            }
+        const bool saved = windPicture.save(output.filePath(tab == 2 ? "03-wind-profile.png" : "04-wind-truth.png"));
+        check(tab == 2 ? "whole-frame profile renders wind barbs" : "whole-frame truth renders wind barbs",
+            windPixels > 30 && saved);
+    }
     // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 QML 对 Item 的所有权。
     window->hide();
     const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {

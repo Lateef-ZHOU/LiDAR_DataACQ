@@ -70,7 +70,7 @@ ChartTabs {
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
                 target: root.device
-                function onHomProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+                function onHomProfileReady(profile) { view.appendColumn(profile) }
             }
         }
     }
@@ -83,7 +83,7 @@ ChartTabs {
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
                 target: root.device
-                function onCdlProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+                function onCdlProfileReady(profile) { view.appendColumn(profile) }
             }
         }
     }

@@ -87,12 +87,12 @@ namespace LidarForward
     }
 
     // 第 k 门的真值径向风（m/s）。高度取 R·sin(el)，与风廓线的高度口径一致。
-    [[nodiscard]] inline double radialWind(const WindField &field, const WorldModel &beam, const double gateSpacingM,
+    [[nodiscard]] inline double radialWind(const std::span<const WindLayer> field, const WorldModel &beam, const double gateSpacingM,
                                            const int gate)
     {
         const LinAlg::Vec3 d = beamVector(beam);
         const double range = RangeGate::rangeOf(gate, gateSpacingM);
-        return LinAlg::Vec3::dot(field.windAt(range * d.z()), d);
+        return LinAlg::Vec3::dot(WindField::windAt(field, range * d.z()), d);
     }
 
     // 该斜距处的 CNR（dB）。
@@ -107,7 +107,7 @@ namespace LidarForward
 
     // 一帧谱（累积 N 帧之和）：rows × cols，行主序。rng 由调用方持有（固定种子即可复现）。
     [[nodiscard]] inline std::vector<std::uint64_t> synthesize(const Detector &det, const double penaltyDb,
-                                                               const WindField &field, const WorldModel &beam,
+                                                               const std::span<const WindLayer> field, const WorldModel &beam,
                                                                std::mt19937 &rng)
     {
         std::vector<std::uint64_t> out(static_cast<std::size_t>(det.rows) * static_cast<std::size_t>(det.cols));

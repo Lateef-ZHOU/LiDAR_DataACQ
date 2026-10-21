@@ -45,7 +45,7 @@ ChartTabs {
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
                 target: root.device
-                function onProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+                function onProfileReady(profile) { view.appendColumn(profile) }
             }
         }
     }
@@ -57,7 +57,7 @@ ChartTabs {
             configuration: root.truthConfiguration
             Connections {
                 target: root.device
-                function onTruthReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+                function onTruthReady(profile) { view.appendColumn(profile) }
             }
             Component.onCompleted: root.device.publishTruth()
         }

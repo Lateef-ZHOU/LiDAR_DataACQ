@@ -1,7 +1,7 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <array>
 #include <memory>
-#include <QDateTime>
 #include <QString>
 #include <QVector>
 
@@ -32,11 +32,9 @@ Q_SIGNALS:
     void homCNRReady(QVector<double> cnr);
     void cdlWSReady(QVector<double> ws);
     void cdlCNRReady(QVector<double> cnr);
-    // 风羽图一列：时刻 + 高度 / 水平风速 / 水平风向三支等长向量（形参与 appendColumn 对位）。
-    void homProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
-                         QVector<double> hDir);
-    void cdlProfileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
-                         QVector<double> hDir);
+    // 两路完整风廓线；帧自带时刻与层表，绘图和保存共享同一只读产物。
+    void homProfileReady(VerticalWindProfilePtr profile);
+    void cdlProfileReady(VerticalWindProfilePtr profile);
 
 public:
 
@@ -132,19 +130,18 @@ inline void HfnlWorker::operator()(const std::shared_ptr<const HfnlCollector> &c
     if (!sync)
         return;
     // 环直接以 span 交给 Calc，只看不拷。
-    const auto homProfile = WindProfile::Calc(homRing_, HfnlConfig::homDBinDist);
-    const auto cdlProfile = WindProfile::Calc(cdlRing_, HfnlConfig::cdlDBinDist);
-    const QDateTime now = collector->frameTime(); // 一组以末束的帧时刻为准
+    const auto homProfile = WindProfile::Calc(homRing_, HfnlConfig::homDBinDist, collector->frameTime());
+    const auto cdlProfile = WindProfile::Calc(cdlRing_, HfnlConfig::cdlDBinDist, collector->frameTime());
     if (homProfile)
     {
-        Q_EMIT homProfileReady(now, homProfile->high, homProfile->hSpeed, homProfile->hDir);
+        Q_EMIT homProfileReady(homProfile);
         if (saveRoot)
-            AcqSaver::saveWindProfile(*homProfile, now, *saveRoot, sessionDir, QStringLiteral("HOM"));
+            AcqSaver::saveWindProfile(homProfile, *saveRoot, sessionDir, QStringLiteral("HOM"));
     }
     if (cdlProfile)
     {
-        Q_EMIT cdlProfileReady(now, cdlProfile->high, cdlProfile->hSpeed, cdlProfile->hDir);
+        Q_EMIT cdlProfileReady(cdlProfile);
         if (saveRoot)
-            AcqSaver::saveWindProfile(*cdlProfile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
+            AcqSaver::saveWindProfile(cdlProfile, *saveRoot, sessionDir, QStringLiteral("CDL"));
     }
 }

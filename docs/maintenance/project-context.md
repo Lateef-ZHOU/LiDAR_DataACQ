@@ -130,6 +130,8 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 风廓线使用实际世界方位/高度角组成设计矩阵；高度为斜距 × sin(高度角)，不是 cos。风场坐标是 ENU（东、北、上），气象风向是“来向”，水平分量为 u = -speed·sin(direction)、v = -speed·cos(direction)。反演、真值和文件遵守同一口径。
 
+2026-10-21 用户定：真实反演和虚拟风场的共同产物为 `VerticalWindProfileUnit = pair<RxTime, vector<WindLayer>>`，发布类型 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。层数组按值属于帧；`WindLayer` 暂含 heightM/speed/dirDeg/vertical 四个 double，逐层保存高度。反演的高度仍均匀，由当组实际平均高度角决定；存储布局暂不压缩。`WindProfile::Calc` 接收末束 RxTime，直接生成并交出只读帧，失败为空份额；worker → 设备 → QML → 风羽图以及保存线程使用同一帧，不再拆成四条数组或删掉垂直风速。JSON 风文件的字段、路径、数值精度和 NaN 规则不变。
+
 国耀主配置中的 `DBinDist`、`Freq2WsSlope` 值 1 是待实测标定的已知占位，不凭常识回填；虚拟卡使用其明确配置的几何和换算参数。远端低 CNR 仍可能拟合出数值，不能称为已知“纯噪声门”或把有返回值当有效测风。
 
 ### 时刻与时长
@@ -146,7 +148,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 2026-10-20 用户定：RxTime 是 system_clock::time_point 值，按值复制保留已取定的到料时刻。云台 onStream → 主线程 publishPose → anglesReady → QML 全程传 RxTime；由 AngleChartItem::append 在内部转横轴 double 秒。Qt/QML 原类型登记单独放在 Device/Base/RxTimeQml.h，无字段、无转换接口，QML 持有的原值不经 Date 或秒数中转。排队不重取 now，不引用收包栈变量。
 
-`toQDateTime` 转为本机时区表示，不改变时间点，避免会话目录与帧文件名差 8 小时。绘图和保存不另取“现在”代替数据时间；QTimer 是驱动机制，不是新的时间语义。
+DAQCollector 同样保留原始 RxTime，风廓线帧携带它跨线程传递。只有 AcqSaver 将其转换为本机日历时间用于文件名和 Date，避免与会话目录差 8 小时；风羽图自行转横轴秒数。绘图和保存不另取“现在”代替数据时间；QTimer 是驱动机制，不是新的时间语义。
 
 ## 显示层
 
@@ -207,7 +209,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 - 官邸模板（2026-10-20 用户定）：DeviceBase 只声明 ChartTemplate（source、properties）契约，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，DevicePage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
-- worker 数据经设备 QObject 排队转到 GUI 线程再交 QML；风廓线 QDateTime 在该出口转 epoch 秒。云台 `anglesReady` 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 `publishTruth()` 从当前业务场景快照补发首列，沿用场景生成时刻，不增设绘图输入缓存。
+- worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只持有和转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换，渲染时直接读取逐层高度/速度/方向。云台 `anglesReady` 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 `publishTruth()` 补发最新的同一只读帧，不重建数组或时刻。
 - `SurfaceItem::setData(values, low, high)` 是绘制入口。固定行列解释行主序：短帧补零、空帧全零、超长只取前 N 项；原谱不变。两端相等（包括非零相等）表示不钳并从参与显示的值求范围；常量正谱用 [0,value]、常量负谱用 [value,0]，全零用 [0,1] 防退化。非有限数据或无法表示的跨度拒绝本次显示，保留旧图。double 钳值/归一化后才转 GPU float。只在原谱或范围变化时准备高度；相机重绘不再计算高度。
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；快照只含钳值/归一化后的 QVector<float> 高度、实际 Z 范围、网格与版本，**不保存原始 QVector<double>，也不保留输入引用或回调**。renderer 同步这份显示快照并上传 GPU，不接触原谱。因钳值信息不可逆，修改 Z 范围需由控制器重新提交原谱；旋转/缩放/resetCamera 只改相机并重绘，不调用 prepareSurface，也不更新高度版本。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
@@ -242,7 +244,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 - 指向只在累积结束时询问一次，契合任务累积期间云台已停稳的前提；尚不模拟累积期间连续转动的光束轨迹。随机噪声源住连接，最新场景种子变化时重置。
 - 虚拟云台两轴各按限速匀速走圆周短程，到点停；没有梯形加减速。目标命令与速度命令分开，停机清目标。自有 POD 线协议保持与真实句柄相同的收发形态，不伪装厂家报文。
 
-真值图按竖直方向的门距网格取风，每秒一列，最新列对应当前最新场景。历史场景按累积窗保留，真值图按自身 1 h 窗保留，两者不是同一个缓存。
+虚拟源每秒按当前竖直门距网格生成一帧：450 层、60～27000 m，层间查询按 ENU 分量插值，覆盖高度外取端值。历史与真值图持有同一个只读帧及层数组；图保留 1 h 设计窗的历史份额，源保留最大累积窗加边界余量，两个环的容量各司其职，不复制帧内容。源的 SceneSlot 用 VerticalWindProfileHistory 定长环，探测器/折减/种子及单调钟起效时刻按值放在对应槽，避免每拍复制整个历史列表。查询仅在复制窗口中的帧份额和参数时短暂持锁，合成不持锁、不访问 GUI；invokeMethod 阻塞采样仍搁置。RxTime 表示数据时刻，单调钟只用于累积时长，不能直接比较两种时钟。
 
 ### 产物与证据的使用
 

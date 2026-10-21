@@ -13,10 +13,15 @@ ApplicationWindow {
         id: arrivalCapture
         objectName: "arrivalCapture"
         property var at
+        property var profile
     }
     Connections {
         target: root.gimbal
         function onAnglesReady(at, pan, tilt, azimuth, elevation) { arrivalCapture.at = at }
+    }
+    Connections {
+        target: root.charts.properties.device
+        function onProfileReady(profile) { arrivalCapture.profile = profile }
     }
     // 非整倍数的时间窗用于核对 C++ 与 QML 创建配置的行为。
     Item {

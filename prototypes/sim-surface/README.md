@@ -78,3 +78,5 @@
 2026-10-20 官邸绘图模板回归：Direct3D11 在线 **294 项全部通过**，最终构建零警告、stderr 仅 PASS。新增 17 项通过真实 Workbench 的七台设备检查完整模板原样转交、旧绘图配置属性已删除，以及三种云台的实际角度图在组件完成前获得本型号窗口/采样间隔。虚拟卡探针和真卡页面均用官邸提交的完整模板创建，不在测试装配层另补参数；隐藏历史、曲面恢复、采集与任务链继续通过。已查看本次 2D/3D 截图。最终证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/gimbal-chart-template-2026-10-20/sim-surface-final/`；首次 sim-surface 运行同样通过，但编译有测试局部变量遮蔽警告，修正后重跑为最终记录。未连接真实硬件。
 
 2026-10-20 RxTime 边界回归：Direct3D11 在线 **296 项全部通过**，构建零警告、stderr 仅 PASS。角度样本以 RxTime 经真实 GimbalCharts 接线到 AngleChartItem；新增检查 QML var 回交 C++ 后仍为原 RxTime 类型，微秒以下的一个原生时钟刻度也精确保留，以及绘图器仅提供 RxTime 输入、没有旧 double 时间入口。设备读数、页面模板、隐藏历史、采集和三种任务继续通过。证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/rx-time-boundary-2026-10-20/sim-surface/`。
+
+2026-10-21 风廓线整帧回归：Direct3D11 在线 **307 项全部通过**，构建零警告、stderr 仅 PASS。新增检查覆盖国实两路、国耀两规格、SIM 的实际 Collector → worker → 排队信号产物；统一只读帧保留末束原生时刻、完整层表，QML 持有原对象与原数组。另验虚拟真值首列复用、绘图环覆盖及份额释放、垂直风速仍在帧内，以及风羽/真值页隐藏收数后实际渲染。最终证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-profile-unit-2026-10-21/sim-surface-verified/`，两张风羽截图已查看。前一轮像素检查误将最右侧风羽裁出统计范围，改为真实绘图区后重跑通过；生产图未为此修改。Layer 布局和阻塞采样未实施，硬件精度未验证。

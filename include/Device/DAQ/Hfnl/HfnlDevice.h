@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <memory>
 #include <QString>
 #include <QUrl>
@@ -68,16 +69,8 @@ public:
         connect(&w, &HfnlWorker::homCNRReady, this, &HfnlDevice::homCNRReady);
         connect(&w, &HfnlWorker::cdlWSReady, this, &HfnlDevice::cdlWSReady);
         connect(&w, &HfnlWorker::cdlCNRReady, this, &HfnlDevice::cdlCNRReady);
-        connect(&w, &HfnlWorker::homProfileReady, this,
-                [this](const QDateTime &time, const QVector<double> &height,
-                       const QVector<double> &speed, const QVector<double> &direction) {
-                    Q_EMIT homProfileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
-                });
-        connect(&w, &HfnlWorker::cdlProfileReady, this,
-                [this](const QDateTime &time, const QVector<double> &height,
-                       const QVector<double> &speed, const QVector<double> &direction) {
-                    Q_EMIT cdlProfileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
-                });
+        connect(&w, &HfnlWorker::homProfileReady, this, &HfnlDevice::homProfileReady);
+        connect(&w, &HfnlWorker::cdlProfileReady, this, &HfnlDevice::cdlProfileReady);
 
     }
 
@@ -114,8 +107,8 @@ Q_SIGNALS:
     void homCNRReady(const QVector<double> &values);
     void cdlWSReady(const QVector<double> &values);
     void cdlCNRReady(const QVector<double> &values);
-    void homProfileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
-    void cdlProfileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
+    void homProfileReady(VerticalWindProfilePtr profile);
+    void cdlProfileReady(VerticalWindProfilePtr profile);
     void saveChanged();
     void saveDirChanged();
     void accumChanged();

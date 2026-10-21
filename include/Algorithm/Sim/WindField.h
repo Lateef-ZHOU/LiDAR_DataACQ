@@ -4,6 +4,8 @@
 #include <numbers>
 #include <utility>
 #include <vector>
+#include <span>
+#include "Algorithm/Wind/VerticalWindProfile.h"
 
 #include "Algorithm/Geometry/Matrix.h" // LinAlg::Vec3（ENU 三维风）
 
@@ -23,13 +25,7 @@ class WindField
 {
 public:
     // 一层：高度（m）、水平风速（m/s）、风向（°，来向、真北顺时针）、垂直速度（m/s，向上为正）
-    struct Layer
-    {
-        double heightM;
-        double speed;
-        double dirDeg;
-        double vertical;
-    };
+    using Layer = WindLayer;
 
     // 匀强：各高度同一个风。
     [[nodiscard]] static WindField uniform(const double speed, const double dirDeg, const double vertical = 0.0)
@@ -51,19 +47,17 @@ public:
     [[nodiscard]] static WindField layered(std::vector<Layer> layers) { return WindField(std::move(layers)); }
 
     // 该高度的风（ENU 三维，m/s）。
-    [[nodiscard]] LinAlg::Vec3 windAt(const double heightM) const
+    [[nodiscard]] LinAlg::Vec3 windAt(const double heightM) const { return windAt(layers_, heightM); }
+    [[nodiscard]] static LinAlg::Vec3 windAt(std::span<const Layer> layers, const double heightM)
     {
-        if (heightM <= nodes_.front().heightM)
-            return nodes_.front().wind;
-        if (heightM >= nodes_.back().heightM)
-            return nodes_.back().wind;
-        // 落在哪两层之间：upper 是第一个高于 heightM 的节点
-        const auto upper = std::upper_bound(nodes_.begin(), nodes_.end(), heightM,
-                                            [](const double h, const Node &n) { return h < n.heightM; });
-        const Node &b = *upper;
-        const Node &a = *(upper - 1);
-        const double t = (heightM - a.heightM) / (b.heightM - a.heightM); // 两层高度不同（构造时去重）
-        return a.wind * (1.0 - t) + b.wind * t;
+        if (heightM <= layers.front().heightM) return toENU(layers.front());
+        if (heightM >= layers.back().heightM) return toENU(layers.back());
+        const auto upper = std::upper_bound(layers.begin(), layers.end(), heightM,
+            [](double h, const Layer &layer) { return h < layer.heightM; });
+        const Layer &b = *upper;
+        const Layer &a = *(upper - 1);
+        const double t = (heightM - a.heightM) / (b.heightM - a.heightM);
+        return toENU(a) * (1.0 - t) + toENU(b) * t;
     }
 
     // 分层描述（给界面回显与文档用）。
@@ -73,24 +67,16 @@ public:
     [[nodiscard]] Layer layerAt(const double heightM) const { return fromENU(heightM, windAt(heightM)); }
 
 private:
-    struct Node
-    {
-        double heightM;
-        LinAlg::Vec3 wind;
-    };
-
     explicit WindField(std::vector<Layer> layers) : layers_(std::move(layers))
     {
         std::stable_sort(layers_.begin(), layers_.end(),
-                         [](const Layer &a, const Layer &b) { return a.heightM < b.heightM; });
-        for (const Layer &l : layers_)
-        {
-            const Node n{l.heightM, toENU(l)};
-            if (!nodes_.empty() && nodes_.back().heightM == l.heightM)
-                nodes_.back() = n; // 同高度重复：后者作数
-            else
-                nodes_.push_back(n);
+            [](const Layer &a, const Layer &b) { return a.heightM < b.heightM; });
+        std::size_t used = 0;
+        for (const Layer &layer : layers_) {
+            if (used && layers_[used - 1].heightM == layer.heightM) layers_[used - 1] = layer;
+            else layers_[used++] = layer;
         }
+        layers_.resize(used);
     }
 
     [[nodiscard]] static LinAlg::Vec3 toENU(const Layer &l)
@@ -109,6 +95,5 @@ private:
         return {heightM, std::hypot(w.x(), w.y()), dir, w.z()};
     }
 
-    std::vector<Layer> layers_; // 用户给的描述（原样保留，回显用）
-    std::vector<Node> nodes_;   // 插值用的 ENU 节点（构造期算好，高度去重）
+    std::vector<Layer> layers_; // 高度有序的层值；查询时按 ENU 分量插值
 };

@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <memory>
 #include <QByteArray>
 #include <QString>
@@ -36,11 +37,7 @@ public:
         QObject::connect(&w, &Worker::specReady, this, &LidarQDevice::specReady);
         QObject::connect(&w, &Worker::wsReady, this, &LidarQDevice::wsReady);
         QObject::connect(&w, &Worker::cnrReady, this, &LidarQDevice::cnrReady);
-        QObject::connect(&w, &Worker::profileReady, this,
-                [this](const QDateTime &time, const QVector<double> &height,
-                       const QVector<double> &speed, const QVector<double> &direction) {
-                    Q_EMIT profileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
-                });
+        QObject::connect(&w, &Worker::profileReady, this, &LidarQDevice::profileReady);
 
     }
 
@@ -71,7 +68,7 @@ protected:
     virtual void specReady(const QVector<double> &values) = 0;
     virtual void wsReady(const QVector<double> &values) = 0;
     virtual void cnrReady(const QVector<double> &values) = 0;
-    virtual void profileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction) = 0;
+    virtual void profileReady(VerticalWindProfilePtr profile) = 0;
     virtual void saveChanged() = 0;
     virtual void saveDirChanged() = 0;
     virtual void accumChanged() = 0;
@@ -176,7 +173,7 @@ Q_SIGNALS:
     void specReady(const QVector<double> &values) final;
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
-    void profileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction) final;
+    void profileReady(VerticalWindProfilePtr profile) final;
     void saveChanged() final;
     void saveDirChanged() final;
     void accumChanged() final;
@@ -213,7 +210,7 @@ Q_SIGNALS:
     void specReady(const QVector<double> &values) final;
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
-    void profileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction) final;
+    void profileReady(VerticalWindProfilePtr profile) final;
     void saveChanged() final;
     void saveDirChanged() final;
     void accumChanged() final;

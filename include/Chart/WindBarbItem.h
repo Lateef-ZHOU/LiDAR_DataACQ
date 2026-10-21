@@ -18,7 +18,8 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "Chart/Base/ChartThinning.h" // thinIrregular / thinRegular
+#include "Device/Base/VerticalWindProfileQml.h"
+#include "Chart/Base/ChartThinning.h" // thinIrregular
 #include "Chart/Base/ChartTicks.h"    // clock / decimal
 #include "Chart/Base/QuickChartItem.h"
 
@@ -29,19 +30,10 @@
 // 本文件只管三件：存数据、报界与刻度、把风羽吐成顶点。
 //
 // ── 数据 ─────────────────────────────────────────────────────────────────────────
-// 一次风廓线反演 = 一列 = 一个时刻 + 这一轮的高度网格 + H 根风羽（风速、风向）。
-// **每个元信息各自一条环**（数组），同一个槽号指同一列：
-//   time_        [W]    每列时刻（秒）
-//   hMin_/hMax_  [W]    每列的高度网格：0 号门（最低）与末门（最高）的高度；等差，中间现算
-//   speed_/dir_  [W*H]  行优先 [槽*H + 门]；风向是气象"来向"（度，真北顺时针）
-//   head_/count_        环形：head 指最旧列，满则新列覆盖最旧、head 前移
-// · **高度网格每列一份**：官邸给的门距是**斜距**，高度 = 斜距 × sin(高度角)，而高度角是那一轮
-//   云台的**实测值**——轮与轮之间本来就差零点几度，换了高度角的任务更是差一成以上。
-//   它是运行期的量，不是设备常量。
-// · **不做成「列对象的环」**：H 是官邸运行期给的，列对象里那串风羽就得另开堆；分开存之后，
-//   纵向数据范围是对两条数组各取一次最值，一列的风羽是 speed_/dir_ 里连续的一段。
-// · 投喂：设备在 GUI 线程发风廓线信号 → QML 原样转交本类，隐藏时也收齐历史。
-//   环只有 GUI 线程写；渲染线程在 updatePaintNode 里读，那时 GUI 线程是阻塞的。
+// 历史是只读垂直风廓线帧的定长环，真实反演与虚拟真值走同一个入口。
+// 每帧自带 RxTime 和按值保存的 Layer 数组；本图保留同一份额，不拆列、不降为 float。
+// 高度逐层读取，不把一帧的高度端点当作另一份事实；时间仅在投影/画轴时转成秒。
+// QML 原样转交整帧，隐藏也收齐历史；GUI 写，场景图同步期间渲染线程只读。
 //
 // ── 抽稀：两根轴同一套 ───────────────────────────────────────────────────────────────
 // 抽稀只为**别糊成一团**——全部风羽是一个几何节点、一次 draw call，几万根也不是性能问题。
@@ -126,40 +118,16 @@ public:
         configure(value);
     }
 
-    // [主] 追加一列。height/speed/dir 长度须 ≥ H。满则覆盖最旧列。
-    // height = 这一轮各门（中心）的高度：等差、**0 号门最低**。本类只记两端，中间现算。
-    // timeKey = 秒。末尾一口 dataChanged()：重问界 + 重画，由基类统一做（调用方不必再记第二步）。
-    Q_INVOKABLE void appendColumn(const double timeKey, const QVector<double> &height, const QVector<double> &speed,
-                      const QVector<double> &dir)
+    // [主] 收整帧；数组仍由该只读帧持有，环满仅释放最旧份额。
+    Q_INVOKABLE void appendColumn(VerticalWindProfilePtr profile)
     {
-        const int H = heightBins_;
-        if (speed.size() < H || dir.size() < H || height.size() < H)
-            return; // 防御：列长不足，丢弃
-        // 高度必须有限、且自下而上。不满足（高度角 ≤ 0，或上游交来的是倒序）这一列就摆不到高度轴上，
-        // 整列不收——收进来只会把纵向数据范围带歪。
-        const double low = height[0];
-        const double high = height[H - 1];
-        if (!std::isfinite(low) || !std::isfinite(high) || (H > 1 && !(high > low)))
-            return;
-
-        int slot;
-        if (count_ < maxColumns_)
-            slot = (head_ + count_++) % maxColumns_; // 未满，尾部追加
-        else
-        {
-            slot = head_;                          // 满，覆盖最旧列
-            head_ = (head_ + 1) % maxColumns_; // head 前移
-        }
-        time_[slot] = timeKey;
-        noteLastX(timeKey); // 横轴的锚跟着最新列走
-        hMin_[slot] = low;
-        hMax_[slot] = high;
-        const size_t base = static_cast<size_t>(slot) * H;
-        for (int h = 0; h < H; ++h)
-        {
-            speed_[base + h] = static_cast<float>(speed[h]);
-            dir_[base + h] = static_cast<float>(dir[h]);
-        }
+        if (!profile || profile->second.size() < static_cast<std::size_t>(heightBins_)) return;
+        const auto &layers = profile->second;
+        for (std::size_t i = 0; i < layers.size(); ++i)
+            if (!std::isfinite(layers[i].heightM) || (i && !(layers[i].heightM > layers[i - 1].heightM))) return;
+        const double timeKey = std::chrono::duration<double>(profile->first.time_since_epoch()).count();
+        history_.append(std::move(profile));
+        noteLastX(timeKey);
         dataChanged();
     }
 
@@ -178,7 +146,7 @@ private:
     {
         if (!(hi > lo))
             return {lo, hi};
-        if (count_ <= 0)
+        if (history_.size() == 0)
             return {0.0, maxHeightM_};
         return bucketedY(lowest(), highest(), hi - lo);
     }
@@ -188,14 +156,27 @@ private:
     // ⇒ 数据不更新时恒定 ⇒ 缩放钳位一步到位。
     [[nodiscard]] double fullSpanY() const override
     {
-        return count_ <= 0 ? maxHeightM_ : bucketedFullSpanY(lowest(), highest());
+        return history_.size() == 0 ? maxHeightM_ : bucketedFullSpanY(lowest(), highest());
     }
 
-    // 环里的纵向数据范围：各列最低门里最低的、最高门里最高的。**调用前须 count_ > 0。**
-    // 有效槽恒是物理下标 [0, count_)（未满时 head_ = 0；满了就是全部），所以不必按环序走，
-    // 对数组直接取最值——每个元信息各自一条数组，买的就是这个。
-    [[nodiscard]] double lowest() const { return *std::min_element(hMin_.cbegin(), hMin_.cbegin() + count_); }
-    [[nodiscard]] double highest() const { return *std::max_element(hMax_.cbegin(), hMax_.cbegin() + count_); }
+    [[nodiscard]] double lowest() const
+    {
+        double result = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < history_.size(); ++i)
+            result = std::min(result, history_.at(i)->second.front().heightM);
+        return result;
+    }
+    [[nodiscard]] double highest() const
+    {
+        double result = -std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < history_.size(); ++i)
+            result = std::max(result, history_.at(i)->second.back().heightM);
+        return result;
+    }
+    [[nodiscard]] double timeAt(const int column) const
+    {
+        return std::chrono::duration<double>(history_.at(column)->first.time_since_epoch()).count();
+    }
 
     // 刻度。两根轴的视口单位就是要显示的量：横轴 epoch 秒走钟表阶梯，纵轴米走十进制阶梯。
     [[nodiscard]] QList<AxisText> ticksX(const double lo, const double hi, const int target) const override
@@ -206,9 +187,6 @@ private:
     {
         return ChartTicks::decimal(lo, hi, target);
     }
-
-    // 环序下标（0 = 最旧）→ 物理槽号
-    [[nodiscard]] int slotAt(const int logicalCol) const { return (head_ + logicalCol) % maxColumns_; }
 
     // ── 档位带宽：相邻两档相差 2^kBandExp 倍 ─────────────────────────────────────────
     // 改这一个数，档位间隔、像素带宽、格子数区间**全部自洽地跟着变**，别处不用动：
@@ -268,34 +246,18 @@ private:
         heightBins_ = bins;
         columnSeconds_ = column;
         maxHeightM_ = height;
-        maxColumns_ = static_cast<int>(capacity);
+        history_ = VerticalWindProfileHistory(static_cast<std::size_t>(capacity));
         initializeTimeWindow(window);
         yAxis_.lo = 0;
         yAxis_.hi = height;
-        time_.assign(maxColumns_, 0);
-        hMin_.assign(maxColumns_, 0);
-        hMax_.assign(maxColumns_, 0);
-        speed_.assign(static_cast<size_t>(maxColumns_) * bins, std::numeric_limits<float>::quiet_NaN());
-        dir_.assign(static_cast<size_t>(maxColumns_) * bins, 0);
-        head_ = 0;
-        count_ = 0;
     }
     int heightBins_ = 1;
     double columnSeconds_ = 1;
     double maxHeightM_ = 1;
-    int maxColumns_; // W：环容量（列）= 1.1 × 设计窗 ÷ 名义列距，构造时算一次
-
-    // 每个元信息各自一条环，同一个槽号指同一列（见文件头「数据」）。
-    std::vector<double> time_; // W    每列时刻（秒）
-    std::vector<double> hMin_; // W    每列 0 号门（最低）的高度（米）
-    std::vector<double> hMax_; // W    每列末门（最高）的高度（米）
-    std::vector<float> speed_; // W*H  行优先 [槽*H + 门]
-    std::vector<float> dir_;   // W*H（度）
-    int head_ = 0;
-    int count_ = 0;
+    VerticalWindProfileHistory history_{1};
 
     // 本帧选中的列 / 当前这一列选中的门（都是每桶首值）。只在 drawMarks 里用，clear() 复用容量、
-    // 帧内不分配。渲染线程碰，但 updatePaintNode 期间 GUI 线程是阻塞的，与 time_/speed_ 同一口径。
+    // 帧内不分配。渲染线程碰，但 updatePaintNode 期间 GUI 线程是阻塞的，与 history_ 同一口径。
     std::vector<int> binPick_;
     std::vector<int> gatePick_;
 };
@@ -441,9 +403,8 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
         return 1;
     };
 
-    if (count_ == 0 || plot.isEmpty())
+    if (history_.size() == 0 || plot.isEmpty())
         return nothingToDraw();
-    const int H = heightBins_;
 
     const double span = xAxis_.span();
     const double ySpan = yAxis_.span();
@@ -460,7 +421,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 位置无关（按视口边界取的话，拖动时最边上那个半截桶的"首列"会随视口一直换人）。
     // 视口外的列被钳进左右两个哑桶，下面那道交叠判据会把它们筛掉。
     ChartThinning::thinIrregular(
-        count_, [&](const int c) { return time_[slotAt(c)]; }, xAxis_.lo, xAxis_.hi, binSec, 1, binPick_);
+        static_cast<int>(history_.size()), [&](const int c) { return timeAt(c); }, xAxis_.lo, xAxis_.hi, binSec, 1, binPick_);
 
     // 一根风羽的尺寸：格子取两轴中较小的那条边，其中 kBarbFill 归风羽（见文件头「独占空间」）。
     // max(1.0) 只为绘图区小到放不下一整格的退化情形兜底：宁可画小也不画出格。
@@ -477,7 +438,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     // 部分，滑出去是连续的。多画的那一两根全在裁剪区外，不占像素。
     binPick_.erase(std::remove_if(binPick_.begin(), binPick_.end(),
                                   [&](const int c) {
-                                      const double mid = (timeBinOf(time_[slotAt(c)]) + 0.5) * binSec;
+                                      const double mid = (timeBinOf(timeAt(c)) + 0.5) * binSec;
                                       return mid + halfX < xAxis_.lo || mid - halfX > xAxis_.hi;
                                   }),
                    binPick_.end());
@@ -486,34 +447,30 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // ── 把这一帧要画的风羽逐根走一遍 ─────────────────────────────────────────────────
     // 数顶点与写顶点**共用这一个遍历**：两趟必须选中同一批风羽，筛选各写一遍就是缓冲区溢出的引信。
-    // 每一列：横向画在桶心时刻；纵向把这一列的各门（规整序列：第 k 门在 low + k·gate）落进公共的
-    // 高度桶，每桶取首门的值、画在桶心高度。
+    // 两轴直接读取原帧坐标，按公共桶选首值；同样支持实际逐层高度。
     const auto eachBarb = [&](auto &&visit) {
         for (const int c : binPick_)
         {
-            const int slot = slotAt(c);
-            const double x =
-                xAxis_.toPixel((timeBinOf(time_[slot]) + 0.5) * binSec, plot.left(), plot.right());
-            const double low = hMin_[slot];
-            const double gate = H > 1 ? (hMax_[slot] - low) / (H - 1) : 1.0; // 这一列的门高差
-            ChartThinning::thinRegular(low, gate, H, yAxis_.lo, yAxis_.hi, binM, gatePick_);
-            const size_t base = static_cast<size_t>(slot) * H;
+            const auto &layers = history_.at(c)->second;
+            const double x = xAxis_.toPixel((timeBinOf(timeAt(c)) + 0.5) * binSec, plot.left(), plot.right());
+            ChartThinning::thinIrregular(static_cast<int>(layers.size()),
+                [&](int k) { return layers[k].heightM; }, yAxis_.lo, yAxis_.hi, binM, 1, gatePick_);
             for (const int k : gatePick_)
             {
-                const float s = speed_[base + k];
+                const double s = layers[k].speed;
                 if (std::isnan(s))
                     continue; // 桶里的首门没有值：这一格不画（不往后找，理由同"首值"）
-                const double mid = (std::floor((low + k * gate) / binM) + 0.5) * binM;
+                const double mid = (std::floor(layers[k].heightM / binM) + 0.5) * binM;
                 if (mid + halfY < yAxis_.lo || mid - halfY > yAxis_.hi)
                     continue;
-                visit(x, yAxis_.toPixel(mid, plot.bottom(), plot.top()), s, dir_[base + k]);
+                visit(x, yAxis_.toPixel(mid, plot.bottom(), plot.top()), s, layers[k].dirDeg);
             }
         }
     };
 
     // 第一趟：数顶点
     int vertices = 0;
-    eachBarb([&](double, double, const float s, float) { vertices += barbUnits(s) * 6; });
+    eachBarb([&](double, double, const double s, double) { vertices += barbUnits(s) * 6; });
     if (vertices == 0)
         return nothingToDraw();
 
@@ -523,7 +480,7 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     geometry->setDrawingMode(QSGGeometry::DrawTriangles);
     QSGGeometry::ColoredPoint2D *v = geometry->vertexDataAsColoredPoint2D();
     int n = 0;
-    eachBarb([&](const double x, const double y, const float s, const float dir) {
+    eachBarb([&](const double x, const double y, const double s, const double dir) {
         n += writeBarb(v + n, x, y, s, dir, barbSize, legible(colorForSpeed(s))); // 色带是固定色，按当前背景压到看得清
     });
     Q_ASSERT(n == vertices); // 两趟的计数必须一字不差：writeSegmentColored 恒写 6，barbUnits 与 writeBarb 分支一一对上

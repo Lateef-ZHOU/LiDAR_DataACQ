@@ -43,7 +43,7 @@ ChartTabs {
                 windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
             Connections {
                 target: root.device
-                function onProfileReady(time, height, speed, direction) { view.appendColumn(time, height, speed, direction) }
+                function onProfileReady(profile) { view.appendColumn(profile) }
             }
         }
     }

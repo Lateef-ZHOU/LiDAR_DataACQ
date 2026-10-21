@@ -534,7 +534,7 @@ private:
     {
         if (gate_) { gate_->entered.release(); acquire(gate_->proceed); }
         buf_ = raw;
-        frameTime_ = toQDateTime(at);
+        frameTime_ = at;
     }
     const int timeout_;
     const std::shared_ptr<FeedGate> gate_;

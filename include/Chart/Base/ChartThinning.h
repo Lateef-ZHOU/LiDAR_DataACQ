@@ -14,10 +14,8 @@
 // **桶长不在这儿算**：「一个格子该多大」是画布的布局问题（要绘图区像素、要图元的最小像素尺寸），
 // 归 QuickChartItem::binX / binY；本文件回答的是数据问题「哪几个样本活得下来」。
 //
-// 两个版本按序列**规整与否**分，不按图的种类分：
-//   · 不规整 = 位置逐个存着（风羽图各列的时刻、折线的点）⇒ 只能扫一遍；
-//   · 规整   = 位置由 origin + k·unit 推得（风羽图一列里的各门）⇒ 不必扫，按桶反解下标。
-// 两者的**口径一字不差**：桶号 = floor(位置 / 桶长)，锚在绝对零点，两端各放宽一个桶。
+// 位置由调用方读取：折线的点、风羽帧的时刻与逐层高度都沿用原始坐标。
+// 桶号 = floor(位置 / 桶长)，锚在绝对零点，两端各放宽一个桶。
 // ============================================================
 namespace ChartThinning
 {
@@ -81,51 +79,6 @@ void thinIrregular(const int count, LocAt locAt, const double lo, const double h
         lastI = i;
     }
     flush();
-}
-
-// 一次抽稀最多看几个桶。正常情形远到不了（桶长 ≥ 跨度 × 最小像素 / 绘图区像素 ⇒ 视口里的桶数
-// ≤ 绘图区像素 / 最小像素）。它挡的是**极深缩放**：桶长小到桶号超出 double 的整数精度时，
-// 「下一个桶」加不动，按桶走的循环会空转。
-inline constexpr double kMaxBins = 65536.0;
-
-// 规整序列（位置 = origin + k·unit，k = 0…count-1，**unit > 0**）：每桶留首个，吐下标。
-// 不必逐个问位置——「桶 j 里的首个元素」由算术反解，代价与视口里的桶数成正比、与 count 无关。
-//
-// **桶长是位置的单位，不是「几个元素」**：各序列的 unit 可以互不相同（风羽图每列的门高差随那
-// 一轮的高度角变），而桶是大家共用的——规整化正是靠「不同序列落进同一套桶」完成的。
-// 桶长既然不是 unit 的整数倍，答案就不是一个固定步长，而是和 thinIrregular 一样的一张下标表。
-template <class Out>
-void thinRegular(const double origin, const double unit, const int count, const double lo, const double hi,
-                 const double binWidth, Out &out)
-{
-    out.clear();
-    if (count <= 0 || !(unit > 0.0) || !(binWidth > 0.0) || !std::isfinite(origin) || !std::isfinite(unit))
-        return;
-    const double binLo = std::floor(lo / binWidth) - 1.0;
-    const double binHi = std::floor(hi / binWidth) + 1.0;
-    const double bins = binHi - binLo + 1.0;
-    if (!(bins >= 1.0) || bins > kMaxBins)
-        return; // 桶数不像话（见 kMaxBins）：不画，而不是带着一个加不动的桶号空转
-    const auto binOf = [&](const int k) { return std::floor((origin + k * unit) / binWidth); };
-    for (int i = 0; i < static_cast<int>(bins); ++i)
-    {
-        const double bin = binLo + i;
-        // 反解：桶左沿右侧（含）的第一个元素
-        const double guess = std::ceil((bin * binWidth - origin) / unit);
-        if (guess >= count)
-            break; // 更高的桶只会更远
-        int k = guess > 0.0 ? static_cast<int>(guess) : 0;
-        // 反解多过一道除法，恰落在桶沿上的元素可能差一格——**以 binOf 为准**各校一步，
-        // 这样「它算哪个桶」全仓只有 floor(位置 / 桶长) 这一个口径。
-        while (k > 0 && binOf(k - 1) >= bin)
-            --k;
-        while (k < count && binOf(k) < bin)
-            ++k;
-        if (k >= count)
-            break;
-        if (binOf(k) == bin) // 否则这个桶是空的
-            out.push_back(k);
-    }
 }
 
 } // namespace ChartThinning

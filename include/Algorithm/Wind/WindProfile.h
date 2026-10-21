@@ -7,6 +7,7 @@
 #include <QVector>
 
 #include "Algorithm/Wind/RangeGate.h"
+#include "Algorithm/Wind/VerticalWindProfile.h"
 #include "Algorithm/Geometry/GimbalModel.h"
 
 // ============================================================
@@ -15,7 +16,7 @@
 // 一轮 ≥4 个不同方位的波束（各自世界系方位角/高度角 + 一列径向风速），最小二乘解出
 // 每个高度门的 (u,v,w)，给出水平风速/风向/垂直速度/高度。
 //
-// Input.ws 裸值自持（QVector 是 COW 值类，不套指针壳）。调用方（两只 worker）把最近 kBeams 束
+// Input.ws 裸值自持（QVector 是 COW 值类，不套指针壳）。各 worker 把最近 kBeams 束
 // 存在定长环里，Calc 以 span **只看不拷**——每束带着一份 optional<WorldModel>（内含堆向量），
 // 先拷成一份 QVector<Input> 再算就是白搬。
 // ============================================================
@@ -38,24 +39,14 @@ namespace WindProfile
         QVector<double> ws; ///< 该波束径向风速（每门一个；COW 值类，裸值自持）
     };
 
-    struct Result
-    {
-        QVector<double> hSpeed; ///< 水平风速
-        QVector<double> hDir;   ///< 水平风向 (°)
-        QVector<double> vSpeed; ///< 垂直速度
-        QVector<double> high;   ///< 高度 (m)
-    };
-
-    // 反演：beams 以 span 只读借看（调用方的环，零拷贝）。束数不足 kBeams / 任一束朝向未知 / 伪逆奇异 /
-    // ws 空或长度不一 → 返回空 optional（Result 四列皆 COW 值类，optional 即"有无"信号，不另套指针壳）。
-    //   gateSpacingMeters 必须与 ws 所属通道门距一致（HOM 150 / CDL 60），否则高度刻度全错。
-    [[nodiscard]] inline std::optional<Result>
-    Calc(const std::span<const Input> beams, const double gateSpacingMeters)
+    // 反演直接生成带到料时刻的只读整帧；层数组属于该帧，失败返回空份额。
+    [[nodiscard]] inline VerticalWindProfilePtr
+    Calc(const std::span<const Input> beams, const double gateSpacingMeters, const RxTime at)
     {
         const int N = static_cast<int>(beams.size());
-        if (N < kBeams) return std::nullopt;
+        if (N < kBeams) return {};
         for (const auto &b : beams)
-            if (!b.dir) return std::nullopt; // 任一束朝向未知（无云台 / 到位斗上还没有实测位形）→ 整组不反演
+            if (!b.dir) return {}; // 任一束朝向未知（无云台 / 到位斗上还没有实测位形）→ 整组不反演
 
         constexpr double DEG_TO_RAD = std::numbers::pi / 180.0;
 
@@ -78,7 +69,7 @@ namespace WindProfile
                     AtA(r, c) += A[i * 3 + r] * A[i * 3 + c];
 
         const LinAlg::Mat3 AtA_inv = AtA.inverse();
-        if (!AtA_inv) return std::nullopt; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
+        if (!AtA_inv) return {}; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         QVector<double> Pinv(3 * N, 0.0);
         for (int r = 0; r < 3; ++r)
@@ -91,17 +82,13 @@ namespace WindProfile
             }
 
         const int nGates = beams[0].ws.size(); // ws 是裸值、必在；空列即 0 门
-        if (nGates == 0) return std::nullopt;
+        if (nGates == 0) return {};
         for (int i = 1; i < N; ++i)
         {
-            if (beams[i].ws.size() != nGates) return std::nullopt;
+            if (beams[i].ws.size() != nGates) return {};
         }
 
-        Result result; // 栈上直构；return 处隐式 move 交 optional
-        result.hSpeed.resize(nGates);
-        result.hDir.resize(nGates);
-        result.vSpeed.resize(nGates);
-        result.high.resize(nGates);
+        auto result = std::make_shared<VerticalWindProfileUnit>(at, std::vector<WindLayer>(nGates));
 
         // 高度 = 斜距 × **sin**(高度角)。高度角自水平面起、抬头为正（WorldModel 的 el），
         // 与上面设计矩阵的竖直分量 sin(v) 是同一个口径。
@@ -119,7 +106,8 @@ namespace WindProfile
 #pragma omp parallel for
         for (int k = 0; k < nGates; ++k)
         {
-            result.high[k] = RangeGate::rangeOf(k, gateSpacingMeters) * sinEl; // 门 → 斜距只此一处
+            WindLayer &layer = result->second[k];
+            layer.heightM = RangeGate::rangeOf(k, gateSpacingMeters) * sinEl; // 门 → 斜距只此一处
             double uk = 0.0, vk = 0.0, wk = 0.0;
             bool valid = true;
             for (int i = 0; i < N; ++i)
@@ -132,16 +120,16 @@ namespace WindProfile
             }
             if (valid)
             {
-                result.hSpeed[k] = std::sqrt(uk * uk + vk * vk);
+                layer.speed = std::sqrt(uk * uk + vk * vk);
                 const double dir = std::atan2(-uk, -vk) * (180.0 / std::numbers::pi);
-                result.hDir[k] = dir < 0.0 ? dir + 360.0 : dir;
-                result.vSpeed[k] = wk;
+                layer.dirDeg = dir < 0.0 ? dir + 360.0 : dir;
+                layer.vertical = wk;
             }
             else
             {
-                result.hSpeed[k] = std::numeric_limits<double>::quiet_NaN();
-                result.hDir[k]   = std::numeric_limits<double>::quiet_NaN();
-                result.vSpeed[k] = std::numeric_limits<double>::quiet_NaN();
+                layer.speed = std::numeric_limits<double>::quiet_NaN();
+                layer.dirDeg   = std::numeric_limits<double>::quiet_NaN();
+                layer.vertical = std::numeric_limits<double>::quiet_NaN();
             }
         }
         return result;

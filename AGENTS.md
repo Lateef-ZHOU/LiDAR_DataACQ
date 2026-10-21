@@ -1,7 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
-记录更新日：2026-10-20；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
+记录更新日：2026-10-21；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
 
 ## 开始工作
 
@@ -11,6 +11,8 @@
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
 ## 当前停点
+
+- 最新风廓线存储（2026-10-21 用户定）：真实反演和虚拟源统一为 `VerticalWindProfilePtr = shared_ptr<const pair<RxTime, vector<WindLayer>>>`；层数组按值属于帧，定长环只持整帧份额，绘图/保存/虚拟采样共享。Layer 暂保留高度、水平风速、风向、垂直风速四个 double；DAQCollector 保留 RxTime，风羽图内部转秒、保存内部转日历。虚拟真值与源共享固定高度网格帧，源历史的探测器参数按值存；当前查询只短暂锁住窗口复制，不持锁合成。Layer 布局、阻塞采样与角度历史仍搁置，latestWorld_ 未改。入口见 tests/wind-profile/、技术说明与待办。
 
 - 最新时间边界（2026-10-20 用户定）：云台 onStream、主线程投递和 anglesReady 全程按值传 RxTime，QML 原样转交；仅 AngleChartItem::append 内部转横轴 double 秒。RxTimeQml 只登记原类型，不增加字段或转换口；设备不再暴露绘图的时间表示。
 

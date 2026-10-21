@@ -28,7 +28,7 @@
 // 真卡的硬件在累积期间自己攒谱、攒够一帧吐出来；软件不知道它此刻指向哪儿——望远镜架在云台上，那是物理的事，
 // 不经任务链。虚拟卡照这个样子做（10-09 用户定）：
 //   · 架到一台云台上。连接参数带两个问口：此刻的世界指向（官邸从所选云台做成，句柄不认识设备层）与**累积窗内的
-//     场景快照**（风场 / 探测器 / 环境折减 / 种子）——场景是 **const 快照**，官邸按节拍从页面现状生成一张新的、带时刻
+//     场景快照**（风场 / 探测器 / 环境折减 / 种子）——风廓线是 **const 整帧**，官邸按节拍从页面现状生成一张新的、带时刻
 //     追进场景史（10-13 用户定快照，10-15 用户定真累积）；采样时按窗整批取份额，每张都是某一时刻的定格。
 //   · 收到累积命令后计时，到点**现问指向、向官邸要窗内的快照、每张按它覆盖的时长折成帧数各合成一次再求和**——
 //     窗内风场怎么变就怎么积（真累积），按真卡的载荷形制（行主序 quint16 计数）吐出字节。指向只问到点这一次
@@ -38,7 +38,7 @@
 //   · 单卡测试时软件照样不知道这一帧是哪个角度下采的（采集上下文的 pose 为空），但谱本身是按那一刻的真实指向
 //     合成的——与真卡一致。
 // **句柄线程跑一个 Qt 事件循环**（10-13 用户定）：累积到点是一只单发 QTimer，命令经队列投到连接对象上兑现，
-// 仿真算法在句柄线程上跑，不压主线程；没有互斥量与条件变量。
+// 仿真算法在句柄线程上跑；查询只取只读帧份额和参数值，合成期间不占风场历史的锁。
 // 线协议 SimCardWire 只在官邸、收集器与本句柄之间：POD 原样拷贝，不复刻 UDP 分包。到料时刻取本钟的时刻。
 // ============================================================
 namespace SimCardWire
@@ -71,20 +71,20 @@ namespace SimCardWire
     }
 } // namespace SimCardWire
 
-// 场景：合成一帧所需的全部输入（累积秒数来自命令、指向来自云台，不在其列）。官邸每拍按页面现状生成一张，生成即 const。
-struct SimScene
+// 探测器参数随当时的风场记录，按值保存，不参与风廓线帧的数据布局。
+struct SimSceneSettings
 {
-    WindField field;
-    LidarForward::Detector detector; // accumFrames 由句柄按这张在累积窗内覆盖的时长填
+    LidarForward::Detector detector;
     double penaltyDb;
     int framesPerSec;
     unsigned seed;
 };
-// 场景史的一格：这张快照从 at 起生效（单调钟——量时长），到下一张的 at 为止。
+// 现有累积读取的窗口记录：只读风廓线份额 + 当时的参数值；单调钟只用于量覆盖时长。
 struct SimSceneStamp
 {
     std::chrono::steady_clock::time_point at;
-    std::shared_ptr<const SimScene> scene;
+    VerticalWindProfilePtr profile;
+    SimSceneSettings settings;
 };
 
 // 连接参数：架在哪台云台上（名字——同参判断与日志只看它）+ 两个问口（句柄线程上调）。
@@ -158,7 +158,7 @@ private:
             Q_EMIT logMessage(QStringLiteral("虚拟采集卡：没有场景，这一帧采不了"));
             return;
         }
-        const SimScene &newest = *stamps.back().scene;
+        const SimSceneSettings &newest = stamps.back().settings;
         if (!c->seeded || *c->seeded != newest.seed)
         {
             c->rng.seed(newest.seed);
@@ -171,13 +171,13 @@ private:
             const Clock::time_point from = std::max(stamps[i].at, begin);
             const Clock::time_point to = i + 1 < stamps.size() ? std::min(stamps[i + 1].at, now) : now;
             const double secs = std::chrono::duration<double>(to - from).count();
-            const int frames = static_cast<int>(std::lround(secs * stamps[i].scene->framesPerSec));
+            const int frames = static_cast<int>(std::lround(secs * stamps[i].settings.framesPerSec));
             if (frames <= 0)
                 continue;
-            LidarForward::Detector det = stamps[i].scene->detector;
+            LidarForward::Detector det = stamps[i].settings.detector;
             det.accumFrames = frames;
             det.maxCounts = 1e12; // 各张不单独顶满，总和才顶满
-            const auto part = LidarForward::synthesize(det, stamps[i].scene->penaltyDb, stamps[i].scene->field, *pose, c->rng);
+            const auto part = LidarForward::synthesize(det, stamps[i].settings.penaltyDb, stamps[i].profile->second, *pose, c->rng);
             if (sum.empty())
                 sum = part;
             else

@@ -1,13 +1,12 @@
 #pragma once
 #include <algorithm>
 #include <QByteArray>
-#include <QDateTime> // frameTime_：首包盖章的时刻
 #include <QList>
 #include <QVector>
 #include <QtEndian>
 #include <QtGlobal> // quint64（谱元素字节）/ qint64 + Q_INT64_C（3D 值域上界）
 
-#include "Device/DAQ/DAQCollector.h" // DAQCollector（族收集器基）+ toQDateTime
+#include "Device/DAQ/DAQCollector.h" // DAQCollector（族收集器基）
 
 // ============================================================
 // HfnlRunSide.h — 国实卡型号夹的**运行侧**：常量店 + 收集器。
@@ -133,7 +132,7 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
             || raw.size() > (total - received_) * HfnlConfig::elementByte)
             return;
         if (received_ == 0)
-            frameTime_ = toQDateTime(at);
+            frameTime_ = at;
         const int n = static_cast<int>(raw.size() / HfnlConfig::elementByte);
         const int homCount = std::min(n, std::max(0, HfnlConfig::homSpecElement - received_));
         const char *const bytes = raw.constData();

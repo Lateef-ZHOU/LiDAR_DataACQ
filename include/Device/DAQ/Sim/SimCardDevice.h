@@ -1,13 +1,13 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <algorithm>
-#include <atomic>
+#include <mutex>
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
-#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QVariant>
@@ -37,7 +37,7 @@
 //     拒绝），没连时下次连接生效；分区见 SimCardField.qml（主线：选云台 + 风场参数 + 连接 / 断开）。
 //   · **场景**：风场（WindFieldSource，页面编辑它，时域变化住它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
 //     不是设备设置：真机跑着的时候大气也在变，所以修改不验设备锁。**官邸按节拍出场景**
-//     （10-13 用户定）：每拍从页面现状生成一张 **const 快照**换上去（原子指针，无锁），同一拍的风场再按门距竖直取样
+//     （10-13 用户定）：每拍从页面现状生成一份只读风廓线帧，按固定高度网格保存，原样
 //     追进「风场真值」风羽图一列——图上最新那列就是句柄下次采样问到的风场（所见即源）。句柄采样时经问口取当下那张
 //     的份额，拿到即是某一时刻的定格；指针槽以份额交给句柄的闭包，跨线程保活。页面的改动在下一拍进快照（最多迟一拍）。
 //     节拍出生即跑、不随连接起停：大气一直在，连不连卡只决定采不采。真值列的时刻盖生成那一刻的墙钟——虚拟传感器的
@@ -76,22 +76,10 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(double gateSpacing READ gateSpacing CONSTANT)
 
 public:
-    // 页面初建时也可取当前业务快照，沿用生成时刻；不另存一份图表输入。
+    // 页面初建时复用最新帧；时间、层数组和周期通知完全相同。
     Q_INVOKABLE void publishTruth()
     {
-        const auto history = slot_->history.load();
-        if (!history || history->empty()) return;
-        const WindField &field = history->back().scene->field;
-        const int rows = SimCardConfig::geometry.row;
-        QVector<double> height(rows), speed(rows), dir(rows);
-        for (int k = 0; k < rows; ++k)
-        {
-            height[k] = RangeGate::rangeOf(k, SimCardConfig::gateSpacingM);
-            const WindField::Layer layer = field.layerAt(height[k]);
-            speed[k] = layer.speed;
-            dir[k] = layer.dirDeg;
-        }
-        Q_EMIT truthReady(fieldTime_.toMSecsSinceEpoch() / 1000.0, height, speed, dir);
+        if (const auto profile = slot_->latest()) Q_EMIT truthReady(profile);
     }
     using Mounts = std::vector<std::reference_wrapper<GMBDeviceBase>>;
 
@@ -113,11 +101,7 @@ public:
         connect(&w, &SimCardWorker::specReady, this, &SimCardDevice::specReady);
         connect(&w, &SimCardWorker::wsReady, this, &SimCardDevice::wsReady);
         connect(&w, &SimCardWorker::cnrReady, this, &SimCardDevice::cnrReady);
-        connect(&w, &SimCardWorker::profileReady, this,
-                [this](const QDateTime &time, const QVector<double> &height,
-                       const QVector<double> &speed, const QVector<double> &direction) {
-                    Q_EMIT profileReady(time.toMSecsSinceEpoch() / 1000.0, height, speed, direction);
-                });
+        connect(&w, &SimCardWorker::profileReady, this, &SimCardDevice::profileReady);
         connect(&field_, &WindFieldSource::changed, this, &SimCardDevice::onFieldChanged);
     }
 
@@ -212,11 +196,11 @@ public:
 
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
-    void truthReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
+    void truthReady(VerticalWindProfilePtr profile);
     void specReady(const QVector<double> &values);
     void wsReady(const QVector<double> &values);
     void cnrReady(const QVector<double> &values);
-    void profileReady(double time, const QVector<double> &height, const QVector<double> &speed, const QVector<double> &direction);
+    void profileReady(VerticalWindProfilePtr profile);
     void saveChanged();
     void saveDirChanged();
     void accumChanged();
@@ -262,25 +246,45 @@ private:
         DAQDevice::PreDestruction();
     }
 
-    // 场景史：官邸每拍追一张（带单调钟时刻），句柄到点按累积窗整批取。写者只有主线程：每拍把"旧史去掉过期的 + 新张"
-    // 做成一份新的 const 向量原子换上去（无锁，读者取份额后自己切窗）；史最长 = 最大累积秒数再多一拍，每秒一张。
+    // 风廓线按只读整帧入环；探测器参数按值放在对应槽中。
+    // 暂保留既有采样查询：只在追加/复制窗口时持锁，合成期间不占锁、不反摸 GUI。
     struct SceneSlot
     {
-        using History = std::vector<SimSceneStamp>;
-        std::atomic<std::shared_ptr<const History>> history;
-        // 最近 window 内的各张（升序）外加覆盖窗口起点的那一张：窗内风场怎么变，句柄就怎么积。
-        [[nodiscard]] std::vector<SimSceneStamp> recent(const std::chrono::steady_clock::duration window) const
+        void append(VerticalWindProfilePtr profile, std::chrono::steady_clock::time_point at,
+                    SimSceneSettings settings)
         {
-            const auto h = history.load();
-            if (!h || h->empty())
-                return {};
-            const auto begin = std::chrono::steady_clock::now() - window;
-            auto it = std::upper_bound(h->begin(), h->end(), begin,
-                                       [](const std::chrono::steady_clock::time_point t, const SimSceneStamp &s) { return t < s.at; });
-            if (it != h->begin())
-                --it; // 第一张 at > 起点的前一张覆盖着起点
-            return {it, h->end()};
+            const std::lock_guard lock(gate_);
+            const auto slot = profiles_.append(std::move(profile));
+            context_[slot] = {at, std::move(settings)};
         }
+        [[nodiscard]] VerticalWindProfilePtr latest() const
+        {
+            const std::lock_guard lock(gate_);
+            return profiles_.latest();
+        }
+        [[nodiscard]] std::vector<SimSceneStamp> recent(std::chrono::steady_clock::duration window) const
+        {
+            const auto begin = std::chrono::steady_clock::now() - window;
+            const std::lock_guard lock(gate_);
+            std::size_t first = 0;
+            while (first + 1 < profiles_.size() && context_[profiles_.slotAt(first + 1)].at <= begin) ++first;
+            std::vector<SimSceneStamp> result;
+            result.reserve(profiles_.size() - first);
+            for (std::size_t i = first; i < profiles_.size(); ++i) {
+                const auto &context = context_[profiles_.slotAt(i)];
+                result.push_back({context.at, profiles_.at(i), context.settings});
+            }
+            return result;
+        }
+    private:
+        struct Context {
+            std::chrono::steady_clock::time_point at;
+            SimSceneSettings settings;
+        };
+        mutable std::mutex gate_;
+        VerticalWindProfileHistory profiles_{static_cast<std::size_t>(
+            std::chrono::seconds(SimCardConfig::AccumSecMax) / SimCardConfig::fieldTick) + 2};
+        std::vector<Context> context_ = std::vector<Context>(profiles_.capacity());
     };
 
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
@@ -318,27 +322,18 @@ private:
     }
     void onFieldChanged() { Q_EMIT logSource().logMessage(QStringLiteral("风场：") + field_.describe()); }
 
-    // [主] 风场节拍：一拍出一张风场，两个去处——追进场景史一张（句柄到点按窗取），真值图追一列（按门距竖直取样：
-    // 高度角 90°，高度 = 斜距 × sin 90°，门 → 斜距与反演同一处）。列的时刻盖生成这一刻（墙钟），史里的时刻是单调钟。
+    // [主] 生成固定高度网格的一帧；采样历史和风羽图共用同一层数组。
     void onTick()
     {
-        const QDateTime now = QDateTime::currentDateTime();
+        const RxTime time = std::chrono::system_clock::now();
         const auto at = std::chrono::steady_clock::now();
-        const WindField field = field_.field(at, seed_); // 时域按单调钟、起伏按页面的种子
-        {
-            const auto old = slot_->history.load();
-            auto next = std::make_shared<SceneSlot::History>();
-            const auto keepFrom = at - std::chrono::seconds(SimCardConfig::AccumSecMax) - SimCardConfig::fieldTick;
-            if (old)
-                for (const SimSceneStamp &s : *old)
-                    if (s.at >= keepFrom)
-                        next->push_back(s);
-            next->push_back({at, std::make_shared<const SimScene>(
-                                     SimScene{field, det_, penaltyDb(), SimCardConfig::framesPerSec, seed_})});
-            slot_->history.store(std::move(next));
-        }
-        fieldTime_ = now;
-        publishTruth();
+        const WindField field = field_.field(at, seed_);
+        std::vector<WindLayer> layers(SimCardConfig::geometry.row);
+        for (std::size_t k = 0; k < layers.size(); ++k)
+            layers[k] = field.layerAt(RangeGate::rangeOf(static_cast<int>(k), SimCardConfig::gateSpacingM));
+        const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(time, std::move(layers));
+        slot_->append(profile, at, {det_, penaltyDb(), SimCardConfig::framesPerSec, seed_});
+        Q_EMIT truthReady(profile);
     }
 
     [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
@@ -379,7 +374,6 @@ private:
     int mount_ = 0;
 
     // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
-    QDateTime fieldTime_; // 当前场景的生成时刻，首列补发沿用它
     WindFieldSource field_;
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};

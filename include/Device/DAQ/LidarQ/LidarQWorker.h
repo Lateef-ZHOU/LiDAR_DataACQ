@@ -1,7 +1,7 @@
 #pragma once
+#include "Device/Base/VerticalWindProfileQml.h"
 #include <array>
 #include <memory>
-#include <QDateTime>
 #include <QString>
 #include <QVector>
 
@@ -40,8 +40,7 @@ protected:
     virtual void specReady(QVector<double> spec) = 0;
     virtual void wsReady(QVector<double> ws) = 0;
     virtual void cnrReady(QVector<double> cnr) = 0;
-    virtual void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed,
-                      QVector<double> hDir) = 0;
+    virtual void profileReady(VerticalWindProfilePtr profile) = 0;
 
 public:
 
@@ -109,13 +108,12 @@ inline void LidarQWorker<Geometry>::operator()(const std::shared_ptr<const Lidar
     ringW_ = (ringW_ + 1) % WindProfile::kBeams;
     if (!sync)
         return;
-    const auto profile = WindProfile::Calc(ring_, LidarQConfig::DBinDist); // 环以 span 交出，只看不拷
+    const auto profile = WindProfile::Calc(ring_, LidarQConfig::DBinDist, collector->frameTime()); // 环以 span 交出，只看不拷
     if (!profile)
         return; // 几何退化（含"环里有无效朝向"那一支）
-    const QDateTime now = collector->frameTime();
-    Q_EMIT profileReady(now, profile->high, profile->hSpeed, profile->hDir);
+    Q_EMIT profileReady(profile);
     if (saveRoot)
-        AcqSaver::saveWindProfile(*profile, now, *saveRoot, sessionDir, QStringLiteral("CDL"));
+        AcqSaver::saveWindProfile(profile, *saveRoot, sessionDir, QStringLiteral("CDL"));
 }
 
 class LidarQ450x200Worker final : public LidarQWorker<LidarQGeometry::Geo450x200>
@@ -125,7 +123,7 @@ Q_SIGNALS:
     void specReady(QVector<double> spec) final;
     void wsReady(QVector<double> ws) final;
     void cnrReady(QVector<double> cnr) final;
-    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed, QVector<double> hDir) final;
+    void profileReady(VerticalWindProfilePtr profile) final;
 };
 
 class LidarQ640x128Worker final : public LidarQWorker<LidarQGeometry::Geo640x128>
@@ -135,5 +133,5 @@ Q_SIGNALS:
     void specReady(QVector<double> spec) final;
     void wsReady(QVector<double> ws) final;
     void cnrReady(QVector<double> cnr) final;
-    void profileReady(QDateTime time, QVector<double> high, QVector<double> hSpeed, QVector<double> hDir) final;
+    void profileReady(VerticalWindProfilePtr profile) final;
 };

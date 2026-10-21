@@ -5,7 +5,7 @@
 #include <QVector>
 #include <QtEndian>
 
-#include "Device/DAQ/DAQCollector.h"         // DAQCollector + toQDateTime
+#include "Device/DAQ/DAQCollector.h"         // DAQCollector / RxTime
 #include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
 #include "Device/Handle/SimCardHandle.h"     // 命令协议 SimCardWire（收集器编码，句柄解码）
 
@@ -26,7 +26,7 @@ inline constexpr int AccumSecMax = 3600;
 inline constexpr double gateSpacingM = 60.0; // 门距（m）
 inline constexpr int framesPerSec = 10;      // 累积帧率：累积帧数 N = 秒数 × 它；计数 = N × 单帧谱（逐帧求和），相对噪声 1/√N
 inline constexpr std::chrono::milliseconds fieldTick{1000}; // 风场节拍：官邸每拍出一张风场——场景换一张快照、真值图追一列
-inline constexpr double truthWindowSec = 3600.0; // 「风场真值」图的设计窗：1 h 量级够看时域变化（用户定）；1 Hz 一列，环 = 1.1 × 窗 = 3960 列（14 MB）
+inline constexpr double truthWindowSec = 3600.0; // 真值图设计窗 1 h；环保存只读帧份额，与风场源共享层数组。
 inline constexpr double cnrAt1kmDefault = 10.0;      // dB
 inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m
@@ -79,7 +79,7 @@ private:
         constexpr int elements = SimCardConfig::geometry.row * SimCardConfig::geometry.col;
         for (int i = 0; i < elements; ++i)
             out[i] = qFromUnaligned<quint16>(bytes + i * sizeof(quint16));
-        frameTime_ = toQDateTime(at);
+        frameTime_ = at;
         received_ = true;
     }
     const int accumSec_;

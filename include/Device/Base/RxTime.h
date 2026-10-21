@@ -8,8 +8,7 @@
 // RunBase 刻意只拉标准库 + QByteArray/QList、不碰 QObject。让任一方去 include 另一方，都是为一个类型别名背一整层
 // 的重量。
 //
-// **本文件只装这个别名，不装任何转换**：RxTime → QDateTime 的转换（toQDateTime）住 DAQCollector.h
-// （为什么住那儿见那里的头注）。
+// 本文件只定义业务时刻，不提供转换；图表内部转横轴秒数，AcqSaver 内部转本机日历时间。
 // ============================================================
 // RxTime — **到料时刻**：这一口字节在链路上被观测到的时间。
 // **必须是墙钟**（system_clock），不能用 steady_clock：pcap 交的 `pkthdr->ts` 是内核在收包
