@@ -2,6 +2,7 @@
 #include "../surface_test_access.h"
 #include "UI/Workbench/Workbench.h"
 #include <QMetaProperty>
+#include <QColor>
 #include <QJSValue>
 #include <QFile>
 #include <QFileInfo>
@@ -137,7 +138,14 @@ template<class Check>
 void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &output, Check check)
 {
     const auto pages = workbench.pages();
-    check("workbench has seven devices and three tasks", pages.size() == 10 && workbench.statuses().size() == 10);
+    check("workbench has seven devices and three tasks", pages.size() == 10);
+    check("workbench exposes no status table refresh or current-page interface",
+          workbench.metaObject()->indexOfProperty("statuses") == -1
+          && workbench.metaObject()->indexOfProperty("currentPage") == -1
+          && workbench.metaObject()->indexOfSignal("statusesChanged()") == -1
+          && workbench.metaObject()->indexOfSignal("currentPageChanged()") == -1
+          && workbench.metaObject()->indexOfMethod("refresh()") == -1
+          && window.property("currentPage").toInt() == 0);
     if (pages.size() != 10) return;
     // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
     const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
@@ -148,7 +156,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = pages[i].toMap();
         auto *source = row["logSource"].value<QObject *>();
         check("page entries contain flat label and view parameters without a page address or props envelope",
-              row.size() == 8 && !row.contains("page") && !row.contains("props")
+              row.size() == 9 && !row.contains("page") && !row.contains("props")
               && !row.contains("device") && !row.contains("charts")
               && row["mainMinWidth"].toInt() == (i < 7 ? 480 : 560)
               && row["mainMargin"].toInt() == (i < 7 ? 0 : 12));
@@ -195,6 +203,15 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && chart.properties["device"].value<QObject *>() == device);
         check("device page receives its existing Handle log source directly",
               row["logSource"].value<QObject *>() == device->logSourceObject());
+        bool readOnlyStatus = row["statusSource"].value<QObject *>() == device;
+        for (const char *name : {"isOpen", "isLocked", "status"})
+        {
+            const auto property = device->metaObject()->property(device->metaObject()->indexOfProperty(name));
+            readOnlyStatus = readOnlyStatus && property.isValid() && property.isReadable() && !property.isWritable()
+                && property.notifySignal().methodSignature() == "statusChanged()";
+        }
+        check("device status source exposes read-only properties with one shared notification", readOnlyStatus
+              && device->metaObject()->indexOfSignal("statusChanged(QString)") == -1);
         bool noReadback = true;
         for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",
                                  "cdlPlotConfiguration", "truthConfiguration"})
@@ -258,6 +275,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["viewTemplate"].toMap()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
+        check("task status source is the existing task object", row["statusSource"].value<QObject *>() == tasks[i]);
         check("task family supplies complete business templates to the assembly page",
               row["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
               && row.contains("logSource") && row.contains("viewTemplate"));
@@ -408,8 +426,6 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("every device selector receives its concrete main name and subtitle",
               !option["name"].toString().isEmpty() && !option["subtitle"].toString().isEmpty()
               && option["name"] == page["name"] && option["subtitle"] == page["subtitle"]);
-        check("device tooltip includes its subtitle", workbench.statuses()[i].toMap()["tip"].toString()
-              .contains(option["name"].toString() + QStringLiteral(" · ") + option["subtitle"].toString()));
     }
     check("Hfnl subtitle identifies both spectrum channels",
           cards[0].toMap()["subtitle"] == QStringLiteral("网口 · UDP · HOM|CDL"));
@@ -432,7 +448,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     QTest::qWait(100);
     for (int i = 0; i < 10; ++i)
     {
-        workbench.setCurrentPage(i);
+        window.setProperty("currentPage", i);
         QTest::qWait(30);
         auto *root = pageRoots[i].data();
         auto *view = mainViews[i].data();
@@ -451,13 +467,41 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = entry.toMap();
         QQuickItem *tab = nullptr;
         for (auto *item : items)
-            if (item->isVisible() && item->property("current").isValid() && item->property("status").isValid()
+            if (item->isVisible() && item->property("current").isValid() && item->property("statusSource").isValid()
                 && item->property("name") == row["name"] && item->property("subtitle") == row["subtitle"])
             { tab = item; break; }
         tabs.append(tab);
     }
     check("all ten top tabs are visible", std::all_of(tabs.begin(), tabs.end(), [](auto *item) { return item; }));
     if (tabs.contains(nullptr)) return;
+    std::array<QQuickItem *, 10> dots{};
+    std::array<QObject *, 10> tooltips{};
+    std::array<QColor, 10> idleColors{};
+    for (int i = 0; i < 10; ++i)
+    {
+        for (auto *item : visualItems<QQuickItem>(tabs[i]))
+            if (item->width() == 6 && item->height() == 6 && item->property("radius").toReal() == 3)
+                dots[i] = item;
+        for (auto *object : tabs[i]->findChildren<QObject *>())
+            if (object->inherits("QQuickToolTip")) tooltips[i] = object;
+        check("actual tab borrows its own status source and has a dot and tooltip", dots[i] && tooltips[i]
+              && tabs[i]->property("statusSource") == pages[i].toMap()["statusSource"]);
+        if (!dots[i] || !tooltips[i]) return;
+        idleColors[i] = dots[i]->property("color").value<QColor>();
+        const auto row = pages[i].toMap();
+        const auto expected = row["name"].toString() + QStringLiteral(" · ")
+            + (i < 7 ? row["subtitle"].toString() + QStringLiteral(" · 未连接") : QStringLiteral("空闲"));
+        check("tab starts with the current device or task state without an initialization refresh",
+              tooltips[i]->property("text").toString() == expected);
+    }
+    auto *theme = pageEngine ? pageEngine->singletonInstance<QObject *>("Lidar", "Theme") : nullptr;
+    check("tab status colors use the production theme", theme != nullptr);
+    if (!theme) return;
+    const auto openColor = theme->property("open").value<QColor>();
+    const auto lockedColor = theme->property("locked").value<QColor>();
+    const auto runningColor = theme->property("task").value<QColor>();
+    const auto dotColor = [&](int i) { return dots[i]->property("color").template value<QColor>(); };
+    const auto tipText = [&](int i) { return tooltips[i]->property("text").toString(); };
     qreal widest = 0;
     for (auto *tab : tabs) widest = std::max(widest, tab->implicitWidth());
     const auto commonWidth = std::ceil(widest);
@@ -489,7 +533,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 3; ++i)
     {
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, bounds(tabs[7 + i]).center().toPoint());
-        check("clicking task tab selects its own page", QTest::qWaitFor([&] { return workbench.currentPage() == 7 + i; }));
+        check("clicking task tab selects its own QML page", QTest::qWaitFor([&] {
+            return window.property("currentPage").toInt() == 7 + i && pageRoots[7 + i]->isVisible();
+        }));
         QTest::qWait(80);
         check("selecting bold tab preserves the common width", equalWidths());
         const std::array<QQuickItem *, 4> ordered{selections[i], plans[i], saves[i], runs[i]};
@@ -507,24 +553,30 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }
         check("task page screenshot saved", window.grabWindow().save(output.filePath(QString("task-%1.png").arg(i))));
     }
-    workbench.setCurrentPage(7);
+    window.setProperty("currentPage", 7);
     check("returning to task preserves page settings", anglesOf(plans[0])[0] == 17.0
           && tasks[0]->property("cards").toList()[3].toMap()["picked"].toBool()
           && tasks[0]->property("save").toBool());
     if (gimbal && sim)
     {
+        QSignalSpy unrelatedDot(dots[0], SIGNAL(colorChanged()));
+        QSignalSpy unrelatedTip(tooltips[0], SIGNAL(textChanged()));
         sim->setMount(2);
         gimbal->onConnect();
         sim->onConnect();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
             return gimbal->isOpen() && sim->isOpen() && gimbal->currentWorld().has_value();
         }));
+        check("device tabs follow live connection properties", QTest::qWaitFor([&] {
+            return dotColor(2) == openColor && dotColor(6) == openColor
+                && tipText(2).endsWith(QStringLiteral(" · 空闲")) && tipText(6).endsWith(QStringLiteral(" · 空闲"));
+        }));
         for (int i = 0; i < 3; ++i)
         {
             tasks[i]->pickGimbal(2);
             tasks[i]->setCardPicked(3, true);
             tasks[i]->setProperty("save", false);
-            workbench.setCurrentPage(7 + i);
+            window.setProperty("currentPage", 7 + i);
             QCoreApplication::processEvents();
             QQuickItem *startButton = nullptr, *stopButton = nullptr;
             for (auto *item : visualItems<QQuickItem>(runs[i]))
@@ -544,15 +596,41 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             check("production start button passes QML world angle list into coroutine", startButton
                   && QMetaObject::invokeMethod(startButton, "clicked") && tasks[i]->running()
                   && gimbal->isLocked() && sim->isLocked());
+            const auto occupied = QStringLiteral("被「%1」占用").arg(tasks[i]->displayName());
+            check("task and device tabs directly show running and the real lock owner", QTest::qWaitFor([&] {
+                return dotColor(7 + i) == runningColor && dotColor(2) == lockedColor && dotColor(6) == lockedColor
+                    && tipText(7 + i).endsWith(QStringLiteral(" · 运行中"))
+                    && tipText(2).endsWith(occupied) && tipText(6).endsWith(occupied);
+            }));
             check("family stop button cancels its coroutine and releases both devices", stopButton
                   && QMetaObject::invokeMethod(stopButton, "clicked") && !tasks[i]->running()
                   && !gimbal->isLocked() && !sim->isLocked());
+            check("stopping restores device and task tab state", QTest::qWaitFor([&] {
+                return dotColor(7 + i) == idleColors[7 + i] && dotColor(2) == openColor && dotColor(6) == openColor
+                    && tipText(7 + i).endsWith(QStringLiteral(" · 空闲"))
+                    && tipText(2).endsWith(QStringLiteral(" · 空闲")) && tipText(6).endsWith(QStringLiteral(" · 空闲"));
+            }));
         }
+        check("disconnect regression starts a task before closing its card", tasks[0]->start({17.0}, 60.0)
+              && QTest::qWaitFor([&] { return dotColor(7) == runningColor; }));
+        QCoreApplication::processEvents();
+        QSignalSpy taskFinish(tasks[0], &TaskBase::runChanged);
         sim->onDisconnect();
+        check("queued task finalization still updates its tab after device disconnect", QTest::qWaitFor([&] {
+            return !tasks[0]->running() && !gimbal->isLocked() && taskFinish.count() > 0
+                && dotColor(7) == idleColors[7] && dotColor(6) == idleColors[6] && dotColor(2) == openColor
+                && tipText(7).endsWith(QStringLiteral(" · 空闲")) && tipText(6).endsWith(QStringLiteral(" · 未连接"));
+        }));
         gimbal->close();
+        check("disconnected gimbal tab follows the existing device state", QTest::qWaitFor([&] {
+            return dotColor(2) == idleColors[2] && tipText(2).endsWith(QStringLiteral(" · 未连接"));
+        }));
+        check("other device tab receives no display changes from unrelated state transitions",
+              unrelatedDot.isValid() && unrelatedTip.isValid() && unrelatedDot.isEmpty() && unrelatedTip.isEmpty());
     }
     QCoreApplication::processEvents();
     const auto residentItems = visualItems<QQuickItem>(window.contentItem());
+    check("live state transitions leave the page assembly list unchanged", workbench.pages() == pages);
     for (int i = 0; i < 10; ++i)
         check("tab switches and status refreshes preserve each page and its main view identity",
               pageRoots[i] && mainViews[i] && residentItems.contains(pageRoots[i].data())

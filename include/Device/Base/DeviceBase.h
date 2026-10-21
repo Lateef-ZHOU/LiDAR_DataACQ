@@ -36,15 +36,17 @@ class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
 // 鉴权口径：lockMatches(p) = 空闲 OR 锁匹配，叠加 isOpen = canEngage——
 // 空闲时任何锁（含 null）都过；被 A 占用时 B（或 null）过不了，跨模块 kill 天然失效。
 //
-// **状态对界面只有一个出口**（用户定）：`statusChanged(QString)`，载荷就是那行字。四个触发点全归一口：
+// 状态属性只读取现有 Handle 与锁槽，不另存缓存；共用无参 statusChanged 通知。
+// 四个触发点全归一口：
 //   连上 → 「空闲」 · 加锁 → 占用者名 · 放锁 → 「空闲」 · 断开（先收拾 run 与锁）→ 「未连接」。
-// 界面只接这一口；要更细的结构（状态点的颜色）就**现问** isOpen / isLocked——事件只决定何时问。
-// ⚠ 别让界面各接各的底层事件（连接态接一个信号、占用态点击时现问）：那样"已连上但那一栏还写着
-// 未连接"这类不同步会成批出现。
+// QML 直接绑定 isOpen / isLocked / status，连接态和占用态使用同一个通知边界。
 class DeviceBase : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
+    Q_PROPERTY(bool isOpen READ isOpen NOTIFY statusChanged)
+    Q_PROPERTY(bool isLocked READ isLocked NOTIFY statusChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
 public:
     explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {}
 
@@ -74,12 +76,12 @@ public:
 
 Q_SIGNALS:
     // [主] **本台状态变了**。
-    // 载荷就是给界面看的那行字（见 status()）——界面直接显示，不必自己拼、更不必自己维护一份状态。
+    // 同时使三个只读状态属性的绑定重新求值，不携带类型各异的属性值。
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
     // 且**先**收拾好 run 与锁再喊）。连接态语义随 Handle：瞬时掉线静默重连不喊。
-    void statusChanged(const QString &status);
+    void statusChanged();
 public:
-    // [主] 现在这行字。信号载荷与它同源，故"推来的"与"现问的"永远是同一句话。
+    // [主] 由现有锁槽和 Handle 生成显示文字，不保存字符串缓存。
     // 占用优先于连接：被占着时先说谁占着（占用的前提本就是已连接）。
     [[nodiscard]] QString status() const
     {
@@ -177,7 +179,7 @@ inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString 
         return true;
     lock_ = std::move(lock);
     holder_ = std::move(holder);
-    Q_EMIT statusChanged(status()); // 占用者名字（status 读的就是刚写下的 holder_）
+    Q_EMIT statusChanged(); // 锁槽已写好，属性读取能得到占用者。
     return true;
 }
 
@@ -191,7 +193,7 @@ inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &loc
     if (!lock_) // 槽本来就空：重复释放 / 出示空令牌，空动作
         return;
     dropLock();
-    Q_EMIT statusChanged(status()); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
+    Q_EMIT statusChanged(); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
 }
 
 inline void DeviceBase::dropLock() noexcept
@@ -440,7 +442,7 @@ private:
             teardown();       // 先打断本机 run（促发空斗，不借道令牌）
             this->dropLock(); // 后解锁：静默摘锁 + 摇铃（收协程当前的等待）
         }
-        Q_EMIT this->statusChanged(this->status()); // 连上「空闲」/ 断开「未连接」
+        Q_EMIT this->statusChanged(); // 连上「空闲」/ 断开「未连接」
     }
 
     // [主] 成功帧先交本族处理，再通知等待者；取消的未完成尝试不走这里。

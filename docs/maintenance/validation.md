@@ -417,3 +417,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主程序 Release 清理整编 /W4 零编译及 MSBuild 警告；70 个单头 /W3 零诊断。qmllint 零警告、零错误，原有三条 Loader.item 属性提示随间接装配删除而消失，工具基线清空；三个计划页原有 unused-imports Info 保持。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - Direct3D11 在线 **428/428**，探针构建零编译及 MSBuild 警告，运行 stderr 仅 PASS。新增检查确认十页直接归页面栈、窗口收到最大页面最小宽度，以及切页、任务启停、设备状态刷新后各页及主区仍为原实例。已有计划只创建一次、预览与运行共享、实际输入/启停、日志和图表回归通过，已查看单轴和蛇形页截图。
 - 探针配置仍有本机 Qt6TaskTree 缺失与 GuiPrivate 版本绑定两项既有提示，配置、编译和运行成功，未修改安装环境或关闭提示。未连接真实硬件；未改设备生命周期、协程序列、数据处理或绘图器，不重复对应专项。
+
+2026-10-21 标签直接绑定业务状态（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/workbench-state-binding-2026-10-21/`。
+
+- pages 保持恒定并借出 statusSource，设备来源为 DeviceBase、任务来源为 TaskBase；Handle 仍只作为设备日志源。CollectionTab 直接绑定状态生成颜色和提示，删除 Workbench 的 statuses_/refresh()/devices_、相关状态连接和 C++ currentPage，当前页由 Workbench.qml 单独持有。
+- DeviceBase 增加只读 isOpen/isLocked/status 属性，直接读取原 Handle 和锁槽，共用无参 statusChanged；原三处发射位置和触发顺序不变，没有新增状态字段或信号中继。source-audit.json 对照 `dda8af5` 确认 TaskBase 的排队收尾、DeviceHub、WorkbenchPage 内部模板和计划接线原样保留；设备、任务、引擎的声明依赖顺序保持。
+- Release 清理整编 /W4 零编译及 MSBuild 警告；70 个单头 /W3 零诊断；qmllint 零警告零错误，三个计划页原有 unused-imports Info 保持。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 **465/465**，探针构建零编译及 MSBuild 警告、stderr 仅 PASS。读取实际状态点和 ToolTip，验证初始状态、虚拟设备连接、三种任务取得锁时的占用者/运行状态、停止恢复、卡断开导致任务经排队收尾结束、云台断开；无关设备标签没有颜色/文字变化。另验只读属性通知契约、旧接口删除、QML 当前页、恒定 pages 及页面常驻身份，原有计划/日志/数据/绘图回归保持通过，已查看环形任务页截图。
+- 设备专项重新配置与构建通过，device_lifecycle 11.88 秒、task_sequences 55.39 秒全部通过，覆盖收包/worker 停止、销毁顺序、取消和三种编排的实际消费链。流钩子和 concept 未改，本轮未重复负向编译。
+- 探针配置仍有既有 Qt6TaskTree 缺失及 GuiPrivate 版本绑定提示，配置和运行成功，未关闭提示。未连接真实硬件，未改数据算法和绘图器，不重复对应专项。

@@ -1,8 +1,7 @@
 // CollectionTab —— 合集栏上的一个标签：状态点 + 主名称 + 副名称，可选中。
 //
-// 观感：选中 = 底色 + 细边 + 名称加粗；悬停 = 一层浅底；状态点按状态词取色。
-// **状态词与悬停提示都来自 C++**（Workbench::statuses，词表见 Workbench.qml 头注），本件只按词取色、
-// 不自己拼——"谁在占用"那行字的事实源只有 DeviceBase::status 一处。
+// 选中显示底色、细边与粗体；状态点和提示直接绑定各自的设备或任务。
+// 设备占用者的描述仍由 DeviceBase::status 提供，名称拼接和任务显示文案归本组件。
 import QtQuick
 import QtQuick.Controls
 
@@ -11,7 +10,8 @@ Rectangle {
 
     required property string name
     required property string subtitle
-    required property var status // {state, tip}，见 Workbench.qml 头注
+    required property string kind // device | task
+    required property var statusSource // 原设备或任务；只借用，不保存另一份状态
     property bool current: false
 
     signal clicked
@@ -45,10 +45,9 @@ Rectangle {
             height: 6
             radius: 3
             anchors.verticalCenter: parent.verticalCenter
-            color: tab.status.state === "running" ? Theme.task
-                 : tab.status.state === "locked"  ? Theme.locked
-                 : tab.status.state === "open"    ? Theme.open
-                                                  : palette.mid
+            color: tab.kind === "task" ? (tab.statusSource.running ? Theme.task : palette.mid)
+                 : tab.statusSource.isLocked ? Theme.locked
+                 : tab.statusSource.isOpen ? Theme.open : palette.mid
         }
 
         Column {
@@ -79,6 +78,8 @@ Rectangle {
         delay: 400
         timeout: -1
         visible: hover.hovered
-        text: tab.status.tip
+        text: tab.name + " · " + (tab.kind === "task"
+            ? (tab.statusSource.running ? qsTr("运行中") : qsTr("空闲"))
+            : tab.subtitle + " · " + tab.statusSource.status)
     }
 }

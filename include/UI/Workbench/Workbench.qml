@@ -3,17 +3,15 @@
 // ============================================================
 // 外壳的 QML 契约（C++ 侧见 include/UI/Workbench/Workbench.h，**这里是唯一事实源**）
 //
-//   pages        list<{kind, name, subtitle, logSource, viewTemplate, sectionTemplates,
+//   pages        list<{kind, name, subtitle, statusSource, logSource, viewTemplate, sectionTemplates,
 //                      mainMinWidth, mainMargin}> —— **恒定**，一次建好就不再变
-//                kind = "device" | "task"，只用来决定它排在合集栏的哪一组
-//                标签之外的五项直接绑定到 WorkbenchPage；内部业务模板仍携带 source/properties
-//   statuses     list<{state, tip}>，**与 pages 逐项对位**，从出生起就齐（C++ 先扫一遍再建树）；每次重扫换一份
-//                state = "running" | "locked" | "open" | "off"（任务那项只有 running / off，设备各项是其余三个）
-//                tip   = 悬停那行字（设备：主名称 · 副名称 · 状态；任务：任务名 · 运行中 / 空闲），恒非空
-//   currentPage  读写
+//                kind = "device" | "task"，决定标签分组及读取哪一类状态
+//                statusSource 借用设备或任务本身，CollectionTab 直接绑定其只读状态
+//                logSource 借用现有 Handle 或任务；其余页面参数直接绑定到 WorkbenchPage
+//                内部业务模板仍携带 source/properties
 //
-// **两份名单为什么要分开**：`pages` 一变，下面那个 Repeater 就重建委托——页面连同里头的
-// 绘图资源会被拆了重搭。而状态是每次设备喊话都要刷的。分开之后，刷状态碰不到页面身份。
+// pages 恒定，状态通知只更新对应标签的绑定，不改变 Repeater 模型或页面身份。
+// currentPage 仅由本窗口保存；标签和页面栈共用它。
 // ============================================================
 //
 // 本窗口只摆标签、按下标切页，并直接创建公共页面，不读取具体业务字段。
@@ -28,6 +26,7 @@ ApplicationWindow {
     id: win
 
     required property var workbench
+    property int currentPage: 0
 
     visible: true
     title: qsTr("LiDAR 数据采集系统 %1").arg(Qt.application.version) // 版本号来自 CMake 的 project(VERSION)，经 applicationVersion 交进来
@@ -108,9 +107,10 @@ ApplicationWindow {
                     visible: modelData.kind === group.kind
                     name: modelData.name
                     subtitle: modelData.subtitle
-                    status: win.workbench.statuses[index]
-                    current: win.workbench.currentPage === index
-                    onClicked: win.workbench.currentPage = index
+                    kind: modelData.kind
+                    statusSource: modelData.statusSource
+                    current: win.currentPage === index
+                    onClicked: win.currentPage = index
                 }
             }
 
@@ -130,7 +130,7 @@ ApplicationWindow {
             id: stack
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: win.workbench.currentPage
+            currentIndex: win.currentPage
 
             Repeater {
                 model: win.workbench.pages

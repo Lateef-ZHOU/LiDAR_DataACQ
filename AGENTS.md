@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 最新公共页面（2026-10-21 用户定）：DevicePage/TaskPage 已合并为 UI/Workbench/WorkbenchPage.qml，旧文件删除。Workbench 的 Repeater 直接实例化 WorkbenchPage，pages 删除 page 地址并展开 props；每项保留 kind/name/subtitle 与 viewTemplate、sectionTemplates、logSource、mainMinWidth、mainMargin，页面全部常驻，最小宽度直接交给页面栈并按既有规则汇总到窗口。内部业务模板和计划加载机制保持；设备主区保持 480/0，任务保持 560/12。Workbench 直接交已有 Handle 或任务日志源，公共页面不再接收 device/charts。无 provider 的主区直接创建，有 provider 时只借用唯一 plan 给主区和 consumer；保留两种角色，不扩展通用接线框架。三个计划页、独立协程、业务模板和页面常驻寿命保持。
+- 最新公共页面（2026-10-21 用户定）：DevicePage/TaskPage 已合并为 UI/Workbench/WorkbenchPage.qml，旧文件删除。Workbench 的 Repeater 直接实例化 WorkbenchPage，pages 删除 page 地址并展开 props；每项保留 kind/name/subtitle、statusSource 与 viewTemplate、sectionTemplates、logSource、mainMinWidth、mainMargin；标签直接绑定设备/任务，删除 statuses、refresh 和额外 devices_ 名单，currentPage 仅由 QML 持有。设备只读 isOpen/isLocked/status 共用无参 statusChanged，无状态缓存，任务内部排队收尾保留。页面全部常驻，最小宽度直接交给页面栈并按既有规则汇总到窗口。内部业务模板和计划加载机制保持；设备主区保持 480/0，任务保持 560/12。Workbench 直接交已有 Handle 或任务日志源，公共页面不再接收 device/charts。无 provider 的主区直接创建，有 provider 时只借用唯一 plan 给主区和 consumer；保留两种角色，不扩展通用接线框架。三个计划页、独立协程、业务模板和页面常驻寿命保持。
 
 - 最新 UI 目录边界（2026-10-21 用户定）：公共基础控件/收缩分区归 `include/UI/Controls`，绘图库归 `include/UI/Chart`，创建描述归 `include/UI/QmlTemplate.h`。`UI/Workbench` 负责主窗口、WorkbenchPage 公共整页、Rail 侧栏和 LogSection 日志；官邸只交业务内容模板和日志信号，不引用侧栏或日志组件。WorkbenchPage 仅保留装配外壳；TaskBase 以 sectionTemplates() 统一提交设备选取、官邸计划、落盘、运行控制及顺序；对应业务 QML 在 Task，启动参数由运行分区组装。Task 专有 planRole 仅有 provider/consumer 两种标记，普通分区不标记，通用 QmlTemplate 不变。三个计划输入页、预览与独立协程保持。业务模板的资源地址、数据与生命周期不变，SoleOwner 保留。详情见协作约束、技术说明与维护操作。
 
