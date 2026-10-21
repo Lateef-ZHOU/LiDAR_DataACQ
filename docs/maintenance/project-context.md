@@ -14,7 +14,7 @@
 | `include/Device/Base` | 句柄、收集器、运行槽位、设备锁、协程寿命 |
 | `include/Device/Handle` | 真实与虚拟连接的收发和采样 |
 | `include/Device/GMB`、`DAQ` | 云台/采集卡族接口、具体型号、设置、页面、处理线程 |
-| `include/Task` | 任务族基、具体任务、计划、独立协程及业务 QML |
+| `include/Task` | 任务族基、设备选取/落盘/运行控制分区、具体计划与独立协程 |
 | `include/UI/QmlTemplate.h` | 业务交付 QML 地址和完整创建参数的值约定 |
 | `include/UI/Controls` | 业务可使用的基础输入、收缩分区、布局与主题 |
 | `include/UI/Chart` | 2D 场景图几何与文字、QRhi 高度面 |
@@ -36,7 +36,9 @@
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
-Task 目录持有业务计划视图和 BeamCompassItem；TaskPage.qml 公共外壳位于 UI/Workbench，由顶层装配侧栏与日志。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。三个官邸的 viewTemplate() 直接指定 TaskPlanView.qml，并传入 task 与各自的 pathStyle，不再保留三份 TaskView 薄壳。TaskPage 按 planTemplate() 创建计划页后，将其对象作为 plan 参数接给预览；官邸模板和 C++ 任务不保存此 QML 对象。计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 以只读 QObject 属性借出所选设备，QML 使用安装姿态值的 gimbalAngles() 换算云台角，按型号公开的行程上下限标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+Task 目录持有业务计划视图和 BeamCompassItem；TaskPage.qml 公共外壳位于 UI/Workbench，由顶层装配侧栏与日志。公共任务业务由 TaskBase 的 selectionTemplate()/saveTemplate()/runTemplate() 提供，对应 TaskSelectionSection.qml、TaskSaveSection.qml、TaskRunSection.qml，完整包含各分区的输入与动作；TaskPage 不再定义业务控件或读取任务字段。保存开关、目录、设备选取和时间设置仍由 TaskBase 持有；TaskRunSection 在点击开始时读取当前计划的世界角列表与高度角，调用 TaskBase.start，后者按既有规则合并设备、锁、时间和目录形成运行快照。停止也由运行分区调用任务。旧 SaveSection 与 TaskTimingFields 不恢复，波束计划页只负责具体任务的波束参数。
+
+三个官邸的 viewTemplate() 直接指定 TaskPlanView.qml，并传入 task 与各自的 pathStyle，不再保留三份 TaskView 薄壳。TaskPage 按 planTemplate() 创建计划页后，将同一个对象作为 plan 参数接给预览与运行分区；不索引计划字段、不缓存第二份参数，官邸模板和 C++ 任务不保存此 QML 对象。计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 以只读 QObject 属性借出所选设备，QML 使用安装姿态值的 gimbalAngles() 换算云台角，按型号公开的行程上下限标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
 启动入口 start(worldAzimuths, worldElevation) 按值接收 QML 输入，检查束数/有限值；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
 
@@ -193,7 +195,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除。三个角整体更新后发一次 mountingChanged(const WorldModel &)，携完整姿态，失败不发；非 QObject 的 GMBDeviceBase 以 protected 纯虚函数声明，GMBDevice 模板继承契约，三个具体云台以同名 Qt 信号 override，moc 提供实现。TaskPlanView.qml 与标定输入框直接使用通知载荷，不再回读设备。页面创建和用户输入改变时可经完整 mounting 属性取得初始/当前姿态，三个 mountAzimuth/mountElevation/mountRoll 读口已删。WorldModelQml 与模型同放在 GimbalModel.h，通过 QML_FOREIGN/QML_EXTENDED 为原有 WorldModel 注册三个只读角度和纯 gimbalAngles 换算，不增加数据成员；该头直接依赖 Qt Qml，原独立 WorldModelQml.h 已删除（2026-10-21 用户定）；旧设备 worldAngles 转交接口也已删除。DeviceBase 的通用 taskSettingChanged 已删除，速度保留各自属性通知，不再刷新计划预览。失败日志仍经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。
 
-设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务日志统一使用 TaskBase::logMessage；具体任务自己就是信号源，TaskPage.qml 把 task 直接交给 Rail → LogSection。设置、校验和运行共用该信号，不保留 C++ TaskPage 或 task.logSource 借出层，QML 只借用任务。
+设备日志的唯一信号源是本台现有 Handle。Device 各层用 protected const `logSource()` 直接发射它的 `logMessage(QString)`，网卡设置日志接到同一个 Handle；DeviceBase 不定义日志信号，没有 logRequested、自身转发或 Handle→Device 中继。DeviceBase 的只读 QObject 属性 `logSource` 借出 Handle，DevicePage 把 `device.logSource` 交给 Rail → LogSection，QML 每页只接一个来源。任务日志统一使用 TaskBase::logMessage；具体任务自己就是信号源，Workbench 把具体任务作为 logSource 参数交给 TaskPage.qml，再原样交给 Rail → LogSection。设置、校验和运行共用该信号，不保留 C++ TaskPage 或 task.logSource 借出层，QML 只借用任务。
 
 Handle 继承 QThread，但对象本身仍在 GUI 线程创建并归属该线程，run 才在工作线程执行。型号解码与 Handle 可从工作线程直接发射消息；Qt 6.11.2 的 QML 信号通知机制将处理自动送回对象所属线程。线程归属不移动，收包线程与回调先退出、设备再清理的预析构协议仍必须遵守。对应事实见 [Qt 6.11.2 QQmlData::signalEmitted](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/qml/qml/qqmlengine.cpp#L268-L317)；测试观察 QML 函数实际执行线程，不再约束 C++ 信号发射线程。
 

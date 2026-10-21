@@ -63,8 +63,11 @@ void checkLogging(QQmlEngine &engine, Check check)
     // 任务操作与页面设置都直接发 TaskBase 信号；真实任务页只监听这个对象。
     QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
-        {{"task", QVariant::fromValue(&task)}, {"viewTemplate", task.viewTemplate().toVariantMap()},
-         {"planTemplate", task.planTemplate().toVariantMap()}}));
+        {{"logSource", QVariant::fromValue(&task)}, {"viewTemplate", task.viewTemplate().toVariantMap()},
+         {"planTemplate", task.planTemplate().toVariantMap()},
+         {"selectionTemplate", task.selectionTemplate().toVariantMap()},
+         {"saveTemplate", task.saveTemplate().toVariantMap()},
+         {"runTemplate", task.runTemplate().toVariantMap()}}));
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();

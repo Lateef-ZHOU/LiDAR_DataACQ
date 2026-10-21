@@ -64,9 +64,12 @@ public:
                 {QStringLiteral("subtitle"), task.subtitle()},
                 {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
                 {QStringLiteral("props"),
-                 QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&task))},
+                 QVariantMap{{QStringLiteral("logSource"), QVariant::fromValue(static_cast<QObject *>(&task))},
                              {QStringLiteral("viewTemplate"), task.viewTemplate().toVariantMap()},
-                             {QStringLiteral("planTemplate"), task.planTemplate().toVariantMap()}}}};
+                             {QStringLiteral("planTemplate"), task.planTemplate().toVariantMap()},
+                             {QStringLiteral("selectionTemplate"), task.selectionTemplate().toVariantMap()},
+                             {QStringLiteral("saveTemplate"), task.saveTemplate().toVariantMap()},
+                             {QStringLiteral("runTemplate"), task.runTemplate().toVariantMap()}}}};
             connect(&task, &TaskBase::runChanged, this, &Workbench::refresh);
         }
 

@@ -381,3 +381,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 首次 main-build.log 留有两条指向旧 shader 路径的 MSB8064 依赖提示；新工程和 shader depfile 已使用新路径，重新配置并清理整编后消失，未修改警告策略。未连接真实硬件，未改业务数据、协议或对象销毁顺序。
 - 设备专项重新配置/构建通过，device_lifecycle 11.82 秒、task_sequences 55.36 秒通过；本轮未改流钩子或概念约束，未重复负向编译及数据算法专项。
 - 独立 rhi-spectrum 从新目录重新配置/构建，450×200 的 Direct3D11 自测 114/114 通过，构建零编译警告；共享头、QML 与 shader 路径均由真实程序验证，未重复全部网格规格的性能测试。
+
+
+2026-10-21 任务业务分区收回 Task（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-business-sections-2026-10-21/`。
+
+- 纠正上一轮整页搬迁时的业务越界：TaskBase 提供 selectionTemplate()/saveTemplate()/runTemplate()，对应 Task 下的设备选取、落盘与运行控制 QML；输入、事件与启动参数组装随业务收回。UI/Workbench/TaskPage 只加载模板、装配侧栏/日志，并将同一计划对象借给预览与运行分区；日志直接监听任务，不增加中继或数据副本。
+- source-audit.json 确认三个计划页和三个具体任务头与改动前逐字一致，顶层任务页不再读取业务字段或调用任务动作，Task 不引用工作台组件。46 个 QML 名称唯一，新分区经既有 CMake 自动收集，不新增构建特例。
+- 主程序 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 无错误，仍为原有 3 条提示；8 秒离屏存活且 stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 **352/352**，构建零编译警告、运行 stderr 仅 PASS。新增检查覆盖真实选择/保存/时间输入写入、页面设置独立、分区顺序与无重叠、预览和运行共享同一 plan、开始时读取最新计划并拒绝非有限角度，以及实际停止按钮取消协程并放锁。原有图表、日志和页面寿命回归保持通过，三张任务页截图已核对。
+- 设备专项重配/构建零警告，device_lifecycle 11.79 秒、task_sequences 55.40 秒通过。未连接真实硬件；未改协议、Collector、worker、文件格式、流钩子或绘图器，本轮未重复对应数据算法、负向编译及独立曲面专项。

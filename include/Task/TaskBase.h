@@ -55,10 +55,27 @@ public:
 
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
-    // 官邸交页面与创建参数；预览所需的 plan 对象由 TaskPage 创建计划页后接入。
+    // 官邸交主区与计划模板；装配层创建 plan 后，同一对象借给预览和族层运行分区。
     [[nodiscard]] virtual QmlTemplate viewTemplate() = 0;
     [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     [[nodiscard]] virtual int beamCount() const noexcept = 0;
+
+    // 公共任务业务由族层提供，顶层只加载地址和创建参数，不编写字段或动作。
+    [[nodiscard]] QmlTemplate selectionTemplate()
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")),
+                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
+    [[nodiscard]] QmlTemplate saveTemplate()
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")),
+                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
+    [[nodiscard]] QmlTemplate runTemplate()
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")),
+                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
 
     void addGimbal(GMBDeviceBase &gmb)
     {
