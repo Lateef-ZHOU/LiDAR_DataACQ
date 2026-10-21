@@ -11,7 +11,7 @@
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
-#include "Device/Base/RxTimeQml.h"
+#include "Device/Base/RxTime.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
 
 // ============================================================

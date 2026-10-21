@@ -24,7 +24,7 @@
 
 ## 云台到料时刻边界已收紧（2026-10-20 用户定）
 
-onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML 只转交原始值；角度绘图器自身负责转 double 横轴数据，旧 double 时间入口已删除。Qt/QML 类型登记独立于标准库别名，不提供单位转换口。验证覆盖排队后源变量失效、GUI 线程发布、QML 精确保存原时刻及真实图表接线；结果见维护操作。
+onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML 只转交原始值；角度绘图器自身负责转 double 横轴数据，旧 double 时间入口已删除。Qt/QML 类型登记与标准库别名同放 RxTime.h，不提供单位转换口；独立 RxTimeQml.h 已删除（2026-10-21 用户定）。验证覆盖排队后源变量失效、GUI 线程发布、QML 精确保存原时刻及真实图表接线；结果见维护操作。
 
 ## 风廓线整帧存储统一（2026-10-21 用户定）
 

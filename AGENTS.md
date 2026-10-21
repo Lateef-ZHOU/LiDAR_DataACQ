@@ -14,7 +14,7 @@
 
 - 最新风廓线存储（2026-10-21 用户定）：`VerticalWindProfileUnit` 按值保存 RxTime、起始高度、层间距和 `vector<LinAlg::Vec3>`（ENU）；删除 WindLayer 和逐层高度/风速/风向。高度等间隔，帧按索引算高度、按高度直接定位并插值向量；单点仍保留正层间距，空/非法网格不可采样。定长环、绘图/保存/虚拟采样继续共享 const 整帧；反演直接存 ENU，风羽从水平分量画图，风文件在保存边界转换原字段。虚拟源与真值图共享固定网格帧，源历史的探测器参数按值存；查询只短暂锁住窗口复制。阻塞采样和角度历史仍搁置，latestWorld_ 未改。入口见 tests/wind-profile/、技术说明与待办。
 
-- 最新时间边界（2026-10-20 用户定）：云台 onStream、主线程投递和 anglesReady 全程按值传 RxTime，QML 原样转交；仅 AngleChartItem::append 内部转横轴 double 秒。RxTimeQml 只登记原类型，不增加字段或转换口；设备不再暴露绘图的时间表示。
+- 最新时间边界（2026-10-20 用户定）：云台 onStream、主线程投递和 anglesReady 全程按值传 RxTime，QML 原样转交；仅 AngleChartItem::append 内部转横轴 double 秒。RxTimeQml 只登记原类型，不增加字段或转换口；2026-10-21 按用户要求合入 RxTime.h，删除独立注册文件，该头直接依赖 Qt Qml。设备不再暴露绘图的时间表示。
 
 - 最新绘图装配整理（2026-10-20 用户定）：官邸用 chartTemplate() 交出 QML 地址和完整创建参数，顶层统一装配；GMB 族层已删除 angleConfiguration_、配置读口及对应构造参数。三个云台直接从各自常量生成角度图规格，采集卡也随模板交入谱图/风图/真值图规格，删除设备上的绘图配置 Q_PROPERTY。共享 QML 只消费参数和数据信号，配置不再反摸设备；详见绘图说明与维护操作。
 

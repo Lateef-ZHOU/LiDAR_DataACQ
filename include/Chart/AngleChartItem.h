@@ -16,7 +16,7 @@
 
 #include "Chart/Base/ChartTicks.h"
 #include "Chart/Base/SeriesChart.h"
-#include "Device/Base/RxTimeQml.h"
+#include "Device/Base/RxTime.h"
 
 // ============================================================
 // AngleChartItem.h —— 云台角度图（横轴时间 / 纵轴角度）

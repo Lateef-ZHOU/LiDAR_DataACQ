@@ -146,7 +146,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 | 虚拟场景/帧的生成时刻 | 虚拟传感器的到料盖章、真值列时间；不是绘图自行取当前时间 |
 | 日志墙钟 | LogSection.qml 收到消息时生成，与数据时刻独立 |
 
-2026-10-20 用户定：RxTime 是 system_clock::time_point 值，按值复制保留已取定的到料时刻。云台 onStream → 主线程 publishPose → anglesReady → QML 全程传 RxTime；由 AngleChartItem::append 在内部转横轴 double 秒。Qt/QML 原类型登记单独放在 Device/Base/RxTimeQml.h，无字段、无转换接口，QML 持有的原值不经 Date 或秒数中转。排队不重取 now，不引用收包栈变量。
+2026-10-20 用户定：RxTime 是 system_clock::time_point 值，按值复制保留已取定的到料时刻。云台 onStream → 主线程 publishPose → anglesReady → QML 全程传 RxTime；由 AngleChartItem::append 在内部转横轴 double 秒。Qt/QML 原类型登记与别名同放在 Device/Base/RxTime.h，删除独立 RxTimeQml.h（2026-10-21 用户定）；该头直接依赖 Qt Qml，注册无字段、无转换接口，QML 持有的原值不经 Date 或秒数中转。排队不重取 now，不引用收包栈变量。
 
 DAQCollector 同样保留原始 RxTime，风廓线帧携带它跨线程传递。只有 AcqSaver 将其转换为本机日历时间用于文件名和 Date，避免与会话目录差 8 小时；风羽图自行转横轴秒数。绘图和保存不另取“现在”代替数据时间；QTimer 是驱动机制，不是新的时间语义。
 

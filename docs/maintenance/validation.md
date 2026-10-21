@@ -349,3 +349,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - WorldModelQml 原类体完整移入 GimbalModel.h，保留值类型登记、三个只读角度与 gimbalAngles，删除独立头与设备引用。模型头直接依赖 Qt Qml；主程序和在线探针的注册头搜索路径、Collector/风廓线测试的依赖同步更新。生成的 qmltypes 指向 GimbalModel.h，无重复注册。
 - Release 清理整编 /W4 零编译警告，71 个单头 /W3 零诊断；qmllint 保持原有 3 条基线。8 秒离屏存活，stderr SHA-256 与基线一致。配置阶段报告 Qt6QmlAssetDownloaderPrivate 缺少 Qt6TaskTree，本轮未处理该安装依赖提示；生成、编译、链接和运行均成功。
 - wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.22 秒、device_lifecycle 11.98 秒、task_sequences 55.50 秒全部通过。Direct3D11 在线 310/310，探针构建零编译警告、stderr 仅 PASS；涵盖三个云台的标定载荷、只读角度、非零安装姿态下的世界角定位、任务计划预览及实际页面装配。无换算行为变更，未连接真实硬件。
+
+2026-10-21 RxTime 登记与类型定义同文件（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/rx-time-qml-merge-2026-10-21/`。
+
+- 将 Q_DECLARE_METATYPE(RxTime) 与 RxTimeQml 原注册体合入 RxTime.h，删除独立 RxTimeQml.h；GMBDevice 和 AngleChartItem 直接包含类型定义头。RxTime 仍为 system_clock::time_point，不加字段、转换口或中间存储；声明与登记同处的头直接依赖 Qt Qml，落盘测试构建依赖随之对齐。生成的 qmltypes/注册代码指向 RxTime.h，旧头引用全部清除。
+- Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 保持原有 3 条基线；8 秒离屏存活，stderr SHA-256 与基线一致。配置阶段仍有 Qt6QmlAssetDownloaderPrivate 缺少 Qt6TaskTree 的提示，生成、编译、链接和运行成功，本轮未改安装环境。
+- wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.21 秒、device_lifecycle 11.98 秒、task_sequences 55.44 秒全部通过。Direct3D11 在线 310/310，构建零编译警告、stderr 仅 PASS；实际验证 GUI 队列保留已取定时刻、QML 保留 RxTime 原类型和微秒以下原生刻度，以及角度绘图器仍仅接收 RxTime。未连接真实硬件。

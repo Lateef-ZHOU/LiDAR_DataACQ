@@ -1,14 +1,13 @@
 #pragma once
 #include <chrono>
+#include <QMetaType>
+#include <QtQml/qqmlregistration.h>
 
 // ============================================================
-// RxTime.h — **到料时刻**这一个词，单独成叶子头。
-// 住这里而不是 HandleBase.h：它同时是 Handle 层（onRX 交出）与 Collector 层（onFeed 收下）
-// 的词汇，而两层**互为兄弟、互不依赖**——HandleBase 拖着 QObject/QThread/QSemaphore，
-// RunBase 刻意只拉标准库 + QByteArray/QList、不碰 QObject。让任一方去 include 另一方，都是为一个类型别名背一整层
-// 的重量。
+// RxTime.h — Handle、Collector 与显示层共用的**到料时刻**及 Qt/QML 类型登记。
+// 类型别名与登记放在同一处，不依赖设备或绘图器的实现。
 //
-// 本文件只定义业务时刻，不提供转换；图表内部转横轴秒数，AcqSaver 内部转本机日历时间。
+// 不提供单位转换；图表内部转横轴秒数，AcqSaver 内部转本机日历时间。
 // ============================================================
 // RxTime — **到料时刻**：这一口字节在链路上被观测到的时间。
 // **必须是墙钟**（system_clock），不能用 steady_clock：pcap 交的 `pkthdr->ts` 是内核在收包
@@ -21,3 +20,13 @@
 // 判据：**每一份观测的时刻 = 事件时刻 + 某个正延迟，既然都只会偏晚，那就取链路上最靠前
 // 的那一份**。网口的最靠前 = 网卡驱动盖的章；串口的最靠前 = 帧首字节那块料的到料时刻。
 using RxTime = std::chrono::system_clock::time_point;
+
+Q_DECLARE_METATYPE(RxTime)
+
+// QML 只持有和转交原始时刻，不暴露单位换算；RxTime 本身仍是标准库值类型。
+struct RxTimeQml
+{
+    Q_GADGET
+    QML_FOREIGN(RxTime)
+    QML_ANONYMOUS
+};
