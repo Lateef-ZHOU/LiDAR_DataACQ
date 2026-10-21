@@ -83,3 +83,6 @@
 
 
 2026-10-21 等间隔 ENU 回归：在线 **310 项全部通过**，最终构建零警告、stderr 仅 PASS。真实风和虚拟真值均使用 RxTime＋起始高度＋正层间距＋ENU 向量列表，删除 WindLayer。新增直接检查生产风羽图元的四向来风、垂直分量不改变水平风羽以及单层静风/缺测区分；原有 worker → QML 整帧共享和实际像素检查保持。两张风羽截图已查看，证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-enu-grid-2026-10-21/sim-surface/`。网格/插值与保存专项另见 tests/wind-profile，未连接硬件。
+
+
+2026-10-21 QML 模板统一回归：Direct3D11 在线 **333 项全部通过**，最终探针构建零编译警告、stderr 仅 PASS。新增检查覆盖七台设备分区模板完整转交、四个网口页直接借用各自 net 且保持 C++ 所有权、实际端口输入写入与设备通知回读，以及三个任务预览持有本页创建的 plan、实际罗盘使用官邸指定的路径样式。原有计划编辑/安装标定联动、三种任务开始停止、隐藏图表及页面析构检查均通过，已查看三页截图。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-template-assembly-2026-10-21/`，最终构建为 online-final-build.log；首次构建的测试变量遮蔽 C4456 已修正，未将其计入零警告结果。未连接真实硬件。

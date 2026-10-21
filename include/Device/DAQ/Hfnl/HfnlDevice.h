@@ -32,11 +32,10 @@
 class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
 {
     Q_OBJECT
-    // ── QML 面：连接参数 / 采集设置 / 六张图交给自己那三份 .qml ──
-    // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership。
+    // ── QML 面：连接、控制与绘图区按官邸模板装配 ──
+    // 设备设置通过属性读写；连接参数对象由页面模板借出，仍由本设备持有。
     // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    Q_PROPERTY(QObject *net READ netCard CONSTANT)
     // 累积时间：普通属性 + 一对 CONSTANT 边界（族口 accumMin / accumMax），界面用 IntField.qml。
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
@@ -76,7 +75,7 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
-    [[nodiscard]] ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         const auto homPlotConfiguration = chartSpecification(
             HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
@@ -91,7 +90,6 @@ public:
     }
 
     // ── QML 的读口 ──
-    [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] int accumMin() const noexcept override { return HfnlConfig::accumMin; }
     [[nodiscard]] int accumMax() const noexcept override { return HfnlConfig::accumMax; }
     // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
@@ -150,13 +148,15 @@ private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
     [[nodiscard]] QString displayName() const override { return QStringLiteral("国实采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP · HOM|CDL"); }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlConnection.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
+                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override
+    [[nodiscard]] QmlTemplate controlTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlControl.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。

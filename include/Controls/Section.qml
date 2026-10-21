@@ -1,6 +1,6 @@
 // Section —— 右栏的一块可折叠分区：官邸的分区、任务页的分区、落盘、日志都以它为根。
 //
-// 标题长在 QML 自己身上（官邸那几份 C++ 只交一个 URL，见 DeviceBase::sectionUrls）。点标题行收起或展开，
+// 标题长在 QML 自己身上（各层提供组件地址和创建参数，见 DeviceBase::sectionTemplates）。点标题行收起或展开，
 // 收起时标题行留着——看得见"这里有东西"。本件是纯壳：不认识设备——要注入什么由用的那份 QML 自己声明 required。
 import QtQuick
 import QtQuick.Controls

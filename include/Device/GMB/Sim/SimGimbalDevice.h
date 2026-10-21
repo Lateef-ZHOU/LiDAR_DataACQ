@@ -36,7 +36,7 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
-    [[nodiscard]] ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
@@ -149,13 +149,15 @@ private:
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalConnection.qml")); // 只有连接 / 断开；精简分支交空不装
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalConnection.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override
+    [[nodiscard]] QmlTemplate controlTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalControl.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     double panSpeed_ = SimGimbalConfig::panSpeedDefault;

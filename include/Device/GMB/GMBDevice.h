@@ -220,7 +220,7 @@ private:
 //    `setMounting` 住族基、非虚），以及常态灶 `onStream`（画角度图、交回喂斗的位形）。这些是
 //    **族级管线与机制层词汇，官邸本不该认识**。
 //    官邸的可变点：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
-//    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发）、`connectionQml` / `controlQml`（两块分区）。
+//    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发）、`connectionTemplate` / `controlTemplate`（两块分区）。
 // 族口借出公共位形读口；具体型号运行类型在 begin 验型后保持到完成。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
 class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
@@ -273,19 +273,17 @@ public:
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // 分区是**族三块**：
-    //   · 设备连接   —— 官邸给 URL（串口 / 网口，形制各异）
-    //   · **状态与定位** —— 族层那一份，两台云台一字不差：实时角度 + 安装标定 + 前往云台系 +
-    //     前往世界系 + 立即停止。**凡是每台云台都有的，都收在这里**（于是每台都自动有"前往世界角"）。
-    //   · 设备控制   —— 官邸给 URL，只有**这台特有的**动作。
-    //   官邸交**空 URL** 的那块不装：精简分支的虚拟云台打开即连接、不装「设备连接」分区（主线上它有，只有连接 / 断开）。
-    [[nodiscard]] QList<QUrl> sectionUrls() final
+    // 族层决定分区顺序：官邸连接模板、公共状态与定位、官邸控制模板。
+    // 每块都自带创建参数；空地址表示不装该分区。
+    [[nodiscard]] QList<QmlTemplate> sectionTemplates() final
     {
-        QList<QUrl> urls;
-        for (const QUrl &u : {connectionQml(), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")), controlQml()})
-            if (!u.isEmpty())
-                urls.push_back(u);
-        return urls;
+        const QmlTemplate positioning{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
+                                      {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
+        QList<QmlTemplate> sections;
+        for (const auto &section : {connectionTemplate(), positioning, controlTemplate()})
+            if (!section.source.isEmpty())
+                sections.push_back(section);
+        return sections;
     }
 
     // 安装初值直接借用族基的 mounting()，变化信号携完整 WorldModel。
@@ -348,10 +346,9 @@ private:
     [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
     [[nodiscard]] virtual bool issueStop() = 0;
 
-    // [主] 设备页的两个可变点（官邸填）：设备连接、设备控制两块分区，各交自己那份 .qml 的 URL。
-    // 状态展示、安装标定、两组前往、停止都是族级的，本层自己交（见 sectionUrls 里的 GimbalSection.qml）。
-    [[nodiscard]] virtual QUrl connectionQml() const = 0;
-    [[nodiscard]] virtual QUrl controlQml() const = 0;
+    // [主] 官邸交连接、控制分区的完整模板；公共状态与定位由本族提供。
+    [[nodiscard]] virtual QmlTemplate connectionTemplate() = 0;
+    [[nodiscard]] virtual QmlTemplate controlTemplate() = 0;
 
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。

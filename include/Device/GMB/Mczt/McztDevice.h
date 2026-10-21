@@ -43,10 +43,8 @@
 class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
 {
     Q_OBJECT
-    // ── QML 面：交给自己那两份 .qml（见 Mczt*.qml）──
-    // 一律 Q_PROPERTY 不用 Q_INVOKABLE 读口：QML 对"属性读回的 QObject*"默认 CppOwnership，
-    // 而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
-    Q_PROPERTY(QObject *net READ netCard CONSTANT) // 连接参数（网卡 / 两端 IPv4 / 端口）
+    // ── QML 面：型号控制页读写设置，共享连接页从模板借用 net ──
+    // 页面不拥有设备或连接参数对象；它们保持 C++ 所有权。
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
     // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；松手才提交
@@ -69,7 +67,7 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
-    [[nodiscard]] ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
@@ -96,7 +94,6 @@ public:
     // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
 
-    [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
     [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
     [[nodiscard]] static double speedStep() { return McztConfig::speedStep; }
@@ -209,7 +206,7 @@ private:
     quint16 status_ = 0; // [仅 worker] 上一帧的 BIT 状态字（只为判变化）
 
     // ════════════════════════════════════════════════════════════════════════════
-    // 设备页：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
+    // 设备页：族层规定分区，本官邸交组件地址和完整创建参数。
     //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
     //   · 设备控制 —— 两个速度、水平扇扫 / 俯仰扇扫 / 水平循环、停止。
     //     （前往云台角 / 前往世界角 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
@@ -262,13 +259,15 @@ private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
     [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP"); }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztConnection.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
+                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override
+    [[nodiscard]] QmlTemplate controlTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztControl.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：

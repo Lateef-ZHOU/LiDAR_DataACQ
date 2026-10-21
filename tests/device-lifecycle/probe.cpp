@@ -128,8 +128,8 @@ class MissingStream : public Device<ProbeHandle, ProbeCollector>
     void onCompleted(const std::shared_ptr<const ProbeCollector> &) override {}
 public:
     MissingStream() { static_assert(!DeviceLifecycleLayer<MissingStream, decltype(&MissingStream::PreDestruction)>); }
-    QList<QUrl> sectionUrls() override { return {}; }
-    ChartTemplate chartTemplate() override { return {}; }
+    QList<QmlTemplate> sectionTemplates() override { return {}; }
+    QmlTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 };
@@ -177,7 +177,7 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     using GMBDevice::GMBDevice;
-    ChartTemplate chartTemplate() override { return {}; }
+    QmlTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
@@ -186,8 +186,8 @@ private:
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
     bool issueGoTo(const PanTiltModel &) override { return false; }
     bool issueStop() override { return false; }
-    QUrl connectionQml() const override { return {}; }
-    QUrl controlQml() const override { return {}; }
+    QmlTemplate connectionTemplate() override { return {}; }
+    QmlTemplate controlTemplate() override { return {}; }
     void anglesReady(RxTime, double, double, double, double) override {}
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -274,7 +274,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    ChartTemplate chartTemplate() override { return {}; }
+    QmlTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 private:
@@ -287,8 +287,8 @@ private:
         DAQDevice::PreDestruction();
     }
     std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
-    QUrl connectionQml() const override { return {}; }
-    QUrl controlQml() const override { return {}; }
+    QmlTemplate connectionTemplate() override { return {}; }
+    QmlTemplate controlTemplate() override { return {}; }
     const std::shared_ptr<WorkerState> state_;
 };
 
@@ -589,7 +589,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { ++prepares; return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    ChartTemplate chartTemplate() override { return {}; }
+    QmlTemplate chartTemplate() override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 Q_SIGNALS:
@@ -603,8 +603,8 @@ private:
     }
     std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
     { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context)); }
-    QUrl connectionQml() const override { return {}; }
-    QUrl controlQml() const override { return {}; }
+    QmlTemplate connectionTemplate() override { return {}; }
+    QmlTemplate controlTemplate() override { return {}; }
 };
 
 void queuedCompletionDestruction()

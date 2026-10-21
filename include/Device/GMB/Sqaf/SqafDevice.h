@@ -72,7 +72,7 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
-    [[nodiscard]] ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
@@ -247,7 +247,7 @@ private:
     std::optional<double> echoTilt_;
 
     // ════════════════════════════════════════════════════════════════════════════
-    // 设备页：族层 sectionUrls 要两块分区，本类各交一份 .qml 的 URL。
+    // 设备页：族层规定分区，本官邸交组件地址和完整创建参数。
     //   · 设备连接 —— 串口参数 + 连接 / 断开；
     //   · 设备控制 —— 两个速度、九宫格点动、云台指令（预置位 / 自检 / 回传 / 查询）。
     //     （前往云台角 / 前往世界角 / 停止 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
@@ -307,16 +307,18 @@ public Q_SLOTS:
 
 private:
     // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
-    // 布局个性化下放到 QML；C++ 这头只交身份，顶层 Repeater + Loader 摆，仍然不认识型号。
+    // 布局由 QML 负责；本官邸交地址和创建参数，顶层 Repeater + Loader 原样装配。
     [[nodiscard]] QString displayName() const override { return QStringLiteral("视强云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafConnection.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafConnection.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override
+    [[nodiscard]] QmlTemplate controlTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。

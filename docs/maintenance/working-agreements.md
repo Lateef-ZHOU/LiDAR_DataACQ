@@ -85,7 +85,9 @@
 
 ## QML 编写
 
-2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本；其他 QML 薄壳暂不调整。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。
+2026-10-21 用户定：页面统一以 QmlTemplate（QUrl source、QVariantMap properties）交付，具体设备/任务提供页面地址和创建参数；族层只组织公共分区与顺序，Workbench/DevicePage 原样装配，不按型号补参数。设备用 chartTemplate()/sectionTemplates()，任务用 viewTemplate()/planTemplate()。唯一运行时装配参数是 TaskPage 创建计划页后接给预览的 plan；不将它回传或缓存到 C++，不改三个独立计划输入页和协程。网口 PcapCard 自带完整 Section，官邸直接注入 net，不经 device.net 反查。删除六个只设样式或转交 net 的 QML 薄壳、旧 URL 接口和 net 读口。模板只借用业务 QObject，QML 页面仍先于业务对象销毁。
+
+2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。
 

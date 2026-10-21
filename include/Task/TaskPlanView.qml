@@ -1,4 +1,4 @@
-// 三种波束任务共用的预览与进度布局；路径画法由官邸页面选择。
+// 三种波束任务共用的预览与进度布局；路径画法由官邸模板的创建参数指定。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls

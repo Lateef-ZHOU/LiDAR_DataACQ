@@ -4,7 +4,7 @@
 //
 // **本页不认识型号，也不认识族**：
 // 右栏是一串（族层定套数、官邸填内容），绘图区是一份（官邸自己摆，它才知道有几张、各叫什么名）。
-// 绘图区的页面和创建参数由官邸完整提供；本页只装配，右栏分区另注入 device。
+// 绘图区与右栏分区都携带完整创建参数；本页按模板装配。
 // 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
 // 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
 pragma ComponentBehavior: Bound
@@ -15,8 +15,8 @@ Item {
     id: page
 
     // ── 宿主（Workbench.qml 的页 Loader）在创建时注入的三样 ──
-    required property var device      // DeviceBase*：分区的 QML 按名读它的属性、调它的槽
-    required property var sectionUrls // list<url>：右栏分区
+    required property var device      // 日志源所属设备
+    required property var sectionTemplates // 右栏分区的 source / properties
     required property var charts      // 官邸提供的 source / properties
 
     // ── 本页的最小宽度：绘图区 + 分隔线 + 右栏，三者相加 ────────────────────────────
@@ -49,12 +49,12 @@ Item {
             logSource: page.device.logSource
 
             Repeater {
-                model: page.sectionUrls
+                model: page.sectionTemplates
                 delegate: Loader {
-                    required property url modelData
+                    required property var modelData
                     Layout.fillWidth: true
                     // required property 只能这么注入：先给初值再加载
-                    Component.onCompleted: setSource(modelData, { "device": page.device })
+                    Component.onCompleted: setSource(modelData.source, modelData.properties)
                 }
             }
         }

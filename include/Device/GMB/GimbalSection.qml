@@ -1,4 +1,4 @@
-// GimbalSection —— 云台族的统一分区「状态与定位」，由族层供给（GMBDevice::sectionUrls）。
+// GimbalSection —— 云台族的统一分区「状态与定位」，由族层供给（GMBDevice::sectionTemplates）。
 //
 // **凡是每台云台都有的，都收在这里**（用户定）：
 //   实时角度读数 + 安装标定 + 前往云台系 + 前往世界系 + 立即停止。

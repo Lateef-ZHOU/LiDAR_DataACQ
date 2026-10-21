@@ -1,6 +1,6 @@
 # 项目技术说明
 
-这是按当前职责与数据流组织的接手说明。更新至 2026-10-20；迁移起点为 master `8fe18e7`，不是当前实现版本。用户已定的行为与代码核查结果放在一起；尚未决定的功能只在 [待办](backlog.md) 中记录。数值常量、协议字段和算法实现以对应源码为准。
+这是按当前职责与数据流组织的接手说明。更新至 2026-10-21；迁移起点为 master `8fe18e7`，不是当前实现版本。用户已定的行为与代码核查结果放在一起；尚未决定的功能只在 [待办](backlog.md) 中记录。数值常量、协议字段和算法实现以对应源码为准。
 
 ## 程序与目录
 
@@ -24,13 +24,13 @@
 
 ### 任务页与任务对象
 
-2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自提供保存世界角输入的 QML 页面、实现一个独立 run 协程，并通过 viewQml()/planQml() 交出主区与计划区。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。Workbench 以 TaskBase 接口登记三个任务，不判断任务类型。
+2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自提供保存世界角输入的 QML 页面、实现一个独立 run 协程，并通过 viewTemplate()/planTemplate() 交出主区与计划区的 QML 地址及创建参数。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。Workbench 以 TaskBase 接口登记三个任务，不判断任务类型。
 
 任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 监听设备状态并排队确认协程已结束；Workbench 只读取各对象生成标签状态表。成员逆序先拆 QML，再拆三个任务，最后拆设备；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
-Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。官邸 View 复用 TaskPlanView；计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 以只读 QObject 属性借出所选设备，QML 使用安装姿态值的 gimbalAngles() 换算云台角，按型号公开的行程上下限标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
+Task 目录持有公共 TaskPage.qml 外壳、计划视图和 BeamCompassItem。落盘分区直接写在 TaskPage.qml，保存开关与目录仍由 TaskBase 持有；只服务于该页面的 SaveSection.qml 已删除。停稳等待、累积时间及设置生效提示直接写在 TaskPage.qml 的运行控制区；TaskTimingFields 已删除，波束计划页只负责具体任务的波束参数。三个官邸的 viewTemplate() 直接指定 TaskPlanView.qml，并传入 task 与各自的 pathStyle，不再保留三份 TaskView 薄壳。TaskPage 按 planTemplate() 创建计划页后，将其对象作为 plan 参数接给预览；官邸模板和 C++ 任务不保存此 QML 对象。计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 以只读 QObject 属性借出所选设备，QML 使用安装姿态值的 gimbalAngles() 换算云台角，按型号公开的行程上下限标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
 启动入口 start(worldAzimuths, worldElevation) 按值接收 QML 输入，检查束数/有限值；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
 
@@ -206,7 +206,8 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 - worker 的谱信号、RadialWind/GaussFit、AcqSaver 及新谱文件统一 double，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议和反演公式保持，文件格式见上方“谱与风”。
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
-- 官邸模板（2026-10-20 用户定）：DeviceBase 只声明 ChartTemplate（source、properties）契约，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，DevicePage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
+- 官邸模板（2026-10-20/21 用户定）：绘图、设备分区与任务页面共用 Controls/QmlTemplate.h 中的值结构（source、properties），不另加工厂继承或配置缓存。DeviceBase 声明 chartTemplate()/sectionTemplates()，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，DevicePage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
+- 设备分区（2026-10-21 用户定）：族层组织 connectionTemplate()/controlTemplate() 及公共分区，每块自带创建参数，DevicePage 按列表原样加载。GMB 族层为公共 GimbalSection 注入 device；官邸为型号控制页注入 device，为网口 PcapCard 注入自己的 net。PcapCard 已是带标题和折叠的完整 Section，三份 Connection 薄壳与设备 net/netCard 读口删除。业务对象由 C++ 原所有者持有，页面只借用，Workbench 的 engine 仍先于任务与设备析构。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
 - worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换。绘图按起始高度与层间距计算高度，以 hypot(u,v) 控制羽毛/颜色，以水平分量归一化确定杆朝向，垂直分量不参与水平风速。云台 anglesReady 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 publishTruth() 补发同一只读帧。

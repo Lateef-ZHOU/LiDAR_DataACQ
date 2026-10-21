@@ -361,3 +361,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - VerticalWindProfilePtr 的元类型声明与 VerticalWindProfileQml 原注册体合入 VerticalWindProfile.h，删除独立注册头，七处调用方直接包含数据定义头。主程序及在线探针增加该目录的注册头搜索路径，生成的 qmltypes/注册代码正确指向 VerticalWindProfile.h；不增加状态、数据拷贝或转换接口。其他 QML 文件未改，六份薄壳的暂缓范围已写入待办。
 - Release 清理整编 /W4 零编译警告；69 个单头 /W3 零诊断；qmllint 保持原有 3 条基线；8 秒离屏存活，stderr SHA-256 与基线一致。
 - wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.23 秒、device_lifecycle 12.02 秒、task_sequences 55.40 秒全部通过。Direct3D11 在线 310/310，构建零编译警告、stderr 仅 PASS；包含实际五路 worker 风廓线产物、QML 原帧/数组共享与原始时刻保留，以及风羽、真值图、隐藏恢复和任务页面接线。未连接真实硬件。
+
+
+2026-10-21 QML 创建模板统一与六份薄壳清理（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-template-assembly-2026-10-21/`。
+
+- 绘图、设备分区与任务主区/计划区统一使用 QmlTemplate（source、properties）。族层组织公共分区及顺序，官邸提供页面和创建参数，Workbench/DevicePage 原样装配。TaskPage 创建计划输入页后才将 plan 接给预览；三个计划输入文件和三个 run 函数体与改动前逐项比对未变。六份薄壳已删除，旧 URL 接口和 net/netCard 读口已清除；生成的 qmldir 不再包含六个旧类型，审计结果见 source-audit.json。
+- 主程序 Release 清理整编及最终增量 /W4 零编译警告；70 个单头 /W3 零诊断。最终 qmllint 与原有 3 条提示一致；最终 8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- device_lifecycle 11.84 秒、task_sequences 55.54 秒均通过；两个负向编译检查分别因缺少 onStream / decodeStream 出现对应 C2259，没有被模板接口缺失掩盖原约束。本轮未修改 Collector/worker/算法/文件格式，未重复相应数据专项。
+- Direct3D11 在线 **333/333**，最终构建零警告、运行 stderr 仅 PASS。新增检查覆盖七台设备的分区顺序和参数、四个网口页借用不同 net 且保持 C++ 所有权、实际端口输入写入与通知回读，以及三个预览借用各自计划页和正确的罗盘路径样式。既有输入/安装角变化重算、三种任务开始停止、图表与页面寿命回归保持通过，已查看三张任务页截图。
+- 最终在线构建依据为 online-final-build.log，首次 online-build.log 的测试变量遮蔽 C4456 已改名消除。未连接真实硬件，未修改设备实例数量、协议和对象销毁顺序。

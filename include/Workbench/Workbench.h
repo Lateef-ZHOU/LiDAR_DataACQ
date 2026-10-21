@@ -65,7 +65,8 @@ public:
                 {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
                 {QStringLiteral("props"),
                  QVariantMap{{QStringLiteral("task"), QVariant::fromValue(static_cast<QObject *>(&task))},
-                             {QStringLiteral("viewQml"), task.viewQml()}, {QStringLiteral("planQml"), task.planQml()}}}};
+                             {QStringLiteral("viewTemplate"), task.viewTemplate().toVariantMap()},
+                             {QStringLiteral("planTemplate"), task.planTemplate().toVariantMap()}}}};
             connect(&task, &TaskBase::runChanged, this, &Workbench::refresh);
         }
 
@@ -123,10 +124,9 @@ private Q_SLOTS:
 private:
     void addDevice(DeviceBase &device)
     {
-        const auto chart = device.chartTemplate();
-        QVariantList urls;
-        for (const QUrl &url : device.sectionUrls())
-            urls << url;
+        QVariantList sections;
+        for (const auto &section : device.sectionTemplates())
+            sections << section.toVariantMap();
         pages_ << QVariantMap{
             {QStringLiteral("kind"), QStringLiteral("device")},
             {QStringLiteral("name"), device.displayName()},
@@ -135,9 +135,8 @@ private:
             {QStringLiteral("props"),
              QVariantMap{
                  {QStringLiteral("device"), QVariant::fromValue(static_cast<QObject *>(&device))},
-                 {QStringLiteral("sectionUrls"), urls},
-                 {QStringLiteral("charts"), QVariantMap{{QStringLiteral("source"), chart.source},
-                                                       {QStringLiteral("properties"), chart.properties}}}}}};
+                 {QStringLiteral("sectionTemplates"), sections},
+                 {QStringLiteral("charts"), device.chartTemplate().toVariantMap()}}}};
         devices_.emplace_back(device);
         // 设备状态统一汇入 refresh；排队读取避开放锁时的中间状态。
         connect(&device, &DeviceBase::statusChanged, this, &Workbench::refresh, Qt::QueuedConnection);

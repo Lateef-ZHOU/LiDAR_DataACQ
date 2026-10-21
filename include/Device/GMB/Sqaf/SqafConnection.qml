@@ -1,6 +1,6 @@
 // SqafConnection —— 视强云台的「设备连接」分区（串口 · Pelco-D）。官邸自己的 QML。
 //
-// 布局个性化下放到这里：C++ 那头只交一个 URL，怎么摆、摆几行、按钮放哪儿，本文件说了算。
+// 布局个性化下放到这里：官邸交组件地址和 device 创建参数，怎么摆、摆几行、按钮放哪儿，本文件说了算。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

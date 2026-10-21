@@ -10,8 +10,8 @@ Item {
     // 宿主（Workbench.qml 的页 Loader）创建时注入
     required property var task
 
-    required property url viewQml
-    required property url planQml
+    required property var viewTemplate
+    required property var planTemplate
     readonly property var plan: planLoader.item
 
     // ── 本页的最小宽度：主区 + 分隔线 + 右栏，三者相加 ──────────────────────────────
@@ -86,8 +86,10 @@ Item {
             Loader {
                 id: planLoader
                 Layout.fillWidth: true
-                Component.onCompleted: setSource(page.planQml, { "task": page.task })
-                onLoaded: viewLoader.setSource(page.viewQml, { "task": page.task, "plan": item })
+                Component.onCompleted: setSource(page.planTemplate.source, page.planTemplate.properties)
+                // plan 由本页创建，只在装配预览时借出，不在 C++ 另存输入副本。
+                onLoaded: viewLoader.setSource(page.viewTemplate.source,
+                    Object.assign({}, page.viewTemplate.properties, { "plan": item }))
             }
 
             // ── 落盘：值与动作归 TaskBase，本页直接呈现本地保存设置 ──

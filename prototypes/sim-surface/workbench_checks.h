@@ -19,6 +19,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     if (pages.size() != 10) return;
     // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
     const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
+    const auto templateItems = visualItems<QQuickItem>(window.contentItem());
+    QList<PcapNetworkCard *> networks;
     const std::array<double, 3> intervals{
         std::chrono::duration<double>(SqafConfig::uplinkInterval).count(),
         std::chrono::duration<double>(McztConfig::uplinkInterval).count(),
@@ -43,6 +45,42 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                                  "cdlPlotConfiguration", "truthConfiguration"})
             noReadback = noReadback && device->metaObject()->indexOfProperty(name) == -1;
         check("device no longer exposes chart-configuration readback properties", noReadback);
+        const auto sections = device->sectionTemplates();
+        const auto submittedSections = props["sectionTemplates"].toList();
+        bool sectionsMatch = sections.size() == submittedSections.size();
+        for (int j = 0; sectionsMatch && j < sections.size(); ++j)
+            sectionsMatch = submittedSections[j].toMap() == sections[j].toVariantMap();
+        check("workbench forwards ordered section templates with their owner parameters", sectionsMatch);
+        if (i == 1 || (i >= 3 && i <= 5))
+        {
+            auto *net = qobject_cast<PcapNetworkCard *>(sections.front().properties["net"].value<QObject *>());
+            const auto connection = std::find_if(templateItems.cbegin(), templateItems.cend(), [&](auto *candidate) {
+                return net && candidate->property("net").template value<QObject *>() == net;
+            });
+            check("network section uses its own net without a device readback property",
+                  net && !networks.contains(net) && QQmlEngine::objectOwnership(net) == QQmlEngine::CppOwnership
+                  && device->metaObject()->indexOfProperty("net") == -1
+                  && connection != templateItems.cend()
+                  && (*connection)->property("title") == QStringLiteral("设备连接")
+                  && (*connection)->property("expanded").toBool());
+            if (net && connection != templateItems.cend())
+            {
+                networks.append(net);
+                QQuickItem *portEditor = nullptr;
+                for (auto *row : visualItems<QQuickItem>(*connection))
+                    if (row->property("label") == QStringLiteral("本机端口"))
+                        for (auto *field : visualItems<QQuickItem>(row))
+                            if (field->property("minimum").isValid() && field->property("value").isValid())
+                                portEditor = field;
+                const auto oldPort = net->hostPort();
+                const int editedPort = oldPort == 65535 ? oldPort - 1 : oldPort + 1;
+                const bool committed = portEditor && QMetaObject::invokeMethod(portEditor, "committed",
+                    Q_ARG(QVariant, QVariant(editedPort)));
+                check("actual network editor writes through the injected net", committed && net->hostPort() == editedPort);
+                net->setHostPort(oldPort);
+                check("network editor follows restored owner state", portEditor && portEditor->property("value").toInt() == oldPort);
+            }
+        }
         if (i < 3)
         {
             const QVariantMap expected{{"windowSeconds", windows[i]}, {"intervalSeconds", intervals[i]}};
@@ -54,6 +92,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && item != angleItems.cend() && (*item)->configuration() == expected);
         }
     }
+    check("four network pages borrow four distinct settings objects", networks.size() == 4);
     std::array<TaskBase *, 3> tasks{};
     const QStringList names{QStringLiteral("单轴采集"), QStringLiteral("环形四轴"), QStringLiteral("蛇形四轴")};
     for (int i = 0; i < 3; ++i)
@@ -61,8 +100,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = pages[7 + i].toMap();
         tasks[i] = qobject_cast<TaskBase *>(row["props"].toMap()["task"].value<QObject *>());
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && tasks[i]->viewQml() == row["props"].toMap()["viewQml"].toUrl()
-              && tasks[i]->planQml() == row["props"].toMap()["planQml"].toUrl()
+              && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["props"].toMap()["viewTemplate"].toMap()
+              && tasks[i]->planTemplate().toVariantMap() == row["props"].toMap()["planTemplate"].toMap()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
         const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
@@ -84,6 +123,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
           && std::all_of(previews.begin(), previews.end(), [](auto *p) { return p; }));
     if (std::find(plans.begin(), plans.end(), nullptr) != plans.end()
         || std::find(previews.begin(), previews.end(), nullptr) != previews.end()) return;
+    const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto compasses = visualItems<BeamCompassItem>(previews[i]);
+        check("preview borrows its TaskPage plan and receives the concrete task path style",
+              previews[i]->property("plan").value<QObject *>() == plans[i]
+              && previews[i]->property("pathStyle").toInt() == styles[i]
+              && compasses.size() == 1 && compasses.front()->pathStyle() == styles[i]
+              && !tasks[i]->viewTemplate().properties.contains("plan"));
+    }
     const auto anglesOf = [](QObject *plan) { return plan->property("azimuths").value<QList<double>>(); };
     const auto previewOf = [&](int i) { return previews[i]->property("preview").value<QJSValue>().toVariant().toMap(); };
     tasks[0]->pickGimbal(2);

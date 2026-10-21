@@ -106,7 +106,7 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    [[nodiscard]] ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         const QVariantMap truthConfiguration{
             {"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},
@@ -340,11 +340,16 @@ private:
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardField.qml")); // 架设与风场（精简分支另有一份，见该文件头注）
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardField.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")); }
+    [[nodiscard]] QmlTemplate controlTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
 
     // ── 可架的云台与选中项 ──
     // 连接 = 架到选中的云台上、起采样器。不自己 close：交 Handle::start 的门卫——SimCardParams 只比 mount，同一台已连着就返假（与真设备、

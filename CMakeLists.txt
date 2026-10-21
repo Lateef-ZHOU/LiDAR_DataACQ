@@ -59,7 +59,7 @@ find_package(OpenMP REQUIRED)
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
 #     Chart/      Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）  根：三张 2D 绘图器、双剖面装配与图表标签页
-#     Controls/   没有 C++ 脑的公共壳（输入框一族 / 布局壳）+ Quick Controls 的样式文件
+#     Controls/   公共输入框 / 布局壳、QML 创建描述与 Quick Controls 样式
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
 #     Task/       任务族基、具体编排、计划及任务页面
 #     Workbench/  工作台、设备通用页面和共用侧栏

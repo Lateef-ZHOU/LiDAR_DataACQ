@@ -1,4 +1,5 @@
-// PcapCard —— 网口设备的连接表单。四台网口设备（铭辰云台 / 国实卡 / 国耀卡两规格）共用，
+// PcapCard —— 网口设备的完整连接分区。官邸通过创建参数直接交入自己的 net。
+// 四台网口设备（铭辰云台 / 国实卡 / 国耀卡两规格）共用，
 // 对应 C++ 那头同样四台共用的 PcapNetworkCard（它只持值，不是控件）。
 //
 // **设备 MAC 可选**：传空 = 这台支持完整 ARP，界面就不出这一行（由 PcapHandle 的 ARP 学习补）
@@ -7,11 +8,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-ColumnLayout {
+Section {
     id: root
     required property var net
     Layout.fillWidth: true
-    spacing: 6
+    title: qsTr("设备连接")
 
     // **界面自己摆框、只问 C++ 要值和边界**。校验全在各 *Field 的 validator 里，两边都不写判断；
     // 边界经 CONSTANT 属性流下来，一份账。提示词住界面，日志归 C++ 的写口（见 PcapNetworkCard）

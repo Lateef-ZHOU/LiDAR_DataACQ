@@ -62,7 +62,9 @@ void checkLogging(QQmlEngine &engine, Check check)
 
     // 任务操作与页面设置都直接发 TaskBase 信号；真实任务页只监听这个对象。
     QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
-    std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties({{"task", QVariant::fromValue(&task)}, {"viewQml", task.viewQml()}, {"planQml", task.planQml()}}));
+    std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
+        {{"task", QVariant::fromValue(&task)}, {"viewTemplate", task.viewTemplate().toVariantMap()},
+         {"planTemplate", task.planTemplate().toVariantMap()}}));
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();
@@ -99,7 +101,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     // 网卡设置、设备业务与工作线程都使用现有 Handle 的同一个信号。
     HfnlDevice device;
     auto devicePanel = makePanel(device.logSourceObject());
-    auto *net = qobject_cast<PcapNetworkCard *>(device.netCard());
+    auto *net = qobject_cast<PcapNetworkCard *>(device.sectionTemplates().front().properties["net"].value<QObject *>());
     check("device panel and network settings source exist", devicePanel && net);
     if (!devicePanel || !net) return;
     net->setHostPort(net->hostPort() + 1);

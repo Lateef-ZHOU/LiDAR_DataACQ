@@ -43,7 +43,7 @@ public:
 
     ~LidarQDevice() override = default;
 
-    [[nodiscard]] DeviceBase::ChartTemplate chartTemplate() override
+    [[nodiscard]] QmlTemplate chartTemplate() override
     {
         const auto plotConfiguration = this->chartSpecification(
             geo_.row, geo_.col, LidarQConfig::DBinDist,
@@ -54,7 +54,6 @@ public:
     }
 
     // ── QML 的读口 ──
-    [[nodiscard]] QObject *netCard() { return &net_; }
     [[nodiscard]] int accumMin() const noexcept override { return LidarQConfig::AccumSecMin; }
     [[nodiscard]] int accumMax() const noexcept override { return LidarQConfig::AccumSecMax; }
     // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
@@ -138,13 +137,15 @@ private:
     {
         return QStringLiteral("网口 · UDP · %1×%2").arg(geo_.row).arg(geo_.col);
     }
-    [[nodiscard]] QUrl connectionQml() const override
+    [[nodiscard]] QmlTemplate connectionTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQConnection.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
+                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
     }
-    [[nodiscard]] QUrl controlQml() const override
+    [[nodiscard]] QmlTemplate controlTemplate() override
     {
-        return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQControl.qml"));
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQControl.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     static constexpr LidarQGeometry geo_ = Geometry;
@@ -157,7 +158,6 @@ class LidarQ450x200Device final : public LidarQDevice<LidarQGeometry::Geo450x200
 {
     Q_OBJECT
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    Q_PROPERTY(QObject *net READ netCard CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)
@@ -194,7 +194,6 @@ class LidarQ640x128Device final : public LidarQDevice<LidarQGeometry::Geo640x128
 {
     Q_OBJECT
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    Q_PROPERTY(QObject *net READ netCard CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
     Q_PROPERTY(int accumMax READ accumMax CONSTANT)

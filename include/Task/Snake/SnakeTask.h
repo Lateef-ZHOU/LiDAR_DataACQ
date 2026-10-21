@@ -1,5 +1,6 @@
 #pragma once
 #include "Task/TaskBase.h"
+#include "Task/BeamCompassItem.h"
 #include "Algorithm/Wind/WindProfile.h"
 
 // 蛇形四轴：页面持世界角输入，协程生成 Collector 并直接表达编排。
@@ -12,8 +13,17 @@ public:
     [[nodiscard]] QString displayName() const override { return QStringLiteral("蛇形四轴"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("往返循环"); }
     [[nodiscard]] int beamCount() const noexcept override { return WindProfile::kBeams; }
-    [[nodiscard]] QUrl viewQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SnakeTaskView.qml")); }
-    [[nodiscard]] QUrl planQml() const override { return QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SnakeTaskPlan.qml")); }
+    [[nodiscard]] QmlTemplate viewTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPlanView.qml")),
+                {{"task", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"pathStyle", static_cast<int>(BeamCompassItem::Snake)}}};
+    }
+    [[nodiscard]] QmlTemplate planTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SnakeTaskPlan.qml")),
+                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
 private:
     DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, QList<double> worldAzimuths,
                    double worldElevation, int accumSec, std::chrono::milliseconds hold,

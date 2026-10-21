@@ -160,11 +160,11 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 - 失败由行程检查、Device::send 或 Handle 的实际失败点记录，上层不重复。补齐网口写失败、串口短写/错误/非法长度和虚拟云台非法命令/投递失败日志；协议、Collector、任务与 ARP 学习链保持。
 - 真实 QML 测试覆盖三种型号的离线/越界拒绝、虚拟云台锁冲突、非零安装角转换、实际到位、停止及成功日志仅一次；验证记录见维护操作。
 
+## 已完成：QML 模板装配与六份薄壳清理（2026-10-21 用户定）
+
+绘图、设备分区和任务主区/计划区统一用 QmlTemplate 交地址与创建参数。官邸选择页面、提交型号参数及业务对象，族层保留公共分区与顺序，顶层不再统一塞入 device。三个任务直接复用 TaskPlanView，由各自模板交 pathStyle；TaskPage 创建计划页后接入 plan，三个计划输入页和协程各自独立。PcapCard 自带完整 Section，四台网口设备直接提供各自 net。FixedTaskView、CycleTaskView、SnakeTaskView、McztConnection、HfnlConnection、LidarQConnection 已删除，旧 URL 接口与 net/netCard 读口清除。验证结果见维护操作及在线探针说明。
+
 ## 未完成与搁置事项
-
-### QML 薄壳整理（2026-10-21 用户定，暂不实施）
-
-本轮仅合并 VerticalWindProfileQml 注册头。FixedTaskView、CycleTaskView、SnakeTaskView 当前各只设置预览 pathStyle；McztConnection、HfnlConnection、LidarQConnection 当前各包装同一网口连接表单。六份 QML 保持现状；后续如恢复整理，需先明确任务预览的创建参数及网口分区的 device/net 注入方式，保持由官邸提交完整页面和参数，顶层只装配。
 
 ### 旧功率谱转换（2026-10-18 用户定，按需再做）
 

@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include "Controls/QmlTemplate.h"
 #include "Device/Base/DeviceCoro.h"
 #include "Device/DAQ/AcqSaver.h"
 #include "Device/DAQ/DAQDevice.h"
@@ -54,8 +55,9 @@ public:
 
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
-    [[nodiscard]] virtual QUrl viewQml() const = 0;
-    [[nodiscard]] virtual QUrl planQml() const = 0;
+    // 官邸交页面与创建参数；预览所需的 plan 对象由 TaskPage 创建计划页后接入。
+    [[nodiscard]] virtual QmlTemplate viewTemplate() = 0;
+    [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     [[nodiscard]] virtual int beamCount() const noexcept = 0;
 
     void addGimbal(GMBDeviceBase &gmb)
