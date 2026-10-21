@@ -12,9 +12,9 @@
 
 ## 当前停点
 
-- 最新 UI 目录边界（2026-10-21 用户定）：公共基础控件/收缩分区归 `include/UI/Controls`，绘图库归 `include/UI/Chart`，创建描述归 `include/UI/QmlTemplate.h`。`UI/Workbench` 负责主窗口、DevicePage/TaskPage 整页、Rail 侧栏和 LogSection 日志；官邸只交业务内容模板和日志信号，不引用侧栏或日志组件。TaskPage 仅保留装配外壳；设备选取、落盘和运行控制由 TaskBase 提供 selectionTemplate()/saveTemplate()/runTemplate()，对应业务 QML 在 Task，启动参数由运行分区组装。三个计划输入页、预览与独立协程保持。QML 类型/资源地址、数据与生命周期不变，SoleOwner 保留。详情见协作约束、技术说明与维护操作。
+- 最新 UI 目录边界（2026-10-21 用户定）：公共基础控件/收缩分区归 `include/UI/Controls`，绘图库归 `include/UI/Chart`，创建描述归 `include/UI/QmlTemplate.h`。`UI/Workbench` 负责主窗口、DevicePage/TaskPage 整页、Rail 侧栏和 LogSection 日志；官邸只交业务内容模板和日志信号，不引用侧栏或日志组件。TaskPage 仅保留装配外壳；TaskBase 以 sectionTemplates() 统一提交设备选取、官邸计划、落盘、运行控制及顺序；对应业务 QML 在 Task，启动参数由运行分区组装。Task 专有 planRole 仅有 provider/consumer 两种标记，普通分区不标记，通用 QmlTemplate 不变。三个计划输入页、预览与独立协程保持。QML 类型/资源地址、数据与生命周期不变，SoleOwner 保留。详情见协作约束、技术说明与维护操作。
 
-- 最新页面装配（2026-10-21 用户定）：绘图、设备分区与任务主区/计划区统一使用 QmlTemplate（source、properties）。官邸提供地址和完整固定创建参数，族层保持公共分区及顺序，Workbench/DevicePage 原样装配。TaskPage 创建独立计划输入页后，将同一个 plan 对象接给预览与运行分区，不读取计划字段、不回存 C++；三个计划页及独立协程保持。删除三份 TaskView 和三份网口 Connection 薄壳；PcapCard 自带 Section，直接接官邸的 net，设备 net/netCard 旧读口已删。详情见技术说明、协作约束与维护操作。
+- 最新页面装配（2026-10-21 用户定）：绘图、设备分区与任务主区/计划区统一使用 QmlTemplate（source、properties）。官邸提供地址和完整固定创建参数，族层保持公共分区及顺序，Workbench/DevicePage 原样装配。TaskPage 按列表装配，只创建一次 provider，其实例作为同一个 plan 借给预览与 consumer；显示顺序不受依赖创建顺序影响，不读取计划字段、不回存 C++。三个公共模板旧入口已删，planTemplate 仅供族层调用；三个计划页及独立协程保持。删除三份 TaskView 和三份网口 Connection 薄壳；PcapCard 自带 Section，直接接官邸的 net，设备 net/netCard 旧读口已删。详情见技术说明、协作约束与维护操作。
 
 - 最新风廓线存储（2026-10-21 用户定）：`VerticalWindProfileUnit` 按值保存 RxTime、起始高度、层间距和 `vector<LinAlg::Vec3>`（ENU）；删除 WindLayer 和逐层高度/风速/风向。高度等间隔，帧按索引算高度、按高度直接定位并插值向量；单点仍保留正层间距，空/非法网格不可采样。VerticalWindProfileQml 的元类型与 QML 登记已合入 VerticalWindProfile.h，删除独立注册头。定长环、绘图/保存/虚拟采样继续共享 const 整帧；反演直接存 ENU，风羽从水平分量画图，风文件在保存边界转换原字段。虚拟源与真值图共享固定网格帧，源历史的探测器参数按值存；查询只短暂锁住窗口复制。阻塞采样和角度历史仍搁置，latestWorld_ 未改。入口见 tests/wind-profile/、技术说明与待办。
 

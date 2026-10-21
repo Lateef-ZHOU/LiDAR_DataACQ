@@ -3,6 +3,10 @@
 #include "UI/Workbench/Workbench.h"
 #include <QMetaProperty>
 #include <QJSValue>
+#include <QFile>
+#include <QFileInfo>
+#include <QPointer>
+#include <QQmlComponent>
 #include <QQuickWindow>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
@@ -11,6 +15,100 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+
+// 用实际业务组件的测试派生件计数，验证 provider 排在 consumer 后时也只创建一份计划。
+// 计数属性只在临时测试 QML 中，生产组件不增加诊断接口。
+template<class Check>
+void checkTaskSectionOrder(TaskBase &task, QQmlEngine &engine, QQuickWindow &window, const QDir &output, Check check)
+{
+    QQmlComponent counterComponent(&engine);
+    counterComponent.setData(R"(import QtQml
+QtObject {
+    property int plansCreated: 0
+    property int plansDestroyed: 0
+    property int runsCreated: 0
+    property bool runHadPlan: false
+})", QUrl());
+    std::unique_ptr<QObject> counters(counterComponent.create());
+    check("task assembly creation counters instantiate", counters != nullptr);
+    if (!counters) return;
+
+    auto sections = task.sectionTemplates();
+    std::stable_sort(sections.begin(), sections.end(), [](const QVariant &a, const QVariant &b) {
+        const auto rank = [](const QVariant &entry) {
+            const auto role = entry.toMap()["planRole"].toString();
+            return role == "consumer" ? 0 : role == "provider" ? 2 : 1;
+        };
+        return rank(a) < rank(b);
+    });
+    for (auto &entry : sections)
+    {
+        auto section = entry.toMap();
+        const auto role = section["planRole"].toString();
+        if (role.isEmpty()) continue;
+        const auto type = QFileInfo(section["source"].toUrl().path()).baseName();
+        const auto body = role == "provider"
+            ? QStringLiteral("Component.onCompleted: counters.plansCreated += 1\n"
+                             "Component.onDestruction: counters.plansDestroyed += 1")
+            : QStringLiteral("Component.onCompleted: { counters.runsCreated += 1; counters.runHadPlan = !!plan }");
+        const auto qml = QStringLiteral("import QtQuick\nimport Lidar\n%1 {\n"
+                                       "required property var counters\n%2\n}\n").arg(type, body).toUtf8();
+        QFile file(output.filePath(QStringLiteral("TaskAssembly_%1.qml").arg(role)));
+        const bool written = file.open(QIODevice::WriteOnly) && file.write(qml) == qml.size();
+        check("task assembly counter wraps the actual production component", written);
+        if (!written) return;
+        file.close();
+        section["source"] = QUrl::fromLocalFile(file.fileName());
+        auto properties = section["properties"].toMap();
+        properties["counters"] = QVariant::fromValue(counters.get());
+        section["properties"] = properties;
+        entry = section;
+    }
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
+    std::unique_ptr<QObject> page(pageComponent.createWithInitialProperties({
+        {"logSource", QVariant::fromValue(static_cast<QObject *>(&task))},
+        {"viewTemplate", task.viewTemplate().toVariantMap()}, {"sectionTemplates", sections}}));
+    auto *root = qobject_cast<QQuickItem *>(page.get());
+    check("task page loads a consumer-first provider-last section list", root != nullptr);
+    if (!root) { qWarning() << pageComponent.errors(); return; }
+    root->setSize(window.contentItem()->size());
+    root->setParentItem(window.contentItem());
+    QTest::qWait(30);
+    QPointer<QQuickItem> plan, run, preview;
+    QList<QQuickItem *> ordered;
+    for (auto *item : visualItems<QQuickItem>(root))
+        if (item->property("task").value<QObject *>() == &task)
+        {
+            if (item->property("azimuths").isValid()) plan = item;
+            if (item->property("preview").isValid()) preview = item;
+            if (item->property("title") == QStringLiteral("运行控制")) run = item;
+            if (item->property("title").isValid()) ordered.append(item);
+        }
+    check("late provider creates exactly one plan and one ready consumer",
+          counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1
+          && counters->property("runHadPlan").toBool() && plan && run && preview);
+    if (!plan || !run || !preview) return;
+    check("reordered preview and run share the sole provider instance",
+          run->property("plan").value<QObject *>() == plan.data()
+          && preview->property("plan").value<QObject *>() == plan.data());
+    std::sort(ordered.begin(), ordered.end(), [root](auto *a, auto *b) {
+        return a->mapToItem(root, QPointF()).y() < b->mapToItem(root, QPointF()).y();
+    });
+    check("layout follows the submitted order rather than the plan creation dependency",
+          ordered.size() == 4 && ordered[0] == run.data() && ordered[3] == plan.data()
+          && ordered[1]->property("title") == QStringLiteral("任务设置")
+          && ordered[2]->property("title") == QStringLiteral("落盘"));
+    QMetaObject::invokeMethod(plan.data(), "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 23.0));
+    check("editing the reordered plan updates the actual preview and the run input",
+          preview->property("preview").value<QJSValue>().toVariant().toMap()["rows"].toList().value(0)
+              .toMap()["worldAz"] == QStringLiteral("23.00°")
+          && run->property("plan").value<QObject *>()->property("azimuths").value<QList<double>>().value(0) == 23.0
+          && counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1);
+    page.reset();
+    QCoreApplication::processEvents();
+    check("destroying the assembled page releases plan preview and run exactly once",
+          plan.isNull() && preview.isNull() && run.isNull() && counters->property("plansDestroyed").toInt() == 1);
+}
 
 // 检查真实页面装配、切页和顶部几何，不为生产组件添加测试接口。
 template<class Check>
@@ -103,15 +201,25 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         tasks[i] = qobject_cast<TaskBase *>(row["props"].toMap()["logSource"].value<QObject *>());
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
               && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["props"].toMap()["viewTemplate"].toMap()
-              && tasks[i]->planTemplate().toVariantMap() == row["props"].toMap()["planTemplate"].toMap()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
         const auto props = row["props"].toMap();
         check("task family supplies complete business templates to the assembly page",
-              props["selectionTemplate"].toMap() == tasks[i]->selectionTemplate().toVariantMap()
-              && props["saveTemplate"].toMap() == tasks[i]->saveTemplate().toVariantMap()
-              && props["runTemplate"].toMap() == tasks[i]->runTemplate().toVariantMap()
-              && !props.contains("task"));
+              props["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
+              && props.size() == 3 && props.contains("logSource") && props.contains("viewTemplate"));
+        const auto sections = tasks[i]->sectionTemplates();
+        check("task family supplies exactly one plan provider and one consumer",
+              std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
+                  return section.toMap()["planRole"] == "provider";
+              }) == 1
+              && std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
+                  return section.toMap()["planRole"] == "consumer";
+              }) == 1);
+        check("task templates borrow only their task without caching a QML plan",
+              std::all_of(sections.cbegin(), sections.cend(), [&](const auto &section) {
+                  return section.toMap()["properties"].toMap()
+                      == QVariantMap{{"task", QVariant::fromValue(static_cast<QObject *>(tasks[i]))}};
+              }));
         const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
         check("task kind is constant and old selector API is absent", property.isConstant() && !property.isWritable()
               && tasks[i]->metaObject()->indexOfProperty("shape") == -1
@@ -139,6 +247,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         && std::all_of(runs.begin(), runs.end(), [](auto *p) { return p; });
     check("all three task pages load all three family business sections", sectionsLoaded);
     if (!sectionsLoaded) return;
+    auto *pageEngine = qmlEngine(plans[0]);
+    check("task input belongs to its page engine", pageEngine != nullptr);
+    if (pageEngine) checkTaskSectionOrder(*tasks[0], *pageEngine, window, output, check);
     const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
     for (int i = 0; i < 3; ++i)
     {
@@ -150,7 +261,6 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && !tasks[i]->viewTemplate().properties.contains("plan"));
         check("run section and preview borrow the same live plan without a C++ plan cache",
               runs[i]->property("plan").value<QObject *>() == plans[i]
-              && !tasks[i]->runTemplate().properties.contains("plan")
               && tasks[i]->metaObject()->indexOfProperty("plan") == -1);
     }
     const auto anglesOf = [](QObject *plan) { return plan->property("azimuths").value<QList<double>>(); };

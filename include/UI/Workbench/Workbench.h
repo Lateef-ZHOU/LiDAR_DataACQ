@@ -66,10 +66,7 @@ public:
                 {QStringLiteral("props"),
                  QVariantMap{{QStringLiteral("logSource"), QVariant::fromValue(static_cast<QObject *>(&task))},
                              {QStringLiteral("viewTemplate"), task.viewTemplate().toVariantMap()},
-                             {QStringLiteral("planTemplate"), task.planTemplate().toVariantMap()},
-                             {QStringLiteral("selectionTemplate"), task.selectionTemplate().toVariantMap()},
-                             {QStringLiteral("saveTemplate"), task.saveTemplate().toVariantMap()},
-                             {QStringLiteral("runTemplate"), task.runTemplate().toVariantMap()}}}};
+                             {QStringLiteral("sectionTemplates"), task.sectionTemplates()}}}};
             connect(&task, &TaskBase::runChanged, this, &Workbench::refresh);
         }
 

@@ -1,5 +1,5 @@
-// 顶层任务页面：装配业务模板、侧栏与日志；不读取任务设置或计划字段。
-// 计划对象由本页创建，仅借给预览与运行分区，不在装配层组装启动参数。
+// 顶层任务页面：按族层列表装配分区、侧栏与日志，不识别具体业务分区。
+// provider 的实例就是唯一 plan；只借给预览和 consumer，不读取计划字段。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
@@ -9,10 +9,17 @@ Item {
 
     required property var logSource
     required property var viewTemplate
-    required property var planTemplate
-    required property var selectionTemplate
-    required property var saveTemplate
-    required property var runTemplate
+    required property var sectionTemplates
+
+    QtObject {
+        id: wiring
+        property var plan: null
+        onPlanChanged: {
+            if (plan)
+                viewLoader.setSource(page.viewTemplate.source,
+                    Object.assign({}, page.viewTemplate.properties, { "plan": plan }))
+        }
+    }
 
     readonly property real mainMinWidth: 560
     readonly property real minimumPageWidth: mainMinWidth + 1 + rail.railWidth
@@ -35,31 +42,36 @@ Item {
             id: rail
             logSource: page.logSource
 
-            Loader {
-                Layout.fillWidth: true
-                Component.onCompleted: setSource(page.selectionTemplate.source, page.selectionTemplate.properties)
-            }
+            Repeater {
+                model: page.sectionTemplates
+                delegate: Loader {
+                    id: sectionLoader
+                    required property var modelData
+                    Layout.fillWidth: true
 
-            Loader {
-                id: planLoader
-                Layout.fillWidth: true
-                Component.onCompleted: setSource(page.planTemplate.source, page.planTemplate.properties)
-                onLoaded: {
-                    viewLoader.setSource(page.viewTemplate.source,
-                        Object.assign({}, page.viewTemplate.properties, { "plan": item }))
-                    runLoader.setSource(page.runTemplate.source,
-                        Object.assign({}, page.runTemplate.properties, { "plan": item }))
+                    function loadSection(): void {
+                        const consumesPlan = modelData.planRole === "consumer"
+                        // 完成通知和 plan 就绪均可触发；已设置 source 的 Loader 不重建。
+                        if (source.toString() !== "" || (consumesPlan && !wiring.plan))
+                            return
+                        setSource(modelData.source, consumesPlan
+                            ? Object.assign({}, modelData.properties, { "plan": wiring.plan })
+                            : modelData.properties)
+                    }
+
+                    Component.onCompleted: loadSection()
+                    onLoaded: {
+                        if (modelData.planRole === "provider")
+                            wiring.plan = item
+                    }
+                    Connections {
+                        target: wiring
+                        function onPlanChanged(): void {
+                            if (sectionLoader.modelData.planRole === "consumer")
+                                sectionLoader.loadSection()
+                        }
+                    }
                 }
-            }
-
-            Loader {
-                Layout.fillWidth: true
-                Component.onCompleted: setSource(page.saveTemplate.source, page.saveTemplate.properties)
-            }
-
-            Loader {
-                id: runLoader
-                Layout.fillWidth: true
             }
         }
     }

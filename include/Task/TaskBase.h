@@ -55,26 +55,23 @@ public:
 
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
-    // 官邸交主区与计划模板；装配层创建 plan 后，同一对象借给预览和族层运行分区。
+    // 官邸提供主区；族层统一提交右栏内容、顺序与计划接线。
     [[nodiscard]] virtual QmlTemplate viewTemplate() = 0;
-    [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     [[nodiscard]] virtual int beamCount() const noexcept = 0;
 
-    // 公共任务业务由族层提供，顶层只加载地址和创建参数，不编写字段或动作。
-    [[nodiscard]] QmlTemplate selectionTemplate()
+    // planRole 只描述 Task 内的计划接线：provider 交出唯一 plan，consumer 借用它。
+    // 普通分区不带标记；不扩展通用 QmlTemplate，也不在 C++ 保存 QML 实例。
+    [[nodiscard]] QVariantList sectionTemplates()
     {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")),
-                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate saveTemplate()
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")),
-                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate runTemplate()
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")),
-                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
+        const QVariantMap properties{{"task", QVariant::fromValue(static_cast<QObject *>(this))}};
+        const QmlTemplate selection{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")), properties};
+        const QmlTemplate save{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")), properties};
+        const QmlTemplate run{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")), properties};
+        auto planSection = planTemplate().toVariantMap();
+        planSection.insert(QStringLiteral("planRole"), QStringLiteral("provider"));
+        auto runSection = run.toVariantMap();
+        runSection.insert(QStringLiteral("planRole"), QStringLiteral("consumer"));
+        return {selection.toVariantMap(), planSection, save.toVariantMap(), runSection};
     }
 
     void addGimbal(GMBDeviceBase &gmb)
@@ -162,6 +159,8 @@ Q_SIGNALS:
     void runChanged();
 
 protected:
+    // 官邸只向任务族提供计划模板；顶层通过 sectionTemplates 取得完整列表。
+    [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
                           std::chrono::milliseconds, std::optional<QDir>) = 0;

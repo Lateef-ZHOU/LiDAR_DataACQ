@@ -1,4 +1,5 @@
 #pragma once
+#include "../surface_test_access.h"
 #include "Device/DAQ/Hfnl/HfnlDevice.h"
 #include "Device/GMB/Mczt/McztDevice.h"
 #include "Device/GMB/Sim/SimGimbalDevice.h"
@@ -64,10 +65,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
         {{"logSource", QVariant::fromValue(&task)}, {"viewTemplate", task.viewTemplate().toVariantMap()},
-         {"planTemplate", task.planTemplate().toVariantMap()},
-         {"selectionTemplate", task.selectionTemplate().toVariantMap()},
-         {"saveTemplate", task.saveTemplate().toVariantMap()},
-         {"runTemplate", task.runTemplate().toVariantMap()}}));
+         {"sectionTemplates", task.sectionTemplates()}}));
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();
@@ -79,9 +77,11 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选"))
         && textOf(taskView.get()).endsWith(QStringLiteral("保存数据到本地：已勾选")));
     bool angleEdited = false;
-    for (auto *child : taskView->findChildren<QObject *>())
-        if (child->property("azimuths").isValid() && child->property("task").value<QObject *>() == &task)
-            angleEdited = QMetaObject::invokeMethod(child, "setElevation", Q_ARG(double, 42.0));
+    // Repeater 的委托由视觉父项承载，不依赖 QObject 所有权树定位。
+    if (auto *taskPage = qobject_cast<QQuickItem *>(taskView.get()))
+        for (auto *child : visualItems<QQuickItem>(taskPage))
+            if (child->property("azimuths").isValid() && child->property("task").value<QObject *>() == &task)
+                angleEdited = QMetaObject::invokeMethod(child, "setElevation", Q_ARG(double, 42.0));
     check("QML plan edits world elevation", angleEdited);
     task.setProperty("settle", task.property("settle").toInt() + 1);
     task.setProperty("accum", task.property("accum").toInt() + 1);

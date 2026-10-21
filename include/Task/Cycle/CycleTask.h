@@ -19,12 +19,12 @@ public:
                 {{"task", QVariant::fromValue(static_cast<QObject *>(this))},
                  {"pathStyle", static_cast<int>(BeamCompassItem::Cycle)}}};
     }
+private:
     [[nodiscard]] QmlTemplate planTemplate() override
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/CycleTaskPlan.qml")),
                 {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
-private:
     DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, QList<double> worldAzimuths,
                    double worldElevation, int accumSec, std::chrono::milliseconds hold,
                    std::optional<QDir> saveRoot) override

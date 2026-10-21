@@ -390,3 +390,13 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主程序 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 无错误，仍为原有 3 条提示；8 秒离屏存活且 stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - Direct3D11 在线 **352/352**，构建零编译警告、运行 stderr 仅 PASS。新增检查覆盖真实选择/保存/时间输入写入、页面设置独立、分区顺序与无重叠、预览和运行共享同一 plan、开始时读取最新计划并拒绝非有限角度，以及实际停止按钮取消协程并放锁。原有图表、日志和页面寿命回归保持通过，三张任务页截图已核对。
 - 设备专项重配/构建零警告，device_lifecycle 11.79 秒、task_sequences 55.40 秒通过。未连接真实硬件；未改协议、Collector、worker、文件格式、流钩子或绘图器，本轮未重复对应数据算法、负向编译及独立曲面专项。
+
+
+2026-10-21 Task 统一分区列表与计划接线（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/task-section-list-2026-10-21/`。
+
+- TaskBase.sectionTemplates() 统一提交设备选取、官邸计划、落盘、运行控制及顺序；删除 selectionTemplate/saveTemplate/runTemplate，planTemplate 收为族层 protected 契约、官邸 private 实现。Task 分区仅增加 provider/consumer 两种 planRole，普通分区无标记；通用 QmlTemplate 和 Device 模板不变。
+- TaskPage 只通过一个 Repeater 装配列表，provider 的唯一实例交给预览与 consumer；使用 Loader 已有 source 避免组件完成与 plan 就绪通知导致重建，不增加启动状态或通用依赖框架。Workbench 只交日志源、主区模板和分区列表。
+- source-audit.json 确认三个计划输入页与三个协程内容和改动前一致，具体任务头仅收紧计划工厂访问范围；顶层无具体业务分区字段，通用模板不变。旧接口、接线、注释与当前说明同步清理。
+- 主程序 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 无错误且保持原有 3 条提示。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 **368/368**，最终构建零编译警告、stderr 仅 PASS。新增 consumer 在前、provider 在后的实际页面测试，计数确认计划与运行分区各创建一次、运行创建时已有 plan、预览和运行共用原对象、编辑后不重建、显示顺序服从列表以及销毁完整释放。原有真实输入、启动停止、日志、数据与图表回归保持通过；已查看任务页截图。
+- 最终证据为 online-final-build.log 与 sim-surface-final/。首轮 sim-surface/ 的两个旧日志测试沿 QObject 子树漏找 Repeater 委托，已改为沿视觉树定位后重跑通过；未为测试修改生产业务组件。未连接真实硬件；本轮未改协程、设备生命周期、数据算法或绘图器，不重复对应专项。
