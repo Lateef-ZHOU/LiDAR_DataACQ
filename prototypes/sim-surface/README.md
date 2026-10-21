@@ -80,3 +80,6 @@
 2026-10-20 RxTime 边界回归：Direct3D11 在线 **296 项全部通过**，构建零警告、stderr 仅 PASS。角度样本以 RxTime 经真实 GimbalCharts 接线到 AngleChartItem；新增检查 QML var 回交 C++ 后仍为原 RxTime 类型，微秒以下的一个原生时钟刻度也精确保留，以及绘图器仅提供 RxTime 输入、没有旧 double 时间入口。设备读数、页面模板、隐藏历史、采集和三种任务继续通过。证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/rx-time-boundary-2026-10-20/sim-surface/`。
 
 2026-10-21 风廓线整帧回归：Direct3D11 在线 **307 项全部通过**，构建零警告、stderr 仅 PASS。新增检查覆盖国实两路、国耀两规格、SIM 的实际 Collector → worker → 排队信号产物；统一只读帧保留末束原生时刻、完整层表，QML 持有原对象与原数组。另验虚拟真值首列复用、绘图环覆盖及份额释放、垂直风速仍在帧内，以及风羽/真值页隐藏收数后实际渲染。最终证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-profile-unit-2026-10-21/sim-surface-verified/`，两张风羽截图已查看。前一轮像素检查误将最右侧风羽裁出统计范围，改为真实绘图区后重跑通过；生产图未为此修改。Layer 布局和阻塞采样未实施，硬件精度未验证。
+
+
+2026-10-21 等间隔 ENU 回归：在线 **310 项全部通过**，最终构建零警告、stderr 仅 PASS。真实风和虚拟真值均使用 RxTime＋起始高度＋正层间距＋ENU 向量列表，删除 WindLayer。新增直接检查生产风羽图元的四向来风、垂直分量不改变水平风羽以及单层静风/缺测区分；原有 worker → QML 整帧共享和实际像素检查保持。两张风羽截图已查看，证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-enu-grid-2026-10-21/sim-surface/`。网格/插值与保存专项另见 tests/wind-profile，未连接硬件。

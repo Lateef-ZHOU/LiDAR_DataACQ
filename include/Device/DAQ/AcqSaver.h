@@ -2,6 +2,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <thread>
 #include <utility>
 #include <QDateTime>
@@ -218,29 +219,41 @@ inline void AcqSaver::doSaveWindProfile(const VerticalWindProfilePtr result, QDi
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return;
     QTextStream ts(&file);
-    auto writeArray = [&](double WindLayer::*member)
+    auto writeArray = [&](auto valueAt)
     {
         ts << "[";
-        const auto &layers = result->second;
-        for (std::size_t i = 0; i < layers.size(); ++i)
+        for (std::size_t i = 0; i < result->winds.size(); ++i)
         {
             if (i > 0) ts << ",";
-            const double value = layers[i].*member;
+            const double value = valueAt(i);
             ts << (std::isnan(value) ? "NaN" : QString::number(value, 'f', 4));
         }
         ts << "]";
     };
     ts << "{\"HSpeed\":";
-    writeArray(&WindLayer::speed);
+    writeArray([&](std::size_t i) {
+        const auto &wind = result->winds[i];
+        return wind ? std::hypot(wind.x(), wind.y()) : std::numeric_limits<double>::quiet_NaN();
+    });
     ts << ",\n";
     ts << "\"HDir\":";
-    writeArray(&WindLayer::dirDeg);
+    writeArray([&](std::size_t i) {
+        const auto &wind = result->winds[i];
+        if (!wind) return std::numeric_limits<double>::quiet_NaN();
+        double direction = std::atan2(-wind.x(), -wind.y()) * 180.0 / std::numbers::pi;
+        if (direction < 0.0) direction += 360.0;
+        if (direction >= 360.0) direction -= 360.0;
+        return direction;
+    });
     ts << ",\n";
     ts << "\"VSpeed\":";
-    writeArray(&WindLayer::vertical);
+    writeArray([&](std::size_t i) {
+        const auto &wind = result->winds[i];
+        return wind ? wind.z() : std::numeric_limits<double>::quiet_NaN();
+    });
     ts << ",\n";
     ts << "\"High\":";
-    writeArray(&WindLayer::heightM);
+    writeArray([&](std::size_t i) { return result->heightAt(i); });
     ts << ",\n";
-    ts << "\"Date\":\"" << dateText(calendarTime(result->first)) << "\"\n}\n";
+    ts << "\"Date\":\"" << dateText(calendarTime(result->at)) << "\"\n}\n";
 }

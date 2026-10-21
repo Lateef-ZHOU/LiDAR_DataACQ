@@ -62,10 +62,10 @@ void checkSpectrumData(const QDir &output, Check check)
     }
     check("HOM/CDL workers queue complete typed profiles with exact last-beam time",
         QTest::qWaitFor([&] { return homProduct && cdlProduct; }, 3000)
-        && homProduct->first == at + std::chrono::seconds(3)
-        && cdlProduct->first == homProduct->first
-        && homProduct->second.size() == HfnlConfig::homSpecDbin
-        && cdlProduct->second.size() == HfnlConfig::cdlSpecDbin);
+        && homProduct->at == at + std::chrono::seconds(3)
+        && cdlProduct->at == homProduct->at
+        && homProduct->winds.size() == HfnlConfig::homSpecDbin
+        && cdlProduct->winds.size() == HfnlConfig::cdlSpecDbin);
 
     const auto checkLidarQ = [&]<LidarQGeometry geo, typename Worker>() {
         QVector<quint16> words(geo.row * geo.col);
@@ -110,8 +110,8 @@ void checkSpectrumData(const QDir &output, Check check)
         }
         check(qPrintable(QString("LidarQ %1x%2 worker queues typed profile with exact last-beam time").arg(geo.row).arg(geo.col)),
             QTest::qWaitFor([&] { return bool(product); }, 3000)
-            && product->first == at + std::chrono::seconds(3)
-            && product->second.size() == static_cast<std::size_t>(geo.row));
+            && product->at == at + std::chrono::seconds(3)
+            && product->winds.size() == static_cast<std::size_t>(geo.row));
         if (geo.row == 450) {
             SimCardWorker sim;
             QVector<double> simulated;
@@ -134,8 +134,8 @@ void checkSpectrumData(const QDir &output, Check check)
             }
             check("SIM worker queues the same complete profile type and exact last-beam time",
                 QTest::qWaitFor([&] { return bool(simProduct); }, 3000)
-                && simProduct->first == at + std::chrono::seconds(3)
-                && simProduct->second.size() == static_cast<std::size_t>(geo.row));
+                && simProduct->at == at + std::chrono::seconds(3)
+                && simProduct->winds.size() == static_cast<std::size_t>(geo.row));
         }
     };
     checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Worker>();

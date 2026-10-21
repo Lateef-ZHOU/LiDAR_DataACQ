@@ -8,14 +8,62 @@
 #include <QQmlComponent>
 #include <QtTest/QTest>
 
+// 直接检查生产绘图器生成的图元，不为验证开放生产读口。
+class WindVectorGeometryProbe : public WindBarbItem
+{
+public:
+    WindVectorGeometryProbe() : WindBarbItem(QVariantMap{{"heightBins", 1}, {"windowSeconds", 20.0},
+        {"columnSeconds", 1.0}, {"maxHeight", 100.0}}) { setSize(QSizeF(400, 400)); }
+
+    std::vector<QSGGeometry::ColoredPoint2D> geometry(const LinAlg::Vec3 &wind)
+    {
+        const RxTime at(std::chrono::seconds(1000));
+        appendColumn(std::make_shared<const VerticalWindProfileUnit>(at, 50.0, 60.0,
+            std::vector<LinAlg::Vec3>{wind}));
+        xAxis_.lo = 990; xAxis_.hi = 1010;
+        yAxis_.lo = 0; yAxis_.hi = 100;
+        QSGNode root;
+        drawMarks(&root, 0, plotRect());
+        auto *data = static_cast<QSGGeometryNode *>(root.firstChild())->geometry();
+        const auto *vertices = data->vertexDataAsColoredPoint2D();
+        return {vertices, vertices + data->vertexCount()};
+    }
+};
+
+template<class Check>
+void checkWindVectorGeometry(Check check)
+{
+    const auto geometry = [](const LinAlg::Vec3 &wind) { return WindVectorGeometryProbe{}.geometry(wind); };
+    const auto directionMatches = [&](const LinAlg::Vec3 &wind, double dx, double dy) {
+        const auto vertices = geometry(wind);
+        if (vertices.size() < 6) return false;
+        const double x = (vertices[2].x + vertices[5].x - vertices[0].x - vertices[1].x) / 2.0;
+        const double y = (vertices[2].y + vertices[5].y - vertices[0].y - vertices[1].y) / 2.0;
+        return x * dx + y * dy > 1 && std::abs(x * dy - y * dx) < 0.001;
+    };
+    check("ENU wind barbs point upwind in all four screen directions",
+        directionMatches({5, 0, 0}, -1, 0) && directionMatches({-5, 0, 0}, 1, 0)
+        && directionMatches({0, 5, 0}, 0, 1) && directionMatches({0, -5, 0}, 0, -1));
+    const auto horizontal = geometry({3, -4, 0}), vertical = geometry({3, -4, 100});
+    bool unchanged = horizontal.size() == vertical.size() && horizontal.size() > 6;
+    for (std::size_t i = 0; unchanged && i < horizontal.size(); ++i) {
+        const auto &a = horizontal[i]; const auto &b = vertical[i];
+        unchanged = a.x == b.x && a.y == b.y && a.r == b.r && a.g == b.g && a.b == b.b;
+    }
+    check("vertical velocity does not change horizontal barb geometry or color", unchanged);
+    const auto calm = geometry(LinAlg::Vec3::Zeros()), missing = geometry(LinAlg::Vec3::Empty());
+    check("single-height calm wind draws finite geometry while missing wind remains blank",
+        calm.size() == 12 && std::all_of(calm.begin(), calm.end(), [](const auto &v) {
+            return std::isfinite(v.x) && std::isfinite(v.y); }) && missing.size() == 3 && missing[0].a == 0);
+}
+
 inline VerticalWindProfilePtr windProfileFixture(RxTime time, const QVector<double> &heights,
                                                 const QVector<double> &speeds, const QVector<double> &directions)
 {
-    std::vector<WindLayer> layers(static_cast<std::size_t>(heights.size()));
-    for (std::size_t i = 0; i < layers.size(); ++i)
-        layers[i] = {heights[static_cast<qsizetype>(i)], speeds[static_cast<qsizetype>(i)],
-                     directions[static_cast<qsizetype>(i)], 0.0};
-    return std::make_shared<const VerticalWindProfileUnit>(time, std::move(layers));
+    std::vector<LinAlg::Vec3> winds(static_cast<std::size_t>(heights.size()));
+    for (std::size_t i = 0; i < winds.size(); ++i)
+        winds[i] = WindField::velocity(speeds[static_cast<qsizetype>(i)], directions[static_cast<qsizetype>(i)], 0.0);
+    return std::make_shared<const VerticalWindProfileUnit>(time, heights.front(), heights[1] - heights[0], std::move(winds));
 }
 
 // 从设备信号进入真实 QML，观察绘图器公开的轴/悬停结果，不添加生产测试接口。
@@ -23,6 +71,7 @@ template<class Check>
 void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &card,
                       SimGimbalDevice &gimbal, QObject &charts, Check check)
 {
+    checkWindVectorGeometry(check);
     auto *qmlAngle = window.findChild<AngleChartItem *>("configurationAngle");
     auto *qmlBarb = window.findChild<WindBarbItem *>("configurationBarb");
     check("configuration fixtures created through QML", qmlAngle && qmlBarb);
@@ -106,14 +155,14 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     const auto truthA = truthSignal.size() > 0 ? truthSignal[0][0].value<VerticalWindProfilePtr>() : nullptr;
     const auto truthB = truthSignal.size() > 1 ? truthSignal[1][0].value<VerticalWindProfilePtr>() : nullptr;
     check("virtual truth republishes the same immutable frame without rebuilding arrays",
-        truthA && truthA == truthB && truthA->second.size() == static_cast<std::size_t>(card.rows())
-        && truthA->second.front().heightM == RangeGate::rangeOf(0, card.gateSpacing())
-        && truthA->second.back().heightM == RangeGate::rangeOf(card.rows() - 1, card.gateSpacing()));
+        truthA && truthA == truthB && truthA->winds.size() == static_cast<std::size_t>(card.rows())
+        && truthA->startHeightM == RangeGate::rangeOf(0, card.gateSpacing())
+        && truthA->heightAt(truthA->winds.size() - 1) == RangeGate::rangeOf(card.rows() - 1, card.gateSpacing()));
     const RxTime profileAt = configAt + std::chrono::microseconds(123456) + RxTime::duration(1);
-    std::vector<WindLayer> layers(static_cast<std::size_t>(card.rows()));
-    for (std::size_t i = 0; i < layers.size(); ++i)
-        layers[i] = {RangeGate::rangeOf(static_cast<int>(i), card.gateSpacing()), 12.5, 270, -1.25};
-    const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(profileAt, std::move(layers));
+    std::vector<LinAlg::Vec3> winds(static_cast<std::size_t>(card.rows()));
+    for (auto &velocity : winds) velocity = {12.5, 0, -1.25};
+    const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(profileAt,
+        RangeGate::rangeOf(0, card.gateSpacing()), card.gateSpacing(), std::move(winds));
     Q_EMIT card.profileReady(profile);
     auto *profileCapture = window.findChild<QObject *>("arrivalCapture");
     QVariant frameValue = profileCapture ? profileCapture->property("profile") : QVariant{};
@@ -121,8 +170,8 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     const auto throughQml = frameValue.value<VerticalWindProfilePtr>();
     check("QML preserves wind frame identity, RxTime ticks and vertical speed",
         frameValue.metaType() == QMetaType::fromType<VerticalWindProfilePtr>() && throughQml == profile
-        && throughQml->first == profileAt && throughQml->second.data() == profile->second.data()
-        && throughQml->second.front().vertical == -1.25);
+        && throughQml->at == profileAt && throughQml->winds.data() == profile->winds.data()
+        && throughQml->winds.front().z() == -1.25);
     check("wind renderer only exposes the whole-frame input",
         qmlBarb->metaObject()->indexOfMethod("appendColumn(VerticalWindProfilePtr)") >= 0
         && qmlBarb->metaObject()->indexOfMethod("appendColumn(double,QList<double>,QList<double>,QList<double>)") < 0);

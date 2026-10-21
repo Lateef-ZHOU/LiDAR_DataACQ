@@ -85,7 +85,7 @@
 
 ## QML 编写
 
-2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr`，即 `shared_ptr<const pair<RxTime, vector<WindLayer>>>`。每帧按值拥有层数组，环形历史只保存只读整帧份额；不再为层表加一层指针，绘图、采样和保存复用帧内数据。`Layer` 暂保留高度、水平风速、风向、垂直风速四个 double，均匀高度的压缩表示与布局优化另议。QML 原样转交，绘图内部才转横轴秒数，日历格式只在保存处转换。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施；当前只调整数据格式，既有累积所需的探测器参数按值保留。
+2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。
 

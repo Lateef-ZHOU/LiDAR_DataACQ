@@ -1,4 +1,5 @@
 #pragma once
+#include <utility>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -8,7 +9,7 @@
 #include <QString>
 #include <QStringList>
 
-#include "Algorithm/Sim/WindField.h" // 风场值类（一张定常快照）
+#include "Algorithm/Sim/WindField.h" // 虚拟风场工厂
 
 // ============================================================
 // WindFieldSource —— 虚拟风场源：页面上可编辑的风场描述，按时刻交 field() 出一张值类
@@ -17,7 +18,7 @@
 // 改了就发 changed（官邸记一条日志）；场景快照由官邸按节拍从 field() 现出，不在这里推。
 //
 // 描述分两根正交的轴（10-13 用户定"加几个典型类型"）：
-//   · **竖直结构**（kind）：匀强、线性剪切——WindField 的两个具名构造口（分层那种算法层能做，先不上页面）。
+//   · **竖直结构**（kind）：匀强、线性剪切——WindField 的两个具名工厂，交出共同的等间隔 ENU 帧。
 //   · **时域变化**（temporal）：作用在**地面值**上、整列同步平移，剪切的梯度不变。四型：
 //       定常     —— 不随时间变；
 //       周期摆动 —— 风速、风向围绕基值按正弦摆（幅值、周期）：阵风与日变化都是它，只是周期不同；
@@ -125,8 +126,8 @@ public:
         return s;
     }
 
-    // 时刻 now 的风场（值类，worker 拿去合成）：时域变化按 now − 上次改动算；seed 只有随机起伏用。
-    [[nodiscard]] WindField field(const Clock::time_point now, const unsigned seed) const
+    // 将时刻 now 的风场写入官邸给定的网格；时域变化按 now − 上次改动算，seed 只供随机起伏。
+    [[nodiscard]] VerticalWindProfileUnit field(VerticalWindProfileUnit profile, const Clock::time_point now, const unsigned seed) const
     {
         const double t = std::chrono::duration<double>(now - since_).count();
         double s = speed_;
@@ -156,8 +157,8 @@ public:
         }
         s = std::max(s, 0.0); // 风速是模：摆动 / 起伏压过基值时贴地为零，不出负风速（风向自有其字段，WindField 按圆周收）
         if (kind_ == 1)
-            return WindField::linearShear(s, speedGain_, d, directionGain_, top_, vertical_);
-        return WindField::uniform(s, d, vertical_);
+            return WindField::linearShear(std::move(profile), s, speedGain_, d, directionGain_, top_, vertical_);
+        return WindField::uniform(std::move(profile), s, d, vertical_);
     }
 
 Q_SIGNALS:

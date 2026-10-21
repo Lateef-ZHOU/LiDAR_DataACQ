@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <utility>
 #include <vector>
 #include <QColor>
@@ -31,8 +30,8 @@
 //
 // ── 数据 ─────────────────────────────────────────────────────────────────────────
 // 历史是只读垂直风廓线帧的定长环，真实反演与虚拟真值走同一个入口。
-// 每帧自带 RxTime 和按值保存的 Layer 数组；本图保留同一份额，不拆列、不降为 float。
-// 高度逐层读取，不把一帧的高度端点当作另一份事实；时间仅在投影/画轴时转成秒。
+// 每帧自带 RxTime、起始高度和层间距和 ENU 向量数组；本图保留同一份额，不拆列、不降为 float。
+// 高度由起始高度加下标乘层间距计算，风羽直接使用水平分量；时间仅在投影/画轴时转成秒。
 // QML 原样转交整帧，隐藏也收齐历史；GUI 写，场景图同步期间渲染线程只读。
 //
 // ── 抽稀：两根轴同一套 ───────────────────────────────────────────────────────────────
@@ -121,11 +120,9 @@ public:
     // [主] 收整帧；数组仍由该只读帧持有，环满仅释放最旧份额。
     Q_INVOKABLE void appendColumn(VerticalWindProfilePtr profile)
     {
-        if (!profile || profile->second.size() < static_cast<std::size_t>(heightBins_)) return;
-        const auto &layers = profile->second;
-        for (std::size_t i = 0; i < layers.size(); ++i)
-            if (!std::isfinite(layers[i].heightM) || (i && !(layers[i].heightM > layers[i - 1].heightM))) return;
-        const double timeKey = std::chrono::duration<double>(profile->first.time_since_epoch()).count();
+        if (!profile || !profile->hasValidGrid()
+            || profile->winds.size() < static_cast<std::size_t>(heightBins_)) return;
+        const double timeKey = std::chrono::duration<double>(profile->at.time_since_epoch()).count();
         history_.append(std::move(profile));
         noteLastX(timeKey);
         dataChanged();
@@ -163,19 +160,19 @@ private:
     {
         double result = std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < history_.size(); ++i)
-            result = std::min(result, history_.at(i)->second.front().heightM);
+            result = std::min(result, history_.at(i)->startHeightM);
         return result;
     }
     [[nodiscard]] double highest() const
     {
         double result = -std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < history_.size(); ++i)
-            result = std::max(result, history_.at(i)->second.back().heightM);
+            result = std::max(result, history_.at(i)->heightAt(history_.at(i)->winds.size() - 1));
         return result;
     }
     [[nodiscard]] double timeAt(const int column) const
     {
-        return std::chrono::duration<double>(history_.at(column)->first.time_since_epoch()).count();
+        return std::chrono::duration<double>(history_.at(column)->at.time_since_epoch()).count();
     }
 
     // 刻度。两根轴的视口单位就是要显示的量：横轴 epoch 秒走钟表阶梯，纵轴米走十进制阶梯。
@@ -199,7 +196,7 @@ private:
     // 一根风羽要几个「段」（杆 + 羽毛 / 静风标记），每段 6 个顶点。先数后写，两趟。
     [[nodiscard]] static int barbUnits(double speed);
     // 写一根风羽，返回写入的顶点数
-    static int writeBarb(QSGGeometry::ColoredPoint2D *v, double x, double y, double speed, double dirDeg,
+    static int writeBarb(QSGGeometry::ColoredPoint2D *v, double x, double y, double speed, const LinAlg::Vec3 &wind,
                          double sizePx, const QColor &color);
     // 一段粗线 = 两个三角形（6 顶点），逐顶点同色
     static int writeSegmentColored(QSGGeometry::ColoredPoint2D *v, double x0, double y0, double x1, double y1,
@@ -320,14 +317,14 @@ inline int WindBarbItem::writeSegmentColored(QSGGeometry::ColoredPoint2D *v, con
 
 // 一根风羽 = 杆 + 若干羽毛（或静风标记），每样都是一段粗线。
 inline int WindBarbItem::writeBarb(QSGGeometry::ColoredPoint2D *v, const double x, const double y,
-                                   const double speed, const double dirDeg, const double sizePx, const QColor &color)
+                                   const double speed, const LinAlg::Vec3 &wind, const double sizePx, const QColor &color)
 {
     const double half = kBarbLineWidth / 2.0;
     int n = 0;
 
-    // dirDeg = 气象"风的来向"(真北顺时针)。杆指向上风端；屏幕 y 向下 → 角度 (90-dir)、sin 取负。
-    const double th = (90.0 - dirDeg) * std::numbers::pi / 180.0;
-    const double ux = std::cos(th), uy = -std::sin(th); // 杆方向（杆头 → 上风端/尾端）
+    // 杆指向来风：ENU 的东/北分量取反，再转换到屏幕右/下坐标；静风不做除法。
+    const double ux = speed > 0.0 ? -wind.x() / speed : 0.0;
+    const double uy = speed > 0.0 ? wind.y() / speed : -1.0;
     const double sx = -uy, sy = ux;                     // 羽毛伸出方向（杆的一侧）
 
     // 旋转原点 = 数据点 = 杆中点：杆头(无羽)、尾端(有羽)各朝相反方向伸出半根 sizePx，
@@ -447,30 +444,31 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
 
     // ── 把这一帧要画的风羽逐根走一遍 ─────────────────────────────────────────────────
     // 数顶点与写顶点**共用这一个遍历**：两趟必须选中同一批风羽，筛选各写一遍就是缓冲区溢出的引信。
-    // 两轴直接读取原帧坐标，按公共桶选首值；同样支持实际逐层高度。
+    // 两轴按公共桶选首值；高度直接由各帧的均匀网格定位。
     const auto eachBarb = [&](auto &&visit) {
         for (const int c : binPick_)
         {
-            const auto &layers = history_.at(c)->second;
+            const auto &profile = *history_.at(c);
             const double x = xAxis_.toPixel((timeBinOf(timeAt(c)) + 0.5) * binSec, plot.left(), plot.right());
-            ChartThinning::thinIrregular(static_cast<int>(layers.size()),
-                [&](int k) { return layers[k].heightM; }, yAxis_.lo, yAxis_.hi, binM, 1, gatePick_);
+            ChartThinning::thinIrregular(static_cast<int>(profile.winds.size()),
+                [&](int k) { return profile.heightAt(k); }, yAxis_.lo, yAxis_.hi, binM, 1, gatePick_);
             for (const int k : gatePick_)
             {
-                const double s = layers[k].speed;
-                if (std::isnan(s))
-                    continue; // 桶里的首门没有值：这一格不画（不往后找，理由同"首值"）
-                const double mid = (std::floor(layers[k].heightM / binM) + 0.5) * binM;
+                const auto &wind = profile.winds[k];
+                if (!wind) continue; // 桶里的首门缺测：这一格不画，不往后找。
+                const double s = std::hypot(wind.x(), wind.y());
+                if (!std::isfinite(s)) continue;
+                const double mid = (std::floor(profile.heightAt(k) / binM) + 0.5) * binM;
                 if (mid + halfY < yAxis_.lo || mid - halfY > yAxis_.hi)
                     continue;
-                visit(x, yAxis_.toPixel(mid, plot.bottom(), plot.top()), s, layers[k].dirDeg);
+                visit(x, yAxis_.toPixel(mid, plot.bottom(), plot.top()), s, wind);
             }
         }
     };
 
     // 第一趟：数顶点
     int vertices = 0;
-    eachBarb([&](double, double, const double s, double) { vertices += barbUnits(s) * 6; });
+    eachBarb([&](double, double, const double s, const LinAlg::Vec3 &) { vertices += barbUnits(s) * 6; });
     if (vertices == 0)
         return nothingToDraw();
 
@@ -480,8 +478,8 @@ inline int WindBarbItem::drawMarks(QSGNode *clip, const int firstIndex, const QR
     geometry->setDrawingMode(QSGGeometry::DrawTriangles);
     QSGGeometry::ColoredPoint2D *v = geometry->vertexDataAsColoredPoint2D();
     int n = 0;
-    eachBarb([&](const double x, const double y, const double s, const double dir) {
-        n += writeBarb(v + n, x, y, s, dir, barbSize, legible(colorForSpeed(s))); // 色带是固定色，按当前背景压到看得清
+    eachBarb([&](const double x, const double y, const double s, const LinAlg::Vec3 &wind) {
+        n += writeBarb(v + n, x, y, s, wind, barbSize, legible(colorForSpeed(s))); // 色带是固定色，按当前背景压到看得清
     });
     Q_ASSERT(n == vertices); // 两趟的计数必须一字不差：writeSegmentColored 恒写 6，barbUnits 与 writeBarb 分支一一对上
     node->markDirty(QSGNode::DirtyGeometry);

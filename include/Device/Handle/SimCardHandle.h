@@ -19,7 +19,6 @@
 
 #include "Algorithm/Geometry/GimbalModel.h" // WorldModel（采样时现问的指向）
 #include "Algorithm/Sim/LidarForward.h"     // 正向模型：风场 + 指向 → 一帧谱
-#include "Algorithm/Sim/WindField.h"        // 虚拟风场
 #include "Device/Base/HandleBase.h"         // Handle<ParamT, ConnT> 连接层契约
 
 // ============================================================
@@ -177,7 +176,7 @@ private:
             LidarForward::Detector det = stamps[i].settings.detector;
             det.accumFrames = frames;
             det.maxCounts = 1e12; // 各张不单独顶满，总和才顶满
-            const auto part = LidarForward::synthesize(det, stamps[i].settings.penaltyDb, stamps[i].profile->second, *pose, c->rng);
+            const auto part = LidarForward::synthesize(det, stamps[i].settings.penaltyDb, *stamps[i].profile, *pose, c->rng);
             if (sum.empty())
                 sum = part;
             else

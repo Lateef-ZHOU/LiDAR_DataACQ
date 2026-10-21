@@ -25,7 +25,7 @@
 
 角度图 `append(RxTime, pan, tilt, azimuth, elevation)` 接收原始到料时刻，内部自行转横轴 double 秒；设备 `anglesReady` 与 QML 接线均原样传 RxTime，外部无需知道绘图时间单位。
 
-风羽图 `appendColumn(VerticalWindProfilePtr)` 接收完整的只读垂直风廓线帧；帧内为 RxTime 和按值保存的 `vector<WindLayer>`。真实反演与虚拟真值共用类型，QML 只转交份额，图的环形历史直接保留该帧。渲染按层读取实际高度、水平风速与风向，垂直风速保留但暂不显示。删除旧四参数输入及分离数组，时间转换仅在图内发生。
+风羽图 `appendColumn(VerticalWindProfilePtr)` 接收只读整帧：RxTime、起始高度、层间距与按值保存的 `vector<LinAlg::Vec3>`（ENU）。真实反演和虚拟真值共用类型，QML 只转交，图的环形历史保留原帧。高度由均匀网格计算，水平风速用 hypot(u,v)，杆朝向直接从水平分量归一化；静风避免除零，缺测向量不画。垂直速度保留但暂不显示，不参与风羽水平风速。时间转换仅在图内发生。
 
 设备官邸通过 `chartTemplate()` 提交 QML 页面、数据源和完整创建规格。Workbench/DevicePage 只装配；设备不再暴露绘图配置属性，页面不反查设备参数。角度图的窗口长度/采样间隔直接取各云台型号常量，族层不持绘图配置。
 

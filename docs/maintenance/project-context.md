@@ -130,7 +130,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 风廓线使用实际世界方位/高度角组成设计矩阵；高度为斜距 × sin(高度角)，不是 cos。风场坐标是 ENU（东、北、上），气象风向是“来向”，水平分量为 u = -speed·sin(direction)、v = -speed·cos(direction)。反演、真值和文件遵守同一口径。
 
-2026-10-21 用户定：真实反演和虚拟风场的共同产物为 `VerticalWindProfileUnit = pair<RxTime, vector<WindLayer>>`，发布类型 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。层数组按值属于帧；`WindLayer` 暂含 heightM/speed/dirDeg/vertical 四个 double，逐层保存高度。反演的高度仍均匀，由当组实际平均高度角决定；存储布局暂不压缩。`WindProfile::Calc` 接收末束 RxTime，直接生成并交出只读帧，失败为空份额；worker → 设备 → QML → 风羽图以及保存线程使用同一帧，不再拆成四条数组或删掉垂直风速。JSON 风文件的字段、路径、数值精度和 NaN 规则不变。
+2026-10-21 用户定：共同产物 `VerticalWindProfileUnit` 按值保存 `RxTime at`、`startHeightM/heightStepM` 和 `vector<LinAlg::Vec3> winds`，发布为 `shared_ptr<const VerticalWindProfileUnit>`。第 i 层高度为 start + i × step，单点也保留实际步长；不保存结束高度或高度/速度/方向数组。空帧、非有限起始高度或非有限/非正步长不可采样或入图，单层采样取唯一向量。windAt 按高度直接定位相邻点，ENU 线性插值，覆盖外取端值，精确节点不受相邻缺测影响。缺测使用 Vec3::Empty，与有效零向量区分。WindProfile::Calc 接收末束 RxTime，直接存最小二乘解出的 ENU；起始高度和步长仍来自实际平均高度角与距离门间距。worker → 设备 → QML → 风羽图及保存共享同一帧。JSON 风文件保留字段/路径/精度，保存时才计算 HSpeed/HDir/VSpeed 与 High，不创建中间数组；缺测仍输出 NaN。
 
 国耀主配置中的 `DBinDist`、`Freq2WsSlope` 值 1 是待实测标定的已知占位，不凭常识回填；虚拟卡使用其明确配置的几何和换算参数。远端低 CNR 仍可能拟合出数值，不能称为已知“纯噪声门”或把有返回值当有效测风。
 
@@ -209,7 +209,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 - 官邸模板（2026-10-20 用户定）：DeviceBase 只声明 ChartTemplate（source、properties）契约，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，DevicePage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
-- worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只持有和转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换，渲染时直接读取逐层高度/速度/方向。云台 `anglesReady` 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 `publishTruth()` 补发最新的同一只读帧，不重建数组或时刻。
+- worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换。绘图按起始高度与层间距计算高度，以 hypot(u,v) 控制羽毛/颜色，以水平分量归一化确定杆朝向，垂直分量不参与水平风速。云台 anglesReady 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 publishTruth() 补发同一只读帧。
 - `SurfaceItem::setData(values, low, high)` 是绘制入口。固定行列解释行主序：短帧补零、空帧全零、超长只取前 N 项；原谱不变。两端相等（包括非零相等）表示不钳并从参与显示的值求范围；常量正谱用 [0,value]、常量负谱用 [value,0]，全零用 [0,1] 防退化。非有限数据或无法表示的跨度拒绝本次显示，保留旧图。double 钳值/归一化后才转 GPU float。只在原谱或范围变化时准备高度；相机重绘不再计算高度。
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；快照只含钳值/归一化后的 QVector<float> 高度、实际 Z 范围、网格与版本，**不保存原始 QVector<double>，也不保留输入引用或回调**。renderer 同步这份显示快照并上传 GPU，不接触原谱。因钳值信息不可逆，修改 Z 范围需由控制器重新提交原谱；旋转/缩放/resetCamera 只改相机并重绘，不调用 prepareSurface，也不更新高度版本。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
@@ -236,7 +236,7 @@ LogSection 是唯一历史持有者，收到消息时加本地 `hh:mm:ss` 时间
 
 ### 数学模型与真实累积
 
-- 风场水平均匀、按高度分层，层间线性插值 ENU 分量；算法提供匀强、线性剪切、分层，当前页面只暴露前两种。
+- 风场水平均匀、按高度分层，层间线性插值 ENU 分量；WindField 提供匀强/剪切的输入工厂，均返回共同帧，不再维护另一套带高度的层表。
 - 时域有定常、正弦摆动、线性过渡、随机起伏。随机起伏是种子确定相位的六谐波函数，不是持久随机游走；时间尺度按 √2 展开。风场描述改动重置其时域零点，地面变化作用整列，剪切梯度不变。
 - 每门按斜距、波束高度和方向求径向风，再把它转为谱峰位置。谱是噪声底加高斯峰；目标 CNR 包含距离衰减、双程消光、近场重叠和温度环境折减。温度项是声明了假设的模型，尚非实测标定。
 - 累积是求和，N 帧信号/噪声底按 N 增长，相对噪声按 1/√N 下降，最终受 16 位计数上限限制。长时间累积饱和是预期现象，不自动归为算法错误。

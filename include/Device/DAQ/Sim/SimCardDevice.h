@@ -16,7 +16,6 @@
 #include <QVector>
 
 #include "Algorithm/Sim/LidarForward.h"     // Detector / Environment / Degradation
-#include "Algorithm/Sim/WindField.h"        // 风场值类：每拍出一张
 #include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
@@ -327,11 +326,10 @@ private:
     {
         const RxTime time = std::chrono::system_clock::now();
         const auto at = std::chrono::steady_clock::now();
-        const WindField field = field_.field(at, seed_);
-        std::vector<WindLayer> layers(SimCardConfig::geometry.row);
-        for (std::size_t k = 0; k < layers.size(); ++k)
-            layers[k] = field.layerAt(RangeGate::rangeOf(static_cast<int>(k), SimCardConfig::gateSpacingM));
-        const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(time, std::move(layers));
+        VerticalWindProfileUnit grid{time, RangeGate::rangeOf(0, SimCardConfig::gateSpacingM),
+            SimCardConfig::gateSpacingM, std::vector<LinAlg::Vec3>(SimCardConfig::geometry.row)};
+        const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(
+            field_.field(std::move(grid), at, seed_));
         slot_->append(profile, at, {det_, penaltyDb(), SimCardConfig::framesPerSec, seed_});
         Q_EMIT truthReady(profile);
     }

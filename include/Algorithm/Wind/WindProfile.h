@@ -1,6 +1,5 @@
 #pragma once
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -14,7 +13,7 @@
 // WindProfile — 多波束径向风反演风廓线
 //
 // 一轮 ≥4 个不同方位的波束（各自世界系方位角/高度角 + 一列径向风速），最小二乘解出
-// 每个高度门的 (u,v,w)，给出水平风速/风向/垂直速度/高度。
+// 每个高度门的 ENU 向量 (u,v,w)，与起始高度、层间距一起交出。
 //
 // Input.ws 裸值自持（QVector 是 COW 值类，不套指针壳）。各 worker 把最近 kBeams 束
 // 存在定长环里，Calc 以 span **只看不拷**——每束带着一份 optional<WorldModel>（内含堆向量），
@@ -88,8 +87,6 @@ namespace WindProfile
             if (beams[i].ws.size() != nGates) return {};
         }
 
-        auto result = std::make_shared<VerticalWindProfileUnit>(at, std::vector<WindLayer>(nGates));
-
         // 高度 = 斜距 × **sin**(高度角)。高度角自水平面起、抬头为正（WorldModel 的 el），
         // 与上面设计矩阵的竖直分量 sin(v) 是同一个口径。
         // ⚠ 别写成 cos：高度 = 斜距 × cos 是**天顶角**口径的式子，而喂进来的是高度角。写反了不会
@@ -99,6 +96,10 @@ namespace WindProfile
         for (int i = 0; i < N; ++i) meanEl += beams[i].dir->elevation() * DEG_TO_RAD;
         meanEl /= N;
         const double sinEl = std::sin(meanEl);
+        auto result = std::make_shared<VerticalWindProfileUnit>(at,
+            RangeGate::rangeOf(0, gateSpacingMeters) * sinEl,
+            gateSpacingMeters * sinEl,
+            std::vector<LinAlg::Vec3>(nGates));
         const double *pinvU = Pinv.constData() + 0 * N;
         const double *pinvV = Pinv.constData() + 1 * N;
         const double *pinvW = Pinv.constData() + 2 * N;
@@ -106,31 +107,17 @@ namespace WindProfile
 #pragma omp parallel for
         for (int k = 0; k < nGates; ++k)
         {
-            WindLayer &layer = result->second[k];
-            layer.heightM = RangeGate::rangeOf(k, gateSpacingMeters) * sinEl; // 门 → 斜距只此一处
             double uk = 0.0, vk = 0.0, wk = 0.0;
             bool valid = true;
             for (int i = 0; i < N; ++i)
             {
                 const double vr = beams[i].ws[k]; // const 元素直读
-                if (std::isnan(vr)) { valid = false; break; }
+                if (!std::isfinite(vr)) { valid = false; break; }
                 uk += pinvU[i] * vr;
                 vk += pinvV[i] * vr;
                 wk += pinvW[i] * vr;
             }
-            if (valid)
-            {
-                layer.speed = std::sqrt(uk * uk + vk * vk);
-                const double dir = std::atan2(-uk, -vk) * (180.0 / std::numbers::pi);
-                layer.dirDeg = dir < 0.0 ? dir + 360.0 : dir;
-                layer.vertical = wk;
-            }
-            else
-            {
-                layer.speed = std::numeric_limits<double>::quiet_NaN();
-                layer.dirDeg   = std::numeric_limits<double>::quiet_NaN();
-                layer.vertical = std::numeric_limits<double>::quiet_NaN();
-            }
+            result->winds[k] = valid ? LinAlg::Vec3(uk, vk, wk) : LinAlg::Vec3::Empty();
         }
         return result;
     }

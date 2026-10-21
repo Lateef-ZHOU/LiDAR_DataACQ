@@ -334,3 +334,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Release 清理整编 /W4 零警告；72 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏启动存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - wind_profile 0.02 秒、collector_data 0.02 秒、spectrum_save 0.22 秒、device_lifecycle 11.95 秒、task_sequences 55.36 秒均通过。进一步的层表布局优化、阻塞采样、角度历史和退出等待未实施；未连接真实硬件或执行长时间压力试验。
 - 最终主程序增量构建同样 /W4 零警告，补入原生时钟最小刻度后的 Collector 测试通过，最终 lint/8 秒冒烟与基线一致。Direct3D11 在线 **307 项全部通过**：实际四类 worker 的五路风产品经排队信号交出同型帧，QML 保留同一对象/数组和原生时刻，风羽与真值页隐藏收数后实际画出。已查看两张风羽截图。最终在线证据为 `sim-surface-verified/`，构建零警告、运行 stderr 仅 PASS；前一轮 `sim-surface-final/` 有一项像素统计失败，因测试写死边距排除了最右侧风羽，改用实际绘图区后重跑通过，未为此修改生产代码。早期 main-incremental 的编译失败为整理时漏留 SimCardDevice 三个覆盖口，恢复后清理整编通过；wind_profile 初测误用半门距预期，纠正为既有 (k+1) 门距后通过。失败记录保留，不作为验收依据。
+
+
+2026-10-21 等间隔 ENU 风廓线（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-enu-grid-2026-10-21/`。
+
+- 删除 WindLayer；整帧按值保存 RxTime、起始高度、正层间距和 vector<LinAlg::Vec3>，高度为 start + i × step，不按 N−1 求间距。反演直接输出 ENU，虚拟源直接填最终网格，采样直接定位邻点，风羽直接使用水平分量。文件字段保持，在保存边界才生成风速/风向/高度。
+- 本轮 Release 清理整编及最终增量 /W4 零警告；72 个单头 /W3 零诊断；最终 qmllint 保持 3 条基线；最终 8 秒离屏存活且 stderr SHA-256 与基线一致。
+- 最终 wind_profile 0.03 秒、collector_data 0.02 秒、spectrum_save 0.21 秒、device_lifecycle 11.83 秒、task_sequences 55.49 秒全部通过。专项包括小数网格精确节点、相邻缺测、单层/空帧、负/零/非有限步长、径向投影、跨北风向插值、环寿命及实际风文件缺测 NaN 与高度保存。
+- Direct3D11 在线 310/310，最终探针构建零警告、stderr 仅 PASS。新增生产图元检查验证四方向来风、垂直风不影响水平风羽形状/颜色，以及单层静风与缺测区分；原五路 worker 产物、QML 原帧/数组共享、隐藏恢复与任务页面均通过。已查看风羽与真值截图。首次在线构建的一条测试变量遮蔽 C4456 已改名消除，最终证据为 online-final-build.log 和 sim-surface/。
+- 未连接真实硬件，未测长期性能；阻塞采样、角度历史和退出等待未改。

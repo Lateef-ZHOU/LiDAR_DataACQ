@@ -28,7 +28,7 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 
 ## 风廓线整帧存储统一（2026-10-21 用户定）
 
-真实反演与虚拟源统一为 `shared_ptr<const pair<RxTime, vector<WindLayer>>>`；每帧按值持层表，历史环只持整帧份额。风羽图不再另存时间/高度端点/速度/方向数组，垂直风速随帧保留；QML 不拆包。虚拟源与真值图共享同一帧，源历史的探测器参数按值保存。DAQ 到料时刻保留为 RxTime，只有绘图和保存转换所需表示。格式与验证入口见 [wind-profile](../../tests/wind-profile/README.md)，完整回归见维护操作。
+真实反演与虚拟源统一为 `shared_ptr<const VerticalWindProfileUnit>`，每帧按值拥有时刻、起始高度、层间距和 ENU 向量列表，环只持整帧份额。后续同日完成均匀高度与 ENU 整理：删除 WindLayer，反演直接存向量，采样直接按网格定位，风羽直接从水平分量生成几何，保存边界转换原文件字段。DAQ 到料时刻保持 RxTime；虚拟源和真值图共享同帧。格式及验证入口见 [wind-profile](../../tests/wind-profile/README.md)，完整回归见维护操作。
 
 ## 绘图模板归官邸（2026-10-20 用户定）
 
@@ -168,7 +168,7 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 
 ### 其他功能
 
-2026-10-21 搁置：`Layer` 的 AoS/SoA、逐层高度或均匀网格元信息表示，需要结合风羽绘制和采样实测后再定；目前保留四个 double 的层值，已统一帧和环，未做布局优化。用户提出采样采用 invokeMethod + BlockingQueuedConnection，当前不实施：后续须明确数据持有者、查询时间窗及其与主线程同步析构/收包等待的关系，避免主线程等句柄、句柄反等主线程。云台角度历史、替换 latestWorld_ 仍未落地，当前虚拟卡继续读取累积结束时的一次朝向；不得把本次风场存储统一记成角度历史改造完成。
+2026-10-21：风廓线布局已按用户要求落实为帧级起始高度、层间距与 ENU 向量列表，不再保留 Layer 布局待办。仍搁置采样改为 invokeMethod + BlockingQueuedConnection：后续须明确数据持有者、查询时间窗及其与主线程同步析构/收包等待的关系，避免主线程等句柄、句柄反等主线程。云台角度历史、替换 latestWorld_ 仍未落地，虚拟卡继续读取累积结束时的一次朝向。
 
 | 事项与来源 | 已定边界/当前状态 | 恢复时要解决 |
 |---|---|---|
