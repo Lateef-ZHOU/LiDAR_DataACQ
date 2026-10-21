@@ -343,3 +343,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 最终 wind_profile 0.03 秒、collector_data 0.02 秒、spectrum_save 0.21 秒、device_lifecycle 11.83 秒、task_sequences 55.49 秒全部通过。专项包括小数网格精确节点、相邻缺测、单层/空帧、负/零/非有限步长、径向投影、跨北风向插值、环寿命及实际风文件缺测 NaN 与高度保存。
 - Direct3D11 在线 310/310，最终探针构建零警告、stderr 仅 PASS。新增生产图元检查验证四方向来风、垂直风不影响水平风羽形状/颜色，以及单层静风与缺测区分；原五路 worker 产物、QML 原帧/数组共享、隐藏恢复与任务页面均通过。已查看风羽与真值截图。首次在线构建的一条测试变量遮蔽 C4456 已改名消除，最终证据为 online-final-build.log 和 sim-surface/。
 - 未连接真实硬件，未测长期性能；阻塞采样、角度历史和退出等待未改。
+
+2026-10-21 WorldModelQml 与几何模型同文件（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/world-model-qml-merge-2026-10-21/`。
+
+- WorldModelQml 原类体完整移入 GimbalModel.h，保留值类型登记、三个只读角度与 gimbalAngles，删除独立头与设备引用。模型头直接依赖 Qt Qml；主程序和在线探针的注册头搜索路径、Collector/风廓线测试的依赖同步更新。生成的 qmltypes 指向 GimbalModel.h，无重复注册。
+- Release 清理整编 /W4 零编译警告，71 个单头 /W3 零诊断；qmllint 保持原有 3 条基线。8 秒离屏存活，stderr SHA-256 与基线一致。配置阶段报告 Qt6QmlAssetDownloaderPrivate 缺少 Qt6TaskTree，本轮未处理该安装依赖提示；生成、编译、链接和运行均成功。
+- wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.22 秒、device_lifecycle 11.98 秒、task_sequences 55.50 秒全部通过。Direct3D11 在线 310/310，探针构建零编译警告、stderr 仅 PASS；涵盖三个云台的标定载荷、只读角度、非零安装姿态下的世界角定位、任务计划预览及实际页面装配。无换算行为变更，未连接真实硬件。

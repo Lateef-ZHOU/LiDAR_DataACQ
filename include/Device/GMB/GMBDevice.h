@@ -13,7 +13,6 @@
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/Base/RxTimeQml.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
-#include "Device/GMB/WorldModelQml.h"
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层

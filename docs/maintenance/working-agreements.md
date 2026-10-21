@@ -44,7 +44,7 @@
 
 2026-10-20 用户定：调用链在发现失败的那一层记录具体原因并立即返回失败，上层只传递结果；成功不在中间层记操作日志，只由最终调用者记录。云台手动定位的世界角编排移入 QML：使用安装姿态值的 gimbalAngles 换算，再调用 bool issueGoTo，成功后记录原始世界角和换算结果。删除 goWorld/goGimbal 及 onGoWorld/onGoGimbal 包装和定位链的 what 文案参数。共用发送路径的停止、方向点动、扇扫及查询等手动命令也按 bool 结果由各自 QML 记录成功，不增加静默开关或第二条发送路径。
 
-2026-10-20 用户定：安装标定由 QML 直接调用 setMounting，根据返回值只记录成功操作；拒绝原因由实际 setMounting 写口发出，QML 不重复报错。删除 applyMounting/onApplyMounting 业务中转；具体云台只保留 Qt 调用所需的三角参数到 WorldModel 转换，验锁、整体写入与通知发射留在族基。安装姿态每次成功写入后只发一次 mountingChanged(const WorldModel &)，拒绝时不发；GMBDeviceBase 声明 protected 纯虚函数，模板继承契约，三个官邸在 Q_SIGNALS 中 override，由 moc 提供实现。标定输入与计划预览直接消费载荷，不在收到通知后回读设备。初始标定通过完整 mounting 属性读取，删除三个 mount* 标量读口；WorldModel 的 Qt 值接口放在云台业务层，几何算法保持无 Qt 依赖。删除 DeviceBase 的通用 taskSettingChanged，速度只发各自的属性通知，不触发无关预览重算。
+2026-10-20 用户定：安装标定由 QML 直接调用 setMounting，根据返回值只记录成功操作；拒绝原因由实际 setMounting 写口发出，QML 不重复报错。删除 applyMounting/onApplyMounting 业务中转；具体云台只保留 Qt 调用所需的三角参数到 WorldModel 转换，验锁、整体写入与通知发射留在族基。安装姿态每次成功写入后只发一次 mountingChanged(const WorldModel &)，拒绝时不发；GMBDeviceBase 声明 protected 纯虚函数，模板继承契约，三个官邸在 Q_SIGNALS 中 override，由 moc 提供实现。标定输入与计划预览直接消费载荷，不在收到通知后回读设备。初始标定通过完整 mounting 属性读取，删除三个 mount* 标量读口；2026-10-21 用户定：WorldModelQml 的值类型登记、只读角度和 gimbalAngles 换算与模型一起放入 GimbalModel.h，不再独立成文件；该头直接依赖 Qt Qml，调用方构建配置随之对齐，不增加数据状态或设备转发。删除 DeviceBase 的通用 taskSettingChanged，速度只发各自的属性通知，不触发无关预览重算。
 
 同日收紧：DAQ/GMB 的 begin 在验型后直接 std::move(done) 交给 start，不手写只转交参数的 lambda。DoneFn 已按值接收，无需为它再引入转发引用模板；具体结果到族基份额的转换由 std::function 的可调用签名适配和 shared_ptr 隐式上转完成，不宣称消除了内部类型擦除。
 

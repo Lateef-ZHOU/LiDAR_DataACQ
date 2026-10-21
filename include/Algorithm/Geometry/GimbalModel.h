@@ -5,6 +5,9 @@
 #include <numbers>
 #include <utility>
 #include <vector>
+#include <QMetaType>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
 
 #include "Algorithm/Geometry/SO3.h" // 朝向对象 + 流形工具；角量单位契约也写在那里
 
@@ -287,5 +290,31 @@ public:
     {
         const auto e = PanTiltModel().intrinsicXYZ(R);
         return {e[0], e[1]};
+    }
+};
+
+Q_DECLARE_METATYPE(WorldModel)
+
+// QML 值接口与模型放在同一处；不增加数据成员。
+// QML 持有姿态值，读取角度和换算目标都不需要回访设备。
+class WorldModelQml : private WorldModel
+{
+    Q_GADGET
+    QML_FOREIGN(WorldModel)
+    QML_VALUE_TYPE(worldModel)
+    QML_EXTENDED(WorldModelQml)
+    Q_PROPERTY(double azimuth READ azimuth CONSTANT)
+    Q_PROPERTY(double elevation READ elevation CONSTANT)
+    Q_PROPERTY(double roll READ roll CONSTANT)
+public:
+    using WorldModel::azimuth;
+    using WorldModel::elevation;
+    using WorldModel::roll;
+
+    Q_INVOKABLE QVariantMap gimbalAngles(double azimuth, double elevation) const
+    {
+        const auto pose = PanTiltModel::fromOrientation(
+            toOrientation().inverse() * WorldModel(azimuth, elevation).toOrientation());
+        return {{"pan", pose.pan()}, {"tilt", pose.tilt()}};
     }
 };

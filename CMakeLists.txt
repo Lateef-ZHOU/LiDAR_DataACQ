@@ -146,7 +146,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
         # "未声明的标识符"。BeamCompassItem.h 住这儿。
         ${CMAKE_SOURCE_DIR}/include/Task
-        ${CMAKE_SOURCE_DIR}/include/Device/GMB
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry
         ${CMAKE_SOURCE_DIR}/include/Device/Base
 )
 
