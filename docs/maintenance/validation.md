@@ -58,7 +58,7 @@ python "$lidarTools\hc\report.py" $lidarHeaderLog
 python "$lidarTools\lint\run.py"
 ```
 
-也可构建 `all_qmllint`，或使用 build/.rcc/qmllint/LiDAR_DataACQ.rsp（包含资源参数）。不能用裸 `qmllint -I build` 替代。当前仅允许 UI/Workbench/Workbench.qml 的 3 条 missing-property：lint 不知道 C++ 注入的 workbench 具体类型；新增警告不能直接写入基线。2026-10-21 目录迁移仅把工具基线中的文件路径改为 UI/Workbench/Workbench.qml，类别和条数保持。
+也可构建 `all_qmllint`，或使用 build/.rcc/qmllint/LiDAR_DataACQ.rsp（包含资源参数）。不能用裸 `qmllint -I build` 替代。当前要求零警告、零错误。2026-10-21 Workbench 改为直接实例化 WorkbenchPage 后，原先从 Loader.item（QObject）读取 minimumPageWidth 产生的 3 条 missing-property 自然消失，验证工具 base.txt 已清空；不是增加忽略项或关闭检查。三个计划页已有 unused-imports Info 不计作警告，本轮未改计划页。历史记录保留当时基线，不作为现行豁免。
 
 ### 4. 真程序离屏冒烟
 
@@ -409,3 +409,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 最终主程序 Release 清理整编 /W4 零编译及 MSBuild 警告（main-final-build.log）；70 个单头 /W3 零诊断；qmllint 无错误，保持原有 3 条提示。8 秒离屏存活且 stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。首次 main-build.log 的清理/链接失败来自旧主程序占用 exe，正常关闭该实例后整编通过。
 - Direct3D11 在线 **407/407**，最终探针清理整编及增量构建零编译/MSBuild 警告，运行 stderr 仅 PASS。检查七设备与三任务实际主区各加载一份、直接接各自日志源、十页主区几何和侧栏宽度保持；consumer 在前、provider 在后的真实业务页中计划/预览/运行各创建一次，预览与运行共享计划，编辑后不重建，销毁完整释放。三种实际启动/停止、日志、图表与页面寿命回归保持通过，已查看任务页截图。
 - 最终在线证据为 online-final-build.log、online-final-incremental.log 与 sim-surface-final/。首轮 online-build.log 有两条旧 shader 路径的 MSB8064 依赖记录警告，探针清理重建后消失，未修改源码构建规则或警告策略。未连接真实硬件；本轮未改设备生命周期、协程序列、数据处理和绘图器，不重复对应专项。
+
+2026-10-21 Workbench 直接实例化公共页面（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/workbench-direct-page-2026-10-21/`。
+
+- Workbench 的 Repeater 直接创建 WorkbenchPage，pages 删除 page 地址和 props 包装，标签与五项页面参数同层存放。删除外层 Loader、item 判空、尺寸中转和动态属性检查，保留显式最小宽度上报、全部页面常驻以及独立的 statuses 更新。
+- source-audit.json 对照 `3b1bf8c`，确认生产代码仅修改 Workbench.h/Workbench.qml；WorkbenchPage、内部模板加载、provider/consumer 接线、任务与设备业务均未改。设备 480/0、任务 560/12、侧栏 400 和分隔线 1 的布局保持。
+- 主程序 Release 清理整编 /W4 零编译及 MSBuild 警告；70 个单头 /W3 零诊断。qmllint 零警告、零错误，原有三条 Loader.item 属性提示随间接装配删除而消失，工具基线清空；三个计划页原有 unused-imports Info 保持。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 **428/428**，探针构建零编译及 MSBuild 警告，运行 stderr 仅 PASS。新增检查确认十页直接归页面栈、窗口收到最大页面最小宽度，以及切页、任务启停、设备状态刷新后各页及主区仍为原实例。已有计划只创建一次、预览与运行共享、实际输入/启停、日志和图表回归通过，已查看单轴和蛇形页截图。
+- 探针配置仍有本机 Qt6TaskTree 缺失与 GuiPrivate 版本绑定两项既有提示，配置、编译和运行成功，未修改安装环境或关闭提示。未连接真实硬件；未改设备生命周期、协程序列、数据处理或绘图器，不重复对应专项。

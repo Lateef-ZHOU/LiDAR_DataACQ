@@ -142,27 +142,28 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
     const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
     const auto templateItems = visualItems<QQuickItem>(window.contentItem());
-    std::array<QQuickItem *, 10> pageRoots{}, mainViews{};
+    std::array<QPointer<QQuickItem>, 10> pageRoots{}, mainViews{};
     for (int i = 0; i < 10; ++i)
     {
         const auto row = pages[i].toMap();
-        const auto props = row["props"].toMap();
-        auto *source = props["logSource"].value<QObject *>();
-        check("every device and task uses the same page and five creation parameters",
-              row["page"].toUrl() == QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml"))
-              && props.size() == 5 && !props.contains("device") && !props.contains("charts")
-              && props["mainMinWidth"].toInt() == (i < 7 ? 480 : 560)
-              && props["mainMargin"].toInt() == (i < 7 ? 0 : 12));
+        auto *source = row["logSource"].value<QObject *>();
+        check("page entries contain flat label and view parameters without a page address or props envelope",
+              row.size() == 8 && !row.contains("page") && !row.contains("props")
+              && !row.contains("device") && !row.contains("charts")
+              && row["mainMinWidth"].toInt() == (i < 7 ? 480 : 560)
+              && row["mainMargin"].toInt() == (i < 7 ? 0 : 12));
         for (auto *candidate : templateItems)
             if (candidate->property("minimumPageWidth").isValid()
                 && candidate->property("logSource").value<QObject *>() == source)
                 pageRoots[i] = candidate;
-        if (auto *root = pageRoots[i])
+        if (auto *root = pageRoots[i].data())
         {
+            check("public page is a direct child of the page stack without an outer Loader",
+                  root->parentItem() && root->parentItem()->inherits("QQuickStackLayout"));
             int viewCount = 0, logCount = 0;
             for (auto *candidate : visualItems<QQuickItem>(root))
             {
-                if (candidate->property("source").toUrl() == props["viewTemplate"].toMap()["source"].toUrl())
+                if (candidate->property("source").toUrl() == row["viewTemplate"].toMap()["source"].toUrl())
                     if (auto *view = qobject_cast<QQuickItem *>(candidate->property("item").value<QObject *>()))
                     { mainViews[i] = view; ++viewCount; }
                 if (candidate->property("title") == QStringLiteral("日志")
@@ -183,8 +184,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()};
     for (int i = 0; i < 7; ++i)
     {
-        const auto props = pages[i].toMap()["props"].toMap();
-        const auto submitted = props["viewTemplate"].toMap();
+        const auto row = pages[i].toMap();
+        const auto submitted = row["viewTemplate"].toMap();
         auto *device = qobject_cast<DeviceBase *>(submitted["properties"].toMap()["device"].value<QObject *>());
         if (!device) { check("device template has a live owner", false); continue; }
         const auto chart = device->chartTemplate();
@@ -193,14 +194,14 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && submitted["properties"].toMap() == chart.properties
               && chart.properties["device"].value<QObject *>() == device);
         check("device page receives its existing Handle log source directly",
-              props["logSource"].value<QObject *>() == device->logSourceObject());
+              row["logSource"].value<QObject *>() == device->logSourceObject());
         bool noReadback = true;
         for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",
                                  "cdlPlotConfiguration", "truthConfiguration"})
             noReadback = noReadback && device->metaObject()->indexOfProperty(name) == -1;
         check("device no longer exposes chart-configuration readback properties", noReadback);
         const auto sections = device->sectionTemplates();
-        const auto submittedSections = props["sectionTemplates"].toList();
+        const auto submittedSections = row["sectionTemplates"].toList();
         bool sectionsMatch = sections.size() == submittedSections.size();
         for (int j = 0; sectionsMatch && j < sections.size(); ++j)
             sectionsMatch = submittedSections[j].toMap() == sections[j].toVariantMap();
@@ -221,9 +222,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             {
                 networks.append(net);
                 QQuickItem *portEditor = nullptr;
-                for (auto *row : visualItems<QQuickItem>(*connection))
-                    if (row->property("label") == QStringLiteral("本机端口"))
-                        for (auto *field : visualItems<QQuickItem>(row))
+                for (auto *fieldRow : visualItems<QQuickItem>(*connection))
+                    if (fieldRow->property("label") == QStringLiteral("本机端口"))
+                        for (auto *field : visualItems<QQuickItem>(fieldRow))
                             if (field->property("minimum").isValid() && field->property("value").isValid())
                                 portEditor = field;
                 const auto oldPort = net->hostPort();
@@ -252,15 +253,14 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 3; ++i)
     {
         const auto row = pages[7 + i].toMap();
-        tasks[i] = qobject_cast<TaskBase *>(row["props"].toMap()["logSource"].value<QObject *>());
+        tasks[i] = qobject_cast<TaskBase *>(row["logSource"].value<QObject *>());
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["props"].toMap()["viewTemplate"].toMap()
+              && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["viewTemplate"].toMap()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
-        const auto props = row["props"].toMap();
         check("task family supplies complete business templates to the assembly page",
-              props["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
-              && props.contains("logSource") && props.contains("viewTemplate"));
+              row["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
+              && row.contains("logSource") && row.contains("viewTemplate"));
         const auto sections = tasks[i]->sectionTemplates();
         check("task family supplies exactly one plan provider and one consumer",
               std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
@@ -413,7 +413,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     check("Hfnl subtitle identifies both spectrum channels",
           cards[0].toMap()["subtitle"] == QStringLiteral("网口 · UDP · HOM|CDL"));
-    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["props"].toMap()["viewTemplate"]
+    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["viewTemplate"]
         .toMap()["properties"].toMap()["device"].value<QObject *>());
     check("simulated card exposes separate mounting names and subtitles", sim && sim->mountOptions().size() == gimbals.size()
           && sim->metaObject()->indexOfProperty("mountNames") == -1);
@@ -427,13 +427,15 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     window.show();
     check("workbench respects content minimum width", QTest::qWaitForWindowExposed(&window)
           && window.width() >= window.minimumWidth());
+    check("window receives the maximum page minimum width directly",
+          window.property("pageMinWidth").toInt() == 961 && window.minimumWidth() >= 981);
     QTest::qWait(100);
     for (int i = 0; i < 10; ++i)
     {
         workbench.setCurrentPage(i);
         QTest::qWait(30);
-        auto *root = pageRoots[i];
-        auto *view = mainViews[i];
+        auto *root = pageRoots[i].data();
+        auto *view = mainViews[i].data();
         const qreal margin = i < 7 ? 0 : 12;
         check("common page preserves each main view margin width and sidebar geometry",
               root && view && qAbs(view->mapToItem(root, QPointF()).x() - margin) < 0.01
@@ -549,4 +551,10 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         sim->onDisconnect();
         gimbal->close();
     }
+    QCoreApplication::processEvents();
+    const auto residentItems = visualItems<QQuickItem>(window.contentItem());
+    for (int i = 0; i < 10; ++i)
+        check("tab switches and status refreshes preserve each page and its main view identity",
+              pageRoots[i] && mainViews[i] && residentItems.contains(pageRoots[i].data())
+              && residentItems.contains(mainViews[i].data()));
 }

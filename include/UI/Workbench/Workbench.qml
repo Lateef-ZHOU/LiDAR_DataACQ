@@ -3,10 +3,10 @@
 // ============================================================
 // 外壳的 QML 契约（C++ 侧见 include/UI/Workbench/Workbench.h，**这里是唯一事实源**）
 //
-//   pages        list<{kind, name, subtitle, page(url), props}>  —— **恒定**，一次建好就不再变
+//   pages        list<{kind, name, subtitle, logSource, viewTemplate, sectionTemplates,
+//                      mainMinWidth, mainMargin}> —— **恒定**，一次建好就不再变
 //                kind = "device" | "task"，只用来决定它排在合集栏的哪一组
-//                page/props 直接喂 Loader.setSource：页面那头是 required property，
-//                少一样都起不来，拼错名字当场报错而不是静默空白
+//                标签之外的五项直接绑定到 WorkbenchPage；内部业务模板仍携带 source/properties
 //   statuses     list<{state, tip}>，**与 pages 逐项对位**，从出生起就齐（C++ 先扫一遍再建树）；每次重扫换一份
 //                state = "running" | "locked" | "open" | "off"（任务那项只有 running / off，设备各项是其余三个）
 //                tip   = 悬停那行字（设备：主名称 · 副名称 · 状态；任务：任务名 · 运行中 / 空闲），恒非空
@@ -16,7 +16,7 @@
 // 绘图资源会被拆了重搭。而状态是每次设备喊话都要刷的。分开之后，刷状态碰不到页面身份。
 // ============================================================
 //
-// **本窗口不认识设备，也不认识任务**：它只会摆标签、按下标切页、把 props 原样倒给 Loader。
+// 本窗口只摆标签、按下标切页，并直接创建公共页面，不读取具体业务字段。
 // 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
 // 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
 pragma ComponentBehavior: Bound
@@ -48,7 +48,7 @@ ApplicationWindow {
     //
     // 两个来源取大：
     //   · 标签栏排满要多宽（bar.implicitWidth —— RowLayout 的 implicit 是各标签之和）；
-    //   · 当前所有页面里要求最高的那个（各页自报 minimumPageWidth，见下面的 Loader）。
+    //   · 当前所有页面里要求最高的那个（各页自报 minimumPageWidth）。
     // 再加上 ColumnLayout 四周那圈留白。**单调取 max**：页面全部常驻、从不卸载。
     property real pageMinWidth: 0
     minimumWidth: 2 * col.anchors.margins + Math.max(bar.implicitWidth, pageMinWidth)
@@ -125,9 +125,7 @@ ApplicationWindow {
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: palette.mid }
 
-        // ══ 页面栈：每页一个 Loader，**全部常驻** ════════════════════════════
-        // 不用 `active: index === currentPage` 之类的按需加载：切走就卸，等于把那台设备的
-        // 图表历史与绘图资源拆了重搭。页面常驻以保留历史和视角。
+        // 页面栈直接持有全部公共页面；切页只改变可见性，保留历史、视角与任务计划。
         StackLayout {
             id: stack
             Layout.fillWidth: true
@@ -136,31 +134,20 @@ ApplicationWindow {
 
             Repeater {
                 model: win.workbench.pages
-                delegate: Loader {
-                    id: pageLoader
+                delegate: WorkbenchPage {
+                    id: page
                     required property var modelData
+                    logSource: page.modelData.logSource
+                    viewTemplate: page.modelData.viewTemplate
+                    sectionTemplates: page.modelData.sectionTemplates
+                    mainMinWidth: page.modelData.mainMinWidth
+                    mainMargin: page.modelData.mainMargin
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    // required property 只能这么注入：先给初值再加载
-                    Component.onCompleted: setSource(modelData.page, modelData.props)
-                    // **本页要多宽才不被压坏**——页面自己算（WorkbenchPage 里的
-                    // minimumPageWidth）。页面根是 Item + `anchors.fill` 的 RowLayout，
-                    // **锚定会把最小尺寸的传播打断**（锚定不是布局，没人去问它要多小），而
-                    // `Loader` 本身又是普通 Item、同样不转报 —— 断两次，所以只能显式报、显式收。
-                    readonly property real pageMin:
-                        item && item.minimumPageWidth !== undefined ? item.minimumPageWidth : 0
-                    // 给 StackLayout 用（它会取各页 max，不让页面被栈挤扁）
-                    Layout.minimumWidth: pageMin
-                    // 给窗口用（Qt 不管这一段，见窗口那头的长注）
-                    onPageMinChanged: win.pageMinWidth = Math.max(win.pageMinWidth, pageMin)
-                    // **静默失败不许留着**：将来新加一页忘了报，表现是窗口把它压坏而不报错。
-                    onLoaded: {
-                        win.pageMinWidth = Math.max(win.pageMinWidth, pageMin)
-                        if (!item || item.minimumPageWidth === undefined)
-                            console.warn("[Workbench] 页面", modelData.page,
-                                         "没有 minimumPageWidth —— 窗口不知道它最少要多宽，压缩时会切它的控件。"
-                                         + "照 WorkbenchPage.qml 的写法补一个 readonly property real minimumPageWidth。")
-                    }
+                    // 页面内部锚定布局不自动向上传递最小宽度，显式交给页面栈和窗口。
+                    Layout.minimumWidth: page.minimumPageWidth
+                    onMinimumPageWidthChanged: win.pageMinWidth = Math.max(win.pageMinWidth, page.minimumPageWidth)
+                    Component.onCompleted: win.pageMinWidth = Math.max(win.pageMinWidth, page.minimumPageWidth)
                 }
             }
         }
