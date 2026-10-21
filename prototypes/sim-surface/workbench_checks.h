@@ -28,6 +28,8 @@ QtObject {
     property int plansDestroyed: 0
     property int runsCreated: 0
     property bool runHadPlan: false
+    property int viewsCreated: 0
+    property bool viewHadPlan: false
 })", QUrl());
     std::unique_ptr<QObject> counters(counterComponent.create());
     check("task assembly creation counters instantiate", counters != nullptr);
@@ -64,10 +66,27 @@ QtObject {
         section["properties"] = properties;
         entry = section;
     }
-    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
+    auto viewTemplate = task.viewTemplate().toVariantMap();
+    const QByteArray viewQml = R"(import QtQuick
+import Lidar
+TaskPlanView {
+    required property var counters
+    Component.onCompleted: { counters.viewsCreated += 1; counters.viewHadPlan = !!plan }
+})";
+    QFile viewFile(output.filePath(QStringLiteral("TaskAssembly_view.qml")));
+    const bool viewWritten = viewFile.open(QIODevice::WriteOnly) && viewFile.write(viewQml) == viewQml.size();
+    check("task assembly counter wraps the actual preview", viewWritten);
+    if (!viewWritten) return;
+    viewFile.close();
+    viewTemplate["source"] = QUrl::fromLocalFile(viewFile.fileName());
+    auto viewProperties = viewTemplate["properties"].toMap();
+    viewProperties["counters"] = QVariant::fromValue(counters.get());
+    viewTemplate["properties"] = viewProperties;
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml")));
     std::unique_ptr<QObject> page(pageComponent.createWithInitialProperties({
         {"logSource", QVariant::fromValue(static_cast<QObject *>(&task))},
-        {"viewTemplate", task.viewTemplate().toVariantMap()}, {"sectionTemplates", sections}}));
+        {"viewTemplate", viewTemplate}, {"sectionTemplates", sections},
+        {"mainMinWidth", 560}, {"mainMargin", 12}}));
     auto *root = qobject_cast<QQuickItem *>(page.get());
     check("task page loads a consumer-first provider-last section list", root != nullptr);
     if (!root) { qWarning() << pageComponent.errors(); return; }
@@ -87,6 +106,8 @@ QtObject {
     check("late provider creates exactly one plan and one ready consumer",
           counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1
           && counters->property("runHadPlan").toBool() && plan && run && preview);
+    check("late provider creates the preview exactly once with its plan already assigned",
+          counters->property("viewsCreated").toInt() == 1 && counters->property("viewHadPlan").toBool());
     if (!plan || !run || !preview) return;
     check("reordered preview and run share the sole provider instance",
           run->property("plan").value<QObject *>() == plan.data()
@@ -103,7 +124,8 @@ QtObject {
           preview->property("preview").value<QJSValue>().toVariant().toMap()["rows"].toList().value(0)
               .toMap()["worldAz"] == QStringLiteral("23.00°")
           && run->property("plan").value<QObject *>()->property("azimuths").value<QList<double>>().value(0) == 23.0
-          && counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1);
+          && counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1
+          && counters->property("viewsCreated").toInt() == 1);
     page.reset();
     QCoreApplication::processEvents();
     check("destroying the assembled page releases plan preview and run exactly once",
@@ -120,6 +142,36 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
     const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
     const auto templateItems = visualItems<QQuickItem>(window.contentItem());
+    std::array<QQuickItem *, 10> pageRoots{}, mainViews{};
+    for (int i = 0; i < 10; ++i)
+    {
+        const auto row = pages[i].toMap();
+        const auto props = row["props"].toMap();
+        auto *source = props["logSource"].value<QObject *>();
+        check("every device and task uses the same page and five creation parameters",
+              row["page"].toUrl() == QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml"))
+              && props.size() == 5 && !props.contains("device") && !props.contains("charts")
+              && props["mainMinWidth"].toInt() == (i < 7 ? 480 : 560)
+              && props["mainMargin"].toInt() == (i < 7 ? 0 : 12));
+        for (auto *candidate : templateItems)
+            if (candidate->property("minimumPageWidth").isValid()
+                && candidate->property("logSource").value<QObject *>() == source)
+                pageRoots[i] = candidate;
+        if (auto *root = pageRoots[i])
+        {
+            int viewCount = 0, logCount = 0;
+            for (auto *candidate : visualItems<QQuickItem>(root))
+            {
+                if (candidate->property("source").toUrl() == props["viewTemplate"].toMap()["source"].toUrl())
+                    if (auto *view = qobject_cast<QQuickItem *>(candidate->property("item").value<QObject *>()))
+                    { mainViews[i] = view; ++viewCount; }
+                if (candidate->property("title") == QStringLiteral("日志")
+                    && candidate->property("logSource").value<QObject *>() == source) ++logCount;
+            }
+            check("resident common page loads exactly one main view and its own log section", viewCount == 1 && logCount == 1);
+        }
+        else check("resident common page is instantiated", false);
+    }
     QList<PcapNetworkCard *> networks;
     const std::array<double, 3> intervals{
         std::chrono::duration<double>(SqafConfig::uplinkInterval).count(),
@@ -132,14 +184,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 7; ++i)
     {
         const auto props = pages[i].toMap()["props"].toMap();
-        auto *device = qobject_cast<DeviceBase *>(props["device"].value<QObject *>());
+        const auto submitted = props["viewTemplate"].toMap();
+        auto *device = qobject_cast<DeviceBase *>(submitted["properties"].toMap()["device"].value<QObject *>());
         if (!device) { check("device template has a live owner", false); continue; }
         const auto chart = device->chartTemplate();
-        const auto submitted = props["charts"].toMap();
         check("workbench forwards the complete concrete-device chart template",
               submitted["source"].toUrl() == chart.source
               && submitted["properties"].toMap() == chart.properties
               && chart.properties["device"].value<QObject *>() == device);
+        check("device page receives its existing Handle log source directly",
+              props["logSource"].value<QObject *>() == device->logSourceObject());
         bool noReadback = true;
         for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",
                                  "cdlPlotConfiguration", "truthConfiguration"})
@@ -206,7 +260,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto props = row["props"].toMap();
         check("task family supplies complete business templates to the assembly page",
               props["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
-              && props.size() == 3 && props.contains("logSource") && props.contains("viewTemplate"));
+              && props.contains("logSource") && props.contains("viewTemplate"));
         const auto sections = tasks[i]->sectionTemplates();
         check("task family supplies exactly one plan provider and one consumer",
               std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
@@ -254,7 +308,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 3; ++i)
     {
         const auto compasses = visualItems<BeamCompassItem>(previews[i]);
-        check("preview borrows its TaskPage plan and receives the concrete task path style",
+        check("preview borrows its page plan and receives the concrete task path style",
               previews[i]->property("plan").value<QObject *>() == plans[i]
               && previews[i]->property("pathStyle").toInt() == styles[i]
               && compasses.size() == 1 && compasses.front()->pathStyle() == styles[i]
@@ -359,7 +413,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     check("Hfnl subtitle identifies both spectrum channels",
           cards[0].toMap()["subtitle"] == QStringLiteral("网口 · UDP · HOM|CDL"));
-    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["props"].toMap()["device"].value<QObject *>());
+    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["props"].toMap()["viewTemplate"]
+        .toMap()["properties"].toMap()["device"].value<QObject *>());
     check("simulated card exposes separate mounting names and subtitles", sim && sim->mountOptions().size() == gimbals.size()
           && sim->metaObject()->indexOfProperty("mountNames") == -1);
     if (sim)
@@ -373,6 +428,20 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("workbench respects content minimum width", QTest::qWaitForWindowExposed(&window)
           && window.width() >= window.minimumWidth());
     QTest::qWait(100);
+    for (int i = 0; i < 10; ++i)
+    {
+        workbench.setCurrentPage(i);
+        QTest::qWait(30);
+        auto *root = pageRoots[i];
+        auto *view = mainViews[i];
+        const qreal margin = i < 7 ? 0 : 12;
+        check("common page preserves each main view margin width and sidebar geometry",
+              root && view && qAbs(view->mapToItem(root, QPointF()).x() - margin) < 0.01
+              && qAbs(view->mapToItem(root, QPointF()).y() - margin) < 0.01
+              && qAbs(view->width() - (root->width() - 401 - 2 * margin)) < 0.01
+              && qAbs(view->height() - (root->height() - 2 * margin)) < 0.01
+              && root->property("minimumPageWidth").toInt() == (i < 7 ? 881 : 961));
+    }
     const auto items = visualItems<QQuickItem>(window.contentItem());
     QList<QQuickItem *> tabs;
     for (const auto &entry : pages)

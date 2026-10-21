@@ -62,11 +62,13 @@ public:
                 {QStringLiteral("kind"), QStringLiteral("task")},
                 {QStringLiteral("name"), task.displayName()},
                 {QStringLiteral("subtitle"), task.subtitle()},
-                {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml"))},
+                {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml"))},
                 {QStringLiteral("props"),
                  QVariantMap{{QStringLiteral("logSource"), QVariant::fromValue(static_cast<QObject *>(&task))},
                              {QStringLiteral("viewTemplate"), task.viewTemplate().toVariantMap()},
-                             {QStringLiteral("sectionTemplates"), task.sectionTemplates()}}}};
+                             {QStringLiteral("sectionTemplates"), task.sectionTemplates()},
+                             {QStringLiteral("mainMinWidth"), 560},
+                             {QStringLiteral("mainMargin"), 12}}}};
             connect(&task, &TaskBase::runChanged, this, &Workbench::refresh);
         }
 
@@ -131,12 +133,14 @@ private:
             {QStringLiteral("kind"), QStringLiteral("device")},
             {QStringLiteral("name"), device.displayName()},
             {QStringLiteral("subtitle"), device.subtitle()},
-            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/DevicePage.qml"))},
+            {QStringLiteral("page"), QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml"))},
             {QStringLiteral("props"),
              QVariantMap{
-                 {QStringLiteral("device"), QVariant::fromValue(static_cast<QObject *>(&device))},
+                 {QStringLiteral("logSource"), QVariant::fromValue(device.logSourceObject())},
                  {QStringLiteral("sectionTemplates"), sections},
-                 {QStringLiteral("charts"), device.chartTemplate().toVariantMap()}}}};
+                 {QStringLiteral("viewTemplate"), device.chartTemplate().toVariantMap()},
+                 {QStringLiteral("mainMinWidth"), 480},
+                 {QStringLiteral("mainMargin"), 0}}}};
         devices_.emplace_back(device);
         // 设备状态统一汇入 refresh；排队读取避开放锁时的中间状态。
         connect(&device, &DeviceBase::statusChanged, this, &Workbench::refresh, Qt::QueuedConnection);

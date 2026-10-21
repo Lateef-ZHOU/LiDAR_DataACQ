@@ -400,3 +400,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 主程序 Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 无错误且保持原有 3 条提示。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
 - Direct3D11 在线 **368/368**，最终构建零编译警告、stderr 仅 PASS。新增 consumer 在前、provider 在后的实际页面测试，计数确认计划与运行分区各创建一次、运行创建时已有 plan、预览和运行共用原对象、编辑后不重建、显示顺序服从列表以及销毁完整释放。原有真实输入、启动停止、日志、数据与图表回归保持通过；已查看任务页截图。
 - 最终证据为 online-final-build.log 与 sim-surface-final/。首轮 sim-surface/ 的两个旧日志测试沿 QObject 子树漏找 Repeater 委托，已改为沿视觉树定位后重跑通过；未为测试修改生产业务组件。未连接真实硬件；本轮未改协程、设备生命周期、数据算法或绘图器，不重复对应专项。
+
+
+2026-10-21 设备与任务公共页面合并（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/workbench-page-2026-10-21/`。
+
+- 删除 DevicePage.qml/TaskPage.qml，统一为 WorkbenchPage.qml；主区使用 viewTemplate，直接交入已有 Handle 或任务 logSource，删除页面的 device/charts 参数。创建时交 mainMinWidth/mainMargin，设备保持 480/0、任务 560/12，侧栏与分隔线保持。
+- 无 provider 的主区直接加载；有 provider 时只创建一份计划，预览和 consumer 共用它，主区与分区都用 Loader 已有 source 避免重复创建。不改通用 QmlTemplate、不增加接线框架；source-audit.json 确认 Task/Device 业务代码与模板不变，设备 QML 只有旧注释更新。45 个 QML 名称唯一，生成的 qmldir 已删除两种旧页面。
+- 最终主程序 Release 清理整编 /W4 零编译及 MSBuild 警告（main-final-build.log）；70 个单头 /W3 零诊断；qmllint 无错误，保持原有 3 条提示。8 秒离屏存活且 stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。首次 main-build.log 的清理/链接失败来自旧主程序占用 exe，正常关闭该实例后整编通过。
+- Direct3D11 在线 **407/407**，最终探针清理整编及增量构建零编译/MSBuild 警告，运行 stderr 仅 PASS。检查七设备与三任务实际主区各加载一份、直接接各自日志源、十页主区几何和侧栏宽度保持；consumer 在前、provider 在后的真实业务页中计划/预览/运行各创建一次，预览与运行共享计划，编辑后不重建，销毁完整释放。三种实际启动/停止、日志、图表与页面寿命回归保持通过，已查看任务页截图。
+- 最终在线证据为 online-final-build.log、online-final-incremental.log 与 sim-surface-final/。首轮 online-build.log 有两条旧 shader 路径的 MSB8064 依赖记录警告，探针清理重建后消失，未修改源码构建规则或警告策略。未连接真实硬件；本轮未改设备生命周期、协程序列、数据处理和绘图器，不重复对应专项。

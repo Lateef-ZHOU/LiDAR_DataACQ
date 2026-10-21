@@ -143,7 +143,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     // required property 只能这么注入：先给初值再加载
                     Component.onCompleted: setSource(modelData.page, modelData.props)
-                    // **本页要多宽才不被压坏**——页面自己算（DevicePage / TaskPage 里的
+                    // **本页要多宽才不被压坏**——页面自己算（WorkbenchPage 里的
                     // minimumPageWidth）。页面根是 Item + `anchors.fill` 的 RowLayout，
                     // **锚定会把最小尺寸的传播打断**（锚定不是布局，没人去问它要多小），而
                     // `Loader` 本身又是普通 Item、同样不转报 —— 断两次，所以只能显式报、显式收。
@@ -159,7 +159,7 @@ ApplicationWindow {
                         if (!item || item.minimumPageWidth === undefined)
                             console.warn("[Workbench] 页面", modelData.page,
                                          "没有 minimumPageWidth —— 窗口不知道它最少要多宽，压缩时会切它的控件。"
-                                         + "照 DevicePage.qml 的写法补一个 readonly property real minimumPageWidth。")
+                                         + "照 WorkbenchPage.qml 的写法补一个 readonly property real minimumPageWidth。")
                     }
                 }
             }

@@ -1,5 +1,5 @@
 // Rail —— 顶层页面的右栏：分区自上而下 + 日志垫底，整栏一起滚。
-// 仅供 DevicePage/TaskPage 装配；官邸提供 Section 内容，不依赖本件或日志组件。
+// 仅供 WorkbenchPage 装配；官邸提供 Section 内容，不依赖本件或日志组件。
 // 用法：Rail { logSource: …; Section {…} Section {…} } —— 子项按声明顺序排进栏里，日志由本件垫底。
 // 日志源只需提供 logMessage(text) 信号，缓存与显示都由 LogSection 管理。
 //

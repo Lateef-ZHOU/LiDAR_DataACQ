@@ -62,10 +62,10 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("hidden log panel receives plain text", item && textOf(panel.get()).endsWith(QStringLiteral("  隐藏页 <中文消息>")));
 
     // 任务操作与页面设置都直接发 TaskBase 信号；真实任务页只监听这个对象。
-    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPage.qml")));
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml")));
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
         {{"logSource", QVariant::fromValue(&task)}, {"viewTemplate", task.viewTemplate().toVariantMap()},
-         {"sectionTemplates", task.sectionTemplates()}}));
+         {"sectionTemplates", task.sectionTemplates()}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();

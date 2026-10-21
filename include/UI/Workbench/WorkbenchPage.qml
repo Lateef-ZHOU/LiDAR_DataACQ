@@ -1,5 +1,6 @@
-// 顶层任务页面：按族层列表装配分区、侧栏与日志，不识别具体业务分区。
-// provider 的实例就是唯一 plan；只借给预览和 consumer，不读取计划字段。
+// 顶层公共页面：装配业务主区、有序分区、侧栏与日志。
+// 无 provider 时主区直接创建；有 provider 时其唯一实例作为 plan 借给主区和 consumer。
+// 计划接线只识别这两个角色，不读取计划字段。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
@@ -10,18 +11,19 @@ Item {
     required property var logSource
     required property var viewTemplate
     required property var sectionTemplates
+    required property real mainMinWidth
+    required property real mainMargin
 
     QtObject {
         id: wiring
+        readonly property bool needsPlan: page.sectionTemplates.some(section => section.planRole === "provider")
         property var plan: null
         onPlanChanged: {
             if (plan)
-                viewLoader.setSource(page.viewTemplate.source,
-                    Object.assign({}, page.viewTemplate.properties, { "plan": plan }))
+                viewLoader.loadView()
         }
     }
 
-    readonly property real mainMinWidth: 560
     readonly property real minimumPageWidth: mainMinWidth + 1 + rail.railWidth
 
     RowLayout {
@@ -33,7 +35,17 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: page.mainMinWidth
-            Layout.margins: 12
+            Layout.margins: page.mainMargin
+
+            function loadView(): void {
+                // 完成与计划就绪的先后均可；用 Loader 的 source 保证主区只创建一次。
+                if (source.toString() !== "" || (wiring.needsPlan && !wiring.plan))
+                    return
+                setSource(page.viewTemplate.source, wiring.needsPlan
+                    ? Object.assign({}, page.viewTemplate.properties, { "plan": wiring.plan })
+                    : page.viewTemplate.properties)
+            }
+            Component.onCompleted: loadView()
         }
 
         Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: palette.mid }

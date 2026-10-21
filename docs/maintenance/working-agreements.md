@@ -50,7 +50,7 @@
 
 2026-10-20 用户定并已实施：任务与设备同构为族基 TaskBase 和 FixedTask / CycleTask / SnakeTask 三个官邸。族基负责设备选取、落盘设置、运行控制、协程持有、进度和日志；官邸提供持波束参数/预览的 QML 页面及各自 C++ 编排，并向顶层交主区/计划区 QML。旧 C++ TaskPage 与 AcqTask 已删除，Workbench 只装配。三个常驻页面各有设置、运行和日志，设备锁处理占用冲突。具体任务析构首句取消协程，保证先于派生状态与借用设备销毁；不增加关停状态。顶部布局和设备标签保持已定效果。
 
-同日后续用户定：计划输入页跟随具体官邸放在 Fixed、Cycle、Snake 目录，环形与蛇形各写一份。当前波束字段相同不作为提取共享页面层的理由，不恢复 FourBeamTaskPlan。停稳等待、累积时间与设置生效提示归公共运行控制区；删除 TaskTimingFields，不为共同时间参数增加波束计划契约或页面层。按 10-21 明确的业务边界，该分区现由 Task/TaskRunSection.qml 提供，顶层 TaskPage 只装配。
+同日后续用户定：计划输入页跟随具体官邸放在 Fixed、Cycle、Snake 目录，环形与蛇形各写一份。当前波束字段相同不作为提取共享页面层的理由，不恢复 FourBeamTaskPlan。停稳等待、累积时间与设置生效提示归公共运行控制区；删除 TaskTimingFields，不为共同时间参数增加波束计划契约或页面层。按 10-21 明确的业务边界，该分区现由 Task/TaskRunSection.qml 提供，顶层 WorkbenchPage 只装配。
 
 同日后续用户定：落盘属于公共任务业务，曾合入当时仍归 Task 的 TaskPage，删除仅为缩短文件而抽出的 SaveSection.qml。10-21 用户进一步明确：TaskPage 迁到顶层后，业务不能跟着搬走；落盘现作为 TaskSaveSection.qml 由任务族提供，保存开关与目录继续由 TaskBase 持有。此次拆分依据业务与装配边界，不是为缩短文件增加薄壳。
 
@@ -79,15 +79,17 @@
 
 2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 protected const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；任务日志在 2026-10-20 重整后统一为 TaskBase 的 logMessage；QML 直接监听具体任务自身，设置与校验也发同一信号，没有 TaskPage 中转或 task.logSource 借出层。设备末端析构首句先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
 
-2026-10-20 用户定：绘图模板和固定创建配置归具体设备官邸。官邸通过 chartTemplate() 一次提交 QML 地址、数据源及全部创建参数；Workbench/DevicePage 原样装配，不拼型号参数。GMB 族层不接收、保存或公开角度图配置，删除 angleConfiguration_、读口及构造参数；三个官邸直接读取自身配置常量。采集卡同样随模板交规格，删除设备上的绘图配置属性。QML 绘图页只消费创建参数和数据通知，不反查设备取绘图规格；共享 QML 可以复用，但不把型号配置责任上推给族层。
+2026-10-20 用户定：绘图模板和固定创建配置归具体设备官邸。官邸通过 chartTemplate() 一次提交 QML 地址、数据源及全部创建参数；Workbench/WorkbenchPage 原样装配，不拼型号参数。GMB 族层不接收、保存或公开角度图配置，删除 angleConfiguration_、读口及构造参数；三个官邸直接读取自身配置常量。采集卡同样随模板交规格，删除设备上的绘图配置属性。QML 绘图页只消费创建参数和数据通知，不反查设备取绘图规格；共享 QML 可以复用，但不把型号配置责任上推给族层。
 
 2026-10-20 用户定：跨层数据保留业务类型，谁需要数值表示谁负责转换。云台到料时刻从 onStream、按值捕获的主线程投递、publishPose 到 anglesReady 均为 RxTime；QML 只持有和转交原值，AngleChartItem::append 接收 RxTime 后才转内部横轴 double 秒。不在设备层为绘图预转单位，不增设 double 时间重载或可供 QML 调用的秒数转换口。RxTime 仍是标准库时刻的别名，不通过 QDateTime/JS Date 中转。2026-10-21 用户定：RxTimeQml 仅登记原类型，与类型别名同放 RxTime.h，删除独立注册头；该头直接依赖 Qt Qml，调用方构建配置同步对齐，不增加字段、转换口或第二份时刻。
 
 ## QML 编写
 
-2026-10-21 用户定：UI 目录按依赖边界组织。`UI/Controls` 的基础输入、收缩分区 Section 和布局/主题，以及 `UI/Chart` 的绘图器与配套 QML，可供业务页面使用。`UI/QmlTemplate.h` 是业务与装配层共用的创建描述。官邸交付业务分区、图表或计划模板，并暴露已有日志源/信号；不创建或引用 Rail、LogSection、DevicePage、TaskPage、Workbench。`UI/Workbench` 负责完整页面、侧栏和日志装配；LogSection 是 Section 的顶层专用扩展，设备沿用 Handle 日志源，任务沿用自身 logMessage，不增加转发。TaskPage 只负责页面、侧栏、日志和模板装配；设备选取、落盘、运行控制及启动参数组装都归 Task。此前把公共设置随整页搬入顶层的处理不符合这一边界，现已纠正。三个具体计划页、计划预览、罗盘及独立协程留在 Task。QML 仍用单一 Lidar 模块和压平资源地址；目录边界是维护约束，不宣称 QML 模块已实现私有类型隔离。
+2026-10-21 用户定：DevicePage/TaskPage 合并为 WorkbenchPage，旧 QML 删除，不保留薄壳。公共页面统一使用 viewTemplate、sectionTemplates、logSource；mainMinWidth/mainMargin 在工作台装配时交入，保留设备 480/0、任务 560/12 的现有布局。工作台直接交 Handle 或任务日志源，页面不再接收 device/charts。无 provider 时主区立即创建，有 provider 时等唯一 plan 就绪再创建主区与 consumer，加载只发生一次。计划角色仍只有现有两种，不升级通用 QmlTemplate，不增加依赖图、对象注册表或任意命名接线。三个计划页与各自协程保持独立。
 
-2026-10-21 用户定：页面统一以 QmlTemplate（QUrl source、QVariantMap properties）交付，具体设备/任务提供页面地址和创建参数；族层只组织公共分区与顺序，Workbench/DevicePage 原样装配，不按型号补参数。设备用 chartTemplate()/sectionTemplates()；任务对顶层仅交 viewTemplate()/sectionTemplates()，任务族决定全部分区与顺序，官邸的 planTemplate() 收为内部扩展口。Task 的分区描述在 source/properties 外仅允许必要的 planRole 接线标记：provider 提供唯一计划对象，consumer 借用它，普通分区无标记；不修改通用 QmlTemplate 或扩展为依赖框架。TaskPage 按列表位置装配，consumer 等 provider 就绪后创建，预览共用同一个 plan；TaskRunSection 在点击开始时读取世界角并调用 TaskBase.start，TaskPage 不读写任务字段或组装启动参数，plan 不回传或缓存到 C++；三个独立计划输入页和协程保持。网口 PcapCard 自带完整 Section，官邸直接注入 net，不经 device.net 反查。删除六个只设样式或转交 net 的 QML 薄壳、旧 URL 接口和 net 读口。模板只借用业务 QObject，QML 页面仍先于业务对象销毁。
+2026-10-21 用户定：UI 目录按依赖边界组织。`UI/Controls` 的基础输入、收缩分区 Section 和布局/主题，以及 `UI/Chart` 的绘图器与配套 QML，可供业务页面使用。`UI/QmlTemplate.h` 是业务与装配层共用的创建描述。官邸交付业务分区、图表或计划模板，并暴露已有日志源/信号；不创建或引用 Rail、LogSection、WorkbenchPage、Workbench。`UI/Workbench` 负责完整页面、侧栏和日志装配；LogSection 是 Section 的顶层专用扩展，设备沿用 Handle 日志源，任务沿用自身 logMessage，不增加转发。WorkbenchPage 只负责页面、侧栏、日志和模板装配；设备选取、落盘、运行控制及启动参数组装都归 Task。此前把公共设置随整页搬入顶层的处理不符合这一边界，现已纠正。三个具体计划页、计划预览、罗盘及独立协程留在 Task。QML 仍用单一 Lidar 模块和压平资源地址；目录边界是维护约束，不宣称 QML 模块已实现私有类型隔离。
+
+2026-10-21 用户定：页面统一以 QmlTemplate（QUrl source、QVariantMap properties）交付，具体设备/任务提供页面地址和创建参数；族层只组织公共分区与顺序，Workbench/WorkbenchPage 原样装配，不按型号补参数。设备用 chartTemplate()/sectionTemplates()；任务对顶层仅交 viewTemplate()/sectionTemplates()，任务族决定全部分区与顺序，官邸的 planTemplate() 收为内部扩展口。Task 的分区描述在 source/properties 外仅允许必要的 planRole 接线标记：provider 提供唯一计划对象，consumer 借用它，普通分区无标记；不修改通用 QmlTemplate 或扩展为依赖框架。WorkbenchPage 按列表位置装配，consumer 等 provider 就绪后创建，预览共用同一个 plan；TaskRunSection 在点击开始时读取世界角并调用 TaskBase.start，WorkbenchPage 不读写任务字段或组装启动参数，plan 不回传或缓存到 C++；三个独立计划输入页和协程保持。网口 PcapCard 自带完整 Section，官邸直接注入 net，不经 device.net 反查。删除六个只设样式或转交 net 的 QML 薄壳、旧 URL 接口和 net 读口。模板只借用业务 QObject，QML 页面仍先于业务对象销毁。
 
 2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。
 

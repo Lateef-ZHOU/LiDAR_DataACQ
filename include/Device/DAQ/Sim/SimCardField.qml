@@ -11,7 +11,7 @@ import QtQuick.Layouts
 
 Section {
     id: root
-    required property var device // 宿主（DevicePage 的分区 Loader）创建时注入本台设备
+    required property var device // 分区模板的创建参数传入本台设备
     title: qsTr("架设与风场")
 
     Label { text: qsTr("架在哪台云台上"); font.bold: true }
