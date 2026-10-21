@@ -147,6 +147,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         # "未声明的标识符"。BeamCompassItem.h 住这儿。
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry
+        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind
         ${CMAKE_SOURCE_DIR}/include/Device/Base
 )
 

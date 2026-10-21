@@ -355,3 +355,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 将 Q_DECLARE_METATYPE(RxTime) 与 RxTimeQml 原注册体合入 RxTime.h，删除独立 RxTimeQml.h；GMBDevice 和 AngleChartItem 直接包含类型定义头。RxTime 仍为 system_clock::time_point，不加字段、转换口或中间存储；声明与登记同处的头直接依赖 Qt Qml，落盘测试构建依赖随之对齐。生成的 qmltypes/注册代码指向 RxTime.h，旧头引用全部清除。
 - Release 清理整编 /W4 零编译警告；70 个单头 /W3 零诊断；qmllint 保持原有 3 条基线；8 秒离屏存活，stderr SHA-256 与基线一致。配置阶段仍有 Qt6QmlAssetDownloaderPrivate 缺少 Qt6TaskTree 的提示，生成、编译、链接和运行成功，本轮未改安装环境。
 - wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.21 秒、device_lifecycle 11.98 秒、task_sequences 55.44 秒全部通过。Direct3D11 在线 310/310，构建零编译警告、stderr 仅 PASS；实际验证 GUI 队列保留已取定时刻、QML 保留 RxTime 原类型和微秒以下原生刻度，以及角度绘图器仍仅接收 RxTime。未连接真实硬件。
+
+2026-10-21 风廓线登记与数据定义同文件（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/wind-profile-qml-merge-2026-10-21/`。
+
+- VerticalWindProfilePtr 的元类型声明与 VerticalWindProfileQml 原注册体合入 VerticalWindProfile.h，删除独立注册头，七处调用方直接包含数据定义头。主程序及在线探针增加该目录的注册头搜索路径，生成的 qmltypes/注册代码正确指向 VerticalWindProfile.h；不增加状态、数据拷贝或转换接口。其他 QML 文件未改，六份薄壳的暂缓范围已写入待办。
+- Release 清理整编 /W4 零编译警告；69 个单头 /W3 零诊断；qmllint 保持原有 3 条基线；8 秒离屏存活，stderr SHA-256 与基线一致。
+- wind_profile 0.04 秒、collector_data 0.01 秒、spectrum_save 0.23 秒、device_lifecycle 12.02 秒、task_sequences 55.40 秒全部通过。Direct3D11 在线 310/310，构建零编译警告、stderr 仅 PASS；包含实际五路 worker 风廓线产物、QML 原帧/数组共享与原始时刻保留，以及风羽、真值图、隐藏恢复和任务页面接线。未连接真实硬件。

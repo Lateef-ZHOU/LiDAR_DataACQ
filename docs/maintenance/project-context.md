@@ -130,7 +130,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 风廓线使用实际世界方位/高度角组成设计矩阵；高度为斜距 × sin(高度角)，不是 cos。风场坐标是 ENU（东、北、上），气象风向是“来向”，水平分量为 u = -speed·sin(direction)、v = -speed·cos(direction)。反演、真值和文件遵守同一口径。
 
-2026-10-21 用户定：共同产物 `VerticalWindProfileUnit` 按值保存 `RxTime at`、`startHeightM/heightStepM` 和 `vector<LinAlg::Vec3> winds`，发布为 `shared_ptr<const VerticalWindProfileUnit>`。第 i 层高度为 start + i × step，单点也保留实际步长；不保存结束高度或高度/速度/方向数组。空帧、非有限起始高度或非有限/非正步长不可采样或入图，单层采样取唯一向量。windAt 按高度直接定位相邻点，ENU 线性插值，覆盖外取端值，精确节点不受相邻缺测影响。缺测使用 Vec3::Empty，与有效零向量区分。WindProfile::Calc 接收末束 RxTime，直接存最小二乘解出的 ENU；起始高度和步长仍来自实际平均高度角与距离门间距。worker → 设备 → QML → 风羽图及保存共享同一帧。JSON 风文件保留字段/路径/精度，保存时才计算 HSpeed/HDir/VSpeed 与 High，不创建中间数组；缺测仍输出 NaN。
+2026-10-21 用户定：共同产物 `VerticalWindProfileUnit` 按值保存 `RxTime at`、`startHeightM/heightStepM` 和 `vector<LinAlg::Vec3> winds`，发布为 `shared_ptr<const VerticalWindProfileUnit>`。第 i 层高度为 start + i × step，单点也保留实际步长；不保存结束高度或高度/速度/方向数组。空帧、非有限起始高度或非有限/非正步长不可采样或入图，单层采样取唯一向量。windAt 按高度直接定位相邻点，ENU 线性插值，覆盖外取端值，精确节点不受相邻缺测影响。缺测使用 Vec3::Empty，与有效零向量区分。WindProfile::Calc 接收末束 RxTime，直接存最小二乘解出的 ENU；起始高度和步长仍来自实际平均高度角与距离门间距。worker → 设备 → QML → 风羽图及保存共享同一帧。VerticalWindProfilePtr 的 Qt 元类型声明和 QML 匿名登记与数据类型同放 VerticalWindProfile.h，独立 VerticalWindProfileQml.h 已删除（2026-10-21 用户定）；登记不展开数组、不转换时间。JSON 风文件保留字段/路径/精度，保存时才计算 HSpeed/HDir/VSpeed 与 High，不创建中间数组；缺测仍输出 NaN。
 
 国耀主配置中的 `DBinDist`、`Freq2WsSlope` 值 1 是待实测标定的已知占位，不凭常识回填；虚拟卡使用其明确配置的几何和换算参数。远端低 CNR 仍可能拟合出数值，不能称为已知“纯噪声门”或把有返回值当有效测风。
 

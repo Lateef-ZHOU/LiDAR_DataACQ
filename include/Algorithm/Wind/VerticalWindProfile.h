@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+#include <QMetaType>
+#include <QtQml/qqmlregistration.h>
 
 #include "Device/Base/RxTime.h"
 #include "Algorithm/Geometry/Matrix.h"
@@ -77,4 +79,14 @@ private:
     std::vector<VerticalWindProfilePtr> slots_;
     std::size_t head_ = 0;
     std::size_t count_ = 0;
+};
+
+Q_DECLARE_METATYPE(VerticalWindProfilePtr)
+
+// QML 只转交整帧份额，不展开层数组，也不转换时间。
+struct VerticalWindProfileQml
+{
+    Q_GADGET
+    QML_FOREIGN(VerticalWindProfilePtr)
+    QML_ANONYMOUS
 };

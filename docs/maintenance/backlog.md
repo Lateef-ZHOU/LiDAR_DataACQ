@@ -28,7 +28,7 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 
 ## 风廓线整帧存储统一（2026-10-21 用户定）
 
-真实反演与虚拟源统一为 `shared_ptr<const VerticalWindProfileUnit>`，每帧按值拥有时刻、起始高度、层间距和 ENU 向量列表，环只持整帧份额。后续同日完成均匀高度与 ENU 整理：删除 WindLayer，反演直接存向量，采样直接按网格定位，风羽直接从水平分量生成几何，保存边界转换原文件字段。DAQ 到料时刻保持 RxTime；虚拟源和真值图共享同帧。格式及验证入口见 [wind-profile](../../tests/wind-profile/README.md)，完整回归见维护操作。
+真实反演与虚拟源统一为 `shared_ptr<const VerticalWindProfileUnit>`，每帧按值拥有时刻、起始高度、层间距和 ENU 向量列表，环只持整帧份额。后续同日完成均匀高度与 ENU 整理：删除 WindLayer，反演直接存向量，采样直接按网格定位，风羽直接从水平分量生成几何，保存边界转换原文件字段。DAQ 到料时刻保持 RxTime；虚拟源和真值图共享同帧。Qt/QML 登记已合入 VerticalWindProfile.h，删除独立注册头及旧引用。格式及验证入口见 [wind-profile](../../tests/wind-profile/README.md)，完整回归见维护操作。
 
 ## 绘图模板归官邸（2026-10-20 用户定）
 
@@ -161,6 +161,10 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 - 真实 QML 测试覆盖三种型号的离线/越界拒绝、虚拟云台锁冲突、非零安装角转换、实际到位、停止及成功日志仅一次；验证记录见维护操作。
 
 ## 未完成与搁置事项
+
+### QML 薄壳整理（2026-10-21 用户定，暂不实施）
+
+本轮仅合并 VerticalWindProfileQml 注册头。FixedTaskView、CycleTaskView、SnakeTaskView 当前各只设置预览 pathStyle；McztConnection、HfnlConnection、LidarQConnection 当前各包装同一网口连接表单。六份 QML 保持现状；后续如恢复整理，需先明确任务预览的创建参数及网口分区的 device/net 注入方式，保持由官邸提交完整页面和参数，顶层只装配。
 
 ### 旧功率谱转换（2026-10-18 用户定，按需再做）
 

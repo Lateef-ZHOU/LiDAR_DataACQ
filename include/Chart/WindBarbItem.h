@@ -17,7 +17,7 @@
 #include <QSGVertexColorMaterial>
 #include <QVector>
 
-#include "Device/Base/VerticalWindProfileQml.h"
+#include "Algorithm/Wind/VerticalWindProfile.h"
 #include "Chart/Base/ChartThinning.h" // thinIrregular
 #include "Chart/Base/ChartTicks.h"    // clock / decimal
 #include "Chart/Base/QuickChartItem.h"

@@ -1,5 +1,5 @@
 #pragma once
-#include "Device/Base/VerticalWindProfileQml.h"
+#include "Algorithm/Wind/VerticalWindProfile.h"
 #include <algorithm>
 #include <mutex>
 #include <chrono>
