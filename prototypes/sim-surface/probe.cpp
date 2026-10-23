@@ -104,7 +104,7 @@ int main(int argc, char **argv)
     QTest::qWait(300);
     card.onConnect();
     QTest::qWait(300);
-    card.onTestStart(1, false, {});
+    card.startTest(1, false, {});
     check("live virtual card delivers three spectra", QTest::qWaitFor([&] { return controller->receivedCount() >= 3; }, 8000));
     check("live spectrum presented", ready());
     check("clamp range accepted", controller->setRange(30, 1000));

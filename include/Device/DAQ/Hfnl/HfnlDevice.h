@@ -126,7 +126,7 @@ private:
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public Q_SLOTS:
     // 模板族层不能声明元对象；本类仅提供 QML 调用所需的槽入口。
-    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:

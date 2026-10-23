@@ -485,7 +485,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && modules[i]->property("saveDir").toUrl() == folder
                   && directory->property("value").toUrl() == folder);
             check("DAQ start slot receives the complete acquisition snapshot",
-                  device->metaObject()->indexOfMethod("onTestStart(int,bool,QUrl)") >= 0
+                  device->metaObject()->indexOfMethod("startTest(int,bool,QUrl)") >= 0
+                  && device->metaObject()->indexOfMethod("onTestStart(int,bool,QUrl)") == -1
                   && device->metaObject()->indexOfMethod("onTestStart(bool)") == -1);
             check("DAQ exposes one cancellation name without old stop entry",
                   device->metaObject()->indexOfMethod("cancelTest()") >= 0

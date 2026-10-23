@@ -66,7 +66,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 DAQDeviceBase 不再提供 prepare、accumMin 或 accumMax；具体官邸生成 acquisitionParameters 值，DAQControl 创建时接收，任务 QML 对已登记各卡取范围交集。界面约束不代替协议约束：国实、国耀、虚拟 Collector 在构造时将累积时间钳入型号范围，makeSelf 保留实际值。国实只用于看门狗，固定双包不变；国耀 buildStart 返回 AA 01 和大端 uint16 秒数，与手动下发共用编码。每次 begin 发参是软件路径变更，实卡重复设置的效果和首帧参数生效时刻仍待接机确认，不声称参数设置会重启一帧。
 
-DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 编辑官邸的同一份状态；控件不另存，C++ 也不缓存。型号 acquisitionParameters 仅交范围、默认累积值和当前工作目录的初始 URL，原默认目录不变。开始按钮调用 onTestStart(accumSec, save, folder)，后端在启用保存时校验非空本地 URL、转换 QDir，然后把累积秒数及可选目录按值交入协程；后续编辑只影响下一次启动。界面直接显示文件 URL，不拆解百分号编码，旧 saveDirText 与所有设置属性/写口/通知已删。国耀手动下发同样显式接收 onSendParams(accumSec)，仍由协议层钳制并编码。设置变更日志由 QML 官邸发出，启动失败由实际检查层记录。单卡停止只保留公开 cancelTest()，函数体直接 testCoro_.reset()；空槽、已结束及运行中协程都走同一入口，不增加状态判断。QML 停止按钮调用 cancelTest 并记录操作日志，预析构使用同一取消逻辑；末端仅通过同名槽接入 Qt 元对象，旧 stopTest/onTestStop 删除。TaskBase 的任务设置保持现状。onConsume 仍在具体构造函数直接接 worker。
+DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 编辑官邸的同一份状态；控件不另存，C++ 也不缓存。型号 acquisitionParameters 仅交范围、默认累积值和当前工作目录的初始 URL，原默认目录不变。开始按钮调用 startTest(accumSec, save, folder)，后端在启用保存时校验非空本地 URL、转换 QDir，然后把累积秒数及可选目录按值交入协程；后续编辑只影响下一次启动。界面直接显示文件 URL，不拆解百分号编码，旧 saveDirText 与所有设置属性/写口/通知已删。国耀手动下发同样显式接收 onSendParams(accumSec)，仍由协议层钳制并编码。设置变更日志由 QML 官邸发出，启动失败由实际检查层记录。单卡停止只保留公开 cancelTest()，函数体直接 testCoro_.reset()；空槽、已结束及运行中协程都走同一入口，不增加状态判断。QML 停止按钮调用 cancelTest 并记录操作日志，预析构使用同一取消逻辑；末端仅通过同名槽接入 Qt 元对象，旧 stopTest/onTestStop 删除。TaskBase 的任务设置保持现状。onConsume 仍在具体构造函数直接接 worker。
 
 ### 一束数据怎样通过程序
 

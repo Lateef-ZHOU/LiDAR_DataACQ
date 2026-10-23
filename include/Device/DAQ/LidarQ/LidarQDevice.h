@@ -125,7 +125,7 @@ Q_SIGNALS:
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
     bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
-    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final
@@ -164,7 +164,7 @@ Q_SIGNALS:
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
     bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
-    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final

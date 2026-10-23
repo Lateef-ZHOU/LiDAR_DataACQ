@@ -133,7 +133,7 @@ ModulePage {
     if (!devicePanel || !net) return;
     net->setHostPort(net->hostPort() + 1);
     check("network setting signal reaches device panel", !textOf(devicePanel.get()).isEmpty());
-    device.onTestStart(1, true, QUrl(QStringLiteral("https://example.invalid/")));
+    device.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
     check("GUI device log reaches QML synchronously without self relay",
         textOf(devicePanel.get()).contains(QStringLiteral("选中的不是本机目录，未启动采集")));
     const auto fromWorker = [&](QObject *source, const QString &message) {

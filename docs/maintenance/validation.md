@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-23：单卡启动入口统一命名（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-start-test/`。
+
+- 四种采集卡末端将 onTestStart 改为 startTest，与 cancelTest 对齐；同名槽显式调用父层实现，避免自身递归。QML 和探针调用点同步，旧入口不保留别名；DAQ 族层启动/取消实现、协程、Collector 和生命周期代码均未改动。
+- Release 增量 /W4 构建零警告；71 个单头 /W3 零诊断；CMake 配置 qmllint 零警告、零错误；8 秒离屏存活，stderr SHA256 与基线一致：`47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- Direct3D11 在线 **622/622**，探针构建零警告、stderr 仅 PASS。确认四种型号的新启动槽存在、旧槽不存在，虚拟卡连续采集与非法保存地址日志路径通过；任务、取消、页面和图表回归保持。本轮仅改名与接线，不重复生命周期专项及流钩子负向编译，未连接真实硬件。
+
 ## 2026-10-23：单卡停止合并为公开取消入口（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-cancel-test/`。

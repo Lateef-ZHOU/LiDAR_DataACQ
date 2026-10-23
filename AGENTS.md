@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。onTestStart(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 onSendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。TaskBase 的任务设置本轮不动。
+- 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 onSendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。TaskBase 的任务设置本轮不动。
 
 - 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再 cancelTest 结束本层测试协程，最后接续 Device 关闭收包、统一发 retiring、撤运行槽和锁。虚拟卡先停自身主线程定时器，再接续 DAQ；各层本地清理完成后才调用父层。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭函数私有且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
 

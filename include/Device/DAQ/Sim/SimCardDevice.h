@@ -206,7 +206,7 @@ Q_SIGNALS:
 public Q_SLOTS:
     void onConnect() { mountAndStart(); }
     void onDisconnect() { close(); }
-    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:

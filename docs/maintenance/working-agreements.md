@@ -44,7 +44,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 ## 设备、设置与界面
 
-2026-10-23 用户定：单卡取消统一公开为 cancelTest()，直接 reset 自有协程，空槽本身安全，不再用 stopTest 或 done 判断包一层。停止按钮和预析构共用该逻辑；按钮成功日志由 QML 发送，末端只保留 Qt 元对象必需的同名槽适配。
+2026-10-23 用户定：单卡取消统一公开为 cancelTest()，直接 reset 自有协程，空槽本身安全，不再用 stopTest 或 done 判断包一层。停止按钮和预析构共用该逻辑；按钮成功日志由 QML 发送，启动入口同样统一为 startTest(accumSec, save, folder)，末端只保留 Qt 元对象必需的同名槽适配，并显式限定父层调用，避免同名递归；不保留旧 onTestStart 别名。
 
 2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 在具体型号构造体直接连接 worker。单卡累积时间、目录 url 与保存开关统一由 DAQModule.qml 持有，DAQControl 只编辑官邸这份状态并记录设置日志。启动时显式传入全部参数，C++ 仅在实际保存边界校验 URL 并转换 QDir，协程按值持有本轮快照；国耀手动下发也显式传秒数。范围、默认值和初始目录只作为创建值提供，不回存 C++。TaskBase 的任务设置本轮不改。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
 

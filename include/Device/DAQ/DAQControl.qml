@@ -60,7 +60,7 @@ Section {
         Layout.topMargin: 4
         spacing: 8
         Button { Layout.fillWidth: true; text: qsTr("开始采集")
-                 onClicked: root.device.onTestStart(root.acquisition.accum, root.acquisition.save, root.acquisition.saveDir) }
+                 onClicked: root.device.startTest(root.acquisition.accum, root.acquisition.save, root.acquisition.saveDir) }
         Button { Layout.fillWidth: true; text: qsTr("停止采集")
                  onClicked: {
                      root.device.cancelTest()
