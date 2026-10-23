@@ -122,7 +122,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 - const makeSelf 精确返回 shared_ptr<自身类型>，族基虚工厂已删；concept 同时检查族归属和返回类型。国耀按规格模板形成 450×200/640×128 两套不同类型，设备和有信号的 worker 用非模板末端类提供 Qt 元对象；三种云台也各有具体 Collector，共享位形读口及驻留实现。
 - DAQContext 在开采前保存实测朝向、保存根目录、会话目录和 sync，重试原样保留。收包线程只赢取完成权并排队，主线程先发 onConsume 虚信号给 worker，再通知协程。旧消费端转型、DAQDeviceBase::consume、AcqTask::deliver 和单卡回送已删。
 - GMB 保留 onStream 解码、连续回显和绘图，无处理器，也不在到位后重复绘制最后一笔。已纯虚的 onStream/decodeStream 和设备预析构继续生效。
-- 看门狗用 State 弱引用辨认所属尝试，旧完成消息不停止新尝试的表；新启动无看门狗时也清掉旧表。已完成卡的数据不因整组失败或普通任务取消丢失；取消/超时重试先撤换的未完成尝试不消费。整组成功计数与单卡消费分开。
+- 看门狗在主线程完成消息中按 run_ 判空停表，保留仍在运行的新尝试的表；2026-10-23 已删除额外的 State 弱引用，新启动无看门狗时仍清掉旧表。已完成卡的数据不因整组失败或普通任务取消丢失；取消/超时重试先撤换的未完成尝试不消费。整组成功计数与单卡消费分开。
 - 验证包含 18 组型号错配、工厂返回型正反例、完成先于等待者、旧完成/新看门狗交错、超时作废、成功/失败/取消的多卡组，以及真实 AcqTask 开采前上下文与取消边界；在线探针继续检查两规格解码、uint64 字节兼容和所有页面。具体结果见维护操作及 tests/device-lifecycle/README.md。
 - 设备退出仍只等待已在执行的处理，不保证全部队列排空或 detached 写盘线程完成，见下方关停边界；不能把普通任务取消的保留语义扩大为退出落盘保证。
 
@@ -172,7 +172,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
 - **Qt 路径**：主线程析构不处理事件，设备 QObject 销毁时移除以其为上下文的旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。
 - **额外的绘图反向访问**：ChartLabelLayer 保存父图表裸指针，在 paint 中读轴/刻度并调 paintMarkLabels；它不是保存的 std::function，也不是信号槽。父图表拥有文字子 Item，Qt Quick 绘制同步时 GUI 阻塞；现有 GUI 线程销毁模式下未发现并发拆状态路径。SurfaceRenderer 只在 synchronize 读取 Item 并复制显示快照，不在 render 阶段回拉 Item。遵守 [QQuickPaintedItem::paint](https://doc.qt.io/qt-6/qquickpainteditem.html#paint) 和 [QQuickRhiItemRenderer::synchronize](https://doc.qt.io/qt-6/qquickrhiitemrenderer.html#synchronize) 契约，不由图表手工终止 Qt 渲染线程。原型中的临时测试 lambda 只在其局部测试作用域执行/停表，未引入额外持久业务回调链。
-- **轮次问题已修复**：完成消息只在 watchdogState 对应同一 State 时停表；新启动先停旧表并更新归属，无看门狗的新尝试也清旧表。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，确认新看门狗仍重试，同时旧完成帧正常消费一次；另测超时替换中的旧 feed 退出不消费。
+- **轮次问题已修复**：完成消息只在 run_ 为空时停表；新启动先停旧表，无看门狗的新尝试也清旧表。主线程独占装入新状态，判空与停表之间不泵事件或调用业务，因此不另存计时器归属。屏障测试控制“旧帧完成但 GUI 尚未收报 → 启动新尝试 → 旧完成送达”，覆盖直接启动/先取消再启动、有表/无表四组合；另覆盖两条完成消息积压、首条完成回调启动第三次采集，以及超时替换中的旧 feed 退出不消费。
 - **独立落盘线程边界**：AcqSaver 的三个入口使用 std::thread(...).detach()，传入的数据/目录/字符串均按值持有，没有回调设备或任务；未发现该路径的设备悬空访问。它们不属于 DAQ worker 的 join 范围，当前退出流程没有等待全部写盘完成的机制；不把“计算线程已停”写成“已落盘”。后续范围以紧接下方的用户裁定为准。
 - **本轮结果**：Device/Handle 提前关停、纯虚钩子、类型化 Collector、自动消费和跨轮次看门狗均已实施，测试见维护操作。虚拟卡共同所有者约束继续有效。普通取消/整组失败不再丢弃已完成帧，设备销毁时以其为上下文的积压投递随 QObject 清除；退出时是否排空按下方最新裁定执行。
 

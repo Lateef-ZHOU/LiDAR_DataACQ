@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- Device 运行槽收紧（2026-10-23 用户定）：删除 watchdogState_，主线程完成消息只在 run_ 为空时停表；完成结果仍由捕获的 st 保活并先消费、后通知。start/store、stop/exchange、收包完成 CAS 摘空和看门狗 makeSelf/CAS 替换保持；不增加取消或析构状态。只在主线程装入新状态，判空与停表之间不泵事件或调用业务。验证入口仍为 tests/device-lifecycle，具体时序与记录见技术说明、维护操作。
+
 - 无界面交付范围（2026-10-23）：对方尚无详细环境要求，用户暂定 Linux 容器、仅仿真设备、不提供 UI 页面，预计保留数据保存。用户选择最小改动方向：允许打包绘图及其依赖，保留采样所需的数据接收/历史对象，仅抑制实际绘制；不把抽离角度历史作为先决改造。当前仅分析，未实现，无窗口装配和 Linux 运行仍待验证。sim-only 仍是 Windows 图形版本，不直接当作容器入口。具体待定点见待办“Linux 容器中的无界面数字样机”。
 
 - 最新页面分层：2026-10-23 用户定：QML 与 C++ 各自分层，仅在具体官邸处连接。ModulePage 统一持有左侧 TabPane、右侧收缩栏与末尾日志，接收原生 list<Page> / list<Section> 实例，只调整可视父项，不改变 QObject 所有权；不认识业务字段或计划角色。DeviceModule 只定义设备身份，不强制图窗与连接内容；GMB/DAQ 族组织公共控制位置，具体内容允许留到官邸确定。TaskModule 提供设备选取、落盘、运行控制、每实例独立的设置与退场清理，required Section planPage 由三个官邸各自创建；预览和运行直接引用同一个计划对象。删除生产 QmlTemplate.js、viewTemplate/sectionTemplates 与 provider/consumer 装配；不保留备用入口。末端内部以只读精确类型属性拥有唯一 final C++ 后端，根属性不借出，工厂只处理 Qt 创建和 QObject 所有权。三个计划输入页及 C++ 独立协程保持。 详情与验证见技术说明、维护操作。
@@ -68,7 +70,7 @@
 
 - 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务官邸转交 TaskBase 的 `logMessage`，设置日志直接由 QML 官邸发出，公共页监听官邸信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
-- 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移及 double 落盘。
+- 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。完成消息按 run_ 判空停表，旧完成消息不影响仍在运行的新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移及 double 落盘。
 
 - 最新完成（2026-10-18 用户定）：**解析已前移到 Collector**。Handle 仍传 QByteArray，国实直接保存 HOM/CDL 双 double 数组，国耀与虚拟卡保存单 double 数组，各型号 constFrame() 只读交完整帧。DAQCollector 的统一字节缓冲/旧 frame() 已删，worker 的旧解包/加宽函数已删；拟合、反演与保存留在 worker。国实要求整元素包并拒绝超过剩余容量的包，国耀原有帧号/包序规则保持。虚拟句柄量化未变。入口见 [Collector 验证](tests/collector-data/README.md)与待办。
 

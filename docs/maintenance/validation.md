@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-23：Device 完成消息按运行槽停表（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-watchdog-run-slot/`。
+
+- 删除 watchdogState_ 及启动、重试、撤单时的赋值/清理。主线程完成消息只在 run_ 为空时停看门狗，捕获的 st 仍先交 onCompleted、后通知等待者。source-audit.json 确认生产仅改 DeviceBase.h，原有 store、exchange 和三处 CAS 逐行保持，取消与消费接口未改。
+- Release 完整重建 /W4 零警告、零错误；69 个生产单头 /W3 零诊断；按 CMake 参数运行 qmllint 零警告、零错误，仅三个计划页既有 unused-imports Info。真程序离屏存活 8 秒，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。单头工具实际报告 EXIT 0，外层日志检查首次未容忍行尾空白而误报，修正匹配后核对同份编译日志通过。
+- device-lifecycle /W4 /WX 构建零诊断，生命周期测试 **31.43 秒**、三种任务序列 **55.44 秒**全部通过。旧完成消息测试覆盖有/无看门狗 × 直接启动/先取消再启动四组合；新增两帧完成消息排队、首条完成回调启动第三次采集的场景，后续旧消息仍保留新表且重试发生，两个已完成帧各消费一次。既有超时替换作废帧、取消/整组失败保留完成帧、销毁与锁回收回归保持。缺少 onStream/decodeStream 的两项负向编译均仅因对应抽象类型 C2259 按预期失败。
+- Direct3D11 集成回归 **766/766**。初次复用的探针构建目录有 7 条 MSB8028 共享中间文件警告；不改生产代码、不删除旧缓存，改用证据目录下独立 online-build 配置重建后零诊断，最终 online-final 再次 766/766。stderr 除既有故意漏传 planPage 的负向创建提示外均为 PASS；主程序冒烟无该提示。没有连接真实硬件，也未重新运行未改动的独立文件格式专项。
+
 ## 2026-10-23：原生页面继承与末端业务组合（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-native-page-hierarchy/`。

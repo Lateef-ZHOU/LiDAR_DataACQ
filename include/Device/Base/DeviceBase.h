@@ -299,7 +299,6 @@ public:
         // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
         // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
         watchdog_.stop();
-        watchdogState_.reset();
         const auto st = std::make_shared<const State>(proto->makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
         const int ms = st->collector->timeoutMs();
@@ -311,10 +310,7 @@ public:
                 return false;
         }
         if (ms > 0) // ③ 起表（非正 = 不设表）
-        {
-            watchdogState_ = st;
             watchdog_.start(ms);
-        }
         return true;
     }
 
@@ -392,7 +388,6 @@ private:
     void teardown()
     {
         watchdog_.stop();
-        watchdogState_.reset();
         const auto st = run_.exchange({}); // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
@@ -427,10 +422,7 @@ private:
         // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ 本口不再被触发，
         // 该 run 的唯一出路是取消 / 断联级联，正是那类 run 的语义。
         if (const int ms = next->collector->timeoutMs(); ms > 0)
-        {
-            watchdogState_ = next;
             watchdog_.start(ms);
-        }
     }
 
     // [主] 断开级联槽：**先打断后解锁**——teardown 直通收本机 run（促发空斗 = 没成，不借道令牌），
@@ -480,13 +472,10 @@ private:
             this,
             [this, st] // 携状态投递（CAS 一次性 ⇒ 同一份状态恒至多一次投递）
             {
-                // [主] 至此无需再对账：状态已在 worker 那一拍被摘净，本闭包持的是独一份。
-                // 收包线程已赢得完成权；旧消息只操作自己的表，不能停掉后来启动的尝试。
-                if (watchdogState_.lock() == st)
-                {
+                // [主] st 已赢得完成权，仍须交付；run_ 可能已装入后来启动的尝试。
+                // 仅空槽时停表：主线程在此不泵事件，worker 只能摘空，不能插入新尝试。
+                if (!run_.load())
                     watchdog_.stop();
-                    watchdogState_.reset();
-                }
                 onCompleted(st->collector);
                 // 消费已提交；族级等待器只接收完成结果，失效也不撤回已提交的帧。
                 st->done(st->collector);
@@ -499,7 +488,6 @@ private:
     // State 注）。
     std::atomic<std::shared_ptr<const State>> run_;
 
-    std::weak_ptr<const State> watchdogState_; // [主] 看门狗所属尝试；不额外保活帧。
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
     // 声明顺序保护本层闭包；Device 预析构在末端析构体返回前 stop/wait，保护派生成员。

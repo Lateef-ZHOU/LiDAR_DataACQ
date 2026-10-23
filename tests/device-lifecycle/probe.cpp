@@ -880,7 +880,7 @@ void sourceTypeChecks()
     require(mismatches == 18, "GMB types were not rejected at begin");
 }
 
-void oldCompletionWatchdog(bool timedNext)
+void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 {
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
@@ -901,7 +901,7 @@ void oldCompletionWatchdog(bool timedNext)
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
-    if (timedNext) device.stop({});
+    if (stopBeforeNext) device.stop({});
     require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
@@ -919,6 +919,43 @@ void oldCompletionWatchdog(bool timedNext)
     device.stop({});
     QCoreApplication::processEvents();
     require(submitted == 1 && audit->snapshot().size() == 1, "unfinished run consumed or completed frame duplicated");
+}
+
+void queuedCompletionsWatchdog()
+{
+    auto state = std::make_shared<ProbeState>();
+    state->waitData = true;
+    state->repeatData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    RoutingDAQ device(audit);
+    require(device.open({state}) && spinUntil([&] { return device.isOpen(); }), "queued completions open failed");
+    int submitted = 0, done = 0;
+    QObject::connect(&device, &RoutingDAQ::onConsume, &device, [&](const auto &) { ++submitted; });
+    for (int i = 0; i < 2; ++i)
+    {
+        const DAQContext context{{}, {}, QString::number(i), false};
+        require(device.begin(std::make_shared<RoutingCollector>(1000, context), [&, i](auto frame) {
+            require(frame && submitted == i + 1 && done == i,
+                    "queued frames were lost, duplicated or notified before consumption");
+            ++done;
+            // 两次收包均已完成，首条消息见空槽；随后在完成回调中启动第三次采集。
+            if (i == 0)
+                require(device.begin(std::make_shared<RoutingCollector>(30), [](auto) {}, {}),
+                        "completion callback could not start the next run");
+        }, {}), "queued completion begin failed");
+        state->allowData.release();
+        acquire(state->afterData); // 不处理主线程事件，两条完成消息都留在队列。
+    }
+    require(submitted == 0 && done == 0 && state->starts == 2, "completion escaped the GUI queue");
+    require(spinUntil([&] { return done == 2 && audit->snapshot().size() == 2; }), "queued frames not consumed");
+    // 第二条旧消息见第三次采集仍在运行，必须保留其看门狗，使它能够重试。
+    require(spinUntil([&] { return state->starts >= 4; }), "queued completion stopped the reentrant run watchdog");
+    device.stop({});
+    QCoreApplication::processEvents();
+    const auto frames = audit->snapshot();
+    require(submitted == 2 && done == 2 && frames.size() == 2
+            && frames[0]->context().sessionDir == "0" && frames[1]->context().sessionDir == "1",
+            "queued completions lost identity or consumed an unfinished retry");
 }
 
 void staleAttemptDoesNotConsume()
@@ -1518,8 +1555,10 @@ int main(int argc, char **argv)
         taskDestruction<SnakeTask>(acquiring);
     }
     acquisitionTaskContext();
-    oldCompletionWatchdog(true);
-    oldCompletionWatchdog(false);
+    for (const bool timedNext : {false, true})
+        for (const bool stopBeforeNext : {false, true})
+            oldCompletionWatchdog(timedNext, stopBeforeNext);
+    queuedCompletionsWatchdog();
     staleAttemptDoesNotConsume();
     for (int mode = 0; mode < 3; ++mode) partialGroupCompletion(mode);
     qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, partial failure/cancel retention");
