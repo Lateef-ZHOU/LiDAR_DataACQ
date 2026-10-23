@@ -56,9 +56,9 @@ int main(int argc, char **argv)
         if (!ok) ++failures;
     };
     checkSpectrumData(output, check);
+    QQmlApplicationEngine engine;
     SimGimbalDevice gimbal{nullptr};
     SimCardDevice card({gimbal});
-    QQmlApplicationEngine engine;
     const auto cardTemplate = ProbeViews::charts(card);
     const auto gimbalTemplate = ProbeViews::charts(gimbal);
     engine.setInitialProperties({{"gimbal", QVariant::fromValue(&gimbal)},
@@ -68,6 +68,8 @@ int main(int argc, char **argv)
     engine.loadFromModule("Lidar", "Probe");
     if (engine.rootObjects().isEmpty()) return 2;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    gimbal.setParent(window->findChild<QObject *>("gimbalModule"));
+    card.setParent(window);
 
     checkLogging(engine, check);
 
@@ -97,7 +99,6 @@ int main(int argc, char **argv)
     check("Surface tab prepares and renders initial surface", ready());
     checkChartLayers(engine, *window, card, gimbal, *charts, check);
     window->findChild<QObject *>("angleHistoryLoader")->setProperty("active", true);
-    check("live acquisition borrows its QML-owned angle history", gimbal.angleHistory() != nullptr);
     check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
     card.setSave(false);
     card.setAccum(1);
@@ -325,6 +326,6 @@ int main(int argc, char **argv)
         {"raw_max", acquired.isEmpty() ? 0 : static_cast<qint64>(*std::max_element(acquired.begin(), acquired.end()))}};
     QFile report(output.filePath("results.json"));
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(result).toJson()) < 0) ++failures;
-    delete window;
+    // 栈上后端先析构，再由 engine 销毁其 QML 所有者。
     return failures ? 1 : 0;
 }

@@ -20,6 +20,10 @@ DAQModule {
     function enlist(task): void { task.addCard(internals.device) }
 
     required property list<GMBModule> gimbals
+    function worldHistory(gimbal, begin, end) {
+        return gimbal && root.gimbals.includes(gimbal) ? gimbal.worldHistory(begin, end) : undefined
+    }
+
     Component.onCompleted: {
         for (const gimbal of gimbals) gimbal.offerMount(internals.device)
     }

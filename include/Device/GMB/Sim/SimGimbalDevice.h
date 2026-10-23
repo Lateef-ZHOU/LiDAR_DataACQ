@@ -37,7 +37,6 @@ class SimGimbalDevice final
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double speedMax READ speedMax CONSTANT)
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(AngleChartItem *angleHistory READ angleHistory WRITE setAngleHistory)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
     Q_INVOKABLE QVariantMap positioningParameters() const

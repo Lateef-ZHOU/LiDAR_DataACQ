@@ -106,7 +106,7 @@ public:
 
     // [主] 借出固定窗口内的世界指向值。第一项覆盖 begin，end 之后的回报不参与。
     // 不完整/乱序/无效历史返回空；相同指向合并，不在设备里另存最新角度。
-    [[nodiscard]] WorldPoseHistory worldHistory(const RxTime begin, const RxTime end) const
+    Q_INVOKABLE [[nodiscard]] WorldPoseHistory worldHistory(const RxTime begin, const RxTime end) const
     {
         if (end < begin || times_.isEmpty() || times_.first() > begin
             || !std::is_sorted(times_.cbegin(), times_.cend())) return {};

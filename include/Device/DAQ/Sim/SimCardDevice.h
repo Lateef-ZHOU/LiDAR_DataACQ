@@ -20,7 +20,7 @@
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
 #include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 反演、出图与落盘；double 转换在 Collector
 #include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
-#include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：借用所架云台的角度历史源
+#include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：所架云台的连接、身份与退场通知
 #include "Device/Handle/SimCardHandle.h"    // 连接机制：钟 + 采样器
 
 // 虚拟采集卡：主线程维护场景历史和页面设置，Handle 主线程按固定累积窗取数。
@@ -226,9 +226,7 @@ public:
         }
         GMBDeviceBase &g = mounts_[mount_].get();
         const auto now = std::chrono::system_clock::now();
-        if (!g.device().isOpen() || !g.angleHistory() || g.angleHistory()->worldHistory(now, now).empty())
-            return false;
-        return true;
+        return !readAngles(g, now, now).empty();
     }
 
 public Q_SLOTS:
@@ -329,6 +327,20 @@ private:
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
 
+    // [主] 后端由各自 QML 官邸直接拥有；只向自己的官邸请求数据，不接触云台图窗。
+    [[nodiscard]] WorldPoseHistory readAngles(GMBDeviceBase &g, const RxTime begin, const RxTime end) const
+    {
+        Q_ASSERT(QThread::currentThread() == thread());
+        if (!parent() || !g.device().parent() || !g.device().isOpen()) return {};
+        QVariant result;
+        if (!QMetaObject::invokeMethod(parent(), "worldHistory", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QVariant::fromValue(g.device().parent())),
+                                      Q_ARG(QVariant, QVariant::fromValue(begin)),
+                                      Q_ARG(QVariant, QVariant::fromValue(end)))) return {};
+        return result.value<WorldPoseHistory>();
+    }
+
     // ── 可架的云台与选中项 ──
     // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。
     void mountAndStart()
@@ -342,9 +354,7 @@ private:
         SimCardParams p;
         p.mount = g.device().objectName();
         p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
-            auto *const history = g.angleHistory();
-            if (!g.device().isOpen() || !history) return {};
-            return {history->worldHistory(begin, end), slot_.recent(begin, end)};
+            return {readAngles(g, begin, end), slot_.recent(begin, end)};
         };
         if (open(p))
             Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));

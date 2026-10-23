@@ -298,6 +298,15 @@ Q_DECLARE_METATYPE(WorldModel)
 
 // 按到料时刻排列的世界指向；采样者按前值保持解释相邻回报之间的区间。
 using WorldPoseHistory = std::vector<std::pair<RxTime, WorldModel>>;
+Q_DECLARE_METATYPE(WorldPoseHistory)
+
+// QML 只转交整段历史；保留 RxTime 与 WorldModel，不展开成 JS 数组或数值时间。
+struct WorldPoseHistoryQml
+{
+    Q_GADGET
+    QML_FOREIGN(WorldPoseHistory)
+    QML_ANONYMOUS
+};
 
 // QML 值接口与模型放在同一处；不增加数据成员。
 // QML 持有姿态值，读取角度和换算目标都不需要回访设备。

@@ -25,6 +25,7 @@ Item {
     }
 
     readonly property real minimumPageWidth: mainMinWidth + 1 + rail.railWidth
+    readonly property alias mainView: viewHost.item
 
     RowLayout {
         anchors.fill: parent

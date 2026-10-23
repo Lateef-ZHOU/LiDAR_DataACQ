@@ -14,6 +14,10 @@ DeviceModule、GMBModule/DAQModule、具体官邸三级落地。末端唯一持�
 - 已完成：QRhi 替换 VTK、图表分层、设备预析构、日志信号收敛、类型化 Collector、解析前移和 double 落盘。下文保留各阶段依据，不能把旧验证中的 uint64 格式或当时的搁置状态当成现状。
 - 保持现状：用户手动关闭程序时不增加数据完整性保证，只保留依赖寿命安全；见“退出收尾的范围”。
 
+## 角度查询归 QML 官邸（2026-10-23 用户定，已完成）
+
+采前检查和累积到点均经虚拟卡 QML 官邸、所选云台 QML 官邸读取角度图。删除 GMB 后端的 angleHistory_、读写属性和图表反向登记，后端不保留图窗或第二份历史；Qt 元调用只在 GUI 线程同步完成，RxTime 和整段 WorldPoseHistory 按原类型转交。图窗缺席静默返回空数据，所选云台按对象身份传递，删除前面的候选不会造成下标错配。Handle 定时/合成、请求号、取消重试和协程消费链保持。新增实际 QML 官邸的时间精度、成员删除与图窗销毁检查，验证依据见维护操作。
+
 ## QML 官邸拥有设备与公开入口（2026-10-23 用户定，已完成）
 
 删除 C++ DeviceHub，七个设备由 QMLDeviceHub 声明，各自 QML 模块持有 final 业务子对象。工作台只持 QML 模块并装配创建动作、状态和日志；原始含设备指针的模板参数不出官邸。三个任务也通过自己的 QML 入口创建/持有编排对象；设备由各自官邸登记，任务预览只取得 QML 云台接口，协程内部保留 Collector → begin 链。退场在收包退出后同步取消借用任务、撤销虚拟卡架设引用，再清理设备，不依赖兄弟对象销毁顺序。在线 534 项与生命周期/任务序列专项通过，四件套证据见维护操作。
@@ -127,7 +131,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 | Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
-| SimCardParams::sample → 所选云台的角度图与设备场景历史 | 只在主线程同步读取；设备用 QPointer 借用 QML 图表，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入、不执行查询闭包；图表先于设备销毁也不会被后台访问。虚拟卡仍先于所借云台销毁，保持共同所有者的自然逆序 |
+| SimCardParams::sample → 自己的 QML 官邸 → 所选云台 QML 官邸 → 角度图；风场仍从设备场景历史取 | 只在主线程同步读取；C++ 不持图窗或额外 QML 指针，图窗独持历史，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入；图窗缺席返回空，云台退场同步断开虚拟卡并撤借用，不依赖兄弟模块析构顺序 |
 | 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页直接监听任务自身的 TaskBase::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。

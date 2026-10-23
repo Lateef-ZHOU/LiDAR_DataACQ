@@ -10,6 +10,14 @@ ApplicationWindow {
     height: 760
     visible: true
     title: "虚拟采集卡 Surface 验证"
+    // 绘图专项使用轻量官邸；完整官邸链另由 Workbench 检查覆盖。
+    function worldHistory(gimbal, begin, end) { return gimbal.worldHistory(begin, end) }
+    QtObject {
+        objectName: "gimbalModule"
+        function worldHistory(begin, end) {
+            return historyLoader.item ? historyLoader.item.worldHistory(begin, end) : undefined
+        }
+    }
     QtObject {
         id: arrivalCapture
         objectName: "arrivalCapture"
@@ -28,8 +36,9 @@ ApplicationWindow {
     Item {
         visible: false
         Loader {
+            id: historyLoader
             objectName: "angleHistoryLoader"
-            active: false // 独立图表寿命检查结束后，再创建实采使用的唯一历史源。
+            active: false // 时间边界夹具会发送乱序人工时刻，结束后再创建在线采样图。
             Component.onCompleted: setSource(root.gimbalCharts.source, root.gimbalCharts.properties)
         }
         AngleChartItem {

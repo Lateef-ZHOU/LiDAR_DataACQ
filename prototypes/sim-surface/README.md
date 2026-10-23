@@ -112,3 +112,5 @@
 
 
 2026-10-23 QML 三级设备回归：Direct3D11 在线 **568/568**，编译零警告，stderr 仅 PASS。覆盖精确后端类型和工厂返回、禁止直接创建、跨族拒收、七个模块唯一后端、页面即官邸、公共布局/日志、唯一计划、运行中删除模块及原有数值/隐藏恢复。已核对国耀与虚拟卡设备页、单轴任务页、实时曲面截图。证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-device-families-2026-10-23/online-verified/`；四件套与生命周期专项见维护操作。未连接真实硬件。
+
+2026-10-23 角度查询归 QML 官邸：Direct3D11 在线 **581/581**，编译零警告，stderr 仅 PASS。实际 SimCardModule → GMBModule → AngleChartItem 路径保留 WorldPoseHistory 原类型与亚微秒 RxTime；缺窗口/非候选模块返回空，移除前面的候选后仍取所选云台，累积开始后删除图窗不会完成或消费错误帧。原有连续出谱、平顶、隐藏恢复、日志、三任务与模块退场检查保持通过，已查看实时曲面截图。图表专项的人工乱序时刻仍与在线采样隔离；不再依赖任何后端图窗登记。证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-qml-angle-query/online-final/`；首轮夹具未隔离人工时间，失败记录留在 online/，不计作通过。未连接真实硬件。

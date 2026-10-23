@@ -1,7 +1,6 @@
 #pragma once
 #include <chrono>
 #include <memory>
-#include <QPointer>
 #include <optional>
 #include <utility>
 #include <QByteArray>
@@ -12,7 +11,6 @@
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/Base/RxTime.h"
-#include "UI/Chart/AngleChartItem.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
 
 // ============================================================
@@ -100,9 +98,6 @@ public:
     // 任务页（轮末那一笔怎么画、提示词怎么写）；将来自动排行进顺序也得看它。
     [[nodiscard]] virtual bool hasSlipRing() const noexcept = 0;
 
-    // [主] QML 登记其拥有的历史源；这里只借用，图表销毁后 QPointer 自动失效。
-    [[nodiscard]] AngleChartItem *angleHistory() const { return angleHistory_.data(); }
-    void setAngleHistory(AngleChartItem *source) { angleHistory_ = source; }
 
     // ── 安装标定：这台云台架在什么斜面上 ───────────────────────────────────────────
     // **它是设备的属性，不是任务的参数**：云台架好就不动，直到重新架设。
@@ -212,7 +207,6 @@ protected:
 private:
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
-    QPointer<AngleChartItem> angleHistory_;
 };
 
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。

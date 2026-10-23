@@ -71,7 +71,6 @@ class SqafDevice final
     Q_PROPERTY(int presetMax READ presetMax CONSTANT)
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(AngleChartItem *angleHistory READ angleHistory WRITE setAngleHistory)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:

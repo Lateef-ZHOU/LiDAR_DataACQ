@@ -14,6 +14,7 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include "Device/DeviceQmlFactory.h"
+#include "UI/Chart/AngleChartItem.h"
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
@@ -505,11 +506,32 @@ void workerShutdown()
     require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1, "worker shutdown failed");
 }
 
+// 线程专项不加载整页；用真实 QML 调用链提供图表数据，后端仍由各自官邸拥有。
+std::unique_ptr<QObject> samplingModule(QQmlEngine &engine)
+{
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQml
+QtObject {
+    id: card
+    property var chart: null
+    property QtObject gimbal: QtObject {
+        function worldHistory(begin, end) { return card.chart ? card.chart.worldHistory(begin, end) : undefined }
+    }
+    function worldHistory(source, begin, end) { return source.worldHistory(begin, end) }
+})", QUrl());
+    std::unique_ptr<QObject> owner(component.create());
+    require(owner != nullptr, "sampling QML fixture did not initialize");
+    return owner;
+}
+
 void liveDevices()
 {
     for (int repeat = 0; repeat < 3; ++repeat)
     {
         int frames = 0;
+        QQmlEngine engine;
+        auto module = samplingModule(engine);
         DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get().device());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get().device());
@@ -518,7 +540,9 @@ void liveDevices()
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
-        gimbal.setAngleHistory(&history);
+        module->setProperty("chart", QVariant::fromValue(&history));
+        gimbal.setParent(module->property("gimbal").value<QObject *>());
+        card.setParent(module.get());
         QObject::connect(&gimbal, &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
         gimbal.onConnect();
         require(spinUntil([&] {
@@ -647,14 +671,16 @@ void retiringBorrowedDevice()
 {
     for (const bool removeGimbal : {true, false})
     {
-        auto gimbal = std::make_unique<SimGimbalDevice>(nullptr);
-        auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal});
+        QQmlEngine engine;
+        auto module = samplingModule(engine);
+        auto gimbal = std::make_unique<SimGimbalDevice>(module->property("gimbal").value<QObject *>());
+        auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal}, module.get());
         FixedTask task;
         task.addGimbal(*gimbal);
         task.addCard(*card);
         task.setCardPicked(0, true);
         AngleChartItem history(gimbal->chartParameters().value("configuration").toMap());
-        gimbal->setAngleHistory(&history);
+        module->setProperty("chart", QVariant::fromValue(&history));
         QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
         gimbal->onConnect();
         card->onConnect();

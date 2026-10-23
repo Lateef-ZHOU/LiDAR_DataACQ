@@ -253,11 +253,11 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 
 `WindFieldSource` 是主线程可编辑的时域描述，SimCardDevice 每秒生成一份 const 风廓线。SceneSlot 按值持定长环和对应探测器参数，追加和窗口查询都在主线程，无锁、无共享可变槽；历史与真值图共享只读整帧。
 
-2026-10-23：SimCardHandle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 sample(begin,end)，从所选云台的角度图和场景历史取齐输入。QML 创建并登记 AngleChartItem，GMB 仅以 QPointer 借用，不保存角度数据；图表销毁时读口失效。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
+2026-10-23：SimCardHandle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 sample(begin,end)，从所选云台的角度图和场景历史取齐输入。采前 prepare 与到点 sample 共用 readAngles：虚拟卡后端通过自己的 QObject parent 同步调用 SimCardModule.worldHistory，传入所选云台的 QML 官邸；该官邸经 GMBModule.worldHistory 读取已有 AngleChartItem。ModulePage 的 mainView 只读别名供族层取得已有主区，不创建新图。选择按官邸对象身份匹配，不用会随移除变化的数组下标。GMB 后端删除 angleHistory_、属性读写口与图表反向登记，不保存图窗或另一份角度历史。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。AngleChartItem 的 worldHistory 作为 QML 调用口，返回原有 WorldPoseHistory 值；元类型和匿名 QML 登记与模型同放 GimbalModel.h。QML 只转交整段历史，不转换时间或拆解元素。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
 
 输入以角度值、探测器参数和 const 风廓线份额跨线程传递。**功率谱仍在 Handle 工作线程合成并量化为 quint16**，不再回访设备或 QML，也不等主线程。缺数据静默不产帧；既有看门狗按原规则换 Collector 重试。SimCardWorker 是之后的另一个线程，继续通过 onConsume 处理 double 成品、反演并发布绘图/保存。
 
-虚拟线协议的命令/结果带请求号，每次 Collector 构造（含 makeSelf 重试）取得新号，onFeed 同时校验长度和请求号。取消、重试期间已经在算的旧帧不能进入新 Collector；普通取消仍保留已经完成的帧。停机先在主线程停定时器并撤未投递请求，再退出 Handle 工作线程；后台只用已取得的输入，无主/子线程取数互等。现有 engine → task → hub 销毁顺序不变，Qt 上下文负责清除尚未执行的投递，不为此新增预析构状态位或排空流程。
+虚拟线协议的命令/结果带请求号，每次 Collector 构造（含 makeSelf 重试）取得新号，onFeed 同时校验长度和请求号。取消、重试期间已经在算的旧帧不能进入新 Collector；普通取消仍保留已经完成的帧。停机先在主线程停定时器并撤未投递请求，再退出 Handle 工作线程；后台只用已取得的输入，无主/子线程取数互等。设备退场同步撤销任务和虚拟卡的借用，不依赖 QML 兄弟对象销毁顺序；图窗先销毁则查询返回空数据，Qt 上下文负责清除尚未执行的投递，不为此新增预析构状态位或排空流程。
 
 主线连接表示虚拟设备上电，需要显式连接；sim-only 在装配时自动连接。风场节拍独立于连接，从出生就演化，并持续给真值图送列；不能把“风场一直存在”推成“全部虚拟设备必须默认运行”。
 

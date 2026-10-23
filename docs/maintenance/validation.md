@@ -472,3 +472,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 未连接真实硬件；未增加动态 Tab、退出排空或改变采集/计算协议。既有长期运行、硬件、跨屏 DPI 与显卡恢复待办不受影响。
 
 - 探针配置仍报告本机 Qt6TaskTree/可选 Vulkan 头缺失、GuiPrivate 版本绑定，以及 QmlTemplate.js 普通脚本导入作用域的既有提示；配置、编译和运行成功，未关闭提示。
+
+2026-10-23 采前及到点角度查询迁入 QML 官邸（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-qml-angle-query/`。
+
+- 删除 GMB angleHistory_、三型号属性读写口、GimbalCharts 反向登记及设备层对绘图头的依赖。prepare 与 sample 共用只在 GUI 线程执行的 readAngles，经自身 QML 所有者、所选云台官邸读图；QObject parent 是既有所有权关系，不另存回调或图窗指针。WorldPoseHistory 登记与模型放在一起，QML 原样转交时刻与整段值。
+- 主程序 Release `--clean-first --parallel 4` /W4 零编译/MSBuild 警告（release.log）；71 个生产头 /W3 单头编译零诊断（headers.log）；CMake 参数 qmllint 零警告、零错误，三个计划页既有 Info 保持（qmllint.txt）。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`（smoke-result.json）。
+- 设备生命周期专项 /W4 /WX 编译通过；device_lifecycle **18.24 秒**、task_sequences **55.38 秒**通过（lifecycle-build.log、lifecycle-ctest.log）。线程夹具改用真实 QML 函数提供历史；原回调退出、取消、重试、旧帧拒绝、已完成帧消费及三种编排均保持。
+- Direct3D11 在线 **581/581**（online-final/），探针编译零警告，运行 stderr 仅 PASS。完整 QML 官邸链保留类型与亚微秒时刻，覆盖窗口边界、非候选拒绝、移除前项不误取、图窗在累积中销毁导致采前拒绝且到点不产帧。原连续谱、平顶、隐藏恢复、日志主线程处理、唯一计划和模块退场回归通过；已查看实时谱图截图。
+- 首轮在线夹具提前创建采样图，图表专项注入的乱序人工时刻污染其历史，造成后续实采失败；恢复时间夹具与在线采样图的隔离后重跑通过，没有修改生产历史有效性判断或增加回退缓存。首次失败保留在 online/，最终结果只采用 online-final/。
+- source-audit.json 核对旧读写口、反向登记和设备层图表头依赖均已删除；对照 8e2604a 确认 SimCardHandle、HandleBase、RunBase、DAQDevice 与三个任务协程未改。未增加阻塞取数、超时封装、退出状态或排空；未连接真实硬件。

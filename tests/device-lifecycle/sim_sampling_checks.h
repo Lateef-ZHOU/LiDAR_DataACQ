@@ -24,14 +24,11 @@ inline void angleHistorySampling()
     require(chart.worldHistory(begin - std::chrono::seconds(1), begin).empty(), "missing angle prefix was extrapolated");
     chart.append(begin + std::chrono::seconds(1), 0, 0, std::numeric_limits<double>::quiet_NaN(), 0);
     require(chart.worldHistory(begin, begin + std::chrono::seconds(2)).empty(), "invalid angle interval was accepted");
-    SimGimbalDevice gimbal{nullptr};
-    {
-        AngleChartItem source;
-        gimbal.setAngleHistory(&source);
-        require(gimbal.angleHistory() == &source, "history source registration failed");
-    }
-    require(!gimbal.angleHistory(), "destroyed chart left a dangling source");
-    qInfo("PASS: exact angle-history timestamps, fixed window, repeated directions, missing/invalid data and weak source lifetime");
+    require(SimGimbalDevice::staticMetaObject.indexOfProperty("angleHistory") < 0
+            && SqafDevice::staticMetaObject.indexOfProperty("angleHistory") < 0
+            && McztDevice::staticMetaObject.indexOfProperty("angleHistory") < 0,
+            "gimbal backend still exposes chart registration");
+    qInfo("PASS: exact angle-history timestamps, fixed window, repeated directions, missing/invalid data and no backend chart property");
 }
 
 inline void synthesisHistory()

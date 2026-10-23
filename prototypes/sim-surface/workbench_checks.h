@@ -201,9 +201,77 @@ Item { property list<GMBModule> gimbals: [HfnlModule {}] }
 }
 
 template<class Check>
+void checkAngleHistoryModules(QQmlEngine &engine, Check check)
+{
+    QQmlComponent component(&engine);
+    component.setData(R"(import QtQuick
+import Lidar
+Item {
+    SimGimbalModule { id: first; objectName: "firstMount" }
+    SimGimbalModule { id: second; objectName: "secondMount" }
+    SimCardModule { objectName: "samplingCard"; gimbals: [first, second] }
+})", QUrl());
+    std::unique_ptr<QObject> root(component.create());
+    check("sampling uses actual QML device families", root != nullptr);
+    if (!root) return;
+    auto *first = root->findChild<QObject *>("firstMount");
+    auto *second = root->findChild<QObject *>("secondMount");
+    auto *cardModule = root->findChild<QObject *>("samplingCard");
+    auto *gimbal = second->findChild<SimGimbalDevice *>();
+    auto *card = cardModule->findChild<SimCardDevice *>();
+    auto *chart = second->findChild<AngleChartItem *>();
+    check("gimbal module owns its only angle chart", chart && second->findChildren<AngleChartItem *>().size() == 1);
+    if (!gimbal || !card || !chart) return;
+    const RxTime begin{std::chrono::duration_cast<RxTime::duration>(std::chrono::nanoseconds{1700000000123456700LL})};
+    const RxTime end = begin + std::chrono::milliseconds(60);
+    chart->append(begin, 0, 0, 359, 10);
+    chart->append(begin + std::chrono::milliseconds(20), 0, 0, 359, 10);
+    chart->append(begin + std::chrono::milliseconds(40), 0, 0, 1, 20);
+    chart->append(begin + std::chrono::milliseconds(80), 0, 0, 90, 30);
+    const auto query = [&](QObject *source, RxTime from, RxTime to) {
+        QVariant result;
+        const bool invoked = QMetaObject::invokeMethod(cardModule, "worldHistory", Qt::DirectConnection,
+            Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QVariant::fromValue(source)),
+            Q_ARG(QVariant, QVariant::fromValue(from)), Q_ARG(QVariant, QVariant::fromValue(to)));
+        check("history query executes synchronously through both QML modules", invoked);
+        return result;
+    };
+    const auto result = query(second, begin, end);
+    const auto history = result.value<WorldPoseHistory>();
+    check("QML forwards typed history without JS array or time conversion",
+          result.metaType() == QMetaType::fromType<WorldPoseHistory>() && history.size() == 2
+          && history.front().first == begin && history.back().first == begin + std::chrono::milliseconds(40)
+          && history.front().second.azimuth() == 359 && history.back().second.azimuth() == 1);
+    check("QML query preserves missing-window rejection", query(second, begin - std::chrono::seconds(1), end)
+          .value<WorldPoseHistory>().empty());
+    check("virtual QML card rejects a module outside its mounts", !query(root.get(), begin, end).isValid());
+    check("no gimbal backend exposes angle chart registration",
+          gimbal->metaObject()->indexOfProperty("angleHistory") < 0);
+    card->setMount(1);
+    gimbal->onConnect();
+    card->onConnect();
+    check("preflight reads current history through actual modules", QTest::qWaitFor([&] {
+        return gimbal->isOpen() && card->isOpen() && card->prepare(1, {});
+    }));
+    delete first;
+    check("removing an earlier mount does not redirect history to a stale index",
+          card->mountOptions().size() == 1 && card->prepare(1, {}));
+    int completed = 0;
+    QSignalSpy consumed(card, &SimCardDevice::onConsume);
+    check("fixed-window acquisition begins before chart destruction",
+          card->begin(card->collectorFor(1, {}), [&](auto) { ++completed; }, {}));
+    delete chart;
+    check("preflight rejects destroyed chart without backend pointer", !card->prepare(1, {}));
+    QTest::qWait(1400);
+    check("deadline with missing chart silently produces no completed or consumed frame", completed == 0 && consumed.isEmpty());
+    card->stop({});
+}
+
+template<class Check>
 void checkModuleOwnership(QQmlEngine &engine, Check check)
 {
     checkDeviceModuleTypes(engine, check);
+    checkAngleHistoryModules(engine, check);
     for (const bool removeGimbal : {true, false})
     {
         QQmlComponent component(&engine);
@@ -232,9 +300,7 @@ Item {
         gimbal->onConnect();
         card->onConnect();
         const bool ready = QTest::qWaitFor([&] {
-            const auto now = std::chrono::system_clock::now();
-            return gimbal->isOpen() && card->isOpen() && gimbal->angleHistory()
-                && !gimbal->angleHistory()->worldHistory(now, now).empty();
+            return gimbal->isOpen() && card->isOpen() && card->prepare(1, {});
         });
         task->setCardPicked(0, true);
         bool started = false;
@@ -769,9 +835,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         gimbal->onConnect();
         sim->onConnect();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
-            const auto now = std::chrono::system_clock::now();
-            return gimbal->isOpen() && sim->isOpen() && gimbal->angleHistory()
-                && !gimbal->angleHistory()->worldHistory(now, now).empty();
+            return gimbal->isOpen() && sim->isOpen() && sim->prepare(1, {});
         }));
         check("device tabs follow live connection properties", QTest::qWaitFor([&] {
             return dotColor(2) == openColor && dotColor(6) == openColor
