@@ -220,7 +220,7 @@ private:
 //    `setMounting` 住族基、非虚），以及常态灶 `onStream`（画角度图、交回喂斗的位形）。这些是
 //    **族级管线与机制层词汇，官邸本不该认识**。
 //    官邸的可变点：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
-//    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发）、`connectionTemplate` / `controlTemplate`（两块分区）。
+//    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发），以及三个业务分区模板。
 // 族口借出公共位形读口；具体型号运行类型在 begin 验型后保持到完成。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
 class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
@@ -231,11 +231,7 @@ protected:
     void PreDestruction() noexcept override { Base::PreDestruction(); }
 
 public:
-    // **官邸把自己的行程交进来**：云台系目标角的输入框上下限用它。
-    // 行程由官邸按协议定、族基不抄数（见 GimbalModel.h 的「设备行程不在这儿」），所以只能从这儿递进来。
-    explicit GMBDevice(const double panMin, const double panMax, const double tiltMin, const double tiltMax,
-                       QObject *parent = nullptr)
-        : Base(parent), panMin_(panMin), panMax_(panMax), tiltMin_(tiltMin), tiltMax_(tiltMax)
+    explicit GMBDevice(QObject *parent = nullptr) : Base(parent)
     {
         static_assert(DeviceLifecycleLayer<GMBDevice, decltype(&GMBDevice::PreDestruction)>);
     }
@@ -273,25 +269,16 @@ public:
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // 族层决定分区顺序：官邸连接模板、公共状态与定位、官邸控制模板。
-    // 每块都自带创建参数；空地址表示不装该分区。
+    // 族层只决定连接、状态与定位、控制的顺序；官邸交完整模板及按值保存的型号参数。
+    // 空地址表示不装该分区。
     [[nodiscard]] QList<QmlTemplate> sectionTemplates() final
     {
-        const QmlTemplate positioning{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
-                                      {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
         QList<QmlTemplate> sections;
-        for (const auto &section : {connectionTemplate(), positioning, controlTemplate()})
+        for (const auto &section : {connectionTemplate(), positioningTemplate(), controlTemplate()})
             if (!section.source.isEmpty())
                 sections.push_back(section);
         return sections;
     }
-
-    // 安装初值直接借用族基的 mounting()，变化信号携完整 WorldModel。
-    // 云台行程由官邸交入；目标输入仍由 QML 自持，不在设备存副本。
-    [[nodiscard]] double panMin() const noexcept { return panMin_; }
-    [[nodiscard]] double panMax() const noexcept { return panMax_; }
-    [[nodiscard]] double tiltMin() const noexcept { return tiltMin_; }
-    [[nodiscard]] double tiltMax() const noexcept { return tiltMax_; }
 
 private:
 
@@ -346,8 +333,9 @@ private:
     [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
     [[nodiscard]] virtual bool issueStop() = 0;
 
-    // [主] 官邸交连接、控制分区的完整模板；公共状态与定位由本族提供。
+    // [主] 官邸交三个分区的完整模板；状态与定位复用公共 QML，行程参数来自型号常量。
     [[nodiscard]] virtual QmlTemplate connectionTemplate() = 0;
+    [[nodiscard]] virtual QmlTemplate positioningTemplate() = 0;
     [[nodiscard]] virtual QmlTemplate controlTemplate() = 0;
 
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
@@ -378,11 +366,5 @@ public:
 private:
     mutable std::mutex worldGate_;           // 护 latestWorld_：主线程写、任意线程读
     std::optional<WorldModel> latestWorld_;  // 最近一口回报换成的世界朝向
-
-    // 云台两轴行程：官邸按协议从构造函数递进来（族基不抄数），界面拿它当输入框上下限。
-    const double panMin_;
-    const double panMax_;
-    const double tiltMin_;
-    const double tiltMax_;
 
 };

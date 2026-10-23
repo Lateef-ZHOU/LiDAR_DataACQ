@@ -1,7 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
-记录更新日：2026-10-21；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
+记录更新日：2026-10-23；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
 
 ## 开始工作
 
@@ -11,6 +11,8 @@
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
 ## 当前停点
+
+- 最新云台行程边界（2026-10-23 用户定）：四个行程常量只归各型号，官邸通过定位区及铭辰控制区的 QmlTemplate.properties 按值交给 QML；GMBDevice 删除范围成员、getter、构造参数，官邸删除对应 Q_PROPERTY。族层只排列连接、定位、控制三个模板。任务预览调用官邸只读 withinTravel(pan, tilt)，与协程造 Collector、手动发令共用型号判据；预览不创建 Collector、不发令或记日志。生产 Collector 请求仍由协程发起，未增加 UI 工厂入口。模板与 QML 按值保存范围，无额外保活状态。详情及验证见技术说明与维护操作。
 
 - 最新公共页面（2026-10-21 用户定）：DevicePage/TaskPage 已合并为 UI/Workbench/WorkbenchPage.qml，旧文件删除。Workbench 的 Repeater 直接实例化 WorkbenchPage，pages 删除 page 地址并展开 props；每项保留 kind/name/subtitle、statusSource 与 viewTemplate、sectionTemplates、logSource、mainMinWidth、mainMargin；标签直接绑定设备/任务，删除 statuses、refresh 和额外 devices_ 名单，currentPage 仅由 QML 持有。设备只读 isOpen/isLocked/status 共用无参 statusChanged，无状态缓存，任务内部排队收尾保留。页面全部常驻，最小宽度直接交给页面栈并按既有规则汇总到窗口。内部业务模板和计划加载机制保持；设备主区保持 480/0，任务保持 560/12。Workbench 直接交已有 Handle 或任务日志源，公共页面不再接收 device/charts。无 provider 的主区直接创建，有 provider 时只借用唯一 plan 给主区和 consumer；保留两种角色，不扩展通用接线框架。三个计划页、独立协程、业务模板和页面常驻寿命保持。
 

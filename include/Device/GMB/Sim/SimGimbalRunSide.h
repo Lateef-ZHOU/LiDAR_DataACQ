@@ -33,10 +33,11 @@ inline constexpr auto angleChartWindow = std::chrono::minutes{2};
 
 namespace SimGimbalVocab
 {
-[[nodiscard]] inline bool withinTravel(const PanTiltModel &p)
+// 直接检查角度值，不在查询过程中折返或钳值；预览、造斗与手动发令共用。
+[[nodiscard]] inline bool withinTravel(const double pan, const double tilt)
 {
-    return p.pan() >= SimGimbalConfig::panMin && p.pan() <= SimGimbalConfig::panMax &&
-           p.tilt() >= SimGimbalConfig::tiltMin && p.tilt() <= SimGimbalConfig::tiltMax;
+    return pan >= SimGimbalConfig::panMin && pan <= SimGimbalConfig::panMax &&
+           tilt >= SimGimbalConfig::tiltMin && tilt <= SimGimbalConfig::tiltMax;
 }
 [[nodiscard]] inline QList<QByteArray> startOf(const PanTiltModel &target)
 {

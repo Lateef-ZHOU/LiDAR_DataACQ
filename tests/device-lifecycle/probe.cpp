@@ -187,6 +187,7 @@ private:
     bool issueGoTo(const PanTiltModel &) override { return false; }
     bool issueStop() override { return false; }
     QmlTemplate connectionTemplate() override { return {}; }
+    QmlTemplate positioningTemplate() override { return {}; }
     QmlTemplate controlTemplate() override { return {}; }
     void anglesReady(RxTime, double, double, double, double) override {}
 };
@@ -454,7 +455,7 @@ void repeatedConnect()
 
 void queuedArrivalTime()
 {
-    WithDecode gimbal(0, 360, 0, 90);
+    WithDecode gimbal;
     const RxTime expected = std::chrono::system_clock::from_time_t(1'700'000'000)
                             + std::chrono::microseconds(123456) + RxTime::duration(1);
     auto source = std::make_shared<ProbeState>();
@@ -1067,7 +1068,7 @@ int main(int argc, char **argv)
     MissingStream missingStream;
 #endif
 #ifdef PROBE_MISSING_DECODE
-    MissingDecode missingDecode(0, 360, 0, 90);
+    MissingDecode missingDecode;
 #endif
     QCoreApplication app(argc, argv);
     if (app.arguments().contains("--task-sequences"))

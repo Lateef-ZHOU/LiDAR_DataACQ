@@ -1,4 +1,4 @@
-// GimbalSection —— 云台族的统一分区「状态与定位」，由族层供给（GMBDevice::sectionTemplates）。
+// GimbalSection —— 云台族共享的「状态与定位」内容；官邸随模板交入设备和固定行程。
 //
 // **凡是每台云台都有的，都收在这里**（用户定）：
 //   实时角度读数 + 安装标定 + 前往云台系 + 前往世界系 + 立即停止。
@@ -15,6 +15,10 @@ import QtQuick.Layouts
 Section {
     id: root
     required property var device // 分区模板的创建参数传入本台设备
+    required property real panMin
+    required property real panMax
+    required property real tiltMin
+    required property real tiltMax
     title: qsTr("状态与定位")
 
     function fmt(v) {
@@ -128,15 +132,15 @@ Section {
         FieldStrip.Col {
             label: qsTr("水平角（°）")
             RealField { id: tPan; Layout.fillWidth: true
-                        minimum: root.device.panMin; maximum: root.device.panMax
-                        value: root.device.panMin
+                        minimum: root.panMin; maximum: root.panMax
+                        value: root.panMin
                         onCommitted: function (v) { tPan.value = v } }
         }
         FieldStrip.Col {
             label: qsTr("俯仰角（°）")
             RealField { id: tTilt; Layout.fillWidth: true
-                        minimum: root.device.tiltMin; maximum: root.device.tiltMax
-                        value: root.device.tiltMin
+                        minimum: root.tiltMin; maximum: root.tiltMax
+                        value: root.tiltMin
                         onCommitted: function (v) { tTilt.value = v } }
         }
     }

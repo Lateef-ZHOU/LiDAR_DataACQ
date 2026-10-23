@@ -408,6 +408,24 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("preview mounting restored", gimbal->setMounting(oldMount, {}));
         QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 60.0));
     }
+    // 同一世界目标切换实际型号：铭辰允许水平以下的小余量，另两台不允许。
+    // 预览在离线状态直接查询型号，不经 Collector 或启动链路。
+    QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, -1.0));
+    for (int index = 0; index < 3; ++index)
+    {
+        tasks[0]->pickGimbal(index);
+        auto *selected = tasks[0]->property("gimbal").value<QObject *>();
+        const bool expected = qobject_cast<McztDevice *>(selected) != nullptr;
+        const auto preview = previewOf(0);
+        check("offline task preview uses each selected model's travel rule",
+              preview["reachable"].toList() == QVariantList{expected}
+              && preview["order"].toList() == (expected ? QVariantList{0} : QVariantList{})
+              && preview["rows"].toList()[0].toMap()["pan"].toString().contains(QStringLiteral("超行程")) == !expected
+              && selected && !selected->property("isOpen").toBool() && !selected->property("isLocked").toBool());
+    }
+    QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 60.0));
+    check("valid target restores preview without starting a task",
+          previewOf(0)["reachable"].toList() == QVariantList{true} && !tasks[0]->property("running").toBool());
     QMetaObject::invokeMethod(plans[1], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 270.0));
     check("QML preview preserves input order without sorting", previewOf(1)["rows"].toList()[0].toMap()["worldAz"] == QStringLiteral("270.00°")
           && previewOf(1)["order"].toList() == QVariantList({0, 1, 2, 3}));

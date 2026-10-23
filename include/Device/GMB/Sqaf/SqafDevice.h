@@ -29,15 +29,14 @@
 //   ② 设备页云台指令直发（预置位 / 自检 / 角度回传开关 / 查询）——字节事实全在 SqafVocab 的词里，
 //      本类只说意图；直发验锁统一在 Device::send（canEngage）；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
-//      本台的行程取宪法（SqafConfig::pan* / tilt*），交给族层当输入框上下限、并用于行程检查；
-//   ④ **设备页**：显示名 / 副标题，以及设备连接、设备控制两块分区各交一份 .qml，见类尾。
+//      本台行程取 SqafConfig::pan* / tilt*，预览与发令共用型号判据，输入框随模板接收范围；
+//   ④ **设备页**：交显示名 / 副标题，以及连接、定位、控制分区的 QML 地址与创建参数。
 // ============================================================
 class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
 {
     Q_OBJECT
     // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
-    // **一律用 Q_PROPERTY，不用 Q_INVOKABLE 读口**：QML 引擎对"属性读回的 QObject*"默认
-    // CppOwnership（不会去删），而 Q_INVOKABLE 的返回值默认归 JS 所有——那会把设备成员删掉。
+    // QObject 借用通过属性交出，避免调用返回的对象被 QML 接管；行程查询只返回 bool。
     // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
     // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
     // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
@@ -63,12 +62,8 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
     Q_PROPERTY(int presetMin READ presetMin CONSTANT)
     Q_PROPERTY(int presetMax READ presetMax CONSTANT)
-    // 标定整值与行程从族层读取；Q_OBJECT 不能模板化，Qt 属性和信号落在官邸。
+    // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(double panMin READ panMin CONSTANT)
-    Q_PROPERTY(double panMax READ panMax CONSTANT)
-    Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
-    Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
@@ -83,15 +78,19 @@ public:
 
     ~SqafDevice() override { PreDestruction(); }
 
-    // 行程交给族层（云台系目标角的输入框上下限用它）。
-    explicit SqafDevice(QObject *parent = nullptr)
-        : GMBDevice(SqafConfig::panMin, SqafConfig::panMax, SqafConfig::tiltMin, SqafConfig::tiltMax, parent)
+    explicit SqafDevice(QObject *parent = nullptr) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }
 
     // 族口：**本台没有滑环**——越过零点会绞线，轮末只能沿原路退回（任务页的轮末那一笔据此画）。
     [[nodiscard]] bool hasSlipRing() const noexcept final { return false; }
+
+    // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    {
+        return SqafVocab::withinTravel(SqafMoveMeta{.pan = pan, .tilt = tilt});
+    }
 
     // ── 五个下拉：选项表（静态、只造一次）+ 当前下标 ─────────────────────────────
     // 串口表首用时枚举一次、静态缓存：插拔要重开程序才看得见。
@@ -306,7 +305,7 @@ public Q_SLOTS:
     bool onDirRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
 
 private:
-    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 业务分区 ────────────────────────
     // 布局由 QML 负责；本官邸交地址和创建参数，顶层 Repeater + Loader 原样装配。
     [[nodiscard]] QString displayName() const override { return QStringLiteral("视强云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
@@ -319,6 +318,13 @@ private:
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml")),
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
+    [[nodiscard]] QmlTemplate positioningTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"panMin", SqafConfig::panMin}, {"panMax", SqafConfig::panMax},
+                 {"tiltMin", SqafConfig::tiltMin}, {"tiltMax", SqafConfig::tiltMax}}};
     }
 
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。

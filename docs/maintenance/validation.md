@@ -426,3 +426,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Direct3D11 在线 **465/465**，探针构建零编译及 MSBuild 警告、stderr 仅 PASS。读取实际状态点和 ToolTip，验证初始状态、虚拟设备连接、三种任务取得锁时的占用者/运行状态、停止恢复、卡断开导致任务经排队收尾结束、云台断开；无关设备标签没有颜色/文字变化。另验只读属性通知契约、旧接口删除、QML 当前页、恒定 pages 及页面常驻身份，原有计划/日志/数据/绘图回归保持通过，已查看环形任务页截图。
 - 设备专项重新配置与构建通过，device_lifecycle 11.88 秒、task_sequences 55.39 秒全部通过，覆盖收包/worker 停止、销毁顺序、取消和三种编排的实际消费链。流钩子和 concept 未改，本轮未重复负向编译。
 - 探针配置仍有既有 Qt6TaskTree 缺失及 GuiPrivate 版本绑定提示，配置和运行成功，未关闭提示。未连接真实硬件，未改数据算法和绘图器，不重复对应专项。
+
+
+2026-10-23 云台行程参数与预览边界整理（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/gimbal-travel-2026-10-23/`。
+
+- GMBDevice 删除四个行程成员、getter 及构造参数，三个官邸删除范围 Q_PROPERTY。定位区及铭辰控制区从官邸模板按值接收范围；族层仅组织三个分区顺序。预览调用官邸只读 withinTravel，复用创建 Collector 与手动发令的型号判据，不创建 Collector、不启动任务；型号常量仍为范围来源。
+- Release 清理整编 /W4 零编译与 MSBuild 警告，注释收尾后增量构建通过；70 个单头 /W3 零诊断；按 CMake 参数运行 qmllint 零警告、零错误，三个计划页既有 unused-imports Info 保留。8 秒离屏存活，stderr SHA-256 与基线一致（47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865）。
+- Direct3D11 在线 **488/488**，构建零警告、运行 stderr 仅 PASS。新增检查三型号实际定位页、铭辰扇扫页的范围与初值，范围属性已从设备删除，查询接受边界、拒绝越界和非有限角度且不改设备状态或写日志。真实任务预览切换三种云台，正确区分负俯仰余量并在合法输入恢复后更新；原有离线/越界手动发令、三任务启停、日志、页面常驻和图表链路保持通过。
+- 设备专项 /W4 /WX 构建通过；device_lifecycle **11.95 秒**、task_sequences **55.42 秒**通过。缺失 onStream / decodeStream 的两个负向目标均以对应 C2259 拒绝，不因新增定位模板契约误判。source-audit.json 确认 QML 无 Collector 工厂调用，任务协程、TaskBase、DeviceBase、DeviceHub 和 Workbench 装配/寿命代码未改。
+- 未连接真实硬件；硬件参数、长期运行、跨屏 DPI 与显卡丢失恢复仍按既有待办安排。

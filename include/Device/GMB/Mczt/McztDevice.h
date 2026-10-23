@@ -34,7 +34,7 @@
 //      （回显与喂斗共用）。换世界角、画图、喂斗归族层与机制层。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
 //      设备的真实行程是协议量程（McztVocab::*AngleMin/Max），成帧时的 *2Code 钳位是最后一道闸。
-//   ④ **设备页**：显示名 / 副标题，以及设备连接、设备控制两块分区各交一份 .qml，见类尾。
+//   ④ **设备页**：交显示名 / 副标题，以及连接、定位、控制分区的 QML 地址与创建参数。
 //
 // **两轴动作逐轴独立**：协议的七档是逐轴的——告警复位、标零、停止在协议表里都分方位 / 俯仰两个
 // 位，上行的 BIT 状态字也分方位告警（10 位）与俯仰告警（11 位）。故动作口都按逐轴意图成帧
@@ -56,14 +56,8 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double panSpeedMax READ panSpeedMax CONSTANT)
     Q_PROPERTY(double tiltSpeedMax READ tiltSpeedMax CONSTANT)
-    // 标定整值与行程从族层读取；Q_OBJECT 不能模板化，Qt 属性和信号落在官邸。
-    // **扇扫那两组角 C++ 侧零存储**——只在点「扇扫」那一刻读，故住界面，上下限直接复用下面这
-    // 四个行程常量（本来就是同一批数：McztVocab::PanAngleMin/Max …）。
+    // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(double panMin READ panMin CONSTANT)
-    Q_PROPERTY(double panMax READ panMax CONSTANT)
-    Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
-    Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
@@ -78,11 +72,8 @@ public:
 
     ~McztDevice() override { PreDestruction(); }
 
-    // 行程交给族层（云台系目标角的输入框上下限用它）：协议量程，方位 0~360°、俯仰 −2°~+92°。
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
-    explicit McztDevice(QObject *parent = nullptr)
-        : GMBDevice(McztVocab::PanAngleMin, McztVocab::PanAngleMax, McztVocab::TiltAngleMin,
-                    McztVocab::TiltAngleMax, parent)
+    explicit McztDevice(QObject *parent = nullptr) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
@@ -93,6 +84,13 @@ public:
 
     // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
+
+    // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    {
+        return McztVocab::withinTravel(McztPanMeta::position(pan, panSpeed_),
+                                      McztTiltMeta::position(tilt, tiltSpeed_));
+    }
 
     [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
     [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
@@ -140,7 +138,7 @@ private:
     // 云台族可变点之一：照目标位形造一只**族级收集器**。两轴同时定位，**速度取本台当前的速度设置**
     // （panSpeed_ / tiltSpeed_，用户定：就是设备页那两个滑块的值；出生值是宪法默认）。族口只给位形，
     // 因为 sqaf 的角度定位压根没有速度字段（族级验收条件），速度于是从官邸自己身上取。
-    // 斗是在建计划时造的（点「开始」那一刻），指令当场成好 ⇒ 一个任务从头到尾用同一组速度；
+    // 协程启动时按目标造 Collector，指令当场成好，一个任务从头到尾使用同一组速度；
     // 任务途中写口拒改（见 setSpeed）。
     // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、
     // 驻留时长、时限。
@@ -256,7 +254,7 @@ private:
                      McztTiltMeta::position(target.tilt(), tiltSpeed_));
     }
 
-    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 / 业务分区 ────────────────────────
     [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP"); }
     [[nodiscard]] QmlTemplate connectionTemplate() override
@@ -267,7 +265,16 @@ private:
     [[nodiscard]] QmlTemplate controlTemplate() override
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
+                 {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}}};
+    }
+    [[nodiscard]] QmlTemplate positioningTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
+                 {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}}};
     }
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：

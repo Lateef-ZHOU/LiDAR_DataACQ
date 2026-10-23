@@ -19,9 +19,9 @@ RowLayout {
             for (let i = 0; i < plan.azimuths.length; ++i) {
                 const az = plan.azimuths[i], el = plan.elevation
                 const pose = mounting.gimbalAngles(az, el)
+                // 预览只查询型号判据，Collector 由运行协程请求。
                 const reach = Number.isFinite(az) && Number.isFinite(el)
-                    && pose.pan >= gimbal.panMin && pose.pan <= gimbal.panMax
-                    && pose.tilt >= gimbal.tiltMin && pose.tilt <= gimbal.tiltMax
+                    && gimbal.withinTravel(pose.pan, pose.tilt)
                 reachable.push(reach)
                 valid = valid && reach
                 rows.push({ step: "", worldAz: az.toFixed(2) + "°", worldEl: el.toFixed(2) + "°",

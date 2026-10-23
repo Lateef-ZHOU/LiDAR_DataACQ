@@ -24,12 +24,12 @@ namespace SqafConfig {
     static constexpr int speedMax = 63;     // Pelco-D 速度字节上限 0x3F（协议定死）
 
     // ── 轴作动范围（°）：限位真身在电机，此处是"这台云台"的数值事实──
-    // （**消费者**：官邸交给族层的输入框上下限，与 SqafVocab::withinTravel 的行程检查（超出即不造斗 / 不发）。
+    // 消费者：官邸交入 QML 模板的输入范围，以及 SqafVocab::withinTravel 的行程检查（超出即不造斗 / 不发）。
     //  PanTiltModel 的范围是双轴云台的全部位形（水平一周 × 俯仰 ±180°），不冒充设备行程——两者本就不是一回事。）
     // 俯仰 0°~90° **有实测依据**（用户用方向键连动试过）：转到 0° 与 90° 都会自己停下，像是硬限位。
     // 协议文档在仓库 docs/sqaf/（《PelcoD云台指令》《增强版3081说明书》）。编码能表示整圈（±180°，0.01°），行程 0~90
     // 以实测为准：说明书的 ±45° 是同一段 90° 行程、原点摆在中间（原点由 107 号预置位定）。角按本机定义：0 = 平视、抬头为正。
-    static constexpr double panMin = 0.0;   // 水平轴——UI 角度输入框的上下限
+    static constexpr double panMin = 0.0;   // 本型号行程：命令校验与 QML 创建参数共用
     static constexpr double panMax = 360.0;
     static constexpr double tiltMin = 0.0;  // 俯仰轴
     static constexpr double tiltMax = 90.0;

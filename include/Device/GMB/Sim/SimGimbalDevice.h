@@ -15,7 +15,7 @@
 // ============================================================
 // SimGimbalDevice —— 虚拟云台的官邸：和真云台一样薄
 //
-// 族层管一切（状态、锁、判到位、角度图、前往 / 标定 / 停止），本类只填型号可变点：连接 = 给虚拟电机上电
+// 族层组织公共流水线与分区顺序，本类提供型号判据、图表和业务模板：连接 = 给虚拟电机上电
 // （起始位形 + 节拍 + 出生限速；没有外部对象，连接分区只有连接 / 断开两个按钮）。**主线上不出生即起**（2026-10-15 用户定：
 // 虚拟设备不一定用，默认起会白占资源）；精简分支由装配根出生时调 onConnect、连接分区交空不装。
 // 造斗与前往只打目标位形，解析口把回报译成位形。
@@ -30,10 +30,6 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double speedMax READ speedMax CONSTANT)
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(double panMin READ panMin CONSTANT)
-    Q_PROPERTY(double panMax READ panMax CONSTANT)
-    Q_PROPERTY(double tiltMin READ tiltMin CONSTANT)
-    Q_PROPERTY(double tiltMax READ tiltMax CONSTANT)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
     [[nodiscard]] QmlTemplate chartTemplate() override
@@ -47,13 +43,17 @@ public:
 
     ~SimGimbalDevice() override { PreDestruction(); }
 
-    explicit SimGimbalDevice(QObject *parent = nullptr)
-        : GMBDevice(SimGimbalConfig::panMin, SimGimbalConfig::panMax, SimGimbalConfig::tiltMin,
-                    SimGimbalConfig::tiltMax, parent)
+    explicit SimGimbalDevice(QObject *parent = nullptr) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("SimGimbal")); // ASCII 标识：落盘会话目录名用
     }
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
+
+    // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    {
+        return SimGimbalVocab::withinTravel(pan, tilt);
+    }
 
     [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
     [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
@@ -124,7 +124,7 @@ private:
     [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &target,
                                                                   const std::chrono::milliseconds hold) const override
     {
-        if (!SimGimbalVocab::withinTravel(target)) // 与设备页直发同一道检查
+        if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt())) // 与预览和设备页直发同一道检查
             return nullptr;
         return std::make_shared<SimGimbalCollector>(target, SimGimbalConfig::angleTol, hold, SimGimbalVocab::startOf(target),
                                               SimGimbalVocab::stopOf(), SimGimbalConfig::expectedDurationMs);
@@ -139,7 +139,7 @@ private:
     }
     bool issueGoTo(const PanTiltModel &target) override
     {
-        if (!SimGimbalVocab::withinTravel(target))
+        if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt()))
         {
             Q_EMIT logSource().logMessage(QStringLiteral("目标云台角（水平 %1°，俯仰 %2°）超出行程，未下发")
                                             .arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
@@ -158,6 +158,13 @@ private:
     {
         return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalControl.qml")),
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
+    }
+    [[nodiscard]] QmlTemplate positioningTemplate() override
+    {
+        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
+                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
+                 {"panMin", SimGimbalConfig::panMin}, {"panMax", SimGimbalConfig::panMax},
+                 {"tiltMin", SimGimbalConfig::tiltMin}, {"tiltMax", SimGimbalConfig::tiltMax}}};
     }
 
     double panSpeed_ = SimGimbalConfig::panSpeedDefault;

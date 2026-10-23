@@ -15,6 +15,7 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <concepts>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <type_traits>
@@ -153,11 +154,35 @@ void checkLogging(QQmlEngine &engine, Check check)
         using Gimbal = std::remove_cvref_t<decltype(gimbal)>;
         QSignalSpy mountingSignal(&gimbal, &Gimbal::mountingChanged);
         auto mountingPanel = makePanel(gimbal.logSourceObject());
-        QQmlComponent mountingComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")));
-        std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(
-            {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+        const auto positioning = gimbal.sectionTemplates().at(1);
+        QQmlComponent mountingComponent(&engine, positioning.source);
+        std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(positioning.properties));
         check("mounting page and log panel instantiate for each gimbal", mountingPanel && view);
         if (!mountingPanel || !view) { qWarning() << mountingComponent.errors(); return; }
+        check("gimbal travel is no longer exposed as device properties",
+              gimbal.metaObject()->indexOfProperty("panMin") == -1
+              && gimbal.metaObject()->indexOfProperty("panMax") == -1
+              && gimbal.metaObject()->indexOfProperty("tiltMin") == -1
+              && gimbal.metaObject()->indexOfProperty("tiltMax") == -1);
+        const double tiltMin = std::same_as<Gimbal, McztDevice> ? -2.0 : 0.0;
+        const double tiltMax = std::same_as<Gimbal, McztDevice> ? 92.0 : 90.0;
+        check("positioning template owns the correct model limits",
+              view->property("panMin") == 0.0 && view->property("panMax") == 360.0
+              && view->property("tiltMin") == tiltMin && view->property("tiltMax") == tiltMax);
+        const auto query = [&](const double pan, const double tilt, const bool expected) {
+            bool reachable = !expected;
+            return QMetaObject::invokeMethod(&gimbal, "withinTravel", Q_RETURN_ARG(bool, reachable),
+                                            Q_ARG(double, pan), Q_ARG(double, tilt)) && reachable == expected;
+        };
+        check("QML travel query accepts inclusive model boundaries",
+              query(0.0, tiltMin, true) && query(360.0, tiltMax, true) && query(180.0, 45.0, true));
+        check("QML travel query rejects outside and nonfinite angles without normalizing",
+              query(-0.01, 45.0, false) && query(360.01, 45.0, false)
+              && query(180.0, tiltMin - 0.01, false) && query(180.0, tiltMax + 0.01, false)
+              && query(std::numeric_limits<double>::quiet_NaN(), 45.0, false)
+              && query(180.0, std::numeric_limits<double>::infinity(), false));
+        check("travel queries do not connect lock run or log",
+              !gimbal.isOpen() && !gimbal.isLocked() && textOf(mountingPanel.get()).isEmpty());
         check("old mounting relay and scalar properties are absent",
               gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1
               && gimbal.metaObject()->indexOfProperty("mountAzimuth") == -1
@@ -205,6 +230,10 @@ void checkLogging(QQmlEngine &engine, Check check)
         auto *targetEl = context->objectForName(QStringLiteral("tEl"));
         check("production positioning fields are available", targetPan && targetTilt && targetAz && targetEl);
         if (!targetPan || !targetTilt || !targetAz || !targetEl) return;
+        check("positioning fields consume template limits and initial values",
+              targetPan->property("minimum") == 0.0 && targetPan->property("maximum") == 360.0
+              && targetPan->property("value") == 0.0 && targetTilt->property("minimum") == tiltMin
+              && targetTilt->property("maximum") == tiltMax && targetTilt->property("value") == tiltMin);
         check("obsolete manual positioning relays are absent",
               gimbal.metaObject()->indexOfMethod("onGoWorld(double,double)") == -1
               && gimbal.metaObject()->indexOfMethod("onGoGimbal(double,double)") == -1
@@ -236,14 +265,26 @@ void checkLogging(QQmlEngine &engine, Check check)
 
         if constexpr (!std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
-            const auto url = std::same_as<std::remove_cvref_t<decltype(gimbal)>, SqafDevice>
-                ? "qrc:/qt/qml/Lidar/SqafControl.qml" : "qrc:/qt/qml/Lidar/McztControl.qml";
-            QQmlComponent controlComponent(&engine, QUrl(QString::fromLatin1(url)));
-            std::unique_ptr<QObject> controls(controlComponent.createWithInitialProperties(
-                {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+            const auto control = gimbal.sectionTemplates().at(2);
+            QQmlComponent controlComponent(&engine, control.source);
+            std::unique_ptr<QObject> controls(controlComponent.createWithInitialProperties(control.properties));
             check("production hardware control page instantiates offline", controls != nullptr);
             if (controls)
             {
+                if constexpr (std::same_as<Gimbal, McztDevice>)
+                {
+                    auto *controlContext = QQmlEngine::contextForObject(controls.get());
+                    auto *panFrom = controlContext->objectForName(QStringLiteral("panFrom"));
+                    auto *panTo = controlContext->objectForName(QStringLiteral("panTo"));
+                    auto *tiltLo = controlContext->objectForName(QStringLiteral("tiltLo"));
+                    auto *tiltHi = controlContext->objectForName(QStringLiteral("tiltHi"));
+                    check("scan inputs use model limits and preserve coupled tilt bounds",
+                          panFrom && panTo && tiltLo && tiltHi
+                          && panFrom->property("minimum") == 0.0 && panTo->property("maximum") == 360.0
+                          && tiltLo->property("minimum") == tiltMin && tiltHi->property("maximum") == tiltMax
+                          && tiltLo->property("maximum") == tiltHi->property("value")
+                          && tiltHi->property("minimum") == tiltLo->property("value"));
+                }
                 const QStringList actions = std::same_as<std::remove_cvref_t<decltype(gimbal)>, SqafDevice>
                     ? QStringList{QStringLiteral("↖"), QStringLiteral("↑"), QStringLiteral("↗"), QStringLiteral("←"),
                                   QStringLiteral("→"), QStringLiteral("↙"), QStringLiteral("↓"), QStringLiteral("↘"),
@@ -315,8 +356,7 @@ void checkLogging(QQmlEngine &engine, Check check)
               azimuth->property("value").toDouble() == 123 && elevation->property("value").toDouble() == -45
               && roll->property("value").toDouble() == 67 && gimbal.mounting().azimuth() == installed.azimuth());
         Q_EMIT gimbal.mountingChanged(installed);
-        std::unique_ptr<QObject> recreated(mountingComponent.createWithInitialProperties(
-            {{"device", QVariant::fromValue(static_cast<QObject *>(&gimbal))}}));
+        std::unique_ptr<QObject> recreated(mountingComponent.createWithInitialProperties(positioning.properties));
         auto *recreatedContext = recreated ? QQmlEngine::contextForObject(recreated.get()) : nullptr;
         auto *recreatedAz = recreatedContext ? recreatedContext->objectForName(QStringLiteral("az")) : nullptr;
         check("recreated mounting page initializes from the complete installed value",
