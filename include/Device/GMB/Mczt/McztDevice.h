@@ -27,8 +27,7 @@
 
 // ============================================================
 // McztDevice — MCZT46 云台设备子类：子夹最高长官（职责对齐 SqafDevice）。四件事：
-//   ① 族口落地 makeMoveCollector：照目标位形造一只**族级收集器**（两轴定位帧，速度取本台当前的速度设置
-//      panSpeed_ / tiltSpeed_，出生值才是宪法默认）。
+//   ① makeMoveCollector 按目标位形及启动时传入的速度快照构造定位 Collector。
 //      逐轴动作（扇扫 / 循环 / 停止）只走设备页直发，不造斗。
 //   ② 常态灶的解析口 decodeStream：上报**不因有没有 run 而中断**；一帧同报两轴，解一次交出实测位形
 //      （回显与喂斗共用）。换世界角、画图、喂斗归族层与机制层。
@@ -53,17 +52,7 @@ class McztDevice final
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // ── QML 面：型号控制页读写设置，共享连接页从模板借用 net ──
     // 连接/控制子组件只借用后端；QML 官邸拥有后端，连接参数由本类持有。
-    // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
-    // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
-    // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；松手才提交
-    // 那一下归界面（见 SliderField.qml）——那是"别刷屏"，不是"值该是多少"。
-    // **写口验锁**（被任务占用时拒，见 setSpeed）；被拒之后滑块自己弹回原值——那是 SliderField 的收口，
-    // 它往滑块上写的那一笔不会再触发提交（Slider 的 moved 只认用户操作）。
-    Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
-    Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
-    Q_PROPERTY(double speedStep READ speedStep CONSTANT)
-    Q_PROPERTY(double panSpeedMax READ panSpeedMax CONSTANT)
-    Q_PROPERTY(double tiltSpeedMax READ tiltSpeedMax CONSTANT)
+    // 速度设置仅在 QML 官邸；命令和任务工厂显式接收本次值。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
@@ -102,23 +91,19 @@ public:
     // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
     Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
     {
-        return McztVocab::withinTravel(McztPanMeta::position(pan, panSpeed_),
-                                      McztTiltMeta::position(tilt, tiltSpeed_));
+        return McztVocab::withinAngles(pan, tilt);
     }
 
-    [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
-    [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
-    [[nodiscard]] static double speedStep() { return McztConfig::speedStep; }
-    [[nodiscard]] static double panSpeedMax() { return McztVocab::PanSpeedMax; }
-    [[nodiscard]] static double tiltSpeedMax() { return McztVocab::TiltSpeedMax; }
-    void setPanSpeed(const double v) { if (setSpeed(panSpeed_, v, panSpeedMax(), QStringLiteral("水平速度"))) Q_EMIT panSpeedChanged(); }
-    void setTiltSpeed(const double v) { if (setSpeed(tiltSpeed_, v, tiltSpeedMax(), QStringLiteral("俯仰速度"))) Q_EMIT tiltSpeedChanged(); }
+    Q_INVOKABLE QVariantMap controlParameters() const
+    {
+        return {{"speedStep", McztConfig::speedStep}, {"panSpeedMax", McztVocab::PanSpeedMax},
+                {"tiltSpeedMax", McztVocab::TiltSpeedMax}, {"panSpeedDefault", McztConfig::panSpeedDefault},
+                {"tiltSpeedDefault", McztConfig::tiltSpeedDefault}};
+    }
 
 Q_SIGNALS:
     void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
-    void panSpeedChanged();
-    void tiltSpeedChanged();
 
 private:
     void PreDestruction() noexcept final
@@ -127,42 +112,40 @@ private:
         GMBDevice::PreDestruction();
     }
 
-    // 速度写口内核：**按协议分辨率吸附 + 钳进量程**，验锁，再记一条。返"变了没"，由调用者发信号。
-    // 下限是一格（0 速等于不动，协议里没有那个意思），上限各轴不同。
-    // **验锁**（用户定；空令牌 = 空闲时过、被任务占用时拒，口径同安装标定 setMounting）：任务用的就是
-    // 这两个速度，而计划里的斗在点「开始」那一刻就把指令成好了——途中再改，改掉的只是界面上的数，
-    // 云台照旧按开始时的速度走，显示与事实分叉。
-    bool setSpeed(double &slot, const double v, const double max, const QString &what)
+    // 协议量化只作用于本次值，不回写或缓存 QML 设置。
+    [[nodiscard]] std::optional<double> commandSpeed(const double value, const double maximum) const
     {
-        const double step = speedStep();
-        const double snapped = std::clamp(std::round(v / step) * step, step, max);
-        if (qFuzzyCompare(snapped, slot))
-            return false;
-        if (!lockMatches({}))
+        if (!std::isfinite(value))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
-            return false;
+            Q_EMIT logSource().logMessage(QStringLiteral("云台速度不是有限数，未下发"));
+            return std::nullopt;
         }
-        slot = snapped;
-        Q_EMIT logSource().logMessage(what + QStringLiteral("：%1 °/s").arg(snapped, 0, 'f', 1));
-        return true;
+        const double step = McztConfig::speedStep;
+        return std::round(std::clamp(value, step, maximum) / step) * step;
+    }
+    [[nodiscard]] std::optional<GMBMoveParameters::Speeds> commandSpeeds(const GMBMoveParameters &parameters) const
+    {
+        if (!parameters.speeds)
+        {
+            Q_EMIT logSource().logMessage(QStringLiteral("铭辰定位缺少两轴速度，未下发"));
+            return std::nullopt;
+        }
+        const auto pan = commandSpeed(parameters.speeds->pan, McztVocab::PanSpeedMax);
+        if (!pan) return std::nullopt;
+        const auto tilt = commandSpeed(parameters.speeds->tilt, McztVocab::TiltSpeedMax);
+        if (!tilt) return std::nullopt;
+        return GMBMoveParameters::Speeds{*pan, *tilt};
     }
 
-    // 云台族可变点之一：照目标位形造一只**族级收集器**。两轴同时定位，**速度取本台当前的速度设置**
-    // （panSpeed_ / tiltSpeed_，用户定：就是设备页那两个滑块的值；出生值是宪法默认）。族口只给位形，
-    // 因为 sqaf 的角度定位压根没有速度字段（族级验收条件），速度于是从官邸自己身上取。
-    // 协程启动时按目标造 Collector，指令当场成好，一个任务从头到尾使用同一组速度；
-    // 任务途中写口拒改（见 setSpeed）。
-    // 型号交给收集器的只有：启动 / 停机指令（McztVocab::startOf / stopOf，与设备页直发同一份）、容差、
-    // 驻留时长、时限。
-    // **组包前查行程**（用户定）：位形变成的两轴意图要过 McztVocab::withinTravel（协议量程：方位 0~360°、
-    // 俯仰 −2°~+92°、速度 0~上限），越界即不造斗、交空份额——等待器拒收、任务预览标"够不着"，是响的。
-    // 成帧时的钳位（McztVocab::*2Code）仍在，那是发给电机的最后一道闸。
+    // 任务的速度快照在此编码入指令；循环和重试只复用 Collector，不回读界面。
     [[nodiscard]] std::shared_ptr<McztCollector>
-    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold) const override
+    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold,
+                      const GMBMoveParameters &parameters) const override
     {
-        const auto pan = McztPanMeta::position(target.pan(), panSpeed_);
-        const auto tilt = McztTiltMeta::position(target.tilt(), tiltSpeed_);
+        const auto speeds = commandSpeeds(parameters);
+        if (!speeds) return nullptr;
+        const auto pan = McztPanMeta::position(target.pan(), speeds->pan);
+        const auto tilt = McztTiltMeta::position(target.tilt(), speeds->tilt);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
         return std::make_shared<McztCollector>(target, McztConfig::angleTol, hold,
@@ -237,7 +220,10 @@ public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
-    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
+    bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
+    {
+        return GMBDevice::issueGoTo(pan, tilt, parameters);
+    }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
@@ -246,25 +232,29 @@ public Q_SLOTS:
 
     // 起点 / 终点**不互相约束**：方位是环面，150° → 30° 是合法的反向扫。
     // （俯仰扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
-    bool scanPan(const double from, const double to)
+    bool scanPan(const double from, const double to, const double panSpeed)
     {
-        return issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold());
+        const auto speed = commandSpeed(panSpeed, McztVocab::PanSpeedMax);
+        return speed && issue(McztPanMeta::scan(from, to, *speed), McztTiltMeta::hold());
     }
-    bool rotatePan()
+    bool rotatePan(const double panSpeed)
     {
-        return issue(McztPanMeta::rotate(panSpeed_), McztTiltMeta::hold());
+        const auto speed = commandSpeed(panSpeed, McztVocab::PanSpeedMax);
+        return speed && issue(McztPanMeta::rotate(*speed), McztTiltMeta::hold());
     }
-    bool scanTilt(const double lower, const double upper)
+    bool scanTilt(const double lower, const double upper, const double tiltSpeed)
     {
-        return issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_));
+        const auto speed = commandSpeed(tiltSpeed, McztVocab::TiltSpeedMax);
+        return speed && issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, *speed));
     }
 
 private:
-    // 两轴同时定位，速度取本页那两个滑块。组包前查行程与造斗同一道 McztVocab::withinTravel。
-    bool issueGoTo(const PanTiltModel &target) override
+    // 两轴定位使用显式快照；组包前的检查与 Collector 工厂相同。
+    bool issueGoTo(const PanTiltModel &target, const GMBMoveParameters &parameters) override
     {
-        return issue(McztPanMeta::position(target.pan(), panSpeed_),
-                     McztTiltMeta::position(target.tilt(), tiltSpeed_));
+        const auto speeds = commandSpeeds(parameters);
+        return speeds && issue(McztPanMeta::position(target.pan(), speeds->pan),
+                               McztTiltMeta::position(target.tilt(), speeds->tilt));
     }
 
     // ── 本官邸自述：显示名 / 副标题 ────────────────────────
@@ -283,17 +273,9 @@ private:
         return send(McztVocab::startOf(pan, tilt), {}); // 空令牌 = 我不持锁；与 Collector 共用成帧
     }
 
-    // ── 分区里的设置（值由本类保管，界面读写属性）──
-    // 量程直读协议词典 McztVocab（方位 0~360°、俯仰 -2~+92°、速度 0~40 / 0~2 °/s），默认值读本夹宪法。
-    // 范围由官邸按协议定，模型层没有范围、这组数只住官邸（用户定："小解耦"）。
-    // 连接参数：**归设备不归页面**（设备页可以重建，填好的 IP 不该跟着没）。
+    // 共享网口表单仍由 C++ 持有；速度设置由 McztModule 独持。
     // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
     PcapNetworkCard net_{McztConfig::hostIPv4, McztConfig::hostPort,
                          McztConfig::deviceIPv4, McztConfig::devicePort,
                          std::nullopt, kPcapReadTimeout, kPcapKernelBufferBytes};
-    // 速度用滑块（用户定）：协议本来就是量化的——码 0~400 / 0~20，分辨率 0.1 °/s，拿输入框敲一个
-    // 连协议都表达不了的小数没有意义，一格一格拖反而快。步长即协议分辨率。
-    // 两个速度（°/s）。出生即全速——默认值就是各自的协议上限。
-    double panSpeed_ = McztConfig::panSpeedDefault;
-    double tiltSpeed_ = McztConfig::tiltSpeedDefault;
 };

@@ -95,7 +95,7 @@ ModulePage {
     task.stop();
     check("TaskBase signal reaches both task panels exactly once", textOf(panel.get()).count(QStringLiteral("没有在跑的任务")) == 1
         && textOf(taskView.get()).count(QStringLiteral("没有在跑的任务")) == 1);
-    task.start({0.0}, 60.0);
+    task.start({0.0}, 60.0, {});
     check("task page validation logs through TaskBase", textOf(taskView.get()).endsWith(QStringLiteral("没有可选的云台")));
     task.setProperty("save", true);
     check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选"))
@@ -176,7 +176,7 @@ ModulePage {
     const auto mountingPage = [&](auto &gimbal) {
         using Gimbal = std::remove_cvref_t<decltype(gimbal)>;
         QSignalSpy mountingSignal(&gimbal, &Gimbal::mountingChanged);
-        auto mountingPanel = makePanel(std::same_as<Gimbal, SqafDevice> ? gimbal.parent() : gimbal.logSourceObject());
+        auto mountingPanel = makePanel(gimbal.parent());
         const auto positioning = ProbeViews::sections(gimbal).at(1);
         QQmlComponent mountingComponent(&engine, positioning.source);
         std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(positioning.properties));
@@ -219,7 +219,7 @@ ModulePage {
               && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty()
               && mountingSignal.count() == 1);
         const char *speedName = std::same_as<Gimbal, SqafDevice> ? "hSpeed" : "panSpeed";
-        QObject *speedOwner = std::same_as<Gimbal, SqafDevice> ? gimbal.parent() : &gimbal;
+        QObject *speedOwner = std::same_as<Gimbal, SimGimbalDevice> ? &gimbal : gimbal.parent();
         const auto speedProperty = speedOwner->metaObject()->property(speedOwner->metaObject()->indexOfProperty(speedName));
         QSignalSpy speedSignal(speedOwner, speedProperty.notifySignal());
         const auto oldSpeed = speedOwner->property(speedName);
@@ -308,6 +308,39 @@ ModulePage {
                           && tiltLo->property("minimum") == tiltMin && tiltHi->property("maximum") == tiltMax
                           && tiltLo->property("maximum") == tiltHi->property("value")
                           && tiltHi->property("minimum") == tiltLo->property("value"));
+                    auto *settings = gimbal.parent();
+                    QList<QObject *> speedFields;
+                    for (auto *candidate : controls->findChildren<QObject *>())
+                        if (candidate->metaObject()->indexOfSignal("committed(double)") >= 0
+                            && candidate->property("stepSize").toDouble() == 0.1)
+                            speedFields.append(candidate);
+                    check("Mczt speed ranges and defaults are creation values, backend has no speed state",
+                          settings->property("panSpeed").toDouble() == 40.0
+                          && settings->property("tiltSpeed").toDouble() == 2.0
+                          && speedFields.size() == 2
+                          && gimbal.metaObject()->indexOfProperty("panSpeed") == -1
+                          && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1
+                          && gimbal.metaObject()->indexOfMethod("setPanSpeed(double)") == -1);
+                    if (speedFields.size() == 2)
+                    {
+                        for (auto *field : speedFields)
+                        {
+                            const bool pan = field->property("to").toDouble() == 40.0;
+                            const char *name = pan ? "panSpeed" : "tiltSpeed";
+                            const double value = pan ? 12.3 : 1.2;
+                            check("actual Mczt slider submission updates QML owner", QMetaObject::invokeMethod(
+                                field, "committed", Q_ARG(double, value)) && settings->property(name).toDouble() == value);
+                            // 真实硬件保持离线；仅替换模块的占用输入，执行原生产提交处理器。
+                            settings->setProperty("testOccupied", true);
+                            check("occupied Mczt submission preserves accepted setting", QMetaObject::invokeMethod(
+                                field, "committed", Q_ARG(double, value + 0.1)) && settings->property(name).toDouble() == value);
+                            settings->setProperty("testOccupied", false);
+                        }
+                        std::unique_ptr<QObject> rebuilt(controlComponent.createWithInitialProperties(control.properties));
+                        check("recreated Mczt controls keep module speed settings", rebuilt
+                              && settings->property("panSpeed").toDouble() == 12.3
+                              && settings->property("tiltSpeed").toDouble() == 1.2);
+                    }
                 }
                 const QStringList actions = std::same_as<std::remove_cvref_t<decltype(gimbal)>, SqafDevice>
                     ? QStringList{QStringLiteral("↖"), QStringLiteral("↑"), QStringLiteral("↗"), QStringLiteral("←"),
@@ -351,7 +384,7 @@ ModulePage {
                   && textOf(mountingPanel.get()).count(QStringLiteral("安装标定已设定")) == 2);
             const auto successCount = [&] { return textOf(mountingPanel.get()).count(QStringLiteral("已下发：")); };
             check("direct C++ positioning and stop stay silent on success",
-                  gimbal.issueGoTo(10, 20) && gimbal.issueStop() && successCount() == 0);
+                  gimbal.issueGoTo(10, 20, {}) && gimbal.issueStop() && successCount() == 0);
             check("QML gimbal positioning emits one success after submission",
                   activate(view.get(), QStringLiteral("前往云台角")) && successCount() == 1
                   && textOf(mountingPanel.get()).endsWith(QStringLiteral("已下发：前往云台角（水平 10.00°，俯仰 20.00°）")));
@@ -390,9 +423,26 @@ ModulePage {
     std::unique_ptr<QObject> serialModule(serialModuleComponent.create());
     auto *serialGimbal = serialModule ? serialModule->findChild<SqafDevice *>() : nullptr;
     check("serial settings owner is the real QML module", serialGimbal != nullptr);
-    McztDevice networkGimbal{nullptr};
-    SimGimbalDevice simulatedGimbal{nullptr};
+    QQmlComponent networkModuleComponent(&engine);
+    networkModuleComponent.setData(R"(
+import QtQuick
+import Lidar
+McztModule {
+    property bool testOccupied: false
+    readonly property bool isLocked: testOccupied
+}
+)", QUrl(QStringLiteral("inmemory:mczt-settings-probe.qml")));
+    check("Mczt test component finishes loading", QTest::qWaitFor([&] {
+        return networkModuleComponent.status() != QQmlComponent::Loading;
+    }));
+    if (networkModuleComponent.isError()) qWarning() << networkModuleComponent.errors();
+    std::unique_ptr<QObject> networkModule(networkModuleComponent.create());
+    auto *networkGimbal = networkModule ? networkModule->findChild<McztDevice *>() : nullptr;
+    QQmlComponent simulatedModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalModule.qml")));
+    std::unique_ptr<QObject> simulatedModule(simulatedModuleComponent.create());
+    auto *simulatedGimbal = simulatedModule ? simulatedModule->findChild<SimGimbalDevice *>() : nullptr;
+    check("all gimbal positioning pages have a real QML owner", networkGimbal && simulatedGimbal);
     if (serialGimbal) mountingPage(*serialGimbal);
-    mountingPage(networkGimbal);
-    mountingPage(simulatedGimbal);
+    if (networkGimbal) mountingPage(*networkGimbal);
+    if (simulatedGimbal) mountingPage(*simulatedGimbal);
 }

@@ -9,7 +9,7 @@ GMBModule {
         properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
     connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalConnection.qml", properties: ({ device: internals.device }) })
     positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
-        properties: Object.assign({ device: internals.device }, internals.device.positioningParameters()) })
+        properties: Object.assign({ device: internals.device, settings: root }, internals.device.positioningParameters()) })
     modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalControl.qml",
         properties: Object.assign({ device: internals.device }) })
     objectName: "SimGimbalModule"

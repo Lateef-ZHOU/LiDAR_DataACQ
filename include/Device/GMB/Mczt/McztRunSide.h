@@ -141,6 +141,16 @@ namespace McztVocab
     return frame;
 }
 
+// 预览与实际命令共用角度范围判断；预览不构造运动意图或读取速度。
+[[nodiscard]] inline bool angleWithin(const double value, const double minimum, const double maximum)
+{
+    return value >= minimum && value <= maximum;
+}
+[[nodiscard]] inline bool withinAngles(const double pan, const double tilt)
+{
+    return angleWithin(pan, PanAngleMin, PanAngleMax) && angleWithin(tilt, TiltAngleMin, TiltAngleMax);
+}
+
 // 两轴意图在不在本云台行程内（协议量程；只查本档用得到的槽位，依据协议表 usesStart / usesEnd / usesSpeed）。
 // 行程常量是本机定义下的角，直接比。
 // 官邸造斗与设备页直发都先过这一道——组包程序有义务检查数据是否超限。
@@ -148,7 +158,7 @@ namespace McztVocab
 {
     const auto axisOk = [](const AxisMeta &m, const double angleMin, const double angleMax, const double speedMax)
     {
-        const auto angleOk = [&](const double v) { return v >= angleMin && v <= angleMax; };
+        const auto angleOk = [&](const double v) { return angleWithin(v, angleMin, angleMax); };
         return (!usesStart(m.mode()) || angleOk(m.start())) && (!usesEnd(m.mode()) || angleOk(m.end())) &&
                (!usesSpeed(m.mode()) || (m.speed() >= 0.0 && m.speed() <= speedMax));
     };

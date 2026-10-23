@@ -25,7 +25,10 @@ ModulePage {
         } : {})
     })))
     signal logMessage(string text)
-    function start(azimuths, elevation): bool { return internals.task.start(azimuths, elevation) }
+    function start(azimuths, elevation): bool {
+        const gimbal = internals.task.gimbal
+        return internals.task.start(azimuths, elevation, gimbal ? gimbal.moveParameters() : {})
+    }
     function stop(): void { internals.task.stop() }
     Component.onCompleted: {
         for (const device of deviceHub.devices) device.enlist(internals.task)

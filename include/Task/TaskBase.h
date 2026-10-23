@@ -119,11 +119,13 @@ public:
     [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
 
 public Q_SLOTS:
-    bool start(QList<double> worldAzimuths, const double worldElevation)
+    bool start(QList<double> worldAzimuths, const double worldElevation, const QVariantMap &movement)
     {
         if (running()) { Q_EMIT logMessage(QStringLiteral("任务正在进行中")); return false; }
         auto *gmb = selectedGimbal();
         if (!gmb) { Q_EMIT logMessage(QStringLiteral("没有可选的云台")); return false; }
+        const auto parameters = GMBMoveParameters::fromQml(movement);
+        if (!parameters) { Q_EMIT logMessage(QStringLiteral("云台运动参数无效，任务未启动")); return false; }
         Cards picked;
         QStringList scope{gmb->device().displayName() + QStringLiteral(" · ") + gmb->device().subtitle()};
         for (const auto &row : cards_)
@@ -149,7 +151,7 @@ public Q_SLOTS:
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(worldAzimuths),
-                                      worldElevation, accum_, std::chrono::seconds(settle_), saveRoot)));
+                                      worldElevation, accum_, std::chrono::seconds(settle_), saveRoot, *parameters)));
         starting_ = false;
         const bool acquired = coro_->locked();
         refreshRunState();
@@ -189,7 +191,7 @@ protected:
     [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
-                          std::chrono::milliseconds, std::optional<QDir>) = 0;
+                          std::chrono::milliseconds, std::optional<QDir>, GMBMoveParameters) = 0;
 
 private:
     [[nodiscard]] GMBDeviceBase *selectedGimbal() const

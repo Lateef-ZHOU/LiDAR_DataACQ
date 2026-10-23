@@ -1,17 +1,39 @@
 #pragma once
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QList>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/Base/RxTime.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
+
+// 一次运动的按值参数；无速度表示本型号的定位协议不携带速度。
+// QML 仅在命令/任务启动边界交一份值，协程与工厂不回读界面。
+struct GMBMoveParameters
+{
+    struct Speeds { double pan; double tilt; }; // °/s，两轴必须成组提供
+    std::optional<Speeds> speeds;
+
+    [[nodiscard]] static std::optional<GMBMoveParameters> fromQml(const QVariantMap &values)
+    {
+        if (values.isEmpty()) return GMBMoveParameters{};
+        if (values.size() != 2 || !values.contains("panSpeed") || !values.contains("tiltSpeed"))
+            return std::nullopt;
+        bool panOk = false, tiltOk = false;
+        const double pan = values.value("panSpeed").toDouble(&panOk);
+        const double tilt = values.value("tiltSpeed").toDouble(&tiltOk);
+        if (!panOk || !tiltOk || !std::isfinite(pan) || !std::isfinite(tilt)) return std::nullopt;
+        return GMBMoveParameters{Speeds{pan, tilt}};
+    }
+};
 
 // ============================================================
 // GMBDevice.h — **云台族**的两层：纯接口族基 GMBDeviceBase（编排层拿的就是它）+ 模板族层
@@ -37,10 +59,8 @@
 // Q_OBJECT——是因为机制层的基类可配置这件事本身不可接受，且那套形制在本仓库无先例、扩展性
 // 未知（用户定）。）
 //
-// **族口只装交集**：族内每台都有的动作才进族基。MCZT 的扇扫 / 循环、sqaf 的方向键连动都不在此
-// （族口带上它们，另一台就填不出参数——族级验收条件是"无一字段是某成员填不出的"）。要用型号
-// 专有能力，得由认识型号的那层下单（型号自己的设备页分区，或一条明说"这条任务认 Mczt"的专用
-// 编排）。这不是漏洞，是换取"任意型号任意台数"的价钱。
+// 族口统一定位与完成结果；运动参数按值交入，定位协议不带速度的型号使用空参数。
+// 扇扫、循环和方向点动仍是型号专有命令，不进入任务编排。
 // ============================================================
 
 // ── GMBDeviceBase：云台族的**契约**（不继承任何东西 = 编排层的擦除口）。各口都不碰 HandleT，
@@ -154,21 +174,22 @@ public:
     }
 
     // 造斗：照一个**云台位形**造一只斗交出来——位形 → 收集器（它不让云台动，只造斗）。
-    // 调用面 `co_await RunAwaiter{lock, gmb, gmb.collectorFor(位形)}`。反方向（收集器 → 位形）是
+    // 调用面 `co_await RunAwaiter{lock, gmb, gmb.collectorFor(位形, hold, parameters)}`。反方向（收集器 → 位形）是
     // 收集器自己的读口 `target()`（命令位形）/ `measured()`（实测位形）——转换所需的信息全在斗里，
     // 不在设备上另开一口。
     // **收位形**：世界角 → 位形归族基 gimbalOf，调用方先换，再造斗。
     // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批
     // 判败 → 协程报失败。任务协程在设备发令前逐个造斗，任一为空即拒绝启动；
     // QML 的计划表只做角度换算和行程预览，不调用本工厂。
-    // 非 const：造斗要读官邸的可变出生属性（如型号侧默认速度），且下单本就不是只读动作。
+    // 本次运动参数由启动者交入；工厂不读取界面设置。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     // hold = **驻留时长**（任务页的"停稳等待"就是它，斗里有下限 GMBCollector::kMinHold）：斗按单调钟判"进圈后稳住这么久"。
     // 原来协程里"到位后再睡 N 秒"那一步并进了这里（10-13 用户定：睡眠不如判时长，目的一样、少一个等待器，且驻留期间
     // 掉出容差圈也算数）；型号自己不再有驻留常量。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
-                                                                           const std::chrono::milliseconds hold) = 0;
+                                                                         const std::chrono::milliseconds hold,
+                                                                         const GMBMoveParameters &parameters) = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，**不造斗**（设备页的"前往世界角"只要位形、直发即可，不需要结果）。
@@ -242,9 +263,22 @@ public:
     // 私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变点**留的，不是给族口留的。
     // 本口不碰几何：世界角 → 位形的换算与安装标定整个在族基 gimbalOf。
     [[nodiscard]] std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
-                                                                   const std::chrono::milliseconds hold) final
+                                                                   const std::chrono::milliseconds hold,
+                                                                   const GMBMoveParameters &parameters) final
     {
-        return this->makeMoveCollector(target, hold);
+        return this->makeMoveCollector(target, hold, parameters);
+    }
+
+    // 模板层完成 QML 值到强类型的边界转换；末端仅提供同名 Qt 槽。
+    bool issueGoTo(const double pan, const double tilt, const QVariantMap &values)
+    {
+        const auto parameters = GMBMoveParameters::fromQml(values);
+        if (!parameters)
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("云台运动参数无效，未下发"));
+            return false;
+        }
+        return issueGoTo(PanTiltModel(pan, tilt), *parameters);
     }
 
     // 族请求在入口核对型号，内部启动/重试均持具体 Collector。
@@ -304,18 +338,19 @@ private:
     // **非 const**：型号要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧），MCZT 还要记报警状态。
     [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(const QByteArray &) = 0;
 
-    // 本层另一个可变点：照本次**位形**造一只斗（速度等型号侧默认值就地取自家宪法）。
+    // 本层另一个可变点：照本次位形、驻留时长和运动参数造 Collector。
     // 私有虚 = NVI 可变点（派生只实现、不调用）。返回具体型号收集器：官邸把启动 / 停机指令、容差、
     // 驻留时长（调用方交的 hold，斗里有下限）、时限交给 GMBCollector。
     // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程返空份额，
     // 而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const PanTiltModel &target,
-                                                                           const std::chrono::milliseconds hold) const = 0;
+                                                                           const std::chrono::milliseconds hold,
+                                                                           const GMBMoveParameters &parameters) const = 0;
 
-    // 手动直发只接收云台位形，不造 Collector、不等到位。各型号处理行程、成帧和发送；
+    // 手动直发接收云台位形和本次运动参数，不造 Collector、不等到位；
     // 失败由发现原因的层记录并返回 false，成功只返 true，由 QML 最终调用处记日志。
     // QML 通过官邸的同名 Qt 入口调用；世界角先用安装姿态值换算，不把文案传入设备。
-    [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
+    [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target, const GMBMoveParameters &parameters) = 0;
     [[nodiscard]] virtual bool issueStop() = 0;
 
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。

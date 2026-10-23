@@ -98,7 +98,10 @@ public Q_SLOTS:
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
     }
     void close() { GMBDevice::close(); }
-    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
+    bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
+    {
+        return GMBDevice::issueGoTo(pan, tilt, parameters);
+    }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
@@ -132,8 +135,8 @@ private:
     }
     [[nodiscard]] MotionLimits limits() const noexcept { return {panSpeed_, tiltSpeed_}; }
 
-    [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &target,
-                                                                  const std::chrono::milliseconds hold) const override
+    [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(
+        const PanTiltModel &target, const std::chrono::milliseconds hold, const GMBMoveParameters &) const override
     {
         if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt())) // 与预览和设备页直发同一道检查
             return nullptr;
@@ -148,7 +151,7 @@ private:
             return std::nullopt;
         return PanTiltModel(r->pan, r->tilt);
     }
-    bool issueGoTo(const PanTiltModel &target) override
+    bool issueGoTo(const PanTiltModel &target, const GMBMoveParameters &) override
     {
         if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt()))
         {

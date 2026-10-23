@@ -25,6 +25,7 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
                                      const QString &control, bool controlLimits) {
         auto positioning = g.positioningParameters();
         positioning.insert("device", params["device"]);
+        positioning.insert("settings", QVariant::fromValue(g.parent()));
         return QList<QmlTemplate>{section(connection, connectionParams), section("GimbalSection", positioning),
             section(control, controlLimits ? positioning : params)};
     };
@@ -33,14 +34,23 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
         const QVariant settings = QVariant::fromValue(g->parent());
         auto positioning = g->positioningParameters();
         positioning.insert("device", params["device"]);
+        positioning.insert("settings", settings);
         return {section("SqafConnection", {{"device", params["device"]}, {"settings", settings},
                                           {"parameters", g->connectionParameters()}}),
                 section("GimbalSection", positioning),
                 section("SqafControl", {{"device", params["device"]}, {"settings", settings},
                                        {"parameters", g->controlParameters()}})};
     }
-    if (auto *g = dynamic_cast<McztDevice *>(&device)) return gimbal(*g, "PcapCard",
-        {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}, "McztControl", true);
+    if (auto *g = dynamic_cast<McztDevice *>(&device))
+    {
+        auto positioning = g->positioningParameters();
+        positioning.insert("device", params["device"]);
+        positioning.insert("settings", QVariant::fromValue(g->parent()));
+        auto control = positioning;
+        control.insert("parameters", g->controlParameters());
+        return {section("PcapCard", {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}),
+                section("GimbalSection", positioning), section("McztControl", control)};
+    }
     if (auto *g = dynamic_cast<SimGimbalDevice *>(&device)) return gimbal(*g, "SimGimbalConnection", params, "SimGimbalControl", false);
     auto control = device.property("acquisitionParameters").toMap();
     control.insert("device", params["device"]);

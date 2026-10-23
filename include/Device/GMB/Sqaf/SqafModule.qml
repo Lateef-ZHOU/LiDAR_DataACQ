@@ -19,7 +19,7 @@ GMBModule {
     connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SqafConnection.qml",
         properties: ({ device: internals.device, settings: root, parameters: internals.connectionParameters }) })
     positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
-        properties: Object.assign({ device: internals.device }, internals.device.positioningParameters()) })
+        properties: Object.assign({ device: internals.device, settings: root }, internals.device.positioningParameters()) })
     modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SqafControl.qml",
         properties: ({ device: internals.device, settings: root, parameters: internals.controlParameters }) })
     objectName: "SqafModule"

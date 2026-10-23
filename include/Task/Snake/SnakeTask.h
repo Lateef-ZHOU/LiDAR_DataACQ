@@ -27,7 +27,7 @@ private:
     }
     DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, QList<double> worldAzimuths,
                    double worldElevation, int accumSec, std::chrono::milliseconds hold,
-                   std::optional<QDir> saveRoot) override
+                   std::optional<QDir> saveRoot, GMBMoveParameters movement) override
     {
         const auto lock = co_await HeldLock{};
         if (!lock)
@@ -39,10 +39,10 @@ private:
         QList<std::shared_ptr<const GMBCollector>> targets;
         for (const double azimuth : worldAzimuths)
         {
-            auto collector = gmb.collectorFor(gmb.gimbalOf(WorldModel(azimuth, worldElevation)), hold);
+            auto collector = gmb.collectorFor(gmb.gimbalOf(WorldModel(azimuth, worldElevation)), hold, movement);
             if (!collector)
             {
-                Q_EMIT logMessage("有束超出云台行程，任务未启动");
+                Q_EMIT logMessage("云台目标或运动参数无效，任务未启动");
                 co_return;
             }
             targets.push_back(std::move(collector));

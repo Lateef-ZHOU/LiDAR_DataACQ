@@ -138,7 +138,8 @@ private:
     // 外无可填——族口 collectorFor 在此正好一一对应。位形拆成意图两数，过行程检查
     // （SqafVocab::withinTravel，与设备页直发同一道）后，交出启动 / 停机指令、容差、时限；驻留时长是调用方交的。
     [[nodiscard]] std::shared_ptr<SqafCollector>
-    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold) const override
+    makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold,
+                      const GMBMoveParameters &) const override
     {
         const SqafMoveMeta meta{.pan = target.pan(), .tilt = target.tilt()};
         if (!SqafVocab::withinTravel(meta))
@@ -239,7 +240,10 @@ public Q_SLOTS:
     bool queryTilt() { return send({SqafVocab::buildQueryTilt()}, {}); }
 
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
-    bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
+    bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
+    {
+        return GMBDevice::issueGoTo(pan, tilt, parameters);
+    }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
@@ -260,7 +264,7 @@ private:
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
 
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
-    bool issueGoTo(const PanTiltModel &target) override
+    bool issueGoTo(const PanTiltModel &target, const GMBMoveParameters &) override
     {
         return issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()});
     }

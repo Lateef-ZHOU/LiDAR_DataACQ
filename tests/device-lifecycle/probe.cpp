@@ -207,8 +207,8 @@ public:
     bool hasSlipRing() const noexcept override { return true; }
 private:
     void mountingChanged(const WorldModel &) override {}
-    std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
-    bool issueGoTo(const PanTiltModel &) override { return false; }
+    std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds, const GMBMoveParameters &) const override { return {}; }
+    bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
     bool issueStop() override { return false; }
     void anglesReady(RxTime, double, double, double, double) override {}
 };
@@ -786,7 +786,7 @@ void retiringBorrowedDevice()
             const auto now = std::chrono::system_clock::now();
             return card->isOpen() && !history.worldHistory(now, now).empty();
         }), "retirement fixtures did not connect");
-        require(task.start({17.0}, 60.0) && task.running(), "retirement task did not start");
+        require(task.start({17.0}, 60.0, {}) && task.running(), "retirement task did not start");
         if (removeGimbal)
         {
             gimbal.reset();
@@ -833,7 +833,8 @@ void sourceTypeChecks()
         for (std::size_t j = 0; j < gimbals.size(); ++j)
             if (i != j)
             {
-                const auto proto = gimbals[j].get().collectorFor(PanTiltModel(0, 0), std::chrono::seconds(2));
+                const auto proto = gimbals[j].get().collectorFor(PanTiltModel(0, 0), std::chrono::seconds(2),
+                    j == 1 ? GMBMoveParameters{GMBMoveParameters::Speeds{10, 1}} : GMBMoveParameters{});
                 require(proto != nullptr, "gimbal test target invalid");
                 require(!gimbals[i].get().begin(proto, [](auto) { qFatal("rejected move completed"); }, {}), "foreign GMB collector accepted");
             }
@@ -960,7 +961,7 @@ void manualSendFailures()
     require(!source->send(QByteArray("bad")) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
             "virtual malformed command did not report its own failure");
-    require(gimbal.issueGoTo(10, 20) && gimbal.issueStop() && simulatedLogs.size() == 1,
+    require(gimbal.issueGoTo(10, 20, {}) && gimbal.issueStop() && simulatedLogs.size() == 1,
             "successful lower command emitted a success log or failed after rejection");
     gimbal.close();
 }
@@ -1031,13 +1032,13 @@ void taskPageIsolation()
     require(card.open({state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
-        owner->start(QList<double>(owner->beamCount(), 0.0), 0.0);
+        owner->start(QList<double>(owner->beamCount(), 0.0), 0.0, {});
         require(owner->running() && gimbal.holder() == owner->displayName() && card.holder() == owner->displayName(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {
             if (peer == owner) continue;
-            peer->start(QList<double>(peer->beamCount(), 0.0), 0.0);
+            peer->start(QList<double>(peer->beamCount(), 0.0), 0.0, {});
             require(!peer->running() && owner->running(), "page conflict disrupted existing task");
             peer->stop();
             require(owner->running(), "stopping an idle page canceled another page");
@@ -1055,8 +1056,8 @@ void taskPreflight()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     FixedTask fixed; CycleTask cycle; SnakeTask snake;
     require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
-    require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2))
-            && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2)),
+    require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {})
+            && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
             "preflight fixture does not straddle physical travel");
     gimbal.open();
     require(card.open({receive}) && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "preflight devices offline");
@@ -1065,10 +1066,10 @@ void taskPreflight()
         task->addGimbal(gimbal); task->addCard(card); task->setCardPicked(0, true);
         QList<double> world(task->beamCount(), 180.0);
         world.back() = 0.0;
-        require(!task->start(world, 10.0) && !task->running() && !gimbal.isLocked() && !card.isLocked(),
+        require(!task->start(world, 10.0, {}) && !task->running() && !gimbal.isLocked() && !card.isLocked(),
                 "out-of-travel task was not rejected before running");
         require(receive->starts == 0, "preflight dispatched acquisition before checking all beams");
-        require(!task->start({}, 10.0) && !task->start(world, std::numeric_limits<double>::quiet_NaN()),
+        require(!task->start({}, 10.0, {}) && !task->start(world, std::numeric_limits<double>::quiet_NaN(), {}),
                 "malformed world angle request was accepted");
     }
     qInfo("PASS: every coroutine preflights all world targets and releases locks on rejection");
@@ -1088,7 +1089,7 @@ void taskDestruction(bool acquiring)
     gimbal.open();
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
             "destruction test devices not connected");
-    require(task->start(QList<double>(task->beamCount(), 0.0), 0.0) && task->running(), "destruction test did not start");
+    require(task->start(QList<double>(task->beamCount(), 0.0), 0.0, {}) && task->running(), "destruction test did not start");
     if (acquiring)
         require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
     QPointer<TaskBase> weak(task.get());
@@ -1112,7 +1113,7 @@ void acquisitionTaskContext()
     gimbal.open();
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::onConsume, &task, [&](const auto &) { task.stop(); });
-    require(task.start({0.0}, 0.0), "real TaskBase rejected valid plan");
+    require(task.start({0.0}, 0.0, {}), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
@@ -1161,9 +1162,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     QList<double> worldAzimuths;
     for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
     double worldElevation = 0.0;
-    const auto start = [&] { return task.start(worldAzimuths, worldElevation); };
+    const auto start = [&] { return task.start(worldAzimuths, worldElevation, {}); };
     require(start() && a.isLocked(), "sequence start failed");
-    require(!contender.start(worldAzimuths, worldElevation) && !contender.running(), "competing task acquired occupied devices");
+    require(!contender.start(worldAzimuths, worldElevation, {}) && !contender.running(), "competing task acquired occupied devices");
     require(task.running() && a.isLocked(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
     worldAzimuths[0] = 47.0;
@@ -1241,6 +1242,96 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
           task.metaObject()->className(), completed);
 }
 
+// 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
+class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
+{
+public:
+    mutable QList<QByteArray> orders;
+    ~SnapshotGimbal() override { PreDestruction(); }
+    QVariantMap chartParameters() const override { return {}; }
+    QString displayName() const override { return "SnapshotGimbal"; }
+    QString subtitle() const override { return {}; }
+    bool hasSlipRing() const noexcept override { return true; }
+private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<SnapshotGimbal, decltype(&SnapshotGimbal::PreDestruction)>);
+        GMBDevice::PreDestruction();
+    }
+    void mountingChanged(const WorldModel &) override {}
+    void anglesReady(RxTime, double, double, double, double) override {}
+    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
+    bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
+    bool issueStop() override { return false; }
+    std::shared_ptr<McztCollector> makeMoveCollector(const PanTiltModel &target,
+        std::chrono::milliseconds hold, const GMBMoveParameters &parameters) const override
+    {
+        const auto result = std::dynamic_pointer_cast<const McztCollector>(builder_.collectorFor(target, hold, parameters));
+        if (!result) return {};
+        orders.append(result->buildStart().front());
+        return result->makeSelf();
+    }
+    mutable McztDevice builder_{nullptr};
+};
+
+bool hasSpeedCodes(const QByteArray &packet, quint16 pan, quint16 tilt)
+{
+    const auto *bytes = reinterpret_cast<const quint8 *>(packet.constData());
+    return packet.size() == McztVocab::DownSize
+        && qFromBigEndian<quint16>(bytes + McztVocab::DownPanSpeedOff) == pan
+        && qFromBigEndian<quint16>(bytes + McztVocab::DownTiltSpeedOff) == tilt;
+}
+
+void mcztParameterSnapshot()
+{
+    McztDevice gimbal{nullptr};
+    require(gimbal.metaObject()->indexOfProperty("panSpeed") == -1
+            && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1, "backend retained editable speeds");
+    require(gimbal.withinTravel(0, -2) && gimbal.withinTravel(360, 92)
+            && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
+    require(!GMBMoveParameters::fromQml({{"panSpeed", 1.0}})
+            && !GMBMoveParameters::fromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
+            "partial/nonfinite speed request accepted");
+    const auto noSpeed = GMBMoveParameters::fromQml({});
+    require(noSpeed && !gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), *noSpeed),
+            "Mczt silently supplied cached/default speed");
+    auto parameters = *GMBMoveParameters::fromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}});
+    const auto original = std::dynamic_pointer_cast<const McztCollector>(
+        gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters));
+    require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
+    parameters.speeds = GMBMoveParameters::Speeds{-100, 100};
+    const auto changed = gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters);
+    require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
+    const auto retry = original->makeSelf();
+    require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
+            "retry rebuilt commands from later settings");
+}
+
+template<class Task>
+void taskMotionSnapshot()
+{
+    auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
+    auto cardReceive = std::make_shared<ProbeState>(); cardReceive->waitData = true;
+    SnapshotGimbal gimbal;
+    RoutingDAQ card(std::make_shared<ConsumeAudit>());
+    Task task;
+    task.addGimbal(gimbal); task.addCard(card); task.setCardPicked(0, true);
+    require(gimbal.open({receive}) && card.open({cardReceive})
+            && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "snapshot devices offline");
+    QVariantMap input{{"panSpeed", 12.3}, {"tiltSpeed", 1.2}};
+    require(task.start(QList<double>(task.beamCount(), 10.0), 20.0, input), "snapshot task did not start");
+    input["panSpeed"] = 31.0; input["tiltSpeed"] = 1.8;
+    require(gimbal.orders.size() == task.beamCount()
+            && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 123, 12); }),
+            "task did not forward a single launch snapshot to every collector");
+    task.stop();
+    gimbal.orders.clear();
+    require(task.start(QList<double>(task.beamCount(), 10.0), 20.0, input)
+            && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 310, 18); }),
+            "next launch reused the previous snapshot");
+    task.stop();
+}
+
 #include "sim_sampling_checks.h"
 
 int main(int argc, char **argv)
@@ -1252,6 +1343,11 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    mcztParameterSnapshot();
+    taskMotionSnapshot<FixedTask>();
+    taskMotionSnapshot<CycleTask>();
+    taskMotionSnapshot<SnakeTask>();
+    qInfo("PASS: Mczt typed speed snapshots, three task launches, next-start changes and retry packet preservation");
     if (app.arguments().contains("--task-sequences"))
     {
         taskSequence<FixedTask>( {0, 0, 0, 0}, {false, false, false, false});

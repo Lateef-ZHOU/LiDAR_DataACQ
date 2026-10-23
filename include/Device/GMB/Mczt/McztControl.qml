@@ -11,7 +11,9 @@ import QtQuick.Layouts
 
 Section {
     id: root
-    required property var device // 分区模板的创建参数传入本台设备
+    required property McztDevice device
+    required property McztModule settings
+    required property var parameters
     required property real panMin
     required property real panMax
     required property real tiltMin
@@ -19,23 +21,38 @@ Section {
     title: qsTr("设备控制")
 
     Label { text: qsTr("速度"); font.bold: true }
-    // **decimals 归界面**（该显示几位小数是看的人的事）；吸附与钳值归 C++ 写口
-    // （协议分辨率 speedStep 是协议的事）；松手才提交归 SliderField（那是"别刷屏"）。
+    // 控件按协议步距提交；占用时保留原值，SliderField 随后回读。C++ 发令时仍校验、量化。
     FieldRow {
         label: qsTr("水平速度（°/s）")
         SliderField { Layout.fillWidth: true; decimals: 1
-                      from: root.device.speedStep; to: root.device.panSpeedMax
-                      stepSize: root.device.speedStep
-                      value: root.device.panSpeed
-                      onCommitted: function (v) { root.device.panSpeed = v } }
+                      from: root.parameters.speedStep; to: root.parameters.panSpeedMax
+                      stepSize: root.parameters.speedStep
+                      value: root.settings.panSpeed
+                      onCommitted: function (v) {
+                          if (v === root.settings.panSpeed) return
+                          if (root.settings.isLocked) {
+                              root.settings.logMessage(qsTr("设备正被占用，水平速度未改"))
+                              return
+                          }
+                          root.settings.panSpeed = v
+                          root.settings.logMessage(qsTr("水平速度：%1 °/s").arg(v.toFixed(1)))
+                      } }
     }
     FieldRow {
         label: qsTr("俯仰速度（°/s）")
         SliderField { Layout.fillWidth: true; decimals: 1
-                      from: root.device.speedStep; to: root.device.tiltSpeedMax
-                      stepSize: root.device.speedStep
-                      value: root.device.tiltSpeed
-                      onCommitted: function (v) { root.device.tiltSpeed = v } }
+                      from: root.parameters.speedStep; to: root.parameters.tiltSpeedMax
+                      stepSize: root.parameters.speedStep
+                      value: root.settings.tiltSpeed
+                      onCommitted: function (v) {
+                          if (v === root.settings.tiltSpeed) return
+                          if (root.settings.isLocked) {
+                              root.settings.logMessage(qsTr("设备正被占用，俯仰速度未改"))
+                              return
+                          }
+                          root.settings.tiltSpeed = v
+                          root.settings.logMessage(qsTr("俯仰速度：%1 °/s").arg(v.toFixed(1)))
+                      } }
     }
 
     Label { text: qsTr("扇扫与循环"); font.bold: true; Layout.topMargin: 6 }
@@ -77,16 +94,16 @@ Section {
         columnSpacing: 6
         rowSpacing: 6
         Button { Layout.fillWidth: true; text: qsTr("水平扇扫")
-                 onClicked: if (root.device.scanPan(panFrom.value, panTo.value))
-                     root.device.logSource.logMessage(qsTr("已下发：水平扇扫 %1° → %2°")
+                 onClicked: if (root.device.scanPan(panFrom.value, panTo.value, root.settings.panSpeed))
+                     root.settings.logMessage(qsTr("已下发：水平扇扫 %1° → %2°")
                          .arg(panFrom.value.toFixed(2)).arg(panTo.value.toFixed(2))) }
         Button { Layout.fillWidth: true; text: qsTr("俯仰扇扫")
-                 onClicked: if (root.device.scanTilt(tiltLo.value, tiltHi.value))
-                     root.device.logSource.logMessage(qsTr("已下发：俯仰扇扫 %1° ~ %2°")
+                 onClicked: if (root.device.scanTilt(tiltLo.value, tiltHi.value, root.settings.tiltSpeed))
+                     root.settings.logMessage(qsTr("已下发：俯仰扇扫 %1° ~ %2°")
                          .arg(tiltLo.value.toFixed(2)).arg(tiltHi.value.toFixed(2))) }
         Button { Layout.fillWidth: true; text: qsTr("水平循环")
-                 onClicked: if (root.device.rotatePan())
-                     root.device.logSource.logMessage(qsTr("已下发：水平循环 %1°/s").arg(root.device.panSpeed.toFixed(1))) }
+                 onClicked: if (root.device.rotatePan(root.settings.panSpeed))
+                     root.settings.logMessage(qsTr("已下发：水平循环 %1°/s").arg(root.settings.panSpeed.toFixed(1))) }
         // **这个 disable 不是交互门控**（那条纪律禁的是"按运行状态动态启停"）：俯仰轴**根本没有
         // 循环档**——协议如此，McztTiltMeta 连 rotate() 都没有、
         // 写了当场编不过。摆一个灰的而不是干脆不摆，是为了让人看得见"这一格是空的"，
@@ -110,7 +127,7 @@ Section {
         text: qsTr("立即停止")
         onClicked: {
             if (root.device.issueStop())
-                root.device.logSource.logMessage(qsTr("已下发：停止"))
+                root.settings.logMessage(qsTr("已下发：停止"))
         }
     }
 }

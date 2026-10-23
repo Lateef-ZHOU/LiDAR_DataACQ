@@ -47,7 +47,8 @@ Section {
         Button {
             Layout.fillWidth: true; text: qsTr("开始")
             enabled: !!root.plan
-            onClicked: root.task.start(root.plan.azimuths, root.plan.elevation)
+            onClicked: root.task.start(root.plan.azimuths, root.plan.elevation,
+                                       root.task.gimbal ? root.task.gimbal.moveParameters() : {})
         }
         Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: root.task.stop() }
     }

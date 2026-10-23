@@ -40,7 +40,7 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 2026-10-23 云台行程边界：范围常量保留在各型号配置/词汇中，GMBDevice 不再保存 panMin/panMax/tiltMin/tiltMax，也不提供 getter 或构造参数；官邸对应的四个 Qt 属性已删除。C++ 官邸以 positioningParameters() 交型号行程，QML 官邸选择定位区并给铭辰控制区交相同范围。QmlTemplate.properties 按值保存 double，Loader 创建后 QML 属性自持数值，无需设备成员为参数保活；族层仅决定连接、定位、控制的顺序。
 
-TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, tilt)，不再自行比较四个上下限。查询与 makeMoveCollector、手动发令都使用型号的 Vocab::withinTravel，查询不创建 Collector、不成帧、不发令、不拿锁或写日志。生产链由独立协程请求 Collector，再经等待器 begin 提交，保持生成与提交分离；QML 只做转换、预览及手动操作。铭辰判据继续检查本次运动所用的角度与速度，扇扫/方向点动等模式原有检查不变；虚拟型号判据直接检查角度值，不在查询中归一化或钳值。
+TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, tilt)，不再自行比较四个上下限。查询与 makeMoveCollector、手动发令共用型号的角度判据，查询不创建 Collector、不成帧、不发令、不拿锁或写日志。生产链由独立协程请求 Collector，再经等待器 begin 提交，保持生成与提交分离；QML 只做转换、预览及手动操作。铭辰预览仅调用 withinAngles，实际运动的 withinTravel 复用相同角度判据并额外检查速度；虚拟型号判据直接检查角度值，不在查询中归一化或钳值。
 
 ### 任务页与任务对象
 
@@ -56,7 +56,7 @@ Task 目录持有业务计划视图和 BeamCompassItem；任务 QML 继承 UI/Pa
 
 三个官邸的 viewTemplate() 直接指定 TaskPlanView.qml，并传入 task 与各自的 pathStyle，不再保留三份 TaskView 薄壳。Task 分区保留 QmlTemplate 的 source/properties，再仅为计划页增加 planRole=provider、运行分区增加 planRole=consumer，普通分区不带标记。分区列表在页面创建时一次交入，ModulePage 用一个 Repeater 保持列表顺序，provider 的唯一实例即 plan；consumer 仅在 plan 就绪后创建，预览借用同一对象。已有 source 的 Loader 不重建，依赖创建顺序不会改变显示位置。计划模板工厂仅在 TaskBase protected 契约和官邸 private 实现中可见。ModulePage 不索引计划字段、不缓存第二份参数，C++ 不保存此 QML 对象；页面销毁释放其拥有的全部组件。计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 借出所选云台 QML 入口；预览使用 mounting().gimbalAngles() 换算，再调用 withinTravel 标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
-启动入口 start(worldAzimuths, worldElevation) 按值接收 QML 输入，检查束数/有限值；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
+启动入口 start(worldAzimuths, worldElevation, movement) 接收 QML 启动值，检查束数/有限值并将运动参数转换为 GMBMoveParameters；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
 
 Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。具体型号负责 makeMoveCollector；无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
 
@@ -215,7 +215,9 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 面板日志
 
-视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰两个任务速度和共享 PcapNetworkCard 的设置保持原状。
+视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰速度按下段启动快照传递；共享 PcapNetworkCard 设置保持原状。
+
+铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度、共享网口、锁、独立协程编排及消费链未改。
 
 QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。网口连接保留 requestConnect 的 PcapParams 组装；断开按钮直接触发 disconnectRequested，由既有信号连接调用设备 close。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
 
