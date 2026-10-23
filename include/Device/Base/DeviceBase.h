@@ -388,7 +388,7 @@ private:
     }
 
     // [主] 停看门狗并原子摘走当前运行；只有拿到状态的调用者能撤销等待。
-    // 普通取消随后发协议停机命令；析构时收包已停，只完成本地撤销。
+    // 连接尚在时撤单发送协议停机命令；Handle 已停时只完成本地撤销。
     void teardown()
     {
         watchdog_.stop();
@@ -396,7 +396,7 @@ private:
         const auto st = run_.exchange({}); // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
-        if (isOpen()) // 断线或析构已经停止 Handle，只需撤销本地等待。
+        if (isOpen())
             rawSend(st->collector->buildStop());
         st->done({});                        // 促发：**空斗 = 没成**（局部份额持过整调）
     }

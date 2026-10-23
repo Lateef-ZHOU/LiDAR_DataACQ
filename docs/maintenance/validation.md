@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-23：预析构先完成本层工作再接续父层（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-predestruction-order/`。
+
+- 纠正同日关停整理中的层间次序：DAQ 先 stopWorker，再 cancelTest，最后 Base::PreDestruction；虚拟卡先停止本层主线程风场定时器，再接续 DAQ。取消协程时父层仍完整，连接有效时走正常协议撤单，不再为避免停机命令而提前清理父层。不增加关停状态、重复停线程或平行清理链。
+- 扩展实际单卡循环的生命周期检查：阻塞中的处理工作退出后才取消协程，取消时父层连接仍有效、协议停机只发一次，retiring 时测试锁已归还且两线程均退出。device-lifecycle /W4 /WX 构建零警告；生命周期测试 18.57 秒、任务编排测试 55.38 秒，全部通过。
+- 主程序 Release 增量 /W4 构建零警告；71 个单头 /W3 零诊断；CMake 参数 qmllint 零警告、零错误。8 秒离屏存活，stderr SHA256 与基线一致：`47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- 检查设备目录内 12 处 PreDestruction 定义，父层接续均为本层末步（pre-chain-audit.json）；此记录为本次源码审查证据，不声称 concept 可以约束函数体。未改 QML/绘图，本轮未重复在线观感探针或流钩子负向编译；未连接真实硬件。下方较早记录保留当次实现，层间清理顺序以本条和现行技术说明为准。
+
 ## 2026-10-23：单卡采集设置归 QML 官邸（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-qml-acquisition-settings/`。

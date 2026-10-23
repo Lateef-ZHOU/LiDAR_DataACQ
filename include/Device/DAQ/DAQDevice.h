@@ -112,9 +112,8 @@ protected:
     void PreDestruction() noexcept override
     {
         stopWorker();
-        Base::PreDestruction();
-        // 父层先停收包、撤借用及运行槽；此后释放协程不会再发送协议停机命令。
         cancelTest();
+        Base::PreDestruction();
     }
 
 private:
@@ -240,7 +239,7 @@ private:
     // 只生成本型号收集器并写入不可变上下文；设备发令仅由 begin 负责。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
-    // worker 的长期份额与线程由本层持有；本层预析构先停线程，再沿父层收包关停后清理协程。
+    // 本层预析构先等待 worker，再取消自有测试协程，最后接续父层清理。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;

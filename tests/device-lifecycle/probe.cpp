@@ -50,7 +50,7 @@ struct ProbeState
     QSemaphore opening, allowOpen, entered, allowCallback, breaking, allowLoop, loopExited;
     std::atomic<int> active = 0, callbacks = 0, cleanups = 0, membersDestroyed = 0;
     QSemaphore allowData, afterData;
-    std::atomic<int> starts = 0;
+    std::atomic<int> starts = 0, stops = 0;
     bool waitData = false;
     bool repeatData = false;
     QByteArray payload{"frame"};
@@ -121,6 +121,9 @@ private:
             const auto payload = QByteArray(SimCardConfig::frameBytes, '\0');
             conn->state->payload = SimCardWire::encode(command->requestId) + payload;
         }
+        if (const auto command = SimCardWire::decode<SimCardWire::Command>(bytes);
+            command && command->kind == SimCardWire::Command::Stop)
+            ++conn->state->stops;
         return conn->state->sendSucceeds;
     }
     RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
@@ -501,14 +504,25 @@ void workerShutdown()
     receive->payload = QByteArray(SimCardConfig::frameBytes, '\0');
     auto device = std::make_unique<BlockingDAQ>(worker);
     int retired = 0;
+    bool testCanceledBeforeParent = false;
+    QObject::connect(device.get(), &DeviceBase::statusChanged, device.get(), [&, source = device.get()] {
+        if (!source->isLocked() && !testCanceledBeforeParent && retired == 0 && worker->threadStops == 1)
+        {
+            require(source->isOpen() && receive->stops == 1,
+                    "test cancellation must use the live parent before parent cleanup");
+            testCanceledBeforeParent = true;
+        }
+    });
     QObject::connect(device.get(), &DeviceBase::retiring, device.get(), [&, source = device.get()] {
-        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0 && !source->isOpen(),
+        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0 && !source->isOpen()
+                && testCanceledBeforeParent && !source->isLocked(),
                 "DAQ retiring preceded thread exit or followed derived cleanup");
         ++retired;
     });
     require(device->open({receive}), "DAQ open failed");
     require(spinUntil([&] { return device->isOpen(); }), "DAQ connection failed");
-    require(device->begin(device->collectorFor(1, {}), [](auto) {}, {}), "DAQ start failed");
+    device->startTest(1, false, {});
+    require(device->isLocked(), "DAQ test start failed");
     receive->allowData.release();
     require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
     std::jthread release([&] {
@@ -519,7 +533,8 @@ void workerShutdown()
     device.reset();
     release.join();
     require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1 && retired == 1
-            && worker->threadStops == 1 && worker->destroyed == 1, "worker shutdown failed");
+            && worker->threadStops == 1 && worker->destroyed == 1 && receive->stops == 1,
+            "worker shutdown failed");
 }
 
 void workerConstructionFailure()
