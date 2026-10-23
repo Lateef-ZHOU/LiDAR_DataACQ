@@ -100,7 +100,7 @@ int main(int argc, char **argv)
     checkChartLayers(engine, *window, card, gimbal, *charts, check);
     window->findChild<QObject *>("angleHistoryLoader")->setProperty("active", true);
     check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     QTest::qWait(300);
     card.open();
     QTest::qWait(300);

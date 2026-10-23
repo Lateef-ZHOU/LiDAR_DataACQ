@@ -182,7 +182,7 @@ private:
     // status() 现问时 isOpen 必真）；放强引用即下架（conn_ 弱引用自然失效，不显式清），且**下架先于告知**
     // ——于是"告知连上 ⇒ isOpen 真、告知断开 ⇒ isOpen 假"两头对称，上层现问即得真值。
     // 上架/告知各归一处：conn_.store(h) 只在 L 门口一处（每轮含首轮、先于验票）；
-    // connectionChanged(true) 只在循环外一次（首连告知）——重连不对外声张，否则上层一收
+    // connectionChanged(true) 只在首轮上架后发一次——重连不对外声张，否则上层一收
     // 断连即撤任务，重连遂失义。
     void run() final
     {
@@ -192,9 +192,6 @@ private:
             Q_EMIT logMessage("设备连接失败");
             return;
         }
-        connectionChanged(true); // 只此一次、只在循环外（首连告知，重连不发）
-        Q_EMIT logMessage("设备连接成功");
-
         for (int i = 1;; ++i)
         {
             if (h) // L 门：这轮有无连接可跑（无 = 上轮重建失败，直接再等再连）
@@ -203,6 +200,11 @@ private:
                                 // 互补，悬死不可能（见 stopGate_ 注）
                 if (stopGate_.tryAcquire())
                     break;
+                if (i == 1) // 首连先上架再告知，订阅者此时可查询连接并发送命令；重连不重复告知。
+                {
+                    connectionChanged(true);
+                    Q_EMIT logMessage("设备连接成功");
+                }
                 const bool clean = connLoop(h, dispatch_); // 传 h 原物，不 *h（调用点零解引用）
                 h.reset(); // 放强引用即下架：删除器拆资源（残留句柄必先关、新连接方可能成；
                            // 在飞 promote 者续命至用毕）

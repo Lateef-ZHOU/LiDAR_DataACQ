@@ -465,13 +465,13 @@ void repeatedConnect()
     for (int i = 0; i < 5; ++i)
     {
         const int before = angles;
-        gimbal->open();
+        gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         require(spinUntil([&] { return angles > before; }), "reopened gimbal produced no data");
         gimbal->close();
         require(!gimbal->isOpen(), "ordinary close failed");
         QCoreApplication::processEvents();
     }
-    gimbal->open();
+    gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return gimbal->isOpen(); }), "final reopen failed");
     QThread::msleep(30); // 故意积压主线程角度投递。
     gimbal.reset();
@@ -588,7 +588,7 @@ void liveDevices()
         gimbal.setParent(module->property("gimbal").value<QObject *>());
         card.setParent(module.get());
         QObject::connect(&gimbal, &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
-        gimbal.open();
+        gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
             return !history.worldHistory(now, now).empty();
@@ -780,7 +780,7 @@ void retiringBorrowedDevice()
         AngleChartItem history(gimbal->chartParameters().value("configuration").toMap());
         module->setProperty("chart", QVariant::fromValue(&history));
         QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
-        gimbal->open();
+        gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         card->open();
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
@@ -955,8 +955,14 @@ void manualSendFailures()
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const QString &message) { simulatedLogs.push_back(message); });
-    gimbal.open();
-    require(spinUntil([&] { return gimbal.isOpen(); }), "virtual command test did not connect");
+    std::atomic<bool> ready{false}, readyWasOpen{false};
+    QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const bool connected) {
+        if (!connected) return;
+        readyWasOpen = source->isOpen(); // 直接在发射点核查，不让主线程排队掩盖通知过早。
+        ready = true;
+    }, Qt::DirectConnection);
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
+    require(spinUntil([&] { return ready.load(); }) && readyWasOpen, "connection was announced before publication");
     simulatedLogs.clear();
     require(!source->send(QByteArray("bad")) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
@@ -984,7 +990,7 @@ void mountingLockChecks()
 
     require(device.lockMatches({}) && !device.canEngage({}), "offline lock levels conflated");
     require(family.setMounting(WorldModel(10, 0), {}) && changed == 1, "offline mounting rejected");
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return gimbal.isOpen(); }) && device.canEngage({}), "connected device cannot engage");
     require(gimbal.tryLock(owner, "mounting test"), "mounting owner failed to lock");
     require(device.lockMatches(owner) && device.canEngage(owner)
@@ -1028,7 +1034,7 @@ void taskPageIsolation()
     require(!cycle.property("save").toBool() && !snake.property("save").toBool()
             && cycle.metaObject()->indexOfProperty("azimuths") == -1 && snake.metaObject()->indexOfProperty("elevation") == -1,
             "task page settings leaked to another page");
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open({state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
@@ -1059,7 +1065,7 @@ void taskPreflight()
     require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {})
             && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
             "preflight fixture does not straddle physical travel");
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open({receive}) && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "preflight devices offline");
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
@@ -1086,7 +1092,7 @@ void taskDestruction(bool acquiring)
     auto concrete = std::make_unique<Task>();
     concrete->addGimbal(gimbal); concrete->addCard(card); concrete->setCardPicked(0, true);
     std::unique_ptr<TaskBase> task = std::move(concrete);
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
             "destruction test devices not connected");
     require(task->start(QList<double>(task->beamCount(), 0.0), 0.0, {}) && task->running(), "destruction test did not start");
@@ -1110,7 +1116,7 @@ void acquisitionTaskContext()
     task.addGimbal(gimbal); task.addCard(card); task.setCardPicked(0, true);
     task.setProperty("accum", 1); task.setProperty("save", true);
     card.setObjectName("RoutingCard");
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open({receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::onConsume, &task, [&](const auto &) { task.stop(); });
     require(task.start({0.0}, 0.0, {}), "real TaskBase rejected valid plan");
@@ -1148,7 +1154,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         if (phase == QStringLiteral("云台前往")) moved.push_back(beam);
         if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
-    gimbal.open();
+    gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen() && gimbal.isOpen(); }),
             "sequence devices not connected");
     for (Task *item : {&task, &contender})

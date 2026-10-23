@@ -21,14 +21,6 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
     const auto section = [](const QString &name, const QVariantMap &values) {
         return QmlTemplate{QUrl("qrc:/qt/qml/Lidar/" + name + ".qml"), values};
     };
-    const auto gimbal = [&]<class T>(T &g, const QString &connection, const QVariantMap &connectionParams,
-                                     const QString &control, bool controlLimits) {
-        auto positioning = g.positioningParameters();
-        positioning.insert("device", params["device"]);
-        positioning.insert("settings", QVariant::fromValue(g.parent()));
-        return QList<QmlTemplate>{section(connection, connectionParams), section("GimbalSection", positioning),
-            section(control, controlLimits ? positioning : params)};
-    };
     if (auto *g = dynamic_cast<SqafDevice *>(&device))
     {
         const QVariant settings = QVariant::fromValue(g->parent());
@@ -51,7 +43,17 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
         return {section("PcapCard", {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}),
                 section("GimbalSection", positioning), section("McztControl", control)};
     }
-    if (auto *g = dynamic_cast<SimGimbalDevice *>(&device)) return gimbal(*g, "SimGimbalConnection", params, "SimGimbalControl", false);
+    if (auto *g = dynamic_cast<SimGimbalDevice *>(&device))
+    {
+        const QVariantMap connection{{"device", params["device"]}, {"settings", QVariant::fromValue(g->parent())}};
+        auto positioning = g->positioningParameters();
+        positioning.insert("device", params["device"]);
+        positioning.insert("settings", connection["settings"]);
+        auto control = connection;
+        control.insert("parameters", g->controlParameters());
+        return {section("SimGimbalConnection", connection), section("GimbalSection", positioning),
+                section("SimGimbalControl", control)};
+    }
     auto control = device.property("acquisitionParameters").toMap();
     control.insert("device", params["device"]);
     if (dynamic_cast<SimCardDevice *>(&device)) return {section("SimCardField", params), section("SimCardControl", control)};

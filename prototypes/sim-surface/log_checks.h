@@ -10,6 +10,7 @@
 #include "Task/Snake/SnakeTask.h"
 #include <QMetaProperty>
 #include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -20,6 +21,122 @@
 #include <memory>
 #include <thread>
 #include <type_traits>
+
+// 从真实 QML 提交速度，再用角度回报的斜率检查电机；不开放模拟器内部状态给测试。
+template<class Check>
+void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
+{
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalModule.qml")));
+    std::unique_ptr<QObject> module(component.create());
+    auto *gimbal = module ? module->findChild<SimGimbalDevice *>() : nullptr;
+    check("Sim speed settings have a real QML owner", gimbal != nullptr);
+    if (!gimbal) { qWarning() << component.errors(); return; }
+    const auto control = ProbeViews::sections(*gimbal).at(2);
+    QQmlComponent controlsComponent(&engine, control.source);
+    std::unique_ptr<QObject> controls(controlsComponent.createWithInitialProperties(control.properties));
+    const auto connection = ProbeViews::sections(*gimbal).at(0);
+    QQmlComponent connectionComponent(&engine, connection.source);
+    std::unique_ptr<QObject> connectionView(connectionComponent.createWithInitialProperties(connection.properties));
+    check("Sim connection and controls share the QML settings", controls && connectionView
+          && controls->property("settings").value<QObject *>() == module.get()
+          && connectionView->property("settings").value<QObject *>() == module.get());
+    if (!controls || !connectionView) return;
+    QList<QObject *> fields;
+    for (auto *child : controls->findChildren<QObject *>())
+        if (child->metaObject()->indexOfSignal("committed(double)") >= 0) fields.append(child);
+    check("Sim speed defaults and ranges are creation values", fields.size() == 2
+          && module->property("panSpeed") == 30.0 && module->property("tiltSpeed") == 20.0
+          && fields[0]->property("from") == 0.1 && fields[0]->property("to") == 120.0
+          && fields[1]->property("stepSize") == 0.1);
+    if (fields.size() != 2) return;
+    check("Sim backend exposes commands without editable speed state or old open",
+          gimbal->metaObject()->indexOfProperty("panSpeed") == -1
+          && gimbal->metaObject()->indexOfProperty("tiltSpeed") == -1
+          && gimbal->metaObject()->indexOfProperty("speedStep") == -1
+          && gimbal->metaObject()->indexOfMethod("open()") == -1
+          && gimbal->metaObject()->indexOfMethod("setSpeeds(double,double)") >= 0);
+    const auto submit = [&](int axis, double value) {
+        return QMetaObject::invokeMethod(fields[axis], "committed", Q_ARG(double, value));
+    };
+    const auto connectButton = [&] {
+        for (auto *child : connectionView->findChildren<QObject *>())
+            if (child->property("text") == QStringLiteral("连接")
+                && child->metaObject()->indexOfSignal("clicked()") >= 0)
+                return QMetaObject::invokeMethod(child, "clicked");
+        return false;
+    };
+    QSignalSpy logs(module.get(), SIGNAL(logMessage(QString)));
+    QSignalSpy positions(gimbal, &SimGimbalDevice::anglesReady);
+    const auto measure = [&](double pan, double tilt) {
+        QTest::qWait(80); // 排空之前的角度投递，让取样窗口只覆盖最新速度。
+        positions.clear();
+        QTest::qWait(180);
+        if (positions.size() < 3) return false;
+        const auto &a = positions.first(), &b = positions.last();
+        const double seconds = std::chrono::duration<double>(b[0].value<RxTime>() - a[0].value<RxTime>()).count();
+        return seconds > 0 && qAbs((b[1].toDouble() - a[1].toDouble()) / seconds - pan) < 0.15
+            && qAbs((b[2].toDouble() - a[2].toDouble()) / seconds - tilt) < 0.15;
+    };
+    check("offline Sim edits only change QML inputs", submit(0, 7.8) && submit(1, 9.1)
+          && !gimbal->isOpen() && module->property("panSpeed") == 7.8 && module->property("tiltSpeed") == 9.1);
+    // 不泵 GUI 队列：连接通知尚未被 QML 接收，期间连续编辑两轴。
+    check("Sim connection accepts explicit QML values", connectButton());
+    check("edits before connection notification are retained", !module->property("isOpen").toBool()
+          && submit(0, 12.3) && submit(1, 23.4));
+    check("connection notification synchronizes latest speed pair",
+          QTest::qWaitFor([&] { return module->property("isOpen").toBool(); })
+          && gimbal->issueGoTo(170, 85, {}) && measure(12.3, 23.4));
+    logs.clear();
+    check("online single-axis edit keeps other axis and logs once", submit(0, 6.7)
+          && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4
+          && logs.size() == 1 && measure(6.7, 23.4));
+    const auto lock = std::make_shared<DeviceLock>();
+    check("occupied Sim edit preserves QML values and motor limits", gimbal->tryLock(lock, QStringLiteral("speed probe"))
+          && submit(0, 45.0) && submit(1, 50.0)
+          && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4
+          && !gimbal->setSpeeds(45.0, 50.0) && measure(6.7, 23.4));
+    gimbal->releaseLock(lock);
+    const double beforePan = positions.last()[1].toDouble();
+    check("repeated connect neither resets pose nor changes live speeds", connectButton()
+          && measure(6.7, 23.4) && positions.first()[1].toDouble() > beforePan);
+    check("invalid speed values fail without changing motor limits",
+          !gimbal->setSpeeds(std::numeric_limits<double>::quiet_NaN(), 20.0)
+          && !gimbal->open(30.0, std::numeric_limits<double>::infinity()) && measure(6.7, 23.4));
+    {
+        // 制造界面尚未获知断开的真实失败窗口；执行原有 QML 提交处理器。
+        const QSignalBlocker block(gimbal);
+        gimbal->close();
+        QCoreApplication::processEvents();
+        logs.clear();
+        check("failed send preserves accepted QML speed and reports only failure",
+              module->property("isOpen").toBool() && !gimbal->isOpen() && submit(0, 33.0)
+              && module->property("panSpeed") == 6.7 && logs.size() == 1
+              && logs.first()[0].toString().contains(QStringLiteral("设备未连接")));
+    }
+    Q_EMIT gimbal->statusChanged();
+    check("reconnection uses the current QML speed pair", connectButton()
+          && QTest::qWaitFor([&] { return module->property("isOpen").toBool(); })
+          && gimbal->issueGoTo(170, 85, {}) && measure(6.7, 23.4));
+    check("C++ speed normalization clamps finite extremes before rounding",
+          gimbal->setSpeeds(-1.0, std::numeric_limits<double>::max()) && measure(0.1, 120.0));
+    gimbal->close();
+    QCoreApplication::processEvents();
+    std::unique_ptr<QObject> rebuilt(controlsComponent.createWithInitialProperties(control.properties));
+    check("rebuilding controls keeps the module settings", rebuilt
+          && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4);
+    {
+        // 在连接通知前由测试抢锁，强制首次对齐失败，检查不会留下限速未对齐的运行连接。
+        const QSignalBlocker block(gimbal);
+        check("initial sync failure fixture holds a real lock before notification", connectButton()
+              && QTest::qWaitFor([&] { return gimbal->isOpen(); })
+              && gimbal->tryLock(lock, QStringLiteral("before ready")));
+        QCoreApplication::processEvents();
+    }
+    Q_EMIT gimbal->statusChanged();
+    check("failed initial synchronization closes the connection and releases its lock",
+          QTest::qWaitFor([&] { return !module->property("isOpen").toBool() && !gimbal->isLocked(); })
+          && !gimbal->isOpen() && module->property("panSpeed") == 6.7);
+}
 
 // 经真实公共信号和 LogSection 验证 UI 日志，不向生产组件添加测试属性。
 template<class Check>
@@ -219,7 +336,7 @@ ModulePage {
               && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty()
               && mountingSignal.count() == 1);
         const char *speedName = std::same_as<Gimbal, SqafDevice> ? "hSpeed" : "panSpeed";
-        QObject *speedOwner = std::same_as<Gimbal, SimGimbalDevice> ? &gimbal : gimbal.parent();
+        QObject *speedOwner = gimbal.parent();
         const auto speedProperty = speedOwner->metaObject()->property(speedOwner->metaObject()->indexOfProperty(speedName));
         QSignalSpy speedSignal(speedOwner, speedProperty.notifySignal());
         const auto oldSpeed = speedOwner->property(speedName);
@@ -363,10 +480,10 @@ ModulePage {
         }
         if constexpr (std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
-            gimbal.open();
+            gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
             const auto owner = std::make_shared<DeviceLock>();
             check("virtual mounting guard acquires a real device lock",
-                  QTest::qWaitFor([&] { return gimbal.isOpen(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
+                  QTest::qWaitFor([&] { return gimbal.parent()->property("isOpen").toBool(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
             check("locked QML positioning reports only the owning-device refusal",
                   activate(view.get(), QStringLiteral("前往世界角"))
                   && textOf(mountingPanel.get()).count(QStringLiteral("占用，指令未下发")) == 1
@@ -445,4 +562,5 @@ McztModule {
     if (serialGimbal) mountingPage(*serialGimbal);
     if (networkGimbal) mountingPage(*networkGimbal);
     if (simulatedGimbal) mountingPage(*simulatedGimbal);
+    checkSimGimbalSpeeds(engine, check);
 }

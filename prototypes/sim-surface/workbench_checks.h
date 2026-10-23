@@ -252,7 +252,7 @@ Item {
     check("no gimbal backend exposes angle chart registration",
           gimbal->metaObject()->indexOfProperty("angleHistory") < 0);
     card->setMount(1);
-    gimbal->open();
+    gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     card->open();
     check("module angle chart receives live history", QTest::qWaitFor([&] {
         const auto now = std::chrono::system_clock::now();
@@ -302,7 +302,7 @@ Item {
               gimbal && card && task && gimbal->parent() == gimbalModule
               && card->parent() == cardModule && task->parent() == taskModule);
         if (!gimbal || !card || !task) continue;
-        gimbal->open();
+        gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         card->open();
         const bool ready = QTest::qWaitFor([&] {
             const auto now = std::chrono::system_clock::now();
@@ -724,9 +724,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("preview mounting edit accepted", gimbal->setMounting(WorldModel(12, 0), {}));
         check("mounting notification recomputes QML gimbal angles once", refreshes.count() == 1
               && previewOf(0)["rows"].toList()[0].toMap()["pan"] == QStringLiteral("5.00°"));
-        const auto oldSpeed = gimbal->panSpeed();
-        gimbal->setPanSpeed(oldSpeed - 1);
-        gimbal->setPanSpeed(oldSpeed);
+        const auto oldSpeed = modules[2]->property("panSpeed");
+        modules[2]->setProperty("panSpeed", oldSpeed.toDouble() - 1);
+        modules[2]->setProperty("panSpeed", oldSpeed);
         check("speed changes do not rebuild the QML plan preview", refreshes.count() == 1);
         Q_EMIT gimbal->mountingChanged(WorldModel(7, 0));
         check("plan preview uses the mounting notification value rather than the device getter",
@@ -912,7 +912,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         QSignalSpy unrelatedDot(dots[0], SIGNAL(colorChanged()));
         QSignalSpy unrelatedTip(tooltips[0], SIGNAL(textChanged()));
         sim->setMount(2);
-        gimbal->open();
+        gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         sim->open();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
             const auto now = std::chrono::system_clock::now();

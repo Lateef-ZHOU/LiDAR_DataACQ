@@ -6,7 +6,8 @@ import QtQuick.Layouts
 
 Section {
     id: root
-    required property var device // 分区模板的创建参数传入本台设备
+    required property SimGimbalDevice device
+    required property SimGimbalModule settings
     title: qsTr("设备连接")
 
     Label {
@@ -20,7 +21,8 @@ Section {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Button { Layout.fillWidth: true; text: qsTr("连接"); onClicked: root.device.open() }
+        Button { Layout.fillWidth: true; text: qsTr("连接")
+                 onClicked: root.device.open(root.settings.panSpeed, root.settings.tiltSpeed) }
         Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.device.close() }
     }
 }

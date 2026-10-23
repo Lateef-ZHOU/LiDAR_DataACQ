@@ -19,8 +19,8 @@
 // （起始位形 + 节拍 + 出生限速；没有外部对象，连接分区只有连接 / 断开两个按钮）。**主线上不出生即起**（2026-10-15 用户定：
 // 虚拟设备不一定用，默认起会白占资源）；精简分支的自动连接由该分支装配根决定。
 // 造斗与前往只打目标位形，解析口把回报译成位形。
-// 两轴限速住本官邸（写口验锁，分别发 panSpeedChanged/tiltSpeedChanged）；**限速是电机的状态**：连着就单独下发速度命令
-// （Pelco-D 式，定位命令不带速度），任务下单不再携带。
+// 速度设置由 QML 官邸持有，连接与调速显式交入；本层只校验和成帧。
+// 电机在句柄线程保留生效限速，定位与 Collector 仍只带目标，不回读界面设置。
 // ============================================================
 class SimGimbalDevice final
 #ifdef Q_MOC_RUN
@@ -32,13 +32,16 @@ class SimGimbalDevice final
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
-    Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
-    Q_PROPERTY(double speedStep READ speedStep CONSTANT)
-    Q_PROPERTY(double speedMax READ speedMax CONSTANT)
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
+    Q_INVOKABLE QVariantMap controlParameters() const
+    {
+        return {{"panSpeedDefault", SimGimbalConfig::panSpeedDefault},
+                {"tiltSpeedDefault", SimGimbalConfig::tiltSpeedDefault},
+                {"speedStep", SimGimbalConfig::speedStep}, {"speedMax", SimGimbalConfig::speedMax}};
+    }
+
     Q_INVOKABLE QVariantMap positioningParameters() const
     {
         return {{"panMin", SimGimbalConfig::panMin}, {"panMax", SimGimbalConfig::panMax},
@@ -67,35 +70,30 @@ public:
         return SimGimbalVocab::withinTravel(pan, tilt);
     }
 
-    [[nodiscard]] double panSpeed() const noexcept { return panSpeed_; }
-    [[nodiscard]] double tiltSpeed() const noexcept { return tiltSpeed_; }
-    [[nodiscard]] static double speedStep() { return SimGimbalConfig::speedStep; }
-    [[nodiscard]] static double speedMax() { return SimGimbalConfig::speedMax; }
-    void setPanSpeed(const double v)
-    {
-        if (setLimit(panSpeed_, v, speedStep(), speedMax(), QStringLiteral("水平速度"), QStringLiteral("°/s")))
-            Q_EMIT panSpeedChanged();
-    }
-    void setTiltSpeed(const double v)
-    {
-        if (setLimit(tiltSpeed_, v, speedStep(), speedMax(), QStringLiteral("俯仰速度"), QStringLiteral("°/s")))
-            Q_EMIT tiltSpeedChanged();
-    }
-
 Q_SIGNALS:
     void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
-    void panSpeedChanged();
-    void tiltSpeedChanged();
 
 public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
-    // 连接 = 起一台虚拟电机。已在跑则 open 返假（Handle::start 的门卫），记一条。
-    void open()
+    // 连接参数仅携带电机初值；运行中的调速不改 Handle 的连接快照。
+    bool open(const double panSpeed, const double tiltSpeed)
     {
-        if (!GMBDevice::open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
+        const auto limits = speedLimits(panSpeed, tiltSpeed);
+        if (!limits)
+            return false;
+        if (!GMBDevice::open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = *limits}))
+        {
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
+            return false;
+        }
+        return true;
+    }
+    bool setSpeeds(const double panSpeed, const double tiltSpeed)
+    {
+        const auto limits = speedLimits(panSpeed, tiltSpeed);
+        return limits && send(SimGimbalVocab::speedOf(*limits), {});
     }
     void close() { GMBDevice::close(); }
     bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
@@ -115,25 +113,20 @@ private:
         GMBDevice::PreDestruction();
     }
 
-    // 限速写口：按步距取整、钳到上限、验锁、记一条，调用者发对应速度通知；连着就下发速度命令（电机状态）。
-    bool setLimit(double &slot, const double v, const double step, const double max, const QString &what,
-                  const QString &unit)
+    // 连接和调速使用同一范围；先钳制再量化，避免有限但极大输入在除以步距时溢出。
+    [[nodiscard]] std::optional<MotionLimits> speedLimits(const double pan, const double tilt) const
     {
-        const double snapped = std::clamp(std::round(v / step) * step, step, max);
-        if (qFuzzyCompare(snapped, slot))
-            return false;
-        if (!lockMatches({}))
+        if (!std::isfinite(pan) || !std::isfinite(tilt))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("设备正被占用，") + what + QStringLiteral("未改"));
-            return false;
+            Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台速度必须是有限数值，未提交"));
+            return std::nullopt;
         }
-        slot = snapped;
-        if (isOpen())
-            send(SimGimbalVocab::speedOf(limits()), {}); // 空令牌：上面已验过空闲
-        Q_EMIT logSource().logMessage(what + QStringLiteral("：%1 ").arg(snapped, 0, 'f', 1) + unit);
-        return true;
+        const auto normalize = [](const double value) {
+            constexpr double step = SimGimbalConfig::speedStep;
+            return std::round(std::clamp(value, step, SimGimbalConfig::speedMax) / step) * step;
+        };
+        return MotionLimits{normalize(pan), normalize(tilt)};
     }
-    [[nodiscard]] MotionLimits limits() const noexcept { return {panSpeed_, tiltSpeed_}; }
 
     [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(
         const PanTiltModel &target, const std::chrono::milliseconds hold, const GMBMoveParameters &) const override
@@ -164,6 +157,4 @@ private:
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }
 
-    double panSpeed_ = SimGimbalConfig::panSpeedDefault;
-    double tiltSpeed_ = SimGimbalConfig::tiltSpeedDefault;
 };
