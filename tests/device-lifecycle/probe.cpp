@@ -119,7 +119,13 @@ private:
     }
     bool connSend(std::shared_ptr<ProbeConn> conn, const QByteArray &bytes) const override
     {
+        if (!conn)
+        {
+            Q_EMIT logMessage(QStringLiteral("设备未连接，无法发送数据"));
+            return false;
+        }
         if (bytes == "start") ++conn->state->starts;
+        if (bytes == "stop") ++conn->state->stops;
         if (const auto command = SimCardWire::decode<SimCardWire::Command>(bytes);
             command && command->kind == SimCardWire::Command::Accumulate) {
             const auto payload = QByteArray(SimCardConfig::frameBytes, '\0');
@@ -128,7 +134,12 @@ private:
         if (const auto command = SimCardWire::decode<SimCardWire::Command>(bytes);
             command && command->kind == SimCardWire::Command::Stop)
             ++conn->state->stops;
-        return conn->state->sendSucceeds;
+        if (!conn->state->sendSucceeds)
+        {
+            Q_EMIT logMessage(QStringLiteral("测试传输发送失败"));
+            return false;
+        }
+        return true;
     }
     RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
     {
@@ -179,12 +190,15 @@ private:
 class ProbeCollector final : public Collector<QByteArray>
 {
 public:
-    std::shared_ptr<ProbeCollector> makeSelf() const { return std::make_shared<ProbeCollector>(); }
+    explicit ProbeCollector(QList<QByteArray> stopCommands = {}) : stopCommands_(std::move(stopCommands)) {}
+    std::shared_ptr<ProbeCollector> makeSelf() const { return std::make_shared<ProbeCollector>(stopCommands_); }
     bool settled() const override { return false; }
     QList<QByteArray> buildStart() const override { return {}; }
+    QList<QByteArray> buildStop() const override { return stopCommands_; }
     int timeoutMs() const override { return 0; }
 private:
     void onFeed(const QByteArray &, RxTime) override {}
+    const QList<QByteArray> stopCommands_;
 };
 
 // 只欠 onStream；没有默认空体时不能构造。
@@ -1059,7 +1073,44 @@ void partialGroupCompletion(int mode)
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
 
-// 族接口共用两个机制层谓词；离线设置只验令牌，发起运行还要求连接。
+void teardownSendFailures()
+{
+    // 在线发送失败、先关闭连接再撤单、预析构先停 Handle：均须完成且仅完成一次本地撤销。
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        auto state = std::make_shared<ProbeState>();
+        state->waitData = true;
+        state->allowCallback.release();
+        auto device = std::make_unique<ProbeDevice>(state);
+        QObject logReceiver;
+        QStringList logs;
+        auto *source = qobject_cast<ProbeHandle *>(device->logSourceObject());
+        require(source != nullptr, "teardown probe log source missing");
+        QObject::connect(source, &ProbeHandle::logMessage, &logReceiver,
+                         [&](const QString &message) { logs.push_back(message); });
+        require(device->open({state}) && spinUntil([&] { return device->isOpen(); }), "teardown probe open failed");
+        int canceled = 0;
+        const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
+        const auto proto = std::make_shared<ProbeCollector>(QList<QByteArray>{"stop"});
+        require(device->start(proto, done, {}), "teardown probe start failed");
+        logs.clear();
+        if (mode == 0) state->sendSucceeds = false;
+        if (mode == 1) device->close();
+        if (mode == 2) device.reset();
+        else
+        {
+            device->stop({});
+            device->stop({});
+        }
+        const auto failure = mode == 0 ? QStringLiteral("测试传输发送失败") : QStringLiteral("设备未连接，无法发送数据");
+        require(canceled == 1 && logs.count(failure) == 1 && state->stops == (mode == 0 ? 1 : 0),
+                "failed stop skipped cancellation or duplicated its failure report");
+        if (device) device.reset();
+        QCoreApplication::processEvents();
+        require(canceled == 1 && logs.count(failure) == 1, "queued disconnect or destruction canceled twice");
+    }
+}
+
 void manualSendFailures()
 {
     QStringList serialLogs;
@@ -1079,6 +1130,9 @@ void manualSendFailures()
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const QString &message) { simulatedLogs.push_back(message); });
+    const auto admissionFailure = QStringLiteral("设备未连接或正被占用，指令未下发");
+    require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
+            "offline command admission was not rejected exactly once");
     std::atomic<bool> ready{false}, readyWasOpen{false};
     QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const bool connected) {
         if (!connected) return;
@@ -1087,6 +1141,12 @@ void manualSendFailures()
     }, Qt::DirectConnection);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return ready.load(); }) && readyWasOpen, "connection was announced before publication");
+    const auto owner = std::make_shared<DeviceLock>();
+    require(gimbal.tryLock(owner, "send probe"), "send admission lock failed");
+    simulatedLogs.clear();
+    require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
+            "occupied command admission was not rejected exactly once");
+    gimbal.releaseLock(owner);
     simulatedLogs.clear();
     require(!source->send(QByteArray("bad")) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
@@ -1619,6 +1679,7 @@ int main(int argc, char **argv)
     queuedCompletionDestruction();
     acquisitionStartAndSaveSnapshot();
     sourceTypeChecks();
+    teardownSendFailures();
     manualSendFailures();
     mountingLockChecks();
     taskPreflight();

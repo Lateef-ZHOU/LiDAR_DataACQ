@@ -256,15 +256,14 @@ public:
     // [主] 命令组连发口（**对外唯一的发送入口**）：先验 `canEngage(lock)`——锁对（空闲，或出示的正是
     // 持有者的令牌）且设备已连接，才逐帧发出（用户定：直发不走收集器，但验锁照验；设备连上了才能发数据）。
     // 设备页不持锁，传空令牌 `{}` = "我不持锁"：空闲放行，被任务占着即拒（停止也拒——任务的停止走任务页）；
-    // 协程持锁时出示本帧令牌。**拒发由本口记一条日志**（谁占着 / 没连上）并返 false，调用方不必各判各的。
+    // 协程持锁时出示本帧令牌。准入拒绝统一记一条日志；实际发送失败由 Handle 报告，本层不重复记录。
     // run 自己的启动 / 看门狗重发 / 拆机停机不走本口，走私有小灶 rawSend——那几拍的锁 start 已验过，
     // 拆机则须在断联时照走。
     bool send(const QList<QByteArray> &commands, const std::shared_ptr<const DeviceLock> &lock) const
     {
         if (!canEngage(lock))
         {
-            Q_EMIT this->logSource().logMessage(isOpen() ? QStringLiteral("设备正被「%1」占用，指令未下发").arg(holder())
-                                      : QStringLiteral("设备未连接，指令未下发"));
+            Q_EMIT this->logSource().logMessage(QStringLiteral("设备未连接或正被占用，指令未下发"));
             return false;
         }
         return rawSend(commands);
@@ -331,7 +330,7 @@ protected:
         handle_.stop();
         // 此刻仍在末端析构函数体内，派生成员与虚派发均在；DAQ 的处理线程也已退出。
         Q_EMIT retiring();
-        // 借用者先撤销，再收本地等待；收包已停，不再生成或发送协议停机命令。
+        // 借用者先撤销，再收本地等待；停机命令交给 Handle，发送失败不妨碍本地撤销。
         teardown();
         DeviceBase::PreDestruction();
     }
@@ -375,15 +374,14 @@ private:
     }
 
     // [主] 停看门狗并原子摘走当前运行；只有拿到状态的调用者能撤销等待。
-    // 连接尚在时撤单发送协议停机命令；Handle 已停时只完成本地撤销。
+    // 无条件尝试发送停机命令；连接/发送失败由 Handle 报告，仍须通知等待者本次已撤销。
     void teardown()
     {
         watchdog_.stop();
         const auto st = run_.exchange({}); // 摘状态 = 注销（一次性）
         if (!st)
             return;                          // 已拆完 / 本就没在跑
-        if (isOpen())
-            rawSend(st->collector->buildStop());
+        (void)rawSend(st->collector->buildStop());
         st->done({});                        // 促发：**空斗 = 没成**（局部份额持过整调）
     }
 

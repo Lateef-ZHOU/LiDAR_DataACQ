@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-24：撤单发送检查交给 Handle（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-teardown-send/`。
+
+- teardown 删除 isOpen 预判，无条件尝试发送 buildStop 命令，忽略发送结果后仍以空结果通知等待者。Device.send 保留 canEngage，统一准入拒绝文案，实际发送失败仅由 Handle 报告；没有新增静默模式或状态缓存。source-audit.json 确认运行槽操作、Handle、DAQ 处理线程、等待器、三个协程及保存实现均未改。
+- 主程序 Release 完整重建 /W4 零警告、零错误；69 个生产单头 /W3 零诊断。CMake 参数 qmllint 零警告、零错误，保留三个计划页既有 unused-imports Info。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- device-lifecycle /W4 /WX 构建零诊断，生命周期 **30.97 秒**、三种任务序列 **55.87 秒**全部通过。新增在线发送失败、先关闭连接、预析构先停 Handle 三种撤单场景，确认失败日志与空结果回调各一次；重复停止、排队中的断开通知和后续析构不再重复处理。普通命令的离线/占用准入仍拒绝且仅记录一次。测试传输补齐空连接及模拟发送失败的报告，与真实 Handle 的契约对齐。
+- 已同步 sim-surface 既有日志断言的新文案和增量计数，本轮没有运行该 3D 在线探针，不把源码同步算作运行验证；未连接真实硬件，未重复未改动的文件格式及纯虚钩子负向编译专项。
+
 ## 2026-10-24：同步关闭入口归线程源（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-thread-source-stop/`。

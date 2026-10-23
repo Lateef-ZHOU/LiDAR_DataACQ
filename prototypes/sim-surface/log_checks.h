@@ -372,13 +372,13 @@ void checkLogging(QQmlEngine &engine, Check check)
         targetTilt->setProperty("value", 20.0);
         check("offline QML positioning reports one lower failure without success",
               activate(view.get(), QStringLiteral("前往云台角"))
-              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 1
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == 1
               && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
         targetTilt->setProperty("value", 120.0);
         check("QML out-of-travel positioning stops at the model guard",
               activate(view.get(), QStringLiteral("前往云台角"))
               && textOf(mountingPanel.get()).count(QStringLiteral("超出")) == 1
-              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 1
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == 1
               && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
         targetTilt->setProperty("value", 20.0);
         const auto worldTarget = gimbal.worldOf(PanTiltModel(30, 25));
@@ -386,11 +386,11 @@ void checkLogging(QQmlEngine &engine, Check check)
         targetEl->setProperty("value", worldTarget.elevation());
         check("offline world positioning uses the same send failure without premature success",
               activate(view.get(), QStringLiteral("前往世界角"))
-              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 2
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == 2
               && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
         check("offline stop forwards failure once",
               activate(view.get(), QStringLiteral("立即停止"))
-              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == 3
+              && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == 3
               && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
 
         if constexpr (!std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
@@ -458,11 +458,11 @@ void checkLogging(QQmlEngine &engine, Check check)
                                   QStringLiteral("水平循环"), QStringLiteral("立即停止")};
                 for (const auto &label : actions)
                 {
-                    const auto before = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发"));
+                    const auto before = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发"));
                     const auto signal = label.size() == 1 ? "pressed" : "clicked";
                     const auto name = QStringLiteral("offline hardware action logs exactly once: %1").arg(label).toUtf8();
                     check(name.constData(), activate(controls.get(), label, signal)
-                          && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接，指令未下发")) == before + 1
+                          && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == before + 1
                           && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
                 }
             }
@@ -473,9 +473,10 @@ void checkLogging(QQmlEngine &engine, Check check)
             const auto owner = std::make_shared<DeviceLock>();
             check("virtual mounting guard acquires a real device lock",
                   QTest::qWaitFor([&] { return gimbal.parent()->property("isOpen").toBool(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
-            check("locked QML positioning reports only the owning-device refusal",
+            const auto refusedBefore = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发"));
+            check("locked QML positioning reports only one admission refusal",
                   activate(view.get(), QStringLiteral("前往世界角"))
-                  && textOf(mountingPanel.get()).count(QStringLiteral("占用，指令未下发")) == 1
+                  && textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发")) == refusedBefore + 1
                   && !textOf(mountingPanel.get()).contains(QStringLiteral("已下发：")));
             azimuth->setProperty("value", 45.0);
             check("QML mounting rejection leaves installed state unchanged", QMetaObject::invokeMethod(mount, "apply")
