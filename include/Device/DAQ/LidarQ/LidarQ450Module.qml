@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
+import QtQuick.Controls
 
-// 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
+// 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
 DAQModule {
     id: root
     // 待连接表单；编辑不修改 Handle 的运行快照。
@@ -12,13 +12,55 @@ DAQModule {
     property string deviceIPv4: internals.connectionParameters.deviceIPv4Default
     property int devicePort: internals.connectionParameters.devicePortDefault
     property string deviceMAC: internals.connectionParameters.deviceMACDefault
-    viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/LidarQCharts.qml",
-        properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
-    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/PcapCard.qml",
-        properties: ({ device: internals.device, settings: root, parameters: internals.connectionParameters }) })
+    mainPages: [
+        Page {
+            title: qsTr("功率谱 3D")
+            contentItem: SurfaceView {
+                id: surface
+                specification: internals.chartParameters.plotConfiguration
+                Connections {
+                    target: internals.device
+                    function onSpecReady(values) { surface.updateSpectrum(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("风速 | CNR")
+            contentItem: Wind2DView {
+                id: wind
+                specification: internals.chartParameters.plotConfiguration
+                Connections {
+                    target: internals.device
+                    function onWsReady(values) { wind.updateWS(values) }
+                    function onCnrReady(values) { wind.updateCNR(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("风羽图")
+            contentItem: WindBarbItem {
+                id: barb
+                readonly property var spec: internals.chartParameters.plotConfiguration
+                configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                Connections {
+                    target: internals.device
+                    function onProfileReady(profile) { barb.appendColumn(profile) }
+                }
+            }
+        }
+    ]
+    connectionSection: PcapCard {
+        device: internals.device
+        settings: root
+        parameters: internals.connectionParameters
+    }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/DAQControl.qml",
-        properties: ({ device: internals.device, acquisition: root, sendParameters: true }) })
+    acquisitionSection: DAQControl {
+        device: internals.device
+        acquisition: root
+        sendParameters: true
+    }
     objectName: "LidarQ450Module"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle
@@ -30,6 +72,7 @@ DAQModule {
 
     QtObject {
         id: internals
+        readonly property var chartParameters: device.chartParameters()
         readonly property var connectionParameters: device.connectionParameters
         readonly property LidarQ450x200Device device: DeviceQmlFactory.lidarQ450(root)
     }

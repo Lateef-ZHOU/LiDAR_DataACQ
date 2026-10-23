@@ -12,7 +12,8 @@ import QtQuick.Layouts
 Section {
     id: root
     required property McztDevice device
-    required property McztModule settings
+    // 表单由官邸持有；控件不反向依赖包含自己的具体页面类型。
+    required property var settings
     required property var parameters
     required property real panMin
     required property real panMax

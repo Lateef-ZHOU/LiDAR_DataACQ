@@ -2,6 +2,12 @@
 
 更新至 2026-10-23。这里分别记录完成依据、保留现状的裁定和未完成事项；条目存在不代表已获准开工，也不构成新排期。
 
+## 已完成：页面族与业务族在官邸末端连接（2026-10-23，用户定）
+
+2026-10-23 用户定：QML 与 C++ 各自分层，仅在具体官邸处连接。ModulePage 统一持有左侧 TabPane、右侧收缩栏与末尾日志，接收原生 list<Page> / list<Section> 实例，只调整可视父项，不改变 QObject 所有权；不认识业务字段或计划角色。DeviceModule 只定义设备身份，不强制图窗与连接内容；GMB/DAQ 族组织公共控制位置，具体内容允许留到官邸确定。TaskModule 提供设备选取、落盘、运行控制、每实例独立的设置与退场清理，required Section planPage 由三个官邸各自创建；预览和运行直接引用同一个计划对象。删除生产 QmlTemplate.js、viewTemplate/sectionTemplates 与 provider/consumer 装配；不保留备用入口。末端内部以只读精确类型属性拥有唯一 final C++ 后端，根属性不借出，工厂只处理 Qt 创建和 QObject 所有权。三个计划输入页及 C++ 独立协程保持。
+
+替代下列早期模板装配记录；验证见维护操作。
+
 ## 已完成：Task 装配归 QML 官邸（2026-10-23，用户定）
 
 2026-10-23 用户定：Task 主区、分区顺序、具体计划页和路径样式直接由三个 QML 官邸声明，经 QmlTemplate.js 封装创建动作交 ModulePage；不新增装配层。删除 C++ viewTemplate/sectionTemplates/planTemplate 与 TaskQmlFactory.describe。工厂仅创建精确 final 任务类型，显式接收 QObject 所有者；三个官邸内部以具体类型的只读属性独持后端，根属性不借出。C++ 保留名称、束数、设置边界与初值，通过只读属性提供，运行及登记职责不变。provider/consumer 仍仅两种角色，ModulePage 创建唯一 plan 供预览和运行共用；三个计划页和独立协程不变。生产 UI/QmlTemplate.h 已无调用者并删除，组件探针所需描述仅留在探针自身。 验证见维护操作。

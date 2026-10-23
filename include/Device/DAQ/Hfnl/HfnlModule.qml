@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
+import QtQuick.Controls
 
-// 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
+// 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
 DAQModule {
     id: root
     // 待连接表单；编辑不修改 Handle 的运行快照。
@@ -12,13 +12,90 @@ DAQModule {
     property string deviceIPv4: internals.connectionParameters.deviceIPv4Default
     property int devicePort: internals.connectionParameters.devicePortDefault
     property string deviceMAC: internals.connectionParameters.deviceMACDefault
-    viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/HfnlCharts.qml",
-        properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
-    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/PcapCard.qml",
-        properties: ({ device: internals.device, settings: root, parameters: internals.connectionParameters }) })
+    mainPages: [
+        Page {
+            title: qsTr("HOM 功率谱 3D")
+            contentItem: SurfaceView {
+                id: homSurface
+                specification: internals.chartParameters.homPlotConfiguration
+                Connections {
+                    target: internals.device
+                    function onHomSpecReady(values) { homSurface.updateSpectrum(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("CDL 功率谱 3D")
+            contentItem: SurfaceView {
+                id: cdlSurface
+                specification: internals.chartParameters.cdlPlotConfiguration
+                Connections {
+                    target: internals.device
+                    function onCdlSpecReady(values) { cdlSurface.updateSpectrum(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("HOM 风速 | CNR")
+            contentItem: Wind2DView {
+                id: homWind
+                specification: internals.chartParameters.homPlotConfiguration
+                Connections {
+                    target: internals.device
+                    function onHomWSReady(values) { homWind.updateWS(values) }
+                    function onHomCNRReady(values) { homWind.updateCNR(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("CDL 风速 | CNR")
+            contentItem: Wind2DView {
+                id: cdlWind
+                specification: internals.chartParameters.cdlPlotConfiguration
+                Connections {
+                    target: internals.device
+                    function onCdlWSReady(values) { cdlWind.updateWS(values) }
+                    function onCdlCNRReady(values) { cdlWind.updateCNR(values) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("HOM 风羽图")
+            contentItem: WindBarbItem {
+                id: homBarb
+                readonly property var spec: internals.chartParameters.homPlotConfiguration
+                configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                Connections {
+                    target: internals.device
+                    function onHomProfileReady(profile) { homBarb.appendColumn(profile) }
+                }
+            }
+        },
+        Page {
+            title: qsTr("CDL 风羽图")
+            contentItem: WindBarbItem {
+                id: cdlBarb
+                readonly property var spec: internals.chartParameters.cdlPlotConfiguration
+                configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
+                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                Connections {
+                    target: internals.device
+                    function onCdlProfileReady(profile) { cdlBarb.appendColumn(profile) }
+                }
+            }
+        }
+    ]
+    connectionSection: PcapCard {
+        device: internals.device
+        settings: root
+        parameters: internals.connectionParameters
+    }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/DAQControl.qml",
-        properties: ({ device: internals.device, acquisition: root }) })
+    acquisitionSection: DAQControl {
+        device: internals.device
+        acquisition: root
+    }
     objectName: "HfnlModule"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle
@@ -30,6 +107,7 @@ DAQModule {
 
     QtObject {
         id: internals
+        readonly property var chartParameters: device.chartParameters()
         readonly property var connectionParameters: device.connectionParameters
         readonly property HfnlDevice device: DeviceQmlFactory.hfnl(root)
     }

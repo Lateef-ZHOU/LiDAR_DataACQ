@@ -36,105 +36,51 @@ inline bool selectTaskCards(QObject *module, const QList<QObject *> &cards)
     return true;
 }
 
-// 包装官邸的实际创建动作计数，验证 provider 排在 consumer 后时也只创建一份计划。
-// 不重建 C++ 模板描述，不给生产组件增加诊断接口。
+// 重排真实任务页的已有分区，验证布局不控制对象创建，预览和运行始终共用唯一计划。
 template<class Check>
-void checkTaskSectionOrder(TaskBase &task, QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
+void checkTaskSectionOrder(QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
 {
-    QQmlComponent counterComponent(&engine);
-    counterComponent.setData(R"(import QtQml
-QtObject {
-    property int plansCreated: 0
-    property int plansDestroyed: 0
-    property int runsCreated: 0
-    property bool runHadPlan: false
-    property int viewsCreated: 0
-    property bool viewHadPlan: false
-})", QUrl());
-    std::unique_ptr<QObject> counters(counterComponent.create());
-    check("task assembly creation counters instantiate", counters != nullptr);
-    if (!counters) return;
-
-    QQmlComponent pageComponent(&engine);
-    pageComponent.setData(R"(import QtQuick
-import Lidar
-ModulePage {
-    id: page
-    required property var sourceModule
-    required property var counters
-    function counted(template, role) {
-        return {
-            source: template.source,
-            planRole: template.planRole || "",
-            create: function(parent, extra) {
-                const item = template.create(parent, extra)
-                if (role === "provider") page.counters.plansCreated += 1
-                else if (role === "consumer") {
-                    page.counters.runsCreated += 1
-                    page.counters.runHadPlan = !!item.plan
-                } else if (role === "view") {
-                    page.counters.viewsCreated += 1
-                    page.counters.viewHadPlan = !!item.plan
-                }
-                return item
-            }
-        }
-    }
-    viewTemplate: counted(sourceModule.viewTemplate, "view")
-    sectionTemplates: sourceModule.sectionTemplates.slice().sort((a, b) => {
-        const rank = entry => entry.planRole === "consumer" ? 0 : entry.planRole === "provider" ? 2 : 1
-        return rank(a) - rank(b)
-    }).map(entry => counted(entry, entry.planRole))
-})", QUrl());
-    std::unique_ptr<QObject> page(pageComponent.createWithInitialProperties({
-        {"logSource", QVariant::fromValue(settings)}, {"sourceModule", QVariant::fromValue(settings)},
-        {"counters", QVariant::fromValue(counters.get())}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Lidar/FixedTaskModule.qml"));
+    std::unique_ptr<QObject> page(component.createWithInitialProperties({{"deviceHub", settings->property("deviceHub")}}));
     auto *root = qobject_cast<QQuickItem *>(page.get());
-    check("task page loads a consumer-first provider-last section list", root != nullptr);
-    if (!root) { qWarning() << pageComponent.errors(); return; }
+    check("real task family page instantiates with its concrete plan", root != nullptr);
+    if (!root) { qWarning() << component.errors(); return; }
     root->setSize(window.contentItem()->size());
     root->setParentItem(window.contentItem());
     QTest::qWait(30);
-    QPointer<QQuickItem> plan, run, preview;
-    QList<QQuickItem *> ordered;
-    for (auto *item : visualItems<QQuickItem>(root))
-        if (item->property("task").value<QObject *>() == &task || item->property("settings").value<QObject *>() == settings)
-        {
-            if (item->property("azimuths").isValid()) plan = item;
-            if (item->property("preview").isValid()) preview = item;
-            if (item->property("title") == QStringLiteral("运行控制")) run = item;
-            if (item->property("title").isValid()) ordered.append(item);
-        }
-    check("late provider creates exactly one plan and one ready consumer",
-          counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1
-          && counters->property("runHadPlan").toBool() && plan && run && preview);
-    check("late provider creates the preview exactly once with its plan already assigned",
-          counters->property("viewsCreated").toInt() == 1 && counters->property("viewHadPlan").toBool());
-    if (!plan || !run || !preview) return;
-    QObject::connect(plan, &QObject::destroyed, counters.get(), [counter = counters.get()] {
-        counter->setProperty("plansDestroyed", counter->property("plansDestroyed").toInt() + 1);
-    });
-    check("reordered preview and run share the sole provider instance",
-          run->property("plan").value<QObject *>() == plan.data()
+    auto *task = root->findChild<TaskBase *>(QString(), Qt::FindDirectChildrenOnly);
+    const auto original = taskModules(root, "sections");
+    check("task family owns four actual business sections", original.size() == 4);
+    if (original.size() != 4) return;
+    QPointer<QObject> plan = root->property("planPage").value<QObject *>(), run = original[3];
+    QPointer<QObject> preview = taskModules(root, "mainPages").front()->property("contentItem").value<QObject *>();
+    check("task preview and run borrow the sole plan object", plan && run && preview
+          && original[1] == plan.data() && run->property("plan").value<QObject *>() == plan.data()
           && preview->property("plan").value<QObject *>() == plan.data());
-    std::sort(ordered.begin(), ordered.end(), [root](auto *a, auto *b) {
-        return a->mapToItem(root, QPointF()).y() < b->mapToItem(root, QPointF()).y();
-    });
-    check("layout follows the submitted order rather than the plan creation dependency",
-          ordered.size() == 4 && ordered[0] == run.data() && ordered[3] == plan.data()
-          && ordered[1]->property("title") == QStringLiteral("任务设置")
-          && ordered[2]->property("title") == QStringLiteral("落盘"));
+    if (!plan || !run || !preview) return;
+    int destroyed = 0;
+    QObject watcher;
+    QObject::connect(plan, &QObject::destroyed, &watcher, [&] { ++destroyed; });
+    QQmlListReference sections(root, "sections");
+    sections.clear();
+    for (int index : {3, 0, 2, 1}) sections.append(original[index]);
+    QTest::qWait(30);
+    check("reordering sections retains every instance and the owned backend", plan && run && preview
+          && root->findChild<TaskBase *>(QString(), Qt::FindDirectChildrenOnly) == task && destroyed == 0);
+    if (!plan || !run || !preview) return;
+    const auto ordered = taskModules(root, "sections");
+    auto *first = qobject_cast<QQuickItem *>(ordered.front());
+    auto *last = qobject_cast<QQuickItem *>(ordered.back());
+    check("layout places run before the plan without dependency roles", ordered.front() == run.data()
+          && ordered.back() == plan.data() && first->mapToItem(root, QPointF()).y() < last->mapToItem(root, QPointF()).y());
     QMetaObject::invokeMethod(plan.data(), "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 23.0));
-    check("editing the reordered plan updates the actual preview and the run input",
+    check("edited plan updates preview and run without reconstruction",
           preview->property("preview").value<QJSValue>().toVariant().toMap()["rows"].toList().value(0)
               .toMap()["worldAz"] == QStringLiteral("23.00°")
-          && run->property("plan").value<QObject *>()->property("azimuths").value<QList<double>>().value(0) == 23.0
-          && counters->property("plansCreated").toInt() == 1 && counters->property("runsCreated").toInt() == 1
-          && counters->property("viewsCreated").toInt() == 1);
+          && run->property("plan").value<QObject *>() == plan.data() && destroyed == 0);
     page.reset();
     QCoreApplication::processEvents();
-    check("destroying the assembled page releases plan preview and run exactly once",
-          plan.isNull() && preview.isNull() && run.isNull() && counters->property("plansDestroyed").toInt() == 1);
+    check("destroying the task page releases all its objects exactly once", !plan && !preview && !run && destroyed == 1);
 }
 
 // 在小型 QML 所有权树中实际删除模块，覆盖不同于固定声明顺序的退场。
@@ -202,6 +148,24 @@ QtObject {
         check("wrong task factory result is rejected by the concrete QML property",
               (!rejected || !rejected->property("backend").value<QObject *>())
               && (!warnings.isEmpty() || component.isError()));
+    }
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import Lidar
+TaskModule {
+    deviceHub: QtObject { readonly property list<QtObject> devices: [] }
+    settingsParameters: ({accumDefault: 10, settleDefault: 2, saveDirDefault: "file:///C:/"})
+})", QUrl());
+        std::unique_ptr<QObject> missing(component.isError() ? nullptr : component.create());
+        check("task family rejects a missing required plan page", !missing && component.isError());
+    }
+    {
+        QQmlComponent component(&engine);
+        component.setData("import Lidar\nDeviceModule {}", QUrl());
+        std::unique_ptr<QObject> empty(component.create());
+        check("device family allows concrete content to be supplied later", empty
+              && taskModules(empty.get(), "mainPages").isEmpty() && taskModules(empty.get(), "sections").isEmpty());
     }
     check("task factory no longer exposes describe", TaskQmlFactory::staticMetaObject.indexOfMethod("describe(QObject*)") < 0);
     engine.setOutputWarningsToStandardError(outputWarnings);
@@ -350,7 +314,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         auto *module = entries.at(i);
         modules.append(module);
         QVariantMap row;
-        for (const char *name : {"name", "subtitle", "kind", "mainMinWidth", "mainMargin", "viewTemplate", "sectionTemplates"})
+        for (const char *name : {"name", "subtitle", "kind", "mainMinWidth", "mainMargin"})
         {
             auto value = module->property(name);
             if (value.metaType() == QMetaType::fromType<QJSValue>()) value = value.value<QJSValue>().toVariant();
@@ -363,8 +327,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               module->metaObject()->indexOfProperty("backend") == -1
               && module->metaObject()->indexOfProperty("device") == -1
               && module->metaObject()->indexOfProperty("task") == -1
-              && module->property("logSource").value<QObject *>() == module);
-        check("public view descriptor contains no backend parameter map", !row["viewTemplate"].toMap().contains("properties"));
+              && module->metaObject()->indexOfProperty("logSource") == -1);
+        check("page exposes native items instead of template descriptors", module->metaObject()->indexOfProperty("viewTemplate") == -1
+              && module->metaObject()->indexOfProperty("sectionTemplates") == -1);
     }
     check("workbench has seven devices and three tasks", pages.size() == 10);
     check("workbench exposes no status table refresh or current-page interface",
@@ -375,7 +340,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
           && workbench.metaObject()->indexOfMethod("refresh()") == -1
           && window.property("currentPage").toInt() == 0);
     if (pages.size() != 10) return;
-    // 顶层只转交完整模板；所有固定绘图参数在官邸生成，不再作为设备属性公开。
+    // 顶层只摆放页面实例；型号在自己的 QML 末端连接后端与图窗。
     const auto angleItems = visualItems<AngleChartItem>(window.contentItem());
     const auto templateItems = visualItems<QQuickItem>(window.contentItem());
     std::array<QPointer<QQuickItem>, 10> pageRoots{}, mainViews{};
@@ -384,13 +349,13 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = pages[i].toMap();
         auto *source = row["logSource"].value<QObject *>();
         check("page entries contain flat label and view parameters without a page address or props envelope",
-              row.size() == 9 && !row.contains("page") && !row.contains("props")
+              row.size() == 7 && !row.contains("page") && !row.contains("props")
               && !row.contains("device") && !row.contains("charts")
               && row["mainMinWidth"].toInt() == (i < 7 ? 480 : 560)
               && row["mainMargin"].toInt() == (i < 7 ? 0 : 12));
         for (auto *candidate : templateItems)
             if (candidate->property("minimumPageWidth").isValid()
-                && candidate->property("logSource").value<QObject *>() == source)
+                && candidate == source)
                 pageRoots[i] = candidate;
         if (auto *root = pageRoots[i].data())
         {
@@ -400,9 +365,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             int viewCount = 0, logCount = 0;
             for (auto *candidate : visualItems<QQuickItem>(root))
             {
-                if (candidate->property("source").toUrl() == row["viewTemplate"].toMap()["source"].toUrl())
-                    if (auto *view = qobject_cast<QQuickItem *>(candidate->property("item").value<QObject *>()))
-                    { mainViews[i] = view; ++viewCount; }
+                if (QByteArray(candidate->metaObject()->className()).startsWith("TabPane"))
+                    { mainViews[i] = candidate; ++viewCount; }
                 if (candidate->property("title") == QStringLiteral("日志")
                     && candidate->property("logSource").value<QObject *>() == source) ++logCount;
             }
@@ -422,7 +386,6 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 7; ++i)
     {
         const auto row = pages[i].toMap();
-        const auto submitted = row["viewTemplate"].toMap();
         auto *device = modules[i]->findChild<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly);
         if (!device) { check("device template has a live owner", false); continue; }
         const auto chart = ProbeViews::charts(*device);
@@ -528,7 +491,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("module log is displayed once by its inherited common page", displayed == 1);
 
         check("QML module owns exactly one device and retains the concrete chart specification",
-              device->parent() == modules[i] && submitted["source"].toUrl() == chart.source
+              device->parent() == modules[i] && !taskModules(modules[i], "mainPages").isEmpty()
               && chart.properties["device"].value<QObject *>() == device);
         check("device page subscribes to the QML public log signal", row["logSource"].value<QObject *>() == modules[i]);
         bool readOnlyStatus = row["statusSource"].value<QObject *>() == modules[i];
@@ -546,12 +509,12 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             noReadback = noReadback && device->metaObject()->indexOfProperty(name) == -1;
         check("device no longer exposes chart-configuration readback properties", noReadback);
         const auto sections = ProbeViews::sections(*device);
-        const auto submittedSections = row["sectionTemplates"].toList();
+        const auto submittedSections = taskModules(modules[i], "sections");
         bool sectionsMatch = sections.size() == submittedSections.size();
         for (int j = 0; sectionsMatch && j < sections.size(); ++j)
-            sectionsMatch = submittedSections[j].toMap()["source"].toUrl() == sections[j].source
-                && !submittedSections[j].toMap().contains("properties");
-        check("module exposes ordered creation actions without owner pointers", sectionsMatch);
+            sectionsMatch = QByteArray(submittedSections[j]->metaObject()->className()).startsWith(
+                sections[j].source.fileName().chopped(4).toUtf8());
+        check("device family arranges concrete section instances in the original order", sectionsMatch);
         if (i == 1 || (i >= 3 && i <= 5))
         {
             auto *settings = modules[i];
@@ -630,7 +593,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = pages[7 + i].toMap();
         tasks[i] = modules[7 + i]->findChild<TaskBase *>(QString(), Qt::FindDirectChildrenOnly);
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && row["viewTemplate"].toMap()["source"].toUrl() == QUrl("qrc:/qt/qml/Lidar/TaskPlanView.qml")
+              && tasks[i] && taskModules(modules[7 + i], "mainPages").size() == 1
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
         check("task backend is owned uniquely by its QML entry", tasks[i]->parent() == modules[7 + i]
@@ -659,30 +622,21 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               taskModules(modules[7 + i], "pickedCards").isEmpty()
               && modules[7 + i]->property("accumMin").toInt() == lower
               && modules[7 + i]->property("accumMax").toInt() == upper);
-        check("task QML supplies four business templates to the assembly page",
-              row["sectionTemplates"].toList().size() == 4
-              && row.contains("logSource") && row.contains("viewTemplate"));
-        const auto sections = row["sectionTemplates"].toList();
-        check("task QML supplies exactly one plan provider and one consumer",
-              std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
-                  return section.toMap()["planRole"] == "provider";
-              }) == 1
-              && std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
-                  return section.toMap()["planRole"] == "consumer";
-              }) == 1);
+        const auto sections = taskModules(modules[7 + i], "sections");
+        check("task family supplies four actual business sections", sections.size() == 4);
         const QStringList planTypes{"FixedTaskPlan", "CycleTaskPlan", "SnakeTaskPlan"};
         const QStringList sectionTypes{"TaskSelectionSection", planTypes[i], "TaskSaveSection", "TaskRunSection"};
         bool layoutMatches = sections.size() == sectionTypes.size();
         for (qsizetype j = 0; j < sections.size() && j < sectionTypes.size(); ++j)
-            layoutMatches = layoutMatches && sections[j].toMap()["source"].toUrl()
-                == QUrl("qrc:/qt/qml/Lidar/" + sectionTypes[j] + ".qml");
-        check("task QML retains its own plan page and the existing section order", layoutMatches);
-        check("task public descriptors expose no backend parameter map or plan cache",
-              !row["viewTemplate"].toMap().contains("properties")
-              && std::all_of(sections.cbegin(), sections.cend(), [](const auto &section) {
-                  const auto descriptor = section.toMap();
-                  return !descriptor.contains("properties") && !descriptor.contains("plan");
-              }));
+            layoutMatches = layoutMatches && QByteArray(sections[j]->metaObject()->className()).startsWith(sectionTypes[j].toUtf8());
+        check("task retains its own plan and family section order", layoutMatches);
+        check("task plan contract is a single owned section instance", sections.size() == 4
+              && modules[7 + i]->property("planPage").value<QObject *>() == sections[1]
+              && sections[3]->property("plan").value<QObject *>() == sections[1]);
+        bool hasTaskFamily = false;
+        for (auto *meta = modules[7 + i]->metaObject(); meta; meta = meta->superClass())
+            hasTaskFamily = hasTaskFamily || QByteArray(meta->className()).startsWith("TaskModule");
+        check("concrete task page inherits its QML task family", hasTaskFamily);
         const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
         check("task kind is constant and old selector API is absent", property.isConstant() && !property.isWritable()
               && tasks[i]->metaObject()->indexOfProperty("shape") == -1
@@ -715,7 +669,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("task input belongs to its page engine", pageEngine != nullptr);
     if (pageEngine)
     {
-        checkTaskSectionOrder(*tasks[0], modules[7], *pageEngine, window, check);
+        checkTaskSectionOrder(modules[7], *pageEngine, window, check);
         checkModuleOwnership(*pageEngine, check);
     }
     const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
@@ -879,6 +833,47 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && qAbs(view->width() - (root->width() - 401 - 2 * margin)) < 0.01
               && qAbs(view->height() - (root->height() - 2 * margin)) < 0.01
               && root->property("minimumPageWidth").toInt() == (i < 7 ? 881 : 961));
+        const auto content = taskModules(modules[i], "mainPages");
+        const std::array<int, 10> counts{1, 1, 1, 6, 3, 3, 4, 1, 1, 1};
+        QObject *subTabs = nullptr;
+        for (auto *child : visualItems<QQuickItem>(view))
+            if (child->inherits("QQuickTabBar")) { subTabs = child; break; }
+        check("common child tab container has every model's resident page", content.size() == counts[i]
+              && subTabs && subTabs->property("visible").toBool() == (counts[i] > 1));
+        QQuickItem *log = nullptr;
+        for (auto *child : visualItems<QQuickItem>(root))
+            if (child->property("title") == QStringLiteral("日志")
+                && child->property("logSource").value<QObject *>() == modules[i]) log = child;
+        bool logLast = log != nullptr;
+        for (auto *section : taskModules(modules[i], "sections")) {
+            auto *item = qobject_cast<QQuickItem *>(section);
+            logLast = logLast && item && item->mapToItem(root, QPointF(0, item->height())).y()
+                <= log->mapToItem(root, QPointF()).y() + 0.1;
+        }
+        check("the inherited log follows every business section", logLast);
+        if (i >= 3 && i <= 6 && subTabs) {
+            auto *device = modules[i]->findChild<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly);
+            const int spectra = i == 3 ? 2 : 1;
+            for (int channel = 0; channel < spectra; ++channel) {
+                auto *tab = qobject_cast<QQuickItem *>(content[channel]);
+                const auto controllers = visualItems<QQuickItem>(tab, "surfaceController");
+                check("native page contains one production spectrum controller", controllers.size() == 1);
+                if (controllers.size() != 1) continue;
+                SurfaceTestAccess chart(controllers.front());
+                const char *signal = i == 3 ? (channel == 0 ? "homSpecReady" : "cdlSpecReady") : "specReady";
+                const QVector<double> input{0.25, 42.5, 0.75};
+                subTabs->setProperty("currentIndex", counts[i] - 1);
+                QTest::qWait(30);
+                const auto revision = chart.preparedCount();
+                check("hidden native tab receives the actual backend signal without preparing", QMetaObject::invokeMethod(
+                      device, signal, Q_ARG(QVector<double>, input)) && chart.raw() == input && chart.preparedCount() == revision);
+                subTabs->setProperty("currentIndex", channel);
+                check("native tab restore presents its latest input once", QTest::qWaitFor([&] {
+                    return chart.latestIsPresented();
+                }, 5000) && chart.preparedCount() == revision + 1);
+            }
+            subTabs->setProperty("currentIndex", 0);
+        }
         if (i == 5 || i == 6)
             check("DAQ family page screenshot saved",
                   window.grabWindow().save(output.filePath(QString("device-%1.png").arg(i))));

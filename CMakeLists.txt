@@ -60,10 +60,10 @@ find_package(OpenMP REQUIRED)
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
 #     Task/       任务族基、三个独立编排、计划输入与预览
-#     UI/         QmlTemplate.js（官邸内部创建参数封装为创建动作）
+#     UI/         公共控件、绘图与页面布局
 #       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
 #       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
-#       Page/ 公共页面布局、侧栏和日志，供模块继承
+#       Page/ ModulePage / TabPane、侧栏和日志，供业务页面继承
 #       Workbench/ 工作台标签与模块页面摆放
 #   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
@@ -83,7 +83,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
 # **一个扁平模块，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名是全局的，同名会撞车；
 # 用前缀换取「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
 # **资源路径压平**：给每份 .qml 设别名 = 裸文件名，于是不管源码住哪个夹，资源里都在 qrc:/qt/qml/Lidar/ 这一层——
-# 官邸那几份由 Loader 按 URL 加载（qrc:/qt/qml/Lidar/XxxYyy.qml），公共件按类型名直接用，叶子壳（IntField 用
+# 官邸直接声明图窗与分区实例，公共页只摆放；公共件按类型名使用，叶子壳（IntField 用
 # ValueField 之类）靠同目录隐式导入、不必 import Lidar。
 foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)

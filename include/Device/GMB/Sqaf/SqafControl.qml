@@ -13,7 +13,8 @@ import QtQuick.Layouts
 Section {
     id: root
     required property SqafDevice device
-    required property SqafModule settings
+    // 表单由官邸持有；控件不反向依赖包含自己的具体页面类型。
+    required property var settings
     required property var parameters
     title: qsTr("设备控制")
 

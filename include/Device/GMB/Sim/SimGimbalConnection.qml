@@ -7,7 +7,8 @@ import QtQuick.Layouts
 Section {
     id: root
     required property SimGimbalDevice device
-    required property SimGimbalModule settings
+    // 表单由官邸持有；控件不反向依赖包含自己的具体页面类型。
+    required property var settings
     title: qsTr("设备连接")
 
     Label {

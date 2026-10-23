@@ -19,9 +19,9 @@ inline Template charts(DeviceBase &device)
 {
     QString view;
     if (dynamic_cast<GMBDeviceBase *>(&device)) view = "GimbalCharts";
-    else if (dynamic_cast<HfnlDevice *>(&device)) view = "HfnlCharts";
-    else if (dynamic_cast<SimCardDevice *>(&device)) view = "SimCardCharts";
-    else view = "LidarQCharts";
+    else if (dynamic_cast<HfnlDevice *>(&device)) view = "ProbeHfnlCharts";
+    else if (dynamic_cast<SimCardDevice *>(&device)) view = "ProbeSimCardCharts";
+    else view = "ProbeLidarQCharts";
     auto parameters = device.chartParameters();
     parameters.insert("device", QVariant::fromValue(static_cast<QObject *>(&device)));
     return {QUrl("qrc:/qt/qml/Lidar/" + view + ".qml"), parameters};

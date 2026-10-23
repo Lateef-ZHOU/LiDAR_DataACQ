@@ -18,7 +18,7 @@ foreach(view IN LISTS VIEWS)
 endforeach()
 set_source_files_properties("${REPO}/include/UI/Controls/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_executable(sim_surface_probe probe.cpp ${HEADERS})
-qt_add_qml_module(sim_surface_probe URI Lidar VERSION 1.0 RESOURCE_PREFIX /qt/qml NO_CACHEGEN QML_FILES Probe.qml ${VIEWS})
+qt_add_qml_module(sim_surface_probe URI Lidar VERSION 1.0 RESOURCE_PREFIX /qt/qml NO_CACHEGEN QML_FILES Probe.qml ProbeHfnlCharts.qml ProbeLidarQCharts.qml ProbeSimCardCharts.qml ${VIEWS})
 qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/UI/Controls"
     FILES "${REPO}/include/UI/Controls/qtquickcontrols2.conf")
 qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/UI/Chart/Surface/shaders"

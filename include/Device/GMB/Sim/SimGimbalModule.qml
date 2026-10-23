@@ -1,20 +1,36 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
+import QtQuick.Controls
 
-// 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
+// 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
 GMBModule {
     id: root
     property real panSpeed: internals.controlParameters.panSpeedDefault
     property real tiltSpeed: internals.controlParameters.tiltSpeedDefault
-    viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalCharts.qml",
-        properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
-    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalConnection.qml",
-        properties: ({ device: internals.device, settings: root }) })
-    positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
-        properties: Object.assign({ device: internals.device, settings: root }, internals.device.positioningParameters()) })
-    modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalControl.qml",
-        properties: ({ device: internals.device, settings: root, parameters: internals.controlParameters }) })
+    mainPages: [Page {
+        title: qsTr("角度")
+        contentItem: GimbalCharts {
+            device: internals.device
+            configuration: internals.device.chartParameters().configuration
+        }
+    }]
+    connectionSection: SimGimbalConnection {
+        device: internals.device
+        settings: root
+    }
+    positioningSection: GimbalSection {
+        device: internals.device
+        settings: root
+        panMin: internals.positioningParameters.panMin
+        panMax: internals.positioningParameters.panMax
+        tiltMin: internals.positioningParameters.tiltMin
+        tiltMax: internals.positioningParameters.tiltMax
+    }
+    modelControlSection: SimGimbalControl {
+        device: internals.device
+        settings: root
+        parameters: internals.controlParameters
+    }
     objectName: "SimGimbalModule"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle
@@ -43,6 +59,7 @@ GMBModule {
 
     QtObject {
         id: internals
+        readonly property var positioningParameters: device.positioningParameters()
         readonly property SimGimbalDevice device: DeviceQmlFactory.simGimbal(root)
         readonly property var controlParameters: device.controlParameters()
     }

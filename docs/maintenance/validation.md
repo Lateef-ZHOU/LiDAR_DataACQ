@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-23：原生页面继承与末端业务组合（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-native-page-hierarchy/`。
+
+- ModulePage 统一左侧 TabPane、右侧收缩栏与末尾日志，直接接原生 Page/Section 实例；DeviceModule 只保留设备身份，GMB/DAQ 组织公共控制位置，具体内容由官邸确定。新增 TaskModule 提供公共草稿、设备选取、落盘与运行分区；三个官邸各自创建唯一 planPage，预览和运行直接引用它。末端仍通过内部精确类型只读属性拥有唯一 C++ 子对象，工厂只负责创建与所有权。
+- 删除生产 QmlTemplate.js、图窗模板包装、ChartTabs、viewTemplate/sectionTemplates 及 provider/consumer 装配。独立绘图探针用测试目录中的 Probe*Charts 接外部设备，并复用生产 TabPane；生产官邸另行直接验证。source-audit.json 确认全部生产 C++ 逻辑、三个计划页及协程未变，QuickChartItem 仅更新宿主名称注释。布局尺寸、页面常驻、后端 retiring 和预析构链保持。
+- Release /W4 完整重建零警告、零错误（build-final.txt）；收尾注释整理后的增量构建及 8 秒离屏记录见 build-last.txt、smoke.err.txt。69 个生产单头 /W3 零诊断（headers.txt）；CMake 参数 qmllint 零警告、零错误，仅三个计划页既有 unused-imports Info（qmllint-final.txt）。离屏 stderr 与原基线一致，SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- Direct3D11 最终 **766/766**。online-final/stderr.log 除故意漏传 planPage 的负向创建触发一条 Qt 空委托连接提示外，其余均为 PASS；该创建按 required 约束失败，正常页面和离屏冒烟无此提示。验证空设备基页允许创建、任务缺少 required planPage 拒收、精确后端及唯一所有权、实际分区与子标签数量、日志最后、原生分区重排不重建计划和后端、编辑后预览与运行共用一份计划、销毁完整释放。五个真实谱信号覆盖 HOM/CDL 及其余采集卡，检查隐藏收报与恢复一次显示；原有真实控件、三任务启停、设备退场、历史查询及绘图回归通过。已检查实际设备页与任务页截图。
+- device-lifecycle 重新配置后 /W4 /WX 构建通过；生命周期测试 31.25 秒、任务序列测试 55.52 秒，均通过。既有取消、重试、消费和生命周期断言未改。未连接真实硬件，未重复未改动的协议负向编译及独立文件格式专项。
+- 初次链接因旧主程序占用而失败，正常关闭后通过。原生声明暴露五个型号表单反向依赖宿主具体 QML 类型的循环，改为借用 settings 对象后消除；后端精确类型、工厂及 Hub 族约束保持。首次在线运行在绘图压力段失败后提前退出，原因未确定；同一可执行文件第二次完整通过，之后补充真实页面接线检查的最终版本再次通过，未修改绘图算法或放宽压力断言。失败证据保留在 online/，不将其解释成已查明的环境问题。旧引用检索与 git diff --check 通过，汇总见 result.json。
+
 ## 2026-10-23：Task 装配归 QML 官邸（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-task-qml-assembly/`。

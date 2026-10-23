@@ -44,7 +44,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 ## 设备、设置与界面
 
-2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、provider/consumer 唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
+2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
 
 2026-10-23 用户定：四台网口设备的表单仅由各自 QML 官邸持有，PcapCard 通过创建参数编辑该份状态，C++ connectionParameters 只提供选项、边界和初值。枚举缓存与下标转换同源，连接时显式传入并校验全部输入后才构造 PcapParams；读取超时和内核缓冲仍直接取设备族常量，不经 QML。删除 PcapNetworkCard 与信号中转，open 返回提交结果，close 直接调用。失败由检查层报告，QML 仅在接受时记“连接请求已提交”，实际连通仍由 Handle 报告。表单是下一次显式连接的草稿，编辑时不验占用、不影响运行连接，不做连接完成后的再次同步。Handle 保留接受的重连种子，PcapConn 保留当前只读参数及 ARP 学习态；不合并有不同寿命的快照，不把学习值写回界面或种子。同参运行或重连间隙拒收保持原行为，补齐拒收日志。
 
@@ -60,11 +60,11 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 在具体型号构造体直接连接 worker。单卡累积时间、目录 url 与保存开关统一由 DAQModule.qml 持有，DAQControl 只编辑官邸这份状态并记录设置日志。启动时显式传入全部参数，C++ 仅在实际保存边界校验 URL 并转换 QDir，协程按值持有本轮快照；国耀手动下发统一为 sendParams(accumSec)，显式传秒数；末端同名 Qt 槽调用父层，仍复用原协议钳制与发送路径，不保留旧 onSendParams 别名。范围、默认值和初始目录只作为创建值提供，不回存 C++。任务设置随后按本节最新裁定迁入各自 QML 官邸。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
 
-2026-10-23 用户定：设备由各自 QML 官邸拥有，QMLDeviceHub 管理模块清单；无状态工厂只负责创建 final C++ 子对象，不再充当 C++ Hub。顶层只见模块、状态、日志和界面创建动作，不能通过公开属性取得内部 backend 或含设备指针的参数包。任务选取、整项任务发起经过 QML 官邸；协程内部仍直接使用设备族和 Collector/begin，不把每次提交再绕回 QML。预览也通过 QML 云台接口，安装姿态通知仍携完整值。QObject 反射不构成安全隔离，此约束针对生产源码和公开接口。
+2026-10-23 用户定：设备由各自 QML 官邸拥有，QMLDeviceHub 管理模块清单；无状态工厂只负责创建 final C++ 子对象，不再充当 C++ Hub。顶层只见页面、名称与状态，不能通过公开属性取得内部 backend 或含设备指针的参数包。任务选取、整项任务发起经过 QML 官邸；协程内部仍直接使用设备族和 Collector/begin，不把每次提交再绕回 QML。预览也通过 QML 云台接口，安装姿态通知仍携完整值。QObject 反射不构成安全隔离，此约束针对生产源码和公开接口。
 
-2026-10-23 后续用户定：QML 采用 DeviceModule → GMBModule/DAQModule → 具体官邸三级，共用 ModulePage、Rail 与 LogSection 归 UI/Page。基类负责布局、日志和共同分区，族层增加定位/采集控制，末端选具体图窗、连接和型号控制。末端内部 id 对象以只读具体型号属性拥有唯一 C++ 后端；工厂返回精确类型，创建时约束 C++ 设备族，Hub 接入时约束 QML 设备族，不向根属性借出后端。C++ 仅交固定参数值，不再提供设备模板地址或 describe 参数包。
+2026-10-23 用户定：QML 与 C++ 各自分层，仅在具体官邸处连接。ModulePage 统一持有左侧 TabPane、右侧收缩栏与末尾日志，接收原生 list<Page> / list<Section> 实例，只调整可视父项，不改变 QObject 所有权；不认识业务字段或计划角色。DeviceModule 只定义设备身份，不强制图窗与连接内容；GMB/DAQ 族组织公共控制位置，具体内容允许留到官邸确定。TaskModule 提供设备选取、落盘、运行控制、每实例独立的设置与退场清理，required Section planPage 由三个官邸各自创建；预览和运行直接引用同一个计划对象。删除生产 QmlTemplate.js、viewTemplate/sectionTemplates 与 provider/consumer 装配；不保留备用入口。末端内部以只读精确类型属性拥有唯一 final C++ 后端，根属性不借出，工厂只处理 Qt 创建和 QObject 所有权。三个计划输入页及 C++ 独立协程保持。
 
-型号配置只保留事实来源；chartParameters/positioningParameters 按需生成值，不缓存另一份。模板创建参数留在官邸闭包内，由继承的 ModulePage 装配；顶层只摆现成页面。任务只改为继承同一公共页，provider/consumer 与唯一计划规则保持。状态只读绑定；日志允许在官邸边界转发一次，时间与历史仅归基类中的 LogSection。销毁沿既有 retiring 约束，不增加动态 Tab、预析构状态或退出排空。
+布局保持设备 480/0、任务 560/12、侧栏 400 和分隔线 1；单个子页隐藏标签栏，多页显示标签，全部常驻。公共页只声明一次 logMessage，末端转交后端日志一次，时间和最近 50 条只归 LogSection。QML 没有 C++ protected，日志入口和内部后端的访问边界靠源码约定，不宣称反射隔离。原生静态装配要求依赖单向：型号控制/连接分区的 settings 借用表单对象，不再声明包含自身的具体 Module 类型，避免循环类型；七个后端的精确类型属性、工厂约束和 Hub 族类型检查保留。型号参数只作创建输入，表单只有一份可编辑状态。页面关闭沿既有 retiring 与预析构链释放后端；本轮不增加动态 Tab、关停状态或退出排空。
 
 2026-10-23 用户定：云台行程范围归型号常量，官邸随定位/控制分区模板按值交入 QML，族层不重复持有范围、getter 或构造参数。族层只组织分区顺序。任务预览经只读 withinTravel(pan, tilt) 复用与协程造 Collector、官邸手动发令相同的型号判据，不造 Collector、不发令或记日志；生产 Collector 的请求仍在协程内，不向 QML 暴露工厂。输入框约束用于交互，不能替代创建 Collector 和发令前的检查；不为四个 double 增加保活对象。
 
@@ -111,11 +111,11 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 ## QML 编写
 
-2026-10-21 统一页面，2026-10-23 后续裁定：公共页更名 ModulePage 并移入 UI/Page，由各设备/任务 QML 继承。窗口 Repeater 只接纳现有页面，不再另建公共页或 Loader；页面常驻，布局仍为设备 480/0、任务 560/12。pages 只存 QML 模块，状态直接绑定，无 C++ pages/statuses/refresh/devices 缓存，currentPage 仅在窗口。设备状态属性共用 statusChanged，任务排队收尾保持。计划只使用 provider/consumer，主区与运行区共享唯一 plan，三个计划输入页与独立协程保持。
+2026-10-21 统一页面，2026-10-23 后续裁定：公共页更名 ModulePage 并移入 UI/Page，由各设备/任务 QML 继承。窗口 Repeater 只接纳现有页面，不再另建公共页或 Loader；页面常驻，布局仍为设备 480/0、任务 560/12。pages 只存 QML 模块，状态直接绑定，无 C++ pages/statuses/refresh/devices 缓存，currentPage 仅在窗口。设备状态属性共用 statusChanged，任务排队收尾保持。计划由具体任务页面创建，主区与运行区共享唯一 plan，三个计划输入页与独立协程保持。
 
-2026-10-23 UI 目录边界：UI/Controls 提供基础控件与收缩分区，UI/Chart 提供绘图，UI/Page 提供 ModulePage/Rail/LogSection 的公共布局与日志，UI/Workbench 只管窗口、标签及模块摆放。官邸继承公共页而不重复侧栏和日志；业务分区仍留在 Device/Task，设备选取、保存、运行和启动参数组装仍由 Task 负责。QML 继续采用单一 Lidar 模块和压平资源地址，不宣称目录是运行时私有隔离。
+2026-10-23 UI 目录边界：UI/Controls 提供基础控件与收缩分区，UI/Chart 提供绘图，UI/Page 提供 ModulePage/TabPane/Rail/LogSection 的公共布局与日志，UI/Workbench 只管窗口、标签及模块摆放。官邸继承公共页而不重复侧栏和日志；业务分区仍留在 Device/Task，设备选取、保存、运行和启动参数组装仍由 Task 负责。QML 继续采用单一 Lidar 模块和压平资源地址，不宣称目录是运行时私有隔离。
 
-2026-10-23 用户定：Task 主区、分区顺序、具体计划页和路径样式直接由三个 QML 官邸声明，经 QmlTemplate.js 封装创建动作交 ModulePage；不新增装配层。删除 C++ viewTemplate/sectionTemplates/planTemplate 与 TaskQmlFactory.describe。工厂仅创建精确 final 任务类型，显式接收 QObject 所有者；三个官邸内部以具体类型的只读属性独持后端，根属性不借出。C++ 保留名称、束数、设置边界与初值，通过只读属性提供，运行及登记职责不变。provider/consumer 仍仅两种角色，ModulePage 创建唯一 plan 供预览和运行共用；三个计划页和独立协程不变。生产 UI/QmlTemplate.h 已无调用者并删除，组件探针所需描述仅留在探针自身。
+TaskModule 只组织任务公共业务；具体计划页及预览样式由官邸决定，运行命令在末端与具体 C++ 任务连接。必填计划是创建约束，不能将 QML required 解释为 C++ 纯虚或非空指针保证。不得为了两套层级形似而添加空的 C++ 适配层；页面对业务使用组合持有，不跨语言多重继承。
 
 2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。2026-10-23 已改为主线程定时取历史、后台独立合成，不采用阻塞采样；累积所需的探测器参数仍按值保留。
 
