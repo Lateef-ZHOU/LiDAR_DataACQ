@@ -328,7 +328,7 @@ public:
 protected:
     void PreDestruction() noexcept override
     {
-        stopReceiving();
+        handle_.stop();
         // 此刻仍在末端析构函数体内，派生成员与虚派发均在；DAQ 的处理线程也已退出。
         Q_EMIT retiring();
         // 借用者先撤销，再收本地等待；收包已停，不再生成或发送协议停机命令。
@@ -339,15 +339,6 @@ protected:
     // 设备各层直接发射同一个 Handle 信号，不回流到 Device。
     // Handle 对象仍属于主线程；从收包线程发射时，由 QML 将处理投递回主线程。
     [[nodiscard]] const HandleT &logSource() const noexcept { return handle_; }
-
-private:
-    // [主] 本层拥有 Handle：只在本层预析构关闭并等待，不向派生层借出重复关停入口。
-    void stopReceiving() noexcept
-    {
-        if (QThread::currentThread() != this->thread())
-            qFatal("Device pre-destruction must run on its owning thread");
-        handle_.stop();
-    }
 
 private:
     // ── State：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。

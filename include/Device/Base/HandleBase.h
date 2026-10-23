@@ -112,13 +112,17 @@ public:
         return true;
     }
 
-    // [主] 断开：停机票（叫醒重连间隙）+ 促断（promote 原物转交，判空归原语：空 = 未连接
+    // [所属线程] 唯一同步关闭入口；调用约束、唤醒、促断及等待均由线程源负责。
+    // 返回时收包回调与线程均已退出；上层此后才能清理回调依赖。
+    // 停机票（叫醒重连间隙）+ 促断（promote 原物转交，判空归原语：空 = 未连接
     // no-op）+ join + 尾闾清票（放票的只有本函数，线程已死无并发验票——自放自清，票账
     // 离开本函数恒为零）。幂等。
     void stop() noexcept
     {
         if (QThread::currentThread() == this)
             qFatal("Handle cannot wait for its own receive callback");
+        if (QThread::currentThread() != thread())
+            qFatal("Handle stop must run on its owning thread");
         if (!isRunning())
         {
             if (!wait())
@@ -238,7 +242,8 @@ private:
     // C 回调族（pcap_loop / SerialConn::loop 只吃字节-only 回调）在实现里绑 feed 桥补齐
     // conn。返回 true = 促断退出（clean，不重连——connBreak 外断归此）、false = I/O 错（断线，走重连）。[worker]
     [[nodiscard]] virtual bool connLoop(std::shared_ptr<ConnT> conn, Sink sink) = 0;
-    // 打断 connLoop（判空归此——空 = 未连接 no-op；打给未跑的句柄须安全）。[任意线程]
+    // [所属线程，由 stop 调用] 打断 connLoop，并撤销本层待处理请求。
+    // 句柄可为空；未建连及重连间隙也须安全，具体实现可清理所属线程的定时器。
     virtual void connBreak(std::shared_ptr<ConnT> h) const = 0;
     // 原始发送（判空归此——空 = 未连接，喊话 + 返 false；与 connLoop 的并发安全由具体
     // 协议自证）。[任意线程]

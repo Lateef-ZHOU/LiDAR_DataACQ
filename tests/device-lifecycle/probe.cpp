@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -11,6 +13,7 @@
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QSemaphore>
+#include <QProcess>
 #include <QtTest/QSignalSpy>
 #include <QThread>
 #include <QQmlEngine>
@@ -350,6 +353,51 @@ private:
     std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
     const std::shared_ptr<WorkerState> state_;
 };
+
+// 独立 Handle 无 Device 包装，也必须在 stop 返回前等回调退出，并允许随后重连。
+void handleShutdown()
+{
+    std::shared_ptr<ProbeState> state;
+    ProbeHandle handle([&](const QByteArray &, RxTime) {
+        ++state->active;
+        state->entered.release();
+        acquire(state->allowCallback);
+        ++state->callbacks;
+        --state->active;
+    });
+    handle.stop();
+    for (int i = 0; i < 3; ++i)
+    {
+        state = std::make_shared<ProbeState>();
+        require(handle.start({state}), "standalone Handle start failed");
+        acquire(state->entered);
+        std::jthread release([current = state] {
+            acquire(current->breaking);
+            require(current->active == 1, "Handle stop did not interrupt active callback");
+            current->allowCallback.release();
+        });
+        handle.stop();
+        release.join();
+        require(!handle.isRunning() && !handle.isOpen() && state->active == 0 && state->callbacks == 1,
+                "Handle stop returned before callback and connection exited");
+        handle.stop();
+    }
+}
+
+// 独立子进程验证错误调用在源头被拒绝，避免 fatal 终止正常生命周期回归。
+void handleStopConstraints()
+{
+    const auto reject = [](const QString &mode, const QByteArray &message) {
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {mode});
+        require(child.waitForFinished(5000), "Handle stop constraint probe timed out");
+        require(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 86
+                    && child.readAllStandardError().trimmed() == message,
+                "Handle did not reject invalid stop at its own boundary");
+    };
+    reject("--reject-foreign-stop", "Handle stop must run on its owning thread");
+    reject("--reject-self-stop", "Handle cannot wait for its own receive callback");
+}
 
 void callbackShutdown(bool throughBase)
 {
@@ -1508,6 +1556,31 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--reject-foreign-stop") || app.arguments().contains("--reject-self-stop"))
+    {
+        qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &message) {
+            if (type == QtFatalMsg)
+            {
+                std::fprintf(stderr, "%s\n", message.toUtf8().constData());
+                std::fflush(stderr);
+                std::_Exit(86);
+            }
+        });
+        ProbeHandle *source = nullptr;
+        ProbeHandle handle([&](const QByteArray &, RxTime) { source->stop(); });
+        source = &handle;
+        if (app.arguments().contains("--reject-foreign-stop"))
+        {
+            std::jthread other([&] { handle.stop(); });
+            other.join();
+        }
+        else
+        {
+            require(handle.start({std::make_shared<ProbeState>()}), "self-stop probe start failed");
+            require(handle.wait(5000), "self-stop probe timed out");
+        }
+        qFatal("invalid stop unexpectedly returned");
+    }
     mcztParameterSnapshot();
     taskMotionSnapshot<FixedTask>();
     taskMotionSnapshot<CycleTask>();
@@ -1522,6 +1595,8 @@ int main(int argc, char **argv)
                      {false, false, false, true, false, false, true, false, false, true, false, false, true, false});
         return 0;
     }
+    handleShutdown();
+    handleStopConstraints();
     for (int i = 0; i < 12; ++i)
     {
         callbackShutdown(false);

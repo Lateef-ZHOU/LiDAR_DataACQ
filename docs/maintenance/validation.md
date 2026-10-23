@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-24：同步关闭入口归线程源（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-thread-source-stop/`。
+
+- Device 预析构直接调用 Handle.stop，删除 stopReceiving；所属线程检查移入 Handle，保留禁止自等待及 wait 结果检查。虚拟卡删除 connBreak 重复检查，停止钩子的线程注释统一为所属线程。DAQ 仍以 stopWorker 关闭本层处理线程，再 cancelTest，最后接续 Device；没有新增并行关停链或状态位。source-audit.json 核对运行槽操作、等待器、三种任务协程和保存实现未改。
+- Release /W4 完整重建通过，注释收尾后的增量重编同样零警告、零错误；69 个生产单头 /W3 零诊断。按 CMake 参数运行 qmllint 零警告、零错误，仅三个计划页既有 unused-imports Info。真程序离屏存活 8 秒，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- device-lifecycle /W4 /WX 构建零诊断，生命周期 **30.98 秒**、三种任务序列 **55.79 秒**全部通过。新增独立 Handle 的在途回调屏障、空闲/重复关闭与三轮重连，以及两个隔离子进程验证外线程关闭和收包线程自等待均在源头拒绝。原有 DAQ worker 先停后撤单、构造失败关停、旧完成消息不影响新看门狗、取消/失败保留已完成帧等检查保持通过。
+- 首轮新增负向夹具因 lambda 在本对象初始化时引用自身而被 MSVC 拒绝；改为启动线程前绑定夹具指针后重新构建并完整通过，未为测试放宽生产线程约束。失败日志保留，最终结果采用 lifecycle-build-final.txt 与 lifecycle-test.txt。
+- 本轮未连接真实硬件，未重复未改动的 3D 在线、文件格式及纯虚钩子负向编译专项；没有更改退出排空与独立保存线程策略。
+
 ## 2026-10-23：Device 完成消息按运行槽停表（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-watchdog-run-slot/`。

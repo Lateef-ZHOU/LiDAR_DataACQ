@@ -210,7 +210,6 @@ private:
 
     void connBreak(std::shared_ptr<SimCardConn> connection) const final
     {
-        Q_ASSERT(QThread::currentThread() == thread());
         due_.stop();
         pending_.reset();
         if (connection) QMetaObject::invokeMethod(connection.get(), &SimCardConn::quit, Qt::QueuedConnection);

@@ -117,7 +117,8 @@ protected:
     }
 
 private:
-    // 仅本层关闭独立处理线程；正常预析构及构造失败的析构共用，不构成逐层停止链。
+    // 本层是处理线程源：统一退出事件循环并等待在途处理结束，再清理本层工作。
+    // 正常预析构及构造失败的析构共用；收包线程由 Handle 负责关闭。
     void stopWorker() noexcept
     {
         if (QThread::currentThread() == &worker_)

@@ -1,7 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
-记录更新日：2026-10-23；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
+记录更新日：2026-10-24；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
 
 ## 开始工作
 
@@ -11,6 +11,8 @@
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
 ## 当前停点
+
+- 线程源关闭入口（2026-10-24 用户定）：每个执行源统一负责调用约束、唤醒、停止和同步等待。Device 预析构直接调用 Handle.stop，删除 stopReceiving 薄转发；Handle 统一检查所属线程及禁止自等待，connBreak 按所属线程契约执行。DAQ 自有处理线程仍由 stopWorker 关闭，先停处理、再 cancelTest、最后接续父层；收包不访问 DAQ 本层成员，不提前重复停 Handle。未增加任意线程调度、状态位或第二条停止链。详情见技术说明与维护操作。
 
 - Device 运行槽收紧（2026-10-23 用户定）：删除 watchdogState_，主线程完成消息只在 run_ 为空时停表；完成结果仍由捕获的 st 保活并先消费、后通知。start/store、stop/exchange、收包完成 CAS 摘空和看门狗 makeSelf/CAS 替换保持；不增加取消或析构状态。只在主线程装入新状态，判空与停表之间不泵事件或调用业务。验证入口仍为 tests/device-lifecycle，具体时序与记录见技术说明、维护操作。
 
@@ -32,7 +34,7 @@
 
 - 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 sendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。任务设置随后也按本页最新停点迁入各自 QML 官邸。
 
-- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再 cancelTest 结束本层测试协程，最后接续 Device 关闭收包、统一发 retiring、撤运行槽和锁。虚拟卡先停自身主线程定时器，再接续 DAQ；各层本地清理完成后才调用父层。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭函数私有且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
+- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再 cancelTest 结束本层测试协程，最后接续 Device 关闭收包、统一发 retiring、撤运行槽和锁。虚拟卡先停自身主线程定时器，再接续 DAQ；各层本地清理完成后才调用父层。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭入口归各线程源且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
 
 - QML/C++ 所有权边界（2026-10-23）：末端内部只读属性拥有唯一且精确型号的 C++ 后端，工厂创建时检查族归属并设置 QObject parent，QMLDeviceHub 以族类型列表接入；根属性不借出后端。QML 继承页面类型，同时组合持有后端，不跨语言多重继承。直接静态装配中，型号控件借用表单对象以避免反向依赖所属具体页面类型；后端和名单约束不放松。
 

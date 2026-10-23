@@ -238,7 +238,7 @@ private:
         return pcap_loop(conn->p, -1, onPacket, reinterpret_cast<u_char *>(&feed)) == -2;
     }
 
-    // [任意线程] 外部打断原语（判空归此：空 = 未连接 no-op；打给未跑的句柄安全——下次
+    // [所属线程] stop 调用的打断原语（判空归此：空 = 未连接 no-op；打给未跑的句柄安全——下次
     // pcap_loop 立即返回 BREAK）。
     void connBreak(std::shared_ptr<PcapConn> h) const final
     {
