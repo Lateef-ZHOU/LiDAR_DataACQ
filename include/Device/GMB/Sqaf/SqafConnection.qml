@@ -55,12 +55,12 @@ Section {
         Button {
             Layout.fillWidth: true
             text: qsTr("连接")
-            onClicked: root.device.onSerialConnect()
+            onClicked: root.device.open()
         }
         Button {
             Layout.fillWidth: true
             text: qsTr("断开")
-            onClicked: root.device.onSerialDisconnect()
+            onClicked: root.device.close()
         }
     }
 }

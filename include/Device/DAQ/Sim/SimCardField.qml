@@ -169,7 +169,7 @@ Section {
         Layout.fillWidth: true
         Layout.topMargin: 4
         spacing: 8
-        Button { Layout.fillWidth: true; text: qsTr("连接"); onClicked: root.device.onConnect() }
-        Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.device.onDisconnect() }
+        Button { Layout.fillWidth: true; text: qsTr("连接"); onClicked: root.device.open() }
+        Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.device.close() }
     }
 }

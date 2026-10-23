@@ -252,8 +252,8 @@ Item {
     check("no gimbal backend exposes angle chart registration",
           gimbal->metaObject()->indexOfProperty("angleHistory") < 0);
     card->setMount(1);
-    gimbal->onConnect();
-    card->onConnect();
+    gimbal->open();
+    card->open();
     check("module angle chart receives live history", QTest::qWaitFor([&] {
         const auto now = std::chrono::system_clock::now();
         return gimbal->isOpen() && card->isOpen() && !chart->worldHistory(now, now).empty();
@@ -302,8 +302,8 @@ Item {
               gimbal && card && task && gimbal->parent() == gimbalModule
               && card->parent() == cardModule && task->parent() == taskModule);
         if (!gimbal || !card || !task) continue;
-        gimbal->onConnect();
-        card->onConnect();
+        gimbal->open();
+        card->open();
         const bool ready = QTest::qWaitFor([&] {
             const auto now = std::chrono::system_clock::now();
             auto *history = gimbalModule->findChild<AngleChartItem *>();
@@ -912,8 +912,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         QSignalSpy unrelatedDot(dots[0], SIGNAL(colorChanged()));
         QSignalSpy unrelatedTip(tooltips[0], SIGNAL(textChanged()));
         sim->setMount(2);
-        gimbal->onConnect();
-        sim->onConnect();
+        gimbal->open();
+        sim->open();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
             const auto now = std::chrono::system_clock::now();
             auto *history = gimbal->parent()->findChild<AngleChartItem *>();
@@ -971,7 +971,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && QTest::qWaitFor([&] { return dotColor(7) == runningColor; }));
         QCoreApplication::processEvents();
         QSignalSpy taskFinish(tasks[0], &TaskBase::runChanged);
-        sim->onDisconnect();
+        sim->close();
         check("queued task finalization still updates its tab after device disconnect", QTest::qWaitFor([&] {
             return !tasks[0]->running() && !gimbal->isLocked() && taskFinish.count() > 0
                 && dotColor(7) == idleColors[7] && dotColor(6) == idleColors[6] && dotColor(2) == openColor

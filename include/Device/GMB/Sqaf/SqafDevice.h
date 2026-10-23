@@ -272,32 +272,32 @@ private:
 public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
-    void onSerialConnect()
+    void open()
     {
         // 下标 → 强类型：换算只在这儿做一次，QML 那头从头到尾只见字符串与下标。
         // 一台机器上一个串口都没有时 serialPorts() 是空表，交一只默认构造的 info（端口名为空，
         // 开不起来并记日志）。
-        open(SerialParams{serialPorts().isEmpty() ? SerialPortInfo{} : serialPorts().at(serialPortIndex_),
+        GMBDevice::open(SerialParams{serialPorts().isEmpty() ? SerialPortInfo{} : serialPorts().at(serialPortIndex_),
                           availableBaudRates().at(baudRateIndex_), availableDataBits().at(dataBitsIndex_),
                           availableStopBits().at(stopBitsIndex_), availableParities().at(parityIndex_)});
     }
-    void onSerialDisconnect() { close(); }
+    void close() { GMBDevice::close(); }
 
     // 云台指令直发：Device::send 验锁，成功文案由 QML 记录。
-    bool onSetPreset()
+    bool storePreset()
     {
         return send({SqafVocab::buildSetPreset(presetCode())}, {});
     }
-    bool onCallPreset()
+    bool recallPreset()
     {
         return send({SqafVocab::buildCallPreset(presetCode())}, {});
     }
-    bool onSelfCheckOn() { return send({SqafVocab::buildSelfCheckOn()}, {}); }
-    bool onSelfCheckOff() { return send({SqafVocab::buildSelfCheckOff()}, {}); }
-    bool onAngleRealtime() { return send({SqafVocab::buildAngleRealtimeOn()}, {}); }
-    bool onAngleQuery() { return send({SqafVocab::buildAngleQueryMode()}, {}); }
-    bool onQueryH() { return send({SqafVocab::buildQueryPan()}, {}); }
-    bool onQueryV() { return send({SqafVocab::buildQueryTilt()}, {}); }
+    bool enableSelfCheck() { return send({SqafVocab::buildSelfCheckOn()}, {}); }
+    bool disableSelfCheck() { return send({SqafVocab::buildSelfCheckOff()}, {}); }
+    bool enableAngleRealtime() { return send({SqafVocab::buildAngleRealtimeOn()}, {}); }
+    bool setAngleQueryMode() { return send({SqafVocab::buildAngleQueryMode()}, {}); }
+    bool queryPan() { return send({SqafVocab::buildQueryPan()}, {}); }
+    bool queryTilt() { return send({SqafVocab::buildQueryTilt()}, {}); }
 
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
     bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
@@ -306,14 +306,14 @@ public Q_SLOTS:
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
     bool issueStop() override { return send(SqafVocab::stopOf(), {}); }
-    bool onDirLeftUp() { return issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
-    bool onDirUp() { return issueMove(SqafVocab::Up, 0, speedV()); }
-    bool onDirRightUp() { return issueMove(SqafVocab::RightUp, speedH(), speedV()); }
-    bool onDirLeft() { return issueMove(SqafVocab::Left, speedH(), 0); }
-    bool onDirRight() { return issueMove(SqafVocab::Right, speedH(), 0); }
-    bool onDirLeftDown() { return issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
-    bool onDirDown() { return issueMove(SqafVocab::Down, 0, speedV()); }
-    bool onDirRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
+    bool moveLeftUp() { return issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
+    bool moveUp() { return issueMove(SqafVocab::Up, 0, speedV()); }
+    bool moveRightUp() { return issueMove(SqafVocab::RightUp, speedH(), speedV()); }
+    bool moveLeft() { return issueMove(SqafVocab::Left, speedH(), 0); }
+    bool moveRight() { return issueMove(SqafVocab::Right, speedH(), 0); }
+    bool moveLeftDown() { return issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
+    bool moveDown() { return issueMove(SqafVocab::Down, 0, speedV()); }
+    bool moveRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 ────────────────────────
@@ -355,7 +355,7 @@ private:
     // ── 分区里的设置（值由本类保管，界面读写属性）──
     // 五个下拉的当前下标。初值 = 宪法里那个档在表中的位置（表与默认值同出词汇层，
     // indexOf 找不到只可能是词汇层自相矛盾，那时取 0 并不掩盖什么——表里第一项照样是合法档）。
-    int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 onSerialConnect）
+    int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 open）
     int baudRateIndex_ = indexIn(availableBaudRates(), SqafConfig::baudRate);
     int dataBitsIndex_ = indexIn(availableDataBits(), SqafConfig::dataBits);
     int stopBitsIndex_ = indexIn(availableStopBits(), SqafConfig::stopBits);

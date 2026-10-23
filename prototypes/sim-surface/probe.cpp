@@ -100,9 +100,9 @@ int main(int argc, char **argv)
     checkChartLayers(engine, *window, card, gimbal, *charts, check);
     window->findChild<QObject *>("angleHistoryLoader")->setProperty("active", true);
     check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
-    gimbal.onConnect();
+    gimbal.open();
     QTest::qWait(300);
-    card.onConnect();
+    card.open();
     QTest::qWait(300);
     card.startTest(1, false, {});
     check("live virtual card delivers three spectra", QTest::qWaitFor([&] { return controller->receivedCount() >= 3; }, 8000));

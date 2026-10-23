@@ -77,15 +77,15 @@ Section {
         columnSpacing: 6
         rowSpacing: 6
         Button { Layout.fillWidth: true; text: qsTr("水平扇扫")
-                 onClicked: if (root.device.onPanScan(panFrom.value, panTo.value))
+                 onClicked: if (root.device.scanPan(panFrom.value, panTo.value))
                      root.device.logSource.logMessage(qsTr("已下发：水平扇扫 %1° → %2°")
                          .arg(panFrom.value.toFixed(2)).arg(panTo.value.toFixed(2))) }
         Button { Layout.fillWidth: true; text: qsTr("俯仰扇扫")
-                 onClicked: if (root.device.onTiltScan(tiltLo.value, tiltHi.value))
+                 onClicked: if (root.device.scanTilt(tiltLo.value, tiltHi.value))
                      root.device.logSource.logMessage(qsTr("已下发：俯仰扇扫 %1° ~ %2°")
                          .arg(tiltLo.value.toFixed(2)).arg(tiltHi.value.toFixed(2))) }
         Button { Layout.fillWidth: true; text: qsTr("水平循环")
-                 onClicked: if (root.device.onPanRotate())
+                 onClicked: if (root.device.rotatePan())
                      root.device.logSource.logMessage(qsTr("已下发：水平循环 %1°/s").arg(root.device.panSpeed.toFixed(1))) }
         // **这个 disable 不是交互门控**（那条纪律禁的是"按运行状态动态启停"）：俯仰轴**根本没有
         // 循环档**——协议如此，McztTiltMeta 连 rotate() 都没有、

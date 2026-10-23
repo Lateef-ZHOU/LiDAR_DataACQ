@@ -329,7 +329,7 @@ ModulePage {
         }
         if constexpr (std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
-            gimbal.onConnect();
+            gimbal.open();
             const auto owner = std::make_shared<DeviceLock>();
             check("virtual mounting guard acquires a real device lock",
                   QTest::qWaitFor([&] { return gimbal.isOpen(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));

@@ -51,15 +51,15 @@ Section {
             // 按右栏宽度均分，但封顶——右栏一宽就把按钮撑成大方块不好看
             property real cell: Math.min(64, (parent.width - 2 * spacing) / 3)
 
-            DirButton { text: "↖"; press: () => root.device.onDirLeftUp() }
-            DirButton { text: "↑"; press: () => root.device.onDirUp() }
-            DirButton { text: "↗"; press: () => root.device.onDirRightUp() }
-            DirButton { text: "←"; press: () => root.device.onDirLeft() }
+            DirButton { text: "↖"; press: () => root.device.moveLeftUp() }
+            DirButton { text: "↑"; press: () => root.device.moveUp() }
+            DirButton { text: "↗"; press: () => root.device.moveRightUp() }
+            DirButton { text: "←"; press: () => root.device.moveLeft() }
             DirButton { text: "■" } // 中心：停。不给 press——松手那一下本来就发停止，按下再发一次是多余的
-            DirButton { text: "→"; press: () => root.device.onDirRight() }
-            DirButton { text: "↙"; press: () => root.device.onDirLeftDown() }
-            DirButton { text: "↓"; press: () => root.device.onDirDown() }
-            DirButton { text: "↘"; press: () => root.device.onDirRightDown() }
+            DirButton { text: "→"; press: () => root.device.moveRight() }
+            DirButton { text: "↙"; press: () => root.device.moveLeftDown() }
+            DirButton { text: "↓"; press: () => root.device.moveDown() }
+            DirButton { text: "↘"; press: () => root.device.moveRightDown() }
         }
     }
 
@@ -96,22 +96,22 @@ Section {
         rowSpacing: 6
 
         Button { Layout.fillWidth: true; text: qsTr("设置预置位")
-                 onClicked: if (root.device.onSetPreset())
+                 onClicked: if (root.device.storePreset())
                      root.device.logSource.logMessage(qsTr("已下发：设置预置位 %1").arg(root.device.preset)) }
         Button { Layout.fillWidth: true; text: qsTr("调用预置位")
-                 onClicked: if (root.device.onCallPreset())
+                 onClicked: if (root.device.recallPreset())
                      root.device.logSource.logMessage(qsTr("已下发：调用预置位 %1").arg(root.device.preset)) }
         Button { Layout.fillWidth: true; text: qsTr("开启自检")
-                 onClicked: if (root.device.onSelfCheckOn()) root.device.logSource.logMessage(qsTr("已下发：开启自检")) }
+                 onClicked: if (root.device.enableSelfCheck()) root.device.logSource.logMessage(qsTr("已下发：开启自检")) }
         Button { Layout.fillWidth: true; text: qsTr("关闭自检")
-                 onClicked: if (root.device.onSelfCheckOff()) root.device.logSource.logMessage(qsTr("已下发：关闭自检")) }
+                 onClicked: if (root.device.disableSelfCheck()) root.device.logSource.logMessage(qsTr("已下发：关闭自检")) }
         Button { Layout.fillWidth: true; text: qsTr("角度实时回传")
-                 onClicked: if (root.device.onAngleRealtime()) root.device.logSource.logMessage(qsTr("已下发：开启角度实时回传")) }
+                 onClicked: if (root.device.enableAngleRealtime()) root.device.logSource.logMessage(qsTr("已下发：开启角度实时回传")) }
         Button { Layout.fillWidth: true; text: qsTr("角度手动查询")
-                 onClicked: if (root.device.onAngleQuery()) root.device.logSource.logMessage(qsTr("已下发：角度改为手动查询")) }
+                 onClicked: if (root.device.setAngleQueryMode()) root.device.logSource.logMessage(qsTr("已下发：角度改为手动查询")) }
         Button { Layout.fillWidth: true; text: qsTr("查询水平角")
-                 onClicked: if (root.device.onQueryH()) root.device.logSource.logMessage(qsTr("已下发：查询水平角")) }
+                 onClicked: if (root.device.queryPan()) root.device.logSource.logMessage(qsTr("已下发：查询水平角")) }
         Button { Layout.fillWidth: true; text: qsTr("查询俯仰角")
-                 onClicked: if (root.device.onQueryV()) root.device.logSource.logMessage(qsTr("已下发：查询俯仰角")) }
+                 onClicked: if (root.device.queryTilt()) root.device.logSource.logMessage(qsTr("已下发：查询俯仰角")) }
     }
 }

@@ -246,15 +246,15 @@ public Q_SLOTS:
 
     // 起点 / 终点**不互相约束**：方位是环面，150° → 30° 是合法的反向扫。
     // （俯仰扇扫则要 lo ≤ hi——同是"两个框"，约束却相反，这正是不把它抽成一个控件的理由。）
-    bool onPanScan(const double from, const double to)
+    bool scanPan(const double from, const double to)
     {
         return issue(McztPanMeta::scan(from, to, panSpeed_), McztTiltMeta::hold());
     }
-    bool onPanRotate()
+    bool rotatePan()
     {
         return issue(McztPanMeta::rotate(panSpeed_), McztTiltMeta::hold());
     }
-    bool onTiltScan(const double lower, const double upper)
+    bool scanTilt(const double lower, const double upper)
     {
         return issue(McztPanMeta::hold(), McztTiltMeta::scan(lower, upper, tiltSpeed_));
     }

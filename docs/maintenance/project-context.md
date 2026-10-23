@@ -215,6 +215,8 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 面板日志
 
+QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。网口连接保留 requestConnect 的 PcapParams 组装；断开按钮直接触发 disconnectRequested，由既有信号连接调用设备 close。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
+
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 
 安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除。三个角整体更新后发一次 mountingChanged(const WorldModel &)，携完整姿态，失败不发；非 QObject 的 GMBDeviceBase 以 protected 纯虚函数声明，GMBDevice 模板继承契约，三个具体云台以同名 Qt 信号 override，moc 提供实现。TaskPlanView.qml 与标定输入框直接使用通知载荷，不再回读设备。页面创建和用户输入改变时可经完整 mounting 属性取得初始/当前姿态，三个 mountAzimuth/mountElevation/mountRoll 读口已删。WorldModelQml 与模型同放在 GimbalModel.h，通过 QML_FOREIGN/QML_EXTENDED 为原有 WorldModel 注册三个只读角度和纯 gimbalAngles 换算，不增加数据成员；该头直接依赖 Qt Qml，原独立 WorldModelQml.h 已删除（2026-10-21 用户定）；旧设备 worldAngles 转交接口也已删除。DeviceBase 的通用 taskSettingChanged 已删除，速度保留各自属性通知，不再刷新计划预览。失败日志仍经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。

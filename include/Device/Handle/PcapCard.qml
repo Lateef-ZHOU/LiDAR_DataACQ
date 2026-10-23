@@ -66,6 +66,6 @@ Section {
         Layout.topMargin: 4
         spacing: 8
         Button { Layout.fillWidth: true; text: qsTr("连接"); onClicked: root.net.requestConnect() }
-        Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.net.requestDisconnect() }
+        Button { Layout.fillWidth: true; text: qsTr("断开"); onClicked: root.net.disconnectRequested() }
     }
 }

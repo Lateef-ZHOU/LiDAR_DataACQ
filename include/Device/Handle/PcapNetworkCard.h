@@ -152,7 +152,7 @@ public:
     }
 
 public Q_SLOTS:
-    // 界面的"连接 / 断开"按钮直接调这两口。
+    // 连接按钮在这里组装强类型参数；断开按钮直接触发 disconnectRequested。
     void requestConnect()
     {
         Q_EMIT connectRequested(PcapParams{// 下标 → NetworkInterfaceInfo：换算只在这儿做一次。一张网卡都没有时
@@ -166,7 +166,6 @@ public Q_SLOTS:
                                          static_cast<quint16>(devicePort_), readTimeout_,
                                          kernelBufferBytes_});
     }
-    void requestDisconnect() { Q_EMIT disconnectRequested(); }
 
 private:
     // 宪法常量 → 值。坏常量即编程错误，断言修配置，不静默传播（与 assign 那道同源）。

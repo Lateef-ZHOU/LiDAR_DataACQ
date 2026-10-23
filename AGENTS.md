@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新命令入口（2026-10-23 用户定）：供 QML 主动调用的命令使用动作名，视强、虚拟云台和虚拟卡连接统一 open/close；末端同名槽显式调用父层，虚拟卡连接实现合入 open，换云台共用该入口。视强预置位/自检/回报模式/查询/点动及铭辰扫描入口均去掉 on 前缀。网卡断开按钮直接触发 disconnectRequested，删除无参发信号包装。真正的回调、虚函数钩子、onConsume 和必要 Qt 槽适配保持。此类改名、接线与薄转发整理只需构建新程序后冒烟；详见维护操作。
+
 - 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 sendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。TaskBase 的任务设置本轮不动。
 
 - 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再 cancelTest 结束本层测试协程，最后接续 Device 关闭收包、统一发 retiring、撤运行槽和锁。虚拟卡先停自身主线程定时器，再接续 DAQ；各层本地清理完成后才调用父层。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭函数私有且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
@@ -82,7 +84,7 @@
 - 当前是本机桌面环境：本地历史约定在 master 工作、提交改动，**推送须有用户指示**。云端约定是每轮提交并推送工作分支，合并 master 由用户决定。按实际环境执行，不把两套规则互相套用；用户本轮另有要求时从其要求。
 - 不用 `friend`；不为未来假想需求加抽象或公开接口；可变数据通常私有。既有基类例外和尚未对齐的地方见协作约束，不能凭一句简写批量改代码。
 - 启用 `QT_NO_KEYWORDS`：用 `Q_EMIT / Q_SIGNALS / Q_SLOTS`。同模块 QML 不写 `import Lidar`。
-- 改代码执行既有验证四件套：Release /W4 零警告、单头编译、8 秒离屏冒烟与基线比对、按 CMake 配置运行 qmllint。新增验证按改动风险选择。
+- 验证范围（2026-10-23 用户定）：此类命令改名、接线和薄转发整理的小改，增量构建新程序后只跑 8 秒离屏冒烟并比对基线，不默认跑完整四件套。其他改动仍按既有四件套：Release /W4 零警告、单头编译、离屏冒烟、CMake 配置 qmllint；新增验证按改动风险选择。
 - 新决定写进对应说明；用户搁置的事立即写入 [待办](docs/maintenance/backlog.md)，包含日期、意图、现状和待定点。根入口只同步停点，避免多份清单漂移。
 - 汇报材料采用单文件 HTML；内容面向非软件背景老师，讲可感知变化。规则与产物位置见维护操作。
 

@@ -92,12 +92,12 @@ public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
     // 连接 = 起一台虚拟电机。已在跑则 open 返假（Handle::start 的门卫），记一条。
-    void onConnect()
+    void open()
     {
-        if (!open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
+        if (!GMBDevice::open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = limits()}))
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
     }
-    void onDisconnect() { close(); }
+    void close() { GMBDevice::close(); }
     bool issueGoTo(const double pan, const double tilt) { return issueGoTo(PanTiltModel(pan, tilt)); }
     bool setMounting(const double azimuth, const double elevation, const double roll)
     {

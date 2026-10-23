@@ -150,7 +150,7 @@ public:
         }
         mount_ = i;
         if (isOpen())
-            mountAndStart();
+            open();
         else
             Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2（连接时生效）")
                                              .arg(mounts_[i].get().device().displayName(), mounts_[i].get().device().subtitle()));
@@ -204,8 +204,26 @@ Q_SIGNALS:
     void sceneChanged();
 
 public Q_SLOTS:
-    void onConnect() { mountAndStart(); }
-    void onDisconnect() { close(); }
+    // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。
+    void open()
+    {
+        if (mounts_.empty())
+        {
+            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
+            return;
+        }
+        GMBDeviceBase &g = mounts_[mount_].get();
+        SimCardParams p;
+        p.mount = g.device().objectName();
+        p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
+            return {readAngles(g, begin, end), slot_.recent(begin, end)};
+        };
+        if (DAQDevice::open(p))
+            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
+        else
+            Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
+    }
+    void close() { DAQDevice::close(); }
     void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
@@ -315,25 +333,6 @@ private:
     }
 
     // ── 可架的云台与选中项 ──
-    // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。
-    void mountAndStart()
-    {
-        if (mounts_.empty())
-        {
-            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
-            return;
-        }
-        GMBDeviceBase &g = mounts_[mount_].get();
-        SimCardParams p;
-        p.mount = g.device().objectName();
-        p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
-            return {readAngles(g, begin, end), slot_.recent(begin, end)};
-        };
-        if (open(p))
-            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
-        else
-            Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
-    }
     Mounts mounts_;
     int mount_ = 0;
 
