@@ -125,9 +125,9 @@ private:
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public Q_SLOTS:
-    // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。
+    // 模板族层不能声明元对象；本类仅提供 QML 调用所需的槽入口。
     void onTestStart(const int accumSec, const bool save, const QUrl &folder) { startTest(accumSec, save, folder); }
-    void onTestStop() { stopTest(); }
+    void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 ──

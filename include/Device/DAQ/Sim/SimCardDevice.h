@@ -207,7 +207,7 @@ public Q_SLOTS:
     void onConnect() { mountAndStart(); }
     void onDisconnect() { close(); }
     void onTestStart(const int accumSec, const bool save, const QUrl &folder) { startTest(accumSec, save, folder); }
-    void onTestStop() { stopTest(); }
+    void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
     void PreDestruction() noexcept final

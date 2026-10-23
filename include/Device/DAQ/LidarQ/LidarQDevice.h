@@ -126,7 +126,7 @@ Q_SIGNALS:
 public Q_SLOTS:
     bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
     void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
-    void onTestStop() { this->stopTest(); }
+    void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final
     {
@@ -165,7 +165,7 @@ Q_SIGNALS:
 public Q_SLOTS:
     bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
     void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
-    void onTestStop() { this->stopTest(); }
+    void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final
     {

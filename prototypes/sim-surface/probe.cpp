@@ -119,7 +119,7 @@ int main(int argc, char **argv)
     const quint64 beforeHidden = controller->receivedCount();
     check("hidden Surface still receives two live frames", QTest::qWaitFor([&] { return controller->receivedCount() >= beforeHidden + 2; }, 5000));
     check("hidden Surface does not prepare or upload", controller->preparedCount() == hiddenPrepared && stats->uploads == hiddenUploaded);
-    card.onTestStop();
+    card.cancelTest();
     QTest::qWait(400);
     check("2D wind tab screenshot", window->grabWindow().save(output.filePath("02-wind-live.png")));
     const QVector<double> acquired = controller->raw();

@@ -454,7 +454,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && modules[i]->property("saveDir") == limits["saveDirDefault"]
                   && !control->property("accum").isValid() && !control->property("saveDir").isValid());
             QQuickItem *toggle = nullptr;
-            QQuickItem *accumulation = nullptr, *directory = nullptr;
+            QQuickItem *accumulation = nullptr, *directory = nullptr, *cancelButton = nullptr;
             if (control)
                 for (auto *item : visualItems<QQuickItem>(control))
                 {
@@ -463,6 +463,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                         && item->property("minimum") == limits["accumMin"]
                         && item->property("maximum") == limits["accumMax"]) accumulation = item;
                     if (item->metaObject()->indexOfSignal("committed(QUrl)") >= 0) directory = item;
+                    if (item->metaObject()->indexOfSignal("clicked()") >= 0
+                        && item->property("text") == QStringLiteral("停止采集")) cancelButton = item;
                 }
             check("DAQ checkbox keeps save state in QML only", toggle
                   && QMetaObject::invokeMethod(toggle, "committed", Q_ARG(bool, true))
@@ -485,6 +487,17 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             check("DAQ start slot receives the complete acquisition snapshot",
                   device->metaObject()->indexOfMethod("onTestStart(int,bool,QUrl)") >= 0
                   && device->metaObject()->indexOfMethod("onTestStart(bool)") == -1);
+            check("DAQ exposes one cancellation name without old stop entry",
+                  device->metaObject()->indexOfMethod("cancelTest()") >= 0
+                  && device->metaObject()->indexOfMethod("onTestStop()") == -1
+                  && device->metaObject()->indexOfMethod("stopTest()") == -1);
+            settingsLogs.clear();
+            check("idle stop button can repeat and logs only from QML", cancelButton
+                  && QMetaObject::invokeMethod(cancelButton, "clicked")
+                  && QMetaObject::invokeMethod(cancelButton, "clicked")
+                  && !device->isLocked() && settingsLogs.count() == 2
+                  && settingsLogs[0][0].toString() == QStringLiteral("测试已停止")
+                  && settingsLogs[1][0].toString() == QStringLiteral("测试已停止"));
             if (i == 4 || i == 5)
                 check("LidarQ manual parameter send takes the clicked accumulation",
                       device->metaObject()->indexOfMethod("onSendParams(int)") >= 0

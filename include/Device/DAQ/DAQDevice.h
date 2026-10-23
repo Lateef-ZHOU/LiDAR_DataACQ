@@ -191,21 +191,10 @@ public:
         testCoro_.reset(new DeviceCoro(
             runTest(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec, std::move(saveRoot))));
     }
-    // 没在跑就只说一句实话（按钮照常可按）。
-    void stopTest()
-    {
-        if (!(testCoro_ && !testCoro_->done()))
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("没有在跑的测试"));
-            return;
-        }
-        cancelTest();
-        Q_EMIT this->logSource().logMessage(QStringLiteral("测试已停止"));
-    }
-private:
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
 
+private:
     // 测试采集协程：取令牌 → 每轮 collectorFor 造原型，交等待器经 begin 启动；
     // 完成帧由设备自行提交处理器，会话目录名带 "Test" 后缀。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)

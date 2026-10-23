@@ -712,6 +712,11 @@ void acquisitionStartAndSaveSnapshot()
     state->repeatData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
+    int statusChanges = 0;
+    QObject::connect(&card, &DeviceBase::statusChanged, &card, [&] { ++statusChanges; });
+    card.cancelTest();
+    card.cancelTest();
+    require(statusChanges == 0 && !card.isLocked(), "idle cancel changed device state");
     require(card.open({state}) && spinUntil([&] { return card.isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
@@ -744,9 +749,19 @@ void acquisitionStartAndSaveSnapshot()
                     && (!save || QUrl::fromLocalFile(frame->context().saveRoot->absolutePath()) == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
-        card.stopTest();
+        card.cancelTest();
         require(!card.isLocked(), "test stop retained lock");
+        const int afterCancel = statusChanges;
+        card.cancelTest();
+        require(statusChanges == afterCancel, "repeated cancel released the lock twice");
     }
+    state->sendSucceeds = false;
+    card.startTest(1, false, {});
+    require(!card.isLocked(), "failed test retained lock");
+    const int afterFailure = statusChanges;
+    card.cancelTest();
+    card.cancelTest();
+    require(statusChanges == afterFailure, "canceling a finished coroutine changed device state");
 }
 
 // 借用者仍存活时先删除设备，不能依赖固定 DeviceHub 的逆序成员析构。
