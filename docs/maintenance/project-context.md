@@ -215,6 +215,8 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 面板日志
 
+视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰两个任务速度和共享 PcapNetworkCard 的设置保持原状。
+
 QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。网口连接保留 requestConnect 的 PcapParams 组装；断开按钮直接触发 disconnectRequested，由既有信号连接调用设备 close。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。

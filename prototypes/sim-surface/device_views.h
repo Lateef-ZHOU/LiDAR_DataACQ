@@ -28,7 +28,17 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
         return QList<QmlTemplate>{section(connection, connectionParams), section("GimbalSection", positioning),
             section(control, controlLimits ? positioning : params)};
     };
-    if (auto *g = dynamic_cast<SqafDevice *>(&device)) return gimbal(*g, "SqafConnection", params, "SqafControl", false);
+    if (auto *g = dynamic_cast<SqafDevice *>(&device))
+    {
+        const QVariant settings = QVariant::fromValue(g->parent());
+        auto positioning = g->positioningParameters();
+        positioning.insert("device", params["device"]);
+        return {section("SqafConnection", {{"device", params["device"]}, {"settings", settings},
+                                          {"parameters", g->connectionParameters()}}),
+                section("GimbalSection", positioning),
+                section("SqafControl", {{"device", params["device"]}, {"settings", settings},
+                                       {"parameters", g->controlParameters()}})};
+    }
     if (auto *g = dynamic_cast<McztDevice *>(&device)) return gimbal(*g, "PcapCard",
         {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}, "McztControl", true);
     if (auto *g = dynamic_cast<SimGimbalDevice *>(&device)) return gimbal(*g, "SimGimbalConnection", params, "SimGimbalControl", false);

@@ -5,13 +5,23 @@ import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
 // 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
 GMBModule {
     id: root
+    // 官邸独持输入；分区只编辑这份状态，连接和发令时一次提交。
+    property int serialPortIndex: internals.connectionParameters.serialPortDefault
+    property int baudRateIndex: internals.connectionParameters.baudRateDefault
+    property int dataBitsIndex: internals.connectionParameters.dataBitsDefault
+    property int stopBitsIndex: internals.connectionParameters.stopBitsDefault
+    property int parityIndex: internals.connectionParameters.parityDefault
+    property int hSpeed: internals.controlParameters.speedDefault
+    property int vSpeed: internals.controlParameters.speedDefault
+    property int preset: internals.controlParameters.presetDefault
     viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalCharts.qml",
         properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
-    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SqafConnection.qml", properties: ({ device: internals.device }) })
+    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SqafConnection.qml",
+        properties: ({ device: internals.device, settings: root, parameters: internals.connectionParameters }) })
     positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
         properties: Object.assign({ device: internals.device }, internals.device.positioningParameters()) })
     modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SqafControl.qml",
-        properties: Object.assign({ device: internals.device }) })
+        properties: ({ device: internals.device, settings: root, parameters: internals.controlParameters }) })
     objectName: "SqafModule"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle
@@ -34,6 +44,8 @@ GMBModule {
     QtObject {
         id: internals
         readonly property SqafDevice device: DeviceQmlFactory.sqaf(root)
+        readonly property var connectionParameters: device.connectionParameters()
+        readonly property var controlParameters: device.controlParameters()
     }
     Connections {
         target: internals.device.logSource

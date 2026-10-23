@@ -176,7 +176,7 @@ ModulePage {
     const auto mountingPage = [&](auto &gimbal) {
         using Gimbal = std::remove_cvref_t<decltype(gimbal)>;
         QSignalSpy mountingSignal(&gimbal, &Gimbal::mountingChanged);
-        auto mountingPanel = makePanel(gimbal.logSourceObject());
+        auto mountingPanel = makePanel(std::same_as<Gimbal, SqafDevice> ? gimbal.parent() : gimbal.logSourceObject());
         const auto positioning = ProbeViews::sections(gimbal).at(1);
         QQmlComponent mountingComponent(&engine, positioning.source);
         std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(positioning.properties));
@@ -219,13 +219,14 @@ ModulePage {
               && gimbal.mounting().roll() == 30 && textOf(mountingPanel.get()).isEmpty()
               && mountingSignal.count() == 1);
         const char *speedName = std::same_as<Gimbal, SqafDevice> ? "hSpeed" : "panSpeed";
-        const auto speedProperty = gimbal.metaObject()->property(gimbal.metaObject()->indexOfProperty(speedName));
-        QSignalSpy speedSignal(&gimbal, speedProperty.notifySignal());
-        const auto oldSpeed = gimbal.property(speedName);
+        QObject *speedOwner = std::same_as<Gimbal, SqafDevice> ? gimbal.parent() : &gimbal;
+        const auto speedProperty = speedOwner->metaObject()->property(speedOwner->metaObject()->indexOfProperty(speedName));
+        QSignalSpy speedSignal(speedOwner, speedProperty.notifySignal());
+        const auto oldSpeed = speedOwner->property(speedName);
         check("speed changes notify their own field without a mounting notification",
-              gimbal.setProperty(speedName, oldSpeed.toDouble() > 1 ? oldSpeed.toDouble() - 1 : oldSpeed.toDouble() + 1)
+              speedOwner->setProperty(speedName, oldSpeed.toDouble() > 1 ? oldSpeed.toDouble() - 1 : oldSpeed.toDouble() + 1)
               && speedSignal.count() == 1 && mountingSignal.count() == 1);
-        gimbal.setProperty(speedName, oldSpeed);
+        speedOwner->setProperty(speedName, oldSpeed);
         auto *context = QQmlEngine::contextForObject(view.get());
         auto *mount = context ? context->objectForName(QStringLiteral("mount")) : nullptr;
         auto *azimuth = context ? context->objectForName(QStringLiteral("az")) : nullptr;
@@ -385,10 +386,13 @@ ModulePage {
         check("recreated mounting page initializes from the complete installed value",
               recreatedAz && recreatedAz->property("value").toDouble() == installed.azimuth());
     };
-    SqafDevice serialGimbal{nullptr};
+    QQmlComponent serialModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafModule.qml")));
+    std::unique_ptr<QObject> serialModule(serialModuleComponent.create());
+    auto *serialGimbal = serialModule ? serialModule->findChild<SqafDevice *>() : nullptr;
+    check("serial settings owner is the real QML module", serialGimbal != nullptr);
     McztDevice networkGimbal{nullptr};
     SimGimbalDevice simulatedGimbal{nullptr};
-    mountingPage(serialGimbal);
+    if (serialGimbal) mountingPage(*serialGimbal);
     mountingPage(networkGimbal);
     mountingPage(simulatedGimbal);
 }

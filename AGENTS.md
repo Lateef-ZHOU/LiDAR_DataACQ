@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新视强设置所有权（2026-10-23 用户定）：SqafModule.qml 独持五个串口选中下标、两个点动速度和预置位编号；连接/控制分区只编辑官邸状态，设置日志由 QML 发出。connectionParameters/controlParameters 仅提供选项、范围和默认值；open 显式收五个下标，方向命令收使用轴速度，预置位命令收编号。C++ 保留枚举、索引/编号校验、速度钳制和协议组装，删除对应设置成员、属性、通知与无参旧入口。铭辰速度和共享网口设置按用户要求暂不改，详见待办。
+
 - 最新命令入口（2026-10-23 用户定）：供 QML 主动调用的命令使用动作名，视强、虚拟云台和虚拟卡连接统一 open/close；末端同名槽显式调用父层，虚拟卡连接实现合入 open，换云台共用该入口。视强预置位/自检/回报模式/查询/点动及铭辰扫描入口均去掉 on 前缀。网卡断开按钮直接触发 disconnectRequested，删除无参发信号包装。真正的回调、虚函数钩子、onConsume 和必要 Qt 槽适配保持。此类改名、接线与薄转发整理只需构建新程序后冒烟；详见维护操作。
 
 - 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 sendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。TaskBase 的任务设置本轮不动。

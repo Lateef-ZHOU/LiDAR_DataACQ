@@ -12,7 +12,9 @@ import QtQuick.Layouts
 
 Section {
     id: root
-    required property var device // 分区模板的创建参数传入本台设备
+    required property SqafDevice device
+    required property SqafModule settings
+    required property var parameters
     title: qsTr("设备控制")
 
     // 一个方向键。按住持续走，松手停。
@@ -28,11 +30,11 @@ Section {
         font.bold: true
         onPressed: {
             if (direction.press && direction.press())
-                root.device.logSource.logMessage(qsTr("已下发：方向运动 %1").arg(direction.text))
+                root.settings.logMessage(qsTr("已下发：方向运动 %1").arg(direction.text))
         }
         onReleased: {
             if (root.device.issueStop())
-                root.device.logSource.logMessage(qsTr("已下发：停止"))
+                root.settings.logMessage(qsTr("已下发：停止"))
         }
     }
 
@@ -51,32 +53,40 @@ Section {
             // 按右栏宽度均分，但封顶——右栏一宽就把按钮撑成大方块不好看
             property real cell: Math.min(64, (parent.width - 2 * spacing) / 3)
 
-            DirButton { text: "↖"; press: () => root.device.moveLeftUp() }
-            DirButton { text: "↑"; press: () => root.device.moveUp() }
-            DirButton { text: "↗"; press: () => root.device.moveRightUp() }
-            DirButton { text: "←"; press: () => root.device.moveLeft() }
+            DirButton { text: "↖"; press: () => root.device.moveLeftUp(root.settings.hSpeed, root.settings.vSpeed) }
+            DirButton { text: "↑"; press: () => root.device.moveUp(root.settings.vSpeed) }
+            DirButton { text: "↗"; press: () => root.device.moveRightUp(root.settings.hSpeed, root.settings.vSpeed) }
+            DirButton { text: "←"; press: () => root.device.moveLeft(root.settings.hSpeed) }
             DirButton { text: "■" } // 中心：停。不给 press——松手那一下本来就发停止，按下再发一次是多余的
-            DirButton { text: "→"; press: () => root.device.moveRight() }
-            DirButton { text: "↙"; press: () => root.device.moveLeftDown() }
-            DirButton { text: "↓"; press: () => root.device.moveDown() }
-            DirButton { text: "↘"; press: () => root.device.moveRightDown() }
+            DirButton { text: "→"; press: () => root.device.moveRight(root.settings.hSpeed) }
+            DirButton { text: "↙"; press: () => root.device.moveLeftDown(root.settings.hSpeed, root.settings.vSpeed) }
+            DirButton { text: "↓"; press: () => root.device.moveDown(root.settings.vSpeed) }
+            DirButton { text: "↘"; press: () => root.device.moveRightDown(root.settings.hSpeed, root.settings.vSpeed) }
         }
     }
 
-    // 步长与范围由官邸交（见 SqafDevice.h 速度属性的注）。
+    // 范围由型号创建参数交入，控件只编辑官邸持有的整数输入。
     FieldRow {
         label: qsTr("水平速度")
         SliderField { Layout.fillWidth: true
-                      from: root.device.speedMin; to: root.device.speedMax
-                      value: root.device.hSpeed
-                      onCommitted: function (v) { root.device.hSpeed = v } }
+                      from: root.parameters.speedMin; to: root.parameters.speedMax
+                      value: root.settings.hSpeed
+                      onCommitted: function (v) {
+                          if (v === root.settings.hSpeed) return
+                          root.settings.hSpeed = v
+                          root.settings.logMessage(qsTr("水平速度：%1").arg(v))
+                      } }
     }
     FieldRow {
         label: qsTr("俯仰速度")
         SliderField { Layout.fillWidth: true
-                      from: root.device.speedMin; to: root.device.speedMax
-                      value: root.device.vSpeed
-                      onCommitted: function (v) { root.device.vSpeed = v } }
+                      from: root.parameters.speedMin; to: root.parameters.speedMax
+                      value: root.settings.vSpeed
+                      onCommitted: function (v) {
+                          if (v === root.settings.vSpeed) return
+                          root.settings.vSpeed = v
+                          root.settings.logMessage(qsTr("俯仰速度：%1").arg(v))
+                      } }
     }
 
     Label { text: qsTr("云台指令"); font.bold: true; Layout.topMargin: 6 }
@@ -84,9 +94,13 @@ Section {
     FieldRow {
         label: qsTr("预置位")
         IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
-                   minimum: root.device.presetMin; maximum: root.device.presetMax
-                   value: root.device.preset
-                   onCommitted: function (v) { root.device.preset = v } }
+                   minimum: root.parameters.presetMin; maximum: root.parameters.presetMax
+                   value: root.settings.preset
+                   onCommitted: function (v) {
+                          if (v === root.settings.preset) return
+                          root.settings.preset = v
+                          root.settings.logMessage(qsTr("预置位：%1").arg(v))
+                      } }
     }
 
     GridLayout {
@@ -96,22 +110,22 @@ Section {
         rowSpacing: 6
 
         Button { Layout.fillWidth: true; text: qsTr("设置预置位")
-                 onClicked: if (root.device.storePreset())
-                     root.device.logSource.logMessage(qsTr("已下发：设置预置位 %1").arg(root.device.preset)) }
+                 onClicked: if (root.device.storePreset(root.settings.preset))
+                     root.settings.logMessage(qsTr("已下发：设置预置位 %1").arg(root.settings.preset)) }
         Button { Layout.fillWidth: true; text: qsTr("调用预置位")
-                 onClicked: if (root.device.recallPreset())
-                     root.device.logSource.logMessage(qsTr("已下发：调用预置位 %1").arg(root.device.preset)) }
+                 onClicked: if (root.device.recallPreset(root.settings.preset))
+                     root.settings.logMessage(qsTr("已下发：调用预置位 %1").arg(root.settings.preset)) }
         Button { Layout.fillWidth: true; text: qsTr("开启自检")
-                 onClicked: if (root.device.enableSelfCheck()) root.device.logSource.logMessage(qsTr("已下发：开启自检")) }
+                 onClicked: if (root.device.enableSelfCheck()) root.settings.logMessage(qsTr("已下发：开启自检")) }
         Button { Layout.fillWidth: true; text: qsTr("关闭自检")
-                 onClicked: if (root.device.disableSelfCheck()) root.device.logSource.logMessage(qsTr("已下发：关闭自检")) }
+                 onClicked: if (root.device.disableSelfCheck()) root.settings.logMessage(qsTr("已下发：关闭自检")) }
         Button { Layout.fillWidth: true; text: qsTr("角度实时回传")
-                 onClicked: if (root.device.enableAngleRealtime()) root.device.logSource.logMessage(qsTr("已下发：开启角度实时回传")) }
+                 onClicked: if (root.device.enableAngleRealtime()) root.settings.logMessage(qsTr("已下发：开启角度实时回传")) }
         Button { Layout.fillWidth: true; text: qsTr("角度手动查询")
-                 onClicked: if (root.device.setAngleQueryMode()) root.device.logSource.logMessage(qsTr("已下发：角度改为手动查询")) }
+                 onClicked: if (root.device.setAngleQueryMode()) root.settings.logMessage(qsTr("已下发：角度改为手动查询")) }
         Button { Layout.fillWidth: true; text: qsTr("查询水平角")
-                 onClicked: if (root.device.queryPan()) root.device.logSource.logMessage(qsTr("已下发：查询水平角")) }
+                 onClicked: if (root.device.queryPan()) root.settings.logMessage(qsTr("已下发：查询水平角")) }
         Button { Layout.fillWidth: true; text: qsTr("查询俯仰角")
-                 onClicked: if (root.device.queryTilt()) root.device.logSource.logMessage(qsTr("已下发：查询俯仰角")) }
+                 onClicked: if (root.device.queryTilt()) root.settings.logMessage(qsTr("已下发：查询俯仰角")) }
     }
 }

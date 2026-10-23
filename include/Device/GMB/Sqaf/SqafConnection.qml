@@ -1,51 +1,73 @@
 // SqafConnection —— 视强云台的「设备连接」分区（串口 · Pelco-D）。官邸自己的 QML。
 //
-// 布局个性化下放到这里：官邸交组件地址和 device 创建参数，怎么摆、摆几行、按钮放哪儿，本文件说了算。
+// 选项随创建参数交入，选中项仅存在 QML 官邸；连接时交 C++ 校验并转换为强类型。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 Section {
     id: root
-    required property var device // 分区模板的创建参数传入本台设备
+    required property SqafDevice device
+    required property SqafModule settings
+    required property var parameters
     title: qsTr("设备连接")
 
-    // 五个下拉：C++ 交一张字符串表 + 一个下标，**枚举不跨过来**。
+    // C++ 提供显示表与默认下标；Qt 控件提交后编辑官邸，不回写后端。
     FieldRow {
         label: qsTr("串口")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.serialPortOptions
-                      tips: root.device.serialPortTips
-                      value: root.device.serialPortIndex
-                      onCommitted: function (i) { root.device.serialPortIndex = i } }
+                      model: root.parameters.serialPortOptions
+                      tips: root.parameters.serialPortTips
+                      value: root.settings.serialPortIndex
+                      onCommitted: function (i) {
+                          if (i === root.settings.serialPortIndex) return
+                          root.settings.serialPortIndex = i
+                          root.settings.logMessage(qsTr("串口：%1").arg(root.parameters.serialPortOptions[i]))
+                      } }
     }
     FieldRow {
         label: qsTr("波特率")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.baudRateOptions
-                      value: root.device.baudRateIndex
-                      onCommitted: function (i) { root.device.baudRateIndex = i } }
+                      model: root.parameters.baudRateOptions
+                      value: root.settings.baudRateIndex
+                      onCommitted: function (i) {
+                          if (i === root.settings.baudRateIndex) return
+                          root.settings.baudRateIndex = i
+                          root.settings.logMessage(qsTr("波特率：%1").arg(root.parameters.baudRateOptions[i]))
+                      } }
     }
     FieldRow {
         label: qsTr("数据位")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.dataBitsOptions
-                      value: root.device.dataBitsIndex
-                      onCommitted: function (i) { root.device.dataBitsIndex = i } }
+                      model: root.parameters.dataBitsOptions
+                      value: root.settings.dataBitsIndex
+                      onCommitted: function (i) {
+                          if (i === root.settings.dataBitsIndex) return
+                          root.settings.dataBitsIndex = i
+                          root.settings.logMessage(qsTr("数据位：%1").arg(root.parameters.dataBitsOptions[i]))
+                      } }
     }
     FieldRow {
         label: qsTr("停止位")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.stopBitsOptions
-                      value: root.device.stopBitsIndex
-                      onCommitted: function (i) { root.device.stopBitsIndex = i } }
+                      model: root.parameters.stopBitsOptions
+                      value: root.settings.stopBitsIndex
+                      onCommitted: function (i) {
+                          if (i === root.settings.stopBitsIndex) return
+                          root.settings.stopBitsIndex = i
+                          root.settings.logMessage(qsTr("停止位：%1").arg(root.parameters.stopBitsOptions[i]))
+                      } }
     }
     FieldRow {
         label: qsTr("校验位")
         ChoiceField { Layout.fillWidth: true
-                      model: root.device.parityOptions
-                      value: root.device.parityIndex
-                      onCommitted: function (i) { root.device.parityIndex = i } }
+                      model: root.parameters.parityOptions
+                      value: root.settings.parityIndex
+                      onCommitted: function (i) {
+                          if (i === root.settings.parityIndex) return
+                          root.settings.parityIndex = i
+                          root.settings.logMessage(qsTr("校验位：%1").arg(root.parameters.parityOptions[i]))
+                      } }
     }
 
     RowLayout {
@@ -55,7 +77,8 @@ Section {
         Button {
             Layout.fillWidth: true
             text: qsTr("连接")
-            onClicked: root.device.open()
+            onClicked: root.device.open(root.settings.serialPortIndex, root.settings.baudRateIndex,
+                                        root.settings.dataBitsIndex, root.settings.stopBitsIndex, root.settings.parityIndex)
         }
         Button {
             Layout.fillWidth: true

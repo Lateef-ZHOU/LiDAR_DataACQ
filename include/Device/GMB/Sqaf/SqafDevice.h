@@ -6,7 +6,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
-#include <QUrl>
+#include <QVariantMap>
 #include <QtEndian> // qFromBigEndian（常态灶解应答帧码字段）
 #include <QtGlobal>
 
@@ -42,33 +42,7 @@ class SqafDevice final
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    // ── QML 面：仅由本官邸的连接、控制与定位组件使用 ──
-    // QObject 借用通过属性交出，避免调用返回的对象被 QML 接管；行程查询只返回 bool。
-    // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
-    // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
-    // 值留 C++：这是**连接设置**（配好了再按「连接」），按「页面重建后该不该还在 → 该」的判据。
-    Q_PROPERTY(QStringList serialPortOptions READ serialPortOptions CONSTANT)
-    Q_PROPERTY(QStringList serialPortTips READ serialPortTips CONSTANT)
-    Q_PROPERTY(int serialPortIndex READ serialPortIndex WRITE setSerialPortIndex NOTIFY serialPortIndexChanged)
-    Q_PROPERTY(QStringList baudRateOptions READ baudRateOptions CONSTANT)
-    Q_PROPERTY(int baudRateIndex READ baudRateIndex WRITE setBaudRateIndex NOTIFY baudRateIndexChanged)
-    Q_PROPERTY(QStringList dataBitsOptions READ dataBitsOptions CONSTANT)
-    Q_PROPERTY(int dataBitsIndex READ dataBitsIndex WRITE setDataBitsIndex NOTIFY dataBitsIndexChanged)
-    Q_PROPERTY(QStringList stopBitsOptions READ stopBitsOptions CONSTANT)
-    Q_PROPERTY(int stopBitsIndex READ stopBitsIndex WRITE setStopBitsIndex NOTIFY stopBitsIndexChanged)
-    Q_PROPERTY(QStringList parityOptions READ parityOptions CONSTANT)
-    Q_PROPERTY(int parityIndex READ parityIndex WRITE setParityIndex NOTIFY parityIndexChanged)
-    // 两个速度：值留 C++——这是**设置**（拖好了再按方向键，页面重建后还该在），方向键槽组包时读它。
-    // Pelco-D 的速度就是一个字节，步长恒 1，故不交 step——界面按整数拖。
-    Q_PROPERTY(int hSpeed READ hSpeed WRITE setHSpeed NOTIFY hSpeedChanged)
-    Q_PROPERTY(int vSpeed READ vSpeed WRITE setVSpeed NOTIFY vSpeedChanged)
-    Q_PROPERTY(int speedMin READ speedMin CONSTANT)
-    Q_PROPERTY(int speedMax READ speedMax CONSTANT)
-    // 预置位号：普通属性 + 一对 CONSTANT 边界，界面用 IntField.qml。
-    // 校验归 IntValidator，两边都不写判断；日志归写口（QML 不必认识"日志"这回事）。
-    Q_PROPERTY(int preset READ preset WRITE setPreset NOTIFY presetChanged)
-    Q_PROPERTY(int presetMin READ presetMin CONSTANT)
-    Q_PROPERTY(int presetMax READ presetMax CONSTANT)
+    // 表单输入仅由 QML 官邸持有；连接和命令入口接收本次参数。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
@@ -104,72 +78,38 @@ public:
         return SqafVocab::withinTravel(SqafMoveMeta{.pan = pan, .tilt = tilt});
     }
 
-    // ── 五个下拉：选项表（静态、只造一次）+ 当前下标 ─────────────────────────────
-    // 串口表首用时枚举一次、静态缓存：插拔要重开程序才看得见。
-    [[nodiscard]] static const QList<SerialPortInfo> &serialPorts()
+    // 枚举与默认值按创建参数交入 QML；这里只保留串口的强类型选项表。
+    Q_INVOKABLE QVariantMap connectionParameters() const
     {
-        static const QList<SerialPortInfo> kList = availablePorts();
-        return kList;
+        QStringList names, tips;
+        for (const auto &port : serialPorts())
+        {
+            names << port.portName;
+            tips << port.description;
+        }
+        return {{"serialPortOptions", names}, {"serialPortTips", tips},
+                {"baudRateOptions", optionTexts(availableBaudRates())},
+                {"dataBitsOptions", optionTexts(availableDataBits())},
+                {"stopBitsOptions", optionTexts(availableStopBits())},
+                {"parityOptions", optionTexts(availableParities())},
+                {"serialPortDefault", 0},
+                {"baudRateDefault", indexIn(availableBaudRates(), SqafConfig::baudRate)},
+                {"dataBitsDefault", indexIn(availableDataBits(), SqafConfig::dataBits)},
+                {"stopBitsDefault", indexIn(availableStopBits(), SqafConfig::stopBits)},
+                {"parityDefault", indexIn(availableParities(), SqafConfig::parity)}};
     }
-    [[nodiscard]] static QStringList serialPortOptions()
-    {
-        QStringList l;
-        for (const auto &p : serialPorts())
-            l << p.portName;
-        return l;
-    }
-    [[nodiscard]] static QStringList serialPortTips()
-    {
-        QStringList l;
-        for (const auto &p : serialPorts())
-            l << p.description;
-        return l;
-    }
-    [[nodiscard]] static QStringList baudRateOptions() { return optionTexts(availableBaudRates()); }
-    [[nodiscard]] static QStringList dataBitsOptions() { return optionTexts(availableDataBits()); }
-    [[nodiscard]] static QStringList stopBitsOptions() { return optionTexts(availableStopBits()); }
-    [[nodiscard]] static QStringList parityOptions() { return optionTexts(availableParities()); }
 
-    [[nodiscard]] int serialPortIndex() const noexcept { return serialPortIndex_; }
-    [[nodiscard]] int baudRateIndex() const noexcept { return baudRateIndex_; }
-    [[nodiscard]] int dataBitsIndex() const noexcept { return dataBitsIndex_; }
-    [[nodiscard]] int stopBitsIndex() const noexcept { return stopBitsIndex_; }
-    [[nodiscard]] int parityIndex() const noexcept { return parityIndex_; }
-
-    void setSerialPortIndex(const int i) { if (pick(serialPortIndex_, i, serialPortOptions(), QStringLiteral("串口"))) Q_EMIT serialPortIndexChanged(); }
-    void setBaudRateIndex(const int i)   { if (pick(baudRateIndex_,   i, baudRateOptions(),   QStringLiteral("波特率"))) Q_EMIT baudRateIndexChanged(); }
-    void setDataBitsIndex(const int i)   { if (pick(dataBitsIndex_,   i, dataBitsOptions(),   QStringLiteral("数据位"))) Q_EMIT dataBitsIndexChanged(); }
-    void setStopBitsIndex(const int i)   { if (pick(stopBitsIndex_,   i, stopBitsOptions(),   QStringLiteral("停止位"))) Q_EMIT stopBitsIndexChanged(); }
-    void setParityIndex(const int i)     { if (pick(parityIndex_,     i, parityOptions(),     QStringLiteral("校验位"))) Q_EMIT parityIndexChanged(); }
-    [[nodiscard]] int hSpeed() const noexcept { return hSpeed_; }
-    [[nodiscard]] int vSpeed() const noexcept { return vSpeed_; }
-    [[nodiscard]] static int speedMin() { return SqafConfig::speedMin; }
-    [[nodiscard]] static int speedMax() { return SqafConfig::speedMax; }
-    void setHSpeed(const int v) { if (setSpeed(hSpeed_, v, QStringLiteral("水平速度"))) Q_EMIT hSpeedChanged(); }
-    void setVSpeed(const int v) { if (setSpeed(vSpeed_, v, QStringLiteral("俯仰速度"))) Q_EMIT vSpeedChanged(); }
-    [[nodiscard]] int preset() const noexcept { return preset_; }
-    [[nodiscard]] static int presetMin() noexcept { return SqafConfig::presetMin; }
-    [[nodiscard]] static int presetMax() noexcept { return SqafConfig::presetMax; }
-    void setPreset(const int v)
+    Q_INVOKABLE QVariantMap controlParameters() const
     {
-        if (v == preset_)
-            return;
-        preset_ = v;
-        Q_EMIT logSource().logMessage(QStringLiteral("预置位：") + QString::number(v));
-        Q_EMIT presetChanged();
+        return {{"speedMin", SqafConfig::speedMin}, {"speedMax", SqafConfig::speedMax},
+                {"speedDefault", SqafConfig::speedDefault},
+                {"presetMin", SqafConfig::presetMin}, {"presetMax", SqafConfig::presetMax},
+                {"presetDefault", SqafConfig::presetDefault}};
     }
 
 Q_SIGNALS:
     void mountingChanged(const WorldModel &mounting) override;
     void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
-    void hSpeedChanged();
-    void vSpeedChanged();
-    void serialPortIndexChanged();
-    void baudRateIndexChanged();
-    void dataBitsIndexChanged();
-    void stopBitsIndexChanged();
-    void parityIndexChanged();
-    void presetChanged();
 
 private:
     void PreDestruction() noexcept final
@@ -187,27 +127,11 @@ private:
         return i < 0 ? 0 : static_cast<int>(i);
     }
 
-    // 速度写口内核：钳进协议量程（Pelco-D 速度字节 1~0x3F），再记一条。
-    bool setSpeed(int &slot, const int v, const QString &what)
+    // 首用时枚举一次；选项次序与 QML 收到的表一致，插拔仍需重启程序。
+    [[nodiscard]] static const QList<SerialPortInfo> &serialPorts()
     {
-        const int clamped = std::clamp(v, speedMin(), speedMax());
-        if (clamped == slot)
-            return false;
-        slot = clamped;
-        Q_EMIT logSource().logMessage(what + QStringLiteral("：") + QString::number(clamped));
-        return true;
-    }
-
-    // 下拉族共用的写口内核（对仗 PcapNetworkCard::assign）：越界不理、同值不理，改了记一条。
-    // **收的是已成文的名字表**——日志里那个名字与下拉第 i 项必然一致，因为就是同一个表的同一个下标。
-    // 返回"变了没"，由调用者发它自己那个信号（信号名各不相同，模板不过去）。
-    bool pick(int &slot, const int i, const QStringList &options, const QString &what)
-    {
-        if (i < 0 || i >= options.size() || i == slot)
-            return false;
-        slot = i;
-        Q_EMIT logSource().logMessage(what + QStringLiteral("：") + options.at(i));
-        return true;
+        static const QList<SerialPortInfo> ports = availablePorts();
+        return ports;
     }
 
     // 云台族可变点之一（NVI）：照目标位形造一只**族级收集器**。本台的角度定位不带速度字段，故除位形
@@ -261,7 +185,7 @@ private:
     //   · 设备连接 —— 串口参数 + 连接 / 断开；
     //   · 设备控制 —— 两个速度、九宫格点动、云台指令（预置位 / 自检 / 回传 / 查询）。
     //     （前往云台角 / 前往世界角 / 停止 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
-    // 按钮接本类的槽（receiver = 本设备）；设置类的值由本类保管。
+    // 按钮接本类的槽；设置由 QML 官邸保管，点击时显式传入。
     // **动作一律直发**（用户定）：这里是测试用的控制，不起 run、不拿锁、不等到位——随时能被下一条
     // 命令（包括停止、松开方向键）打断，测试阶段要的正是这个。任务里的自动控制走协程与锁。
     // **但验锁**：验锁统一在 `Device::send`（canEngage）——设备页传空令牌 = "我不持锁"，设备空闲且
@@ -272,25 +196,40 @@ private:
 public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
-    void open()
+    void open(const int serialPortIndex, const int baudRateIndex, const int dataBitsIndex,
+              const int stopBitsIndex, const int parityIndex)
     {
-        // 下标 → 强类型：换算只在这儿做一次，QML 那头从头到尾只见字符串与下标。
-        // 一台机器上一个串口都没有时 serialPorts() 是空表，交一只默认构造的 info（端口名为空，
-        // 开不起来并记日志）。
-        GMBDevice::open(SerialParams{serialPorts().isEmpty() ? SerialPortInfo{} : serialPorts().at(serialPortIndex_),
-                          availableBaudRates().at(baudRateIndex_), availableDataBits().at(dataBitsIndex_),
-                          availableStopBits().at(stopBitsIndex_), availableParities().at(parityIndex_)});
+        const auto &ports = serialPorts();
+        if (ports.isEmpty())
+        {
+            Q_EMIT logSource().logMessage(QStringLiteral("没有可用串口，未连接"));
+            return;
+        }
+        if (serialPortIndex < 0 || serialPortIndex >= ports.size()
+            || baudRateIndex < 0 || baudRateIndex >= availableBaudRates().size()
+            || dataBitsIndex < 0 || dataBitsIndex >= availableDataBits().size()
+            || stopBitsIndex < 0 || stopBitsIndex >= availableStopBits().size()
+            || parityIndex < 0 || parityIndex >= availableParities().size())
+        {
+            Q_EMIT logSource().logMessage(QStringLiteral("串口选项下标无效，未连接"));
+            return;
+        }
+        GMBDevice::open(SerialParams{ports.at(serialPortIndex), availableBaudRates().at(baudRateIndex),
+                                    availableDataBits().at(dataBitsIndex), availableStopBits().at(stopBitsIndex),
+                                    availableParities().at(parityIndex)});
     }
     void close() { GMBDevice::close(); }
 
     // 云台指令直发：Device::send 验锁，成功文案由 QML 记录。
-    bool storePreset()
+    bool storePreset(const int preset)
     {
-        return send({SqafVocab::buildSetPreset(presetCode())}, {});
+        if (!validPreset(preset)) return false;
+        return send({SqafVocab::buildSetPreset(static_cast<quint8>(preset))}, {});
     }
-    bool recallPreset()
+    bool recallPreset(const int preset)
     {
-        return send({SqafVocab::buildCallPreset(presetCode())}, {});
+        if (!validPreset(preset)) return false;
+        return send({SqafVocab::buildCallPreset(static_cast<quint8>(preset))}, {});
     }
     bool enableSelfCheck() { return send({SqafVocab::buildSelfCheckOn()}, {}); }
     bool disableSelfCheck() { return send({SqafVocab::buildSelfCheckOff()}, {}); }
@@ -306,14 +245,14 @@ public Q_SLOTS:
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
     bool issueStop() override { return send(SqafVocab::stopOf(), {}); }
-    bool moveLeftUp() { return issueMove(SqafVocab::LeftUp, speedH(), speedV()); }
-    bool moveUp() { return issueMove(SqafVocab::Up, 0, speedV()); }
-    bool moveRightUp() { return issueMove(SqafVocab::RightUp, speedH(), speedV()); }
-    bool moveLeft() { return issueMove(SqafVocab::Left, speedH(), 0); }
-    bool moveRight() { return issueMove(SqafVocab::Right, speedH(), 0); }
-    bool moveLeftDown() { return issueMove(SqafVocab::LeftDown, speedH(), speedV()); }
-    bool moveDown() { return issueMove(SqafVocab::Down, 0, speedV()); }
-    bool moveRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
+    bool moveLeftUp(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::LeftUp, speedCode(hSpeed), speedCode(vSpeed)); }
+    bool moveUp(const int vSpeed) { return issueMove(SqafVocab::Up, 0, speedCode(vSpeed)); }
+    bool moveRightUp(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::RightUp, speedCode(hSpeed), speedCode(vSpeed)); }
+    bool moveLeft(const int hSpeed) { return issueMove(SqafVocab::Left, speedCode(hSpeed), 0); }
+    bool moveRight(const int hSpeed) { return issueMove(SqafVocab::Right, speedCode(hSpeed), 0); }
+    bool moveLeftDown(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::LeftDown, speedCode(hSpeed), speedCode(vSpeed)); }
+    bool moveDown(const int vSpeed) { return issueMove(SqafVocab::Down, 0, speedCode(vSpeed)); }
+    bool moveRightDown(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::RightDown, speedCode(hSpeed), speedCode(vSpeed)); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 ────────────────────────
@@ -326,9 +265,11 @@ private:
         return issue(SqafMoveMeta{.pan = target.pan(), .tilt = target.tilt()});
     }
 
-    // 两轴滑块取值（量程 1..63 = Pelco-D 速度字节上限 0x3F，转 quint8 无截断）。
-    [[nodiscard]] quint8 speedH() const { return static_cast<quint8>(hSpeed_); }
-    [[nodiscard]] quint8 speedV() const { return static_cast<quint8>(vSpeed_); }
+    // 实际发令时钳制使用轴的速度，再缩窄为协议字节；未使用的轴由调用处传 0。
+    [[nodiscard]] static quint8 speedCode(const int speed)
+    {
+        return static_cast<quint8>(std::clamp(speed, SqafConfig::speedMin, SqafConfig::speedMax));
+    }
 
     // 直发一份意图：组包前查行程，与造斗同一道 SqafVocab::withinTravel（越界不发、记一条）；成帧走
     // SqafVocab::startOf，与 Collector 共用；Device::send 验锁并直接返回发送结果。
@@ -344,24 +285,19 @@ private:
         return send(SqafVocab::startOf(meta), {});
     }
 
-    // 预置位号（输入框范围 1~255 = 数据字节上限，转 quint8 无截断）。
-    [[nodiscard]] quint8 presetCode() const { return static_cast<quint8>(preset_); }
+    // 编号检查先于缩窄转换，非法输入不成帧。
+    [[nodiscard]] bool validPreset(const int preset)
+    {
+        if (preset >= SqafConfig::presetMin && preset <= SqafConfig::presetMax)
+            return true;
+        Q_EMIT logSource().logMessage(QStringLiteral("预置位编号超出范围（%1~%2），未下发")
+                                         .arg(SqafConfig::presetMin).arg(SqafConfig::presetMax));
+        return false;
+    }
 
     bool issueMove(const SqafVocab::Direction dir, const quint8 hSpeed, const quint8 vSpeed)
     {
         return issue(SqafMoveMeta{.mode = SqafMoveMeta::Mode::Direc, .dir = dir, .hSpeed = hSpeed, .vSpeed = vSpeed});
     }
 
-    // ── 分区里的设置（值由本类保管，界面读写属性）──
-    // 五个下拉的当前下标。初值 = 宪法里那个档在表中的位置（表与默认值同出词汇层，
-    // indexOf 找不到只可能是词汇层自相矛盾，那时取 0 并不掩盖什么——表里第一项照样是合法档）。
-    int serialPortIndex_ = 0; // 表可能为空；空表时这个 0 不会被用来取值（见 open）
-    int baudRateIndex_ = indexIn(availableBaudRates(), SqafConfig::baudRate);
-    int dataBitsIndex_ = indexIn(availableDataBits(), SqafConfig::dataBits);
-    int stopBitsIndex_ = indexIn(availableStopBits(), SqafConfig::stopBits);
-    int parityIndex_ = indexIn(availableParities(), SqafConfig::parity);
-    // 两个速度（Pelco-D 速度字节）。出生即全速——默认值就是协议上限。
-    int hSpeed_ = SqafConfig::speedDefault;
-    int vSpeed_ = SqafConfig::speedDefault;
-    int preset_ = SqafConfig::presetDefault; // 预置位号
 };

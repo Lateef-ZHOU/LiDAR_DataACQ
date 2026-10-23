@@ -5,11 +5,11 @@
 
 // ============================================================
 // SqafConfig — sqaf 云台常量店（编译期常量；型号夹宪法，对齐 HfnlConfig）：夹内皆可读、
-// 夹外不读（界面要的量由官邸以属性转交）。店持数值事实，词典（SqafVocab / SerialProtocol）
+// 夹外不读（界面要的量由官邸按创建参数转交）。店持数值事实，词典（SqafVocab / SerialProtocol）
 // 只留词汇与成帧内核；协议定死的字节事实就地注明出处。
 // ============================================================
 namespace SqafConfig {
-    // ── 串口默认档位（官邸出生时选中的下拉项；强类型词汇：三枚举 + sp_parity）──
+    // ── 串口默认档位（QML 官邸初始选中的下拉项；强类型词汇：三枚举 + sp_parity）──
     static constexpr BaudRate baudRate = BaudRate::B9600;
     static constexpr DataBits dataBits = DataBits::D8;
     static constexpr StopBits stopBits = StopBits::One; // libserialport 只收 1/2（无 1.5）
