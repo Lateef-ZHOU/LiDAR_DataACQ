@@ -23,7 +23,15 @@ qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/include/UI/Co
     FILES "${REPO}/include/UI/Controls/qtquickcontrols2.conf")
 qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/UI/Chart/Surface/shaders"
     FILES "${REPO}/include/UI/Chart/Surface/shaders/surface.vert" "${REPO}/include/UI/Chart/Surface/shaders/surface.frag")
-target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Task"
+target_include_directories(sim_surface_probe PRIVATE
+        "${REPO}/include/Device/Handle"
+        "${REPO}/include/Device/GMB/Sqaf"
+        "${REPO}/include/Device/GMB/Mczt"
+        "${REPO}/include/Device/GMB/Sim"
+        "${REPO}/include/Device/DAQ/Hfnl"
+        "${REPO}/include/Device/DAQ/LidarQ"
+        "${REPO}/include/Device/DAQ/Sim"
+ "${REPO}/include" "${REPO}/include/Task"
     "${REPO}/include/Algorithm/Geometry"
     "${REPO}/include/Algorithm/Wind"
     "${REPO}/include/Device"

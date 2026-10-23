@@ -15,16 +15,23 @@
 // ============================================================
 // SimGimbalDevice —— 虚拟云台的官邸：和真云台一样薄
 //
-// 族层组织公共流水线与分区顺序，本类提供型号判据、图表和业务模板：连接 = 给虚拟电机上电
+// C++ 族层组织采集流水线，本类提供型号判据和配置；QML 族层组织页面。连接 = 给虚拟电机上电
 // （起始位形 + 节拍 + 出生限速；没有外部对象，连接分区只有连接 / 断开两个按钮）。**主线上不出生即起**（2026-10-15 用户定：
-// 虚拟设备不一定用，默认起会白占资源）；精简分支由装配根出生时调 onConnect、连接分区交空不装。
+// 虚拟设备不一定用，默认起会白占资源）；精简分支的自动连接由该分支装配根决定。
 // 造斗与前往只打目标位形，解析口把回报译成位形。
 // 两轴限速住本官邸（写口验锁，分别发 panSpeedChanged/tiltSpeedChanged）；**限速是电机的状态**：连着就单独下发速度命令
 // （Pelco-D 式，定位命令不带速度），任务下单不再携带。
 // ============================================================
-class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
+class SimGimbalDevice final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
+#endif
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(double panSpeed READ panSpeed WRITE setPanSpeed NOTIFY panSpeedChanged)
     Q_PROPERTY(double tiltSpeed READ tiltSpeed WRITE setTiltSpeed NOTIFY tiltSpeedChanged)
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
@@ -33,19 +40,23 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(AngleChartItem *angleHistory READ angleHistory WRITE setAngleHistory)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    Q_INVOKABLE QVariantMap positioningParameters() const
     {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"configuration", QVariantMap{
+        return {{"panMin", SimGimbalConfig::panMin}, {"panMax", SimGimbalConfig::panMax},
+                 {"tiltMin", SimGimbalConfig::tiltMin}, {"tiltMax", SimGimbalConfig::tiltMax}};
+    }
+
+    [[nodiscard]] QVariantMap chartParameters() const override
+    {
+        return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()},
                      {"historySeconds", std::chrono::duration<double>(SimGimbalConfig::angleHistoryWindow).count()},
-                     {"intervalSeconds", std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()}}}}};
+                     {"intervalSeconds", std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()}}}};
     }
 
     ~SimGimbalDevice() override { PreDestruction(); }
 
-    explicit SimGimbalDevice(QObject *parent = nullptr) : GMBDevice(parent)
+    explicit SimGimbalDevice(QObject *parent) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("SimGimbal")); // ASCII 标识：落盘会话目录名用
     }
@@ -151,23 +162,6 @@ private:
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalConnection.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate positioningTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"panMin", SimGimbalConfig::panMin}, {"panMax", SimGimbalConfig::panMax},
-                 {"tiltMin", SimGimbalConfig::tiltMin}, {"tiltMax", SimGimbalConfig::tiltMax}}};
-    }
 
     double panSpeed_ = SimGimbalConfig::panSpeedDefault;
     double tiltSpeed_ = SimGimbalConfig::tiltSpeedDefault;

@@ -1,4 +1,4 @@
-// 业务模板的参数只留在创建闭包里，工作台取得地址、创建动作及既有计划角色。
+// 业务模板的参数只留在创建闭包里，模块公共页取得地址、创建动作及既有计划角色。
 // createObject 的父对象就是页面容器；业务对象由定义此闭包的 QML 官邸持有。
 function bind(template) {
     const component = Qt.createComponent(template.source)

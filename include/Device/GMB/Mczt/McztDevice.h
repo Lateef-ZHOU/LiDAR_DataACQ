@@ -34,17 +34,25 @@
 //      （回显与喂斗共用）。换世界角、画图、喂斗归族层与机制层。
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
 //      设备的真实行程是协议量程（McztVocab::*AngleMin/Max），成帧时的 *2Code 钳位是最后一道闸。
-//   ④ **设备页**：交显示名 / 副标题，以及连接、定位、控制分区的 QML 地址与创建参数。
+//   ④ 型号事实按值交给自己的 QML 官邸，页面内容和分区顺序由 QML 决定。
 //
 // **两轴动作逐轴独立**：协议的七档是逐轴的——告警复位、标零、停止在协议表里都分方位 / 俯仰两个
 // 位，上行的 BIT 状态字也分方位告警（10 位）与俯仰告警（11 位）。故动作口都按逐轴意图成帧
 // （动一根轴时另一根给 Hold），不设"两轴同档同参"的便捷口。告警复位、标零两档协议有、本机没有客户，词典只留档位。
 // ============================================================
-class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
+class McztDevice final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public GMBDevice<PcapHandle, McztCollector>
+#endif
 {
     Q_OBJECT
+    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // ── QML 面：型号控制页读写设置，共享连接页从模板借用 net ──
-    // 页面不拥有设备或连接参数对象；它们保持 C++ 所有权。
+    // 连接/控制子组件只借用后端；QML 官邸拥有后端，连接参数由本类持有。
     // 两个速度：值留 C++——这是**本台的设置**（拖好了再按动作键，页面重建后还该在）。读它的有两处：
     // 设备页的几个动作槽，和**任务下单**（makeMoveCollector）——值住在官邸，别的模块才用得上（用户定）。
     // **按步长吸附归写口**（协议分辨率 0.1 °/s，界面拖到哪儿都得落在格点上）；松手才提交
@@ -62,20 +70,25 @@ class McztDevice final : public GMBDevice<PcapHandle, McztCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+    Q_INVOKABLE QVariantMap positioningParameters() const
     {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"configuration", QVariantMap{
+        return {{"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
+                 {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}};
+    }
+
+    [[nodiscard]] QVariantMap chartParameters() const override
+    {
+        return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(McztConfig::angleChartWindow).count()},
                      {"historySeconds", std::chrono::duration<double>(McztConfig::angleHistoryWindow).count()},
-                     {"intervalSeconds", std::chrono::duration<double>(McztConfig::uplinkInterval).count()}}}}};
+                     {"intervalSeconds", std::chrono::duration<double>(McztConfig::uplinkInterval).count()}}}};
     }
 
     ~McztDevice() override { PreDestruction(); }
 
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
-    explicit McztDevice(QObject *parent = nullptr) : GMBDevice(parent)
+    explicit McztDevice(QObject *parent) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
@@ -256,28 +269,9 @@ private:
                      McztTiltMeta::position(target.tilt(), tiltSpeed_));
     }
 
-    // ── 本官邸自述：显示名 / 副标题 / 业务分区 ────────────────────────
+    // ── 本官邸自述：显示名 / 副标题 ────────────────────────
     [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP"); }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
-                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/McztControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
-                 {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}}};
-    }
-    [[nodiscard]] QmlTemplate positioningTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
-                 {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}}};
-    }
 
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：
     // 越界不发、记一条。验锁与连接由 `send`（canEngage）判，拒发时它自己记日志。

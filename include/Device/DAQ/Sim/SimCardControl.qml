@@ -6,10 +6,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Section {
+DAQControl {
     id: root
-    required property var device // 分区模板的创建参数传入本台设备
-    title: qsTr("设备控制")
 
     Label { text: qsTr("探测器（%1 门 × %2 频点，门距 %3 m）").arg(root.device.rows).arg(root.device.cols).arg(root.device.gateSpacing)
             font.bold: true }
@@ -102,31 +100,5 @@ Section {
     }
 
     Label { text: qsTr("采集"); font.bold: true; Layout.topMargin: 6 }
-    FieldRow {
-        label: qsTr("累积时间（s）")
-        IntField { Layout.fillWidth: true; Layout.preferredWidth: 80
-                   minimum: root.device.accumMin; maximum: root.device.accumMax
-                   value: root.device.accum
-                   onCommitted: function (v) { root.device.accum = v } }
-    }
-    Label {
-        text: qsTr("累积 = 到点回看：取累积窗内每秒一张的风场快照，各按覆盖时长折成帧数合成后求和，相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
-        color: palette.placeholderText
-        font.pointSize: 9
-        wrapMode: Text.Wrap
-        Layout.preferredWidth: 1
-        Layout.fillWidth: true
-    }
-    BoolField { text: qsTr("保存数据"); value: root.device.save
-                onCommitted: function (v) { root.device.save = v } }
-    PathField { title: qsTr("选择保存目录")
-                value: root.device.saveDir; text: root.device.saveDirText
-                onCommitted: function (dir) { root.device.saveDir = dir } }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 8
-        Button { Layout.fillWidth: true; text: qsTr("开始采集"); onClicked: root.device.onTestStart() }
-        Button { Layout.fillWidth: true; text: qsTr("停止采集"); onClicked: root.device.onTestStop() }
-    }
+    accumulationHint: qsTr("累积 = 到点回看：取累积窗内每秒一张的风场快照，各按覆盖时长折成帧数合成后求和，相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
 }

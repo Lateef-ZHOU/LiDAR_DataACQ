@@ -14,7 +14,7 @@
 
 ## 接口与责任
 
-公共绘图库位于 `include/UI/Chart`，官邸使用它与 `UI/Controls` 的基础输入/收缩分区组织业务内容。完整页面、侧栏和日志由 `UI/Workbench` 装配，绘图库不引用这些顶层组件。QML 类型名和资源地址不随源码目录改变。
+公共绘图库位于 `include/UI/Chart`，官邸使用它与 `UI/Controls` 的基础输入/收缩分区组织业务内容。公共页面、侧栏和日志由 `UI/Page` 基类装配，`UI/Workbench` 只摆放已有模块，绘图库不引用这些组件。QML 类型名和资源地址不随源码目录改变。
 
 | 文件 | 职责 |
 |---|---|
@@ -29,7 +29,7 @@
 
 风羽图 `appendColumn(VerticalWindProfilePtr)` 接收只读整帧：RxTime、起始高度、层间距与按值保存的 `vector<LinAlg::Vec3>`（ENU）。真实反演和虚拟真值共用类型，QML 只转交，图的环形历史保留原帧。高度由均匀网格计算，水平风速用 hypot(u,v)，杆朝向直接从水平分量归一化；静风避免除零，缺测向量不画。垂直速度保留但暂不显示，不参与风羽水平风速。时间转换仅在图内发生。
 
-设备官邸通过 `chartTemplate()` 返回通用 `QmlTemplate`，提交 QML 页面、数据源和完整创建规格；该创建描述也用于设备分区与任务页面。Workbench/WorkbenchPage 只装配；设备不再暴露绘图配置属性，页面不反查设备参数。角度图的窗口长度/采样间隔直接取各云台型号常量，族层不持绘图配置。
+设备 QML 官邸选择图表地址，从内部 C++ 型号的 `chartParameters()` 取得固定规格，将数据源及完整参数交继承的 `ModulePage` 创建。Workbench 只摆放已有模块页面，不取得后端。C++ 设备不再提供 chartTemplate 或 UI 地址，也不缓存规格；角度图窗口与采样间隔仍来自型号常量。图表只消费创建规格与数据信号。
 
 QML `SurfaceChart` 的 required 属性 rows/columns/maxPower 在创建时传入。设备将 worker 信号转到 GUI 线程，由页面调用 `updateSpectrum(values)`；`setRange(low, high)` 成对更新 Z 范围，`resetCamera()` 无参转给绘图器。原谱经过 QML 原生序列包装，var 只持有与转发，不转 JS 普通数组、不索引或改写；QVector 隐式共享，不套智能指针。
 

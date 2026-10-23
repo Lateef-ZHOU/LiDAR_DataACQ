@@ -1,5 +1,5 @@
-// Rail —— 顶层页面的右栏：分区自上而下 + 日志垫底，整栏一起滚。
-// 仅供 WorkbenchPage 装配；官邸提供 Section 内容，不依赖本件或日志组件。
+// Rail —— 模块页面的右栏：分区自上而下 + 日志垫底，整栏一起滚。
+// 由 ModulePage 装配，设备/任务模块继承公共布局。
 // 用法：Rail { logSource: …; Section {…} Section {…} } —— 子项按声明顺序排进栏里，日志由本件垫底。
 // 日志源只需提供 logMessage(text) 信号，缓存与显示都由 LogSection 管理。
 //
@@ -20,7 +20,7 @@ import QtQuick.Layouts
 ScrollView {
     id: rail
 
-    required property var logSource // 设备的 Handle 或任务的 TaskBase
+    required property var logSource // 模块自身或内部业务信号源
     readonly property real railWidth: 400
     // 分区按声明顺序排进 host；日志在 host 下面垫底（故不直接 alias 到 column.data，否则日志会排在最上）。
     default property alias sections: host.data

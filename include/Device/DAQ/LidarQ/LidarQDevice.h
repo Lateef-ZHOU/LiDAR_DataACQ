@@ -18,6 +18,8 @@ class LidarQDevice : public DAQDevice<PcapHandle, LidarQCollector<Geometry>>
 {
     using Base = DAQDevice<PcapHandle, LidarQCollector<Geometry>>;
 public:
+    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+
     template <typename Worker>
     LidarQDevice(std::shared_ptr<Worker> worker, QObject *parent)
         : Base(parent, worker, LidarQConfig::AccumSecDefault),
@@ -43,14 +45,12 @@ public:
 
     ~LidarQDevice() override = default;
 
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    [[nodiscard]] QVariantMap chartParameters() const override
     {
         const auto plotConfiguration = this->chartSpecification(
             geo_.row, geo_.col, LidarQConfig::DBinDist,
             -static_cast<int>(geo_.wsAbsMax()), static_cast<int>(geo_.wsAbsMax()), LidarQConfig::Plt3dValMax);
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"plotConfiguration", plotConfiguration}}};
+        return {{"plotConfiguration", plotConfiguration}};
     }
 
     // ── QML 的读口 ──
@@ -130,22 +130,12 @@ public:
     void onTestStop() { this->stopTest(); }
 
 private:
-    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
+    // ── 本官邸自述：显示名 / 副标题 ──
     [[nodiscard]] QString displayName() const override { return QStringLiteral("国耀采集卡"); }
     // 规格放在副标题，顶部标签与任务选卡列表共用。
     [[nodiscard]] QString subtitle() const override
     {
         return QStringLiteral("网口 · UDP · %1×%2").arg(geo_.row).arg(geo_.col);
-    }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
-                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LidarQControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
     }
 
     static constexpr LidarQGeometry geo_ = Geometry;
@@ -154,9 +144,17 @@ private:
     PcapNetworkCard net_;
 };
 
-class LidarQ450x200Device final : public LidarQDevice<LidarQGeometry::Geo450x200>
+class LidarQ450x200Device final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public LidarQDevice<LidarQGeometry::Geo450x200>
+#endif
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
+    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
@@ -165,7 +163,7 @@ class LidarQ450x200Device final : public LidarQDevice<LidarQGeometry::Geo450x200
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
-    explicit LidarQ450x200Device(QObject *parent = nullptr)
+    explicit LidarQ450x200Device(QObject *parent)
         : Base(std::make_shared<LidarQ450x200Worker>(), parent) { this->connectConsumer(this); }
     ~LidarQ450x200Device() override { PreDestruction(); }
 Q_SIGNALS:
@@ -190,9 +188,17 @@ private:
     }
 };
 
-class LidarQ640x128Device final : public LidarQDevice<LidarQGeometry::Geo640x128>
+class LidarQ640x128Device final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public LidarQDevice<LidarQGeometry::Geo640x128>
+#endif
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
+    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
     Q_PROPERTY(int accumMin READ accumMin CONSTANT)
@@ -201,7 +207,7 @@ class LidarQ640x128Device final : public LidarQDevice<LidarQGeometry::Geo640x128
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
-    explicit LidarQ640x128Device(QObject *parent = nullptr)
+    explicit LidarQ640x128Device(QObject *parent)
         : Base(std::make_shared<LidarQ640x128Worker>(), parent) { this->connectConsumer(this); }
     ~LidarQ640x128Device() override { PreDestruction(); }
 Q_SIGNALS:

@@ -63,7 +63,8 @@ find_package(OpenMP REQUIRED)
 #     UI/         QmlTemplate.h/js（内部创建参数封装为对外创建动作）
 #       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
 #       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
-#       Workbench/ 工作台与设备/任务整页装配；独占侧栏和日志，业务组件不反向引用
+#       Page/ 公共页面布局、侧栏和日志，供模块继承
+#       Workbench/ 工作台标签与模块页面摆放
 #   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml" "${CMAKE_SOURCE_DIR}/include/*.js")
@@ -77,7 +78,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
 )
 
 # ── QML 模块 Lidar ──
-# QML 随职责放置：业务分区与计划留在 Device/Task，公共控件与图表位于 UI，完整页面归 UI/Workbench。
+# QML 随职责放置：业务分区与计划留在 Device/Task，公共控件与图表位于 UI，公共页面归 UI/Page，主窗口归 UI/Workbench。
 # 单一模块保持资源地址稳定；目录表达依赖边界，业务组件只使用公共基础 UI，不引用工作台装配组件。
 # **一个扁平模块，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名是全局的，同名会撞车；
 # 用前缀换取「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
@@ -139,6 +140,14 @@ foreach(_src IN LISTS _lidar_sources)
 endforeach()
 
 target_include_directories(LiDAR_DataACQ PRIVATE
+        "${CMAKE_SOURCE_DIR}/include/Device/Handle"
+        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Sqaf"
+        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt"
+        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Sim"
+        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/Hfnl"
+        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ"
+        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/Sim"
+
         "${CMAKE_SOURCE_DIR}/include/UI/Chart"
         "${CMAKE_SOURCE_DIR}/include/UI/Chart/Base"
         "${CMAKE_SOURCE_DIR}/include/UI/Chart/Surface"

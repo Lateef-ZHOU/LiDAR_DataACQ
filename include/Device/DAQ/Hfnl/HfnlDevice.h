@@ -22,16 +22,23 @@
 //      转到 GUI 线程，供页面创建的图表订阅，业务计算不依赖页面存在；
 //   ② 实现 `makeAcqCollector`：族口 `collectorFor(sec, context)` 将累积时间与消费上下文写入收集器。
 //      当前国实启动命令尚未编码累积时间，暂用于计算看门狗时限；
-//   ③ **设备页**：`chartTemplate()` 交绘图区 QML 和完整创建参数；族层要的两块分区
-//      （设备连接、设备控制）与显示名 / 副标题交各自的 .qml 与两句话。三项设置与采集测试住族层
-//      （DAQDevice），本类只摆属性、信号与一行转发槽。
+//   ③ 型号配置按值交给自己的 QML 官邸；页面、分区和图窗由 QML 创建。
+//      三项设置与采集测试住 DAQDevice，本类声明 Qt 属性、信号及调用入口。
 //      **没有参数下发按钮**：本卡的累积时间按设计编进启动命令（buildStart），不走单独下发；
 //      本卡的参数下行协议目前未知（见 prepare 旁的注）。
 // 编排层持**族基**引用，型号知识不外泄。
 // ============================================================
-class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
+class HfnlDevice final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public DAQDevice<PcapHandle, HfnlCollector>
+#endif
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
+    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     // ── QML 面：连接、控制与绘图区按官邸模板装配 ──
     // 设备设置通过属性读写；连接参数对象由页面模板借出，仍由本设备持有。
     // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
@@ -44,8 +51,10 @@ class HfnlDevice final : public DAQDevice<PcapHandle, HfnlCollector>
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
 
 public:
+    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+
     // 图表规格从 HfnlConfig 取得，QML 据此装配；绘图器不认识设备型号。
-    explicit HfnlDevice(QObject *parent = nullptr)
+    explicit HfnlDevice(QObject *parent)
         : DAQDevice(parent, std::make_shared<HfnlWorker>(), HfnlConfig::accumDefault),
           net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
                HfnlConfig::deviceMAC,
@@ -75,7 +84,7 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    [[nodiscard]] QVariantMap chartParameters() const override
     {
         const auto homPlotConfiguration = chartSpecification(
             HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
@@ -83,10 +92,8 @@ public:
         const auto cdlPlotConfiguration = chartSpecification(
             HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::cdlDBinDist,
             HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"homPlotConfiguration", homPlotConfiguration},
-                 {"cdlPlotConfiguration", cdlPlotConfiguration}}};
+        return {{"homPlotConfiguration", homPlotConfiguration},
+                 {"cdlPlotConfiguration", cdlPlotConfiguration}};
     }
 
     // ── QML 的读口 ──
@@ -145,19 +152,9 @@ public Q_SLOTS:
     void onTestStop() { stopTest(); }
 
 private:
-    // ── 本官邸自述：显示名 / 副标题 / 两块分区 ──
+    // ── 本官邸自述：显示名 / 副标题 ──
     [[nodiscard]] QString displayName() const override { return QStringLiteral("国实采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP · HOM|CDL"); }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/PcapCard.qml")),
-                {{"net", QVariant::fromValue(static_cast<QObject *>(&net_))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/HfnlControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
 
     // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
     PcapNetworkCard net_;

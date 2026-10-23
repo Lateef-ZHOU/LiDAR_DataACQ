@@ -8,9 +8,9 @@ ApplicationWindow {
     id: win
 
     QMLDeviceHub { id: deviceHub; visible: false }
-    FixedTaskModule { id: fixedTask; deviceHub: deviceHub; visible: false }
-    CycleTaskModule { id: cycleTask; deviceHub: deviceHub; visible: false }
-    SnakeTaskModule { id: snakeTask; deviceHub: deviceHub; visible: false }
+    FixedTaskModule { id: fixedTask; deviceHub: deviceHub }
+    CycleTaskModule { id: cycleTask; deviceHub: deviceHub }
+    SnakeTaskModule { id: snakeTask; deviceHub: deviceHub }
     readonly property list<QtObject> pages: [...deviceHub.devices, fixedTask, cycleTask, snakeTask]
     property int currentPage: 0
 
@@ -111,7 +111,7 @@ ApplicationWindow {
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: palette.mid }
 
-        // 页面栈直接持有全部公共页面；切页只改变可见性，保留历史、视角与任务计划。
+        // 页面栈承载已创建的 QML 官邸页面；切页只改变可见性，保留历史、视角与任务计划。
         StackLayout {
             id: stack
             Layout.fillWidth: true
@@ -120,20 +120,19 @@ ApplicationWindow {
 
             Repeater {
                 model: win.pages
-                delegate: WorkbenchPage {
-                    id: page
+                delegate: Item {
+                    id: pageHost
                     required property var modelData
-                    logSource: page.modelData
-                    viewTemplate: page.modelData.viewTemplate
-                    sectionTemplates: page.modelData.sectionTemplates
-                    mainMinWidth: page.modelData.mainMinWidth
-                    mainMargin: page.modelData.mainMargin
+                    readonly property real minimumPageWidth: modelData.minimumPageWidth
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    // 页面内部锚定布局不自动向上传递最小宽度，显式交给页面栈和窗口。
-                    Layout.minimumWidth: page.minimumPageWidth
-                    onMinimumPageWidthChanged: win.pageMinWidth = Math.max(win.pageMinWidth, page.minimumPageWidth)
-                    Component.onCompleted: win.pageMinWidth = Math.max(win.pageMinWidth, page.minimumPageWidth)
+                    Layout.minimumWidth: minimumPageWidth
+                    onMinimumPageWidthChanged: win.pageMinWidth = Math.max(win.pageMinWidth, minimumPageWidth)
+                    Component.onCompleted: {
+                        modelData.parent = pageHost
+                        modelData.anchors.fill = pageHost
+                        win.pageMinWidth = Math.max(win.pageMinWidth, minimumPageWidth)
+                    }
                 }
             }
         }

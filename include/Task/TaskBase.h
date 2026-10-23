@@ -187,7 +187,7 @@ Q_SIGNALS:
     void runChanged();
 
 protected:
-    // 官邸只向任务族提供计划模板；顶层通过 sectionTemplates 取得完整列表。
+    // 官邸只向任务族提供计划模板；任务 QML 入口通过 sectionTemplates 取得完整列表。
     [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,

@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新 QML 设备分层（2026-10-23 用户定）：DeviceModule → GMBModule/DAQModule → 七个具体官邸；末端内部以只读具体型号属性拥有唯一 C++ 后端，工厂返回精确类型并约束设备族，QMLDeviceHub 以族类型列表接入，根属性不借出后端。公共布局/侧栏/日志移至 UI/Page 的 ModulePage/Rail/LogSection，设备和任务均继承，Workbench 只摆放已有模块页面。GMB 族组织定位与型号控制，DAQ 族共用 DAQControl，删除 HfnlControl/LidarQControl。设备 C++ 删除 chartTemplate/sectionTemplates 等模板接口与工厂 describe；chartParameters/positioningParameters 只交固定值，network 仅用于内部连接装配。状态和日志历史不重复；唯一计划及协程/Collector/begin/消费/析构链保持。以下 10-20/21 的页面路径、模板与日志交付方式为阶段记录，现状以本条及技术说明为准。
+
 - 最新设备管理（2026-10-23 用户定）：DeviceHub.h 已删除，QMLDeviceHub 声明七个设备 QML 官邸，各自拥有 final C++ 业务子对象；三个任务也由 QML 入口持有。Workbench.h 仅启动引擎，pages 是 QML 模块列表，顶层只收创建动作、只读状态和日志，不接收内部设备指针或原始模板参数包。任务发起经 QML，协程内部 Collector/begin/锁/消费链保持。设备 stop/wait 收包后通过 retiring 同步撤销任务和虚拟卡借用，再继续清理；不依赖兄弟模块析构顺序，不加预析构状态或退出排空。仍为七设备三任务常驻页面，未新增动态 Tab 按钮。详情见技术说明、协作约束和验证记录。
 
 

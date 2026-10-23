@@ -21,12 +21,12 @@
 // 仅测试的具体型号夹具；生产设备清单与所有权在 QMLDeviceHub。
 struct DeviceFixture : QObject
 {
-    SqafDevice sqaf;
-    McztDevice mczt;
-    SimGimbalDevice simGimbal;
-    HfnlDevice hfnl;
-    LidarQ450x200Device q450;
-    LidarQ640x128Device q640;
+    SqafDevice sqaf{nullptr};
+    McztDevice mczt{nullptr};
+    SimGimbalDevice simGimbal{nullptr};
+    HfnlDevice hfnl{nullptr};
+    LidarQ450x200Device q450{nullptr};
+    LidarQ640x128Device q640{nullptr};
     SimCardDevice sim{gimbals()};
     std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf, mczt, simGimbal}; }
     std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl, q450, q640, sim}; }
@@ -148,8 +148,7 @@ class MissingStream : public Device<ProbeHandle, ProbeCollector>
     void onCompleted(const std::shared_ptr<const ProbeCollector> &) override {}
 public:
     MissingStream() { static_assert(!DeviceLifecycleLayer<MissingStream, decltype(&MissingStream::PreDestruction)>); }
-    QList<QmlTemplate> sectionTemplates() override { return {}; }
-    QmlTemplate chartTemplate() override { return {}; }
+    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 };
@@ -197,7 +196,7 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     using GMBDevice::GMBDevice;
-    QmlTemplate chartTemplate() override { return {}; }
+    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
@@ -206,9 +205,6 @@ private:
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds) const override { return {}; }
     bool issueGoTo(const PanTiltModel &) override { return false; }
     bool issueStop() override { return false; }
-    QmlTemplate connectionTemplate() override { return {}; }
-    QmlTemplate positioningTemplate() override { return {}; }
-    QmlTemplate controlTemplate() override { return {}; }
     void anglesReady(RxTime, double, double, double, double) override {}
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -295,7 +291,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    QmlTemplate chartTemplate() override { return {}; }
+    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 private:
@@ -308,8 +304,6 @@ private:
         DAQDevice::PreDestruction();
     }
     std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
-    QmlTemplate connectionTemplate() override { return {}; }
-    QmlTemplate controlTemplate() override { return {}; }
     const std::shared_ptr<WorkerState> state_;
 };
 
@@ -453,7 +447,7 @@ void reconnectShutdown()
 void repeatedConnect()
 {
     int angles = 0;
-    auto gimbal = std::make_unique<SimGimbalDevice>();
+    auto gimbal = std::make_unique<SimGimbalDevice>(nullptr);
     QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, gimbal.get(), [&](RxTime, double, double, double, double) { ++angles; });
     for (int i = 0; i < 5; ++i)
     {
@@ -523,7 +517,7 @@ void liveDevices()
             require(values.size() == SimCardConfig::geometry.row * SimCardConfig::geometry.col, "invalid live spectrum");
             ++frames;
         });
-        AngleChartItem history(gimbal.chartTemplate().properties.value("configuration").toMap());
+        AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
         gimbal.setAngleHistory(&history);
         QObject::connect(&gimbal, &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
         gimbal.onConnect();
@@ -616,7 +610,7 @@ public:
     bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { ++prepares; return true; }
     int accumMin() const noexcept override { return 1; }
     int accumMax() const noexcept override { return 1; }
-    QmlTemplate chartTemplate() override { return {}; }
+    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 Q_SIGNALS:
@@ -630,8 +624,6 @@ private:
     }
     std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
     { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context)); }
-    QmlTemplate connectionTemplate() override { return {}; }
-    QmlTemplate controlTemplate() override { return {}; }
 };
 
 void queuedCompletionDestruction()
@@ -655,13 +647,13 @@ void retiringBorrowedDevice()
 {
     for (const bool removeGimbal : {true, false})
     {
-        auto gimbal = std::make_unique<SimGimbalDevice>();
+        auto gimbal = std::make_unique<SimGimbalDevice>(nullptr);
         auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal});
         FixedTask task;
         task.addGimbal(*gimbal);
         task.addCard(*card);
         task.setCardPicked(0, true);
-        AngleChartItem history(gimbal->chartTemplate().properties.value("configuration").toMap());
+        AngleChartItem history(gimbal->chartParameters().value("configuration").toMap());
         gimbal->setAngleHistory(&history);
         QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
         gimbal->onConnect();
@@ -833,7 +825,7 @@ void manualSendFailures()
             "serial connection failure was missing or duplicated");
 
     QStringList simulatedLogs;
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto *source = qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject());
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
@@ -851,7 +843,7 @@ void manualSendFailures()
 
 void mountingLockChecks()
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     GMBDeviceBase &family = gimbal;
     const DeviceBase &device = family.device();
     const auto owner = std::make_shared<DeviceLock>();
@@ -893,7 +885,7 @@ void mountingLockChecks()
 // 三个固定任务页共享候选设备，各自拥有设置/运行/日志；设备锁仍负责互斥。
 void taskPageIsolation()
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
@@ -934,7 +926,7 @@ void taskPageIsolation()
 // 最后一束超行程也必须在任何设备发令前拒绝，不得先采前面的有效束。
 void taskPreflight()
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     FixedTask fixed; CycleTask cycle; SnakeTask snake;
@@ -962,7 +954,7 @@ void taskPreflight()
 template<class Task>
 void taskDestruction(bool acquiring)
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
@@ -985,7 +977,7 @@ void taskDestruction(bool acquiring)
 // 真实 TaskBase 在开采前写入位形/目录；消费回调中取消任务仍不能撤销已提交帧。
 void acquisitionTaskContext()
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
@@ -1011,7 +1003,7 @@ void acquisitionTaskContext()
 template<class Task>
 void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syncs)
 {
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();

@@ -4,9 +4,9 @@ import QtQuick
 Item {
     id: hub
     objectName: "QMLDeviceHub"
-    readonly property list<QtObject> gimbals: [sqaf, mczt, simGimbal]
-    readonly property list<QtObject> cards: [hfnl, lidar450, lidar640, simCard]
-    readonly property list<QtObject> devices: [sqaf, mczt, simGimbal, hfnl, lidar450, lidar640, simCard]
+    readonly property list<GMBModule> gimbals: [sqaf, mczt, simGimbal]
+    readonly property list<DAQModule> cards: [hfnl, lidar450, lidar640, simCard]
+    readonly property list<DeviceModule> devices: [sqaf, mczt, simGimbal, hfnl, lidar450, lidar640, simCard]
     SqafModule { id: sqaf }
     McztModule { id: mczt }
     SimGimbalModule { id: simGimbal }

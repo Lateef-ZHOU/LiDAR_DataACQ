@@ -60,7 +60,6 @@ public:
                 {"barbWindow", kBarbWindowSec}, {"barbColumn", kBarbColumnSec}};
     }
 
-
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
@@ -90,7 +89,6 @@ public:
 
     // 停机 / 撤单：与 begin 同一笔账，形制逐条对仗 GMBDeviceBase::stop（见那边）。
     virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
-
 
 protected:
     DAQDeviceBase() = default;
@@ -192,13 +190,6 @@ private:
     void onCompleted(const std::shared_ptr<const CollectorT> &frame) final { Q_EMIT onConsume(frame); }
 
 public:
-    // ── 设备页：DeviceBase 的分区口在本族落地（final）──────────────────────────────
-    // **本族两块**：设备连接、设备控制，都由官邸给完整模板。**没有状态展示**（用户定）：
-    // 采集卡的状态就是它的图表与日志，连没连上看合集栏的状态点。
-    // （云台族那边还有第三块"状态与定位"，各型号共用前往 / 标定界面；本族没有这种共性。）
-    // 绘图区的 QML 入口归设备，图表对象由该页面创建和持有。
-    [[nodiscard]] QList<QmlTemplate> sectionTemplates() final { return {connectionTemplate(), controlTemplate()}; }
-
     // ── 设备页的三项设置（族级，见类注）：值住设备不住页面 ─────────────────────────────
     // 配好了再按「开始」，页面重建一百次也不该跟着没；落盘开关与目录是同一件事的两个字段，分居两处迟早对不上。
     // 写口返"变了没"：信号名归官邸（Q_OBJECT 不能模板化，官邸各写一行 set* 转发并发自己那个信号）。
@@ -310,10 +301,6 @@ private:
     // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
     // 只生成本型号收集器并写入不可变上下文；设备发令由 prepare / begin 分别负责。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
-
-    // [主] 设备页的两个可变点（官邸填，形制同 GMBDevice）：各交组件地址和创建参数。
-    [[nodiscard]] virtual QmlTemplate connectionTemplate() = 0;
-    [[nodiscard]] virtual QmlTemplate controlTemplate() = 0;
 
     // worker 的长期份额与线程由本层持有；末端预析构先停线程，再清理测试协程。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。

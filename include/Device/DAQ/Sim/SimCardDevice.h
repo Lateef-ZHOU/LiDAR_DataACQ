@@ -26,9 +26,16 @@
 // 虚拟采集卡：主线程维护场景历史和页面设置，Handle 主线程按固定累积窗取数。
 // 风廓线与真值图共享 const 帧；角度由 QML 创建的 AngleChartItem 独持历史。
 // 交给 Handle 工作线程的计算输入仅含值与只读帧份额，不捕获页面或设备。
-class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
+class SimCardDevice final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public DAQDevice<SimCardHandle, SimCardCollector>
+#endif
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // ── 族级设置与四张图；新高度面与其余采集卡共用实现 ──
     Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
@@ -86,7 +93,7 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    [[nodiscard]] QVariantMap chartParameters() const override
     {
         const QVariantMap truthConfiguration{
             {"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},
@@ -96,10 +103,8 @@ public:
             SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
             -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
             static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"truthConfiguration", truthConfiguration},
-                 {"plotConfiguration", plotConfiguration}}};
+        return {{"truthConfiguration", truthConfiguration},
+                 {"plotConfiguration", plotConfiguration}};
     }
 
     // 云台 QML 官邸逐台登记；设备退场先断开当前采样链，再撤销借用。
@@ -323,16 +328,6 @@ private:
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardField.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimCardControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
 
     // ── 可架的云台与选中项 ──
     // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。

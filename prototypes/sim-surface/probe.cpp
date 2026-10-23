@@ -1,3 +1,4 @@
+#include "device_views.h"
 // 用真实虚拟官邸和真实页面验证采集、Direct3D 绘图及隐藏恢复；压力段复用本次采集的谱，不计入真实设备帧率。
 #include "Device/DAQ/Sim/SimCardDevice.h"
 #include "Device/GMB/Sim/SimGimbalDevice.h"
@@ -55,11 +56,11 @@ int main(int argc, char **argv)
         if (!ok) ++failures;
     };
     checkSpectrumData(output, check);
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     SimCardDevice card({gimbal});
     QQmlApplicationEngine engine;
-    const auto cardTemplate = card.chartTemplate();
-    const auto gimbalTemplate = gimbal.chartTemplate();
+    const auto cardTemplate = ProbeViews::charts(card);
+    const auto gimbalTemplate = ProbeViews::charts(gimbal);
     engine.setInitialProperties({{"gimbal", QVariant::fromValue(&gimbal)},
                                  {"gimbalCharts", gimbalTemplate.toVariantMap()},
                                  {"charts", QVariantMap{{"source", cardTemplate.source},
@@ -255,7 +256,7 @@ int main(int argc, char **argv)
     const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
         QQuickWindow hardwareWindow;
         hardwareWindow.resize(1100, 760);
-        const auto pageTemplate = device.chartTemplate();
+        const auto pageTemplate = ProbeViews::charts(device);
         QQmlComponent component(&engine, pageTemplate.source);
         QObject *object = component.createWithInitialProperties(pageTemplate.properties);
         auto *page = qobject_cast<QQuickItem *>(object);
@@ -291,9 +292,9 @@ int main(int argc, char **argv)
         hardwareWindow.hide();
     };
     {
-        LidarQ450x200Device first;
-        LidarQ640x128Device second;
-        HfnlDevice dual;
+        LidarQ450x200Device first{nullptr};
+        LidarQ640x128Device second{nullptr};
+        HfnlDevice dual{nullptr};
         checkPage(first, {"specReady"}, {0});
         checkPage(second, {"specReady"}, {0});
         checkPage(dual, {"homSpecReady", "cdlSpecReady"}, {0, 1});

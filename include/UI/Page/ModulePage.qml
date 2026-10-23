@@ -1,4 +1,4 @@
-// 顶层公共页面：装配业务主区、有序分区、侧栏与日志。
+// 模块公共页面：装配业务主区、有序分区、侧栏与日志。
 // 无 provider 时主区直接创建；有 provider 时其唯一实例作为 plan 借给主区和 consumer。
 // 计划接线只识别这两个角色，不读取计划字段。
 pragma ComponentBehavior: Bound

@@ -24,7 +24,7 @@ inline void angleHistorySampling()
     require(chart.worldHistory(begin - std::chrono::seconds(1), begin).empty(), "missing angle prefix was extrapolated");
     chart.append(begin + std::chrono::seconds(1), 0, 0, std::numeric_limits<double>::quiet_NaN(), 0);
     require(chart.worldHistory(begin, begin + std::chrono::seconds(2)).empty(), "invalid angle interval was accepted");
-    SimGimbalDevice gimbal;
+    SimGimbalDevice gimbal{nullptr};
     {
         AngleChartItem source;
         gimbal.setAngleHistory(&source);

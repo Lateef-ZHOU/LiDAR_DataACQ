@@ -2,21 +2,22 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
 
-// 本型号的公开入口。C++ 业务对象只存在于内部 id 作用域，顶层只装配创建描述。
-Item {
+// 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
+GMBModule {
     id: root
+    viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalCharts.qml",
+        properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
+    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalConnection.qml", properties: ({ device: internals.device }) })
+    positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
+        properties: Object.assign({ device: internals.device }, internals.device.positioningParameters()) })
+    modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimGimbalControl.qml",
+        properties: Object.assign({ device: internals.device }) })
     objectName: "SimGimbalModule"
-    readonly property string kind: "device"
-    readonly property string name: internals.description.name
-    readonly property string subtitle: internals.description.subtitle
+    readonly property string name: internals.device.displayName
+    readonly property string subtitle: internals.device.subtitle
     readonly property bool isOpen: internals.device.isOpen
     readonly property bool isLocked: internals.device.isLocked
     readonly property string status: internals.device.status
-    readonly property int mainMinWidth: 480
-    readonly property int mainMargin: 0
-    readonly property var viewTemplate: Templates.bind(internals.description.view)
-    readonly property var sectionTemplates: internals.description.sections.map(Templates.bind)
-    signal logMessage(string text)
 
     function enlist(task): void { task.addGimbal(internals.device, root) }
 
@@ -32,8 +33,7 @@ Item {
 
     QtObject {
         id: internals
-        readonly property var device: DeviceQmlFactory.simGimbal(root)
-        readonly property var description: DeviceQmlFactory.describe(device)
+        readonly property SimGimbalDevice device: DeviceQmlFactory.simGimbal(root)
     }
     Connections {
         target: internals.device.logSource

@@ -270,17 +270,6 @@ public:
     // 停机：族基的纯虚 stop 在此落地（final），实现就是机制层 Device::stop（它不是虚的，停机虚口只在族基）。
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
-    // 族层只决定连接、状态与定位、控制的顺序；官邸交完整模板及按值保存的型号参数。
-    // 空地址表示不装该分区。
-    [[nodiscard]] QList<QmlTemplate> sectionTemplates() final
-    {
-        QList<QmlTemplate> sections;
-        for (const auto &section : {connectionTemplate(), positioningTemplate(), controlTemplate()})
-            if (!section.source.isEmpty())
-                sections.push_back(section);
-        return sections;
-    }
-
 private:
 
     // GMB 连续回显已由 onStream 处理；到位不再绘图或提交处理器。
@@ -334,11 +323,6 @@ private:
     // QML 通过官邸的同名 Qt 入口调用；世界角先用安装姿态值换算，不把文案传入设备。
     [[nodiscard]] virtual bool issueGoTo(const PanTiltModel &target) = 0;
     [[nodiscard]] virtual bool issueStop() = 0;
-
-    // [主] 官邸交三个分区的完整模板；状态与定位复用公共 QML，行程参数来自型号常量。
-    [[nodiscard]] virtual QmlTemplate connectionTemplate() = 0;
-    [[nodiscard]] virtual QmlTemplate positioningTemplate() = 0;
-    [[nodiscard]] virtual QmlTemplate controlTemplate() = 0;
 
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。

@@ -456,3 +456,19 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - sim-surface /W4 构建成功，Direct3D11 在线 534 项通过，stderr 只有 PASS。验证实际 QML 父对象拥有 final 业务对象、顶层不接内部指针、预览只接模块、日志单次转发、QML 发起任务、删除 QML 云台/采集卡模块时取消并撤销借用，以及整棵 QML 所有权树释放后无业务对象残留。
 - 原有页面几何、十标签、计划只创建一次、真实虚拟卡谱、隐藏恢复和数值检查全部通过；已查看实际单轴页截图。新增/关闭 Tab 交互及真实硬件联调不在本次范围。
 - 在线探针曾遇到切回 Surface 时旧帧提前满足 revision 等待条件；改为等待最新帧且准备次数恰好增加一次后，原有高度逐项精确断言通过，未修改生产绘图实现。
+
+
+## 2026-10-23：QML 设备三级分层与强类型后端（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-device-families-2026-10-23/`。
+
+- DeviceModule → GMBModule/DAQModule → 七个型号 QML；每个末端内部唯一持有精确型号 C++ 后端。工厂返回具体指针并检查 C++ 家族，Hub 的 GMB/DAQ 名单检查 QML 家族；旧设备 C++ 模板及 describe 接口删除。公共布局/日志移入 UI/Page，任务入口继承同一 ModulePage；顶层只摆已有模块。
+- Release `--clean-first --parallel 4` /W4 全量构建零编译及 MSBuild 警告（release.log），注释收尾后的增量构建同样通过（release-final.log）；71 个生产头分别 /W3 检查零诊断（headers.log）。CMake 参数 qmllint 零警告、零错误（qmllint-final.txt）；三个计划页既有 unused-imports Info 保持。
+- 8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`（smoke-result.json）。首次读取日志时重定向句柄尚未释放，待句柄释放后重新计算同一运行日志，结果一致；未修改应用或基线。
+- 设备生命周期专项 /W4 /WX 编译零警告；device_lifecycle **18.43 秒**、task_sequences **55.51 秒**通过。覆盖回调退出后清理、取消/重试/旧消息隔离、已完成帧消费与三种编排序列。source-audit.json 对照 830d978，确认三个任务协程、等待器、运行载体、HandleBase、SimCardHandle 和落盘实现均未改动。
+- Direct3D11 在线 **568/568**（online-verified/），探针编译零警告、运行 stderr 仅 PASS。验证精确后端属性接受同型号、拒绝错误工厂返回并发出 QML 错误；七个后端禁止直接在 QML 创建，GMB 名单拒绝 DAQ 模块，每个模块只有一个直接后端子对象，实际元对象父类为 DeviceBase。类型登记没有新增运行时转发层或关闭检查。
+- 原有全链数据、图表、页面常驻、日志主线程单次处理、唯一计划接线、任务启动和模块退场检查通过。布局截图补到国耀 640×128 和虚拟卡，已核对公共 DAQControl、连接区、型号扩展区及日志位置；单轴任务页与实时谱图也已查看。页面 QObject 所有者不因可视摆放而转移，销毁模块仍同步撤销任务/虚拟卡借用。
+- 初轮类型工具无法识别无 Q_OBJECT 的模板中间层，已把 moc 声明对齐实际元对象父类，普通 C++ 继承链不变；Mczt 的 network 属性补齐后运行、lint 均通过。负向测试改用生产同样的类型绑定来验证错误，不依赖初始化赋值 API 是否发出引擎错误信号；最终负向预期错误由测试捕获。
+- 未连接真实硬件；未增加动态 Tab、退出排空或改变采集/计算协议。既有长期运行、硬件、跨屏 DPI 与显卡恢复待办不受影响。
+
+- 探针配置仍报告本机 Qt6TaskTree/可选 Vulkan 头缺失、GuiPrivate 版本绑定，以及 QmlTemplate.js 普通脚本导入作用域的既有提示；配置、编译和运行成功，未关闭提示。

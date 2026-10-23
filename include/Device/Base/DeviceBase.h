@@ -12,7 +12,8 @@
 #include <QString>
 #include <QThread>
 #include <QTimer>
-#include "UI/QmlTemplate.h"
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
 
 #include "Device/Base/HandleBase.h" // Handle<> / DataCallback / HandleLike
 #include "Device/Base/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
@@ -43,6 +44,10 @@ class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
 class DeviceBase : public QObject
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("设备公共接口")
+    Q_PROPERTY(QString displayName READ displayName CONSTANT)
+    Q_PROPERTY(QString subtitle READ subtitle CONSTANT)
     Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
     Q_PROPERTY(bool isOpen READ isOpen NOTIFY statusChanged)
     Q_PROPERTY(bool isLocked READ isLocked NOTIFY statusChanged)
@@ -57,19 +62,9 @@ public:
     // **公开**：界面据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
-    // ── 设备页 ────────────────────────────────
-    // QML 官邸在内部取得型号名称与业务模板；顶层只见官邸公开的状态和创建动作。
-    //   · displayName / subtitle —— 每个官邸分别提供主名称与副名称（链路、协议、规格等型号事实）。
-    //     UI 需要完整设备标识时统一拼接两者，不按是否重名区别处理。ASCII 标识 objectName 仍用于落盘目录，
-    //     官邸出生时自设。
-    //   · sectionTemplates —— 右栏分区逐块交地址和创建参数。**族层定套数、官邸填内容**
-    //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
-    //   · chartTemplate —— 官邸交出 QML 页面和完整创建参数，顶层只装配，不补型号配置。
-    //     固定规格从本型号配置生成，页面不再向设备反查绘图参数。
-    // 业务子页面借用本对象；所属 QML 官邸销毁时，本对象随之释放。
-    // 官邸内部监听 Handle 日志，公开 logMessage 给顶层；时间与历史只归顶层日志组件。
-    [[nodiscard]] virtual QList<QmlTemplate> sectionTemplates() = 0;
-    [[nodiscard]] virtual QmlTemplate chartTemplate() = 0;
+    // 型号事实供内部 QML 官邸按值取用；界面地址、分区顺序和布局均归 QML。
+    // 不保存另一份配置或图表，返回值也不含设备指针。
+    Q_INVOKABLE [[nodiscard]] virtual QVariantMap chartParameters() const = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
 
@@ -428,7 +423,6 @@ private:
         }
     }
 
-
     // [主] 断开级联槽：**先打断后解锁**——teardown 直通收本机 run（促发空斗 = 没成，不借道令牌），
     // dropLock 摘锁并摇铃，收协程当前的等待（正等在别处时生效；已随促发收场则静默）。
     // 幂等；connected==true 只报一声（Device 不自启 run）。
@@ -453,7 +447,6 @@ private:
     // [worker] 每口数据先经族层处理，再喂 Collector；空表示本口没有有效进料。
     // 末端预析构在派生状态清理前停止并等待接收线程，因此缺少实现应编译失败。
     [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at) = 0;
-
 
     // [worker] 裁决派发闭包（注入 handle_ 当其 onData，声明必须先于 handle_）。
     // 常态旁路 → 喂 + 判齐一口 → **CAS 摘状态（唯一一道闸）** → 携状态投递主线程（停表 +

@@ -1,4 +1,5 @@
 #pragma once
+#include "device_views.h"
 #include "../surface_test_access.h"
 #include "UI/Workbench/Workbench.h"
 #include <QMetaProperty>
@@ -90,7 +91,7 @@ TaskPlanView {
     pageComponent.setData(R"(import QtQuick
 import Lidar
 import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
-WorkbenchPage {
+ModulePage {
     required property var rawView
     required property var rawSections
     viewTemplate: Templates.bind(rawView)
@@ -146,9 +147,63 @@ WorkbenchPage {
 }
 
 // 在小型 QML 所有权树中实际删除模块，覆盖不同于固定声明顺序的退场。
+// 正、负类型边界均由真实 QML 引擎验证，预期拒收不污染运行警告日志。
+template<class Check>
+void checkDeviceModuleTypes(QQmlEngine &engine, Check check)
+{
+    const bool outputWarnings = engine.outputWarningsToStandardError();
+    engine.setOutputWarningsToStandardError(false);
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQml
+import Lidar
+QtObject { required property SqafDevice backend }
+)", QUrl());
+        SqafDevice correct(nullptr);
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> accepted(component.createWithInitialProperties({{"backend", QVariant::fromValue(&correct)}}));
+        check("QML exact backend property accepts its concrete device", accepted
+              && accepted->property("backend").value<QObject *>() == &correct && warnings.isEmpty());
+    }
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQml
+import Lidar
+QtObject {
+    id: root
+    readonly property SqafDevice backend: DeviceQmlFactory.simGimbal(root)
+})", QUrl());
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> rejected(component.create());
+        check("wrong factory result is rejected by the production-style typed binding",
+              !rejected || rejected->property("backend").value<QObject *>() == nullptr);
+        check("wrong concrete backend binding produces an explicit QML error",
+              !warnings.isEmpty() || component.isError());
+    }
+    for (const auto *type : {"SqafDevice", "McztDevice", "SimGimbalDevice", "HfnlDevice",
+                             "LidarQ450x200Device", "LidarQ640x128Device", "SimCardDevice"})
+    {
+        QQmlComponent component(&engine);
+        component.setData(QByteArray("import Lidar\n") + type + " {}", QUrl());
+        check("backend cannot be directly instantiated outside its factory", component.isError());
+    }
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import Lidar
+Item { property list<GMBModule> gimbals: [HfnlModule {}] }
+)", QUrl());
+        std::unique_ptr<QObject> rejected(component.isError() ? nullptr : component.create());
+        const QQmlListReference list(rejected.get(), "gimbals");
+        check("QML gimbal family list rejects a DAQ module", !rejected || list.count() == 0 || !list.at(0));
+    }
+    engine.setOutputWarningsToStandardError(outputWarnings);
+}
+
 template<class Check>
 void checkModuleOwnership(QQmlEngine &engine, Check check)
 {
+    checkDeviceModuleTypes(engine, check);
     for (const bool removeGimbal : {true, false})
     {
         QQmlComponent component(&engine);
@@ -160,7 +215,6 @@ Item {
     SimCardModule { id: card; gimbals: [gimbal] }
     QtObject { id: candidates; readonly property list<QtObject> devices: [gimbal, card] }
     FixedTaskModule { deviceHub: candidates }
-    Component.onCompleted: gimbal.viewTemplate.create(root, {})
 })", QUrl());
         std::unique_ptr<QObject> root(component.create());
         check("QML owners instantiate without a C++ device hub", root != nullptr);
@@ -233,7 +287,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               module->metaObject()->indexOfProperty("backend") == -1
               && module->metaObject()->indexOfProperty("device") == -1
               && module->metaObject()->indexOfProperty("task") == -1
-              && module->metaObject()->indexOfProperty("logSource") == -1);
+              && module->property("logSource").value<QObject *>() == module);
         check("public view descriptor contains no backend parameter map", !row["viewTemplate"].toMap().contains("properties"));
     }
     check("workbench has seven devices and three tasks", pages.size() == 10);
@@ -264,8 +318,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                 pageRoots[i] = candidate;
         if (auto *root = pageRoots[i].data())
         {
-            check("public page is a direct child of the page stack without an outer Loader",
-                  root->parentItem() && root->parentItem()->inherits("QQuickStackLayout"));
+            check("module itself is the resident page in a stack host without an outer Loader",
+                  root == modules[i] && root->parentItem() && root->parentItem()->parentItem()
+                  && root->parentItem()->parentItem()->inherits("QQuickStackLayout"));
             int viewCount = 0, logCount = 0;
             for (auto *candidate : visualItems<QQuickItem>(root))
             {
@@ -294,7 +349,18 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto submitted = row["viewTemplate"].toMap();
         auto *device = modules[i]->findChild<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly);
         if (!device) { check("device template has a live owner", false); continue; }
-        const auto chart = device->chartTemplate();
+        const auto chart = ProbeViews::charts(*device);
+        check("concrete backend has the actual DeviceBase metaobject superclass",
+              device->metaObject()->superClass() == &DeviceBase::staticMetaObject);
+        check("exactly one C++ device belongs to each QML module",
+              modules[i]->findChildren<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1);
+        const auto familyType = i < 3 ? "GMBModule" : "DAQModule";
+        bool hasFamily = false, hasDevice = false;
+        for (auto *meta = modules[i]->metaObject(); meta; meta = meta->superClass()) {
+            hasFamily = hasFamily || QByteArray(meta->className()).startsWith(familyType);
+            hasDevice = hasDevice || QByteArray(meta->className()).startsWith("DeviceModule");
+        }
+        check("concrete QML page inherits its family and device layers", hasFamily && hasDevice);
         QSignalSpy moduleLogs(modules[i], SIGNAL(logMessage(QString)));
         const QString message = QStringLiteral("module-log-%1").arg(i);
         bool sent = false;
@@ -310,7 +376,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         if (pageRoots[i])
             for (auto *child : pageRoots[i]->findChildren<QObject *>())
                 if (child->inherits("QQuickTextArea")) displayed += child->property("text").toString().count(message);
-        check("module log is displayed once by the top-level log section", displayed == 1);
+        check("module log is displayed once by its inherited common page", displayed == 1);
 
         check("QML module owns exactly one device and retains the concrete chart specification",
               device->parent() == modules[i] && submitted["source"].toUrl() == chart.source
@@ -330,7 +396,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                                  "cdlPlotConfiguration", "truthConfiguration"})
             noReadback = noReadback && device->metaObject()->indexOfProperty(name) == -1;
         check("device no longer exposes chart-configuration readback properties", noReadback);
-        const auto sections = device->sectionTemplates();
+        const auto sections = ProbeViews::sections(*device);
         const auto submittedSections = row["sectionTemplates"].toList();
         bool sectionsMatch = sections.size() == submittedSections.size();
         for (int j = 0; sectionsMatch && j < sections.size(); ++j)
@@ -594,6 +660,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && qAbs(view->width() - (root->width() - 401 - 2 * margin)) < 0.01
               && qAbs(view->height() - (root->height() - 2 * margin)) < 0.01
               && root->property("minimumPageWidth").toInt() == (i < 7 ? 881 : 961));
+        if (i == 5 || i == 6)
+            check("DAQ family page screenshot saved",
+                  window.grabWindow().save(output.filePath(QString("device-%1.png").arg(i))));
     }
     const auto items = visualItems<QQuickItem>(window.contentItem());
     QList<QQuickItem *> tabs;

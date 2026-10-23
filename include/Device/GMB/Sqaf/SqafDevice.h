@@ -30,12 +30,19 @@
 //      本类只说意图；直发验锁统一在 Device::send（canEngage）；
 //   ③ **是一台 pan-tilt 云台**：族层写死用 `PanTiltModel` 反解与表达位形；本类不继承、不持有模型。
 //      本台行程取 SqafConfig::pan* / tilt*，预览与发令共用型号判据，输入框随模板接收范围；
-//   ④ **设备页**：交显示名 / 副标题，以及连接、定位、控制分区的 QML 地址与创建参数。
+//   ④ 型号事实按值交给自己的 QML 官邸，页面内容和分区顺序由 QML 决定。
 // ============================================================
-class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
+class SqafDevice final
+#ifdef Q_MOC_RUN
+    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+#else
+    : public GMBDevice<SerialHandle, SqafCollector>
+#endif
 {
     Q_OBJECT
-    // ── QML 面：交给自己那两份 .qml（见 Sqaf*.qml）──
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
+    // ── QML 面：仅由本官邸的连接、控制与定位组件使用 ──
     // QObject 借用通过属性交出，避免调用返回的对象被 QML 接管；行程查询只返回 bool。
     // 五个下拉**只交字符串表与下标**，枚举（BaudRate / sp_parity …）从不跨到 QML 那边去——名字表由
     // 词汇层 optionTexts() 现算，界面选的是它的下标，一份账。
@@ -68,19 +75,23 @@ class SqafDevice final : public GMBDevice<SerialHandle, SqafCollector>
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
-    [[nodiscard]] QmlTemplate chartTemplate() override
+    Q_INVOKABLE QVariantMap positioningParameters() const
     {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalCharts.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"configuration", QVariantMap{
+        return {{"panMin", SqafConfig::panMin}, {"panMax", SqafConfig::panMax},
+                 {"tiltMin", SqafConfig::tiltMin}, {"tiltMax", SqafConfig::tiltMax}};
+    }
+
+    [[nodiscard]] QVariantMap chartParameters() const override
+    {
+        return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(SqafConfig::angleChartWindow).count()},
                      {"historySeconds", std::chrono::duration<double>(SqafConfig::angleHistoryWindow).count()},
-                     {"intervalSeconds", std::chrono::duration<double>(SqafConfig::uplinkInterval).count()}}}}};
+                     {"intervalSeconds", std::chrono::duration<double>(SqafConfig::uplinkInterval).count()}}}};
     }
 
     ~SqafDevice() override { PreDestruction(); }
 
-    explicit SqafDevice(QObject *parent = nullptr) : GMBDevice(parent)
+    explicit SqafDevice(QObject *parent) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }
@@ -307,27 +318,9 @@ public Q_SLOTS:
     bool onDirRightDown() { return issueMove(SqafVocab::RightDown, speedH(), speedV()); }
 
 private:
-    // ── 本官邸自述：显示名 / 副标题 / 业务分区 ────────────────────────
-    // 布局由 QML 负责；本官邸交地址和创建参数，顶层 Repeater + Loader 原样装配。
+    // ── 本官邸自述：显示名 / 副标题 ────────────────────────
     [[nodiscard]] QString displayName() const override { return QStringLiteral("视强云台"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
-    [[nodiscard]] QmlTemplate connectionTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafConnection.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate controlTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafControl.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
-    [[nodiscard]] QmlTemplate positioningTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/GimbalSection.qml")),
-                {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"panMin", SqafConfig::panMin}, {"panMax", SqafConfig::panMax},
-                 {"tiltMin", SqafConfig::tiltMin}, {"tiltMax", SqafConfig::tiltMax}}};
-    }
 
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
     bool issueGoTo(const PanTiltModel &target) override

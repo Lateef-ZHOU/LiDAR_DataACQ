@@ -1,3 +1,4 @@
+#include "device_views.h"
 #pragma once
 #include "UI/Chart/AngleChartItem.h"
 #include "UI/Chart/Wind2DItem.h"
@@ -188,7 +189,7 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
         check("wind renderer releases the oldest frame on ring wrap", oldest.expired());
     }
 
-    const auto chart = gimbal.chartTemplate();
+    const auto chart = ProbeViews::charts(gimbal);
     QQmlComponent component(&engine, chart.source);
     auto *angle = qobject_cast<AngleChartItem *>(component.createWithInitialProperties(chart.properties));
     check("QML directly constructs angle renderer", angle != nullptr);

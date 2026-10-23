@@ -1,3 +1,4 @@
+#include "device_views.h"
 #pragma once
 #include "../surface_test_access.h"
 #include "Device/DAQ/Hfnl/HfnlDevice.h"
@@ -67,7 +68,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     pageComponent.setData(R"(import QtQuick
 import Lidar
 import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
-WorkbenchPage {
+ModulePage {
     required property var rawView
     required property var rawSections
     viewTemplate: Templates.bind(rawView)
@@ -112,9 +113,9 @@ WorkbenchPage {
         && !textOf(panel.get()).contains("old source"));
 
     // 网卡设置、设备业务与工作线程都使用现有 Handle 的同一个信号。
-    HfnlDevice device;
+    HfnlDevice device{nullptr};
     auto devicePanel = makePanel(device.logSourceObject());
-    auto *net = qobject_cast<PcapNetworkCard *>(device.sectionTemplates().front().properties["net"].value<QObject *>());
+    auto *net = qobject_cast<PcapNetworkCard *>(ProbeViews::sections(device).front().properties["net"].value<QObject *>());
     check("device panel and network settings source exist", devicePanel && net);
     if (!devicePanel || !net) return;
     net->setHostPort(net->hostPort() + 1);
@@ -143,7 +144,7 @@ WorkbenchPage {
     devicePanel = makePanel(device.logSourceObject());
     check("destroyed log panel disconnects and recreated panel starts empty", devicePanel && textOf(devicePanel.get()).isEmpty());
     // 先销毁源、再销毁 QML 也须由 QObject 自动断开。
-    auto shortSource = std::make_unique<HfnlDevice>();
+    auto shortSource = std::make_unique<HfnlDevice>(nullptr);
     auto orphan = makePanel(shortSource->logSourceObject());
     check("worker queues a message before Handle destruction", fromWorker(shortSource->logSourceObject(), QStringLiteral("orphan message")));
     shortSource.reset();
@@ -163,7 +164,7 @@ WorkbenchPage {
         using Gimbal = std::remove_cvref_t<decltype(gimbal)>;
         QSignalSpy mountingSignal(&gimbal, &Gimbal::mountingChanged);
         auto mountingPanel = makePanel(gimbal.logSourceObject());
-        const auto positioning = gimbal.sectionTemplates().at(1);
+        const auto positioning = ProbeViews::sections(gimbal).at(1);
         QQmlComponent mountingComponent(&engine, positioning.source);
         std::unique_ptr<QObject> view(mountingComponent.createWithInitialProperties(positioning.properties));
         check("mounting page and log panel instantiate for each gimbal", mountingPanel && view);
@@ -274,7 +275,7 @@ WorkbenchPage {
 
         if constexpr (!std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
-            const auto control = gimbal.sectionTemplates().at(2);
+            const auto control = ProbeViews::sections(gimbal).at(2);
             QQmlComponent controlComponent(&engine, control.source);
             std::unique_ptr<QObject> controls(controlComponent.createWithInitialProperties(control.properties));
             check("production hardware control page instantiates offline", controls != nullptr);
@@ -371,9 +372,9 @@ WorkbenchPage {
         check("recreated mounting page initializes from the complete installed value",
               recreatedAz && recreatedAz->property("value").toDouble() == installed.azimuth());
     };
-    SqafDevice serialGimbal;
-    McztDevice networkGimbal;
-    SimGimbalDevice simulatedGimbal;
+    SqafDevice serialGimbal{nullptr};
+    McztDevice networkGimbal{nullptr};
+    SimGimbalDevice simulatedGimbal{nullptr};
     mountingPage(serialGimbal);
     mountingPage(networkGimbal);
     mountingPage(simulatedGimbal);

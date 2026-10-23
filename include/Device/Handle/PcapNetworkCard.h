@@ -2,6 +2,7 @@
 #include <algorithm> // std::clamp（构造期把传入默认值夹进端口区间）
 #include <optional>
 #include <QObject>
+#include <QtQml/qqmlregistration.h>
 #include <QString>
 #include <QtGlobal>
 
@@ -24,6 +25,7 @@
 class PcapNetworkCard final : public QObject
 {
     Q_OBJECT
+    QML_ANONYMOUS
     // ── QML 面：全是普通属性 ──
     // 网卡下拉**只交字符串表与下标**：NetworkInterfaceInfo 不跨到 QML 那边去——界面选的是名字表的
     // 下标，换算在 requestConnect 里做一次。
