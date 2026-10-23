@@ -124,8 +124,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<McztDevice, decltype(&McztDevice::PreDestruction)>);
-        stopReceiving();
-        Q_EMIT retiring();
         GMBDevice::PreDestruction();
     }
 

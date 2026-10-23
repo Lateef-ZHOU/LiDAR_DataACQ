@@ -2,6 +2,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 #include <mutex>
 #include <vector>
@@ -165,11 +166,9 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
-        stopReceiving();
-        Q_EMIT retiring();
+        MissingStream::PreDestruction();
         require(state_->active == 0, "cleanup overlapped receive callback");
         ++state_->cleanups;
-        MissingStream::PreDestruction();
     }
     std::optional<QByteArray> onStream(const QByteArray &raw, const RxTime) override
     {
@@ -224,8 +223,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<WithDecode, decltype(&WithDecode::PreDestruction)>);
-        stopReceiving();
-        Q_EMIT retiring();
         MissingDecode::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return PanTiltModel(10, 20); }
@@ -262,14 +259,15 @@ static_assert(!PublicPreDestruction<LidarQ450x200Device> && !PublicPreDestructio
 
 struct WorkerState
 {
-    QSemaphore entered, finish;
-    std::atomic<int> active = 0, cleanups = 0, processed = 0;
+    QSemaphore entered, finish, shutdownEntered;
+    std::atomic<int> active = 0, cleanups = 0, processed = 0, threadStops = 0, destroyed = 0;
 };
 
 class BlockingWorker final : public DAQWorker<SimCardCollector>
 {
 public:
     explicit BlockingWorker(std::shared_ptr<WorkerState> state) : state_(std::move(state)) {}
+    ~BlockingWorker() override { ++state_->destroyed; }
     void operator()(const std::shared_ptr<const SimCardCollector> &) override
     {
         ++state_->active;
@@ -289,8 +287,14 @@ class BlockingDAQ final : public DAQDevice<ProbeHandle, SimCardCollector>
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
 public:
-    explicit BlockingDAQ(std::shared_ptr<WorkerState> state)
-        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state)) { QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection); }
+    explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
+        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state))
+    {
+        QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
+        QObject::connect(worker()->thread(), &QThread::finished, worker().get(),
+                         [state = state_] { ++state->threadStops; }, Qt::DirectConnection);
+        if (failConstruction) throw std::runtime_error("injected final constructor failure");
+    }
     ~BlockingDAQ() override { PreDestruction(); }
     QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
@@ -299,12 +303,10 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<BlockingDAQ, decltype(&BlockingDAQ::PreDestruction)>);
-        stopReceiving();
-        stopWorker();
-        Q_EMIT retiring();
+        state_->shutdownEntered.release();
+        DAQDevice::PreDestruction();
         require(state_->active == 0, "DAQ cleanup overlapped worker");
         ++state_->cleanups;
-        DAQDevice::PreDestruction();
     }
     std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
     const std::shared_ptr<WorkerState> state_;
@@ -316,7 +318,12 @@ void callbackShutdown(bool throughBase)
     auto device = std::make_unique<ProbeDevice>(state);
     require(device->open({state}), "open failed");
     acquire(state->entered);
-    int canceled = 0, unlocked = 0;
+    int canceled = 0, unlocked = 0, retired = 0;
+    QObject::connect(device.get(), &DeviceBase::retiring, device.get(), [&] {
+        require(state->active == 0 && state->cleanups == 0 && state->membersDestroyed == 0,
+                "retiring must follow callback exit and precede derived cleanup");
+        ++retired;
+    });
     auto lock = std::make_shared<DeviceLock>();
     lock->arm([&] { ++unlocked; });
     require(device->tryLock(lock, "probe"), "lock failed");
@@ -337,7 +344,7 @@ void callbackShutdown(bool throughBase)
     }
     release.join();
     QCoreApplication::processEvents();
-    require(canceled == 1 && unlocked == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
+    require(canceled == 1 && unlocked == 1 && retired == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
             "shutdown was not exactly once");
 }
 
@@ -493,19 +500,39 @@ void workerShutdown()
     receive->waitData = true;
     receive->payload = QByteArray(SimCardConfig::frameBytes, '\0');
     auto device = std::make_unique<BlockingDAQ>(worker);
+    int retired = 0;
+    QObject::connect(device.get(), &DeviceBase::retiring, device.get(), [&, source = device.get()] {
+        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0 && !source->isOpen(),
+                "DAQ retiring preceded thread exit or followed derived cleanup");
+        ++retired;
+    });
     require(device->open({receive}), "DAQ open failed");
     require(spinUntil([&] { return device->isOpen(); }), "DAQ connection failed");
     require(device->begin(device->collectorFor(1, {}), [](auto) {}, {}), "DAQ start failed");
     receive->allowData.release();
     require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
     std::jthread release([&] {
-        acquire(receive->breaking);
+        acquire(worker->shutdownEntered);
         require(worker->active == 1 && worker->cleanups == 0, "worker wait skipped");
         worker->finish.release();
     });
     device.reset();
     release.join();
-    require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1, "worker shutdown failed");
+    require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1 && retired == 1
+            && worker->threadStops == 1 && worker->destroyed == 1, "worker shutdown failed");
+}
+
+void workerConstructionFailure()
+{
+    auto state = std::make_shared<WorkerState>();
+    bool failed = false;
+    try {
+        BlockingDAQ device(state, true);
+    } catch (const std::runtime_error &) {
+        failed = true;
+    }
+    require(failed && state->threadStops == 1 && state->destroyed == 1 && state->cleanups == 0,
+            "final constructor failure did not stop worker without final pre-destruction");
 }
 
 // 线程专项不加载整页；用真实 QML 调用链提供图表数据，后端仍由各自官邸拥有。
@@ -641,9 +668,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
-        stopReceiving();
-        stopWorker();
-        Q_EMIT retiring();
         DAQDevice::PreDestruction();
     }
     std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
@@ -1214,6 +1238,7 @@ int main(int argc, char **argv)
     queuedArrivalTime();
     repeatedConnect();
     workerShutdown();
+    workerConstructionFailure();
     liveDevices();
     retiringBorrowedDevice();
     queuedCompletionDestruction();

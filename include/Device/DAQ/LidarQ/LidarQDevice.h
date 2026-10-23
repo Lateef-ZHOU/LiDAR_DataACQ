@@ -143,9 +143,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<LidarQ450x200Device, decltype(&LidarQ450x200Device::PreDestruction)>);
-        this->stopReceiving();
-        this->stopWorker();
-        Q_EMIT this->retiring();
         Base::PreDestruction();
     }
 };
@@ -190,9 +187,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<LidarQ640x128Device, decltype(&LidarQ640x128Device::PreDestruction)>);
-        this->stopReceiving();
-        this->stopWorker();
-        Q_EMIT this->retiring();
         Base::PreDestruction();
     }
 };

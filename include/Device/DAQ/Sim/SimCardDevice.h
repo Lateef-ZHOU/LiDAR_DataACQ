@@ -219,11 +219,8 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<SimCardDevice, decltype(&SimCardDevice::PreDestruction)>);
-        stopReceiving();
-        stopWorker();
-        Q_EMIT retiring();
-        tick_.stop();
         DAQDevice::PreDestruction();
+        tick_.stop(); // 主线程定时器；预析构不泵事件，不会在等待期间调用历史查询。
     }
 
     // [主] 风廓线按只读整帧入环；参数按值存槽。后台只拿本次窗口的份额，不再共享可变历史。

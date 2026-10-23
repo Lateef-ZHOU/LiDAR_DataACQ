@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：仅保留 PreDestruction 一条逐层清理链；末端首先直接调用 Device.stopReceiving、DAQ.stopWorker，资源关闭函数各管本层线程、不接续父层，全部退出后发 retiring 并清理。各资源所有层的 PreDestruction 首句仍须自行关闭本层线程（DAQ.stopWorker、Device.stopReceiving），随后才清理；不因末端已经提前关闭而省略，关闭保持幂等。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；具体 Collector 钳制实际累积值，国耀随 buildStart 发参数。单卡保存开关仅由 DAQControl 持有，启动按值交协程；目录和累积输入、任务设置保持。onConsume 直接在具体构造函数接 worker。无看门狗请求的启动发送失败直接拒收，保留已有完成竞争语义；国耀重复参数下发的实卡效果待确认。详情见技术说明、协作约束与维护操作。
+- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再接续 Device 关闭收包、统一发 retiring、撤运行槽和锁，返回后释放测试协程。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭函数私有且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
 
 - 最新 QML 设备分层（2026-10-23 用户定）：DeviceModule → GMBModule/DAQModule → 七个具体官邸；末端内部以只读具体型号属性拥有唯一 C++ 后端，工厂返回精确类型并约束设备族，QMLDeviceHub 以族类型列表接入，根属性不借出后端。公共布局/侧栏/日志移至 UI/Page 的 ModulePage/Rail/LogSection，设备和任务均继承，Workbench 只摆放已有模块页面。GMB 族组织定位与型号控制，DAQ 族共用 DAQControl，删除 HfnlControl/LidarQControl。设备 C++ 删除 chartTemplate/sectionTemplates 等模板接口与工厂 describe；chartParameters/positioningParameters 只交固定值，network 仅用于内部连接装配。状态和日志历史不重复；唯一计划及协程/Collector/begin/消费/析构链保持。以下 10-20/21 的页面路径、模板与日志交付方式为阶段记录，现状以本条及技术说明为准。
 
@@ -46,7 +46,7 @@
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移及功率谱统一 double 均已完成，见下述阶段与[待办完成记录](docs/maintenance/backlog.md)。
-- 最新生命周期实现（2026-10-20 用户定）：设备预析构只用于内部清理。末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先 stop/wait 收包，DAQ 再 quit/wait worker，之后清理并显式接续父层。预析构状态位与启动/重试/投递门禁已删，DeviceHub 和独立所有者不再提前调用；成员逆序析构保证虚拟卡先于借用的云台销毁。DeviceLifecycleLayer / FinalDevice 改为类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚。验证入口为 tests/device-lifecycle/，细节见技术说明、维护操作与待办；退出排空和保存等待保持现状。
+- 生命周期入口（2026-10-20 用户定，关停顺序按上方 2026-10-23 停点）：末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先停止并等待实际访问源，再清理其依赖。预析构状态位及业务门禁已删。DeviceLifecycleLayer / FinalDevice 在类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚；QML 所有权及 retiring 撤借用取代旧 Hub 的成员顺序依赖。验证见 tests/device-lifecycle/；退出排空和保存等待保持现状。
 
 - 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务页直接监听 TaskBase 的 `logMessage`，设置日志也使用该信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 

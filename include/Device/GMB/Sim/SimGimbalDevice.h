@@ -109,8 +109,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<SimGimbalDevice, decltype(&SimGimbalDevice::PreDestruction)>);
-        stopReceiving();
-        Q_EMIT retiring();
         GMBDevice::PreDestruction();
     }
 

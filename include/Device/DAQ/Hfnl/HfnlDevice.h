@@ -124,9 +124,6 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<HfnlDevice, decltype(&HfnlDevice::PreDestruction)>);
-        stopReceiving();
-        stopWorker();
-        Q_EMIT retiring();
         DAQDevice::PreDestruction();
     }
 

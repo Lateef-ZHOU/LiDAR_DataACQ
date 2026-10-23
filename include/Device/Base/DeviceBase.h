@@ -333,7 +333,9 @@ protected:
     void PreDestruction() noexcept override
     {
         stopReceiving();
-        // 本层先确保收包退出，再撤销等待；不再生成或发送协议停机命令。
+        // 此刻仍在末端析构函数体内，派生成员与虚派发均在；DAQ 的处理线程也已退出。
+        Q_EMIT retiring();
+        // 借用者先撤销，再收本地等待；收包已停，不再生成或发送协议停机命令。
         teardown();
         DeviceBase::PreDestruction();
     }
@@ -342,7 +344,8 @@ protected:
     // Handle 对象仍属于主线程；从收包线程发射时，由 QML 将处理投递回主线程。
     [[nodiscard]] const HandleT &logSource() const noexcept { return handle_; }
 
-    // [主] 本层拥有 Handle：关闭并等待收包线程，不接续父层或清理业务状态。
+private:
+    // [主] 本层拥有 Handle：只在本层预析构关闭并等待，不向派生层借出重复关停入口。
     void stopReceiving() noexcept
     {
         if (QThread::currentThread() != this->thread())
@@ -452,7 +455,7 @@ private:
     virtual void onCompleted(const std::shared_ptr<const CollectorT> &collector) = 0;
 
     // [worker] 每口数据先经族层处理，再喂 Collector；空表示本口没有有效进料。
-    // 末端预析构在派生状态清理前停止并等待接收线程，因此缺少实现应编译失败。
+    // 预析构链在派生成员销毁前停止并等待接收线程，因此缺少实现应编译失败。
     [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at) = 0;
 
     // [worker] 裁决派发闭包（注入 handle_ 当其 onData，声明必须先于 handle_）。
@@ -499,7 +502,7 @@ private:
     std::weak_ptr<const State> watchdogState_; // [主] 看门狗所属尝试；不额外保活帧。
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
-    // 声明顺序保护本层闭包；派生状态的保护由末端预析构提前 stop/wait 完成。
+    // 声明顺序保护本层闭包；Device 预析构在末端析构体返回前 stop/wait，保护派生成员。
     HandleT handle_;
 };
 

@@ -29,7 +29,7 @@ C++ 设备不再提供 UI 地址或 chartTemplate/sectionTemplates；chartParame
 
 Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类实际是 DeviceBase。具体型号在 Q_MOC_RUN 分支向 moc 明确该基类；普通编译仍继承完整 GMB/DAQ 模板链，避免工具把模板名当作不存在的 QML 类型。验证检查真实元对象父类、精确型号接入和跨族拒收，不关闭类型检查。
 
-销毁不再依赖旧 Hub 的成员顺序：设备的内部预析构先 stop/wait 收包，再在派生状态尚存时发 `retiring`。Task 同步取消协程、移除候选，虚拟卡若借用该云台则关闭连接并撤销引用，随后设备继续等待 worker 与清理状态。任务自身析构首句取消协程；后台计算只持有输入快照。外部仍仅正常析构，不提供预析构入口、状态位、退出排空或保存等待。当前仍为固定七设备、三任务、常驻页面；新增/关闭 Tab 的交互未在本轮添加。
+销毁不再依赖旧 Hub 的成员顺序：DAQ 在自身预析构先等待处理线程，再接续 Device 等待收包；Device 统一在派生状态仍在时发 retiring。Task 同步取消协程、移除候选，虚拟卡若借用该云台则关闭连接并撤销引用，之后撤运行槽/锁、释放单卡测试协程及型号状态。任务自身析构首句取消协程；后台计算只持输入快照。外部仍仅正常析构，不提供预析构入口、状态位、退出排空或保存等待；七设备、三任务页面常驻。
 
 
 2026-10-23 UI 边界：基础输入、Section、Chart 组成业务内容；公共整页、侧栏和日志从 UI/Workbench 移到 UI/Page，由设备基类和任务 QML 继承。型号不重复创建侧栏和日志，窗口只摆放模块及标签。Rail 负责滚动区和末尾日志；LogSection 继承 Section。除公共页从 WorkbenchPage 更名 ModulePage 外，原组件资源地址保持；仍用单一 Lidar 模块，目录边界通过源码审查约束。
@@ -100,7 +100,9 @@ DAQControl.qml 独持单卡保存开关，点击开始时调用 onTestStart(save
 
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
-末端 PreDestruction 首先直接调用 `stopReceiving()` 等待 Handle 收包回调退出，DAQ 再直接调用 `stopWorker()` 等待计算 worker；两个函数只关闭本层资源，没有逐级停止链。各资源所有层也必须自行遵守顺序：DAQ.PreDestruction 首句 stopWorker，随后 cancelTest；Device.PreDestruction 首句 stopReceiving，随后 teardown。关闭幂等，末端提前关闭不能代替本层的职责。末端在提前关闭后发 retiring 通知借用者，再做型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，仅 PreDestruction 逐层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
+关停函数只属于实际资源层：DAQ 私有 stopWorker 退出并等待处理线程，Device 私有 stopReceiving 关闭并等待 Handle。正常预析构中各调用一次；DAQ 首先停 worker，接续 Device 停收包、发 retiring、撤运行槽及锁，返回后释放测试协程；虚拟卡再停主线程风场定时器。没有平行停止链。父层 PreDestruction 仍在末端析构体内执行，并不触发父类析构或提前销毁派生成员；具体型号无需重复停线程。DAQ 基类析构仍调用 stopWorker，覆盖末端构造抛异常、末端析构不会执行的路径；正常销毁到此时线程已停。Handle 自己也保留独立使用时的析构关停。主线程同步析构不泵事件，QObject 销毁时移除以设备为上下文的积压消息；不引入关停标志或退出排空。
+
+本次实际依赖核查：视强 decodeStream 在收包线程读写 echoPan_/echoTilt_，铭辰读写 status_；它们在末端预析构中都未被改动，由 Device 关停保证随后成员销毁安全。虚拟云台解码不访问派生数据。采集卡 onStream 只转交字节，DAQ worker 只读已完成 Collector、写自己的风廓线环，结果排队回 GUI，不持有具体 Device 引用。虚拟卡 SceneSlot/型号参数/历史查询均在主线程，后台只用采样快照。今后应按这些访问依赖和清理边界审查，不能只因存在继承层或虚函数就追加重复关停。
 
 `DeviceLifecycleLayer`/`FinalDevice` 在各层内部接收实际成员指针类型，检查本层声明和类型属性，不公开私有入口；析构首句、先等待后清理、父层接续仍靠纪律与针对性测试。测试覆盖具体类型/基类指针销毁、在途回调与 worker 屏障、积压完成和角度消息随设备销毁失效。旧完成消息影响新看门狗已按 State 身份修复。真实硬件阻塞唤醒仍待实测。退出允许放弃积压帧及未结束的保存，不新增排空、保存等待、全局关停禁入或结果汇报；普通任务取消保留帧不等于程序退出保证全部落盘，完整裁定见待办“退出收尾的范围”。
 
@@ -108,7 +110,7 @@ DAQControl.qml 独持单卡保存开关，点击开始时调用 onTestStart(save
 
 `DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
-`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。QML 官邸持有业务对象；设备先停止收包、同步撤销跨设备借用、等待 worker，之后清理其依赖状态。
+`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。QML 官邸持有业务对象；设备按上述预析构链等待线程、同步撤销跨设备借用，然后清理其依赖状态。
 
 旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 
