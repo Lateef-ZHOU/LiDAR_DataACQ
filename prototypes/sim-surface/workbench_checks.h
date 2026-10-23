@@ -436,26 +436,61 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("concrete QML page inherits its family and device layers", hasFamily && hasDevice);
         if (i >= 3)
         {
-            check("DAQ backend no longer exposes save state or virtual range properties",
+            check("DAQ backend no longer exposes editable acquisition settings or virtual range properties",
                   device->metaObject()->indexOfProperty("save") == -1
+                  && device->metaObject()->indexOfProperty("saveDir") == -1
+                  && device->metaObject()->indexOfProperty("saveDirText") == -1
+                  && device->metaObject()->indexOfProperty("accum") == -1
                   && device->metaObject()->indexOfProperty("accumMin") == -1
                   && device->metaObject()->indexOfProperty("accumMax") == -1);
             QQuickItem *control = nullptr;
             for (auto *item : visualItems<QQuickItem>(qobject_cast<QQuickItem *>(modules[i])))
-                if (item->property("device").value<QObject *>() == device && item->property("save").isValid())
+                if (item->property("device").value<QObject *>() == device
+                    && item->property("acquisition").value<QObject *>() == modules[i])
                     control = item;
             const auto limits = device->property("acquisitionParameters").toMap();
-            check("DAQ QML receives model range values at creation", control
-                  && control->property("accumMin") == limits["accumMin"]
-                  && control->property("accumMax") == limits["accumMax"]);
+            check("DAQ module owns initial acquisition settings", control
+                  && modules[i]->property("accum") == limits["accumDefault"]
+                  && modules[i]->property("saveDir") == limits["saveDirDefault"]
+                  && !control->property("accum").isValid() && !control->property("saveDir").isValid());
             QQuickItem *toggle = nullptr;
+            QQuickItem *accumulation = nullptr, *directory = nullptr;
             if (control)
                 for (auto *item : visualItems<QQuickItem>(control))
+                {
                     if (item->metaObject()->indexOfSignal("committed(bool)") >= 0) toggle = item;
+                    if (item->metaObject()->indexOfSignal("committed(QVariant)") >= 0
+                        && item->property("minimum") == limits["accumMin"]
+                        && item->property("maximum") == limits["accumMax"]) accumulation = item;
+                    if (item->metaObject()->indexOfSignal("committed(QUrl)") >= 0) directory = item;
+                }
             check("DAQ checkbox keeps save state in QML only", toggle
                   && QMetaObject::invokeMethod(toggle, "committed", Q_ARG(bool, true))
-                  && control->property("save").toBool() && !device->property("save").isValid());
+                  && modules[i]->property("save").toBool() && !device->property("save").isValid());
             if (toggle) QMetaObject::invokeMethod(toggle, "committed", Q_ARG(bool, false));
+            QSignalSpy settingsLogs(modules[i], SIGNAL(logMessage(QString)));
+            const int changedAccum = limits["accumDefault"].toInt() + 1;
+            check("DAQ accumulation editor updates module and logs once in QML", accumulation
+                  && QMetaObject::invokeMethod(accumulation, "committed", Q_ARG(QVariant, QVariant(changedAccum)))
+                  && modules[i]->property("accum").toInt() == changedAccum
+                  && settingsLogs.count() == 1
+                  && settingsLogs.front().front().toString().contains(QStringLiteral("累积时间")));
+            if (accumulation) QMetaObject::invokeMethod(accumulation, "committed", Q_ARG(QVariant, QVariant(changedAccum)));
+            check("unchanged QML accumulation does not duplicate logs", settingsLogs.count() == 1);
+            const auto folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/中文 空格#100%"));
+            check("DAQ folder editor preserves URL without backend readback", directory
+                  && QMetaObject::invokeMethod(directory, "committed", Q_ARG(QUrl, folder))
+                  && modules[i]->property("saveDir").toUrl() == folder
+                  && directory->property("value").toUrl() == folder);
+            check("DAQ start slot receives the complete acquisition snapshot",
+                  device->metaObject()->indexOfMethod("onTestStart(int,bool,QUrl)") >= 0
+                  && device->metaObject()->indexOfMethod("onTestStart(bool)") == -1);
+            if (i == 4 || i == 5)
+                check("LidarQ manual parameter send takes the clicked accumulation",
+                      device->metaObject()->indexOfMethod("onSendParams(int)") >= 0
+                      && device->metaObject()->indexOfMethod("onSendParams()") == -1);
+            modules[i]->setProperty("accum", limits["accumDefault"]);
+            modules[i]->setProperty("saveDir", limits["saveDirDefault"]);
         }
         QSignalSpy moduleLogs(modules[i], SIGNAL(logMessage(QString)));
         const QString message = QStringLiteral("module-log-%1").arg(i);

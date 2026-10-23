@@ -288,7 +288,7 @@ Q_SIGNALS:
     void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
 public:
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
-        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state))
+        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state)), state_(std::move(state))
     {
         QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         QObject::connect(worker()->thread(), &QThread::finished, worker().get(),
@@ -580,8 +580,7 @@ void liveDevices()
         }), "no virtual gimbal data");
         card.onConnect();
         require(spinUntil([&] { return card.isOpen(); }), "virtual card did not connect");
-        card.setAccum(1);
-        card.startTest(false);
+        card.startTest(1, false, {});
         require(card.isLocked(), "test acquisition did not start");
         require(spinUntil([&] { return frames > 0; }), "no processed spectrum from live DAQ");
         // 自然逆序析构先停虚拟卡，再销毁它借用的云台。
@@ -595,10 +594,11 @@ struct FeedGate { QSemaphore entered, proceed; };
 class RoutingCollector final : public DAQCollector
 {
 public:
-    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {})
-        : DAQCollector(std::move(context)), timeout_(timeout), gate_(std::move(gate)) {}
+    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0)
+        : DAQCollector(std::move(context)), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)) {}
+    const int accumulation;
     std::shared_ptr<RoutingCollector> makeSelf() const
-    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_); }
+    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_, accumulation); }
     bool settled() const override { return !buf_.isEmpty(); }
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
@@ -657,7 +657,7 @@ class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
     Q_OBJECT
 public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
-        : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit)), 1) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
+        : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit))) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
     ~RoutingDAQ() override { PreDestruction(); }
     QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
@@ -670,8 +670,8 @@ private:
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
         DAQDevice::PreDestruction();
     }
-    std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
-    { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context)); }
+    std::shared_ptr<RoutingCollector> makeAcqCollector(int accumSec, DAQContext context) override
+    { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context), nullptr, accumSec); }
 };
 
 void queuedCompletionDestruction()
@@ -703,13 +703,21 @@ void acquisitionStartAndSaveSnapshot()
     require(!card.begin(card.collectorFor(1, {}), [&](auto) { called = true; }, {}) && !called,
             "failed command without watchdog left an accepted request");
     state->sendSucceeds = true;
+    card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
+    require(!card.isLocked() && state->starts == 1, "non-local save URL started acquisition");
+    card.startTest(1, true, {});
+    require(!card.isLocked() && state->starts == 1, "empty save URL started acquisition");
+    int accumSec = 3;
+    auto folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/测试 空格#100%"));
     for (const bool save : {true, false})
     {
-        card.startTest(save);
+        const auto expectedDirectory = folder;
+        const int expectedAccumulation = accumSec;
+        card.startTest(accumSec, save, folder);
         require(card.isLocked(), "test start did not own lock");
-        // UI 可以继续编辑；此次协程的保存开关与目录必须保持启动快照。
-        const auto expectedDirectory = card.saveDirUrl();
-        (void)card.assignSaveDir(QUrl::fromLocalFile(QDir::tempPath() + (save ? "/save-next" : "/save-later")));
+        // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
+        folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/下次采集"));
+        ++accumSec;
         for (int i = 0; i < 2; ++i)
         {
             const auto count = audit->snapshot().size();
@@ -717,9 +725,9 @@ void acquisitionStartAndSaveSnapshot()
             acquire(state->afterData);
             require(spinUntil([&] { return audit->snapshot().size() == count + 1; }), "test frame not consumed");
             const auto frame = audit->snapshot().back();
-            require(frame->context().saveRoot.has_value() == save
+            require(frame->accumulation == expectedAccumulation && frame->context().saveRoot.has_value() == save
                     && (!save || QUrl::fromLocalFile(frame->context().saveRoot->absolutePath()) == expectedDirectory),
-                    "test loop did not retain clicked save snapshot");
+                    "test loop did not retain clicked accumulation and save snapshot");
         }
         card.stopTest();
         require(!card.isLocked(), "test stop retained lock");

@@ -19,7 +19,7 @@
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
-// 采集卡族接口供任务多选组合；模板实现持具体 Collector、worker 和测试采集设置。
+// 采集卡族接口供任务多选组合；模板实现持具体 Collector、worker 和测试协程。
 // begin 是唯一的族基到型号验型边界；成功帧由主线程触发 onConsume，独立于协程是否仍等待。
 class DAQDeviceBase
 {
@@ -87,8 +87,8 @@ class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
 protected:
     using Base = Device<HandleT, CollectorT>;
 
-    explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker, const int accumDefault)
-        : Base(parent), sink_(std::move(worker)), accum_(accumDefault)
+    explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker)
+        : Base(parent), sink_(std::move(worker))
     {
         static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
         sink_->moveToThread(&worker_);
@@ -105,7 +105,6 @@ protected:
     }
 
 public:
-
     // 构造失败时末端析构不会执行；此处只兜底退出独立 worker，不触发设备业务回调。
     ~DAQDevice() override { stopWorker(); }
 
@@ -167,39 +166,11 @@ private:
     void onCompleted(const std::shared_ptr<const CollectorT> &frame) final { Q_EMIT onConsume(frame); }
 
 public:
-    // 目录和累积输入由设备页设置；保存开关在启动时传入，不在设备另存。
-    // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url；saveDirText 是给界面显示的
-    // 本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是「一串字」（用户定）。
-    [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
-    [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
-    [[nodiscard]] bool assignSaveDir(const QUrl &folder)
-    {
-        if (!folder.isLocalFile())
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("选中的不是本机目录，保存目录未改"));
-            return false;
-        }
-        const QDir dir(folder.toLocalFile());
-        if (dir == saveDir_)
-            return false;
-        saveDir_ = dir;
-        return true;
-    }
-    // 测试采集的累积时间（s）；国耀卡的「下发」按钮也用它。界面范围由型号创建参数交入，Collector 按协议约束实际值。
-    [[nodiscard]] int accum() const noexcept { return accum_; }
-    [[nodiscard]] bool assignAccum(const int v)
-    {
-        if (v == accum_)
-            return false;
-        accum_ = v;
-        Q_EMIT this->logSource().logMessage(QStringLiteral("累积时间（s）：") + QString::number(v));
-        return true;
-    }
-
     // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。
-    void startTest(const bool save)
+    // QML 持设置；本次启动按值进入协程。目录仅在实际启用保存时转换，不回存设备。
+    void startTest(const int accumSec, const bool save, const QUrl &folder)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -208,11 +179,18 @@ public:
         }
         std::optional<QDir> saveRoot; // 空 = 不落盘
         if (save)
-            saveRoot = saveDir_;
+        {
+            if (!folder.isLocalFile() || folder.toLocalFile().isEmpty())
+            {
+                Q_EMIT this->logSource().logMessage(QStringLiteral("选中的不是本机目录，未启动采集"));
+                return;
+            }
+            saveRoot = QDir(folder.toLocalFile());
+        }
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         testCoro_.reset(new DeviceCoro(
-            runTest(LockRequest{QStringLiteral("设备控制"), {*this}}, accum_, std::move(saveRoot))));
+            runTest(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec, std::move(saveRoot))));
     }
     // 没在跑就只说一句实话（按钮照常可按）。
     void stopTest()
@@ -266,10 +244,6 @@ private:
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
-
-    // ── 设备页的目录与累积设置 ──
-    QDir saveDir_ = QDir::current(); // 落盘根目录
-    int accum_;                      // 测试采集的累积时间（s），出生值由官邸递进来
 
     // 预析构停止处理线程后撤测试协程；声明最末也使其先于其它族层成员销毁。
     std::unique_ptr<DeviceCoro> testCoro_;

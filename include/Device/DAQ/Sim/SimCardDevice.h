@@ -36,11 +36,8 @@ class SimCardDevice final
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    // ── 族级设置与四张图；新高度面与其余采集卡共用实现 ──
+    // 采集设置的型号范围与初值；可编辑值由 QML 官邸持有。
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
-    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
-    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     // ── 架在哪台云台上：名单（主名称、副名称）+ 选中的下标；QML 组合显示 ──
     Q_PROPERTY(QVariantList mountOptions READ mountOptions NOTIFY mountOptionsChanged)
     Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
@@ -72,7 +69,7 @@ public:
 
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault)
+        : DAQDevice(parent, std::make_shared<SimCardWorker>())
     {
         connect(this, &SimCardDevice::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
@@ -91,7 +88,8 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax}}; }
+    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax},
+                 {"accumDefault", SimCardConfig::AccumSecDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
 
     [[nodiscard]] QVariantMap chartParameters() const override
     {
@@ -129,8 +127,6 @@ public:
     }
 
     // ── QML 的读口 ──
-    void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
-    void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
     [[nodiscard]] QVariantList mountOptions() const
     {
         QVariantList options;
@@ -203,8 +199,6 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values);
     void cnrReady(const QVector<double> &values);
     void profileReady(VerticalWindProfilePtr profile);
-    void saveDirChanged();
-    void accumChanged();
     void mountChanged();
     void mountOptionsChanged();
     void sceneChanged();
@@ -212,7 +206,7 @@ Q_SIGNALS:
 public Q_SLOTS:
     void onConnect() { mountAndStart(); }
     void onDisconnect() { close(); }
-    void onTestStart(const bool save) { startTest(save); }
+    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { startTest(accumSec, save, folder); }
     void onTestStop() { stopTest(); }
 
 private:

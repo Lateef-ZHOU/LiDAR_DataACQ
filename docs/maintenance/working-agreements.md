@@ -44,7 +44,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 ## 设备、设置与界面
 
-2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 在具体型号构造体直接连接 worker。单卡保存开关只由 DAQControl.qml 持有，点击启动按值交协程，设备不缓存第二份；目录和累积输入以及 TaskBase 的任务设置保持现有所有者。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
+2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 在具体型号构造体直接连接 worker。单卡累积时间、目录 url 与保存开关统一由 DAQModule.qml 持有，DAQControl 只编辑官邸这份状态并记录设置日志。启动时显式传入全部参数，C++ 仅在实际保存边界校验 URL 并转换 QDir，协程按值持有本轮快照；国耀手动下发也显式传秒数。范围、默认值和初始目录只作为创建值提供，不回存 C++。TaskBase 的任务设置本轮不改。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
 
 2026-10-23 用户定：设备由各自 QML 官邸拥有，QMLDeviceHub 管理模块清单；无状态工厂只负责创建 final C++ 子对象，不再充当 C++ Hub。顶层只见模块、状态、日志和界面创建动作，不能通过公开属性取得内部 backend 或含设备指针的参数包。任务选取、整项任务发起经过 QML 官邸；协程内部仍直接使用设备族和 Collector/begin，不把每次提交再绕回 QML。预览也通过 QML 云台接口，安装姿态通知仍携完整值。QObject 反射不构成安全隔离，此约束针对生产源码和公开接口。
 

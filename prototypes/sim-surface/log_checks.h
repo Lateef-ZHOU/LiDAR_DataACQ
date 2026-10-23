@@ -133,9 +133,9 @@ ModulePage {
     if (!devicePanel || !net) return;
     net->setHostPort(net->hostPort() + 1);
     check("network setting signal reaches device panel", !textOf(devicePanel.get()).isEmpty());
-    device.setAccum(device.accum() + 1);
+    device.onTestStop();
     check("GUI device log reaches QML synchronously without self relay",
-        textOf(devicePanel.get()).contains(QStringLiteral("累积时间")));
+        textOf(devicePanel.get()).contains(QStringLiteral("没有在跑的测试")));
     const auto fromWorker = [&](QObject *source, const QString &message) {
         bool invoked = false;
         std::jthread worker([&] {

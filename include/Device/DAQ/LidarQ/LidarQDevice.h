@@ -22,7 +22,7 @@ public:
 
     template <typename Worker>
     LidarQDevice(std::shared_ptr<Worker> worker, QObject *parent)
-        : Base(parent, worker, LidarQConfig::AccumSecDefault),
+        : Base(parent, worker),
           net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
                LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
                Base::kPcapReadTimeout, Base::kPcapKernelBufferBytes)
@@ -54,9 +54,8 @@ public:
     }
 
     [[nodiscard]] QVariantMap acquisitionParameters() const
-    { return {{"accumMin", LidarQConfig::AccumSecMin}, {"accumMax", LidarQConfig::AccumSecMax}}; }
-    void setSaveDir(const QUrl &folder) { if (this->assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
-    void setAccum(const int v) { if (this->assignAccum(v)) Q_EMIT accumChanged(); }
+    { return {{"accumMin", LidarQConfig::AccumSecMin}, {"accumMax", LidarQConfig::AccumSecMax},
+              {"accumDefault", LidarQConfig::AccumSecDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
 
 protected:
     void PreDestruction() noexcept override { Base::PreDestruction(); }
@@ -65,8 +64,6 @@ protected:
     virtual void wsReady(const QVector<double> &values) = 0;
     virtual void cnrReady(const QVector<double> &values) = 0;
     virtual void profileReady(VerticalWindProfilePtr profile) = 0;
-    virtual void saveDirChanged() = 0;
-    virtual void accumChanged() = 0;
 
 private:
     // Collector 保留本次累积秒数，begin 验锁后才发送其启动命令。
@@ -79,14 +76,10 @@ private:
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
-    bool onSendParams()
+    bool onSendParams(const int accumSec)
     {
-        return this->send({LidarQConfig::accumulationCommand(this->accum())}, {});
+        return this->send({LidarQConfig::accumulationCommand(accumSec)}, {});
     }
-
-    // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。
-    void onTestStart(const bool save) { this->startTest(save); }
-    void onTestStop() { this->stopTest(); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 ──
@@ -115,9 +108,6 @@ class LidarQ450x200Device final
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
-    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
-    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
     explicit LidarQ450x200Device(QObject *parent)
@@ -133,12 +123,10 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
-    void saveDirChanged() final;
-    void accumChanged() final;
 public Q_SLOTS:
-    bool onSendParams() { return Base::onSendParams(); }
-    void onTestStart(const bool save) { Base::onTestStart(save); }
-    void onTestStop() { Base::onTestStop(); }
+    bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
+    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
+    void onTestStop() { this->stopTest(); }
 private:
     void PreDestruction() noexcept final
     {
@@ -159,9 +147,6 @@ class LidarQ640x128Device final
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
-    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
-    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
     explicit LidarQ640x128Device(QObject *parent)
@@ -177,12 +162,10 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
-    void saveDirChanged() final;
-    void accumChanged() final;
 public Q_SLOTS:
-    bool onSendParams() { return Base::onSendParams(); }
-    void onTestStart(const bool save) { Base::onTestStart(save); }
-    void onTestStop() { Base::onTestStop(); }
+    bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
+    void onTestStart(const int accumSec, const bool save, const QUrl &folder) { this->startTest(accumSec, save, folder); }
+    void onTestStop() { this->stopTest(); }
 private:
     void PreDestruction() noexcept final
     {
