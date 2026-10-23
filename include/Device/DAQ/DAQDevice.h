@@ -112,11 +112,12 @@ public:
 protected:
     void PreDestruction() noexcept override
     {
+        stopWorker();
         cancelTest();
         Base::PreDestruction();
     }
 
-    // 本层拥有处理线程；末端预析构显式关闭后才清理状态。
+    // 本层预析构首先关闭自己的线程；派生层清理依赖状态前也可提前调用，重复关闭幂等。
     void stopWorker() noexcept
     {
         if (QThread::currentThread() == &worker_)
@@ -268,6 +269,6 @@ private:
     QDir saveDir_ = QDir::current(); // 落盘根目录
     int accum_;                      // 测试采集的累积时间（s），出生值由官邸递进来
 
-    // 预析构先撤测试协程；声明最末也使其先于其它族层成员销毁。
+    // 预析构停止处理线程后撤测试协程；声明最末也使其先于其它族层成员销毁。
     std::unique_ptr<DeviceCoro> testCoro_;
 };

@@ -496,3 +496,12 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - 未连接实卡。国耀参数从任务级一次下发变为每次采集提交时下发，重复设置对当前累积和首帧生效的影响需硬件验证，已记待办；没有改 FrameID/包序规则或新增看门狗猜测值。
 
 首轮在线断言通过但 stderr 暴露日志专项旧夹具漏传 TaskRunSection 的 required 范围；补齐夹具并增加创建期间无 QML warnings 的断言后重跑通过。首轮保存在 online/，最终结果采用 online-final/，生产组件未增加默认回退。
+
+
+## 2026-10-23：各资源所有层预析构先自行停线程（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-layer-predestruction/`。
+
+- DAQDevice.PreDestruction 首句 stopWorker，再 cancelTest、接续父层；Device.PreDestruction 首句 stopReceiving，再 teardown、接续父层。末端为保护派生状态而提前关闭线程的调用保持，幂等关闭不能成为本层省略自身职责的理由。只有这两个清理入口与说明调整，没有新增状态位或第二条停止链。
+- 主程序 Release /W4 增量重编通过且零警告（release-build.log）；71 个生产头 /W3 单独检查零诊断（headers.log）。CMake 参数 qmllint 零警告/错误，三个既有 unused-imports Info 保持。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- device-lifecycle /W4 /WX 重编通过；device_lifecycle **18.40 秒**、task_sequences **55.56 秒**通过，覆盖回调/worker 退出早于状态清理，以及重复关闭后的取消、解锁和清理只发生一次，原有重试、迟到消息、完成帧消费与三种任务顺序回归通过。本轮未重跑 3D 在线探针，未连接实卡。

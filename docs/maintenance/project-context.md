@@ -100,7 +100,7 @@ DAQControl.qml 独持单卡保存开关，点击开始时调用 onTestStart(save
 
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
-末端 PreDestruction 首先直接调用 `stopReceiving()` 等待 Handle 收包回调退出，DAQ 再直接调用 `stopWorker()` 等待计算 worker；两个函数只关闭本层资源，没有逐级停止链。之后发 retiring 通知借用者，再做型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，仅 PreDestruction 逐层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
+末端 PreDestruction 首先直接调用 `stopReceiving()` 等待 Handle 收包回调退出，DAQ 再直接调用 `stopWorker()` 等待计算 worker；两个函数只关闭本层资源，没有逐级停止链。各资源所有层也必须自行遵守顺序：DAQ.PreDestruction 首句 stopWorker，随后 cancelTest；Device.PreDestruction 首句 stopReceiving，随后 teardown。关闭幂等，末端提前关闭不能代替本层的职责。末端在提前关闭后发 retiring 通知借用者，再做型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，仅 PreDestruction 逐层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
 
 `DeviceLifecycleLayer`/`FinalDevice` 在各层内部接收实际成员指针类型，检查本层声明和类型属性，不公开私有入口；析构首句、先等待后清理、父层接续仍靠纪律与针对性测试。测试覆盖具体类型/基类指针销毁、在途回调与 worker 屏障、积压完成和角度消息随设备销毁失效。旧完成消息影响新看门狗已按 State 身份修复。真实硬件阻塞唤醒仍待实测。退出允许放弃积压帧及未结束的保存，不新增排空、保存等待、全局关停禁入或结果汇报；普通任务取消保留帧不等于程序退出保证全部落盘，完整裁定见待办“退出收尾的范围”。
 

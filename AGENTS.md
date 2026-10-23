@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：仅保留 PreDestruction 一条逐层清理链；末端首先直接调用 Device.stopReceiving、DAQ.stopWorker，资源关闭函数各管本层线程、不接续父层，全部退出后发 retiring 并清理。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；具体 Collector 钳制实际累积值，国耀随 buildStart 发参数。单卡保存开关仅由 DAQControl 持有，启动按值交协程；目录和累积输入、任务设置保持。onConsume 直接在具体构造函数接 worker。无看门狗请求的启动发送失败直接拒收，保留已有完成竞争语义；国耀重复参数下发的实卡效果待确认。详情见技术说明、协作约束与维护操作。
+- 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：仅保留 PreDestruction 一条逐层清理链；末端首先直接调用 Device.stopReceiving、DAQ.stopWorker，资源关闭函数各管本层线程、不接续父层，全部退出后发 retiring 并清理。各资源所有层的 PreDestruction 首句仍须自行关闭本层线程（DAQ.stopWorker、Device.stopReceiving），随后才清理；不因末端已经提前关闭而省略，关闭保持幂等。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；具体 Collector 钳制实际累积值，国耀随 buildStart 发参数。单卡保存开关仅由 DAQControl 持有，启动按值交协程；目录和累积输入、任务设置保持。onConsume 直接在具体构造函数接 worker。无看门狗请求的启动发送失败直接拒收，保留已有完成竞争语义；国耀重复参数下发的实卡效果待确认。详情见技术说明、协作约束与维护操作。
 
 - 最新 QML 设备分层（2026-10-23 用户定）：DeviceModule → GMBModule/DAQModule → 七个具体官邸；末端内部以只读具体型号属性拥有唯一 C++ 后端，工厂返回精确类型并约束设备族，QMLDeviceHub 以族类型列表接入，根属性不借出后端。公共布局/侧栏/日志移至 UI/Page 的 ModulePage/Rail/LogSection，设备和任务均继承，Workbench 只摆放已有模块页面。GMB 族组织定位与型号控制，DAQ 族共用 DAQControl，删除 HfnlControl/LidarQControl。设备 C++ 删除 chartTemplate/sectionTemplates 等模板接口与工厂 describe；chartParameters/positioningParameters 只交固定值，network 仅用于内部连接装配。状态和日志历史不重复；唯一计划及协程/Collector/begin/消费/析构链保持。以下 10-20/21 的页面路径、模板与日志交付方式为阶段记录，现状以本条及技术说明为准。
 

@@ -332,7 +332,8 @@ public:
 protected:
     void PreDestruction() noexcept override
     {
-        // 收包已停，只撤销等待；不再生成或发送协议停机命令。
+        stopReceiving();
+        // 本层先确保收包退出，再撤销等待；不再生成或发送协议停机命令。
         teardown();
         DeviceBase::PreDestruction();
     }
