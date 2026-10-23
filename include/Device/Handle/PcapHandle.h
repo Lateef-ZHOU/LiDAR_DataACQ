@@ -2,8 +2,10 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <QByteArray>
+#include <QVariantMap>
 #include <pcap.h>
 
 #include "Device/Base/HandleBase.h"   // Handle<> / RXRuling / TXRuling / DataCallback
@@ -16,7 +18,7 @@
 // 本文件里一个 Device 都没有，装的全是 Handle：「Device」专指设备族（GMBDevice / DAQDevice）
 // 与官邸。通用行为在 Handle<>（HandleBase.h），本文件具体类很薄故合并一文件。
 // NetworkInterfaceInfo + 枚举独立在 PcapProtocol.h（协议词汇独立成头，不拖设备栈重依赖）。
-// 本层对界面零认知：连断由官邸接到 Device 的 open / close。
+// 本层提供网卡枚举、输入转换及校验；表单状态留在 QML 官邸，连断经 Device 的 open / close。
 // ============================================================
 
 // ============================================================
@@ -39,7 +41,7 @@ public:
 
     // ── 读取政策：纯开卡材料，**协议件不读**，界面也不给编辑 ──────────
     // 这两个数把"延迟"与"丢包"之间的取舍明码摆出来，**按设备族定**（下面两个成员初值只是
-    // 占位：唯一的构造点 PcapNetworkCard::requestConnect 总是显式填）：
+    // 占位：设备连接入口构参时总是显式填入族级常量）：
     //   · readTimeout = 内核定时唤醒间隔（pcap 的 to_ms）。内核攒够 mintocopy 或等到这个
     //     时限才把包交给我们 ⇒ **每个包在内核里要白等 0 ~ readTimeout**，是确定性锯齿而非
     //     随机噪声。100 ms 时铭辰的 100 Hz 上行会 11 个一批交付、盖上几乎相同的时间戳
@@ -128,12 +130,87 @@ public:
 
     ~PcapHandle() override { stop(); } // 析构纪律：对象完整期 join（dispatch 调纯虚裁决，join 前对象必须完整）
 
+    // 选项与下标转换共用同一次枚举；表单只持名称和下标，插拔网卡后需重开程序。
+    [[nodiscard]] static QVariantMap connectionParameters(const QString &hostIPv4, const int hostPort,
+                                                          const QString &deviceIPv4, const int devicePort,
+                                                          const std::optional<QString> &deviceMAC)
+    {
+        QStringList names, tips;
+        for (const auto &n : interfaces()) { names << n.friendlyName; tips << n.description; }
+        return {{"networkInterfaceOptions", names}, {"networkInterfaceTips", tips},
+                {"networkInterfaceDefault", interfaces().isEmpty() ? -1 : 0},
+                {"hostIPv4Default", hostIPv4}, {"hostPortDefault", hostPort},
+                {"deviceIPv4Default", deviceIPv4}, {"devicePortDefault", devicePort},
+                {"hasDeviceMAC", deviceMAC.has_value()}, {"deviceMACDefault", deviceMAC.value_or(QString{})},
+                {"portMin", kPortMin}, {"portMax", kPortMax}};
+    }
+
+    // 先验证全部输入，再构造连接快照；失败不触碰正在运行的连接或重连种子。
+    [[nodiscard]] std::optional<PcapParams> parseParameters(
+        const int interfaceIndex, const QString &hostIP, const int hostPort,
+        const QString &deviceIP, const int devicePort, const std::optional<QString> &deviceMAC,
+        const std::chrono::milliseconds readTimeout, const int kernelBufferBytes) const
+    {
+        if (interfaceIndex < 0 || interfaceIndex >= interfaces().size())
+        {
+            Q_EMIT logMessage(QStringLiteral("未选择有效网卡，连接请求未提交"));
+            return std::nullopt;
+        }
+        bool ok = false;
+        const auto host = IPv4::fromString(hostIP, ok);
+        if (!ok)
+        {
+            Q_EMIT logMessage(QStringLiteral("本机 IPv4 无效，连接请求未提交"));
+            return std::nullopt;
+        }
+        const auto device = IPv4::fromString(deviceIP, ok);
+        if (!ok)
+        {
+            Q_EMIT logMessage(QStringLiteral("设备 IPv4 无效，连接请求未提交"));
+            return std::nullopt;
+        }
+        if (hostPort < kPortMin || hostPort > kPortMax || devicePort < kPortMin || devicePort > kPortMax)
+        {
+            Q_EMIT logMessage(QStringLiteral("UDP 端口超出 0~65535，连接请求未提交"));
+            return std::nullopt;
+        }
+        MAC mac;
+        if (deviceMAC)
+        {
+            mac = MAC::fromString(*deviceMAC, ok);
+            if (!ok)
+            {
+                Q_EMIT logMessage(QStringLiteral("设备 MAC 无效，连接请求未提交"));
+                return std::nullopt;
+            }
+        }
+        return PcapParams{interfaces().at(interfaceIndex), host, device, mac,
+                          static_cast<quint16>(hostPort), static_cast<quint16>(devicePort),
+                          readTimeout, kernelBufferBytes};
+    }
+
+    // start 返回的是提交结果；实际连接成功/失败仍由收包线程报告。
+    bool start(const PcapParams &params)
+    {
+        if (Handle::start(params)) return true;
+        Q_EMIT logMessage(QStringLiteral("连接线程已在运行，本次请求未提交；更换参数请先断开再连接"));
+        return false;
+    }
+
 Q_SIGNALS:
     // 连接态信号（moc 兑现的虚派发发射体——基类 run 虚派发即发射 [worker→queued]）。
     void connectionChanged(bool connected) override;
     void logMessage(const QString &text) const final;
 
 private:
+    static constexpr int kPortMin = 0;
+    static constexpr int kPortMax = 65535;
+    [[nodiscard]] static const QList<NetworkInterfaceInfo> &interfaces()
+    {
+        static const auto list = availableInterfaces();
+        return list;
+    }
+
     // ══ 句柄控制层（conn 四口——机制面：与 pcap_t 打交道，不懂协议）══
 
     // 真连接：开卡 + 装滤 + 把 policy 配置拷进 PcapConn、对端 MAC 种子上架。实现见类外。

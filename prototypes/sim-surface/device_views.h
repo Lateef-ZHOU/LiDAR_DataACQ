@@ -40,7 +40,8 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
         positioning.insert("settings", QVariant::fromValue(g->parent()));
         auto control = positioning;
         control.insert("parameters", g->controlParameters());
-        return {section("PcapCard", {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}),
+        return {section("PcapCard", {{"device", params["device"]}, {"settings", QVariant::fromValue(g->parent())},
+                                    {"parameters", g->connectionParameters()}}),
                 section("GimbalSection", positioning), section("McztControl", control)};
     }
     if (auto *g = dynamic_cast<SimGimbalDevice *>(&device))
@@ -58,6 +59,7 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
     control.insert("device", params["device"]);
     if (dynamic_cast<SimCardDevice *>(&device)) return {section("SimCardField", params), section("SimCardControl", control)};
     if (!dynamic_cast<HfnlDevice *>(&device)) control.insert("sendParameters", true);
-    return {section("PcapCard", {{"net", device.property("network")}}), section("DAQControl", control)};
+    return {section("PcapCard", {{"device", params["device"]}, {"settings", QVariant::fromValue(device.parent())},
+                                {"parameters", device.property("connectionParameters")}}), section("DAQControl", control)};
 }
 }

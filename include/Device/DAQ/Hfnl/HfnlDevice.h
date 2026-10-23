@@ -6,7 +6,6 @@
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
-#include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"        // 运行侧：常量 + 收集器
 #include "Device/DAQ/Hfnl/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
 
@@ -35,30 +34,26 @@ class HfnlDevice final
 #endif
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     // ── QML 面：连接、控制与绘图区按官邸模板装配 ──
-    // 连接参数对象供内部 QML 使用，仍由本设备持有。
     // 型号范围与初值交给 QML；可编辑设置由 QML 官邸持有，启动时交入。
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
 
 public:
-    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+    [[nodiscard]] QVariantMap connectionParameters() const
+    {
+        return PcapHandle::connectionParameters(HfnlConfig::hostIPv4, HfnlConfig::hostPort,
+                                                HfnlConfig::deviceIPv4, HfnlConfig::devicePort, HfnlConfig::deviceMAC);
+    }
 
     // 图表规格从 HfnlConfig 取得，QML 据此装配；绘图器不认识设备型号。
     explicit HfnlDevice(QObject *parent)
-        : DAQDevice(parent, std::make_shared<HfnlWorker>()),
-          net_(HfnlConfig::hostIPv4, HfnlConfig::hostPort, HfnlConfig::deviceIPv4, HfnlConfig::devicePort,
-               HfnlConfig::deviceMAC,
-               kPcapReadTimeout, kPcapKernelBufferBytes)
+        : DAQDevice(parent, std::make_shared<HfnlWorker>())
     {
         connect(this, &HfnlDevice::onConsume, worker().get(), &DAQWorker<HfnlCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
-        // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
-        connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
-        connect(&net_, &PcapNetworkCard::disconnectRequested, this, &HfnlDevice::close);
-        connect(&net_, &PcapNetworkCard::logMessage, &logSource(), &PcapHandle::logMessage);
 
         // worker 住工作线程，本设备住 GUI 线程，信号转发自动经队列连接。
         // 下行转型恒真——那只 worker 就是上面这一行造出来交给族层的。
@@ -125,6 +120,14 @@ private:
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public Q_SLOTS:
+    bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
+              const QString &deviceIP, const int devicePort, const QString &deviceMAC)
+    {
+        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+            deviceMAC, DAQDevice::kPcapReadTimeout, DAQDevice::kPcapKernelBufferBytes);
+        return params && DAQDevice::open(*params);
+    }
+    void close() { DAQDevice::close(); }
     // 模板族层不能声明元对象；本类仅提供 QML 调用所需的槽入口。
     void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
@@ -134,6 +137,4 @@ private:
     [[nodiscard]] QString displayName() const override { return QStringLiteral("国实采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP · HOM|CDL"); }
 
-    // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
-    PcapNetworkCard net_;
 };

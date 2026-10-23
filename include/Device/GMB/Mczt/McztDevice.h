@@ -10,7 +10,6 @@
 
 #include "Algorithm/Geometry/GimbalModel.h"                     // PanTiltModel（造斗收的目标位形）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
-#include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/GMB/GMBDevice.h"                  // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/GMB/Mczt/McztConfig.h"         // 型号夹宪法
 #include "Device/GMB/Mczt/McztRunSide.h"        // 运行侧：两轴意图 + 意图 → 指令
@@ -47,18 +46,21 @@ class McztDevice final
 #endif
 {
     Q_OBJECT
-    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
+    Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    // ── QML 面：型号控制页读写设置，共享连接页从模板借用 net ──
-    // 连接/控制子组件只借用后端；QML 官邸拥有后端，连接参数由本类持有。
+    // 连接与控制分区只编辑 QML 官邸；后端接收本次提交的参数。
     // 速度设置仅在 QML 官邸；命令和任务工厂显式接收本次值。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
-    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+    [[nodiscard]] QVariantMap connectionParameters() const
+    {
+        return PcapHandle::connectionParameters(McztConfig::hostIPv4, McztConfig::hostPort,
+                                                McztConfig::deviceIPv4, McztConfig::devicePort, std::nullopt);
+    }
     Q_INVOKABLE QVariantMap positioningParameters() const
     {
         return {{"panMin", McztVocab::PanAngleMin}, {"panMax", McztVocab::PanAngleMax},
@@ -79,10 +81,6 @@ public:
     explicit McztDevice(QObject *parent) : GMBDevice(parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
-        // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
-        connect(&net_, &PcapNetworkCard::connectRequested, this, &McztDevice::open);
-        connect(&net_, &PcapNetworkCard::disconnectRequested, this, &McztDevice::close);
-        connect(&net_, &PcapNetworkCard::logMessage, &logSource(), &PcapHandle::logMessage);
     }
 
     // 族口：**本台方位轴带滑环**——可一直同向转，跨零不必回绕（任务页的轮末那一笔据此画）。
@@ -201,7 +199,7 @@ private:
 
     // ════════════════════════════════════════════════════════════════════════════
     // 设备页：族层规定分区，本官邸交组件地址和完整创建参数。
-    //   · 设备连接 —— 网口参数 + 连接 / 断开（PcapNetworkCard，直接接 open / close）；
+    //   · 设备连接 —— 网口参数 + 连接 / 断开（QML 表单，显式调用 open / close）；
     //   · 设备控制 —— 两个速度、水平扇扫 / 俯仰扇扫 / 水平循环、停止。
     //     （前往云台角 / 前往世界角 / 安装标定是族级的，在族层那块"状态与定位"分区里。）
     // **两轴动作按逐轴意图直接成帧**（McztVocab::buildFrame 是自由函数，不造斗），逐轴独立：动一根轴时
@@ -219,6 +217,14 @@ private:
 public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
+    bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
+              const QString &deviceIP, const int devicePort)
+    {
+        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+            std::nullopt, GMBDevice::kPcapReadTimeout, GMBDevice::kPcapKernelBufferBytes);
+        return params && GMBDevice::open(*params);
+    }
+    void close() { GMBDevice::close(); }
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
     bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
     {
@@ -273,9 +279,4 @@ private:
         return send(McztVocab::startOf(pan, tilt), {}); // 空令牌 = 我不持锁；与 Collector 共用成帧
     }
 
-    // 共享网口表单仍由 C++ 持有；速度设置由 McztModule 独持。
-    // 伺服支持完整 ARP：界面不填 MAC，由 Handle 的 ARP 学习补上。接线在构造体。
-    PcapNetworkCard net_{McztConfig::hostIPv4, McztConfig::hostPort,
-                         McztConfig::deviceIPv4, McztConfig::devicePort,
-                         std::nullopt, kPcapReadTimeout, kPcapKernelBufferBytes};
 };

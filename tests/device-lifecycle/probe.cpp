@@ -137,6 +137,41 @@ private:
     std::atomic<std::shared_ptr<ProbeState>> opening_;
 };
 
+// 实际 Handle 重连机制配受控传输：不打开 Npcap、不访问硬件。
+class PcapSnapshotHandle final : public Handle<PcapParams, PcapParams>
+{
+    Q_OBJECT
+public:
+    PcapSnapshotHandle() : Handle([](const QByteArray &, RxTime) {}) {}
+    ~PcapSnapshotHandle() override { stop(); }
+    void loseConnection() { clean_.store(false); loop_.release(); }
+    int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
+    PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
+Q_SIGNALS:
+    void connectionChanged(bool) override;
+    void logMessage(const QString &) const final;
+private:
+    std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
+    {
+        const std::lock_guard guard(gate_);
+        opened_.push_back(params);
+        return std::make_shared<PcapParams>(params);
+    }
+    bool connLoop(std::shared_ptr<PcapParams>, Sink) override
+    {
+        loop_.acquire();
+        return clean_.exchange(true);
+    }
+    void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
+    bool connSend(std::shared_ptr<PcapParams>, const QByteArray &) const override { return true; }
+    RXRuling onRX(const QByteArray &, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
+    TXRuling onTX(const QByteArray &, std::shared_ptr<PcapParams>) const override { return {}; }
+    mutable QSemaphore loop_;
+    mutable std::atomic<bool> clean_{true};
+    mutable std::mutex gate_;
+    std::vector<PcapParams> opened_;
+};
+
 class ProbeCollector final : public Collector<QByteArray>
 {
 public:
@@ -1340,6 +1375,58 @@ void taskMotionSnapshot()
 
 #include "sim_sampling_checks.h"
 
+void pcapParametersAndSnapshots()
+{
+    PcapHandle parser([](const QByteArray &, RxTime) {});
+    QStringList logs;
+    QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
+    const auto defaults = PcapHandle::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
+    const auto names = defaults["networkInterfaceOptions"].toStringList();
+    const auto parse = [&](int index, QString host, int hp, QString device, int dp, std::optional<QString> mac) {
+        return parser.parseParameters(index, host, hp, device, dp, mac, std::chrono::milliseconds(100), 4 << 20);
+    };
+    require(!parse(-1, "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "negative NIC index accepted");
+    require(!parse(static_cast<int>(names.size()), "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "past-end NIC index accepted");
+    require(logs.size() == 2, "invalid NIC did not log exactly once per submission");
+    require(!names.isEmpty(), "parameter probe needs a local enumerated NIC, but never opens it");
+    logs.clear();
+    require(!parse(0, "256.1.1.1", 8080, "192.168.0.2", 8080, std::nullopt), "invalid host IP accepted");
+    require(!parse(0, "192.168.0.3", 8080, "bad", 8080, std::nullopt), "invalid device IP accepted");
+    for (const int invalid : {-1, 65536}) {
+        require(!parse(0, "192.168.0.3", invalid, "192.168.0.2", 8080, std::nullopt), "host port wrapped");
+        require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", invalid, std::nullopt), "device port wrapped");
+    }
+    require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", 8080, QString("bad")), "invalid MAC accepted");
+    require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", 8080, QString()), "required MAC silently switched to ARP");
+    require(logs.size() == 8, "parse failures did not each produce one detail log");
+    const auto card = parse(0, "192.168.0.3", 0, "192.168.0.2", 65535, QString("00:11:22:33:44:55"));
+    require(card && card->hostPort == 0 && card->devicePort == 65535
+            && card->deviceMAC.toString() == "00-11-22-33-44-55"
+            && card->readTimeout == std::chrono::milliseconds(100) && card->kernelBufferBytes == (4 << 20),
+            "card connection parameter conversion changed");
+    const auto gimbal = parser.parseParameters(0, "192.168.6.10", 1000, "192.168.6.6", 2000,
+                                               std::nullopt, std::chrono::milliseconds(20), 1 << 20);
+    require(gimbal && gimbal->deviceMAC.isNull() && gimbal->readTimeout == std::chrono::milliseconds(20)
+            && gimbal->kernelBufferBytes == (1 << 20), "gimbal ARP seed or read policy changed");
+    require(logs.size() == 8, "successful conversion emitted an operation log");
+
+    PcapSnapshotHandle handle;
+    auto draft = *card;
+    const auto original = draft;
+    require(handle.start(draft) && spinUntil([&] { return handle.isOpen(); }), "snapshot connection failed");
+    draft.hostPort = 12345;
+    draft.deviceIPv4 = gimbal->deviceIPv4;
+    require(handle.snapshot(0) == original && !handle.start(original), "draft edit or duplicate start changed live connection");
+    handle.loseConnection();
+    require(spinUntil([&] { return !handle.isOpen(); }), "did not enter reconnect gap");
+    require(!handle.start(draft), "reconnect gap accepted a replacement seed");
+    require(spinUntil([&] { return handle.opens() == 2 && handle.isOpen(); }), "automatic reconnect failed");
+    require(handle.snapshot(1) == original, "automatic reconnect used edited draft");
+    require(handle.start(draft) && spinUntil([&] { return handle.opens() == 3 && handle.isOpen(); }), "explicit changed connection failed");
+    require(handle.snapshot(2) == draft, "explicit connection ignored current form");
+    handle.stop();
+}
+
 int main(int argc, char **argv)
 {
 #ifdef PROBE_MISSING_STREAM
@@ -1369,6 +1456,7 @@ int main(int argc, char **argv)
         callbackShutdown(true);
         connectingShutdown();
         reconnectShutdown();
+        pcapParametersAndSnapshots();
     }
     angleHistorySampling();
     synthesisHistory();

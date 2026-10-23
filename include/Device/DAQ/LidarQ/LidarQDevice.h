@@ -7,7 +7,6 @@
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
-#include "Device/Handle/PcapNetworkCard.h" // 设备连接表单
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
 #include "Device/DAQ/LidarQ/LidarQWorker.h"     // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
 
@@ -18,21 +17,25 @@ class LidarQDevice : public DAQDevice<PcapHandle, LidarQCollector<Geometry>>
 {
     using Base = DAQDevice<PcapHandle, LidarQCollector<Geometry>>;
 public:
-    [[nodiscard]] PcapNetworkCard *network() noexcept { return &net_; }
+    [[nodiscard]] QVariantMap connectionParameters() const
+    {
+        return PcapHandle::connectionParameters(LidarQConfig::HostIPv4, LidarQConfig::HostPort,
+                                                LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort, LidarQConfig::DeviceMAC);
+    }
+    bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
+              const QString &deviceIP, const int devicePort, const QString &deviceMAC)
+    {
+        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+            deviceMAC, Base::kPcapReadTimeout, Base::kPcapKernelBufferBytes);
+        return params && Base::open(*params);
+    }
 
     template <typename Worker>
     LidarQDevice(std::shared_ptr<Worker> worker, QObject *parent)
-        : Base(parent, worker),
-          net_(LidarQConfig::HostIPv4, LidarQConfig::HostPort, LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort,
-               LidarQConfig::DeviceMAC, // 占位值，待接机核实（见常量店）
-               Base::kPcapReadTimeout, Base::kPcapKernelBufferBytes)
+        : Base(parent, worker)
     {
         static_assert(DeviceLifecycleLayer<LidarQDevice, decltype(&LidarQDevice::PreDestruction)>);
         this->setObjectName(QStringLiteral("LidarQ%1").arg(geo_.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
-        // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
-        QObject::connect(&net_, &PcapNetworkCard::connectRequested, this, &LidarQDevice::open);
-        QObject::connect(&net_, &PcapNetworkCard::disconnectRequested, this, &LidarQDevice::close);
-        QObject::connect(&net_, &PcapNetworkCard::logMessage, &this->logSource(), &PcapHandle::logMessage);
 
         // worker 信号先排队进入本设备的 GUI 线程；QML 仅在这里接收。
         auto &w = *worker;
@@ -91,8 +94,6 @@ private:
 
     static constexpr LidarQGeometry geo_ = Geometry;
 
-    // 连接参数：**归设备不归页面**（设备页可以重建，选好的网卡与 IP 不该跟着没）。接线在构造体。
-    PcapNetworkCard net_;
 };
 
 class LidarQ450x200Device final
@@ -103,9 +104,9 @@ class LidarQ450x200Device final
 #endif
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
@@ -123,6 +124,10 @@ Q_SIGNALS:
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
+    bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
+              const QString &deviceIP, const int devicePort, const QString &deviceMAC)
+    { return Base::open(interfaceIndex, hostIP, hostPort, deviceIP, devicePort, deviceMAC); }
+    void close() { Base::close(); }
     bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
     void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }
@@ -142,9 +147,9 @@ class LidarQ640x128Device final
 #endif
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
@@ -162,6 +167,10 @@ Q_SIGNALS:
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
+    bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
+              const QString &deviceIP, const int devicePort, const QString &deviceMAC)
+    { return Base::open(interfaceIndex, hostIP, hostPort, deviceIP, devicePort, deviceMAC); }
+    void close() { Base::close(); }
     bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
     void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }

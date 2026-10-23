@@ -5,12 +5,20 @@ import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
 // 本型号拥有唯一强类型后端，所有含后端引用的创建参数只留在内部闭包。
 GMBModule {
     id: root
+    // 待连接表单；编辑不修改 Handle 的运行快照。
+    property int networkInterfaceIndex: internals.connectionParameters.networkInterfaceDefault
+    property string hostIPv4: internals.connectionParameters.hostIPv4Default
+    property int hostPort: internals.connectionParameters.hostPortDefault
+    property string deviceIPv4: internals.connectionParameters.deviceIPv4Default
+    property int devicePort: internals.connectionParameters.devicePortDefault
+    property string deviceMAC: internals.connectionParameters.deviceMACDefault
     property real panSpeed: internals.controlParameters.panSpeedDefault
     property real tiltSpeed: internals.controlParameters.tiltSpeedDefault
     function moveParameters() { return ({ panSpeed: root.panSpeed, tiltSpeed: root.tiltSpeed }) }
     viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalCharts.qml",
         properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
-    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/PcapCard.qml", properties: ({ net: internals.device.network }) })
+    connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/PcapCard.qml",
+        properties: ({ device: internals.device, settings: root, parameters: internals.connectionParameters }) })
     positioningTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/GimbalSection.qml",
         properties: Object.assign({ device: internals.device, settings: root }, internals.device.positioningParameters()) })
     modelControlTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/McztControl.qml",
@@ -37,6 +45,7 @@ GMBModule {
 
     QtObject {
         id: internals
+        readonly property var connectionParameters: device.connectionParameters
         readonly property McztDevice device: DeviceQmlFactory.mczt(root)
         readonly property var controlParameters: device.controlParameters()
     }

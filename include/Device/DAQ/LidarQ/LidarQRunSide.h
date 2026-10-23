@@ -74,7 +74,7 @@ inline constexpr int AccumSecMax = 65535;
 inline constexpr double Freq2WsSlope = 1.0; // **占位**：bin → m/s 的斜率，待实测常量回填
 inline constexpr double DBinDist = 1.0;     // **占位**：米/距离门，待实测回填（2D 距离轴 + 风廓线高度都用它）
 
-// ── 网口连接默认值（官邸出生时填进 PcapNetworkCard，界面可改）──────────────────────
+// ── 网口连接默认值（作为 QML 官邸初值，连接时显式传入）──────────────────────
 // **占位**（用户定：先按国实卡的值写，接机核实后回填）：本卡自己的网口默认值尚未核实。
 inline constexpr auto HostIPv4 = "192.168.0.3";
 inline constexpr int HostPort = 8080;

@@ -213,21 +213,29 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 只有一道 `clampView`。动画用 QVariantAnimation，160 ms、OutCubic；QRectF 的四个字段分别存两个轴的 lo/hi，并非几何矩形。每帧搬运插值结果，不重新钳位。拖动优先于未完成过渡，松手无惯性；惯性方案已实机试过并否决。
 
+### 网口表单与运行快照
+
+铭辰、国实、国耀 450×200 与 640×128 的六项表单各自归 QML 官邸：networkInterfaceIndex、hostIPv4、hostPort、deviceIPv4、devicePort、deviceMAC。PcapCard 只编辑传入官邸并记录设置日志，分区重建保值；铭辰不显示 MAC。C++ connectionParameters 值提供选项/提示、默认值、端口范围与 hasDeviceMAC，不缓存编辑值；原 PcapNetworkCard 和 network/net_、connectRequested/disconnectRequested 及设置日志中转删除。
+
+四个 open 入口显式收表单，铭辰收五项，采集卡另收 MAC。PcapHandle 内共用枚举和解析：选项与下标来自同一首用缓存，空表/非法下标、非法 IPv4/MAC、端口越界均报告失败，不断言或先缩窄端口。全部合法后才调用原 Device::open；读超时/内核缓冲由族级常量直接写入，云台 20 ms/1 MiB、采集卡 100 ms/4 MiB。网卡热插拔的列表仍需重启刷新。输入 MAC 作为种子，ARP 仍能学习更新本次连接的活值。
+
+表单只作为下一次显式连接的草稿，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
+
 ### 面板日志
 
-视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰速度按下段启动快照传递；共享 PcapNetworkCard 设置保持原状。
+视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰速度按下段启动快照传递；共享网口设置见上节。
 
-铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；共享网口、锁、独立协程编排及消费链保持。
+铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 
 虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
 
-QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。网口连接保留 requestConnect 的 PcapParams 组装；断开按钮直接触发 disconnectRequested，由既有信号连接调用设备 close。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
+QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 显式收本次表单值，在 C++ 构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 
 安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除。三个角整体更新后发一次 mountingChanged(const WorldModel &)，携完整姿态，失败不发；非 QObject 的 GMBDeviceBase 以 protected 纯虚函数声明，GMBDevice 模板继承契约，三个具体云台以同名 Qt 信号 override，moc 提供实现。TaskPlanView.qml 与标定输入框直接使用通知载荷，不再回读设备。页面创建和用户输入改变时可经完整 mounting 属性取得初始/当前姿态，三个 mountAzimuth/mountElevation/mountRoll 读口已删。WorldModelQml 与模型同放在 GimbalModel.h，通过 QML_FOREIGN/QML_EXTENDED 为原有 WorldModel 注册三个只读角度和纯 gimbalAngles 换算，不增加数据成员；该头直接依赖 Qt Qml，原独立 WorldModelQml.h 已删除（2026-10-21 用户定）；旧设备 worldAngles 转交接口也已删除。DeviceBase 的通用 taskSettingChanged 已删除，速度保留各自属性通知，不再刷新计划预览。失败日志仍经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。
 
-设备日志的唯一 C++ 信号源是本台 Handle，Device 各层直接发 logSource().logMessage，网口设置日志也归该源。QML 官邸内部监听并向继承的 logMessage 转发一次，公共页 logSource 为模块自身；顶层不取得 Handle。任务同样把 TaskBase::logMessage 转发到自己的 QML 入口，交继承的公共日志。没有 logRequested、自身中继或额外 C++ 缓存。
+设备日志的唯一 C++ 信号源是本台 Handle，Device 各层直接发 logSource().logMessage；表单设置日志由 QML 官邸直接发出。QML 官邸内部监听并向继承的 logMessage 转发一次，公共页 logSource 为模块自身；顶层不取得 Handle。任务同样把 TaskBase::logMessage 转发到自己的 QML 入口，交继承的公共日志。没有 logRequested、自身中继或额外 C++ 缓存。
 
 Handle 继承 QThread，但对象本身仍在 GUI 线程创建并归属该线程，run 才在工作线程执行。型号解码与 Handle 可从工作线程直接发射消息；Qt 6.11.2 的 QML 信号通知机制将处理自动送回对象所属线程。线程归属不移动，收包线程与回调先退出、设备再清理的预析构协议仍必须遵守。对应事实见 [Qt 6.11.2 QQmlData::signalEmitted](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/qml/qml/qqmlengine.cpp#L268-L317)；测试观察 QML 函数实际执行线程，不再约束 C++ 信号发射线程。
 

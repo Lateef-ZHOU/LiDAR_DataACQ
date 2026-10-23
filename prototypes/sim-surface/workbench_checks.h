@@ -407,7 +407,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }
         else check("resident common page is instantiated", false);
     }
-    QList<PcapNetworkCard *> networks;
+    QList<QObject *> networks;
     const std::array<double, 3> intervals{
         std::chrono::duration<double>(SqafConfig::uplinkInterval).count(),
         std::chrono::duration<double>(McztConfig::uplinkInterval).count(),
@@ -551,32 +551,61 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("module exposes ordered creation actions without owner pointers", sectionsMatch);
         if (i == 1 || (i >= 3 && i <= 5))
         {
-            auto *net = qobject_cast<PcapNetworkCard *>(sections.front().properties["net"].value<QObject *>());
+            auto *settings = modules[i];
+            const auto parameters = device->property("connectionParameters").toMap();
             const auto connection = std::find_if(templateItems.cbegin(), templateItems.cend(), [&](auto *candidate) {
-                return net && candidate->property("net").template value<QObject *>() == net;
+                return candidate->property("settings").template value<QObject *>() == settings
+                    && candidate->property("parameters").toMap().contains("networkInterfaceOptions");
             });
-            check("network section uses its own net without a device readback property",
-                  net && !networks.contains(net) && QQmlEngine::objectOwnership(net) == QQmlEngine::CppOwnership
-                  && device->metaObject()->indexOfProperty("net") == -1
+            check("network settings live in each QML module without backend readback",
+                  !networks.contains(settings) && device->metaObject()->indexOfProperty("network") == -1
+                  && device->metaObject()->indexOfProperty("hostPort") == -1
                   && connection != templateItems.cend()
                   && (*connection)->property("title") == QStringLiteral("设备连接")
                   && (*connection)->property("expanded").toBool());
-            if (net && connection != templateItems.cend())
+            check("network defaults retain model addresses and optional MAC", parameters["hasDeviceMAC"].toBool() == (i != 1)
+                  && settings->property("hostIPv4") == parameters["hostIPv4Default"]
+                  && settings->property("deviceIPv4") == parameters["deviceIPv4Default"]
+                  && settings->property("hostPort") == parameters["hostPortDefault"]
+                  && settings->property("devicePort") == parameters["devicePortDefault"]
+                  && settings->property("networkInterfaceIndex") == parameters["networkInterfaceDefault"]);
+            if (connection != templateItems.cend())
             {
-                networks.append(net);
-                QQuickItem *portEditor = nullptr;
-                for (auto *fieldRow : visualItems<QQuickItem>(*connection))
+                networks.append(settings);
+                QQuickItem *portEditor = nullptr, *connectButton = nullptr;
+                for (auto *fieldRow : visualItems<QQuickItem>(*connection)) {
                     if (fieldRow->property("label") == QStringLiteral("本机端口"))
                         for (auto *field : visualItems<QQuickItem>(fieldRow))
                             if (field->property("minimum").isValid() && field->property("value").isValid())
                                 portEditor = field;
-                const auto oldPort = net->hostPort();
+                    if (fieldRow->property("text") == QStringLiteral("连接")
+                        && fieldRow->metaObject()->indexOfSignal("clicked()") >= 0) connectButton = fieldRow;
+                }
+                const int oldPort = settings->property("hostPort").toInt();
                 const int editedPort = oldPort == 65535 ? oldPort - 1 : oldPort + 1;
-                const bool committed = portEditor && QMetaObject::invokeMethod(portEditor, "committed",
-                    Q_ARG(QVariant, QVariant(editedPort)));
-                check("actual network editor writes through the injected net", committed && net->hostPort() == editedPort);
-                net->setHostPort(oldPort);
-                check("network editor follows restored owner state", portEditor && portEditor->property("value").toInt() == oldPort);
+                QSignalSpy logs(settings, SIGNAL(logMessage(QString)));
+                check("actual network editor updates only its QML module and logs once", portEditor
+                      && QMetaObject::invokeMethod(portEditor, "committed", Q_ARG(QVariant, QVariant(editedPort)))
+                      && settings->property("hostPort").toInt() == editedPort && logs.count() == 1);
+                if (portEditor) QMetaObject::invokeMethod(portEditor, "committed", Q_ARG(QVariant, QVariant(editedPort)));
+                check("same network draft value does not duplicate logs", logs.count() == 1);
+                // 实际连接按钮走非法下标，验证拒绝反馈且不接触真实网卡。
+                const int oldIndex = settings->property("networkInterfaceIndex").toInt();
+                settings->setProperty("networkInterfaceIndex", -1);
+                logs.clear();
+                check("network button reports failed submission without a success log", connectButton
+                      && QMetaObject::invokeMethod(connectButton, "clicked") && !device->isOpen()
+                      && logs.count() == 1 && logs.front().front().toString().contains(QStringLiteral("未选择有效网卡")));
+                settings->setProperty("networkInterfaceIndex", oldIndex);
+                // 独立重建同一分区，确认表单不被组件初值覆盖。
+                QQmlComponent rebuiltComponent(qmlEngine(settings), sections.front().source);
+                check("network section component is ready", QTest::qWaitFor([&] { return !rebuiltComponent.isLoading(); }));
+                std::unique_ptr<QObject> rebuilt(rebuiltComponent.createWithInitialProperties(sections.front().properties));
+                check("recreated network section keeps module draft", rebuilt
+                      && rebuilt->property("settings").value<QObject *>() == settings
+                      && settings->property("hostPort").toInt() == editedPort);
+                settings->setProperty("hostPort", oldPort);
+                check("network editor follows its QML owner", portEditor && portEditor->property("value").toInt() == oldPort);
             }
         }
         if (i < 3)
@@ -590,7 +619,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && item != angleItems.cend() && (*item)->configuration() == expected);
         }
     }
-    check("four network pages borrow four distinct settings objects", networks.size() == 4);
+    check("four network pages keep independent QML settings", networks.size() == 4);
     std::array<TaskBase *, 3> tasks{};
     const QStringList names{QStringLiteral("单轴采集"), QStringLiteral("环形四轴"), QStringLiteral("蛇形四轴")};
     for (int i = 0; i < 3; ++i)

@@ -242,14 +242,11 @@ ModulePage {
     check("retargeted panel listens only to new source", textOf(panel.get()).endsWith("  new source")
         && !textOf(panel.get()).contains("old source"));
 
-    // 网卡设置、设备业务与工作线程都使用现有 Handle 的同一个信号。
+    // 后端失败日志与工作线程日志共用 Handle 信号；表单日志另由实际 QML 官邸验证。
     HfnlDevice device{nullptr};
     auto devicePanel = makePanel(device.logSourceObject());
-    auto *net = qobject_cast<PcapNetworkCard *>(ProbeViews::sections(device).front().properties["net"].value<QObject *>());
-    check("device panel and network settings source exist", devicePanel && net);
-    if (!devicePanel || !net) return;
-    net->setHostPort(net->hostPort() + 1);
-    check("network setting signal reaches device panel", !textOf(devicePanel.get()).isEmpty());
+    check("device log panel exists", bool(devicePanel));
+    if (!devicePanel) return;
     device.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
     check("GUI device log reaches QML synchronously without self relay",
         textOf(devicePanel.get()).contains(QStringLiteral("选中的不是本机目录，未启动采集")));
