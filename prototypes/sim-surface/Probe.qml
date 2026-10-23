@@ -5,6 +5,7 @@ ApplicationWindow {
     id: root
     required property var charts
     required property var gimbal
+    required property var gimbalCharts
     width: 1100
     height: 760
     visible: true
@@ -26,6 +27,11 @@ ApplicationWindow {
     // 非整倍数的时间窗用于核对 C++ 与 QML 创建配置的行为。
     Item {
         visible: false
+        Loader {
+            objectName: "angleHistoryLoader"
+            active: false // 独立图表寿命检查结束后，再创建实采使用的唯一历史源。
+            Component.onCompleted: setSource(root.gimbalCharts.source, root.gimbalCharts.properties)
+        }
         AngleChartItem {
             objectName: "configurationAngle"
             width: 800; height: 400

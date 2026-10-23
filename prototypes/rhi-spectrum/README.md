@@ -62,3 +62,5 @@ X 为频点下标，Y 为距离门下标，末端都是维度−1；Z 文字是�
 历史外观验收证据分别在 rhi-double-height、rhi-ssaa、rhi-axis-heads；历史性能比较在 aa-comparison。它们描述各自当时版本，不冒充当前完整主程序性能。没有真实硬件谱、长期运行、实际跨屏 DPI 移动或强制设备丢失验证；正常 releaseResources 不是显卡故障测试。
 
 2026-10-18 接口整理回归：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/chart-cleanup-2026-10-18/`。主工程 Release 清理整编 /W4 零警告；69 个单头 /W3 零诊断；qmllint 仅原有 3 条提示；8 秒离屏 stderr 与基线逐字节一致。独立 450×200 原型 114 项、在线探针 78 项全部通过；新增非整倍数时间窗下原生/QML 创建一致性和复位接口范围检查。三轴文字、相机操作不重传、2D 隐藏历史与联动、Surface 隐藏恢复、所有型号页面及 Workbench 生命周期均通过，已查看本次 2D/3D 截图。两个 double 待办及其数据链实现保持不变。未重做硬件联调、长期运行或多屏 DPI 验证。
+
+2026-10-23 角度历史接口：AngleChartItem 同步保存原始 RxTime 与四条曲线，主线程 worldHistory(begin,end) 读取世界角历史；同向回报合并、窗口前值保持，无效/不足历史返回空。创建参数新增可选 historySeconds（缺省等于 windowSeconds）；生产云台历史一小时，显示窗两分钟。GimbalCharts 登记自身到设备的弱引用读口，图表仍由 QML 拥有，设备不保存角度副本。

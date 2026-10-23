@@ -337,12 +337,12 @@ void checkLogging(QQmlEngine &engine, Check check)
             check("QML world positioning emits one success with both coordinate systems",
                   activate(view.get(), QStringLiteral("前往世界角")) && successCount() == 2
                   && textOf(mountingPanel.get()).endsWith(QStringLiteral(" → 云台（水平 30.00°，俯仰 25.00°）")));
+            QSignalSpy positions(&gimbal, &SimGimbalDevice::anglesReady);
             check("world-button command reaches the correctly converted motor target",
                   QTest::qWaitFor([&] {
-                      const auto world = gimbal.currentWorld();
-                      if (!world) return false;
-                      const auto pose = gimbal.gimbalOf(*world);
-                      return qAbs(pose.pan() - 30) < 0.01 && qAbs(pose.tilt() - 25) < 0.01;
+                      if (positions.isEmpty()) return false;
+                      return qAbs(positions.last()[1].toDouble() - 30) < 0.01
+                          && qAbs(positions.last()[2].toDouble() - 25) < 0.01;
                   }));
             check("QML stop emits exactly one success",
                   activate(view.get(), QStringLiteral("立即停止")) && successCount() == 3

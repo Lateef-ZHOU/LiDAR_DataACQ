@@ -40,6 +40,8 @@
 
 2026-10-18 后续用户定：退出收尾只保证生命周期安全，接受积压完成帧/worker 工作丢弃及进程结束时独立保存中断。保留现有同步预析构及在途执行源的 stop/quit/wait，不新增全局任务禁入、完成帧队列、队列排空、保存线程管理或退出结果汇报；这些不再作为必须补齐的功能。只有查明实际资源依赖错误时才提出针对性改动。普通取消/整组失败的已完成帧保留语义不变，现有写入检查与诊断日志不删除。
 
+2026-10-23 用户定：虚拟卡主线程接命令并固定累积窗口，QTimer 到点同步取角度/风场历史，后台只处理已持有的输入。不要加入 BlockingQueuedConnection 或超时等待封装。缺历史静默不产帧，沿既有看门狗重试。GMB 不存最新世界角，QML 图表独持角度历史，设备只用 QPointer 借用源；取数与图表销毁同线程，后台不捕获图表。每次虚拟采集请求号随命令与结果传递，重试创建新号，取消/重试旧结果不能喂新斗。停止撤主线程定时器后等待后台；不新增预析构状态或退出排空。
+
 ## 设备、设置与界面
 
 2026-10-23 用户定：云台行程范围归型号常量，官邸随定位/控制分区模板按值交入 QML，族层不重复持有范围、getter 或构造参数。族层只组织分区顺序。任务预览经只读 withinTravel(pan, tilt) 复用与协程造 Collector、官邸手动发令相同的型号判据，不造 Collector、不发令或记日志；生产 Collector 的请求仍在协程内，不向 QML 暴露工厂。输入框约束用于交互，不能替代创建 Collector 和发令前的检查；不为四个 double 增加保活对象。
@@ -83,7 +85,7 @@
 
 2026-10-20 用户定：绘图模板和固定创建配置归具体设备官邸。官邸通过 chartTemplate() 一次提交 QML 地址、数据源及全部创建参数；Workbench/WorkbenchPage 原样装配，不拼型号参数。GMB 族层不接收、保存或公开角度图配置，删除 angleConfiguration_、读口及构造参数；三个官邸直接读取自身配置常量。采集卡同样随模板交规格，删除设备上的绘图配置属性。QML 绘图页只消费创建参数和数据通知，不反查设备取绘图规格；共享 QML 可以复用，但不把型号配置责任上推给族层。
 
-2026-10-20 用户定：跨层数据保留业务类型，谁需要数值表示谁负责转换。云台到料时刻从 onStream、按值捕获的主线程投递、publishPose 到 anglesReady 均为 RxTime；QML 只持有和转交原值，AngleChartItem::append 接收 RxTime 后才转内部横轴 double 秒。不在设备层为绘图预转单位，不增设 double 时间重载或可供 QML 调用的秒数转换口。RxTime 仍是标准库时刻的别名，不通过 QDateTime/JS Date 中转。2026-10-21 用户定：RxTimeQml 仅登记原类型，与类型别名同放 RxTime.h，删除独立注册头；该头直接依赖 Qt Qml，调用方构建配置同步对齐，不增加字段、转换口或第二份时刻。
+2026-10-20 用户定：跨层数据保留业务类型，谁需要数值表示谁负责转换。云台到料时刻从 onStream、按值捕获的主线程投递到 anglesReady 均为 RxTime（publishPose 薄转发已删除）；QML 只持有和转交原值，AngleChartItem::append 接收 RxTime 后才转内部横轴 double 秒。不在设备层为绘图预转单位，不增设 double 时间重载或可供 QML 调用的秒数转换口。RxTime 仍是标准库时刻的别名，不通过 QDateTime/JS Date 中转。2026-10-21 用户定：RxTimeQml 仅登记原类型，与类型别名同放 RxTime.h，删除独立注册头；该头直接依赖 Qt Qml，调用方构建配置同步对齐，不增加字段、转换口或第二份时刻。
 
 ## QML 编写
 
@@ -93,7 +95,7 @@
 
 2026-10-21 用户定：页面统一以 QmlTemplate（QUrl source、QVariantMap properties）交付，具体设备/任务提供页面地址和创建参数；族层只组织公共分区与顺序，Workbench/WorkbenchPage 原样装配，不按型号补参数。设备用 chartTemplate()/sectionTemplates()；任务对顶层仅交 viewTemplate()/sectionTemplates()，任务族决定全部分区与顺序，官邸的 planTemplate() 收为内部扩展口。Task 的分区描述在 source/properties 外仅允许必要的 planRole 接线标记：provider 提供唯一计划对象，consumer 借用它，普通分区无标记；不修改通用 QmlTemplate 或扩展为依赖框架。WorkbenchPage 按列表位置装配，consumer 等 provider 就绪后创建，预览共用同一个 plan；TaskRunSection 在点击开始时读取世界角并调用 TaskBase.start，WorkbenchPage 不读写任务字段或组装启动参数，plan 不回传或缓存到 C++；三个独立计划输入页和协程保持。网口 PcapCard 自带完整 Section，官邸直接注入 net，不经 device.net 反查。删除六个只设样式或转交 net 的 QML 薄壳、旧 URL 接口和 net 读口。模板只借用业务 QObject，QML 页面仍先于业务对象销毁。
 
-2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。采样改为 invokeMethod + BlockingQueuedConnection 暂不实施，既有累积所需的探测器参数按值保留。
+2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。2026-10-23 已改为主线程定时取历史、后台独立合成，不采用阻塞采样；累积所需的探测器参数仍按值保留。
 
 QML 文件随所属组件放在 `include/`，由 CMake 收入同一个 Lidar 模块并压平资源。文件内部不写 `import Lidar`。嵌套组件引用外层 id 时用 `pragma ComponentBehavior: Bound`；delegate 模型字段用 required property，跨嵌套层的属性按 id 限定。
 

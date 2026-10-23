@@ -59,7 +59,9 @@ int main(int argc, char **argv)
     SimCardDevice card({gimbal});
     QQmlApplicationEngine engine;
     const auto cardTemplate = card.chartTemplate();
+    const auto gimbalTemplate = gimbal.chartTemplate();
     engine.setInitialProperties({{"gimbal", QVariant::fromValue(&gimbal)},
+                                 {"gimbalCharts", gimbalTemplate.toVariantMap()},
                                  {"charts", QVariantMap{{"source", cardTemplate.source},
                                                       {"properties", cardTemplate.properties}}}});
     engine.loadFromModule("Lidar", "Probe");
@@ -93,6 +95,8 @@ int main(int argc, char **argv)
     bar->setProperty("currentIndex", 0);
     check("Surface tab prepares and renders initial surface", ready());
     checkChartLayers(engine, *window, card, gimbal, *charts, check);
+    window->findChild<QObject *>("angleHistoryLoader")->setProperty("active", true);
+    check("live acquisition borrows its QML-owned angle history", gimbal.angleHistory() != nullptr);
     check("embedded surface uses Direct3D11", stats->backend == static_cast<int>(QRhi::D3D11));
     card.setSave(false);
     card.setAccum(1);

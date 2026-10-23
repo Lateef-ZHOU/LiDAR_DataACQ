@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新虚拟采样（2026-10-23 用户定）：SimCardHandle 的累积 QTimer 移到主线程，收命令时固定 RxTime 起止窗口，到点从 QML 登记的角度图及设备场景历史同步取数，再异步交 Handle 工作线程合成；无阻塞取数/超时封装。缺数据静默不产帧，保留既有看门狗重试。GMB 删除 currentWorld/latestWorld_/worldGate_，publishPose 薄转发删除，主线程投递内直接换算并发信号；族层只以 QPointer 借用角度历史源，QML 持图表，销毁即失效。角度图保留原始 RxTime，并按型号配置保留一小时历史，显示窗仍两分钟；风场历史改主线程值持有，删除共享槽和锁。后台按角度/风场变化点累积，帧数累计后取整，避免高频回报令每段舍成零。虚拟线协议携带请求号，makeSelf/重试生成新号，旧结果由 Collector 拒绝；停止先撤 GUI 定时器，再等独立后台退出。文件格式和真实卡协议不变。详情与验证见技术说明、维护操作和 tests/device-lifecycle/。
+
 - 最新云台行程边界（2026-10-23 用户定）：四个行程常量只归各型号，官邸通过定位区及铭辰控制区的 QmlTemplate.properties 按值交给 QML；GMBDevice 删除范围成员、getter、构造参数，官邸删除对应 Q_PROPERTY。族层只排列连接、定位、控制三个模板。任务预览调用官邸只读 withinTravel(pan, tilt)，与协程造 Collector、手动发令共用型号判据；预览不创建 Collector、不发令或记日志。生产 Collector 请求仍由协程发起，未增加 UI 工厂入口。模板与 QML 按值保存范围，无额外保活状态。详情及验证见技术说明与维护操作。
 
 - 最新公共页面（2026-10-21 用户定）：DevicePage/TaskPage 已合并为 UI/Workbench/WorkbenchPage.qml，旧文件删除。Workbench 的 Repeater 直接实例化 WorkbenchPage，pages 删除 page 地址并展开 props；每项保留 kind/name/subtitle、statusSource 与 viewTemplate、sectionTemplates、logSource、mainMinWidth、mainMargin；标签直接绑定设备/任务，删除 statuses、refresh 和额外 devices_ 名单，currentPage 仅由 QML 持有。设备只读 isOpen/isLocked/status 共用无参 statusChanged，无状态缓存，任务内部排队收尾保留。页面全部常驻，最小宽度直接交给页面栈并按既有规则汇总到窗口。内部业务模板和计划加载机制保持；设备主区保持 480/0，任务保持 560/12。Workbench 直接交已有 Handle 或任务日志源，公共页面不再接收 device/charts。无 provider 的主区直接创建，有 provider 时只借用唯一 plan 给主区和 consumer；保留两种角色，不扩展通用接线框架。三个计划页、独立协程、业务模板和页面常驻寿命保持。
@@ -20,7 +22,7 @@
 
 - 最新页面装配（2026-10-21 用户定）：绘图、设备分区与任务主区/计划区统一使用 QmlTemplate（source、properties）。官邸提供地址和完整固定创建参数，族层保持公共分区及顺序，Workbench/WorkbenchPage 原样装配。WorkbenchPage 按列表装配，只创建一次 provider，其实例作为同一个 plan 借给预览与 consumer；显示顺序不受依赖创建顺序影响，不读取计划字段、不回存 C++。三个公共模板旧入口已删，planTemplate 仅供族层调用；三个计划页及独立协程保持。删除三份 TaskView 和三份网口 Connection 薄壳；PcapCard 自带 Section，直接接官邸的 net，设备 net/netCard 旧读口已删。详情见技术说明、协作约束与维护操作。
 
-- 最新风廓线存储（2026-10-21 用户定）：`VerticalWindProfileUnit` 按值保存 RxTime、起始高度、层间距和 `vector<LinAlg::Vec3>`（ENU）；删除 WindLayer 和逐层高度/风速/风向。高度等间隔，帧按索引算高度、按高度直接定位并插值向量；单点仍保留正层间距，空/非法网格不可采样。VerticalWindProfileQml 的元类型与 QML 登记已合入 VerticalWindProfile.h，删除独立注册头。定长环、绘图/保存/虚拟采样继续共享 const 整帧；反演直接存 ENU，风羽从水平分量画图，风文件在保存边界转换原字段。虚拟源与真值图共享固定网格帧，源历史的探测器参数按值存；查询只短暂锁住窗口复制。阻塞采样和角度历史仍搁置，latestWorld_ 未改。入口见 tests/wind-profile/、技术说明与待办。
+- 最新风廓线存储（2026-10-21 用户定）：`VerticalWindProfileUnit` 按值保存 RxTime、起始高度、层间距和 `vector<LinAlg::Vec3>`（ENU）；删除 WindLayer 和逐层高度/风速/风向。高度等间隔，帧按索引算高度、按高度直接定位并插值向量；单点仍保留正层间距，空/非法网格不可采样。VerticalWindProfileQml 的元类型与 QML 登记已合入 VerticalWindProfile.h，删除独立注册头。定长环、绘图/保存/虚拟采样继续共享 const 整帧；反演直接存 ENU，风羽从水平分量画图，风文件在保存边界转换原字段。虚拟源与真值图共享固定网格帧，源历史的探测器参数按值存；查询与追加现均归主线程；角度历史和虚拟采样按上方 10-23 决定完成，不采用阻塞采样。入口见 tests/wind-profile/、技术说明与待办。
 
 - 最新时间边界（2026-10-20 用户定）：云台 onStream、主线程投递和 anglesReady 全程按值传 RxTime，QML 原样转交；仅 AngleChartItem::append 内部转横轴 double 秒。RxTimeQml 只登记原类型，不增加字段或转换口；2026-10-21 按用户要求合入 RxTime.h，删除独立注册文件，该头直接依赖 Qt Qml。设备不再暴露绘图的时间表示。
 

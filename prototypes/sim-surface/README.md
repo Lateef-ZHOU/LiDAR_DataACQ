@@ -102,3 +102,5 @@
 2026-10-21 公共页直接实例化回归：Direct3D11 在线 **428 项全部通过**，探针构建零编译/MSBuild 警告，stderr 仅 PASS。pages 的八项字段同层存放，十个 WorkbenchPage 均直接归页面栈；切页和状态刷新后页面与主区实例保持，原有尺寸、窗口最小宽度、唯一计划接线与实际任务启停检查通过。已查看单轴和蛇形页截图；证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/workbench-direct-page-2026-10-21/sim-surface/`。内部模板和业务未改，未连接真实硬件；主程序四件套与配置提示见维护操作。
 
 2026-10-21 标签状态直连回归：Direct3D11 在线 **465 项全部通过**，构建零编译/MSBuild 警告，stderr 仅 PASS。标签通过 statusSource 直接绑定原设备/任务，检查实际状态点与提示的初始值、连接、三种任务占用/停止和设备断开；断开卡后任务仍通过原有排队收尾恢复空闲，无关设备标签不变。旧 Workbench 状态表和当前页接口已删，当前页由 QML 持有；pages 与全部页面实例在状态变化后保持，原有计划、日志与图表检查通过。已查看环形任务页截图；证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/workbench-state-binding-2026-10-21/sim-surface/`，主程序四件套与设备回归见维护操作。未连接真实硬件。
+
+2026-10-23 主线程采样回归：Direct3D11 在线 **489/489** 通过，最终构建零编译警告、运行 stderr 仅 PASS。虚拟卡经真实 QML 角度历史连续合成，实际谱的钳值、隐藏恢复、三种任务启停及页面先于设备销毁保持通过；已查看实时曲面截图。历史与时间夹具执行完再创建实采唯一角度源，避免临时图表覆盖弱引用及人工时间样本污染实采历史。证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/main-thread-sampling-2026-10-23/sim-surface-final/`；首轮 `sim-surface/` 的夹具冲突失败不计作通过，生命周期/取数线程专项见 tests/device-lifecycle。未连接真实硬件。

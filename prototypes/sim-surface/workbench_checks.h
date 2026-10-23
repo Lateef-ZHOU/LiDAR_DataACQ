@@ -255,7 +255,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }
         if (i < 3)
         {
-            const QVariantMap expected{{"windowSeconds", windows[i]}, {"intervalSeconds", intervals[i]}};
+            const QVariantMap expected{{"windowSeconds", windows[i]}, {"intervalSeconds", intervals[i]}, {"historySeconds", 3600.0}};
             const auto item = std::find_if(angleItems.cbegin(), angleItems.cend(), [&](auto *candidate) {
                 return candidate->property("device").template value<QObject *>() == device;
             });
@@ -583,7 +583,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         gimbal->onConnect();
         sim->onConnect();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
-            return gimbal->isOpen() && sim->isOpen() && gimbal->currentWorld().has_value();
+            const auto now = std::chrono::system_clock::now();
+            return gimbal->isOpen() && sim->isOpen() && gimbal->angleHistory()
+                && !gimbal->angleHistory()->worldHistory(now, now).empty();
         }));
         check("device tabs follow live connection properties", QTest::qWaitFor([&] {
             return dotColor(2) == openColor && dotColor(6) == openColor

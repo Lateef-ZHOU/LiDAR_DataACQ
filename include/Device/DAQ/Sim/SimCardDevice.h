@@ -1,7 +1,6 @@
 #pragma once
 #include "Algorithm/Wind/VerticalWindProfile.h"
 #include <algorithm>
-#include <mutex>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -21,28 +20,12 @@
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
 #include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 反演、出图与落盘；double 转换在 Collector
 #include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
-#include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：架在哪台云台上、采样时问它此刻的指向
+#include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：借用所架云台的角度历史源
 #include "Device/Handle/SimCardHandle.h"    // 连接机制：钟 + 采样器
 
-// ============================================================
-// SimCardDevice —— 虚拟采集卡的官邸
-//
-// 族层管设置、测试采集、投帧；本类发布谱、风产品与风场真值，接 worker 信号。
-// 多出来的是两样：
-//   · **架在哪台云台上**（10-09 用户定）：装配根把云台名单交进来，页面选一台，把"此刻的世界指向"的问口做成交给句柄；
-//     采样时句柄现问。卡不依赖云台运转（真卡从不需要云台参与），只是数据受此刻指向影响。**连接 = 架到选中的云台上、起采样器**
-//     （2026-10-15 用户定：主线上不出生即起——虚拟设备不一定用，默认起会白占资源；精简分支由装配根出生时连）。风场不是可选的
-//     外部源、是本官邸自己的场景参数（按节拍生成、自己交给句柄），所以没有"选风场源"。连着换云台即刻重架（写口验锁，任务运行中
-//     拒绝），没连时下次连接生效；分区见 SimCardField.qml（主线：选云台 + 风场参数 + 连接 / 断开）。
-//   · **场景**：风场（WindFieldSource，页面编辑它，时域变化住它）、探测器属性、环境与折减、随机种子——数字样机里"世界"的参数，
-//     不是设备设置：真机跑着的时候大气也在变，所以修改不验设备锁。**官邸按节拍出场景**
-//     （10-13 用户定）：每拍从页面现状生成一份只读风廓线帧，按固定高度网格保存，原样
-//     追进「风场真值」风羽图一列——图上最新那列就是句柄下次采样问到的风场（所见即源）。句柄采样时经问口取当下那张
-//     的份额，拿到即是某一时刻的定格；指针槽以份额交给句柄的闭包，跨线程保活。页面的改动在下一拍进快照（最多迟一拍）。
-//     节拍出生即跑、不随连接起停：大气一直在，连不连卡只决定采不采。真值列的时刻盖生成那一刻的墙钟——虚拟传感器的
-//     到料盖章，与串口句柄盖章同类。**真累积**（10-15 用户定：族基要求累积时间，虚拟卡就得名实相符）：快照带单调钟时刻追进
-//     场景史，句柄到点按累积窗整批取、每张按覆盖时长折成帧数各合成再求和——窗内风场怎么变就怎么积；指向只问到点一次。
-// ============================================================
+// 虚拟采集卡：主线程维护场景历史和页面设置，Handle 主线程按固定累积窗取数。
+// 风廓线与真值图共享 const 帧；角度由 QML 创建的 AngleChartItem 独持历史。
+// 交给 Handle 工作线程的计算输入仅含值与只读帧份额，不捕获页面或设备。
 class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
 {
     Q_OBJECT
@@ -78,7 +61,7 @@ public:
     // 页面初建时复用最新帧；时间、层数组和周期通知完全相同。
     Q_INVOKABLE void publishTruth()
     {
-        if (const auto profile = slot_->latest()) Q_EMIT truthReady(profile);
+        if (const auto profile = slot_.latest()) Q_EMIT truthReady(profile);
     }
     using Mounts = std::vector<std::reference_wrapper<GMBDeviceBase>>;
 
@@ -91,7 +74,6 @@ public:
         for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
             if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
                 mount_ = i;
-        slot_ = std::make_shared<SceneSlot>();
         tick_.setInterval(SimCardConfig::fieldTick);
         connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
         onTick(); // 出生先出业务快照；页面初建经 publishTruth 取得同一拍的真值列
@@ -207,10 +189,7 @@ Q_SIGNALS:
     void sceneChanged();
 
 public:
-    // 族口 prepare（[主]，拿到锁之后、进采集循环之前；任务与单卡测试都走这里，返假即整个收场并记日志）：虚拟卡没有常设值要
-    // 下发，累积秒数随启动命令进句柄，这里只验范围。**再用句柄同一个指向问口（所架云台的 currentWorld）查一次**：没有指向
-    // （云台没连上 / 还没回报）就当场失败、记清原因（2026-10-15 用户定）——否则句柄到点采不了、看门狗无限重发，用户只在本页
-    // 日志里看得到，在任务页什么也看不出。开采之后云台才断的，仍由句柄到点记一条、看门狗重发（任务那边会因云台放锁整体收场）。
+    // [主] 开采前检查连接及历史源是否已有回报；缺数据静默拒绝。
     [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &) override
     {
         if (accumSec < SimCardConfig::AccumSecMin || accumSec > SimCardConfig::AccumSecMax)
@@ -221,12 +200,9 @@ public:
             return false;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
-        if (!g.currentWorld())
-        {
-            Q_EMIT logSource().logMessage(QStringLiteral("所架云台「%1 · %2」没有指向（未连接或还没回报），不能开始采集")
-                                             .arg(g.device().displayName(), g.device().subtitle()));
+        const auto now = std::chrono::system_clock::now();
+        if (!g.device().isOpen() || !g.angleHistory() || g.angleHistory()->worldHistory(now, now).empty())
             return false;
-        }
         return true;
     }
 
@@ -245,45 +221,32 @@ private:
         DAQDevice::PreDestruction();
     }
 
-    // 风廓线按只读整帧入环；探测器参数按值放在对应槽中。
-    // 暂保留既有采样查询：只在追加/复制窗口时持锁，合成期间不占锁、不反摸 GUI。
+    // [主] 风廓线按只读整帧入环；参数按值存槽。后台只拿本次窗口的份额，不再共享可变历史。
     struct SceneSlot
     {
-        void append(VerticalWindProfilePtr profile, std::chrono::steady_clock::time_point at,
-                    SimSceneSettings settings)
+        void append(VerticalWindProfilePtr profile, SimSceneSettings settings)
         {
-            const std::lock_guard lock(gate_);
             const auto slot = profiles_.append(std::move(profile));
-            context_[slot] = {at, std::move(settings)};
+            settings_[slot] = std::move(settings);
         }
-        [[nodiscard]] VerticalWindProfilePtr latest() const
+        [[nodiscard]] VerticalWindProfilePtr latest() const { return profiles_.latest(); }
+        [[nodiscard]] std::vector<SimSceneStamp> recent(const RxTime begin, const RxTime end) const
         {
-            const std::lock_guard lock(gate_);
-            return profiles_.latest();
-        }
-        [[nodiscard]] std::vector<SimSceneStamp> recent(std::chrono::steady_clock::duration window) const
-        {
-            const auto begin = std::chrono::steady_clock::now() - window;
-            const std::lock_guard lock(gate_);
+            if (end <= begin || profiles_.size() == 0 || profiles_.at(0)->at > begin) return {};
+            for (std::size_t i = 1; i < profiles_.size(); ++i)
+                if (profiles_.at(i)->at < profiles_.at(i - 1)->at) return {};
             std::size_t first = 0;
-            while (first + 1 < profiles_.size() && context_[profiles_.slotAt(first + 1)].at <= begin) ++first;
+            while (first + 1 < profiles_.size() && profiles_.at(first + 1)->at <= begin) ++first;
             std::vector<SimSceneStamp> result;
             result.reserve(profiles_.size() - first);
-            for (std::size_t i = first; i < profiles_.size(); ++i) {
-                const auto &context = context_[profiles_.slotAt(i)];
-                result.push_back({context.at, profiles_.at(i), context.settings});
-            }
+            for (std::size_t i = first; i < profiles_.size() && profiles_.at(i)->at < end; ++i)
+                result.push_back({profiles_.at(i), settings_[profiles_.slotAt(i)]});
             return result;
         }
     private:
-        struct Context {
-            std::chrono::steady_clock::time_point at;
-            SimSceneSettings settings;
-        };
-        mutable std::mutex gate_;
         VerticalWindProfileHistory profiles_{static_cast<std::size_t>(
             std::chrono::seconds(SimCardConfig::AccumSecMax) / SimCardConfig::fieldTick) + 2};
-        std::vector<Context> context_ = std::vector<Context>(profiles_.capacity());
+        std::vector<SimSceneSettings> settings_ = std::vector<SimSceneSettings>(profiles_.capacity());
     };
 
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
@@ -330,7 +293,7 @@ private:
             SimCardConfig::gateSpacingM, std::vector<LinAlg::Vec3>(SimCardConfig::geometry.row)};
         const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(
             field_.field(std::move(grid), at, seed_));
-        slot_->append(profile, at, {det_, penaltyDb(), SimCardConfig::framesPerSec, seed_});
+        slot_.append(profile, {det_, penaltyDb(), SimCardConfig::framesPerSec, seed_});
         Q_EMIT truthReady(profile);
     }
 
@@ -352,10 +315,7 @@ private:
     }
 
     // ── 可架的云台与选中项 ──
-    // 连接 = 架到选中的云台上、起采样器。不自己 close：交 Handle::start 的门卫——SimCardParams 只比 mount，同一台已连着就返假（与真设备、
-    // 虚拟云台同参再连一样什么都不动；先断后连会经 onConnectionChanged 打断在跑的任务），换了云台它自己先停再起（setMount 已验锁）。
-    // 指向的问口捕获那台云台的引用（装配根的成员，活得比本类长，
-    // 且本类析构先停句柄）；场景的问口捕获指针槽的份额，取当下那张 const 快照。
+    // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。
     void mountAndStart()
     {
         if (mounts_.empty())
@@ -366,8 +326,11 @@ private:
         GMBDeviceBase &g = mounts_[mount_].get();
         SimCardParams p;
         p.mount = g.device().objectName();
-        p.worldPose = [&g] { return g.currentWorld(); };
-        p.scenes = [slot = slot_](const std::chrono::steady_clock::duration window) { return slot->recent(window); };
+        p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
+            auto *const history = g.angleHistory();
+            if (!g.device().isOpen() || !history) return {};
+            return {history->worldHistory(begin, end), slot_.recent(begin, end)};
+        };
         if (open(p))
             Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
         else
@@ -376,12 +339,12 @@ private:
     const Mounts mounts_;
     int mount_ = 0;
 
-    // ── 场景（页面编辑的那一份）与交给句柄的指针槽 ──
+    // ── 场景设置与主线程历史 ──
     WindFieldSource field_;
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};
     LidarForward::Degradation deg_ = defaultDegradation();
     unsigned seed_ = SimCardConfig::seedDefault;
-    std::shared_ptr<SceneSlot> slot_;
+    SceneSlot slot_;
     QTimer tick_; // [主] 风场节拍（SimCardConfig::fieldTick）：出生即跑；声明在最末，最先亡
 };

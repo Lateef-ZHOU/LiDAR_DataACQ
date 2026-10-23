@@ -10,7 +10,14 @@
 #include <cstdio>
 #include <vector>
 
-// 同一个驱动可编译当前或历史 Collector；不调用任何解包私有口，不包含拟合/绘制/网络等待。
+template<class C>
+QList<QByteArray> packetsFor(const C &, const QList<QByteArray> &packets) { return packets; }
+QList<QByteArray> packetsFor(const SimCardCollector &collector, const QList<QByteArray> &packets)
+{
+    const auto command = SimCardWire::decode<SimCardWire::Command>(collector.buildStart().first());
+    return {SimCardWire::encode(command->requestId) + packets.first()};
+}
+// 不调用解包私有口；构造线协议报文在计时外完成。
 template<class Factory>
 QJsonObject measure(const char *name, Factory make, const QList<QByteArray> &packets)
 {
@@ -21,15 +28,16 @@ QJsonObject measure(const char *name, Factory make, const QList<QByteArray> &pac
         QElapsedTimer clock; clock.start();
         const auto c = make();
         const double created = static_cast<double>(clock.nsecsElapsed()) / 1000.;
+        const auto input = packetsFor(*c, packets);
         clock.restart();
-        for (const auto &packet : packets) c->feed(packet, at);
+        for (const auto &packet : input) c->feed(packet, at);
         const double fed = static_cast<double>(clock.nsecsElapsed()) / 1000.;
         if (!c->settled()) qFatal("benchmark frame did not complete");
         if (iteration < 0) continue;
         construction.push_back(created); feed.push_back(fed);
         // 单包计时另跑一帧，避免逐包读钟改变上面的整帧计时边界。
         const auto sampled = make();
-        for (const auto &packet : packets) {
+        for (const auto &packet : packetsFor(*sampled, packets)) {
             clock.restart(); sampled->feed(packet, at);
             packetTimes.push_back(static_cast<double>(clock.nsecsElapsed()) / 1000.);
         }

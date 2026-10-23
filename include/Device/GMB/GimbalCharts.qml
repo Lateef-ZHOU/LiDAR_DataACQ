@@ -3,6 +3,7 @@ import QtQuick
 AngleChartItem {
     id: root
     required property var device
+    Component.onCompleted: root.device.angleHistory = root
     // configuration 是绘图器的 required 创建属性，由官邸随模板一次交入。
     Connections {
         target: root.device

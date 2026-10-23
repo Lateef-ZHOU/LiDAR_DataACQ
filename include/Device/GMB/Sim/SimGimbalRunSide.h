@@ -29,6 +29,7 @@ inline constexpr double angleTol = 0.05;
 inline constexpr int expectedDurationMs = 60000;
 inline constexpr auto uplinkInterval = std::chrono::milliseconds{20};
 inline constexpr auto angleChartWindow = std::chrono::minutes{2};
+inline constexpr auto angleHistoryWindow = std::chrono::hours{1}; // 覆盖虚拟卡最长累积窗，显示窗不变。
 } // namespace SimGimbalConfig
 
 namespace SimGimbalVocab

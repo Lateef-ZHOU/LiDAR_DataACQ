@@ -32,7 +32,7 @@
 
 ## 云台到料时刻边界已收紧（2026-10-20 用户定）
 
-onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML 只转交原始值；角度绘图器自身负责转 double 横轴数据，旧 double 时间入口已删除。Qt/QML 类型登记与标准库别名同放 RxTime.h，不提供单位转换口；独立 RxTimeQml.h 已删除（2026-10-21 用户定）。验证覆盖排队后源变量失效、GUI 线程发布、QML 精确保存原时刻及真实图表接线；结果见维护操作。
+onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄转发已删除，换算与信号发射直接位于主线程投递体，QML 只转交原始值；角度绘图器自身负责转 double 横轴数据，旧 double 时间入口已删除。Qt/QML 类型登记与标准库别名同放 RxTime.h，不提供单位转换口；独立 RxTimeQml.h 已删除（2026-10-21 用户定）。验证覆盖排队后源变量失效、GUI 线程发布、QML 精确保存原时刻及真实图表接线；结果见维护操作。
 
 ## 风廓线整帧存储统一（2026-10-21 用户定）
 
@@ -117,8 +117,7 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 | Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
-| SimCardParams::worldPose → 云台 | SimCardDevice::mountAndStart 捕获 GMBDeviceBase 引用，SimCardHandle 采样时跨线程查询 currentWorld | 当前 DeviceHub 的全部云台均先于虚拟卡声明；虚拟卡最先析构，stop/wait 后才轮到云台析构。主程序与探针的现有装配顺序覆盖借用期，currentWorld 的快照受 mutex 保护。**这是共同所有者安排寿命，虚拟卡并不直接拥有云台**；独立实例若打破顺序，裸引用没有失效保护 |
-| SimCardParams::scenes → SceneSlot | 闭包强持独立 SceneSlot，槽中原子 shared_ptr 发布不可变场景历史 | 不捕获设备 this，读取后持有自己的历史/场景份额，属于数据独立保活；无需为查询延长整个设备寿命 |
+| SimCardParams::sample → 所选云台的角度图与设备场景历史 | 只在主线程同步读取；设备用 QPointer 借用 QML 图表，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入、不执行查询闭包；图表先于设备销毁也不会被后台访问。虚拟卡仍先于所借云台销毁，保持共同所有者的自然逆序 |
 | 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页直接监听任务自身的 TaskBase::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
@@ -172,6 +171,10 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 
 绘图、设备分区和任务主区/计划区统一用 QmlTemplate 交地址与创建参数。官邸选择页面、提交型号参数及业务对象，族层保留公共分区与顺序，顶层不再统一塞入 device。三个任务直接复用 TaskPlanView，由各自模板交 pathStyle；TaskPage 创建计划页后接入 plan，三个计划输入页和协程各自独立。PcapCard 自带完整 Section，四台网口设备直接提供各自 net。FixedTaskView、CycleTaskView、SnakeTaskView、McztConnection、HfnlConnection、LidarQConnection 已删除，旧 URL 接口与 net/netCard 读口清除。验证结果见维护操作及在线探针说明。
 
+## 已完成：主线程取采样历史（2026-10-23 用户定）
+
+SimCardHandle 主线程接命令时固定累积窗口，QTimer 到点同步读取角度图与场景历史，再将完整输入排队交工作线程合成；缺历史静默不产帧。删除 currentWorld/latestWorld_ 和锁，publishPose 薄转发合入 onStream 的主线程投递体。角度图由 QML 持有，设备仅弱引用；风场历史归主线程，不再跨线程共享可变槽。请求号隔离取消/重试后的旧结果；析构先撤定时器，再等待不依赖 GUI 回复的后台。原有阻塞采样设想不再实施，退出等待范围保持不变，验证见维护操作。
+
 ## 未完成与搁置事项
 
 ### 旧功率谱转换（2026-10-18 用户定，按需再做）
@@ -179,8 +182,6 @@ onStream、主线程投递、publishPose、anglesReady 均按值传 RxTime，QML
 当前只写新 double 文件，不添加双格式读写或自动识别。旧无头 uint64 文件与新文件等长，未来转换需由调用方明确源格式/尺寸；尚未实现转换工具。
 
 ### 其他功能
-
-2026-10-21：风廓线布局已按用户要求落实为帧级起始高度、层间距与 ENU 向量列表，不再保留 Layer 布局待办。仍搁置采样改为 invokeMethod + BlockingQueuedConnection：后续须明确数据持有者、查询时间窗及其与主线程同步析构/收包等待的关系，避免主线程等句柄、句柄反等主线程。云台角度历史、替换 latestWorld_ 仍未落地，虚拟卡继续读取累积结束时的一次朝向。
 
 | 事项与来源 | 已定边界/当前状态 | 恢复时要解决 |
 |---|---|---|

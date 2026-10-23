@@ -435,3 +435,13 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Direct3D11 在线 **488/488**，构建零警告、运行 stderr 仅 PASS。新增检查三型号实际定位页、铭辰扇扫页的范围与初值，范围属性已从设备删除，查询接受边界、拒绝越界和非有限角度且不改设备状态或写日志。真实任务预览切换三种云台，正确区分负俯仰余量并在合法输入恢复后更新；原有离线/越界手动发令、三任务启停、日志、页面常驻和图表链路保持通过。
 - 设备专项 /W4 /WX 构建通过；device_lifecycle **11.95 秒**、task_sequences **55.42 秒**通过。缺失 onStream / decodeStream 的两个负向目标均以对应 C2259 拒绝，不因新增定位模板契约误判。source-audit.json 确认 QML 无 Collector 工厂调用，任务协程、TaskBase、DeviceBase、DeviceHub 和 Workbench 装配/寿命代码未改。
 - 未连接真实硬件；硬件参数、长期运行、跨屏 DPI 与显卡丢失恢复仍按既有待办安排。
+
+2026-10-23 主线程定时取数与角度历史接通（用户定）：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/main-thread-sampling-2026-10-23/`。
+
+- SimCardHandle 收命令时固定 RxTime 起止窗口，主线程 PreciseTimer 到点同步取 QML 角度图与场景历史，再排队交 Handle 工作线程合成。后台只持角度值、探测器参数及 const 风场帧份额，不回访设备或 QML；缺数据静默不产帧，不增加阻塞取数、超时封装、退出排空或预析构状态。
+- 删除 currentWorld/latestWorld_/worldGate_，并按后续指示删除 publishPose 薄转发，onStream 的主线程投递体直接换算并发 anglesReady。原 RxTime 到图表边界保持；图表保存精确时间，设备只以 QPointer 借用。型号配置按现有最长累积保留一小时历史，显示窗仍两分钟。SceneSlot 改主线程值持有并删除锁；虚拟请求号随命令/结果传递，新 Collector 拒绝取消或重试前的结果，文件格式和真实卡协议不变。
+- 主程序 Release 清理整编 /W4 零编译及 MSBuild 警告（release-build.log），最终薄转发内联后增量构建零警告（main-build-final.log）；70 个生产单头 /W3 零诊断（header-report-final.log）；qmllint 零警告、零错误。最终 8 秒离屏存活，stderr SHA-256 与基线一致：47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865。
+- 生命周期专项 /W4 /WX 构建通过，最终 device_lifecycle **18.37 秒**、task_sequences **55.38 秒**均通过。新增真实路径检查覆盖 GUI 阻塞后原累积窗口不滑动、主线程查询与后台交付、窗内角度/风场变化、高频回报的累计帧数取整、缺输入静默、取消/替换/断开、弱源销毁，以及主线程不泵事件时的后台退出和旧结果拒绝。两个负向目标均以对应 C2259 拒绝遗漏 onStream / decodeStream。
+- Collector、风廓线、功率谱保存专项重新构建 /W4 /WX 零警告，全部 CTest 通过（0.01 / 0.04 / 0.22 秒）；Collector 夹具保留非对齐字节输入并新增请求号隔离检查。未重复无关性能基准。source-audit.json 核实 Task、DeviceBase/HandleBase、真实卡及保存实现不变。
+- Direct3D11 在线 **489/489** 通过，最终探针构建零警告、stderr 仅 PASS；真实 QML 历史源驱动连续出谱，原有平顶、隐藏恢复、三种任务和页面销毁验证保持通过，已查看实时曲面截图。最终证据为 sim-surface-final/ 和 online-build-final.log。首轮在线夹具同时创建两份角度图，临时图销毁使借用源失效；已调整夹具创建顺序后重跑，未为测试增加生产回退缓存。早期生命周期夹具的信号量谓词重复取票问题也已修正，最终结果以 lifecycle-ctest-final.log 为准。
+- 未连接真实硬件，未进行一小时实时时长的浸泡测试；硬件阻塞唤醒和长期运行仍在既有实测范围内。

@@ -17,6 +17,7 @@
 #include "UI/Chart/Base/ChartTicks.h"
 #include "UI/Chart/Base/SeriesChart.h"
 #include "Device/Base/RxTime.h"
+#include "Algorithm/Geometry/GimbalModel.h"
 
 // ============================================================
 // AngleChartItem.h —— 云台角度图（横轴时间 / 纵轴角度）
@@ -66,7 +67,8 @@ public:
     }
     QVariantMap configuration() const
     {
-        return {{"windowSeconds", timeWindowSeconds()}, {"intervalSeconds", intervalSeconds_}};
+        return {{"windowSeconds", timeWindowSeconds()}, {"intervalSeconds", intervalSeconds_},
+                {"historySeconds", historySeconds_}};
     }
     void setConfiguration(const QVariantMap &value)
     {
@@ -82,6 +84,7 @@ public:
     {
         const double tSec = std::chrono::duration<double>(at.time_since_epoch()).count();
         const std::array<double, kCurveCount> values{pan, tilt, azimuth, elevation};
+        times_.append(at); // 保留原始时间精度，历史读口不从绘图的 double 横轴反算。
         for (int i = 0; i < kCurveCount; ++i)
             series_[i].points.append(QPointF(tSec, values[i]));
         noteLastX(tSec); // 横轴的锚跟着最新采样走
@@ -93,10 +96,34 @@ public:
         // 慢时环里比窗更老的点看不到，都不是错。墙钟向后跳时新点的 x 小于旧点、序列不再单调，
         // 那是拿墙钟当横轴的固有代价，与裁剪方式无关（SeriesChart::thin 见到不单调会原样全画）。
         // 四条同进同删，删几个只按第一条算一次（Qt 6 的 QList 从头删是 O(1)）。
-        if (const int over = static_cast<int>(series_[0].points.size()) - kMaxPoints; over > 0)
+        if (const int over = static_cast<int>(series_[0].points.size()) - kMaxPoints; over > 0) {
+            times_.remove(0, over);
             for (int i = 0; i < kCurveCount; ++i)
                 series_[i].points.remove(0, over);
+        }
         dataChanged();
+    }
+
+    // [主] 借出固定窗口内的世界指向值。第一项覆盖 begin，end 之后的回报不参与。
+    // 不完整/乱序/无效历史返回空；相同指向合并，不在设备里另存最新角度。
+    [[nodiscard]] WorldPoseHistory worldHistory(const RxTime begin, const RxTime end) const
+    {
+        if (end < begin || times_.isEmpty() || times_.first() > begin
+            || !std::is_sorted(times_.cbegin(), times_.cend())) return {};
+        auto first = std::upper_bound(times_.cbegin(), times_.cend(), begin);
+        if (first == times_.cbegin()) return {};
+        --first;
+        WorldPoseHistory result;
+        for (auto it = first; it != times_.cend() && *it <= end; ++it) {
+            const auto index = it - times_.cbegin();
+            const double azimuth = series_[2].points[index].y();
+            const double elevation = series_[3].points[index].y();
+            if (!std::isfinite(azimuth) || !std::isfinite(elevation)) return {};
+            if (!result.empty() && result.back().second.azimuth() == azimuth
+                && result.back().second.elevation() == elevation) continue;
+            result.emplace_back(*it, WorldModel(azimuth, elevation));
+        }
+        return result;
     }
 
 protected:
@@ -149,24 +176,29 @@ protected:
 
 private:
     static constexpr int kCurveCount = 4;
-    // 环长（每条曲线驻留的点数上限）——**本图唯一的不变量**：1.1 × 窗 ÷ 回显间隔，构造时算一次。两台云台的回显
-    // 间隔差 50 倍（铭辰 10 ms → 13200 点，视强 500 ms → 264 点），一个数服不了两边；两个因子都由官邸交来。
+    // 环长按 1.1 × 历史时长 ÷ 回显间隔计算；显示窗与历史保留时长分开，由官邸一次交入。
+    // 缺省历史时长等于显示窗；生产云台保留一小时，覆盖虚拟卡最长累积。
     void configure(const QVariantMap &value)
     {
         const double window = value.value("windowSeconds").toDouble();
         const double interval = value.value("intervalSeconds").toDouble();
-        const double capacity = std::ceil(kRingOverWindow * window / interval);
+        const double history = value.value("historySeconds", window).toDouble();
+        const double capacity = std::ceil(kRingOverWindow * history / interval);
         if (!std::isfinite(window) || !std::isfinite(interval) || window <= 0 || interval <= 0
-            || window < interval || !std::isfinite(capacity) || capacity > std::numeric_limits<int>::max())
+            || window < interval || !std::isfinite(history) || history < window
+            || !std::isfinite(capacity) || capacity > std::numeric_limits<int>::max())
             qFatal("Invalid angle chart configuration.");
         intervalSeconds_ = interval;
+        historySeconds_ = history;
         kMaxPoints = static_cast<int>(capacity);
         initializeTimeWindow(window);
     }
     const QList<Series> &series() const override { return series_; }
     QList<Series> series_;
+    QList<RxTime> times_; // 与四条曲线同进同删；仅时间保留业务类型，角度直接读曲线。
     int kMaxPoints = 0;
     double intervalSeconds_ = 0;
+    double historySeconds_ = 0;
 
     static constexpr double kAngleLo = 0.0;
     static constexpr double kAngleHi = 360.0;

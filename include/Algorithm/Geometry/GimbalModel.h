@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "Algorithm/Geometry/SO3.h" // 朝向对象 + 流形工具；角量单位契约也写在那里
+#include "Device/Base/RxTime.h"
 
 // GimbalModel.h — 云台的**位形模型**一族：Joint（关节）→ GimbalModel（关节链 + 正解）→
 // WorldModel{az,el,roll} / PanTiltModel{pan,tilt}（各自的反解）。
@@ -294,6 +295,9 @@ public:
 };
 
 Q_DECLARE_METATYPE(WorldModel)
+
+// 按到料时刻排列的世界指向；采样者按前值保持解释相邻回报之间的区间。
+using WorldPoseHistory = std::vector<std::pair<RxTime, WorldModel>>;
 
 // QML 值接口与模型放在同一处；不增加数据成员。
 // QML 持有姿态值，读取角度和换算目标都不需要回访设备。

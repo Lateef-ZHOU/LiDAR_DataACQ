@@ -117,7 +117,8 @@ void checkSpectrumData(const QDir &output, Check check)
             QVector<double> simulated;
             QObject::connect(&sim, &SimCardWorker::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
             auto sc = std::make_shared<SimCardCollector>(1);
-            sc->feed(QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
+            sc->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(sc->buildStart().first())->requestId)
+                + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
             sim(sc);
             check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
             check("SIM worker shares Collector double array", simulated.constData() == sc->constFrame().constData());
@@ -128,7 +129,8 @@ void checkSpectrumData(const QDir &output, Check check)
             for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
                 auto ready = std::make_shared<SimCardCollector>(1,
                     DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1});
-                ready->feed(QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)),
+                ready->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(ready->buildStart().first())->requestId)
+                    + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)),
                     at + std::chrono::seconds(beam));
                 sim(ready);
             }

@@ -120,24 +120,28 @@ void lidarQData()
 void simData()
 {
     SimCardCollector c(1);
-    c.feed(QByteArray(SimCardConfig::frameBytes - 1, '\0'), sampleTime);
-    c.feed(QByteArray(SimCardConfig::frameBytes + 1, '\0'), sampleTime);
+    c.feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes - 1, '\0'), sampleTime);
+    c.feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes + 1, '\0'), sampleTime);
     require(!c.settled() && c.constFrame().isEmpty() && c.frameTime() == RxTime{}, "invalid SIM length changed state");
-    QByteArray storage(SimCardConfig::frameBytes + 1, '\0');
+    QByteArray storage(SimCardWire::headerBytes + SimCardConfig::frameBytes + 1, '\0');
+    const auto command = SimCardWire::decode<SimCardWire::Command>(c.buildStart().first());
+    qToUnaligned(command->requestId, storage.data() + 1);
     QVector<double> expected(SimCardConfig::frameBytes / 2);
     for (qsizetype i = 0; i < expected.size(); ++i) {
         const auto word = static_cast<quint16>(65535 - i % 65536);
-        qToUnaligned(word, storage.data() + 1 + i * 2);
+        qToUnaligned(word, storage.data() + 1 + SimCardWire::headerBytes + i * 2);
         expected[i] = word;
     }
-    require(c.feed(QByteArray::fromRawData(storage.constData() + 1, SimCardConfig::frameBytes), sampleTime), "valid SIM frame rejected");
+    require(c.feed(QByteArray::fromRawData(storage.constData() + 1, SimCardWire::headerBytes + SimCardConfig::frameBytes), sampleTime), "valid SIM frame rejected");
     require(c.constFrame() == expected && c.frameTime() == sampleTime, "SIM widened values or timestamp changed");
     const auto shared = c.constFrame();
     require(shared.constData() == c.constFrame().constData(), "SIM copy was not shared");
     auto copy = shared; copy[0] = -1;
     c.feed(QByteArray(SimCardConfig::frameBytes, '\0'), sampleTime);
     require(c.constFrame() == expected, "completed SIM frame changed");
-    require(c.makeSelf()->constFrame().isEmpty(), "SIM retry retained data");
+    auto retry = c.makeSelf();
+    require(!retry->feed(QByteArray::fromRawData(storage.constData() + 1, storage.size() - 1), sampleTime)
+            && retry->constFrame().isEmpty(), "SIM retry accepted an old request result");
 }
 }
 

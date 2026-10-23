@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <atomic>
 #include <QByteArray>
 #include <QList>
 #include <QVector>
@@ -14,8 +15,8 @@
 //
 // 形状与标定照国耀 450×200（门数、频点数、频点 → 风速的斜率与截距），合成出来的谱才与真卡同形、
 // 走同一条反演链；门距是本型号自己的数（真卡的 DBinDist 回填后两边对齐）。探测器灵敏度与环境折减的
-// 默认值也住这里，页面从这儿取初值。指向不住这里：卡架在哪台云台上是连接参数，句柄采样时现问那台云台。
-// 句柄到点交一整帧行主序 quint16；收集器校验长度并转为 double 成品，worker 只读共享数组。
+// 默认值也住这里，页面从这儿取初值。指向不住这里：连接时选择云台，主线程在固定累积窗口内取它的角度历史。
+// 句柄交请求号与一整帧行主序 quint16；收集器验型、验请求号后转为 double，worker 只读共享数组。
 // ============================================================
 namespace SimCardConfig
 {
@@ -56,11 +57,11 @@ public:
     [[nodiscard]] bool settled() const override { return received_; }
     [[nodiscard]] QList<QByteArray> buildStart() const override
     {
-        return {SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, accumSec_})};
+        return {SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, accumSec_, requestId_})};
     }
     [[nodiscard]] QList<QByteArray> buildStop() const override
     {
-        return {SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0})};
+        return {SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, requestId_})};
     }
     // 看门狗：累积时长之外再给两秒余量
     [[nodiscard]] int timeoutMs() const override { return accumSec_ * 1000 + 2000; }
@@ -72,16 +73,19 @@ public:
 private:
     void onFeed(const QByteArray &raw, const RxTime at) override
     {
-        if (raw.size() != SimCardConfig::frameBytes)
-            return; // 长度不对：不认
+        if (raw.size() != SimCardWire::headerBytes + SimCardConfig::frameBytes
+            || qFromUnaligned<quint64>(raw.constData()) != requestId_)
+            return; // 不完整报文或已取消/重试的旧请求：不认
         double *const out = frame_.data();
-        const char *const bytes = raw.constData();
+        const char *const bytes = raw.constData() + SimCardWire::headerBytes;
         constexpr int elements = SimCardConfig::geometry.row * SimCardConfig::geometry.col;
         for (int i = 0; i < elements; ++i)
             out[i] = qFromUnaligned<quint16>(bytes + i * sizeof(quint16));
         frameTime_ = at;
         received_ = true;
     }
+    inline static std::atomic<quint64> nextRequestId_{0};
+    const quint64 requestId_ = ++nextRequestId_; // 每次 makeSelf（含重试）获得不同的请求身份。
     const int accumSec_;
     QVector<double> frame_;
     bool received_ = false;

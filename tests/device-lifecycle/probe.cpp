@@ -7,6 +7,7 @@
 #include <vector>
 #include <QEvent>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QSemaphore>
 #include <QThread>
@@ -98,6 +99,11 @@ private:
     bool connSend(std::shared_ptr<ProbeConn> conn, const QByteArray &bytes) const override
     {
         if (bytes == "start") ++conn->state->starts;
+        if (const auto command = SimCardWire::decode<SimCardWire::Command>(bytes);
+            command && command->kind == SimCardWire::Command::Accumulate) {
+            const auto payload = QByteArray(SimCardConfig::frameBytes, '\0');
+            conn->state->payload = SimCardWire::encode(command->requestId) + payload;
+        }
         return true;
     }
     RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
@@ -503,8 +509,14 @@ void liveDevices()
             require(values.size() == SimCardConfig::geometry.row * SimCardConfig::geometry.col, "invalid live spectrum");
             ++frames;
         });
+        AngleChartItem history(gimbal.chartTemplate().properties.value("configuration").toMap());
+        gimbal.setAngleHistory(&history);
+        QObject::connect(&gimbal, &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
         gimbal.onConnect();
-        require(spinUntil([&] { return gimbal.currentWorld().has_value(); }), "no virtual gimbal data");
+        require(spinUntil([&] {
+            const auto now = std::chrono::system_clock::now();
+            return !history.worldHistory(now, now).empty();
+        }), "no virtual gimbal data");
         card.onConnect();
         require(spinUntil([&] { return card.isOpen(); }), "virtual card did not connect");
         card.setAccum(1);
@@ -1062,6 +1074,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
           task.metaObject()->className(), completed);
 }
 
+#include "sim_sampling_checks.h"
+
 int main(int argc, char **argv)
 {
 #ifdef PROBE_MISSING_STREAM
@@ -1070,7 +1084,7 @@ int main(int argc, char **argv)
 #ifdef PROBE_MISSING_DECODE
     MissingDecode missingDecode;
 #endif
-    QCoreApplication app(argc, argv);
+    QGuiApplication app(argc, argv);
     if (app.arguments().contains("--task-sequences"))
     {
         taskSequence<FixedTask>( {0, 0, 0, 0}, {false, false, false, false});
@@ -1087,6 +1101,10 @@ int main(int argc, char **argv)
         connectingShutdown();
         reconnectShutdown();
     }
+    angleHistorySampling();
+    synthesisHistory();
+    mainThreadSampling();
+    samplingShutdownAndStaleFrame();
     qmlThreadLogging();
     queuedArrivalTime();
     repeatedConnect();

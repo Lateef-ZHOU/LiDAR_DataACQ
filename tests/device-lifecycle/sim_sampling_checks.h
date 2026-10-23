@@ -1,0 +1,154 @@
+#pragma once
+#include <QSignalSpy>
+
+// 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。
+inline SimSamplingInput samplingInput(RxTime begin)
+{
+    LidarForward::Detector detector{2, 16, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
+    auto profile = std::make_shared<const VerticalWindProfileUnit>(
+        VerticalWindProfileUnit{begin, 0, 60, {{5, 0, 0}, {5, 0, 0}}});
+    return {{{begin, WorldModel(0, 0)}}, {{profile, {detector, 0, 10, 7}}}};
+}
+
+inline void angleHistorySampling()
+{
+    AngleChartItem chart({{"windowSeconds", 2.0}, {"historySeconds", 10.0}, {"intervalSeconds", 0.02}});
+    const RxTime begin{std::chrono::duration_cast<RxTime::duration>(std::chrono::nanoseconds{1700000000123456700LL})};
+    chart.append(begin, 0, 0, 359, 10);
+    chart.append(begin + std::chrono::milliseconds(20), 0, 0, 359, 10);
+    chart.append(begin + std::chrono::milliseconds(40), 0, 0, 1, 20);
+    chart.append(begin + std::chrono::milliseconds(80), 0, 0, 90, 30);
+    const auto history = chart.worldHistory(begin, begin + std::chrono::milliseconds(60));
+    require(history.size() == 2 && history.front().first == begin
+            && history.back().second.azimuth() == 1, "angle history lost time precision, direction or fixed end");
+    require(chart.worldHistory(begin - std::chrono::seconds(1), begin).empty(), "missing angle prefix was extrapolated");
+    chart.append(begin + std::chrono::seconds(1), 0, 0, std::numeric_limits<double>::quiet_NaN(), 0);
+    require(chart.worldHistory(begin, begin + std::chrono::seconds(2)).empty(), "invalid angle interval was accepted");
+    SimGimbalDevice gimbal;
+    {
+        AngleChartItem source;
+        gimbal.setAngleHistory(&source);
+        require(gimbal.angleHistory() == &source, "history source registration failed");
+    }
+    require(!gimbal.angleHistory(), "destroyed chart left a dangling source");
+    qInfo("PASS: exact angle-history timestamps, fixed window, repeated directions, missing/invalid data and weak source lifetime");
+}
+
+inline void synthesisHistory()
+{
+    const auto begin = std::chrono::system_clock::now();
+    const auto end = begin + std::chrono::seconds(1);
+    const auto stationary = samplingInput(begin);
+    auto moving = stationary;
+    moving.poses.emplace_back(begin + std::chrono::milliseconds(500), WorldModel(90, 0));
+    SimCardConn reference({}), changed({}), dense({}), missing({});
+    const auto base = reference.synthesize(1, begin, end, stationary);
+    require(!base.isEmpty() && changed.synthesize(1, begin, end, moving) != base,
+            "synthesis ignored angle history within the accumulation window");
+    auto frequent = stationary;
+    for (int i = 1; i < 100; ++i)
+        frequent.poses.emplace_back(begin + std::chrono::milliseconds(10 * i), WorldModel(i % 2, 0));
+    require(!dense.synthesize(1, begin, end, frequent).isEmpty(), "high-frequency angles rounded every subinterval to zero");
+    require(missing.synthesize(1, begin, end, {}).isEmpty(), "missing history produced a spectrum");
+    auto varying = stationary;
+    auto changedProfile = std::make_shared<const VerticalWindProfileUnit>(
+        VerticalWindProfileUnit{begin + std::chrono::milliseconds(500), 0, 60, {{0, 5, 0}, {0, 5, 0}}});
+    varying.scenes.push_back({changedProfile, stationary.scenes.front().settings});
+    SimCardConn fieldChange({});
+    require(fieldChange.synthesize(1, begin, end, varying) != base, "synthesis ignored wind history");
+    qInfo("PASS: time-varying angle/wind integration, fractional frame accumulation and missing input");
+}
+
+inline void mainThreadSampling()
+{
+    auto *const gui = QThread::currentThread();
+    std::atomic<int> frames = 0;
+    std::atomic<bool> workerDelivery = false;
+    int queries = 0;
+    RxTime queriedBegin{}, queriedEnd{}, receivedAt{};
+    quint64 receivedId = 0;
+    SimCardHandle handle([&](const QByteArray &data, RxTime at) {
+        workerDelivery = QThread::currentThread() != gui;
+        receivedAt = at;
+        receivedId = qFromUnaligned<quint64>(data.constData());
+        ++frames;
+    });
+    SimCardParams params;
+    params.mount = "sampling probe";
+    params.sample = [&](RxTime begin, RxTime end) {
+        require(QThread::currentThread() == gui, "history queried outside GUI thread");
+        ++queries; queriedBegin = begin; queriedEnd = end;
+        return samplingInput(begin);
+    };
+    require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling handle did not open");
+    QSignalSpy requests(&handle, &SimCardHandle::logMessage);
+    const auto commandAt = std::chrono::system_clock::now();
+    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 1})), "timer start failed");
+    QThread::msleep(1150); // 明确阻塞 GUI，验证工作线程不来取数据，窗口也不随迟到回调滑动。
+    require(queries == 0 && frames == 0, "accumulation timer still runs on worker");
+    require(spinUntil([&] { return frames == 1; }), "delayed GUI did not resume sampling");
+    require(workerDelivery && queries == 1 && queriedBegin >= commandAt
+            && queriedEnd - queriedBegin == std::chrono::seconds(1)
+            && queriedEnd < std::chrono::system_clock::now() && receivedAt == queriedEnd && receivedId == 1,
+            "window shifted at capture or computation ran on GUI");
+    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 2}))
+            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 2})), "cancel command failed");
+    QThread::msleep(1050); QCoreApplication::processEvents();
+    require(queries == 1 && frames == 1, "canceled timer still queried history");
+    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 3}))
+            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 4}))
+            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 3})), "replacement failed");
+    require(spinUntil([&] { return frames == 2; }) && receivedId == 4 && queries == 2,
+            "old stop canceled the replacement or old timer survived");
+    handle.stop();
+    params.sample = [&](RxTime, RxTime) { ++queries; return SimSamplingInput{}; };
+    require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling reconnect failed");
+    const int logsBefore = requests.size();
+    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 5})), "empty sampling start failed");
+    require(spinUntil([&] { return queries == 3; }), "empty sampling not called");
+    require(frames == 2 && requests.size() == logsBefore, "missing input uploaded data or logged a sampling error");
+    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 6})), "pending-stop start failed");
+    handle.stop();
+    QThread::msleep(1050); QCoreApplication::processEvents();
+    require(queries == 3, "stopped handle retained GUI timer");
+    qInfo("PASS: GUI timer/query, fixed delayed window, worker-only delivery, cancel/replacement, silent empty input and disconnect");
+}
+
+inline void samplingShutdownAndStaleFrame()
+{
+    QSemaphore entered, release, completed;
+    auto active = std::make_shared<SimCardCollector>(1);
+    std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
+    std::atomic<bool> accepted = false;
+    int queries = 0;
+    auto handle = std::make_unique<SimCardHandle>([&](const QByteArray &data, RxTime at) {
+        entered.release(); acquire(release);
+        accepted = receiving.load()->feed(data, at);
+        completed.release();
+    });
+    SimCardParams params;
+    params.mount = "shutdown probe";
+    params.sample = [&](RxTime begin, RxTime) {
+        ++queries;
+        auto input = samplingInput(begin);
+        input.scenes.front().settings.detector.rows = SimCardConfig::geometry.row;
+        input.scenes.front().settings.detector.cols = SimCardConfig::geometry.col;
+        return input;
+    };
+    require(handle->start(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
+    require(handle->send(active->buildStart().first()), "shutdown acquisition did not start");
+    require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
+    // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
+    require(handle->send(active->buildStop().first()), "in-flight cancel failed");
+    auto retry = active->makeSelf(); receiving.store(retry);
+    require(handle->send(retry->buildStart().first()), "in-flight retry failed");
+    std::jthread unblock([&] { QThread::msleep(60); release.release(); });
+    QElapsedTimer elapsed; elapsed.start();
+    handle.reset(); // 主线程不泵事件；后台仅用已持有输入，退出不需要 GUI 回复。
+    unblock.join(); acquire(completed);
+    require(elapsed.elapsed() < 2000 && !accepted && retry->constFrame().isEmpty() && queries == 1,
+            "shutdown waited for GUI or stale result completed a replacement collector");
+    QCoreApplication::processEvents();
+    require(queries == 1, "late timer called a destroyed handle query");
+    qInfo("PASS: main-thread destruction waits only for independent worker, old request result rejected after cancel/retry");
+}

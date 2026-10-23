@@ -47,4 +47,5 @@ namespace SqafConfig {
     static constexpr auto uplinkInterval = std::chrono::milliseconds{500};
     // 角度图看多长：显示决定（用户定）。环长 = 窗 ÷ 回显间隔，在图里算，这儿不抄。
     static constexpr auto angleChartWindow = std::chrono::minutes{2};
+    static constexpr auto angleHistoryWindow = std::chrono::hours{1}; // 覆盖虚拟卡最长累积窗，显示窗不变。
 } // namespace SqafConfig

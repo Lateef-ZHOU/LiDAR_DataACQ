@@ -1,7 +1,7 @@
 #pragma once
 #include <chrono>
 #include <memory>
-#include <mutex>
+#include <QPointer>
 #include <optional>
 #include <utility>
 #include <QByteArray>
@@ -12,6 +12,7 @@
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/Base/RxTime.h"
+#include "UI/Chart/AngleChartItem.h"
 #include "Device/GMB/GMBCollector.h"          // 云台族读口与型号收集器（喂位形、判到位 + 驻留）
 
 // ============================================================
@@ -99,10 +100,9 @@ public:
     // 任务页（轮末那一笔怎么画、提示词怎么写）；将来自动排行进顺序也得看它。
     [[nodiscard]] virtual bool hasSlipRing() const noexcept = 0;
 
-    // 此刻的世界指向：最近一口回报的实测位形经安装标定换成的世界朝向；没连上 / 还没有回报 = 空。
-    // **任意线程可调**：虚拟采集卡的句柄在采样那一刻现问——望远镜架在云台上，卡的数据受此刻指向影响，这是物理，
-    // 不经任务链（10-09 用户定）。任务链交付的朝向另有一路（从到位斗读实测位形经 worldOf），两者不混。
-    [[nodiscard]] virtual std::optional<WorldModel> currentWorld() const = 0;
+    // [主] QML 登记其拥有的历史源；这里只借用，图表销毁后 QPointer 自动失效。
+    [[nodiscard]] AngleChartItem *angleHistory() const { return angleHistory_.data(); }
+    void setAngleHistory(AngleChartItem *source) { angleHistory_ = source; }
 
     // ── 安装标定：这台云台架在什么斜面上 ───────────────────────────────────────────
     // **它是设备的属性，不是任务的参数**：云台架好就不动，直到重新架设。
@@ -212,6 +212,7 @@ protected:
 private:
     // 安装标定：这台云台架在哪（世界系作动量；出生态 = 水平正北）。读写全在主线程，无需同步。
     WorldModel mounting_;
+    QPointer<AngleChartItem> angleHistory_;
 };
 
 // ── GMBDevice<HandleT, CollectorT>：云台族的**实现层**（模板 = 族级样板写一次）。
@@ -308,7 +309,8 @@ private:
         // 每一格都投递，不节流；按值携带到料时刻，排队延迟不改变采样时间。
         QMetaObject::invokeMethod(
             this, [this, at, p = *pose] {
-                publishPose(at, p);
+                const WorldModel world = this->worldOf(p);
+                Q_EMIT anglesReady(at, p.pan(), p.tilt(), world.azimuth(), world.elevation());
             }, Qt::QueuedConnection);
         return pose; // 同一格位形喂斗
     }
@@ -341,30 +343,5 @@ private:
     // [主] 一个回显采样 → 换算世界角 → 发布给读数与图表。
     // 官邸交来的就是位形（decodeStream），世界角走族基 worldOf（正向）。
     virtual void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) = 0;
-
-    void publishPose(const RxTime at, const PanTiltModel &pose)
-    {
-        const WorldModel world = this->worldOf(pose);
-        {
-            const std::lock_guard lock(worldGate_);
-            latestWorld_ = world; // 给 currentWorld 读的那份（任意线程）
-        }
-        Q_EMIT anglesReady(at, pose.pan(), pose.tilt(), world.azimuth(), world.elevation());
-    }
-
-public:
-    // 族口落地（final）：此刻的世界指向。断开即空（连接真值问句柄，任意线程可读）；出生后首口回报到来前是空。
-    // 断开再连时不清：首口回报到来前交的是断开前最后一口——真云台断连不动，那仍是它的位置；虚拟云台重连回到出生位形，差一个回报节拍。
-    [[nodiscard]] std::optional<WorldModel> currentWorld() const final
-    {
-        if (!this->isOpen())
-            return std::nullopt;
-        const std::lock_guard lock(worldGate_);
-        return latestWorld_;
-    }
-
-private:
-    mutable std::mutex worldGate_;           // 护 latestWorld_：主线程写、任意线程读
-    std::optional<WorldModel> latestWorld_;  // 最近一口回报换成的世界朝向
 
 };

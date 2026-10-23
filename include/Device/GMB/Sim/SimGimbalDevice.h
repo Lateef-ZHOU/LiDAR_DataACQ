@@ -30,6 +30,7 @@ class SimGimbalDevice final : public GMBDevice<SimGimbalHandle, SimGimbalCollect
     Q_PROPERTY(double speedStep READ speedStep CONSTANT)
     Q_PROPERTY(double speedMax READ speedMax CONSTANT)
     Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
+    Q_PROPERTY(AngleChartItem *angleHistory READ angleHistory WRITE setAngleHistory)
     Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
     [[nodiscard]] QmlTemplate chartTemplate() override
@@ -38,6 +39,7 @@ public:
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
                  {"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()},
+                     {"historySeconds", std::chrono::duration<double>(SimGimbalConfig::angleHistoryWindow).count()},
                      {"intervalSeconds", std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()}}}}};
     }
 
