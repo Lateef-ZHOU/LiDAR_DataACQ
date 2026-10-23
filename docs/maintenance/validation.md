@@ -481,3 +481,18 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Direct3D11 在线 **581/581**（online-final/），探针编译零警告，运行 stderr 仅 PASS。完整 QML 官邸链保留类型与亚微秒时刻，覆盖窗口边界、非候选拒绝、移除前项不误取、图窗在累积中销毁导致采前拒绝且到点不产帧。原连续谱、平顶、隐藏恢复、日志主线程处理、唯一计划和模块退场回归通过；已查看实时谱图截图。
 - 首轮在线夹具提前创建采样图，图表专项注入的乱序人工时刻污染其历史，造成后续实采失败；恢复时间夹具与在线采样图的隔离后重跑通过，没有修改生产历史有效性判断或增加回退缓存。首次失败保留在 online/，最终结果只采用 online-final/。
 - source-audit.json 核对旧读写口、反向登记和设备层图表头依赖均已删除；对照 8e2604a 确认 SimCardHandle、HandleBase、RunBase、DAQDevice 与三个任务协程未改。未增加阻塞取数、超时封装、退出状态或排空；未连接真实硬件。
+
+
+## 2026-10-23：DAQ 启动参数边界与单一预析构链（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-daq-contracts/`。
+
+- 删除 DAQ prepare/prepareAll、族级范围虚接口、connectConsumer 和单卡 save 状态。范围按官邸创建参数交 QML，Collector 在协议边界钳制；国耀 buildStart 下发累积参数。保存开关只归 DAQControl，点击时交入协程快照，具体构造函数直接接 onConsume。
+- 预析构只有 PreDestruction 一条逐层清理链；末端首先直接关闭本层资源所有者提供的收包/处理线程，再发 retiring 并清理。删除平行的 stopForDestruction/stopAndWait 链，不增状态位。DAQ 构造失败的 worker 析构兜底保留。
+- 主目标 Release `--clean-first --parallel 4` /W4 零警告（release-build.log）；71 个生产头 /W3 全部通过且零诊断（headers.log）。CMake 参数 qmllint 零警告、零错误，三个既有 unused-imports Info 保持（qmllint.log）。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`（smoke-result.json）。
+- device-lifecycle /W4 /WX 构建通过；生命周期 **18.42 秒**、三种任务束序 **55.42 秒**均通过（lifecycle-test.log）。新检查覆盖无看门狗启动发送失败拒收、单卡启动保存意图及两帧连续快照，运行中修改目录不影响旧快照；原有回调/worker 等待、取消/重试、旧完成消息与模块退场回归通过。缺少 onStream/decodeStream 的两个负向目标均按预期 C2259 拒绝（negative-results.json）。
+- Collector 数据专项 /W4 /WX 构建通过，CTest **0.02 秒**通过；新增 int 极值、零和合法秒数，验证型号钳制、国实固定启动包与安全时限、虚拟卡秒数及重试请求号、两规格国耀的大端 AA01 命令和 makeSelf 保参；原有帧解析和隐式共享回归通过（collector-build/test.log）。
+- Direct3D11 在线 **596/596** 通过，构建零警告、stderr 仅 PASS（online-final/，online-final-build.log）。真实四卡页面验证后端不再暴露保存开关和范围属性、创建参数传入正确、复选框只改 QML 状态；原有三任务页与按钮、唯一计划、图表门控、日志线程、模块退场及连续采集均通过。国耀与虚拟卡页面和实时谱截图已查看。
+- 未连接实卡。国耀参数从任务级一次下发变为每次采集提交时下发，重复设置对当前累积和首帧生效的影响需硬件验证，已记待办；没有改 FrameID/包序规则或新增看门狗猜测值。
+
+首轮在线断言通过但 stderr 暴露日志专项旧夹具漏传 TaskRunSection 的 required 范围；补齐夹具并增加创建期间无 QML warnings 的断言后重跑通过。首轮保存在 online/，最终结果采用 online-final/，生产组件未增加默认回退。

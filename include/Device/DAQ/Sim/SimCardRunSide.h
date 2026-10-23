@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <QByteArray>
@@ -48,7 +49,7 @@ class SimCardCollector final : public DAQCollector
 {
 public:
     explicit SimCardCollector(const int accumSec, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(accumSec), frame_(SimCardConfig::geometry.row * SimCardConfig::geometry.col) {}
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)), frame_(SimCardConfig::geometry.row * SimCardConfig::geometry.col) {}
     [[nodiscard]] const QVector<double> &constFrame() const
     {
         static const QVector<double> empty;

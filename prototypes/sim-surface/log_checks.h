@@ -74,9 +74,22 @@ ModulePage {
     viewTemplate: Templates.bind(rawView)
     sectionTemplates: rawSections.map(Templates.bind)
 })", QUrl());
+    auto taskSections = task.sectionTemplates();
+    for (auto &entry : taskSections)
+    {
+        auto section = entry.toMap();
+        if (section["planRole"] != QStringLiteral("consumer")) continue;
+        auto properties = section["properties"].toMap();
+        properties["accumMin"] = SimCardConfig::AccumSecMin;
+        properties["accumMax"] = SimCardConfig::AccumSecMax;
+        section["properties"] = properties;
+        entry = section;
+    }
+    QSignalSpy creationWarnings(&engine, &QQmlEngine::warnings);
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
         {{"logSource", QVariant::fromValue(&task)}, {"rawView", task.viewTemplate().toVariantMap()},
-         {"rawSections", task.sectionTemplates()}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
+         {"rawSections", taskSections}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
+    check("task logging fixture creates every required section without QML warnings", creationWarnings.isEmpty());
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
     task.stop();

@@ -56,6 +56,7 @@ struct ProbeState
     RxTime at{};
     bool delayOpen = false;
     bool reconnect = false;
+    bool sendSucceeds = true;
 };
 
 struct ProbeParams
@@ -119,7 +120,7 @@ private:
             const auto payload = QByteArray(SimCardConfig::frameBytes, '\0');
             conn->state->payload = SimCardWire::encode(command->requestId) + payload;
         }
-        return true;
+        return conn->state->sendSucceeds;
     }
     RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
     {
@@ -164,7 +165,8 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        Q_EMIT retiring();
         require(state_->active == 0, "cleanup overlapped receive callback");
         ++state_->cleanups;
         MissingStream::PreDestruction();
@@ -222,7 +224,8 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<WithDecode, decltype(&WithDecode::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        Q_EMIT retiring();
         MissingDecode::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return PanTiltModel(10, 20); }
@@ -287,11 +290,8 @@ Q_SIGNALS:
     void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
 public:
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state)
-        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state)) { connectConsumer(this); }
+        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state), 1), state_(std::move(state)) { QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection); }
     ~BlockingDAQ() override { PreDestruction(); }
-    bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { return true; }
-    int accumMin() const noexcept override { return 1; }
-    int accumMax() const noexcept override { return 1; }
     QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
@@ -299,7 +299,9 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<BlockingDAQ, decltype(&BlockingDAQ::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        stopWorker();
+        Q_EMIT retiring();
         require(state_->active == 0, "DAQ cleanup overlapped worker");
         ++state_->cleanups;
         DAQDevice::PreDestruction();
@@ -552,7 +554,7 @@ void liveDevices()
         card.onConnect();
         require(spinUntil([&] { return card.isOpen(); }), "virtual card did not connect");
         card.setAccum(1);
-        card.startTest();
+        card.startTest(false);
         require(card.isLocked(), "test acquisition did not start");
         require(spinUntil([&] { return frames > 0; }), "no processed spectrum from live DAQ");
         // 自然逆序析构先停虚拟卡，再销毁它借用的云台。
@@ -628,12 +630,8 @@ class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
     Q_OBJECT
 public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
-        : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit)), 1) { connectConsumer(this); }
+        : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit)), 1) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
     ~RoutingDAQ() override { PreDestruction(); }
-    int prepares = 0;
-    bool prepare(int, const std::shared_ptr<const DeviceLock> &) override { ++prepares; return true; }
-    int accumMin() const noexcept override { return 1; }
-    int accumMax() const noexcept override { return 1; }
     QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
@@ -643,7 +641,9 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        stopWorker();
+        Q_EMIT retiring();
         DAQDevice::PreDestruction();
     }
     std::shared_ptr<RoutingCollector> makeAcqCollector(int, DAQContext context) override
@@ -664,6 +664,42 @@ void queuedCompletionDestruction()
     device.reset();
     QCoreApplication::processEvents();
     require(audit->snapshot().empty(), "destroyed device submitted queued completion");
+}
+
+void acquisitionStartAndSaveSnapshot()
+{
+    auto state = std::make_shared<ProbeState>();
+    state->waitData = true;
+    state->repeatData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    RoutingDAQ card(audit);
+    require(card.open({state}) && spinUntil([&] { return card.isOpen(); }), "save probe open failed");
+    state->sendSucceeds = false;
+    bool called = false;
+    require(!card.begin(card.collectorFor(1, {}), [&](auto) { called = true; }, {}) && !called,
+            "failed command without watchdog left an accepted request");
+    state->sendSucceeds = true;
+    for (const bool save : {true, false})
+    {
+        card.startTest(save);
+        require(card.isLocked(), "test start did not own lock");
+        // UI 可以继续编辑；此次协程的保存开关与目录必须保持启动快照。
+        const auto expectedDirectory = card.saveDirUrl();
+        (void)card.assignSaveDir(QUrl::fromLocalFile(QDir::tempPath() + (save ? "/save-next" : "/save-later")));
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto count = audit->snapshot().size();
+            state->allowData.release();
+            acquire(state->afterData);
+            require(spinUntil([&] { return audit->snapshot().size() == count + 1; }), "test frame not consumed");
+            const auto frame = audit->snapshot().back();
+            require(frame->context().saveRoot.has_value() == save
+                    && (!save || QUrl::fromLocalFile(frame->context().saveRoot->absolutePath()) == expectedDirectory),
+                    "test loop did not retain clicked save snapshot");
+        }
+        card.stopTest();
+        require(!card.isLocked(), "test stop retained lock");
+    }
 }
 
 // 借用者仍存活时先删除设备，不能依赖固定 DeviceHub 的逆序成员析构。
@@ -969,7 +1005,7 @@ void taskPreflight()
         world.back() = 0.0;
         require(!task->start(world, 10.0) && !task->running() && !gimbal.isLocked() && !card.isLocked(),
                 "out-of-travel task was not rejected before running");
-        require(card.prepares == 0 && receive->starts == 0, "preflight dispatched acquisition before checking all beams");
+        require(receive->starts == 0, "preflight dispatched acquisition before checking all beams");
         require(!task->start({}, 10.0) && !task->start(world, std::numeric_limits<double>::quiet_NaN()),
                 "malformed world angle request was accepted");
     }
@@ -1181,6 +1217,7 @@ int main(int argc, char **argv)
     liveDevices();
     retiringBorrowedDevice();
     queuedCompletionDestruction();
+    acquisitionStartAndSaveSnapshot();
     sourceTypeChecks();
     manualSendFailures();
     mountingLockChecks();

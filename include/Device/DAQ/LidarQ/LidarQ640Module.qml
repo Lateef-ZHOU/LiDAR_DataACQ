@@ -8,8 +8,9 @@ DAQModule {
     viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/LidarQCharts.qml",
         properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
     connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/PcapCard.qml", properties: ({ net: internals.device.network }) })
+    acquisitionParameters: internals.device.acquisitionParameters
     acquisitionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/DAQControl.qml",
-        properties: { device: internals.device, sendParameters: true } })
+        properties: Object.assign({ device: internals.device, sendParameters: true }, root.acquisitionParameters) })
     objectName: "LidarQ640Module"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle

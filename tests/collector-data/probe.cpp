@@ -3,6 +3,7 @@
 #include "Device/DAQ/Sim/SimCardRunSide.h"
 #include <QCoreApplication>
 #include <array>
+#include <limits>
 #include <type_traits>
 
 namespace {
@@ -90,7 +91,7 @@ void lidarQData()
         }
         return packet;
     };
-    auto c = std::make_shared<LidarQCollector<geo>>(DAQContext{{}, {}, "Q", false});
+    auto c = std::make_shared<LidarQCollector<geo>>(LidarQConfig::AccumSecDefault, DAQContext{{}, {}, "Q", false});
     auto invalid = makePacket(1, 1); invalid[0] = 'X';
     c->feed(invalid, sampleTime);
     c->feed(makePacket(0, 1), sampleTime); c->feed(makePacket(geo.packetsPerFrame() + 1, 1), sampleTime);
@@ -145,9 +146,39 @@ void simData()
 }
 }
 
+void acquisitionCommands()
+{
+    const DAQContext context{{}, {}, "parameter-snapshot", false};
+    for (const int seconds : {std::numeric_limits<int>::min(), 0, 1, 0x1234, std::numeric_limits<int>::max()})
+    {
+        HfnlCollector h(seconds, context);
+        require(h.timeoutMs() == (std::clamp(seconds, HfnlConfig::accumMin, HfnlConfig::accumMax) + 2) * 1000,
+                "HOM/CDL timeout did not clamp before arithmetic");
+        require(h.buildStart() == HfnlCollector(1).buildStart() && h.makeSelf()->timeoutMs() == h.timeoutMs(),
+                "HOM/CDL protocol or retry parameters changed");
+        SimCardCollector sim(seconds, context);
+        const auto command = SimCardWire::decode<SimCardWire::Command>(sim.buildStart().first());
+        const auto retry = sim.makeSelf();
+        const auto retried = SimCardWire::decode<SimCardWire::Command>(retry->buildStart().first());
+        require(command && retried && command->accumSec == std::clamp(seconds, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)
+                && retried->accumSec == command->accumSec && sim.timeoutMs() == command->accumSec * 1000 + 2000
+                && retry->timeoutMs() == sim.timeoutMs() && command->requestId != retried->requestId
+                && retry->context().sessionDir == context.sessionDir, "SIM parameter bounds or retry identity changed");
+        LidarQ450x200Collector q450(seconds, context);
+        LidarQ640x128Collector q640(seconds, context);
+        const auto bytes = q450.buildStart().first();
+        require(bytes.size() == 4 && bytes.left(2) == QByteArray::fromHex("aa01")
+                && qFromBigEndian<quint16>(bytes.constData() + 2) == std::clamp(seconds, 1, 65535)
+                && q640.buildStart() == q450.buildStart() && q450.makeSelf()->buildStart() == q450.buildStart()
+                && q640.makeSelf()->context().sessionDir == context.sessionDir,
+                "LidarQ acquisition command bounds, endian or retry parameters changed");
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    acquisitionCommands();
     hfnlData(); lidarQData<LidarQGeometry::Geo450x200>(); lidarQData<LidarQGeometry::Geo640x128>(); simData();
     qInfo("PASS: typed constFrame, HOM/CDL signed/endian/channel boundary, two LidarQ geometries/reordered/replaced packets, SIM, invalid lengths, timestamps, completed immutability, retry and COW lifetime");
 }

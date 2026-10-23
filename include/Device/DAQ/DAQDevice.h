@@ -66,21 +66,6 @@ public:
     // 在启动前交齐采集参数与消费上下文；只造原型，不发送命令。
     [[nodiscard]] virtual std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) = 0;
 
-    // 准备：**拿到锁之后、进入采集循环之前调一次**，把本次的累积时间落到卡上。
-    // 为什么是族口：编排层只认族，而国耀卡的累积时间只能经型号直发口下发——不立这一口，任务里那个值对
-    // 国耀卡静默无效。
-    // 准备工作按型号分工：
-    //   · 国实卡 —— 无事可做，交 true；累积时间随 collectorFor 进收集器，目前仅用于看门狗，尚未编码进启动命令；
-    //   · 国耀卡 —— 验锁下发参数报文；发不出去（被别人锁着 / 未连接 / 值超出报文范围）交 false。
-    //   · 虚拟卡 —— 校验累积时间，并要求所架云台已有有效位形回报。
-    // 返 false = 没准备好，调用方放弃本次采集。
-    [[nodiscard]] virtual bool prepare(int accumSec, const std::shared_ptr<const DeviceLock> &lock) = 0;
-
-    // 累积时间的合法范围（s）：卡的协议 / 宪法事实，各官邸交。任务页把已登记各卡的范围取交集当输入框上下限——
-    // 任务的累积时间要下发给每张勾选的卡，谁都不能越界。
-    [[nodiscard]] virtual int accumMin() const noexcept = 0;
-    [[nodiscard]] virtual int accumMax() const noexcept = 0;
-
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
     [[nodiscard]] virtual bool begin(const std::shared_ptr<const DAQCollector> &proto,
@@ -131,13 +116,7 @@ protected:
         Base::PreDestruction();
     }
 
-    void stopForDestruction() noexcept
-    {
-        Base::stopForDestruction();
-        stopWorker();
-    }
-
-private:
+    // 本层拥有处理线程；末端预析构显式关闭后才清理状态。
     void stopWorker() noexcept
     {
         if (QThread::currentThread() == &worker_)
@@ -147,6 +126,7 @@ private:
             qFatal("DAQ worker did not finish");
     }
 
+private:
     // 采集卡族原样交回字节；解析由具体 Collector 在进料时负责。
     [[nodiscard]] std::optional<QByteArray> onStream(const QByteArray &raw, const RxTime) final { return raw; }
 
@@ -178,31 +158,13 @@ public:
     void stop(const std::shared_ptr<const DeviceLock> &lock) final { Base::stop(lock); }
 
 protected:
-    // 信号由非模板末端类声明；明确以 worker 为接收上下文，始终排队到计算线程。
-    template <typename Self>
-    void connectConsumer(Self *self)
-    {
-        QObject::connect(self, &Self::onConsume, sink_.get(), &DAQWorker<CollectorT>::operator(), Qt::QueuedConnection);
-    }
     virtual void onConsume(const std::shared_ptr<const CollectorT> &frame) const = 0;
 
 private:
     void onCompleted(const std::shared_ptr<const CollectorT> &frame) final { Q_EMIT onConsume(frame); }
 
 public:
-    // ── 设备页的三项设置（族级，见类注）：值住设备不住页面 ─────────────────────────────
-    // 配好了再按「开始」，页面重建一百次也不该跟着没；落盘开关与目录是同一件事的两个字段，分居两处迟早对不上。
-    // 写口返"变了没"：信号名归官邸（Q_OBJECT 不能模板化，官邸各写一行 set* 转发并发自己那个信号）。
-    // 日志记在写口里，记在这儿才漏不掉。校验归界面的校验器，两边都不写判断。
-    [[nodiscard]] bool save() const noexcept { return save_; }
-    [[nodiscard]] bool assignSave(const bool v)
-    {
-        if (v == save_)
-            return false;
-        save_ = v;
-        Q_EMIT this->logSource().logMessage(QStringLiteral("保存数据：") + (v ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
-        return true;
-    }
+    // 目录和累积输入由设备页设置；保存开关在启动时传入，不在设备另存。
     // 落盘目录：界面只经「选文件夹」对话框写它（路径不手敲），故跨界面的类型是 url；saveDirText 是给界面显示的
     // 本机写法。C++ 这头持的是 QDir：它是「一个目录」，不是「一串字」（用户定）。
     [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
@@ -220,7 +182,7 @@ public:
         saveDir_ = dir;
         return true;
     }
-    // 测试采集的累积时间（s）；国耀卡的「下发」按钮也用它。范围是卡的事实（族口 accumMin / accumMax）。
+    // 测试采集的累积时间（s）；国耀卡的「下发」按钮也用它。界面范围由型号创建参数交入，Collector 按协议约束实际值。
     [[nodiscard]] int accum() const noexcept { return accum_; }
     [[nodiscard]] bool assignAccum(const int v)
     {
@@ -234,7 +196,7 @@ public:
     // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。
-    void startTest()
+    void startTest(const bool save)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -242,7 +204,7 @@ public:
             return;
         }
         std::optional<QDir> saveRoot; // 空 = 不落盘
-        if (save_)
+        if (save)
             saveRoot = saveDir_;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
@@ -264,20 +226,15 @@ private:
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
 
-    // 测试采集协程：取令牌 → prepare → 每轮 collectorFor 造原型，交等待器经 begin 启动；
+    // 测试采集协程：取令牌 → 每轮 collectorFor 造原型，交等待器经 begin 启动；
     // 完成帧由设备自行提交处理器，会话目录名带 "Test" 后缀。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
-        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——prepare / begin 要出示它。
+        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
         const auto lock = co_await HeldLock{};
         if (!lock)
         {
             Q_EMIT this->logSource().logMessage(QStringLiteral("设备已被占用或未连接"));
-            co_return;
-        }
-        if (!prepare(accumSec, lock)) // 拿到锁之后、进入采集循环之前准备一次（国耀卡在此下发累积时间）
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("采集卡准备失败（参数未下发 / 设备未连接）"));
             co_return;
         }
         const QDateTime sessionTime = QDateTime::currentDateTime();
@@ -299,7 +256,7 @@ private:
     }
 
     // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
-    // 只生成本型号收集器并写入不可变上下文；设备发令由 prepare / begin 分别负责。
+    // 只生成本型号收集器并写入不可变上下文；设备发令仅由 begin 负责。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
     // worker 的长期份额与线程由本层持有；末端预析构先停线程，再清理测试协程。
@@ -307,8 +264,7 @@ private:
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 
-    // ── 设备页的三项设置（见上）──
-    bool save_ = false;              // 落盘开关（与 saveDir_ 同属「落盘设置」）
+    // ── 设备页的目录与累积设置 ──
     QDir saveDir_ = QDir::current(); // 落盘根目录
     int accum_;                      // 测试采集的累积时间（s），出生值由官邸递进来
 

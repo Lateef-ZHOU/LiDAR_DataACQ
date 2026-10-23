@@ -47,8 +47,6 @@ private:
             }
             targets.push_back(std::move(collector));
         }
-        if (!prepareAll(cards, accumSec, lock))
-            co_return;
         QDateTime sessionTime = beginSession();
         constexpr int last = WindProfile::kBeams - 1;
         for (;;)

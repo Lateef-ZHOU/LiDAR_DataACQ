@@ -68,6 +68,10 @@ QtObject {
         section["source"] = QUrl::fromLocalFile(file.fileName());
         auto properties = section["properties"].toMap();
         properties["counters"] = QVariant::fromValue(counters.get());
+        if (role == "consumer") {
+            properties["accumMin"] = SimCardConfig::AccumSecMin;
+            properties["accumMax"] = SimCardConfig::AccumSecMax;
+        }
         section["properties"] = properties;
         entry = section;
     }
@@ -250,18 +254,19 @@ Item {
     card->setMount(1);
     gimbal->onConnect();
     card->onConnect();
-    check("preflight reads current history through actual modules", QTest::qWaitFor([&] {
-        return gimbal->isOpen() && card->isOpen() && card->prepare(1, {});
+    check("module angle chart receives live history", QTest::qWaitFor([&] {
+        const auto now = std::chrono::system_clock::now();
+        return gimbal->isOpen() && card->isOpen() && !chart->worldHistory(now, now).empty();
     }));
     delete first;
     check("removing an earlier mount does not redirect history to a stale index",
-          card->mountOptions().size() == 1 && card->prepare(1, {}));
+          card->mountOptions().size() == 1 && !query(second, begin, end).value<WorldPoseHistory>().empty());
     int completed = 0;
     QSignalSpy consumed(card, &SimCardDevice::onConsume);
     check("fixed-window acquisition begins before chart destruction",
           card->begin(card->collectorFor(1, {}), [&](auto) { ++completed; }, {}));
     delete chart;
-    check("preflight rejects destroyed chart without backend pointer", !card->prepare(1, {}));
+    check("QML query rejects destroyed chart without backend pointer", query(second, begin, end).value<WorldPoseHistory>().empty());
     QTest::qWait(1400);
     check("deadline with missing chart silently produces no completed or consumed frame", completed == 0 && consumed.isEmpty());
     card->stop({});
@@ -300,7 +305,9 @@ Item {
         gimbal->onConnect();
         card->onConnect();
         const bool ready = QTest::qWaitFor([&] {
-            return gimbal->isOpen() && card->isOpen() && card->prepare(1, {});
+            const auto now = std::chrono::system_clock::now();
+            auto *history = gimbalModule->findChild<AngleChartItem *>();
+            return gimbal->isOpen() && card->isOpen() && history && !history->worldHistory(now, now).empty();
         });
         task->setCardPicked(0, true);
         bool started = false;
@@ -427,6 +434,29 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             hasDevice = hasDevice || QByteArray(meta->className()).startsWith("DeviceModule");
         }
         check("concrete QML page inherits its family and device layers", hasFamily && hasDevice);
+        if (i >= 3)
+        {
+            check("DAQ backend no longer exposes save state or virtual range properties",
+                  device->metaObject()->indexOfProperty("save") == -1
+                  && device->metaObject()->indexOfProperty("accumMin") == -1
+                  && device->metaObject()->indexOfProperty("accumMax") == -1);
+            QQuickItem *control = nullptr;
+            for (auto *item : visualItems<QQuickItem>(qobject_cast<QQuickItem *>(modules[i])))
+                if (item->property("device").value<QObject *>() == device && item->property("save").isValid())
+                    control = item;
+            const auto limits = device->property("acquisitionParameters").toMap();
+            check("DAQ QML receives model range values at creation", control
+                  && control->property("accumMin") == limits["accumMin"]
+                  && control->property("accumMax") == limits["accumMax"]);
+            QQuickItem *toggle = nullptr;
+            if (control)
+                for (auto *item : visualItems<QQuickItem>(control))
+                    if (item->metaObject()->indexOfSignal("committed(bool)") >= 0) toggle = item;
+            check("DAQ checkbox keeps save state in QML only", toggle
+                  && QMetaObject::invokeMethod(toggle, "committed", Q_ARG(bool, true))
+                  && control->property("save").toBool() && !device->property("save").isValid());
+            if (toggle) QMetaObject::invokeMethod(toggle, "committed", Q_ARG(bool, false));
+        }
         QSignalSpy moduleLogs(modules[i], SIGNAL(logMessage(QString)));
         const QString message = QStringLiteral("module-log-%1").arg(i);
         bool sent = false;
@@ -835,7 +865,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         gimbal->onConnect();
         sim->onConnect();
         check("task button test devices connect and report pose", QTest::qWaitFor([&] {
-            return gimbal->isOpen() && sim->isOpen() && sim->prepare(1, {});
+            const auto now = std::chrono::system_clock::now();
+            auto *history = gimbal->parent()->findChild<AngleChartItem *>();
+            return gimbal->isOpen() && sim->isOpen() && history && !history->worldHistory(now, now).empty();
         }));
         check("device tabs follow live connection properties", QTest::qWaitFor([&] {
             return dotColor(2) == openColor && dotColor(6) == openColor

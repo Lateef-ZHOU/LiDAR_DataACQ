@@ -53,11 +53,8 @@ public:
         return {{"plotConfiguration", plotConfiguration}};
     }
 
-    // ── QML 的读口 ──
-    [[nodiscard]] int accumMin() const noexcept override { return LidarQConfig::AccumSecMin; }
-    [[nodiscard]] int accumMax() const noexcept override { return LidarQConfig::AccumSecMax; }
-    // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
-    void setSave(const bool v) { if (this->assignSave(v)) Q_EMIT saveChanged(); }
+    [[nodiscard]] QVariantMap acquisitionParameters() const
+    { return {{"accumMin", LidarQConfig::AccumSecMin}, {"accumMax", LidarQConfig::AccumSecMax}}; }
     void setSaveDir(const QUrl &folder) { if (this->assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (this->assignAccum(v)) Q_EMIT accumChanged(); }
 
@@ -68,65 +65,27 @@ protected:
     virtual void wsReady(const QVector<double> &values) = 0;
     virtual void cnrReady(const QVector<double> &values) = 0;
     virtual void profileReady(VerticalWindProfilePtr profile) = 0;
-    virtual void saveChanged() = 0;
     virtual void saveDirChanged() = 0;
     virtual void accumChanged() = 0;
 
-public:
-    // 族口 prepare：拿到锁之后发一次累积时间（本卡忽略 collectorFor 带下来的值）。报文只装得下 quint16，越界不发、交 false。
-    [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &lock) override
-    {
-        if (accumSec < LidarQConfig::AccumSecMin || accumSec > LidarQConfig::AccumSecMax)
-            return false;
-        return sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(accumSec), lock);
-    }
-
 private:
-    // ── 参数配置直发口（唯一一个；不进 buildStart，见类注）─────────────────────────
-    // 两个调用者都在本类：族口 prepare（拿到锁之后、进入采集循环之前）与「下发」按钮的槽（空闲时、空令牌）。
-    //
-    // **本口收裸命令字，而不是按参数名开一串具名口**——因为本卡的命令字表只证实了一个
-    // （0x01 累积时间，见 LidarQConfig::CmdAccumulationTime）。参考工程全工程只发那一个包，
-    // 增益 / 最大值之类在它那儿根本不存在（本卡文档里的那两个命令字见 LidarQRunSide 的说明）；填上去就是**猜**。
-    // 官邸在此提供的是**已证实的报文格式**（0xAA + 命令字 + 大端 quint16），不是编造的命令字
-    // 语义。真码接机核出来后，往 LidarQConfig 里加具名常量即可，本口无需改动。
-    //
-    // **验锁**：发出去的是卡上的**常设值**——一旦被别处改掉，正在跑的 run 就在错的设置下采集，
-    // 而且不响。令牌原样交给 `Device::send`，由它验 canEngage（空闲或出示的正是持有者的令牌，
-    // 且已连接）。返 false = 被别人锁着没发，或没连上发不出（send 已记日志）。
-    [[nodiscard]] bool sendParams(const quint8 cmd, const quint16 value,
-                                  const std::shared_ptr<const DeviceLock> &lock) const
+    // Collector 保留本次累积秒数，begin 验锁后才发送其启动命令。
+    [[nodiscard]] std::shared_ptr<LidarQCollector<Geometry>> makeAcqCollector(int accumSec, DAQContext context) override
     {
-        const char p[] = {'\xAA', static_cast<char>(cmd), static_cast<char>(value >> 8 & 0xFF),
-                          static_cast<char>(value & 0xFF)};
-        return this->send({QByteArray(p, sizeof p)}, lock);
-    }
-
-    // 采集卡族口之一（NVI 可变点）：只接消费上下文（形状由类型确定）。
-    // **族口带下来的累积时间本口忽略**：累积时间是卡上的常设值，由 prepare 在拿到锁之后单独发。
-    // ⚠ 别在造斗时发参（用户指出过这是严重错误）：造斗口**不验锁**、谁都能调，发出去的却是卡上的
-    // 常设值；若再配一份"发过的值"缓存免得按帧率重发，参数直发口在别处一发，缓存就与卡上实际值
-    // 脱钩，此后同值不再重发。
-    [[nodiscard]] std::shared_ptr<LidarQCollector<Geometry>> makeAcqCollector(int /*accumSec*/, DAQContext context) override
-    {
-        return std::make_shared<LidarQCollector<Geometry>>(std::move(context));
+        return std::make_shared<LidarQCollector<Geometry>>(accumSec, std::move(context));
     }
 
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
-    void onSendParams()
+    bool onSendParams()
     {
-        const int sec = this->accum();
-        if (sendParams(LidarQConfig::CmdAccumulationTime, static_cast<quint16>(sec), {}))
-            Q_EMIT this->logSource().logMessage(QString("已下发累积时间 %1 秒").arg(sec));
-        else
-            Q_EMIT this->logSource().logMessage(QStringLiteral("累积时间未下发：设备正被占用或未连接"));
+        return this->send({LidarQConfig::accumulationCommand(this->accum())}, {});
     }
 
     // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。
-    void onTestStart() { this->startTest(); }
+    void onTestStart(const bool save) { this->startTest(save); }
     void onTestStop() { this->stopTest(); }
 
 private:
@@ -155,16 +114,18 @@ class LidarQ450x200Device final
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
-    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
+    Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
     explicit LidarQ450x200Device(QObject *parent)
-        : Base(std::make_shared<LidarQ450x200Worker>(), parent) { this->connectConsumer(this); }
+        : Base(std::make_shared<LidarQ450x200Worker>(), parent)
+    {
+        QObject::connect(this, &LidarQ450x200Device::onConsume, this->worker().get(),
+                         &DAQWorker<LidarQ450x200Collector>::operator(), Qt::QueuedConnection);
+    }
     ~LidarQ450x200Device() override { PreDestruction(); }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ450x200Collector> &frame) const final;
@@ -172,18 +133,19 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
-    void saveChanged() final;
     void saveDirChanged() final;
     void accumChanged() final;
 public Q_SLOTS:
-    void onSendParams() { Base::onSendParams(); }
-    void onTestStart() { Base::onTestStart(); }
+    bool onSendParams() { return Base::onSendParams(); }
+    void onTestStart(const bool save) { Base::onTestStart(save); }
     void onTestStop() { Base::onTestStop(); }
 private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<LidarQ450x200Device, decltype(&LidarQ450x200Device::PreDestruction)>);
-        this->stopForDestruction();
+        this->stopReceiving();
+        this->stopWorker();
+        Q_EMIT this->retiring();
         Base::PreDestruction();
     }
 };
@@ -199,16 +161,18 @@ class LidarQ640x128Device final
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
-    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
+    Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
     explicit LidarQ640x128Device(QObject *parent)
-        : Base(std::make_shared<LidarQ640x128Worker>(), parent) { this->connectConsumer(this); }
+        : Base(std::make_shared<LidarQ640x128Worker>(), parent)
+    {
+        QObject::connect(this, &LidarQ640x128Device::onConsume, this->worker().get(),
+                         &DAQWorker<LidarQ640x128Collector>::operator(), Qt::QueuedConnection);
+    }
     ~LidarQ640x128Device() override { PreDestruction(); }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ640x128Collector> &frame) const final;
@@ -216,18 +180,19 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values) final;
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
-    void saveChanged() final;
     void saveDirChanged() final;
     void accumChanged() final;
 public Q_SLOTS:
-    void onSendParams() { Base::onSendParams(); }
-    void onTestStart() { Base::onTestStart(); }
+    bool onSendParams() { return Base::onSendParams(); }
+    void onTestStart(const bool save) { Base::onTestStart(save); }
     void onTestStop() { Base::onTestStop(); }
 private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<LidarQ640x128Device, decltype(&LidarQ640x128Device::PreDestruction)>);
-        this->stopForDestruction();
+        this->stopReceiving();
+        this->stopWorker();
+        Q_EMIT this->retiring();
         Base::PreDestruction();
     }
 };

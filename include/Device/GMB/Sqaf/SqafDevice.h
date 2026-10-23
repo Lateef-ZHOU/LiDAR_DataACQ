@@ -175,7 +175,8 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<SqafDevice, decltype(&SqafDevice::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        Q_EMIT retiring();
         GMBDevice::PreDestruction();
     }
 

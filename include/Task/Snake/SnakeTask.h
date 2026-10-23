@@ -47,8 +47,6 @@ private:
             }
             targets.push_back(std::move(collector));
         }
-        if (!prepareAll(cards, accumSec, lock))
-            co_return;
         QDateTime sessionTime = beginSession();
         {
             const auto moved = co_await moveTo(lock, gmb, targets[0], 0);

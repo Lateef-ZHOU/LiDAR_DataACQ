@@ -271,7 +271,7 @@ public:
     }
 
     // [主] 启动一次 run：锁 + 闲双门 → ① 现造本次的斗并装状态 → ② 发启动 → ③ 起表。
-    // 发败不拒（发不出 ≈ 掉线瞬间）：看门狗到点 restart 重发自愈，断联级联 stop 收场。
+    // 发败时有看门狗则等重试；无看门狗则拒收，不能挂起一个没有恢复路径的请求。
     // **check-then-store 而非 CAS**：转成非空的唯一写者就是本口（[主] 单线程），worker 与
     // teardown 只会把它写成空——故"读到空即可放心装"不存在竞态。
     //
@@ -302,8 +302,15 @@ public:
         watchdogState_.reset();
         const auto st = std::make_shared<const State>(proto->makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
-        rawSend(st->collector->buildStart());       // ② 发启动（锁上面刚验过，走小灶）
-        if (const int ms = st->collector->timeoutMs(); ms > 0) // ③ 起表（非正 = 不设表）
+        const int ms = st->collector->timeoutMs();
+        if (!rawSend(st->collector->buildStart()) && ms <= 0)
+        {
+            // 收包若已完成并摘走状态，仍按已排队的结果交付；否则撤销并由等待器处理拒收。
+            auto pending = st;
+            if (run_.compare_exchange_strong(pending, {}))
+                return false;
+        }
+        if (ms > 0) // ③ 起表（非正 = 不设表）
         {
             watchdogState_ = st;
             watchdog_.start(ms);
@@ -334,13 +341,12 @@ protected:
     // Handle 对象仍属于主线程；从收包线程发射时，由 QML 将处理投递回主线程。
     [[nodiscard]] const HandleT &logSource() const noexcept { return handle_; }
 
-    // [主] 末端析构的第一阶段：等待收包退出后才能清理回调依赖的成员。
-    void stopForDestruction() noexcept
+    // [主] 本层拥有 Handle：关闭并等待收包线程，不接续父层或清理业务状态。
+    void stopReceiving() noexcept
     {
         if (QThread::currentThread() != this->thread())
             qFatal("Device pre-destruction must run on its owning thread");
         handle_.stop();
-        Q_EMIT retiring();
     }
 
 private:

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstring> // std::memcmp（帧头核验）
 #include <optional>
 #include <QByteArray>
@@ -44,6 +45,16 @@ inline constexpr int AccumSecDefault = 10;
 inline constexpr int AccumSecMin = 1;
 inline constexpr int AccumSecMax = 65535;
 
+// UI 和自动采集共用协议编码；超限输入在型号边界钳到可表达范围。
+[[nodiscard]] inline QByteArray accumulationCommand(int seconds)
+{
+    const auto value = static_cast<quint16>(std::clamp(seconds, AccumSecMin, AccumSecMax));
+    const char bytes[] = {'\xAA', static_cast<char>(CmdAccumulationTime),
+                          static_cast<char>(value >> 8), static_cast<char>(value & 0xFF)};
+    return QByteArray(bytes, sizeof bytes);
+}
+
+
 // **只实现累积时间这一个参数**（用户定）。本卡的文档里还有两个量——
 //     增益   0x02，默认 35，范围 0~100（范围待确认）
 //     最大值 0x03，默认 65535，范围 0~65535
@@ -53,7 +64,7 @@ inline constexpr int AccumSecMax = 65535;
 // **两张采集卡的参数词汇只有同一个量：累积时间**，而实现方式各不相同——
 //   · 国实卡：卡上叫"雷达曝光时长"，**本该编进启动命令**（功能预留，卡未实现）；
 //   · 国耀卡：走本店这条独立的 0xAA 报文，与启动无关（本卡常发流，压根没有"启动"）。
-// 同一个量、两种通路：collectorFor(accumSec, context) 创建收集器；国耀的累积时间由 prepare 单独下发。
+// 同一个量、两种通路：collectorFor(accumSec, context) 创建收集器；国耀的累积时间由 Collector::buildStart 随每次请求下发。
 
 // ── 物理换算（频率 bin → 风速、距离门 → 距离）────────────────────────────────
 // **两条都是占位**（用户定：先按 1 写，把代码打通，实测 / 问到再回填）。参考工程
@@ -135,8 +146,9 @@ class LidarQCollector final : public DAQCollector
 {
 public:
     // double 数组整帧备齐，转换后按包序直接落位；换帧只清计数，保留既有协议取舍。
-    explicit LidarQCollector(DAQContext context = {})
-        : DAQCollector(std::move(context)), frame_(geo_.row * geo_.col)
+    explicit LidarQCollector(const int accumSec = LidarQConfig::AccumSecDefault, DAQContext context = {})
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax)),
+          frame_(geo_.row * geo_.col)
     {
         static_assert(Geometry.row > 0 && Geometry.col > 0 && Geometry.bytesPerPacket() > 0);
         static_assert(Geometry.bytesPerPacket() % sizeof(quint16) == 0);
@@ -201,25 +213,21 @@ private: // NVI 可变点：派生只实现、不调用（公开的是基类那�
 public: // 恢复：本口之后仍是收集器的公开面
 
     // ── 指示区：命令 / 时限 / 造下一只（[主]，纯函数纪律）──
-    // 本卡常发流、无"开始采集"协议：设备到手即持续吐数据，run 要做的只是"去收一帧"，不是
-    // "去触发一次采集"——buildStart 恒空表。累积时间是独立的直发口（见 LidarQDevice::
-    // sendParams），不属于本 run 的启动流程。
-    [[nodiscard]] QList<QByteArray> buildStart() const override { return {}; }
+    // 每次 run 先下发本次累积时间；常发流仍按 FrameID 收齐一帧，无新增启动/停止协议。
+    [[nodiscard]] QList<QByteArray> buildStart() const override
+    { return {LidarQConfig::accumulationCommand(accumSec_)}; }
     // buildStop 不覆写（走基类默认的空表）：本卡无中止协议，同 Hfnl。
-    // 单次尝试时限：**本卡不设表**（NoWatchdogMs）。本卡的 run 是有终点的（一帧收满），但
-    // **看门狗到点能做的两件事对它都是空动作**：无停机协议（buildStop 空表）、无启动命令
-    // （buildStart 空表），换斗重发即换一只空斗再什么都不发。而时限只能靠猜（本卡常发流，收满
-    // 一帧全看 UDP 自然到达节奏，真实帧率接机才知道）：猜小了看门狗就周期性丢掉**正在收的**那
-    // 一帧，run 永远收不满——占位常量在此是活的隐患，故直接不设表。本卡 run 的出路只有三条：
-    // 收满 / 取消 / 断联级联。
+    // 常发流不设看门狗：参数下发不是重启一帧的命令，未知帧率下按猜测时限换斗可能反复丢弃在收帧。
+    // 参数发送失败由 Device 拒收；成功提交后等收满、取消或断联。
     [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
     // 造下一只：同参数、空收集区。只读不可变上下文，与收包线程的 feed 互不干涉。
     [[nodiscard]] std::shared_ptr<LidarQCollector> makeSelf() const
     {
-        return std::make_shared<LidarQCollector>(context());
+        return std::make_shared<LidarQCollector>(accumSec_, context());
     }
 
 private:
+    const int accumSec_;
     static constexpr LidarQGeometry geo_ = Geometry; // 规格进入类型，运行中不再保存一份
 
     // ── 收集区（[仅收包线程] 可写）──

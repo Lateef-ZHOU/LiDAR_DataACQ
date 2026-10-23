@@ -8,8 +8,9 @@ DAQModule {
     viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimCardCharts.qml",
         properties: Object.assign({ device: internals.device }, internals.device.chartParameters()) })
     connectionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimCardField.qml", properties: ({ device: internals.device }) })
+    acquisitionParameters: internals.device.acquisitionParameters
     acquisitionTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/SimCardControl.qml",
-        properties: { device: internals.device } })
+        properties: Object.assign({ device: internals.device }, root.acquisitionParameters) })
     objectName: "SimCardModule"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle

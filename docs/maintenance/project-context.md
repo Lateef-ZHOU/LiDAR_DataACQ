@@ -62,6 +62,12 @@ Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提
 
 DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统一表达“只生成 Collector”。makeAcqCollector 仍是具体型号工厂，外部通过族接口调用；任务与单卡测试均把原型交等待器，再经 begin 验型启动。生成和提交保持独立，不保留旧 acquire 兼容入口。
 
+### DAQ 启动参数与界面边界（2026-10-23 用户定）
+
+DAQDeviceBase 不再提供 prepare、accumMin 或 accumMax；具体官邸生成 acquisitionParameters 值，DAQControl 创建时接收，任务 QML 对已登记各卡取范围交集。界面约束不代替协议约束：国实、国耀、虚拟 Collector 在构造时将累积时间钳入型号范围，makeSelf 保留实际值。国实只用于看门狗，固定双包不变；国耀 buildStart 返回 AA 01 和大端 uint16 秒数，与手动下发共用编码。每次 begin 发参是软件路径变更，实卡重复设置的效果和首帧参数生效时刻仍待接机确认，不声称参数设置会重启一帧。
+
+DAQControl.qml 独持单卡保存开关，点击开始时调用 onTestStart(save)，协程按值保存开关对应的可选目录和累积时间；运行中编辑不会改变本次循环快照。设备 save_、getter/setter、通知已删，目录/累积输入与 TaskBase 的任务设置未迁移。onConsume 在每个具体型号构造函数中直接接 worker，族模板只保留消费契约和触发点。
+
 ### 一束数据怎样通过程序
 
 任务按计划取得一台云台和若干采集卡的占用令牌，先确认设备具备开采条件。云台移动并满足收集器的到位/驻留判据后，任务把实测世界朝向、保存根目录、会话目录和 sync 写入各卡 Collector 的不可变 DAQContext，再同时开采。每张卡收齐后，在主线程先发 onConsume，将具体 Collector 排队交给自己的 worker，再通知协程。全部卡成功后才计一束、开始下一束；任一卡失败或任务取消时整组仍失败，但已完成卡的数据继续处理。没有独立的协程“停稳睡眠”阶段。
@@ -80,7 +86,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 | `TaskBase` | 设备选取、保存设置、启停、协程持有、进度和日志 | 具体波束遍历规则 |
 | `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
-运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。**发送启动报文失败不等于逻辑启动失败**，现有设备层依靠看门狗重试，因此必须在 prepare 阶段拒绝的业务错误不能拖到句柄发送口。
+运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
 国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
@@ -94,7 +100,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
-末端首先调用 `stopForDestruction()` 等待 Handle 收包回调退出，DAQ 还等待计算 worker；随后型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，各层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
+末端 PreDestruction 首先直接调用 `stopReceiving()` 等待 Handle 收包回调退出，DAQ 再直接调用 `stopWorker()` 等待计算 worker；两个函数只关闭本层资源，没有逐级停止链。之后发 retiring 通知借用者，再做型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，仅 PreDestruction 逐层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
 
 `DeviceLifecycleLayer`/`FinalDevice` 在各层内部接收实际成员指针类型，检查本层声明和类型属性，不公开私有入口；析构首句、先等待后清理、父层接续仍靠纪律与针对性测试。测试覆盖具体类型/基类指针销毁、在途回调与 worker 屏障、积压完成和角度消息随设备销毁失效。旧完成消息影响新看门狗已按 State 身份修复。真实硬件阻塞唤醒仍待实测。退出允许放弃积压帧及未结束的保存，不新增排空、保存等待、全局关停禁入或结果汇报；普通任务取消保留帧不等于程序退出保证全部落盘，完整裁定见待办“退出收尾的范围”。
 
@@ -253,7 +259,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 
 `WindFieldSource` 是主线程可编辑的时域描述，SimCardDevice 每秒生成一份 const 风廓线。SceneSlot 按值持定长环和对应探测器参数，追加和窗口查询都在主线程，无锁、无共享可变槽；历史与真值图共享只读整帧。
 
-2026-10-23：SimCardHandle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 sample(begin,end)，从所选云台的角度图和场景历史取齐输入。采前 prepare 与到点 sample 共用 readAngles：虚拟卡后端通过自己的 QObject parent 同步调用 SimCardModule.worldHistory，传入所选云台的 QML 官邸；该官邸经 GMBModule.worldHistory 读取已有 AngleChartItem。ModulePage 的 mainView 只读别名供族层取得已有主区，不创建新图。选择按官邸对象身份匹配，不用会随移除变化的数组下标。GMB 后端删除 angleHistory_、属性读写口与图表反向登记，不保存图窗或另一份角度历史。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。AngleChartItem 的 worldHistory 作为 QML 调用口，返回原有 WorldPoseHistory 值；元类型和匿名 QML 登记与模型同放 GimbalModel.h。QML 只转交整段历史，不转换时间或拆解元素。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
+2026-10-23：SimCardHandle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 sample(begin,end)，从所选云台的角度图和场景历史取齐输入。没有独立采前 prepare；到点 sample 调用 readAngles：虚拟卡后端通过自己的 QObject parent 同步调用 SimCardModule.worldHistory，传入所选云台的 QML 官邸；该官邸经 GMBModule.worldHistory 读取已有 AngleChartItem。ModulePage 的 mainView 只读别名供族层取得已有主区，不创建新图。选择按官邸对象身份匹配，不用会随移除变化的数组下标。GMB 后端删除 angleHistory_、属性读写口与图表反向登记，不保存图窗或另一份角度历史。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。AngleChartItem 的 worldHistory 作为 QML 调用口，返回原有 WorldPoseHistory 值；元类型和匿名 QML 登记与模型同放 GimbalModel.h。QML 只转交整段历史，不转换时间或拆解元素。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
 
 输入以角度值、探测器参数和 const 风廓线份额跨线程传递。**功率谱仍在 Handle 工作线程合成并量化为 quint16**，不再回访设备或 QML，也不等主线程。缺数据静默不产帧；既有看门狗按原规则换 Collector 重试。SimCardWorker 是之后的另一个线程，继续通过 onConsume 处理 double 成品、反演并发布绘图/保存。
 

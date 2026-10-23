@@ -8,6 +8,8 @@ Section {
     id: root
     required property var task
     required property var plan
+    required property int accumMin
+    required property int accumMax
     title: qsTr("运行控制")
 
     FieldRow {
@@ -25,7 +27,7 @@ Section {
         label: qsTr("累积时间（s，各卡）")
         IntField {
             Layout.fillWidth: true
-            minimum: root.task.accumMin; maximum: root.task.accumMax
+            minimum: root.accumMin; maximum: root.accumMax
             value: root.task.accum
             onCommitted: function (v) { root.task.accum = v }
         }

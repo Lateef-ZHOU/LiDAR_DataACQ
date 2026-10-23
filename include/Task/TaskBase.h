@@ -35,8 +35,6 @@ class TaskBase : public QObject
     Q_PROPERTY(int settleMin READ settleMin CONSTANT)
     Q_PROPERTY(int settleMax READ settleMax CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin NOTIFY devicesChanged)
-    Q_PROPERTY(int accumMax READ accumMax NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
     Q_PROPERTY(QObject *gimbal READ gimbalObject NOTIFY devicesChanged)
@@ -208,17 +206,6 @@ protected:
     void cancelRun() noexcept { coro_.reset(); }
     [[nodiscard]] QDateTime beginSession() { return startedAt_ = QDateTime::currentDateTime(); }
     void completeBeam() noexcept { ++delivered_; }
-    [[nodiscard]] bool prepareAll(const Cards &cards, const int accumSec, const std::shared_ptr<const DeviceLock> &lock)
-    {
-        for (DAQDeviceBase &card : cards)
-            if (!card.prepare(accumSec, lock))
-            {
-                Q_EMIT logMessage(QString("采集卡 %1 · %2 准备失败（参数未下发 / 设备未连接）")
-                                      .arg(card.device().displayName(), card.device().subtitle()));
-                return false;
-            }
-        return true;
-    }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBDeviceBase> moveTo(const std::shared_ptr<DeviceLock> &lock,
         GMBDeviceBase &gmb, const std::shared_ptr<const GMBCollector> &collector, const int beam)
@@ -308,21 +295,8 @@ private:
         Q_EMIT logMessage(QStringLiteral("停稳等待：%1 s").arg(value));
     }
     [[nodiscard]] int accum() const { return accum_; }
-    [[nodiscard]] int accumMin() const
-    {
-        int value = std::numeric_limits<int>::min();
-        for (const auto &row : cards_) value = std::max(value, row.card.get().accumMin());
-        return value;
-    }
-    [[nodiscard]] int accumMax() const
-    {
-        int value = std::numeric_limits<int>::max();
-        for (const auto &row : cards_) value = std::min(value, row.card.get().accumMax());
-        return value;
-    }
     void setAccum(int value)
     {
-        value = std::clamp(value, accumMin(), accumMax());
         if (value == accum_) return;
         accum_ = value;
         Q_EMIT accumChanged();

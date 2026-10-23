@@ -32,8 +32,9 @@ inline QList<QmlTemplate> sections(DeviceBase &device)
     if (auto *g = dynamic_cast<McztDevice *>(&device)) return gimbal(*g, "PcapCard",
         {{"net", QVariant::fromValue(static_cast<QObject *>(g->network()))}}, "McztControl", true);
     if (auto *g = dynamic_cast<SimGimbalDevice *>(&device)) return gimbal(*g, "SimGimbalConnection", params, "SimGimbalControl", false);
-    if (dynamic_cast<SimCardDevice *>(&device)) return {section("SimCardField", params), section("SimCardControl", params)};
-    auto control = params;
+    auto control = device.property("acquisitionParameters").toMap();
+    control.insert("device", params["device"]);
+    if (dynamic_cast<SimCardDevice *>(&device)) return {section("SimCardField", params), section("SimCardControl", control)};
     if (!dynamic_cast<HfnlDevice *>(&device)) control.insert("sendParameters", true);
     return {section("PcapCard", {{"net", device.property("network")}}), section("DAQControl", control)};
 }

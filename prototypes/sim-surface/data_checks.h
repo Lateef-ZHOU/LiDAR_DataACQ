@@ -95,7 +95,7 @@ void checkSpectrumData(const QDir &output, Check check)
         QObject::connect(&worker, &Worker::profileReady, &worker,
             [&](VerticalWindProfilePtr value) { product = std::move(value); }, Qt::QueuedConnection);
         for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
-            auto ready = std::make_shared<LidarQCollector<geo>>(
+            auto ready = std::make_shared<LidarQCollector<geo>>(LidarQConfig::AccumSecDefault,
                 DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1});
             for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
                 QByteArray packet(geo.packetSize, '\0');

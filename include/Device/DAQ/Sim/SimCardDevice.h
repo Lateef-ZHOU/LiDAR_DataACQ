@@ -37,10 +37,8 @@ class SimCardDevice final
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // ── 族级设置与四张图；新高度面与其余采集卡共用实现 ──
-    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
+    Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     // ── 架在哪台云台上：名单（主名称、副名称）+ 选中的下标；QML 组合显示 ──
@@ -76,7 +74,7 @@ public:
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
         : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault)
     {
-        connectConsumer(this);
+        connect(this, &SimCardDevice::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
         for (GMBDeviceBase &gimbal : mounts) addGimbal(&gimbal.device());
         tick_.setInterval(SimCardConfig::fieldTick);
@@ -92,6 +90,8 @@ public:
     }
 
     ~SimCardDevice() override { PreDestruction(); }
+
+    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax}}; }
 
     [[nodiscard]] QVariantMap chartParameters() const override
     {
@@ -129,9 +129,6 @@ public:
     }
 
     // ── QML 的读口 ──
-    [[nodiscard]] int accumMin() const noexcept override { return SimCardConfig::AccumSecMin; }
-    [[nodiscard]] int accumMax() const noexcept override { return SimCardConfig::AccumSecMax; }
-    void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
     [[nodiscard]] QVariantList mountOptions() const
@@ -206,40 +203,25 @@ Q_SIGNALS:
     void wsReady(const QVector<double> &values);
     void cnrReady(const QVector<double> &values);
     void profileReady(VerticalWindProfilePtr profile);
-    void saveChanged();
     void saveDirChanged();
     void accumChanged();
     void mountChanged();
     void mountOptionsChanged();
     void sceneChanged();
 
-public:
-    // [主] 开采前检查连接及历史源是否已有回报；缺数据静默拒绝。
-    [[nodiscard]] bool prepare(const int accumSec, const std::shared_ptr<const DeviceLock> &) override
-    {
-        if (accumSec < SimCardConfig::AccumSecMin || accumSec > SimCardConfig::AccumSecMax)
-            return false;
-        if (mounts_.empty())
-        {
-            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，不能开始采集"));
-            return false;
-        }
-        GMBDeviceBase &g = mounts_[mount_].get();
-        const auto now = std::chrono::system_clock::now();
-        return !readAngles(g, now, now).empty();
-    }
-
 public Q_SLOTS:
     void onConnect() { mountAndStart(); }
     void onDisconnect() { close(); }
-    void onTestStart() { startTest(); }
+    void onTestStart(const bool save) { startTest(save); }
     void onTestStop() { stopTest(); }
 
 private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<SimCardDevice, decltype(&SimCardDevice::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        stopWorker();
+        Q_EMIT retiring();
         tick_.stop();
         DAQDevice::PreDestruction();
     }

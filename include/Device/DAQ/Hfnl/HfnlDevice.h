@@ -25,7 +25,7 @@
 //   ③ 型号配置按值交给自己的 QML 官邸；页面、分区和图窗由 QML 创建。
 //      三项设置与采集测试住 DAQDevice，本类声明 Qt 属性、信号及调用入口。
 //      **没有参数下发按钮**：本卡的累积时间按设计编进启动命令（buildStart），不走单独下发；
-//      本卡的参数下行协议目前未知（见 prepare 旁的注）。
+//      本卡的参数下行协议目前未知（见 HfnlRunSide）。
 // 编排层持**族基**引用，型号知识不外泄。
 // ============================================================
 class HfnlDevice final
@@ -41,12 +41,10 @@ class HfnlDevice final
     Q_PROPERTY(PcapNetworkCard *network READ network CONSTANT)
     // ── QML 面：连接、控制与绘图区按官邸模板装配 ──
     // 设备设置通过属性读写；连接参数对象由页面模板借出，仍由本设备持有。
-    // 三项设置（落盘开关 / 落盘目录 / 累积时间）的值与写口在族层（DAQDevice，assign*），本类只摆属性与信号。
-    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    // 累积时间：普通属性 + 一对 CONSTANT 边界（族口 accumMin / accumMax），界面用 IntField.qml。
+    // 累积时间与目录仍由设备持有，保存开关仅由 QML 在启动时交入。
+    // 型号范围作为创建参数交给 QML。
+    Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(int accumMin READ accumMin CONSTANT)
-    Q_PROPERTY(int accumMax READ accumMax CONSTANT)
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
 
@@ -60,7 +58,7 @@ public:
                HfnlConfig::deviceMAC,
                kPcapReadTimeout, kPcapKernelBufferBytes)
     {
-        connectConsumer(this);
+        connect(this, &HfnlDevice::onConsume, worker().get(), &DAQWorker<HfnlCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
         // 连接按钮 → 本设备（**接线归设备不归界面**：界面重建多少次都不必重接）。
         connect(&net_, &PcapNetworkCard::connectRequested, this, &HfnlDevice::open);
@@ -84,6 +82,8 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
+    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", HfnlConfig::accumMin}, {"accumMax", HfnlConfig::accumMax}}; }
+
     [[nodiscard]] QVariantMap chartParameters() const override
     {
         const auto homPlotConfiguration = chartSpecification(
@@ -97,10 +97,7 @@ public:
     }
 
     // ── QML 的读口 ──
-    [[nodiscard]] int accumMin() const noexcept override { return HfnlConfig::accumMin; }
-    [[nodiscard]] int accumMax() const noexcept override { return HfnlConfig::accumMax; }
     // 三个写口是族层的（assign*，返"变了没"）；信号名归本类，故各一行转发（Q_OBJECT 不能模板化）。
-    void setSave(const bool v) { if (assignSave(v)) Q_EMIT saveChanged(); }
     void setSaveDir(const QUrl &folder) { if (assignSaveDir(folder)) Q_EMIT saveDirChanged(); }
     void setAccum(const int v) { if (assignAccum(v)) Q_EMIT accumChanged(); }
 
@@ -114,17 +111,10 @@ Q_SIGNALS:
     void cdlCNRReady(const QVector<double> &values);
     void homProfileReady(VerticalWindProfilePtr profile);
     void cdlProfileReady(VerticalWindProfilePtr profile);
-    void saveChanged();
     void saveDirChanged();
     void accumChanged();
 
 public:
-    // 族口 prepare：本卡无事可做——累积时间随 collectorFor 进斗（按设计编进启动命令，卡尚未实现）。
-    [[nodiscard]] bool prepare(int /*accumSec*/, const std::shared_ptr<const DeviceLock> & /*lock*/) override
-    {
-        return true;
-    }
-
     // **本卡没有参数下发口**：参数下行协议目前未知，真码逆向出来之前不开这口，也不留半截接线
     // （`0xAA + 命令字 + 大端 quint16` 那套是**国耀卡的**报文格式，别抄过来）。
     // **别把两件事混为一谈**：累积时间（accumSec）该走的是**启动命令**而不是参数下发——它是
@@ -134,7 +124,9 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<HfnlDevice, decltype(&HfnlDevice::PreDestruction)>);
-        stopForDestruction();
+        stopReceiving();
+        stopWorker();
+        Q_EMIT retiring();
         DAQDevice::PreDestruction();
     }
 
@@ -148,7 +140,7 @@ private:
 // （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
 public Q_SLOTS:
     // 采集测试的两个按钮：落点在族层（startTest / stopTest），本类只把它们摆上 QML 的台面。
-    void onTestStart() { startTest(); }
+    void onTestStart(const bool save) { startTest(save); }
     void onTestStop() { stopTest(); }
 
 private:

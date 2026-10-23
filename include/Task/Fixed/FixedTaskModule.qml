@@ -15,7 +15,15 @@ ModulePage {
     mainMinWidth: 560
     mainMargin: 12
     viewTemplate: Templates.bind(internals.description.view)
-    sectionTemplates: internals.description.sections.map(Templates.bind)
+    readonly property var cardLimits: deviceHub.devices
+        .map(device => device as DAQModule).filter(card => card !== null)
+        .map(card => card.acquisitionParameters)
+    sectionTemplates: internals.description.sections.map(section => Templates.bind(Object.assign({}, section, {
+        properties: Object.assign({}, section.properties, section.planRole === "consumer" ? {
+            accumMin: Math.max(1, ...root.cardLimits.map(limits => limits.accumMin)),
+            accumMax: Math.min(2147483647, ...root.cardLimits.map(limits => limits.accumMax))
+        } : {})
+    })))
     signal logMessage(string text)
     function start(azimuths, elevation): bool { return internals.task.start(azimuths, elevation) }
     function stop(): void { internals.task.stop() }

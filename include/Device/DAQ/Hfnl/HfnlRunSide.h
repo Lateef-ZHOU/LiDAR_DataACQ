@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <algorithm>
 #include <QByteArray>
 #include <QList>
 #include <QVector>
@@ -84,7 +85,7 @@ class HfnlCollector final : public DAQCollector
 {
 public:
     explicit HfnlCollector(const int accumSec, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(accumSec),
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, HfnlConfig::accumMin, HfnlConfig::accumMax)),
           frame_{QVector<double>(HfnlConfig::homSpecElement), QVector<double>(HfnlConfig::cdlSpecElement)} {}
 
     // 仅完整帧可读；引用随 Collector 存活，按值复制其中数组仍是隐式共享。
