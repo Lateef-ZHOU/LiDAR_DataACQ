@@ -72,11 +72,10 @@ private:
         return std::make_shared<LidarQCollector<Geometry>>(accumSec, std::move(context));
     }
 
-// **动作对 QML 公开**：那两份 .qml 直接按名调这些槽
-// （按名绑定的耦合关在型号夹内部——QML 与官邸同作者、同目录、一起改）。
+// 参数下发共用实现；末端同名槽负责 Qt 元对象接入。
 public:
     // 空闲时单独下发累积时间（空令牌：空闲时过，被任务锁着则拒绝）。
-    bool onSendParams(const int accumSec)
+    bool sendParams(const int accumSec)
     {
         return this->send({LidarQConfig::accumulationCommand(accumSec)}, {});
     }
@@ -124,7 +123,7 @@ Q_SIGNALS:
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
-    bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
+    bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
     void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }
 private:
@@ -163,7 +162,7 @@ Q_SIGNALS:
     void cnrReady(const QVector<double> &values) final;
     void profileReady(VerticalWindProfilePtr profile) final;
 public Q_SLOTS:
-    bool onSendParams(const int accumSec) { return Base::onSendParams(accumSec); }
+    bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
     void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
     void cancelTest() noexcept { Base::cancelTest(); }
 private:

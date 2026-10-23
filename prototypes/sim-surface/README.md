@@ -21,7 +21,7 @@
 
 探针编译真实设备和 QML 页面，检查：
 
-- DAQ 后端已无 save/accum/saveDir/saveDirText 及族级范围属性。型号交范围、累积初值和目录初值，DAQModule 独持设置；真实累积输入、保存复选框和目录控件编辑官邸状态，设置日志仅发一次，目录保留完整 URL。启动统一为 startTest(accumSec, save, folder)，旧 onTestStart 不再暴露；国耀下发也显式传参。停止只暴露 cancelTest，同一按钮连续点击仍安全，每次操作只由 QML 记录一次成功日志。
+- DAQ 后端已无 save/accum/saveDir/saveDirText 及族级范围属性。型号交范围、累积初值和目录初值，DAQModule 独持设置；真实累积输入、保存复选框和目录控件编辑官邸状态，设置日志仅发一次，目录保留完整 URL。启动统一为 startTest(accumSec, save, folder)，旧 onTestStart 不再暴露；国耀下发统一为 sendParams(accumSec)，旧 onSendParams 不再暴露。停止只暴露 cancelTest，同一按钮连续点击仍安全，每次操作只由 QML 记录一次成功日志。
 
 - 三种云台的定位模板及铭辰扇扫模板按值交入行程，旧设备范围属性不存在；实际输入框上下限与初值正确。只读查询覆盖边界、越界与非有限角度；真实任务预览切换云台后正确区分负俯仰余量，不创建 Collector 或启动任务。手动发令仍覆盖超限与离线拒绝。
 - 国实 HOM/CDL、两种国耀及虚拟卡 Collector 解析的 double 精确值、worker 共享同一谱数组、亚频点小数谱反演、所有型号及小数谱的小端 double 文件契约。

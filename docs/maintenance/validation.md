@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-23：国耀参数下发入口统一命名（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-send-params/`。
+
+- 国耀模板层及两个末端统一使用 sendParams(accumSec)，末端同名 Qt 槽显式调用 Base::sendParams；QML 和元对象检查同步，删除旧入口。共用函数体、accumulationCommand 的范围钳制与字节编码、Device/Handle 发送路径未改，QML 仍根据 bool 返回值记录成功日志。
+- Release 增量 /W4 构建零警告；71 个单头 /W3 零诊断；CMake 配置 qmllint 零警告、零错误；8 秒离屏存活，stderr SHA256 与基线一致：`47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- Direct3D11 在线 **622/622**，探针构建零警告、stderr 仅 PASS。确认两种国耀规格的新槽存在、旧槽不存在，既有任务、日志、虚拟采集及图表回归保持。本轮仅接口改名，不重复生命周期、协议和保存专项；未连接真实硬件，不将元对象检查当作实际发包验证。
+
 ## 2026-10-23：单卡启动入口统一命名（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-start-test/`。

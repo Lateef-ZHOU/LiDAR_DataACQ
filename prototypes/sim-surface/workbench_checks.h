@@ -501,7 +501,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && settingsLogs[1][0].toString() == QStringLiteral("测试已停止"));
             if (i == 4 || i == 5)
                 check("LidarQ manual parameter send takes the clicked accumulation",
-                      device->metaObject()->indexOfMethod("onSendParams(int)") >= 0
+                      device->metaObject()->indexOfMethod("sendParams(int)") >= 0
+                      && device->metaObject()->indexOfMethod("onSendParams(int)") == -1
                       && device->metaObject()->indexOfMethod("onSendParams()") == -1);
             modules[i]->setProperty("accum", limits["accumDefault"]);
             modules[i]->setProperty("saveDir", limits["saveDirDefault"]);

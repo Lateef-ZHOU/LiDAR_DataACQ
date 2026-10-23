@@ -32,7 +32,7 @@ Section {
         Button {
             visible: root.sendParameters; text: qsTr("下发")
             onClicked: {
-                if (root.device.onSendParams(root.acquisition.accum))
+                if (root.device.sendParams(root.acquisition.accum))
                     root.acquisition.logMessage(qsTr("已下发累积时间 %1 秒").arg(root.acquisition.accum))
             }
         }
