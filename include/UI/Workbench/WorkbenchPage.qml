@@ -20,7 +20,7 @@ Item {
         property var plan: null
         onPlanChanged: {
             if (plan)
-                viewLoader.loadView()
+                viewHost.loadView()
         }
     }
 
@@ -30,20 +30,22 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        Loader {
-            id: viewLoader
+        Item {
+            id: viewHost
+            property Item item: null
+            readonly property url source: page.viewTemplate.source
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: page.mainMinWidth
             Layout.margins: page.mainMargin
 
             function loadView(): void {
-                // 完成与计划就绪的先后均可；用 Loader 的 source 保证主区只创建一次。
-                if (source.toString() !== "" || (wiring.needsPlan && !wiring.plan))
+                // 主区只创建一次，参数封装在官邸提供的闭包内。
+                if (item || (wiring.needsPlan && !wiring.plan))
                     return
-                setSource(page.viewTemplate.source, wiring.needsPlan
-                    ? Object.assign({}, page.viewTemplate.properties, { "plan": wiring.plan })
-                    : page.viewTemplate.properties)
+                item = page.viewTemplate.create(viewHost, wiring.needsPlan ? { "plan": wiring.plan } : {})
+                item.width = Qt.binding(() => viewHost.width)
+                item.height = Qt.binding(() => viewHost.height)
             }
             Component.onCompleted: loadView()
         }
@@ -56,31 +58,30 @@ Item {
 
             Repeater {
                 model: page.sectionTemplates
-                delegate: Loader {
-                    id: sectionLoader
+                delegate: Item {
+                    id: sectionHost
                     required property var modelData
+                    property Item item: null
+                    readonly property url source: modelData.source
+                    implicitHeight: item ? item.implicitHeight : 0
                     Layout.fillWidth: true
 
                     function loadSection(): void {
                         const consumesPlan = modelData.planRole === "consumer"
-                        // 完成通知和 plan 就绪均可触发；已设置 source 的 Loader 不重建。
-                        if (source.toString() !== "" || (consumesPlan && !wiring.plan))
+                        // 完成通知和 plan 就绪均可触发；已有实例不重建。
+                        if (item || (consumesPlan && !wiring.plan))
                             return
-                        setSource(modelData.source, consumesPlan
-                            ? Object.assign({}, modelData.properties, { "plan": wiring.plan })
-                            : modelData.properties)
+                        item = modelData.create(sectionHost, consumesPlan ? { "plan": wiring.plan } : {})
+                        item.width = Qt.binding(() => sectionHost.width)
+                        if (modelData.planRole === "provider") wiring.plan = item
                     }
 
                     Component.onCompleted: loadSection()
-                    onLoaded: {
-                        if (modelData.planRole === "provider")
-                            wiring.plan = item
-                    }
                     Connections {
                         target: wiring
                         function onPlanChanged(): void {
-                            if (sectionLoader.modelData.planRole === "consumer")
-                                sectionLoader.loadSection()
+                            if (sectionHost.modelData.planRole === "consumer")
+                                sectionHost.loadSection()
                         }
                     }
                 }

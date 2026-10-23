@@ -39,12 +39,12 @@ RowLayout {
             : qsTr("数字 = 行进顺序（即输入顺序）。本云台无滑环，请参照表中云台水平角人工排成单调。")
         preview = { reachable: reachable, order: order, rows: rows, hint: hint, slipRing: slipRing }
     }
-    onGimbalChanged: refreshPreview(gimbal ? gimbal.mounting : null)
-    Component.onCompleted: refreshPreview(gimbal ? gimbal.mounting : null)
+    onGimbalChanged: refreshPreview(gimbal ? gimbal.mounting() : null)
+    Component.onCompleted: refreshPreview(gimbal ? gimbal.mounting() : null)
     Connections {
         target: page.plan
-        function onAzimuthsChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null) }
-        function onElevationChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null) }
+        function onAzimuthsChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting() : null) }
+        function onElevationChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting() : null) }
     }
     Connections {
         target: page.gimbal

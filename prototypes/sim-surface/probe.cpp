@@ -126,8 +126,10 @@ int main(int argc, char **argv)
     check("QML native spectrum retains implicitly shared storage", !acquired.isEmpty()
           && controller->raw().constData() == acquired.constData());
     bar->setProperty("currentIndex", 0);
-    check("tab return presents latest live frame once", ready() && controller->preparedCount() == hiddenPrepared + 1
-          && controller->latestIsPresented());
+    // Tab/StackLayout 可延后更新可见性；旧帧也满足 GPU revision 相等，不能据此提前结束等待。
+    check("tab return presents latest live frame once", QTest::qWaitFor([&] {
+        return controller->preparedCount() == hiddenPrepared + 1 && controller->latestIsPresented();
+    }, 5000));
     bool exact = acquired.size() == surface->surface().heights.size();
     for (qsizetype i = 0; exact && i < acquired.size(); ++i)
         exact = surface->surface().heights[i] == static_cast<float>((std::clamp(acquired[i], 30.0, 1000.0) - 30.0) / 970.0);
@@ -296,7 +298,7 @@ int main(int argc, char **argv)
         checkPage(second, {"specReady"}, {0});
         checkPage(dual, {"homSpecReady", "cdlSpecReady"}, {0, 1});
     }
-    // 实际装配根销毁时先拆 QML，再拆设备；无需逐图摘还。
+    // 实际 QML 装配根拥有业务对象；销毁时同步撤销借用，无需逐图摘还。
     QPointer<QQuickWindow> mainWindow;
     {
         const auto existingWindows = QGuiApplication::topLevelWindows();
@@ -314,7 +316,7 @@ int main(int argc, char **argv)
             mainWindow->close();
         }
     }
-    check("main workbench releases QML charts before devices", mainWindow.isNull());
+    check("main workbench releases its QML ownership tree", mainWindow.isNull());
     QJsonObject result{{"failures", failures}, {"checks", checks}, {"measurements", measurements},
         {"grid", "450x200"}, {"backend", "Direct3D11"},
         {"live_received", static_cast<qint64>(beforeHidden + 2)},

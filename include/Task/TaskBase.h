@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantList>
@@ -23,7 +24,7 @@
 
 // 任务族基：选择、保存、启停、日志和运行状态归这里；计划与协程由具体任务实现。
 // QML 直接使用本对象，不另持页面控制器或第二个任务对象。
-// 设备必须比任务长寿；末端析构首句 cancelRun()，在派生状态拆除前收回挂起协程。
+// 设备退出时同步收回协程并移出候选；任务末端析构首句 cancelRun()。
 class TaskBase : public QObject
 {
     Q_OBJECT
@@ -74,16 +75,43 @@ public:
         return {selection.toVariantMap(), planSection, save.toVariantMap(), runSection};
     }
 
-    void addGimbal(GMBDeviceBase &gmb)
+    // 仅由设备 QML 官邸登记其内部业务对象，预览只取得该官邸的公开接口。
+    Q_INVOKABLE void addGimbal(QObject *object, QObject *facade)
     {
-        gimbals_.emplace_back(gmb);
+        if (auto *gmb = dynamic_cast<GMBDeviceBase *>(object)) addGimbal(*gmb, facade);
+    }
+    Q_INVOKABLE void addCard(QObject *object)
+    {
+        if (auto *card = dynamic_cast<DAQDeviceBase *>(object)) addCard(*card);
+    }
+    void addGimbal(GMBDeviceBase &gmb, QObject *facade = nullptr)
+    {
+        if (std::ranges::any_of(gimbals_, [&](const auto &row) { return &row.device.get() == &gmb; })) return;
+        gimbals_.push_back({gmb, facade});
+        connect(&gmb.device(), &DeviceBase::retiring, this, [this, &gmb] {
+            cancelRun();
+            const auto *selected = selectedGimbal();
+            std::erase_if(gimbals_, [&](const auto &row) { return &row.device.get() == &gmb; });
+            gimbalIndex_ = gimbals_.empty() ? -1 : 0;
+            for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
+                if (&gimbals_[i].device.get() == selected) gimbalIndex_ = i;
+            Q_EMIT devicesChanged();
+            refreshRunState();
+        });
         if (gimbalIndex_ < 0) gimbalIndex_ = 0;
         connect(&gmb.device(), &DeviceBase::statusChanged, this, &TaskBase::refreshRunState, Qt::QueuedConnection);
         Q_EMIT devicesChanged();
     }
     void addCard(DAQDeviceBase &card)
     {
+        if (std::ranges::any_of(cards_, [&](const auto &row) { return &row.card.get() == &card; })) return;
         cards_.push_back({card, false});
+        connect(&card.device(), &DeviceBase::retiring, this, [this, &card] {
+            cancelRun();
+            std::erase_if(cards_, [&](const auto &row) { return &row.card.get() == &card; });
+            Q_EMIT devicesChanged();
+            refreshRunState();
+        });
         connect(&card.device(), &DeviceBase::statusChanged, this, &TaskBase::refreshRunState, Qt::QueuedConnection);
         Q_EMIT devicesChanged();
     }
@@ -168,12 +196,11 @@ protected:
 private:
     [[nodiscard]] GMBDeviceBase *selectedGimbal() const
     {
-        return gimbalIndex_ < 0 ? nullptr : &gimbals_[gimbalIndex_].get();
+        return gimbalIndex_ < 0 ? nullptr : &gimbals_[gimbalIndex_].device.get();
     }
     [[nodiscard]] QObject *gimbalObject() const
     {
-        const auto gmb = selectedGimbal();
-        return gmb ? &gmb->device() : nullptr;
+        return gimbalIndex_ < 0 ? nullptr : gimbals_[gimbalIndex_].facade.data();
     }
 
 protected:
@@ -236,7 +263,7 @@ private:
         QVariantList list;
         for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
         {
-            const auto &device = gimbals_[i].get().device();
+            const auto &device = gimbals_[i].device.get().device();
             list << QVariantMap{{"name", device.displayName()}, {"subtitle", device.subtitle()}, {"picked", i == gimbalIndex_}};
         }
         return list;
@@ -329,7 +356,8 @@ private:
     [[nodiscard]] int currentBeam() const { return running() ? beam_ : -1; }
 
     struct CardRow { std::reference_wrapper<DAQDeviceBase> card; bool picked; };
-    std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals_;
+    struct GimbalRow { std::reference_wrapper<GMBDeviceBase> device; QPointer<QObject> facade; };
+    std::vector<GimbalRow> gimbals_;
     std::vector<CardRow> cards_;
     int gimbalIndex_ = -1;
     QDir saveDir_ = QDir::current();

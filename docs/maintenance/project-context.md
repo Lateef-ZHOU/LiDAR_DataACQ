@@ -20,7 +20,12 @@
 | `include/UI/Chart` | 2D 场景图几何与文字、QRhi 高度面 |
 | `include/UI/Workbench` | 主窗口与 WorkbenchPage 公共页面装配、侧栏、日志；业务组件不反向引用 |
 
-`DeviceHub` 是装配入口：云台为视强、铭辰、虚拟；采集卡为国实、国耀 450、国耀 640、虚拟，共七台。Workbench 持有单轴采集、环形四轴、蛇形四轴三个具体任务 FixedTask / CycleTask / SnakeTask。头文件包含实现，Q_OBJECT 头列入 CMake 目标以生成 moc；QML 与对应组件同目录，统一进入 Lidar 模块。
+2026-10-23 用户定：设备所有权与公开入口改由 QML 官邸承担。`QMLDeviceHub.qml` 声明七个型号模块，每个模块通过无状态创建工厂把 final C++ 业务对象作为自身 QObject 子对象创建；工厂不持有设备、不维护清单。C++ `DeviceHub` 删除，Workbench.h 只启动引擎，窗口的 pages 只保存 QML 模块。任务由各自 QML 入口持有 C++ 编排对象，设备官邸向任务登记内部设备；顶层不接收 backend/device/task 属性或含业务指针的模板参数包。任务选取和发起经 QML 入口，协程内部仍走原有 Collector → 等待器 → begin 验型链，不增加逐次 QML 转发。C++ 的协议、解析、锁、Collector、worker 和三种独立协程保持。
+
+业务分区与图表仍用原有地址和创建参数，但参数只留在官邸内部。`QmlTemplate.js` 将其封装为 source/create/planRole 描述，顶层只调用创建动作、设置布局及连接唯一 plan；不从描述反取业务对象。provider/consumer 两种角色保持，不增加通用依赖框架。模块只读状态绑定原状态，日志由模块转发原 Handle/Task 信号一次，以避免向顶层借出内部对象；时间与最近 50 条历史仍只在 LogSection。QML id 作用域及公开接口形成源码边界，不宣称能阻止反射探查 QObject 子树。
+
+销毁不再依赖旧 Hub 的成员顺序：设备的内部预析构先 stop/wait 收包，再在派生状态尚存时发 `retiring`。Task 同步取消协程、移除候选，虚拟卡若借用该云台则关闭连接并撤销引用，随后设备继续等待 worker 与清理状态。任务自身析构首句取消协程；后台计算只持有输入快照。外部仍仅正常析构，不提供预析构入口、状态位、退出排空或保存等待。当前仍为固定七设备、三任务、常驻页面；新增/关闭 Tab 的交互未在本轮添加。
+
 
 2026-10-21 UI 边界：官邸使用基础控件、Section 和 Chart 构成业务内容，按 QmlTemplate 交给顶层；完整页面由 UI/Workbench 创建侧栏和日志。Rail 负责右侧滚动布局与末尾日志，LogSection 继承通用 Section，监听业务对象已有信号。两者不属于官邸可复用的基础 UI。资源别名仍为裸文件名，移动目录不改变 QML 类型或 qrc 地址；单一模块保持，依赖方向通过源码审查约束。
 
@@ -40,7 +45,7 @@ TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, til
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
-2026-10-21 用户定：设备与任务统一使用 UI/Workbench/WorkbenchPage.qml，删除 DevicePage.qml 与 TaskPage.qml。Workbench 的 Repeater 直接实例化公共页面，不再使用外层 Loader。pages 每项为 kind/name/subtitle、statusSource、viewTemplate、sectionTemplates、logSource、mainMinWidth/mainMargin 九个同层字段，删除 page 地址和 props 包装。五个页面参数通过声明式绑定交入；公共页面的 minimumPageWidth 直接作为 StackLayout 的最小宽度，并沿既有规则汇总给窗口，删除 Loader 的 item 判空、尺寸中转和动态类型检查。页面仍全部常驻，pages 恒定；statusSource 借用设备或任务本身，CollectionTab 直接绑定其只读状态，不改变页面模型。Workbench 删除 statuses_/refresh()/devices_ 和状态转发，不再要求两张表按索引对位。当前页仅由 Workbench.qml.currentPage 保存，标签与页面栈共用；内部业务主区与分区的模板地址和加载逻辑保持。设备主区最小宽度 480、外边距 0，任务分别为 560、12；侧栏保持 400、分隔线 1。设备 chartTemplate() 与任务 viewTemplate() 在装配时统一交为 viewTemplate，不改业务族工厂名称。没有 provider 的页面直接创建主区；有 provider 时主区与 consumer 等待唯一计划就绪。页面不接收设备身份，不按 kind 决定加载方式，不引入对象注册表或通用依赖机制；kind 用于顶部设备/任务分组和标签状态展示，不参与业务页面加载。DeviceBase 增加只读 isOpen/isLocked/status 属性，共用无参 statusChanged；原三处发射时机保持，读取现有 Handle/锁槽，无第二份状态或通知中继。设备状态源与 Handle 日志源分开；TaskBase 既有 running/runChanged 和排队收尾原样保留。
+2026-10-21 用户定、10-23 管理方向更新：设备与任务统一使用 UI/Workbench/WorkbenchPage.qml，Repeater 直接实例化公共页面，无外层 Loader。窗口 pages 是 QML 模块列表；模块提供 kind/name/subtitle、只读状态、logMessage、viewTemplate、sectionTemplates、mainMinWidth/mainMargin。页面仍全部常驻，currentPage 仅归窗口，标签直接绑定模块状态，C++ 无 pages/statuses/refresh/devices 名单。设备主区最小宽度 480、边距 0，任务分别为 560、12；侧栏 400、分隔线 1，页面最小宽度按原规则汇总。内部模板由官邸提供创建闭包，公共页面仍只识别 provider/consumer，主区和运行区借用唯一 plan。TaskBase 运行状态及排队收尾保持。
 
 Task 目录持有业务计划视图和 BeamCompassItem；WorkbenchPage.qml 公共外壳位于 UI/Workbench，由顶层装配侧栏与日志。TaskBase.sectionTemplates() 按设备选取、官邸计划、落盘、运行控制的顺序提交全部分区；公共业务分别在 TaskSelectionSection.qml、TaskSaveSection.qml、TaskRunSection.qml，完整包含输入与动作。旧 selectionTemplate/saveTemplate/runTemplate 已删，顶层不再分别接收这些分区。WorkbenchPage 不定义业务控件、固定分区位置或读取任务字段。保存开关、目录、设备选取和时间设置仍由 TaskBase 持有；TaskRunSection 在点击开始时读取当前计划的世界角列表与高度角，调用 TaskBase.start，后者按既有规则合并设备、锁、时间和目录形成运行快照。停止也由运行分区调用任务。旧 SaveSection 与 TaskTimingFields 不恢复，波束计划页只负责具体任务的波束参数。
 
@@ -82,7 +87,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 ### 设备预析构（2026-10-20 用户定）
 
-外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。DeviceHub 不再手工清理设备；虚拟卡最后声明，先于全部借用云台析构。Workbench 仍先销毁 QML 和任务，独立原型按 engine → card → gimbal 逆序销毁。
+外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
 末端首先调用 `stopForDestruction()` 等待 Handle 收包回调退出，DAQ 还等待计算 worker；随后型号清理、DAQ 取消测试、Device 撤 run、DeviceBase 释放锁，各层显式接续。预析构状态位及其门禁已删除；主线程同步析构期间不处理事件，设备 QObject 销毁时移除以其为上下文的积压连接/完成/角度消息。普通 close 可重连。撤单仅在 Handle 仍连接时生成并发送协议停机报文，析构及断线只撤销本地等待。DAQ 基类析构保留构造失败所需的固定 worker quit/wait，不做业务取消。
 
@@ -92,7 +97,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 `DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
-`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。Workbench 先销毁 QML 页面及图表、再销毁任务页和设备；设备先关闭句柄和 worker，之后才清理它们依赖的设备状态。
+`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。QML 官邸持有业务对象；设备先停止收包、同步撤销跨设备借用、等待 worker，之后清理其依赖状态。
 
 旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 
@@ -221,7 +226,7 @@ UI/Workbench 中的 LogSection 是顶层专用收缩分区，也是唯一日志�
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
 - 官邸模板（2026-10-20/21 用户定）：绘图、设备分区与任务页面共用 UI/QmlTemplate.h 中的值结构（source、properties），不另加工厂继承或配置缓存。DeviceBase 声明 chartTemplate()/sectionTemplates()，不存配置。具体云台、采集卡从本型号常量生成 chartTemplate()；国耀按规格模板生成。Workbench 转交完整模板，WorkbenchPage 统一加载，不补绘图业务参数。GMB 已删除 angleConfiguration_ 及相关构造参数/读口；角度图、谱图、风图及虚拟真值图的配置在创建时交入，不再通过设备 Q_PROPERTY 回读。模板不持绘图器，QML 保持图表所有权和信号接线。
-- 设备分区（2026-10-21 用户定）：族层组织 connectionTemplate()/controlTemplate() 及公共分区，每块自带创建参数，WorkbenchPage 按列表原样加载。GMB 族层为公共 GimbalSection 注入 device；官邸为型号控制页注入 device，为网口 PcapCard 注入自己的 net。PcapCard 已是带标题和折叠的完整 Section，三份 Connection 薄壳与设备 net/netCard 读口删除。业务对象由 C++ 原所有者持有，页面只借用，Workbench 的 engine 仍先于任务与设备析构。
+- 设备分区（2026-10-21 用户定）：族层组织 connectionTemplate()/controlTemplate() 及公共分区，每块自带创建参数，WorkbenchPage 按列表原样加载。GMB 族层为公共 GimbalSection 注入 device；官邸为型号控制页注入 device，为网口 PcapCard 注入自己的 net。PcapCard 已是带标题和折叠的完整 Section，三份 Connection 薄壳与设备 net/netCard 读口删除。现由各自 QML 官邸拥有业务对象；模板创建参数封装在官邸内部，顶层只调用创建动作。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
 - worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换。绘图按起始高度与层间距计算高度，以 hypot(u,v) 控制羽毛/颜色，以水平分量归一化确定杆朝向，垂直分量不参与水平风速。云台 anglesReady 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 publishTruth() 补发同一只读帧。
@@ -229,7 +234,7 @@ UI/Workbench 中的 LogSection 是顶层专用收缩分区，也是唯一日志�
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；快照只含钳值/归一化后的 QVector<float> 高度、实际 Z 范围、网格与版本，**不保存原始 QVector<double>，也不保留输入引用或回调**。renderer 同步这份显示快照并上传 GPU，不接触原谱。因钳值信息不可逆，修改 Z 范围需由控制器重新提交原谱；旋转/缩放/resetCamera 只改相机并重绘，不调用 prepareSurface，也不更新高度版本。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
 - 网格与坐标轴同读 palette.text；世界尺寸 2×2×1.4。较长水平边约十格，以行列数和世界长度换算至少一格的整数步长，零点对齐，不随视角跳档。曲面 shader 同次计算网线，无额外线几何或共面深度冲突。固定 SSAA 宽高各 2 倍物理像素，Qt 线性缩小；按实际目标/输出比例将导数换回最终像素，保持线宽和过密淡出。尺寸/所属窗口/DPR 变化共用一个更新机制。
-- 各设备的谱信号只接自己的 Surface；双通道各有独立 Z 范围。页面和图表页仍常驻，QML 创建并销毁 Item；不再有设备 chartItems 清单、借还或 C++ 图表控制成员。Workbench 的 QML 引擎先于设备销毁，Connections 随页面断开。主程序与独立程序编译同一份头、QML 控制器和 shader；DemoSource 只存在独立程序。
+- 各设备的谱信号只接自己的 Surface；双通道各有独立 Z 范围。页面和图表页仍常驻，QML 创建并销毁 Item；不再有设备 chartItems 清单、借还或 C++ 图表控制成员。设备属于 QML 官邸，Connections 随接收页面销毁自动断开；跨设备借用在 retiring 时同步撤销。主程序与独立程序编译同一份头、QML 控制器和 shader；DemoSource 只存在独立程序。
 
 行列来自型号配置。国耀 450×200、640×128，CDL 400×80；HOM 当前是 **80 距离门×160 频点**，此前用户列举的 160×80 也作为通用绘图库测试尺寸，不据此交换采集协议维度。真实硬件谱、长期运行、多屏 DPI 移动与强制显卡丢失仍未完成验证；普通资源释放重建不等同显卡故障。旧图、业务层/监听钩子、构建和打包依赖已删除；CMake 移除了查找、链接、自动初始化和专用警告宏，程序入口显式选择 D3D11。
 

@@ -8,6 +8,9 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QQmlComponent>
+#include <QQmlListReference>
+#include "Device/DeviceQmlFactory.h"
+#include "Task/TaskQmlFactory.h"
 #include <QQuickWindow>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
@@ -83,10 +86,19 @@ TaskPlanView {
     auto viewProperties = viewTemplate["properties"].toMap();
     viewProperties["counters"] = QVariant::fromValue(counters.get());
     viewTemplate["properties"] = viewProperties;
-    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/WorkbenchPage.qml")));
+    QQmlComponent pageComponent(&engine);
+    pageComponent.setData(R"(import QtQuick
+import Lidar
+import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
+WorkbenchPage {
+    required property var rawView
+    required property var rawSections
+    viewTemplate: Templates.bind(rawView)
+    sectionTemplates: rawSections.map(Templates.bind)
+})", QUrl());
     std::unique_ptr<QObject> page(pageComponent.createWithInitialProperties({
         {"logSource", QVariant::fromValue(static_cast<QObject *>(&task))},
-        {"viewTemplate", viewTemplate}, {"sectionTemplates", sections},
+        {"rawView", viewTemplate}, {"rawSections", sections},
         {"mainMinWidth", 560}, {"mainMargin", 12}}));
     auto *root = qobject_cast<QQuickItem *>(page.get());
     check("task page loads a consumer-first provider-last section list", root != nullptr);
@@ -133,11 +145,97 @@ TaskPlanView {
           plan.isNull() && preview.isNull() && run.isNull() && counters->property("plansDestroyed").toInt() == 1);
 }
 
+// 在小型 QML 所有权树中实际删除模块，覆盖不同于固定声明顺序的退场。
+template<class Check>
+void checkModuleOwnership(QQmlEngine &engine, Check check)
+{
+    for (const bool removeGimbal : {true, false})
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import Lidar
+Item {
+    id: root
+    SimGimbalModule { id: gimbal }
+    SimCardModule { id: card; gimbals: [gimbal] }
+    QtObject { id: candidates; readonly property list<QtObject> devices: [gimbal, card] }
+    FixedTaskModule { deviceHub: candidates }
+    Component.onCompleted: gimbal.viewTemplate.create(root, {})
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        check("QML owners instantiate without a C++ device hub", root != nullptr);
+        if (!root) { qWarning() << component.errors(); continue; }
+        auto *gimbalModule = root->findChild<QObject *>("SimGimbalModule");
+        auto *cardModule = root->findChild<QObject *>("SimCardModule");
+        auto *taskModule = root->findChild<QObject *>("FixedTaskModule");
+        QPointer<SimGimbalDevice> gimbal = gimbalModule->findChild<SimGimbalDevice *>();
+        QPointer<SimCardDevice> card = cardModule->findChild<SimCardDevice *>();
+        QPointer<TaskBase> task = taskModule->findChild<TaskBase *>();
+        check("each QML owner is the QObject parent of its own final backend",
+              gimbal && card && task && gimbal->parent() == gimbalModule
+              && card->parent() == cardModule && task->parent() == taskModule);
+        if (!gimbal || !card || !task) continue;
+        gimbal->onConnect();
+        card->onConnect();
+        const bool ready = QTest::qWaitFor([&] {
+            const auto now = std::chrono::system_clock::now();
+            return gimbal->isOpen() && card->isOpen() && gimbal->angleHistory()
+                && !gimbal->angleHistory()->worldHistory(now, now).empty();
+        });
+        task->setCardPicked(0, true);
+        bool started = false;
+        const bool invoked = ready && QMetaObject::invokeMethod(taskModule, "start", Q_RETURN_ARG(bool, started),
+            Q_ARG(QVariant, QVariant::fromValue(QList<double>{17.0})), Q_ARG(QVariant, QVariant(60.0)));
+        check("task starts through its QML owner and locks the borrowed devices", invoked && started
+              && task->running() && gimbal->isLocked() && card->isLocked());
+        if (removeGimbal)
+        {
+            delete gimbalModule;
+            check("deleting QML gimbal owner destroys backend and cancels borrowing task", !gimbal && !task->running()
+                  && task->property("gimbals").toList().isEmpty());
+            check("surviving virtual-card module releases its deleted mount", !card->isOpen() && card->mountOptions().isEmpty());
+        }
+        else
+        {
+            delete cardModule;
+            check("deleting QML card owner destroys backend and releases task locks", !card && !task->running()
+                  && !gimbal->isLocked() && task->property("cards").toList().isEmpty());
+        }
+        root.reset();
+        check("destroying QML ownership tree leaves no task or device backend", !task && !gimbal && !card);
+        QCoreApplication::processEvents();
+    }
+}
+
 // 检查真实页面装配、切页和顶部几何，不为生产组件添加测试接口。
 template<class Check>
 void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &output, Check check)
 {
-    const auto pages = workbench.pages();
+    // 测试读取内部 QObject 子树仅用于断言真实所有权；生产顶层无此探查路径。
+    QList<QObject *> modules;
+    QVariantList pages;
+    const QQmlListReference entries(&window, "pages");
+    for (qsizetype i = 0; i < entries.count(); ++i)
+    {
+        auto *module = entries.at(i);
+        modules.append(module);
+        QVariantMap row;
+        for (const char *name : {"name", "subtitle", "kind", "mainMinWidth", "mainMargin", "viewTemplate", "sectionTemplates"})
+        {
+            auto value = module->property(name);
+            if (value.metaType() == QMetaType::fromType<QJSValue>()) value = value.value<QJSValue>().toVariant();
+            row.insert(QString::fromLatin1(name), value);
+        }
+        row.insert("statusSource", QVariant::fromValue(module));
+        row.insert("logSource", QVariant::fromValue(module));
+        pages.append(row);
+        check("QML module exposes no backend, device, task or raw log-source property",
+              module->metaObject()->indexOfProperty("backend") == -1
+              && module->metaObject()->indexOfProperty("device") == -1
+              && module->metaObject()->indexOfProperty("task") == -1
+              && module->metaObject()->indexOfProperty("logSource") == -1);
+        check("public view descriptor contains no backend parameter map", !row["viewTemplate"].toMap().contains("properties"));
+    }
     check("workbench has seven devices and three tasks", pages.size() == 10);
     check("workbench exposes no status table refresh or current-page interface",
           workbench.metaObject()->indexOfProperty("statuses") == -1
@@ -194,16 +292,31 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     {
         const auto row = pages[i].toMap();
         const auto submitted = row["viewTemplate"].toMap();
-        auto *device = qobject_cast<DeviceBase *>(submitted["properties"].toMap()["device"].value<QObject *>());
+        auto *device = modules[i]->findChild<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly);
         if (!device) { check("device template has a live owner", false); continue; }
         const auto chart = device->chartTemplate();
-        check("workbench forwards the complete concrete-device chart template",
-              submitted["source"].toUrl() == chart.source
-              && submitted["properties"].toMap() == chart.properties
+        QSignalSpy moduleLogs(modules[i], SIGNAL(logMessage(QString)));
+        const QString message = QStringLiteral("module-log-%1").arg(i);
+        bool sent = false;
+        std::jthread logWorker([&] {
+            sent = QMetaObject::invokeMethod(device->logSourceObject(), "logMessage", Qt::DirectConnection,
+                                             Q_ARG(QString, message));
+        });
+        logWorker.join();
+        check("worker log reaches only its QML module once on the event loop", sent && moduleLogs.isEmpty()
+              && QTest::qWaitFor([&] { return moduleLogs.count() == 1; })
+              && moduleLogs.front().front().toString() == message);
+        int displayed = 0;
+        if (pageRoots[i])
+            for (auto *child : pageRoots[i]->findChildren<QObject *>())
+                if (child->inherits("QQuickTextArea")) displayed += child->property("text").toString().count(message);
+        check("module log is displayed once by the top-level log section", displayed == 1);
+
+        check("QML module owns exactly one device and retains the concrete chart specification",
+              device->parent() == modules[i] && submitted["source"].toUrl() == chart.source
               && chart.properties["device"].value<QObject *>() == device);
-        check("device page receives its existing Handle log source directly",
-              row["logSource"].value<QObject *>() == device->logSourceObject());
-        bool readOnlyStatus = row["statusSource"].value<QObject *>() == device;
+        check("device page subscribes to the QML public log signal", row["logSource"].value<QObject *>() == modules[i]);
+        bool readOnlyStatus = row["statusSource"].value<QObject *>() == modules[i];
         for (const char *name : {"isOpen", "isLocked", "status"})
         {
             const auto property = device->metaObject()->property(device->metaObject()->indexOfProperty(name));
@@ -221,8 +334,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto submittedSections = row["sectionTemplates"].toList();
         bool sectionsMatch = sections.size() == submittedSections.size();
         for (int j = 0; sectionsMatch && j < sections.size(); ++j)
-            sectionsMatch = submittedSections[j].toMap() == sections[j].toVariantMap();
-        check("workbench forwards ordered section templates with their owner parameters", sectionsMatch);
+            sectionsMatch = submittedSections[j].toMap()["source"].toUrl() == sections[j].source
+                && !submittedSections[j].toMap().contains("properties");
+        check("module exposes ordered creation actions without owner pointers", sectionsMatch);
         if (i == 1 || (i >= 3 && i <= 5))
         {
             auto *net = qobject_cast<PcapNetworkCard *>(sections.front().properties["net"].value<QObject *>());
@@ -270,14 +384,14 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     for (int i = 0; i < 3; ++i)
     {
         const auto row = pages[7 + i].toMap();
-        tasks[i] = qobject_cast<TaskBase *>(row["logSource"].value<QObject *>());
+        tasks[i] = modules[7 + i]->findChild<TaskBase *>(QString(), Qt::FindDirectChildrenOnly);
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && tasks[i]->viewTemplate().toVariantMap() == row["viewTemplate"].toMap()
+              && tasks[i] && tasks[i]->viewTemplate().source == row["viewTemplate"].toMap()["source"].toUrl()
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
-        check("task status source is the existing task object", row["statusSource"].value<QObject *>() == tasks[i]);
+        check("task backend is owned by its QML entry", tasks[i]->parent() == modules[7 + i]);
         check("task family supplies complete business templates to the assembly page",
-              row["sectionTemplates"].toList() == tasks[i]->sectionTemplates()
+              row["sectionTemplates"].toList().size() == tasks[i]->sectionTemplates().size()
               && row.contains("logSource") && row.contains("viewTemplate"));
         const auto sections = tasks[i]->sectionTemplates();
         check("task family supplies exactly one plan provider and one consumer",
@@ -321,7 +435,11 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     if (!sectionsLoaded) return;
     auto *pageEngine = qmlEngine(plans[0]);
     check("task input belongs to its page engine", pageEngine != nullptr);
-    if (pageEngine) checkTaskSectionOrder(*tasks[0], *pageEngine, window, output, check);
+    if (pageEngine)
+    {
+        checkTaskSectionOrder(*tasks[0], *pageEngine, window, output, check);
+        checkModuleOwnership(*pageEngine, check);
+    }
     const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
     for (int i = 0; i < 3; ++i)
     {
@@ -384,8 +502,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
           && tasks[1]->property("gimbals").toList()[0].toMap()["picked"].toBool()
           && anglesOf(plans[1])[0] == 0.0 && !tasks[1]->property("save").toBool()
           && !tasks[2]->property("save").toBool());
-    auto *gimbal = qobject_cast<SimGimbalDevice *>(tasks[0]->property("gimbal").value<QObject *>());
-    check("selected GMB is borrowed for QML preview", gimbal != nullptr);
+    auto *gimbal = modules[2]->findChild<SimGimbalDevice *>(QString(), Qt::FindDirectChildrenOnly);
+    check("QML preview receives the gimbal module, not its C++ backend", gimbal && tasks[0]->property("gimbal").value<QObject *>() == modules[2]);
     if (gimbal)
     {
         QSignalSpy refreshes(previews[0], SIGNAL(previewChanged()));
@@ -415,7 +533,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     {
         tasks[0]->pickGimbal(index);
         auto *selected = tasks[0]->property("gimbal").value<QObject *>();
-        const bool expected = qobject_cast<McztDevice *>(selected) != nullptr;
+        const bool expected = selected == modules[1];
         const auto preview = previewOf(0);
         check("offline task preview uses each selected model's travel rule",
               preview["reachable"].toList() == QVariantList{expected}
@@ -447,8 +565,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     check("Hfnl subtitle identifies both spectrum channels",
           cards[0].toMap()["subtitle"] == QStringLiteral("网口 · UDP · HOM|CDL"));
-    auto *sim = qobject_cast<SimCardDevice *>(pages[6].toMap()["viewTemplate"]
-        .toMap()["properties"].toMap()["device"].value<QObject *>());
+    auto *sim = modules[6]->findChild<SimCardDevice *>(QString(), Qt::FindDirectChildrenOnly);
     check("simulated card exposes separate mounting names and subtitles", sim && sim->mountOptions().size() == gimbals.size()
           && sim->metaObject()->indexOfProperty("mountNames") == -1);
     if (sim)
@@ -631,7 +748,11 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                     && tipText(2).endsWith(QStringLiteral(" · 空闲")) && tipText(6).endsWith(QStringLiteral(" · 空闲"));
             }));
         }
-        check("disconnect regression starts a task before closing its card", tasks[0]->start({17.0}, 60.0)
+        bool startedThroughModule = false;
+        const bool invokedModule = QMetaObject::invokeMethod(modules[7], "start",
+            Q_RETURN_ARG(bool, startedThroughModule), Q_ARG(QVariant, QVariant::fromValue(QList<double>{17.0})),
+            Q_ARG(QVariant, QVariant(60.0)));
+        check("QML task entry starts the unchanged coroutine before card disconnect", invokedModule && startedThroughModule
               && QTest::qWaitFor([&] { return dotColor(7) == runningColor; }));
         QCoreApplication::processEvents();
         QSignalSpy taskFinish(tasks[0], &TaskBase::runChanged);
@@ -650,7 +771,10 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     QCoreApplication::processEvents();
     const auto residentItems = visualItems<QQuickItem>(window.contentItem());
-    check("live state transitions leave the page assembly list unchanged", workbench.pages() == pages);
+    const QQmlListReference after(&window, "pages");
+    bool sameModules = after.count() == modules.size();
+    for (qsizetype i = 0; sameModules && i < after.count(); ++i) sameModules = after.at(i) == modules[i];
+    check("live state transitions leave the QML module list unchanged", sameModules);
     for (int i = 0; i < 10; ++i)
         check("tab switches and status refreshes preserve each page and its main view identity",
               pageRoots[i] && mainViews[i] && residentItems.contains(pageRoots[i].data())

@@ -54,19 +54,19 @@ find_package(OpenMP REQUIRED)
 # ============================================================
 # ③ 目标与清单
 # ============================================================
-# **目录即清单**（用户定）：include/ 下每个 .h 都归本目标、每份 .qml 都归模块 Lidar，没有例外，故按目录收，
+# **目录即清单**（用户定）：include/ 下每个 .h 都归本目标、每份 .qml/.js 都归模块 Lidar，没有例外，故按目录收，
 # 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）← DeviceHub.h（装配根）
+#     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
 #     Task/       任务族基、三个独立编排、计划输入与预览
-#     UI/         QmlTemplate.h（业务向装配层交付地址与创建参数）
+#     UI/         QmlTemplate.h/js（内部创建参数封装为对外创建动作）
 #       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
 #       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
 #       Workbench/ 工作台与设备/任务整页装配；独占侧栏和日志，业务组件不反向引用
 #   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
-file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml")
+file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml" "${CMAKE_SOURCE_DIR}/include/*.js")
 
 qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         ${LIDAR_HEADERS}
@@ -149,6 +149,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind
+        ${CMAKE_SOURCE_DIR}/include/Device
         ${CMAKE_SOURCE_DIR}/include/Device/Base
 )
 

@@ -37,7 +37,7 @@ class SimCardDevice final : public DAQDevice<SimCardHandle, SimCardCollector>
     Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
     Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
     // ── 架在哪台云台上：名单（主名称、副名称）+ 选中的下标；QML 组合显示 ──
-    Q_PROPERTY(QVariantList mountOptions READ mountOptions CONSTANT)
+    Q_PROPERTY(QVariantList mountOptions READ mountOptions NOTIFY mountOptionsChanged)
     Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
     // ── 场景：风场源是对象（页面直接编辑它），其余是数 ──
     Q_PROPERTY(QObject *field READ fieldSource CONSTANT)
@@ -67,13 +67,11 @@ public:
 
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault), mounts_(std::move(mounts))
+        : DAQDevice(parent, std::make_shared<SimCardWorker>(), SimCardConfig::AccumSecDefault)
     {
         connectConsumer(this);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
-        for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
-            if (mounts_[i].get().device().objectName() == QStringLiteral("SimGimbal"))
-                mount_ = i;
+        for (GMBDeviceBase &gimbal : mounts) addGimbal(&gimbal.device());
         tick_.setInterval(SimCardConfig::fieldTick);
         connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
         onTick(); // 出生先出业务快照；页面初建经 publishTruth 取得同一拍的真值列
@@ -102,6 +100,27 @@ public:
                 {{"device", QVariant::fromValue(static_cast<QObject *>(this))},
                  {"truthConfiguration", truthConfiguration},
                  {"plotConfiguration", plotConfiguration}}};
+    }
+
+    // 云台 QML 官邸逐台登记；设备退场先断开当前采样链，再撤销借用。
+    Q_INVOKABLE void addGimbal(QObject *object)
+    {
+        auto *gimbal = dynamic_cast<GMBDeviceBase *>(object);
+        if (!gimbal || std::ranges::any_of(mounts_, [&](const auto &m) { return &m.get() == gimbal; })) return;
+        mounts_.emplace_back(*gimbal);
+        if (object->objectName() == QStringLiteral("SimGimbal")) mount_ = static_cast<int>(mounts_.size()) - 1;
+        connect(&gimbal->device(), &DeviceBase::retiring, this, [this, gimbal] {
+            const auto *selected = mounts_.empty() ? nullptr : &mounts_[mount_].get();
+            if (selected == gimbal) close();
+            std::erase_if(mounts_, [&](const auto &m) { return &m.get() == gimbal; });
+            mount_ = 0;
+            for (int i = 0; i < static_cast<int>(mounts_.size()); ++i)
+                if (&mounts_[i].get() == selected) mount_ = i;
+            Q_EMIT mountOptionsChanged();
+            Q_EMIT mountChanged();
+        });
+        Q_EMIT mountOptionsChanged();
+        Q_EMIT mountChanged();
     }
 
     // ── QML 的读口 ──
@@ -186,6 +205,7 @@ Q_SIGNALS:
     void saveDirChanged();
     void accumChanged();
     void mountChanged();
+    void mountOptionsChanged();
     void sceneChanged();
 
 public:
@@ -336,7 +356,7 @@ private:
         else
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }
-    const Mounts mounts_;
+    Mounts mounts_;
     int mount_ = 0;
 
     // ── 场景设置与主线程历史 ──

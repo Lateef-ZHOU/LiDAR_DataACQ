@@ -12,6 +12,9 @@
 
 ## 当前停点
 
+- 最新设备管理（2026-10-23 用户定）：DeviceHub.h 已删除，QMLDeviceHub 声明七个设备 QML 官邸，各自拥有 final C++ 业务子对象；三个任务也由 QML 入口持有。Workbench.h 仅启动引擎，pages 是 QML 模块列表，顶层只收创建动作、只读状态和日志，不接收内部设备指针或原始模板参数包。任务发起经 QML，协程内部 Collector/begin/锁/消费链保持。设备 stop/wait 收包后通过 retiring 同步撤销任务和虚拟卡借用，再继续清理；不依赖兄弟模块析构顺序，不加预析构状态或退出排空。仍为七设备三任务常驻页面，未新增动态 Tab 按钮。详情见技术说明、协作约束和验证记录。
+
+
 - 最新虚拟采样（2026-10-23 用户定）：SimCardHandle 的累积 QTimer 移到主线程，收命令时固定 RxTime 起止窗口，到点从 QML 登记的角度图及设备场景历史同步取数，再异步交 Handle 工作线程合成；无阻塞取数/超时封装。缺数据静默不产帧，保留既有看门狗重试。GMB 删除 currentWorld/latestWorld_/worldGate_，publishPose 薄转发删除，主线程投递内直接换算并发信号；族层只以 QPointer 借用角度历史源，QML 持图表，销毁即失效。角度图保留原始 RxTime，并按型号配置保留一小时历史，显示窗仍两分钟；风场历史改主线程值持有，删除共享槽和锁。后台按角度/风场变化点累积，帧数累计后取整，避免高频回报令每段舍成零。虚拟线协议携带请求号，makeSelf/重试生成新号，旧结果由 Collector 拒绝；停止先撤 GUI 定时器，再等独立后台退出。文件格式和真实卡协议不变。详情与验证见技术说明、维护操作和 tests/device-lifecycle/。
 
 - 最新云台行程边界（2026-10-23 用户定）：四个行程常量只归各型号，官邸通过定位区及铭辰控制区的 QmlTemplate.properties 按值交给 QML；GMBDevice 删除范围成员、getter、构造参数，官邸删除对应 Q_PROPERTY。族层只排列连接、定位、控制三个模板。任务预览调用官邸只读 withinTravel(pan, tilt)，与协程造 Collector、手动发令共用型号判据；预览不创建 Collector、不发令或记日志。生产 Collector 请求仍由协程发起，未增加 UI 工厂入口。模板与 QML 按值保存范围，无额外保活状态。详情及验证见技术说明与维护操作。

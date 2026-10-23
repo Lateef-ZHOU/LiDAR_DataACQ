@@ -32,7 +32,7 @@ class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
 
 // DeviceBase — 设备非模板基类：锁层骨架 + identity 鉴权。
 // 模板无关的锁职责收在这；"下级是否就绪"以纯虚 isOpen 下放模板层。
-// 承载 QObject（invokeMethod / connect 靠它）；有一个自有信号 statusChanged，故带 Q_OBJECT。
+// 承载 QObject、状态通知及退出时撤销借用的通知。
 // 鉴权口径：lockMatches(p) = 空闲 OR 锁匹配，叠加 isOpen = canEngage——
 // 空闲时任何锁（含 null）都过；被 A 占用时 B（或 null）过不了，跨模块 kill 天然失效。
 //
@@ -58,8 +58,7 @@ public:
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
     // ── 设备页 ────────────────────────────────
-    // 设备页与合集栏只认这四口加上 logSource / isOpen() / isLocked() / status()。四口**纯虚**：每台设备都得说清自己在界面上
-    // 叫什么、长什么样。
+    // QML 官邸在内部取得型号名称与业务模板；顶层只见官邸公开的状态和创建动作。
     //   · displayName / subtitle —— 每个官邸分别提供主名称与副名称（链路、协议、规格等型号事实）。
     //     UI 需要完整设备标识时统一拼接两者，不按是否重名区别处理。ASCII 标识 objectName 仍用于落盘目录，
     //     官邸出生时自设。
@@ -67,8 +66,8 @@ public:
     //     （云台：连接 / 状态与定位 / 控制；采集卡：连接 / 控制），标题长在那份 QML 自己身上。
     //   · chartTemplate —— 官邸交出 QML 页面和完整创建参数，顶层只装配，不补型号配置。
     //     固定规格从本型号配置生成，页面不再向设备反查绘图参数。
-    // QML 那边反复加载卸载都不影响。
-    // 日志直接使用 logSource 所指 Handle 的 logMessage，时间与历史由设备页 QML 管理。
+    // 业务子页面借用本对象；所属 QML 官邸销毁时，本对象随之释放。
+    // 官邸内部监听 Handle 日志，公开 logMessage 给顶层；时间与历史只归顶层日志组件。
     [[nodiscard]] virtual QList<QmlTemplate> sectionTemplates() = 0;
     [[nodiscard]] virtual QmlTemplate chartTemplate() = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
@@ -80,6 +79,8 @@ Q_SIGNALS:
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
     // 且**先**收拾好 run 与锁再喊）。连接态语义随 Handle：瞬时掉线静默重连不喊。
     void statusChanged();
+    // [主] 收包已停、派生状态尚在；借用者同步取消任务并撤销引用。
+    void retiring();
 public:
     // [主] 由现有锁槽和 Handle 生成显示文字，不保存字符串缓存。
     // 占用优先于连接：被占着时先说谁占着（占用的前提本就是已连接）。
@@ -344,6 +345,7 @@ protected:
         if (QThread::currentThread() != this->thread())
             qFatal("Device pre-destruction must run on its owning thread");
         handle_.stop();
+        Q_EMIT retiring();
     }
 
 private:

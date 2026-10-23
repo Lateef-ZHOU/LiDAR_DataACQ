@@ -11,7 +11,7 @@ find_package(NPCap REQUIRED)
 find_package(OpenMP REQUIRED)
 qt_standard_project_setup(REQUIRES 6.11)
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
-file(GLOB_RECURSE VIEWS "${REPO}/include/*.qml")
+file(GLOB_RECURSE VIEWS "${REPO}/include/*.qml" "${REPO}/include/*.js")
 foreach(view IN LISTS VIEWS)
     get_filename_component(name "${view}" NAME)
     set_source_files_properties("${view}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
@@ -26,6 +26,7 @@ qt_add_shaders(sim_surface_probe shaders PREFIX /shaders BASE "${REPO}/include/U
 target_include_directories(sim_surface_probe PRIVATE "${REPO}/include" "${REPO}/include/Task"
     "${REPO}/include/Algorithm/Geometry"
     "${REPO}/include/Algorithm/Wind"
+    "${REPO}/include/Device"
     "${REPO}/include/Device/Base"
     "${REPO}/include/UI/Chart" "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)

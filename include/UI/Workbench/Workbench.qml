@@ -1,22 +1,4 @@
-// Workbench —— 整个工作台的窗口：顶部合集栏 + 页面栈。
-//
-// ============================================================
-// 外壳的 QML 契约（C++ 侧见 include/UI/Workbench/Workbench.h，**这里是唯一事实源**）
-//
-//   pages        list<{kind, name, subtitle, statusSource, logSource, viewTemplate, sectionTemplates,
-//                      mainMinWidth, mainMargin}> —— **恒定**，一次建好就不再变
-//                kind = "device" | "task"，决定标签分组及读取哪一类状态
-//                statusSource 借用设备或任务本身，CollectionTab 直接绑定其只读状态
-//                logSource 借用现有 Handle 或任务；其余页面参数直接绑定到 WorkbenchPage
-//                内部业务模板仍携带 source/properties
-//
-// pages 恒定，状态通知只更新对应标签的绑定，不改变 Repeater 模型或页面身份。
-// currentPage 仅由本窗口保存；标签和页面栈共用它。
-// ============================================================
-//
-// 本窗口只摆标签、按下标切页，并直接创建公共页面，不读取具体业务字段。
-// 嵌套组件（inline component / delegate）直接引用外层 id：Bound 把"绑定到定义处的作用域"写明，qmllint 才不报
-// 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
+// 工作台只装配 QML 官邸。设备、任务的业务对象由各自模块持有。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -25,7 +7,11 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
 
-    required property var workbench
+    QMLDeviceHub { id: deviceHub; visible: false }
+    FixedTaskModule { id: fixedTask; deviceHub: deviceHub; visible: false }
+    CycleTaskModule { id: cycleTask; deviceHub: deviceHub; visible: false }
+    SnakeTaskModule { id: snakeTask; deviceHub: deviceHub; visible: false }
+    readonly property list<QtObject> pages: [...deviceHub.devices, fixedTask, cycleTask, snakeTask]
     property int currentPage: 0
 
     visible: true
@@ -93,11 +79,11 @@ ApplicationWindow {
             }
 
             // 一组标签。**两个 Repeater 跑同一份 pages、各自按 kind 过滤**：
-            // 不可见的项 RowLayout 本来就不占位，于是不必在 C++ 那头分两份名单。
+            // 不可见的项不占位，两组使用同一份 QML 模块名单。
             component Group: Repeater {
                 id: group
                 required property string kind
-                model: win.workbench.pages
+                model: win.pages
                 delegate: CollectionTab {
                     required property int index
                     required property var modelData
@@ -108,7 +94,7 @@ ApplicationWindow {
                     name: modelData.name
                     subtitle: modelData.subtitle
                     kind: modelData.kind
-                    statusSource: modelData.statusSource
+                    statusSource: modelData
                     current: win.currentPage === index
                     onClicked: win.currentPage = index
                 }
@@ -133,11 +119,11 @@ ApplicationWindow {
             currentIndex: win.currentPage
 
             Repeater {
-                model: win.workbench.pages
+                model: win.pages
                 delegate: WorkbenchPage {
                     id: page
                     required property var modelData
-                    logSource: page.modelData.logSource
+                    logSource: page.modelData
                     viewTemplate: page.modelData.viewTemplate
                     sectionTemplates: page.modelData.sectionTemplates
                     mainMinWidth: page.modelData.mainMinWidth

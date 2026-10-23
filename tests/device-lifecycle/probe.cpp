@@ -13,10 +13,24 @@
 #include <QThread>
 #include <QQmlEngine>
 #include <QQmlComponent>
-#include "Device/DeviceHub.h"
+#include "Device/DeviceQmlFactory.h"
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
+
+// 仅测试的具体型号夹具；生产设备清单与所有权在 QMLDeviceHub。
+struct DeviceFixture : QObject
+{
+    SqafDevice sqaf;
+    McztDevice mczt;
+    SimGimbalDevice simGimbal;
+    HfnlDevice hfnl;
+    LidarQ450x200Device q450;
+    LidarQ640x128Device q640;
+    SimCardDevice sim{gimbals()};
+    std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf, mczt, simGimbal}; }
+    std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl, q450, q640, sim}; }
+};
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
 void require(bool ok, const char *message)
@@ -502,7 +516,7 @@ void liveDevices()
     for (int repeat = 0; repeat < 3; ++repeat)
     {
         int frames = 0;
-        DeviceHub hub;
+        DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get().device());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get().device());
         QObject::connect(&card, &SimCardDevice::specReady, &card, [&](const QVector<double> &values) {
@@ -636,10 +650,47 @@ void queuedCompletionDestruction()
     require(audit->snapshot().empty(), "destroyed device submitted queued completion");
 }
 
+// 借用者仍存活时先删除设备，不能依赖固定 DeviceHub 的逆序成员析构。
+void retiringBorrowedDevice()
+{
+    for (const bool removeGimbal : {true, false})
+    {
+        auto gimbal = std::make_unique<SimGimbalDevice>();
+        auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal});
+        FixedTask task;
+        task.addGimbal(*gimbal);
+        task.addCard(*card);
+        task.setCardPicked(0, true);
+        AngleChartItem history(gimbal->chartTemplate().properties.value("configuration").toMap());
+        gimbal->setAngleHistory(&history);
+        QObject::connect(gimbal.get(), &SimGimbalDevice::anglesReady, &history, &AngleChartItem::append);
+        gimbal->onConnect();
+        card->onConnect();
+        require(spinUntil([&] {
+            const auto now = std::chrono::system_clock::now();
+            return card->isOpen() && !history.worldHistory(now, now).empty();
+        }), "retirement fixtures did not connect");
+        require(task.start({17.0}, 60.0) && task.running(), "retirement task did not start");
+        if (removeGimbal)
+        {
+            gimbal.reset();
+            require(!task.running() && task.property("gimbals").toList().isEmpty(), "task retained retired gimbal");
+            require(!card->isOpen() && card->mountOptions().isEmpty(), "simulator retained retired mount");
+        }
+        else
+        {
+            card.reset();
+            require(!task.running() && task.property("cards").toList().isEmpty(), "task retained retired card");
+            require(!gimbal->isLocked(), "surviving gimbal remained locked");
+        }
+        QCoreApplication::processEvents();
+    }
+}
+
 void sourceTypeChecks()
 {
     int mismatches = 0;
-    DeviceHub hub;
+    DeviceFixture hub;
     const auto cards = hub.cards();
     // 直接连接各 Handle 的公共信号，区分入口验型拒收与后续未连接拒收。
     const auto watch = [&](auto &device) {
@@ -1110,6 +1161,7 @@ int main(int argc, char **argv)
     repeatedConnect();
     workerShutdown();
     liveDevices();
+    retiringBorrowedDevice();
     queuedCompletionDestruction();
     sourceTypeChecks();
     manualSendFailures();

@@ -11,7 +11,7 @@ Rectangle {
     required property string name
     required property string subtitle
     required property string kind // device | task
-    required property var statusSource // 原设备或任务；只借用，不保存另一份状态
+    required property var statusSource // QML 官邸；绑定原业务状态，不保存另一份状态
     property bool current: false
 
     signal clicked

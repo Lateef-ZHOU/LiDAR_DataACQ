@@ -445,3 +445,14 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - Collector、风廓线、功率谱保存专项重新构建 /W4 /WX 零警告，全部 CTest 通过（0.01 / 0.04 / 0.22 秒）；Collector 夹具保留非对齐字节输入并新增请求号隔离检查。未重复无关性能基准。source-audit.json 核实 Task、DeviceBase/HandleBase、真实卡及保存实现不变。
 - Direct3D11 在线 **489/489** 通过，最终探针构建零警告、stderr 仅 PASS；真实 QML 历史源驱动连续出谱，原有平顶、隐藏恢复、三种任务和页面销毁验证保持通过，已查看实时曲面截图。最终证据为 sim-surface-final/ 和 online-build-final.log。首轮在线夹具同时创建两份角度图，临时图销毁使借用源失效；已调整夹具创建顺序后重跑，未为测试增加生产回退缓存。早期生命周期夹具的信号量谓词重复取票问题也已修正，最终结果以 lifecycle-ctest-final.log 为准。
 - 未连接真实硬件，未进行一小时实时时长的浸泡测试；硬件阻塞唤醒和长期运行仍在既有实测范围内。
+
+## 2026-10-23：QML 官邸管理设备（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/qml-device-hub-2026-10-23/`。
+
+- Release `--clean-first --parallel 4` 全量构建成功，/W4 零警告；71 个跟踪生产头分别 /W3 编译，零诊断。
+- 按 CMake 参数运行 qmllint，零警告，与基线一致；8 秒离屏进程存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- `device_lifecycle` 与 `task_sequences` 均通过（18.41 / 55.54 秒）。新增运行中先删除借用设备的检查；原来的回调等待、取消、已完成帧消费和三种独立束序保持。
+- sim-surface /W4 构建成功，Direct3D11 在线 534 项通过，stderr 只有 PASS。验证实际 QML 父对象拥有 final 业务对象、顶层不接内部指针、预览只接模块、日志单次转发、QML 发起任务、删除 QML 云台/采集卡模块时取消并撤销借用，以及整棵 QML 所有权树释放后无业务对象残留。
+- 原有页面几何、十标签、计划只创建一次、真实虚拟卡谱、隐藏恢复和数值检查全部通过；已查看实际单轴页截图。新增/关闭 Tab 交互及真实硬件联调不在本次范围。
+- 在线探针曾遇到切回 Surface 时旧帧提前满足 revision 等待条件；改为等待最新帧且准备次数恰好增加一次后，原有高度逐项精确断言通过，未修改生产绘图实现。
