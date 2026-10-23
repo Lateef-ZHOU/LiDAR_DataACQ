@@ -14,24 +14,41 @@ ModulePage {
     readonly property bool running: internals.task.running
     mainMinWidth: 560
     mainMargin: 12
-    viewTemplate: Templates.bind(internals.description.view)
-    readonly property var cardLimits: deviceHub.devices
-        .map(device => device as DAQModule).filter(card => card !== null)
-        .map(card => card.acquisitionParameters)
+    // 每个任务官邸独持草稿；分区只编辑这份状态，start 才提交运行快照。
+    // 类型化对象引用在设备 QML 退场时自动失效；retiring 后移除空项。
+    property list<GMBModule> gimbals: []
+    property list<DAQModule> cards: []
+    property GMBModule gimbal: null
+    property list<DAQModule> pickedCards: []
+    readonly property var settingsParameters: internals.description.settings
+    property int accum: settingsParameters.accumDefault
+    property int settle: settingsParameters.settleDefault
+    property bool save: false
+    property url saveDir: settingsParameters.saveDirDefault
+    readonly property int accumMin: Math.max(1, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMin))
+    readonly property int accumMax: Math.min(2147483647, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMax))
+    viewTemplate: Templates.bind(Object.assign({}, internals.description.view, {
+        properties: Object.assign({}, internals.description.view.properties, { settings: root })
+    }))
     sectionTemplates: internals.description.sections.map(section => Templates.bind(Object.assign({}, section, {
-        properties: Object.assign({}, section.properties, section.planRole === "consumer" ? {
-            accumMin: Math.max(1, ...root.cardLimits.map(limits => limits.accumMin)),
-            accumMax: Math.min(2147483647, ...root.cardLimits.map(limits => limits.accumMax))
-        } : {})
+        properties: Object.assign({}, section.properties, section.planRole === "provider" ? {} : { settings: root })
     })))
     signal logMessage(string text)
     function start(azimuths, elevation): bool {
-        const gimbal = internals.task.gimbal
-        return internals.task.start(azimuths, elevation, gimbal ? gimbal.moveParameters() : {})
+        return internals.task.start(gimbal, pickedCards, azimuths, elevation, accum, settle, save, saveDir,
+                                    gimbal ? gimbal.moveParameters() : {})
     }
     function stop(): void { internals.task.stop() }
     Component.onCompleted: {
-        for (const device of deviceHub.devices) device.enlist(internals.task)
+        const mounts = [], receivers = []
+        for (const device of deviceHub.devices) {
+            if (!device.enlist(internals.task)) continue
+            if (device as GMBModule) mounts.push(device)
+            else if (device as DAQModule) receivers.push(device)
+        }
+        gimbals = mounts
+        cards = receivers
+        gimbal = mounts.length ? mounts[0] : null
     }
     QtObject {
         id: internals
@@ -41,5 +58,12 @@ ModulePage {
     Connections {
         target: internals.task
         function onLogMessage(text): void { root.logMessage(text) }
+        function onDeviceRemoved(device): void {
+            root.gimbals = root.gimbals.filter(item => item !== null && item !== device)
+            root.cards = root.cards.filter(item => item !== null && item !== device)
+            root.pickedCards = root.pickedCards.filter(item => item !== null && item !== device)
+            if (!root.gimbal || root.gimbal === device)
+                root.gimbal = root.gimbals.length ? root.gimbals[0] : null
+        }
     }
 }

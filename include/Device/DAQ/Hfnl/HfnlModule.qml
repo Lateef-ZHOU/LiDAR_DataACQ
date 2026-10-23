@@ -26,7 +26,7 @@ DAQModule {
     readonly property bool isLocked: internals.device.isLocked
     readonly property string status: internals.device.status
 
-    function enlist(task): void { task.addCard(internals.device) }
+    function enlist(task): bool { return task.addCard(internals.device, root) }
 
     QtObject {
         id: internals

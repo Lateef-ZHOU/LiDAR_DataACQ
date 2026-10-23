@@ -2,6 +2,10 @@
 
 更新至 2026-10-23。这里分别记录完成依据、保留现状的裁定和未完成事项；条目存在不代表已获准开工，也不构成新排期。
 
+## 已完成：任务设置移至 QML 官邸（2026-10-23，用户定）
+
+2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、provider/consumer 唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。 验证见维护操作。
+
 ## 已完成：四台网口表单归 QML（2026-10-23，用户定）
 
 铭辰、国实和国耀两规格各自独持网卡/IP/端口/MAC 草稿，连接时显式提交，删除 PcapNetworkCard 与旧接线。C++ 保留枚举、输入校验、族级读取政策及构参；Handle 保留连接/重连快照与 ARP 状态。编辑不影响当前连接，只有显式提交才采用新设置；补齐拒收日志并区分提交与实际连通。软件验证见维护操作；真实设备连接与断线重连仍随硬件实测验证。
@@ -16,7 +20,7 @@ McztModule 独持两轴速度，控制区使用创建参数并在占用时拒改
 
 ## 已完成：单卡界面设置归 QML 官邸（2026-10-23，用户定）
 
-累积时间、保存目录 url 与保存开关统一归 DAQModule；DAQControl 编辑并提交，C++ 设备不再持设置、属性或通知。启动和国耀手动下发均显式接值，运行中按值持有参数快照；保存启用时在 C++ 使用边界校验并转 QDir。初始目录仍为当前工作目录，界面直接显示 URL；单卡取消合并为公开 cancelTest，直接 reset 协程，按钮和预析构共用，停止操作日志归 QML。TaskBase 的任务设置未改。验证见维护操作。
+累积时间、保存目录 url 与保存开关统一归 DAQModule；DAQControl 编辑并提交，C++ 设备不再持设置、属性或通知。启动和国耀手动下发均显式接值，运行中按值持有参数快照；保存启用时在 C++ 使用边界校验并转 QDir。初始目录仍为当前工作目录，界面直接显示 URL；单卡取消合并为公开 cancelTest，直接 reset 协程，按钮和预析构共用，停止操作日志归 QML。任务设置随后按最新完成条目迁入 QML 官邸。验证见维护操作。
 
 ## 已完成：DAQ 参数边界与单一预析构链（2026-10-23，用户定）
 
@@ -50,7 +54,7 @@ DeviceModule、GMBModule/DAQModule、具体官邸三级落地。末端唯一持�
 
 ## UI 目录与装配边界已整理（2026-10-21 用户定）
 
-公共基础输入、收缩分区和布局/主题归 UI/Controls，绘图库归 UI/Chart；官邸业务内容仍在 Device/Task，按 UI/QmlTemplate.h 交付创建描述。UI/Workbench 独占主窗口、完整设备/任务页、Rail 侧栏与 LogSection 日志，业务组件不反向引用。WorkbenchPage 仅为装配外壳，三个计划输入页与独立协程保留。同日纠正整页迁移时的业务越界：设备选取、落盘、运行控制收回 Task，由 TaskBase 提供业务分区。同日继续收敛为 sectionTemplates()，族层决定全部分区和顺序，旧独立入口已删；计划工厂收为内部扩展口，Task 专有 provider/consumer 标记仅用于单次创建计划并接线，普通分区无标记。TaskRunSection 组装启动世界角参数，顶层按列表装配并把同一个计划对象借给预览和运行分区。同日设备页与任务页合并为 WorkbenchPage，删除两个旧页面；主区模板和日志源参数统一，保留两类布局尺寸，主区仅按既有 provider 是否存在决定等待计划，无新增通用接线机制。Workbench 的 Repeater 已直接创建公共页面，pages 删除 page 地址并展开 props，移除外层 Loader；页面常驻和最小宽度汇总规则保持。同日标签改为经 statusSource 直接绑定设备/任务，删除 Workbench 状态表、整表刷新及额外设备引用名单；当前页移到 QML。设备只读状态属性共用无参通知，不新增缓存；任务内部排队收尾和整体析构顺序保持。SoleOwner 继续服务等待器与多设备结果账本；未改其实现。目录、构建入口与说明已同步，验证依据见维护操作。
+公共基础输入、收缩分区和布局/主题归 UI/Controls，绘图库归 UI/Chart；官邸业务内容仍在 Device/Task，按 UI/QmlTemplate.h 交付创建描述。UI/Workbench 独占主窗口、完整设备/任务页、Rail 侧栏与 LogSection 日志，业务组件不反向引用。WorkbenchPage 仅为装配外壳，三个计划输入页与独立协程保留。同日纠正整页迁移时的业务越界：设备选取、落盘、运行控制收回 Task，由 TaskBase 提供业务分区。同日继续收敛为 sectionTemplates()，族层决定全部分区和顺序，旧独立入口已删；计划工厂收为内部扩展口，Task 专有 provider/consumer 标记仅用于单次创建计划并接线，普通分区无标记。TaskRunSection 将唯一 plan 的世界角交官邸 start 统一组装启动快照，顶层按列表装配并把同一个计划对象借给预览和运行分区。同日设备页与任务页合并为 WorkbenchPage，删除两个旧页面；主区模板和日志源参数统一，保留两类布局尺寸，主区仅按既有 provider 是否存在决定等待计划，无新增通用接线机制。Workbench 的 Repeater 已直接创建公共页面，pages 删除 page 地址并展开 props，移除外层 Loader；页面常驻和最小宽度汇总规则保持。同日标签改为经 statusSource 直接绑定设备/任务，删除 Workbench 状态表、整表刷新及额外设备引用名单；当前页移到 QML。设备只读状态属性共用无参通知，不新增缓存；任务内部排队收尾和整体析构顺序保持。SoleOwner 继续服务等待器与多设备结果账本；未改其实现。目录、构建入口与说明已同步，验证依据见维护操作。
 
 ## 已完成：主程序验收通过，VTK 清理完成
 
@@ -152,7 +156,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
 | SimCardParams::sample → 自己的 QML 官邸 → 所选云台 QML 官邸 → 角度图；风场仍从设备场景历史取 | 只在主线程同步读取；C++ 不持图窗或额外 QML 指针，图窗独持历史，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入；图窗缺席返回空，云台退场同步断开虚拟卡并撤借用，不依赖兄弟模块析构顺序 |
-| 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务页直接监听任务自身的 TaskBase::logMessage，设置与校验也发同一信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
+| 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务官邸汇总 TaskBase 运行日志与 QML 设置日志，公共页监听官邸信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
 - **Qt 路径**：主线程析构不处理事件，设备 QObject 销毁时移除以其为上下文的旧连接/完成/角度消息；生产 C++ 的连接均有 receiver/context，未发现无上下文 connect、显式跨线程 DirectConnection、BlockingQueuedConnection 或析构里 processEvents；worker 的图表信号自动排队到 GUI，完成/角度消息显式绑定设备上下文。DAQ 的 onConsume 显式排队到本设备拥有的 worker，信号参数保活具体只读 Collector，消费上下文随帧，不再使用额外消费转发闭包。Qt 自动断连只覆盖指定的发送者/上下文，不保护 lambda 额外借用的第三方对象；disconnect 后旧队列事件仍可能送达，也不会等待已经执行中的普通回调。参考 [QObject connect/disconnect](https://doc.qt.io/qt-6/qobject.html#connect-4) 与 [Qt 跨线程连接](https://doc.qt.io/qt-6/threads-qobject.html#signals-and-slots-across-threads)。

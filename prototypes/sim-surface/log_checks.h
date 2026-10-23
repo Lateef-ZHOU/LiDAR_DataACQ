@@ -180,61 +180,53 @@ void checkLogging(QQmlEngine &engine, Check check)
     Q_EMIT taskSource->logMessage(QStringLiteral("隐藏页 <中文消息>"));
     check("hidden log panel receives plain text", item && textOf(panel.get()).endsWith(QStringLiteral("  隐藏页 <中文消息>")));
 
-    // 任务操作与页面设置都直接发 TaskBase 信号；真实任务页只监听这个对象。
-    QQmlComponent pageComponent(&engine);
-    pageComponent.setData(R"(import QtQuick
-import Lidar
-import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
-ModulePage {
-    required property var rawView
-    required property var rawSections
-    viewTemplate: Templates.bind(rawView)
-    sectionTemplates: rawSections.map(Templates.bind)
-})", QUrl());
-    auto taskSections = task.sectionTemplates();
-    for (auto &entry : taskSections)
-    {
-        auto section = entry.toMap();
-        if (section["planRole"] != QStringLiteral("consumer")) continue;
-        auto properties = section["properties"].toMap();
-        properties["accumMin"] = SimCardConfig::AccumSecMin;
-        properties["accumMax"] = SimCardConfig::AccumSecMax;
-        section["properties"] = properties;
-        entry = section;
-    }
+    // 实际任务官邸汇总后端运行日志和 QML 设置日志，公共页只接模块信号。
+    QQmlComponent hubComponent(&engine);
+    hubComponent.setData("import QtQml; QtObject { property var devices: [] }", QUrl());
+    std::unique_ptr<QObject> emptyHub(hubComponent.create());
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FixedTaskModule.qml")));
     QSignalSpy creationWarnings(&engine, &QQmlEngine::warnings);
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
-        {{"logSource", QVariant::fromValue(&task)}, {"rawView", task.viewTemplate().toVariantMap()},
-         {"rawSections", taskSections}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
+        {{"deviceHub", QVariant::fromValue(emptyHub.get())}}));
     check("task logging fixture creates every required section without QML warnings", creationWarnings.isEmpty());
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }
-    task.stop();
-    check("TaskBase signal reaches both task panels exactly once", textOf(panel.get()).count(QStringLiteral("没有在跑的任务")) == 1
-        && textOf(taskView.get()).count(QStringLiteral("没有在跑的任务")) == 1);
-    task.start({0.0}, 60.0, {});
-    check("task page validation logs through TaskBase", textOf(taskView.get()).endsWith(QStringLiteral("没有可选的云台")));
-    task.setProperty("save", true);
-    check("task settings use the same QML history", textOf(panel.get()).endsWith(QStringLiteral("保存数据到本地：已勾选"))
-        && textOf(taskView.get()).endsWith(QStringLiteral("保存数据到本地：已勾选")));
-    bool angleEdited = false;
-    // Repeater 的委托由视觉父项承载，不依赖 QObject 所有权树定位。
+    auto *ownedTask = taskView->findChild<TaskBase *>();
+    check("task module owns its runtime", ownedTask != nullptr);
+    if (!ownedTask) return;
+    ownedTask->stop();
+    check("TaskBase signal reaches its QML module panel exactly once",
+          textOf(taskView.get()).count(QStringLiteral("没有在跑的任务")) == 1);
+    bool started = true;
+    QMetaObject::invokeMethod(taskView.get(), "start", Q_RETURN_ARG(bool, started),
+        Q_ARG(QVariant, QVariant::fromValue(QList<double>{0.0})), Q_ARG(QVariant, QVariant(60.0)));
+    check("task page validation logs through its backend", !started
+          && textOf(taskView.get()).endsWith(QStringLiteral("没有可用的已登记云台")));
+    bool angleEdited = false, saveEdited = false;
     if (auto *taskPage = qobject_cast<QQuickItem *>(taskView.get()))
-        for (auto *child : visualItems<QQuickItem>(taskPage))
-            if (child->property("azimuths").isValid() && child->property("task").value<QObject *>() == &task)
+        for (auto *child : visualItems<QQuickItem>(taskPage)) {
+            if (child->property("azimuths").isValid() && child->property("task").value<QObject *>() == ownedTask)
                 angleEdited = QMetaObject::invokeMethod(child, "setElevation", Q_ARG(double, 42.0));
-    check("QML plan edits world elevation", angleEdited);
-    task.setProperty("settle", task.property("settle").toInt() + 1);
-    task.setProperty("accum", task.property("accum").toInt() + 1);
-    task.setProperty("saveDir", QUrl(QStringLiteral("https://example.invalid/")));
+            if (child->property("text") == QStringLiteral("保存数据到本地")
+                && child->metaObject()->indexOfSignal("committed(bool)") >= 0)
+                saveEdited = QMetaObject::invokeMethod(child, "committed", Q_ARG(bool, true));
+            if (child->property("label") == QStringLiteral("停稳等待（s）")
+                || child->property("label") == QStringLiteral("累积时间（s，各卡）"))
+                for (auto *field : visualItems<QQuickItem>(child))
+                    if (field->property("minimum").isValid() && field->property("value").isValid())
+                        QMetaObject::invokeMethod(field, "committed", Q_ARG(QVariant, QVariant(field->property("value").toInt() + 1)));
+        }
     const auto taskText = textOf(taskView.get());
-    check("angle timing and save path messages reach actual task page", taskText.contains(QStringLiteral("世界高度角：42.00°"))
-        && taskText.contains(QStringLiteral("停稳等待")) && taskText.contains(QStringLiteral("累积时间"))
-        && taskText.endsWith(QStringLiteral("选中的不是本机目录，保存目录未改")));
+    check("QML plan and setting logs reach the same module history", angleEdited && saveEdited
+          && taskText.contains(QStringLiteral("世界高度角：42.00°"))
+          && taskText.contains(QStringLiteral("保存数据到本地：已勾选"))
+          && taskText.contains(QStringLiteral("停稳等待")) && taskText.contains(QStringLiteral("累积时间")));
+    QPointer<TaskBase> ownedRuntime(ownedTask);
     taskView.reset();
     QCoreApplication::processEvents();
+    check("destroying task QML owner releases its own C++ runtime", ownedRuntime.isNull());
     task.stop();
-    check("destroying QML task page leaves its C++ task alive", textOf(panel.get()).endsWith(QStringLiteral("没有在跑的任务")));
+    check("destroying another task module does not affect an independent log source", textOf(panel.get()).endsWith(QStringLiteral("没有在跑的任务")));
     panel->setProperty("logSource", QVariant::fromValue(otherSource));
     check("changing log source clears previous page history", textOf(panel.get()).isEmpty());
     Q_EMIT taskSource->logMessage(QStringLiteral("old source"));

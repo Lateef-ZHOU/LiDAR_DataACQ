@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -22,22 +21,12 @@
 #include "Device/DAQ/DAQDevice.h"
 #include "Device/GMB/GMBDevice.h"
 
-// 任务族基：选择、保存、启停、日志和运行状态归这里；计划与协程由具体任务实现。
-// QML 直接使用本对象，不另持页面控制器或第二个任务对象。
+// 任务族基只管理设备登记、启动校验、协程及运行状态。
+// 可编辑设置由 QML 官邸持有，启动时一次传入；运行期间不回读界面。
 // 设备退出时同步收回协程并移出候选；任务末端析构首句 cancelRun()。
 class TaskBase : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool save READ save WRITE setSave NOTIFY saveChanged)
-    Q_PROPERTY(QUrl saveDir READ saveDirUrl WRITE setSaveDir NOTIFY saveDirChanged)
-    Q_PROPERTY(QString saveDirText READ saveDirText NOTIFY saveDirChanged)
-    Q_PROPERTY(int settle READ settle WRITE setSettle NOTIFY settleChanged)
-    Q_PROPERTY(int settleMin READ settleMin CONSTANT)
-    Q_PROPERTY(int settleMax READ settleMax CONSTANT)
-    Q_PROPERTY(int accum READ accum WRITE setAccum NOTIFY accumChanged)
-    Q_PROPERTY(QVariantList gimbals READ gimbals NOTIFY devicesChanged)
-    Q_PROPERTY(QVariantList cards READ cards NOTIFY devicesChanged)
-    Q_PROPERTY(QObject *gimbal READ gimbalObject NOTIFY devicesChanged)
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY runChanged)
     Q_PROPERTY(QString phaseText READ phaseText NOTIFY runChanged)
@@ -62,10 +51,9 @@ public:
     // 普通分区不带标记；不扩展通用 QmlTemplate，也不在 C++ 保存 QML 实例。
     [[nodiscard]] QVariantList sectionTemplates()
     {
-        const QVariantMap properties{{"task", QVariant::fromValue(static_cast<QObject *>(this))}};
-        const QmlTemplate selection{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")), properties};
-        const QmlTemplate save{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")), properties};
-        const QmlTemplate run{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")), properties};
+        const QmlTemplate selection{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")), {}};
+        const QmlTemplate save{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")), {}};
+        const QmlTemplate run{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")), {}};
         auto planSection = planTemplate().toVariantMap();
         planSection.insert(QStringLiteral("planRole"), QStringLiteral("provider"));
         auto runSection = run.toVariantMap();
@@ -73,45 +61,53 @@ public:
         return {selection.toVariantMap(), planSection, save.toVariantMap(), runSection};
     }
 
-    // 仅由设备 QML 官邸登记其内部业务对象，预览只取得该官邸的公开接口。
-    Q_INVOKABLE void addGimbal(QObject *object, QObject *facade)
+    // 创建参数只交默认值与边界，不保存表单的当前值。
+    [[nodiscard]] static QVariantMap settingsParameters()
     {
-        if (auto *gmb = dynamic_cast<GMBDeviceBase *>(object)) addGimbal(*gmb, facade);
+        return {{"settleMin", kSettleMin}, {"settleMax", kSettleMax}, {"settleDefault", kSettleMin},
+                {"accumDefault", 10}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}};
     }
-    Q_INVOKABLE void addCard(QObject *object)
+
+    // 仅设备官邸登记内部对象；启动按官邸身份解析，不使用界面列表下标。
+    Q_INVOKABLE bool addGimbal(QObject *object, QObject *facade)
     {
-        if (auto *card = dynamic_cast<DAQDeviceBase *>(object)) addCard(*card);
+        auto *gmb = dynamic_cast<GMBDeviceBase *>(object);
+        return gmb && addGimbal(*gmb, facade);
     }
-    void addGimbal(GMBDeviceBase &gmb, QObject *facade = nullptr)
+    Q_INVOKABLE bool addCard(QObject *object, QObject *facade)
     {
-        if (std::ranges::any_of(gimbals_, [&](const auto &row) { return &row.device.get() == &gmb; })) return;
+        auto *card = dynamic_cast<DAQDeviceBase *>(object);
+        return card && addCard(*card, facade);
+    }
+    bool addGimbal(GMBDeviceBase &gmb, QObject *facade)
+    {
+        if (!facade || std::ranges::any_of(gimbals_, [&](const auto &row) {
+            return &row.device.get() == &gmb || row.facade == facade;
+        })) return false;
         gimbals_.push_back({gmb, facade});
-        connect(&gmb.device(), &DeviceBase::retiring, this, [this, &gmb] {
+        connect(&gmb.device(), &DeviceBase::retiring, this, [this, &gmb, facade = QPointer<QObject>(facade)] {
             cancelRun();
-            const auto *selected = selectedGimbal();
             std::erase_if(gimbals_, [&](const auto &row) { return &row.device.get() == &gmb; });
-            gimbalIndex_ = gimbals_.empty() ? -1 : 0;
-            for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
-                if (&gimbals_[i].device.get() == selected) gimbalIndex_ = i;
-            Q_EMIT devicesChanged();
+            Q_EMIT deviceRemoved(facade.data());
             refreshRunState();
         });
-        if (gimbalIndex_ < 0) gimbalIndex_ = 0;
         connect(&gmb.device(), &DeviceBase::statusChanged, this, &TaskBase::refreshRunState, Qt::QueuedConnection);
-        Q_EMIT devicesChanged();
+        return true;
     }
-    void addCard(DAQDeviceBase &card)
+    bool addCard(DAQDeviceBase &card, QObject *facade)
     {
-        if (std::ranges::any_of(cards_, [&](const auto &row) { return &row.card.get() == &card; })) return;
-        cards_.push_back({card, false});
-        connect(&card.device(), &DeviceBase::retiring, this, [this, &card] {
+        if (!facade || std::ranges::any_of(cards_, [&](const auto &row) {
+            return &row.card.get() == &card || row.facade == facade;
+        })) return false;
+        cards_.push_back({card, facade});
+        connect(&card.device(), &DeviceBase::retiring, this, [this, &card, facade = QPointer<QObject>(facade)] {
             cancelRun();
             std::erase_if(cards_, [&](const auto &row) { return &row.card.get() == &card; });
-            Q_EMIT devicesChanged();
+            Q_EMIT deviceRemoved(facade.data());
             refreshRunState();
         });
         connect(&card.device(), &DeviceBase::statusChanged, this, &TaskBase::refreshRunState, Qt::QueuedConnection);
-        Q_EMIT devicesChanged();
+        return true;
     }
 
     // 初次进度在急启动协程落槽前发出，装槽期间也算运行中。
@@ -119,23 +115,47 @@ public:
     [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
 
 public Q_SLOTS:
-    bool start(QList<double> worldAzimuths, const double worldElevation, const QVariantMap &movement)
+    bool start(QObject *gimbal, const QList<QObject *> &cards, QList<double> worldAzimuths,
+               const double worldElevation, const int accumSec, const int settleSec,
+               const bool save, const QUrl &folder, const QVariantMap &movement)
     {
         if (running()) { Q_EMIT logMessage(QStringLiteral("任务正在进行中")); return false; }
-        auto *gmb = selectedGimbal();
-        if (!gmb) { Q_EMIT logMessage(QStringLiteral("没有可选的云台")); return false; }
+        const auto gimbalRow = std::ranges::find_if(gimbals_, [gimbal](const auto &row) {
+            return gimbal && row.facade == gimbal;
+        });
+        if (gimbalRow == gimbals_.end()) {
+            Q_EMIT logMessage(QStringLiteral("没有可用的已登记云台")); return false;
+        }
+        auto *gmb = &gimbalRow->device.get();
         const auto parameters = GMBMoveParameters::fromQml(movement);
         if (!parameters) { Q_EMIT logMessage(QStringLiteral("云台运动参数无效，任务未启动")); return false; }
         Cards picked;
         QStringList scope{gmb->device().displayName() + QStringLiteral(" · ") + gmb->device().subtitle()};
-        for (const auto &row : cards_)
-            if (row.picked)
-            {
-                picked.push_back(row.card);
-                const auto &device = row.card.get().device();
-                scope << device.displayName() + QStringLiteral(" · ") + device.subtitle();
+        for (auto *card : cards)
+        {
+            const auto row = std::ranges::find_if(cards_, [card](const auto &entry) {
+                return card && entry.facade == card;
+            });
+            if (row == cards_.end() || std::ranges::any_of(picked, [&](const auto &entry) {
+                return &entry.get() == &row->card.get();
+            })) {
+                Q_EMIT logMessage(QStringLiteral("采集卡未登记或重复选择，任务未启动")); return false;
             }
+            picked.push_back(row->card);
+            const auto &device = row->card.get().device();
+            scope << device.displayName() + QStringLiteral(" · ") + device.subtitle();
+        }
         if (picked.empty()) { Q_EMIT logMessage(QStringLiteral("至少选一张采集卡")); return false; }
+        if (settleSec < kSettleMin || settleSec > kSettleMax) {
+            Q_EMIT logMessage(QStringLiteral("停稳等待超出范围，任务未启动")); return false;
+        }
+        std::optional<QDir> saveRoot;
+        if (save) {
+            if (!folder.isValid() || !folder.isLocalFile() || folder.toLocalFile().isEmpty()) {
+                Q_EMIT logMessage(QStringLiteral("保存目录不是有效的本机目录，任务未启动")); return false;
+            }
+            saveRoot.emplace(folder.toLocalFile());
+        }
         if (worldAzimuths.size() != beamCount() || !std::isfinite(worldElevation)
             || !std::all_of(worldAzimuths.cbegin(), worldAzimuths.cend(), [](double az) { return std::isfinite(az); }))
         {
@@ -145,13 +165,12 @@ public Q_SLOTS:
         std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->device()};
         for (DAQDeviceBase &card : picked) devices.emplace_back(card.device());
         LockRequest request{displayName(), std::move(devices)};
-        const std::optional<QDir> saveRoot = save_ ? std::optional{saveDir_} : std::nullopt;
         delivered_ = 0;
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(worldAzimuths),
-                                      worldElevation, accum_, std::chrono::seconds(settle_), saveRoot, *parameters)));
+                                      worldElevation, accumSec, std::chrono::seconds(settleSec), std::move(saveRoot), *parameters)));
         starting_ = false;
         const bool acquired = coro_->locked();
         refreshRunState();
@@ -164,26 +183,10 @@ public Q_SLOTS:
         Q_EMIT logMessage(QStringLiteral("任务已停止"));
         refreshRunState();
     }
-    void pickGimbal(const int index)
-    {
-        if (index < 0 || index >= static_cast<int>(gimbals_.size()) || index == gimbalIndex_) return;
-        gimbalIndex_ = index;
-        Q_EMIT devicesChanged();
-    }
-    void setCardPicked(const int index, const bool picked)
-    {
-        if (index < 0 || index >= static_cast<int>(cards_.size()) || cards_[index].picked == picked) return;
-        cards_[index].picked = picked;
-        Q_EMIT devicesChanged();
-    }
 
 Q_SIGNALS:
     void logMessage(const QString &text) const;
-    void devicesChanged();
-    void saveChanged();
-    void saveDirChanged();
-    void settleChanged();
-    void accumChanged();
+    void deviceRemoved(QObject *facade);
     void runChanged();
 
 protected:
@@ -193,17 +196,6 @@ protected:
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
                           std::chrono::milliseconds, std::optional<QDir>, GMBMoveParameters) = 0;
 
-private:
-    [[nodiscard]] GMBDeviceBase *selectedGimbal() const
-    {
-        return gimbalIndex_ < 0 ? nullptr : &gimbals_[gimbalIndex_].device.get();
-    }
-    [[nodiscard]] QObject *gimbalObject() const
-    {
-        return gimbalIndex_ < 0 ? nullptr : gimbals_[gimbalIndex_].facade.data();
-    }
-
-protected:
     // 不发业务状态通知，不调用虚函数；末端析构在自己的成员拆除前调用。
     void cancelRun() noexcept { coro_.reset(); }
     [[nodiscard]] QDateTime beginSession() { return startedAt_ = QDateTime::currentDateTime(); }
@@ -247,63 +239,6 @@ private:
         if (!running()) { beam_ = -1; phase_ = Phase::Idle; delivered_ = 0; }
         Q_EMIT runChanged();
     }
-    [[nodiscard]] QVariantList gimbals() const
-    {
-        QVariantList list;
-        for (int i = 0; i < static_cast<int>(gimbals_.size()); ++i)
-        {
-            const auto &device = gimbals_[i].device.get().device();
-            list << QVariantMap{{"name", device.displayName()}, {"subtitle", device.subtitle()}, {"picked", i == gimbalIndex_}};
-        }
-        return list;
-    }
-    [[nodiscard]] QVariantList cards() const
-    {
-        QVariantList list;
-        for (const auto &row : cards_)
-        {
-            const auto &device = row.card.get().device();
-            list << QVariantMap{{"name", device.displayName()}, {"subtitle", device.subtitle()}, {"picked", row.picked}};
-        }
-        return list;
-    }
-    [[nodiscard]] bool save() const { return save_; }
-    void setSave(const bool value)
-    {
-        if (save_ == value) return;
-        save_ = value;
-        Q_EMIT saveChanged();
-        Q_EMIT logMessage(QStringLiteral("保存数据到本地：") + (value ? QStringLiteral("已勾选") : QStringLiteral("未勾选")));
-    }
-    [[nodiscard]] QUrl saveDirUrl() const { return QUrl::fromLocalFile(saveDir_.absolutePath()); }
-    [[nodiscard]] QString saveDirText() const { return QDir::toNativeSeparators(saveDir_.absolutePath()); }
-    void setSaveDir(const QUrl &folder)
-    {
-        if (!folder.isLocalFile()) { Q_EMIT logMessage(QStringLiteral("选中的不是本机目录，保存目录未改")); return; }
-        const QDir dir(folder.toLocalFile());
-        if (dir == saveDir_) return;
-        saveDir_ = dir;
-        Q_EMIT saveDirChanged();
-    }
-    [[nodiscard]] int settle() const { return settle_; }
-    [[nodiscard]] static int settleMin() { return 2; }
-    [[nodiscard]] static int settleMax() { return 600; }
-    void setSettle(int value)
-    {
-        value = std::clamp(value, settleMin(), settleMax());
-        if (value == settle_) return;
-        settle_ = value;
-        Q_EMIT settleChanged();
-        Q_EMIT logMessage(QStringLiteral("停稳等待：%1 s").arg(value));
-    }
-    [[nodiscard]] int accum() const { return accum_; }
-    void setAccum(int value)
-    {
-        if (value == accum_) return;
-        accum_ = value;
-        Q_EMIT accumChanged();
-        Q_EMIT logMessage(QStringLiteral("累积时间：%1 s").arg(value));
-    }
     [[nodiscard]] QString phaseText() const
     {
         if (!running()) return QStringLiteral("空闲");
@@ -331,14 +266,11 @@ private:
     }
     [[nodiscard]] int currentBeam() const { return running() ? beam_ : -1; }
 
-    struct CardRow { std::reference_wrapper<DAQDeviceBase> card; bool picked; };
+    static constexpr int kSettleMin = 2, kSettleMax = 600;
+    struct CardRow { std::reference_wrapper<DAQDeviceBase> card; QPointer<QObject> facade; };
     struct GimbalRow { std::reference_wrapper<GMBDeviceBase> device; QPointer<QObject> facade; };
     std::vector<GimbalRow> gimbals_;
     std::vector<CardRow> cards_;
-    int gimbalIndex_ = -1;
-    QDir saveDir_ = QDir::current();
-    bool save_ = false;
-    int settle_ = 2, accum_ = 10;
     int beam_ = -1, delivered_ = 0;
     Phase phase_ = Phase::Idle;
     QString scopeText_;

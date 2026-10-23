@@ -29,7 +29,7 @@ GMBModule {
     readonly property bool isLocked: internals.device.isLocked
     readonly property string status: internals.device.status
 
-    function enlist(task): void { task.addGimbal(internals.device, root) }
+    function enlist(task): bool { return task.addGimbal(internals.device, root) }
 
     readonly property bool slipRing: internals.device.slipRing
     function mounting() { return internals.device.mounting }

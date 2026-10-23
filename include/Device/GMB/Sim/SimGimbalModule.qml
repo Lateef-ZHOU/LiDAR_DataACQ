@@ -29,7 +29,7 @@ GMBModule {
             internals.device.close()
     }
 
-    function enlist(task): void { task.addGimbal(internals.device, root) }
+    function enlist(task): bool { return task.addGimbal(internals.device, root) }
 
     readonly property bool slipRing: internals.device.slipRing
     function mounting() { return internals.device.mounting }

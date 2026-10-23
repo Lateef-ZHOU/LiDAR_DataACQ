@@ -1,4 +1,4 @@
-// 任务族业务分区：时间设置与启停；从同一个计划对象读取世界角并组装启动参数。
+// 任务族业务分区：编辑官邸的时间设置，交同一个 plan 给官邸 start 组装快照。
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -6,10 +6,8 @@ import QtQuick.Layouts
 
 Section {
     id: root
-    required property var task
+    required property var settings
     required property var plan
-    required property int accumMin
-    required property int accumMax
     title: qsTr("运行控制")
 
     FieldRow {
@@ -17,9 +15,13 @@ Section {
         label: qsTr("停稳等待（s）")
         IntField {
             Layout.fillWidth: true
-            minimum: root.task.settleMin; maximum: root.task.settleMax
-            value: root.task.settle
-            onCommitted: function (v) { root.task.settle = v }
+            minimum: root.settings.settingsParameters.settleMin; maximum: root.settings.settingsParameters.settleMax
+            value: root.settings.settle
+            onCommitted: function (v) {
+                if (v === root.settings.settle) return
+                root.settings.settle = v
+                root.settings.logMessage(qsTr("停稳等待：%1 s").arg(v))
+            }
         }
     }
     FieldRow {
@@ -27,9 +29,13 @@ Section {
         label: qsTr("累积时间（s，各卡）")
         IntField {
             Layout.fillWidth: true
-            minimum: root.accumMin; maximum: root.accumMax
-            value: root.task.accum
-            onCommitted: function (v) { root.task.accum = v }
+            minimum: root.settings.accumMin; maximum: root.settings.accumMax
+            value: root.settings.accum
+            onCommitted: function (v) {
+                if (v === root.settings.accum) return
+                root.settings.accum = v
+                root.settings.logMessage(qsTr("累积时间：%1 s").arg(v))
+            }
         }
     }
 
@@ -47,10 +53,9 @@ Section {
         Button {
             Layout.fillWidth: true; text: qsTr("开始")
             enabled: !!root.plan
-            onClicked: root.task.start(root.plan.azimuths, root.plan.elevation,
-                                       root.task.gimbal ? root.task.gimbal.moveParameters() : {})
+            onClicked: root.settings.start(root.plan.azimuths, root.plan.elevation)
         }
-        Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: root.task.stop() }
+        Button { Layout.fillWidth: true; text: qsTr("停止"); onClicked: root.settings.stop() }
     }
 
     Label {

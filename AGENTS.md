@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 最新任务设置归属（2026-10-23 用户定）：设备选择、累积/停稳时间、保存开关与 URL 已移到 Fixed/Cycle/SnakeTaskModule；分区只编辑官邸，官邸 start 统一提交启动快照。TaskBase 仅保留设备身份登记、retiring 撤单、启动校验与协程/运行状态，旧表单成员和选择接口删除。QML 直接供预览所选云台；累积范围仍取全部登记卡交集，三个计划页、唯一 plan 和独立协程保持。运行中修改只影响下次启动。详情及验证见技术说明、维护操作。
+
 - 最新共享网口表单（2026-10-23 用户定）：铭辰、国实和国耀两规格各自在 QML 官邸持网卡下标、两端 IP/端口及可选 MAC，PcapCard 编辑同一份草稿，连接时显式传给 open，断开直接 close。C++ 只交固定创建参数，保留同表网卡枚举、输入校验与构参；删除 PcapNetworkCard、network/net_ 和连接/设置日志中转。非法输入先拒绝，不触碰当前连接；重复连接或自动重连间隙的拒收有明确日志，QML 成功只表示请求已提交。Handle 的已接受快照、自动重连及 PcapConn/ARP 状态不变；表单编辑不影响当前连接，显式再连接才采用新值。详情见技术说明与维护操作。
 
 - 最新虚拟云台速度归属（2026-10-23 用户定）：SimGimbalModule 独持两轴速度，控制区/连接区共用，范围、步距和默认值由 controlParameters 交入。open(panSpeed, tiltSpeed) 携初值，setSpeeds(panSpeed, tiltSpeed) 下发完整两轴限速；离线只改 QML，在线发送成功才接受设置，占用时拒改。连接通知到达时同步最新 QML 值，初次同步失败关闭该连接；Handle 首连先登记可发送连接再通知。删除设备速度缓存/属性/通知，GimbalMotion 保留工作线程运行限速。目标命令、任务和 Collector 链不变，共享网口按上条迁移。详情见技术说明与维护操作。
@@ -22,7 +24,7 @@
 
 - 最新命令入口（2026-10-23 用户定）：供 QML 主动调用的命令使用动作名，视强、虚拟云台和虚拟卡连接统一 open/close；末端同名槽显式调用父层，虚拟卡连接实现合入 open，换云台共用该入口。视强预置位/自检/回报模式/查询/点动及铭辰扫描入口均去掉 on 前缀。网口表单随后按上条直接调用 open/close，连接请求信号和中转删除。真正的回调、虚函数钩子、onConsume 和必要 Qt 槽适配保持。此类改名、接线与薄转发整理只需构建新程序后冒烟；详见维护操作。
 
-- 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 sendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。TaskBase 的任务设置本轮不动。
+- 最新单卡设置所有权（2026-10-23 用户定）：DAQModule.qml 独持累积时间、目录 url 和保存开关；DAQControl 只编辑该官邸状态。型号以 acquisitionParameters 交范围、初值及当前工作目录的初始 URL，不保存可编辑副本。startTest(accumSec, save, folder) 一次交入协程快照，C++ 仅在启用保存时校验本地 URL 并转 QDir；国耀 sendParams(accumSec) 显式接值。删除 DAQ 的 accum_/saveDir_、getter/setter/通知/属性及累积默认值构造参数，设置日志由 QML 发出。单卡停止统一为公开 cancelTest()，直接 reset 协程；删除 stopTest/onTestStop 和空闲判断，停止按钮日志归 QML，末端同名槽只用于 Qt 元对象接入。任务设置随后也按本页最新停点迁入各自 QML 官邸。
 
 - 最新 DAQ 接口与预析构收紧（2026-10-23 用户定）：只保留 PreDestruction 一条清理链，关停位置按线程访问和实际清理边界判断。七个末端不再重复关闭线程；DAQ 先 stopWorker，再 cancelTest 结束本层测试协程，最后接续 Device 关闭收包、统一发 retiring、撤运行槽和锁。虚拟卡先停自身主线程定时器，再接续 DAQ；各层本地清理完成后才调用父层。父层预析构仍在末端析构体内执行，早于角度缓存/报警状态等派生成员销毁；虚拟卡历史查询只在主线程，后台持输入快照。关闭函数私有且不逐级接续；DAQ 析构保留末端构造失败所需的 worker 关停。prepare/prepareAll、族级 accumMin/Max、connectConsumer 已删。范围由官邸 acquisitionParameters 交 QML，任务在 QML 取已登记卡范围交集；Collector 钳制实际值，国耀随 buildStart 发参数。单卡保存开关仅由 QML 持有，启动按值交协程；onConsume 在具体构造函数接 worker。详情见技术说明、协作约束与维护操作。
 
@@ -37,7 +39,7 @@
 
 - 最新公共页面（2026-10-21 用户定）：DevicePage/TaskPage 已合并为 UI/Workbench/WorkbenchPage.qml，旧文件删除。Workbench 的 Repeater 直接实例化 WorkbenchPage，pages 删除 page 地址并展开 props；每项保留 kind/name/subtitle、statusSource 与 viewTemplate、sectionTemplates、logSource、mainMinWidth、mainMargin；标签直接绑定设备/任务，删除 statuses、refresh 和额外 devices_ 名单，currentPage 仅由 QML 持有。设备只读 isOpen/isLocked/status 共用无参 statusChanged，无状态缓存，任务内部排队收尾保留。页面全部常驻，最小宽度直接交给页面栈并按既有规则汇总到窗口。内部业务模板和计划加载机制保持；设备主区保持 480/0，任务保持 560/12。Workbench 直接交已有 Handle 或任务日志源，公共页面不再接收 device/charts。无 provider 的主区直接创建，有 provider 时只借用唯一 plan 给主区和 consumer；保留两种角色，不扩展通用接线框架。三个计划页、独立协程、业务模板和页面常驻寿命保持。
 
-- 最新 UI 目录边界（2026-10-21 用户定）：公共基础控件/收缩分区归 `include/UI/Controls`，绘图库归 `include/UI/Chart`，创建描述归 `include/UI/QmlTemplate.h`。`UI/Workbench` 负责主窗口、WorkbenchPage 公共整页、Rail 侧栏和 LogSection 日志；官邸只交业务内容模板和日志信号，不引用侧栏或日志组件。WorkbenchPage 仅保留装配外壳；TaskBase 以 sectionTemplates() 统一提交设备选取、官邸计划、落盘、运行控制及顺序；对应业务 QML 在 Task，启动参数由运行分区组装。Task 专有 planRole 仅有 provider/consumer 两种标记，普通分区不标记，通用 QmlTemplate 不变。三个计划输入页、预览与独立协程保持。业务模板的资源地址、数据与生命周期不变，SoleOwner 保留。详情见协作约束、技术说明与维护操作。
+- 最新 UI 目录边界（2026-10-21 用户定）：公共基础控件/收缩分区归 `include/UI/Controls`，绘图库归 `include/UI/Chart`，创建描述归 `include/UI/QmlTemplate.h`。`UI/Workbench` 负责主窗口、WorkbenchPage 公共整页、Rail 侧栏和 LogSection 日志；官邸只交业务内容模板和日志信号，不引用侧栏或日志组件。WorkbenchPage 仅保留装配外壳；TaskBase 以 sectionTemplates() 统一提交设备选取、官邸计划、落盘、运行控制及顺序；对应业务 QML 在 Task，启动参数由任务 QML 官邸 start 组装。Task 专有 planRole 仅有 provider/consumer 两种标记，普通分区不标记，通用 QmlTemplate 不变。三个计划输入页、预览与独立协程保持。业务模板的资源地址、数据与生命周期不变，SoleOwner 保留。详情见协作约束、技术说明与维护操作。
 
 - 最新页面装配（2026-10-21 用户定）：绘图、设备分区与任务主区/计划区统一使用 QmlTemplate（source、properties）。官邸提供地址和完整固定创建参数，族层保持公共分区及顺序，Workbench/WorkbenchPage 原样装配。WorkbenchPage 按列表装配，只创建一次 provider，其实例作为同一个 plan 借给预览与 consumer；显示顺序不受依赖创建顺序影响，不读取计划字段、不回存 C++。三个公共模板旧入口已删，planTemplate 仅供族层调用；三个计划页及独立协程保持。删除三份 TaskView 和三份网口 Connection 薄壳；PcapCard 自带 Section，直接接官邸的 net，设备 net/netCard 旧读口已删。详情见技术说明、协作约束与维护操作。
 
@@ -49,7 +51,7 @@
 
 - 最新整理（2026-10-20 用户定）：安装标定与云台手动命令均由下层报告失败、最终 QML 调用处记录成功。世界角定位由 QML 用 mounting.gimbalAngles 换算后调用 bool issueGoTo，删除 goWorld/goGimbal 与定位链的 what；停止、扇扫、方向点动等共用发送路径也返回 bool。安装标定的 applyMounting/onApplyMounting 中转已删；变化通知用族基纯虚、官邸 Qt 信号 mountingChanged(const WorldModel &)，QML 直接消费完整姿态。三个 mount* 读口已收敛为 mounting 值属性；2026-10-21 按用户要求将 WorldModelQml 合入 GimbalModel.h，模型头直接依赖 Qt Qml，删除独立注册文件；删除通用 taskSettingChanged，速度变化不再触发计划预览。DAQ/GMB begin 直接 move 完成回调，删除手写转参 lambda。详见技术说明“面板日志”及维护操作。
 
-- 最新任务整理（2026-10-20 用户定）：Task 已改为 TaskBase → FixedTask / CycleTask / SnakeTask 两层。族基负责设备选取、保存、启停、唯一协程持有者、进度与 logMessage；三个官邸的 QML 持世界角输入/预览，C++ 各有独立 run 协程。BeamPlan/RunPlan 已删除；协程按输入顺序生成云台 Collector，等待器经 begin 验型启动，结果仍返回 Collector 供读取实测角和生成 DAQ 上下文，不合并生成/提交或新增 goWorld 工厂重载。设备验锁仅 lockMatches/canEngage 两级；DAQ/GMB 的原型工厂统一叫 collectorFor，等待器仍经 begin 分开提交。旧 AcqTask、TaskShape 和 C++ TaskPage 已删除，Workbench 只装配；任务页直接监听任务自身日志。具体任务析构首句取消协程，先于派生状态及设备拆除。准确接口、快照及验证见技术说明与 tests/device-lifecycle/。
+- 最新任务整理（2026-10-20 用户定）：Task 已改为 TaskBase → FixedTask / CycleTask / SnakeTask 两层。C++ 族基负责设备登记、启动校验、启停、唯一协程持有者、进度与 logMessage；设备选择和保存草稿归 QML 官邸；三个官邸的 QML 持世界角输入/预览，C++ 各有独立 run 协程。BeamPlan/RunPlan 已删除；协程按输入顺序生成云台 Collector，等待器经 begin 验型启动，结果仍返回 Collector 供读取实测角和生成 DAQ 上下文，不合并生成/提交或新增 goWorld 工厂重载。设备验锁仅 lockMatches/canEngage 两级；DAQ/GMB 的原型工厂统一叫 collectorFor，等待器仍经 begin 分开提交。旧 AcqTask、TaskShape 和 C++ TaskPage 已删除，Workbench 只装配；任务页直接监听任务自身日志。具体任务析构首句取消协程，先于派生状态及设备拆除。准确接口、快照及验证见技术说明与 tests/device-lifecycle/。
 - 最新页面拆分（2026-10-20 用户定，目录按 10-21 边界更新）：单轴采集、环形四轴、蛇形四轴三个常驻任务页各持具体任务，设置、状态与日志独立；公共外壳 WorkbenchPage 归 UI/Workbench，计划预览和罗盘留在 Task，官邸向工作台交主区与计划区 QML；计划输入页分别放入 Fixed、Cycle、Snake，环形与蛇形各自维护，不抽取共享四束页面。停稳等待、累积时间及设置生效提示直接放在公共运行控制区，TaskTimingFields 已删除；原 SaveSection 已删除；按 10-21 业务边界，落盘现由 Task/TaskSaveSection.qml 提供，时间设置与启停归 Task/TaskRunSection.qml，均不写入顶层公共页面。顶部设备左对齐、任务右对齐，两端组名保持；全部标签取最大自然宽度等宽排列。设备官邸各提供主名称、副名称，名单与身份提示统一组合，国实副名称补全 UDP · HOM|CDL。蛇形先采 0，再循环 1→2→3→2→1→0，在 3/0 后同步并更新会话；锁、取消、消费链保持。
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，三个固定编排的任务对象；详见技术说明。
 - 最近完成：Collector 解析前移，Collector/worker/绘图/落盘统一 double（Handle 仍传字节）；退出按现状保留依赖安全约束。下述记录按主题保留完成依据，未完成事项以待办导航为准。
@@ -60,7 +62,7 @@
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移及功率谱统一 double 均已完成，见下述阶段与[待办完成记录](docs/maintenance/backlog.md)。
 - 生命周期入口（2026-10-20 用户定，关停顺序按上方 2026-10-23 停点）：末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先停止并等待实际访问源，再清理其依赖。预析构状态位及业务门禁已删。DeviceLifecycleLayer / FinalDevice 在类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚；QML 所有权及 retiring 撤借用取代旧 Hub 的成员顺序依赖。验证见 tests/device-lifecycle/；退出排空和保存等待保持现状。
 
-- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务页直接监听 TaskBase 的 `logMessage`，设置日志也使用该信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
+- 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务官邸转交 TaskBase 的 `logMessage`，设置日志直接由 QML 官邸发出，公共页监听官邸信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
 - 最新完成（2026-10-18 用户定）：**类型化 Collector 与自动消费链已接通**。DAQ/GMB 仅在 `begin()` 族入口验型，内部启动、重试及 DAQ worker 均保持具体 Collector；国耀两规格为不同模板类型，三种云台也各有类型。const makeSelf 精确返回自身类型并保留不可变上下文。DAQ 开采前写入朝向/保存/会话/sync，主线程收到完成消息先发具体 `onConsume` 排队给 worker，再交结果给协程；旧 consume、任务 deliver 与单卡回送已删。看门狗按 State 身份停表，旧完成消息不影响新尝试；已完成卡不因整组失败或普通任务取消而丢失，未完成/被重试替换的尝试不消费。GMB 仍由 onStream 连续画图，无处理器。随后已完成下述 Collector 解析前移及 double 落盘。
 

@@ -25,7 +25,7 @@
 
 QML 设备继承链为 `ModulePage → DeviceModule → GMBModule/DAQModule → 型号 Module`。DeviceModule 统一连接区、控制区列表、日志和设备布局；GMBModule 组织公共定位及型号控制，DAQModule 组织采集控制。DAQControl 共用累积、保存、启停，虚拟卡扩展探测器/环境内容，国耀保留参数下发按钮。末端决定具体图窗、连接和型号控制，内部 id 对象以只读具体型号属性拥有唯一 C++ 后端；根属性不借出后端。工厂返回精确指针，并以 concept 约束 DeviceBase、设备族与 final；Hub 名单限定 GMBModule、DAQModule、DeviceModule。后端登记为不可直接创建的 QML 类型，构造显式接收父对象，由末端创建并拥有。
 
-C++ 设备不再提供 UI 地址或 chartTemplate/sectionTemplates；chartParameters() 只交固定图表规格，三个云台的 positioningParameters() 只交型号行程，网口 network 只接内部连接组件。QML 官邸选择资源地址并封装参数，继承的 ModulePage 装配；窗口只摆现成页面。任务仍由其 C++ 模板经内部闭包交公共页，provider/consumer 规则不变。状态直接绑定；模块转发 Handle/Task 日志一次，时间和最近 50 条历史仅归 LogSection。id 与公开接口是源码边界，不宣称阻止 QObject 反射。
+C++ 设备不再提供 UI 地址或 chartTemplate/sectionTemplates；chartParameters() 只交固定图表规格，三个云台的 positioningParameters() 只交型号行程，网口 connectionParameters 只交连接表单的固定创建参数。QML 官邸选择资源地址并封装参数，继承的 ModulePage 装配；窗口只摆现成页面。任务仍由其 C++ 模板经内部闭包交公共页，provider/consumer 规则不变。状态直接绑定；模块转发 Handle/Task 日志一次，时间和最近 50 条历史仅归 LogSection。id 与公开接口是源码边界，不宣称阻止 QObject 反射。
 
 Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类实际是 DeviceBase。具体型号在 Q_MOC_RUN 分支向 moc 明确该基类；普通编译仍继承完整 GMB/DAQ 模板链，避免工具把模板名当作不存在的 QML 类型。验证检查真实元对象父类、精确型号接入和跨族拒收，不关闭类型检查。
 
@@ -44,7 +44,7 @@ TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, til
 
 ### 任务页与任务对象
 
-2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备选择、保存设置、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自提供保存世界角输入的 QML 页面、实现一个独立 run 协程，通过 viewTemplate() 交出主区；planTemplate() 作为内部扩展口供族层组装完整 sectionTemplates() 列表。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。三个任务 QML 入口分别拥有具体任务，Workbench 只接模块页面。
+2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备身份登记、启动校验、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自提供保存世界角输入的 QML 页面、实现一个独立 run 协程，通过 viewTemplate() 交出主区；planTemplate() 作为内部扩展口供族层组装完整 sectionTemplates() 列表。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。三个任务 QML 入口分别拥有具体任务，Workbench 只接模块页面。
 
 任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 监听设备状态并排队确认协程已结束；CollectionTab 直接绑定任务 running，Workbench 不生成或转发标签状态。QML 所有者销毁时释放业务子对象，设备 retiring 同步撤销借用，不依赖兄弟模块销毁顺序；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
 
@@ -52,7 +52,12 @@ TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, til
 
 2026-10-23 页面装配：七设备和三任务自身就是继承 ModulePage 的页面。窗口 Repeater 只创建容器，把已有模块设为可视子项，不创建第二份页面或外层 Loader；QObject 所有者仍为原声明者。pages 只存模块，currentPage 仅归窗口，标签绑定模块状态，页面全部常驻。设备主区 480/0、任务 560/12、侧栏 400、分隔线 1 与最小宽度汇总保持。主区和运行区共用唯一 plan，TaskBase 状态及排队收尾不变。
 
-Task 目录持有业务计划视图和 BeamCompassItem；任务 QML 继承 UI/Page/ModulePage，复用公共侧栏和日志。TaskBase.sectionTemplates() 按设备选取、官邸计划、落盘、运行控制的顺序提交全部分区；公共业务分别在 TaskSelectionSection.qml、TaskSaveSection.qml、TaskRunSection.qml，完整包含输入与动作。旧 selectionTemplate/saveTemplate/runTemplate 已删，顶层不再分别接收这些分区。ModulePage 不定义业务控件、固定分区位置或读取任务字段。保存开关、目录、设备选取和时间设置仍由 TaskBase 持有；TaskRunSection 在点击开始时读取当前计划的世界角列表与高度角，调用 TaskBase.start，后者按既有规则合并设备、锁、时间和目录形成运行快照。停止也由运行分区调用任务。旧 SaveSection 与 TaskTimingFields 不恢复，波束计划页只负责具体任务的波束参数。
+Task 目录持有业务计划视图和 BeamCompassItem；任务 QML 继承 UI/Page/ModulePage，复用公共侧栏和日志。TaskBase.sectionTemplates() 按设备选取、官邸计划、落盘、运行控制的顺序提交全部分区；公共业务分别在 TaskSelectionSection.qml、TaskSaveSection.qml、TaskRunSection.qml，完整包含输入与动作。旧 selectionTemplate/saveTemplate/runTemplate 已删，顶层不再分别接收这些分区。ModulePage 不定义业务控件、固定分区位置或读取任务字段。保存开关、目录 URL、所选云台/采集卡、停稳等待与累积秒数由各自 Fixed/Cycle/SnakeTaskModule 持有。分区通过 settings 编辑所属官邸；TaskRunSection 读取唯一 plan 的世界角并调用官邸 start，由该入口统一组装启动快照。预览通过 settings.gimbal 使用所选 QML 官邸的公开接口，不再从 C++ 回读选择。停止也经官邸调用后端。旧 SaveSection 与 TaskTimingFields 不恢复，波束计划页只负责具体任务的波束参数。
+
+2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、provider/consumer 唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
+
+启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待仍是 GMBCollector 到位后的连续驻留，允许 2–600 秒；未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 settingsParameters 随 describe 按值交入，不成为后端可编辑状态。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。设备 statusChanged 的排队收尾、锁释放、普通取消保留已完成帧均保持。
+
 
 三个官邸的 viewTemplate() 直接指定 TaskPlanView.qml，并传入 task 与各自的 pathStyle，不再保留三份 TaskView 薄壳。Task 分区保留 QmlTemplate 的 source/properties，再仅为计划页增加 planRole=provider、运行分区增加 planRole=consumer，普通分区不带标记。分区列表在页面创建时一次交入，ModulePage 用一个 Repeater 保持列表顺序，provider 的唯一实例即 plan；consumer 仅在 plan 就绪后创建，预览借用同一对象。已有 source 的 Loader 不重建，依赖创建顺序不会改变显示位置。计划模板工厂仅在 TaskBase protected 契约和官邸 private 实现中可见。ModulePage 不索引计划字段、不缓存第二份参数，C++ 不保存此 QML 对象；页面销毁释放其拥有的全部组件。计划输入页分别为 Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml。2026-10-20 用户定：环形与蛇形的波束页面即使当前相同，也各自维护一份，不为此增加共享 FourBeamTaskPlan 层。世界方位角列表与共同高度角只在各自 Plan.qml 中保存；TaskPlanView.qml 根据输入和所选云台重新生成计划表，监听安装标定通知。TaskBase.gimbal 借出所选云台 QML 入口；预览使用 mounting().gimbalAngles() 换算，再调用 withinTravel 标记可达性；预览不生成 Collector。BeamPlan 和 RunPlan 已删除。罗盘 PathStyle 只决定画法，不能驱动采集。任务页常驻，切页不重建设置或影响运行；beamCount 为各具体类型的只读规格，不提供 shape 选择。
 
@@ -66,7 +71,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 DAQDeviceBase 不再提供 prepare、accumMin 或 accumMax；具体官邸生成 acquisitionParameters 值，DAQControl 创建时接收，任务 QML 对已登记各卡取范围交集。界面约束不代替协议约束：国实、国耀、虚拟 Collector 在构造时将累积时间钳入型号范围，makeSelf 保留实际值。国实只用于看门狗，固定双包不变；国耀 buildStart 返回 AA 01 和大端 uint16 秒数，与手动下发共用编码。每次 begin 发参是软件路径变更，实卡重复设置的效果和首帧参数生效时刻仍待接机确认，不声称参数设置会重启一帧。
 
-DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 编辑官邸的同一份状态；控件不另存，C++ 也不缓存。型号 acquisitionParameters 仅交范围、默认累积值和当前工作目录的初始 URL，原默认目录不变。开始按钮调用 startTest(accumSec, save, folder)，后端在启用保存时校验非空本地 URL、转换 QDir，然后把累积秒数及可选目录按值交入协程；后续编辑只影响下一次启动。界面直接显示文件 URL，不拆解百分号编码，旧 saveDirText 与所有设置属性/写口/通知已删。国耀手动下发同样显式接收 sendParams(accumSec)，仍由协议层钳制并编码。设置变更日志由 QML 官邸发出，启动失败由实际检查层记录。单卡停止只保留公开 cancelTest()，函数体直接 testCoro_.reset()；空槽、已结束及运行中协程都走同一入口，不增加状态判断。QML 停止按钮调用 cancelTest 并记录操作日志，预析构使用同一取消逻辑；末端仅通过同名槽接入 Qt 元对象，旧 stopTest/onTestStop 删除。TaskBase 的任务设置保持现状。onConsume 仍在具体构造函数直接接 worker。
+DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 编辑官邸的同一份状态；控件不另存，C++ 也不缓存。型号 acquisitionParameters 仅交范围、默认累积值和当前工作目录的初始 URL，原默认目录不变。开始按钮调用 startTest(accumSec, save, folder)，后端在启用保存时校验非空本地 URL、转换 QDir，然后把累积秒数及可选目录按值交入协程；后续编辑只影响下一次启动。界面直接显示文件 URL，不拆解百分号编码，旧 saveDirText 与所有设置属性/写口/通知已删。国耀手动下发同样显式接收 sendParams(accumSec)，仍由协议层钳制并编码。设置变更日志由 QML 官邸发出，启动失败由实际检查层记录。单卡停止只保留公开 cancelTest()，函数体直接 testCoro_.reset()；空槽、已结束及运行中协程都走同一入口，不增加状态判断。QML 停止按钮调用 cancelTest 并记录操作日志，预析构使用同一取消逻辑；末端仅通过同名槽接入 Qt 元对象，旧 stopTest/onTestStop 删除。任务设置也已迁入各自 QML 官邸，见前述启动边界。onConsume 仍在具体构造函数直接接 worker。
 
 ### 一束数据怎样通过程序
 
@@ -83,7 +88,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 | `Device<Handle, Collector>` | 当前运行槽位、锁校验、看门狗、结果交付 | 谱算法、任务循环 |
 | `GMBDevice` / `DAQDevice` | 对外设备族接口、begin 验型、设置与 GUI 数据出口；DAQ 管理 worker 并触发 onConsume | 跨设备任务编排、拥有 QML 图表 |
 | `DeviceCoro` | 一组设备占用、异步等待与协程帧寿命 | 业务波束计划 |
-| `TaskBase` | 设备选取、保存设置、启停、协程持有、进度和日志 | 具体波束遍历规则 |
+| `TaskBase` | 设备身份登记、启动校验、启停、协程持有、进度和运行日志 | 具体波束遍历规则 |
 | `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。

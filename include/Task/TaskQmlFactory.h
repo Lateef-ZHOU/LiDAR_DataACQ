@@ -21,6 +21,7 @@ public:
         auto *task = qobject_cast<TaskBase *>(object);
         if (!task) return {};
         return {{"name", task->displayName()}, {"subtitle", task->subtitle()},
+                {"settings", TaskBase::settingsParameters()},
                 {"view", task->viewTemplate().toVariantMap()}, {"sections", task->sectionTemplates()}};
     }
 private:

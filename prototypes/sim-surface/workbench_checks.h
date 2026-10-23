@@ -21,10 +21,26 @@
 #include <limits>
 #include <utility>
 
+inline QList<QObject *> taskModules(QObject *module, const char *property)
+{
+    const QQmlListReference list(module, property);
+    QList<QObject *> result;
+    for (qsizetype i = 0; i < list.count(); ++i) result << list.at(i);
+    return result;
+}
+
+inline bool selectTaskCards(QObject *module, const QList<QObject *> &cards)
+{
+    QQmlListReference list(module, "pickedCards");
+    if (!list.clear()) return false;
+    for (auto *card : cards) if (!list.append(card)) return false;
+    return true;
+}
+
 // 用实际业务组件的测试派生件计数，验证 provider 排在 consumer 后时也只创建一份计划。
 // 计数属性只在临时测试 QML 中，生产组件不增加诊断接口。
 template<class Check>
-void checkTaskSectionOrder(TaskBase &task, QQmlEngine &engine, QQuickWindow &window, const QDir &output, Check check)
+void checkTaskSectionOrder(TaskBase &task, QObject *settings, QQmlEngine &engine, QQuickWindow &window, const QDir &output, Check check)
 {
     QQmlComponent counterComponent(&engine);
     counterComponent.setData(R"(import QtQml
@@ -52,6 +68,12 @@ QtObject {
     {
         auto section = entry.toMap();
         const auto role = section["planRole"].toString();
+        if (role != "provider") {
+            auto properties = section["properties"].toMap();
+            properties["settings"] = QVariant::fromValue(settings);
+            section["properties"] = properties;
+            entry = section;
+        }
         if (role.isEmpty()) continue;
         const auto type = QFileInfo(section["source"].toUrl().path()).baseName();
         const auto body = role == "provider"
@@ -68,10 +90,6 @@ QtObject {
         section["source"] = QUrl::fromLocalFile(file.fileName());
         auto properties = section["properties"].toMap();
         properties["counters"] = QVariant::fromValue(counters.get());
-        if (role == "consumer") {
-            properties["accumMin"] = SimCardConfig::AccumSecMin;
-            properties["accumMax"] = SimCardConfig::AccumSecMax;
-        }
         section["properties"] = properties;
         entry = section;
     }
@@ -89,6 +107,7 @@ TaskPlanView {
     viewFile.close();
     viewTemplate["source"] = QUrl::fromLocalFile(viewFile.fileName());
     auto viewProperties = viewTemplate["properties"].toMap();
+    viewProperties["settings"] = QVariant::fromValue(settings);
     viewProperties["counters"] = QVariant::fromValue(counters.get());
     viewTemplate["properties"] = viewProperties;
     QQmlComponent pageComponent(&engine);
@@ -114,7 +133,7 @@ ModulePage {
     QPointer<QQuickItem> plan, run, preview;
     QList<QQuickItem *> ordered;
     for (auto *item : visualItems<QQuickItem>(root))
-        if (item->property("task").value<QObject *>() == &task)
+        if (item->property("task").value<QObject *>() == &task || item->property("settings").value<QObject *>() == settings)
         {
             if (item->property("azimuths").isValid()) plan = item;
             if (item->property("preview").isValid()) preview = item;
@@ -309,7 +328,7 @@ Item {
             auto *history = gimbalModule->findChild<AngleChartItem *>();
             return gimbal->isOpen() && card->isOpen() && history && !history->worldHistory(now, now).empty();
         });
-        task->setCardPicked(0, true);
+        check("typed QML task selection accepts its registered card", selectTaskCards(taskModule, {cardModule}));
         bool started = false;
         const bool invoked = ready && QMetaObject::invokeMethod(taskModule, "start", Q_RETURN_ARG(bool, started),
             Q_ARG(QVariant, QVariant::fromValue(QList<double>{17.0})), Q_ARG(QVariant, QVariant(60.0)));
@@ -319,14 +338,14 @@ Item {
         {
             delete gimbalModule;
             check("deleting QML gimbal owner destroys backend and cancels borrowing task", !gimbal && !task->running()
-                  && task->property("gimbals").toList().isEmpty());
+                  && taskModules(taskModule, "gimbals").isEmpty());
             check("surviving virtual-card module releases its deleted mount", !card->isOpen() && card->mountOptions().isEmpty());
         }
         else
         {
             delete cardModule;
             check("deleting QML card owner destroys backend and releases task locks", !card && !task->running()
-                  && !gimbal->isLocked() && task->property("cards").toList().isEmpty());
+                  && !gimbal->isLocked() && taskModules(taskModule, "cards").isEmpty());
         }
         root.reset();
         check("destroying QML ownership tree leaves no task or device backend", !task && !gimbal && !card);
@@ -631,6 +650,23 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
         check("task backend is owned by its QML entry", tasks[i]->parent() == modules[7 + i]);
+        for (const char *property : {"gimbal", "gimbals", "cards", "save", "saveDir", "saveDirText", "settle", "settleMin", "settleMax", "accum"})
+            check("task backend has no editable form or selection readback property",
+                  tasks[i]->metaObject()->indexOfProperty(property) < 0);
+        check("task QML module owns the documented initial settings",
+              modules[7 + i]->property("accum").toInt() == 10 && modules[7 + i]->property("settle").toInt() == 2
+              && !modules[7 + i]->property("save").toBool()
+              && modules[7 + i]->property("saveDir").toUrl() == QUrl::fromLocalFile(QDir::currentPath()));
+        int lower = 1, upper = std::numeric_limits<int>::max();
+        for (auto *card : taskModules(modules[7 + i], "cards")) {
+            const auto limits = card->property("acquisitionParameters").toMap();
+            lower = std::max(lower, limits["accumMin"].toInt());
+            upper = std::min(upper, limits["accumMax"].toInt());
+        }
+        check("empty selection still uses every registered card's accumulation intersection",
+              taskModules(modules[7 + i], "pickedCards").isEmpty()
+              && modules[7 + i]->property("accumMin").toInt() == lower
+              && modules[7 + i]->property("accumMax").toInt() == upper);
         check("task family supplies complete business templates to the assembly page",
               row["sectionTemplates"].toList().size() == tasks[i]->sectionTemplates().size()
               && row.contains("logSource") && row.contains("viewTemplate"));
@@ -644,8 +680,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               }) == 1);
         check("task templates borrow only their task without caching a QML plan",
               std::all_of(sections.cbegin(), sections.cend(), [&](const auto &section) {
-                  return section.toMap()["properties"].toMap()
-                      == QVariantMap{{"task", QVariant::fromValue(static_cast<QObject *>(tasks[i]))}};
+                  return section.toMap()["properties"].toMap() == (section.toMap()["planRole"] == "provider"
+                      ? QVariantMap{{"task", QVariant::fromValue(static_cast<QObject *>(tasks[i]))}} : QVariantMap{});
               }));
         const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
         check("task kind is constant and old selector API is absent", property.isConstant() && !property.isWritable()
@@ -657,7 +693,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     std::array<QQuickItem *, 3> plans{}, previews{}, selections{}, saves{}, runs{};
     for (auto *item : visualItems<QQuickItem>(window.contentItem()))
         for (int i = 0; i < 3; ++i)
-            if (item->property("task").value<QObject *>() == tasks[i])
+            if (item->property("task").value<QObject *>() == tasks[i]
+                || item->property("settings").value<QObject *>() == modules[7 + i])
             {
                 if (item->property("azimuths").isValid()) plans[i] = item;
                 if (item->property("preview").isValid()) previews[i] = item;
@@ -678,7 +715,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("task input belongs to its page engine", pageEngine != nullptr);
     if (pageEngine)
     {
-        checkTaskSectionOrder(*tasks[0], *pageEngine, window, output, check);
+        checkTaskSectionOrder(*tasks[0], modules[7], *pageEngine, window, output, check);
         checkModuleOwnership(*pageEngine, check);
     }
     const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
@@ -702,14 +739,14 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                 && item->metaObject()->indexOfSignal("toggled()") >= 0)
             {
                 item->setProperty("checked", true);
-                return QMetaObject::invokeMethod(item, "toggled");
+                return QMetaObject::invokeMethod(item, item->property("selected").isValid() ? "clicked" : "toggled");
             }
         return false;
     };
     check("family selector writes the chosen gimbal and card through actual QML controls",
           toggleDevice(QStringLiteral("虚拟云台")) && toggleDevice(QStringLiteral("虚拟采集卡"))
-          && tasks[0]->property("gimbals").toList()[2].toMap()["picked"].toBool()
-          && tasks[0]->property("cards").toList()[3].toMap()["picked"].toBool());
+          && modules[7]->property("gimbal").value<QObject *>() == modules[2]
+          && taskModules(modules[7], "pickedCards").contains(modules[6]));
     QMetaObject::invokeMethod(plans[0], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 17.0));
     QQuickItem *saveToggle = nullptr, *savePath = nullptr;
     for (auto *item : visualItems<QQuickItem>(saves[0]))
@@ -721,7 +758,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("family save controls update task settings with the original URL type", saveToggle && savePath
           && QMetaObject::invokeMethod(saveToggle, "committed", Q_ARG(bool, true))
           && QMetaObject::invokeMethod(savePath, "committed", Q_ARG(QUrl, saveUrl))
-          && tasks[0]->property("save").toBool() && tasks[0]->property("saveDir").toUrl() == saveUrl);
+          && modules[7]->property("save").toBool() && modules[7]->property("saveDir").toUrl() == saveUrl);
     for (const auto &[label, property] : std::array<std::pair<QString, const char *>, 2>{{
              {QStringLiteral("停稳等待（s）"), "settle"}, {QStringLiteral("累积时间（s，各卡）"), "accum"}}})
     {
@@ -730,21 +767,21 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             if (row->property("label") == label)
                 for (auto *field : visualItems<QQuickItem>(row))
                     if (field->property("minimum").isValid() && field->property("value").isValid()) editor = field;
-        const auto before = tasks[0]->property(property).toInt();
+        const auto before = modules[7]->property(property).toInt();
         check("family timing editor writes its owning task and keeps other pages independent", editor
               && QMetaObject::invokeMethod(editor, "committed", Q_ARG(QVariant, QVariant(before + 1)))
-              && tasks[0]->property(property).toInt() == before + 1
-              && tasks[1]->property(property).toInt() == before && tasks[2]->property(property).toInt() == before);
-        tasks[0]->setProperty(property, before);
+              && modules[7]->property(property).toInt() == before + 1
+              && modules[8]->property(property).toInt() == before && modules[9]->property(property).toInt() == before);
+        modules[7]->setProperty(property, before);
         check("family timing editor follows restored task values", editor && editor->property("value").toInt() == before);
     }
     check("task selections and settings stay independent",
-          !tasks[1]->property("cards").toList()[3].toMap()["picked"].toBool()
-          && tasks[1]->property("gimbals").toList()[0].toMap()["picked"].toBool()
-          && anglesOf(plans[1])[0] == 0.0 && !tasks[1]->property("save").toBool()
-          && !tasks[2]->property("save").toBool());
+          !taskModules(modules[8], "pickedCards").contains(modules[6])
+          && modules[8]->property("gimbal").value<QObject *>() == modules[0]
+          && anglesOf(plans[1])[0] == 0.0 && !modules[8]->property("save").toBool()
+          && !modules[9]->property("save").toBool());
     auto *gimbal = modules[2]->findChild<SimGimbalDevice *>(QString(), Qt::FindDirectChildrenOnly);
-    check("QML preview receives the gimbal module, not its C++ backend", gimbal && tasks[0]->property("gimbal").value<QObject *>() == modules[2]);
+    check("QML preview receives the gimbal module, not its C++ backend", gimbal && modules[7]->property("gimbal").value<QObject *>() == modules[2]);
     if (gimbal)
     {
         QSignalSpy refreshes(previews[0], SIGNAL(previewChanged()));
@@ -772,8 +809,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, -1.0));
     for (int index = 0; index < 3; ++index)
     {
-        tasks[0]->pickGimbal(index);
-        auto *selected = tasks[0]->property("gimbal").value<QObject *>();
+        modules[7]->setProperty("gimbal", QVariant::fromValue(modules[index]));
+        auto *selected = modules[7]->property("gimbal").value<QObject *>();
         const bool expected = selected == modules[1];
         const auto preview = previewOf(0);
         check("offline task preview uses each selected model's travel rule",
@@ -789,12 +826,19 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("QML preview preserves input order without sorting", previewOf(1)["rows"].toList()[0].toMap()["worldAz"] == QStringLiteral("270.00°")
           && previewOf(1)["order"].toList() == QVariantList({0, 1, 2, 3}));
     QMetaObject::invokeMethod(plans[1], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 0.0));
-    const auto cards = tasks[0]->property("cards").toList();
+    const auto namesOf = [](QObject *module, const char *property) {
+        QVariantList result;
+        for (auto *device : taskModules(module, property)) {
+            if (device) result << QVariantMap{{"name", device->property("name")}, {"subtitle", device->property("subtitle")}};
+        }
+        return result;
+    };
+    const auto cards = namesOf(modules[7], "cards");
     check("same-name LidarQ cards retain distinct specification labels",
           cards[1].toMap()["name"] == cards[2].toMap()["name"]
           && cards[1].toMap()["subtitle"].toString().contains(QStringLiteral("450×200"))
           && cards[2].toMap()["subtitle"].toString().contains(QStringLiteral("640×128")));
-    const auto gimbals = tasks[0]->property("gimbals").toList();
+    const auto gimbals = namesOf(modules[7], "gimbals");
     const auto deviceOptions = gimbals + cards;
     for (int i = 0; i < deviceOptions.size(); ++i)
     {
@@ -934,8 +978,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     window.setProperty("currentPage", 7);
     check("returning to task preserves page settings", anglesOf(plans[0])[0] == 17.0
-          && tasks[0]->property("cards").toList()[3].toMap()["picked"].toBool()
-          && tasks[0]->property("save").toBool());
+          && taskModules(modules[7], "pickedCards").contains(modules[6])
+          && modules[7]->property("save").toBool());
     if (gimbal && sim)
     {
         QSignalSpy unrelatedDot(dots[0], SIGNAL(colorChanged()));
@@ -954,9 +998,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }));
         for (int i = 0; i < 3; ++i)
         {
-            tasks[i]->pickGimbal(2);
-            tasks[i]->setCardPicked(3, true);
-            tasks[i]->setProperty("save", false);
+            modules[7 + i]->setProperty("gimbal", QVariant::fromValue(modules[2]));
+            check("typed task selection accepts the virtual card", selectTaskCards(modules[7 + i], {modules[6]}));
+            modules[7 + i]->setProperty("save", false);
             window.setProperty("currentPage", 7 + i);
             QCoreApplication::processEvents();
             QQuickItem *startButton = nullptr, *stopButton = nullptr;
@@ -974,6 +1018,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
                   && !gimbal->isLocked() && !sim->isLocked() && invalidInput.count() == 1
                   && invalidInput.front().front().toString().contains(QStringLiteral("世界角参数无效")));
             plans[i]->setProperty("elevation", oldElevation);
+            const auto validFolder = modules[7 + i]->property("saveDir");
+            modules[7 + i]->setProperty("save", true);
+            modules[7 + i]->setProperty("saveDir", QUrl("https://invalid.example/"));
+            invalidInput.clear();
+            check("QML start forwards save draft and rejects invalid folder without locking", startButton
+                  && QMetaObject::invokeMethod(startButton, "clicked") && !tasks[i]->running()
+                  && !gimbal->isLocked() && !sim->isLocked() && invalidInput.count() == 1
+                  && invalidInput[0][0].toString().contains(QStringLiteral("保存目录不是有效的本机目录")));
+            modules[7 + i]->setProperty("saveDir", validFolder);
+            modules[7 + i]->setProperty("save", false);
             check("production start button passes QML world angle list into coroutine", startButton
                   && QMetaObject::invokeMethod(startButton, "clicked") && tasks[i]->running()
                   && gimbal->isLocked() && sim->isLocked());

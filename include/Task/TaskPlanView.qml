@@ -8,7 +8,8 @@ RowLayout {
     id: page
     required property var task
     required property var plan
-    readonly property var gimbal: task.gimbal
+    required property var settings
+    readonly property var gimbal: settings.gimbal
     property var preview: ({ reachable: [], order: [], rows: [], hint: "", slipRing: false })
 
     function refreshPreview(mounting): void {
