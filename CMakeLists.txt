@@ -60,7 +60,7 @@ find_package(OpenMP REQUIRED)
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
 #     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
 #     Task/       任务族基、三个独立编排、计划输入与预览
-#     UI/         QmlTemplate.h/js（内部创建参数封装为对外创建动作）
+#     UI/         QmlTemplate.js（官邸内部创建参数封装为创建动作）
 #       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
 #       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
 #       Page/ 公共页面布局、侧栏和日志，供模块继承

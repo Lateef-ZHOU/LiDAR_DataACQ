@@ -142,8 +142,8 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
 template<class Check>
 void checkLogging(QQmlEngine &engine, Check check)
 {
-    FixedTask task;
-    CycleTask other;
+    FixedTask task(nullptr);
+    CycleTask other(nullptr);
     TaskBase *taskSource = &task, *otherSource = &other;
     check("tasks are their own distinct log sources", taskSource != otherSource);
     QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LogSection.qml")));
@@ -271,7 +271,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("log signal source may be destroyed before panel", orphan && textOf(orphan.get()).isEmpty());
 
     // 任务本身就是日志源，排队消息不能碰到已销毁的对象。
-    auto shortTask = std::make_unique<FixedTask>();
+    auto shortTask = std::make_unique<FixedTask>(nullptr);
     auto taskOrphan = makePanel(shortTask.get());
     check("worker queues a message before TaskBase destruction", fromWorker(shortTask.get(), QStringLiteral("pending task message")));
     shortTask.reset();

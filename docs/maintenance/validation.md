@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-23：Task 装配归 QML 官邸（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-task-qml-assembly/`。
+
+- 三个任务官邸直接声明主区、四个分区、各自计划页和路径样式；删除 C++ viewTemplate/sectionTemplates/planTemplate、TaskQmlFactory.describe 与 QML description 中转。工厂只创建具体 final 后端并确定 QObject 所有者，QML 内部按具体类型持有；名称、副名称、束数及 settingsParameters 保持 C++ 只读事实。生产 QmlTemplate.h 无使用者后删除，组件探针所需描述留在自身目录。无新增装配层。
+- source-audit.json 对照本轮起点确认三个 run 协程、三个计划页、ModulePage 和 QmlTemplate.js 原样保留。启动快照、设备登记/retiring、常驻页面及唯一 plan 机制不变；同步技术说明中陈旧的 TaskBase.gimbal 和启动签名描述。
+- 最终主程序 Release /W4 增量构建零警告、零错误（build-final.txt）；69 个生产单头 /W3 零诊断（headers.txt）；CMake 参数 qmllint 零警告、零错误，仅三个计划页既有 unused-imports Info（qmllint.txt）。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- Direct3D11 在线 **730/730**，构建零警告，online/stderr.log 仅 PASS。检查实际官邸模板及后端唯一所有权、只读配置、错误型号拒收、禁止直接创建、分区顺序和路径样式。重排测试包装官邸实际创建动作，验证 consumer 在前/provider 在后仍仅创建一份 plan、预览和运行区，编辑不重建、销毁完整释放。原有启停、日志、退场撤单和图表回归通过；已检查 task-0.png，布局保持。
+- device-lifecycle 重新配置后 /W4 /WX 构建通过；生命周期测试 31.34 秒、三个任务序列测试 56.01 秒，均通过。测试仅适配任务构造显式接收所有者，原有序列和取消/消费断言保持。
+- 首轮类型登记触发 Qt 为默认可构造的 final 类生成派生包装，按现有 Device 方式要求显式构造所有者后通过；未取消 final。生命周期构建目录首次仍列已删除的头，重新运行 CMake 配置后通过，无生产逻辑补丁。旧接口检索与 git diff --check 通过；未连接真实硬件，未重跑未改动的协议负向编译及独立落盘格式专项。汇总见 result.json。
+
 ## 2026-10-23：任务设置归 QML 与启动快照（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-23-task-qml-settings/`。

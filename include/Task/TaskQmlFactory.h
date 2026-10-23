@@ -1,11 +1,13 @@
 #pragma once
+#include <concepts>
+#include <type_traits>
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
 
-// 任务也由自己的 QML 入口持有，工作台不取得任务的 C++ 实例。
+// 工厂只创建精确类型的 final 后端，所有权归 QML 官邸；不参与页面装配。
 class TaskQmlFactory : public QObject
 {
     Q_OBJECT
@@ -13,19 +15,12 @@ class TaskQmlFactory : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
-    Q_INVOKABLE QObject *fixed(QObject *owner) const { return make<FixedTask>(owner); }
-    Q_INVOKABLE QObject *cycle(QObject *owner) const { return make<CycleTask>(owner); }
-    Q_INVOKABLE QObject *snake(QObject *owner) const { return make<SnakeTask>(owner); }
-    Q_INVOKABLE QVariantMap describe(QObject *object) const
-    {
-        auto *task = qobject_cast<TaskBase *>(object);
-        if (!task) return {};
-        return {{"name", task->displayName()}, {"subtitle", task->subtitle()},
-                {"settings", TaskBase::settingsParameters()},
-                {"view", task->viewTemplate().toVariantMap()}, {"sections", task->sectionTemplates()}};
-    }
+    Q_INVOKABLE FixedTask *fixed(QObject *owner) const { return make<FixedTask>(owner); }
+    Q_INVOKABLE CycleTask *cycle(QObject *owner) const { return make<CycleTask>(owner); }
+    Q_INVOKABLE SnakeTask *snake(QObject *owner) const { return make<SnakeTask>(owner); }
 private:
-    template<class T> static QObject *make(QObject *owner)
+    template<class T> requires std::derived_from<T, TaskBase> && std::is_final_v<T>
+    static T *make(QObject *owner)
     {
         if (!owner) return nullptr;
         auto *task = new T(owner);

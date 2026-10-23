@@ -13,9 +13,8 @@
 #include <QPointer>
 #include <QStringList>
 #include <QUrl>
-#include <QVariantList>
 #include <QVariantMap>
-#include "UI/QmlTemplate.h"
+#include <QtQml/qqmlregistration.h>
 #include "Device/Base/DeviceCoro.h"
 #include "Device/DAQ/AcqSaver.h"
 #include "Device/DAQ/DAQDevice.h"
@@ -27,6 +26,11 @@
 class TaskBase : public QObject
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("任务公共接口")
+    Q_PROPERTY(QString displayName READ displayName CONSTANT)
+    Q_PROPERTY(QString subtitle READ subtitle CONSTANT)
+    Q_PROPERTY(QVariantMap settingsParameters READ settingsParameters CONSTANT)
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY runChanged)
     Q_PROPERTY(QString phaseText READ phaseText NOTIFY runChanged)
@@ -43,23 +47,7 @@ public:
 
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
-    // 官邸提供主区；族层统一提交右栏内容、顺序与计划接线。
-    [[nodiscard]] virtual QmlTemplate viewTemplate() = 0;
     [[nodiscard]] virtual int beamCount() const noexcept = 0;
-
-    // planRole 只描述 Task 内的计划接线：provider 交出唯一 plan，consumer 借用它。
-    // 普通分区不带标记；不扩展通用 QmlTemplate，也不在 C++ 保存 QML 实例。
-    [[nodiscard]] QVariantList sectionTemplates()
-    {
-        const QmlTemplate selection{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSelectionSection.qml")), {}};
-        const QmlTemplate save{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskSaveSection.qml")), {}};
-        const QmlTemplate run{QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskRunSection.qml")), {}};
-        auto planSection = planTemplate().toVariantMap();
-        planSection.insert(QStringLiteral("planRole"), QStringLiteral("provider"));
-        auto runSection = run.toVariantMap();
-        runSection.insert(QStringLiteral("planRole"), QStringLiteral("consumer"));
-        return {selection.toVariantMap(), planSection, save.toVariantMap(), runSection};
-    }
 
     // 创建参数只交默认值与边界，不保存表单的当前值。
     [[nodiscard]] static QVariantMap settingsParameters()
@@ -190,8 +178,6 @@ Q_SIGNALS:
     void runChanged();
 
 protected:
-    // 官邸只向任务族提供计划模板；任务 QML 入口通过 sectionTemplates 取得完整列表。
-    [[nodiscard]] virtual QmlTemplate planTemplate() = 0;
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
                           std::chrono::milliseconds, std::optional<QDir>, GMBMoveParameters) = 0;

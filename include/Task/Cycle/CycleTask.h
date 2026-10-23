@@ -1,30 +1,20 @@
 #pragma once
 #include "Task/TaskBase.h"
-#include "Task/BeamCompassItem.h"
 #include "Algorithm/Wind/WindProfile.h"
 
 // 环形四轴：页面持世界角输入，协程生成 Collector 并直接表达编排。
 class CycleTask final : public TaskBase
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
 public:
-    explicit CycleTask(QObject *parent = nullptr) : TaskBase(parent) {}
+    explicit CycleTask(QObject *parent) : TaskBase(parent) {}
     ~CycleTask() override { cancelRun(); }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("环形四轴"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("顺序循环"); }
     [[nodiscard]] int beamCount() const noexcept override { return WindProfile::kBeams; }
-    [[nodiscard]] QmlTemplate viewTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/TaskPlanView.qml")),
-                {{"task", QVariant::fromValue(static_cast<QObject *>(this))},
-                 {"pathStyle", static_cast<int>(BeamCompassItem::Cycle)}}};
-    }
 private:
-    [[nodiscard]] QmlTemplate planTemplate() override
-    {
-        return {QUrl(QStringLiteral("qrc:/qt/qml/Lidar/CycleTaskPlan.qml")),
-                {{"task", QVariant::fromValue(static_cast<QObject *>(this))}}};
-    }
     DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, QList<double> worldAzimuths,
                    double worldElevation, int accumSec, std::chrono::milliseconds hold,
                    std::optional<QDir> saveRoot, GMBMoveParameters movement) override

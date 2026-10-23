@@ -9,8 +9,8 @@ ModulePage {
     objectName: "CycleTaskModule"
     required property var deviceHub
     readonly property string kind: "task"
-    readonly property string name: internals.description.name
-    readonly property string subtitle: internals.description.subtitle
+    readonly property string name: internals.task.displayName
+    readonly property string subtitle: internals.task.subtitle
     readonly property bool running: internals.task.running
     mainMinWidth: 560
     mainMargin: 12
@@ -20,19 +20,24 @@ ModulePage {
     property list<DAQModule> cards: []
     property GMBModule gimbal: null
     property list<DAQModule> pickedCards: []
-    readonly property var settingsParameters: internals.description.settings
+    readonly property var settingsParameters: internals.task.settingsParameters
     property int accum: settingsParameters.accumDefault
     property int settle: settingsParameters.settleDefault
     property bool save: false
     property url saveDir: settingsParameters.saveDirDefault
     readonly property int accumMin: Math.max(1, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMin))
     readonly property int accumMax: Math.min(2147483647, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMax))
-    viewTemplate: Templates.bind(Object.assign({}, internals.description.view, {
-        properties: Object.assign({}, internals.description.view.properties, { settings: root })
-    }))
-    sectionTemplates: internals.description.sections.map(section => Templates.bind(Object.assign({}, section, {
-        properties: Object.assign({}, section.properties, section.planRole === "provider" ? {} : { settings: root })
-    })))
+    // 官邸决定页面和分区；ModulePage 只创建一个 provider，供预览和 consumer 共用。
+    viewTemplate: Templates.bind({ source: "qrc:/qt/qml/Lidar/TaskPlanView.qml",
+        properties: ({ task: internals.task, settings: root, pathStyle: BeamCompass.Cycle }) })
+    sectionTemplates: [
+        Templates.bind({ source: "qrc:/qt/qml/Lidar/TaskSelectionSection.qml", properties: ({ settings: root }) }),
+        Templates.bind({ source: "qrc:/qt/qml/Lidar/CycleTaskPlan.qml", planRole: "provider",
+            properties: ({ task: internals.task }) }),
+        Templates.bind({ source: "qrc:/qt/qml/Lidar/TaskSaveSection.qml", properties: ({ settings: root }) }),
+        Templates.bind({ source: "qrc:/qt/qml/Lidar/TaskRunSection.qml", planRole: "consumer",
+            properties: ({ settings: root }) })
+    ]
     signal logMessage(string text)
     function start(azimuths, elevation): bool {
         return internals.task.start(gimbal, pickedCards, azimuths, elevation, accum, settle, save, saveDir,
@@ -52,8 +57,7 @@ ModulePage {
     }
     QtObject {
         id: internals
-        readonly property var task: TaskQmlFactory.cycle(root)
-        readonly property var description: TaskQmlFactory.describe(task)
+        readonly property CycleTask task: TaskQmlFactory.cycle(root)
     }
     Connections {
         target: internals.task

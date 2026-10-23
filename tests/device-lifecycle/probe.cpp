@@ -432,7 +432,7 @@ void qmlThreadLogging()
 {
     auto state = std::make_shared<ProbeState>();
     ProbeDevice device(state);
-    FixedTask task;
+    FixedTask task(nullptr);
     QmlLogAudit audit;
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -809,7 +809,7 @@ void retiringBorrowedDevice()
         auto module = samplingModule(engine);
         auto gimbal = std::make_unique<SimGimbalDevice>(module->property("gimbal").value<QObject *>());
         auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal}, module.get());
-        FixedTask task;
+        FixedTask task(nullptr);
         QObject mountFacade, cardFacade;
         task.addGimbal(*gimbal, &mountFacade);
         task.addCard(*card, &cardFacade);
@@ -1059,7 +1059,7 @@ void taskPageIsolation()
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    FixedTask fixed; CycleTask cycle; SnakeTask snake;
+    FixedTask fixed(nullptr); CycleTask cycle(nullptr); SnakeTask snake(nullptr);
     const std::array<TaskBase *, 3> pages{&fixed, &cycle, &snake};
     for (auto *page : pages)
     {
@@ -1098,7 +1098,7 @@ void taskPreflight()
     SimGimbalDevice gimbal{nullptr};
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
-    FixedTask fixed; CycleTask cycle; SnakeTask snake;
+    FixedTask fixed(nullptr); CycleTask cycle(nullptr); SnakeTask snake(nullptr);
     require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
     require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {})
             && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
@@ -1143,7 +1143,7 @@ void taskDestruction(bool acquiring)
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    auto concrete = std::make_unique<Task>();
+    auto concrete = std::make_unique<Task>(nullptr);
     concrete->addGimbal(gimbal, &gimbal); concrete->addCard(card, &card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
@@ -1166,7 +1166,7 @@ void acquisitionTaskContext()
     auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
-    FixedTask task;
+    FixedTask task(nullptr);
     task.addGimbal(gimbal, &gimbal); task.addCard(card, &card);
     card.setObjectName("RoutingCard");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
@@ -1192,7 +1192,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    Task task, contender;
+    Task task(nullptr), contender(nullptr);
     a.setObjectName("A"); b.setObjectName("B");
     std::vector<int> moved, acquired, delivered;
     QString lastPhase;
@@ -1385,7 +1385,7 @@ void taskMotionSnapshot()
     auto cardReceive = std::make_shared<ProbeState>(); cardReceive->waitData = true;
     SnapshotGimbal gimbal;
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
-    Task task;
+    Task task(nullptr);
     task.addGimbal(gimbal, &gimbal); task.addCard(card, &card);
     require(gimbal.open({receive}) && card.open({cardReceive})
             && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "snapshot devices offline");

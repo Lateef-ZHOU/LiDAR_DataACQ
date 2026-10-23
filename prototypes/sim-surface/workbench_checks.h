@@ -5,13 +5,12 @@
 #include <QMetaProperty>
 #include <QColor>
 #include <QJSValue>
-#include <QFile>
-#include <QFileInfo>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlListReference>
 #include "Device/DeviceQmlFactory.h"
 #include "Task/TaskQmlFactory.h"
+#include "Task/BeamCompassItem.h"
 #include <QQuickWindow>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
@@ -37,10 +36,10 @@ inline bool selectTaskCards(QObject *module, const QList<QObject *> &cards)
     return true;
 }
 
-// 用实际业务组件的测试派生件计数，验证 provider 排在 consumer 后时也只创建一份计划。
-// 计数属性只在临时测试 QML 中，生产组件不增加诊断接口。
+// 包装官邸的实际创建动作计数，验证 provider 排在 consumer 后时也只创建一份计划。
+// 不重建 C++ 模板描述，不给生产组件增加诊断接口。
 template<class Check>
-void checkTaskSectionOrder(TaskBase &task, QObject *settings, QQmlEngine &engine, QQuickWindow &window, const QDir &output, Check check)
+void checkTaskSectionOrder(TaskBase &task, QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
 {
     QQmlComponent counterComponent(&engine);
     counterComponent.setData(R"(import QtQml
@@ -56,74 +55,40 @@ QtObject {
     check("task assembly creation counters instantiate", counters != nullptr);
     if (!counters) return;
 
-    auto sections = task.sectionTemplates();
-    std::stable_sort(sections.begin(), sections.end(), [](const QVariant &a, const QVariant &b) {
-        const auto rank = [](const QVariant &entry) {
-            const auto role = entry.toMap()["planRole"].toString();
-            return role == "consumer" ? 0 : role == "provider" ? 2 : 1;
-        };
-        return rank(a) < rank(b);
-    });
-    for (auto &entry : sections)
-    {
-        auto section = entry.toMap();
-        const auto role = section["planRole"].toString();
-        if (role != "provider") {
-            auto properties = section["properties"].toMap();
-            properties["settings"] = QVariant::fromValue(settings);
-            section["properties"] = properties;
-            entry = section;
-        }
-        if (role.isEmpty()) continue;
-        const auto type = QFileInfo(section["source"].toUrl().path()).baseName();
-        const auto body = role == "provider"
-            ? QStringLiteral("Component.onCompleted: counters.plansCreated += 1\n"
-                             "Component.onDestruction: counters.plansDestroyed += 1")
-            : QStringLiteral("Component.onCompleted: { counters.runsCreated += 1; counters.runHadPlan = !!plan }");
-        const auto qml = QStringLiteral("import QtQuick\nimport Lidar\n%1 {\n"
-                                       "required property var counters\n%2\n}\n").arg(type, body).toUtf8();
-        QFile file(output.filePath(QStringLiteral("TaskAssembly_%1.qml").arg(role)));
-        const bool written = file.open(QIODevice::WriteOnly) && file.write(qml) == qml.size();
-        check("task assembly counter wraps the actual production component", written);
-        if (!written) return;
-        file.close();
-        section["source"] = QUrl::fromLocalFile(file.fileName());
-        auto properties = section["properties"].toMap();
-        properties["counters"] = QVariant::fromValue(counters.get());
-        section["properties"] = properties;
-        entry = section;
-    }
-    auto viewTemplate = task.viewTemplate().toVariantMap();
-    const QByteArray viewQml = R"(import QtQuick
-import Lidar
-TaskPlanView {
-    required property var counters
-    Component.onCompleted: { counters.viewsCreated += 1; counters.viewHadPlan = !!plan }
-})";
-    QFile viewFile(output.filePath(QStringLiteral("TaskAssembly_view.qml")));
-    const bool viewWritten = viewFile.open(QIODevice::WriteOnly) && viewFile.write(viewQml) == viewQml.size();
-    check("task assembly counter wraps the actual preview", viewWritten);
-    if (!viewWritten) return;
-    viewFile.close();
-    viewTemplate["source"] = QUrl::fromLocalFile(viewFile.fileName());
-    auto viewProperties = viewTemplate["properties"].toMap();
-    viewProperties["settings"] = QVariant::fromValue(settings);
-    viewProperties["counters"] = QVariant::fromValue(counters.get());
-    viewTemplate["properties"] = viewProperties;
     QQmlComponent pageComponent(&engine);
     pageComponent.setData(R"(import QtQuick
 import Lidar
-import "qrc:/qt/qml/Lidar/QmlTemplate.js" as Templates
 ModulePage {
-    required property var rawView
-    required property var rawSections
-    viewTemplate: Templates.bind(rawView)
-    sectionTemplates: rawSections.map(Templates.bind)
+    id: page
+    required property var sourceModule
+    required property var counters
+    function counted(template, role) {
+        return {
+            source: template.source,
+            planRole: template.planRole || "",
+            create: function(parent, extra) {
+                const item = template.create(parent, extra)
+                if (role === "provider") page.counters.plansCreated += 1
+                else if (role === "consumer") {
+                    page.counters.runsCreated += 1
+                    page.counters.runHadPlan = !!item.plan
+                } else if (role === "view") {
+                    page.counters.viewsCreated += 1
+                    page.counters.viewHadPlan = !!item.plan
+                }
+                return item
+            }
+        }
+    }
+    viewTemplate: counted(sourceModule.viewTemplate, "view")
+    sectionTemplates: sourceModule.sectionTemplates.slice().sort((a, b) => {
+        const rank = entry => entry.planRole === "consumer" ? 0 : entry.planRole === "provider" ? 2 : 1
+        return rank(a) - rank(b)
+    }).map(entry => counted(entry, entry.planRole))
 })", QUrl());
     std::unique_ptr<QObject> page(pageComponent.createWithInitialProperties({
-        {"logSource", QVariant::fromValue(static_cast<QObject *>(&task))},
-        {"rawView", viewTemplate}, {"rawSections", sections},
-        {"mainMinWidth", 560}, {"mainMargin", 12}}));
+        {"logSource", QVariant::fromValue(settings)}, {"sourceModule", QVariant::fromValue(settings)},
+        {"counters", QVariant::fromValue(counters.get())}, {"mainMinWidth", 560}, {"mainMargin", 12}}));
     auto *root = qobject_cast<QQuickItem *>(page.get());
     check("task page loads a consumer-first provider-last section list", root != nullptr);
     if (!root) { qWarning() << pageComponent.errors(); return; }
@@ -146,6 +111,9 @@ ModulePage {
     check("late provider creates the preview exactly once with its plan already assigned",
           counters->property("viewsCreated").toInt() == 1 && counters->property("viewHadPlan").toBool());
     if (!plan || !run || !preview) return;
+    QObject::connect(plan, &QObject::destroyed, counters.get(), [counter = counters.get()] {
+        counter->setProperty("plansDestroyed", counter->property("plansDestroyed").toInt() + 1);
+    });
     check("reordered preview and run share the sole provider instance",
           run->property("plan").value<QObject *>() == plan.data()
           && preview->property("plan").value<QObject *>() == plan.data());
@@ -204,7 +172,8 @@ QtObject {
               !warnings.isEmpty() || component.isError());
     }
     for (const auto *type : {"SqafDevice", "McztDevice", "SimGimbalDevice", "HfnlDevice",
-                             "LidarQ450x200Device", "LidarQ640x128Device", "SimCardDevice"})
+                             "LidarQ450x200Device", "LidarQ640x128Device", "SimCardDevice",
+                             "TaskBase", "FixedTask", "CycleTask", "SnakeTask"})
     {
         QQmlComponent component(&engine);
         component.setData(QByteArray("import Lidar\n") + type + " {}", QUrl());
@@ -220,6 +189,21 @@ Item { property list<GMBModule> gimbals: [HfnlModule {}] }
         const QQmlListReference list(rejected.get(), "gimbals");
         check("QML gimbal family list rejects a DAQ module", !rejected || list.count() == 0 || !list.at(0));
     }
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQml
+import Lidar
+QtObject {
+    id: root
+    readonly property FixedTask backend: TaskQmlFactory.cycle(root)
+})", QUrl());
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> rejected(component.create());
+        check("wrong task factory result is rejected by the concrete QML property",
+              (!rejected || !rejected->property("backend").value<QObject *>())
+              && (!warnings.isEmpty() || component.isError()));
+    }
+    check("task factory no longer exposes describe", TaskQmlFactory::staticMetaObject.indexOfMethod("describe(QObject*)") < 0);
     engine.setOutputWarningsToStandardError(outputWarnings);
 }
 
@@ -646,10 +630,18 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const auto row = pages[7 + i].toMap();
         tasks[i] = modules[7 + i]->findChild<TaskBase *>(QString(), Qt::FindDirectChildrenOnly);
         check("task page title and fixed kind match", row["kind"] == "task" && row["name"] == names[i]
-              && tasks[i] && tasks[i]->viewTemplate().source == row["viewTemplate"].toMap()["source"].toUrl()
+              && tasks[i] && row["viewTemplate"].toMap()["source"].toUrl() == QUrl("qrc:/qt/qml/Lidar/TaskPlanView.qml")
               && tasks[i]->property("beamCount").toInt() == (i == 0 ? 1 : 4));
         if (!tasks[i]) return;
-        check("task backend is owned by its QML entry", tasks[i]->parent() == modules[7 + i]);
+        check("task backend is owned uniquely by its QML entry", tasks[i]->parent() == modules[7 + i]
+              && modules[7 + i]->findChildren<TaskBase *>().size() == 1);
+        for (const char *name : {"displayName", "subtitle", "settingsParameters"}) {
+            const auto metadata = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty(name));
+            check("task identity and configuration are read-only C++ facts", metadata.isConstant() && !metadata.isWritable());
+        }
+        check("task QML consumes C++ identity and settings without a description relay",
+              row["name"] == tasks[i]->property("displayName") && row["subtitle"] == tasks[i]->property("subtitle")
+              && modules[7 + i]->property("settingsParameters").toMap() == TaskBase::settingsParameters());
         for (const char *property : {"gimbal", "gimbals", "cards", "save", "saveDir", "saveDirText", "settle", "settleMin", "settleMax", "accum"})
             check("task backend has no editable form or selection readback property",
                   tasks[i]->metaObject()->indexOfProperty(property) < 0);
@@ -667,21 +659,29 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               taskModules(modules[7 + i], "pickedCards").isEmpty()
               && modules[7 + i]->property("accumMin").toInt() == lower
               && modules[7 + i]->property("accumMax").toInt() == upper);
-        check("task family supplies complete business templates to the assembly page",
-              row["sectionTemplates"].toList().size() == tasks[i]->sectionTemplates().size()
+        check("task QML supplies four business templates to the assembly page",
+              row["sectionTemplates"].toList().size() == 4
               && row.contains("logSource") && row.contains("viewTemplate"));
-        const auto sections = tasks[i]->sectionTemplates();
-        check("task family supplies exactly one plan provider and one consumer",
+        const auto sections = row["sectionTemplates"].toList();
+        check("task QML supplies exactly one plan provider and one consumer",
               std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
                   return section.toMap()["planRole"] == "provider";
               }) == 1
               && std::count_if(sections.cbegin(), sections.cend(), [](const auto &section) {
                   return section.toMap()["planRole"] == "consumer";
               }) == 1);
-        check("task templates borrow only their task without caching a QML plan",
-              std::all_of(sections.cbegin(), sections.cend(), [&](const auto &section) {
-                  return section.toMap()["properties"].toMap() == (section.toMap()["planRole"] == "provider"
-                      ? QVariantMap{{"task", QVariant::fromValue(static_cast<QObject *>(tasks[i]))}} : QVariantMap{});
+        const QStringList planTypes{"FixedTaskPlan", "CycleTaskPlan", "SnakeTaskPlan"};
+        const QStringList sectionTypes{"TaskSelectionSection", planTypes[i], "TaskSaveSection", "TaskRunSection"};
+        bool layoutMatches = sections.size() == sectionTypes.size();
+        for (qsizetype j = 0; j < sections.size() && j < sectionTypes.size(); ++j)
+            layoutMatches = layoutMatches && sections[j].toMap()["source"].toUrl()
+                == QUrl("qrc:/qt/qml/Lidar/" + sectionTypes[j] + ".qml");
+        check("task QML retains its own plan page and the existing section order", layoutMatches);
+        check("task public descriptors expose no backend parameter map or plan cache",
+              !row["viewTemplate"].toMap().contains("properties")
+              && std::all_of(sections.cbegin(), sections.cend(), [](const auto &section) {
+                  const auto descriptor = section.toMap();
+                  return !descriptor.contains("properties") && !descriptor.contains("plan");
               }));
         const auto property = tasks[i]->metaObject()->property(tasks[i]->metaObject()->indexOfProperty("beamCount"));
         check("task kind is constant and old selector API is absent", property.isConstant() && !property.isWritable()
@@ -715,7 +715,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     check("task input belongs to its page engine", pageEngine != nullptr);
     if (pageEngine)
     {
-        checkTaskSectionOrder(*tasks[0], modules[7], *pageEngine, window, output, check);
+        checkTaskSectionOrder(*tasks[0], modules[7], *pageEngine, window, check);
         checkModuleOwnership(*pageEngine, check);
     }
     const std::array<int, 3> styles{BeamCompassItem::Point, BeamCompassItem::Cycle, BeamCompassItem::Snake};
@@ -726,7 +726,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               previews[i]->property("plan").value<QObject *>() == plans[i]
               && previews[i]->property("pathStyle").toInt() == styles[i]
               && compasses.size() == 1 && compasses.front()->pathStyle() == styles[i]
-              && !tasks[i]->viewTemplate().properties.contains("plan"));
+              && tasks[i]->metaObject()->indexOfProperty("plan") == -1);
         check("run section and preview borrow the same live plan without a C++ plan cache",
               runs[i]->property("plan").value<QObject *>() == plans[i]
               && tasks[i]->metaObject()->indexOfProperty("plan") == -1);

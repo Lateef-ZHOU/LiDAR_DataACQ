@@ -115,7 +115,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 2026-10-23 UI 目录边界：UI/Controls 提供基础控件与收缩分区，UI/Chart 提供绘图，UI/Page 提供 ModulePage/Rail/LogSection 的公共布局与日志，UI/Workbench 只管窗口、标签及模块摆放。官邸继承公共页而不重复侧栏和日志；业务分区仍留在 Device/Task，设备选取、保存、运行和启动参数组装仍由 Task 负责。QML 继续采用单一 Lidar 模块和压平资源地址，不宣称目录是运行时私有隔离。
 
-2026-10-21 模板约定在 2026-10-23 调整管理方向后仍用于内部装配：任务保持 QmlTemplate，设备在 QML 官邸内选择 source 与 properties，均由 QmlTemplate.js 封装创建动作。删除设备 C++ 的 chartTemplate/sectionTemplates/connectionTemplate/controlTemplate/positioningTemplate 和工厂 describe；网口 network 只供官邸内部交连接设置给 PcapCard。任务族仍决定 sectionTemplates 分区与顺序，planTemplate 只供族层；planRole 仅允许 provider/consumer。ModulePage 不读任务字段，预览与运行共用唯一计划，不把计划存回 C++。所有者为 QML 官邸，销毁时借用撤销沿 retiring 链执行。
+2026-10-23 用户定：Task 主区、分区顺序、具体计划页和路径样式直接由三个 QML 官邸声明，经 QmlTemplate.js 封装创建动作交 ModulePage；不新增装配层。删除 C++ viewTemplate/sectionTemplates/planTemplate 与 TaskQmlFactory.describe。工厂仅创建精确 final 任务类型，显式接收 QObject 所有者；三个官邸内部以具体类型的只读属性独持后端，根属性不借出。C++ 保留名称、束数、设置边界与初值，通过只读属性提供，运行及登记职责不变。provider/consumer 仍仅两种角色，ModulePage 创建唯一 plan 供预览和运行共用；三个计划页和独立协程不变。生产 UI/QmlTemplate.h 已无调用者并删除，组件探针所需描述仅留在探针自身。
 
 2026-10-21 用户定：真实反演和虚拟风场统一发布 `VerticalWindProfilePtr = shared_ptr<const VerticalWindProfileUnit>`。帧按值保存 RxTime、起始高度、层间距与 `vector<LinAlg::Vec3>`，风向量为东/北/上三个 double 分量；删除 WindLayer，均匀网格仅存起始高度与正层间距，不同时存风速/风向派生数组。历史环只持整帧份额。同日用户定：VerticalWindProfileQml 的 Qt 元类型声明和 QML 匿名登记与数据定义同放 VerticalWindProfile.h，删除独立注册头和旧引用，不增加字段、转换或数据副本。采样按网格直接定位并插值 ENU，风羽直接取水平分量，原文件字段在保存处转换；QML 原样转交，时间表示转换也留在使用边界。2026-10-23 已改为主线程定时取历史、后台独立合成，不采用阻塞采样；累积所需的探测器参数仍按值保留。
 

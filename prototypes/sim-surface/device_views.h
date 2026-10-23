@@ -1,10 +1,21 @@
 #pragma once
 #include "Device/DeviceQmlFactory.h"
-#include "UI/QmlTemplate.h"
+#include <QUrl>
+#include <QVariantMap>
 
 // 组件级探针自建输入；生产页面的地址、顺序、隐藏与寿命另由真实 Module 检查。
 namespace ProbeViews {
-inline QmlTemplate charts(DeviceBase &device)
+// 仅供组件探针构造输入；生产装配全部在 QML 官邸内声明。
+struct Template
+{
+    QUrl source;
+    QVariantMap properties;
+    [[nodiscard]] QVariantMap toVariantMap() const
+    {
+        return {{QStringLiteral("source"), source}, {QStringLiteral("properties"), properties}};
+    }
+};
+inline Template charts(DeviceBase &device)
 {
     QString view;
     if (dynamic_cast<GMBDeviceBase *>(&device)) view = "GimbalCharts";
@@ -15,11 +26,11 @@ inline QmlTemplate charts(DeviceBase &device)
     parameters.insert("device", QVariant::fromValue(static_cast<QObject *>(&device)));
     return {QUrl("qrc:/qt/qml/Lidar/" + view + ".qml"), parameters};
 }
-inline QList<QmlTemplate> sections(DeviceBase &device)
+inline QList<Template> sections(DeviceBase &device)
 {
     const QVariantMap params{{"device", QVariant::fromValue(static_cast<QObject *>(&device))}};
     const auto section = [](const QString &name, const QVariantMap &values) {
-        return QmlTemplate{QUrl("qrc:/qt/qml/Lidar/" + name + ".qml"), values};
+        return Template{QUrl("qrc:/qt/qml/Lidar/" + name + ".qml"), values};
     };
     if (auto *g = dynamic_cast<SqafDevice *>(&device))
     {
