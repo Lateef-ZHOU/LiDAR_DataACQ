@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- HandleCore 发布前整理（2026-10-24 用户定）：库 README、依赖下限与双平台验证入口已整理；当前支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0。可选模块默认 OFF，串口开关已从公共 HandleDependency 移至各实际构建入口。库的本地/CI 共用六配置验证；Windows Npcap 全模块 job 使用预置环境，尚未登记远端 runner。主程序固定新版提交，运行代码不变。未创建远端、未推送，许可证与仓库可见性待定；详情与实际结果见 Handle 依赖说明和维护操作。
+- HandleCore 公开发布（2026-10-24 用户定）：采用 MIT，版权署名周涛（ZHOU TAO），公开仓库为 https://github.com/Lateef-ZHOU/HandleCore。公共 HandleDependency 默认从 HTTPS 远端拉取并固定完整提交；可选模块仍默认 OFF，由各实际构建入口选择。支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0；本地/CI 共用六配置验证。Windows Npcap 全模块 job 使用预置环境，尚未登记专用 runner。旧构建目录可清除 LIDAR_HANDLE_CORE_REPOSITORY 缓存采用新默认值。运行代码不变，后续推送仍须指示；实际固定版本、双平台拉取构建及 CI 结果见 Handle 依赖说明和维护操作。
 
 - 虚拟采集执行抽库（2026-10-24 用户定）：HandleCore 可选 `Lidar::SimCard` 承担主线程固定窗口计时与后台执行，强类型 `SimCardHandle<SimSpectrumGenerator>` 接入；应用 `LidarSimCardHandle` 只提供 Qt 信号及末端析构关闭，`Algorithm/Sim/SimSpectrumGenerator.h` 保留输入快照、LiDAR 合成与随机状态。合成器按值随连接生灭、跨请求保留序列；风场/角度历史及查询留应用。删除原混合头及输入元类型/信号中转，快照直接移动入原连接上下文。请求号、缺数据静默、取消/重试、关闭和 quint16→double 消费链保持；固定版本和两端验证见 Handle 依赖说明与维护操作。
 
@@ -20,7 +20,7 @@
 
 - Pcap 抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::Pcap`，迁入 PcapHandle、ARP/UDP 协议及 Windows/Linux 网卡枚举；主程序 `Device/PcapForm.h` 保留表单默认值、枚举下标缓存及输入校验，四台网口设备共用。固定库版本见 HandleDependency。单句柄、worker 收包；实际发送统一归所属主线程，应答深拷贝排队并弱持原连接，关闭/重连后丢弃旧回包。模块要求 libpcap >= 1.10.0，Windows 检查 Npcap 内 libpcap 版本；核心与串口可独立构建。VLAN/其他链路头暂缓，基类重连/关闭/裁决和实例所有权不变。两端验证、适用边界见依赖说明和维护操作；实物/ARM 不算已测。
 
-- Handle 独立依赖（2026-10-24 用户定）：本地 HandleCore 已提供核心及通用串口目标 `Lidar::HandleCore` / `Lidar::Serial`，应用统一由 `cmake/HandleDependency.cmake` 固定提交。SerialHandle 实现共用 I/O，onRX/onTX 保持纯虚；PelcoDHandle/PelcoDProtocol 留在本应用，成帧器按值随连接生灭，一次读取的完整帧同步逐一交付，重连清空半帧。通用串口支持显式波特率、流控和有限写超时，写互斥归连接，基类重连/关闭/裁决不变，Pcap 随后按上条迁移。两端共用传输和协议类型，真实系统 API 差异才适配。无远端、未推送；操作见 `docs/maintenance/handle-dependency.md`，串口专项见 `tests/serial-protocol`，ARM/实物仍待验证。Docker 交付仍留 codex/sim-ui。
+- Handle 独立依赖（2026-10-24 用户定）：HandleCore 已提供核心及通用串口目标 `Lidar::HandleCore` / `Lidar::Serial`，应用统一由 `cmake/HandleDependency.cmake` 固定提交。SerialHandle 实现共用 I/O，onRX/onTX 保持纯虚；PelcoDHandle/PelcoDProtocol 留在本应用，成帧器按值随连接生灭，一次读取的完整帧同步逐一交付，重连清空半帧。通用串口支持显式波特率、流控和有限写超时，写互斥归连接，基类重连/关闭/裁决不变，Pcap 随后按上条迁移。两端共用传输和协议类型，真实系统 API 差异才适配。公开远端与固定版本接入见 `docs/maintenance/handle-dependency.md`，串口专项见 `tests/serial-protocol`，ARM/实物仍待验证。Docker 交付仍留 codex/sim-ui。
 
 - 撤单与发送边界（2026-10-24 用户定）：teardown 删除 isOpen 预判，停机命令交 Handle 检查和报告失败，随后仍以空结果通知等待者；空命令表保持零发送。Device.send 保留 canEngage，统一准入拒绝日志，不再二次读连接状态区分文案；界面状态读取保持。验证与说明见设备生命周期测试及维护操作。
 

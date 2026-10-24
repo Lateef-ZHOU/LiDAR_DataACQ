@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-24：HandleCore 公开发布与远端固定版本接入（用户定）
+
+公开仓库：[Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，MIT，版权署名周涛（ZHOU TAO）。已推送 master，应用固定提交 `904748b8b4053034308b7dca53880cca9eda3814`。证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-github/`。
+
+- 发布前核对七个历史提交、62 个唯一文件内容，未发现凭据模式或二进制材料；源码仓库不包含外部 SDK、运行库或驱动。创建后 API 确认仓库公开、默认分支 master；远端 HEAD 与锁定版本一致。库仅修改发布说明及一处工作流注释，生产头、测试、依赖规则和验证脚本相对 `839e782` 不变；应用 include/src 和根 CMake 相对 `06b803c` 不变，见 source-audit.json。
+- Windows 与 ArchHFNL 均通过 HTTPS 从公开仓库新克隆，不借用本地 HandleCore 工作目录，检出同一固定提交。Qt 6.8.3 下共用 `ci/verify.cmake` 的六组配置全部通过：core / serial / pcap / sim-gimbal / sim-card / all 分别 **5 / 7 / 7 / 7 / 6 / 12** 项，每个平台 44 次测试执行（包含组合间重复用例），严格警告构建零诊断。Windows 为 MSVC 19.51，Linux 为 GCC 16.2.1；详见两端日志和 test-summary.json。远端环境未找到 Ninja，改用已有 GNU Make 4.4.1，在新的 modules-make 目录重跑；未安装系统包或改服务。
+- GitHub Actions [首次运行 40103384953](https://github.com/Lateef-ZHOU/HandleCore/actions/runs/40103384953) 整体成功：Windows 2022 的 Core/两个仿真配置、Ubuntu 24.04 的全部六配置，共 **9 个托管 job 成功**。未登记专用 Windows runner，windows-full 按条件跳过；Windows 串口/Pcap 的完整结果来自上述本机验证，不将跳过写成通过。工作流静态检查 actionlint 同时通过。
+- Linux 另将应用当前 HandleDependency.cmake 原样用于全模块和 Core 两个全新消费目录，配置、严格构建及事件循环探针各 **1/1** 通过；Core 确认不启用任何可选模块。应用原 `tests/serial-protocol` 使用同一声明，全新拉取、构建及 **1/1（1.11 秒）**通过。三处实际检出均为远端固定提交，SOURCE_DIR 覆盖为空。本次未将只支持 MSVC 的主程序界面改成 Linux 构建入口，不声称全量 GUI 或 ARM 已验证。
+- Windows 主程序在 app-fresh 全新目录自动拉取远端并完成 Release /W4 构建，零编译和 MSBuild 警告；现有 build 显式清除旧 LIDAR_HANDLE_CORE_REPOSITORY 缓存后也重新配置、构建通过。两处缓存、origin 和检出 HEAD 均确认使用 HTTPS 与固定提交，SOURCE_DIR 覆盖为空；不强行覆盖使用方显式指定的镜像地址。
+- 主程序 **66 个生产单头**检查零错误/警告，CMake 配置 qmllint 零警告且与基线一致。全新 Release 程序离屏存活 8 秒，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，仅有既有字体目录提示。配置保留既有可选 Qt/Vulkan 提示。
+- 接入说明、维护入口、协作约束、技术说明与待办同步；库已公开推送，应用改动仅本地提交。重连、关闭、裁决、模块默认开关、实际设备与协程逻辑均未修改；sim-ui/Docker 交付未改，未新增退出排空或硬件验证声明。
+
 ## 2026-10-24：HandleCore 发布前整理（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-release-prep/`。独立库提交 `0f0dc05e226c7f1826f2a6feb4294a60f71d0f14`。只改构建、说明与自动验证配置；库生产头和既有测试、应用 include/src 均与本轮基线一致。

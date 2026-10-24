@@ -82,7 +82,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 各层边界
 
-2026-10-24：HandleCore 本地独立库提供核心和可选串口 `Lidar::HandleCore` / `Lidar::Serial`，本项目 `cmake/HandleDependency.cmake` 固定完整提交，主程序及探针共用。通用 SerialHandle<Framer> 实现 conn 四口，onRX/onTX 保持纯虚；SerialPort 提供参数与枚举，额外依赖 libserialport，核心仍只需 Qt Core。应用 PelcoDHandle 负责四字节命令封装和单帧 RX，PelcoDFramer 先按协议拆分串口块，所有完整帧同步交给原 Sink；半帧状态按值随连接生灭。成帧器用固定七字节窗口并保存各字节的读取块 RxTime，支持噪声重同步，不承诺硬件字节时刻。重连时自然重建状态；HandleBase、Device 所有权、关闭和裁决链不变。波特率接收正整数，流控和有限写超时显式交入；原 9600/8N1/无流控/500 ms 默认保持，256 字节块和 100 ms 读取超时不变。写口互斥保护主动命令与 Reject 回包，读取独立。Windows/Linux 使用同一实现；见 [依赖说明](handle-dependency.md) 和 [协议验证](../../tests/serial-protocol/README.md)。
+2026-10-24：HandleCore 公开独立库提供核心和可选串口 `Lidar::HandleCore` / `Lidar::Serial`，本项目 `cmake/HandleDependency.cmake` 默认从 `https://github.com/Lateef-ZHOU/HandleCore.git` 拉取并固定完整提交，主程序及探针共用。通用 SerialHandle<Framer> 实现 conn 四口，onRX/onTX 保持纯虚；SerialPort 提供参数与枚举，额外依赖 libserialport，核心仍只需 Qt Core。应用 PelcoDHandle 负责四字节命令封装和单帧 RX，PelcoDFramer 先按协议拆分串口块，所有完整帧同步交给原 Sink；半帧状态按值随连接生灭。成帧器用固定七字节窗口并保存各字节的读取块 RxTime，支持噪声重同步，不承诺硬件字节时刻。重连时自然重建状态；HandleBase、Device 所有权、关闭和裁决链不变。波特率接收正整数，流控和有限写超时显式交入；原 9600/8N1/无流控/500 ms 默认保持，256 字节块和 100 ms 读取超时不变。写口互斥保护主动命令与 Reject 回包，读取独立。Windows/Linux 使用同一实现；见 [依赖说明](handle-dependency.md) 和 [协议验证](../../tests/serial-protocol/README.md)。
 
 同日 PcapHandle/PcapProtocol/PcapInterfaces 迁入可选 `Lidar::Pcap`，依赖 libpcap >= 1.10.0。应用仅保留 PcapForm 表单适配。worker 在原单句柄上收包、解析及更新 ARP 原子快照；所有实际发送在所属主线程，主动 send 同步返回结果，ARP 应答和学习后补发深拷贝排队、弱持原连接，重连或关闭不续命旧连接、不改发新连接。HandleBase 和串口源码不变。Windows 用 pcap 名单配合系统适配器取得名称/MAC，Linux 从 AF_PACKET 取得 MAC；没有 QML 依赖，也未扩展 VLAN、其他链路头和分片。
 

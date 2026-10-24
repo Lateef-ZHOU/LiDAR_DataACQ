@@ -1,29 +1,28 @@
 # Handle 独立依赖
 
-2026-10-24：基类迁入本地 Git 仓库 `C:/Users/lateef_zhou/Documents/HandleCore`，当前没有远端。`HandleBase.h`、通用 SerialHandle/SerialPort、可选 PcapHandle/PcapProtocol/PcapInterfaces、SimGimbalHandle/SimGimbalProtocol/GimbalMotion、SimCardHandle/SimCardProtocol 及独立测试在该库维护；PelcoDHandle/PelcoDProtocol、LidarSimCardHandle 的 Qt 适配和 SimSpectrumGenerator 留在本应用。
+2026-10-24：HandleCore 已以 MIT 许可证发布至公开仓库 [Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，版权署名为周涛（ZHOU TAO）。`HandleBase.h`、通用 SerialHandle/SerialPort、可选 PcapHandle/PcapProtocol/PcapInterfaces、SimGimbalHandle/SimGimbalProtocol/GimbalMotion、SimCardHandle/SimCardProtocol 及独立测试在该库维护；PelcoDHandle/PelcoDProtocol、LidarSimCardHandle 的 Qt 适配和 SimSpectrumGenerator 留在本应用。
 
 ## 主程序接入
 
-`cmake/HandleDependency.cmake` 是唯一版本声明：FetchContent 从本地 Git 仓库检出完整提交号，不选择模块。库的四个可选模块默认 OFF；主程序、`tests/device-lifecycle` 和 `prototypes/sim-surface` 各自在引入前显式启用 SERIAL / PCAP / SIM_GIMBAL / SIM_CARD，`tests/serial-protocol` 只启用 SERIAL。仅包含公共版本文件的调用方取得 Core，不因共享版本声明而引入串口或驱动。不跟踪 master，也不直接编译库的可变工作目录。
+`cmake/HandleDependency.cmake` 是唯一版本声明：FetchContent 默认从 `https://github.com/Lateef-ZHOU/HandleCore.git` 检出完整提交号，不选择模块。库的四个可选模块默认 OFF；主程序、`tests/device-lifecycle` 和 `prototypes/sim-surface` 各自在引入前显式启用 SERIAL / PCAP / SIM_GIMBAL / SIM_CARD，`tests/serial-protocol` 只启用 SERIAL。仅包含公共版本文件的调用方取得 Core，不因共享版本声明而引入串口或驱动。不跟踪 master，也不直接编译库的可变工作目录。
 
-默认目录布局如下，按原命令配置应用即可：
-
-```text
-Documents/
-  HandleCore/       # 独立 Git 仓库
-  LiDAR_DataACQ/    # 应用仓库
-```
-
-其他位置或工作树可指定仓库路径（需包含锁定的提交）：
+无需预先把库放在应用旁边，新构建目录按原命令配置即可。已有构建目录若保存了旧的本地地址，清除这一项缓存后重新配置：
 
 ```text
-cmake -S . -B build -DLIDAR_HANDLE_CORE_REPOSITORY="C:/Users/lateef_zhou/Documents/HandleCore"
+cmake -S . -B build -U LIDAR_HANDLE_CORE_REPOSITORY
 cmake --build build --config Release --parallel 4
 ```
 
-首次配置需要 Git 和本地库仓库，CMake 不会访问 GitHub。生成的 `build/_deps/lidar_handle_core-src` 是锁定提交的构建副本，不在其中修改源码。日后发布远端，只替换仓库地址，继续固定提交号。
+离线或使用镜像时，可显式指定包含锁定提交的 Git 仓库；普通配置不会强行覆盖此选择：
 
-库是 C++20 / Qt Core 的头文件目标，不产生额外 DLL。库的支持下限为 Qt Core 6.8.3、CMake 3.28；主程序继续使用 Qt 6.11.2 及 QML/Quick。Serial 要求 libserialport >= 0.1.1，Config 或 pkg-config 两种入口均验证实际头文件，支持没有 ConfigVersion 的包。Pcap 要求 libpcap >= 1.10.0，依赖由可选目标传递。Windows 部署仍需 Npcap SDK/驱动及 wpcap.dll、Packet.dll。包含 `<HandleBase.h>` 的独立目标必须链接 `Lidar::HandleCore`，不添加旧路径回退或转发头。
+```text
+cmake -S . -B build -DLIDAR_HANDLE_CORE_REPOSITORY="<HandleCore Git 镜像目录或 URL>"
+cmake --build build --config Release --parallel 4
+```
+
+默认首次配置需要 Git 和访问 GitHub 的网络，不需要 GitHub 登录。生成的 `build/_deps/lidar_handle_core-src` 是锁定提交的构建副本，不在其中修改源码。核对其 HEAD 与公共声明中的 GIT_TAG 一致；源码覆盖应为空。
+
+库是 C++20 / Qt Core 的头文件目标，不产生额外 DLL。库的支持下限为 Qt Core 6.8.3、CMake 3.28；主程序继续使用 Qt 6.11.2 及 QML/Quick。Serial 要求 libserialport >= 0.1.1，Config 或 pkg-config 两种入口均验证实际头文件，支持没有 ConfigVersion 的包。Pcap 要求 libpcap >= 1.10.0，依赖由可选目标传递。Windows 构建需 Npcap SDK，运行需驱动及 wpcap.dll、Packet.dll。第三方依赖不随源码仓库分发，授权边界见库的 THIRD_PARTY_NOTICES.md。包含 `<HandleBase.h>` 的独立目标必须链接 `Lidar::HandleCore`，不添加旧路径回退或转发头。
 
 ## 库的独立验证与升级
 
@@ -37,9 +36,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 单配置生成器配置时加 `-DCMAKE_BUILD_TYPE=Release`。默认核心仅依赖 Qt Core，无 Qt Test/Gui/QML 或硬件；包括运行行为及四项参数约束拒编测试。要验证串口，加 `-DHANDLECORE_WITH_SERIAL=ON` 并提供 libserialport 安装前缀或 pkg-config 路径，另跑通用串口受控测试和实际库链接枚举。作为应用依赖时不添加库测试。完整契约见库自身 README。
 
-升级顺序：在库内修改、验证、提交；再更新本应用唯一 `GIT_TAG`，重新配置并验证应用及相关探针，最后提交应用改动。只提交本地，不自动推送。
+升级顺序：在库内修改、验证、提交，经用户授权推送并确认提交可从远端拉取；再更新本应用唯一 `GIT_TAG`，重新配置并验证应用及相关探针，最后提交应用改动。后续推送仍需用户指示，不让消费项目固定尚未发布的提交。
 
-发布前整理后，库提供 `ci/verify.cmake`，本地与 GitHub Actions 共用 core / serial / pcap / sim-gimbal / sim-card / all 六组独立配置。普通 Windows runner 验证 Core 和仿真模块，Linux runner 验证六组；Windows 全模块 job 需要预置 Npcap 的 runner，默认不派发。README 负责接入，docs/reference.md 保存详细契约和迁移验证，docs/ci.md 说明环境与复现。当前工作流只在本地做静态检查，共用脚本已在 Windows/Linux 实跑；未创建远端、未登记 runner，不能称 GitHub CI 已通过。仓库可见性、许可证和远端发布待用户决定。
+库提供 `ci/verify.cmake`，本地与 GitHub Actions 共用 core / serial / pcap / sim-gimbal / sim-card / all 六组独立配置。普通 Windows runner 验证 Core 和仿真模块，Linux runner 验证六组；Windows 全模块 job 需要预置 Npcap 的 runner，默认不派发。README 负责接入，docs/reference.md 保存详细契约和迁移验证，docs/ci.md 说明环境与复现。远端结果见 [Actions](https://github.com/Lateef-ZHOU/HandleCore/actions/workflows/verify.yml)，本次固定提交与双平台验证详见维护操作；未登记的专用 Windows runner 不计作通过。
 
 联调时可以显式使用 CMake 的 `FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE` 指向库工作目录；这会绕过版本检出，不能算锁定提交验证。正式验收使用新的构建目录，或先移除该覆盖再重新配置，并核对 `_deps/lidar_handle_core-src` 的 HEAD。
 
