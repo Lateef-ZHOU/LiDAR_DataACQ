@@ -23,7 +23,7 @@
 
 #include "Algorithm/Geometry/GimbalModel.h"
 #include "Algorithm/Sim/LidarForward.h"
-#include "Device/Base/HandleBase.h"
+#include <HandleBase.h>
 
 // 虚拟线协议只在 Collector 与 Handle 之间。请求号随命令和结果走，旧合成结果不能喂进新斗。
 namespace SimCardWire

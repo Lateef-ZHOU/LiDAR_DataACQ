@@ -9,6 +9,7 @@ find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools Test)
 find_package(libserialport REQUIRED)
 find_package(NPCap REQUIRED)
 find_package(OpenMP REQUIRED)
+include("${REPO}/cmake/HandleDependency.cmake")
 qt_standard_project_setup(REQUIRES 6.11)
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
 file(GLOB_RECURSE VIEWS "${REPO}/include/*.qml" "${REPO}/include/*.js")
@@ -39,5 +40,5 @@ target_include_directories(sim_surface_probe PRIVATE
     "${REPO}/include/UI/Chart" "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
-target_link_libraries(sim_surface_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test
+target_link_libraries(sim_surface_probe PRIVATE Lidar::HandleCore Qt6::Quick Qt6::GuiPrivate Qt6::Test
     libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)

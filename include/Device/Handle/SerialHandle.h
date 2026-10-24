@@ -4,7 +4,7 @@
 #include <QByteArray>
 #include <libserialport.h>
 
-#include "Device/Base/HandleBase.h"     // Handle<> / RXRuling / TXRuling / DataCallback
+#include <HandleBase.h>     // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Handle/SerialProtocol.h" // PelcoFrame（帧词汇 + kindOf 甄别）+ SerialPortInfo + 档位三枚举
 
 // ============================================================

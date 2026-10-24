@@ -8,7 +8,7 @@
 #include <QVariantMap>
 #include <pcap.h>
 
-#include "Device/Base/HandleBase.h"   // Handle<> / RXRuling / TXRuling / DataCallback
+#include <HandleBase.h>   // Handle<> / RXRuling / TXRuling / DataCallback
 #include "Device/Handle/PcapProtocol.h" // 网络协议词汇底座（帧族 + 甄别口 + Filter 谓词）+ NetworkInterfaceInfo
 
 // ============================================================

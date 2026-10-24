@@ -226,17 +226,17 @@ SimCardHandle 主线程接命令时固定累积窗口，QTimer 到点同步读�
 
 ## 未完成与搁置事项
 
-### Handle 独立依赖与 ARM 周边服务（2026-10-24，基类整理完成，独立仓库待建）
+### Handle 独立依赖与 ARM 周边服务（2026-10-24，本地基类库已接入，子类与 ARM 待续）
 
 - 用户意图：Docker 交付暂告一段落，回 master 继续基类审查，子类留后续。Handle 拟移出本仓库成为独立依赖，使 Windows 上位机与 LiDAR_MainControl 的 ARM Linux 服务共用线程、连接及断线重连机制；ARM 侧接串口温控、串口激光器、USB 相机等周边，并经 UDP 与 Windows UI 交换数据。
-- 已完成抽库前整理：HandleBase 直接 using 标准库 RxTime，不再包含应用 QML 注册头；补齐 chrono/utility 头与 HandleParameters 的默认构造、const 赋值、条件比较约束，清理旧注释。cmake/HandleCore 提供仅依赖 Qt Core/C++20 的生产头接口目标和独立 tests/handle-core 入口；主程序引用同一目标。Device 仍值持有具体 Handle，在预析构内先同步 stop；源码归库不改变运行时所有权。
+- 已完成本地抽库：HandleBase、独立 CMake 和测试迁入 `C:/Users/lateef_zhou/Documents/HandleCore`，应用通过 `cmake/HandleDependency.cmake` 的 FetchContent 固定提交，主程序及相关验证入口共享声明。原文件和测试副本删除。Device 仍值持有具体 Handle，在预析构内同步 stop；源码归库不改变运行时所有权。接入与升级见 [Handle 依赖](handle-dependency.md)。
 - 类型边界（用户定）：RxTime 当前就是 std::chrono::system_clock::time_point 的 using 别名，独立库同样使用该基础类型，不新增包装或跨库转换。QML 类型登记仍属于需要 QML 的使用方，不由通信核心引入。
 - 重连边界（用户定）：首次 connOpen 失败直接结束、后续 I/O 错误每秒重连的策略保持；用户计划通过 systemd 部署调整 ARM 服务启动顺序，本轮不改该策略或实施服务配置。重连后的设备业务配置由具体 Handle 子类或 ARM 上层桥接器负责，不进入 HandleBase；桥接器是 ARM 自己的 Device 业务层。现有 connectionChanged 仅首连成功和最终结束发射，中途重连透明，本轮不调整通知语义。
 - 生命周期与数据边界保持：stop 在 QObject 所属线程调用，返回前等待收包回调退出；不把同步打开可能不返回的一般假设列为缺陷或提取前置条件。同步字节回调可能借用缓冲，异步留存由使用方取得数据所有权；不引入超时、排空或额外状态。RXRuling 的单次单产物契约保持，子类成帧留后续核对。
-- 下一阶段：建立独立仓库，消费方固定依赖版本。ARM 可使用 QCoreApplication，不需要 UI/QML；具体交叉工具链及服务接入仍待验证。Windows Qt 6.11.2 与 x86_64 Linux Qt 6.12.0 的独立核心验证已通过，结果见维护操作；不等同于 ARM 验证。UDP 对端存活判断不由连接循环自动提供。
-- 子类后续边界：SerialHandle/SerialProtocol 目前含 Pelco-D 协议，PcapProtocol 有 Windows 网卡枚举，PcapCard.qml 是表单，两个 Sim Handle 依赖本项目仿真算法；不能直接把整个 Handle 目录等同于可移植通信库。本轮仅识别依赖，未审改子类。
+- 下一阶段：按用户指令发布独立远端、审查传输子类与接入 ARM 服务。ARM 可使用 QCoreApplication，不需要 UI/QML；工具链与服务接入仍待验证。Windows Qt 6.11.2 与 x86_64 Linux Qt 6.12.0 的本库独立验证已通过，不等同于 ARM 验证。UDP 对端存活判断不由连接循环自动提供。
+- 子类后续边界（用户定）：Handle 按传输/协议供两端共用，Linux 上的激光器、温控和相机 Handle 应能被 Windows 官邸直接使用；仅真实的系统 API/驱动差异允许适配，不按部署平台划分设备族。现有 SerialHandle/SerialProtocol 含 Pelco-D，PcapProtocol 有 Windows 网卡枚举，两个 Sim Handle 依赖项目仿真算法，不能把整个目录直接当可移植库。本轮仅改变 include，没有审改子类实现。
 - ARM 当前可见源码含 C/POSIX 串口和激光器服务；引入 C++20/Qt Core 的交叉工具链、运行库和服务接入方式尚未验证。串口、UDP 和 USB 相机适配及实物断连恢复均未实施；不改现有 FPGA/DMA 链路，也不把此前 x86_64 Docker 验证当作 ARM 验证。UDP 映射保持既定传输方向，具体报文与相机驱动/SDK另定。
-- 尚未创建或推送独立仓库，未改变重连/关闭/裁决/通知语义，未迁移实例所有权或修改传输子类。后续建库与子类整理按用户指令分别开展。
+- 独立库已本地提交并由主程序锁定，尚无远端、未推送；重连/关闭/裁决/通知、子类运行逻辑与实例所有权不变。发布远端、子类迁移分别等待用户指令。
 
 ### Linux 容器中的无界面数字样机（2026-10-23，范围已澄清，实现待定）
 

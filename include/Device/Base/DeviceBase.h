@@ -15,7 +15,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
-#include "Device/Base/HandleBase.h" // Handle<> / DataCallback / HandleLike
+#include <HandleBase.h> // Handle<> / DataCallback / HandleLike
 #include "Device/Base/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
 class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头

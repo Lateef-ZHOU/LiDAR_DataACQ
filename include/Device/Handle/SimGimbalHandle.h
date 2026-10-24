@@ -11,7 +11,7 @@
 #include <QTimer>
 
 #include "Algorithm/Sim/GimbalMotion.h" // 电机：两轴匀速趋近的运动模型
-#include "Device/Base/HandleBase.h"      // Handle<ParamT, ConnT> 连接层契约
+#include <HandleBase.h>      // Handle<ParamT, ConnT> 连接层契约
 
 // ============================================================
 // SimGimbalHandle —— 虚拟云台的"电机 + 收发机"：命令字节进、位形字节出

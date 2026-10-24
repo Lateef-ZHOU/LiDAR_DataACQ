@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.28)
 project(LiDAR_DataACQ VERSION 1.1.0 LANGUAGES CXX)
 # 版本号只写这一处（2026-10-15 用户定）：主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务编排）与对外数据格式、接口，
 # 架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体分支只改下一行的后缀（如 "-sim"），全量版留空。
@@ -51,8 +51,8 @@ find_package(NPCap REQUIRED)
 # OpenMP：径向风和风廓线算法使用；Collector 的逐包解析保持串行。
 find_package(OpenMP REQUIRED)
 
-# 可独立配置的 Handle 基类目标；传输子类仍归本应用。
-add_subdirectory(cmake/HandleCore)
+# 固定提交的独立 Handle 基类库；传输子类本轮仍留在本应用。
+include(cmake/HandleDependency.cmake)
 
 # ============================================================
 # ③ 目标与清单

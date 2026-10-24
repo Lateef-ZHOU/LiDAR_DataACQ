@@ -1,8 +1,19 @@
 # 维护操作
 
+## 2026-10-24：Handle 基类迁入本地独立仓库（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-repository/`。接入、独立测试和升级方式见 [Handle 依赖](handle-dependency.md)。
+
+- 本地库 `C:/Users/lateef_zhou/Documents/HandleCore`，首个提交 `78c0069d828104a1458e327f361a4372bb6027ac`。基类来自应用 `8f792a8`；source-audit.json 核实基类及四个测试/构建文件的 Git 内容逐字节一致。库根 CMake 仅改为本库目录，提供 C++20 / Qt Core 接口目标。未建立远端或推送。
+- 主程序通过 `cmake/HandleDependency.cmake` 固定完整 SHA，相关设备生命周期及在线图表入口共用声明。实际 `_deps` 检出 HEAD 与版本声明一致，未使用 SOURCE_DIR 覆盖。原应用基类、库构建入口及独立测试副本已删除，DeviceBase 和四个 Handle 的代码差异仅 include 路径。重连、关闭、裁决、子类运行代码、对象所有权和三个任务协程保持。
+- Windows/MSVC/Qt 6.11.2 独立 Release /W4 /WX 零诊断，CTest **5/5（7.87 秒）**；ArchHFNL x86_64 Linux GCC 16.2.1 / Qt 6.12.0 / Unix Makefiles 严格警告构建无诊断，CTest **5/5（5.45 秒）**，ldd 的 Qt 模块仅 Qt Core。没有更改远端工具链或 Docker，不作为 ARM/实物验证。
+- 主程序 Release /W4 零编译及 MSBuild 警告；本仓库 **68 个单头** /W3 零诊断，迁出的基类由独立库先行包含编译。qmllint 零警告零错误，保留三个既有 unused-imports Info、基线一致；8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。配置仍有既有可选 Vulkan/Qt6TaskTree/QmlAssetDownloaderPrivate 提示，未屏蔽。
+- device-lifecycle /W4 /WX 零诊断；生命周期 **30.81 秒**、任务序列 **55.42 秒**均通过，包含回调退出、取消/重试、旧完成消息和已完成帧消费。在线 Direct3D11 探针 **766/766** 通过。首次复用旧临时构建目录出现 MSB8028 中间路径冲突提示，随后在全新 `sim-surface-clean-build` 检出锁定提交，/W4 构建零编译及 MSBuild 警告，再次 **766/766** 通过；结果在 `sim-surface-clean`。未更改测试断言或生产逻辑。
+- 双平台复用边界已写入库 README/AGENTS 与本项目约束：Handle 按传输和协议组织，Linux 桥接器和 Windows 官邸共用；仅真实系统 API/驱动差异做适配。子类迁移、ARM 与实物适配后续进行，sim-ui 分支及 Docker 交付未改。
+
 ## 2026-10-24：Handle 抽库前的 Qt Core 基类整理（用户定）
 
-证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-core/`。独立入口及命令见 [HandleCore](../../cmake/HandleCore/README.md)。
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-core/`。当时入口为 `cmake/HandleCore`（后续已迁出）；现行接入与独立验证命令见 [Handle 依赖](handle-dependency.md)。
 
 - HandleBase 直接 using 标准库 RxTime，不再引入应用的 Qt/QML 登记头；补齐 chrono/utility。HandleParameters 约束已有默认构造、const 赋值和条件比较，不强加复制构造、赋值返回引用或完整相等关系。清理项目业务化及与实际连接通知不符的旧注释。
 - cmake/HandleCore 提供头文件目标 Lidar::HandleCore，主程序和独立测试都直接使用同一生产头。source-audit.json 对照本轮起点 3f8f5b2，排除声明/头文件/注释后运行代码 token 完全一致；全部传输子类无修改。重连、关闭、裁决接口、所有权与信号行为保持。

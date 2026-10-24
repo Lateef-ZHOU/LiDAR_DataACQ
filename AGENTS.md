@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- Handle 抽库前整理（2026-10-24 用户定）：master 的 HandleBase 直接 using 标准库 RxTime，脱离应用的 QML 注册头；HandleParameters 只约束已有默认构造、const 赋值和条件比较，补齐头文件并清理旧注释。cmake/HandleCore 提供仅依赖 Qt Core/C++20 的独立目标和 tests/handle-core 验证入口，主程序引用同一目标。重连、关闭、裁决接口及传输子类保持；首次连接策略不改，ARM 启动次序留 systemd 部署，配置恢复归子类或桥接器。未创建独立仓库；后续范围见待办“Handle 独立依赖与 ARM 周边服务”，操作见独立入口 README 与维护验证记录。Docker 交付仍保留在 codex/sim-ui。
+- Handle 独立依赖（2026-10-24 用户定）：基类、Qt Core/C++20 构建与测试已迁入本地独立仓库 `C:/Users/lateef_zhou/Documents/HandleCore`。本仓库通过 `cmake/HandleDependency.cmake` 的 FetchContent 固定完整提交；主程序、设备生命周期探针及在线 Surface 探针共用声明，原基类文件和测试副本已删除。Handle 按传输与协议供 Windows/Linux 共用，只有实际系统 API 差异才适配；子类本轮仍留本项目，只改必要 include。RxTime、重连、同步关闭、裁决及所有权保持。无独立远端、未推送；接入与升级见 `docs/maintenance/handle-dependency.md`，ARM 与子类后续范围见待办。Docker 交付仍保留在 codex/sim-ui。
 
 - 撤单与发送边界（2026-10-24 用户定）：teardown 删除 isOpen 预判，停机命令交 Handle 检查和报告失败，随后仍以空结果通知等待者；空命令表保持零发送。Device.send 保留 canEngage，统一准入拒绝日志，不再二次读连接状态区分文案；界面状态读取保持。验证与说明见设备生命周期测试及维护操作。
 
