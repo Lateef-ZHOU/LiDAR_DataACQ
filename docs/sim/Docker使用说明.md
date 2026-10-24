@@ -33,36 +33,101 @@ docker run --rm lidar-dataacq:1.1.3-sim --version
 
 ## 配置和输出卷
 
-准备两份独立挂载：配置只读，输出可写。配置示例来自仓库 `config/simulation.example.json`，离线交付目录也提供同名文件；支持全部已有风场类型。
+下列命令在包含 `simulation.example.json` 的离线交付目录执行。ArchHFNL 上的镜像已导入，目录如下；其他主机进入自己的交付目录即可：
 
 ```sh
-mkdir -p config output
-cp simulation.example.json config/simulation.json
+cd ~/LiDAR_DataACQ-docker/dist/docker-1.1.3-sim-linux-amd64
+mkdir -p output
 ```
 
-从仓库运行时，把上述 cp 的源改为 `config/simulation.example.json`。编辑配置完成后启动：
+三种任务的挂载方式完全相同：当前目录的 `simulation.example.json` 只读挂载到 `/config.json`，`output/` 可写挂载到 `/data`。配置支持全部已有风场类型；可以在启动前编辑 JSON，修改后需重新启动任务容器才生效。从源码准备运行目录时，使用仓库的 `config/simulation.example.json`。
+
+下面统一使用 `sudo docker`；已有 Docker 权限的账户可省略 sudo。`--user` 使用当前账户的 UID/GID，让输出归该账户所有；镜像默认 UID/GID 为 1000:1000。运行不需要网络，示例用 `--network none`。同一个 `output/` 用于顺序试跑，每次运行一种任务，停止后再启动下一种。
+
+## 单轴采集
+
+高度角 60°、方位角 0°，累积 2 秒、停稳 2 秒：
 
 ```sh
-docker run -d --name lidar-fixed \
+sudo docker run -d --rm --name lidar-fixed \
   --user "$(id -u):$(id -g)" \
   --network none \
-  --mount "type=bind,src=$(pwd)/config/simulation.json,dst=/config/simulation.json,readonly" \
+  --mount "type=bind,src=$(pwd)/simulation.example.json,dst=/config.json,readonly" \
   --mount "type=bind,src=$(pwd)/output,dst=/data" \
   lidar-dataacq:1.1.3-sim \
-  --config /config/simulation.json --fixedAxis 60 0 --accumulate 2 --settle 2
+  --config /config.json \
+  --fixedAxis 60 0 --accumulate 2 --settle 2
 ```
 
-`--user` 使输出文件归宿主目录所有者，避免由 root 创建文件。镜像默认 UID/GID 为 1000:1000；使用 bind mount 时应采用目录所有者的实际 UID/GID。运行不需要网络，示例用 `--network none`。
+查看最近 20 条日志：
 
-命令行角度顺序为高度角、方位角；两种四轴任务按给定四个方位角运行：
-
-```text
---fixedAxis 60 0 --accumulate 2 --settle 2
---cycleAxis 60 0 90 180 270 --accumulate 2 --settle 2
---snakeAxis 60 0 90 180 270 --accumulate 2 --settle 2
+```sh
+sudo docker logs --tail 20 lidar-fixed
 ```
 
-这些参数替换启动示例中的任务部分即可。累积和停稳分别使用 `accumulate` 与 `settle`，单位秒。每个任务建议使用独立输出目录。
+测试完成后停止：
+
+```sh
+sudo docker stop lidar-fixed
+```
+
+## 环形四轴
+
+高度角 60°，方位角按 0°、90°、180°、270° 循环，累积与停稳各 2 秒：
+
+```sh
+sudo docker run -d --rm --name lidar-cycle \
+  --user "$(id -u):$(id -g)" \
+  --network none \
+  --mount "type=bind,src=$(pwd)/simulation.example.json,dst=/config.json,readonly" \
+  --mount "type=bind,src=$(pwd)/output,dst=/data" \
+  lidar-dataacq:1.1.3-sim \
+  --config /config.json \
+  --cycleAxis 60 0 90 180 270 --accumulate 2 --settle 2
+```
+
+查看最近 20 条日志：
+
+```sh
+sudo docker logs --tail 20 lidar-cycle
+```
+
+测试完成后停止：
+
+```sh
+sudo docker stop lidar-cycle
+```
+
+## 蛇形四轴
+
+高度角 60°，四个方位角为 0°、90°、180°、270°。先采第 0 束，再循环第 1→2→3→2→1→0 束；累积与停稳各 2 秒：
+
+```sh
+sudo docker run -d --rm --name lidar-snake \
+  --user "$(id -u):$(id -g)" \
+  --network none \
+  --mount "type=bind,src=$(pwd)/simulation.example.json,dst=/config.json,readonly" \
+  --mount "type=bind,src=$(pwd)/output,dst=/data" \
+  lidar-dataacq:1.1.3-sim \
+  --config /config.json \
+  --snakeAxis 60 0 90 180 270 --accumulate 2 --settle 2
+```
+
+查看最近 20 条日志：
+
+```sh
+sudo docker logs --tail 20 lidar-snake
+```
+
+测试完成后停止：
+
+```sh
+sudo docker stop lidar-snake
+```
+
+## 输出与停止行为
+
+命令行角度顺序为高度角、方位角；两种四轴任务在高度角后给出四个方位角。累积和停稳分别使用 `accumulate` 与 `settle`，单位秒。
 
 容器工作目录固定为 `/data`，对应宿主的 output：
 
@@ -74,14 +139,7 @@ docker run -d --name lidar-fixed \
 
 未传 `--config` 时沿用程序行为，在 `/data/simulation.json` 创建或读取默认配置。显式传入的配置文件必须存在；命令行采集只读取，不自动覆盖它。修改配置后需重新启动任务容器才生效。
 
-## 查看与停止
-
-```sh
-docker logs --tail 50 lidar-fixed
-docker stop --timeout 10 lidar-fixed
-docker inspect --format '{{.State.ExitCode}}' lidar-fixed
-docker rm lidar-fixed
-```
+以上启动命令带 `--rm`，停止后自动删除容器，可以再次使用同名命令启动。JSON 和输出文件位于宿主挂载目录，保留不删；需要查看日志时在停止前执行对应的 logs 命令。
 
 程序直接作为 PID 1，不经过 shell 包装；镜像声明 `STOPSIGNAL SIGTERM`。停止信号由已有主线程接收机制取消协程，然后退出事件循环；正常结果为退出码 0。`docker stop` 超过等待时间才会强制杀死，因此验证同时检查退出码、取消日志和信号事件。[Docker stop 语义](https://docs.docker.com/reference/cli/docker/container/stop/)
 
