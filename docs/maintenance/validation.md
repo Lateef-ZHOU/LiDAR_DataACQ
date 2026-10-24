@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-24：Handle 抽库前的 Qt Core 基类整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-core/`。独立入口及命令见 [HandleCore](../../cmake/HandleCore/README.md)。
+
+- HandleBase 直接 using 标准库 RxTime，不再引入应用的 Qt/QML 登记头；补齐 chrono/utility。HandleParameters 约束已有默认构造、const 赋值和条件比较，不强加复制构造、赋值返回引用或完整相等关系。清理项目业务化及与实际连接通知不符的旧注释。
+- cmake/HandleCore 提供头文件目标 Lidar::HandleCore，主程序和独立测试都直接使用同一生产头。source-audit.json 对照本轮起点 3f8f5b2，排除声明/头文件/注释后运行代码 token 完全一致；全部传输子类无修改。重连、关闭、裁决接口、所有权与信号行为保持。
+- Windows/MSVC/Qt 6.11.2 独立构建 /W4 /WX 零诊断，CTest **5/5**（7.16 秒）：Qt Core 信号交付、收发裁决、参数及接收时间、重复关闭、打开/回调期间关闭、首连失败与后续重连；四种非法参数按约束拒绝编译。工程链接项只有 Qt6Core/Qt6Cored，不依赖 Qt Test、QML、Gui、具体设备或驱动。首轮负编译检查因 MSVC 输出编码导致诊断名称匹配失败，测试脚本固定诊断语言与 UTF-8 后通过，未放宽生产约束。
+- ArchHFNL x86_64 Linux 使用主机现有 **Qt 6.12.0、GCC 16.2.1、Unix Makefiles**，只上传核心头与两个构建/测试目录，在独立缓存目录配置；构建零警告，CTest **5/5**（5.51 秒），ldd 的 Qt 模块只有 libQt6Core。没有安装或更改远端工具链，没有改 Docker 交付；此结果不作为 ARM 验证。
+- 主程序 Release /W4 构建零编译及 MSBuild 警告；69 个生产单头 /W3 零诊断；CMake 参数 qmllint 零警告零错误、基线一致。8 秒离屏冒烟存活，stderr SHA256 与基线一致：`47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。配置时仍有既有的可选 Vulkan 头及 Qt6TaskTree/QmlAssetDownloaderPrivate 缺失提示，未修改安装环境或屏蔽提示。
+- 既有 device-lifecycle /W4 /WX 重编零诊断，生命周期 **30.75 秒**、任务序列 **55.36 秒**均通过。未修改既有测试断言，未连接实物设备，未重复未涉及的绘图及文件格式专项。独立仓库尚未建立，未推送。
+
 ## 2026-10-24：撤单发送检查交给 Handle（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-teardown-send/`。

@@ -82,6 +82,8 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 各层边界
 
+2026-10-24：HandleBase 已有独立构建目标 `Lidar::HandleCore`，入口为 `cmake/HandleCore`，只依赖 C++20 与 Qt Core，直接使用生产头。基类直接 `using RxTime = std::chrono::system_clock::time_point`，不包含应用的 RxTime.h；应用仍在该头登记同一类型给 Qt/QML。HandleParameters 在模板入口检查已有默认构造、const 赋值与条件比较要求，不要求复制构造或完整相等关系。重连、关闭、裁决接口及子类未变；Qt 通知仍由具体类型提供。独立验证见该入口 README，独立仓库尚未建立。
+
 | 类型 | 拥有和执行 | 不承担 |
 |---|---|---|
 | `Handle<Param, Conn>` | 连接资源的工作线程、收发、到料时刻、连接重试 | 任务的业务完成判据 |

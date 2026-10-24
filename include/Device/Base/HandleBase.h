@@ -1,122 +1,93 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <concepts>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <QByteArray>
 #include <QSemaphore>
 #include <QString>
 #include <QThread>
 
-#include "Device/Base/RxTime.h"
+// 接收时刻按值交付；Qt 元类型与 QML 登记由使用方按需提供。
+using RxTime = std::chrono::system_clock::time_point;
 
-// DataCallback — 字节出口词汇（lambda 类型擦除，字节 + 到料时刻）。两岗：
-//   · onData_——Device 注入的上抛出口（Decode 动作的唯一消费点）；
-//   · connLoop 里的 C 桥 feed——喂 pcap_loop / SerialConn::loop 那种字节-only 的 C 回调
-//     （conn 随 feed 的捕获走到 Sink）。
+// 收包线程同步调用；字节可能借用底层缓冲，异步留存由接收方取得所有权。
 using DataCallback = std::function<void(const QByteArray &data, RxTime at)>;
 
-// RXRuling — RX 裁决结果：裁决归派生类，基类按裁决做标准动作（派生类零自发送）。
-// 每进料恰一裁决、恰一产物（Serial 成帧余帧留缓冲，随下次进料消化）：
-//   · Decode：本帧已解码——payload = 解析产物，基类经 onData_ 同步上抛（视图安全：
-//     寿命 = 本递交链）；
-//   · Reject：不上抛、回发响应——payload = 回发帧，worker 当场经 connSend 直发
-//     （对位 netfilter 的 REJECT：ARP 被问作答、学习毕补发挂起报文皆此口出线）；
-//   · Drop：静默丢弃（不认识的种类 / 纯副作用支 / 半帧未齐 / 垫底）。
+// 每次 onRX 只返回一个动作和一份产物；Decode 才使用 at。
+// Decode 上交数据，Reject 仅回发响应，Drop 不上交也不回发。
 struct RXRuling
 {
     enum Act
     {
-        Decode, // 解码上抛（payload = 产物帧）
-        Reject, // 回发响应（payload = 回发帧）
-        Drop    // 静默丢弃
+        Decode,
+        Reject,
+        Drop
     };
 
     Act act = Drop;
     QByteArray payload;
-    // 产物的到料时刻。**由 onRX 决定**——这正是两族唯一分叉的地方：pcap 原样透传内核给的章，
-    // 串口在成帧时交出"帧首字节那块料"的时刻。默认值只在 Drop/Reject 上出现（无人读）。
+
     RxTime at{};
 };
 
-// TXRuling — TX 裁决结果（发送端对称裁决）：
-//   · Encode：payload = 组好信封的完整帧——基类经 connSend 下行，send 返回值 = 实发结果；
-//   · Drop：拒发（组不出合法帧，如词长非法；未连接不归裁决口判——判空与喊话在 connSend），
-//     send 一律报败。
-//   默认 {Drop} = 拒发报败（安全缺省，`return {}` 即此）。
-// **不设 ok 位**：成败完全由 act 决定（Encode = 实发结果、Drop = 报败），再挂一枚 `bool ok`
-// 就是同一份账的第二本——二者一旦打架谁也说不清以哪本为准。真需要"吞了但算成功"那天再加，
-// 且那时它必须有自己的 Act 名字（如 Swallow），而不是给 Drop 挂一枚修饰位。
+// Encode 将产物交给 connSend，Drop 拒发；发送结果沿用 connSend。
 struct TXRuling
 {
     enum Act
     {
-        Encode, // 编码下行（payload = 信封成品帧）
-        Drop    // 拒发（send 报败）
+        Encode,
+        Drop
     };
 
     Act act = Drop;
     QByteArray payload;
 };
 
-// ============================================================
-// Handle<ParamT, ConnT> — 协议栈单模板根（QThread 直系）：会话机件（start/stop/run
-// 重连环形/门铃/句柄观测）+ 型化（params_/ConnT）+ 协议件（双向裁决器/上抛出口）+
-// 虚信号发射点。具体类（PcapHandle / SerialHandle）：Q_OBJECT + Q_SIGNALS:
-// connectionChanged / logMessage override（moc 兑现发射体）+ 四原语 + 两裁决。
-//
-// 派生类实现面 = 两族六口，全私有虚（NVI）：
-//   · 句柄控制层（conn 前缀四口）：connOpen / connLoop / connBreak / connSend——机制，
-//     与 C 库句柄打交道，不懂协议；
-//   · 协议决策层（RX/TX 两口）：onRX / onTX——政策，懂协议，不碰句柄。
-//
-// 连接生命周期：对象生灭 ≠ 连接生灭（连接是可再生内部资源）。句柄即状态——资源句柄
-// shared_ptr，拆解知识唯一住删除器；atomic<weak_ptr> 观测，强引用唯一住 run 栈（连接
-// 寿命 = 栈变量作用域）；连接真值 = 句柄在架（isOpen = weak 非过期）。
-//
-// 两层连接分离：断线重连是本层内政、对上透明（Device 状态不动，数据断流由上层等待器
-// 超时 + 协程重来一轮兜底）。
-//
-// 关停纪律：Device 预析构先 stop/wait，收包线程退出后才清理设备或销毁 Handle。
-// 具体 Handle 析构再幂等 stop()；基类 wait 不作为保护派生状态的主要保证。
-// ============================================================
-template <typename ParamT, typename ConnT>
+// 只约束实际使用的默认构造、const 赋值和条件比较；不要求复制构造或完整相等关系。
+template <typename P>
+concept HandleParameters = std::default_initializable<P> && requires(P &current, const P &incoming)
+{
+    current = incoming;
+    (current != incoming) ? 0 : 1;
+};
+
+// 连接机制只依赖 Qt Core。所有者线程调用 start/send/stop，run 在收包线程执行。
+// conn 四口管理资源与 I/O，onRX/onTX 决定协议动作，具体类提供通知实现。
+// 生命周期入口为 start/stop，不使用继承的 QThread 启停接口替代它们。
+// 所有者清理回调依赖前须同步 stop；具体 Handle 析构须在拆除派生状态前 stop。
+template <HandleParameters ParamT, typename ConnT>
 class Handle : public QThread
 {
 public:
     using ParamType = ParamT;
     using ConnType = ConnT;
-    // Sink — 本层 RX 字节口（conn-aware）：connLoop 每收一段字节即 sink(conn, bytes)，
-    // conn 由 connLoop 自己的形参带来（worker 全程有可靠句柄，无须 promote conn_——那个
-    // atomic<weak> 是给主线程 send/isOpen 观测用的）。
+
+    // connLoop 持有连接，同步交入每份字节及其接收时刻。
     using Sink = std::function<void(std::shared_ptr<ConnT>, const QByteArray &, RxTime)>;
     Q_DISABLE_COPY(Handle)
 
-    // 构造公开（抽象性由纯虚担保，不靠域拦——继承构造函数的可访问性取决于基类中的访问
-    // 级，具体类 using 继承本签名）。onData = 上层（Device）传入的上抛出口。
+    // onData 必须可调用，其捕获的状态须存活到 stop 返回。
     explicit Handle(DataCallback onData)
         : onData_(std::move(onData))
     {
     }
 
-    // [主] 连接/重连启动：参数变了 → 拆掉旧连接再重启；线程跑动期（含重连间隙）再点 =
-    // no-op（params_ 归 worker 独占读，主线程不得写）。返回"参数是否被收下"。
+    // 已连接且参数不同则重启；运行中其余请求拒收。true 仅表示接受启动参数。
     bool start(const ParamType &params)
     {
         if (isOpen() && params_ != params)
             stop();
         if (isRunning())
             return false;
-        params_ = params; // 门卫已过：线程未跑，写安全
+        params_ = params;
         QThread::start();
         return true;
     }
 
-    // [所属线程] 唯一同步关闭入口；调用约束、唤醒、促断及等待均由线程源负责。
-    // 返回时收包回调与线程均已退出；上层此后才能清理回调依赖。
-    // 停机票（叫醒重连间隙）+ 促断（promote 原物转交，判空归原语：空 = 未连接
-    // no-op）+ join + 尾闾清票（放票的只有本函数，线程已死无并发验票——自放自清，票账
-    // 离开本函数恒为零）。幂等。
+    // 所属线程：唤醒重连等待、打断收包并同步等待线程及在途回调退出，可重复调用。
     void stop() noexcept
     {
         if (QThread::currentThread() == this)
@@ -136,61 +107,46 @@ public:
         stopGate_.tryAcquire(stopGate_.available());
     }
 
-    // [任意线程] 连接真值 = 句柄在架（weak 过期即断）。
+    // 任意线程观察已发布的连接是否仍然存活，不延长其寿命。
     [[nodiscard]] bool isOpen() const { return !conn_.load().expired(); }
 
-    // [主] TX 口：基类主持动作，政策归 onTX。本口不判空、不解引用——promote 一次把
-    // shared_ptr 原物交 onTX（谁用谁判空：用 conn 组包的自己判，不用的压根不碰）；
-    // 连接与否是 connSend 的裁决（它判空 + 喊话 + 给结果），本口只当二传。
+    // 所属线程：只取得一次连接份额；onTX 决定动作，connSend 检查连接并返回结果。
     bool send(const QByteArray &payload) const
     {
-        const auto conn = conn_.load().lock();  // promote 一次，两处共用
-        const TXRuling r = onTX(payload, conn); // 传 shared_ptr 原物（不解引用）
+        const auto conn = conn_.load().lock();
+        const TXRuling r = onTX(payload, conn);
         switch (r.act)
         {
         case TXRuling::Drop:
             return false;
         case TXRuling::Encode:
-            return connSend(conn, r.payload); // connSend 判空 + 喊话 + 给结果
+            return connSend(conn, r.payload);
         }
         return false;
     }
 
 protected:
-    // 正常路径已经由所有者 stop/wait，本层不再调用派生原语。
-    // 单独持有 Handle 的调用者也须在销毁前 stop；基类 wait 不能补救派生状态的提前销毁。
+
+    // 派生状态须已由具体类/所有者保护；本层等待不替代提前 stop。
     ~Handle() override { wait(); }
 
-    // [worker 发射语境] 连接态虚信号：本层纯虚声明发射点，具体类 `Q_SIGNALS: void
-    // connectionChanged(bool) override;` 交 moc 兑现发射体——run 虚派发即发射
-    // （AutoConnection 对主线程接收方自动 queued）。重连成功/断开如实上报；首连失败不发。
-    // bool-only：参数不随信号走。
+    // 工作线程：仅首连成功与最终退出通知，首次失败不发，中途重连不重复通知。
+    // 基类只约束函数；需要 QObject::connect 的具体类以 Q_OBJECT/Q_SIGNALS 实现。
     virtual void connectionChanged(bool connected) = 0;
 
-    // [任意线程发射] 具体句柄用 moc 信号覆写，设备业务也直接使用此出口。
-    // 对象属于主线程，QML 的处理由 Qt 自动送回主线程；发射线程无需切换。
+    // 可从调用线程或收包线程发射；接收方决定显示、记录及线程接线。
     virtual void logMessage(const QString &text) const = 0;
 
 private:
-    // 连接参数 = 休眠种子，只有 run() / start() 被允许碰它（QThread 的 run() 签名塞不进
-    // 参数——params_ 就是把参数走私进 run() 的唯一通道，不是通用状态仓库）：
-    //   · 写者 = start [主]（门卫保证改动期 worker 未启动）；
-    //   · 读者 = run [worker]（connOpen(params_) 一次，配置拷进 ConnT——此后活状态全在 conn）；
-    //   · 比较键 = start（params_ != params 判要不要重连）——必须是不漂移的原件：学习类
-    //     活值（如 ARP 学到的对端 MAC）绝不写回，否则重连判据被污染。
-    // policy（onRX/onTX）不碰 params_——它们取材于 conn。故本成员**私有**（读写者恒是本层
-    // 的 start / run 二人，派生类一次都不碰；protected 只放 const 数据）。
+
+    // 已接受的重连参数：仅在线程停止时由 start 写入，run 只读。
     ParamT params_;
-    // [worker] 连接的建/毁全在本函数（L 门 = 栈上强引用 h，连接寿命即变量作用域）。
-    // 首连是序幕折不进环（失败出口无"断开"尾、不发信号）；上架先于发射（Device::onConnectionChanged 里
-    // status() 现问时 isOpen 必真）；放强引用即下架（conn_ 弱引用自然失效，不显式清），且**下架先于告知**
-    // ——于是"告知连上 ⇒ isOpen 真、告知断开 ⇒ isOpen 假"两头对称，上层现问即得真值。
-    // 上架/告知各归一处：conn_.store(h) 只在 L 门口一处（每轮含首轮、先于验票）；
-    // connectionChanged(true) 只在首轮上架后发一次——重连不对外声张，否则上层一收
-    // 断连即撤任务，重连遂失义。
+
+    // 首次打开失败即结束；后续 I/O 错误按一秒间隔重试。
+    // 先发布连接再检查停止请求，覆盖打开期间到达的 stop。
     void run() final
     {
-        auto h = connOpen(params_); // 强引用唯一持有者（拆解知识在删除器里，随 connOpen 而来）
+        auto h = connOpen(params_);
         if (!h)
         {
             Q_EMIT logMessage("设备连接失败");
@@ -198,103 +154,77 @@ private:
         }
         for (int i = 1;; ++i)
         {
-            if (h) // L 门：这轮有无连接可跑（无 = 上轮重建失败，直接再等再连）
+            if (h)
             {
-                conn_.store(h); // 上架先于验票（每轮含首轮）：与 stop 的"放票 → 促断"交叉
-                                // 互补，悬死不可能（见 stopGate_ 注）
+                conn_.store(h);
+
                 if (stopGate_.tryAcquire())
                     break;
-                if (i == 1) // 首连先上架再告知，订阅者此时可查询连接并发送命令；重连不重复告知。
+                if (i == 1)
                 {
                     connectionChanged(true);
                     Q_EMIT logMessage("设备连接成功");
                 }
-                const bool clean = connLoop(h, dispatch_); // 传 h 原物，不 *h（调用点零解引用）
-                h.reset(); // 放强引用即下架：删除器拆资源（残留句柄必先关、新连接方可能成；
-                           // 在飞 promote 者续命至用毕）
+                const bool clean = connLoop(h, dispatch_);
+                h.reset();
+
                 if (clean)
                     break;
             }
             Q_EMIT logMessage(QString("设备连接断开，1 秒后尝试第 %1 次重连").arg(i));
-            if (stopGate_.tryAcquire(1, 1000)) // 可叫醒的重连间隙：被提前叫醒 = 停机票 → 收尾
+            if (stopGate_.tryAcquire(1, 1000))
                 break;
-            h = connOpen(params_); // 环尾重建：失败不弃——下轮 L 门跳过，再等再试
+            h = connOpen(params_);
         }
-        // **先下架再告知**：收口的 reset 必须排在告知之前。上层把连接态做成**现问**
-        // （DeviceBase::status 收到事件就问 isOpen），若"用户点断开"那条路（验票 break，句柄仍在）
-        // 发出 connectionChanged(false) 时句柄还在架，那一拍问到的就是"还连着"。
-        // 与首连对称：上架先于发射、下架先于告知。
-        h.reset(); // 验票 break 路径句柄仍在，在此放（其余路径已 reset，幂等）
+
+        // 通知退出前释放本轮持有的连接。
+        h.reset();
         Q_EMIT logMessage("设备连接断开");
         connectionChanged(false);
     }
 
-    // ══ 句柄控制层（conn 前缀四口，私有纯虚——机制面：与 C 库句柄打交道，不懂协议）══
-    // 形参形制按语义分：connLoop 收的 conn 由 L 门担保非空（消费端自解、不判空——给必
-    // 非空的东西加判空 = 把 bug 藏进 else 支）；connBreak / connSend 任意时刻可调、语义
-    // 上真能为空——判空归原语。
-
-    // 真连接：产句柄（拆解知识唯一住删除器——单资源直入 shared_ptr，多件连接级状态则
-    // 聚合纯数据小类；新连接新对象，无复位纪律）。失败自清结构化：句柄一到手即交删除器
-    // 接管，失败路径 return 空即自清。[worker]
+    // 工作线程打开连接；资源由返回份额及删除器管理，失败由实现自行清理。
     [[nodiscard]] virtual std::shared_ptr<ConnT> connOpen(const ParamT &params) = 0;
-    // 阻塞收循环：按值收 shared_ptr 即自持强引用跨整个阻塞期。sink 收 (conn, bytes)——
-    // C 回调族（pcap_loop / SerialConn::loop 只吃字节-only 回调）在实现里绑 feed 桥补齐
-    // conn。返回 true = 促断退出（clean，不重连——connBreak 外断归此）、false = I/O 错（断线，走重连）。[worker]
+
+    // 工作线程阻塞收包：true 正常结束，false 表示 I/O 错误、需要重连。
     [[nodiscard]] virtual bool connLoop(std::shared_ptr<ConnT> conn, Sink sink) = 0;
-    // [所属线程，由 stop 调用] 打断 connLoop，并撤销本层待处理请求。
-    // 句柄可为空；未建连及重连间隙也须安全，具体实现可清理所属线程的定时器。
+
+    // 所属线程打断收包并撤销待处理请求；打开期间/重连间隙可能传空连接。
     virtual void connBreak(std::shared_ptr<ConnT> h) const = 0;
-    // 原始发送（判空归此——空 = 未连接，喊话 + 返 false；与 connLoop 的并发安全由具体
-    // 协议自证）。[任意线程]
+
+    // 所属线程发送与收包线程应答共用；实现负责判空、失败日志与 I/O 并发安全。
     [[nodiscard]] virtual bool connSend(std::shared_ptr<ConnT> h, const QByteArray &data) const = 0;
 
-    // ══ 协议决策层（RX/TX 两口，私有纯虚——政策面：懂协议，不碰句柄；裁决归派生类、
-    //    动作归本层）══
-    // 两口皆收 shared_ptr 原物（谁用谁解）、判空不同：onRX 的 conn 因果必非空（句柄先于
-    // loop 先于 dispatch）故不判；onTX 任意时刻可调、conn 真能为空，用 conn 组包的自己判
-    // （Pcap），不用的压根不碰（Serial）。取材与运行态全在 conn，policy 不读 params_。
-    // `at` = 这一口料的到料时刻（网口：内核盖的章；串口：本次 read 返回那一刻）。**两族在此分叉**：
-    // pcap 一口即一包，原样填进 RXRuling；串口一口是字节流碎片，要由成帧逻辑决定哪一口的时刻算数。
+    // onRX 在收包线程执行，连接非空，产物时刻由协议决定。
+    // onTX 在所属线程执行，连接可能为空；两者不读取重连参数种子。
     [[nodiscard]] virtual RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ConnT> conn) = 0;
     [[nodiscard]] virtual TXRuling onTX(const QByteArray &payload, std::shared_ptr<ConnT> conn) const = 0;
 
-    // [worker] 裁决派发闭包本体（签名 = Sink；run 交 connLoop、回调时补上 conn）：
-    //   · Decode：产物同步上抛（视图安全——寿命 = 本递交链，下游落账即深拷）；
-    //   · Reject：回发帧 worker 当场直发（connSend 系 [任意线程] 原语且不碰可变成员；
-    //     尽力而为，弃值即申告）；
-    //   · Drop：无动作。
     const Sink dispatch_ = [this](std::shared_ptr<ConnT> conn, const QByteArray &raw, const RxTime at)
     {
-        const RXRuling r = onRX(raw, at, conn); // conn 由 connLoop 传入（worker 的可靠句柄）
+        const RXRuling r = onRX(raw, at, conn);
         switch (r.act)
         {
         case RXRuling::Decode:
             onData_(r.payload, r.at);
             break;
         case RXRuling::Reject:
-            (void)connSend(conn, r.payload); // worker 直发——回发尽力而为，弃值即申告
+            (void)connSend(conn, r.payload);
             break;
         case RXRuling::Drop:
             break;
         }
     };
 
-    // [worker 内调，ctor 定] 上抛出口（Device 传入）：Decode 动作的唯一消费点。
     const DataCallback onData_;
 
-    // [主 release / worker tryAcquire] 停机门铃，全协议四站自包（私有——协议靠结构不靠
-    // 约定）：stop 放票 / run 环头零超时验票（堵建连窗口）/ run 间隙 tryAcquire(1,1000)
-    // 可叫醒睡眠 / stop 尾闾清票。QSemaphore 空放安全（计数器即防丢失机制）。
+    // 停止请求跨打开/收包/重连等待保留，线程退出后由 stop 清空。
     QSemaphore stopGate_;
 
-    // [worker 上下架 / 任意线程 promote] 连接句柄观测口（weak 不延寿——状态即句柄寿命
-    // 本身；强引用唯一在 run 栈）。
+    // 观察口不持有资源；收包和发送在使用期间各自持有连接份额。
     std::atomic<std::weak_ptr<ConnT>> conn_;
 };
 
-// ── 契约钉扣（通用模式：契约基类 + 模板值持有 + derived_from 约束）：HandleT 必须公开
-//    继承自其申告的 Handle<ParamType, ConnType>——基类是给开发者看的契约，钉扣把声明
-//    意图钉在模板口（消费者 = Device<HandleT, ...>）。
+// 检查公开继承关系，不约束 Qt 元对象登记方式。
 template <typename H>
 concept HandleLike = std::derived_from<H, Handle<typename H::ParamType, typename H::ConnType>>;

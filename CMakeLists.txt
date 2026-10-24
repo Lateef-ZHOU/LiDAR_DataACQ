@@ -51,6 +51,9 @@ find_package(NPCap REQUIRED)
 # OpenMP：径向风和风廓线算法使用；Collector 的逐包解析保持串行。
 find_package(OpenMP REQUIRED)
 
+# 可独立配置的 Handle 基类目标；传输子类仍归本应用。
+add_subdirectory(cmake/HandleCore)
+
 # ============================================================
 # ③ 目标与清单
 # ============================================================
@@ -166,6 +169,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 # ⑤ 链接与收尾
 # ============================================================
 target_link_libraries(LiDAR_DataACQ PRIVATE
+        Lidar::HandleCore
         Qt6::Gui
         Qt6::GuiPrivate
         Qt6::Qml

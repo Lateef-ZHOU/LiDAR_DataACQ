@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- 接续范围（2026-10-24 用户定）：Docker 交付停在 codex/sim-ui，本轮回原工作树 master 审查基类，子类后置。用户提出把 Handle 抽成独立仓库，供本项目和 LiDAR_MainControl 的 ARM Linux 周边设备服务复用连接/重连机制；RxTime 沿用标准库类型别名，不增加封装。首次连接策略保持，ARM 启动次序由 systemd 部署处理；重连后的业务配置归子类或 ARM 桥接器，不进入 HandleBase。当前仅核查基类与依赖边界，未创建仓库或改变接口。现状、建议和待定项见待办“Handle 独立依赖与 ARM 周边服务”。
+- Handle 抽库前整理（2026-10-24 用户定）：master 的 HandleBase 直接 using 标准库 RxTime，脱离应用的 QML 注册头；HandleParameters 只约束已有默认构造、const 赋值和条件比较，补齐头文件并清理旧注释。cmake/HandleCore 提供仅依赖 Qt Core/C++20 的独立目标和 tests/handle-core 验证入口，主程序引用同一目标。重连、关闭、裁决接口及传输子类保持；首次连接策略不改，ARM 启动次序留 systemd 部署，配置恢复归子类或桥接器。未创建独立仓库；后续范围见待办“Handle 独立依赖与 ARM 周边服务”，操作见独立入口 README 与维护验证记录。Docker 交付仍保留在 codex/sim-ui。
 
 - 撤单与发送边界（2026-10-24 用户定）：teardown 删除 isOpen 预判，停机命令交 Handle 检查和报告失败，随后仍以空结果通知等待者；空命令表保持零发送。Device.send 保留 canEngage，统一准入拒绝日志，不再二次读连接状态区分文案；界面状态读取保持。验证与说明见设备生命周期测试及维护操作。
 
