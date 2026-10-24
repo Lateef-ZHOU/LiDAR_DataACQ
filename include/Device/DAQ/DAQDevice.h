@@ -3,23 +3,18 @@
 #include <memory>
 #include <optional>
 #include <utility>
-#include <QDateTime>
-#include <QDir>
 #include <QMetaObject>
 #include <QString>
 #include <QThread>
-#include <QUrl>
 #include <QVariantMap>
 
 #include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（本次采集朝向）
 #include "Device/DAQ/DAQCollector.h"          // 采集帧与不可变消费上下文
 #include "Device/DAQ/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
-#include "Device/DAQ/AcqSaver.h"              // sessionDir（测试采集的会话目录名）
-#include "Device/Base/DeviceCoro.h"           // DeviceCoro / LockRequest / HeldLock / RunAwaiter（测试采集协程）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
-// 采集卡族接口供任务多选组合；模板实现持具体 Collector、worker 和测试协程。
+// 采集卡族接口供任务多选组合；模板实现持具体 Collector 与 worker。
 // begin 是唯一的族基到型号验型边界；成功帧由主线程触发 onConsume，独立于协程是否仍等待。
 class DAQDeviceBase
 {
@@ -112,7 +107,6 @@ protected:
     void PreDestruction() noexcept override
     {
         stopWorker();
-        cancelTest();
         Base::PreDestruction();
     }
 
@@ -165,75 +159,14 @@ protected:
 private:
     void onCompleted(const std::shared_ptr<const CollectorT> &frame) final { Q_EMIT onConsume(frame); }
 
-public:
-    // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
-    // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
-    // 天然保证，UI 不做门控。
-    // QML 持设置；本次启动按值进入协程。目录仅在实际启用保存时转换，不回存设备。
-    void startTest(const int accumSec, const bool save, const QUrl &folder)
-    {
-        if (testCoro_ && !testCoro_->done())
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("测试正在进行中"));
-            return;
-        }
-        std::optional<QDir> saveRoot; // 空 = 不落盘
-        if (save)
-        {
-            if (!folder.isLocalFile() || folder.toLocalFile().isEmpty())
-            {
-                Q_EMIT this->logSource().logMessage(QStringLiteral("选中的不是本机目录，未启动采集"));
-                return;
-            }
-            saveRoot = QDir(folder.toLocalFile());
-        }
-        // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
-        // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
-        testCoro_.reset(new DeviceCoro(
-            runTest(LockRequest{QStringLiteral("设备控制"), {*this}}, accumSec, std::move(saveRoot))));
-    }
-    // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
-    void cancelTest() noexcept { testCoro_.reset(); }
-
 private:
-    // 测试采集协程：取令牌 → 每轮 collectorFor 造原型，交等待器经 begin 启动；
-    // 完成帧由设备自行提交处理器，会话目录名带 "Test" 后缀。
-    DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
-    {
-        // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
-        const auto lock = co_await HeldLock{};
-        if (!lock)
-        {
-            Q_EMIT this->logSource().logMessage(QStringLiteral("设备已被占用或未连接"));
-            co_return;
-        }
-        const QDateTime sessionTime = QDateTime::currentDateTime();
-        while (true)
-        {
-            Q_EMIT this->logSource().logMessage(QString("开始采集（累积 %1 秒）%2")
-                                 .arg(accumSec)
-                                 .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
-                                               : QStringLiteral("，不落盘")));
-            const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this,
-                collectorFor(accumSec, {std::nullopt, saveRoot,
-                    AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), false})};
-            if (framed.empty())
-            {
-                Q_EMIT this->logSource().logMessage(QStringLiteral("采集失败 / 设备断开 / 已取消"));
-                co_return;
-            }
-        }
-    }
-
     // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
     // 只生成本型号收集器并写入不可变上下文；设备发令仅由 begin 负责。
     [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
-    // 本层预析构先等待 worker，再取消自有测试协程，最后接续父层清理。
+    // 本层预析构先等待 worker，再接续父层停收包并撤销任务借用。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
     const std::shared_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 
-    // 预析构停止处理线程后撤测试协程；声明最末也使其先于其它族层成员销毁。
-    std::unique_ptr<DeviceCoro> testCoro_;
 };

@@ -1,13 +1,10 @@
 import QtQuick
 
-// 采集卡族提供表单状态和控制区位置；官邸决定连接内容及型号控制扩展。
+// 采集卡族提供控制区位置与累积范围；采集统一从任务发起。
 DeviceModule {
     id: root
     property Section connectionSection: null
-    required property Section acquisitionSection
+    property Section acquisitionSection: null
     required property var acquisitionParameters
-    property int accum: root.acquisitionParameters.accumDefault
-    property url saveDir: root.acquisitionParameters.saveDirDefault
-    property bool save: false
     sections: [connectionSection, acquisitionSection].filter(item => item !== null)
 }

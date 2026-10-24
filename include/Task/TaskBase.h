@@ -12,7 +12,6 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
-#include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include "Device/Base/DeviceCoro.h"
@@ -53,7 +52,7 @@ public:
     [[nodiscard]] static QVariantMap settingsParameters()
     {
         return {{"settleMin", kSettleMin}, {"settleMax", kSettleMax}, {"settleDefault", kSettleMin},
-                {"accumDefault", 10}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}};
+                {"accumDefault", 10}};
     }
 
     // 仅设备官邸登记内部对象；启动按官邸身份解析，不使用界面列表下标。
@@ -105,7 +104,7 @@ public:
 public Q_SLOTS:
     bool start(QObject *gimbal, const QList<QObject *> &cards, QList<double> worldAzimuths,
                const double worldElevation, const int accumSec, const int settleSec,
-               const bool save, const QUrl &folder, const QVariantMap &movement)
+               const QVariantMap &movement)
     {
         if (running()) { Q_EMIT logMessage(QStringLiteral("任务正在进行中")); return false; }
         const auto gimbalRow = std::ranges::find_if(gimbals_, [gimbal](const auto &row) {
@@ -137,13 +136,7 @@ public Q_SLOTS:
         if (settleSec < kSettleMin || settleSec > kSettleMax) {
             Q_EMIT logMessage(QStringLiteral("停稳等待超出范围，任务未启动")); return false;
         }
-        std::optional<QDir> saveRoot;
-        if (save) {
-            if (!folder.isValid() || !folder.isLocalFile() || folder.toLocalFile().isEmpty()) {
-                Q_EMIT logMessage(QStringLiteral("保存目录不是有效的本机目录，任务未启动")); return false;
-            }
-            saveRoot.emplace(folder.toLocalFile());
-        }
+        const QDir saveRoot = QDir::current(); // 启动时固定当前工作目录，始终保存。
         if (worldAzimuths.size() != beamCount() || !std::isfinite(worldElevation)
             || !std::all_of(worldAzimuths.cbegin(), worldAzimuths.cend(), [](double az) { return std::isfinite(az); }))
         {
@@ -158,7 +151,7 @@ public Q_SLOTS:
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(worldAzimuths),
-                                      worldElevation, accumSec, std::chrono::seconds(settleSec), std::move(saveRoot), *parameters)));
+                                      worldElevation, accumSec, std::chrono::seconds(settleSec), saveRoot, *parameters)));
         starting_ = false;
         const bool acquired = coro_->locked();
         refreshRunState();
@@ -180,7 +173,7 @@ Q_SIGNALS:
 protected:
     using GmbOrders = RunAwaiter<GMBDeviceBase>::Orders;
     virtual DeviceCoro run(LockRequest, GMBDeviceBase &, Cards, QList<double>, double, int,
-                          std::chrono::milliseconds, std::optional<QDir>, GMBMoveParameters) = 0;
+                          std::chrono::milliseconds, QDir, GMBMoveParameters) = 0;
 
     // 不发业务状态通知，不调用虚函数；末端析构在自己的成员拆除前调用。
     void cancelRun() noexcept { coro_.reset(); }
@@ -197,10 +190,9 @@ protected:
     }
     [[nodiscard]] RunAwaiter<DAQDeviceBase> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         GMBDeviceBase &gmb, const Cards &cards, const GmbOrders &moved, const int beam, const int accumSec,
-        const std::optional<QDir> &saveRoot, const QDateTime &sessionTime, const bool sync)
+        const QDir &saveRoot, const QDateTime &sessionTime, const bool sync)
     {
-        step(beam, Phase::Acquiring, QString("%1 张卡同时采集%2...").arg(static_cast<int>(cards.size()))
-             .arg(saveRoot ? QStringLiteral("（落盘）") : QStringLiteral("（不落盘）")));
+        step(beam, Phase::Acquiring, QString("%1 张卡同时采集（落盘）...").arg(static_cast<int>(cards.size())));
         const auto measured = moved[0].collector->measured();
         const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt;
         RunAwaiter<DAQDeviceBase>::Orders orders;

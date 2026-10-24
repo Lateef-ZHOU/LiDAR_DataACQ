@@ -41,7 +41,7 @@ Section {
 
     Label {
         Layout.fillWidth: true
-        text: qsTr("开始时使用当前设置；运行中修改设置将在下次启动时生效。")
+        text: qsTr("开始时使用当前设置；运行中修改设置将在下次启动时生效。数据始终保存到启动任务时的当前工作目录。")
         wrapMode: Text.Wrap
         Layout.preferredWidth: 1
         color: palette.placeholderText

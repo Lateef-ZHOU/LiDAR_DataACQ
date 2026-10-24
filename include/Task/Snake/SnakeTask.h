@@ -17,7 +17,7 @@ public:
 private:
     DeviceCoro run(LockRequest, GMBDeviceBase &gmb, Cards cards, QList<double> worldAzimuths,
                    double worldElevation, int accumSec, std::chrono::milliseconds hold,
-                   std::optional<QDir> saveRoot, GMBMoveParameters movement) override
+                   QDir saveRoot, GMBMoveParameters movement) override
     {
         const auto lock = co_await HeldLock{};
         if (!lock)

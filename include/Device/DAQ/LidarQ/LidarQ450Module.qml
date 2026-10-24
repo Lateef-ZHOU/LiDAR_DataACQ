@@ -56,10 +56,10 @@ DAQModule {
         parameters: internals.connectionParameters
     }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionSection: DAQControl {
+    property int accum: acquisitionParameters.accumDefault
+    acquisitionSection: LidarQControl {
         device: internals.device
-        acquisition: root
-        sendParameters: true
+        settings: root
     }
     objectName: "LidarQ450Module"
     readonly property string name: internals.device.displayName

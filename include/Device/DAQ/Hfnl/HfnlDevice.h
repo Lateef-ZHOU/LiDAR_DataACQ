@@ -2,7 +2,6 @@
 #include "Algorithm/Wind/VerticalWindProfile.h"
 #include <memory>
 #include <QString>
-#include <QUrl>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
@@ -22,7 +21,7 @@
 //   ② 实现 `makeAcqCollector`：族口 `collectorFor(sec, context)` 将累积时间与消费上下文写入收集器。
 //      当前国实启动命令尚未编码累积时间，暂用于计算看门狗时限；
 //   ③ 型号配置按值交给自己的 QML 官邸；页面、分区和图窗由 QML 创建。
-//      可编辑设置归 QML，测试协程住 DAQDevice，本类提供启动槽。
+//      任务持有采集编排；本类只提供协议、Collector 与数据出口。
 //      参数下行协议目前未知，不提供单独的参数下发按钮（见 HfnlRunSide）。
 // 编排层持**族基**引用，型号知识不外泄。
 // ============================================================
@@ -72,8 +71,7 @@ public:
 
     ~HfnlDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", HfnlConfig::accumMin}, {"accumMax", HfnlConfig::accumMax},
-                 {"accumDefault", HfnlConfig::accumDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
+    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", HfnlConfig::accumMin}, {"accumMax", HfnlConfig::accumMax}}; }
 
     [[nodiscard]] QVariantMap chartParameters() const override
     {
@@ -128,9 +126,6 @@ public Q_SLOTS:
         return params && DAQDevice::open(*params);
     }
     void close() { DAQDevice::close(); }
-    // 模板族层不能声明元对象；本类仅提供 QML 调用所需的槽入口。
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
-    void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
     // ── 本官邸自述：显示名 / 副标题 ──

@@ -10,6 +10,7 @@
 #include "log_checks.h"
 #include "workbench_checks.h"
 #include "UI/Workbench/Workbench.h"
+#include "Device/Base/DeviceCoro.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -26,6 +27,18 @@
 #include <limits>
 
 namespace {
+// 仅供绘图验证的驱动器；产品采集入口只在任务页。
+struct ProbeAcquisition {
+    DeviceCoro run(LockRequest, DAQDeviceBase &card)
+    {
+        const auto lock = co_await HeldLock{};
+        if (!lock) co_return;
+        for (;;) {
+            const auto frame = co_await RunAwaiter<DAQDeviceBase>{lock, card, card.collectorFor(1, {})};
+            if (frame.empty()) co_return;
+        }
+    }
+};
 QJsonObject distribution(QVector<double> values)
 {
     if (values.isEmpty()) return {{"samples", 0}};
@@ -104,7 +117,8 @@ int main(int argc, char **argv)
     QTest::qWait(300);
     card.open();
     QTest::qWait(300);
-    card.startTest(1, false, {});
+    ProbeAcquisition driver;
+    std::unique_ptr<DeviceCoro> acquisition(new DeviceCoro(driver.run({QStringLiteral("绘图验证"), {card}}, card)));
     check("live virtual card delivers three spectra", QTest::qWaitFor([&] { return controller->receivedCount() >= 3; }, 8000));
     check("live spectrum presented", ready());
     check("clamp range accepted", controller->setRange(30, 1000));
@@ -119,7 +133,7 @@ int main(int argc, char **argv)
     const quint64 beforeHidden = controller->receivedCount();
     check("hidden Surface still receives two live frames", QTest::qWaitFor([&] { return controller->receivedCount() >= beforeHidden + 2; }, 5000));
     check("hidden Surface does not prepare or upload", controller->preparedCount() == hiddenPrepared && stats->uploads == hiddenUploaded);
-    card.cancelTest();
+    acquisition.reset();
     QTest::qWait(400);
     check("2D wind tab screenshot", window->grabWindow().save(output.filePath("02-wind-live.png")));
     const QVector<double> acquired = controller->raw();

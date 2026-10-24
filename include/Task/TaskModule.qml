@@ -17,14 +17,11 @@ ModulePage {
     property list<DAQModule> pickedCards: []
     property int accum: settingsParameters.accumDefault
     property int settle: settingsParameters.settleDefault
-    property bool save: false
-    property url saveDir: settingsParameters.saveDirDefault
 
     readonly property int accumMin: Math.max(1, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMin))
     readonly property int accumMax: Math.min(2147483647, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMax))
 
-    sections: [planPage, saving, run]
-    TaskSaveSection { id: saving; settings: root }
+    sections: [planPage, run]
     TaskRunSection { id: run; settings: root; plan: root.planPage }
 
     // 末端把自己的业务对象交入登记操作；族层不保存或公开该对象。

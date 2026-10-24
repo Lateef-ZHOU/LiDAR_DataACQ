@@ -92,10 +92,6 @@ DAQModule {
         parameters: internals.connectionParameters
     }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionSection: DAQControl {
-        device: internals.device
-        acquisition: root
-    }
     objectName: "HfnlModule"
     readonly property string name: internals.device.displayName
     readonly property string subtitle: internals.device.subtitle

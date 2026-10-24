@@ -9,7 +9,7 @@
 // 由 Workbench.qml 显式写（Qt Quick 的 layout 不碰 Window 的最小尺寸，见那边的长注）；页面算
 // minimumPageWidth 时读本件的 railWidth。
 // ⚠ 别让本栏的宽度跟着内容走（column.implicitWidth）：文本元件不钉 preferredWidth 时，它的
-// implicitWidth 就是整段文字的宽——一条长路径能把本栏撑出屏幕（路径那块怎么钉见 PathField.qml）。
+// implicitWidth 就是整段文字的宽——一条长路径能把本栏撑出屏幕。
 //
 // 400 是个**设计决定**而非测量值：本栏是表单列，栏内每个元件都得能在 400 里收得住
 // （fillWidth + preferredWidth + elide / 折行）。收不住的是那个元件的 bug，一眼就能看见。

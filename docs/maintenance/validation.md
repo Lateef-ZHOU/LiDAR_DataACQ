@@ -680,3 +680,15 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - DAQDevice.PreDestruction 首句 stopWorker，再 cancelTest、接续父层；Device.PreDestruction 首句 stopReceiving，再 teardown、接续父层。末端为保护派生状态而提前关闭线程的调用保持，幂等关闭不能成为本层省略自身职责的理由。只有这两个清理入口与说明调整，没有新增状态位或第二条停止链。
 - 主程序 Release /W4 增量重编通过且零警告（release-build.log）；71 个生产头 /W3 单独检查零诊断（headers.log）。CMake 参数 qmllint 零警告/错误，三个既有 unused-imports Info 保持。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
 - device-lifecycle /W4 /WX 重编通过；device_lifecycle **18.40 秒**、task_sequences **55.56 秒**通过，覆盖回调/worker 退出早于状态清理，以及重复关闭后的取消、解锁和清理只发生一次，原有重试、迟到消息、完成帧消费与三种任务顺序回归通过。本轮未重跑 3D 在线探针，未连接实卡。
+
+
+## 2026-10-24：仿真版只由任务采集、默认保存（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-task-only/`。
+
+- codex/sim-ui 版本 1.1.1-sim：删除 DAQ 测试协程、末端启停槽及页面测试表单；任务删除保存开关、目录参数和落盘分区，启动时以 QDir::current() 固定目录，三个独立协程始终携目录交 Collector。任务累积、探测器/风场、图表及消费链保持。国耀源码保留协议参数下发区，未装配到本版。
+- Release /W4 构建零警告；69 个生产单头 /W3 零诊断、EXIT 0；CMake 参数 qmllint 退出 0、零警告/错误，三个既有 unused-imports Info 保持。主程序 8 秒离屏存活，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
+- 生命周期 /W4 /WX 构建通过：最终 device_lifecycle 30.71 秒、task_sequences 55.47 秒通过。三种任务检查启动时当前目录快照、运行期间改变工作目录不影响本轮、重启采用新目录，以及原有束序、取消、锁、已完成帧和关停次序。首轮生命周期夹具仍期待旧连续试采在析构时发送下一帧停机命令；改为一次 begin 后完成的夹具应没有在途请求，已修正断言后通过，没有更改生产关停策略。
+- tests/sim-ui 加载生产 Workbench，经真实按钮采集，Direct3D11 在线 59/59 通过。覆盖任务 1/2 秒累积、五页布局、自动连接、三个任务束序与反演、自动落盘、启动目录与后续目录不同、短期隐藏恢复和活动任务页面析构；五页截图已保存，采集卡和单轴任务页截图已查看。全量主线 sim-surface 的七设备/旧表单断言不适用，未执行；其受影响的绘图驱动改为测试内协程，独立语法检查通过。
+- 本地运行包位于主检出 dist/LiDAR_DataACQ-1.1.1-sim-win64，压缩包同名 .zip，1393 文件复制后逐一校验一致，9 份历史 ZIP 哈希保持。干净 PATH 下启动 8 秒 DIST OK，包内 ProductVersion 为 1.1.1-sim。ZIP SHA256：`AD4CA562941ED379788B13DB13D2B30D2A56847564B81900E2D2C53320B29B6C`。
+- 未连接真实硬件；无窗口入口、Linux/Docker、依赖剔除及退出排空不在本轮范围。当前批次本地提交，未推送。

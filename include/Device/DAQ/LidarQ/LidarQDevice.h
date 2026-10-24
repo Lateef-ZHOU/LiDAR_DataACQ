@@ -3,7 +3,6 @@
 #include <memory>
 #include <QByteArray>
 #include <QString>
-#include <QUrl>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
@@ -58,7 +57,7 @@ public:
 
     [[nodiscard]] QVariantMap acquisitionParameters() const
     { return {{"accumMin", LidarQConfig::AccumSecMin}, {"accumMax", LidarQConfig::AccumSecMax},
-              {"accumDefault", LidarQConfig::AccumSecDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
+              {"accumDefault", LidarQConfig::AccumSecDefault}}; }
 
 protected:
     void PreDestruction() noexcept override { Base::PreDestruction(); }
@@ -129,8 +128,6 @@ public Q_SLOTS:
     { return Base::open(interfaceIndex, hostIP, hostPort, deviceIP, devicePort, deviceMAC); }
     void close() { Base::close(); }
     bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
-    void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final
     {
@@ -172,8 +169,6 @@ public Q_SLOTS:
     { return Base::open(interfaceIndex, hostIP, hostPort, deviceIP, devicePort, deviceMAC); }
     void close() { Base::close(); }
     bool sendParams(const int accumSec) { return Base::sendParams(accumSec); }
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { Base::startTest(accumSec, save, folder); }
-    void cancelTest() noexcept { Base::cancelTest(); }
 private:
     void PreDestruction() noexcept final
     {

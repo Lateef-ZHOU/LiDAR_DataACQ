@@ -239,9 +239,9 @@ void checkLogging(QQmlEngine &engine, Check check)
     auto devicePanel = makePanel(device.logSourceObject());
     check("device log panel exists", bool(devicePanel));
     if (!devicePanel) return;
-    device.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
+    check("offline command rejected", !device.send({QByteArray("probe")}, {}));
     check("GUI device log reaches QML synchronously without self relay",
-        textOf(devicePanel.get()).contains(QStringLiteral("选中的不是本机目录，未启动采集")));
+        textOf(devicePanel.get()).contains(QStringLiteral("设备未连接或正被占用，指令未下发")));
     const auto fromWorker = [&](QObject *source, const QString &message) {
         bool invoked = false;
         std::jthread worker([&] {

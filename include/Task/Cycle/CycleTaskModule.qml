@@ -22,7 +22,7 @@ TaskModule {
     }]
 
     function start(azimuths, elevation): bool {
-        return internals.task.start(gimbal, pickedCards, azimuths, elevation, accum, settle, save, saveDir,
+        return internals.task.start(gimbal, pickedCards, azimuths, elevation, accum, settle,
                                     gimbal ? gimbal.moveParameters() : {})
     }
     function stop(): void { internals.task.stop() }

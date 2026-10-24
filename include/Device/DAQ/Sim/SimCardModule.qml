@@ -62,7 +62,6 @@ DAQModule {
     acquisitionParameters: internals.device.acquisitionParameters
     acquisitionSection: SimCardControl {
         device: internals.device
-        acquisition: root
     }
     objectName: "SimCardModule"
     readonly property string name: internals.device.displayName

@@ -11,7 +11,6 @@
 #include <QString>
 #include <QVariant>
 #include <QTimer>
-#include <QUrl>
 #include <QVector>
 
 #include "Algorithm/Sim/LidarForward.h"     // Detector / Environment / Degradation
@@ -88,8 +87,7 @@ public:
 
     ~SimCardDevice() override { PreDestruction(); }
 
-    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax},
-                 {"accumDefault", SimCardConfig::AccumSecDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
+    [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax}}; }
 
     [[nodiscard]] QVariantMap chartParameters() const override
     {
@@ -138,7 +136,7 @@ public:
         return options;
     }
     [[nodiscard]] int mount() const noexcept { return mount_; }
-    // 换云台：连着就即刻重架，没连就记下、下次连接生效；设备被占用（任务或单卡测试）时（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
+    // 换云台：连着就即刻重架，没连就记下、下次连接生效；设备被占用（任务）时（锁着）拒绝，界面按 value 弹回；没变 / 越界也不动。
     void setMount(const int i)
     {
         if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
@@ -224,8 +222,6 @@ public Q_SLOTS:
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }
     void close() { DAQDevice::close(); }
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
-    void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
     void PreDestruction() noexcept final

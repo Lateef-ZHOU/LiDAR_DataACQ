@@ -1,11 +1,13 @@
-// 虚拟卡保留探测器、环境、累积时间、落盘与起停；采样指向来自自动连接的虚拟云台。
+// 虚拟卡只设置探测器和环境；采集参数与启停归任务页。
 // 场景改动即刻生效；累积窗口在启动时确定，到点取该窗内的角度和风场历史。
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-DAQControl {
+Section {
     id: root
+    required property var device
+    title: qsTr("探测器与环境")
 
     Label { text: qsTr("探测器（%1 门 × %2 频点，门距 %3 m）").arg(root.device.rows).arg(root.device.cols).arg(root.device.gateSpacing)
             font.bold: true }
@@ -97,6 +99,4 @@ DAQControl {
         }
     }
 
-    Label { text: qsTr("采集"); font.bold: true; Layout.topMargin: 6 }
-    accumulationHint: qsTr("累积 = 到点回看：取累积窗内每秒一张的风场快照，各按覆盖时长折成帧数合成后求和，相对起伏 1/√N，超过计数上限顶满——累积越久近场越先顶满。")
 }

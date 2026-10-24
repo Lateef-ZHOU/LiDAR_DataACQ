@@ -50,9 +50,9 @@ int main(int argc, char **argv)
     QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    app.setApplicationVersion(QStringLiteral("1.1.0-sim"));
+    app.setApplicationVersion(QStringLiteral("1.1.1-sim"));
     if (argc != 2) return 2;
-    const QDir output(QString::fromLocal8Bit(argv[1]));
+    const QDir output(QDir(QString::fromLocal8Bit(argv[1])).absolutePath());
     if (!output.mkpath(".")) return 2;
     QJsonArray checks;
     int failures = 0;
@@ -61,6 +61,10 @@ int main(int argc, char **argv)
         qInfo() << (ok ? "PASS" : "FAIL") << name;
         if (!ok) ++failures;
     };
+    output.mkpath("boot");
+    output.mkpath("data");
+    output.mkpath("after-start");
+    if (!QDir::setCurrent(output.filePath("boot"))) return 2;
     QQmlApplicationEngine engine;
     engine.loadFromModule("Lidar", "Workbench");
     if (engine.rootObjects().isEmpty()) return 2;
@@ -91,26 +95,35 @@ int main(int argc, char **argv)
     check("simulation accepts speed update", gimbal->setSpeeds(120, 120));
     QSignalSpy spectra(card, &SimCardDevice::specReady);
     QSignalSpy profiles(card, &SimCardDevice::profileReady);
-    const QUrl folder = QUrl::fromLocalFile(output.filePath("data"));
-    cardModule->setProperty("save", true);
-    cardModule->setProperty("saveDir", folder);
-
-    // 真正点击生产按钮：必须从 QML 草稿取本次累积值与落盘参数。
+    check("single-card test commands removed", card->metaObject()->indexOfMethod("startTest(int,bool,QUrl)") == -1
+          && card->metaObject()->indexOfMethod("cancelTest()") == -1
+          && !button(cardModule, QStringLiteral("开始采集")) && !button(cardModule, QStringLiteral("停止采集")));
+    check("card carries no acquisition or save drafts", cardModule->metaObject()->indexOfProperty("accum") == -1
+          && cardModule->metaObject()->indexOfProperty("save") == -1 && cardModule->metaObject()->indexOfProperty("saveDir") == -1);
+    auto *fixedModule = window->findChild<QObject *>("FixedTaskModule");
+    if (!fixedModule || !QDir::setCurrent(output.filePath("data"))) return 2;
+    auto *fixedBackend = fixedModule->findChild<TaskBase *>();
+    // 通过生产任务按钮验证 N 秒累积；保存没有 UI 参数，必须在启动时取进程当前目录。
     for (const int seconds : {1, 2}) {
-        check("single-card accumulation editable", cardModule->setProperty("accum", seconds));
+        check("task accumulation editable", fixedModule->setProperty("accum", seconds));
         const auto before = spectra.count();
+        check("fixed task start button", click(fixedModule, QStringLiteral("开始")));
+        check("fixed task reaches acquisition", QTest::qWaitFor([&] {
+            return fixedBackend->property("phaseText").toString() == QStringLiteral("采集中");
+        }, 8000));
         QElapsedTimer elapsed;
         elapsed.start();
-        check("single-card start button", click(cardModule, QStringLiteral("开始采集")));
+        QDir::setCurrent(output.filePath("after-start"));
         const bool received = QTest::qWaitFor([&] { return spectra.count() > before; }, seconds * 1000 + 7000);
-        check("single-card frame arrives after requested window", received && elapsed.elapsed() >= seconds * 1000 - 100);
-        check("single-card stop button", click(cardModule, QStringLiteral("停止采集")));
+        check("frame arrives after requested window", received && elapsed.elapsed() >= seconds * 1000 - 150);
+        check("task stop button", click(fixedModule, QStringLiteral("停止")));
+        QDir::setCurrent(output.filePath("data"));
         if (received) {
             const auto values = spectra.last().first().value<QVector<double>>();
             check("complete finite double spectrum", values.size() == 450 * 200
                   && std::all_of(values.cbegin(), values.cend(), [](double x) { return std::isfinite(x) && x >= 0; }));
         }
-        check("single-card cancellation releases lock", !card->isLocked());
+        check("task cancellation releases lock", !card->isLocked());
         QTest::qWait(200);
     }
 
@@ -127,10 +140,10 @@ int main(int argc, char **argv)
               module->property("gimbal").value<QObject *>() == gimbalModule
               && QQmlListReference(module, "pickedCards").count() == 1
               && QQmlListReference(module, "pickedCards").at(0) == cardModule);
-        check("task keeps plan save and run sections", QQmlListReference(module, "sections").count() == 3);
+        check("task keeps only plan and run sections", QQmlListReference(module, "sections").count() == 2);
+        check("task exposes no save switch or directory", module->metaObject()->indexOfProperty("save") == -1
+              && module->metaObject()->indexOfProperty("saveDir") == -1);
         check("task accumulation editable", module->setProperty("accum", 1));
-        module->setProperty("save", true);
-        module->setProperty("saveDir", folder);
         const auto before = spectra.count();
         const auto beforeProfiles = profiles.count();
         check("task start button uses existing plan", click(module, QStringLiteral("开始")) && task->running());
@@ -151,6 +164,8 @@ int main(int argc, char **argv)
             && files(output.filePath("data/Radialwind"), "*.txt").size() >= 14
             && files(output.filePath("data/Windprofile"), "*.txt").size() >= 3;
     }, 5000));
+    check("launch directory is fixed despite later cwd changes", !QDir(output.filePath("after-start/Rawspec")).exists()
+          && !QDir(output.filePath("boot/Rawspec")).exists());
     bool validFiles = true;
     for (const auto &name : files(output.filePath("data/Rawspec"), "*.bin")) {
         QFile file(name);

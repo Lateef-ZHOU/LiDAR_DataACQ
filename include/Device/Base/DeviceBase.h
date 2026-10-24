@@ -97,7 +97,7 @@ public:
     // ── 锁的只读面：给界面显示"占没占、谁占着"。[主]
     // **只作显示，裁判仍是 tryLock**：界面收到 statusChanged 时现问一遍，点开始那一刻才真正抢锁。
     [[nodiscard]] bool isLocked() const noexcept { return bool(lock_); }
-    // 占用者名字：试锁时经 LockRequest 透传（任务交任务名，设备页的测试协程交自己的名字）。空闲时
+    // 占用者名字：试锁时经 LockRequest 透传（由任务传入任务名）。空闲时
     // 交空串——名字与锁同进同出：tryLock 写、dropLock 清。
     [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
 
