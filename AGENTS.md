@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- HandleCore 发布前整理（2026-10-24 用户定）：库 README、依赖下限与双平台验证入口已整理；当前支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0。可选模块默认 OFF，串口开关已从公共 HandleDependency 移至各实际构建入口。库的本地/CI 共用六配置验证；Windows Npcap 全模块 job 使用预置环境，尚未登记远端 runner。主程序固定新版提交，运行代码不变。未创建远端、未推送，许可证与仓库可见性待定；详情与实际结果见 Handle 依赖说明和维护操作。
+
 - 虚拟采集执行抽库（2026-10-24 用户定）：HandleCore 可选 `Lidar::SimCard` 承担主线程固定窗口计时与后台执行，强类型 `SimCardHandle<SimSpectrumGenerator>` 接入；应用 `LidarSimCardHandle` 只提供 Qt 信号及末端析构关闭，`Algorithm/Sim/SimSpectrumGenerator.h` 保留输入快照、LiDAR 合成与随机状态。合成器按值随连接生灭、跨请求保留序列；风场/角度历史及查询留应用。删除原混合头及输入元类型/信号中转，快照直接移动入原连接上下文。请求号、缺数据静默、取消/重试、关闭和 quint16→double 消费链保持；固定版本和两端验证见 Handle 依赖说明与维护操作。
 
 - 虚拟云台抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::SimGimbal`，迁入 SimGimbalHandle、进程内协议和两轴运动模型；只依赖 Qt Core，运动模型仅标准库，解除 PanTiltModel/QML 依赖。库校验有限角度、非负有限速度、1..INT_MAX 毫秒节拍及指令类型/大小；型号行程、界面初值、坐标转换和 Collector 留应用。原最短路、两轴限速、调速不重连、收发与同步关闭保持。旧生产头删除，固定版本、验证及契约见 Handle 依赖说明和维护操作。

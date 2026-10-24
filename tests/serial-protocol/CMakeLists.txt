@@ -5,6 +5,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core)
 if(WIN32)
     find_package(libserialport CONFIG REQUIRED)
 endif()
+set(HANDLECORE_WITH_SERIAL ON)
 include("${REPO}/cmake/HandleDependency.cmake")
 
 add_executable(pelco_serial_probe probe.cpp

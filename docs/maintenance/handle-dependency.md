@@ -4,7 +4,7 @@
 
 ## 主程序接入
 
-`cmake/HandleDependency.cmake` 是唯一版本声明：FetchContent 从本地 Git 仓库检出完整提交号，主程序、`tests/device-lifecycle`、`prototypes/sim-surface` 及 `tests/serial-protocol` 共用固定版本和 `Lidar::Serial`；主程序、生命周期和在线图表入口还启用 `HANDLECORE_WITH_PCAP` / `HANDLECORE_WITH_SIM_GIMBAL` / `HANDLECORE_WITH_SIM_CARD` 并链接 `Lidar::Pcap` / `Lidar::SimGimbal` / `Lidar::SimCard`。串口协议独立探针不启用 Pcap，避免额外驱动依赖。不跟踪 master，也不直接编译库的可变工作目录。
+`cmake/HandleDependency.cmake` 是唯一版本声明：FetchContent 从本地 Git 仓库检出完整提交号，不选择模块。库的四个可选模块默认 OFF；主程序、`tests/device-lifecycle` 和 `prototypes/sim-surface` 各自在引入前显式启用 SERIAL / PCAP / SIM_GIMBAL / SIM_CARD，`tests/serial-protocol` 只启用 SERIAL。仅包含公共版本文件的调用方取得 Core，不因共享版本声明而引入串口或驱动。不跟踪 master，也不直接编译库的可变工作目录。
 
 默认目录布局如下，按原命令配置应用即可：
 
@@ -23,7 +23,7 @@ cmake --build build --config Release --parallel 4
 
 首次配置需要 Git 和本地库仓库，CMake 不会访问 GitHub。生成的 `build/_deps/lidar_handle_core-src` 是锁定提交的构建副本，不在其中修改源码。日后发布远端，只替换仓库地址，继续固定提交号。
 
-库是 C++20 / Qt Core 的头文件目标，不产生额外 DLL。主程序仍需要 QML/Quick；Npcap/libpcap 依赖由可选 Pcap 目标传递，不再链接应用自有 NPCap::wpcap/Packet 目标。Windows 部署仍需 Npcap 驱动、wpcap.dll 及其 Packet.dll 依赖。应用 CMake 最低版本对齐库的 3.28。包含 `<HandleBase.h>` 的独立目标必须链接 `Lidar::HandleCore`，不添加旧路径回退或转发头。
+库是 C++20 / Qt Core 的头文件目标，不产生额外 DLL。库的支持下限为 Qt Core 6.8.3、CMake 3.28；主程序继续使用 Qt 6.11.2 及 QML/Quick。Serial 要求 libserialport >= 0.1.1，Config 或 pkg-config 两种入口均验证实际头文件，支持没有 ConfigVersion 的包。Pcap 要求 libpcap >= 1.10.0，依赖由可选目标传递。Windows 部署仍需 Npcap SDK/驱动及 wpcap.dll、Packet.dll。包含 `<HandleBase.h>` 的独立目标必须链接 `Lidar::HandleCore`，不添加旧路径回退或转发头。
 
 ## 库的独立验证与升级
 
@@ -38,6 +38,8 @@ ctest --test-dir build -C Release --output-on-failure
 单配置生成器配置时加 `-DCMAKE_BUILD_TYPE=Release`。默认核心仅依赖 Qt Core，无 Qt Test/Gui/QML 或硬件；包括运行行为及四项参数约束拒编测试。要验证串口，加 `-DHANDLECORE_WITH_SERIAL=ON` 并提供 libserialport 安装前缀或 pkg-config 路径，另跑通用串口受控测试和实际库链接枚举。作为应用依赖时不添加库测试。完整契约见库自身 README。
 
 升级顺序：在库内修改、验证、提交；再更新本应用唯一 `GIT_TAG`，重新配置并验证应用及相关探针，最后提交应用改动。只提交本地，不自动推送。
+
+发布前整理后，库提供 `ci/verify.cmake`，本地与 GitHub Actions 共用 core / serial / pcap / sim-gimbal / sim-card / all 六组独立配置。普通 Windows runner 验证 Core 和仿真模块，Linux runner 验证六组；Windows 全模块 job 需要预置 Npcap 的 runner，默认不派发。README 负责接入，docs/reference.md 保存详细契约和迁移验证，docs/ci.md 说明环境与复现。当前工作流只在本地做静态检查，共用脚本已在 Windows/Linux 实跑；未创建远端、未登记 runner，不能称 GitHub CI 已通过。仓库可见性、许可证和远端发布待用户决定。
 
 联调时可以显式使用 CMake 的 `FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE` 指向库工作目录；这会绕过版本检出，不能算锁定提交验证。正式验收使用新的构建目录，或先移除该覆盖再重新配置，并核对 `_deps/lidar_handle_core-src` 的 HEAD。
 

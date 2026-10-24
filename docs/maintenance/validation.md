@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-24：HandleCore 发布前整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-release-prep/`。独立库提交 `0f0dc05e226c7f1826f2a6feb4294a60f71d0f14`。只改构建、说明与自动验证配置；库生产头和既有测试、应用 include/src 均与本轮基线一致。
+
+- 库 README 改为模块、版本、接入及发布状态入口，详细契约与迁入验证移入 docs/reference.md；ci/verify.cmake 是本地和 Actions 的共用入口。Qt Core 支持下限明确为 6.8.3，Serial 检查实际头文件 >= 0.1.1，兼容不提供 ConfigVersion 的包；Pcap >= 1.10.0 保持。
+- Windows x64 / MSVC 19.51、Linux x86_64 / GCC 16.2.1 均以 Qt 6.8.3 实跑 core / serial / pcap / sim-gimbal / sim-card / all，分别 **5/7/7/7/6/12 项通过**，每个平台合计 44 次测试执行（组合重复核心用例），严格警告构建无诊断。Linux 当前 Qt 6.12.0 全模块另通过 **12/12**。没有改系统 Qt、驱动、服务或 Docker。
+- 依赖边界探针 5 项通过：无 ConfigVersion 的合法串口头接受，旧头和缺版本宏拒绝；Core、双仿真在串口/pkg-config 查找被设为立即失败时仍配置成功。入口最初遇到分号列表拆参和 Linux Qt 配套 ICU 缺失，修正脚本传参与工具依赖后重跑通过，不涉及运行代码。
+- Actions 工作流经 actionlint 1.7.12 静态检查通过，所用 Actions 固定 SHA。托管 Windows 覆盖 Core 和两仿真，托管 Linux 六组，Windows 全模块需预置 Npcap 的 runner。未创建远端、未登记 runner，**没有 GitHub 实跑结果**；Linux 本轮实跑是 Arch，Ubuntu 托管环境待首跑确认。
+- 应用公共 HandleDependency 只声明仓库及固定 SHA，Serial 开关移至四个真实消费入口。主程序、串口协议、生命周期、在线图表及新建 Core 消费探针五处实际检出均为同一 SHA、SOURCE_DIR 覆盖为空；Core 消费验证四个模块均 OFF。生命周期和在线图表本轮仅重新配置检查入口，未重复运行其功能测试。
+- 主程序 Qt 6.11.2 Release /W4 增量构建无编译/MSBuild 警告；**66 个生产单头** /W3 独立编译零诊断；CMake 参数 qmllint 零警告、与基线一致。8 秒离屏存活，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。首次 Windows GUI 进程未强制 stderr，日志为空；补上测试环境 QT_FORCE_STDERR_LOGGING=1 后重跑，与原基线完全一致，没有修改程序或基线。
+- 串口协议消费探针 /W4 /WX 构建通过，CTest **1/1（1.20 秒）**。各模块运行、重连、关闭、裁决及三个协程保持；sim-ui/Docker 交付未改。只本地提交，不创建远端或推送；仓库可见性、许可证、ARM 和实物验证仍待后续。
+
 ## 2026-10-24：虚拟采集计时与执行抽库（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-card-extraction/`。独立库提交 `65df91e893f25048a4bdf2f8a9315beb3b1b4bbf`，应用主程序、生命周期与在线探针均核实 FetchContent 检出相同 SHA、无源码覆盖。Linux 固定版本消费入口使用同一份 HandleDependency.cmake，实际检出一致。

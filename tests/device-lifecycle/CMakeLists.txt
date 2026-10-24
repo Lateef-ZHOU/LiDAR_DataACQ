@@ -9,6 +9,7 @@ set(CMAKE_PREFIX_PATH "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
 find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate Test)
 find_package(libserialport REQUIRED)
 find_package(OpenMP REQUIRED)
+set(HANDLECORE_WITH_SERIAL ON)
 set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
