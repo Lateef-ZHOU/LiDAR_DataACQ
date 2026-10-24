@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-24：外部接收者 README 与交付包复核（用户定）
+
+- Docker 使用说明改为首次在 Linux 使用的七步流程：环境检查、解压校验、导入、修改 JSON、三任务启动、日志与输出、停止重启。去掉内部机器名和本机路径；源码构建与探针操作移至 tests/docker/README.md。生产代码和镜像未改。
+- dist 中 README 与源码说明一致，重新生成内部 SHA256SUMS、交付 tar.gz 及外部 SHA256；镜像和示例 JSON 摘要不变。Linux 新目录实际解压并全部校验通过，再导入镜像，版本为 1.1.3-sim；按说明将风速改为 12 m/s，运行单轴命令，取得完整 720000 字节谱与径向风，日志可读。验证仅将容器名替换为独占测试名，避免影响用户正在试跑的任务。
+- docker stop 约 0.117 秒返回，容器自动删除，输出保留、运行期间 JSON 未改。三任务命令及内联日志/停止命令通过 bash -n；环形和蛇形命令参数与已通过的用户试跑保持相同，本轮未重复三任务完整回归。证据为 2026-10-24-docker/recipient-readme-result.json、recipient-package.json，远端各阶段输出收在 evidence/recipient-readme-58971d44df。
+
 ## 2026-10-24：Arch 宿主 Docker 构建与交付（用户定）
 
 - 生产应用维持 1.1.3-sim，本轮仅新增 Dockerfile、Qt 归档清单/安装脚本、上下文白名单和容器专项，更新说明。CMake、生产 C++/QML、QML 历史源、三个独立协程、ProcessSignals、DeviceCoro 和 AcqSaver 均未改，source-audit.json 逐项核对通过；没有新增保存排空。
