@@ -1,5 +1,18 @@
 # 维护操作
 
+## 2026-10-24：Arch 宿主 Docker 构建与交付（用户定）
+
+- 生产应用维持 1.1.3-sim，本轮仅新增 Dockerfile、Qt 归档清单/安装脚本、上下文白名单和容器专项，更新说明。CMake、生产 C++/QML、QML 历史源、三个独立协程、ProcessSignals、DeviceCoro 和 AcqSaver 均未改，source-audit.json 逐项核对通过；没有新增保存排空。
+- 在 ArchHFNL（Arch Linux、6.18.58-1-lts、Docker 29.9.2）真实构建 linux/amd64。补装构建工具 docker-buildx，使用 sudo docker；没有改变用户组或 Docker 启动设置。镜像内部固定 Ubuntu 24.04 基层摘要，系统库通过 apt 安装，Qt 6.11.2 官方归档逐项 SHA256 校验；Qt 下载较慢后采用此前官方校验通过的归档缓存，保持清单和内容一致。宿主 Qt 6.12 未参与构建。
+- 编译使用容器内 GCC 13、CMake 3.28。生产和探针构建无 GCC 编译警告/错误；各有三条既有 Qt foreign-type 登记警告（RxTime、VerticalWindProfilePtr、WorldPoseHistory），未屏蔽。最终运行层没有 g++ 和 Qt 开发头；QtCore 实际链接目标为 libQt6Core.so.6.11.2，ldd 无缺库及实物驱动引用。
+- tests/docker/probe.py **46/46**：程序直接为 PID 1，无 DISPLAY/Wayland/GPU，运行期关闭网络；配置文件只读挂载，/data 独立输出卷，按宿主 UID/GID 写文件；非法配置拒绝启动，默认显示帮助，配置未被覆盖，删除测试容器后输出保留。
+- 单轴取得 2 份谱和径向风；环形取得 4 份谱、4 份径向风、1 份风廓线；蛇形取得 7 份谱、7 份径向风、2 份风廓线，覆盖首次采 0 后的两个同步端点。完整谱逐帧核对 720000 字节、450×200 小端 double、有限非负且不超 65535；径向风/风廓线 JSON 字段和层数通过。
+- 四次 docker stop 均在事件记录中出现 signal=15、没有 signal=9，取消日志出现且退出码 0，未发生 OOM；退出耗时约 0.09～0.14 秒。包含 30 秒累积期间取消，不等满窗口，不要求停止瞬间未完成的最后一份保存完整。
+- 独立 validation 镜像复用最终运行层，QML 历史/配置专项 **57/57**；完整配置与全部风场模式恢复、主线程取消/释放锁、隐藏时收谱且 Surface 显示快照不更新、没有 frameSwapped 均通过。该探针不进入交付镜像。测试容器全部清除。
+- 时区：镜像默认 UTC；只读挂载宿主 /etc/localtime 后实测为 CST，操作说明给出该可选项。Windows 本轮未重跑构建，因为生产代码及 Windows 构建/打包入口完全未改；前一条 Windows 回归结论不冒充本轮执行。
+- 证据：本机 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-docker/`，其中 evidence/build-cached.log、build-validation.log、containers/results.json、各任务 inspect/events/container.log 和真实数据保存完整。远端工作区为 /home/lateef_zhou/LiDAR_DataACQ-docker，测试已完成产物保留在 evidence/containers。
+- 离线交付目录为 dist/docker-1.1.3-sim-linux-amd64，包含 docker save 压缩镜像、示例 JSON、使用说明与 SHA256；镜像本地标记 lidar-dataacq:1.1.3-sim，不推送注册表或 Git。Qt 与应用分别形成可复用的运行层；最终修订标签更新后复核运行文件内容和程序哈希不变，再导出并回装验证。构建与复测命令见 docs/sim/Docker使用说明.md。
+
 ## 2026-10-24：裁剪实物依赖并验证 Linux 原生运行（用户定）
 
 - 版本 1.1.3-sim。本分支删除五个实物型号、串口/抓包 Handle、对应工厂入口、Npcap/libserialport 构建与 Windows 打包引用；删除只针对硬件的测试和旧全设备图形探针。虚拟卡规格归 SimCardConfig，尺寸 450×200、频点标定、门距和计数上限保持。CMake 改由调用方提供 Qt 路径，Windows 资源及 MSVC 选项按平台启用，Linux 使用 GCC 与 Noto 字体。

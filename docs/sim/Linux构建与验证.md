@@ -51,4 +51,4 @@ QT_QPA_PLATFORM=offscreen build/sim-ui/sim_ui_probe /tmp/lidar-runtime-check --r
 
 CLI 脚本在 Linux 发送真实 SIGTERM/SIGINT，验证三种任务连续出谱、径向风/四束风廓线保存、double 帧尺寸和值域、只读配置不被覆盖、长累积中取消及退出码。runtime 探针检查完整 JSON、全部风场模式恢复、主线程信号分派、解除锁和隐藏时不提交绘制帧。生命周期、Collector、风廓线和保存专项各自位于 tests 对应目录；CMake 都使用外部提供的 Qt 路径。
 
-当前步骤只处理原生 Linux 构建与验证。Docker 镜像、运行库部署清单、数据卷和 PID 1 下的 docker stop 验证属于下一步，尚未交付。
+Docker 多阶段镜像、卷挂载和 PID 1 的 docker stop 验证已完成；使用方式见 [Docker使用说明](Docker使用说明.md)，实际结果见维护操作。

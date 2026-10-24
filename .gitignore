@@ -8,3 +8,6 @@ dist/
 
 # 本机仿真设置；示例配置随源码维护。
 /simulation.json
+
+# 可选 Qt 官方下载缓存；SHA256 清单入库，归档不入库。
+/docker/archives/
