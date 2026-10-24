@@ -7,7 +7,7 @@
 #   · Qt：windeployqt 收 dll、平台插件、QML 模块（按 include\ 里各 .qml 的 import 扫）；本程序自己的 QML 已编进 exe，不用收。
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
 #   · 其余 dll（libserialport、Npcap 的 wpcap / Packet 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下面三个目录取；系统 dll 不拷。
-#     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
+#     本分支不装配实物设备，不需安装驱动；源码和链接依赖暂留，后续 Linux 构建时再剔除。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
 param([string]$Out = "")
 $ErrorActionPreference = 'Stop'
@@ -68,12 +68,13 @@ Copy-Item "$repo\scripts\eval_windprofile.py" "$Out\docs"
 
 # 5 说明
 @"
-LiDAR 数据采集系统 $ver（全量版：真设备 + 数字样机）
+LiDAR 数据采集系统 $ver（数字样机 UI 精简版）
 
 直接运行 LiDAR_DataACQ.exe，所有运行库已随目录给出。
-真网卡采集卡 / 铭辰云台需要本机安装 Npcap（只用它的驱动，https://npcap.com，安装时勾选 WinPcap API 兼容模式与否均可）；
-未安装时这些设备连接失败并记在设备日志里，虚拟设备与串口云台不受影响。
-数字样机的操作步骤与指标怎么得到见 docs\操作说明.md，数据文件格式见 docs\数据格式说明.md。
+本版只装配虚拟云台与虚拟采集卡，启动自动连接，不连接实物设备，不需要安装采集驱动。
+运行库仍随包提供。三个任务页及累积时间、绘图和保存均保留。
+先看 docs\快速上手.md，指标步骤见 docs\操作说明.md，文件格式见 docs\数据格式说明.md。
+这是 Windows 图形版，尚未实现 Linux 容器和无 UI 入口。
 "@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out

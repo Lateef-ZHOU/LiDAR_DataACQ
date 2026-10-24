@@ -14,10 +14,8 @@ GMBModule {
             configuration: internals.device.chartParameters().configuration
         }
     }]
-    connectionSection: SimGimbalConnection {
-        device: internals.device
-        settings: root
-    }
+    // 页面、后端及图窗创建完成后自动启动；不增加顶层越级调用。
+    Component.onCompleted: internals.device.open(root.panSpeed, root.tiltSpeed)
     positioningSection: GimbalSection {
         device: internals.device
         settings: root

@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-24：当前主线派生带 UI 仿真版（用户定）
+
+- 新工作树与分支：codex/sim-ui，基于 master 5827196。旧 sim-only 78131b8 与当时主线 8fe18e7 对比后确认：旧版只裁剪装配和设置入口，真实设备源码/驱动库仍编译；新版维持该范围，不把本步误记为 Linux 或 Docker 完成。
+- 生产装配仅保留虚拟云台与虚拟采集卡，由各自 QML 页面创建完成后自动连接，卡固定使用唯一云台；任务登记时自动选卡，不显示设备选取。保留当前单轴、环形四轴、蛇形四轴三个独立页面和协程，未恢复旧任务类型切换。用户本轮纠正旧版限制：累积时间继续可编辑，设备默认 2 s、任务默认 10 s，范围 1～3600 s。
+- 新主程序 Release /W4 从空 build 构建，恢复累积输入后再次增量构建，均零警告/错误。69 个生产单头 /W3 零诊断，日志 EXIT 0；CMake 参数 qmllint 零警告/错误，保留三个计划页既有 unused-imports Info。
+- 真程序离屏存活 8 秒，stderr SHA256 与主线基线相同：47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865。
+- 新增 tests/sim-ui，加载生产 Workbench，Direct3D11 下 51/51 通过。自动连接、五页装配、生产单卡按钮的 1/2 秒累积、三个任务默认设备和可调累积、占用互斥、启停释放、唯一 plan、隐藏曲面恢复、带运行任务销毁页面均通过。生成 14 份 double 功率谱（每份 720000 字节）、14 份径向风、3 份风廓线，五页截图已检查。测试参数使用高速云台和 1 秒任务累积，未改产品默认值。
+- 本地 Windows 运行包：dist/LiDAR_DataACQ，1.1.0-sim，94.3 MB。随包更新三份说明及快速上手；清空依赖 PATH 后运行 8 秒，DIST OK。仍携带 wpcap / Packet / libserialport DLL；未验证无驱动的新机器，不宣称已剔除依赖。
+- 证据：C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-ui。主线 prototypes/sim-surface 的七设备/显式连接断言不适用本分支，本轮未执行该全量探针；C++ 生命周期、Collector、文件格式实现未改，未重复对应专项。未连接硬件，未运行 Linux/Docker，未推送。
+
+
 ## 2026-10-24：撤单发送检查交给 Handle（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-teardown-send/`。

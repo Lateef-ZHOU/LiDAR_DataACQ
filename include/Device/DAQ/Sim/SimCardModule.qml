@@ -80,6 +80,7 @@ DAQModule {
 
     Component.onCompleted: {
         for (const gimbal of gimbals) gimbal.offerMount(internals.device)
+        internals.device.open()
     }
 
     QtObject {

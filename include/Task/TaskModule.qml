@@ -19,11 +19,11 @@ ModulePage {
     property int settle: settingsParameters.settleDefault
     property bool save: false
     property url saveDir: settingsParameters.saveDirDefault
+
     readonly property int accumMin: Math.max(1, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMin))
     readonly property int accumMax: Math.min(2147483647, ...cards.filter(card => card !== null).map(card => card.acquisitionParameters.accumMax))
 
-    sections: [selection, planPage, saving, run]
-    TaskSelectionSection { id: selection; settings: root }
+    sections: [planPage, saving, run]
     TaskSaveSection { id: saving; settings: root }
     TaskRunSection { id: run; settings: root; plan: root.planPage }
 
@@ -37,6 +37,7 @@ ModulePage {
         }
         gimbals = mounts
         cards = receivers
+        pickedCards = receivers // 唯一虚拟卡登记即选用，无设备选取分区
         gimbal = mounts.length ? mounts[0] : null
     }
     function forgetDevice(device): void {

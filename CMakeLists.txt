@@ -4,7 +4,7 @@ project(LiDAR_DataACQ VERSION 1.1.0 LANGUAGES CXX)
 # 架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体分支只改下一行的后缀（如 "-sim"），全量版留空。
 # exe 的版本资源（src/version.rc.in → build/version.rc）、applicationVersion（窗口标题经 Qt.application.version 读）、
 # 打包与发版脚本（从 exe 的版本资源取号）都由此派生；tag 必须等于 "v${LIDAR_VERSION_STRING}"，scripts/release.ps1 核对。
-set(LIDAR_VERSION_SUFFIX "")
+set(LIDAR_VERSION_SUFFIX "-sim") # 保留 UI 的数字样机精简版
 set(LIDAR_VERSION_STRING "${PROJECT_VERSION}${LIDAR_VERSION_SUFFIX}")
 configure_file(src/version.rc.in "${CMAKE_BINARY_DIR}/version.rc" @ONLY)
 
