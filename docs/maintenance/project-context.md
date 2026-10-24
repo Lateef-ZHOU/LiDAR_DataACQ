@@ -241,6 +241,8 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 
+虚拟云台底层由 HandleCore 可选 Lidar::SimGimbal 提供：Handle、内部协议与纯两轴运动模型不再依赖应用 PanTiltModel/QML，模块入口负责通用数值和报文检查；SimCardHandle 保持在应用。具体契约见 [Handle 依赖](handle-dependency.md)。
+
 虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
 
 QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 显式收本次表单值，在 C++ 构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。

@@ -5,7 +5,7 @@
 #include <QList>
 
 #include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（目标位形）
-#include "Device/Handle/SimGimbalHandle.h"  // 线协议 SimGimbalWire（官邸与句柄共用）+ MotionLimits
+#include <SimGimbalProtocol.h>  // 库内命令/回报与两轴限速
 
 // ============================================================
 // 虚拟云台的宪法常量店 + 运行侧词汇（意图 → 指令）

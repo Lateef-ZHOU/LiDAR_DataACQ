@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-24：虚拟云台可选模块抽库（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-gimbal-extraction/`。独立库提交 `b717e955bc57982953eee339808050ff9c377890`，应用统一固定此版本；主程序、生命周期与全新在线探针均核实 `_deps` 的 HEAD 一致且无源码覆盖。Linux 另使用应用同一份 HandleDependency.cmake 验证 FetchContent 消费。
+
+- 可选 `Lidar::SimGimbal` 迁入 Handle、内部 POD 协议和两轴运动模型；模型以两轴角度值替代 PanTiltModel，标准库独立可编译，Handle 只需 Qt Core。应用删除两个旧头，不留转发接口；型号默认值/行程/世界坐标及 Collector 留应用。库补齐非法连接、命令及直接模型输入约束。
+- Windows x64 / MSVC 19.51 / Qt 6.11.2：独立 Release /W4 /WX 零诊断，Core + SimGimbal **7/7（8.05 秒）**；全部可选模块组合 **11/11（9.55 秒）**。三份新增公共头分别编译。覆盖运动跨窗、半圈、独立速度、零速度、到位/停机/改目标、非法输入不改状态、收发线程/RxTime、同参调速不重连、重新连接、回调期间析构等待及 40 次打开期间停止。
+- Linux x86_64 / GCC 16.2.1 / Qt 6.12.0：严格警告构建零诊断，Core + SimGimbal **7/7（5.68 秒）**；提交后的固定版本复验 **7/7（5.66 秒）**；全部模块 **11/11（8.06 秒）**，全部模块关闭后 Core **5/5（5.56 秒）**。FetchContent 固定提交消费构建和生产收发测试 **1/1（0.10 秒）**，实际检出与应用一致。ldd 确认虚拟云台仅依赖 Qt Core，独立运动探针没有 Qt 依赖。远端仅用户缓存目录，未改系统/服务/Docker。
+- 主程序 Release /W4 零编译及 MSBuild 警告；**65 个生产头**分别 /W3 编译零诊断；CMake 参数 qmllint 零警告/错误，基线一致。8 秒离屏存活，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。配置中的既有可选 Qt/Vulkan 提示未屏蔽。
+- 设备生命周期 **30.76 秒**、三个任务序列 **55.52 秒**通过，构建 /W4 /WX 零诊断。全新构建的 Direct3D11 在线探针 **766/766**，连续采集取得 5 帧，构建无警告，运行 stderr 仅 PASS；覆盖 QML 速度同步、数据/图表、任务和取消、页面销毁等既有生产路径。
+- source-audit.json 确认 HandleBase、Serial/Pcap、SimCardHandle/SimCardDevice、Device/协程/任务源码保持。收发、正常运动与同步关闭机制未改；POD 仅进程内使用，不声称网络字节序兼容。ARM 未验证，sim-ui/Docker 交付未改，两个仓库只本地提交，不推送。
+
 ## 2026-10-24：Pcap 可选模块抽库与主线程发送（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-pcap-extraction/`。独立库提交 `d3dbb9527c0ca25bb1c1f12a1559cef702edd1f5`；主程序、生命周期、在线图表和串口协议入口均核实 FetchContent 实际检出该提交，SOURCE_DIR 覆盖为空。Linux 固定提交消费探针使用同一个应用 HandleDependency.cmake。

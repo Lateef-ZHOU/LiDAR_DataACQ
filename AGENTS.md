@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 虚拟云台抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::SimGimbal`，迁入 SimGimbalHandle、进程内协议和两轴运动模型；只依赖 Qt Core，运动模型仅标准库，解除 PanTiltModel/QML 依赖。库校验有限角度、非负有限速度、1..INT_MAX 毫秒节拍及指令类型/大小；型号行程、界面初值、坐标转换和 Collector 留应用。原最短路、两轴限速、调速不重连、收发与同步关闭保持，SimCardHandle 不动。旧生产头删除，固定版本、验证及契约见 Handle 依赖说明和维护操作。
+
 - Pcap 抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::Pcap`，迁入 PcapHandle、ARP/UDP 协议及 Windows/Linux 网卡枚举；主程序 `Device/PcapForm.h` 保留表单默认值、枚举下标缓存及输入校验，四台网口设备共用。固定库版本见 HandleDependency。单句柄、worker 收包；实际发送统一归所属主线程，应答深拷贝排队并弱持原连接，关闭/重连后丢弃旧回包。模块要求 libpcap >= 1.10.0，Windows 检查 Npcap 内 libpcap 版本；核心与串口可独立构建。VLAN/其他链路头暂缓，基类重连/关闭/裁决和实例所有权不变。两端验证、适用边界见依赖说明和维护操作；实物/ARM 不算已测。
 
 - Handle 独立依赖（2026-10-24 用户定）：本地 HandleCore 已提供核心及通用串口目标 `Lidar::HandleCore` / `Lidar::Serial`，应用统一由 `cmake/HandleDependency.cmake` 固定提交。SerialHandle 实现共用 I/O，onRX/onTX 保持纯虚；PelcoDHandle/PelcoDProtocol 留在本应用，成帧器按值随连接生灭，一次读取的完整帧同步逐一交付，重连清空半帧。通用串口支持显式波特率、流控和有限写超时，写互斥归连接，基类重连/关闭/裁决不变，Pcap 随后按上条迁移。两端共用传输和协议类型，真实系统 API 差异才适配。无远端、未推送；操作见 `docs/maintenance/handle-dependency.md`，串口专项见 `tests/serial-protocol`，ARM/实物仍待验证。Docker 交付仍留 codex/sim-ui。

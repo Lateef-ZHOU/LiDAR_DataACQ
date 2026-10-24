@@ -10,7 +10,7 @@
 #include "Algorithm/Geometry/GimbalModel.h"  // PanTiltModel
 #include "Device/GMB/GMBDevice.h"            // 云台族两层
 #include "Device/GMB/Sim/SimGimbalRunSide.h" // 宪法 + 词汇
-#include "Device/Handle/SimGimbalHandle.h"   // 连接机制：虚拟电机
+#include <SimGimbalHandle.h>   // 连接机制：虚拟电机
 
 // ============================================================
 // SimGimbalDevice —— 虚拟云台的官邸：和真云台一样薄

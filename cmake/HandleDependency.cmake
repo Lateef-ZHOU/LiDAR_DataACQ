@@ -10,6 +10,6 @@ set(LIDAR_HANDLE_CORE_REPOSITORY "${_handle_core_default_repository}" CACHE STRI
 set(HANDLECORE_WITH_SERIAL ON)
 FetchContent_Declare(lidar_handle_core
     GIT_REPOSITORY "${LIDAR_HANDLE_CORE_REPOSITORY}"
-    GIT_TAG d3dbb9527c0ca25bb1c1f12a1559cef702edd1f5
+    GIT_TAG b717e955bc57982953eee339808050ff9c377890
 )
 FetchContent_MakeAvailable(lidar_handle_core)
