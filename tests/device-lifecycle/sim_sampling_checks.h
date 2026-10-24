@@ -38,7 +38,7 @@ inline void synthesisHistory()
     const auto stationary = samplingInput(begin);
     auto moving = stationary;
     moving.poses.emplace_back(begin + std::chrono::milliseconds(500), WorldModel(90, 0));
-    SimCardConn reference({}), changed({}), dense({}), missing({});
+    SimSpectrumGenerator reference, changed, dense, missing;
     const auto base = reference.synthesize(1, begin, end, stationary);
     require(!base.isEmpty() && changed.synthesize(1, begin, end, moving) != base,
             "synthesis ignored angle history within the accumulation window");
@@ -51,8 +51,22 @@ inline void synthesisHistory()
     auto changedProfile = std::make_shared<const VerticalWindProfileUnit>(
         VerticalWindProfileUnit{begin + std::chrono::milliseconds(500), 0, 60, {{0, 5, 0}, {0, 5, 0}}});
     varying.scenes.push_back({changedProfile, stationary.scenes.front().settings});
-    SimCardConn fieldChange({});
+    SimSpectrumGenerator fieldChange;
     require(fieldChange.synthesize(1, begin, end, varying) != base, "synthesis ignored wind history");
+    SimSpectrumGenerator sequenceA, sequenceB;
+    for (quint64 request = 1; request <= 5; ++request)
+        require(sequenceA.synthesize(request, begin, end, moving) == sequenceB.synthesize(request, begin, end, moving),
+                "equal connection histories did not reproduce the random sequence");
+    require(sequenceA.synthesize(6, begin, end, {}).isEmpty(), "missing input produced output");
+    require(sequenceA.synthesize(7, begin, end, moving) == sequenceB.synthesize(7, begin, end, moving),
+            "missing input advanced random state");
+    auto newSeed = moving;
+    newSeed.scenes.back().settings.seed = 123;
+    SimSpectrumGenerator freshSeed;
+    require(sequenceA.synthesize(8, begin, end, newSeed) == freshSeed.synthesize(8, begin, end, newSeed),
+            "changing seed did not reset the sequence");
+    SimSpectrumGenerator reconnected;
+    require(reconnected.synthesize(1, begin, end, stationary) == base, "new connection did not restart random state");
     qInfo("PASS: time-varying angle/wind integration, fractional frame accumulation and missing input");
 }
 
@@ -64,21 +78,21 @@ inline void mainThreadSampling()
     int queries = 0;
     RxTime queriedBegin{}, queriedEnd{}, receivedAt{};
     quint64 receivedId = 0;
-    SimCardHandle handle([&](const QByteArray &data, RxTime at) {
+    LidarSimCardHandle handle([&](const QByteArray &data, RxTime at) {
         workerDelivery = QThread::currentThread() != gui;
         receivedAt = at;
         receivedId = qFromUnaligned<quint64>(data.constData());
         ++frames;
     });
-    SimCardParams params;
-    params.mount = "sampling probe";
-    params.sample = [&](RxTime begin, RxTime end) {
+    LidarSimCardHandle::ParamType params;
+    params.sourceKey = "sampling probe";
+    params.capture = [&](RxTime begin, RxTime end) {
         require(QThread::currentThread() == gui, "history queried outside GUI thread");
         ++queries; queriedBegin = begin; queriedEnd = end;
         return samplingInput(begin);
     };
     require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling handle did not open");
-    QSignalSpy requests(&handle, &SimCardHandle::logMessage);
+    QSignalSpy requests(&handle, &LidarSimCardHandle::logMessage);
     const auto commandAt = std::chrono::system_clock::now();
     require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 1})), "timer start failed");
     QThread::msleep(1150); // 明确阻塞 GUI，验证工作线程不来取数据，窗口也不随迟到回调滑动。
@@ -98,7 +112,7 @@ inline void mainThreadSampling()
     require(spinUntil([&] { return frames == 2; }) && receivedId == 4 && queries == 2,
             "old stop canceled the replacement or old timer survived");
     handle.stop();
-    params.sample = [&](RxTime, RxTime) { ++queries; return SimSamplingInput{}; };
+    params.capture = [&](RxTime, RxTime) { ++queries; return std::optional<SimSamplingInput>{}; };
     require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling reconnect failed");
     const int logsBefore = requests.size();
     require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 5})), "empty sampling start failed");
@@ -118,14 +132,14 @@ inline void samplingShutdownAndStaleFrame()
     std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
     std::atomic<bool> accepted = false;
     int queries = 0;
-    auto handle = std::make_unique<SimCardHandle>([&](const QByteArray &data, RxTime at) {
+    auto handle = std::make_unique<LidarSimCardHandle>([&](const QByteArray &data, RxTime at) {
         entered.release(); acquire(release);
         accepted = receiving.load()->feed(data, at);
         completed.release();
     });
-    SimCardParams params;
-    params.mount = "shutdown probe";
-    params.sample = [&](RxTime begin, RxTime) {
+    LidarSimCardHandle::ParamType params;
+    params.sourceKey = "shutdown probe";
+    params.capture = [&](RxTime begin, RxTime) {
         ++queries;
         auto input = samplingInput(begin);
         input.scenes.front().settings.detector.rows = SimCardConfig::geometry.row;

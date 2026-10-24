@@ -1,5 +1,18 @@
 # 维护操作
 
+## 2026-10-24：虚拟采集计时与执行抽库（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-card-extraction/`。独立库提交 `65df91e893f25048a4bdf2f8a9315beb3b1b4bbf`，应用主程序、生命周期与在线探针均核实 FetchContent 检出相同 SHA、无源码覆盖。Linux 固定版本消费入口使用同一份 HandleDependency.cmake，实际检出一致。
+
+- 新增默认关闭的 Lidar::SimCard：主线程固定累积窗口/计时/取数，worker 调用强类型 Generator。应用新 SimSpectrumGenerator 保存输入类型及原 LiDAR 合成算法，LidarSimCardHandle 只做 Qt 信号和析构适配；删除原混合 SimCardHandle 头、输入元类型及 synthesisRequested 中转。合成器按值内嵌连接，构造/使用/销毁均在 worker，跨请求保留 RNG。原请求号、缺数据静默、取消/重试和同步关闭保持。
+- source-audit.json 的 36 项检查通过：合成函数体、Command 布局与原文一致；Collector 除 include 外不变；HandleBase、Serial/Pcap/SimGimbal、Device/DAQ 基类、三协程、角度历史、风场源、反演与保存代码均保持。两端用 22dd484 的原合成函数对照当前实现，**81 组完整输出逐字节一致**，覆盖连续序列、种子切换、空输入与新连接。
+- Windows x64 / MSVC 19.51 / Qt 6.11.2：Core + SimCard **6/6（15.01 秒）**，最终全部可选模块 **12/12（17.08 秒）**；Release /W4 /WX 无编译诊断，两个新公共头独立编译。使用不可复制、未登记 Qt 元类型的输入和不可复制合成器，检查线程归属、固定迟到窗口、状态持续、缺数据、空结果、同源拒收、旧 Stop、重新连接、在途析构等待及 40 次立即关闭。
+- Linux x86_64 / GCC 16.2.1 / Qt 6.12.0：Core + SimCard **6/6（15.71 秒）**、最终全部模块 **12/12（15.18 秒）**、关闭可选模块后 Core **5/5（5.51 秒）**，严格警告构建通过。固定提交 FetchContent 消费 **1/1（7.28 秒）**；ldd 确认 SimCard 探针只有 Qt Core 模块。只使用用户缓存目录，未改系统库/服务/Docker；这里验证库及实际合成算法，不宣称完整 master GUI 已在 Linux 运行。
+- 主程序 Release /W4 无编译及 MSBuild 警告；**66 个生产头**分别 /W3 编译零诊断；CMake 参数 qmllint 零警告/错误、基线一致。8 秒离屏存活，stderr SHA256 保持 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。既有可选 Qt/Vulkan 配置提示保持。
+- 设备生命周期 **31.84 秒**、三种任务序列 **55.46 秒**通过，/W4 /WX 构建零诊断；Direct3D11 在线探针 **766/766**、连续采集 **5 帧**，构建无警告。覆盖 QML 历史查询、真实合成/Collector、旧结果拒绝、图表及取消/销毁。
+- 首轮编译发现三项迁移问题：MSVC 对模板 override 的顶层 const 诊断，已对齐基类签名；GCC 对探针 Qt 空数组哨兵的告警，测试读取改为有长度检查的只读迭代器；协议模板最初只允许 Command，旧探针合法构造请求号结果头因此失败，恢复明确的 quint64 头类型并补测试，线格式未变。最终两端和应用验证全部通过。Linux 临时消费仓库更新时曾未更新可达分支，补齐临时 Git 引用后固定 SHA 检出通过；不是生产 FetchContent 或运行行为修改。
+- 接口、所有权、仿真说明、测试及待办同步。未增加阻塞取数、超时封装、保存排空、退出状态或通用仿真基类。ARM 与实物未验证；sim-ui/Docker 交付未改，两个仓库只本地提交，不推送。
+
 ## 2026-10-24：虚拟云台可选模块抽库（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-gimbal-extraction/`。独立库提交 `b717e955bc57982953eee339808050ff9c377890`，应用统一固定此版本；主程序、生命周期与全新在线探针均核实 `_deps` 的 HEAD 一致且无源码覆盖。Linux 另使用应用同一份 HandleDependency.cmake 验证 FetchContent 消费。

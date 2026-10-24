@@ -53,6 +53,7 @@ find_package(OpenMP REQUIRED)
 # 固定提交的 Handle 库；各可选目标传递所需头文件和依赖。
 set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
+set(HANDLECORE_WITH_SIM_CARD ON)
 include(cmake/HandleDependency.cmake)
 
 # ============================================================
@@ -175,7 +176,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
-        Lidar::Pcap Lidar::SimGimbal
+        Lidar::Pcap Lidar::SimGimbal Lidar::SimCard
         OpenMP::OpenMP_CXX
 )
 qt_finalize_executable(LiDAR_DataACQ)

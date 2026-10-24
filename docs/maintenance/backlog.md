@@ -162,11 +162,11 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
-| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；两个虚拟句柄的定时器持 sink，作用域在接收线程连接对象内 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟定时器绑定 conn 上下文并弱持 conn，循环退出时停表；命令/quit 排队另持连接强引用。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、通用 SerialHandle/PelcoDHandle、SimGimbalHandle、SimCardHandle |
+| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；虚拟云台回报定时器与虚拟采集连接的交付函数持 sink，作用域均在接收线程连接对象内；采集的累积定时器在主线程 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟云台定时器绑定 conn 上下文并弱持 conn，循环退出时停表；虚拟卡先撤主线程计时器，排队合成/quit 绑定原连接上下文，不额外强持连接。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、通用 SerialHandle/PelcoDHandle、SimGimbalHandle、SimCardHandle |
 | Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
-| SimCardParams::sample → 自己的 QML 官邸 → 所选云台 QML 官邸 → 角度图；风场仍从设备场景历史取 | 只在主线程同步读取；C++ 不持图窗或额外 QML 指针，图窗独持历史，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入；图窗缺席返回空，云台退场同步断开虚拟卡并撤借用，不依赖兄弟模块析构顺序 |
+| SimCardParams<Input>::capture → 自己的 QML 官邸 → 所选云台 QML 官邸 → 角度图；风场仍从设备场景历史取 | 只在主线程同步读取；C++ 不持图窗或额外 QML 指针，图窗独持历史，风场槽按值属于虚拟卡 | 定时器先撤，后台只收完整输入；图窗缺席返回空，云台退场同步断开虚拟卡并撤借用，不依赖兄弟模块析构顺序 |
 | 下层日志 → 页面（原回调已移除） | 设备业务直接发本台 Handle::logMessage，网卡设置信号接到 Handle；QML 经 device.logSource 直接监听。任务官邸汇总 TaskBase 运行日志与 QML 设置日志，公共页监听官邸信号；LogSection 保存最近 50 条与接收时间 | DeviceLog、poster、保存的 showMsg、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发均已删除。Handle 对象仍属 GUI，Qt 将工作线程发出的消息交回 GUI 执行 QML；发送者/页面销毁自动断连，仍不能替代收包线程的预析构等待 |
 
 - **协程借用设备的另一端**：弱 Cell 仅防止“设备晚回调已经结束的等待”，不保护协程帧持有的设备引用。Workbench 按 engine → 三个具体任务 → hub 销毁；各 final 任务析构首句 cancelRun，TaskBase 的 coro 是最后成员。设备测试协程、当前 run 和锁在末端析构的内部清理链中取消，DeviceBase 析构不再摇铃。外部任务仍须先于借用设备销毁，不能因等待器的弱引用而放任整个任务长期持有已销毁设备。
@@ -234,7 +234,7 @@ SimCardHandle 主线程接命令时固定累积窗口，QTimer 到点同步读�
 - 重连边界（用户定）：首次 connOpen 失败直接结束、后续 I/O 错误每秒重连的策略保持；用户计划通过 systemd 部署调整 ARM 服务启动顺序，本轮不改该策略或实施服务配置。重连后的设备业务配置由具体 Handle 子类或 ARM 上层桥接器负责，不进入 HandleBase；桥接器是 ARM 自己的 Device 业务层。现有 connectionChanged 仅首连成功和最终结束发射，中途重连透明，本轮不调整通知语义。
 - 生命周期与数据边界保持：stop 在 QObject 所属线程调用，返回前等待收包回调退出；不把同步打开可能不返回的一般假设列为缺陷或提取前置条件。同步字节回调可能借用缓冲，异步留存由使用方取得数据所有权；不引入超时、排空或额外状态。RXRuling 的单次单产物契约保持，串口成帧器已在其前逐帧交付，其余传输留后续核对。
 - 下一阶段：按用户指令发布独立远端、审查传输子类与接入 ARM 服务。ARM 可使用 QCoreApplication，不需要 UI/QML；工具链与服务接入仍待验证。Windows Qt 6.11.2 与 x86_64 Linux Qt 6.12.0 的本库独立验证已通过，不等同于 ARM 验证。UDP 对端存活判断不由连接循环自动提供。
-- 子类后续边界（用户定）：Handle 按传输/协议供两端共用，Linux 上的激光器、温控和相机 Handle 应能被 Windows 官邸直接使用；仅真实的系统 API/驱动差异允许适配，不按部署平台划分设备族。通用串口已迁入独立库，Pelco-D 已拆为本项目协议层并修复多帧交付；Pcap 已迁入可选模块并分离 Windows/Linux 网卡枚举，虚拟云台已迁入 Qt Core 可选模块并解除应用模型依赖；SimCardHandle 含 LiDAR 风场/谱合成及历史契约，暂留应用（2026-10-24 用户定），不把整个 Handle 目录直接当可移植库。
+- 子类后续边界（用户定）：Handle 按传输/协议供两端共用，Linux 上的激光器、温控和相机 Handle 应能被 Windows 官邸直接使用；仅真实的系统 API/驱动差异允许适配，不按部署平台划分设备族。通用串口已迁入独立库，Pelco-D 已拆为本项目协议层并修复多帧交付；Pcap 已迁入可选模块并分离 Windows/Linux 网卡枚举，虚拟云台已迁入 Qt Core 可选模块并解除应用模型依赖；虚拟采集计时/执行及命令协议也已迁入 Lidar::SimCard（2026-10-24 用户定），强类型模板接入应用合成器；风场、角度历史和谱算法留应用，不把整个 Handle 目录直接当可移植库。
 - ARM 当前可见源码含 C/POSIX 串口和激光器服务；引入 C++20/Qt Core 的交叉工具链、运行库和服务接入方式尚未验证。ARM 周边串口、UDP 映射和 USB 相机的具体业务适配及实物断连恢复尚未实施；不改现有 FPGA/DMA 链路，也不把此前 x86_64 Docker 验证当作 ARM 验证。UDP 映射保持既定传输方向，具体报文与相机驱动/SDK另定。
 - 独立库已本地提交并由主程序锁定，尚无远端、未推送；基类重连/关闭/裁决/通知与实例所有权不变；本轮已落实串口分层、多帧交付及可选 Pcap、虚拟云台模块。发布远端、其余子类迁移分别等待用户指令。
 

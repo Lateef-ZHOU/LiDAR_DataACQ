@@ -914,8 +914,8 @@ void sourceTypeChecks()
         auto *source = device.logSourceObject();
         if (auto *pcap = qobject_cast<PcapHandle *>(source))
             QObject::connect(pcap, &PcapHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *sim = qobject_cast<SimCardHandle *>(source))
-            QObject::connect(sim, &SimCardHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
+        else if (auto *sim = qobject_cast<LidarSimCardHandle *>(source))
+            QObject::connect(sim, &LidarSimCardHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
         else if (auto *serial = qobject_cast<PelcoDHandle *>(source))
             QObject::connect(serial, &PelcoDHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
         else if (auto *gimbal = qobject_cast<SimGimbalHandle *>(source))

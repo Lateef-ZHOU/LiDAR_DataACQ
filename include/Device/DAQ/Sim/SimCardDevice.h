@@ -21,7 +21,7 @@
 #include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 反演、出图与落盘；double 转换在 Collector
 #include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
 #include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：所架云台的连接、身份与退场通知
-#include "Device/Handle/SimCardHandle.h"    // 连接机制：钟 + 采样器
+#include "Device/Handle/LidarSimCardHandle.h"    // 连接机制：钟 + 采样器
 
 // 虚拟采集卡：主线程维护场景历史和页面设置，Handle 主线程按固定累积窗取数。
 // 风廓线与真值图共享 const 帧；角度由 QML 创建的 AngleChartItem 独持历史。
@@ -30,7 +30,7 @@ class SimCardDevice final
 #ifdef Q_MOC_RUN
     : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
 #else
-    : public DAQDevice<SimCardHandle, SimCardCollector>
+    : public DAQDevice<LidarSimCardHandle, SimCardCollector>
 #endif
 {
     Q_OBJECT
@@ -213,10 +213,12 @@ public Q_SLOTS:
             return;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
-        SimCardParams p;
-        p.mount = g.device().objectName();
-        p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
-            return {readAngles(g, begin, end), slot_.recent(begin, end)};
+        LidarSimCardHandle::ParamType p;
+        p.sourceKey = g.device().objectName();
+        p.capture = [this, &g](const RxTime begin, const RxTime end) -> std::optional<SimSamplingInput> {
+            SimSamplingInput input{readAngles(g, begin, end), slot_.recent(begin, end)};
+            if (input.poses.empty() || input.scenes.empty()) return std::nullopt;
+            return input;
         };
         if (DAQDevice::open(p))
             Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));

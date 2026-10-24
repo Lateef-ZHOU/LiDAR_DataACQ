@@ -241,7 +241,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 
-虚拟云台底层由 HandleCore 可选 Lidar::SimGimbal 提供：Handle、内部协议与纯两轴运动模型不再依赖应用 PanTiltModel/QML，模块入口负责通用数值和报文检查；SimCardHandle 保持在应用。具体契约见 [Handle 依赖](handle-dependency.md)。
+虚拟云台底层由 HandleCore 可选 Lidar::SimGimbal 提供：Handle、内部协议与纯两轴运动模型不再依赖应用 PanTiltModel/QML，模块入口负责通用数值和报文检查；虚拟采集执行机制也由 Lidar::SimCard 提供，LiDAR 合成器留应用。具体契约见 [Handle 依赖](handle-dependency.md)。
 
 虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
 
@@ -293,9 +293,9 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 
 `WindFieldSource` 是主线程可编辑的时域描述，SimCardDevice 每秒生成一份 const 风廓线。SceneSlot 按值持定长环和对应探测器参数，追加和窗口查询都在主线程，无锁、无共享可变槽；历史与真值图共享只读整帧。
 
-2026-10-23：SimCardHandle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 sample(begin,end)，从所选云台的角度图和场景历史取齐输入。没有独立采前 prepare；到点 sample 调用 readAngles：虚拟卡后端通过自己的 QObject parent 同步调用 SimCardModule.worldHistory，传入所选云台的 QML 官邸；该官邸经 GMBModule.worldHistory 读取已有 AngleChartItem。GMBModule 从首个 mainPages 子页的 contentItem 取得已有角度图，不另存指针或创建新图。选择按官邸对象身份匹配，不用会随移除变化的数组下标。GMB 后端删除 angleHistory_、属性读写口与图表反向登记，不保存图窗或另一份角度历史。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。AngleChartItem 的 worldHistory 作为 QML 调用口，返回原有 WorldPoseHistory 值；元类型和匿名 QML 登记与模型同放 GimbalModel.h。QML 只转交整段历史，不转换时间或拆解元素。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
+2026-10-24：应用 LidarSimCardHandle 接入库 SimCardHandle<SimSpectrumGenerator>，Handle 对象和累积 QTimer 都在主线程。接到命令即固定 RxTime 起止时刻，单发 PreciseTimer 到点同步调用 capture(begin,end)，从所选云台的角度图和场景历史取齐输入。没有独立采前 prepare；到点 capture 调用 readAngles：虚拟卡后端通过自己的 QObject parent 同步调用 SimCardModule.worldHistory，传入所选云台的 QML 官邸；该官邸经 GMBModule.worldHistory 读取已有 AngleChartItem。GMBModule 从首个 mainPages 子页的 contentItem 取得已有角度图，不另存指针或创建新图。选择按官邸对象身份匹配，不用会随移除变化的数组下标。GMB 后端删除 angleHistory_、属性读写口与图表反向登记，不保存图窗或另一份角度历史。currentWorld、latestWorld_ 及对应 mutex 删除，publishPose 薄转发删除，主线程投递内直接换算并发 anglesReady。AngleChartItem 的 worldHistory 作为 QML 调用口，返回原有 WorldPoseHistory 值；元类型和匿名 QML 登记与模型同放 GimbalModel.h。QML 只转交整段历史，不转换时间或拆解元素。角度图同原始 RxTime 保存对齐历史，worldHistory 返回窗口起点的前值及窗内变化，拒绝不足/乱序/非有限数据；三个型号的历史保留一小时，显示窗仍两分钟。
 
-输入以角度值、探测器参数和 const 风廓线份额跨线程传递。**功率谱仍在 Handle 工作线程合成并量化为 quint16**，不再回访设备或 QML，也不等主线程。缺数据静默不产帧；既有看门狗按原规则换 Collector 重试。SimCardWorker 是之后的另一个线程，继续通过 onConsume 处理 double 成品、反演并发布绘图/保存。
+输入以角度值、探测器参数和 const 风廓线份额跨线程传递，移动进绑定原连接上下文的闭包，无输入元类型登记或信号中转。SimSpectrumGenerator 按值内嵌连接，构造、使用及销毁均在工作线程，随机状态跨请求保留；库只执行强类型合成接口，不知道历史或 LiDAR 模型。**功率谱仍在 Handle 工作线程合成并量化为 quint16**，不再回访设备或 QML，也不等主线程。缺数据静默不产帧；既有看门狗按原规则换 Collector 重试。SimCardWorker 是之后的另一个线程，继续通过 onConsume 处理 double 成品、反演并发布绘图/保存。
 
 虚拟线协议的命令/结果带请求号，每次 Collector 构造（含 makeSelf 重试）取得新号，onFeed 同时校验长度和请求号。取消、重试期间已经在算的旧帧不能进入新 Collector；普通取消仍保留已经完成的帧。停机先在主线程停定时器并撤未投递请求，再退出 Handle 工作线程；后台只用已取得的输入，无主/子线程取数互等。设备退场同步撤销任务和虚拟卡的借用，不依赖 QML 兄弟对象销毁顺序；图窗先销毁则查询返回空数据，Qt 上下文负责清除尚未执行的投递，不为此新增预析构状态位或排空流程。
 

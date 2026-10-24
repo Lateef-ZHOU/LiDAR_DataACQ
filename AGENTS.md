@@ -12,7 +12,9 @@
 
 ## 当前停点
 
-- 虚拟云台抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::SimGimbal`，迁入 SimGimbalHandle、进程内协议和两轴运动模型；只依赖 Qt Core，运动模型仅标准库，解除 PanTiltModel/QML 依赖。库校验有限角度、非负有限速度、1..INT_MAX 毫秒节拍及指令类型/大小；型号行程、界面初值、坐标转换和 Collector 留应用。原最短路、两轴限速、调速不重连、收发与同步关闭保持，SimCardHandle 不动。旧生产头删除，固定版本、验证及契约见 Handle 依赖说明和维护操作。
+- 虚拟采集执行抽库（2026-10-24 用户定）：HandleCore 可选 `Lidar::SimCard` 承担主线程固定窗口计时与后台执行，强类型 `SimCardHandle<SimSpectrumGenerator>` 接入；应用 `LidarSimCardHandle` 只提供 Qt 信号及末端析构关闭，`Algorithm/Sim/SimSpectrumGenerator.h` 保留输入快照、LiDAR 合成与随机状态。合成器按值随连接生灭、跨请求保留序列；风场/角度历史及查询留应用。删除原混合头及输入元类型/信号中转，快照直接移动入原连接上下文。请求号、缺数据静默、取消/重试、关闭和 quint16→double 消费链保持；固定版本和两端验证见 Handle 依赖说明与维护操作。
+
+- 虚拟云台抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::SimGimbal`，迁入 SimGimbalHandle、进程内协议和两轴运动模型；只依赖 Qt Core，运动模型仅标准库，解除 PanTiltModel/QML 依赖。库校验有限角度、非负有限速度、1..INT_MAX 毫秒节拍及指令类型/大小；型号行程、界面初值、坐标转换和 Collector 留应用。原最短路、两轴限速、调速不重连、收发与同步关闭保持。旧生产头删除，固定版本、验证及契约见 Handle 依赖说明和维护操作。
 
 - Pcap 抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::Pcap`，迁入 PcapHandle、ARP/UDP 协议及 Windows/Linux 网卡枚举；主程序 `Device/PcapForm.h` 保留表单默认值、枚举下标缓存及输入校验，四台网口设备共用。固定库版本见 HandleDependency。单句柄、worker 收包；实际发送统一归所属主线程，应答深拷贝排队并弱持原连接，关闭/重连后丢弃旧回包。模块要求 libpcap >= 1.10.0，Windows 检查 Npcap 内 libpcap 版本；核心与串口可独立构建。VLAN/其他链路头暂缓，基类重连/关闭/裁决和实例所有权不变。两端验证、适用边界见依赖说明和维护操作；实物/ARM 不算已测。
 

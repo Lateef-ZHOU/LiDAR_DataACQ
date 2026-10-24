@@ -66,8 +66,10 @@
 
 析构首句的屏障测试验证回调退出早于成员清理，不证明任意析构入口与跨线程虚派发都安全。外部不调用预析构，不维护“关停但仍存活”的设备阶段；新增/修改设备仍须检查析构首句、所有执行源先停并等待、父层显式接续，以及任务/设备和卡/云台的声明依赖顺序。真实串口/Npcap 的阻塞唤醒与耗时需硬件验证，测试不代表 detached 落盘线程已等待完成。
 
-2026-10-23 新增 sim_sampling_checks.h：固定延迟窗口、GUI 计时/取数、后台合成/交付、角度和风场在窗口内变化、高频角度帧数分配、缺数据静默、取消/替换/断开、析构中后台交付以及旧请求结果拒绝。使用真实 AngleChartItem、SimCardHandle、SimCardConn 和 SimCardCollector；测试应用为 QGuiApplication，离屏运行，主线程等待后台时不泵事件。
+2026-10-23 新增 sim_sampling_checks.h：固定延迟窗口、GUI 计时/取数、后台合成/交付、角度和风场在窗口内变化、高频角度帧数分配、缺数据静默、取消/替换/断开、析构中后台交付以及旧请求结果拒绝。使用真实 AngleChartItem、LidarSimCardHandle、库 SimCardHandle<SimSpectrumGenerator>、应用 SimSpectrumGenerator 和 SimCardCollector；测试应用为 QGuiApplication，离屏运行，主线程等待后台时不泵事件。
 
 2026-10-23：生产 DeviceHub 删除，测试夹具仅在测试内持有具体型号。新增在任务仍运行时主动销毁云台/采集卡的检查，验证任务同步取消、候选撤销、虚拟卡断开及存活设备放锁；不靠固定成员顺序。QML 所有权与生产装配另由 sim-surface 探针验证。
 
 同日角度查询迁移：线程专项的虚拟卡夹具改经真实 QML 函数转交图表窗口，后端归各自 QML 对象拥有，不再调用已删除的图表登记接口。检查三种云台均不暴露 angleHistory 属性；精确时刻、固定窗口与数据有效性检查保留。完整 SimCardModule → GMBModule → AngleChartItem 路径及到点前销毁图窗的行为由 sim-surface 覆盖，不为原 C++ 夹具保留生产回退接口。
+
+2026-10-24：执行机制迁入固定版本 HandleCore 可选 Lidar::SimCard，探针链接同一目标。新增连续请求随机序列、缺输入不推进序列、换种子及新连接重置检查；本仓库保留真实历史和合成算法检查，库另以不可复制输入验证固定窗口、线程、空结果、取消、重连和关闭，无 QML/Qt 元类型依赖。

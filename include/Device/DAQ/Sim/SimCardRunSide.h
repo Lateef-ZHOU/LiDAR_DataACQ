@@ -9,7 +9,7 @@
 
 #include "Device/DAQ/DAQCollector.h"         // DAQCollector / RxTime
 #include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
-#include "Device/Handle/SimCardHandle.h"     // 命令协议 SimCardWire（收集器编码，句柄解码）
+#include <SimCardProtocol.h>     // 命令协议 SimCardWire（收集器编码，句柄解码）
 
 // ============================================================
 // 虚拟采集卡的宪法常量店 + 收集器
