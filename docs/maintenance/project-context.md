@@ -1,5 +1,14 @@
 # 项目技术说明
 
+## 仿真分支命令行入口（2026-10-24）
+
+codex/sim-ui 1.1.2-sim 在原两设备/三任务上接入配置与启动编排。SimulationConfig 只持文件路径，校验完整 JSON 后交 QML 官邸；QSaveFile 写回，设置的唯一运行持有者不变。SimulationSession 调用 Hub 的配置/连接接口，待两设备 isOpen 后选用对应任务的唯一 plan 与 start；不接触 C++ 后端指针、Collector 或协程内部。命令行高度角在前，时间参数分开，保存路径仍在任务启动时固定为 cwd。
+
+有任务参数时 ApplicationWindow 不显示，Qt 使用 offscreen 平台（用户显式设置平台时尊重该值）。角度/风场历史继续写入，实际绘制不发生。配置应用结束同步 captureScene，使第一次采样窗使用已配置场景；构造时默认真值不进入之后的采样窗。所有风场和时域组合保持，未激活类型参数也持久化。
+
+ProcessSignals 的系统处理函数仅写静态无锁 atomic 邮箱，不访问 QObject 或分配资源。25 ms 主线程 QTimer 取出通知，经 Workbench → SimulationSession → 原任务 stop 解除等待与锁，再退出 Qt 事件循环；对象析构继续原同步线程关闭链。桥对象早于页面创建、晚于页面销毁；系统在途回调不借用其成员。不增加设备退出状态、保存等待或超时取消层。Windows Ctrl+C/Break 与 CRT SIGTERM 路径已覆盖；实际 Linux SIGTERM/平台构建待后续验证。
+
+
 ## 当前分支：保留 UI 的数字样机（2026-10-24 用户定）
 
 本工作树为 `codex/sim-ui`，从 master `5827196` 派生；旧 `sim-only` `78131b8` 不变。旧版与当时主线 `8fe18e7` 的差异已核查：只装配两台虚拟设备、自动连接、固定架设、任务自动选设备、隐藏累积输入、保留绘图和保存，并附快速上手；并未删除实物型号源码及构建依赖。

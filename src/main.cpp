@@ -1,31 +1,57 @@
 #include <cstdlib>
+#include <cstring>
 #include <QFont>
 #include <QGuiApplication>
 #include <QSurfaceFormat>
 #include <QQuickWindow>
+#include <QTextStream>
 
+#include "Simulation/SimulationCommand.h"
+#include "Simulation/SimulationConfig.h"
+#include "Simulation/ProcessSignals.h"
 #include "UI/Workbench/Workbench.h"
 
-int main(int argc, char *argv[]) {
-    // 图表统一走 Direct3D11（用户定）；在第一只窗口及场景图创建前确定后端。
+int main(int argc, char *argv[])
+{
+    // 无窗口任务仍使用 QML 历史对象；平台初始化之前选择离屏，避免依赖显示服务器。
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--fixedAxis") || !std::strcmp(argv[i], "--cycleAxis") ||
+            !std::strcmp(argv[i], "--snakeAxis") || !std::strcmp(argv[i], "--help") ||
+            !std::strcmp(argv[i], "-h") || !std::strcmp(argv[i], "--version")) {
+            if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
+        }
+    qputenv("QT_FORCE_STDERR_LOGGING", "1");
+#ifdef Q_OS_WIN
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
-    // 窗口 4x MSAA 保持自绘 2D 几何边缘平滑；Surface 自己的离屏目标使用固定 SSAA。
+#endif
     QSurfaceFormat surface = QSurfaceFormat::defaultFormat();
     surface.setSamples(4);
     QSurfaceFormat::setDefaultFormat(surface);
-    // 界面全是 QML，没有 QWidget。
     QGuiApplication app(argc, argv);
-    // 版本号只有 CMake 的 project(VERSION) 一处：经编译定义进来，窗口标题（Workbench.qml）按 Qt.application.version 读。
     QGuiApplication::setApplicationVersion(QStringLiteral(LIDAR_VERSION_STRING));
-    // **中文一律黑体族，别落到宋体去**（用户定）。这一份管 QML 里的素 Text；
-    // Quick Controls 的控件字体另由 include/UI/Controls/qtquickcontrols2.conf 定——它不读这一份，理由见那个文件。
-    // 家族名与那个文件写同一个（Win10 起自带），不另列后备表。
     QGuiApplication::setFont(QFont(QStringLiteral("Microsoft YaHei UI")));
-    // 窗口图标不在这儿设：同夹的 LiDAR_DataACQ.rc 把它以 IDI_ICON1 嵌进 exe，Qt 在 Windows 上注册窗口类时
-    // 按这个名字取（资源管理器里 exe 的图标也是它）——图标只有 .rc 这一处事实源。
-    // 窗口是 QML 那头的 ApplicationWindow（位置 / 大小 / 标题都在 Workbench.qml 里）。
-    Workbench workbench;
-    if (!workbench.ready()) // 根窗口没起来（QML 报错已经打在 stderr 上），没什么可跑的
-        return EXIT_FAILURE;
+    app.setQuitOnLastWindowClosed(false);
+
+    QString error;
+    auto command = SimulationCommand::parse(app.arguments(), error);
+    if (!command) { QTextStream(stderr) << error << Qt::endl; return EXIT_FAILURE; }
+    if (command->help) { QTextStream(stdout) << SimulationCommand::usage(); return EXIT_SUCCESS; }
+    if (command->version) { QTextStream(stdout) << app.applicationVersion() << Qt::endl; return EXIT_SUCCESS; }
+    app.setQuitOnLastWindowClosed(command->task.isEmpty());
+    SimulationConfig config(command->config);
+    auto initial = config.load(!command->explicitConfig, error);
+    if (!initial) { QTextStream(stderr) << error << Qt::endl; return EXIT_FAILURE; }
+    // 信号桥先于设备创建、晚于设备销毁；系统回调不执行 Qt 或业务操作。
+    ProcessSignals signals;
+    if (!signals.ready()) { QTextStream(stderr) << "Cannot install termination handlers\n"; return EXIT_FAILURE; }
+    QVariantMap properties{{"configurationFile", QVariant::fromValue(&config)}, {"initialConfiguration", *initial}};
+    if (!command->task.isEmpty()) properties.insert("startupRequest", command->task);
+    Workbench workbench(properties);
+    initial.reset();
+    properties.clear();
+    command.reset();
+    if (!workbench.ready()) return EXIT_FAILURE;
+    QObject::connect(&signals, &ProcessSignals::requested, &workbench, &Workbench::cancel);
+    QObject::connect(&workbench, &Workbench::exitRequested, &app, &QCoreApplication::exit);
     return QGuiApplication::exec();
 }

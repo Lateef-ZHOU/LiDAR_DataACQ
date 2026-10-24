@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-24：仿真 JSON 与命令行采集（用户定）
+
+- 版本 1.1.2-sim，当前 codex/sim-ui。默认配置 simulation.json，显式路径必须存在；严格字段/类型/范围检查，QSaveFile 替换，图形设置变更写回。全部两种空间风场 × 四种时域类型及未启用类型参数保留。命令行高度角在前，accumulate/settle 分离，设备就绪后启动原独立任务。无窗口时保留历史与 QML 对象，不绘制。
+- Release /W4 最终构建零警告、零错误；72 个生产单头 /W3 零诊断、EXIT 0。CMake 配置参数 qmllint 零警告/错误，仅三个计划页原有 unused-imports Info。8 秒离屏冒烟 stderr 与旧基线完全相同，SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`；通过 Ctrl+C 正常结束冒烟进程。
+- tests/sim-runtime：生产 QML 集成 **54/54**。覆盖完整配置读写/恢复、所有类型组合、非法配置不改原文件、三种任务就绪启动与无窗口实际出谱、CRT SIGTERM 通知由主线程取消并解除设备锁。真实 exe 命令行 **19/19**，覆盖非法参数/缺配置、help、默认配置生成、8 秒冒烟、实际 double 谱落盘、30 秒累积中的 Ctrl+C 立即取消及退出码 0。启动脚本补齐参数转交和同步等待，--help 实测正确。
+- 原 tests/sim-ui Direct3D11 **59/59**，14 份 double 谱、14 份径向风、3 份风廓线，五页截图保留，已检查曲面页。五页常驻、唯一 plan、三任务编排、隐藏恢复与运行中销毁页面保持通过。
+- device-lifecycle /W4 /WX 构建零诊断，device_lifecycle **31.10 s**、task_sequences **55.44 s**通过。source-audit.json 确认 TaskBase、三个协程、DeviceBase、DeviceCoro、SimCardHandle、AcqSaver 没有变更，不增加退出排空或保存等待。
+- 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-sim-cli/`。最终文件为 sim-cli-build-final.log、sim-runtime-build-final.log、sim-runtime-run-final.log、sim-cli-qmllint-final.txt、runtime-final/、cli-final/；ui/ 为原图形回归，headers.txt 为单头检查。早期构建日志不作为最终结果。
+- Windows 控制台 CTRL_C_EVENT 已真实投递；Windows 没有 Unix SIGTERM，使用 CRT raise(SIGTERM) 验证信号边界和同一取消链。Linux 构建、kill/docker stop、容器依赖和打包尚未执行。没有推送、没有覆盖历史 dist。
+
+
 ## 2026-10-24：当前主线派生带 UI 仿真版（用户定）
 
 - 新工作树与分支：codex/sim-ui，基于 master 5827196。旧 sim-only 78131b8 与当时主线 8fe18e7 对比后确认：旧版只裁剪装配和设置入口，真实设备源码/驱动库仍编译；新版维持该范围，不把本步误记为 Linux 或 Docker 完成。

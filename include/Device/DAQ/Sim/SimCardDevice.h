@@ -41,7 +41,7 @@ class SimCardDevice final
     Q_PROPERTY(QVariantList mountOptions READ mountOptions NOTIFY mountOptionsChanged)
     Q_PROPERTY(int mount READ mount WRITE setMount NOTIFY mountChanged)
     // ── 场景：风场源是对象（页面直接编辑它），其余是数 ──
-    Q_PROPERTY(QObject *field READ fieldSource CONSTANT)
+    Q_PROPERTY(WindFieldSource *field READ fieldSource CONSTANT)
     Q_PROPERTY(double cnrAt1km READ cnrAt1km WRITE setCnrAt1km NOTIFY sceneChanged)
     Q_PROPERTY(double extinction READ extinction WRITE setExtinction NOTIFY sceneChanged)
     Q_PROPERTY(double overlapRange READ overlapRange WRITE setOverlapRange NOTIFY sceneChanged)
@@ -74,8 +74,8 @@ public:
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
         for (GMBDeviceBase &gimbal : mounts) addGimbal(&gimbal.device());
         tick_.setInterval(SimCardConfig::fieldTick);
-        connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
-        onTick(); // 出生先出业务快照；页面初建经 publishTruth 取得同一拍的真值列
+        connect(&tick_, &QTimer::timeout, this, &SimCardDevice::captureScene);
+        captureScene(); // 出生先出业务快照；页面初建经 publishTruth 取得同一拍的真值列
         tick_.start();
         auto &w = static_cast<SimCardWorker &>(*worker());
         connect(&w, &SimCardWorker::specReady, this, &SimCardDevice::specReady);
@@ -154,7 +154,7 @@ public:
                                              .arg(mounts_[i].get().device().displayName(), mounts_[i].get().device().subtitle()));
         Q_EMIT mountChanged();
     }
-    [[nodiscard]] QObject *fieldSource() { return &field_; }
+    [[nodiscard]] WindFieldSource *fieldSource() { return &field_; }
     [[nodiscard]] double cnrAt1km() const noexcept { return det_.cnrAt1kmDb; }
     [[nodiscard]] double extinction() const noexcept { return det_.extinctionDbPerKm; }
     [[nodiscard]] double overlapRange() const noexcept { return det_.overlapRangeM; }
@@ -203,12 +203,12 @@ Q_SIGNALS:
 
 public Q_SLOTS:
     // 连接固定所选云台；查询在主线程同步执行，QML 图表消失即缺数据。
-    void open()
+    bool open()
     {
         if (mounts_.empty())
         {
             Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
-            return;
+            return false;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
         SimCardParams p;
@@ -216,10 +216,12 @@ public Q_SLOTS:
         p.sample = [this, &g](const RxTime begin, const RxTime end) -> SimSamplingInput {
             return {readAngles(g, begin, end), slot_.recent(begin, end)};
         };
-        if (DAQDevice::open(p))
+        const bool accepted = DAQDevice::open(p);
+        if (accepted)
             Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
         else
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
+        return accepted;
     }
     void close() { DAQDevice::close(); }
 
@@ -295,7 +297,8 @@ private:
     void onFieldChanged() { Q_EMIT logSource().logMessage(QStringLiteral("风场：") + field_.describe()); }
 
     // [主] 生成固定高度网格的一帧；采样历史和风羽图共用同一层数组。
-    void onTick()
+public:
+    Q_INVOKABLE void captureScene()
     {
         const RxTime time = std::chrono::system_clock::now();
         const auto at = std::chrono::steady_clock::now();
@@ -307,6 +310,7 @@ private:
         Q_EMIT truthReady(profile);
     }
 
+private:
     [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
     {
         return std::make_shared<SimCardCollector>(accumSec, std::move(context));
@@ -333,7 +337,7 @@ private:
     int mount_ = 0;
 
     // ── 场景设置与主线程历史 ──
-    WindFieldSource field_;
+    WindFieldSource field_{this};
     LidarForward::Detector det_ = defaultDetector();
     LidarForward::Environment env_{SimCardConfig::temperatureDefault};
     LidarForward::Degradation deg_ = defaultDegradation();

@@ -8,13 +8,32 @@ ApplicationWindow {
     id: win
 
     QMLDeviceHub { id: deviceHub; visible: false }
-    FixedTaskModule { id: fixedTask; deviceHub: deviceHub }
-    CycleTaskModule { id: cycleTask; deviceHub: deviceHub }
-    SnakeTaskModule { id: snakeTask; deviceHub: deviceHub }
-    readonly property list<QtObject> pages: [...deviceHub.devices, fixedTask, cycleTask, snakeTask]
+    FixedTaskModule { id: fixedTaskPage; deviceHub: deviceHub }
+    CycleTaskModule { id: cycleTaskPage; deviceHub: deviceHub }
+    SnakeTaskModule { id: snakeTaskPage; deviceHub: deviceHub }
+    readonly property list<QtObject> pages: [...deviceHub.devices, fixedTaskPage, cycleTaskPage, snakeTaskPage]
     property int currentPage: 0
 
-    visible: true
+    property SimulationConfig configurationFile: null
+    property var initialConfiguration: null
+    property var startupRequest: null
+    signal exitRequested(int code)
+    signal sessionLog(string message)
+    function stopSession(): void { session.cancel() }
+    SimulationSession {
+        id: session
+        hub: deviceHub
+        fixedTask: fixedTaskPage
+        cycleTask: cycleTaskPage
+        snakeTask: snakeTaskPage
+        configurationFile: win.configurationFile
+        initialConfiguration: win.initialConfiguration
+        startupRequest: win.startupRequest
+        onExitRequested: code => win.exitRequested(code)
+        onLogMessage: message => win.sessionLog(message)
+    }
+
+    visible: startupRequest === null
     title: qsTr("LiDAR 数据采集系统 %1").arg(Qt.application.version) // 版本号来自 CMake 的 project(VERSION)，经 applicationVersion 交进来
 
     // 默认大小：高度按**可用桌面区**夹一下（减掉任务栏），写死 900 会让窗口有一截压在任务栏
@@ -43,6 +62,8 @@ ApplicationWindow {
     // height 变了就把 y 重算一遍 —— 于是最大化之后顶上空出一条。看着像布局 bug，
     // 其实是那条绑定还活着，在跟窗口管理器抢位置。
     Component.onCompleted: {
+        // 延后到整棵页面创建完成：设备登记、图窗与日志接线都已存在。
+        Qt.callLater(function() { session.initialize(); win.initialConfiguration = null })
         x = Screen.virtualX + (Screen.width - width) / 2
         y = Screen.virtualY + (Screen.desktopAvailableHeight - height) / 2
     }

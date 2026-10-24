@@ -20,6 +20,8 @@
 #include "UI/Chart/AngleChartItem.h"
 #include "../../prototypes/surface_test_access.h"
 
+#include "../sim-runtime/probe.h"
+
 namespace {
 QObject *button(QObject *root, const QString &text)
 {
@@ -51,6 +53,8 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     app.setApplicationVersion(QStringLiteral("1.1.1-sim"));
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--runtime")
+        return runtimeProbe(QString::fromLocal8Bit(argv[1]));
     if (argc != 2) return 2;
     const QDir output(QDir(QString::fromLocal8Bit(argv[1])).absolutePath());
     if (!output.mkpath(".")) return 2;

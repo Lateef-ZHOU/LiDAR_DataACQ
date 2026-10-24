@@ -31,7 +31,7 @@ target_include_directories(sim_ui_probe PRIVATE
         "${REPO}/include/Device/DAQ/Hfnl"
         "${REPO}/include/Device/DAQ/LidarQ"
         "${REPO}/include/Device/DAQ/Sim"
- "${REPO}/include" "${REPO}/include/Task"
+ "${REPO}/include" "${REPO}/include/Task" "${REPO}/include/Simulation"
     "${REPO}/include/Algorithm/Geometry"
     "${REPO}/include/Algorithm/Wind"
     "${REPO}/include/Device"
@@ -41,3 +41,5 @@ target_compile_definitions(sim_ui_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_ui_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
 target_link_libraries(sim_ui_probe PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test
     libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
+
+qt_add_resources(sim_ui_probe simulation_defaults PREFIX / BASE "${REPO}/config" FILES "${REPO}/config/simulation.example.json")

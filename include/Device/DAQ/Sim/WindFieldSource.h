@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QtQml/qqmlregistration.h>
 
 #include "Algorithm/Sim/WindField.h" // 虚拟风场工厂
 
@@ -32,6 +33,8 @@
 class WindFieldSource final : public QObject
 {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("由虚拟采集卡持有")
     Q_PROPERTY(QStringList kinds READ kinds CONSTANT)
     Q_PROPERTY(int kind READ kind WRITE setKind NOTIFY changed)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY changed)             // 地面风速（m/s）
@@ -54,7 +57,7 @@ class WindFieldSource final : public QObject
 public:
     using Clock = std::chrono::steady_clock;
 
-    explicit WindFieldSource(QObject *parent = nullptr) : QObject(parent), since_(Clock::now()) {}
+    explicit WindFieldSource(QObject *parent) : QObject(parent), since_(Clock::now()) {}
 
     [[nodiscard]] static QStringList kinds() { return {QStringLiteral("匀强"), QStringLiteral("线性剪切")}; }
     [[nodiscard]] static QStringList temporalKinds()

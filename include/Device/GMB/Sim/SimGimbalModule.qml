@@ -14,8 +14,22 @@ GMBModule {
             configuration: internals.device.chartParameters().configuration
         }
     }]
-    // 页面、后端及图窗创建完成后自动启动；不增加顶层越级调用。
-    Component.onCompleted: internals.device.open(root.panSpeed, root.tiltSpeed)
+    // 配置加载完成后再连接，后端仍只由所属官邸调用。
+    function open(): bool { return internals.device.open(panSpeed, tiltSpeed) }
+    function applyConfiguration(value): bool {
+        panSpeed = value.panSpeedDegS
+        tiltSpeed = value.tiltSpeedDegS
+        return internals.device.setMounting(value.mounting.azimuthDeg,
+            value.mounting.elevationDeg, value.mounting.rollDeg)
+    }
+    function configuration() {
+        const pose = mounting()
+        return { mounting: { azimuthDeg: pose.azimuth, elevationDeg: pose.elevation, rollDeg: pose.roll },
+            panSpeedDegS: panSpeed, tiltSpeedDegS: tiltSpeed }
+    }
+    signal configurationChanged()
+    onPanSpeedChanged: configurationChanged()
+    onTiltSpeedChanged: configurationChanged()
     positioningSection: GimbalSection {
         device: internals.device
         settings: root
@@ -52,7 +66,7 @@ GMBModule {
     signal mountingChanged(var mounting)
     Connections {
         target: internals.device
-        function onMountingChanged(mounting): void { root.mountingChanged(mounting) }
+        function onMountingChanged(mounting): void { root.mountingChanged(mounting); root.configurationChanged() }
     }
 
     QtObject {

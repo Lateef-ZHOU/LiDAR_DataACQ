@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(LiDAR_DataACQ VERSION 1.1.1 LANGUAGES CXX)
+project(LiDAR_DataACQ VERSION 1.1.2 LANGUAGES CXX)
 # 版本号只写这一处（2026-10-15 用户定）：主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务编排）与对外数据格式、接口，
 # 架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体分支只改下一行的后缀（如 "-sim"），全量版留空。
 # exe 的版本资源（src/version.rc.in → build/version.rc）、applicationVersion（窗口标题经 Qt.application.version 读）、
@@ -69,7 +69,7 @@ find_package(OpenMP REQUIRED)
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml" "${CMAKE_SOURCE_DIR}/include/*.js")
 
-qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
+qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION
         ${LIDAR_HEADERS}
         src/main.cpp         # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台；全仓没有别的 .cpp
         src/LiDAR_DataACQ.rc # Windows 资源脚本：把同夹的 LiDAR_DataACQ.ico 以 IDI_ICON1 嵌进 exe（资源管理器与窗口类都按它取图标）
@@ -105,6 +105,10 @@ qt_add_qml_module(LiDAR_DataACQ
 # **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
 set_source_files_properties(include/UI/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
 qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/UI/Controls/qtquickcontrols2.conf)
+
+# 首次启动生成可编辑配置；运行配置与任务请求不嵌入可执行文件。
+set_source_files_properties(config/simulation.example.json PROPERTIES QT_RESOURCE_ALIAS simulation.example.json)
+qt_add_resources(LiDAR_DataACQ simulation_defaults PREFIX / FILES config/simulation.example.json)
 
 # 主程序与独立原型共享高度面着色器，窗口统一使用 Direct3D11。
 qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/UI/Chart/Surface/shaders
@@ -155,6 +159,7 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
         # "未声明的标识符"。BeamCompassItem.h 住这儿。
+        ${CMAKE_SOURCE_DIR}/include/Simulation
         ${CMAKE_SOURCE_DIR}/include/Task
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry
         ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind
@@ -178,7 +183,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
 qt_finalize_executable(LiDAR_DataACQ)
 
 # ============================================================
-# ⑥ 启动脚本 build/run_LiDAR_DataACQ.cmd：把各依赖的 bin 挂上 PATH，再启动 Release 的 exe
+# ⑥ 启动脚本：补齐依赖 PATH，保留当前目录并转交命令行参数，同步等待程序退出
 # ============================================================
 set(DLL_PATHS "")
 foreach(prefix ${CMAKE_PREFIX_PATH})
@@ -188,6 +193,6 @@ foreach(prefix ${CMAKE_PREFIX_PATH})
     endif()
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/run_LiDAR_DataACQ.cmd"
-     CONTENT "@echo off\r\nset \"PATH=${DLL_PATHS}%PATH%\"\r\nstart \"\" \"$<TARGET_FILE:LiDAR_DataACQ>\"\r\n"
+     CONTENT "@echo off\r\nset \"PATH=${DLL_PATHS}%PATH%\"\r\n\"$<TARGET_FILE:LiDAR_DataACQ>\" %*\r\n"
      CONDITION $<CONFIG:Release>
 )
