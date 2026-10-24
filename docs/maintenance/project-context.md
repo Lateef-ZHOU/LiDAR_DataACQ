@@ -6,7 +6,7 @@ codex/sim-ui 1.1.2-sim 在原两设备/三任务上接入配置与启动编排�
 
 有任务参数时 ApplicationWindow 不显示，Qt 使用 offscreen 平台（用户显式设置平台时尊重该值）。角度/风场历史继续写入，实际绘制不发生。配置应用结束同步 captureScene，使第一次采样窗使用已配置场景；构造时默认真值不进入之后的采样窗。所有风场和时域组合保持，未激活类型参数也持久化。
 
-ProcessSignals 的系统处理函数仅写静态无锁 atomic 邮箱，不访问 QObject 或分配资源。25 ms 主线程 QTimer 取出通知，经 Workbench → SimulationSession → 原任务 stop 解除等待与锁，再退出 Qt 事件循环；对象析构继续原同步线程关闭链。桥对象早于页面创建、晚于页面销毁；系统在途回调不借用其成员。不增加设备退出状态、保存等待或超时取消层。Windows Ctrl+C/Break 与 CRT SIGTERM 路径已覆盖；实际 Linux SIGTERM/平台构建待后续验证。
+ProcessSignals 的系统处理函数仅写静态无锁 atomic 邮箱，不访问 QObject 或分配资源。25 ms 主线程 QTimer 取出通知，经 Workbench → SimulationSession → 原任务 stop 解除等待与锁，再退出 Qt 事件循环；对象析构继续原同步线程关闭链。桥对象早于页面创建、晚于页面销毁；系统在途回调不借用其成员。不增加设备退出状态、保存等待或超时取消层。Windows Ctrl+C/Break 与 CRT SIGTERM 路径已覆盖；Linux 实际进程投递与构建验证见维护操作，Docker PID 1 退出尚未验证。
 
 
 ## 当前分支：保留 UI 的数字样机（2026-10-24 用户定）
@@ -17,14 +17,14 @@ ProcessSignals 的系统处理函数仅写静态无锁 atomic 邮箱，不访问
 
 2026-10-24 后续删减（用户定）：本分支取消所有采集卡页的独立测试采集，删除 DAQ 的测试协程及 Qt 启停入口；采集只由三个任务发起。任务始终保存，启动时以 QDir::current() 固定本轮根目录，不接受保存开关或目录参数；删除落盘分区及文件夹选择控件。累积时间保留在任务页。国耀源码中仍保留独立的协议参数下发区，未装配到本版。版本更新为 1.1.1-sim。
 
-本轮仅完成带 UI 的 Windows 仿真版；无 UI、Linux 依赖剔除和 Docker 留待下一阶段。当前仍编译实物型号，保留 Npcap/libserialport 构建及运行库依赖。下文旧主线停点是继承依据，七设备/显式连接等全量版描述不适用于本分支页面。验证入口：tests/sim-ui，实际结果见维护操作。
+1.1.3-sim 已删除实物型号、串口/抓包与相关构建依赖，支持 Windows 和 Linux 构建；无窗口入口保留 QML 历史源，Docker 留待下一阶段。下文旧主线停点是继承依据，七设备/显式连接等全量版描述不适用于本分支页面。验证入口：tests/sim-ui，实际结果见维护操作。
 
 
 这是按当前职责与数据流组织的接手说明。更新至 2026-10-23；迁移起点为 master `8fe18e7`，不是当前实现版本。用户已定的行为与代码核查结果放在一起；尚未决定的功能只在 [待办](backlog.md) 中记录。数值常量、协议字段和算法实现以对应源码为准。
 
 ## 程序与目录
 
-程序用于激光测风雷达采集、处理、显示及虚拟设备仿真。当前为 Windows 原生 GUI，MSVC / C++20 / Qt 6.11.2 / QML，2D 图自绘、3D 谱图用 QRhi Surface / Direct3D11；串口用 libserialport，原始网卡通信依赖 Npcap。当前 CMake 明确只支持 MSVC，不要把旧 Linux 会话记录当成已具备跨平台构建。
+程序用于激光测风雷达采集、处理、显示及虚拟设备仿真。本分支使用 C++20 / Qt 6.11.2 / QML，支持 Windows/MSVC 和 Linux/GCC；2D 自绘、3D 使用 QRhi，Direct3D11 只在 Windows 选择。实物型号、Npcap、libserialport 已移出仿真分支。SimCardConfig 独持仿真规格；采样、反演、三个协程和主线程取消链不变。Linux 系统依赖及命令见 docs/sim/Linux构建与验证.md。下文全量设备细节作为主线历史背景保留，不表示本分支仍编译这些型号。
 
 | 位置 | 责任 |
 |---|---|

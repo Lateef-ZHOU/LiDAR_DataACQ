@@ -55,7 +55,7 @@ X 为频点下标，Y 为距离门下标，末端都是维度−1；Z 文字是�
 
 `run.cmd -Verify -Grid 450x200` 在真实 Windows 窗口进行像素、输入、布局与生命周期检查；结果默认写构建目录 results，也可指定 -ResultDirectory。需要本机 MSVC/Qt 6.11.2（GuiPrivate、ShaderTools、Test），路径在 run.ps1。升级 Qt 后须重新编译与回归。
 
-本次证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/surface-integration/`。覆盖五个行列组合、短/空/长帧、double 小数与实际大计数范围、三轴统一排版、网格像素、固定 SSAA、连续更新、切页/窗口隐藏/最小化与资源重建。主程序在线链和文件格式检查见[集成探针](../sim-surface/README.md)。
+本次证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/surface-integration/`。覆盖五个行列组合、短/空/长帧、double 小数与实际大计数范围、三轴统一排版、网格像素、固定 SSAA、连续更新、切页/窗口隐藏/最小化与资源重建。主程序在线链和文件格式检查见[集成探针](../../tests/sim-ui/README.md)。
 
 上次集成（2026-10-17）五种行列组合各 114 项、共 570 项通过；每组继续覆盖 3024 种布局和 1176 种带 Roll 的测试投影，产品相机仍无 Roll。原型 /W4 与自身 qmllint 零诊断。
 

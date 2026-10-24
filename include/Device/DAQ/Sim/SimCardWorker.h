@@ -40,7 +40,7 @@ public:
     void operator()(const std::shared_ptr<const SimCardCollector> &collector) override;
 
 private:
-    // 风廓线环（形制与国耀卡相同，详注见 HfnlWorker::operator() 上方的环注）。
+    // 四束径向风环；任务在完整四束后请求反演。
     std::array<WindProfile::Input, WindProfile::kBeams> ring_{};
     int ringW_ = 0;
 };
@@ -53,7 +53,6 @@ inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollect
     const auto &specArray = collector->constFrame();
     const QString fileStem = AcqSaver::fileStem(collector->frameTime());
     static const QString tag = QStringLiteral("SIM");
-    const LidarQGeometry &geo = SimCardConfig::geometry;
 
     // 1. double 谱 → 推 GUI → 落盘。发出后本数组只读（GUI 的 3D 模块直接接住这份份额）。
     Q_EMIT specReady(specArray);
@@ -62,7 +61,7 @@ inline void SimCardWorker::operator()(const std::shared_ptr<const SimCardCollect
 
     // 2. 径向风 + CNR：与真卡同一条算法、同一组标定（合成时用的就是这两个数）。
     const auto [ws, cnr] =
-        RadialWind::Calc(specArray, geo.row, geo.col, LidarQConfig::Freq2WsSlope, geo.freq2WsIntercept());
+        RadialWind::Calc(specArray, SimCardConfig::rows, SimCardConfig::cols, SimCardConfig::freq2WsSlope, SimCardConfig::freq2WsIntercept);
     Q_EMIT wsReady(ws);
     Q_EMIT cnrReady(cnr);
     if (saveRoot)

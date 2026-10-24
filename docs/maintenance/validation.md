@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-24：裁剪实物依赖并验证 Linux 原生运行（用户定）
+
+- 版本 1.1.3-sim。本分支删除五个实物型号、串口/抓包 Handle、对应工厂入口、Npcap/libserialport 构建与 Windows 打包引用；删除只针对硬件的测试和旧全设备图形探针。虚拟卡规格归 SimCardConfig，尺寸 450×200、频点标定、门距和计数上限保持。CMake 改由调用方提供 Qt 路径，Windows 资源及 MSVC 选项按平台启用，Linux 使用 GCC 与 Noto 字体。
+- Windows：主程序 Release /W4 编译零警告、零错误；55 个生产单头检查 EXIT 0、零诊断；CMake 参数 qmllint 零警告/错误，仅三个计划页原有 unused-imports Info。8 秒离屏冒烟 stderr 保持基线 SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。Direct3D11 图形回归 59/59，五页截图留存并检查；运行配置/历史源 57/57，真实 exe CLI 19/19。Collector、风廓线、谱保存、生命周期与三任务顺序 CTest 均通过。
+- Linux：在独立的 Ubuntu 24.04 x86_64 虚拟机内实际构建运行，GCC 13.3.0、CMake 3.28.3、Qt 6.11.2；未设置 DISPLAY/WAYLAND_DISPLAY，没有 /dev/dri。主程序 Release 编译零 GCC 警告/错误；Qt qmltyperegistrar 对原有 RxTime、VerticalWindProfilePtr、WorldPoseHistory 的别名声明给出三条 foreign-type 工具警告，未屏蔽，实际类型转发和历史采样通过。qmllint 退出 0，仅原有三条 unused-imports Info。
+- Linux 历史/配置集成 57/57，CLI 32/32：单轴、环形四轴、蛇形四轴连续出谱；单轴取得 2 份谱和径向风，环形/蛇形各取得 4 份谱、4 份径向风和 1 份风廓线。完整谱均为 720000 字节、小端 double、有限非负且不超 65535；风数据 JSON 的字段、层数和有限值另做核对。隐藏模式收到谱数据而没有 frameSwapped，Surface 显示快照版本保持 0，证明历史仍接收、实际绘制未提交。
+- Linux 真实进程 SIGTERM、SIGINT、启动早期取消及 30 秒累积中取消均退出码 0；只读 JSON 保持不变。沿已有主线程取消链退出，未加保存排空。Linux Collector、风廓线、谱保存和生命周期 CTest 均通过，三种独立任务顺序通过；测试中的 co_await 临时初始化列表触发 GCC 13 内部错误，已在测试里先构造订单再等待，生产协程不改。
+- 静态依赖核对：生产代码及测试不再引用实物型号/协议；Windows dumpbin 和 Linux ldd 未发现 Npcap、Packet、libserialport 或缺失共享库。source-audit.json 确认 DeviceBase、HandleBase、DeviceCoro、SimCardHandle、AcqSaver 和三个任务协程未改，消费与关停机制保持。
+- 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-linux-sim/`。Windows 最终集成结果为 ui-win/、runtime-win-final2/、cli-win-final/，单头 headers.log、qmllint-win.log。Linux 的环境、依赖、构建/CTest 日志、实际数据和原生二进制收在 linux/；早期失败日志保留追溯，不作为最终结果。便携验证虚拟机与工具位于已约定的 lidar-tools/linux-validation，没有安装宿主 WSL/Docker；软件模拟环境不用于性能结论。
+- 本轮仅本地提交；未推送、未覆盖 dist、未制作 Docker 镜像。Docker 的运行库部署、配置/数据卷和 PID 1 下 docker stop 留待下一步。构建与复测命令见 docs/sim/Linux构建与验证.md。
+
 ## 2026-10-24：仿真 JSON 与命令行采集（用户定）
 
 - 版本 1.1.2-sim，当前 codex/sim-ui。默认配置 simulation.json，显式路径必须存在；严格字段/类型/范围检查，QSaveFile 替换，图形设置变更写回。全部两种空间风场 × 四种时域类型及未启用类型参数保留。命令行高度角在前，accumulate/settle 分离，设备就绪后启动原独立任务。无窗口时保留历史与 QML 对象，不绘制。

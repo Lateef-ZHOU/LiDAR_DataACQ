@@ -17,4 +17,4 @@ Release `/W4 /WX`；不连接硬件。覆盖：
 - 环满覆盖顺序、对象和数组指针不变、已交出帧跨环覆盖/析构仍有效、最后一份释放后回收。
 - 实际异步风廓线文件保存，保持 High/HSpeed/HDir/VSpeed/Date 五个字段。
 
-各型号实际 Collector → worker → 排队信号的整帧产物、真实 QML 中的类型/指针身份/原生时钟刻度、垂直风速保留、虚拟真值首列复用、绘图环覆盖、四向风羽图元、垂直风不影响水平风羽、静风/缺测区分与风羽像素另由 [sim-surface](../../prototypes/sim-surface/README.md) 验证；Collector 原始到料时刻由 [collector-data](../collector-data/README.md) 覆盖。采样线程调度、硬件精度和长期运行不由本测试证明。
+实际虚拟卡的 QML 历史、出谱、绘图和文件产物由 [sim-ui](../sim-ui/README.md) 与 [sim-runtime](../sim-runtime/README.md) 覆盖；原始到料时刻由 [collector-data](../collector-data/README.md) 覆盖。实物型号与硬件精度验证不属于本分支。

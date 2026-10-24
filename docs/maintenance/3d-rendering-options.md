@@ -70,4 +70,4 @@ QQuickRhiItem 已管理颜色目标、默认深度/模板与 MSAA resolve，不�
 
 **若 LGPL/宽松许可仍是首要条件，优先评估 QQuickRhiItem/QRhi 的完整实现范围；若接受 GPLv3 或商业许可并优先减少维护，先把 Graphs 作为成图基线。** Quick 3D 应在明确 Graphs 某项功能或数据通路不足后提升优先级，否则同样承担 GPL/商业许可却额外自建图表。Qt 3D 暂无足以抵偿弃用及同步复杂度的优势证据。第三方则须先接受商业图像、浏览器、托管宿主或额外引擎条件。这是推荐顺序，不是用户裁定。
 
-后续 QRhi 原型已完成高度面、钳值、相机、隐藏/正常资源重建及外观验收，并接入主程序，VTK 随后移除。结果见[共享绘图库](../../prototypes/rhi-spectrum/README.md)和[在线验证](../../prototypes/sim-surface/README.md)。这些验证未提供候选间同条件性能排名；演示更新频率不等于性能上限。
+后续 QRhi 原型已完成高度面、钳值、相机、隐藏/正常资源重建及外观验收，并接入主程序，VTK 随后移除。结果见[共享绘图库](../../prototypes/rhi-spectrum/README.md)和[在线验证](../../tests/sim-ui/README.md)。这些验证未提供候选间同条件性能排名；演示更新频率不等于性能上限。

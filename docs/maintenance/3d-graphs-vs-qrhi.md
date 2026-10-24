@@ -125,4 +125,4 @@ QRhi 兼容性边界不表示每个补丁版本都要修接口，也不能因代
 
 研究时旧 VTK 主窗口依赖 OpenGL；移除 VTK 后主窗口已切换 Direct3D11，并完成 2D 图、主题与页面回归。[启动入口](../../src/main.cpp)
 
-2026-10-17 后续先完成[独立原型](../../prototypes/rhi-spectrum/README.md)，再在虚拟卡增加同谱 Beta。坐标文字、网格与抗锯齿经用户验收后，统一接口接入主程序并彻底移除 VTK。原型和主程序现共用实现与 Direct3D11；具体完成记录见[在线验证](../../prototypes/sim-surface/README.md)。这些验收没有产生 Graphs/VTK 同条件性能排名。
+2026-10-17 后续先完成[独立原型](../../prototypes/rhi-spectrum/README.md)，再在虚拟卡增加同谱 Beta。坐标文字、网格与抗锯齿经用户验收后，统一接口接入主程序并彻底移除 VTK。原型和主程序现共用实现与 Direct3D11；具体完成记录见[在线验证](../../tests/sim-ui/README.md)。这些验收没有产生 Graphs/VTK 同条件性能排名。

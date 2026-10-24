@@ -8,7 +8,6 @@
 #include <QtEndian>
 
 #include "Device/DAQ/DAQCollector.h"         // DAQCollector / RxTime
-#include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
 #include "Device/Handle/SimCardHandle.h"     // 命令协议 SimCardWire（收集器编码，句柄解码）
 
 // ============================================================
@@ -21,7 +20,11 @@
 // ============================================================
 namespace SimCardConfig
 {
-inline constexpr const LidarQGeometry &geometry = LidarQGeometry::Geo450x200;
+inline constexpr int rows = 450;
+inline constexpr int cols = 200;
+inline constexpr double freq2WsSlope = 1.0; // m/s / bin；合成和反演共用同一标定。
+inline constexpr double freq2WsIntercept = -cols * freq2WsSlope / 2.0;
+inline constexpr double wsAbsMax = cols * freq2WsSlope / 2.0;
 inline constexpr int AccumSecDefault = 2;
 inline constexpr int AccumSecMin = 1;
 inline constexpr int AccumSecMax = 3600;
@@ -34,7 +37,7 @@ inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m
 inline constexpr double floorCountsDefault = 2.0; // 单帧噪声底（计数）：累积 2 s（20 帧）后 40、近场谱峰约 4 万不顶满；≥ 4 s 近场开始顶满（16 位饱和，真卡同理）
 inline constexpr double peakWidthDefault = 3.0; // 频点
-inline constexpr double maxCounts = LidarQConfig::Plt3dValMax;
+inline constexpr double maxCounts = 65535.0;
 inline constexpr double temperatureDefault = 20.0; // ℃
 inline constexpr double lowCDefault = -20.0;
 inline constexpr double highCDefault = 40.0;
@@ -42,14 +45,14 @@ inline constexpr double dbPerDegBelowDefault = 0.3;
 inline constexpr double dbPerDegAboveDefault = 0.5;
 inline constexpr unsigned seedDefault = 7; // 随机种子：同一种子同一场景同一指向，合成结果可复现
 inline constexpr qsizetype frameBytes =
-    static_cast<qsizetype>(LidarQGeometry::Geo450x200.row) * LidarQGeometry::Geo450x200.col * sizeof(quint16); // 一帧的字节数
+    static_cast<qsizetype>(rows) * cols * sizeof(quint16); // 一帧的字节数
 } // namespace SimCardConfig
 
 class SimCardCollector final : public DAQCollector
 {
 public:
     explicit SimCardCollector(const int accumSec, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)), frame_(SimCardConfig::geometry.row * SimCardConfig::geometry.col) {}
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)), frame_(SimCardConfig::rows * SimCardConfig::cols) {}
     [[nodiscard]] const QVector<double> &constFrame() const
     {
         static const QVector<double> empty;
@@ -79,7 +82,7 @@ private:
             return; // 不完整报文或已取消/重试的旧请求：不认
         double *const out = frame_.data();
         const char *const bytes = raw.constData() + SimCardWire::headerBytes;
-        constexpr int elements = SimCardConfig::geometry.row * SimCardConfig::geometry.col;
+        constexpr int elements = SimCardConfig::rows * SimCardConfig::cols;
         for (int i = 0; i < elements; ++i)
             out[i] = qFromUnaligned<quint16>(bytes + i * sizeof(quint16));
         frameTime_ = at;

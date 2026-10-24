@@ -16,7 +16,7 @@
 // ============================================================
 // SimGimbalHandle —— 虚拟云台的"电机 + 收发机"：命令字节进、位形字节出
 //
-// 连接层的一员，与 PcapHandle / SerialHandle 同契约（继承 Handle 模板是 HandleLike 的硬要求）。
+// 连接层的虚拟实现（继承 Handle 模板是 HandleLike 的要求）。
 // **句柄线程跑一个 Qt 事件循环**（10-13 用户定：虚拟设备的线程用事件循环实现，方便）：
 //   · connOpen 在句柄线程里造连接对象（一个 QObject，亲和即句柄线程），电机、节拍定时器、事件循环都在它身上；
 //   · connLoop 起节拍、跑事件循环：每拍按真实流逝时间推进电机、回报位形；
@@ -94,7 +94,7 @@ public:
 
 class SimGimbalHandle final : public Handle<SimGimbalParams, SimGimbalConn>
 {
-    Q_OBJECT // 虚派发信号的 moc 兑现地（同 PcapHandle）
+    Q_OBJECT // 虚派发信号的 moc 兑现地
 public:
     using Handle::Handle;
     ~SimGimbalHandle() override { stop(); }

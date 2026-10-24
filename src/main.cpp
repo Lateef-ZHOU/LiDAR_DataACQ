@@ -29,7 +29,7 @@ int main(int argc, char *argv[])
     QSurfaceFormat::setDefaultFormat(surface);
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationVersion(QStringLiteral(LIDAR_VERSION_STRING));
-    QGuiApplication::setFont(QFont(QStringLiteral("Microsoft YaHei UI")));
+    QGuiApplication::setFont(QFont(QStringLiteral(LIDAR_FONT_FAMILY)));
     app.setQuitOnLastWindowClosed(false);
 
     QString error;

@@ -69,7 +69,7 @@ private:
     // 判不判齐由 `settled()` 一处答，本口不答。
     // **不收 at**（形参留空名）：本口量的是**时长**（进容差圈后驻留多久），而 at 是墙钟
     // （system_clock），会被 NTP 回拨——已经停稳的云台不该因为系统对了一次时就重新计时。
-    // 拿 at 换来的那点精度（≤ 一个唤醒间隔，GMBDeviceBase::kPcapReadTimeout）对驻留判据（秒级）是噪声，
+    // 拿 at 换来的那点精度（一个采样间隔内）对驻留判据（秒级）是噪声，
     // 换掉单调钟的免疫力不划算。判据：**量时长用单调钟，记时刻才用墙钟。**
     void onFeed(const PanTiltModel &sample, RxTime) override
     {

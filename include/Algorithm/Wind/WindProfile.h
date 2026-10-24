@@ -24,7 +24,7 @@ namespace WindProfile
     // **一组反演用几束**——全栈唯一事实源。这个数同时被三处使用，三处必须一致，否则风廓线
     // 要么永远凑不齐、要么拿半组去反演：
     //   · 本文件 Calc 的下限（少于它，方位矩阵解不出三个风分量）；
-    //   · worker 的风廓线**环长**（HfnlWorker / LidarQWorker）；
+    //   · worker 的风廓线**环长**（SimCardWorker）；
     //   · 四轴计划的**束数**（CycleTask / SnakeTask 的固定束数），协程的同步位间隔正建立在两者相等上。
     // 它既是算法的下限，也是系统的选择（正好取下限）。要改成 6 束扫描，只改这一行。
     inline constexpr int kBeams = 4;

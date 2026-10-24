@@ -17,6 +17,6 @@ Release 使用 `/W4 /WX`。通过公开 `AcqSaver::saveSpec` 进入真实异步�
 
 只有本探针使用当前 Qt 6.11.2 的私有 `QAbstractFileEngineHandler`，用来接管测试临时目录下的虚拟子路径并模拟故障；主程序没有增加 Qt 私有依赖或替换 QFile。引擎销毁/屏障均被等待后才退出测试。测试不连接设备、不操作用户采集目录。
 
-各型号真实 Collector/worker 输出（HOM、CDL、国耀两规格、SIM）及小数谱保存由 [sim-surface](../../prototypes/sim-surface/README.md) 在线探针逐字节验证。新文件不兼容旧 uint64，测试不再比较旧编码。
+虚拟卡实际 Collector/worker 输出及落盘由 [sim-ui](../sim-ui/README.md) 验证；实物型号测试保留在主线，不属于此分支。新文件不兼容旧 uint64，测试不再比较旧编码。
 
 这里的失败注入不等于实测磁盘写满、断电或进程强制终止。生产仍是 detached 线程；写入结果/flush 检查不承诺断电持久化，也不解决退出前等待全部文件写完。真实文件写入可能经过 Qt/系统缓冲；指针检查只证明该大谱没有另建整帧转换/分离数组。

@@ -6,8 +6,8 @@
 # 收什么、从哪儿收：
 #   · Qt：windeployqt 收 dll、平台插件、QML 模块（按 include\ 里各 .qml 的 import 扫）；本程序自己的 QML 已编进 exe，不用收。
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
-#   · 其余 dll（libserialport、Npcap 的 wpcap / Packet 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下面三个目录取；系统 dll 不拷。
-#     本分支不装配实物设备，不需安装驱动；源码和链接依赖暂留，后续 Linux 构建时再剔除。
+#   · 其余 Qt 间接运行库：按 dumpbin 的依赖表从 exe 起递归，只从Qt 目录取；系统 dll 不拷。
+#     本分支已删除实物型号及其串口、抓包依赖，不携带采集驱动运行库。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
 param([string]$Out = "")
 $ErrorActionPreference = 'Stop'
@@ -16,7 +16,7 @@ if ($Out -eq "") { $Out = "$repo\dist\LiDAR_DataACQ" }
 $exe = "$repo\build\Release\LiDAR_DataACQ.exe"
 $qt = "C:\CPPLibrary\Qt\6.11.2\msvc2022_64"
 # Qt 的直接依赖由 windeployqt 收；递归检查补齐第三方库的间接依赖。
-$dirs = @("C:\CPPLibrary\libserialport\bin", "C:\Windows\System32\Npcap", "$qt\bin")
+$dirs = @("$qt\bin")
 $dumpbin = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1).FullName
 $crt = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -First 1).FullName
 if (-not (Test-Path $exe)) { throw "先整编 Release：$exe 不存在" }
@@ -75,7 +75,7 @@ LiDAR 数据采集系统 $ver（数字样机 UI 精简版）
 运行库仍随包提供。采集统一从三个任务页开始，累积时间与绘图保留。
 任务始终保存到启动时的当前工作目录，不提供保存开关或文件夹选择。
 先看 docs\快速上手.md，指标步骤见 docs\操作说明.md，文件格式见 docs\数据格式说明.md。
-这是 Windows 图形版，尚未实现 Linux 容器和无 UI 入口。
+本包用于 Windows，支持图形配置和命令行无窗口采集；Linux 构建见 docs，Docker 打包另行提供。
 "@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out

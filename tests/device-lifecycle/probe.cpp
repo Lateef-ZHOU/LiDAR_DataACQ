@@ -28,15 +28,10 @@
 // 仅测试的具体型号夹具；生产设备清单与所有权在 QMLDeviceHub。
 struct DeviceFixture : QObject
 {
-    SqafDevice sqaf{nullptr};
-    McztDevice mczt{nullptr};
     SimGimbalDevice simGimbal{nullptr};
-    HfnlDevice hfnl{nullptr};
-    LidarQ450x200Device q450{nullptr};
-    LidarQ640x128Device q640{nullptr};
     SimCardDevice sim{gimbals()};
-    std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf, mczt, simGimbal}; }
-    std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl, q450, q640, sim}; }
+    std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {simGimbal}; }
+    std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {sim}; }
 };
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
@@ -151,41 +146,6 @@ private:
         return {TXRuling::Encode, raw};
     }
     std::atomic<std::shared_ptr<ProbeState>> opening_;
-};
-
-// 实际 Handle 重连机制配受控传输：不打开 Npcap、不访问硬件。
-class PcapSnapshotHandle final : public Handle<PcapParams, PcapParams>
-{
-    Q_OBJECT
-public:
-    PcapSnapshotHandle() : Handle([](const QByteArray &, RxTime) {}) {}
-    ~PcapSnapshotHandle() override { stop(); }
-    void loseConnection() { clean_.store(false); loop_.release(); }
-    int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
-    PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
-Q_SIGNALS:
-    void connectionChanged(bool) override;
-    void logMessage(const QString &) const final;
-private:
-    std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
-    {
-        const std::lock_guard guard(gate_);
-        opened_.push_back(params);
-        return std::make_shared<PcapParams>(params);
-    }
-    bool connLoop(std::shared_ptr<PcapParams>, Sink) override
-    {
-        loop_.acquire();
-        return clean_.exchange(true);
-    }
-    void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
-    bool connSend(std::shared_ptr<PcapParams>, const QByteArray &) const override { return true; }
-    RXRuling onRX(const QByteArray &, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
-    TXRuling onTX(const QByteArray &, std::shared_ptr<PcapParams>) const override { return {}; }
-    mutable QSemaphore loop_;
-    mutable std::atomic<bool> clean_{true};
-    mutable std::mutex gate_;
-    std::vector<PcapParams> opened_;
 };
 
 class ProbeCollector final : public Collector<QByteArray>
@@ -308,11 +268,9 @@ static_assert(!PublicPreDestruction<DeviceBase>);
 static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
 static_assert(!PublicPreDestruction<DAQDevice<ProbeHandle, SimCardCollector>>);
 static_assert(!PublicPreDestruction<GMBDevice<ProbeHandle, SimGimbalCollector>>);
-static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200>>);
 static_assert(!PublicPreDestruction<ProbeDevice> && !PublicPreDestruction<WithDecode>);
-static_assert(!PublicPreDestruction<SqafDevice> && !PublicPreDestruction<McztDevice> && !PublicPreDestruction<SimGimbalDevice>);
-static_assert(!PublicPreDestruction<HfnlDevice> && !PublicPreDestruction<SimCardDevice>);
-static_assert(!PublicPreDestruction<LidarQ450x200Device> && !PublicPreDestruction<LidarQ640x128Device>);
+
+static_assert(!PublicPreDestruction<SimGimbalDevice> && !PublicPreDestruction<SimCardDevice>);
 
 struct WorkerState
 {
@@ -669,7 +627,7 @@ void liveDevices()
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get().device());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get().device());
         QObject::connect(&card, &SimCardDevice::specReady, &card, [&](const QVector<double> &values) {
-            require(values.size() == SimCardConfig::geometry.row * SimCardConfig::geometry.col, "invalid live spectrum");
+            require(values.size() == SimCardConfig::rows * SimCardConfig::cols, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -725,11 +683,8 @@ public:
     std::shared_ptr<DAQCollector> makeSelf() const;
 };
 static_assert(!DAQCollectorLike<WrongFactory>);
-static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
-static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
-static_assert(!std::same_as<LidarQ450x200Collector, LidarQ640x128Collector>);
-static_assert(GMBCollectorLike<SqafCollector> && GMBCollectorLike<McztCollector> && GMBCollectorLike<SimGimbalCollector>);
-static_assert(!std::same_as<SqafCollector, McztCollector> && !std::same_as<SqafCollector, SimGimbalCollector>);
+
+static_assert(DAQCollectorLike<SimCardCollector> && GMBCollectorLike<SimGimbalCollector>);
 
 struct ConsumeAudit
 {
@@ -850,39 +805,19 @@ void retiringBorrowedDevice()
 void sourceTypeChecks()
 {
     int mismatches = 0;
-    DeviceFixture hub;
-    const auto cards = hub.cards();
-    // 直接连接各 Handle 的公共信号，区分入口验型拒收与后续未连接拒收。
-    const auto watch = [&](auto &device) {
-        auto *source = device.logSourceObject();
-        if (auto *pcap = qobject_cast<PcapHandle *>(source))
-            QObject::connect(pcap, &PcapHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *sim = qobject_cast<SimCardHandle *>(source))
-            QObject::connect(sim, &SimCardHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *serial = qobject_cast<SerialHandle *>(source))
-            QObject::connect(serial, &SerialHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *gimbal = qobject_cast<SimGimbalHandle *>(source))
-            QObject::connect(gimbal, &SimGimbalHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-    };
-    for (DAQDeviceBase &device : cards) watch(device.device());
-    for (std::size_t i = 0; i < cards.size(); ++i)
-        for (std::size_t j = 0; j < cards.size(); ++j)
-            if (i != j)
-                require(!cards[i].get().begin(cards[j].get().collectorFor(1, {}), [](auto) { qFatal("rejected request completed"); }, {}),
-                        "foreign DAQ collector accepted");
-    require(mismatches == 12, "DAQ types or LidarQ sizes were not rejected at begin");
-    const auto gimbals = hub.gimbals();
-    for (GMBDeviceBase &device : gimbals) watch(device.device());
-    for (std::size_t i = 0; i < gimbals.size(); ++i)
-        for (std::size_t j = 0; j < gimbals.size(); ++j)
-            if (i != j)
-            {
-                const auto proto = gimbals[j].get().collectorFor(PanTiltModel(0, 0), std::chrono::seconds(2),
-                    j == 1 ? GMBMoveParameters{GMBMoveParameters::Speeds{10, 1}} : GMBMoveParameters{});
-                require(proto != nullptr, "gimbal test target invalid");
-                require(!gimbals[i].get().begin(proto, [](auto) { qFatal("rejected move completed"); }, {}), "foreign GMB collector accepted");
-            }
-    require(mismatches == 18, "GMB types were not rejected at begin");
+    SimCardDevice card{{}};
+    QObject::connect(qobject_cast<SimCardHandle *>(card.logSourceObject()), &SimCardHandle::logMessage,
+                     &card, [&](const QString &message) { if (message.contains("Collector")) ++mismatches; });
+    const auto foreign = std::make_shared<RoutingCollector>(1, DAQContext{});
+    require(!card.begin(foreign, [](auto) { qFatal("rejected request completed"); }, {}), "foreign DAQ collector accepted");
+    struct OtherGimbalTag {};
+    using OtherCollector = TypedGMBCollector<OtherGimbalTag>;
+    auto move = std::make_shared<OtherCollector>(PanTiltModel{}, .1, std::chrono::seconds(2), QList<QByteArray>{}, QList<QByteArray>{}, 0);
+    SimGimbalDevice gimbal{nullptr};
+    QObject::connect(qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject()), &SimGimbalHandle::logMessage,
+                     &gimbal, [&](const QString &message) { if (message.contains("Collector")) ++mismatches; });
+    require(!gimbal.begin(move, [](auto) { qFatal("rejected move completed"); }, {}), "foreign GMB collector accepted");
+    require(mismatches == 2, "foreign collectors were not rejected by the begin type check");
 }
 
 void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
@@ -989,8 +924,10 @@ DeviceCoro GroupAudit::run(LockRequest, RoutingDAQ &a, RoutingDAQ &b)
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQDeviceBase>;
-    const auto frames = co_await Wait(lock, Wait::Orders{{a, a.collectorFor(1, {{}, {}, "A", false})},
-                                                        {b, b.collectorFor(1, {{}, {}, "B", false})}});
+    Wait::Orders orders;
+    orders.emplace_back(a, a.collectorFor(1, {{}, {}, "A", false}));
+    orders.emplace_back(b, b.collectorFor(1, {{}, {}, "B", false}));
+    const auto frames = co_await Wait(lock, std::move(orders));
     returned = true;
     success = !frames.empty();
 }
@@ -1056,17 +993,6 @@ void teardownSendFailures()
 
 void manualSendFailures()
 {
-    QStringList serialLogs;
-    SerialHandle serial([](const QByteArray &, const RxTime) {});
-    QObject::connect(&serial, &SerialHandle::logMessage, &serial,
-                     [&](const QString &message) { serialLogs.push_back(message); });
-    require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
-            && serialLogs.front().contains(QStringLiteral("指令长度错误")),
-            "serial malformed command did not report its own failure");
-    require(!serial.send(SqafVocab::buildQueryPan()) && serialLogs.size() == 2
-            && serialLogs.back().contains(QStringLiteral("设备未连接")),
-            "serial connection failure was missing or duplicated");
-
     QStringList simulatedLogs;
     SimGimbalDevice gimbal{nullptr};
     auto *source = qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject());
@@ -1400,156 +1326,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
           task.metaObject()->className(), completed);
 }
 
-// 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
-class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
-{
-public:
-    mutable QList<QByteArray> orders;
-    mutable QList<std::chrono::milliseconds> holds;
-    ~SnapshotGimbal() override { PreDestruction(); }
-    QVariantMap chartParameters() const override { return {}; }
-    QString displayName() const override { return "SnapshotGimbal"; }
-    QString subtitle() const override { return {}; }
-    bool hasSlipRing() const noexcept override { return true; }
-private:
-    void PreDestruction() noexcept final
-    {
-        static_assert(FinalDevice<SnapshotGimbal, decltype(&SnapshotGimbal::PreDestruction)>);
-        GMBDevice::PreDestruction();
-    }
-    void mountingChanged(const WorldModel &) override {}
-    void anglesReady(RxTime, double, double, double, double) override {}
-    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
-    bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
-    bool issueStop() override { return false; }
-    std::shared_ptr<McztCollector> makeMoveCollector(const PanTiltModel &target,
-        std::chrono::milliseconds hold, const GMBMoveParameters &parameters) const override
-    {
-        const auto result = std::dynamic_pointer_cast<const McztCollector>(builder_.collectorFor(target, hold, parameters));
-        if (!result) return {};
-        orders.append(result->buildStart().front());
-        holds.append(hold);
-        return result->makeSelf();
-    }
-    mutable McztDevice builder_{nullptr};
-};
-
-bool hasSpeedCodes(const QByteArray &packet, quint16 pan, quint16 tilt)
-{
-    const auto *bytes = reinterpret_cast<const quint8 *>(packet.constData());
-    return packet.size() == McztVocab::DownSize
-        && qFromBigEndian<quint16>(bytes + McztVocab::DownPanSpeedOff) == pan
-        && qFromBigEndian<quint16>(bytes + McztVocab::DownTiltSpeedOff) == tilt;
-}
-
-void mcztParameterSnapshot()
-{
-    McztDevice gimbal{nullptr};
-    require(gimbal.metaObject()->indexOfProperty("panSpeed") == -1
-            && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1, "backend retained editable speeds");
-    require(gimbal.withinTravel(0, -2) && gimbal.withinTravel(360, 92)
-            && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
-    require(!GMBMoveParameters::fromQml({{"panSpeed", 1.0}})
-            && !GMBMoveParameters::fromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
-            "partial/nonfinite speed request accepted");
-    const auto noSpeed = GMBMoveParameters::fromQml({});
-    require(noSpeed && !gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), *noSpeed),
-            "Mczt silently supplied cached/default speed");
-    auto parameters = *GMBMoveParameters::fromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}});
-    const auto original = std::dynamic_pointer_cast<const McztCollector>(
-        gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters));
-    require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
-    parameters.speeds = GMBMoveParameters::Speeds{-100, 100};
-    const auto changed = gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters);
-    require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
-    const auto retry = original->makeSelf();
-    require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
-            "retry rebuilt commands from later settings");
-}
-
-template<class Task>
-void taskMotionSnapshot()
-{
-    auto receive = std::make_shared<ProbeState>(); receive->waitData = true;
-    auto cardReceive = std::make_shared<ProbeState>(); cardReceive->waitData = true;
-    SnapshotGimbal gimbal;
-    RoutingDAQ card(std::make_shared<ConsumeAudit>());
-    Task task(nullptr);
-    task.addGimbal(gimbal, &gimbal); task.addCard(card, &card);
-    require(gimbal.open({receive}) && card.open({cardReceive})
-            && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "snapshot devices offline");
-    int hold = 3;
-    QVariantMap input{{"panSpeed", 12.3}, {"tiltSpeed", 1.2}};
-    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, input), "snapshot task did not start");
-    hold = 5;
-    input["panSpeed"] = 31.0; input["tiltSpeed"] = 1.8;
-    require(gimbal.orders.size() == task.beamCount()
-            && std::ranges::all_of(gimbal.holds, [](auto value) { return value == std::chrono::seconds(3); })
-            && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 123, 12); }),
-            "task did not forward a single launch snapshot to every collector");
-    task.stop();
-    gimbal.orders.clear(); gimbal.holds.clear();
-    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, input)
-            && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 310, 18); }),
-            "next launch reused the previous snapshot");
-    require(std::ranges::all_of(gimbal.holds, [](auto value) { return value == std::chrono::seconds(5); }),
-            "next launch reused the previous settling duration");
-    task.stop();
-}
 
 #include "sim_sampling_checks.h"
-
-void pcapParametersAndSnapshots()
-{
-    PcapHandle parser([](const QByteArray &, RxTime) {});
-    QStringList logs;
-    QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
-    const auto defaults = PcapHandle::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
-    const auto names = defaults["networkInterfaceOptions"].toStringList();
-    const auto parse = [&](int index, QString host, int hp, QString device, int dp, std::optional<QString> mac) {
-        return parser.parseParameters(index, host, hp, device, dp, mac, std::chrono::milliseconds(100), 4 << 20);
-    };
-    require(!parse(-1, "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "negative NIC index accepted");
-    require(!parse(static_cast<int>(names.size()), "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "past-end NIC index accepted");
-    require(logs.size() == 2, "invalid NIC did not log exactly once per submission");
-    require(!names.isEmpty(), "parameter probe needs a local enumerated NIC, but never opens it");
-    logs.clear();
-    require(!parse(0, "256.1.1.1", 8080, "192.168.0.2", 8080, std::nullopt), "invalid host IP accepted");
-    require(!parse(0, "192.168.0.3", 8080, "bad", 8080, std::nullopt), "invalid device IP accepted");
-    for (const int invalid : {-1, 65536}) {
-        require(!parse(0, "192.168.0.3", invalid, "192.168.0.2", 8080, std::nullopt), "host port wrapped");
-        require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", invalid, std::nullopt), "device port wrapped");
-    }
-    require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", 8080, QString("bad")), "invalid MAC accepted");
-    require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", 8080, QString()), "required MAC silently switched to ARP");
-    require(logs.size() == 8, "parse failures did not each produce one detail log");
-    const auto card = parse(0, "192.168.0.3", 0, "192.168.0.2", 65535, QString("00:11:22:33:44:55"));
-    require(card && card->hostPort == 0 && card->devicePort == 65535
-            && card->deviceMAC.toString() == "00-11-22-33-44-55"
-            && card->readTimeout == std::chrono::milliseconds(100) && card->kernelBufferBytes == (4 << 20),
-            "card connection parameter conversion changed");
-    const auto gimbal = parser.parseParameters(0, "192.168.6.10", 1000, "192.168.6.6", 2000,
-                                               std::nullopt, std::chrono::milliseconds(20), 1 << 20);
-    require(gimbal && gimbal->deviceMAC.isNull() && gimbal->readTimeout == std::chrono::milliseconds(20)
-            && gimbal->kernelBufferBytes == (1 << 20), "gimbal ARP seed or read policy changed");
-    require(logs.size() == 8, "successful conversion emitted an operation log");
-
-    PcapSnapshotHandle handle;
-    auto draft = *card;
-    const auto original = draft;
-    require(handle.start(draft) && spinUntil([&] { return handle.isOpen(); }), "snapshot connection failed");
-    draft.hostPort = 12345;
-    draft.deviceIPv4 = gimbal->deviceIPv4;
-    require(handle.snapshot(0) == original && !handle.start(original), "draft edit or duplicate start changed live connection");
-    handle.loseConnection();
-    require(spinUntil([&] { return !handle.isOpen(); }), "did not enter reconnect gap");
-    require(!handle.start(draft), "reconnect gap accepted a replacement seed");
-    require(spinUntil([&] { return handle.opens() == 2 && handle.isOpen(); }), "automatic reconnect failed");
-    require(handle.snapshot(1) == original, "automatic reconnect used edited draft");
-    require(handle.start(draft) && spinUntil([&] { return handle.opens() == 3 && handle.isOpen(); }), "explicit changed connection failed");
-    require(handle.snapshot(2) == draft, "explicit connection ignored current form");
-    handle.stop();
-}
 
 int main(int argc, char **argv)
 {
@@ -1585,11 +1363,6 @@ int main(int argc, char **argv)
         }
         qFatal("invalid stop unexpectedly returned");
     }
-    mcztParameterSnapshot();
-    taskMotionSnapshot<FixedTask>();
-    taskMotionSnapshot<CycleTask>();
-    taskMotionSnapshot<SnakeTask>();
-    qInfo("PASS: Mczt typed speed snapshots, three task launches, next-start changes and retry packet preservation");
     if (app.arguments().contains("--task-sequences"))
     {
         taskSequence<FixedTask>( {0, 0, 0, 0}, {false, false, false, false});
@@ -1607,7 +1380,6 @@ int main(int argc, char **argv)
         callbackShutdown(true);
         connectingShutdown();
         reconnectShutdown();
-        pcapParametersAndSnapshots();
     }
     angleHistorySampling();
     synthesisHistory();

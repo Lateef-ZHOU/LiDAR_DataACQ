@@ -50,7 +50,7 @@ inline int runtimeProbe(const QString &directory)
         check("invalid CLI rejected", !SimulationCommand::parse(args, error));
     {
         QQmlApplicationEngine engine;
-        engine.setInitialProperties({{"configurationFile", QVariant::fromValue(&config)}, {"initialConfiguration", *initial}});
+        engine.setInitialProperties({{"visible", false}, {"configurationFile", QVariant::fromValue(&config)}, {"initialConfiguration", *initial}});
         engine.loadFromModule("Lidar", "Workbench");
         if (engine.rootObjects().isEmpty()) return 2;
         auto *root = engine.rootObjects().front();
@@ -104,11 +104,15 @@ inline int runtimeProbe(const QString &directory)
         auto *module = root->findChild<QObject *>(moduleName);
         auto *task = module->findChild<TaskBase *>();
         check("CLI window stays hidden", !root->property("visible").toBool());
+        QSignalSpy swaps(qobject_cast<QQuickWindow *>(root), &QQuickWindow::frameSwapped);
         QSignalSpy spectra(card, &SimCardDevice::specReady);
         check("automatic task start after device readiness", QTest::qWaitFor([&] { return task->running(); }, 5000));
         check("persisted scene restored before sampling", card->seed() == 19 && card->temperature() == 25
             && static_cast<WindFieldSource *>(card->fieldSource())->temporal() == 3);
         check("headless angle and scene histories produce spectrum", QTest::qWaitFor([&] { return !spectra.empty(); }, 15000));
+        const auto surfaces = visualItems<SurfaceItem>(qobject_cast<QQuickWindow *>(root)->contentItem());
+        check("hidden task receives spectra without rendering or preparing surfaces", swaps.empty() && !surfaces.empty()
+            && std::all_of(surfaces.begin(), surfaces.end(), [](auto *surface) { return surface->surface().revision == 0; }));
         const auto persisted = readBytes();
         ProcessSignals signals;
         bool mainThread = false;

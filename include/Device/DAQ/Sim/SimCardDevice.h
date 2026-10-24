@@ -96,9 +96,9 @@ public:
             {"windowSeconds", SimCardConfig::truthWindowSec},
             {"columnSeconds", std::chrono::duration<double>(SimCardConfig::fieldTick).count()}};
         const auto plotConfiguration = chartSpecification(
-            SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
-            -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
-            static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
+            SimCardConfig::rows, SimCardConfig::cols, SimCardConfig::gateSpacingM,
+            -static_cast<int>(SimCardConfig::wsAbsMax),
+            static_cast<int>(SimCardConfig::wsAbsMax), SimCardConfig::maxCounts);
         return {{"truthConfiguration", truthConfiguration},
                  {"plotConfiguration", plotConfiguration}};
     }
@@ -167,8 +167,8 @@ public:
     [[nodiscard]] double dbPerDegAbove() const noexcept { return deg_.dbPerDegAbove; }
     [[nodiscard]] double penaltyDb() const { return deg_.penaltyDb(env_); }
     [[nodiscard]] int seed() const noexcept { return static_cast<int>(seed_); }
-    [[nodiscard]] static int rows() { return SimCardConfig::geometry.row; }
-    [[nodiscard]] static int cols() { return SimCardConfig::geometry.col; }
+    [[nodiscard]] static int rows() { return SimCardConfig::rows; }
+    [[nodiscard]] static int cols() { return SimCardConfig::cols; }
     [[nodiscard]] static double gateSpacing() { return SimCardConfig::gateSpacingM; }
     void setCnrAt1km(const double v) { assignScene(det_.cnrAt1kmDb, v, QStringLiteral("1 km 处 CNR（dB）")); }
     void setExtinction(const double v) { assignScene(det_.extinctionDbPerKm, v, QStringLiteral("消光（dB/km）")); }
@@ -264,12 +264,11 @@ private:
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
     [[nodiscard]] static LidarForward::Detector defaultDetector()
     {
-        const LidarQGeometry &g = SimCardConfig::geometry;
-        return {.rows = g.row,
-                .cols = g.col,
+        return {.rows = SimCardConfig::rows,
+                .cols = SimCardConfig::cols,
                 .gateSpacingM = SimCardConfig::gateSpacingM,
-                .freq2WsSlope = LidarQConfig::Freq2WsSlope,
-                .freq2WsIntercept = g.freq2WsIntercept(),
+                .freq2WsSlope = SimCardConfig::freq2WsSlope,
+                .freq2WsIntercept = SimCardConfig::freq2WsIntercept,
                 .cnrAt1kmDb = SimCardConfig::cnrAt1kmDefault,
                 .extinctionDbPerKm = SimCardConfig::extinctionDefault,
                 .overlapRangeM = SimCardConfig::overlapRangeDefault,
@@ -303,7 +302,7 @@ public:
         const RxTime time = std::chrono::system_clock::now();
         const auto at = std::chrono::steady_clock::now();
         VerticalWindProfileUnit grid{time, RangeGate::rangeOf(0, SimCardConfig::gateSpacingM),
-            SimCardConfig::gateSpacingM, std::vector<LinAlg::Vec3>(SimCardConfig::geometry.row)};
+            SimCardConfig::gateSpacingM, std::vector<LinAlg::Vec3>(SimCardConfig::rows)};
         const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(
             field_.field(std::move(grid), at, seed_));
         slot_.append(profile, {det_, penaltyDb(), SimCardConfig::framesPerSec, seed_});

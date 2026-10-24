@@ -46,13 +46,15 @@ QStringList files(const QString &root, const QString &filter)
 
 int main(int argc, char **argv)
 {
+#ifdef Q_OS_WIN
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+#endif
     auto format = QSurfaceFormat::defaultFormat();
     format.setSamples(4);
     QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    app.setApplicationVersion(QStringLiteral("1.1.1-sim"));
+    app.setApplicationVersion(QStringLiteral("1.1.3-sim"));
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--runtime")
         return runtimeProbe(QString::fromLocal8Bit(argv[1]));
     if (argc != 2) return 2;

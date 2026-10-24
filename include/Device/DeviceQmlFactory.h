@@ -3,11 +3,7 @@
 #include <type_traits>
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
-#include "Device/DAQ/Hfnl/HfnlDevice.h"
-#include "Device/DAQ/LidarQ/LidarQDevice.h"
 #include "Device/DAQ/Sim/SimCardDevice.h"
-#include "Device/GMB/Mczt/McztDevice.h"
-#include "Device/GMB/Sqaf/SqafDevice.h"
 #include "Device/GMB/Sim/SimGimbalDevice.h"
 
 // QML 官邸按需创建自己的 final 业务对象；工厂不持有设备、不保存设备名单。
@@ -19,12 +15,7 @@ class DeviceQmlFactory : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
-    Q_INVOKABLE SqafDevice *sqaf(QObject *owner) const { return make<SqafDevice, GMBDeviceBase>(owner); }
-    Q_INVOKABLE McztDevice *mczt(QObject *owner) const { return make<McztDevice, GMBDeviceBase>(owner); }
     Q_INVOKABLE SimGimbalDevice *simGimbal(QObject *owner) const { return make<SimGimbalDevice, GMBDeviceBase>(owner); }
-    Q_INVOKABLE HfnlDevice *hfnl(QObject *owner) const { return make<HfnlDevice, DAQDeviceBase>(owner); }
-    Q_INVOKABLE LidarQ450x200Device *lidarQ450(QObject *owner) const { return make<LidarQ450x200Device, DAQDeviceBase>(owner); }
-    Q_INVOKABLE LidarQ640x128Device *lidarQ640(QObject *owner) const { return make<LidarQ640x128Device, DAQDeviceBase>(owner); }
     Q_INVOKABLE SimCardDevice *simCard(QObject *owner) const
     {
         static_assert(std::derived_from<SimCardDevice, DeviceBase> && std::derived_from<SimCardDevice, DAQDeviceBase>
