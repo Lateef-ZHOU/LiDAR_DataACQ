@@ -169,14 +169,13 @@ target_include_directories(LiDAR_DataACQ PRIVATE
 # ⑤ 链接与收尾
 # ============================================================
 target_link_libraries(LiDAR_DataACQ PRIVATE
-        Lidar::HandleCore
+        Lidar::Serial
         Qt6::Gui
         Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
         NPCap::wpcap
         NPCap::Packet
-        libserialport::libserialport
         OpenMP::OpenMP_CXX
 )
 qt_finalize_executable(LiDAR_DataACQ)

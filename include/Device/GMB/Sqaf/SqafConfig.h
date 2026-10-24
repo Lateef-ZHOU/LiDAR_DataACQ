@@ -1,11 +1,11 @@
 #pragma once
 #include <chrono>
 
-#include "Device/Handle/SerialProtocol.h" // 串口档位三枚举 + sp_parity
+#include <SerialPort.h> // 串口档位三枚举 + sp_parity
 
 // ============================================================
 // SqafConfig — sqaf 云台常量店（编译期常量；型号夹宪法，对齐 HfnlConfig）：夹内皆可读、
-// 夹外不读（界面要的量由官邸按创建参数转交）。店持数值事实，词典（SqafVocab / SerialProtocol）
+// 夹外不读（界面要的量由官邸按创建参数转交）。店持数值事实，词典（SqafVocab / PelcoDProtocol）
 // 只留词汇与成帧内核；协议定死的字节事实就地注明出处。
 // ============================================================
 namespace SqafConfig {

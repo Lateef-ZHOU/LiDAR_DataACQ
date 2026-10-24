@@ -7,8 +7,9 @@ set(LIDAR_HANDLE_CORE_REPOSITORY "${_handle_core_default_repository}" CACHE STRI
     "HandleCore Git repository path or URL")
 
 # 只随已验证的库提交显式升级，不追踪分支头。各验证入口共用本声明。
+set(HANDLECORE_WITH_SERIAL ON)
 FetchContent_Declare(lidar_handle_core
     GIT_REPOSITORY "${LIDAR_HANDLE_CORE_REPOSITORY}"
-    GIT_TAG 78c0069d828104a1458e327f361a4372bb6027ac
+    GIT_TAG 3a63fbdbe0bde1f71cd28d578fad40aced6b109b
 )
 FetchContent_MakeAvailable(lidar_handle_core)

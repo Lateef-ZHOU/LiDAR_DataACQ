@@ -17,8 +17,8 @@ target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
     "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-target_link_libraries(device_lifecycle_probe PRIVATE Lidar::HandleCore Qt6::Quick Qt6::GuiPrivate Qt6::Test
-    libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
+target_link_libraries(device_lifecycle_probe PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+    NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
 # 显式构建这两个目标应失败：分别验证漏写流钩子时无法实例化。
 foreach(hook IN ITEMS stream decode)
     add_library(reject_missing_${hook} OBJECT EXCLUDE_FROM_ALL probe.cpp)
@@ -27,8 +27,8 @@ foreach(hook IN ITEMS stream decode)
     target_include_directories(reject_missing_${hook} PRIVATE "${REPO}/include"
         "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
     target_compile_options(reject_missing_${hook} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-    target_link_libraries(reject_missing_${hook} PRIVATE Lidar::HandleCore Qt6::Quick Qt6::GuiPrivate Qt6::Test
-        libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
+    target_link_libraries(reject_missing_${hook} PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+        NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
 endforeach()
 enable_testing()
 add_test(NAME device_lifecycle COMMAND device_lifecycle_probe)

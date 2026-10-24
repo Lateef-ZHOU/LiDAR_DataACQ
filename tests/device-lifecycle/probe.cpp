@@ -916,8 +916,8 @@ void sourceTypeChecks()
             QObject::connect(pcap, &PcapHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
         else if (auto *sim = qobject_cast<SimCardHandle *>(source))
             QObject::connect(sim, &SimCardHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *serial = qobject_cast<SerialHandle *>(source))
-            QObject::connect(serial, &SerialHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
+        else if (auto *serial = qobject_cast<PelcoDHandle *>(source))
+            QObject::connect(serial, &PelcoDHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
         else if (auto *gimbal = qobject_cast<SimGimbalHandle *>(source))
             QObject::connect(gimbal, &SimGimbalHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
     };
@@ -1114,8 +1114,8 @@ void teardownSendFailures()
 void manualSendFailures()
 {
     QStringList serialLogs;
-    SerialHandle serial([](const QByteArray &, const RxTime) {});
-    QObject::connect(&serial, &SerialHandle::logMessage, &serial,
+    PelcoDHandle serial([](const QByteArray &, const RxTime) {});
+    QObject::connect(&serial, &PelcoDHandle::logMessage, &serial,
                      [&](const QString &message) { serialLogs.push_back(message); });
     require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
             && serialLogs.front().contains(QStringLiteral("指令长度错误")),

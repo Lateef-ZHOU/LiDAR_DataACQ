@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-24：通用串口抽库与 Pelco-D 多帧交付（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-serial-extraction/`。独立库提交 `3a63fbdbe0bde1f71cd28d578fad40aced6b109b`，主程序、生命周期、在线绘图及协议探针均已核对实际 FetchContent 检出与此一致，没有 SOURCE_DIR 覆盖。
+
+- HandleCore 增加可选 `Lidar::Serial`，通用 SerialHandle 实现连接和串口 I/O，onRX/onTX 保持纯虚；参数及端口枚举归 SerialPort。PelcoDHandle/PelcoDProtocol 留在主程序，删除原项目混合串口文件与旧引用。帧窗口按值随连接重建，一次进料立即交完全部完整帧；保留帧头读取块的 RxTime。source-audit.json 核实 HandleBase 原文、PelcoFrame 和型号命令词汇实现未变，Device/GMB 及其他 Handle 的运行代码未变。重连、关闭、单帧裁决链保持。
+- Windows/MSVC/Qt 6.11.2：库 /W4 /WX 构建零诊断，CTest **7/7（9.12 秒）**；生产 Pelco-D 协议探针 **1/1（1.14 秒）**。覆盖纯虚约束、参数、短写及错误、两个写入来源互斥、回调退出后停止、打开失败清理和重连状态重建。
+- ArchHFNL x86_64 Linux/GCC 16.2.1/Qt 6.12.0：库与生产 Pelco-D 使用同一源码，严格警告构建零诊断；库 **7/7（6.74 秒）**，最终锁定版本协议探针 **1/1（1.12 秒）**。主机缺 libserialport，官方 0.1.2 源码仅编译安装到用户缓存前缀，没有改变系统库或 Docker；上游构建存在包版本宏重定义警告，实际链接枚举报告 0.1.1，消费端 C++ 构建无警告。真实链接探针只枚举端口，不打开实物。
+- 两端协议专项检查 **8192 种两帧分片组合**、噪声与错误校验重同步、半帧后跟多帧、单次读取两帧及连续千帧。测试以 C API 替身驱动生产 Handle → SerialConn → 成帧器 → 裁决 → 回调链，不增加生产测试接口；重连不拼接旧半帧。Windows 首轮协议入口配置因依赖子目录的 Qt 导入目标不可见而失败，入口显式查找自己的 Qt Core 后两端通过。
+- 主程序 Release /W4 零编译及 MSBuild 警告；**68 个生产单头** /W3 零诊断；qmllint 零警告零错误，保留三个既有 unused-imports Info，基线一致。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。配置保留既有可选 Qt/Vulkan 提示。
+- device-lifecycle /W4 /WX 构建零诊断；生命周期 **30.80 秒**、三个任务序列 **55.45 秒**均通过。全新构建目录的 Direct3D11 在线探针 **766/766** 通过，构建零诊断；取消、消费、任务与页面回归保持。
+- 文档已同步。本轮不代表 ARM、实物串口收发或 USB 拔插验证；sim-ui 与 Docker 交付未改。两个仓库仅本地提交，未发布远端、未推送。
+
 ## 2026-10-24：Handle 基类迁入本地独立仓库（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-repository/`。接入、独立测试和升级方式见 [Handle 依赖](handle-dependency.md)。

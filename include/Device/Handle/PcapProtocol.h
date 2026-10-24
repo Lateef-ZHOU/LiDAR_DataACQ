@@ -679,7 +679,7 @@ public:
     bool operator==(const NetworkInterfaceInfo &ifaceInfo) const { return pcapDeviceName == ifaceInfo.pcapDeviceName; }
 };
 
-// 设备枚举（对仗 availablePorts [SerialProtocol.h]）：GetAdaptersAddresses 列网卡，仅收
+// 设备枚举（对仗 availablePorts [SerialPort.h]）：GetAdaptersAddresses 列网卡，仅收
 // 以太网/Wi-Fi（Npcap managed mode 下两者帧格式统一为伪以太网帧）且 MAC 六字节者。
 [[nodiscard]] inline QList<NetworkInterfaceInfo> availableInterfaces()
 {

@@ -82,7 +82,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 各层边界
 
-2026-10-24：HandleBase、Qt Core/C++20 构建与独立测试已迁入本地 HandleCore 仓库；本项目唯一入口 `cmake/HandleDependency.cmake` 通过 FetchContent 固定完整提交，链接头文件目标 `Lidar::HandleCore`。原基类文件与独立测试已移除，主程序和设备/在线图表验证共用版本声明。基类直接 `using RxTime = std::chrono::system_clock::time_point`，应用 `RxTime.h` 仍登记相同类型给 Qt/QML。HandleParameters 约束及运行逻辑保持。具体 Handle 按传输/协议复用，不预设 Windows 或 Linux 归属；只为实际系统 API 差异做适配。子类仍在应用，仅 include 改为外部头；Device 值持有和预析构顺序不变。接入和验证入口见 [Handle 依赖](handle-dependency.md)，ARM/硬件未验证。
+2026-10-24：HandleCore 本地独立库提供核心和可选串口 `Lidar::HandleCore` / `Lidar::Serial`，本项目 `cmake/HandleDependency.cmake` 固定完整提交，主程序及探针共用。通用 SerialHandle<Framer> 实现 conn 四口，onRX/onTX 保持纯虚；SerialPort 提供参数与枚举，额外依赖 libserialport，核心仍只需 Qt Core。应用 PelcoDHandle 负责四字节命令封装和单帧 RX，PelcoDFramer 先按协议拆分串口块，所有完整帧同步交给原 Sink；半帧状态按值随连接生灭。成帧器用固定七字节窗口并保存各字节的读取块 RxTime，支持噪声重同步，不承诺硬件字节时刻。重连时自然重建状态；HandleBase、Device 所有权、关闭和裁决链不变。波特率接收正整数，流控和有限写超时显式交入；原 9600/8N1/无流控/500 ms 默认保持，256 字节块和 100 ms 读取超时不变。写口互斥保护主动命令与 Reject 回包，读取独立。Windows/Linux 使用同一实现；见 [依赖说明](handle-dependency.md) 和 [协议验证](../../tests/serial-protocol/README.md)。
 
 | 类型 | 拥有和执行 | 不承担 |
 |---|---|---|

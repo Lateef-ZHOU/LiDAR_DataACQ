@@ -162,7 +162,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
-| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；两个虚拟句柄的定时器持 sink，作用域在接收线程连接对象内 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟定时器绑定 conn 上下文并弱持 conn，循环退出时停表；命令/quit 排队另持连接强引用。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、SerialHandle、SimGimbalHandle、SimCardHandle |
+| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；两个虚拟句柄的定时器持 sink，作用域在接收线程连接对象内 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟定时器绑定 conn 上下文并弱持 conn，循环退出时停表；命令/quit 排队另持连接强引用。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、通用 SerialHandle/PelcoDHandle、SimGimbalHandle、SimCardHandle |
 | Handle::onData → Device::dispatch_ | 设备交给 Handle 的闭包捕获裸 this，在接收线程同步调用 onStream 和 Collector::feed | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |
@@ -226,17 +226,17 @@ SimCardHandle 主线程接命令时固定累积窗口，QTimer 到点同步读�
 
 ## 未完成与搁置事项
 
-### Handle 独立依赖与 ARM 周边服务（2026-10-24，本地基类库已接入，子类与 ARM 待续）
+### Handle 独立依赖与 ARM 周边服务（2026-10-24，核心与通用串口已接入，其余传输与 ARM 待续）
 
 - 用户意图：Docker 交付暂告一段落，回 master 继续基类审查，子类留后续。Handle 拟移出本仓库成为独立依赖，使 Windows 上位机与 LiDAR_MainControl 的 ARM Linux 服务共用线程、连接及断线重连机制；ARM 侧接串口温控、串口激光器、USB 相机等周边，并经 UDP 与 Windows UI 交换数据。
 - 已完成本地抽库：HandleBase、独立 CMake 和测试迁入 `C:/Users/lateef_zhou/Documents/HandleCore`，应用通过 `cmake/HandleDependency.cmake` 的 FetchContent 固定提交，主程序及相关验证入口共享声明。原文件和测试副本删除。Device 仍值持有具体 Handle，在预析构内同步 stop；源码归库不改变运行时所有权。接入与升级见 [Handle 依赖](handle-dependency.md)。
 - 类型边界（用户定）：RxTime 当前就是 std::chrono::system_clock::time_point 的 using 别名，独立库同样使用该基础类型，不新增包装或跨库转换。QML 类型登记仍属于需要 QML 的使用方，不由通信核心引入。
 - 重连边界（用户定）：首次 connOpen 失败直接结束、后续 I/O 错误每秒重连的策略保持；用户计划通过 systemd 部署调整 ARM 服务启动顺序，本轮不改该策略或实施服务配置。重连后的设备业务配置由具体 Handle 子类或 ARM 上层桥接器负责，不进入 HandleBase；桥接器是 ARM 自己的 Device 业务层。现有 connectionChanged 仅首连成功和最终结束发射，中途重连透明，本轮不调整通知语义。
-- 生命周期与数据边界保持：stop 在 QObject 所属线程调用，返回前等待收包回调退出；不把同步打开可能不返回的一般假设列为缺陷或提取前置条件。同步字节回调可能借用缓冲，异步留存由使用方取得数据所有权；不引入超时、排空或额外状态。RXRuling 的单次单产物契约保持，子类成帧留后续核对。
+- 生命周期与数据边界保持：stop 在 QObject 所属线程调用，返回前等待收包回调退出；不把同步打开可能不返回的一般假设列为缺陷或提取前置条件。同步字节回调可能借用缓冲，异步留存由使用方取得数据所有权；不引入超时、排空或额外状态。RXRuling 的单次单产物契约保持，串口成帧器已在其前逐帧交付，其余传输留后续核对。
 - 下一阶段：按用户指令发布独立远端、审查传输子类与接入 ARM 服务。ARM 可使用 QCoreApplication，不需要 UI/QML；工具链与服务接入仍待验证。Windows Qt 6.11.2 与 x86_64 Linux Qt 6.12.0 的本库独立验证已通过，不等同于 ARM 验证。UDP 对端存活判断不由连接循环自动提供。
-- 子类后续边界（用户定）：Handle 按传输/协议供两端共用，Linux 上的激光器、温控和相机 Handle 应能被 Windows 官邸直接使用；仅真实的系统 API/驱动差异允许适配，不按部署平台划分设备族。现有 SerialHandle/SerialProtocol 含 Pelco-D，PcapProtocol 有 Windows 网卡枚举，两个 Sim Handle 依赖项目仿真算法，不能把整个目录直接当可移植库。本轮仅改变 include，没有审改子类实现。
+- 子类后续边界（用户定）：Handle 按传输/协议供两端共用，Linux 上的激光器、温控和相机 Handle 应能被 Windows 官邸直接使用；仅真实的系统 API/驱动差异允许适配，不按部署平台划分设备族。通用串口已迁入独立库，Pelco-D 已拆为本项目协议层并修复多帧交付；PcapProtocol 的 Windows 网卡枚举与两个 Sim Handle 的项目仿真依赖仍待审查，不把整个 Handle 目录直接当可移植库。
 - ARM 当前可见源码含 C/POSIX 串口和激光器服务；引入 C++20/Qt Core 的交叉工具链、运行库和服务接入方式尚未验证。串口、UDP 和 USB 相机适配及实物断连恢复均未实施；不改现有 FPGA/DMA 链路，也不把此前 x86_64 Docker 验证当作 ARM 验证。UDP 映射保持既定传输方向，具体报文与相机驱动/SDK另定。
-- 独立库已本地提交并由主程序锁定，尚无远端、未推送；重连/关闭/裁决/通知、子类运行逻辑与实例所有权不变。发布远端、子类迁移分别等待用户指令。
+- 独立库已本地提交并由主程序锁定，尚无远端、未推送；基类重连/关闭/裁决/通知与实例所有权不变；本轮仅落实串口分层与多帧交付。发布远端、其余子类迁移分别等待用户指令。
 
 ### Linux 容器中的无界面数字样机（2026-10-23，范围已澄清，实现待定）
 

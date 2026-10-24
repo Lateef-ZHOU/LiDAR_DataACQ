@@ -5,13 +5,13 @@
 #include <QList>
 #include <QtGlobal>
 
-#include "Device/Handle/SerialProtocol.h" // PelcoFrame（帧定长 / 命令词长契约）
+#include "Device/Handle/PelcoDProtocol.h" // PelcoFrame（帧定长 / 命令词长契约）
 #include "Device/GMB/Sqaf/SqafConfig.h"        // 型号夹宪法（作动范围 / 速度上限直读）
 
 // ============================================================
 // SqafRunSide.h — sqaf 云台型号夹的**运行侧**：收发词汇典 + 运动意图 + 意图 → 指令。
 // 官邸单独住 SqafDevice.h——分家理由同 Hfnl / LidarQ：官邸那侧要拖设备栈与图表的重依赖，
-// 运行侧这一簇不必背它，本文件对下只依赖帧契约（SerialProtocol）与宪法。
+// 运行侧这一簇不必背它，本文件对下只依赖帧契约（PelcoDProtocol）与宪法。
 // 文件名不叫 Config：SqafConfig.h 才是纯常量店（角度容差 / 作动范围 / 时限），本文件装的是
 // 会动的东西——词汇典与意图。
 //

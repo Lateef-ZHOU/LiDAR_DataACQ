@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.28)
+project(PelcoSerialProbe LANGUAGES CXX)
+set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+find_package(Qt6 REQUIRED COMPONENTS Core)
+if(WIN32)
+    find_package(libserialport CONFIG REQUIRED)
+endif()
+include("${REPO}/cmake/HandleDependency.cmake")
+
+add_executable(pelco_serial_probe probe.cpp
+    "${REPO}/include/Device/Handle/PelcoDHandle.h"
+    "${lidar_handle_core_SOURCE_DIR}/tests/serial/FakeSerialPort.cpp")
+set_target_properties(pelco_serial_probe PROPERTIES AUTOMOC ON)
+target_include_directories(pelco_serial_probe PRIVATE "${REPO}/include"
+    "${lidar_handle_core_SOURCE_DIR}/tests/serial")
+target_link_libraries(pelco_serial_probe PRIVATE Lidar::Serial)
+target_compile_definitions(pelco_serial_probe PRIVATE QT_NO_KEYWORDS)
+if(MSVC)
+    target_compile_options(pelco_serial_probe PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(pelco_serial_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+if(WIN32)
+    target_compile_definitions(pelco_serial_probe PRIVATE LIBSERIALPORT_MSBUILD)
+endif()
+enable_testing()
+add_test(NAME pelco_serial COMMAND pelco_serial_probe)
+set_tests_properties(pelco_serial PROPERTIES TIMEOUT 30)
+if(WIN32)
+    set_tests_properties(pelco_serial PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:libserialport::libserialport>")
+endif()

@@ -11,14 +11,14 @@
 #include <QtGlobal>
 
 #include "Algorithm/Geometry/GimbalModel.h"                  // PanTiltModel（造斗收的目标位形）
-#include "Device/Handle/SerialHandle.h" // 连接机制 SerialHandle
+#include "Device/Handle/PelcoDHandle.h" // 连接机制 PelcoDHandle
 #include "Device/GMB/GMBDevice.h"               // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/GMB/Sqaf/SqafConfig.h"      // 型号夹宪法
 #include "Device/GMB/Sqaf/SqafRunSide.h"     // 运行侧：词汇典 + 运动意图 + 意图 → 指令
 
 // ============================================================
 // SqafDevice.h — sqaf 云台型号夹的**官邸**（词汇典 / 运动意图 / 意图 → 指令住 SqafRunSide.h）。
-// 信封（FF / 地址 / 校验和）归 SerialHandle，中间 4 字节的高层协议整本归本夹。
+// 信封（FF / 地址 / 校验和）归 PelcoDHandle，中间 4 字节的高层协议整本归本夹。
 // 换异构云台 = 平行新增型号夹（编排层不动）；换同构云台 = 只改本夹宪法里的 pan* / tilt*。
 // ============================================================
 
@@ -36,7 +36,7 @@ class SqafDevice final
 #ifdef Q_MOC_RUN
     : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
 #else
-    : public GMBDevice<SerialHandle, SqafCollector>
+    : public GMBDevice<PelcoDHandle, SqafCollector>
 #endif
 {
     Q_OBJECT
@@ -153,7 +153,7 @@ private:
     // **本台一帧只报一根轴**（经、纬分两种应答帧），故官邸暂存两轴各自最近一次的值，每来一帧更新其中
     // 一根；两根都收到过才摆位形交出（另一根拿 0 补位就是占位冒充读数）。族层链路遂与一帧同报两轴的
     // 型号一字不差。
-    // 上抛的是**完整 7 字节 Pelco 帧**（SerialHandle::onRX 只做帧头 / 长度 / 校验和三判，不剥
+    // 上抛的是**完整 7 字节 Pelco 帧**（PelcoDFramer 做帧头 / 长度 / 校验和三判，不剥
     // 信封）：p[3] 取应答帧型、p[4..5] 取大端码值——解码走 SqafVocab。
     [[nodiscard]] std::optional<PanTiltModel> decodeStream(const QByteArray &raw) override
     {
@@ -215,7 +215,7 @@ public Q_SLOTS:
             Q_EMIT logSource().logMessage(QStringLiteral("串口选项下标无效，未连接"));
             return;
         }
-        GMBDevice::open(SerialParams{ports.at(serialPortIndex), availableBaudRates().at(baudRateIndex),
+        GMBDevice::open(SerialParams{ports.at(serialPortIndex), qToUnderlying(availableBaudRates().at(baudRateIndex)),
                                     availableDataBits().at(dataBitsIndex), availableStopBits().at(stopBitsIndex),
                                     availableParities().at(parityIndex)});
     }

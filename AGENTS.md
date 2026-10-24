@@ -12,7 +12,7 @@
 
 ## 当前停点
 
-- Handle 独立依赖（2026-10-24 用户定）：基类、Qt Core/C++20 构建与测试已迁入本地独立仓库 `C:/Users/lateef_zhou/Documents/HandleCore`。本仓库通过 `cmake/HandleDependency.cmake` 的 FetchContent 固定完整提交；主程序、设备生命周期探针及在线 Surface 探针共用声明，原基类文件和测试副本已删除。Handle 按传输与协议供 Windows/Linux 共用，只有实际系统 API 差异才适配；子类本轮仍留本项目，只改必要 include。RxTime、重连、同步关闭、裁决及所有权保持。无独立远端、未推送；接入与升级见 `docs/maintenance/handle-dependency.md`，ARM 与子类后续范围见待办。Docker 交付仍保留在 codex/sim-ui。
+- Handle 独立依赖（2026-10-24 用户定）：本地 HandleCore 已提供核心及通用串口目标 `Lidar::HandleCore` / `Lidar::Serial`，应用统一由 `cmake/HandleDependency.cmake` 固定提交。SerialHandle 实现共用 I/O，onRX/onTX 保持纯虚；PelcoDHandle/PelcoDProtocol 留在本应用，成帧器按值随连接生灭，一次读取的完整帧同步逐一交付，重连清空半帧。通用串口支持显式波特率、流控和有限写超时，写互斥归连接，基类重连/关闭/裁决与其他 Handle 不变。两端共用传输和协议类型，真实系统 API 差异才适配。无远端、未推送；操作见 `docs/maintenance/handle-dependency.md`，串口专项见 `tests/serial-protocol`，ARM/实物仍待验证。Docker 交付仍留 codex/sim-ui。
 
 - 撤单与发送边界（2026-10-24 用户定）：teardown 删除 isOpen 预判，停机命令交 Handle 检查和报告失败，随后仍以空结果通知等待者；空命令表保持零发送。Device.send 保留 canEngage，统一准入拒绝日志，不再二次读连接状态区分文案；界面状态读取保持。验证与说明见设备生命周期测试及维护操作。
 

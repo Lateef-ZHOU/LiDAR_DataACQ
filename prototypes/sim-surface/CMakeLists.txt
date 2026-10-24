@@ -40,5 +40,5 @@ target_include_directories(sim_surface_probe PRIVATE
     "${REPO}/include/UI/Chart" "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
-target_link_libraries(sim_surface_probe PRIVATE Lidar::HandleCore Qt6::Quick Qt6::GuiPrivate Qt6::Test
-    libserialport::libserialport NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
+target_link_libraries(sim_surface_probe PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+    NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
