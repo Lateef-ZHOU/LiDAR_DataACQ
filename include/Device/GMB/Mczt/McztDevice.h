@@ -9,7 +9,7 @@
 #include <QUrl>
 
 #include "Algorithm/Geometry/GimbalModel.h"                     // PanTiltModel（造斗收的目标位形）
-#include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/PcapForm.h"
 #include "Device/GMB/GMBDevice.h"                  // 云台族两层（族基 GMBDeviceBase + 族层 GMBDevice）
 #include "Device/GMB/Mczt/McztConfig.h"         // 型号夹宪法
 #include "Device/GMB/Mczt/McztRunSide.h"        // 运行侧：两轴意图 + 意图 → 指令
@@ -21,7 +21,7 @@
 //
 // **同一套连接机制上的第二类设备**：DAQ/Hfnl / DAQ/LidarQ 是采集卡，本夹是云台，三者共用
 // PcapHandle。正因为它，采集卡的共同语言（AcqSaver）不能挂在连接层上——**连接方式与设备族
-// 是两根轴**（详见 Device/Handle/PcapHandle.h 文件尾注）。
+// 是两根轴**（网口协议由 HandleCore 的 Pcap 模块提供）。
 // ============================================================
 
 // ============================================================
@@ -58,7 +58,7 @@ class McztDevice final
 public:
     [[nodiscard]] QVariantMap connectionParameters() const
     {
-        return PcapHandle::connectionParameters(McztConfig::hostIPv4, McztConfig::hostPort,
+        return PcapForm::connectionParameters(McztConfig::hostIPv4, McztConfig::hostPort,
                                                 McztConfig::deviceIPv4, McztConfig::devicePort, std::nullopt);
     }
     Q_INVOKABLE QVariantMap positioningParameters() const
@@ -220,7 +220,7 @@ public Q_SLOTS:
     bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
               const QString &deviceIP, const int devicePort)
     {
-        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+        const auto params = PcapForm::parseParameters(this->logSource(), interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
             std::nullopt, GMBDevice::kPcapReadTimeout, GMBDevice::kPcapKernelBufferBytes);
         return params && GMBDevice::open(*params);
     }

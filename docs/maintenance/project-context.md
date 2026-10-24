@@ -84,6 +84,8 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 2026-10-24：HandleCore 本地独立库提供核心和可选串口 `Lidar::HandleCore` / `Lidar::Serial`，本项目 `cmake/HandleDependency.cmake` 固定完整提交，主程序及探针共用。通用 SerialHandle<Framer> 实现 conn 四口，onRX/onTX 保持纯虚；SerialPort 提供参数与枚举，额外依赖 libserialport，核心仍只需 Qt Core。应用 PelcoDHandle 负责四字节命令封装和单帧 RX，PelcoDFramer 先按协议拆分串口块，所有完整帧同步交给原 Sink；半帧状态按值随连接生灭。成帧器用固定七字节窗口并保存各字节的读取块 RxTime，支持噪声重同步，不承诺硬件字节时刻。重连时自然重建状态；HandleBase、Device 所有权、关闭和裁决链不变。波特率接收正整数，流控和有限写超时显式交入；原 9600/8N1/无流控/500 ms 默认保持，256 字节块和 100 ms 读取超时不变。写口互斥保护主动命令与 Reject 回包，读取独立。Windows/Linux 使用同一实现；见 [依赖说明](handle-dependency.md) 和 [协议验证](../../tests/serial-protocol/README.md)。
 
+同日 PcapHandle/PcapProtocol/PcapInterfaces 迁入可选 `Lidar::Pcap`，依赖 libpcap >= 1.10.0。应用仅保留 PcapForm 表单适配。worker 在原单句柄上收包、解析及更新 ARP 原子快照；所有实际发送在所属主线程，主动 send 同步返回结果，ARP 应答和学习后补发深拷贝排队、弱持原连接，重连或关闭不续命旧连接、不改发新连接。HandleBase 和串口源码不变。Windows 用 pcap 名单配合系统适配器取得名称/MAC，Linux 从 AF_PACKET 取得 MAC；没有 QML 依赖，也未扩展 VLAN、其他链路头和分片。
+
 | 类型 | 拥有和执行 | 不承担 |
 |---|---|---|
 | `Handle<Param, Conn>` | 连接资源的工作线程、收发、到料时刻、连接重试 | 任务的业务完成判据 |
@@ -229,7 +231,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 铭辰、国实、国耀 450×200 与 640×128 的六项表单各自归 QML 官邸：networkInterfaceIndex、hostIPv4、hostPort、deviceIPv4、devicePort、deviceMAC。PcapCard 只编辑传入官邸并记录设置日志，分区重建保值；铭辰不显示 MAC。C++ connectionParameters 值提供选项/提示、默认值、端口范围与 hasDeviceMAC，不缓存编辑值；原 PcapNetworkCard 和 network/net_、connectRequested/disconnectRequested 及设置日志中转删除。
 
-四个 open 入口显式收表单，铭辰收五项，采集卡另收 MAC。PcapHandle 内共用枚举和解析：选项与下标来自同一首用缓存，空表/非法下标、非法 IPv4/MAC、端口越界均报告失败，不断言或先缩窄端口。全部合法后才调用原 Device::open；读超时/内核缓冲由族级常量直接写入，云台 20 ms/1 MiB、采集卡 100 ms/4 MiB。网卡热插拔的列表仍需重启刷新。输入 MAC 作为种子，ARP 仍能学习更新本次连接的活值。
+四个 open 入口显式收表单，铭辰收五项，采集卡另收 MAC。应用 Device/PcapForm.h 共用枚举下标快照和表单解析，原始跨平台网卡枚举由库 PcapInterfaces 提供：选项与下标来自同一首用缓存，空表/非法下标、非法 IPv4/MAC、端口越界均报告失败，不断言或先缩窄端口。全部合法后才调用原 Device::open；读超时/内核缓冲由族级常量直接写入，云台 20 ms/1 MiB、采集卡 100 ms/4 MiB。网卡热插拔的列表仍需重启刷新。输入 MAC 作为种子，ARP 仍能学习更新本次连接的活值。
 
 表单只作为下一次显式连接的草稿，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
 

@@ -5,7 +5,7 @@
 #include <QUrl>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/PcapForm.h"
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"        // 运行侧：常量 + 收集器
 #include "Device/DAQ/Hfnl/HfnlWorker.h"         // 本卡的 [工作线程] 帧处理逻辑 HfnlWorker
 
@@ -44,7 +44,7 @@ class HfnlDevice final
 public:
     [[nodiscard]] QVariantMap connectionParameters() const
     {
-        return PcapHandle::connectionParameters(HfnlConfig::hostIPv4, HfnlConfig::hostPort,
+        return PcapForm::connectionParameters(HfnlConfig::hostIPv4, HfnlConfig::hostPort,
                                                 HfnlConfig::deviceIPv4, HfnlConfig::devicePort, HfnlConfig::deviceMAC);
     }
 
@@ -123,7 +123,7 @@ public Q_SLOTS:
     bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
               const QString &deviceIP, const int devicePort, const QString &deviceMAC)
     {
-        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+        const auto params = PcapForm::parseParameters(this->logSource(), interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
             deviceMAC, DAQDevice::kPcapReadTimeout, DAQDevice::kPcapKernelBufferBytes);
         return params && DAQDevice::open(*params);
     }

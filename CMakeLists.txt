@@ -47,11 +47,11 @@ find_package(Qt6 REQUIRED COMPONENTS
 )
 # libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
 find_package(libserialport REQUIRED)
-find_package(NPCap REQUIRED)
 # OpenMP：径向风和风廓线算法使用；Collector 的逐包解析保持串行。
 find_package(OpenMP REQUIRED)
 
-# 固定提交的独立 Handle 基类库；传输子类本轮仍留在本应用。
+# 固定提交的 Handle 库；串口与 Pcap 由可选目标传递各自依赖。
+set(HANDLECORE_WITH_PCAP ON)
 include(cmake/HandleDependency.cmake)
 
 # ============================================================
@@ -61,7 +61,7 @@ include(cmake/HandleDependency.cmake)
 # 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
 #   include/
 #     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Device/     Base/（机制与契约）← Handle/（两条连接机制）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
+#     Device/     Base/（机制与契约）← Handle/（项目协议与仿真传输）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
 #     Task/       任务族基、三个独立编排、计划输入与预览
 #     UI/         公共控件、绘图与页面布局
 #       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
@@ -174,8 +174,7 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
-        NPCap::wpcap
-        NPCap::Packet
+        Lidar::Pcap
         OpenMP::OpenMP_CXX
 )
 qt_finalize_executable(LiDAR_DataACQ)

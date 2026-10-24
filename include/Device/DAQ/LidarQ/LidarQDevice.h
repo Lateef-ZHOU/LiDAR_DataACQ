@@ -6,7 +6,7 @@
 #include <QUrl>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
-#include "Device/Handle/PcapHandle.h"      // 连接机制 PcapHandle
+#include "Device/PcapForm.h"
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"    // 运行侧：帧头布局 + 规格预设 + 收集器
 #include "Device/DAQ/LidarQ/LidarQWorker.h"     // 本卡的 [工作线程] 帧处理逻辑 LidarQWorker
 
@@ -19,13 +19,13 @@ class LidarQDevice : public DAQDevice<PcapHandle, LidarQCollector<Geometry>>
 public:
     [[nodiscard]] QVariantMap connectionParameters() const
     {
-        return PcapHandle::connectionParameters(LidarQConfig::HostIPv4, LidarQConfig::HostPort,
+        return PcapForm::connectionParameters(LidarQConfig::HostIPv4, LidarQConfig::HostPort,
                                                 LidarQConfig::DeviceIPv4, LidarQConfig::DevicePort, LidarQConfig::DeviceMAC);
     }
     bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
               const QString &deviceIP, const int devicePort, const QString &deviceMAC)
     {
-        const auto params = this->logSource().parseParameters(interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+        const auto params = PcapForm::parseParameters(this->logSource(), interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
             deviceMAC, Base::kPcapReadTimeout, Base::kPcapKernelBufferBytes);
         return params && Base::open(*params);
     }

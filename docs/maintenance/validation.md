@@ -1,5 +1,18 @@
 # 维护操作
 
+## 2026-10-24：Pcap 可选模块抽库与主线程发送（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-pcap-extraction/`。独立库提交 `d3dbb9527c0ca25bb1c1f12a1559cef702edd1f5`；主程序、生命周期、在线图表和串口协议入口均核实 FetchContent 实际检出该提交，SOURCE_DIR 覆盖为空。Linux 固定提交消费探针使用同一个应用 HandleDependency.cmake。
+
+- HandleCore 新增默认关闭的 `Lidar::Pcap`，迁入 PcapHandle、协议和 Windows/Linux 网卡枚举；应用仅保留 `Device/PcapForm.h` 默认值、下标快照、输入校验及构参，四台网口设备接线更新，原协议/句柄文件删除。库 CMake 按模块要求 libpcap >= 1.10.0；Windows 检查实际 wpcap.dll 内 libpcap 版本、按架构选导入库，应用删除 NPCap::wpcap/Packet 直接依赖。
+- 单个 pcap_t，worker 收包；所有实际发送归所属主线程，主动 send 同步返回结果，ARP 应答及学习后补发深拷贝排队、弱持原连接，失效即丢弃。source-audit.json 确认 RX/TX 裁决去注释后的代码一致，HandleBase、Serial、Device/DAQ/GMB、等待器及三个任务协程源码未改。打开、配置、激活、过滤器失败补细节日志，不改变首次失败退出/后续失败重连及 stop 等待策略。
+- Windows x64 / MSVC / Qt 6.11.2 / Npcap 1.86（libpcap 1.10.6）：库 Release /W4 /WX 零诊断，CTest **9/9（9.34 秒）**。新增受控测试覆盖主线程发送、ARP 请求/学习/最新报文补发、旧回包跨停止/自动重连/析构的丢弃、发送失败、原始 RxTime、截断包、打开各步骤失败释放及等待在途回调；另真正链接 Npcap、枚举 1 个以太网接口并离线执行 BPF，未打开实物网卡。
+- Linux x86_64 / GCC 16.2.1 / Qt 6.12.0 / libpcap 1.11.0：同一代码严格警告构建零诊断，CTest **9/9（7.87 秒）**，真实库枚举 6 个以太网接口、离线 BPF 通过；三个新增公共头均独立编译。固定提交 FetchContent 消费构建和运行通过，ldd 的 Qt 模块仅 Qt Core。libpcap 1.9.1 的测试 pkg-config 元数据按预期被 CMake 拒绝；关闭 Pcap/Serial 后核心独立构建和 **5/5（5.49 秒）**通过。远端只使用用户缓存目录，没有改系统包、服务或 Docker。
+- GCC 优化构建暴露旧 UDP bodyView/bodyLen 经 Qt 空数组哨兵读取的边界告警；读口增加短帧保护，使用只读迭代器读取长度和返回视图，两端通过。未扩展报文形式。初次 Windows 配置/链接分别发现 DLL 路径分隔符和 SDK 默认 Lib 误选 x86 的问题，已在发现规则中修复，最终版本检查和 x64 构建通过。
+- 主程序 Release /W4 零编译及 MSBuild 警告；**67 个生产单头** /W3 零诊断；qmllint 零警告、零错误，与基线一致。8 秒离屏存活，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。配置保留既有可选 Qt/Vulkan 提示。
+- 设备生命周期 **31.19 秒**、三个任务序列 **55.49 秒**全部通过，构建 /W4 /WX 零诊断；全新构建的 Direct3D11 在线探针 **766/766** 通过，构建零诊断。串口协议消费入口在 Pcap=OFF 下仍检出同一提交，严格构建及 **1/1（1.15 秒）**通过，未引入 Pcap 驱动依赖。
+- 文档及待办状态已同步，VLAN/其他链路头/IP 选项与分片保持暂缓。以上覆盖受控 I/O、实际库枚举和离线协议，并非实物断连恢复、单句柄驱动并发或 ARM 验证。sim-ui 和 Docker 交付未改；两个仓库仅本地提交，不推送。
+
 ## 2026-10-24：通用串口抽库与 Pelco-D 多帧交付（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-serial-extraction/`。独立库提交 `3a63fbdbe0bde1f71cd28d578fad40aced6b109b`，主程序、生命周期、在线绘图及协议探针均已核对实际 FetchContent 检出与此一致，没有 SOURCE_DIR 覆盖。

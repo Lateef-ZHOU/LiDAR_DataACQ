@@ -1560,10 +1560,10 @@ void pcapParametersAndSnapshots()
     PcapHandle parser([](const QByteArray &, RxTime) {});
     QStringList logs;
     QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
-    const auto defaults = PcapHandle::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
+    const auto defaults = PcapForm::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
     const auto names = defaults["networkInterfaceOptions"].toStringList();
     const auto parse = [&](int index, QString host, int hp, QString device, int dp, std::optional<QString> mac) {
-        return parser.parseParameters(index, host, hp, device, dp, mac, std::chrono::milliseconds(100), 4 << 20);
+        return PcapForm::parseParameters(parser, index, host, hp, device, dp, mac, std::chrono::milliseconds(100), 4 << 20);
     };
     require(!parse(-1, "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "negative NIC index accepted");
     require(!parse(static_cast<int>(names.size()), "192.168.0.3", 8080, "192.168.0.2", 8080, std::nullopt), "past-end NIC index accepted");
@@ -1584,7 +1584,7 @@ void pcapParametersAndSnapshots()
             && card->deviceMAC.toString() == "00-11-22-33-44-55"
             && card->readTimeout == std::chrono::milliseconds(100) && card->kernelBufferBytes == (4 << 20),
             "card connection parameter conversion changed");
-    const auto gimbal = parser.parseParameters(0, "192.168.6.10", 1000, "192.168.6.6", 2000,
+    const auto gimbal = PcapForm::parseParameters(parser, 0, "192.168.6.10", 1000, "192.168.6.6", 2000,
                                                std::nullopt, std::chrono::milliseconds(20), 1 << 20);
     require(gimbal && gimbal->deviceMAC.isNull() && gimbal->readTimeout == std::chrono::milliseconds(20)
             && gimbal->kernelBufferBytes == (1 << 20), "gimbal ARP seed or read policy changed");

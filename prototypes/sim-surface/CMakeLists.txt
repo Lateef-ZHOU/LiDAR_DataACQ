@@ -7,8 +7,8 @@ set(CMAKE_PREFIX_PATH "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
     "C:/CPPLibrary/NPCap" "C:/CPPLibrary/libserialport")
 find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools Test)
 find_package(libserialport REQUIRED)
-find_package(NPCap REQUIRED)
 find_package(OpenMP REQUIRED)
+set(HANDLECORE_WITH_PCAP ON)
 include("${REPO}/cmake/HandleDependency.cmake")
 qt_standard_project_setup(REQUIRES 6.11)
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
@@ -41,4 +41,4 @@ target_include_directories(sim_surface_probe PRIVATE
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
 target_link_libraries(sim_surface_probe PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
-    NPCap::wpcap NPCap::Packet OpenMP::OpenMP_CXX)
+    Lidar::Pcap OpenMP::OpenMP_CXX)
