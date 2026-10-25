@@ -16,6 +16,22 @@
 
 namespace {
 void require(bool ok, const char *why) { if (!ok) qFatal("%s", why); }
+// 默认化的派生构造必须因漏传上下文而被删除；不以抽象性或析构访问限制冒充该约束。
+struct DAQContextConstructionProbe : DAQCollector
+{
+    DAQContextConstructionProbe() = default;
+    explicit DAQContextConstructionProbe(DAQContext context) : DAQCollector(std::move(context)) {}
+    bool settled() const override { return false; }
+    QList<QByteArray> buildStart() const override { return {}; }
+    int timeoutMs() const override { return NoWatchdogMs; }
+private:
+    void onFeed(const QByteArray &, RxTime) override {}
+};
+static_assert(!std::is_abstract_v<DAQContextConstructionProbe> && std::is_destructible_v<DAQContextConstructionProbe>);
+static_assert(!std::is_default_constructible_v<DAQContextConstructionProbe>);
+static_assert(std::is_constructible_v<DAQContextConstructionProbe, DAQContext>);
+static_assert(requires { DAQContextConstructionProbe{{}}; }); // 显式空上下文仍可构造。
+
 template<class C> concept HasRawFrame = requires(const C &c) { c.frame(); };
 template<class C> concept HasConstFrame = requires(const C &c) { c->constFrame(); };
 static_assert(!HasRawFrame<DAQCollector> && !HasConstFrame<DAQCollector>);

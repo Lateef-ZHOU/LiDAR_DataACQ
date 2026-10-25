@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：DAQCollector 显式上下文构造（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-explicit-context/`。本轮在 master 工作，仅本地提交，不推送。
+
+- 去掉 DAQCollector 构造参数的默认值，派生构造必须显式交入 DAQContext，确实不需要时传 `{}`。现有生产派生构造与实际运行的测试 Collector 均已显式转交，无需改调用；仅声明接口用于 concept 检查的测试类型不实例化。具体型号静态工厂入口保持原状。
+- collector_data_probe 增加非抽象、可正常析构的派生夹具，断言漏接上下文时默认化的默认构造被删除，显式传上下文或 `{}` 仍可构造。Collector 夹具 Release /W4 /WX 增量构建通过，断言全部成立，零编译及 MSBuild 警告（collector-build.log）；本轮未重跑已有 Collector 运行时测试。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（smoke-result.json）。
+- source-audit.json **2/2**：生产改动仅 DAQCollector.h，去除注释后唯一差异为构造参数删除默认值；上下文存储、帧时间、重试与消费链保持。同步技术说明、测试说明和维护停点，git diff --check 通过。
+- 未运行完整设备生命周期、三任务序列、单头、qmllint、Linux 或实物回归；HandleCore、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-25：DAQCollector 对象身份与帧时间契约（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-collector-boundary/`。本轮在 master 工作，仅本地提交，不推送。

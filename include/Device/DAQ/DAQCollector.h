@@ -30,7 +30,8 @@ public:
     [[nodiscard]] const DAQContext &context() const noexcept { return context_; }
 
 protected:
-    explicit DAQCollector(DAQContext context = {}) : context_(std::move(context)) {}
+    // 派生构造必须显式交入上下文；确实不需要时传 {}。
+    explicit DAQCollector(DAQContext context) : context_(std::move(context)) {}
     // 非虚 + protected：与 Collector / GMBCollector 同判例——销毁恒经控制块记下的具体删除器，
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
