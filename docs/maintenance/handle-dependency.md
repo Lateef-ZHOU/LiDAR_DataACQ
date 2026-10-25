@@ -4,7 +4,7 @@
 
 ## 主程序接入
 
-2026-10-25 本地回调整理：HandleCore 在本地提交 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61` 将固定 dispatch_ 成员改为私有静态工厂，并将虚拟云台 sink 移入定时器槽；收发、裁决、重连和关闭语义保持。本轮不推送，公共 FetchContent 继续固定已发布的 `904748b8b4053034308b7dca53880cca9eda3814`，不写入远端无法取得的提交。应用自己的 Device 工厂改动兼容该已发布版本；本地新库通过独立的生命周期验证目录显式覆盖源码联调，不改变普通 build 的依赖来源。后续库发布后再单独升级固定版本。
+2026-10-25：HandleCore 回调整理已发布，公共 FetchContent 固定提交 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61`。该版本将固定 dispatch_ 成员改为私有静态工厂，并将虚拟云台 sink 移入定时器槽；收发、裁决、重连和关闭语义保持。主程序从 GitHub 拉取该提交，不依赖本地库工作目录；远端拉取、构建与运行的验证记录见维护操作。
 
 `cmake/HandleDependency.cmake` 是唯一版本声明：FetchContent 默认从 `https://github.com/Lateef-ZHOU/HandleCore.git` 检出完整提交号，不选择模块。库的四个可选模块默认 OFF；主程序、`tests/device-lifecycle` 和 `prototypes/sim-surface` 各自在引入前显式启用 SERIAL / PCAP / SIM_GIMBAL / SIM_CARD，`tests/serial-protocol` 只启用 SERIAL。仅包含公共版本文件的调用方取得 Core，不因共享版本声明而引入串口或驱动。不跟踪 master，也不直接编译库的可变工作目录。
 

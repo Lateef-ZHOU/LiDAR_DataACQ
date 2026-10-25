@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：发布回调工厂版本并升级远端固定依赖（用户定）
+
+HandleCore 已推送 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61` 至 GitHub master；应用唯一 HandleDependency.cmake 固定该完整提交。证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-handle-remote-update/`。本轮应用只更新依赖版本和说明，include/src、重连/取消/消费/关闭逻辑均未改。
+
+- Windows 在 app-fresh 全新目录通过公开 HTTPS 地址拉取，无 FETCHCONTENT_SOURCE_DIR 覆盖；核对 origin、HEAD 与工作副本清洁状态。Qt 6.11.2 / MSVC 的主程序 Release /W4 构建零编译及 MSBuild 警告。**66 个生产单头**使用该新构建目录的编译参数和远端依赖头，零错误/警告；新目录的 CMake 配置 qmllint 零警告、基线一致。新程序离屏存活 8 秒，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，仅既有字体目录提示。
+- Linux 在 ArchHFNL 全新用户缓存目录使用应用 HandleDependency.cmake 原样副本，开启四个可选模块，从同一 HTTPS 地址拉到同一固定提交，无源码覆盖。Qt 6.8.3 / GCC 16.2.1 下严格构建零诊断，消费入口 **1/1**通过；再以实际拉取的库运行全模块验证，**12/12（14.94 秒）**，严格构建零诊断。本轮不声称完整 master GUI 在 Linux 或 ARM 运行，不改系统服务。
+- HandleCore 的 [GitHub Actions 40168445546](https://github.com/Lateef-ZHOU/HandleCore/actions/runs/40168445546) 中，Windows 2022 三个配置和 Ubuntu 24.04 六个配置，**9 个托管 job 均成功**；windows-full 因没有登记专用 runner 按条件跳过，不将跳过计作通过。Windows 全模块与新 Device 的生命周期/任务序列联调沿用紧邻上一轮同一库源码的验证，不重复记为本轮新执行。
+- 库与应用按先发布库、再升级固定版本的顺序推送各自 master。sim-ui 保持 `37486f40c35e9cb7eb1cb3a6fe6bd19804f47478`，Docker 交付文件未改；后续仿真需求优先从届时最新 master 派生，本轮不回移。
+
 ## 2026-10-25：固定回调现场构造与上下游检查（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-callback-factories/`。主程序在 master 工作，sim-ui 与 Docker 交付未改；HandleCore 本地提交 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61`，本轮两个仓库均不推送。

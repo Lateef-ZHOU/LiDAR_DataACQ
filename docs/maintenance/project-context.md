@@ -112,7 +112,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 设备预析构（2026-10-20 用户定）
 
-固定回调所有权（2026-10-25）：Device 的私有静态 makeDispatch 在类外定义，构造 Handle 时生成 DataCallback，Device 不再保存 dispatch_。工厂只构造 lambda，收包时仍直接执行原逻辑，无额外派发成员函数转调。HandleCore 本地同类整理由 makeDispatch 为每轮 connLoop 生成 Sink，虚拟云台将 Sink 移入 Qt 定时器槽；应用远端固定版本暂不升级，独立联调覆盖本地库，发布状态见 Handle 依赖说明。工厂本身不启动线程、不调用虚钩子，回调所借用对象的寿命仍由现有 stop/wait 顺序保证。
+固定回调所有权（2026-10-25）：Device 的私有静态 makeDispatch 在类外定义，构造 Handle 时生成 DataCallback，Device 不再保存 dispatch_。工厂只构造 lambda，收包时仍直接执行原逻辑，无额外派发成员函数转调。HandleCore 同类整理由 makeDispatch 为每轮 connLoop 生成 Sink，虚拟云台将 Sink 移入 Qt 定时器槽；库版本已发布并由应用固定引用，版本和验证见 Handle 依赖说明。工厂本身不启动线程、不调用虚钩子，回调所借用对象的寿命仍由现有 stop/wait 顺序保证。
 
 本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成、定时和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
 
