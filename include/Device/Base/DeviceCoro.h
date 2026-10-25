@@ -402,7 +402,7 @@ public:
     ~RunAwaiter()
     {
         for (const Order &o : *orders_)
-            if (!o.collector->settled())    // 斗还没收齐 = 这一单没收场
+            if (!o.collector || !o.collector->settled()) // 空原型被拒收也须走验锁撤单，不能解引用。
                 // `this->` 是必须的：本类是模板，非依赖名查不到依赖基类 AwaiterBase 的成员。
                 o.dev.stop(this->lock_); // 令牌由本器出示（构造时收下，见 AwaiterBase）
     }
@@ -428,8 +428,7 @@ private:
     [[nodiscard]] static bool allSettled(const Orders &orders) noexcept
     {
         // 谓词要**两跳**（解份额、再问斗），故用 all_of + 一支 lambda。
-        // 判空是防御：族口造的斗恒非空，而空原型会在 `begin` 处被拒收（返 false），那条路压根
-        // 挂不起来，故此处到不了空。
+        // 只有非空且已收齐的 Collector 才表示成功；空原型由 begin 拒收，析构沿验锁路径撤单。
         return std::ranges::all_of(orders, [](const Order &o)
                                    { return o.collector && o.collector->settled(); });
     }

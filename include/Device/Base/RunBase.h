@@ -34,17 +34,18 @@
 //    试锁，全员锁上才留下——故"帧里有令牌 ⟺ 本帧持锁"。
 //    **放锁不在本类**：那是后处理模块（promise 的析构与 final_suspend）显式做的一件事——逐台
 //    releaseLock；某台设备释放份额，不清空令牌上的名称。
-//    调铃 = 打断当前挂起的等待（谁调都行：主动关闭 / 用户停 / ~DeviceCoro）；令牌可被多发促调，
-//    故不自耗。
+//    arm / ring 均由主线程调用；ring 在调用线程同步执行回调，可能当场恢复协程。
+//    const 仅限制换装回调的权限，不提供线程安全；主动关闭 / 用户停 / ~DeviceCoro 均沿主线程调用。
+//    令牌可被多次触发，回调不在 ring 后移空。
 //    **换弹权由 const 结构性把守，界线画在协程帧上**：`arm` 非 const、`ring` const；
 //    **帧内**（promise / 等待器 / 协程体）持 `shared_ptr<DeviceLock>`，**设备一侧一律
 //    `shared_ptr<const DeviceLock>`**——设备只调得动 ring，编译期就换不了弹（等待器要 arm 得了，
 //    而这道守卫要挡的是设备）。
-//    **打断路径全程不碰协程帧**：
+//    当前 AwaiterBase 安装的取消回调路径：
 //        shared_ptr<const DeviceLock> → ring() → 铃 → Cell → resume
-//    铃捕的是 weak_ptr<Cell>（在 await_suspend 里现造），**全栈无一处捕 promise 的 this**。
-//    令牌万一活过帧（设备槽里还留着一份），读到的也只是一支过期的铃——铃 promote 不到
-//    已亡的 Cell，调之即静默作废。悬空在此结构性不成立，不倚赖"谁先死"的论证。
+//    回调通过弱引用观测 Cell，等待器销毁后调用会静默返回；安全性来自回调实现，
+//    DeviceLock 不检查捕获对象或代管它们的寿命。安装者须保证回调依赖存活或能够安全失效，
+//    并允许同步重入及重复触发；取消回调不应向撤单或析构路径抛出异常。
 class DeviceLock
 {
 public:
@@ -58,11 +59,11 @@ public:
 
     [[nodiscard]] const QString &holder() const noexcept { return holder_; }
 
-    // 换弹 [仅主]：装进"唤醒本次等待"的铃（AwaiterBase 挂起成立之后调，每次挂起一发）。
+    // 换弹 [仅主]：安装者负责回调寿命与失效安全；AwaiterBase 每次挂起时装入取消铃。
     // **非 const 是设计**：见类注——它把"谁能换弹"变成编译期的事。
     void arm(std::function<void()> bell) { bell_ = std::move(bell); }
 
-    // 主动关闭 / 停止 → 打断当前挂起的等待。**具名而非 operator()**：本类恒经 shared_ptr 触及
+    // [仅主，同步调用] 主动关闭 / 停止 → 打断当前挂起的等待。**具名而非 operator()**：本类恒经 shared_ptr 触及
     // （设备与协程各持一份 shared），`(*p)()` 那种拼写既难读又是一次裸解引用，`p->ring()` 直陈其事。
     // 拷局部再调：促醒的协程可能同步开下一个 await 并当场换弹——被调的那支铃必须持过整调。
     void ring() const
@@ -74,7 +75,7 @@ public:
 private:
     const QString holder_; // 随锁构造和销毁，不提供改名入口。
 
-    // 变量槽：空 = 当前无等待可打断（出生态即此；令牌随最后一份份额而亡，铃随之亡，无须另行清空）。
+    // 初始为空；非空回调也可能已失效，不能据此判断是否仍在等待。随令牌销毁，无须另行清空。
     std::function<void()> bell_;
 };
 
@@ -150,7 +151,8 @@ protected:
     // **拷一只斗 = 连收集区一起拷**，而收集区正是 worker 在写的那块内存：拷到半截的攒料、
     // 拷到一半的帧、以及一次货真价实的数据竞争。**移动同理且更险**——搬走一只在跑的斗，留下的
     // 是个僵尸，而 worker 手里那根指针还指着原地。斗是"一次尝试"本身，它没有搬家的语义。
-    // makeSelf 按不可变指示区创建同参数的新斗，收集区须独立且处于初始状态。
+    // makeSelf 正常返回时必须交出非空、独立的新对象，保留不可变指示区并初始化收集区；
+    // 不以空份额报告失败，也不能返回原对象。DoneFn 的空结果表示取消/失败，与工厂返回值不同。
     // const 不限制读取哪些字段；实现不得读取或复制 worker 正在写的收集区，
     // 才能与进料并发。工厂直接返回新对象的共享份额，不拷贝或移动已有 Collector。
     // 两扇赋值门一并 delete：原地换值毫无意义——换斗即换对象。
@@ -191,7 +193,8 @@ inline constexpr int NoWatchdogMs = -1;
 
 // feed 必须来自 Collector<Feed>：按成员指针类型检查声明来源，拒绝同名隐藏或重载。
 // makeSelf 检查 const 对象上的可调用性与 shared_ptr<自身> 返回类型，不检查函数体。
-// 实现契约：只读不可变指示区，返回独立新斗及初始收集区，不访问 worker 正在写的收集区。
+// 实现契约：只读不可变指示区，正常返回非空、独立的新对象及初始收集区，不访问正在写的收集区。
+// concept 不证明返回值非空、对象独立或函数体并发安全。
 template <typename C>
 concept CollectorLike = CollectorFamily<C> && requires(const C c) {
     requires std::same_as<decltype(&C::feed), decltype(&Collector<typename C::Feed>::feed)>;

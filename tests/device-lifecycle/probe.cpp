@@ -1107,6 +1107,94 @@ void partialGroupCompletion(int mode)
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
 
+struct NullCollectorAudit
+{
+    int returns = 0;
+    bool success = true;
+    template <typename FamilyT>
+    DeviceCoro run(LockRequest, typename RunAwaiter<FamilyT>::Orders orders)
+    {
+        const auto lock = co_await HeldLock{};
+        require(lock != nullptr, "null collector fixture failed to lock");
+        const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(orders));
+        ++returns;
+        success = !frames.empty();
+    }
+};
+
+void nullCollectorCleanup()
+{
+    using Wait = RunAwaiter<DAQDeviceBase>;
+    // 单个空请求、先启动 A 再拒收 B、先拒收 B 因而不启动 A。
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+        sa->waitData = sb->waitData = true;
+        sa->repeatData = sb->repeatData = true; // 关闭只唤醒退出，不产生意外完成帧。
+        auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
+        RoutingDAQ a(aa), b(ab);
+        require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+                "null collector fixture failed to open");
+        Wait::Orders orders;
+        if (mode == 0) orders.push_back({a, {}});
+        else
+        {
+            if (mode == 2) orders.push_back({b, {}});
+            orders.push_back({a, a.collectorFor(1, {})});
+            if (mode == 1) orders.push_back({b, {}});
+        }
+        NullCollectorAudit audit;
+        {
+            DeviceCoro group(audit.run<DAQDeviceBase>(LockRequest{"null collector", {a, b}}, std::move(orders)));
+            require(group.done() && audit.returns == 1 && !audit.success,
+                    "null collector rejection did not return failure exactly once");
+            require(!a.isLocked() && !b.isLocked(), "null collector rejection retained locks");
+        }
+        QCoreApplication::processEvents();
+        const int expectedA = mode == 1 ? 1 : 0;
+        require(sa->starts == expectedA && sa->stops == expectedA && sb->starts == 0 && sb->stops == 0,
+                "null collector rollback did not stop exactly the started request");
+        require(audit.returns == 1 && aa->snapshot().empty() && ab->snapshot().empty(),
+                "null collector rejection resumed twice or consumed unfinished data");
+    }
+
+    // 云台族也经真实 begin 拒绝空原型，并正常退出等待器和释放锁。
+    SimGimbalDevice gimbal{nullptr};
+    require(gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
+                && spinUntil([&] { return gimbal.isOpen(); }), "null gimbal fixture failed to open");
+    NullCollectorAudit gimbalAudit;
+    DeviceCoro movement(gimbalAudit.run<GMBDeviceBase>(LockRequest{"null gimbal", {gimbal}}, {{gimbal, {}}}));
+    require(movement.done() && gimbalAudit.returns == 1 && !gimbalAudit.success && !gimbal.isLocked(),
+            "null gimbal collector did not reject and release its lock");
+
+    // 拒收收尾必须出示原令牌，不能撤掉另一个持有者的在途任务。
+    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+    RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
+    require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+            "foreign lock fixture failed to open");
+    auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
+    int cancellations = 0;
+    require(a.tryLock(owner) && a.begin(a.collectorFor(1, {}), [&](auto frame) {
+        require(!frame, "foreign lock fixture unexpectedly completed");
+        ++cancellations;
+    }, owner), "foreign lock fixture failed to start");
+    NullCollectorAudit foreignAudit;
+    {
+        DeviceCoro rejected(foreignAudit.run<DAQDeviceBase>(LockRequest{"other owner", {b}}, {{a, {}}}));
+        require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
+                "foreign null request failed to return rejection");
+    }
+    require(a.isLocked() && a.holder() == owner->holder() && !b.isLocked()
+                && sa->starts == 1 && sa->stops == 0 && cancellations == 0,
+            "null collector cleanup canceled another owner's request");
+    a.stop(owner);
+    a.releaseLock(owner);
+    require(sa->stops == 1 && cancellations == 1 && !a.isLocked(),
+            "original owner could not cancel its surviving request");
+    qInfo("PASS: null DAQ/GMB rejection, partial-start rollback, no unfinished consumption, foreign lock preserved");
+}
+
 void teardownSendFailures()
 {
     // 在线发送失败、先关闭连接再撤单、预析构先停 Handle：均须完成且仅完成一次本地撤销。
@@ -1782,6 +1870,14 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--null-collectors"))
+    {
+        nullCollectorCleanup();
+        partialGroupCompletion(1);
+        partialGroupCompletion(2);
+        qInfo("PASS: completed frames retained after group failure and cancellation");
+        return 0;
+    }
     if (app.arguments().contains("--reject-foreign-stop") || app.arguments().contains("--reject-self-stop"))
     {
         qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &message) {
@@ -1845,6 +1941,7 @@ int main(int argc, char **argv)
     queuedCompletionDestruction();
     acquisitionStartAndSaveSnapshot();
     sourceTypeChecks();
+    nullCollectorCleanup();
     teardownSendFailures();
     for (const bool oldHasRun : {false, true})
         for (const bool replaceConnection : {false, true})

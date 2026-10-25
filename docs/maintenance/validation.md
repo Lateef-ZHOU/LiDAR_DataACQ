@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：空 Collector 拒收后的等待器收尾（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-null-collector/`。本轮在 master 工作，仅本地提交，不推送。
+
+- RunAwaiter 析构将空 Collector 与未完成 Collector 一并交族 stop，继续用原锁验权；唯一行为变化是在 settled 前判空。RunBase 只调整注释：arm/ring 主线程同步调用、回调寿命及失效安全由安装者负责、makeSelf 正常返回非空独立新对象。未新增状态、锁或转发层，Device、具体型号、HandleCore 与固定依赖未改。source-audit.json 确认生产代码除上述判空外保持。
+- 在既有生命周期夹具增加独立 CTest `run_awaiter_null`。通过真实 DAQ/GMB begin 验证单空请求、先启动后拒收、首项拒收不启动后项；均仅返回一次失败、释放锁且不消费未完成数据。异令牌场景保持原持有者的在途请求，原持有者仍可正常取消。重用既有两卡整组失败与普通取消用例，确认已完成卡仍消费一次。CTest **1/1 通过，0.11 秒**，详细输出仅两条 PASS（null-collector-test.log、null-collector-details.log）。
+- 专项最终增量构建 /W4 /WX 零编译及 MSBuild 警告（probe-build-final.log）。首次测试代码用 initializer_list 给含引用成员的 RunOrder 列表赋值，触发 C2280；测试改为逐项构造后通过，生产类型和语义未因此调整。首次 CMake 重新配置保留既有可选 Qt6TaskTree 缺包及 GuiPrivate 版本绑定提示，未屏蔽提示（probe-build.log）。
+- 主程序 Release /W4 **增量构建通过，零编译及 MSBuild 警告**（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（result.json）。
+- 本轮未运行完整生命周期/三任务、全量单头、qmllint、Linux 或实物回归；sim-ui 和 Docker 交付保持。
+
 ## 2026-10-25：RunBase 锁身份与进料入口约束（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-runbase-contracts/`。本轮在 master 工作，仅本地提交，不推送。
