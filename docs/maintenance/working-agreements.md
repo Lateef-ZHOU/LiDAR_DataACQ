@@ -23,7 +23,9 @@
 
 2026-10-25 用户定：Device.start 在既有准入拒绝点记录失败：缺少 Collector、canEngage 不通过、已有运行请求，仍按原顺序判定并返回 false；canEngage 失败统一表示未连接或占用不符，不另读连接状态分选文案。实际发送失败由 Handle 报告，Device 不追加同一次发送的失败日志。不新增状态、错误传递层或日志中继，日志源接口和 connectionChanged 策略保持。
 
-makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入的收集区，并创建独立且处于初始状态的新收集区。const 允许读取对象的其他字段，不能证明上述并发安全；CollectorLike 仅检查 const 对象上的可调用性及精确返回类型，函数体是否遵守契约须靠实现审查。注释不得将这项纪律写成语言或 concept 自动保证。
+makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入的收集区，并创建独立且处于初始状态的新收集区。const 允许读取对象的其他字段，不能证明上述并发安全；CollectorLike 对工厂仅检查 const 对象上的可调用性及精确返回类型，函数体是否遵守契约须靠实现审查。注释不得将这项纪律写成语言或 concept 自动保证。
+
+2026-10-25 用户定：DeviceLock 以对象身份作为令牌，禁止对象复制、移动及赋值，允许共享其 shared_ptr 份额；ring 的局部回调副本用于同步恢复协程期间保活，不删除。CollectorLike 通过成员指针类型检查 feed 的声明来源，要求具体 Collector 沿用 Collector<Feed> 的入口，不以同名声明或重载绕过完成检查。型号仍实现 onFeed/settled；不新增完成状态、调用转发或验锁层。删除特殊成员不限制对象位于堆或栈，生产共享所有权与语言约束须分开表述。
 
 2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、实际状态/日志读口及 DeviceBase 的锁接口保留现有边界；绘图参数按下述官邸边界提供。
 

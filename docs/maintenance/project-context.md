@@ -104,7 +104,11 @@ Device 模板层的 open(params)、start、send、stop 为 protected，仅供族
 
 2026-10-25 用户定：Device.start 将原准入条件分开报告，缺少 Collector、canEngage 不通过、已有未结束请求各记录一次设备日志并返回 false；判定顺序、状态更新和发送策略不变。未连接与占用不符仍合用一条拒绝文案，实际发送失败继续由 Handle 独自报告。日志源接口和 connectionChanged 的既定边界保持。
 
-makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区，返回独立且处于初始状态的新收集区。const 本身仍允许读取收集区；CollectorLike 仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证函数体、读区隔离或新对象状态。上述行为是工厂实现契约，不是 const 或 concept 自动保证。
+makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区，返回独立且处于初始状态的新收集区。const 本身仍允许读取收集区；CollectorLike 对工厂仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证函数体、读区隔离或新对象状态。上述行为是工厂实现契约，不是 const 或 concept 自动保证。
+
+2026-10-25 用户定：CollectorLike 同时检查 feed 的成员指针类型，确保其声明来自 Collector<Feed>；正常继承和单纯 using 保持可用，同名隐藏或重载拒绝接入流水线。公共 feed 仍在 onFeed 前后检查 settled，不增加完成标记。settled 为 false 包括初始和正在收集两种情况；完成后不再进料，主线程与处理线程可以持只读份额。Collector 禁止对象复制移动，生产链使用 shared_ptr；这不等于 C++ 禁止局部构造。
+
+看门狗仅在 timeoutMs() > 0 时启用，非正值（包括 NoWatchdogMs）均不设表。重试通过 makeSelf、CAS 替换和 buildStart 开始新尝试，不发送 buildStop；停机命令仍只在撤单路径发送。命令表是否为空不决定是否启用看门狗，不以常发流等型号特征推断该策略。
 
 国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
@@ -136,7 +140,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 2026-10-24 用户定：Device.send 保留 canEngage 准入检查，拒绝时统一记录“设备未连接或正被占用，指令未下发”，不重新读取 isOpen 区分日志。通过准入后，实际发送失败仅由 Handle 报告；teardown 不检查连接、不因发送失败中止本地撤单。isOpen 仍供准入及界面状态读取，不新增状态缓存或发送模式。
 
-`DeviceLock` 是身份令牌，不是互斥量。令牌在构造时接收并只读保存 holder，名称随锁存在；取消铃仍可由协程换装。DeviceBase 仅持有共享锁，holder() 从锁读取，tryLock 只接收锁，不另存名称。释放一台设备的份额不会清空其他持有者所见的名称。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
+`DeviceLock` 是身份令牌，不是互斥量。对象禁止复制、移动及赋值，shared_ptr 份额仍可共享。令牌在构造时接收并只读保存 holder，名称随锁存在；取消铃仍可由协程换装。DeviceBase 仅持有共享锁，holder() 从锁读取，tryLock 只接收锁，不另存名称。释放一台设备的份额不会清空其他持有者所见的名称。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
 `DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。主动关闭、取消、页面销毁要能解除等待；瞬时掉线保持 Handle 自动重连及原重试机制。QML 官邸持有业务对象；设备按上述预析构链等待线程、同步撤销跨设备借用，然后清理其依赖状态。
 

@@ -35,8 +35,7 @@ protected:
 
 public:
 
-    // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector 的封门注）。
-    // 本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
+    // 一次尝试不可复制或搬移；生产链通过 shared_ptr 共享同一个对象。
     GMBCollector(const GMBCollector &) = delete;
     GMBCollector &operator=(const GMBCollector &) = delete;
     GMBCollector(GMBCollector &&) = delete;

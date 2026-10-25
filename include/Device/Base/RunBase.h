@@ -50,6 +50,12 @@ class DeviceLock
 public:
     explicit DeviceLock(QString holder) : holder_(std::move(holder)) {}
 
+    // 令牌以对象地址标识身份；只共享份额，不复制或搬移令牌及其取消铃。
+    DeviceLock(const DeviceLock &) = delete;
+    DeviceLock &operator=(const DeviceLock &) = delete;
+    DeviceLock(DeviceLock &&) = delete;
+    DeviceLock &operator=(DeviceLock &&) = delete;
+
     [[nodiscard]] const QString &holder() const noexcept { return holder_; }
 
     // 换弹 [仅主]：装进"唤醒本次等待"的铃（AwaiterBase 挂起成立之后调，每次挂起一发）。
@@ -79,7 +85,7 @@ public:
     using Feed = FeedT; // 本族喂给斗的那一口是什么（Device 据此定 onStream 的返回型）
 
     // 进料 + 判齐一口 [worker]：true = 已收齐（Device 随即 CAS 摘状态、投递交付）；false = 未齐
-    // 继续收。**非虚，是 NVI 的皮**：形状恒为「双防夹一口」——
+    // 继续收。公共入口非虚，CollectorLike 检查型号沿用本层 feed，不得用同名声明隐藏它。
     //     已齐 → 不再吃料，直接说齐；否则吃一口，再问一次齐没齐。
     // 型号遂只写两件事：`onFeed` 怎么吃、`settled()` 怎么算齐；**"吃完了返什么"不必各写一遍**。
     //
@@ -99,7 +105,7 @@ public:
         return settled();
     }
 
-    // 这只斗是**成品**（收齐过）还是**原型**（从未收齐）[判齐后跨线程只读]。
+    // 数据此刻是否收齐 [判齐后跨线程只读]；false 包括初始状态和正在收集，不能据此区分两者。
     // **为什么要有这一口**：一只斗**既是参数又是结果**——下单时它是原型，交付时它是成品。既然
     // 同一个类型担两个角色，"我是哪一个"就该由它自己答，而不是靠调用方另立一个同型字段用位置
     // 去编码（编排层的单据 RunOrder 因此只有一格斗）。
@@ -111,11 +117,10 @@ public:
     // **前提是收集区诚实**：实测量若是零初始化裸值，"没收到过"与"收到过 0"分不开，本口会让
     // 新斗谎报成品。收集区用带空态的量（optional、"首次达标时刻"）表达"还没有"，那一类误判
     // 结构性不成立。
-    // 跨线程安全性与取件口同源：worker 写在前、CAS 摘桩 + 队列投递给出 happens-before，此后只在
-    // 主线程读。
+    // 收包线程写在前，完成后不再进料；CAS 摘槽及排队交付后，主线程与处理线程各持只读份额。
     [[nodiscard]] virtual bool settled() const = 0;
 
-    // 启动命令表 [主]：空表 = 无启动协议（常发流的采集卡即如此），连发口对空表零次循环。
+    // 启动命令表 [主]：空表 = 本次尝试不需发送启动命令，连发口对空表零次循环。
     [[nodiscard]] virtual QList<QByteArray> buildStart() const = 0;
 
     // 本次尝试的时限 [主]：非正 = 不设表（见 NoWatchdogMs）。
@@ -140,7 +145,8 @@ protected:
     // 继续封死裸删门（`delete (Collector *)p` 编不过）。
     ~Collector() = default;
 
-    // ── 四扇门全封：**斗从出生就住堆上，只以份额示人** ────────────────
+    // 一只 Collector 表示一次尝试，禁止复制和移动。生产链以 shared_ptr 持有，
+    // 但删除特殊成员不限制具体类型的存储位置，也不禁止局部构造用于测试。
     // **拷一只斗 = 连收集区一起拷**，而收集区正是 worker 在写的那块内存：拷到半截的攒料、
     // 拷到一半的帧、以及一次货真价实的数据竞争。**移动同理且更险**——搬走一只在跑的斗，留下的
     // 是个僵尸，而 worker 手里那根指针还指着原地。斗是"一次尝试"本身，它没有搬家的语义。
@@ -161,8 +167,8 @@ protected:
 //    机制层的 C 是具体型号 Collector；族回调直接 move 交入，std::function 适配可调用签名，
 //    调用时具体 shared_ptr 隐式上转族基，不手写只转参的 lambda。
 //    等待器交回来的名单保留族类型，不读取型号帧数据，也不再转回设备消费。
-//    约束只要 `CollectorFamily`（继承 Collector<Feed>）；`CollectorLike` 多出来的那条 makeSelf
-//    本别名用不着。
+//    这里只需 `CollectorFamily`（继承 Collector<Feed>）；工厂与进料入口由接入流水线时的
+//    `CollectorLike` 检查，完成回调不调用它们。
 //    **结局即载荷，不设两份账**：份额非空 ⟺ 这次 run 成了。二者恒完全相关（交付路的斗必非空
 //    ——CAS 成功时 expected 不被改写；停止路必空），故再挂一枚结局枚举就是第二份账，两账一旦
 //    打架谁也说不清以哪份为准。超时不是一种结局（看门狗内政化重试，对 run 不可达）；拒收也
@@ -177,21 +183,17 @@ template <CollectorFamily C>
 using DoneFn = std::function<void(std::shared_ptr<const C>)>;
 
 // ── NoWatchdogMs：Collector::timeoutMs 的哨兵——**本次 run 不设看门狗**。
-// 看门狗管的是"一次尝试卡住了"，而它到点能做的只有两件事：发停机命令、换斗重发启动命令。
-// **若这两件恰好都是空动作**——既无停机协议、又无启动命令（常发流的采集卡即如此，LidarQ 是
-// 现成的客户）——换斗重发就是换一只空斗再什么都不发；而时限还只能靠猜，猜小了就周期性丢掉
-// **正在收的**那一帧，run 反而永远收不满。这类 run 的出路只有收齐 / 取消 / 主动关闭三条，本就
-// 不需要表。
-// 同理，结构上就没有终点的 run（连续运动，只能被取消）也不该设表：表一到点就是停机 + 重发，
-// 对连续运动即周期性顿挫——那是看门狗在制造故障，不是发现故障。（目前没有这种 run：云台的
-// 扇扫 / 循环只直发、不造斗。）
-// **判据是非正而不只是负**：0 同样无意义（QTimer::start(0) 下一轮事件循环即触发，会退化成
-// 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
+// timeoutMs() > 0 才启动看门狗；任何非正值都不设表，不只此哨兵。
+// 超时仍有当前尝试时，Device 由 makeSelf 创建新斗，CAS 替换成功后发送 buildStart 并重新计时；
+// 重试不发送 buildStop，停机命令只走撤单路径。命令表是否为空不决定是否设表。
+// 是否需要重试及具体时限由型号给出；不设表的尝试只能自然完成或被取消。
 inline constexpr int NoWatchdogMs = -1;
 
-// 编译期只检查 const 对象上的可调用性与 shared_ptr<自身> 返回类型，不检查函数体。
+// feed 必须来自 Collector<Feed>：按成员指针类型检查声明来源，拒绝同名隐藏或重载。
+// makeSelf 检查 const 对象上的可调用性与 shared_ptr<自身> 返回类型，不检查函数体。
 // 实现契约：只读不可变指示区，返回独立新斗及初始收集区，不访问 worker 正在写的收集区。
 template <typename C>
 concept CollectorLike = CollectorFamily<C> && requires(const C c) {
+    requires std::same_as<decltype(&C::feed), decltype(&Collector<typename C::Feed>::feed)>;
     { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;
 };

@@ -12,7 +12,9 @@
 
 ## 当前停点
 
-- 启动准入日志与工厂契约（2026-10-25 用户定）：Device.start 的既有拒绝分支分别报告缺少 Collector、未连接或占用不符、已有未结束请求；仅补失败日志，不改变判定顺序和返回值，发送失败仍只由 Handle 报告。makeSelf 的并发安全依赖实现只读不可变配置、不访问正在写入的收集区，并返回独立且初始的收集区；CollectorLike 仅检查 const 对象上的可调用性和返回类型，不能证明函数体。日志源、connectionChanged、状态及转发层保持；验证见维护操作。
+- RunBase 类型约束（2026-10-25 用户定）：DeviceLock 禁止对象复制、移动及赋值，shared_ptr 份额仍可共享；holder、取消铃和 ring 的局部保活副本保持。CollectorLike 增加成员指针来源检查，具体 Collector 必须沿用 Collector<Feed> 的 feed，拒绝同名隐藏或重载；makeSelf 的 const 可调用性及精确返回类型约束保持，函数体并发纪律仍靠审查。纠正看门狗重试不发送 buildStop、完成帧跨线程只读及对象存储位置等旧注释。收集、验锁、取消与运行状态均未改，验证见维护操作。
+
+- 启动准入日志与工厂契约（2026-10-25 用户定）：Device.start 的既有拒绝分支分别报告缺少 Collector、未连接或占用不符、已有未结束请求；仅补失败日志，不改变判定顺序和返回值，发送失败仍只由 Handle 报告。makeSelf 的并发安全依赖实现只读不可变配置、不访问正在写入的收集区，并返回独立且初始的收集区；对 makeSelf 的编译期检查仅涵盖 const 对象上的可调用性和返回类型，不能证明函数体。日志源、connectionChanged、状态及转发层保持；验证见维护操作。
 
 - 设备状态文案归 QML（2026-10-25 用户定）：DeviceBase 删除 status() 及属性，现有 holder() 补只读属性，与 isOpen/isLocked 共用 statusChanged；名称仍只归 DeviceLock。七个 QML 官邸转交 holder，CollectionTab 就地生成占用/空闲/未连接文案，不缓存状态。通知位置、TaskBase 排队收尾、连接及重连逻辑保持；测试和说明同步，验证见维护操作。
 

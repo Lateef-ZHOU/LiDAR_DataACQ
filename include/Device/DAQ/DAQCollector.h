@@ -32,8 +32,7 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 
-    // 门随 Collector：四扇全封——斗从出生就住堆上，只以份额示人（全文见 RunBase.h::Collector
-    // 的封门注）。本层显式再写一遍是为了**说话算数**：特殊成员逐类判，光看基类看不出本层的态。
+    // 一次尝试不可复制或搬移；生产链通过 shared_ptr 共享同一个对象。
     DAQCollector(const DAQCollector &) = delete;
     DAQCollector &operator=(const DAQCollector &) = delete;
     DAQCollector(DAQCollector &&) = delete;
@@ -46,6 +45,6 @@ private:
     const DAQContext context_;
 };
 
-// 流水线中的具体类型必须属于本族，且工厂精确返回自身类型。
+// 具体类型须属于本族、沿用 Collector 的 feed，且工厂精确返回自身类型。
 template <typename C>
 concept DAQCollectorLike = std::derived_from<C, DAQCollector> && CollectorLike<C>;

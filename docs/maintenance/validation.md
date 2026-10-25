@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：RunBase 锁身份与进料入口约束（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-runbase-contracts/`。本轮在 master 工作，仅本地提交，不推送。
+
+- DeviceLock 显式删除对象复制、移动构造及两类赋值；shared_ptr 份额仍可共享。CollectorLike 用成员指针类型检查 feed 的声明来源，拒绝型号同名隐藏或重载，保留基类公共进料流程和 makeSelf 的既有检查，不增加状态或转发层。
+- 修正看门狗重试不发送 buildStop、settled 不区分初始/收集中、完成帧跨线程只读及禁止复制不等于限定堆分配等注释；同步 DAQ/GMB 族注释、技术说明、协作约束和停点。source-audit.json 确认三个生产头除新增编译期约束和注释外代码一致，Device/Coro、具体型号、HandleCore 与固定依赖未改。
+- 现有生命周期夹具补充编译期正反例：对象四项特殊成员被禁，共享指针可复制移动；正常继承及 using 引入 feed 可通过，同名隐藏、追加重载和非 Collector 类型被拒。全部生产 Collector 与工厂精确返回类型的原有断言保持。使用主程序包含参数及既有生成的 probe.moc，以 MSVC /Zs /W4 /WX 编译整份 probe.cpp 通过、零诊断（contracts-compile.log）。本轮不链接或运行该专项夹具。
+- 主程序 Release /W4 **增量构建通过，零编译及 MSBuild 警告**（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（result.json）。
+- 按本轮指定范围，未重跑全量单头、qmllint、完整生命周期/三任务、Linux 或实物验证；sim-ui 和 Docker 交付保持。
+
 ## 2026-10-25：启动准入失败日志与 makeSelf 注释（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-start-admission/`。本轮在 master 工作，仅本地提交，不推送。

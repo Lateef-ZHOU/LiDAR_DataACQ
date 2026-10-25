@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <mutex>
 #include <vector>
 #include <QEvent>
@@ -740,6 +741,30 @@ class WrongFactory : public DAQCollector
 public:
     std::shared_ptr<DAQCollector> makeSelf() const;
 };
+// 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可。
+struct InheritedFeed : DAQCollector
+{
+    std::shared_ptr<InheritedFeed> makeSelf() const;
+};
+struct UsingFeed : InheritedFeed
+{
+    using InheritedFeed::feed;
+    std::shared_ptr<UsingFeed> makeSelf() const;
+};
+struct HiddenFeed : InheritedFeed
+{
+    bool feed(const QByteArray &, RxTime);
+    std::shared_ptr<HiddenFeed> makeSelf() const;
+};
+struct OverloadedFeed : InheritedFeed
+{
+    using InheritedFeed::feed;
+    bool feed(QByteArray &&, RxTime);
+    std::shared_ptr<OverloadedFeed> makeSelf() const;
+};
+static_assert(CollectorLike<InheritedFeed> && CollectorLike<UsingFeed>);
+static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
+static_assert(!CollectorLike<int>);
 static_assert(!DAQCollectorLike<WrongFactory>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
@@ -1254,6 +1279,10 @@ void manualSendFailures()
 void lockHolderOwnership()
 {
     static_assert(!std::is_default_constructible_v<DeviceLock>);
+    static_assert(!std::is_copy_constructible_v<DeviceLock> && !std::is_copy_assignable_v<DeviceLock>);
+    static_assert(!std::is_move_constructible_v<DeviceLock> && !std::is_move_assignable_v<DeviceLock>);
+    static_assert(std::is_copy_constructible_v<std::shared_ptr<DeviceLock>>
+                  && std::is_move_constructible_v<std::shared_ptr<DeviceLock>>);
     static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), const QString &>);
     SimGimbalDevice a{nullptr}, b{nullptr};
     require(a.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
