@@ -13,10 +13,10 @@
 
 // 云台族公共到位/驻留判据与位形读口；型号以 TypedGMBCollector 的标签区分。
 // 指示区不可变，收集区只由收包线程写，完成后按 const 份额交付。
+// 对象不可复制或移动的约束由 Collector 基类统一提供，调用方只共享指针份额。
 class GMBCollector : public Collector<PanTiltModel>
 {
 public:
-    using Clock = std::chrono::steady_clock;
     static constexpr std::chrono::milliseconds kMinHold{2000}; // 驻留下限：任务页的输入框同此下限，斗再兜一道
 
     // 型号通过 makeMoveCollector 交齐一次尝试的不可变配置：目标、容差（°）、等待时长、
@@ -34,13 +34,6 @@ protected:
     ~GMBCollector() = default;
 
 public:
-
-    // 一次尝试不可复制或搬移；生产链通过 shared_ptr 共享同一个对象。
-    GMBCollector(const GMBCollector &) = delete;
-    GMBCollector &operator=(const GMBCollector &) = delete;
-    GMBCollector(GMBCollector &&) = delete;
-    GMBCollector &operator=(GMBCollector &&) = delete;
-
     // 仅由已收到的圈内样本判齐：未进圈时 firstHitAt_ 为空，停止回报时 lastHitAt_ 不再推进。
     // 此处不读当前时间，避免仅因时间流逝就把缺少新回报的尝试判为完成。
     [[nodiscard]] bool settled() const override
@@ -62,6 +55,8 @@ public:
 
 
 private:
+    using Clock = std::chrono::steady_clock;
+
     // [worker] 每口先记录实测位形；圈内样本设置首次时刻并推进末次时刻，圈外样本不改两个时刻。
     // settled 统一判断首末间隔；完成后 Collector::feed 不再调用本口，实测结果也随之冻结。
     // RxTime 是可能被校时调整的墙钟；这里量等待时长，使用处理样本时的单调钟。

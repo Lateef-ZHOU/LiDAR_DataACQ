@@ -37,6 +37,19 @@ template<class C> constexpr bool gmbFactoryContract =
     && std::same_as<decltype(std::declval<const C &>().makeSelf()), std::shared_ptr<C>>
     && !CanFeedConst<C>;
 static_assert(gmbFactoryContract<SqafCollector> && gmbFactoryContract<McztCollector> && gmbFactoryContract<SimGimbalCollector>);
+
+template<class C> concept HasPublicClock = requires { typename C::Clock; };
+static_assert(!HasPublicClock<GMBCollector>);
+// 使用可正常析构的具体类型检查，避免族基的 protected 析构掩盖复制/移动能力。
+template<class C> constexpr bool gmbIdentityContract =
+    !std::is_abstract_v<C> && std::is_destructible_v<C>
+    && !std::is_copy_constructible_v<C> && !std::is_move_constructible_v<C>
+    && !std::is_copy_assignable_v<C> && !std::is_move_assignable_v<C>
+    && std::is_copy_constructible_v<std::shared_ptr<const C>> && std::is_move_constructible_v<std::shared_ptr<const C>>
+    && std::is_copy_assignable_v<std::shared_ptr<const C>> && std::is_move_assignable_v<std::shared_ptr<const C>>
+    && !HasPublicClock<C> && C::kMinHold == GMBCollector::kMinHold;
+static_assert(gmbIdentityContract<SqafCollector> && gmbIdentityContract<McztCollector> && gmbIdentityContract<SimGimbalCollector>);
+
 const RxTime sampleTime = RxTime(std::chrono::seconds(100000)) + std::chrono::microseconds(123456) + RxTime::duration(1);
 
 template<class C>

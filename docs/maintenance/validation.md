@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：GMBCollector 对象身份与时钟访问边界（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-identity/`。本轮在 master 工作，仅本地提交，不推送。
+
+- 删除 GMBCollector 本层四个重复的复制/移动禁令，由 Collector 基类统一约束；Clock 移到已有 private 区，kMinHold 保持公开且值不变。纠正对象身份约束归属的注释，同步技术说明、测试说明和维护停点。
+- 在现有 collector_data_probe 中补编译期断言：三种具体云台 Collector 非抽象且可正常析构，仍不可复制/移动构造及赋值；const 共享指针份额仍可复制/移动及赋值。Clock 在族基和具体类型上均不可公开访问，具体类型仍能公开读取 kMinHold。使用具体类型检查，避免 protected 族基析构导致的不可构造结果掩盖复制约束。
+- Collector 夹具 Release /W4 /WX 增量构建通过，所有新增断言成立，零编译及 MSBuild 警告（collector-build.log）。主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。本轮只编译夹具，不重跑已有 Collector 运行时测试。
+- 新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（smoke-result.json）。source-audit.json **4/4** 对照通过：除指定声明删除、Clock 放置和注释外，生产代码一致；没有新增成员，到位、驻留、makeSelf、重试及取消逻辑不变。
+- 未改具体型号、DAQ、HandleCore、sim-ui 或 Docker 交付；未重跑完整设备生命周期、三任务序列、单头、qmllint、Linux 或实物验证。DAQ/GMB 空 Collector 日志继续暂缓。
+
 ## 2026-10-25：GMBCollector 驻留说明与边界验证（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-dwell/`。本轮在 master 工作，仅本地提交，不推送。
