@@ -90,8 +90,8 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
     check("online single-axis edit keeps other axis and logs once", submit(0, 6.7)
           && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4
           && logs.size() == 1 && measure(6.7, 23.4));
-    const auto lock = std::make_shared<DeviceLock>();
-    check("occupied Sim edit preserves QML values and motor limits", gimbal->tryLock(lock, QStringLiteral("speed probe"))
+    const auto lock = std::make_shared<DeviceLock>(QStringLiteral("speed probe"));
+    check("occupied Sim edit preserves QML values and motor limits", gimbal->tryLock(lock)
           && submit(0, 45.0) && submit(1, 50.0)
           && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4
           && !gimbal->setSpeeds(45.0, 50.0) && measure(6.7, 23.4));
@@ -129,7 +129,7 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
         const QSignalBlocker block(gimbal);
         check("initial sync failure fixture holds a real lock before notification", connectButton()
               && QTest::qWaitFor([&] { return gimbal->isOpen(); })
-              && gimbal->tryLock(lock, QStringLiteral("before ready")));
+              && gimbal->tryLock(lock));
         QCoreApplication::processEvents();
     }
     Q_EMIT gimbal->statusChanged();
@@ -470,9 +470,9 @@ void checkLogging(QQmlEngine &engine, Check check)
         if constexpr (std::same_as<std::remove_cvref_t<decltype(gimbal)>, SimGimbalDevice>)
         {
             gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-            const auto owner = std::make_shared<DeviceLock>();
+            const auto owner = std::make_shared<DeviceLock>(QStringLiteral("mounting log probe"));
             check("virtual mounting guard acquires a real device lock",
-                  QTest::qWaitFor([&] { return gimbal.parent()->property("isOpen").toBool(); }) && gimbal.tryLock(owner, QStringLiteral("mounting log probe")));
+                  QTest::qWaitFor([&] { return gimbal.parent()->property("isOpen").toBool(); }) && gimbal.tryLock(owner));
             const auto refusedBefore = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发"));
             check("locked QML positioning reports only one admission refusal",
                   activate(view.get(), QStringLiteral("前往世界角"))

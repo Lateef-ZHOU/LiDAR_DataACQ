@@ -85,9 +85,9 @@ public:
         void engage(const LockRequest &request)
         {
             devs_ = request.devs;
-            auto token = std::make_shared<DeviceLock>();
+            auto token = std::make_shared<DeviceLock>(request.holder);
             for (DeviceBase &d : devs_)
-                if (!d.tryLock(token, request.holder))
+                if (!d.tryLock(token))
                 {
                     for (DeviceBase &done : devs_)
                         done.releaseLock(token); // 收干净：没锁上的那台是空动作
@@ -111,13 +111,13 @@ public:
 
         std::vector<std::reference_wrapper<DeviceBase>> devs_; // 本帧请求锁哪几台（准备模块填）
 
-        // 锁令牌：**与锁同生同灭**（身份 + 取消槽两件一体，见 DeviceLock）。
+        // 锁令牌持有占用者名字与取消槽（见 DeviceLock）。
         //   · 身份：指针本身即 identity——设备 lockMatches 比对的就是它；
         //   · 取消入口：调它 = 摇槽里那支铃 = 打断当前挂起的那次等待；
         //   · **换弹权止于协程帧**（见 DeviceLock 类注）；
         //   · 唯一置位点 = 准备模块（全员锁上才落槽）；唯一复位点 = 后处理模块。[仅主]
         //
-        // **令牌锁上了才造**："`lock_` 非空 ⟺ 本帧持锁"是结构事实，不另设 bool（一个事实一处）。
+        // 全员锁上后才写入 lock_："`lock_` 非空 ⟺ 本帧持锁"，不另设 bool。
         // 前提（用户定）：要协程参与的任务**一律加锁并占用设备**——promise 只能从锁请求构造，没有锁请求的协程编译不过。
         // 锁请求可以**没成**（设备被占 / 未连接）：那时 lock_ 为空，协程体第一件事就是 co_return；若竟然挂起，
         // 那一次等待没人打断得了（`await_suspend` 的 arm 处判空，不会崩）。

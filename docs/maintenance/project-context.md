@@ -128,7 +128,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 2026-10-24 用户定：Device.send 保留 canEngage 准入检查，拒绝时统一记录“设备未连接或正被占用，指令未下发”，不重新读取 isOpen 区分日志。通过准入后，实际发送失败仅由 Handle 报告；teardown 不检查连接、不因发送失败中止本地撤单。isOpen 仍供准入及界面状态读取，不新增状态缓存或发送模式。
 
-`DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
+`DeviceLock` 是身份令牌，不是互斥量。令牌在构造时接收并只读保存 holder，名称随锁存在；取消铃仍可由协程换装。DeviceBase 仅持有共享锁，holder()/status() 从锁读取，tryLock 只接收锁，不另存名称。释放一台设备的份额不会清空其他持有者所见的名称。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
 `DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。主动关闭、取消、页面销毁要能解除等待；瞬时掉线保持 Handle 自动重连及原重试机制。QML 官邸持有业务对象；设备按上述预析构链等待线程、同步撤销跨设备借用，然后清理其依赖状态。
 

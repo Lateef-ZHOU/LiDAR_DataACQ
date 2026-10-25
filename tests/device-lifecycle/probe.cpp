@@ -426,9 +426,9 @@ void callbackShutdown(bool throughBase)
                 "retiring must follow callback exit and precede derived cleanup");
         ++retired;
     });
-    auto lock = std::make_shared<DeviceLock>();
+    auto lock = std::make_shared<DeviceLock>(QStringLiteral("probe"));
     lock->arm([&] { ++unlocked; });
-    require(device->tryLock(lock, "probe"), "lock failed");
+    require(device->tryLock(lock), "lock failed");
     require(device->start(std::make_shared<ProbeCollector>(), [&](auto result) {
         require(!result && state->active == 0, "run cancellation preceded callback exit");
         ++canceled;
@@ -1131,9 +1131,9 @@ void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
     };
     openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    auto oldLock = std::make_shared<DeviceLock>();
+    auto oldLock = std::make_shared<DeviceLock>(QStringLiteral("old task"));
     oldLock->arm([&] { ++oldRang; });
-    require(device.tryLock(oldLock, "old task"), "old task lock rejected");
+    require(device.tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
         require(device.begin(std::make_shared<RoutingCollector>(NoWatchdogMs), [&](auto frame) {
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
@@ -1143,9 +1143,9 @@ void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
     require(!device.isOpen() && !device.isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "close returned before canceling old run and releasing its lock");
     const auto next = openWithoutEvents(); // 旧 false 仍排队，新 true 也未处理。
-    auto newLock = std::make_shared<DeviceLock>();
+    auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
     newLock->arm([&] { ++newRang; });
-    require(device.tryLock(newLock, "new task"), "new task lock rejected after close");
+    require(device.tryLock(newLock), "new task lock rejected after close");
     require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [&](auto frame) {
         require(!frame, "unfinished new task unexpectedly completed");
         ++newCanceled;
@@ -1196,8 +1196,8 @@ void manualSendFailures()
     }, Qt::DirectConnection);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return ready.load(); }) && readyWasOpen, "connection was announced before publication");
-    const auto owner = std::make_shared<DeviceLock>();
-    require(gimbal.tryLock(owner, "send probe"), "send admission lock failed");
+    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("send probe"));
+    require(gimbal.tryLock(owner), "send admission lock failed");
     simulatedLogs.clear();
     require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
             "occupied command admission was not rejected exactly once");
@@ -1211,13 +1211,53 @@ void manualSendFailures()
     gimbal.close();
 }
 
+void lockHolderOwnership()
+{
+    static_assert(!std::is_default_constructible_v<DeviceLock>);
+    static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), const QString &>);
+    SimGimbalDevice a{nullptr}, b{nullptr};
+    require(a.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
+                && b.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
+                && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "holder fixture failed to open");
+    QString name = QStringLiteral("shared task");
+    auto owner = std::make_shared<DeviceLock>(name);
+    name = QStringLiteral("edited UI draft");
+    int rings = 0;
+    owner->arm([&] { ++rings; });
+    require(a.tryLock(owner) && b.tryLock(owner)
+                && a.holder() == QStringLiteral("shared task") && b.holder() == a.holder()
+                && a.status() == QStringLiteral("被「shared task」占用"),
+            "devices did not display the holder captured by their shared token");
+    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
+    require(!b.tryLock(other) && !b.tryLock({}), "foreign or empty token replaced an occupied lock");
+    b.releaseLock(other);
+    require(b.holder() == owner->holder(), "rejected operation changed the token holder");
+
+    const std::weak_ptr<const DeviceLock> observed = owner;
+    owner.reset(); // 两台设备继续共同持有名称及令牌。
+    auto held = observed.lock();
+    require(held != nullptr, "devices failed to retain their token");
+    a.releaseLock(held);
+    require(a.holder().isEmpty() && !a.isLocked() && b.holder() == held->holder() && rings == 1,
+            "releasing one device erased the other device's holder");
+    require(a.tryLock({}) && !a.isLocked() && a.holder().isEmpty(), "empty token created occupancy");
+    b.close();
+    require(b.holder().isEmpty() && !b.isLocked() && rings == 2
+                && held->holder() == QStringLiteral("shared task"),
+            "closing a device changed the surviving token's holder");
+    held.reset();
+    require(observed.expired(), "token survived its final owning share");
+    a.close();
+    qInfo("PASS: holder belongs to shared lock, immutable name, partial release and final lifetime");
+}
+
 void mountingLockChecks()
 {
     SimGimbalDevice gimbal{nullptr};
     GMBDeviceBase &family = gimbal;
     const DeviceBase &device = family.device();
-    const auto owner = std::make_shared<DeviceLock>();
-    const auto other = std::make_shared<DeviceLock>();
+    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("mounting test"));
+    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
     int changed = 0;
     QStringList mountingLogs;
     auto *logSource = qobject_cast<SimGimbalHandle *>(gimbal.logSourceObject());
@@ -1231,7 +1271,7 @@ void mountingLockChecks()
     require(family.setMounting(WorldModel(10, 0), {}) && changed == 1, "offline mounting rejected");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return gimbal.isOpen(); }) && device.canEngage({}), "connected device cannot engage");
-    require(gimbal.tryLock(owner, "mounting test"), "mounting owner failed to lock");
+    require(gimbal.tryLock(owner), "mounting owner failed to lock");
     require(device.lockMatches(owner) && device.canEngage(owner)
             && !device.lockMatches(other) && !device.canEngage(other)
             && !device.lockMatches({}) && !device.canEngage({}), "lock identity predicates disagree");
@@ -1739,6 +1779,7 @@ int main(int argc, char **argv)
         for (const bool timedNext : {false, true})
             synchronousCloseAndReopen(oldHasRun, timedNext);
     manualSendFailures();
+    lockHolderOwnership();
     mountingLockChecks();
     taskPreflight();
     taskPageIsolation();

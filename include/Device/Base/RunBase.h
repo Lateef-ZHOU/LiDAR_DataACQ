@@ -5,6 +5,7 @@
 #include <utility>
 #include <QByteArray>
 #include <QList>
+#include <QString>
 
 #include "Device/Base/RxTime.h"
 
@@ -24,14 +25,15 @@
 //    ⟺ run 进行中，CAS 摘出即注销——摘状态一个动作同时取得投递权与结果所有权，**一道闸**。
 // ============================================================
 
-// ── DeviceLock：锁令牌 = **身份 + 取消槽**两件一体。
+// ── DeviceLock：锁令牌持有占用者名称与取消槽，指针表示身份。
 //    · 身份：**指针本身即 identity**——设备 lockMatches 比对的就是它（全链 shared_ptr，比对是
 //      一次 `==`）；
+//    · 占用者名称：构造时确定，随令牌存在；设备只读，不另存副本。
 //    · 取消槽：槽**就是本类的成员**（一支可换弹的铃）。
-//    **令牌锁上了才造**：协程的准备模块（`DeviceCoro::promise_type` 的构造函数）造一枚、逐台
+//    协程的准备模块（`DeviceCoro::promise_type` 的构造函数）先造一枚、逐台
 //    试锁，全员锁上才留下——故"帧里有令牌 ⟺ 本帧持锁"。
 //    **放锁不在本类**：那是后处理模块（promise 的析构与 final_suspend）显式做的一件事——逐台
-//    releaseLock。本类只有"身份 + 铃"。
+//    releaseLock；某台设备释放份额，不清空令牌上的名称。
 //    调铃 = 打断当前挂起的等待（谁调都行：主动关闭 / 用户停 / ~DeviceCoro）；令牌可被多发促调，
 //    故不自耗。
 //    **换弹权由 const 结构性把守，界线画在协程帧上**：`arm` 非 const、`ring` const；
@@ -46,6 +48,10 @@
 class DeviceLock
 {
 public:
+    explicit DeviceLock(QString holder) : holder_(std::move(holder)) {}
+
+    [[nodiscard]] const QString &holder() const noexcept { return holder_; }
+
     // 换弹 [仅主]：装进"唤醒本次等待"的铃（AwaiterBase 挂起成立之后调，每次挂起一发）。
     // **非 const 是设计**：见类注——它把"谁能换弹"变成编译期的事。
     void arm(std::function<void()> bell) { bell_ = std::move(bell); }
@@ -60,9 +66,9 @@ public:
     }
 
 private:
+    const QString holder_; // 随锁构造和销毁，不提供改名入口。
+
     // 变量槽：空 = 当前无等待可打断（出生态即此；令牌随最后一份份额而亡，铃随之亡，无须另行清空）。
-    // **态②：六件特殊成员全由编译器生成**（本类恒经 shared_ptr 触及，从不拷贝搬家，也没有特需
-    // 析构要保护）。
     std::function<void()> bell_;
 };
 

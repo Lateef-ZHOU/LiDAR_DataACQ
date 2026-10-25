@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：占用者名称归还锁令牌（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-lock-holder/`。本轮仅修正 master 中的名称所有权；HandleCore、固定依赖版本、sim-ui 和 Docker 交付未改，仅本地提交，不推送。
+
+- DeviceLock 构造时接收 holder，以 const QString 持有；DeviceBase 删除名称成员，tryLock 仅收锁，holder()/status() 从当前锁读取。协程造锁时交入名称。身份比较、取消铃、显式释放、收包 CAS 和关闭链不变；设备释放份额不清空仍存活令牌的名称。旧注释及维护约束已同步。
+- 生命周期新增实际两台虚拟云台共享锁验证：创建后的输入草稿变化不影响名称，异令牌及空令牌不能替换占用，部分释放不影响另一台的名称，关闭后外部持有的令牌名称仍在，最后一份强引用释放后令牌销毁。既有取消、部分失败、旧完成消息与新看门狗等路径继续回归。设备生命周期 **1/1（32.06 秒）**、三种任务序列 **1/1（56.70 秒）**通过，专项 /W4 /WX 构建零诊断。
+- 主程序 Release /W4 增量构建零编译及 MSBuild 警告；**66 个生产单头**独立编译零错误/警告；CMake 配置 qmllint 零警告、基线一致。新程序离屏存活 8 秒，stderr SHA256 保持 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，仅既有字体目录提示。主程序及生命周期实际使用公开固定依赖 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61`，没有源码覆盖。
+- sim-surface 原型的直接造锁与 tryLock 调用同步适配，本轮未重跑完整在线图表探针，也未新增硬件或 Linux 验证。
+
 ## 2026-10-25：发布回调工厂版本并升级远端固定依赖（用户定）
 
 HandleCore 已推送 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61` 至 GitHub master；应用唯一 HandleDependency.cmake 固定该完整提交。证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-handle-remote-update/`。本轮应用只更新依赖版本和说明，include/src、重连/取消/消费/关闭逻辑均未改。

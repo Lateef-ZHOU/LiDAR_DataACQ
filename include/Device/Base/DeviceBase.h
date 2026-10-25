@@ -82,24 +82,23 @@ public:
     [[nodiscard]] QString status() const
     {
         if (isLocked())
-            return QStringLiteral("被「%1」占用").arg(holder_);
+            return QStringLiteral("被「%1」占用").arg(lock_->holder());
         return isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
     }
 
     ~DeviceBase() override = default;
 
     // 加锁：canEngage 通过则持有（按值收份额 + move 入槽）。
-    // holder = 占用者名字（经 LockRequest 透传给协程的准备模块，只作显示）。
+    // 占用者名字由锁在创建时持有，设备只接收锁份额。
     // **空令牌是空动作**（返 true、不落槽、不喊话——见定义处），故本口幂等；
     // 返 false 只有一个意思：**此刻这台设备用不了**（别人占着 / 没连接）。
-    [[nodiscard]] bool tryLock(std::shared_ptr<const DeviceLock> lock, QString holder);
+    [[nodiscard]] bool tryLock(std::shared_ptr<const DeviceLock> lock);
 
     // ── 锁的只读面：给界面显示"占没占、谁占着"。[主]
     // **只作显示，裁判仍是 tryLock**：界面收到 statusChanged 时现问一遍，点开始那一刻才真正抢锁。
     [[nodiscard]] bool isLocked() const noexcept { return bool(lock_); }
-    // 占用者名字：试锁时经 LockRequest 透传（任务交任务名，设备页的测试协程交自己的名字）。空闲时
-    // 交空串——名字与锁同进同出：tryLock 写、dropLock 清。
-    [[nodiscard]] QString holder() const { return isLocked() ? holder_ : QString(); }
+    // 占用者名字只从当前锁读取；空闲时返回空串，不另存显示缓存。
+    [[nodiscard]] QString holder() const { return lock_ ? lock_->holder() : QString(); }
 
     // [主] 归还锁 + **喊一声**：**验锁进门**（lockMatches：空闲，或出示的正是持有者的令牌），
     // 槽本来就空则是空动作、不喊（与 tryLock 的空判对称：重复释放不重复喊）。
@@ -135,16 +134,11 @@ protected:
 private:
 
     // 锁槽（identity 鉴权；绝不对外泄露）。**空 ⟺ 本台空闲**，一个事实一处。
-    // **const 指向物是设计**：本层只需比对身份与摇铃，换弹权归协程帧（见 DeviceLock 类注）。
+    // **const 指向物是设计**：本层只读名称、比对身份与摇铃，换弹权归协程帧（见 DeviceLock 类注）。
     // **是 shared 不是 weak**（用户定）：设备不需要知道"协程还在不在"；比对是一次指针比较、摘锁
     // 不必 promote。**代价明码**：放锁彻底是显式的（协程的后处理模块逐台归还），没有"持有者
     // 猝死即自动空闲"那层兜底。
     std::shared_ptr<const DeviceLock> lock_;
-
-    // 占用者名字（与 lock_ 同进同出：tryLock 写、dropLock 清；**只经 holder() / status() 读**）。
-    // 住设备的锁槽旁而不住令牌里：令牌由协程的准备模块创造，设备拿到的是 const 份额（换弹权由 const
-    // 把守）——往令牌里写名字就得开写权限。写在这里效果相同，锁机制一字不动。
-    QString holder_;
 };
 
 // 类内传入成员指针类型，检查本层声明而不公开预析构入口。
@@ -158,7 +152,7 @@ concept DeviceLifecycleLayer = std::derived_from<T, DeviceBase>
 template <typename T, typename Member>
 concept FinalDevice = DeviceLifecycleLayer<T, Member> && std::is_final_v<T> && (!std::is_abstract_v<T>);
 
-inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString holder)
+inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock)
 {
     if (!canEngage(lock))
         return false; // 别人占着 / 没连接：这台设备此刻用不了
@@ -174,7 +168,6 @@ inline bool DeviceBase::tryLock(std::shared_ptr<const DeviceLock> lock, QString 
     if (!lock)
         return true;
     lock_ = std::move(lock);
-    holder_ = std::move(holder);
     Q_EMIT statusChanged(); // 锁槽已写好，属性读取能得到占用者。
     return true;
 }
@@ -195,7 +188,6 @@ inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &loc
 inline void DeviceBase::dropLock() noexcept
 {
     const auto token = std::exchange(lock_, {}); // 摘出即防重入
-    holder_.clear();                             // 名字与锁同进同出
     if (token)
         token->ring(); // 摇令牌即取消：收协程当前的等待
 }
