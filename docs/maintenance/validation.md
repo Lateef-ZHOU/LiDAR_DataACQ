@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：恢复断开通知统一收尾，记录迟到通知缺陷（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-queued-disconnect/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付保持。
+
+- Device 恢复 onConnectionChanged：收到 false 后撤当前运行、释放锁并通知持有者，再发 statusChanged；true 刷新状态。close 只同步停止 Handle，换参 open 同样通过旧连接的断开通知收尾，不加占用检查。预析构仍同步关闭、retiring、撤单及放锁；CAS、看门狗、消费与协程代码未改。
+- 旧有无 run × 手动关闭/换参重连四组合验证通过，覆盖只持锁、占用中换参、通知后再启动新任务、看门狗重试及重复关闭。新有无看门狗两组合确定性复现已接受的缺陷：旧 false 留在队列中时重新连接并下单，处理通知会误撤新任务、释放新锁、停止看门狗并向新连接发停机命令。注释和待办明确记录，不声称已修复。
+- 两卡取消/失败仍保留已完成帧；若 B 在 close 等待期间完成，A/B 的完成消息先于断开通知交付，整组可以成功。测试按恢复后的排队语义更新，锁名称测试也在通知处理后检查释放。首次新增复现断言因 RoutingCollector 默认无停机命令失败；夹具补齐 buildStop 后重新构建、完整回归通过，生产逻辑未因此加补丁。
+- 主程序 Release clean-first /W4 构建零编译及 MSBuild 警告；生命周期夹具 /W4 /WX 构建零诊断。CTest **2/2**：device_lifecycle **32.03 秒**、task_sequences **55.46 秒**，包含三个独立任务、普通取消、已完成帧、预析构及旧完成消息不影响新看门狗的既有回归。
+- 单头编译 **66/66**、零诊断；CMake 配置的 qmllint 退出 0、零 Warning/Error，与基线一致。新主程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致。未连接实卡，未重跑 Linux 或在线图表套件。
+
 ## 2026-10-25：设备状态文案迁入 QML（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-status-qml/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付保持。
@@ -59,6 +69,8 @@ HandleCore 已推送 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61` 至 GitHub maste
 - 维护入口、接口契约和回调清单已同步。后续发布库后再升级应用固定版本；本轮未改运行策略或新增状态位。
 
 ## 2026-10-25：主动关闭同步撤单，忽略迟到断开通知（用户定）
+
+阶段记录：同日后续用户裁定已恢复断开通知统一收尾，现状与验证见本页顶部；此处保留当时的实现与验证依据。
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-device-close/`。本轮在 master 工作；HandleCore、固定依赖版本、sim-ui 与 Docker 交付未改。
 

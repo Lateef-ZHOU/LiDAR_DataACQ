@@ -15,6 +15,7 @@
 #include <QSemaphore>
 #include <QProcess>
 #include <QtTest/QSignalSpy>
+#include <QtTest/QTest>
 #include <QThread>
 #include <QQmlEngine>
 #include <QQmlComponent>
@@ -719,6 +720,7 @@ public:
     bool settled() const override { return !buf_.isEmpty(); }
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
+    QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
     int timeoutMs() const override { return timeout_; }
 private:
     void onFeed(const QByteArray &raw, RxTime at) override
@@ -1068,12 +1070,12 @@ void partialGroupCompletion(int mode)
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
     else if (mode == 1) b.stop(audit.requestLock.lock()); // B 失败，整组返回空。
-    else if (mode == 3 || mode == 4) b.close(); // 主动断开同步结束整组，不等待旧断开通知。
+    else if (mode == 3 || mode == 4) b.close(); // 断开通知排队；收包先完成的帧仍交付。
     else group.reset(); // 任务取消，等待器先被销毁。
     const size_t expectedB = (mode == 0 || mode == 4) ? 1u : 0u;
-    require(spinUntil([&] { return aa->snapshot().size() == 1 && ab->snapshot().size() == expectedB; }), "completed frame lost after group exit");
-    if (mode == 0) require(audit.returned && audit.success, "successful pair did not finish");
-    else if (mode == 1 || mode == 3 || mode == 4) require(audit.returned && !audit.success, "partial failure reported success");
+    require(spinUntil([&] { return audit.returned && aa->snapshot().size() == 1 && ab->snapshot().size() == expectedB; }), "completed frame lost after group exit");
+    if (mode == 0 || mode == 4) require(audit.returned && audit.success, "completed pair did not finish before queued disconnect");
+    else if (mode == 1 || mode == 3) require(audit.returned && !audit.success, "partial failure reported success");
     else require(audit.returned && !audit.success, "canceled group did not exit with failure");
     require(ab->snapshot().size() == expectedB, "B consumption did not match completed state");
     QCoreApplication::processEvents();
@@ -1118,7 +1120,7 @@ void teardownSendFailures()
     }
 }
 
-void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
+void queuedConnectionCleanup(bool oldHasRun, bool replaceConnection)
 {
     auto audit = std::make_shared<ConsumeAudit>();
     int oldCanceled = 0, newCanceled = 0, oldRang = 0, newRang = 0;
@@ -1127,7 +1129,7 @@ void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = true;
         transport->repeatData = true; // close 唤醒后直接退出，不交付测试数据。
-        require(device.open({transport}), "synchronous-close open rejected");
+        require(device.open({transport}), "queued-cleanup open rejected");
         acquire(transport->loopEntered);
         require(device.isOpen(), "connection not published before loop");
         return transport;
@@ -1142,31 +1144,66 @@ void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
             ++oldCanceled;
         }, oldLock), "old task rejected");
-    device.close();
-    require(!device.isOpen() && !device.isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
-            "close returned before canceling old run and releasing its lock");
-    const auto next = openWithoutEvents(); // 旧 false 仍排队，新 true 也未处理。
-    auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
-    newLock->arm([&] { ++newRang; });
-    require(device.tryLock(newLock), "new task lock rejected after close");
-    require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [&](auto frame) {
-        require(!frame, "unfinished new task unexpectedly completed");
-        ++newCanceled;
-    }, newLock), "new task rejected after immediate reopen");
-    require(next->starts == 1 && newCanceled == 0, "new task did not start");
+    if (replaceConnection)
+        openWithoutEvents(); // 参数变化直接重连，占用不能阻止这条强制通道。
+    else
+        device.close();
+    require(device.isOpen() == replaceConnection && device.isLocked() && oldCanceled == 0 && oldRang == 0,
+            "connection change did not leave business cleanup to its queued notification");
     QSignalSpy status(&device, &DeviceBase::statusChanged);
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    require(newCanceled == 0 && newRang == 0 && device.isLocked(),
-            "old false canceled new run or released its lock");
-    require(status.count() == 1, "false notified status or true stopped refreshing status");
-    if (timedNext)
-        require(spinUntil([&] { return next->starts >= 2; }), "old false stopped the new watchdog");
-    require(newCanceled == 0 && audit->snapshot().empty(), "unfinished new task canceled or consumed");
+    require(!device.isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
+            "queued disconnect did not cancel old run and release its lock");
+    require(status.count() == (replaceConnection ? 2 : 1), "connection notifications did not refresh status");
+    const auto next = openWithoutEvents();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
+    auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
+    newLock->arm([&] { ++newRang; });
+    require(device.tryLock(newLock), "new task lock rejected after queued cleanup");
+    require(device.begin(std::make_shared<RoutingCollector>(30), [&](auto frame) {
+        require(!frame, "unfinished new task unexpectedly completed");
+        ++newCanceled;
+    }, newLock), "new task rejected after queued cleanup");
+    require(next->starts == 1 && newCanceled == 0, "new task did not start");
+    require(spinUntil([&] { return next->starts >= 2; }), "new watchdog did not retry after normal reconnect");
+    require(newCanceled == 0 && newRang == 0 && audit->snapshot().empty(), "unfinished new task canceled or consumed");
     device.close();
-    require(newCanceled == 1 && newRang == 1 && !device.isLocked(), "new close did not finish synchronously");
     device.close();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    require(newCanceled == 1 && newRang == 1, "repeat close or old false canceled twice");
+    require(newCanceled == 1 && newRang == 1 && !device.isLocked(), "repeated close did not cancel exactly once");
+}
+
+void knownLateDisconnect(bool timedNext)
+{
+    // 已接受的时序缺陷：不处理旧断开通知便重新连接、加锁、下单，旧 false 会撤掉新单。
+    auto audit = std::make_shared<ConsumeAudit>();
+    int canceled = 0, rang = 0;
+    RoutingDAQ device(audit);
+    const auto openWithoutEvents = [&] {
+        auto transport = std::make_shared<ProbeState>();
+        transport->waitData = transport->repeatData = true;
+        require(device.open({transport}), "late-disconnect open rejected");
+        acquire(transport->loopEntered);
+        return transport;
+    };
+    openWithoutEvents();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    device.close();
+    const auto next = openWithoutEvents();
+    auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
+    lock->arm([&] { ++rang; });
+    require(device.tryLock(lock), "new connection not admitted before old notification");
+    require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [&](auto frame) {
+        require(!frame, "unfinished task unexpectedly completed");
+        ++canceled;
+    }, lock), "late-disconnect new task rejected");
+    require(next->starts == 1 && canceled == 0, "new task did not precede old notification");
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    require(device.isOpen() && !device.isLocked() && canceled == 1 && rang == 1 && next->stops == 1,
+            "accepted late-disconnect behavior changed");
+    QTest::qWait(60);
+    require(next->starts == 1 && canceled == 1 && audit->snapshot().empty(),
+            "canceled task retried, completed twice or was consumed");
 }
 
 void manualSendFailures()
@@ -1246,6 +1283,7 @@ void lockHolderOwnership()
             "releasing one device erased the other device's holder");
     require(a.tryLock({}) && !a.isLocked() && a.holder().isEmpty(), "empty token created occupancy");
     b.close();
+    QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
     require(b.holder().isEmpty() && !b.isLocked() && rings == 2
                 && held->holder() == QStringLiteral("shared task"),
             "closing a device changed the surviving token's holder");
@@ -1780,8 +1818,10 @@ int main(int argc, char **argv)
     sourceTypeChecks();
     teardownSendFailures();
     for (const bool oldHasRun : {false, true})
-        for (const bool timedNext : {false, true})
-            synchronousCloseAndReopen(oldHasRun, timedNext);
+        for (const bool replaceConnection : {false, true})
+            queuedConnectionCleanup(oldHasRun, replaceConnection);
+    for (const bool timedNext : {false, true})
+        knownLateDisconnect(timedNext);
     manualSendFailures();
     lockHolderOwnership();
     mountingLockChecks();
@@ -1800,7 +1840,7 @@ int main(int argc, char **argv)
     queuedCompletionsWatchdog();
     staleAttemptDoesNotConsume();
     for (int mode = 0; mode < 5; ++mode) partialGroupCompletion(mode);
-    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, synchronous close/reopen, partial failure/cancel/close retention");
+    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, queued close/reopen, known late-disconnect cancellation, partial failure/cancel/close retention");
 }
 
 #include "probe.moc"

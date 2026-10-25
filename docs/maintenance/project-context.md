@@ -98,7 +98,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 Device 模板层的 open(params)、start、send、stop 为 protected，仅供族层和官邸调用；外部使用官邸连接/手动命令与族 begin/stop，沿用既有入口，不增加转发层。close、isOpen、日志源和 DeviceBase 的锁接口保持公开。DeviceBase 不声明 chartParameters，绘图参数直接由具体后端提供给自己的 QML。
 
-2026-10-25 用户定：DeviceBase 删除 status 文案接口，只提供只读 isOpen/isLocked/holder；isOpen 观察 Handle 已发布的连接，isLocked 和 holder 取当前锁份额及令牌名称。七个 QML 官邸转交这些事实，CollectionTab 的提示绑定就地生成“被「名称」占用／空闲／未连接”，优先显示占用，颜色仍读取原布尔属性。没有新增状态枚举、缓存、计时刷新或后端借出。三个属性共用原 statusChanged，首连成功、加锁、释放锁、主动关闭收尾后的发射位置不变；TaskBase 仍排队检查协程结束。Handle 中途自动重连不重复通知，此次不新增重连显示或改变连接行为。
+2026-10-25 用户定：DeviceBase 删除 status 文案接口，只提供只读 isOpen/isLocked/holder；isOpen 观察 Handle 已发布的连接，isLocked 和 holder 取当前锁份额及令牌名称。七个 QML 官邸转交这些事实，CollectionTab 的提示绑定就地生成“被「名称」占用／空闲／未连接”，优先显示占用，颜色仍读取原布尔属性。没有新增状态枚举、缓存、计时刷新或后端借出。三个属性共用原 statusChanged，在连接通知、加锁、释放锁后发出；断开通知先完成收尾，TaskBase 仍排队检查协程结束。Handle 中途自动重连不重复通知，不新增重连显示。
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
@@ -112,7 +112,7 @@ Device 模板层的 open(params)、start、send、stop 为 protected，仅供族
 
 句柄连接资源由具体连接对象持有；工作线程持强引用，其他线程通过原子 weak_ptr 提升后使用。参数变化时重启连接，关闭要打断阻塞/事件循环并等待线程退出。不能为了访问资源提前拆掉这份寿命保证。
 
-2026-10-25 用户定：主动关闭在 Device.close 中同步完成，先 Handle.stop 等待收包退出，再 teardown 撤当前运行、dropLock 通知并释放持有者，最后发 statusChanged。即使任务此刻等在另一台设备上，也能经锁铃解除等待。Device 不再消费 connectionChanged(false)，旧断开消息排队跨过重连后不影响新任务；true 只用于刷新只读状态，保留虚拟云台的连接后速度同步。Handle 信号、参数变化重连、看门狗及预析构策略不变；已经由收包线程摘走的完成帧继续走原消费链。没有新增状态缓存或连接代数。
+2026-10-25 后续用户定：Device 恢复消费 connectionChanged(false)，主线程收到后 teardown 撤当前运行、dropLock 通知并释放持有者，最后发 statusChanged；即使任务此刻等在另一台设备上，也能经锁铃解除等待。close 只同步停止 Handle，换参 open 也经旧连接的 false 通知收尾，两者不验占用；true 刷新只读状态，保留虚拟云台连接后的速度同步。已知并接受的低概率缺陷：旧 false 尚未处理时重连并启动新任务，迟到通知会操作当前运行槽与锁，可能误撤新任务、停新看门狗，并把停机命令发给新连接。正常分次操作通常不触发；不增加连接代数、状态缓存或第二条同步收尾路径。预析构仍同步等待收包退出、发 retiring、撤单和放锁。Handle 重连策略与已完成帧的消费链保持；若所有卡均在断开通知前完成，整组可正常成功。
 
 ### 设备预析构（2026-10-20 用户定）
 

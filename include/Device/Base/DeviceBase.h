@@ -34,7 +34,7 @@
 // 空闲时任何锁（含 null）都过；被 A 占用时 B（或 null）过不了，跨模块 kill 天然失效。
 //
 // 状态属性只读取现有 Handle 与锁槽，不另存缓存；共用无参 statusChanged 通知。
-// 首连成功、加锁、放锁及主动关闭收尾后通知；连接与占用共用同一个通知边界。
+// 连接通知、加锁、放锁后通知；断开通知先收尾，再刷新状态。
 // QML 绑定 isOpen / isLocked / holder，自行生成显示文案。
 class DeviceBase : public QObject
 {
@@ -63,8 +63,7 @@ public:
 Q_SIGNALS:
     // [主] **本台状态变了**。
     // 同时使三个只读状态属性的绑定重新求值，不携带类型各异的属性值。
-    // 首连成功、加锁、放锁及主动关闭收尾后发出；任务也据此排队检查协程是否结束。
-    // Handle 的迟到断开通知不驱动撤单。
+    // 连接通知、加锁、放锁后发出；任务也据此排队检查协程是否结束。
     void statusChanged();
     // [主] 收包已停、派生状态尚在；借用者同步取消任务并撤销引用。
     void retiring();
@@ -91,7 +90,7 @@ public:
     // **“期间已易主”由 lockMatches 当场挡下**（槽里换成了别人的**活**令牌，owner 不等），
     // 调用方遂不必自带核对——后处理模块“整张名单照放”正是靠这一条。
     // 主动关闭与析构都不借本口验锁，直接用 dropLock 收锁；
-    // close 在运行与锁清理完后统一通知状态变化。
+    // 断开通知在运行与锁清理完后统一通知状态变化。
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
     // [主] 两级只读鉴权，族接口经 device() 共用，不为每个操作另造 canXXX 转发。
@@ -165,7 +164,7 @@ inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &loc
     if (!lock_) // 槽本来就空：重复释放 / 出示空令牌，空动作
         return;
     dropLock();
-    Q_EMIT statusChanged(); // 主动关闭由 close 最后通知；此处负责持有者归还锁。
+    Q_EMIT statusChanged(); // 断开由连接回调最后通知；此处负责持有者归还锁。
 }
 
 inline void DeviceBase::dropLock() noexcept
@@ -212,32 +211,22 @@ public:
         : DeviceBase(parent), handle_(makeDispatch(this))
     {
         static_assert(DeviceLifecycleLayer<Device, decltype(&Device::PreDestruction)>);
-        // 连接成功后刷新只读状态；旧断开通知可能晚于重连，不能用它撤销当前任务。
-        // 主动关闭由 close 同步收尾，自动重连仍由 Handle 管理。
-        QObject::connect(&handle_, &HandleT::connectionChanged, this, [this](bool connected) {
-            if (connected)
-                Q_EMIT statusChanged();
-        });
+        // Handle 工作线程的连接通知排队回本线程；close 与换参 open 共用断开收尾。
+        QObject::connect(&handle_, &HandleT::connectionChanged, this, &Device::onConnectionChanged);
         watchdog_.setSingleShot(true);
         QObject::connect(&watchdog_, &QTimer::timeout, this, &Device::restart);
     }
 
     [[nodiscard]] QObject *logSourceObject() noexcept final { return &handle_; }
 
-    // 主动关闭：同步停止收包，再撤运行与占用；官邸沿用此实现。
-    void close()
-    {
-        handle_.stop(); // 收包及在途回调退出后，本线程接管运行槽与锁的清理。
-        teardown();
-        this->dropLock(); // 当前等待可能在另一台设备上，仍须通知持有者结束。
-        Q_EMIT statusChanged();
-    }
+    // 强制断开不验占用；同步停止收包，运行与锁由排队的断开通知收尾。
+    void close() { handle_.stop(); }
 
     // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
     [[nodiscard]] bool isOpen() const noexcept final { return handle_.isOpen(); }
 
 protected:
-    // 官邸完成参数校验后交入连接快照；本层操作仅供继承链使用。
+    // 官邸完成参数校验后交入连接快照；换参重连同样是强制通道，不验占用。
     bool open(const ParamType &params) { return handle_.start(params); }
 
     // [主] 官邸命令组连发口：先验 `canEngage(lock)`——锁对（空闲，或出示的正是
@@ -326,6 +315,20 @@ protected:
     [[nodiscard]] const HandleT &logSource() const noexcept { return handle_; }
 
 private:
+    // [主] close 或换参 open 停止旧连接后，统一在这里撤单、释放锁。
+    // 已知限制（用户接受）：通知没有连接代数。若旧 false 尚未处理就重连并下新单，
+    // 迟到通知可能撤掉新任务、释放新锁并停止新看门狗；停机指令也可能发往新连接。
+    // 正常分次操作通常不触发；保留此边界，不另加状态位或同步关闭收尾路径。
+    void onConnectionChanged(bool connected)
+    {
+        if (!connected)
+        {
+            teardown();
+            this->dropLock(); // 当前等待可能在另一台设备上，仍须通知持有者结束。
+        }
+        Q_EMIT statusChanged();
+    }
+
     // ── State：一次 run 的状态 = **在跑的那只斗 + 完成回调**，两员一体的裸聚合。
     //    **私有嵌套是设计**：run 状态怎么装是设备内政——运行层契约（RunBase.h）与下单件
     //    （族口 begin）的词汇里只有"一只斗 + 一个完成回调"两件，谁都不需要认识这个类型。
