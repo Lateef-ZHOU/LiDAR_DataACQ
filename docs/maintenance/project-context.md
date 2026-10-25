@@ -96,6 +96,8 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 | `TaskBase` | 设备身份登记、启动校验、启停、协程持有、进度和运行日志 | 具体波束遍历规则 |
 | `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
+Device 模板层的 open(params)、start、send、stop 为 protected，仅供族层和官邸调用；外部使用官邸连接/手动命令与族 begin/stop，沿用既有入口，不增加转发层。close、isOpen、日志源和 DeviceBase 的锁接口保持公开。chartParameters 与 status 的现有职责暂不调整。
+
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
 国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。

@@ -10,7 +10,6 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
-#include <QThread>
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -18,9 +17,7 @@
 #include <HandleBase.h> // Handle<> / DataCallback / HandleLike
 #include "Device/Base/RunBase.h"    // 运行词汇底座：DoneFn / DeviceLock / Collector / CollectorLike
 
-class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
-
-// 锁令牌 DeviceLock（小类住 RunBase.h：身份 + 取消铃，ring() = 打断当前挂起的等待）：
+// 锁令牌 DeviceLock（住 RunBase.h，持占用者名称和取消铃，指针表示身份）：
 // 每帧至多一把，名下多台设备持同一把。
 // **加锁 / 放锁都是显式的**：协程的**准备模块**逐台 tryLock、**后处理模块**逐台 releaseLock
 // （`DeviceCoro::promise_type` 的构造 / 析构 + final_suspend，见 DeviceCoro.h）——各设备就地清槽 + 喊
@@ -194,7 +191,7 @@ inline void DeviceBase::dropLock() noexcept
 
 // ============================================================
 // Device<HandleT, CollectorT> — 设备模板层（双钉扣模板口 HandleLike + CollectorLike）：锁骨架
-// 之上住着**一次 run 的全部状态**（看门狗也在这儿——可靠性是设备内政，不出协程）：
+// 之上住着**一次 run 的全部状态**（看门狗重试由设备内部处理，不进入协程）：
 //   · run_ **单槽**：`atomic<shared_ptr<const State>>`——State 是**私有嵌套聚合**（斗 + 完成
 //     回调两员一体，**本层之外无人认识它**），**在岗 ⟺ run 进行中**（闲忙谓词即它）。主线程
 //     装（start）/ 换（restart CAS）/ 清（teardown exchange），worker 只 load 与**判齐 CAS
@@ -204,7 +201,7 @@ inline void DeviceBase::dropLock() noexcept
 // 知识；**成品形制亦然**：交付递的是斗份额本身，成品什么形制、怎么取，归具体收集器自定读口与
 // 使用端，机制层不认识任何成品类型。
 //
-// 线程纪律：[主] 仅主线程；[worker] 仅 worker 线程（pcap_loop / 阻塞 read，无事件循环）。
+// 线程纪律：[主] 仅主线程；[worker] 仅 Handle 的收包线程，其执行方式由具体 Handle 决定。
 // 状态的交接：**指向物不可变、整块换指针**（State 那份 const）；斗的收集区判齐前 worker 独
 // 写，判齐即 CAS 摘状态——worker 此后不触斗，判齐前的写经 invokeMethod 队列 happens-before 移交
 // 主线程只读，斗上全程单写者。斗的**指示区是 const**，主线程 makeSelf 与 worker 进料遂可并发。
@@ -241,8 +238,7 @@ public:
 
     [[nodiscard]] QObject *logSourceObject() noexcept final { return &handle_; }
 
-    // Handle 连断代理：UI 连接按钮 → open、断开按钮 → close（与谓词 isOpen 同族词汇）。
-    bool open(const ParamType &params) { return handle_.start(params); }
+    // 主动关闭：同步停止收包，再撤运行与占用；官邸沿用此实现。
     void close()
     {
         handle_.stop(); // 收包及在途回调退出后，本线程接管运行槽与锁的清理。
@@ -254,7 +250,11 @@ public:
     // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
     [[nodiscard]] bool isOpen() const noexcept final { return handle_.isOpen(); }
 
-    // [主] 命令组连发口（**对外唯一的发送入口**）：先验 `canEngage(lock)`——锁对（空闲，或出示的正是
+protected:
+    // 官邸完成参数校验后交入连接快照；本层操作仅供继承链使用。
+    bool open(const ParamType &params) { return handle_.start(params); }
+
+    // [主] 官邸命令组连发口：先验 `canEngage(lock)`——锁对（空闲，或出示的正是
     // 持有者的令牌）且设备已连接，才逐帧发出（用户定：直发不走收集器，但验锁照验；设备连上了才能发数据）。
     // 设备页不持锁，传空令牌 `{}` = "我不持锁"：空闲放行，被任务占着即拒（停止也拒——任务的停止走任务页）；
     // 协程持锁时出示本帧令牌。准入拒绝统一记一条日志；实际发送失败由 Handle 报告，本层不重复记录。
@@ -325,7 +325,6 @@ public:
         teardown();
     }
 
-protected:
     void PreDestruction() noexcept override
     {
         handle_.stop();
@@ -345,7 +344,7 @@ private:
     //    **私有嵌套是设计**：run 状态怎么装是设备内政——运行层契约（RunBase.h）与下单件
     //    （族口 begin）的词汇里只有"一只斗 + 一个完成回调"两件，谁都不需要认识这个类型。
     //
-    // **不可变快照 + 整块换指针**（形制同 PcapConn::arp）：主线程从不原地改，只把新造好的整份
+    // **不可变快照 + 整块换指针**：主线程从不原地改，只把新造好的整份
     // 换上去；worker 只 load 与 CAS。指向物 const 即"读者拿到的那份不会在脚下变"。
     // **注意 const 只到 State 本身**：里面那只斗的**指向物非 const**——收集区正是 worker 要写
     // 的。斗**必须经指针**在此落座，值持有会把这两层 const 叠到同一根轴上（State 的 const 会
@@ -363,7 +362,7 @@ private:
         DoneFn<CollectorT> done;               // 促发即交付（斗份额非空 = 成了，空 = 没成）
     };
 
-    // [主] **私有小灶**：不验锁的连发，只给本层 run 自己用（启动 / 看门狗重发 / 拆机停机）——对外的 send
+    // [主] 不验锁的命令组连发，供 run 启动 / 看门狗重发 / 撤单使用；官邸使用的 send
     // 先验 canEngage 再转到这里。逐帧直转 handle_.send、短路失败。空表恒真、零发送（"无命令"结构性
     // 不产生下行）；表内空词由 Handle::onTX 词长裁决，不归本口；未连接时 handle_.send 自己判空喊话、返 false。
     bool rawSend(const QList<QByteArray> &commands) const
@@ -388,7 +387,7 @@ private:
 
     // [主·看门狗到点] 状态在岗才动（run 已结 → 静默，表不再起）→ 造新斗、CAS 顶替（旧斗此后即便
     // 判齐，worker 的交付 CAS 也必失败 = 作废；若 worker 抢先摘走了状态，则本次 CAS 失败、交付照常）
-    // → 重发启动命令 → 再起表。超时重试全程不出协程。
+    // → 重发启动命令 → 再起表。超时重试由设备内部处理，不唤醒协程。
     void restart()
     {
         auto old = run_.load(); // ① 读现状（CAS 要可写 expected，故非 const——同收包回调）。
@@ -409,7 +408,7 @@ private:
             return;
         rawSend(next->collector->buildStart()); // ④ 重发启动命令（同一个 run，锁在 start 时已验）
         // ⑤ 起表——**非正时限即不设表**（NoWatchdogMs，见 RunBase.h）：结构上没有终点的 run
-        // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ 本口不再被触发，
+        // （连续运动）不存在"卡住"，起了表只会周期性重发。不起表 ⇒ 本口不再被触发，
         // 未自然完成的 run 由取消或主动关闭结束。
         if (const int ms = next->collector->timeoutMs(); ms > 0)
             watchdog_.start(ms);

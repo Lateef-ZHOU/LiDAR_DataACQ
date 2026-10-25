@@ -217,6 +217,10 @@ static_assert(std::is_abstract_v<MissingStream>);
 class ProbeDevice final : public MissingStream
 {
 public:
+    // 仅测试夹具公开受控传输入口，不增加转发函数或放宽生产类型。
+    using MissingStream::open;
+    using MissingStream::start;
+    using MissingStream::stop;
     explicit ProbeDevice(std::shared_ptr<ProbeState> state) : state_(std::move(state)), sentinel_{state_} {}
     ~ProbeDevice() override { PreDestruction(); }
 private:
@@ -272,6 +276,7 @@ class WithDecode final : public MissingDecode
 {
 public:
     using MissingDecode::MissingDecode;
+    using MissingDecode::open;
     RxTime receivedAt{};
     QThread *receiverThread = nullptr;
     int published = 0;
@@ -344,6 +349,7 @@ class BlockingDAQ final : public DAQDevice<ProbeHandle, SimCardCollector>
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
 public:
+    using DAQDevice::open;
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
         : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state)), state_(std::move(state))
     {
@@ -770,6 +776,7 @@ class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
 public:
+    using DAQDevice::open;
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit))) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
     ~RoutingDAQ() override { PreDestruction(); }
@@ -1555,6 +1562,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
 public:
+    using GMBDevice::open;
     mutable QList<QByteArray> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }

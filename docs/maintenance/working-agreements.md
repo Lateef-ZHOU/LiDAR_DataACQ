@@ -21,6 +21,8 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、状态/日志读口及 DeviceBase 的锁接口保留现有边界；chartParameters 和 status 本轮不动。
+
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 
 不使用 `friend`。基类可变数据通常私有，protected 数据原则上只放 const；protected 成员函数不在这条禁令内。需要派生类提供行为时通过明确的契约，不开放一组可随便改写的状态。

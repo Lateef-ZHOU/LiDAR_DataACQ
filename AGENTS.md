@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- Device 模板入口（2026-10-25 用户定）：open(params)、start、send、stop 收为 protected，仅供族层和官邸实现使用；官邸连接/手动命令与族 begin/stop 的公开入口保持，不增加转发层。close、isOpen、日志源和锁接口保持原访问级别；chartParameters/status 暂不调整。清理无用头/前置声明及线程、重试旧注释，增量构建与冒烟结果见维护操作。
+
 - 锁名称归属（2026-10-25 用户重申）：holder 是 DeviceLock 的只读成员，创建令牌时确定，随令牌销毁；DeviceBase 只持锁份额，holder()/status() 从锁读取。tryLock 只收锁，不接收或缓存另一份名称；设备释放份额不清空仍被其他持有者使用的名称。身份鉴权、取消铃和显式释放机制保持。验证见维护操作。
 
 - 固定派发回调（2026-10-25 用户定）：Device 删除 dispatch_ 成员，私有静态 makeDispatch 类内声明、类外定义，构造时生成回调由 Handle 独持。HandleCore 同样删除固定 Sink 成员，每轮 connLoop 接收工厂产物；虚拟云台将 sink 移入定时器槽。收包/CAS/消费/重连/关闭保持；上层按等待、请求或连接持有的回调不机械删除。库改动已发布，应用固定远端提交，版本和验证见 Handle 依赖说明与维护操作。sim-ui 和 Docker 交付保持现状；以后有新需求时优先从届时最新 master 派生，不自动回移本轮改动。

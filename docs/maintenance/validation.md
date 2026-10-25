@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：Device 模板操作入口收为 protected（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-device-access/`。本轮在 master 工作，仅本地提交，不推送。
+
+- open(params)、start、send、stop 收为 protected；close、isOpen、日志源及 DeviceBase 锁接口维持原访问级别。官邸和族层公开入口未改，没有新增生产转发函数；chartParameters/status 保持。删除无用 QThread 包含和 QQuickItem 前置声明，纠正收包线程、看门狗重试及发送入口的旧注释。
+- source-audit.json 核对：排除访问标签、注释、两项无用声明及 open 的声明位置后，生产代码一致；open 函数体也原样保留。生命周期测试夹具只用 using 显式公开其需要的受控入口，不影响生产类型，不新增运行用例。
+- 主程序 Release /W4 **增量构建通过，零编译及 MSBuild 警告**；现有 device_lifecycle_probe **/W4 /WX 编译通过，零诊断**，本轮不执行完整生命周期/任务套件。新主程序离屏存活 **8 秒**，stderr SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，与基线一致，仅既有字体目录提示。按本轮小改范围未重跑单头、独立 qmllint 或在线图表验证。
+- 维护约束、技术说明和停点同步；绘图契约与状态文案的暂缓事项已记入待办。HandleCore、固定依赖版本、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-25：占用者名称归还锁令牌（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-lock-holder/`。本轮仅修正 master 中的名称所有权；HandleCore、固定依赖版本、sim-ui 和 Docker 交付未改，仅本地提交，不推送。
