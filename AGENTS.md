@@ -1,7 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
-记录更新日：2026-10-24；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
+记录更新日：2026-10-25；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
 
 ## 开始工作
 
@@ -11,6 +11,8 @@
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
 ## 当前停点
+
+- 主动关闭同步撤单（2026-10-25 用户定）：Device.close 先同步停止 Handle，再撤当前运行、释放并通知锁持有者，最后更新界面状态；返回前完成本地收尾。Device 不再响应 connectionChanged(false)，保留 true 的状态刷新；迟到断开通知不能撤销重新连接后的新任务或停止其看门狗。已完成帧仍按原消费链交付；canEngage、自动重连、预析构和 HandleCore 固定版本不变，不加状态位。验证见设备生命周期测试与维护操作。
 
 - HandleCore 公开发布（2026-10-24 用户定）：采用 MIT，版权署名周涛（ZHOU TAO），公开仓库为 https://github.com/Lateef-ZHOU/HandleCore。公共 HandleDependency 默认从 HTTPS 远端拉取并固定完整提交；可选模块仍默认 OFF，由各实际构建入口选择。支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0；本地/CI 共用六配置验证。Windows Npcap 全模块 job 使用预置环境，尚未登记专用 runner。旧构建目录可清除 LIDAR_HANDLE_CORE_REPOSITORY 缓存采用新默认值。运行代码不变，后续推送仍须指示；实际固定版本、双平台拉取构建及 CI 结果见 Handle 依赖说明和维护操作。
 

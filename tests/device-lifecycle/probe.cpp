@@ -53,7 +53,7 @@ struct ProbeState
 {
     QSemaphore opening, allowOpen, entered, allowCallback, breaking, allowLoop, loopExited;
     std::atomic<int> active = 0, callbacks = 0, cleanups = 0, membersDestroyed = 0;
-    QSemaphore allowData, afterData;
+    QSemaphore allowData, afterData, loopEntered;
     std::atomic<int> starts = 0, stops = 0;
     bool waitData = false;
     bool repeatData = false;
@@ -92,6 +92,7 @@ private:
     bool connLoop(std::shared_ptr<ProbeConn> conn, Sink sink) override
     {
         const auto state = conn->state;
+        state->loopEntered.release(); // 实际 Handle 已发布连接并发出 true；不要求 GUI 泵事件。
         do
         {
             if (state->waitData) acquire(state->allowData);
@@ -1055,6 +1056,7 @@ void partialGroupCompletion(int mode)
 {
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = true;
+    sb->repeatData = mode == 3; // 此场景关闭时只退出；mode 4 在关闭唤醒时交出最后一帧。
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
     require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
@@ -1063,12 +1065,14 @@ void partialGroupCompletion(int mode)
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
     else if (mode == 1) b.stop(audit.requestLock.lock()); // B 失败，整组返回空。
+    else if (mode == 3 || mode == 4) b.close(); // 主动断开同步结束整组，不等待旧断开通知。
     else group.reset(); // 任务取消，等待器先被销毁。
-    require(spinUntil([&] { return aa->snapshot().size() == 1 && (mode != 0 || ab->snapshot().size() == 1); }), "completed A lost after group exit");
+    const size_t expectedB = (mode == 0 || mode == 4) ? 1u : 0u;
+    require(spinUntil([&] { return aa->snapshot().size() == 1 && ab->snapshot().size() == expectedB; }), "completed frame lost after group exit");
     if (mode == 0) require(audit.returned && audit.success, "successful pair did not finish");
-    else if (mode == 1) require(audit.returned && !audit.success, "partial failure reported success");
+    else if (mode == 1 || mode == 3 || mode == 4) require(audit.returned && !audit.success, "partial failure reported success");
     else require(audit.returned && !audit.success, "canceled group did not exit with failure");
-    require(ab->snapshot().size() == (mode == 0 ? 1u : 0u), "unfinished B was consumed");
+    require(ab->snapshot().size() == expectedB, "B consumption did not match completed state");
     QCoreApplication::processEvents();
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
@@ -1109,6 +1113,57 @@ void teardownSendFailures()
         QCoreApplication::processEvents();
         require(canceled == 1 && logs.count(failure) == 1, "queued disconnect or destruction canceled twice");
     }
+}
+
+void synchronousCloseAndReopen(bool oldHasRun, bool timedNext)
+{
+    auto audit = std::make_shared<ConsumeAudit>();
+    int oldCanceled = 0, newCanceled = 0, oldRang = 0, newRang = 0;
+    RoutingDAQ device(audit);
+    const auto openWithoutEvents = [&] {
+        auto transport = std::make_shared<ProbeState>();
+        transport->waitData = true;
+        transport->repeatData = true; // close 唤醒后直接退出，不交付测试数据。
+        require(device.open({transport}), "synchronous-close open rejected");
+        acquire(transport->loopEntered);
+        require(device.isOpen(), "connection not published before loop");
+        return transport;
+    };
+    openWithoutEvents();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    auto oldLock = std::make_shared<DeviceLock>();
+    oldLock->arm([&] { ++oldRang; });
+    require(device.tryLock(oldLock, "old task"), "old task lock rejected");
+    if (oldHasRun)
+        require(device.begin(std::make_shared<RoutingCollector>(NoWatchdogMs), [&](auto frame) {
+            require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
+            ++oldCanceled;
+        }, oldLock), "old task rejected");
+    device.close();
+    require(!device.isOpen() && !device.isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
+            "close returned before canceling old run and releasing its lock");
+    const auto next = openWithoutEvents(); // 旧 false 仍排队，新 true 也未处理。
+    auto newLock = std::make_shared<DeviceLock>();
+    newLock->arm([&] { ++newRang; });
+    require(device.tryLock(newLock, "new task"), "new task lock rejected after close");
+    require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [&](auto frame) {
+        require(!frame, "unfinished new task unexpectedly completed");
+        ++newCanceled;
+    }, newLock), "new task rejected after immediate reopen");
+    require(next->starts == 1 && newCanceled == 0, "new task did not start");
+    QSignalSpy status(&device, &DeviceBase::statusChanged);
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    require(newCanceled == 0 && newRang == 0 && device.isLocked(),
+            "old false canceled new run or released its lock");
+    require(status.count() == 1, "false notified status or true stopped refreshing status");
+    if (timedNext)
+        require(spinUntil([&] { return next->starts >= 2; }), "old false stopped the new watchdog");
+    require(newCanceled == 0 && audit->snapshot().empty(), "unfinished new task canceled or consumed");
+    device.close();
+    require(newCanceled == 1 && newRang == 1 && !device.isLocked(), "new close did not finish synchronously");
+    device.close();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    require(newCanceled == 1 && newRang == 1, "repeat close or old false canceled twice");
 }
 
 void manualSendFailures()
@@ -1680,6 +1735,9 @@ int main(int argc, char **argv)
     acquisitionStartAndSaveSnapshot();
     sourceTypeChecks();
     teardownSendFailures();
+    for (const bool oldHasRun : {false, true})
+        for (const bool timedNext : {false, true})
+            synchronousCloseAndReopen(oldHasRun, timedNext);
     manualSendFailures();
     mountingLockChecks();
     taskPreflight();
@@ -1696,8 +1754,8 @@ int main(int argc, char **argv)
             oldCompletionWatchdog(timedNext, stopBeforeNext);
     queuedCompletionsWatchdog();
     staleAttemptDoesNotConsume();
-    for (int mode = 0; mode < 3; ++mode) partialGroupCompletion(mode);
-    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, partial failure/cancel retention");
+    for (int mode = 0; mode < 5; ++mode) partialGroupCompletion(mode);
+    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, synchronous close/reopen, partial failure/cancel/close retention");
 }
 
 #include "probe.moc"

@@ -108,6 +108,8 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 句柄连接资源由具体连接对象持有；工作线程持强引用，其他线程通过原子 weak_ptr 提升后使用。参数变化时重启连接，关闭要打断阻塞/事件循环并等待线程退出。不能为了访问资源提前拆掉这份寿命保证。
 
+2026-10-25 用户定：主动关闭在 Device.close 中同步完成，先 Handle.stop 等待收包退出，再 teardown 撤当前运行、dropLock 通知并释放持有者，最后发 statusChanged。即使任务此刻等在另一台设备上，也能经锁铃解除等待。Device 不再消费 connectionChanged(false)，旧断开消息排队跨过重连后不影响新任务；true 只用于刷新只读状态，保留虚拟云台的连接后速度同步。Handle 信号、参数变化重连、看门狗及预析构策略不变；已经由收包线程摘走的完成帧继续走原消费链。没有新增状态缓存或连接代数。
+
 ### 设备预析构（2026-10-20 用户定）
 
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
@@ -124,7 +126,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 `DeviceLock` 是身份令牌，不是互斥量。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。
 
-`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。断线、取消、页面销毁要能解除等待。QML 官邸持有业务对象；设备按上述预析构链等待线程、同步撤销跨设备借用，然后清理其依赖状态。
+`DeviceCoro` 负责占用的获取与释放；等待器用可失效的单一所有者单元避免销毁后回调恢复协程，同一等待只恢复一次。主动关闭、取消、页面销毁要能解除等待；瞬时掉线保持 Handle 自动重连及原重试机制。QML 官邸持有业务对象；设备按上述预析构链等待线程、同步撤销跨设备借用，然后清理其依赖状态。
 
 旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 

@@ -24,7 +24,7 @@ class QQuickItem; // 前置声明：机制层不为 QML 面拖进 QtQuick 头
 // 每帧至多一把，名下多台设备持同一把。
 // **加锁 / 放锁都是显式的**：协程的**准备模块**逐台 tryLock、**后处理模块**逐台 releaseLock
 // （`DeviceCoro::promise_type` 的构造 / 析构 + final_suspend，见 DeviceCoro.h）——各设备就地清槽 + 喊
-// 一声，于是"放锁"对界面是个事件。设备主动扔锁（断联级联 / 析构兜底）经 dropLock 摇令牌。
+// 一声，于是"放锁"对界面是个事件。设备主动关闭或析构时经 dropLock 摇令牌。
 //
 // **锁的存活不与协程的存活挂钩**（用户定）：令牌全链 `shared_ptr`，设备不观测"协程还在不在"——
 // 打断走铃（铃只弱观测等待器的 Cell，不碰协程帧）、放锁走后处理模块，两条都不问协程死活。
@@ -72,7 +72,7 @@ Q_SIGNALS:
     // [主] **本台状态变了**。
     // 同时使三个只读状态属性的绑定重新求值，不携带类型各异的属性值。
     // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
-    // 且**先**收拾好 run 与锁再喊）。连接态语义随 Handle：瞬时掉线静默重连不喊。
+    // 且**先**收拾好 run 与锁再喊）。主动关闭同步收尾；Handle 的迟到断开通知不驱动撤单。
     void statusChanged();
     // [主] 收包已停、派生状态尚在；借用者同步取消任务并撤销引用。
     void retiring();
@@ -108,8 +108,8 @@ public:
     // **安全性不靠可见性靠验锁**：外人出示不出持有者的令牌，就放不掉别人的锁。
     // **“期间已易主”由 lockMatches 当场挡下**（槽里换成了别人的**活**令牌，owner 不等），
     // 调用方遂不必自带核对——后处理模块“整张名单照放”正是靠这一条。
-    // 断开级联与析构兜底都**不走本口**：它们要无条件收锁、且要喊的不是「空闲」
-    // （见 Device::onConnectionChanged 与 PreDestruction），走静默的 dropLock。
+    // 主动关闭与析构都不借本口验锁，直接用 dropLock 收锁；
+    // close 在运行与锁清理完后统一通知「未连接」。
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
     // [主] 两级只读鉴权，族接口经 device() 共用，不为每个操作另造 canXXX 转发。
@@ -189,7 +189,7 @@ inline void DeviceBase::releaseLock(const std::shared_ptr<const DeviceLock> &loc
     if (!lock_) // 槽本来就空：重复释放 / 出示空令牌，空动作
         return;
     dropLock();
-    Q_EMIT statusChanged(); // 放了 → 「空闲」（断开那一路不走本口，见 Device::onConnectionChanged）
+    Q_EMIT statusChanged(); // 主动关闭由 close 最后通知；此处负责持有者归还锁。
 }
 
 inline void DeviceBase::dropLock() noexcept
@@ -237,9 +237,12 @@ public:
         : DeviceBase(parent), handle_(dispatch_)
     {
         static_assert(DeviceLifecycleLayer<Device, decltype(&Device::PreDestruction)>);
-        // connectionChanged(false) 只在主动断开/析构时发（瞬时掉线由 Handle 静默重连、不发
-        // false；数据断流卡在重连由看门狗换斗重发兜着）。AutoConnection：worker → 主自动 queued。
-        QObject::connect(&handle_, &HandleT::connectionChanged, this, &Device::onConnectionChanged);
+        // 连接成功后刷新只读状态；旧断开通知可能晚于重连，不能用它撤销当前任务。
+        // 主动关闭由 close 同步收尾，自动重连仍由 Handle 管理。
+        QObject::connect(&handle_, &HandleT::connectionChanged, this, [this](bool connected) {
+            if (connected)
+                Q_EMIT statusChanged();
+        });
         watchdog_.setSingleShot(true);
         QObject::connect(&watchdog_, &QTimer::timeout, this, &Device::restart);
     }
@@ -248,7 +251,13 @@ public:
 
     // Handle 连断代理：UI 连接按钮 → open、断开按钮 → close（与谓词 isOpen 同族词汇）。
     bool open(const ParamType &params) { return handle_.start(params); }
-    void close() { handle_.stop(); }
+    void close()
+    {
+        handle_.stop(); // 收包及在途回调退出后，本线程接管运行槽与锁的清理。
+        teardown();
+        this->dropLock(); // 当前等待可能在另一台设备上，仍须通知持有者结束。
+        Q_EMIT statusChanged();
+    }
 
     // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
     [[nodiscard]] bool isOpen() const noexcept final { return handle_.isOpen(); }
@@ -409,27 +418,9 @@ private:
         rawSend(next->collector->buildStart()); // ④ 重发启动命令（同一个 run，锁在 start 时已验）
         // ⑤ 起表——**非正时限即不设表**（NoWatchdogMs，见 RunBase.h）：结构上没有终点的 run
         // （连续运动）不存在"卡住"，起了表只会周期性停机重发。不起表 ⇒ 本口不再被触发，
-        // 该 run 的唯一出路是取消 / 断联级联，正是那类 run 的语义。
+        // 未自然完成的 run 由取消或主动关闭结束。
         if (const int ms = next->collector->timeoutMs(); ms > 0)
             watchdog_.start(ms);
-    }
-
-    // [主] 断开级联槽：**先打断后解锁**——teardown 直通收本机 run（促发空斗 = 没成，不借道令牌），
-    // dropLock 摘锁并摇铃，收协程当前的等待（正等在别处时生效；已随促发收场则静默）。
-    // 幂等；connected==true 只报一声（Device 不自启 run）。
-    // **喊话统一在末尾一句**（用户定）：断开要喊的是「未连接」而不是「空闲」，那不是"锁态变了"的
-    // 通知，故断开路走**静默的 dropLock**、由本口自己喊——一次，且喊在 run 与锁都收拾干净之后。
-    // 此刻 isOpen 已假（Handle 下架先于告知），status() 自然对。
-    // **本台的锁不经 releaseLock 遂不会重复喊**；而同一枚令牌名下的**其它**设备，会在这里摇铃
-    // 促成的协程收尾时各自经后处理模块喊自己的「空闲」——那几声是它们自己的锁真放了。
-    void onConnectionChanged(bool connected)
-    {
-        if (!connected)
-        {
-            teardown();       // 先打断本机 run（促发空斗，不借道令牌）
-            this->dropLock(); // 后解锁：静默摘锁 + 摇铃（收协程当前的等待）
-        }
-        Q_EMIT this->statusChanged(); // 连上「空闲」/ 断开「未连接」
     }
 
     // [主] 成功帧先交本族处理，再通知等待者；取消的未完成尝试不走这里。

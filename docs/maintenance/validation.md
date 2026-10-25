@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：主动关闭同步撤单，忽略迟到断开通知（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-device-close/`。本轮在 master 工作；HandleCore、固定依赖版本、sim-ui 与 Docker 交付未改。
+
+- Device.close 同步等待 Handle 停止后，直接 teardown、dropLock、statusChanged；删除 onConnectionChanged 旧撤单槽。保留 true 刷新，false 不再触发业务或状态通知。加锁、首次启动和手动发送原有 canEngage 保持；不新增状态位，自动重连、看门狗、完成消费及预析构链不变。基类注释、技术说明与协作约束已同步。
+- 生命周期专项使用实际 Handle 线程和 Qt 队列，屏障确保旧 false 尚未处理时已重连并启动新请求。旧有无运行 × 新有无看门狗四组合通过，检查同步撤单/释放锁、迟到通知不影响新任务、true 仍刷新、看门狗继续重试及重复关闭不重复完成。两卡关闭覆盖 B 未完成及关闭等待期间交出最后一帧两种情况：已完成帧仍消费，整组报告失败。
+- 专项首次因测试夹具在关闭唤醒时仍交最后一帧而触发“未完成 B 不应消费”的错误断言。明确区分仅唤醒退出与交出最终帧后重跑，生产实现没有为此改变；最终生命周期 **1/1（31.72 秒）**通过。三个任务序列在首轮已 **1/1（55.46 秒）**通过，其后仅调整生命周期夹具及断言，未重复运行任务序列。专项 /W4 /WX 构建零诊断。
+- 主程序 Release /W4 clean-first 整编零编译/MSBuild 警告；**66 个生产单头** /W3 独立编译零错误/警告。CMake 配置 qmllint 零警告、基线一致。最新程序离屏存活 8 秒，stderr SHA256 仍为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，仅既有字体目录提示。
+- 上述为 Windows 软件验证，未新增实物测试或退出保存排空；仅本地提交，不推送。
+
 ## 2026-10-24：HandleCore 公开发布与远端固定版本接入（用户定）
 
 公开仓库：[Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，MIT，版权署名周涛（ZHOU TAO）。已推送 master，应用固定提交 `904748b8b4053034308b7dca53880cca9eda3814`。证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-handle-github/`。
