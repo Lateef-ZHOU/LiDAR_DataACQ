@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：DAQ 只读工厂与测试会话整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-const-session/`。本轮在 master 工作，仅本地提交，不推送。
+
+- DAQDeviceBase 与 DAQDevice 的 collectorFor 同时补 const，调用方和静态原型工厂不变。单卡测试在循环前一次生成会话目录名，以 QString 替换原 sessionTime 局部值，各轮直接传入；不新增设备成员。删除 QMetaObject、GimbalModel.h 的无用直接包含及相关旧注释。
+- 源码差异仅涉及上述三处及说明（source-diff.patch）；begin 验型/日志、onCompleted/onConsume、stopWorker → cancelTest → 父层预析构、构造失败兜底与绘图辅助接口未改。具体型号、任务编排、HandleCore、sim-ui 和 Docker 交付未改。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（smoke-result.json）。
+- 按本轮小改范围，仅执行增量构建和离屏冒烟；未重跑专项、单头编译、qmllint、Linux 或实物验证。消费链与关闭顺序保持的结论来自源码差异核查，不将冒烟视为这些路径的运行验证。
+
 ## 2026-10-25：DAQ 静态工厂与处理器独占所有权（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-factory-ownership/`。本轮在 master 工作，仅本地提交，不推送。

@@ -5,13 +5,11 @@
 #include <utility>
 #include <QDateTime>
 #include <QDir>
-#include <QMetaObject>
 #include <QString>
 #include <QThread>
 #include <QUrl>
 #include <QVariantMap>
 
-#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel（本次采集朝向）
 #include "Device/DAQ/DAQCollector.h"          // 采集帧与不可变消费上下文
 #include "Device/DAQ/DAQWorker.h"             // 族级帧处理契约（兼投递锚点）
 #include "Device/DAQ/AcqSaver.h"              // sessionDir（测试采集的会话目录名）
@@ -63,8 +61,8 @@ public:
     // 交出 DeviceBase 面（族模板层一行实现）。**旁挂形制的必需口**，理由见 GMBDeviceBase。
     [[nodiscard]] virtual DeviceBase &device() noexcept = 0;
 
-    // 在启动前交齐采集参数与消费上下文；只造原型，不发送命令。
-    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) = 0;
+    // 只按传入的采集参数与消费上下文创建原型，不改变设备或发送命令。
+    [[nodiscard]] virtual std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) const = 0;
 
     // 启动一只本族的斗（等待器在挂起成立后调）。返 false = 设备不收。形制与 GMBDeviceBase
     // 逐条对仗，理由见那边。
@@ -134,9 +132,8 @@ private:
 public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
-    // 族口落地（final + **公开**，理由同 GMBDevice::collectorFor：族基上它就是公开契约，覆写降级成
-    // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
-    [[nodiscard]] std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) final
+    // 保留族接口的公开入口，按具体 Collector 类型创建只读原型。
+    [[nodiscard]] std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) const final
     {
         // 静态工厂只造本型号轻量原型；begin 内 makeSelf 另建可写收集区。
         return CollectorT::createPrototype(accumSec, std::move(context)); // 具体份额隐式上行成族份额
@@ -197,7 +194,7 @@ public:
 
 private:
     // 测试采集协程：取令牌 → 每轮 collectorFor 造原型，交等待器经 begin 启动；
-    // 完成帧由设备自行提交处理器，会话目录名带 "Test" 后缀。
+    // 完成帧由设备自行提交处理器；启动时固定带 "Test" 后缀的会话目录名，各轮共用。
     DeviceCoro runTest(LockRequest, const int accumSec, const std::optional<QDir> saveRoot)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
@@ -207,7 +204,8 @@ private:
             Q_EMIT this->logSource().logMessage(QStringLiteral("设备已被占用或未连接"));
             co_return;
         }
-        const QDateTime sessionTime = QDateTime::currentDateTime();
+        const QString sessionDir = AcqSaver::sessionDir(
+            QDateTime::currentDateTime(), this->objectName() + QStringLiteral("Test"));
         while (true)
         {
             Q_EMIT this->logSource().logMessage(QString("开始采集（累积 %1 秒）%2")
@@ -215,8 +213,7 @@ private:
                                  .arg(saveRoot ? QStringLiteral("，落盘到 ") + QDir::toNativeSeparators(saveRoot->absolutePath())
                                                : QStringLiteral("，不落盘")));
             const auto framed = co_await RunAwaiter<DAQDeviceBase>{lock, *this,
-                collectorFor(accumSec, {std::nullopt, saveRoot,
-                    AcqSaver::sessionDir(sessionTime, this->objectName() + QStringLiteral("Test")), false})};
+                collectorFor(accumSec, {std::nullopt, saveRoot, sessionDir, false})};
             if (framed.empty())
             {
                 Q_EMIT this->logSource().logMessage(QStringLiteral("采集失败 / 设备断开 / 已取消"));

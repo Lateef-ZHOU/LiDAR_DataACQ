@@ -116,7 +116,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。`Device::onStream` 为纯虚：DAQ 显式原样交回字节，GMB 解码并返回位形，其型号级 `decodeStream` 同为纯虚。
 
-2026-10-25 用户定：DAQ collectorFor 在模板层直接调用 CollectorT::createPrototype，型号设备不再实现虚工厂；DAQCollectorLike 检查该静态调用及精确的只读自身返回类型。处理器由 DAQDevice 以 const unique_ptr 独占，官邸构造时移交后只借用接线；国耀模板从已接管的处理器取得具体类型，不访问已移空的入参。处理线程和测试协程仍各自持有原有状态，停止顺序与构造失败兜底不变；不新增 QObject 所有者或处理器寿命延长机制。
+2026-10-25 用户定：DAQ collectorFor 在模板层直接调用 CollectorT::createPrototype，族基与模板入口均为 const，只按传入参数创建原型，不修改设备；型号设备不再实现虚工厂。DAQCollectorLike 检查该静态调用及精确的只读自身返回类型。处理器由 DAQDevice 以 const unique_ptr 独占，官邸构造时移交后只借用接线；国耀模板从已接管的处理器取得具体类型，不访问已移空的入参。单卡测试在循环前生成带 Test 后缀的会话目录名，各轮共用，目录仅保存在本次协程中。处理线程和测试协程仍各自持有原有状态，停止顺序与构造失败兜底不变；不新增 QObject 所有者或处理器寿命延长机制。
 
 完成权由收包线程 CAS 摘槽确定。赢得完成权的消息自持帧，主线程调用本族 onCompleted；DAQ 发具体 onConsume 虚信号，以 worker 为接收对象显式 QueuedConnection，然后才调用等待者。取消或其他卡失败使等待者失效，不撤回这个帧；取消/重试先摘槽则旧尝试 CAS 失败、不消费。完成消息仅在 run_ 为空时停看门狗，不另存计时器所属状态；新启动即使不设看门狗，也先清理旧表。GMB 的 onCompleted 无后处理，角度已由 onStream 连续发布，到位不重复绘制。
 
