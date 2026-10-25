@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：DeviceCoro 请求接管与等待契约（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-devicecoro-contracts/`。本轮在 master 工作，仅本地提交，不推送。
+
+- promise 从按值保存在协程帧中的 LockRequest 移动接管设备名单与 holder；裸句柄构造改为 private；await_resume 仅移动返回结果。订正完成回调排队、取消后协程退出、在途弱引用提升保活及旧 Sleep 等注释。source-audit.json 的 4 项核对通过：除上述指定代码外生产逻辑一致，成功账本复制、异常处理、取消链及其他生产文件保持。
+- 新增独立 CTest `device_coro_contracts`，使用真实 Device/族 begin/Handle/worker 链。验证请求内容被接管、名称保持、正常完成在 GUI 队列交付、完成消息到达前析构取消、迟到已完成帧仍消费且不二次恢复、重复取消铃、空名单及部分试锁失败回滚。重用空 Collector 拒收、先启动后拒收、异令牌隔离、两卡部分完成后的失败/取消用例。编译期检查外部不能裸句柄构造、默认构造或复制移动 DeviceCoro。CTest **1/1 通过，0.22 秒**（coro-test.log、coro-test-details.log）。
+- 专项最终增量构建 /W4 /WX、主程序 Release /W4 增量构建均通过，零编译及 MSBuild 警告（probe-build-final.log、release-build.log）。首次专项自动重配置仍有既有 Qt6TaskTree 缺包与 GuiPrivate 版本绑定提示，未关闭提示（probe-build.log）。
+- 新主程序离屏存活 **8 秒**；stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（result.json）。
+- 本轮未执行完整生命周期/三任务、全量单头、qmllint、Linux 或实物回归。等待器合并和异常诊断已记入待办；HandleCore、具体任务编排、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-25：空 Collector 拒收后的等待器收尾（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-null-collector/`。本轮在 master 工作，仅本地提交，不推送。

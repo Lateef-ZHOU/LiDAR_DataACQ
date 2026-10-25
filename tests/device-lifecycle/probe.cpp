@@ -1122,6 +1122,96 @@ struct NullCollectorAudit
     }
 };
 
+static_assert(!std::is_constructible_v<DeviceCoro, std::coroutine_handle<DeviceCoro::promise_type>>);
+static_assert(!std::is_default_constructible_v<DeviceCoro>);
+static_assert(!std::is_copy_constructible_v<DeviceCoro> && !std::is_move_constructible_v<DeviceCoro>);
+
+struct CoroContractAudit
+{
+    int returns = 0;
+    bool success = false;
+    std::weak_ptr<const DeviceLock> requestLock;
+
+    DeviceCoro run(LockRequest request, RunAwaiter<DAQDeviceBase>::Orders orders)
+    {
+        require(request.devs.empty() && request.holder.isEmpty(), "promise retained a duplicate lock request");
+        const auto lock = co_await HeldLock{};
+        if (!lock) { ++returns; co_return; }
+        require(lock->holder() == QStringLiteral("coro contracts"), "moved request lost its holder name");
+        requestLock = lock;
+        const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));
+        ++returns;
+        success = !frames.empty();
+    }
+};
+
+void coroutineContracts()
+{
+    // 同一真实 Device/Handle 链：排队完成、析构取消后迟到完成、空名单不挂起。
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        auto state = std::make_shared<ProbeState>();
+        state->waitData = state->repeatData = true;
+        auto consumed = std::make_shared<ConsumeAudit>();
+        RoutingDAQ card(consumed);
+        require(card.open({state}) && spinUntil([&] { return card.isOpen(); }), "coro fixture did not open");
+        CoroContractAudit audit;
+        RunAwaiter<DAQDeviceBase>::Orders orders;
+        if (mode != 2) orders.push_back({card, card.collectorFor(1, {})});
+        auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
+            audit.run(LockRequest{QStringLiteral("coro contracts"), {card}}, std::move(orders))));
+        if (mode == 2)
+        {
+            require(group->done() && audit.returns == 1 && !audit.success && state->starts == 0,
+                    "empty batch did not return once without starting");
+        }
+        else
+        {
+            require(!group->done() && audit.returns == 0 && card.isLocked(), "accepted request did not suspend");
+            auto token = audit.requestLock.lock();
+            require(token != nullptr, "accepted request lost its token");
+            state->allowData.release();
+            acquire(state->afterData); // 完成已从 worker 排队，GUI 尚未处理。
+            require(audit.returns == 0, "completion bypassed the GUI queue");
+            if (mode == 1)
+            {
+                group.reset();
+                require(audit.returns == 1 && !audit.success && !card.isLocked(), "destructor cancellation did not finish");
+            }
+            require(spinUntil([&] { return audit.returns == 1 && consumed->snapshot().size() == 1; }),
+                    "completion or consumption lost after cancellation");
+            require(audit.success == (mode == 0), "queued completion changed cancellation result");
+            if (group) require(group->done(), "completed coroutine did not reach final suspend");
+            token->ring();
+            token->ring();
+            require(audit.returns == 1, "repeated cancellation resumed a completed wait");
+        }
+        group.reset();
+        QCoreApplication::processEvents();
+        require(!card.isLocked() && audit.returns == 1 && audit.requestLock.expired(),
+                "coroutine destruction leaked a lock or resumed twice");
+    }
+
+    // 请求名单已移动后，第二台锁失败仍须归还第一台，不动原持有者。
+    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+    RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
+    require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+            "partial-lock fixture did not open");
+    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
+    require(b.tryLock(owner), "partial-lock fixture did not reserve B");
+    CoroContractAudit audit;
+    {
+        DeviceCoro rejected(audit.run(LockRequest{QStringLiteral("coro contracts"), {a, b}}, {}));
+        require(rejected.done() && !rejected.locked() && audit.returns == 1 && !a.isLocked()
+                    && b.isLocked() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
+                "moved request failed to roll back only its own partial locks");
+    }
+    b.releaseLock(owner);
+    require(!b.isLocked(), "original owner failed to release B");
+    qInfo("PASS: moved lock request, queued completion, destructor cancellation, late callbacks, empty batch, partial-lock rollback");
+}
+
 void nullCollectorCleanup()
 {
     using Wait = RunAwaiter<DAQDeviceBase>;
@@ -1870,6 +1960,15 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--coro-contracts"))
+    {
+        coroutineContracts();
+        nullCollectorCleanup();
+        partialGroupCompletion(1);
+        partialGroupCompletion(2);
+        qInfo("PASS: rejection cleanup and completed-frame retention unchanged");
+        return 0;
+    }
     if (app.arguments().contains("--null-collectors"))
     {
         nullCollectorCleanup();

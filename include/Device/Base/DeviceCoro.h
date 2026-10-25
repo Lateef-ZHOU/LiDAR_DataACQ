@@ -11,25 +11,15 @@
 #include "Device/Base/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
 
 // ============================================================
-// DeviceCoro.h — 设备栈的协程调用面：可取消的 DeviceCoro + 等待器两家 + 一口 HeldLock。
-// 把设备栈的寿命形状 API 翻译成 `co_await RunAwaiter{...}` 一行（单台，或同族任意型号名单）；面向
-// 调用方，对编排零认知——任务对象 TaskBase 与设备页的测试协程都是它的消费者。
-// 等待器只管**一次**等待，交出的果一律"出生态即没成"（`AwaiterBase<DataT>` 对 DataT 的唯一
-// 约定）：HeldLock 交**本帧持有的锁**（空 = 没锁上）、Sleep 交 bool、Run 交回那批单据（空名单
-// = 没成）。run 的可靠性是 Device 内政（看门狗换斗重发，超时不出协程）——协程循环只为多帧 /
-// 业务节拍，不为重试。
-//
-// 四方分工（关键：谁触发 resume 的对象必须活得比 resume 久）：
-//   · 等待器（co_await 临时量）——写一个 onSuspend 钩子即成；Sleep 自带表，Run 把表 / 重试 /
-//     撤除全托 Device，撤单归自己的析构；
-//   · 组合（AwaiterBase::Cell，shared 私有子对象）——只装"必须活过等待器"的两样：采集数据与
-//     续体。交出去的一律是弱观测的可调物：等待器亡即组合亡、promote 打空，**寿命安全是形式
-//     属性**，不靠"促调只发生在挂起期间"的论证；
-//   · promise——准备模块 / 后处理模块（试锁 / 放锁），持本帧的锁令牌 lock_（身份 + 取消铃）；
-//   · DeviceCoro——纯协程寿命持有者（eager 启动 + 析构唯一拆帧 + done）。
+// DeviceCoro 管理协程帧和设备锁；RunAwaiter 等待单台或同族多台设备，HeldLock 只取本帧令牌。
+// TaskBase 与设备页测试协程使用同一取消链，不在这里编排具体任务。
+// RunAwaiter 交回完成单据，空名单表示拒收或取消；收到空结果后，协程体必须退出。
+// 看门狗及重试归 Device，等待器析构负责沿原锁撤销未完成请求。
+// 完成回调排队到主线程，取消铃在主线程同步执行；两者都只弱持等待单元。
+// 恢复前先摘掉续体，恢复期间局部强份额保活单元，不访问可能已销毁的等待器。
 // ============================================================
 // ── LockRequest：一次 run 的**锁请求**——占用者名字 + 要锁哪几台。
-//    **它是协程的第一个形参**，而 promise 正是照它建起来的（见 promise_type 的构造函数）。
+//    成员协程按值接收它作为第一个显式形参；promise 接管帧内副本，协程体不再使用请求内容。
 //    名单收 vector 而非变参：促成 promise 构造的是协程的形参列表，那里只能是一个具体类型。
 struct LockRequest
 {
@@ -57,8 +47,10 @@ public:
         //
         // 只有一支构造：成员协程，隐式对象实参打头、第二个实参是锁请求（本仓库的协程都是成员函数）。
         // 没有锁请求的协程造不出 promise，编译期就挡住——"要协程参与的任务一律加锁"从约定变成了约束。
+        // 编译器以帧内形参副本的左值构造 promise；非 const 引用用于移动接管名单和名称。
+        // 协程签名必须按值接收 LockRequest，不能借用调用者的请求；这一点由调用处遵守。
         template <typename SelfT, typename... RestT>
-        promise_type(SelfT &, const LockRequest &request, RestT &&...) { engage(request); }
+        promise_type(SelfT &, LockRequest &request, RestT &&...) { engage(request); }
 
         // 后处理模块的**最全那一层**：帧亡即跑，连"挂起中被 destroy"也覆盖到
         // （那条路不经 final_suspend）。放锁幂等且验锁，故与 final_suspend 里那次重复无害。
@@ -82,10 +74,10 @@ public:
         // **没锁上就不落槽**，于是“`lock_` 非空 ⟺ 本帧持锁”是个结构事实，不靠第二本账。
         // 半途失败当场收干净（已锁上的那几台），而不是拖到后处理模块——因为那时 `lock_` 是空的、
         // 出示不出凭据。这是"锁本身即账本"的必然代价。
-        void engage(const LockRequest &request)
+        void engage(LockRequest &request)
         {
-            devs_ = request.devs;
-            auto token = std::make_shared<DeviceLock>(request.holder);
+            devs_ = std::move(request.devs);
+            auto token = std::make_shared<DeviceLock>(std::move(request.holder));
             for (DeviceBase &d : devs_)
                 if (!d.tryLock(token))
                 {
@@ -146,7 +138,7 @@ public:
         {
             // **后处理模块**：done 帧会滞留在持有者的槽里（TaskBase 的 coro_ 到下次开始才换），
             // 锁不能跟着滞留——故放锁不能只写在析构里。
-            // 复位由 releaseAll 自己先做（取消入口随之同灭），这里不再另写一句 reset。
+            // releaseAll 先摘掉本帧令牌；其他持有者的份额及取消铃仍按各自寿命存在。
             releaseAll();
             return {};
         }
@@ -159,14 +151,15 @@ public:
     //   启动 slot.reset(new DeviceCoro(runXxx()))——同类型 prvalue 直构堆对象（保证省略、
     //     不经移动；make_unique 走转发必索 move 故不可用，裸 new 是刻意的）；
     //   停止 slot.reset()；空闲 = !slot || slot->done()（判空归消费端）。
-    explicit DeviceCoro(std::coroutine_handle<promise_type> h) noexcept : h_(h) {}
     DeviceCoro(const DeviceCoro &) = delete;
     DeviceCoro &operator=(const DeviceCoro &) = delete;
 
     // 全类唯一手写逻辑，两拍且顺序铁律：① 未结束先打取消入口，让挂起中的等待器体面收场
     // （取消函数置形开门、协程判取消形收尾 co_return，final_suspend 在干净栈上放锁）；
     // ② destroy 释放帧。
-    // 本口是全栈唯一 destroy 站点（h_ 私有 const）——"destroy 只发生在 done 帧"系机制事实。
+    // 安全取消要求协程体收到空结果后退出、不得再次挂起；ring 本身不保证到达 final_suspend。
+    // 本口仍无条件 destroy，不能把协程体的退出纪律当作语言自动保证。
+    // 持有者只能在帧挂起或已结束时销毁它，不得从协程正在执行的同步回调中销毁自身。
     ~DeviceCoro()
     {
         if (!h_.done())
@@ -181,49 +174,27 @@ public:
     // 帧已结束（co_return 后停在 final_suspend）。"槽空闲"的另一半（判空）归包装持有者。
     [[nodiscard]] bool done() const { return h_.done(); }
 
-    // **锁请求成没成**：准备模块在协程体第一条语句之前就试完了，故持有者 `new DeviceCoro(...)`
-    // 之后当场问得出，不必等协程体也不必另设回调。没带锁请求的协程恒为假（它没有令牌）。
+    // 是否仍持有本帧锁；正常结束或试锁失败后均为假。
     [[nodiscard]] bool locked() const { return h_.promise().locked(); }
 
 private:
+    // 只由 promise 创建返回对象，不向外开放空句柄或重复接管同一句柄的入口。
+    explicit DeviceCoro(std::coroutine_handle<promise_type> h) noexcept : h_(h) {}
+
     const std::coroutine_handle<promise_type> h_; // 构造即持活帧，终身不换手
 };
 
-// ── **真等待器只剩 RunAwaiter**（10-13 删 SleepAwaiter：任务"到位后再睡 N 秒"并进了云台斗的驻留——睡眠不如判时长，
-//    目的一样、少一个等待器）。它从 AwaiterBase 出，写一个 onSuspend 钩子即成。形状（约定）：
-//    · await_ready 恒 false——完成通道唯一，"本就无等待"走 await_suspend 返 false 支；
-//    · one-shot 门 = 组合里的续体槽（exchange 仲裁）：谁先夺到谁恢复，后到打空静默；
-//    · 到点路必存在、挂起不永眠：Run 靠 Device 看门狗（周期重试，不促醒）+
-//      三出口（交付 / 用户停 / 主动关闭），不冻结；
-//    · 结局编码：出生态 = 没成（Run 出生空名单——拒收即此），恢复
-//      路写终值；被打断时交的正是"没成"；
-//    · 交出去的可调物只弱观测组合（不认等待器）：promote 成即证组合活、promote 空即静默作废；
-//      促发后组合由该强份额续命，故"resume 之后碰它"不再是 UAF；Device 侧迟到投递另有交换门；
-//    · 拷贝 / 赋值 delete（co_await 全表达式临时量，不可搬运；const 强份额成员自动焊死赋值门）。
-// **只写钩子**：挂起定式（持组合 + co_await 三口 + 置续体时机 + 登记取消铃）全收进 AwaiterBase
-// ——新增一种等待 = 写一个类、一个 onSuspend。
-// **`HeldLock` 不在其列**：它**从来不等**——不需要组合、不需要 Resumer、也没有取消铃要登记，
-// 只有"从帧里读一个值"这一件事（见其类注）。
-
-// ============================================================
-// AwaiterBase — **等待器唯一的基类**（契约面向派生方）：把"安全提交 + 安全恢复"
-// 一次做对，派生类只写一个钩子。
-// 解的是长期两难：
-//   ① 恢复协程绝不能依赖等待器活着——resume 同步跑协程，可能连等待器一并带走（踩踏）；
-//   ② 又不能与等待器全然脱钩——续体是哪个等待器交出来的，就得在"它仍在挂起"的语境里促发。
-// 解法 = **组合**（Cell：必须活过等待器的两样东西 = 采集数据 + 续体），由本类 make_shared 建、
-// 以唯一强份额持有；交到外界的一律是 Resumer——**只弱观测组合**：
-//   · 等待器一死，强份额随之亡 ⇒ 迟到的 Resumer promote 到空、直接返回：**碰不到死等待器，更
-//     不可能误促发**（②由 promote 成败如实回答，不再靠"促调只发生在挂起期间"那类结构论证）；
-//   · promote 到的强份额持过整调 ⇒ 促发之后组合仍在，"resume 后不得碰任何成员"的铁律降格为
-//     "碰到的一定是活对象"（①）。
-// 组合是**私有嵌套类型**：外人无从名之、无从建之，"必须被 shared 拥有"遂无从违反（不必另设钥
-// 匙门，也不必 enable_shared_from_this——弱份额由本类现取）。
-// **arm 的时机**：钩子先跑（递交 / 起表 / 登记回调），**返回 true 才置续体**。顺序不可颠倒——
-// Run 的递交若中途拒收会就地撤单并同步交数据，此刻门若已开就会 resume 一个尚未挂起的协程（UB）；
-// 派生类不参与这个顺序，也就写不错。此期间 Resumer 照常**收下数据**（await_resume 紧接着就取，
-// 不挂起路径的结果因此照样如实），只是门空、不促发。
-// ============================================================
+// AwaiterBase 负责结果槽、续体和取消铃；RunAwaiter 负责设备提交与析构撤单。
+// HeldLock 不挂起，不使用这套等待单元。
+//
+// 主线程契约：onSuspend 先提交，返回 true 后才登记续体和取消铃；提交期间不泵事件。
+// 接受请求后的完成通知须排队到主线程，在 await_suspend 返回后交付；不支持 begin 内同步完成。
+// 拒收返回 false，不登记续体；停止已接受请求时可以同步交回空结果。
+// C++ 在调用 await_suspend 前已挂起协程。本实现延后开放恢复入口，是为避免提交尚未结束时
+// 重入协程、销毁正在使用的等待器，并非因为此时协程“尚未挂起”。
+//
+// Resumer 只弱持 Cell。恢复前 exchange 摘掉续体，确保重入或重复触发不再次恢复。
+// 回调已取得的局部强份额可能活过等待器，直至本次调用退出；弱引用失效与空续体共同保证安全。
 template <typename DataT>
 class AwaiterBase
 {
@@ -256,12 +227,12 @@ public:
     bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h)
     {
         // 现造一支 Resumer：只弱观测组合——提交在前、促发在后，交换门保证一次性。
-        // "尚未挂起"（递交期回滚）时门本就是空的：此时数据照收，只是无人可促。
+        // 提交阶段尚未登记续体；返回 false 时直接交出结果，不经 resume。
         const Resumer resume = [cell = cell_.weak()](DataT data)
         {
             const auto alive = cell.lock();
             if (!alive)
-                return; // 等待器已亡：迟到促调静默作废
+                return; // Cell 已释放：迟到回调静默作废
             alive->data = std::move(data);                    // 提交在前
             if (const auto once = std::exchange(alive->h, {})) // 交换门：一次性，后到打空静默
                 once.resume();                                // 促发在后；其后不碰任何成员
@@ -286,17 +257,10 @@ public:
         return true;
     }
 
-    // 出生态即"没成"的那份数据（派生类在 ctor 里定），故不挂起路径与被打断路径都如实有果。
-    // 取出 → 清门 → 交出，与 Resumer 对称：**两条出路都把门关上**。
-    //   · 取出用 move：组合随本器即亡，数据大时（未来若有）没必要白拷一次；
-    //     此后落到组合上的迟到写入（写进 moved-from 的数据）无害，且下一拍随组合一起亡。
-    //   · 清门是**保险不是补漏**：促发路已由 Resumer 的 exchange 关过、不挂起路压根没开过门
-    //     ——今日不可达。留它是为了将来谁在"开门"与"挂起"之间插进新路径时仍有兜底。
+    // 恢复前 Resumer 已摘掉续体；拒收路径从未登记续体，此处只移交结果。
     [[nodiscard]] DataT await_resume() const
     {
-        DataT data = std::move(cell_->data);
-        cell_->h = {};
-        return data;
+        return std::move(cell_->data);
     }
 
 protected:
@@ -319,17 +283,14 @@ private:
     // promise 更不外递（那会把 final_suspend / 帧本身一并交出去，最小权限不成立）。
     virtual bool onSuspend(const Resumer &resume) = 0;
 
-    // 唯一强份额：本器一死组合即亡，外挂诸铃的 weak 当场过期。
-    // **`SoleOwner` 而非裸 `shared_ptr`**：`const` 只焊死改指向、拦不住 `auto keep = cell_;`；
-    // SoleOwner 拷贝 / 赋值 / 搬家四门皆封，对外只出 weak——"组合活不过本器"是类型说了算
-    // （见 SoleOwner.h）。
+    // 等待器持唯一长期强份额，外部回调只弱持；正在执行的回调可临时保活 Cell。
     const SoleOwner<Cell> cell_;
 };
 
 class HeldLock final
 {
 public:
-    // 完成通道唯一：恒 false + await_suspend 返 false（= 不挂起，紧接着取果），与两家真等待器同形。
+    // await_suspend 读取 promise 后返回 false，直接交出令牌，不保持挂起。
     [[nodiscard]] bool await_ready() const noexcept { return false; }
 
     bool await_suspend(const std::coroutine_handle<DeviceCoro::promise_type> h) noexcept
@@ -365,9 +326,8 @@ struct RunOrder
 // 可存的类型，故单据是**数据**（设备引用 + 斗份额），"启动"就是族口 `begin` 的一次虚调用。
 // 混族同批不可能——那是这笔交易付出去的东西，而它零客户。
 //
-// **单据即账本，且只此一员**：`orders_` 本器独持强份额、诸铃只弱观测。下单在 onSuspend、记账
-// 在铃、撤单在析构、交付在 await_resume——四件事同一个对象，**且设备与它的结果同住一格**。
-// 诸铃**不捕协程帧上的任何东西**，寿命遂是形式属性而非论证。
+// orders_ 保存各设备的原型或完成结果，供回调记账及析构撤单；成功结果另交基类结果槽。
+// 回调弱持账本，不捕获等待器 this；运行中的局部强份额可活过等待器，续体仍只能恢复一次。
 // ============================================================
 template <typename FamilyT>
 class RunAwaiter final : public AwaiterBase<std::vector<RunOrder<FamilyT>>>
@@ -440,29 +400,15 @@ private:
         if (orders_->empty())
             return false; // 空名单不挂起——否则无人可促，协程永挂（本行是结构性兜底）
         for (std::size_t i = 0; i < orders_->size(); ++i)
-            // 本单的拉铃 = **判败 + 记账 + 判齐 + 促发**，四件都是编排层自己的事。
-            // **空份额即当场判败**（全有全无）：一单没成，整批就没成，等齐余下诸单毫无意义。
-            // 写成显式判败，而不倚赖"teardown 多半伴着摇取消铃、协程照样被唤醒"——哪天有一条
-            // teardown 路径不摇铃，协程就会挂在那儿等一个永不到来的齐。
-            // **不设在飞计数**：计数器要与"下单 / 结账"两处同步，而同步压力是白付的——名单是
-            // 个位数（同时采集 2 台，10 台以内都该遍历），且计数器还会引入时序坑（若哪天设备在
-            // start 内同步回铃，`--` 就跑在 `++` 前，计数变负、永远判不齐 = 协程永挂）。
-            // 遍历对下单顺序、同步与否一概免疫。
-            // **铃对账本弱持，且第一行就 promote**——这一跳同时回答两件事：等待器还在吗、账本
-            // 在哪。二者本就是同一个对象的两个问法（账本是本器的成员），故**一次触碰即够**。
-            // 早退的价值不是省那点开销，是**消掉"孤儿账本"这个状态**：账本若被诸铃强持，等待器
-            // 死后它还活着，迟到的铃会把记账 + 判齐整套活干进一本没人会读的账。账本的寿命恰是
-            // 等待器的寿命，写进去的每一笔都必有人读。
-            // （`resume` 自己那一跳 promote 仍在，那是给**外部持有者**的保险——设备的完成回调、
-            //  令牌的取消铃、表的到点铃都只拿得到一支 Resumer，它们无从判断等待器死没死。
-            //  本铃这一跳与它并非重复论证：本铃问的是账本，它问的是续体，只是二者同生共死。）
+            // begin 拒收直接返回 false；成功接收后的完成通知必须按上方契约排队交付。
+            // 一单失败即恢复空结果；全部完成则交出账本，不另存完成计数。
             if (!(*orders_)[i].dev.begin(
                     (*orders_)[i].collector, // 此刻它还是原型
                     [resume, ledger = orders_.weak(), i](std::shared_ptr<const ColT> c)
                     {
                         const auto orders = ledger.lock();
                         if (!orders)
-                            return; // ⓪ 等待器已亡：无账可记、无人可促，迟到的铃就此作废
+                            return; // 账本已释放：迟到回调静默作废
                         if (!c)
                         {
                             resume({}); // ① 空份额 = 本单没成 ⇒ 整批没成，不必等齐
@@ -471,27 +417,15 @@ private:
                         (*orders)[i].collector = std::move(c); // ② 记账：成品顶替原型
                         if (allSettled(*orders))            // ③ 判齐
                             resume(*orders); // ④ 齐了：整本提交 + 恢复（此后每单的斗都是成品）
-                        // **③④ 这两处 `*orders` 不是"代客解引用"**（看着像，故留证）：
-                        //   · `allSettled` 是**对值的纯谓词**，不是资源的消费者。铁律禁的是传递端
-                        //     替接收端判空，而本口根本没有判空的业务——真收一份份额，它就得回答
-                        //     "账本不存在算什么"，而唯一答得出的是 false，那就把"没有账本"与"还没
-                        //     齐"混成一个值，是第二本账。而这问题上面第 ⓪ 行已经答过一次。
-                        //   · `resume` 若改收份额，`DataT` 就成了 `shared_ptr<Orders>`：**协程从此
-                        //     共持账本**，账本活过等待器——`SoleOwner` 保住的"账本寿命恰是等待器
-                        //     寿命"会从内部被击穿。外层份额是**寿命机制**、内层的值才是**交出去的
-                        //     东西**，两者合并即失守（同 `shared_ptr<Order[]>` 那一问的形状）。
-                        // 铁律留下的唯一边界是"调用端自身的业务判断"，第 ⓪ 行那一跳 promote 正是它。
+                        // resume 可能同步销毁等待器；下方不再访问等待器或账本内容。
                     },
                     this->lock_))
                 return false; // 拒收：已启动者随本器析构撤单
         return true;          // 全员收下即挂起
     }
 
-    // 诸单**即账本**：**本器独持强份额，诸铃只弱观测**（与基类的 Cell 同一形制，同一个
-    // `SoleOwner`）。一次分配；出生态那一格斗全是原型 = 全没成。
-    // **强持只在本器**是刻意的——账本的寿命遂恰是等待器的寿命，"迟到的铃写进一本没人读的账"
-    // 这个状态结构性不存在（见 onSuspend 那一跳 promote 的注），由类型兜底。`Order` 有引用成员
-    // 故不可赋值——本容器只构造、只遍历、只改斗那一格，不 assign 不 erase，够用。
+    // 唯一长期所有者在等待器；回调弱持，调用期间以局部强份额保活账本。
+    // Order 含引用成员，不赋值或改名单结构，只更新各项 Collector。
     const SoleOwner<Orders> orders_;
 };
 

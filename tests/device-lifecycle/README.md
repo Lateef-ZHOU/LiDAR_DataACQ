@@ -22,6 +22,8 @@
 
 覆盖：
 
+- `device_coro_contracts`（`device_lifecycle_probe --coro-contracts`）验证 promise 接管帧内请求后不再保留重复名单/名称，且原名称仍归锁持有；编译期拒绝外部裸句柄构造及复制移动。运行覆盖正常排队完成、完成消息送达前析构取消、迟到结果仍消费但不恢复旧等待、重复取消铃、空名单、试锁中途失败回滚，并重用空 Collector 拒收与部分完成取消用例。只检查既有异步完成契约，不引入或测试同步成功完成这一不支持的用法。
+
 - `run_awaiter_null`（`device_lifecycle_probe --null-collectors`）定向验证空 Collector：DAQ 单个空请求、有效请求后遇空请求的撤单、首项拒收不启动后项，以及 GMB 空请求，均返回一次失败并释放锁；另验证空请求的收尾不会撤掉其他令牌的在途任务。同入口运行已有整组失败/普通取消用例，确认已完成帧仍消费一次。使用真实族 begin/stop、Device、受控 Handle 与 worker，不连接实物、不落盘。
 
 - RunBase 编译期约束：DeviceLock 对象不能复制、移动或赋值，但共享份额仍可复制、移动；CollectorLike 接受正常继承和 using 引入的基类 feed，拒绝同名隐藏、追加重载及非 Collector 类型，原工厂精确返回类型与全部生产型号的正例保持。
