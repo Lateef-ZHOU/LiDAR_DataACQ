@@ -189,7 +189,8 @@ inline void DeviceBase::dropLock() noexcept
 // 线程纪律：[主] 仅主线程；[worker] 仅 Handle 的收包线程，其执行方式由具体 Handle 决定。
 // 状态的交接：**指向物不可变、整块换指针**（State 那份 const）；斗的收集区判齐前 worker 独
 // 写，判齐即 CAS 摘状态——worker 此后不触斗，判齐前的写经 invokeMethod 队列 happens-before 移交
-// 主线程只读，斗上全程单写者。斗的**指示区是 const**，主线程 makeSelf 与 worker 进料遂可并发。
+// 主线程只读，斗上全程单写者。makeSelf 必须只读不可变指示区、不访问正在写入的收集区，
+// 才能与 worker 进料并发；这是实现契约，不是 const 自动提供的保证。
 // 表（QTimer）是 [主] 资产：worker 判齐后必须投递回主线程停表 + 促发，这一跳无法省。
 // ============================================================
 // **本层的基类写死 DeviceBase，不可配置**（用户定）：设备族不从这条链上插进来，
@@ -254,9 +255,8 @@ protected:
     // 状态怎么装是本层内政（State 私有嵌套）。三条收益：
     //   · 下单方（族口 begin）不必认识 State——它只管交出两件词汇；
     //   · **现造落在唯一需要它的地方**：本次 run 的那只斗由本口照 `proto` 的指示区现造
-    //     （`makeSelf`），`proto` 是别人的东西，本口自始至终只读它。于是"设备在跑的斗"与
-    //     "下单方留着的原型"**结构性地不是同一只**——worker 写的那份没有第二个持有者，
-    //     无从被外面看见、更无从被外面改；
+    //     （`makeSelf`），`proto` 是别人的东西，本口自始至终只读它。工厂须返回独立的新斗，
+    //     使设备的收集区与下单方留着的原型隔离；此要求须由工厂实现遵守。
     //   · 完成回调按值收 + move 入槽（不是 const&）：它是**转交**不是照原型复制，多一次
     //     std::function 拷贝就可能多一次堆分配。
     //
@@ -267,12 +267,24 @@ protected:
     [[nodiscard]] bool start(const std::shared_ptr<const CollectorT> &proto, DoneFn<CollectorT> done,
                              const std::shared_ptr<const DeviceLock> &lock)
     {
-        // 空份额 = 压根没下成单（够不着 / 造斗失败）。与"被占 / 未连 / 正忙"同归一条拒收路。
-        if (!proto || !canEngage(lock) || run_.load())
+        // 本层只报告准入拒绝；后续发送失败由 Handle 报告。
+        if (!proto)
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("启动请求缺少 Collector，未启动"));
             return false;
-        // **照原型的指示区现造一只干净的斗**——走 makeSelf 而不是拷贝构造：拷贝会把收集区
-        // 一并复制（那是 worker 的地盘），而 makeSelf const，只读得到指示区。拷贝门已在
-        // Collector 上封死，故这不是"建议"，是唯一编得过的写法（与 restart 同一扇门）。
+        }
+        if (!canEngage(lock))
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("设备未连接或正被占用，未启动"));
+            return false;
+        }
+        if (run_.load())
+        {
+            Q_EMIT this->logSource().logMessage(QStringLiteral("设备已有未结束的请求，未启动"));
+            return false;
+        }
+        // makeSelf 按不可变配置另造独立的收集区，不复制原斗的收集状态。
+        // const 仍允许读取收集区；可读范围和新斗初始状态依赖工厂契约，见 CollectorLike。
         watchdog_.stop();
         const auto st = std::make_shared<const State>(proto->makeSelf(), std::move(done));
         run_.store(st);                             // ① 装状态（斗 + 回调一体）
@@ -383,7 +395,7 @@ private:
         if (!old)
             return; // run 已结（交付 / 拆机）→ 静默，表不再起
         // ② 造新斗 + 拷回调 → 组一份**全新的不可变状态**（原地改 old 是不行的：worker 正读着它）。
-        //    makeSelf() const 只读旧斗的指示区，与 worker 正在写的收集区不同内存，故可并发。
+        //    并发安全依赖 makeSelf 只读不可变指示区、不访问 worker 正在写的收集区，不能由 const 推出。
         auto next = std::make_shared<const State>(
             old->collector->makeSelf(), old->done);
         // ③ 比较并交换：**必须 CAS 不能 store**——若这中间 worker 已把状态摘走（交付）或

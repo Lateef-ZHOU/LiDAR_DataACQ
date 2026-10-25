@@ -144,9 +144,9 @@ protected:
     // **拷一只斗 = 连收集区一起拷**，而收集区正是 worker 在写的那块内存：拷到半截的攒料、
     // 拷到一半的帧、以及一次货真价实的数据竞争。**移动同理且更险**——搬走一只在跑的斗，留下的
     // 是个僵尸，而 worker 手里那根指针还指着原地。斗是"一次尝试"本身，它没有搬家的语义。
-    // **造一只同参数的新斗全栈只此一途：`makeSelf`**——它 const，故**证明性地**只读指示区，
-    // 造出来的收集区必然干净；而且它**直接返份额**，就地 make_shared 一次成型，中间不经任何
-    // 拷贝或移动（所以移动门也不必留）。
+    // makeSelf 按不可变指示区创建同参数的新斗，收集区须独立且处于初始状态。
+    // const 不限制读取哪些字段；实现不得读取或复制 worker 正在写的收集区，
+    // 才能与进料并发。工厂直接返回新对象的共享份额，不拷贝或移动已有 Collector。
     // 两扇赋值门一并 delete：原地换值毫无意义——换斗即换对象。
     Collector(const Collector &) = delete;
     Collector &operator=(const Collector &) = delete;
@@ -189,7 +189,8 @@ using DoneFn = std::function<void(std::shared_ptr<const C>)>;
 // 不停重发），两者一并当"不设表"处理，比让一个笔误变成疯狂重发安全。
 inline constexpr int NoWatchdogMs = -1;
 
-// 具体型号必须提供 const 工厂，精确返回 shared_ptr<自身>；重试保留指示区、清空收集区。
+// 编译期只检查 const 对象上的可调用性与 shared_ptr<自身> 返回类型，不检查函数体。
+// 实现契约：只读不可变指示区，返回独立新斗及初始收集区，不访问 worker 正在写的收集区。
 template <typename C>
 concept CollectorLike = CollectorFamily<C> && requires(const C c) {
     { c.makeSelf() } -> std::same_as<std::shared_ptr<C>>;

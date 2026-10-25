@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：启动准入失败日志与 makeSelf 注释（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-start-admission/`。本轮在 master 工作，仅本地提交，不推送。
+
+- Device.start 按原判定顺序，在缺少 Collector、canEngage 不通过、已有运行请求时各记录一条拒绝日志并返回 false；未连接与占用不符共用文案，不二次读取连接状态。发送路径不增加日志，Handle 已报告的发送失败不重复记录；原返回值、状态更新、CAS 和看门狗策略保持。
+- DeviceBase.h 与 RunBase.h 纠正 makeSelf 的 const、独立新对象和并发安全注释：只读不可变配置、避开正在写入的收集区、创建独立初始收集区是实现契约；CollectorLike 只检查 const 对象上的可调用性和返回类型，不证明函数体。同步技术说明、协作约束和维护停点；未改工厂实现或 concept。
+- 日志源接口、connectionChanged 已接受的延迟边界、HandleCore 及其固定版本均未改；未增加状态或转发层，sim-ui 和 Docker 交付保持。
+- 主程序 Release /W4 **增量构建通过，零编译及 MSBuild 警告**。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，与基线一致。
+- 按本轮指定范围，只执行增量构建和冒烟，未重跑单头、qmllint、生命周期或三任务完整回归；未对新增日志分支做运行时专项验证。
+
 ## 2026-10-25：恢复断开通知统一收尾，记录迟到通知缺陷（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-queued-disconnect/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付保持。

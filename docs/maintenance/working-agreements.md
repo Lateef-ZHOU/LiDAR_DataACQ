@@ -21,6 +21,10 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：Device.start 在既有准入拒绝点记录失败：缺少 Collector、canEngage 不通过、已有运行请求，仍按原顺序判定并返回 false；canEngage 失败统一表示未连接或占用不符，不另读连接状态分选文案。实际发送失败由 Handle 报告，Device 不追加同一次发送的失败日志。不新增状态、错误传递层或日志中继，日志源接口和 connectionChanged 策略保持。
+
+makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入的收集区，并创建独立且处于初始状态的新收集区。const 允许读取对象的其他字段，不能证明上述并发安全；CollectorLike 仅检查 const 对象上的可调用性及精确返回类型，函数体是否遵守契约须靠实现审查。注释不得将这项纪律写成语言或 concept 自动保证。
+
 2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、实际状态/日志读口及 DeviceBase 的锁接口保留现有边界；绘图参数按下述官邸边界提供。
 
 2026-10-25 用户定：设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取现有 Handle 和锁，七个 QML 官邸绑定后交给标签，不新增状态缓存或写口。占用优先显示持有者，其次按连接显示空闲/未连接；空闲不是 run_ 判据。statusChanged 保留原发射位置，并继续驱动 TaskBase 的排队收尾；不因文案迁移调整连接、重连、取消或任务链。

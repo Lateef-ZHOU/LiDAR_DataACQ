@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 启动准入日志与工厂契约（2026-10-25 用户定）：Device.start 的既有拒绝分支分别报告缺少 Collector、未连接或占用不符、已有未结束请求；仅补失败日志，不改变判定顺序和返回值，发送失败仍只由 Handle 报告。makeSelf 的并发安全依赖实现只读不可变配置、不访问正在写入的收集区，并返回独立且初始的收集区；CollectorLike 仅检查 const 对象上的可调用性和返回类型，不能证明函数体。日志源、connectionChanged、状态及转发层保持；验证见维护操作。
+
 - 设备状态文案归 QML（2026-10-25 用户定）：DeviceBase 删除 status() 及属性，现有 holder() 补只读属性，与 isOpen/isLocked 共用 statusChanged；名称仍只归 DeviceLock。七个 QML 官邸转交 holder，CollectionTab 就地生成占用/空闲/未连接文案，不缓存状态。通知位置、TaskBase 排队收尾、连接及重连逻辑保持；测试和说明同步，验证见维护操作。
 
 - 绘图参数归官邸（2026-10-25 用户定）：DeviceBase 删除 chartParameters 纯虚契约及 QVariantMap 包含，七个具体后端各自提供 Q_INVOKABLE 入口给自己的 QML。国耀模板共用参数生成，两个末端仅保留同名 Qt 适配；图表规格和 QML 调用方式不变。原型通过具体对象的元对象读取参数，测试设备删除空实现。验证见维护操作。

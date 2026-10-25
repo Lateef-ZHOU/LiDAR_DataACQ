@@ -102,6 +102,10 @@ Device 模板层的 open(params)、start、send、stop 为 protected，仅供族
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
+2026-10-25 用户定：Device.start 将原准入条件分开报告，缺少 Collector、canEngage 不通过、已有未结束请求各记录一次设备日志并返回 false；判定顺序、状态更新和发送策略不变。未连接与占用不符仍合用一条拒绝文案，实际发送失败继续由 Handle 独自报告。日志源接口和 connectionChanged 的既定边界保持。
+
+makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区，返回独立且处于初始状态的新收集区。const 本身仍允许读取收集区；CollectorLike 仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证函数体、读区隔离或新对象状态。上述行为是工厂实现契约，不是 const 或 concept 自动保证。
+
 国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
 收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。`Device::onStream` 为纯虚：DAQ 显式原样交回字节，GMB 解码并返回位形，其型号级 `decodeStream` 同为纯虚。
