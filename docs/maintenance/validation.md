@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-25：等待器移出原型与已完成输入复用（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-awaiter-reuse/`。本轮在 master 工作，仅本地提交，不推送。
+
+- RunAwaiter 在 begin 调用前用 exchange 移出输入原型，账本只由完成回调填入本轮结果；原输入已完成时不再提前判齐或漏撤本次请求。删除 promise_type::locked，外层直接检查 held。RunOrder、析构撤单与 RunBase::settled 注释同步纠正；不新增生产状态、锁或转发层，等待器分层、成功结果复制、异常处理和取消链保持。
+- 首启 makeSelf 尚未删除：现有 begin 接收只读原型，Device 需要创建独立的可写收集区，云台还会重复提交原型。已向用户提出是否同步修改所有权接口，待确认事项记入待办；本轮不声称完成首启克隆消除。
+- 新增 CTest `run_awaiter_reuse`，使用真实 Device/族 begin/Handle/worker 链，验证新/已完成输入取消后可立即重开、重复取消铃、两卡四种新旧输入组合、返回结果与本轮消费帧身份一致，以及旧输入启动后另一项拒收时的撤单。复用请求接管、空 Collector、迟到交付和已完成帧在整组失败/取消后仍消费的既有用例。CTest **1/1 通过，0.40 秒**（reuse-test.log、reuse-test-details.log）。
+- 专项 /W4 /WX 与主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（probe-build.log、release-build.log）。自动重配置仍有既有 Qt6TaskTree 缺包与 GuiPrivate 版本绑定提示，未关闭提示。构建后补正 RunBase 的角色判定注释，source-audit.json 确认该头运行代码未变。
+- 新主程序离屏存活 **8 秒**；stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（result.json）。
+- 本轮未执行完整生命周期/三任务、全量单头、qmllint、Linux 或实物回归。具体任务编排、Device 首启与看门狗、HandleCore、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-25：DeviceCoro 请求接管与等待契约（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-devicecoro-contracts/`。本轮在 master 工作，仅本地提交，不推送。

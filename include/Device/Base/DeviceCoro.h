@@ -66,9 +66,6 @@ public:
         // **交非 const 份额**：等待器要 arm 得了那支铃（换弹权止于协程帧，见 DeviceLock 类注）。
         [[nodiscard]] const std::shared_ptr<DeviceLock> &held() const noexcept { return lock_; }
 
-        // 锁请求成没成（持有者在 `new DeviceCoro(...)` 之后立刻问得到，不必等协程体）。
-        [[nodiscard]] bool locked() const noexcept { return bool(lock_); }
-
     private:
         // 准备模块的身子：**造令牌 → 逐台试锁 → 成了才落槽**。
         // **没锁上就不落槽**，于是“`lock_` 非空 ⟺ 本帧持锁”是个结构事实，不靠第二本账。
@@ -83,7 +80,7 @@ public:
                 {
                     for (DeviceBase &done : devs_)
                         done.releaseLock(token); // 收干净：没锁上的那台是空动作
-                    return;                      // 不落槽 ⇒ locked() 为假
+                    return;                      // 不落槽 ⇒ 本帧不持锁
                 }
             lock_ = std::move(token); // 全员锁上了才置位
         }
@@ -175,7 +172,7 @@ public:
     [[nodiscard]] bool done() const { return h_.done(); }
 
     // 是否仍持有本帧锁；正常结束或试锁失败后均为假。
-    [[nodiscard]] bool locked() const { return h_.promise().locked(); }
+    [[nodiscard]] bool locked() const { return bool(h_.promise().held()); }
 
 private:
     // 只由 promise 创建返回对象，不向外开放空句柄或重复接管同一句柄的入口。
@@ -311,8 +308,8 @@ struct RunOrder
 {
     using ColT = typename FamilyT::CollectorBase;
 
-    FamilyT &dev;                          // 交给哪台（族基引用；装配根值持有，寿命必长于本次 run）
-    std::shared_ptr<const ColT> collector; // 下单时是原型，判齐后是成品（`settled()` 分辨两者）
+    FamilyT &dev; // 借用 QML 官邸持有的后端；设备退场时先经 retiring 同步取消等待。
+    std::shared_ptr<const ColT> collector; // 提交前为原型，提交时移空；只由完成回调填入本轮结果。
 };
 
 
@@ -326,7 +323,8 @@ struct RunOrder
 // 可存的类型，故单据是**数据**（设备引用 + 斗份额），"启动"就是族口 `begin` 的一次虚调用。
 // 混族同批不可能——那是这笔交易付出去的东西，而它零客户。
 //
-// orders_ 保存各设备的原型或完成结果，供回调记账及析构撤单；成功结果另交基类结果槽。
+// orders_ 保留设备对应关系；提交时移出原型，等待期间只保存本轮回调交付的结果。
+// 输入原型即使已完成，也不能充当新请求的结果。成功结果仍复制到基类结果槽。
 // 回调弱持账本，不捕获等待器 this；运行中的局部强份额可活过等待器，续体仍只能恢复一次。
 // ============================================================
 template <typename FamilyT>
@@ -354,10 +352,8 @@ public:
     {
     }
 
-    // 撤单 = **本器的政策所在**：诸单只管听令停机，"该不该停"由这里判——**判据是账**。
-    // 有账必已收场（设备交付即自行拆机），无账则"可能还在跑、也可能早停了"，一律停一次。
-    // 这是自觉的取舍：**热路径**（正常交付）一个 if 走完；**冷路径**多停一次的代价只是 Device
-    // 再判一遍，而它幂等、验锁、防重入。用降低冷路径判断精度，换掉一个要处处同步的在跑标志位。
+    // 提交过但尚无结果的项为空，沿原锁撤单；Device 自身负责幂等、验锁和防重入。
+    // 部分拒收时后续项可能仍是未提交原型，未完成项同样走既有撤单路径，不另存启动标记。
     // 停机走族口 `dev.stop(...)`（族基自己有停机口，不必经 `device()` 绕一手）。
     ~RunAwaiter()
     {
@@ -367,14 +363,9 @@ public:
                 o.dev.stop(this->lock_); // 令牌由本器出示（构造时收下，见 AwaiterBase）
     }
 
-    // **await_resume 直接继承基类的**：本器的 co_await 值就是那批结果——**一支要么全满、要么空的
-    // 名单**。下行的是原型，上行的是 `start` 照原型现造、worker 喂满的**另一只**（两只结构性地
-    // 不是同一个，见 DeviceBase.h::start）。整条链——
-    //   worker CAS 摘状态 → `st->done(st->collector)` → 本器的铃写第 i 格（**逐格增量**攒）
-    //   → 攒齐了整本交进基类的 Cell → 协程恢复 → await_resume 取出。
-    // `orders_` 与 Cell 各司其职：前者是**攒**的地方（本器强持、诸铃弱观测，可乱序填），
-    // 后者是**交**的地方（一次性，随协程恢复取走）。二者不是两份账——攒的那本攒完即定，交的那
-    // 份只被读一次。
+    // await_resume 继承基类：全部收到本轮完成结果才返回名单，拒收或取消返回空名单。
+    // Device 排队交付后，回调填入对应空项；成功时账本复制到 Cell，随后移动交给协程。
+    // 这里复制的是设备引用和 Collector 份额，不复制采集数据；分层与该次复制暂时保持。
 
 private:
     // 判齐：**全格皆满才算这批成了**。提成具名静态的理由：
@@ -403,7 +394,7 @@ private:
             // begin 拒收直接返回 false；成功接收后的完成通知必须按上方契约排队交付。
             // 一单失败即恢复空结果；全部完成则交出账本，不另存完成计数。
             if (!(*orders_)[i].dev.begin(
-                    (*orders_)[i].collector, // 此刻它还是原型
+                    std::exchange((*orders_)[i].collector, {}), // 临时份额保活到 begin 返回，账本先移空。
                     [resume, ledger = orders_.weak(), i](std::shared_ptr<const ColT> c)
                     {
                         const auto orders = ledger.lock();
@@ -414,7 +405,7 @@ private:
                             resume({}); // ① 空份额 = 本单没成 ⇒ 整批没成，不必等齐
                             return;
                         }
-                        (*orders)[i].collector = std::move(c); // ② 记账：成品顶替原型
+                        (*orders)[i].collector = std::move(c); // ② 只填入本轮已交付的成品
                         if (allSettled(*orders))            // ③ 判齐
                             resume(*orders); // ④ 齐了：整本提交 + 恢复（此后每单的斗都是成品）
                         // resume 可能同步销毁等待器；下方不再访问等待器或账本内容。

@@ -22,6 +22,8 @@
 
 覆盖：
 
+- `run_awaiter_reuse`（`device_lifecycle_probe --reused-collectors`）覆盖新/已完成输入的取消、新请求立即重开、重复取消铃；两台卡输入的新旧四种组合均须等到本轮两个结果，返回份额须与 worker 消费的新结果相同、不能回送旧输入。还覆盖已完成输入启动后另一项拒收的撤单，并复用原有请求接管、空 Collector、部分完成后失败/取消与迟到交付用例。只使用受控传输，不连实物、不落盘。
+
 - `device_coro_contracts`（`device_lifecycle_probe --coro-contracts`）验证 promise 接管帧内请求后不再保留重复名单/名称，且原名称仍归锁持有；编译期拒绝外部裸句柄构造及复制移动。运行覆盖正常排队完成、完成消息送达前析构取消、迟到结果仍消费但不恢复旧等待、重复取消铃、空名单、试锁中途失败回滚，并重用空 Collector 拒收与部分完成取消用例。只检查既有异步完成契约，不引入或测试同步成功完成这一不支持的用法。
 
 - `run_awaiter_null`（`device_lifecycle_probe --null-collectors`）定向验证空 Collector：DAQ 单个空请求、有效请求后遇空请求的撤单、首项拒收不启动后项，以及 GMB 空请求，均返回一次失败并释放锁；另验证空请求的收尾不会撤掉其他令牌的在途任务。同入口运行已有整组失败/普通取消用例，确认已完成帧仍消费一次。使用真实族 begin/stop、Device、受控 Handle 与 worker，不连接实物、不落盘。

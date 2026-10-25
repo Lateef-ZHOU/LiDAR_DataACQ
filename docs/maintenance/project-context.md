@@ -142,6 +142,10 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 RunAwaiter 的空原型在 begin 被拒收后，仍会进入析构收尾。析构统一把空 Collector 和未完成 Collector 交族 stop，出示原锁走既有验锁撤单：已启动的同组请求撤销，不撤销其他令牌的请求；已完成帧的消费链不变。不新增运行标记、锁或转发。makeSelf 的非空返回契约与外部空原型的拒收路径分别处理。
 
+2026-10-25 后续修正：每项调用 begin 前先用 exchange 将输入原型移出账本，临时份额维持至 begin 返回；等待期间空项表示尚未收到本轮结果，只有完成回调可以填回结果。因此，输入原型即使已经 settled，也不会被当成本轮完成，取消时仍沿空项撤单。设备与结果的对应关系继续保留，全部回调完成后仍复制结果名单到 Cell；不把“移出原型”解释为删除整个结果账本。promise_type::locked 已删除，DeviceCoro::locked 直接检查 held()。
+
+Device 首启当前仍调用 makeSelf：族接口传入 shared_ptr<const Collector>，收包需要独立的可写 Collector；云台任务还会重复使用未参与进料的目标原型，已完成输入也需要新的收集区。移走等待器的指针份额不等于解除 const 或重置对象。用户提出省掉首启 makeSelf，是否同步改为可写对象交接并调整重复提交处尚待确认，未擅自使用 const_cast 或原地重置已交付数据；看门狗的 makeSelf/CAS 保持。
+
 2026-10-24 用户定：Device.send 保留 canEngage 准入检查，拒绝时统一记录“设备未连接或正被占用，指令未下发”，不重新读取 isOpen 区分日志。通过准入后，实际发送失败仅由 Handle 报告；teardown 不检查连接、不因发送失败中止本地撤单。isOpen 仍供准入及界面状态读取，不新增状态缓存或发送模式。
 
 `DeviceLock` 是身份令牌，不是互斥量。对象禁止复制、移动及赋值，shared_ptr 份额仍可共享。令牌在构造时接收并只读保存 holder，名称随锁存在；取消铃仍可由协程换装。DeviceBase 仅持有共享锁，holder() 从锁读取，tryLock 只接收锁，不另存名称。释放一台设备的份额不会清空其他持有者所见的名称。任务创建时尝试占用全部设备，部分失败会释放已取得的部分。设置写口和操作入口统一用 DeviceBase 的两级只读判断：lockMatches 只验占用令牌，canEngage 再要求连接。GMB setMounting 直接使用 device().lockMatches，不再设置 canWriteMounting 等逐操作虚检查口；离线标定仍允许。空令牌允许未被任务占用时的直接操作，并不创建实际占用。

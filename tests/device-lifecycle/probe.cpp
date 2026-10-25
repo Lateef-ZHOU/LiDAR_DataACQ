@@ -1131,6 +1131,7 @@ struct CoroContractAudit
     int returns = 0;
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
+    std::vector<std::shared_ptr<const DAQCollector>> results;
 
     DeviceCoro run(LockRequest request, RunAwaiter<DAQDeviceBase>::Orders orders)
     {
@@ -1142,8 +1143,83 @@ struct CoroContractAudit
         const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));
         ++returns;
         success = !frames.empty();
+        for (const auto &frame : frames) results.push_back(frame.collector);
     }
 };
+
+void reusedCollectorInputs()
+{
+    // 新原型和已完成输入都必须撤掉本次新请求，而不是用输入的 settled 判定本次完成。
+    for (const bool completedInput : {false, true})
+    {
+        auto state = std::make_shared<ProbeState>();
+        state->waitData = state->repeatData = true;
+        RoutingDAQ card(std::make_shared<ConsumeAudit>());
+        require(card.open({state}) && spinUntil([&] { return card.isOpen(); }), "reuse cancellation open failed");
+        auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
+        if (completedInput) require(proto->feed(QByteArray("old frame"), RxTime{}), "reuse input did not complete");
+        CoroContractAudit audit;
+        auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
+            LockRequest{QStringLiteral("coro contracts"), {card}}, {{card, proto}})));
+        require(!group->done() && state->starts == 1, "reuse request did not suspend");
+        const auto token = audit.requestLock.lock();
+        group.reset();
+        require(audit.returns == 1 && !audit.success && !card.isLocked() && state->stops == 1,
+                "reused input caused cancellation to leave a new request running");
+        token->ring();
+        require(audit.returns == 1 && state->stops == 1, "repeat cancellation changed the completed wait");
+        require(card.begin(card.collectorFor(1, {}), [](auto) {}, {}), "canceled reuse still occupies device run slot");
+        card.stop({});
+        require(proto->settled() == completedInput, "input prototype was mutated during acquisition");
+    }
+
+    // 覆盖两项输入的新旧四种组合。先到 B 的结果不能把 A 的旧输入当作新结果。
+    for (int completedMask = 0; completedMask < 4; ++completedMask)
+    {
+        auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+        sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+        auto ca = std::make_shared<ConsumeAudit>(), cb = std::make_shared<ConsumeAudit>();
+        RoutingDAQ a(ca), b(cb);
+        require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+                "reuse pair open failed");
+        auto pa = std::make_shared<RoutingCollector>(NoWatchdogMs);
+        auto pb = std::make_shared<RoutingCollector>(NoWatchdogMs);
+        if (completedMask & 1) require(pa->feed(QByteArray("old A"), RxTime{}), "A input did not complete");
+        if (completedMask & 2) require(pb->feed(QByteArray("old B"), RxTime{}), "B input did not complete");
+        CoroContractAudit audit;
+        auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
+            LockRequest{QStringLiteral("coro contracts"), {a, b}}, {{a, pa}, {b, pb}})));
+        sb->allowData.release(); acquire(sb->afterData);
+        QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
+        require(!group->done() && audit.returns == 0 && a.isLocked() && b.isLocked() && ca->snapshot().empty(),
+                "old input caused a batch to complete before A delivered its new result");
+        sa->allowData.release(); acquire(sa->afterData);
+        require(spinUntil([&] { return audit.returns == 1 && ca->snapshot().size() == 1 && cb->snapshot().size() == 1; }),
+                "new results did not complete the reused-input batch");
+        require(group->done() && audit.success && audit.results.size() == 2 && !a.isLocked() && !b.isLocked(),
+                "completed reused-input batch did not release locks");
+        require(audit.results[0] == ca->snapshot()[0] && audit.results[1] == cb->snapshot()[0]
+                    && audit.results[0].get() != pa.get() && audit.results[1].get() != pb.get(),
+                "awaiter returned old inputs instead of the newly consumed results");
+        require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
+        require(pa->settled() == bool(completedMask & 1) && pb->settled() == bool(completedMask & 2),
+                "reuse changed prototype completion state");
+    }
+
+    // 已完成原型启动 A 后，B 拒收仍须撤掉 A 的新请求。
+    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+    RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
+    require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+            "reuse rejection open failed");
+    auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
+    require(proto->feed(QByteArray("old frame"), RxTime{}), "rejection input did not complete");
+    CoroContractAudit audit;
+    DeviceCoro rejected(audit.run(LockRequest{QStringLiteral("coro contracts"), {a, b}}, {{a, proto}, {b, {}}}));
+    require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 1 && sa->stops == 1
+                && sb->starts == 0 && !a.isLocked() && !b.isLocked(), "partial rejection did not cancel reused-input request");
+    qInfo("PASS: fresh/settled input cancellation, four batch combinations, new-result identity and partial rejection");
+}
 
 void coroutineContracts()
 {
@@ -1960,6 +2036,16 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--reused-collectors"))
+    {
+        reusedCollectorInputs();
+        coroutineContracts();
+        nullCollectorCleanup();
+        partialGroupCompletion(1);
+        partialGroupCompletion(2);
+        qInfo("PASS: existing cancellation, rejection and completed-frame consumption unchanged");
+        return 0;
+    }
     if (app.arguments().contains("--coro-contracts"))
     {
         coroutineContracts();
