@@ -14,10 +14,13 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 & (Join-Path (Split-Path $lidarCmake) 'ctest.exe') --test-dir build/collector-data -C Release --output-on-failure
 ```
 
+只运行云台驻留边界时，为 CTest 加 `-R '^gmb_collector_dwell$'`。该用例直接实例化生产 TypedGMBCollector，使用真实单调钟和公共 feed/makeSelf 接口，约需 4.2 秒；不修改生产时钟、状态或型号协议。
+
 测试不连接硬件、不写采集文件，Release 使用 `/W4 /WX`。覆盖：
 
 - 七个生产类型（四种采集卡规格、三种云台）的构造访问限制、createPrototype / makeSelf 精确返回类型以及 const 对象不能 feed；同一类型不增加角色标志。
 - 原型和多个运行实例身份独立；云台重试不继承原观测，DAQ 重试完整进料后与原帧有不同存储地址，原型保持初始状态、原结果不被改写，配置和消费上下文保留。
+- 云台首次进圈后再 makeSelf，重试的首个圈内样本重新开始等待；旧尝试和原型不受影响。停止回报后即使超过 hold 也不能自行完成，圈外回报不推进完成时刻，中途出圈再入圈保留首次起点；完成后继续 feed 圈内/圈外样本都不改实测结果。此处验证 Collector 的判定与工厂，Device 看门狗的 CAS/取消时序仍由 device-lifecycle 覆盖。
 - 国实大端 64 位元素：有符号 21 位 I/Q 极值、平方求和、CDL 低 42 位及无效高位；独立打包输入并逐元素比对。
 - 1200 字节包内跨过 HOM/CDL 分界；包首地址故意未对齐。元素不跨包是硬件约定，半元素、空包与超过剩余容量的包整包拒收，不保存半元素或部分写入。
 - 两种国耀规格的包头、帧号替换、倒序包、非法长度与包序、主机序 quint16 加宽；包序 1 的时间戳规则不变。

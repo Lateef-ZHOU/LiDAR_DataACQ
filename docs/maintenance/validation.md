@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：GMBCollector 驻留说明与边界验证（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-dwell/`。本轮在 master 工作，仅本地提交，不推送。
+
+- GMBCollector 补齐 concepts 直接依赖，纠正驻留、停止回报与完成结果冻结的注释；GMBDevice 的相关说明及技术说明统一为“首次进圈后保留起点，中途出圈不重置，完成仍需新的圈内回报”。删除失效的“已知代价”引用，不改变已有判据。source-audit.json 两项对照通过：两个生产头除注释与 concepts 包含外代码一致，成员、makeSelf、首启、看门狗及取消链均未变；生产差异另存 production-diff.patch。
+- 在现有 Collector 夹具新增独立 CTest `gmb_collector_dwell`，直接实例化生产 TypedGMBCollector，经公共 feed/settled/makeSelf 验证四项边界：进圈后重试重新计时、出圈再入圈保留起点、停止回报不自行完成、完成后圈内/圈外进料均不能改写实测值。使用真实单调钟及两段等待，不加生产时钟替身、测试接口或状态；这不是 Device 看门狗调度与 CAS 的完整回归。
+- collector_data_probe 的 Release /W4 /WX 增量构建通过，零编译及 MSBuild 警告；自动重配置仍有既有 Qt6TaskTree 缺失导致的可选 QmlAssetDownloader 插件提示，未屏蔽（collector-build.log）。CTest **2/2**：原 Collector 数据与工厂测试 **0.02 秒**，新驻留边界测试 **4.22 秒**，合计 **4.24 秒**（collector-test.log）。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（smoke-result.json）。
+- 同步测试说明、技术说明和维护停点；DAQ/GMB 空 Collector 日志继续暂缓。未改具体型号、任务协程、HandleCore、sim-ui 或 Docker 交付；未重跑完整设备生命周期、三任务序列、全量单头、qmllint、Linux 或实物验证。
+
 ## 2026-10-25：GMB 只读工厂与直接依赖整理（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-const-dependencies/`。本轮在 master 工作，仅本地提交，不推送。

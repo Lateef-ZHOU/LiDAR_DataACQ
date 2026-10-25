@@ -1,12 +1,16 @@
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"
 #include "Device/DAQ/Sim/SimCardRunSide.h"
+#include "Device/GMB/GMBCollector.h"
 #include "Device/GMB/Sqaf/SqafRunSide.h"
 #include "Device/GMB/Mczt/McztRunSide.h"
 #include "Device/GMB/Sim/SimGimbalRunSide.h"
 #include <QCoreApplication>
+#include <QStringList>
 #include <array>
+#include <chrono>
 #include <limits>
+#include <thread>
 #include <type_traits>
 
 namespace {
@@ -47,6 +51,57 @@ void gmbFactories()
         && !retry->settled() && retry->buildStart() == proto->buildStart() && retry->buildStop() == proto->buildStop()
         && retry->timeoutMs() == proto->timeoutMs() && retry->target().pan() == proto->target().pan()
         && retry->target().tilt() == proto->target().tilt(), "gimbal prototype or retry copied observations/lost configuration");
+}
+
+void gmbDwell()
+{
+    // 只测共享族/模板实现，不引入型号协议或生产时钟替身。
+    struct DwellModel;
+    using C = TypedGMBCollector<DwellModel>;
+    const PanTiltModel target(10, 20), inside(10.05, 20.02), outside(30, 40);
+    const auto hold = GMBCollector::kMinHold;
+    const auto proto = C::createPrototype(target, 0.1, hold, {"start"}, {"stop"}, 10000);
+    const auto stopped = proto->makeSelf(), reentered = proto->makeSelf();
+    require(!stopped->feed(target, sampleTime) && !reentered->feed(target, sampleTime),
+            "first in-range sample completed before the hold elapsed");
+    require(!reentered->feed(outside, sampleTime), "out-of-range sample completed an unfinished attempt");
+
+    // 真实单调钟越过等待时长；没有新回报时，单独查询 settled 不能推进完成。
+    std::this_thread::sleep_for(hold + std::chrono::milliseconds(100));
+    require(!stopped->settled() && !reentered->settled(),
+            "elapsed time without a new in-range sample completed an attempt");
+    qInfo("PASS: GMB stopped reports do not complete by elapsed time alone");
+
+    // 旧尝试已经进圈且等待足够久：新斗的首个圈内样本仍须从零计时。
+    const auto retry = stopped->makeSelf();
+    require(retry.get() != stopped.get() && !retry->measured() && !retry->settled(),
+            "retry retained observations from an in-range attempt");
+    require(!retry->feed(inside, sampleTime), "retry inherited the previous first-hit time");
+
+    // 已过时限的圈外回报不能判齐；随后的圈内回报立即完成，证明出圈没有重置起点。
+    require(!reentered->feed(outside, sampleTime) && !reentered->settled(),
+            "out-of-range report advanced the last in-range time");
+    require(reentered->feed(inside, sampleTime) && reentered->settled(),
+            "leaving and reentering the tolerance range reset the accepted waiting interval");
+    qInfo("PASS: GMB reentry preserves the first-hit time and requires an in-range report");
+
+    require(stopped->feed(inside, sampleTime), "fresh in-range report did not complete the elapsed attempt");
+    const auto completed = stopped->measured();
+    require(completed && PanTiltModel::distance(*completed, inside) == 0.0,
+            "completed attempt did not retain its finishing sample");
+    require(stopped->feed(outside, sampleTime) && stopped->feed(target, sampleTime) && stopped->settled(),
+            "completed attempt reopened after further reports");
+    const auto frozen = stopped->measured();
+    require(frozen && PanTiltModel::distance(*frozen, *completed) == 0.0,
+            "completed measured pose was overwritten by a later report");
+    qInfo("PASS: GMB completed attempts freeze both completion and measured pose");
+
+    std::this_thread::sleep_for(hold + std::chrono::milliseconds(100));
+    require(!retry->settled(), "retry completed without its own finishing report");
+    require(retry->feed(target, sampleTime) && retry->settled(),
+            "retry did not complete after its own hold and finishing report");
+    require(!proto->measured() && !proto->settled(), "dwell collection mutated the read-only prototype");
+    qInfo("PASS: GMB retry starts a fresh hold after an in-range attempt");
 }
 
 void hfnlData()
@@ -233,6 +288,11 @@ void acquisitionCommands()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (app.arguments().contains(QStringLiteral("--gmb-dwell")))
+    {
+        gmbDwell();
+        return 0;
+    }
     acquisitionCommands();
     gmbFactories<SqafCollector>(); gmbFactories<McztCollector>(); gmbFactories<SimGimbalCollector>();
     hfnlData(); lidarQData<LidarQGeometry::Geo450x200>(); lidarQData<LidarQGeometry::Geo640x128>(); simData();

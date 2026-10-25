@@ -57,7 +57,7 @@ Task 目录持有 TaskModule 公共任务页、三个官邸、计划输入与预
 
 2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
 
-启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待仍是 GMBCollector 到位后的连续驻留，允许 2–600 秒；未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。设备 statusChanged 的排队收尾、锁释放、普通取消保留已完成帧均保持。
+启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待允许 2–600 秒，由 GMBCollector 按首次和末次圈内样本的单调钟间隔判断；中途出圈不重置起点，完成仍要求新的圈内回报。未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。设备 statusChanged 的排队收尾、锁释放、普通取消保留已完成帧均保持。
 
 
 三个官邸直接声明 planPage 和主区 Page，TaskPlanView 与运行区引用同一计划实例，创建不依赖分区排列顺序。没有模板地址、provider/consumer 或通用依赖接线。TaskQmlFactory 只创建精确 final 类型并确定 QObject 所有者，末端内部只读属性持有，不向顶层借出。Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml 保持独立，环形和蛇形不抽共享 FourBeamTaskPlan。计划保存世界方位角与高度角，预览按输入及安装标定刷新，经 mounting().gimbalAngles() 和 withinTravel 判断可达性，不创建 Collector、不排序；PathStyle 只影响画法。
@@ -173,6 +173,8 @@ AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取�
 到位比较的是各关节圆周差的最大值，目标类型是 PanTiltModel。驻留使用单调钟，任务页的“停稳等待”就是收集器的 hold，最低 2 s，不额外叠加型号等待或协程睡眠。
 
 **现行且历史已接受的边界**：第一次进入容差圈记起点，以后圈内样本更新末次时刻；中途出圈不清除起点。达到起止时长便可完成，因此不是“连续留在圈内这么久”。改成连续驻留属于行为变更，不能当无争议修复。
+
+停止回报不会推进末次圈内时刻，单独调用 settled 不随时间流逝变成完成。完成后公共 feed 不再写入实测位形；makeSelf 只复制不可变配置，重试重新开始到位观测和计时。针对性验证见 tests/collector-data 的 gmb_collector_dwell；该用例不替代 Device 看门狗 CAS 与取消链测试。
 
 当前任务相位是 Idle / Moving / Acquiring。定点只做逐束产物，循环按 `0→1→2→3` 重复，在 3 采集后触发风廓线计算并更新 sessionTime。计划的空目标原因是超出设备行程，不是几何反解无解。细节查三个具体任务的 run 协程与各型号 makeMoveCollector。
 

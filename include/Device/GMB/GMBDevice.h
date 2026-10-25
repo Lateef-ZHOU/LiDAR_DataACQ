@@ -182,9 +182,8 @@ public:
     // 本次运动参数由启动者交入；工厂不读取界面设置、不修改设备。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
-    // hold = **驻留时长**（任务页的"停稳等待"就是它，斗里有下限 GMBCollector::kMinHold）：斗按单调钟判"进圈后稳住这么久"。
-    // 原来协程里"到位后再睡 N 秒"那一步并进了这里（10-13 用户定：睡眠不如判时长，目的一样、少一个等待器，且驻留期间
-    // 掉出容差圈也算数）；型号自己不再有驻留常量。
+    // hold 对应任务页的“停稳等待”，下限为 GMBCollector::kMinHold。首次进圈后中途出圈不重置计时，
+    // 完成仍要求收到新的圈内回报，且与首次进圈的单调钟间隔达到 hold；型号不另加驻留常量。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
                                                                          const std::chrono::milliseconds hold,
                                                                          const GMBMoveParameters &parameters) const = 0;
@@ -307,9 +306,8 @@ private:
     //   · 投回主线程换世界角、画角度图（设备页的实时角度也取自那条通路）；
     //   · 返回给机制层喂斗（喂料类型 = GMBCollector::Feed = PanTiltModel）。
     //
-    // **每一口都画、都喂，不设采样节拍**：判到位按"进容差圈后稳住多久"（GMBCollector），采样密度
-    // 与结论无关。限频属于"这张图想看多细"，那是图的事（SeriesChart 每帧按像素列抽稀）；常态灶
-    // 只负责把解出来的每一格都交出去。
+    // 每口有效位形都投递、都喂斗，不在这里抽样；GMBCollector 完成等待仍需新的圈内回报。
+    // SeriesChart 的显示抽稀由绘图层负责，不改变交给 Collector 的样本。
     // **final 的代价**：官邸不能覆写常态灶；型号的额外解析（如 MCZT 的 BIT 报警日志）在 decodeStream 里做。
     [[nodiscard]] std::optional<PanTiltModel> onStream(const QByteArray &raw, const RxTime at) final
     {

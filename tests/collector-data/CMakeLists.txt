@@ -26,5 +26,6 @@ foreach(probe IN ITEMS collector_data_probe collector_feed_benchmark)
 endforeach()
 enable_testing()
 add_test(NAME collector_data COMMAND collector_data_probe)
-set_tests_properties(collector_data PROPERTIES TIMEOUT 30
+add_test(NAME gmb_collector_dwell COMMAND collector_data_probe --gmb-dwell)
+set_tests_properties(collector_data gmb_collector_dwell PROPERTIES TIMEOUT 30
     ENVIRONMENT "PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;$ENV{PATH}")

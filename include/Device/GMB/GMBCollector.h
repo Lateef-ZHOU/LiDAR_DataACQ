@@ -1,13 +1,14 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <QByteArray>
 #include <QList>
 
-#include "Algorithm/Geometry/GimbalModel.h"             // PanTiltModel（目标 / 实测位形；distance）
+#include "Algorithm/Geometry/GimbalModel.h" // PanTiltModel（目标 / 实测位形；distance）
 #include "Device/Base/RunBase.h" // Collector<FeedT> 契约基类
 
 // 云台族公共到位/驻留判据与位形读口；型号以 TypedGMBCollector 的标签区分。
@@ -18,11 +19,10 @@ public:
     using Clock = std::chrono::steady_clock;
     static constexpr std::chrono::milliseconds kMinHold{2000}; // 驻留下限：任务页的输入框同此下限，斗再兜一道
 
-    // 官邸造斗（族可变点 makeMoveCollector）时交齐一次 run 的全部指示区：目标位形、判到位容差（°）、
-    // **驻留时长**（进圈后要稳住多久才算到位；任务页的"停稳等待"就是它，本类设下限 kMinHold，收到更短的按下限算
-    // ——10-13 用户定）、启动 / 停机指令（与设备页
-    // 直发同一份）、单次尝试时限（ms，非正 = 不设看门狗）。
-    // 容差与驻留相邻摆放是有意的：它们是同一条判据的两半（多近算到、待多久算稳），型号调参时一起看。
+    // 型号通过 makeMoveCollector 交齐一次尝试的不可变配置：目标、容差（°）、等待时长、
+    // 启动 / 停机指令和看门狗时限（ms，非正 = 不设看门狗）。
+    // hold 对应任务页的“停稳等待”，不足 kMinHold 时取下限。首次进圈后保留起点，
+    // 中途出圈不重新计时；再次收到圈内样本且首末时刻相差达到 hold 才完成，不要求连续在圈内。
 protected:
     GMBCollector(PanTiltModel target, const double tolerance, const std::chrono::milliseconds hold,
                  QList<QByteArray> start, QList<QByteArray> stop, const int timeoutMs)
@@ -41,9 +41,8 @@ public:
     GMBCollector(GMBCollector &&) = delete;
     GMBCollector &operator=(GMBCollector &&) = delete;
 
-    // 判到位的**全部条件**，写成一处。
-    // **"没收到过"不得冒充"收到过"**（否则 `~RunAwaiter` 会把单子判成已收场、漏发停机命令）：
-    // 这里结构性成立——一口没进圈则 `firstHitAt_` 无值，`&&` 当场短路。
+    // 仅由已收到的圈内样本判齐：未进圈时 firstHitAt_ 为空，停止回报时 lastHitAt_ 不再推进。
+    // 此处不读当前时间，避免仅因时间流逝就把缺少新回报的尝试判为完成。
     [[nodiscard]] bool settled() const override
     {
         return firstHitAt_ && (lastHitAt_ - *firstHitAt_) >= hold_;
@@ -63,13 +62,9 @@ public:
 
 
 private:
-    // [worker] 吃一格采样：记下它，然后只问一件事——这一格在不在容差圈里。
-    // 在圈里就盖时刻（第一次盖 `firstHitAt_`，每次都刷 `lastHitAt_`）；不在就什么也不做（见类注的"已知代价"）。
-    // 判不判齐由 `settled()` 一处答，本口不答。
-    // **不收 at**（形参留空名）：本口量的是**时长**（进容差圈后驻留多久），而 at 是墙钟
-    // （system_clock），会被 NTP 回拨——已经停稳的云台不该因为系统对了一次时就重新计时。
-    // 拿 at 换来的那点精度（≤ 一个唤醒间隔，GMBDeviceBase::kPcapReadTimeout）对驻留判据（秒级）是噪声，
-    // 换掉单调钟的免疫力不划算。判据：**量时长用单调钟，记时刻才用墙钟。**
+    // [worker] 每口先记录实测位形；圈内样本设置首次时刻并推进末次时刻，圈外样本不改两个时刻。
+    // settled 统一判断首末间隔；完成后 Collector::feed 不再调用本口，实测结果也随之冻结。
+    // RxTime 是可能被校时调整的墙钟；这里量等待时长，使用处理样本时的单调钟。
     void onFeed(const PanTiltModel &sample, RxTime) override
     {
         last_ = sample;
