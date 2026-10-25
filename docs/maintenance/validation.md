@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：GMB 只读工厂与直接依赖整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-const-dependencies/`。本轮在 master 工作，仅本地提交，不推送。
+
+- GMBDeviceBase 与 GMBDevice 的 collectorFor 同时补 const，保留既有 const makeMoveCollector 及具体型号实现。删除无用 QList/QUrl 包含，补齐 QMetaObject/QString 直接依赖；纠正族接口、只读原型、设备所有权、QML 页面归属和多卡任务的旧注释。
+- 源码差异仅为两处 const、包含及注释（source-diff.patch）。安装标定、坐标换算、begin 验型、RxTime/位形按值投递、完成钩子及预析构顺序未改；未新增状态或转发层，未改具体型号、任务协程、HandleCore、sim-ui 或 Docker 交付。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（smoke-result.json）。
+- 本轮仅运行增量构建和离屏冒烟，未重跑专项、单头编译、qmllint、Linux 或实物验证。运行链路保持的依据是源码差异核查，不将冒烟视为收包、标定或关闭路径的专项验证。
+
 ## 2026-10-25：DAQ 只读工厂与测试会话整理（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-const-session/`。本轮在 master 工作，仅本地提交，不推送。

@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- GMB 只读工厂与依赖整理（2026-10-25 用户定）：族基与模板层 collectorFor 补 const，保留型号 makeMoveCollector 的行程检查及协议组装。删除无用 QList/QUrl 包含，补齐 QMetaObject/QString 直接依赖，纠正所有权、页面和族接口旧注释。安装标定、收包投递及关闭顺序保持；增量构建与冒烟见维护操作。
+
 - DAQ 只读工厂与测试会话整理（2026-10-25 用户定）：族基与模板层 collectorFor 补 const；测试协程在循环前一次生成会话目录名，各轮共用，不再每轮格式化同一时间。删除 DAQDevice 无用包含和相关旧注释，消费链、关闭顺序、绘图辅助接口及空原型诊断保持。增量构建和冒烟记录见维护操作。
 
 - DAQ 静态工厂与独占处理器（2026-10-25 用户定）：模板层 collectorFor 直接调用 CollectorT::createPrototype，删除型号 makeAcqCollector 虚转发；DAQCollectorLike 要求静态调用交出精确的 shared_ptr<const 自身>。处理器由 DAQDevice 以 const unique_ptr 独持，官邸只借用接线；四种规格与测试夹具同步。消费信号、线程停止、取消及构造失败兜底保持，未新增状态或转发层。绘图参数辅助接口与空原型日志暂不调整；针对性验证见维护操作。

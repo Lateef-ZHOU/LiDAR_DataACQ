@@ -5,11 +5,11 @@
 #include <optional>
 #include <utility>
 #include <QByteArray>
-#include <QList>
-#include <QUrl>
+#include <QMetaObject>
+#include <QString>
 #include <QVariantMap>
 
-#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / GimbalModel（位姿即模型实例）
+#include "Algorithm/Geometry/GimbalModel.h"                // WorldModel / PanTiltModel（世界朝向与云台位形）
 #include "Device/Base/DeviceBase.h" // DeviceBase / Device<H,C>
 #include "Device/Base/RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 #include "Device/Base/RxTime.h"
@@ -41,7 +41,7 @@ struct GMBMoveParameters
 //
 // **为什么要有族，以及族分在哪**：编排层要能对"任意型号、任意台数"的云台下单，那就得有一个
 // 能同时指向 SqafDevice 与 McztDevice 的指针 —— 即类型擦除，即非模板基类。而"是云台还是采集
-// 卡"这件事编排层**必须**知道（任务的形状就是"一台云台配一台卡"），"是哪个型号"则**不该**
+// 卡"这件事编排层**必须**知道（任务组合一台云台和多选采集卡），"是哪个型号"则**不该**
 // 知道（知道了就被型号污染，加一个型号就要改编排层）。族基正落在这两句话之间。
 //
 // **族是旁挂的，不串在设备链上**（用户定）：
@@ -51,8 +51,8 @@ struct GMBMoveParameters
 //     官邸 : GMBDevice<...>
 // **不菱形**：族基不继承 DeviceBase，故官邸只有一份 DeviceBase 子对象。**QObject 也只有一份**
 // （Qt 禁止多重继承 QObject；族基不是 QObject，且 QObject 那条基必须写在前面）。
-// 族基指针够不到锁与停机（`tryLock` / `stop` 是 DeviceBase 的），故本类留一口
-// `device()` 交出自己的 DeviceBase 面，由族模板层一行实现。
+// 族基通过 `device()` 交出 DeviceBase 面以访问锁；`begin` / `stop` 由本族声明，
+// 族模板层分别接到 Device 的启动与撤单机制。
 // 族基不是 QObject，族级通知以纯虚函数声明，由带 Q_OBJECT 的官邸用同名 Qt 信号覆写，
 // moc 提供发射实现；模板层继承该契约，不把业务通知塞进 DeviceBase，也不增加转发层。
 // （不做成串链形 `Device<H,C,BaseT=GMBDeviceBase>`——单链、族基指针免费上行、族基还能带
@@ -67,7 +67,7 @@ struct GMBMoveParameters
 //    故本类不必是模板：
 //      · device —— 交出自己的 DeviceBase 面。**旁挂形制的必需口**：编排层拿族基引用要加锁
 //        （锁请求收 DeviceBase&），而族基不在那条链上，只能由实现方把 this 交出来。
-//      · collectorFor —— **下单 = 照一个云台位形交出一只斗**（数据，不是行为）；越出本台行程由
+//      · collectorFor —— 按云台位形创建只读原型，不启动设备；越出本台行程由
 //        官邸拒收（空份额）。编排层把它连同本族基一起交给 `RunAwaiter<GMBDeviceBase>`。
 //      · begin / stop —— 启动那只斗 / 撤单。等待器在挂起成立后调 begin 一次（返"设备收不收"），
 //        析构时对未结的单调 stop。
@@ -144,9 +144,7 @@ public:
         return true;
     }
 
-    // 当前安装标定。**只读，且只读回自己写进去的那份**——界面要拿它当输入框初值
-    //（界面模板由 C++ 交出，初值自然也该由 C++ 交——用户定）。
-    // 住族基而不住 GMBDevice：`mounting_` 就住这儿，读口跟着值走。
+    // 借出当前安装标定；QML 创建时读取初值，后续直接接收 mountingChanged 的完整姿态。
     [[nodiscard]] const WorldModel &mounting() const noexcept { return mounting_; }
 
     // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
@@ -181,7 +179,7 @@ public:
     // **越出本台行程就返空份额**：官邸造斗（makeMoveCollector）时查，`begin` 随即拒收 → 等待器整批
     // 判败 → 协程报失败。任务协程在设备发令前逐个造斗，任一为空即拒绝启动；
     // QML 的计划表只做角度换算和行程预览，不调用本工厂。
-    // 本次运动参数由启动者交入；工厂不读取界面设置。
+    // 本次运动参数由启动者交入；工厂不读取界面设置、不修改设备。
     // 返族基份额而非具体型：族基是非模板的，具体型在此必须擦掉——**擦到族基为止**，编排层的
     // 账本遂族级有型（等待器直接交回一支 `shared_ptr<const GMBCollector>` 的名单）。
     // hold = **驻留时长**（任务页的"停稳等待"就是它，斗里有下限 GMBCollector::kMinHold）：斗按单调钟判"进圈后稳住这么久"。
@@ -189,7 +187,7 @@ public:
     // 掉出容差圈也算数）；型号自己不再有驻留常量。
     [[nodiscard]] virtual std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
                                                                          const std::chrono::milliseconds hold,
-                                                                         const GMBMoveParameters &parameters) = 0;
+                                                                         const GMBMoveParameters &parameters) const = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，**不造斗**（设备页的"前往世界角"只要位形、直发即可，不需要结果）。
@@ -212,13 +210,13 @@ public:
                                      const std::shared_ptr<const DeviceLock> &lock) = 0;
 
     // 停机 / 撤单（等待器析构时对未结的单调）。**与 begin 同一笔账**：编排层只认族基，而停机的实现住机制层
-    // Device<>——族基不在那条链上（旁挂形制），故停机虚口立在这里（全仓唯一的一枚，纯虚），族模板层转到机制层。
+    // Device<>——族基不在那条链上（旁挂形制），故本族声明停机虚口，由族模板层转到机制层。
     // 可反复调用（幂等）：对交付 / 取消 / 拒收回滚三条出路一视同仁。
     virtual void stop(const std::shared_ptr<const DeviceLock> &lock) = 0;
 
 protected:
     GMBDeviceBase() = default;
-    // **非虚 + protected**：本类从不拥有对象，编排层只借指针（设备本体归装配根值持有）。
+    // 非虚 + protected：族接口只供借用；具体后端由对应 QML 官邸通过 QObject 所有权持有。
     // protected 封死 `delete (GMBDeviceBase *)p`，非虚遂安全——同 Collector 的判例。
     ~GMBDeviceBase() = default;
 
@@ -236,7 +234,7 @@ private:
 //    `setMounting` 住族基、非虚），以及常态灶 `onStream`（画角度图、交回喂斗的位形）。这些是
 //    **族级管线与机制层词汇，官邸本不该认识**。
 //    官邸的可变点：`makeMoveCollector`（给我一只斗）、`decodeStream`（把一口上行
-//    解开）、`issueGoTo` / `issueStop`（设备页直发怎么发），以及三个业务分区模板。
+//    解开）和 `issueGoTo` / `issueStop`（设备页直发怎么发）；页面与分区由 QML 官邸组织。
 // 族口借出公共位形读口；具体型号运行类型在 begin 验型后保持到完成。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
 class GMBDevice : public Device<HandleT, CollectorT>, public GMBDeviceBase
@@ -256,7 +254,7 @@ public:
     [[nodiscard]] DeviceBase &device() noexcept final { return *this; }
 
     // 族口落地（final：管线是族级不变量，型号无权改）。本口只有"造哪只斗"这一个决定——交给官邸的
-    // makeMoveCollector（它查本台行程），造完即入堆、擦到族基份额交出。
+    // makeMoveCollector（它查本台行程并组装命令），本层只将其结果上转为族基份额。
     // **皮与可变点分开**：makeMoveCollector 是型号的私有可变点（NVI），本口是族基上的公开契约，
     // 型号已交出只读原型；本口仅擦到族类型，不泄露可写份额。
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点同样有资格调——覆写降级成
@@ -264,7 +262,7 @@ public:
     // 本口不碰几何：世界角 → 位形的换算与安装标定整个在族基 gimbalOf。
     [[nodiscard]] std::shared_ptr<const GMBCollector> collectorFor(const PanTiltModel &target,
                                                                    const std::chrono::milliseconds hold,
-                                                                   const GMBMoveParameters &parameters) final
+                                                                   const GMBMoveParameters &parameters) const final
     {
         return this->makeMoveCollector(target, hold, parameters);
     }

@@ -21,6 +21,8 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：GMB 族基与模板层 collectorFor 同为 const，保留型号的 const makeMoveCollector 虚接口；型号负责行程检查及协议组装，族入口只交出只读原型，不启动设备。const 不增加跨线程调用保证。安装标定归属、收包按值投递 RxTime/位形及预析构链保持，不增加状态或转发层。
+
 2026-10-25 用户定：DAQ 模板层直接调用 CollectorT::createPrototype(accumSec, context)，不再要求设备型号实现虚工厂；族基及模板入口 collectorFor 为 const，不修改设备，const 不等于跨线程调用保证。DAQCollectorLike 在既有 feed/makeSelf 约束外，检查该调用无需实例且精确返回 shared_ptr<const C>。运行区独立性与轻量原型仍由工厂实现保证。DAQDevice 通过 unique_ptr 接管处理器，const unique_ptr 借出口仅供官邸接线，不复制或转交所有权；Qt 队列共享的是完成帧，不共享处理器。单卡测试会话目录名在循环前一次生成，不回存设备或逐帧重新格式化。onCompleted/onConsume、stopWorker → cancelTest → 父层预析构以及构造失败的析构关停保持。绘图参数辅助接口和空原型日志维持本轮前行为。
 
 2026-10-25 用户定：RunAwaiter 的完成回调只回填本轮成功成品，allCompleted 仅检查每项非空，不重复调用 settled；该前提依赖原型在提交时移出和完成通知排队到主线程。析构仍需检查空项/settled，因为部分拒收后的账本可能含未提交原型，不能一并简化。HeldLock 的临时份额以 move 交出，单设备构造直接 emplace 账本项，不经 initializer_list 复制；不新增状态、转发层或完成计数。等待器合并、成功结果账本复制和异常诊断继续暂缓。

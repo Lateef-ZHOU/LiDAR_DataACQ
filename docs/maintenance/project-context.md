@@ -64,7 +64,7 @@ Task 目录持有 TaskModule 公共任务页、三个官邸、计划输入与预
 
 官邸 start(worldAzimuths, worldElevation) 组装完整快照交 C++ start，检查束数/有限值并将运动参数转换为 GMBMoveParameters；各自协程取得锁后按输入顺序调用 gimbalOf(WorldModel) 与 collectorFor()，在任何采集指令之前验完全部目标。没有自动排序，不把预览的云台角作为任务入参。运行中的 Collector 原型与世界角快照只属于该次协程，UI 后续编辑不修改它们。
 
-Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。具体型号负责 makeMoveCollector；无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
+Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。GMB 族基及模板层 collectorFor 均为 const；具体型号的 const makeMoveCollector 继续负责行程检查、运动参数处理和协议命令组装，不套用 DAQ 的静态工厂直调方式。无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
 
 DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统一表达“只生成 Collector”。模板层直接调用具体 Collector 的 createPrototype，外部通过族接口调用；任务与单卡测试均把原型交等待器，再经 begin 验型启动。生成和提交保持独立，不保留旧 acquire 兼容入口。
 
