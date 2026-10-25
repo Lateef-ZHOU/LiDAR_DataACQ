@@ -208,7 +208,6 @@ class MissingStream : public Device<ProbeHandle, ProbeCollector>
     void onCompleted(const std::shared_ptr<const ProbeCollector> &) override {}
 public:
     MissingStream() { static_assert(!DeviceLifecycleLayer<MissingStream, decltype(&MissingStream::PreDestruction)>); }
-    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 };
@@ -259,7 +258,6 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     using GMBDevice::GMBDevice;
-    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }
@@ -359,7 +357,6 @@ public:
         if (failConstruction) throw std::runtime_error("injected final constructor failure");
     }
     ~BlockingDAQ() override { PreDestruction(); }
-    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 private:
@@ -780,7 +777,6 @@ public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit))) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
     ~RoutingDAQ() override { PreDestruction(); }
-    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
 Q_SIGNALS:
@@ -1566,7 +1562,6 @@ public:
     mutable QList<QByteArray> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
-    QVariantMap chartParameters() const override { return {}; }
     QString displayName() const override { return "SnapshotGimbal"; }
     QString subtitle() const override { return {}; }
     bool hasSlipRing() const noexcept override { return true; }

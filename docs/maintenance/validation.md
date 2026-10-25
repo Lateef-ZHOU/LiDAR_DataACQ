@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-25：绘图参数接口归具体官邸（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-chart-parameters/`。本轮在 master 工作，仅本地提交，不推送；status、HandleCore、固定依赖、sim-ui 和 Docker 交付保持。
+
+- DeviceBase 删除 chartParameters 纯虚声明及 QVariantMap 包含，不提供默认空实现。五个独立型号直接将现有参数函数声明为 Q_INVOKABLE；国耀模板保留共用生成逻辑，450×200 / 640×128 两个末端各提供必要的同名 Qt 入口。生产 QML 继续向自身精确类型后端调用，参数键、规格和图表接线不变。
+- 原型组件装配通过具体对象的 Qt 元对象调用参数函数，入口缺失即明确失败，不恢复基类接口或增加型号参数缓存。生命周期夹具删除五个仅为旧契约存在的空实现；业务处理、收包、锁、取消和绘图运行代码未改。旧接口、说明和待办已同步，status 仍列为暂缓事项。
+- source-meta-audit.json 的 **15 项核对**全部通过：六份型号参数生成函数体原样保留，国耀仅新增两处元对象适配；新构建生成的元对象记录中，七个具体后端各自具有公开且返回 QVariantMap 的 chartParameters，DeviceBase 中没有该方法。
+- 主程序 Release /W4 **增量构建零编译及 MSBuild 警告**；适配后的 sim_surface_probe /W4 和 device_lifecycle_probe /W4 /WX 也增量编译通过、零诊断。主程序离屏存活 **8 秒**，stderr SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，与基线一致，仅既有字体目录提示。原型复用 2026-10-24-sim-card-extraction/sim-build，本轮只验证编译，不运行完整在线图表/生命周期/任务套件；也不重跑单头及独立 qmllint。
+
 ## 2026-10-25：Device 模板操作入口收为 protected（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-device-access/`。本轮在 master 工作，仅本地提交，不推送。

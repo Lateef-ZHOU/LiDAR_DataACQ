@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Algorithm/Geometry/GimbalModel.h"  // PanTiltModel
 #include "Device/GMB/GMBDevice.h"            // 云台族两层
@@ -48,7 +49,7 @@ public:
                  {"tiltMin", SimGimbalConfig::tiltMin}, {"tiltMax", SimGimbalConfig::tiltMax}};
     }
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
         return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()},

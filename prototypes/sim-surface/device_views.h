@@ -1,5 +1,6 @@
 #pragma once
 #include "Device/DeviceQmlFactory.h"
+#include <QMetaObject>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -22,7 +23,11 @@ inline Template charts(DeviceBase &device)
     else if (dynamic_cast<HfnlDevice *>(&device)) view = "ProbeHfnlCharts";
     else if (dynamic_cast<SimCardDevice *>(&device)) view = "ProbeSimCardCharts";
     else view = "ProbeLidarQCharts";
-    auto parameters = device.chartParameters();
+    // 和 QML 一样调用具体官邸的元对象入口，不要求 DeviceBase 提供绘图契约。
+    QVariantMap parameters;
+    if (!QMetaObject::invokeMethod(&device, "chartParameters", Qt::DirectConnection,
+                                   Q_RETURN_ARG(QVariantMap, parameters)))
+        qFatal("Prototype device does not expose chartParameters()");
     parameters.insert("device", QVariant::fromValue(static_cast<QObject *>(&device)));
     return {QUrl("qrc:/qt/qml/Lidar/" + view + ".qml"), parameters};
 }

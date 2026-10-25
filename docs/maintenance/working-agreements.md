@@ -21,7 +21,7 @@
 
 ## 封装与生命周期
 
-2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、状态/日志读口及 DeviceBase 的锁接口保留现有边界；chartParameters 和 status 本轮不动。
+2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、状态/日志读口及 DeviceBase 的锁接口保留现有边界；status 暂不调整，绘图参数按下述官邸边界提供。
 
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 
@@ -124,7 +124,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 protected const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；任务日志在 2026-10-20 重整后统一为 TaskBase 的 logMessage；任务官邸仅转交 C++ 运行日志，设置日志直接由官邸发出，公共页只听官邸信号，没有 TaskPage 中转或 task.logSource 借出层。设备末端析构首句先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
 
-2026-10-20 用户定、2026-10-23 更新管理方式：绘图模板和固定规格归具体官邸。QML 官邸选择地址，C++ 官邸按型号常量生成 chartParameters() 值，完整参数在内部交给图表。族层不保存 angleConfiguration_ 或型号规格缓存。共享绘图 QML 只消费创建参数与数据通知，不能反查设备或让顶层补型号参数。
+2026-10-20 用户定、2026-10-25 收紧接口：绘图与固定规格归具体官邸。QML 官邸声明图窗，C++ 官邸按型号常量生成 chartParameters() 值，通过自身 Q_INVOKABLE 入口交给自己的 QML；DeviceBase 不要求绘图契约，也不提供默认空实现。国耀共用型号模板生成参数，两个具体 Qt 类型只作必要的同名元对象适配。族层不保存 angleConfiguration_ 或型号规格缓存。共享绘图 QML 只消费创建参数与数据通知，不能反查设备或让顶层补型号参数。
 
 2026-10-20 用户定：跨层数据保留业务类型，谁需要数值表示谁负责转换。云台到料时刻从 onStream、按值捕获的主线程投递到 anglesReady 均为 RxTime（publishPose 薄转发已删除）；QML 只持有和转交原值，AngleChartItem::append 接收 RxTime 后才转内部横轴 double 秒。不在设备层为绘图预转单位，不增设 double 时间重载或可供 QML 调用的秒数转换口。RxTime 仍是标准库时刻的别名，不通过 QDateTime/JS Date 中转。2026-10-21 用户定：RxTimeQml 仅登记原类型，与类型别名同放 RxTime.h，删除独立注册头；该头直接依赖 Qt Qml，调用方构建配置同步对齐，不增加字段、转换口或第二份时刻。
 

@@ -12,7 +12,9 @@
 
 ## 当前停点
 
-- Device 模板入口（2026-10-25 用户定）：open(params)、start、send、stop 收为 protected，仅供族层和官邸实现使用；官邸连接/手动命令与族 begin/stop 的公开入口保持，不增加转发层。close、isOpen、日志源和锁接口保持原访问级别；chartParameters/status 暂不调整。清理无用头/前置声明及线程、重试旧注释，增量构建与冒烟结果见维护操作。
+- 绘图参数归官邸（2026-10-25 用户定）：DeviceBase 删除 chartParameters 纯虚契约及 QVariantMap 包含，七个具体后端各自提供 Q_INVOKABLE 入口给自己的 QML。国耀模板共用参数生成，两个末端仅保留同名 Qt 适配；图表规格、QML 调用方式和 status 不变。原型通过具体对象的元对象读取参数，测试设备删除空实现。验证见维护操作。
+
+- Device 模板入口（2026-10-25 用户定）：open(params)、start、send、stop 收为 protected，仅供族层和官邸实现使用；官邸连接/手动命令与族 begin/stop 的公开入口保持，不增加转发层。close、isOpen、日志源和锁接口保持原访问级别；status 暂不调整，绘图契约见上条。清理无用头/前置声明及线程、重试旧注释，增量构建与冒烟结果见维护操作。
 
 - 锁名称归属（2026-10-25 用户重申）：holder 是 DeviceLock 的只读成员，创建令牌时确定，随令牌销毁；DeviceBase 只持锁份额，holder()/status() 从锁读取。tryLock 只收锁，不接收或缓存另一份名称；设备释放份额不清空仍被其他持有者使用的名称。身份鉴权、取消铃和显式释放机制保持。验证见维护操作。
 

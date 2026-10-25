@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/PcapForm.h"
@@ -48,7 +49,8 @@ public:
 
     ~LidarQDevice() override = default;
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    // 型号模板共用参数生成；两个末端各自提供 Qt 元对象入口。
+    [[nodiscard]] QVariantMap chartParameters() const
     {
         const auto plotConfiguration = this->chartSpecification(
             geo_.row, geo_.col, LidarQConfig::DBinDist,
@@ -117,6 +119,7 @@ public:
                          &DAQWorker<LidarQ450x200Collector>::operator(), Qt::QueuedConnection);
     }
     ~LidarQ450x200Device() override { PreDestruction(); }
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const { return Base::chartParameters(); }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ450x200Collector> &frame) const final;
     void specReady(const QVector<double> &values) final;
@@ -160,6 +163,7 @@ public:
                          &DAQWorker<LidarQ640x128Collector>::operator(), Qt::QueuedConnection);
     }
     ~LidarQ640x128Device() override { PreDestruction(); }
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const { return Base::chartParameters(); }
 Q_SIGNALS:
     void onConsume(const std::shared_ptr<const LidarQ640x128Collector> &frame) const final;
     void specReady(const QVector<double> &values) final;

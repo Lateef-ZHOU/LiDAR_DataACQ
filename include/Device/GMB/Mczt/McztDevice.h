@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Algorithm/Geometry/GimbalModel.h"                     // PanTiltModel（造斗收的目标位形）
 #include "Device/PcapForm.h"
@@ -67,7 +68,7 @@ public:
                  {"tiltMin", McztVocab::TiltAngleMin}, {"tiltMax", McztVocab::TiltAngleMax}};
     }
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
         return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(McztConfig::angleChartWindow).count()},

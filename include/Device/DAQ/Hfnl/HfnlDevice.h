@@ -3,6 +3,7 @@
 #include <memory>
 #include <QString>
 #include <QUrl>
+#include <QVariantMap>
 
 #include "Device/DAQ/DAQDevice.h"                  // 采集卡族两层（族基 DAQDeviceBase + 族层 DAQDevice）
 #include "Device/PcapForm.h"
@@ -75,7 +76,7 @@ public:
     [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", HfnlConfig::accumMin}, {"accumMax", HfnlConfig::accumMax},
                  {"accumDefault", HfnlConfig::accumDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
         const auto homPlotConfiguration = chartSpecification(
             HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,

@@ -96,7 +96,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 | `TaskBase` | 设备身份登记、启动校验、启停、协程持有、进度和运行日志 | 具体波束遍历规则 |
 | `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
-Device 模板层的 open(params)、start、send、stop 为 protected，仅供族层和官邸调用；外部使用官邸连接/手动命令与族 begin/stop，沿用既有入口，不增加转发层。close、isOpen、日志源和 DeviceBase 的锁接口保持公开。chartParameters 与 status 的现有职责暂不调整。
+Device 模板层的 open(params)、start、send、stop 为 protected，仅供族层和官邸调用；外部使用官邸连接/手动命令与族 begin/stop，沿用既有入口，不增加转发层。close、isOpen、日志源和 DeviceBase 的锁接口保持公开。DeviceBase 不声明 chartParameters，绘图参数直接由具体后端提供给自己的 QML；status 的现有职责暂不调整。
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
@@ -278,7 +278,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 - worker 的谱信号、RadialWind/GaussFit、AcqSaver 及新谱文件统一 double，Qt 隐式共享。全链已不含 VTK 容器、旧图或对照接线。物理协议和反演公式保持，文件格式见上方“谱与风”。
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
-- 官邸接线（2026-10-23）：型号 QML 直接声明原生图窗，从内部 C++ 后端的 chartParameters() 取得固定规格并连接数据通知；ModulePage 只摆放 mainPages。没有设备或任务的模板地址/参数包，也没有工厂 describe。图表由 QML 页面拥有，隐藏仍保持实例，配置与原始数据边界不变。
+- 官邸接线（2026-10-25）：型号 QML 直接声明原生图窗，从内部 C++ 后端自身的 Q_INVOKABLE chartParameters() 取得固定规格并连接数据通知；DeviceBase 不承担绘图契约。国耀参数生成由型号模板共用，两个末端声明同名 Qt 入口。ModulePage 只摆放 mainPages，没有设备或任务的模板地址/参数包，也没有工厂 describe。图表由 QML 页面拥有，隐藏仍保持实例，配置与原始数据边界不变。原型组件装配通过具体对象的元对象入口取参数，不恢复基类虚接口。
 - 设备分区（2026-10-23）：DeviceModule 排连接与控制区，GMBModule 增加公共定位和型号控制，DAQModule 使用公共 DAQControl 并允许型号扩展内容。官邸内部把后端或 network 接到连接/控制组件。PcapCard 自带完整 Section，不恢复 Connection 薄壳；HfnlControl/LidarQControl 已合并。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。

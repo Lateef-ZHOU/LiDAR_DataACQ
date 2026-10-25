@@ -11,7 +11,6 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
-#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <HandleBase.h> // Handle<> / DataCallback / HandleLike
@@ -59,9 +58,6 @@ public:
     // **公开**：界面据此显示连接状态——按"纯转发皮不留，虚函数直接公开"，不另包一层。
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 
-    // 型号事实供内部 QML 官邸按值取用；界面地址、分区顺序和布局均归 QML。
-    // 不保存另一份配置或图表，返回值也不含设备指针。
-    Q_INVOKABLE [[nodiscard]] virtual QVariantMap chartParameters() const = 0;
     [[nodiscard]] virtual QString displayName() const = 0;
     [[nodiscard]] virtual QString subtitle() const = 0;
 

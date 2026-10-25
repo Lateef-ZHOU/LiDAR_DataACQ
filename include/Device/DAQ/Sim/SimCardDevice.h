@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariant>
+#include <QVariantMap>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
@@ -91,7 +92,7 @@ public:
     [[nodiscard]] QVariantMap acquisitionParameters() const { return {{"accumMin", SimCardConfig::AccumSecMin}, {"accumMax", SimCardConfig::AccumSecMax},
                  {"accumDefault", SimCardConfig::AccumSecDefault}, {"saveDirDefault", QUrl::fromLocalFile(QDir::currentPath())}}; }
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
         const QVariantMap truthConfiguration{
             {"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},

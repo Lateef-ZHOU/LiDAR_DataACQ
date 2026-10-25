@@ -54,7 +54,7 @@ public:
                  {"tiltMin", SqafConfig::tiltMin}, {"tiltMax", SqafConfig::tiltMax}};
     }
 
-    [[nodiscard]] QVariantMap chartParameters() const override
+    Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
         return {{"configuration", QVariantMap{
                      {"windowSeconds", std::chrono::duration<double>(SqafConfig::angleChartWindow).count()},
