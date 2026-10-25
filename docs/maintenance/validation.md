@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-25：固定回调现场构造与上下游检查（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-callback-factories/`。主程序在 master 工作，sim-ui 与 Docker 交付未改；HandleCore 本地提交 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61`，本轮两个仓库均不推送。
+
+- Device 删除 dispatch_ 成员，私有静态 makeDispatch 类内声明、类外定义，构造时将回调直接交给 Handle。库的 Handle 同样删除固定 Sink 成员，每轮 connLoop 现场接收工厂产物；SimGimbal 将不再使用的 sink 参数移入定时器槽。没有增加逐次收包转发。
+- source-audit.json 的 **15 项检查**通过：两层派发函数体在仅替换捕获名/成员限定后相同，Device 的 start/restart/close/teardown、Handle 的 start/send/stop 保持；库收包循环仅替换工厂调用，SimGimbal 仅增加 utility 头及 move 捕获。CAS、先消费后通知、重连与关闭逻辑未改，测试源码未改。
+- 同时检查等待器、取消铃、完成回调、任务接线、绘图局部 lambda 及全部 Handle 模块。Resumer 的多路完成/取消、DeviceLock.ring 的重入保活、State.done 的重试份额、SimCard 的连接快照和异步交付均有实际生命周期职责，未机械移空或删除。串口/Pcap 的同步栈适配也不属于闲置成员副本。
+- HandleCore 全模块独立验证：Windows x64 / MSVC 19.51 / Qt 6.11.2 **12/12（17.44 秒）**；Linux x86_64 / GCC 16.2.1 / Qt 6.8.3 **12/12（14.93 秒）**。两端严格警告构建零诊断，既有公共头独立编译随配置通过；使用受控收发及真实库枚举，不代表实物或 ARM 验证。Linux 使用用户缓存中的源码快照与工具，不改系统服务。
+- 新 Device 与新 Handle 组合在独立 `build/callback-lifecycle` 目录显式设置本地源码覆盖，/W4 /WX 构建零诊断；设备生命周期 **1/1（31.75 秒）**、三个任务序列 **1/1（55.44 秒）**通过。覆盖旧完成消息不停止新看门狗、取消/整组失败保留已完成帧、在途回调与处理线程退出后清理等路径。
+- 主程序普通 build 没有源码覆盖，仍实际检出公开固定提交 `904748b8b4053034308b7dca53880cca9eda3814`；未把未发布库提交写入远端依赖。Release /W4 clean-first 整编零编译/MSBuild 警告；**66 个生产单头** /W3 独立编译零错误/警告；CMake 配置 qmllint 零警告、基线一致。最新程序离屏存活 8 秒，stderr SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，仅既有字体目录提示。
+- 维护入口、接口契约和回调清单已同步。后续发布库后再升级应用固定版本；本轮未改运行策略或新增状态位。
+
 ## 2026-10-25：主动关闭同步撤单，忽略迟到断开通知（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-device-close/`。本轮在 master 工作；HandleCore、固定依赖版本、sim-ui 与 Docker 交付未改。

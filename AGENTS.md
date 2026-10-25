@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 固定派发回调（2026-10-25 用户定）：Device 删除 dispatch_ 成员，私有静态 makeDispatch 类内声明、类外定义，构造时生成回调由 Handle 独持。HandleCore 本地同样删除固定 Sink 成员，每轮 connLoop 接收工厂产物；虚拟云台将 sink 移入定时器槽。收包/CAS/消费/重连/关闭保持；上层按等待、请求或连接持有的回调不机械删除。库改动尚未发布，应用远端固定版本不变，本地库组合验证使用独立构建目录覆盖；详见技术说明和维护操作。
+
 - 主动关闭同步撤单（2026-10-25 用户定）：Device.close 先同步停止 Handle，再撤当前运行、释放并通知锁持有者，最后更新界面状态；返回前完成本地收尾。Device 不再响应 connectionChanged(false)，保留 true 的状态刷新；迟到断开通知不能撤销重新连接后的新任务或停止其看门狗。已完成帧仍按原消费链交付；canEngage、自动重连、预析构和 HandleCore 固定版本不变，不加状态位。验证见设备生命周期测试与维护操作。
 
 - HandleCore 公开发布（2026-10-24 用户定）：采用 MIT，版权署名周涛（ZHOU TAO），公开仓库为 https://github.com/Lateef-ZHOU/HandleCore。公共 HandleDependency 默认从 HTTPS 远端拉取并固定完整提交；可选模块仍默认 OFF，由各实际构建入口选择。支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0；本地/CI 共用六配置验证。Windows Npcap 全模块 job 使用预置环境，尚未登记专用 runner。旧构建目录可清除 LIDAR_HANDLE_CORE_REPOSITORY 缓存采用新默认值。运行代码不变，后续推送仍须指示；实际固定版本、双平台拉取构建及 CI 结果见 Handle 依赖说明和维护操作。

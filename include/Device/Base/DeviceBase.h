@@ -234,7 +234,7 @@ public:
     // 运行槽持具体型号 Collector；工厂和重试保持同型，族接口只在外部入口/结果处擦除。
 
     explicit Device(QObject *parent = nullptr)
-        : DeviceBase(parent), handle_(dispatch_)
+        : DeviceBase(parent), handle_(makeDispatch(this))
     {
         static_assert(DeviceLifecycleLayer<Device, decltype(&Device::PreDestruction)>);
         // 连接成功后刷新只读状态；旧断开通知可能晚于重连，不能用它撤销当前任务。
@@ -399,7 +399,7 @@ private:
     // → 重发启动命令 → 再起表。超时重试全程不出协程。
     void restart()
     {
-        auto old = run_.load(); // ① 读现状（CAS 要可写 expected，故非 const——同 dispatch_ 那处）
+        auto old = run_.load(); // ① 读现状（CAS 要可写 expected，故非 const——同收包回调）。
         if (!old)
             return; // run 已结（交付 / 拆机）→ 静默，表不再起
         // ② 造新斗 + 拷回调 → 组一份**全新的不可变状态**（原地改 old 是不行的：worker 正读着它）。
@@ -430,38 +430,8 @@ private:
     // 预析构链在派生成员销毁前停止并等待接收线程，因此缺少实现应编译失败。
     [[nodiscard]] virtual std::optional<FeedType> onStream(const QByteArray &raw, const RxTime at) = 0;
 
-    // [worker] 裁决派发闭包（注入 handle_ 当其 onData，声明必须先于 handle_）。
-    // 常态旁路 → 喂 + 判齐一口 → **CAS 摘状态（唯一一道闸）** → 携状态投递主线程（停表 +
-    // 促发在主线程：表是 [主] 资产）。
-    const DataCallback dispatch_ = [this](const QByteArray &raw, const RxTime at)
-    {
-        // ① 常态旁路：先于闲忙门，没在跑也照跑；交回的是**喂斗的那一口**（空 = 没有给斗的）
-        const auto fed = onStream(raw, at);
-        if (!fed)
-            return;
-        auto st = run_.load();      // ② 状态促取：空 = idle 丢（CAS 要可写 expected，故非 const）
-        if (!st || !st->collector->feed(*fed, at)) // ③ 喂 + 判齐一口：false = 未齐继续收（本闭包是喂料的使用端，解引用归这里）
-            return;
-        // ④ **一道闸**：CAS 摘状态 = 同时取得"投递权"与"这次 run 的结果所有权"。
-        //    失败 = 状态已易主（看门狗换斗顶替 / teardown 清空），本斗已废、不投递（失败路
-        //    expected 已被改写成现值，绝不可再用）。成功即独占：此后 worker 见空槽即 idle，
-        //    份额上行后使用端只读零竞态由此奠基。
-        if (!run_.compare_exchange_strong(st, {}))
-            return;
-        QMetaObject::invokeMethod(
-            this,
-            [this, st] // 携状态投递（CAS 一次性 ⇒ 同一份状态恒至多一次投递）
-            {
-                // [主] st 已赢得完成权，仍须交付；run_ 可能已装入后来启动的尝试。
-                // 仅空槽时停表：主线程在此不泵事件，worker 只能摘空，不能插入新尝试。
-                if (!run_.load())
-                    watchdog_.stop();
-                onCompleted(st->collector);
-                // 消费已提交；族级等待器只接收完成结果，失效也不撤回已提交的帧。
-                st->done(st->collector);
-            },
-            Qt::QueuedConnection);
-    };
+    // 构造时生成收包回调交给 Handle 独持；本层不保存闭包副本。
+    [[nodiscard]] static DataCallback makeDispatch(Device *self);
 
     // [主写 / worker 读+摘] 当前 run 的状态**单槽**：在岗 ⟺ run 进行中；CAS 摘出即注销。
     // **不可变快照 + 整块换指针**：谁都不原地改指向物，主线程换新的、worker 摘空的（见上面的
@@ -470,9 +440,44 @@ private:
 
     QTimer watchdog_; // [主] 看门狗：单发，到点 restart（换斗重发，不促醒协程）
 
-    // 声明顺序保护本层闭包；Device 预析构在末端析构体返回前 stop/wait，保护派生成员。
+    // Device 预析构在末端析构体返回前 stop/wait，保护回调访问的本层与派生状态。
     HandleT handle_;
 };
+
+template <HandleLike HandleT, CollectorLike CollectorT>
+DataCallback Device<HandleT, CollectorT>::makeDispatch(Device<HandleT, CollectorT> *self)
+{
+    // [worker] 常态旁路、喂料判齐、CAS 取得完成权，再排队回主线程消费和通知等待者。
+    return [self](const QByteArray &raw, const RxTime at)
+    {
+        // ① 常态旁路：先于闲忙门，没在跑也照跑；交回的是**喂斗的那一口**（空 = 没有给斗的）
+        const auto fed = self->onStream(raw, at);
+        if (!fed)
+            return;
+        auto st = self->run_.load(); // ② 状态促取：空 = idle 丢（CAS 要可写 expected，故非 const）
+        if (!st || !st->collector->feed(*fed, at)) // ③ 喂 + 判齐一口：false = 未齐继续收（本闭包是喂料的使用端，解引用归这里）
+            return;
+        // ④ **一道闸**：CAS 摘状态 = 同时取得"投递权"与"这次 run 的结果所有权"。
+        //    失败 = 状态已易主（看门狗换斗顶替 / teardown 清空），本斗已废、不投递（失败路
+        //    expected 已被改写成现值，绝不可再用）。成功即独占：此后 worker 见空槽即 idle，
+        //    份额上行后使用端只读零竞态由此奠基。
+        if (!self->run_.compare_exchange_strong(st, {}))
+            return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, st] // 携状态投递（CAS 一次性 ⇒ 同一份状态恒至多一次投递）
+            {
+                // [主] st 已赢得完成权，仍须交付；run_ 可能已装入后来启动的尝试。
+                // 仅空槽时停表：主线程在此不泵事件，worker 只能摘空，不能插入新尝试。
+                if (!self->run_.load())
+                    self->watchdog_.stop();
+                self->onCompleted(st->collector);
+                // 消费已提交；族级等待器只接收完成结果，失效也不撤回已提交的帧。
+                st->done(st->collector);
+            },
+            Qt::QueuedConnection);
+    };
+}
 
 // 具体设备 = 各型号夹里的官邸（*Device.h，final），经族模板层（GMBDevice<H> / DAQDevice<H, C>）
 // 继承本层；启动 run 走族口 begin，单据与等待器见 DeviceCoro.h。

@@ -112,6 +112,10 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 设备预析构（2026-10-20 用户定）
 
+固定回调所有权（2026-10-25）：Device 的私有静态 makeDispatch 在类外定义，构造 Handle 时生成 DataCallback，Device 不再保存 dispatch_。工厂只构造 lambda，收包时仍直接执行原逻辑，无额外派发成员函数转调。HandleCore 本地同类整理由 makeDispatch 为每轮 connLoop 生成 Sink，虚拟云台将 Sink 移入 Qt 定时器槽；应用远端固定版本暂不升级，独立联调覆盖本地库，发布状态见 Handle 依赖说明。工厂本身不启动线程、不调用虚钩子，回调所借用对象的寿命仍由现有 stop/wait 顺序保证。
+
+本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成、定时和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
+
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
 关停入口只属于线程源（2026-10-24 用户定）：Handle.stop 统一负责所属线程/禁止自等待的检查、唤醒、促断及等待，Device 预析构直接调用它，不保留 stopReceiving 转发。connBreak 由 stop 在所属线程调用，允许虚拟卡清理主线程的定时器和待采样请求，不承诺任意线程可调。DAQ 本身持有处理线程，私有 stopWorker 负责 quit/wait；收包回调不访问 DAQ 本层成员，因此本层不重复停 Handle。正常预析构中各调用一次；DAQ 首先停 worker，再取消本层测试协程，最后接续 Device 停收包、发 retiring、撤运行槽及锁；虚拟卡在接续 DAQ 前先停自身主线程风场定时器。撤单时父层尚完整，连接有效时按正常路径发协议停机命令。没有平行停止链。父层 PreDestruction 仍在末端析构体内执行，并不触发父类析构或提前销毁派生成员；具体型号无需重复停线程。DAQ 基类析构仍调用 stopWorker，覆盖末端构造抛异常、末端析构不会执行的路径；正常销毁到此时线程已停。Handle 自己也保留独立使用时的析构关停。主线程同步析构不泵事件，QObject 销毁时移除以设备为上下文的积压消息；不引入关停标志或退出排空。
