@@ -34,9 +34,8 @@
 // 空闲时任何锁（含 null）都过；被 A 占用时 B（或 null）过不了，跨模块 kill 天然失效。
 //
 // 状态属性只读取现有 Handle 与锁槽，不另存缓存；共用无参 statusChanged 通知。
-// 四个触发点全归一口：
-//   连上 → 「空闲」 · 加锁 → 占用者名 · 放锁 → 「空闲」 · 断开（先收拾 run 与锁）→ 「未连接」。
-// QML 直接绑定 isOpen / isLocked / status，连接态和占用态使用同一个通知边界。
+// 首连成功、加锁、放锁及主动关闭收尾后通知；连接与占用共用同一个通知边界。
+// QML 绑定 isOpen / isLocked / holder，自行生成显示文案。
 class DeviceBase : public QObject
 {
     Q_OBJECT
@@ -47,7 +46,7 @@ class DeviceBase : public QObject
     Q_PROPERTY(QObject *logSource READ logSourceObject CONSTANT)
     Q_PROPERTY(bool isOpen READ isOpen NOTIFY statusChanged)
     Q_PROPERTY(bool isLocked READ isLocked NOTIFY statusChanged)
-    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString holder READ holder NOTIFY statusChanged)
 public:
     explicit DeviceBase(QObject *parent = nullptr) : QObject(parent) {}
 
@@ -64,21 +63,12 @@ public:
 Q_SIGNALS:
     // [主] **本台状态变了**。
     // 同时使三个只读状态属性的绑定重新求值，不携带类型各异的属性值。
-    // 四个触发点：连上（「空闲」）、加锁（占用者名）、放锁（「空闲」）、断开（「未连接」，
-    // 且**先**收拾好 run 与锁再喊）。主动关闭同步收尾；Handle 的迟到断开通知不驱动撤单。
+    // 首连成功、加锁、放锁及主动关闭收尾后发出；任务也据此排队检查协程是否结束。
+    // Handle 的迟到断开通知不驱动撤单。
     void statusChanged();
     // [主] 收包已停、派生状态尚在；借用者同步取消任务并撤销引用。
     void retiring();
 public:
-    // [主] 由现有锁槽和 Handle 生成显示文字，不保存字符串缓存。
-    // 占用优先于连接：被占着时先说谁占着（占用的前提本就是已连接）。
-    [[nodiscard]] QString status() const
-    {
-        if (isLocked())
-            return QStringLiteral("被「%1」占用").arg(lock_->holder());
-        return isOpen() ? QStringLiteral("空闲") : QStringLiteral("未连接");
-    }
-
     ~DeviceBase() override = default;
 
     // 加锁：canEngage 通过则持有（按值收份额 + move 入槽）。
@@ -101,7 +91,7 @@ public:
     // **“期间已易主”由 lockMatches 当场挡下**（槽里换成了别人的**活**令牌，owner 不等），
     // 调用方遂不必自带核对——后处理模块“整张名单照放”正是靠这一条。
     // 主动关闭与析构都不借本口验锁，直接用 dropLock 收锁；
-    // close 在运行与锁清理完后统一通知「未连接」。
+    // close 在运行与锁清理完后统一通知状态变化。
     void releaseLock(const std::shared_ptr<const DeviceLock> &lock);
 
     // [主] 两级只读鉴权，族接口经 device() 共用，不为每个操作另造 canXXX 转发。

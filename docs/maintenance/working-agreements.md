@@ -21,7 +21,9 @@
 
 ## 封装与生命周期
 
-2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、状态/日志读口及 DeviceBase 的锁接口保留现有边界；status 暂不调整，绘图参数按下述官邸边界提供。
+2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、实际状态/日志读口及 DeviceBase 的锁接口保留现有边界；绘图参数按下述官邸边界提供。
+
+2026-10-25 用户定：设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取现有 Handle 和锁，七个 QML 官邸绑定后交给标签，不新增状态缓存或写口。占用优先显示持有者，其次按连接显示空闲/未连接；空闲不是 run_ 判据。statusChanged 保留原发射位置，并继续驱动 TaskBase 的排队收尾；不因文案迁移调整连接、重连、取消或任务链。
 
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 

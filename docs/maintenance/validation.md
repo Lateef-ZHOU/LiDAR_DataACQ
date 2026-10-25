@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：设备状态文案迁入 QML（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-status-qml/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付保持。
+
+- DeviceBase 删除 status() 和文案属性，现有 holder() 增加只读 Q_PROPERTY；isOpen/isLocked/holder 共用原 statusChanged，名称仍从 DeviceLock 读取。七个 QML 官邸将 status 转交改为 holder，CollectionTab 在提示绑定中生成占用/空闲/未连接文案，颜色和显示优先级不变，没有新增缓存或刷新计时器。
+- source-audit.json 的 4 项检查通过：除移除文案函数、替换属性和注释外，DeviceBase/Device 模板的代码保持一致；TaskBase、DeviceCoro、DeviceLock 及依赖声明未改；七个官邸只替换该属性绑定。meta-audit.json 的 3 项检查通过：新生成的 Qt 元对象提供三个只读事实属性且共用原通知，holder 类型/读口正确，status 属性已移除。
+- 生命周期锁名称断言改查实际占用和 holder 属性，原型元对象检查改查三个事实与旧文案接口不存在；既有真实标签的连接、占用、停止和断开提示用例保持。测试说明、技术说明、协作约束、停点和待办同步。
+- 主程序 Release /W4 **增量构建零编译及 MSBuild 警告**；适配后的 device_lifecycle_probe /W4 /WX 和 sim_surface_probe /W4 也增量编译通过、零诊断。新主程序离屏存活 **8 秒**，stderr SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，与基线一致，仅既有字体目录提示。
+- 按小改范围，本轮只编译两个专项夹具，不运行完整生命周期、任务序列或在线图表套件；不重跑单头、独立 qmllint、硬件或 Linux 验证。原型仍复用 2026-10-24-sim-card-extraction/sim-build。
+
 ## 2026-10-25：绘图参数接口归具体官邸（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-chart-parameters/`。本轮在 master 工作，仅本地提交，不推送；status、HandleCore、固定依赖、sim-ui 和 Docker 交付保持。

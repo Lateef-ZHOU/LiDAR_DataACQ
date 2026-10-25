@@ -1,7 +1,7 @@
 // CollectionTab —— 合集栏上的一个标签：状态点 + 主名称 + 副名称，可选中。
 //
 // 选中显示底色、细边与粗体；状态点和提示直接绑定各自的设备或任务。
-// 设备占用者的描述仍由 DeviceBase::status 提供，名称拼接和任务显示文案归本组件。
+// 官邸提供连接、占用和持有者信息；名称拼接及设备、任务的显示文案归本组件。
 import QtQuick
 import QtQuick.Controls
 
@@ -80,6 +80,8 @@ Rectangle {
         visible: hover.hovered
         text: tab.name + " · " + (tab.kind === "task"
             ? (tab.statusSource.running ? qsTr("运行中") : qsTr("空闲"))
-            : tab.subtitle + " · " + tab.statusSource.status)
+            : tab.subtitle + " · " + (tab.statusSource.isLocked
+                ? qsTr("被「%1」占用").arg(tab.statusSource.holder)
+                : tab.statusSource.isOpen ? qsTr("空闲") : qsTr("未连接")))
     }
 }

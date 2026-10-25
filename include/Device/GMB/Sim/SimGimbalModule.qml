@@ -36,7 +36,7 @@ GMBModule {
     readonly property string subtitle: internals.device.subtitle
     readonly property bool isOpen: internals.device.isOpen
     readonly property bool isLocked: internals.device.isLocked
-    readonly property string status: internals.device.status
+    readonly property string holder: internals.device.holder
 
     // 连接异步完成：启动期间的编辑仍归 QML，此时把最新值排入电机线程。
     // 对齐失败就关闭本次连接，不能让界面设置与仍在运行的电机限速分离。

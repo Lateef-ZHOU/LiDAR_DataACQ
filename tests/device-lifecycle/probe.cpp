@@ -1229,8 +1229,9 @@ void lockHolderOwnership()
     owner->arm([&] { ++rings; });
     require(a.tryLock(owner) && b.tryLock(owner)
                 && a.holder() == QStringLiteral("shared task") && b.holder() == a.holder()
-                && a.status() == QStringLiteral("被「shared task」占用"),
-            "devices did not display the holder captured by their shared token");
+                && a.isLocked() && b.isLocked()
+                && a.property("holder").toString() == owner->holder(),
+            "devices did not expose the holder captured by their shared token");
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
     require(!b.tryLock(other) && !b.tryLock({}), "foreign or empty token replaced an occupied lock");
     b.releaseLock(other);

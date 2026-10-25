@@ -495,13 +495,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && chart.properties["device"].value<QObject *>() == device);
         check("device page subscribes to the QML public log signal", row["logSource"].value<QObject *>() == modules[i]);
         bool readOnlyStatus = row["statusSource"].value<QObject *>() == modules[i];
-        for (const char *name : {"isOpen", "isLocked", "status"})
+        for (const char *name : {"isOpen", "isLocked", "holder"})
         {
             const auto property = device->metaObject()->property(device->metaObject()->indexOfProperty(name));
             readOnlyStatus = readOnlyStatus && property.isValid() && property.isReadable() && !property.isWritable()
                 && property.notifySignal().methodSignature() == "statusChanged()";
         }
-        check("device status source exposes read-only properties with one shared notification", readOnlyStatus
+        check("device exposes read-only facts with one shared notification and no display text", readOnlyStatus
+              && device->metaObject()->indexOfProperty("status") == -1
+              && modules[i]->metaObject()->indexOfProperty("status") == -1
+              && modules[i]->property("holder").toString() == device->holder()
               && device->metaObject()->indexOfSignal("statusChanged(QString)") == -1);
         bool noReadback = true;
         for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",

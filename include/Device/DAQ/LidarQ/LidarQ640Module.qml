@@ -66,7 +66,7 @@ DAQModule {
     readonly property string subtitle: internals.device.subtitle
     readonly property bool isOpen: internals.device.isOpen
     readonly property bool isLocked: internals.device.isLocked
-    readonly property string status: internals.device.status
+    readonly property string holder: internals.device.holder
 
     function enlist(task): bool { return task.addCard(internals.device, root) }
 
