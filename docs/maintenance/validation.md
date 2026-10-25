@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-25：等待器完成汇总与份额交接（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-awaiter-handoffs/`。本轮在 master 工作，仅本地提交，不推送。
+
+- allSettled 改名 allCompleted，仅检查本轮回填的份额是否全部非空；析构仍保留空项/settled 判断。HeldLock::await_resume 去掉 const 并移动交锁；单设备构造直接初始化基类、emplace 唯一账本项，不再经过 initializer_list。清理已删除定时等待器、弱引用立即失效和“全有全无”等旧注释，不新增生产状态、锁或转发层。
+- source-audit.json **12/12**：去除注释后，DeviceCoro 的差异严格限定为上述三处及调用改名，析构判据、成功账本复制和异常处理保持；DeviceBase、RunBase、SoleOwner、DAQDevice、任务族/三个协程及 HandleCore 依赖声明未改。单项构造减少瞬时复制由源码核查确认，未以提交后引用数替代性能测量。
+- 新增独立 CTest `run_awaiter_handoffs`，使用真实 Device/族 begin/Handle/worker 链，**1/1 通过，0.23 秒**（handoffs-test.log、handoffs-test-details.log）。具名 HeldLock 验证交出后不额外持有令牌；单设备路径覆盖原型提交后释放、成功/取消、结果与设备对应、重复取消和最终锁释放。测试专用计数器确认首帧回填不询问 settled，最后完成后只有析构各检查一次；生产 Collector 没有增加计数器或访问口。
+- 同一入口回归新/已完成原型复用、两项输入的新旧四组合、部分拒收撤单、空 Collector、异令牌隔离、排队完成、迟到回调及已完成帧在整组失败/取消后仍消费。专项 /W4 /WX 增量构建零编译和 MSBuild 警告；自动重配置仍提示既有 Qt6TaskTree 缺包与 GuiPrivate 版本绑定，未关闭提示。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（smoke-result.json）。
+- 本轮不运行完整设备生命周期/三任务序列、单头、qmllint、在线图表、Linux 或实物回归。等待器合并、成功账本复制和异常诊断仍暂缓；HandleCore、sim-ui 与 Docker 交付未改。
+
 ## 2026-10-25：Collector 轻量只读原型与独立运行实例（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-collector-prototypes/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付不变。

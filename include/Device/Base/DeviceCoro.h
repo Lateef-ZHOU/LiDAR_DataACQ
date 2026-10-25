@@ -195,9 +195,8 @@ private:
 template <typename DataT>
 class AwaiterBase
 {
-    // 组合：只装"回调最终要提交的东西"与续体。派生类的在飞账本 / 表 / 参数都不在这里——各自
-    // 按需自理（见 RunAwaiter 的账本：本器自持强份额、诸铃只弱观测——与本类的 Cell 同一形制，
-    // 也同一条寿命：两者都随等待器亡，迟到者 promote 打空即静默作废）。
+    // Cell 只保存最终结果和续体，设备账本归 RunAwaiter。两者都由等待器长期独持，回调只弱持；
+    // 已进入的回调可局部保活到返回，等待器销毁不保证弱引用立即失效，恢复仍须经过一次性续体槽。
     struct Cell
     {
         DataT data{}; // **出生态即"没成"**（DataT{} 的约定）：不挂起路径与被打断路径都如实有果
@@ -208,12 +207,11 @@ public:
     // ── Resumer：交给外界的唯一形态——**就是一支 lambda**（擦除成 std::function，不另立类型）。
     //    语义极简：**观测还在就提交数据并恢复协程**，观测没了就返回。它不问"该不该恢复"：那是
     //    调用方的事（多任务等待器自封拉铃攒账，攒齐了才打包调它一次；见 RunAwaiter）。
-    //    擦除是刻意的：下游模块（设备的完成回调、令牌的取消回调、表的到点回调）**不必认识等待
+    //    擦除是刻意的：下游模块（设备的完成回调、令牌的取消回调）**不必认识等待
     //    器、也不必认识本类**——收一个 std::function 就够，组合的类型全程不外露。
-    //    **结局的类型即 DataT**：两家等待器要带回的东西各不相同——定时交 bool、一批 run 交那批
-    //    单据；参数化一次，派生类不必遮蔽 await_resume。
+    //    DataT 由 RunAwaiter 指定为本轮完成单据列表，await_resume 统一交出结果。
     //    **DataT 的唯一约定：默认构造 = 没成。** 出生态即它，取消铃亦是它（`resume(DataT{})`）
-    //    ——false / 空名单都天然满足，故"两条败路"不必各写一份开门代码。
+    //    ——空名单表示失败，故拒收和取消不必各写一份恢复代码。
     using Resumer = std::function<void(DataT)>;
 
     AwaiterBase(const AwaiterBase &) = delete;
@@ -243,7 +241,7 @@ public:
         // **挂起成立之后**才登记取消铃——而"取消"无非就是**交一个'没成'再促发**，那正是
         // Resumer 本身的语义，故铃 = `resume(DataT{})` 一句，不必再手写一份开门代码
         // （DataT{} = 没成，是本类对 DataT 的唯一约定）。若已有人交过好结果，交换门早已关上，
-        // 迟到的 `resume(DataT{})` 撞上空门即静默。
+        // 迟到的 `resume(DataT{})` 即使仍可写入保活的 Cell，也不会再次恢复协程。
         // 收尾也不必管——**谁发出去的东西谁在自己析构里收**（见 ~RunAwaiter：协程一恢复就走出
         // co_await 全表达式，而临时量的析构必早于下一条语句，故设备停机必先于协程的下一步）。
         // 铃自足：只捕一份 Resumer（其内只弱观测组合），不碰等待器、不碰协程帧。
@@ -275,8 +273,8 @@ protected:
     const std::shared_ptr<DeviceLock> lock_;
 
 private:
-    // 挂起钩子（**私有纯虚**，NVI：可变点全私有虚，公开面只 co_await 三口）：递交 / 起表 /
-    // 挂自家的铃；返 false = 不挂起。只给 Resumer——令牌派生类自己就有（基类的 `lock_`），
+    // 挂起钩子（私有纯虚，NVI）：递交设备请求；返 false = 不挂起。
+    // 只给 Resumer——令牌派生类自己就有（基类的 `lock_`），
     // promise 更不外递（那会把 final_suspend / 帧本身一并交出去，最小权限不成立）。
     virtual bool onSuspend(const Resumer &resume) = 0;
 
@@ -296,7 +294,7 @@ public:
         return false; // 不挂起
     }
 
-    [[nodiscard]] std::shared_ptr<DeviceLock> await_resume() const noexcept { return lock_; }
+    [[nodiscard]] std::shared_ptr<DeviceLock> await_resume() noexcept { return std::move(lock_); }
 
 private:
     std::shared_ptr<DeviceLock> lock_; // 出生态空 = 没锁上（与等待器的"出生态即没成"同调）
@@ -341,8 +339,9 @@ public:
 
     // 单台（最常见）：括号形，收设备引用 + 一只斗。
     RunAwaiter(std::shared_ptr<DeviceLock> lock, FamilyT &dev, std::shared_ptr<const ColT> proto)
-        : RunAwaiter(std::move(lock), Orders{Order{dev, std::move(proto)}})
+        : Base(std::move(lock))
     {
+        orders_->emplace_back(dev, std::move(proto));
     }
 
     // 名单形（多卡任务：卡数开始时才知道；单台那支也落到这里）：同族任意型号任意台数（型号已擦到
@@ -368,23 +367,15 @@ public:
     // 这里复制的是设备引用和 Collector 份额，不复制采集数据；分层与该次复制暂时保持。
 
 private:
-    // 判齐：**全格皆满才算这批成了**。提成具名静态的理由：
-    // ① 铃里遂是四行，一行一件（判败 / 记账 / 判齐 / 促发）；
-    // ② 它是**纯谓词**——不碰任何成员。`static` 把这一点变成编译器管的事，于是铃仍然一个成员
-    //    都不捕（"铃不捕等待器"是本器寿命安全的根据，见类注）；
-    // ③ 账本"满 ⟺ 这批成了"有唯一落点：`await_resume` 交出去的那支名单是空是满，与本口
-    //    是同一条尺子。
-    // **空名单在此不可达**（`onSuspend` 先挡了空名单 ⇒ 压根没有铃），故不为"空集恒真"另写
-    //    特例；"没下单就谈不上成"那一判由账本恒空、调用面 `r.empty()` 承担。
-    [[nodiscard]] static bool allSettled(const Orders &orders) noexcept
+    // 提交时已移空原型，排队回调只填本轮成功成品；非空即完成，不再询问 Collector 的判齐逻辑。
+    // 空名单由 onSuspend 拒绝，不会进入完成回调。
+    [[nodiscard]] static bool allCompleted(const Orders &orders) noexcept
     {
-        // 谓词要**两跳**（解份额、再问斗），故用 all_of + 一支 lambda。
-        // 只有非空且已收齐的 Collector 才表示成功；空原型由 begin 拒收，析构沿验锁路径撤单。
         return std::ranges::all_of(orders, [](const Order &o)
-                                   { return o.collector && o.collector->settled(); });
+                                   { return bool(o.collector); });
     }
 
-    // 挂起钩子（基类 NVI 调用）：逐单启动，**全有全无**。返 false = 不挂起。
+    // 逐单启动，全部接收才挂起；任一拒收则析构撤销未完成请求，已完成帧仍由设备消费。
     bool onSuspend(const Resumer &resume) override
     {
         // 令牌是构造时交进来的（住基类的 `lock_`），本口与析构都直接用，不必再抄一份。
@@ -406,7 +397,7 @@ private:
                             return;
                         }
                         (*orders)[i].collector = std::move(c); // ② 只填入本轮已交付的成品
-                        if (allSettled(*orders))            // ③ 判齐
+                        if (allCompleted(*orders))         // ③ 本轮结果是否到齐
                             resume(*orders); // ④ 齐了：整本提交 + 恢复（此后每单的斗都是成品）
                         // resume 可能同步销毁等待器；下方不再访问等待器或账本内容。
                     },

@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 等待器完成汇总与份额交接（2026-10-25 用户定）：allCompleted 只检查本轮结果是否全部非空，成品由 Device 完成链保证；析构仍保留空项/settled 判断，覆盖拒收后的未提交原型。HeldLock 移动交出令牌，单设备 RunAwaiter 直接就地构造账本项，删除两处多余份额复制。不增加状态或转发，等待器分层、成功账本复制、异常诊断及取消链保持；纠正旧定时等待与回调寿命注释，针对性验证见维护操作。
+
 - Collector 轻量原型与运行实例（2026-10-25 用户定）：七种具体 Collector 的构造入口收为 private，静态 createPrototype 返回 shared_ptr<const 自身>，DAQ 原型不分配谱数组。makeSelf 只读不可变配置，另建可写实例并在主线程备齐初始收集区；国实两路、国耀两规格及虚拟卡的数组均独立分配，云台重置内嵌观测。makeAcqCollector/makeMoveCollector 同样返回只读份额，完成仍以 const 交 onConsume 与等待器。不增角色标志或类型，不改首启、重试、CAS 与取消链；测试/独立原型调用已适配，验证见维护操作。
 
 - 等待器输入与本轮结果分离（2026-10-25 用户定）：RunAwaiter 构造时暂存原型，await_suspend 中调用 begin 前用 exchange 移出，临时份额保活到提交返回，账本只由完成回调填入本轮结果。已完成 Collector 作为原型复用时不再误判整组完成或漏撤新请求；沿用既有空项验锁撤单，不新增状态或转发。删除 promise_type::locked 查询转发，外层直接检查 held。用户确认首启 makeSelf 必须保留：输入为 shared_ptr<const Collector>，Device 按不可变配置另造独立可写收集区，不写入调用者对象；移空等待器原型槽不改变该边界。等待器合并、成功结果复制和异常诊断保持。验证见维护操作。

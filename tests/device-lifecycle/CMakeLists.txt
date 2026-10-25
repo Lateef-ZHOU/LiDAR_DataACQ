@@ -39,10 +39,12 @@ add_test(NAME task_sequences COMMAND device_lifecycle_probe --task-sequences)
 add_test(NAME run_awaiter_null COMMAND device_lifecycle_probe --null-collectors)
 add_test(NAME device_coro_contracts COMMAND device_lifecycle_probe --coro-contracts)
 add_test(NAME run_awaiter_reuse COMMAND device_lifecycle_probe --reused-collectors)
+add_test(NAME run_awaiter_handoffs COMMAND device_lifecycle_probe --awaiter-handoffs)
 set_tests_properties(device_lifecycle PROPERTIES TIMEOUT 45)
 set_tests_properties(task_sequences PROPERTIES TIMEOUT 120)
 set_tests_properties(run_awaiter_null PROPERTIES TIMEOUT 30)
 set_tests_properties(device_coro_contracts PROPERTIES TIMEOUT 30)
 set_tests_properties(run_awaiter_reuse PROPERTIES TIMEOUT 30)
-set_tests_properties(device_lifecycle task_sequences run_awaiter_null device_coro_contracts run_awaiter_reuse PROPERTIES
+set_tests_properties(run_awaiter_handoffs PROPERTIES TIMEOUT 30)
+set_tests_properties(device_lifecycle task_sequences run_awaiter_null device_coro_contracts run_awaiter_reuse run_awaiter_handoffs PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;C:/CPPLibrary/libserialport/bin\;C:/Windows/System32/Npcap\;$ENV{PATH}")

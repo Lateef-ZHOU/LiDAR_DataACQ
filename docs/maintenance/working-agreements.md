@@ -21,6 +21,8 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：RunAwaiter 的完成回调只回填本轮成功成品，allCompleted 仅检查每项非空，不重复调用 settled；该前提依赖原型在提交时移出和完成通知排队到主线程。析构仍需检查空项/settled，因为部分拒收后的账本可能含未提交原型，不能一并简化。HeldLock 的临时份额以 move 交出，单设备构造直接 emplace 账本项，不经 initializer_list 复制；不新增状态、转发层或完成计数。等待器合并、成功结果账本复制和异常诊断继续暂缓。
+
 2026-10-25 用户定：具体 Collector 的配置构造入口为 private，createPrototype 静态工厂返回 shared_ptr<const 自身>，原型不分配整帧数组；makeSelf() const 另造可写自身并备齐初始收集区。makeAcqCollector / makeMoveCollector / collectorFor 均交只读原型；Device 首启和重试仍调用 makeSelf，在发布给收包线程前完成数组分配与清零，完成后以 const 份额交给 onConsume 和等待器。只保留同一个具体类型，不加 Reserved/Unreserved 类型、角色标志或懒分配分支。工厂内部立即用 shared_ptr 接管 new 创建的对象，不为使用 make_shared 增加 friend、通行证类型或公开构造入口。函数体是否只读不可变配置、是否独立分配仍靠审查和验证，不能用 const 或 concept 代替证明。
 
 2026-10-25 用户定：RunAwaiter 提交前必须将该项原型移出结果账本，仅完成回调能够填入本轮结果；不能用输入原型的 settled 冒充新请求的完成状态。原型只在构造至提交之间暂存，不留到等待期；账本保留设备对应关系，未交付项为空并沿既有锁撤单，不新增启动标志或其他转发。promise_type::locked 的薄转发删除。用户确认首启 makeSelf 保留：输入 shared_ptr<const Collector> 不允许接收方写入，Device 必须另造独立可写收集区供收包线程使用；移动共享份额不改变此约束。等待器分层、成功结果复制和异常诊断不变。

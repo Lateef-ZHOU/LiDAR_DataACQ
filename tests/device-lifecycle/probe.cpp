@@ -713,12 +713,20 @@ struct FeedGate { QSemaphore entered, proceed; };
 class RoutingCollector final : public DAQCollector
 {
 public:
-    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0)
-        : DAQCollector(std::move(context)), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)) {}
+    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0,
+                     std::shared_ptr<std::atomic_int> mainSettledChecks = {})
+        : DAQCollector(std::move(context)), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)),
+          mainSettledChecks_(std::move(mainSettledChecks)) {}
     const int accumulation;
     std::shared_ptr<RoutingCollector> makeSelf() const
-    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_, accumulation); }
-    bool settled() const override { return !buf_.isEmpty(); }
+    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_, accumulation, mainSettledChecks_); }
+    bool settled() const override
+    {
+        // 只在本专项启用：收包/worker 的判齐照常，单独观察主线程是否重复裁定完成结果。
+        if (mainSettledChecks_ && QThread::currentThread() == QCoreApplication::instance()->thread())
+            ++*mainSettledChecks_;
+        return !buf_.isEmpty();
+    }
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
@@ -732,6 +740,7 @@ private:
     }
     const int timeout_;
     const std::shared_ptr<FeedGate> gate_;
+    const std::shared_ptr<std::atomic_int> mainSettledChecks_;
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
@@ -1146,6 +1155,88 @@ struct CoroContractAudit
         for (const auto &frame : frames) results.push_back(frame.collector);
     }
 };
+
+struct SingleAwaiterAudit
+{
+    int returns = 0;
+    bool success = false;
+    std::weak_ptr<const DeviceLock> requestLock;
+
+    DeviceCoro run(LockRequest, RoutingDAQ &card, std::shared_ptr<const DAQCollector> proto)
+    {
+        // 保留取锁等待器到函数末尾，确认它已交出份额；只有设备、promise 和此局部量持锁。
+        HeldLock held;
+        const auto lock = co_await held;
+        require(lock && lock.use_count() == 3, "HeldLock retained an extra lock share after handoff");
+        requestLock = lock;
+        const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, card, std::move(proto));
+        ++returns;
+        success = !frames.empty();
+        if (success)
+            require(frames.size() == 1 && &frames.front().dev == &card && frames.front().collector,
+                    "single-device handoff lost the result or device association");
+    }
+};
+
+void awaiterHandoffs()
+{
+    // 单设备构造既覆盖成功，也覆盖取消；提交后只读原型不应继续被等待器或协程参数保留。
+    for (const bool cancel : {false, true})
+    {
+        auto state = std::make_shared<ProbeState>();
+        state->waitData = state->repeatData = true;
+        auto consumed = std::make_shared<ConsumeAudit>();
+        RoutingDAQ card(consumed);
+        require(card.open({state}) && spinUntil([&] { return card.isOpen(); }), "single handoff open failed");
+        auto proto = card.collectorFor(1, {});
+        const std::weak_ptr<const DAQCollector> original = proto;
+        SingleAwaiterAudit audit;
+        auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
+            LockRequest{"single handoff", {card}}, card, std::move(proto))));
+        require(!proto && original.expired() && !group->done(), "single handoff retained submitted prototype");
+        {
+            const auto token = audit.requestLock.lock();
+            if (cancel)
+                group.reset();
+            else
+            {
+                state->allowData.release();
+                acquire(state->afterData);
+                require(spinUntil([&] { return audit.returns == 1 && consumed->snapshot().size() == 1; }),
+                        "single handoff did not deliver completion");
+            }
+            require(audit.returns == 1 && audit.success == !cancel && !card.isLocked(), "single handoff exit changed");
+            require(state->stops == (cancel ? 1 : 0), "single handoff stopped wrong request");
+            token->ring();
+            require(audit.returns == 1, "late cancellation resumed single handoff twice");
+        }
+        group.reset();
+        require(audit.requestLock.expired(), "single handoff leaked its lock");
+    }
+
+    // 首个完成消息只回填份额，不调用任何成品的 settled；最后一次回填后，只有析构逐项检查。
+    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+    RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
+    require(a.open({sa}) && b.open({sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+            "completion aggregation open failed");
+    auto qa = std::make_shared<std::atomic_int>(0), qb = std::make_shared<std::atomic_int>(0);
+    bool submittedA = false;
+    QObject::connect(&a, &RoutingDAQ::onConsume, &a, [&](auto) { submittedA = true; });
+    CoroContractAudit audit;
+    DeviceCoro group(audit.run(LockRequest{QStringLiteral("coro contracts"), {a, b}}, {
+        {a, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{}, nullptr, 0, qa)},
+        {b, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{}, nullptr, 0, qb)}}));
+    sa->allowData.release(); acquire(sa->afterData);
+    require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
+    require(audit.returns == 0 && qa->load() == 0 && qb->load() == 0,
+            "aggregation rechecked settled or finished before every result arrived");
+    sb->allowData.release(); acquire(sb->afterData);
+    require(spinUntil([&] { return audit.returns == 1; }) && audit.success && audit.results.size() == 2,
+            "non-null results did not complete the batch");
+    require(qa->load() == 1 && qb->load() == 1, "destructor settled checks changed or aggregation queried them again");
+    qInfo("PASS: moved lock handoff, single-device success/cancel, released prototype, non-null aggregation, destructor settled preserved");
+}
 
 void reusedCollectorInputs()
 {
@@ -2036,6 +2127,16 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--awaiter-handoffs"))
+    {
+        awaiterHandoffs();
+        reusedCollectorInputs();
+        coroutineContracts();
+        nullCollectorCleanup();
+        partialGroupCompletion(1);
+        partialGroupCompletion(2);
+        return 0;
+    }
     if (app.arguments().contains("--reused-collectors"))
     {
         reusedCollectorInputs();

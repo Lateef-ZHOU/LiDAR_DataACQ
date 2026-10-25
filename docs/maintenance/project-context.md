@@ -128,7 +128,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 固定回调所有权（2026-10-25）：Device 的私有静态 makeDispatch 在类外定义，构造 Handle 时生成 DataCallback，Device 不再保存 dispatch_。工厂只构造 lambda，收包时仍直接执行原逻辑，无额外派发成员函数转调。HandleCore 同类整理由 makeDispatch 为每轮 connLoop 生成 Sink，虚拟云台将 Sink 移入 Qt 定时器槽；库版本已发布并由应用固定引用，版本和验证见 Handle 依赖说明。工厂本身不启动线程、不调用虚钩子，回调所借用对象的寿命仍由现有 stop/wait 顺序保证。
 
-本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成、定时和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
+本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
 
 外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
 
@@ -159,6 +159,8 @@ RunAwaiter 的构造与提交分别位于构造函数和 await_suspend → onSus
 2026-10-25 用户定：LockRequest 按值成为成员协程的第一个显式形参，promise 从帧内请求移动接管设备名单和 holder，协程体不再使用移出后的请求内容；名单只由 promise 保留用于试锁回滚和结束放锁。DeviceCoro 的裸句柄构造为 private，外部仅接收协程返回对象，不能直接交入空句柄或重复接管句柄。
 
 AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取消铃。完成回调经 Device 排队到主线程，在 await_suspend 返回后到达；提交期间不泵事件，不支持 begin 内同步完成。C++ 在调用 await_suspend 前已经挂起协程，延迟登记用于避免提交过程中重入并销毁等待器。恢复前 exchange 摘掉续体，拒收路径从未登记，因此 await_resume 仅移动返回结果。弱引用失效与空续体共同防止迟到或重复恢复；正在执行的回调可暂时保活 Cell/账本，不能宣称其寿命与等待器严格相同。
+
+2026-10-25 用户定：完成汇总改为 allCompleted，仅判断本轮结果份额是否全部非空；非空成功成品由 Device 完成链保证，不再调用各 Collector 的 settled。析构仍保留空项或未 settled 时撤单的判断，覆盖部分拒收后尚未提交的原型。HeldLock 在 await_resume 移动交出暂存令牌；单设备 RunAwaiter 直接初始化基类、就地加入唯一账本项，避免 initializer_list 的额外 shared_ptr 复制。两处都只减少份额交接，不改变锁持有者、数据所有权或等待器分层。全部接收才挂起不代表采集数据原子回滚，已完成帧在整组失败或取消后仍由设备消费。
 
 析构仍先摇取消铃、再无条件 destroy；安全取消要求协程体收到空结果后退出、不得再次挂起，到达 final_suspend 不由 ring 自动保证。持有者只能在帧挂起或结束时销毁它，不能从帧正在执行的同步回调中删除自身。等待器分层、账本成功复制、异常吞掉策略和现有取消链未改；暂缓事项见待办。
 
