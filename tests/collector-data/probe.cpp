@@ -1,3 +1,4 @@
+#include "Device/DAQ/DAQCollector.h"
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"
 #include "Device/DAQ/Sim/SimCardRunSide.h"
@@ -41,13 +42,16 @@ static_assert(gmbFactoryContract<SqafCollector> && gmbFactoryContract<McztCollec
 template<class C> concept HasPublicClock = requires { typename C::Clock; };
 static_assert(!HasPublicClock<GMBCollector>);
 // 使用可正常析构的具体类型检查，避免族基的 protected 析构掩盖复制/移动能力。
-template<class C> constexpr bool gmbIdentityContract =
+template<class C> constexpr bool collectorIdentityContract =
     !std::is_abstract_v<C> && std::is_destructible_v<C>
     && !std::is_copy_constructible_v<C> && !std::is_move_constructible_v<C>
     && !std::is_copy_assignable_v<C> && !std::is_move_assignable_v<C>
     && std::is_copy_constructible_v<std::shared_ptr<const C>> && std::is_move_constructible_v<std::shared_ptr<const C>>
-    && std::is_copy_assignable_v<std::shared_ptr<const C>> && std::is_move_assignable_v<std::shared_ptr<const C>>
-    && !HasPublicClock<C> && C::kMinHold == GMBCollector::kMinHold;
+    && std::is_copy_assignable_v<std::shared_ptr<const C>> && std::is_move_assignable_v<std::shared_ptr<const C>>;
+static_assert(collectorIdentityContract<HfnlCollector> && collectorIdentityContract<LidarQ450x200Collector>
+              && collectorIdentityContract<LidarQ640x128Collector> && collectorIdentityContract<SimCardCollector>);
+template<class C> constexpr bool gmbIdentityContract =
+    collectorIdentityContract<C> && !HasPublicClock<C> && C::kMinHold == GMBCollector::kMinHold;
 static_assert(gmbIdentityContract<SqafCollector> && gmbIdentityContract<McztCollector> && gmbIdentityContract<SimGimbalCollector>);
 
 const RxTime sampleTime = RxTime(std::chrono::seconds(100000)) + std::chrono::microseconds(123456) + RxTime::duration(1);

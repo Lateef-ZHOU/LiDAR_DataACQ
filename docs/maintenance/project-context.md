@@ -168,6 +168,8 @@ AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取�
 
 旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 
+DAQCollector 的对象复制/移动禁令由 Collector 基类统一提供，本层不重复声明；四种具体采集卡规格与共享指针份额的身份约束由 tests/collector-data 编译期断言验证。frameTime 由型号按协议写入当前帧的到料时刻，未完成时允许随换帧更新，完成后公共 feed 不再改写。makeSelf 保留不可变 DAQContext，重新建立初始帧时间与独立收集区，不复制旧尝试的观测；context() 只读借出上下文，引用不得超过 Collector 寿命，异步消费通过持有完成份额保活，不增加共享上下文对象或有效标志。
+
 ### 到位和任务形状
 
 到位比较的是各关节圆周差的最大值，目标类型是 PanTiltModel。驻留使用单调钟，任务页的“停稳等待”就是收集器的 hold，最低 2 s，不额外叠加型号等待或协程睡眠。

@@ -1,14 +1,15 @@
 #pragma once
-#include <chrono>
 #include <concepts>
 #include <memory>
-#include <QDir>
-#include <QMetaType>
 #include <optional>
 #include <utility>
-#include "Algorithm/Geometry/GimbalModel.h"
+#include <QByteArray>
+#include <QDir>
+#include <QString>
 
+#include "Algorithm/Geometry/GimbalModel.h"
 #include "Device/Base/RunBase.h" // Collector 契约基类
+#include "Device/Base/RxTime.h"
 
 // 一次采集的不可变消费上下文；重试照抄，完成帧自带处理与保存所需信息。
 struct DAQContext
@@ -23,7 +24,7 @@ struct DAQContext
 class DAQCollector : public Collector<QByteArray> // 喂料是字节：分片 / 包原样喂
 {
 public:
-    // 帧时刻——**本斗的产物**：首包那一拍由型号的 onFeed 盖章（取那块料的到料时刻）。落盘文件名 / 风羽图时间轴取它。
+    // 当前帧的到料时刻由型号按协议确定；完成后供落盘文件名和风廓线时间轴使用。
     [[nodiscard]] RxTime frameTime() const noexcept { return frameTime_; }
 
     [[nodiscard]] const DAQContext &context() const noexcept { return context_; }
@@ -34,14 +35,9 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 
-    // 一次尝试不可复制或搬移；生产链通过 shared_ptr 共享同一个对象。
-    DAQCollector(const DAQCollector &) = delete;
-    DAQCollector &operator=(const DAQCollector &) = delete;
-    DAQCollector(DAQCollector &&) = delete;
-    DAQCollector &operator=(DAQCollector &&) = delete;
-
-    // 帧时刻保留既有 protected 可变例外：仅型号 onFeed 写，完成后只读。
-    RxTime frameTime_{}; // 首包时由型号的 onFeed 写，此后只读
+    // 仅型号 onFeed 写：未完成时可随协议换帧更新，完成后公共 feed 不再改写。
+    // makeSelf 只保留不可变配置，另建初始帧时刻，不继承旧尝试的观测。
+    RxTime frameTime_{};
 
 private:
     const DAQContext context_;

@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-25：DAQCollector 对象身份与帧时间契约（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-collector-boundary/`。本轮在 master 工作，仅本地提交，不推送。
+
+- 删除 DAQCollector 本层四个重复的复制/移动禁令，沿用 Collector 基类约束；移除无直接使用的 chrono/QMetaType 包含，补齐 QByteArray/QString/RxTime 直接依赖。帧时间注释统一为型号按协议写入、未完成换帧时可更新、完成后冻结；makeSelf 保留不可变上下文但另建初始帧时间及收集区。
+- 现有 collector_data_probe 的对象身份断言扩展到四种具体 DAQ 规格：非抽象且可正常析构，仍不可复制/移动构造及赋值，const 共享指针份额仍可复制/移动及赋值；三种云台复用同一身份断言并保留时钟访问检查。不以族基 protected 析构造成的失败冒充复制约束。
+- Collector 夹具 Release /W4 /WX 增量构建通过，新增编译期断言全部成立，零编译及 MSBuild 警告（collector-build.log）。主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）。本轮只编译夹具，未重跑已有 Collector 运行时测试。
+- 新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（smoke-result.json）。source-audit.json **2/2**：生产改动仅此头文件，排除包含、注释和指定特殊成员删除后代码一致；采集上下文、重试及消费链未改。
+- 同步技术说明、测试说明与维护停点。未改具体型号、HandleCore、sim-ui 或 Docker 交付；未重跑完整设备生命周期、三任务序列、单头、qmllint、Linux 或实物验证。
+
 ## 2026-10-25：GMBCollector 对象身份与时钟访问边界（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-gmb-identity/`。本轮在 master 工作，仅本地提交，不推送。
