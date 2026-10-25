@@ -101,13 +101,24 @@ template <typename Model>
 class TypedGMBCollector final : public GMBCollector
 {
 public:
+    [[nodiscard]] static std::shared_ptr<const TypedGMBCollector> createPrototype(
+        PanTiltModel target, double tolerance, std::chrono::milliseconds hold,
+        QList<QByteArray> start, QList<QByteArray> stop, int timeoutMs)
+    {
+        return std::shared_ptr<const TypedGMBCollector>(new const TypedGMBCollector(
+            std::move(target), tolerance, hold, std::move(start), std::move(stop), timeoutMs));
+    }
+
+    // 云台收集区是内嵌的到位观测，不需谱数组；每次创建独立初始观测。
+    [[nodiscard]] std::shared_ptr<TypedGMBCollector> makeSelf() const
+    {
+        return std::shared_ptr<TypedGMBCollector>(new TypedGMBCollector(target_, tolerance_, hold_, start_, stop_, timeoutMs_));
+    }
+
+private:
     TypedGMBCollector(PanTiltModel target, double tolerance, std::chrono::milliseconds hold,
                       QList<QByteArray> start, QList<QByteArray> stop, int timeoutMs)
         : GMBCollector(std::move(target), tolerance, hold, std::move(start), std::move(stop), timeoutMs) {}
-    [[nodiscard]] std::shared_ptr<TypedGMBCollector> makeSelf() const
-    {
-        return std::make_shared<TypedGMBCollector>(target_, tolerance_, hold_, start_, stop_, timeoutMs_);
-    }
 };
 
 template <typename C>

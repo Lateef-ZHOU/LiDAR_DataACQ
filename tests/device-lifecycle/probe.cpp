@@ -265,7 +265,7 @@ public:
     bool hasSlipRing() const noexcept override { return true; }
 private:
     void mountingChanged(const WorldModel &) override {}
-    std::shared_ptr<SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds, const GMBMoveParameters &) const override { return {}; }
+    std::shared_ptr<const SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds, const GMBMoveParameters &) const override { return {}; }
     bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
     bool issueStop() override { return false; }
     void anglesReady(RxTime, double, double, double, double) override {}
@@ -370,7 +370,7 @@ private:
         require(state_->active == 0, "DAQ cleanup overlapped worker");
         ++state_->cleanups;
     }
-    std::shared_ptr<SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return std::make_shared<SimCardCollector>(accumSec, std::move(context)); }
+    std::shared_ptr<const SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return SimCardCollector::createPrototype(accumSec, std::move(context)); }
     const std::shared_ptr<WorkerState> state_;
 };
 
@@ -814,7 +814,7 @@ private:
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
         DAQDevice::PreDestruction();
     }
-    std::shared_ptr<RoutingCollector> makeAcqCollector(int accumSec, DAQContext context) override
+    std::shared_ptr<const RoutingCollector> makeAcqCollector(int accumSec, DAQContext context) override
     { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context), nullptr, accumSec); }
 };
 
@@ -985,7 +985,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         require(QThread::currentThread() == device.thread(), "onConsume was not triggered on GUI");
         ++submitted;
     });
-    require(!device.begin(std::make_shared<SimCardCollector>(1), [](auto) { qFatal("wrong type completed"); }, {}), "wrong type accepted");
+    require(!device.begin(SimCardCollector::createPrototype(1), [](auto) { qFatal("wrong type completed"); }, {}), "wrong type accepted");
     require(state->starts == 0, "wrong type sent a start command");
     const DAQContext context{WorldModel(10, 20), QDir("."), "old-completed-frame", true};
     require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 1000 : 30, context), [&](auto frame) {
@@ -1898,14 +1898,14 @@ private:
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
     bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
     bool issueStop() override { return false; }
-    std::shared_ptr<McztCollector> makeMoveCollector(const PanTiltModel &target,
+    std::shared_ptr<const McztCollector> makeMoveCollector(const PanTiltModel &target,
         std::chrono::milliseconds hold, const GMBMoveParameters &parameters) const override
     {
         const auto result = std::dynamic_pointer_cast<const McztCollector>(builder_.collectorFor(target, hold, parameters));
         if (!result) return {};
         orders.append(result->buildStart().front());
         holds.append(hold);
-        return result->makeSelf();
+        return result;
     }
     mutable McztDevice builder_{nullptr};
 };

@@ -226,8 +226,8 @@ private:
     }
 
     // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
-    // 只生成本型号收集器并写入不可变上下文；设备发令仅由 begin 负责。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
+    // 只生成本型号只读轻量原型并写入不可变上下文；begin 内 makeSelf 备齐收集区后才发令。
+    [[nodiscard]] virtual std::shared_ptr<const CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
 
     // 本层预析构先等待 worker，再取消自有测试协程，最后接续父层清理。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。

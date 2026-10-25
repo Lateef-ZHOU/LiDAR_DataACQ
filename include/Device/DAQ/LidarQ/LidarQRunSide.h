@@ -139,20 +139,17 @@ inline constexpr LidarQGeometry LidarQGeometry::Geo640x128{.row = 640, .col = 12
 // （用户定：接受）。
 // **换帧不清缓冲**：正常通路上"计数收满"即"每个分片位置都被本帧写过"，那一趟 fill 白跑。
 // 代价是把无位图这一注**押得更实**：重复包凑满计数时，没收到的那片读到的不是确定的 0（一眼
-// 可辨的空带），而是上一帧同位置的谱值——像真数据的陈旧数据，更难当场看出。缓冲在构造期整帧
+// 可辨的空带），而是上一帧同位置的谱值——像真数据的陈旧数据，更难当场看出。运行缓冲在 makeSelf 中整帧
 // 零填一次，故首帧之前不存在未初始化内存。
 template <LidarQGeometry Geometry>
 class LidarQCollector final : public DAQCollector
 {
 public:
-    // double 数组整帧备齐，转换后按包序直接落位；换帧只清计数，保留既有协议取舍。
-    explicit LidarQCollector(const int accumSec = LidarQConfig::AccumSecDefault, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax)),
-          frame_(geo_.row * geo_.col)
+    // 原型只保存配置，不分配整帧数组；运行实例由 makeSelf 创建。
+    [[nodiscard]] static std::shared_ptr<const LidarQCollector> createPrototype(
+        const int accumSec = LidarQConfig::AccumSecDefault, DAQContext context = {})
     {
-        static_assert(Geometry.row > 0 && Geometry.col > 0 && Geometry.bytesPerPacket() > 0);
-        static_assert(Geometry.bytesPerPacket() % sizeof(quint16) == 0);
-        static_assert(Geometry.bytesPerFFT() % Geometry.bytesPerPacket() == 0);
+        return std::shared_ptr<const LidarQCollector>(new const LidarQCollector(accumSec, std::move(context)));
     }
 
     [[nodiscard]] const QVector<double> &constFrame() const
@@ -220,13 +217,23 @@ public: // 恢复：本口之后仍是收集器的公开面
     // 常发流不设看门狗：参数下发不是重启一帧的命令，未知帧率下按猜测时限换斗可能反复丢弃在收帧。
     // 参数发送失败由 Device 拒收；成功提交后等收满、取消或断联。
     [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
-    // 造下一只：同参数、空收集区。只读不可变上下文，与收包线程的 feed 互不干涉。
+    // 同参数、独立且已分配的初始收集区；只读取原对象的不可变配置。
     [[nodiscard]] std::shared_ptr<LidarQCollector> makeSelf() const
     {
-        return std::make_shared<LidarQCollector>(accumSec_, context());
+        auto next = std::shared_ptr<LidarQCollector>(new LidarQCollector(accumSec_, context()));
+        next->frame_.resize(geo_.row * geo_.col);
+        return next;
     }
 
 private:
+    explicit LidarQCollector(const int accumSec, DAQContext context)
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, LidarQConfig::AccumSecMin, LidarQConfig::AccumSecMax))
+    {
+        static_assert(Geometry.row > 0 && Geometry.col > 0 && Geometry.bytesPerPacket() > 0);
+        static_assert(Geometry.bytesPerPacket() % sizeof(quint16) == 0);
+        static_assert(Geometry.bytesPerFFT() % Geometry.bytesPerPacket() == 0);
+    }
+
     const int accumSec_;
     static constexpr LidarQGeometry geo_ = Geometry; // 规格进入类型，运行中不再保存一份
 

@@ -1,6 +1,9 @@
 #include "Device/DAQ/Hfnl/HfnlRunSide.h"
 #include "Device/DAQ/LidarQ/LidarQRunSide.h"
 #include "Device/DAQ/Sim/SimCardRunSide.h"
+#include "Device/GMB/Sqaf/SqafRunSide.h"
+#include "Device/GMB/Mczt/McztRunSide.h"
+#include "Device/GMB/Sim/SimGimbalRunSide.h"
 #include <QCoreApplication>
 #include <array>
 #include <limits>
@@ -9,13 +12,42 @@
 namespace {
 void require(bool ok, const char *why) { if (!ok) qFatal("%s", why); }
 template<class C> concept HasRawFrame = requires(const C &c) { c.frame(); };
-template<class C> concept HasConstFrame = requires(const C &c) { c.constFrame(); };
+template<class C> concept HasConstFrame = requires(const C &c) { c->constFrame(); };
 static_assert(!HasRawFrame<DAQCollector> && !HasConstFrame<DAQCollector>);
 static_assert(!HasRawFrame<HfnlCollector> && !HasRawFrame<LidarQ450x200Collector> && !HasRawFrame<SimCardCollector>);
 static_assert(std::same_as<decltype(std::declval<const HfnlCollector &>().constFrame()), const HfnlFrame &>);
 static_assert(std::same_as<decltype(std::declval<const LidarQ450x200Collector &>().constFrame()), const QVector<double> &>);
 static_assert(std::same_as<decltype(std::declval<const SimCardCollector &>().constFrame()), const QVector<double> &>);
+template<class C> concept CanFeedConst = requires(const C &c, const typename C::Feed &data) { c.feed(data, RxTime{}); };
+template<class C> constexpr bool daqFactoryContract =
+    !std::is_constructible_v<C, int> && !std::is_constructible_v<C, int, DAQContext>
+    && std::same_as<decltype(C::createPrototype(1)), std::shared_ptr<const C>>
+    && std::same_as<decltype(std::declval<const C &>().makeSelf()), std::shared_ptr<C>>
+    && !CanFeedConst<C>;
+static_assert(daqFactoryContract<HfnlCollector> && daqFactoryContract<LidarQ450x200Collector>
+              && daqFactoryContract<LidarQ640x128Collector> && daqFactoryContract<SimCardCollector>);
+template<class C> constexpr bool gmbFactoryContract =
+    !std::is_constructible_v<C, PanTiltModel, double, std::chrono::milliseconds, QList<QByteArray>, QList<QByteArray>, int>
+    && std::same_as<decltype(C::createPrototype(PanTiltModel(10, 20), 0.1, std::chrono::seconds(2), {}, {}, 1000)),
+                    std::shared_ptr<const C>>
+    && std::same_as<decltype(std::declval<const C &>().makeSelf()), std::shared_ptr<C>>
+    && !CanFeedConst<C>;
+static_assert(gmbFactoryContract<SqafCollector> && gmbFactoryContract<McztCollector> && gmbFactoryContract<SimGimbalCollector>);
 const RxTime sampleTime = RxTime(std::chrono::seconds(100000)) + std::chrono::microseconds(123456) + RxTime::duration(1);
+
+template<class C>
+void gmbFactories()
+{
+    const auto proto = C::createPrototype(PanTiltModel(10, 20), 0.1, std::chrono::seconds(3), {"start"}, {"stop"}, 4000);
+    const auto a = proto->makeSelf(), b = proto->makeSelf();
+    require(a.get() != b.get() && a.get() != proto.get() && !a->measured() && !b->measured(), "gimbal attempts are not independent");
+    a->feed(PanTiltModel(11, 21), sampleTime);
+    const auto retry = a->makeSelf();
+    require(a->measured().has_value() && !proto->measured() && !b->measured() && !retry->measured()
+        && !retry->settled() && retry->buildStart() == proto->buildStart() && retry->buildStop() == proto->buildStop()
+        && retry->timeoutMs() == proto->timeoutMs() && retry->target().pan() == proto->target().pan()
+        && retry->target().tilt() == proto->target().tilt(), "gimbal prototype or retry copied observations/lost configuration");
+}
 
 void hfnlData()
 {
@@ -40,7 +72,8 @@ void hfnlData()
         expected.cdl[i] = static_cast<double>(value);
     }
     const DAQContext context{WorldModel(10, 20), QDir("."), "HOM-CDL", true};
-    auto c = std::make_shared<HfnlCollector>(3, context);
+    const auto proto = HfnlCollector::createPrototype(3, context);
+    auto c = proto->makeSelf();
     require(c->constFrame().hom.isEmpty() && c->constFrame().cdl.isEmpty(), "new HOM/CDL collector exposed unfinished arrays");
     for (int size : {0, 1, 7, 9, HfnlConfig::allSpecByte + 8})
         require(!c->feed(QByteArray(size, '\0'), sampleTime), "malformed HOM/CDL input completed frame");
@@ -71,7 +104,11 @@ void hfnlData()
     require(!retry->settled() && retry->constFrame().hom.isEmpty() && retry->frameTime() == RxTime{}
         && retry->context().sessionDir == context.sessionDir && retry->timeoutMs() == c->timeoutMs(), "HOM/CDL retry retained data or lost context");
     retry->feed(QByteArray(HfnlConfig::allSpecByte, '\0'), sampleTime);
-    require(retry->constFrame().hom[0] == 0 && c->constFrame().hom[0] == expected.hom[0], "HOM/CDL retry reused writable storage");
+    require(retry->constFrame().hom[0] == 0 && c->constFrame().hom[0] == expected.hom[0]
+        && retry->constFrame().hom.constData() != c->constFrame().hom.constData()
+        && retry->constFrame().cdl.constData() != c->constFrame().cdl.constData()
+        && !proto->settled() && proto->constFrame().hom.isEmpty() && proto->frameTime() == RxTime{},
+        "HOM/CDL retry reused writable storage or mutated prototype");
     c.reset();
     require(shared.hom == expected.hom && shared.cdl == expected.cdl, "HOM/CDL shared data did not outlive collector");
 }
@@ -91,7 +128,8 @@ void lidarQData()
         }
         return packet;
     };
-    auto c = std::make_shared<LidarQCollector<geo>>(LidarQConfig::AccumSecDefault, DAQContext{{}, {}, "Q", false});
+    const auto proto = LidarQCollector<geo>::createPrototype(LidarQConfig::AccumSecDefault, DAQContext{{}, {}, "Q", false});
+    auto c = proto->makeSelf();
     auto invalid = makePacket(1, 1); invalid[0] = 'X';
     c->feed(invalid, sampleTime);
     c->feed(makePacket(0, 1), sampleTime); c->feed(makePacket(geo.packetsPerFrame() + 1, 1), sampleTime);
@@ -115,17 +153,27 @@ void lidarQData()
     require(c->constFrame() == expected, "completed LidarQ spectrum changed");
     const auto retry = c->makeSelf();
     require(retry->constFrame().isEmpty() && retry->frameTime() == RxTime{} && retry->context().sessionDir == "Q", "LidarQ retry not fresh");
+    for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
+        auto packet = makePacket(index, 3);
+        std::memset(packet.data() + LidarQConfig::HeaderSize, 0, geo.bytesPerPacket());
+        retry->feed(packet, sampleTime);
+    }
+    require(retry->settled() && retry->constFrame().first() == 0 && c->constFrame() == expected
+        && retry->constFrame().constData() != c->constFrame().constData()
+        && !proto->settled() && proto->frameTime() == RxTime{} && proto->constFrame().isEmpty(),
+        "LidarQ attempts shared writable storage or modified prototype");
     c.reset(); require(shared == expected, "shared LidarQ spectrum expired");
 }
 
 void simData()
 {
-    SimCardCollector c(1);
-    c.feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes - 1, '\0'), sampleTime);
-    c.feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes + 1, '\0'), sampleTime);
-    require(!c.settled() && c.constFrame().isEmpty() && c.frameTime() == RxTime{}, "invalid SIM length changed state");
+    const auto proto = SimCardCollector::createPrototype(1);
+    auto c = proto->makeSelf();
+    c->feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes - 1, '\0'), sampleTime);
+    c->feed(QByteArray(SimCardWire::headerBytes + SimCardConfig::frameBytes + 1, '\0'), sampleTime);
+    require(!c->settled() && c->constFrame().isEmpty() && c->frameTime() == RxTime{}, "invalid SIM length changed state");
     QByteArray storage(SimCardWire::headerBytes + SimCardConfig::frameBytes + 1, '\0');
-    const auto command = SimCardWire::decode<SimCardWire::Command>(c.buildStart().first());
+    const auto command = SimCardWire::decode<SimCardWire::Command>(c->buildStart().first());
     qToUnaligned(command->requestId, storage.data() + 1);
     QVector<double> expected(SimCardConfig::frameBytes / 2);
     for (qsizetype i = 0; i < expected.size(); ++i) {
@@ -133,16 +181,23 @@ void simData()
         qToUnaligned(word, storage.data() + 1 + SimCardWire::headerBytes + i * 2);
         expected[i] = word;
     }
-    require(c.feed(QByteArray::fromRawData(storage.constData() + 1, SimCardWire::headerBytes + SimCardConfig::frameBytes), sampleTime), "valid SIM frame rejected");
-    require(c.constFrame() == expected && c.frameTime() == sampleTime, "SIM widened values or timestamp changed");
-    const auto shared = c.constFrame();
-    require(shared.constData() == c.constFrame().constData(), "SIM copy was not shared");
+    require(c->feed(QByteArray::fromRawData(storage.constData() + 1, SimCardWire::headerBytes + SimCardConfig::frameBytes), sampleTime), "valid SIM frame rejected");
+    require(c->constFrame() == expected && c->frameTime() == sampleTime, "SIM widened values or timestamp changed");
+    const auto shared = c->constFrame();
+    require(shared.constData() == c->constFrame().constData(), "SIM copy was not shared");
     auto copy = shared; copy[0] = -1;
-    c.feed(QByteArray(SimCardConfig::frameBytes, '\0'), sampleTime);
-    require(c.constFrame() == expected, "completed SIM frame changed");
-    auto retry = c.makeSelf();
+    c->feed(QByteArray(SimCardConfig::frameBytes, '\0'), sampleTime);
+    require(c->constFrame() == expected, "completed SIM frame changed");
+    auto retry = c->makeSelf();
     require(!retry->feed(QByteArray::fromRawData(storage.constData() + 1, storage.size() - 1), sampleTime)
             && retry->constFrame().isEmpty(), "SIM retry accepted an old request result");
+    const auto retryCommand = SimCardWire::decode<SimCardWire::Command>(retry->buildStart().first());
+    QByteArray retryFrame(SimCardWire::headerBytes + SimCardConfig::frameBytes, '\0');
+    qToUnaligned(retryCommand->requestId, retryFrame.data());
+    require(retry->feed(retryFrame, sampleTime) && retry->constFrame().first() == 0
+        && c->constFrame() == expected && retry->constFrame().constData() != c->constFrame().constData()
+        && !proto->settled() && proto->constFrame().isEmpty() && proto->frameTime() == RxTime{},
+        "SIM attempts shared writable storage or modified prototype");
 }
 }
 
@@ -151,26 +206,26 @@ void acquisitionCommands()
     const DAQContext context{{}, {}, "parameter-snapshot", false};
     for (const int seconds : {std::numeric_limits<int>::min(), 0, 1, 0x1234, std::numeric_limits<int>::max()})
     {
-        HfnlCollector h(seconds, context);
-        require(h.timeoutMs() == (std::clamp(seconds, HfnlConfig::accumMin, HfnlConfig::accumMax) + 2) * 1000,
+        const auto h = HfnlCollector::createPrototype(seconds, context);
+        require(h->timeoutMs() == (std::clamp(seconds, HfnlConfig::accumMin, HfnlConfig::accumMax) + 2) * 1000,
                 "HOM/CDL timeout did not clamp before arithmetic");
-        require(h.buildStart() == HfnlCollector(1).buildStart() && h.makeSelf()->timeoutMs() == h.timeoutMs(),
+        require(h->buildStart() == HfnlCollector::createPrototype(1)->buildStart() && h->makeSelf()->timeoutMs() == h->timeoutMs(),
                 "HOM/CDL protocol or retry parameters changed");
-        SimCardCollector sim(seconds, context);
-        const auto command = SimCardWire::decode<SimCardWire::Command>(sim.buildStart().first());
-        const auto retry = sim.makeSelf();
+        const auto sim = SimCardCollector::createPrototype(seconds, context);
+        const auto command = SimCardWire::decode<SimCardWire::Command>(sim->buildStart().first());
+        const auto retry = sim->makeSelf();
         const auto retried = SimCardWire::decode<SimCardWire::Command>(retry->buildStart().first());
         require(command && retried && command->accumSec == std::clamp(seconds, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)
-                && retried->accumSec == command->accumSec && sim.timeoutMs() == command->accumSec * 1000 + 2000
-                && retry->timeoutMs() == sim.timeoutMs() && command->requestId != retried->requestId
+                && retried->accumSec == command->accumSec && sim->timeoutMs() == command->accumSec * 1000 + 2000
+                && retry->timeoutMs() == sim->timeoutMs() && command->requestId != retried->requestId
                 && retry->context().sessionDir == context.sessionDir, "SIM parameter bounds or retry identity changed");
-        LidarQ450x200Collector q450(seconds, context);
-        LidarQ640x128Collector q640(seconds, context);
-        const auto bytes = q450.buildStart().first();
+        const auto q450 = LidarQ450x200Collector::createPrototype(seconds, context);
+        const auto q640 = LidarQ640x128Collector::createPrototype(seconds, context);
+        const auto bytes = q450->buildStart().first();
         require(bytes.size() == 4 && bytes.left(2) == QByteArray::fromHex("aa01")
                 && qFromBigEndian<quint16>(bytes.constData() + 2) == std::clamp(seconds, 1, 65535)
-                && q640.buildStart() == q450.buildStart() && q450.makeSelf()->buildStart() == q450.buildStart()
-                && q640.makeSelf()->context().sessionDir == context.sessionDir,
+                && q640->buildStart() == q450->buildStart() && q450->makeSelf()->buildStart() == q450->buildStart()
+                && q640->makeSelf()->context().sessionDir == context.sessionDir,
                 "LidarQ acquisition command bounds, endian or retry parameters changed");
     }
 }
@@ -179,6 +234,8 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     acquisitionCommands();
+    gmbFactories<SqafCollector>(); gmbFactories<McztCollector>(); gmbFactories<SimGimbalCollector>();
     hfnlData(); lidarQData<LidarQGeometry::Geo450x200>(); lidarQData<LidarQGeometry::Geo640x128>(); simData();
     qInfo("PASS: typed constFrame, HOM/CDL signed/endian/channel boundary, two LidarQ geometries/reordered/replaced packets, SIM, invalid lengths, timestamps, completed immutability, retry and COW lifetime");
+    qInfo("PASS: seven read-only prototype factories, inaccessible constructors, independent writable attempts and fresh retry configuration");
 }

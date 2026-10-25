@@ -113,9 +113,9 @@ private:
     }
 
     // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定。
-    [[nodiscard]] std::shared_ptr<HfnlCollector> makeAcqCollector(int accumSec, DAQContext context) override
+    [[nodiscard]] std::shared_ptr<const HfnlCollector> makeAcqCollector(int accumSec, DAQContext context) override
     {
-        return std::make_shared<HfnlCollector>(accumSec, std::move(context));
+        return HfnlCollector::createPrototype(accumSec, std::move(context));
     }
 
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽

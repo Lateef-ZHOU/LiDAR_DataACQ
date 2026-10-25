@@ -8,7 +8,19 @@
 #include <QJsonObject>
 #include <algorithm>
 #include <cstdio>
+#include <memory>
+#include <utility>
 #include <vector>
+
+// 历史头仍可比较；当前入口先建轻量原型，计时仅包含 makeSelf 的运行实例构造。
+template<class C, class... Args>
+auto prototypeForBenchmark(Args &&...args)
+{
+    if constexpr (requires { C::createPrototype(std::forward<Args>(args)...); })
+        return C::createPrototype(std::forward<Args>(args)...);
+    else
+        return std::make_shared<const C>(std::forward<Args>(args)...);
+}
 
 template<class C>
 QList<QByteArray> packetsFor(const C &, const QList<QByteArray> &packets) { return packets; }
@@ -62,7 +74,7 @@ QJsonObject lidarQ(const char *name)
         qToBigEndian(static_cast<quint16>(index), packet.data() + 6);
         packets.append(std::move(packet));
     }
-    return measure(name, [] { return std::make_shared<LidarQCollector<geo>>(); }, packets);
+    return measure(name, [proto = prototypeForBenchmark<LidarQCollector<geo>>()] { return proto->makeSelf(); }, packets);
 }
 
 int main(int argc, char **argv)
@@ -72,10 +84,10 @@ int main(int argc, char **argv)
     for (int offset = 0; offset < HfnlConfig::allSpecByte; offset += 1200)
         hfnl.append(QByteArray(std::min(1200, HfnlConfig::allSpecByte - offset), '\x37'));
     const QJsonArray result{
-        measure("HOM_CDL", [] { return std::make_shared<HfnlCollector>(1); }, hfnl),
+        measure("HOM_CDL", [proto = prototypeForBenchmark<HfnlCollector>(1)] { return proto->makeSelf(); }, hfnl),
         lidarQ<LidarQGeometry::Geo450x200>("LidarQ450x200"),
         lidarQ<LidarQGeometry::Geo640x128>("LidarQ640x128"),
-        measure("SIM", [] { return std::make_shared<SimCardCollector>(1); },
+        measure("SIM", [proto = prototypeForBenchmark<SimCardCollector>(1)] { return proto->makeSelf(); },
                 {QByteArray(SimCardConfig::frameBytes, '\x37')})};
     const QByteArray json = QJsonDocument(result).toJson();
     std::fwrite(json.constData(), 1, static_cast<size_t>(json.size()), stdout);

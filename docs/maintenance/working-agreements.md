@@ -21,6 +21,8 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：具体 Collector 的配置构造入口为 private，createPrototype 静态工厂返回 shared_ptr<const 自身>，原型不分配整帧数组；makeSelf() const 另造可写自身并备齐初始收集区。makeAcqCollector / makeMoveCollector / collectorFor 均交只读原型；Device 首启和重试仍调用 makeSelf，在发布给收包线程前完成数组分配与清零，完成后以 const 份额交给 onConsume 和等待器。只保留同一个具体类型，不加 Reserved/Unreserved 类型、角色标志或懒分配分支。工厂内部立即用 shared_ptr 接管 new 创建的对象，不为使用 make_shared 增加 friend、通行证类型或公开构造入口。函数体是否只读不可变配置、是否独立分配仍靠审查和验证，不能用 const 或 concept 代替证明。
+
 2026-10-25 用户定：RunAwaiter 提交前必须将该项原型移出结果账本，仅完成回调能够填入本轮结果；不能用输入原型的 settled 冒充新请求的完成状态。原型只在构造至提交之间暂存，不留到等待期；账本保留设备对应关系，未交付项为空并沿既有锁撤单，不新增启动标志或其他转发。promise_type::locked 的薄转发删除。用户确认首启 makeSelf 保留：输入 shared_ptr<const Collector> 不允许接收方写入，Device 必须另造独立可写收集区供收包线程使用；移动共享份额不改变此约束。等待器分层、成功结果复制和异常诊断不变。
 
 2026-10-25 用户定：DeviceCoro 的成员协程按值接收 LockRequest；promise 构造接管帧内请求的名单与名称，协程体不再读取这些内容，不把签名改为借用调用者请求的引用。裸句柄构造仅供内部 promise 创建返回对象。AwaiterBase 保持提交结束后才登记续体和取消铃，接受请求后的完成通知须排队至主线程、晚于 await_suspend 返回；提交期间不泵事件，不支持 begin 内同步完成。拒收返回 false；已接受请求的取消可同步交空结果。正常取消仍要求协程体收到空结果后退出，持有者不得在帧正在执行的同步回调中销毁自身。await_resume 不重复清空已摘掉或从未登记的续体。等待器合并、结果账本复制和异常诊断暂不调整，不新增状态或转发层。

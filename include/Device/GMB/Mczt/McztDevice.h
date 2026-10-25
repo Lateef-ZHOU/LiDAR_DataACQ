@@ -137,7 +137,7 @@ private:
     }
 
     // 任务的速度快照在此编码入指令；循环和重试只复用 Collector，不回读界面。
-    [[nodiscard]] std::shared_ptr<McztCollector>
+    [[nodiscard]] std::shared_ptr<const McztCollector>
     makeMoveCollector(const PanTiltModel &target, const std::chrono::milliseconds hold,
                       const GMBMoveParameters &parameters) const override
     {
@@ -147,7 +147,7 @@ private:
         const auto tilt = McztTiltMeta::position(target.tilt(), speeds->tilt);
         if (!McztVocab::withinTravel(pan, tilt)) // 与设备页直发同一道检查
             return nullptr;
-        return std::make_shared<McztCollector>(target, McztConfig::angleTol, hold,
+        return McztCollector::createPrototype(target, McztConfig::angleTol, hold,
                                               McztVocab::startOf(pan, tilt), McztVocab::stopOf(),
                                               McztConfig::expectedDurationMs);
     }

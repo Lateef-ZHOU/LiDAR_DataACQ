@@ -48,8 +48,11 @@ inline constexpr qsizetype frameBytes =
 class SimCardCollector final : public DAQCollector
 {
 public:
-    explicit SimCardCollector(const int accumSec, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)), frame_(SimCardConfig::geometry.row * SimCardConfig::geometry.col) {}
+    // 原型只持不可变请求信息；不为尚未运行的请求分配谱数组。
+    [[nodiscard]] static std::shared_ptr<const SimCardCollector> createPrototype(const int accumSec, DAQContext context = {})
+    {
+        return std::shared_ptr<const SimCardCollector>(new const SimCardCollector(accumSec, std::move(context)));
+    }
     [[nodiscard]] const QVector<double> &constFrame() const
     {
         static const QVector<double> empty;
@@ -68,10 +71,15 @@ public:
     [[nodiscard]] int timeoutMs() const override { return accumSec_ * 1000 + 2000; }
     [[nodiscard]] std::shared_ptr<SimCardCollector> makeSelf() const
     {
-        return std::make_shared<SimCardCollector>(accumSec_, context());
+        auto next = std::shared_ptr<SimCardCollector>(new SimCardCollector(accumSec_, context()));
+        next->frame_.resize(SimCardConfig::geometry.row * SimCardConfig::geometry.col);
+        return next;
     }
 
 private:
+    explicit SimCardCollector(const int accumSec, DAQContext context)
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, SimCardConfig::AccumSecMin, SimCardConfig::AccumSecMax)) {}
+
     void onFeed(const QByteArray &raw, const RxTime at) override
     {
         if (raw.size() != SimCardWire::headerBytes + SimCardConfig::frameBytes

@@ -35,7 +35,7 @@ void checkSpectrumData(const QDir &output, Check check)
     put(1, (quint64(0x1fffff) << 21) | 2); // I=-1, Q=2
     put(HfnlConfig::cdlSpecElementIndex, 0xffffffffffffffffULL); // 有效载荷为低 42 位
     put(HfnlConfig::cdlSpecElementIndex + HfnlConfig::cdlSpecElement - 1, 7);
-    auto collector = std::make_shared<HfnlCollector>(1);
+    auto collector = HfnlCollector::createPrototype(1)->makeSelf();
     hfnl(collector);
     check("unfinished HOM/CDL collector emits nothing", hom.isEmpty() && cdl.isEmpty());
     collector->feed(frame, at);
@@ -55,8 +55,8 @@ void checkSpectrumData(const QDir &output, Check check)
     QObject::connect(&hfnl, &HfnlWorker::cdlProfileReady, &hfnl,
         [&](VerticalWindProfilePtr value) { cdlProduct = std::move(value); }, Qt::QueuedConnection);
     for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
-        auto ready = std::make_shared<HfnlCollector>(1,
-            DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1});
+        auto ready = HfnlCollector::createPrototype(1,
+            DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1})->makeSelf();
         ready->feed(frame, at + std::chrono::seconds(beam));
         hfnl(ready);
     }
@@ -74,7 +74,7 @@ void checkSpectrumData(const QDir &output, Check check)
             words[i] = static_cast<quint16>(i % 65536);
             expected[i] = words[i];
         }
-        auto c = std::make_shared<LidarQCollector<geo>>();
+        auto c = LidarQCollector<geo>::createPrototype()->makeSelf();
         for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
             QByteArray packet(geo.packetSize, '\0');
             std::memcpy(packet.data(), LidarQConfig::HeaderSign, 4);
@@ -95,8 +95,8 @@ void checkSpectrumData(const QDir &output, Check check)
         QObject::connect(&worker, &Worker::profileReady, &worker,
             [&](VerticalWindProfilePtr value) { product = std::move(value); }, Qt::QueuedConnection);
         for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
-            auto ready = std::make_shared<LidarQCollector<geo>>(LidarQConfig::AccumSecDefault,
-                DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1});
+            auto ready = LidarQCollector<geo>::createPrototype(LidarQConfig::AccumSecDefault,
+                DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1})->makeSelf();
             for (int index = 1; index <= geo.packetsPerFrame(); ++index) {
                 QByteArray packet(geo.packetSize, '\0');
                 std::memcpy(packet.data(), LidarQConfig::HeaderSign, 4);
@@ -116,7 +116,7 @@ void checkSpectrumData(const QDir &output, Check check)
             SimCardWorker sim;
             QVector<double> simulated;
             QObject::connect(&sim, &SimCardWorker::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
-            auto sc = std::make_shared<SimCardCollector>(1);
+            auto sc = SimCardCollector::createPrototype(1)->makeSelf();
             sc->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(sc->buildStart().first())->requestId)
                 + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
             sim(sc);
@@ -127,8 +127,8 @@ void checkSpectrumData(const QDir &output, Check check)
             QObject::connect(&sim, &SimCardWorker::profileReady, &sim,
                 [&](VerticalWindProfilePtr value) { simProduct = std::move(value); }, Qt::QueuedConnection);
             for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
-                auto ready = std::make_shared<SimCardCollector>(1,
-                    DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1});
+                auto ready = SimCardCollector::createPrototype(1,
+                    DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1})->makeSelf();
                 ready->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(ready->buildStart().first())->requestId)
                     + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)),
                     at + std::chrono::seconds(beam));

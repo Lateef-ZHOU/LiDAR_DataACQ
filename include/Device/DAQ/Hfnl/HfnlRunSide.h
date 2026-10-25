@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <algorithm>
 #include <QByteArray>
 #include <QList>
 #include <QVector>
@@ -78,15 +77,16 @@ struct HfnlFrame
     QVector<double> cdl;
 };
 
-// 一次尝试预分配两路 double；收包线程按全帧元素位置直接解码，不保存整帧字节。
+// 只读原型不分配谱数组；makeSelf 为运行实例备齐两路 double，收包线程直接解码。
 // makeSelf 只读不可变参数与上下文，与收包写数组互不干涉。
 // 每次启动发送一份 HOM/CDL 数据后硬件停止发送；缺包使本次无法收齐，由看门狗重新发起采集。
 class HfnlCollector final : public DAQCollector
 {
 public:
-    explicit HfnlCollector(const int accumSec, DAQContext context = {})
-        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, HfnlConfig::accumMin, HfnlConfig::accumMax)),
-          frame_{QVector<double>(HfnlConfig::homSpecElement), QVector<double>(HfnlConfig::cdlSpecElement)} {}
+    [[nodiscard]] static std::shared_ptr<const HfnlCollector> createPrototype(const int accumSec, DAQContext context = {})
+    {
+        return std::shared_ptr<const HfnlCollector>(new const HfnlCollector(accumSec, std::move(context)));
+    }
 
     // 仅完整帧可读；引用随 Collector 存活，按值复制其中数组仍是隐式共享。
     [[nodiscard]] const HfnlFrame &constFrame() const
@@ -104,10 +104,13 @@ public:
     // 单次数据发送完毕后硬件自动停止；buildStop 沿用基类空表，当前没有额外的 abort 命令。
     // 单次尝试时限 = 累积时间 + 2 s 余量：到点未齐即换新斗重发（重试是 Device 内政，不出协程）。
     [[nodiscard]] int timeoutMs() const override { return (accumSec_ + 2) * 1000; }
-    // 造下一只：同参数、空收集区。只读不可变参数，与收包线程的 feed 互不干涉。
+    // 同参数、独立且已分配的初始收集区；只读取原对象的不可变配置。
     [[nodiscard]] std::shared_ptr<HfnlCollector> makeSelf() const
     {
-        return std::make_shared<HfnlCollector>(accumSec_, context());
+        auto next = std::shared_ptr<HfnlCollector>(new HfnlCollector(accumSec_, context()));
+        next->frame_.hom.resize(HfnlConfig::homSpecElement);
+        next->frame_.cdl.resize(HfnlConfig::cdlSpecElement);
+        return next;
     }
 
     [[nodiscard]] bool settled() const override { return received_ == HfnlConfig::homSpecElement + HfnlConfig::cdlSpecElement; }
@@ -125,6 +128,9 @@ public:
     // 正确值，由收包线程交给 Collector。协程恢复在跨线程队列投递之后，那时读表量到的是
     // "主线程什么时候腾出手"——而主线程正是最忙的那个（设备与图表控制都在它上面）。
 private: // NVI 可变点：派生只实现、不调用（公开的是基类那张非虚的皮 feed）
+    explicit HfnlCollector(const int accumSec, DAQContext context)
+        : DAQCollector(std::move(context)), accumSec_(std::clamp(accumSec, HfnlConfig::accumMin, HfnlConfig::accumMax)) {}
+
     void onFeed(const QByteArray &raw, const RxTime at) override
     {
         constexpr int total = HfnlConfig::homSpecElement + HfnlConfig::cdlSpecElement;

@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-25：Collector 轻量只读原型与独立运行实例（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-collector-prototypes/`。本轮在 master 工作，仅本地提交，不推送；HandleCore、固定依赖、sim-ui 和 Docker 交付不变。
+
+- 四种 DAQ 规格和三种 GMB 型号的构造入口收为 private，静态 createPrototype 返回实际 const 对象的只读份额。DAQ 构造保留空数组，makeSelf 另建可写对象后 resize 备齐并清零收集区；GMB 重置内嵌观测。makeAcqCollector / makeMoveCollector 返回值收紧为 const，首启仍通过 makeSelf，完成仍以 const 交付，不增角色状态或类型。
+- 静态源码核查 **38/38** 通过（source-audit.json）：原型构造/工厂不分配谱数组、makeSelf 只在新对象上分配、收集字段未增减；解析、完成判据、协议命令及时间规则保持。DeviceBase、DeviceCoro、DAQCollector、三个任务协程和 HandleCore 依赖声明逐字未改；RunBase 仅改说明。这里是源码依据，不冒充内存采样；未完成 constFrame 返回空不是容量证明。
+- collector-data /W4 /WX 构建与 CTest **1/1** 通过（0.02 秒）。新增七种具体类型的私有构造/工厂返回类型/const 禁止进料检查，以及云台初始观测、DAQ 原型保留、不同尝试独立数组、重试新请求号与配置保持；既有数值、无效包、乱序/换帧、完成不再写入和隐式共享保活继续通过。首次测试构建发现新增 Sqaf 检查所需 libserialport 包含未接入，补齐测试入口的可选 Serial 模块后重新配置、构建及运行通过；该失败保留于 collector-build.log，最终结果见 collector-build-final.log。
+- 生命周期专项 /W4 /WX 构建通过，CTest **5/5**（87.15 秒）：device_lifecycle 31.21 秒、task_sequences 55.38 秒、run_awaiter_null 0.09 秒、device_coro_contracts 0.22 秒、run_awaiter_reuse 0.23 秒。覆盖初启/重试、旧完成消息不停止新看门狗、取消、已完成卡在整组失败后继续消费及已完成原型复用。实际型号进料测试与受控工厂返回类型已适配。
+- 主程序 Release /W4 增量构建和 sim_surface_probe /W4 构建通过，最终日志均零编译及 MSBuild 警告。独立原型的直接造 Collector 调用改为 createPrototype → makeSelf；本轮只编译该图表原型，未运行完整在线图表套件。
+- **66/66** 生产头以 /W4 单头检查通过、零诊断；CMake 配置的 qmllint 退出 0，零 Warning/Error，三个既有 unused-imports Info 保持。新主程序离屏存活 **8 秒**，stderr SHA256 为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`，与基线一致。
+- 收包微基准仅适配工厂入口并编译，原型创建移到计时外，当前计时包含 makeSelf 的完整运行区分配；本轮未执行性能测量，不更新历史性能数字。未连接实物或执行 Linux 回归；等待器合并和异常诊断仍暂缓。
+
 ## 2026-10-25：等待器移出原型与已完成输入复用（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-awaiter-reuse/`。本轮在 master 工作，仅本地提交，不推送。

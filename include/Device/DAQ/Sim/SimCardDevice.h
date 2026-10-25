@@ -314,9 +314,9 @@ private:
         Q_EMIT truthReady(profile);
     }
 
-    [[nodiscard]] std::shared_ptr<SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
+    [[nodiscard]] std::shared_ptr<const SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
     {
-        return std::make_shared<SimCardCollector>(accumSec, std::move(context));
+        return SimCardCollector::createPrototype(accumSec, std::move(context));
     }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }

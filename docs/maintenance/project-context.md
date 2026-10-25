@@ -104,9 +104,11 @@ Device 模板层的 open(params)、start、send、stop 为 protected，仅供族
 
 2026-10-25 用户定：Device.start 将原准入条件分开报告，缺少 Collector、canEngage 不通过、已有未结束请求各记录一次设备日志并返回 false；判定顺序、状态更新和发送策略不变。未连接与占用不符仍合用一条拒绝文案，实际发送失败继续由 Handle 独自报告。日志源接口和 connectionChanged 的既定边界保持。
 
-makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区；正常返回必须交出非空、独立的新对象及初始收集区，不能返回原对象。启动与重试直接使用返回对象，不以空份额表示工厂失败；DoneFn 的空结果才表示取消/失败。const 本身仍允许读取收集区；CollectorLike 对工厂仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证非空、独立性、函数体或读区隔离。上述行为是工厂实现契约，不是 const 或 concept 自动保证。
+2026-10-25 用户定：七种具体 Collector 使用私有配置构造函数，静态 createPrototype 返回 shared_ptr<const 自身>；实际原型对象以 const 构造，DAQ 谱数组默认为空，不做 reserve/resize。makeAcqCollector、makeMoveCollector 和族级 collectorFor 均交只读份额。makeSelf() const 只读不可变配置，新建可写对象后分配并清零自己的数组：国实为 HOM/CDL 两路，国耀两规格和虚拟卡为单路；云台只有小型内嵌观测，每次重置即可。Device 在主线程首次提交和看门狗重试时调用 makeSelf，数组备齐后才发布给收包线程；完成时仍以 shared_ptr<const Collector> 交 onConsume 和等待器。不加角色标志、第二种类型或收包时懒分配，已完成结果仍可作为新请求的只读原型。
 
-2026-10-25 用户定：CollectorLike 同时检查 feed 的成员指针类型，确保其声明来自 Collector<Feed>；正常继承和单纯 using 保持可用，同名隐藏或重载拒绝接入流水线。公共 feed 仍在 onFeed 前后检查 settled，不增加完成标记。settled 为 false 包括初始和正在收集两种情况；完成后不再进料，主线程与处理线程可以持只读份额。Collector 禁止对象复制移动，生产链使用 shared_ptr；这不等于 C++ 禁止局部构造。
+makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区；正常返回必须交出非空、独立的新对象及初始收集区，不能返回原对象。启动与重试直接使用返回对象，不以空份额表示工厂失败；DoneFn 的空结果才表示取消/失败。const 本身仍允许读取收集区；CollectorLike 对工厂仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证非空、独立性、函数体或读区隔离。上述行为是工厂实现契约，不是 const 或 concept 自动保证。工厂中 new 后立即交 shared_ptr 管理，以兼容私有构造且不增加 friend 或构造钥匙类型；相较 make_shared，对象与控制块分开分配，换取原型不再占有整帧数组。
+
+2026-10-25 用户定：CollectorLike 同时检查 feed 的成员指针类型，确保其声明来自 Collector<Feed>；正常继承和单纯 using 保持可用，同名隐藏或重载拒绝接入流水线。公共 feed 仍在 onFeed 前后检查 settled，不增加完成标记。settled 为 false 包括初始和正在收集两种情况；完成后不再进料，主线程与处理线程可以持只读份额。Collector 基类禁止对象复制移动；具体型号的私有构造另行限制外部直接构造，调用方只能取得工厂返回的共享份额。
 
 看门狗仅在 timeoutMs() > 0 时启用，非正值（包括 NoWatchdogMs）均不设表。重试通过 makeSelf、CAS 替换和 buildStart 开始新尝试，不发送 buildStop；停机命令仍只在撤单路径发送。命令表是否为空不决定是否启用看门狗，不以常发流等型号特征推断该策略。
 

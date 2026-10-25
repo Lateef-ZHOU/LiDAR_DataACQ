@@ -72,9 +72,9 @@ protected:
 
 private:
     // Collector 保留本次累积秒数，begin 验锁后才发送其启动命令。
-    [[nodiscard]] std::shared_ptr<LidarQCollector<Geometry>> makeAcqCollector(int accumSec, DAQContext context) override
+    [[nodiscard]] std::shared_ptr<const LidarQCollector<Geometry>> makeAcqCollector(int accumSec, DAQContext context) override
     {
-        return std::make_shared<LidarQCollector<Geometry>>(accumSec, std::move(context));
+        return LidarQCollector<Geometry>::createPrototype(accumSec, std::move(context));
     }
 
 // 参数下发共用实现；末端同名槽负责 Qt 元对象接入。

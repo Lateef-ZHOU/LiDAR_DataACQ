@@ -1,8 +1,10 @@
-# Collector 直接解析 double 的验证
+# Collector 工厂、直接解析 double 与共享验证
 
 Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 double 数组。国实的 `HfnlFrame` 包含 `hom` / `cdl`，国耀两规格及虚拟卡各保存一份 `QVector<double>`。族基不提供统一谱读口；具体 `constFrame()` 返回 const 引用，未完成时为空。引用不能超过 Collector 寿命；需要跨队列或延长寿命时按值复制 QVector，保留隐式共享份额。完成后 feed 不再修改该帧。
 
 ## 数据与共享测试
+
+具体型号不再公开构造入口：只读请求用 `C::createPrototype(...)`，需要进料时从原型调用 `makeSelf()` 取得已分配收集区的可写实例。协议命令检查直接使用原型；不通过去除 const 或复制 Collector 来构造运行对象。
 
 在仓库根执行，CMake 路径见[维护操作](../../docs/maintenance/validation.md)：
 
@@ -14,6 +16,8 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 
 测试不连接硬件、不写采集文件，Release 使用 `/W4 /WX`。覆盖：
 
+- 七个生产类型（四种采集卡规格、三种云台）的构造访问限制、createPrototype / makeSelf 精确返回类型以及 const 对象不能 feed；同一类型不增加角色标志。
+- 原型和多个运行实例身份独立；云台重试不继承原观测，DAQ 重试完整进料后与原帧有不同存储地址，原型保持初始状态、原结果不被改写，配置和消费上下文保留。
 - 国实大端 64 位元素：有符号 21 位 I/Q 极值、平方求和、CDL 低 42 位及无效高位；独立打包输入并逐元素比对。
 - 1200 字节包内跨过 HOM/CDL 分界；包首地址故意未对齐。元素不跨包是硬件约定，半元素、空包与超过剩余容量的包整包拒收，不保存半元素或部分写入。
 - 两种国耀规格的包头、帧号替换、倒序包、非法长度与包序、主机序 quint16 加宽；包序 1 的时间戳规则不变。
@@ -24,7 +28,7 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 
 ## 收包侧微基准
 
-`collector_feed_benchmark` 仅测构造和 feed，不测拟合、网络等待或 GPU。输入预先建立，预热 10 帧，再测 200 帧；另跑一帧逐包计时，避免逐包读钟干扰整帧数据。输出 JSON 分别给出构造、整帧 feed 和单包 feed 的 p50 / p95 / p99 / max（微秒）。
+`collector_feed_benchmark` 仅测运行实例构造和 feed，不测拟合、网络等待或 GPU。原型和输入预先建立，计时从 makeSelf 开始，包含运行对象及完整数组的分配、清零；预热 10 帧，再测 200 帧。另跑一帧逐包计时，避免逐包读钟干扰整帧数据。输出 JSON 分别给出构造、整帧 feed 和单包 feed 的 p50 / p95 / p99 / max（微秒）。
 
 ```powershell
 $collectorOldPath = $env:PATH
@@ -38,7 +42,7 @@ try {
 
 同一个基准驱动可用 `-DCOLLECTOR_BASELINE_INCLUDE=<历史 include 目录>` 构建另一份 benchmark，以比较历史 Collector。这个选项只影响基准目标，不影响数据测试和主程序。2026-10-18 对照基线为 `44f09f6`，只从该提交提取 DAQCollector、HfnlRunSide、LidarQRunSide、SimCardRunSide 四个头，其余使用未变的共同依赖；历史副本与输出保存在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/collector-double/`，不参与生产编译。
 
-本机最终实测，单位微秒：
+以下为 2026-10-18 的历史实测，单位微秒，不代表本轮工厂整理后的性能测量：
 
 | 型号 | 旧整帧 feed p50 | 新整帧 feed p50 | 新单包 feed p95 |
 |---|---:|---:|---:|
@@ -54,3 +58,5 @@ try {
 2026-10-23：SIM 内部报文增加 quint64 请求号头，命令与结果共用，makeSelf 重试取新号；验证未对齐载荷解析及旧请求结果拒绝。头只属于虚拟线协议，不进入 double 数组或保存文件。
 
 2026-10-23 增补：累积时间覆盖 int 最小/最大值、零、合法值；验证三种协议的范围钳制、国实启动包不变与安全时限、SIM 秒数及重试身份、两规格国耀的 AA01 大端命令及 makeSelf 保参。
+
+2026-10-25：createPrototype 不分配整帧数组由私有构造与工厂源码核查；constFrame 对未完成对象本就返回空，不能单靠该读口证明容量为零。没有为验证新增生产容量读口、友元或角色状态。运行实例的独立性与可进料性按上述运行测试验证，取消、首启、旧完成消息和任务序列由生命周期专项覆盖。

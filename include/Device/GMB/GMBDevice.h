@@ -258,7 +258,7 @@ public:
     // 族口落地（final：管线是族级不变量，型号无权改）。本口只有"造哪只斗"这一个决定——交给官邸的
     // makeMoveCollector（它查本台行程），造完即入堆、擦到族基份额交出。
     // **皮与可变点分开**：makeMoveCollector 是型号的私有可变点（NVI），本口是族基上的公开契约，
-    // 在此把份额转成只读交出。
+    // 型号已交出只读原型；本口仅擦到族类型，不泄露可写份额。
     // **公开而非私有**：它在族基上就是公开契约，拿具体官邸引用的调用点同样有资格调——覆写降级成
     // 私有会让访问检查按静态类型把它们挡在门外。NVI 的私有是给**可变点**留的，不是给族口留的。
     // 本口不碰几何：世界角 → 位形的换算与安装标定整个在族基 gimbalOf。
@@ -343,7 +343,7 @@ private:
     // 驻留时长（调用方交的 hold，斗里有下限）、时限交给 GMBCollector。
     // 注意形参是**云台位形**不是世界朝向——换算那一步由调用方经族基 gimbalOf 做完。越出本台行程返空份额，
     // 而后 `begin` 拒收 → 等待器整批判败 → 协程报失败，是响的。
-    [[nodiscard]] virtual std::shared_ptr<CollectorT> makeMoveCollector(const PanTiltModel &target,
+    [[nodiscard]] virtual std::shared_ptr<const CollectorT> makeMoveCollector(const PanTiltModel &target,
                                                                            const std::chrono::milliseconds hold,
                                                                            const GMBMoveParameters &parameters) const = 0;
 

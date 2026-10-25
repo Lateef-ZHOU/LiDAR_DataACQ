@@ -129,12 +129,12 @@ private:
         return MotionLimits{normalize(pan), normalize(tilt)};
     }
 
-    [[nodiscard]] std::shared_ptr<SimGimbalCollector> makeMoveCollector(
+    [[nodiscard]] std::shared_ptr<const SimGimbalCollector> makeMoveCollector(
         const PanTiltModel &target, const std::chrono::milliseconds hold, const GMBMoveParameters &) const override
     {
         if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt())) // 与预览和设备页直发同一道检查
             return nullptr;
-        return std::make_shared<SimGimbalCollector>(target, SimGimbalConfig::angleTol, hold, SimGimbalVocab::startOf(target),
+        return SimGimbalCollector::createPrototype(target, SimGimbalConfig::angleTol, hold, SimGimbalVocab::startOf(target),
                                               SimGimbalVocab::stopOf(), SimGimbalConfig::expectedDurationMs);
     }
     // [worker] 一张回报 → 实测位形。不是本线协议的字节：不回显、不喂斗。

@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- Collector 轻量原型与运行实例（2026-10-25 用户定）：七种具体 Collector 的构造入口收为 private，静态 createPrototype 返回 shared_ptr<const 自身>，DAQ 原型不分配谱数组。makeSelf 只读不可变配置，另建可写实例并在主线程备齐初始收集区；国实两路、国耀两规格及虚拟卡的数组均独立分配，云台重置内嵌观测。makeAcqCollector/makeMoveCollector 同样返回只读份额，完成仍以 const 交 onConsume 与等待器。不增角色标志或类型，不改首启、重试、CAS 与取消链；测试/独立原型调用已适配，验证见维护操作。
+
 - 等待器输入与本轮结果分离（2026-10-25 用户定）：RunAwaiter 构造时暂存原型，await_suspend 中调用 begin 前用 exchange 移出，临时份额保活到提交返回，账本只由完成回调填入本轮结果。已完成 Collector 作为原型复用时不再误判整组完成或漏撤新请求；沿用既有空项验锁撤单，不新增状态或转发。删除 promise_type::locked 查询转发，外层直接检查 held。用户确认首启 makeSelf 必须保留：输入为 shared_ptr<const Collector>，Device 按不可变配置另造独立可写收集区，不写入调用者对象；移空等待器原型槽不改变该边界。等待器合并、成功结果复制和异常诊断保持。验证见维护操作。
 
 - DeviceCoro 所有权与等待契约（2026-10-25 用户定）：成员协程按值接收 LockRequest，promise 移动接管帧内请求的设备名单和名称，不再留重复内容；裸协程句柄构造收为 private。await_resume 只移动返回结果，不重复清空续体。明确完成回调须在 await_suspend 返回后排队到主线程、不支持 begin 内同步完成；正常取消依赖协程体收到空结果后退出，不能把纪律写成语言保证。等待器分层、异常处理及取消链保持，未新增状态、锁或转发；验证见维护操作，暂缓项见待办。
