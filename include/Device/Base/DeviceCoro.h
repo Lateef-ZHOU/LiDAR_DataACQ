@@ -344,7 +344,7 @@ public:
         orders_->emplace_back(dev, std::move(proto));
     }
 
-    // 名单形（多卡任务：卡数开始时才知道；单台那支也落到这里）：同族任意型号任意台数（型号已擦到
+    // 名单形（多卡任务：卡数开始时才知道）：同族任意型号任意台数（型号已擦到
     // 族基，名单天然同质）。调用面：`co_await RunAwaiter<DAQDeviceBase>(lock, orders)`。
     RunAwaiter(std::shared_ptr<DeviceLock> lock, Orders orders)
         : AwaiterBase<Orders>(std::move(lock)), orders_(std::move(orders))
