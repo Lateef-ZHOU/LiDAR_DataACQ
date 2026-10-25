@@ -87,7 +87,7 @@ class DAQDevice : public Device<HandleT, CollectorT>, public DAQDeviceBase
 protected:
     using Base = Device<HandleT, CollectorT>;
 
-    explicit DAQDevice(QObject *parent, std::shared_ptr<DAQWorker<CollectorT>> worker)
+    explicit DAQDevice(QObject *parent, std::unique_ptr<DAQWorker<CollectorT>> worker)
         : Base(parent), sink_(std::move(worker))
     {
         static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
@@ -96,10 +96,9 @@ protected:
     }
 
 protected:
-    // 出借给官邸接线用：**递原物，不代客解引用**（铁律）——判空、`.get()`、下行转型全归使用端。
-    // 官邸那次下行转型恒真：这只 worker 就是它自己造出来交上来的。
-    // 官邸**不必再存一份**：它只在构造体里用一次（接线），存下来就是个之后没人读的成员。
-    [[nodiscard]] const std::shared_ptr<DAQWorker<CollectorT>> &worker() const noexcept
+    // 本层独占处理器；官邸只借用接线，不得转移所有权或另存处理器成员。
+    // const unique_ptr 不能复制、release 或 reset；实际接线处自行 get/解引用。
+    [[nodiscard]] const std::unique_ptr<DAQWorker<CollectorT>> &worker() const noexcept
     {
         return sink_;
     }
@@ -139,7 +138,8 @@ public:
     // 私有会按静态类型把拿具体官邸的调用点挡在门外）。
     [[nodiscard]] std::shared_ptr<const DAQCollector> collectorFor(int accumSec, DAQContext context) final
     {
-        return this->makeAcqCollector(accumSec, std::move(context)); // 具体份额隐式上行成族份额
+        // 静态工厂只造本型号轻量原型；begin 内 makeSelf 另建可写收集区。
+        return CollectorT::createPrototype(accumSec, std::move(context)); // 具体份额隐式上行成族份额
     }
 
     // 外部族请求只在此验型；拒收发生在装运行槽、发送命令之前。
@@ -225,13 +225,9 @@ private:
         }
     }
 
-    // 型号工厂：接收本次累积时间和消费上下文，结合型号固定规格生成具体 Collector。
-    // 只生成本型号只读轻量原型并写入不可变上下文；begin 内 makeSelf 备齐收集区后才发令。
-    [[nodiscard]] virtual std::shared_ptr<const CollectorT> makeAcqCollector(int accumSec, DAQContext context) = 0;
-
     // 本层预析构先等待 worker，再取消自有测试协程，最后接续父层清理。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
-    const std::shared_ptr<DAQWorker<CollectorT>> sink_;
+    const std::unique_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
 
     // 预析构停止处理线程后撤测试协程；声明最末也使其先于其它族层成员销毁。

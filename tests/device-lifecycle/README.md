@@ -1,10 +1,14 @@
 # 设备类型、完成交付与预析构验证
 
+2026-10-25 新增 CTest `daq_factory_ownership`（`--daq-ownership`）：编译期拒绝缺少静态原型入口、非静态入口、可写或错误类型返回及参数不匹配；真实四种 DAQ 规格检查族工厂的类型、上下文和独立运行实例。处理器仅接受独占移交，借出口不能转移所有权；弱观察验证设备析构后处理器只销毁一次。复用在途 worker 关闭及末端构造失败测试，验证先等待处理完成再清理，并回归主线程先消费后完成通知、测试参数快照、旧完成/新看门狗、过期尝试、整组失败与取消保留已完成帧。
+
+本轮入口：`ctest --test-dir build/device-lifecycle -C Release -R '^daq_factory_ownership$' --output-on-failure`。实际结果见维护操作。
+
 2026-10-25 新增 CTest `run_awaiter_handoffs`（`--awaiter-handoffs`）：保留具名 HeldLock 到协程末尾，核对交锁后只有设备、promise 和协程局部量持有令牌；单设备构造覆盖原型提交后释放、成功、取消、重复取消及设备/结果对应关系。两卡分步交付，测试专用计数器只统计主线程的 settled 查询：首帧回填不查询成品，全部完成后仅析构各检查一次；worker 的判齐和消费照常。另回归已完成输入复用、拒收撤单、空 Collector、迟到完成和已完成帧在整组失败/取消后保留；不为测试开放生产私有接口。单项构造无 initializer_list 复制另由源码核查确认，不将提交后引用数当作瞬时复制次数的测量。
 
 针对本轮整理可运行：`ctest --test-dir build/device-lifecycle -C Release -R '^run_awaiter_handoffs$' --output-on-failure`。该入口不运行完整设备生命周期或三个任务序列，实际执行范围见维护操作。
 
-2026-10-25 Collector 工厂边界：夹具的 makeAcqCollector / makeMoveCollector 与生产一致返回只读原型；生产 Collector 的测试进料先调用 createPrototype，再调用 makeSelf。受控云台直接交回造好的原型，不在设备工厂内提前生成运行实例；首启、重试、取消、已完成原型复用及完成消费继续走真实 Device 链。七种型号的构造/返回类型和独立收集区由 collector-data 专项覆盖。
+2026-10-25 Collector 工厂边界：夹具的 DAQ createPrototype / GMB makeMoveCollector 与生产一致返回只读原型；生产 Collector 的测试进料先调用 createPrototype，再调用 makeSelf。受控云台直接交回造好的原型，不在设备工厂内提前生成运行实例；首启、重试、取消、已完成原型复用及完成消费继续走真实 Device 链。七种型号的构造/返回类型和独立收集区由 collector-data 专项覆盖。
 
 2026-10-25 状态文案迁入 QML：锁名称用例检查实际占用和只读 holder 属性，不再调用 C++ status()。原连接通知、锁释放和任务排队收尾用例保持；界面文案由 sim-surface 的真实标签检查覆盖。各轮执行范围见维护操作。
 

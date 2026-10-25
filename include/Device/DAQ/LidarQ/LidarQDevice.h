@@ -32,14 +32,14 @@ public:
     }
 
     template <typename Worker>
-    LidarQDevice(std::shared_ptr<Worker> worker, QObject *parent)
-        : Base(parent, worker)
+    LidarQDevice(std::unique_ptr<Worker> worker, QObject *parent)
+        : Base(parent, std::move(worker))
     {
         static_assert(DeviceLifecycleLayer<LidarQDevice, decltype(&LidarQDevice::PreDestruction)>);
         this->setObjectName(QStringLiteral("LidarQ%1").arg(geo_.row)); // ASCII 标识（LidarQ450 / LidarQ640）：落盘会话目录名用
 
         // worker 信号先排队进入本设备的 GUI 线程；QML 仅在这里接收。
-        auto &w = *worker;
+        auto &w = static_cast<Worker &>(*this->worker()); // 所有权已交族层，此处只借用接线。
         QObject::connect(&w, &Worker::specReady, this, &LidarQDevice::specReady);
         QObject::connect(&w, &Worker::wsReady, this, &LidarQDevice::wsReady);
         QObject::connect(&w, &Worker::cnrReady, this, &LidarQDevice::cnrReady);
@@ -69,13 +69,6 @@ protected:
     virtual void wsReady(const QVector<double> &values) = 0;
     virtual void cnrReady(const QVector<double> &values) = 0;
     virtual void profileReady(VerticalWindProfilePtr profile) = 0;
-
-private:
-    // Collector 保留本次累积秒数，begin 验锁后才发送其启动命令。
-    [[nodiscard]] std::shared_ptr<const LidarQCollector<Geometry>> makeAcqCollector(int accumSec, DAQContext context) override
-    {
-        return LidarQCollector<Geometry>::createPrototype(accumSec, std::move(context));
-    }
 
 // 参数下发共用实现；末端同名槽负责 Qt 元对象接入。
 public:
@@ -113,7 +106,7 @@ class LidarQ450x200Device final
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
     explicit LidarQ450x200Device(QObject *parent)
-        : Base(std::make_shared<LidarQ450x200Worker>(), parent)
+        : Base(std::make_unique<LidarQ450x200Worker>(), parent)
     {
         QObject::connect(this, &LidarQ450x200Device::onConsume, this->worker().get(),
                          &DAQWorker<LidarQ450x200Collector>::operator(), Qt::QueuedConnection);
@@ -157,7 +150,7 @@ class LidarQ640x128Device final
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
     explicit LidarQ640x128Device(QObject *parent)
-        : Base(std::make_shared<LidarQ640x128Worker>(), parent)
+        : Base(std::make_unique<LidarQ640x128Worker>(), parent)
     {
         QObject::connect(this, &LidarQ640x128Device::onConsume, this->worker().get(),
                          &DAQWorker<LidarQ640x128Collector>::operator(), Qt::QueuedConnection);

@@ -70,7 +70,7 @@ public:
 
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_shared<SimCardWorker>())
+        : DAQDevice(parent, std::make_unique<SimCardWorker>())
     {
         connect(this, &SimCardDevice::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
@@ -314,10 +314,6 @@ private:
         Q_EMIT truthReady(profile);
     }
 
-    [[nodiscard]] std::shared_ptr<const SimCardCollector> makeAcqCollector(const int accumSec, DAQContext context) override
-    {
-        return SimCardCollector::createPrototype(accumSec, std::move(context));
-    }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
     [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
 

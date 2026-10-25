@@ -21,9 +21,11 @@
 
 ## 封装与生命周期
 
+2026-10-25 用户定：DAQ 模板层直接调用 CollectorT::createPrototype(accumSec, context)，不再要求设备型号实现虚工厂；DAQCollectorLike 在既有 feed/makeSelf 约束外，检查该调用无需实例且精确返回 shared_ptr<const C>。运行区独立性与轻量原型仍由工厂实现保证。DAQDevice 通过 unique_ptr 接管处理器，const unique_ptr 借出口仅供官邸接线，不复制或转交所有权；Qt 队列共享的是完成帧，不共享处理器。onCompleted/onConsume、stopWorker → cancelTest → 父层预析构以及构造失败的析构关停保持。绘图参数辅助接口和空原型日志维持本轮前行为。
+
 2026-10-25 用户定：RunAwaiter 的完成回调只回填本轮成功成品，allCompleted 仅检查每项非空，不重复调用 settled；该前提依赖原型在提交时移出和完成通知排队到主线程。析构仍需检查空项/settled，因为部分拒收后的账本可能含未提交原型，不能一并简化。HeldLock 的临时份额以 move 交出，单设备构造直接 emplace 账本项，不经 initializer_list 复制；不新增状态、转发层或完成计数。等待器合并、成功结果账本复制和异常诊断继续暂缓。
 
-2026-10-25 用户定：具体 Collector 的配置构造入口为 private，createPrototype 静态工厂返回 shared_ptr<const 自身>，原型不分配整帧数组；makeSelf() const 另造可写自身并备齐初始收集区。makeAcqCollector / makeMoveCollector / collectorFor 均交只读原型；Device 首启和重试仍调用 makeSelf，在发布给收包线程前完成数组分配与清零，完成后以 const 份额交给 onConsume 和等待器。只保留同一个具体类型，不加 Reserved/Unreserved 类型、角色标志或懒分配分支。工厂内部立即用 shared_ptr 接管 new 创建的对象，不为使用 make_shared 增加 friend、通行证类型或公开构造入口。函数体是否只读不可变配置、是否独立分配仍靠审查和验证，不能用 const 或 concept 代替证明。
+2026-10-25 用户定：具体 Collector 的配置构造入口为 private，createPrototype 静态工厂返回 shared_ptr<const 自身>，原型不分配整帧数组；makeSelf() const 另造可写自身并备齐初始收集区。DAQ createPrototype / GMB makeMoveCollector / collectorFor 均交只读原型；Device 首启和重试仍调用 makeSelf，在发布给收包线程前完成数组分配与清零，完成后以 const 份额交给 onConsume 和等待器。只保留同一个具体类型，不加 Reserved/Unreserved 类型、角色标志或懒分配分支。工厂内部立即用 shared_ptr 接管 new 创建的对象，不为使用 make_shared 增加 friend、通行证类型或公开构造入口。函数体是否只读不可变配置、是否独立分配仍靠审查和验证，不能用 const 或 concept 代替证明。
 
 2026-10-25 用户定：RunAwaiter 提交前必须将该项原型移出结果账本，仅完成回调能够填入本轮结果；不能用输入原型的 settled 冒充新请求的完成状态。原型只在构造至提交之间暂存，不留到等待期；账本保留设备对应关系，未交付项为空并沿既有锁撤单，不新增启动标志或其他转发。promise_type::locked 的薄转发删除。用户确认首启 makeSelf 保留：输入 shared_ptr<const Collector> 不允许接收方写入，Device 必须另造独立可写收集区供收包线程使用；移动共享份额不改变此约束。等待器分层、成功结果复制和异常诊断不变。
 
@@ -123,7 +125,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 2026-10-20 后续用户定：删除 BeamPlan/RunPlan，世界角输入由各官邸 QML 持有并触发预览重算，保持人工输入顺序，不排序。协程接收世界角，调用族基 gimbalOf/collectorFor，验完全部目标再发令。Collector 必须保留在协程请求与结果链中：等待器提交给族基 begin，模板实现验型后交 Device；完成后读取实际到达位形，再生成当次 DAQ 消费上下文。不得合并生成与提交、改为只返回 bool，或新增用途重复的 goWorld 工厂入口。QML 仅做转换预览，不生成运行 Collector。验锁只用 lockMatches 与 canEngage 两级，不为每个操作另造 canDoXXX 接口。
 
-2026-10-20 后续用户定：DAQ 的生成接口统一叫 collectorFor，与 GMB 保持一致；删除旧 acquire 名称和调用。collectorFor 只生成原型，等待器通过 begin 提交启动，保持两步分离；具体型号工厂 makeAcqCollector 的职责不变。
+2026-10-20 后续用户定：DAQ 的生成接口统一叫 collectorFor，与 GMB 保持一致；删除旧 acquire 名称和调用。collectorFor 只生成原型，等待器通过 begin 提交启动，保持两步分离。2026-10-25 后续删除设备侧虚工厂，DAQ 模板直接调用具体 Collector 的 createPrototype，型号只负责 Collector 工厂本身。
 
 2026-10-18 用户定并已实施：DAQ/GMB 的族入口 begin 负责一次类型检查，内部流水线保持具体 Collector，只有结果交回协程时上转；makeSelf 的精确返回类型由 concept 约束。DAQ 消费上下文在开采前写入 Collector，成功帧由主线程先发 onConsume 给 worker，再通知协程。普通取消/整组失败不撤回已完成帧，不能恢复任务逐卡回送消费或以当前锁是否仍有效决定旧帧是否处理。GMB 继续按回报流更新图表，不新增到位后的重复消费。细节与退出排空边界见技术说明、待办。
 

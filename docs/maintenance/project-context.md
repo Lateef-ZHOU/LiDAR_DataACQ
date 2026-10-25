@@ -66,7 +66,7 @@ Task 目录持有 TaskModule 公共任务页、三个官邸、计划输入与预
 
 Collector 既是请求载体也是结果载体：协程生成 → RunAwaiter 提交给族基 begin → GMBDevice<HandleT, CollectorT> 的 final 实现验型 → Device::start。具体型号负责 makeMoveCollector；无需重复写 begin 检查。等待器仍返回带 Collector 的结果，任务读取 measured()、经 worldOf() 换成实际世界朝向，再为各卡生成带当次朝向、sessionTime 和保存上下文的 Collector。不合并生成/提交，不添加 goWorld 工厂重载，不缩减成 bool 结果。
 
-DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统一表达“只生成 Collector”。makeAcqCollector 仍是具体型号工厂，外部通过族接口调用；任务与单卡测试均把原型交等待器，再经 begin 验型启动。生成和提交保持独立，不保留旧 acquire 兼容入口。
+DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统一表达“只生成 Collector”。模板层直接调用具体 Collector 的 createPrototype，外部通过族接口调用；任务与单卡测试均把原型交等待器，再经 begin 验型启动。生成和提交保持独立，不保留旧 acquire 兼容入口。
 
 ### DAQ 启动参数与界面边界（2026-10-23 用户定）
 
@@ -104,7 +104,7 @@ Device 模板层的 open(params)、start、send、stop 为 protected，仅供族
 
 2026-10-25 用户定：Device.start 将原准入条件分开报告，缺少 Collector、canEngage 不通过、已有未结束请求各记录一次设备日志并返回 false；判定顺序、状态更新和发送策略不变。未连接与占用不符仍合用一条拒绝文案，实际发送失败继续由 Handle 独自报告。日志源接口和 connectionChanged 的既定边界保持。
 
-2026-10-25 用户定：七种具体 Collector 使用私有配置构造函数，静态 createPrototype 返回 shared_ptr<const 自身>；实际原型对象以 const 构造，DAQ 谱数组默认为空，不做 reserve/resize。makeAcqCollector、makeMoveCollector 和族级 collectorFor 均交只读份额。makeSelf() const 只读不可变配置，新建可写对象后分配并清零自己的数组：国实为 HOM/CDL 两路，国耀两规格和虚拟卡为单路；云台只有小型内嵌观测，每次重置即可。Device 在主线程首次提交和看门狗重试时调用 makeSelf，数组备齐后才发布给收包线程；完成时仍以 shared_ptr<const Collector> 交 onConsume 和等待器。不加角色标志、第二种类型或收包时懒分配，已完成结果仍可作为新请求的只读原型。
+2026-10-25 用户定：七种具体 Collector 使用私有配置构造函数，静态 createPrototype 返回 shared_ptr<const 自身>；实际原型对象以 const 构造，DAQ 谱数组默认为空，不做 reserve/resize。DAQ createPrototype、GMB makeMoveCollector 和族级 collectorFor 均交只读份额。makeSelf() const 只读不可变配置，新建可写对象后分配并清零自己的数组：国实为 HOM/CDL 两路，国耀两规格和虚拟卡为单路；云台只有小型内嵌观测，每次重置即可。Device 在主线程首次提交和看门狗重试时调用 makeSelf，数组备齐后才发布给收包线程；完成时仍以 shared_ptr<const Collector> 交 onConsume 和等待器。不加角色标志、第二种类型或收包时懒分配，已完成结果仍可作为新请求的只读原型。
 
 makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在写入的收集区；正常返回必须交出非空、独立的新对象及初始收集区，不能返回原对象。启动与重试直接使用返回对象，不以空份额表示工厂失败；DoneFn 的空结果才表示取消/失败。const 本身仍允许读取收集区；CollectorLike 对工厂仅检查 const 对象上可调用及返回 shared_ptr<自身类型>，不能验证非空、独立性、函数体或读区隔离。上述行为是工厂实现契约，不是 const 或 concept 自动保证。工厂中 new 后立即交 shared_ptr 管理，以兼容私有构造且不增加 friend 或构造钥匙类型；相较 make_shared，对象与控制块分开分配，换取原型不再占有整帧数组。
 
@@ -115,6 +115,8 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
 收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。`Device::onStream` 为纯虚：DAQ 显式原样交回字节，GMB 解码并返回位形，其型号级 `decodeStream` 同为纯虚。
+
+2026-10-25 用户定：DAQ collectorFor 在模板层直接调用 CollectorT::createPrototype，型号设备不再实现虚工厂；DAQCollectorLike 检查该静态调用及精确的只读自身返回类型。处理器由 DAQDevice 以 const unique_ptr 独占，官邸构造时移交后只借用接线；国耀模板从已接管的处理器取得具体类型，不访问已移空的入参。处理线程和测试协程仍各自持有原有状态，停止顺序与构造失败兜底不变；不新增 QObject 所有者或处理器寿命延长机制。
 
 完成权由收包线程 CAS 摘槽确定。赢得完成权的消息自持帧，主线程调用本族 onCompleted；DAQ 发具体 onConsume 虚信号，以 worker 为接收对象显式 QueuedConnection，然后才调用等待者。取消或其他卡失败使等待者失效，不撤回这个帧；取消/重试先摘槽则旧尝试 CAS 失败、不消费。完成消息仅在 run_ 为空时停看门狗，不另存计时器所属状态；新启动即使不设看门狗，也先清理旧表。GMB 的 onCompleted 无后处理，角度已由 onStream 连续发布，到位不重复绘制。
 

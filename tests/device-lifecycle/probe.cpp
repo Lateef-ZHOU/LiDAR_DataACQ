@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QSemaphore>
 #include <QProcess>
+#include <QPointer>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <QThread>
@@ -351,8 +352,13 @@ Q_SIGNALS:
 public:
     using DAQDevice::open;
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
-        : DAQDevice(nullptr, std::make_shared<BlockingWorker>(state)), state_(std::move(state))
+        : BlockingDAQ(std::make_unique<BlockingWorker>(state), state, failConstruction) {}
+    BlockingDAQ(std::unique_ptr<DAQWorker<SimCardCollector>> processor,
+                std::shared_ptr<WorkerState> state, const bool failConstruction = false)
+        : DAQDevice(nullptr, std::move(processor)), state_(std::move(state))
     {
+        static_assert(std::same_as<decltype(worker()), const std::unique_ptr<DAQWorker<SimCardCollector>> &>);
+        static_assert(!std::is_constructible_v<std::unique_ptr<DAQWorker<SimCardCollector>>, decltype(worker())>);
         QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         QObject::connect(worker()->thread(), &QThread::finished, worker().get(),
                          [state = state_] { ++state->threadStops; }, Qt::DirectConnection);
@@ -370,9 +376,23 @@ private:
         require(state_->active == 0, "DAQ cleanup overlapped worker");
         ++state_->cleanups;
     }
-    std::shared_ptr<const SimCardCollector> makeAcqCollector(int accumSec, DAQContext context) override { return SimCardCollector::createPrototype(accumSec, std::move(context)); }
     const std::shared_ptr<WorkerState> state_;
 };
+static_assert(std::is_constructible_v<BlockingDAQ, std::unique_ptr<BlockingWorker>, std::shared_ptr<WorkerState>>);
+static_assert(!std::is_constructible_v<BlockingDAQ, std::shared_ptr<BlockingWorker>, std::shared_ptr<WorkerState>>);
+
+void workerOwnership()
+{
+    auto state = std::make_shared<WorkerState>();
+    auto processor = std::make_unique<BlockingWorker>(state);
+    QPointer<BlockingWorker> observer(processor.get()); // 仅观察，不延长寿命。
+    auto device = std::make_unique<BlockingDAQ>(std::move(processor), state);
+    require(!processor && observer && observer->thread() != QThread::currentThread(),
+            "worker ownership or thread affinity was not transferred");
+    device.reset();
+    require(observer.isNull() && state->destroyed == 1 && state->threadStops == 1 && state->cleanups == 1,
+            "borrowed worker survived device or was destroyed more than once");
+}
 
 // 独立 Handle 无 Device 包装，也必须在 stop 返回前等回调退出，并允许随后重连。
 void handleShutdown()
@@ -713,6 +733,8 @@ struct FeedGate { QSemaphore entered, proceed; };
 class RoutingCollector final : public DAQCollector
 {
 public:
+    static std::shared_ptr<const RoutingCollector> createPrototype(int accumSec, DAQContext context)
+    { return std::make_shared<const RoutingCollector>(NoWatchdogMs, std::move(context), nullptr, accumSec); }
     RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0,
                      std::shared_ptr<std::atomic_int> mainSettledChecks = {})
         : DAQCollector(std::move(context)), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)),
@@ -775,6 +797,35 @@ static_assert(CollectorLike<InheritedFeed> && CollectorLike<UsingFeed>);
 static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
 static_assert(!DAQCollectorLike<WrongFactory>);
+// 静态原型入口必须可按本族参数调用，并精确交出只读自身；makeSelf 仍单独检查。
+struct MissingPrototype : DAQCollector
+{
+    std::shared_ptr<MissingPrototype> makeSelf() const;
+};
+struct MemberPrototype : DAQCollector
+{
+    std::shared_ptr<MemberPrototype> makeSelf() const;
+    std::shared_ptr<const MemberPrototype> createPrototype(int, DAQContext);
+};
+struct MutablePrototype : DAQCollector
+{
+    std::shared_ptr<MutablePrototype> makeSelf() const;
+    static std::shared_ptr<MutablePrototype> createPrototype(int, DAQContext);
+};
+struct ForeignPrototype : DAQCollector
+{
+    std::shared_ptr<ForeignPrototype> makeSelf() const;
+    static std::shared_ptr<const DAQCollector> createPrototype(int, DAQContext);
+};
+struct WrongPrototypeArguments : DAQCollector
+{
+    std::shared_ptr<WrongPrototypeArguments> makeSelf() const;
+    static std::shared_ptr<const WrongPrototypeArguments> createPrototype();
+};
+static_assert(!DAQCollectorLike<MissingPrototype> && !DAQCollectorLike<MemberPrototype>);
+static_assert(!DAQCollectorLike<MutablePrototype> && !DAQCollectorLike<ForeignPrototype>);
+static_assert(!DAQCollectorLike<WrongPrototypeArguments>);
+static_assert(DAQCollectorLike<RoutingCollector>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
 static_assert(!std::same_as<LidarQ450x200Collector, LidarQ640x128Collector>);
@@ -811,7 +862,7 @@ class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 public:
     using DAQDevice::open;
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
-        : DAQDevice(nullptr, std::make_shared<RoutingWorker>(std::move(audit))) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
+        : DAQDevice(nullptr, std::make_unique<RoutingWorker>(std::move(audit))) { QObject::connect(this, &RoutingDAQ::onConsume, worker().get(), &DAQWorker<RoutingCollector>::operator(), Qt::QueuedConnection); }
     ~RoutingDAQ() override { PreDestruction(); }
     QString displayName() const override { return {}; }
     QString subtitle() const override { return {}; }
@@ -823,8 +874,6 @@ private:
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
         DAQDevice::PreDestruction();
     }
-    std::shared_ptr<const RoutingCollector> makeAcqCollector(int accumSec, DAQContext context) override
-    { return std::make_shared<RoutingCollector>(NoWatchdogMs, std::move(context), nullptr, accumSec); }
 };
 
 void queuedCompletionDestruction()
@@ -949,6 +998,23 @@ void sourceTypeChecks()
     int mismatches = 0;
     DeviceFixture hub;
     const auto cards = hub.cards();
+    const auto checkFactory = []<typename C>(DAQDeviceBase &device) {
+        const DAQContext context{WorldModel(10, 20), QDir("."), QStringLiteral("factory-context"), true};
+        const auto proto = std::dynamic_pointer_cast<const C>(device.collectorFor(3, context));
+        require(proto && !proto->settled(), "family factory did not return a fresh correctly typed prototype");
+        const auto &received = proto->context();
+        require(received.pose && received.pose->azimuth() == 10 && received.pose->elevation() == 20
+                && received.saveRoot == context.saveRoot && received.sessionDir == context.sessionDir && received.sync,
+                "family factory lost acquisition context");
+        const auto runtime = proto->makeSelf();
+        require(runtime && runtime.get() != proto.get() && !runtime->settled()
+                && runtime->context().sessionDir == context.sessionDir && !proto->settled(),
+                "family factory prototype could not create an independent runtime collector");
+    };
+    checkFactory.template operator()<HfnlCollector>(hub.hfnl);
+    checkFactory.template operator()<LidarQ450x200Collector>(hub.q450);
+    checkFactory.template operator()<LidarQ640x128Collector>(hub.q640);
+    checkFactory.template operator()<SimCardCollector>(hub.sim);
     // 直接连接各 Handle 的公共信号，区分入口验型拒收与后续未连接拒收。
     const auto watch = [&](auto &device) {
         auto *source = device.logSourceObject();
@@ -2127,6 +2193,21 @@ int main(int argc, char **argv)
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
+    if (app.arguments().contains("--daq-ownership"))
+    {
+        workerOwnership();
+        workerShutdown();
+        workerConstructionFailure();
+        sourceTypeChecks();
+        acquisitionStartAndSaveSnapshot();
+        queuedCompletionDestruction();
+        oldCompletionWatchdog(true, false);
+        staleAttemptDoesNotConsume();
+        partialGroupCompletion(1);
+        partialGroupCompletion(2);
+        qInfo("PASS: DAQ static factories, exclusive worker ownership, shutdown, consumption and cancellation");
+        return 0;
+    }
     if (app.arguments().contains("--awaiter-handoffs"))
     {
         awaiterHandoffs();
@@ -2222,6 +2303,7 @@ int main(int argc, char **argv)
     repeatedConnect();
     workerShutdown();
     workerConstructionFailure();
+    workerOwnership();
     liveDevices();
     retiringBorrowedDevice();
     queuedCompletionDestruction();

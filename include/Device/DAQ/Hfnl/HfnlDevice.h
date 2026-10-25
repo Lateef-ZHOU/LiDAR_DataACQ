@@ -20,7 +20,7 @@
 // HfnlDevice — 国实采集卡设备子类：子夹最高长官。**本类做三件事**：
 //   ① worker 在构造期交给族层 `DAQDevice` 持有、跑在它的线程上；本类将信号
 //      转到 GUI 线程，供页面创建的图表订阅，业务计算不依赖页面存在；
-//   ② 实现 `makeAcqCollector`：族口 `collectorFor(sec, context)` 将累积时间与消费上下文写入收集器。
+//   ② 族口 `collectorFor(sec, context)` 直接调用本型号 Collector 的静态原型工厂。
 //      当前国实启动命令尚未编码累积时间，暂用于计算看门狗时限；
 //   ③ 型号配置按值交给自己的 QML 官邸；页面、分区和图窗由 QML 创建。
 //      可编辑设置归 QML，测试协程住 DAQDevice，本类提供启动槽。
@@ -51,7 +51,7 @@ public:
 
     // 图表规格从 HfnlConfig 取得，QML 据此装配；绘图器不认识设备型号。
     explicit HfnlDevice(QObject *parent)
-        : DAQDevice(parent, std::make_shared<HfnlWorker>())
+        : DAQDevice(parent, std::make_unique<HfnlWorker>())
     {
         connect(this, &HfnlDevice::onConsume, worker().get(), &DAQWorker<HfnlCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("Hfnl")); // ASCII 标识：落盘会话目录名用
@@ -110,12 +110,6 @@ private:
     {
         static_assert(FinalDevice<HfnlDevice, decltype(&HfnlDevice::PreDestruction)>);
         DAQDevice::PreDestruction();
-    }
-
-    // 采集卡族口之一（NVI 可变点）：照累积时间造一只斗。累积时间由调用方给定。
-    [[nodiscard]] std::shared_ptr<const HfnlCollector> makeAcqCollector(int accumSec, DAQContext context) override
-    {
-        return HfnlCollector::createPrototype(accumSec, std::move(context));
     }
 
 // **动作对 QML 公开**：那两份 .qml 直接按名调这些槽

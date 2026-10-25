@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-10-25：DAQ 静态工厂与处理器独占所有权（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-daq-factory-ownership/`。本轮在 master 工作，仅本地提交，不推送。
+
+- DAQ 模板的 collectorFor 直接调用 CollectorT::createPrototype，删除三个型号实现与测试夹具中的 makeAcqCollector 虚转发。DAQCollectorLike 补静态原型入口和 shared_ptr<const C> 精确返回类型约束；原 feed 来源与 makeSelf 约束保留。
+- DAQDevice 通过 const unique_ptr 独占处理器，官邸以 make_unique 创建并移交，worker 借出口不能复制或转移所有权。国耀模板在交出入参后从已接管对象借用具体处理器接线。未新增成员、转发层、QObject 所有者或共享寿命机制；处理器公开虚析构保留。
+- 生命周期专项 /W4 /WX 增量构建通过，新增 CTest **daq_factory_ownership 1/1 通过，0.20 秒**。编译期覆盖缺少工厂、非静态工厂、可写/错误类型返回、参数不匹配与共享处理器移交拒绝；运行覆盖四种 DAQ 规格的原型类型/上下文/独立实例、独占移交后的弱观察失效、处理器只析构一次、在途处理先结束再清理、末端构造失败兜底。既有真实 Device/Handle/onConsume 链继续验证测试参数快照、主线程先消费后通知、旧完成不停止新看门狗、过期尝试不消费，以及整组失败/取消保留已完成帧。证据见 probe-build.log、daq-test.log 和 daq-test-details.log。
+- 主程序 Release /W4 增量构建通过，主程序与专项均零编译及 MSBuild 警告。专项重配置保留已有 Qt6TaskTree 缺包和 GuiPrivate 版本绑定提示，未关闭提示。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致。
+- source-audit.json **20/20**：DAQDevice 的非注释差异仅工厂调用、虚接口删除与处理器指针类型；消费、关闭、取消、线程及成员次序保持。DeviceBase、DeviceCoro、RunBase、处理算法、Collector 实现、保存、任务族/三个协程和 HandleCore 依赖声明未改；源码及测试中旧虚工厂引用清零。绘图辅助接口与空原型诊断按用户要求暂缓。
+- 本轮未运行完整设备生命周期/三任务序列、单头编译、qmllint、在线图表、Linux 或实物回归；未修改 sim-ui、Docker 交付及 HandleCore。
+
 ## 2026-10-25：等待器完成汇总与份额交接（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-25-awaiter-handoffs/`。本轮在 master 工作，仅本地提交，不推送。

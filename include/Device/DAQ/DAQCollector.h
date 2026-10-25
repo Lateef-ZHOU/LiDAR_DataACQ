@@ -1,5 +1,7 @@
 #pragma once
 #include <chrono>
+#include <concepts>
+#include <memory>
 #include <QDir>
 #include <QMetaType>
 #include <optional>
@@ -45,6 +47,9 @@ private:
     const DAQContext context_;
 };
 
-// 具体类型须属于本族、沿用 Collector 的 feed，且工厂精确返回自身类型。
+// 具体类型须属于本族、沿用 feed；静态工厂交只读自身，makeSelf 交可写自身。
 template <typename C>
-concept DAQCollectorLike = std::derived_from<C, DAQCollector> && CollectorLike<C>;
+concept DAQCollectorLike = std::derived_from<C, DAQCollector> && CollectorLike<C>
+    && requires(int accumSec, DAQContext context) {
+        { C::createPrototype(accumSec, std::move(context)) } -> std::same_as<std::shared_ptr<const C>>;
+    };
