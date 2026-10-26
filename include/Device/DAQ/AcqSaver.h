@@ -1,6 +1,8 @@
 #pragma once
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <thread>
@@ -9,51 +11,52 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QIODevice>
 #include <QString>
 #include <QTextStream>
 #include <QVector>
 
 #include "Algorithm/Wind/RadialWind.h"  // RadialWind::Result（一帧的 ws/cnr 两列——落盘直接收它，不另立平行类型）
 #include "Algorithm/Wind/VerticalWindProfile.h"
+#include "Device/Base/RxTime.h"
 
 // ============================================================
 // AcqSaver.h — **采集卡族共同语言**里的落盘：三类与型号无关的产物各一条例程 + 路径格式化。
-// 住族层 Device/DAQ/ 而不进任一型号夹：两张卡都用它。
+// 位于 Device/DAQ/ 公共层，由各型号处理器共用。
 //
 // 进本文件的判据是"数数族里第二个成员用不用它"：
 //   · saveSpec        —— double 列表 + 通道 tag；直接写小端 binary64 无头文件；
 //   · saveWindProfile —— 收 VerticalWindProfilePtr + sessionDir + tag，反演产物是族级算法的产物；
 //   · saveRadialWind  —— 收**通道名单**（每路一份 tag + ws/cnr），JSON 键由 tag 现拼。真正的型号
 //                        知识只有**通道名**，而通道名是调用点给的参数：国实卡两路（CDL/HOM），
-//                        国耀卡一路（CDL）。型号夹里没有落盘代码。
+//                        国耀卡一路（CDL）、虚拟卡一路（SIM）。型号夹里没有落盘代码。
 //
 // **不存原始帧**（用户权衡后的取舍）：原始字节与谱是同一份信息的两个阶段——原始帧要解包 + 运算
 // 一次才成谱，留后者即可。代价是**不能从原始字节重算谱**（抽谱若有 bug 无从回溯）。
 //
 // 形制：public save* 是入口（起 detached 线程，立即返回）；private doSave* 是真正在线程里跑
 // 的 IO 体。数据份额按值进线程（谱/径向风为 QVector 隐式共享，风廓线为只读整帧 shared_ptr），与来源完全解耦
-// ——来源可在入口返回后即亡。低帧率 LiDAR 下起线程开销可忽略，换来 worker 永不卡在磁盘 IO
-// 上；代价是 detached 线程不 join，进程退出时若仍在写可能截断。
+// ——来源可在入口返回后即亡，实际磁盘 IO 不占用计算 worker。
+// detached 线程不 join，进程退出时若仍在写可能截断。
 //
 // **本层只管 IO**：
 //   ① **根目录是目录对象（QDir），底下几级名字是算好的串**。root 由界面的「选文件夹」对话框经持值方
 //      一路递下来，全程是 QDir——字符串只保证自己是字符串，不保证是路径（用户定）；往下拼路径一律
 //      `QDir::filePath`，不手写分隔符。名字的两半来自两个不同的东西：sessionDir 是 run 级的（编排层
-//      算好经 Collector 上下文递下），fileStem / timeStem / dateText 是帧级的（worker 从斗的 frameTime 现算）。格式串
-//      只有一份，住本类的四个静态口 sessionDir / fileStem / timeStem / dateText。
+//      算好经 Collector 上下文递下），fileStem / timeStem 由 worker 按帧时刻生成；风廓线的 Date
+//      在保存时取整帧自带时刻。日历时间与格式转换均归本类。
 //   ② **存不存由调用方判**（saveRoot 空 = 不落盘，worker 判）：本层"被调用即落盘"。
 // ============================================================
 class AcqSaver
 {
 public:
-    // ── 路径与日期格式化（四个格式串的唯一住处）────────────
+    // ── 会话目录及帧级文件名、时间字段格式化 ────────────
     // 分成两组不是随意切的：sessionDir 只吃 **run 级**参数（一轮采集共用一个目录），
     // 另两个只吃 **帧级**产物（一帧一个文件名）。sessionDir 由编排层算好经 Collector 上下文递下，
     // 另两个由 worker 从斗的 frameTime 现算，本层不必认识会话或斗。
     [[nodiscard]] static QString sessionDir(const QDateTime &sessionTime, const QString &tag);
     [[nodiscard]] static QString fileStem(RxTime frameTime);
     [[nodiscard]] static QString timeStem(RxTime frameTime);
-    [[nodiscard]] static QString dateText(const QDateTime &t); // 风廓线文件里的 "Date" 字段（秒级）
 
     // 一路通道的径向风产物：通道名 + 该路的 ws/cnr 两列。data 直接复用 RadialWind::Result
     // ——它恰是这两列，另立一个平行结构只会多一个要同步的类型。
@@ -68,10 +71,11 @@ public:
     // root = 落盘根目录（调用方给；三类产物各在 root 下的 Rawspec / Radialwind / Windprofile）。
     static void saveSpec(QDir root, QString sessionDir, QString fileStem,
                          QVector<double> spec, QString tag);
+    // 调用方仅提交非空帧；线程独立持有只读份额，Date 取帧的到料时刻。
     static void saveWindProfile(VerticalWindProfilePtr result, QDir root, QString sessionDir,
                                 QString tag);
     static void saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
-                               const QVector<RadialChannel> channels);
+                               QVector<RadialChannel> channels);
 
 private:
     [[nodiscard]] static QDateTime calendarTime(const RxTime at)
@@ -91,7 +95,7 @@ private:
 // ============================================================
 
 
-// ── 路径与日期格式化：四个格式串的唯一住处 ──────
+// ── 会话目录及帧级时间格式化 ──────
 inline QString AcqSaver::sessionDir(const QDateTime &sessionTime, const QString &tag)
 {
     return sessionTime.toString("yyyyMMdd_HHmmss") + "_" + tag;
@@ -103,10 +107,6 @@ inline QString AcqSaver::fileStem(RxTime frameTime)
 inline QString AcqSaver::timeStem(RxTime frameTime)
 {
     return calendarTime(frameTime).toString("yyyy-MM-dd HH:mm:ss.zzz");
-}
-inline QString AcqSaver::dateText(const QDateTime &t)
-{
-    return t.toString("yyyy-MM-dd HH:mm:ss");
 }
 
 // ── 入口：起线程即返回（存不存归调用方判）──────
@@ -166,12 +166,12 @@ inline void AcqSaver::doSaveSpec(QDir root, QString sessionDir, QString fileStem
         qWarning().noquote() << "Cannot flush spectrum file:" << path << f.errorString();
 }
 
-// 一帧一份径向风：各路通道按值拷进线程（QVector 与其中的 QVector<double> 皆 COW，递计数）。
+// 一帧一份径向风：入口按值接收共享份额，再移交线程；写入端始终只读。
 inline void AcqSaver::saveRadialWind(QDir root, QString sessionDir, QString fileStem, QString timeStem,
-                                     const QVector<RadialChannel> channels)
+                                     QVector<RadialChannel> channels)
 {
     std::thread(&AcqSaver::doSaveRadialWind, std::move(root), std::move(sessionDir), std::move(fileStem),
-                std::move(timeStem), channels)
+                std::move(timeStem), std::move(channels))
         .detach();
 }
 
@@ -183,10 +183,16 @@ inline void AcqSaver::doSaveRadialWind(QDir root, QString sessionDir, QString fi
                                       const QVector<RadialChannel> channels)
 {
     const QDir dir(root.filePath("Radialwind/" + sessionDir));
-    dir.mkpath(QStringLiteral("."));
-    QFile f(dir.filePath(fileStem + ".txt"));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+    const QString path = dir.filePath(fileStem + ".txt");
+    if (!dir.mkpath(QStringLiteral("."))) {
+        qWarning().noquote() << "Cannot create radial wind directory:" << dir.path();
         return;
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qWarning().noquote() << "Cannot open radial wind file:" << path << f.errorString();
+        return;
+    }
     QTextStream ts(&f);
     const auto writeArray = [&](const QVector<double> &vec) {
         ts << "[";
@@ -207,6 +213,13 @@ inline void AcqSaver::doSaveRadialWind(QDir root, QString sessionDir, QString fi
     }
     ts << "  \"date\":\"" << timeStem << "\"\n";
     ts << "}\n";
+    ts.flush();
+    if (ts.status() != QTextStream::Ok) {
+        qWarning().noquote() << "Cannot write radial wind file:" << path << f.errorString();
+        return;
+    }
+    if (!f.flush())
+        qWarning().noquote() << "Cannot flush radial wind file:" << path << f.errorString();
 }
 
 // [独立线程] 风廓线快照 → <root>/Windprofile/<tag>_<sessionDir>.txt（一轮一份，分通道）。
@@ -214,10 +227,16 @@ inline void AcqSaver::doSaveWindProfile(const VerticalWindProfilePtr result, QDi
                                         QString tag)
 {
     const QDir dir(root.filePath(QStringLiteral("Windprofile")));
-    dir.mkpath(QStringLiteral("."));
-    QFile file(dir.filePath(tag + "_" + sessionDir + ".txt"));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    const QString path = dir.filePath(tag + "_" + sessionDir + ".txt");
+    if (!dir.mkpath(QStringLiteral("."))) {
+        qWarning().noquote() << "Cannot create wind profile directory:" << dir.path();
         return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qWarning().noquote() << "Cannot open wind profile file:" << path << file.errorString();
+        return;
+    }
     QTextStream ts(&file);
     auto writeArray = [&](auto valueAt)
     {
@@ -255,5 +274,12 @@ inline void AcqSaver::doSaveWindProfile(const VerticalWindProfilePtr result, QDi
     ts << "\"High\":";
     writeArray([&](std::size_t i) { return result->heightAt(i); });
     ts << ",\n";
-    ts << "\"Date\":\"" << dateText(calendarTime(result->at)) << "\"\n}\n";
+    ts << "\"Date\":\"" << calendarTime(result->at).toString("yyyy-MM-dd HH:mm:ss") << "\"\n}\n";
+    ts.flush();
+    if (ts.status() != QTextStream::Ok) {
+        qWarning().noquote() << "Cannot write wind profile file:" << path << file.errorString();
+        return;
+    }
+    if (!file.flush())
+        qWarning().noquote() << "Cannot flush wind profile file:" << path << file.errorString();
 }

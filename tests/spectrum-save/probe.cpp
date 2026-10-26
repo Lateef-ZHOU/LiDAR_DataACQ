@@ -1,9 +1,12 @@
 #include "Device/DAQ/AcqSaver.h"
 #include <QtCore/private/qabstractfileengine_p.h>
 #include <QCoreApplication>
+#include <QDate>
+#include <QFileInfo>
 #include <QMutex>
 #include <QSemaphore>
 #include <QTemporaryDir>
+#include <QTime>
 #include <QtEndian>
 #include <QtTest/QTest>
 #include <algorithm>
@@ -44,7 +47,7 @@ QByteArray readFile(const QString &path)
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray{};
 }
 
-enum class Mode { Block, MkdirFail, OpenFail, ShortWrite, ZeroWrite, WriteFail, FlushFail };
+enum class Mode { Block, MkdirFail, OpenFail, ShortWrite, ZeroWrite, WriteFail, FlushFail, FinalFlushFail };
 struct IOState
 {
     const Mode mode;
@@ -54,6 +57,7 @@ struct IOState
     QSemaphore entered, release;
     QByteArray written;
     bool samePointer = false;
+    int writes = 0, flushesWithData = 0;
     explicit IOState(Mode value) : mode(value) {}
 };
 class Engine final : public QAbstractFileEngine
@@ -63,7 +67,7 @@ public:
     { ++state_->engines; }
     ~Engine() override
     {
-        if (path_.endsWith(".bin")) state_->finished = true;
+        if (path_.endsWith(".bin") || path_.endsWith(".txt")) state_->finished = true;
         --state_->engines;
     }
     bool mkdir(const QString &, bool, std::optional<QFile::Permissions>) const override
@@ -76,15 +80,19 @@ public:
     bool close() override { return true; }
     bool flush() override
     {
-        if (state_->mode == Mode::FlushFail && !state_->written.isEmpty()) {
-            setError(QFile::WriteError, "injected flush failure"); return false;
+        if (!state_->written.isEmpty()) {
+            ++state_->flushesWithData;
+            if (state_->mode == Mode::FlushFail
+                || (state_->mode == Mode::FinalFlushFail && state_->flushesWithData >= 2)) {
+                setError(QFile::WriteError, "injected flush failure"); return false;
+            }
         }
         return true;
     }
     qint64 write(const char *data, qint64 len) override
     {
         state_->samePointer = data == state_->expectedData;
-        if (state_->mode == Mode::Block) {
+        if (++state_->writes == 1 && state_->mode == Mode::Block) {
             state_->entered.release();
             state_->release.acquire();
         }
@@ -101,7 +109,7 @@ public:
     qint64 size() const override { return state_->written.size(); }
     QString fileName(FileName) const override { return path_; }
     FileFlags fileFlags(FileFlags flags) const override
-    { return (ExistsFlag | (path_.endsWith(".bin") ? FileType : DirectoryType)) & flags; }
+    { return (ExistsFlag | ((path_.endsWith(".bin") || path_.endsWith(".txt")) ? FileType : DirectoryType)) & flags; }
 private:
     const QString path_;
     const std::shared_ptr<IOState> state_;
@@ -175,6 +183,102 @@ void fault(const QString &prefix, Mode mode, const QString &message)
     }
     require(finished, qPrintable("missing error or engine cleanup: " + message));
 }
+
+QVector<AcqSaver::RadialChannel> radialChannels()
+{
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    return {{"CDL", {{1.25, missing, -2.0}, {-0.5, 2.0, missing}}},
+            {"HOM", {{3.5}, {-4.25}}}};
+}
+VerticalWindProfilePtr windProfile()
+{
+    const QDateTime at(QDate(2026, 10, 26), QTime(12, 34, 56, 789));
+    return std::make_shared<const VerticalWindProfileUnit>(VerticalWindProfileUnit{
+        RxTime{std::chrono::milliseconds(at.toMSecsSinceEpoch())}, 100.0, 50.0,
+        {LinAlg::Vec3(3.0, -4.0, 1.0), LinAlg::Vec3::Empty()}});
+}
+const QByteArray radialExpected =
+    "{\n  \"Vrcdl\":[1.250000,NaN,-2.000000],\n  \"CNRcdl\":[-0.500000,2.000000,NaN],\n"
+    "  \"Vrhom\":[3.500000],\n  \"CNRhom\":[-4.250000],\n  \"date\":\"2026-10-26 12:34:56.789\"\n}\n";
+const QByteArray profileExpected =
+    "{\"HSpeed\":[5.0000,NaN],\n\"HDir\":[323.1301,NaN],\n\"VSpeed\":[1.0000,NaN],\n"
+    "\"High\":[100.0000,150.0000],\n\"Date\":\"2026-10-26 12:34:56\"\n}\n";
+
+QByteArray nativeText(QByteArray text)
+{
+#ifdef Q_OS_WIN
+    text.replace("\n", "\r\n");
+#endif
+    return text;
+}
+
+void realTextFiles(const QDir &root)
+{
+    const auto profile = windProfile();
+    require(AcqSaver::fileStem(profile->at) == "20261026_123456_789"
+            && AcqSaver::timeStem(profile->at) == "2026-10-26 12:34:56.789",
+            "frame timestamp formatting changed");
+    AcqSaver::saveRadialWind(root, "text", "radial", AcqSaver::timeStem(profile->at), radialChannels());
+    AcqSaver::saveWindProfile(profile, root, "text", "TEST");
+    require(QTest::qWaitFor([&] {
+        return readFile(root.filePath("Radialwind/text/radial.txt")) == nativeText(radialExpected)
+            && readFile(root.filePath("Windprofile/TEST_text.txt")) == nativeText(profileExpected);
+    }, 5000), "text fields, ordering, precision, NaN, dates or line endings changed");
+}
+
+void radialLifetime(const QString &prefix)
+{
+    auto state = std::make_shared<IOState>(Mode::Block);
+    Handler handler(prefix, state);
+    auto source = radialChannels();
+    AcqSaver::saveRadialWind(QDir(prefix), "frame", "blocked", "2026-10-26 12:34:56.789", source);
+    require(state->entered.tryAcquire(1, 5000), "radial writer did not enter engine");
+    require(!source.isDetached(), "radial writer detached shared channel array");
+    source[0].data.ws[0] = 99.0;
+    source[0].tag = "CHANGED";
+    source.clear(); source.squeeze();
+    state->release.release();
+    require(QTest::qWaitFor([&] { return state->finished && state->engines == 0; }, 5000),
+            "radial writer did not finish");
+    require(state->written == nativeText(radialExpected), "radial source mutation/release changed saved snapshot");
+}
+
+void profileLifetime(const QString &prefix)
+{
+    auto state = std::make_shared<IOState>(Mode::Block);
+    Handler handler(prefix, state);
+    auto source = windProfile();
+    const auto *const winds = source->winds.data();
+    const std::weak_ptr<const VerticalWindProfileUnit> observer(source);
+    AcqSaver::saveWindProfile(source, QDir(prefix), "frame", "TEST");
+    require(state->entered.tryAcquire(1, 5000), "profile writer did not enter engine");
+    source.reset();
+    {
+        const auto held = observer.lock();
+        require(held && held->winds.data() == winds, "profile writer did not retain original frame");
+    }
+    state->release.release();
+    require(QTest::qWaitFor([&] { return state->finished && state->engines == 0 && observer.expired(); }, 5000),
+            "profile writer did not release its frame");
+    require(state->written == nativeText(profileExpected), "profile source release changed saved snapshot");
+}
+
+void textFault(const QString &prefix, const bool profile, const Mode mode, const QString &message)
+{
+    auto state = std::make_shared<IOState>(mode);
+    Handler handler(prefix, state);
+    if (profile)
+        AcqSaver::saveWindProfile(windProfile(), QDir(prefix), "frame", "TEST");
+    else
+        AcqSaver::saveRadialWind(QDir(prefix), "frame", "fault", "2026-10-26 12:34:56.789", radialChannels());
+    const QString expectedPath = QDir(prefix).filePath(mode == Mode::MkdirFail
+        ? (profile ? "Windprofile" : "Radialwind/frame")
+        : (profile ? "Windprofile/TEST_frame.txt" : "Radialwind/frame/fault.txt"));
+    require(QTest::qWaitFor([&] { return hasMessage(message, expectedPath) && state->engines == 0; }, 5000),
+            qPrintable("missing text failure diagnostic or cleanup: " + message));
+    if (mode == Mode::FinalFlushFail)
+        require(state->flushesWithData >= 2, "final file flush failure was not exercised");
+}
 }
 
 int main(int argc, char **argv)
@@ -192,6 +296,18 @@ int main(int argc, char **argv)
     fault(root.filePath("zero"), Mode::ZeroWrite, "Incomplete spectrum write:");
     fault(root.filePath("write"), Mode::WriteFail, "Incomplete spectrum write:");
     fault(root.filePath("flush"), Mode::FlushFail, "Cannot flush spectrum file:");
+    realTextFiles(root);
+    radialLifetime(root.filePath("radial-shared"));
+    profileLifetime(root.filePath("profile-shared"));
+    for (const bool profile : {false, true}) {
+        const QString product = profile ? "wind profile" : "radial wind";
+        const QString prefix = root.filePath(profile ? "profile-fault" : "radial-fault");
+        textFault(prefix + "-mkdir", profile, Mode::MkdirFail, "Cannot create " + product + " directory:");
+        textFault(prefix + "-open", profile, Mode::OpenFail, "Cannot open " + product + " file:");
+        for (const auto mode : {Mode::ShortWrite, Mode::ZeroWrite, Mode::WriteFail, Mode::FlushFail})
+            textFault(prefix + QString::number(static_cast<int>(mode)), profile, mode, "Cannot write " + product + " file:");
+        textFault(prefix + "-final-flush", profile, Mode::FinalFlushFail, "Cannot flush " + product + " file:");
+    }
     qInstallMessageHandler(oldHandler);
-    std::puts("PASS: little-endian binary64, fractions/large values, overwrite/empty, invalid powers, shared buffer/lifetime, mkdir/open/short/zero/write/flush failures");
+    std::puts("PASS: spectrum binary64; radial/profile exact text; shared snapshots/lifetimes; mkdir/open/short/zero/write/stream-flush/file-flush failures");
 }

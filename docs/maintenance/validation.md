@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-26：AcqSaver 保存边界整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-acq-saver/`。本轮在 master 工作，仅本地提交，不推送。
+
+- 径向风与风廓线补齐建目录、打开、文本流写入及最终文件刷新检查，失败记录路径和诊断。径向风入口去掉 channels 顶层 const 并 move 交线程，写入端保持 const；删除仅内部调用一次的 dateText，原格式直接写在 Date 输出处。补齐直接依赖，纠正过期注释。source-audit.json **4/4**：生产修改仅 AcqSaver.h，功率谱写入实现保持，旧 dateText 删除，通道份额移动交接。
+- 保存专项增加真实文本逐字节比对，覆盖字段顺序、6/4 位小数、NaN、高度、毫秒/秒级日期和平台换行；屏障验证径向风共享通道数组及来源修改/释放后的快照，风廓线来源释放后仍保留同一层数组并最终释放。两种文本产物各覆盖建目录、打开、短写、零写、写入失败、文本流内部刷新失败及后续文件刷新失败，共 **14 个故障场景**；保留已有 binary64、非法功率、共享缓冲与 IO 故障回归。不增加生产测试接口。
+- 保存专项和既有风廓线专项均以 Release /W4 /WX 增量构建通过，零编译及 MSBuild 警告；保存探针首先包含 AcqSaver.h，同时验证该头自包含。CTest `spectrum_save` **1/1 通过，0.41 秒**，`wind_profile` **1/1 通过，0.05 秒**（save-build/test.log、wind-build/test.log 及对应 ctest-detail.log）。14 个故障场景包含在 spectrum_save 内，不是 14 个独立 CTest。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）；新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（smoke-result.json）。git diff --check 通过。
+- 同步技术说明、测试说明和维护停点；文件格式、路径及独立 detached 保存方式保持，不增加退出排空或保存结果管理。未运行完整设备生命周期、三任务序列、全量单头、qmllint、Linux 或实物验证；具体型号、HandleCore、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-26：DAQWorker 族约束与成员寿命整理（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-daq-worker-boundary/`。本轮在 master 工作，仅本地提交，不推送。
