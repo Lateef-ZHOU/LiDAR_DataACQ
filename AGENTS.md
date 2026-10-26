@@ -12,13 +12,17 @@
 3. 区分三种信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
+## 官邸分仓前的接口收尾（2026-10-26 用户定）
+
+后端改由各具体 QML 页通过 Qt 附加对象创建，中央工厂和 QMLDeviceHub 已删除。任务只接收 GMB/DAQ 族引用，运行参数自持并在启动时固定；AcqSaver、TaskBase、共用任务/族控件已移到 TaskCore 默认关闭的可选目标。设备页直接继承 ModulePage，通用工作台归 UICore。国耀后续一个仓库提供两种设备；本轮未建官邸仓库。完整边界见 [模块说明](modules/README.md)，验证与发布状态见 [维护操作](docs/maintenance/validation.md)。
+
 ## 当前停点：设备组合与线程内处理（2026-10-26 用户定）
 
 GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onStream/onConsume 是回调，onCompleted 已删。各 DAQ 官邸 run 内创建局部锚点和持久处理 lambda，四束环只在闭包内；DAQWorker、sink_、moveToThread 和额外线程成员已删。初始化只做一次同步交接，完成帧先提交消费再通知协程，预析构仍先停线程后清理。QML 只读事实/日志从 backend.device 获取，不增缓存；族的 objectName/parent 仍指官邸身份与页面。回调工厂可类内定义。完整契约及验证见维护说明；旧 DAQWorker/继承形制记录已被本项取代。
 
 ## 当前停点
 
-- 公共模块边界（2026-10-26 用户定）：公共源码已按 modules/Algorithm、DeviceCore、TaskCore、UICore、ChartCore 分离；TaskCore 只提供协程/等待器及 GMB/DAQ 族能力，不承载三个任务官邸。Algorithm 不依赖 Device/QML，Qt 值适配在消费侧；DAQ 不依赖绘图规格或应用保存工具；SimSpectrumGenerator 回归虚拟卡官邸。HandleCore 固定远端依赖不变，本轮其余模块先以独立本地 CMake 目标接入，尚未建外部 Git 仓库。新路径、构建和注册边界见 [modules/README.md](modules/README.md)。本轮验证见维护操作，不将旧文件路径作为现状。
+- 公共模块边界（2026-10-26 用户定）：五个公共库已独立发布，应用按远端完整提交引用。现行所有权、可选模块和页面装配以上方最新停点及 [模块说明](modules/README.md) 为准；三个任务官邸仍在应用。
 
 
 

@@ -1,11 +1,20 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
+import Lidar.TaskUI
 import Lidar.Charts
 import QtQuick.Controls
 
 // 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
-DAQModule {
+ModulePage {
     id: root
+    readonly property string kind: "device"
+    readonly property DAQDeviceBase family: internals.device
+    property var acquisitionParameters
+    property int accum: acquisitionParameters.accumDefault
+    property url saveDir: acquisitionParameters.saveDirDefault
+    property bool save: false
+    sections: [connectionSection, acquisitionSection].filter(item => item !== null)
     // 待连接表单；编辑不修改 Handle 的运行快照。
     property int networkInterfaceIndex: internals.connectionParameters.networkInterfaceDefault
     property string hostIPv4: internals.connectionParameters.hostIPv4Default
@@ -51,13 +60,13 @@ DAQModule {
             }
         }
     ]
-    connectionSection: PcapCard {
+    readonly property Section connectionSection: PcapCard {
         device: internals.device
         settings: root
         parameters: internals.connectionParameters
     }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionSection: DAQControl {
+    readonly property Section acquisitionSection: DAQControl {
         device: internals.device
         acquisition: root
         sendParameters: true
@@ -69,13 +78,12 @@ DAQModule {
     readonly property bool isLocked: internals.device.device.isLocked
     readonly property string holder: internals.device.device.holder
 
-    function enlist(task): bool { return task.addCard(internals.device, root) }
 
     QtObject {
         id: internals
         readonly property var chartParameters: device.chartParameters()
         readonly property var connectionParameters: device.connectionParameters
-        readonly property LidarQ640x128Device device: DeviceQmlFactory.lidarQ640(root)
+        readonly property LidarQ640x128Device device: root.LidarQ640x128Device
     }
     Connections {
         target: internals.device.device.logSource

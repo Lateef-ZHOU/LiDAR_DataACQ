@@ -42,11 +42,13 @@ class SqafDevice final
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(SqafDevice)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // 表单输入仅由 QML 官邸持有；连接和命令入口接收本次参数。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
 
 public:
+    static SqafDevice *qmlAttachedProperties(QObject *owner) { return new SqafDevice(owner); }
     Q_INVOKABLE QVariantMap positioningParameters() const
     {
         return {{"panMin", SqafConfig::panMin}, {"panMax", SqafConfig::panMax},
@@ -72,7 +74,7 @@ public:
     [[nodiscard]] bool hasSlipRing() const noexcept final { return false; }
 
     // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
-    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const override
     {
         return SqafVocab::withinTravel(SqafMoveMeta{.pan = pan, .tilt = tilt});
     }

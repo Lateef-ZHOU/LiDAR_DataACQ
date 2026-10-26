@@ -8,8 +8,10 @@ class SnakeTask final : public TaskBase
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(SnakeTask)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
 public:
+    static SnakeTask *qmlAttachedProperties(QObject *owner) { return new SnakeTask(owner); }
     explicit SnakeTask(QObject *parent) : TaskBase(parent) {}
     ~SnakeTask() override { cancelRun(); }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("蛇形四轴"); }

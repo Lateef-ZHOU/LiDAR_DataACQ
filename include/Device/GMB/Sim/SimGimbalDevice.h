@@ -33,8 +33,10 @@ class SimGimbalDevice final
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(SimGimbalDevice)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
 public:
+    static SimGimbalDevice *qmlAttachedProperties(QObject *owner) { return new SimGimbalDevice(owner); }
     Q_INVOKABLE QVariantMap controlParameters() const
     {
         return {{"panSpeedDefault", SimGimbalConfig::panSpeedDefault},
@@ -65,7 +67,7 @@ public:
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
 
     // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
-    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const override
     {
         return SimGimbalVocab::withinTravel(pan, tilt);
     }

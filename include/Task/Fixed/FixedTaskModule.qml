@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.TaskUI
 import QtQuick.Controls
 
 // 两套层级在末端连接：本页面独持具体任务，计划与协程分别保持本编排的实现。
@@ -23,13 +24,13 @@ TaskModule {
 
     function start(azimuths, elevation): bool {
         return internals.task.start(gimbal, pickedCards, azimuths, elevation, accum, settle, save, saveDir,
-                                    gimbal ? gimbal.moveParameters() : {})
+                                    {panSpeed: root.panSpeed, tiltSpeed: root.tiltSpeed})
     }
     function stop(): void { internals.task.stop() }
     Component.onCompleted: root.registerDevices(internals.task)
     QtObject {
         id: internals
-        readonly property FixedTask task: TaskQmlFactory.fixed(root)
+        readonly property FixedTask task: root.FixedTask
     }
     Connections {
         target: internals.task

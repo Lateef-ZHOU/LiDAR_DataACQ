@@ -1,5 +1,20 @@
 # 维护操作
 
+## 2026-10-26：官邸分仓前的创建与装配边界（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-residence-boundaries/`。本轮在 master 收尾，未创建官邸仓库，sim-ui/Docker 不变。
+
+- 中央 DeviceQmlFactory、TaskQmlFactory 和 QMLDeviceHub 删除；具体 final 后端通过自己的 Qt 附加对象按 QML 页面唯一创建，精确类型绑定和 QObject parent 所有权保留。设备页直接使用 ModulePage，公共工作台迁入 UICore；七设备/三任务常驻、等宽标签、最小宽度和日志布局保持。
+- 任务只接收 GMBDeviceBase/DAQDeviceBase 引用，取消设备页面映射；自己的运动速度、累积/停稳及保存设置启动时形成快照。预览只通过族查询安装姿态与行程，三个计划和独立协程保留。TaskCore 可选目标 DAQSaving、TaskSupport、TaskUI 默认关闭；核心/任务业务均不加载 Qt GUI/QML。虚拟卡尺寸收回自身配置，不再包含国耀协议头。国耀后续一个仓库提供两种设备。
+- Windows Qt 6.11.2：主程序 Release /W4、CMake all_qmllint 零警告（`build-final.log` / `qmllint-final.log`，只保留旧 ChartCore 的 unused-import 提示）；30 个应用及可选界面头 /W4 /WX 单头编译通过（`headers.log`）。8 秒离屏冒烟 stderr SHA256 与既有基线一致，见 `smoke-result.json`。
+- 生命周期和任务专项 **7/7**（`lifecycle-test.log`），真实 Direct3D11/QML 集成 **777/777**（`online2/results.json`）。覆盖重复附加查找不重复创建后端、类型拒收、先销毁任一设备页时撤单、唯一计划/预览/运行接线、任务参数独立于设备页、三任务编排/快照、真实采样/保存及图窗恢复。已查看任务页截图。首轮唯一失败是探针直接复制 QQmlListProperty 而非元素，已改成提取类型化列表后全量重跑；缺少 required plan 的负例保留预期 Qt 诊断。
+- Windows 独立 UICore **1/1**、TaskSupport **2/2**、TaskUI **3/3**；后者另验证不引入主程序即可装配四个参考分区和唯一计划。谱保存/风廓线专项各 **1/1**。AcqSaver 和 BeamCompassItem 与迁移前源码归一化换行后逐字一致（`migration-audit.json`）；保存路径、格式、独立线程和退出不排空未变。
+- ArchHFNL GCC / Qt 6.8.3：TaskCore 核心及 TaskSupport 独立构建、逐头编译，各 CTest **2/2**（`linux2.log`）；从公开远端新目录拉取 TaskCore，再构建可选任务业务同样 **2/2**（`linux-remote.log`）。这是无 GUI 后端验证，不宣称 Linux GPU 画质或实物硬件已验证。
+- ChartCore 一并修正原有 QML 导入根属性名及 README；未改绘图运行代码。打包脚本新增 TaskUI 导入根，windeployqt dry-run 退出 0，并找到 UI、Charts、TaskUI 和 QtQuick.Dialogs（`deploy-scan.log`），未生成交付包。
+- 用户已授权并完成三个依赖库推送：UICore `bc9f330`、ChartCore `2231827`、TaskCore `fbb085a`（包含 `5b33b3b` 功能提交及独立 CI 步骤修正）。主程序仍只本地提交；完整版本见模块说明。GitHub CI 已触发；UICore、ChartCore 的 Windows 作业通过，TaskCore Windows 及三库 Linux 作业在本轮结束记录时仍运行，未计为通过。链接： [TaskCore](https://github.com/Lateef-ZHOU/TaskCore/actions/runs/40334086608)、[UICore](https://github.com/Lateef-ZHOU/UICore/actions/runs/40333759031)、[ChartCore](https://github.com/Lateef-ZHOU/ChartCore/actions/runs/40333766172)。
+- 取消全部本地源码覆盖，主程序从 HTTPS 拉取固定版本，Release、all_qmllint、8 秒离屏冒烟均通过（`remote-configure/build/lint.log`）。TaskCore 最后一个提交仅拆分 CI 失败判定步骤，更新该固定版本后再次配置、Release 构建及冒烟通过（`remote-final-configure/build.log`）；`remote-audit.json` 确认三库本地 HEAD、origin/master 与应用拉取版本一致，无非空源码覆盖。主程序仅本地提交。
+
+
 ## 2026-10-26：族组合 Device 与线程内处理闭包（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-device-composition/`。改动跨 DeviceCore、TaskCore 与 master 应用；HandleCore、sim-ui 和 Docker 交付未改。DeviceCore `5c63ec5`、TaskCore `be32451` 已获用户授权推送，应用 master 仅本地提交；完整固定提交见模块说明。

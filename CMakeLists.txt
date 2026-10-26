@@ -56,6 +56,7 @@ set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include(cmake/HandleDependency.cmake)
+set(TASKCORE_WITH_QML ON)
 include(cmake/CoreModules.cmake)
 include(cmake/UIModules.cmake)
 
@@ -85,7 +86,7 @@ qt_add_qml_module(LiDAR_DataACQ
         # **前缀写死**：本机 Qt 6.11 的默认前缀是 "/"（文档说的是 /qt/qml），资源会落在 :/Lidar/…——而引擎默认的
         # QML 导入路径只含 :/qt/qml，于是 import Lidar 找不到、按 URL 加载也对不上。别赌默认值，钉死。
         RESOURCE_PREFIX "/qt/qml"
-        DEPENDENCIES Lidar.UI Lidar.Charts
+        DEPENDENCIES Lidar.UI Lidar.Charts Lidar.TaskUI
         IMPORT_PATH ${LIDAR_QML_IMPORT_PATHS}
         QML_FILES ${LIDAR_QML_FILES}
 )
@@ -140,8 +141,11 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         ${CMAKE_SOURCE_DIR}/include
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
-        # "未声明的标识符"。BeamCompassItem.h 住这儿。
+        # "未声明的标识符"。具体任务后端各自在自己的目录。
         ${CMAKE_SOURCE_DIR}/include/Task
+        ${CMAKE_SOURCE_DIR}/include/Task/Fixed
+        ${CMAKE_SOURCE_DIR}/include/Task/Cycle
+        ${CMAKE_SOURCE_DIR}/include/Task/Snake
         ${CMAKE_SOURCE_DIR}/include/Device
 )
 

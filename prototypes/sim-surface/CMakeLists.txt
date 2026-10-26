@@ -13,6 +13,7 @@ set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include("${REPO}/cmake/HandleDependency.cmake")
+set(TASKCORE_WITH_QML ON)
 include("${REPO}/cmake/CoreModules.cmake")
 include("${REPO}/cmake/UIModules.cmake")
 qt_standard_project_setup(REQUIRES 6.11)
@@ -24,7 +25,7 @@ foreach(view IN LISTS VIEWS)
 endforeach()
 qt_add_executable(sim_surface_probe probe.cpp ${HEADERS})
 lidar_link_ui(sim_surface_probe)
-qt_add_qml_module(sim_surface_probe URI Lidar VERSION 1.0 RESOURCE_PREFIX /qt/qml DEPENDENCIES Lidar.UI Lidar.Charts
+qt_add_qml_module(sim_surface_probe URI Lidar VERSION 1.0 RESOURCE_PREFIX /qt/qml DEPENDENCIES Lidar.UI Lidar.Charts Lidar.TaskUI
         IMPORT_PATH ${LIDAR_QML_IMPORT_PATHS} NO_CACHEGEN QML_FILES Probe.qml ProbeHfnlCharts.qml ProbeLidarQCharts.qml ProbeSimCardCharts.qml ${VIEWS})
 qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/src"
     FILES "${REPO}/src/qtquickcontrols2.conf")
@@ -37,6 +38,7 @@ target_include_directories(sim_surface_probe PRIVATE
         "${REPO}/include/Device/DAQ/LidarQ"
         "${REPO}/include/Device/DAQ/Sim"
  "${REPO}/include" "${REPO}/include/Task"
+ "${REPO}/include/Task/Fixed" "${REPO}/include/Task/Cycle" "${REPO}/include/Task/Snake"
 
 
     "${REPO}/include/Device"

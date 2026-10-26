@@ -26,12 +26,14 @@ class HfnlDevice final
     Q_OBJECT
     Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
+    QML_ATTACHED(HfnlDevice)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // ── QML 面：连接、控制与绘图区按官邸模板装配 ──
     // 型号范围与初值交给 QML；可编辑设置由 QML 官邸持有，启动时交入。
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
 
 public:
+    static HfnlDevice *qmlAttachedProperties(QObject *owner) { return new HfnlDevice(owner); }
     [[nodiscard]] QVariantMap connectionParameters() const
     {
         return PcapForm::connectionParameters(HfnlConfig::hostIPv4, HfnlConfig::hostPort,

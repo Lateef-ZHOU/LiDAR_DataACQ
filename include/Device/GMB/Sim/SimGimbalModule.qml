@@ -1,24 +1,32 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
+import Lidar.TaskUI
 import QtQuick.Controls
 
 // 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
-GMBModule {
+ModulePage {
     id: root
+    readonly property string kind: "device"
+    readonly property GMBDeviceBase family: internals.device
+    sections: [connectionSection, positioningSection, modelControlSection].filter(item => item !== null)
+    function worldHistory(begin, end) { return angles ? angles.worldHistory(begin, end) : undefined }
+    function moveParameters() { return ({}) }
     property real panSpeed: internals.controlParameters.panSpeedDefault
     property real tiltSpeed: internals.controlParameters.tiltSpeedDefault
     mainPages: [Page {
         title: qsTr("角度")
         contentItem: GimbalCharts {
+            id: angles
             device: internals.device
             configuration: internals.device.chartParameters().configuration
         }
     }]
-    connectionSection: SimGimbalConnection {
+    readonly property Section connectionSection: SimGimbalConnection {
         device: internals.device
         settings: root
     }
-    positioningSection: GimbalSection {
+    readonly property Section positioningSection: GimbalSection {
         device: internals.device
         settings: root
         panMin: internals.positioningParameters.panMin
@@ -26,7 +34,7 @@ GMBModule {
         tiltMin: internals.positioningParameters.tiltMin
         tiltMax: internals.positioningParameters.tiltMax
     }
-    modelControlSection: SimGimbalControl {
+    readonly property Section modelControlSection: SimGimbalControl {
         device: internals.device
         settings: root
         parameters: internals.controlParameters
@@ -45,22 +53,10 @@ GMBModule {
             internals.device.close()
     }
 
-    function enlist(task): bool { return task.addGimbal(internals.device, root) }
-
-    readonly property bool slipRing: internals.device.slipRing
-    function mounting() { return internals.device.mounting }
-    function withinTravel(pan, tilt): bool { return internals.device.withinTravel(pan, tilt) }
-    function offerMount(card): void { card.addGimbal(internals.device) }
-    signal mountingChanged(var mounting)
-    Connections {
-        target: internals.device
-        function onMountingChanged(mounting): void { root.mountingChanged(mounting) }
-    }
-
     QtObject {
         id: internals
         readonly property var positioningParameters: device.positioningParameters()
-        readonly property SimGimbalDevice device: DeviceQmlFactory.simGimbal(root)
+        readonly property SimGimbalDevice device: root.SimGimbalDevice
         readonly property var controlParameters: device.controlParameters()
     }
     Connections {

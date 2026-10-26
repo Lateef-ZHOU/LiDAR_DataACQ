@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QtTest/QSignalSpy>
@@ -181,13 +182,10 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("hidden log panel receives plain text", item && textOf(panel.get()).endsWith(QStringLiteral("  隐藏页 <中文消息>")));
 
     // 实际任务官邸汇总后端运行日志和 QML 设置日志，公共页只接模块信号。
-    QQmlComponent hubComponent(&engine);
-    hubComponent.setData("import QtQml; QtObject { property var devices: [] }", QUrl());
-    std::unique_ptr<QObject> emptyHub(hubComponent.create());
     QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FixedTaskModule.qml")));
     QSignalSpy creationWarnings(&engine, &QQmlEngine::warnings);
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
-        {{"deviceHub", QVariant::fromValue(emptyHub.get())}}));
+        {{"gimbals", QVariant::fromValue(QList<GMBDeviceBase *>{})}, {"cards", QVariant::fromValue(QList<DAQDeviceBase *>{})}}));
     check("task logging fixture creates every required section without QML warnings", creationWarnings.isEmpty());
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }

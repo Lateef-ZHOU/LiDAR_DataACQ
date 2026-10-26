@@ -8,9 +8,16 @@
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlListReference>
-#include "Device/DeviceQmlFactory.h"
-#include "Task/TaskQmlFactory.h"
-#include "Task/BeamCompassItem.h"
+#include "Device/GMB/Sqaf/SqafDevice.h"
+#include "Device/GMB/Mczt/McztDevice.h"
+#include "Device/GMB/Sim/SimGimbalDevice.h"
+#include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "Device/DAQ/Sim/SimCardDevice.h"
+#include "Task/Fixed/FixedTask.h"
+#include "Task/Cycle/CycleTask.h"
+#include "Task/Snake/SnakeTask.h"
+#include "BeamCompassItem.h"
 #include <QQuickWindow>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
@@ -47,7 +54,12 @@ template<class Check>
 void checkTaskSectionOrder(QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
 {
     QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Lidar/FixedTaskModule.qml"));
-    std::unique_ptr<QObject> page(component.createWithInitialProperties({{"deviceHub", settings->property("deviceHub")}}));
+    QList<GMBDeviceBase *> gimbals;
+    QList<DAQDeviceBase *> cards;
+    for (auto *device : taskModules(settings, "gimbals")) gimbals << qobject_cast<GMBDeviceBase *>(device);
+    for (auto *device : taskModules(settings, "cards")) cards << qobject_cast<DAQDeviceBase *>(device);
+    std::unique_ptr<QObject> page(component.createWithInitialProperties(
+        {{"gimbals", QVariant::fromValue(gimbals)}, {"cards", QVariant::fromValue(cards)}}));
     auto *root = qobject_cast<QQuickItem *>(page.get());
     check("real task family page instantiates with its concrete plan", root != nullptr);
     if (!root) { qWarning() << component.errors(); return; }
@@ -102,6 +114,7 @@ void checkDeviceModuleTypes(QQmlEngine &engine, Check check)
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 QtObject { required property SqafDevice backend }
 )", QUrl());
         SqafDevice correct(nullptr);
@@ -116,13 +129,14 @@ QtObject { required property SqafDevice backend }
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 QtObject {
     id: root
-    readonly property SqafDevice backend: DeviceQmlFactory.simGimbal(root)
+    readonly property SqafDevice backend: root.SimGimbalDevice
 })", QUrl());
         QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         std::unique_ptr<QObject> rejected(component.create());
-        check("wrong factory result is rejected by the production-style typed binding",
+        check("wrong attached-object result is rejected by the production-style typed binding",
               !rejected || rejected->property("backend").value<QObject *>() == nullptr);
         check("wrong concrete backend binding produces an explicit QML error",
               !warnings.isEmpty() || component.isError());
@@ -132,8 +146,8 @@ QtObject {
                              "TaskBase", "FixedTask", "CycleTask", "SnakeTask"})
     {
         QQmlComponent component(&engine);
-        component.setData(QByteArray("import Lidar\n") + type + " {}", QUrl());
-        check("backend cannot be directly instantiated outside its factory", component.isError());
+        component.setData(QByteArray("import Lidar\nimport Lidar.TaskUI\n") + type + " {}", QUrl());
+        check("backend cannot be directly instantiated with ordinary QML construction", component.isError());
     }
     {
         QQmlComponent component(&engine);
@@ -141,7 +155,8 @@ QtObject {
 import Lidar
 import Lidar.UI
 import Lidar.Charts
-Item { property list<GMBModule> gimbals: [HfnlModule {}] }
+import Lidar.TaskUI
+Item { HfnlModule { id: card }; property list<GMBDeviceBase> gimbals: [card.family] }
 )", QUrl());
         std::unique_ptr<QObject> rejected(component.isError() ? nullptr : component.create());
         const QQmlListReference list(rejected.get(), "gimbals");
@@ -153,13 +168,14 @@ Item { property list<GMBModule> gimbals: [HfnlModule {}] }
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 QtObject {
     id: root
-    readonly property FixedTask backend: TaskQmlFactory.cycle(root)
+    readonly property FixedTask backend: root.CycleTask
 })", QUrl());
         QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         std::unique_ptr<QObject> rejected(component.create());
-        check("wrong task factory result is rejected by the concrete QML property",
+        check("wrong attached task is rejected by the concrete QML property",
               (!rejected || !rejected->property("backend").value<QObject *>())
               && (!warnings.isEmpty() || component.isError()));
     }
@@ -169,8 +185,9 @@ QtObject {
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 TaskModule {
-    deviceHub: QtObject { readonly property list<QtObject> devices: [] }
+    gimbals: []; cards: []
     settingsParameters: ({accumDefault: 10, settleDefault: 2, saveDirDefault: "file:///C:/"})
 })", QUrl());
         std::unique_ptr<QObject> missing(component.isError() ? nullptr : component.create());
@@ -178,12 +195,12 @@ TaskModule {
     }
     {
         QQmlComponent component(&engine);
-        component.setData("import Lidar\nDeviceModule {}", QUrl());
+        component.setData("import Lidar.UI\nModulePage {}", QUrl());
         std::unique_ptr<QObject> empty(component.create());
         check("device family allows concrete content to be supplied later", empty
               && taskModules(empty.get(), "mainPages").isEmpty() && taskModules(empty.get(), "sections").isEmpty());
     }
-    check("task factory no longer exposes describe", TaskQmlFactory::staticMetaObject.indexOfMethod("describe(QObject*)") < 0);
+
     engine.setOutputWarningsToStandardError(outputWarnings);
 }
 
@@ -195,10 +212,11 @@ void checkAngleHistoryModules(QQmlEngine &engine, Check check)
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 Item {
     SimGimbalModule { id: first; objectName: "firstMount" }
     SimGimbalModule { id: second; objectName: "secondMount" }
-    SimCardModule { objectName: "samplingCard"; gimbals: [first, second] }
+    SimCardModule { objectName: "samplingCard"; gimbals: [first ? first.family : null, second ? second.family : null].filter(item => item !== null) }
 })", QUrl());
     std::unique_ptr<QObject> root(component.create());
     check("sampling uses actual QML device families", root != nullptr);
@@ -269,12 +287,12 @@ void checkModuleOwnership(QQmlEngine &engine, Check check)
 import Lidar
 import Lidar.UI
 import Lidar.Charts
+import Lidar.TaskUI
 Item {
     id: root
     SimGimbalModule { id: gimbal }
-    SimCardModule { id: card; gimbals: [gimbal] }
-    QtObject { id: candidates; readonly property list<QtObject> devices: [gimbal, card] }
-    FixedTaskModule { deviceHub: candidates }
+    SimCardModule { id: card; gimbals: gimbal ? [gimbal.family] : [] }
+    FixedTaskModule { gimbals: gimbal ? [gimbal.family] : []; cards: card ? [card.family] : [] }
 })", QUrl());
         std::unique_ptr<QObject> root(component.create());
         check("QML owners instantiate without a C++ device hub", root != nullptr);
@@ -289,6 +307,12 @@ Item {
               gimbal && card && task && gimbal->parent() == gimbalModule
               && card->parent() == cardModule && task->parent() == taskModule);
         if (!gimbal || !card || !task) continue;
+        check("repeated attached lookup returns the sole existing backend",
+              qmlAttachedPropertiesObject<SimGimbalDevice>(gimbalModule) == gimbal.data()
+              && qmlAttachedPropertiesObject<SimCardDevice>(cardModule) == card.data()
+              && qmlAttachedPropertiesObject<FixedTask>(taskModule) == task.data()
+              && gimbalModule->findChildren<GMBDeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1
+              && cardModule->findChildren<DAQDeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1);
         gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         card->open();
         const bool ready = QTest::qWaitFor([&] {
@@ -296,7 +320,7 @@ Item {
             auto *history = gimbalModule->findChild<AngleChartItem *>();
             return gimbal->device().isOpen() && card->device().isOpen() && history && !history->worldHistory(now, now).empty();
         });
-        check("typed QML task selection accepts its registered card", selectTaskCards(taskModule, {cardModule}));
+        check("typed QML task selection accepts its registered card", selectTaskCards(taskModule, {card.data()}));
         bool started = false;
         const bool invoked = ready && QMetaObject::invokeMethod(taskModule, "start", Q_RETURN_ARG(bool, started),
             Q_ARG(QVariant, QVariant::fromValue(QList<double>{17.0})), Q_ARG(QVariant, QVariant(60.0)));
@@ -415,13 +439,15 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("exactly one C++ device belongs to each QML module",
               device->findChildren<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1
               && modules[i]->findChildren<DeviceBase *>(QString(), Qt::FindDirectChildrenOnly).isEmpty());
-        const auto familyType = i < 3 ? "GMBModule" : "DAQModule";
-        bool hasFamily = false, hasDevice = false;
+        bool hasPage = false, hasFamily = false;
         for (auto *meta = modules[i]->metaObject(); meta; meta = meta->superClass()) {
-            hasFamily = hasFamily || QByteArray(meta->className()).startsWith(familyType);
-            hasDevice = hasDevice || QByteArray(meta->className()).startsWith("DeviceModule");
+            hasPage = hasPage || QByteArray(meta->className()).startsWith("ModulePage");
+            hasFamily = hasFamily || QByteArray(meta->className()).startsWith("GMBModule")
+                || QByteArray(meta->className()).startsWith("DAQModule");
         }
-        check("concrete QML page inherits its family and device layers", hasFamily && hasDevice);
+        check("concrete QML page uses common page without mandatory family inheritance", hasPage && !hasFamily);
+        check("page exports its backend only through its typed family reference",
+              modules[i]->property("family").value<QObject *>() == device);
         if (i >= 3)
         {
             check("DAQ backend no longer exposes editable acquisition settings or virtual range properties",
@@ -637,16 +663,16 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               modules[7 + i]->property("accum").toInt() == 10 && modules[7 + i]->property("settle").toInt() == 2
               && !modules[7 + i]->property("save").toBool()
               && modules[7 + i]->property("saveDir").toUrl() == QUrl::fromLocalFile(QDir::currentPath()));
-        int lower = 1, upper = std::numeric_limits<int>::max();
-        for (auto *card : taskModules(modules[7 + i], "cards")) {
-            const auto limits = card->property("acquisitionParameters").toMap();
-            lower = std::max(lower, limits["accumMin"].toInt());
-            upper = std::min(upper, limits["accumMax"].toInt());
-        }
-        check("empty selection still uses every registered card's accumulation intersection",
+        check("task owns its accumulation range without querying card pages",
               taskModules(modules[7 + i], "pickedCards").isEmpty()
-              && modules[7 + i]->property("accumMin").toInt() == lower
-              && modules[7 + i]->property("accumMax").toInt() == upper);
+              && modules[7 + i]->property("accumMin").toInt() == TaskBase::settingsParameters()["accumMin"].toInt()
+              && modules[7 + i]->property("accumMax").toInt() == TaskBase::settingsParameters()["accumMax"].toInt());
+        const double taskSpeed = modules[7 + i]->property("panSpeed").toDouble();
+        const QVariant deviceSpeed = modules[1]->property("panSpeed");
+        modules[1]->setProperty("panSpeed", taskSpeed + 1);
+        check("task movement settings do not follow device page edits",
+              modules[7 + i]->property("panSpeed").toDouble() == taskSpeed);
+        modules[1]->setProperty("panSpeed", deviceSpeed);
         const auto sections = taskModules(modules[7 + i], "sections");
         check("task family supplies four actual business sections", sections.size() == 4);
         const QStringList planTypes{"FixedTaskPlan", "CycleTaskPlan", "SnakeTaskPlan"};
@@ -724,8 +750,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     };
     check("family selector writes the chosen gimbal and card through actual QML controls",
           toggleDevice(QStringLiteral("虚拟云台")) && toggleDevice(QStringLiteral("虚拟采集卡"))
-          && modules[7]->property("gimbal").value<QObject *>() == modules[2]
-          && taskModules(modules[7], "pickedCards").contains(modules[6]));
+          && modules[7]->property("gimbal").value<QObject *>() == familyBackend(modules[2])
+          && taskModules(modules[7], "pickedCards").contains(familyBackend(modules[6])));
     QMetaObject::invokeMethod(plans[0], "setAzimuth", Q_ARG(int, 0), Q_ARG(double, 17.0));
     QQuickItem *saveToggle = nullptr, *savePath = nullptr;
     for (auto *item : visualItems<QQuickItem>(saves[0]))
@@ -755,12 +781,12 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("family timing editor follows restored task values", editor && editor->property("value").toInt() == before);
     }
     check("task selections and settings stay independent",
-          !taskModules(modules[8], "pickedCards").contains(modules[6])
-          && modules[8]->property("gimbal").value<QObject *>() == modules[0]
+          !taskModules(modules[8], "pickedCards").contains(familyBackend(modules[6]))
+          && modules[8]->property("gimbal").value<QObject *>() == familyBackend(modules[0])
           && anglesOf(plans[1])[0] == 0.0 && !modules[8]->property("save").toBool()
           && !modules[9]->property("save").toBool());
     auto *gimbal = modules[2]->findChild<SimGimbalDevice *>(QString(), Qt::FindDirectChildrenOnly);
-    check("QML preview receives the gimbal module, not its C++ backend", gimbal && modules[7]->property("gimbal").value<QObject *>() == modules[2]);
+    check("QML preview receives the typed family reference", gimbal && modules[7]->property("gimbal").value<QObject *>() == familyBackend(modules[2]));
     if (gimbal)
     {
         QSignalSpy refreshes(previews[0], SIGNAL(previewChanged()));
@@ -788,9 +814,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, -1.0));
     for (int index = 0; index < 3; ++index)
     {
-        modules[7]->setProperty("gimbal", QVariant::fromValue(modules[index]));
+        modules[7]->setProperty("gimbal", QVariant::fromValue(familyBackend(modules[index])));
         auto *selected = modules[7]->property("gimbal").value<QObject *>();
-        const bool expected = selected == modules[1];
+        const bool expected = selected == familyBackend(modules[1]);
         const auto preview = previewOf(0);
         check("offline task preview uses each selected model's travel rule",
               preview["reachable"].toList() == QVariantList{expected}
@@ -808,7 +834,10 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     const auto namesOf = [](QObject *module, const char *property) {
         QVariantList result;
         for (auto *device : taskModules(module, property)) {
-            if (device) result << QVariantMap{{"name", device->property("name")}, {"subtitle", device->property("subtitle")}};
+            if (device) {
+                auto *core = device->property("device").value<DeviceBase *>();
+                result << QVariantMap{{"name", core->displayName()}, {"subtitle", core->subtitle()}};
+            }
         }
         return result;
     };
@@ -998,7 +1027,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
     }
     window.setProperty("currentPage", 7);
     check("returning to task preserves page settings", anglesOf(plans[0])[0] == 17.0
-          && taskModules(modules[7], "pickedCards").contains(modules[6])
+          && taskModules(modules[7], "pickedCards").contains(familyBackend(modules[6]))
           && modules[7]->property("save").toBool());
     if (gimbal && sim)
     {
@@ -1018,8 +1047,8 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }));
         for (int i = 0; i < 3; ++i)
         {
-            modules[7 + i]->setProperty("gimbal", QVariant::fromValue(modules[2]));
-            check("typed task selection accepts the virtual card", selectTaskCards(modules[7 + i], {modules[6]}));
+            modules[7 + i]->setProperty("gimbal", QVariant::fromValue(familyBackend(modules[2])));
+            check("typed task selection accepts the virtual card", selectTaskCards(modules[7 + i], {familyBackend(modules[6])}));
             modules[7 + i]->setProperty("save", false);
             window.setProperty("currentPage", 7 + i);
             QCoreApplication::processEvents();

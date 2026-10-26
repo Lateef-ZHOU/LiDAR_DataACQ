@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Lidar.UI
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Section {

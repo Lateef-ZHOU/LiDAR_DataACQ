@@ -22,7 +22,7 @@ auto makeSimCardProcessor(Emitter *self)
         const auto &specArray = collector->constFrame();
         const QString fileStem = AcqSaver::fileStem(collector->frameTime());
         static const QString tag = QStringLiteral("SIM");
-        const LidarQGeometry &geo = SimCardConfig::geometry;
+        const auto &geo = SimCardConfig::geometry;
 
         // 1. double 谱 → 推 GUI → 落盘。发出后本数组只读（GUI 的 3D 模块直接接住这份份额）。
         Q_EMIT self->specReady(specArray);
@@ -31,7 +31,7 @@ auto makeSimCardProcessor(Emitter *self)
 
         // 2. 径向风 + CNR：与真卡同一条算法、同一组标定（合成时用的就是这两个数）。
         const auto [ws, cnr] =
-            RadialWind::Calc(specArray, geo.row, geo.col, LidarQConfig::Freq2WsSlope, geo.freq2WsIntercept());
+            RadialWind::Calc(specArray, geo.row, geo.col, SimCardConfig::freq2WsSlope, geo.freq2WsIntercept());
         Q_EMIT self->wsReady(ws);
         Q_EMIT self->cnrReady(cnr);
         if (saveRoot)

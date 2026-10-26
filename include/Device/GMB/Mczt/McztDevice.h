@@ -50,12 +50,14 @@ class McztDevice final
     Q_OBJECT
     Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
+    QML_ATTACHED(McztDevice)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // 连接与控制分区只编辑 QML 官邸；后端接收本次提交的参数。
     // 速度设置仅在 QML 官邸；命令和任务工厂显式接收本次值。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
 
 public:
+    static McztDevice *qmlAttachedProperties(QObject *owner) { return new McztDevice(owner); }
     [[nodiscard]] QVariantMap connectionParameters() const
     {
         return PcapForm::connectionParameters(McztConfig::hostIPv4, McztConfig::hostPort,
@@ -87,7 +89,7 @@ public:
     [[nodiscard]] bool hasSlipRing() const noexcept final { return true; }
 
     // 预览只查询型号判据，不造 Collector、不发令、不记录操作日志。
-    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const
+    Q_INVOKABLE bool withinTravel(const double pan, const double tilt) const override
     {
         return McztVocab::withinAngles(pan, tilt);
     }

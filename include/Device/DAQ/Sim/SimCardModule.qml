@@ -1,11 +1,20 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
+import Lidar.TaskUI
 import Lidar.Charts
 import QtQuick.Controls
 
 // 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
-DAQModule {
+ModulePage {
     id: root
+    readonly property string kind: "device"
+    readonly property DAQDeviceBase family: internals.device
+    property var acquisitionParameters
+    property int accum: acquisitionParameters.accumDefault
+    property url saveDir: acquisitionParameters.saveDirDefault
+    property bool save: false
+    sections: [connectionSection, acquisitionSection].filter(item => item !== null)
     mainPages: [
         Page {
             title: qsTr("功率谱 3D")
@@ -57,11 +66,11 @@ DAQModule {
             }
         }
     ]
-    connectionSection: SimCardField {
+    readonly property Section connectionSection: SimCardField {
         device: internals.device
     }
     acquisitionParameters: internals.device.acquisitionParameters
-    acquisitionSection: SimCardControl {
+    readonly property Section acquisitionSection: SimCardControl {
         device: internals.device
         acquisition: root
     }
@@ -72,21 +81,20 @@ DAQModule {
     readonly property bool isLocked: internals.device.device.isLocked
     readonly property string holder: internals.device.device.holder
 
-    function enlist(task): bool { return task.addCard(internals.device, root) }
 
-    required property list<GMBModule> gimbals
+    required property list<GMBDeviceBase> gimbals
     function worldHistory(gimbal, begin, end) {
-        return gimbal && root.gimbals.includes(gimbal) ? gimbal.worldHistory(begin, end) : undefined
+        return gimbal && root.gimbals.includes(gimbal.family) ? gimbal.worldHistory(begin, end) : undefined
     }
 
     Component.onCompleted: {
-        for (const gimbal of gimbals) gimbal.offerMount(internals.device)
+        for (const gimbal of gimbals) internals.device.addGimbal(gimbal)
     }
 
     QtObject {
         id: internals
         readonly property var chartParameters: device.chartParameters()
-        readonly property SimCardDevice device: DeviceQmlFactory.simCard(root)
+        readonly property SimCardDevice device: root.SimCardDevice
     }
     Connections {
         target: internals.device.device.logSource

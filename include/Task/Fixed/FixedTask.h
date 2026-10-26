@@ -7,8 +7,10 @@ class FixedTask final : public TaskBase
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(FixedTask)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
 public:
+    static FixedTask *qmlAttachedProperties(QObject *owner) { return new FixedTask(owner); }
     explicit FixedTask(QObject *parent) : TaskBase(parent) {}
     ~FixedTask() override { cancelRun(); }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("单轴采集"); }

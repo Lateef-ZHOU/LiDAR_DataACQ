@@ -40,6 +40,7 @@ class SimCardDevice final
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(SimCardDevice)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // 采集设置的型号范围与初值；可编辑值由 QML 官邸持有。
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
@@ -65,6 +66,7 @@ class SimCardDevice final
     Q_PROPERTY(double gateSpacing READ gateSpacing CONSTANT)
 
 public:
+    static SimCardDevice *qmlAttachedProperties(QObject *owner) { return new SimCardDevice({}, owner); }
     // 页面初建时复用最新帧；时间、层数组和周期通知完全相同。
     Q_INVOKABLE void publishTruth()
     {
@@ -100,7 +102,7 @@ public:
         const auto plotConfiguration = DAQChartSpecification::make(
             SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
             -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
-            static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
+            static_cast<int>(SimCardConfig::geometry.wsAbsMax()), SimCardConfig::maxCounts);
         return {{"truthConfiguration", truthConfiguration},
                  {"plotConfiguration", plotConfiguration}};
     }
@@ -274,11 +276,11 @@ private:
     // 探测器与折减的出生值：页面初值从这两口取，一份账。
     [[nodiscard]] static LidarForward::Detector defaultDetector()
     {
-        const LidarQGeometry &g = SimCardConfig::geometry;
+        const auto &g = SimCardConfig::geometry;
         return {.rows = g.row,
                 .cols = g.col,
                 .gateSpacingM = SimCardConfig::gateSpacingM,
-                .freq2WsSlope = LidarQConfig::Freq2WsSlope,
+                .freq2WsSlope = SimCardConfig::freq2WsSlope,
                 .freq2WsIntercept = g.freq2WsIntercept(),
                 .cnrAt1kmDb = SimCardConfig::cnrAt1kmDefault,
                 .extinctionDbPerKm = SimCardConfig::extinctionDefault,

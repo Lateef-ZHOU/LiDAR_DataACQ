@@ -85,10 +85,12 @@ class LidarQ450x200Device final
     Q_OBJECT
     Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
+    QML_ATTACHED(LidarQ450x200Device)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     using Base = LidarQDevice<LidarQGeometry::Geo450x200>;
 public:
+    static LidarQ450x200Device *qmlAttachedProperties(QObject *owner) { return new LidarQ450x200Device(owner); }
     explicit LidarQ450x200Device(QObject *parent)
         : Base(parent)
     {
@@ -132,10 +134,12 @@ class LidarQ640x128Device final
     Q_OBJECT
     Q_PROPERTY(QVariantMap connectionParameters READ connectionParameters CONSTANT)
     QML_ELEMENT
+    QML_ATTACHED(LidarQ640x128Device)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     Q_PROPERTY(QVariantMap acquisitionParameters READ acquisitionParameters CONSTANT)
     using Base = LidarQDevice<LidarQGeometry::Geo640x128>;
 public:
+    static LidarQ640x128Device *qmlAttachedProperties(QObject *owner) { return new LidarQ640x128Device(owner); }
     explicit LidarQ640x128Device(QObject *parent)
         : Base(parent)
     {

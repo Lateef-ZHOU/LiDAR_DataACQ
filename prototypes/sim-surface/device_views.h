@@ -1,5 +1,10 @@
 #pragma once
-#include "Device/DeviceQmlFactory.h"
+#include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "Device/DAQ/Sim/SimCardDevice.h"
+#include "Device/GMB/Sim/SimGimbalDevice.h"
+#include "Device/GMB/Mczt/McztDevice.h"
+#include "Device/GMB/Sqaf/SqafDevice.h"
 #include <QMetaObject>
 #include <QUrl>
 #include <QVariantMap>
@@ -29,13 +34,14 @@ inline Template charts(QObject &device)
                                    Q_RETURN_ARG(QVariantMap, parameters)))
         qFatal("Prototype device does not expose chartParameters()");
     parameters.insert("device", QVariant::fromValue(static_cast<QObject *>(&device)));
-    return {QUrl("qrc:/qt/qml/Lidar/" + view + ".qml"), parameters};
+    return {QUrl("qrc:/qt/qml/Lidar/" + (view == "GimbalCharts" ? QStringLiteral("TaskUI/") : QString()) + view + ".qml"), parameters};
 }
 inline QList<Template> sections(QObject &device)
 {
     const QVariantMap params{{"device", QVariant::fromValue(static_cast<QObject *>(&device))}};
     const auto section = [](const QString &name, const QVariantMap &values) {
-        return Template{QUrl("qrc:/qt/qml/Lidar/" + name + ".qml"), values};
+        const QString prefix = name == "GimbalSection" || name == "DAQControl" ? QStringLiteral("TaskUI/") : QString();
+        return Template{QUrl("qrc:/qt/qml/Lidar/" + prefix + name + ".qml"), values};
     };
     if (auto *g = dynamic_cast<SqafDevice *>(&device))
     {

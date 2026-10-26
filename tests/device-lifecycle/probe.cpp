@@ -22,13 +22,18 @@
 #include <QThread>
 #include <QQmlEngine>
 #include <QQmlComponent>
-#include "Device/DeviceQmlFactory.h"
+#include "Device/GMB/Sqaf/SqafDevice.h"
+#include "Device/GMB/Mczt/McztDevice.h"
+#include "Device/GMB/Sim/SimGimbalDevice.h"
+#include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "Device/DAQ/Sim/SimCardDevice.h"
 #include "UI/Chart/AngleChartItem.h"
 #include "Task/Fixed/FixedTask.h"
 #include "Task/Cycle/CycleTask.h"
 #include "Task/Snake/SnakeTask.h"
 
-// 仅测试的具体型号夹具；生产设备清单与所有权在 QMLDeviceHub。
+// 仅测试的具体型号夹具；生产设备清单在 Workbench.qml，后端归各自页面。
 struct DeviceFixture : QObject
 {
     SqafDevice sqaf{nullptr};
@@ -252,6 +257,7 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
+    bool withinTravel(double, double) const override { return true; }
     bool hasSlipRing() const noexcept override { return true; }
 private:
     std::shared_ptr<const SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds, const GMBMoveParameters &) const override { return {}; }
@@ -953,9 +959,10 @@ void retiringBorrowedDevice()
         auto gimbal = std::make_unique<SimGimbalDevice>(module->property("gimbal").value<QObject *>());
         auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal}, module.get());
         FixedTask task(nullptr);
-        QObject mountFacade, cardFacade;
-        task.addGimbal(*gimbal, &mountFacade);
-        task.addCard(*card, &cardFacade);
+        auto *mountIdentity = gimbal.get();
+        auto *cardIdentity = card.get();
+        task.addGimbal(gimbal.get());
+        task.addCard(card.get());
         QSignalSpy removed(&task, &TaskBase::deviceRemoved);
         AngleChartItem history(gimbal->chartParameters().value("configuration").toMap());
         module->setProperty("chart", QVariant::fromValue(&history));
@@ -966,19 +973,19 @@ void retiringBorrowedDevice()
             const auto now = std::chrono::system_clock::now();
             return card->device().isOpen() && !history.worldHistory(now, now).empty();
         }), "retirement fixtures did not connect");
-        require(task.start(&mountFacade, {&cardFacade}, {17.0}, 60.0, 1, 2, false, {}, {}) && task.running(), "retirement task did not start");
+        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}) && task.running(), "retirement task did not start");
         if (removeGimbal)
         {
             gimbal.reset();
-            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == &mountFacade
-                    && !task.start(&mountFacade, {&cardFacade}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired gimbal");
+            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired gimbal");
             require(!card->device().isOpen() && card->mountOptions().isEmpty(), "simulator retained retired mount");
         }
         else
         {
             card.reset();
-            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == &cardFacade
-                    && !task.start(&mountFacade, {&cardFacade}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired card");
+            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired card");
             require(!gimbal->device().isLocked(), "surviving gimbal remained locked");
         }
         QCoreApplication::processEvents();
@@ -1817,8 +1824,8 @@ void taskPageIsolation()
     const std::array<TaskBase *, 3> pages{&fixed, &cycle, &snake};
     for (auto *page : pages)
     {
-        page->addGimbal(gimbal, &gimbal);
-        page->addCard(card, &card);
+        page->addGimbal(&gimbal);
+        page->addCard(&card);
     }
     require(static_cast<TaskBase *>(&fixed) != &cycle && static_cast<TaskBase *>(&cycle) != &snake,
             "task pages share a runtime/log source");
@@ -1861,17 +1868,21 @@ void taskPreflight()
     require(card.device().open({receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
-        task->addGimbal(gimbal, &gimbal); task->addCard(card, &card);
-        QObject unknown;
+        task->addGimbal(&gimbal); task->addCard(&card);
+        SimGimbalDevice unknownMount(nullptr);
+        RoutingDAQ unknownCard(std::make_shared<ConsumeAudit>());
+        static_assert(!std::is_convertible_v<QObject *, GMBDeviceBase *>);
+        static_assert(!std::is_convertible_v<DAQDeviceBase *, GMBDeviceBase *>);
+        static_assert(!std::is_convertible_v<GMBDeviceBase *, DAQDeviceBase *>);
         const QList<double> valid(task->beamCount(), 180.0);
-        const auto attempt = [&](QObject *mount, QList<QObject *> cards, int hold, bool save, QUrl folder) {
+        const auto attempt = [&](GMBDeviceBase *mount, QList<DAQDeviceBase *> cards, int hold, bool save, QUrl folder) {
             return task->start(mount, cards, valid, 10.0, 1, hold, save, folder, {});
         };
-        require(!attempt(nullptr, {&card}, 2, false, {}) && !attempt(&unknown, {&card}, 2, false, {})
-                && !attempt(&card, {&card}, 2, false, {}), "unregistered or wrong-family gimbal accepted");
-        require(!attempt(&gimbal, {}, 2, false, {}) && !attempt(&gimbal, {&unknown}, 2, false, {})
-                && !attempt(&gimbal, {&gimbal}, 2, false, {}) && !attempt(&gimbal, {&card, &card}, 2, false, {}),
-                "empty, unknown, wrong-family or duplicate card request accepted");
+        require(!attempt(nullptr, {&card}, 2, false, {}) && !attempt(&unknownMount, {&card}, 2, false, {}),
+                "unregistered gimbal accepted");
+        require(!attempt(&gimbal, {}, 2, false, {}) && !attempt(&gimbal, {&unknownCard}, 2, false, {})
+                && !attempt(&gimbal, {&card, &card}, 2, false, {}),
+                "empty, unknown or duplicate card request accepted");
         require(!attempt(&gimbal, {&card}, 1, false, {}) && !attempt(&gimbal, {&card}, 601, false, {})
                 && !attempt(&gimbal, {&card}, 2, true, {})
                 && !attempt(&gimbal, {&card}, 2, true, QUrl("https://invalid.example/")),
@@ -1898,7 +1909,7 @@ void taskDestruction(bool acquiring)
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     auto concrete = std::make_unique<Task>(nullptr);
-    concrete->addGimbal(gimbal, &gimbal); concrete->addCard(card, &card);
+    concrete->addGimbal(&gimbal); concrete->addCard(&card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.device().open({receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
@@ -1921,7 +1932,7 @@ void acquisitionTaskContext()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     FixedTask task(nullptr);
-    task.addGimbal(gimbal, &gimbal); task.addCard(card, &card);
+    task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.device().open({receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
@@ -1966,13 +1977,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
             "sequence devices not connected");
     for (Task *item : {&task, &contender})
     {
-        item->addGimbal(gimbal, &gimbal); item->addCard(a, &a); item->addCard(b, &b);
+        item->addGimbal(&gimbal); item->addCard(&a); item->addCard(&b);
     }
     bool save = true;
     int accum = 7;
     QUrl folder = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("任务 快照+#%/首轮")));
     const auto originalFolder = folder.toLocalFile();
-    QList<QObject *> selected{&a, &b};
+    QList<DAQDeviceBase *> selected{&a, &b};
     require(gimbal.setMounting(WorldModel(30, 0), {}), "sequence mounting setup failed");
     QList<double> worldAzimuths;
     for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
@@ -2070,6 +2081,7 @@ class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
 public:
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
+    bool withinTravel(double pan, double tilt) const override { return builder_.withinTravel(pan, tilt); }
     mutable QList<QByteArray> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
@@ -2136,7 +2148,7 @@ void taskMotionSnapshot()
     SnapshotGimbal gimbal;
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     Task task(nullptr);
-    task.addGimbal(gimbal, &gimbal); task.addCard(card, &card);
+    task.addGimbal(&gimbal); task.addCard(&card);
     require(gimbal.device().open({receive}) && card.device().open({cardReceive})
             && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "snapshot devices offline");
     int hold = 3;

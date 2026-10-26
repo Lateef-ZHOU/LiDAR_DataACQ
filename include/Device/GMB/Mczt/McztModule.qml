@@ -1,10 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
+import Lidar.TaskUI
 import QtQuick.Controls
 
 // 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。
-GMBModule {
+ModulePage {
     id: root
+    readonly property string kind: "device"
+    readonly property GMBDeviceBase family: internals.device
+    sections: [connectionSection, positioningSection, modelControlSection].filter(item => item !== null)
+    function worldHistory(begin, end) { return angles ? angles.worldHistory(begin, end) : undefined }
     // 待连接表单；编辑不修改 Handle 的运行快照。
     property int networkInterfaceIndex: internals.connectionParameters.networkInterfaceDefault
     property string hostIPv4: internals.connectionParameters.hostIPv4Default
@@ -18,16 +24,17 @@ GMBModule {
     mainPages: [Page {
         title: qsTr("角度")
         contentItem: GimbalCharts {
+            id: angles
             device: internals.device
             configuration: internals.device.chartParameters().configuration
         }
     }]
-    connectionSection: PcapCard {
+    readonly property Section connectionSection: PcapCard {
         device: internals.device
         settings: root
         parameters: internals.connectionParameters
     }
-    positioningSection: GimbalSection {
+    readonly property Section positioningSection: GimbalSection {
         device: internals.device
         settings: root
         panMin: internals.positioningParameters.panMin
@@ -35,7 +42,7 @@ GMBModule {
         tiltMin: internals.positioningParameters.tiltMin
         tiltMax: internals.positioningParameters.tiltMax
     }
-    modelControlSection: McztControl {
+    readonly property Section modelControlSection: McztControl {
         device: internals.device
         settings: root
         parameters: internals.controlParameters
@@ -51,23 +58,11 @@ GMBModule {
     readonly property bool isLocked: internals.device.device.isLocked
     readonly property string holder: internals.device.device.holder
 
-    function enlist(task): bool { return task.addGimbal(internals.device, root) }
-
-    readonly property bool slipRing: internals.device.slipRing
-    function mounting() { return internals.device.mounting }
-    function withinTravel(pan, tilt): bool { return internals.device.withinTravel(pan, tilt) }
-    function offerMount(card): void { card.addGimbal(internals.device) }
-    signal mountingChanged(var mounting)
-    Connections {
-        target: internals.device
-        function onMountingChanged(mounting): void { root.mountingChanged(mounting) }
-    }
-
     QtObject {
         id: internals
         readonly property var positioningParameters: device.positioningParameters()
         readonly property var connectionParameters: device.connectionParameters
-        readonly property McztDevice device: DeviceQmlFactory.mczt(root)
+        readonly property McztDevice device: root.McztDevice
         readonly property var controlParameters: device.controlParameters()
     }
     Connections {

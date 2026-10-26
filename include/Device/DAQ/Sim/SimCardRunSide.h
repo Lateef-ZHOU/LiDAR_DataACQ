@@ -8,20 +8,26 @@
 #include <QtEndian>
 
 #include "Device/DAQ/DAQCollector.h"         // DAQCollector / RxTime
-#include "Device/DAQ/LidarQ/LidarQRunSide.h" // LidarQGeometry / LidarQConfig：虚拟卡照国耀 450×200 的形状合成
 #include <SimCardProtocol.h>     // 命令协议 SimCardWire（收集器编码，句柄解码）
 
 // ============================================================
 // 虚拟采集卡的宪法常量店 + 收集器
 //
-// 形状与标定照国耀 450×200（门数、频点数、频点 → 风速的斜率与截距），合成出来的谱才与真卡同形、
-// 走同一条反演链；门距是本型号自己的数（真卡的 DBinDist 回填后两边对齐）。探测器灵敏度与环境折减的
+// 虚拟卡自行定义尺寸、标定与计数量程，不引用任何实物采集卡的协议类型。探测器灵敏度与环境折减的
 // 默认值也住这里，页面从这儿取初值。指向不住这里：连接时选择云台，主线程在固定累积窗口内取它的角度历史。
 // 句柄交请求号与一整帧行主序 quint16；收集器验型、验请求号后转为 double，worker 只读共享数组。
 // ============================================================
 namespace SimCardConfig
 {
-inline constexpr const LidarQGeometry &geometry = LidarQGeometry::Geo450x200;
+inline constexpr double freq2WsSlope = 1.0;
+struct Geometry
+{
+    int row;
+    int col;
+    [[nodiscard]] constexpr double freq2WsIntercept() const noexcept { return -col * freq2WsSlope / 2.0; }
+    [[nodiscard]] constexpr double wsAbsMax() const noexcept { return col * freq2WsSlope / 2.0; }
+};
+inline constexpr Geometry geometry{450, 200};
 inline constexpr int AccumSecDefault = 2;
 inline constexpr int AccumSecMin = 1;
 inline constexpr int AccumSecMax = 3600;
@@ -34,7 +40,7 @@ inline constexpr double extinctionDefault = 2.0;     // dB/km，双程
 inline constexpr double overlapRangeDefault = 500.0; // m
 inline constexpr double floorCountsDefault = 2.0; // 单帧噪声底（计数）：累积 2 s（20 帧）后 40、近场谱峰约 4 万不顶满；≥ 4 s 近场开始顶满（16 位饱和，真卡同理）
 inline constexpr double peakWidthDefault = 3.0; // 频点
-inline constexpr double maxCounts = LidarQConfig::Plt3dValMax;
+inline constexpr double maxCounts = 65535.0;
 inline constexpr double temperatureDefault = 20.0; // ℃
 inline constexpr double lowCDefault = -20.0;
 inline constexpr double highCDefault = 40.0;
@@ -42,7 +48,7 @@ inline constexpr double dbPerDegBelowDefault = 0.3;
 inline constexpr double dbPerDegAboveDefault = 0.5;
 inline constexpr unsigned seedDefault = 7; // 随机种子：同一种子同一场景同一指向，合成结果可复现
 inline constexpr qsizetype frameBytes =
-    static_cast<qsizetype>(LidarQGeometry::Geo450x200.row) * LidarQGeometry::Geo450x200.col * sizeof(quint16); // 一帧的字节数
+    static_cast<qsizetype>(geometry.row) * geometry.col * sizeof(quint16); // 一帧的字节数
 } // namespace SimCardConfig
 
 class SimCardCollector final : public DAQCollector

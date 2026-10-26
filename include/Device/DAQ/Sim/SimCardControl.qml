@@ -3,6 +3,7 @@
 // 场景那几组（探测器、环境、种子）改了即生效、不验锁（见 SimCardDevice 类注）；累积时间、落盘与起停与真卡
 // 相同。上下限是界面的校验器，C++ 写口不再判。指向不在这里：卡架在哪台云台上是「架设与风场」的事。
 import QtQuick
+import Lidar.TaskUI
 import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts

@@ -8,8 +8,10 @@ class CycleTask final : public TaskBase
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_ATTACHED(CycleTask)
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
 public:
+    static CycleTask *qmlAttachedProperties(QObject *owner) { return new CycleTask(owner); }
     explicit CycleTask(QObject *parent) : TaskBase(parent) {}
     ~CycleTask() override { cancelRun(); }
     [[nodiscard]] QString displayName() const override { return QStringLiteral("环形四轴"); }
