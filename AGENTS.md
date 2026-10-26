@@ -12,6 +12,8 @@
 
 ## 当前停点
 
+- 等待器标准智能指针（2026-10-26 用户定）：删除 SoleOwner.h，Cell/Orders 由等待器私有 const shared_ptr 直接持有，回调显式捕获 weak_ptr；保留等待器不可复制移动、局部提升、一次性续体及迟到回调失效。Collector、锁、取消与消费链不变，不新增包装类型或状态；验证与边界见维护操作。
+
 - AcqSaver 保存边界整理（2026-10-26 用户定）：径向风与风廓线补齐建目录、打开、文本流写入及文件刷新检查，失败记录路径与诊断；径向风入口去掉 channels 顶层 const 并 move 交线程，写入端仍只读。删除仅内部使用的 dateText 薄接口，补齐直接依赖并纠正注释。文件路径、字段、精度、NaN 和时间格式保持，独立线程仍不排空、不回传结果；专项及构建冒烟见维护操作。
 
 - DAQWorker 边界与关停接管（2026-10-26 用户定）：消费端只约束 Collector 的公开族归属，完整进料与工厂约束仍归 Device；清理无用包含并补 concepts 直接依赖。DAQ 先声明 QThread、后声明独占处理器，确保处理器先析构；处理线程 quit/wait 完成后，由主线程直接清理，不迁回 QObject 线程归属，不增加 finished 迁回接线或改写 run。消费链、构造失败兜底及退出不排空保持，无新增生产状态或转发层；针对性验证及构建冒烟见维护操作。
@@ -99,7 +101,7 @@
 
 - 公共页面与顶层装配（2026-10-23）：ModulePage 是业务页面基类，左侧 TabPane、右侧 Rail 与末尾 LogSection；Workbench 只摆放已有设备/任务实例。页面常驻、标签直接订阅状态、currentPage 只在窗口；保留设备 480/0、任务 560/12、侧栏 400 及最小宽度汇总。切页不创建/销毁后端，不恢复 C++ pages/statuses/refresh 缓存。
 
-- UI 目录边界（2026-10-23）：UI/Controls 提供基础输入和 Section，UI/Chart 提供绘图，UI/Page 提供公共页面、子标签、侧栏和日志，UI/Workbench 只负责主窗口及页面摆放。Task 提供设备选取、落盘和运行业务；具体计划与协程各自独立。生产 QmlTemplate.h/js 均删除，原生 QML 类型实例化取代地址与创建闭包。SoleOwner 保留。
+- UI 目录边界（2026-10-23）：UI/Controls 提供基础输入和 Section，UI/Chart 提供绘图，UI/Page 提供公共页面、子标签、侧栏和日志，UI/Workbench 只负责主窗口及页面摆放。Task 提供设备选取、落盘和运行业务；具体计划与协程各自独立。生产 QmlTemplate.h/js 均删除，原生 QML 类型实例化取代地址与创建闭包。
 
 
 

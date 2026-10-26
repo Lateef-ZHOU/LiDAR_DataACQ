@@ -1,5 +1,7 @@
 # 设备类型、完成交付与预析构验证
 
+2026-10-26 删除 SoleOwner 封装：编译期确认 DAQ/GMB 的 RunAwaiter 仍不可复制、移动或赋值；保留生产 Resumer 超过等待器寿命，验证结果随等待器释放、迟到数据立即丢弃。该检查接入 coroutineContracts，随 `device_coro_contracts`、`run_awaiter_reuse` 和 `run_awaiter_handoffs` 运行；原有排队完成、取消后迟到回调、部分拒收与多卡消费验证保持。生产 Cell/Orders 由等待器私有 shared_ptr 持有，回调仍只捕获 weak_ptr，不新增生产状态或测试入口。
+
 2026-10-26 扩展 `daq_factory_ownership`：处理器析构时以 QPointer 观察 QThread 对象仍存活且执行线程已结束，确认实际析构发生在创建线程、QObject 线程归属未迁回；覆盖正常释放、在途消费后释放及末端构造失败。设备销毁后处理器和线程的弱观察均失效。消费入口同时断言实际运行在处理线程，保留原有等待、取消与消费回归。
 
 新增编译单元 `worker_contracts.cpp`，第一个且唯一的项目头为 DAQWorker.h：公开 DAQ 族类型即便没有 makeSelf/createPrototype 仍可定义具体处理器，完整 DAQCollectorLike 检查仍拒绝这种类型；非本族、基础 Collector、私有继承被消费接口拒绝。通过同一测试目标的 /W4 /WX 编译检查直接依赖，无需新增生产类型、状态或测试入口。

@@ -1216,6 +1216,45 @@ static_assert(!std::is_constructible_v<DeviceCoro, std::coroutine_handle<DeviceC
 static_assert(!std::is_default_constructible_v<DeviceCoro>);
 static_assert(!std::is_copy_constructible_v<DeviceCoro> && !std::is_move_constructible_v<DeviceCoro>);
 
+template <typename T>
+constexpr bool fixedAwaiterIdentity = !std::is_copy_constructible_v<T> && !std::is_move_constructible_v<T>
+    && !std::is_copy_assignable_v<T> && !std::is_move_assignable_v<T>;
+static_assert(fixedAwaiterIdentity<RunAwaiter<DAQDeviceBase>>);
+static_assert(fixedAwaiterIdentity<RunAwaiter<GMBDeviceBase>>);
+
+void weakWaitLifetime()
+{
+    // 保留生产 Resumer 超过等待器寿命，确认回调既不保活结果，也不接收迟到结果。
+    using Result = std::shared_ptr<int>;
+    using Base = AwaiterBase<Result>;
+    class Wait final : public Base
+    {
+    public:
+        explicit Wait(Resumer &out) : Base({}), out_(out) {}
+    private:
+        bool onSuspend(const Resumer &resume) override { out_ = resume; return false; }
+        Resumer &out_;
+    };
+    static_assert(fixedAwaiterIdentity<Wait>);
+    Base::Resumer retained;
+    std::weak_ptr<int> observed;
+    {
+        Wait wait(retained);
+        require(!wait.await_suspend({}), "weak lifetime fixture unexpectedly suspended");
+        auto data = std::make_shared<int>(42);
+        observed = data;
+        retained(std::move(data));
+        require(!observed.expired(), "live wait did not retain its result");
+    }
+    require(observed.expired(), "retained resumer kept the destroyed wait result alive");
+    auto late = std::make_shared<int>(43);
+    observed = late;
+    retained(std::move(late));
+    require(observed.expired(), "late callback retained data after wait destruction");
+    retained({});
+    qInfo("PASS: non-copyable waiters, weak resumer lifetime and discarded late results");
+}
+
 struct CoroContractAudit
 {
     int returns = 0;
@@ -1395,6 +1434,7 @@ void reusedCollectorInputs()
 
 void coroutineContracts()
 {
+    weakWaitLifetime();
     // 同一真实 Device/Handle 链：排队完成、析构取消后迟到完成、空名单不挂起。
     for (int mode = 0; mode < 3; ++mode)
     {

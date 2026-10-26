@@ -18,7 +18,7 @@
 | 真正停在补充 3D 选型，未选路线 | 迁移时已核对最后用户发言与失败工作流；结果完整写入 backlog 和 3D 选型说明，无需重新读工作流 |
 | 当前两分支与最后修改 | 核查时 master `8fe18e7`、sim-only `78131b8`；本地 origin 引用相同，未联网 fetch |
 | 运行槽位、超时换收集器、旧结果无效 | `include/Device/Base/DeviceBase.h`、`RunBase.h` |
-| 锁与等待取消、单一完成 | `DeviceCoro.h`、`SoleOwner.h`；对照设备栈笔记而非旧 Task/Result 类名 |
+| 锁与等待取消、单一完成 | `DeviceCoro.h`、`RunBase.h`；等待单元及账本直接持有标准智能指针，SoleOwner 封装已于 2026-10-26 删除 |
 | 角度模型与协议边界 | `Algorithm/Geometry/GimbalModel.h`、`GMBDevice.h`、`McztVocab.h`、`SqafConfig.h` |
 | 非连续驻留已接受 | `GMBCollector.h` 明示注释、`project_gimbal_settle_and_limitcycle.md` |
 | 虚拟谱在句柄采样，worker 做处理 | `SimCardHandle.h`、`SimCardDevice.h`、`SimCardWorker.h` 三处闭环核对 |

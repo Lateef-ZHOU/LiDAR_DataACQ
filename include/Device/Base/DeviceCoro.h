@@ -8,7 +8,6 @@
 #include <QString>
 
 #include "Device/Base/DeviceBase.h" // DeviceBase / DeviceLock + 设备类型
-#include "Device/Base/SoleOwner.h"  // 独持强份额、只交弱观测（组合与账本共用的形制）
 
 // ============================================================
 // DeviceCoro 管理协程帧和设备锁；RunAwaiter 等待单台或同族多台设备，HeldLock 只取本帧令牌。
@@ -223,7 +222,7 @@ public:
     {
         // 现造一支 Resumer：只弱观测组合——提交在前、促发在后，交换门保证一次性。
         // 提交阶段尚未登记续体；返回 false 时直接交出结果，不经 resume。
-        const Resumer resume = [cell = cell_.weak()](DataT data)
+        const Resumer resume = [cell = std::weak_ptr<Cell>(cell_)](DataT data)
         {
             const auto alive = cell.lock();
             if (!alive)
@@ -279,7 +278,7 @@ private:
     virtual bool onSuspend(const Resumer &resume) = 0;
 
     // 等待器持唯一长期强份额，外部回调只弱持；正在执行的回调可临时保活 Cell。
-    const SoleOwner<Cell> cell_;
+    const std::shared_ptr<Cell> cell_ = std::make_shared<Cell>();
 };
 
 class HeldLock final
@@ -347,7 +346,7 @@ public:
     // 名单形（多卡任务：卡数开始时才知道）：同族任意型号任意台数（型号已擦到
     // 族基，名单天然同质）。调用面：`co_await RunAwaiter<DAQDeviceBase>(lock, orders)`。
     RunAwaiter(std::shared_ptr<DeviceLock> lock, Orders orders)
-        : AwaiterBase<Orders>(std::move(lock)), orders_(std::move(orders))
+        : AwaiterBase<Orders>(std::move(lock)), orders_(std::make_shared<Orders>(std::move(orders)))
     {
     }
 
@@ -386,7 +385,7 @@ private:
             // 一单失败即恢复空结果；全部完成则交出账本，不另存完成计数。
             if (!(*orders_)[i].dev.begin(
                     std::exchange((*orders_)[i].collector, {}), // 临时份额保活到 begin 返回，账本先移空。
-                    [resume, ledger = orders_.weak(), i](std::shared_ptr<const ColT> c)
+                    [resume, ledger = std::weak_ptr<Orders>(orders_), i](std::shared_ptr<const ColT> c)
                     {
                         const auto orders = ledger.lock();
                         if (!orders)
@@ -408,7 +407,7 @@ private:
 
     // 唯一长期所有者在等待器；回调弱持，调用期间以局部强份额保活账本。
     // Order 含引用成员，不赋值或改名单结构，只更新各项 Collector。
-    const SoleOwner<Orders> orders_;
+    const std::shared_ptr<Orders> orders_ = std::make_shared<Orders>();
 };
 
 // CTAD：`RunAwaiter{lock, gmb, gmb.collectorFor(t, hold, movement)}` 由第**二**实参定族（第三实参是非推导语境）。

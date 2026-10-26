@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-26：删除 SoleOwner 封装（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-remove-sole-owner/`。本轮在 master 工作，仅本地提交，不推送。
+
+- 删除 SoleOwner.h 及生产引用，AwaiterBase::Cell 和 RunAwaiter::Orders 直接以私有 const shared_ptr 持有，回调显式捕获 weak_ptr；默认及名单构造仍各自 make_shared，不新增包装类型、成员或分配。Collector/锁共享、一次性续体、取消、结果账本和消费保持。source-audit.json **4/4**，逐项替换对照确认生产变化仅这两份文件；完整差异见 production-diff.patch。
+- 编译期确认 DAQ/GMB 等待器仍不可复制、移动或赋值。新增保留生产 Resumer 的寿命用例：等待器存活时持有结果，销毁后外部回调不延长结果寿命，迟到数据不被保留。沿既有 CTest `run_awaiter_handoffs` 回归单台成功/取消、原型移交、已完成输入复用、多卡部分拒收、空 Collector、异锁隔离、迟到完成和已完成帧消费，**1/1 通过，0.35 秒**（awaiter-test.log、awaiter-test-detail.log）。
+- 设备专项 Release /W4 /WX 与主程序 Release /W4 增量构建均通过，零编译及 MSBuild 警告（device-build.log、release-build.log）；删除头文件触发 CMake 清单更新。配置保留已有可选 QmlAssetDownloaderPrivate 缺少 Qt6TaskTree 及 GuiPrivate 版本绑定提示，未屏蔽。
+- **65 个生产头**分别 /W3 独立编译，零错误/警告，编译器 EXIT 0（headers.log、header-result.json）。外层首次严格匹配退出码行时因批处理尾随空格误判，随后直接按原始日志修正匹配并确认结果，未重跑编译或替换原始日志。CMake 配置 qmllint 零警告、基线一致（qmllint.log）。新程序离屏存活 **8 秒**，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（smoke-result.json）。
+- 更新维护停点、协作约束、技术说明、来源导航及测试说明，历史验证记录保持原时点口径。git diff --check 通过；未运行完整设备生命周期、三任务序列、Linux 或实物验证。等待器合并与异常诊断仍暂缓，HandleCore、sim-ui 和 Docker 交付未改。
+
 ## 2026-10-26：AcqSaver 保存边界整理（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-acq-saver/`。本轮在 master 工作，仅本地提交，不推送。

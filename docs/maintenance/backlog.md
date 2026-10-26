@@ -96,7 +96,7 @@ DeviceModule、GMBModule/DAQModule、具体官邸三级落地。末端唯一持�
 
 ## UI 目录与装配边界已整理（2026-10-21 用户定）
 
-公共基础输入、收缩分区和布局/主题归 UI/Controls，绘图库归 UI/Chart；官邸业务内容仍在 Device/Task，按 UI/QmlTemplate.h 交付创建描述。UI/Workbench 独占主窗口、完整设备/任务页、Rail 侧栏与 LogSection 日志，业务组件不反向引用。WorkbenchPage 仅为装配外壳，三个计划输入页与独立协程保留。同日纠正整页迁移时的业务越界：设备选取、落盘、运行控制收回 Task，由 TaskBase 提供业务分区。同日继续收敛为 sectionTemplates()，族层决定全部分区和顺序，旧独立入口已删；计划工厂收为内部扩展口，Task 专有 provider/consumer 标记仅用于单次创建计划并接线，普通分区无标记。TaskRunSection 将唯一 plan 的世界角交官邸 start 统一组装启动快照，顶层按列表装配并把同一个计划对象借给预览和运行分区。同日设备页与任务页合并为 WorkbenchPage，删除两个旧页面；主区模板和日志源参数统一，保留两类布局尺寸，主区仅按既有 provider 是否存在决定等待计划，无新增通用接线机制。Workbench 的 Repeater 已直接创建公共页面，pages 删除 page 地址并展开 props，移除外层 Loader；页面常驻和最小宽度汇总规则保持。同日标签改为经 statusSource 直接绑定设备/任务，删除 Workbench 状态表、整表刷新及额外设备引用名单；当前页移到 QML。设备只读状态属性共用无参通知，不新增缓存；任务内部排队收尾和整体析构顺序保持。SoleOwner 继续服务等待器与多设备结果账本；未改其实现。目录、构建入口与说明已同步，验证依据见维护操作。
+公共基础输入、收缩分区和布局/主题归 UI/Controls，绘图库归 UI/Chart；官邸业务内容仍在 Device/Task，按 UI/QmlTemplate.h 交付创建描述。UI/Workbench 独占主窗口、完整设备/任务页、Rail 侧栏与 LogSection 日志，业务组件不反向引用。WorkbenchPage 仅为装配外壳，三个计划输入页与独立协程保留。同日纠正整页迁移时的业务越界：设备选取、落盘、运行控制收回 Task，由 TaskBase 提供业务分区。同日继续收敛为 sectionTemplates()，族层决定全部分区和顺序，旧独立入口已删；计划工厂收为内部扩展口，Task 专有 provider/consumer 标记仅用于单次创建计划并接线，普通分区无标记。TaskRunSection 将唯一 plan 的世界角交官邸 start 统一组装启动快照，顶层按列表装配并把同一个计划对象借给预览和运行分区。同日设备页与任务页合并为 WorkbenchPage，删除两个旧页面；主区模板和日志源参数统一，保留两类布局尺寸，主区仅按既有 provider 是否存在决定等待计划，无新增通用接线机制。Workbench 的 Repeater 已直接创建公共页面，pages 删除 page 地址并展开 props，移除外层 Loader；页面常驻和最小宽度汇总规则保持。同日标签改为经 statusSource 直接绑定设备/任务，删除 Workbench 状态表、整表刷新及额外设备引用名单；当前页移到 QML。设备只读状态属性共用无参通知，不新增缓存；任务内部排队收尾和整体析构顺序保持。当时保留 SoleOwner；2026-10-26 按用户要求删除封装，等待器与账本改用私有 shared_ptr，回调仍弱持，取消和消费语义不变。目录、构建入口与说明已同步，验证依据见维护操作。
 
 ## 已完成：主程序验收通过，VTK 清理完成
 

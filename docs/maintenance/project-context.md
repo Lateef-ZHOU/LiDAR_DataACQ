@@ -35,7 +35,7 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 2026-10-23 UI 边界：基础输入、Section、Chart 组成业务内容；公共整页、侧栏和日志从 UI/Workbench 移到 UI/Page，由设备基类和任务 QML 继承。型号不重复创建侧栏和日志，窗口只摆放模块及标签。Rail 负责滚动区和末尾日志；LogSection 继承 Section。除公共页从 WorkbenchPage 更名 ModulePage 外，原组件资源地址保持；仍用单一 Lidar 模块，目录边界通过源码审查约束。
 
-`Device/Base/SoleOwner.h` 继续保留：DeviceCoro.h 中 AwaiterBase 的 Cell 与 RunAwaiter 的 Orders 各持一份长期强所有权，完成回调捕获弱引用并在执行期间短暂提升。UI 重整不改变这两处使用和协程寿命。
+2026-10-26 用户要求删除 `Device/Base/SoleOwner.h`：DeviceCoro.h 的 AwaiterBase::Cell 与 RunAwaiter::Orders 改由等待器私有 const shared_ptr 持有，不另建包装类型。它们承载续体/结果与设备账本，不是 Collector 或锁本身；完成回调和取消铃仍显式弱持，执行期间短暂提升。等待器仍不可复制、移动；只在等待器内长期持有强份额，不以 const 冒充禁止复制指针份额的保证。取消、一次性续体及已完成帧消费保持，迟到回调不重新进入已结束的等待。
 
 ## 设备与任务
 
