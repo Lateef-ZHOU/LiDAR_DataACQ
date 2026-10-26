@@ -1,16 +1,14 @@
 #pragma once
+#include <concepts>
 #include <memory>
-#include <optional>
-#include <QDir>
 #include <QObject>
-#include <QString>
 
-#include "Algorithm/Geometry/GimbalModel.h"       // WorldModel（朝向的那一半）
-#include "Device/DAQ/DAQCollector.h" // 本族收集器标签（斗的那一半）
+#include "Device/DAQ/DAQCollector.h" // 采集帧族基与消费上下文
 
 // 型号处理器兼 Qt 队列接收上下文；只接具体完成帧，消费上下文从帧读取。
 // 接收投递由设备的 onConsume 信号连接完成，worker 不持设备引用。
-template <DAQCollectorLike C>
+// 消费端只约束族归属；进料与工厂约束由设备启动层检查。
+template <std::derived_from<DAQCollector> C>
 class DAQWorker : public QObject
 {
 public:

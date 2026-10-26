@@ -15,7 +15,7 @@ set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include("${REPO}/cmake/HandleDependency.cmake")
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
-add_executable(device_lifecycle_probe probe.cpp ${HEADERS})
+add_executable(device_lifecycle_probe probe.cpp worker_contracts.cpp ${HEADERS})
 target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
     "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)

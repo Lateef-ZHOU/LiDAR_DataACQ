@@ -118,6 +118,8 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 2026-10-25 用户定：DAQ collectorFor 在模板层直接调用 CollectorT::createPrototype，族基与模板入口均为 const，只按传入参数创建原型，不修改设备；型号设备不再实现虚工厂。DAQCollectorLike 检查该静态调用及精确的只读自身返回类型。处理器由 DAQDevice 以 const unique_ptr 独占，官邸构造时移交后只借用接线；国耀模板从已接管的处理器取得具体类型，不访问已移空的入参。单卡测试在循环前生成带 Test 后缀的会话目录名，各轮共用，目录仅保存在本次协程中。处理线程和测试协程仍各自持有原有状态，停止顺序与构造失败兜底不变；不新增 QObject 所有者或处理器寿命延长机制。
 
+2026-10-26 用户定：DAQWorker 的模板仅要求 std::derived_from<C, DAQCollector>，消费端不要求 createPrototype、makeSelf 或具体 feed 声明。Device 仍用完整 DAQCollectorLike 约束启动链；worker 的 operator() 保持接收 shared_ptr<const C>，onConsume 仍经显式 QueuedConnection 投递。DAQWorker.h 直接包含 concepts、memory、QObject 和 DAQCollector.h，不再为未使用的可选值、目录、字符串或坐标类型单独引入头文件。
+
 完成权由收包线程 CAS 摘槽确定。赢得完成权的消息自持帧，主线程调用本族 onCompleted；DAQ 发具体 onConsume 虚信号，以 worker 为接收对象显式 QueuedConnection，然后才调用等待者。取消或其他卡失败使等待者失效，不撤回这个帧；取消/重试先摘槽则旧尝试 CAS 失败、不消费。完成消息仅在 run_ 为空时停看门狗，不另存计时器所属状态；新启动即使不设看门狗，也先清理旧表。GMB 的 onCompleted 无后处理，角度已由 onStream 连续发布，到位不重复绘制。
 
 运行槽有四条修改路径：主线程 start 确认空闲后 store，stop 经 teardown 用 exchange 摘空；收包 dispatch 喂完后 CAS 摘空以赢得完成权；主线程看门狗 makeSelf 后 CAS 替换旧状态。只有主线程装入新状态，收包线程只能摘空，因此完成消息在主线程连续判空、停表期间不会出现新的启动；此处不泵事件，也不在两步之间调用业务回调。若读取到非空后 worker 才摘空，本条消息保留计时器，由后续完成消息或单次超时处理空槽。捕获的 st 只负责本次交付，不拿当前 run_ 替代结果，不用 run_ 判空来过滤已完成帧。
@@ -138,7 +140,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 2026-10-26 用户定：DAQ 处理器保持现有关停方式。主线程调用 stopWorker，先 quit 请求退出，再 wait 同步等到处理线程和在途处理完全结束，随后直接接管处理器的清理与析构。不调用 moveToThread 迁回，不为此增加 finished 回调、重写 QThread::run 或建立另一条关闭链。这里的接管是析构阶段的资源清理，不改变 QObject 的线程归属，也不恢复处理器的排队消费；主线程继续同步清理，不泵事件、不新增队列排空或保存等待。构造失败仍由 DAQ 析构中的 stopWorker 兜底。
 
-现有 DAQ 处理器只持计算数据和风廓线环，不含定时器、套接字等依赖所属线程事件循环的资源。wait 成功返回后不再有处理线程访问，主线程因此可执行这些资源的清理。此依据与 Qt 对“确认对象未在处理事件时可从其他线程删除”的说明一致，见 [Qt 线程与 QObject](https://doc.qt.io/qt-6.11/threads-qobject.html#per-thread-event-loop)；不把接管解释为任意 QObject 的线程归属自动改变。本次仅明确清理边界，未修改当前 const unique_ptr 持有方式或成员声明顺序。
+现有 DAQ 处理器只持计算数据和风廓线环，不含定时器、套接字等依赖所属线程事件循环的资源。wait 成功返回后不再有处理线程访问，主线程因此可执行这些资源的清理。此依据与 Qt 对“确认对象未在处理事件时可从其他线程删除”的说明一致，见 [Qt 线程与 QObject](https://doc.qt.io/qt-6.11/threads-qobject.html#per-thread-event-loop)；不把接管解释为任意 QObject 的线程归属自动改变。DAQDevice 先声明 QThread、后声明 const unique_ptr 处理器，确保等待线程退出后，处理器在主线程析构时 QThread 对象仍存活，随后才销毁 QThread；独占持有方式及关闭逻辑保持。
 
 本次实际依赖核查：视强 decodeStream 在收包线程读写 echoPan_/echoTilt_，铭辰读写 status_；它们在末端预析构中都未被改动，由 Device 关停保证随后成员销毁安全。虚拟云台解码不访问派生数据。采集卡 onStream 只转交字节，DAQ worker 只读已完成 Collector、写自己的风廓线环，结果排队回 GUI，不持有具体 Device 引用。虚拟卡 SceneSlot/型号参数/历史查询均在主线程，后台只用采样快照。今后应按这些访问依赖和清理边界审查，不能只因存在继承层或虚函数就追加重复关停。
 

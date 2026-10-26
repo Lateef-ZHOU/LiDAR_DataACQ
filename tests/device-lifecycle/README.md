@@ -1,5 +1,9 @@
 # 设备类型、完成交付与预析构验证
 
+2026-10-26 扩展 `daq_factory_ownership`：处理器析构时以 QPointer 观察 QThread 对象仍存活且执行线程已结束，确认实际析构发生在创建线程、QObject 线程归属未迁回；覆盖正常释放、在途消费后释放及末端构造失败。设备销毁后处理器和线程的弱观察均失效。消费入口同时断言实际运行在处理线程，保留原有等待、取消与消费回归。
+
+新增编译单元 `worker_contracts.cpp`，第一个且唯一的项目头为 DAQWorker.h：公开 DAQ 族类型即便没有 makeSelf/createPrototype 仍可定义具体处理器，完整 DAQCollectorLike 检查仍拒绝这种类型；非本族、基础 Collector、私有继承被消费接口拒绝。通过同一测试目标的 /W4 /WX 编译检查直接依赖，无需新增生产类型、状态或测试入口。
+
 2026-10-25 新增 CTest `daq_factory_ownership`（`--daq-ownership`）：编译期拒绝缺少静态原型入口、非静态入口、可写或错误类型返回及参数不匹配；真实四种 DAQ 规格检查族工厂的类型、上下文和独立运行实例。处理器仅接受独占移交，借出口不能转移所有权；弱观察验证设备析构后处理器只销毁一次。复用在途 worker 关闭及末端构造失败测试，验证先等待处理完成再清理，并回归主线程先消费后完成通知、测试参数快照、旧完成/新看门狗、过期尝试、整组失败与取消保留已完成帧。
 
 本轮入口：`ctest --test-dir build/device-lifecycle -C Release -R '^daq_factory_ownership$' --output-on-failure`。实际结果见维护操作。

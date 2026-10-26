@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-26：DAQWorker 族约束与成员寿命整理（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-daq-worker-boundary/`。本轮在 master 工作，仅本地提交，不推送。
+
+- DAQDevice 改为先声明 QThread、后声明独占处理器，使处理器在 QThread 对象之前析构。DAQWorker 仅以 std::derived_from 约束 Collector 的公开族归属；删除 optional/QDir/QString/GimbalModel 的无用直接包含，补 concepts。生产源码核对 **3/3**：除注释外，DAQDevice 仅成员顺序变化，DAQWorker 仅约束及包含变化，生产文件范围恰为这两个头；消费、quit/wait、取消与构造失败收尾保持（source-audit.json、production-diff.patch）。
+- 新增独立编译单元 worker_contracts.cpp，首先且仅包含 DAQWorker 这个项目头。断言缺少原型/运行实例工厂的公开 DAQ 族类型可定义具体处理器，而完整采集约束仍拒绝；非本族及私有继承拒绝。处理器析构时新增弱观察断言：工作线程已结束，QThread 对象仍存活，主线程接管析构且 QObject 线程归属未迁回；现有屏障用例覆盖正常释放、在途消费和末端构造失败，不增加生产状态或接线。
+- 设备专项 Release /W4 /WX 增量构建通过，新增编译期断言成立，零编译及 MSBuild 警告（device-build.log）。自动重配置保留 Qt 可选 QmlAssetDownloaderPrivate 缺少 Qt6TaskTree，以及 GuiPrivate 版本绑定的 CMake 提示，未屏蔽。CTest `daq_factory_ownership` **1/1 通过，0.37 秒**（device-test.log、ctest-detail.log），包含原有消费、取消、过期尝试及旧完成消息/新看门狗回归，运行输出仅 PASS。
+- 主程序 Release /W4 增量构建通过，零编译及 MSBuild 警告（release-build.log）；8 秒离屏存活，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致（smoke-result.json）。git diff --check 通过。
+- 同步技术说明、维护停点与测试说明。未运行全量单头、qmllint、完整设备生命周期、三任务序列、Linux 或实物验证；具体型号、HandleCore、sim-ui 和 Docker 交付未改，不增加线程迁回或退出排空。
+
 ## 2026-10-26：DAQWorker 关停接管说明（用户定）
 
 - 依据现有 DAQDevice 的 quit/wait 与预析构顺序，记录处理线程完全退出后由主线程直接清理、析构处理器的约定；不迁回 QObject 线程归属，不增加 finished 接线、run 重写或退出排空。核查现有处理器的成员与 Qt 线程文档，区分资源清理和线程归属。

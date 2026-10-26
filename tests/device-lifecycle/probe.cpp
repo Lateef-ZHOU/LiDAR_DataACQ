@@ -324,15 +324,28 @@ struct WorkerState
 {
     QSemaphore entered, finish, shutdownEntered;
     std::atomic<int> active = 0, cleanups = 0, processed = 0, threadStops = 0, destroyed = 0;
+    QThread *const ownerThread = QThread::currentThread();
+    QPointer<QThread> processingThread; // 仅主线程登记及析构时观察，不延长线程对象寿命。
 };
 
 class BlockingWorker final : public DAQWorker<SimCardCollector>
 {
 public:
     explicit BlockingWorker(std::shared_ptr<WorkerState> state) : state_(std::move(state)) {}
-    ~BlockingWorker() override { ++state_->destroyed; }
+    ~BlockingWorker() override
+    {
+        require(state_->processingThread && state_->processingThread->isFinished()
+                && !state_->processingThread->isRunning(),
+                "processor must be destroyed after thread exit but before QThread destruction");
+        require(QThread::currentThread() == state_->ownerThread
+                && thread() == state_->processingThread.data(),
+                "processor cleanup must run on owner thread without affinity migration");
+        ++state_->destroyed;
+    }
     void operator()(const std::shared_ptr<const SimCardCollector> &) override
     {
+        require(QThread::currentThread() == thread() && QThread::currentThread() != state_->ownerThread,
+                "DAQ consumption did not run on processing thread");
         ++state_->active;
         state_->entered.release();
         acquire(state_->finish);
@@ -359,6 +372,7 @@ public:
     {
         static_assert(std::same_as<decltype(worker()), const std::unique_ptr<DAQWorker<SimCardCollector>> &>);
         static_assert(!std::is_constructible_v<std::unique_ptr<DAQWorker<SimCardCollector>>, decltype(worker())>);
+        state_->processingThread = worker()->thread();
         QObject::connect(this, &BlockingDAQ::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         QObject::connect(worker()->thread(), &QThread::finished, worker().get(),
                          [state = state_] { ++state->threadStops; }, Qt::DirectConnection);
@@ -390,7 +404,8 @@ void workerOwnership()
     require(!processor && observer && observer->thread() != QThread::currentThread(),
             "worker ownership or thread affinity was not transferred");
     device.reset();
-    require(observer.isNull() && state->destroyed == 1 && state->threadStops == 1 && state->cleanups == 1,
+    require(observer.isNull() && state->processingThread.isNull()
+            && state->destroyed == 1 && state->threadStops == 1 && state->cleanups == 1,
             "borrowed worker survived device or was destroyed more than once");
 }
 

@@ -224,8 +224,9 @@ private:
 
     // 本层预析构先等待 worker，再取消自有测试协程，最后接续父层清理。
     // 构造失败的线程兜底在本层析构；队列信号持有只读帧份额，以 worker 为接收上下文。
-    const std::unique_ptr<DAQWorker<CollectorT>> sink_;
     QThread worker_;
+    // wait 后由主线程析构处理器，不迁回线程归属；QThread 对象须比处理器晚销毁。
+    const std::unique_ptr<DAQWorker<CollectorT>> sink_;
 
     // 预析构停止处理线程后撤测试协程；声明最末也使其先于其它族层成员销毁。
     std::unique_ptr<DeviceCoro> testCoro_;
