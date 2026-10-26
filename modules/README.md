@@ -1,6 +1,6 @@
 # 公共模块边界
 
-2026-10-26 用户定：先在本仓库建立真实构建边界，验证后再分别建立外部仓库。HandleCore 继续使用已发布仓库的固定提交；其余模块本轮由 add_subdirectory 接入，不复制源码、不保留旧路径转发头。
+2026-10-26 用户定：五个公共模块已分别建立公开 GitHub 仓库，均采用 MIT（2026 周涛 / ZHOU TAO）。主程序以 FetchContent 固定完整提交引用；本目录仅保留接入说明，不再保存模块源码副本或转发头。HandleCore 的固定提交及可选模块保持不变。
 
 | 模块/目标 | 内容 | 依赖 |
 |---|---|---|
@@ -31,7 +31,7 @@ Qt 6 能为完整值类型生成元类型；不在多个消费者处重复声明
 
 ## 接入和验证
 
-消费方先启用所需 HandleCore 模块，再引入 `cmake/HandleDependency.cmake` 与 `cmake/CoreModules.cmake`，按需链接 `Lidar::TaskCore` 或 `Lidar::DeviceCore`。Algorithm 可以单独 add_subdirectory，无需 HandleCore。各模块依赖已存在的上游目标，不反向引入主程序。
+消费方先启用所需 HandleCore 模块，再引入 `cmake/HandleDependency.cmake` 与 `cmake/CoreModules.cmake`，按需链接 `Lidar::TaskCore` 或 `Lidar::DeviceCore`。Algorithm 可以单独 FetchContent，无需 HandleCore。各库复用已存在的上游目标，缺少时拉取自己的固定依赖；不反向引入主程序。主程序在 cmake/ModuleDependencies.cmake 统一声明版本并按需创建目标，模块默认不运行其独立测试。
 
 打包扫描同时给 windeployqt 提供两个公共模块的构建导入目录，确保能继续找到 QtQuick.Dialogs 等间接依赖。
 
@@ -44,3 +44,17 @@ Qt 6 能为完整值类型生成元类型；不在多个消费者处重复声明
 - `prototypes/rhi-spectrum`：只依赖 Algorithm/UICore/ChartCore 的独立 Surface 原型。
 
 本轮不改变线程关闭、连接重连、Collector 首启/重试、副本与消费规则；不新增退出排空，也不修改 sim-ui 与 Docker 交付。
+
+## 公开仓库与版本
+
+下表记录本次接入；现行构建以 `cmake/ModuleDependencies.cmake` 为准。
+
+| 模块 | 固定提交 |
+|---|---|
+| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `eb3876e9b10b69d3161b34d6c26d17631d77545d` |
+| [UICore](https://github.com/Lateef-ZHOU/UICore) | `bf646946b884e362ee4bd10225ebb1ff16bdcd63` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `822a607b846d888c9abdfcb60034666355e64219` |
+| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `36ef8be5100275a690a9ac79ef9d789497c293e1` |
+
+各仓库的 README、LICENSE、第三方依赖说明和 Windows/Linux Actions 随源码维护。消费方选 Qt 前缀；UICore/ChartCore 当前最低为 Qt 6.11.2，ChartCore 使用 GuiPrivate，Qt 升级必须重建并验证。只改一个库时先在该库验证和提交，经批准推送后再更新本应用固定版本；标准 FetchContent 本地源码覆盖仅用于开发，发布须验证真实远端拉取。

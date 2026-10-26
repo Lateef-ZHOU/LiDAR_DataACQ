@@ -1,5 +1,26 @@
 # 维护操作
 
+## 2026-10-26：五个公共库公开发布与远端接入（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-core-publish/`。已按用户授权创建并推送 Algorithm、DeviceCore、TaskCore、UICore、ChartCore 五个公开仓库，均为 MIT，版权署名 2026 周涛（ZHOU TAO）。各仓库本地位于 Documents 下同名目录。主程序本轮接入改动仅本地提交，未推送 master；HandleCore 固定提交、sim-ui 和 Docker 未改。
+
+- 主程序由 FetchContent 从五个 HTTPS 仓库按完整提交拉取；统一版本声明见 `cmake/ModuleDependencies.cmake`，地址/版本见 [模块说明](../../modules/README.md)。删除原 `modules` 下源码副本，保留说明；测试、原型和部署扫描沿外部目标接入。各库可独立配置，复用已存在的上游目标，否则使用其固定依赖；不暗开 Handle 可选模块。
+- ChartCore 从 UICore 目标的 QML 输出目录推导导入根，不再依赖相邻源码/构建目录。独立仓库增加 README、LICENSE、第三方依赖说明、公开头编译/契约或 QML 装配测试，以及 Windows/Linux CI。发布审计逐文件比较 **57 个生产文件**与原提交 `94ad6f8` 一致（只归一化 Git 换行）；运行实现未改。主程序已拉取版本与五仓 HEAD/origin/master 一致，无非空本地源码覆盖，五仓工作树干净（publication-audit.json）。
+- Windows Qt 6.11.2：五库独立 Release 构建、CTest 均通过，UI 两库 qmllint 通过；主程序最终 Release /W4 及集成探针重建零编译/MSBuild 警告（app-build-final.log、integration-build-final.log）。最初复用旧构建目录时曾读到已迁走 shader 的旧依赖，重配置/更新生成依赖后的最终构建无此警告；保留首次日志，不将它算作零警告结果。
+- 后端独立边界 **1/1**，未加载 GUI/QML；全部 **68 个生产头 /W4 /WX 单头编译** EXIT 0。应用/UI/Charts 的 CMake qmllint 均通过。实际 Direct3D11 集成 **766/766**，覆盖官邸、三任务、采样历史、消费/保存、2D/3D 与隐藏恢复；已查看本轮 Surface 截图。最终主程序存活 8 秒，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致。
+- 调整过接入的风廓线、谱保存、Pelco-D 串口入口均重新配置/构建，CTest 各 **1/1**。windeployqt dry-run 退出 0，能够扫描外部 UI/Charts 与 QtQuick.Dialogs；未生成交付包。未重复执行完整生命周期 7 项、Surface 独立原型 114 项或实物设备测试，前轮记录保持独立。
+- ArchHFNL 从公开远端新目录拉取三个后端库，GCC / Qt **6.8.3** 基线逐头编译和 CTest 各 **1/1** 通过（linux-logs）。五仓 GitHub Actions 在 Windows 2022 / Ubuntu 24.04、Qt **6.11.2** 共 **10/10** 成功；Linux 界面测试为无窗口组件装配，不宣称已验证 Linux GPU 画质或 ARM 实机。
+- CI 首次 Windows 下载 Qt 时遇到 aqtinstall 3.3.0 不识别 Qt 6.11 新目录的问题，固定上游修复提交 `8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b`；ChartCore 另显式选择 ShaderTools 附加模块。修正仅涉及 CI/固定依赖，未改运行源码；最终 CI 如下，失败/取消的早期运行不计作通过。
+
+| 仓库 | 最终 CI |
+|---|---|
+| Algorithm | [Windows/Linux 通过](https://github.com/Lateef-ZHOU/Algorithm/actions/runs/40307333288) |
+| DeviceCore | [Windows/Linux 通过](https://github.com/Lateef-ZHOU/DeviceCore/actions/runs/40307338906) |
+| TaskCore | [Windows/Linux 通过](https://github.com/Lateef-ZHOU/TaskCore/actions/runs/40307352101) |
+| UICore | [Windows/Linux 通过](https://github.com/Lateef-ZHOU/UICore/actions/runs/40307343783) |
+| ChartCore | [Windows/Linux 通过](https://github.com/Lateef-ZHOU/ChartCore/actions/runs/40307751700) |
+
+
 ## 2026-10-26：公共模块与独立构建边界（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-module-split/`。master 本地实施，不推送；本轮建立仓内独立模块，未创建其余模块的外部 Git 仓库。HandleCore 固定版本、sim-ui/Docker 未动。

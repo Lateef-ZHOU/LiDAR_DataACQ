@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+最新停点（2026-10-26 用户定）：Algorithm、DeviceCore、TaskCore、UICore、ChartCore 已分为五个公开仓库（MIT，周涛 / ZHOU TAO），本应用改用远端固定提交，无本地源码副本；HandleCore 版本与运行逻辑保持。接入和仓库地址见 [模块说明](modules/README.md)，实际验证见维护操作。
+
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
 记录更新日：2026-10-26；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
 

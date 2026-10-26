@@ -8,12 +8,12 @@ if(TARGET Qt6::Qml OR TARGET Qt6::Quick OR TARGET Qt6::Gui)
     message(FATAL_ERROR "Backend-only consumer unexpectedly loaded GUI/QML dependencies")
 endif()
 # One translation unit per public header catches missing direct includes without a GUI umbrella.
-file(GLOB_RECURSE headers "${REPO}/modules/Algorithm/include/*.h"
-    "${REPO}/modules/DeviceCore/include/*.h" "${REPO}/modules/TaskCore/include/*.h")
+file(GLOB_RECURSE headers "${lidar_algorithm_SOURCE_DIR}/include/*.h"
+    "${lidar_devicecore_SOURCE_DIR}/include/*.h" "${lidar_taskcore_SOURCE_DIR}/include/*.h")
 set(units)
 foreach(header IN LISTS headers)
     file(READ "${header}" source)
-    if(source MATCHES "#include[^\n]*(QtQml|QQuick|UI/|Device/DAQ/AcqSaver)")
+    if(source MATCHES "#include[^\n]*(QtQml|QQuick|UI/|Acquisition/)")
         message(FATAL_ERROR "Backend header crosses UI/application boundary: ${header}")
     endif()
     if(header MATCHES "/Algorithm/" AND source MATCHES "#include[^\n]*Device/")
