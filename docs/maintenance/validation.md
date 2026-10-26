@@ -1,5 +1,22 @@
 # 维护操作
 
+## 九官邸独立发布与主程序远端接入（2026-10-26 用户定）
+
+证据目录：`C:\Users\lateef_zhou\.codex\lidar-maintenance\2026-10-26-residence-repositories`。主程序基线 `5cc6d65`，分仓/固定提交清单见 [模块说明](../../modules/README.md)。九仓公开、MIT、署名 2026 周涛（ZHOU TAO）；主程序本轮只本地提交。
+
+- 迁移审计 `source-audit.json` / `final-audit.json`：48 个生产文件迁入九官邸及 TaskCore 配套后，与基线逐字节一致（仅规范换行比较），原应用文件均已移除。应用 include/ 只剩 Workbench.h / Workbench.qml。无代码副本、转发头或中央工厂；三个计划与协程各归任务仓。
+- Windows Qt 6.11.2：主程序远端固定版本 Release /W4 构建零编译警告；取消全部 FetchContent 本地源码覆盖后实际从 GitHub 拉取，11 个本轮仓库的本地/远端/实际检出提交一致（`remote-app-configure.log` / `remote-app-build.log` / `final-audit.json`）。27 个官邸与应用公开头分别 /W4 /WX 编译通过（26 个官邸 + Workbench；`modules-final-build.log` / `app-header-build.log`）。
+- 九官邸真实页面创建、唯一具体后端的 QObject parent 与销毁验证 **9/9** 通过（`modules-final-test.log`）。国耀同一仓库验证两个型号页面。
+- 生命周期/三任务序列/等待器/处理器所有权 **7/7**（`lifecycle-test.log`），Collector/驻留 **2/2**（`collector-test.log`），Pelco-D 收发成帧 **1/1**（`serial-test.log`）；后者另以远端源码头入口重跑 **1/1**（`remote-serial-test.log`）。
+- Direct3D11 真实页面及采集集成 **777/777**，零失败（`integration-results/results.json`）：涵盖三任务、原型/消费/保存、角度历史、绘图、隐藏恢复、状态、日志、类型拒收和模块销毁。
+- CMake 配置下主程序、九官邸及 UI/Charts/TaskUI 的 qmllint 全部通过，零 Warning/Error（`remote-qmllint.log`）。最初 all_qmllint 额外触发 Debug 构建时暴露 PcapInterfaces 的 Windows 不可达尾部返回；移入 Linux 条件分支后重新验证，枚举行为未改变。
+- 新程序 8 秒离屏存活，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与既有基线一致（`smoke-result.json`）。windeployqt 只读扫描成功，确认九官邸和间接 QtQuick.Dialogs 等依赖可发现；未生成新运行包（`deploy-dry-run.log`）。
+- ArchHFNL 使用当前系统 Qt 6.12、GCC、libpcap 1.11.0 及既有私有前缀 libserialport 0.1.2，组合构建、公开头严格编译和九页面验证 **9/9** 通过（`linux-build.log` / `linux-test.log`）。这与 CI 的 Qt 6.11.2 基线分开记录，不混称版本。
+- 分仓发现多个 QObject 消费库各自生成 Pcap/SimGimbal 的元对象导致重复链接定义；HandleCore 改为在相应静态模块内唯一生成，Serial Config 导入目标全局可见。生产收发/重连/关闭实现保持。HandleCore Windows/Linux 全模块 CTest 均 **13/13**，含双消费库链接验证（`handle-final-test.log` / `linux-handle-test.log`）。TaskCore 默认核心独立构建及 CTest **2/2**（`TaskCore-test.log`）；只开启 PcapForms、不启用 GUI 的独立配置、严格头编译和 CTest **2/2** 也通过（`pcap-forms-test.log`）。
+- 全部九仓当前提交的 Actions 已通过。 GitHub CI 使用 Qt 6.11.2；硬件官邸的 Windows 自托管入口需预装依赖并显式启用，本次为 skipped，Windows 本机验证已另行执行，未声称完成真实硬件联调。SimCard 初次 Windows CI 的失败位于 Qt 并行解包创建根目录，已为五个 Windows 托管工作流提前建目录，源码不变。对应运行：[SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice/actions/runs/40338323783), [McztDevice](https://github.com/Lateef-ZHOU/McztDevice/actions/runs/40338331083), [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice/actions/runs/40339180665), [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice/actions/runs/40338400518), [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice/actions/runs/40338410755), [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice/actions/runs/40339188035), [FixedTask](https://github.com/Lateef-ZHOU/FixedTask/actions/runs/40339193459), [CycleTask](https://github.com/Lateef-ZHOU/CycleTask/actions/runs/40339201813), [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask/actions/runs/40339207031)。
+- sim-ui 工作树保持干净，Docker 文件与交付包未改；本轮不推送主程序 master。
+
+
 ## 2026-10-26：官邸分仓前的创建与装配边界（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-residence-boundaries/`。本轮在 master 收尾，未创建官邸仓库，sim-ui/Docker 不变。

@@ -45,10 +45,6 @@ find_package(Qt6 REQUIRED COMPONENTS
         GuiPrivate
         ShaderTools
 )
-# libserialport：同步阻塞串口 I/O，不用 Qt6::SerialPort；安装自带 CMake 包，imported target 携带头 / 库 / 配置映射
-find_package(libserialport REQUIRED)
-# OpenMP：径向风和风廓线算法使用；Collector 的逐包解析保持串行。
-find_package(OpenMP REQUIRED)
 
 # 固定提交的 Handle 库；各可选目标传递所需头文件和依赖。
 set(HANDLECORE_WITH_SERIAL ON)
@@ -57,13 +53,15 @@ set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include(cmake/HandleDependency.cmake)
 set(TASKCORE_WITH_QML ON)
+set(TASKCORE_WITH_PCAP_FORMS ON)
 include(cmake/CoreModules.cmake)
 include(cmake/UIModules.cmake)
+include(cmake/Residences.cmake)
 
 # ============================================================
 # ③ 目标与清单
 # ============================================================
-# include/ 仅保留应用官邸、协议和工作台；公共模块各自声明源文件与依赖。
+# include/ 仅保留工作台装配；官邸与公共库各自声明源文件和依赖。
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml" "${CMAKE_SOURCE_DIR}/include/*.js")
 
@@ -75,7 +73,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         src/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
 )
 
-# 应用官邸仍属 Lidar；公共 UI 与绘图分别来自 Lidar.UI、Lidar.Charts。
+# Lidar 仅包含应用装配；九个官邸使用各自 QML 模块。
 foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
@@ -86,7 +84,7 @@ qt_add_qml_module(LiDAR_DataACQ
         # **前缀写死**：本机 Qt 6.11 的默认前缀是 "/"（文档说的是 /qt/qml），资源会落在 :/Lidar/…——而引擎默认的
         # QML 导入路径只含 :/qt/qml，于是 import Lidar 找不到、按 URL 加载也对不上。别赌默认值，钉死。
         RESOURCE_PREFIX "/qt/qml"
-        DEPENDENCIES Lidar.UI Lidar.Charts Lidar.TaskUI
+        DEPENDENCIES Lidar.UI Lidar.Charts Lidar.TaskUI ${LIDAR_RESIDENCE_URIS}
         IMPORT_PATH ${LIDAR_QML_IMPORT_PATHS}
         QML_FILES ${LIDAR_QML_FILES}
 )
@@ -98,7 +96,7 @@ set_source_files_properties(src/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALI
 qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES src/qtquickcontrols2.conf)
 
 lidar_link_ui(LiDAR_DataACQ)
-target_link_libraries(LiDAR_DataACQ PRIVATE Lidar::TaskCore)
+lidar_link_residences(LiDAR_DataACQ)
 
 # ============================================================
 # ④ 编译政策
@@ -129,37 +127,16 @@ foreach(_src IN LISTS _lidar_sources)
     endif()
 endforeach()
 
-target_include_directories(LiDAR_DataACQ PRIVATE
-        "${CMAKE_SOURCE_DIR}/include/Device/Handle"
-        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Sqaf"
-        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Mczt"
-        "${CMAKE_SOURCE_DIR}/include/Device/GMB/Sim"
-        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/Hfnl"
-        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ"
-        "${CMAKE_SOURCE_DIR}/include/Device/DAQ/Sim"
-
-        ${CMAKE_SOURCE_DIR}/include
-        # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
-        # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
-        # "未声明的标识符"。具体任务后端各自在自己的目录。
-        ${CMAKE_SOURCE_DIR}/include/Task
-        ${CMAKE_SOURCE_DIR}/include/Task/Fixed
-        ${CMAKE_SOURCE_DIR}/include/Task/Cycle
-        ${CMAKE_SOURCE_DIR}/include/Task/Snake
-        ${CMAKE_SOURCE_DIR}/include/Device
-)
+target_include_directories(LiDAR_DataACQ PRIVATE "${CMAKE_SOURCE_DIR}/include")
 
 # ============================================================
 # ⑤ 链接与收尾
 # ============================================================
 target_link_libraries(LiDAR_DataACQ PRIVATE
-        Lidar::Serial
         Qt6::Gui
         Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
-        Lidar::Pcap Lidar::SimGimbal Lidar::SimCard
-        OpenMP::OpenMP_CXX
 )
 qt_finalize_executable(LiDAR_DataACQ)
 

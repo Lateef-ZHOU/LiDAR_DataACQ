@@ -15,13 +15,15 @@ set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include("${REPO}/cmake/HandleDependency.cmake")
 set(TASKCORE_WITH_QML ON)
+set(TASKCORE_WITH_PCAP_FORMS ON)
 include("${REPO}/cmake/CoreModules.cmake")
 include("${REPO}/cmake/UIModules.cmake")
+include("${REPO}/cmake/Residences.cmake")
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
 add_executable(device_lifecycle_probe probe.cpp family_contracts.cpp ${HEADERS})
 lidar_link_ui(device_lifecycle_probe)
-target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
-     )
+lidar_link_residences(device_lifecycle_probe)
+target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include")
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
 target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
@@ -34,7 +36,7 @@ foreach(hook IN ITEMS stream decode)
     target_include_directories(reject_missing_${hook} PRIVATE "${REPO}/include"
          )
     target_compile_options(reject_missing_${hook} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-    target_link_libraries(reject_missing_${hook} PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+    target_link_libraries(reject_missing_${hook} PRIVATE ${LIDAR_RESIDENCE_TARGETS} Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
         Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
 endforeach()
 enable_testing()

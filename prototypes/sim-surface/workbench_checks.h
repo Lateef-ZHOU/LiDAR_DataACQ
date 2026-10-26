@@ -53,7 +53,7 @@ inline bool selectTaskCards(QObject *module, const QList<QObject *> &cards)
 template<class Check>
 void checkTaskSectionOrder(QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
 {
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Lidar/FixedTaskModule.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Lidar/FixedTask/FixedTaskModule.qml"));
     QList<GMBDeviceBase *> gimbals;
     QList<DAQDeviceBase *> cards;
     for (auto *device : taskModules(settings, "gimbals")) gimbals << qobject_cast<GMBDeviceBase *>(device);
@@ -112,6 +112,15 @@ void checkDeviceModuleTypes(QQmlEngine &engine, Check check)
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -127,6 +136,15 @@ QtObject { required property SqafDevice backend }
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -146,13 +164,22 @@ QtObject {
                              "TaskBase", "FixedTask", "CycleTask", "SnakeTask"})
     {
         QQmlComponent component(&engine);
-        component.setData(QByteArray("import Lidar\nimport Lidar.TaskUI\n") + type + " {}", QUrl());
+        component.setData(QByteArray("import Lidar\nimport Lidar.Sqaf\nimport Lidar.Mczt\nimport Lidar.SimGimbal\nimport Lidar.Hfnl\nimport Lidar.LidarQ\nimport Lidar.SimCard\nimport Lidar.FixedTask\nimport Lidar.CycleTask\nimport Lidar.SnakeTask\nimport Lidar.TaskUI\n") + type + " {}", QUrl());
         check("backend cannot be directly instantiated with ordinary QML construction", component.isError());
     }
     {
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -166,6 +193,15 @@ Item { HfnlModule { id: card }; property list<GMBDeviceBase> gimbals: [card.fami
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -183,6 +219,15 @@ QtObject {
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -210,6 +255,15 @@ void checkAngleHistoryModules(QQmlEngine &engine, Check check)
     QQmlComponent component(&engine);
     component.setData(R"(import QtQuick
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
@@ -285,6 +339,15 @@ void checkModuleOwnership(QQmlEngine &engine, Check check)
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI

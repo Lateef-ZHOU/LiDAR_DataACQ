@@ -1,6 +1,6 @@
 # LiDAR_DataACQ：维护入口
 
-最新停点（2026-10-26 用户定）：Algorithm、DeviceCore、TaskCore、UICore、ChartCore 已分为五个公开仓库（MIT，周涛 / ZHOU TAO），本应用改用远端固定提交，无本地源码副本；HandleCore 版本与运行逻辑保持。接入和仓库地址见 [模块说明](modules/README.md)，实际验证见维护操作。
+最新停点（2026-10-26 用户定）：九个具体官邸已分别公开发布（MIT，2026 周涛 / ZHOU TAO）：六个设备仓库提供七种设备，国耀一仓两型号；三个任务仓库各持自己的计划和独立协程。主程序以远端固定完整提交接入，include/ 只保留 Workbench 启动与静态装配，不保存官邸源码副本。各仓拥有具体类型登记、QML 页面与独立构建/验证入口。共享网口表单转入 TaskCore 可选配套；HandleCore 的 Pcap/SimGimbal 在库内唯一编译 Qt 信号实现。运行、重试、取消与保存策略不变，sim-ui/Docker 未动。现行仓库、版本和维护入口见 [模块说明](modules/README.md)。
 
 本文件供新会话自动读取，技术细节按任务取用。上下文不依赖聊天账户或旧助手目录。
 记录更新日：2026-10-26；迁移起点：master `8fe18e7`（现行提交以 Git 为准）。
@@ -14,7 +14,7 @@
 
 ## 官邸分仓前的接口收尾（2026-10-26 用户定）
 
-后端改由各具体 QML 页通过 Qt 附加对象创建，中央工厂和 QMLDeviceHub 已删除。任务只接收 GMB/DAQ 族引用，运行参数自持并在启动时固定；AcqSaver、TaskBase、共用任务/族控件已移到 TaskCore 默认关闭的可选目标。设备页直接继承 ModulePage，通用工作台归 UICore。国耀后续一个仓库提供两种设备；本轮未建官邸仓库。完整边界见 [模块说明](modules/README.md)，验证与发布状态见 [维护操作](docs/maintenance/validation.md)。
+后端改由各具体 QML 页通过 Qt 附加对象创建，中央工厂和 QMLDeviceHub 已删除。任务只接收 GMB/DAQ 族引用，运行参数自持并在启动时固定；AcqSaver、TaskBase、共用任务/族控件已移到 TaskCore 默认关闭的可选目标。设备页直接继承 ModulePage，通用工作台归 UICore。国耀现由独立 LidarQDevice 仓库提供两种设备，九官邸发布与接入见本页最新停点。完整边界见 [模块说明](modules/README.md)，验证与发布状态见 [维护操作](docs/maintenance/validation.md)。
 
 ## 当前停点：设备组合与线程内处理（2026-10-26 用户定）
 

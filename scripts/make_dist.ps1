@@ -30,7 +30,14 @@ Copy-Item $exe $Out
 # 1 Qt
 $log = "$Out\..\windeployqt.log"
 # 经 cmd 跑：它往 stderr 写的提示（如 dxcompiler.dll 找不到）在 PowerShell 5.1 里会被当成错误记录
-$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --qmldir ""$repo\include"" --qmlimport ""$repo\build\modules\UICore"" --qmlimport ""$repo\build\modules\ChartCore"" --qmlimport ""$repo\build\modules\TaskCore\optional\qml"" ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
+$qmlImportRoots = @("$repo\build\modules\UICore", "$repo\build\modules\ChartCore",
+                    "$repo\build\modules\TaskCore\optional\qml")
+foreach ($residence in @('SqafDevice', 'McztDevice', 'SimGimbalDevice', 'HfnlDevice',
+                          'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask')) {
+    $qmlImportRoots += "$repo\build\residences\$residence"
+}
+$qmlImportArgs = ($qmlImportRoots | ForEach-Object { '--qmlimport "' + $_ + '"' }) -join ' '
+$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --qmldir ""$repo\include"" $qmlImportArgs ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
 cmd /c $cmdline
 if ($LASTEXITCODE -ne 0) { throw "windeployqt 失败，见 $log" }
 

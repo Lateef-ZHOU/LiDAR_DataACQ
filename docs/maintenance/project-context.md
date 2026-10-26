@@ -1,5 +1,9 @@
 # 项目技术说明
 
+## 官邸发布与接入（2026-10-26 用户定）
+
+九个具体官邸已分别公开发布（MIT，2026 周涛 / ZHOU TAO）：六个设备仓库提供七种设备，国耀一仓两型号；三个任务仓库各持自己的计划和独立协程。主程序以远端固定完整提交接入，include/ 只保留 Workbench 启动与静态装配，不保存官邸源码副本。各仓拥有具体类型登记、QML 页面与独立构建/验证入口。共享网口表单转入 TaskCore 可选配套；HandleCore 的 Pcap/SimGimbal 在库内唯一编译 Qt 信号实现。运行、重试、取消与保存策略不变，sim-ui/Docker 未动。现行仓库、版本和维护入口见 [模块说明](../../modules/README.md)。
+
 ## 官邸分仓前的接口收尾（2026-10-26 用户定）
 
 - 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBDeviceBase / DAQDeviceBase 的 `family` 引用供接入，不要求使用者认识具体页面类型。
@@ -8,10 +12,10 @@
 - TaskCore 的核心仍只需 Qt Core。AcqSaver 作为 DAQ 附加目标 Lidar::DAQSaving；TaskBase 作为 Lidar::TaskSupport；共用设置、运行控制、预览与族专用面板作为 Lidar::TaskUI。附加目标默认关闭，是可选参考实现，不要求其他任务官邸继承。保存路径、格式、独立线程与不排空策略保持。
 - 设备 QML 直接继承 UICore 的 ModulePage，按需使用族控件，不再强制 DeviceModule/GMBModule/DAQModule 层级。UICore 的 WorkbenchWindow 只接收两组 ModulePage 列表；应用 Workbench.qml 静态声明七设备、三任务并传入族引用，不再使用 QMLDeviceHub。切页仍常驻，布局尺寸和末尾日志保持。
 - 虚拟卡参数归 SimCardConfig，自持 450×200、60 m 门距、频点斜率 1 和计数上限 65535，不依赖国耀类型。角度历史仍在图表内；官邸约定 worldHistory 方法，经后端的直接 QML parent 在主线程取数，后台仅处理快照，无阻塞取数或额外图窗指针。
-- 国耀后续使用一个仓库输出 450×200、640×128 两个不同设备类型，共用协议与模板；本轮不创建或发布官邸仓库。其余官邸各自分仓，具体类型注册和创建随各官邸发布。
+- 国耀已由一个 LidarQDevice 仓库输出 450×200、640×128 两个不同设备类型，共用协议与模板；其余设备和三个任务各自分仓，具体类型注册和创建随各官邸发布。应用只固定版本、装配与集成验证。
 
 
-2026-10-26 公共模块已分别发布到公开仓库，应用通过 `cmake/ModuleDependencies.cmake` 声明远端地址和固定完整提交，源码不再保存在应用中；仓库、目标和边界见 [模块说明](../../modules/README.md)。模块归属不改变运行时所有权：族基定义能力，官邸实例维护状态；三个任务官邸仍在应用。Algorithm 不包含 QML/Device 头，标准时间值的界面适配由消费侧提供；线程、取消与保存退出政策保持。下文带日期的旧路径/单模块说明保留其历史依据，现行路径与构建目标以模块说明为准。
+2026-10-26 公共模块已分别发布到公开仓库，应用通过 `cmake/ModuleDependencies.cmake` 声明远端地址和固定完整提交，源码不再保存在应用中；仓库、目标和边界见 [模块说明](../../modules/README.md)。模块归属不改变运行时所有权：族基定义能力，官邸实例维护状态；三个任务官邸已分别公开分仓。Algorithm 不包含 QML/Device 头，标准时间值的界面适配由消费侧提供；线程、取消与保存退出政策保持。下文带日期的旧路径/单模块说明保留其历史依据，现行路径与构建目标以模块说明为准。
 
 
 这是按当前职责与数据流组织的接手说明。更新至 2026-10-23；迁移起点为 master `8fe18e7`，不是当前实现版本。用户已定的行为与代码核查结果放在一起；尚未决定的功能只在 [待办](backlog.md) 中记录。数值常量、协议字段和算法实现以对应源码为准。
@@ -20,19 +24,19 @@
 
 程序用于激光测风雷达采集、处理、显示及虚拟设备仿真。当前为 Windows 原生 GUI，MSVC / C++20 / Qt 6.11.2 / QML，2D 图自绘、3D 谱图用 QRhi Surface / Direct3D11；串口用 libserialport，原始网卡通信依赖 Npcap。当前 CMake 明确只支持 MSVC，不要把旧 Linux 会话记录当成已具备跨平台构建。
 
-| 位置 | 责任 |
+| 位置/仓库 | 责任 |
 |---|---|
-| `include/Algorithm/Geometry` | 旋转、关节模型、站点标定算法 |
-| `include/Algorithm/Wind` | 门距、谱峰拟合、径向风与风廓线反演 |
-| `include/Algorithm/Sim` | 风场定格、正向谱模型、电机运动模型 |
-| `include/Device/Base` | 句柄、收集器、运行槽位、设备锁、协程寿命 |
-| `include/Device/Handle` | 真实与虚拟连接的收发和采样 |
-| `include/Device/GMB`、`DAQ` | 云台/采集卡族接口、具体型号、设置、页面、处理线程 |
-| `include/Task` | 任务族基、设备选取/落盘/运行控制分区、具体计划与独立协程 |
-| `include/UI/Controls` | 业务可使用的基础输入、收缩分区、布局与主题 |
-| `include/UI/Chart` | 2D 场景图几何与文字、QRhi 高度面 |
-| `include/UI/Page` | ModulePage 公共布局、TabPane 子标签、Rail 侧栏、LogSection 日志，供模块继承 |
-| `include/UI/Workbench` | 主窗口、标签与常驻模块页面摆放；不取得内部 C++ 后端 |
+| Algorithm | 几何、径向风、风廓线和风场数学 |
+| HandleCore | Qt Core 传输、线程、连接与可选串口/Pcap/仿真机制 |
+| DeviceCore | Device、Collector、锁与运行槽 |
+| TaskCore | 协程/等待器、设备族能力、可选保存/任务业务/族 UI/网口表单 |
+| UICore、ChartCore | 通用页面/控件/工作台，以及绘图窗口 |
+| SqafDevice、McztDevice、SimGimbalDevice | 三种云台官邸，含型号协议与页面 |
+| HfnlDevice、LidarQDevice、SimCardDevice | 三个 DAQ 仓库；国耀提供两种设备 |
+| FixedTask、CycleTask、SnakeTask | 各自计划页与独立协程 |
+| `include/UI/Workbench` | 主程序启动壳与静态官邸装配 |
+| `cmake/`、`tests/`、`prototypes/` | 固定依赖版本、跨模块验证和原型 |
+
 
 2026-10-23 用户定：设备所有权与公开入口改由 QML 官邸承担。`QMLDeviceHub.qml` 声明七个型号模块，每个模块通过无状态创建工厂把 final C++ 业务对象作为自身 QObject 子对象创建；工厂不持有设备、不维护清单。C++ `DeviceHub` 删除，Workbench.h 只启动引擎，窗口的 pages 只保存 QML 模块。任务由各自 QML 入口持有 C++ 编排对象，设备官邸向任务登记内部设备；顶层不接收 backend/device/task 属性或含业务指针的模板参数包。任务选取和发起经 QML 入口，协程内部仍走原有 Collector → 等待器 → begin 验型链，不增加逐次 QML 转发。C++ 的协议、解析、锁、Collector、worker 和三种独立协程保持。
 

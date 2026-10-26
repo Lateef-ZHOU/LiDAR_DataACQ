@@ -40,7 +40,12 @@ inline QList<Template> sections(QObject &device)
 {
     const QVariantMap params{{"device", QVariant::fromValue(static_cast<QObject *>(&device))}};
     const auto section = [](const QString &name, const QVariantMap &values) {
-        const QString prefix = name == "GimbalSection" || name == "DAQControl" ? QStringLiteral("TaskUI/") : QString();
+        const QString prefix = name == "GimbalSection" || name == "DAQControl" || name == "PcapCard"
+            ? QStringLiteral("TaskUI/")
+            : name.startsWith("Sqaf") ? QStringLiteral("Sqaf/")
+            : name.startsWith("Mczt") ? QStringLiteral("Mczt/")
+            : name.startsWith("SimGimbal") ? QStringLiteral("SimGimbal/")
+            : QStringLiteral("SimCard/");
         return Template{QUrl("qrc:/qt/qml/Lidar/" + prefix + name + ".qml"), values};
     };
     if (auto *g = dynamic_cast<SqafDevice *>(&device))

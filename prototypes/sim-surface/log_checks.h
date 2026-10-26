@@ -27,7 +27,7 @@
 template<class Check>
 void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
 {
-    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalModule.qml")));
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbal/SimGimbalModule.qml")));
     std::unique_ptr<QObject> module(component.create());
     auto *gimbal = module ? module->findChild<SimGimbalDevice *>() : nullptr;
     check("Sim speed settings have a real QML owner", gimbal != nullptr);
@@ -182,7 +182,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     check("hidden log panel receives plain text", item && textOf(panel.get()).endsWith(QStringLiteral("  隐藏页 <中文消息>")));
 
     // 实际任务官邸汇总后端运行日志和 QML 设置日志，公共页只接模块信号。
-    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FixedTaskModule.qml")));
+    QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FixedTask/FixedTaskModule.qml")));
     QSignalSpy creationWarnings(&engine, &QQmlEngine::warnings);
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
         {{"gimbals", QVariant::fromValue(QList<GMBDeviceBase *>{})}, {"cards", QVariant::fromValue(QList<DAQDeviceBase *>{})}}));
@@ -524,7 +524,7 @@ void checkLogging(QQmlEngine &engine, Check check)
         check("recreated mounting page initializes from the complete installed value",
               recreatedAz && recreatedAz->property("value").toDouble() == installed.azimuth());
     };
-    QQmlComponent serialModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SqafModule.qml")));
+    QQmlComponent serialModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/Sqaf/SqafModule.qml")));
     std::unique_ptr<QObject> serialModule(serialModuleComponent.create());
     auto *serialGimbal = serialModule ? serialModule->findChild<SqafDevice *>() : nullptr;
     check("serial settings owner is the real QML module", serialGimbal != nullptr);
@@ -532,6 +532,15 @@ void checkLogging(QQmlEngine &engine, Check check)
     networkModuleComponent.setData(R"(
 import QtQuick
 import Lidar
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 McztModule {
@@ -545,7 +554,7 @@ McztModule {
     if (networkModuleComponent.isError()) qWarning() << networkModuleComponent.errors();
     std::unique_ptr<QObject> networkModule(networkModuleComponent.create());
     auto *networkGimbal = networkModule ? networkModule->findChild<McztDevice *>() : nullptr;
-    QQmlComponent simulatedModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbalModule.qml")));
+    QQmlComponent simulatedModuleComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/SimGimbal/SimGimbalModule.qml")));
     std::unique_ptr<QObject> simulatedModule(simulatedModuleComponent.create());
     auto *simulatedGimbal = simulatedModule ? simulatedModule->findChild<SimGimbalDevice *>() : nullptr;
     check("all gimbal positioning pages have a real QML owner", networkGimbal && simulatedGimbal);

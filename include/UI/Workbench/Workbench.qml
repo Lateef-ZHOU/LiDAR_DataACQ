@@ -3,6 +3,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Lidar.UI
 import Lidar.TaskUI
+import Lidar.Sqaf
+import Lidar.Mczt
+import Lidar.SimGimbal
+import Lidar.Hfnl
+import Lidar.LidarQ
+import Lidar.SimCard
+import Lidar.FixedTask
+import Lidar.CycleTask
+import Lidar.SnakeTask
 
 WorkbenchWindow {
     id: root
