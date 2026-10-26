@@ -1,6 +1,7 @@
 // 任务族业务分区：编辑官邸的时间设置，交同一个 plan 给官邸 start 组装快照。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

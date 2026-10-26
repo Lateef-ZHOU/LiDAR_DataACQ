@@ -12,6 +12,10 @@
 
 ## 当前停点
 
+- 公共模块边界（2026-10-26 用户定）：公共源码已按 modules/Algorithm、DeviceCore、TaskCore、UICore、ChartCore 分离；TaskCore 只提供协程/等待器及 GMB/DAQ 族能力，不承载三个任务官邸。Algorithm 不依赖 Device/QML，Qt 值适配在消费侧；DAQ 不依赖绘图规格或应用保存工具；SimSpectrumGenerator 回归虚拟卡官邸。HandleCore 固定远端依赖不变，本轮其余模块先以独立本地 CMake 目标接入，尚未建外部 Git 仓库。新路径、构建和注册边界见 [modules/README.md](modules/README.md)。本轮验证见维护操作，不将旧文件路径作为现状。
+
+
+
 - 等待器标准智能指针（2026-10-26 用户定）：删除 SoleOwner.h，Cell/Orders 由等待器私有 const shared_ptr 直接持有，回调显式捕获 weak_ptr；保留等待器不可复制移动、局部提升、一次性续体及迟到回调失效。Collector、锁、取消与消费链不变，不新增包装类型或状态；验证与边界见维护操作。
 
 - AcqSaver 保存边界整理（2026-10-26 用户定）：径向风与风廓线补齐建目录、打开、文本流写入及文件刷新检查，失败记录路径与诊断；径向风入口去掉 channels 顶层 const 并 move 交线程，写入端仍只读。删除仅内部使用的 dateText 薄接口，补齐直接依赖并纠正注释。文件路径、字段、精度、NaN 和时间格式保持，独立线程仍不排空、不回传结果；专项及构建冒烟见维护操作。

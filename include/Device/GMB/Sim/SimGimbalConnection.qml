@@ -1,6 +1,7 @@
 // SimGimbalConnection —— 虚拟云台的「设备连接」分区：没有物理参数，连接就是给虚拟电机上电。
 // 主线上虚拟设备不出生即起（2026-10-15 用户定：不一定用，默认起会白占资源）；精简分支由装配根出生时起、不装本分区。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

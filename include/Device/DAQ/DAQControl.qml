@@ -1,5 +1,6 @@
 // 采集卡族公共控制；型号只补充内容和是否需要单独下发累积时间。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

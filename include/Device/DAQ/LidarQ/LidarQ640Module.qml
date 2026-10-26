@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.Charts
 import QtQuick.Controls
 
 // 末端页面独持具体型号后端，在这里连接业务、图窗与控制分区。

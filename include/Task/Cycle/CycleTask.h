@@ -1,4 +1,5 @@
 #pragma once
+#include <QtQml/qqmlregistration.h>
 #include "Task/TaskBase.h"
 #include "Algorithm/Wind/WindProfile.h"
 

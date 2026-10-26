@@ -1,6 +1,7 @@
 // 任务族页面：公共草稿与业务分区。官邸提供唯一计划、预览及具体后端的末端接线。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 
 ModulePage {
     id: root

@@ -10,7 +10,7 @@
 #include "Algorithm/Geometry/GimbalModel.h" // WorldModel（本束的世界朝向，编排层交来）
 #include "Algorithm/Wind/RadialWind.h"      // 谱 → 逐门径向风速 / CNR（与真卡同一份）
 #include "Algorithm/Wind/WindProfile.h"     // 多波束 → 风廓线（同上）
-#include "Device/DAQ/AcqSaver.h"            // 族级落盘
+#include "Acquisition/AcqSaver.h"            // 应用落盘
 #include "Device/DAQ/DAQWorker.h"           // 族级帧处理契约（兼投递锚点）
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
 

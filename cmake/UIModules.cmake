@@ -1,0 +1,10 @@
+include_guard(GLOBAL)
+set(LIDAR_QML_IMPORT_PATHS "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore" "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")
+set(_lidar_modules "${CMAKE_CURRENT_LIST_DIR}/../modules")
+add_subdirectory("${_lidar_modules}/UICore" "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")
+add_subdirectory("${_lidar_modules}/ChartCore" "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")
+# 动态 Qt 下也显式导入自有静态 QML 插件；不依赖 Qt 的静态构建扫描。
+function(lidar_link_ui target)
+    target_link_libraries(${target} PRIVATE Lidar::ChartCore LidarUICoreplugin LidarChartCoreplugin)
+    target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ImportUI.cpp")
+endfunction()

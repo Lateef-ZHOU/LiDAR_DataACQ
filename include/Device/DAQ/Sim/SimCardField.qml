@@ -6,6 +6,7 @@
 // （场景不是设备设置）。风场分两根轴：竖直结构（匀强 / 线性剪切）与时域变化（定常 / 周期摆动 / 线性过渡 / 随机起伏），
 // 时域作用在地面值上、整列同步；改任一项都从此刻重新起算。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

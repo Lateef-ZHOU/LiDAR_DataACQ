@@ -7,6 +7,7 @@
 // 未限定访问。代价：delegate 的模型数据一律走 required property（本文件已如此），不再有隐式注入的 index / modelData。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

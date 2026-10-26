@@ -8,7 +8,7 @@
 #include "Algorithm/Wind/RadialWind.h"       // 谱 → 逐门径向风速 / CNR
 #include "Algorithm/Geometry/GimbalModel.h"              // WorldModel（本束的世界朝向，编排层已换好）
 #include "Algorithm/Wind/WindProfile.h"      // 多波束 → 风廓线
-#include "Device/DAQ/AcqSaver.h"        // 族级落盘：功率谱 / 径向风 / 风廓线
+#include "Acquisition/AcqSaver.h"        // 应用落盘：功率谱 / 径向风 / 风廓线
 #include "Device/DAQ/DAQWorker.h"           // 族级帧处理契约（兼投递锚点）
 #include "Device/DAQ/Hfnl/HfnlRunSide.h" // 运行侧：谱维度 / 换算 / 量程 + 收集器
 

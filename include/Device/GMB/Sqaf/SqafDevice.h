@@ -1,4 +1,5 @@
 #pragma once
+#include <QtQml/qqmlregistration.h>
 #include <algorithm>
 #include <memory>
 #include <optional>

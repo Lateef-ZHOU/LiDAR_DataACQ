@@ -3,6 +3,7 @@
 // 选中显示底色、细边与粗体；状态点和提示直接绑定各自的设备或任务。
 // 官邸提供连接、占用和持有者信息；名称拼接及设备、任务的显示文案归本组件。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 
 Rectangle {

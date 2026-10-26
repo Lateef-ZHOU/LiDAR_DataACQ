@@ -1,6 +1,7 @@
 // SimGimbalControl —— 虚拟云台的「设备控制」分区：电机的两轴限速。
 // 定位（前往云台角 / 世界角、停止、标定）在族层那块「状态与定位」（GimbalSection.qml），这里不重复。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

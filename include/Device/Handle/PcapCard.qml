@@ -1,5 +1,6 @@
 // 四台网口设备共用连接分区；表单在各自 QML 官邸，重建分区不丢设置。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

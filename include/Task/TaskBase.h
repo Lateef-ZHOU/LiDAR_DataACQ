@@ -16,7 +16,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include "Device/Base/DeviceCoro.h"
-#include "Device/DAQ/AcqSaver.h"
+#include "Acquisition/AcqSaver.h"
 #include "Device/DAQ/DAQDevice.h"
 #include "Device/GMB/GMBDevice.h"
 

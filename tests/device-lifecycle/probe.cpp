@@ -1,3 +1,4 @@
+#include "UI/Chart/ChartTypes.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -660,7 +661,7 @@ void workerShutdown()
     });
     require(device->open({receive}), "DAQ open failed");
     require(spinUntil([&] { return device->isOpen(); }), "DAQ connection failed");
-    device->startTest(1, false, {});
+    device->startTest(1, false, {}, QStringLiteral("ProbeTest"));
     require(device->isLocked(), "DAQ test start failed");
     receive->allowData.release();
     require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
@@ -925,17 +926,20 @@ void acquisitionStartAndSaveSnapshot()
     require(!card.begin(card.collectorFor(1, {}), [&](auto) { called = true; }, {}) && !called,
             "failed command without watchdog left an accepted request");
     state->sendSucceeds = true;
-    card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
+    card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")), "ProbeTest");
     require(!card.isLocked() && state->starts == 1, "non-local save URL started acquisition");
-    card.startTest(1, true, {});
+    card.startTest(1, true, {}, "ProbeTest");
     require(!card.isLocked() && state->starts == 1, "empty save URL started acquisition");
     int accumSec = 3;
+    QString sessionDir = QStringLiteral("ProbeTest");
     auto folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/测试 空格#100%"));
     for (const bool save : {true, false})
     {
         const auto expectedDirectory = folder;
         const int expectedAccumulation = accumSec;
-        card.startTest(accumSec, save, folder);
+        const auto expectedSession = sessionDir;
+        card.startTest(accumSec, save, folder, sessionDir);
+        sessionDir = QStringLiteral("NextTest");
         require(card.isLocked(), "test start did not own lock");
         // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
         folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/下次采集"));
@@ -947,7 +951,8 @@ void acquisitionStartAndSaveSnapshot()
             acquire(state->afterData);
             require(spinUntil([&] { return audit->snapshot().size() == count + 1; }), "test frame not consumed");
             const auto frame = audit->snapshot().back();
-            require(frame->accumulation == expectedAccumulation && frame->context().saveRoot.has_value() == save
+            require(frame->accumulation == expectedAccumulation && frame->context().sessionDir == expectedSession
+                    && frame->context().saveRoot.has_value() == save
                     && (!save || QUrl::fromLocalFile(frame->context().saveRoot->absolutePath()) == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
@@ -958,7 +963,7 @@ void acquisitionStartAndSaveSnapshot()
         require(statusChanges == afterCancel, "repeated cancel released the lock twice");
     }
     state->sendSucceeds = false;
-    card.startTest(1, false, {});
+    card.startTest(1, false, {}, "ProbeTest");
     require(!card.isLocked(), "failed test retained lock");
     const int afterFailure = statusChanges;
     card.cancelTest();

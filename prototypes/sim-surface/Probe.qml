@@ -1,4 +1,6 @@
 import QtQuick
+import Lidar.UI
+import Lidar.Charts
 import QtQuick.Controls
 
 ApplicationWindow {

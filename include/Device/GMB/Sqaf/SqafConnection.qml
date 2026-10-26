@@ -2,6 +2,7 @@
 //
 // 选项随创建参数交入，选中项仅存在 QML 官邸；连接时交 C++ 校验并转换为强类型。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

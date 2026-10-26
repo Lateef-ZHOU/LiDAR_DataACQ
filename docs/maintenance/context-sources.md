@@ -11,6 +11,10 @@
 
 下表的旧文件名仅标识来源主题，不要求这些文件继续存在。迁移核验记录放在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/`；新会话直接读新的主题说明。未决研究已收录在 [3D 选型接续说明](3d-rendering-options.md) 与待办中。
 
+## 2026-10-26 公共模块入口
+
+现行目录与依赖图见 [modules/README.md](../../modules/README.md)：Device/Base 的 DeviceBase、RunBase、RxTime 位于 DeviceCore；DeviceCoro 与 GMB/DAQ 族头位于 TaskCore；Algorithm、UI 控件/页面、图表分别位于各自模块。下表未带完整路径的类型名仍可按原 include 路径识别，不表示旧物理目录仍存在。Qt QML 注册已从算法与 DeviceBase 移到消费侧；三个任务官邸和型号业务留在应用。
+
 ## 关键判断的可复核入口
 
 | 判断 | 依据与检查位置 |

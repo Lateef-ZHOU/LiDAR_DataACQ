@@ -1,4 +1,6 @@
 import QtQuick
+import Lidar.UI
+import Lidar.Charts
 
 // 云台族约定定位区的位置；连接和型号控制可由官邸补充。
 DeviceModule {

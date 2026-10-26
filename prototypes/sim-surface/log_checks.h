@@ -146,7 +146,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     CycleTask other(nullptr);
     TaskBase *taskSource = &task, *otherSource = &other;
     check("tasks are their own distinct log sources", taskSource != otherSource);
-    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/LogSection.qml")));
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/UI/LogSection.qml")));
     const auto makePanel = [&](QObject *source) {
         return std::unique_ptr<QObject>(component.createWithInitialProperties({{"logSource", QVariant::fromValue(source)}}));
     };
@@ -534,6 +534,8 @@ void checkLogging(QQmlEngine &engine, Check check)
     networkModuleComponent.setData(R"(
 import QtQuick
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 McztModule {
     property bool testOccupied: false
     readonly property bool isLocked: testOccupied

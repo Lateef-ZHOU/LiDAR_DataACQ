@@ -1,4 +1,4 @@
-#include "Device/DAQ/AcqSaver.h"
+#include "Acquisition/AcqSaver.h"
 #include <QtCore/private/qabstractfileengine_p.h>
 #include <QCoreApplication>
 #include <QDate>

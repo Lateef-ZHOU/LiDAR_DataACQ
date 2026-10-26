@@ -1,10 +1,10 @@
-﻿# make_dist.ps1 —— 把 Release 的 exe 与全部运行时 dll 收进一个目录，别的机器解压即用。
+# make_dist.ps1 —— 把 Release 的 exe 与全部运行时 dll 收进一个目录，别的机器解压即用。
 #
 # 用法（仓库根，先整编 Release）：powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-Out <目录>]
 # 产物默认在 dist\LiDAR_DataACQ\（dist 不进仓库）。
 #
 # 收什么、从哪儿收：
-#   · Qt：windeployqt 收 dll、平台插件、QML 模块（按 include\ 里各 .qml 的 import 扫）；本程序自己的 QML 已编进 exe，不用收。
+#   · Qt：windeployqt 收 dll、平台插件、QML 模块（从应用 include\ 扫 import，并解析独立公共 QML 模块）；本程序自己的 QML 已编进 exe，不用收。
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
 #   · 其余 dll（libserialport、Npcap 的 wpcap / Packet 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下面三个目录取；系统 dll 不拷。
 #     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
@@ -30,7 +30,7 @@ Copy-Item $exe $Out
 # 1 Qt
 $log = "$Out\..\windeployqt.log"
 # 经 cmd 跑：它往 stderr 写的提示（如 dxcompiler.dll 找不到）在 PowerShell 5.1 里会被当成错误记录
-$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --qmldir ""$repo\include"" ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
+$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --qmldir ""$repo\include"" --qmlimport ""$repo\build\modules\UICore"" --qmlimport ""$repo\build\modules\ChartCore"" ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
 cmd /c $cmdline
 if ($LASTEXITCODE -ne 0) { throw "windeployqt 失败，见 $log" }
 

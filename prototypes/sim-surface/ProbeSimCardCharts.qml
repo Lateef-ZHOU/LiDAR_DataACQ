@@ -1,6 +1,8 @@
 // 组件级夹具接收外部后端；使用生产子标签容器，实际官邸的接线另由 Workbench 验证。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
+import Lidar.Charts
 import QtQuick.Controls
 
 TabPane {

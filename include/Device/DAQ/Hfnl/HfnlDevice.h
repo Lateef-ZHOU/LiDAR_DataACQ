@@ -1,4 +1,8 @@
 #pragma once
+#include <QDateTime>
+#include <QtQml/qqmlregistration.h>
+#include "UI/Chart/DAQChartSpecification.h"
+#include "Acquisition/AcqSaver.h"
 #include "Algorithm/Wind/VerticalWindProfile.h"
 #include <memory>
 #include <QString>
@@ -78,10 +82,10 @@ public:
 
     Q_INVOKABLE [[nodiscard]] QVariantMap chartParameters() const
     {
-        const auto homPlotConfiguration = chartSpecification(
+        const auto homPlotConfiguration = DAQChartSpecification::make(
             HfnlConfig::homSpecDbin, HfnlConfig::homSpecFreq, HfnlConfig::homDBinDist,
             HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
-        const auto cdlPlotConfiguration = chartSpecification(
+        const auto cdlPlotConfiguration = DAQChartSpecification::make(
             HfnlConfig::cdlSpecDbin, HfnlConfig::cdlSpecFreq, HfnlConfig::cdlDBinDist,
             HfnlConfig::plt2dWsMin, HfnlConfig::plt2dWsMax, HfnlConfig::plt3dValMax);
         return {{"homPlotConfiguration", homPlotConfiguration},
@@ -124,7 +128,11 @@ public Q_SLOTS:
     }
     void close() { DAQDevice::close(); }
     // 模板族层不能声明元对象；本类仅提供 QML 调用所需的槽入口。
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder)
+    {
+        DAQDevice::startTest(accumSec, save, folder, AcqSaver::sessionDir(
+            QDateTime::currentDateTime(), this->objectName() + QStringLiteral("Test")));
+    }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:

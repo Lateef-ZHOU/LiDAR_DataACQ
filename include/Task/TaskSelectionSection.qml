@@ -1,6 +1,7 @@
 // 任务族业务分区：设备选取与提交，选择仅由 QML 官邸持有。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(CMAKE_PREFIX_PATH "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
     "C:/CPPLibrary/NPCap" "C:/CPPLibrary/libserialport")
-find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate Test)
+find_package(Qt6 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools Test)
 find_package(libserialport REQUIRED)
 find_package(OpenMP REQUIRED)
 set(HANDLECORE_WITH_SERIAL ON)
@@ -14,13 +14,16 @@ set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include("${REPO}/cmake/HandleDependency.cmake")
+include("${REPO}/cmake/CoreModules.cmake")
+include("${REPO}/cmake/UIModules.cmake")
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
 add_executable(device_lifecycle_probe probe.cpp worker_contracts.cpp ${HEADERS})
+lidar_link_ui(device_lifecycle_probe)
 target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
-    "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
+     )
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-target_link_libraries(device_lifecycle_probe PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
     Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
 # 显式构建这两个目标应失败：分别验证漏写流钩子时无法实例化。
 foreach(hook IN ITEMS stream decode)
@@ -28,9 +31,9 @@ foreach(hook IN ITEMS stream decode)
     string(TOUPPER "${hook}" upper_hook)
     target_compile_definitions(reject_missing_${hook} PRIVATE QT_NO_KEYWORDS NOMINMAX PROBE_MISSING_${upper_hook})
     target_include_directories(reject_missing_${hook} PRIVATE "${REPO}/include"
-        "${REPO}/include/UI/Chart/Base" "${REPO}/include/UI/Chart/Surface")
+         )
     target_compile_options(reject_missing_${hook} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-    target_link_libraries(reject_missing_${hook} PRIVATE Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+    target_link_libraries(reject_missing_${hook} PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
         Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
 endforeach()
 enable_testing()

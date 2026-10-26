@@ -1,6 +1,7 @@
 // 三种波束任务共用的预览与进度布局；路径画法由官邸直接指定。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

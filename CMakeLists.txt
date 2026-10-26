@@ -18,7 +18,7 @@ endif ()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-# 全仓纯头实现，Q_OBJECT 都在头里：头列进目标源（见 ③），AUTOMOC 才会给它们生成 moc。
+# 业务类主要在头文件实现；各目标列出自己的 QObject 头供 AUTOMOC 扫描。
 set(CMAKE_AUTOMOC ON)
 
 # **只按 MSVC 构建**（用户定）：本机只有 msvc2022_64 这一套 Qt，警告政策、资源脚本等也只按 MSVC 写；
@@ -37,7 +37,7 @@ set(CMAKE_PREFIX_PATH
 # ② 依赖
 # ============================================================
 # 只列 C++ 直接用到的模块。QML 里 import 的 QtQuick.Controls / QtQuick.Dialogs 是引擎按导入路径在运行时装的插件，
-# 与链接无关（Qt 是动态库），样式名由 UI/Controls/qtquickcontrols2.conf 定，C++ 不碰 QQuickStyle。
+# 与链接无关（Qt 是动态库），样式名由 src/qtquickcontrols2.conf 定，C++ 不碰 QQuickStyle。
 find_package(Qt6 REQUIRED COMPONENTS
         Gui
         Qml
@@ -56,22 +56,13 @@ set(HANDLECORE_WITH_PCAP ON)
 set(HANDLECORE_WITH_SIM_GIMBAL ON)
 set(HANDLECORE_WITH_SIM_CARD ON)
 include(cmake/HandleDependency.cmake)
+include(cmake/CoreModules.cmake)
+include(cmake/UIModules.cmake)
 
 # ============================================================
 # ③ 目标与清单
 # ============================================================
-# **目录即清单**（用户定）：include/ 下每个 .h 都归本目标、每份 .qml/.js 都归模块 Lidar，没有例外，故按目录收，
-# 加文件 = 放进对的夹（CONFIGURE_DEPENDS：每次构建先重扫一遍，几十个文件可忽略）。每个文件是什么写在它自己的头注里。
-#   include/
-#     Algorithm/  Geometry/（LinAlg ← SO3 ← 云台位形模型 / 站点标定）  Wind/（谱 → 径向风 → 风廓线；风 → 几何单向）
-#     Device/     Base/（机制与契约）← Handle/（项目协议与仿真传输）← GMB/、DAQ/（族层；型号夹住各自族夹之下）；QMLDeviceHub.qml（QML 装配根）
-#     Task/       任务族基、三个独立编排、计划输入与预览
-#     UI/         公共控件、绘图与页面布局
-#       Controls/ 基础输入、收缩分区、布局与主题，供业务页面复用
-#       Chart/    Base/（2D 自绘底座）  Surface/（QRhi 3D 功率谱）及公共绘图装配
-#       Page/ ModulePage / TabPane、侧栏和日志，供业务页面继承
-#       Workbench/ 工作台标签与模块页面摆放
-#   src/          可执行文件自己的三件：入口、Windows 资源脚本、图标
+# include/ 仅保留应用官邸、协议和工作台；公共模块各自声明源文件与依赖。
 file(GLOB_RECURSE LIDAR_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.h")
 file(GLOB_RECURSE LIDAR_QML_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/include/*.qml" "${CMAKE_SOURCE_DIR}/include/*.js")
 
@@ -80,41 +71,33 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         src/main.cpp         # 入口：图形后端 / 样式 / 字体三件前置，然后造工作台；全仓没有别的 .cpp
         src/LiDAR_DataACQ.rc # Windows 资源脚本：把同夹的 LiDAR_DataACQ.ico 以 IDI_ICON1 嵌进 exe（资源管理器与窗口类都按它取图标）
         "${CMAKE_BINARY_DIR}/version.rc" # 版本资源：由 src/version.rc.in 按 project(VERSION) 生成，exe 属性页与打包脚本读它
-        include/UI/Controls/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
+        src/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
 )
 
-# ── QML 模块 Lidar ──
-# QML 随职责放置：业务分区与计划留在 Device/Task，公共控件与图表位于 UI，公共页面归 UI/Page，主窗口归 UI/Workbench。
-# 单一模块保持资源地址稳定；目录表达依赖边界，业务组件只使用公共基础 UI，不引用工作台装配组件。
-# **一个扁平模块，文件名带型号前缀**（SqafConnection / McztControl…）：QML 模块的类型名是全局的，同名会撞车；
-# 用前缀换取「公共件与官邸自己的 QML 互相 import 得到」这件事，比一夹一模块省事得多。
-# **资源路径压平**：给每份 .qml 设别名 = 裸文件名，于是不管源码住哪个夹，资源里都在 qrc:/qt/qml/Lidar/ 这一层——
-# 官邸直接声明图窗与分区实例，公共页只摆放；公共件按类型名使用，叶子壳（IntField 用
-# ValueField 之类）靠同目录隐式导入、不必 import Lidar。
+# 应用官邸仍属 Lidar；公共 UI 与绘图分别来自 Lidar.UI、Lidar.Charts。
 foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
 endforeach()
-# 清单里唯一一条按文件写的属性：Theme 是单例（文件里有 pragma Singleton，qmldir 也得这么登记）。
-set_source_files_properties(include/UI/Controls/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(LiDAR_DataACQ
         URI Lidar
         VERSION 1.0
         # **前缀写死**：本机 Qt 6.11 的默认前缀是 "/"（文档说的是 /qt/qml），资源会落在 :/Lidar/…——而引擎默认的
         # QML 导入路径只含 :/qt/qml，于是 import Lidar 找不到、按 URL 加载也对不上。别赌默认值，钉死。
         RESOURCE_PREFIX "/qt/qml"
+        DEPENDENCIES Lidar.UI Lidar.Charts
+        IMPORT_PATH ${LIDAR_QML_IMPORT_PATHS}
         QML_FILES ${LIDAR_QML_FILES}
 )
 
 # ── Quick Controls 的样式与字体 ──
 # Qt 按 :/qtquickcontrols2.conf 这个固定名字找，故改名摆到资源根。
 # **控件字体非在这儿设不可**——它来自样式（QQuickTheme）而不是 QGuiApplication::font，见那个文件的头注。
-set_source_files_properties(include/UI/Controls/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
-qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES include/UI/Controls/qtquickcontrols2.conf)
+set_source_files_properties(src/qtquickcontrols2.conf PROPERTIES QT_RESOURCE_ALIAS qtquickcontrols2.conf)
+qt_add_resources(LiDAR_DataACQ "controls_conf" PREFIX "/" FILES src/qtquickcontrols2.conf)
 
-# 主程序与独立原型共享高度面着色器，窗口统一使用 Direct3D11。
-qt_add_shaders(LiDAR_DataACQ surface_shaders PREFIX /shaders BASE include/UI/Chart/Surface/shaders
-        FILES include/UI/Chart/Surface/shaders/surface.vert include/UI/Chart/Surface/shaders/surface.frag)
+lidar_link_ui(LiDAR_DataACQ)
+target_link_libraries(LiDAR_DataACQ PRIVATE Lidar::TaskCore)
 
 # ============================================================
 # ④ 编译政策
@@ -154,18 +137,12 @@ target_include_directories(LiDAR_DataACQ PRIVATE
         "${CMAKE_SOURCE_DIR}/include/Device/DAQ/LidarQ"
         "${CMAKE_SOURCE_DIR}/include/Device/DAQ/Sim"
 
-        "${CMAKE_SOURCE_DIR}/include/UI/Chart"
-        "${CMAKE_SOURCE_DIR}/include/UI/Chart/Base"
-        "${CMAKE_SOURCE_DIR}/include/UI/Chart/Surface"
         ${CMAKE_SOURCE_DIR}/include
         # **QML_ELEMENT 要的**：qt_add_qml_module 生成的注册文件按**裸文件名** `#include <X.h>` 找声明类型的那个头
         # （见 build/lidar_dataacq_qmltyperegistrations.cpp），找不到就只留一行的 __has_include 假分支、编译期报
         # "未声明的标识符"。BeamCompassItem.h 住这儿。
         ${CMAKE_SOURCE_DIR}/include/Task
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/Geometry
-        ${CMAKE_SOURCE_DIR}/include/Algorithm/Wind
         ${CMAKE_SOURCE_DIR}/include/Device
-        ${CMAKE_SOURCE_DIR}/include/Device/Base
 )
 
 # ============================================================

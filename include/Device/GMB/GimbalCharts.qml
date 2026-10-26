@@ -1,4 +1,5 @@
 import QtQuick
+import Lidar.Charts
 
 AngleChartItem {
     id: root

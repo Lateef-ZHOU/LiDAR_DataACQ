@@ -1,5 +1,18 @@
 # 维护操作
 
+## 2026-10-26：公共模块与独立构建边界（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-module-split/`。master 本地实施，不推送；本轮建立仓内独立模块，未创建其余模块的外部 Git 仓库。HandleCore 固定版本、sim-ui/Docker 未动。
+
+- 分离 Algorithm、DeviceCore、TaskCore、UICore、ChartCore 的源码及构建目标。DeviceCore 只依赖 HandleCore/Qt Core；TaskCore 定义族能力、协程/等待器与 DAQ 处理线程，不依赖应用保存或图表。三个任务页和协程留在应用。DAQ 绘图配置进入 ChartCore；单卡会话名由官邸交快照。AcqSaver 归应用 Acquisition，SimSpectrumGenerator 归虚拟卡，数学模型继续留在 Algorithm。
+- 算法模型使用标准 system_clock::time_point，删除 QML 注册和 Device/RxTime 依赖。界面消费侧统一登记外来值；Qt 6 完整值类型由元对象系统识别，不重复声明 QMetaType 特化。DeviceCore 导出 QObject 元数据，由应用 QML_FOREIGN 登记；公共 QML 分属 Lidar.UI/Lidar.Charts，静态插件显式链接与导入，跨模块依赖供类型工具使用。
+- `tests/module-boundaries` 在未加载 Qt GUI/QML 的独立配置中逐头编译后端模块，并运行契约探针，**1/1** 通过（core-build-final.log/core-test-final.log）。全部 **68 个生产头 /W4 /WX 单头编译**零诊断，EXIT 0（headers.log）。主程序最终 Release /W4 构建零编译/MSBuild 警告（build-final.log）；配置保留原有可选 Qt6TaskTree 缺失提示，不把它计作编译零警告。
+- 生命周期/取消/三任务序列/所有权等 **7/7** 通过；补测调用者修改会话名不改变已启动协程的快照（lifecycle-test-final.log，89.05 秒）。Collector 与驻留 **2/2**，风廓线 **1/1**，保存格式与失败诊断 **1/1**；各自 configure/build/test 日志均保留。
+- 实际 Direct3D11 集成 **766/766**（integration-results-final/results.json），覆盖各官邸、任务/状态/日志、QML 原生历史转交、虚拟采样、真实 worker 信号、2D/3D 绘图、隐藏恢复和销毁；已查看 Surface 与风羽截图。首轮唯一失败是测试仍向旧 Lidar 模块查找 Theme，修正为 Lidar.UI 后全量重跑通过；生产主题/状态逻辑未为测试改变。
+- 独立 Surface 原型只接 Algorithm/UICore/ChartCore，**114/114**（rhi-results/results.json），保留布局、平顶、相机、SSAA、资源恢复验证。应用/UICore/ChartCore 的 CMake qmllint 配置均零警告/错误（lint-*-final.log；保留 unused-import 信息提示）。最终 8 秒离屏冒烟 stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致。
+- Windows 打包脚本补上两处模块导入目录。windeployqt dry-run 能解析自有模块及 QtQuick.Dialogs 等间接依赖；未生成或替换交付包。未进行 Linux、实物硬件、长期运行或新仓库发布验证。
+
+
 ## 2026-10-26：删除 SoleOwner 封装（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-26-remove-sole-owner/`。本轮在 master 工作，仅本地提交，不推送。

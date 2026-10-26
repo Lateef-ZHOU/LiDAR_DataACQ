@@ -1,6 +1,7 @@
 // 任务族业务分区：官邸持保存草稿，启动边界校验并转换目录。
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

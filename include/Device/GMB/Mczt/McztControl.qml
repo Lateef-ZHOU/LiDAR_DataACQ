@@ -6,6 +6,7 @@
 // **动作一律直发**（不起 run、不拿锁、不等到位）：这里是测试用的控制，随时能被下一条命令打断。
 // 验锁在 Device::send 里统一做——被任务占着就拒并记一条，界面不做门控。
 import QtQuick
+import Lidar.UI
 import QtQuick.Controls
 import QtQuick.Layouts
 

@@ -1,4 +1,5 @@
 import QtQuick
+import Lidar.UI
 
 // 采集卡族提供表单状态和控制区位置；官邸决定连接内容及型号控制扩展。
 DeviceModule {

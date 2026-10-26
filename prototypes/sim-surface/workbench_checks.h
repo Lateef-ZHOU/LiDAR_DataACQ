@@ -94,6 +94,8 @@ void checkDeviceModuleTypes(QQmlEngine &engine, Check check)
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 QtObject { required property SqafDevice backend }
 )", QUrl());
         SqafDevice correct(nullptr);
@@ -106,6 +108,8 @@ QtObject { required property SqafDevice backend }
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 QtObject {
     id: root
     readonly property SqafDevice backend: DeviceQmlFactory.simGimbal(root)
@@ -129,6 +133,8 @@ QtObject {
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 Item { property list<GMBModule> gimbals: [HfnlModule {}] }
 )", QUrl());
         std::unique_ptr<QObject> rejected(component.isError() ? nullptr : component.create());
@@ -139,6 +145,8 @@ Item { property list<GMBModule> gimbals: [HfnlModule {}] }
         QQmlComponent component(&engine);
         component.setData(R"(import QtQml
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 QtObject {
     id: root
     readonly property FixedTask backend: TaskQmlFactory.cycle(root)
@@ -153,6 +161,8 @@ QtObject {
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 TaskModule {
     deviceHub: QtObject { readonly property list<QtObject> devices: [] }
     settingsParameters: ({accumDefault: 10, settleDefault: 2, saveDirDefault: "file:///C:/"})
@@ -177,6 +187,8 @@ void checkAngleHistoryModules(QQmlEngine &engine, Check check)
     QQmlComponent component(&engine);
     component.setData(R"(import QtQuick
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 Item {
     SimGimbalModule { id: first; objectName: "firstMount" }
     SimGimbalModule { id: second; objectName: "secondMount" }
@@ -249,6 +261,8 @@ void checkModuleOwnership(QQmlEngine &engine, Check check)
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import Lidar
+import Lidar.UI
+import Lidar.Charts
 Item {
     id: root
     SimGimbalModule { id: gimbal }
@@ -915,7 +929,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         check("tab starts with the current device or task state without an initialization refresh",
               tooltips[i]->property("text").toString() == expected);
     }
-    auto *theme = pageEngine ? pageEngine->singletonInstance<QObject *>("Lidar", "Theme") : nullptr;
+    auto *theme = pageEngine ? pageEngine->singletonInstance<QObject *>("Lidar.UI", "Theme") : nullptr;
     check("tab status colors use the production theme", theme != nullptr);
     if (!theme) return;
     const auto openColor = theme->property("open").value<QColor>();

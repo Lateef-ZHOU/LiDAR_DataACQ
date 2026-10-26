@@ -1,4 +1,8 @@
 #pragma once
+#include <QDateTime>
+#include <QtQml/qqmlregistration.h>
+#include "UI/Chart/DAQChartSpecification.h"
+#include "Acquisition/AcqSaver.h"
 #include "Algorithm/Wind/VerticalWindProfile.h"
 #include <algorithm>
 #include <chrono>
@@ -98,7 +102,7 @@ public:
             {"heightBins", rows()}, {"maxHeight", rows() * gateSpacing()},
             {"windowSeconds", SimCardConfig::truthWindowSec},
             {"columnSeconds", std::chrono::duration<double>(SimCardConfig::fieldTick).count()}};
-        const auto plotConfiguration = chartSpecification(
+        const auto plotConfiguration = DAQChartSpecification::make(
             SimCardConfig::geometry.row, SimCardConfig::geometry.col, SimCardConfig::gateSpacingM,
             -static_cast<int>(SimCardConfig::geometry.wsAbsMax()),
             static_cast<int>(SimCardConfig::geometry.wsAbsMax()), LidarQConfig::Plt3dValMax);
@@ -227,7 +231,11 @@ public Q_SLOTS:
             Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }
     void close() { DAQDevice::close(); }
-    void startTest(const int accumSec, const bool save, const QUrl &folder) { DAQDevice::startTest(accumSec, save, folder); }
+    void startTest(const int accumSec, const bool save, const QUrl &folder)
+    {
+        DAQDevice::startTest(accumSec, save, folder, AcqSaver::sessionDir(
+            QDateTime::currentDateTime(), this->objectName() + QStringLiteral("Test")));
+    }
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
