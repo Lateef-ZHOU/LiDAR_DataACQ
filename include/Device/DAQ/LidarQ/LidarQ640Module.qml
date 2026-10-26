@@ -63,11 +63,11 @@ DAQModule {
         sendParameters: true
     }
     objectName: "LidarQ640Module"
-    readonly property string name: internals.device.displayName
-    readonly property string subtitle: internals.device.subtitle
-    readonly property bool isOpen: internals.device.isOpen
-    readonly property bool isLocked: internals.device.isLocked
-    readonly property string holder: internals.device.holder
+    readonly property string name: internals.device.device.displayName
+    readonly property string subtitle: internals.device.device.subtitle
+    readonly property bool isOpen: internals.device.device.isOpen
+    readonly property bool isLocked: internals.device.device.isLocked
+    readonly property string holder: internals.device.device.holder
 
     function enlist(task): bool { return task.addCard(internals.device, root) }
 
@@ -78,7 +78,7 @@ DAQModule {
         readonly property LidarQ640x128Device device: DeviceQmlFactory.lidarQ640(root)
     }
     Connections {
-        target: internals.device.logSource
+        target: internals.device.device.logSource
         function onLogMessage(text): void { root.logMessage(text) }
     }
 }

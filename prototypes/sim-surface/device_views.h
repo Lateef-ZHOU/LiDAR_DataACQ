@@ -16,7 +16,7 @@ struct Template
         return {{QStringLiteral("source"), source}, {QStringLiteral("properties"), properties}};
     }
 };
-inline Template charts(DeviceBase &device)
+inline Template charts(QObject &device)
 {
     QString view;
     if (dynamic_cast<GMBDeviceBase *>(&device)) view = "GimbalCharts";
@@ -31,7 +31,7 @@ inline Template charts(DeviceBase &device)
     parameters.insert("device", QVariant::fromValue(static_cast<QObject *>(&device)));
     return {QUrl("qrc:/qt/qml/Lidar/" + view + ".qml"), parameters};
 }
-inline QList<Template> sections(DeviceBase &device)
+inline QList<Template> sections(QObject &device)
 {
     const QVariantMap params{{"device", QVariant::fromValue(static_cast<QObject *>(&device))}};
     const auto section = [](const QString &name, const QVariantMap &values) {

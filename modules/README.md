@@ -6,16 +6,16 @@
 |---|---|---|
 | 外部 `Lidar::HandleCore` 及可选模块 | 线程、连接、通用传输/执行机制 | Qt Core；串口/抓包按开关引入系统库 |
 | `Lidar::DeviceCore` | DeviceBase、Device 模板、Collector、DeviceLock、收包时间别名 | HandleCore、Qt Core |
-| `Lidar::TaskCore` | DeviceCoro/等待器、GMB/DAQ 族能力、族 Collector、DAQ 处理线程与 worker 契约 | DeviceCore、Algorithm；不依赖 QML/图表/应用文件格式 |
+| `Lidar::TaskCore` | DeviceCoro/等待器、GMB/DAQ 族能力、族 Collector、DAQ 的 QThread 族基及线程内消费契约 | DeviceCore、Algorithm；不依赖 QML/图表/应用文件格式 |
 | `Lidar::Algorithm` | 几何、径向风、风廓线、风场及谱合成数学 | 标准库、Qt Core 的容器/数值工具、OpenMP；不依赖设备或 QML |
 | `Lidar::UICore` / `Lidar.UI` | 基础控件、Section、ModulePage、TabPane、Rail、LogSection | Qt Quick/QML；不认识设备、任务或具体图表 |
 | `Lidar::ChartCore` / `Lidar.Charts` | 2D/Surface 绘制器、QML 图窗、图表配置和值类型的 QML 适配 | Algorithm、UICore、Qt Quick、GuiPrivate、ShaderTools |
 
 ## 应用保留的内容
 
-`include/Device` 保留具体型号协议、Collector、Device、worker 及官邸 QML；设备和任务的业务分区/页面仍在应用中。`include/Task` 保留 LiDAR 任务公共业务、三个独立计划页和三个独立协程。TaskCore 提供设备族能力，任务官邸组合这些能力；不将三种固定编排收入公共核心。
+`include/Device` 保留具体型号协议、Collector、Device、处理 lambda 工厂及官邸 QML；设备和任务的业务分区/页面仍在应用中。`include/Task` 保留 LiDAR 任务公共业务、三个独立计划页和三个独立协程。TaskCore 提供设备族能力，任务官邸组合这些能力；不将三种固定编排收入公共核心。
 
-`include/Acquisition/AcqSaver.h` 负责本应用的路径和文件格式。单卡测试入口由具体官邸生成会话名，再与本次设置一起按值交给 DAQ 公共测试协程；族层不引用保存工具。处理器仍由 DAQ 层独占，具体型号提供实现及信号接线，线程退出/取消顺序不变。
+`include/Acquisition/AcqSaver.h` 负责本应用的路径和文件格式。单卡测试入口由具体官邸生成会话名，再与本次设置一起按值交给 DAQ 公共测试协程；族层不引用保存工具。DAQ 官邸重写 run，在线程内创建处理 lambda 和 QObject 锚点；族层组合 Device，提供初始化交接及同步关闭。结果直接发官邸信号，不再持有 QObject worker 或转发结果信号。
 
 `include/Device/DAQ/Sim/SimSpectrumGenerator.h` 负责历史窗口、随机序列、累积及 SimCardWire 成帧；其唯一生产用户是虚拟卡。内积、几何投影和高斯展宽等数学仍在 Algorithm，未改变数值和随机序列行为。
 
@@ -25,7 +25,7 @@
 
 Algorithm 使用 `std::chrono::system_clock::time_point`，不包含 Device/RxTime 头。DeviceCore 和图表消费侧各自以 `using RxTime` 指向同一标准类型，不产生封装或转换。
 
-Qt 6 能为完整值类型生成元类型；不在多个消费者处重复声明同一 QMetaType 特化。`ChartTypes.h` 只在图表边界声明 QML 外来值适配，维持 RxTime、WorldPoseHistory、VerticalWindProfilePtr 原样转交。`DeviceQmlTypes.h` 在应用界面边界登记 DeviceBase；DeviceCore 导出 QObject 元数据供工具读取，不因此链接 Qt Qml。
+Qt 6 能为完整值类型生成元类型；不在多个消费者处重复声明同一 QMetaType 特化。`ChartTypes.h` 只在图表边界声明 QML 外来值适配，维持 RxTime、WorldPoseHistory、VerticalWindProfilePtr 原样转交。`DeviceQmlTypes.h` 在应用界面边界登记 DeviceBase、GMBDeviceBase 与 DAQDeviceBase；DeviceCore / TaskCore 导出 QObject 元数据供工具读取，不因此链接 Qt Qml。
 
 主程序仍为 QML 模块 `Lidar`，公共模块为 `Lidar.UI` 和 `Lidar.Charts`。跨模块显式 import；类型名不变。公共资源地址分别为 `qrc:/qt/qml/Lidar/UI/` 和 `qrc:/qt/qml/Lidar/Charts/`，应用地址保持 `qrc:/qt/qml/Lidar/`。着色器资源继续使用 `/shaders`。Qt Controls 样式配置归应用入口 `src/qtquickcontrols2.conf`。
 
@@ -52,9 +52,9 @@ Qt 6 能为完整值类型生成元类型；不在多个消费者处重复声明
 | 模块 | 固定提交 |
 |---|---|
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `eb3876e9b10b69d3161b34d6c26d17631d77545d` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `5c63ec5c501d83a15daa65a41dca438ee4ff330f` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `bf646946b884e362ee4bd10225ebb1ff16bdcd63` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `822a607b846d888c9abdfcb60034666355e64219` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `be32451cc4d112160740d80d15eabb4fe37fbcf1` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `36ef8be5100275a690a9ac79ef9d789497c293e1` |
 
 各仓库的 README、LICENSE、第三方依赖说明和 Windows/Linux Actions 随源码维护。消费方选 Qt 前缀；UICore/ChartCore 当前最低为 Qt 6.11.2，ChartCore 使用 GuiPrivate，Qt 升级必须重建并验证。只改一个库时先在该库验证和提交，经批准推送后再更新本应用固定版本；标准 FetchContent 本地源码覆盖仅用于开发，发布须验证真实远端拉取。

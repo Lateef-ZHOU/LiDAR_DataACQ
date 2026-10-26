@@ -35,7 +35,7 @@
 // ============================================================
 class SqafDevice final
 #ifdef Q_MOC_RUN
-    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+    : public GMBDeviceBase // 模板层继承的族级元对象。
 #else
     : public GMBDevice<PelcoDHandle, SqafCollector>
 #endif
@@ -45,8 +45,6 @@ class SqafDevice final
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
     // 表单输入仅由 QML 官邸持有；连接和命令入口接收本次参数。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
-    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
     Q_INVOKABLE QVariantMap positioningParameters() const
@@ -65,7 +63,7 @@ public:
 
     ~SqafDevice() override { PreDestruction(); }
 
-    explicit SqafDevice(QObject *parent) : GMBDevice(parent)
+    explicit SqafDevice(QObject *parent) : GMBDevice(QStringLiteral("视强云台"), QStringLiteral("串口 · Pelco-D"), parent)
     {
         setObjectName(QStringLiteral("Sqaf")); // ASCII 标识：落盘会话目录名用
     }
@@ -107,10 +105,6 @@ public:
                 {"presetMin", SqafConfig::presetMin}, {"presetMax", SqafConfig::presetMax},
                 {"presetDefault", SqafConfig::presetDefault}};
     }
-
-Q_SIGNALS:
-    void mountingChanged(const WorldModel &mounting) override;
-    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
 
 private:
     void PreDestruction() noexcept final
@@ -204,7 +198,7 @@ public Q_SLOTS:
         const auto &ports = serialPorts();
         if (ports.isEmpty())
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("没有可用串口，未连接"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("没有可用串口，未连接"));
             return;
         }
         if (serialPortIndex < 0 || serialPortIndex >= ports.size()
@@ -213,32 +207,32 @@ public Q_SLOTS:
             || stopBitsIndex < 0 || stopBitsIndex >= availableStopBits().size()
             || parityIndex < 0 || parityIndex >= availableParities().size())
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("串口选项下标无效，未连接"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("串口选项下标无效，未连接"));
             return;
         }
-        GMBDevice::open(SerialParams{ports.at(serialPortIndex), qToUnderlying(availableBaudRates().at(baudRateIndex)),
+        this->device().open(SerialParams{ports.at(serialPortIndex), qToUnderlying(availableBaudRates().at(baudRateIndex)),
                                     availableDataBits().at(dataBitsIndex), availableStopBits().at(stopBitsIndex),
                                     availableParities().at(parityIndex)});
     }
-    void close() { GMBDevice::close(); }
+    void close() { this->device().close(); }
 
     // 云台指令直发：Device::send 验锁，成功文案由 QML 记录。
     bool storePreset(const int preset)
     {
         if (!validPreset(preset)) return false;
-        return send({SqafVocab::buildSetPreset(static_cast<quint8>(preset))}, {});
+        return this->device().send({SqafVocab::buildSetPreset(static_cast<quint8>(preset))}, {});
     }
     bool recallPreset(const int preset)
     {
         if (!validPreset(preset)) return false;
-        return send({SqafVocab::buildCallPreset(static_cast<quint8>(preset))}, {});
+        return this->device().send({SqafVocab::buildCallPreset(static_cast<quint8>(preset))}, {});
     }
-    bool enableSelfCheck() { return send({SqafVocab::buildSelfCheckOn()}, {}); }
-    bool disableSelfCheck() { return send({SqafVocab::buildSelfCheckOff()}, {}); }
-    bool enableAngleRealtime() { return send({SqafVocab::buildAngleRealtimeOn()}, {}); }
-    bool setAngleQueryMode() { return send({SqafVocab::buildAngleQueryMode()}, {}); }
-    bool queryPan() { return send({SqafVocab::buildQueryPan()}, {}); }
-    bool queryTilt() { return send({SqafVocab::buildQueryTilt()}, {}); }
+    bool enableSelfCheck() { return this->device().send({SqafVocab::buildSelfCheckOn()}, {}); }
+    bool disableSelfCheck() { return this->device().send({SqafVocab::buildSelfCheckOff()}, {}); }
+    bool enableAngleRealtime() { return this->device().send({SqafVocab::buildAngleRealtimeOn()}, {}); }
+    bool setAngleQueryMode() { return this->device().send({SqafVocab::buildAngleQueryMode()}, {}); }
+    bool queryPan() { return this->device().send({SqafVocab::buildQueryPan()}, {}); }
+    bool queryTilt() { return this->device().send({SqafVocab::buildQueryTilt()}, {}); }
 
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
     bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
@@ -249,7 +243,7 @@ public Q_SLOTS:
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
-    bool issueStop() override { return send(SqafVocab::stopOf(), {}); }
+    bool issueStop() override { return this->device().send(SqafVocab::stopOf(), {}); }
     bool moveLeftUp(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::LeftUp, speedCode(hSpeed), speedCode(vSpeed)); }
     bool moveUp(const int vSpeed) { return issueMove(SqafVocab::Up, 0, speedCode(vSpeed)); }
     bool moveRightUp(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::RightUp, speedCode(hSpeed), speedCode(vSpeed)); }
@@ -260,9 +254,6 @@ public Q_SLOTS:
     bool moveRightDown(const int hSpeed, const int vSpeed) { return issueMove(SqafVocab::RightDown, speedCode(hSpeed), speedCode(vSpeed)); }
 
 private:
-    // ── 本官邸自述：显示名 / 副标题 ────────────────────────
-    [[nodiscard]] QString displayName() const override { return QStringLiteral("视强云台"); }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("串口 · Pelco-D"); }
 
     // 本台的角度定位没有速度字段（Pelco-D 扩展命令只带角度），故 meta 只填两轴角度。
     bool issueGoTo(const PanTiltModel &target, const GMBMoveParameters &) override
@@ -282,12 +273,12 @@ private:
     {
         if (!SqafVocab::withinTravel(meta))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("云台运动参数超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("云台运动参数超出本云台行程（水平 %1~%2°、俯仰 %3~%4°、速度 ≤ %5），未下发")
                                 .arg(SqafConfig::panMin).arg(SqafConfig::panMax).arg(SqafConfig::tiltMin)
                                 .arg(SqafConfig::tiltMax).arg(SqafConfig::speedMax));
             return false;
         }
-        return send(SqafVocab::startOf(meta), {});
+        return this->device().send(SqafVocab::startOf(meta), {});
     }
 
     // 编号检查先于缩窄转换，非法输入不成帧。
@@ -295,7 +286,7 @@ private:
     {
         if (preset >= SqafConfig::presetMin && preset <= SqafConfig::presetMax)
             return true;
-        Q_EMIT logSource().logMessage(QStringLiteral("预置位编号超出范围（%1~%2），未下发")
+        Q_EMIT this->device().logSource().logMessage(QStringLiteral("预置位编号超出范围（%1~%2），未下发")
                                          .arg(SqafConfig::presetMin).arg(SqafConfig::presetMax));
         return false;
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include "Device/DAQ/Sim/SimCardProcessing.h"
 #include <QDateTime>
 #include <QtQml/qqmlregistration.h>
 #include "UI/Chart/DAQChartSpecification.h"
@@ -23,7 +24,6 @@
 #include "Algorithm/Wind/RangeGate.h"       // 门 → 斜距：真值列的高度
 #include "Device/DAQ/DAQDevice.h"           // 采集卡族两层
 #include "Device/DAQ/Sim/SimCardRunSide.h"  // 宪法 + 收集器
-#include "Device/DAQ/Sim/SimCardWorker.h"   // [工作线程] 反演、出图与落盘；double 转换在 Collector
 #include "Device/DAQ/Sim/WindFieldSource.h" // 虚拟风场源
 #include "Device/GMB/GMBDevice.h"           // GMBDeviceBase：所架云台的连接、身份与退场通知
 #include "Device/Handle/LidarSimCardHandle.h"    // 连接机制：钟 + 采样器
@@ -33,7 +33,7 @@
 // 交给 Handle 工作线程的计算输入仅含值与只读帧份额，不捕获页面或设备。
 class SimCardDevice final
 #ifdef Q_MOC_RUN
-    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+    : public DAQDeviceBase // 模板层继承的族级元对象。
 #else
     : public DAQDevice<LidarSimCardHandle, SimCardCollector>
 #endif
@@ -74,21 +74,16 @@ public:
 
     // mounts = 可以架上去的云台（装配根交，次序即页面次序）；出生选中虚拟云台（没有就选第一台），连接时才架上去起采样器。
     explicit SimCardDevice(Mounts mounts, QObject *parent = nullptr)
-        : DAQDevice(parent, std::make_unique<SimCardWorker>())
+        : DAQDevice(QStringLiteral("虚拟采集卡"), QStringLiteral("仿真 · 风场 → 功率谱"), parent)
     {
-        connect(this, &SimCardDevice::onConsume, worker().get(), &DAQWorker<SimCardCollector>::operator(), Qt::QueuedConnection);
         setObjectName(QStringLiteral("SimCard")); // ASCII 标识：落盘会话目录名用
-        for (GMBDeviceBase &gimbal : mounts) addGimbal(&gimbal.device());
+        for (GMBDeviceBase &gimbal : mounts) addGimbal(&gimbal);
         tick_.setInterval(SimCardConfig::fieldTick);
         connect(&tick_, &QTimer::timeout, this, &SimCardDevice::onTick);
         onTick(); // 出生先出业务快照；页面初建经 publishTruth 取得同一拍的真值列
         tick_.start();
-        auto &w = static_cast<SimCardWorker &>(*worker());
-        connect(&w, &SimCardWorker::specReady, this, &SimCardDevice::specReady);
-        connect(&w, &SimCardWorker::wsReady, this, &SimCardDevice::wsReady);
-        connect(&w, &SimCardWorker::cnrReady, this, &SimCardDevice::cnrReady);
-        connect(&w, &SimCardWorker::profileReady, this, &SimCardDevice::profileReady);
         connect(&field_, &WindFieldSource::changed, this, &SimCardDevice::onFieldChanged);
+        startProcessing();
     }
 
     ~SimCardDevice() override { PreDestruction(); }
@@ -148,16 +143,16 @@ public:
     {
         if (i == mount_ || i < 0 || i >= static_cast<int>(mounts_.size()))
             return;
-        if (!lockMatches({}))
+        if (!this->device().lockMatches({}))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("设备正被「%1」占用，不能换云台").arg(holder()));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("设备正被「%1」占用，不能换云台").arg(this->device().holder()));
             return;
         }
         mount_ = i;
-        if (isOpen())
+        if (this->device().isOpen())
             open();
         else
-            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2（连接时生效）")
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("架在：%1 · %2（连接时生效）")
                                              .arg(mounts_[i].get().device().displayName(), mounts_[i].get().device().subtitle()));
         Q_EMIT mountChanged();
     }
@@ -193,12 +188,11 @@ public:
         if (s == seed_)
             return;
         seed_ = s;
-        Q_EMIT logSource().logMessage(QStringLiteral("随机种子：%1").arg(v));
+        Q_EMIT this->device().logSource().logMessage(QStringLiteral("随机种子：%1").arg(v));
         Q_EMIT sceneChanged();
     }
 
 Q_SIGNALS:
-    void onConsume(const std::shared_ptr<const SimCardCollector> &frame) const final;
     void truthReady(VerticalWindProfilePtr profile);
     void specReady(const QVector<double> &values);
     void wsReady(const QVector<double> &values);
@@ -214,23 +208,23 @@ public Q_SLOTS:
     {
         if (mounts_.empty())
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("没有可架的云台，虚拟采集卡起不来"));
             return;
         }
         GMBDeviceBase &g = mounts_[mount_].get();
         LidarSimCardHandle::ParamType p;
-        p.sourceKey = g.device().objectName();
+        p.sourceKey = g.objectName();
         p.capture = [this, &g](const RxTime begin, const RxTime end) -> std::optional<SimSamplingInput> {
             SimSamplingInput input{readAngles(g, begin, end), slot_.recent(begin, end)};
             if (input.poses.empty() || input.scenes.empty()) return std::nullopt;
             return input;
         };
-        if (DAQDevice::open(p))
-            Q_EMIT logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
+        if (this->device().open(p))
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("架在：%1 · %2").arg(g.device().displayName(), g.device().subtitle()));
         else
-            Q_EMIT logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("虚拟采集卡已在运行")); // 同一台已连着：Handle::start 的门卫挡下，什么都不动
     }
-    void close() { DAQDevice::close(); }
+    void close() { this->device().close(); }
     void startTest(const int accumSec, const bool save, const QUrl &folder)
     {
         DAQDevice::startTest(accumSec, save, folder, AcqSaver::sessionDir(
@@ -239,6 +233,9 @@ public Q_SLOTS:
     void cancelTest() noexcept { DAQDevice::cancelTest(); }
 
 private:
+
+    void run() override { consumeFrames(makeSimCardProcessor(this)); }
+
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<SimCardDevice, decltype(&SimCardDevice::PreDestruction)>);
@@ -304,10 +301,10 @@ private:
         if (slot == v)
             return;
         slot = v;
-        Q_EMIT logSource().logMessage(what + QStringLiteral("：%1").arg(v));
+        Q_EMIT this->device().logSource().logMessage(what + QStringLiteral("：%1").arg(v));
         Q_EMIT sceneChanged();
     }
-    void onFieldChanged() { Q_EMIT logSource().logMessage(QStringLiteral("风场：") + field_.describe()); }
+    void onFieldChanged() { Q_EMIT this->device().logSource().logMessage(QStringLiteral("风场：") + field_.describe()); }
 
     // [主] 生成固定高度网格的一帧；采样历史和风羽图共用同一层数组。
     void onTick()
@@ -322,18 +319,15 @@ private:
         Q_EMIT truthReady(profile);
     }
 
-    [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟采集卡"); }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 风场 → 功率谱"); }
-
     // [主] 后端由各自 QML 官邸直接拥有；只向自己的官邸请求数据，不接触云台图窗。
     [[nodiscard]] WorldPoseHistory readAngles(GMBDeviceBase &g, const RxTime begin, const RxTime end) const
     {
         Q_ASSERT(QThread::currentThread() == thread());
-        if (!parent() || !g.device().parent() || !g.device().isOpen()) return {};
+        if (!parent() || !g.parent() || !g.device().isOpen()) return {};
         QVariant result;
         if (!QMetaObject::invokeMethod(parent(), "worldHistory", Qt::DirectConnection,
                                       Q_RETURN_ARG(QVariant, result),
-                                      Q_ARG(QVariant, QVariant::fromValue(g.device().parent())),
+                                      Q_ARG(QVariant, QVariant::fromValue(g.parent())),
                                       Q_ARG(QVariant, QVariant::fromValue(begin)),
                                       Q_ARG(QVariant, QVariant::fromValue(end)))) return {};
         return result.value<WorldPoseHistory>();

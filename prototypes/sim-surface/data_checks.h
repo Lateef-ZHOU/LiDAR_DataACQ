@@ -1,7 +1,7 @@
 #pragma once
-#include "Device/DAQ/Hfnl/HfnlWorker.h"
-#include "Device/DAQ/LidarQ/LidarQWorker.h"
-#include "Device/DAQ/Sim/SimCardWorker.h"
+#include "Device/DAQ/Hfnl/HfnlDevice.h"
+#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "Device/DAQ/Sim/SimCardDevice.h"
 #include <QtTest/QTest>
 #include <bit>
 #include <cstring>
@@ -22,10 +22,11 @@ void checkSpectrumData(const QDir &output, Check check)
             return saved.open(QIODevice::ReadOnly) && saved.readAll() == expected;
         }, 5000));
     };
-    HfnlWorker hfnl;
+    HfnlDevice hfnl{nullptr};
+    auto processHfnl = makeHfnlProcessor(&hfnl);
     QVector<double> hom, cdl;
-    QObject::connect(&hfnl, &HfnlWorker::homSpecReady, &hfnl, [&](QVector<double> data) { hom = std::move(data); });
-    QObject::connect(&hfnl, &HfnlWorker::cdlSpecReady, &hfnl, [&](QVector<double> data) { cdl = std::move(data); });
+    QObject::connect(&hfnl, &HfnlDevice::homSpecReady, &hfnl, [&](QVector<double> data) { hom = std::move(data); });
+    QObject::connect(&hfnl, &HfnlDevice::cdlSpecReady, &hfnl, [&](QVector<double> data) { cdl = std::move(data); });
     QByteArray frame(HfnlConfig::allSpecByte, '\0');
     const auto put = [&](int index, quint64 value) {
         const quint64 big = qToBigEndian(value);
@@ -36,10 +37,10 @@ void checkSpectrumData(const QDir &output, Check check)
     put(HfnlConfig::cdlSpecElementIndex, 0xffffffffffffffffULL); // 有效载荷为低 42 位
     put(HfnlConfig::cdlSpecElementIndex + HfnlConfig::cdlSpecElement - 1, 7);
     auto collector = HfnlCollector::createPrototype(1)->makeSelf();
-    hfnl(collector);
+    processHfnl(collector);
     check("unfinished HOM/CDL collector emits nothing", hom.isEmpty() && cdl.isEmpty());
     collector->feed(frame, at);
-    hfnl(collector);
+    processHfnl(collector);
     // 数值检查也只读，避免非 const 下标/尾元素访问先触发 COW 分离。
     check("HOM signed IQ powers remain exact doubles", hom.size() == 80 * 160
         && hom.at(0) == 2199023255552.0 && hom.at(1) == 5 && hom.at(hom.size() - 1) == 0);
@@ -50,15 +51,15 @@ void checkSpectrumData(const QDir &output, Check check)
     checkSaved(hom, "Hfnl-format", "HOM");
     checkSaved(cdl, "Hfnl-format", "CDL");
     VerticalWindProfilePtr homProduct, cdlProduct;
-    QObject::connect(&hfnl, &HfnlWorker::homProfileReady, &hfnl,
+    QObject::connect(&hfnl, &HfnlDevice::homProfileReady, &hfnl,
         [&](VerticalWindProfilePtr value) { homProduct = std::move(value); }, Qt::QueuedConnection);
-    QObject::connect(&hfnl, &HfnlWorker::cdlProfileReady, &hfnl,
+    QObject::connect(&hfnl, &HfnlDevice::cdlProfileReady, &hfnl,
         [&](VerticalWindProfilePtr value) { cdlProduct = std::move(value); }, Qt::QueuedConnection);
     for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
         auto ready = HfnlCollector::createPrototype(1,
             DAQContext{WorldModel(90.0 * beam, 60), {}, {}, beam == WindProfile::kBeams - 1})->makeSelf();
         ready->feed(frame, at + std::chrono::seconds(beam));
-        hfnl(ready);
+        processHfnl(ready);
     }
     check("HOM/CDL workers queue complete typed profiles with exact last-beam time",
         QTest::qWaitFor([&] { return homProduct && cdlProduct; }, 3000)
@@ -84,10 +85,11 @@ void checkSpectrumData(const QDir &output, Check check)
                 reinterpret_cast<const char *>(words.constData()) + (index - 1) * geo.bytesPerPacket(), geo.bytesPerPacket());
             c->feed(packet, at);
         }
-        Worker worker;
+        Worker worker{nullptr};
+        auto process = makeLidarQProcessor<geo>(&worker);
         QVector<double> actual;
         QObject::connect(&worker, &Worker::specReady, &worker, [&](QVector<double> data) { actual = std::move(data); });
-        worker(c);
+        process(c);
         check(qPrintable(QString("LidarQ %1x%2 packet stream becomes exact double list").arg(geo.row).arg(geo.col)), actual == expected);
         check(qPrintable(QString("LidarQ %1x%2 worker shares Collector double array").arg(geo.row).arg(geo.col)), actual.constData() == c->constFrame().constData());
         checkSaved(actual, QString("LidarQ%1-format").arg(geo.row), "CDL");
@@ -106,25 +108,26 @@ void checkSpectrumData(const QDir &output, Check check)
                     reinterpret_cast<const char *>(words.constData()) + (index - 1) * geo.bytesPerPacket(), geo.bytesPerPacket());
                 ready->feed(packet, at + std::chrono::seconds(beam));
             }
-            worker(ready);
+            process(ready);
         }
         check(qPrintable(QString("LidarQ %1x%2 worker queues typed profile with exact last-beam time").arg(geo.row).arg(geo.col)),
             QTest::qWaitFor([&] { return bool(product); }, 3000)
             && product->at == at + std::chrono::seconds(3)
             && product->winds.size() == static_cast<std::size_t>(geo.row));
         if (geo.row == 450) {
-            SimCardWorker sim;
+            SimCardDevice sim{{}};
+            auto processSim = makeSimCardProcessor(&sim);
             QVector<double> simulated;
-            QObject::connect(&sim, &SimCardWorker::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
+            QObject::connect(&sim, &SimCardDevice::specReady, &sim, [&](QVector<double> data) { simulated = std::move(data); });
             auto sc = SimCardCollector::createPrototype(1)->makeSelf();
             sc->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(sc->buildStart().first())->requestId)
                 + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)), at);
-            sim(sc);
+            processSim(sc);
             check("virtual and real 450x200 workers emit identical double lists", simulated == expected);
             check("SIM worker shares Collector double array", simulated.constData() == sc->constFrame().constData());
             checkSaved(simulated, "SimCard-format", "SIM");
             VerticalWindProfilePtr simProduct;
-            QObject::connect(&sim, &SimCardWorker::profileReady, &sim,
+            QObject::connect(&sim, &SimCardDevice::profileReady, &sim,
                 [&](VerticalWindProfilePtr value) { simProduct = std::move(value); }, Qt::QueuedConnection);
             for (int beam = 0; beam < WindProfile::kBeams; ++beam) {
                 auto ready = SimCardCollector::createPrototype(1,
@@ -132,7 +135,7 @@ void checkSpectrumData(const QDir &output, Check check)
                 ready->feed(SimCardWire::encode(SimCardWire::decode<SimCardWire::Command>(ready->buildStart().first())->requestId)
                     + QByteArray(reinterpret_cast<const char *>(words.constData()), words.size() * sizeof(quint16)),
                     at + std::chrono::seconds(beam));
-                sim(ready);
+                processSim(ready);
             }
             check("SIM worker queues the same complete profile type and exact last-beam time",
                 QTest::qWaitFor([&] { return bool(simProduct); }, 3000)
@@ -140,8 +143,8 @@ void checkSpectrumData(const QDir &output, Check check)
                 && simProduct->winds.size() == static_cast<std::size_t>(geo.row));
         }
     };
-    checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Worker>();
-    checkLidarQ.template operator()<LidarQGeometry::Geo640x128, LidarQ640x128Worker>();
+    checkLidarQ.template operator()<LidarQGeometry::Geo450x200, LidarQ450x200Device>();
+    checkLidarQ.template operator()<LidarQGeometry::Geo640x128, LidarQ640x128Device>();
     QVector<double> fractional(80);
     for (int i = 0; i < 80; ++i)
         fractional[i] = 0.125 + 1000.25 * std::exp(-0.5 * std::pow((i - 31.25) / 3.5, 2));

@@ -42,7 +42,7 @@
 // ============================================================
 class McztDevice final
 #ifdef Q_MOC_RUN
-    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+    : public GMBDeviceBase // 模板层继承的族级元对象。
 #else
     : public GMBDevice<PcapHandle, McztCollector>
 #endif
@@ -54,8 +54,6 @@ class McztDevice final
     // 连接与控制分区只编辑 QML 官邸；后端接收本次提交的参数。
     // 速度设置仅在 QML 官邸；命令和任务工厂显式接收本次值。
     // 标定整值从族层读取；固定行程随 QML 模板按值交入，不另存设备属性。
-    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 
 public:
     [[nodiscard]] QVariantMap connectionParameters() const
@@ -80,7 +78,7 @@ public:
     ~McztDevice() override { PreDestruction(); }
 
     // 角一律本机定义（俯仰：水平 = 0、抬头为正）：码↔角的换算在 McztVocab，这里、界面、任务都只见本机角。
-    explicit McztDevice(QObject *parent) : GMBDevice(parent)
+    explicit McztDevice(QObject *parent) : GMBDevice(QStringLiteral("铭辰云台"), QStringLiteral("网口 · UDP"), parent)
     {
         setObjectName(QStringLiteral("Mczt")); // ASCII 标识：落盘会话目录名用
     }
@@ -101,10 +99,6 @@ public:
                 {"tiltSpeedDefault", McztConfig::tiltSpeedDefault}};
     }
 
-Q_SIGNALS:
-    void mountingChanged(const WorldModel &mounting) override;
-    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
-
 private:
     void PreDestruction() noexcept final
     {
@@ -117,7 +111,7 @@ private:
     {
         if (!std::isfinite(value))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("云台速度不是有限数，未下发"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("云台速度不是有限数，未下发"));
             return std::nullopt;
         }
         const double step = McztConfig::speedStep;
@@ -127,7 +121,7 @@ private:
     {
         if (!parameters.speeds)
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("铭辰定位缺少两轴速度，未下发"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("铭辰定位缺少两轴速度，未下发"));
             return std::nullopt;
         }
         const auto pan = commandSpeed(parameters.speeds->pan, McztVocab::PanSpeedMax);
@@ -192,9 +186,9 @@ private:
         const QString cleared = names(static_cast<quint16>(status_ & ~status));
         status_ = status;
         if (!raised.isEmpty())
-            Q_EMIT logSource().logMessage(QStringLiteral("云台报警：") + raised);
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("云台报警：") + raised);
         if (!cleared.isEmpty())
-            Q_EMIT logSource().logMessage(QStringLiteral("报警解除：") + cleared);
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("报警解除：") + cleared);
     }
 
     quint16 status_ = 0; // [仅 worker] 上一帧的 BIT 状态字（只为判变化）
@@ -222,11 +216,11 @@ public Q_SLOTS:
     bool open(const int interfaceIndex, const QString &hostIP, const int hostPort,
               const QString &deviceIP, const int devicePort)
     {
-        const auto params = PcapForm::parseParameters(this->logSource(), interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
+        const auto params = PcapForm::parseParameters(this->device().logSource(), interfaceIndex, hostIP, hostPort, deviceIP, devicePort,
             std::nullopt, GMBDevice::kPcapReadTimeout, GMBDevice::kPcapKernelBufferBytes);
-        return params && GMBDevice::open(*params);
+        return params && this->device().open(*params);
     }
-    void close() { GMBDevice::close(); }
+    void close() { this->device().close(); }
     // Qt 入口接收页面参数；成功只返回结果，文案由 QML 生成。标定三个角一次提交。
     bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
     {
@@ -265,20 +259,16 @@ private:
                                McztTiltMeta::position(target.tilt(), speeds->tilt));
     }
 
-    // ── 本官邸自述：显示名 / 副标题 ────────────────────────
-    [[nodiscard]] QString displayName() const override { return QStringLiteral("铭辰云台"); }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("网口 · UDP"); }
-
     // 直发一帧（不造斗、不起 run、不拿锁，见上方分区注）。组包前查行程，与造斗同一道 McztVocab::withinTravel：
     // 越界不发、记一条。验锁与连接由 `send`（canEngage）判，拒发时它自己记日志。
     bool issue(const McztPanMeta &pan, const McztTiltMeta &tilt)
     {
         if (!McztVocab::withinTravel(pan, tilt))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("云台运动参数超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("云台运动参数超出协议量程（方位 0~360°、俯仰 −2°~+92°），未下发"));
             return false;
         }
-        return send(McztVocab::startOf(pan, tilt), {}); // 空令牌 = 我不持锁；与 Collector 共用成帧
+        return this->device().send(McztVocab::startOf(pan, tilt), {}); // 空令牌 = 我不持锁；与 Collector 共用成帧
     }
 
 };

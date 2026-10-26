@@ -17,7 +17,7 @@ include("${REPO}/cmake/HandleDependency.cmake")
 include("${REPO}/cmake/CoreModules.cmake")
 include("${REPO}/cmake/UIModules.cmake")
 file(GLOB_RECURSE HEADERS "${REPO}/include/*.h")
-add_executable(device_lifecycle_probe probe.cpp worker_contracts.cpp ${HEADERS})
+add_executable(device_lifecycle_probe probe.cpp family_contracts.cpp ${HEADERS})
 lidar_link_ui(device_lifecycle_probe)
 target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include"
      )
@@ -25,7 +25,7 @@ target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMA
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
 target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
     Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
-# 显式构建这两个目标应失败：分别验证漏写流钩子时无法实例化。
+# 显式构建这两个目标应失败：分别验证缺少机制回调构造参数、漏写型号解码钩子。
 foreach(hook IN ITEMS stream decode)
     add_library(reject_missing_${hook} OBJECT EXCLUDE_FROM_ALL probe.cpp)
     string(TOUPPER "${hook}" upper_hook)

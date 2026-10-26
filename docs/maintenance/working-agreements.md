@@ -25,9 +25,18 @@
 
 ## 封装与生命周期
 
+2026-10-26 用户定：GMB/DAQ 族改为组合持有 Device。GMBDeviceBase 继承 QObject，DAQDeviceBase 继承 QThread，只有官邸实现处理线程 run。Device 独持 onStream/onConsume 回调，删除 onCompleted 虚转发；完成帧仍在主线程先提交消费、再通知等待器。DAQWorker、各型号 QObject worker、sink_、独立 QThread 成员和 moveToThread 全部删除。
+
+每个 DAQ run 在工作线程创建局部 QObject 锚点及唯一的型号处理 lambda，排队消息只携只读 Collector 份额，不复制有状态的 lambda。风廓线环及写位置随该闭包在线程内构造、使用和销毁；闭包对官邸只发结果信号，不访问其主线程业务成员。QML 在主线程接收，跨线程 C++ 使用者也必须指定接收上下文。启动用一次 QSemaphore 交接，回调安装后才允许首帧提交，不维护运行/关闭状态位。
+
+末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
+
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、connectionChanged 延迟裁定和退出不排空政策均保持。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+
+
 2026-10-25 用户定：GMB 族基与模板层 collectorFor 同为 const，保留型号的 const makeMoveCollector 虚接口；型号负责行程检查及协议组装，族入口只交出只读原型，不启动设备。const 不增加跨线程调用保证。安装标定归属、收包按值投递 RxTime/位形及预析构链保持，不增加状态或转发层。
 
-2026-10-25 用户定：DAQ 模板层直接调用 CollectorT::createPrototype(accumSec, context)，不再要求设备型号实现虚工厂；族基及模板入口 collectorFor 为 const，不修改设备，const 不等于跨线程调用保证。DAQCollectorLike 在既有 feed/makeSelf 约束外，检查该调用无需实例且精确返回 shared_ptr<const C>。运行区独立性与轻量原型仍由工厂实现保证。DAQDevice 通过 unique_ptr 接管处理器，const unique_ptr 借出口仅供官邸接线，不复制或转交所有权；Qt 队列共享的是完成帧，不共享处理器。单卡测试会话目录名在循环前一次生成，不回存设备或逐帧重新格式化。onCompleted/onConsume、stopWorker → cancelTest → 父层预析构以及构造失败的析构关停保持。绘图参数辅助接口和空原型日志维持本轮前行为。
+2026-10-25 用户定：DAQ 模板层直接调用 CollectorT::createPrototype，collectorFor 为 const；只读原型、启动快照和单卡测试会话目录名保持。处理器所有权与线程形制按上方 2026-10-26 裁定执行。
 
 2026-10-25 用户定：RunAwaiter 的完成回调只回填本轮成功成品，allCompleted 仅检查每项非空，不重复调用 settled；该前提依赖原型在提交时移出和完成通知排队到主线程。析构仍需检查空项/settled，因为部分拒收后的账本可能含未提交原型，不能一并简化。HeldLock 的临时份额以 move 交出，单设备构造直接 emplace 账本项，不经 initializer_list 复制；不新增状态、转发层或完成计数。等待器合并、成功结果账本复制和异常诊断继续暂缓。
 
@@ -45,7 +54,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 2026-10-25 用户定：DeviceLock 的 arm/ring 均在主线程调用，ring 同步执行回调，const 不提供线程安全。安装者负责依赖寿命或安全失效、同步重入和重复触发，不向撤单/析构路径抛异常；现有 AwaiterBase 通过弱引用观测 Cell，不能把这一实现保证推广到任意 std::function。RunAwaiter 析构须同时接住空 Collector 与未完成 Collector，统一通过现有族 stop 出示原锁撤单，不新增状态、锁、线程转发或第二条收尾路径。
 
-2026-10-25 用户定：Device 模板层 open(params)、start、send、stop 是继承链内部机制，使用 protected；生产公开调用保持官邸连接/手动命令和设备族 begin/stop，不为访问收紧新增转发层。close、实际状态/日志读口及 DeviceBase 的锁接口保留现有边界；绘图参数按下述官邸边界提供。
+Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
 2026-10-25 用户定：设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取现有 Handle 和锁，七个 QML 官邸绑定后交给标签，不新增状态缓存或写口。占用优先显示持有者，其次按连接显示空闲/未连接；空闲不是 run_ 判据。statusChanged 保留原发射位置，并继续驱动 TaskBase 的排队收尾；不因文案迁移调整连接、重连、取消或任务链。
 
@@ -55,13 +64,13 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 已有明确例外：`QuickChartItem` 的两根轴；`DAQCollector` 的帧时刻，均由代码注释说明。2026-10-18 解析前移后，谱数组由具体 Collector 私有保存，族基的字节缓冲例外已删除。绘图库的时间锚、悬停方向/轴侧及具体折线点列也已私有化，SeriesChart 仅通过只读契约绘制。
 
-不把“契约清楚”机械理解为所有虚函数都必须纯虚。`Collector::buildStop` 的空默认实现有实际用途；必须由派生类提供的行为不能用默认空体掩盖漏写，`Device::onStream` / `GMBDevice::decodeStream` 已改为纯虚；设备须遵守下述提前关停协议。析构访问级别和是否虚析构按实际销毁路径判断，不能仅因为目前使用 shared_ptr 就忽略裸删除边界。
+不把“契约清楚”机械理解为所有虚函数都必须纯虚。`Collector::buildStop` 的空默认实现有实际用途；必须由派生类提供的行为不能用默认空体掩盖漏写，Device 的流回调必须显式传入，`GMBDevice::decodeStream` 保持纯虚；设备须遵守下述提前关停协议。析构访问级别和是否虚析构按实际销毁路径判断，不能仅因为目前使用 shared_ptr 就忽略裸删除边界。
 
 2026-10-18 用户定：析构清理路径不调用非 final 的业务虚函数，包含经普通成员函数间接调用；final 例外仍须保证目标实现及其依赖存活，不作为并发回调安全的豁免。该约束不禁止虚析构函数本身。清理在末端析构首句进入内部预析构链，派生状态仍未拆除；不把纯虚改成默认空体当作生命周期修复。成员按依赖顺序声明，但基类持有的线程若会回调派生类，必须另行保证回调退出先于派生状态清理，不能只依赖基类成员的逆序析构。
 
 异步回调要同时证明对象还活着、结果仍属于这一轮、完成只发生一次。QObject 自身状态优先成员函数连接并指定 receiver；跨对象装配可用有上下文的 lambda。不要用一句“lambda 不安全”替代寿命分析。
 
-2026-10-25 用户定：只用于交给下游的固定派发回调，不先存为本层数据成员再复制。用私有静态工厂，类内声明、类外定义，现场返回 lambda 交接收方持有；不另加逐次调用的业务转发。一次性交出的回调可 move，仍有其他消费者或承担重入保活的份额不能移空。动态取消铃、完成回调、排队消息与连接快照按各自寿命持有，不把这项整理推广为删除所有 std::function 成员。
+2026-10-25 用户定：只用于交给下游的固定派发回调，不先存为本层数据成员再复制。用返回 lambda 的工厂现场构造，交接收方独持；没有循环依赖时可以类内定义；不另加逐次调用的业务转发。一次性交出的回调可 move，仍有其他消费者或承担重入保活的份额不能移空。动态取消铃、完成回调、排队消息与连接快照按各自寿命持有，不把这项整理推广为删除所有 std::function 成员。
 
 2026-10-25 后续用户定：恢复 Device 经 connectionChanged(false) 统一收尾，在所属主线程执行 teardown → dropLock → statusChanged；true 刷新只读状态。close 只同步停止 Handle，换参 open 也会停止旧连接，两者均是用户强制打断通道，不加设备占用检查。已接受的时序缺陷：旧 false 未送达前重连并下新单，迟到通知可能误撤新任务、释放新锁、停新看门狗，并向新连接发送停机指令；正常分次操作通常不触发，不以新增状态位、连接代数或重复同步收尾补救。加锁、首次启动及手动发送仍经 canEngage；自动重连和原消费链保持。预析构仍同步停止线程、发 retiring、撤单和放锁，不依赖退出时处理队列。
 
@@ -103,7 +112,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 2026-10-23 用户定：单卡取消统一公开为 cancelTest()，直接 reset 自有协程，空槽本身安全，不再用 stopTest 或 done 判断包一层。停止按钮和预析构共用该逻辑；按钮成功日志由 QML 发送，启动入口同样统一为 startTest(accumSec, save, folder)，末端只保留 Qt 元对象必需的同名槽适配，并显式限定父层调用，避免同名递归；不保留旧 onTestStart 别名。
 
-2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 在具体型号构造体直接连接 worker。单卡累积时间、目录 url 与保存开关统一由 DAQModule.qml 持有，DAQControl 只编辑官邸这份状态并记录设置日志。启动时显式传入全部参数，C++ 仅在实际保存边界校验 URL 并转换 QDir，协程按值持有本轮快照；国耀手动下发统一为 sendParams(accumSec)，显式传秒数；末端同名 Qt 槽调用父层，仍复用原协议钳制与发送路径，不保留旧 onSendParams 别名。范围、默认值和初始目录只作为创建值提供，不回存 C++。任务设置随后按本节最新裁定迁入各自 QML 官邸。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
+2026-10-23 用户定：删除 DAQ 族 prepare、accumMin/accumMax 与 connectConsumer。累积范围由具体官邸按固定参数值交 QML；任务 QML 对已登记卡的范围取交集，不再向 C++ 族接口反查。实际累积时间由各型号 Collector 钳制，国耀随 buildStart 下发参数，国实固定启动命令不变。onConsume 的当前回调接入及线程内闭包见本节 2026-10-26 裁定。单卡累积时间、目录 url 与保存开关统一由 DAQModule.qml 持有，DAQControl 只编辑官邸这份状态并记录设置日志。启动时显式传入全部参数，C++ 仅在实际保存边界校验 URL 并转换 QDir，协程按值持有本轮快照；国耀手动下发统一为 sendParams(accumSec)，显式传秒数；末端同名 Qt 槽调用父层，仍复用原协议钳制与发送路径，不保留旧 onSendParams 别名。范围、默认值和初始目录只作为创建值提供，不回存 C++。任务设置随后按本节最新裁定迁入各自 QML 官邸。虚拟卡不再提供独立采前 prepare，到点按完整窗口查历史，缺失仍静默不产帧。
 
 2026-10-23 用户定：设备由各自 QML 官邸拥有，QMLDeviceHub 管理模块清单；无状态工厂只负责创建 final C++ 子对象，不再充当 C++ Hub。顶层只见页面、名称与状态，不能通过公开属性取得内部 backend 或含设备指针的参数包。任务选取、整项任务发起经过 QML 官邸；协程内部仍直接使用设备族和 Collector/begin，不把每次提交再绕回 QML。预览也通过 QML 云台接口，安装姿态通知仍携完整值。QObject 反射不构成安全隔离，此约束针对生产源码和公开接口。
 
@@ -148,7 +157,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 - 不用防抖、延时或额外状态位掩盖机制错误；机制不合适就讨论更换。采样节拍、超时看门狗、动画驱动等有明确业务含义的定时器正常保留。
 - 任务结束、取消、断线、销毁必须沿同一套资源回收关系收场。历史 QWidget、QtSerialPort、Linux 守护会话的处理方式不能直接套到当前程序。
 
-2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 protected const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；任务日志在 2026-10-20 重整后统一为 TaskBase 的 logMessage；任务官邸仅转交 C++ 运行日志，设置日志直接由官邸发出，公共页只听官邸信号，没有 TaskPage 中转或 task.logSource 借出层。设备末端析构首句先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
+2026-10-18 用户定：面板日志只由 QML 保存最近 50 条，并在收到消息时生成 `hh:mm:ss` 墙钟；不要求反映收包瞬间。C++ 只发无时间、无缓存的 `logMessage(QString)`。同日收紧为设备各层共用现有 Handle 的 `logMessage`：DeviceBase 不再定义日志信号，也无 logRequested、自身转发或 Handle→Device 中继。Device 通过 const `logSource()` 直接发射 Handle 信号，QML 经只读 `device.logSource` 属性借用该对象；不新增日志对象或缓存。Handle 对象与 QQmlEngine 同属 GUI 线程，信号可从收包线程发出，由 Qt 自动将 QML 处理投递回 GUI；测试验证处理线程，不要求发射线程为 GUI。网卡设置日志接到 Handle；任务日志在 2026-10-20 重整后统一为 TaskBase 的 logMessage；任务官邸仅转交 C++ 运行日志，设置日志直接由官邸发出，公共页只听官邸信号，没有 TaskPage 中转或 task.logSource 借出层。设备末端析构首句先 wait 后清理的约束保持不变。常驻页面隐藏仍收报；组件创建前的消息不重放，销毁即释放历史，切换日志源清空历史。此约定只影响面板日志，采集/位形时刻与未来日志落盘待办不变。
 
 2026-10-20 用户定、2026-10-25 收紧接口：绘图与固定规格归具体官邸。QML 官邸声明图窗，C++ 官邸按型号常量生成 chartParameters() 值，通过自身 Q_INVOKABLE 入口交给自己的 QML；DeviceBase 不要求绘图契约，也不提供默认空实现。国耀共用型号模板生成参数，两个具体 Qt 类型只作必要的同名元对象适配。族层不保存 angleConfiguration_ 或型号规格缓存。共享绘图 QML 只消费创建参数与数据通知，不能反查设备或让顶层补型号参数。
 

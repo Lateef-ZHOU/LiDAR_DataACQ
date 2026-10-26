@@ -252,7 +252,7 @@ int main(int argc, char **argv)
     }
     // 不连接真设备：逐一实例化实际型号页面，验证属性接线、尺寸与 QML 对 Item 的所有权。
     window->hide();
-    const auto checkPage = [&](DeviceBase &device, const QStringList &properties, const QList<int> &tabs) {
+    const auto checkPage = [&](QObject &device, const QStringList &properties, const QList<int> &tabs) {
         QQuickWindow hardwareWindow;
         hardwareWindow.resize(1100, 760);
         const auto pageTemplate = ProbeViews::charts(device);

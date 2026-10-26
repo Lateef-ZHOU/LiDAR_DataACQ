@@ -1,5 +1,19 @@
 # 维护操作
 
+## 2026-10-26：族组合 Device 与线程内处理闭包（用户定）
+
+证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-device-composition/`。改动跨 DeviceCore、TaskCore 与 master 应用；HandleCore、sim-ui 和 Docker 交付未改。DeviceCore `5c63ec5`、TaskCore `be32451` 已获用户授权推送，应用 master 仅本地提交；完整固定提交见模块说明。
+
+- Device 改为 final 可组合对象，显式接收 onStream/onConsume 回调；GMB/DAQ 族分别继承 QObject/QThread，组合持有唯一机制对象。删除 onCompleted 虚转发、DAQWorker、型号 QObject worker、sink_、moveToThread 和额外线程成员。具体 run 创建一份局部锚点和处理闭包，环形数据/写位置只归闭包；闭包不读写官邸主线程业务成员，只发结果信号。
+- 保持先提交消费、后通知协程；处理线程退出后在本线程销毁闭包和锚点，主线程 wait 返回后清空消费回调，随后取消测试并销毁 Device。Device 停 Handle 后再 retiring/撤单/释放锁；构造失败及普通取消不另建状态链。族 QObject 的身份与页面 parent 继续用于会话目录、采样源和历史查询；QML 机制状态改从 backend.device 读取。
+- Windows Qt 6.11.2：Release /W4 构建通过，生产编译无警告（release-final.log）；34 个应用生产头独立 /W4 /WX 编译通过（headers.log，最终重新执行 EXIT 0）。DeviceCore/TaskCore 公开头分别由各自独立构建验证；CTest 各 1/1、2/2 通过，后端配置没有加载 Qt GUI/QML。TaskCore 的 processing_contract 覆盖首帧、连续闭包状态、跨线程信号与停止后交付。
+- 应用生命周期全部 7/7 通过（lifecycle-test-final.log，87.75 秒），覆盖旧完成消息/新看门狗、原型/重试、整组失败/取消保留成品、在途处理关停、构造失败、族验型、三个独立任务序列与设置快照。负编译分别按预期 C2512（缺少机制回调构造参数）和 C2259（MissingDecode）拒绝，不将任意编译失败算作通过。
+- 实际 Direct3D11 集成 766/766（online-final/results.json），涵盖四种 DAQ 规格的 double 数据与持久四束处理环、QML 日志和任务装配、采样历史、平顶/隐藏恢复、保存格式。已查看本轮 Surface 截图。初轮失败是测试仍按旧继承关系找对象/屏蔽通知，以及会话名、虚拟历史查询仍取内层 Device 身份；修正对应访问后全量重跑通过，保留失败日志。
+- CMake qmllint 最终无警告/错误（qmllint-final.log，仅 unused-import 信息）。首次检查发现已有模块导入根使用了不存在的 QT_QML_OUTPUT_DIRECTORY 目标属性，应用构建入口改用 Qt 实际的 QT_QML_MODULE_OUTPUT_DIRECTORY；未修改 UI/Chart 运行源码。最终主程序离屏存活 8 秒，stderr SHA256 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865` 与基线一致。
+- ArchHFNL GCC / Qt 6.8.3：上传本轮 DeviceCore/TaskCore 源码，在独立目录配置、逐头构建和 CTest，各 1/1、2/2 通过（linux.log）。这是后端库最低 Qt 版本验证，不宣称 Windows 主程序已在 Linux 构建；没有运行实物设备测试或增加退出保存排空。
+- 发布后取消主程序的两项本地源码覆盖，从 HTTPS 远端拉取固定提交，Release 构建及 qmllint 均零警告，8 秒离屏冒烟再次匹配原基线（remote-configure/build/lint.log、smoke-result.json）。ArchHFNL 也在新目录从远端分别克隆两库，不使用源码覆盖，独立构建和 CTest 仍各 1/1、2/2 通过（linux-remote.log）。两个库工作树及远端提交一致；主程序不推送。
+
+
 ## 2026-10-26：五个公共库公开发布与远端接入（用户定）
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-26-core-publish/`。已按用户授权创建并推送 Algorithm、DeviceCore、TaskCore、UICore、ChartCore 五个公开仓库，均为 MIT，版权署名 2026 周涛（ZHOU TAO）。各仓库本地位于 Documents 下同名目录。主程序本轮接入改动仅本地提交，未推送 master；HandleCore 固定提交、sim-ui 和 Docker 未改。

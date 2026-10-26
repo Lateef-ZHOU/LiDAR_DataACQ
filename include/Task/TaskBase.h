@@ -206,7 +206,7 @@ protected:
         RunAwaiter<DAQDeviceBase>::Orders orders;
         for (DAQDeviceBase &card : cards)
             orders.push_back({card, card.collectorFor(accumSec, {world, saveRoot,
-                AcqSaver::sessionDir(sessionTime, card.device().objectName()), sync})});
+                AcqSaver::sessionDir(sessionTime, card.objectName()), sync})});
         return RunAwaiter<DAQDeviceBase>{lock, std::move(orders)};
     }
 

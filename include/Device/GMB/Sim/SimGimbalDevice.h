@@ -26,7 +26,7 @@
 // ============================================================
 class SimGimbalDevice final
 #ifdef Q_MOC_RUN
-    : public DeviceBase // 最近的 Q_OBJECT 基类；模板中间层不声明元对象。
+    : public GMBDeviceBase // 模板层继承的族级元对象。
 #else
     : public GMBDevice<SimGimbalHandle, SimGimbalCollector>
 #endif
@@ -34,8 +34,6 @@ class SimGimbalDevice final
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("由对应 QML 官邸创建和拥有")
-    Q_PROPERTY(WorldModel mounting READ mounting NOTIFY mountingChanged)
-    Q_PROPERTY(bool slipRing READ hasSlipRing CONSTANT)
 public:
     Q_INVOKABLE QVariantMap controlParameters() const
     {
@@ -60,7 +58,7 @@ public:
 
     ~SimGimbalDevice() override { PreDestruction(); }
 
-    explicit SimGimbalDevice(QObject *parent) : GMBDevice(parent)
+    explicit SimGimbalDevice(QObject *parent) : GMBDevice(QStringLiteral("虚拟云台"), QStringLiteral("仿真 · 匀速电机"), parent)
     {
         setObjectName(QStringLiteral("SimGimbal")); // ASCII 标识：落盘会话目录名用
     }
@@ -72,10 +70,6 @@ public:
         return SimGimbalVocab::withinTravel(pan, tilt);
     }
 
-Q_SIGNALS:
-    void mountingChanged(const WorldModel &mounting) override;
-    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
-
 public:
     using GMBDevice::setMounting;
 public Q_SLOTS:
@@ -85,9 +79,9 @@ public Q_SLOTS:
         const auto limits = speedLimits(panSpeed, tiltSpeed);
         if (!limits)
             return false;
-        if (!GMBDevice::open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = *limits}))
+        if (!this->device().open(SimGimbalParams{.startPan = 0.0, .startTilt = 0.0, .tick = SimGimbalConfig::uplinkInterval, .limits = *limits}))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("虚拟云台已在运行"));
             return false;
         }
         return true;
@@ -95,9 +89,9 @@ public Q_SLOTS:
     bool setSpeeds(const double panSpeed, const double tiltSpeed)
     {
         const auto limits = speedLimits(panSpeed, tiltSpeed);
-        return limits && send(SimGimbalVocab::speedOf(*limits), {});
+        return limits && this->device().send(SimGimbalVocab::speedOf(*limits), {});
     }
-    void close() { GMBDevice::close(); }
+    void close() { this->device().close(); }
     bool issueGoTo(const double pan, const double tilt, const QVariantMap &parameters)
     {
         return GMBDevice::issueGoTo(pan, tilt, parameters);
@@ -106,7 +100,7 @@ public Q_SLOTS:
     {
         return GMBDeviceBase::setMounting(WorldModel(azimuth, elevation, roll), {});
     }
-    bool issueStop() override { return send(SimGimbalVocab::stopOf(), {}); }
+    bool issueStop() override { return this->device().send(SimGimbalVocab::stopOf(), {}); }
 
 private:
     void PreDestruction() noexcept final
@@ -120,7 +114,7 @@ private:
     {
         if (!std::isfinite(pan) || !std::isfinite(tilt))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("虚拟云台速度必须是有限数值，未提交"));
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("虚拟云台速度必须是有限数值，未提交"));
             return std::nullopt;
         }
         const auto normalize = [](const double value) {
@@ -150,13 +144,11 @@ private:
     {
         if (!SimGimbalVocab::withinTravel(target.pan(), target.tilt()))
         {
-            Q_EMIT logSource().logMessage(QStringLiteral("目标云台角（水平 %1°，俯仰 %2°）超出行程，未下发")
+            Q_EMIT this->device().logSource().logMessage(QStringLiteral("目标云台角（水平 %1°，俯仰 %2°）超出行程，未下发")
                                             .arg(target.pan(), 0, 'f', 2).arg(target.tilt(), 0, 'f', 2));
             return false;
         }
-        return send(SimGimbalVocab::startOf(target), {}); // 空令牌 = 我不持锁
+        return this->device().send(SimGimbalVocab::startOf(target), {}); // 空令牌 = 我不持锁
     }
-    [[nodiscard]] QString displayName() const override { return QStringLiteral("虚拟云台"); }
-    [[nodiscard]] QString subtitle() const override { return QStringLiteral("仿真 · 匀速电机"); }
 
 };

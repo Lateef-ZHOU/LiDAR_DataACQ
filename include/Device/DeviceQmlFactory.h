@@ -27,7 +27,7 @@ public:
     Q_INVOKABLE LidarQ640x128Device *lidarQ640(QObject *owner) const { return make<LidarQ640x128Device, DAQDeviceBase>(owner); }
     Q_INVOKABLE SimCardDevice *simCard(QObject *owner) const
     {
-        static_assert(std::derived_from<SimCardDevice, DeviceBase> && std::derived_from<SimCardDevice, DAQDeviceBase>
+        static_assert(std::derived_from<SimCardDevice, QObject> && std::derived_from<SimCardDevice, DAQDeviceBase>
                       && std::is_final_v<SimCardDevice>);
         if (!owner) return nullptr;
         auto *device = new SimCardDevice({}, owner);
@@ -36,7 +36,7 @@ public:
     }
 private:
     template<class T, class Family>
-        requires std::derived_from<T, DeviceBase> && std::derived_from<T, Family> && std::is_final_v<T>
+        requires std::derived_from<T, QObject> && std::derived_from<T, Family> && std::is_final_v<T>
     static T *make(QObject *owner)
     {
         if (!owner) return nullptr;

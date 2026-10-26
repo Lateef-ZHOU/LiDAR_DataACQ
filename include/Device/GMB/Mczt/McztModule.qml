@@ -45,11 +45,11 @@ GMBModule {
         tiltMax: internals.positioningParameters.tiltMax
     }
     objectName: "McztModule"
-    readonly property string name: internals.device.displayName
-    readonly property string subtitle: internals.device.subtitle
-    readonly property bool isOpen: internals.device.isOpen
-    readonly property bool isLocked: internals.device.isLocked
-    readonly property string holder: internals.device.holder
+    readonly property string name: internals.device.device.displayName
+    readonly property string subtitle: internals.device.device.subtitle
+    readonly property bool isOpen: internals.device.device.isOpen
+    readonly property bool isLocked: internals.device.device.isLocked
+    readonly property string holder: internals.device.device.holder
 
     function enlist(task): bool { return task.addGimbal(internals.device, root) }
 
@@ -71,7 +71,7 @@ GMBModule {
         readonly property var controlParameters: device.controlParameters()
     }
     Connections {
-        target: internals.device.logSource
+        target: internals.device.device.logSource
         function onLogMessage(text): void { root.logMessage(text) }
     }
 }

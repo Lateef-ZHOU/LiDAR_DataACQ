@@ -42,6 +42,15 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 ## 设备与任务
 
+2026-10-26 用户定：GMB/DAQ 族改为组合持有 Device。GMBDeviceBase 继承 QObject，DAQDeviceBase 继承 QThread，只有官邸实现处理线程 run。Device 独持 onStream/onConsume 回调，删除 onCompleted 虚转发；完成帧仍在主线程先提交消费、再通知等待器。DAQWorker、各型号 QObject worker、sink_、独立 QThread 成员和 moveToThread 全部删除。
+
+每个 DAQ run 在工作线程创建局部 QObject 锚点及唯一的型号处理 lambda，排队消息只携只读 Collector 份额，不复制有状态的 lambda。风廓线环及写位置随该闭包在线程内构造、使用和销毁；闭包对官邸只发结果信号，不访问其主线程业务成员。QML 在主线程接收，跨线程 C++ 使用者也必须指定接收上下文。启动用一次 QSemaphore 交接，回调安装后才允许首帧提交，不维护运行/关闭状态位。
+
+末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
+
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、connectionChanged 延迟裁定和退出不排空政策均保持。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+
+
 2026-10-23 云台行程边界：范围常量保留在各型号配置/词汇中，GMBDevice 不再保存 panMin/panMax/tiltMin/tiltMax，也不提供 getter 或构造参数；官邸对应的四个 Qt 属性已删除。C++ 官邸以 positioningParameters() 交型号行程，QML 官邸选择定位区并给铭辰控制区交相同范围。创建参数按值保存 double，组件创建后 QML 属性自持数值，无需设备成员为参数保活；族层仅决定连接、定位、控制的顺序。
 
 TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, tilt)，不再自行比较四个上下限。查询与 makeMoveCollector、手动发令共用型号的角度判据，查询不创建 Collector、不成帧、不发令、不拿锁或写日志。生产链由独立协程请求 Collector，再经等待器 begin 提交，保持生成与提交分离；QML 只做转换、预览及手动操作。铭辰预览仅调用 withinAngles，实际运动的 withinTravel 复用相同角度判据并额外检查速度；虚拟型号判据直接检查角度值，不在查询中归一化或钳值。
@@ -99,7 +108,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 | `TaskBase` | 设备身份登记、启动校验、启停、协程持有、进度和运行日志 | 具体波束遍历规则 |
 | `FixedTask` / `CycleTask` / `SnakeTask` | 业务 QML、各自唯一 run 协程；输入与预览由页面持有 | 解码采集卡帧 |
 
-Device 模板层的 open(params)、start、send、stop 为 protected，仅供族层和官邸调用；外部使用官邸连接/手动命令与族 begin/stop，沿用既有入口，不增加转发层。close、isOpen、日志源和 DeviceBase 的锁接口保持公开。DeviceBase 不声明 chartParameters，绘图参数直接由具体后端提供给自己的 QML。
+Device 模板层提供组合所有者使用的 C++ 机制入口，未注册 Qt 槽；族和官邸保持外部业务入口，QML 只读机制属性。
 
 2026-10-25 用户定：DeviceBase 删除 status 文案接口，只提供只读 isOpen/isLocked/holder；isOpen 观察 Handle 已发布的连接，isLocked 和 holder 取当前锁份额及令牌名称。七个 QML 官邸转交这些事实，CollectionTab 的提示绑定就地生成“被「名称」占用／空闲／未连接”，优先显示占用，颜色仍读取原布尔属性。没有新增状态枚举、缓存、计时刷新或后端借出。三个属性共用原 statusChanged，在连接通知、加锁、释放锁后发出；断开通知先完成收尾，TaskBase 仍排队检查协程结束。Handle 中途自动重连不重复通知，不新增重连显示。
 
@@ -115,15 +124,13 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 看门狗仅在 timeoutMs() > 0 时启用，非正值（包括 NoWatchdogMs）均不设表。重试通过 makeSelf、CAS 替换和 buildStart 开始新尝试，不发送 buildStop；停机命令仍只在撤单路径发送。命令表是否为空不决定是否启用看门狗，不以常发流等型号特征推断该策略。
 
-国耀 Collector/Device/Worker 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备及 worker 使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
+国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
-收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。`Device::onStream` 为纯虚：DAQ 显式原样交回字节，GMB 解码并返回位形，其型号级 `decodeStream` 同为纯虚。
+收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。Device 的 onStream 是必传回调：DAQ 原样交回字节，GMB 解码并返回位形，型号级 decodeStream 保持纯虚。
 
-2026-10-25 用户定：DAQ collectorFor 在模板层直接调用 CollectorT::createPrototype，族基与模板入口均为 const，只按传入参数创建原型，不修改设备；型号设备不再实现虚工厂。DAQCollectorLike 检查该静态调用及精确的只读自身返回类型。处理器由 DAQDevice 以 const unique_ptr 独占，官邸构造时移交后只借用接线；国耀模板从已接管的处理器取得具体类型，不访问已移空的入参。单卡测试在循环前生成带 Test 后缀的会话目录名，各轮共用，目录仅保存在本次协程中。处理线程和测试协程仍各自持有原有状态，停止顺序与构造失败兜底不变；不新增 QObject 所有者或处理器寿命延长机制。
+DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡测试的会话目录名在循环前生成。处理 lambda 归 run 局部作用域，见上方组合与线程边界。
 
-2026-10-26 用户定：DAQWorker 的模板仅要求 std::derived_from<C, DAQCollector>，消费端不要求 createPrototype、makeSelf 或具体 feed 声明。Device 仍用完整 DAQCollectorLike 约束启动链；worker 的 operator() 保持接收 shared_ptr<const C>，onConsume 仍经显式 QueuedConnection 投递。DAQWorker.h 直接包含 concepts、memory、QObject 和 DAQCollector.h，不再为未使用的可选值、目录、字符串或坐标类型单独引入头文件。
-
-完成权由收包线程 CAS 摘槽确定。赢得完成权的消息自持帧，主线程调用本族 onCompleted；DAQ 发具体 onConsume 虚信号，以 worker 为接收对象显式 QueuedConnection，然后才调用等待者。取消或其他卡失败使等待者失效，不撤回这个帧；取消/重试先摘槽则旧尝试 CAS 失败、不消费。完成消息仅在 run_ 为空时停看门狗，不另存计时器所属状态；新启动即使不设看门狗，也先清理旧表。GMB 的 onCompleted 无后处理，角度已由 onStream 连续发布，到位不重复绘制。
+完成权由收包线程 CAS 摘槽确定。赢得完成权的消息自持帧，主线程调用 onConsume 回调，将只读完成帧排队给线程内锚点，然后调用等待者。取消或其他卡失败使等待者失效，不撤回这个帧；取消/重试先摘槽则旧尝试 CAS 失败、不消费。完成消息仅在 run_ 为空时停看门狗，不另存计时器所属状态；新启动即使不设看门狗，也先清理旧表。GMB 不安装完成消费回调，角度已由 onStream 连续发布，到位不重复绘制。
 
 运行槽有四条修改路径：主线程 start 确认空闲后 store，stop 经 teardown 用 exchange 摘空；收包 dispatch 喂完后 CAS 摘空以赢得完成权；主线程看门狗 makeSelf 后 CAS 替换旧状态。只有主线程装入新状态，收包线程只能摘空，因此完成消息在主线程连续判空、停表期间不会出现新的启动；此处不泵事件，也不在两步之间调用业务回调。若读取到非空后 worker 才摘空，本条消息保留计时器，由后续完成消息或单次超时处理空槽。捕获的 st 只负责本次交付，不拿当前 run_ 替代结果，不用 run_ 判空来过滤已完成帧。
 
@@ -141,11 +148,11 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 关停入口只属于线程源（2026-10-24 用户定）：Handle.stop 统一负责所属线程/禁止自等待的检查、唤醒、促断及等待，Device 预析构直接调用它，不保留 stopReceiving 转发。connBreak 由 stop 在所属线程调用，允许虚拟卡清理主线程的定时器和待采样请求，不承诺任意线程可调。DAQ 本身持有处理线程，私有 stopWorker 负责 quit/wait；收包回调不访问 DAQ 本层成员，因此本层不重复停 Handle。正常预析构中各调用一次；DAQ 首先停 worker，再取消本层测试协程，最后接续 Device 停收包、发 retiring、撤运行槽及锁；虚拟卡在接续 DAQ 前先停自身主线程风场定时器。撤单时父层尚完整，连接有效时按正常路径发协议停机命令。没有平行停止链。父层 PreDestruction 仍在末端析构体内执行，并不触发父类析构或提前销毁派生成员；具体型号无需重复停线程。DAQ 基类析构仍调用 stopWorker，覆盖末端构造抛异常、末端析构不会执行的路径；正常销毁到此时线程已停。Handle 自己也保留独立使用时的析构关停。主线程同步析构不泵事件，QObject 销毁时移除以设备为上下文的积压消息；不引入关停标志或退出排空。
 
-2026-10-26 用户定：DAQ 处理器保持现有关停方式。主线程调用 stopWorker，先 quit 请求退出，再 wait 同步等到处理线程和在途处理完全结束，随后直接接管处理器的清理与析构。不调用 moveToThread 迁回，不为此增加 finished 回调、重写 QThread::run 或建立另一条关闭链。这里的接管是析构阶段的资源清理，不改变 QObject 的线程归属，也不恢复处理器的排队消费；主线程继续同步清理，不泵事件、不新增队列排空或保存等待。构造失败仍由 DAQ 析构中的 stopWorker 兜底。
+处理线程退出时局部处理 lambda 与 QObject 锚点在该线程内销毁；主线程同步 wait 后继续取消与销毁，不迁移线程归属，不排空保存。
 
 现有 DAQ 处理器只持计算数据和风廓线环，不含定时器、套接字等依赖所属线程事件循环的资源。wait 成功返回后不再有处理线程访问，主线程因此可执行这些资源的清理。此依据与 Qt 对“确认对象未在处理事件时可从其他线程删除”的说明一致，见 [Qt 线程与 QObject](https://doc.qt.io/qt-6.11/threads-qobject.html#per-thread-event-loop)；不把接管解释为任意 QObject 的线程归属自动改变。DAQDevice 先声明 QThread、后声明 const unique_ptr 处理器，确保等待线程退出后，处理器在主线程析构时 QThread 对象仍存活，随后才销毁 QThread；独占持有方式及关闭逻辑保持。
 
-本次实际依赖核查：视强 decodeStream 在收包线程读写 echoPan_/echoTilt_，铭辰读写 status_；它们在末端预析构中都未被改动，由 Device 关停保证随后成员销毁安全。虚拟云台解码不访问派生数据。采集卡 onStream 只转交字节，DAQ worker 只读已完成 Collector、写自己的风廓线环，结果排队回 GUI，不持有具体 Device 引用。虚拟卡 SceneSlot/型号参数/历史查询均在主线程，后台只用采样快照。今后应按这些访问依赖和清理边界审查，不能只因存在继承层或虚函数就追加重复关停。
+本次实际依赖核查：视强 decodeStream 在收包线程读写 echoPan_/echoTilt_，铭辰读写 status_；它们在末端预析构中都未被改动，由 Device 关停保证随后成员销毁安全。虚拟云台解码不访问派生数据。采集卡 onStream 只转交字节，DAQ 处理 lambda 只读已完成 Collector、写闭包自己的风廓线环，只借官邸发结果信号；官邸预析构先等待处理线程退出。虚拟卡 SceneSlot/型号参数/历史查询均在主线程，后台只用采样快照。今后应按这些访问依赖和清理边界审查，不能只因存在继承层或虚函数就追加重复关停。
 
 `DeviceLifecycleLayer`/`FinalDevice` 在各层内部接收实际成员指针类型，检查本层声明和类型属性，不公开私有入口；析构首句、先等待后清理、父层接续仍靠纪律与针对性测试。测试覆盖具体类型/基类指针销毁、在途回调与 worker 屏障、积压完成和角度消息随设备销毁失效。完成消息只在 run_ 为空时停看门狗，不能停止仍在运行的新尝试。真实硬件阻塞唤醒仍待实测。退出允许放弃积压帧及未结束的保存，不新增排空、保存等待、全局关停禁入或结果汇报；普通任务取消保留帧不等于程序退出保证全部落盘，完整裁定见待办“退出收尾的范围”。
 
@@ -302,7 +309,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
 
-QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 显式收本次表单值，在 C++ 构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。事件回调、onStream/onCompleted 等虚函数钩子和 onConsume 信号保持，协议成帧、校验和成功/失败日志职责不变。
+QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 显式收本次表单值，在 C++ 构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。onStream/onConsume 以回调接入，decodeStream 型号虚接口保持，协议成帧、校验和成功/失败日志职责不变。
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 

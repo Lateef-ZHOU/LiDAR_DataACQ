@@ -12,6 +12,10 @@
 3. 区分三种信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
+## 当前停点：设备组合与线程内处理（2026-10-26 用户定）
+
+GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onStream/onConsume 是回调，onCompleted 已删。各 DAQ 官邸 run 内创建局部锚点和持久处理 lambda，四束环只在闭包内；DAQWorker、sink_、moveToThread 和额外线程成员已删。初始化只做一次同步交接，完成帧先提交消费再通知协程，预析构仍先停线程后清理。QML 只读事实/日志从 backend.device 获取，不增缓存；族的 objectName/parent 仍指官邸身份与页面。回调工厂可类内定义。完整契约及验证见维护说明；旧 DAQWorker/继承形制记录已被本项取代。
+
 ## 当前停点
 
 - 公共模块边界（2026-10-26 用户定）：公共源码已按 modules/Algorithm、DeviceCore、TaskCore、UICore、ChartCore 分离；TaskCore 只提供协程/等待器及 GMB/DAQ 族能力，不承载三个任务官邸。Algorithm 不依赖 Device/QML，Qt 值适配在消费侧；DAQ 不依赖绘图规格或应用保存工具；SimSpectrumGenerator 回归虚拟卡官邸。HandleCore 固定远端依赖不变，本轮其余模块先以独立本地 CMake 目标接入，尚未建外部 Git 仓库。新路径、构建和注册边界见 [modules/README.md](modules/README.md)。本轮验证见维护操作，不将旧文件路径作为现状。
@@ -128,7 +132,7 @@
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。
 - 最新整理（2026-10-18 用户定）：按复查统一创建配置，角度/风羽 C++ 与 QML 共用校验及初始化、设计窗仅在基类；私有化时间锚/交互标志与具体图的点列。2D resetView 只供双击，Surface 删除 QML 重复准备计数、诊断帧号参数和自接的 viewChanged 信号；旧注释已更新。详细接口与验证见绘图说明。同期提出的解析前移及功率谱统一 double 均已完成，见下述阶段与[待办完成记录](docs/maintenance/backlog.md)。
-- 生命周期入口（2026-10-20 用户定，关停顺序按上方 2026-10-23 停点）：末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先停止并等待实际访问源，再清理其依赖。预析构状态位及业务门禁已删。DeviceLifecycleLayer / FinalDevice 在类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream / decodeStream 仍纯虚；QML 所有权及 retiring 撤借用取代旧 Hub 的成员顺序依赖。验证见 tests/device-lifecycle/；退出排空和保存等待保持现状。
+- 生命周期入口（2026-10-20 用户定，关停顺序按上方 2026-10-23 停点）：末端 PreDestruction 为 private，父层为 protected，外部只能正常析构；虚析构进入 final，析构首句执行预析构，先停止并等待实际访问源，再清理其依赖。预析构状态位及业务门禁已删。DeviceLifecycleLayer / FinalDevice 在类内检查实际成员指针类型，函数体顺序仍靠纪律。onStream 为必传回调，decodeStream 仍纯虚；QML 所有权及 retiring 撤借用取代旧 Hub 的成员顺序依赖。验证见 tests/device-lifecycle/；退出排空和保存等待保持现状。
 
 - 最新完成（2026-10-18 用户定）：面板日志缓存与接收时间已移到 `LogSection.qml`；设备各层直接共用现有 Handle 的 `logMessage`，QML 经只读 `device.logSource` 属性监听，由 Qt 把跨线程发射送回 GUI 处理；任务重整后，任务官邸转交 TaskBase 的 `logMessage`，设置日志直接由 QML 官邸发出，公共页监听官邸信号，不再需要 task.logSource 借出层。DeviceLog、poster、日志回调、logRequested、自身中继、Handle→Device 与 AcqTask→TaskPage 日志转发已删除。常驻页隐藏仍接收，最近 50 条；组件销毁释放历史。采集时间与日志落盘待办不变。
 
