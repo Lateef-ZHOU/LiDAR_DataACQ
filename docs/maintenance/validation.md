@@ -1,5 +1,17 @@
 # 维护操作
 
+## 双入口官邸与独立 simonly 应用（2026-10-27 用户定）
+
+证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-27-simonly`。六个依赖仓库与新 [LiDAR_DataACQ-simonly](https://github.com/Lateef-ZHOU/LiDAR_DataACQ-simonly) 公开发布；主程序仅本地更新固定版本与说明，不推送 master。旧 sim-ui 工作树干净，原 Docker 交付未改。
+
+- Windows Qt 6.11.2、新应用 Release 构建及 CTest **6/6**，公开头严格编译；配置/八种风场/三任务隐藏采样/取消 **57/57**，生产命令行 **19/19**。记录 `app-test.log`、`remote-app-test.log`、`windows-cli-qt/cli-results.json`。
+- 原生 Linux Qt 6.12：构建、CTest **6/6**、生产命令行 **32/32**，三任务真实出谱与径向风、环形/蛇形风廓线、小端 double 检查及 SIGTERM/SIGINT 取消。记录 `linux-result.log`、`linux-cli-results.json`。
+- Docker 使用 Ubuntu 24.04 基层及独立 Qt 6.11.2 层，从远端拉取固定源码。官方归档网络下载慢，转用原验证过的缓存并照常逐项 SHA256 检查。容器专项 **36/36**：无显示/GPU，三任务落盘、只读 JSON、输出所有者、无串口/Pcap 依赖、无编译器运行层、docker stop 正常及累积中退出0；不新增保存排空。记录 `docker-build.log`、`docker-results.json`。
+- 全功能主程序 Release /W4 构建零编译警告，8 秒离屏 stderr SHA256 与原基线一致；Direct3D 集成 **777/777**（`integration-results/results.json`）。两套页面提取共用风场/探测器字段和图窗未改变原业务行为。
+- CMake qmllint：新应用、五官邸、TaskUI 无 Warning/Error（`lint-final.log`）。新增强类型风场属性保留 final，显式 C++ 构造且 QML 不可创建；修复 Qt 6.11 对默认可构造 final 对象的注册编译问题。
+- 新应用和主程序均实际从远端固定提交构建，六项检出 SHA 一致（`remote-pin-audit.json`）；六个依赖库双平台 Actions 通过（`ci-current.json`）。本轮不重复硬件收发测试。
+
+
 ## 九官邸独立发布与主程序远端接入（2026-10-26 用户定）
 
 证据目录：`C:\Users\lateef_zhou\.codex\lidar-maintenance\2026-10-26-residence-repositories`。主程序基线 `5cc6d65`，分仓/固定提交清单见 [模块说明](../../modules/README.md)。九仓公开、MIT、署名 2026 周涛（ZHOU TAO）；主程序本轮只本地提交。

@@ -22,13 +22,13 @@
 |---|---|---|---|
 | [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `165ab8b37dd254f6a36725825f4508f40cdea82a` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `e940df5c160fbde52b6f3f801a0ba5314364be58` |
-| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `3cf8dda1bf31ca9fd6329599a2d829e0adf80094` |
+| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `8cad336a5bb0c31eb6423044c559950e33793ecb` |
 | [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `652ce0d972855b413fc57409ff03313d3d5a08ed` |
 | [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `2df8dc4b46633cafd3dff8ed160d515907cdaa06` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `cb9230e21b0a1db0d13c6052b77b6adcb6bc8a1d` |
-| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `8759a44825b8d738e698dafe78c7a5f0b51219ea` |
-| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `08242e4cca89226789f22f51514a4461aaef8459` |
-| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `6be7e5179294c1be8d55be5f410a52e75c149aa1` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `ba016b9b6129abd1f747c506786015aa882c9cc3` |
+| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
+| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
+| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -54,7 +54,7 @@
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `5c63ec5c501d83a15daa65a41dca438ee4ff330f` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `bc9f330c8442169c4dd0fc10b5b7fbb5e7eeecb8` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `223182769dcb51b6c591892edbe1655cf12219cd` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `6dd2ee91d12a4e7dbb0f30cbb771c4b2b1de7ad8` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `04b7279ba5d03396729f28aa9a717ff6785f7041` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
@@ -65,3 +65,19 @@
 每仓测试逐个编译公开头，创建真实页面，验证唯一具体后端的父对象与同步销毁；不打开实物设备。主程序继续维护跨官邸的 `tests/device-lifecycle`、`tests/collector-data`、`tests/serial-protocol` 和 `prototypes/sim-surface`，后者覆盖真实仿真、图表、三任务和保存。实际结果见 [维护操作](../docs/maintenance/validation.md)。
 
 线程关闭、首启 makeSelf、重试、消费、普通取消保留已完成帧和退出不排空等裁定均保持。
+
+## 独立仿真应用与双入口页面
+
+[LiDAR_DataACQ-simonly](https://github.com/Lateef-ZHOU/LiDAR_DataACQ-simonly) 是独立装配仓库：只持有配置、命令行/进程信号、Workbench 和集成验证，不复制设备、算法或协程。使用与本页相同的五个官邸提交。
+
+| 官邸仓库 | 全功能入口 | 精简入口 |
+|---|---|---|
+| SimGimbalDevice | SimGimbalModule | SimGimbalSimOnlyModule |
+| SimCardDevice | SimCardModule | SimCardSimOnlyModule |
+| FixedTask | FixedTaskModule | FixedTaskSimOnlyModule |
+| CycleTask | CycleTaskModule | CycleTaskSimOnlyModule |
+| SnakeTask | SnakeTaskModule | SnakeTaskSimOnlyModule |
+
+每个页面独持同类型 attached 后端，没有第二套 C++ 模式、分支或复制实现。simonly 固定一台云台和一张卡，任务始终保存当前工作目录，不提供单卡试采、设备选择、保存开关或目录选择；保留累积、停稳及全部风场。配置应用和完整场景快照之后才连接，设备就绪后才开始命令行任务。无窗口保留 QML 历史源、不绘制，系统信号沿原取消链退出，不等待保存排空。
+
+TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分区；三个计划与独立协程仍各归其官邸。SimCard 的两套入口共用字段和图窗；WindFieldSource 按实际类型暴露只读属性，仍由具体设备按值持有。旧 sim-ui 和 Docker 交付包保留原版，不再作为后续仿真功能的同步分支。
