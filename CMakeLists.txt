@@ -73,7 +73,7 @@ qt_add_executable(LiDAR_DataACQ MANUAL_FINALIZATION WIN32
         src/qtquickcontrols2.conf # 样式文件挂进清单，IDE 里改了能看见；真正的打包在下面 qt_add_resources
 )
 
-# Lidar 仅包含应用装配；九个官邸使用各自 QML 模块。
+# Lidar 仅包含应用装配；各官邸使用自己的 QML 模块。
 foreach(_qml IN LISTS LIDAR_QML_FILES)
     get_filename_component(_name "${_qml}" NAME)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
@@ -139,6 +139,15 @@ target_link_libraries(LiDAR_DataACQ PRIVATE
         Qt6::Quick
 )
 qt_finalize_executable(LiDAR_DataACQ)
+
+# 装配验证按需构建，读取与生产相同的 Workbench.qml；不会连接硬件。
+add_executable(laser_assembly EXCLUDE_FROM_ALL tests/laser-assembly.cpp)
+qt_add_resources(laser_assembly "assembly_controls_conf" PREFIX "/" FILES src/qtquickcontrols2.conf)
+target_link_libraries(laser_assembly PRIVATE Qt6::Quick)
+lidar_link_ui(laser_assembly)
+lidar_link_residences(laser_assembly)
+target_compile_options(laser_assembly PRIVATE /W4 /WX)
+target_compile_definitions(laser_assembly PRIVATE LIDAR_WORKBENCH_FILE="${CMAKE_SOURCE_DIR}/include/UI/Workbench/Workbench.qml")
 
 # ============================================================
 # ⑥ 启动脚本 build/run_LiDAR_DataACQ.cmd：把各依赖的 bin 挂上 PATH，再启动 Release 的 exe

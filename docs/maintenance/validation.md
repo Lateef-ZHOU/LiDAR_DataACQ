@@ -1,5 +1,19 @@
 # 维护操作
 
+## 2026-10-28：激光器官邸接入与设备装配精简（用户定）
+
+- 主程序只实例化铭辰云台、国实采集卡、镭晟激光器，保留三个任务页；任务接收的族引用只有铭辰与国实。其他官邸库及构建入口保留，未删除型号能力。simonly、旧 sim-ui 和 Docker 交付包未改。
+- 激光器新增种子/放大模块独立状态和三组趋势图、串口连接、显式发令、手动/定时查询及必要确认后的状态查询。读取回包和空图不触发查询，发送成功不冒充设备已执行；未打开真实串口或执行实物出光。
+- ChartCore 固定本地提交 `5fd7a0663319e085089b6011510a6624ffb0708d`，RayshiningDevice 固定 `329c96b5c51c6cd1443721365a71580d7d08ffb1`。两项源码覆盖均清空，由 FetchContent 从相邻独立 Git 仓库拉取；实际检出 SHA 与声明一致。两库及主程序仅本地提交，发布前需保留这些相邻仓库，未推送。
+- Windows Qt 6.11.2 / MSVC 19.51：最终固定版本 Release 构建通过，生产与装配验证无编译警告；CMake 主程序及激光器 qmllint 无警告/错误。证据：`build/configure-laser-pinned.log`、`build/build-laser-pinned.log`、`build/lint-laser-pinned.log`。
+- `laser_assembly` 实际加载生产 Workbench.qml，验证三设备/三任务、各一项 GMB/DAQ 引用、其他设备未创建及激光器唯一后端；8 秒离屏通过。主程序另行存活 8 秒，只有已有 FreeType 字体提示，无 QML 运行错误；本轮 stderr SHA256 为 `C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6`，不沿用旧记录的哈希。证据：`build/test-laser-pinned.log`、`build/main-laser-pinned.err`。
+- 已检查实际 Direct3D11、生产主题下的界面截图：`C:/Users/lateef_zhou/.codex/lidar-maintenance/laser-ui-main-final-20261028.png`。示例曲线仅由验证程序注入，生产程序仍从离线空图开始；两模块页、右侧控件和末尾日志布局可用。
+- 激光器独立仓库 Windows Qt 6.11.2 / Linux Qt 6.12.0 Release、四个公开头独立编译及 CTest 均 **8/8、921 项检查**通过，覆盖成帧、语义解析、全量快照、命令字节、无查询循环和 QML 所有权；详细证据在该仓 `VALIDATION.md`。不将独立官邸的 Linux 验证表述为主程序整体 Linux 验证。
+- 部署脚本增加激光器 QML 导入路径；windeployqt dry-run 退出 0，未生成或覆盖交付包。扫描保留缺少 D3D12 的 dxcompiler/dxil 及未设置 VCINSTALLDIR 的提示，不能据此声称完整运行包已验证；当前主程序使用 D3D11。证据：`build/deploy-laser-scan.log`。
+- 多子图未来共用一份时间序列的要求已记入待办及 ChartCore README；本轮不改各子图的历史存储和完整六值更新接口。
+
+复跑装配验证：构建 `laser_assembly` 目标后，以 Qt/Npcap/libserialport 运行库路径启动 `build/Release/laser_assembly.exe`。设置 `QT_QPA_PLATFORM=offscreen` 且不传参数进行离屏验证；截图时改为 `QT_QPA_PLATFORM=windows` 并传入 PNG 路径，使用 D3D11 注入验证曲线，均 8 秒退出。
+
 ## 双入口官邸与独立 simonly 应用（2026-10-27 用户定）
 
 证据：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-27-simonly`。六个依赖仓库与新 [LiDAR_DataACQ-simonly](https://github.com/Lateef-ZHOU/LiDAR_DataACQ-simonly) 公开发布；主程序仅本地更新固定版本与说明，不推送 master。旧 sim-ui 工作树干净，原 Docker 交付未改。

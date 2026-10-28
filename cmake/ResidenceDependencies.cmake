@@ -1,5 +1,11 @@
 include_guard(GLOBAL)
 include(FetchContent)
+# 激光器尚未发布，使用旁边的本地独立仓库；仍按提交固定，不复制官邸源码。
+set(LIDAR_RAYSHINING_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice" CACHE STRING "Local laser repository until publication")
+FetchContent_Declare(lidar_rayshiningdevice
+    GIT_REPOSITORY "${LIDAR_RAYSHINING_REPOSITORY}"
+    GIT_TAG 329c96b5c51c6cd1443721365a71580d7d08ffb1
+    BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
     GIT_TAG 165ab8b37dd254f6a36725825f4508f40cdea82a

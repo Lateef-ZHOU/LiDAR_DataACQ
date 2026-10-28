@@ -1,9 +1,12 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/ResidenceDependencies.cmake")
-# 应用固定选择这九个官邸，不提供运行期工厂或重复业务状态。
+# 库保持可用；实际显示哪些官邸只在 Workbench.qml 声明，不提供运行期工厂。
 FetchContent_MakeAvailable(lidar_sqafdevice lidar_mcztdevice lidar_simgimbaldevice lidar_hfnldevice lidar_lidarqdevice lidar_simcarddevice lidar_fixedtask lidar_cycletask lidar_snaketask)
+FetchContent_MakeAvailable(lidar_rayshiningdevice)
 set(LIDAR_RESIDENCE_TARGETS Lidar::SqafDevice Lidar::McztDevice Lidar::SimGimbalDevice Lidar::HfnlDevice Lidar::LidarQDevice Lidar::SimCardDevice Lidar::FixedTask Lidar::CycleTask Lidar::SnakeTask)
 set(LIDAR_RESIDENCE_URIS Lidar.Sqaf Lidar.Mczt Lidar.SimGimbal Lidar.Hfnl Lidar.LidarQ Lidar.SimCard Lidar.FixedTask Lidar.CycleTask Lidar.SnakeTask)
+list(APPEND LIDAR_RESIDENCE_TARGETS Lidar::RayshiningDevice)
+list(APPEND LIDAR_RESIDENCE_URIS Lidar.Rayshining)
 foreach(module IN LISTS LIDAR_RESIDENCE_TARGETS)
     get_target_property(output "${module}" QT_QML_MODULE_OUTPUT_DIRECTORY)
     get_filename_component(import_root "${output}/../.." ABSOLUTE)
@@ -11,6 +14,6 @@ foreach(module IN LISTS LIDAR_RESIDENCE_TARGETS)
 endforeach()
 function(lidar_link_residences target)
     target_link_libraries(${target} PRIVATE ${LIDAR_RESIDENCE_TARGETS}
-        LidarSqafDeviceplugin LidarMcztDeviceplugin LidarSimGimbalDeviceplugin LidarHfnlDeviceplugin LidarLidarQDeviceplugin LidarSimCardDeviceplugin LidarFixedTaskplugin LidarCycleTaskplugin LidarSnakeTaskplugin)
+        LidarSqafDeviceplugin LidarMcztDeviceplugin LidarSimGimbalDeviceplugin LidarHfnlDeviceplugin LidarLidarQDeviceplugin LidarSimCardDeviceplugin LidarFixedTaskplugin LidarCycleTaskplugin LidarSnakeTaskplugin RayshiningDeviceplugin)
     target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ImportResidences.cpp")
 endfunction()

@@ -2,6 +2,8 @@
 
 2026-10-26 用户定：公共库与九个官邸均为独立公开仓库，采用 MIT（2026 周涛 / ZHOU TAO）。应用只保存装配和集成验证，FetchContent 固定完整提交，不保留外部源码副本或转发头。
 
+2026-10-28 用户定：新增本地开发中的镭晟激光器官邸；其发布与许可证尚未确认，不套用上一段九官邸的授权。主程序当前仅显示铭辰、国实和激光器，三个任务保持。其他库仍在，只取消页面实例化；新采集卡后续再接入。
+
 ## 公共职责
 
 | 仓库/目标 | 内容 |
@@ -29,6 +31,7 @@
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
+| RayshiningDevice（本地） | `Lidar.Rayshining` | `LaserModule` | `329c96b5c51c6cd1443721365a71580d7d08ffb1` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -36,12 +39,12 @@
 
 ## 主程序与依赖接入
 
-- `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 硬编码七设备、三任务并将族引用交给任务和虚拟卡。页面继续常驻。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口，均用 HTTPS 与完整提交。
-- `Residences.cmake` 创建本应用选定的九个目标并收集 QML 导入目录；`ImportResidences.cpp` 显式导入九个静态插件。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
+- `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明三设备、三任务，族名单仅含铭辰/国实。页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口，固定完整提交。已发布库用 HTTPS；尚未推送的 ChartCore 和 RayshiningDevice 使用应用目录旁的同名本地 Git 仓库，不使用浮动分支。搬迁构建环境须一并提供这两仓及固定提交；正式发布后改回 HTTPS。开发时可使用标准 FetchContent 源码覆盖，最终验证取消覆盖。
+- `Residences.cmake` 保留原九官邸并增加激光器目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
-- 部署扫描包含九个官邸及三个共享 QML 模块的构建导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供。
+- 部署扫描保留原九官邸并增加 RayshiningDevice 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
 
 共享网口的 `PcapCard` 放在可选 TaskUI，`PcapForm` 放在可选 PcapForms，避免三个设备仓库重复维护；前者纯 QML，不直接依赖抓包驱动。HandleCore 的 Pcap/SimGimbal 以静态目标唯一提供 Qt 信号实现，解决多个消费库共同链接时的重复定义，不改收发、重连、关闭逻辑。
 
@@ -53,7 +56,7 @@
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `5c63ec5c501d83a15daa65a41dca438ee4ff330f` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `bc9f330c8442169c4dd0fc10b5b7fbb5e7eeecb8` |
-| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `223182769dcb51b6c591892edbe1655cf12219cd` |
+| ChartCore（本轮本地提交，未推送） | `5fd7a0663319e085089b6011510a6624ffb0708d` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `04b7279ba5d03396729f28aa9a717ff6785f7041` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。

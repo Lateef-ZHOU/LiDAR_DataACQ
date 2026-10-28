@@ -1,0 +1,53 @@
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <QFont>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlListReference>
+#include <QQuickWindow>
+#include <QTimer>
+#include <Rayshining/LaserDevice.h>
+
+int main(int argc, char **argv)
+{
+    QQuickWindow::setGraphicsApi(argc > 1 ? QSGRendererInterface::Direct3D11 : QSGRendererInterface::Null);
+    QGuiApplication app(argc, argv);
+    app.setFont(QFont(QStringLiteral("Microsoft YaHei UI")));
+    app.setApplicationVersion(QStringLiteral("1.1.0"));
+    QQmlApplicationEngine engine;
+    engine.load(QUrl::fromLocalFile(QStringLiteral(LIDAR_WORKBENCH_FILE)));
+    if (engine.rootObjects().isEmpty()) return 1;
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window) return 2;
+    QQmlListReference devices(window, "devicePages"), tasks(window, "taskPages");
+    QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
+    if (devices.count() != 3 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 1) return 3;
+    if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
+        || devices.at(2)->objectName() != "LaserModule") return 4;
+    for (QObject *object : window->findChildren<QObject *>()) {
+        const QByteArray type(object->metaObject()->className());
+        if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
+            || type.contains("LidarQ450") || type.contains("LidarQ640")) return 5;
+    }
+    auto *laser = qobject_cast<Rayshining::LaserDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserDevice>(devices.at(2)));
+    if (!laser || laser->isOpen() || laser->parent() != devices.at(2)) return 6;
+    window->setWidth(1440); window->setHeight(900); window->setProperty("currentPage", 2);
+    QTimer sample;
+    int i = 0;
+    QObject::connect(&sample, &QTimer::timeout, &app, [&] {
+        const double x = ++i * 0.15;
+        Q_EMIT laser->telemetryReady(std::chrono::system_clock::now(), Rayshining::Module::Seed,
+            {{"laserTemperature", 30 + std::sin(x)}, {"mcuTemperature", 40 + std::cos(x)},
+             {"pa1Current", 3 + std::sin(x) * 0.2}, {"pa2Current", 5 + std::cos(x) * 0.3},
+             {"pa3Current", 7 + std::sin(x) * 0.3}, {"voltage", 24 + std::cos(x) * 0.1}});
+    });
+    if (argc > 1) sample.start(100); // 演示数据仅用于截图，不进入生产程序。
+    QTimer::singleShot(8000, &app, [&] {
+        if (argc > 1 && !window->grabWindow().save(QString::fromLocal8Bit(argv[1]))) { app.exit(7); return; }
+        if (laser->isOpen()) { app.exit(8); return; }
+        std::cout << "3 devices, 3 tasks, exact family lists, unique laser backend, 8 second smoke passed\n";
+        app.quit();
+    });
+    return app.exec();
+}
