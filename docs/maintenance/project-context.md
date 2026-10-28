@@ -319,15 +319,15 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 网口表单与运行快照
 
-铭辰、国实、国耀 450×200 与 640×128 的六项表单各自归 QML 官邸：networkInterfaceIndex、hostIPv4、hostPort、deviceIPv4、devicePort、deviceMAC。PcapCard 只编辑传入官邸并记录设置日志，分区重建保值；铭辰不显示 MAC。C++ connectionParameters 值提供选项/提示、默认值、端口范围与 hasDeviceMAC，不缓存编辑值；原 PcapNetworkCard 和 network/net_、connectRequested/disconnectRequested 及设置日志中转删除。
+2026-10-28 用户定：国实与国耀两种规格的连接区只选择网卡，IP、端口和 MAC 固定在型号配置。国实维持 192.168.0.3:8080 → 192.168.0.2:8080；国耀改为 192.168.1.102:57568 → 192.168.1.10:57568，两者设备 MAC 均为 00:11:22:33:44:55。国耀不回复 ARP，已知 MAC 直接进入现有 UDP 发送路径。铭辰仍由 PcapCard 编辑原有网络表单，不指定 MAC，继续使用 ARP。
 
-四个 open 入口显式收表单，铭辰收五项，采集卡另收 MAC。应用 Device/PcapForm.h 共用枚举下标快照和表单解析，原始跨平台网卡枚举由库 PcapInterfaces 提供：选项与下标来自同一首用缓存，空表/非法下标、非法 IPv4/MAC、端口越界均报告失败，不断言或先缩窄端口。全部合法后才调用原 Device::open；读超时/内核缓冲由族级常量直接写入，云台 20 ms/1 MiB、采集卡 100 ms/4 MiB。网卡热插拔的列表仍需重启刷新。输入 MAC 作为种子，ARP 仍能学习更新本次连接的活值。
+采集卡 open(interfaceIndex) 在 C++ 用型号常量构参，QML 不持五项网络设置；铭辰 open 仍收原有五项表单。TaskCore 可选 PcapForm 共用枚举快照和校验，空表/非法下标、非法 IPv4/MAC 或端口越界均报告失败。读超时和内核缓冲仍取族级常量，连接与重连机制不变。网卡列表在首用时枚举，热插拔后需重开程序。
 
-表单只作为下一次显式连接的草稿，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
+铭辰表单与各设备的网卡选择只用于下一次显式连接，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
 
 ### 面板日志
 
-视强连接与控制输入统一由 SqafModule.qml 持有：serialPortIndex、baudRateIndex、dataBitsIndex、stopBitsIndex、parityIndex、hSpeed、vSpeed、preset。SqafConnection/SqafControl 通过创建参数取得该官邸与只读规格，只编辑同一份状态；分区重建不会重置官邸输入。C++ connectionParameters()/controlParameters() 按值提供选项、默认值与边界，不保存可编辑副本；串口枚举表仍首用时固定。open(int,int,int,int,int) 检查可用串口与所有索引后构造 SerialParams，实际运行/重连参数仍归 Handle。八个方向命令接收所需轴的速度，先按 1~63 钳制再转 quint8，未用轴传 0；storePreset(int)/recallPreset(int) 在转换前检查 1~255。原八项属性、成员、setter/getter、通知和无参命令入口删除，设置日志改由 QML 官邸发送。铭辰速度按下段启动快照传递；共享网口设置见上节。
+视强仅由 QML 持有 serialPortIndex、hSpeed、vSpeed、preset；连接时 open(serialPortIndex) 检查端口下标，并从 SqafConfig 取固定 9600/8N1/无流控规格，不再暴露线路参数选项或缓存表单副本。端口枚举表首用时固定，运行/重连快照仍归 Handle。八个点动方向接收所需轴速度并按原范围钳制，预置位检查 1~255；控制设置、日志、任务 Collector 与收包解析保持。激光器同样只选端口，固定 115200/8N1/无流控，不提供刷新按钮。
 
 铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 

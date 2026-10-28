@@ -4,11 +4,12 @@ include(FetchContent)
 set(LIDAR_RAYSHINING_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice" CACHE STRING "Local laser repository until publication")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY "${LIDAR_RAYSHINING_REPOSITORY}"
-    GIT_TAG ae908ab08fdd634b0bebc322d913006e56f5ef5a
+    GIT_TAG 20aacfce09f057ab1ec6b88e1be8084a90b2af4f
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
-    GIT_TAG 165ab8b37dd254f6a36725825f4508f40cdea82a
+    # 连接简化尚未推送，固定相邻本地仓库提交；发布后改回 HTTPS。
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../SqafDevice"
+    GIT_TAG d6f4d3e01e72833f57784b1f2e6bfada8341bb74
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
@@ -22,13 +23,13 @@ FetchContent_Declare(lidar_simgimbaldevice
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimGimbalDevice")
 FetchContent_Declare(lidar_hfnldevice
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/HfnlDevice.git
-    GIT_TAG 652ce0d972855b413fc57409ff03313d3d5a08ed
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../HfnlDevice"
+    GIT_TAG 7564718322e0f995b219cb4efa731adb883db168
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/HfnlDevice")
 FetchContent_Declare(lidar_lidarqdevice
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/LidarQDevice.git
-    GIT_TAG 2df8dc4b46633cafd3dff8ed160d515907cdaa06
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../LidarQDevice"
+    GIT_TAG 1be127d796ccd49d2b382c90a6cda430ccda81c9
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/LidarQDevice")
 FetchContent_Declare(lidar_simcarddevice

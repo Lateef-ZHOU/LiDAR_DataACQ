@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-28：固定型号连接规格与连接区精简（用户定）
+
+- 激光器删除串口刷新，视强只选端口并固定 SqafConfig 的 9600/8N1/无流控；国实与国耀两规格只选网卡，open 只收下标。国实既定地址/端口/MAC 不变；国耀改为本机 192.168.1.102:57568、设备 192.168.1.10:57568、MAC 00:11:22:33:44:55。删除对应可编辑设置和旧接线；铭辰、Handle 的 ARP/重连及采集链保持。
+- 主程序固定相邻本地 Git 提交：SqafDevice `d6f4d3e`、HfnlDevice `7564718`、LidarQDevice `1be127d`、RayshiningDevice `20aacfc`，完整版本见模块说明。四项 FetchContent 源码覆盖均为空，实际检出 SHA 与声明一致。Sqaf 版本也包含此前已完成、仅本地的 Pelco-D 环形容器提交 `de2e558`；本轮未再次改成帧算法。
+- Windows Qt 6.11.2：四官邸独立 Release 和 qmllint 通过；视强、国实、国耀现有 450×200 页面冒烟分别 1/1，激光器 QML 1/1（12 项、8 秒）通过，无编译/QML 警告。640×128 页面参与编译/qmllint，未另做其运行截图。三库日志为各自 build/build-fixed-connection.log、test-fixed-connection.log；激光器日志为 build/build-no-refresh.log、test-no-refresh.log。不重复 Linux 或协议全套，不宣称实物连通已验证。
+- 主程序从固定提交重配置、Release 增量构建及 qmllint 通过，无编译/QML 警告：build/configure-fixed-connections.log、build/build-fixed-connections.log、build/lint-fixed-connections.log。8 秒离屏 stderr SHA256 `C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6` 与上轮一致，仅既有字体提示，见 build/main-fixed-connections.err。
+- 实际 D3D11 装配验证通过，已查看 `C:/Users/lateef_zhou/.codex/lidar-maintenance/laser-no-refresh-20261028.png`，确认激光器刷新按钮移除；图中曲线是验证程序注入。当前三设备/三任务名单不变，视强与国耀未重新加入主界面；未打开实物连接，未修改 simonly、旧 sim-ui 或交付包。四官邸与主程序仅本地提交，不推送。
+
 ## 2026-10-28：激光器状态侧栏与串口选择（用户定）
 
 - RayshiningDevice 更新到本地固定提交 `ae908ab08fdd634b0bebc322d913006e56f5ef5a`：种子、放大各自一份右侧状态收缩栏；左侧只放趋势图。串口复用网卡的不可编辑 ChoiceField，刷新保留仍存在的端口。没有改变后台、协议和查询规则。
