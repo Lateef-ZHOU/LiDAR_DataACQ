@@ -4,17 +4,17 @@ include(FetchContent)
 set(LIDAR_RAYSHINING_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice" CACHE STRING "Local laser repository until publication")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY "${LIDAR_RAYSHINING_REPOSITORY}"
-    GIT_TAG 20aacfce09f057ab1ec6b88e1be8084a90b2af4f
+    GIT_TAG 8183c660f7c1199906008c30a18762e47f8871c2
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     # 连接简化尚未推送，固定相邻本地仓库提交；发布后改回 HTTPS。
     GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../SqafDevice"
-    GIT_TAG d6f4d3e01e72833f57784b1f2e6bfada8341bb74
+    GIT_TAG 9f2e4fdfbcaee661c60ec17330a736596a6dac71
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/McztDevice.git
-    GIT_TAG e940df5c160fbde52b6f3f801a0ba5314364be58
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../McztDevice"
+    GIT_TAG 6b894d8b72067d1afb7170dd3aced89b68104f0a
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice
@@ -24,12 +24,12 @@ FetchContent_Declare(lidar_simgimbaldevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimGimbalDevice")
 FetchContent_Declare(lidar_hfnldevice
     GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../HfnlDevice"
-    GIT_TAG 7564718322e0f995b219cb4efa731adb883db168
+    GIT_TAG c9fbd5616c614d84d3875b1af0dedcf92d8b72cd
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/HfnlDevice")
 FetchContent_Declare(lidar_lidarqdevice
     GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../LidarQDevice"
-    GIT_TAG 1be127d796ccd49d2b382c90a6cda430ccda81c9
+    GIT_TAG aeed6f2db559249fbe6abf8e2b74ee87ca8d0f76
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/LidarQDevice")
 FetchContent_Declare(lidar_simcarddevice

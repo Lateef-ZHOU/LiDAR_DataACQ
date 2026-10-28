@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-28：铭辰固定连接与统一只读摘要（用户定）
+
+- 铭辰 open 只收网卡下标，删除 QML 的 IP、端口、MAC 草稿；设备 192.168.6.6:2000、本机 192.168.6.10:1000 由 McztConfig 固定，继续 ARP。四个网口页面统一显示“设备端点 ↔ 本机端点”，不显示 MAC。视强/激光器均显示由实际构参生成的波特率、数据位、停止位、校验和流控，未更改其线路规格。
+- 五个官邸独立 Windows Qt 6.11.2 Release 构建及 qmllint 通过，无编译/QML 警告；四个既有官邸页面冒烟各 1/1，激光器既有 QML 1/1（12 项、8 秒）通过。国耀两页都编译/静态检查，既有运行冒烟仅实例化 450×200。激光器首轮测试缺少 libserialport 运行库 PATH 而超时，补齐环境后通过；未改测试超时或运行代码。各仓证据：build/build-connection-summary.log、build/test-connection-summary.log。
+- 主程序通过五仓的本地 Git 固定提交重新拉取；逐项核对实际检出 SHA 与声明一致，所有应用 FetchContent 源码覆盖为空。Release 增量构建、qmllint、既有 laser_assembly 8 秒装配和生产程序 8 秒离屏冒烟通过，无新增编译/QML 警告。stderr SHA256 仍为 C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6，仅有既有 FreeType 提示。日志：build/configure-connection-summary.log、build/build-connection-summary.log、build/lint-connection-summary.log、build/assembly-connection-summary.log、build/main-connection-summary.err。
+- 实际打开新主程序，逐页查看铭辰、国实和激光器：连接区摘要完整，网口无 MAC、无 IP/端口输入，串口规格以两行显示。未点击连接或发送硬件命令，未恢复隐藏设备页面。小改不重复 Linux 或全套硬件回归；当前设备/任务名单、simonly、旧 sim-ui、Docker 包不变。五官邸及主程序仅本地提交，未推送；版本表见 modules/README.md。
+
 ## 2026-10-28：固定型号连接规格与连接区精简（用户定）
 
 - 激光器删除串口刷新，视强只选端口并固定 SqafConfig 的 9600/8N1/无流控；国实与国耀两规格只选网卡，open 只收下标。国实既定地址/端口/MAC 不变；国耀改为本机 192.168.1.102:57568、设备 192.168.1.10:57568、MAC 00:11:22:33:44:55。删除对应可编辑设置和旧接线；铭辰、Handle 的 ARP/重连及采集链保持。

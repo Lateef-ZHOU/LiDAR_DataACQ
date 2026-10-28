@@ -319,15 +319,15 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 ### 网口表单与运行快照
 
-2026-10-28 用户定：国实与国耀两种规格的连接区只选择网卡，IP、端口和 MAC 固定在型号配置。国实维持 192.168.0.3:8080 → 192.168.0.2:8080；国耀改为 192.168.1.102:57568 → 192.168.1.10:57568，两者设备 MAC 均为 00:11:22:33:44:55。国耀不回复 ARP，已知 MAC 直接进入现有 UDP 发送路径。铭辰仍由 PcapCard 编辑原有网络表单，不指定 MAC，继续使用 ARP。
+2026-10-28 用户定：国实与国耀两种规格的连接区只选择网卡，IP、端口和 MAC 固定在型号配置。国实维持 192.168.0.3:8080 → 192.168.0.2:8080；国耀改为 192.168.1.102:57568 → 192.168.1.10:57568，两者设备 MAC 均为 00:11:22:33:44:55。国耀不回复 ARP，已知 MAC 直接进入现有 UDP 发送路径。铭辰固定设备 192.168.6.6:2000、本机 192.168.6.10:1000，不指定 MAC，继续使用 ARP。
 
-采集卡 open(interfaceIndex) 在 C++ 用型号常量构参，QML 不持五项网络设置；铭辰 open 仍收原有五项表单。TaskCore 可选 PcapForm 共用枚举快照和校验，空表/非法下标、非法 IPv4/MAC 或端口越界均报告失败。读超时和内核缓冲仍取族级常量，连接与重连机制不变。网卡列表在首用时枚举，热插拔后需重开程序。
+四台网口设备的 open(interfaceIndex) 均在 C++ 用型号常量构参，QML 只持网卡下标。各连接区直接排列网卡选择、只读“设备端点 ↔ 本机端点”和连接/断开；摘要从 C++ 配置读取，不显示 MAC，也不另存可编辑参数。TaskCore 可选 PcapForm 共用枚举快照和校验，空表/非法下标、非法 IPv4/MAC 或端口越界均报告失败。读超时和内核缓冲仍取族级常量，连接与重连机制不变。网卡列表在首用时枚举，热插拔后需重开程序。
 
-铭辰表单与各设备的网卡选择只用于下一次显式连接，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
+各设备的网卡选择只用于下一次显式连接，在线或占用时编辑不改变运行参数。Handle::params_ 按值保留已接受的自动重连种子，PcapConn::params 是该连接只读身份，arp 是连接独有学习态；这些不是 UI 设置副本。当前连接中显式提交不同参数仍停止旧连接并重新启动；同参数运行中或自动重连间隙拒收，旧快照不变。PcapHandle 为拒收记录原因，QML 根据 bool 仅在接受时记“连接请求已提交”；实际连通成败由后台报告，不把启动线程成功当作设备连接成功。close 直接调用，任务、Collector 和协议处理保持。
 
 ### 面板日志
 
-视强仅由 QML 持有 serialPortIndex、hSpeed、vSpeed、preset；连接时 open(serialPortIndex) 检查端口下标，并从 SqafConfig 取固定 9600/8N1/无流控规格，不再暴露线路参数选项或缓存表单副本。端口枚举表首用时固定，运行/重连快照仍归 Handle。八个点动方向接收所需轴速度并按原范围钳制，预置位检查 1~255；控制设置、日志、任务 Collector 与收包解析保持。激光器同样只选端口，固定 115200/8N1/无流控，不提供刷新按钮。
+视强仅由 QML 持有 serialPortIndex、hSpeed、vSpeed、preset；连接时 open(serialPortIndex) 检查端口下标，并从 SqafConfig 取固定 9600/8N1/无流控规格，不再暴露线路参数选项或缓存表单副本。端口枚举表首用时固定，运行/重连快照仍归 Handle。八个点动方向接收所需轴速度并按原范围钳制，预置位检查 1~255；控制设置、日志、任务 Collector 与收包解析保持。激光器同样只选端口，固定 115200/8N1/无流控，不提供刷新按钮。两种串口连接区均显示波特率、数据位、停止位、校验和流控；显示从实际构参读取，QML 不硬编码第二份规格。
 
 铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 
@@ -335,7 +335,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
 
-QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 显式收本次表单值，在 C++ 构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。onStream/onConsume 以回调接入，decodeStream 型号虚接口保持，协议成帧、校验和成功/失败日志职责不变。
+QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 只收网卡下标，在 C++ 按型号常量构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。onStream/onConsume 以回调接入，decodeStream 型号虚接口保持，协议成帧、校验和成功/失败日志职责不变。
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 
