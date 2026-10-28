@@ -4,7 +4,7 @@ include(FetchContent)
 set(LIDAR_RAYSHINING_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice" CACHE STRING "Local laser repository until publication")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY "${LIDAR_RAYSHINING_REPOSITORY}"
-    GIT_TAG 329c96b5c51c6cd1443721365a71580d7d08ffb1
+    GIT_TAG ae908ab08fdd634b0bebc322d913006e56f5ef5a
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git

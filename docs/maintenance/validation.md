@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-28：激光器状态侧栏与串口选择（用户定）
+
+- RayshiningDevice 更新到本地固定提交 `ae908ab08fdd634b0bebc322d913006e56f5ef5a`：种子、放大各自一份右侧状态收缩栏；左侧只放趋势图。串口复用网卡的不可编辑 ChoiceField，刷新保留仍存在的端口。没有改变后台、协议和查询规则。
+- 清空源码覆盖的现有构建从相邻 Git 仓库取得上述提交；Windows Qt 6.11.2 Release 增量构建及激光器 qmllint 通过，无编译/QML 警告。日志：`build/configure-laser-sidebar.log`、`build/build-laser-sidebar.log`。激光器仓既有 QML 检查 1/1（12 项，含 8 秒离屏）通过；此次为布局小改，不重跑 Linux 和协议全套。
+- 主程序离屏存活 8 秒，stderr SHA256 `C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6` 与上轮一致，仅有既有 FreeType 提示。证据：`build/main-sidebar-smoke.err`。实际 D3D11 装配验证通过，已查看 `C:/Users/lateef_zhou/.codex/lidar-maintenance/laser-sidebar-20261028.png`：右侧两份状态栏和串口选择布局正常，左侧无状态文字；曲线仅为验证程序注入。
+- 主程序只更新依赖与说明，两仓仅本地提交，未推送；无实物连接、simonly 或交付包改动。
+
 ## 2026-10-28：激光器官邸接入与设备装配精简（用户定）
 
 - 主程序只实例化铭辰云台、国实采集卡、镭晟激光器，保留三个任务页；任务接收的族引用只有铭辰与国实。其他官邸库及构建入口保留，未删除型号能力。simonly、旧 sim-ui 和 Docker 交付包未改。
