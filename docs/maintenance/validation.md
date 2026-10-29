@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：种子功率原值下发与单模块查询（用户定）
+
+- RayshiningDevice 本地 1930175：放大界面、主动查询及诊断日志移除，初查/轮询/两个手动按钮只发种子；底层接收兼容保留。QML 功率草稿改为 0..100%、默认 1%，只通过原显式按钮提交；删除 C++ 把种子功率强制改为 100% 的分支。状态栏仍消费真实回报，空确认只触发状态查询，不把发送值当成实际功率；没有新增独立在线调功命令。
+- 官邸 Windows Qt 6.11.2 Release 全目标（四个单头编译）及 qmllint 无警告；CTest 8/8。29 项命令验证覆盖地址 0 的 80% 文档完整帧、0/1/37/100 原值编码及越界零发送；20 项 QML 检查覆盖草稿/回报独立、编辑不发送、仅种子查询和 8 秒离屏。该仓证据 build/build-seed-power.log、lint-seed-power.log、test-seed-power.log。
+- 用户正常关闭主程序后，原 build/Release/LiDAR_DataACQ.exe 已增量更新，无编译警告；生成 QML 已核对功率输入与单地址查询。通过原 build/run_LiDAR_DataACQ.cmd 启动，确认路径与版本 2.0.0，8 秒离屏存活、stderr 为空。主仓证据 build/build-seed-power.log、main-seed-power.err、smoke-seed-power.json。
+- 软件验证未连接实物或发出光命令；功率实际能否调整交用户测试。未重复 Linux，不另增入口，不更新正式远端依赖或 Release/dist，不推送，simonly/Docker 不动。
+
 ## 2026-10-29：恢复唯一的原本机入口（用户定）
 
 - 用户要求删除后来增加的测试入口。本机原 build 已重新配置，FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 指向相邻开发仓库 9219480，并按当前主程序重新构建 build/Release/LiDAR_DataACQ.exe（2.0.0）。核对其生成 QML 包含两个地址的查询和“定时查询种子与放大模块”。后续本机联调直接更新该路径。
