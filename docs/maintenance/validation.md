@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-10-29：Windows 2.0.0 通信测试 Release（用户定）
+
+- 用户授权发布 Windows Release，并确认激光器仓库公开、MIT、署名 2026 周涛（ZHOU TAO）。RayshiningDevice 新增许可与第三方说明、远端 ChartCore 地址和 CI，协议/UI 生产逻辑不变；新仓 Linux Actions 已通过。ChartCore、SqafDevice、McztDevice、HfnlDevice、LidarQDevice 的本地改动已推送。
+- 主程序 2.0.0：相比 1.1.0，功率谱已改为小端 double，按既定对外数据格式版本规则升级主版本；当前三设备/三任务保持。全部 16 项自有依赖从 GitHub 完整 SHA 拉取，build/release-2.0.0 新目录没有源码覆盖，核对结果 remote-pins.json；未修改 simonly、旧 sim-ui 或旧包。
+- Windows Qt 6.11.2 / MSVC Release 全新构建通过，无编译警告。主程序 qmllint 最终通过，无 QML 警告；首次并行元类型生成有 SnakeTask 的 MSB8066（无 QML 源码诊断），串行重跑生成目标后通过，未修改生产代码。既有 laser_assembly 8 秒装配通过。证据：该构建目录 configure.log、build.log、lint.log、lint-final.log、assembly.log。
+- 新包独立放 dist/LiDAR_DataACQ-2.0.0-win64，不覆盖历史目录。windeployqt 收集动态 Qt/QML，补齐 libserialport、VC CRT、VCOMP140；当前固定 D3D11，不收无调用的 OpenGL 软件光栅器。保留 D3D12 专用 dxcompiler/dxil 未找到的部署提示，当前不使用 D3D12。
+- 不捆绑 Npcap DLL/驱动，目标电脑先自行安装。启动.cmd 仅为子进程加入系统 Npcap 路径，README 说明系统网卡地址、固定端点、COM 选择、模块选择与保存格式。打包脚本支持独立 BuildDir/Out，拒绝覆盖非空目录；发版脚本支持版本目录，拒绝覆盖同版本 zip。
+- 运行包清洁 PATH 离屏 8 秒检查 DIST OK；Windows/D3D11 平台启动另存活 8 秒，stderr 为空。读取实际进程模块确认 Qt/libserialport/VC 来自包内，Npcap/D3D11 来自 Windows，无 C:/CPPLibrary 或开发构建依赖（package-check.log、package-d3d.err、package-modules.json）。未打开实物连接，不宣称已通过现场通信测试。
+- 随包 licenses 保留依赖声明，同版 Release 另附第三方源码归档（Qt 6.11.2 对应模块逐项验证官方 SHA256；libserialport 0.1.1 标签与公开头匹配的 MSVC 源码树；Qt 构建配置和清单）。应用 zip 与源码附件附 SHA256。
+
+发布入口：scripts/release.ps1 -Dir dist/LiDAR_DataACQ-2.0.0-win64。新包首次运行见 docs/windows-release.md；GitHub Release 地址为 https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v2.0.0 。
+
 ## 2026-10-28：铭辰固定连接与统一只读摘要（用户定）
 
 - 铭辰 open 只收网卡下标，删除 QML 的 IP、端口、MAC 草稿；设备 192.168.6.6:2000、本机 192.168.6.10:1000 由 McztConfig 固定，继续 ARP。四个网口页面统一显示“设备端点 ↔ 本机端点”，不显示 MAC。视强/激光器均显示由实际构参生成的波特率、数据位、停止位、校验和流控，未更改其线路规格。

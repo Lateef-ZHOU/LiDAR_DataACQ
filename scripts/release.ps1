@@ -1,13 +1,14 @@
 ﻿# release.ps1 —— 发版：核对 tag 与 exe 版本号一致、干净 PATH 启动验证、压 zip、推分支与 tag、按 CHANGELOG 那一节建 GitHub Release。
 #
 # 用法（仓库根；先整编 Release、跑过 make_dist，CHANGELOG.md 里有本版那一节，工作树干净，HEAD 已打 annotated tag）：
-#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 [-NoPublish]
+#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 [-NoPublish] [-Dir <版本产物目录>]
 # 版本号从产物 exe 的版本资源读（来自 CMakeLists 的 project(VERSION) + 变体后缀），tag 必须恰好是 "v<版本>"，
 # 否则不发。zip 用 .NET 压：中文文件名带 UTF-8 标志（bsdtar 不带，别的机器上会乱码）。-NoPublish 只做到压 zip 为止。
-param([switch]$NoPublish)
+param([switch]$NoPublish, [string]$Dir = "")
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
-$dir = "$repo\dist\LiDAR_DataACQ"
+if ($Dir -eq "") { $Dir = "$repo\dist\LiDAR_DataACQ" }
+$dir = (Resolve-Path -LiteralPath $Dir).Path
 $exe = "$dir\LiDAR_DataACQ.exe"
 if (-not (Test-Path $exe)) { throw "先跑 make_dist：$exe 不存在" }
 $ver = (Get-Item $exe).VersionInfo.ProductVersion.Trim()
@@ -33,12 +34,12 @@ try {
     [IO.File]::WriteAllText($notes, $text, (New-Object Text.UTF8Encoding $false))
 
     # 2 干净 PATH 启动验证
-    $chk = cmd /c "powershell -ExecutionPolicy Bypass -File ""$PSScriptRoot\check_dist.ps1"" 2>&1" | Out-String
+    $chk = cmd /c "powershell -ExecutionPolicy Bypass -File ""$PSScriptRoot\check_dist.ps1"" -Dir ""$dir"" 2>&1" | Out-String
     if ($chk -notmatch 'DIST OK') { throw "check_dist 没过：`n$chk" }
 
-    # 3 zip（顶层目录 = LiDAR_DataACQ）
+    # 3 zip（保留版本产物顶层目录）
     $zip = "$repo\dist\LiDAR_DataACQ-$ver-win64.zip"
-    if (Test-Path $zip) { Remove-Item $zip }
+    if (Test-Path -LiteralPath $zip) { throw "同版本压缩包已存在，请核对后另行处理：$zip" }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($dir, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
     "版本 $ver（分支 $branch，$sha）；zip：$zip（$([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB）"

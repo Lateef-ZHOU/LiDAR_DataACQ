@@ -1,43 +1,48 @@
-# make_dist.ps1 —— 把 Release 的 exe 与全部运行时 dll 收进一个目录，别的机器解压即用。
+﻿# make_dist.ps1 —— 把 Release 的 exe 与全部运行时 dll 收进一个目录，别的机器解压即用。
 #
-# 用法（仓库根，先整编 Release）：powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-Out <目录>]
+# 用法（仓库根，先整编 Release）：powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-Out <目录>] [-BuildDir <构建目录>]
 # 产物默认在 dist\LiDAR_DataACQ\（dist 不进仓库）。
 #
 # 收什么、从哪儿收：
 #   · Qt：windeployqt 收 dll、平台插件、QML 模块（从应用 include\ 扫 import，并解析独立公共 QML 模块）；本程序自己的 QML 已编进 exe，不用收。
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
-#   · 其余 dll（libserialport、Npcap 的 wpcap / Packet 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下面三个目录取；系统 dll 不拷。
-#     Npcap 的两个 dll 随目录给出去，对方机器只需装 Npcap 的驱动（用户定，2026-10-14）；没装驱动时真网卡设备连接失败进日志，其他设备照常。
+#   · 其余 dll（libserialport 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下列依赖与 VC OpenMP 目录取；系统 dll 不拷。
+#     Npcap 运行库/驱动由目标电脑自行安装，不再随包分发；启动脚本加入已安装的系统 Npcap 路径。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
-param([string]$Out = "")
+param([string]$Out = "", [string]$BuildDir = "")
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
 if ($Out -eq "") { $Out = "$repo\dist\LiDAR_DataACQ" }
-$exe = "$repo\build\Release\LiDAR_DataACQ.exe"
+if ($BuildDir -eq "") { $BuildDir = "$repo\build" }
+$BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
+$exe = "$BuildDir\Release\LiDAR_DataACQ.exe"
 $qt = "C:\CPPLibrary\Qt\6.11.2\msvc2022_64"
 # Qt 的直接依赖由 windeployqt 收；递归检查补齐第三方库的间接依赖。
-$dirs = @("C:\CPPLibrary\libserialport\bin", "C:\Windows\System32\Npcap", "$qt\bin")
+$dirs = @("C:\CPPLibrary\libserialport\bin", "$qt\bin")
 $dumpbin = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1).FullName
 $crt = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -First 1).FullName
 if (-not (Test-Path $exe)) { throw "先整编 Release：$exe 不存在" }
 if (-not $dumpbin) { throw "找不到 dumpbin.exe" }
+$openmp = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.OpenMP" -Directory | Select-Object -First 1).FullName
+if ($openmp) { $dirs += $openmp }
+
 $ver = (Get-Item $exe).VersionInfo.ProductVersion.Trim() # 版本号从 exe 的版本资源取（源头是 CMakeLists 的 project(VERSION) + 变体后缀）
 
-if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out -Recurse -Force }
+if ((Test-Path -LiteralPath $Out) -and (Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1)) { throw "输出目录非空，请使用新的版本目录：$Out" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 Copy-Item $exe $Out
 
 # 1 Qt
 $log = "$Out\..\windeployqt.log"
 # 经 cmd 跑：它往 stderr 写的提示（如 dxcompiler.dll 找不到）在 PowerShell 5.1 里会被当成错误记录
-$qmlImportRoots = @("$repo\build\modules\UICore", "$repo\build\modules\ChartCore",
-                    "$repo\build\modules\TaskCore\optional\qml")
+$qmlImportRoots = @("$BuildDir\modules\UICore", "$BuildDir\modules\ChartCore",
+                    "$BuildDir\modules\TaskCore\optional\qml")
 foreach ($residence in @('SqafDevice', 'McztDevice', 'SimGimbalDevice', 'HfnlDevice',
                           'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask', 'RayshiningDevice')) {
-    $qmlImportRoots += "$repo\build\residences\$residence"
+    $qmlImportRoots += "$BuildDir\residences\$residence"
 }
 $qmlImportArgs = ($qmlImportRoots | ForEach-Object { '--qmlimport "' + $_ + '"' }) -join ' '
-$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --qmldir ""$repo\include"" $qmlImportArgs ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
+$cmdline = """$qt\bin\windeployqt.exe"" --release --no-translations --no-compiler-runtime --no-opengl-sw --qmldir ""$repo\include"" $qmlImportArgs ""$Out\LiDAR_DataACQ.exe"" > ""$log"" 2>&1"
 cmd /c $cmdline
 if ($LASTEXITCODE -ne 0) { throw "windeployqt 失败，见 $log" }
 
@@ -59,6 +64,7 @@ while ($queue.Count -gt 0) {
     $f = $queue.Dequeue()
     foreach ($d in (Get-Dependents $f)) {
         $k = $d.ToLower()
+        if ($k -in @("wpcap.dll", "packet.dll")) { continue } # 由目标机安装 Npcap
         if ($seen.ContainsKey($k)) { continue }
         $seen[$k] = $true
         if (Test-Path "$Out\$d") { $queue.Enqueue("$Out\$d"); continue } # Qt 已在，递归它的依赖即可
@@ -68,20 +74,16 @@ while ($queue.Count -gt 0) {
     }
 }
 
-# 4 文档与评估脚本：操作说明、数据格式说明、框架文档与指标评估脚本随包给使用方（docs\sim 下有什么拷什么；《快速上手》只在精简分支上有）
+# 4 面向本次三设备的说明；不附带隐藏设备的旧操作页面。
 New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
-Copy-Item "$repo\docs\sim\*.md" "$Out\docs"
-Copy-Item "$repo\scripts\eval_windprofile.py" "$Out\docs"
+Copy-Item "$repo\docs\windows-release.md" "$Out\README.md"
+Copy-Item "$repo\docs\sim\数据格式说明.md" "$Out\docs"
+Copy-Item "$repo\scripts\start_windows.cmd" "$Out\启动.cmd"
+$licenses = "$repo\build\release-sources-$ver\licenses"
+if (-not (Test-Path -LiteralPath $licenses)) { throw "缺少本版第三方许可材料：$licenses" }
+Copy-Item -LiteralPath $licenses -Destination "$Out\licenses" -Recurse
 
-# 5 说明
-@"
-LiDAR 数据采集系统 $ver（全量版：真设备 + 数字样机）
-
-直接运行 LiDAR_DataACQ.exe，所有运行库已随目录给出。
-真网卡采集卡 / 铭辰云台需要本机安装 Npcap（只用它的驱动，https://npcap.com，安装时勾选 WinPcap API 兼容模式与否均可）；
-未安装时这些设备连接失败并记在设备日志里，虚拟设备与串口云台不受影响。
-数字样机的操作步骤与指标怎么得到见 docs\操作说明.md，数据文件格式见 docs\数据格式说明.md。
-"@ | Set-Content -Encoding UTF8 "$Out\说明.txt"
+"LiDAR 数据采集系统 $ver；首次运行请阅读 README.md，再运行 启动.cmd。" | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
 $files = Get-ChildItem -Recurse -File $Out
 $mb = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
