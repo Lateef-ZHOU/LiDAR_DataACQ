@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-29：激光按钮与状态布局、单曲线图例（用户定）
+
+- RayshiningDevice 本地 6bb5558：连接与两组控制按钮分别等分整行；状态分为出光/模式、四列数值、型号/SN 三层。脉宽状态用真实回报编号查 ns，控制区选择独立。ChartCore 本地 0337e5e：所有非空曲线组显示图例，电压单曲线显示“系统电压”和线色；没有新增 UI 状态、查询或发令接口。
+- 官邸 Release 增量构建及 qmllint 无警告，实际 QML 验证 99 项通过（含 2 项截图保存）；另用 Basic 离屏样式核对三对按钮文字和排布。状态栏 400 像素截图确认分层和 SN 单行；图例已查看。ChartCore Release 增量构建无警告、CTest 2/2 通过（77 项趋势图检查及组件装配）。离屏截图只验证文字/布局，不宣称 GPU 曲线画质或实物通信验证。
+- 原 build 新增 FETCHCONTENT_SOURCE_DIR_LIDAR_CHARTCORE 指向 C:/Users/lateef_zhou/Documents/ChartCore，与既有激光器源码覆盖共同联调。正式 GitHub SHA 不改；发布时须先推送库，再升级固定版本并取消源码覆盖验证。
+- 原 build/Release/LiDAR_DataACQ.exe（2.0.0）增量更新无警告；经原 build/run_LiDAR_DataACQ.cmd 运行 8 秒离屏存活，stderr 为空。证据 build/configure-single-legend.log、build/build-laser-status-layout.log、build/main-laser-status-layout.err、build/smoke-laser-status-layout.json；两库专项结果和截图见各自验证记录。
+- 仅本地提交，不推送、不更新 Release/dist；simonly、旧 sim-ui 与 Docker 不动。未连接真实设备，未重复 Linux/协议全套。
+
 ## 2026-10-29：激光表单对齐与首次脉宽查询（用户定）
 
 - RayshiningDevice 本地 60da54a：参数行复用波束计划同款 FieldRow；单位写入标签，脉宽选项只显示数值，空菜单留白。连接成功追加一次脉宽列表查询，手动更新保留，周期/确认补查不含列表；无 C++ 或协议调整。
