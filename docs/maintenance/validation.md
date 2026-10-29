@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-29：激光器双模块定时监测本机联调（用户定）
+
+- RayshiningDevice 本地提交 2ab2ce2：QML 定时器每轮分别向种子、放大模块读取状态和六项测量，不跟随手动控制对象；勾选文案同步。手动查询、连接初查、确认补查和收到回报才更新状态的链路保持。放大图空白暂不能判定为型号不支持，保留图窗待实测。
+- 主程序远端固定提交仍为 619b699；build/release-2.0.0 单独设置 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE=C:/Users/lateef_zhou/Documents/RayshiningDevice 用于本机联调。Windows Qt 6.11.2 Release 增量构建零警告，生产程序 8 秒离屏存活，无新增 stderr；证据 configure-poll-both.log、build-poll-both.log、main-poll-both.err、smoke-poll-both.json。官邸 qmllint 和既有 QML 1/1（12 项、8 秒）通过，记录在该仓 VALIDATION.md。
+- 新二进制为 build/release-2.0.0/Release/LiDAR_DataACQ.exe，本机启动入口 build/release-2.0.0/start-local.cmd。不关闭用户正在实测的旧 build/Release 窗口，不自动连接串口或出光。本轮仅本地提交，不推送、不改版本号或 dist，不更新 GitHub Release；simonly、旧 sim-ui、Docker 不动。
+
 ## 2026-10-29：Windows 2.0.0 通信测试 Release（用户定）
 
 - 用户授权发布 Windows Release，并确认激光器仓库公开、MIT、署名 2026 周涛（ZHOU TAO）。RayshiningDevice 新增许可与第三方说明、远端 ChartCore 地址和 CI，协议/UI 生产逻辑不变；新仓 Linux Actions 已通过。ChartCore、SqafDevice、McztDevice、HfnlDevice、LidarQDevice 的本地改动已推送。
