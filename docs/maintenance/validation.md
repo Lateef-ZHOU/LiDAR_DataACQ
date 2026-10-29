@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：公共下拉框弹出位置及空列表（用户定）
+
+- UICore 本地 5d4ccc1：ChoiceBox 统一弹出位置、可用高度和滚动，空表不挂接弹层；ChoiceField 保留原 value/committed 契约。RayshiningDevice 本地 0e84e80：脉宽/频率改用 ChoiceBox，串口/网卡通过 ChoiceField 复用；不改变候选、查询或发令逻辑。
+- UI 库 Windows Release 与 qmllint 无警告，CTest 3/3 通过；Basic/FluentWinUI3 各 9 个交互场景（初始化/收尾计入后各 11 项），覆盖上下弹出、长列表、初始空表及清空/重填、键鼠选值、拒绝选择和侧栏位置变化。上下截图已查看，Fluent 原生控件背景不作为离屏画质依据。激光器 Release、qmllint 和既有 QML 1/1、97 项通过，完整证据在各库验证说明。
+- 原 build 增加 FETCHCONTENT_SOURCE_DIR_LIDAR_UICORE=C:/Users/lateef_zhou/Documents/UICore，既有激光器/ChartCore 覆盖保持。主程序 Release 增量构建无警告，经原 build/run_LiDAR_DataACQ.cmd 启动原 build/Release/LiDAR_DataACQ.exe（2.0.0），8 秒离屏存活、stderr 为空。
+- 证据 build/configure-choice.log、build/build-choice.log、build/main-choice.err、build/smoke-choice.json。仅本地提交；远端版本待授权推送库后再升级，交付包、simonly、旧 sim-ui 和 Docker 不动。未连接实物或重跑 Linux/协议全套。
+
 ## 2026-10-29：激光按钮与状态布局、单曲线图例（用户定）
 
 - RayshiningDevice 本地 6bb5558：连接与两组控制按钮分别等分整行；状态分为出光/模式、四列数值、型号/SN 三层。脉宽状态用真实回报编号查 ns，控制区选择独立。ChartCore 本地 0337e5e：所有非空曲线组显示图例，电压单曲线显示“系统电压”和线色；没有新增 UI 状态、查询或发令接口。
