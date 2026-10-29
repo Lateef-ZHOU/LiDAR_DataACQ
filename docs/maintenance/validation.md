@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：恢复唯一的原本机入口（用户定）
+
+- 用户要求删除后来增加的测试入口。本机原 build 已重新配置，FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 指向相邻开发仓库 9219480，并按当前主程序重新构建 build/Release/LiDAR_DataACQ.exe（2.0.0）。核对其生成 QML 包含两个地址的查询和“定时查询种子与放大模块”。后续本机联调直接更新该路径。
+- 保留并整理原 build/run_LiDAR_DataACQ.cmd，以自身目录定位 Release 主程序；删除 build/release-2.0.0/start-local.cmd 及该目录的重复主程序 exe。其他构建缓存、历史证据和已发布 dist 包保持；桌面原快捷方式仍进入 build，无需切换入口。
+- Windows Qt 6.11.2 Release 构建通过，无编译警告。实际经原启动脚本运行，确认子进程路径为 build/Release/LiDAR_DataACQ.exe、版本 2.0.0；8 秒离屏存活，stderr 为空。证据 build/configure-single-entry.log、build/build-single-entry.log、build/smoke-single-entry.json、build/main-single-entry.err。配置阶段保留环境已有的可选 Qt6QmlAssetDownloaderPrivate 缺 Qt6TaskTree 及 Vulkan 头未找到提示，不影响本轮构建和启动。
+- 未打开实物连接，不推送、不发 Release；正式远端版本声明及 simonly/Docker 不动。以下 release-2.0.0 启动路径仅为历史记录，不再作为日常入口。
+
 ## 2026-10-29：激光器查询覆盖两个地址（用户定）
 
 - RayshiningDevice 本地 9219480：初查、定时及“状态与测量”“型号与脉宽”两个按钮均分别发地址 0、1；首次失败不短路第二次。放大有效回报写入日志以供实测辨认，不恢复放大显示、不触发补查。控制及确认补查仍只发种子，种子图范围保持。协议允许脉宽号 0..5 共六槽，各自回报可选标记；型号仅开放部分槽位不与协议冲突，本轮未改脉宽和功率控件。
