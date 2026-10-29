@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-29：频率三档菜单（用户定）
+
+- RayshiningDevice 本地 405257c：频率只可选择 5、8、10 kHz，默认 10；发送直接读控件当前值，删除自由整数输入、重复频率草稿和范围提示。选择仅影响下次显式命令，不主动发送或改写状态；实际频率仍按设备回报显示且不覆盖选项。
+- 官邸 Windows Qt 6.11.2 Release 增量构建、qmllint 通过，无警告；QML CTest 1/1、71 项检查通过，新增选择不发令、不预写回报及回报/选择相互独立的检查，保留 SN 布局与 8 秒离屏。仅既有 FreeType 提示，证据见官邸 VALIDATION。
+- 主程序原 build 增量构建通过、无编译警告，经原 build/run_LiDAR_DataACQ.cmd 启动，核对 build/Release/LiDAR_DataACQ.exe 版本 2.0.0，8 秒存活且 stderr 为空。证据 build/build-frequency-menu.log、build/main-frequency-menu.err、build/smoke-frequency-menu.json。未连接实物；仅本地提交，不推送、不改正式固定版本和 Release/dist，simonly/Docker 不动。
+
 ## 2026-10-29：频率协议核查、SN 整行布局
 
 - RayshiningDevice 本地 0acfd0e：核对协议后确认频率按小端 uint32、kHz 单位原值发送/回读/显示。型号手册列 5/8/10 kHz（可定制），用户确认 8 kHz 能正常回报。当前输入框仅限正整数，软件并未要求每个正整数都受设备支持；本轮不改频率控制范围，也不按推测增加缩放或取档。
