@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-29：激光器下行主体与本地桥接器（用户定）
+
+- 新激光器本地提交 1d5e1a3cdfbab3e7d06c983aa242ce71de6f2333：官邸只生成主体，LaserHandle 添加帧头/CRC/尾标；线上协议字节不变。库自身 Windows/Linux Release、四头编译、CTest 8/8 通过。
+- 应用原 build 临时源码覆盖相邻 RayshiningDevice；主程序 Release 增量构建无编译警告，8 秒离屏存活，stderr 为既有 FreeType 提示，SHA256 C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6。原启动入口已更新，不新增入口。
+- 证据 build/configure-body-tx.log、build-body-tx.log、smoke-body-tx.json、body-tx.stderr.log。正式 cmake 远端版本保持上轮已发布 697982a；本轮仅本地提交，未推送或发布 Release，没有操作实物。
+- BridgeCore 独立本地仓库提供 Linux 无 UI CLI，复用 HandleCore Serial/Pcap 和两官邸协议头；不依赖本应用、DeviceCore 或 QML。两种协议转发及进程退出验证在其 VALIDATION.md，不将替身通过写为硬件或 ARM 实测。本应用 Windows 直连串口不变，远端桥接接入页面留待后续需求。
+
+
 ## 2026-10-29：发布激光状态布局与字重（用户定）
 
 - RayshiningDevice 697982afd6288a38443b8b80a4cac30ec971ff47 已推送 master，包含五列状态、报警变化日志和普通字重；应用版本入口和模块表同步固定完整提交。

@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-10-29 最新本机接入：RayshiningDevice 本地 1d5e1a3 将 LaserHandle 双向统一为 QByteArray 主体；官邸只组主体，Handle 补/验/去 WHLS、CRC、尾标。原 build 通过 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 使用相邻新源码，Release 增量构建及 8 秒冒烟通过；正式远端固定版本仍为 697982a，未推送本轮协议改动。BridgeCore 已在相邻独立本地仓库实现 Linux CLI 双向桥接，两个型号复用协议头；本应用未增加桥接器页面或改变直连串口接线。
+
 2026-10-29 最新发布：激光状态五列布局、报警变化日志和统一字重已推送 RayshiningDevice 697982a；主程序更新完整固定 SHA，清除本地源码覆盖，从远端拉取后增量构建及 8 秒冒烟通过。本轮推送 master，不发新 Release，既有交付包不变。下方本机覆盖记录为历史阶段。
 
 2026-10-29 最新本机联调：RayshiningDevice 本地 697982a，五项数值统一普通字重；状态栏改名“激光状态”，出光/模式/脉宽/功率/频率统一两行五列，下方型号/SN 各一行。报警移到日志，复用现有回报缓存，仅在异常变化或解除时记录，不新增缓存或查询。原 build 仅对本仓启用源码覆盖，原启动入口已更新，界面验证和 8 秒冒烟通过。本轮仅本地提交，正式远端固定版本仍为下条已发布版本；未推送或修改 Release/dist、simonly/Docker。
