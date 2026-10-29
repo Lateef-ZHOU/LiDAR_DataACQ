@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-29：发布激光状态布局与字重（用户定）
+
+- RayshiningDevice 697982afd6288a38443b8b80a4cac30ec971ff47 已推送 master，包含五列状态、报警变化日志和普通字重；应用版本入口和模块表同步固定完整提交。
+- 原 build 取消激光官邸源码覆盖，从 GitHub 获取并核对实际 SHA。Release 增量构建无警告，原程序 8 秒离屏存活，stderr 与既有 FreeType 基线一致。证据 build/configure-publish-status.log、build-publish-status.log、smoke-publish-status.json、publish-status.stderr.log。
+- 主程序推送 master，不创建 Release 或更新 dist、simonly、旧 sim-ui、Docker。未改运行逻辑，未重复协议和双平台全套。
+
 ## 2026-10-29：激光五项状态统一字重（用户定）
 
 - RayshiningDevice 本地 697982a 删除出光和模式的单独加粗，五项数值及未知值“—”共用普通字重；布局和数据逻辑不变。原 build 继续源码覆盖官邸，原入口增量更新无警告，8 秒离屏通过；stderr SHA256 与既有 C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6 基线一致。
