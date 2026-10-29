@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-29：激光器种子单模块与量程（用户定）
+
+- 按老师确认的硬件配置，RayshiningDevice 本地 b4b8de8 只保留种子页/状态/控制，删除放大相关 UI 与状态缓存；初查、定时、手动、确认补查只发种子。定时读取仍包含状态及六项测量。收到放大回报不参与本页显示或补查，C++ 双模块解析与信号保留。电流 0–5 A、电压 15–30 V，温度不变。
+- 现有 build/release-2.0.0 源码覆盖联调：Windows Qt 6.11.2 Release 增量构建零警告，生产程序离屏 8 秒存活，stderr 无新增内容。证据 build-seed-only.log、main-seed-only.err、smoke-seed-only.json。官邸 qmllint 通过，reply/telemetry/qml 三项 3/3，QML 14 项含单图页与放大确认不补查的检查；未重跑 Linux/全部协议。
+- 本机入口仍为 build/release-2.0.0/start-local.cmd，原 build/Release 用户实测窗口保持。未自动连接硬件、未发出光命令；仅本地提交，不推送、不改正式固定依赖或 dist/Release，simonly 与 Docker 不动。此前双模块轮询记录仅保留历史依据。
+
 ## 2026-10-29：激光器双模块定时监测本机联调（用户定）
 
 - RayshiningDevice 本地提交 2ab2ce2：QML 定时器每轮分别向种子、放大模块读取状态和六项测量，不跟随手动控制对象；勾选文案同步。手动查询、连接初查、确认补查和收到回报才更新状态的链路保持。放大图空白暂不能判定为型号不支持，保留图窗待实测。
