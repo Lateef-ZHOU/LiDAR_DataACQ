@@ -1,5 +1,18 @@
 # 维护操作
 
+## 2026-10-29：发布 UI 整理及激光连接时序修复（用户定）
+
+- 五库已推送：UICore 5d4ccc1、ChartCore a12d764、HandleCore 3470a1d、DeviceCore b392e3、RayshiningDevice 4ef82f4；完整 SHA 见 modules/README.md 和三个 CMake 版本入口。主程序原 build 与 callback-lifecycle 验证目录取消相关本地源码覆盖，从 GitHub 固定提交获取；实际检出 SHA/地址记录在 build/publish-remote-pins.json。
+- 激光状态三组增加间距；true 通知先查脉宽/身份，再启动立即查询一次的 500 ms 定时器。false 同步尝试一次关光、清状态/候选并停表；普通回报仍是状态唯一来源，关光确认不会冒充断开。关闭后排队到达的旧回报不重新填入已清空的显示。
+- Handle.stop 在所属线程、促断之前同步发 false，worker 退出不再发 false。Device 同步撤运行与锁，finished 只通知状态回读。允许在途回调期间取消，但依赖资源仍在 stop 等待完成后才销毁。旧 finished 不影响新任务/看门狗，关闭前已完成帧仍消费；不新增状态位、连接代数或保存排空。
+- Windows Qt 6.11.2 / MSVC：HandleCore 全模块 CTest 13/13，DeviceCore 1/1，UICore 3/3，ChartCore 2/2，激光器 8/8。各库公开头、Release 编译及相关 QML 检查通过；激光实际页面配串口替身验证 110 项，另一次截图运行 112 项（含 2 项保存），分组截图已查看。详细证据见各库验证说明；没有连接真实硬件。
+- Linux ArchHFNL / GCC 16.2.1 / Qt 6.12.0：HandleCore 13/13、DeviceCore 1/1、激光器 8/8；激光器使用远端固定依赖，编译无警告。Qt 6.12 qmllint 保留既有 SurfaceChart 的 state 名称遮蔽提示，无新增激光 QML 诊断；Windows 6.11.2 对应检查无警告。远端证据目录 ~/.cache/lidar-connection-20261029，详见官邸 VALIDATION.md。
+- 主程序远端版本 Release 与 LiDAR_DataACQ_qmllint 通过，最终增量构建无警告；callback-lifecycle 全部 7/7（55.48 秒），覆盖同步关闭、回调退出、旧通知、新看门狗、完成帧保留和三种独立编排。断电发生在构建中，恢复时 MSBuild 自动重建损坏的 .tlog 并报 MSB8015；恢复完成后的两目录增量复查均无该提示。保留初始及最终日志，不将断电前未完成构建记作通过。
+- 原 build/Release/LiDAR_DataACQ.exe 已更新，原 build/run_LiDAR_DataACQ.cmd 不变，不另建入口。laser_assembly 验证三设备/三任务、族名单、唯一激光后端和 8 秒运行通过；生产程序另运行 8 秒离屏存活。stderr 仅既有 FreeType 提示，SHA256 为 C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6，与既有同环境基线一致。
+- 本机证据：build/publish-connection-configure.log、publish-connection-build-resumed.log、publish-build-final.log、publish-assembly.log、publish-smoke.json 及 stdout/stderr；build/callback-lifecycle 的 publish-build-resumed.log、publish-build-final.log、Testing/Temporary/LastTest.log。历史 LastTestsFailed.log 不代表最后一轮结果，最终 CTest 7/7 以 LastTest.log 为准。
+- GitHub 自动验证已确认成功：[UICore](https://github.com/Lateef-ZHOU/UICore/actions/runs/40837760493)、[ChartCore](https://github.com/Lateef-ZHOU/ChartCore/actions/runs/40837998917)、[HandleCore](https://github.com/Lateef-ZHOU/HandleCore/actions/runs/40837927512)、[DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore/actions/runs/40838332684)、[RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice/actions/runs/40838962101)。激光仓既有 Windows 自托管任务未启用而跳过，Windows 结论来自本机验证，不能表述为其线上 Windows 已运行。
+- 本轮推送主程序 master，不创建 Release/标签，不更新 dist、simonly、旧 sim-ui 或 Docker 交付。
+
 ## 2026-10-29：公共下拉框弹出位置及空列表（用户定）
 
 - UICore 本地 5d4ccc1：ChoiceBox 统一弹出位置、可用高度和滚动，空表不挂接弹层；ChoiceField 保留原 value/committed 契约。RayshiningDevice 本地 0e84e80：脉宽/频率改用 ChoiceBox，串口/网卡通过 ChoiceField 复用；不改变候选、查询或发令逻辑。

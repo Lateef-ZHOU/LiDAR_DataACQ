@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG 619b699c11d97be0ea1ce91c613362147bd395d3
+    GIT_TAG 4ef82f4e57cadddb8bd275d497a2404928081800
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git

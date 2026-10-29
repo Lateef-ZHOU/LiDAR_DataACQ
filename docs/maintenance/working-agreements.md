@@ -53,7 +53,7 @@
 
 末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
 
-族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、connectionChanged 延迟裁定和退出不排空政策均保持。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留和退出不排空政策均保持；connectionChanged 以本节 2026-10-29 同步关闭通知为准。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
 
 2026-10-25 用户定：GMB 族基与模板层 collectorFor 同为 const，保留型号的 const makeMoveCollector 虚接口；型号负责行程检查及协议组装，族入口只交出只读原型，不启动设备。const 不增加跨线程调用保证。安装标定归属、收包按值投递 RxTime/位形及预析构链保持，不增加状态或转发层。
@@ -94,7 +94,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-25 用户定：只用于交给下游的固定派发回调，不先存为本层数据成员再复制。用返回 lambda 的工厂现场构造，交接收方独持；没有循环依赖时可以类内定义；不另加逐次调用的业务转发。一次性交出的回调可 move，仍有其他消费者或承担重入保活的份额不能移空。动态取消铃、完成回调、排队消息与连接快照按各自寿命持有，不把这项整理推广为删除所有 std::function 成员。
 
-2026-10-25 后续用户定：恢复 Device 经 connectionChanged(false) 统一收尾，在所属主线程执行 teardown → dropLock → statusChanged；true 刷新只读状态。close 只同步停止 Handle，换参 open 也会停止旧连接，两者均是用户强制打断通道，不加设备占用检查。已接受的时序缺陷：旧 false 未送达前重连并下新单，迟到通知可能误撤新任务、释放新锁、停新看门狗，并向新连接发送停机指令；正常分次操作通常不触发，不以新增状态位、连接代数或重复同步收尾补救。加锁、首次启动及手动发送仍经 canEngage；自动重连和原消费链保持。预析构仍同步停止线程、发 retiring、撤单和放锁，不依赖退出时处理队列。
+2026-10-29 用户定：Handle.stop 在所属线程促断前同步发 connectionChanged(false)，Device 在当前调用栈撤运行并释放锁；激光 QML 同步尝试关光、清状态/候选并停表。false 表示开始关闭，此时 isOpen 仍可能为真，stop 返回才保证线程停止；worker 退出不再发 false，finished 仅刷新只读状态。close 和换参 open 仍是强制通道，不加占用检查、连接代数或状态缓存。通知槽不得递归启停、销毁 Handle 或泵事件，强制排队的槽不享有促断前发送窗口。已完成帧仍消费，关闭开始后才收到的未完成帧按取消处理；回调依赖仍等 stop 返回再销毁，不新增排空。原来接受的迟到 false 误撤新任务已由此消除，自动重连与 canEngage 边界保持。
 
 2026-10-18 用户要求继续收紧跨线程清理约束：清理被外部执行流访问的状态前，先停止或撤销访问源，并确认在途访问已经退出；持有回调执行者的所有权不能替代这一等待。回调依赖的对象及状态须覆盖完整调用期；若回调在提供者销毁后仍可调用，应证明它只访问独立保活的数据或能安全失效。预析构协议仍须满足这条约束，Qt 自动断连也不等于等待正在执行的调用。现有回调清单、共同所有者安排的寿命顺序以及尚未封闭的边界见待办中的回调生命周期核查。
 

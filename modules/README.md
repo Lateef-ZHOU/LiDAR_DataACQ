@@ -31,7 +31,7 @@
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserModule` | `619b699c11d97be0ea1ce91c613362147bd395d3` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserModule` | `4ef82f4e57cadddb8bd275d497a2404928081800` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -52,14 +52,16 @@
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `379401c85f0da11adde9a2f6fde8fe767fbae707` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `3470a1d9f3826f4a666b0e53c29c001f0901fbbd` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `5c63ec5c501d83a15daa65a41dca438ee4ff330f` |
-| [UICore](https://github.com/Lateef-ZHOU/UICore) | `bc9f330c8442169c4dd0fc10b5b7fbb5e7eeecb8` |
-| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `5fd7a0663319e085089b6011510a6624ffb0708d` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `b392e3fec0461ca9412a71f9f49a2a61a0516df0` |
+| [UICore](https://github.com/Lateef-ZHOU/UICore) | `5d4ccc10cadcf597932e3f68e5a5172d5b054a24` |
+| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `a12d764c75d5438053c6d98838727dba4eac3af6` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `04b7279ba5d03396729f28aa9a717ff6785f7041` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
+
+2026-10-29 本轮升级包含公共下拉框、单曲线图例、种子模块控制与分组排版，以及连接信号驱动的初查/轮询/断开清理。HandleCore 的 false 通知改为所属线程促断前同步发出，DeviceCore 配套区分业务撤单与线程结束后的状态刷新。五库已发布，主程序从远端固定版本构建验证；原启动入口更新，不发布新 Release 或改动既有运行包。
 
 ## 维护与验证
 

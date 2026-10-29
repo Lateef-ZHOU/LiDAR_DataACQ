@@ -1,6 +1,6 @@
 # LiDAR_DataACQ：维护入口
 
-2026-10-29 最新本机联调：UICore 本地 5d4ccc1、RayshiningDevice 本地 0e84e80，ChartCore 仍为本地 0337e5e。网卡/串口 ChoiceField 与激光脉宽/频率 ChoiceBox 共用弹出规则：按上下空间避开选择框，长列表滚动，空表不弹面板、候选恢复后正常选择；不改业务选择或发送状态。原 build 对这三个本地仓库使用源码覆盖，原启动入口已更新且冒烟通过。正式 GitHub 固定版本、Release/dist、simonly/Docker 不变，仅本地提交。
+2026-10-29 最新停点：此前多轮 UI、图例与激光控制整理已发布到 UICore 5d4ccc1、ChartCore a12d764、RayshiningDevice 4ef82f4；同时更新 HandleCore 3470a1d、DeviceCore b392e3。Handle.stop 在促断前同步发 false，Device 撤单/释放锁，激光 QML 关光、清状态/脉宽列表并停表；线程退出只刷新状态，不再发迟到 false。true 槽先查脉宽/身份，再启动立即触发的 500 ms 查询；状态三组增加间距。主程序恢复远端完整 SHA、清除本地源码覆盖，原 build/Release 与原启动入口已更新；远端构建、7 项生命周期/任务验证及装配/冒烟通过，细节见维护操作。本轮推送 master，不发新 Release，不改 dist、simonly 或旧 sim-ui。下方本机联调条目保留历史停点，现状以本条及 CMake 固定版本为准。
 
 2026-10-29 最新本机联调：RayshiningDevice 本地 6bb5558，ChartCore 本地 0337e5e。连接/断开、出光/关光、内控/外控三对按钮各铺满一行并等宽；种子状态按大字出光/模式、中等四项数值、小字型号/SN 分层。实际脉宽按设备回报编号查 ns，不使用控制区当前选项。绘图库统一为非空曲线组显示图例，单条电压曲线也显示名称和颜色。原 build 同时源码覆盖这两个相邻仓库，原启动入口已更新且冒烟通过；正式远端依赖、Release/dist、simonly/Docker 不变，仅本地提交。
 
@@ -87,7 +87,7 @@ GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onS
 
 - 固定派发回调（2026-10-25 用户定）：Device 删除 dispatch_ 成员，私有静态 makeDispatch 类内声明、类外定义，构造时生成回调由 Handle 独持。HandleCore 同样删除固定 Sink 成员，每轮 connLoop 接收工厂产物；虚拟云台将 sink 移入定时器槽。收包/CAS/消费/重连/关闭保持；上层按等待、请求或连接持有的回调不机械删除。库改动已发布，应用固定远端提交，版本和验证见 Handle 依赖说明与维护操作。sim-ui 和 Docker 交付保持现状；以后有新需求时优先从届时最新 master 派生，不自动回移本轮改动。
 
-- 断开通知统一收尾（2026-10-25 后续用户定）：恢复 Device 响应 connectionChanged(false)，在主线程撤运行、释放并通知锁持有者，再刷新状态；close 只同步停止 Handle，换参 open 同样经断开通知收尾，两者不验占用。已接受的低概率缺陷：旧 false 未处理前重连并下新单，迟到通知可能误撤新任务、释放新锁并停新看门狗；不加状态位或连接代数。已完成帧、canEngage、自动重连、预析构和 HandleCore 固定版本保持。验证及触发条件见设备生命周期测试与维护操作。
+- 断开通知统一收尾（2026-10-29 更新）：Handle.stop 在所属线程促断前同步发 connectionChanged(false)，Device 撤运行、释放锁，关闭与换参 open 均共用此路径、不验占用。worker 退出不再发 false，finished 只刷新事实状态，旧通知不再误撤新任务或停新看门狗。通知槽不递归启停/销毁 Handle，stop 返回前仍保活回调依赖；不新增状态位、连接代数或退出排空。验证见设备生命周期测试与维护操作。
 
 - HandleCore 公开发布（2026-10-24 用户定）：采用 MIT，版权署名周涛（ZHOU TAO），公开仓库为 https://github.com/Lateef-ZHOU/HandleCore。公共 HandleDependency 默认从 HTTPS 远端拉取并固定完整提交；可选模块仍默认 OFF，由各实际构建入口选择。支持 Qt Core >= 6.8.3、libserialport >= 0.1.1、libpcap >= 1.10.0；本地/CI 共用六配置验证。Windows Npcap 全模块 job 使用预置环境，尚未登记专用 runner。旧构建目录可清除 LIDAR_HANDLE_CORE_REPOSITORY 缓存采用新默认值。运行代码不变，后续推送仍须指示；实际固定版本、双平台拉取构建及 CI 结果见 Handle 依赖说明和维护操作。
 

@@ -74,7 +74,7 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
 
-族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、connectionChanged 延迟裁定和退出不排空政策均保持。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、退出不排空政策保持；connectionChanged 按 2026-10-29 下述同步关闭通知更新。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
 
 2026-10-23 云台行程边界：范围常量保留在各型号配置/词汇中，GMBDevice 不再保存 panMin/panMax/tiltMin/tiltMax，也不提供 getter 或构造参数；官邸对应的四个 Qt 属性已删除。C++ 官邸以 positioningParameters() 交型号行程，QML 官邸选择定位区并给铭辰控制区交相同范围。创建参数按值保存 double，组件创建后 QML 属性自持数值，无需设备成员为参数保活；族层仅决定连接、定位、控制的顺序。
@@ -152,7 +152,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
-收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构关闭 Handle 后同样尝试发送；空命令表仍不发送、不报失败。Device 的 onStream 是必传回调：DAQ 原样交回字节，GMB 解码并返回位形，型号级 decodeStream 保持纯虚。
+收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构进入 Handle.stop 时先同步撤单并发送，随后才促断等待；已撤销的运行槽不会再次发送。空命令表仍不发送、不报失败。Device 的 onStream 是必传回调：DAQ 原样交回字节，GMB 解码并返回位形，型号级 decodeStream 保持纯虚。
 
 DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡测试的会话目录名在循环前生成。处理 lambda 归 run 局部作用域，见上方组合与线程边界。
 
@@ -162,7 +162,7 @@ DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡�
 
 句柄连接资源由具体连接对象持有；工作线程持强引用，其他线程通过原子 weak_ptr 提升后使用。参数变化时重启连接，关闭要打断阻塞/事件循环并等待线程退出。不能为了访问资源提前拆掉这份寿命保证。
 
-2026-10-25 后续用户定：Device 恢复消费 connectionChanged(false)，主线程收到后 teardown 撤当前运行、dropLock 通知并释放持有者，最后发 statusChanged；即使任务此刻等在另一台设备上，也能经锁铃解除等待。close 只同步停止 Handle，换参 open 也经旧连接的 false 通知收尾，两者不验占用；true 刷新只读状态，保留虚拟云台连接后的速度同步。已知并接受的低概率缺陷：旧 false 尚未处理时重连并启动新任务，迟到通知会操作当前运行槽与锁，可能误撤新任务、停新看门狗，并把停机命令发给新连接。正常分次操作通常不触发；不增加连接代数、状态缓存或第二条同步收尾路径。预析构仍同步等待收包退出、发 retiring、撤单和放锁。Handle 重连策略与已完成帧的消费链保持；若所有卡均在断开通知前完成，整组可正常成功。
+2026-10-29 用户定：Handle.stop 在所属线程、促断之前同步发 connectionChanged(false)，Device 在同一调用栈内 teardown 撤运行、dropLock 通知持有者；连接此时仍可用于收尾发送。close 和换参 open 仍是强制通道，不验占用；worker 退出不再发 false。QThread::finished 仅通知 statusChanged 回读实际连接状态，不撤单、不保存新状态。原“旧 false 尚未处理便重连下单，会误撤新任务”的缺陷已由同步通知消除；生命周期测试覆盖新单及新看门狗不被旧 finished 影响。通知槽不得递归启停或销毁 Handle；预析构仍须等待回调退出后才销毁依赖。关闭前已完成帧仍消费，关闭开始后到达的未完成帧按取消处理，不新增排空。
 
 ### 设备预析构（2026-10-20 用户定）
 
