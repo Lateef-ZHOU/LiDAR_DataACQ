@@ -1,6 +1,6 @@
 # LiDAR_DataACQ：维护入口
 
-2026-10-29 最新本机联调：老师确认激光器没有放大模块。RayshiningDevice 本地 b4b8de8 删除放大图窗、状态栏、模块选择及界面缓存；初查、定时、手动与补查均只发种子，保留底层双模块解析。电流范围 0–5 A、电压范围 15–30 V。build/release-2.0.0 继续使用 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 指向相邻开发仓库，正式远端版本声明仍为 619b699。仅本地提交，不更新已发布运行包；用户正在运行的旧 build/Release 不覆盖或关闭，新程序与 start-local.cmd 在 build/release-2.0.0。验证见维护操作。
+2026-10-29 最新本机联调：用户要求核实放大地址是否回应，RayshiningDevice 本地 9219480 的连接初查、定时轮询及两个手动查询按钮均分别查询种子（地址 0）和放大（地址 1）；有效放大回报写入日志，不补查或覆盖种子状态。控制及确认补查仍只针对种子，不恢复放大图窗/状态栏；电流 0–5 A、电压 15–30 V 保持。协议脉宽号 0..5 是六个槽位，各自有可选标记，不等于硬件必须提供六档；本轮不改功率/脉宽控件。build/release-2.0.0 继续使用 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 指向相邻开发仓库，正式远端版本声明仍为 619b699。仅本地提交，不更新已发布运行包；旧 build/Release 不覆盖，新程序与 start-local.cmd 在 build/release-2.0.0。验证见维护操作。
 
 2026-10-29 Release：2.0.0 面向 Windows x64 通信测试，当前三设备/三任务不变。激光器按用户确认公开并采用 MIT；ChartCore 与五官邸新提交已推送，应用全部恢复远端完整 SHA。运行包不分发 Npcap，目标机自行安装，通过启动.cmd 加入其系统路径。新包另用版本目录，保留历史包；说明见 docs/windows-release.md，验证与下载见维护操作。下方本地未发布描述是历史停点。
 
