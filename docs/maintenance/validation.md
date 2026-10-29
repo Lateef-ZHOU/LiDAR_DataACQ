@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：激光状态统一五列（用户定）
+
+- RayshiningDevice 本地 f2d566d：状态区改名“激光状态”，两行五列展示出光、模式、脉宽、功率、频率的标题及实际回报，下方型号/SN 保留两行和组间距。报警移入公共日志，复用已有回报缓存比较变化；重复轮询不刷屏、清除时记一次，不增加状态或补查。
+- 官邸 Windows Qt 6.11.2 Release 与 qmllint 无警告，实际 QML 测试 116 项通过（含 2 项截图保存）；已查看侧栏截图，五列和型号/SN 完整。针对报警首报、重复/无关回报、解除及不触发命令验证通过，详细证据见该仓 VALIDATION.md。未连接实物，未重复未改动的 Linux/协议全套。
+- 原 build 仅将 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 指向相邻开发仓库，正式 CMake 固定提交不变。原 build/Release/LiDAR_DataACQ.exe 增量更新无警告，8 秒离屏存活；stderr 仅既有 FreeType 提示，SHA256 仍为 C90A7865CFBF5FC9D4CC2852F641697716C77D41D0B12629044B6FB41EA40FF6。原 build/run_LiDAR_DataACQ.cmd 不变，不新增入口。
+- 证据：build/configure-status-five-columns.log、build-status-five-columns.log、status-five-columns.stderr.log、smoke-status-five-columns.json。本轮仅本地提交，不推送，不更新 Release/dist、simonly、旧 sim-ui 或 Docker。
+
 ## 2026-10-29：发布 UI 整理及激光连接时序修复（用户定）
 
 - 五库已推送：UICore 5d4ccc1、ChartCore a12d764、HandleCore 3470a1d、DeviceCore b392e3、RayshiningDevice 4ef82f4；完整 SHA 见 modules/README.md 和三个 CMake 版本入口。主程序原 build 与 callback-lifecycle 验证目录取消相关本地源码覆盖，从 GitHub 固定提交获取；实际检出 SHA/地址记录在 build/publish-remote-pins.json。
