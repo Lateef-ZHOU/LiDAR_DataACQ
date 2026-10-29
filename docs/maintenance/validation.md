@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：激光表单对齐与首次脉宽查询（用户定）
+
+- RayshiningDevice 本地 60da54a：参数行复用波束计划同款 FieldRow；单位写入标签，脉宽选项只显示数值，空菜单留白。连接成功追加一次脉宽列表查询，手动更新保留，周期/确认补查不含列表；无 C++ 或协议调整。
+- 官邸 Windows Release 增量构建及 qmllint 无警告，既有 QML CTest 1/1、93 项通过（含 8 秒离屏），只有既有 FreeType 提示。记录见该仓 VALIDATION；无真实设备操作。
+- 主程序原 build 增量构建无警告，经原 build/run_LiDAR_DataACQ.cmd 启动原 build/Release/LiDAR_DataACQ.exe（2.0.0），8 秒离屏存活、stderr 为空。证据 build/build-laser-form-width.log、build/main-laser-form-width.err、build/smoke-laser-form-width.json。
+- 源码覆盖仍指向相邻激光器仓库；正式依赖、Release/dist、simonly/Docker 保持。仅本地提交，不推送，未重复协议和 Linux 全套。
+
 ## 2026-10-29：激光控制精简与断开状态清理（用户定）
 
 - RayshiningDevice 本地 5f73753：关闭入口尝试一次种子关光再关闭，失败仍收尾；断开清空种子状态和旧脉宽列表，关光确认不清屏、继续补查实际值。删除连接/空脉宽置灰和查询分区，在线固定 500 ms 查询；功率复用共享 IntField，内外控改两按钮，移除单通道型号的光开关发令/UI。频率 5/8/10、回报脉宽与功率换算保持。
