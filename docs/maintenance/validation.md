@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：频率协议核查、SN 整行布局
+
+- RayshiningDevice 本地 0acfd0e：核对协议后确认频率按小端 uint32、kHz 单位原值发送/回读/显示。型号手册列 5/8/10 kHz（可定制），用户确认 8 kHz 能正常回报。当前输入框仅限正整数，软件并未要求每个正整数都受设备支持；本轮不改频率控制范围，也不按推测增加缩放或取档。
+- SN 完整拼接无新增换行；用相同编号复现旧 GridLayout 把 SN 宽度限制在约 138/144 像素、随频率位数变化。型号、SN、报警现直接使用 Section 的整行宽度；相同编号在各频率下保持单行和稳定宽度。
+- 官邸 Windows Qt 6.11.2 Release 增量构建、qmllint 无警告；CTest reply/commands/qml 3/3，共 208/45/67 项检查通过。测试频率 1/5/8/9/10/12/20 在生产编解码路径保留原值，QML 布局及既有 8 秒离屏通过；仅既有 FreeType 提示。串口使用替身，无实机收发。
+- 用户关闭程序后，原 build/Release/LiDAR_DataACQ.exe 增量构建通过；经原 build/run_LiDAR_DataACQ.cmd 启动，版本 2.0.0、8 秒存活、stderr 为空。证据 build/build-frequency-audit.log、build/main-frequency-audit.err、build/smoke-frequency-audit.json。未创建新入口；正式远端固定版本、Release/dist、simonly/Docker 不变，不推送，未重复 Linux。
+
 ## 2026-10-29：回报生成脉宽列表与功率显示换算（用户定）
 
 - RayshiningDevice 本地 30364f2：脉宽下拉框初始为空，只列设备回报可选的实际 ns 值；发送对应原编号，不用菜单行号。点击“更新”查询六槽，初查、轮询、型号查询和确认补查不含列表；部分更新保持所选编号，无可选项不提交出光。用户已实测种子支持调功，写入范围 0..100、回报范围 0..255；发送不变，实际状态按原值乘 100/255 显示一位小数，25 显示 9.8%、255 显示 100.0%。
