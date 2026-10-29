@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-29：激光控制精简与断开状态清理（用户定）
+
+- RayshiningDevice 本地 5f73753：关闭入口尝试一次种子关光再关闭，失败仍收尾；断开清空种子状态和旧脉宽列表，关光确认不清屏、继续补查实际值。删除连接/空脉宽置灰和查询分区，在线固定 500 ms 查询；功率复用共享 IntField，内外控改两按钮，移除单通道型号的光开关发令/UI。频率 5/8/10、回报脉宽与功率换算保持。
+- 官邸 Release 增量构建、qmllint 无警告；CTest device/telemetry/commands/qml 4/4，47/41/50/93 项通过。串口替身覆盖正常/失败关闭及单次关光；QML 覆盖显示清理、关光回报、控件与菜单，含 8 秒离屏，只有既有 FreeType 提示。完整记录在官邸 VALIDATION；未连接真实硬件。
+- 原 build 增量构建无警告；经原 build/run_LiDAR_DataACQ.cmd 启动原 build/Release/LiDAR_DataACQ.exe（2.0.0），8 秒离屏存活且 stderr 为空。证据 build/build-laser-ui-simplify.log、build/main-laser-ui-simplify.err、build/smoke-laser-ui-simplify.json。
+- build 仍通过源码覆盖使用相邻官邸仓库；正式固定依赖 619b699、既有 Release/dist、simonly 和 Docker 不动。仅本地提交，不推送；未重复 Linux 或未改动的成帧全套。
+
 ## 2026-10-29：频率三档菜单（用户定）
 
 - RayshiningDevice 本地 405257c：频率只可选择 5、8、10 kHz，默认 10；发送直接读控件当前值，删除自由整数输入、重复频率草稿和范围提示。选择仅影响下次显式命令，不主动发送或改写状态；实际频率仍按设备回报显示且不覆盖选项。
