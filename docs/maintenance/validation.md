@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-30：激光器 UDP 官邸与 PetaLinux 桥接服务（用户定）
+
+- Workbench 将激光器实例替换为 LaserUdpModule，仍为铭辰/国实/激光器和三个任务页；族引用与任务不变。串口版 LaserModule 保留在官邸库。窗口仅需枚举选择网卡，端点由 C++ 固定为 Windows 192.168.1.102:55100 ↔ PetaLinux 192.168.1.11:55100。
+- RayshiningDevice 固定本地相邻 Git 提交 97e124f7a2533dedc3be45469d3aadb0adae9b98。原 build 清空 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE，实际检出 SHA 与声明相同；其他依赖仍为原远端版本。该激光器提交尚未推送，因此暂用本地仓库地址，不写入不可获取的远端 SHA。
+- 官邸 Windows Qt 6.11.2 / Linux Qt 6.12.0：Release、五头、qmllint、CTest 9/9 通过。应用从固定提交增量构建及应用 qmllint 通过，无新增编译/QML 诊断；laser_assembly 改核对精确 LaserUdpDevice、唯一后端及原三设备/三任务，8 秒通过。生产原 exe 同时 8 秒离屏存活，仅既有 FT_New_Face 提示。
+- 真实 Windows UDP 官邸经板端串口桥接自动读到四档 200/400/600/800 ns、型号 1550-ACI-MP、SN 15500300MN260011 与连续测量；断开清空候选并停表通过。仅查询及既有断开关光，未发出光/调功指令。Windows 选择“以太网 6”；板端物理 USB 1-1.4（当前 ttyUSB0）由用户拔掉温控后确认。
+- BridgeCore 新增 SysV 服务，本地提交 d7dd27c，运行 192.168.1.11:55100 对端 192.168.1.102:55100；重复启停通过。备份后将启动链接和 root 配置分别固化到 SD 的 image.ub/root-home.tar.gz，内核、设备树、BOOT.BIN、boot.scr、原采集服务、eMMC 未改；本轮没有重启，不宣称开机实测完成。部署与回退见相邻 BridgeCore/deploy/petalinux/README.md。
+- 本仓证据：build/configure-laser-udp-pin.log、build-laser-udp-pin.log、verify-laser-udp-assembly-build.log、assembly-udp-pin.log、smoke-udp-pin.json；实机证据在 RayshiningDevice/build/live-udp.log，镜像和启停证据在 BridgeCore/build-board-audit-20261030/laser-service-20261030。
+- 原 build/run_LiDAR_DataACQ.cmd 和 build/Release 原地更新，不增加启动器。本轮只提交本地，不推送、不创建 Release；dist、simonly、旧 sim-ui/Docker 保持。
+
 ## 2026-10-29：激光器下行主体与本地桥接器（用户定）
 
 - 新激光器本地提交 1d5e1a3cdfbab3e7d06c983aa242ce71de6f2333：官邸只生成主体，LaserHandle 添加帧头/CRC/尾标；线上协议字节不变。库自身 Windows/Linux Release、四头编译、CTest 8/8 通过。

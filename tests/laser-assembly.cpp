@@ -7,7 +7,7 @@
 #include <QQmlListReference>
 #include <QQuickWindow>
 #include <QTimer>
-#include <Rayshining/LaserDevice.h>
+#include <Rayshining/LaserUdpDevice.h>
 
 int main(int argc, char **argv)
 {
@@ -24,13 +24,13 @@ int main(int argc, char **argv)
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
     if (devices.count() != 3 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 1) return 3;
     if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
-        || devices.at(2)->objectName() != "LaserModule") return 4;
+        || devices.at(2)->objectName() != "LaserUdpModule") return 4;
     for (QObject *object : window->findChildren<QObject *>()) {
         const QByteArray type(object->metaObject()->className());
         if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
             || type.contains("LidarQ450") || type.contains("LidarQ640")) return 5;
     }
-    auto *laser = qobject_cast<Rayshining::LaserDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserDevice>(devices.at(2)));
+    auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(2)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(2)) return 6;
     window->setWidth(1440); window->setHeight(900); window->setProperty("currentPage", 2);
     QTimer sample;

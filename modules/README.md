@@ -31,7 +31,7 @@
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserModule` | `697982afd6288a38443b8b80a4cac30ec971ff47` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `97e124f7a2533dedc3be45469d3aadb0adae9b98`（本地相邻仓） |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -40,7 +40,7 @@
 ## 主程序与依赖接入
 
 - `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明三设备、三任务，族名单仅含铭辰/国实。页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口，全部使用 GitHub HTTPS 地址和完整提交。2026-10-29 已发布本次 ChartCore、激光器及固定连接配置；正式构建不依赖相邻本地仓库，最终验证清空源码覆盖。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口。除本轮尚未发布的 RayshiningDevice 使用相邻本地 Git 仓库固定提交外，其他依赖保持 GitHub HTTPS 与完整提交。激光器源码覆盖已清空，实际检出与固定 SHA 一致；发布后再切回远端地址，不将未推送 SHA 写成远端可获取。
 - `Residences.cmake` 保留原九官邸并增加激光器目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。

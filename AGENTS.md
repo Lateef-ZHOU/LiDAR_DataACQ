@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-10-30 最新用户定：激光器改装配 LaserUdpModule，库内保留串口 LaserModule，共用业务及界面。Windows 192.168.1.102:55100 ↔ 板端192.168.1.11:55100，界面仅选网卡；板端物理 USB 1-1.4（当前 ttyUSB0）已通过拔温控确认。RayshiningDevice 本地固定 97e124f7a2533dedc3be45469d3aadb0adae9b98，从相邻 Git 仓库获取，原 build 清空源码覆盖。实机自动脉宽/身份/测量查询与断开清空通过；服务已运行且持久化到备份后的 SD 镜像，本轮未重启验证。原启动入口更新，不增加启动器、不推送或发 Release，其他页面、任务和交付包不动。详情见维护操作。
+
 2026-10-29 最新本机接入：RayshiningDevice 本地 1d5e1a3 将 LaserHandle 双向统一为 QByteArray 主体；官邸只组主体，Handle 补/验/去 WHLS、CRC、尾标。原 build 通过 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 使用相邻新源码，Release 增量构建及 8 秒冒烟通过；正式远端固定版本仍为 697982a，未推送本轮协议改动。BridgeCore 已在相邻独立本地仓库实现 Linux CLI 双向桥接，两个型号复用协议头；本应用未增加桥接器页面或改变直连串口接线。
 
 2026-10-29 最新发布：激光状态五列布局、报警变化日志和统一字重已推送 RayshiningDevice 697982a；主程序更新完整固定 SHA，清除本地源码覆盖，从远端拉取后增量构建及 8 秒冒烟通过。本轮推送 master，不发新 Release，既有交付包不变。下方本机覆盖记录为历史阶段。

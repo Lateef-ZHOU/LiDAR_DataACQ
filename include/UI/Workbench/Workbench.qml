@@ -20,7 +20,7 @@ WorkbenchWindow {
 
     McztModule { id: mczt }
     HfnlModule { id: hfnl }
-    LaserModule { id: laser }
+    LaserUdpModule { id: laser }
     FixedTaskModule { id: fixedTask; gimbals: root.gimbals; cards: root.cards }
     CycleTaskModule { id: cycleTask; gimbals: root.gimbals; cards: root.cards }
     SnakeTaskModule { id: snakeTask; gimbals: root.gimbals; cards: root.cards }
