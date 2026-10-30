@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-30：激光状态样式与 SD/PZT 调研（用户定）
+
+- 官邸五项状态对齐云台读数的浅色左对齐标题、Consolas 13 pt 普通字重数值；第一项标题改为“激光输出”，设备回报值、两行五列和型号/SN 间距保持。只有样式改动，没有修改发令、查询、桥接或曲线。
+- RayshiningDevice 本地固定 34f5147393691f3e646c9f2797991b3c77809e63，从相邻 Git 仓库获取，实际检出 SHA 已核对，无源码覆盖。官邸增量构建、qmllint、123 项 QML 检查及截图检查通过；应用原 build/Release 增量构建无警告，8 秒离屏存活，stderr 为空，相比原有 FreeType 提示无新增诊断。测试末尾由探针结束其自身创建的进程，不将该退出码解释为自然关闭验证。
+- 证据：build/configure-readout-style.log、build-readout-style.log、readout-style.stdout.log、readout-style.stderr.log、smoke-readout-style.json。首次探针在结果归档阶段误写 Python 编码名，修正后重跑；随后按实际空 stderr 判定无新增诊断，而非要求旧提示必须出现。未重跑未改动的协议/Linux 全套。
+- 原厂 V3.0.48 软件的查询与解码静态核对确认 SD/PZT 是直接回读的测量项，映射及本台尚待实测的限制记入待办和官邸 README/VALIDATION；没有将推测数值接入图表。电压 15–30 V 与 PZT 约 2 V 的显示冲突及 MCU 检测版本差异已记录。
+- 原 build/run_LiDAR_DataACQ.cmd 与原 exe 路径保持，仅更新本机程序和本地提交，不推送或创建 Release；没有改动板卡、备份、eMMC、dist、simonly 或旧 sim-ui。
+
 ## 2026-10-30：激光器 UDP 官邸与 PetaLinux 桥接服务（用户定）
 
 - Workbench 将激光器实例替换为 LaserUdpModule，仍为铭辰/国实/激光器和三个任务页；族引用与任务不变。串口版 LaserModule 保留在官邸库。窗口仅需枚举选择网卡，端点由 C++ 固定为 Windows 192.168.1.102:55100 ↔ PetaLinux 192.168.1.11:55100。

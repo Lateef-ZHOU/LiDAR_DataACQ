@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-10-30 最新：激光状态五列对齐云台的浅色左对齐标题与等宽普通字重数值，“出光”标题改为“激光输出”。RayshiningDevice 本地固定 34f5147393691f3e646c9f2797991b3c77809e63，原 build 从相邻 Git 检出并更新原入口。SD 电流/PZT 本轮只调研，原厂 V3.0.48 直接读 0x85/0x8F 的 float32（A/V），尚未接入两条曲线或改量程，后续边界见待办。原程序增量构建和 8 秒离屏检查通过，无新增诊断；只本地提交，不推送或发 Release，不操作板卡和 eMMC。
+
 2026-10-30 最新用户定：激光器改装配 LaserUdpModule，库内保留串口 LaserModule，共用业务及界面。Windows 192.168.1.102:55100 ↔ 板端192.168.1.11:55100，界面仅选网卡；板端物理 USB 1-1.4（当前 ttyUSB0）已通过拔温控确认。RayshiningDevice 本地固定 97e124f7a2533dedc3be45469d3aadb0adae9b98，从相邻 Git 仓库获取，原 build 清空源码覆盖。实机自动脉宽/身份/测量查询与断开清空通过；服务已运行且持久化到备份后的 SD 镜像，本轮未重启验证。原启动入口更新，不增加启动器、不推送或发 Release，其他页面、任务和交付包不动。详情见维护操作。
 
 2026-10-29 最新本机接入：RayshiningDevice 本地 1d5e1a3 将 LaserHandle 双向统一为 QByteArray 主体；官邸只组主体，Handle 补/验/去 WHLS、CRC、尾标。原 build 通过 FETCHCONTENT_SOURCE_DIR_LIDAR_RAYSHININGDEVICE 使用相邻新源码，Release 增量构建及 8 秒冒烟通过；正式远端固定版本仍为 697982a，未推送本轮协议改动。BridgeCore 已在相邻独立本地仓库实现 Linux CLI 双向桥接，两个型号复用协议头；本应用未增加桥接器页面或改变直连串口接线。
