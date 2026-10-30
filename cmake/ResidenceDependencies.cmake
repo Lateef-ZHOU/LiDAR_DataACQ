@@ -1,9 +1,9 @@
 include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_rayshiningdevice
-    # 本地双传输版本尚未推送；相邻仓库固定提交，不依赖工作区源码覆盖。
+    # 本地双传输及 SD/PZT 版本尚未推送；相邻 Git 仓库固定提交。
     GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice"
-    GIT_TAG 34f5147393691f3e646c9f2797991b3c77809e63
+    GIT_TAG 333f828392aee71a608b928fdd7981d0765c0512
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git

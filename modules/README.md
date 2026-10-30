@@ -31,7 +31,7 @@
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `34f5147393691f3e646c9f2797991b3c77809e63`（本地相邻仓） |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `333f828392aee71a608b928fdd7981d0765c0512`（本地相邻仓） |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -40,7 +40,7 @@
 ## 主程序与依赖接入
 
 - `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明三设备、三任务，族名单仅含铭辰/国实。页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口。除本轮尚未发布的 RayshiningDevice 使用相邻本地 Git 仓库固定提交外，其他依赖保持 GitHub HTTPS 与完整提交。激光器源码覆盖已清空，实际检出与固定 SHA 一致；发布后再切回远端地址，不将未推送 SHA 写成远端可获取。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 是版本入口。除本轮尚未发布的 RayshiningDevice 和 ChartCore 使用相邻本地 Git 仓库固定提交外，其他依赖保持 GitHub HTTPS 与完整提交。两库源码覆盖已清空，实际检出与固定 SHA 一致；发布后再切回远端地址，不将未推送 SHA 写成远端可获取。
 - `Residences.cmake` 保留原九官邸并增加激光器目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
@@ -56,7 +56,7 @@
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `b392e3fec0461ca9412a71f9f49a2a61a0516df0` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `5d4ccc10cadcf597932e3f68e5a5172d5b054a24` |
-| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `a12d764c75d5438053c6d98838727dba4eac3af6` |
+| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `fa8eb354ba7c216ec4827ea7dfd52d01494d3a19`（本地相邻仓） |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `04b7279ba5d03396729f28aa9a717ff6785f7041` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。

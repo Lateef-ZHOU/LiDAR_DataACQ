@@ -39,8 +39,9 @@ int main(int argc, char **argv)
         const double x = ++i * 0.15;
         Q_EMIT laser->telemetryReady(std::chrono::system_clock::now(), Rayshining::Module::Seed,
             {{"laserTemperature", 30 + std::sin(x)}, {"mcuTemperature", 40 + std::cos(x)},
-             {"pa1Current", 3 + std::sin(x) * 0.2}, {"pa2Current", 5 + std::cos(x) * 0.3},
-             {"pa3Current", 7 + std::sin(x) * 0.3}, {"voltage", 24 + std::cos(x) * 0.1}});
+             {"pa1Current", 3 + std::sin(x) * 0.2}, {"pa2Current", 2 + std::cos(x) * 0.3},
+             {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
+             {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
     });
     if (argc > 1) sample.start(100); // 演示数据仅用于截图，不进入生产程序。
     QTimer::singleShot(8000, &app, [&] {

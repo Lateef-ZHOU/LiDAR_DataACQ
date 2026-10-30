@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-30：SD 电流与 PZT 偏移量绘图接入（用户定）
+
+- 沿用既有 0x31 查询包追加 0x85 / 0x8F，直接解析小端 float32。官邸最新值缓存扩为八项，任一绘图寄存器更新即置本包绘图位，整包最多推一次完整快照；三子图时间戳继续对齐。电流图加入 SD、保持 0–5 A；电压图加入 PZT、调整为 0–30 V。没有新增查询定时器、通道掩码或历史结构。
+- ChartCore 固定 fa8eb354ba7c216ec4827ea7dfd52d01494d3a19，RayshiningDevice 固定 333f828392aee71a608b928fdd7981d0765c0512；均为尚未推送的相邻 Git 仓库提交。清空两项源码覆盖后配置，核对实际检出与声明一致。最终激光器提交相较第一次构建只整理一处八值注释及图例说明，随后按最终 SHA 重新构建主程序及装配验证。
+- Windows Qt 6.11.2 / MSVC：ChartCore Release/公开头、qmllint、CTest 2/2（94 项趋势检查）通过；激光器 Release/五个公开头、qmllint、CTest 9/9 通过，固定 ChartCore 提交后 QML 1/1 再通过。覆盖两个新增寄存器单独/合包回报、坏包不污染、NaN/Inf 拒绝、完整八值对齐、查询去重、UDP 主体以及实际 QML 更新。详细专项证据见两库 README/VALIDATION。
+- 主程序与 laser_assembly Release 增量构建、LiDAR_DataACQ_qmllint 通过，编译和 lint 无新增诊断；配置阶段原有 Qt 私有组件/Vulkan 头提示保持。生产 exe 8 秒离屏存活、stderr 为空，探针仅结束自身创建的进程，不把该退出码解释为自然退出验证。装配验证保留三设备/三任务、精确族名单与唯一激光器后端，8 秒正常退出；Direct3D11 合成数据截图确认电流四线/电压两线、图例和 PZT 低值可见。
+- 证据：build/configure-sd-pzt-final.log、build-sd-pzt-final.log、smoke-sd-pzt.json、sd-pzt.stdout.log、sd-pzt.stderr.log、assembly-sd-pzt.log、assembly-sd-pzt.png。原 build/Release 和 run_LiDAR_DataACQ.cmd 原地更新，无新增入口。
+- 未连接实物、未重跑 Linux，新寄存器在本台激光器上的实际值仍待用户核对。只作本地提交；板端服务、Handle/Bridge、eMMC、备份、Release/dist、simonly 和旧 sim-ui 均未改动。
+
 ## 2026-10-30：激光状态样式与 SD/PZT 调研（用户定）
 
 - 官邸五项状态对齐云台读数的浅色左对齐标题、Consolas 13 pt 普通字重数值；第一项标题改为“激光输出”，设备回报值、两行五列和型号/SN 间距保持。只有样式改动，没有修改发令、查询、桥接或曲线。

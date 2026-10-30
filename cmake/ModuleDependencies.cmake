@@ -19,6 +19,7 @@ FetchContent_Declare(lidar_uicore
     GIT_TAG 5d4ccc10cadcf597932e3f68e5a5172d5b054a24
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")
 FetchContent_Declare(lidar_chartcore
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
-    GIT_TAG a12d764c75d5438053c6d98838727dba4eac3af6
+    # SD/PZT 八通道版本仅本地提交，发布前从相邻仓库固定获取。
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../ChartCore"
+    GIT_TAG fa8eb354ba7c216ec4827ea7dfd52d01494d3a19
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")
