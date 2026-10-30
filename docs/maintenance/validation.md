@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-10-30：发布图表与激光器并恢复远端依赖（用户定）
+
+- ChartCore fa8eb354ba7c216ec4827ea7dfd52d01494d3a19、RayshiningDevice a95aba11f8062c4948f7f43117152567b7b855fd 已推送 GitHub master；激光器自身的 ChartCore 入口也恢复 HTTPS 固定提交。主程序两项地址恢复远端，清空源码覆盖，核对实际 origin 与 HEAD 一致。
+- Windows 原 build：Release 主程序及 laser_assembly、qmllint 通过；装配三设备/三任务及唯一后端 8 秒正常退出，生产 exe 8 秒离屏存活、stderr 为空。初次将 lint 与构建并行执行导致共享 obj 文件争用；两个进程结束后顺序执行全部目标通过，没有改业务代码规避。配置保留既有 Qt 私有组件/Vulkan 提示。未重跑 Linux 或实物验证，上一轮功能专项结果仍见对应记录。
+- 证据 build/configure-publish-sd-pzt.log、build-publish-sd-pzt-final.log、assembly-publish-sd-pzt.log、smoke-publish-sd-pzt.json。原入口路径不变；本轮推送主程序 master，不创建标签或 Release，不改交付包、simonly、旧 sim-ui 或板端。
+
 ## 2026-10-30：SD 电流与 PZT 偏移量绘图接入（用户定）
 
 - 沿用既有 0x31 查询包追加 0x85 / 0x8F，直接解析小端 float32。官邸最新值缓存扩为八项，任一绘图寄存器更新即置本包绘图位，整包最多推一次完整快照；三子图时间戳继续对齐。电流图加入 SD、保持 0–5 A；电压图加入 PZT、调整为 0–30 V。没有新增查询定时器、通道掩码或历史结构。
