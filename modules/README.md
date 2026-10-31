@@ -2,7 +2,7 @@
 
 2026-10-26 用户定：公共库与九个官邸均为独立公开仓库，采用 MIT（2026 周涛 / ZHOU TAO）。应用只保存装配和集成验证，FetchContent 固定完整提交，不保留外部源码副本或转发头。
 
-2026-10-28 用户定：新增镭晟激光器官邸；2026-10-29 用户确认公开发布并沿用 MIT 与 2026 周涛（ZHOU TAO）署名。主程序当前仅显示铭辰、国实和激光器，三个任务保持。其他库仍在，只取消页面实例化；新采集卡后续再接入。
+2026-10-28 用户定：新增镭晟激光器官邸；2026-10-29 用户确认公开发布并沿用 MIT 与 2026 周涛（ZHOU TAO）署名。2026-10-31 增加 CDL5 采集卡，当前显示铭辰、国实、CDL5 和激光器，三个任务保持。其他库仍在，只取消页面实例化。cdl5Device 目前仅本地建仓，发布与整体许可尚待确定，不自动沿用上述公开 MIT 范围。
 
 ## 公共职责
 
@@ -32,6 +32,7 @@
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `a95aba11f8062c4948f7f43117152567b7b855fd` |
+| cdl5Device（相邻本地 Git 仓库） | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `b90603ec202b129d3f02db0781058b24375daa9b` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -39,12 +40,14 @@
 
 ## 主程序与依赖接入
 
-- `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明三设备、三任务，族名单仅含铭辰/国实。页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口；全部使用 GitHub HTTPS 与完整提交。ChartCore 和 RayshiningDevice 已发布，清空源码覆盖后从远端固定获取。
-- `Residences.cmake` 保留原九官邸并增加激光器目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
+- `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明四设备、三任务，云台名单为铭辰，采集卡名单为国实/CDL5。三个任务接收同一份族引用，页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。已发布模块继续使用 GitHub HTTPS 与完整提交；新增 cdl5Device 从应用相邻目录的 Git 仓库获取固定完整提交，没有源码覆盖。其远端尚未创建，异机构建暂需提供这个相邻仓库及所列提交。
+- `Residences.cmake` 保留原九官邸并增加激光器、CDL5 目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。CDL5 只开启桌面 UDP 模块，明确关闭 DMA；Windows 构建不引入 DMA 驱动或寄存器映射。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
-- 部署扫描保留原九官邸并增加 RayshiningDevice 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
+- 部署扫描保留原九官邸并增加 RayshiningDevice、cdl5Device 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
+
+CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。默认对应当前板卡 5 kHz Profile8 的 450×128，ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.1.102:55200 ↔ 板端 192.168.1.11:55200。风速/CNR、风廓线等待物理参数确认，未以国实参数替代。
 
 共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 的 Pcap/SimGimbal 以静态目标唯一提供 Qt 信号实现，解决多个消费库共同链接时的重复定义，不改收发、重连、关闭逻辑。
 

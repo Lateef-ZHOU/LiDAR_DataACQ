@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-10-31：Windows 接入 CDL5 采集卡官邸（用户定）
+
+- 主程序从相邻 cdl5Device Git 仓库固定获取 b90603ec202b129d3f02db0781058b24375daa9b，实际检出一致、源码覆盖为空。新官邸尚未公开；其他已发布库的 HTTPS 地址与 SHA 保持。Windows 显式启用桌面模块、关闭 DMA，不引入板端驱动或寄存器映射。
+- Workbench 新增 Cdl5Module，保留铭辰、国实、激光器与三个独立任务。两个采集卡族引用交入每个任务，现有登记、退场撤单和协程链不变。CDL5 默认对齐板卡已核查的 5 kHz、450×128，三 ADC 各有原谱与 double 文件；物理风速/CNR 和风廓线继续暂缓。
+- 官邸 Windows Release、单头、CTest 3/3、qmllint 通过；ArchHFNL 本轮源代码构建、CTest 6/6 通过。后者覆盖生产 Device/Collector/处理线程/三信号/三份保存，450×128 每路 460,800 字节，文件内容逐项核对。均使用模拟收包/系统调用，详见 cdl5Device/VALIDATION.md，不作实卡结论。
+- 主程序原 build 的 Release（/W4）及 laser_assembly（/W4 /WX）构建通过，无 C++ 警告；LiDAR_DataACQ_qmllint 和 LidarCdl5Device_qmllint 通过。配置保留既有可选 Qt TaskTree/私有组件及 Vulkan 头提示。
+- 装配探针验证四设备/三任务、每任务同一份两卡族引用、唯一 Cdl5Device 后端归属、具体只读 Collector 原型和三 ADC 图页；8 秒正常退出、stderr 为空。生产 exe 8 秒离屏存活、stderr 为空，末尾只结束探针自己创建的进程，不把退出码当作自然退出验证。Direct3D11 合成数据截图已检查，三 ADC 标签、UDP 连接区、采集/保存控件与功率谱显示正常；没有连接或发令实物。
+- 证据：build/configure-cdl5.log、build-cdl5.log、lint-cdl5.log、assembly-cdl5.stdout.log、assembly-cdl5.stderr.log、smoke-cdl5.json、cdl5.stdout.log、cdl5.stderr.log、assembly-cdl5-visual.stdout.log、assembly-cdl5-visual.stderr.log、assembly-cdl5.png。配置命令首次因不存在 out 目录而未执行，改用现有 build 日志目录后执行通过。
+- 原 build/Release/LiDAR_DataACQ.exe 和 build/run_LiDAR_DataACQ.cmd 原地更新，不新增启动器。打包脚本只补齐新模块的扫描路径，未生成或修改交付包；本轮仅本地提交，不推送、不发 Release，不改板卡服务/SD 镜像/eMMC、simonly 或旧 sim-ui。
+
 ## 2026-10-30：发布图表与激光器并恢复远端依赖（用户定）
 
 - ChartCore fa8eb354ba7c216ec4827ea7dfd52d01494d3a19、RayshiningDevice a95aba11f8062c4948f7f43117152567b7b855fd 已推送 GitHub master；激光器自身的 ChartCore 入口也恢复 HTTPS 固定提交。主程序两项地址恢复远端，清空源码覆盖，核对实际 origin 与 HEAD 一致。

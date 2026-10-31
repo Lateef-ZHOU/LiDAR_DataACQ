@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-10-31 用户定：Windows 主程序新增 CDL5 UDP 采集卡官邸，当前四设备（铭辰、国实、CDL5、激光器）及三个任务。CDL5 作为 DAQDeviceBase 参与三个任务的设备名单、锁、Collector 工厂/验型、重试/消费/取消，设备页提供单卡控制、三 ADC 原谱与独立 double 保存。默认对齐板卡当前 5 kHz Profile8、450×128；风速/CNR、风廓线等待物理标定，未套用其他卡参数。cdl5Device 相邻本地 Git 固定 b90603ec202b129d3f02db0781058b24375daa9b，未发布；其他库维持远端固定版本，无源码覆盖。Windows 构建/单头/qmllint、三任务装配与 8 秒冒烟通过，生产消费/保存模拟链在 Linux 通过，详见维护操作。更新原启动入口，仅本地提交，不推送、不发 Release，不改板端、eMMC 或仿真交付。
+
 2026-10-30 发布：ChartCore fa8eb35、RayshiningDevice a95aba1 已推送 GitHub；主程序恢复 HTTPS 完整提交固定引用，清空两库源码覆盖。此次仅推送 master，不发 Release；验证记录见维护操作。下方相邻仓库记录为此前本地联调阶段。
 
 2026-10-30 最新用户定：SD 电流 0x85、PZT 偏移量 0x8F 追加现有 0x31 测量包，官邸按 float32 直接解码并缓存；每包一次八值完整快照，未回报仍 NaN。电流图四线、0–5 A，电压图两线、0–30 V；MCU 与各子图历史结构不动。ChartCore 本地固定 fa8eb35、RayshiningDevice 本地固定 333f828，相邻 Git 获取，不依赖源码覆盖。仅本地更新原入口，验证见维护操作；新寄存器实机值待用户核对，不推送、不发 Release，不改板端/交付包。
