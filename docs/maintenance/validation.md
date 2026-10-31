@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-31：主程序逐包接收长度日志（用户定，临时）
+
+- 用户要求在下一次实采时直接从主程序日志核实包长。HandleCore 本地 06ad5d973ec3ff7c6a29feb469b2c3ef25cbcda2 在 PcapHandle 的 UDP 载荷交付点，对 hostPort/devicePort 均为 55200 的连接逐包发原 logMessage：捕获记录字节数、实际交付载荷字节数。不按 1024 拆包或推断长度，不新增计数、配置、线程转发或节流；完成现场核查后删除诊断块。
+- 应用临时改为相邻 HandleCore Git 完整提交固定引用，原 build 实际 origin、HEAD 与声明一致，源码覆盖为空；其他依赖版本不变。本轮不推送，不发 Release，不操作板卡、桥接服务、网卡设置或激光器。下一次现场采集由用户操作，尚未把现场长度日志写成已观测结果。
+- HandleCore Windows Release 与单头构建通过，无编译诊断；既有构建目录当前启用全模块，CTest 13/13 通过。原主程序 Release 增量构建通过，无 C++ 编译警告；配置保留既有可选 Qt/Vulkan 提示。未重跑 Linux。
+- 主程序 8 秒离屏存活，无新增诊断，仅既有 FT_New_Face 提示。首次探针遗漏 QT_QPA_FONTDIR，出现字体目录提示；补齐 Windows 字体路径并按原 check_dist 的已知提示规则检查后通过。探针末尾只结束自身创建的进程，退出码不代表自然退出测试。
+- 证据：HandleCore/build-pcap/build-cdl5-length.log、test-cdl5-length.log；应用 build/configure-cdl5-length.log、build-cdl5-length.log、smoke-cdl5-length.ps1/json 及对应 stdout/stderr。更新的仍是原 build/Release/LiDAR_DataACQ.exe，沿用原 build/run_LiDAR_DataACQ.cmd，无新增启动入口。
+
 ## 2026-10-31：接收合并的原始长度字段与生产解析回放
 
 - 针对“长度字段是否修改、是否只是 Wireshark 显示优化”的疑问，独立读取既有板端 pcap 和 Windows pcapng 的原始记录，不使用 Wireshark 协议解码或重组输出。本轮未进行现场采集或发送设备命令。
