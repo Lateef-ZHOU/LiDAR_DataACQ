@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-10-31：按真实数据修复 CDL5 无谱（用户定）
+
+- Windows 被动抓包获得两帧真实数据：514 个 7168 字节批次、2 个 1024 字节块和2个32字节尾块，逐帧总长1,843,232字节。帧头和板卡只读寄存器均为 Profile 8、450×128、周期50000；用户确认 Windows 按实际数据接收。没有据此推断烧录历史，未修改板卡配置、服务或镜像。
+- Collector 原有1024字节上限会拒收7168字节批次，500×128尺寸检查也与帧头不符。新版本移除接收块长上限，保留32字节对齐、帧头及剩余容量校验，活动类型为450×128；Handle/Bridge/DMA仍按原1024字节块交付与转发。主程序固定本地 cdl5Device da4d850cacc68cf27f5a2bc6fd33b06b04622858，实际检出一致，无源码覆盖；其他固定依赖不变。
+- 官邸 Windows Release/单头、CTest 3/3、qmllint 通过，Linux 构建与CTest 6/6通过。真实以太帧按原捕获边界回放生产 UDPDatagram 与 Collector，两帧三ADC各57,600点，与独立FP32→double解码逐点一致。证据在 cdl5Device/out/capture-replay/replay.log 及该仓 VALIDATION.md。
+- 主程序 Release 增量构建与 CMake qmllint 通过，无 C++ 编译警告；配置保留 QtTaskTree/private API/Vulkan 既有提示。laser_assembly 8秒自然退出0，四设备/三任务/两DAQ登记/三ADC图窗通过；生产程序8秒离屏存活、stderr为空，与上一轮基线一致，探针随后终止自己启动的程序，退出码1不作为自然退出结论。
+- 证据：build/configure-cdl5-coalesced.log、build/build-cdl5-coalesced.log、build/lint-cdl5-coalesced.log、build/assembly-cdl5-coalesced.stdout.log、stderr.log、build/smoke-cdl5-coalesced.json。原 build/run_LiDAR_DataACQ.cmd 继续指向原地更新的可执行文件，更新后现场采集由用户继续验收。
+- 仅本地提交，不推送、不发 Release；未改 eMMC、板卡驱动、FPGA、BridgeCore、HandleCore 或仿真交付。
+
 ## 2026-10-31：按用户实物确认切回 4 kHz（用户定）
 
 - 用户确认板卡尚未更换 FPGA 逻辑、仍为 4 kHz。cdl5Device 活动类型改为 Cdl5FourKCollector（500×128），主程序固定相邻本地提交 3f6f3181a499b8aa862af453d570ce87b0513f01，实际检出一致。三路收齐长度、图窗尺寸和保存点数随类型统一切换，不修改协议、Handle、Bridge、板卡服务或镜像。
