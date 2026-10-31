@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-31：接收合并的原始长度字段与生产解析回放
+
+- 针对“长度字段是否修改、是否只是 Wireshark 显示优化”的疑问，独立读取既有板端 pcap 和 Windows pcapng 的原始记录，不使用 Wireshark 协议解码或重组输出。本轮未进行现场采集或发送设备命令。
+- 两端均为 Ethernet II，EtherType 为 0x0800，14 字节链路头、20 字节 IPv4 头、8 字节 UDP 头。板端 1024 字节载荷对应 IPv4 Total Length=1052（0x041c）、UDP Length=1032（0x0408）、捕获长度=1066；Windows 7168 字节载荷对应 7196（0x1c1c）、7176（0x1c08）、7210。Windows 样本的原始 IP/UDP 长度字段已是合并后大小，不保留 1024 的分段信息；同一示例载荷逐字节等于板端七个 1024 字节载荷拼接。
+- 对全部目标记录检查 caplen=记录原长=实际字节数=14+IPv4 Total Length，且 IPv4 Total Length=20+UDP Length。板端 39600 个 1024 和 22 个 32；Windows 5641 个 7168、9 个 1024、22 个 32、各 12 个 6144/2048、各 1 个 5120/3072。原始示例头还显示 IPv4 校验和 ec52→d452、UDP 校验和 e2da→0000；未据此指定某个网卡/驱动/NDIS 实现，具体合并子层仍未知。
+- 额外通过本机 wpcap.dll 的 pcap_open_offline/pcap_loop 直接回放，回调交付的长度分布与独立文件解析完全相同，说明不是图形界面把多行合为一行。随后增量构建既有生产解析探针，以新的业务 IP 抓包前两帧的 518 条原始以太记录输入 UDPDatagram/Collector，两帧各三 ADC、每路 57600 个 double 与独立 FP32 解码逐点一致，stderr 为空。该项是离线生产路径回放，不冒称本轮给运行中主程序加了现场日志。
+- 证据：相邻 cdl5Device/out/packet-boundary-ip100/inspect_headers.py、header-analysis.json/log、production-replay.bin/log、production-replay/。保留原 board.pcap/windows.pcapng。国耀固定包长校验/逐包解析补入待办；生产代码、依赖固定版本、板端、网卡设置和原启动入口均未改，不推送或发 Release。
+
 ## 2026-10-31：独立业务 IP 与双端抓包对照（用户定）
 
 - 两路桥接改为板端 192.168.100.100、Windows 192.168.100.200；激光器端口 55100、CDL5 55200 保持。系统地址仍为板端 192.168.1.11、Windows 192.168.1.102，网卡/MAC/MTU/卸载设置未变，也未向系统网卡添加新地址。
