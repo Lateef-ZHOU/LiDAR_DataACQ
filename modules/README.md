@@ -55,7 +55,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `06ad5d973ec3ff7c6a29feb469b2c3ef25cbcda2`（相邻本地 Git；CDL5 临时逐包长度诊断，未推送） |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `3470a1d9f3826f4a666b0e53c29c001f0901fbbd` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `b392e3fec0461ca9412a71f9f49a2a61a0516df0` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `5d4ccc10cadcf597932e3f68e5a5172d5b054a24` |

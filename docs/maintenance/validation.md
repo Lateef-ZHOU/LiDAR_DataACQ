@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-10-31：现场确认后移除临时包长日志（用户定）
+
+- 用户实际采集并提供主程序截图，CDL5 日志明确显示“捕获 7210 字节，上交 UDP 载荷 7168 字节”，确认运行中的 PcapHandle 确实收到并交付该载荷长度，排除仅 Wireshark 显示优化。此结论不进一步指定网卡/驱动中的合并位置，也不证明所有流量均不丢包。
+- 按要求删除 HandleCore 临时长度日志、55200 端口判断及局部诊断代码；PcapHandle 与加日志前已发布 3470a1d 完全一致。应用恢复 HTTPS 固定 3470a1d9f3826f4a666b0e53c29c001f0901fbbd，原 build 的实际 origin/HEAD 一致、源码覆盖为空；CDL5/激光器本地版本及所有现有接收逻辑不变。
+- Windows / MSVC / Qt 6.11.2：HandleCore Release/单头构建无诊断，全模块 CTest 13/13 通过；主程序 Release 增量构建通过、无 C++ 警告，8 秒离屏存活，仅既有 FT_New_Face 提示，无新增诊断。只结束探针自己创建的进程，不将其终止退出码描述为自然退出验证。未重跑 Linux 或主动发起硬件采集。
+- 证据：HandleCore/build-pcap/build-remove-cdl5-length.log、test-remove-cdl5-length.log；应用 build/configure-remove-cdl5-length.log、build-remove-cdl5-length.log、smoke-remove-cdl5-length.ps1/json 及 stdout/stderr。原 build/Release/LiDAR_DataACQ.exe 原地更新，沿用 run_LiDAR_DataACQ.cmd；不新增启动入口、不推送或发 Release，不改板端服务、网卡配置、eMMC 或交付包。
+
 ## 2026-10-31：主程序逐包接收长度日志（用户定，临时）
 
 - 用户要求在下一次实采时直接从主程序日志核实包长。HandleCore 本地 06ad5d973ec3ff7c6a29feb469b2c3ef25cbcda2 在 PcapHandle 的 UDP 载荷交付点，对 hostPort/devicePort 均为 55200 的连接逐包发原 logMessage：捕获记录字节数、实际交付载荷字节数。不按 1024 拆包或推断长度，不新增计数、配置、线程转发或节流；完成现场核查后删除诊断块。
