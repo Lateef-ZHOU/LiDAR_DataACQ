@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-10-31：推送本轮所有修改仓库（用户定）
+
+- 本轮范围为 HandleCore、RayshiningDevice、cdl5Device、BridgeCore、LiDAR_DataACQ 与 LiDAR_DataACQ-simonly。用户确认两个新仓库公开、保留现有许可标记且整体许可后续整理；simonly 包含此前 Web Docker 源码和说明。旧 sim-ui 分支与现有桌面/Web/Docker 交付包不变。DmaProxy 仍为本地独立源码目录，本轮未另建仓库。
+- HandleCore 推送到 a4b6868（临时日志已删除），应用继续固定同样无诊断的已发布 3470a1d；激光器推送 a52e447 并恢复 HTTPS。CDL5 新公开仓库固定 8aa7a25，相比本地已验收 4f802cc 仅改 AGENTS/README，无生产代码差异。全部应用依赖均为远端 HTTPS 完整提交，FetchContent 源码覆盖为空；实际 origin/HEAD 与声明一致。
+- Windows 原 build 重新配置、Release 装配目标 laser_assembly（/W4 /WX）构建通过，无 C++ 警告；8 秒装配探针正常退出 0，验证四设备/三任务、两 DAQ 族登记、唯一后端与三 ADC 图页。离屏 Null RHI 出现原有字体提示与 No QRhi 提示，该检查不证明硬件渲染；本次不关闭用户主程序，不重写运行中的 exe，不进行真实设备操作。生产代码未改，原入口仍为上一轮已验证程序。
+- BridgeCore 在 ArchHFNL 从 GitHub 获取原固定协议提交，严格警告 Release 构建和 CTest 4/4 通过，未更新板卡或镜像。simonly 的实际待提交归档通过 Linux Bash/Python/权限及本机 XML 检查；其既有 Web/离线交付运行验证见对应仓库，未重建 Docker 或交付包。
+- 应用证据：build/configure-publish-all.log、build-publish-all-assembly.log、assembly-publish-all.stdout.log/stderr.log。各库发布与测试记录在对应仓库；只推送 master，不打新标签或发布 Release。
+
 ## 2026-10-31：现场确认后移除临时包长日志（用户定）
 
 - 用户实际采集并提供主程序截图，CDL5 日志明确显示“捕获 7210 字节，上交 UDP 载荷 7168 字节”，确认运行中的 PcapHandle 确实收到并交付该载荷长度，排除仅 Wireshark 显示优化。此结论不进一步指定网卡/驱动中的合并位置，也不证明所有流量均不丢包。
