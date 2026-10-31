@@ -1,9 +1,16 @@
 # 维护操作
 
+## 2026-10-31：按用户实物确认切回 4 kHz（用户定）
+
+- 用户确认板卡尚未更换 FPGA 逻辑、仍为 4 kHz。cdl5Device 活动类型改为 Cdl5FourKCollector（500×128），主程序固定相邻本地提交 3f6f3181a499b8aa862af453d570ce87b0513f01，实际检出一致。三路收齐长度、图窗尺寸和保存点数随类型统一切换，不修改协议、Handle、Bridge、板卡服务或镜像。
+- 官邸 Windows Release 增量构建/独立头编译与 CTest 3/3 通过，包含两规格 Collector 和 8 秒页面验证；主程序及 laser_assembly 增量构建无新增编译诊断，装配四设备/三任务/两 DAQ 族引用与三 ADC 图页验证 8 秒正常退出。生产 exe 8 秒离屏存活，两个 stderr 均为空；生产探针末尾仅结束自己创建的进程，不作自然退出结论。
+- 证据：build/configure-cdl5-four-k.log、build/build-cdl5-four-k.log、build/assembly-cdl5-four-k.stdout.log、build/assembly-cdl5-four-k.stderr.log、build/smoke-cdl5-four-k.json、build/cdl5-four-k.stderr.log；官邸 out/build-four-k.log、out/test-four-k.log。本轮只改类型选择，无 QML 改动，未重跑 Linux、qmllint 或实物采集。
+- 纠正当前说明和上一轮实物版本的判断，保留上一轮 450×128 软件测试的历史事实。原启动入口与可执行文件原地更新；仅本地提交，不推送、不发 Release，不改 eMMC 或交付包。
+
 ## 2026-10-31：Windows 接入 CDL5 采集卡官邸（用户定）
 
 - 主程序从相邻 cdl5Device Git 仓库固定获取 b90603ec202b129d3f02db0781058b24375daa9b，实际检出一致、源码覆盖为空。新官邸尚未公开；其他已发布库的 HTTPS 地址与 SHA 保持。Windows 显式启用桌面模块、关闭 DMA，不引入板端驱动或寄存器映射。
-- Workbench 新增 Cdl5Module，保留铭辰、国实、激光器与三个独立任务。两个采集卡族引用交入每个任务，现有登记、退场撤单和协程链不变。CDL5 默认对齐板卡已核查的 5 kHz、450×128，三 ADC 各有原谱与 double 文件；物理风速/CNR 和风廓线继续暂缓。
+- Workbench 新增 Cdl5Module，保留铭辰、国实、激光器与三个独立任务。两个采集卡族引用交入每个任务，现有登记、退场撤单和协程链不变。此阶段曾按 5 kHz、450×128 配置，随后用户确认未更换 FPGA、板卡仍为 4 kHz，现已纠正；此处保留当时软件验证结果，不作为实物版本依据。三 ADC 各有原谱与 double 文件；物理风速/CNR 和风廓线继续暂缓。
 - 官邸 Windows Release、单头、CTest 3/3、qmllint 通过；ArchHFNL 本轮源代码构建、CTest 6/6 通过。后者覆盖生产 Device/Collector/处理线程/三信号/三份保存，450×128 每路 460,800 字节，文件内容逐项核对。均使用模拟收包/系统调用，详见 cdl5Device/VALIDATION.md，不作实卡结论。
 - 主程序原 build 的 Release（/W4）及 laser_assembly（/W4 /WX）构建通过，无 C++ 警告；LiDAR_DataACQ_qmllint 和 LidarCdl5Device_qmllint 通过。配置保留既有可选 Qt TaskTree/私有组件及 Vulkan 头提示。
 - 装配探针验证四设备/三任务、每任务同一份两卡族引用、唯一 Cdl5Device 后端归属、具体只读 Collector 原型和三 ADC 图页；8 秒正常退出、stderr 为空。生产 exe 8 秒离屏存活、stderr 为空，末尾只结束探针自己创建的进程，不把退出码当作自然退出验证。Direct3D11 合成数据截图已检查，三 ADC 标签、UDP 连接区、采集/保存控件与功率谱显示正常；没有连接或发令实物。
