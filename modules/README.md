@@ -31,8 +31,8 @@
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `a95aba11f8062c4948f7f43117152567b7b855fd` |
-| cdl5Device（相邻本地 Git 仓库） | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `da4d850cacc68cf27f5a2bc6fd33b06b04622858` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `a52e4476eb5bf6ed2abe27e2132e4f44386f7d10` |
+| cdl5Device（相邻本地 Git 仓库） | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `4f802cca4ae72ba467e6d51471e1ccecb4a41b52` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -47,7 +47,7 @@
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
 - 部署扫描保留原九官邸并增加 RayshiningDevice、cdl5Device 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
 
-CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。用户依据真实帧头和只读寄存器确认按当前 450×128 接收；500×128 类型保留。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.1.102:55200 ↔ 板端 192.168.1.11:55200。风速/CNR、风廓线等待物理参数确认，未以国实参数替代。
+CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。用户依据真实帧头和只读寄存器确认按当前 450×128 接收；500×128 类型保留。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。风速/CNR、风廓线等待物理参数确认，未以国实参数替代。
 
 共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 的 Pcap/SimGimbal 以静态目标唯一提供 Qt 信号实现，解决多个消费库共同链接时的重复定义，不改收发、重连、关闭逻辑。
 
@@ -89,3 +89,5 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 每个页面独持同类型 attached 后端，没有第二套 C++ 模式、分支或复制实现。simonly 固定一台云台和一张卡，任务始终保存当前工作目录，不提供单卡试采、设备选择、保存开关或目录选择；保留累积、停稳及全部风场。配置应用和完整场景快照之后才连接，设备就绪后才开始命令行任务。无窗口保留 QML 历史源、不绘制，系统信号沿原取消链退出，不等待保存排空。
 
 TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分区；三个计划与独立协程仍各归其官邸。SimCard 的两套入口共用字段和图窗；WindFieldSource 按实际类型暴露只读属性，仍由具体设备按值持有。旧 sim-ui 和 Docker 交付包保留原版，不再作为后续仿真功能的同步分支。
+
+2026-10-31 本地地址对照：激光器与 CDL5 均从相邻本地 Git 固定获取上述提交，未推送；激光器端点同为 Windows 192.168.100.200 ↔ 板端 192.168.100.100（55100），不要求给系统网卡配置这些地址。其他依赖仍为远端固定版本。

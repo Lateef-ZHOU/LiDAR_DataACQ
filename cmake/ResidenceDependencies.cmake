@@ -3,13 +3,13 @@ include(FetchContent)
 FetchContent_Declare(lidar_cdl5device
     # 新官邸尚未发布，从相邻 Git 仓库固定获取，不复制源码到应用。
     GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../cdl5Device"
-    GIT_TAG da4d850cacc68cf27f5a2bc6fd33b06b04622858
+    GIT_TAG 4f802cca4ae72ba467e6d51471e1ccecb4a41b52
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_rayshiningdevice
-    # 固定已发布的远端完整提交。
-    GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG a95aba11f8062c4948f7f43117152567b7b855fd
+    # 本地业务地址对照，固定相邻 Git 提交；发布时恢复远端地址。
+    GIT_REPOSITORY "${CMAKE_CURRENT_LIST_DIR}/../../RayshiningDevice"
+    GIT_TAG a52e4476eb5bf6ed2abe27e2132e4f44386f7d10
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
