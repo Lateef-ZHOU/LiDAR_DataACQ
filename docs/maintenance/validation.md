@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-11-01：发布非均匀绘图与保存依赖（用户定）
+
+- Algorithm `224c784117b775177a52d69fe0d61858b39ee867`、ChartCore `91b9b6dd37bf943217725318d98c245e3bb08aa5`、TaskCore `fce557a503db8c9a3db45efee4c0ca87dd8eb332` 已按依赖顺序推送 GitHub master。后两库相比前轮本地集成版本仅补发布验证说明，生产代码未变；均取消 Algorithm 源码覆盖，实际从 GitHub HTTPS 获取指定提交。
+- 三库本轮 Windows / MSVC / Qt 6.11.2 Release 和公开头构建通过，无 C++ 编译警告；CTest 分别为 Algorithm 1/1、ChartCore 3/3、TaskCore 3/3。ChartCore QML lint 通过，保留原两处 unused-import Info。证据在各库 `build/publish-{configure,build,test,lint}.log`（Algorithm 仅 build/test，TaskCore 无 lint）。
+- 应用 `ModuleDependencies.cmake` 恢复三库 HTTPS 地址并固定上述完整 SHA；原 build 核查全部 FetchContent 源码覆盖为空，三库实际 origin/HEAD 与声明一致、检出工作区干净。其余依赖、设备名单、三个独立协程与现有接收/保存链不变。
+- 原 `build/Release/LiDAR_DataACQ.exe` 与 `laser_assembly` Release 构建通过，无 C++ 编译警告；装配探针 8 秒后自然退出 0，检查四设备、三个任务、两 DAQ 族登记、唯一后端、三 ADC 图及非均匀 QML 类型和数据提交。生产程序 8 秒离屏存活，无新增诊断；只结束验证自身启动的进程，不宣称自然退出验证。保留原字体 `FT_New_Face` 提示，装配 Null RHI 的 `No QRhi` 提示仍存在，未将离屏检查当 GPU 画质验证。
+- `tests/spectrum-save` 从同一远端固定版本重新配置、严格警告编译及 CTest 1/1 通过，继续覆盖原文件字节、持有期和写入故障处理。本轮未改 QML 源码，应用全量 qmllint 的通过记录见前轮；本轮实际重跑的是 ChartCore lint。
+- 证据：`build/configure-publish-nonuniform.log`、`build/build-publish-nonuniform.log`、`build/assembly-publish-nonuniform.stdout.log`/`stderr.log`、`build/smoke-publish-nonuniform.json`、`build/saving-publish-{configure,build,test}.log`。程序 SHA256 为 `F91A161820B59576A213DCC8F4EDB000F0C314ACCCFC8B06E16743DBBA673CCE`，启动仍使用 `build/run_LiDAR_DataACQ.cmd`。
+- 在线检查快照：Algorithm 本提交的 [Windows/Linux Actions](https://github.com/Lateef-ZHOU/Algorithm/actions/runs/41316054146) 已通过；[ChartCore](https://github.com/Lateef-ZHOU/ChartCore/actions/runs/41316183222) 和 [TaskCore](https://github.com/Lateef-ZHOU/TaskCore/actions/runs/41316146727) 本提交检查仍在运行，不据本地 Windows 验证宣称其 Linux 已通过。
+- 数据通道统一仍仅为待讨论方向；不改接口或文件组织。未主动连接硬件、未操作板端/eMMC、simonly、旧 sim-ui 或交付包。本轮只推送源码 master，不创建标签或新 Release。
+
 ## 2026-11-01：Windows 接入非均匀绘图及保存（用户定）
 
 - 原 `build/Release/LiDAR_DataACQ.exe` 与 `build/run_LiDAR_DataACQ.cmd` 更新，未新增运行入口。Algorithm 固定本地 Git `224c784117b775177a52d69fe0d61858b39ee867`、ChartCore 固定 `80394d6fa4cfae9fa574f466d2a42b2d6852665c`、TaskCore 固定 `c71d53b5248ec72c8109fd7df07103df7dd6a2c4`；核对 FetchContent 实际检出与声明一致，三个源码覆盖均为空，其余依赖不变。新提交未推送，不声明可从远端拉取。
