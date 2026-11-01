@@ -41,7 +41,7 @@
 ## 主程序与依赖接入
 
 - `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明四设备、三任务，云台名单为铭辰，采集卡名单为国实/CDL5。三个任务接收同一份族引用，页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。全部模块与官邸使用 GitHub HTTPS 与完整提交，无相邻本地仓库依赖或源码覆盖；CDL5 桌面模块不需要 DmaProxy 内核接口目录。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。2026-11-01 非均匀绘图/保存联调：Algorithm、ChartCore、TaskCore 从相邻同名本地 Git 仓库读取下表完整提交，不使用源码覆盖或浮动分支；其余库继续 GitHub HTTPS 固定版本。发布时须先推送依赖再恢复 HTTPS；CDL5 桌面模块不需要 DmaProxy 内核接口目录。
 - `Residences.cmake` 保留原九官邸并增加激光器、CDL5 目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。CDL5 只开启桌面 UDP 模块，明确关闭 DMA；Windows 构建不引入 DMA 驱动或寄存器映射。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
@@ -56,11 +56,11 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 | 仓库 | 提交 |
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `3470a1d9f3826f4a666b0e53c29c001f0901fbbd` |
-| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `00244abaf8fdabb6ad6bf2d2b875af4e60522a4f` |
+| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `224c784117b775177a52d69fe0d61858b39ee867`（本地） |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `b392e3fec0461ca9412a71f9f49a2a61a0516df0` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `5d4ccc10cadcf597932e3f68e5a5172d5b054a24` |
-| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `fa8eb354ba7c216ec4827ea7dfd52d01494d3a19` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `04b7279ba5d03396729f28aa9a717ff6785f7041` |
+| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `80394d6fa4cfae9fa574f466d2a42b2d6852665c`（本地） |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `c71d53b5248ec72c8109fd7df07103df7dd6a2c4`（本地） |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 

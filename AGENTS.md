@@ -1,6 +1,6 @@
 # LiDAR_DataACQ：维护入口
 
-2026-11-01 用户定：Algorithm/ChartCore 已在本地补齐非均匀风廓线整帧、均匀直接下标抽稀、仅位置序列的非均匀抽稀，以及非均匀风速/CNR 与风羽图。等长仅在推送时检查，剖面只留最新、风羽留整帧环形历史，均匀版本保留。库的验证结果与接入边界见待办、维护操作及各库 README；本轮主程序固定依赖和原启动入口不变，尚未接通 CDL5 物理风速/风廓线，也未推送。
+2026-11-01 用户定：非均匀绘图库接入原 Windows build，Algorithm/ChartCore/TaskCore 从相邻本地 Git 固定完整提交；其余库保持远端。AcqSaver 新增非均匀入口：径向风保存各通道 Range 数组，风廓线 High 取真实 heights，入口检查等长后信任处理，旧均匀格式及 detached 不排空边界保留。CDL5 物理风速/CNR、风廓线仍待参数确认，不能把图表与保存能力接入写成实卡处理链完成。验证与固定提交见维护操作、modules/README；不推送或发 Release，仍使用原启动入口。
 
 2026-10-31 发布用户定：推送本轮所有修改仓库；BridgeCore/cdl5Device 新建公开仓库并保留现有许可标记，整体许可后续整理；包含 simonly 的 Web Docker 源码与说明，不改旧 sim-ui 或现有交付包。主程序 CDL5 恢复 HTTPS 固定 8aa7a25a13511eb72ea20cf328b4675d6c31e3f3，激光器恢复 HTTPS 固定 a52e4476eb5bf6ed2abe27e2132e4f44386f7d10。两者均保持已验收生产代码，HandleCore 仍固定无临时日志的 3470a1d。下方“不推送/相邻本地”是此前阶段记录。
 

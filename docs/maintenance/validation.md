@@ -1,5 +1,16 @@
 # 维护操作
 
+## 2026-11-01：Windows 接入非均匀绘图及保存（用户定）
+
+- 原 `build/Release/LiDAR_DataACQ.exe` 与 `build/run_LiDAR_DataACQ.cmd` 更新，未新增运行入口。Algorithm 固定本地 Git `224c784117b775177a52d69fe0d61858b39ee867`、ChartCore 固定 `80394d6fa4cfae9fa574f466d2a42b2d6852665c`、TaskCore 固定 `c71d53b5248ec72c8109fd7df07103df7dd6a2c4`；核对 FetchContent 实际检出与声明一致，三个源码覆盖均为空，其余依赖不变。新提交未推送，不声明可从远端拉取。
+- AcqSaver 旧径向风入口只有 ws/CNR，不记录斜距；旧风廓线入口仅接均匀帧。新增非均匀径向风通道和非均匀只读风廓线重载，分别保存 Range 数组与真实 High。提交时检查等长及位置有限递增，不重采样、不截短或补齐，非法整组不触碰文件。均匀文件、共享数据持有和 detached 不排空策略保留。
+- TaskCore Windows / MSVC / Qt 6.11.2 Release 与公开头 `/W4 /WX` 通过，CTest 3/3，通过新增 59 项保存检查。主程序 `tests/spectrum-save` 从同一新固定版本构建，严格警告编译及 CTest 1/1 通过：原 binary64/text 字节、共享快照/生命周期、建目录/打开/短写/零写/写入/流刷新/文件刷新故障验证均保持。没有借助设备日志回调或生产保存等待接口。
+- 首次应用装配编译暴露 Windows.h 的 near/far 宏与新图表局部变量重名，修复在 ChartCore 原仓库完成并固定新提交；专项先包含 Windows.h 防止遗漏该包含顺序。ChartCore Release 与公开头严格编译、CTest 3/3 再通过，旧图表回归及非均匀专项保持。
+- 主程序及 `laser_assembly` 最终 Release 构建通过，无 C++ 编译警告。装配探针正常退出 0，核查四设备、三个任务、两 DAQ 族、三 ADC 图页，并新增在同一 QML 引擎中创建非均匀风速/CNR 与风羽、提交不等间距样本的检查。生产程序 8 秒离屏存活，stderr 只有既有 `FT_New_Face` 提示；结束的仅为探针自己创建的进程，不把它当自然退出验证。装配的 Null RHI 仍有已知 No QRhi 提示，离屏检查不作为 GPU 画质验证。
+- 按 CMake 配置执行 `all_qmllint` 通过，保留旧组件 unused-import 的 Info，无新增图表诊断；记录在 `build/lint-nonuniform.log`。该目标首次补建 Debug 插件类型信息，未改生产入口。CMake 仍报告已有可选 Qt6TaskTree/Vulkan 依赖提示，非本轮新增。
+- 证据：应用 `build/configure-nonuniform-final.log`、`build/build-nonuniform-final.log`、`build/assembly-nonuniform.stdout.log`/`stderr.log`、`build/smoke-nonuniform.json`、`build/saving-regression-{build,test}.log`；TaskCore `build/saving-{build,test}.log`；ChartCore `build/windows-integration-{build,test}.log`。生产程序 SHA256 为 `E39D4C6414E92B431239215DEB7521E5353BF09BDD3957DE1BB0E0A4A8EF7B24`。
+- CDL5 仍只输出三路原谱，物理风速/CNR、风廓线待标定参数及官邸接线；本轮图表/保存接口可用不等于实卡处理链已经完成。未操作硬件、板端、eMMC、simonly 或交付包；未推送或发 Release。Linux 本轮未验证。
+
 ## 2026-11-01：独立绘图库的均匀与非均匀位置支持（用户定）
 
 - 修改限于相邻 Algorithm/ChartCore 的数据类型、抽稀、图窗和验证；应用仅同步维护说明，固定依赖、C++/QML 装配及原运行入口不变。CDL5 的谱解析/换算、板端服务、镜像与科学数据未改。

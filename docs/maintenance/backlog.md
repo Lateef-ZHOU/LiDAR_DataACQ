@@ -7,7 +7,8 @@
 - ChartCore 的 thinUniform 仅用起点、正步进、数量计算下标，按非空显示桶跳转；thinIrregular 只遍历位置序列，两者不接收风值。旧均匀风速/CNR 与风羽入口保留并接入均匀高度抽稀。
 - 新增 NonuniformWind2DView/NonuniformWind2DItem，只保留最新的斜距数组和值数组；新增 NonuniformWindBarbItem，以只读整帧份额保留环形历史。Algorithm 提供时刻、分开的高度与 ENU 向量数组，复用原定长环，不在每层加对象或指针。
 - 仅推送时检查两数组等长、位置有效且递增；后续索引访问采用信任处理，拒收不污染旧帧。QML 原样转交数据，图窗继续提供缩放、平移、联动与隐藏恢复。
-- 本轮 Windows 库构建、公开头、qmllint、专项与原图表回归、Direct3D11 合成数据画面通过，详情见维护操作及 ChartCore README。Algorithm/ChartCore 只作本地提交；主程序仍固定已发布的旧库，未切换原启动入口。后续发布先推送 Algorithm，再推送 ChartCore 并更新应用依赖。
+- Windows 库构建、公开头、qmllint、专项与原图表回归、Direct3D11 合成数据画面通过，详情见维护操作及 ChartCore README。同日接入原 Windows build：Algorithm/ChartCore/TaskCore 固定相邻本地 Git 提交，不依赖浮动工作区；后续发布须先推送 Algorithm，再推送 ChartCore/TaskCore，最后恢复应用远端固定地址。
+- 同日补齐 AcqSaver 非均匀重载：径向风保存 `Range<小写tag>`（米），三数组等长；风廓线使用同一只读非均匀帧，`High` 写实际高度。不猜测等间隔，不重采样；旧均匀入口/格式和独立线程不排空策略保持。保存能力已具备，官邸产物接线仍随下条物理换算一起实施。
 - CDL5 的三路物理风速/CNR、风廓线仍待中频/频点换算等参数确认及官邸接线；此次图表能力不代表硬件测量链已完成。
 
 ## UDP 接收合并：型号边界与激光器远期完整帧（2026-10-31 用户定）

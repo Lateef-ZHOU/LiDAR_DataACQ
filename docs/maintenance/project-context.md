@@ -262,6 +262,8 @@ GMBCollector 不重复声明复制/移动禁令，对象身份约束由 Collecto
 
 2026-10-26 用户定：AcqSaver 的径向风、风廓线保存同样检查建目录及打开结果；文本写完显式 flush，检查 QTextStream 状态，再检查 QFile::flush，失败就地记录路径和诊断。Qt 文本流内部刷新导致的失败归写入失败，后续显式文件刷新失败单独记录。不增加结果回传、保存管理器或退出等待。径向风入口以非 const 值参数接收 channels 后 move 交线程，写入函数仍以 const 值参数持有共享数组；风廓线继续共享 const 整帧，调用者只提交非空帧。dateText 仅内部单次使用，已并入风廓线 Date 写出并删除公开口；其余三个格式化入口仍供任务及 worker 使用。小端 double、文本字段顺序、小数位、NaN、路径及本机日历时间格式均保持。
 
+2026-11-01 用户定：非均匀图表和保存能力已接入 Windows 程序。AcqSaver 保留均匀 `RadialChannel`（tag + ws/cnr，旧格式无位置）与均匀风廓线入口；新增 `NonuniformRadialChannel`（tag + 斜距 ranges + ws/cnr）及 `NonuniformVerticalWindProfilePtr` 重载。径向风文件追加每通道 `Range<小写tag>`，风廓线原 `High` 字段直接取 heights；位置均以米为单位，分别沿用六位/四位小数。仅非均匀提交入口检查长度相等及位置有限严格递增，整组失败不触碰文件，IO 不重复校验。没有均匀化转换、额外高度数组、源对象回调或退出保存排空。CDL5 三路物理风速/CNR 与反演仍待中频等参数确认；现行原谱保存未改变。
+
 线协议和虚拟量化未变。绘图的短帧补零只属于显示层，Collector 未完成的帧不会送去反演。解析为串行逐包工作；收包微基准及硬件验证边界见 tests/collector-data/README.md。
 
 径向风使用 GaussFit 的高斯峰参数，峰位经型号斜率/截距转成 m/s；CNR 按高斯峰积分与整行噪声底计算。`RangeGate::rangeOf(k)` 是唯一门到斜距入口，即 (k+1) × 门距，型号常量在对应 RunSide/Config 中。

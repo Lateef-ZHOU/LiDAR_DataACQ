@@ -1,14 +1,18 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <QFont>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlListReference>
 #include <QQuickWindow>
 #include <QTimer>
 #include <Rayshining/LaserUdpDevice.h>
 #include <Cdl5/Device.h>
+#include <UI/Chart/NonuniformWind2DItem.h>
+#include <UI/Chart/WindBarbItem.h>
 
 int main(int argc, char **argv)
 {
@@ -43,6 +47,33 @@ int main(int argc, char **argv)
     DAQDeviceBase *family = cdl5;
     const auto prototype = family->collectorFor(1, {});
     if (!std::dynamic_pointer_cast<const Cdl5ActiveCollector>(prototype) || prototype->settled()) return 12;
+    // 使用主程序同一组固定库验证新类型登记，不把合成物理数据接到实卡页面。
+    QQmlComponent nonuniformComponent(&engine);
+    nonuniformComponent.setData(R"QML(
+import QtQuick
+import Lidar.Charts
+Item {
+    width: 800; height: 600
+    NonuniformWind2DView {
+        width: 800; height: 300
+        specification: ({windMin: -30, windMax: 30, cnrMin: -30, cnrMax: 30,
+                         rangeMinimum: 0, rangeMaximum: 1500})
+    }
+    NonuniformWindBarbItem {
+        objectName: "nonuniformBarbs"; y: 300; width: 800; height: 300
+        configuration: ({heightBins: 1, windowSeconds: 120, columnSeconds: 1, maxHeight: 1500})
+    }
+})QML", QUrl());
+    std::unique_ptr<QObject> nonuniform(nonuniformComponent.create());
+    if (!nonuniform) { std::cerr << nonuniformComponent.errorString().toStdString(); return 13; }
+    auto *wind = nonuniform->findChild<NonuniformWind2DItem *>("windSpeed");
+    auto *cnr = nonuniform->findChild<NonuniformWind2DItem *>("cnr");
+    auto *barbs = nonuniform->findChild<NonuniformWindBarbItem *>("nonuniformBarbs");
+    if (!wind || !cnr || !barbs || !wind->setData({0, 15, 150, 900}, {1, 2, 3, 4})
+        || !cnr->setData({0, 15, 150, 900}, {-10, -9, -8, -7})) return 14;
+    if (!barbs->appendColumn(std::make_shared<const NonuniformVerticalWindProfileUnit>(
+            NonuniformVerticalWindProfileUnit{std::chrono::system_clock::now(),
+                {10, 80, 500}, {{1, 2, 0}, {3, 4, 0}, {5, 6, 0}}}))) return 15;
     window->setWidth(1440); window->setHeight(900); window->setProperty("currentPage", 2);
     QTimer sample;
     int i = 0;
@@ -68,7 +99,7 @@ int main(int argc, char **argv)
     QTimer::singleShot(8000, &app, [&] {
         if (argc > 1 && !window->grabWindow().save(QString::fromLocal8Bit(argv[1]))) { app.exit(7); return; }
         if (laser->isOpen() || cdl5->device().isOpen()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, both DAQ families registered in every task, unique backends, 3 ADC charts, 8 second smoke passed\n";
+        std::cout << "4 devices, 3 tasks, both DAQ families registered in every task, unique backends, 3 ADC charts, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();
