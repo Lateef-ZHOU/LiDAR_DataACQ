@@ -53,7 +53,7 @@
 
 末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
 
-族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留和退出不排空政策均保持；connectionChanged 以本节 2026-10-29 同步关闭通知为准。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留和退出不排空政策均保持；资源阶段以本节 2026-11-02 裁定为准。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
 
 2026-10-25 用户定：GMB 族基与模板层 collectorFor 同为 const，保留型号的 const makeMoveCollector 虚接口；型号负责行程检查及协议组装，族入口只交出只读原型，不启动设备。const 不增加跨线程调用保证。安装标定归属、收包按值投递 RxTime/位形及预析构链保持，不增加状态或转发层。
@@ -78,7 +78,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
-2026-10-25 用户定：设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取现有 Handle 和锁，七个 QML 官邸绑定后交给标签，不新增状态缓存或写口。占用优先显示持有者，其次按连接显示空闲/未连接；空闲不是 run_ 判据。statusChanged 保留原发射位置，并继续驱动 TaskBase 的排队收尾；不因文案迁移调整连接、重连、取消或任务链。
+设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取 Handle 和锁，QML 官邸借出只读机制引用供标签在资源完成阶段回读。占用优先显示持有者，其次按连接显示空闲/未连接；不新增状态缓存，空闲不是 run_ 判据。连接和锁阶段、任务排队收尾见下文 2026-11-02 裁定。
 
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 
@@ -94,7 +94,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-25 用户定：只用于交给下游的固定派发回调，不先存为本层数据成员再复制。用返回 lambda 的工厂现场构造，交接收方独持；没有循环依赖时可以类内定义；不另加逐次调用的业务转发。一次性交出的回调可 move，仍有其他消费者或承担重入保活的份额不能移空。动态取消铃、完成回调、排队消息与连接快照按各自寿命持有，不把这项整理推广为删除所有 std::function 成员。
 
-2026-10-29 用户定：Handle.stop 在所属线程促断前同步发 connectionChanged(false)，Device 在当前调用栈撤运行并释放锁；激光 QML 同步尝试关光、清状态/候选并停表。false 表示开始关闭，此时 isOpen 仍可能为真，stop 返回才保证线程停止；worker 退出不再发 false，finished 仅刷新只读状态。close 和换参 open 仍是强制通道，不加占用检查、连接代数或状态缓存。通知槽不得递归启停、销毁 Handle 或泵事件，强制排队的槽不享有促断前发送窗口。已完成帧仍消费，关闭开始后才收到的未完成帧按取消处理；回调依赖仍等 stop 返回再销毁，不新增排空。原来接受的迟到 false 误撤新任务已由此消除，自动重连与 canEngage 边界保持。
+2026-11-02 用户定：HandleCore 定义 ResourcePhase（AboutToAcquire、Acquired、AboutToRelease、Released）。连接和锁分别使用 connectionChanged(phase)、lockChanged(phase)。Handle 主动 stop 在所属线程促断前同步发 AboutToRelease，Device 撤单/释锁、激光 QML 尝试关光并停表；其余连接阶段来自 worker，完成阶段回读事实。每次重连也发 Acquired/Released，但不发 AboutToRelease，重连策略与任务保留不变。锁只在实际变化后通知 Acquired/Released。删除 DeviceBase.statusChanged 和 finished 状态中转，三个只读属性不另设缓存；QML 官邸借出 deviceState 供标签回读。任务只由自身独立协程退出排队通知收尾，不依赖设备状态。同步收尾槽不得重入启停、销毁对象或泵事件，自动重连的 Released 不用于撤单。
 
 2026-10-18 用户要求继续收紧跨线程清理约束：清理被外部执行流访问的状态前，先停止或撤销访问源，并确认在途访问已经退出；持有回调执行者的所有权不能替代这一等待。回调依赖的对象及状态须覆盖完整调用期；若回调在提供者销毁后仍可调用，应证明它只访问独立保活的数据或能安全失效。预析构协议仍须满足这条约束，Qt 自动断连也不等于等待正在执行的调用。现有回调清单、共同所有者安排的寿命顺序以及尚未封闭的边界见待办中的回调生命周期核查。
 
@@ -187,7 +187,7 @@ QML 管理方向按 2026-10-23 裁定：官邸创建并持有 final C++ 业务�
 
 ## QML 编写
 
-2026-10-21 统一页面，2026-10-23 后续裁定：公共页更名 ModulePage 并移入 UI/Page，由各设备/任务 QML 继承。窗口 Repeater 只接纳现有页面，不再另建公共页或 Loader；页面常驻，布局仍为设备 480/0、任务 560/12。pages 只存 QML 模块，状态直接绑定，无 C++ pages/statuses/refresh/devices 缓存，currentPage 仅在窗口。设备状态属性共用 statusChanged，任务排队收尾保持。计划由具体任务页面创建，主区与运行区共享唯一 plan，三个计划输入页与独立协程保持。
+2026-10-21 统一页面，2026-10-23 后续裁定：公共页更名 ModulePage 并移入 UI/Page，由各设备/任务 QML 继承。窗口 Repeater 只接纳现有页面，不再另建公共页或 Loader；页面常驻，布局仍为设备 480/0、任务 560/12。pages 只存 QML 模块，状态直接绑定，无 C++ pages/statuses/refresh/devices 缓存，currentPage 仅在窗口。设备状态在资源完成阶段回读，任务由协程自身排队收尾。计划由具体任务页面创建，主区与运行区共享唯一 plan，三个计划输入页与独立协程保持。
 
 2026-10-23 UI 目录边界：UI/Controls 提供基础控件与收缩分区，UI/Chart 提供绘图，UI/Page 提供 ModulePage/TabPane/Rail/LogSection 的公共布局与日志，UI/Workbench 只管窗口、标签及模块摆放。官邸继承公共页而不重复侧栏和日志；业务分区仍留在 Device/Task，设备选取、保存、运行和启动参数组装仍由 Task 负责。QML 继续采用单一 Lidar 模块和压平资源地址，不宣称目录是运行时私有隔离。
 

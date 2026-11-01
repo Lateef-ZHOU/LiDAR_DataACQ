@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-11-02：连接与锁的资源阶段通知（用户定）
+
+- HandleCore 定义 `ResourcePhase`（AboutToAcquire / Acquired / AboutToRelease / Released）；核心唯一编译枚举元对象，仍仅依赖 Qt Core。连接使用一个枚举信号；显式 stop 在所属线程促断前同步发 AboutToRelease。Device 在此撤单/释锁，激光器在此尝试关光并停表，不等待关光回报；后续 Released/Acquired 只供回读现状。自动重连不发 AboutToRelease，继续保留原任务与重试策略。
+- DeviceBase 的 lockChanged 只在锁槽实际改变后发 Acquired/Released；删除 statusChanged、finished 中转和页面 isOpen/isLocked/holder 转交属性。只读状态不另设缓存或异型 NOTIFY；CollectionTab 在完成阶段读取现有 DeviceBase。UICore 仅登记 HandleCore 原枚举的 QML 名称，不引入 DeviceCore、Serial/Pcap 或具体业务。
+- 三个独立协程退出时排队调用现有运行信息刷新，不再监听设备状态推断结束；仍保留取消、锁与消费链。simonly 取消由布尔绑定形成的 ready，Acquired 后回读实际连接；初始化不再在 open 返回“请求接受”后提前尝试启动，避免早于连接后的速度同步。没有新增阶段状态、锁或转发层。
+- Windows Qt 6.11.2 / MSVC：HandleCore 全模块 Release/公开头与 CTest 13/13 通过；补充 ResourcePhase/HandleBase 独立头后 core 1/1 再通过。UICore CTest 3/3（Basic/FluentWinUI3 均包含阶段回读、忽略 before 事件及迟到 Released 场景）；激光器 9/9；主程序生命周期 7/7，新增三种任务强制断开后的独立收尾通知后 device_lifecycle 1/1 再通过。simonly 三任务桌面/无窗口启动、采样、落盘、取消及页面 6/6 通过。初轮 simonly 因提前启动出现失败，修正后全套通过，保留前后日志，不将初轮计为通过。
+- 主程序最终 Release 与 laser_assembly 构建通过，未见 C++ 编译警告；CMake all_qmllint 通过，无新增 QML 诊断，保留旧 unused-import Info 以及可选 Qt6TaskTree/private API/Vulkan 配置提示。旧 sim-surface 原型的信号接口适配已编译通过，本轮没有运行其整套图形/硬件页面验证，不据此声称原型全套通过。
+- 最终 laser_assembly 验证四设备、三任务、两 DAQ 族登记、唯一后端、三 ADC 和非均匀图接口，8 秒自然退出 0；生产 exe 8 秒持续运行，探针仅结束自己创建的进程（退出码 1 不代表自然关闭）。生产 stderr 仅已有 FT_New_Face 提示；装配在 null RHI 下另提示无 QRhi，只验证对象/接口和事件循环，不作为曲线渲染验证。证据 `build/resource-assembly.{stdout,stderr}.log`、`resource-smoke.json` 与 `resource-smoke.{stdout,stderr}.log`。
+- Linux ArchHFNL / GCC 16.2.1 / Qt Core 6.8.3：HandleCore 核心与两个仿真模块 9/9、DeviceCore 1/1、TaskCore（保存/任务支持）3/3、CDL5 DMA 连接/采集替身 2/2 通过。源码及日志在 `~/resource-phase-20261102`；本轮未重跑 Linux 图形界面、Linux Serial/Pcap 或 ARM 实物通信，未操作板卡与服务。
+- 本轮各库和应用只做本地提交；CMake 仍为 HTTPS 完整 SHA，但新提交尚未推送，当前构建显式使用相邻仓库的 FETCHCONTENT_SOURCE_DIR 覆盖。具体版本见 modules/README；后续发布须先按依赖顺序推送，再清空覆盖验证远端拉取。原 Windows 启动入口不变，未发 Release，未更新旧 sim-ui 或 Docker 交付包；simonly 只作源码兼容调整。
+- 证据：应用 `build/resource-{configure,build,lifecycle-configure,lifecycle-build,lifecycle-test,lifecycle-final,qmllint-final,prototype-build,release-final}.log`；HandleCore、UICore、RayshiningDevice 对应 `build/resource-*`；simonly `build/resource-{build-final,test-final}.log`。生命周期涵盖同步收尾与回调退出、旧完成消息/新看门狗、连接中/重连中关闭、锁寿命、已完成帧在失败/取消时保留及三种任务编排。
+
 ## 2026-11-01：发布非均匀绘图与保存依赖（用户定）
 
 - Algorithm `224c784117b775177a52d69fe0d61858b39ee867`、ChartCore `91b9b6dd37bf943217725318d98c245e3bb08aa5`、TaskCore `fce557a503db8c9a3db45efee4c0ca87dd8eb332` 已按依赖顺序推送 GitHub master。后两库相比前轮本地集成版本仅补发布验证说明，生产代码未变；均取消 Algorithm 源码覆盖，实际从 GitHub HTTPS 获取指定提交。

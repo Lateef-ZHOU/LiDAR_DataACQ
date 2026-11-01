@@ -12,7 +12,7 @@
 | DeviceCore / `Lidar::DeviceCore` | Device、Collector、DeviceLock、原子运行槽 |
 | TaskCore / `Lidar::TaskCore` | 协程/等待器、GMB/DAQ 族能力和收集契约；核心仅 Qt Core |
 | TaskCore 可选目标 | `DAQSaving` 文件工具，`TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
-| UICore / `Lidar::UICore` | 基础控件、Section、ModulePage、WorkbenchWindow；不认识具体设备/任务 |
+| UICore / `Lidar::UICore` | 基础控件、Section、ModulePage、WorkbenchWindow；登记 HandleCore 的 ResourcePhase 原枚举，不认识具体设备/任务 |
 | ChartCore / `Lidar::ChartCore` | 2D/Surface 绘制器、QML 图窗、绘图参数与值类型 QML 适配 |
 | Algorithm / `Lidar::Algorithm` | 几何、风廓线、风场、谱数学；不依赖设备或 QML |
 
@@ -22,17 +22,17 @@
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `9f2e4fdfbcaee661c60ec17330a736596a6dac71` |
-| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `6b894d8b72067d1afb7170dd3aced89b68104f0a` |
-| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `8cad336a5bb0c31eb6423044c559950e33793ecb` |
-| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `c9fbd5616c614d84d3875b1af0dedcf92d8b72cd` |
-| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `aeed6f2db559249fbe6abf8e2b74ee87ca8d0f76` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `ba016b9b6129abd1f747c506786015aa882c9cc3` |
-| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `705bafae11bb51efbac587012d4b8017e77cec36` |
-| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `a96dfa44ea56ce9e57cac86ab23b6665a83e6ded` |
-| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `48d25657e69d693277d59fa44fa8395ae7857143` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `a52e4476eb5bf6ed2abe27e2132e4f44386f7d10` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `8aa7a25a13511eb72ea20cf328b4675d6c31e3f3` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `60a4ebfad0a4c84cff5aca01594e0879fe77b186` |
+| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `c293a27140b8253ae26c50855e82327fd1eb5f99` |
+| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `8643126f72db1586ef52394b5d88e17d0a561425` |
+| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `f23e2c60578c16d521fc18762fd1119881285832` |
+| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `2230a802b060293c6b6719fb7a076548e91733e9` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `a52fc630951a82eb3c5b1f128a6b4cca86fe5c85` |
+| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `0e8f605e8fda336a11c5cd9102604c257b3f137a` |
+| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `fa206be4c7b24f68d9091c864ec846a70bebcb68` |
+| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `e5c6b45c919e7cfb13718f6c696aaf43b4830213` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `4da0ff311a7915fc3ac54f0905588e019a69d0fc` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `10e555f0b760f897c31aa1f3b22adece6e82c439` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -41,7 +41,7 @@
 ## 主程序与依赖接入
 
 - `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明四设备、三任务，云台名单为铭辰，采集卡名单为国实/CDL5。三个任务接收同一份族引用，页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。2026-11-01 非均匀绘图/保存改动已推送 Algorithm、ChartCore、TaskCore，主程序恢复 GitHub HTTPS 并固定下表完整提交，不使用本地源码覆盖或浮动分支；其余依赖保持原版本。CDL5 桌面模块不需要 DmaProxy 内核接口目录。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。2026-11-02 资源阶段改动固定下表本地提交，尚未推送；当前联调对修改库显式使用 FETCHCONTENT_SOURCE_DIR，远端地址不变。下表新提交在推送前不能据远端重新构建，交付前须清除覆盖并验证远端获取。Algorithm/ChartCore 沿用已发布版本。CDL5 桌面模块不需要 DmaProxy 内核接口目录。
 - `Residences.cmake` 保留原九官邸并增加激光器、CDL5 目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。CDL5 只开启桌面 UDP 模块，明确关闭 DMA；Windows 构建不引入 DMA 驱动或寄存器映射。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
@@ -49,22 +49,22 @@
 
 CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。用户依据真实帧头和只读寄存器确认按当前 450×128 接收；500×128 类型保留。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。风速/CNR、风廓线等待物理参数确认，未以国实参数替代。
 
-共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 的 Pcap/SimGimbal 以静态目标唯一提供 Qt 信号实现，解决多个消费库共同链接时的重复定义，不改收发、重连、关闭逻辑。
+共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 核心以静态目标唯一提供 ResourcePhase 元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 
 ## 公共库固定版本
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `3470a1d9f3826f4a666b0e53c29c001f0901fbbd` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `113523f3a40ad2dc7c417d01326688b5bd79a51b` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `224c784117b775177a52d69fe0d61858b39ee867` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `b392e3fec0461ca9412a71f9f49a2a61a0516df0` |
-| [UICore](https://github.com/Lateef-ZHOU/UICore) | `5d4ccc10cadcf597932e3f68e5a5172d5b054a24` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `131db9b1a1709dd99c4b5479819bd7a37cc83db2` |
+| [UICore](https://github.com/Lateef-ZHOU/UICore) | `728aaa00e9358437db9d439d6f9cbfe405aee450` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `91b9b6dd37bf943217725318d98c245e3bb08aa5` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `fce557a503db8c9a3db45efee4c0ca87dd8eb332` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `b836db07c17a5b16d32e7af33758f747a69a8587` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
-2026-10-29 本轮升级包含公共下拉框、单曲线图例、种子模块控制与分组排版，以及连接信号驱动的初查/轮询/断开清理。HandleCore 的 false 通知改为所属线程促断前同步发出，DeviceCore 配套区分业务撤单与线程结束后的状态刷新。五库已发布，主程序从远端固定版本构建验证；原启动入口更新，不发布新 Release 或改动既有运行包。
+2026-10-29 本轮升级包含公共下拉框、单曲线图例、种子模块控制与分组排版，以及连接信号驱动的初查/轮询/断开清理。当时 HandleCore 的 false 通知改为所属线程促断前同步发出（现已由 ResourcePhase 取代），DeviceCore 配套区分业务撤单与线程结束后的状态刷新。五库已发布，主程序从远端固定版本构建验证；原启动入口更新，不发布新 Release 或改动既有运行包。
 
 ## 维护与验证
 

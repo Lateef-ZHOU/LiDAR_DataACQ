@@ -76,7 +76,7 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
 
-族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、退出不排空政策保持；connectionChanged 按 2026-10-29 下述同步关闭通知更新。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
+族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、退出不排空政策保持；资源阶段按下述 2026-11-02 裁定更新。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
 
 2026-10-23 云台行程边界：范围常量保留在各型号配置/词汇中，GMBDevice 不再保存 panMin/panMax/tiltMin/tiltMax，也不提供 getter 或构造参数；官邸对应的四个 Qt 属性已删除。C++ 官邸以 positioningParameters() 交型号行程，QML 官邸选择定位区并给铭辰控制区交相同范围。创建参数按值保存 double，组件创建后 QML 属性自持数值，无需设备成员为参数保活；族层仅决定连接、定位、控制的顺序。
@@ -97,7 +97,7 @@ Task 目录持有 TaskModule 公共任务页、三个官邸、计划输入与预
 
 2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
 
-启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待允许 2–600 秒，由 GMBCollector 按首次和末次圈内样本的单调钟间隔判断；中途出圈不重置起点，完成仍要求新的圈内回报。未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。设备 statusChanged 的排队收尾、锁释放、普通取消保留已完成帧均保持。
+启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待允许 2–600 秒，由 GMBCollector 按首次和末次圈内样本的单调钟间隔判断；中途出圈不重置起点，完成仍要求新的圈内回报。未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。任务由独立协程退出时排队收尾，锁释放与普通取消保留已完成帧均保持。
 
 
 三个官邸直接声明 planPage 和主区 Page，TaskPlanView 与运行区引用同一计划实例，创建不依赖分区排列顺序。没有模板地址、provider/consumer 或通用依赖接线。TaskQmlFactory 只创建精确 final 类型并确定 QObject 所有者，末端内部只读属性持有，不向顶层借出。Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml 保持独立，环形和蛇形不抽共享 FourBeamTaskPlan。计划保存世界方位角与高度角，预览按输入及安装标定刷新，经 mounting().gimbalAngles() 和 withinTravel 判断可达性，不创建 Collector、不排序；PathStyle 只影响画法。
@@ -138,7 +138,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 Device 模板层提供组合所有者使用的 C++ 机制入口，未注册 Qt 槽；族和官邸保持外部业务入口，QML 只读机制属性。
 
-2026-10-25 用户定：DeviceBase 删除 status 文案接口，只提供只读 isOpen/isLocked/holder；isOpen 观察 Handle 已发布的连接，isLocked 和 holder 取当前锁份额及令牌名称。七个 QML 官邸转交这些事实，CollectionTab 的提示绑定就地生成“被「名称」占用／空闲／未连接”，优先显示占用，颜色仍读取原布尔属性。没有新增状态枚举、缓存、计时刷新或后端借出。三个属性共用原 statusChanged，在连接通知、加锁、释放锁后发出；断开通知先完成收尾，TaskBase 仍排队检查协程结束。Handle 中途自动重连不重复通知，不新增重连显示。
+设备状态文案归 CollectionTab；DeviceBase 只提供按需回读的 isOpen/isLocked/holder。QML 官邸以 deviceState 转交机制面，标签订阅连接/锁完成事件再生成提示与颜色；不保存另一份状态。不再用 statusChanged、finished 或属性绑定中转。具体阶段和独立协程收尾见下文 2026-11-02 裁定。
 
 运行槽位是原子 shared_ptr，空表示无当前操作。DAQ/GMB 的 begin 仅在外部族入口 dynamic_pointer_cast 一次，错型号在装运行槽和发送命令前拒收；内部 Device 持具体 Collector，完成结果交协程时才上转族基。const makeSelf 精确返回 shared_ptr<自身类型>，由 CollectorLike 与族归属 concept 合取约束；每次启动/重试都清空收集状态、保留配置和不可变消费上下文，不再通过族基虚工厂或重试转型。发送启动报文失败时，有看门狗则沿既有重试恢复；没有看门狗时撤销仍在槽内的请求并返回拒收，避免无限等待。若收包已抢先完成并摘槽，则保留已经排队的结果，避免重复完成。
 
@@ -164,7 +164,7 @@ DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡�
 
 句柄连接资源由具体连接对象持有；工作线程持强引用，其他线程通过原子 weak_ptr 提升后使用。参数变化时重启连接，关闭要打断阻塞/事件循环并等待线程退出。不能为了访问资源提前拆掉这份寿命保证。
 
-2026-10-29 用户定：Handle.stop 在所属线程、促断之前同步发 connectionChanged(false)，Device 在同一调用栈内 teardown 撤运行、dropLock 通知持有者；连接此时仍可用于收尾发送。close 和换参 open 仍是强制通道，不验占用；worker 退出不再发 false。QThread::finished 仅通知 statusChanged 回读实际连接状态，不撤单、不保存新状态。原“旧 false 尚未处理便重连下单，会误撤新任务”的缺陷已由同步通知消除；生命周期测试覆盖新单及新看门狗不被旧 finished 影响。通知槽不得递归启停或销毁 Handle；预析构仍须等待回调退出后才销毁依赖。关闭前已完成帧仍消费，关闭开始后到达的未完成帧按取消处理，不新增排空。
+2026-11-02 用户定：HandleCore 定义 ResourcePhase（AboutToAcquire、Acquired、AboutToRelease、Released）。连接和锁分别使用 connectionChanged(phase)、lockChanged(phase)。Handle 主动 stop 在所属线程促断前同步发 AboutToRelease，Device 撤单/释锁、激光 QML 尝试关光并停表；其余连接阶段来自 worker，完成阶段回读事实。每次重连也发 Acquired/Released，但不发 AboutToRelease，重连策略与任务保留不变。锁只在实际变化后通知 Acquired/Released。删除 DeviceBase.statusChanged 和 finished 状态中转，三个只读属性不另设缓存；QML 官邸借出 deviceState 供标签回读。任务只由自身独立协程退出排队通知收尾，不依赖设备状态。同步收尾槽不得重入启停、销毁对象或泵事件，自动重连的 Released 不用于撤单。
 
 ### 设备预析构（2026-10-20 用户定）
 

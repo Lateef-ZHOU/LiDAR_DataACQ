@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-02 用户定：HandleCore 定义 ResourcePhase；连接和锁各用一个枚举信号，主动 stop 的 AboutToRelease 在所属线程同步关光/撤单，完成阶段回读实际状态。删除 DeviceBase.statusChanged、finished 转发及页面三份状态转交属性；锁只在实际变化后发完成阶段。三个独立任务由协程退出排队刷新既有运行信息，simonly 由 Acquired 启动就绪检查，不加 ready 缓存。库及应用仅本地提交，固定版本和源码覆盖状态见 modules/README 与维护操作；未推送，未改板卡/Bridge 服务/旧 sim-ui/Docker 交付。
+
 2026-11-01 发布用户定：Algorithm `224c784`、ChartCore `91b9b6d`、TaskCore `fce557a` 已推送 GitHub；主程序恢复 HTTPS 完整提交固定引用，所有源码覆盖为空，原 Windows build 已从远端取回并完成构建、装配、保存回归及 8 秒冒烟。AcqSaver 非均匀入口保存真实 Range/High，旧均匀格式及 detached 不排空边界保持。CDL5 物理换算仍待参数确认；具名数据通道及默认不同尺寸的统一方向等用户与师兄商议，不随发布实施。本轮推送主程序 master，不发新 Release、不改旧交付包；验证与完整版本见维护操作、modules/README，仍使用原启动入口。
 
 2026-10-31 发布用户定：推送本轮所有修改仓库；BridgeCore/cdl5Device 新建公开仓库并保留现有许可标记，整体许可后续整理；包含 simonly 的 Web Docker 源码与说明，不改旧 sim-ui 或现有交付包。主程序 CDL5 恢复 HTTPS 固定 8aa7a25a13511eb72ea20cf328b4675d6c31e3f3，激光器恢复 HTTPS 固定 a52e4476eb5bf6ed2abe27e2132e4f44386f7d10。两者均保持已验收生产代码，HandleCore 仍固定无临时日志的 3470a1d。下方“不推送/相邻本地”是此前阶段记录。

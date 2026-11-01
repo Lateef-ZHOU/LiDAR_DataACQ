@@ -610,13 +610,13 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         {
             const auto property = core->metaObject()->property(core->metaObject()->indexOfProperty(name));
             readOnlyStatus = readOnlyStatus && property.isValid() && property.isReadable() && !property.isWritable()
-                && property.notifySignal().methodSignature() == "statusChanged()";
+                && !property.hasNotifySignal();
         }
-        check("device exposes read-only facts with one shared notification and no display text", readOnlyStatus
+        check("device exposes read-only facts with resource notifications and no cached display text", readOnlyStatus
               && device->metaObject()->indexOfProperty("status") == -1
               && modules[i]->metaObject()->indexOfProperty("status") == -1
-              && modules[i]->property("holder").toString() == core->holder()
-              && device->metaObject()->indexOfSignal("statusChanged(QString)") == -1);
+              && modules[i]->property("deviceState").value<QObject *>() == core
+              && device->metaObject()->indexOfSignal("statusChanged()") == -1);
         bool noReadback = true;
         for (const char *name : {"angleConfiguration", "plotConfiguration", "homPlotConfiguration",
                                  "cdlPlotConfiguration", "truthConfiguration"})

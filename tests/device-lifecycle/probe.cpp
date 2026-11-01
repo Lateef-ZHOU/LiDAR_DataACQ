@@ -88,7 +88,7 @@ public:
     using Handle::Handle;
     ~ProbeHandle() override { stop(); }
 Q_SIGNALS:
-    void connectionChanged(bool) override;
+    void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const QString &text) const final;
 private:
     std::shared_ptr<ProbeConn> connOpen(const ProbeParams &params) override
@@ -173,7 +173,7 @@ public:
     int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
     PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
 Q_SIGNALS:
-    void connectionChanged(bool) override;
+    void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const QString &) const final;
 private:
     std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
@@ -617,7 +617,7 @@ void workerShutdown()
     auto device = std::make_unique<BlockingDAQ>(worker);
     int retired = 0;
     bool testCanceledBeforeParent = false;
-    QObject::connect(&device->device(), &DeviceBase::statusChanged, device.get(), [&, source = device.get()] {
+    QObject::connect(&device->device(), &DeviceBase::lockChanged, device.get(), [&, source = device.get()] {
         if (!source->device().isLocked() && !testCanceledBeforeParent && retired == 0 && worker->threadStops == 1)
         {
             require(source->device().isOpen() && receive->stops == 1,
@@ -895,7 +895,7 @@ void acquisitionStartAndSaveSnapshot()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     int statusChanges = 0;
-    QObject::connect(&card.device(), &DeviceBase::statusChanged, &card, [&] { ++statusChanges; });
+    QObject::connect(&card.device(), &DeviceBase::lockChanged, &card, [&] { ++statusChanges; });
     card.cancelTest();
     card.cancelTest();
     require(statusChanges == 0 && !card.device().isLocked(), "idle cancel changed device state");
@@ -1627,11 +1627,11 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     require(device.device().isOpen() == replaceConnection && !device.device().isLocked()
             && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "connection change did not synchronously clean old run and lock");
-    QSignalSpy status(&device.device(), &DeviceBase::statusChanged);
+    QSignalSpy status(&device.device(), &DeviceBase::lockChanged);
     QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
     require(!device.device().isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "queued status update changed already settled old run");
-    require(status.count() == (replaceConnection ? 2 : 1), "connection notifications did not refresh status");
+    require(status.count() == 0, "connection completion must not pretend to change the lock");
     const auto next = openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
     auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
@@ -1652,7 +1652,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
 
 void reconnectBeforeQueuedStatus(bool timedNext)
 {
-    // 旧 false 已在 stop 内同步处理；旧 finished 刷新通知不得撤销重新连接后的新单。
+    // AboutToRelease 已同步处理；排队的旧 Released 不得撤销新单。
     auto audit = std::make_shared<ConsumeAudit>();
     int canceled = 0, rang = 0;
     RoutingDAQ device(audit);
@@ -1708,8 +1708,8 @@ void manualSendFailures()
     require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
             "offline command admission was not rejected exactly once");
     std::atomic<bool> ready{false}, readyWasOpen{false};
-    QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const bool connected) {
-        if (!connected) return;
+    QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const HandleCore::ResourcePhase phase) {
+        if (phase != HandleCore::ResourcePhase::Acquired) return;
         readyWasOpen = source->isOpen(); // 直接在发射点核查，不让主线程排队掩盖通知过早。
         ready = true;
     }, Qt::DirectConnection);
@@ -1854,6 +1854,15 @@ void taskPageIsolation()
         }
         owner->stop();
         require(!owner->running() && !card.device().isLocked() && !gimbal.device().isLocked(), "page stop did not release devices");
+        require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}),
+                "page restart for device cancellation failed");
+        QSignalSpy finished(owner, &TaskBase::runChanged);
+        card.device().close();
+        require(!owner->running() && spinUntil([&] { return finished.count() > 0; })
+                && owner->property("phaseText").toString() == QStringLiteral("空闲"),
+                "coroutine cancellation did not notify the task UI without device status forwarding");
+        require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }),
+                "page cancellation fixture did not reopen");
     }
 }
 

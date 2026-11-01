@@ -82,10 +82,9 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
           && !gimbal->device().isOpen() && module->property("panSpeed") == 7.8 && module->property("tiltSpeed") == 9.1);
     // 不泵 GUI 队列：连接通知尚未被 QML 接收，期间连续编辑两轴。
     check("Sim connection accepts explicit QML values", connectButton());
-    check("edits before connection notification are retained", !module->property("isOpen").toBool()
-          && submit(0, 12.3) && submit(1, 23.4));
+    check("edits before connection notification are retained", submit(0, 12.3) && submit(1, 23.4));
     check("connection notification synchronizes latest speed pair",
-          QTest::qWaitFor([&] { return module->property("isOpen").toBool(); })
+          QTest::qWaitFor([&] { return gimbal->device().isOpen(); })
           && gimbal->issueGoTo(170, 85, {}) && measure(12.3, 23.4));
     logs.clear();
     check("online single-axis edit keeps other axis and logs once", submit(0, 6.7)
@@ -103,20 +102,13 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
     check("invalid speed values fail without changing motor limits",
           !gimbal->setSpeeds(std::numeric_limits<double>::quiet_NaN(), 20.0)
           && !gimbal->open(30.0, std::numeric_limits<double>::infinity()) && measure(6.7, 23.4));
-    {
-        // 制造界面尚未获知断开的真实失败窗口；执行原有 QML 提交处理器。
-        const QSignalBlocker block(&gimbal->device());
-        gimbal->close();
-        QCoreApplication::processEvents();
-        logs.clear();
-        check("failed send preserves accepted QML speed and reports only failure",
-              module->property("isOpen").toBool() && !gimbal->device().isOpen() && submit(0, 33.0)
-              && module->property("panSpeed") == 6.7 && logs.size() == 1
-              && logs.first()[0].toString().contains(QStringLiteral("设备未连接")));
-    }
-    Q_EMIT gimbal->device().statusChanged();
+    gimbal->close();
+    logs.clear();
+    check("offline editing reads actual connection rather than a stale UI cache",
+          !gimbal->device().isOpen() && submit(0, 33.0) && module->property("panSpeed") == 33.0);
+    submit(0, 6.7);
     check("reconnection uses the current QML speed pair", connectButton()
-          && QTest::qWaitFor([&] { return module->property("isOpen").toBool(); })
+          && QTest::qWaitFor([&] { return gimbal->device().isOpen(); })
           && gimbal->issueGoTo(170, 85, {}) && measure(6.7, 23.4));
     check("C++ speed normalization clamps finite extremes before rounding",
           gimbal->setSpeeds(-1.0, std::numeric_limits<double>::max()) && measure(0.1, 120.0));
@@ -125,17 +117,13 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
     std::unique_ptr<QObject> rebuilt(controlsComponent.createWithInitialProperties(control.properties));
     check("rebuilding controls keeps the module settings", rebuilt
           && module->property("panSpeed") == 6.7 && module->property("tiltSpeed") == 23.4);
-    {
-        // 在连接通知前由测试抢锁，强制首次对齐失败，检查不会留下限速未对齐的运行连接。
-        const QSignalBlocker block(&gimbal->device());
-        check("initial sync failure fixture holds a real lock before notification", connectButton()
-              && QTest::qWaitFor([&] { return gimbal->device().isOpen(); })
-              && gimbal->device().tryLock(lock));
-        QCoreApplication::processEvents();
-    }
-    Q_EMIT gimbal->device().statusChanged();
+    // 不泵事件，等工作线程发布后抢锁，再处理 Acquired，强制首次速度同步失败。
+    check("initial sync failure fixture starts connection", connectButton());
+    for (int i = 0; i < 3000 && !gimbal->device().isOpen(); ++i) QThread::msleep(1);
+    check("initial sync failure fixture holds a lock", gimbal->device().tryLock(lock));
+    QCoreApplication::processEvents();
     check("failed initial synchronization closes the connection and releases its lock",
-          QTest::qWaitFor([&] { return !module->property("isOpen").toBool() && !gimbal->device().isLocked(); })
+          QTest::qWaitFor([&] { return !gimbal->device().isOpen() && !gimbal->device().isLocked(); })
           && !gimbal->device().isOpen() && module->property("panSpeed") == 6.7);
 }
 
@@ -470,7 +458,7 @@ void checkLogging(QQmlEngine &engine, Check check)
             gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
             const auto owner = std::make_shared<DeviceLock>(QStringLiteral("mounting log probe"));
             check("virtual mounting guard acquires a real device lock",
-                  QTest::qWaitFor([&] { return gimbal.parent()->property("isOpen").toBool(); }) && gimbal.device().tryLock(owner));
+                  QTest::qWaitFor([&] { return gimbal.device().isOpen(); }) && gimbal.device().tryLock(owner));
             const auto refusedBefore = textOf(mountingPanel.get()).count(QStringLiteral("设备未连接或正被占用，指令未下发"));
             check("locked QML positioning reports only one admission refusal",
                   activate(view.get(), QStringLiteral("前往世界角"))
