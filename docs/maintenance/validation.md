@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-01：独立绘图库的均匀与非均匀位置支持（用户定）
+
+- 修改限于相邻 Algorithm/ChartCore 的数据类型、抽稀、图窗和验证；应用仅同步维护说明，固定依赖、C++/QML 装配及原运行入口不变。CDL5 的谱解析/换算、板端服务、镜像与科学数据未改。
+- Algorithm Windows / MSVC / Qt 6.11.2 Release 严格警告构建及公开头检查通过，CTest 1/1 通过，验证均匀类型保留、非均匀整帧共享、环容量内填充和覆盖释放。提交 224c784117b775177a52d69fe0d61858b39ee867；证据 Algorithm/build/nonuniform-build.log 及 Testing/Temporary/LastTest.log。
+- ChartCore Windows Release /W4、严格公开头编译通过，无 C++ 编译警告；CTest 3/3，通过旧组件装配、94 项激光趋势检查及 2437 项新增检查。新增项覆盖 600 组选点对照、20 亿隐式均匀点、位置/值入口约束、拒收保留旧帧、整帧历史覆盖、QML 只读份额转交、纵轴和悬停联动、隐藏恢复以及 8 秒运行。
+- qmllint 通过，新组件无诊断；旧 SurfaceChart/Wind2DView 的 unused-import 和离屏 FT_New_Face 提示保留。Windows 平台 Direct3D11 合成数据截图检查曲线、实际斜距、风羽历史及图例；第一次 offscreen 截图仅有文字、没有 GPU 图元，未作为通过证据，改用 Windows 平台后确认实际渲染。证据 ChartCore/build/nonuniform-{build,test,lint,render}.log、nonuniform.png。
+- 本轮 ArchHFNL 已无 Qt 开发头/包配置，未执行 Linux 构建；没有实卡采集或物理值验证。ChartCore 本地提交 b19fad2，固定本轮 Algorithm 提交，本地构建通过源码覆盖使用该提交；未推送，不声称新提交已能从远端拉取，发布时须先推送 Algorithm。
+
 ## 2026-10-31：推送本轮所有修改仓库（用户定）
 
 - 本轮范围为 HandleCore、RayshiningDevice、cdl5Device、BridgeCore、LiDAR_DataACQ 与 LiDAR_DataACQ-simonly。用户确认两个新仓库公开、保留现有许可标记且整体许可后续整理；simonly 包含此前 Web Docker 源码和说明。旧 sim-ui 分支与现有桌面/Web/Docker 交付包不变。DmaProxy 仍为本地独立源码目录，本轮未另建仓库。
