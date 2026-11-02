@@ -32,7 +32,7 @@
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `fa206be4c7b24f68d9091c864ec846a70bebcb68` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `e5c6b45c919e7cfb13718f6c696aaf43b4830213` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `4da0ff311a7915fc3ac54f0905588e019a69d0fc` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `10e555f0b760f897c31aa1f3b22adece6e82c439` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `c82b7cd3aa7e0a7804e820905b656e532b70ba07` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -41,13 +41,13 @@
 ## 主程序与依赖接入
 
 - `include/UI/Workbench/Workbench.h` 只持引擎；`Workbench.qml` 当前声明四设备、三任务，云台名单为铭辰，采集卡名单为国实/CDL5。三个任务接收同一份族引用，页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
-- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。2026-11-02 资源阶段改动固定下表本地提交，尚未推送；当前联调对修改库显式使用 FETCHCONTENT_SOURCE_DIR，远端地址不变。下表新提交在推送前不能据远端重新构建，交付前须清除覆盖并验证远端获取。Algorithm/ChartCore 沿用已发布版本。CDL5 桌面模块不需要 DmaProxy 内核接口目录。
+- `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。Windows 2.1.0 的 17 项自有依赖均从 GitHub 按表中完整提交构建，发布构建不使用源码覆盖。CDL5 桌面模块不需要 DmaProxy 内核接口目录。
 - `Residences.cmake` 保留原九官邸并增加激光器、CDL5 目标及导入路径；`ImportResidences.cpp` 导入对应静态插件。CDL5 只开启桌面 UDP 模块，明确关闭 DMA；Windows 构建不引入 DMA 驱动或寄存器映射。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
 - 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
 - 部署扫描保留原九官邸并增加 RayshiningDevice、cdl5Device 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
 
-CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。用户依据真实帧头和只读寄存器确认按当前 450×128 接收；500×128 类型保留。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。风速/CNR、风廓线等待物理参数确认，未以国实参数替代。
+CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。用户依据真实帧头和只读寄存器确认按当前 450×128 接收；500×128 类型保留。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。各 ADC 独立显示非均匀风速/CNR 和风廓线，以每帧实际斜距绘图。零风速频率由 cdl5-wind.ini 逐通道提供，缺失时仍能显示 CNR。
 
 共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 核心以静态目标唯一提供 ResourcePhase 元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 
@@ -56,7 +56,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 | 仓库 | 提交 |
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `113523f3a40ad2dc7c417d01326688b5bd79a51b` |
-| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `224c784117b775177a52d69fe0d61858b39ee867` |
+| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `7351b500b7954eaf6f800c5a3096c171c3af7509` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `131db9b1a1709dd99c4b5479819bd7a37cc83db2` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `728aaa00e9358437db9d439d6f9cbfe405aee450` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `91b9b6dd37bf943217725318d98c245e3bb08aa5` |

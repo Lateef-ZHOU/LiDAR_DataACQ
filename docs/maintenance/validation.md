@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-02：Windows 2.1.0 与 CDL5 非均匀风图
+
+- build/r210 独立发布配置，从 GitHub 按完整 SHA 获取 17 个自有模块，无源码覆盖，逐项核对 HEAD/origin，记录见 remote-pins.json。Algorithm 7351b50、cdl5Device c82b7cd。
+- Algorithm 的均匀与非均匀入口共用四束求解。Windows 严格公开头编译和 CTest 1/1。CDL5 Release、qmllint、CTest 3/3 完成，已知峰位测试覆盖真实首 bin、参考频率和 CNR。两份既有实机帧离线回放，各有三路 450 门；Profile 8、首 bin 15、斜距 0..26850 m。现场零风速频率与径向符号需按台架确认；未现场连接硬件。
+- 主程序 Release、laser_assembly 通过。按 CMake 生成的全部 15 组 Release qmllint 参数分别检查，15/15 零警告（lint-release.log）；聚合目标会额外反复构建 Debug 插件，改用相同 qmllint 工具与参数完成发布检查。装配测试验证生产页面常驻三组实际非均匀图，每列风廓线只由目标 ADC 图窗保留。Null RHI 冒烟 8 秒自然退出 0，保留已知字体、无 QRhi 提示。
+- 由 dist 压缩包解压后测试，清洁 PATH 离屏 8 秒 DIST OK；Windows 平台 D3D11 8 秒启动、进程模块路径核查和包内“启动.cmd”启动通过。Qt/VC/串口随包，Npcap 由系统提供。冒烟只结束测试创建的进程。归档完整性检查通过，第三方源码及 SHA256SUMS 同版提供。构建日志、启动与 DLL 清单见 build/r210。
+
+
 ## 2026-11-02：连接与锁的资源阶段通知（用户定）
 
 - HandleCore 定义 `ResourcePhase`（AboutToAcquire / Acquired / AboutToRelease / Released）；核心唯一编译枚举元对象，仍仅依赖 Qt Core。连接使用一个枚举信号；显式 stop 在所属线程促断前同步发 AboutToRelease。Device 在此撤单/释锁，激光器在此尝试关光并停表，不等待关光回报；后续 Released/Acquired 只供回读现状。自动重连不发 AboutToRelease，继续保留原任务与重试策略。
