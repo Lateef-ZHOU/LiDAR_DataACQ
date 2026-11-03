@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：CDL5 三规格官邸与 10kHz 装配
+
+- cdl5Device 已发布 00bee6b26bdd9aa5531dc8271e67e194d0e6c3cc，主程序使用 HTTPS 固定依赖，无该库源码覆盖，重新配置后核对实际依赖HEAD一致。应用仅换为Cdl5TenKModule，不增加页面或任务层。公开类型检查及Collector三规格验证已在官邸库完成，证据见其VALIDATION。
+- Qt6.11.2/MSVC Release，主程序和laser_assembly构建成功，最终日志无C++警告；按CMake生成的qmllint响应文件检查主程序及Cdl5三页面，两者通过。首轮构建曾在更新依赖配置前启动，装配引用新类型而旧头仍在，失败不计通过；重新配置取得远端新提交后完整构建通过。
+- laser_assembly使用D3D11运行8秒自然退出0，无stderr；核对4设备3任务、两张DAQ登记、唯一类型后端、三路非均匀图与Collector类型，合成谱显示240×240，截图build/cdl5-profiles.png。注入数据仅在验证程序，未连接实物设备。
+- 生产exe启动8秒后仍存活且stderr为空；其隐藏窗口不响应Process.CloseMainWindow，改向同一测试PID的窗口投递标准WM_CLOSE后已退出，无强杀。此探针未取得退出码，不将其表述为退出码0；自然退出0由上述装配程序单独验证。原启动脚本仍指向当前新构建，不新增入口。
+- 证据：build/configure-cdl5-profiles-final.log、build/build-cdl5-profiles-final.log、build/lint-cdl5-profiles.log、build/assembly-cdl5-profiles.*、build/app-cdl5-profiles*。未修改旧发布包、simonly、sim-ui或Docker。板卡活动逻辑仍是5kHz，10kHz真实采集需用户刷入后验证。
+
 ## 2026-11-02：Windows 2.1.0 与 CDL5 非均匀风图
 
 - build/r210 独立发布配置，从 GitHub 按完整 SHA 获取 17 个自有模块，无源码覆盖，逐项核对 HEAD/origin，记录见 remote-pins.json。Algorithm 7351b50、cdl5Device c82b7cd。

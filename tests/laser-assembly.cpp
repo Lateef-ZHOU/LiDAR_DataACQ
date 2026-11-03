@@ -29,7 +29,7 @@ int main(int argc, char **argv)
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
     if (devices.count() != 4 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 2) return 3;
     if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
-        || devices.at(2)->objectName() != "Cdl5Module" || devices.at(3)->objectName() != "LaserUdpModule") return 4;
+        || devices.at(2)->objectName() != "Cdl5TenKModule" || devices.at(3)->objectName() != "LaserUdpModule") return 4;
     for (QObject *object : window->findChildren<QObject *>()) {
         const QByteArray type(object->metaObject()->className());
         if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     }
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
-    auto *cdl5 = qobject_cast<Cdl5Device *>(qmlAttachedPropertiesObject<Cdl5Device>(devices.at(2)));
+    auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(devices.at(2)));
     if (!cdl5 || cdl5->parent() != devices.at(2) || cards.at(1) != cdl5 || cdl5->device().isOpen()) return 9;
     if (QQmlListReference(devices.at(2), "mainPages").count() != 3) return 10;
     for (int t = 0; t < tasks.count(); ++t) {
@@ -46,7 +46,7 @@ int main(int argc, char **argv)
     }
     DAQDeviceBase *family = cdl5;
     const auto prototype = family->collectorFor(1, {});
-    if (!std::dynamic_pointer_cast<const Cdl5ActiveCollector>(prototype) || prototype->settled()) return 12;
+    if (!std::dynamic_pointer_cast<const Cdl5TenKCollector>(prototype) || prototype->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = devices.at(2)->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = devices.at(2)->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));
@@ -70,12 +70,12 @@ int main(int argc, char **argv)
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
         for (int channel = 0; channel < 3; ++channel) {
-            QVector<double> spectrum(Cdl5ActiveCollector::Points);
-            for (int row = 0; row < Cdl5ActiveCollector::Rows; ++row)
-                for (int bin = 0; bin < Cdl5ActiveCollector::Columns; ++bin) {
+            QVector<double> spectrum(Cdl5TenKCollector::Points);
+            for (int row = 0; row < Cdl5TenKCollector::Rows; ++row)
+                for (int bin = 0; bin < Cdl5TenKCollector::Columns; ++bin) {
                     const double f = (bin - (42.0 + channel * 15.0)) / 9.0;
                     const double r = (row - 200.0) / 100.0;
-                    spectrum[row * Cdl5ActiveCollector::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+                    spectrum[row * Cdl5TenKCollector::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
                 }
             Q_EMIT cdl5->spectrumReady(channel, spectrum);
         }
