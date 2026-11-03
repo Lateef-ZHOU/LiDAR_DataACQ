@@ -259,7 +259,7 @@ onStream、主线程投递及 anglesReady 均按值传 RxTime；publishPose 薄�
 
 | 回调链 | 持有/执行及访问对象 | 当前结论与依据 |
 |---|---|---|
-| 收包循环 → Handle::Sink | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；虚拟云台回报定时器与虚拟采集连接的交付函数持 sink，作用域均在接收线程连接对象内；采集的累积定时器在主线程 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟云台定时器绑定 conn 上下文并弱持 conn，循环退出时停表；虚拟卡先撤主线程计时器，排队合成/quit 绑定原连接上下文，不额外强持连接。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、通用 SerialHandle/PelcoDHandle、SimGimbalHandle、SimCardHandle |
+| 收包循环 → Handle 内部收包回调 | Pcap/Serial 的栈上 feed 仅在同步接收循环内使用；虚拟云台回报定时器与虚拟采集连接的交付函数持 sink，作用域均在接收线程连接对象内；采集的累积定时器在主线程 | Device 预析构先 stop/wait，四种末端 Handle 析构幂等再调；同步回调不会越过接收循环返回。虚拟云台定时器绑定 conn 上下文并弱持 conn，循环退出时停表；虚拟卡先撤主线程计时器，排队合成/quit 绑定原连接上下文，不额外强持连接。末端析构先等待执行源退出再清理依赖。见 HandleBase、PcapHandle、通用 SerialHandle/PelcoDHandle、SimGimbalHandle、SimCardHandle |
 | Handle::onData → Device::makeDispatch 生成的回调 | 构造时生成，Handle 独持；捕获设备裸指针，在接收线程同步调用 onStream 和 Collector::feed，Device 不保存回调副本 | 末端析构首句调用私有 PreDestruction，先等待收包退出再清理回调依赖；外部不调用预析构。屏障测试检查此先后关系，不将其扩展为任意并发析构保证 |
 | Device::State::done → RunAwaiter → Resumer | 完成闭包弱持等待器账本；Resumer 弱持 Cell，Cell 保存数据与唯一协程续体 | 当前完成经 GUI 排队、取消在 GUI 执行；回调局部强持账本/Cell，恢复前 exchange 清续体，避免恢复造成自身销毁后再次访问。等待结束后的迟到回调不会恢复旧帧。该结论依赖现有单线程调用，不是通用并发安全保证 |
 | DeviceLock::bell → Resumer | 锁只保存捕获 Resumer 的取消铃，不捕获 promise/等待器裸 this | ring 先复制闭包再调用，允许同步恢复时换铃；同样靠弱 Cell 与一次性续体失效。arm、ring、resume 当前都在 GUI 路径，bell/Cell/账本无并发写保护，不能把 const ring 或 shared_ptr 解读成任意线程可调用 |

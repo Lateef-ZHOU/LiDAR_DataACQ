@@ -1,3 +1,4 @@
+#include <functional>
 #include "Device/Handle/PelcoDHandle.h"
 #include "FakeSerialPort.h"
 #include <atomic>
@@ -33,7 +34,7 @@ int main(int argc, char **argv)
         std::vector<QByteArray> frames;
         std::vector<RxTime> times;
         std::array<RxTime, 2> expected{};
-        const DataCallback collect = [&](const QByteArray &frame, RxTime at) { frames.push_back(frame); times.push_back(at); };
+        const std::function<void(const QByteArray &, RxTime)> collect = [&](const QByteArray &frame, RxTime at) { frames.push_back(frame); times.push_back(at); };
         int start = 0;
         for (int end = 1; end <= both.size(); ++end)
         {
@@ -50,7 +51,7 @@ int main(int argc, char **argv)
     {
         PelcoDFramer framer;
         std::vector<QByteArray> frames;
-        const DataCallback collect = [&](const QByteArray &frame, RxTime) { frames.push_back(frame); };
+        const std::function<void(const QByteArray &, RxTime)> collect = [&](const QByteArray &frame, RxTime) { frames.push_back(frame); };
         QByteArray bad = a; bad[6] = 0;
         framer.feed(QByteArray(4096, 'x') + bad + a + b.first(3), origin, collect);
         require(frames == std::vector<QByteArray>{a}, "noise/checksum/tail handling failed");

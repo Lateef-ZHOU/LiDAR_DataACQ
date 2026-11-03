@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：删除 Sink 和 DataCallback（用户定）
+
+- HandleCore 与串口/DMA/仿真使用方直接声明 std::function，删除两项别名；更新协议成帧器、测试和固定依赖，没有新增替代别名，回调持有、字节所有权和运行逻辑不变。
+- Windows Qt 6.11.2：HandleCore 全模块 Release/公开头、CTest 9/9；激光器 Release/公开头、CTest 9/9；Pelco-D 16411 项检查通过。原主程序和装配探针增量构建通过，无新增 C++ 警告；固定提交更新后 CMake 重新配置通过；八秒离屏冒烟通过，保留既有字体目录与 Null RHI 提示。此轮仅类型声明整理，未重跑完整生命周期专项或 qmllint。
+- Linux Qt Core 6.8.3：HandleCore 9/9、DeviceCore 1/1、TaskCore 2/2、CDL5 3/3、BridgeCore 4/4 通过，无编译警告。未运行 ARM 或连接硬件。
+- 证据：build/build-callback-alias.log、build/callback-alias-assembly.log、build/virtual-protocol/build-callback-alias.log；各库对应构建目录的 build-callback-alias.log 和 CTest LastTest.log；ArchHFNL 的 virtual-upload-20261103/build-各库/callback-alias-{build,test}.log。
+- 更新原 build/Release/LiDAR_DataACQ.exe，原 run_LiDAR_DataACQ.cmd 不变。依赖和应用仅本地提交，继续用源码覆盖验证；未推送或验证远端拉取，不发 Release，不动 simonly、旧交付包和板卡。
+
 ## 2026-11-03：裁决值继承 QByteArray，删除参数 concept 与同义别名
 
 - RXRuling/TXRuling 的字节直接由 QByteArray 基类持有；act 改为匿名枚举成员，聚合初始化按字节、动作、时刻排列。Handle 上传/发送直接传裁决自身，不增加拷贝。删除 HandleParameters、ParamType/ConnType、四项旧参数 concept 专属负向测试；实际串口/DMA/仿真连接类型和通用入口全部适配。

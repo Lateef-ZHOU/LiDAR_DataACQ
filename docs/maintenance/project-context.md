@@ -172,7 +172,7 @@ DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡�
 
 ### 设备预析构（2026-10-20 用户定）
 
-Handle 上传（2026-11-03）：Device 直接实现 onData 虚函数，不再通过 makeDispatch 构造上传闭包。Handle 内部为连接循环构造的 Sink 仍承担字节裁决，不与对外上传混淆。等待器完成回调、取消铃和异步投递各自保留原有生命周期职责。
+Handle 上传（2026-11-03）：Device 直接实现 onData 虚函数，不再通过 makeDispatch 构造上传闭包。Handle 内部为连接循环构造的 std::function 回调 仍承担字节裁决，不与对外上传混淆。等待器完成回调、取消铃和异步投递各自保留原有生命周期职责。
 
 本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
 

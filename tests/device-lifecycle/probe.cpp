@@ -99,7 +99,8 @@ private:
         if (params.state->delayOpen) acquire(params.state->allowOpen);
         return std::make_shared<ProbeConn>(params.state);
     }
-    bool connLoop(std::shared_ptr<ProbeConn> conn, Sink sink) override
+    bool connLoop(std::shared_ptr<ProbeConn> conn,
+        std::function<void(std::shared_ptr<ProbeConn>, const QByteArray &, RxTime)> sink) override
     {
         const auto state = conn->state;
         state->loopEntered.release(); // 实际 Handle 已发布连接并发出 true；不要求 GUI 泵事件。
@@ -184,7 +185,8 @@ private:
         opened_.push_back(params);
         return std::make_shared<PcapParams>(params);
     }
-    bool connLoop(std::shared_ptr<PcapParams>, Sink) override
+    bool connLoop(std::shared_ptr<PcapParams>,
+        std::function<void(std::shared_ptr<PcapParams>, const QByteArray &, RxTime)>) override
     {
         loop_.acquire();
         return clean_.exchange(true);
