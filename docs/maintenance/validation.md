@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：下发数据保留隐式共享（用户定）
+
+- 删除 Pcap pending.detach()，主线程下发交入可按 QByteArray 值语义保活的数据；worker 借用字节在异步投递前取得所有权，Reject 的 r.detach() 保留。替代前一轮 pending 接受临时借用视图的契约，不改重连、关闭或裁决逻辑。
+- 固定本地 HandleCore f8d030f8d99be26ff21142649492b0ee7aa21403，保留相邻源码覆盖。库 Windows 全模块 Release、公开头编译与 CTest 9/9 通过，覆盖 pending 仍共享、源改写不影响补发及 worker 借用回复；主程序增量构建与八秒离屏冒烟通过，stderr 仅既有 FT_New_Face 提示。证据 build/build-pending-share.log、build/smoke-pending-share.{json,stdout.log,stderr.log}。冒烟仅终止自身探针，不代表自然退出测试。
+- 原 build/Release 可执行文件已更新，原启动入口不变；未测 Linux、ARM 或实物，未推送、不发 Release。
+
+
 ## 2026-11-03：ARP 学习与补发归所属线程（用户定）
 
 - PcapConn 直接存 deviceMAC/pending，删除 ArpState、原子共享指针和 CAS；创建时初始化 MAC 种子，发布后两字段仅所属线程访问。worker 解析 ARP 回应后捕获原连接/MAC 排队，所属线程更新 MAC 并取空 pending 补发。未知 MAC 仅留最新报文，detach 保证借用字节有效。
