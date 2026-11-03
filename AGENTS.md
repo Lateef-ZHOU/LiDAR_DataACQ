@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：网口官邸连接区仅保留网卡选择和连接/断开，删除固定 IP/端口说明；PcapForm::connectionParameters() 仅交网卡信息，删除无调用方的 IPv4::toString。型号构参、校验、ARP、收发与关闭不变。固定本地库提交并继续源码覆盖，未推送。
+
 2026-11-03 用户定：SerialPort 删除四个无调用方的档位表、optionTexts 和 toString(BaudRate)，保留 Bridge 使用的数据位/停止位/校验转换、端口枚举及连接参数。固定本地 HandleCore 1b5d138，继续源码覆盖；Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。
 
 2026-11-03 用户定：视强和激光器串口页删除线路规格文本及后端组装接口，只保留端口选择和连接/断开；型号固定通信参数、UDP 页面和 Bridge 规格枚举不变。固定本地 SqafDevice ac84442、RayshiningDevice a63cd36，继续源码覆盖；Windows 增量构建、两页面 qmllint 与八秒冒烟通过，未推送。

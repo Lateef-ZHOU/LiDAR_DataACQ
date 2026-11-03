@@ -2250,7 +2250,7 @@ void pcapParametersAndSnapshots()
     CallbackHandle<PcapHandle> parser([](const QByteArray &, RxTime) {});
     QStringList logs;
     QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
-    const auto defaults = PcapForm::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
+    const auto defaults = PcapForm::connectionParameters();
     const auto names = defaults["networkInterfaceOptions"].toStringList();
     const auto parse = [&](int index, QString host, int hp, QString device, int dp, std::optional<QString> mac) {
         return PcapForm::parseParameters(parser, index, host, hp, device, dp, mac, std::chrono::milliseconds(100), 4 << 20);

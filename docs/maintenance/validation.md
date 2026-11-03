@@ -1607,3 +1607,11 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 - DAQDevice.PreDestruction 首句 stopWorker，再 cancelTest、接续父层；Device.PreDestruction 首句 stopReceiving，再 teardown、接续父层。末端为保护派生状态而提前关闭线程的调用保持，幂等关闭不能成为本层省略自身职责的理由。只有这两个清理入口与说明调整，没有新增状态位或第二条停止链。
 - 主程序 Release /W4 增量重编通过且零警告（release-build.log）；71 个生产头 /W3 单独检查零诊断（headers.log）。CMake 参数 qmllint 零警告/错误，三个既有 unused-imports Info 保持。8 秒离屏存活，stderr SHA256 与基线同为 `47CA71BDBC5056D7D61BE11AA91AAC9B851A282C28F9A92EB2CA210FE1036865`。
 - device-lifecycle /W4 /WX 重编通过；device_lifecycle **18.40 秒**、task_sequences **55.56 秒**通过，覆盖回调/worker 退出早于状态清理，以及重复关闭后的取消、解锁和清理只发生一次，原有重试、迟到消息、完成帧消费与三种任务顺序回归通过。本轮未重跑 3D 在线探针，未连接实卡。
+
+## 2026-11-03 网口连接显示精简
+
+2026-11-03 用户定：网口官邸连接区仅保留网卡选择和连接/断开，删除固定 IP/端口说明；PcapForm::connectionParameters() 仅交网卡信息，删除无调用方的 IPv4::toString。型号构参、校验、ARP、收发与关闭不变。
+
+覆盖铭辰、国实、国耀两规格、CDL5 三规格和激光器 UDP 页。Windows 主程序增量构建成功，五官邸 qmllint 目标成功（21 条原有 QObject displayName/subtitle/logSource 类型提示；激光器无此提示）。八秒离屏冒烟存活，无新增 stderr，仅原有 FT_New_Face 字体提示；HandleCore CTest 9/9，12.58 秒。日志：build/build-network-ui.log、build/smoke-network-ui.json；库 build-virtual-all/build-network-ui.log、test-network-ui.log。生命周期测试调用已适配无参工厂，本轮未重跑该完整测试或旧工作台原型。未测 Linux、硬件连接，未推送。
+
+本地固定提交：HandleCore 906b665, TaskCore ad721fa, McztDevice 21f52e8, HfnlDevice a6b43c4, LidarQDevice 2c616a3, cdl5Device aac718b, RayshiningDevice 1f22aec。
