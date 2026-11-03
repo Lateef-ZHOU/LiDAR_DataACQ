@@ -59,16 +59,16 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。应用装配10 kHz/Profile 7的240×240三通道官邸；库另提供4 kHz/Profile 9的500×128和5 kHz/Profile 8的450×128独立类型。2026-11-03 板卡已刷入10 kHz逻辑，活动寄存器和实际帧头验证与该页面匹配；历史4/5 kHz规格仍有效，但本运行包未装配相应页面。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。各 ADC 独立显示非均匀风速/CNR 和风廓线，以每帧实际斜距绘图。零风速频率由 cdl5-wind.ini 逐通道提供，缺失时仍能显示 CNR。
 
-共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 核心以静态目标唯一提供 ResourcePhase 元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
+共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 在 HandleBase.h 定义 ResourcePhase，并以静态目标唯一生成其元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 
 ## 公共库固定版本
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `f8d030f8d99be26ff21142649492b0ee7aa21403` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `753f884cd2644ac423e1feb4004bdcb14b233ad9` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `7351b500b7954eaf6f800c5a3096c171c3af7509` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `19faa99f7db47f25b568c7e1ed4e1c49c24e2fc9` |
-| [UICore](https://github.com/Lateef-ZHOU/UICore) | `728aaa00e9358437db9d439d6f9cbfe405aee450` |
+| [UICore](https://github.com/Lateef-ZHOU/UICore) | `17ec443437bf4f3b4f5ac4df8bde2ec6707e7e66` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `91b9b6dd37bf943217725318d98c245e3bb08aa5` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `49c33b251af6b487f63d81f63bb61ce01f11116c` |
 
@@ -101,3 +101,5 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分区；三个计划与独立协程仍各归其官邸。SimCard 的两套入口共用字段和图窗；WindFieldSource 按实际类型暴露只读属性，仍由具体设备按值持有。旧 sim-ui 和 Docker 交付包保留原版，不再作为后续仿真功能的同步分支。
 
 2026-10-31 地址对照后发布：激光器与 CDL5 已恢复 GitHub HTTPS 固定提交；激光器端点同为 Windows 192.168.100.200 ↔ 板端 192.168.100.100（55100），不要求给系统网卡配置这些地址。主程序不新增临时长度日志或改变接收逻辑。
+
+2026-11-03 本地整理：ResourcePhase 合入 HandleBase.h，UICore 的 QML 登记同步适配；上述 HandleCore/UICore 固定提交尚未推送，当前构建分别以 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 和 FETCHCONTENT_SOURCE_DIR_LIDAR_UICORE 指向相邻源码。发布时须先推送两库再清除覆盖验证远端。

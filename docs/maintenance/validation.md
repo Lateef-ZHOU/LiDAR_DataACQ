@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：资源枚举合入 Handle 基类头（用户定）
+
+- HandleCore 把 ResourcePhase 及 Q_NAMESPACE/Q_ENUM_NS/元类型登记移到 HandleBase.h 的模板外，删除独立头及 CMake/单头验证旧引用。静态 Core 目标仍唯一生成元对象，枚举名称、四个值和阶段行为不变；UICore 登记头改为包含 HandleBase.h，QML 状态接线不变。
+- 固定本地 HandleCore 753f884cd2644ac423e1feb4004bdcb14b233ad9 与 UICore 17ec443437bf4f3b4f5ac4df8bde2ec6707e7e66；两者通过相邻源码覆盖接入，未推送。HandleCore Windows 全模块 Release、公开头编译及 CTest 9/9 通过；UICore Windows Release 和 CTest 3/3 通过，验证 QML 枚举及状态回读。库证据分别为 build-virtual-all/{build,test}-phase-header.log 与 build-phase-header/{configure,build,test}.log。
+- 主程序最终配置及增量 Release 构建通过，无 C++ 编译诊断；八秒离屏存活通过，stderr 仅既有 FT_New_Face 提示。证据 build/configure-phase-header-final.log、build/build-phase-header-final.log、build/smoke-phase-header.{json,stdout.log,stderr.log}。首轮构建期间修改固定号触发并行重新配置，已停止该次构建并按先配置、后构建顺序重跑；最终结果来自重跑。冒烟只终止自身探针，不代表自然退出测试。
+- 原 build/Release 可执行文件已更新，启动入口不变。未测 Linux、ARM 或硬件，不发 Release。
+
+
 ## 2026-11-03：下发数据保留隐式共享（用户定）
 
 - 删除 Pcap pending.detach()，主线程下发交入可按 QByteArray 值语义保活的数据；worker 借用字节在异步投递前取得所有权，Reject 的 r.detach() 保留。替代前一轮 pending 接受临时借用视图的契约，不改重连、关闭或裁决逻辑。
