@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 图窗整理（用户定）：CDL5 九张图在同一级按 ADC0/1/2 平铺，不再嵌套；所有采集卡统一使用功率谱、径向风、风廓线，有通道则用“通道·图名”。CDL5 副标题缩为网口·UDP·10kHz，保留顶部等宽规则，现有屏幕内完整显示。原 build 以相邻 cdl5Device/HfnlDevice/LidarQDevice/SimCardDevice 源码覆盖接入，远端固定版本未变；Windows 构建、四模块 QML 检查及 D3D11 八秒装配通过，原启动入口已更新。仅本地提交，未推送/发 Release；具体版本与证据见 modules/README 和维护操作。
+
 2026-11-03 FPGA 已更新：用户授权备份并替换 BOOT.BIN 的 PL 分区、正常重启；现场活动逻辑现为 10 kHz/Profile7/240×240/三ADC，匹配现有 Cdl5TenKModule。实际寄存器与一次 1 秒真实采集完整帧均已验证，DMA 驱动及两桥接服务自动恢复。内核、其他启动分区、系统库、root镜像和eMMC不变；旧 BOOT.BIN 在 SD 与本机双份备份。详情见维护操作及 cdl5Device/VALIDATION；下方“当前仍5k”为本次更新之前的历史阶段。
 
 2026-11-03 用户定：CDL5 仓库提供 FourK/FiveK/TenK 三个独立官邸，共用UDP接收、三路处理及DAQ族链；主程序固定远端 00bee6b26bdd9aa5531dc8271e67e194d0e6c3cc，装配 Cdl5TenKModule（10 kHz、240×240、3ADC），为用户后续刷入Profile7准备。4/5k规格保留在库内，当前板卡仍为5k，未刷入10k前不匹配新版页面；不改FPGA、内核或代理驱动。Windows构建、QML检查、D3D11装配和原程序启动验证通过，原build/run_LiDAR_DataACQ.cmd保持。BridgeCore/root镜像升级由相邻仓库记录；本轮推送master，不发新Release。

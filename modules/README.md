@@ -1,5 +1,18 @@
 # 模块与官邸
 
+## 本机图窗整理（2026-11-03）
+
+原 build 暂用以下相邻源码覆盖，正式远端版本表及 CMake 固定 SHA 保持不变；本轮未推送。通过 Windows Release、四模块 qmllint 和生产 Workbench 的八秒 D3D11 装配，详情见维护操作。
+
+| 仓库 | 本地提交 | build 的源码覆盖变量 |
+|---|---|---|
+| cdl5Device | `71b0ec552c7f62f5adaaa60c43e9ba697924a90e` | `FETCHCONTENT_SOURCE_DIR_LIDAR_CDL5DEVICE` |
+| HfnlDevice | `c6f64dd17cbef9222aead17551fa07cbf6337526` | `FETCHCONTENT_SOURCE_DIR_LIDAR_HFNLDEVICE` |
+| LidarQDevice | `89fdb14007c9c9a01f48350045275114dd676169` | `FETCHCONTENT_SOURCE_DIR_LIDAR_LIDARQDEVICE` |
+| SimCardDevice | `c7ab92b73ac7ef67758a89adb26fa5dc30bb7576` | `FETCHCONTENT_SOURCE_DIR_LIDAR_SIMCARDDEVICE` |
+
+覆盖路径为 `C:/Users/lateef_zhou/GithubRepo/<仓库名>`。CDL5 三规格平铺九图、精简副标题；各采集卡统一图名。后续发布时先推送这四库，再更新固定版本、清除覆盖并验证远端拉取；当前不声称全新克隆已包含本轮界面。
+
 2026-10-26 用户定：公共库与九个官邸均为独立公开仓库，采用 MIT（2026 周涛 / ZHOU TAO）。应用只保存装配和集成验证，FetchContent 固定完整提交，不保留外部源码副本或转发头。
 
 2026-10-28 用户定：新增镭晟激光器官邸；2026-10-29 用户确认公开发布并沿用 MIT 与 2026 周涛（ZHOU TAO）署名。2026-10-31 增加 CDL5 采集卡，当前显示铭辰、国实、CDL5 和激光器，三个任务保持。其他库仍在，只取消页面实例化。同日用户授权 BridgeCore/cdl5Device 公开发布，保留现有许可标记、整体许可后续整理，不自动沿用上述 MIT 范围。

@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：采集卡图名统一、CDL5 九图平铺
+
+- CDL5 三规格取消内层通道 TabPane，主区直接接入九个常驻 Page，依次 ADC0/1/2 的功率谱、径向风、风廓线。国实的 HOM/CDL 也用“通道·图名”；国耀两规格与虚拟卡使用三种无通道图名，虚拟卡的额外风场真值页保留。径向风页仍有风速/CNR，两类风廓线数据接口与所有采集链路不变。
+- CDL5 副标题改为网口·UDP·对应频率；当前装配显示10kHz。顶部标签继续按最大自然宽度等宽，无需更改 UICore。截图确认完整标签及侧栏均在本机单屏宽度内，九图只有一排标签。
+- 原 build 通过 FETCHCONTENT_SOURCE_DIR_LIDAR_CDL5DEVICE/HFNLDEVICE/LIDARQDEVICE/SIMCARDDEVICE 使用相邻本地源码，正式远端 SHA 不变。Qt6.11.2/MSVC Release 主程序和 laser_assembly 增量构建通过，无 C++ 编译警告；按 CMake 生成的响应文件检查四个模块的 qmllint，均退出0，只保留虚拟卡既有 unused-import Info。配置中的可选 QtTaskTree/private API/Vulkan 提示未变。
+- laser_assembly 使用生产 Workbench 与 Direct3D11，验证四设备三任务、两 DAQ 登记、唯一后端、九页面及三通道非均匀数据接线/历史；合成谱运行8秒自然退出0，stderr为空。截图 build/flat-charts.png 已目视检查。未连接实卡；未运行 Linux 或另行重复独立模块全套测试。
+- 证据：build/configure-flat-charts.log、build/build-flat-charts.log、build/lint-flat-charts.log、build/assembly-flat-charts.stdout.log / stderr.log。原 build/Release/LiDAR_DataACQ.exe 已更新，build/run_LiDAR_DataACQ.cmd 路径不变。仅本地提交，未推送/发 Release，未修改板端、eMMC、simonly应用固定版本及现有交付包。
+
 ## 2026-11-03：板卡 10 kHz 逻辑重启验证
 
 已按用户要求双份备份旧 BOOT.BIN，仅更新其中 PL 分区及名称，保留其余启动组件。板卡重启后寄存器 Geometry=0x7600f0f0、Period=25000，确认 Profile7/10 kHz/三路240×240；DMA 驱动、采集桥接、激光器桥接自动恢复。Windows 经原物理网卡下发一次1秒采集，真实返回1843232字节完整帧，三ADC各57600点，小端FP32解码全部有限、非负；采后硬件空闲。现有Cdl5TenKModule与活动逻辑已匹配，无需再次改应用依赖或构建。

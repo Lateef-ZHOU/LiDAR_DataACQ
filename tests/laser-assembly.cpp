@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(devices.at(2)));
     if (!cdl5 || cdl5->parent() != devices.at(2) || cards.at(1) != cdl5 || cdl5->device().isOpen()) return 9;
-    if (QQmlListReference(devices.at(2), "mainPages").count() != 3) return 10;
+    if (QQmlListReference(devices.at(2), "mainPages").count() != 9) return 10;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards");
         if (registered.count() != 2 || registered.at(0) != cards.at(0) || registered.at(1) != cdl5) return 11;
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
     QTimer::singleShot(8000, &app, [&] {
         if (argc > 1 && !window->grabWindow().save(QString::fromLocal8Bit(argv[1]))) { app.exit(7); return; }
         if (laser->isOpen() || cdl5->device().isOpen()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, both DAQ families registered in every task, unique backends, 3 ADC charts, nonuniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices, 3 tasks, both DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();
