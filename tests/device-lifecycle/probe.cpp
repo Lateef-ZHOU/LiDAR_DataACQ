@@ -211,7 +211,7 @@ public:
     QList<QByteArray> buildStop() const override { return stopCommands_; }
     int timeoutMs() const override { return 0; }
 private:
-    void onFeed(const QByteArray &, RxTime) override {}
+    void onFeed(const std::optional<QByteArray> &, RxTime) override {}
     const QList<QByteArray> stopCommands_;
 };
 
@@ -780,10 +780,10 @@ public:
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
     int timeoutMs() const override { return timeout_; }
 private:
-    void onFeed(const QByteArray &raw, RxTime at) override
+    void onFeed(const std::optional<QByteArray> &item, RxTime at) override
     {
         if (gate_) { gate_->entered.release(); acquire(gate_->proceed); }
-        buf_ = raw;
+        buf_ = *item;
         frameTime_ = at;
     }
     const int timeout_;

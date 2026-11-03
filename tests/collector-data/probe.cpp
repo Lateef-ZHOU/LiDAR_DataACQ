@@ -25,7 +25,7 @@ struct DAQContextConstructionProbe : DAQCollector
     QList<QByteArray> buildStart() const override { return {}; }
     int timeoutMs() const override { return NoWatchdogMs; }
 private:
-    void onFeed(const QByteArray &, RxTime) override {}
+    void onFeed(const std::optional<QByteArray> &, RxTime) override {}
 };
 static_assert(!std::is_abstract_v<DAQContextConstructionProbe> && std::is_destructible_v<DAQContextConstructionProbe>);
 static_assert(!std::is_default_constructible_v<DAQContextConstructionProbe>);

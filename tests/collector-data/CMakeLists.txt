@@ -24,8 +24,15 @@ foreach(probe IN ITEMS collector_data_probe collector_feed_benchmark)
     target_compile_options(${probe} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
     target_link_libraries(${probe} PRIVATE Lidar::TaskCore Qt6::Core Lidar::SimCard Lidar::SimGimbal Lidar::Serial)
 endforeach()
+add_executable(cdl5_collector_probe "${lidar_cdl5device_SOURCE_DIR}/tests/collector.cpp")
+target_include_directories(cdl5_collector_probe PRIVATE "${lidar_cdl5device_SOURCE_DIR}/include")
+target_compile_definitions(cdl5_collector_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
+target_compile_options(cdl5_collector_probe PRIVATE /W4 /WX /utf-8 /external:W0)
+target_link_libraries(cdl5_collector_probe PRIVATE Lidar::TaskCore Qt6::Core)
+
 enable_testing()
 add_test(NAME collector_data COMMAND collector_data_probe)
 add_test(NAME gmb_collector_dwell COMMAND collector_data_probe --gmb-dwell)
-set_tests_properties(collector_data gmb_collector_dwell PROPERTIES TIMEOUT 30
+add_test(NAME cdl5_collector COMMAND cdl5_collector_probe)
+set_tests_properties(collector_data gmb_collector_dwell cdl5_collector PROPERTIES TIMEOUT 30
     ENVIRONMENT "PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;$ENV{PATH}")

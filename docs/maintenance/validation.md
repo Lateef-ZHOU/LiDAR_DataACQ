@@ -1726,3 +1726,15 @@ Windows Qt 6.11.2 / MSVC 主程序增量构建通过，既有 Qt C4702 12 条。
 Handle 新增 send(QList<QByteArray>) 重载，逐条调用单包 send，首败短路、空列表成功且零发送；Device 删除 rawSend，验锁发送、启动、重试和撤单直接调用 HandleT::send。发送线程、启动返回值、重连、关闭和消费链不变。
 
 Windows/MSVC/Qt 6.11.2：HandleCore 独立增量构建、公开头及 CTest 6/6（4.87 秒），新增列表顺序、空表、TX 拒绝和传输失败短路验证；DeviceCore 独立构建、公开头及 CTest 1/1 通过。主程序增量构建和八秒离屏冒烟通过，保留 Qt C4702 12 条和既有 FT_New_Face 提示，无新增 stderr。证据：HandleCore/build-virtual-all/send-list-build.log、DeviceCore/build-identity/send-list-build.log 及各自 Testing/Temporary/LastTest.log；主程序 build/build-handle-send-list.log、build/smoke-handle-send-list.json。原启动入口已更新，固定本地依赖并用相邻源码覆盖；未重跑完整生命周期、Linux/硬件，未推送。
+
+## 2026-11-04：optional 进料下沉到消费端（用户定）
+
+- Device::onData 不再解引用 onStream 的 optional；Collector::feed 统一判空，非空 optional 继续以 const 引用交给 onFeed。GMB、国实、国耀、虚拟卡和 CDL5 在实际消费处取值，未增加兼容重载、状态或锁。
+- run_ 已是 std::atomic<std::shared_ptr<const State>>，teardown 的 exchange({}) 原子摘槽；不改 CAS、消费、重试及取消路径。
+- DeviceCore build-identity：Release 构建、公开头独立编译及 CTest 1/1 通过。新增不可复制载荷测试，检查 optional 引用身份、到料时间、空输入不消费、完成冻结。
+- TaskCore build-device-aliases：Release 构建、公开头编译及 CTest 2/2 通过。
+- 主程序 build/collector-sim-move：构建通过，Collector 数据、GMB 驻留、CDL5 三规格验证 3/3 通过（4.28 秒）。新 CDL5 目标复用官邸原有测试源，不另写一份解析测试。
+- 主程序 build/virtual-lifecycle：device_lifecycle_probe 构建通过；start_replacement 专项 1/1 通过（1.95 秒），覆盖在线替换、旧完成消息、取消和重试竞争。未把未执行的其他生命周期项目算入结果。
+- Windows 主程序 Release 增量构建通过；仍为 Qt 头内既有 12 条 C4702。8 秒离屏冒烟存活，stderr 仅既有 FT_New_Face failed with index 0 : 2，无新增消息；探针结束由测试脚本终止，不代表正常退出测试。
+- 日志：build/build-collector-optional.log、collector-optional-tests-build.log、lifecycle-collector-optional.log、smoke-collector-optional.json；原 build/run_LiDAR_DataACQ.cmd 仍指向同一 Release 可执行文件。
+- 六个依赖库固定到本地提交，采用本地源码覆盖构建；没有推送、远端拉取验证、硬件操作或新 Release。
