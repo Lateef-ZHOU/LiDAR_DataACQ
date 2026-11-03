@@ -91,7 +91,7 @@ inline void mainThreadSampling()
         ++queries; queriedBegin = begin; queriedEnd = end;
         return samplingInput(begin);
     };
-    require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling handle did not open");
+    require(handle.open(params) && spinUntil([&] { return handle.isOpen(); }), "sampling handle did not open");
     QSignalSpy requests(&handle, &LidarSimCardHandle::logMessage);
     const auto commandAt = std::chrono::system_clock::now();
     require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 1})), "timer start failed");
@@ -111,15 +111,15 @@ inline void mainThreadSampling()
             && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 3})), "replacement failed");
     require(spinUntil([&] { return frames == 2; }) && receivedId == 4 && queries == 2,
             "old stop canceled the replacement or old timer survived");
-    handle.stop();
+    handle.close();
     params.capture = [&](RxTime, RxTime) { ++queries; return std::optional<SimSamplingInput>{}; };
-    require(handle.start(params) && spinUntil([&] { return handle.isOpen(); }), "sampling reconnect failed");
+    require(handle.open(params) && spinUntil([&] { return handle.isOpen(); }), "sampling reconnect failed");
     const int logsBefore = requests.size();
     require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 5})), "empty sampling start failed");
     require(spinUntil([&] { return queries == 3; }), "empty sampling not called");
     require(frames == 2 && requests.size() == logsBefore, "missing input uploaded data or logged a sampling error");
     require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 6})), "pending-stop start failed");
-    handle.stop();
+    handle.close();
     QThread::msleep(1050); QCoreApplication::processEvents();
     require(queries == 3, "stopped handle retained GUI timer");
     qInfo("PASS: GUI timer/query, fixed delayed window, worker-only delivery, cancel/replacement, silent empty input and disconnect");
@@ -146,7 +146,7 @@ inline void samplingShutdownAndStaleFrame()
         input.scenes.front().settings.detector.cols = SimCardConfig::geometry.col;
         return input;
     };
-    require(handle->start(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
+    require(handle->open(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
     require(handle->send(active->buildStart().first()), "shutdown acquisition did not start");
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。

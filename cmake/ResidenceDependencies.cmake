@@ -2,16 +2,16 @@ include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
-    GIT_TAG 2d7b836b232b7102ff42572bd67358dd5111a683
+    GIT_TAG 80dd076b177fa8eb7a25417e073092978ee522e4
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG c07b023ee2f1c6ab5c50a7f911df6e1ead20ba50
+    GIT_TAG d5e9431a162de581dcd1021b1c9f8789fc2deb49
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
-    GIT_TAG 5a8bbd2edadb78f2fcf2048835159be3d171e877
+    GIT_TAG 0b8ed1cf62519b1e590339ed758e871e120ebe65
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
@@ -21,7 +21,7 @@ FetchContent_Declare(lidar_mcztdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SimGimbalDevice.git
-    GIT_TAG f332e4d22566d9f5ad0c2c1a1570a82c6d885a05
+    GIT_TAG 374aa615b56f539acc8657585ea50ef678bf1a24
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimGimbalDevice")
 FetchContent_Declare(lidar_hfnldevice
@@ -36,7 +36,7 @@ FetchContent_Declare(lidar_lidarqdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/LidarQDevice")
 FetchContent_Declare(lidar_simcarddevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SimCardDevice.git
-    GIT_TAG 5afdb5f433349e769ea0fff347c4c150b629b324
+    GIT_TAG 5ade69bcd9febd042120b9df6bb0787552aef088
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimCardDevice")
 FetchContent_Declare(lidar_fixedtask

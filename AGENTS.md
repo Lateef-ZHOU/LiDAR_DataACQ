@@ -1,3 +1,5 @@
+2026-11-04 用户定：Handle 连接入口改为 open/close，Device 删除同名薄转发，isOpen 契约及 setOnConsume 保留；采集 start/stop 不改。同步相关官邸、Bridge 和测试调用，本地固定依赖、增量构建及冒烟通过，未推送。详见维护操作。
+
 2026-11-04 用户定：设备身份改为 DeviceBase 构造传入的 public const displayName/subtitle；占用查询统一 optional<QString> holder()，删除 isLocked。Qt 边界无效 QVariant 表示空闲，空名称仍表示占用；界面不新增缓存。验证见维护操作。
 
 # LiDAR_DataACQ：维护入口

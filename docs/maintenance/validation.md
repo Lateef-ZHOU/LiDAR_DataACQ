@@ -1698,3 +1698,12 @@ Windows/MSVC/Qt 6.11.2：HandleCore 增量 Release 构建及 CTest 6/6（4.86 �
 固定本地版本：HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020；保留相邻源码覆盖，不声称远端可拉取这些未推送提交。证据：HandleCore/build-virtual-all/{build,test}-serial-cleanup.log；本仓 build/build-serial-cleanup.log、build/smoke-serial-cleanup.{json,stderr.log,stdout.log}。本轮不推送、不发 Release。
 
 固定依赖更新后，原 build 自动重新配置及增量构建再次通过（build/build-serial-cleanup-pin.log）；保留既有可选 Qt/Vulkan 配置提示。
+
+
+## 2026-11-04：Handle 连接入口统一（用户定）
+
+- Handle.start(params)/stop() 改为 open(params)/close()，线程内部仍调用 QThread::start；该线程入口收为 private，避免改名后意外暴露无参数启动。Device 与 LaserDeviceT 删除连接薄转发，isOpen 契约、setOnConsume 安装/清空及采集 start/stop 保留。重连、通知、取消和关闭顺序不变。
+- Windows Qt 6.11.2 / MSVC：HandleCore 独立构建、公开头与 CTest 6/6；DeviceCore 独立构建、公开头与 CTest 1/1；SimGimbal Handle 2/2、SimCard Handle 1/1 通过。
+- 主程序原 build 增量 Release 成功，build/build-handle-open-close.log；保留既有 Qt 头内 C4702 共 12 条。八秒 offscreen 冒烟通过，build/smoke-handle-open-close.json，只有既有 FT_New_Face 字体提示，无新增诊断。原 build/run_LiDAR_DataACQ.cmd 对应新可执行文件。
+- 本轮未重跑全部生命周期/型号测试；Bridge 与 DMA 测试仅同步调用名，未执行 Linux/ARM 或硬件验证。未更新板卡、旧 sim-ui、simonly、Docker 或 Release。
+- 依赖固定版本见 modules/README；均为本地提交，使用相邻源码覆盖，不声称远端拉取通过。本轮不推送。

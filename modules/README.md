@@ -40,17 +40,17 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `5a8bbd2edadb78f2fcf2048835159be3d171e877` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `0b8ed1cf62519b1e590339ed758e871e120ebe65` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `259bfb26b536d116283d81eea428165668e09489` |
-| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `f332e4d22566d9f5ad0c2c1a1570a82c6d885a05` |
+| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `374aa615b56f539acc8657585ea50ef678bf1a24` |
 | [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `eb1532754481b38d3f01e6bac7e761209131d5ac` |
 | [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `4d1f1eee2eb5e515c62959e6ef4258174af5375f` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `5afdb5f433349e769ea0fff347c4c150b629b324` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `5ade69bcd9febd042120b9df6bb0787552aef088` |
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `69f1c50cf8f3ed21741cf28aee3d42051b87d1a8` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `f8121d81ac131b9827de1e00f5380bf9d7daa787` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `0ae7d0c6f35b31589e1a4132d62247b514cfebd7` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c07b023ee2f1c6ab5c50a7f911df6e1ead20ba50` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `2d7b836b232b7102ff42572bd67358dd5111a683` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `d5e9431a162de581dcd1021b1c9f8789fc2deb49` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `80dd076b177fa8eb7a25417e073092978ee522e4` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -73,9 +73,9 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `5afbfc6b2ee5b9c8a4e1138e8c2ab7a2d02b0e56` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `9d74a19b91494354b3709bed04603a61ed3408bd` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `f7406c093fe7b2349af008ebdf48bc8eac20428b` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `c1b2b7f88f0c56b8c2e744c122c2dcfc4a91f5c0` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `c5cd5088569675e0508015820f642e32efff0e1c` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `eb5c41cf6261df659bfd012acdc1481e22168abf` |
@@ -131,3 +131,5 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 2026-11-04 releaseLock 整理：固定本地 DeviceCore db204cd073f6f783ce00ff8ca329d81f310bfea2，删除重复空槽判断，未推送。
 
 2026-11-04：固定本地 DeviceCore f7406c093fe7b2349af008ebdf48bc8eac20428b，删除 HandleType / FeedType；CollectorType 因 MSVC 编译兼容问题按用户裁定暂留，不增加类型提取或调整协变接口。相邻源码覆盖验证，未推送。
+
+2026-11-04：Handle 连接入口统一为 open/close；上表更新到本轮本地提交，主程序继续相邻源码覆盖验证。Device.isOpen 和 setOnConsume 保留，采集 start/stop 不变；未推送，不更新 Release 或板卡。

@@ -170,7 +170,7 @@ class PcapSnapshotHandle final : public Handle<PcapParams, PcapParams>
     Q_OBJECT
 public:
     PcapSnapshotHandle() = default;
-    ~PcapSnapshotHandle() override { stop(); }
+    ~PcapSnapshotHandle() override { close(); }
     void loseConnection() { clean_.store(false); loop_.release(); }
     int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
     PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
@@ -430,22 +430,22 @@ void handleShutdown()
         ++state->callbacks;
         --state->active;
     });
-    handle.stop();
+    handle.close();
     for (int i = 0; i < 3; ++i)
     {
         state = std::make_shared<ProbeState>();
-        require(handle.start({state}), "standalone Handle start failed");
+        require(handle.open({state}), "standalone Handle start failed");
         acquire(state->entered);
         std::jthread release([current = state] {
             acquire(current->breaking);
             require(current->active == 1, "Handle stop did not interrupt active callback");
             current->allowCallback.release();
         });
-        handle.stop();
+        handle.close();
         release.join();
         require(!handle.isRunning() && !handle.isOpen() && state->active == 0 && state->callbacks == 1,
                 "Handle stop returned before callback and connection exited");
-        handle.stop();
+        handle.close();
     }
 }
 
@@ -2281,18 +2281,18 @@ void pcapParametersAndSnapshots()
     PcapSnapshotHandle handle;
     auto draft = *card;
     const auto original = draft;
-    require(handle.start(draft) && spinUntil([&] { return handle.isOpen(); }), "snapshot connection failed");
+    require(handle.open(draft) && spinUntil([&] { return handle.isOpen(); }), "snapshot connection failed");
     draft.hostPort = 12345;
     draft.deviceIPv4 = gimbal->deviceIPv4;
-    require(handle.snapshot(0) == original && !handle.start(original), "draft edit or duplicate start changed live connection");
+    require(handle.snapshot(0) == original && !handle.open(original), "draft edit or duplicate start changed live connection");
     handle.loseConnection();
     require(spinUntil([&] { return !handle.isOpen(); }), "did not enter reconnect gap");
-    require(!handle.start(draft), "reconnect gap accepted a replacement seed");
+    require(!handle.open(draft), "reconnect gap accepted a replacement seed");
     require(spinUntil([&] { return handle.opens() == 2 && handle.isOpen(); }), "automatic reconnect failed");
     require(handle.snapshot(1) == original, "automatic reconnect used edited draft");
-    require(handle.start(draft) && spinUntil([&] { return handle.opens() == 3 && handle.isOpen(); }), "explicit changed connection failed");
+    require(handle.open(draft) && spinUntil([&] { return handle.opens() == 3 && handle.isOpen(); }), "explicit changed connection failed");
     require(handle.snapshot(2) == draft, "explicit connection ignored current form");
-    handle.stop();
+    handle.close();
 }
 
 int main(int argc, char **argv)
@@ -2367,16 +2367,16 @@ int main(int argc, char **argv)
             }
         });
         ProbeHandle *source = nullptr;
-        CallbackHandle<ProbeHandle> handle([&](const QByteArray &, RxTime) { source->stop(); });
+        CallbackHandle<ProbeHandle> handle([&](const QByteArray &, RxTime) { source->close(); });
         source = &handle;
         if (app.arguments().contains("--reject-foreign-stop"))
         {
-            std::jthread other([&] { handle.stop(); });
+            std::jthread other([&] { handle.close(); });
             other.join();
         }
         else
         {
-            require(handle.start({std::make_shared<ProbeState>()}), "self-stop probe start failed");
+            require(handle.open({std::make_shared<ProbeState>()}), "self-stop probe start failed");
             require(handle.wait(5000), "self-stop probe timed out");
         }
         qFatal("invalid stop unexpectedly returned");
