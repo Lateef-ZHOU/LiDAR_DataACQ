@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-04：简化 tryLock 判断（用户定）
+
+- DeviceCore 删除 canEngage 之后冗余的 !lock 判断，统一由 lock_ == lock 覆盖同一令牌及双方为空；缩短注释并纠正 releaseLock 中的交叉引用。验锁顺序、实际加锁通知和释放逻辑不变。
+- DeviceCore 公开头及增量构建通过，既有 module_smoke 1/1 通过；未新增测试。主程序固定本地 DeviceCore 81ad5d8，Windows Release 增量构建及八秒离屏冒烟通过，原入口已更新。保留 CDL5 生成代码的 Qt C4702 编译警告；运行仅有既有 FT_New_Face 提示，无新增诊断。
+- 证据：DeviceCore build/build-trylock.log、build-identity/Testing/Temporary/LastTest.log；主程序 build/build-trylock.log、smoke-trylock.{ps1,json,stdout.log,stderr.log}。仅终止自己启动的冒烟进程，未做实物通信验证。
+- 相邻源码覆盖、固定本地提交，未推送、不发 Release；其他依赖库、simonly、板卡及交付包不动。
+
 ## 2026-11-04：设备身份常量与单一占用查询（用户定）
 
 - DeviceBase 构造传入 public const displayName/subtitle，删除虚 getter、Device 重复成员；激光器两种传输同样构造传入。Qt 用 MEMBER CONSTANT，不复制名称。任务自身名称接口保持。
