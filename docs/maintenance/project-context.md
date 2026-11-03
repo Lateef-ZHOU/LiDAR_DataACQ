@@ -427,4 +427,4 @@ DeviceBase 独持构造时传入的公开 const displayName/subtitle；具体 Co
 
 2026-11-04：tryLock 先检查 canEngage，随后 lock_ == lock 同时涵盖重复加同一锁与双方为空；不再另判 !lock。只有实际装入新锁才发 Acquired，未连接和异锁仍拒绝。
 
-2026-11-04：Device 删除 HandleType 与 FeedType，OnStream 直接使用 CollectorT::Feed。CollectorType 仍供 DAQ/GMB 族模板取型；移除后显式传 Collector 的方案触发当前 MSVC 对结构体模板参数与协变返回的编译错误，已最小复现，额外类型提取方案待用户选择。qmlHolder 保持，仅为具体 Core 的 Q_PROPERTY 将 optional<QString> 包装为 QVariant；顶部占用标签及铭辰/虚拟云台调速控件读取，无动态指针转换或额外状态。
+2026-11-04：Device 删除 HandleType 与 FeedType，OnStream 直接使用 CollectorT::Feed。CollectorType 仍供 DAQ/GMB 族模板取型；移除后显式传 Collector 的方案触发当前 MSVC 对结构体模板参数与协变返回的编译错误，已最小复现。用户确认暂留 CollectorType，避免扩大改动，不增加编译期类型提取或调整协变接口。qmlHolder 保持，仅为具体 Core 的 Q_PROPERTY 将 optional<QString> 包装为 QVariant；顶部占用标签及铭辰/虚拟云台调速控件读取，无动态指针转换或额外状态。

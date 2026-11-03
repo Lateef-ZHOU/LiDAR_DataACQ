@@ -130,4 +130,4 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 
 2026-11-04 releaseLock 整理：固定本地 DeviceCore db204cd073f6f783ce00ff8ca329d81f310bfea2，删除重复空槽判断，未推送。
 
-2026-11-04：固定本地 DeviceCore f7406c093fe7b2349af008ebdf48bc8eac20428b，删除 HandleType / FeedType；CollectorType 因 MSVC 编译兼容问题暂留。相邻源码覆盖验证，未推送。
+2026-11-04：固定本地 DeviceCore f7406c093fe7b2349af008ebdf48bc8eac20428b，删除 HandleType / FeedType；CollectorType 因 MSVC 编译兼容问题按用户裁定暂留，不增加类型提取或调整协变接口。相邻源码覆盖验证，未推送。

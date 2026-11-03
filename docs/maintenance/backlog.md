@@ -420,6 +420,6 @@ AcqSaver 将接收两个目录和两个开关，路径加设备层；半截文�
 新增搁置项写明日期、用户意图、已做/未做、待定问题；完成后保留一行证据即可，不附整段聊天。
 
 
-### 2026-11-04：Device 的 CollectorType 别名移除待决
+### 2026-11-04：Device 的 CollectorType 暂留（用户定，已结项）
 
-意图：按用户要求删除 Device 三个简单类型别名。HandleType、FeedType 已删除；CollectorType 是 DAQ/GMB 族模板当前的取型出口。改为显式 Collector 模板参数时，MSVC 对含结构体非类型模板参数的 Collector 与协变 device() 返回组合报 C2062；不依赖 Qt 的复现见主程序 build/covariance-probe.cpp。已恢复原族接口，未保留失败实现。待定：保留这个出口，或在用户确认后增加编译期类型提取；不为此增加运行状态或运行时转发。
+意图：按用户要求删除 Device 三个简单类型别名。HandleType、FeedType 已删除；CollectorType 是 DAQ/GMB 族模板当前的取型出口。改为显式 Collector 模板参数时，MSVC 对含结构体非类型模板参数的 Collector 与协变 device() 返回组合报 C2062；不依赖 Qt 的复现见主程序 build/covariance-probe.cpp。已恢复原族接口，未保留失败实现。用户确认：暂留 CollectorType，避免扩大改动；本项不再作为待决事项推进，不增加编译期类型提取，不调整 device() 协变接口。
