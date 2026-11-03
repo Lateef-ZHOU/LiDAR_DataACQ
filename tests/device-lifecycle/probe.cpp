@@ -951,8 +951,10 @@ void acquisitionStartAndSaveSnapshot()
     require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
-    require(!card.begin(card.collectorFor(1, {}), [&](auto) { called = true; }, {}) && !called,
-            "failed command without watchdog left an accepted request");
+    require(card.begin(card.collectorFor(1, {}), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
+            "failed command without watchdog rejected an admitted request");
+    card.device().stop({});
+    require(called, "failed send request was not retained for cancellation");
     state->sendSucceeds = true;
     card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")), "ProbeTest");
     require(!card.device().holder().has_value() && state->starts == 1, "non-local save URL started acquisition");
@@ -992,9 +994,10 @@ void acquisitionStartAndSaveSnapshot()
     }
     state->sendSucceeds = false;
     card.startTest(1, false, {}, "ProbeTest");
-    require(!card.device().holder().has_value(), "failed test retained lock");
-    const int afterFailure = statusChanges;
+    require(card.device().holder().has_value(), "failed send prematurely ended test");
     card.cancelTest();
+    require(!card.device().holder().has_value(), "canceling failed send retained lock");
+    const int afterFailure = statusChanges;
     card.cancelTest();
     require(statusChanges == afterFailure, "canceling a finished coroutine changed device state");
 }
@@ -1132,13 +1135,15 @@ void onlineReplacement()
     {
         require(core.start(proto(40), [](auto) {}, {}), "unlocked timed request failed");
         state->sendSucceeds = sendSucceeds;
-        require(core.start(proto(NoWatchdogMs), [](auto) {}, {}) == sendSucceeds, "untimed replacement result incorrect");
+        int canceled = 0;
+        require(core.start(proto(NoWatchdogMs), [&](auto frame) { require(!frame, "unexpected untimed frame"); ++canceled; }, {}), "untimed replacement rejected after admission");
         const int sent = state->starts;
         elapsed.restart();
         while (elapsed.elapsed() < 120) { QCoreApplication::processEvents(); QThread::msleep(1); }
-        require(state->starts == sent, "old watchdog retried untimed replacement");
+        require(state->starts == sent && canceled == 0, "untimed replacement retried or canceled itself");
         state->sendSucceeds = true;
         core.stop({});
+        require(canceled == 1, "untimed request was not retained for explicit cancellation");
     }
     core.close();
 }
@@ -2449,6 +2454,7 @@ int main(int argc, char **argv)
     if (app.arguments().contains("--start-replacement"))
     {
         onlineReplacement();
+        acquisitionStartAndSaveSnapshot();
         for (const bool timedNext : {false, true})
             for (const bool stopBeforeNext : {false, true})
                 oldCompletionWatchdog(timedNext, stopBeforeNext);

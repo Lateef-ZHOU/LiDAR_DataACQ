@@ -1716,3 +1716,8 @@ Windows/MSVC/Qt 6.11.2：HandleCore 增量 Release 构建及 CTest 6/6（4.86 �
 ## 2026-11-04：发送前统一设置看门狗（用户定）
 
 Device.start 的 stop/start 合并为 if/else，统一放到 rawSend 前。Windows 主程序增量构建成功，既有 Qt C4702 仍为 12 条；八秒离屏冒烟无新增 stderr，仅原 FT_New_Face 提示。生命周期探针增量构建及 start_replacement 专项 1/1 通过（1.84 秒），覆盖在线替换、超时策略和旧完成权。证据：build/build-watchdog-before-send.log、build/smoke-watchdog-before-send.json、build/virtual-lifecycle/watchdog-before-send-build.log 及该目录 Testing/Temporary/LastTest.log。原启动入口已更新；固定本地依赖并使用相邻源码覆盖，未测 Linux/硬件，未推送。
+## 2026-11-04：发送后设置看门狗、取消发送失败兜底（用户定）
+
+以本条取代上一轮发送前设置：Device.start 保存新请求后调用 rawSend，忽略其返回值，再按新时限 stop/start 看门狗。删除无看门狗发送失败的 CAS 撤销；true 仅表示请求已接受。非正时限请求保留至完成、替换或取消，不自动重试，失败日志仍由 Handle 报告。
+
+Windows Qt 6.11.2 / MSVC 主程序增量构建通过，既有 Qt C4702 12 条。生命周期探针重编及 start_replacement 专项 1/1（1.94 秒）通过，增加无看门狗发送失败仍保留请求、显式取消回调及单卡测试协程取消解锁验证；旧完成权和在线替换回归保持。八秒离屏冒烟通过，无新增 stderr，仅原 FT_New_Face 提示。证据：build/build-start-send-policy.log、build/smoke-start-send-policy.json、build/virtual-lifecycle/start-send-policy-build.log 和 Testing/Temporary/LastTest.log。原启动入口已更新；本地固定依赖、相邻源码覆盖，未测 Linux/实物，未推送。
