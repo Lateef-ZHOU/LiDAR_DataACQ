@@ -1721,3 +1721,8 @@ Device.start 的 stop/start 合并为 if/else，统一放到 rawSend 前。Windo
 以本条取代上一轮发送前设置：Device.start 保存新请求后调用 rawSend，忽略其返回值，再按新时限 stop/start 看门狗。删除无看门狗发送失败的 CAS 撤销；true 仅表示请求已接受。非正时限请求保留至完成、替换或取消，不自动重试，失败日志仍由 Handle 报告。
 
 Windows Qt 6.11.2 / MSVC 主程序增量构建通过，既有 Qt C4702 12 条。生命周期探针重编及 start_replacement 专项 1/1（1.94 秒）通过，增加无看门狗发送失败仍保留请求、显式取消回调及单卡测试协程取消解锁验证；旧完成权和在线替换回归保持。八秒离屏冒烟通过，无新增 stderr，仅原 FT_New_Face 提示。证据：build/build-start-send-policy.log、build/smoke-start-send-policy.json、build/virtual-lifecycle/start-send-policy-build.log 和 Testing/Temporary/LastTest.log。原启动入口已更新；本地固定依赖、相邻源码覆盖，未测 Linux/实物，未推送。
+## 2026-11-04：命令列表发送归 HandleCore（用户定）
+
+Handle 新增 send(QList<QByteArray>) 重载，逐条调用单包 send，首败短路、空列表成功且零发送；Device 删除 rawSend，验锁发送、启动、重试和撤单直接调用 HandleT::send。发送线程、启动返回值、重连、关闭和消费链不变。
+
+Windows/MSVC/Qt 6.11.2：HandleCore 独立增量构建、公开头及 CTest 6/6（4.87 秒），新增列表顺序、空表、TX 拒绝和传输失败短路验证；DeviceCore 独立构建、公开头及 CTest 1/1 通过。主程序增量构建和八秒离屏冒烟通过，保留 Qt C4702 12 条和既有 FT_New_Face 提示，无新增 stderr。证据：HandleCore/build-virtual-all/send-list-build.log、DeviceCore/build-identity/send-list-build.log 及各自 Testing/Temporary/LastTest.log；主程序 build/build-handle-send-list.log、build/smoke-handle-send-list.json。原启动入口已更新，固定本地依赖并用相邻源码覆盖；未重跑完整生命周期、Linux/硬件，未推送。
