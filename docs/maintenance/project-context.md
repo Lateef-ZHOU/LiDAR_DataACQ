@@ -420,3 +420,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 历史链探针在默认 10 m/s、270°、累积 2 s、云台 120°/s 的场景下，48 s 得到 3 份风廓线；模型 CNR ≥ -10 dB 的 66 门内风速 RMS 约 0.36～0.46 m/s、风向最大误差约 6～8.5°。这些是既定场景的历史基准，不是本轮重新实测、产品全范围精度承诺或总体方验收指标。当前验证状态及探针入口见 [维护操作](validation.md)。
 
 2026-11-04：DeviceBase 不再提供 logSourceObject。GMB/DAQ 的 device 属性适配在模板层直接返回具体 Core；QML 监听该对象的连接阶段与日志。设备 logSource 自引用属性及 C++ logSource() 删除；公共日志组件的 logSource 输入仍用于指定页面信号源。
+
+### 2026-11-04 设备身份与占用查询
+
+DeviceBase 独持构造时传入的公开 const displayName/subtitle；具体 Core 的 Q_PROPERTY 直接引用成员。holder() 返回 optional<QString>，nullopt 为空闲，有值为占用（可为空名称）。Device 与激光器模板仅在 Qt 属性边界将其转换为无效 QVariant 或 QString；不公开锁令牌，不另存占用状态，isLocked 接口与属性删除。CollectionTab 仍在连接/锁完成阶段回读，速度编辑同样以 holder 是否存在判断占用。任务自己的名称接口不变。

@@ -1,5 +1,15 @@
 # 维护操作
 
+## 2026-11-04：设备身份常量与单一占用查询（用户定）
+
+- DeviceBase 构造传入 public const displayName/subtitle，删除虚 getter、Device 重复成员；激光器两种传输同样构造传入。Qt 用 MEMBER CONSTANT，不复制名称。任务自身名称接口保持。
+- holder() 统一返回 optional<QString>，删除 isLocked；无值为空闲，有值为空名称也仍然占用。Qt 边界只转为无效 QVariant 或 QString；所有官邸、状态点和速度编辑适配，不新增状态、锁或信号。
+- Windows Qt 6.11.2 / MSVC 原 build Release 增量构建及八秒离屏冒烟通过，原入口已更新。仅终止本次探针，不代表真实设备通信；stderr 仅 FT_New_Face 既有提示。编译保留 CDL5 Qt 头文件 C4702，不关闭警告或宣称零警告。
+- DeviceCore 新建 build-identity，公开头独立编译及测试 1/1 通过，覆盖身份 const 类型、空闲、空名称占用、错误令牌归还、释放和空令牌。原 build 缓存仍指向迁移前 Documents，未复用；新目录配置成功。UICore 构建及测试 3/3 通过，含空名称不误判的状态点验证。
+- 证据：主程序 build/build-device-identity.log、smoke-device-identity.{ps1,json,stdout.log,stderr.log}；DeviceCore build/build-identity.log 与 build-identity/Testing/Temporary/LastTest.log；UICore build-phase-header/Testing/Temporary/LastTest.log。
+- simonly Windows Release 增量构建及 CTest 9/9（43.03 秒）通过；新增真实设备 Qt 属性验证：无锁为无效 QVariant、空名称锁仍有值、归还后恢复无值，设备名称与成员一致。证据在 simonly build/{build,test}-device-identity.log。
+- 固定本地提交后 CMake 重新配置通过，见 build/configure-device-identity-final.log；编译使用相同相邻源码覆盖。未做远端拉取验证，不推送、不发 Release，不改板卡或交付包。
+
 ## 2026-11-04：删除设备日志源自引用（用户定）
 
 - DeviceBase 删除 logSourceObject，Device 删除 logSource()。所有官邸移除设备 logSource 属性；QML 直接监听具体 Core/激光器后端的日志与连接阶段。公共日志组件的 logSource 输入保留。

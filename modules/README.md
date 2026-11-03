@@ -40,17 +40,17 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `30598182e76e1db77b6b40185cd7ad2551a468db` |
-| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `1aa9aaadc3d02f6207fccfe1776ecbe531ae2035` |
-| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `0dc34675db00f7bd5b2be401944d5067b7c68d0d` |
-| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `8267d8e968e81631ee1ee12b73b9569f580752e2` |
-| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `950abd68a07a8c0ba5af4f6f23bfb729aae6d5f0` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `aef47628557e9b1c40e4d88e7ed97867732c62ba` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `5a8bbd2edadb78f2fcf2048835159be3d171e877` |
+| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `259bfb26b536d116283d81eea428165668e09489` |
+| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `f332e4d22566d9f5ad0c2c1a1570a82c6d885a05` |
+| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `eb1532754481b38d3f01e6bac7e761209131d5ac` |
+| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `4d1f1eee2eb5e515c62959e6ef4258174af5375f` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `5afdb5f433349e769ea0fff347c4c150b629b324` |
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `69f1c50cf8f3ed21741cf28aee3d42051b87d1a8` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `f8121d81ac131b9827de1e00f5380bf9d7daa787` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `0ae7d0c6f35b31589e1a4132d62247b514cfebd7` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `8669b44dafbb1592d8681f637d9c17e9b1eb71f9` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `5836b5f46165aec4c56f4dfde3ef3f7c181f80ea` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c07b023ee2f1c6ab5c50a7f911df6e1ead20ba50` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `2d7b836b232b7102ff42572bd67358dd5111a683` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -75,10 +75,10 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `5afbfc6b2ee5b9c8a4e1138e8c2ab7a2d02b0e56` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `8786616ecd9170b8f2e293d77f542c6ac6faf8da` |
-| [UICore](https://github.com/Lateef-ZHOU/UICore) | `e776364c10a6780fc94beea3cd0e27dc106c3ffe` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `2b59a967a847c9b13844ec8ac5d298ad858b95b5` |
+| [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `c5cd5088569675e0508015820f642e32efff0e1c` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `21214a4e639e213e99d678265628e1c89b98aab3` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `eb5c41cf6261df659bfd012acdc1481e22168abf` |
 
 现行值以对应 CMake 声明为准。每仓提供 README、LICENSE、第三方声明和 Windows/Linux Actions。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
@@ -123,3 +123,5 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 - DeviceCore: `8786616ecd9170b8f2e293d77f542c6ac6faf8da`（本地，未推送）
 - TaskCore: `21214a4e639e213e99d678265628e1c89b98aab3`（本地，未推送）
 - UICore: `e776364c10a6780fc94beea3cd0e27dc106c3ffe`（本地，未推送）
+
+2026-11-04 身份与占用查询整理：本地固定 DeviceCore 2b59a96、TaskCore eb5c41c、UICore 9769fdc，各设备见上表。使用相邻源码覆盖，尚未推送，不代表远端可拉取本轮提交。

@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-04 用户定：设备 displayName/subtitle 由 DeviceBase 构造传入并保存为 public const QString，不再使用虚 getter 或模板层重复成员。设备占用统一为 optional<QString> holder()；Qt 属性边界转换为无效 QVariant 或字符串，QML 必须按值是否存在判断，不按空字符串判断。名称 Q_PROPERTY 使用 MEMBER CONSTANT，不新增缓存；任务名称接口本轮不改。
+
 2026-11-03 用户定：分仓后各构建模块的公开文件直接放在自己的 include 根目录，不再用 Device/Base、Algorithm、UI/Chart 或仓库名重复嵌套。真正独立的可选模块保留模块边界，QML 控件的实际分类目录不因本次 include 整理而合并；重名公开头采用明确文件名，不增加转发头或多余搜索路径。
 
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
@@ -90,7 +92,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
-设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen/isLocked/holder 直接取 Handle 和锁，QML 官邸借出只读机制引用供标签在资源完成阶段回读。占用优先显示持有者，其次按连接显示空闲/未连接；不新增状态缓存，空闲不是 run_ 判据。连接和锁阶段、任务排队收尾见下文 2026-11-02 裁定。
+设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen 与 optional<QString> holder 直接取 Handle 和锁，holder 无值为空闲、有值为占用（允许空名称），QML 官邸借出只读机制引用供标签在资源完成阶段回读。占用优先显示持有者，其次按连接显示空闲/未连接；不新增状态缓存，空闲不是 run_ 判据。连接和锁阶段、任务排队收尾见下文 2026-11-02 裁定。
 
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 

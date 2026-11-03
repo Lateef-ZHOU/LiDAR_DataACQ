@@ -388,7 +388,7 @@ Item {
         const bool invoked = ready && QMetaObject::invokeMethod(taskModule, "start", Q_RETURN_ARG(bool, started),
             Q_ARG(QVariant, QVariant::fromValue(QList<double>{17.0})), Q_ARG(QVariant, QVariant(60.0)));
         check("task starts through its QML owner and locks the borrowed devices", invoked && started
-              && task->running() && gimbal->device().isLocked() && card->device().isLocked());
+              && task->running() && gimbal->device().holder().has_value() && card->device().holder().has_value());
         if (removeGimbal)
         {
             delete gimbalModule;
@@ -400,7 +400,7 @@ Item {
         {
             delete cardModule;
             check("deleting QML card owner destroys backend and releases task locks", !card && !task->running()
-                  && !gimbal->device().isLocked() && taskModules(taskModule, "cards").isEmpty());
+                  && !gimbal->device().holder().has_value() && taskModules(taskModule, "cards").isEmpty());
         }
         root.reset();
         check("destroying QML ownership tree leaves no task or device backend", !task && !gimbal && !card);
@@ -573,7 +573,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             check("idle stop button can repeat and logs only from QML", cancelButton
                   && QMetaObject::invokeMethod(cancelButton, "clicked")
                   && QMetaObject::invokeMethod(cancelButton, "clicked")
-                  && !core->isLocked() && settingsLogs.count() == 2
+                  && !core->holder().has_value() && settingsLogs.count() == 2
                   && settingsLogs[0][0].toString() == QStringLiteral("测试已停止")
                   && settingsLogs[1][0].toString() == QStringLiteral("测试已停止"));
             if (i == 4 || i == 5)
@@ -606,7 +606,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               && chart.properties["device"].value<QObject *>() == device);
         check("device page subscribes to the QML public log signal", row["logSource"].value<QObject *>() == modules[i]);
         bool readOnlyStatus = row["statusSource"].value<QObject *>() == modules[i];
-        for (const char *name : {"isOpen", "isLocked", "holder"})
+        for (const char *name : {"isOpen", "holder"})
         {
             const auto property = core->metaObject()->property(core->metaObject()->indexOfProperty(name));
             readOnlyStatus = readOnlyStatus && property.isValid() && property.isReadable() && !property.isWritable()
@@ -885,7 +885,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
               preview["reachable"].toList() == QVariantList{expected}
               && preview["order"].toList() == (expected ? QVariantList{0} : QVariantList{})
               && preview["rows"].toList()[0].toMap()["pan"].toString().contains(QStringLiteral("超行程")) == !expected
-              && selected && !selected->property("isOpen").toBool() && !selected->property("isLocked").toBool());
+              && selected && !selected->property("isOpen").toBool() && !selected->property("holder").isValid());
     }
     QMetaObject::invokeMethod(plans[0], "setElevation", Q_ARG(double, 60.0));
     check("valid target restores preview without starting a task",
@@ -899,7 +899,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         for (auto *device : taskModules(module, property)) {
             if (device) {
                 auto *core = device->property("device").value<DeviceBase *>();
-                result << QVariantMap{{"name", core->displayName()}, {"subtitle", core->subtitle()}};
+                result << QVariantMap{{"name", core->displayName}, {"subtitle", core->subtitle}};
             }
         }
         return result;
@@ -1127,7 +1127,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             QSignalSpy invalidInput(tasks[i], &TaskBase::logMessage);
             check("run section reads the latest plan and rejects invalid angles before acquiring devices", startButton
                   && QMetaObject::invokeMethod(startButton, "clicked") && !tasks[i]->running()
-                  && !gimbal->device().isLocked() && !sim->device().isLocked() && invalidInput.count() == 1
+                  && !gimbal->device().holder().has_value() && !sim->device().holder().has_value() && invalidInput.count() == 1
                   && invalidInput.front().front().toString().contains(QStringLiteral("世界角参数无效")));
             plans[i]->setProperty("elevation", oldElevation);
             const auto validFolder = modules[7 + i]->property("saveDir");
@@ -1136,13 +1136,13 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             invalidInput.clear();
             check("QML start forwards save draft and rejects invalid folder without locking", startButton
                   && QMetaObject::invokeMethod(startButton, "clicked") && !tasks[i]->running()
-                  && !gimbal->device().isLocked() && !sim->device().isLocked() && invalidInput.count() == 1
+                  && !gimbal->device().holder().has_value() && !sim->device().holder().has_value() && invalidInput.count() == 1
                   && invalidInput[0][0].toString().contains(QStringLiteral("保存目录不是有效的本机目录")));
             modules[7 + i]->setProperty("saveDir", validFolder);
             modules[7 + i]->setProperty("save", false);
             check("production start button passes QML world angle list into coroutine", startButton
                   && QMetaObject::invokeMethod(startButton, "clicked") && tasks[i]->running()
-                  && gimbal->device().isLocked() && sim->device().isLocked());
+                  && gimbal->device().holder().has_value() && sim->device().holder().has_value());
             const auto occupied = QStringLiteral("被「%1」占用").arg(tasks[i]->displayName());
             check("task and device tabs directly show running and the real lock owner", QTest::qWaitFor([&] {
                 return dotColor(7 + i) == runningColor && dotColor(2) == lockedColor && dotColor(6) == lockedColor
@@ -1151,7 +1151,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
             }));
             check("family stop button cancels its coroutine and releases both devices", stopButton
                   && QMetaObject::invokeMethod(stopButton, "clicked") && !tasks[i]->running()
-                  && !gimbal->device().isLocked() && !sim->device().isLocked());
+                  && !gimbal->device().holder().has_value() && !sim->device().holder().has_value());
             check("stopping restores device and task tab state", QTest::qWaitFor([&] {
                 return dotColor(7 + i) == idleColors[7 + i] && dotColor(2) == openColor && dotColor(6) == openColor
                     && tipText(7 + i).endsWith(QStringLiteral(" · 空闲"))
@@ -1168,7 +1168,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         QSignalSpy taskFinish(tasks[0], &TaskBase::runChanged);
         sim->close();
         check("queued task finalization still updates its tab after device disconnect", QTest::qWaitFor([&] {
-            return !tasks[0]->running() && !gimbal->device().isLocked() && taskFinish.count() > 0
+            return !tasks[0]->running() && !gimbal->device().holder().has_value() && taskFinish.count() > 0
                 && dotColor(7) == idleColors[7] && dotColor(6) == idleColors[6] && dotColor(2) == openColor
                 && tipText(7).endsWith(QStringLiteral(" · 空闲")) && tipText(6).endsWith(QStringLiteral(" · 未连接"));
         }));

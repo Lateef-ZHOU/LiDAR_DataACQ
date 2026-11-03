@@ -1,3 +1,5 @@
+2026-11-04 用户定：设备身份改为 DeviceBase 构造传入的 public const displayName/subtitle；占用查询统一 optional<QString> holder()，删除 isLocked。Qt 边界无效 QVariant 表示空闲，空名称仍表示占用；界面不新增缓存。验证见维护操作。
+
 # LiDAR_DataACQ：维护入口
 
 2026-11-04 用户定：删除 logSourceObject、Device.logSource() 和设备 logSource 自引用属性；QML 直接监听具体设备。GMB 标定写入及失败日志归模板层，族基保留契约，不按字符串调用日志信号；唯一标定值与原收发、取消、关闭保持。同步全部官邸及 simonly 接线，本地固定依赖、源码覆盖验证，未推送。证据见维护操作。

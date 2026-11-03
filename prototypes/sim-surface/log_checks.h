@@ -123,7 +123,7 @@ void checkSimGimbalSpeeds(QQmlEngine &engine, Check check)
     check("initial sync failure fixture holds a lock", gimbal->device().tryLock(lock));
     QCoreApplication::processEvents();
     check("failed initial synchronization closes the connection and releases its lock",
-          QTest::qWaitFor([&] { return !gimbal->device().isOpen() && !gimbal->device().isLocked(); })
+          QTest::qWaitFor([&] { return !gimbal->device().isOpen() && !gimbal->device().holder().has_value(); })
           && !gimbal->device().isOpen() && module->property("panSpeed") == 6.7);
 }
 
@@ -297,7 +297,7 @@ void checkLogging(QQmlEngine &engine, Check check)
               && query(std::numeric_limits<double>::quiet_NaN(), 45.0, false)
               && query(180.0, std::numeric_limits<double>::infinity(), false));
         check("travel queries do not connect lock run or log",
-              !gimbal.device().isOpen() && !gimbal.device().isLocked() && textOf(mountingPanel.get()).isEmpty());
+              !gimbal.device().isOpen() && !gimbal.device().holder().has_value() && textOf(mountingPanel.get()).isEmpty());
         check("old mounting relay and scalar properties are absent",
               gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1
               && gimbal.metaObject()->indexOfProperty("mountAzimuth") == -1
@@ -533,7 +533,7 @@ import Lidar.UI
 import Lidar.Charts
 McztModule {
     property bool testOccupied: false
-    readonly property bool isLocked: testOccupied
+    readonly property var holder: testOccupied ? "probe" : undefined
 }
 )", QUrl(QStringLiteral("inmemory:mczt-settings-probe.qml")));
     check("Mczt test component finishes loading", QTest::qWaitFor([&] {
