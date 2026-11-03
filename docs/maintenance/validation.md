@@ -1615,3 +1615,9 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 覆盖铭辰、国实、国耀两规格、CDL5 三规格和激光器 UDP 页。Windows 主程序增量构建成功，五官邸 qmllint 目标成功（21 条原有 QObject displayName/subtitle/logSource 类型提示；激光器无此提示）。八秒离屏冒烟存活，无新增 stderr，仅原有 FT_New_Face 字体提示；HandleCore CTest 9/9，12.58 秒。日志：build/build-network-ui.log、build/smoke-network-ui.json；库 build-virtual-all/build-network-ui.log、test-network-ui.log。生命周期测试调用已适配无参工厂，本轮未重跑该完整测试或旧工作台原型。未测 Linux、硬件连接，未推送。
 
 本地固定提交：HandleCore 906b665, TaskCore ad721fa, McztDevice 21f52e8, HfnlDevice a6b43c4, LidarQDevice 2c616a3, cdl5Device aac718b, RayshiningDevice 1f22aec。
+
+## 2026-11-03 串口纯虚契约去重
+
+2026-11-03 用户定：SerialHandle 删除重复的 onRX/onTX 纯虚声明，沿用 Handle 约束。固定本地 HandleCore 0f42c2a，继续相邻源码覆盖；收发、重连和关闭保持。Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。仿真 Handle 的仓库归属仅分析，尚未迁移。
+
+HandleCore 增量构建与 CTest 9/9（12.54 秒），包含 MissingRX/MissingTX 抽象类断言。主程序本地覆盖增量构建无警告错误，八秒离屏存活；仅已有 FT_New_Face 字体提示，新增 stderr 为零。证据：build/build-serial-contract.log、build/smoke-serial-contract.json；库 build-virtual-all/build-serial-contract.log、test-serial-contract.log。未跑 Linux 或实物验证，不声称已从远端拉取本次未推送提交。
