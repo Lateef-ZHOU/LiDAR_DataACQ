@@ -1,5 +1,27 @@
 # 维护操作
 
+## 2026-11-03 Handle 上传虚函数与 Device 继承接入
+
+用户定：Device 同时继承具体 Handle 与 DeviceBase，直接实现上传。Handle 不再保存上传回调，DeviceBase 移除 QObject；具体 Core 末端提供 Qt 属性和 lockChanged 信号，保留官邸对 Core 的唯一所有权。最终析构先关停收包，运行取消仍由完成/锁链完成；QObject 销毁通知只移除登记，不再使用 retiring。
+
+本地验证（不连接实物）：
+
+| 环境/范围 | 结果 |
+|---|---|
+| Windows / MSVC / Qt 6.11.2，HandleCore 全可选模块及公开头 | Release /W4 /WX，CTest 13/13 |
+| Windows 主程序四设备三任务 | Release 编译无 C++ 警告，15 组 qmllint 通过 |
+| Windows 设备生命周期、三个任务、等待器、DAQ 所有权 | 7/7，89.27 秒 |
+| Windows 激光器协议、串口/UDP、解析、命令、QML、公开头 | 9/9，19.96 秒 |
+| Windows Pelco-D 生产 Handle 与串口替身 | 16411 断言，通过半帧/粘包/重同步/重连 |
+| Linux GCC / Qt Core 6.8.3 | HandleCore 13/13、DeviceCore 1/1、TaskCore 2/2、CDL5 DMA/UDP 3/3、BridgeCore 4/4 |
+
+主程序八秒离屏装配通过，检测四设备、三个任务、九图平铺和非均匀数据；Null RHI 下的 No QRhi、Qt 字体目录提示与既有离屏基线一致。未将离屏验证当作真实通信或 GPU 视觉验收。原 `build/run_LiDAR_DataACQ.cmd` 与 `build/Release/LiDAR_DataACQ.exe` 保持唯一入口。
+
+证据：主程序 `build/virtual-{final-build,assembly,lifecycle-build,lifecycle-test,linux-final}.log`；最终集成构建 `build/virtual-integrated-final.log`；HandleCore `build-virtual-all`；RayshiningDevice `build-virtual-upload/final-{build,test}.log`；Linux 主机 `~/virtual-upload-20261103/`。DeviceCore 独立验证明确覆盖正确的 `FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLECORE`；TaskCore 和应用使用既有 `LIDAR_HANDLE_CORE` 声明。
+
+库和应用仅本地提交，新固定版本见 modules/README。原 build 对本轮 11 个升级库启用相邻源码覆盖；远端尚无这些提交，不声称远端拉取已验证。后续推送时按 HandleCore → DeviceCore → TaskCore → 官邸/BridgeCore → 主程序顺序，再移除覆盖复验。未推送、未发 Release、未更新 ARM 服务、驱动或 FPGA；simonly、旧 sim-ui 和交付包不变。
+
+
 ## 2026-11-03：Windows 2.2.0 笔记本测试 Release
 
 - 版本升为2.2.0，业务代码与17项固定依赖沿用已验收 master。独立 build/r220 从 GitHub HTTPS 获取全部自有模块，逐项核对 origin、HEAD、干净工作区，与第三方源码包的 module-commits.json 一致；无 FETCHCONTENT_SOURCE_DIR 覆盖。Qt6.11.2、VS18/MSVC、Windows x64 Release 构建主程序及 laser_assembly 成功，无 C++ 编译警告。最初尝试原 build 因正在运行的 exe 被锁而出现 LNK1104，改用独立目录后成功，未中断用户程序。

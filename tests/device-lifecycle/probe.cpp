@@ -1,3 +1,4 @@
+#include "CallbackHandle.h"
 #include "UI/Chart/ChartTypes.h"
 #include <algorithm>
 #include <atomic>
@@ -81,12 +82,12 @@ struct ProbeParams
 
 struct ProbeConn { std::shared_ptr<ProbeState> state; };
 
-class ProbeHandle final : public Handle<ProbeParams, ProbeConn>
+class ProbeHandle : public Handle<ProbeParams, ProbeConn>
 {
     Q_OBJECT
 public:
     using Handle::Handle;
-    ~ProbeHandle() override { stop(); }
+    ~ProbeHandle() override = default;
 Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const QString &text) const final;
@@ -167,7 +168,7 @@ class PcapSnapshotHandle final : public Handle<PcapParams, PcapParams>
 {
     Q_OBJECT
 public:
-    PcapSnapshotHandle() : Handle([](const QByteArray &, RxTime) {}) {}
+    PcapSnapshotHandle() = default;
     ~PcapSnapshotHandle() override { stop(); }
     void loseConnection() { clean_.store(false); loop_.release(); }
     int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
@@ -176,6 +177,7 @@ Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const QString &) const final;
 private:
+    void onData(const QByteArray &, RxTime) override {}
     std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
     {
         const std::lock_guard guard(gate_);
@@ -212,7 +214,19 @@ private:
 };
 
 // 流处理必须在创建机制对象时显式提供；不再依赖业务虚函数。
-using ProbeCore = Device<ProbeHandle, ProbeCollector>;
+class ProbeCore final : public Device<ProbeHandle, ProbeCollector>
+{
+    Q_OBJECT
+public:
+    using Device::Device;
+    ~ProbeCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final { Device::PreDestruction(); }
+};
+static_assert(std::derived_from<ProbeCore, ProbeHandle>);
+static_assert(!std::derived_from<DeviceBase, QObject>);
 static_assert(!std::is_default_constructible_v<ProbeCore> && std::is_final_v<ProbeCore>);
 
 class ProbeDevice final : public QObject
@@ -253,7 +267,29 @@ private:
     ProbeCore *const core_;
 };
 
-class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
+class SimGimbalTestCore final : public Device<ProbeHandle, SimGimbalCollector>
+{
+    Q_OBJECT
+public:
+    using Device::Device;
+    ~SimGimbalTestCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final { Device::PreDestruction(); }
+};
+class SimCardTestCore final : public Device<ProbeHandle, SimCardCollector>
+{
+    Q_OBJECT
+public:
+    using Device::Device;
+    ~SimCardTestCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final { Device::PreDestruction(); }
+};
+class MissingDecode : public GMBDevice<SimGimbalTestCore>
 {
 public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
@@ -306,9 +342,9 @@ template <typename T>
 concept PublicPreDestruction = requires(T &device) { device.PreDestruction(); };
 static_assert(!PublicPreDestruction<DeviceBase>);
 static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
-static_assert(!PublicPreDestruction<DAQDevice<ProbeHandle, SimCardCollector>>);
-static_assert(!PublicPreDestruction<GMBDevice<ProbeHandle, SimGimbalCollector>>);
-static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200>>);
+static_assert(!PublicPreDestruction<DAQDevice<SimCardTestCore>>);
+static_assert(!PublicPreDestruction<GMBDevice<SimGimbalTestCore>>);
+static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200, LidarQ450x200Core>>);
 static_assert(!PublicPreDestruction<ProbeDevice> && !PublicPreDestruction<WithDecode>);
 static_assert(!PublicPreDestruction<SqafDevice> && !PublicPreDestruction<McztDevice> && !PublicPreDestruction<SimGimbalDevice>);
 static_assert(!PublicPreDestruction<HfnlDevice> && !PublicPreDestruction<SimCardDevice>);
@@ -322,7 +358,7 @@ struct WorkerState
     QPointer<QThread> processingThread; // 仅主线程登记及析构时观察，不延长线程对象寿命。
 };
 
-class BlockingDAQ final : public DAQDevice<ProbeHandle, SimCardCollector>
+class BlockingDAQ final : public DAQDevice<SimCardTestCore>
 {
 public:
     explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
@@ -385,7 +421,7 @@ void workerOwnership()
 void handleShutdown()
 {
     std::shared_ptr<ProbeState> state;
-    ProbeHandle handle([&](const QByteArray &, RxTime) {
+    CallbackHandle<ProbeHandle> handle([&](const QByteArray &, RxTime) {
         ++state->active;
         state->entered.release();
         acquire(state->allowCallback);
@@ -433,9 +469,9 @@ void callbackShutdown(bool throughBase)
     require(device->device().open({state}), "open failed");
     acquire(state->entered);
     int canceled = 0, unlocked = 0, retired = 0;
-    QObject::connect(&device->device(), &DeviceBase::retiring, device.get(), [&] {
+    QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
         require(state->active == 0 && state->cleanups == 0 && state->membersDestroyed == 0,
-                "retiring must follow callback exit and precede derived cleanup");
+                "QObject destruction must follow callback exit and precede derived cleanup");
         ++retired;
     });
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("probe"));
@@ -617,7 +653,7 @@ void workerShutdown()
     auto device = std::make_unique<BlockingDAQ>(worker);
     int retired = 0;
     bool testCanceledBeforeParent = false;
-    QObject::connect(&device->device(), &DeviceBase::lockChanged, device.get(), [&, source = device.get()] {
+    QObject::connect(&device->device(), &SimCardTestCore::lockChanged, device.get(), [&, source = device.get()] {
         if (!source->device().isLocked() && !testCanceledBeforeParent && retired == 0 && worker->threadStops == 1)
         {
             require(source->device().isOpen() && receive->stops == 1,
@@ -625,10 +661,10 @@ void workerShutdown()
             testCanceledBeforeParent = true;
         }
     });
-    QObject::connect(&device->device(), &DeviceBase::retiring, device.get(), [&, source = device.get()] {
-        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0 && !source->device().isOpen()
-                && testCanceledBeforeParent && !source->device().isLocked(),
-                "DAQ retiring preceded thread exit or followed derived cleanup");
+    QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
+        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0
+                && testCanceledBeforeParent && receive->breaking.available() > 0,
+                "DAQ destruction preceded thread exit or followed derived cleanup");
         ++retired;
     });
     require(device->device().open({receive}), "DAQ open failed");
@@ -832,7 +868,18 @@ struct ConsumeAudit
 };
 // 机制专项的观测型号：显式安装消费回调，验证 GUI 提交先于完成通知。
 // 生产 consumeFrames 的线程及局部资源寿命由 BlockingDAQ 和实机型采样专项覆盖。
-class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
+class RoutingTestCore final : public Device<ProbeHandle, RoutingCollector>
+{
+    Q_OBJECT
+public:
+    using Device::Device;
+    ~RoutingTestCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final { Device::PreDestruction(); }
+};
+class RoutingDAQ final : public DAQDevice<RoutingTestCore>
 {
     Q_OBJECT
 public:
@@ -895,7 +942,7 @@ void acquisitionStartAndSaveSnapshot()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     int statusChanges = 0;
-    QObject::connect(&card.device(), &DeviceBase::lockChanged, &card, [&] { ++statusChanges; });
+    QObject::connect(&card.device(), &RoutingTestCore::lockChanged, &card, [&] { ++statusChanges; });
     card.cancelTest();
     card.cancelTest();
     require(statusChanges == 0 && !card.device().isLocked(), "idle cancel changed device state");
@@ -1627,7 +1674,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     require(device.device().isOpen() == replaceConnection && !device.device().isLocked()
             && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "connection change did not synchronously clean old run and lock");
-    QSignalSpy status(&device.device(), &DeviceBase::lockChanged);
+    QSignalSpy status(&device.device(), &RoutingTestCore::lockChanged);
     QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
     require(!device.device().isLocked() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "queued status update changed already settled old run");
@@ -1688,7 +1735,7 @@ void reconnectBeforeQueuedStatus(bool timedNext)
 void manualSendFailures()
 {
     QStringList serialLogs;
-    PelcoDHandle serial([](const QByteArray &, const RxTime) {});
+    CallbackHandle<PelcoDHandle> serial([](const QByteArray &, const RxTime) {});
     QObject::connect(&serial, &PelcoDHandle::logMessage, &serial,
                      [&](const QString &message) { serialLogs.push_back(message); });
     require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
@@ -2090,7 +2137,18 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 }
 
 // 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
-class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
+class SnapshotTestCore final : public Device<ProbeHandle, McztCollector>
+{
+    Q_OBJECT
+public:
+    using Device::Device;
+    ~SnapshotTestCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final { Device::PreDestruction(); }
+};
+class SnapshotGimbal final : public GMBDevice<SnapshotTestCore>
 {
 public:
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
@@ -2187,7 +2245,7 @@ void taskMotionSnapshot()
 
 void pcapParametersAndSnapshots()
 {
-    PcapHandle parser([](const QByteArray &, RxTime) {});
+    CallbackHandle<PcapHandle> parser([](const QByteArray &, RxTime) {});
     QStringList logs;
     QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
     const auto defaults = PcapForm::connectionParameters("192.168.0.3", 8080, "192.168.0.2", 8080, "00:11:22:33:44:55");
@@ -2309,7 +2367,7 @@ int main(int argc, char **argv)
             }
         });
         ProbeHandle *source = nullptr;
-        ProbeHandle handle([&](const QByteArray &, RxTime) { source->stop(); });
+        CallbackHandle<ProbeHandle> handle([&](const QByteArray &, RxTime) { source->stop(); });
         source = &handle;
         if (app.arguments().contains("--reject-foreign-stop"))
         {

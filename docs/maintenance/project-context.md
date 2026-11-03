@@ -1,5 +1,9 @@
 # 项目技术说明
 
+2026-11-03 用户定：Handle 上传改为纯虚 `onData(const QByteArray &, RxTime)`。`Device<HandleT, CollectorT>` 同时继承具体 Handle 和纯 C++ DeviceBase，直接重写上传；删除 Handle 的上传回调参数/成员与 Device 的 handle_、makeDispatch。唯一 QObject 来自 Handle，具体 Core 末端以信号实现 lockChanged 并提供原只读属性；族层和官邸仍组合拥有 Core，onStream/onConsume 仍是原业务回调。本轮不改协议、收包线程、CAS、重试、取消或消费次序。
+
+末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。
+
 2026-10-30 传输接入：当前激光器页面为 LaserUdpModule，后端直接持有 PcapHandle，经板端 BridgeCore/LaserHandle 转发 WHLS 主体；不再走 Windows 串口。串口版仍在官邸仓库，两版共用 LaserDeviceT / LaserPage，不新增设备族。Windows 192.168.1.102:55100 ↔ 板端192.168.1.11:55100，MAC 经 ARP 学习，连接首查合并脉宽/身份/状态/测量为一包，随后仍500ms查询。激光状态已为两行五列，报警只记变化日志。新版本本地固定引用、未发布；板端 SysV 服务及 SD 镜像备份说明归 BridgeCore/deploy/petalinux。
 
 2026-10-29 下拉控件用户定：UICore 的 ChoiceBox 保留 Qt 原生选值接口，ChoiceField 在其上保留持值方确认语义；网卡、串口、脉宽、频率共用弹出规则。列表优先向下，空间不足时选择上下更充足的一侧并限制高度，长列表滚动；空候选不弹空面板，不禁用业务按钮，不增第二份选择状态。每次展开按窗口坐标重算位置，适用于滚动侧栏。当前以本地源码覆盖联调，版本与验证见维护入口及维护操作。
@@ -21,7 +25,7 @@
 
 - 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBDeviceBase / DAQDeviceBase 的 `family` 引用供接入，不要求使用者认识具体页面类型。
 - 任务官邸独持累积时间、停稳、运动速度、世界角与保存设置，启动时固定快照，经族基 collectorFor 创建只读请求。任务不读取设备页设置、不计算所有卡的输入范围交集，也不在 C++ 缓存表单。参考任务输入为累积 1..3600 s、两轴任务速度 0.1..360 °/s（默认 10）；型号仍负责既有协议检查、量化或钳制，不携速度的定位协议不使用该参数。
-- TaskBase 登记族对象身份和 retiring 撤单，不保留设备页面映射；预览通过族的只读 withinTravel 与 mounting 查询，绝不创建 Collector。三个具体计划页、运行协程及本轮锁/取消/消费链保持独立。
+- TaskBase 登记族对象身份；撤单走锁/完成链，QObject 销毁通知移除登记，不保留设备页面映射；预览通过族的只读 withinTravel 与 mounting 查询，绝不创建 Collector。三个具体计划页、运行协程及本轮锁/取消/消费链保持独立。
 - TaskCore 的核心仍只需 Qt Core。AcqSaver 作为 DAQ 附加目标 Lidar::DAQSaving；TaskBase 作为 Lidar::TaskSupport；共用设置、运行控制、预览与族专用面板作为 Lidar::TaskUI。附加目标默认关闭，是可选参考实现，不要求其他任务官邸继承。保存路径、格式、独立线程与不排空策略保持。
 - 设备 QML 直接继承 UICore 的 ModulePage，按需使用族控件，不再强制 DeviceModule/GMBModule/DAQModule 层级。UICore 的 WorkbenchWindow 只接收两组 ModulePage 列表；应用 Workbench.qml 静态声明七设备、三任务并传入族引用，不再使用 QMLDeviceHub。切页仍常驻，布局尺寸和末尾日志保持。
 - 虚拟卡参数归 SimCardConfig，自持 450×200、60 m 门距、频点斜率 1 和计数上限 65535，不依赖国耀类型。角度历史仍在图表内；官邸约定 worldHistory 方法，经后端的直接 QML parent 在主线程取数，后台仅处理快照，无阻塞取数或额外图窗指针。
@@ -61,7 +65,7 @@
 
 Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类实际是 DeviceBase。具体型号在 Q_MOC_RUN 分支向 moc 明确该基类；普通编译仍继承完整 GMB/DAQ 模板链，避免工具把模板名当作不存在的 QML 类型。验证检查真实元对象父类、精确型号接入和跨族拒收，不关闭类型检查。
 
-销毁不再依赖旧 Hub 的成员顺序：DAQ 在自身预析构先等待处理线程，再取消本层单卡测试协程，最后接续 Device 等待收包；Device 统一在派生状态仍在时发 retiring。Task 同步取消协程、移除候选，虚拟卡若借用该云台则关闭连接并撤销引用，之后撤运行槽/锁，再按正常析构释放成员。任务自身析构首句取消协程；后台计算只持输入快照。外部仍仅正常析构，不提供预析构入口、状态位、退出排空或保存等待；七设备、三任务页面常驻。
+末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。 官邸在销毁 Core 前保持其业务回调依赖完整；构造时不启动收包。
 
 
 2026-10-23 UI 边界：基础输入、Section、Chart 组成业务内容；公共整页、侧栏和日志从 UI/Workbench 移到 UI/Page，由设备基类和任务 QML 继承。型号不重复创建侧栏和日志，窗口只摆放模块及标签。Rail 负责滚动区和末尾日志；LogSection 继承 Section。除公共页从 WorkbenchPage 更名 ModulePage 外，原组件资源地址保持；仍用单一 Lidar 模块，目录边界通过源码审查约束。
@@ -74,7 +78,7 @@ Qt 元对象登记：模板中间层没有 Q_OBJECT，最近的元对象基类�
 
 每个 DAQ run 在工作线程创建局部 QObject 锚点及唯一的型号处理 lambda，排队消息只携只读 Collector 份额，不复制有状态的 lambda。风廓线环及写位置随该闭包在线程内构造、使用和销毁；闭包对官邸只发结果信号，不访问其主线程业务成员。QML 在主线程接收，跨线程 C++ 使用者也必须指定接收上下文。启动用一次 QSemaphore 交接，回调安装后才允许首帧提交，不维护运行/关闭状态位。
 
-末端析构首句仍执行内部 PreDestruction。DAQ 先 stopWorker（quit/wait，随后清空消费回调）、再取消自有测试协程、最后销毁组合 Device；GMB 直接销毁 Device。Device 析构同步停止 Handle，然后 retiring、撤运行槽、释放锁。组合对象以 QObject 父子关系兜底构造失败，正常预析构显式销毁；删除期间指针保持有效，供 retiring 的同步撤单使用。外部只使用正常析构；线程源关闭只从所属主线程调用，不直接调用继承的 QThread start/quit/terminate。
+末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。
 
 族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留、退出不排空政策保持；资源阶段按下述 2026-11-02 裁定更新。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
@@ -87,7 +91,7 @@ TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, til
 
 2026-10-20 完成任务两层整理：TaskBase 是抽象族基，负责设备身份登记、启动校验、启停、协程所有权、运行进度和 logMessage。FixedTask / CycleTask / SnakeTask 直接继承它，各自实现一个独立 run 协程并提供业务名称与束数。2026-10-23 装配转归各自 QML 官邸，删除 C++ 主区、分区及计划模板接口。旧 AcqTask、TaskShape、C++ TaskPage 和重复进度转发已删除。三个任务 QML 入口分别拥有具体任务，Workbench 只接模块页面。
 
-任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 监听设备状态并排队确认协程已结束；CollectionTab 直接绑定任务 running，Workbench 不生成或转发标签状态。QML 所有者销毁时释放业务子对象，设备 retiring 同步撤销借用，不依赖兄弟模块销毁顺序；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
+任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动；当前协程参数是本次运行的不可变输入，不是第二份可编辑设置。另一任务占用同一设备时拒绝启动，停止空闲任务不取消其他页。TaskBase 由独立协程退出时排队确认已结束；CollectionTab 直接绑定任务 running，Workbench 不生成或转发标签状态。QML 所有者销毁时释放业务子对象，设备先按锁/完成链撤单，随后 QObject 销毁通知移除借用，不依赖兄弟模块销毁顺序；每个 final 任务析构首句 cancelRun()，在自身参数拆除前撤销挂起协程并释放锁。
 
 顶部设备组靠左、任务组靠右，“设备”在最左、“任务”在最右。2026-10-20 用户定：每个设备官邸通过 displayName()/subtitle() 提供主名称与副名称，UI 需要完整标识时统一以“主名称 · 副名称”组合，不因是否撞名区别处理。任务的云台/采集卡名单、虚拟卡架设列表、运行范围和涉及设备身份的提示均保留副名称；QML 名单交付 name/subtitle 两个字段。国实副名称为“网口 · UDP · HOM|CDL”；两张国耀主名称均为“国耀采集卡”，副名称分别含 450×200、640×128。所有设备及任务标签等宽，取最宽标签的自然宽度，主名称按粗体预留，切页不改变宽度；窗口最小宽度随标签内容计算。
 
@@ -95,9 +99,9 @@ TaskPlanView 将转换后的云台角交给官邸的只读 withinTravel(pan, til
 
 Task 目录持有 TaskModule 公共任务页、三个官邸、计划输入与预览。TaskModule.sections 按设备选取、唯一 planPage、落盘、运行控制排列实际分区对象；每个实例独持所选云台/采集卡、累积/停稳时间、保存开关及目录。具体官邸只提供计划、预览样式和后端接线。TaskRunSection 从同一个 planPage 读取世界角并调用官邸 start，末端组装完整快照；预览经 settings.gimbal 查询所选 QML 云台。日志和侧栏由公共页面继承，不增加 Task 专用日志缓存。
 
-2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记及 retiring 同步撤单保留；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
+2026-10-23 用户定：任务的设备选择、累积时间、停稳等待、保存开关和目录 URL 只由各自 QML 官邸持有；业务分区编辑同一份草稿，运行按钮统一调用官邸 start。官邸一次交入所选设备身份、世界角、时间、保存参数及运动参数，C++ 校验登记身份、重复选择、停稳范围与保存 URL，转换为设备族引用、chrono 和 optional<QDir> 后按值进入现有协程。设备登记保留，撤单走锁/完成链，销毁通知只移除登记；登记只存身份映射，不存选中状态，QML 候选及选择使用 GMBModule/DAQModule 的类型化引用，销毁时自动失效，退场通知再移除空项并清理选择。累积输入范围仍取全部已登记卡的交集，与是否勾选无关；实际值由 Collector 按协议钳制。预览直接取 QML 所选云台，删除 C++ 选择回读、表单属性/成员/通知及旧选择槽。三个计划页、唯一 plan、独立协程与排队收尾不变。设置日志归 QML，运行失败仍由实际检查层报告。
 
-启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待允许 2–600 秒，由 GMBCollector 按首次和末次圈内样本的单调钟间隔判断；中途出圈不重置起点，完成仍要求新的圈内回报。未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；retiring 先取消现有协程再移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。任务由独立协程退出时排队收尾，锁释放与普通取消保留已完成帧均保持。
+启动边界为 `TaskBase::start(gimbal, cards, worldAzimuths, worldElevation, accumSec, settleSec, save, folder, movement)`。官邸对象只用于在已登记表中匹配，运行链保存设备族引用，不保存 QML 参数包。停稳等待允许 2–600 秒，由 GMBCollector 按首次和末次圈内样本的单调钟间隔判断；中途出圈不重置起点，完成仍要求新的圈内回报。未启用保存时忽略目录，启用时要求有效非空本地 URL。初值/边界由 C++ 的 settingsParameters 只读属性按值交入，不成为后端可编辑状态；名称和副名称也直接读后端常量属性，工厂不再汇总描述。注册的两个族表只留设备引用与弱官邸身份；QObject 销毁通知在锁/完成链收尾后移除登记，随后 deviceRemoved 让 QML 清理候选、勾选与已选云台。选择按对象身份匹配，列表删项不会改变其他设备的含义。任务由独立协程退出时排队收尾，锁释放与普通取消保留已完成帧均保持。
 
 
 三个官邸直接声明 planPage 和主区 Page，TaskPlanView 与运行区引用同一计划实例，创建不依赖分区排列顺序。没有模板地址、provider/consumer 或通用依赖接线。TaskQmlFactory 只创建精确 final 类型并确定 QObject 所有者，末端内部只读属性持有，不向顶层借出。Fixed/FixedTaskPlan.qml、Cycle/CycleTaskPlan.qml、Snake/SnakeTaskPlan.qml 保持独立，环形和蛇形不抽共享 FourBeamTaskPlan。计划保存世界方位角与高度角，预览按输入及安装标定刷新，经 mounting().gimbalAngles() 和 withinTravel 判断可达性，不创建 Collector、不排序；PathStyle 只影响画法。
@@ -168,13 +172,13 @@ DAQ collectorFor 为 const，直接调用具体 Collector 静态工厂；单卡�
 
 ### 设备预析构（2026-10-20 用户定）
 
-固定回调所有权（2026-10-25）：Device 的私有静态 makeDispatch 在类外定义，构造 Handle 时生成 DataCallback，Device 不再保存 dispatch_。工厂只构造 lambda，收包时仍直接执行原逻辑，无额外派发成员函数转调。HandleCore 同类整理由 makeDispatch 为每轮 connLoop 生成 Sink，虚拟云台将 Sink 移入 Qt 定时器槽；库版本已发布并由应用固定引用，版本和验证见 Handle 依赖说明。工厂本身不启动线程、不调用虚钩子，回调所借用对象的寿命仍由现有 stop/wait 顺序保证。
+Handle 上传（2026-11-03）：Device 直接实现 onData 虚函数，不再通过 makeDispatch 构造上传闭包。Handle 内部为连接循环构造的 Sink 仍承担字节裁决，不与对外上传混淆。等待器完成回调、取消铃和异步投递各自保留原有生命周期职责。
 
 本轮同时核查上层回调：AwaiterBase 在挂起时现场创建 Resumer，交给完成和取消通道，按用途持有且弱观测 Cell；DeviceLock.ring 的局部复制保护同步恢复导致的换铃；State.done 在重试时保留旧、新尝试各自的完成份额；SimCard 的 capture 随重连参数和当前连接快照保存，deliver 移入工作线程连接并在事件循环退出后撤销。上述均非固定闭包的闲置成员副本。Task retiring 接线、Qt 排队闭包与绘图局部 lambda 无同类成员重复，串口/Pcap 的局部桥接负责不同的调用签名，保持现状。
 
-外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；借用者通过 retiring 在派生状态清理前撤销引用。独立原型仍按 engine → card → gimbal 逆序销毁。
+外部通过正常析构释放设备；经 DeviceBase 指针销毁时，虚析构进入末端 final 类。末端析构首句调用私有 PreDestruction，父层 protected 实现仅供继承链显式接续，不存在外部可用的预析构入口。QML 所有者正常释放业务对象；运行借用先由锁/完成链撤销，登记引用在 QObject 销毁时移除。独立原型仍按 engine → card → gimbal 逆序销毁。
 
-关停入口只属于线程源（2026-10-24 用户定）：Handle.stop 统一负责所属线程/禁止自等待的检查、唤醒、促断及等待，Device 预析构直接调用它，不保留 stopReceiving 转发。connBreak 由 stop 在所属线程调用，允许虚拟卡清理主线程的定时器和待采样请求，不承诺任意线程可调。DAQ 本身持有处理线程，私有 stopWorker 负责 quit/wait；收包回调不访问 DAQ 本层成员，因此本层不重复停 Handle。正常预析构中各调用一次；DAQ 首先停 worker，再取消本层测试协程，最后接续 Device 停收包、发 retiring、撤运行槽及锁；虚拟卡在接续 DAQ 前先停自身主线程风场定时器。撤单时父层尚完整，连接有效时按正常路径发协议停机命令。没有平行停止链。父层 PreDestruction 仍在末端析构体内执行，并不触发父类析构或提前销毁派生成员；具体型号无需重复停线程。DAQ 基类析构仍调用 stopWorker，覆盖末端构造抛异常、末端析构不会执行的路径；正常销毁到此时线程已停。Handle 自己也保留独立使用时的析构关停。主线程同步析构不泵事件，QObject 销毁时移除以设备为上下文的积压消息；不引入关停标志或退出排空。
+关停入口只属于线程源：Handle.stop 负责所属线程/禁止自等待检查、促断及同步等待。DAQ.stopWorker 负责处理线程 quit/wait。最终 Core 或独占它的桥接器先同步关闭来源，再清理被访问状态；不保留 stopReceiving 等薄转发、第二条停止链或状态位。Qt 销毁会移除排队消息，但不能替代在途上传的同步等待。
 
 处理线程退出时局部处理 lambda 与 QObject 锚点在该线程内销毁；主线程同步 wait 后继续取消与销毁，不迁移线程归属，不排空保存。
 
@@ -373,7 +377,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 - `SurfaceItem` 保存已准备快照、相机、调色板与注记子 Item；快照只含钳值/归一化后的 QVector<float> 高度、实际 Z 范围、网格与版本，**不保存原始 QVector<double>，也不保留输入引用或回调**。renderer 同步这份显示快照并上传 GPU，不接触原谱。因钳值信息不可逆，修改 Z 范围需由控制器重新提交原谱；旋转/缩放/resetCamera 只改相机并重绘，不调用 prepareSurface，也不更新高度版本。Qt 管输出附件。隐藏恢复分工是：控制层补推最新原谱，绘制层沿常规初始化恢复资源；二者不互相代管。
 - `SurfaceAxes` 三轴同算法：轴向 u、相机视线 d，法线 n=normalize(d−u·dot(d,u))，由 u×n 的两个符号统一选择投影向下、水平时向左的文字 down/离轴向量，再求 right=n×down。沿轮廓选宿主边；字顶朝轴、基线平行、正面朝相机，不镜像，允许顺轴或逆轴阅读。Scene 先放三维线和文字，再投影/避让成 Frame；优先级统一为轴名、端点、中间刻度，不给 Z 特例。保留轴向压缩，极窄文字隐藏；注记为叠加绘制，不与曲面做深度遮挡。
 - 网格与坐标轴同读 palette.text；世界尺寸 2×2×1.4。较长水平边约十格，以行列数和世界长度换算至少一格的整数步长，零点对齐，不随视角跳档。曲面 shader 同次计算网线，无额外线几何或共面深度冲突。固定 SSAA 宽高各 2 倍物理像素，Qt 线性缩小；按实际目标/输出比例将导数换回最终像素，保持线宽和过密淡出。尺寸/所属窗口/DPR 变化共用一个更新机制。
-- 各设备的谱信号只接自己的 Surface；双通道各有独立 Z 范围。页面和图表页仍常驻，QML 创建并销毁 Item；不再有设备 chartItems 清单、借还或 C++ 图表控制成员。设备属于 QML 官邸，Connections 随接收页面销毁自动断开；跨设备借用在 retiring 时同步撤销。主程序与独立程序编译同一份头、QML 控制器和 shader；DemoSource 只存在独立程序。
+- 各设备的谱信号只接自己的 Surface；双通道各有独立 Z 范围。页面和图表页仍常驻，QML 创建并销毁 Item；不再有设备 chartItems 清单、借还或 C++ 图表控制成员。设备属于 QML 官邸，Connections 随接收页面销毁自动断开；跨设备运行借用在关闭时由锁/完成链撤销。主程序与独立程序编译同一份头、QML 控制器和 shader；DemoSource 只存在独立程序。
 
 行列来自型号配置。国耀 450×200、640×128，CDL 400×80；HOM 当前是 **80 距离门×160 频点**，此前用户列举的 160×80 也作为通用绘图库测试尺寸，不据此交换采集协议维度。真实硬件谱、长期运行、多屏 DPI 移动与强制显卡丢失仍未完成验证；普通资源释放重建不等同显卡故障。旧图、业务层/监听钩子、构建和打包依赖已删除；CMake 移除了查找、链接、自动初始化和专用警告宏，程序入口显式选择 D3D11。
 

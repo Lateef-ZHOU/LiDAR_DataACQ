@@ -78,7 +78,7 @@ inline void mainThreadSampling()
     int queries = 0;
     RxTime queriedBegin{}, queriedEnd{}, receivedAt{};
     quint64 receivedId = 0;
-    LidarSimCardHandle handle([&](const QByteArray &data, RxTime at) {
+    CallbackHandle<LidarSimCardHandle> handle([&](const QByteArray &data, RxTime at) {
         workerDelivery = QThread::currentThread() != gui;
         receivedAt = at;
         receivedId = qFromUnaligned<quint64>(data.constData());
@@ -132,7 +132,7 @@ inline void samplingShutdownAndStaleFrame()
     std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
     std::atomic<bool> accepted = false;
     int queries = 0;
-    auto handle = std::make_unique<LidarSimCardHandle>([&](const QByteArray &data, RxTime at) {
+    auto handle = std::make_unique<CallbackHandle<LidarSimCardHandle>>([&](const QByteArray &data, RxTime at) {
         entered.release(); acquire(release);
         accepted = receiving.load()->feed(data, at);
         completed.release();
