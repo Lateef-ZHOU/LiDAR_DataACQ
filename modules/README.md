@@ -75,7 +75,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `9d74a19b91494354b3709bed04603a61ed3408bd` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `c1b2b7f88f0c56b8c2e744c122c2dcfc4a91f5c0` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `06b83b674065c3d63506f49bcf8682f814da36c1` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `c5cd5088569675e0508015820f642e32efff0e1c` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `eb5c41cf6261df659bfd012acdc1481e22168abf` |

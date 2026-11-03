@@ -1707,3 +1707,9 @@ Windows/MSVC/Qt 6.11.2：HandleCore 增量 Release 构建及 CTest 6/6（4.86 �
 - 主程序原 build 增量 Release 成功，build/build-handle-open-close.log；保留既有 Qt 头内 C4702 共 12 条。八秒 offscreen 冒烟通过，build/smoke-handle-open-close.json，只有既有 FT_New_Face 字体提示，无新增诊断。原 build/run_LiDAR_DataACQ.cmd 对应新可执行文件。
 - 本轮未重跑全部生命周期/型号测试；Bridge 与 DMA 测试仅同步调用名，未执行 Linux/ARM 或硬件验证。未更新板卡、旧 sim-ui、simonly、Docker 或 Release。
 - 依赖固定版本见 modules/README；均为本地提交，使用相邻源码覆盖，不声称远端拉取通过。本轮不推送。
+## 2026-11-04：Device.start 在线替换（用户定）
+
+- 准入检查提前，删除运行槽非空拒绝；正时限直接重启看门狗，非正时限停止旧表，覆盖发送失败提前返回。未改变 CAS 完成权、消费链、重连和关闭。
+- Windows/MSVC/Qt 6.11.2 主程序增量 Release 构建通过：`build/build-start-replacement.log`，保留既有 Qt C4702 共 12 条。八秒离屏冒烟通过：`build/smoke-start-replacement.json`，只有既有 FT_New_Face 提示，新增 stderr 为零；只终止自身探针，不代表自然退出验证。
+- 生命周期探针重新构建；首轮发现旧测试调用被 Device.send 隐藏，改为显式 SimGimbalHandle::send 后通过。CTest `start_replacement` 1/1，1.93 秒，覆盖同锁替换、新时限策略、旧完成消息及在途收集替换。日志 `build/virtual-lifecycle/start-replacement-build.log`、`Testing/Temporary/LastTest.log`。首次旧测试构建目录有两条旧 shader 路径的 MSB8064 提示，后续增量构建通过。本轮未执行其他生命周期分支、Linux 或实物测试。
+- 固定本地 DeviceCore 06b83b6，保留相邻源码覆盖；原启动入口及可执行文件已更新，不声称远端拉取验证。本轮不推送、不发 Release，不动板卡。

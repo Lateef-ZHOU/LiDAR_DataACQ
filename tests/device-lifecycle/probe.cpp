@@ -1096,6 +1096,53 @@ void sourceTypeChecks()
     require(mismatches == 18, "GMB types were not rejected at begin");
 }
 
+// 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
+void onlineReplacement()
+{
+    auto state = std::make_shared<ProbeState>();
+    state->waitData = state->repeatData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    RoutingDAQ owner(audit);
+    auto &core = owner.device();
+    QString failure;
+    QObject::connect(&core, &RoutingTestCore::logMessage, &owner,
+                     [&](const QString &text) { failure = text; });
+    require(!core.start({}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
+            "admission must precede null prototype validation");
+    require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
+    const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
+    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
+    require(core.tryLock(lock), "replacement lock failed");
+    const auto proto = [](int ms) { return std::make_shared<RoutingCollector>(ms, DAQContext{}); };
+    int oldDone = 0, nextDone = 0;
+    require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
+    require(!core.start({}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
+    require(!core.start({}, [](auto) {}, lock) && failure.contains(QStringLiteral("Collector")), "missing prototype not rejected");
+    require(state->starts == 1, "rejected replacement sent commands");
+    require(core.start(proto(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
+    QElapsedTimer elapsed; elapsed.start();
+    while (elapsed.elapsed() < 350) { QCoreApplication::processEvents(); QThread::msleep(1); }
+    require(state->starts == 2 && oldDone == 0, "old timed request survived replacement");
+    require(spinUntil([&] { return state->starts >= 3; }), "new timeout did not retry");
+    state->allowData.release(); acquire(state->afterData);
+    require(spinUntil([&] { return nextDone == 1 && audit->snapshot().size() == 1; }), "replacement result not delivered");
+    require(oldDone == 0, "superseded request was delivered");
+    core.releaseLock(lock);
+    for (const bool sendSucceeds : {true, false})
+    {
+        require(core.start(proto(40), [](auto) {}, {}), "unlocked timed request failed");
+        state->sendSucceeds = sendSucceeds;
+        require(core.start(proto(NoWatchdogMs), [](auto) {}, {}) == sendSucceeds, "untimed replacement result incorrect");
+        const int sent = state->starts;
+        elapsed.restart();
+        while (elapsed.elapsed() < 120) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        require(state->starts == sent, "old watchdog retried untimed replacement");
+        state->sendSucceeds = true;
+        core.stop({});
+    }
+    core.close();
+}
+
 void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 {
     auto state = std::make_shared<ProbeState>();
@@ -1174,7 +1221,7 @@ void queuedCompletionsWatchdog()
             "queued completions lost identity or consumed an unfinished retry");
 }
 
-void staleAttemptDoesNotConsume()
+void staleAttemptDoesNotConsume(bool replaceOnline = false)
 {
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
@@ -1183,7 +1230,10 @@ void staleAttemptDoesNotConsume()
     require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
     require(device.begin(std::make_shared<RoutingCollector>(30, DAQContext{}, gate), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
-    require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
+    if (replaceOnline)
+        require(device.begin(std::make_shared<RoutingCollector>(NoWatchdogMs), [](auto) {}, {}), "online replacement of blocked attempt failed");
+    else
+        require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
     device.device().stop({}); QCoreApplication::processEvents();
     require(audit->snapshot().empty(), "superseded attempt was consumed");
@@ -1770,7 +1820,7 @@ void manualSendFailures()
             "occupied command admission was not rejected exactly once");
     gimbal.device().releaseLock(owner);
     simulatedLogs.clear();
-    require(!source->send(QByteArray("bad")) && simulatedLogs.size() == 1
+    require(!source->SimGimbalHandle::send(QByteArray("bad")) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
             "virtual malformed command did not report its own failure");
     require(gimbal.issueGoTo(10, 20, {}) && gimbal.issueStop() && simulatedLogs.size() == 1,
@@ -2394,6 +2444,18 @@ int main(int argc, char **argv)
                      {false, false, false, true, false, false, false, true, false});
         taskSequence<SnakeTask>( {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1},
                      {false, false, false, true, false, false, true, false, false, true, false, false, true, false});
+        return 0;
+    }
+    if (app.arguments().contains("--start-replacement"))
+    {
+        onlineReplacement();
+        for (const bool timedNext : {false, true})
+            for (const bool stopBeforeNext : {false, true})
+                oldCompletionWatchdog(timedNext, stopBeforeNext);
+        queuedCompletionsWatchdog();
+        staleAttemptDoesNotConsume();
+        staleAttemptDoesNotConsume(true);
+        qInfo("PASS: online replacement, admission order, new watchdog policy and old completion ownership");
         return 0;
     }
     handleShutdown();

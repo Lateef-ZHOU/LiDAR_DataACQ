@@ -54,3 +54,7 @@ set_tests_properties(run_awaiter_handoffs PROPERTIES TIMEOUT 30)
 set_tests_properties(daq_factory_ownership PROPERTIES TIMEOUT 30)
 set_tests_properties(device_lifecycle task_sequences run_awaiter_null device_coro_contracts run_awaiter_reuse run_awaiter_handoffs daq_factory_ownership PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;C:/CPPLibrary/libserialport/bin\;C:/Windows/System32/Npcap\;$ENV{PATH}")
+
+add_test(NAME start_replacement COMMAND device_lifecycle_probe --start-replacement)
+get_test_property(device_lifecycle ENVIRONMENT probe_environment)
+set_tests_properties(start_replacement PROPERTIES TIMEOUT 30 ENVIRONMENT "${probe_environment}")
