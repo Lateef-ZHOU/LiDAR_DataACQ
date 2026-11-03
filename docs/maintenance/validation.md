@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-11-03：Windows 2.2.0 笔记本测试 Release
+
+- 版本升为2.2.0，业务代码与17项固定依赖沿用已验收 master。独立 build/r220 从 GitHub HTTPS 获取全部自有模块，逐项核对 origin、HEAD、干净工作区，与第三方源码包的 module-commits.json 一致；无 FETCHCONTENT_SOURCE_DIR 覆盖。Qt6.11.2、VS18/MSVC、Windows x64 Release 构建主程序及 laser_assembly 成功，无 C++ 编译警告。最初尝试原 build 因正在运行的 exe 被锁而出现 LNK1104，改用独立目录后成功，未中断用户程序。
+- 按 CMake 生成的响应文件运行15组 qmllint，全部退出0，无 Warning/Error，保留既有 unused-import Info。D3D11 的 laser_assembly 使用生产 Workbench，四设备三任务、两DAQ登记、唯一后端、九个同级图窗、三路非均匀数据与历史验证通过；8秒自然退出0，stderr为空，截图 assembly.png。未连接实物设备。
+- make_dist 收集1854个文件、82.4 MiB，Qt/VC/OpenMP/libserialport随包，Npcap不捆绑。运行包压缩后31925045字节；解压后1854个文件逐项SHA256一致，两个zip的CRC验证通过；第三方源码包内部清单与17模块版本再次核对通过。未覆盖历史运行包或源码包。
+- 原始便携目录及zip解压目录分别运行清洁PATH离屏8秒检查，均DIST OK，无额外stderr；该检查由探针结束自身进程，不代表自然退出。另由解压包的“启动.cmd”启动Windows/D3D11，8秒后存活，31个Qt/VC/串口运行模块均来自包内，wpcap来自系统Npcap；向该测试PID投递WM_CLOSE，应用与启动脚本均正常退出0。最初验证脚本经Windows PowerShell5读取无BOM临时脚本，中文启动路径识别失败；改由UTF-8的PowerShell7执行原测试后通过，交付脚本与产物未改。
+- 更新部署README：10 kHz/Profile7/240×240、九图平铺、实际帧头换算、风速参考配置、门宽归一化待办与单通道460800字节原谱。程序仍不自动连接；笔记本须自行安装Npcap，用户负责现场通信测试。本轮没有板卡、eMMC、Linux、simonly或旧Docker交付操作。
+- 证据位于 build/r220：configure.log、build.log、remote-pins.json、lint-release.log/lint-results.json、assembly.*、package.log、package-smoke.log、extracted-smoke.log、archive-verification.log、zip-verification.json、desktop-result.json、desktop-modules.json及各启动日志。发布附件为 dist/LiDAR_DataACQ-2.2.0-win64.zip、LiDAR_DataACQ-2.2.0-third-party-sources.zip、LiDAR_DataACQ-2.2.0-SHA256SUMS.txt；按用户要求提交master、标记v2.2.0并发布GitHub Release。
+
 ## 2026-11-03：发布四采集卡图窗整理
 
 - 已推送 GitHub master：cdl5Device `71b0ec552c7f62f5adaaa60c43e9ba697924a90e`、HfnlDevice `c6f64dd17cbef9222aead17551fa07cbf6337526`、LidarQDevice `89fdb14007c9c9a01f48350045275114dd676169`、SimCardDevice `c7ab92b73ac7ef67758a89adb26fa5dc30bb7576`。远端分支核对一致，四库工作区干净；CDL5 同时包含此前已提交的 10kHz 板卡验证说明，未新增硬件操作。

@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 Windows Release 2.2.0（用户定）：发布当前 10 kHz/Profile7/240×240 CDL5 官邸与九图平铺版，四设备三任务保持。独立 build/r220 从远端固定版本构建，17 个模块无本地覆盖；Release、15 组 qmllint、D3D11 装配、解压包清洁环境启动及通过启动.cmd 启动/正常关闭验证通过。运行包、第三方源码及校验清单在 dist；笔记本需安装 Npcap。风速标定与门宽功率归一化边界见 docs/windows-release.md，完整证据见维护操作。本轮不更改板卡、旧 Release、simonly 或 Docker。
+
 2026-11-03 发布（用户定）：四采集卡官邸已推送 GitHub，主程序固定 cdl5Device 71b0ec5、HfnlDevice c6f64dd、LidarQDevice 89fdb14、SimCardDevice c7ab92b；完整 SHA 见 modules/README 与 ResidenceDependencies.cmake。原 build 清除全部源码覆盖，从 HTTPS 远端检出上述提交，Windows Release、四模块 qmllint、生产页面 D3D11 八秒装配均通过。原启动入口更新，本轮推送 master，不发 Release；下方本机覆盖记录为发布前阶段。
 
 2026-11-03 图窗整理（用户定）：CDL5 九张图在同一级按 ADC0/1/2 平铺，不再嵌套；所有采集卡统一使用功率谱、径向风、风廓线，有通道则用“通道·图名”。CDL5 副标题缩为网口·UDP·10kHz，保留顶部等宽规则，现有屏幕内完整显示。原 build 以相邻 cdl5Device/HfnlDevice/LidarQDevice/SimCardDevice 源码覆盖接入，远端固定版本未变；Windows 构建、四模块 QML 检查及 D3D11 八秒装配通过，原启动入口已更新。仅本地提交，未推送/发 Release；具体版本与证据见 modules/README 和维护操作。
