@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：SerialConn::write 改为 bool send，连接层判断完整发送并输出失败原因，Handle 只验空连接和发一次日志。固定本地 HandleCore 3d0bf05，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，未推送。
+
 2026-11-03 用户定：SerialHandle 删除 Base 别名与继承构造声明，SerialConn 接收循环统一命名 loop，收发和关闭行为保持。固定本地 HandleCore 9f571ab，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，未推送。
 
 2026-11-03 用户定：ResourcePhase 及 Qt 登记合入 HandleBase.h，独立头和旧引用删除；UICore 的 QML 登记同步适配，枚举名与阶段行为不变。固定本地 HandleCore 753f884 / UICore 17ec443，两库用相邻源码覆盖；Windows 库测试 9/9、3/3，主程序增量构建与八秒冒烟通过。未推送，详见维护操作。

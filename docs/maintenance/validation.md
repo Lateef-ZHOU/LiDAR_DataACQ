@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：串口发送返回布尔结果（用户定）
+
+- SerialConn::write 改为 bool send(data, error)，由连接层判断完整写入、负错误码和短写；失败原因经 QString 输出参数交 Handle 推送一次日志。connSend 不再判断字节数，保留空连接检查；loop/breakLoop、收发线程、写互斥和关闭行为不变，不新增错误缓存或回调。
+- 固定本地 HandleCore 3d0bf05831a545dcbbb5b4a886242847e10cb17a，继续相邻源码覆盖。Windows 库全模块 Release、公开头编译与 CTest 9/9（12.50 秒）通过，覆盖完整写入、短写、零字节超时、负错误码及单次日志；主程序增量构建和八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示。证据：库 build-virtual-all/{build,test}-serial-send.log，应用 build/build-serial-send.log、build/smoke-serial-send.{json,stdout.log,stderr.log}。探针只终止自身进程，不代表自然退出验证。
+- 原启动入口对应可执行文件已更新；未测 Linux、ARM 或硬件，未推送、不发 Release。
+
+
 ## 2026-11-03：串口别名及循环命名整理（用户定）
 
 - SerialHandle 删除 Base 同义别名和继承构造声明，SerialConn::receive 改为 loop，connLoop 调用同步更新；不改变成帧、收发、重连及关闭行为。固定本地 HandleCore 9f571ab421a7d41f317ecfbcae85cdc79b8d07c8，继续相邻源码覆盖。
