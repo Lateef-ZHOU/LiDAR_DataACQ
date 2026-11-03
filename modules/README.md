@@ -1,5 +1,7 @@
 # 模块与官邸
 
+2026-11-03 用户定：SerialConn 删除重复复制禁令，四项编译期断言维持不可复制、不可移动；库测试、PelcoDHandle、LaserHandle 删除无效继承构造声明，串口描述注释按实际枚举用途修正。收发、重连及关闭不变。主程序固定本地 HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020，并继续相邻源码覆盖；未推送，验证见维护操作。
+
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
 
 2026-11-03 本地迁移：Handle 上传纯虚化与 Device 继承接入已验证。下列本轮升级项尚未推送；原 build 通过相邻仓库源码覆盖构建，不表示已验证远端下载。发布时先推送库，再取消源码覆盖验证固定提交；旧 Release、simonly 和板卡未动。
@@ -34,7 +36,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `ac84442ceeba02c72e239d907441912a72ed78c7` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `2b8212592940665c7c11e7eb60865bdc3bcd4c63` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `21f52e84fc0831aa710fbbee45259e5c7daab758` |
 | [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `160e76b16e98c621274ba30a604970d5017fe114` |
 | [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `a6b43c45ca4a020095b3c75ef1c5aafa73a6870a` |
@@ -43,7 +45,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `0e8f605e8fda336a11c5cd9102604c257b3f137a` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `fa206be4c7b24f68d9091c864ec846a70bebcb68` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `e5c6b45c919e7cfb13718f6c696aaf43b4830213` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `1f22aec322b4b3df88c219cad31d7fda7c1d2b49` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `e598020a88b07a595ee447ebd3d182ddbe8caf36` |
 | [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `aac718be7fc6d9dfddfcda04fb036eeef9f535ff` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
@@ -67,7 +69,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `e662bb424227149bc09bad8b8d73940f05f7dd5c` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `5afbfc6b2ee5b9c8a4e1138e8c2ab7a2d02b0e56` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `7351b500b7954eaf6f800c5a3096c171c3af7509` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `19faa99f7db47f25b568c7e1ed4e1c49c24e2fc9` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `17ec443437bf4f3b4f5ac4df8bde2ec6707e7e66` |

@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：SerialConn 删除重复复制禁令，四项编译期断言维持不可复制、不可移动；库测试、PelcoDHandle、LaserHandle 删除无效继承构造声明，串口描述注释按实际枚举用途修正。收发、重连及关闭不变。主程序固定本地 HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020，并继续相邻源码覆盖；未推送，验证见维护操作。
+
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
 
 2026-11-03 用户定：SerialHandle 删除重复的 onRX/onTX 纯虚声明，沿用 Handle 约束。固定本地 HandleCore 0f42c2a，继续相邻源码覆盖；收发、重连和关闭保持。Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。仿真 Handle 随后按本页最新停点迁入各自官邸。

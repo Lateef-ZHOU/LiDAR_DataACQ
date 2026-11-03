@@ -1638,3 +1638,13 @@ HTML 成品放 `Downloads/LiDAR_DataACQ/`，另存独立 `Lateef-ZHOU/LiDAR_Data
 2026-11-03 用户定：SerialHandle 删除重复的 onRX/onTX 纯虚声明，沿用 Handle 约束。固定本地 HandleCore 0f42c2a，继续相邻源码覆盖；收发、重连和关闭保持。Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。仿真 Handle 的仓库归属仅分析，尚未迁移。
 
 HandleCore 增量构建与 CTest 9/9（12.54 秒），包含 MissingRX/MissingTX 抽象类断言。主程序本地覆盖增量构建无警告错误，八秒离屏存活；仅已有 FT_New_Face 字体提示，新增 stderr 为零。证据：build/build-serial-contract.log、build/smoke-serial-contract.json；库 build-virtual-all/build-serial-contract.log、test-serial-contract.log。未跑 Linux 或实物验证，不声称已从远端拉取本次未推送提交。
+
+## 2026-11-03：串口声明与注释整理（用户定）
+
+SerialConn 删除 Q_DISABLE_COPY，由现有成员维持不可复制、不可移动；测试增加四项类型特征 static_assert。清理库内两个测试及 PelcoDHandle、LaserHandle 的无效继承构造声明；SerialPortInfo 注释明确描述用于枚举展示、不参与身份比较。收发、重连、关闭及协议逻辑均未改。
+
+Windows/MSVC/Qt 6.11.2：HandleCore 增量 Release 构建及 CTest 6/6（4.86 秒）通过；主程序相邻源码覆盖增量构建成功，无 C++ 编译诊断；八秒离屏冒烟存活，只有原有 FT_New_Face 字体提示，无新增 stderr。原 build/Release 可执行文件已更新，启动入口不变。冒烟只终止自身探针，不代表自然退出验证。未测 Linux、ARM 或真实设备，未重跑官邸独立专项。
+
+固定本地版本：HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020；保留相邻源码覆盖，不声称远端可拉取这些未推送提交。证据：HandleCore/build-virtual-all/{build,test}-serial-cleanup.log；本仓 build/build-serial-cleanup.log、build/smoke-serial-cleanup.{json,stderr.log,stdout.log}。本轮不推送、不发 Release。
+
+固定依赖更新后，原 build 自动重新配置及增量构建再次通过（build/build-serial-cleanup-pin.log）；保留既有可选 Qt/Vulkan 配置提示。

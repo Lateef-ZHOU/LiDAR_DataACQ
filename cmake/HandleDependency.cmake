@@ -8,6 +8,6 @@ set(LIDAR_HANDLE_CORE_REPOSITORY "https://github.com/Lateef-ZHOU/HandleCore.git"
 # 只随已验证的库提交显式升级，不追踪分支头。各验证入口共用本声明。
 FetchContent_Declare(lidar_handle_core
     GIT_REPOSITORY "${LIDAR_HANDLE_CORE_REPOSITORY}"
-    GIT_TAG e662bb424227149bc09bad8b8d73940f05f7dd5c
+    GIT_TAG 5afbfc6b2ee5b9c8a4e1138e8c2ab7a2d02b0e56
 )
 FetchContent_MakeAvailable(lidar_handle_core)
