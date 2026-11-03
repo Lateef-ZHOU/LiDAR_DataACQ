@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-11-03：发布四采集卡图窗整理
+
+- 已推送 GitHub master：cdl5Device `71b0ec552c7f62f5adaaa60c43e9ba697924a90e`、HfnlDevice `c6f64dd17cbef9222aead17551fa07cbf6337526`、LidarQDevice `89fdb14007c9c9a01f48350045275114dd676169`、SimCardDevice `c7ab92b73ac7ef67758a89adb26fa5dc30bb7576`。远端分支核对一致，四库工作区干净；CDL5 同时包含此前已提交的 10kHz 板卡验证说明，未新增硬件操作。
+- 主程序 ResidenceDependencies.cmake 保持 GitHub HTTPS 地址并改为上述完整 SHA；原 build 清空四库源码覆盖，核对全部 FETCHCONTENT_SOURCE_DIR 均为空。实际 build/_deps 检出的 HEAD、origin 与声明一致且无修改，记录于 build/remote-pins-flat-charts.json。
+- 原 Qt6.11.2/MSVC Release 的 LiDAR_DataACQ、laser_assembly 重建通过，未发现 C++ 编译警告。重新用 CMake 生成参数检查上述四库 qmllint，4/4 退出0；仅保留虚拟卡旧 unused-import Info。配置仍有既有可选 QtTaskTree/private API/Vulkan 提示。
+- 远端版 laser_assembly 使用生产 Workbench，Direct3D11 运行8秒自然退出0、stderr为空，四设备三任务、两 DAQ 登记、唯一后端、九个同级图窗和三 ADC 数据/历史验证通过。截图 build/publish-flat-charts.png 确认九标签、缩短副标题和完整侧栏。未连接硬件；本轮没有声称 Linux 或 GitHub Actions 已通过。
+- 证据：build/configure-publish-flat-charts.log、build/build-publish-flat-charts.log、build/lint-publish-flat-charts.json 及四个 lint-publish-flat-*.log、build/assembly-publish-flat-charts.stdout.log / stderr.log。更新原 build/Release/LiDAR_DataACQ.exe，原 build/run_LiDAR_DataACQ.cmd 不变。
+- 按用户要求完成本地验证后推送主程序 master；不创建标签或 Release，不改 simonly 应用固定版本、旧 sim-ui、交付包、板端和 eMMC。
+
 ## 2026-11-03：采集卡图名统一、CDL5 九图平铺
 
 - CDL5 三规格取消内层通道 TabPane，主区直接接入九个常驻 Page，依次 ADC0/1/2 的功率谱、径向风、风廓线。国实的 HOM/CDL 也用“通道·图名”；国耀两规格与虚拟卡使用三种无通道图名，虚拟卡的额外风场真值页保留。径向风页仍有风速/CNR，两类风廓线数据接口与所有采集链路不变。

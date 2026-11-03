@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 发布（用户定）：四采集卡官邸已推送 GitHub，主程序固定 cdl5Device 71b0ec5、HfnlDevice c6f64dd、LidarQDevice 89fdb14、SimCardDevice c7ab92b；完整 SHA 见 modules/README 与 ResidenceDependencies.cmake。原 build 清除全部源码覆盖，从 HTTPS 远端检出上述提交，Windows Release、四模块 qmllint、生产页面 D3D11 八秒装配均通过。原启动入口更新，本轮推送 master，不发 Release；下方本机覆盖记录为发布前阶段。
+
 2026-11-03 图窗整理（用户定）：CDL5 九张图在同一级按 ADC0/1/2 平铺，不再嵌套；所有采集卡统一使用功率谱、径向风、风廓线，有通道则用“通道·图名”。CDL5 副标题缩为网口·UDP·10kHz，保留顶部等宽规则，现有屏幕内完整显示。原 build 以相邻 cdl5Device/HfnlDevice/LidarQDevice/SimCardDevice 源码覆盖接入，远端固定版本未变；Windows 构建、四模块 QML 检查及 D3D11 八秒装配通过，原启动入口已更新。仅本地提交，未推送/发 Release；具体版本与证据见 modules/README 和维护操作。
 
 2026-11-03 FPGA 已更新：用户授权备份并替换 BOOT.BIN 的 PL 分区、正常重启；现场活动逻辑现为 10 kHz/Profile7/240×240/三ADC，匹配现有 Cdl5TenKModule。实际寄存器与一次 1 秒真实采集完整帧均已验证，DMA 驱动及两桥接服务自动恢复。内核、其他启动分区、系统库、root镜像和eMMC不变；旧 BOOT.BIN 在 SD 与本机双份备份。详情见维护操作及 cdl5Device/VALIDATION；下方“当前仍5k”为本次更新之前的历史阶段。

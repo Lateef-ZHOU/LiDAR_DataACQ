@@ -1,17 +1,8 @@
 # 模块与官邸
 
-## 本机图窗整理（2026-11-03）
+## 图窗整理发布（2026-11-03）
 
-原 build 暂用以下相邻源码覆盖，正式远端版本表及 CMake 固定 SHA 保持不变；本轮未推送。通过 Windows Release、四模块 qmllint 和生产 Workbench 的八秒 D3D11 装配，详情见维护操作。
-
-| 仓库 | 本地提交 | build 的源码覆盖变量 |
-|---|---|---|
-| cdl5Device | `71b0ec552c7f62f5adaaa60c43e9ba697924a90e` | `FETCHCONTENT_SOURCE_DIR_LIDAR_CDL5DEVICE` |
-| HfnlDevice | `c6f64dd17cbef9222aead17551fa07cbf6337526` | `FETCHCONTENT_SOURCE_DIR_LIDAR_HFNLDEVICE` |
-| LidarQDevice | `89fdb14007c9c9a01f48350045275114dd676169` | `FETCHCONTENT_SOURCE_DIR_LIDAR_LIDARQDEVICE` |
-| SimCardDevice | `c7ab92b73ac7ef67758a89adb26fa5dc30bb7576` | `FETCHCONTENT_SOURCE_DIR_LIDAR_SIMCARDDEVICE` |
-
-覆盖路径为 `C:/Users/lateef_zhou/GithubRepo/<仓库名>`。CDL5 三规格平铺九图、精简副标题；各采集卡统一图名。后续发布时先推送这四库，再更新固定版本、清除覆盖并验证远端拉取；当前不声称全新克隆已包含本轮界面。
+cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master，主程序通过 HTTPS 按下表完整 SHA 引用。原 build 清除四库的 FETCHCONTENT_SOURCE_DIR 覆盖，从远端检出固定版本；验证结果见维护操作。CDL5 三规格平铺九图、精简副标题，各采集卡统一图名；本轮不发新 Release。
 
 2026-10-26 用户定：公共库与九个官邸均为独立公开仓库，采用 MIT（2026 周涛 / ZHOU TAO）。应用只保存装配和集成验证，FetchContent 固定完整提交，不保留外部源码副本或转发头。
 
@@ -38,14 +29,14 @@
 | [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `60a4ebfad0a4c84cff5aca01594e0879fe77b186` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `c293a27140b8253ae26c50855e82327fd1eb5f99` |
 | [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `8643126f72db1586ef52394b5d88e17d0a561425` |
-| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `f23e2c60578c16d521fc18762fd1119881285832` |
-| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `2230a802b060293c6b6719fb7a076548e91733e9` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `a52fc630951a82eb3c5b1f128a6b4cca86fe5c85` |
+| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `c6f64dd17cbef9222aead17551fa07cbf6337526` |
+| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `89fdb14007c9c9a01f48350045275114dd676169` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `c7ab92b73ac7ef67758a89adb26fa5dc30bb7576` |
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `0e8f605e8fda336a11c5cd9102604c257b3f137a` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `fa206be4c7b24f68d9091c864ec846a70bebcb68` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `e5c6b45c919e7cfb13718f6c696aaf43b4830213` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `4da0ff311a7915fc3ac54f0905588e019a69d0fc` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `00bee6b26bdd9aa5531dc8271e67e194d0e6c3cc` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `71b0ec552c7f62f5adaaa60c43e9ba697924a90e` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
