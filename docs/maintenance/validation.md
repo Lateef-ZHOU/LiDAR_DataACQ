@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：串口发送删除详细错误输出（用户定）
+
+- SerialConn::send(data) 只返回 bool，完整写入成功，短写和底层错误返回 false。删除 QString 错误输出参数，Handle 失败时只记录一次“串口发送失败”；替代下方上一轮的详细诊断接口。接收、重连、写互斥和关闭行为保持。
+- 固定本地 HandleCore 7451a3a8beb67901b88ca38437a864a97d6ad678，继续相邻源码覆盖。Windows 库全模块 Release、公开头编译及 CTest 9/9（12.52 秒）通过；主程序增量构建和八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示。证据：库 build-virtual-all/{build,test}-serial-bool.log，应用 build/build-serial-bool.log、build/smoke-serial-bool.{json,stdout.log,stderr.log}。冒烟只终止自身探针，不代表自然退出验证。
+- 原启动入口对应可执行文件已更新；未测 Linux、ARM 或硬件，未推送、不发 Release。
+
+
 ## 2026-11-03：串口发送返回布尔结果（用户定）
 
 - SerialConn::write 改为 bool send(data, error)，由连接层判断完整写入、负错误码和短写；失败原因经 QString 输出参数交 Handle 推送一次日志。connSend 不再判断字节数，保留空连接检查；loop/breakLoop、收发线程、写互斥和关闭行为不变，不新增错误缓存或回调。
