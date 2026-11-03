@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：串口发送删除冗余互斥（用户定）
+
+- SerialConn::send 删除 lock_guard、writeGate_ 及 mutex 头，主动发送和排队回复均由所属主线程串行执行；不改收包、重连、关闭和布尔返回语义。HandleCore 当前说明和维护约束同步删除写互斥要求。
+- 固定本地 HandleCore 337dc97f67c74da3d55e27a9fd2578194fdfe70a，继续相邻源码覆盖。Windows 库增量全模块 Release、公开头编译及 CTest 9/9（12.51 秒）通过，包含回复主线程发送、串行写和重连关闭检查；主程序增量 Release 和八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示。
+- 证据：库 build-virtual-all/{build,test}-serial-no-lock.log；应用 build/build-serial-no-lock.log、build/smoke-serial-no-lock.{json,stdout.log,stderr.log}。冒烟只终止自身探针，不代表自然退出验证。原启动入口对应程序已更新，未测 Linux、ARM 或硬件，未推送、不发 Release。
+
+
 ## 2026-11-03：串口发送删除详细错误输出（用户定）
 
 - SerialConn::send(data) 只返回 bool，完整写入成功，短写和底层错误返回 false。删除 QString 错误输出参数，Handle 失败时只记录一次“串口发送失败”；替代下方上一轮的详细诊断接口。接收、重连、写互斥和关闭行为保持。

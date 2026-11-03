@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：SerialConn 删除 lock_guard、writeGate_ 和 mutex 头，所有发送仍在所属主线程串行执行，重连和关闭不变。固定本地 HandleCore 337dc97，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，仅有既有字体提示，未推送。
+
 2026-11-03 用户定：SerialConn::write 改为 bool send(data)，完整写入才成功，短写或底层错误只返回 false，不输出错误详情；Handle 只验空连接并统一记录一次“串口发送失败”。固定本地 HandleCore 7451a3a，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，未推送。
 
 2026-11-03 用户定：SerialHandle 删除 Base 别名与继承构造声明，SerialConn 接收循环统一命名 loop，收发和关闭行为保持。固定本地 HandleCore 9f571ab，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，未推送。
