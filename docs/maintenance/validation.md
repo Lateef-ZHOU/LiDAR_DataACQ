@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：Pcap 启动入口收敛（用户定）
+
+- 删除 PcapHandle::start，统一由基类既有 isRunning 拒绝分支报告失败；删除要求更换参数先手动断开的错误提示，自动重启、重连和关闭流程保持。
+- 主程序固定本地 HandleCore 0e65ee221ca1e2f5ada310c32e8ae199e20e7eed，继续相邻源码覆盖。Windows/MSVC/Qt 6.11.2：HandleCore 全模块 Release、公开头编译和 CTest 9/9 通过；主程序增量构建通过，无 C++ 编译诊断。
+- 原可执行文件八秒离屏存活，stderr 仅既有 FT_New_Face 提示，无新增诊断；探针只终止自己创建的进程，不代表自然退出验证。原启动入口不变。
+- 证据：HandleCore/build-virtual-all/{build,test}-start-entry.log；本仓 build/build-start-entry.log、smoke-start-entry.ps1/json 与 stdout/stderr。本轮未测 Linux、ARM 或实物；仅本地提交，未推送、不发 Release。
+
 ## 2026-11-03：排队回复直接使用捕获连接（用户定）
 
 - 删除 HandleBase Reject 队列中的连接身份判断，保留 detach 和 conn/r 按值捕获，所属线程直接 connSend。停止或重连后仍尝试通过保活的原连接发送，不改发新连接；Handle 销毁移除排队调用。替代下方上一轮的旧回复丢弃策略，重连、关闭和裁决其余逻辑保持。
