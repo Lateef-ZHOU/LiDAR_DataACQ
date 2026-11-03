@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：PcapConn 扁平存 deviceMAC/pending，ARP 学习与补发统一在所属线程，删除 ArpState/原子/CAS；worker 仅解析回应并投递原连接与 MAC。原连接排队保活、重连与关闭策略保持。主程序固定本地 HandleCore 60b73ad，继续相邻源码覆盖，Windows 构建和八秒冒烟通过，仅本地提交，未推送。
+
 2026-11-03 用户定：删除 PcapHandle::start 薄转发，运行中拒绝日志统一放入 Handle 基类；已连接且参数不同时仍自动重启。主程序固定本地 HandleCore 0e65ee2，继续相邻源码覆盖；Windows 增量构建与八秒冒烟通过，仅本地提交，未推送。
 
 2026-11-03 用户定：HandleBase 的 Reject 捕获 conn/r 后统一排队回所属线程调用 connSend，Pcap 删除重复转发。回复字节 detach 后取得所有权，执行时直接通过捕获的原连接发送，不复查当前连接；队列强持原连接到执行或销毁，stop 不排空或撤销回复。主程序固定本地 018c939，继续相邻源码覆盖；Windows 构建与八秒冒烟通过，仅本地提交，未推送。验证见维护操作。

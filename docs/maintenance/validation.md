@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：ARP 学习与补发归所属线程（用户定）
+
+- PcapConn 直接存 deviceMAC/pending，删除 ArpState、原子共享指针和 CAS；创建时初始化 MAC 种子，发布后两字段仅所属线程访问。worker 解析 ARP 回应后捕获原连接/MAC 排队，所属线程更新 MAC 并取空 pending 补发。未知 MAC 仅留最新报文，detach 保证借用字节有效。
+- 保留单句柄、所属线程发送、原连接排队保活、停止/重连不撤销旧队列及析构取消队列；不改 HandleBase、重连与关闭链。
+- 固定本地 HandleCore 60b73ad6451f1120ed5f461aec9fb7adb71921f4，继续相邻源码覆盖。Windows/MSVC/Qt 6.11.2 全模块 Release、公开头编译、CTest 9/9 通过；新增验证覆盖排队学习期间替换 pending、借用缓冲复用、重复回应、停止/重连与析构。主程序增量构建及八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示；探针只终止自己的进程，不代表自然退出验证。
+- 原启动入口不变。证据：HandleCore/build-virtual-all/{build,test}-arp-owner.log；本仓 build/build-arp-owner.log、smoke-arp-owner.ps1/json 与 stdout/stderr。未测 Linux、ARM 或实物；仅本地提交，未推送、不发 Release。
+
 ## 2026-11-03：Pcap 启动入口收敛（用户定）
 
 - 删除 PcapHandle::start，统一由基类既有 isRunning 拒绝分支报告失败；删除要求更换参数先手动断开的错误提示，自动重启、重连和关闭流程保持。
