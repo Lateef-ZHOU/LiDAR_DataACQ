@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-04 用户定：不为幂等函数添加重复的幂等判断。releaseLock 只验锁，空槽行为由 dropLock 统一处理；权限检查不属于重复幂等判断，必须保留。
+
 2026-11-04 用户定：设备 displayName/subtitle 由 DeviceBase 构造传入并保存为 public const QString，不再使用虚 getter 或模板层重复成员。设备占用统一为 optional<QString> holder()；Qt 属性边界转换为无效 QVariant 或字符串，QML 必须按值是否存在判断，不按空字符串判断。名称 Q_PROPERTY 使用 MEMBER CONSTANT，不新增缓存；任务名称接口本轮不改。
 
 2026-11-03 用户定：分仓后各构建模块的公开文件直接放在自己的 include 根目录，不再用 Device/Base、Algorithm、UI/Chart 或仓库名重复嵌套。真正独立的可选模块保留模块边界，QML 控件的实际分类目录不因本次 include 整理而合并；重名公开头采用明确文件名，不增加转发头或多余搜索路径。

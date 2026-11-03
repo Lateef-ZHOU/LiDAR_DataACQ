@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-11-04：释放锁去除重复幂等判断（用户定）
+
+releaseLock 保留 lockMatches，删除空槽预判，直接调用 dropLock；空槽不摇铃、不发 Released 仍由后者保证。同步声明处注释及“不为幂等函数重复判空”的协作约定。固定本地 DeviceCore db204cd，使用相邻源码覆盖，未推送。
+
+DeviceCore 公开头和增量构建、既有测试 1/1 通过；Windows 主程序 Release 增量构建与八秒离屏冒烟通过，原入口已更新。仍有 CDL5 Qt 头文件 C4702 编译警告，运行仅 FT_New_Face 基线提示，无新增诊断。日志为 DeviceCore build/build-release-lock.log、build-identity/Testing/Temporary/LastTest.log 和主程序 build/build-release-lock.log、smoke-release-lock.{ps1,json,stdout.log,stderr.log}。冒烟只结束自身进程，不代表实物或自然退出验证；其他仓库、板卡和交付包不动。
+
 ## 2026-11-04：简化 tryLock 判断（用户定）
 
 - DeviceCore 删除 canEngage 之后冗余的 !lock 判断，统一由 lock_ == lock 覆盖同一令牌及双方为空；缩短注释并纠正 releaseLock 中的交叉引用。验锁顺序、实际加锁通知和释放逻辑不变。

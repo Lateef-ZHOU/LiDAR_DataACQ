@@ -75,7 +75,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `5afbfc6b2ee5b9c8a4e1138e8c2ab7a2d02b0e56` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `81ad5d8be58d920f506e16084c66b94604b91939` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `db204cd073f6f783ce00ff8ca329d81f310bfea2` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `c5cd5088569675e0508015820f642e32efff0e1c` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `eb5c41cf6261df659bfd012acdc1481e22168abf` |
@@ -127,3 +127,5 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 2026-11-04 身份与占用查询整理：本地固定 DeviceCore 2b59a96、TaskCore eb5c41c、UICore 9769fdc，各设备见上表。使用相邻源码覆盖，尚未推送，不代表远端可拉取本轮提交。
 
 2026-11-04 tryLock 简化：DeviceCore 固定为本地 81ad5d8be58d920f506e16084c66b94604b91939，验锁及通知语义不变，未推送。
+
+2026-11-04 releaseLock 整理：固定本地 DeviceCore db204cd073f6f783ce00ff8ca329d81f310bfea2，删除重复空槽判断，未推送。
