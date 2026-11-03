@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 FPGA 已更新：用户授权备份并替换 BOOT.BIN 的 PL 分区、正常重启；现场活动逻辑现为 10 kHz/Profile7/240×240/三ADC，匹配现有 Cdl5TenKModule。实际寄存器与一次 1 秒真实采集完整帧均已验证，DMA 驱动及两桥接服务自动恢复。内核、其他启动分区、系统库、root镜像和eMMC不变；旧 BOOT.BIN 在 SD 与本机双份备份。详情见维护操作及 cdl5Device/VALIDATION；下方“当前仍5k”为本次更新之前的历史阶段。
+
 2026-11-03 用户定：CDL5 仓库提供 FourK/FiveK/TenK 三个独立官邸，共用UDP接收、三路处理及DAQ族链；主程序固定远端 00bee6b26bdd9aa5531dc8271e67e194d0e6c3cc，装配 Cdl5TenKModule（10 kHz、240×240、3ADC），为用户后续刷入Profile7准备。4/5k规格保留在库内，当前板卡仍为5k，未刷入10k前不匹配新版页面；不改FPGA、内核或代理驱动。Windows构建、QML检查、D3D11装配和原程序启动验证通过，原build/run_LiDAR_DataACQ.cmd保持。BridgeCore/root镜像升级由相邻仓库记录；本轮推送master，不发新Release。
 
 2026-11-02 Windows Release 2.1.0：主程序装配四设备三任务。CDL5 三路 ADC 各提供原谱、非均匀径向风速/CNR 和四束风廓线，按真实帧头确定斜距与首 bin，目标机在 cdl5-wind.ini 指定各路零风速参考频率，未标定仍有 CNR。17 项固定 GitHub 依赖见 modules/README 与 CMake。新包和第三方源码附件位于 dist，使用说明见 docs/windows-release.md。

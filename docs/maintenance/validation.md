@@ -1,5 +1,11 @@
 # 维护操作
 
+## 2026-11-03：板卡 10 kHz 逻辑重启验证
+
+已按用户要求双份备份旧 BOOT.BIN，仅更新其中 PL 分区及名称，保留其余启动组件。板卡重启后寄存器 Geometry=0x7600f0f0、Period=25000，确认 Profile7/10 kHz/三路240×240；DMA 驱动、采集桥接、激光器桥接自动恢复。Windows 经原物理网卡下发一次1秒采集，真实返回1843232字节完整帧，三ADC各57600点，小端FP32解码全部有限、非负；采后硬件空闲。现有Cdl5TenKModule与活动逻辑已匹配，无需再次改应用依赖或构建。
+
+内核、boot.scr/image.ub/root-home、驱动和程序哈希未变，没有操作eMMC或发送激光器命令。本轮是实际传输/帧验证，未重复运行UI绘图、风速标定或多秒稳定性测试。SD备份为 `/media/sd-mmcblk1p1/codex_fpga10k_backup_20261103_161849`；本机证据与旧镜像在相邻 `cdl5Device/out/fpga-10k-20261103`。详细哈希、Bootgen分区核验、回退步骤及SD未正常卸载提示见该库VALIDATION。此轮只同步文档，不推送、不发Release。
+
 ## 2026-11-03：CDL5 三规格官邸与 10kHz 装配
 
 - cdl5Device 已发布 00bee6b26bdd9aa5531dc8271e67e194d0e6c3cc，主程序使用 HTTPS 固定依赖，无该库源码覆盖，重新配置后核对实际依赖HEAD一致。应用仅换为Cdl5TenKModule，不增加页面或任务层。公开类型检查及Collector三规格验证已在官邸库完成，证据见其VALIDATION。
