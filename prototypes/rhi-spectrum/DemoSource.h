@@ -1,5 +1,5 @@
 #pragma once
-#include "UI/Chart/Surface/SurfaceState.h"
+#include "SurfaceState.h"
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 

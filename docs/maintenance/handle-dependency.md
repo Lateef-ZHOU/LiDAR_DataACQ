@@ -60,7 +60,7 @@ SerialParams 波特率为正整数，常用枚举只供界面选项；流控、�
 
 ## Pcap 模块与表单边界
 
-固定提交统一见 `cmake/HandleDependency.cmake`。库 `PcapHandle.h` 管理单连接、ARP 状态及收发，`PcapProtocol.h` 提供 Ethernet/ARP/IPv4/UDP 和 BPF，`PcapInterfaces.h` 处理 Windows/Linux 网卡枚举。应用 `include/Device/PcapForm.h` 只提供四台网口设备共用的表单默认值、枚举索引缓存、输入检查和构参；失败借用现有 Handle 日志源，无新信号转发。官邸仍独持 QML 草稿，连接/重连快照不被表单编辑修改。
+固定提交统一见 `cmake/HandleDependency.cmake`。库 `PcapHandle.h` 管理单连接、ARP 状态及收发，`PcapProtocol.h` 提供 Ethernet/ARP/IPv4/UDP 和 BPF，`PcapInterfaces.h` 处理 Windows/Linux 网卡枚举。应用 `include/PcapForm.h` 只提供四台网口设备共用的表单默认值、枚举索引缓存、输入检查和构参；失败借用现有 Handle 日志源，无新信号转发。官邸仍独持 QML 草稿，连接/重连快照不被表单编辑修改。
 
 库独立配置加 `-DHANDLECORE_WITH_PCAP=ON` 即可验证 Pcap，默认不引入该依赖。Linux 由 pkg-config 强制 libpcap >= 1.10.0；Windows 查找 Npcap SDK 和运行库，按目标架构选择导入库，并从实际 wpcap.dll 检查其内 libpcap 版本，不以 Npcap 产品版本替代。非默认安装可以指定 `HANDLECORE_PCAP_INCLUDE_DIR`、`HANDLECORE_PCAP_LIBRARY` 和 `HANDLECORE_PCAP_RUNTIME`；Windows 交叉编译需显式提供目标运行库的 `HANDLECORE_PCAP_VERSION`，ARM 尚未验证。
 

@@ -1,8 +1,8 @@
 #include "device_views.h"
 #pragma once
-#include "UI/Chart/AngleChartItem.h"
-#include "UI/Chart/Wind2DItem.h"
-#include "UI/Chart/WindBarbItem.h"
+#include "AngleChartItem.h"
+#include "Wind2DItem.h"
+#include "WindBarbItem.h"
 #include <QPointer>
 #include <QSignalSpy>
 #include <QJSValue>

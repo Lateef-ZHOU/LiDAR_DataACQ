@@ -1,5 +1,17 @@
 # 维护操作
 
+## 2026-11-03：跨仓库平铺 include（用户定）
+
+- 17 个仓库迁移 123 个文件，BridgeCore 同步消费路径，共 18 个仓库提交改动。HandleCore、UICore 已符合目录要求，保留原结构。可选模块仍独立构建；所有运行实现与原版比较，仅包含路径变化，QML 模块名和着色器资源地址保持。
+- Windows Qt 6.11.2 / MSVC：Algorithm 1/1、DeviceCore 1/1、TaskCore（含可选模块）4/4、ChartCore 3/3；主程序临时集成的五个实物官邸及装配测试 8/8；simonly 9/9。公开头独立编译、Release 构建通过。
+- QML：直接使用当前 CMake 生成的响应文件检查 15 个模块（45 个响应文件入口），全部返回 0；日志 qmllint-direct.log/json。all_qmllint 聚合目标会额外触发 Debug 重编译，因此停止该聚合构建后改用上述响应文件，不把中断的聚合目标记为通过。
+- 激光器初次 8/9，定位为旧测试仍读取已经删除的 UI 连接参数；改为检查实际 UDP 发包及固定地址，单项重跑 1/1 通过，其余八项此前通过。没有修改生产收发逻辑。
+- ArchHFNL 隔离目录，GCC 16.2.1 / Qt Core 6.8.3：BridgeCore 4/4、CDL5 DMA 2/2、虚拟云台 Handle 2/2、虚拟卡 Handle 1/1，构建和测试通过。未触碰板卡或实物设备。
+- 主程序最终固定版本重新配置、Release 构建通过；八秒离屏冒烟存活，最终 stderr 为空（初轮仅既有 FT_New_Face 提示）。原 build/run_LiDAR_DataACQ.cmd 保持。临时集成测试 CMake 入口仅用于本次验证，提交前删除；冒烟仅终止自身探针，不作为自然退出测试。
+- 本轮所有验证采用本地源码覆盖，依赖固定到对应本地提交；未推送，不声称完成远端拉取验证。旧 sim-ui、已发布运行包和 Docker 交付保持原样。
+- 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-11-03-flatten-includes/`；包含原 HEAD 备份、迁移清单、各仓构建测试日志。Linux 证据在 `~/.cache/lidar-flatten-includes-20261103`，主程序冒烟在 `build/smoke-flatten-includes.json` 和 `build/smoke-flatten-final.json`。
+
+
 ## 2026-11-03：仿真 Handle 归属迁移（用户定）
 
 SimGimbalHandle、SimGimbalProtocol、GimbalMotion 迁入 SimGimbalDevice；SimCardHandle、SimCardProtocol 迁入 SimCardDevice，原测试主体一并迁移。五个生产头和三个测试主体与迁移前逐文件比对一致，运行、重连、取消及关闭逻辑未改。官邸 handle/ 提供仅 Qt Core 的独立入口，完整官邸与无界面探针共用同一目标。HandleCore 删除仿真选项、目标与 CI 配置，仅保留 Core/Serial/Pcap。
@@ -912,7 +924,7 @@ HandleCore 已推送 `a53569c6af437b3c7ead4e8cb62be0ba28f06f61` 至 GitHub maste
 
 证据目录：`C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/2026-10-24-pcap-extraction/`。独立库提交 `d3dbb9527c0ca25bb1c1f12a1559cef702edd1f5`；主程序、生命周期、在线图表和串口协议入口均核实 FetchContent 实际检出该提交，SOURCE_DIR 覆盖为空。Linux 固定提交消费探针使用同一个应用 HandleDependency.cmake。
 
-- HandleCore 新增默认关闭的 `Lidar::Pcap`，迁入 PcapHandle、协议和 Windows/Linux 网卡枚举；应用仅保留 `Device/PcapForm.h` 默认值、下标快照、输入校验及构参，四台网口设备接线更新，原协议/句柄文件删除。库 CMake 按模块要求 libpcap >= 1.10.0；Windows 检查实际 wpcap.dll 内 libpcap 版本、按架构选导入库，应用删除 NPCap::wpcap/Packet 直接依赖。
+- HandleCore 新增默认关闭的 `Lidar::Pcap`，迁入 PcapHandle、协议和 Windows/Linux 网卡枚举；应用仅保留 `PcapForm.h` 默认值、下标快照、输入校验及构参，四台网口设备接线更新，原协议/句柄文件删除。库 CMake 按模块要求 libpcap >= 1.10.0；Windows 检查实际 wpcap.dll 内 libpcap 版本、按架构选导入库，应用删除 NPCap::wpcap/Packet 直接依赖。
 - 单个 pcap_t，worker 收包；所有实际发送归所属主线程，主动 send 同步返回结果，ARP 应答及学习后补发深拷贝排队、弱持原连接，失效即丢弃。source-audit.json 确认 RX/TX 裁决去注释后的代码一致，HandleBase、Serial、Device/DAQ/GMB、等待器及三个任务协程源码未改。打开、配置、激活、过滤器失败补细节日志，不改变首次失败退出/后续失败重连及 stop 等待策略。
 - Windows x64 / MSVC / Qt 6.11.2 / Npcap 1.86（libpcap 1.10.6）：库 Release /W4 /WX 零诊断，CTest **9/9（9.34 秒）**。新增受控测试覆盖主线程发送、ARP 请求/学习/最新报文补发、旧回包跨停止/自动重连/析构的丢弃、发送失败、原始 RxTime、截断包、打开各步骤失败释放及等待在途回调；另真正链接 Npcap、枚举 1 个以太网接口并离线执行 BPF，未打开实物网卡。
 - Linux x86_64 / GCC 16.2.1 / Qt 6.12.0 / libpcap 1.11.0：同一代码严格警告构建零诊断，CTest **9/9（7.87 秒）**，真实库枚举 6 个以太网接口、离线 BPF 通过；三个新增公共头均独立编译。固定提交 FetchContent 消费构建和运行通过，ldd 的 Qt 模块仅 Qt Core。libpcap 1.9.1 的测试 pkg-config 元数据按预期被 CMake 拒绝；关闭 Pcap/Serial 后核心独立构建和 **5/5（5.49 秒）**通过。远端只使用用户缓存目录，没有改系统包、服务或 Docker。

@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-03 用户定：分仓后各构建模块的公开文件直接放在自己的 include 根目录，不再用 Device/Base、Algorithm、UI/Chart 或仓库名重复嵌套。真正独立的可选模块保留模块边界，QML 控件的实际分类目录不因本次 include 整理而合并；重名公开头采用明确文件名，不增加转发头或多余搜索路径。
+
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
 
 2026-11-03 用户定：删除 Handle 的 Sink 与全局 DataCallback 类型别名，使用处直接声明 std::function 的参数与返回类型；不新增替代别名，内部回调的持有、借用和关闭契约保持。

@@ -1,6 +1,6 @@
-#include "Device/DAQ/Hfnl/HfnlRunSide.h"
-#include "Device/DAQ/LidarQ/LidarQRunSide.h"
-#include "Device/DAQ/Sim/SimCardRunSide.h"
+#include "HfnlRunSide.h"
+#include "LidarQRunSide.h"
+#include "SimCardRunSide.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonArray>

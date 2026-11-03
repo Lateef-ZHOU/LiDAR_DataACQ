@@ -4,7 +4,7 @@
 #include <QSurfaceFormat>
 #include <QQuickWindow>
 
-#include "UI/Workbench/Workbench.h"
+#include "Workbench.h"
 
 int main(int argc, char *argv[]) {
     // 图表统一走 Direct3D11（用户定）；在第一只窗口及场景图创建前确定后端。

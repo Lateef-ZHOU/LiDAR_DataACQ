@@ -1,7 +1,7 @@
-#include "Algorithm/Wind/WindProfile.h"
-#include "Algorithm/Sim/WindField.h"
-#include "Algorithm/Sim/LidarForward.h"
-#include "Acquisition/AcqSaver.h"
+#include "WindProfile.h"
+#include "WindField.h"
+#include "LidarForward.h"
+#include "AcqSaver.h"
 #include <array>
 #include <cstdio>
 #include <stdexcept>

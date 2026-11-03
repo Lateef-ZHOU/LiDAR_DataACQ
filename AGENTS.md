@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：统一平铺各仓库的 include 目录，本轮迁移 17 个仓库的 123 个文件，同步 BridgeCore 等消费端。独立可选模块保留各自入口，但其 include 内不再叠加 Device/Base、Algorithm、UI/Chart 或型号目录。头文件、QML、构建、验证和说明同步新路径，不保留兼容转发头；CDL5 与激光协议头分别命名 Cdl5Protocol.h、LaserProtocol.h，避免平铺重名。运行、收发、重连和关闭不变。固定依赖更新到已验证的本地提交，继续使用源码覆盖；未推送、不发 Release，不动板卡与交付包。验证见维护操作。
+
 2026-11-03 用户定：SerialConn 删除重复复制禁令，四项编译期断言维持不可复制、不可移动；库测试、PelcoDHandle、LaserHandle 删除无效继承构造声明，串口描述注释按实际枚举用途修正。收发、重连及关闭不变。主程序固定本地 HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020，并继续相邻源码覆盖；未推送，验证见维护操作。
 
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
@@ -168,7 +170,7 @@ GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onS
 
 - 虚拟云台抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::SimGimbal`，迁入 SimGimbalHandle、进程内协议和两轴运动模型；只依赖 Qt Core，运动模型仅标准库，解除 PanTiltModel/QML 依赖。库校验有限角度、非负有限速度、1..INT_MAX 毫秒节拍及指令类型/大小；型号行程、界面初值、坐标转换和 Collector 留应用。原最短路、两轴限速、调速不重连、收发与同步关闭保持。旧生产头删除，固定版本、验证及契约见 Handle 依赖说明和维护操作。
 
-- Pcap 抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::Pcap`，迁入 PcapHandle、ARP/UDP 协议及 Windows/Linux 网卡枚举；主程序 `Device/PcapForm.h` 保留表单默认值、枚举下标缓存及输入校验，四台网口设备共用。固定库版本见 HandleDependency。单句柄、worker 收包；实际发送统一归所属主线程，应答深拷贝排队并弱持原连接，关闭/重连后丢弃旧回包。模块要求 libpcap >= 1.10.0，Windows 检查 Npcap 内 libpcap 版本；核心与串口可独立构建。VLAN/其他链路头暂缓，基类重连/关闭/裁决和实例所有权不变。两端验证、适用边界见依赖说明和维护操作；实物/ARM 不算已测。
+- Pcap 抽库（2026-10-24 用户定）：HandleCore 增加可选 `Lidar::Pcap`，迁入 PcapHandle、ARP/UDP 协议及 Windows/Linux 网卡枚举；主程序 `PcapForm.h` 保留表单默认值、枚举下标缓存及输入校验，四台网口设备共用。固定库版本见 HandleDependency。单句柄、worker 收包；实际发送统一归所属主线程，应答深拷贝排队并弱持原连接，关闭/重连后丢弃旧回包。模块要求 libpcap >= 1.10.0，Windows 检查 Npcap 内 libpcap 版本；核心与串口可独立构建。VLAN/其他链路头暂缓，基类重连/关闭/裁决和实例所有权不变。两端验证、适用边界见依赖说明和维护操作；实物/ARM 不算已测。
 
 - Handle 独立依赖（2026-10-24 用户定）：HandleCore 已提供核心及通用串口目标 `Lidar::HandleCore` / `Lidar::Serial`，应用统一由 `cmake/HandleDependency.cmake` 固定提交。SerialHandle 实现共用 I/O，onRX/onTX 保持纯虚；PelcoDHandle/PelcoDProtocol 留在本应用，成帧器按值随连接生灭，一次读取的完整帧同步逐一交付，重连清空半帧。通用串口支持显式波特率、流控和有限写超时，写互斥归连接，基类重连/关闭/裁决不变，Pcap 随后按上条迁移。两端共用传输和协议类型，真实系统 API 差异才适配。公开远端与固定版本接入见 `docs/maintenance/handle-dependency.md`，串口专项见 `tests/serial-protocol`，ARM/实物仍待验证。Docker 交付仍留 codex/sim-ui。
 
@@ -225,7 +227,7 @@ GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onS
 - 最新页面拆分（2026-10-20 用户定，目录按 10-21 边界更新）：单轴采集、环形四轴、蛇形四轴三个常驻任务页各持具体任务，设置、状态与日志独立；公共外壳 WorkbenchPage 归 UI/Workbench，计划预览和罗盘留在 Task，官邸向工作台交主区与计划区 QML；计划输入页分别放入 Fixed、Cycle、Snake，环形与蛇形各自维护，不抽取共享四束页面。停稳等待、累积时间及设置生效提示直接放在公共运行控制区，TaskTimingFields 已删除；原 SaveSection 已删除；按 10-21 业务边界，落盘现由 Task/TaskSaveSection.qml 提供，时间设置与启停归 Task/TaskRunSection.qml，均不写入顶层公共页面。顶部设备左对齐、任务右对齐，两端组名保持；全部标签取最大自然宽度等宽排列。设备官邸各提供主名称、副名称，名单与身份提示统一组合，国实副名称补全 UDP · HOM|CDL。蛇形先采 0，再循环 1→2→3→2→1→0，在 3/0 后同步并更新会话；锁、取消、消费链保持。
 - 主线是 Windows / MSVC / C++20 / Qt 6 QML + QRhi / Direct3D11，头文件为主。七台设备，三个固定编排的任务对象；详见技术说明。
 - 最近完成：Collector 解析前移，Collector/worker/绘图/落盘统一 double（Handle 仍传字节）；退出按现状保留依赖安全约束。下述记录按主题保留完成依据，未完成事项以待办导航为准。
-- 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include/UI/Chart/Surface`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart.qml` 持最新原谱、Z 范围并负责切页/窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。新谱文件现已统一小端 double，保留无头格式和路径；允许小数，拒绝非有限或负值，详见下方落盘停点。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
+- 当前接续：**新版 QRhi Surface 已通过主程序验收，VTK 已移除，主窗口切到 Direct3D11**（2026-10-17 用户定）。原型外观已验收：三轴同算法的字顶朝轴文字、无 Roll 旋转、网格与轴同色、按数据/显示尺寸换算网距、固定宽高各 2 倍 SSAA。生产与独立程序共用 `include`，演示源独立在原型目录。新裁定：不提供 X/Y 数据域缩放或颜色选择；保留整幅视图滚轮缩放，Z 用 double 钳值范围，两端相等 = 不钳/自动全范围。worker、算法、控制层统一 `QVector<double>`；绘制层按实例行列 reshape，短帧补零、超长取前 N 项，double 钳值/归一化后才转 GPU float。`SurfaceChart.qml` 持最新原谱、Z 范围并负责切页/窗口隐藏/最小化门控；隐藏只留最新谱。各采集卡只保留共享 Surface；旧图、颜色表、旧成员/属性/数据监听接线与构建打包依赖均已移除。新谱文件现已统一小端 double，保留无头格式和路径；允许小数，拒绝非有限或负值，详见下方落盘停点。主窗口与独立程序统一 D3D11；CMake 不查找、不链接 VTK，窗口 4× MSAA 保留 2D 图的抗锯齿，Surface 保持固定 SSAA。HOM 现码是 80 门×160 频点，未因口头 160×80 而改变协议。详情见[绘图说明](prototypes/rhi-spectrum/README.md)、[在线验证](prototypes/sim-surface/README.md)与[待办](docs/maintenance/backlog.md)。
 - `sim-only` 核查基线为 `78131b8`。主线虚拟设备显式连接，精简版自动连接；不要把两支行为混写。主线版本 1.1.0，精简版后续按 1.1.x-sim。
 - 功能议程和硬件实测都在 [待办](docs/maintenance/backlog.md)。用户问“下一步”时读它；主线封存清单中的动画、时钟、主题与坐标标题已完成，不重开。
 - 最新完成（2026-10-18 用户定）：**2D 独立控制器已删除；3D 原谱和 Z 范围已移到 SurfaceChart.qml**。QML 直接创建绘图器，配置在组件完成前一次交入；设备只发 GUI 线程数据和固定规格，不持图表。2D QML 只装配、接线和联动，隐藏仍收齐角度/风羽历史。SurfaceItem 只留处理后的 float 显示快照；旋转、缩放由 C++ 监听，resetCamera() 无参，均不重传原谱。chartItems 借出清单、ChartHolder 与 Workbench 摘还流程已删；虚拟风场首列取现有业务快照。详情与验证见绘图说明和待办完成记录。

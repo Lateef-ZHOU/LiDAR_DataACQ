@@ -1,15 +1,15 @@
 #include "device_views.h"
 // 用真实虚拟官邸和真实页面验证采集、Direct3D 绘图及隐藏恢复；压力段复用本次采集的谱，不计入真实设备帧率。
-#include "Device/DAQ/Sim/SimCardDevice.h"
-#include "Device/GMB/Sim/SimGimbalDevice.h"
-#include "Device/DAQ/Hfnl/HfnlDevice.h"
-#include "Device/DAQ/LidarQ/LidarQDevice.h"
+#include "SimCardDevice.h"
+#include "SimGimbalDevice.h"
+#include "HfnlDevice.h"
+#include "LidarQDevice.h"
 #include "data_checks.h"
 #include "../surface_test_access.h"
 #include "layer_checks.h"
 #include "log_checks.h"
 #include "workbench_checks.h"
-#include "UI/Workbench/Workbench.h"
+#include "Workbench.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>

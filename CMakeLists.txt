@@ -146,7 +146,7 @@ lidar_link_ui(laser_assembly)
 lidar_link_residences(laser_assembly)
 target_compile_options(laser_assembly PRIVATE /W4 /WX)
 target_compile_definitions(laser_assembly PRIVATE LIDAR_VERSION_STRING="${LIDAR_VERSION_STRING}"
-    LIDAR_WORKBENCH_FILE="${CMAKE_SOURCE_DIR}/include/UI/Workbench/Workbench.qml")
+    LIDAR_WORKBENCH_FILE="${CMAKE_SOURCE_DIR}/include/Workbench.qml")
 
 # ============================================================
 # ⑥ 启动脚本 build/run_LiDAR_DataACQ.cmd：把各依赖的 bin 挂上 PATH，再启动 Release 的 exe

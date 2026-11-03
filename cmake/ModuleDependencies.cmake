@@ -4,15 +4,15 @@ include(FetchContent)
 # BINARY_DIR 保持部署扫描的稳定位置，源码仅由 FetchContent 持有。
 FetchContent_Declare(lidar_algorithm
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/Algorithm.git
-    GIT_TAG 7351b500b7954eaf6f800c5a3096c171c3af7509
+    GIT_TAG 3161796b7c5fa9231f0c16f094e281f3535336b4
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/Algorithm")
 FetchContent_Declare(lidar_devicecore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/DeviceCore.git
-    GIT_TAG 19faa99f7db47f25b568c7e1ed4e1c49c24e2fc9
+    GIT_TAG c93282b8061b1bbee965b48dc0a375feca094fac
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/DeviceCore")
 FetchContent_Declare(lidar_taskcore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/TaskCore.git
-    GIT_TAG ad721fabdaa68375eb58fcdcae9c6c1ffa1c66e4
+    GIT_TAG 2878a9fbbaf7683462dacd8620ddd497ab5f2ed1
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/TaskCore")
 FetchContent_Declare(lidar_uicore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/UICore.git
@@ -20,5 +20,5 @@ FetchContent_Declare(lidar_uicore
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")
 FetchContent_Declare(lidar_chartcore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
-    GIT_TAG 91b9b6dd37bf943217725318d98c245e3bb08aa5
+    GIT_TAG c5cd5088569675e0508015820f642e32efff0e1c
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")

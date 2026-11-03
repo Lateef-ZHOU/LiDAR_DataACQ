@@ -12,7 +12,7 @@ FetchContent_MakeAvailable(lidar_devicecore)
 
 include("${REPO}/cmake/ResidenceHeaders.cmake")
 add_executable(pelco_serial_probe probe.cpp
-    "${lidar_sqafdevice_SOURCE_DIR}/include/Device/Handle/PelcoDHandle.h"
+    "${lidar_sqafdevice_SOURCE_DIR}/include/PelcoDHandle.h"
     "${lidar_handle_core_SOURCE_DIR}/tests/serial/FakeSerialPort.cpp")
 set_target_properties(pelco_serial_probe PROPERTIES AUTOMOC ON)
 target_include_directories(pelco_serial_probe PRIVATE ${LIDAR_RESIDENCE_HEADER_PATHS}

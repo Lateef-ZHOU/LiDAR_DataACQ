@@ -1,5 +1,5 @@
 #include "CallbackHandle.h"
-#include "UI/Chart/ChartTypes.h"
+#include "ChartTypes.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -23,16 +23,16 @@
 #include <QThread>
 #include <QQmlEngine>
 #include <QQmlComponent>
-#include "Device/GMB/Sqaf/SqafDevice.h"
-#include "Device/GMB/Mczt/McztDevice.h"
-#include "Device/GMB/Sim/SimGimbalDevice.h"
-#include "Device/DAQ/Hfnl/HfnlDevice.h"
-#include "Device/DAQ/LidarQ/LidarQDevice.h"
-#include "Device/DAQ/Sim/SimCardDevice.h"
-#include "UI/Chart/AngleChartItem.h"
-#include "Task/Fixed/FixedTask.h"
-#include "Task/Cycle/CycleTask.h"
-#include "Task/Snake/SnakeTask.h"
+#include "SqafDevice.h"
+#include "McztDevice.h"
+#include "SimGimbalDevice.h"
+#include "HfnlDevice.h"
+#include "LidarQDevice.h"
+#include "SimCardDevice.h"
+#include "AngleChartItem.h"
+#include "FixedTask.h"
+#include "CycleTask.h"
+#include "SnakeTask.h"
 
 // 仅测试的具体型号夹具；生产设备清单在 Workbench.qml，后端归各自页面。
 struct DeviceFixture : QObject

@@ -1,7 +1,7 @@
 #pragma once
-#include "Device/DAQ/Hfnl/HfnlDevice.h"
-#include "Device/DAQ/LidarQ/LidarQDevice.h"
-#include "Device/DAQ/Sim/SimCardDevice.h"
+#include "HfnlDevice.h"
+#include "LidarQDevice.h"
+#include "SimCardDevice.h"
 #include <QtTest/QTest>
 #include <bit>
 #include <cstring>

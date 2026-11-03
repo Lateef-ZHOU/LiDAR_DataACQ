@@ -9,10 +9,10 @@
 #include <QQmlListReference>
 #include <QQuickWindow>
 #include <QTimer>
-#include <Rayshining/LaserUdpDevice.h>
-#include <Cdl5/Device.h>
-#include <UI/Chart/NonuniformWind2DItem.h>
-#include <UI/Chart/WindBarbItem.h>
+#include <LaserUdpDevice.h>
+#include <Device.h>
+#include <NonuniformWind2DItem.h>
+#include <WindBarbItem.h>
 
 int main(int argc, char **argv)
 {

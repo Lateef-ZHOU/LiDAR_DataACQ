@@ -1,10 +1,10 @@
 #pragma once
-#include "Device/DAQ/Hfnl/HfnlDevice.h"
-#include "Device/DAQ/LidarQ/LidarQDevice.h"
-#include "Device/DAQ/Sim/SimCardDevice.h"
-#include "Device/GMB/Sim/SimGimbalDevice.h"
-#include "Device/GMB/Mczt/McztDevice.h"
-#include "Device/GMB/Sqaf/SqafDevice.h"
+#include "HfnlDevice.h"
+#include "LidarQDevice.h"
+#include "SimCardDevice.h"
+#include "SimGimbalDevice.h"
+#include "McztDevice.h"
+#include "SqafDevice.h"
 #include <QMetaObject>
 #include <QUrl>
 #include <QVariantMap>
