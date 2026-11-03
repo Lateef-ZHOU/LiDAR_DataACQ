@@ -1,3 +1,9 @@
+## 2026-11-04：Device 简单类型别名整理（部分完成）
+
+删除 HandleType、FeedType，OnStream 直接使用 CollectorT::Feed；qmlHolder 未改。尝试删除 CollectorType 并让 DAQ/GMB 显式接收 Collector 类型时，MSVC 在国耀/CDL5 的结构体配置模板与协变 device() 返回组合报 C2062；无 Qt 最小复现保留于 build/covariance-probe.cpp。恢复 CollectorType、族接口及全部官邸，额外编译期类型提取待用户决定，失败实现未保留。
+
+最终版本：DeviceCore Windows Release 构建、公开头编译和 CTest 1/1 通过；主程序增量构建通过，保留 12 条既有 Qt C4702 警告。八秒离屏冒烟存活，仅原有 FT_New_Face 提示，新增 stderr 为零。原启动入口可执行文件已更新；未测试 Linux、真实连接或自然退出。证据：build/build-device-aliases.log、build/smoke-device-aliases.json；DeviceCore/build/build-device-aliases.log。本地固定 DeviceCore f7406c0，使用相邻源码覆盖，不声称远端可拉取，未推送、不发 Release。
+
 # 维护操作
 
 ## 2026-11-04：释放锁去除重复幂等判断（用户定）

@@ -426,3 +426,5 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 DeviceBase 独持构造时传入的公开 const displayName/subtitle；具体 Core 的 Q_PROPERTY 直接引用成员。holder() 返回 optional<QString>，nullopt 为空闲，有值为占用（可为空名称）。Device 与激光器模板仅在 Qt 属性边界将其转换为无效 QVariant 或 QString；不公开锁令牌，不另存占用状态，isLocked 接口与属性删除。CollectionTab 仍在连接/锁完成阶段回读，速度编辑同样以 holder 是否存在判断占用。任务自己的名称接口不变。
 
 2026-11-04：tryLock 先检查 canEngage，随后 lock_ == lock 同时涵盖重复加同一锁与双方为空；不再另判 !lock。只有实际装入新锁才发 Acquired，未连接和异锁仍拒绝。
+
+2026-11-04：Device 删除 HandleType 与 FeedType，OnStream 直接使用 CollectorT::Feed。CollectorType 仍供 DAQ/GMB 族模板取型；移除后显式传 Collector 的方案触发当前 MSVC 对结构体模板参数与协变返回的编译错误，已最小复现，额外类型提取方案待用户选择。qmlHolder 保持，仅为具体 Core 的 Q_PROPERTY 将 optional<QString> 包装为 QVariant；顶部占用标签及铭辰/虚拟云台调速控件读取，无动态指针转换或额外状态。
