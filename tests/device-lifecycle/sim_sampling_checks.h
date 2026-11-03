@@ -84,7 +84,7 @@ inline void mainThreadSampling()
         receivedId = qFromUnaligned<quint64>(data.constData());
         ++frames;
     });
-    LidarSimCardHandle::ParamType params;
+    SimCardParams<SimSpectrumGenerator::Input> params;
     params.sourceKey = "sampling probe";
     params.capture = [&](RxTime begin, RxTime end) {
         require(QThread::currentThread() == gui, "history queried outside GUI thread");
@@ -137,7 +137,7 @@ inline void samplingShutdownAndStaleFrame()
         accepted = receiving.load()->feed(data, at);
         completed.release();
     });
-    LidarSimCardHandle::ParamType params;
+    SimCardParams<SimSpectrumGenerator::Input> params;
     params.sourceKey = "shutdown probe";
     params.capture = [&](RxTime begin, RxTime) {
         ++queries;

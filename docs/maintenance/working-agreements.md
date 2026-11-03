@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-03 用户定：收发裁决自身为 QByteArray，保留原动作及 RX 时刻；不保留 payload 成员。删除 HandleParameters concept 与 ParamType/ConnType 同义别名，具体实现直接写实际类型，通用 Device/Bridge 入口按实参推导，参数有效性由实际 start 使用处编译检查。HandleLike 保留公开继承约束，不依赖别名；不改变连接、收发、重试和取消策略。
+
 2026-11-03 用户定：Handle 上传改为纯虚 `onData(const QByteArray &, RxTime)`。`Device<HandleT, CollectorT>` 同时继承具体 Handle 和纯 C++ DeviceBase，直接重写上传；删除 Handle 的上传回调参数/成员与 Device 的 handle_、makeDispatch。唯一 QObject 来自 Handle，具体 Core 末端以信号实现 lockChanged 并提供原只读属性；族层和官邸仍组合拥有 Core，onStream/onConsume 仍是原业务回调。本轮不改协议、收包线程、CAS、重试、取消或消费次序。
 
 末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。

@@ -154,11 +154,11 @@ private:
     }
     RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
     {
-        return {RXRuling::Decode, raw, at};
+        return {raw, RXRuling::Decode, at};
     }
     TXRuling onTX(const QByteArray &raw, std::shared_ptr<ProbeConn>) const override
     {
-        return {TXRuling::Encode, raw};
+        return {raw, TXRuling::Encode};
     }
     std::atomic<std::shared_ptr<ProbeState>> opening_;
 };
@@ -466,7 +466,7 @@ void callbackShutdown(bool throughBase)
 {
     auto state = std::make_shared<ProbeState>();
     auto device = std::make_unique<ProbeDevice>(state);
-    require(device->device().open({state}), "open failed");
+    require(device->device().open(ProbeParams{state}), "open failed");
     acquire(state->entered);
     int canceled = 0, unlocked = 0, retired = 0;
     QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
@@ -504,7 +504,7 @@ void connectingShutdown()
     auto state = std::make_shared<ProbeState>();
     state->delayOpen = true;
     auto device = std::make_unique<ProbeDevice>(state);
-    require(device->device().open({state}), "open failed");
+    require(device->device().open(ProbeParams{state}), "open failed");
     acquire(state->opening);
     std::jthread release([state] {
         acquire(state->breaking);
@@ -566,7 +566,7 @@ void qmlThreadLogging()
     require(panel != nullptr, "QML log thread probe failed to instantiate");
     require(device.device().logSourceObject()->thread() == QCoreApplication::instance()->thread(), "Handle source has wrong affinity");
     state->allowCallback.release();
-    require(device.device().open({state}), "log probe open failed");
+    require(device.device().open(ProbeParams{state}), "log probe open failed");
     acquire(state->entered);
     require(audit.messages.isEmpty(), "worker log executed QML without GUI event delivery");
     require(spinUntil([&] { return audit.messages.size() == 2; }), "QML logs missing or duplicated");
@@ -598,7 +598,7 @@ void reconnectShutdown()
     state->reconnect = true;
     auto device = std::make_unique<ProbeDevice>(state);
     state->allowCallback.release();
-    require(device->device().open({state}), "open failed");
+    require(device->device().open(ProbeParams{state}), "open failed");
     acquire(state->loopExited);
     require(spinUntil([&] { return !device->device().isOpen(); }), "connection did not enter reconnect gap");
     device.reset();
@@ -635,7 +635,7 @@ void queuedArrivalTime()
                             + std::chrono::microseconds(123456) + RxTime::duration(1);
     auto source = std::make_shared<ProbeState>();
     source->at = expected;
-    require(gimbal.device().open({source}), "timestamp probe did not open");
+    require(gimbal.device().open(ProbeParams{source}), "timestamp probe did not open");
     acquire(source->afterData); // Handle → Device → GMB 投递完成，主线程尚未处理队列。
     source->at += std::chrono::hours(24);
     require(gimbal.published == 0, "pose published before the GUI event queue ran");
@@ -667,7 +667,7 @@ void workerShutdown()
                 "DAQ destruction preceded thread exit or followed derived cleanup");
         ++retired;
     });
-    require(device->device().open({receive}), "DAQ open failed");
+    require(device->device().open(ProbeParams{receive}), "DAQ open failed");
     require(spinUntil([&] { return device->device().isOpen(); }), "DAQ connection failed");
     device->startTest(1, false, {}, QStringLiteral("ProbeTest"));
     require(device->device().isLocked(), "DAQ test start failed");
@@ -924,7 +924,7 @@ void queuedCompletionDestruction()
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
-    require(device->device().open({state}) && spinUntil([&] { return device->device().isOpen(); }), "queued completion open failed");
+    require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "queued completion open failed");
     require(device->begin(device->collectorFor(1, {}), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
@@ -946,7 +946,7 @@ void acquisitionStartAndSaveSnapshot()
     card.cancelTest();
     card.cancelTest();
     require(statusChanges == 0 && !card.device().isLocked(), "idle cancel changed device state");
-    require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
+    require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
     require(!card.begin(card.collectorFor(1, {}), [&](auto) { called = true; }, {}) && !called,
@@ -1101,7 +1101,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ device(audit);
-    require(device.device().open({state}) && spinUntil([&] { return device.device().isOpen(); }), "routing open failed");
+    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "routing open failed");
     int done = 0, submitted = 0;
     QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) {
         require(QThread::currentThread() == device.thread(), "onConsume was not triggered on GUI");
@@ -1143,7 +1143,7 @@ void queuedCompletionsWatchdog()
     state->repeatData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ device(audit);
-    require(device.device().open({state}) && spinUntil([&] { return device.device().isOpen(); }), "queued completions open failed");
+    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "queued completions open failed");
     int submitted = 0, done = 0;
     QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) { ++submitted; });
     for (int i = 0; i < 2; ++i)
@@ -1179,7 +1179,7 @@ void staleAttemptDoesNotConsume()
     auto audit = std::make_shared<ConsumeAudit>();
     auto gate = std::make_shared<FeedGate>();
     RoutingDAQ device(audit);
-    require(device.device().open({state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
+    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
     require(device.begin(std::make_shared<RoutingCollector>(30, DAQContext{}, gate), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
@@ -1211,7 +1211,7 @@ void partialGroupCompletion(int mode)
     sb->repeatData = mode == 3; // 此场景关闭时只退出；mode 4 在关闭唤醒时交出最后一帧。
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "pair open failed");
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "pair open failed");
     GroupAudit audit;
     std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(LockRequest{"pair", {a.device(), b.device()}}, a, b)));
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
@@ -1339,7 +1339,7 @@ void awaiterHandoffs()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }), "single handoff open failed");
+        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "single handoff open failed");
         auto proto = card.collectorFor(1, {});
         const std::weak_ptr<const DAQCollector> original = proto;
         SingleAwaiterAudit audit;
@@ -1370,7 +1370,7 @@ void awaiterHandoffs()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "completion aggregation open failed");
     auto qa = std::make_shared<std::atomic_int>(0), qb = std::make_shared<std::atomic_int>(0);
     bool submittedA = false;
@@ -1398,7 +1398,7 @@ void reusedCollectorInputs()
         auto state = std::make_shared<ProbeState>();
         state->waitData = state->repeatData = true;
         RoutingDAQ card(std::make_shared<ConsumeAudit>());
-        require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }), "reuse cancellation open failed");
+        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "reuse cancellation open failed");
         auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
         if (completedInput) require(proto->feed(QByteArray("old frame"), RxTime{}), "reuse input did not complete");
         CoroContractAudit audit;
@@ -1423,7 +1423,7 @@ void reusedCollectorInputs()
         sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
         auto ca = std::make_shared<ConsumeAudit>(), cb = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(ca), b(cb);
-        require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
                 "reuse pair open failed");
         auto pa = std::make_shared<RoutingCollector>(NoWatchdogMs);
         auto pb = std::make_shared<RoutingCollector>(NoWatchdogMs);
@@ -1453,7 +1453,7 @@ void reusedCollectorInputs()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "reuse rejection open failed");
     auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
     require(proto->feed(QByteArray("old frame"), RxTime{}), "rejection input did not complete");
@@ -1474,7 +1474,7 @@ void coroutineContracts()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
+        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
         RunAwaiter<DAQDeviceBase>::Orders orders;
         if (mode != 2) orders.push_back({card, card.collectorFor(1, {})});
@@ -1516,7 +1516,7 @@ void coroutineContracts()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "partial-lock fixture did not open");
     const auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
     require(b.device().tryLock(owner), "partial-lock fixture did not reserve B");
@@ -1543,7 +1543,7 @@ void nullCollectorCleanup()
         sa->repeatData = sb->repeatData = true; // 关闭只唤醒退出，不产生意外完成帧。
         auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(aa), b(ab);
-        require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
                 "null collector fixture failed to open");
         Wait::Orders orders;
         if (mode == 0) orders.push_back({a, {}});
@@ -1581,7 +1581,7 @@ void nullCollectorCleanup()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "foreign lock fixture failed to open");
     auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
     int cancellations = 0;
@@ -1620,7 +1620,7 @@ void teardownSendFailures()
         require(source != nullptr, "teardown probe log source missing");
         QObject::connect(source, &ProbeHandle::logMessage, &logReceiver,
                          [&](const QString &message) { logs.push_back(message); });
-        require(device->device().open({state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
+        require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
         const auto proto = std::make_shared<ProbeCollector>(QList<QByteArray>{"stop"});
@@ -1652,7 +1652,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = true;
         transport->repeatData = true; // close 唤醒后直接退出，不交付测试数据。
-        require(device.device().open({transport}), "queued-cleanup open rejected");
+        require(device.device().open(ProbeParams{transport}), "queued-cleanup open rejected");
         acquire(transport->loopEntered);
         require(device.device().isOpen(), "connection not published before loop");
         return transport;
@@ -1706,7 +1706,7 @@ void reconnectBeforeQueuedStatus(bool timedNext)
     const auto openWithoutEvents = [&] {
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = transport->repeatData = true;
-        require(device.device().open({transport}), "late-disconnect open rejected");
+        require(device.device().open(ProbeParams{transport}), "late-disconnect open rejected");
         acquire(transport->loopEntered);
         return transport;
     };
@@ -1885,7 +1885,7 @@ void taskPageIsolation()
             && cycle.metaObject()->indexOfProperty("azimuths") == -1 && snake.metaObject()->indexOfProperty("elevation") == -1,
             "task page settings leaked to another page");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
+    require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
         owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {});
@@ -1908,7 +1908,7 @@ void taskPageIsolation()
         require(!owner->running() && spinUntil([&] { return finished.count() > 0; })
                 && owner->property("phaseText").toString() == QStringLiteral("空闲"),
                 "coroutine cancellation did not notify the task UI without device status forwarding");
-        require(card.device().open({state}) && spinUntil([&] { return card.device().isOpen(); }),
+        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }),
                 "page cancellation fixture did not reopen");
     }
 }
@@ -1925,7 +1925,7 @@ void taskPreflight()
             && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
             "preflight fixture does not straddle physical travel");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open({receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
+    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
         task->addGimbal(&gimbal); task->addCard(&card);
@@ -1972,7 +1972,7 @@ void taskDestruction(bool acquiring)
     concrete->addGimbal(&gimbal); concrete->addCard(&card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open({receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
+    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
             "destruction test devices not connected");
     require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}) && task->running(), "destruction test did not start");
     if (acquiring)
@@ -1995,7 +1995,7 @@ void acquisitionTaskContext()
     task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open({receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
+    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::submitted, &task, [&](const auto &) { task.stop(); });
     require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), {}), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
@@ -2033,7 +2033,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(a.device().open({sa}) && b.device().open({sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen() && gimbal.device().isOpen(); }),
+    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen() && gimbal.device().isOpen(); }),
             "sequence devices not connected");
     for (Task *item : {&task, &contender})
     {
@@ -2220,7 +2220,7 @@ void taskMotionSnapshot()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     Task task(nullptr);
     task.addGimbal(&gimbal); task.addCard(&card);
-    require(gimbal.device().open({receive}) && card.device().open({cardReceive})
+    require(gimbal.device().open(ProbeParams{receive}) && card.device().open(ProbeParams{cardReceive})
             && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "snapshot devices offline");
     int hold = 3;
     QVariantMap input{{"panSpeed", 12.3}, {"tiltSpeed", 1.2}};

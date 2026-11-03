@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：裁决值继承 QByteArray，删除参数 concept 与同义别名
+
+- RXRuling/TXRuling 的字节直接由 QByteArray 基类持有；act 改为匿名枚举成员，聚合初始化按字节、动作、时刻排列。Handle 上传/发送直接传裁决自身，不增加拷贝。删除 HandleParameters、ParamType/ConnType、四项旧参数 concept 专属负向测试；实际串口/DMA/仿真连接类型和通用入口全部适配。
+- Windows / Qt 6.11.2：HandleCore 全模块 Release、独立头 /W4 /WX 与 CTest **9/9**；主程序 Release 无 C++ 警告；设备/任务/协程专项 **7/7（89.06 秒）**；四设备三任务的八秒离屏装配通过。仅保留既有 Null RHI 与字体目录提示，没有新 QML 报错。本轮无 QML 改动，未重复 qmllint。
+- Linux / GCC / Qt Core 6.8.3：HandleCore **9/9**、DeviceCore **1/1**、TaskCore **2/2**、CDL5 DMA/UDP **3/3**、BridgeCore **4/4**。双向转发、SIGINT/SIGTERM 和关闭测试保持；未连接实物或部署板卡。
+- 证据：本仓 build/ruling-final-build.log、ruling-assembly.log、ruling-lifecycle-{build,test}.log、ruling-final-linux.log；HandleCore/build-virtual-all/ruling-final-{build,test}.log；Linux virtual-upload-20261103/ruling-final-*-{build,test}.log。
+- 原 build/run_LiDAR_DataACQ.cmd 保持，目标程序已更新。固定版本与本地源码覆盖延续上一轮，依赖和应用仅本地提交；未推送、未验证远端拉取、不发 Release，不动 simonly、交付包及 ARM。
+
 ## 2026-11-03 Handle 上传虚函数与 Device 继承接入
 
 用户定：Device 同时继承具体 Handle 与 DeviceBase，直接实现上传。Handle 不再保存上传回调，DeviceBase 移除 QObject；具体 Core 末端提供 Qt 属性和 lockChanged 信号，保留官邸对 Core 的唯一所有权。最终析构先关停收包，运行取消仍由完成/锁链完成；QObject 销毁通知只移除登记，不再使用 retiring。
