@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：串口别名及循环命名整理（用户定）
+
+- SerialHandle 删除 Base 同义别名和继承构造声明，SerialConn::receive 改为 loop，connLoop 调用同步更新；不改变成帧、收发、重连及关闭行为。固定本地 HandleCore 9f571ab421a7d41f317ecfbcae85cdc79b8d07c8，继续相邻源码覆盖。
+- Windows/MSVC/Qt 6.11.2 库全模块 Release、公开头编译及 CTest 9/9（12.52 秒）通过；主程序增量构建与八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示。证据：库 build-virtual-all/{build,test}-serial-loop.log，应用 build/build-serial-loop.log、build/smoke-serial-loop.{json,stdout.log,stderr.log}。探针只终止自身进程，不代表自然退出验证。
+- 原启动入口对应可执行文件已更新；未测 Linux、ARM 或硬件，未推送、不发 Release。
+
+
 ## 2026-11-03：资源枚举合入 Handle 基类头（用户定）
 
 - HandleCore 把 ResourcePhase 及 Q_NAMESPACE/Q_ENUM_NS/元类型登记移到 HandleBase.h 的模板外，删除独立头及 CMake/单头验证旧引用。静态 Core 目标仍唯一生成元对象，枚举名称、四个值和阶段行为不变；UICore 登记头改为包含 HandleBase.h，QML 状态接线不变。

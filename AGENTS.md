@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：SerialHandle 删除 Base 别名与继承构造声明，SerialConn 接收循环统一命名 loop，收发和关闭行为保持。固定本地 HandleCore 9f571ab，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，未推送。
+
 2026-11-03 用户定：ResourcePhase 及 Qt 登记合入 HandleBase.h，独立头和旧引用删除；UICore 的 QML 登记同步适配，枚举名与阶段行为不变。固定本地 HandleCore 753f884 / UICore 17ec443，两库用相邻源码覆盖；Windows 库测试 9/9、3/3，主程序增量构建与八秒冒烟通过。未推送，详见维护操作。
 
 2026-11-03 用户定：主线程下发使用可按值保活的 QByteArray，pending 保留隐式共享、不 detach；worker 借用字节跨线程投递前取得所有权，Reject 的 r.detach() 保留。固定本地 HandleCore f8d030f，继续相邻源码覆盖；Windows 构建、库 CTest 9/9 与主程序八秒冒烟通过，未推送。
