@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：HandleBase 回复统一排队（用户定）
+
+- Reject 在基类捕获 conn/r，取得裁决字节所有权后排队到 Handle 所属线程直接调用 connSend，不重复 onTX。Pcap 删除自身二次投递；串口回复也回到所属线程，DMA 仍由命令槽交 worker 执行硬件操作。
+- 执行时以既有 conn_ 核对原连接身份，停止/重连后的旧回复丢弃；Handle 销毁移除上下文绑定队列项。队列强持原连接，最终资源释放可能延后到队列项执行/销毁；不新增状态或回复排空，不改重连、促断和 wait 流程。
+- Windows/MSVC/Qt 6.11.2：HandleCore 全模块 Release、公开头编译及 CTest 9/9 通过，无 C++ 编译警告；核心/串口/Pcap 验证所属线程发送、借用缓冲复用后字节正确、无二次封装、旧回复丢弃及连接最终释放。
+- 主程序固定 c0f136e31c075b7adf861a7a16c2cd0febe488ca，继续相邻源码覆盖；原 build 重新配置及 Release 增量构建通过，C++ 诊断为零。原可执行文件八秒离屏存活，无新增 stderr，仅既有 FT_New_Face 提示；探针只终止自身创建进程，不作为自然退出验证。原启动脚本不变。
+- 证据：HandleCore/build-virtual-all/{build,test}-queued-reply.log；本仓 build/build-queued-reply.log、smoke-queued-reply.ps1/json 及 stdout/stderr。本轮未重跑 Linux、ARM、qmllint 或实物通信；依赖和应用仅本地提交，未推送、不发 Release、不动板卡或既有交付包。
+
 ## 2026-11-03：HandleBase 重复声明与头文件清理（用户定）
 
 - HandleCore 删除 Q_DISABLE_COPY(Handle)、显式默认构造及未使用的 concepts、utility 包含；默认构造由编译器生成，不可复制/移动沿用 QThread/QObject 基类约束。智能指针参数和全部重连、关闭、收发裁决函数保持。

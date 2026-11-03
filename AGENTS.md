@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：HandleBase 的 Reject 捕获 conn/r 后统一排队回所属线程调用 connSend，Pcap 删除重复转发。回复字节取得所有权，执行时核对原连接身份；队列强持原连接到执行或销毁，stop 不排空回复。主程序固定本地 c0f136e，继续相邻源码覆盖；Windows 构建与八秒冒烟通过，仅本地提交，未推送。验证见维护操作。
+
 2026-11-03 用户定：HandleCore 清理本层重复复制禁令、显式默认构造及无用 concepts/utility 包含，沿用 QThread/QObject 的不可复制移动约束。主程序固定本地 1e41150 并继续使用相邻源码覆盖；Windows 增量构建与八秒离屏冒烟通过。智能指针传参、重连、关闭和裁决逻辑保持，仅本地提交，未推送；证据见维护操作。
 
 2026-11-03 用户定：RXRuling/TXRuling 继承 QByteArray，匿名枚举直接声明 act，删除 payload。HandleParameters 与 ParamType/ConnType 删除，调用处使用实际类型；Device/Bridge 连接入口从实参推导，HandleLike 只检查 Handle 继承关系。原运行语义保持；Windows/Linux 验证通过、原入口更新。配套依赖仍仅本地提交，未推送，版本见 modules/README、证据见维护操作。
