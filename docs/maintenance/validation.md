@@ -1713,3 +1713,6 @@ Windows/MSVC/Qt 6.11.2：HandleCore 增量 Release 构建及 CTest 6/6（4.86 �
 - Windows/MSVC/Qt 6.11.2 主程序增量 Release 构建通过：`build/build-start-replacement.log`，保留既有 Qt C4702 共 12 条。八秒离屏冒烟通过：`build/smoke-start-replacement.json`，只有既有 FT_New_Face 提示，新增 stderr 为零；只终止自身探针，不代表自然退出验证。
 - 生命周期探针重新构建；首轮发现旧测试调用被 Device.send 隐藏，改为显式 SimGimbalHandle::send 后通过。CTest `start_replacement` 1/1，1.93 秒，覆盖同锁替换、新时限策略、旧完成消息及在途收集替换。日志 `build/virtual-lifecycle/start-replacement-build.log`、`Testing/Temporary/LastTest.log`。首次旧测试构建目录有两条旧 shader 路径的 MSB8064 提示，后续增量构建通过。本轮未执行其他生命周期分支、Linux 或实物测试。
 - 固定本地 DeviceCore 06b83b6，保留相邻源码覆盖；原启动入口及可执行文件已更新，不声称远端拉取验证。本轮不推送、不发 Release，不动板卡。
+## 2026-11-04：发送前统一设置看门狗（用户定）
+
+Device.start 的 stop/start 合并为 if/else，统一放到 rawSend 前。Windows 主程序增量构建成功，既有 Qt C4702 仍为 12 条；八秒离屏冒烟无新增 stderr，仅原 FT_New_Face 提示。生命周期探针增量构建及 start_replacement 专项 1/1 通过（1.84 秒），覆盖在线替换、超时策略和旧完成权。证据：build/build-watchdog-before-send.log、build/smoke-watchdog-before-send.json、build/virtual-lifecycle/watchdog-before-send-build.log 及该目录 Testing/Temporary/LastTest.log。原启动入口已更新；固定本地依赖并使用相邻源码覆盖，未测 Linux/硬件，未推送。
