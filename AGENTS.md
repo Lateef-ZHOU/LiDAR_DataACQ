@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：HandleCore 清理本层重复复制禁令、显式默认构造及无用 concepts/utility 包含，沿用 QThread/QObject 的不可复制移动约束。主程序固定本地 1e41150 并继续使用相邻源码覆盖；Windows 增量构建与八秒离屏冒烟通过。智能指针传参、重连、关闭和裁决逻辑保持，仅本地提交，未推送；证据见维护操作。
+
 2026-11-03 用户定：RXRuling/TXRuling 继承 QByteArray，匿名枚举直接声明 act，删除 payload。HandleParameters 与 ParamType/ConnType 删除，调用处使用实际类型；Device/Bridge 连接入口从实参推导，HandleLike 只检查 Handle 继承关系。原运行语义保持；Windows/Linux 验证通过、原入口更新。配套依赖仍仅本地提交，未推送，版本见 modules/README、证据见维护操作。
 
 2026-11-03 用户定：Handle 上传纯虚化，Device 继承具体 Handle 与纯 C++ DeviceBase 并直接实现 onData；删除 Handle 上传回调和 Device.handle_。唯一 QObject 来自 Handle，具体 Core 末端提供属性/锁信号与预析构，官邸仍组合拥有 Core。任务由锁/完成链取消，QObject 销毁仅移除登记，retiring 删除。Windows/Linux 验证通过，原启动入口更新；依赖固定本地提交并使用相邻源码覆盖，尚未推送，不发 Release、不动板卡及 simonly。版本/证据见 modules/README、维护操作；下方条目为历史。

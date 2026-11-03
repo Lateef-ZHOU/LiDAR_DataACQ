@@ -1,5 +1,13 @@
 # 维护操作
 
+## 2026-11-03：HandleBase 重复声明与头文件清理（用户定）
+
+- HandleCore 删除 Q_DISABLE_COPY(Handle)、显式默认构造及未使用的 concepts、utility 包含；默认构造由编译器生成，不可复制/移动沿用 QThread/QObject 基类约束。智能指针参数和全部重连、关闭、收发裁决函数保持。
+- Windows/MSVC/Qt 6.11.2：HandleCore 既有全模块 Release 增量构建及公开头编译通过，无 C++ 编译警告，CTest 9/9 通过。主程序固定 1e41150a4d2a45c83ecdef9044ceb744f8f7ae8e，继续相邻源码覆盖，原 build 重新配置和 Release 增量构建通过，C++ 诊断为零。
+- 原主程序八秒离屏存活，stderr 仅既有 FT_New_Face 提示，新增诊断为零。探针只终止自己创建的进程，不将强制终止退出码当作自然退出验证。原 build/Release/LiDAR_DataACQ.exe 已更新，run_LiDAR_DataACQ.cmd 不变。
+- 证据：HandleCore/build-virtual-all/{build,test}-base-cleanup.log；本仓 build/build-handle-base-cleanup.log、smoke-handle-base-cleanup.ps1/json 及 stdout/stderr。按小改范围未重跑 Linux、qmllint、完整设备专项或实物通信。
+- 依赖和应用仅本地提交；未推送、未验证远端拉取，不发 Release，不动其他交付和板卡。
+
 ## 2026-11-03：删除 Sink 和 DataCallback（用户定）
 
 - HandleCore 与串口/DMA/仿真使用方直接声明 std::function，删除两项别名；更新协议成帧器、测试和固定依赖，没有新增替代别名，回调持有、字节所有权和运行逻辑不变。
