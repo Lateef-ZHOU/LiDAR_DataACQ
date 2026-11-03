@@ -32,7 +32,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `c2a84b7e1927bfe135d1f6076d1215a25e9ac3ff` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `ac84442ceeba02c72e239d907441912a72ed78c7` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `95122a96a71d7c306eedc1fb102492c2ddb7af66` |
 | [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `9247b286266ae748058b2c70cf26924bdbee77ed` |
 | [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `42cbfd4b81bf9023dd2287989c9fddaadd1c6483` |
@@ -41,7 +41,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `0e8f605e8fda336a11c5cd9102604c257b3f137a` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `fa206be4c7b24f68d9091c864ec846a70bebcb68` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `e5c6b45c919e7cfb13718f6c696aaf43b4830213` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `f78dff9da139a2ae1b15f15eda4714278cd6cf5b` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `a63cd36a8bd73a5a34b43137e6a6a35038d4edfb` |
 | [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `71156d2913688bf604fcab8ff3295e77091e7262` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。

@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：删除串口页面线路规格说明（用户定）
+
+- SqafDevice 删除 connectionParameters 中的 description 组装及 QML Label；RayshiningDevice 删除 connectionDescription 函数、Qt 属性和串口页面 Label。连接区只保留端口选择和连接/断开，实际串口构参、UDP 页面及业务行为保持；Bridge 的规格枚举继续使用原转换函数。
+- 固定本地 SqafDevice ac84442ceeba02c72e239d907441912a72ed78c7、RayshiningDevice a63cd36a8bd73a5a34b43137e6a6a35038d4edfb，继续相邻源码覆盖。Windows 增量 Release、两串口页面 qmllint 和八秒离屏存活通过，只有既有字体提示；更新固定号后再次增量构建通过。证据 build/build-serial-ui.log、build/build-serial-ui-pin.log、build/smoke-serial-ui.json。
+- 当前主程序装配 UDP 激光器；本轮串口页面做编译与静态 QML 检查，未连接实物，未测 Linux。原启动入口已更新，仅本地提交，不推送、不发 Release。
+
+
 ## 2026-11-03：串口发送删除冗余互斥（用户定）
 
 - SerialConn::send 删除 lock_guard、writeGate_ 及 mutex 头，主动发送和排队回复均由所属主线程串行执行；不改收包、重连、关闭和布尔返回语义。HandleCore 当前说明和维护约束同步删除写互斥要求。
