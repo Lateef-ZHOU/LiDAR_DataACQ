@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-03 用户定：SerialPort 删除四个无调用方的档位表、optionTexts 和 toString(BaudRate)，保留 Bridge 使用的数据位/停止位/校验转换、端口枚举及连接参数。固定本地 HandleCore 1b5d138，继续源码覆盖；Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。
+
 2026-11-03 用户定：视强和激光器串口页删除线路规格文本及后端组装接口，只保留端口选择和连接/断开；型号固定通信参数、UDP 页面和 Bridge 规格枚举不变。固定本地 SqafDevice ac84442、RayshiningDevice a63cd36，继续源码覆盖；Windows 增量构建、两页面 qmllint 与八秒冒烟通过，未推送。
 
 2026-11-03 用户定：SerialConn 删除 lock_guard、writeGate_ 和 mutex 头，所有发送仍在所属主线程串行执行，重连和关闭不变。固定本地 HandleCore 337dc97，继续相邻源码覆盖；Windows 库 CTest 9/9、主程序增量构建和八秒冒烟通过，仅有既有字体提示，未推送。

@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：清理无调用方的串口选项表（用户定）
+
+- SerialPort.h 删除 availableBaudRates、availableDataBits、availableStopBits、availableParities、optionTexts、toString(BaudRate) 及 QStringList 头，清理旧 UI 档位注释。Bridge 的数据位/停止位/校验转换保持，枚举、端口枚举和连接参数保持。
+- 固定本地 HandleCore 1b5d138d69962ce5e6f5ee23a76288b2d0504ef1，继续相邻源码覆盖。Windows 库全模块增量 Release、公开头编译及 CTest 9/9（12.51 秒）通过；主程序增量构建及八秒离屏存活通过，无 C++ 编译诊断，stderr 仅既有 FT_New_Face 提示。
+- 证据：库 build-virtual-all/{build,test}-serial-options.log；应用 build/build-serial-options.log、build/smoke-serial-options.{json,stdout.log,stderr.log}。仅终止自身冒烟进程，不代表自然退出验证。原启动入口已更新；未重编 Bridge，未测 Linux、ARM 或实物，仅本地提交，不推送、不发 Release。
+
+
 ## 2026-11-03：删除串口页面线路规格说明（用户定）
 
 - SqafDevice 删除 connectionParameters 中的 description 组装及 QML Label；RayshiningDevice 删除 connectionDescription 函数、Qt 属性和串口页面 Label。连接区只保留端口选择和连接/断开，实际串口构参、UDP 页面及业务行为保持；Bridge 的规格枚举继续使用原转换函数。
