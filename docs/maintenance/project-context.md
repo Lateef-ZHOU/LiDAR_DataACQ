@@ -349,9 +349,9 @@ QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/c
 
 云台手动命令遵循“失败就地记录并返回 false，成功由最终 QML 调用处记录”。GimbalSection 的世界角按钮先读取 mounting 值并调用其 gimbalAngles，再把云台角传给 bool issueGoTo；C++ 只做位形转换、行程校验、成帧和发送，不再持 goWorld/goGimbal 文案包装或 what 参数。issueStop 直接作为 Qt 槽，旧 stopMotion/onStopMotion 也已删除。共用发送函数的方向点动、预置位、查询、自检、扇扫与循环同样返回 bool，由 SqafControl/McztControl 的操作处记录成功。Device::send 保持连接/锁失败诊断；Handle 对网口发送错误、串口短写/错误/非法词长及虚拟云台非法命令/投递失败补齐就地日志。成功是发送接口返回成功，不等于云台到位；网口已有的 ARP 暂存/学习行为未改变。
 
-安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，该槽只构造 WorldModel 并调用族基写口。族基验锁失败时记录具体原因；QML 仅在返回 true 时格式化成功日志。applyMounting/onApplyMounting 中转已删除。三个角整体更新后发一次 mountingChanged(const WorldModel &)，携完整姿态，失败不发；非 QObject 的 GMBDeviceBase 以 protected 纯虚函数声明，GMBDevice 模板继承契约，三个具体云台以同名 Qt 信号 override，moc 提供实现。TaskPlanView.qml 与标定输入框直接使用通知载荷，不再回读设备。页面创建和用户输入改变时可经完整 mounting 属性取得初始/当前姿态，三个 mountAzimuth/mountElevation/mountRoll 读口已删。WorldModelQml 与模型同放在 GimbalModel.h，通过 QML_FOREIGN/QML_EXTENDED 为原有 WorldModel 注册三个只读角度和纯 gimbalAngles 换算，不增加数据成员；该头直接依赖 Qt Qml，原独立 WorldModelQml.h 已删除（2026-10-21 用户定）；旧设备 worldAngles 转交接口也已删除。DeviceBase 的通用 taskSettingChanged 已删除，速度保留各自属性通知，不再刷新计划预览。失败日志仍经现有 device().logSourceObject()，用 Qt 元调用直接发射 Handle 的 logMessage；没有新增日志接口或 Device 中继。
+安装标定由 GimbalSection.qml 一次提交三个角到具体云台的 bool setMounting(double, double, double)，槽将 WorldModel 交给 GMBDevice 模板实现。族基声明 mounting/setMounting 标准契约及 mountingChanged 信号；模板层保存唯一标定值、验锁、写入并通知。失败直接调用具体 Device 继承的 Handle.logMessage，不再按名字查找信号；QML 仅在成功时格式化成功日志。worldOf/gimbalOf 通过 mounting() 读取同一份标定。WorldModel 的 Qt 注册保留在 GimbalModel.h，不恢复三个标量 getter 或通用 taskSettingChanged。
 
-设备日志的唯一 C++ 信号源是本台 Handle，Device 各层直接发 logSource().logMessage；表单设置日志由 QML 官邸直接发出。QML 官邸内部监听并向继承的 logMessage 转发一次，公共页 logSource 为模块自身；顶层不取得 Handle。任务同样把 TaskBase::logMessage 转发到自己的 QML 入口，交继承的公共日志。没有 logRequested、自身中继或额外 C++ 缓存。
+设备日志的唯一 C++ 信号源是本台 Handle，Device 各层直接发继承的 logMessage；表单设置日志由 QML 官邸直接发出。QML 官邸内部监听并向继承的 logMessage 转发一次，公共页 logSource 为模块自身；顶层不取得 Handle。任务同样把 TaskBase::logMessage 转发到自己的 QML 入口，交继承的公共日志。没有 logRequested、自身中继或额外 C++ 缓存。
 
 Handle 继承 QThread，但对象本身仍在 GUI 线程创建并归属该线程，run 才在工作线程执行。型号解码与 Handle 可从工作线程直接发射消息；Qt 6.11.2 的 QML 信号通知机制将处理自动送回对象所属线程。线程归属不移动，收包线程与回调先退出、设备再清理的预析构协议仍必须遵守。对应事实见 [Qt 6.11.2 QQmlData::signalEmitted](https://github.com/qt/qtdeclarative/blob/v6.11.2/src/qml/qml/qqmlengine.cpp#L268-L317)；测试观察 QML 函数实际执行线程，不再约束 C++ 信号发射线程。
 
@@ -418,3 +418,5 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 `docs/sim/数据格式说明.md` 定义 SIM-IN-01～05、SIM-OUT-01～03、命名与样例；`docs/sim/数字样机框架文档.md` 解释假设、交付边界和验证。协议/文件改动同步这些面向接收方的说明，不能只改维护文档。
 
 历史链探针在默认 10 m/s、270°、累积 2 s、云台 120°/s 的场景下，48 s 得到 3 份风廓线；模型 CNR ≥ -10 dB 的 66 门内风速 RMS 约 0.36～0.46 m/s、风向最大误差约 6～8.5°。这些是既定场景的历史基准，不是本轮重新实测、产品全范围精度承诺或总体方验收指标。当前验证状态及探针入口见 [维护操作](validation.md)。
+
+2026-11-04：DeviceBase 不再提供 logSourceObject。GMB/DAQ 的 device 属性适配在模板层直接返回具体 Core；QML 监听该对象的连接阶段与日志。设备 logSource 自引用属性及 C++ logSource() 删除；公共日志组件的 logSource 输入仍用于指定页面信号源。

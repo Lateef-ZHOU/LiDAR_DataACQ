@@ -1,5 +1,14 @@
 # 维护操作
 
+## 2026-11-04：删除设备日志源自引用（用户定）
+
+- DeviceBase 删除 logSourceObject，Device 删除 logSource()。所有官邸移除设备 logSource 属性；QML 直接监听具体 Core/激光器后端的日志与连接阶段。公共日志组件的 logSource 输入保留。
+- GMB 族基仅保留安装标定契约，模板层保存唯一标定、验锁写入并直接发 Handle.logMessage；不再使用字符串 invokeMethod。GMB/DAQ 的既有 device Qt 属性由模板层直接交出 Core，未新增对象、状态缓存或日志转发。同步官邸、simonly 与验证接线。
+- Windows Qt 6.11.2 / MSVC 原 build Release 增量构建成功；八秒离屏冒烟存活，无新增运行诊断，仅 FT_New_Face 基线提示。只终止本次创建的冒烟进程，不代表自然退出或真实设备通信验证。CDL5 生成代码编译出现 Qt 头文件 C4702 不可达代码警告，本次不宣称零编译警告，也不关闭警告。
+- UICore 构建及 CTest 3/3 通过，含 Basic/Fluent 下直接设备连接/锁事件刷新状态点。固定本地依赖后再次增量构建与八秒冒烟通过；日志见 build/build-direct-device-logs-final.log、build/build-direct-device-logs.log、build/build-direct-logs-uicore.log、build/test-direct-logs-uicore.log、build/smoke-direct-device-logs.{ps1,json,stdout.log,stderr.log}。
+- simonly Windows Release 增量构建及 CTest 9/9 通过（43.06 秒），验证直接连接信号后的就绪启动、设备及任务页面。证据在其 build/{build,test}-direct-device-logs.log。
+- 依赖仍使用相邻源码覆盖及本地固定提交；未推送、不发 Release、不改板卡或已交付 Docker。
+
 ## 2026-11-03：跨仓库平铺 include（用户定）
 
 - 17 个仓库迁移 123 个文件，BridgeCore 同步消费路径，共 18 个仓库提交改动。HandleCore、UICore 已符合目录要求，保留原结构。可选模块仍独立构建；所有运行实现与原版比较，仅包含路径变化，QML 模块名和着色器资源地址保持。

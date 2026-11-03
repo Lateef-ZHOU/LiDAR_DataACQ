@@ -1,5 +1,7 @@
 # LiDAR_DataACQ：维护入口
 
+2026-11-04 用户定：删除 logSourceObject、Device.logSource() 和设备 logSource 自引用属性；QML 直接监听具体设备。GMB 标定写入及失败日志归模板层，族基保留契约，不按字符串调用日志信号；唯一标定值与原收发、取消、关闭保持。同步全部官邸及 simonly 接线，本地固定依赖、源码覆盖验证，未推送。证据见维护操作。
+
 2026-11-03 用户定：统一平铺各仓库的 include 目录，本轮迁移 17 个仓库的 123 个文件，同步 BridgeCore 等消费端。独立可选模块保留各自入口，但其 include 内不再叠加 Device/Base、Algorithm、UI/Chart 或型号目录。头文件、QML、构建、验证和说明同步新路径，不保留兼容转发头；CDL5 与激光协议头分别命名 Cdl5Protocol.h、LaserProtocol.h，避免平铺重名。运行、收发、重连和关闭不变。固定依赖更新到已验证的本地提交，继续使用源码覆盖；未推送、不发 Release，不动板卡与交付包。验证见维护操作。
 
 2026-11-03 用户定：SerialConn 删除重复复制禁令，四项编译期断言维持不可复制、不可移动；库测试、PelcoDHandle、LaserHandle 删除无效继承构造声明，串口描述注释按实际枚举用途修正。收发、重连及关闭不变。主程序固定本地 HandleCore 5afbfc6、SqafDevice 2b82125、RayshiningDevice e598020，并继续相邻源码覆盖；未推送，验证见维护操作。

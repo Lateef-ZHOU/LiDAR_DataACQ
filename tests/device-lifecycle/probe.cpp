@@ -238,7 +238,7 @@ public:
         : state_(std::move(state)), sentinel_{state_},
           core_(new ProbeCore({}, {}, [this](const QByteArray &raw, RxTime) -> std::optional<QByteArray> {
               ++state_->active; ++state_->callbacks;
-              Q_EMIT core_->logSource().logMessage(QStringLiteral("probe stream message"));
+              Q_EMIT core_->logMessage(QStringLiteral("probe stream message"));
               state_->entered.release();
               acquire(state_->allowCallback);
               require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
@@ -563,10 +563,10 @@ void qmlThreadLogging()
         }
     )", QUrl());
     std::unique_ptr<QObject> panel(component.createWithInitialProperties({
-        {"source", QVariant::fromValue(device.device().logSourceObject())},
+        {"source", QVariant::fromValue(static_cast<QObject *>(&device.device()))},
         {"audit", QVariant::fromValue(static_cast<QObject *>(&audit))}}));
     require(panel != nullptr, "QML log thread probe failed to instantiate");
-    require(device.device().logSourceObject()->thread() == QCoreApplication::instance()->thread(), "Handle source has wrong affinity");
+    require(device.device().thread() == QCoreApplication::instance()->thread(), "Handle source has wrong affinity");
     state->allowCallback.release();
     require(device.device().open(ProbeParams{state}), "log probe open failed");
     acquire(state->entered);
@@ -1066,17 +1066,14 @@ void sourceTypeChecks()
     checkFactory.template operator()<SimCardCollector>(hub.sim);
     // 直接连接各 Handle 的公共信号，区分入口验型拒收与后续未连接拒收。
     const auto watch = [&](auto &device) {
-        auto *source = device.logSourceObject();
-        if (auto *pcap = qobject_cast<PcapHandle *>(source))
-            QObject::connect(pcap, &PcapHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *sim = qobject_cast<LidarSimCardHandle *>(source))
-            QObject::connect(sim, &LidarSimCardHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *serial = qobject_cast<PelcoDHandle *>(source))
-            QObject::connect(serial, &PelcoDHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
-        else if (auto *gimbal = qobject_cast<SimGimbalHandle *>(source))
-            QObject::connect(gimbal, &SimGimbalHandle::logMessage, &hub, [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
+        using Core = std::remove_reference_t<decltype(device)>;
+        QObject::connect(&device, &Core::logMessage, &hub,
+                         [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
     };
-    for (DAQDeviceBase &device : cards) watch(device.device());
+    watch(hub.hfnl.device());
+    watch(hub.q450.device());
+    watch(hub.q640.device());
+    watch(hub.sim.device());
     for (std::size_t i = 0; i < cards.size(); ++i)
         for (std::size_t j = 0; j < cards.size(); ++j)
             if (i != j)
@@ -1084,7 +1081,9 @@ void sourceTypeChecks()
                         "foreign DAQ collector accepted");
     require(mismatches == 12, "DAQ types or LidarQ sizes were not rejected at begin");
     const auto gimbals = hub.gimbals();
-    for (GMBDeviceBase &device : gimbals) watch(device.device());
+    watch(hub.sqaf.device());
+    watch(hub.mczt.device());
+    watch(hub.simGimbal.device());
     for (std::size_t i = 0; i < gimbals.size(); ++i)
         for (std::size_t j = 0; j < gimbals.size(); ++j)
             if (i != j)
@@ -1618,7 +1617,7 @@ void teardownSendFailures()
         auto device = std::make_unique<ProbeDevice>(state);
         QObject logReceiver;
         QStringList logs;
-        auto *source = qobject_cast<ProbeHandle *>(device->device().logSourceObject());
+        auto *source = &device->device();
         require(source != nullptr, "teardown probe log source missing");
         QObject::connect(source, &ProbeHandle::logMessage, &logReceiver,
                          [&](const QString &message) { logs.push_back(message); });
@@ -1749,7 +1748,7 @@ void manualSendFailures()
 
     QStringList simulatedLogs;
     SimGimbalDevice gimbal{nullptr};
-    auto *source = qobject_cast<SimGimbalHandle *>(gimbal.device().logSourceObject());
+    auto *source = &gimbal.device();
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const QString &message) { simulatedLogs.push_back(message); });
@@ -1834,8 +1833,7 @@ void mountingLockChecks()
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
     int changed = 0;
     QStringList mountingLogs;
-    auto *logSource = qobject_cast<SimGimbalHandle *>(gimbal.device().logSourceObject());
-    require(logSource != nullptr, "mounting log source missing");
+    auto *logSource = &gimbal.device();
     QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const QString &message) {
         if (message.contains(QStringLiteral("安装标定"))) mountingLogs.push_back(message);
     });

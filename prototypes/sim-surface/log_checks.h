@@ -222,7 +222,7 @@ void checkLogging(QQmlEngine &engine, Check check)
 
     // 后端失败日志与工作线程日志共用 Handle 信号；表单日志另由实际 QML 官邸验证。
     HfnlDevice device{nullptr};
-    auto devicePanel = makePanel(device.device().logSourceObject());
+    auto devicePanel = makePanel(&device.device());
     check("device log panel exists", bool(devicePanel));
     if (!devicePanel) return;
     device.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")));
@@ -237,21 +237,21 @@ void checkLogging(QQmlEngine &engine, Check check)
         return invoked;
     };
     const QString beforeWorker = textOf(devicePanel.get());
-    check("worker emits the Handle signal directly", fromWorker(device.device().logSourceObject(), QStringLiteral("worker message")));
+    check("worker emits the Handle signal directly", fromWorker(&device.device(), QStringLiteral("worker message")));
     check("worker does not execute LogSection before GUI event delivery", textOf(devicePanel.get()) == beforeWorker);
     check("actual LogSection receives worker message through Qt", QTest::qWaitFor([&] {
         return textOf(devicePanel.get()).endsWith("  worker message");
     }));
     // 删除页时还有设备日志等待主线程递送；旧页自动断开，新页没有残留缓存。
-    check("worker queues a message before panel destruction", fromWorker(device.device().logSourceObject(), QStringLiteral("pending message")));
+    check("worker queues a message before panel destruction", fromWorker(&device.device(), QStringLiteral("pending message")));
     devicePanel.reset();
     QCoreApplication::processEvents();
-    devicePanel = makePanel(device.device().logSourceObject());
+    devicePanel = makePanel(&device.device());
     check("destroyed log panel disconnects and recreated panel starts empty", devicePanel && textOf(devicePanel.get()).isEmpty());
     // 先销毁源、再销毁 QML 也须由 QObject 自动断开。
     auto shortSource = std::make_unique<HfnlDevice>(nullptr);
-    auto orphan = makePanel(shortSource->device().logSourceObject());
-    check("worker queues a message before Handle destruction", fromWorker(shortSource->device().logSourceObject(), QStringLiteral("orphan message")));
+    auto orphan = makePanel(&shortSource->device());
+    check("worker queues a message before Handle destruction", fromWorker(&shortSource->device(), QStringLiteral("orphan message")));
     shortSource.reset();
     QCoreApplication::processEvents();
     check("log signal source may be destroyed before panel", orphan && textOf(orphan.get()).isEmpty());

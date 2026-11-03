@@ -588,7 +588,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         const QString message = QStringLiteral("module-log-%1").arg(i);
         bool sent = false;
         std::jthread logWorker([&] {
-            sent = QMetaObject::invokeMethod(core->logSourceObject(), "logMessage", Qt::DirectConnection,
+            sent = QMetaObject::invokeMethod(device->property("device").value<QObject *>(), "logMessage", Qt::DirectConnection,
                                              Q_ARG(QString, message));
         });
         logWorker.join();
