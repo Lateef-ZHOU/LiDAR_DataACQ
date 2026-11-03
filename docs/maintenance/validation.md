@@ -1,5 +1,12 @@
 # 维护操作
 
+## 2026-11-03：排队回复直接使用捕获连接（用户定）
+
+- 删除 HandleBase Reject 队列中的连接身份判断，保留 detach 和 conn/r 按值捕获，所属线程直接 connSend。停止或重连后仍尝试通过保活的原连接发送，不改发新连接；Handle 销毁移除排队调用。替代下方上一轮的旧回复丢弃策略，重连、关闭和裁决其余逻辑保持。
+- HandleCore 固定本地 018c939a1afb078b763742523f893c88dd81cfce，主程序继续相邻源码覆盖。Windows/MSVC/Qt 6.11.2 全模块 Release、公开头编译、CTest 9/9 通过；主程序原 build 增量构建通过，两仓均无 C++ 编译诊断。
+- 原可执行文件八秒离屏存活，stderr 仅既有 FT_New_Face 提示，新增诊断为零。探针只终止自己创建的进程，不作为自然退出验证；原启动脚本不变。
+- 证据：HandleCore/build-virtual-all/{build,test}-captured-reply.log；本仓 build/build-captured-reply.log、smoke-captured-reply.ps1/json 与 stdout/stderr。本轮未重跑 Linux、ARM 或实物通信；仅本地提交，未推送，不发 Release。
+
 ## 2026-11-03：HandleBase 回复统一排队（用户定）
 
 - Reject 在基类捕获 conn/r，取得裁决字节所有权后排队到 Handle 所属线程直接调用 connSend，不重复 onTX。Pcap 删除自身二次投递；串口回复也回到所属线程，DMA 仍由命令槽交 worker 执行硬件操作。
