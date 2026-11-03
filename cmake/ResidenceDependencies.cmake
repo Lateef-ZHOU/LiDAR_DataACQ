@@ -21,7 +21,7 @@ FetchContent_Declare(lidar_mcztdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SimGimbalDevice.git
-    GIT_TAG 9247b286266ae748058b2c70cf26924bdbee77ed
+    GIT_TAG 160e76b16e98c621274ba30a604970d5017fe114
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimGimbalDevice")
 FetchContent_Declare(lidar_hfnldevice
@@ -36,7 +36,7 @@ FetchContent_Declare(lidar_lidarqdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/LidarQDevice")
 FetchContent_Declare(lidar_simcarddevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SimCardDevice.git
-    GIT_TAG 4ec9d8c1c99792e7a4b116d76e8c9b4a9133c147
+    GIT_TAG fb6e35b73beadde535f4418b4027acafbd0e4f5a
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimCardDevice")
 FetchContent_Declare(lidar_fixedtask

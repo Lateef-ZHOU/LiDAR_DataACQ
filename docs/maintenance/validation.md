@@ -1,5 +1,22 @@
 # 维护操作
 
+## 2026-11-03：仿真 Handle 归属迁移（用户定）
+
+SimGimbalHandle、SimGimbalProtocol、GimbalMotion 迁入 SimGimbalDevice；SimCardHandle、SimCardProtocol 迁入 SimCardDevice，原测试主体一并迁移。五个生产头和三个测试主体与迁移前逐文件比对一致，运行、重连、取消及关闭逻辑未改。官邸 handle/ 提供仅 Qt Core 的独立入口，完整官邸与无界面探针共用同一目标。HandleCore 删除仿真选项、目标与 CI 配置，仅保留 Core/Serial/Pcap。
+
+验证：
+- Windows MSVC / Qt 6.11.2：HandleCore 剩余全模块与公开头构建通过，CTest 6/6；两官邸独立 Handle 入口分别 2/2、1/1。
+- Linux GCC 16.2.1 / Qt Core 6.8.3：Core 1/1、虚拟云台 2/2、虚拟卡 1/1，构建无编译警告；ldd 确认两个仿真探针只依赖 Qt Core，不涉及 QML。Linux 未启用串口/Pcap，未测试 ARM 或实物。
+- Windows 两官邸完整 Release 与公开头独立编译通过，页面及随迁测试分别 3/3、2/2。
+- 主程序 Release 增量构建通过，无 C++ 编译诊断；两官邸 qmllint 完成，保留 12 条既有 QObject 属性等静态分析提示。8 秒离屏冒烟存活，仅既有 FT_New_Face 字体提示。
+- 跨官邸生命周期、三个任务序列、等待器及处理器所有权回归 7/7（89.10 秒）；无界面 Collector/驻留测试 2/2（4.26 秒）。
+
+固定版本：HandleCore e662bb4、SimGimbalDevice 160e76b、SimCardDevice fb6e35b。更新固定提交后重新配置原 build、增量构建并再次通过八秒冒烟。
+
+证据：build/build-sim-move.log、configure-sim-move-final.log、build-sim-move-final.log、smoke-sim-move.json、lifecycle-sim-move-{build,test}.log、collector-sim-move/；库的 build-virtual-all/*-sim-move.log 与官邸 build-handle/；Linux ~/.cache/lidar-sim-handle-move-20261103/。首次生命周期并行自动重配置时 libserialport 检查失败，结束该构建后显式单次配置成功、重建及上述测试通过；未修改依赖或生产逻辑规避。
+
+本次更新固定本地提交，当前构建显式覆盖相邻源码；尚未推送，不代表 GitHub 可拉取新提交。独立 simonly、旧 sim-ui、Docker/Release、板卡与 eMMC 均未改。
+
 ## 2026-11-03：清理无调用方的串口选项表（用户定）
 
 - SerialPort.h 删除 availableBaudRates、availableDataBits、availableStopBits、availableParities、optionTexts、toString(BaudRate) 及 QStringList 头，清理旧 UI 档位注释。Bridge 的数据位/停止位/校验转换保持，枚举、端口枚举和连接参数保持。

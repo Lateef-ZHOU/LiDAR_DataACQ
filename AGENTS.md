@@ -1,6 +1,8 @@
 # LiDAR_DataACQ：维护入口
 
-2026-11-03 用户定：SerialHandle 删除重复的 onRX/onTX 纯虚声明，沿用 Handle 约束。固定本地 HandleCore 0f42c2a，继续相邻源码覆盖；收发、重连和关闭保持。Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。仿真 Handle 的仓库归属仅分析，尚未迁移。
+2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
+
+2026-11-03 用户定：SerialHandle 删除重复的 onRX/onTX 纯虚声明，沿用 Handle 约束。固定本地 HandleCore 0f42c2a，继续相邻源码覆盖；收发、重连和关闭保持。Windows 库 CTest 9/9、主程序增量构建与八秒冒烟通过，未推送。仿真 Handle 随后按本页最新停点迁入各自官邸。
 
 2026-11-03 用户定：网口官邸连接区仅保留网卡选择和连接/断开，删除固定 IP/端口说明；PcapForm::connectionParameters() 仅交网卡信息，删除无调用方的 IPv4::toString。型号构参、校验、ARP、收发与关闭不变。固定本地库提交并继续源码覆盖，未推送。
 

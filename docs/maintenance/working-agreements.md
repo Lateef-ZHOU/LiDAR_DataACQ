@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
+
 2026-11-03 用户定：删除 Handle 的 Sink 与全局 DataCallback 类型别名，使用处直接声明 std::function 的参数与返回类型；不新增替代别名，内部回调的持有、借用和关闭契约保持。
 
 2026-11-03 用户定：收发裁决自身为 QByteArray，保留原动作及 RX 时刻；不保留 payload 成员。删除 HandleParameters concept 与 ParamType/ConnType 同义别名，具体实现直接写实际类型，通用 Device/Bridge 入口按实参推导，参数有效性由实际 start 使用处编译检查。HandleLike 保留公开继承约束，不依赖别名；不改变连接、收发、重试和取消策略。
@@ -17,7 +19,7 @@
 
 ## 官邸发布与接入（2026-10-26 用户定）
 
-九个具体官邸已分别公开发布（MIT，2026 周涛 / ZHOU TAO）：六个设备仓库提供七种设备，国耀一仓两型号；三个任务仓库各持自己的计划和独立协程。主程序以远端固定完整提交接入，include/ 只保留 Workbench 启动与静态装配，不保存官邸源码副本。各仓拥有具体类型登记、QML 页面与独立构建/验证入口。共享网口表单转入 TaskCore 可选配套；HandleCore 的 Pcap/SimGimbal 在库内唯一编译 Qt 信号实现。运行、重试、取消与保存策略不变，sim-ui/Docker 未动。现行仓库、版本和维护入口见 [模块说明](../../modules/README.md)。
+九个具体官邸已分别公开发布（MIT，2026 周涛 / ZHOU TAO）：六个设备仓库提供七种设备，国耀一仓两型号；三个任务仓库各持自己的计划和独立协程。主程序以远端固定完整提交接入，include/ 只保留 Workbench 启动与静态装配，不保存官邸源码副本。各仓拥有具体类型登记、QML 页面与独立构建/验证入口。共享网口表单转入 TaskCore 可选配套；Pcap 的 Qt 信号实现由 HandleCore 唯一编译，SimGimbal 的由 SimGimbalDevice 唯一编译。运行、重试、取消与保存策略不变，sim-ui/Docker 未动。现行仓库、版本和维护入口见 [模块说明](../../modules/README.md)。
 
 ## 官邸分仓前的接口收尾（2026-10-26 用户定）
 

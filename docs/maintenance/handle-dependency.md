@@ -1,6 +1,6 @@
 # Handle 独立依赖
 
-2026-10-24：HandleCore 已以 MIT 许可证发布至公开仓库 [Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，版权署名为周涛（ZHOU TAO）。`HandleBase.h`、通用 SerialHandle/SerialPort、可选 PcapHandle/PcapProtocol/PcapInterfaces、SimGimbalHandle/SimGimbalProtocol/GimbalMotion、SimCardHandle/SimCardProtocol 及独立测试在该库维护；PelcoDHandle/PelcoDProtocol、LidarSimCardHandle 的 Qt 适配和 SimSpectrumGenerator 留在本应用。
+2026-10-24：HandleCore 已以 MIT 许可证发布至公开仓库 [Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，版权署名为周涛（ZHOU TAO）。`HandleBase.h`、通用 SerialHandle/SerialPort、可选 PcapHandle/PcapProtocol/PcapInterfaces 及独立测试在该库维护；PelcoDHandle/PelcoDProtocol 归 SqafDevice；仿真 Handle、内部协议、运动模型及合成器归对应官邸。
 
 ## 主程序接入
 
@@ -68,26 +68,10 @@ SerialParams 波特率为正整数，常用枚举只供界面选项；流控、�
 
 当前只支持普通 Ethernet、20 字节 IPv4 头、非分片 UDP 和既有 ARP。VLAN/其他链路头/选项/分片暂缓；不使用 Linux any 等非 Ethernet 捕获源。扩展时须共同更新识别、过滤和偏移。两个独立库探针覆盖生产线程/协议行为以及真实 libpcap 的枚举和离线 BPF，三份公共头分别编译；不打开实物网卡。准确结果见维护操作，不能据此宣称 ARM 或实物断连重连已经验证。
 
-## 虚拟云台模块与业务边界
+## 仿真 Handle 与业务边界（2026-11-03）
 
-`HANDLECORE_WITH_SIM_GIMBAL=ON` / `Lidar::SimGimbal` 只需 Qt Core，不需要 QML、Gui、串口或 Pcap。包含 `<SimGimbalHandle.h>` 并启用 AUTOMOC；组包只需 `<SimGimbalProtocol.h>`。主程序、设备生命周期及在线图表三处构建入口已启用，串口协议探针不启用它。模块、协议、标准库运动模型在独立库维护，本仓库不留旧路径转发头。
+SimGimbalDevice 维护 SimGimbalHandle、SimGimbalProtocol 和 GimbalMotion；SimCardDevice 维护 SimCardHandle、SimCardProtocol 和实际合成器。原有 HandleCore 仿真开关已删除。
 
-库以两轴角度值替代 PanTiltModel，pan 归一化到 [0,360)、tilt 到 [-180,180)，仍走圆周最短路，半圈选正向。各轴匀速趋近且不过冲；零速度保持，Stop 清空目标，调速不改变连接身份或当前位置。设备 decodeStream 原有 Report → PanTiltModel 转换继续留应用，安装姿态、世界坐标、型号行程、限速上限/步距与 UI 初值不进入库。
+两仓的 `handle/` 子目录独立提供原目标 `Lidar::SimGimbal` / `Lidar::SimCard`，只需 Qt Core；完整官邸自动装配。主程序由官邸引入，无界面生命周期/Collector 探针通过 ResidenceHeaders.cmake 仅加载各 handle/ 子目录。没有保留重复源码、旧路径转发头或第二套实现。
 
-连接线程校验初始角度有限、限速有限且非负、回报周期为 1..INT_MAX 毫秒。start 仍只表示接受异步启动，非法参数按首次打开失败路径结束。send 在排队前检查报文大小、已知命令和使用字段：GoTo 要有限目标，SetSpeed 要非负有限速度，Stop 忽略无关字段；失败返回 false 并记录原因，成功仅表示队列接受。直接调用运动模型的非法角度、限速或时间步抛出 std::invalid_argument，已有状态保持。
-
-Handle 的命令/quit 排队、工作线程定时回报、system_clock RxTime 和同步停止保持。内部 POD 协议继续使用本机布局、对齐和字节序，支持两端分别编译，不作为跨 ABI 网络协议。虚拟采集按下节拆分，风场与采样、QML 历史源、取消/重试/Collector 消费链保持。独立模块及全模块组合的 Windows/Linux 结果、主程序回归详见维护操作；ARM 未验证。
-
-## 虚拟采集执行与合成边界
-
-`HANDLECORE_WITH_SIM_CARD=ON` 提供 `Lidar::SimCard`，仅依赖 Qt Core / C++20。库 `SimCardHandle<Generator>` 负责连接、主线程累积计时、固定窗口、快照排队、后台调用及结果交付；内部 Accumulate/Stop 与请求号头归 `SimCardProtocol.h`。应用 `LidarSimCardHandle` 是必要的 Q_OBJECT 末端，提供两项信号及析构首句 stop；没有重复运行状态或转发业务。
-
-`Algorithm/Sim/SimSpectrumGenerator.h` 定义 SimSceneSettings、SimSceneStamp、SimSamplingInput 与合成器。风场帧仍共享 const 整帧，角度/探测器参数按值进快照；SceneSlot、AngleChartItem 与经 QML 官邸查历史仍留原处。强类型接口为：
-
-- `Generator::Input` 指定输入类型，concept 检查可移动；`Generator` 默认构造，不要求可复制/移动。
-- 连接参数 `capture(begin,end) -> optional<Input>` 在主线程同步查询，缺数据返回 nullopt；已接受的回调及 sourceKey 随连接保存，sourceKey 相等则不替换现有连接/回调。
-- `Generator::synthesize(requestId,begin,end,const Input&) -> QByteArray` 在 worker 运行；结果为空便静默不交付。SimSpectrumGenerator 按值内嵌连接，rng_/seeded_ 跨请求保留，换种子或新连接沿原规则重新生成。
-
-输入移动进绑定原连接 QObject 上下文的闭包，删除 synthesisRequested 与 SimSamplingInput 的 Qt 元类型登记，不增加 QVariant、类型擦除载荷、共享指针包装或新调度层。所属线程计时迟到仍使用收命令时确定的窗口；Stop 只撤同请求待计时工作，在途结果仍带原号，由 Collector 拒绝过期结果。stop 先撤 timer/pending，再排队 quit 并同步等待；后台不回访主线程。HandleBase、重连/关闭/裁决、Collector 量化转 double、处理器、落盘及三个协程保持。
-
-库编解码保留 Command 与 quint64 请求号头的原生 POD 格式，仅供进程内调用，不作为跨 ABI 的 UDP 协议。谱载荷仍用本机 quint16（已验证的 Windows/Linux x86_64 均为小端），Collector 解析为 double，落盘的小端 double 格式不变。模块参数拒绝缺失 capture、非法指令及非正/溢出的累积秒数；不增加采集超时、退出排空或新的取消状态。测试分别覆盖库的执行时序和应用的真实合成/历史/消费路径，详见维护操作。
+本轮运行头文件原样迁移：运动模型、固定累积窗口、请求号、合成器连接期状态、线程投递、重连、取消与同步关闭均不改。对应测试随源码迁入官邸 tests/handle，完整官邸 CTest 与独立 Handle 构建均包含它们。详细契约见两官邸 README。

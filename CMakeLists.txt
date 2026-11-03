@@ -49,8 +49,6 @@ find_package(Qt6 REQUIRED COMPONENTS
 # 固定提交的 Handle 库；各可选目标传递所需头文件和依赖。
 set(HANDLECORE_WITH_SERIAL ON)
 set(HANDLECORE_WITH_PCAP ON)
-set(HANDLECORE_WITH_SIM_GIMBAL ON)
-set(HANDLECORE_WITH_SIM_CARD ON)
 include(cmake/HandleDependency.cmake)
 set(TASKCORE_WITH_QML ON)
 set(TASKCORE_WITH_PCAP_FORMS ON)

@@ -8,3 +8,8 @@ foreach(residence sqafdevice mcztdevice simgimbaldevice hfnldevice lidarqdevice 
     FetchContent_MakeAvailable(lidar_${residence})
     list(APPEND LIDAR_RESIDENCE_HEADER_PATHS "${lidar_${residence}_SOURCE_DIR}/include")
 endforeach()
+
+# 仿真传输及其 Qt 元对象由官邸提供；无界面探针只配置 Handle 子目录。
+foreach(residence simgimbaldevice simcarddevice)
+    add_subdirectory("${lidar_${residence}_SOURCE_DIR}/handle" "${CMAKE_CURRENT_BINARY_DIR}/residence-handles/${residence}")
+endforeach()
