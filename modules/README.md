@@ -49,7 +49,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `69f1c50cf8f3ed21741cf28aee3d42051b87d1a8` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `f8121d81ac131b9827de1e00f5380bf9d7daa787` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `0ae7d0c6f35b31589e1a4132d62247b514cfebd7` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `d5e9431a162de581dcd1021b1c9f8789fc2deb49` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `cfd3804a6a9ea99e62736712ac607605229c46b1` |
 | [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `36dc4afeabe5f4a3ecdd9afb875d5aab1b7073d2` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
@@ -75,7 +75,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `9cf50f16613a828e0f18bf42285b2e5a67e3a16d` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `6e6b7d30e2627cca3cf317b63da8d98ac13460e3` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `040ee207bbe9556a1b9b8cbd8117e7c93fbc3001` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `c5cd5088569675e0508015820f642e32efff0e1c` |
 | [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `7202bf3d872804e99cff2a5ad85b124cc8869eab` |

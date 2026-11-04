@@ -1738,3 +1738,9 @@ Windows/MSVC/Qt 6.11.2：HandleCore 独立增量构建、公开头及 CTest 6/6�
 - Windows 主程序 Release 增量构建通过；仍为 Qt 头内既有 12 条 C4702。8 秒离屏冒烟存活，stderr 仅既有 FT_New_Face failed with index 0 : 2，无新增消息；探针结束由测试脚本终止，不代表正常退出测试。
 - 日志：build/build-collector-optional.log、collector-optional-tests-build.log、lifecycle-collector-optional.log、smoke-collector-optional.json；原 build/run_LiDAR_DataACQ.cmd 仍指向同一 Release 可执行文件。
 - 六个依赖库固定到本地提交，采用本地源码覆盖构建；没有推送、远端拉取验证、硬件操作或新 Release。
+
+## 2026-11-04：无族设备直接继承 Device
+
+DeviceCore 增加单参数 Device<Handle>，只提供身份、占用、连接生命周期；原有 GMB/DAQ 继续持有带 Collector 的 Core。激光器串口和 UDP 复用同一业务模板；本地温控仓库的 Tcm232Device 直接作为 final。温控页面后续接入。
+
+Windows / Qt 6.11.2 本地固定源码验证：DeviceCore 公开头与 CTest 1/1；TCM232Device 启用后端及仅串口两种构建均通过，模拟串口验证应答分类、地址、验锁、发送间隔和关闭；激光器公开头、9/9 CTest、qmllint 目标通过。主程序 Release 增量构建仍有既有 Qt 头 12 条 C4702，8 秒离屏冒烟存活，仅既有字体提示。未做实物联测。日志 build/device-chain.log、build/smoke-device-chain.json。
