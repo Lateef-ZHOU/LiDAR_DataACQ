@@ -8,11 +8,11 @@ FetchContent_Declare(lidar_algorithm
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/Algorithm")
 FetchContent_Declare(lidar_devicecore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/DeviceCore.git
-    GIT_TAG f68b53a11f92178e1b9067bac6a9a4058c93f6fa
+    GIT_TAG 6e6b7d30e2627cca3cf317b63da8d98ac13460e3
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/DeviceCore")
 FetchContent_Declare(lidar_taskcore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/TaskCore.git
-    GIT_TAG c76f8ca5bb09a2c592419eaae946d7c83d921801
+    GIT_TAG 7202bf3d872804e99cff2a5ad85b124cc8869eab
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/TaskCore")
 FetchContent_Declare(lidar_uicore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/UICore.git
