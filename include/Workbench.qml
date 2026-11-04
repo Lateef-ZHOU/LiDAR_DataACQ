@@ -24,7 +24,7 @@ WorkbenchWindow {
     HfnlModule { id: hfnl }
     Cdl5TenKModule { id: cdl5 }
     LaserUdpModule { id: laser }
-    Tcm232Module { id: tcm }
+    Tcm232UdpModule { id: tcm }
     FixedTaskModule { id: fixedTask; gimbals: root.gimbals; cards: root.cards }
     CycleTaskModule { id: cycleTask; gimbals: root.gimbals; cards: root.cards }
     SnakeTaskModule { id: snakeTask; gimbals: root.gimbals; cards: root.cards }

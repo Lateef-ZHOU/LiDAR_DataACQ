@@ -30,7 +30,7 @@ int main(int argc, char **argv)
     if (devices.count() != 5 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 2) return 3;
     if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
         || devices.at(2)->objectName() != "Cdl5TenKModule" || devices.at(3)->objectName() != "LaserUdpModule"
-        || devices.at(4)->objectName() != "Tcm232Module") return 4;
+        || devices.at(4)->objectName() != "Tcm232UdpModule") return 4;
     for (QObject *object : window->findChildren<QObject *>()) {
         const QByteArray type(object->metaObject()->className());
         if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
