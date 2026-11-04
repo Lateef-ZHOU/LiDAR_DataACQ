@@ -27,9 +27,10 @@ int main(int argc, char **argv)
     if (!window) return 2;
     QQmlListReference devices(window, "devicePages"), tasks(window, "taskPages");
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
-    if (devices.count() != 4 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 2) return 3;
+    if (devices.count() != 5 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 2) return 3;
     if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
-        || devices.at(2)->objectName() != "Cdl5TenKModule" || devices.at(3)->objectName() != "LaserUdpModule") return 4;
+        || devices.at(2)->objectName() != "Cdl5TenKModule" || devices.at(3)->objectName() != "LaserUdpModule"
+        || devices.at(4)->objectName() != "Tcm232Module") return 4;
     for (QObject *object : window->findChildren<QObject *>()) {
         const QByteArray type(object->metaObject()->className());
         if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
@@ -84,7 +85,7 @@ int main(int argc, char **argv)
     QTimer::singleShot(8000, &app, [&] {
         if (argc > 1 && !window->grabWindow().save(QString::fromLocal8Bit(argv[1]))) { app.exit(7); return; }
         if (laser->isOpen() || cdl5->device().isOpen()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, both DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
+        std::cout << "5 devices, 3 tasks, both DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();
