@@ -1818,3 +1818,10 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - UICore Windows Release 增量构建和 CTest 3/3 通过；Basic/Fluent 覆盖多行正文与信息值列在 260/382/480 像素下的边界、正常主题字号/颜色和单行/多行切换。证据：UICore/build-labels/multiline-build.log、multiline-test.log。
 - 主程序 Windows Release 增量构建通过；八秒离屏冒烟存活，只有既有 FT_New_Face 字体提示，无新增 stderr。既有 CDL5 Qt 生成代码 C4702 警告保持。证据：build/multiline-build.log、build/multiline-final-build.log、build/smoke-multiline.json。只结束探针自身，不连接硬件。
 - 原 build/run_LiDAR_DataACQ.cmd 仍指向同一 build/Release/LiDAR_DataACQ.exe，已原地更新。固定本地提交并继续相邻源码覆盖，未推送、不发 Release、不更新板卡；不宣称远端拉取验证。TaskCore/include/DAQDevice.h 既有工作区状态未纳入本轮提交。
+
+## 2026-11-05 滑块读数与路径文字复用（用户定）
+
+- SliderField 复用 ReadoutValue，PathField 复用 FormLabel；删除 DAQ 累积/亚安预置位输入的局部期望宽度。提交行为、路径中间省略、国耀下发按钮与特殊布局保持；第4项提示策略未动。
+- UICore Windows Release 增量构建、现有 CTest 3/3 通过；主程序 Release 增量构建与八秒离屏冒烟通过，仅既有 FT_New_Face 字体提示，无新增 stderr。仅结束测试自身进程，未连接硬件。
+- 证据：UICore/build-labels/readout-path-{build,test}.log；主程序 build/readout-path-build.log、build/smoke-readout-path.json。固定版本后的构建日志为 build/readout-path-final-build.log。
+- 原 build/run_LiDAR_DataACQ.cmd 与其目标 build/Release/LiDAR_DataACQ.exe 保持同一入口，已原地更新。配套版本仅本地固定并使用源码覆盖，未推送、不发 Release；TaskCore/include/DAQDevice.h 既有工作区状态未纳入提交。

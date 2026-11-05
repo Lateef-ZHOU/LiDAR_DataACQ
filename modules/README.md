@@ -186,3 +186,9 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - SimCardDevice: `13df1a17b507c44981ecb926852c4369ed4a1aa6`
 - RayshiningDevice: `06314cc9b0196d81d67afe10963773be04cafda1`
 - TCM232Device: `d9075761838bf56d5f542392744b8b9d9f055689`
+
+2026-11-05 滑块、路径与输入宽度整理：以下为最新本地固定版本，继续源码覆盖，未推送。
+
+- UICore: `daec2c3bae59fe8e839698b477f40dc3935af059`
+- TaskCore: `210f54f8b6d97e4485a17d207b6c067ad527afa3`
+- SqafDevice: `37bb19b73ddb2cf2c9ae0d229f0335ba49cce9bb`

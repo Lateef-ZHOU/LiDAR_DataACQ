@@ -466,3 +466,7 @@ ConnectionSection 只组合 FieldRow 与 DoubleButtonRow，接收 label、选择
 FormLabel.multiline 统一正常正文的换行和限宽；HintText 在同一规则上提供浅色小字号说明。InfoRow.multiline 仅让值列换行。温控错误正文保留正常字色字号，CDL5 三规格径向风提示接入 HintText，虚拟卡风场/探测器普通行距接入 FormStyle。
 
 任务预览运行信息接入 InfoRow，状态圆点保留本地业务接线；五列表格 Cell 复用 FormLabel。表格尺寸/间距、当前束高亮、方向键、脉宽更新按钮及既定组间距保持。设备选取 RadioButton/BoolField 长名称规则本轮暂不改；不新增业务状态或装配框架。
+
+### 滑块、路径与输入宽度（2026-11-05 用户定）
+
+SliderField 的读数复用 ReadoutValue，保留右对齐、紧凑宽度及原提交行为；PathField 复用 FormLabel，保留中间省略和限宽，路径选择不变。DAQ 累积输入与亚安预置位输入删除局部 80 像素期望宽度，由 FieldRow 分配；国耀下发按钮、特殊布局和组间距不变。悬停提示策略统一继续暂缓，不新增控件层或业务状态。
