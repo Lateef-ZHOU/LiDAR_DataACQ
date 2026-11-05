@@ -1907,3 +1907,11 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 ## 2026-11-05 表单公共控件接入
 
 Windows Release增量构建通过（build/ui-form-primitives-build.log）；UICore build-phase-header CTest 3/3通过。laser_assembly四窗14设备/3任务装配通过（build/ui-form-primitives-d3d.log），温控及激光截图确认既定按钮方向和组间距保留。build/smoke-ui-form-primitives.json记录八秒桌面存活且stderr为空。只做软件验证，未连接硬件。TaskCore原有include/DAQDevice.h修改未纳入本轮提交。
+
+## 2026-11-05 恢复四设备与三任务装配
+
+Workbench单窗口仅实例化铭辰、CDL5 10kHz、温控UDP、激光UDP和三个任务；其他官邸源码及依赖保留。三个任务均登记1个GMB/1个DAQ，后台无隐藏演示窗口。新ADC0三门宽交付只核查，不改变当前CDL规格。
+
+Windows Release增量构建通过（build/ui-production-pages-build.log）；laser_assembly验证四设备、单窗口、三个任务、唯一后端及CDL三通道九图，通过八秒装配冒烟，日志build/ui-production-pages-d3d.log。原程序八秒隐藏桌面冒烟存活、stderr为空，build/smoke-ui-production-pages.json。已查看同前缀工作台截图，未连接或操作硬件。
+
+新包内核/DTB/BOOT分区、旧PS源码与三份原始帧的只读核查见cdl5-adc0-multires-review.md；证据build/adc0-delivery-inspection.json。未烧写、未推送、未发Release，TaskCore既有修改保持。

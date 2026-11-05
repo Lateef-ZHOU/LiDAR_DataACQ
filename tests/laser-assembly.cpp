@@ -35,18 +35,10 @@ int main(int argc, char **argv)
     if (!window) return 2;
     QQmlListReference devices(window, "devicePages"), tasks(window, "taskPages");
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
-    auto *acquisition = window->findChild<QQuickWindow *>("acquisitionWindow");
-    auto *serial = window->findChild<QQuickWindow *>("serialWindow");
-    auto *network = window->findChild<QQuickWindow *>("networkWindow");
-    if (!acquisition || !serial || !network) return 3;
-    QQmlListReference daqPages(acquisition, "devicePages"), serialPages(serial, "devicePages"), networkPages(network, "devicePages");
-    if (devices.count() != 3 || tasks.count() != 3 || gimbals.count() != 3 || cards.count() != 7
-        || daqPages.count() != 7 || serialPages.count() != 2 || networkPages.count() != 2) return 4;
-    const QList<QStringList> expected = {
-        {"McztModule", "SqafModule", "SimGimbalModule"},
-        {"HfnlModule", "LidarQ450Module", "LidarQ640Module", "Cdl5FourKModule", "Cdl5FiveKModule", "Cdl5TenKModule", "SimCardModule"},
-        {"LaserModule", "Tcm232Module"}, {"LaserUdpModule", "Tcm232UdpModule"}};
-    const QList<QQuickWindow *> windows = {window, acquisition, serial, network};
+    if (devices.count() != 4 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 1) return 4;
+    if (!window->findChildren<QQuickWindow *>().isEmpty()) return 3;
+    const QList<QStringList> expected = {{"McztModule", "Cdl5TenKModule", "Tcm232UdpModule", "LaserUdpModule"}};
+    const QList<QQuickWindow *> windows = {window};
     QSet<QObject *> backends;
     for (qsizetype group = 0; group < windows.size(); ++group) {
         QQmlListReference pages(windows[group], "devicePages");
@@ -57,13 +49,13 @@ int main(int argc, char **argv)
             backends.insert(state);
         }
     }
-    auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(networkPages.at(0)));
-    if (!laser || laser->isOpen() || laser->parent() != networkPages.at(0)) return 6;
-    for (int model = 0; model < 3; ++model) {
-        const auto &config = Cdl5::Configurations[model];
+    auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
+    if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
+    {
+        const auto &config = Cdl5::TenK;
         const auto ranges = Cdl5::gateRanges(config.profile, false, config.rows);
         for (int channel = 0; channel < 3; ++channel) {
-            auto *radial = daqPages.at(model + 3)->findChild<QObject *>(QString("radialADC%1").arg(channel));
+            auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = radial->findChild<NonuniformWind2DItem *>(name);
@@ -77,9 +69,9 @@ int main(int argc, char **argv)
             }
         }
     }
-    auto *cdlPage = daqPages.at(5);
+    auto *cdlPage = devices.at(1);
     auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(cdlPage));
-    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(5) != cdl5 || cdl5->device().isOpen()) return 9;
+    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || cdl5->device().isOpen()) return 9;
     if (QQmlListReference(cdlPage, "mainPages").count() != 9) return 10;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
@@ -113,9 +105,9 @@ int main(int argc, char **argv)
             view->setProperty("currentPage", pageIndex % count);
         }
         ++pageIndex;
-        if (argc > 1 && pageIndex == 2)
+        if (argc > 1 && pageIndex == 3)
             QTimer::singleShot(300, &app, [&] {
-                if (!network->grabWindow().save(QString::fromLocal8Bit(argv[1]) + "-tcm232.png")) app.exit(7);
+                if (!window->grabWindow().save(QString::fromLocal8Bit(argv[1]) + "-tcm232.png")) app.exit(7);
             });
     });
     pages.start(800);
@@ -150,7 +142,7 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "14 devices in 4 windows, 3 tasks, all 3 GMB and 7 DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();
