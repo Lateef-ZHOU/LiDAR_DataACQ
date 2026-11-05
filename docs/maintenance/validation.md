@@ -1834,3 +1834,9 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 生产程序桌面八秒冒烟存活，stderr为空。离屏探针亦存活，但新增 No QRhi found 提示，不能据其判断3D绘制通过；实际桌面D3D11检查及截图通过。离屏Null装配测试退出0，但同样有无渲染器提示，不作渲染验证依据。
 - 证据：build/all-residences-build.log、all-residences-test-final-build.log、all-residences-d3d.log、all-residences-*.png、smoke-all-residences-desktop.json；离屏原始记录为smoke-all-residences.json和all-residences-assembly.log。
 - 原入口build/run_LiDAR_DataACQ.cmd及目标build/Release/LiDAR_DataACQ.exe原地更新。仅本地提交，未推送、不发Release，不修改板卡或旧交付包。
+## 2026-11-05 空分组标题、功率谱控制区与转台图例（用户定）
+
+- UICore 按实际名单显示设备/任务组名，空组不再占用最小宽度，保留双组16像素最小间距和弹性左右对齐。ChartCore 功率谱底部复用 HintText 和 FieldStrip.Col.weight，角度图改为转台水平/转台俯仰。业务控制、特殊布局、既定组间距及设备选择项长文字保持。
+- Windows Release 增量构建通过；生产程序桌面八秒冒烟存活，stderr为空。D3D11装配检查覆盖14设备、3任务、4窗口及全页面切换，正常退出且无运行诊断；截图核对空任务组隐藏、底部控制排布与转台图例。测试未连接硬件。
+- 编译保留既有 CDL5/Qt 生成代码 C4702 警告，不宣称零警告。证据：build/ui-final-details-build.log、build/ui-final-details-d3d.log、build/ui-final-details-*.png、build/smoke-ui-final-details.json；固定版本后的构建记录为 build/ui-final-details-final-build.log。
+- UICore、ChartCore 使用本地提交固定版本及既有源码覆盖；未推送、不发Release、不宣称远端拉取验证。原入口 build/run_LiDAR_DataACQ.cmd 和目标 build/Release/LiDAR_DataACQ.exe 原地更新。TaskCore/include/DAQDevice.h 既有工作区修改未纳入本轮提交。

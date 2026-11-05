@@ -194,3 +194,7 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - UICore: `daec2c3bae59fe8e839698b477f40dc3935af059`
 - TaskCore: `210f54f8b6d97e4485a17d207b6c067ad527afa3`
 - SqafDevice: `37bb19b73ddb2cf2c9ae0d229f0335ba49cce9bb`
+2026-11-05 空分组标题、功率谱控制区与转台图例整理：最新本地固定版本如下，沿用源码覆盖，未推送、未验证远端拉取。
+
+- UICore: `bcee50f0a22d8bdcdf591db4b944a63ae03f9c3e`
+- ChartCore: `5aad46e5cd6fc4b4ea779d970be8ed669b517d53`
