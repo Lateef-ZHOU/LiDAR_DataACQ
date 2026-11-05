@@ -161,3 +161,19 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 | SnakeTask | `fdec5faf93702b6a4b75265290f7384864161827` |
 
 2026-11-05：CDL5风廓线等待提示清理，固定本地提交 950a0a92cc588a8494ce4617816f71fae9a7a3e1；源码覆盖验证、未推送。
+
+## 公共双按钮行（2026-11-05）
+
+UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action 提交动作，统一等宽、8 像素间距和整行铺满。所有设备的串口/网口/仿真连接对，以及激光控制、单卡与任务启停已接入；无通信、队列、锁或设备状态改动。主程序沿用本地源码覆盖，固定版本如下，尚未推送：
+
+- UICore: `a132e190914807abe8175413bca4240440e2f9ba`
+- TaskCore: `c86f5a3550303736426b0f75c31293e82eaa6698`
+- cdl5Device: `4b8cddb8b81d52fbbb433ca3c22189f658b58718`
+- HfnlDevice: `92ce18c6cdae2ac6d0a53ff338773225e98ccfe2`
+- McztDevice: `f541c6005b0f79728af82faf8abfb8c4dea2ff3f`
+- LidarQDevice: `43458369369749e956b9bc31db68526324be490f`
+- SqafDevice: `f77d6f40f15ef0bee3f3c826d82cb1c12f09eb23`
+- SimGimbalDevice: `e62bf3a545e2a5287d3a933cbe198577b5c3558e`
+- SimCardDevice: `13df1a17b507c44981ecb926852c4369ed4a1aa6`
+- RayshiningDevice: `06314cc9b0196d81d67afe10963773be04cafda1`
+- TCM232Device: `d9075761838bf56d5f542392744b8b9d9f055689`

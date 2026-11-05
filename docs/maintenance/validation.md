@@ -1783,3 +1783,11 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 
 
 2026-11-05 风廓线页面（用户定）：统一删除CDL5三规格各ADC页的四束结果等待提示、占位布局与显隐接线；国实双光子、国耀、仿真页原无该提示。固定本地cdl5Device 950a0a92cc588a8494ce4617816f71fae9a7a3e1，保持源码覆盖。Release增量构建和八秒离屏冒烟通过，仅既有Qt C4702及字体提示。证据build/build-profile-note-library.log、build-profile-note.log、smoke-profile-note.json。原启动入口原地更新，未推送。
+
+## 2026-11-05 公共双按钮行
+
+统一设备连接/断开、激光出光/关光及模式切换、单卡与任务启停的双按钮布局。UICore 新增 DoubleButtonRow，仅接收两个 Qt Action，固定 8 像素间距、等宽、整行占满；业务文字、enabled 和调用保持。
+
+- UICore Release 构建及 CTest 3/3 通过，Basic/Fluent 分别验证不同文案和行宽、点击和单侧禁用。证据：UICore/build-labels/build-double-button.log、test-double-button.log。
+- 主程序 Release 增量构建和八秒离屏冒烟通过；仅原有 Qt 生成代码 C4702 与 FT_New_Face 字体提示。证据：build/build-double-button.log、build/smoke-double-button.json。
+- 未连接实物、不发送设备命令；更新原 build/Release 可执行文件，保留原启动脚本。不推送、不发 Release。
