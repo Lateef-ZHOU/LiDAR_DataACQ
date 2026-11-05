@@ -1,6 +1,6 @@
 # CDL5 ADC0 三门宽交付核查（2026-11-05）
 
-范围：只读核查 `Downloads/CDL5_ADC0_10k_6m15m30m_0x26110401_sd_boot_complete/yingfuchaishi`，与 `Downloads/capture-10k` 及现行 cdl5Device 对照。未烧写、未连接板卡，交付包版本不能作为当前板卡版本。
+范围：核查 `Downloads/CDL5_ADC0_10k_6m15m30m_0x26110401_sd_boot_complete/yingfuchaishi`，与 `Downloads/capture-10k` 及现行 cdl5Device 对照。首次交付核查未连接板卡；随后部署前实机核查见下节。交付包版本不能作为当前板卡版本。
 
 ## 数据语义发生变化，字节布局保持
 
@@ -38,6 +38,18 @@ FFT 仍为 512 点；实际样本去均值后补零。输出仍是 V5、小端 F
 - 包内 DMA 驱动源码只有 START/WAIT/RESET，没有我们维护版本的 WAIT_KEEP。现行 DMA Handle 使用 WAIT_KEEP 短等待，因此不能用交付包原驱动/整份 image.ub 覆盖现有维护系统。
 
 现有 DMA Handle 按几何寄存器读取 Profile/尺寸并配置累积，未硬编码旧 PL 版本；三门宽不改变其字节传输职责。源码核查支持沿用现有内核、自维护 DMA 驱动及 Bridge 转发路径，之后仍须用新 PL 实测启动、采集、取消和关闭。部署时保留现有分层系统、服务与镜像，不照搬供应包的整套根文件系统。
+
+## 部署前实机核查：还需适配 root 内的初始化程序
+
+2026-11-05 实读板卡版本 `0x26090301`、周期 25000、geometry `0x7600f0f0`，当前为原 10 kHz 逻辑，尚未更换三门宽版本。
+
+开机不是直接启动 Bridge：`S11cdl33-service` 先运行 `/root/apps/cdl/bin/cdl5_ps_service`，等待数据链路就绪并设置 ADC AC 耦合；随后 `S13cdl5-bridge` 停掉该程序、接管 DMA。因而旧程序即使在正常采集时不运行，仍是启动依赖。
+
+从板卡下载现用二进制（SHA256 `c69fbaec71ee38d4d9ad7b8f53d5b7536ed5adf47ccd60d4e1ae358d895449d9`），对其版本识别机器码进行离线仿真：旧 `0x26090301` 进入 Profile 7 分支；新 `0x26110401` 进入返回 `-1` 的拒绝分支。此验证使用模拟寄存器，不操作实物 FPGA。供应包源码对应增加了新版本的 Profile 7 与 ADC 耦合识别，和此结果一致。
+
+结论：内核、设备树、自维护 DMA 驱动及公共系统库无需因这次逻辑调整而替换；但不能据此推断 root 镜像也无需改动。必须先给现用初始化程序补齐新版本支持，再更新 root 镜像与 BOOT。不要直接用供应包整套系统覆盖，也不要未经核对用其程序替换现用维护版本。
+
+本轮仅备份现有 BOOT，未替换、未重启，未改 root 镜像或 eMMC 数据。证据位于本机 `build/adc0-boot-preflight/`，包含现用二进制、机器码、版本分支离线验证结果、实机寄存器及备份记录。
 
 ## 验证证据与边界
 
