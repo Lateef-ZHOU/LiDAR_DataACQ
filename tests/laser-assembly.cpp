@@ -8,6 +8,7 @@
 #include <QQmlComponent>
 #include <QQmlListReference>
 #include <QQuickWindow>
+#include <QSet>
 #include <QTimer>
 #include <LaserUdpDevice.h>
 #include <Device.h>
@@ -27,30 +28,48 @@ int main(int argc, char **argv)
     if (!window) return 2;
     QQmlListReference devices(window, "devicePages"), tasks(window, "taskPages");
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
-    if (devices.count() != 5 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 2) return 3;
-    if (devices.at(0)->objectName() != "McztModule" || devices.at(1)->objectName() != "HfnlModule"
-        || devices.at(2)->objectName() != "Cdl5TenKModule" || devices.at(3)->objectName() != "LaserUdpModule"
-        || devices.at(4)->objectName() != "Tcm232UdpModule") return 4;
-    for (QObject *object : window->findChildren<QObject *>()) {
-        const QByteArray type(object->metaObject()->className());
-        if (type == "SqafDevice" || type == "SimGimbalDevice" || type == "SimCardDevice"
-            || type.contains("LidarQ450") || type.contains("LidarQ640")) return 5;
+    auto *acquisition = window->findChild<QQuickWindow *>("acquisitionWindow");
+    auto *serial = window->findChild<QQuickWindow *>("serialWindow");
+    auto *network = window->findChild<QQuickWindow *>("networkWindow");
+    if (!acquisition || !serial || !network) return 3;
+    QQmlListReference daqPages(acquisition, "devicePages"), serialPages(serial, "devicePages"), networkPages(network, "devicePages");
+    if (devices.count() != 3 || tasks.count() != 3 || gimbals.count() != 3 || cards.count() != 7
+        || daqPages.count() != 7 || serialPages.count() != 2 || networkPages.count() != 2) return 4;
+    const QList<QStringList> expected = {
+        {"McztModule", "SqafModule", "SimGimbalModule"},
+        {"HfnlModule", "LidarQ450Module", "LidarQ640Module", "Cdl5FourKModule", "Cdl5FiveKModule", "Cdl5TenKModule", "SimCardModule"},
+        {"LaserModule", "Tcm232Module"}, {"LaserUdpModule", "Tcm232UdpModule"}};
+    const QList<QQuickWindow *> windows = {window, acquisition, serial, network};
+    QSet<QObject *> backends;
+    for (qsizetype group = 0; group < windows.size(); ++group) {
+        QQmlListReference pages(windows[group], "devicePages");
+        for (int page = 0; page < pages.count(); ++page) {
+            if (pages.at(page)->objectName() != expected[group][page]) return 5;
+            auto *state = qvariant_cast<QObject *>(pages.at(page)->property("deviceState"));
+            if (!state || !state->property("isOpen").isValid() || state->property("isOpen").toBool() || backends.contains(state)) return 6;
+            backends.insert(state);
+        }
     }
-    auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
-    if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
-    auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(devices.at(2)));
-    if (!cdl5 || cdl5->parent() != devices.at(2) || cards.at(1) != cdl5 || cdl5->device().isOpen()) return 9;
-    if (QQmlListReference(devices.at(2), "mainPages").count() != 9) return 10;
+    auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(networkPages.at(0)));
+    if (!laser || laser->isOpen() || laser->parent() != networkPages.at(0)) return 6;
+    auto *cdlPage = daqPages.at(5);
+    auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(cdlPage));
+    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(5) != cdl5 || cdl5->device().isOpen()) return 9;
+    if (QQmlListReference(cdlPage, "mainPages").count() != 9) return 10;
     for (int t = 0; t < tasks.count(); ++t) {
-        QQmlListReference registered(tasks.at(t), "cards");
-        if (registered.count() != 2 || registered.at(0) != cards.at(0) || registered.at(1) != cdl5) return 11;
+        QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
+        if (registered.count() != cards.count() || turns.count() != gimbals.count()) return 11;
+        for (int c = 0; c < cards.count(); ++c)
+            if (registered.at(c) != cards.at(c)) return 11;
+        for (int g = 0; g < gimbals.count(); ++g)
+            if (turns.at(g) != gimbals.at(g)) return 11;
     }
     DAQDeviceBase *family = cdl5;
     const auto prototype = family->collectorFor(1, {});
     if (!std::dynamic_pointer_cast<const Cdl5TenKCollector>(prototype) || prototype->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
-        auto *radial = devices.at(2)->findChild<QObject *>(QString("radialADC%1").arg(channel));
-        auto *barbs = devices.at(2)->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));
+        auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
+        auto *barbs = cdlPage->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !radial->findChild<NonuniformWind2DItem *>("windSpeed")
             || !radial->findChild<NonuniformWind2DItem *>("cnr")) return 13;
         Q_EMIT cdl5->radialReady(channel, {0, 15, 3000, 12000}, {1, 2, 3, 4}, {-9, -8, -7, -6}, true);
@@ -60,7 +79,17 @@ int main(int argc, char **argv)
         engine.collectGarbage();
         if (column.use_count() != 2) return 15; // 仅目标通道的常驻风羽历史保留这一列。
     }
-    window->setWidth(1440); window->setHeight(900); window->setProperty("currentPage", 2);
+    for (auto *view : windows) { view->setWidth(1440); view->setHeight(900); }
+    QTimer pages;
+    int pageIndex = 0;
+    QObject::connect(&pages, &QTimer::timeout, &app, [&] {
+        for (auto *view : windows) {
+            const auto count = QQmlListReference(view, "pages").count();
+            view->setProperty("currentPage", pageIndex % count);
+        }
+        ++pageIndex;
+    });
+    pages.start(800);
     QTimer sample;
     int i = 0;
     QObject::connect(&sample, &QTimer::timeout, &app, [&] {
@@ -83,9 +112,16 @@ int main(int argc, char **argv)
     });
     if (argc > 1) sample.start(100); // 演示数据仅用于截图，不进入生产程序。
     QTimer::singleShot(8000, &app, [&] {
-        if (argc > 1 && !window->grabWindow().save(QString::fromLocal8Bit(argv[1]))) { app.exit(7); return; }
-        if (laser->isOpen() || cdl5->device().isOpen()) { app.exit(8); return; }
-        std::cout << "5 devices, 3 tasks, both DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
+        if (argc > 1) {
+            for (auto *view : windows) {
+                if (!view->grabWindow().save(QString::fromLocal8Bit(argv[1]) + "-" + view->objectName() + ".png")) {
+                    app.exit(7); return;
+                }
+            }
+        }
+        for (const auto *state : backends)
+            if (state->property("isOpen").toBool()) { app.exit(8); return; }
+        std::cout << "14 devices in 4 windows, 3 tasks, all 3 GMB and 7 DAQ families registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();

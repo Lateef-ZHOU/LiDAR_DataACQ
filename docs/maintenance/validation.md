@@ -1825,3 +1825,12 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - UICore Windows Release 增量构建、现有 CTest 3/3 通过；主程序 Release 增量构建与八秒离屏冒烟通过，仅既有 FT_New_Face 字体提示，无新增 stderr。仅结束测试自身进程，未连接硬件。
 - 证据：UICore/build-labels/readout-path-{build,test}.log；主程序 build/readout-path-build.log、build/smoke-readout-path.json。固定版本后的构建日志为 build/readout-path-final-build.log。
 - 原 build/run_LiDAR_DataACQ.cmd 与其目标 build/Release/LiDAR_DataACQ.exe 保持同一入口，已原地更新。配套版本仅本地固定并使用源码覆盖，未推送、不发 Release；TaskCore/include/DAQDevice.h 既有工作区状态未纳入提交。
+
+
+## 2026-11-05 全部官邸分窗核查（用户定）
+
+- 主程序恢复14个桌面设备页面和3个任务页面，静态分为四个 WorkbenchWindow；只改主程序装配，未改业务库、依赖固定值或协议。不创建重复后端、不自动连接设备，三个任务登记完整3个GMB/7个DAQ族引用。
+- Windows Release 增量构建及装配测试构建通过。D3D11装配测试检查四窗、全部设备身份/唯一后端、任务引用、CDL5九图及非均匀数据接线；轮流切换所有页面，八秒后四窗截图并自然退出，退出码0、无stderr，所有设备保持未连接。
+- 生产程序桌面八秒冒烟存活，stderr为空。离屏探针亦存活，但新增 No QRhi found 提示，不能据其判断3D绘制通过；实际桌面D3D11检查及截图通过。离屏Null装配测试退出0，但同样有无渲染器提示，不作渲染验证依据。
+- 证据：build/all-residences-build.log、all-residences-test-final-build.log、all-residences-d3d.log、all-residences-*.png、smoke-all-residences-desktop.json；离屏原始记录为smoke-all-residences.json和all-residences-assembly.log。
+- 原入口build/run_LiDAR_DataACQ.cmd及目标build/Release/LiDAR_DataACQ.exe原地更新。仅本地提交，未推送、不发Release，不修改板卡或旧交付包。
