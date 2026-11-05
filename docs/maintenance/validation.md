@@ -1755,3 +1755,10 @@ Windows / Qt 6.11.2 本地固定源码验证：DeviceCore 公开头与 CTest 1/1
 - BridgeCore 本地 `bedfffc` 已部署。SD 备份位于 `/media/sd-mmcblk1p1/backup-tcm-paced-20261105`；仅更新 bridge 和 root 归档中的对应程序，三个桥接服务恢复。启动镜像、FPGA、内核、系统库、服务配置、eMMC 均未改，未重启板卡。
 - Windows → UDP → 板端串口 → 温控实物一次突发 12 条只读查询全部返回，包括型号、SN 和十项轮询数据；未下发设置/保存/输出开关。接收间隔约 100 ms，长期图表表现仍需继续观察。
 - 证据：build/build-tcm-paced{,-final}.log、build/smoke-tcm-paced-final.json；相邻 TCM232Device/build/{build,test}-paced-pinned.log；BridgeCore/build-paced/{deploy.log,archive-verification.json,query_probe.json}。本轮使用本地源码覆盖，非远端拉取；全部仅本地提交，未推送、未发 Release。
+
+
+## 2026-11-05：温控页面整组查询与手动发送分离（用户定）
+
+温控 QML 删除 pending、queueManual 和逐条发送逻辑，连接后立即提交型号、SN 和状态查询，之后每 1 秒提交完整十项查询。按钮独立调用 query/setParameter/saveParameter 对应业务入口，不再等待或调整轮询；串口发送间隔仍由前轮已部署的 Handle 负责，板端本轮不需更新。每个周期开始前统一提交暂存测量给三图，随后开始新周期；既有缺项和断开清理规则保持。
+
+TCM232Device 本地 907f2b26280be5e27cd082d8a5001b8f75a0c08d：Windows Qt 6.11.2/MSVC 增量构建及 CTest 1/1（5.38 秒）通过，验证整组提交、手动操作独立且无额外回查、1秒周期、三图快照、断开停止及重连不重放。底层串口冷却测试保持通过。主程序原 Release 入口增量构建通过，8 秒离屏冒烟存活且 stderr 为空（由测试结束探针）。证据 build/build-tcm-round-batch.log、smoke-tcm-round-batch.json，以及官邸 build/{build,test}-round-batch.log。仅本地提交，未推送；未重复进行 Linux/ARM 或实物通信验证。
