@@ -1840,3 +1840,13 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - Windows Release 增量构建通过；生产程序桌面八秒冒烟存活，stderr为空。D3D11装配检查覆盖14设备、3任务、4窗口及全页面切换，正常退出且无运行诊断；截图核对空任务组隐藏、底部控制排布与转台图例。测试未连接硬件。
 - 编译保留既有 CDL5/Qt 生成代码 C4702 警告，不宣称零警告。证据：build/ui-final-details-build.log、build/ui-final-details-d3d.log、build/ui-final-details-*.png、build/smoke-ui-final-details.json；固定版本后的构建记录为 build/ui-final-details-final-build.log。
 - UICore、ChartCore 使用本地提交固定版本及既有源码覆盖；未推送、不发Release、不宣称远端拉取验证。原入口 build/run_LiDAR_DataACQ.cmd 和目标 build/Release/LiDAR_DataACQ.exe 原地更新。TaskCore/include/DAQDevice.h 既有工作区修改未纳入本轮提交。
+## 2026-11-05 保存路径禁用输入框（用户定）
+
+- UICore PathField 使用禁用 TextField，保持中间省略、悬停全文和浏览动作。Windows Release 增量构建及八秒桌面冒烟通过，stderr为空；D3D11四窗口装配检查通过，截图确认路径框。未连接硬件。
+- 首次冒烟发现 TextField 不提供 availableWidth；改为宽度扣除左右 padding 后重新构建与冒烟通过。最终证据：build/path-disabled-build.log、build/smoke-path-disabled.json、build/path-disabled-d3d.log、build/path-disabled-*.png。
+- 固定 UICore 本地提交，原启动入口目标原地更新，未推送。用户随后澄清为径向风；后续验证记录见下一节，风廓线保持不变。
+## 2026-11-05 CDL5 径向风初始零值线（用户定）
+
+- 用户澄清“没有默认的风廓线值”实际指径向风。均匀 Wind2DItem 创建时已有零值曲线，NonuniformWind2DItem 原先数组为空。公共非均匀控件现以配置斜距两端初始化零值线，CDL5 三个规格/全部 ADC 的风速及 CNR 自动接入，无官邸重复实现。真实数据仍整帧替换，显式空数组清空，不影响业务计算、保存和风廓线。
+- ChartCore 新构建目录 build-current 的 nonuniform 专项1/1通过，包含两端初始零值、真实回报替换、非法数据拒收和清空。主程序增量构建、八秒桌面冒烟、四窗装配检查通过，运行stderr为空；既有编译警告保持。证据：build/radial-configure.log、radial-test-build.log、radial-test.log、path-radial-build.log、path-radial-d3d.log、smoke-path-disabled.json。
+- UICore、ChartCore 固定本地提交并继续源码覆盖，未验证远端拉取、未推送。原入口原地更新，不连接硬件，不动 TaskCore 既有修改。

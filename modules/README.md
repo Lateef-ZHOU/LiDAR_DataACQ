@@ -198,3 +198,6 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 
 - UICore: `bcee50f0a22d8bdcdf591db4b944a63ae03f9c3e`
 - ChartCore: `5aad46e5cd6fc4b4ea779d970be8ed669b517d53`
+
+2026-11-05 路径禁用输入框：UICore 最新本地固定版本为 `4ac19393cf9dfa166c9618b7d3670d347a7d4da3`，继续源码覆盖，未推送。
+同轮 ChartCore 固定为 `d5ff3d7ba5f5e8fe0c05f8bf67ea193f7325780a`，统一非均匀径向风初始零值线；无需修改 CDL5 官邸。未推送。
