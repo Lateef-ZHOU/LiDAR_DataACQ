@@ -229,3 +229,5 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - TaskCore: bf35090452fe27bd6226bdcacad282f54c5b5544
 - RayshiningDevice: ed7a99c75d9c4a95e3285fd8191ec2ecf37e5c4e
 - TCM232Device: 7cb72f3d8df13d66e4105fec71def4cc09cc72bb
+
+2026-11-05 激光操作合并与错误读数：RayshiningDevice 534be1cf90f49b2a27d4ea1e286d36bae486cae0；TCM232Device 299edf438baac696f66186813fa00b8168c9493a。沿用本地源码覆盖，TCM232仍通过add_subdirectory接入，本轮未推送或验证远端拉取。

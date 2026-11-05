@@ -1888,3 +1888,9 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 针对性覆盖：温控合法编辑提交与同值抑制、回报不覆盖草稿、保存仅发!命令；激光频率回报不受候选菜单限制、功率编辑不发令、脉宽菜单和关闭清理。
 - 主程序四窗14设备3任务装配、原有面板编辑提交检查及三规格初始径向风悬停通过，build/ui-field-categories-d3d.log；新增温控页截图，其他截图同前缀。仅合成数据和模拟设备，无实物发令。
 - 原启动入口的Windows程序八秒冒烟通过，stderr为空，build/smoke-ui-field-categories.json。本轮仅本地依赖固定和提交，不推送、不发Release；TaskCore原有DAQDevice.h改动未纳入。
+
+## 2026-11-05 激光操作合并与错误读数（用户定）
+
+- RayshiningDevice、TCM232Device、主程序Windows Release增量构建通过。激光QML专项1/1（16.07s），温控serial_delivery 1/1（5.31s）通过。激光测试同步出光按钮名称及两分区装配断言。
+- 主程序laser_assembly四窗装配通过：14设备、3任务；截图见build/ui-laser-grouping-networkWindow.png及ui-laser-grouping-tcm232.png，确认横线分组、两组按钮和纵向错误读数。装配日志build/ui-laser-grouping-d3d.log。
+- 八秒桌面隐藏冒烟通过，stderr为空，记录build/smoke-ui-laser-grouping.json；只使用模拟数据，未连接实物或发送控制命令。更新原build/run_LiDAR_DataACQ.cmd所指程序，不新增入口、不发Release、不推送。
