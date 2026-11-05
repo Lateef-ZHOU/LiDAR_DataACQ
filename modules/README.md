@@ -75,7 +75,7 @@ CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `9cf50f16613a828e0f18bf42285b2e5a67e3a16d` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `4b2479bcd1911298f28ff12f0e78f9e4774acb8c` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `040ee207bbe9556a1b9b8cbd8117e7c93fbc3001` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `9769fdcd28a8a3fdf98f5dde6163e12c6de88563` |
@@ -135,3 +135,5 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 2026-11-04：固定本地 DeviceCore f7406c093fe7b2349af008ebdf48bc8eac20428b，删除 HandleType / FeedType；CollectorType 因 MSVC 编译兼容问题按用户裁定暂留，不增加类型提取或调整协变接口。相邻源码覆盖验证，未推送。
 
 2026-11-04：Handle 连接入口统一为 open/close；上表更新到本轮本地提交，主程序继续相邻源码覆盖验证。Device.isOpen 和 setOnConsume 保留，采集 start/stop 不变；未推送，不更新 Release 或板卡。
+
+2026-11-05 本地温控联调：TCM232Device 固定本地检出 e48a0a8cdd250a4d9c3a48f4d0abf0402b021ccc，HandleCore 为表中 4b2479b。两库尚未推送；本机以 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 覆盖相邻源码，TCM232_SOURCE_DIR 继续装配相邻官邸。此次并非远端拉取验证。串口限速归 Handle，工作台及 QML 查询轮次不变。

@@ -1744,3 +1744,14 @@ Windows/MSVC/Qt 6.11.2：HandleCore 独立增量构建、公开头及 CTest 6/6�
 DeviceCore 增加单参数 Device<Handle>，只提供身份、占用、连接生命周期；原有 GMB/DAQ 继续持有带 Collector 的 Core。激光器串口和 UDP 复用同一业务模板；本地温控仓库的 Tcm232Device 直接作为 final。温控页面后续接入。
 
 Windows / Qt 6.11.2 本地固定源码验证：DeviceCore 公开头与 CTest 1/1；TCM232Device 启用后端及仅串口两种构建均通过，模拟串口验证应答分类、地址、验锁、发送间隔和关闭；激光器公开头、9/9 CTest、qmllint 目标通过。主程序 Release 增量构建仍有既有 Qt 头 12 条 C4702，8 秒离屏冒烟存活，仅既有字体提示。未做实物联测。日志 build/device-chain.log、build/smoke-device-chain.json。
+
+
+## 2026-11-05：温控 Handle 排队发送与桥接部署（用户定）
+
+- HandleCore `4b2479bcd1911298f28ff12f0e78f9e4774acb8c` 增加 Queued 裁决，串口 connSend 供派生协议直接调用。TCM232Device `e48a0a8cdd250a4d9c3a48f4d0abf0402b021ccc` 在 onTX 校验并封帧入队，首条立即，后续与尾条冷却 100 ms，关闭清空队列。QML 保留现有查询轮次、手动命令顺序和整轮图表快照，不用旧值填补缺失回报。
+- Windows Qt 6.11.2/MSVC：HandleCore 全模块及公开头构建，CTest 6/6；温控完整专项 1/1（5.39 秒），包含首条/尾条节奏、重连和析构、短写失败、设备及 QML 接收。主程序增量 Release 构建通过，原 build/run_LiDAR_DataACQ.cmd 仍指向同一 Release 程序。8 秒离屏冒烟存活且 stderr 为空，结束由测试脚本终止，不作为自然退出验证。
+- 构建诊断保持：完整增量重编中 Qt 头 C4702 共 12 条；CMake 提示 Qt6TaskTree 缺失导致可选 QmlAssetDownloaderPrivate 未找到，不影响构建。未宣称零警告。
+- Linux Qt 6.8.3 温控专项 1/1、Bridge CTest 4/4 通过；ARM64 交叉构建、板上模拟转发 68 项及三规格 DMA 模拟验证通过。
+- BridgeCore 本地 `bedfffc` 已部署。SD 备份位于 `/media/sd-mmcblk1p1/backup-tcm-paced-20261105`；仅更新 bridge 和 root 归档中的对应程序，三个桥接服务恢复。启动镜像、FPGA、内核、系统库、服务配置、eMMC 均未改，未重启板卡。
+- Windows → UDP → 板端串口 → 温控实物一次突发 12 条只读查询全部返回，包括型号、SN 和十项轮询数据；未下发设置/保存/输出开关。接收间隔约 100 ms，长期图表表现仍需继续观察。
+- 证据：build/build-tcm-paced{,-final}.log、build/smoke-tcm-paced-final.json；相邻 TCM232Device/build/{build,test}-paced-pinned.log；BridgeCore/build-paced/{deploy.log,archive-verification.json,query_probe.json}。本轮使用本地源码覆盖，非远端拉取；全部仅本地提交，未推送、未发 Release。
