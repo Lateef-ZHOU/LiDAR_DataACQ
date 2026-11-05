@@ -52,6 +52,24 @@ int main(int argc, char **argv)
     }
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(networkPages.at(0)));
     if (!laser || laser->isOpen() || laser->parent() != networkPages.at(0)) return 6;
+    for (int model = 0; model < 3; ++model) {
+        const auto &config = Cdl5::Configurations[model];
+        const auto ranges = Cdl5::gateRanges(config.profile, false, config.rows);
+        for (int channel = 0; channel < 3; ++channel) {
+            auto *radial = daqPages.at(model + 3)->findChild<QObject *>(QString("radialADC%1").arg(channel));
+            if (!radial) return 16;
+            for (const auto &name : {"windSpeed", "cnr"}) {
+                auto *plot = radial->findChild<NonuniformWind2DItem *>(name);
+                if (!plot) return 16;
+                for (int gate : {199, 200, 210, config.rows - 1}) {
+                    plot->applyHover(ranges[gate]);
+                    if (!plot->hover() || plot->hover()->at != ranges[gate]
+                        || !plot->hover()->text.contains("0.000")) return 17;
+                }
+                plot->clearHover();
+            }
+        }
+    }
     auto *cdlPage = daqPages.at(5);
     auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(cdlPage));
     if (!cdl5 || cdl5->parent() != cdlPage || cards.at(5) != cdl5 || cdl5->device().isOpen()) return 9;

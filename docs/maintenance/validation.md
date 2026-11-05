@@ -1850,3 +1850,10 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 用户澄清“没有默认的风廓线值”实际指径向风。均匀 Wind2DItem 创建时已有零值曲线，NonuniformWind2DItem 原先数组为空。公共非均匀控件现以配置斜距两端初始化零值线，CDL5 三个规格/全部 ADC 的风速及 CNR 自动接入，无官邸重复实现。真实数据仍整帧替换，显式空数组清空，不影响业务计算、保存和风廓线。
 - ChartCore 新构建目录 build-current 的 nonuniform 专项1/1通过，包含两端初始零值、真实回报替换、非法数据拒收和清空。主程序增量构建、八秒桌面冒烟、四窗装配检查通过，运行stderr为空；既有编译警告保持。证据：build/radial-configure.log、radial-test-build.log、radial-test.log、path-radial-build.log、path-radial-d3d.log、smoke-path-disabled.json。
 - UICore、ChartCore 固定本地提交并继续源码覆盖，未验证远端拉取、未推送。原入口原地更新，不连接硬件，不动 TaskCore 既有修改。
+
+## 2026-11-05 本机路径与初始径向风逐门悬停（用户定）
+
+- 修正上一轮仅两端零值线导致 hover 只能选择端点的问题。三种 CDL5 的 chartParameters 提供完整默认混合门位；NonuniformWind2DView 创建等长零值风速/CNR数组，首帧后由实际 range_mode 门位替换。风廓线、采集与保存不变。
+- PathField 通过 QUrl::toLocalFile / QDir::toNativeSeparators 显示本机路径；Task/DAQ删除字符串URL覆盖，保留URL业务参数、禁用输入框、中间省略及浏览动作。
+- UICore Release/CTest 3/3、ChartCore nonuniform 1/1通过；主程序 Release 增量构建、八秒桌面冒烟与四窗口装配通过。检查三规格三通道18张图的内部、分段及末门悬停，路径截图无 file:///。运行stderr为空，既有 CDL5/Qt C4702 编译警告保持。
+- 证据：build/path-gates-build.log、path-gates-{ui,chart}-test.log、path-gates-d3d.log、path-gates-*.png、smoke-path-gates.json。仅本地固定版本和源码覆盖，未推送、未验证远端、未连接硬件；TaskCore/include/DAQDevice.h既有修改不纳入提交。

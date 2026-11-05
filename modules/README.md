@@ -201,3 +201,9 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 
 2026-11-05 路径禁用输入框：UICore 最新本地固定版本为 `4ac19393cf9dfa166c9618b7d3670d347a7d4da3`，继续源码覆盖，未推送。
 同轮 ChartCore 固定为 `d5ff3d7ba5f5e8fe0c05f8bf67ea193f7325780a`，统一非均匀径向风初始零值线；无需修改 CDL5 官邸。未推送。
+
+2026-11-05 本机路径和逐门悬停修正：以下为最新本地固定版本，继续相邻源码覆盖，未推送。
+- UICore: 7ea12f19dacbe9f3e56bf2a2f35e47d1e32eaff4
+- ChartCore: bd40d570560ff25941acc213e4f72f9241b454e4
+- TaskCore: ea84add791e95b7b4008393946efe3c07ce1df2d
+- cdl5Device: b76362c13360fa2bbbf0e9edfd1148b13b83b95d
