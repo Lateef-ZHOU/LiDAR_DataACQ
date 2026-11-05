@@ -371,7 +371,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 - `SurfaceChart.qml` 是唯一 3D 控制器：required rows/columns/maxPower 指定实例规格；内部 var 保存原生 QVector<double>，同时保存 Z 范围和 dirty 状态。`updateSpectrum(values)` 覆盖最新原谱，`setRange(low, high)` 成对更新量程；仅在有效可见、窗口可见且非最小化时提交。隐藏后恢复只补最新一帧。QML 不索引、枚举、修改或展开原谱，Qt 以隐式共享容器跨语言传递。
 - `AngleChartItem`、`Wind2DItem`、`WindBarbItem` 直接注册为 QML 类型，`configuration` 为创建期必填规格表，组件完成后拒绝重配。2D 不设独立控制器；QML 只布局、接设备信号和双剖面联动，不缓存输入。角度/风羽环及手势状态在绘图器，隐藏也逐条接收；风速/CNR 仍共用斜距视口和悬停，接收端不回发。
 - 官邸接线（2026-10-25）：型号 QML 直接声明原生图窗，从内部 C++ 后端自身的 Q_INVOKABLE chartParameters() 取得固定规格并连接数据通知；DeviceBase 不承担绘图契约。国耀参数生成由型号模板共用，两个末端声明同名 Qt 入口。ModulePage 只摆放 mainPages，没有设备或任务的模板地址/参数包，也没有工厂 describe。图表由 QML 页面拥有，隐藏仍保持实例，配置与原始数据边界不变。原型组件装配通过具体对象的元对象入口取参数，不恢复基类虚接口。
-- 设备分区（2026-10-23）：DeviceModule 排连接与控制区，GMBModule 增加公共定位和型号控制，DAQModule 使用公共 DAQControl 并允许型号扩展内容。官邸内部把后端或 network 接到连接/控制组件。PcapCard 自带完整 Section，不恢复 Connection 薄壳；HfnlControl/LidarQControl 已合并。
+- 设备分区（2026-10-23）：DeviceModule 排连接与控制区，GMBModule 增加公共定位和型号控制，DAQModule 使用公共 DAQControl 并允许型号扩展内容。官邸内部把后端或 network 接到连接/控制组件。连接区现用 UICore ConnectionSection 统一纯布局；无用户的 PcapCard 已删除，HfnlControl/LidarQControl 已合并。
 - 创建配置（2026-10-18 用户定）：各图均以 QVariantMap 交固定规格；角度/风羽的 C++ 构造与 QML setter 共用私有 configure，容量统一用浮点比值计算。设计窗仅住 QuickChartItem，派生类通过只读口取得；不保存整份配置表副本。Wind2D 与 Surface 只保留有调用者的 QML 创建入口。时间锚、悬停方向/轴侧均为基类私有状态；折线数据归具体绘图器，SeriesChart 通过只读虚口绘制。
 - 2D resetView 只供内部双击使用；Surface 视角变化直接刷新坐标与曲面，没有仅供自接的信号。QML 不再另计“准备次数”，以显示快照 revision 为唯一版本；提交接口不带诊断帧号。原型仍显示接收计数，探针从实际高度、量程和 GPU 版本判断最新帧，不靠生产帧号断言。
 - worker 数据经设备 QObject 排队转到 GUI 线程再交 QML。风廓线使用 VerticalWindProfilePtr，Qt/QML 只转交整帧，WindBarbItem 的定长环保留原份额；数组和 RxTime 不在途中转换。绘图按起始高度与层间距计算高度，以 hypot(u,v) 控制羽毛/颜色，以水平分量归一化确定杆朝向，垂直分量不参与水平风速。云台 anglesReady 同时供读数与角度图订阅，不依赖图表存活。虚拟卡 publishTruth() 补发同一只读帧。
@@ -453,3 +453,10 @@ DeviceBase 独持构造时传入的公开 const displayName/subtitle；具体 Co
 UICore 统一 DoubleButtonRow、FormStyle、FormLabel、Readout/ReadoutRow。成对操作整行等宽，间距 8；表单行距 6、普通/宽标签 120/160、读数标题间距 2。FieldRow 用 wideLabel 选预设，FieldStrip.Col 用 weight 表达复合输入列的相对宽度，调用者不重复声明通用像素值。长单行文字统一省略并悬停显示全文，段落继续显式换行。
 
 转台、激光与温控读数共用普通字重、Consolas 13 pt；温控设定/保存、开/关及转台成对操作补齐公共按钮行。保留九宫格方向键、脉宽更新按钮、激光身份信息前 20 像素留白和已定组间距。业务参数、草稿、回报格式、查询/缓存/绘图与发送仍归官邸，未修改通信和采集行为。
+
+
+### 说明、信息行与连接区（2026-11-05 用户定）
+
+HintText 统一说明段落的字体、浅色与换行；Subheading 统一小标题，间距仍由业务页面决定。InfoRow 用于型号/SN 等单行信息，长值省略并悬停全文，compact 用于激光身份区。ReadoutValue 统一读数字体，也供现有 FieldStrip 的当前折减接入。
+
+ConnectionSection 只组合 FieldRow 与 DoubleButtonRow，接收 label、选择控件及两个 Action，不持有设备、枚举列表或选中值，不执行命令或日志。普通串口/网口官邸采用它，虚拟设备的连接与风场布局保留。激光身份前 20 像素留白、各组自定间距、方向键和脉宽更新按钮不变；查询轮次、缓存与绘图链路未改。无用户的 TaskUI/PcapCard 删除。

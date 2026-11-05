@@ -1800,3 +1800,14 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 主程序 Release 增量构建通过；八秒离屏冒烟存活，新增 stderr 为 0，仅既有 FT_New_Face 字体提示。只结束测试自身进程，未连接设备或发送命令。
 - 证据：build/form-build.log、build/form-build-final.log、build/smoke-form-layout.json；UICore/build-labels/form-build-final.log。
 - 原 build/run_LiDAR_DataACQ.cmd 仍指向原 build/Release/LiDAR_DataACQ.exe，文件已原地更新。本次固定依赖为本地提交，继续使用已有源码覆盖，不宣称远端拉取验证；未推送、不发 Release、不更新板卡。
+
+
+## 2026-11-05：公共说明、信息行与连接区布局（用户定）
+
+- UICore 新增 HintText、Subheading、InfoRow、ReadoutValue、ConnectionSection。说明统一换行，小标题不接管业务组间距，信息行省略/悬停全文；普通信息行继承控件主题字体，紧凑身份行保留小字号。连接区只排列选择控件与两个 Action。
+- 普通串口/网口官邸接入公共连接布局；型号/SN、虚拟卡当前折减及公共说明/小标题接入对应控件。虚拟连接特殊布局、方向键、脉宽更新按钮和激光身份区前 20 像素留白保持。删除无使用方的 TaskUI/PcapCard，更新当前说明；查询、缓存、整轮绘图、协议与采集逻辑未改。
+- Windows Qt 6.11.2 / MSVC：UICore Release 构建、CTest 3/3 通过（Basic/Fluent 各 23 项含初始化/收尾）。新增覆盖 ConnectionSection 外部 Action、选择值读取、等宽按钮、展开收起、信息行边界及主题字体、段落换行。
+- 激光器生产页面 QML 验证 1/1 通过；SN 验证改为检查 InfoRow 内的实际显示文字，不新增测试用生产转发属性。首次测试因运行环境缺 DLL 未启动，补齐 Qt/Npcap/libserialport 的 PATH 后通过。
+- 主程序 Release 增量构建、八秒离屏冒烟通过；既有 CDL5 Qt 生成代码 C4702 编译警告和 FT_New_Face 运行提示保留，无新增运行诊断。冒烟仅结束自己的探针，不代表硬件或自然退出测试。
+- 固定本地依赖提交并继续相邻源码覆盖；未验证远端拉取、未推送、不发 Release，不改板卡和交付包。TaskCore/include/DAQDevice.h 既有工作区状态未纳入本轮提交。原入口 build/run_LiDAR_DataACQ.cmd 仍指向 build/Release/LiDAR_DataACQ.exe。
+- 证据：主程序 build/layout-cleanup-{build,final-build}.log、build/smoke-layout-cleanup.json、build/layout-cleanup-commits.json；UICore/build-labels/layout-cleanup-{build,test}.log；RayshiningDevice/build-virtual-upload/layout-cleanup-{build,test}.log。

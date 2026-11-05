@@ -69,7 +69,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。应用装配10 kHz/Profile 7的240×240三通道官邸；库另提供4 kHz/Profile 9的500×128和5 kHz/Profile 8的450×128独立类型。2026-11-03 板卡已刷入10 kHz逻辑，活动寄存器和实际帧头验证与该页面匹配；历史4/5 kHz规格仍有效，但本运行包未装配相应页面。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。各 ADC 独立显示非均匀风速/CNR 和风廓线，以每帧实际斜距绘图。零风速频率由 cdl5-wind.ini 逐通道提供，缺失时仍能显示 CNR。
 
-共享网口的 `PcapCard` 仍为可选 TaskUI 参考表单，当前四台实物网口页面使用型号固定参数，只选择网卡并显示只读端点。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 在 HandleBase.h 定义 ResourcePhase，并以静态目标唯一生成其元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
+无用户的 `PcapCard` 已删除；普通连接区使用 UICore `ConnectionSection` 统一选择项和双按钮布局。各官邸仍自行提供枚举、选择值和动作，固定连接参数留在型号中，界面只选网卡或串口。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 在 HandleBase.h 定义 ResourcePhase，并以静态目标唯一生成其元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 
 ## 公共库固定版本
 
