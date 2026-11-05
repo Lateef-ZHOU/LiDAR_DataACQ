@@ -11,12 +11,12 @@ FetchContent_Declare(lidar_rayshiningdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
-    GIT_TAG 3712b5aa6695aea9ff17c4404d653dcb751eb180
+    GIT_TAG f8f0a65946366322f914a09df90a30d3a7dbd58c
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/McztDevice.git
-    GIT_TAG 9f626bf374e354d13deb3161d8caf0210c3a2d5d
+    GIT_TAG 6bc6ab5315853bed40f39d4a281d72196d40a5a5
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice

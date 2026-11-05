@@ -1871,3 +1871,11 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 主程序八秒桌面冒烟存活，stderr为空；四窗口14设备、3任务装配及既有编辑提交、18张非均匀径向风图逐门悬停检查通过。仅关闭探针，不连接硬件。
 - 证据：build/ui-three-build.log、build/ui-three-controls-test.log、build/ui-three-d3d.log、build/ui-three-*.png、build/smoke-ui-three.json。
 - 仅本地提交与依赖固定，未推送、未发布Release。其他布局及显式启动参数保持。
+
+
+## 2026-11-05 按钮气泡、温控双列与按钮组展开
+
+- UICore增量构建与CTest 3/3通过；主程序Release增量构建通过。
+- 八秒桌面冒烟存活、stderr为空；14设备/4窗口/3任务装配检查通过。未连接硬件，探针仅结束自身进程。
+- 证据：build/ui-tooltip-build.log、build/ui-tooltip-controls-test.log、build/smoke-ui-tooltip.json、build/ui-tooltip-d3d.log及同前缀截图。
+- 固定本地依赖并更新原入口，未推送、未发Release。

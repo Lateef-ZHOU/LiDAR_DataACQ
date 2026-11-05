@@ -217,3 +217,9 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - LidarQDevice: 3812076bd8d262e16eac9d70619a710fe9c1bad6
 - SimCardDevice: 1eb3eca58bbfe7a258add04865a8e7159ddb7cea
 - cdl5Device: 4f6810bb9fd8b2799b57cfba4640f7fab733cdd4
+
+2026-11-05 按钮气泡、温控双列与按钮组展开：最新本地版本如下；继续相邻源码覆盖，TCM232仍由add_subdirectory接入，未推送。
+- UICore: fce832c603da06c00c004f3d599de67465fa97e6
+- TCM232Device: 6dd52e863e77ae2dbecf44929752699890da5966
+- McztDevice: 6bc6ab5315853bed40f39d4a281d72196d40a5a5
+- SqafDevice: f8f0a65946366322f914a09df90a30d3a7dbd58c
