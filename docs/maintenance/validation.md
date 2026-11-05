@@ -1811,3 +1811,10 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 主程序 Release 增量构建、八秒离屏冒烟通过；既有 CDL5 Qt 生成代码 C4702 编译警告和 FT_New_Face 运行提示保留，无新增运行诊断。冒烟仅结束自己的探针，不代表硬件或自然退出测试。
 - 固定本地依赖提交并继续相邻源码覆盖；未验证远端拉取、未推送、不发 Release，不改板卡和交付包。TaskCore/include/DAQDevice.h 既有工作区状态未纳入本轮提交。原入口 build/run_LiDAR_DataACQ.cmd 仍指向 build/Release/LiDAR_DataACQ.exe。
 - 证据：主程序 build/layout-cleanup-{build,final-build}.log、build/smoke-layout-cleanup.json、build/layout-cleanup-commits.json；UICore/build-labels/layout-cleanup-{build,test}.log；RayshiningDevice/build-virtual-upload/layout-cleanup-{build,test}.log。
+
+## 2026-11-05 多行正文、FormStyle 与任务预览（用户定）
+
+- UICore FormLabel 提供 multiline 换行/限宽，HintText 与 InfoRow 共用；温控错误正文、CDL5 径向风说明、虚拟卡表单和任务预览接入。业务逻辑、特殊布局、既定组间距保持，第4项设备选取长名称规则暂缓。
+- UICore Windows Release 增量构建和 CTest 3/3 通过；Basic/Fluent 覆盖多行正文与信息值列在 260/382/480 像素下的边界、正常主题字号/颜色和单行/多行切换。证据：UICore/build-labels/multiline-build.log、multiline-test.log。
+- 主程序 Windows Release 增量构建通过；八秒离屏冒烟存活，只有既有 FT_New_Face 字体提示，无新增 stderr。既有 CDL5 Qt 生成代码 C4702 警告保持。证据：build/multiline-build.log、build/multiline-final-build.log、build/smoke-multiline.json。只结束探针自身，不连接硬件。
+- 原 build/run_LiDAR_DataACQ.cmd 仍指向同一 build/Release/LiDAR_DataACQ.exe，已原地更新。固定本地提交并继续相邻源码覆盖，未推送、不发 Release、不更新板卡；不宣称远端拉取验证。TaskCore/include/DAQDevice.h 既有工作区状态未纳入本轮提交。

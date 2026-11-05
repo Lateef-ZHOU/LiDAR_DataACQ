@@ -460,3 +460,9 @@ UICore 统一 DoubleButtonRow、FormStyle、FormLabel、Readout/ReadoutRow。成
 HintText 统一说明段落的字体、浅色与换行；Subheading 统一小标题，间距仍由业务页面决定。InfoRow 用于型号/SN 等单行信息，长值省略并悬停全文，compact 用于激光身份区。ReadoutValue 统一读数字体，也供现有 FieldStrip 的当前折减接入。
 
 ConnectionSection 只组合 FieldRow 与 DoubleButtonRow，接收 label、选择控件及两个 Action，不持有设备、枚举列表或选中值，不执行命令或日志。普通串口/网口官邸采用它，虚拟设备的连接与风场布局保留。激光身份前 20 像素留白、各组自定间距、方向键和脉宽更新按钮不变；查询轮次、缓存与绘图链路未改。无用户的 TaskUI/PcapCard 删除。
+
+### 多行文字与任务预览（2026-11-05 用户定）
+
+FormLabel.multiline 统一正常正文的换行和限宽；HintText 在同一规则上提供浅色小字号说明。InfoRow.multiline 仅让值列换行。温控错误正文保留正常字色字号，CDL5 三规格径向风提示接入 HintText，虚拟卡风场/探测器普通行距接入 FormStyle。
+
+任务预览运行信息接入 InfoRow，状态圆点保留本地业务接线；五列表格 Cell 复用 FormLabel。表格尺寸/间距、当前束高亮、方向键、脉宽更新按钮及既定组间距保持。设备选取 RadioButton/BoolField 长名称规则本轮暂不改；不新增业务状态或装配框架。
