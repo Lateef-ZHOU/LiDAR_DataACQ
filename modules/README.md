@@ -159,3 +159,5 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 | FixedTask | `3fe1f03c254922c3a4e779cb37e977e15155e310` |
 | CycleTask | `9508d46b817ac2f59836cc54c96657ba5eaff18e` |
 | SnakeTask | `fdec5faf93702b6a4b75265290f7384864161827` |
+
+2026-11-05：CDL5风廓线等待提示清理，固定本地提交 950a0a92cc588a8494ce4617816f71fae9a7a3e1；源码覆盖验证、未推送。

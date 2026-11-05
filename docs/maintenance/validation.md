@@ -1780,3 +1780,6 @@ Windows 温控专项1/1（5.39秒）、主程序增量Release构建与8秒离屏
 Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头既有C4702警告保留。UICore原build缓存仍指向迁移前Documents，另建build-labels验证，现有CTest 3/3通过（1.87秒）。主程序八秒离屏冒烟存活、无新增stderr，仅既有FT_New_Face提示；测试脚本结束自身进程，不代表自然退出验证。证据：build/build-device-labels.log、build/build-device-labels-final.log、build/smoke-device-labels.json，以及UICore/build/test-labels.log。
 
 原build/run_LiDAR_DataACQ.cmd继续指向本仓build/Release/LiDAR_DataACQ.exe，原地更新，不创建新入口、不发Release、不推送、不部署板卡。保留此前Mczt README及TaskCore DAQDevice.h的未提交工作，不纳入本轮提交。
+
+
+2026-11-05 风廓线页面（用户定）：统一删除CDL5三规格各ADC页的四束结果等待提示、占位布局与显隐接线；国实双光子、国耀、仿真页原无该提示。固定本地cdl5Device 950a0a92cc588a8494ce4617816f71fae9a7a3e1，保持源码覆盖。Release增量构建和八秒离屏冒烟通过，仅既有Qt C4702及字体提示。证据build/build-profile-note-library.log、build-profile-note.log、smoke-profile-note.json。原启动入口原地更新，未推送。
