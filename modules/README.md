@@ -235,3 +235,5 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 2026-11-05 温控三列布局：TCM232Device本地提交1c6e24d3db224667f195abaa65268e02338de938，仍通过相邻源码add_subdirectory接入，未推送。
 
 2026-11-05 输出开关按钮纵排：TCM232Device本地提交4241178dc6eb8ae395ca98072131bc4b3170052c，沿用相邻源码接入，未推送。
+
+2026-11-05 表单公共控件接入：UICore ac88c0c9fd037f2e2a62c62d033b05cf1814adfa；TaskCore f6519d8585e5aca8bfd969a034aadac6e8e432f2；RayshiningDevice d0b3433ef0e29789e7a06d8edc94ceff19fb66a8；TCM232Device 2df79f34515a3dfb6dc63c2ed3715c788507a3db。前三项更新固定依赖，TCM继续相邻源码接入；本地源码覆盖构建，尚未推送，不代表远端拉取验证。

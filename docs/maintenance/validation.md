@@ -1903,3 +1903,7 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 
 ### 2026-11-05 温控输出开关按钮纵排
 开启在上、关闭在下，复用ReadoutField原有纵向布局。Windows Release增量构建、serial_delivery 1/1（5.45秒）和四窗口八秒装配冒烟通过；build/ui-output-vertical-d3d.log与ui-output-vertical-tcm232.png记录验证和布局。无实物操作；原入口更新，未推送。
+
+## 2026-11-05 表单公共控件接入
+
+Windows Release增量构建通过（build/ui-form-primitives-build.log）；UICore build-phase-header CTest 3/3通过。laser_assembly四窗14设备/3任务装配通过（build/ui-form-primitives-d3d.log），温控及激光截图确认既定按钮方向和组间距保留。build/smoke-ui-form-primitives.json记录八秒桌面存活且stderr为空。只做软件验证，未连接硬件。TaskCore原有include/DAQDevice.h修改未纳入本轮提交。
