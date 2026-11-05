@@ -1791,3 +1791,12 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - UICore Release 构建及 CTest 3/3 通过，Basic/Fluent 分别验证不同文案和行宽、点击和单侧禁用。证据：UICore/build-labels/build-double-button.log、test-double-button.log。
 - 主程序 Release 增量构建和八秒离屏冒烟通过；仅原有 Qt 生成代码 C4702 与 FT_New_Face 字体提示。证据：build/build-double-button.log、build/smoke-double-button.json。
 - 未连接实物、不发送设备命令；更新原 build/Release 可执行文件，保留原启动脚本。不推送、不发 Release。
+
+## 2026-11-05 表单布局与读数统一（用户定）
+
+补齐温控设定/保存和输出开关、铭辰扇扫/循环、亚安成对控制的 DoubleButtonRow；转台、激光、温控接入公共 Readout。标签宽度、行列间距和长单行文本行为归 UICore，三个独立任务计划保留，仅改宽标签预设。保留方向键、脉宽更新按钮和既定分组留白，不调整查询、发送、缓存或业务参数。
+
+- UICore Windows Release 独立增量构建通过，CTest 3/3 通过；Basic/Fluent 覆盖 382/480 像素表单标签对齐、五列读数不越界、长文字省略，原双按钮点击/禁用及下拉测试继续通过。
+- 主程序 Release 增量构建通过；八秒离屏冒烟存活，新增 stderr 为 0，仅既有 FT_New_Face 字体提示。只结束测试自身进程，未连接设备或发送命令。
+- 证据：build/form-build.log、build/form-build-final.log、build/smoke-form-layout.json；UICore/build-labels/form-build-final.log。
+- 原 build/run_LiDAR_DataACQ.cmd 仍指向原 build/Release/LiDAR_DataACQ.exe，文件已原地更新。本次固定依赖为本地提交，继续使用已有源码覆盖，不宣称远端拉取验证；未推送、不发 Release、不更新板卡。
