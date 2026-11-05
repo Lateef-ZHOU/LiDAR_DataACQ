@@ -209,3 +209,11 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - cdl5Device: b76362c13360fa2bbbf0e9edfd1148b13b83b95d
 
 2026-11-05 编辑完成提交：TaskCore 固定本地版本 cbda3b88fb34848a898c654b54ec8adefdb3a9f7，继续相邻源码覆盖，未推送。
+
+2026-11-05 连接间距、1秒默认累积与CDL5提示清理：以下固定为最新本地提交，继续相邻源码覆盖，未推送、未验证远端拉取。
+- UICore: 010dcf57fc28b3e585dd980d164a257a316f965b
+- TaskCore: 41c4e717f9fe34d5198accd170fe222101ed3a68
+- SqafDevice: 3712b5aa6695aea9ff17c4404d653dcb751eb180
+- LidarQDevice: 3812076bd8d262e16eac9d70619a710fe9c1bad6
+- SimCardDevice: 1eb3eca58bbfe7a258add04865a8e7159ddb7cea
+- cdl5Device: 4f6810bb9fd8b2799b57cfba4640f7fab733cdd4

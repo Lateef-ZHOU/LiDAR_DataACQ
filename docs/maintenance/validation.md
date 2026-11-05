@@ -1863,3 +1863,11 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - Windows Release 增量构建、八秒桌面冒烟和四窗装配通过，stderr为空。真实QML面板使用模拟后端验证：初始化及回报不发令，四角编辑提交相应两轴与速度，世界角转换正确，拒收返回不改变草稿；相同累积值仍提交，非下发型号仅改草稿。
 - 首次测试的模拟对象重复声明属性自带通知信号，修正测试对象后通过；生产收发未改，未连接硬件。证据：build/editor-submit-build.log、editor-submit-d3d.log、editor-submit-*.png、smoke-editor-submit.json；测试入口tests/editor-submit.qml。
 - 仅本地提交和固定依赖，原入口原地更新，暂不推送；TaskCore/include/DAQDevice.h既有修改未纳入提交。
+
+
+## 2026-11-05 连接行距、1秒默认值与CDL5提示清理
+
+- UICore Release 构建与 CTest 3/3通过。主程序 Release 增量构建通过，保留既有 CDL5/Qt 生成代码 C4702 警告。
+- 主程序八秒桌面冒烟存活，stderr为空；四窗口14设备、3任务装配及既有编辑提交、18张非均匀径向风图逐门悬停检查通过。仅关闭探针，不连接硬件。
+- 证据：build/ui-three-build.log、build/ui-three-controls-test.log、build/ui-three-d3d.log、build/ui-three-*.png、build/smoke-ui-three.json。
+- 仅本地提交与依赖固定，未推送、未发布Release。其他布局及显式启动参数保持。
