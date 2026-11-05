@@ -1894,3 +1894,9 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - RayshiningDevice、TCM232Device、主程序Windows Release增量构建通过。激光QML专项1/1（16.07s），温控serial_delivery 1/1（5.31s）通过。激光测试同步出光按钮名称及两分区装配断言。
 - 主程序laser_assembly四窗装配通过：14设备、3任务；截图见build/ui-laser-grouping-networkWindow.png及ui-laser-grouping-tcm232.png，确认横线分组、两组按钮和纵向错误读数。装配日志build/ui-laser-grouping-d3d.log。
 - 八秒桌面隐藏冒烟通过，stderr为空，记录build/smoke-ui-laser-grouping.json；只使用模拟数据，未连接实物或发送控制命令。更新原build/run_LiDAR_DataACQ.cmd所指程序，不新增入口、不发Release、不推送。
+
+## 2026-11-05 温控与风扇三列布局（用户定）
+
+- TCM232和主程序Windows Release增量构建通过，日志build/ui-tcm-columns-build.log。温控serial_delivery 1/1通过（5.37秒）。
+- laser_assembly四窗口装配通过；build/ui-tcm-columns-tcm232.png确认两处三列排列、顶部对齐与按钮文字完整，型号/SN保留温控1。
+- 八秒桌面隐藏冒烟通过，stderr为空，记录build/smoke-ui-tcm-columns.json。未连接硬件、未改查询和发送逻辑；原启动入口更新，不新增入口、不推送。
