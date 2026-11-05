@@ -136,4 +136,4 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 
 2026-11-04：Handle 连接入口统一为 open/close；上表更新到本轮本地提交，主程序继续相邻源码覆盖验证。Device.isOpen 和 setOnConsume 保留，采集 start/stop 不变；未推送，不更新 Release 或板卡。
 
-2026-11-05 本地温控联调：TCM232Device 固定本地检出 907f2b26280be5e27cd082d8a5001b8f75a0c08d，HandleCore 为表中 4b2479b。两库尚未推送；本机以 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 覆盖相邻源码，TCM232_SOURCE_DIR 继续装配相邻官邸。此次并非远端拉取验证。串口限速归 Handle，QML 每秒整组提交十项查询，手动命令独立直发；工作台装配保持。
+2026-11-05 本地温控联调：TCM232Device 固定本地检出 04adc5152df2ad192cf9e46b105d5334047a6588，HandleCore 为表中 4b2479b。两库尚未推送；本机以 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 覆盖相邻源码，TCM232_SOURCE_DIR 继续装配相邻官邸。此次并非远端拉取验证。串口 75 ms 冷却归 Handle，QML 每秒整组提交十项查询，手动命令独立直发；工作台装配保持。

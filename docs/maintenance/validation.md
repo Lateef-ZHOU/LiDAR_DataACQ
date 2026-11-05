@@ -1762,3 +1762,12 @@ Windows / Qt 6.11.2 本地固定源码验证：DeviceCore 公开头与 CTest 1/1
 温控 QML 删除 pending、queueManual 和逐条发送逻辑，连接后立即提交型号、SN 和状态查询，之后每 1 秒提交完整十项查询。按钮独立调用 query/setParameter/saveParameter 对应业务入口，不再等待或调整轮询；串口发送间隔仍由前轮已部署的 Handle 负责，板端本轮不需更新。每个周期开始前统一提交暂存测量给三图，随后开始新周期；既有缺项和断开清理规则保持。
 
 TCM232Device 本地 907f2b26280be5e27cd082d8a5001b8f75a0c08d：Windows Qt 6.11.2/MSVC 增量构建及 CTest 1/1（5.38 秒）通过，验证整组提交、手动操作独立且无额外回查、1秒周期、三图快照、断开停止及重连不重放。底层串口冷却测试保持通过。主程序原 Release 入口增量构建通过，8 秒离屏冒烟存活且 stderr 为空（由测试结束探针）。证据 build/build-tcm-round-batch.log、smoke-tcm-round-batch.json，以及官邸 build/{build,test}-round-batch.log。仅本地提交，未推送；未重复进行 Linux/ARM 或实物通信验证。
+
+
+## 2026-11-05：温控冷却缩短至 75 ms（用户定）
+
+TCM232Device 本地 04adc5152df2ad192cf9e46b105d5334047a6588，仅将 Handle 写入后的冷却设为 75 ms；首条立即、末条冷却、断开清队列和 QML 每秒整组查询保持。BridgeCore 本地 83127202fe360e0db092f3e9db97ca1c249cb15e 固定新版温控依赖。
+
+Windows 温控专项1/1（5.39秒）、主程序增量Release构建与8秒离屏冒烟通过，冒烟stderr为空，探针由测试脚本结束。Linux温控1/1、Bridge4/4和板上ARM模拟转发及DMA测试通过。备份后替换板端bridge及root归档，三服务恢复，系统镜像/FPGA/eMMC未改。实物连续60轮每秒10项查询，加型号/SN及两次额外身份查询，共604条全部返回，每轮在下一轮开始前收齐，结束后无迟到回报。
+
+原 build/run_LiDAR_DataACQ.cmd 指向的Release程序已更新。证据 build/build-tcm-paced75.log、smoke-tcm-paced75.json，官邸build/test-paced75.log，以及BridgeCore/build-paced75；板端备份 /media/sd-mmcblk1p1/backup-tcm-paced75-20261105。详细镜像哈希见BridgeCore/VALIDATION.md。仅本地提交，未推送、未发Release；未重启板卡。
