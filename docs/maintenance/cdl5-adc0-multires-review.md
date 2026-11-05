@@ -53,6 +53,44 @@ FFT 仍为 512 点；实际样本去均值后补零。输出仍是 V5、小端 F
 
 ## 验证证据与边界
 
+### 配套备份与候选初始化程序（2026-11-05 后续）
+
+已在 SD 的 `codex_adc0_multires_backup_20261105_214938` 和本机 `build/adc0-deploy-20261105/` 保存配套 BOOT、root-home 镜像、校验文件及现用初始化程序，逐文件校验一致，并附离线恢复说明。候选 BOOT 从板上现用镜像组装，只替换 PL 载荷和描述名称，其余启动分区保持；尚未写入板卡。
+
+用户补充的 `Downloads/261010_070309_5k基础采集` 包含完整源码，其构建标识为 `cdl_power_ps_service_flight_contract3_p9_custom_rate_stop`，与板上 `cdl_power_ps_service_v52_port_independent_laser_u64` 不同，不能作为 V52 的同版源码。已复制到本机候选目录，在 Profile 7 和 ADC 耦合支持判断中各增加 `0x26110401`，未修改交付源目录。
+
+候选程序通过 ARM GCC 9.2.1 的 `-Wall -Wextra -Werror` 编译；新增测试覆盖新旧版本识别、未知版本拒绝、ADC 耦合支持及 JESD 就绪/异常状态。候选二进制 SHA256 为 `51adac647707ec56e56fc6fd27449fa13f50921e50fa97ab629230119fc2b6cc`。这些结果只证明该源码候选的构建和相关判定，不证明与现用 V52 行为等价，也不代表完成板上启动验证。
+
+目前等待确定是否采用该源码作为维护基线。新 BOOT 和候选初始化程序均未部署，板卡未因本轮操作重启；内核、系统库、root 镜像和 eMMC 数据保持现状。
+
+用户随后指定 `Downloads/CDL5_4k基础采集_261010_070309`。逐文件 SHA256 比对确认：它与 5 kHz 包的 `PS_compiled_inputs/app` 共 174 文件完全一致，clean source 的 app 共 179 文件也完全一致；运行配置相同。两个成品程序均为 183880 字节，仅 21 字节不同：GNU build-id 的 19 字节、产品字符串 `cdl_capture_4k_261010`/`cdl_capture_5k_261010` 的一个字符，以及 `.text` 中比较 Profile 9/8 的一字节立即数。反汇编确认对应 `cmp w0, #9` 与 `cmp w0, #8`。因此该包并未提供另一份 V52 源码，Profile 9 是产品规格标识，不代表初始化程序的版本代次；其现成程序也不能直接用于本次 Profile 7 新逻辑。比对证据保存在 `build/adc0-deploy-20261105/4k-5k-source-comparison.json`。
+
 本轮重新解析随包 `candidate_frames/frame_0.bin` 至 `frame_2.bin`：三帧各 1,843,232 字节、每路 57,600 个有限非负 FP32，逐记录 gate/bin/sequence/tail 正确，两个非活动槽为零。头部 format=0x05040607、geometry=0x00f000f0、period=25000、accum=10000、profile=7、firstBin=15、range_mode=0。SHA256 与随包记录一致。
 
 本机证据：`build/inspect-adc0-delivery.py`、`build/adc0-delivery-inspection.json`。供应方文档记录三帧空输入热加载通过及静态签核通过；同时明确新 SD 镜像冷启动、已知频率输入、光学分辨率和长时间运行尚未验证。本轮没有把这些边界提升为已经完成。
+
+## 已部署：共同源码基线与配套 BOOT/root（2026-11-05）
+
+用户已确认采用上述共同源码继续维护。此前“等待确认/尚未部署”是部署前记录，现已完成。维护基线本地提交 `11d923a`，入口为 `cdl5Device/support/ps-service/README.md`，保存 174 个来源文件、原始 SHA256、两处版本识别补丁和独立构建入口。Profile 只表示硬件规格，不能证明软件新旧；配套关系应由交付记录、源码和二进制校验值确定。
+
+验证通过后，仅替换 root 归档中的初始化程序，并用现有 BOOT 的其他启动分区配合新 PL 载荷重封装。新文件 SHA256：
+
+| 文件 | SHA256 |
+|---|---|
+| BOOT.BIN | `529323c185ceb6126b6ba734107f31e7fe060eab3b767e5563aa141e9484aff6` |
+| root-home.tar.gz | `cc6b966abd9fd5b34dc0b981bba08d716fd3935368bd94c36c48b926f296d93e` |
+| cdl5_ps_service | `51adac647707ec56e56fc6fd27449fa13f50921e50fa97ab629230119fc2b6cc` |
+
+ARM 严格警告构建、新旧版本/JESD 判断及 17 个行为测试通过；从最终维护目录重编译的文件与部署文件完全一致。部署前临时程序在旧 PL 上 health ready，未启动采集。
+
+最终重启 ID `6591f457-6142-4e4a-9a90-b447057caccf`。实读版本 `0x26110401`、Profile 7、周期 25000、geometry `0x7600f0f0`、frame_words `460808`；enable/busy 为 0。开机日志显示第一次初始化尝试成功，设置 AC 耦合并完成链路就绪，随后初始化程序按现有流程退出、DMA 桥接器接管。cdl5-bridge、laser-bridge、tcm232-bridge 均自动启动，DMA 模块已加载、字符设备存在。
+
+image.ub、boot.scr、自维护 DMA 模块及 Bridge 程序的 SHA256 前后相同；内核仍为 5.4.0-xilinx-v2020.1，未修改系统库。eMMC 13242 个文件清单对照，只有正常启动标记 `.cdl33_emmc_ready` 的时间变化，科学数据文件名/大小/修改时间未变，未进行科学数据内容全量哈希。
+
+### 首次重启异常与恢复
+
+本次生成校验清单时误用了 Windows CRLF，首次重启 BusyBox 将回车作为文件名一部分，root 归档被拒绝加载，基础系统仍启动且可 SSH 访问。归档和 BOOT 本体校验值正确。通过独立临时主机密钥核对恢复通道，改为 LF，板上执行 `sha256sum -c` 并在临时目录试解包后再次重启，正常恢复 root 与原 SSH 身份。永久 known_hosts 未改。
+
+SD 备份目录 `codex_adc0_multires_backup_20261105_214938` 与本机证据目录均保留旧 BOOT、root 归档及旧初始化程序。旧归档原附校验清单已经过期；原件不覆盖，另附经板上验证的 `root-home.correct.sha256`。用读卡器回退时，同时恢复 BOOT.BIN、root-home.tar.gz，并将该正确清单重命名为根目录 `root-home.tar.gz.sha256`。操作见配套 RESTORE.txt；不替换 image.ub/boot.scr，不操作 eMMC。
+
+证据：`build/adc0-deploy-20261105/maintained-build.log`、`maintained-tests.log`、`post-reboot-verification.json`、`recovery-verification.txt`。本轮未发送采集或出光命令；开机验收不代表 Windows 三门宽距离轴、真实采集和物理标定已经完成，上述上位机语义适配仍待后续处理。
