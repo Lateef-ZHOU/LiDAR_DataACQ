@@ -22,6 +22,13 @@ int main(int argc, char **argv)
     app.setFont(QFont(QStringLiteral("Microsoft YaHei UI")));
     app.setApplicationVersion(QStringLiteral(LIDAR_VERSION_STRING));
     QQmlApplicationEngine engine;
+    QQmlComponent editorCheck(&engine, QUrl::fromLocalFile(QStringLiteral(LIDAR_WORKBENCH_FILE))
+        .resolved(QUrl(QStringLiteral("../tests/editor-submit.qml"))));
+    std::unique_ptr<QObject> editor(editorCheck.create());
+    QVariant passed;
+    if (!editor || !QMetaObject::invokeMethod(editor.get(), "verifyBehavior", Q_RETURN_ARG(QVariant, passed))
+        || !passed.toBool()) { qCritical() << editorCheck.errors() << "editor submission failed"; return 18; }
+    editor.reset();
     engine.load(QUrl::fromLocalFile(QStringLiteral(LIDAR_WORKBENCH_FILE)));
     if (engine.rootObjects().isEmpty()) return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

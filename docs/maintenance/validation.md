@@ -1857,3 +1857,9 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - PathField 通过 QUrl::toLocalFile / QDir::toNativeSeparators 显示本机路径；Task/DAQ删除字符串URL覆盖，保留URL业务参数、禁用输入框、中间省略及浏览动作。
 - UICore Release/CTest 3/3、ChartCore nonuniform 1/1通过；主程序 Release 增量构建、八秒桌面冒烟与四窗口装配通过。检查三规格三通道18张图的内部、分段及末门悬停，路径截图无 file:///。运行stderr为空，既有 CDL5/Qt C4702 编译警告保持。
 - 证据：build/path-gates-build.log、path-gates-{ui,chart}-test.log、path-gates-d3d.log、path-gates-*.png、smoke-path-gates.json。仅本地固定版本和源码覆盖，未推送、未验证远端、未连接硬件；TaskCore/include/DAQDevice.h既有修改不纳入提交。
+
+## 2026-11-05 累积与角度编辑提交（用户定）
+
+- Windows Release 增量构建、八秒桌面冒烟和四窗装配通过，stderr为空。真实QML面板使用模拟后端验证：初始化及回报不发令，四角编辑提交相应两轴与速度，世界角转换正确，拒收返回不改变草稿；相同累积值仍提交，非下发型号仅改草稿。
+- 首次测试的模拟对象重复声明属性自带通知信号，修正测试对象后通过；生产收发未改，未连接硬件。证据：build/editor-submit-build.log、editor-submit-d3d.log、editor-submit-*.png、smoke-editor-submit.json；测试入口tests/editor-submit.qml。
+- 仅本地提交和固定依赖，原入口原地更新，暂不推送；TaskCore/include/DAQDevice.h既有修改未纳入提交。
