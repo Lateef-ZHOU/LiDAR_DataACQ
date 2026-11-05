@@ -1900,3 +1900,6 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - TCM232和主程序Windows Release增量构建通过，日志build/ui-tcm-columns-build.log。温控serial_delivery 1/1通过（5.37秒）。
 - laser_assembly四窗口装配通过；build/ui-tcm-columns-tcm232.png确认两处三列排列、顶部对齐与按钮文字完整，型号/SN保留温控1。
 - 八秒桌面隐藏冒烟通过，stderr为空，记录build/smoke-ui-tcm-columns.json。未连接硬件、未改查询和发送逻辑；原启动入口更新，不新增入口、不推送。
+
+### 2026-11-05 温控输出开关按钮纵排
+开启在上、关闭在下，复用ReadoutField原有纵向布局。Windows Release增量构建、serial_delivery 1/1（5.45秒）和四窗口八秒装配冒烟通过；build/ui-output-vertical-d3d.log与ui-output-vertical-tcm232.png记录验证和布局。无实物操作；原入口更新，未推送。

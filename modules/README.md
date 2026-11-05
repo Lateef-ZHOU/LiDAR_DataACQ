@@ -233,3 +233,5 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 2026-11-05 激光操作合并与错误读数：RayshiningDevice 534be1cf90f49b2a27d4ea1e286d36bae486cae0；TCM232Device 299edf438baac696f66186813fa00b8168c9493a。沿用本地源码覆盖，TCM232仍通过add_subdirectory接入，本轮未推送或验证远端拉取。
 
 2026-11-05 温控三列布局：TCM232Device本地提交1c6e24d3db224667f195abaa65268e02338de938，仍通过相邻源码add_subdirectory接入，未推送。
+
+2026-11-05 输出开关按钮纵排：TCM232Device本地提交4241178dc6eb8ae395ca98072131bc4b3170052c，沿用相邻源码接入，未推送。
