@@ -137,3 +137,25 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 2026-11-04：Handle 连接入口统一为 open/close；上表更新到本轮本地提交，主程序继续相邻源码覆盖验证。Device.isOpen 和 setOnConsume 保留，采集 start/stop 不变；未推送，不更新 Release 或板卡。
 
 2026-11-05 本地温控联调：TCM232Device 固定本地检出 04adc5152df2ad192cf9e46b105d5334047a6588，HandleCore 为表中 4b2479b。两库尚未推送；本机以 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 覆盖相邻源码，TCM232_SOURCE_DIR 继续装配相邻官邸。此次并非远端拉取验证。串口 75 ms 冷却归 Handle，QML 每秒整组提交十项查询，手动命令独立直发；工作台装配保持。
+
+
+### 2026-11-05 设备标签命名（本地验证，未推送）
+
+设备主副标题、转台称呼与标签宽度统一，完整命名见维护技术说明。保留相邻源码覆盖，本次不切远端取新提交；TCM232仍为本地add_subdirectory接入。
+
+| 仓库 | 本地提交 |
+|---|---|
+| UICore | `45d58ea7772dd66db20ded48a07ea999be39da49` |
+| McztDevice | `5eac9aa4840087374fadd2179cff8ecd7b3f44f4` |
+| SqafDevice | `eeafe24b8f5d03144c549c941931192e4833a5f5` |
+| HfnlDevice | `27c82fab2b1e74556b5ed2028bfaf3ade7005393` |
+| LidarQDevice | `93cca462aa1e7865bee3674ea416150c06f50ed4` |
+| cdl5Device | `77d32f715a51e8c41a14d660e345c6c46ead79be` |
+| RayshiningDevice | `5fd7388c156ea95ee8120830d7fa90f8c3a40f30` |
+| TCM232Device | `2e6e1cf661120f2be154341bd69b87dadae430d8` |
+| SimGimbalDevice | `c2dbc30aa9f539e197a3828e576a8a877c91766a` |
+| SimCardDevice | `596728bd8accf02c6502ca1aaab4aaf653706d09` |
+| TaskCore | `a2c4bf2d0f8c03d33063dca6fa2c8a3c921b08df` |
+| FixedTask | `3fe1f03c254922c3a4e779cb37e977e15155e310` |
+| CycleTask | `9508d46b817ac2f59836cc54c96657ba5eaff18e` |
+| SnakeTask | `fdec5faf93702b6a4b75265290f7384864161827` |

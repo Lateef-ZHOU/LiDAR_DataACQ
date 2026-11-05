@@ -1771,3 +1771,12 @@ TCM232Device 本地 04adc5152df2ad192cf9e46b105d5334047a6588，仅将 Handle 写
 Windows 温控专项1/1（5.39秒）、主程序增量Release构建与8秒离屏冒烟通过，冒烟stderr为空，探针由测试脚本结束。Linux温控1/1、Bridge4/4和板上ARM模拟转发及DMA测试通过。备份后替换板端bridge及root归档，三服务恢复，系统镜像/FPGA/eMMC未改。实物连续60轮每秒10项查询，加型号/SN及两次额外身份查询，共604条全部返回，每轮在下一轮开始前收齐，结束后无迟到回报。
 
 原 build/run_LiDAR_DataACQ.cmd 指向的Release程序已更新。证据 build/build-tcm-paced75.log、smoke-tcm-paced75.json，官邸build/test-paced75.log，以及BridgeCore/build-paced75；板端备份 /media/sd-mmcblk1p1/backup-tcm-paced75-20261105。详细镜像哈希见BridgeCore/VALIDATION.md。仅本地提交，未推送、未发Release；未重启板卡。
+
+
+## 2026-11-05 设备标签与转台称呼（用户定）
+
+全部设备标签使用功能族与厂家，副标题仅留型号/必要规格；亚安 YS3081 替代此前误认的视强厂家。全部用户可见云台称呼统一为转台，类型、协议与页面装配不改。UICore 等宽标签上限160、窄窗最小96逻辑像素，主副标题省略并悬停全文。现有协议、温控75ms间隔/每秒查询、整轮绘图均未改。
+
+Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头既有C4702警告保留。UICore原build缓存仍指向迁移前Documents，另建build-labels验证，现有CTest 3/3通过（1.87秒）。主程序八秒离屏冒烟存活、无新增stderr，仅既有FT_New_Face提示；测试脚本结束自身进程，不代表自然退出验证。证据：build/build-device-labels.log、build/build-device-labels-final.log、build/smoke-device-labels.json，以及UICore/build/test-labels.log。
+
+原build/run_LiDAR_DataACQ.cmd继续指向本仓build/Release/LiDAR_DataACQ.exe，原地更新，不创建新入口、不发Release、不推送、不部署板卡。保留此前Mczt README及TaskCore DAQDevice.h的未提交工作，不纳入本轮提交。
