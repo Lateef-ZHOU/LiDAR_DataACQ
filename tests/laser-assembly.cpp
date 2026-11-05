@@ -113,6 +113,10 @@ int main(int argc, char **argv)
             view->setProperty("currentPage", pageIndex % count);
         }
         ++pageIndex;
+        if (argc > 1 && pageIndex == 2)
+            QTimer::singleShot(300, &app, [&] {
+                if (!network->grabWindow().save(QString::fromLocal8Bit(argv[1]) + "-tcm232.png")) app.exit(7);
+            });
     });
     pages.start(800);
     QTimer sample;

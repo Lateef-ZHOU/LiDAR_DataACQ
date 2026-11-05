@@ -7,7 +7,7 @@ FetchContent_Declare(lidar_cdl5device
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG 1aee4368f6afeb98cdbb742d0cf549da0a4dcb38
+    GIT_TAG ed7a99c75d9c4a95e3285fd8191ec2ecf37e5c4e
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git

@@ -1879,3 +1879,12 @@ Windows Release 增量构建通过，重编包含全部设备/任务库；Qt头�
 - 八秒桌面冒烟存活、stderr为空；14设备/4窗口/3任务装配检查通过。未连接硬件，探针仅结束自身进程。
 - 证据：build/ui-tooltip-build.log、build/ui-tooltip-controls-test.log、build/smoke-ui-tooltip.json、build/ui-tooltip-d3d.log及同前缀截图。
 - 固定本地依赖并更新原入口，未推送、未发Release。
+
+## 2026-11-05 字段分类与开机默认值
+
+- 修改：UICore新增ReadoutField；温控型号/SN首排、编辑完成设定、保存改名“设为开机默认”；激光三列参数展示回报和输入并保留明确出光动作；TaskCore转台四角复用布局。均未修改收发、协议、队列及查询/绘图。
+- Windows Qt 6.11.2 / MSVC Release增量构建通过，记录build/ui-field-categories-build.log，无本轮编译警告或错误。
+- UICore CTest 3/3通过；TCM232Device serial_delivery 1/1通过（5.29s，含真实QML和模拟串口）；RayshiningDevice QML 1/1通过，桌面截图复查128项检查通过。日志在各仓build或build-virtual-upload的ui-field-categories-test.log。初次独立测试缺DLL路径，补齐Qt/libserialport/Npcap后重试；温控旧测试仅手动发clicked漏触发Action的问题也已修正。
+- 针对性覆盖：温控合法编辑提交与同值抑制、回报不覆盖草稿、保存仅发!命令；激光频率回报不受候选菜单限制、功率编辑不发令、脉宽菜单和关闭清理。
+- 主程序四窗14设备3任务装配、原有面板编辑提交检查及三规格初始径向风悬停通过，build/ui-field-categories-d3d.log；新增温控页截图，其他截图同前缀。仅合成数据和模拟设备，无实物发令。
+- 原启动入口的Windows程序八秒冒烟通过，stderr为空，build/smoke-ui-field-categories.json。本轮仅本地依赖固定和提交，不推送、不发Release；TaskCore原有DAQDevice.h改动未纳入。

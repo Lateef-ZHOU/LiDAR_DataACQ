@@ -223,3 +223,9 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 - TCM232Device: 6dd52e863e77ae2dbecf44929752699890da5966
 - McztDevice: 6bc6ab5315853bed40f39d4a281d72196d40a5a5
 - SqafDevice: f8f0a65946366322f914a09df90a30d3a7dbd58c
+
+2026-11-05 字段分类与设备持久化按钮：最新本地固定版本如下，继续相邻源码覆盖，未推送/未验证远端拉取；TCM232仍通过add_subdirectory接入。
+- UICore: 60b8a34f4e91119204b035e2977f62bc2073b5e6
+- TaskCore: bf35090452fe27bd6226bdcacad282f54c5b5544
+- RayshiningDevice: ed7a99c75d9c4a95e3285fd8191ec2ecf37e5c4e
+- TCM232Device: 7cb72f3d8df13d66e4105fec71def4cc09cc72bb
