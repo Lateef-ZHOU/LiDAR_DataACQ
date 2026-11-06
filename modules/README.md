@@ -78,7 +78,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
 - 部署扫描保留原九官邸并增加 RayshiningDevice、cdl5Device 及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供，本轮不更新旧交付包。
 
-CDL5 是完整 DAQ 族成员，沿用 collectorFor、begin 验型、锁、重试、完成帧消费、单卡测试与取消链。当前UI核查同时装配10 kHz/Profile 7的240×240、4 kHz/Profile 9的500×128和5 kHz/Profile 8的450×128三种独立官邸。2026-11-03 板卡已刷入10 kHz逻辑，活动寄存器和实际帧头验证与该页面匹配；历史4/5 kHz规格仍有效，11月3日发布包未装配相应页面，本地UI核查现已恢复。接收允许网卡合并后的 32 字节整记录批次，不把 DMA 的 1024 字节发送块长当作接收上限。ADC0/1/2 各有一张功率谱和独立小端 double 文件；任务保存与设备页试采保存均复用既有机制。连接仅选网卡，端点固定为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。各 ADC 独立显示非均匀风速/CNR 和风廓线，以每帧实际斜距绘图。零风速频率由 cdl5-wind.ini 逐通道提供，缺失时仍能显示 CNR。
+CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消链。当前桌面装配 10 kHz / Profile 7 的 ADC0 三门宽规格，三路各 240×240，分别为 6/15/30 m。九张图按通道平铺，径向风和功率谱用实际斜距，风廓线按各路门位计算高度。三路共用 cdl5-wind.ini 的 ADC0 零风速参考。保存按门宽标记原谱、径向风和风廓线，并附原谱帧规格 JSON。4/5 kHz 官邸仍可独立装配。网口只选网卡，端点为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。
 
 无用户的 `PcapCard` 已删除；普通连接区使用 UICore `ConnectionSection` 统一选择项和双按钮布局。各官邸仍自行提供枚举、选择值和动作，固定连接参数留在型号中，界面只选网卡或串口。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 在 HandleBase.h 定义 ResourcePhase，并以静态目标唯一生成其元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 

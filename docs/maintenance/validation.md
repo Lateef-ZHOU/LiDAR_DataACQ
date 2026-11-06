@@ -1915,3 +1915,10 @@ Workbench单窗口仅实例化铭辰、CDL5 10kHz、温控UDP、激光UDP和三�
 Windows Release增量构建通过（build/ui-production-pages-build.log）；laser_assembly验证四设备、单窗口、三个任务、唯一后端及CDL三通道九图，通过八秒装配冒烟，日志build/ui-production-pages-d3d.log。原程序八秒隐藏桌面冒烟存活、stderr为空，build/smoke-ui-production-pages.json。已查看同前缀工作台截图，未连接或操作硬件。
 
 新包内核/DTB/BOOT分区、旧PS源码与三份原始帧的只读核查见cdl5-adc0-multires-review.md；证据build/adc0-delivery-inspection.json。未烧写、未推送、未发Release，TaskCore既有修改保持。
+
+## 2026-11-06 CDL5 ADC0 三门宽桌面接入（用户定）
+
+- 固定本地 cdl5Device `b77cd6550985d23cf163f94ef7281096a8f2f4ab`、ChartCore `b882fb1f72374a28765c3bb32f8864ddb9395dd7`，使用相邻源码覆盖。Windows Release 构建与公开头验证通过，两库 CTest 各 3/3，分别检查三规格收集、通道门位/高度和标定/保存、三规格 QML 接线，以及曲面刻度和原有图窗回归。
+- 三份交付实机帧离线回放通过，每份各三路 240 门，首 bin 15，末门起点 1434/3585/7170 m。静态 QML 检查完成，保留既有 QObject 属性静态提示和编译阶段 Qt C4702。
+- 主程序 Release 重建到原 `build/Release/LiDAR_DataACQ.exe`，直接运行与 `build/run_LiDAR_DataACQ.cmd` 启动同一文件均存活八秒。直接运行日志仅有既有 FT_New_Face 提示。证据见 `build/adc0-main-final-build.log`、`adc0-cdl5-test.log`、`adc0-chart-test.log`、`adc0-frame-replay.log`、`adc0-smoke.json`。
+- 本轮使用实机文件回放和模拟四束输入，未做现场在线采集或物理标定。仅本地提交，未推送。

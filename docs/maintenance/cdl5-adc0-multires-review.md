@@ -94,3 +94,11 @@ image.ub、boot.scr、自维护 DMA 模块及 Bridge 程序的 SHA256 前后相�
 SD 备份目录 `codex_adc0_multires_backup_20261105_214938` 与本机证据目录均保留旧 BOOT、root 归档及旧初始化程序。旧归档原附校验清单已经过期；原件不覆盖，另附经板上验证的 `root-home.correct.sha256`。用读卡器回退时，同时恢复 BOOT.BIN、root-home.tar.gz，并将该正确清单重命名为根目录 `root-home.tar.gz.sha256`。操作见配套 RESTORE.txt；不替换 image.ub/boot.scr，不操作 eMMC。
 
 证据：`build/adc0-deploy-20261105/maintained-build.log`、`maintained-tests.log`、`post-reboot-verification.json`、`recovery-verification.txt`。本轮未发送采集或出光命令；开机验收不代表 Windows 三门宽距离轴、真实采集和物理标定已经完成，上述上位机语义适配仍待后续处理。
+
+## 2026-11-06 Windows 适配（用户定）
+
+主程序的 CDL5 10 kHz 页面明确选择 TenKAdc0 规格。ADC0 的 6/15/30 m 三路分别显示功率谱、径向风和风廓线，距离按门起点，从 0 m 到 1434/3585/7170 m。各路将自己的距离数组交给四束反演，高度按平均实测高度角投影。零风速三路共用 `cdl5-wind.ini` 的 ADC0（MHz）。4/5 kHz 的逐 ADC 标定和距离口径保留。
+
+原谱仍是无头小端 double，按 `ADC0_6m`、`ADC0_15m`、`ADC0_30m` 标记，同目录每帧有配套 JSON。JSON 记录对应文件名、网格、有效样本数、采样率、FFT 长度，以及实际帧头的首 bin、触发周期、累积数。配置 PL 版本字段用于追溯上位机规格。径向风分别写各路 `Range`，风廓线分别写各路 `High`。
+
+交付包三份实机帧已离线回放，核对三路尺寸、末门、首 bin、触发周期和累积数。四束高度、共用标定和保存元信息另用可控测试数据验证。现场风速、径向符号和功率归一化仍见待办。
