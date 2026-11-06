@@ -1922,3 +1922,9 @@ Windows Release增量构建通过（build/ui-production-pages-build.log）；las
 - 三份交付实机帧离线回放通过，每份各三路 240 门，首 bin 15，末门起点 1434/3585/7170 m。静态 QML 检查完成，保留既有 QObject 属性静态提示和编译阶段 Qt C4702。
 - 主程序 Release 重建到原 `build/Release/LiDAR_DataACQ.exe`，直接运行与 `build/run_LiDAR_DataACQ.cmd` 启动同一文件均存活八秒。直接运行日志仅有既有 FT_New_Face 提示。证据见 `build/adc0-main-final-build.log`、`adc0-cdl5-test.log`、`adc0-chart-test.log`、`adc0-frame-replay.log`、`adc0-smoke.json`。
 - 本轮使用实机文件回放和模拟四束输入，未做现场在线采集或物理标定。仅本地提交，未推送。
+
+## 2026-11-06 CDL5 绘图短标签及远端发布核对（用户定）
+
+新版 10 kHz 的九个图签只显示 6m、15m、30m 与图名。CDL5 Windows Release 构建、CTest 3/3 和九个完整标题比对通过，主程序本地依赖覆盖构建及原启动脚本八秒冒烟通过。证据在 build/cdl5-range-labels-test.log、cdl5-range-labels-main-build.log 和 cdl5-range-labels-smoke.json。
+
+主程序恢复 ChartCore 的 GitHub 地址并固定候选提交 `0a23f5a9fab88d5c19ccd65bf9cb63131d68272e`、`95627238f02d6a6e94161560ec257aeab4a5fec9`。CDL5 候选由桌面修改组成，板端 PS 交付源码保留在本地分支历史。全新目录无覆盖配置在 HandleCore `4b2479b` 报远端无法检出，另核对到其他未发布依赖及 TCM232Device 本地目录依赖。发布和纯远端构建验收待明确依赖范围。日志见 build/cdl5-range-remote-check.log。
