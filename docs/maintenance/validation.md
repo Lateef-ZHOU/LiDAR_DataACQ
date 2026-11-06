@@ -1928,3 +1928,9 @@ Windows Release增量构建通过（build/ui-production-pages-build.log）；las
 新版 10 kHz 的九个图签只显示 6m、15m、30m 与图名。CDL5 Windows Release 构建、CTest 3/3 和九个完整标题比对通过，主程序本地依赖覆盖构建及原启动脚本八秒冒烟通过。证据在 build/cdl5-range-labels-test.log、cdl5-range-labels-main-build.log 和 cdl5-range-labels-smoke.json。
 
 主程序恢复 ChartCore 的 GitHub 地址并固定候选提交 `0a23f5a9fab88d5c19ccd65bf9cb63131d68272e`、`95627238f02d6a6e94161560ec257aeab4a5fec9`。CDL5 候选由桌面修改组成，板端 PS 交付源码保留在本地分支历史。全新目录无覆盖配置在 HandleCore `4b2479b` 报远端无法检出，另核对到其他未发布依赖及 TCM232Device 本地目录依赖。发布和纯远端构建验收待明确依赖范围。日志见 build/cdl5-range-remote-check.log。
+
+## 2026-11-06 CDL5 功率谱距离门轴（用户定）
+
+功率谱恢复距离门下标，径向风速和 CNR 使用各通道的实际斜距。ChartCore 撤回无调用者的斜距曲面选项。Windows CDL5 页面测试 1/1 通过，检查新版三路曲面坐标 0～239、三路径向范围和九个图签。主程序 Release 增量构建及原启动脚本八秒冒烟通过，直接启动日志只有既有字体提示。
+
+候选依赖 ChartCore `d698067`、CDL5 `67e68bd`。证据在 build/cdl5-gate-axis-page-test.log、cdl5-gate-axis-main-build.log、cdl5-gate-axis-smoke.json。远端依赖发布范围沿用上一条记录。

@@ -20,5 +20,5 @@ FetchContent_Declare(lidar_uicore
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")
 FetchContent_Declare(lidar_chartcore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
-    GIT_TAG 0a23f5a9fab88d5c19ccd65bf9cb63131d68272e
+    GIT_TAG d69806723bfb77e362601edbeb918e3a69e34777
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")
